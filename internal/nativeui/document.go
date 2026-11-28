@@ -3,16 +3,21 @@ package nativeui
 import (
 	"strings"
 
+	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
-func (s *Shell) page(c *ui.Context, doc workspace.DocumentInfo, m Model, a Actions, slots Slots) {
+func (s *Shell) page(c *ui.Context, doc workspace.DocumentInfo, m Model, a Actions, slots Slots, plate *ui.Bitmap, availW, availH float32) {
 	sheet(c).Role(ui.RoleMain).Label("Document").Children(func() {
 		s.pageBar(c, doc, m, a, slots)
 		if doc.ID == "" {
-			s.welcome(c, m, a)
+			if plate != nil {
+				s.welcomeStage(c, m, a, plate, availW, availH)
+			} else {
+				s.welcome(c, m, a)
+			}
 			return
 		}
 		ui.Column(c).FillWidth().Padding(0, 12).Gap(6).Children(func() {
@@ -178,6 +183,103 @@ func documentStateText(doc workspace.DocumentInfo) string {
 	return strings.Join(parts, " · ")
 }
 
+// welcomePlate resolves the five stage gates and returns only a decoded,
+// cached image. Misses load off the UI thread and invalidate this window when
+// the current generation finishes; loading, missing and damaged assets all
+// leave the ordinary paper welcome in place.
+func (s *Shell) welcomePlate(c *ui.Context, m Model, availW, availH float32) *ui.Bitmap {
+	if s.Plates == nil || s.researchDocked || availW < portrait.Shell.WelcomeMinWidth || availH < portrait.Shell.WelcomeMinHeight || c.Preferences().HighContrast {
+		s.releasePlates()
+		return nil
+	}
+	space := spaceOf(m)
+	key := plates.Key{Base: space.PlateBase, Dark: s.dark}
+	if s.plateDone != nil {
+		select {
+		case result := <-s.plateDone:
+			if result.key == s.plateRequest {
+				s.platePending = false
+				s.plateFailed = !result.ok
+			}
+		default:
+		}
+	}
+	if bitmap, ok := s.Plates.CachedFull(s.WindowID, space, s.dark); ok {
+		s.plateRequest = key
+		s.platePending, s.plateFailed = false, false
+		s.plateDone = nil
+		s.plateWindowActive = true
+		return bitmap
+	}
+	if s.plateRequest != key {
+		s.plateRequest = key
+		s.platePending, s.plateFailed = false, false
+		s.plateDone = nil
+	}
+	if s.platePending || s.plateFailed {
+		return nil
+	}
+	done := make(chan welcomePlateResult, 1)
+	services := c.Services()
+	s.plateDone = done
+	s.platePending = true
+	s.plateWindowActive = true
+	s.Plates.Prefetch(s.WindowID, space, s.dark, func(_ *ui.Bitmap, ok bool) {
+		done <- welcomePlateResult{key: key, ok: ok}
+		services.Invalidate()
+	})
+	return nil
+}
+
+func (s *Shell) welcomeStage(c *ui.Context, m Model, a Actions, plate *ui.Bitmap, availW, availH float32) {
+	space := spaceOf(m)
+	key := plates.Key{Base: space.PlateBase, Dark: s.dark}
+	ui.Column(c).Grow(1).MinHeight(collapsible).MaxHeight(availH).FillWidth().Clip().Children(func() {
+		ui.Image(c, plate).Fill().Fit(ui.Cover).ObjectPosition(space.FocalX, space.FocalY).Label(space.Label + " welcome plate")
+		cardWidth := min(portrait.Shell.WelcomeCardMax, max(0, availW-2*portrait.Form.DialogPad))
+		cardHeight := availH - portrait.Form.DialogPad - portrait.Form.DialogPad
+		card := ui.Column(c).Absolute().Left(portrait.Form.DialogPad).Top(portrait.Form.DialogPad).
+			Width(cardWidth).MaxHeight(cardHeight).Radius(portrait.Radii.L).Clip().Role(ui.RoleGroup).Label("Welcome slip")
+		portrait.Materials.Page.Apply(card)
+		card.Children(func() {
+			ui.Scroll(c).FillWidth().MaxHeight(cardHeight).Children(func() {
+				ui.Column(c).FillWidth().Padding(portrait.Form.DialogPad).Children(func() {
+					s.welcomeContent(c, m, a, portrait.Type.Display, portrait.Type.Reading, portrait.Form.DialogPad, false)
+				})
+			})
+		})
+	})
+	s.releaseDisplayedPlate(c, key)
+}
+
+func (s *Shell) releaseDisplayedPlate(c *ui.Context, key plates.Key) {
+	if s.Plates == nil || s.plateReleased == key {
+		return
+	}
+	if s.plateReleasePending == key {
+		s.Plates.ReleaseDisplayed(s.WindowID, key)
+		s.plateReleased = key
+		s.plateReleasePending = plates.Key{}
+		return
+	}
+	// After(0) runs on the next main-thread frame, after the first image has
+	// been painted. The cache slot remains counted; only CPU pixels are dropped.
+	s.plateReleasePending = key
+	c.After(0)
+}
+
+func (s *Shell) releasePlates() {
+	if !s.plateWindowActive && !s.platePending {
+		return
+	}
+	if s.Plates != nil {
+		s.Plates.ReleaseWindow(s.WindowID)
+	}
+	s.plateWindowActive, s.platePending, s.plateFailed = false, false, false
+	s.plateRequest, s.plateReleasePending, s.plateReleased = plates.Key{}, plates.Key{}, plates.Key{}
+	s.plateDone = nil
+}
+
 func (s *Shell) welcome(c *ui.Context, m Model, a Actions) {
 	width, height := c.Size()
 	compact := height < 560 || width < sidebarDocksAt
@@ -187,57 +289,63 @@ func (s *Shell) welcome(c *ui.Context, m Model, a Actions) {
 	}
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(top, 24, 24, 24).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(portrait.Shell.CommandWidth - 160).Gap(6).Children(func() {
-				if m.Workspace.Kind == "folder" {
-					title.In(portrait.FontDisplay).Apply(ui.Text(c, m.Workspace.Name)).FontWeight(600).TextColor(portrait.Colors.Ink)
-					lede.Apply(ui.Text(c, "Open a Markdown file from this folder.")).TextColor(portrait.Colors.Ink3).Wrap().Pretty()
-				} else {
-					title.In(portrait.FontDisplay).Apply(ui.Text(c, "Welcome")).FontWeight(600).TextColor(portrait.Colors.Ink)
-					lede.Apply(ui.Text(c, "Open a folder to browse Markdown files, or start an untitled document.")).TextColor(portrait.Colors.Ink3).Wrap().Pretty()
-				}
-				ui.Row(c).Padding(top/4, 0, 6, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-					if m.Workspace.Kind != "folder" {
-						if portrait.ButtonWith(c, "Open Folder", "Open Folder", portrait.ButtonSpec{Look: portrait.Accent, Size: portrait.Sizes.Large}).Clicked() && a.OpenFolder != nil {
-							a.OpenFolder()
-						}
-					}
-					if portrait.ButtonWith(c, "New Document", "New Document", portrait.ButtonSpec{Size: portrait.Sizes.Large}).Clicked() && a.NewDocument != nil {
-						a.NewDocument()
-					}
-					if compact {
-						return
-					}
-					ui.Row(c).Grow(1)
-					hint := ui.ButtonBase(c.Key("command hint")).Label("Open the Command Bar").Height(portrait.Sizes.Large).Padding(0, 8).Gap(6).Radius(portrait.Radii.M).AlignItems(ui.Center)
-					portrait.Press(hint, portrait.Quiet)
-					hint.Children(func() {
-						portrait.Type.UI.Apply(ui.Text(c, "Search and commands")).TextColor(portrait.Colors.Ink3)
-						shortcutKbd(c, ui.Cmd, "K")
-					})
-					if hint.Clicked() {
-						s.toggleCommand(c, a)
-					}
-				})
-				if m.Workspace.Kind == "folder" {
-					return
-				}
-				portrait.Shell.Section.Apply(ui.Text(c, "Recent workspaces")).Label("Recent Workspaces").Role(ui.RoleHeading).FontWeight(600).TextColor(portrait.Colors.Ink3).Padding(top/3, 0, 2, 0)
-				if len(m.Recents) == 0 {
-					portrait.Type.UI.Apply(ui.Text(c, "No recent workspaces yet.")).TextColor(portrait.Colors.Ink3)
-				}
-				for _, r := range m.Recents {
-					row := portrait.Tooltip(c, ui.ButtonBase(c.Key(r.Root)).Label(r.Name), r.Root).FillWidth().Height(portrait.Shell.CommandRow).Padding(0, 10).Gap(10).Radius(portrait.Radii.M).AlignItems(ui.Center)
-					ink := portrait.Press(row, portrait.Quiet)
-					row.Children(func() {
-						portrait.ResolveSpace(r.Root, m.Spaces[r.Root]).Swatch(ui.Box(c).Size(portrait.Shell.Swatch, portrait.Shell.Swatch).Radius(portrait.Radii.XS).Shrink(0).AccessHidden(true))
-						portrait.Type.UI.Apply(ui.Text(c, r.Name)).FontWeight(500).TextColor(ink).MaxLines(1).Shrink(0)
-						portrait.Type.Meta.Apply(ui.Text(c, r.Root)).TextColor(portrait.Colors.Ink3).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).AccessHidden(true)
-					})
-					if row.Clicked() && a.OpenRecent != nil {
-						a.OpenRecent(r.Root)
-					}
-				}
+			ui.Column(c).FillWidth().MaxWidth(portrait.Shell.CommandWidth - 160).Children(func() {
+				s.welcomeContent(c, m, a, title, lede, top, !compact)
 			})
 		})
+	})
+}
+
+func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede portrait.TypeStyle, top float32, showHint bool) {
+	ui.Column(c).FillWidth().Gap(6).Children(func() {
+		if m.Workspace.Kind == "folder" {
+			title.In(portrait.FontDisplay).Apply(ui.Text(c, m.Workspace.Name)).FontWeight(600).TextColor(portrait.Colors.Ink)
+			lede.Apply(ui.Text(c, "Open a Markdown file from this folder.")).TextColor(portrait.Colors.Ink3).Wrap().Pretty()
+		} else {
+			title.In(portrait.FontDisplay).Apply(ui.Text(c, "Welcome")).FontWeight(600).TextColor(portrait.Colors.Ink)
+			lede.Apply(ui.Text(c, "Open a folder to browse Markdown files, or start an untitled document.")).TextColor(portrait.Colors.Ink3).Wrap().Pretty()
+		}
+		ui.Row(c).Padding(top/4, 0, 6, 0).Gap(8).AlignItems(ui.Center).Children(func() {
+			if m.Workspace.Kind != "folder" {
+				if portrait.ButtonWith(c, "Open Folder", "Open Folder", portrait.ButtonSpec{Look: portrait.Accent, Size: portrait.Sizes.Large}).Clicked() && a.OpenFolder != nil {
+					a.OpenFolder()
+				}
+			}
+			if portrait.ButtonWith(c, "New Document", "New Document", portrait.ButtonSpec{Size: portrait.Sizes.Large}).Clicked() && a.NewDocument != nil {
+				a.NewDocument()
+			}
+			if !showHint {
+				return
+			}
+			ui.Row(c).Grow(1)
+			hint := ui.ButtonBase(c.Key("command hint")).Label("Open the Command Bar").Height(portrait.Sizes.Large).Padding(0, 8).Gap(6).Radius(portrait.Radii.M).AlignItems(ui.Center)
+			portrait.Press(hint, portrait.Quiet)
+			hint.Children(func() {
+				portrait.Type.UI.Apply(ui.Text(c, "Search and commands")).TextColor(portrait.Colors.Ink3)
+				shortcutKbd(c, ui.Cmd, "K")
+			})
+			if hint.Clicked() {
+				s.toggleCommand(c, a)
+			}
+		})
+		if m.Workspace.Kind == "folder" {
+			return
+		}
+		portrait.Shell.Section.Apply(ui.Text(c, "Recent workspaces")).Label("Recent Workspaces").Role(ui.RoleHeading).FontWeight(600).TextColor(portrait.Colors.Ink3).Padding(top/3, 0, 2, 0)
+		if len(m.Recents) == 0 {
+			portrait.Type.UI.Apply(ui.Text(c, "No recent workspaces yet.")).TextColor(portrait.Colors.Ink3)
+		}
+		for _, r := range m.Recents {
+			row := portrait.Tooltip(c, ui.ButtonBase(c.Key(r.Root)).Label(r.Name), r.Root).FillWidth().Height(portrait.Shell.CommandRow).Padding(0, 10).Gap(10).Radius(portrait.Radii.M).AlignItems(ui.Center)
+			ink := portrait.Press(row, portrait.Quiet)
+			row.Children(func() {
+				portrait.ResolveSpace(r.Root, m.Spaces[r.Root]).Swatch(ui.Box(c).Size(portrait.Shell.Swatch, portrait.Shell.Swatch).Radius(portrait.Radii.XS).Shrink(0).AccessHidden(true))
+				portrait.Type.UI.Apply(ui.Text(c, r.Name)).FontWeight(500).TextColor(ink).MaxLines(1).Shrink(0)
+				portrait.Type.Meta.Apply(ui.Text(c, r.Root)).TextColor(portrait.Colors.Ink3).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).AccessHidden(true)
+			})
+			if row.Clicked() && a.OpenRecent != nil {
+				a.OpenRecent(r.Root)
+			}
+		}
 	})
 }

@@ -2,6 +2,7 @@ package nativefeynman
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,11 +12,20 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/nativereview"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/review"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
+
+func scenePlateStore() *plates.Store {
+	dir := filepath.Join("..", "..", "resources", "plates")
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return nil
+	}
+	return plates.NewFromResources(dir)
+}
 
 type shellScene struct {
 	name          string
@@ -88,6 +98,8 @@ func wuxingScenes() []shellScene {
 		}
 	}
 	scenes = append(scenes,
+		shellScene{name: "welcome_light", width: 1280, height: 820, empty: true, mode: "preview", space: "JiaWood"},
+		shellScene{name: "welcome_dark", width: 1280, height: 820, empty: true, mode: "preview", space: "MetalWater", dark: true},
 		shellScene{name: "command_bar_dark", width: 1280, height: 820, mode: "preview", space: "WoodFire", dark: true, act: func(app *ui.Tester) { app.Key(ui.Cmd, ui.KeyK); app.Type("space") }},
 		shellScene{name: "markdown_dark", width: 1280, height: 820, mode: "markdown", space: "FiveElements", dark: true},
 		shellScene{name: "feynman_picker_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", research: sceneModels, act: openModelPicker},

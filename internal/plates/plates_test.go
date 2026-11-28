@@ -167,6 +167,24 @@ func TestThumbnailLRUBudget(t *testing.T) {
 	}
 }
 
+func TestCachedFullNeverDecodesOnAMiss(t *testing.T) {
+	store := newFixtureStore(t)
+	space := portrait.DefaultSpace
+	if bitmap, ok := store.CachedFull("win", space, false); ok || bitmap != nil {
+		t.Fatalf("empty cache returned (%v, %v), want (nil, false)", bitmap, ok)
+	}
+	if store.FullCount() != 0 {
+		t.Fatal("a cache miss populated the full-size cache")
+	}
+	loaded, ok := store.Full("win", space, false)
+	if !ok {
+		t.Fatal("failed to load fixture")
+	}
+	if cached, ok := store.CachedFull("win", space, false); !ok || cached != loaded {
+		t.Fatalf("cache hit = (%p, %v), want the loaded bitmap %p", cached, ok, loaded)
+	}
+}
+
 func TestFullBitmapWindowAndProcessBudgets(t *testing.T) {
 	store := newFixtureStore(t)
 	windows := []string{"winA", "winB", "winC"}

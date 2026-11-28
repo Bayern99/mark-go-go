@@ -3,6 +3,7 @@ package nativeui
 import (
 	"slices"
 
+	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
@@ -57,41 +58,55 @@ type Slots struct {
 }
 
 type Shell struct {
-	ready, outline, navFocus                       bool
-	leftOpen, rightOpen, hideResearch, hideSidebar bool
-	filterOpen, filterFocus                        bool
-	focusedTab, dark                               bool
-	checkpoints                                    bool
-	settingsOpen, workspaceMenu                    bool
-	spaceOpen, spaceFocusPending                   bool
-	spaceFocus, spaceColumn                        int
-	settingsTab, settingsQuery                     string
-	settingsMatchedQuery                           string
-	settingsMatchedPages                           []string
-	settingsSubmitQuery                            string
-	settingsFocus, settingsEditing                 bool
-	settingsResetOpen                              bool
-	settingsResetID                                string
-	settingsReset, settingsResults                 ui.Handle
-	settingsNav                                    map[string]*ui.Handle
-	command                                        commandBar
-	workspaceID, activeID, query, tabFocus         string
-	tabScroll                                      string
-	filterReturn                                   ui.Handle
-	history                                        []string
-	leftWidth, rightWidth                          float32
-	leftToggle, rightToggle                        ui.Handle
-	leftKeys, rightKeys                            portrait.KeyTrigger
-	queries                                        map[string]string
-	drills                                         map[string]string
-	scrolls                                        map[string]*ui.ScrollState
-	openCheckpoints                                map[string]bool
-	selectedOutline                                map[string]int
-	sidebarDocked, researchDocked                  bool
-	sidebarShown, sidebarEdge                      float32
-	sidebarInstant, wideReady, lastWide            bool
-	sidebarAnimating                               bool
-	settle                                         int
+	// Plates is shared by every window. WindowID scopes its full-size cache
+	// entries to this shell; both are optional so tests and asset-light builds
+	// safely retain the paper-only welcome.
+	Plates   *plates.Store
+	WindowID string
+
+	ready, outline, navFocus                         bool
+	leftOpen, rightOpen, hideResearch, hideSidebar   bool
+	filterOpen, filterFocus                          bool
+	focusedTab, dark                                 bool
+	checkpoints                                      bool
+	settingsOpen, workspaceMenu                      bool
+	spaceOpen, spaceFocusPending                     bool
+	spaceFocus, spaceColumn                          int
+	settingsTab, settingsQuery                       string
+	settingsMatchedQuery                             string
+	settingsMatchedPages                             []string
+	settingsSubmitQuery                              string
+	settingsFocus, settingsEditing                   bool
+	settingsResetOpen                                bool
+	settingsResetID                                  string
+	settingsReset, settingsResults                   ui.Handle
+	settingsNav                                      map[string]*ui.Handle
+	command                                          commandBar
+	workspaceID, activeID, query, tabFocus           string
+	tabScroll                                        string
+	filterReturn                                     ui.Handle
+	history                                          []string
+	leftWidth, rightWidth                            float32
+	leftToggle, rightToggle                          ui.Handle
+	leftKeys, rightKeys                              portrait.KeyTrigger
+	queries                                          map[string]string
+	drills                                           map[string]string
+	scrolls                                          map[string]*ui.ScrollState
+	openCheckpoints                                  map[string]bool
+	selectedOutline                                  map[string]int
+	sidebarDocked, researchDocked                    bool
+	sidebarShown, sidebarEdge                        float32
+	sidebarInstant, wideReady, lastWide              bool
+	sidebarAnimating                                 bool
+	settle                                           int
+	plateRequest, plateReleasePending, plateReleased plates.Key
+	platePending, plateFailed, plateWindowActive     bool
+	plateDone                                        chan welcomePlateResult
+}
+
+type welcomePlateResult struct {
+	key plates.Key
+	ok  bool
 }
 
 type sidebarMotionKey struct{}
@@ -103,6 +118,9 @@ const (
 
 func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	if !s.ready {
+		if s.WindowID == "" {
+			s.WindowID = "shell"
+		}
 		s.queries = map[string]string{}
 		s.drills = map[string]string{}
 		s.openCheckpoints = map[string]bool{}
@@ -141,6 +159,9 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.checkpoints = false
 	}
 	doc := activeDocument(m.Workspace)
+	if doc.ID != "" && (s.plateWindowActive || s.platePending) {
+		s.releasePlates()
+	}
 	if c.Shortcut(ui.Ctrl, ui.KeyTab) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
 		if len(s.history) > 1 && a.Activate != nil {
 			a.Activate(s.history[1])
@@ -208,7 +229,6 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	}
 	root.Children(func() {
 		scenery := ui.Column(c).Fill().TextColor(portrait.Colors.Ink).Font(portrait.FontSans)
-		spaceOf(m).Paint(scenery, translucent)
 		scenery.Children(func() {
 			target := float32(0)
 			if s.sidebarDocked {
@@ -255,6 +275,27 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			inset := portrait.Shell.PageInset
 			edge := inset - (inset/2)*progress
 			s.sidebarEdge = edge
+
+			// Welcome geometry comes from the window and the settled split sizes,
+			// not from the page's previous-frame Bounds. The height is the net
+			// stage below the opaque 40pt page bar.
+			remaining := max(0, width-shownWidth)
+			first := remaining
+			pageRightInset := inset
+			if s.researchDocked {
+				first = remaining - right - 1
+				pageRightInset = inset / 2
+			}
+			pageWidth := max(0, first-edge-pageRightInset)
+			pageHeight := max(0, height-2*inset-portrait.Shell.PageBar)
+			var welcomePlate *ui.Bitmap
+			if doc.ID == "" {
+				welcomePlate = s.welcomePlate(c, m, pageWidth, pageHeight)
+			}
+			// A displayed plate has an opaque photographic surface. Do not let
+			// the window material show through that surface's scenery.
+			spaceOf(m).Paint(scenery, translucent && welcomePlate == nil)
+
 			stage := func() {
 				themed(c, &t).Fill().MinWidth(0).Children(func() {
 					if m.Message != "" || m.Workspace.RestoreError != "" {
@@ -267,16 +308,14 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 							}
 						})
 					}
-					page := func() { s.page(c, doc, m, a, slots) }
+					page := func() { s.page(c, doc, m, a, slots, welcomePlate, pageWidth, pageHeight) }
 					if !s.researchDocked {
 						ui.Column(c).Grow(1).MinHeight(0).FillWidth().Padding(inset, inset, inset, edge).Children(page)
 						return
 					}
-					remaining := max(0, width-shownWidth)
-					first := remaining - right - 1
 					quietSplit(c, &t).Grow(1).MinHeight(0).FillWidth().Children(func() {
 						if ui.Split(c.Key("research-split"), &first,
-							func() { themed(c, &t).Fill().Padding(inset, inset/2, inset, edge).Children(page) },
+							func() { themed(c, &t).Fill().Padding(inset, pageRightInset, inset, edge).Children(page) },
 							func() {
 								themed(c, &t).Fill().Padding(inset, inset, inset, inset/2).Children(func() { s.research(c, slots, true) })
 							}).Fill().SplitReset(remaining - portrait.Shell.ResearchWidth - 1).Changed() {

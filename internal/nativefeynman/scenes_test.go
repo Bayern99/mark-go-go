@@ -163,9 +163,13 @@ func TestShellScenes(t *testing.T) {
 		scenes = wuxingScenes()
 	}
 	t.Logf("exporting %d scenes", len(scenes))
+	plateStore := scenePlateStore()
 	for _, sc := range scenes {
 		t.Run(sc.name, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.Shell{Plates: plateStore, WindowID: "scene-" + sc.name}
+			if plateStore != nil {
+				defer plateStore.ReleaseWindow(shell.WindowID)
+			}
 			model := sceneModel(sc.feynman, sc.mode)
 			if sc.name == "dense_sidebar_genui_failure_light" {
 				model = denseSidebarSceneModel()
@@ -180,7 +184,18 @@ func TestShellScenes(t *testing.T) {
 				model.Appearance = portrait.Dark
 			}
 			if sc.empty {
-				model = nativeui.Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/Users/ada/Field Notes"}, {Name: "Lab", Root: "/Users/ada/Lab"}}}
+				model = nativeui.Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/Users/ada/Field Notes"}, {Name: "Lab", Root: "/Users/ada/Lab"}}, Appearance: model.Appearance, Spaces: model.Spaces}
+				if plateStore != nil {
+					// Pre-warming makes the exported welcome scene deterministic;
+					// production reaches the same cache hit through Prefetch.
+					welcomeSpace := portrait.DefaultSpace
+					if named, ok := portrait.SpaceNamed(sc.space); ok {
+						welcomeSpace = named
+					}
+					if _, ok := plateStore.Full(shell.WindowID, welcomeSpace, sc.dark); !ok {
+						t.Fatal("the welcome scene's photographic plate is unavailable")
+					}
+				}
 			}
 			sourceText := sceneDocument
 			if sc.document != "" {

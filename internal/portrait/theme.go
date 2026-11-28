@@ -28,6 +28,8 @@ type ShellTokens struct {
 	SpaceDotButton, SpaceDotCircle          float32
 	ResearchWidth, ResearchMin, ResearchMax float32
 	SidebarMin, SidebarMax, PageMin         float32
+	WelcomeMinWidth, WelcomeMinHeight       float32
+	WelcomeCardMax                          float32
 }
 
 var Shell = ShellTokens{
@@ -50,6 +52,7 @@ var Shell = ShellTokens{
 	SpaceDotButton: Sizes.Compact, SpaceDotCircle: 10,
 	ResearchWidth: 376, ResearchMin: 310, ResearchMax: 800,
 	SidebarMin: 180, SidebarMax: 420, PageMin: 412,
+	WelcomeMinWidth: 720, WelcomeMinHeight: 520, WelcomeCardMax: 460,
 }
 
 var Clear = white(0)

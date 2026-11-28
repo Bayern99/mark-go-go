@@ -330,7 +330,11 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 						row := group[start:end]
 						ui.Row(c.Key("space-row-" + row[0].Name)).FillWidth().Gap(portrait.Settings.SpaceGap).Children(func() {
 							for _, space := range row {
-								card := portrait.SpaceCard(c, space, space.Name == activeSpace.Name, s.dark)
+								var thumbnail *ui.Bitmap
+								if s.Plates != nil {
+									thumbnail, _ = s.Plates.Thumb(space, s.dark)
+								}
+								card := portrait.SpaceCardWithPlate(c, space, space.Name == activeSpace.Name, s.dark, thumbnail)
 								if card.Clicked() && a.SetSpace != nil {
 									a.SetSpace(space.Name)
 								}

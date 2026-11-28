@@ -115,6 +115,21 @@ func (s *Store) Thumb(space portrait.Space, dark bool) (*ui.Bitmap, bool) {
 	return bitmap, true
 }
 
+// CachedFull returns an already decoded full-size plate without touching the
+// filesystem or starting a decode. It lets the UI distinguish a synchronous
+// cache hit from a miss that should be handed to Prefetch.
+func (s *Store) CachedFull(windowID string, space portrait.Space, dark bool) (*ui.Bitmap, bool) {
+	key := keyFor(space, dark)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	element := s.fulls[fullKey{windowID: windowID, key: key}]
+	if element == nil {
+		return nil, false
+	}
+	s.fullLRU.MoveToFront(element)
+	return element.Value.(*fullEntry).bitmap, true
+}
+
 // Full synchronously loads and caches a full-size plate for windowID. Since
 // decoding is synchronous, interface code should normally use Prefetch.
 // Each window retains at most two plates and the process retains at most four.

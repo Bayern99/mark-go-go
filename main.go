@@ -22,6 +22,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativegenui"
 	"github.com/Bayern99/mark-go-go/internal/nativereview"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/review"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo"
@@ -81,12 +82,19 @@ func main() {
 	adapter := workspaceAdapter{svc: host}
 	reviewSvc := review.NewService()
 	research := feynman.NewResearchManager(adapter)
+	var plateStore *plates.Store
+	if resources, err := mygo.App.Path(mygo.PathResources); err == nil {
+		dir := filepath.Join(resources, "plates")
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			plateStore = plates.NewFromResources(dir)
+		}
+	}
 	externalServer := mcp.NewExternalServer(mcp.Dependencies{
 		Workspace: host,
 		Review:    reviewSvc,
 	})
 	host.CreateWindow = func(opts mygo.WindowOptions) *mygo.Window {
-		return nativeui.NewWindow(host, opts, nativegenui.Install(host), nativereview.Install(host, reviewSvc, review.NewCheckpointHost(adapter)), nativefeynman.NewExtension(research.Host(), reviewSvc), nativeai.Install(host, nativeai.Channel{
+		return nativeui.NewWindowWithPlates(host, opts, plateStore, nativegenui.Install(host), nativereview.Install(host, reviewSvc, review.NewCheckpointHost(adapter)), nativefeynman.NewExtension(research.Host(), reviewSvc), nativeai.Install(host, nativeai.Channel{
 			Listening: externalServer.Listening,
 			LastCall:  externalServer.LastCall,
 		}))

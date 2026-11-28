@@ -141,7 +141,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 		},
 		{
 			ID: "appearance", Label: "Appearance", Icon: portrait.IconPalette, Order: 20,
-			Keywords: []string{"appearance theme system light dark wu xing space pigment scenery accent workspace"},
+			Keywords: []string{"appearance theme system light dark wu xing space pigment scenery accent workspace", wuXingSpaceSearchKeywords()},
 			Dirty:    func() bool { return m.Appearance != portrait.System || m.Spaces[m.Workspace.Root] != "" },
 			Reset:    func() { resetPreferences(a, appearancePreference, spacePreference+m.Workspace.Root) },
 			Draw:     func(c *ui.Context, q SettingsQuery) { s.appearanceSettingsPage(c, m, a, q) },
@@ -273,7 +273,16 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 	return pages
 }
 
+func wuXingSpaceSearchKeywords() string {
+	parts := make([]string, len(portrait.Spaces))
+	for i, space := range portrait.Spaces {
+		parts[i] = space.SearchKeywords()
+	}
+	return strings.Join(parts, " ")
+}
+
 func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q SettingsQuery) {
+	spaceKeywords := wuXingSpaceSearchKeywords()
 	if !q.Active() || q.Matches("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
 		portrait.SettingsGroup(c, "Theme", func(rows *portrait.Rows) {
 			if q.Match("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
@@ -295,11 +304,11 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 			}
 		})
 	}
-	if q.Active() && !q.Matches("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space wu xing") {
+	if q.Active() && !q.Matches("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space wu xing", spaceKeywords) {
 		return
 	}
 	portrait.SettingsGroup(c, "Wu Xing Space", func(rows *portrait.Rows) {
-		if !q.Match("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space wu xing") {
+		if !q.Match("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space wu xing", spaceKeywords) {
 			return
 		}
 		spec := portrait.RowSpec{Title: "Space for this workspace", Description: m.Workspace.Name + " · each folder keeps its own pigment scenery and accent", Stacked: true}

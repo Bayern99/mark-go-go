@@ -294,7 +294,7 @@ func (s *Shell) commandItems(m Model, a Actions, slots Slots, width float32) []c
 		}
 		if a.SetSpace != nil {
 			for _, space := range portrait.Spaces {
-				add(commandItem{icon: portrait.IconPalette, title: "Space: " + space.Label, detail: "Colours of this workspace", run: func() { a.SetSpace(space.Name) }})
+				add(commandItem{icon: portrait.IconPalette, title: "Space: " + space.Label, detail: "Colours of this workspace", keywords: space.SearchKeywords(), run: func() { a.SetSpace(space.Name) }})
 			}
 		}
 	}

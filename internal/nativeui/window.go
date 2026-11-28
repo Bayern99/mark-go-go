@@ -551,6 +551,9 @@ func (w *Window) View(c *ui.Context) {
 	for _, root := range w.snapshot.Workspaces {
 		model.Spaces[root.Root] = w.Preference(spacePreference + root.Root)
 	}
+	for _, recent := range w.recents {
+		model.Spaces[recent.Root] = w.Preference(spacePreference + recent.Root)
+	}
 	model.Spaces[w.snapshot.Root] = w.Preference(spacePreference + w.snapshot.Root)
 	if d != nil {
 		doc := w.Active()

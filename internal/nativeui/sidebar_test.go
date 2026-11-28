@@ -296,32 +296,37 @@ func TestZeroIndentDrillDownAndAncestors(t *testing.T) {
 	}
 }
 
-func TestSidebarFooterSwitchesWuXingSpaceAndAppearance(t *testing.T) {
+func TestSidebarFooterOpensAppearanceAndSwitchesAppearance(t *testing.T) {
 	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	var shell nativeui.Shell
 	model := libraryModel()
-	var spaces []string
 	var appearances []portrait.Appearance
 	actions := nativeui.Actions{
-		SetSpace: func(name string) {
-			spaces = append(spaces, name)
-			model.Spaces = map[string]string{model.Workspace.Root: name}
-		},
+		SetSpace:      func(name string) { t.Errorf("footer current-Space button directly stored %q", name) },
 		SetAppearance: func(a portrait.Appearance) { appearances = append(appearances, a); model.Appearance = a },
 	}
 	app := ui.NewTester(func(c *ui.Context) {
 		shell.Draw(c, model, actions, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
-	if err := app.Click("Space: Wood–Fire"); err != nil {
-		t.Fatal(err)
+	current := mustAccess(t, app, ui.RoleButton, "Space")
+	space := portrait.SpaceFor(model.Workspace.Root)
+	if want := space.Label + " · " + space.Element; current.Description != want {
+		t.Fatalf("current Space description = %q, want %q", current.Description, want)
 	}
 	if err := app.Click("Switch to Dark Mode"); err != nil {
 		t.Fatal(err)
 	}
 	app.Frame()
-	if !slices.Equal(spaces, []string{"WoodFire"}) {
-		t.Fatalf("footer palette stored %v, want [WoodFire]", spaces)
+	if err := app.Click("Space"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); !ok {
+		t.Fatal("current Space button did not open Settings")
+	}
+	if _, ok := app.AccessByRole(ui.RoleHeading, "Appearance"); !ok {
+		t.Fatal("current Space button did not deep-link to Appearance")
 	}
 	if !slices.Equal(appearances, []portrait.Appearance{portrait.Dark}) {
 		t.Fatalf("footer appearance toggle stored %v, want [Dark]", appearances)

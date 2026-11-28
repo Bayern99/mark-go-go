@@ -29,10 +29,10 @@
 | 检查点 · Checkpoint | 原文在某一时刻的本地版本快照（可附带标签与来源），可与编辑中的文字比较或恢复。 |
 | Portrait | Mark Go Go 的界面设计语言，统一规定字体、颜色、材质与动效。 |
 | 布景 · Scenery | 窗口的彩色底面，侧栏直接坐在上面；取自所在 Space 当前外观的两端颜色。 |
-| Space | 一个工作区的颜色身份：八个五行 Space 之一，浅色与深色下各有布景、纸页、强调色和元素色。 |
+| Space | 一个工作区的颜色身份：十六个五行 Space 之一，浅色与深色下各有布景、纸页、强调色和元素色，共 32 套配色。未手选的工作区沿用冻结的旧八槽根路径哈希；旧 `Wood` / `Fire` / `Earth` / `Metal` / `Water` 名称分别透明解析到对应阳干。 |
 | 外观 · Appearance | System、Light 或 Dark；System 跟随系统的浅色或深色外观。 |
 | 纸页 · Page | 浮在布景上的不透明圆角纸面，承载当前原文及其顶行；颜色随 Space 与外观。 |
-| 侧栏 · Sidebar | 布景左侧的导航：命令入口、文档标签、工作区、文件或大纲。 |
+| 侧栏 · Sidebar | 布景左侧的导航：命令入口、文档标签、工作区、文件或大纲；底栏的当前境色块按钮直链 `Settings / Appearance`。 |
 | 设置中心 · Settings Center | `⌘,` 打开的统一设置 sheet；分类导航、实时搜索、重置与深链都从这里进入。 |
 | 设置页 · Settings page | 通过 `SettingsPage` 注册的一个设置分类；拥有标签、图标、关键词、绘制、可见性与可选重置行为。 |
 | 插件 · Plugin | 可在 `Settings / Plugins` 单独开关的功能模块（Feynman、GenUI、Git Checkpoints）。GenUI 缺省开启，其余缺省关闭；开关保存在 `mgo.plugin.*`。 |

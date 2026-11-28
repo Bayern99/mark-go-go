@@ -42,6 +42,21 @@ func TestPrintLightCanKeepCurrentAppearance(t *testing.T) {
 	}
 }
 
+func TestCSSResolvesLegacySpaceAliases(t *testing.T) {
+	space, ok := portrait.SpaceNamed("RenWater")
+	if !ok {
+		t.Fatal("RenWater is missing")
+	}
+	css := CSS(export.Options{SpaceName: "Water"})
+	if want := "--accent:" + Color(space.Light.Accent); !strings.Contains(css, want) {
+		t.Fatalf("Water alias CSS is missing %q", want)
+	}
+	unknown := CSS(export.Options{SpaceName: "Nowhere"})
+	if want := "--accent:" + Color(portrait.DefaultSpace.Light.Accent); !strings.Contains(unknown, want) {
+		t.Fatalf("unknown Space CSS is missing default %q", want)
+	}
+}
+
 func TestColorSerialization(t *testing.T) {
 	if got := Color(ui.Hex("#A1B2C3")); got != "#a1b2c3" {
 		t.Fatalf("opaque color = %q", got)

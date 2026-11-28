@@ -11,11 +11,12 @@ import (
 )
 
 const (
-	sourceWebUI   = "webui@c6504af"
-	sourceCOSS    = "coss@b2336c4"
-	sourceArc     = "arc@adr-0013"
-	sourceWuxing  = "wuxing@adr-0014"
-	sourceDerived = "portrait-derived"
+	sourceWebUI    = "webui@c6504af"
+	sourceCOSS     = "coss@b2336c4"
+	sourceArc      = "arc@adr-0013"
+	sourceWuxing   = "wuxing@adr-0014"
+	sourceWuxing21 = "wuxing@adr-0021"
+	sourceDerived  = "portrait-derived"
 )
 
 var tokenProvenance = func() map[string]string {
@@ -48,7 +49,8 @@ var tokenProvenance = func() map[string]string {
 	register(sourceDerived, "Type", "H3", "CodeSmall")
 	// Display, Title and Reading keep the WebUI sizes and take Arc's tracking rule.
 	register(sourceDerived, "Type", "Display", "Title", "Reading", "Heading")
-	register(sourceWuxing, "Spaces", "FiveElements", "MetalWater", "WoodFire", "Earth", "Metal", "Wood", "Water", "Fire")
+	register(sourceWuxing, "Spaces", "FiveElements", "WoodFire")
+	register(sourceWuxing21, "Spaces", "JiaWood", "BingFire", "WuEarth", "GengMetal", "RenWater", "YiWood", "DingFire", "JiEarth", "XinMetal", "GuiWater", "WaterWood", "FireEarth", "EarthMetal", "MetalWater")
 	register(sourceDerived, "DefaultSkeleton", "Period", "Base", "Glint")
 	register(sourceDerived, "Frame", "Inset", "InnerRadius", "OuterRadius")
 	register(sourceDerived, "Form", "Field", "FieldCompact", "Radius", "PadX", "Gap", "AreaMin", "AreaCompact", "AreaPadY", "LabelGap", "HelpGap", "SelectMin", "SelectMax", "MenuRow", "MenuRadius", "MenuPad", "MenuMin", "MenuMax", "PopoverPad", "PopoverGap", "PopoverHeader", "PopoverWide", "DialogWidth", "DialogPad", "DialogGap", "ListMax", "BubbleRatio", "BubbleMax")
@@ -104,7 +106,7 @@ func TestEveryTokenDeclaresProvenance(t *testing.T) {
 		actual["Spaces."+space.Name] = struct{}{}
 	}
 
-	allowed := map[string]bool{sourceWebUI: true, sourceCOSS: true, sourceArc: true, sourceWuxing: true, sourceDerived: true}
+	allowed := map[string]bool{sourceWebUI: true, sourceCOSS: true, sourceArc: true, sourceWuxing: true, sourceWuxing21: true, sourceDerived: true}
 	var failures []string
 	for path := range actual {
 		source, ok := tokenProvenance[path]
@@ -171,7 +173,8 @@ func TestTokensMatchTheirSource(t *testing.T) {
 		t.Errorf("Tones = %+v, want %+v", portrait.Tones, wantTones)
 	}
 
-	assertTokenSources(t, sourceWuxing, "Colors.Accent", "Colors.Paper", "Colors.Success", "Spaces.FiveElements", "Spaces.MetalWater", "Spaces.WoodFire", "Spaces.Earth")
+	assertTokenSources(t, sourceWuxing, "Colors.Accent", "Colors.Paper", "Colors.Success", "Spaces.FiveElements", "Spaces.WoodFire")
+	assertTokenSources(t, sourceWuxing21, "Spaces.JiaWood", "Spaces.BingFire", "Spaces.WuEarth", "Spaces.GengMetal", "Spaces.RenWater", "Spaces.YiWood", "Spaces.DingFire", "Spaces.JiEarth", "Spaces.XinMetal", "Spaces.GuiWater", "Spaces.WaterWood", "Spaces.FireEarth", "Spaces.EarthMetal", "Spaces.MetalWater")
 	assertTokenSources(t, sourceDerived,
 		"Colors.ModalScrim", "Colors.Code", "Type.Heading", "Type.Display", "Type.Title", "Type.Reading",
 		"Sizes.Compact", "Sizes.Regular", "Sizes.Large",

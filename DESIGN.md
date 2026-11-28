@@ -1,19 +1,19 @@
 # Portrait 2.0 界面设计
 
-Mark Go Go 的原生桌面界面由 MyGo Native UI 绘制，[internal/portrait](internal/portrait/) 是全部设计变量与共用控件的唯一来源。窗口采用受 Arc 启发的彩色布景与悬浮纸页结构，结合中国传统色五行八境与统一设置中心：组件语义与契约见 [ADR 0012](docs/adr/0012-portrait-2-coss-reference-and-contracts.md)；布景、纸页与命令栏见 [ADR 0013](docs/adr/0013-arc-experiment-scenery-page-command-bar.md)；五行 Space、每个 Space 自有的强调色与深色外观见 [ADR 0014](docs/adr/0014-wuxing-spaces-per-space-accent-and-dark-mode.md)；统一设置中心见 [ADR 0015](docs/adr/0015-unified-settings-center.md)；实现入口见 [原生窗口外壳](internal/nativeui/shell.go) 和 [原生编辑器](internal/nativeeditor/)。
+Mark Go Go 的原生桌面界面由 MyGo Native UI 绘制，[internal/portrait](internal/portrait/) 是全部设计变量与共用控件的唯一来源。窗口采用受 Arc 启发的彩色布景与悬浮纸页结构，结合中国传统色五行十六境与统一设置中心：组件语义与契约见 [ADR 0012](docs/adr/0012-portrait-2-coss-reference-and-contracts.md)；布景、纸页与命令栏见 [ADR 0013](docs/adr/0013-arc-experiment-scenery-page-command-bar.md)；五行 Space、每个 Space 自有的强调色与深色外观见 [ADR 0014](docs/adr/0014-wuxing-spaces-per-space-accent-and-dark-mode.md) 与 [ADR 0021](docs/adr/0021-wuxing-16-spaces-and-threshold-plates.md)；统一设置中心见 [ADR 0015](docs/adr/0015-unified-settings-center.md)；实现入口见 [原生窗口外壳](internal/nativeui/shell.go) 和 [原生编辑器](internal/nativeeditor/)。
 
 ## 设计立场
 
 - **窗口是一个房间，纸页是其中唯一的实体。** 窗口本身是带颜色的布景，侧栏直接坐在布景上，不加卡片和边线；原文是浮在布景上的一张不透明白纸。界面里其余的东西都比这张纸轻。
 - **导航在侧面，不在顶上。** 打开的原文是侧栏里的竖排标签，文件名不会被挤短。原来的标签行、文档工具行和状态行三行界面合成纸页顶部的一行。
 - **其余一切交给命令栏。** `⌘K` 或 `⌘T` 打开命令栏，搜索打开的原文、工作区文件、标题和全部命令，不必记住东西放在哪里。
-- **工作区即 Space。** 每个文件夹工作区是八个五行 Space 之一，布景、纸页、强调色和元素色都随它变，一眼认出身在哪个工作区。浅色与深色外观同样完整。
-- **不照搬的部分。** 强调色属于 Space 而不随系统强调色变，16 套配色逐套验算对比度。Arc 的文字灰度达不到正文对比度，墨色是五行表中的墨色与霜白。字体不用衬线展示体，产品内只有无衬线。
+- **工作区即 Space。** 每个文件夹工作区是十六个五行 Space 之一，布景、纸页、强调色和元素色都随它变，一眼认出身在哪个工作区。浅色与深色外观同样完整。
+- **不照搬的部分。** 强调色属于 Space 而不随系统强调色变，32 套配色逐套验算对比度。Arc 的文字灰度达不到正文对比度，墨色是五行表中的墨色与霜白。字体不用衬线展示体，产品内只有无衬线。
 
 ## 窗口构成
 
-- **布景 Scenery**：窗口底色是取自所在 Space 当前外观的 160° Oklab 三段渐变。八种 Space 按工作区根路径保存；侧栏底栏色点是唯一高频快速切换，完整选择在 `Settings / Appearance`，命令栏保留 `Space: …` 命令。外观 System / Light / Dark 同样由侧栏昼夜按钮、Settings 或命令栏切换。工作区菜单和 macOS View 不再维护第二套编辑器，View 的 `Appearance…` 直接深链。主窗口布景保持不透明传统色，玻璃只用于浮层。 [布景](internal/portrait/space.go) · [设置中心](internal/nativeui/settings.go)
-- **侧栏**：自上而下是窗口控件行、工作区切换器（应用内主题菜单，仅含工作区、Open Folder、Close Workspace 与 `Settings…`）、命令入口（`⌘K` 键帽）、打开的原文、`Files / Outline` 与按需 SearchField、零缩进目录钻取与祖先栈。底部保留八境五行色点、昼夜切换、多工作区色点、Settings 与新建原文；Plugins 菜单已迁入 `Settings / Plugins`。641 点及以上停靠，较窄时使用抽屉。 [侧栏](internal/nativeui/sidebar.go) · [设置页注册](internal/nativeui/settings_pages.go)
+- **布景 Scenery**：窗口底色是取自所在 Space 当前外观的 160° Oklab 三段渐变。未手选的工作区按永久冻结的旧八槽顺序做根路径哈希，再经只读别名映射到规范境，扩容不会改变既有工作区身份；已保存的十六个规范名与 `Wood` / `Fire` / `Earth` / `Metal` / `Water` 五个旧名都可解析。侧栏底栏只保留一颗当前境色块按钮并直链 `Settings / Appearance`，完整选择在设置页，命令栏保留 `Space: …` 命令。外观 System / Light / Dark 同样由侧栏昼夜按钮、Settings 或命令栏切换。工作区菜单和 macOS View 不再维护第二套编辑器，View 的 `Appearance…` 直接深链。主窗口布景保持不透明传统色，玻璃只用于浮层。 [布景](internal/portrait/space.go) · [设置中心](internal/nativeui/settings.go)
+- **侧栏**：自上而下是窗口控件行、工作区切换器（应用内主题菜单，仅含工作区、Open Folder、Close Workspace 与 `Settings…`）、命令入口（`⌘K` 键帽）、打开的原文、`Files / Outline` 与按需 SearchField、零缩进目录钻取与祖先栈。底部保留当前境色块按钮、昼夜切换、多工作区色点、Settings 与新建原文；Plugins 菜单已迁入 `Settings / Plugins`。641 点及以上停靠，较窄时使用抽屉。 [侧栏](internal/nativeui/sidebar.go) · [设置页注册](internal/nativeui/settings_pages.go)
 - **纸页 Page**：所在 Space 的纸色（浅色为白，深色为各 Space 的深色纸）、圆角 12、带一圈发丝线和柔和投影，距窗口边缘 8 点。顶部一行依次是侧栏开关（侧栏未停靠时）、可点击定位的祖先路径与当前文件名、编辑状态、Preview / Markdown / GenUI 切换、检查点和研究面板开关；其下只有内容，不再有底部状态行。侧栏文件行、文档标签与纸页路径不弹出遮挡内容的完整路径悬浮提示。 [纸页](internal/nativeui/document.go)
 - **研究面板**：启用 Feynman 后，1180 点及以上宽度时是并排的第二张纸，像 Arc 的分屏；两张纸之间的空隙可拖动调宽。较窄时是从右侧滑出的玻璃抽屉。抽屉关闭或按 Esc 后，焦点返回其入口。 [窗口外壳](internal/nativeui/shell.go) · [键盘与窄窗用例](internal/nativeui/shell_test.go)
 - **窗口控件**：macOS 隐藏系统标题栏，红绿灯落在侧栏顶部；侧栏开关、路径和视图切换与红绿灯同处一条水平线，这一行可以拖动窗口。侧栏收起时纸页顶行让出红绿灯的位置。Linux 与 Windows 保留系统标题栏。 [窗口适配](internal/nativeui/window.go) · [窗口控件用例](internal/nativeui/sidebar_test.go)
@@ -30,7 +30,7 @@ Mark Go Go 的原生桌面界面由 MyGo Native UI 绘制，[internal/portrait](
 
 ## Portrait 模块
 
-原生各包只从 Portrait 取字体、字号、颜色、材质和动效。 [守护测试](internal/portrait/contract_test.go) 在原生包中发现字号数字、颜色字面量或字体名时失败。每个设计变量登记 `webui@c6504af`、`coss@b2336c4`、`arc@adr-0013`、`wuxing@adr-0014` 或 `portrait-derived` 之一。颜色、材质、色调和主题由当前 `(Space, 深浅)` 推导：窗口外壳每帧先调用 `portrait.Use`，原生各包照旧读取 `portrait.Colors`、`portrait.Materials`、`portrait.Tones` 和 `portrait.Theme()`。 [外观](internal/portrait/appearance.go)
+原生各包只从 Portrait 取字体、字号、颜色、材质和动效。 [守护测试](internal/portrait/contract_test.go) 在原生包中发现字号数字、颜色字面量或字体名时失败。每个设计变量登记 `webui@c6504af`、`coss@b2336c4`、`arc@adr-0013`、`wuxing@adr-0014`、`wuxing@adr-0021` 或 `portrait-derived` 之一。颜色、材质、色调和主题由当前 `(Space, 深浅)` 推导：窗口外壳每帧先调用 `portrait.Use`，原生各包照旧读取 `portrait.Colors`、`portrait.Materials`、`portrait.Tones` 和 `portrait.Theme()`。 [外观](internal/portrait/appearance.go)
 
 - **字体**：界面与正文 Inter，一级和二级标题 Inter Display，代码 IBM Plex Mono，图标 Phosphor；汉字按字形回退到 IBM Plex Sans SC。字体和许可证随应用打包。 [字号与颜色](internal/portrait/portrait.go) · [字体资源](internal/portrait/fonts/)
 - **字号阶梯**保持封闭：display 28/36、title 20/28、reading 16/28、small 14/22、ui 13/18、control 13/20、meta 12/16、code 13/22，新增 H3 18/28 与 mono CodeSmall 12/18；没有小于 12 的界面文字。Preview 标题为 H1 28、H2 20、H3 18、H4 16、H5 14、H6 13。编辑器阅读字号 15–18、源码字号 12–14 与行宽 560/624/720 由独立 `EditorTokens` 派生，不改变界面 Type 阶梯。 [字号与颜色](internal/portrait/portrait.go) · [编辑器变量](internal/portrait/editor.go)
@@ -61,9 +61,9 @@ Mark Go Go 的原生桌面界面由 MyGo Native UI 绘制，[internal/portrait](
 ## 界面改动如何验收
 
 1. 先从目标交互找到原生窗口、状态与绘制代码。按需检查空态、错误、禁用、键盘焦点和窗口缩放行为。
-2. 新的设计变量加入 Portrait 模块并登记来源，通过 [ADR 0012](docs/adr/0012-portrait-2-coss-reference-and-contracts.md) 的五类契约（取值与不变量按 [ADR 0013](docs/adr/0013-arc-experiment-scenery-page-command-bar.md) 与 [ADR 0014](docs/adr/0014-wuxing-spaces-per-space-accent-and-dark-mode.md) 更新，C3 覆盖全部 16 套配色）：来源登记、取值锁定、WCAG AA 实算、封闭阶梯和派生不变量；原生包的存量字面量只减不增。组件外观在 Portrait Visual Gallery 中以结构与关系型像素断言验收，界面行为通过 `ui.Tester` 在界面的公开绘制入口测试。
+2. 新的设计变量加入 Portrait 模块并登记来源，通过 [ADR 0012](docs/adr/0012-portrait-2-coss-reference-and-contracts.md) 的五类契约（取值与不变量按 [ADR 0013](docs/adr/0013-arc-experiment-scenery-page-command-bar.md) 与 [ADR 0014](docs/adr/0014-wuxing-spaces-per-space-accent-and-dark-mode.md) 更新，C3 覆盖全部 32 套配色）：来源登记、取值锁定、WCAG AA 实算、封闭阶梯和派生不变量；原生包的存量字面量只减不增。组件外观在 Portrait Visual Gallery 中以结构与关系型像素断言验收，界面行为通过 `ui.Tester` 在界面的公开绘制入口测试。
 3. 运行覆盖该功能的 Go 测试；Markdown 编辑和 Preview 保真还由 [26 份原文语料](internal/testdata/markdown/) 覆盖。
-4. 要看整窗效果时导出 2× 场景图：`MGG_SCENES_DIR=/tmp/mgg MGG_SCENES_PREFIX=v2_ MGG_SCENES_SET=wuxing go test ./internal/nativefeynman -run TestShellScenes -v`。除八个 Space 的浅色/深色回归外，矩阵覆盖设置分类、搜索与窄窗、工作区菜单、研究弹层、检查点、提案、链接 hover、查找栏和 GenUI request。 [场景](internal/nativefeynman/scenes_list_test.go)
+4. 要看整窗效果时导出 2× 场景图：`MGG_SCENES_DIR=/tmp/mgg MGG_SCENES_PREFIX=v2_ MGG_SCENES_SET=wuxing go test ./internal/nativefeynman -run TestShellScenes -v`。除十六个 Space 的浅色/深色回归外，矩阵覆盖设置分类、搜索与窄窗、工作区菜单、研究弹层、检查点、提案、链接 hover、查找栏和 GenUI request。 [场景](internal/nativefeynman/scenes_list_test.go)
 5. 涉及原生菜单、Finder、输入法或辅助技术时，在 macOS 应用中执行 [原生 Automation 流程](docs/agents/native-automation.md)，并记录对应构建和实测结果。
 
 ## 已知边界

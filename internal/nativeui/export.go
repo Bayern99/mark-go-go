@@ -195,10 +195,7 @@ func PaperSize(value string) pdf.Paper {
 
 func (w *Window) ExportOptions(title string) export.Options {
 	root := w.Workspace().Root
-	space := portrait.SpaceFor(root)
-	if named, ok := portrait.SpaceNamed(w.Preference(spacePreference + root)); ok {
-		space = named
-	}
+	space := portrait.ResolveSpace(root, w.Preference(spacePreference+root))
 	dark := portrait.AppearanceNamed(w.Preference(appearancePreference)).IsDark(w.shell.dark)
 	baseDir := ""
 	if path := w.Active().Path; path != "" {

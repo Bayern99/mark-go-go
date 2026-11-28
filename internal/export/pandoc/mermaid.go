@@ -50,21 +50,24 @@ func rasterizeSVGTo2xPNG(svg []byte) ([]byte, int, int, error) {
 	return encoded.Bytes(), width, height, nil
 }
 
-func renderMermaidPortraitSVG(body string, options export.Options) ([]byte, error) {
+func portraitMermaidPalette(options export.Options) mermaid.Palette {
 	space, ok := portrait.SpaceNamed(options.SpaceName)
 	if !ok {
 		space = portrait.DefaultSpace
 	}
 	colors := portrait.Snapshot(space, false).Colors
 	paper := colors.Paper
-	palette := mermaid.Palette{
+	return mermaid.Palette{
 		Background: opaqueHex(paper, paper),
 		NodeFill:   opaqueHex(colors.Fill, paper),
 		NodeStroke: opaqueHex(colors.Accent, paper),
 		Text:       opaqueHex(colors.Ink, paper),
 		Edge:       opaqueHex(colors.Ink2, paper),
 	}
-	return renderMermaidSVG(body, mermaid.WithCustomTheme("portrait", palette))
+}
+
+func renderMermaidPortraitSVG(body string, options export.Options) ([]byte, error) {
+	return renderMermaidSVG(body, mermaid.WithCustomTheme("portrait", portraitMermaidPalette(options)))
 }
 
 func mermaidImage(body, formatID string, options export.Options) (string, error) {

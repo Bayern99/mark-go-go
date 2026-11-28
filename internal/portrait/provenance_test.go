@@ -57,6 +57,7 @@ var tokenProvenance = func() map[string]string {
 	register(sourceDerived, "Settings", "Width", "Height", "Margin", "Radius", "Rail", "Header", "Column", "ColumnPadX", "ColumnPadTop", "ColumnPadBottom", "GroupGap", "HeadingGap", "NavRow", "NavSectionGap", "Collapse", "Row", "RowCompact", "RowPadX", "RowPadY", "RowGap", "DescriptionMax", "SpacePreview")
 	register(sourceDerived, "Editor", "Body", "Code", "Column", "GutterLeft", "GutterRight", "BlockRadius", "BlockPadX", "BlockPadY", "TableCellPadX", "TableCellPadY", "TableRadius", "TableColumnMin", "TableColumnMax", "TableColumnResizeMin", "TableRowMin", "TableEdgeFade", "TableGutter", "TableHandle", "TablePin", "TableInsertZone", "TableIndicator", "ListGap", "NestedListGap", "ParagraphGap", "HeadingBefore", "HeadingAfter", "CodeBlockBottom", "ThematicBreakHeight", "QuoteBarWidth", "Hairline")
 	register(sourceDerived, "IconSizes", "XS", "S", "M", "L")
+	register(sourceDerived, "SpaceGrid", "OptionWidth", "OptionHeight", "Dot")
 	register(sourceDerived, "GenUI",
 		"Card.From", "Card.To", "Card.Shadows",
 		"CardRadius", "CardPadding", "CardGap", "SkeletonRadius",
@@ -97,6 +98,7 @@ func TestEveryTokenDeclaresProvenance(t *testing.T) {
 		{"Settings", portrait.Settings},
 		{"Editor", portrait.Editor},
 		{"IconSizes", portrait.IconSizes},
+		{"SpaceGrid", portrait.SpaceGrid},
 		{"GenUI", portrait.GenUI},
 	} {
 		collectTokenPaths(root.name, reflect.ValueOf(root.value), actual)
@@ -182,6 +184,7 @@ func TestTokensMatchTheirSource(t *testing.T) {
 		"GenUI.StatusDot", "GenUI.BackendCardHeight", "GenUI.BackendCardBorder", "GenUI.SelectionBorder", "GenUI.BackendCardSelectedInset",
 		"GenUI.CommandWidth", "GenUI.CommandMenuWidth", "GenUI.ReadingBottom", "GenUI.NoteRule",
 		"Radii.XS", "Radii.S", "Radii.M", "Radii.L", "Radii.XL", "Radii.Pill", "Radii.Track", "Radii.Segment",
+		"SpaceGrid.OptionWidth", "SpaceGrid.OptionHeight", "SpaceGrid.Dot",
 	)
 }
 

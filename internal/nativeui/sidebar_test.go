@@ -296,7 +296,7 @@ func TestZeroIndentDrillDownAndAncestors(t *testing.T) {
 	}
 }
 
-func TestSidebarFooterOpensAppearanceAndSwitchesAppearance(t *testing.T) {
+func TestSidebarFooterOpensSpacePopoverAndSwitchesAppearance(t *testing.T) {
 	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	var shell nativeui.Shell
 	model := libraryModel()
@@ -322,11 +322,11 @@ func TestSidebarFooterOpensAppearanceAndSwitchesAppearance(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); !ok {
-		t.Fatal("current Space button did not open Settings")
+	if _, ok := app.AccessByRole(ui.RolePopup, "Space options"); !ok {
+		t.Fatal("current Space button did not open its Space popover")
 	}
-	if _, ok := app.AccessByRole(ui.RoleHeading, "Appearance"); !ok {
-		t.Fatal("current Space button did not deep-link to Appearance")
+	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); ok {
+		t.Fatal("current Space button opened Settings instead of the direct picker")
 	}
 	if !slices.Equal(appearances, []portrait.Appearance{portrait.Dark}) {
 		t.Fatalf("footer appearance toggle stored %v, want [Dark]", appearances)

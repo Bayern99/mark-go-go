@@ -479,15 +479,19 @@ func (s *Shell) sidebarFooter(c *ui.Context, m Model, a Actions) {
 	ui.Column(c).FillWidth().Shrink(0).Gap(4).Padding(6, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(portrait.Colors.Line).Children(func() {
 		ui.Row(c.Key("current-space-footer")).FillWidth().MinHeight(portrait.Sizes.Compact).Gap(2).AlignItems(ui.Center).Children(func() {
 			description := activeSpace.Label + " · " + activeSpace.Element
-			button := ui.ButtonBase(c.Key("current-space")).Label("Space").Description(description).
+			button := ui.ButtonBase(c.Key("current-space")).Label("Space").Description(description).Expanded(s.spaceOpen).
 				Size(portrait.Shell.SpaceDotButton, portrait.Shell.SpaceDotButton).Radius(portrait.Radii.S).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
 			portrait.Press(button, portrait.Quiet)
 			button.Children(func() {
 				activeSpace.Swatch(ui.Box(c).Size(portrait.Shell.SpaceDotCircle, portrait.Shell.SpaceDotCircle).Radius(portrait.Radii.XS).AccessHidden(true))
 			})
 			if button.Clicked() {
-				s.OpenSettings("appearance")
+				s.spaceOpen = !s.spaceOpen
+				if s.spaceOpen {
+					s.openSpacePopover(activeSpace)
+				}
 			}
+			s.spacePopover(c, button, activeSpace, a)
 			ui.Row(c).Grow(1)
 			if a.SetAppearance != nil {
 				icon, label, next := portrait.IconMoon, "Switch to Dark Mode", portrait.Dark

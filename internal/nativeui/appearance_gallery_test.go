@@ -1,0 +1,265 @@
+package nativeui_test
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestAppearanceGalleryFiveColumnsAtDefaultSheet(t *testing.T) {
+	net := portrait.SpaceGalleryNet()
+	if net < 620 || net > 624 {
+		t.Fatalf("default gallery net width %v, want about 622", net)
+	}
+	if got := portrait.SpaceGalleryColumns(net); got != 5 {
+		t.Fatalf("SpaceGalleryColumns(%v) = %d, want 5", net, got)
+	}
+	need := 5*portrait.Settings.SpaceCardMin + 4*portrait.Settings.SpaceGap
+	if need > net {
+		t.Fatalf("five cards need %v, net width is %v", need, net)
+	}
+
+	app := openAppearance(t, int(portrait.Settings.Width+2*portrait.Settings.Margin), int(portrait.Settings.Height+2*portrait.Settings.Margin))
+	if len(portrait.Spaces) != 16 {
+		t.Fatalf("Spaces = %d, want 16", len(portrait.Spaces))
+	}
+	group := mustAccess(t, app, ui.RoleGroup, "Space for this workspace").Bounds
+	banner := spaceCardBounds(t, app, portrait.Spaces[0])
+	yang, yin, cycle := portrait.Spaces[1:6], portrait.Spaces[6:11], portrait.Spaces[11:16]
+	assertMatrixRow(t, app, yang, group)
+	assertMatrixRow(t, app, yin, group)
+	assertMatrixRow(t, app, cycle, group)
+
+	first := spaceCardBounds(t, app, yang[0])
+	last := spaceCardBounds(t, app, yang[len(yang)-1])
+	if banner.Y+banner.H > first.Y+1 {
+		t.Fatalf("Five Elements %v is not above the yang row %v", banner, first)
+	}
+	if banner.X < first.X-1 || banner.X > first.X+1 || banner.X+banner.W < last.X+last.W-1 || banner.X+banner.W > last.X+last.W+1 {
+		t.Fatalf("Five Elements %v is not the full width of the yang row %v..%v", banner, first.X, last.X+last.W)
+	}
+	midBanner := banner.X + banner.W/2
+	midRow := (first.X + last.X + last.W) / 2
+	if midBanner < midRow-1 || midBanner > midRow+1 {
+		t.Fatalf("Five Elements center %v, matrix center %v", midBanner, midRow)
+	}
+	yinTop := spaceCardBounds(t, app, yin[0])
+	cycleTop := spaceCardBounds(t, app, cycle[0])
+	if first.Y >= yinTop.Y || yinTop.Y >= cycleTop.Y {
+		t.Fatalf("row order yang %v yin %v cycle %v", first.Y, yinTop.Y, cycleTop.Y)
+	}
+	for _, space := range portrait.Spaces {
+		assertNameInsideCard(t, app, space)
+	}
+}
+
+func TestAppearanceGalleryWrapsAndSelectsWhenTheSheetIsNarrow(t *testing.T) {
+	for _, width := range []int{784, int(portrait.Settings.Collapse)} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			model := libraryModel()
+			model.Spaces = map[string]string{}
+			var shell nativeui.Shell
+			actions := nativeui.Actions{SetSpace: func(name string) {
+				model.Spaces[model.Workspace.Root] = name
+			}}
+			app := ui.NewTester(func(c *ui.Context) {
+				shell.Draw(c, model, actions, nativeui.Slots{})
+			}, width, 820)
+			app.Frame()
+			shell.OpenSettings("appearance")
+			app.Frame()
+			app.Frame()
+
+			group := mustAccess(t, app, ui.RoleGroup, "Space for this workspace").Bounds
+			for _, spaces := range [][]portrait.Space{portrait.Spaces[1:6], portrait.Spaces[6:11], portrait.Spaces[11:16]} {
+				assertGroupWraps(t, app, spaces, group)
+			}
+			banner := spaceCardBounds(t, app, portrait.Spaces[0])
+			left, right := rowSpan(t, app, portrait.Spaces[1:6])
+			if banner.X < left-1 || banner.X > left+1 || banner.X+banner.W < right-1 || banner.X+banner.W > right+1 {
+				t.Fatalf("banner %v does not span the wrapped matrix [%v, %v]", banner, left, right)
+			}
+			if banner.Y+banner.H > spaceCardBounds(t, app, portrait.Spaces[1]).Y+1 {
+				t.Fatalf("banner %v overlaps the first wrapped card", banner)
+			}
+
+			var previous string
+			for _, space := range portrait.Spaces {
+				revealSpace(t, app, space)
+				if err := app.Click(space.Label); err != nil {
+					t.Fatalf("click %s: %v", space.Name, err)
+				}
+				app.Frame()
+				chosen := mustAccess(t, app, ui.RoleButton, "Space: "+space.Label)
+				// SpaceCard is a button. AccessSelected is the pressed
+				// state, which the accessibility tree reports as Checked.
+				if !chosen.Checked {
+					t.Fatalf("%s AccessSelected = false after click", space.Name)
+				}
+				if previous != "" {
+					prior := mustAccess(t, app, ui.RoleButton, "Space: "+previous)
+					if prior.Checked {
+						t.Fatalf("%s stayed selected after choosing %s", previous, space.Label)
+					}
+				}
+				card := chosen.Bounds
+				if card.X < group.X-1 || card.X+card.W > group.X+group.W+1 {
+					t.Fatalf("selected %s overflows the group: card %v group %v", space.Name, card, group)
+				}
+				assertNameInsideCard(t, app, space)
+				previous = space.Label
+			}
+		})
+	}
+}
+
+func openAppearance(t *testing.T, width, height int) *ui.Tester {
+	t.Helper()
+	var shell nativeui.Shell
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+	}, width, height)
+	app.Frame()
+	shell.OpenSettings("appearance")
+	app.Frame()
+	app.Frame()
+	return app
+}
+
+func spaceCardBounds(t *testing.T, app *ui.Tester, space portrait.Space) ui.Rect {
+	t.Helper()
+	return mustAccess(t, app, ui.RoleButton, "Space: "+space.Label).Bounds
+}
+
+func assertMatrixRow(t *testing.T, app *ui.Tester, spaces []portrait.Space, group ui.Rect) {
+	t.Helper()
+	first := spaceCardBounds(t, app, spaces[0])
+	prev := first
+	for i, space := range spaces {
+		card := spaceCardBounds(t, app, space)
+		if i > 0 {
+			if card.Y < first.Y-1 || card.Y > first.Y+1 {
+				t.Fatalf("%s Y=%v, want the same row as %s Y=%v", space.Name, card.Y, spaces[0].Name, first.Y)
+			}
+			if card.X < prev.X+prev.W-0.5 {
+				t.Fatalf("%s %v overlaps %s %v", space.Name, card, spaces[i-1].Name, prev)
+			}
+			gap := card.X - (prev.X + prev.W)
+			if gap < portrait.Settings.SpaceGap-1.5 || gap > portrait.Settings.SpaceGap+1.5 {
+				t.Fatalf("gap before %s = %v, want %v", space.Name, gap, portrait.Settings.SpaceGap)
+			}
+			if card.W < first.W-2 || card.W > first.W+2 {
+				t.Fatalf("%s width %v, want about %v", space.Name, card.W, first.W)
+			}
+		}
+		if card.X < group.X-1 || card.X+card.W > group.X+group.W+1 {
+			t.Fatalf("%s %v overflows the Space row %v", space.Name, card, group)
+		}
+		if card.W+0.5 < portrait.Settings.SpaceCardMin {
+			t.Fatalf("%s width %v is under the %v minimum", space.Name, card.W, portrait.Settings.SpaceCardMin)
+		}
+		prev = card
+	}
+}
+
+func assertGroupWraps(t *testing.T, app *ui.Tester, spaces []portrait.Space, group ui.Rect) {
+	t.Helper()
+	var rows []float32
+	var prev ui.Rect
+	var prevY float32
+	var havePrev bool
+	for _, space := range spaces {
+		card := spaceCardBounds(t, app, space)
+		if card.X < group.X-1 || card.X+card.W > group.X+group.W+1 {
+			t.Fatalf("%s %v overflows the Space row %v", space.Name, card, group)
+		}
+		placed := false
+		for _, y := range rows {
+			if card.Y >= y-1 && card.Y <= y+1 {
+				placed = true
+				break
+			}
+		}
+		if !placed {
+			rows = append(rows, card.Y)
+		}
+		if havePrev && card.Y >= prevY-1 && card.Y <= prevY+1 && card.X < prev.X+prev.W-0.5 {
+			t.Fatalf("%s %v overlaps the card beside it %v", space.Name, card, prev)
+		}
+		prev, prevY, havePrev = card, card.Y, true
+	}
+	if len(rows) < 2 {
+		t.Fatalf("%s did not wrap: %d visual row(s) at group width %v", spaces[0].Name, len(rows), group.W)
+	}
+}
+
+func rowSpan(t *testing.T, app *ui.Tester, spaces []portrait.Space) (left, right float32) {
+	t.Helper()
+	left = spaceCardBounds(t, app, spaces[0]).X
+	for _, space := range spaces {
+		card := spaceCardBounds(t, app, space)
+		if card.X < left {
+			left = card.X
+		}
+		if edge := card.X + card.W; edge > right {
+			right = edge
+		}
+	}
+	return left, right
+}
+
+func assertNameInsideCard(t *testing.T, app *ui.Tester, space portrait.Space) {
+	t.Helper()
+	card := spaceCardBounds(t, app, space)
+	for _, text := range []string{space.Label, space.Element} {
+		r, ok := app.Find(text)
+		if !ok {
+			t.Fatalf("missing text %q", text)
+		}
+		if r.X < card.X-1 || r.Y < card.Y-1 || r.X+r.W > card.X+card.W+1 || r.Y+r.H > card.Y+card.H+1 {
+			t.Fatalf("%q %v is outside card %s %v", text, r, space.Name, card)
+		}
+		limit := portrait.Type.UI.Leading + 2
+		if text == space.Element {
+			limit = portrait.Type.Meta.Leading + 2
+		}
+		if r.H < portrait.Type.Meta.Leading-1 || r.H > limit || r.W < portrait.Type.Meta.Size {
+			t.Fatalf("%q is not a single readable line inside %s: %v", text, space.Name, r)
+		}
+	}
+}
+
+func revealSpace(t *testing.T, app *ui.Tester, space portrait.Space) ui.AccessInfo {
+	t.Helper()
+	name := "Space: " + space.Label
+	var info ui.AccessInfo
+	for range 24 {
+		var ok bool
+		info, ok = app.AccessByRole(ui.RoleButton, name)
+		if !ok {
+			t.Fatalf("missing space card %q", name)
+		}
+		content, cok := app.Access("Settings content")
+		if !cok {
+			t.Fatal("Settings content is missing")
+		}
+		view, r := content.Bounds, info.Bounds
+		if !info.Offscreen && r.H > 0 && r.Y >= view.Y-0.5 && r.Y+r.H <= view.Y+view.H+0.5 {
+			return info
+		}
+		dy := float32(80)
+		switch {
+		case r.H > 0 && r.Y+r.H > view.Y+view.H:
+			dy = r.Y + r.H - (view.Y + view.H) + 12
+		case r.H > 0 && r.Y < view.Y:
+			dy = r.Y - view.Y - 12
+		}
+		app.Scroll(view.X+view.W/2, view.Y+view.H/2, 0, dy)
+		app.Frame()
+	}
+	t.Fatalf("space card %q stayed outside Settings content: %v offscreen=%v", name, info.Bounds, info.Offscreen)
+	return info
+}

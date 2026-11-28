@@ -146,11 +146,17 @@ func TestAppearanceGridUsesAvailableWidthAt784(t *testing.T) {
 		app.Frame()
 		app.Frame()
 		if width == 784 {
-			first := mustAccess(t, app, ui.RoleButton, "Space: "+portrait.Spaces[0].Label).Bounds
-			second := mustAccess(t, app, ui.RoleButton, "Space: "+portrait.Spaces[1].Label).Bounds
-			third := mustAccess(t, app, ui.RoleButton, "Space: "+portrait.Spaces[2].Label).Bounds
-			if second.Y < first.Y-1 || second.Y > first.Y+1 || third.Y <= first.Y {
-				t.Fatalf("784pt grid did not collapse to two columns: %v %v %v", first, second, third)
+			banner := mustAccess(t, app, ui.RoleButton, "Space: "+portrait.Spaces[0].Label).Bounds
+			next := mustAccess(t, app, ui.RoleButton, "Space: "+portrait.Spaces[1].Label).Bounds
+			if next.Y <= banner.Y+1 {
+				t.Fatalf("784pt grid kept Five Elements beside the next Space: %v %v", banner, next)
+			}
+			group := mustAccess(t, app, ui.RoleGroup, "Space for this workspace").Bounds
+			for _, space := range portrait.Spaces {
+				card := mustAccess(t, app, ui.RoleButton, "Space: "+space.Label).Bounds
+				if card.X < group.X-1 || card.X+card.W > group.X+group.W+1 {
+					t.Fatalf("%s overflows the Space group at 784pt: card %v group %v", space.Name, card, group)
+				}
 			}
 		}
 		content, ok := app.Access("Settings content")

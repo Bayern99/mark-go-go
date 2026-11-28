@@ -317,24 +317,29 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 		}
 		rows.Row(spec, func() {
 			activeSpace := spaceOf(m)
-			grid := ui.Column(c).FillWidth().Gap(portrait.Form.PadX)
+			grid := ui.Column(c).FillWidth().Gap(portrait.Settings.SpaceGap)
 			available := grid.Bounds().W
 			if available <= 0 {
-				available = portrait.Settings.Column
 				c.Invalidate()
 			}
-			columns := max(1, min(4, int((available+portrait.Form.PadX)/(portrait.Form.SelectMin+portrait.Form.PadX))))
 			grid.Children(func() {
-				for start := 0; start < len(portrait.Spaces); start += columns {
-					ui.Row(c.Key("space-row-" + portrait.Spaces[start].Name)).FillWidth().Gap(portrait.Form.PadX).Children(func() {
-						for column := 0; column < columns && start+column < len(portrait.Spaces); column++ {
-							space := portrait.Spaces[start+column]
-							card := portrait.SpaceCard(c, space, space.Name == activeSpace.Name, s.dark)
-							if card.Clicked() && a.SetSpace != nil {
-								a.SetSpace(space.Name)
+				for _, group := range portrait.SpaceGalleryGroups() {
+					span := portrait.SpaceGallerySpan(group, available)
+					for start := 0; start < len(group); start += span {
+						end := min(start+span, len(group))
+						row := group[start:end]
+						ui.Row(c.Key("space-row-" + row[0].Name)).FillWidth().Gap(portrait.Settings.SpaceGap).Children(func() {
+							for _, space := range row {
+								card := portrait.SpaceCard(c, space, space.Name == activeSpace.Name, s.dark)
+								if card.Clicked() && a.SetSpace != nil {
+									a.SetSpace(space.Name)
+								}
 							}
-						}
-					})
+							for extra := len(row); extra < span; extra++ {
+								ui.Box(c).Grow(1).MinWidth(0).AccessHidden(true)
+							}
+						})
+					}
 				}
 			})
 		})

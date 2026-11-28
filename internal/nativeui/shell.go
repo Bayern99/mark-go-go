@@ -102,6 +102,16 @@ type Shell struct {
 	plateRequest, plateReleasePending, plateReleased plates.Key
 	platePending, plateFailed, plateWindowActive     bool
 	plateDone                                        chan welcomePlateResult
+	plateAwaiting                                    bool
+	shownPlate                                       *ui.Bitmap
+
+	spaceKeyboard                               bool
+	spaceKeys                                   portrait.KeyTrigger
+	sceneryReady, sceneryFading, sceneryRestart bool
+	sceneryShownDark, sceneryFromDark           bool
+	sceneryOpacity                              float32
+	sceneryShown, sceneryFrom                   portrait.Space
+	sceneryFromPlate                            *ui.Bitmap
 }
 
 type welcomePlateResult struct {
@@ -110,6 +120,8 @@ type welcomePlateResult struct {
 }
 
 type sidebarMotionKey struct{}
+
+type sceneryFadeKey struct{}
 
 const (
 	sidebarDocksAt  = 641
@@ -291,10 +303,19 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			var welcomePlate *ui.Bitmap
 			if doc.ID == "" {
 				welcomePlate = s.welcomePlate(c, m, pageWidth, pageHeight)
+			} else {
+				s.plateAwaiting = false
 			}
+			s.syncScenery(c, spaceOf(m), welcomePlate)
+			sceneryOpacity := s.stepSceneryFade(scenery)
 			// A displayed plate has an opaque photographic surface. Do not let
 			// the window material show through that surface's scenery.
 			spaceOf(m).Paint(scenery, translucent && welcomePlate == nil)
+			if sceneryOpacity > 0 {
+				veil := ui.Box(c.Key("scenery-fade")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(-1).IgnoreInput(true).AccessHidden(true)
+				s.sceneryFrom.Paint(veil, translucent && s.sceneryFromPlate == nil)
+				veil.Opacity(sceneryOpacity)
+			}
 
 			stage := func() {
 				themed(c, &t).Fill().MinWidth(0).Children(func() {
@@ -395,6 +416,74 @@ func quietSplit(c *ui.Context, t *ui.Theme) ui.Element {
 }
 
 func spaceOf(m Model) portrait.Space { return spaceNamed(m, m.Workspace.Root) }
+
+func (s *Shell) noteSpaceTrigger(c *ui.Context, keyboard bool) {
+	if keyboard || c.KeyboardInput() {
+		s.spaceKeyboard = true
+		s.spaceKeys.Flip()
+		return
+	}
+	s.spaceKeyboard = false
+	s.spaceKeys = portrait.KeyTrigger{}
+}
+
+func (s *Shell) syncScenery(c *ui.Context, space portrait.Space, plate *ui.Bitmap) {
+	if !s.sceneryReady {
+		s.sceneryReady = true
+		s.sceneryShown, s.sceneryShownDark, s.shownPlate = space, s.dark, plate
+		return
+	}
+	if space == s.sceneryShown && s.dark == s.sceneryShownDark {
+		if plate != nil {
+			s.shownPlate = plate
+		}
+		return
+	}
+	keyboard := s.spaceKeyboard
+	s.spaceKeyboard = false
+	if s.spaceKeys.Live(c) || s.leftKeys.Live(c) || s.rightKeys.Live(c) {
+		keyboard = true
+	}
+	if !portrait.Animates(c, keyboard) || s.dark != s.sceneryShownDark || s.plateAwaiting {
+		s.clearSceneryFade()
+		s.sceneryShown, s.sceneryShownDark, s.shownPlate = space, s.dark, plate
+		return
+	}
+	if !s.sceneryFading {
+		s.sceneryFrom, s.sceneryFromDark, s.sceneryFromPlate = s.sceneryShown, s.sceneryShownDark, s.shownPlate
+		s.sceneryFading, s.sceneryRestart = true, true
+	}
+	s.sceneryShown, s.sceneryShownDark, s.shownPlate = space, s.dark, plate
+}
+
+func (s *Shell) stepSceneryFade(host ui.Element) float32 {
+	if !s.sceneryFading {
+		s.sceneryOpacity = 0
+		return 0
+	}
+	if s.sceneryRestart {
+		host.Jump(sceneryFadeKey{}, 1)
+		s.sceneryRestart = false
+	}
+	opacity := host.AnimateTo(sceneryFadeKey{}, 0, ui.Animation{
+		Duration: portrait.Motion.Scenery,
+		Ease:     portrait.Motion.EaseOut.Easing(),
+	})
+	if opacity <= 0 {
+		s.clearSceneryFade()
+		return 0
+	}
+	s.sceneryOpacity = opacity
+	return opacity
+}
+
+func (s *Shell) clearSceneryFade() {
+	s.sceneryFading, s.sceneryRestart = false, false
+	s.sceneryOpacity = 0
+	s.sceneryFrom = portrait.Space{}
+	s.sceneryFromDark = false
+	s.sceneryFromPlate = nil
+}
 
 func clamp(value, low, high float32) float32 { return max(low, min(value, high)) }
 

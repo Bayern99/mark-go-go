@@ -336,6 +336,7 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 								}
 								card := portrait.SpaceCardWithPlate(c, space, space.Name == activeSpace.Name, s.dark, thumbnail)
 								if card.Clicked() && a.SetSpace != nil {
+									s.noteSpaceTrigger(c, false)
 									a.SetSpace(space.Name)
 								}
 							}

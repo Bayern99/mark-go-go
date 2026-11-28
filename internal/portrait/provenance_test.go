@@ -59,6 +59,10 @@ var tokenProvenance = func() map[string]string {
 	register(sourceDerived, "Editor", "Body", "Code", "Column", "GutterLeft", "GutterRight", "BlockRadius", "BlockPadX", "BlockPadY", "TableCellPadX", "TableCellPadY", "TableRadius", "TableColumnMin", "TableColumnMax", "TableColumnResizeMin", "TableRowMin", "TableEdgeFade", "TableGutter", "TableHandle", "TablePin", "TableInsertZone", "TableIndicator", "ListGap", "NestedListGap", "ParagraphGap", "HeadingBefore", "HeadingAfter", "CodeBlockBottom", "ThematicBreakHeight", "QuoteBarWidth", "Hairline")
 	register(sourceDerived, "IconSizes", "XS", "S", "M", "L")
 	register(sourceDerived, "SpaceGrid", "OptionWidth", "OptionHeight", "Dot")
+	register(sourceWebUI, "Motion", "Press", "Switch", "Expand", "Enter", "Menu", "Jump")
+	register(sourceDerived, "Motion", "Morph", "Scenery")
+	register(sourceWebUI, "Motion.EaseOut", "X1", "Y1", "X2", "Y2")
+	register(sourceWebUI, "Motion.EaseInOut", "X1", "Y1", "X2", "Y2")
 	register(sourceDerived, "GenUI",
 		"Card.From", "Card.To", "Card.Shadows",
 		"CardRadius", "CardPadding", "CardGap", "SkeletonRadius",
@@ -102,6 +106,7 @@ func TestEveryTokenDeclaresProvenance(t *testing.T) {
 		{"IconSizes", portrait.IconSizes},
 		{"SpaceGrid", portrait.SpaceGrid},
 		{"GenUI", portrait.GenUI},
+		{"Motion", portrait.Motion},
 	} {
 		collectTokenPaths(root.name, reflect.ValueOf(root.value), actual)
 	}

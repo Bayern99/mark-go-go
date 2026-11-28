@@ -39,6 +39,7 @@ func (s *Shell) spacePopover(c *ui.Context, anchor ui.Element, active portrait.S
 							s.spaceFocusPending = false
 							anchor.Focus()
 							if a.SetSpace != nil {
+								s.noteSpaceTrigger(c, option.Shortcut(0, ui.KeyEnter) || option.Shortcut(0, ui.KeySpace))
 								a.SetSpace(space.Name)
 							}
 						}

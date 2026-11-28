@@ -228,6 +228,7 @@ func TestWindowFieldIsTheWorkspaceSceneryAndThePageIsPaper(t *testing.T) {
 		}
 		model.Spaces = map[string]string{"/library": other.Name}
 		app.Frame()
+		app.Advance(portrait.Motion.Scenery)
 		if pixel := sceneryAt(app, field[0], field[1]); !within(pixel, other) {
 			t.Fatalf("with %s chosen the field is %v, want between %+v and %+v", other.Name, pixel, other.Light.From, other.Light.To)
 		}
@@ -235,6 +236,7 @@ func TestWindowFieldIsTheWorkspaceSceneryAndThePageIsPaper(t *testing.T) {
 	}
 	model.Spaces = map[string]string{"/library": "Nowhere"}
 	app.Frame()
+	app.Advance(portrait.Motion.Scenery)
 	if pixel := sceneryAt(app, field[0], field[1]); !within(pixel, space) {
 		t.Fatalf("an unknown scenery name painted %v, want the workspace's own %s", pixel, space.Name)
 	}

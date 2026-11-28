@@ -206,7 +206,7 @@ func (s *Shell) welcomePlate(c *ui.Context, m Model, availW, availH float32) *ui
 	}
 	if bitmap, ok := s.Plates.CachedFull(s.WindowID, space, s.dark); ok {
 		s.plateRequest = key
-		s.platePending, s.plateFailed = false, false
+		s.platePending, s.plateFailed, s.plateAwaiting = false, false, false
 		s.plateDone = nil
 		s.plateWindowActive = true
 		return bitmap
@@ -217,12 +217,14 @@ func (s *Shell) welcomePlate(c *ui.Context, m Model, availW, availH float32) *ui
 		s.plateDone = nil
 	}
 	if s.platePending || s.plateFailed {
+		s.plateAwaiting = true
 		return nil
 	}
 	done := make(chan welcomePlateResult, 1)
 	services := c.Services()
 	s.plateDone = done
 	s.platePending = true
+	s.plateAwaiting = true
 	s.plateWindowActive = true
 	s.Plates.Prefetch(s.WindowID, space, s.dark, func(_ *ui.Bitmap, ok bool) {
 		done <- welcomePlateResult{key: key, ok: ok}
@@ -236,6 +238,12 @@ func (s *Shell) welcomeStage(c *ui.Context, m Model, a Actions, plate *ui.Bitmap
 	key := plates.Key{Base: space.PlateBase, Dark: s.dark}
 	ui.Column(c).Grow(1).MinHeight(collapsible).MaxHeight(availH).FillWidth().Clip().Children(func() {
 		ui.Image(c, plate).Fill().Fit(ui.Cover).ObjectPosition(space.FocalX, space.FocalY).Label(space.Label + " welcome plate")
+		if s.sceneryOpacity > 0 && s.sceneryFromPlate != nil {
+			from := s.sceneryFrom
+			ui.Image(c, s.sceneryFromPlate).Fit(ui.Cover).ObjectPosition(from.FocalX, from.FocalY).
+				Absolute().Top(0).Left(0).Right(0).Bottom(0).
+				Opacity(s.sceneryOpacity).IgnoreInput(true).AccessHidden(true)
+		}
 		cardWidth := min(portrait.Shell.WelcomeCardMax, max(0, availW-2*portrait.Form.DialogPad))
 		cardHeight := availH - portrait.Form.DialogPad - portrait.Form.DialogPad
 		card := ui.Column(c).Absolute().Left(portrait.Form.DialogPad).Top(portrait.Form.DialogPad).
@@ -269,6 +277,9 @@ func (s *Shell) releaseDisplayedPlate(c *ui.Context, key plates.Key) {
 }
 
 func (s *Shell) releasePlates() {
+	s.shownPlate = nil
+	s.sceneryFromPlate = nil
+	s.plateAwaiting = false
 	if !s.plateWindowActive && !s.platePending {
 		return
 	}

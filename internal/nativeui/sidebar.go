@@ -302,7 +302,9 @@ func (s *Shell) drillAncestors(c *ui.Context, root, name, dir string) {
 		}
 		current := parts[len(parts)-1]
 		ui.Row(c.Key("anc-current")).FillWidth().Height(portrait.Sizes.Compact).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
-			portrait.Glyph(c, portrait.IconFolderOpen, portrait.Type.Meta.Size, portrait.Colors.Accent).Shrink(0)
+			ui.Box(c).Shrink(0).Background(portrait.Colors.Paper).Radius(portrait.Radii.XS).Children(func() {
+				portrait.Glyph(c, portrait.IconFolderOpen, portrait.Type.Meta.Size, portrait.Colors.Accent)
+			})
 			portrait.Type.Meta.Apply(ui.Text(c, current)).FontWeight(600).TextColor(portrait.Colors.Ink).MaxLines(1).Ellipsis("…").MinWidth(0)
 		})
 	})
@@ -603,7 +605,13 @@ func navRow(c *ui.Context, item navItem) ui.Element {
 	row.Children(func() {
 		portrait.RowWash(c, row, item.selected, item.group)
 		ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).ZIndex(1).Children(func() {
-			portrait.Glyph(c, item.icon, portrait.Type.Small.Size, iconColor).Shrink(0)
+			if iconColor == portrait.Colors.Accent {
+				ui.Box(c).Shrink(0).Background(portrait.Colors.Paper).Radius(portrait.Radii.XS).Children(func() {
+					portrait.Glyph(c, item.icon, portrait.Type.Small.Size, iconColor)
+				})
+			} else {
+				portrait.Glyph(c, item.icon, portrait.Type.Small.Size, iconColor).Shrink(0)
+			}
 			ui.Column(c).MinWidth(0).Grow(1).AlignItems(ui.Start).Children(func() {
 				navTitle(c, item.title, ink, weight, item.icon == portrait.IconFileText)
 				if item.excerpt != "" {

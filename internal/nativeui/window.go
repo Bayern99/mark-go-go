@@ -256,6 +256,8 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 		windowRegistry[w.win] = w
 		windowOrder = append(windowOrder, w.win)
 		w.win.OnClosed(func() {
+			w.shell.releasePlates()
+			w.shell.clearSceneryFade()
 			if w.shell.Plates != nil {
 				w.shell.Plates.ReleaseWindow(w.shell.WindowID)
 			}

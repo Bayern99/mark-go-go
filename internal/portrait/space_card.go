@@ -28,14 +28,23 @@ func SpaceCardWithPlate(c *ui.Context, space Space, selected, dark bool, plate *
 			if plate != nil {
 				previewHeight = Settings.SpacePlatePreview
 			}
-			preview := ui.Row(c).FillWidth().MinWidth(0).Height(previewHeight).Padding(Form.PopoverPad).Gap(Form.Gap).Radius(Radii.M).Clip().AlignItems(ui.Center)
+			preview := ui.Row(c).FillWidth().MinWidth(0).Height(previewHeight).Padding(Form.PopoverPad).Gap(Form.Gap).Radius(Radii.M).Clip()
 			if plate == nil {
+				preview.AlignItems(ui.Center)
 				space.Preview(preview, dark)
+			} else {
+				preview.AlignItems(ui.End)
 			}
 			preview.Children(func() {
 				if plate != nil {
 					ui.Image(c, plate).Absolute().Top(0).Right(0).Bottom(0).Left(0).
 						Fit(ui.Cover).ObjectPosition(space.FocalX, space.FocalY).IgnoreInput(true).AccessHidden(true)
+					ui.Row(c).Shrink(0).Height(Sizes.Compact).Radius(Radii.S).Background(sc.Paper).Border(1, Colors.Line).
+						Padding(0, Form.PopoverPad).Gap(Form.Gap).AlignItems(ui.Center).ZIndex(1).Children(func() {
+						ui.Box(c).Size(IconSizes.XS, IconSizes.XS).Radius(Radii.Pill).Background(sc.Mark).Shrink(0)
+						ui.Box(c).Size(IconSizes.L, Form.PopoverPad-1).Radius(Radii.Pill).Background(sc.Accent).Shrink(0)
+					})
+					return
 				}
 				ui.Box(c).Size(IconSizes.XS, IconSizes.XS).Radius(Radii.Pill).Background(sc.Mark).Shrink(0).ZIndex(1)
 				ui.Row(c).Grow(1).MinWidth(0).FillHeight().Radius(Radii.S).Background(sc.Paper).Padding(0, Form.PadX).AlignItems(ui.Center).ZIndex(1).Children(func() {

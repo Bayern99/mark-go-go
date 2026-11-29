@@ -456,6 +456,45 @@ func TestLocalRunDisablesGenerationActions(t *testing.T) {
 	}
 }
 
+func TestUpdateCardStartsBusyDockInTheSamePass(t *testing.T) {
+	p, v, d := polishPanel()
+	polishStatements(t, p, v,
+		`root = Col([first])`,
+		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
+	)
+	started := false
+	p.startGeneration = func(view *documentView, ids []string) {
+		started = true
+		if len(ids) != 1 || ids[0] != "first" {
+			t.Errorf("Update card started ids %v, want first", ids)
+		}
+		if !view.run.start(func() {}) {
+			t.Error("Update card could not start its idle local run")
+		}
+		view.message = "Thinking"
+	}
+	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+	app.Frame()
+	card, ok := app.Find("First card")
+	if !ok {
+		t.Fatalf("the reading view is missing: %v", app.Texts())
+	}
+	app.Move(card.X+card.W/2, card.Y+card.H/2)
+	app.Frame()
+	if err := app.Click("Update card"); err != nil {
+		t.Fatal(err)
+	}
+	if !started || !v.run.active() {
+		t.Fatalf("Update card started = %v with run phase %s", started, v.run.phase)
+	}
+	if _, ok := app.Access("Cancel generation"); !ok {
+		t.Fatalf("the same pass did not draw the busy pill: %v", app.Texts())
+	}
+	if _, ok := app.Access("Generation request"); ok {
+		t.Fatal("the same pass still drew the compose pill")
+	}
+}
+
 func TestGenerationStartHandsComposerFocusToCancel(t *testing.T) {
 	p, v, d := polishPanel()
 	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, v.busy(d)) }, polishSize, 480)

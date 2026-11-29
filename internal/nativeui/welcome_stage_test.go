@@ -382,6 +382,26 @@ func TestWelcomeCoverUsesPortraitPrimaryAndSecondaryActions(t *testing.T) {
 	}
 }
 
+func TestWelcomeDarkCoverHasNoActionBlob(t *testing.T) {
+	app := welcomeDarkQuietCover(t)
+	open := mustWelcomeAccess(t, app, ui.RoleButton, "Open Folder").Bounds
+	doc := mustWelcomeAccess(t, app, ui.RoleButton, "New Document").Bounds
+	x, bottom := int(doc.X+doc.W/2), int(doc.Y+doc.H)
+	if edge, face := welcomeLuma(app, x, bottom-1), welcomeLuma(app, x, bottom-6); edge >= face-6 {
+		t.Fatalf("New Document lower edge does not read as a bevel: edge %d vs face %d", edge, face)
+	}
+
+	glow := welcomeMeanLuma(app, ui.Rect{
+		X: open.X, Y: open.Y + open.H + 36, W: doc.X + doc.W - open.X, H: 48,
+	})
+	field := welcomeMeanLuma(app, ui.Rect{
+		X: doc.X + doc.W + 240, Y: open.Y + open.H + 36, W: 120, H: 48,
+	})
+	if glow > field+6 {
+		t.Fatalf("dark action scrim reads as a brighter ellipse: under buttons %d vs quiet field %d", glow, field)
+	}
+}
+
 func TestWelcomeCoverKeyboardOrder(t *testing.T) {
 	app, _ := welcomeCoverApp(t, Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/field"}}})
 	for _, name := range []string{"Search or run a command", "Settings", "Open Folder", "New Document", "Field Notes — /field"} {
@@ -474,13 +494,41 @@ func TestWelcomeChromeHasCommandAndSettingsWithoutAppearance(t *testing.T) {
 	}
 }
 
+func welcomeDarkQuietCover(t *testing.T) *ui.Tester {
+	t.Helper()
+	const windowID = "welcome-dark-quiet"
+	store := welcomeFixtureStoreColor(t, true, false, color.NRGBA{R: 8, G: 8, B: 10, A: 255})
+	space, ok := portrait.SpaceNamed("GengMetal")
+	if !ok {
+		t.Fatal("GengMetal is missing")
+	}
+	if _, ok := store.Full(windowID, space, true); !ok {
+		t.Fatal("failed to warm GengMetal dark plate")
+	}
+	shell := &Shell{Plates: store, WindowID: windowID}
+	model := Model{Appearance: portrait.Dark, Spaces: map[string]string{"": space.Name}}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, Actions{}, Slots{})
+	}, 1280, 820)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleImage, space.Label+" welcome plate"); !ok {
+		t.Fatal("photographic cover did not render")
+	}
+	return app
+}
+
 func welcomeFixtureStore(t *testing.T, full, thumbnails bool) *plates.Store {
+	t.Helper()
+	return welcomeFixtureStoreColor(t, full, thumbnails, color.NRGBA{R: 20, G: 90, B: 140, A: 255})
+}
+
+func welcomeFixtureStoreColor(t *testing.T, full, thumbnails bool, fill color.NRGBA) *plates.Store {
 	t.Helper()
 	var encoded bytes.Buffer
 	img := image.NewNRGBA(image.Rect(0, 0, 64, 36))
 	for y := 0; y < 36; y++ {
 		for x := 0; x < 64; x++ {
-			img.SetNRGBA(x, y, color.NRGBA{R: 20, G: 90, B: 140, A: 255})
+			img.SetNRGBA(x, y, fill)
 		}
 	}
 	if err := jpeg.Encode(&encoded, img, &jpeg.Options{Quality: 90}); err != nil {
@@ -554,6 +602,20 @@ func welcomeColorDist(got [3]uint8, want ui.Color) int {
 func welcomeLuma(app *ui.Tester, x, y int) int {
 	p := welcomeRGB(app, x, y)
 	return int(p[0]) + int(p[1]) + int(p[2])
+}
+
+func welcomeMeanLuma(app *ui.Tester, r ui.Rect) int {
+	sum, n := 0, 0
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			sum += welcomeLuma(app, x, y)
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return sum / n
 }
 
 func welcomeRegion(app *ui.Tester, r ui.Rect) [][3]uint8 {

@@ -91,7 +91,7 @@ AI settings live in two places that do different jobs:
 
 ### GenUI backends
 
-Four backends are available, and none is the designated default vendor. On first use the app probes for installed commands in the order `codex-acp`, `pi`, `agy`. **Test & Refresh** reads only the command version and the model list and never sends document content. Model and reasoning effort are chosen under **Generation**; the command and arguments are edited under **Advanced**.
+Four backends are available, and none is the designated default vendor. On first use the app probes for installed commands in the order `codex-acp`, `pi`, `agy`. **Test & Refresh** reads only the command version and the model list and never sends document content. Model and reasoning effort are chosen in **Settings / Plugins / GenUI**; the command and arguments are edited under **Advanced**.
 
 | Backend | Install | Sign in | Notes |
 |---|---|---|---|

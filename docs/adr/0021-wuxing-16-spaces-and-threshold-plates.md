@@ -101,7 +101,7 @@ Status: accepted (amends ADR 0013, ADR 0014, ADR 0015 and ADR 0020; builds on AD
 1. **无文档欢迎舞台（`doc.ID == ""`）**：
    - 当前 `(Space, Light/Dark)` 图版以 `Fit(Cover)` 和每境 `ObjectPosition` 焦点铺满窗口四边，不保留纸页圆角、页边距、不透明天头或停靠侧栏；绘制图版时强制不透明，绕过 `shell.go` 的半透明布景分支。
    - 照片本身承担 Space 身份，封面不显示 Space 名称或切换器。左侧距窗口边缘 6.5% 的静区只有一组英文文字，垂直居中并略向上移。眉题 `MARK GO GO` 用 Inter 500、12pt、0.18em 字距和 62% 墨色。标题 `A Quiet Place for Markdown.` 用带碑刻感的 Libertinus Sans Regular 49.5pt、57pt 行高及 +0.002em 字距，整行控制在约 600pt，以避开崖壁、竹叶与倒影。副标题 `Open a folder to read and write, or start a blank page.` 用 Libertinus Sans Italic 21pt、32pt 行高和 75% 墨色，最大宽为窗口的 40%。下方相隔 30pt 是 Open Folder 主按钮（`ActionPrimary`）与 New Document 次按钮（`ActionSecondary`），同高 `Sizes.Large`。封面不附快捷键提示，菜单快捷键照常使用。低于 960pt 宽时标题与副标题缩为 36.5pt 和 18pt。
-   - 左下距底 40pt 是可选 Recent 脚注，最多四个 13pt Inter 工作区名以 `·` 相隔，路径仅保留在无障碍名称中。顶部不显示独立品牌字标，右侧只保留约 55% 墨色的命令和设置图标，并保留 macOS 红绿灯与拖窗区；Space 与外观切换属于 Settings 与命令栏。文字不使用纸卡、签条或其他容器，只以尽量轻的左侧柔光与微弱底部渐变保证对比度；深色下按钮处另有一层更弱的径向柔光，避免次按钮贴在图版上发灰。打开任意已有 `doc.ID` 的原文（包括未命名原文）立即恢复常规侧栏与纯纸编辑器。
+   - 左下距底 40pt 是可选 Recent 脚注，最多四个 13pt Inter 工作区名以 `·` 相隔，路径仅保留在无障碍名称中。顶部不显示独立品牌字标，右侧只保留约 55% 墨色的命令和设置图标，并保留 macOS 红绿灯与拖窗区；Space 与外观切换属于 Settings 与命令栏。文字不使用纸卡、签条或其他容器，只以尽量轻的左侧柔光与微弱底部渐变保证对比度。打开任意已有 `doc.ID` 的原文（包括未命名原文）立即恢复常规侧栏与纯纸编辑器。
    - **响应式、分屏互斥与可访问性退化**：直接按完整窗口几何判定，仅当 `!researchDocked` 且窗口满足 `width >= 720 && height >= 520`、无错误提示横幅、未开启 `HighContrast` 且图版就绪时启用摄影封面；任一条件不满足一律**退回既有居中不透明纯纸欢迎页**，纸页外继续显示当前 Space 渐变。
 2. **Settings / Appearance 5 列语义画廊**：
    - 将 [space_card.go](../../internal/portrait/space_card.go) 的 `32pt` 渐变预览升级为接近 16:9 比例的摄影缩略图画幅（保留纸色片、标记点与强调色胶囊；名称、选中勾留在图外）。

@@ -37,7 +37,9 @@ const (
 	skillKeywords = "skill md instructions install copy"
 
 	commandTitle    = "Command Line Tool"
-	commandKeywords = "command cli markgogo install uninstall"
+	commandKeywords = "command cli markgogo install uninstall go build path"
+	buildCommand    = "go build -o ~/.local/bin/markgogo ./cmd/markgogo"
+	pathNote        = "Keep ~/.local/bin on your PATH."
 	pathTitle       = "Install path"
 	pathDescription = "Where a harness finds the command. Mark Go Go writes nothing else: no sudo, no /usr/local/bin, no shell profile."
 	pathKeywords    = "path folder bin local"
@@ -132,7 +134,7 @@ func (p *panel) drawTasks(c *ui.Context, q nativeui.SettingsQuery) {
 	externalNote := p.externalNote()
 	showExternal := q.Match(externalTitle, externalNote, externalKeywords)
 	showAgent := q.Match(agentTitle, agentDescription, agentKeywords)
-	showPrompt := q.Match(promptTitle, harness.Summary, promptKeywords)
+	showPrompt := q.Match(promptTitle, harness.PromptSummary, promptKeywords)
 	showCommand := q.Match(commandTitle, command.description, commandKeywords)
 	if !showExternal && !showAgent && !showPrompt && !showCommand {
 		return
@@ -156,7 +158,7 @@ func (p *panel) drawTasks(c *ui.Context, q nativeui.SettingsQuery) {
 			})
 		}
 		if showPrompt {
-			rows.Row(portrait.RowSpec{Title: promptTitle, Description: harness.Summary}, func() {
+			rows.Row(portrait.RowSpec{Title: promptTitle, Description: harness.PromptSummary}, func() {
 				if portrait.PrimaryButton(c, "Copy prompt", "Copy the prompt for "+harness.Name).Clicked() {
 					p.copy(c, "Copied prompt", agentguide.Prompt(harness.ID, ipc.SocketPath(p.userData)))
 				}
@@ -164,7 +166,7 @@ func (p *panel) drawTasks(c *ui.Context, q nativeui.SettingsQuery) {
 		}
 		if showCommand {
 			installed := p.install.State() == agentcli.StateInstalled
-			rows.Row(portrait.RowSpec{Title: commandTitle, Description: command.description}, func() {
+			rows.Row(portrait.RowSpec{Title: commandTitle, Description: command.description, Stacked: !p.install.Shipped()}, func() {
 				ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 					portrait.Badge(c, command.status, command.tone)
 					if installed {
@@ -179,6 +181,10 @@ func (p *panel) drawTasks(c *ui.Context, q nativeui.SettingsQuery) {
 						p.addCommand()
 					}
 				})
+				if !p.install.Shipped() {
+					portrait.OutputBlock(c, "Build command", buildCommand)
+					portrait.Caption(c, pathNote).Wrap()
+				}
 			})
 		}
 	})
@@ -193,7 +199,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery) {
 	showPath := q.Match(pathTitle, pathDescription, pathKeywords)
 	showSocket := q.Match(socketTitle, socket.description, socketKeywords)
 	showCalls := q.Match(callsTitle, calls, callsKeywords)
-	showConnect := q.Match(connectTitle, harness.Connect, connectKeywords)
+	showConnect := q.Match(connectTitle, harness.Summary+" "+harness.Connect, connectKeywords)
 	showSkill := q.Match(skillTitle, skill, skillKeywords)
 	showMCP := q.Match(mcpTitle, mcpNote, mcpKeywords)
 	if !showAdvanced && !showPath && !showSocket && !showCalls && !showConnect && !showSkill && !showMCP {
@@ -202,7 +208,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery) {
 	if q.Active() {
 		p.advancedOpen = true
 	}
-	portrait.Disclosure(c.Key("ai-advanced"), advancedTitle, &p.advancedOpen, portrait.DisclosureSpec{Instant: q.Active()}, func() {
+	portrait.Disclosure(c.Key("ai-advanced"), advancedTitle, &p.advancedOpen, portrait.DisclosureSpec{Instant: q.Active(), Flush: true}, func() {
 		portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
 			if showPath {
 				rows.Row(portrait.RowSpec{Title: pathTitle, Description: pathDescription, Stacked: true}, func() {
@@ -221,7 +227,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery) {
 				rows.Row(portrait.RowSpec{Title: callsTitle, Description: calls}, nil)
 			}
 			if showConnect {
-				rows.Row(portrait.RowSpec{Title: connectTitle, Description: harness.Connect}, func() {
+				rows.Row(portrait.RowSpec{Title: connectTitle, Description: harness.Summary}, func() {
 					if portrait.ButtonWith(c, "Copy", "Copy what connects "+harness.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Leading: portrait.IconCopy}).Clicked() {
 						p.copy(c, "Copied connection", harness.Connect)
 					}
@@ -260,7 +266,7 @@ func (p *panel) command() commandState {
 	case !p.install.Shipped():
 		return commandState{
 			status: "Not in this build", tone: portrait.Tones.Warning,
-			description: "This build does not carry the markgogo command. Build it from a checkout of github.com/Bayern99/mark-go-go with `go build -o ~/.local/bin/markgogo ./cmd/markgogo` and keep ~/.local/bin on your PATH.",
+			description: "This build does not carry the markgogo command. Build it from a checkout of github.com/Bayern99/mark-go-go.",
 		}
 	case state == agentcli.StateInstalled:
 		return commandState{

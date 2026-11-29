@@ -130,6 +130,28 @@ func settingsPageScenes() []shellScene {
 	)
 }
 
+func fixSettingsPagesScenes() []shellScene {
+	var scenes []shellScene
+	for _, appearance := range []struct {
+		space, suffix string
+		dark          bool
+	}{{"JiaWood", "_light", false}, {"MetalWater", "_dark", true}} {
+		scenes = append(scenes,
+			shellScene{name: "settings_genui_default" + appearance.suffix, width: 1440, height: 900, mode: "preview", space: appearance.space, dark: appearance.dark, settings: "genui", witness: []string{"Back to Plugins", "Backend", "Test & Refresh"}},
+			shellScene{name: "settings_genui_narrow" + appearance.suffix, width: 640, height: 720, mode: "preview", space: appearance.space, dark: appearance.dark, settings: "genui", witness: []string{"Back to Plugins", "Backend"}},
+			shellScene{name: "settings_genui_custom" + appearance.suffix, width: 1440, height: 900, mode: "preview", space: appearance.space, dark: appearance.dark, settings: "genui", witness: []string{"Back to Plugins", "Agent command", "Arguments"}},
+			shellScene{name: "settings_external_agents_default" + appearance.suffix, width: 1440, height: 900, mode: "preview", space: appearance.space, dark: appearance.dark, settings: "ai-integration", witness: []string{"Copy prompt", "Not in this build", "Build command"}},
+			shellScene{name: "settings_external_agents_advanced" + appearance.suffix, width: 1440, height: 900, mode: "preview", space: appearance.space, dark: appearance.dark, settings: "ai-integration", witness: []string{"Install path", "A sandboxed tool: the shim reaches the same socket, but the sandbox has to allow it."}, act: func(app *ui.Tester) { _ = app.Click("Advanced") }},
+			shellScene{name: "settings_feynman_detail" + appearance.suffix, width: 1440, height: 900, feynman: true, mode: "preview", space: appearance.space, dark: appearance.dark, research: sceneFeynmanDetail, settings: "plugins/feynman/models", witness: []string{"Back to Plugins", "Service tier"}},
+			shellScene{name: "settings_search_genui" + appearance.suffix, width: 1440, height: 900, mode: "preview", space: appearance.space, dark: appearance.dark, settings: "plugins", witness: []string{"Search results", "Configure GenUI"}, act: func(app *ui.Tester) {
+				app.Key(0, ui.KeySlash)
+				app.Type("genui")
+			}},
+		)
+	}
+	return scenes
+}
+
 func materialCloseoutScenes() []shellScene {
 	var scenes []shellScene
 	for _, appearance := range []struct {

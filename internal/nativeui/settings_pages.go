@@ -178,10 +178,14 @@ func (s settingsCatalog) resolve(route string) (SettingsPage, string) {
 }
 
 func (s settingsCatalog) path(page SettingsPage) string {
-	if page.Plugin != "" {
-		return s.plugins[page.Plugin] + " / " + page.Label
+	if page.Plugin == "" {
+		return page.Label
 	}
-	return page.Label
+	name := s.plugins[page.Plugin]
+	if page.Label == name || len(s.sections(page.Plugin)) <= 1 {
+		return name
+	}
+	return name + " / " + page.Label
 }
 
 func (s settingsCatalog) categoryHasHits(id string, search *settingsSearchState) bool {

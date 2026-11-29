@@ -48,11 +48,11 @@ type Store struct {
 	fsys   fs.FS
 	decode func([]byte) (*ui.Bitmap, error)
 
-	// notifyMu serializes completion callbacks against superseding CachedFull
-	// hits and ReleaseWindow calls. Lock order is always notifyMu -> mu.
-	notifyMu sync.Mutex
-
+	// Per-window notify mutexes serialize a window's completion and slot-free
+	// callbacks against its own CachedFull hits and ReleaseWindow calls.
+	// Lock order is always at most one window notifyMu -> s.mu.
 	mu          sync.Mutex
+	notifyLocks map[string]*sync.Mutex
 	thumbs      map[Key]*list.Element
 	thumbLRU    list.List // front is most recently used
 	fulls       map[fullKey]*list.Element
@@ -73,6 +73,7 @@ func New(fsys fs.FS) *Store {
 	return &Store{
 		fsys:        fsys,
 		decode:      ui.DecodeBitmap,
+		notifyLocks: make(map[string]*sync.Mutex),
 		thumbs:      make(map[Key]*list.Element),
 		fulls:       make(map[fullKey]*list.Element),
 		windows:     make(map[string]map[Key]*list.Element),
@@ -86,6 +87,20 @@ func New(fsys fs.FS) *Store {
 // directory. The directory is not scanned until an image is requested.
 func NewFromResources(dir string) *Store {
 	return New(os.DirFS(dir))
+}
+
+func (s *Store) windowNotifyMu(windowID string) *sync.Mutex {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.notifyLocks == nil {
+		s.notifyLocks = make(map[string]*sync.Mutex)
+	}
+	lock := s.notifyLocks[windowID]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		s.notifyLocks[windowID] = lock
+	}
+	return lock
 }
 
 // Thumb returns only the pre-generated 640x360 thumbnail. It never reads or
@@ -134,15 +149,16 @@ func (s *Store) Thumb(space portrait.Space, dark bool) (*ui.Bitmap, bool) {
 // CachedFull returns an already decoded full-size plate without touching the
 // filesystem or starting a decode. On a hit it atomically pins the entry so no
 // background work can evict it before SetWindowActive runs, and supersedes any
-// in-flight Prefetch for windowID before returning.
+// in-flight Prefetch or slot-waiter for windowID before returning.
 func (s *Store) CachedFull(windowID string, space portrait.Space, dark bool) (*ui.Bitmap, bool) {
 	key := keyFor(space, dark)
-	s.notifyMu.Lock()
+	wm := s.windowNotifyMu(windowID)
+	wm.Lock()
 	s.mu.Lock()
 	element := s.fulls[fullKey{windowID: windowID, key: key}]
 	if element == nil {
 		s.mu.Unlock()
-		s.notifyMu.Unlock()
+		wm.Unlock()
 		return nil, false
 	}
 	entry := element.Value.(*fullEntry)
@@ -152,7 +168,7 @@ func (s *Store) CachedFull(windowID string, space portrait.Space, dark bool) (*u
 	s.fullLRU.MoveToFront(element)
 	bitmap := entry.bitmap
 	s.mu.Unlock()
-	s.notifyMu.Unlock()
+	wm.Unlock()
 	return bitmap, true
 }
 
@@ -167,7 +183,6 @@ func (s *Store) SetWindowActive(windowID string, keys ...Key) {
 			active[key] = true
 		}
 	}
-	var waiters []func()
 	s.mu.Lock()
 	unpinned := false
 	for key, element := range s.windows[windowID] {
@@ -181,11 +196,10 @@ func (s *Store) SetWindowActive(windowID string, keys ...Key) {
 			s.fullLRU.MoveToFront(element)
 		}
 	}
-	if unpinned {
-		waiters = s.takeWaitersLocked()
-	}
 	s.mu.Unlock()
-	wakeWaiters(waiters)
+	if unpinned {
+		s.wakeWaiters()
+	}
 }
 
 // Full synchronously loads and caches a full-size plate for windowID. Since
@@ -194,7 +208,8 @@ func (s *Store) SetWindowActive(windowID string, keys ...Key) {
 // at most four, including any in-flight decodes.
 func (s *Store) Full(windowID string, space portrait.Space, dark bool) (*ui.Bitmap, bool) {
 	key := keyFor(space, dark)
-	s.notifyMu.Lock()
+	wm := s.windowNotifyMu(windowID)
+	wm.Lock()
 	s.mu.Lock()
 	generation := s.beginRequestLocked(windowID)
 	delete(s.waiters, windowID)
@@ -203,17 +218,17 @@ func (s *Store) Full(windowID string, space portrait.Space, dark bool) (*ui.Bitm
 		s.fullLRU.MoveToFront(element)
 		bitmap := element.Value.(*fullEntry).bitmap
 		s.mu.Unlock()
-		s.notifyMu.Unlock()
+		wm.Unlock()
 		return bitmap, true
 	}
 	if key.Base == "" {
 		s.mu.Unlock()
-		s.notifyMu.Unlock()
+		wm.Unlock()
 		return nil, false
 	}
 	evicted, ok := s.reserveSlotLocked(windowID)
 	s.mu.Unlock()
-	s.notifyMu.Unlock()
+	wm.Unlock()
 	if !ok {
 		return nil, false
 	}
@@ -221,20 +236,19 @@ func (s *Store) Full(windowID string, space portrait.Space, dark bool) (*ui.Bitm
 
 	bitmap, loaded := s.load(key, false)
 
-	var waiters []func()
-	s.notifyMu.Lock()
+	wm.Lock()
 	s.mu.Lock()
 	s.releaseReservationLocked(windowID)
 	if !loaded || s.latest[windowID] != generation {
-		waiters = s.takeWaitersLocked()
 		s.mu.Unlock()
-		s.notifyMu.Unlock()
-		wakeWaiters(waiters)
+		wm.Unlock()
+		s.wakeWaiters()
 		return nil, false
 	}
 	published := s.commitReservedLocked(id, bitmap)
 	s.mu.Unlock()
-	s.notifyMu.Unlock()
+	wm.Unlock()
+	s.wakeWaiters()
 	return published, true
 }
 
@@ -242,21 +256,23 @@ func (s *Store) Full(windowID string, space portrait.Space, dark bool) (*ui.Bitm
 // generations: only the newest request invokes done, so a slow old load cannot
 // overwrite a newer target. If all process or window slots are pinned, done is
 // invoked with (nil, false). done must be non-blocking and hand UI work off to
-// the main thread without calling CachedFull or ReleaseWindow synchronously.
+// the main thread without calling CachedFull or ReleaseWindow for the same
+// window synchronously.
 func (s *Store) Prefetch(windowID string, space portrait.Space, dark bool, done func(*ui.Bitmap, bool)) uint64 {
 	generation, busy := s.TryPrefetch(windowID, space, dark, done, nil)
 	if busy && done != nil {
+		wm := s.windowNotifyMu(windowID)
 		s.loading.Add(1)
 		go func() {
 			defer s.loading.Done()
-			s.notifyMu.Lock()
+			wm.Lock()
 			s.mu.Lock()
 			current := s.latest[windowID] == generation
 			s.mu.Unlock()
 			if current {
 				done(nil, false)
 			}
-			s.notifyMu.Unlock()
+			wm.Unlock()
 		}()
 	}
 	return generation
@@ -269,8 +285,9 @@ func (s *Store) Prefetch(windowID string, space portrait.Space, dark bool, done 
 func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, done func(*ui.Bitmap, bool), onSlotFree func()) (uint64, bool) {
 	key := keyFor(space, dark)
 	id := fullKey{windowID: windowID, key: key}
+	wm := s.windowNotifyMu(windowID)
 
-	s.notifyMu.Lock()
+	wm.Lock()
 	s.mu.Lock()
 	generation := s.beginRequestLocked(windowID)
 	delete(s.waiters, windowID)
@@ -283,7 +300,7 @@ func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, do
 		if done != nil {
 			done(bitmap, true)
 		}
-		s.notifyMu.Unlock()
+		wm.Unlock()
 		return generation, false
 	}
 	if key.Base == "" {
@@ -291,7 +308,7 @@ func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, do
 		if done != nil {
 			done(nil, false)
 		}
-		s.notifyMu.Unlock()
+		wm.Unlock()
 		return generation, false
 	}
 	evicted, ok := s.reserveSlotLocked(windowID)
@@ -300,11 +317,11 @@ func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, do
 			s.waiters[windowID] = onSlotFree
 		}
 		s.mu.Unlock()
-		s.notifyMu.Unlock()
+		wm.Unlock()
 		return generation, true
 	}
 	s.mu.Unlock()
-	s.notifyMu.Unlock()
+	wm.Unlock()
 
 	// Evicted unused bitmaps release CPU pixels on the caller's (main) thread
 	// before the background decode begins, keeping live full bitmaps <= 4.
@@ -315,25 +332,22 @@ func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, do
 		defer s.loading.Done()
 		bitmap, loaded := s.load(key, false)
 
-		var waiters []func()
-		s.notifyMu.Lock()
+		wm.Lock()
 		s.mu.Lock()
 		s.releaseReservationLocked(windowID)
 		if s.latest[windowID] != generation {
-			waiters = s.takeWaitersLocked()
 			s.mu.Unlock()
-			s.notifyMu.Unlock()
-			wakeWaiters(waiters)
+			wm.Unlock()
+			s.wakeWaiters()
 			return
 		}
 		if !loaded {
-			waiters = s.takeWaitersLocked()
 			s.mu.Unlock()
 			if done != nil {
 				done(nil, false)
 			}
-			s.notifyMu.Unlock()
-			wakeWaiters(waiters)
+			wm.Unlock()
+			s.wakeWaiters()
 			return
 		}
 		published := s.commitReservedLocked(id, bitmap)
@@ -341,7 +355,10 @@ func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, do
 		if done != nil {
 			done(published, true)
 		}
-		s.notifyMu.Unlock()
+		wm.Unlock()
+		// A newly committed entry starts unpinned until displayed, so wake any
+		// waiting window that was blocked only by this in-flight reservation.
+		s.wakeWaiters()
 	}()
 	return generation, false
 }
@@ -366,8 +383,8 @@ func (s *Store) ReleaseDisplayed(windowID string, key Key) {
 // leaving the welcome stage or closing a window, and drop caller references.
 func (s *Store) ReleaseWindow(windowID string) {
 	var evicted []*ui.Bitmap
-	var waiters []func()
-	s.notifyMu.Lock()
+	wm := s.windowNotifyMu(windowID)
+	wm.Lock()
 	s.mu.Lock()
 	delete(s.latest, windowID)
 	delete(s.waiters, windowID)
@@ -377,13 +394,12 @@ func (s *Store) ReleaseWindow(windowID string) {
 		}
 	}
 	delete(s.windows, windowID)
-	if len(evicted) > 0 {
-		waiters = s.takeWaitersLocked()
-	}
 	s.mu.Unlock()
-	s.notifyMu.Unlock()
+	wm.Unlock()
 	releaseBitmaps(evicted)
-	wakeWaiters(waiters)
+	if len(evicted) > 0 {
+		s.wakeWaiters()
+	}
 }
 
 // ThumbCount reports the number of cached decoded thumbnail slots.
@@ -504,23 +520,33 @@ func (s *Store) commitReservedLocked(id fullKey, bitmap *ui.Bitmap) *ui.Bitmap {
 	return bitmap
 }
 
-func (s *Store) takeWaitersLocked() []func() {
+// wakeWaiters notifies each currently waiting window under its own per-window
+// notify mutex so ReleaseWindow or CachedFull on another window (including
+// re-entrantly from an earlier waiter's callback) suppresses that window's
+// callback without deadlocking.
+func (s *Store) wakeWaiters() {
+	s.mu.Lock()
 	if len(s.waiters) == 0 {
-		return nil
+		s.mu.Unlock()
+		return
 	}
-	out := make([]func(), 0, len(s.waiters))
-	for windowID, wake := range s.waiters {
-		if wake != nil {
-			out = append(out, wake)
-		}
-		delete(s.waiters, windowID)
+	windowIDs := make([]string, 0, len(s.waiters))
+	for windowID := range s.waiters {
+		windowIDs = append(windowIDs, windowID)
 	}
-	return out
-}
+	s.mu.Unlock()
 
-func wakeWaiters(waiters []func()) {
-	for _, wake := range waiters {
-		wake()
+	for _, windowID := range windowIDs {
+		wm := s.windowNotifyMu(windowID)
+		wm.Lock()
+		s.mu.Lock()
+		wake := s.waiters[windowID]
+		delete(s.waiters, windowID)
+		s.mu.Unlock()
+		if wake != nil {
+			wake()
+		}
+		wm.Unlock()
 	}
 }
 

@@ -109,6 +109,8 @@ func TestSettingsSearchReachesWuXingSpaceByChinesePinyinAndPolarity(t *testing.T
 		{query: "阳", want: yang, selectName: spaceCommandTitle("WuEarth"), wantSpace: "WuEarth"},
 		{query: "wu xing", want: allSpaces, selectName: spaceCommandTitle("JiaWood"), wantSpace: "JiaWood"},
 		{query: "space", want: allSpaces, selectName: spaceCommandTitle("DingFire"), wantSpace: "DingFire"},
+		{query: "spaces", want: allSpaces, selectName: spaceCommandTitle("RenWater"), wantSpace: "RenWater"},
+		{query: "五行境", want: allSpaces, selectName: spaceCommandTitle("MetalWater"), wantSpace: "MetalWater"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			model := libraryModel()

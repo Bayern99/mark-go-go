@@ -141,7 +141,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 		},
 		{
 			ID: "appearance", Label: "Appearance", Icon: portrait.IconPalette, Order: 20,
-			Keywords: []string{"appearance theme system light dark wu xing space pigment scenery accent workspace", wuXingSpaceSearchKeywords()},
+			Keywords: []string{"appearance theme system light dark wu xing wuxing space spaces 五行 五行境 pigment scenery accent workspace", wuXingSpaceSearchKeywords()},
 			Dirty:    func() bool { return m.Appearance != portrait.System || m.Spaces[m.Workspace.Root] != "" },
 			Reset:    func() { resetPreferences(a, appearancePreference, spacePreference+m.Workspace.Root) },
 			Draw:     func(c *ui.Context, q SettingsQuery) { s.appearanceSettingsPage(c, m, a, q) },
@@ -314,11 +314,11 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 			}
 		})
 	}
-	if q.Active() && !q.Matches("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space wu xing", spaceKeywords) {
+	if q.Active() && !q.Matches("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
 		return
 	}
 	portrait.SettingsGroup(c, "Wu Xing Space", func(rows *portrait.Rows) {
-		if !q.Match("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space wu xing", spaceKeywords) {
+		if !q.Match("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
 			return
 		}
 		spec := portrait.RowSpec{Title: "Space for this workspace", Description: m.Workspace.Name + " · each folder keeps its own pigment scenery and accent", Stacked: true}

@@ -431,6 +431,66 @@ func TestPinnedFullBudgetRefusesFifthWindowReservesAtomicallyAndWakesWaiters(t *
 	}
 }
 
+func TestWaiterReleasedDuringEarlierNotificationIsNotInvokedAndSuccessWakesWaiter(t *testing.T) {
+	store := newFixtureStore(t)
+	// Pin 3 windows, leave 4th slot occupied by an in-flight decode.
+	for i, win := range []string{"w1", "w2", "w3"} {
+		space := portrait.Spaces[i]
+		if _, ok := store.Full(win, space, false); !ok {
+			t.Fatalf("Full(%s) failed", win)
+		}
+		store.SetWindowActive(win, keyFor(space, false))
+	}
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	baseDecode := store.decode
+	store.decode = func(data []byte) (*ui.Bitmap, error) {
+		started <- struct{}{}
+		<-release
+		return baseDecode(data)
+	}
+	done4 := make(chan bool, 1)
+	if _, busy := store.TryPrefetch("w4", portrait.Spaces[3], false, func(b *ui.Bitmap, ok bool) {
+		done4 <- ok && b != nil
+	}, nil); busy {
+		t.Fatal("w4 should have reserved the 4th slot")
+	}
+	<-started
+
+	// Register two waiting windows (w5, w6). Whichever wakes first releases
+	// the other synchronously; the released window must NEVER be invoked.
+	woke := make(chan string, 2)
+	_, busy5 := store.TryPrefetch("w5", portrait.Spaces[4], false, nil, func() {
+		woke <- "w5"
+		store.ReleaseWindow("w6")
+	})
+	_, busy6 := store.TryPrefetch("w6", portrait.Spaces[5], false, nil, func() {
+		woke <- "w6"
+		store.ReleaseWindow("w5")
+	})
+	if !busy5 || !busy6 {
+		t.Fatalf("expected both w5 and w6 busy, got busy5=%v busy6=%v", busy5, busy6)
+	}
+
+	// Completing w4's decode successfully commits an unpinned entry and must
+	// wake waiting windows, while respecting ReleaseWindow on the second waiter.
+	close(release)
+	store.loading.Wait()
+	if !<-done4 {
+		t.Fatal("w4 decode failed")
+	}
+	select {
+	case first := <-woke:
+		select {
+		case second := <-woke:
+			t.Fatalf("released waiter %s was invoked after %s called ReleaseWindow", second, first)
+		default:
+		}
+	default:
+		t.Fatal("completing w4's decode did not wake waiting windows")
+	}
+}
+
 func newFixtureStore(t *testing.T) *Store {
 	t.Helper()
 	var encoded bytes.Buffer

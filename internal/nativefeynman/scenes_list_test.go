@@ -56,6 +56,7 @@ func sceneActions(model *nativeui.Model) nativeui.Actions {
 				}
 			}
 		},
+		Filter: func(q string) { model.Search.Query = q },
 	}
 }
 
@@ -231,6 +232,94 @@ func feynmanSettingsScenes() []shellScene {
 		shellScene{name: "feynman_settings_narrow", width: 640, height: 720, feynman: true, mode: "preview", space: "MetalWater", research: sceneSettings, settings: "models", witness: []string{"Back to Plugins", "Feynman section"}},
 		shellScene{name: "feynman_settings_disabled_link", width: 1440, height: 900, mode: "preview", space: "MetalWater", settings: "tools", witness: []string{"Optional plugins", "Enable Feynman"}},
 	)
+}
+
+func fixMaterialScenes() []shellScene {
+	var scenes []shellScene
+	for _, appearance := range []struct {
+		space, suffix string
+		dark          bool
+	}{{"JiaWood", "_JiaWood_light", false}, {"MetalWater", "_MetalWater_dark", true}} {
+		scenes = append(scenes,
+			shellScene{
+				name: "sidebar_files" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, mode: "preview",
+				witness: []string{"Quiet Software.md", "Essays"},
+				act:     func(app *ui.Tester) { _ = app.Click("Essays") },
+			},
+			shellScene{
+				name: "sidebar_outline" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, mode: "preview",
+				witness: []string{"Principles", "Outline"},
+				act: func(app *ui.Tester) {
+					_ = app.Click("Outline")
+					_ = app.Click("Principles")
+				},
+			},
+			shellScene{
+				name: "sidebar_search" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, mode: "preview",
+				witness: []string{"Quiet Software.md", "Good tools recede."},
+				act: func(app *ui.Tester) {
+					_ = app.Click("Filter files")
+					_ = app.Click("Filter files and headings")
+					app.Type("Quiet")
+				},
+			},
+			shellScene{
+				name: "feynman_search" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, feynman: true, mode: "preview",
+				settings: "plugins/feynman/search", research: sceneSearchPapers,
+				witness: []string{"Back to Plugins", "Search provider", "Sign in to alphaXiv in Terminal", "Save"},
+			},
+			shellScene{
+				name: "feynman_packages" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, feynman: true, mode: "preview",
+				settings: "plugins/feynman/packages", research: sceneFeynmanDetail,
+				witness: []string{"Back to Plugins", "Package name", "Update"},
+			},
+			shellScene{
+				name: "feynman_diagnostics" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, feynman: true, mode: "preview",
+				settings: "plugins/feynman/diagnostics", research: sceneFeynmanDetail,
+				witness: []string{"Back to Plugins", "Verify Preview", "Run Setup in Terminal", "Refresh"},
+			},
+			shellScene{
+				name: "genui_panel_note" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, mode: "genui",
+				witness: []string{"Reading notes", "Save note", "Generate"},
+				act: func(app *ui.Tester) {
+					if title, ok := app.Find("Reading notes"); ok {
+						app.Move(title.X+title.W/2, title.Y+title.H/2)
+					}
+					app.Advance(time.Second)
+					_ = app.Click("Add note")
+					app.Advance(300 * time.Millisecond)
+					_ = app.Click("Reader note")
+					app.Type("Draft note")
+				},
+			},
+			shellScene{
+				name: "feynman_queue" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, feynman: true, mode: "preview",
+				research: sceneQueuedResearch,
+				witness:  []string{"Clear queue", "Queue · 1 steering · 1 follow-up"},
+			},
+		)
+	}
+	return scenes
+}
+
+func sceneSearchPapers(p *panel) {
+	sceneFeynmanDetail(p)
+	p.state.alphaStatus = &feynman.CLIAlphaStatusResult{Parsed: true}
+}
+
+func sceneQueuedResearch(p *panel) {
+	p.state.queue = feynman.ResearchQueueState{
+		Steering: []string{"Tighten the opening sentence."},
+		FollowUp: []string{"What should the next heading cover?"},
+	}
 }
 
 func sceneFeynmanDetail(p *panel) {

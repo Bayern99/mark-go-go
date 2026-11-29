@@ -55,7 +55,7 @@ func TestGroupConnectsActionButtonsWithoutSegmentedSemantics(t *testing.T) {
 func TestGroupSupportsASingleAction(t *testing.T) {
 	tt := ui.NewTester(onChrome(func(c *ui.Context) {
 		portrait.Group(c, "Document actions", func(g *portrait.GroupBuilder) {
-			g.Add(portrait.Button(c, "Save", "Save document"))
+			g.Add(portrait.SecondaryButton(c, "Save", "Save document"))
 		})
 	}), 240, 160)
 	tt.Frame()

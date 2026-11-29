@@ -166,7 +166,7 @@ func TestTheCardBeingUpdatedShowsAPlaceholderInItsPlaceWhileTheOthersStayReadabl
 		`after = Card([Text("Next quarter")])`,
 	})))
 	reader.Sources = func(c *ui.Context, n nativegenui.Node) {
-		portrait.Button(c, "Update "+n.ComponentID, "Update "+n.ComponentID)
+		portrait.SecondaryButton(c, "Update "+n.ComponentID, "Update "+n.ComponentID)
 	}
 	for _, width := range []int{760, 360} {
 		reader.Replacing = nil
@@ -223,7 +223,7 @@ func TestAConditionalSourceBelongsToItsOwnStatementDuringAnUpdate(t *testing.T) 
 		`milvus_details = Source(["s"], [Text("Milvus details")])`,
 	})))
 	reader.Sources = func(c *ui.Context, n nativegenui.Node) {
-		portrait.Button(c, "Update "+n.ComponentID, "Update "+n.ComponentID)
+		portrait.SecondaryButton(c, "Update "+n.ComponentID, "Update "+n.ComponentID)
 	}
 	tt := ui.NewTester(reader.View, 640, 600)
 	before := texts(tt)

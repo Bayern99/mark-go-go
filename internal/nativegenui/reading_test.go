@@ -430,7 +430,7 @@ func TestLocatedCardSourceButtonStillWorksDuringHighlight(t *testing.T) {
 	}
 	clicks := 0
 	reader := nativegenui.Reading{Sources: func(c *ui.Context, _ nativegenui.Node) {
-		if portrait.Button(c, "Show in source", "Show in source").Clicked() {
+		if portrait.SecondaryButton(c, "Show in source", "Show in source").Clicked() {
 			clicks++
 		}
 	}}

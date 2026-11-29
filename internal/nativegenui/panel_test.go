@@ -29,7 +29,7 @@ func TestReaderNoteShortcutsFollowNoteFocus(t *testing.T) {
 	app := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Children(func() {
 			p.drawSources(c, v, workspace.DocumentInfo{Path: "doc.md"}, card, false)
-			portrait.Button(c, "Elsewhere", "Elsewhere").Absolute().Left(20).Bottom(20)
+			portrait.SecondaryButton(c, "Elsewhere", "Elsewhere").Absolute().Left(20).Bottom(20)
 		})
 	}, 620, 420)
 	app.Frame()

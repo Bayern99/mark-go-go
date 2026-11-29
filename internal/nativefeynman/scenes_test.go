@@ -88,6 +88,11 @@ func sceneModel(feynmanOn bool, mode string) nativeui.Model {
 			entry("f3", "folder", "Archive", "Archive", 0, 3, workspace.FolderCollapsed, ""),
 			entry("r1", "file", "Reading List.md", "Reading List.md", 0, 0, "", "b"),
 		}},
+		Search: workspace.NavSearchResult{Hits: []workspace.NavSearchHit{{
+			Path: root + "/Essays/Quiet Software.md", Name: "Quiet Software.md",
+			Excerpt: "Good tools recede.", DocumentID: "a",
+			Headings: []workspace.HeadingHit{{Text: "Principles", Offset: 1, Level: 2}},
+		}}},
 		Sections: workspace.ExtractSections(sceneDocument),
 	}
 }
@@ -179,6 +184,8 @@ func TestShellScenes(t *testing.T) {
 		scenes = genuiSettingsScenes()
 	case "fix-settings-pages":
 		scenes = fixSettingsPagesScenes()
+	case "fix-material":
+		scenes = fixMaterialScenes()
 	}
 	t.Logf("exporting %d scenes", len(scenes))
 	plateStore := scenePlateStore()

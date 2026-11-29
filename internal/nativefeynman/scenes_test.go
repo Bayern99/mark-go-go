@@ -71,7 +71,7 @@ func sceneModel(feynmanOn bool, mode string) nativeui.Model {
 		return workspace.NavEntry{ID: id, Kind: kind, Name: name, Path: root + "/" + path, Parent: parent, Depth: depth, MarkdownCount: count, FolderState: state, DocumentID: doc}
 	}
 	return nativeui.Model{
-		Feynman: feynmanOn, Git: true,
+		Feynman: feynmanOn, GenUI: true, Git: true,
 		Crumbs: workspace.Breadcrumbs(root, root+"/Essays/Quiet Software.md"),
 		Workspace: workspace.WorkspaceSnapshot{
 			ID: "w1", Root: root, Name: "Field Notes", Kind: "folder", ActiveID: "a", Documents: docs,
@@ -166,6 +166,8 @@ func TestShellScenes(t *testing.T) {
 		scenes = wuxingScenes()
 	case "feynman-settings":
 		scenes = feynmanSettingsScenes()
+	case "genui-settings":
+		scenes = genuiSettingsScenes()
 	}
 	t.Logf("exporting %d scenes", len(scenes))
 	plateStore := scenePlateStore()
@@ -271,14 +273,7 @@ func TestShellScenes(t *testing.T) {
 					nativegenui.SceneFailure(c, "The agent is not signed in.", "Run `agy acp --login` in Terminal, then retry.", "Authentication required")
 				}
 			case strings.HasPrefix(sc.name, "settings_genui_"):
-				settings := workspace.DefaultSettings()
-				settings.GenUI.Backends[genui.BackendAntigravity] = workspace.GenUIBackend{
-					Command: "feynman",
-					Args:    []string{"genui", "--json"},
-					Model:   "claude-sonnet-4-5",
-					Models:  []string{"claude-sonnet-4-5", "gpt-5.4", "gemini-3-pro"},
-				}
-				slots.Settings = append(slots.Settings, nativegenui.SceneSettingsPage(settings))
+				slots.Settings = append(slots.Settings, sceneGenUISettingsPage(sc.name))
 			case strings.HasPrefix(sc.name, "settings_external_agents_"):
 				slots.Settings = append(slots.Settings, nativeai.SceneSettingsPage())
 			}
@@ -409,9 +404,43 @@ func sceneWitnesses(sc shellScene) []string {
 	case sc.name == "settings_search_dark":
 		return []string{"Open Feynman / Search & Papers", "Web search"}
 	case strings.HasPrefix(sc.name, "settings_genui_"):
-		return []string{"Agent backend"}
+		return []string{"Backend", "Test & Refresh"}
 	case strings.HasPrefix(sc.name, "settings_external_agents_"):
 		return []string{"Allow external agents", "Copy prompt", "Advanced"}
 	}
 	return nil
+}
+
+func sceneGenUISettingsPage(name string) nativeui.SettingsPage {
+	settings := workspace.DefaultSettings()
+	models := []genui.ModelOption{
+		{ID: "claude-sonnet-4-5", Name: "Claude Sonnet 4.5"},
+		{ID: "gpt-5.4", Name: "GPT-5.4"},
+		{ID: "gemini-3-pro", Name: "Gemini 3 Pro"},
+	}
+	antigravity := settings.GenUI.For(genui.BackendAntigravity)
+	antigravity.Model = "claude-sonnet-4-5"
+	antigravity.Models = []string{"claude-sonnet-4-5", "gpt-5.4", "gemini-3-pro"}
+	settings.GenUI.Backends[genui.BackendAntigravity] = antigravity
+	state := nativegenui.SceneSettingsState{Settings: settings}
+	switch {
+	case strings.Contains(name, "custom"):
+		custom := genui.BackendCustom
+		settings.GenUI.Backend = custom
+		backend := settings.GenUI.For(custom)
+		backend.Command = "my-acp"
+		backend.Args = []string{"--stdio"}
+		settings.GenUI.Backends[custom] = backend
+		state.Settings = settings
+	case strings.Contains(name, "signin"):
+		state.Status = genui.ProbeResult{Status: genui.AgentLoginRequired, Hint: "Run `agy acp --login` in Terminal, then choose Test & Refresh."}
+		state.Catalog = genui.ModelCatalog{Models: models, CurrentModel: "claude-sonnet-4-5"}
+	case strings.Contains(name, "models_failed"):
+		state.Message = "The agent did not answer."
+		state.Status = genui.ProbeResult{Status: genui.AgentFailed, Detail: "The agent did not answer."}
+	default:
+		state.Status = genui.ProbeResult{Status: genui.AgentReady, Version: "agy 1.4.0"}
+		state.Catalog = genui.ModelCatalog{Models: models, CurrentModel: "claude-sonnet-4-5"}
+	}
+	return nativegenui.SceneSettings(state)
 }

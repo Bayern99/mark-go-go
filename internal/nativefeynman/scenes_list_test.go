@@ -88,10 +88,27 @@ func openSettingsScene(category string) func(*ui.Tester) {
 			app.Frame()
 			_ = app.Click("Configure Feynman Research")
 			app.Frame()
+		case "GenUI":
+			_ = app.Click("Plugins")
+			app.Frame()
+			_ = app.Click("Configure GenUI")
+			app.Frame()
+			return
 		}
 		if category != "" && category != "general" {
 			_ = app.Click(category)
 		}
+	}
+}
+
+func genuiSettingsScenes() []shellScene {
+	witness := []string{"Back to Plugins", "Backend", "Test & Refresh", "Advanced"}
+	return []shellScene{
+		{name: "settings_genui_default", width: 1440, height: 900, mode: "preview", space: "MetalWater", settings: "genui", witness: witness},
+		{name: "settings_genui_signin", width: 1440, height: 900, mode: "preview", space: "WoodFire", settings: "genui", witness: append(append([]string{}, witness...), "Sign in in Terminal")},
+		{name: "settings_genui_custom", width: 1440, height: 900, mode: "preview", space: "JiaWood", settings: "genui", witness: []string{"Back to Plugins", "Backend", "Agent command", "Arguments"}},
+		{name: "settings_genui_models_failed", width: 1440, height: 900, mode: "preview", space: "GengMetal", settings: "genui", witness: []string{"Back to Plugins", "Backend", "The agent did not answer."}},
+		{name: "settings_genui_narrow", width: 640, height: 720, mode: "preview", space: "MetalWater", settings: "genui", witness: []string{"Back to Plugins", "Backend"}},
 	}
 }
 

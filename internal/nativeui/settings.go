@@ -351,38 +351,42 @@ func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settin
 		}
 		if detail {
 			sections := catalog.sections(current.Plugin)
-			if withSections {
-				ui.Row(c).FillWidth().Grow(1).MinHeight(collapsible).AlignItems(ui.Start).Children(func() {
-					ui.Scroll(c.Key("settings-sections-" + current.Plugin)).Width(portrait.Form.MenuMin).Shrink(0).FillHeight().Children(func() {
-						ui.Column(c).FillWidth().Padding(portrait.Settings.ColumnPadTop, portrait.Form.PadX).Gap(portrait.Form.PopoverGap).
-							Role(ui.RoleTabList).Label(catalog.plugins[current.Plugin] + " sections").Children(func() {
-							for i, section := range sections {
-								s.settingsNavItem(c, sections, i, section)
-							}
+			if len(sections) > 1 {
+				if withSections {
+					ui.Row(c).FillWidth().Grow(1).MinHeight(collapsible).AlignItems(ui.Start).Children(func() {
+						ui.Scroll(c.Key("settings-sections-" + current.Plugin)).Width(portrait.Form.MenuMin).Shrink(0).FillHeight().Children(func() {
+							ui.Column(c).FillWidth().Padding(portrait.Settings.ColumnPadTop, portrait.Form.PadX).Gap(portrait.Form.PopoverGap).
+								Role(ui.RoleTabList).Label(catalog.plugins[current.Plugin] + " sections").Children(func() {
+								for i, section := range sections {
+									s.settingsNavItem(c, sections, i, section)
+								}
+							})
+						})
+						ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
+							s.settingsBody(c, current, catalog, query, scroll)
 						})
 					})
-					ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
-						s.settingsBody(c, current, catalog, query, scroll)
-					})
+					return
+				}
+				ui.Row(c).FillWidth().Padding(0, portrait.Settings.ColumnPadX/2).Children(func() {
+					selected := current.route()
+					options := make([]portrait.Option, 0, len(sections))
+					for _, section := range sections {
+						options = append(options, portrait.Option{Value: section.route(), Label: section.Label})
+					}
+					selectSection := portrait.Select(c.Key("settings-section-"+current.Plugin), &selected, options,
+						portrait.SelectSpec{Label: catalog.plugins[current.Plugin] + " section", Width: portrait.Form.MenuMin})
+					if s.settingsSectionFocus {
+						s.settingsSectionFocus = false
+						selectSection.Focus()
+					}
+					if selected != current.route() {
+						s.selectSettingsPage(selected)
+					}
 				})
-				return
+			} else {
+				s.settingsSectionFocus = false
 			}
-			ui.Row(c).FillWidth().Padding(0, portrait.Settings.ColumnPadX/2).Children(func() {
-				selected := current.route()
-				options := make([]portrait.Option, 0, len(sections))
-				for _, section := range sections {
-					options = append(options, portrait.Option{Value: section.route(), Label: section.Label})
-				}
-				selectSection := portrait.Select(c.Key("settings-section-"+current.Plugin), &selected, options,
-					portrait.SelectSpec{Label: catalog.plugins[current.Plugin] + " section", Width: portrait.Form.MenuMin})
-				if s.settingsSectionFocus {
-					s.settingsSectionFocus = false
-					selectSection.Focus()
-				}
-				if selected != current.route() {
-					s.selectSettingsPage(selected)
-				}
-			})
 		}
 		s.settingsBody(c, current, catalog, query, scroll)
 	})

@@ -12,21 +12,23 @@ func (b CubicBezier) Easing() ui.Easing { return ui.CubicBezier(b.X1, b.Y1, b.X2
 
 type MotionTokens struct {
 	Press, Switch, Expand, Enter, Menu, Jump, Morph, Scenery, Hover time.Duration
+	Celebration                                                     time.Duration
 	EaseOut, EaseInOut                                              CubicBezier
 }
 
 var Motion = MotionTokens{
-	Press:     100 * time.Millisecond,
-	Switch:    160 * time.Millisecond,
-	Expand:    150 * time.Millisecond,
-	Enter:     200 * time.Millisecond,
-	Menu:      150 * time.Millisecond,
-	Jump:      420 * time.Millisecond,
-	Morph:     180 * time.Millisecond,
-	Scenery:   200 * time.Millisecond,
-	Hover:     140 * time.Millisecond,
-	EaseOut:   CubicBezier{0.23, 1, 0.32, 1},
-	EaseInOut: CubicBezier{0.32, 0.72, 0, 1},
+	Press:       100 * time.Millisecond,
+	Switch:      160 * time.Millisecond,
+	Expand:      150 * time.Millisecond,
+	Enter:       200 * time.Millisecond,
+	Menu:        150 * time.Millisecond,
+	Jump:        420 * time.Millisecond,
+	Morph:       180 * time.Millisecond,
+	Scenery:     200 * time.Millisecond,
+	Hover:       140 * time.Millisecond,
+	Celebration: 1600 * time.Millisecond,
+	EaseOut:     CubicBezier{0.23, 1, 0.32, 1},
+	EaseInOut:   CubicBezier{0.32, 0.72, 0, 1},
 }
 
 func Animates(c *ui.Context, keyboard bool) bool {

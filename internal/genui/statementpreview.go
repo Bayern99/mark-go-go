@@ -5,18 +5,11 @@ import (
 	"encoding/json"
 )
 
-// StatementPreview is the part of a version 3 createSurface message that has
-// been written completely enough to read. Statements contains only complete
-// JSON strings; the OpenUI Lang stream parser handles the statements from
-// there.
 type StatementPreview struct {
 	Sources    map[string]StatementSource `json:"sources"`
 	Statements []string                   `json:"statements"`
 }
 
-// ReadStatementPreview reads a possibly incomplete out.json. It deliberately
-// does not validate the candidate: a preview is provisional until the whole
-// file passes CheckCandidate.
 func ReadStatementPreview(data []byte) StatementPreview {
 	preview := StatementPreview{Sources: map[string]StatementSource{}}
 	decoder := json.NewDecoder(bytes.NewReader(data))

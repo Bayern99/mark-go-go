@@ -14,11 +14,6 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/pirpc"
 )
 
-// The fake Pi in this file is the test binary itself: TestMain sees
-// MGO_FIXTURE_PI and behaves like `pi`. Every test writes its expectations into
-// the log the fixture appends to, so a test can prove what the app actually
-// launched and which commands it sent.
-
 const fixtureLogEnv = "MGO_FIXTURE_LOG"
 
 type fixtureRecord map[string]any
@@ -60,8 +55,6 @@ func runPiFixture() {
 		return
 	}
 	if os.Getenv("MGO_FIXTURE_BROKEN_GUARD") == "1" {
-		// What Pi itself does when an explicit -e fails to load: it says why on
-		// stderr and exits before any session starts.
 		_, _ = os.Stderr.WriteString(`Error: Failed to load extension: ParseError: Unexpected token`)
 		os.Exit(1)
 	}
@@ -235,7 +228,6 @@ func runFixtureRPC() {
 	}
 }
 
-// fixtureLog reads what the fixture recorded, oldest first.
 func fixtureLog(t *testing.T, path string) []map[string]any {
 	t.Helper()
 	data, err := os.ReadFile(path)

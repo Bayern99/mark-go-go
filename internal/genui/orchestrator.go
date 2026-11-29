@@ -21,11 +21,6 @@ const (
 	statementPreviewInterval = 25 * time.Millisecond
 )
 
-// Orchestrator is the protocol-independent half of a generation. It gives every
-// turn its own directory with source.md and, for an update, view.json, builds
-// the prompt, polls out.json every 25 ms for a streaming preview, then merges,
-// validates and commits the candidate. A Runner only ever speaks its agent's
-// protocol.
 type Orchestrator struct {
 	Runner       Runner
 	Req          GenerateRequest
@@ -37,18 +32,12 @@ type Orchestrator struct {
 	Validate     func(context.Context, []byte) error
 	BeforeWrite  func() error
 
-	// Prompt replaces the default GenerationPrompt and may return a function
-	// that assembles the agent's out.json into the candidate.
 	Prompt func(context.Context, GenerateRequest, string) (string, func([]byte) ([]byte, error), error)
 
-	// Called in order: OnDir once the turn's directory exists, Artifact for
-	// every file worth recording, Observe for validation events.
 	OnDir    func(dir string)
 	Artifact func(name, path, content string)
 	Observe  func(event string, payload any)
 
-	// PreviewInterval overrides the out.json poll. Tests set it; production
-	// keeps 25 ms.
 	PreviewInterval time.Duration
 }
 
@@ -175,9 +164,6 @@ func (o *Orchestrator) observe(event string, payload any) {
 	}
 }
 
-// startPreview streams what the agent has written to out.json so far. It stops
-// when the returned function is called, and does nothing for an update, whose
-// candidate is a fragment the reader cannot render alone.
 func (o *Orchestrator) startPreview(ctx context.Context, dir string, base *BaseView, send *progressSender) func() {
 	if base != nil || o.Req.Language != StatementLanguage {
 		return func() {}
@@ -223,9 +209,6 @@ func (o *Orchestrator) startPreview(ctx context.Context, dir string, base *BaseV
 		once.Do(func() {
 			close(stop)
 			<-done
-			// The agent may have written the rest after the last tick: read
-			// once more so the reader sees the finished preview rather than
-			// whichever tick happened to land last.
 			poll()
 		})
 	}

@@ -29,8 +29,7 @@ import (
 const (
 	maxRequestBodyBytes = 8 << 20
 	serverName          = "mark-go-go"
-	// discoverTTL is how long a client may cache a discover result.
-	discoverTTL = 5 * time.Minute
+	discoverTTL         = 5 * time.Minute
 )
 
 type WorkspaceBridge interface {
@@ -59,8 +58,6 @@ type sessionBinding struct {
 	rootOpen func() bool
 }
 
-// source is the provenance tag the server writes for this channel; a caller
-// cannot claim another one.
 func (b *sessionBinding) source() string {
 	if b == nil || b.channel == "" {
 		return channelFeynman
@@ -68,7 +65,6 @@ func (b *sessionBinding) source() string {
 	return b.channel
 }
 
-// instructions is the natural-language guidance both eras return.
 const instructions = "Mark Go Go edits the Markdown files of the workspace this call is bound to. " +
 	"Call get_workspace to see the root, the open documents and the Markdown files, then " +
 	"read_document by documentId or workspace-relative path; read_document also returns the " +
@@ -515,8 +511,6 @@ func (s *Server) discoverResult() map[string]any {
 	}
 }
 
-// handleInitialize answers a legacy handshake, agreeing to the requested
-// revision or, when it is unknown, to the newest one the handshake supports.
 func (s *Server) handleInitialize(binding *sessionBinding, req rpcRequest) (rpcResponse, string, bool) {
 	var params struct {
 		ProtocolVersion string `json:"protocolVersion"`
@@ -535,7 +529,6 @@ func (s *Server) handleInitialize(binding *sessionBinding, req rpcRequest) (rpcR
 		"instructions":    instructions,
 	}
 	if binding.channel == channelExternal {
-		// The socket carries one MCP session per connection.
 		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: result}, "", true
 	}
 	sid, err := randomHexToken(16)

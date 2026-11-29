@@ -2,10 +2,6 @@ package genui
 
 import "context"
 
-// AgentStatus is what a Probe found out about one backend. AuthMethods in an
-// ACP initialize answer lists the ways an agent can authenticate; it says
-// nothing about whether that already happened, so only evidence moves a
-// backend off AgentStatusUnknown.
 type AgentStatus string
 
 const (
@@ -26,9 +22,6 @@ type ProbeResult struct {
 	Hint        string      `json:"hint,omitempty"`
 }
 
-// ModelOption is one model an agent offers. Provider is set by backends that
-// name a provider beside the model, such as Pi, whose credential checks, model
-// writes and Terminal login all take a provider rather than a model.
 type ModelOption struct {
 	ID       string `json:"id"`
 	Name     string `json:"name,omitempty"`
@@ -47,9 +40,6 @@ type Choice struct {
 	Name  string `json:"name,omitempty"`
 }
 
-// ModelCatalog is what ListModels learned without submitting a generation
-// request. ThoughtLevels are the levels the current model offers, because an
-// ACP agent only declares that option once a model is applied.
 type ModelCatalog struct {
 	Models          []ModelOption `json:"models"`
 	CurrentProvider string        `json:"currentProvider,omitempty"`
@@ -75,8 +65,6 @@ type TurnResult struct {
 	Reply string
 }
 
-// Runner is one agent backend's protocol adapter: everything the orchestrator
-// needs to know about an agent, and nothing about ACP.
 type Runner interface {
 	Probe(ctx context.Context) (ProbeResult, error)
 	ListModels(ctx context.Context) (ModelCatalog, error)

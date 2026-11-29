@@ -6,15 +6,12 @@ import (
 	"time"
 )
 
-// ViewSource is a source reference as it is stamped into a view file.
 type ViewSource struct {
 	Heading    string `json:"heading"`
 	Occurrence int    `json:"occurrence"`
 	Hash       string `json:"hash,omitempty"`
 }
 
-// ViewOptions is what the app knows about a candidate view: the messages an
-// agent wrote, where they came from, and the hash of each cited section.
 type ViewOptions struct {
 	A2UI        json.RawMessage
 	Sources     map[string]AgentSource
@@ -24,8 +21,6 @@ type ViewOptions struct {
 	Hash        func(id string, src AgentSource) string
 }
 
-// AssembleView wraps agent messages in the view file envelope and reports the
-// version it stamped: 3 for openui-lang statements, 2 for A2UI components.
 func AssembleView(opts ViewOptions) ([]byte, int, error) {
 	var messages []json.RawMessage
 	if err := json.Unmarshal(opts.A2UI, &messages); err != nil || len(messages) == 0 {

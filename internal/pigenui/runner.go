@@ -13,9 +13,6 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/pirpc"
 )
 
-// Runner is Pi's GenUI backend. One Runner serves one generation: ExecuteTurn
-// starts a process, finishes the turn and ends that process again, so nothing
-// outlives the turn that needed it.
 type Runner struct {
 	cfg Config
 
@@ -23,15 +20,10 @@ type Runner struct {
 	live *turn
 }
 
-// Probe answers what can be learned without starting a session that could
-// generate: whether the CLI resolves and whether the selected provider's
-// credentials are ready.
 func (r *Runner) Probe(ctx context.Context) (genui.ProbeResult, error) {
 	return Probe(ctx, r.cfg)
 }
 
-// ListModels reads the models Pi offers and the levels the current one
-// supports, without submitting a prompt.
 func (r *Runner) ListModels(ctx context.Context) (genui.ModelCatalog, error) {
 	return ListModels(ctx, r.cfg)
 }
@@ -55,9 +47,6 @@ func (r *Runner) ExecuteTurn(ctx context.Context, turn genui.Turn) (genui.TurnRe
 	}
 	defer cleanupGuard()
 	defer r.stop(live)
-	// A turn that ends because it was cancelled, timed out or lost its window
-	// asks Pi to stop before the process is closed, so nothing keeps working
-	// after the reader has moved on.
 	defer func() {
 		if ctx.Err() != nil {
 			live.cancel(r.cfg.abortGrace())
@@ -80,8 +69,6 @@ func (r *Runner) ExecuteTurn(ctx context.Context, turn genui.Turn) (genui.TurnRe
 	if err != nil {
 		return none, err
 	}
-	// "handled" means an extension consumed the prompt, so no run started and
-	// no agent_settled will follow.
 	if disposition != "handled" {
 		select {
 		case <-live.settledCh():
@@ -97,8 +84,6 @@ func (r *Runner) ExecuteTurn(ctx context.Context, turn genui.Turn) (genui.TurnRe
 	return genui.TurnResult{Model: live.modelStamp(), Reply: live.replyText()}, nil
 }
 
-// start begins the turn's own process and returns the cleanup that removes the
-// guard it was launched with.
 func (r *Runner) start(dir string, progress func(genui.GenerateProgress) error) (*turn, func(), error) {
 	live, cleanupGuard, err := startTurn(r.cfg, dir, progress)
 	if err != nil {
@@ -119,9 +104,6 @@ func (r *Runner) stop(live *turn) {
 	live.shutdown(r.cfg.abortGrace())
 }
 
-// turn owns one Pi process for one generation: the guard handshake, the model
-// and level writes, the prompt run and what Pi said while it ran. Nothing in it
-// is shared with another turn.
 type turn struct {
 	client   *pirpc.Client
 	token    string
@@ -137,8 +119,6 @@ type turn struct {
 	command     string
 }
 
-// startTurn writes this app's guard, starts Pi in dir, and installs the turn's
-// handlers before any record is read.
 func startTurn(cfg Config, dir string, progress func(genui.GenerateProgress) error) (*turn, func(), error) {
 	guardPath, cleanupGuard, err := writeGuard()
 	if err != nil {
@@ -172,17 +152,12 @@ func startTurn(cfg Config, dir string, progress func(genui.GenerateProgress) err
 
 func (t *turn) shutdown(grace time.Duration) {
 	t.client.SetHandlers(nil, nil)
-	// The guard channel is dropped rather than closed: a late status report from
-	// a process that is already leaving must not panic a sender.
 	t.mu.Lock()
 	t.guard = nil
 	t.mu.Unlock()
 	t.client.Shutdown(grace)
 }
 
-// awaitGuard waits for the guard extension to report in. Without that report
-// this app has no evidence that the tool calls are constrained, so no prompt is
-// sent: a Pi process that is not guarded must never generate.
 func (t *turn) awaitGuard(ctx context.Context, grace time.Duration) error {
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
@@ -222,8 +197,6 @@ const (
 	guardUnconfigured guardStatus = "unconfigured"
 )
 
-// guardState is the guard extension's own word on whether it is enforcing the
-// paths this app handed it.
 type guardState struct {
 	state   guardStatus
 	version string
@@ -238,8 +211,6 @@ func readGuardStatus(text string) guardState {
 	return guardState{state: guardStatus(parts[0]), version: parts[1], token: parts[2]}
 }
 
-// guardHint is what a reader is told when nothing ran: the refusal is the safe
-// outcome, and only a broken installation can explain it.
 const guardHint = "Nothing was generated. Reinstall Mark Go Go if this keeps happening."
 
 func (g guardState) accept(token string) error {
@@ -261,9 +232,6 @@ func (g guardState) accept(token string) error {
 	}
 }
 
-// applyModel asks Pi for the model the reader chose. Pi names both the model and
-// its provider, and keeps its own current model when this app recorded no
-// provider for it, rather than writing a value the agent would refuse.
 func (t *turn) applyModel(ctx context.Context, provider, model string) error {
 	model = strings.TrimSpace(model)
 	if model == "" || strings.TrimSpace(provider) == "" {
@@ -284,9 +252,6 @@ func (t *turn) applyModel(ctx context.Context, provider, model string) error {
 	return nil
 }
 
-// applyThoughtLevel asks for the level only when the current model offers it. A
-// level the model does not declare is left unwritten so the run keeps Pi's own
-// default instead of failing.
 func (t *turn) applyThoughtLevel(ctx context.Context, level string) error {
 	level = strings.TrimSpace(level)
 	if level == "" {
@@ -314,8 +279,6 @@ func (t *turn) submitPrompt(ctx context.Context, prompt string) (string, error) 
 	return accepted.Disposition, nil
 }
 
-// call runs one command with the turn's cancellation: Pi answers quickly except
-// for a prompt, which is acknowledged before the run continues as events.
 func (t *turn) call(ctx context.Context, command string, fields map[string]any, result any) error {
 	if err := ctx.Err(); err != nil {
 		return genui.ErrCancelled
@@ -338,11 +301,7 @@ func (t *turn) call(ctx context.Context, command string, fields map[string]any, 
 	}
 }
 
-// cancel asks Pi to stop and gives it a short grace before the whole process
-// group is killed, so a cancelled turn cannot leave work running.
 func (t *turn) cancel(grace time.Duration) {
-	// The abort is written before the wait starts, so the grace period is spent
-	// on Pi's own work rather than on this app getting around to asking.
 	_ = t.client.Send("abort", nil)
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
@@ -424,9 +383,6 @@ func (t *turn) fail(err error) {
 	t.mu.Unlock()
 }
 
-// handleEvent turns Pi's session events into what the reader sees. Pi nests the
-// streaming deltas in message_update.assistantMessageEvent and reports tool runs
-// as top-level tool_execution records.
 func (t *turn) handleEvent(eventType string, raw json.RawMessage) {
 	switch eventType {
 	case "message_update":
@@ -494,8 +450,6 @@ func (t *turn) handleEvent(eventType string, raw json.RawMessage) {
 	}
 }
 
-// assistantText is the text of one assistant message, which Pi sends as content
-// blocks.
 func assistantText(content json.RawMessage) string {
 	var blocks []struct {
 		Type string `json:"type"`
@@ -513,10 +467,6 @@ func assistantText(content json.RawMessage) string {
 	return text.String()
 }
 
-// handleUIRequest answers Pi's extension UI records. The guard's own status
-// report is how this app learns the guard is active; a dialog this app cannot
-// show is declined and the run is aborted; notifications are dropped, because a
-// generation has no window to show them in.
 func (t *turn) handleUIRequest(raw json.RawMessage) {
 	var request struct {
 		ID         string `json:"id"`

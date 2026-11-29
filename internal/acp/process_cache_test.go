@@ -560,9 +560,6 @@ func TestHostGenerateIgnoresForeignLateSessionEvents(t *testing.T) {
 	}
 }
 
-// A backend that declares no session/close leaves no way to end a session, so
-// the cache must not keep its process for the next turn. This is the degraded
-// path a Custom ACP setup reaches when it runs an adapter such as pi-acp.
 func TestAgentCacheKeepsNothingWhenTheAgentCannotCloseASession(t *testing.T) {
 	c := newCacheHarness(t, fakeSpec{Out: minimalOut, SessionClose: false})
 
@@ -573,8 +570,6 @@ func TestAgentCacheKeepsNothingWhenTheAgentCannotCloseASession(t *testing.T) {
 	if len(pids) != 1 {
 		t.Fatalf("started %d processes, want one", len(pids))
 	}
-	// The turn's process ends with the turn, because no session/close means no
-	// safe handover to the next one.
 	waitForProcessExit(t, pids[0])
 	c.cache.mu.Lock()
 	idle := c.cache.idle

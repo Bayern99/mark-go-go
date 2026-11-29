@@ -9,10 +9,6 @@ const (
 	BackendPi          = "pi"
 )
 
-// Backend describes one GenUI agent backend: the executable it starts, the
-// arguments that make it speak ACP over stdio, and the separate entry points
-// for its version and its Terminal login. Ready is false while the backend has
-// no Runner yet; its card stays in Settings without being selectable.
 type Backend struct {
 	ID            string
 	Name          string
@@ -70,7 +66,6 @@ var Backends = []Backend{
 	},
 }
 
-// ProbeOrder is the order a first run looks for an installed backend.
 var ProbeOrder = []string{BackendCodex, BackendPi, BackendAntigravity}
 
 func BackendByID(id string) (Backend, bool) {
@@ -83,8 +78,6 @@ func BackendByID(id string) (Backend, bool) {
 	return Backend{}, false
 }
 
-// NormalizeBackendID maps the names a settings file may hold onto the ids this
-// app writes. "agy" was the Antigravity CLI's name in settings.json v1.
 func NormalizeBackendID(id string) string {
 	switch strings.ToLower(strings.TrimSpace(id)) {
 	case "":
@@ -96,8 +89,6 @@ func NormalizeBackendID(id string) string {
 	}
 }
 
-// DetectBackend is the first-run probe: the first backend in ProbeOrder whose
-// executable resolves and which has a Runner in this release.
 func DetectBackend(resolve func(command string) bool) string {
 	if resolve == nil {
 		return ""
@@ -114,8 +105,6 @@ func DetectBackend(resolve func(command string) bool) string {
 	return ""
 }
 
-// SplitCommand turns a command the user typed into the executable and its
-// arguments, so a launch never hands exec a command line it cannot resolve.
 func SplitCommand(line string) (string, []string) {
 	fields := strings.Fields(line)
 	if len(fields) == 0 {
@@ -124,10 +113,6 @@ func SplitCommand(line string) (string, []string) {
 	return fields[0], fields[1:]
 }
 
-// SplitModelID separates the effort a compound model id carries, such as
-// "gpt-6-sol[high]", from the model's own id. ACP agents declare the model and
-// its reasoning effort as separate options; only the legacy model path accepts
-// the compound form.
 func SplitModelID(id string) (model, effort string) {
 	open := strings.LastIndex(id, "[")
 	if open <= 0 || !strings.HasSuffix(id, "]") {

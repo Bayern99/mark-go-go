@@ -14,23 +14,14 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/pirpc"
 )
 
-// authCheckTimeout bounds the read-only credential check.
 const authCheckTimeout = 20 * time.Second
 
-// authCheck is the part of `pi auth check --json` this app reads. It never
-// carries a credential: the app runs the check without --credentials and keeps
-// only the state and the reason.
 type authCheck struct {
 	Status   string `json:"status"`
 	Provider string `json:"provider"`
 	Reason   string `json:"reason"`
 }
 
-// Probe answers what can be proven without starting a session that could
-// generate: the CLI resolves, and the selected provider's credentials are
-// ready. Pi names a provider rather than a model in `auth check`, so until a
-// model has been refreshed the login state stays unknown: guessing it from the
-// provider's own configuration would claim a login this app has not confirmed.
 func Probe(ctx context.Context, cfg Config) (genui.ProbeResult, error) {
 	backend, _ := genui.BackendByID(genui.BackendPi)
 	result := genui.ProbeResult{Hint: backend.InstallHint}
@@ -89,9 +80,6 @@ func Probe(ctx context.Context, cfg Config) (genui.ProbeResult, error) {
 	return result, nil
 }
 
-// runAuthCheck asks Pi whether the provider's credentials are ready. The exit
-// code is the answer: 0 ready, 1 not_ready, 2 invalid. Credentials are never
-// requested or printed.
 func runAuthCheck(ctx context.Context, cfg Config, resolved, provider string) (authCheck, error) {
 	timeout := authCheckTimeout
 	if cfg.Timeout > 0 {
@@ -123,8 +111,6 @@ func runAuthCheck(ctx context.Context, cfg Config, resolved, provider string) (a
 			if check.Status == "" {
 				check.Status = "not_ready"
 			}
-			// Pi reports an unknown provider as not_ready; there is nothing to
-			// sign in to, so it is not a login-required answer.
 			if check.Reason == "provider_not_found" {
 				return authCheck{Status: "provider_not_found", Provider: provider, Reason: check.Reason}, nil
 			}

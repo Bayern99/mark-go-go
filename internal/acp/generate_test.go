@@ -185,8 +185,6 @@ func runFakeAgent() {
 		opts := []map[string]any{
 			{"id": "model", "category": "model", "type": "select", "currentValue": model, "options": modelOptions()},
 		}
-		// An ACP agent only declares the reasoning effort for a model that has
-		// one; a model from outside the service list has none.
 		if len(spec.ThoughtModels) == 0 || slices.Contains(spec.ThoughtModels, model) {
 			opts = append(opts, map[string]any{
 				"id": thoughtID, "category": thoughtCategory, "type": "select", "currentValue": thought, "options": thoughtOptions(),

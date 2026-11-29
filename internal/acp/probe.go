@@ -19,14 +19,10 @@ const probeTimeout = 20 * time.Second
 
 const versionTimeout = 10 * time.Second
 
-// ProbeConfig names one backend's executables. Args are what makes the command
-// speak ACP over stdio; its version entry point is always --version.
 type ProbeConfig struct {
-	Backend string
-	Command string
-	Args    []string
-	// CodexCommand is the CLI behind the Codex ACP adapter; CODEX_PATH names it
-	// and otherwise codex is looked up like any other tool.
+	Backend      string
+	Command      string
+	Args         []string
 	CodexCommand string
 	Env          []string
 	Timeout      time.Duration
@@ -34,11 +30,7 @@ type ProbeConfig struct {
 
 type SessionConfig struct {
 	ProbeConfig
-	// Dir is the short-lived session's working directory. It is never a
-	// document's folder.
-	Dir string
-	// Model is applied before the catalog is read, because an agent declares
-	// a model's reasoning effort only once that model is the current one.
+	Dir          string
 	Model        string
 	ThoughtLevel string
 }
@@ -57,10 +49,6 @@ func (c ProbeConfig) timeout() time.Duration {
 	return probeTimeout
 }
 
-// Probe proves what can be proven without submitting a generation: the
-// executable resolves, it answers --version, and its ACP initialize handshake
-// is one this app speaks. authMethods only lists the ways an agent can sign in,
-// so without further evidence the login state stays unknown.
 func Probe(ctx context.Context, cfg ProbeConfig) (genui.ProbeResult, error) {
 	backend, _ := cfg.backend()
 	result := genui.ProbeResult{Hint: backend.InstallHint}
@@ -105,8 +93,6 @@ func Probe(ctx context.Context, cfg ProbeConfig) (genui.ProbeResult, error) {
 		result.Detail = "codex " + version + " at " + path
 	}
 
-	// A missing version answer is evidence, not proof the agent is unusable:
-	// the handshake below decides that.
 	version, versionErr := runVersion(ctx, resolved, env)
 	if ctx.Err() != nil {
 		return result, ctx.Err()
@@ -160,8 +146,6 @@ func classifyProbeFailure(result *genui.ProbeResult, backend genui.Backend, err 
 		result.Status = genui.AgentOutdated
 		result.Hint = outdatedHint(backend)
 	default:
-		// A plain -32602 means the agent did not like a parameter, which says
-		// nothing about its version.
 		result.Status = genui.AgentFailed
 		result.Detail = strings.TrimSpace(result.Detail + " · " + err.Error())
 		if backend.LoginHint != "" {
@@ -238,9 +222,6 @@ func initialize(ctx context.Context, cfg ProbeConfig, resolved string, env []str
 	return handshake, nil
 }
 
-// ListModels refreshes a backend's models through a short-lived ACP session:
-// initialize, session/new, read what it declared, session/close. No prompt is
-// ever sent and no generation runs.
 func ListModels(ctx context.Context, cfg SessionConfig) (genui.ModelCatalog, error) {
 	var catalog genui.ModelCatalog
 	ctx, cancel := context.WithTimeout(ctx, cfg.timeout())
@@ -357,7 +338,6 @@ func ListModels(ctx context.Context, cfg SessionConfig) (genui.ModelCatalog, err
 	return catalog, nil
 }
 
-// splitRequestedModel separates a saved legacy compound id from its base model.
 func splitRequestedModel(model string) (base, effort string, ok bool) {
 	model = strings.TrimSpace(model)
 	if model == "" {

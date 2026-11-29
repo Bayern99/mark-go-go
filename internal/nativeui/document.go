@@ -258,6 +258,7 @@ func (s *Shell) welcomeStage(c *ui.Context, m Model, a Actions, plate *ui.Bitmap
 		}
 		portrait.WelcomeQuietScrim(ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true), s.dark)
 		portrait.WelcomeEdgeScrim(ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true), s.dark)
+		portrait.WelcomeActionScrim(ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true), s.dark)
 		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
 			s.welcomeChrome(c, a, width)
 			s.welcomeCoverContent(c, a, width, height)
@@ -293,29 +294,15 @@ func (s *Shell) welcomeCoverContent(c *ui.Context, a Actions, width, height floa
 			title.Apply(ui.Text(c, "A Quiet Place for Markdown.")).FontWeight(400).TextColor(portrait.Colors.Ink).SingleLine().Padding(0, 0, portrait.Shell.WelcomeSubtitleGap, 0)
 			subtitle.Apply(ui.Text(c, "Open a folder to read and write, or start a blank page.")).FontWeight(400).Italic().TextColor(portrait.Colors.Ink.Alpha(0.75)).MaxWidth(width * portrait.Shell.WelcomeSubtitleWidth).Wrap().Pretty()
 			ui.Row(c).Padding(portrait.Shell.WelcomeActionsGap, 0, 0, 0).Gap(portrait.Shell.WelcomeActionLinkGap).AlignItems(ui.Center).Children(func() {
-				if welcomeTextLink(c, "Open Folder").Clicked() && a.OpenFolder != nil {
+				if portrait.ButtonWith(c, "Open Folder", "Open Folder", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Large}).Clicked() && a.OpenFolder != nil {
 					a.OpenFolder()
 				}
-				if welcomeTextLink(c, "New Document").Clicked() && a.NewDocument != nil {
+				if portrait.ButtonWith(c, "New Document", "New Document", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Large}).Clicked() && a.NewDocument != nil {
 					a.NewDocument()
 				}
 			})
 		})
 	})
-}
-
-func welcomeTextLink(c *ui.Context, title string) ui.Element {
-	button := ui.ButtonBase(c.Key(title)).Label(title).Height(portrait.Shell.WelcomeActionHeight).AlignItems(ui.Center)
-	button.Children(func() {
-		ui.Column(c).Children(func() {
-			portrait.Shell.WelcomeButtonText.Apply(ui.Text(c, title)).FontWeight(500).TextColor(portrait.Colors.Ink).SingleLine()
-			line := ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Background(portrait.Clear).AccessHidden(true)
-			if button.Hovered() || button.FocusVisible() {
-				line.Background(portrait.Colors.Accent)
-			}
-		})
-	})
-	return button
 }
 
 func (s *Shell) welcomeFootnote(c *ui.Context, m Model, a Actions, width float32) {
@@ -429,11 +416,11 @@ func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede po
 		}
 		ui.Row(c).Padding(top/4, 0, 6, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 			if m.Workspace.Kind != "folder" {
-				if portrait.ButtonWith(c, "Open Folder", "Open Folder", portrait.ButtonSpec{Look: portrait.Accent, Size: portrait.Sizes.Large}).Clicked() && a.OpenFolder != nil {
+				if portrait.ButtonWith(c, "Open Folder", "Open Folder", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Large}).Clicked() && a.OpenFolder != nil {
 					a.OpenFolder()
 				}
 			}
-			if portrait.ButtonWith(c, "New Document", "New Document", portrait.ButtonSpec{Size: portrait.Sizes.Large}).Clicked() && a.NewDocument != nil {
+			if portrait.ButtonWith(c, "New Document", "New Document", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Large}).Clicked() && a.NewDocument != nil {
 				a.NewDocument()
 			}
 			if !showHint {

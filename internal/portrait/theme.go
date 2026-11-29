@@ -31,9 +31,9 @@ type ShellTokens struct {
 	WelcomeTitle, WelcomeTitleCompact         TypeStyle
 	WelcomeKicker                             TypeStyle
 	WelcomeSubtitle, WelcomeSubtitleCompact   TypeStyle
-	WelcomeButtonText, WelcomeRecentName      TypeStyle
+	WelcomeRecentName                         TypeStyle
 	WelcomeChrome, WelcomeChromeButton        float32
-	WelcomeActionHeight, WelcomeRecentRow     float32
+	WelcomeRecentRow                          float32
 	WelcomeGutterRatio, WelcomeSubtitleWidth  float32
 	WelcomeKickerGap, WelcomeSubtitleGap      float32
 	WelcomeActionsGap, WelcomeActionLinkGap   float32
@@ -65,9 +65,8 @@ var Shell = ShellTokens{
 	WelcomeKicker:          TypeStyle{FontSans, 12, 20, 0.18 * 12},
 	WelcomeSubtitle:        TypeStyle{FontWelcome, 21, 32, 0},
 	WelcomeSubtitleCompact: TypeStyle{FontWelcome, 18, 18 * 1.6, 0},
-	WelcomeButtonText:      TypeStyle{FontSans, 15, 24, 0},
 	WelcomeRecentName:      TypeStyle{FontSans, 13, 22, 0},
-	WelcomeChrome:          72, WelcomeChromeButton: 40, WelcomeActionHeight: 28, WelcomeRecentRow: 22,
+	WelcomeChrome:          72, WelcomeChromeButton: 40, WelcomeRecentRow: 22,
 	WelcomeGutterRatio: 0.065, WelcomeSubtitleWidth: 0.4,
 	WelcomeKickerGap: 12, WelcomeSubtitleGap: 14, WelcomeActionsGap: 30, WelcomeActionLinkGap: 28, WelcomeFootnoteBottom: 40, WelcomeClusterLift: 24,
 }

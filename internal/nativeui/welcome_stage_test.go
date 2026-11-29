@@ -327,6 +327,79 @@ func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
 	}
 }
 
+func TestWelcomeCoverUsesPortraitPrimaryAndSecondaryActions(t *testing.T) {
+	app, _ := welcomeCoverApp(t, Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/field"}}})
+	title, ok := app.Find("A Quiet Place for Markdown.")
+	if !ok {
+		t.Fatal("missing cover title")
+	}
+	subtitle, ok := app.Find("Open a folder to read and write, or start a blank page.")
+	if !ok {
+		t.Fatal("missing cover subtitle")
+	}
+	open := mustWelcomeAccess(t, app, ui.RoleButton, "Open Folder").Bounds
+	doc := mustWelcomeAccess(t, app, ui.RoleButton, "New Document").Bounds
+	if open.H != portrait.Sizes.Large || doc.H != portrait.Sizes.Large {
+		t.Fatalf("action heights = %.0f/%.0f, want Sizes.Large %.0f", open.H, doc.H, portrait.Sizes.Large)
+	}
+	if open.X != title.X {
+		t.Fatalf("Open Folder left = %.0f, want the cluster edge %.0f", open.X, title.X)
+	}
+	if doc.Y != open.Y || doc.X <= open.X+open.W {
+		t.Fatalf("New Document = %+v, want the same row to the right of Open Folder %+v", doc, open)
+	}
+	if gap := open.Y - (subtitle.Y + subtitle.H); gap != portrait.Shell.WelcomeActionsGap {
+		t.Fatalf("subtitle-to-actions gap = %.0f, want %.0f", gap, portrait.Shell.WelcomeActionsGap)
+	}
+
+	openFace := welcomeRGB(app, int(open.X+8), int(open.Y+open.H/2))
+	docFace := welcomeRGB(app, int(doc.X+8), int(doc.Y+doc.H/2))
+	if d := welcomeColorDist(openFace, portrait.Colors.Accent); d > 48 {
+		t.Fatalf("Open Folder face %v is not AccentRaised (accent %v, dist %d)", openFace, portrait.Colors.Accent, d)
+	}
+	if d := welcomeColorDist(docFace, portrait.Materials.Raised.From); d > 48 {
+		t.Fatalf("New Document face %v is not Raised (raised %v, dist %d)", docFace, portrait.Materials.Raised.From, d)
+	}
+	if d := welcomeColorDist(docFace, portrait.Colors.Accent); d < 80 {
+		t.Fatalf("New Document face %v is too close to Accent %v; this view has one primary", docFace, portrait.Colors.Accent)
+	}
+
+	for _, name := range []string{"Open Folder", "New Document"} {
+		b := mustWelcomeAccess(t, app, ui.RoleButton, name).Bounds
+		x, bottom := int(b.X+b.W/2), int(b.Y+b.H)
+		if edge, face := welcomeLuma(app, x, bottom-1), welcomeLuma(app, x, bottom-6); edge >= face-6 {
+			t.Errorf("%q lower edge does not read as a bevel: edge %d vs face %d", name, edge, face)
+		}
+		rest := welcomeRegion(app, b)
+		app.Press(b.X+b.W/2, b.Y+b.H/2)
+		app.Advance(300 * time.Millisecond)
+		if n := welcomeChanged(rest, welcomeRegion(app, b)); n < len(rest)/4 {
+			t.Errorf("pressing %q changes %d of %d pixels", name, n, len(rest))
+		}
+		app.Release(b.X+b.W/2, b.Y+b.H/2)
+		app.Move(0, 0)
+		app.Advance(300 * time.Millisecond)
+	}
+}
+
+func TestWelcomeCoverKeyboardOrder(t *testing.T) {
+	app, _ := welcomeCoverApp(t, Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/field"}}})
+	for _, name := range []string{"Search or run a command", "Settings", "Open Folder", "New Document", "Field Notes — /field"} {
+		reached := false
+		for i := 0; i < 24; i++ {
+			if app.Focused(name) {
+				reached = true
+				break
+			}
+			app.Key(0, ui.KeyTab)
+		}
+		if !reached {
+			t.Fatalf("Tab never reached %s", name)
+		}
+		app.Key(0, ui.KeyTab)
+	}
+}
+
 func TestWelcomeCoverActions(t *testing.T) {
 	for _, tc := range []struct {
 		name, action string
@@ -440,4 +513,65 @@ func mustWelcomeAccess(t *testing.T, app *ui.Tester, role ui.Role, name string) 
 func welcomeRGB(app *ui.Tester, x, y int) [3]uint8 {
 	r, g, b, _ := app.Image().At(x, y).RGBA()
 	return [3]uint8{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)}
+}
+
+func welcomeCoverApp(t *testing.T, model Model) (*ui.Tester, *Shell) {
+	t.Helper()
+	const windowID = "welcome-cover"
+	store := welcomeFixtureStore(t, true, false)
+	space, ok := portrait.SpaceNamed("JiaWood")
+	if !ok {
+		t.Fatal("JiaWood is missing")
+	}
+	if _, ok := store.Full(windowID, space, false); !ok {
+		t.Fatal("failed to warm JiaWood plate")
+	}
+	if model.Spaces == nil {
+		model.Spaces = map[string]string{"": "JiaWood"}
+	}
+	shell := &Shell{Plates: store, WindowID: windowID}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, Actions{}, Slots{})
+	}, 1280, 820)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleImage, space.Label+" welcome plate"); !ok {
+		t.Fatal("photographic cover did not render")
+	}
+	return app, shell
+}
+
+func welcomeColorDist(got [3]uint8, want ui.Color) int {
+	d := func(a, b uint8) int {
+		n := int(a) - int(b)
+		if n < 0 {
+			return -n
+		}
+		return n
+	}
+	return d(got[0], want.R) + d(got[1], want.G) + d(got[2], want.B)
+}
+
+func welcomeLuma(app *ui.Tester, x, y int) int {
+	p := welcomeRGB(app, x, y)
+	return int(p[0]) + int(p[1]) + int(p[2])
+}
+
+func welcomeRegion(app *ui.Tester, r ui.Rect) [][3]uint8 {
+	var px [][3]uint8
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			px = append(px, welcomeRGB(app, x, y))
+		}
+	}
+	return px
+}
+
+func welcomeChanged(a, b [][3]uint8) int {
+	n := 0
+	for i := range a {
+		if a[i] != b[i] {
+			n++
+		}
+	}
+	return n
 }

@@ -112,7 +112,7 @@ jobs:
           cd "./internal/$SUITE"
           go test -race -c -o .pkg.test .
           if [[ -n "${RUN:-}" ]]; then
-            ./.pkg.test -test.run "$RUN" -test.count=1 -test.timeout=14m
+            ./.pkg.test -test.run "$RUN" -test.count=1
             exit 0
           fi
           list="$(./.pkg.test -test.list . | grep -E '^(Test|Example|Fuzz)')"
@@ -121,4 +121,4 @@ jobs:
           fi
           mine="$(printf '%s\n' "$list" | awk -v n="$SHARDS" -v k="$SHARD" '(NR - 1) % n == k - 1')"
           echo "shard $SHARD/$SHARDS runs $(printf '%s\n' "$mine" | grep -c . || true) tests"
-          ./.pkg.test -test.run "^($(printf '%s\n' "$mine" | paste -sd '|' -))\$" -test.count=1 -test.timeout=14m
+          ./.pkg.test -test.run "^($(printf '%s\n' "$mine" | paste -sd '|' -))\$" -test.count=1

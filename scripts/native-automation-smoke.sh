@@ -128,17 +128,13 @@ auto type $'\nDiscard this draft'
 auto wait --text 'Discard this draft'
 auto press 'key="Close Discussion.md"'
 auto wait --text "Don't Save"
-# Cancel dismisses the sheet and keeps the dirty document open, edits and all.
 auto press 'key="Cancel"' --settle
 auto wait --text "Don't Save" --gone
 auto wait --text 'Discard this draft'
 auto wait --text 'Close Discussion.md'
-# It is still unsaved, so closing again asks again.
 auto press 'key="Close Discussion.md"'
 auto wait --text "Don't Save"
 auto press 'key="Don'"'"'t Save"'
-# Closing runs on a goroutine under the modal progress sheet: wait for the
-# sidebar to return (Close Welcome.md visible) and Discussion's tab to be gone.
 auto wait --text 'Close Welcome.md' --timeout 15s
 auto wait --text 'Close Discussion.md' --gone
 auto press key=file:Discussion.md --settle

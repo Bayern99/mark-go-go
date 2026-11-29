@@ -1,6 +1,3 @@
-// Command genplates normalizes the locked Wu Xing source plates and creates
-// the full-size and thumbnail JPEG resources. It uses only the Go standard
-// library so the asset pipeline does not depend on installed image codecs.
 package main
 
 import (
@@ -107,8 +104,6 @@ func normalize(id, appearance, sourcePath string) (*image.NRGBA, error) {
 		if w != 1536 || h != 1024 {
 			return nil, fmt.Errorf("%s %s is %dx%d, want 1536x1024", id, appearance, w, h)
 		}
-		// Preserve the full width and the central vertical light opening:
-		// removing 80 pixels from each edge leaves exactly 16:9.
 		dst := image.NewNRGBA(image.Rect(0, 0, 1536, 864))
 		draw.Draw(dst, dst.Bounds(), src, b.Min.Add(image.Pt(0, 80)), draw.Src)
 		return dst, nil
@@ -151,8 +146,6 @@ func writeJPEG(name string, img image.Image, quality int) (int64, error) {
 	return info.Size(), nil
 }
 
-// contribution is one output pixel's normalized, edge-replicated filter
-// weights. Downsampling widens the Catmull-Rom kernel to avoid aliasing.
 type contribution struct {
 	indices []int
 	weights []float64
@@ -165,7 +158,6 @@ func resizeCatmullRom(src *image.NRGBA, width, height int) *image.NRGBA {
 	xfilter := contributions(src.Bounds().Dx(), width)
 	yfilter := contributions(src.Bounds().Dy(), height)
 
-	// Filter horizontally first, retaining source rows for the vertical pass.
 	intermediate := make([]float64, 4*width*src.Bounds().Dy())
 	for y := 0; y < src.Bounds().Dy(); y++ {
 		row := src.Pix[y*src.Stride:]

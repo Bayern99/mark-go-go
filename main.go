@@ -53,8 +53,6 @@ func (a workspaceAdapter) CheckpointDocument(ctx context.Context, documentID, pa
 }
 
 func main() {
-	// The markgogo CLI resolves the same user data folder, so an override has
-	// to move the app with it.
 	if dir := strings.TrimSpace(os.Getenv(ipc.UserDataEnv)); dir != "" {
 		mygo.App.SetPath(mygo.PathUserData, dir)
 	}
@@ -141,17 +139,12 @@ func main() {
 	}
 }
 
-// menuRecents is the recent-document list the current menu was built from, so
-// a workspace change rebuilds the app's own Open Recent submenu only when MyGo
-// has a new list: MyGo refreshes role-based submenus, and this one keeps its
-// errors inside the Portrait window.
 var menuRecents struct {
 	sync.Mutex
 	paths []string
 	built bool
 }
 
-// refreshMenu rebuilds the menu when the recent documents changed.
 func refreshMenu(host *workspace.Service) {
 	if host == nil || !mygo.App.IsReady() {
 		return
@@ -173,8 +166,6 @@ func refreshMenu(host *workspace.Service) {
 	})
 }
 
-// recentItems lists the recent documents, keeping duplicate file names apart
-// by their folders, and ends with Clear Recent as AppKit's menu does.
 func recentItems(host *workspace.Service) []*mygo.MenuItem {
 	paths := mygo.App.RecentDocuments()
 	menuRecents.Lock()
@@ -207,12 +198,6 @@ func recentItems(host *workspace.Service) []*mygo.MenuItem {
 	}})
 }
 
-// recentLabels names the recent documents in a menu: each by its file name,
-// and one whose name another shares by the folders above it, one folder at a
-// time, until the names differ. work/notes/draft.md and personal/notes/draft.md
-// are therefore "notes/draft.md" no more: the first is told apart by the folder
-// above the one they share. A document no folder can tell apart keeps its whole
-// path.
 func recentLabels(paths []string) []string {
 	parts := make([][]string, len(paths))
 	depth := make([]int, len(paths))
@@ -256,9 +241,6 @@ func recentLabels(paths []string) []string {
 	return labels
 }
 
-// portraitWindow is the Portrait window a menu command belongs to: the
-// command's own window when it is registered, else the front one, so Open
-// still works for a window whose Portrait layer has not registered yet.
 func portraitWindow(win *mygo.Window) *nativeui.Window {
 	if w := nativeui.WindowFor(win); w != nil {
 		return w

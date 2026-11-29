@@ -15,8 +15,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// testPanel is a page whose installer, socket and settings live in the test:
-// the store's own rules are the store's tests, and this one is about the page.
 func testPanel(t *testing.T) (*panel, *[]workspace.SettingsPatch) {
 	t.Helper()
 	source := filepath.Join(t.TempDir(), agentcli.Name)

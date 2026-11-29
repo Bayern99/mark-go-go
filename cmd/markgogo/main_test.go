@@ -17,7 +17,6 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/ipc"
 )
 
-// fakeApp serves the socket protocol so the CLI can be driven without the GUI.
 type fakeApp struct {
 	t       *testing.T
 	path    string
@@ -358,7 +357,6 @@ func TestReadAndProposeReachTheApp(t *testing.T) {
 	}
 }
 
-// syncBuffer collects the shim's output while the test reads it.
 type syncBuffer struct {
 	mu   sync.Mutex
 	text strings.Builder

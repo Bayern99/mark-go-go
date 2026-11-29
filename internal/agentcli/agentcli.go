@@ -1,6 +1,3 @@
-// Package agentcli puts the markgogo command this app carries into the user's
-// own bin folder, and removes only the link this app made. It writes nothing
-// outside that folder: no sudo, no /usr/local/bin, no shell profile.
 package agentcli
 
 import (
@@ -15,37 +12,25 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// Name is the command's file name.
 const Name = "markgogo"
 
-// State is what the install path holds.
 type State int
 
 const (
-	// StateAbsent means nothing is installed there yet.
 	StateAbsent State = iota
-	// StateInstalled means the path is the link this app makes.
 	StateInstalled
-	// StateForeign means someone else's file is there; the app leaves it alone.
 	StateForeign
 )
 
-// Installer links a markgogo executable into a folder on the user's PATH.
 type Installer struct {
-	// Source is the markgogo this build carries; empty when it carries none.
 	Source string
-	// Dir is where the command is linked, normally ~/.local/bin.
-	Dir string
+	Dir    string
 }
 
-// Default is the installer for this build: the copy of markgogo that ships
-// with the app, linked into ~/.local/bin. An empty Source means the build
-// carries no such command and the page has to say how to install one.
 func Default() Installer {
 	return Installer{Source: shippedSource(), Dir: userBinDir()}
 }
 
-// Path is where the command is installed.
 func (i Installer) Path() string {
 	if strings.TrimSpace(i.Dir) == "" {
 		return ""
@@ -53,12 +38,10 @@ func (i Installer) Path() string {
 	return filepath.Join(i.Dir, Name)
 }
 
-// Shipped reports whether this build carries a markgogo to install.
 func (i Installer) Shipped() bool {
 	return strings.TrimSpace(i.Source) != "" && isExecutable(i.Source)
 }
 
-// State reports what the install path holds.
 func (i Installer) State() State {
 	path := i.Path()
 	if path == "" {
@@ -107,8 +90,6 @@ func linkState(target, source string) State {
 	return StateForeign
 }
 
-// current reports whether the installed link already resolves to this build's
-// command; a link to a previous location inside the same bundle may not.
 func (i Installer) current() bool {
 	target, err := os.Readlink(i.Path())
 	if err != nil {
@@ -120,8 +101,6 @@ func (i Installer) current() bool {
 	return fsutil.SameFile(target, i.Source)
 }
 
-// Install links this build's command into Dir, creating the folder if it is
-// missing. A path it did not make is never overwritten.
 func (i Installer) Install() error {
 	if i.Path() == "" {
 		return errors.New("There is no folder to install the markgogo command in.")
@@ -141,8 +120,6 @@ func (i Installer) Install() error {
 	if err := os.MkdirAll(i.Dir, 0o755); err != nil {
 		return err
 	}
-	// A link resolves against its own folder, so it has to name an absolute
-	// source.
 	source, err := filepath.Abs(i.Source)
 	if err != nil {
 		return err
@@ -165,7 +142,6 @@ func (i Installer) Install() error {
 	return os.Rename(temp, i.Path())
 }
 
-// Uninstall removes the link this app made and reports a path it did not make.
 func (i Installer) Uninstall() error {
 	path := i.Path()
 	if path == "" {
@@ -181,7 +157,6 @@ func (i Installer) Uninstall() error {
 	}
 }
 
-// userBinDir is ~/.local/bin, the folder this app installs into.
 func userBinDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
@@ -190,8 +165,6 @@ func userBinDir() string {
 	return filepath.Join(home, ".local", "bin")
 }
 
-// shippedSource is the markgogo this build carries: one shipped as a resource,
-// else one next to the app's own executable.
 func shippedSource() string {
 	var candidates []string
 	if dir, err := mygo.App.Path(mygo.PathResources); err == nil && dir != "" {

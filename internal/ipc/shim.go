@@ -12,12 +12,8 @@ import (
 	"time"
 )
 
-// RPCTransportError reports that the channel to the app failed, so the result
-// of the message is unknown.
 const RPCTransportError = -32001
 
-// ShimOptions configures the stdio shim: `markgogo mcp` runs one of these
-// between an MCP client's standard streams and the app's socket.
 type ShimOptions struct {
 	SocketPath  string
 	CWD         string
@@ -29,9 +25,6 @@ type ShimOptions struct {
 	DialTimeout time.Duration
 }
 
-// RunShim copies newline-delimited MCP messages from stdin to the app socket
-// and back, dialing again after the app restarts. It never replays a message
-// whose result is unknown.
 func RunShim(opts ShimOptions) error {
 	s := &Shim{opts: opts, pending: map[string]bool{}}
 	if s.opts.StdOut == nil {
@@ -43,7 +36,6 @@ func RunShim(opts ShimOptions) error {
 	return s.run()
 }
 
-// Shim is the stdio to socket pipe.
 type Shim struct {
 	opts ShimOptions
 
@@ -101,9 +93,6 @@ func (s *Shim) forward(line []byte) {
 	}
 }
 
-// connectLocked dials the app when no connection is open and restores the
-// legacy handshake a reconnect would otherwise lose. It returns the refusal so
-// the caller can report it, and keeps the connection closed.
 func (s *Shim) connectLocked() error {
 	if s.conn != nil {
 		return nil
@@ -134,8 +123,6 @@ func (s *Shim) connectLocked() error {
 	return nil
 }
 
-// negotiateLegacy repeats the initialize handshake on a new connection so an
-// old client keeps the protocol revision it already agreed to.
 func negotiateLegacy(conn net.Conn, version string, clientInfo json.RawMessage, opts ShimOptions) (string, error) {
 	timeout := opts.DialTimeout
 	if timeout <= 0 {
@@ -203,8 +190,6 @@ func (s *Shim) readLoop(conn net.Conn, gen int) {
 	}
 }
 
-// drop closes a broken connection and tells the client that every request it
-// left unanswered has an unknown result, without replaying any of them.
 func (s *Shim) drop(conn net.Conn, gen int, cause error) {
 	s.mu.Lock()
 	if s.conn != conn || s.gen != gen {
@@ -273,8 +258,6 @@ func marshal(payload any) json.RawMessage {
 	return data
 }
 
-// messageID reports a message's id and whether it is a request rather than a
-// response or a notification.
 func messageID(line []byte) (json.RawMessage, bool) {
 	var msg struct {
 		ID     json.RawMessage `json:"id"`
@@ -292,7 +275,6 @@ func messageID(line []byte) (json.RawMessage, bool) {
 	return msg.ID, true
 }
 
-// legacyVersionOf reports the revision a legacy initialize result negotiated.
 func legacyVersionOf(line []byte) string {
 	var msg struct {
 		Result struct {

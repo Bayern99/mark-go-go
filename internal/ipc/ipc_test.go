@@ -27,8 +27,6 @@ type fakeApp struct {
 	onConnect func(index int, conn net.Conn, hello ipc.Hello, in *bufio.Reader)
 }
 
-// shortTempDir keeps a socket path inside the 104 byte limit Darwin gives Unix
-// sockets.
 func shortTempDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "mgipc")
@@ -229,7 +227,6 @@ type shimPipe struct {
 	done   chan error
 }
 
-// logSink collects the shim's diagnostics without ever blocking it.
 type logSink struct {
 	mu   sync.Mutex
 	text string
@@ -372,7 +369,7 @@ func TestShimReconnectsAfterTheAppRestartsAndNeverReplaysWrites(t *testing.T) {
 		writes = append(writes, msg["method"].(string))
 		writeMu.Unlock()
 		if index == 0 {
-			return // die before answering, like a quit app
+			return
 		}
 		_ = ipc.WriteMessage(conn, map[string]any{"jsonrpc": "2.0", "id": msg["id"], "result": map[string]any{"ok": true}})
 	})
@@ -400,8 +397,6 @@ func TestShimReconnectsAfterTheAppRestartsAndNeverReplaysWrites(t *testing.T) {
 	}
 }
 
-// waitForStderr blocks until the shim writes a diagnostic that contains want,
-// which tells the test that the previous connection is already dropped.
 func (p *shimPipe) waitForStderr(t *testing.T, want string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -433,7 +428,7 @@ func TestShimRenegotiatesALegacySessionAfterReconnect(t *testing.T) {
 			mu.Unlock()
 			if method == "initialize" && index == 0 {
 				_ = ipc.WriteMessage(conn, map[string]any{"jsonrpc": "2.0", "id": msg["id"], "result": map[string]any{"protocolVersion": ipc.LegacyProtocolVersion}})
-				return // the app quits right after the handshake
+				return
 			}
 			_ = ipc.WriteMessage(conn, map[string]any{"jsonrpc": "2.0", "id": msg["id"], "result": map[string]any{"protocolVersion": ipc.LegacyProtocolVersion, "ok": true}})
 		}
@@ -473,7 +468,7 @@ func TestShimGivesUpOnALegacyRenegotiationTheAppNeverAnswers(t *testing.T) {
 			_ = ipc.WriteMessage(conn, map[string]any{"jsonrpc": "2.0", "id": msg["id"], "result": map[string]any{"protocolVersion": ipc.LegacyProtocolVersion}})
 			return
 		}
-		_, _ = ipc.ReadMessage(in) // hung app: never answers the repeated handshake
+		_, _ = ipc.ReadMessage(in)
 	})
 	pipe := runShim(t, app.path, t.TempDir())
 	pipe.write(t, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"old","version":"1"}}}`)

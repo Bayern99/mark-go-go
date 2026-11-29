@@ -1,6 +1,3 @@
-// Package hostterm opens a command in the user's own terminal. It carries no
-// profile and no environment of its own: the login an app asks for is the login
-// the user already uses.
 package hostterm
 
 import (
@@ -14,12 +11,10 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 )
 
-// Command builds an external command; tests replace it.
 type Command func(ctx context.Context, name string, args ...string) *exec.Cmd
 
 var createTemp = func(pattern string) (*os.File, error) { return os.CreateTemp("", pattern) }
 
-// CommandLine joins an executable and its arguments into one shell line.
 func CommandLine(bin string, args ...string) string {
 	parts := make([]string, 0, 1+len(args))
 	parts = append(parts, quote(bin))
@@ -39,8 +34,6 @@ func quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// Open starts commandLine in the system Terminal. commandLine is a single line
-// the user can also run by hand; the error says so when no terminal is found.
 func Open(ctx context.Context, commandLine string, command Command) error {
 	if command == nil {
 		command = exec.CommandContext

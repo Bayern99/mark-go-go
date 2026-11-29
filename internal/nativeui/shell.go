@@ -227,9 +227,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		c.Invalidate()
 		s.captureSettingsFocus(c, a)
 		s.workspaceMenu = false
-		if s.sceneryPhase != sceneryUnset {
-			s.clearSceneryFade()
-		}
+		s.clearSceneryFade()
 		s.shownPlate = nil
 		s.plateAwaiting = false
 	}

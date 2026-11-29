@@ -41,5 +41,8 @@ func (p sceneryPhase) step() sceneryPhase {
 }
 
 func (p sceneryPhase) clear() sceneryPhase {
+	if p == sceneryUnset {
+		return p
+	}
 	return sceneryStill
 }

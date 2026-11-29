@@ -26,8 +26,12 @@ func TestSceneryPhaseTransitions(t *testing.T) {
 			if got := tt.phase.active(); got != tt.activeWant {
 				t.Errorf("active() = %v, want %v", got, tt.activeWant)
 			}
-			if got := tt.phase.clear(); got != sceneryStill {
-				t.Errorf("clear() = %v, want still", got)
+			wantClear := sceneryStill
+			if tt.phase == sceneryUnset {
+				wantClear = sceneryUnset
+			}
+			if got := tt.phase.clear(); got != wantClear {
+				t.Errorf("clear() = %v, want %v", got, wantClear)
 			}
 		})
 	}

@@ -4,12 +4,12 @@
 
 ## 接受的差异
 
-- **GenUI Halo / Rim 的触发时机与落点**。WebUI 在开始生成时触发，rim 位于进度条；Native 在成功结束后触发，rim 位于阅读区域边缘。Native 用它确认新视图已经生成，而不是把它当作生成进度指示。Reduce Motion 下不播放 Halo / Rim。见 #138。
+- **GenUI Halo 的触发时机与落点**。WebUI 在开始生成时触发，rim 位于进度条；Native 在成功结束后只播阅读区域的光晕，不再叠加描边扫光。Native 用它确认新视图已经生成，而不是把它当作生成进度指示。Reduce Motion 下不播放 Halo。见 #138、#239。
 - **Feynman Thinking / tool 的折叠过渡**。WebUI 的 `<details>` 本身没有过渡；Native 的 `ui.Collapsible` 为高度和箭头提供约 200ms 的过渡，帮助读者理解内容展开或收起的位置。这是 Native 新增的反馈，保留。Reduce Motion 下直接落位。见 #138。
 
 ## 什么情况下重新考虑
 
-- 实机验收发现 Halo / Rim 的时机或落点让读者误判生成是否完成，或者折叠过渡让 Thinking / tool 的状态难以理解：重新开 issue，附上具体操作和连续帧。
+- 实机验收发现 Halo 的时机或落点让读者误判生成是否完成，或者折叠过渡让 Thinking / tool 的状态难以理解：重新开 issue，附上具体操作和连续帧。
 - 动效出现残影、重叠、裁切、布局跳动或 Reduce Motion 仍播放：按 bug 处理，不属于这里接受的差异。
 - 产品目标从观感和节奏等价改为逐项复刻 WebUI：重新评估这两项应用行为；不需要先扩展 MyGo 框架。
 

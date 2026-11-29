@@ -549,14 +549,14 @@ func (w *Window) drawDialog(c *ui.Context) {
 			portrait.Type.Small.Apply(ui.Text(c, d.body)).TextColor(portrait.Colors.Ink2).Wrap().Pretty()
 			portrait.Type.Code.Apply(ui.Text(c, pandoc.InstallCommand)).TextColor(portrait.Colors.Ink).Wrap()
 			ui.Row(c).Justify(ui.End).AlignItems(ui.Center).Gap(portrait.Form.DialogGap).Wrap().Children(func() {
-				if portrait.QuietButton(c, "Copy command", "Copy Pandoc install command").Clicked() {
+				if portrait.SecondaryButton(c, "Copy command", "Copy Pandoc install command").Clicked() {
 					c.WriteClipboard(pandoc.InstallCommand)
 				}
-				if portrait.QuietButton(c, "Open Settings", "Open Export settings").Clicked() {
+				if portrait.SecondaryButton(c, "Open Settings", "Open Export settings").Clicked() {
 					d.open = false
 					w.OpenSettings("export")
 				}
-				if portrait.AccentButton(c, "Close", "Close Pandoc guidance").Clicked() {
+				if portrait.PrimaryButton(c, "Close", "Close Pandoc guidance").Clicked() {
 					d.open = false
 				}
 			})
@@ -569,7 +569,7 @@ func (w *Window) drawDialog(c *ui.Context) {
 				portrait.Type.Small.Apply(ui.Text(c, d.body)).TextColor(portrait.Colors.Ink2).Wrap()
 			})
 			ui.Row(c).Justify(ui.End).Children(func() {
-				if portrait.AccentButton(c, "OK", "Dismiss alert").AutoFocus().Clicked() {
+				if portrait.PrimaryButton(c, "OK", "Dismiss alert").AutoFocus().Clicked() {
 					d.open = false
 				}
 			})
@@ -589,39 +589,41 @@ func (w *Window) drawMove(c *ui.Context, d *windowDialog) {
 	panel := portrait.DialogShell(c, "move document", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Glass: true}, func() {
 		portrait.Type.Title.Apply(ui.Text(c, d.title)).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
 		portrait.Type.Small.Apply(ui.Text(c, d.body)).TextColor(portrait.Colors.Ink2).Wrap().Pretty()
-		ui.Scroll(c).MaxHeight(portrait.Form.ListMax).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Gap(portrait.Form.PopoverGap).Children(func() {
-				row := func(key, path, name string, depth int) {
-					isCurrent := moveSameFile(path, current)
-					spec := portrait.ListRowSpec{Icon: portrait.IconFolder, Title: name, Label: "Move to " + path, Selected: d.dir == path, Group: "move destination"}
-					if isCurrent {
-						spec.Trailing = func() {
-							portrait.Glyph(c, portrait.IconCheck, portrait.IconSizes.S, portrait.Colors.Accent).Shrink(0).AccessHidden(true)
+		portrait.RaisedCard(c).FillWidth().Children(func() {
+			ui.Scroll(c).MaxHeight(portrait.Form.ListMax).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().Padding(portrait.Form.PopoverGap).Gap(portrait.Form.PopoverGap).Children(func() {
+					row := func(key, path, name string, depth int) {
+						isCurrent := moveSameFile(path, current)
+						spec := portrait.ListRowSpec{Icon: portrait.IconFolder, Title: name, Label: "Move to " + path, Selected: d.dir == path, Group: "move destination"}
+						if isCurrent {
+							spec.Trailing = func() {
+								portrait.Glyph(c, portrait.IconCheck, portrait.IconSizes.S, portrait.Colors.Accent).Shrink(0).AccessHidden(true)
+							}
+						}
+						b := portrait.ListRow(c.Key(key), spec)
+						if isCurrent {
+							b.Description("Current folder")
+						}
+						if depth > 0 {
+							b.Margin(0, 0, 0, float32(depth)*portrait.Form.PadX)
+						}
+						if b.Clicked() {
+							d.dir = path
 						}
 					}
-					b := portrait.ListRow(c.Key(key), spec)
-					if isCurrent {
-						b.Description("Current folder")
+					if w.snapshot.Root != "" {
+						row("move-root", w.snapshot.Root, w.snapshot.Name, 0)
 					}
-					if depth > 0 {
-						b.Margin(0, 0, 0, float32(depth)*portrait.Form.PadX)
+					for _, entry := range d.folders {
+						row(entry.Path, entry.Path, entry.Name, entry.Depth)
 					}
-					if b.Clicked() {
-						d.dir = path
-					}
-				}
-				if w.snapshot.Root != "" {
-					row("move-root", w.snapshot.Root, w.snapshot.Name, 0)
-				}
-				for _, entry := range d.folders {
-					row(entry.Path, entry.Path, entry.Name, entry.Depth)
-				}
+				})
 			})
 		})
 		ui.Row(c).AlignItems(ui.Center).Gap(portrait.Form.DialogGap).Children(func() {
 			// Choosing another folder sits at the leading edge, as Decision's
 			// discard action does; Cancel and Move stay together on the right.
-			if portrait.QuietButton(c, "Choose another folder…", "Choose another folder").Clicked() {
+			if portrait.SecondaryButton(c, "Choose another folder…", "Choose another folder").Clicked() {
 				go func() {
 					directory, err := w.host.ChooseFolder(w.ctx)
 					w.win.Update(func() {
@@ -634,10 +636,10 @@ func (w *Window) drawMove(c *ui.Context, d *windowDialog) {
 				}()
 			}
 			ui.Spacer(c)
-			if portrait.QuietButton(c, "Cancel", "Cancel move").Clicked() {
+			if portrait.SecondaryButton(c, "Cancel", "Cancel move").Clicked() {
 				d.open = false
 			}
-			if portrait.AccentButton(c, "Move", "Move to the chosen folder").Disabled(d.dir == "" || moveSameFile(d.dir, current)).Clicked() {
+			if portrait.PrimaryButton(c, "Move", "Move to the chosen folder").Disabled(d.dir == "" || moveSameFile(d.dir, current)).Clicked() {
 				w.chooseMove(d, d.dir)
 			}
 		})

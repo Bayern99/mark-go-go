@@ -77,11 +77,16 @@ func Decision(c *ui.Context, open *bool, spec DecisionSpec) ui.Element {
 			if len(spec.Documents) > 1 && spec.Selected != nil {
 				// A long list scrolls so the action row below always stays on
 				// screen, whatever the window's height.
-				ui.Scroll(c).MaxHeight(Form.ListMax).FillWidth().Role(ui.RoleGroup).Label("Documents to save").Children(func() {
-					ui.Column(c).FillWidth().Gap(Form.Gap).Children(func() {
-						for i, document := range spec.Documents {
-							Checkbox(c.Key(document.ID), &(*spec.Selected)[i], document.Name)
-						}
+				RaisedCard(c).FillWidth().Children(func() {
+					ui.Scroll(c).MaxHeight(Form.ListMax).FillWidth().Role(ui.RoleGroup).Label("Documents to save").Children(func() {
+						ui.Column(c).FillWidth().Children(func() {
+							for i, document := range spec.Documents {
+								if i > 0 {
+									ui.Box(c).FillWidth().Height(Editor.Hairline).Background(Colors.Line).AccessHidden(true)
+								}
+								Checkbox(c.Key(document.ID), &(*spec.Selected)[i], document.Name).Padding(Form.HelpGap, Form.PadX)
+							}
+						})
 					})
 				})
 			}
@@ -91,7 +96,7 @@ func Decision(c *ui.Context, open *bool, spec DecisionSpec) ui.Element {
 			row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Form.DialogGap).FocusGroup(ui.Horizontal)
 			row.Children(func() {
 				if !spec.HideDiscard {
-					discard := ButtonWith(c, spec.DiscardLabel, spec.DiscardLabel, ButtonSpec{Look: DangerOutline})
+					discard := ButtonWith(c, spec.DiscardLabel, spec.DiscardLabel, ButtonSpec{Look: ActionSecondary, DangerText: true})
 					if c.Shortcut(ui.Cmd, ui.KeyD) {
 						*open = false
 						if spec.OnDiscard != nil {
@@ -106,7 +111,7 @@ func Decision(c *ui.Context, open *bool, spec DecisionSpec) ui.Element {
 					}
 				}
 				ui.Spacer(c)
-				cancel := ButtonWith(c, spec.CancelLabel, spec.CancelLabel, ButtonSpec{Look: Quiet})
+				cancel := SecondaryButton(c, spec.CancelLabel, spec.CancelLabel)
 				if c.Shortcut(ui.Cmd, ui.KeyPeriod) {
 					*open = false
 					if spec.OnCancel != nil {
@@ -119,7 +124,7 @@ func Decision(c *ui.Context, open *bool, spec DecisionSpec) ui.Element {
 						spec.OnCancel()
 					}
 				}
-				save := AccentButton(c, spec.SaveLabel, spec.SaveLabel).Disabled(saveDisabled).AutoFocus()
+				save := PrimaryButton(c, spec.SaveLabel, spec.SaveLabel).Disabled(saveDisabled).AutoFocus()
 				commitSave := func() {
 					if saveDisabled {
 						return
@@ -232,14 +237,14 @@ func Prompt(c *ui.Context, open *bool, spec PromptSpec) ui.Element {
 				field.Input().ErrorMessage(message)
 			}
 			ui.Row(c).Justify(ui.End).Gap(Form.DialogGap).Children(func() {
-				if QuietButton(c, spec.CancelLabel, spec.CancelLabel).Clicked() || c.Shortcut(ui.Cmd, ui.KeyPeriod) {
+				if SecondaryButton(c, spec.CancelLabel, spec.CancelLabel).Clicked() || c.Shortcut(ui.Cmd, ui.KeyPeriod) {
 					*open = false
 				}
 				submitted := field.Input().Submitted()
 				if submitted {
 					*submitAttempted = true
 				}
-				if AccentButton(c, spec.SubmitLabel, spec.SubmitLabel).Disabled(problem != "").Clicked() || submitted && problem == "" {
+				if PrimaryButton(c, spec.SubmitLabel, spec.SubmitLabel).Disabled(problem != "").Clicked() || submitted && problem == "" {
 					*open = false
 					if spec.OnSubmit != nil {
 						spec.OnSubmit()

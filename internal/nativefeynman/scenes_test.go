@@ -164,6 +164,8 @@ func TestShellScenes(t *testing.T) {
 	switch os.Getenv("MGG_SCENES_SET") {
 	case "wuxing":
 		scenes = wuxingScenes()
+	case "material-rollout":
+		scenes = materialRolloutScenes()
 	case "feynman-settings":
 		scenes = feynmanSettingsScenes()
 	}
@@ -372,6 +374,16 @@ func writeScenePNG(t *testing.T, path string, img image.Image) {
 // sceneWitnesses names the control a surface is known by.
 func sceneWitnesses(sc shellScene) []string {
 	switch {
+	case strings.HasPrefix(sc.name, "material_main_"):
+		return []string{"Switch workspace", "Markdown Preview"}
+	case strings.HasPrefix(sc.name, "material_command_"):
+		return []string{"Search documents, headings and commands", "Results"}
+	case strings.HasPrefix(sc.name, "material_general_"):
+		return []string{"Settings", "Default view"}
+	case strings.HasPrefix(sc.name, "material_editor_"):
+		return []string{"Settings", "Reading line width", "Line numbers"}
+	case strings.HasPrefix(sc.name, "material_research_"):
+		return []string{"Feynman conversation", "Actions", "Send research prompt"}
 	case sc.dialog == "unsaved_single":
 		return []string{"Don't Save"}
 	case sc.dialog == "unsaved_multi":

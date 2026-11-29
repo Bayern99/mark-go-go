@@ -269,3 +269,23 @@ func TestClosingSettingsWhilePluginSwitchAnimates(t *testing.T) {
 		t.Fatal("Settings did not close")
 	}
 }
+
+func TestSettingsSelectionLiftsAboveTheRail(t *testing.T) {
+	var shell nativeui.Shell
+	model := libraryModel()
+	model.Appearance = portrait.Light
+	shell.OpenSettings("general")
+	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	app.Frame()
+	app.Advance(portrait.Motion.Enter)
+	general, ok := app.AccessByRole(ui.RoleTab, "General")
+	if !ok || !general.Selected {
+		t.Fatalf("General is not the selected category: %+v", general)
+	}
+	x := int(general.Bounds.X + general.Bounds.W)
+	y := int(general.Bounds.Y+general.Bounds.H) + 1
+	img := app.Image()
+	if shadow, rail := img.RGBAAt(x-36, y), img.RGBAAt(x+7, y); shadow.R >= rail.R {
+		t.Fatalf("selected category casts no shadow below its edge: %v on %v", shadow, rail)
+	}
+}

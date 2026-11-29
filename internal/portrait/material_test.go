@@ -79,7 +79,7 @@ func TestSampleCardsAndSelectionsKeepTheirInkReadable(t *testing.T) {
 			check("Card", face)
 			assertWCAGContrast(t, "Card caption", wcagContrast(wcagColor(p.Ink3), face), 4.5)
 		}
-		check("Paper selection", wcagColor(m.Raised.From))
+		check("Paper selection", wcagColor(m.PaperCapsule.From))
 		selected := wcagColor(m.GlassCapsule.From)
 		scheme := space.In(dark)
 		for _, ground := range []ui.Color{scheme.From, scheme.To, p.Paper} {
@@ -108,4 +108,39 @@ func TestPageIsPaperFloatingOverEveryScenery(t *testing.T) {
 			t.Errorf("%s: no shadow under the page: %d vs scenery %d", space.Name, below, scenery)
 		}
 	})
+}
+
+func TestPaperSelectionCastsAShortShadow(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
+			space, ok := portrait.SpaceNamed("JiaWood")
+			if dark {
+				space, ok = portrait.SpaceNamed("MetalWater")
+			}
+			if !ok {
+				t.Fatal("missing test Space")
+			}
+			portrait.Use(space, dark)
+			t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
+			shadow := func(glass bool) (edge, ground uint32) {
+				tt := ui.NewTester(func(c *ui.Context) {
+					ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(40).Children(func() {
+						row := ui.Row(c).Size(120, 32).Radius(portrait.Radii.M)
+						if glass {
+							portrait.Materials.GlassCapsule.Apply(row)
+						} else {
+							row.Children(func() { portrait.RowCapsule(c, row, true, "") })
+						}
+					})
+				}, 200, 160)
+				tt.Frame()
+				return luma(tt, 100, 73), luma(tt, 100, 84)
+			}
+			paper, ground := shadow(false)
+			glass, _ := shadow(true)
+			if glass >= ground || paper > glass {
+				t.Fatalf("luminance under paper %d, under glass %d, bare paper %d; paper selection should cast at least as strong a short shadow", paper, glass, ground)
+			}
+		})
+	}
 }

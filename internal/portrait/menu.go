@@ -71,15 +71,23 @@ func (m *MenuBuilder) item(item ui.Element, spec MenuItemSpec, checked bool) ui.
 	}
 	item.Label(spec.Label).Height(Form.MenuRow).Padding(0, Form.PadX-2).Gap(Form.Gap).Radius(Form.MenuRadius).
 		AlignItems(ui.Center).Disabled(spec.Disabled)
-	if item.Highlighted() {
-		item.Background(Colors.Fill)
+	highlighted := item.Highlighted()
+	iconInk := ink
+	if highlighted {
+		Materials.GlassCapsule.Apply(item)
+		if !spec.Danger {
+			iconInk = Colors.Accent
+		}
 	}
 	item.Children(func() {
 		if spec.Icon.Glyph != "" {
-			Glyph(m.context(), spec.Icon, IconSizes.M, ink).Shrink(0)
+			Glyph(m.context(), spec.Icon, IconSizes.M, iconInk).Shrink(0)
 		}
 		ui.Column(m.context()).Grow(1).MinWidth(0).Children(func() {
-			Type.UI.Apply(ui.Text(m.context(), spec.Label)).TextColor(ink).MaxLines(1).Ellipsis("…")
+			title := Type.UI.Apply(ui.Text(m.context(), spec.Label)).TextColor(ink).MaxLines(1).Ellipsis("…")
+			if highlighted {
+				title.FontWeight(500)
+			}
 			if spec.Detail != "" {
 				Type.Meta.Apply(ui.Text(m.context(), spec.Detail)).TextColor(Colors.Ink3).MaxLines(1).Ellipsis("…")
 			}

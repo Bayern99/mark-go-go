@@ -44,7 +44,7 @@ func (p *panel) drawCheckpoints(c *ui.Context) {
 			field.Frame().Grow(1)
 			label := field.Input()
 			canCreate := !s.busy && !active.Edited && !active.Conflict && !active.Deleted
-			if portrait.ButtonWith(c, "Create checkpoint", "Create checkpoint", portrait.ButtonSpec{Look: portrait.Raised, Size: portrait.Form.FieldCompact}).Disabled(!canCreate).Clicked() || label.Submitted() && canCreate {
+			if portrait.ButtonWith(c, "Create checkpoint", "Create checkpoint", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Form.FieldCompact}).Disabled(!canCreate).Clicked() || label.Submitted() && canCreate {
 				if err := p.win.Publish(); err != nil {
 					s.errorText = err.Error()
 				} else {
@@ -70,13 +70,13 @@ func (p *panel) drawCheckpoints(c *ui.Context) {
 			if !valid {
 				portrait.Alert(c, portrait.Tones.Warning, "Document changed", "The document changed. Compare again before restoring.")
 			}
-			if portrait.AccentButton(c, "Restore shown version", "Restore shown version").AlignSelf(ui.Start).Disabled(s.busy || !valid || active.ReadOnly || s.base.text == s.original).Bind(&s.restoreReturn).Clicked() {
+			if portrait.ButtonWith(c, "Restore shown version", "Restore shown version", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true}).AlignSelf(ui.Start).Disabled(s.busy || !valid || active.ReadOnly || s.base.text == s.original).Bind(&s.restoreReturn).Clicked() {
 				s.confirmOpen = true
 			}
 		}
 		if s.errorText != "" {
 			portrait.Alert(c, portrait.Tones.Danger, "Checkpoints", s.errorText)
-			if portrait.QuietButton(c, "Refresh checkpoints", "Refresh checkpoints").AlignSelf(ui.Start).Disabled(s.busy).Clicked() {
+			if portrait.SecondaryButton(c, "Refresh checkpoints", "Refresh checkpoints").AlignSelf(ui.Start).Disabled(s.busy).Clicked() {
 				p.loadCheckpoints(s)
 			}
 		}
@@ -97,36 +97,38 @@ func (p *panel) drawCheckpoints(c *ui.Context) {
 }
 
 func (p *panel) drawCheckpointList(c *ui.Context, s *checkpointState) {
-	ui.Scroll(c).MaxHeight(portrait.Form.ListMax).Label("Saved checkpoints").Children(func() {
-		// The inset keeps a row's focus ring inside the scroll viewport.
-		ui.Column(c).Gap(4).Padding(3).Children(func() {
-			for _, item := range s.items {
-				when := time.UnixMilli(item.CreatedAt).Local().Format("2006-01-02 15:04")
-				backend := "Git ref"
-				if item.Backend == "local" {
-					backend = "Local snapshot"
+	portrait.RaisedCard(c).FillWidth().Children(func() {
+		ui.Scroll(c).MaxHeight(portrait.Form.ListMax).Label("Saved checkpoints").Children(func() {
+			// The inset keeps a row's focus ring inside the scroll viewport.
+			ui.Column(c).Gap(4).Padding(3).Children(func() {
+				for _, item := range s.items {
+					when := time.UnixMilli(item.CreatedAt).Local().Format("2006-01-02 15:04")
+					backend := "Git ref"
+					if item.Backend == "local" {
+						backend = "Local snapshot"
+					}
+					name := strings.TrimSpace(item.Label)
+					if name == "" {
+						name = "Snapshot"
+					}
+					selected := s.selected == item.ID
+					row := ui.ButtonBase(c.Key(item.ID)).Label(name+" · "+backend+" · "+when).FillWidth().Height(portrait.Sizes.Regular).Padding(0, 8).Gap(6).Radius(portrait.Radii.M).AlignItems(ui.Center).Selected(selected).Disabled(s.busy)
+					portrait.Tooltip(c, row, item.Source)
+					portrait.RowHover(row, row.Hovered() && !selected)
+					row.Children(func() {
+						portrait.RowCapsule(c, row, selected, "checkpoints:"+s.id)
+						portrait.Type.UI.Apply(ui.Text(c, name)).FontWeight(500).TextColor(portrait.Colors.Ink).ZIndex(1).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
+						portrait.Type.Meta.Apply(ui.Text(c, backend+" · "+when)).FontFeatures("tnum").TextColor(portrait.Colors.Ink3).ZIndex(1).MaxLines(1).Shrink(0)
+					})
+					if row.Clicked() {
+						s.selected = item.ID
+						s.comparing = false
+					}
 				}
-				name := strings.TrimSpace(item.Label)
-				if name == "" {
-					name = "Snapshot"
-				}
-				selected := s.selected == item.ID
-				row := ui.ButtonBase(c.Key(item.ID)).Label(name+" · "+backend+" · "+when).FillWidth().Height(portrait.Sizes.Regular).Padding(0, 8).Gap(6).Radius(portrait.Radii.M).AlignItems(ui.Center).Selected(selected).Disabled(s.busy)
-				portrait.Tooltip(c, row, item.Source)
-				portrait.RowHover(row, row.Hovered() && !selected)
-				row.Children(func() {
-					portrait.RowCapsule(c, row, selected, "checkpoints:"+s.id)
-					portrait.Type.UI.Apply(ui.Text(c, name)).FontWeight(500).TextColor(portrait.Colors.Ink).ZIndex(1).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
-					portrait.Type.Meta.Apply(ui.Text(c, backend+" · "+when)).FontFeatures("tnum").TextColor(portrait.Colors.Ink3).ZIndex(1).MaxLines(1).Shrink(0)
-				})
-				if row.Clicked() {
-					s.selected = item.ID
-					s.comparing = false
-				}
-			}
+			})
 		})
 	})
-	if portrait.Button(c, "Compare", "Compare the selected checkpoint").AlignSelf(ui.Start).Disabled(s.busy || s.selected == "").Clicked() {
+	if portrait.SecondaryButton(c, "Compare", "Compare the selected checkpoint").AlignSelf(ui.Start).Disabled(s.busy || s.selected == "").Clicked() {
 		p.compareCheckpoint(s)
 	}
 }

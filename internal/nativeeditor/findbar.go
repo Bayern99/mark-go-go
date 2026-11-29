@@ -27,7 +27,7 @@ func renderFindBar(c *ui.Context, bar ui.Element, find *editor.FindBar) {
 					find.Next()
 				}
 				if find.CanReplace() {
-					replace := portrait.ButtonWith(c, "Replace", "Show replacement", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Compact, Selected: find.Replacing()})
+					replace := portrait.ButtonWith(c, "Replace", "Show replacement", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Selected: find.Replacing()})
 					if replace.Clicked() {
 						find.SetReplacing(!find.Replacing())
 					}
@@ -42,7 +42,7 @@ func renderFindBar(c *ui.Context, bar ui.Element, find *editor.FindBar) {
 					title, label string
 				}{{find.CaseSensitive(), "Aa", "Match case"}, {find.WholeWord(), "ab", "Match whole word"}, {find.Regexp(), ".*", "Use regular expression"}, {find.InSelection(), "[ ]", "Find in selection"}} {
 					option := option
-					button := portrait.ButtonWith(c, option.title, option.label, portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Compact, Selected: *option.value}).Checked(*option.value)
+					button := portrait.ButtonWith(c, option.title, option.label, portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Selected: *option.value}).Checked(*option.value)
 					if button.Clicked() {
 						*option.value = !*option.value
 					}
@@ -53,10 +53,10 @@ func renderFindBar(c *ui.Context, bar ui.Element, find *editor.FindBar) {
 					field := portrait.TextField(c, find.Replacement(), portrait.FieldSpec{Label: "Replace", Placeholder: "Replace", Size: portrait.Form.FieldCompact})
 					field.Frame().MinWidth(portrait.Form.MenuMin).Grow(1)
 					find.ReplacementInput(field.Input())
-					if portrait.ButtonWith(c, "Replace", "Replace current match", portrait.ButtonSpec{Look: portrait.Raised, Size: portrait.Sizes.Compact}).Clicked() {
+					if portrait.ButtonWith(c, "Replace", "Replace current match", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact}).Clicked() {
 						find.Replace()
 					}
-					if portrait.ButtonWith(c, "Replace all", "Replace all matches", portrait.ButtonSpec{Look: portrait.Raised, Size: portrait.Sizes.Compact}).Clicked() {
+					if portrait.ButtonWith(c, "Replace all", "Replace all matches", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact}).Clicked() {
 						find.ReplaceAll()
 					}
 				})

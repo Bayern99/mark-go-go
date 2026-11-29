@@ -60,6 +60,70 @@ func sceneActions(model *nativeui.Model) nativeui.Actions {
 	}
 }
 
+func loadReadmeFixture(t *testing.T) (string, string) {
+	t.Helper()
+	root := filepath.Join("..", "testdata", "readme")
+	md, err := os.ReadFile(filepath.Join(root, "kissaten.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := os.ReadFile(filepath.Join(root, "kissaten.md.genui.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(md), string(view)
+}
+
+func readmeSceneModel() nativeui.Model {
+	m := sceneModel(false, "genui")
+	root := "/Users/ada/Field Notes"
+	path := root + "/Essays/Kissaten.md"
+	m.GenUI = true
+	m.Crumbs = workspace.Breadcrumbs(root, path)
+	for i := range m.Workspace.Documents {
+		if m.Workspace.Documents[i].ID == "a" {
+			m.Workspace.Documents[i].Name = "Kissaten.md"
+			m.Workspace.Documents[i].Path = path
+			m.Workspace.Documents[i].ViewMode = "genui"
+		}
+	}
+	for i := range m.Navigation.Entries {
+		if m.Navigation.Entries[i].DocumentID == "a" {
+			m.Navigation.Entries[i].Name = "Kissaten.md"
+			m.Navigation.Entries[i].Path = path
+		}
+	}
+	return m
+}
+
+func readmeScenes() []shellScene {
+	return []shellScene{
+		{
+			name: "hero-genui", width: 1280, height: 820, mode: "genui", space: "JiaWood",
+			witness: []string{"Kissaten", "Time is the product", "Independent shops, 2023", "Generate"},
+		},
+		{
+			name: "genui-source", width: 1280, height: 820, mode: "genui", space: "JiaWood",
+			witness: []string{"Independent shops, 2023", "Open in Markdown", "Source preview: Shops by prefecture"},
+			act: func(app *ui.Tester) {
+				if title, ok := app.Find("Independent shops, 2023"); ok {
+					app.Move(title.X+title.W/2, title.Y+title.H/2)
+				}
+				app.Frame()
+				_ = app.Click("Shops by prefecture")
+			},
+		},
+		{
+			name: "feynman-review", width: 1280, height: 820, feynman: true, mode: "preview", space: "JiaWood",
+			witness: []string{"Change proposals", "Accept hunk", "Apply decisions"},
+		},
+		{
+			name: "appearance-spaces", width: 1280, height: 820, mode: "preview", space: "JiaWood", settings: "appearance",
+			witness: []string{"Theme", "Wu Xing Space", "Space: Jia Wood"},
+		},
+	}
+}
+
 func sceneList() []shellScene {
 	return []shellScene{
 		{name: "main", width: 1280, height: 820, mode: "preview"},
@@ -597,6 +661,19 @@ func TestPass2SceneCoverage(t *testing.T) {
 	}
 	if dialogs != 16 {
 		t.Fatalf("dialog scenes = %d, want the eight dialogs in both appearances", dialogs)
+	}
+}
+
+func TestReadmeSceneCoverage(t *testing.T) {
+	scenes := readmeScenes()
+	if len(scenes) != 4 {
+		t.Fatalf("readme scenes = %d, want 4", len(scenes))
+	}
+	want := []string{"hero-genui", "genui-source", "feynman-review", "appearance-spaces"}
+	for i, name := range want {
+		if scenes[i].name != name {
+			t.Fatalf("readme scene %d = %q, want %q", i, scenes[i].name, name)
+		}
 	}
 }
 

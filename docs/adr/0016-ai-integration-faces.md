@@ -17,7 +17,7 @@ Status: accepted
 - **安装可回退，不借系统目录。** `Install` 只把本应用携带的 `markgogo` 软链到 `~/.local/bin`（目录不存在就创建），`Uninstall` 只删除这个链接；不写 `/usr/local/bin`、不需要 sudo、不改 shell 配置。路径上已有的别的程序的文件一律不动，页面说明原因。构建若没有随应用提供该二进制，页面把状态标成 `Not in this build`，并给出从源码检出构建（`go build ./cmd/markgogo`）的手动方法，而不是假装装好了；`go.mod` 以 `replace` 指向内置 MyGo，所以 `go install …@latest` 不可用。
 - **提示词与技能只有一份。** `internal/agentguide` 保存提示词、静态 `SKILL.md`、四个 Harness 的说明与 stdio 配置；`markgogo agent-prompt` 与设置页读同一份文本，避免两处漂移。`SKILL.md` 只写进应用自己的用户数据目录，由用户复制到其 Harness 读取技能的位置。
 - **不接入 Claude Code。** 外部 Harness 只为 Codex、Pi 与通用的 Other（CLI 或 stdio MCP）提供提示词与连接方式；界面、提示词、`SKILL.md` 与文档都不出现 Claude Code 的接法。
-- **合规口径写进 README。** 中英文 README 用同一节平等介绍 Codex、Pi、Antigravity 与 Custom ACP 的安装与认证，并明确：Mark Go Go 调用用户本机已安装、未做修改的 CLI；不代管第三方凭证；用户遵守各提供商条款。外部通道同样只在本机、只面向用户自己的账户。
+- **合规口径写进文档。** [GenUI 后端](../genui/backends.md) 与 [英文版](../genui/backends.en.md) 平等介绍 Codex、Pi、Antigravity 与 Custom ACP 的安装与认证，并明确：Mark Go Go 调用用户本机已安装、未做修改的 CLI；不代管第三方凭证；用户遵守各提供商条款。外部通道同样只在本机、只面向用户自己的账户，见 [外部 Agent](../external-agents.md)。
 
 ## Consequences
 

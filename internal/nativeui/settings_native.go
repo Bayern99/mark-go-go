@@ -137,33 +137,11 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 				if q.Active() && !slices.ContainsFunc(settings, func(setting pluginSetting) bool { return setting.matches(q) }) {
 					return
 				}
-				portrait.SettingsCardGroup(c, "Optional plugins", func(rows *portrait.Rows) {
+				portrait.GroupHeading(c, "Optional plugins")
+				ui.Column(c).FillWidth().Gap(portrait.Settings.HeadingGap).Children(func() {
 					for _, setting := range settings {
-						if !q.Match(setting.title, setting.description, setting.keyword) {
-							continue
-						}
-						locate := s.settingsPluginRow == setting.id()
-						row := rows.Row(portrait.RowSpec{Title: setting.title, Description: setting.description}, func() {
-							on := setting.on
-							toggle := portrait.Switch(c.Key("settings-plugin-"+setting.id()), &on).Label("Enable " + setting.name)
-							if toggle.Changed() && setting.set != nil {
-								setting.set(on)
-							}
-							focus := toggle
-							if route := setting.settingsRoute(slots.Settings); route != "" {
-								configure := portrait.ButtonWith(c, "Configure →", "Configure "+setting.title, portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Regular})
-								if configure.Clicked() {
-									s.openSettings(route, c.KeyboardInput())
-								}
-								focus = configure
-							}
-							if locate {
-								focus.Focus(ui.FocusOptions{PreventScroll: true})
-							}
-						})
-						if locate {
-							s.settingsPluginRow = ""
-							row.ScrollIntoView()
+						if q.Match(setting.title, setting.description, setting.keyword) {
+							s.settingsPluginCard(c.Key(setting.id()), setting, setting.settingsRoute(slots.Settings))
 						}
 					}
 				})
@@ -265,7 +243,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 			},
 			Draw: func(c *ui.Context, q SettingsQuery) {
 				if !q.Active() || q.Matches("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") || q.Matches("Panel width", "Drag the divider to resize. The default is 376 points.", "research width") {
-					portrait.SettingsGroup(c, "Research panel", func(rows *portrait.Rows) {
+					portrait.SettingsCardGroup(c, "Research panel", func(rows *portrait.Rows) {
 						if q.Match("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") {
 							rows.Row(portrait.RowSpec{Title: "Show research panel", Description: "Keep Feynman beside the document when there is room."}, func() {
 								visible := preference(m, researchHiddenPreference, "") != "on"
@@ -295,6 +273,52 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 		})
 	}
 	return pages
+}
+
+func (s *Shell) settingsPluginCard(c *ui.Context, setting pluginSetting, route string) {
+	locate := s.settingsPluginRow == setting.id()
+	card := portrait.RaisedCard(c).FillWidth().Role(ui.RoleGroup).Label(setting.title)
+	var target, toggle ui.Element
+	card.Children(func() {
+		ui.Row(c).FillWidth().MinHeight(portrait.Settings.Row).AlignItems(ui.Stretch).Children(func() {
+			if route == "" {
+				target = ui.Row(c)
+			} else {
+				target = ui.ButtonBase(c.Key("configure")).Label("Configure " + setting.title).
+					Description(setting.description).Radius(portrait.Radii.L)
+			}
+			target.Grow(1).MinWidth(0).Padding(portrait.Settings.RowPadY, portrait.Settings.RowPadX).
+				Gap(portrait.Settings.RowGap).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(portrait.Form.HelpGap).Children(func() {
+					portrait.Label(c, setting.title).MaxLines(2).Ellipsis("…")
+					portrait.Caption(c, setting.description).MaxLines(2).Ellipsis("…").Wrap()
+				})
+				if route != "" {
+					portrait.Label(c, "Configure →").FontWeight(500).TextColor(portrait.Colors.Ink2)
+				}
+			})
+			ui.Row(c).Padding(0, portrait.Settings.RowPadX, 0, 0).AlignItems(ui.Center).Children(func() {
+				on := setting.on
+				toggle = portrait.Switch(c.Key("settings-plugin-"+setting.id()), &on).Label("Enable " + setting.name)
+				if toggle.Changed() && setting.set != nil {
+					setting.set(on)
+				}
+			})
+		})
+	})
+	focus := toggle
+	if route != "" {
+		portrait.ClickableCardFeedback(c, card, target)
+		if target.Clicked() {
+			s.openSettings(route, c.KeyboardInput())
+		}
+		focus = target
+	}
+	if locate {
+		s.settingsPluginRow = ""
+		focus.Focus(ui.FocusOptions{PreventScroll: true})
+		card.ScrollIntoView()
+	}
 }
 
 func wuXingSpaceSearchKeywords() string {

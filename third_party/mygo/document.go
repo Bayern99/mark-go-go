@@ -104,6 +104,7 @@ type DocumentsOptions[T any] struct {
 	// document through Finder/LaunchServices or another direct Open call.
 	// It lets a document-group shell synchronize its selected tab.
 	DocumentFocused func(doc *Document[T])
+	DocumentOpened  func(doc *Document[T])
 	// BeforeWindowClose, when set and returning true, prevents the default
 	// group save-ask so the app can flush then CloseWorkspace.
 	BeforeWindowClose func(win *Window) bool
@@ -206,6 +207,11 @@ func NewDocuments[T any](opts DocumentsOptions[T]) *Documents[T] {
 		focused: func(b *docBase) {
 			if opts.DocumentFocused != nil && b != nil {
 				opts.DocumentFocused(b.ops.(*Document[T]))
+			}
+		},
+		opened: func(b *docBase) {
+			if opts.DocumentOpened != nil {
+				opts.DocumentOpened(b.ops.(*Document[T]))
 			}
 		},
 		beforeClose: opts.BeforeWindowClose,
@@ -843,6 +849,7 @@ type docKindConfig struct {
 	empty       func() any
 	command     func(MenuRole, *docBase, *Window) bool
 	focused     func(*docBase)
+	opened      func(*docBase)
 	beforeClose func(*Window) bool
 	pathChange  func(*docBase) error
 	reservePath func(*docBase, string) (func(), error)
@@ -910,7 +917,7 @@ func (k *docKind) newUntitled() *docBase {
 	b.untitled = n
 	b.id = randomText()
 	k.show(b)
-	return b
+	return k.didOpen(b)
 }
 
 // open opens the document at path, or focuses it when it is open.
@@ -921,7 +928,7 @@ func (k *docKind) open(path string) (*docBase, error) {
 	}
 	if b := openDocument(abs); b != nil {
 		b.focus()
-		return b, nil
+		return k.didOpen(b), nil
 	}
 	v, stamp, err := k.readFile(abs)
 	if err != nil {
@@ -929,7 +936,7 @@ func (k *docKind) open(path string) (*docBase, error) {
 	}
 	if b := openDocument(abs); b != nil { // opened meanwhile
 		b.focus()
-		return b, nil
+		return k.didOpen(b), nil
 	}
 	b, err := k.create(v, "")
 	if err != nil {
@@ -939,7 +946,14 @@ func (k *docKind) open(path string) (*docBase, error) {
 	b.readOnly = !fileWritable(abs)
 	k.show(b)
 	addRecent(abs)
-	return b, nil
+	return k.didOpen(b), nil
+}
+
+func (k *docKind) didOpen(b *docBase) *docBase {
+	if k.opened != nil {
+		k.opened(b)
+	}
+	return b
 }
 
 // readFile reads the content of the file at path, off the main thread.

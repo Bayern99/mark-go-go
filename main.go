@@ -74,7 +74,8 @@ func main() {
 		Command: func(role mygo.MenuRole, doc *mygo.Document[string], win *mygo.Window) bool {
 			return host.InterceptCommand(role, doc, win)
 		},
-		DocumentFocused: host.DocumentFocused, PathChange: host.PathChangeLock, ReservePath: host.ReservePath,
+		DocumentFocused: host.DocumentFocused, DocumentOpened: host.DocumentOpened,
+		PathChange: host.PathChangeLock, ReservePath: host.ReservePath,
 		BeforeWindowClose: func(win *mygo.Window) bool { return host.InterceptWindowClose(win) },
 		AfterStart:        host.RestoreAfterStart,
 	})

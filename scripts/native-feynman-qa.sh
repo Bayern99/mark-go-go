@@ -12,6 +12,7 @@ qa_root="$(mktemp -d "$tmp_root/markgogo-feynman-native-qa.XXXXXX")"
 mkdir -p "$qa_root/bin" "$qa_root/home" "$qa_root/workspace"
 chmod 700 "$qa_root/home" "$qa_root/workspace"
 cat > "$qa_root/workspace/notes.md" <<'EOF'
+# Local Research Fixture
 
 A credential-free desktop acceptance fixture.
 EOF
@@ -21,6 +22,7 @@ cd "$repo_root"
 go test -c -o "$qa_root/bin/feynman-fixture" ./internal/agent/feynman
 go build -o "$qa_root/bin/mark-go-go-qa" .
 cat > "$qa_root/bin/feynman" <<'EOF'
+#!/bin/sh
 set -eu
 if [ "${1-}" = "--mode" ] && [ "${2-}" = "rpc" ]; then
   export MGO_FIXTURE_FEYNMAN_RPC=1

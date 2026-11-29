@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -191,20 +192,30 @@ func skipGoDirective(text string) bool {
 	return false
 }
 
+var heredocStart = regexp.MustCompile(`<<-?["']?([A-Za-z_][A-Za-z0-9_]*)["']?`)
+
 func countLineComments(path string, data []byte) commentCount {
 	var result commentCount
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	lineNumber := 0
+	heredoc := ""
+	shell := strings.HasSuffix(path, ".sh")
 	for scanner.Scan() {
 		lineNumber++
 		line := scanner.Text()
 		trimmed := strings.TrimLeft(line, " \t")
+		if heredoc != "" {
+			if strings.TrimSpace(line) == heredoc {
+				heredoc = ""
+			}
+			continue
+		}
 		if strings.Contains(trimmed, "Copyright") || strings.Contains(trimmed, "SPDX-License-Identifier") {
 			continue
 		}
 		comment := false
 		switch {
-		case strings.HasSuffix(path, ".sh"), strings.HasSuffix(path, ".py"), strings.HasSuffix(path, ".yml"), strings.HasSuffix(path, ".yaml"):
+		case shell, strings.HasSuffix(path, ".py"), strings.HasSuffix(path, ".yml"), strings.HasSuffix(path, ".yaml"):
 			comment = strings.HasPrefix(trimmed, "#") && !(lineNumber == 1 && strings.HasPrefix(trimmed, "#!")) && !strings.HasPrefix(trimmed, "# shellcheck")
 		case strings.HasSuffix(path, ".js"), strings.HasSuffix(path, ".mjs"):
 			comment = strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "/*") || strings.HasPrefix(trimmed, "*")
@@ -212,6 +223,11 @@ func countLineComments(path string, data []byte) commentCount {
 		if comment {
 			result.count++
 			result.lines = append(result.lines, lineNumber)
+		}
+		if shell {
+			if match := heredocStart.FindStringSubmatch(line); match != nil {
+				heredoc = match[1]
+			}
 		}
 	}
 	return result

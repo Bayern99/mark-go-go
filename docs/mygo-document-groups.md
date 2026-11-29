@@ -13,6 +13,8 @@
 
 ## 原生菜单激活来源（#237）
 
-[MyGo 菜单回调](../third_party/mygo/menu.go) 在处理菜单动作时通过 `MenuActivationByKeyboard()` 暴露键盘来源，供应用在回调内读取并带到稍后绘制的 Settings 或关闭确认框。此时界面的焦点状态不足以判断来源。后端分别使用 [macOS AppKit 当前事件](../third_party/mygo/internal/darwin/menu.go)、[Linux GTK 当前事件](../third_party/mygo/internal/linux/menu.go) 和 [Windows 加速键路径](../third_party/mygo/internal/windows/menu.go) 区分来源。macOS arm64 用隔离的原生应用和注入的 AppKit 键盘事件验证了 `⌘,` 重开 Feynman 设置详情以及 `⌘W` 打开未保存确认框时，首帧不入场过渡，指针关闭文档时仍有入场。MyGo 模块的 `go test ./...` 在 macOS 通过。Linux amd64 与 Windows amd64 只做了交叉编译。
+[MyGo 菜单回调](../third_party/mygo/menu.go) 在处理菜单动作时通过 `MenuActivationByKeyboard()` 暴露键盘来源，供应用在回调内读取并带到稍后绘制的确认框或 Alert。Quit 菜单角色也在派发时记录来源，并经 `QuitEvent.Keyboard` 传到会话保存；macOS 应用菜单的 Quit 经过 MyGo 菜单回调。此时界面的焦点状态不足以判断来源。后端分别使用 [macOS AppKit 当前事件](../third_party/mygo/internal/darwin/menu.go)、[Linux GTK 当前事件](../third_party/mygo/internal/linux/menu.go) 和 [Windows 加速键路径](../third_party/mygo/internal/windows/menu.go) 区分来源。macOS arm64 用隔离的原生应用和注入的 AppKit 键盘事件验证了 `⌘,` 重开 Feynman 设置详情以及 `⌘W` 打开未保存确认框时，首帧不入场过渡，指针关闭文档时仍有入场。MyGo 模块的 `go test ./...` 在 macOS 通过。Linux amd64 与 Windows amd64 只做了交叉编译。
+
+Windows 目前只能识别加速键。使用 Alt 或 F10 打开菜单，再用方向键选择并按 Enter 激活菜单项时，仍按指针触发处理。见 [#247](https://github.com/Bayern99/mark-go-go/issues/247)。
 
 升级前对照 `SOURCE.txt` 指定的上游提交核对补丁，跑文档组用例与三平台编译，再做 [macOS 原生 smoke](agents/native-automation.md)。

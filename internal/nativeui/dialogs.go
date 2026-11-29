@@ -461,25 +461,19 @@ func (w *Window) ShowAlertAsync(title, body string, keyboard bool) {
 }
 
 // OpenFiles and OpenRecentDocument keep Open errors inside the Portrait UI.
-func (w *Window) OpenFiles() {
+func (w *Window) OpenFiles(keyboard bool) {
 	go func() {
-		err := w.host.OpenFiles(w.ctx)
-		w.win.Update(func() {
-			if err != nil && !errors.Is(err, mygo.ErrCanceled) {
-				w.ShowAlert("Could not open document", err.Error())
-			}
-		})
+		if err := w.host.OpenFiles(w.ctx); err != nil && !errors.Is(err, mygo.ErrCanceled) {
+			w.ShowAlertAsync("Could not open document", err.Error(), keyboard)
+		}
 	}()
 }
 
-func (w *Window) OpenRecentDocument(path string) {
+func (w *Window) OpenRecentDocument(path string, keyboard bool) {
 	go func() {
-		_, err := w.host.Open(w.ctx, path)
-		w.win.Update(func() {
-			if err != nil {
-				w.ShowAlert("Could not open recent document", err.Error())
-			}
-		})
+		if _, err := w.host.Open(w.ctx, path); err != nil {
+			w.ShowAlertAsync("Could not open recent document", err.Error(), keyboard)
+		}
 	}()
 }
 

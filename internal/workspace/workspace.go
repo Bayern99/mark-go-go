@@ -64,6 +64,7 @@ type NativeCommand struct {
 
 type QuitFailure struct {
 	Title, Body string
+	Keyboard    bool
 }
 
 var (

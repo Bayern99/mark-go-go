@@ -434,7 +434,7 @@ func TestWriteExportWritesLaTeXAttachments(t *testing.T) {
 		return previousWrite(path, data)
 	}
 	w := &Window{}
-	w.WriteExport(target, export.Result{Data: []byte("\\includegraphics{guide-assets/image-1.png}"), Attachments: []export.Attachment{{Name: "guide-assets/image-1.png", Data: []byte("png")}}})
+	w.WriteExport(target, export.Result{Data: []byte("\\includegraphics{guide-assets/image-1.png}"), Attachments: []export.Attachment{{Name: "guide-assets/image-1.png", Data: []byte("png")}}}, false)
 	if len(writes) != 1 || writes[0] != target {
 		t.Fatalf("writes = %v, want only %s", writes, target)
 	}
@@ -450,7 +450,7 @@ func TestWriteExportWritesLaTeXAttachments(t *testing.T) {
 
 	conflictTarget := filepath.Join(dir, "Conflict.tex")
 	writes = nil
-	w.WriteExport(conflictTarget, export.Result{Data: []byte("should not write"), Attachments: []export.Attachment{{Name: "guide-assets/image-2.png", Data: []byte("shared dir")}}})
+	w.WriteExport(conflictTarget, export.Result{Data: []byte("should not write"), Attachments: []export.Attachment{{Name: "guide-assets/image-2.png", Data: []byte("shared dir")}}}, false)
 	if len(writes) != 0 {
 		t.Fatalf("main file was written despite existing attachment directory: %v", writes)
 	}
@@ -464,7 +464,7 @@ func TestWriteExportWritesLaTeXAttachments(t *testing.T) {
 	outside := t.TempDir()
 	if err := os.Symlink(outside, filepath.Join(dir, "escape-assets")); err == nil {
 		escapeTarget := filepath.Join(dir, "Escape.tex")
-		w.WriteExport(escapeTarget, export.Result{Data: []byte("should not write"), Attachments: []export.Attachment{{Name: "escape-assets/image-1.png", Data: []byte("x")}}})
+		w.WriteExport(escapeTarget, export.Result{Data: []byte("should not write"), Attachments: []export.Attachment{{Name: "escape-assets/image-1.png", Data: []byte("x")}}}, false)
 		if _, err := os.Stat(filepath.Join(outside, "image-1.png")); !os.IsNotExist(err) {
 			t.Fatal("attachment escaped through symlink")
 		}
@@ -515,7 +515,7 @@ func TestCanceledPandocProbeClearsCheckingAndPreservesStatus(t *testing.T) {
 
 func TestExportNoticeWaitsForTheDrawThread(t *testing.T) {
 	w := &Window{}
-	w.exportDone(export.Result{Warnings: []string{"Mermaid diagram 1 failed"}}, filepath.Join(t.TempDir(), "Guide.docx"), nil)
+	w.exportDone(export.Result{Warnings: []string{"Mermaid diagram 1 failed"}}, filepath.Join(t.TempDir(), "Guide.docx"), nil, false)
 	if len(w.toasts) != 0 {
 		t.Fatalf("export built its toast off the draw thread: %+v", w.toasts)
 	}
@@ -527,7 +527,7 @@ func TestExportNoticeWaitsForTheDrawThread(t *testing.T) {
 
 func TestExportWarningsDetailsOpensPortraitAlert(t *testing.T) {
 	w := &Window{}
-	w.exportDone(export.Result{Warnings: []string{"Mermaid diagram 1 failed", "Remote image omitted"}}, filepath.Join(t.TempDir(), "Guide.docx"), nil)
+	w.exportDone(export.Result{Warnings: []string{"Mermaid diagram 1 failed", "Remote image omitted"}}, filepath.Join(t.TempDir(), "Guide.docx"), nil, false)
 	w.showNotices()
 	if len(w.toasts) != 1 || w.toasts[0].Action != "Details" || w.toasts[0].OnAction == nil || !strings.Contains(w.toasts[0].Title, "2 warnings") {
 		t.Fatalf("warning toast = %+v", w.toasts)
@@ -544,7 +544,7 @@ func TestExportFailureShowsCloseableAlertWithFullError(t *testing.T) {
 	if len(detail) < 300 {
 		t.Fatalf("fixture is %d bytes, want ≥300", len(detail))
 	}
-	w.exportDone(export.Result{}, "", errors.New(detail))
+	w.exportDone(export.Result{}, "", errors.New(detail), true)
 	w.showNotices()
 	if len(w.toasts) != 0 {
 		t.Fatalf("export failure toasted %+v", w.toasts)
@@ -552,10 +552,18 @@ func TestExportFailureShowsCloseableAlertWithFullError(t *testing.T) {
 	if w.dialog == nil || w.dialog.kind != "alert" || w.dialog.title != "Export failed" || w.dialog.body != detail {
 		t.Fatalf("export failure dialog = %+v", w.dialog)
 	}
-	app := ui.NewTester(w.DrawDialog, 640, 480)
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Background(portrait.Colors.Paper)
+		w.DrawDialog(c)
+	}, 640, 480)
 	app.Frame()
 	if !app.HasText("Export failed") || !app.HasText(detail) {
 		t.Fatalf("alert truncated the error: %v", app.Texts())
+	}
+	first := app.Image().RGBAAt(630, 470)
+	app.Advance(200 * time.Millisecond)
+	if last := app.Image().RGBAAt(630, 470); first != last {
+		t.Fatalf("keyboard export failure scrim changed from %v to %v", first, last)
 	}
 	if err := app.Click("Dismiss alert"); err != nil {
 		t.Fatal(err)

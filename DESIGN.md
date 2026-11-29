@@ -21,7 +21,7 @@ Mark Go Go 的原生桌面界面由 MyGo Native UI 绘制，[internal/portrait](
 
 ## 命令栏
 
-命令栏是居中偏上的玻璃浮层：一行输入，下面是结果。空白时先列其他打开的原文（按最近使用排序，当前原文排在最后），再列命令。输入后同时匹配打开的原文、当前原文的标题、工作区里的文件与标题，以及命令：新建原文、打开文件夹、切换视图、检查点、显示或收起侧栏、显示 Outline 或 Files、研究面板、启停插件、关闭原文、切换工作区、打开最近的工作区、更换 Space 和外观（`Toggle Dark Mode` 总在列表里，`Appearance: …` 与 `Space: …` 在输入后出现）。↑↓ 移动选中项，回车执行，Esc 关闭；选中项用带内顶高光与短投影的玻璃胶囊，图标用当前 Space 的强调色，标题用 500 字重的墨色。命令栏借用工作区搜索，关闭时把侧栏自己的过滤词还回去。Feynman Actions 与命令栏的键盘契约及未知斜杠草稿处理见 [键盘契约](docs/command-keyboard-contract.md)。 [命令栏](internal/nativeui/command.go) · [命令栏用例](internal/nativeui/command_test.go)
+命令栏是居中偏上的玻璃浮层：一行输入，下面是结果。任何来源打开或关闭时都立即落位。空白时先列其他打开的原文（按最近使用排序，当前原文排在最后），再列命令。输入后同时匹配打开的原文、当前原文的标题、工作区里的文件与标题，以及命令：新建原文、打开文件夹、切换视图、检查点、显示或收起侧栏、显示 Outline 或 Files、研究面板、启停插件、关闭原文、切换工作区、打开最近的工作区、更换 Space 和外观（`Toggle Dark Mode` 总在列表里，`Appearance: …` 与 `Space: …` 在输入后出现）。↑↓ 移动选中项，回车执行，Esc 关闭；选中项用带内顶高光与短投影的玻璃胶囊，图标用当前 Space 的强调色，标题用 500 字重的墨色。命令栏借用工作区搜索，关闭时把侧栏自己的过滤词还回去。Feynman Actions 与命令栏的键盘契约及未知斜杠草稿处理见 [键盘契约](docs/command-keyboard-contract.md)。 [命令栏](internal/nativeui/command.go) · [命令栏用例](internal/nativeui/command_test.go)
 
 ## 设置中心
 
@@ -40,7 +40,7 @@ Mark Go Go 的原生桌面界面由 MyGo Native UI 绘制，[internal/portrait](
 - **选中态**：在纸面和布景上用 `PaperCapsule`，以 `Raised` 为面并保留短投影，用于侧栏、Settings 导航和分段控件。命令栏结果、菜单高亮项和工作区色点用 `GlassCapsule`，在 `GlassSelected` 上叠加内顶高光与同等短投影。选中项有图标时使用强调色，标题用 500 字重。 [控件](internal/portrait/controls.go) · [Gallery 样张](internal/portrait/portraitgallery/material_roles.go)
 - **按钮**：一个视图只突出一个主动作，主按钮用 `ActionPrimary`（`AccentRaised`），其余文字按钮用 `ActionSecondary`（`Raised`）。两者都有底缘和短投影，主按钮保留同色光晕。确认对话框的破坏性主动作用 `Danger`，其他破坏性动作用次按钮加危险色文字。`Quiet` 用于纯图标，`Link` 用于行内文字。按钮沿用 `Press`，悬停切换面与投影，按下微缩并下沉。 [按钮](internal/portrait/button.go) · [动效](internal/portrait/controls.go)
 - **圆角**只有 4、6、8、12、16 与胶囊形，外加嵌套的轨道 10 与分段 8。行与按钮 8，纸页、卡片与弹层 12，抽屉与命令栏 16。控件高度仍是 22、28、32；侧栏的行高是阶梯的：打开的标签行 32，文件树行 28。字号同样分层，工作区名 14、打开的标签 13、文件树与大纲行 12，只有选中的标签或文件行加粗到 500。 [阶梯](internal/portrait/scale.go) · [外壳尺寸](internal/portrait/theme.go) · [文件树](internal/nativeui/sidebar.go)
-- **动效**沿用原有时长与曲线：按下、切换、展开、进入、菜单、跳转和悬停（`Motion.Hover` 140ms）；键盘操作或减少动态效果偏好下，过渡直接落位。切境时，无文字的布景与欢迎图版以 `Motion.Scenery`（200ms）交叉淡出，前景文字与纸页同帧落地；键盘切换、命令栏回车、减少动态效果或跨浅深外观时直接瞬切。选中的文档标签、文件行与大纲行通过共享胶囊在行间平滑滑动；指针点击收放停靠侧栏平滑过渡宽度并避让标题栏窗口控件，`⌘0` 则单帧瞬切；大纲点击将目标标题定位到编辑区顶部附近并同步原生选中态；Preview 的标题折叠与展开直接到位，见 issue #96；折叠标记是随标题字号缩放的圆角实心三角，展开朝下、收起朝右；折叠态常驻，展开态静止隐去，在悬停或按下命中区、键盘聚焦、光标或选区落行、无悬停设备时以 `Ink3` 显现，悬停加深。GenUI 生成成功只播光晕，减少动态效果时不播。 [动效](internal/portrait/motion.go)
+- **动效**沿用原有时长与曲线：按下、切换、展开、进入、菜单、跳转和悬停（`Motion.Hover` 140ms）；键盘操作或减少动态效果偏好下，过渡直接落位。Settings、对话框与原地 Markdown 编辑草稿由指针打开时保留入场过渡；从编辑器上下文菜单打开的草稿立即落位。切境时，无文字的布景与欢迎图版以 `Motion.Scenery`（200ms）交叉淡出，前景文字与纸页同帧落地；键盘切换、命令栏回车、减少动态效果或跨浅深外观时直接瞬切。选中的文档标签、文件行与大纲行通过共享胶囊在行间平滑滑动；指针点击收放停靠侧栏平滑过渡宽度并避让标题栏窗口控件，`⌘0` 则单帧瞬切；大纲点击将目标标题定位到编辑区顶部附近并同步原生选中态；Preview 的标题折叠与展开直接到位，见 issue #96；折叠标记是随标题字号缩放的圆角实心三角，展开朝下、收起朝右；折叠态常驻，展开态静止隐去，在悬停或按下命中区、键盘聚焦、光标或选区落行、无悬停设备时以 `Ink3` 显现，悬停加深。GenUI 生成成功只播光晕，减少动态效果时不播。 [动效](internal/portrait/motion.go)
 - **共用控件**：主次按钮、图标按钮、分段控件、TextField、SearchField、TextArea、Select、Stepper、Slider、Radio、DateField、Menu、ContextMenu、Popover、DialogShell、SettingsGroup/Row、Disclosure、OutputBlock、Chip、ListRow、Tooltip、Alert、Badge、Toast、Decision、Prompt、Confirm、Card、Frame、Skeleton 与 Phosphor 图标。图标尺寸只取 XS 12、S 14、M 16、L 20；除 GenUI 文档内容阅读器外，原生表面不直接调用框架的 Button/TextInput/TextArea/Select/Popover/Collapsible。 [控件](internal/portrait/controls.go) · [表单](internal/portrait/fields.go) · [设置行](internal/portrait/settings_controls.go)
 
 ## 玻璃材质

@@ -276,7 +276,7 @@ func (s *Shell) welcomeChrome(c *ui.Context, a Actions, width float32) {
 		}
 		if width >= sidebarDocksAt {
 			if welcomeIconButton(c, portrait.IconGear, "Settings").Clicked() {
-				s.OpenSettings("")
+				s.openSettings("", c.KeyboardInput())
 			}
 		}
 	})

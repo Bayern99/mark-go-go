@@ -18,10 +18,14 @@ var genUINotify = func(win *nativeui.Window, spec portrait.ToastSpec) { win.Noti
 var genUIChoosePath = func(win *nativeui.Window, defaultPath, ext string) (string, error) {
 	return win.ChooseExportPath(defaultPath, ext)
 }
-var genUISave = func(win *nativeui.Window, path string, result export.Result) { win.WriteExport(path, result) }
-var genUISavePDF = func(win *nativeui.Window, path string, result export.Result) { win.WriteExport(path, result) }
+var genUISave = func(win *nativeui.Window, path string, result export.Result, keyboard bool) {
+	win.WriteExport(path, result, keyboard)
+}
+var genUISavePDF = func(win *nativeui.Window, path string, result export.Result, keyboard bool) {
+	win.WriteExport(path, result, keyboard)
+}
 
-func (p *panel) exportPDF(v *documentView, d workspace.DocumentInfo) {
+func (p *panel) exportPDF(v *documentView, d workspace.DocumentInfo, keyboard bool) {
 	reader := v.reader()
 	surface := reader.surface
 	if surface == nil || surface.Session == nil {
@@ -55,7 +59,7 @@ func (p *panel) exportPDF(v *documentView, d workspace.DocumentInfo) {
 		target, err := genUIChoosePath(p.win, path, ".pdf")
 		if err != nil || target == "" {
 			if err != nil && !errors.Is(err, mygo.ErrCanceled) {
-				p.win.ShowAlertAsync("Export failed", err.Error())
+				p.win.ShowAlertAsync("Export failed", err.Error(), keyboard)
 			}
 			return
 		}
@@ -64,24 +68,24 @@ func (p *panel) exportPDF(v *documentView, d workspace.DocumentInfo) {
 		}
 		result, err := genuiexport.RenderSnapshot(root, problems, sources, notes, options)
 		if err != nil {
-			p.win.ShowAlertAsync("Export failed", err.Error())
+			p.win.ShowAlertAsync("Export failed", err.Error(), keyboard)
 			return
 		}
 		result.Data, err = nativeui.PrintPDF(ctx, result.Data, pdfOpts)
 		if err != nil {
 			if !errors.Is(err, context.Canceled) {
-				p.win.ShowAlertAsync("Export failed", err.Error())
+				p.win.ShowAlertAsync("Export failed", err.Error(), keyboard)
 			}
 			return
 		}
 		if ctx.Err() != nil {
 			return
 		}
-		genUISavePDF(p.win, target, result)
+		genUISavePDF(p.win, target, result, keyboard)
 	}()
 }
 
-func (p *panel) exportHTML(v *documentView, d workspace.DocumentInfo) {
+func (p *panel) exportHTML(v *documentView, d workspace.DocumentInfo, keyboard bool) {
 	surface := v.reading.surface
 	if surface == nil || surface.Session == nil {
 		genUINotify(p.win, portrait.ToastSpec{ID: "genui-export", Tone: portrait.Tones.Warning, Title: "Export currently supports GenUI v3 only. Regenerate the view to export."})
@@ -105,7 +109,7 @@ func (p *panel) exportHTML(v *documentView, d workspace.DocumentInfo) {
 		target, err := genUIChoosePath(p.win, path, ".html")
 		if err != nil || target == "" {
 			if err != nil && !errors.Is(err, mygo.ErrCanceled) {
-				p.win.ShowAlertAsync("Export failed", err.Error())
+				p.win.ShowAlertAsync("Export failed", err.Error(), keyboard)
 			}
 			return
 		}
@@ -114,12 +118,12 @@ func (p *panel) exportHTML(v *documentView, d workspace.DocumentInfo) {
 		}
 		result, err := genuiexport.RenderSnapshot(root, problems, sources, notes, options)
 		if err != nil {
-			p.win.ShowAlertAsync("Export failed", err.Error())
+			p.win.ShowAlertAsync("Export failed", err.Error(), keyboard)
 			return
 		}
 		if ctx.Err() != nil {
 			return
 		}
-		genUISave(p.win, target, result)
+		genUISave(p.win, target, result, keyboard)
 	}()
 }

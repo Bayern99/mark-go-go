@@ -1,8 +1,10 @@
 package nativefeynman
 
 import (
+	"bytes"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/egoist/mygo/ui"
@@ -50,6 +52,33 @@ func TestFeynmanSettingsConfigureOpensModelsUnderPlugins(t *testing.T) {
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleSwitch, "Enable Feynman"); !ok {
 		t.Fatal("Plugins breadcrumb did not reopen the plugin list")
+	}
+}
+
+func TestSettingsShortcutReopensFeynmanDetailInOneFrame(t *testing.T) {
+	app, shell, _ := openFeynmanSettingsFixture(t, 1280)
+	shell.OpenSettings("plugins/feynman/mcp")
+	app.Frame()
+	app.Advance(time.Second)
+	app.Key(0, ui.KeyEscape)
+	app.Advance(time.Second)
+	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); ok {
+		t.Fatal("Escape did not close Settings")
+	}
+
+	app.ClickAt(1270, 810)
+	app.Key(ui.Cmd, ui.KeyComma)
+	app.Advance(0)
+	if _, ok := app.Access("Open the add MCP server form"); !ok {
+		t.Fatal("the Settings shortcut did not return to the Feynman MCP detail")
+	}
+	first := app.Image()
+	app.Advance(16 * time.Millisecond)
+	next := app.Image()
+	app.Advance(200 * time.Millisecond)
+	last := app.Image()
+	if !bytes.Equal(first.Pix, last.Pix) || !bytes.Equal(next.Pix, last.Pix) {
+		t.Fatal("the Settings shortcut played an opening transition on the Feynman detail")
 	}
 }
 

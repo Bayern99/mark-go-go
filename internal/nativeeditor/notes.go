@@ -22,7 +22,7 @@ func (d *Document) deleteNote(snap editor.Snapshot, start, end int) {
 	a, z := idx.rawAtEditor(a), idx.rawAtEditor(end)
 	d.Apply(snap.Version(), a, z, idx.raw[a:z], "")
 }
-func (d *Document) beginNote() {
+func (d *Document) beginNote(keyboard bool) {
 	if d.state.ReadOnly {
 		return
 	}
@@ -44,7 +44,7 @@ func (d *Document) beginNote() {
 	if strings.Contains(idx.raw, "\r\n") {
 		newline = "\r\n"
 	}
-	d.draft = &blockDraft{rev: idx.version, anchor: at, start: raw, end: raw, kind: "new note", focus: true}
+	d.draft = &blockDraft{rev: idx.version, anchor: at, start: raw, end: raw, kind: "new note", focus: true, keyboard: keyboard}
 	if raw > 0 {
 		d.draft.prefix = newline + newline
 	}

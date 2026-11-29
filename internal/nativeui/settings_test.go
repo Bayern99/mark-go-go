@@ -2,11 +2,52 @@ package nativeui_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestSettingsSheetMotionFollowsOpeningInput(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		shortcut     bool
+		reduceMotion bool
+	}{
+		{name: "shortcut", shortcut: true},
+		{name: "pointer"},
+		{name: "reduced motion", reduceMotion: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var shell nativeui.Shell
+			model := libraryModel()
+			app := ui.NewTesterWith(func(c *ui.Context) {
+				shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+			}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduceMotion}})
+			app.Frame()
+			if tc.shortcut {
+				app.ClickAt(1270, 810)
+				app.Key(ui.Cmd, ui.KeyComma)
+			} else if err := app.Click("Settings"); err != nil {
+				t.Fatal(err)
+			}
+			mustAccess(t, app, ui.RoleDialog, "Settings")
+			if tc.shortcut || tc.reduceMotion {
+				assertOverlaySettlesAtOnce(t, app, "open Settings")
+			} else {
+				first := app.Image().RGBAAt(1270, 810)
+				app.Advance(48 * time.Millisecond)
+				mid := app.Image().RGBAAt(1270, 810)
+				app.Advance(200 * time.Millisecond)
+				last := app.Image().RGBAAt(1270, 810)
+				if first == mid || mid == last || first == last {
+					t.Fatalf("pointer scrim at start, mid, end = %v, %v, %v; want an intermediate shade", first, mid, last)
+				}
+			}
+		})
+	}
+}
 
 func TestSettingsSearchClearCloseAndDeepLink(t *testing.T) {
 	var shell nativeui.Shell

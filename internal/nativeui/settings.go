@@ -26,7 +26,7 @@ func (s *Shell) settingsDialog(c *ui.Context, width, height float32, m Model, a 
 	query := SettingsQuery{Text: s.settingsQuery, state: searchState}
 	portrait.DialogShell(c, "settings dialog", &s.settingsOpen, portrait.DialogSpec{
 		Label: "Settings", Width: portrait.Settings.Width, Height: portrait.Settings.Height,
-		Margin: portrait.Settings.Margin, Radius: portrait.Settings.Radius, Glass: true,
+		Margin: portrait.Settings.Margin, Radius: portrait.Settings.Radius, Glass: true, Keyboard: s.settingsKeys.Live(c),
 	}, func() {
 		if !s.settingsEditing && (c.Shortcut(0, ui.KeySlash) || c.Shortcut(ui.Cmd, ui.KeyF)) {
 			s.settingsFocus = true
@@ -73,7 +73,7 @@ func (s *Shell) settingsDialog(c *ui.Context, width, height float32, m Model, a 
 							if !query.Active() && current.Reset != nil && current.Dirty != nil && current.Dirty() {
 								reset := portrait.QuietIconButton(c, portrait.IconArrowCounterClockwise, "Reset "+current.Label+" to defaults").Bind(&s.settingsReset)
 								if reset.Clicked() {
-									s.settingsResetID, s.settingsResetOpen = current.route(), true
+									s.openSettingsReset(c, current.route())
 								}
 							}
 							if portrait.QuietIconButton(c, portrait.IconX, "Close settings").Clicked() {
@@ -86,6 +86,7 @@ func (s *Shell) settingsDialog(c *ui.Context, width, height float32, m Model, a 
 			})
 		})
 	})
+	resetKeyboard := s.settingsResetKeys.Live(c)
 	if s.settingsResetOpen {
 		page := settingsPageByID(catalog.pages, s.settingsResetID)
 		label := page.Label
@@ -94,7 +95,7 @@ func (s *Shell) settingsDialog(c *ui.Context, width, height float32, m Model, a 
 		}
 		settingsResetConfirm(c, &s.settingsResetOpen, portrait.ConfirmSpec{
 			Title: "Reset " + label + "?", Body: "Restore the defaults for " + label + ".",
-			ConfirmLabel: "Reset to defaults", Return: &s.settingsReset,
+			ConfirmLabel: "Reset to defaults", Return: &s.settingsReset, Keyboard: resetKeyboard,
 			OnConfirm: func() {
 				if s.settingsResetID == "all" || s.settingsResetID == "appearance" {
 					s.noteSpaceTrigger(c, false)
@@ -106,6 +107,13 @@ func (s *Shell) settingsDialog(c *ui.Context, width, height float32, m Model, a 
 				}
 			},
 		})
+	}
+}
+
+func (s *Shell) openSettingsReset(c *ui.Context, id string) {
+	s.settingsResetID, s.settingsResetOpen = id, true
+	if c.KeyboardInput() {
+		s.settingsResetKeys.Flip()
 	}
 }
 
@@ -122,7 +130,7 @@ func settingsResetConfirm(c *ui.Context, open *bool, spec portrait.ConfirmSpec) 
 	var panel ui.Element
 	owner.Children(func() {
 		panel = portrait.DialogShell(c, "confirm dialog", open, portrait.DialogSpec{
-			Label: spec.Title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Nested: true,
+			Label: spec.Title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Nested: true, Keyboard: spec.Keyboard,
 		}, func() {
 			portrait.Type.Title.Apply(ui.Text(c, spec.Title)).FontWeight(600).TextColor(portrait.Colors.Ink).MinWidth(0).Wrap().AccessHidden(true)
 			portrait.Type.Small.Apply(ui.Text(c, spec.Body)).TextColor(portrait.Colors.Ink2).MinWidth(0).Wrap().Pretty().AccessHidden(true)
@@ -339,7 +347,7 @@ func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settin
 				if withRail && !query.Active() && current.Reset != nil && current.Dirty != nil && current.Dirty() {
 					reset := portrait.ButtonWith(c, "Reset to defaults", "Reset "+current.Label+" to defaults", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Leading: portrait.IconArrowCounterClockwise, DangerText: true}).Bind(&s.settingsReset)
 					if reset.Clicked() {
-						s.settingsResetID, s.settingsResetOpen = current.route(), true
+						s.openSettingsReset(c, current.route())
 					}
 				}
 				if withRail && portrait.QuietIconButton(c, portrait.IconX, "Close settings").Clicked() {

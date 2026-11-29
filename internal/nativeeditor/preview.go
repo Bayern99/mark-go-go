@@ -813,7 +813,7 @@ func (d *Document) prepareView(c *ui.Context) {
 				m.Separator()
 			}
 			if m.Item("Add note").Chosen() {
-				d.beginNote()
+				d.beginNote(true)
 			}
 		}
 	}

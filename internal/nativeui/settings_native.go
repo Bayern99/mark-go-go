@@ -153,7 +153,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 							if route := setting.settingsRoute(slots.Settings); route != "" {
 								configure := portrait.ButtonWith(c, "Configure →", "Configure "+setting.title, portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Regular})
 								if configure.Clicked() {
-									s.OpenSettings(route)
+									s.openSettings(route, c.KeyboardInput())
 								}
 								focus = configure
 							}
@@ -244,7 +244,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 						rows.Row(portrait.RowSpec{Title: "Reset all settings", Description: "Restore every application and research preference."}, func() {
 							reset := portrait.ButtonWith(c, "Reset all settings", "Reset all settings", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, DangerText: true}).Bind(&s.settingsReset)
 							if reset.Clicked() {
-								s.settingsResetID, s.settingsResetOpen = "all", true
+								s.openSettingsReset(c, "all")
 							}
 						})
 					}

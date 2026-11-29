@@ -70,6 +70,7 @@ type Shell struct {
 	focusedTab, dark                                        bool
 	checkpoints                                             bool
 	settingsOpen, workspaceMenu                             bool
+	settingsKeys, settingsResetKeys                         portrait.KeyTrigger
 	settingsTab, settingsQuery                              string
 	settingsPluginRow                                       string
 	settingsSectionFocus                                    bool
@@ -82,6 +83,7 @@ type Shell struct {
 	settingsReset, settingsResults                          ui.Handle
 	settingsNav                                             map[string]*ui.Handle
 	command                                                 commandBar
+	commandShortcut                                         bool
 	workspaceID, activeID, query, tabFocus                  string
 	tabScroll                                               string
 	filterReturn                                            ui.Handle
@@ -203,14 +205,16 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.leftKeys.Flip()
 		s.rightKeys.Flip()
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyK) || c.Shortcut(ui.Cmd, ui.KeyT) {
+	if s.commandShortcut || c.Shortcut(ui.Cmd, ui.KeyK) || c.Shortcut(ui.Cmd, ui.KeyT) {
+		s.commandShortcut = false
 		s.toggleCommand(c, a)
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {
 		if s.settingsOpen {
 			s.settingsOpen = false
+			s.settingsKeys.Flip()
 		} else {
-			s.OpenSettings("")
+			s.openSettings("", true)
 		}
 	}
 	wide := width >= sidebarDocksAt
@@ -382,6 +386,13 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 }
 
 func (s *Shell) OpenSettings(tab string) {
+	s.openSettings(tab, false)
+}
+
+func (s *Shell) openSettings(tab string, keyboard bool) {
+	if !s.settingsOpen && keyboard {
+		s.settingsKeys.Flip()
+	}
 	if tab == "tools" {
 		tab = "mcp"
 	}

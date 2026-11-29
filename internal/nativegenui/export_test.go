@@ -55,7 +55,7 @@ func captureGenUISave(t *testing.T) chan export.Result {
 	previous := genUISave
 	saved := make(chan export.Result, 1)
 	genUIChoosePath = func(_ *nativeui.Window, defaultPath, _ string) (string, error) { return defaultPath, nil }
-	genUISave = func(_ *nativeui.Window, _ string, result export.Result) { saved <- result }
+	genUISave = func(_ *nativeui.Window, _ string, result export.Result, _ bool) { saved <- result }
 	t.Cleanup(func() {
 		genUIChoosePath = previousChoose
 		genUISave = previous
@@ -69,7 +69,7 @@ func captureGenUISavePDF(t *testing.T) chan export.Result {
 	previous := genUISavePDF
 	saved := make(chan export.Result, 1)
 	genUIChoosePath = func(_ *nativeui.Window, defaultPath, _ string) (string, error) { return defaultPath, nil }
-	genUISavePDF = func(_ *nativeui.Window, _ string, result export.Result) { saved <- result }
+	genUISavePDF = func(_ *nativeui.Window, _ string, result export.Result, _ bool) { saved <- result }
 	t.Cleanup(func() {
 		genUIChoosePath = previousChoose
 		genUISavePDF = previous
@@ -115,7 +115,7 @@ func TestLegacyViewExportIsRejectedBeforeSaving(t *testing.T) {
 			var notification portrait.ToastSpec
 			genUINotify = func(_ *nativeui.Window, spec portrait.ToastSpec) { notification = spec }
 			t.Cleanup(func() { genUINotify = previousNotify })
-			panel.exportHTML(view, workspace.DocumentInfo{Path: "guide.md"})
+			panel.exportHTML(view, workspace.DocumentInfo{Path: "guide.md"}, false)
 			if notification.ID != "genui-export" || notification.Tone != portrait.Tones.Warning || notification.Title != "Export currently supports GenUI v3 only. Regenerate the view to export." {
 				t.Fatalf("notification = %+v", notification)
 			}
@@ -181,7 +181,7 @@ func TestExportSnapshotCapturesNativeControlValues(t *testing.T) {
 
 	saved := captureGenUISave(t)
 	panel := &panel{win: &nativeui.Window{}}
-	panel.exportHTML(view, workspace.DocumentInfo{Path: "guide.md"})
+	panel.exportHTML(view, workspace.DocumentInfo{Path: "guide.md"}, false)
 	surface.Session.Set("$bound", "changed after snapshot")
 	surface.Session.SetField("", "Input", "Literal", "changed after snapshot")
 	result := waitGenUISave(t, saved)
@@ -215,7 +215,7 @@ func TestRealV3ExportLinksRepeatedIdenticalSections(t *testing.T) {
 	win.SetPreference(nativeui.ReaderNotesPreference, "on")
 	panel := &panel{win: win}
 	saved := captureGenUISave(t)
-	panel.exportHTML(view, workspace.DocumentInfo{Path: "guide.md"})
+	panel.exportHTML(view, workspace.DocumentInfo{Path: "guide.md"}, false)
 	result := waitGenUISave(t, saved)
 	text := string(result.Data)
 	for _, want := range []string{"first repeated note", "second repeated note", `id="notes-repeat-1"`, `id="notes-repeat-2"`} {
@@ -267,7 +267,7 @@ func TestV3PDFExportUsesSnapshotAndPDFOptions(t *testing.T) {
 		}
 		return []byte("%PDF-genui"), nil
 	}
-	panel.exportPDF(view, workspace.DocumentInfo{Name: "Guide.md", Path: "guide.md"})
+	panel.exportPDF(view, workspace.DocumentInfo{Name: "Guide.md", Path: "guide.md"}, false)
 	surface.Session.Set("$text", "changed after snapshot")
 	result := waitGenUISave(t, saved)
 	if string(result.Data) != "%PDF-genui" {
@@ -300,8 +300,8 @@ func TestGenUIExportFailureShowsAlertWithFullError(t *testing.T) {
 		call func(*panel)
 		skip bool
 	}{
-		{name: "html", call: func(p *panel) { p.exportHTML(view, workspace.DocumentInfo{Path: "guide.md"}) }},
-		{name: "pdf", call: func(p *panel) { p.exportPDF(view, workspace.DocumentInfo{Path: "guide.md"}) }, skip: runtime.GOOS != "darwin"},
+		{name: "html", call: func(p *panel) { p.exportHTML(view, workspace.DocumentInfo{Path: "guide.md"}, false) }},
+		{name: "pdf", call: func(p *panel) { p.exportPDF(view, workspace.DocumentInfo{Path: "guide.md"}, false) }, skip: runtime.GOOS != "darwin"},
 	}
 	for _, tc := range run {
 		t.Run(tc.name, func(t *testing.T) {
@@ -359,7 +359,7 @@ func TestLegacyViewPDFExportIsRejectedBeforePrintingOrSaving(t *testing.T) {
 			var notification portrait.ToastSpec
 			genUINotify = func(_ *nativeui.Window, spec portrait.ToastSpec) { notification = spec }
 			t.Cleanup(func() { genUINotify = previousNotify })
-			panel.exportPDF(view, workspace.DocumentInfo{Path: "guide.md"})
+			panel.exportPDF(view, workspace.DocumentInfo{Path: "guide.md"}, false)
 			if notification.Tone != portrait.Tones.Warning || !strings.Contains(notification.Title, "GenUI v3 only") {
 				t.Fatalf("notification = %+v", notification)
 			}

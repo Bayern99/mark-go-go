@@ -319,7 +319,7 @@ func TestFailureRecoveryDispatchesByKind(t *testing.T) {
 			v.failure = &genui.GenerateFailure{Kind: test.kind, Message: "Generation did not finish"}
 			v.lastIDs = []string{"risks", "summary"}
 			var openedSettings string
-			p.openSettings = func(tab string) { openedSettings = tab }
+			p.openSettings = func(tab string, _ bool) { openedSettings = tab }
 			signed := make(chan string, 1)
 			p.signIn = func(id string) error { signed <- id; return nil }
 			var retried []string

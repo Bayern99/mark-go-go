@@ -806,7 +806,9 @@ func (appHandler) OpenFiles(paths []string) {
 		fire1(&App.onOpenFile, p)
 	}
 }
-func (appHandler) MenuItemClicked(id int) { menuItemClicked(id, FocusedWindow()) }
+func (appHandler) MenuItemClicked(id int) { menuItemClicked(id, FocusedWindow(), false) }
+
+func (appHandler) MenuItemKeyActivated(id int) { menuItemClicked(id, FocusedWindow(), true) }
 func (appHandler) ThemeChanged() {
 	updateBackgrounds()
 	contentThemeChanged()

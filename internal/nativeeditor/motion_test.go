@@ -283,6 +283,27 @@ func TestBlockComposerSlidesInWithExpandMotion(t *testing.T) {
 	}
 }
 
+func TestBlockComposerKeyboardOpeningLandsAtOnce(t *testing.T) {
+	for _, key := range []ui.Key{ui.KeyEnter, ui.KeySpace} {
+		d := nativeeditor.New(composerSource)
+		tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 720)
+		tt.Key(ui.Shift, ui.KeyTab)
+		edit, ok := tt.AccessByRole(ui.RoleButton, "Edit math")
+		if !ok || !edit.Focused {
+			t.Fatal("Shift+Tab did not focus Edit math")
+		}
+		tt.Key(0, key)
+		tt.Advance(0)
+		first := composerDark(t, tt)
+		tt.Advance(16 * time.Millisecond)
+		next := composerDark(t, tt)
+		tt.Advance(200 * time.Millisecond)
+		if end := composerDark(t, tt); first != end || next != end || end == 0 {
+			t.Errorf("key %v: composer drew %d, %d, then %d dark pixels; want it in place at once", key, first, next, end)
+		}
+	}
+}
+
 func TestBlockComposerLandsAtOnceWithReducedMotion(t *testing.T) {
 	d := nativeeditor.New(composerSource)
 	tt := reduced(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 720)

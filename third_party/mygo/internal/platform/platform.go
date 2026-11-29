@@ -1660,3 +1660,13 @@ type TabsHandler interface {
 type NavigationHandler interface {
 	Popped()
 }
+
+func DispatchMenuActivation(h interface{ MenuItemClicked(int) }, id int, keyboard bool) {
+	if keyboard {
+		if keys, ok := h.(interface{ MenuItemKeyActivated(int) }); ok {
+			keys.MenuItemKeyActivated(id)
+			return
+		}
+	}
+	h.MenuItemClicked(id)
+}

@@ -64,61 +64,60 @@ type Shell struct {
 	Plates   *plates.Store
 	WindowID string
 
-	ready, outline, navFocus                                bool
-	leftOpen, rightOpen, hideResearch, hideSidebar          bool
-	filterOpen, filterFocus                                 bool
-	focusedTab, dark                                        bool
-	checkpoints                                             bool
-	settingsOpen, workspaceMenu                             bool
-	settingsResetKeys                                       portrait.KeyTrigger
-	settingsVisible, settingsEntering                       bool
-	settingsReturnFocus                                     *ui.Handle
-	settingsReturnDocument                                  string
-	settingsSearchFocus                                     ui.Handle
-	sidebarSettings, welcomeSettings                        ui.Handle
-	settingsTab, settingsQuery                              string
-	settingsPluginRow                                       string
-	settingsSectionFocus                                    bool
-	settingsMatchedQuery                                    string
-	settingsMatchedPages                                    []string
-	settingsSubmitQuery                                     string
-	settingsFocus, settingsEditing                          bool
-	settingsResetOpen                                       bool
-	settingsResetID                                         string
-	settingsReset, settingsResults                          ui.Handle
-	settingsNav                                             map[string]*ui.Handle
-	command                                                 commandBar
-	commandShortcut                                         bool
-	workspaceID, activeID, query, tabFocus                  string
-	tabScroll                                               string
-	filterReturn                                            ui.Handle
-	history                                                 []string
-	leftWidth, rightWidth                                   float32
-	leftToggle, rightToggle                                 ui.Handle
-	leftKeys, rightKeys                                     portrait.KeyTrigger
-	queries                                                 map[string]string
-	drills                                                  map[string]string
-	scrolls                                                 map[string]*ui.ScrollState
-	openCheckpoints                                         map[string]bool
-	selectedOutline                                         map[string]int
-	sidebarDocked, researchDocked                           bool
-	sidebarShown, sidebarEdge                               float32
-	sidebarInstant, wideReady, lastWide                     bool
-	sidebarAnimating                                        bool
-	settle                                                  int
-	plateRequest                                            plates.Key
-	platePending, plateFailed, plateBusy, plateWindowActive bool
-	plateDone                                               chan welcomePlateResult
-	plateAwaiting                                           bool
-	platePainted, plateReleased, shownPlate                 *ui.Bitmap
+	ready, outline, navFocus                       bool
+	leftOpen, rightOpen, hideResearch, hideSidebar bool
+	filterOpen, filterFocus                        bool
+	focusedTab, dark                               bool
+	checkpoints                                    bool
+	settingsOpen, workspaceMenu                    bool
+	settingsResetKeys                              portrait.KeyTrigger
+	settingsVisible, settingsEntering              bool
+	settingsReturnFocus                            *ui.Handle
+	settingsReturnDocument                         string
+	settingsSearchFocus                            ui.Handle
+	sidebarSettings, welcomeSettings               ui.Handle
+	settingsTab, settingsQuery                     string
+	settingsPluginRow                              string
+	settingsSectionFocus                           bool
+	settingsMatchedQuery                           string
+	settingsMatchedPages                           []string
+	settingsSubmitQuery                            string
+	settingsFocus, settingsEditing                 bool
+	settingsResetOpen                              bool
+	settingsResetID                                string
+	settingsReset, settingsResults                 ui.Handle
+	settingsNav                                    map[string]*ui.Handle
+	command                                        commandBar
+	commandShortcut                                bool
+	workspaceID, activeID, query, tabFocus         string
+	tabScroll                                      string
+	filterReturn                                   ui.Handle
+	history                                        []string
+	leftWidth, rightWidth                          float32
+	leftToggle, rightToggle                        ui.Handle
+	leftKeys, rightKeys                            portrait.KeyTrigger
+	queries                                        map[string]string
+	drills                                         map[string]string
+	scrolls                                        map[string]*ui.ScrollState
+	openCheckpoints                                map[string]bool
+	selectedOutline                                map[string]int
+	sidebarDocked, researchDocked                  bool
+	sidebarShown, sidebarEdge                      float32
+	sidebarInstant, wideReady, lastWide            bool
+	sidebarAnimating                               bool
+	settle                                         int
+	plate                                          plateState
+	plateSlotHeld                                  bool
+	plateAwaiting                                  bool
+	platePainted, plateReleased, shownPlate        *ui.Bitmap
 
-	spaceKeyboard                               bool
-	spaceKeys                                   portrait.KeyTrigger
-	sceneryReady, sceneryFading, sceneryRestart bool
-	sceneryShownDark, sceneryFromDark           bool
-	sceneryOpacity                              float32
-	sceneryShown, sceneryFrom                   portrait.Space
-	sceneryFromPlate                            *ui.Bitmap
+	spaceKeyboard                     bool
+	spaceKeys                         portrait.KeyTrigger
+	sceneryPhase                      sceneryPhase
+	sceneryShownDark, sceneryFromDark bool
+	sceneryOpacity                    float32
+	sceneryShown, sceneryFrom         portrait.Space
+	sceneryFromPlate                  *ui.Bitmap
 }
 
 type welcomePlateResult struct {
@@ -178,7 +177,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.checkpoints = false
 	}
 	doc := activeDocument(m.Workspace)
-	if doc.ID != "" && (s.plateWindowActive || s.platePending) {
+	if doc.ID != "" && (s.plateSlotHeld || s.plate.phase == plateLoading) {
 		s.releasePlates()
 	}
 	if c.Shortcut(ui.Ctrl, ui.KeyTab) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
@@ -228,7 +227,9 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		c.Invalidate()
 		s.captureSettingsFocus(c, a)
 		s.workspaceMenu = false
-		s.clearSceneryFade()
+		if s.sceneryPhase != sceneryUnset {
+			s.clearSceneryFade()
+		}
 		s.shownPlate = nil
 		s.plateAwaiting = false
 	}
@@ -505,8 +506,8 @@ func (s *Shell) noteSpaceTrigger(c *ui.Context, keyboard bool) {
 }
 
 func (s *Shell) syncScenery(c *ui.Context, space portrait.Space, plate *ui.Bitmap) {
-	if !s.sceneryReady {
-		s.sceneryReady = true
+	if s.sceneryPhase == sceneryUnset {
+		s.sceneryPhase = sceneryStill
 		s.sceneryShown, s.sceneryShownDark, s.shownPlate = space, s.dark, plate
 		return
 	}
@@ -526,21 +527,21 @@ func (s *Shell) syncScenery(c *ui.Context, space portrait.Space, plate *ui.Bitma
 		s.sceneryShown, s.sceneryShownDark, s.shownPlate = space, s.dark, plate
 		return
 	}
-	if !s.sceneryFading {
+	if !s.sceneryPhase.active() {
 		s.sceneryFrom, s.sceneryFromDark, s.sceneryFromPlate = s.sceneryShown, s.sceneryShownDark, s.shownPlate
-		s.sceneryFading, s.sceneryRestart = true, true
 	}
+	s.sceneryPhase = s.sceneryPhase.beginFade()
 	s.sceneryShown, s.sceneryShownDark, s.shownPlate = space, s.dark, plate
 }
 
 func (s *Shell) stepSceneryFade(host ui.Element) float32 {
-	if !s.sceneryFading {
+	if !s.sceneryPhase.active() {
 		s.sceneryOpacity = 0
 		return 0
 	}
-	if s.sceneryRestart {
+	if s.sceneryPhase == sceneryFadeStart {
 		host.Jump(sceneryFadeKey{}, 1)
-		s.sceneryRestart = false
+		s.sceneryPhase = s.sceneryPhase.step()
 	}
 	opacity := host.AnimateTo(sceneryFadeKey{}, 0, ui.Animation{
 		Duration: portrait.Motion.Scenery,
@@ -555,7 +556,7 @@ func (s *Shell) stepSceneryFade(host ui.Element) float32 {
 }
 
 func (s *Shell) clearSceneryFade() {
-	s.sceneryFading, s.sceneryRestart = false, false
+	s.sceneryPhase = s.sceneryPhase.clear()
 	s.sceneryOpacity = 0
 	s.sceneryFrom = portrait.Space{}
 	s.sceneryFromDark = false

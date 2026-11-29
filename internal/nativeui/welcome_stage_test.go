@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"math"
 	"slices"
 	"testing"
 	"testing/fstest"
@@ -45,7 +46,7 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 				t.Fatalf("photographic stage = %v, want %v; available %.0fx%.0f", photographed, tc.stage, tc.availW, tc.availH)
 			}
 			if !tc.stage {
-				if got := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
+				if got := welcomeRGB(app.Image(), int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
 					t.Fatalf("fallback page pixel = %v, want opaque white paper", got)
 				}
 				return
@@ -76,10 +77,11 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 			if _, ok := app.AccessByRole(ui.RoleButton, "Switch to Dark Mode"); ok {
 				t.Fatal("the photographic cover kept an appearance toggle")
 			}
-			if got := welcomeRGB(app, int(page.X+page.W/2), int(page.Y+portrait.Shell.PageBar/2)); got == [3]uint8{255, 255, 255} {
+			img := app.Image()
+			if got := welcomeRGB(img, int(page.X+page.W/2), int(page.Y+portrait.Shell.PageBar/2)); got == [3]uint8{255, 255, 255} {
 				t.Fatal("the cover retained an opaque paper masthead")
 			}
-			open := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H/2))
+			open := welcomeRGB(img, int(page.X+page.W-24), int(page.Y+page.H/2))
 			if open == [3]uint8{255, 255, 255} || open[2] <= open[0] {
 				t.Fatalf("open right side pixel = %v, want the blue photographic fixture", open)
 			}
@@ -118,7 +120,7 @@ func TestWelcomeStageFallsBackForDockedResearchAndHighContrast(t *testing.T) {
 				t.Fatal("a disabled gate left the photographic stage visible")
 			}
 			page := mustWelcomeAccess(t, app, ui.RoleMain, "Document").Bounds
-			if got := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
+			if got := welcomeRGB(app.Image(), int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
 				t.Fatalf("fallback page pixel = %v, want opaque white paper", got)
 			}
 		})
@@ -277,7 +279,7 @@ func TestWelcomeStageBannerDropsActivePlateAndReleasesWindowSlots(t *testing.T) 
 				t.Fatalf("WindowFullCount after banner = %d, want 0", got)
 			}
 			page := mustWelcomeAccess(t, app, ui.RoleMain, "Document").Bounds
-			if got := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
+			if got := welcomeRGB(app.Image(), int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
 				t.Fatalf("fallback pixel after banner = %v, want opaque white paper", got)
 			}
 		})
@@ -352,8 +354,9 @@ func TestWelcomeCoverUsesPortraitPrimaryAndSecondaryActions(t *testing.T) {
 		t.Fatalf("subtitle-to-actions gap = %.0f, want %.0f", gap, portrait.Shell.WelcomeActionsGap)
 	}
 
-	openFace := welcomeRGB(app, int(open.X+8), int(open.Y+open.H/2))
-	docFace := welcomeRGB(app, int(doc.X+8), int(doc.Y+doc.H/2))
+	img := app.Image()
+	openFace := welcomeRGB(img, int(open.X+8), int(open.Y+open.H/2))
+	docFace := welcomeRGB(img, int(doc.X+8), int(doc.Y+doc.H/2))
 	if d := welcomeColorDist(openFace, portrait.Colors.Accent); d > 48 {
 		t.Fatalf("Open Folder face %v is not AccentRaised (accent %v, dist %d)", openFace, portrait.Colors.Accent, d)
 	}
@@ -364,17 +367,19 @@ func TestWelcomeCoverUsesPortraitPrimaryAndSecondaryActions(t *testing.T) {
 		t.Fatalf("New Document face %v is too close to Accent %v; this view has one primary", docFace, portrait.Colors.Accent)
 	}
 
-	for _, name := range []string{"Open Folder", "New Document"} {
-		b := mustWelcomeAccess(t, app, ui.RoleButton, name).Bounds
-		x, bottom := int(b.X+b.W/2), int(b.Y+b.H)
-		if edge, face := welcomeLuma(app, x, bottom-1), welcomeLuma(app, x, bottom-6); edge >= face-6 {
-			t.Errorf("%q lower edge does not read as a bevel: edge %d vs face %d", name, edge, face)
+	for i, action := range []struct {
+		name   string
+		bounds ui.Rect
+	}{{"Open Folder", open}, {"New Document", doc}} {
+		b := action.bounds
+		if i > 0 {
+			img = app.Image()
 		}
-		rest := welcomeRegion(app, b)
+		assertWelcomeBevel(t, img, action.name, b)
 		app.Press(b.X+b.W/2, b.Y+b.H/2)
 		app.Advance(300 * time.Millisecond)
-		if n := welcomeChanged(rest, welcomeRegion(app, b)); n < len(rest)/4 {
-			t.Errorf("pressing %q changes %d of %d pixels", name, n, len(rest))
+		if changed, total := welcomeChangedPixels(img, app.Image(), b); changed < total/4 {
+			t.Errorf("pressing %q changes %d of %d pixels", action.name, changed, total)
 		}
 		app.Release(b.X+b.W/2, b.Y+b.H/2)
 		app.Move(0, 0)
@@ -386,19 +391,29 @@ func TestWelcomeDarkCoverHasNoActionBlob(t *testing.T) {
 	app := welcomeDarkQuietCover(t)
 	open := mustWelcomeAccess(t, app, ui.RoleButton, "Open Folder").Bounds
 	doc := mustWelcomeAccess(t, app, ui.RoleButton, "New Document").Bounds
-	x, bottom := int(doc.X+doc.W/2), int(doc.Y+doc.H)
-	if edge, face := welcomeLuma(app, x, bottom-1), welcomeLuma(app, x, bottom-6); edge >= face-6 {
-		t.Fatalf("New Document lower edge does not read as a bevel: edge %d vs face %d", edge, face)
-	}
+	img := app.Image()
+	assertWelcomeBevel(t, img, "New Document", doc)
 
-	glow := welcomeMeanLuma(app, ui.Rect{
+	glow := welcomeMeanLuma(img, ui.Rect{
 		X: open.X, Y: open.Y + open.H + 36, W: doc.X + doc.W - open.X, H: 48,
 	})
-	field := welcomeMeanLuma(app, ui.Rect{
+	field := welcomeMeanLuma(img, ui.Rect{
 		X: doc.X + doc.W + 240, Y: open.Y + open.H + 36, W: 120, H: 48,
 	})
 	if glow > field+6 {
 		t.Fatalf("dark action scrim reads as a brighter ellipse: under buttons %d vs quiet field %d", glow, field)
+	}
+}
+
+func assertWelcomeBevel(t *testing.T, img *image.RGBA, name string, b ui.Rect) {
+	t.Helper()
+	bottom := float32(math.Round(float64(b.Y + b.H)))
+	strip := ui.Rect{X: b.X + b.W/4, Y: bottom - 3, W: b.W / 2, H: 2}
+	edge := welcomeMeanLuma(img, strip)
+	strip.Y = bottom - 7
+	face := welcomeMeanLuma(img, strip)
+	if edge >= face-6 {
+		t.Errorf("%q lower edge does not read as a bevel: edge %d vs face %d", name, edge, face)
 	}
 }
 
@@ -558,9 +573,9 @@ func mustWelcomeAccess(t *testing.T, app *ui.Tester, role ui.Role, name string) 
 	return info
 }
 
-func welcomeRGB(app *ui.Tester, x, y int) [3]uint8 {
-	r, g, b, _ := app.Image().At(x, y).RGBA()
-	return [3]uint8{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)}
+func welcomeRGB(img *image.RGBA, x, y int) [3]uint8 {
+	p := img.RGBAAt(x, y)
+	return [3]uint8{p.R, p.G, p.B}
 }
 
 func welcomeCoverApp(t *testing.T, model Model) (*ui.Tester, *Shell) {
@@ -599,16 +614,16 @@ func welcomeColorDist(got [3]uint8, want ui.Color) int {
 	return d(got[0], want.R) + d(got[1], want.G) + d(got[2], want.B)
 }
 
-func welcomeLuma(app *ui.Tester, x, y int) int {
-	p := welcomeRGB(app, x, y)
+func welcomeLuma(img *image.RGBA, x, y int) int {
+	p := welcomeRGB(img, x, y)
 	return int(p[0]) + int(p[1]) + int(p[2])
 }
 
-func welcomeMeanLuma(app *ui.Tester, r ui.Rect) int {
+func welcomeMeanLuma(img *image.RGBA, r ui.Rect) int {
 	sum, n := 0, 0
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
 		for x := int(r.X); x < int(r.X+r.W); x++ {
-			sum += welcomeLuma(app, x, y)
+			sum += welcomeLuma(img, x, y)
 			n++
 		}
 	}
@@ -618,22 +633,14 @@ func welcomeMeanLuma(app *ui.Tester, r ui.Rect) int {
 	return sum / n
 }
 
-func welcomeRegion(app *ui.Tester, r ui.Rect) [][3]uint8 {
-	var px [][3]uint8
+func welcomeChangedPixels(before, after *image.RGBA, r ui.Rect) (changed, total int) {
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
 		for x := int(r.X); x < int(r.X+r.W); x++ {
-			px = append(px, welcomeRGB(app, x, y))
+			total++
+			if welcomeRGB(before, x, y) != welcomeRGB(after, x, y) {
+				changed++
+			}
 		}
 	}
-	return px
-}
-
-func welcomeChanged(a, b [][3]uint8) int {
-	n := 0
-	for i := range a {
-		if a[i] != b[i] {
-			n++
-		}
-	}
-	return n
+	return changed, total
 }

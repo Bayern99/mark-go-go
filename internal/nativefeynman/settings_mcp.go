@@ -26,13 +26,22 @@ func (p *panel) mcpSettings(c *ui.Context) {
 				rows.Row(portrait.RowSpec{Title: "No MCP servers configured."}, nil)
 			} else {
 				for _, server := range s.mcpServers.Servers {
-					rows.Row(portrait.RowSpec{Title: server.Name, Description: strings.Join([]string{server.Scope, server.Transport, server.Status}, " · ")}, func() {
-						trigger := portrait.ButtonWith(c, "Remove", "Remove MCP server "+server.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Size: portrait.Sizes.Regular, Disabled: s.cliBusy})
-						p.confirmOnClick("remove-mcp:"+server.Scope+":"+server.Name, trigger, portrait.ConfirmSpec{
-							Title:        "Remove MCP server?",
-							Body:         "Remove “" + server.Name + "” from Feynman? This action cannot be undone.",
-							ConfirmLabel: "Remove",
-							OnConfirm:    func() { p.removeMCPServer(server) },
+					rows.Row(portrait.RowSpec{Title: server.Name, Description: strings.Join([]string{server.Scope, server.Transport}, " · ")}, func() {
+						ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
+							if server.Status != "" {
+								tone := portrait.Tones.Neutral
+								if strings.EqualFold(server.Status, "Ready") {
+									tone = portrait.Tones.Success
+								}
+								portrait.SettingsStatus(c, server.Status, tone).MaxWidth(portrait.Form.SelectMin)
+							}
+							trigger := portrait.ButtonWith(c, "Remove", "Remove MCP server "+server.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Size: portrait.Sizes.Regular, Disabled: s.cliBusy})
+							p.confirmOnClick("remove-mcp:"+server.Scope+":"+server.Name, trigger, portrait.ConfirmSpec{
+								Title:        "Remove MCP server?",
+								Body:         "Remove “" + server.Name + "” from Feynman? This action cannot be undone.",
+								ConfirmLabel: "Remove",
+								OnConfirm:    func() { p.removeMCPServer(server) },
+							})
 						})
 					})
 				}

@@ -353,7 +353,7 @@ func (p *panel) draw(c *ui.Context) {
 	ui.Column(c.Key("feynman-pane")).Fill().MinWidth(0).Children(func() {
 		p.header(c)
 		if s.root == "" {
-			portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconFolderOpen, Title: "Open a workspace folder", Description: "Open a workspace folder to start research."})
+			portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconFolderOpen, Title: "Open a workspace folder"})
 			return
 		}
 		p.tabs(c)

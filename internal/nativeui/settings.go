@@ -418,7 +418,7 @@ func (s *Shell) settingsBody(c *ui.Context, current SettingsPage, catalog settin
 					}
 				}
 				if searchState.matches == 0 {
-					portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconMagnifyingGlass, Title: "No settings match “" + query.Text + "”", Description: "Try a different setting name or keyword."})
+					portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconMagnifyingGlass, Title: "No settings match “" + query.Text + "”"})
 				}
 			})
 		})

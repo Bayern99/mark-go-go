@@ -63,10 +63,10 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 				s.hideSidebar, s.outline = false, false
 			},
 			Draw: func(c *ui.Context, q SettingsQuery) {
-				if !q.Active() || q.Matches("Show sidebar", "Keep the workspace navigation visible.", "sidebar navigation") || q.Matches("Default navigation view", "Choose Files or Outline for a new window.", "files outline navigation") {
+				if !q.Active() || q.Matches("Show sidebar", "", "sidebar navigation workspace visible keep") || q.Matches("Default navigation view", "", "files outline navigation choose new window") {
 					portrait.SettingsCardGroup(c, "Sidebar", func(rows *portrait.Rows) {
-						if q.Match("Show sidebar", "Keep the workspace navigation visible.", "sidebar navigation") {
-							rows.Row(portrait.RowSpec{Title: "Show sidebar", Description: "Keep the workspace navigation visible."}, func() {
+						if q.Match("Show sidebar", "", "sidebar navigation workspace visible keep") {
+							rows.Row(portrait.RowSpec{Title: "Show sidebar"}, func() {
 								visible := preference(m, sidebarHiddenPreference, "") != "on"
 								if portrait.Switch(c.Key("settings-show-sidebar"), &visible).Label("Show sidebar").Changed() {
 									s.hideSidebar = !visible
@@ -78,8 +78,8 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 								}
 							})
 						}
-						if q.Match("Default navigation view", "Choose Files or Outline for a new window.", "files outline navigation") {
-							rows.Row(portrait.RowSpec{Title: "Default navigation view", Description: "Choose Files or Outline for a new window."}, func() {
+						if q.Match("Default navigation view", "", "files outline navigation choose new window") {
+							rows.Row(portrait.RowSpec{Title: "Default navigation view"}, func() {
 								view := preference(m, sidebarViewPreference, "files")
 								before := view
 								portrait.Select(c, &view, []portrait.Option{{Value: "files", Label: "Files"}, {Value: "outline", Label: "Outline"}}, portrait.SelectSpec{Label: "Default navigation view"})
@@ -154,17 +154,17 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 			Keywords: []string{"export pdf paper size a4 us letter print pandoc path docx pptx epub rtf latex"},
 			Dirty:    dirtyKeys(PaperSizePreference, PandocPathPreference), Reset: func() { resetPreferences(a, PaperSizePreference, PandocPathPreference) },
 			Draw: func(c *ui.Context, q SettingsQuery) {
-				pdfMatch := q.Matches("Paper size", "Choose the paper size used for PDF export.", "export pdf a4 us letter print")
+				pdfMatch := q.Matches("Paper size", "", "export pdf a4 us letter print choose paper size used")
 				pandocMatch := q.Matches("Pandoc path", "Optional absolute path to the Pandoc executable.", "export pandoc path docx pptx epub rtf latex") || q.Matches("Pandoc status", "Test the configured Pandoc installation.", "pandoc test refresh status")
 				if q.Active() && !pdfMatch && !pandocMatch {
 					return
 				}
 				if pdfMatch {
 					portrait.SettingsCardGroup(c, "PDF", func(rows *portrait.Rows) {
-						if !q.Match("Paper size", "Choose the paper size used for PDF export.", "export pdf a4 us letter print") {
+						if !q.Match("Paper size", "", "export pdf a4 us letter print choose paper size used") {
 							return
 						}
-						rows.Row(portrait.RowSpec{Title: "Paper size", Description: "Choose the paper size used for PDF export."}, func() {
+						rows.Row(portrait.RowSpec{Title: "Paper size"}, func() {
 							selected := 0
 							if PaperSize(m.Preferences[PaperSizePreference]) == pdf.PaperLetter {
 								selected = 1
@@ -346,10 +346,10 @@ func isSpaceCategoryQuery(query string) bool {
 
 func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q SettingsQuery) {
 	spaceKeywords := wuXingSpaceSearchKeywords()
-	if !q.Active() || q.Matches("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
+	if !q.Active() || q.Matches("Appearance", "", "appearance theme dark light system choose follow macos automatically") {
 		portrait.SettingsCardGroup(c, "Theme", func(rows *portrait.Rows) {
-			if q.Match("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
-				rows.Row(portrait.RowSpec{Title: "Appearance", Description: "Choose Light, Dark, or follow macOS automatically."}, func() {
+			if q.Match("Appearance", "", "appearance theme dark light system choose follow macos automatically") {
+				rows.Row(portrait.RowSpec{Title: "Appearance"}, func() {
 					options := make([]string, len(portrait.Appearances))
 					selected := 0
 					for i, option := range portrait.Appearances {
@@ -487,10 +487,10 @@ func (f *galleryFocus) move(c *ui.Context, tile ui.Element, rows [][]portrait.Sp
 }
 
 func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q SettingsQuery) {
-	if !q.Active() || q.Matches("Text size", "Reading text size in points.", "editor reading text size") || q.Matches("Line width", "Maximum reading column width.", "line width narrow default wide") {
+	if !q.Active() || q.Matches("Text size", "", "editor reading text size points") || q.Matches("Line width", "", "line width narrow default wide maximum reading column") {
 		portrait.SettingsCardGroup(c, "Reading", func(rows *portrait.Rows) {
-			if q.Match("Text size", "Reading text size in points.", "editor reading text size") {
-				rows.Row(portrait.RowSpec{Title: "Text size", Description: "Reading text size in points."}, func() {
+			if q.Match("Text size", "", "editor reading text size points") {
+				rows.Row(portrait.RowSpec{Title: "Text size"}, func() {
 					value := float32(preferenceInt(m, readingSizePreference, 16))
 					before := value
 					portrait.Stepper(c, &value, 15, 18, 1, func(v float32) string { return fmt.Sprintf("%.0f pt", v) })
@@ -499,8 +499,8 @@ func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q Settings
 					}
 				})
 			}
-			if q.Match("Line width", "Maximum reading column width.", "line width narrow default wide") {
-				rows.Row(portrait.RowSpec{Title: "Line width", Description: "Maximum reading column width."}, func() {
+			if q.Match("Line width", "", "line width narrow default wide maximum reading column") {
+				rows.Row(portrait.RowSpec{Title: "Line width"}, func() {
 					width := preferenceInt(m, readingWidthPreference, 624)
 					widths := []int{560, 624, 720}
 					selected := 1
@@ -518,10 +518,10 @@ func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q Settings
 			}
 		})
 	}
-	if !q.Active() || q.Matches("Code size", "Markdown source text size in points.", "code size markdown") || q.Matches("Line numbers", "Show line numbers in Markdown source.", "line numbers source") {
+	if !q.Active() || q.Matches("Code size", "", "code size markdown source text points") || q.Matches("Line numbers", "", "line numbers source show markdown") {
 		portrait.SettingsCardGroup(c, "Markdown source", func(rows *portrait.Rows) {
-			if q.Match("Code size", "Markdown source text size in points.", "code size markdown") {
-				rows.Row(portrait.RowSpec{Title: "Code size", Description: "Markdown source text size in points."}, func() {
+			if q.Match("Code size", "", "code size markdown source text points") {
+				rows.Row(portrait.RowSpec{Title: "Code size"}, func() {
 					value := float32(preferenceInt(m, codeSizePreference, 13))
 					before := value
 					portrait.Stepper(c, &value, 12, 14, 1, func(v float32) string { return fmt.Sprintf("%.0f pt", v) })
@@ -530,8 +530,8 @@ func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q Settings
 					}
 				})
 			}
-			if q.Match("Line numbers", "Show line numbers in Markdown source.", "line numbers source") {
-				rows.Row(portrait.RowSpec{Title: "Line numbers", Description: "Show line numbers in Markdown source."}, func() {
+			if q.Match("Line numbers", "", "line numbers source show markdown") {
+				rows.Row(portrait.RowSpec{Title: "Line numbers"}, func() {
 					on := preference(m, lineNumbersPreference, "on") != "off"
 					if portrait.Switch(c.Key("settings-line-numbers"), &on).Label("Line numbers").Changed() {
 						if on {

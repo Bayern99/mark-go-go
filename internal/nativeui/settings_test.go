@@ -133,7 +133,7 @@ func TestSettingsSearchClearCloseAndDeepLink(t *testing.T) {
 	}
 	app.Type("dark")
 	app.Frame()
-	if !app.HasText("Choose Light, Dark, or follow macOS automatically.") {
+	if !app.HasText("Appearance mode") {
 		t.Fatal("search did not keep the working Appearance row")
 	}
 	if app.HasText("Reset folded headings and table widths") {

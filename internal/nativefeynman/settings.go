@@ -149,7 +149,7 @@ func (p *panel) drawSettingsPage(c *ui.Context, tab string, q nativeui.SettingsQ
 		if q.Active() {
 			return
 		}
-		portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconFolderOpen, Title: "Open a workspace folder", Description: "Configure Feynman models, MCP servers, and diagnostics after opening a folder."})
+		portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconFolderOpen, Title: "Open a workspace folder"})
 		return
 	}
 	if p.settingsRoot != s.root && !s.cliBusy {

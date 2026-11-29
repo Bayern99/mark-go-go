@@ -920,7 +920,7 @@ func (p *panel) sessions(c *ui.Context) {
 					})
 				}
 				if len(s.sessionRows) == 0 {
-					portrait.Empty(c, portrait.EmptySpec{Title: "No saved conversations", Description: "No saved conversations for this workspace."})
+					portrait.Empty(c, portrait.EmptySpec{Title: "No saved conversations"})
 				}
 			})
 		} else if p.sessionView == "fork" {

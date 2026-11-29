@@ -160,10 +160,10 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 	}
 
 	if a.NewDocument != nil {
-		add(commandItem{icon: portrait.IconPlus, title: "New Document", detail: "Start an untitled document", run: a.NewDocument})
+		add(commandItem{icon: portrait.IconPlus, title: "New Document", keywords: "start untitled document", run: a.NewDocument})
 	}
 	if a.OpenFiles != nil {
-		add(commandItem{icon: portrait.IconFileText, title: "Open…", detail: "Open Markdown files", keywords: "open file document", keys: shortcutKeys(ui.Cmd, "O"), run: a.OpenFiles})
+		add(commandItem{icon: portrait.IconFileText, title: "Open…", keywords: "open file markdown document", keys: shortcutKeys(ui.Cmd, "O"), run: a.OpenFiles})
 	}
 	if a.OpenFolder != nil {
 		add(commandItem{icon: portrait.IconFolderPlus, title: "Open Folder…", detail: "Add a workspace to this window", keywords: "open folder workspace", keys: shortcutKeys(ui.Cmd|ui.Shift, "O"), run: a.OpenFolder})
@@ -199,10 +199,10 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 			add(commandItem{icon: portrait.IconArrowCounterClockwise, title: "Revert", detail: labels[doc.ID], keywords: "revert restore discard changes", run: func() { a.Revert(doc.ID) }})
 		}
 		if a.Find != nil {
-			add(commandItem{icon: portrait.IconMagnifyingGlass, title: "Find", detail: "Find in the current document", keywords: "find search text", keys: shortcutKeys(ui.Cmd, "F"), run: a.Find})
+			add(commandItem{icon: portrait.IconMagnifyingGlass, title: "Find", keywords: "find search text current document", keys: shortcutKeys(ui.Cmd, "F"), run: a.Find})
 		}
 		if a.Undo != nil {
-			add(commandItem{icon: portrait.IconArrowCounterClockwise, title: "Undo", detail: "Undo the last edit", keywords: "undo edit", keys: shortcutKeys(ui.Cmd, "Z"), run: a.Undo})
+			add(commandItem{icon: portrait.IconArrowCounterClockwise, title: "Undo", keywords: "undo last edit", keys: shortcutKeys(ui.Cmd, "Z"), run: a.Undo})
 		}
 	}
 	if doc.ID != "" && a.SetMode != nil {
@@ -220,7 +220,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 			if current || mode.id == "genui" && (!m.GenUI || slots.GenUI == nil) {
 				continue
 			}
-			add(commandItem{icon: mode.icon, title: mode.title, detail: "View mode", keys: mode.keys, run: func() { a.SetMode(mode.id) }})
+			add(commandItem{icon: mode.icon, title: mode.title, keywords: "view mode preview markdown genui", keys: mode.keys, run: func() { a.SetMode(mode.id) }})
 		}
 	}
 	if doc.ID != "" && m.Git && slots.Checkpoints != nil {
@@ -230,7 +230,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 	if !s.sidebarDocked && !s.leftOpen {
 		sidebar = "Show Sidebar"
 	}
-	add(commandItem{icon: portrait.IconSidebar, title: sidebar, detail: "Navigation", keys: shortcutKeys(ui.Cmd, "0"), run: func() { s.toggleSidebar(width); s.sidebarInstant = true; s.persistSidebar(a) }})
+	add(commandItem{icon: portrait.IconSidebar, title: sidebar, keywords: "navigation sidebar", keys: shortcutKeys(ui.Cmd, "0"), run: func() { s.toggleSidebar(width); s.sidebarInstant = true; s.persistSidebar(a) }})
 	show := func(outline bool) func() {
 		return func() {
 			s.outline = outline
@@ -242,10 +242,10 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 			}
 		}
 	}
-	add(commandItem{icon: portrait.IconHash, title: "Show Outline", detail: "Navigation", run: show(true)})
-	add(commandItem{icon: portrait.IconFolder, title: "Show Files", detail: "Navigation", run: show(false)})
+	add(commandItem{icon: portrait.IconHash, title: "Show Outline", keywords: "navigation outline", run: show(true)})
+	add(commandItem{icon: portrait.IconFolder, title: "Show Files", keywords: "navigation files", run: show(false)})
 	if m.Feynman {
-		add(commandItem{icon: portrait.IconAtom, title: "Toggle Research Panel", detail: "Feynman", keys: shortcutKeys(ui.Cmd|ui.Alt, "0"), run: func() { s.toggleResearch(width); s.persistResearch(a) }})
+		add(commandItem{icon: portrait.IconAtom, title: "Toggle Research Panel", keywords: "feynman research panel", keys: shortcutKeys(ui.Cmd|ui.Alt, "0"), run: func() { s.toggleResearch(width); s.persistResearch(a) }})
 	}
 	for _, plugin := range pluginSettings(m, a) {
 		if plugin.set == nil {
@@ -255,16 +255,16 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		if plugin.on {
 			title = "Disable " + plugin.name
 		}
-		add(commandItem{icon: portrait.IconPlugs, title: title, detail: "Plugin", run: func() { plugin.set(!plugin.on) }})
+		add(commandItem{icon: portrait.IconPlugs, title: title, keywords: "plugin enable disable", run: func() { plugin.set(!plugin.on) }})
 	}
 	if a.SetAppearance != nil {
 		next, icon := portrait.Dark, portrait.IconMoon
 		if s.dark {
 			next, icon = portrait.Light, portrait.IconSun
 		}
-		add(commandItem{icon: icon, title: "Toggle Dark Mode", detail: "Appearance", keywords: "color colour theme appearance", run: func() { a.SetAppearance(next) }})
+		add(commandItem{icon: icon, title: "Toggle Dark Mode", keywords: "color colour theme appearance dark light", run: func() { a.SetAppearance(next) }})
 	}
-	add(commandItem{icon: portrait.IconGear, title: "Open Settings…", detail: "General, Appearance, Editor, Plugins", keywords: "preferences settings keyboard shortcut color colour theme", keys: shortcutKeys(ui.Cmd, ","), run: func() { s.OpenSettings("") }})
+	add(commandItem{icon: portrait.IconGear, title: "Open Settings…", keywords: "preferences settings keyboard shortcut color colour theme general appearance editor plugins", keys: shortcutKeys(ui.Cmd, ","), run: func() { s.OpenSettings("") }})
 	if doc.ID != "" && a.CloseDocument != nil {
 		add(commandItem{icon: portrait.IconX, title: "Close Document", detail: labels[doc.ID], keys: shortcutKeys(ui.Cmd, "W"), run: func() { a.CloseDocument(doc.ID) }})
 	}
@@ -284,7 +284,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 			}
 		}
 		for _, page := range catalog.pages {
-			item := commandItem{icon: page.Icon, title: "Settings: " + catalog.path(page), detail: "Settings Center", run: func() { s.OpenSettings(page.route()) }}
+			item := commandItem{icon: page.Icon, title: "Settings: " + catalog.path(page), keywords: "settings center", run: func() { s.OpenSettings(page.route()) }}
 			if page.Plugin != "" {
 				item.keywords = "Settings: " + page.Label
 			}
@@ -297,12 +297,12 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		}
 		if a.SetAppearance != nil {
 			for _, appearance := range portrait.Appearances {
-				add(commandItem{icon: portrait.IconMoon, title: "Appearance: " + string(appearance), detail: "Light, dark or follow the system", run: func() { a.SetAppearance(appearance) }})
+				add(commandItem{icon: portrait.IconMoon, title: "Appearance: " + string(appearance), keywords: "appearance light dark system theme", run: func() { a.SetAppearance(appearance) }})
 			}
 		}
 		if a.SetSpace != nil {
 			for _, space := range portrait.Spaces {
-				add(commandItem{icon: portrait.IconPalette, title: "Space: " + space.Label, detail: "Colours of this workspace", keywords: space.SearchKeywords(), run: func() {
+				add(commandItem{icon: portrait.IconPalette, title: "Space: " + space.Label, keywords: space.SearchKeywords() + " colours workspace", run: func() {
 					s.noteSpaceTrigger(c, false)
 					a.SetSpace(space.Name)
 				}})

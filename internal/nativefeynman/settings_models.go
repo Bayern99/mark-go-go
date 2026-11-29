@@ -51,7 +51,7 @@ func (p *panel) modelSettings(c *ui.Context) {
 		}
 	}
 	portrait.SettingsCardGroup(c, "Defaults", func(rows *portrait.Rows) {
-		rows.Row(portrait.RowSpec{Title: "Service tier", Description: "The service tier used for research requests."}, func() {
+		rows.Row(portrait.RowSpec{Title: "Service tier"}, func() {
 			ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 				portrait.Select(c.Key("feynman-service-tier"), &p.tierValue, serviceTierOptions(p.tierValue), portrait.SelectSpec{Label: "Service tier", Placeholder: "Choose a tier", Width: portrait.Form.SelectMin})
 				tier := strings.TrimSpace(p.tierValue)

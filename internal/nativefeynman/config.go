@@ -340,7 +340,7 @@ func (p *panel) configPicker(c *ui.Context, picker researchPicker) {
 		ui.Scroll(c.Key("research-picker-options-" + picker.key)).MaxHeight(portrait.Form.ListMax).FillWidth().Label(picker.label + " choices").Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
 				if len(rows) == 0 {
-					portrait.Empty(c, portrait.EmptySpec{Title: "No matching " + strings.ToLower(picker.label), Description: "Try a different search or provider."}).Padding(portrait.Form.DialogPad)
+					portrait.Empty(c, portrait.EmptySpec{Title: "No matching " + strings.ToLower(picker.label)}).Padding(portrait.Form.DialogPad)
 					return
 				}
 				for i, row := range rows {

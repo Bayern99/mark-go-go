@@ -176,7 +176,7 @@ func TestSettingsUnmatchedCategoriesStayReadableAndClickable(t *testing.T) {
 		t.Fatalf("unmatched category is not clickable: %v", err)
 	}
 	app.Frame()
-	if !app.HasText("Keep the workspace navigation visible.") {
+	if !app.HasText("Show sidebar") {
 		t.Fatal("clicking an unmatched category did not open General")
 	}
 }

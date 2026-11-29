@@ -70,7 +70,7 @@ func (p *panel) drawSettingsPage(c *ui.Context, q nativeui.SettingsQuery) {
 	showModel := q.Match("Model", "The model the backend uses.", modelKeywords)
 	showEffort := len(effortLevels(state.catalog, genui.ModelOption{ID: backend.Model, Provider: backend.Provider}.Key())) > 0 &&
 		q.Match("Reasoning effort", "How long the model may think before answering.", effortKeywords)
-	showCommand := q.Match("Agent command", "The command the backend runs.", commandKeywords)
+	showCommand := q.Match("Agent command", "", commandKeywords)
 	showArgs := id != genui.BackendPi && q.Match("Arguments", "The arguments that make the command speak ACP.", argumentsKeywords)
 	if q.Active() && !showBackend && !showRefresh && !showLogin && !showModel && !showEffort && !showCommand && !showArgs {
 		return
@@ -312,7 +312,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery, id string,
 	portrait.Disclosure(c.Key("genui-advanced-"+id), advancedTitle, &edit.advancedOpen, portrait.DisclosureSpec{Instant: q.Active(), Flush: true}, func() {
 		portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
 			if showCommand {
-				rows.Row(portrait.RowSpec{Title: "Agent command", Description: "The command the backend runs.", Stacked: true}, func() {
+				rows.Row(portrait.RowSpec{Title: "Agent command", Stacked: true}, func() {
 					ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 						field := portrait.TextField(c, &edit.command, portrait.FieldSpec{Label: "Agent command", Placeholder: "Agent command", Size: portrait.Form.FieldCompact})
 						field.Frame().Grow(1).MinWidth(0)

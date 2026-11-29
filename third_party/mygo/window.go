@@ -2299,7 +2299,13 @@ func (h *windowHandler) Blurred() {
 
 func (h *windowHandler) MenuItemClicked(id int) {
 	if h.w.native != nil {
-		menuItemClicked(id, h.w)
+		menuItemClicked(id, h.w, false)
+	}
+}
+
+func (h *windowHandler) MenuItemKeyActivated(id int) {
+	if h.w.native != nil {
+		menuItemClicked(id, h.w, true)
 	}
 }
 

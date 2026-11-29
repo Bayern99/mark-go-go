@@ -243,6 +243,7 @@ var (
 	gtkInitCheck                        func(argc, argv ptr) bool
 	gtkMain                             func()
 	gtkMainQuit                         func()
+	gtkGetCurrentEvent                  func() ptr
 	gtkGetCurrentEventTime              func() uint32
 	gtkWindowNew                        func(typ int32) ptr
 	gtkWindowSetTitle                   func(w ptr, title *byte)
@@ -687,6 +688,7 @@ func load() error {
 	mustBind(t, &gtkInitCheck, "gtk_init_check")
 	mustBind(t, &gtkMain, "gtk_main")
 	mustBind(t, &gtkMainQuit, "gtk_main_quit")
+	mustBind(t, &gtkGetCurrentEvent, "gtk_get_current_event")
 	mustBind(t, &gtkGetCurrentEventTime, "gtk_get_current_event_time")
 	mustBind(t, &gtkWindowNew, "gtk_window_new")
 	mustBind(t, &gtkWindowSetTitle, "gtk_window_set_title")

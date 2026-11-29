@@ -179,7 +179,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 							// while it is on: a hidden page is no destination.
 							if setting.on && settingsPageOpen(settingsPages(slots), setting.configure) {
 								if portrait.ButtonWith(c, "Configure →", "Configure "+setting.title, portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Regular}).Clicked() {
-									s.OpenSettings(setting.configure)
+									s.openSettings(setting.configure, c.KeyboardInput())
 								}
 							}
 						})
@@ -262,7 +262,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 						rows.Row(portrait.RowSpec{Title: "Reset all settings", Description: "Restore every application and research preference."}, func() {
 							reset := portrait.ButtonWith(c, "Reset all settings", "Reset all settings", portrait.ButtonSpec{Look: portrait.Danger, Size: portrait.Sizes.Regular}).Bind(&s.settingsReset)
 							if reset.Clicked() {
-								s.settingsResetID, s.settingsResetOpen = "all", true
+								s.openSettingsReset(c, "all")
 							}
 						})
 					}

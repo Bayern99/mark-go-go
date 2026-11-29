@@ -10,6 +10,7 @@ type DialogSpec struct {
 	Glass         bool
 	PlainScrim    bool
 	Nested        bool
+	Instant       bool
 	Drawer        bool
 	DrawerRight   bool
 	DrawerMotion  OverlayMotion
@@ -67,8 +68,8 @@ func DialogShell(c *ui.Context, key string, open *bool, spec DialogSpec, build f
 		panel.Width(min(spec.Width, max(0, windowWidth-2*spec.Margin))).
 			Radius(spec.Radius).Clip().Role(spec.Role).Label(spec.Label).
 			TransformOrigin(0.5, 0.5)
-		if !spec.Drawer {
-			back.Transition(Overlays.Scrim.Transition(c, c.KeyboardInput()))
+		if !spec.Drawer && !spec.Instant {
+			back.Transition(Overlays.Scrim.Transition(c, spec.Keyboard || c.KeyboardInput()))
 		}
 		if spec.Height != 0 {
 			panel.Height(min(spec.Height, max(0, windowHeight-2*spec.Margin)))

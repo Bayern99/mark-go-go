@@ -218,6 +218,10 @@ func (w *Window) ExportPDFOptions(title string) (export.Options, pdf.Options) {
 }
 
 func (w *Window) ExportMarkdown(formatID string) {
+	w.exportMarkdown(formatID, mygo.MenuActivationByKeyboard())
+}
+
+func (w *Window) exportMarkdown(formatID string, keyboard bool) {
 	if w == nil {
 		return
 	}
@@ -271,7 +275,7 @@ func (w *Window) ExportMarkdown(formatID string) {
 				w.pandocStatusChanged()
 			}
 			if !pandocStatus.Available {
-				w.showPandocDialogAsync(pandocStatus)
+				w.showPandocDialogAsync(pandocStatus, keyboard)
 				return
 			}
 		}
@@ -327,13 +331,13 @@ func exportPath(path, name, ext string) string {
 	return filepath.Join(dir, name)
 }
 
-func (w *Window) showPandocDialogAsync(status pandoc.Status) {
+func (w *Window) showPandocDialogAsync(status pandoc.Status, keyboard bool) {
 	show := func() {
 		body := "Pandoc 2.15.0 or later is required for this export format."
 		if status.Error != "" {
 			body += "\n\n" + status.Error
 		}
-		w.showDialog(&windowDialog{kind: "pandoc", open: true, title: "Pandoc is required", body: body})
+		w.showDialog(&windowDialog{kind: "pandoc", open: true, title: "Pandoc is required", body: body}, keyboard)
 		if w.win != nil {
 			w.win.Invalidate()
 		}

@@ -56,9 +56,10 @@ type CloseResult struct {
 }
 
 type NativeCommand struct {
-	ID      string `json:"id"`
-	Command string `json:"command"`
-	Attempt int    `json:"attempt,omitempty"`
+	ID       string `json:"id"`
+	Command  string `json:"command"`
+	Attempt  int    `json:"attempt,omitempty"`
+	Keyboard bool   `json:"-"`
 }
 
 type QuitFailure struct {
@@ -630,7 +631,7 @@ func (h *Service) InterceptCommand(role mygo.MenuRole, doc *mygo.Document[string
 	if !matchesVisibleDocument {
 		return true
 	}
-	_ = CommandRequested.Emit(win, NativeCommand{ID: doc.ID(), Command: cmd})
+	_ = CommandRequested.Emit(win, NativeCommand{ID: doc.ID(), Command: cmd, Keyboard: mygo.MenuActivationByKeyboard()})
 	return true
 }
 
@@ -696,7 +697,7 @@ func (h *Service) InterceptWindowClose(win *mygo.Window) bool {
 	if skip {
 		return false
 	}
-	_ = CommandRequested.Emit(win, NativeCommand{Command: "closeWorkspace"})
+	_ = CommandRequested.Emit(win, NativeCommand{Command: "closeWorkspace", Keyboard: mygo.MenuActivationByKeyboard()})
 	return true
 }
 

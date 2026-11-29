@@ -263,7 +263,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		}
 		add(commandItem{icon: icon, title: "Toggle Dark Mode", detail: "Appearance", keywords: "color colour theme appearance", run: func() { a.SetAppearance(next) }})
 	}
-	add(commandItem{icon: portrait.IconGear, title: "Open Settings…", detail: "General, Appearance, Editor, Research", keywords: "preferences settings keyboard shortcut color colour theme", keys: shortcutKeys(ui.Cmd, ","), run: func() { s.OpenSettings("") }})
+	add(commandItem{icon: portrait.IconGear, title: "Open Settings…", detail: "General, Appearance, Editor, Research", keywords: "preferences settings keyboard shortcut color colour theme", keys: shortcutKeys(ui.Cmd, ","), run: func() { s.openSettings("", c.KeyboardInput()) }})
 	if doc.ID != "" && a.CloseDocument != nil {
 		add(commandItem{icon: portrait.IconX, title: "Close Document", detail: labels[doc.ID], keys: shortcutKeys(ui.Cmd, "W"), run: func() { a.CloseDocument(doc.ID) }})
 	}
@@ -279,7 +279,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		for _, page := range pages {
 			page := page
 			if page.Visible == nil || page.Visible() {
-				add(commandItem{icon: page.Icon, title: "Settings: " + page.Label, detail: "Settings Center", run: func() { s.OpenSettings(page.ID) }})
+				add(commandItem{icon: page.Icon, title: "Settings: " + page.Label, detail: "Settings Center", run: func() { s.openSettings(page.ID, c.KeyboardInput()) }})
 			}
 		}
 		if a.OpenRecent != nil {
@@ -318,7 +318,7 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 	resultsScroll := s.scrollState("command results")
 	panel := portrait.DialogShell(c, "command bar", &bar.open, portrait.DialogSpec{
 		Label: "Command Bar", Width: portrait.Shell.CommandWidth, Margin: 2 * portrait.Shell.PageInset,
-		Radius: portrait.Radii.XL, Glass: true, Top: min(portrait.Shell.CommandTop, height/8),
+		Radius: portrait.Radii.XL, Glass: true, Instant: true, Top: min(portrait.Shell.CommandTop, height/8),
 	}, func() {
 		ui.Row(c).Height(portrait.Shell.CommandInput).Padding(0, 14, 0, 18).Gap(10).AlignItems(ui.Center).Children(func() {
 			portrait.Glyph(c, portrait.IconMagnifyingGlass, portrait.IconSizes.L, portrait.Colors.Ink3)

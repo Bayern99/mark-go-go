@@ -1296,6 +1296,6 @@ func (s *surface) menuShortcut(vk uintptr, roles bool) bool {
 		return false
 	}
 	s.keyTaken, s.menuRan = true, true
-	w.b.menuCommand(cmd, w)
+	w.b.menuCommandWithInput(cmd, w, true)
 	return true
 }

@@ -30,7 +30,7 @@ func (p *panel) alphaXiv(c *ui.Context) {
 		sectionTitle(c, "alphaXiv research")
 		ui.Row(c).Grow(1)
 		if portrait.ButtonWith(c, "Account…", "alphaXiv account settings", portrait.ButtonSpec{Look: portrait.Raised, Size: portrait.Sizes.Compact, Leading: portrait.IconGear}).Clicked() {
-			p.openSettings("search")
+			p.openSettings("search", c.KeyboardInput())
 		}
 	})
 	ui.Scroll(c.Key("alpha-scroll")).Grow(1).MinHeight(0).FillWidth().TrackScroll(&p.alphaScroll).Label("alphaXiv search and paper tools").Children(func() {

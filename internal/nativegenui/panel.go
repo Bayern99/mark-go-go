@@ -70,7 +70,7 @@ type panel struct {
 	confirmSelection func(string, workspace.GenUIBackendPatch) (genui.ModelCatalog, workspace.Settings, error)
 	signIn           func(string) error
 	runOnUI          func(func())
-	openSettings     func(string)
+	openSettings     func(string, bool)
 	startGeneration  func(*documentView, []string)
 
 	edits    map[string]*backendEdit
@@ -333,7 +333,7 @@ func (p *panel) drawFailureDetails(c *ui.Context, v *documentView, roomAnchor *u
 }
 
 func (p *panel) drawFailureRecovery(c *ui.Context, v *documentView, d workspace.DocumentInfo, busy bool) {
-	label, action := p.failureRecovery(v, d, busy)
+	label, action := p.failureRecovery(v, d, busy, c.KeyboardInput())
 	if action == nil {
 		return
 	}
@@ -342,15 +342,15 @@ func (p *panel) drawFailureRecovery(c *ui.Context, v *documentView, d workspace.
 	}
 }
 
-func (p *panel) failureRecovery(v *documentView, d workspace.DocumentInfo, busy bool) (string, func()) {
+func (p *panel) failureRecovery(v *documentView, d workspace.DocumentInfo, busy, keyboard bool) (string, func()) {
 	if v.failure == nil {
 		return "", nil
 	}
 	switch v.failure.Kind {
 	case genui.FailAgentNotFound:
-		return "Configure agent", p.openGenUISettings
+		return "Configure agent", func() { p.openGenUISettings(keyboard) }
 	case genui.FailModelInvalid:
-		return "Choose model", p.openGenUISettings
+		return "Choose model", func() { p.openGenUISettings(keyboard) }
 	case genui.FailAuthRequired:
 		return "Sign in in Terminal", func() {
 			id := v.failureBackend
@@ -367,12 +367,12 @@ func (p *panel) failureRecovery(v *documentView, d workspace.DocumentInfo, busy 
 	}
 }
 
-func (p *panel) openGenUISettings() {
+func (p *panel) openGenUISettings(keyboard bool) {
 	if p.openSettings != nil {
-		p.openSettings("genui")
+		p.openSettings("genui", keyboard)
 		return
 	}
-	p.win.OpenSettings("genui")
+	p.win.OpenSettings("genui", keyboard)
 }
 
 func (p *panel) retryGeneration(v *documentView) {
@@ -712,7 +712,7 @@ func (p *panel) drawOptions(c *ui.Context, v *documentView, d workspace.Document
 		})
 		if optionMenuRow(c, "Configure…", "Configure GenUI", portrait.IconSlidersHorizontal, false).Clicked() {
 			v.options = false
-			p.openGenUISettings()
+			p.openGenUISettings(c.KeyboardInput())
 		}
 	})
 }

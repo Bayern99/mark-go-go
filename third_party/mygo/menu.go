@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"weak"
 
 	"github.com/egoist/mygo/internal/platform"
@@ -675,8 +676,12 @@ func (it *MenuItem) snapshotLocked() *platform.MenuItem {
 	return p
 }
 
+var menuActivationKeyboard atomic.Bool
+
+func MenuActivationByKeyboard() bool { return menuActivationKeyboard.Load() }
+
 // menuItemClicked runs on the main thread when the backend reports a click.
-func menuItemClicked(uid int, win *Window) {
+func menuItemClicked(uid int, win *Window, keyboard bool) {
 	it := lookupMenuItem(uid)
 	if it == nil {
 		return
@@ -687,6 +692,8 @@ func menuItemClicked(uid int, win *Window) {
 	case MenuItemRadio:
 		it.SetChecked(true)
 	}
+	previous := menuActivationKeyboard.Swap(keyboard)
+	defer menuActivationKeyboard.Store(previous)
 	performRole(it.Role, win)
 	if it.Click != nil {
 		// The context menu of a web view's page is its window's.

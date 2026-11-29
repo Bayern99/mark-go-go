@@ -22,7 +22,7 @@ type DecisionSpec struct {
 	SaveLabel, DiscardLabel, CancelLabel string
 	Return                               *ui.Handle
 	OnSave, OnDiscard, OnCancel          func()
-	HideDiscard                          bool
+	HideDiscard, Keyboard                bool
 }
 
 // Decision presents an application-drawn modal decision without writing or
@@ -48,7 +48,7 @@ func Decision(c *ui.Context, open *bool, spec DecisionSpec) ui.Element {
 	}
 	var panel ui.Element
 	owner.Children(func() {
-		panel = DialogShell(c, "decision dialog", open, DialogSpec{Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true}, func() {
+		panel = DialogShell(c, "decision dialog", open, DialogSpec{Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: spec.Keyboard}, func() {
 			hasSelection := len(spec.Documents) > 0 && spec.Selected != nil
 			checkedCount, uncheckedCount := 0, 0
 			if hasSelection {
@@ -163,6 +163,7 @@ type PromptSpec struct {
 	Validate                  func(string) string
 	Return                    *ui.Handle
 	OnSubmit                  func()
+	Keyboard                  bool
 }
 
 // Prompt shows a field with inline validation. SelectTo is a rune offset used
@@ -197,7 +198,7 @@ func Prompt(c *ui.Context, open *bool, spec PromptSpec) ui.Element {
 	}
 	var panel ui.Element
 	owner.Children(func() {
-		panel = DialogShell(c, "prompt dialog", open, DialogSpec{Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleDialog, Glass: true}, func() {
+		panel = DialogShell(c, "prompt dialog", open, DialogSpec{Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleDialog, Glass: true, Keyboard: spec.Keyboard}, func() {
 			Type.Title.Apply(ui.Text(c, spec.Title)).FontWeight(600).TextColor(Colors.Ink).Wrap().AccessHidden(true)
 			problem := ""
 			if spec.Validate != nil {

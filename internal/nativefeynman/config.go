@@ -367,7 +367,7 @@ func (p *panel) configPicker(c *ui.Context, picker researchPicker) {
 			if manage.Clicked() {
 				*open = false
 				state.query, state.provider = "", ""
-				p.openSettings("models")
+				p.openSettings("models", c.KeyboardInput())
 			}
 		}
 	})

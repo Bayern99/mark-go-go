@@ -417,6 +417,10 @@ func (b *Backend) UpdateMenuItem(it *platform.MenuItem) {
 
 // menuCommand runs the item behind a command id.
 func (b *Backend) menuCommand(cmd uint16, w *window) {
+	b.menuCommandWithInput(cmd, w, false)
+}
+
+func (b *Backend) menuCommandWithInput(cmd uint16, w *window, keyboard bool) {
 	e := b.menus.entries[cmd]
 	if e == nil {
 		return
@@ -430,9 +434,9 @@ func (b *Backend) menuCommand(cmd uint16, w *window) {
 		return
 	}
 	if w != nil {
-		w.h.MenuItemClicked(e.uid)
+		platform.DispatchMenuActivation(w.h, e.uid, keyboard)
 	} else {
-		b.h.MenuItemClicked(e.uid)
+		platform.DispatchMenuActivation(b.h, e.uid, keyboard)
 	}
 }
 

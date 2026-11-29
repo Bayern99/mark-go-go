@@ -17,6 +17,7 @@ type checkpointState struct {
 	original                             string
 	diff                                 []review.DiffHunk
 	confirmOpen                          bool
+	confirmKeys                          portrait.KeyTrigger
 	restoreReturn                        ui.Handle
 }
 
@@ -72,6 +73,9 @@ func (p *panel) drawCheckpoints(c *ui.Context) {
 			}
 			if portrait.AccentButton(c, "Restore shown version", "Restore shown version").AlignSelf(ui.Start).Disabled(s.busy || !valid || active.ReadOnly || s.base.text == s.original).Bind(&s.restoreReturn).Clicked() {
 				s.confirmOpen = true
+				if c.KeyboardInput() {
+					s.confirmKeys.Flip()
+				}
 			}
 		}
 		if s.errorText != "" {
@@ -82,7 +86,7 @@ func (p *panel) drawCheckpoints(c *ui.Context) {
 		}
 	})
 	portrait.Confirm(c, &s.confirmOpen, portrait.ConfirmSpec{
-		Title: "Restore checkpoint?", Body: "Replace the current document text with the shown version?", ConfirmLabel: "Restore shown version", Return: &s.restoreReturn,
+		Title: "Restore checkpoint?", Keyboard: s.confirmKeys.Live(c), Body: "Replace the current document text with the shown version?", ConfirmLabel: "Restore shown version", Return: &s.restoreReturn,
 		OnConfirm: func() {
 			err := s.base.apply(p.win, s.original)
 			if err == nil {

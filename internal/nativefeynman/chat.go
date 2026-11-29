@@ -391,7 +391,7 @@ func (p *panel) composer(c *ui.Context) {
 					if key.Mods != 0 {
 						return false
 					}
-					if s.actionsOpen && p.actionsFromSlash {
+					if s.actionsOpen && p.actionsOrigin == actionsFromSlash {
 						commands := p.filteredCommands(p.commandQuery)
 						switch key.Key {
 						case ui.KeyDown, ui.KeyUp:
@@ -431,28 +431,23 @@ func (p *panel) composer(c *ui.Context) {
 			}
 			if draftEditor.Changed() {
 				if !strings.HasPrefix(s.draft, "/") {
-					if p.actionsFromSlash {
+					if p.actionsOrigin == actionsFromSlash {
 						p.commandQuery = ""
 					}
-					p.actionsDismissed = false
-					p.actionsFromSlash = false
-					s.actionsOpen = false
-				} else if p.actionsFromSlash && !strings.Contains(strings.TrimPrefix(s.draft, "/"), "/") {
+					p.closeActions()
+				} else if p.actionsOrigin == actionsFromSlash && !strings.Contains(strings.TrimPrefix(s.draft, "/"), "/") {
 					p.commandQuery = strings.TrimSpace(strings.TrimPrefix(s.draft, "/"))
 					p.commandSelection.Reset()
 					s.actionsOpen = true
-				} else if !p.actionsDismissed && p.slashCommandMatches(s.draft) {
+				} else if p.actionsOrigin != actionsSuppressed && p.slashCommandMatches(s.draft) {
 					p.commandQuery = strings.TrimSpace(strings.TrimPrefix(s.draft, "/"))
 					p.commandSelection.Reset()
-					p.actionsFromSlash = true
-					p.actionsFromButton = false
-					s.actionsOpen = true
-				} else if p.actionsFromSlash || strings.Contains(strings.TrimPrefix(s.draft, "/"), "/") {
-					if p.actionsFromSlash {
+					p.openActions(actionsFromSlash)
+				} else if p.actionsOrigin == actionsFromSlash || strings.Contains(strings.TrimPrefix(s.draft, "/"), "/") {
+					if p.actionsOrigin == actionsFromSlash {
 						p.commandQuery = ""
 					}
-					p.actionsFromSlash = false
-					s.actionsOpen = false
+					p.closeActions()
 				}
 			}
 			ui.Row(c).Wrap().Gap(4).AlignItems(ui.Center).Children(func() {
@@ -465,9 +460,11 @@ func (p *panel) composer(c *ui.Context) {
 				if actionsBtn.Clicked() {
 					s.actionsOpen = !s.actionsOpen
 					p.commandSelection.Reset()
-					p.actionsDismissed = false
-					p.actionsFromSlash = false
-					p.actionsFromButton = s.actionsOpen
+					if s.actionsOpen {
+						p.openActions(actionsFromButton)
+					} else {
+						p.closeActions()
+					}
 					p.actionsFocusFilter = s.actionsOpen
 				}
 				actionsPopover := portrait.PopoverWithSpec(c, actionsBtn, &s.actionsOpen, portrait.PopoverSpec{Width: portrait.Form.SelectMax, Title: "Research actions", Placement: ui.AnchorTopStart}, func() {
@@ -477,14 +474,17 @@ func (p *panel) composer(c *ui.Context) {
 				if actionsPopover.Dismissed() {
 					p.actionsFocusFilter = false
 					escaped := !actionsPopover.PressedInside() && !actionsPopover.PressedOutside()
-					if p.actionsFromButton {
-						p.actionsFromButton = false
+					if p.actionsOrigin == actionsFromButton {
+						p.closeActions()
 						if escaped {
 							actionsBtn.Focus()
 						}
 					} else {
-						p.actionsDismissed = true
-						p.actionsFromSlash = false
+						if strings.HasPrefix(s.draft, "/") {
+							p.suppressActions()
+						} else {
+							p.closeActions()
+						}
 						if escaped {
 							draftEditor.Focus()
 						}
@@ -613,7 +613,7 @@ func (p *panel) commandList(c *ui.Context) {
 	if filterInputEditor.Changed() {
 		query = p.commandQuery
 		p.commandSelection.Reset()
-		p.actionsFromSlash = false
+		p.filterActions()
 	}
 	commands := p.filteredCommands(query)
 	if p.commandSelection.Shortcuts(filterInputEditor, len(commands)) {
@@ -665,9 +665,7 @@ func (p *panel) chooseResearchCommand(command feynman.ResearchCommand) {
 	p.state.actionsOpen = false
 	p.commandQuery = ""
 	p.commandSelection.Reset()
-	p.actionsDismissed = false
-	p.actionsFromSlash = false
-	p.actionsFromButton = false
+	p.closeActions()
 }
 
 func (p *panel) matchingCommand(query string) *feynman.ResearchCommand {

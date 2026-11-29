@@ -279,7 +279,7 @@ func TestSlashPopoverStaysAboveComposerAndRemembersEscape(t *testing.T) {
 	}
 	app.Key(0, ui.KeyEscape)
 	app.Frame()
-	if p.state.actionsOpen || !p.actionsDismissed {
+	if p.state.actionsOpen || p.actionsOrigin != actionsSuppressed {
 		t.Fatal("Escape did not dismiss and remember the slash popover")
 	}
 	app.Type("iew")
@@ -291,7 +291,7 @@ func TestSlashPopoverStaysAboveComposerAndRemembersEscape(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Frame()
-	if !p.state.actionsOpen || p.actionsDismissed {
+	if !p.state.actionsOpen || p.actionsOrigin == actionsSuppressed {
 		t.Fatal("manual Actions click did not reopen the dismissed popover")
 	}
 	if err := app.Click("Filter research actions"); err != nil {

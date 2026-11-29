@@ -184,7 +184,19 @@ func TestREADMEsSendModelChoiceToTheGenUISettingsPage(t *testing.T) {
 		if strings.Contains(text, "**Generation**") {
 			t.Errorf("%s still sends model choice to the removed Generation group", name)
 		}
-		if !strings.Contains(text, "Settings / Plugins / GenUI") {
+		if !strings.Contains(text, "**Generate**") {
+			t.Errorf("%s does not name the Generate button", name)
+		}
+		if !strings.Contains(text, "docs/genui/backends") {
+			t.Errorf("%s does not point to the GenUI backends page", name)
+		}
+	}
+	for _, name := range []string{"docs/genui/backends.md", "docs/genui/backends.en.md"} {
+		body, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(body), "Settings / Plugins / GenUI") {
 			t.Errorf("%s does not name Settings / Plugins / GenUI", name)
 		}
 	}

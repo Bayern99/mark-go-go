@@ -11,7 +11,7 @@ import (
 
 func TestAcceptanceDocumentationLinks(t *testing.T) {
 	link := regexp.MustCompile(`\[[^\]\n]+\]\(([^\s)]+)\)`)
-	docs := []string{"ARCHITECTURE.md", "DESIGN.md"}
+	docs := []string{"ARCHITECTURE.md", "DESIGN.md", "README.md", "README.en.md"}
 	err := filepath.WalkDir("docs", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err

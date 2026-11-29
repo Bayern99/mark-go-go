@@ -3,9 +3,9 @@ name: CI
 on:
   pull_request:
     # Documentation-only pull requests start no runner. No job here is a
-    # required check: a path-filtered required check would stay pending and
-    # block the merge. Require a check only after moving this filter into the
-    # jobs, so a skipped job still reports success.
+    # required check: a path-filtered required workflow stays pending and
+    # blocks the merge. Require a check only after moving this filter into
+    # the jobs, so a skipped job still reports success.
     paths:
       - '**'
       - '!README*.md'
@@ -41,6 +41,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: true
           cache-dependency-path: go.sum
       - name: Check formatting
         run: |
@@ -54,32 +55,34 @@ jobs:
         run: GOOS=windows GOARCH=amd64 go build ./...
 
   race:
-    name: Race tests (${{ matrix.suite }}${{ matrix.shards && format(' {0}/{1}', matrix.shard, matrix.shards) || '' }})
+    name: Race tests (${{ matrix.label }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # Each long package gets a machine of its own; remaining runs every
-        # package not named here, so keep its exclusions in step with the list.
         include:
-          - { suite: nativegenui, packages: ./internal/nativegenui }
-          - { suite: portrait, packages: ./internal/portrait }
-          - { suite: feynman, packages: ./internal/agent/feynman ./internal/nativefeynman }
-          - { suite: nativeeditor, packages: ./internal/nativeeditor }
-          - suite: remaining
+          - { label: nativegenui, packages: ./internal/nativegenui }
+          - { label: portrait, packages: ./internal/portrait }
+          - { label: feynman, packages: ./internal/agent/feynman ./internal/nativefeynman }
+          - { label: nativeeditor, packages: ./internal/nativeeditor }
+          - label: remaining
             exclude: internal/nativeui internal/nativegenui internal/portrait internal/agent/feynman internal/nativefeynman internal/nativeeditor
-          # nativeui is the longest package by far; its tests split across
-          # machines round-robin, so each shard gets a share of the slow ones.
-          - { suite: nativeui, shard: 1, shards: 4 }
-          - { suite: nativeui, shard: 2, shards: 4 }
-          - { suite: nativeui, shard: 3, shards: 4 }
-          - { suite: nativeui, shard: 4, shards: 4 }
+          # Contrast rasterizes every Space × Light/Dark; it dominated one
+          # round-robin shard. Run Light and Dark on their own machines, and
+          # compile the nativeui race binary once per job.
+          - { label: nativeui contrast Light, suite: nativeui, run: 'TestSettingsContrastOnPaintedSurfaces/.*/Light$' }
+          - { label: nativeui contrast Dark, suite: nativeui, run: 'TestSettingsContrastOnPaintedSurfaces/.*/Dark$' }
+          - { label: nativeui 1/4, suite: nativeui, shard: 1, shards: 4, skip: TestSettingsContrastOnPaintedSurfaces }
+          - { label: nativeui 2/4, suite: nativeui, shard: 2, shards: 4, skip: TestSettingsContrastOnPaintedSurfaces }
+          - { label: nativeui 3/4, suite: nativeui, shard: 3, shards: 4, skip: TestSettingsContrastOnPaintedSurfaces }
+          - { label: nativeui 4/4, suite: nativeui, shard: 4, shards: 4, skip: TestSettingsContrastOnPaintedSurfaces }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: true
           cache-dependency-path: go.sum
       - name: Run race tests
         shell: bash
@@ -87,22 +90,35 @@ jobs:
           SUITE: ${{ matrix.suite }}
           PACKAGES: ${{ matrix.packages }}
           EXCLUDE: ${{ matrix.exclude }}
+          RUN: ${{ matrix.run }}
+          SKIP: ${{ matrix.skip }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ matrix.shards }}
         run: |
-          if [[ -n "$EXCLUDE" ]]; then
+          set -euo pipefail
+          if [[ -n "${EXCLUDE:-}" ]]; then
             module="$(go list -m)"
             excluded=()
             for pkg in $EXCLUDE; do excluded+=(-e "$module/$pkg"); done
             mapfile -t packages < <(go list ./... | grep -Fxv "${excluded[@]}")
-            go test -race "${packages[@]}"
-          elif [[ -n "$PACKAGES" ]]; then
-            # shellcheck disable=SC2086 # PACKAGES is a space-separated list.
-            go test -race $PACKAGES
-          else
-            # Listing with -race builds the same test binary the run reuses.
-            mine="$(go test -race -list '.*' "./internal/$SUITE" | grep -E '^(Test|Example|Fuzz)' |
-              awk -v n="$SHARDS" -v k="$SHARD" '(NR - 1) % n == k - 1' | paste -sd '|' -)"
-            echo "shard $SHARD/$SHARDS runs $(tr '|' '\n' <<< "$mine" | wc -l) tests"
-            go test -race -run "^($mine)\$" "./internal/$SUITE"
+            go test -race -count=1 "${packages[@]}"
+            exit 0
           fi
+          if [[ -n "${PACKAGES:-}" ]]; then
+            # shellcheck disable=SC2086 # PACKAGES is a space-separated list.
+            go test -race -count=1 $PACKAGES
+            exit 0
+          fi
+          cd "./internal/$SUITE"
+          go test -race -c -o .pkg.test .
+          if [[ -n "${RUN:-}" ]]; then
+            ./.pkg.test -test.run "$RUN" -test.count=1 -test.timeout=14m
+            exit 0
+          fi
+          list="$(./.pkg.test -test.list . | grep -E '^(Test|Example|Fuzz)')"
+          if [[ -n "${SKIP:-}" ]]; then
+            list="$(printf '%s\n' "$list" | grep -v "^${SKIP}$")"
+          fi
+          mine="$(printf '%s\n' "$list" | awk -v n="$SHARDS" -v k="$SHARD" '(NR - 1) % n == k - 1')"
+          echo "shard $SHARD/$SHARDS runs $(printf '%s\n' "$mine" | grep -c . || true) tests"
+          ./.pkg.test -test.run "^($(printf '%s\n' "$mine" | paste -sd '|' -))\$" -test.count=1 -test.timeout=14m

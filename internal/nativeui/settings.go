@@ -110,7 +110,8 @@ func settingsPageByID(pages []SettingsPage, id string) SettingsPage {
 
 func (s *Shell) settingsSearch(c *ui.Context) portrait.Field {
 	field := portrait.SearchField(c, &s.settingsQuery, portrait.SearchSpec{Label: "Search settings", Placeholder: "Search", Shortcut: []string{"/"}, Size: portrait.Sizes.Regular, SingleFocusRing: true})
-	field.Input().Bind(&s.settingsSearchFocus)
+	field.Frame().Role(ui.RoleGroup).Label("Settings search field")
+	field.Input().TextColor(portrait.Colors.Ink).PlaceholderColor(portrait.Colors.Ink2).Bind(&s.settingsSearchFocus)
 	if s.settingsFocus {
 		field.Input().Focus()
 		s.settingsFocus = false

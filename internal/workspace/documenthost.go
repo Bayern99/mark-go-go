@@ -502,6 +502,12 @@ func (h *Service) DocumentFocused(doc *mygo.Document[string]) {
 	}
 }
 
+func (h *Service) DocumentOpened(doc *mygo.Document[string]) {
+	if s, err := h.docSession(doc.ID()); err == nil {
+		h.presentDocument(s)
+	}
+}
+
 func (h *Service) dropSession(s *docSession) {
 	if s == nil {
 		return

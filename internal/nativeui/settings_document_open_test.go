@@ -1,0 +1,343 @@
+package nativeui
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Bayern99/mark-go-go/internal/ipc"
+	"github.com/Bayern99/mark-go-go/internal/mcp"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/review"
+	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestDroppingADocumentReplacesSettings(t *testing.T) {
+	if !feedbackApp(t) {
+		return
+	}
+	_, _, w, app := settingsOpenWorkspace(t)
+	path := feedbackFile(t, w.snapshot.Root, "Dropped.md", "# Dropped document\n")
+	mygo.RunOnMain(func() { app.DropFiles(640, 300, filepath.Join(filepath.Dir(path), "Missing.md")) })
+	waitForFeedback(t, func() bool { return w.failure != "" })
+	assertSettingsStayOpen(t, app)
+	mygo.RunOnMain(func() {
+		if !app.DropFiles(640, 300, path) {
+			t.Error("Settings window rejected the file drop")
+		}
+	})
+	assertSettingsPresentedDocument(t, w, app, "Dropped.md")
+}
+
+func settingsOpenWorkspace(t *testing.T) (*workspace.Service, *mygo.Documents[string], *Window, *ui.Tester) {
+	t.Helper()
+	host := workspace.NewService()
+	host.SetAutosave(mygo.AutosaveOff)
+	docs := mygo.NewDocuments(mygo.DocumentsOptions[string]{
+		Types: []mygo.DocumentType{{Name: "Markdown", Extensions: []string{"md"}}},
+		Read: func(r io.Reader) (string, error) {
+			b, err := io.ReadAll(r)
+			return string(b), err
+		},
+		Write:    func(w io.Writer, text string) error { _, err := io.WriteString(w, text); return err },
+		Equal:    func(a, b string) bool { return a == b },
+		Autosave: mygo.AutosaveOff, NoUntitled: true,
+		Window: host.OpenWindow, DocumentFocused: host.DocumentFocused, DocumentOpened: host.DocumentOpened,
+	})
+	host.SetDocuments(docs)
+	host.CreateWindow = func(opts mygo.WindowOptions) *mygo.Window {
+		opts.Hidden = true
+		return NewWindow(host, opts)
+	}
+	path := feedbackFile(t, t.TempDir(), "Original.md", "# Original document\n")
+	d, err := docs.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		mygo.RunOnMain(func() {
+			for _, win := range append([]*mygo.Window(nil), windowOrder...) {
+				win.Destroy()
+			}
+		})
+		host.WaitForSessionWrites(time.Second)
+		host.CloseAgentCache()
+	})
+	var w *Window
+	var app *ui.Tester
+	mygo.RunOnMain(func() {
+		w = WindowFor(d.Window())
+		w.refresh()
+		app = ui.NewTester(w.View, 1280, 820)
+		app.Frame()
+		w.OpenSettings("general", false)
+		app.Frame()
+		if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); !ok {
+			t.Error("Settings did not open")
+		}
+	})
+	return host, docs, w, app
+}
+
+func assertSettingsPresentedDocument(t *testing.T, w *Window, app *ui.Tester, name string) {
+	t.Helper()
+	waitForFeedback(t, func() bool { return w.Active().Name == name && !w.shell.settingsOpen })
+	mygo.RunOnMain(func() {
+		app.Frame()
+		if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); ok {
+			t.Errorf("%s opened behind Settings", name)
+		}
+		if _, ok := app.AccessByRole(ui.RoleMain, "Document"); !ok {
+			t.Errorf("%s is not visible on the first frame", name)
+		}
+	})
+}
+
+func TestOpeningDocumentsThroughMyGoReplacesSettings(t *testing.T) {
+	if !feedbackApp(t) {
+		return
+	}
+	_, docs, w, app := settingsOpenWorkspace(t)
+	path := feedbackFile(t, w.snapshot.Root, "Finder.md", "# From Finder\n")
+	if _, err := docs.Open(path); err != nil {
+		t.Fatal(err)
+	}
+	assertSettingsPresentedDocument(t, w, app, "Finder.md")
+	for _, step := range []struct {
+		name string
+		open func()
+	}{
+		{"Finder.md", func() {
+			if _, err := docs.Open(path); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"Untitled", func() { docs.New() }},
+	} {
+		reopenSettings(w, app)
+		step.open()
+		assertSettingsPresentedDocument(t, w, app, step.name)
+	}
+	reopenSettings(w, app)
+	var activeID string
+	mygo.RunOnMain(func() { activeID = w.snapshot.ActiveID })
+	copied, err := w.host.Duplicate(w.ctx, activeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSettingsPresentedDocument(t, w, app, copied.Name)
+}
+
+func TestMenuOpenAndOpenRecentReplaceSettings(t *testing.T) {
+	if !feedbackApp(t) {
+		return
+	}
+	host, _, w, app := settingsOpenWorkspace(t)
+	root := w.snapshot.Root
+	path := feedbackFile(t, root, "Picked.md", "# Picked document\n")
+	host.OpenFilePanel = func(mygo.OpenDialogOptions) ([]string, error) { return []string{path}, nil }
+	w.OpenFiles(true)
+	assertSettingsPresentedDocument(t, w, app, "Picked.md")
+	reopenSettings(w, app)
+	w.OpenRecentDocument(filepath.Join(root, "Original.md"), false)
+	assertSettingsPresentedDocument(t, w, app, "Original.md")
+}
+
+func TestCanceledOrFailedOpenKeepsSettings(t *testing.T) {
+	if !feedbackApp(t) {
+		return
+	}
+	host, _, w, app := settingsOpenWorkspace(t)
+	missing := filepath.Join(w.snapshot.Root, "Missing.md")
+	for _, entry := range []struct {
+		name   string
+		invoke func()
+	}{
+		{"menu Open", func() { w.OpenFiles(true) }},
+		{"command bar Open", func() { runSettingsCommand(app, "open file") }},
+	} {
+		t.Run(entry.name, func(t *testing.T) {
+			picked := make(chan struct{})
+			host.OpenFilePanel = func(mygo.OpenDialogOptions) ([]string, error) {
+				close(picked)
+				return nil, mygo.ErrCanceled
+			}
+			entry.invoke()
+			select {
+			case <-picked:
+			case <-time.After(5 * time.Second):
+				t.Fatal("open panel was not requested")
+			}
+			assertSettingsStayOpen(t, app)
+
+			host.OpenFilePanel = func(mygo.OpenDialogOptions) ([]string, error) { return []string{missing}, nil }
+			entry.invoke()
+			dismissSettingsOpenAlert(t, w, app, "Could not open document")
+		})
+	}
+	w.OpenRecentDocument(missing, false)
+	dismissSettingsOpenAlert(t, w, app, "Could not open recent document")
+}
+
+func dismissSettingsOpenAlert(t *testing.T, w *Window, app *ui.Tester, title string) {
+	t.Helper()
+	if got := awaitDialog(t, w).title; got != title {
+		t.Fatalf("failure alert = %q, want %q", got, title)
+	}
+	mygo.RunOnMain(func() {
+		app.Frame()
+		app.Advance(portrait.Motion.Enter)
+		if err := app.Click("Dismiss alert"); err != nil {
+			t.Error(err)
+		}
+	})
+	waitForFeedback(t, func() bool { return w.dialog == nil })
+	assertSettingsStayOpen(t, app)
+}
+
+func TestCommandBarAndControlTabPresentDocumentsFromSettings(t *testing.T) {
+	if !feedbackApp(t) {
+		return
+	}
+	host, _, w, app := settingsOpenWorkspace(t)
+	mygo.RunOnMain(func() {
+		app.Key(ui.Cmd, ui.KeyK)
+		if _, ok := app.AccessByRole(ui.RoleDialog, "Command Bar"); !ok {
+			t.Error("the command bar did not open over Settings")
+		}
+		app.Key(0, ui.KeyEscape)
+	})
+	assertSettingsStayOpen(t, app)
+
+	runSettingsCommand(app, "Original.md")
+	assertSettingsPresentedDocument(t, w, app, "Original.md")
+
+	reopenSettings(w, app)
+	runSettingsCommand(app, "Original document")
+	assertSettingsPresentedDocument(t, w, app, "Original.md")
+
+	reopenSettings(w, app)
+	runSettingsCommand(app, "new document")
+	assertSettingsPresentedDocument(t, w, app, "Untitled")
+
+	reopenSettings(w, app)
+	mygo.RunOnMain(func() { app.Key(ui.Ctrl, ui.KeyTab) })
+	assertSettingsPresentedDocument(t, w, app, "Original.md")
+
+	reopenSettings(w, app)
+	path := feedbackFile(t, w.snapshot.Root, "FromPicker.md", "# From picker\n")
+	host.OpenFilePanel = func(mygo.OpenDialogOptions) ([]string, error) { return []string{path}, nil }
+	runSettingsCommand(app, "open file")
+	assertSettingsPresentedDocument(t, w, app, "FromPicker.md")
+
+	reopenSettings(w, app)
+	path = feedbackFile(t, w.snapshot.Root, "UniqueSearchResult.md", "# From workspace search\n")
+	const query = "UniqueSearchResult.md"
+	mygo.RunOnMain(func() {
+		app.Key(ui.Cmd, ui.KeyK)
+		app.Type(query)
+	})
+	waitForFeedback(t, func() bool {
+		app.Frame()
+		_, ok := app.AccessByRole(ui.RoleOption, query)
+		return ok
+	})
+	mygo.RunOnMain(func() { app.Key(0, ui.KeyEnter) })
+	assertSettingsPresentedDocument(t, w, app, filepath.Base(path))
+}
+
+func TestWorkspaceSwitchOnlyReplacesSettingsWhenItShowsADocument(t *testing.T) {
+	if !feedbackApp(t) {
+		return
+	}
+	host, _, w, app := settingsOpenWorkspace(t)
+	before, err := host.Snapshot(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := t.TempDir()
+	if err := host.OpenWorkspace(w.ctx, empty); err != nil {
+		t.Fatal(err)
+	}
+	waitForFeedback(t, func() bool { return w.snapshot.Root != before.Root && w.snapshot.ActiveID == "" })
+	assertSettingsStayOpen(t, app)
+
+	runSettingsCommand(app, "Switch to "+before.Name)
+	assertSettingsPresentedDocument(t, w, app, "Original.md")
+
+	reopenSettings(w, app)
+	if err := host.OpenWorkspace(w.ctx, empty); err != nil {
+		t.Fatal(err)
+	}
+	waitForFeedback(t, func() bool { return w.snapshot.ActiveID == "" })
+	assertSettingsStayOpen(t, app)
+	if err := host.OpenWorkspace(w.ctx, before.Root); err != nil {
+		t.Fatal(err)
+	}
+	assertSettingsPresentedDocument(t, w, app, "Original.md")
+}
+
+func TestExternalOpenAndCreateWithOpenReplaceSettings(t *testing.T) {
+	if !feedbackApp(t) {
+		return
+	}
+	dir, err := os.MkdirTemp("/tmp", "mgg-settings-ipc-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	mygo.App.SetPath(mygo.PathUserData, dir)
+	host, _, w, app := settingsOpenWorkspace(t)
+	server := mcp.NewExternalServer(mcp.Dependencies{Workspace: host, Review: review.NewService()})
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = server.Close() })
+	client := ipc.Client{SocketPath: server.SocketPath(), CWD: w.snapshot.Root, Name: "markgogo-cli", Timeout: 5 * time.Second}
+	call := func(name string, args map[string]any) {
+		t.Helper()
+		if _, err := client.ToolCall(name, args); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	call("create_document", map[string]any{"path": "Existing.md", "content": "# Created", "open": false})
+	assertSettingsStayOpen(t, app)
+	call("open_document", map[string]any{"path": "Existing.md"})
+	assertSettingsPresentedDocument(t, w, app, "Existing.md")
+	reopenSettings(w, app)
+	call("open_document", map[string]any{"path": "Existing.md"})
+	assertSettingsPresentedDocument(t, w, app, "Existing.md")
+	reopenSettings(w, app)
+	call("create_document", map[string]any{"path": "CreatedAndOpened.md", "content": "# Created and opened", "open": true})
+	assertSettingsPresentedDocument(t, w, app, "CreatedAndOpened.md")
+}
+
+func runSettingsCommand(app *ui.Tester, query string) {
+	mygo.RunOnMain(func() {
+		app.Key(ui.Cmd, ui.KeyK)
+		app.Type(query)
+		app.Key(0, ui.KeyEnter)
+	})
+}
+
+func reopenSettings(w *Window, app *ui.Tester) {
+	mygo.RunOnMain(func() {
+		w.OpenSettings("general", false)
+		app.Frame()
+	})
+}
+
+func assertSettingsStayOpen(t *testing.T, app *ui.Tester) {
+	t.Helper()
+	mygo.RunOnMain(func() {
+		app.Frame()
+		if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); !ok {
+			t.Error("Settings closed without presenting a document")
+		}
+	})
+}

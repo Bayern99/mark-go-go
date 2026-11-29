@@ -232,6 +232,15 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 			}
 		})
 		workspace.DocumentReloaded.Listen(w.win, w.reload)
+		workspace.DocumentPresented.Listen(w.win, func(id string) {
+			if !w.shell.settingsOpen {
+				return
+			}
+			w.refresh()
+			if w.snapshot.ActiveID == id && w.Source() != nil {
+				w.presentDocument()
+			}
+		})
 		w.listenForCommands()
 		w.win.OnFocus(func() {
 			w.menuKnown = false
@@ -521,6 +530,16 @@ func (w *Window) applyReveal() {
 	if r != nil && r.ID == w.snapshot.ActiveID && w.Source() != nil {
 		w.pendingReveal = nil
 		w.Reveal(r.Offset)
+	}
+}
+
+func (w *Window) presentDocument() {
+	if w.shell.settingsOpen {
+		w.shell.closeSettings()
+		w.shell.settingsReturnFocus = nil
+		w.shell.clearSceneryFade()
+		w.shell.sceneryReady = false
+		w.focusSource = true
 	}
 }
 

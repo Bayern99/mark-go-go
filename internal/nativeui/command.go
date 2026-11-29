@@ -27,7 +27,6 @@ type commandItem struct {
 	title, detail, keywords string
 	keys                    []string
 	run                     func()
-	opensDocument           bool
 }
 
 const commandSearchLimit = 24
@@ -99,15 +98,6 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		}
 	}
 
-	addDocument := func(item commandItem) {
-		item.opensDocument = true
-		add(item)
-	}
-	documentHit := func(item commandItem) {
-		item.opensDocument = true
-		items = append(items, item)
-	}
-
 	labels := tabLabels(w.Documents)
 	docs := slices.Clone(w.Documents)
 	rank := func(id string) int {
@@ -128,7 +118,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		if status := stateLabel(d.Edited, d.Conflict, d.Deleted, d.ReadOnly, d.Generating); status != "" {
 			detail += " · " + status
 		}
-		addDocument(commandItem{icon: portrait.IconFileText, title: labels[d.ID], detail: detail, run: func() {
+		add(commandItem{icon: portrait.IconFileText, title: labels[d.ID], detail: detail, run: func() {
 			if a.Activate != nil {
 				a.Activate(d.ID)
 			}
@@ -137,7 +127,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 
 	if needle != "" {
 		for _, section := range m.Sections {
-			addDocument(commandItem{icon: portrait.IconHash, title: section.Heading, detail: "Heading in " + doc.Name, run: func() {
+			add(commandItem{icon: portrait.IconHash, title: section.Heading, detail: "Heading in " + doc.Name, run: func() {
 				if a.Reveal != nil {
 					a.Reveal(section.Start)
 				}
@@ -155,14 +145,14 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 					if rel, err := filepath.Rel(w.Root, filepath.Dir(hit.Path)); err == nil && rel != "." {
 						folder = filepath.ToSlash(rel)
 					}
-					documentHit(commandItem{icon: portrait.IconFileText, title: hit.Name, detail: folder, run: func() { a.OpenPath(hit.Path, -1) }})
+					items = append(items, commandItem{icon: portrait.IconFileText, title: hit.Name, detail: folder, run: func() { a.OpenPath(hit.Path, -1) }})
 					found++
 				}
 				for _, heading := range hit.Headings {
 					if hit.DocumentID == s.activeID && hit.DocumentID != "" {
 						continue
 					}
-					documentHit(commandItem{icon: portrait.IconHash, title: heading.Text, detail: "Heading in " + hit.Name, run: func() { a.OpenPath(hit.Path, heading.Offset) }})
+					items = append(items, commandItem{icon: portrait.IconHash, title: heading.Text, detail: "Heading in " + hit.Name, run: func() { a.OpenPath(hit.Path, heading.Offset) }})
 					found++
 				}
 			}
@@ -170,13 +160,13 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 	}
 
 	if a.NewDocument != nil {
-		addDocument(commandItem{icon: portrait.IconPlus, title: "New Document", detail: "Start an untitled document", run: a.NewDocument})
+		add(commandItem{icon: portrait.IconPlus, title: "New Document", detail: "Start an untitled document", run: a.NewDocument})
 	}
 	if a.OpenFiles != nil {
-		addDocument(commandItem{icon: portrait.IconFileText, title: "Open…", detail: "Open Markdown files", keywords: "open file document", keys: shortcutKeys(ui.Cmd, "O"), run: a.OpenFiles})
+		add(commandItem{icon: portrait.IconFileText, title: "Open…", detail: "Open Markdown files", keywords: "open file document", keys: shortcutKeys(ui.Cmd, "O"), run: a.OpenFiles})
 	}
 	if a.OpenFolder != nil {
-		addDocument(commandItem{icon: portrait.IconFolderPlus, title: "Open Folder…", detail: "Add a workspace to this window", keywords: "open folder workspace", keys: shortcutKeys(ui.Cmd|ui.Shift, "O"), run: a.OpenFolder})
+		add(commandItem{icon: portrait.IconFolderPlus, title: "Open Folder…", detail: "Add a workspace to this window", keywords: "open folder workspace", keys: shortcutKeys(ui.Cmd|ui.Shift, "O"), run: a.OpenFolder})
 	}
 	if doc.ID != "" {
 		if a.Save != nil {
@@ -281,7 +271,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 	if a.ActivateWorkspace != nil {
 		for _, root := range w.Workspaces {
 			if root.Root != w.Root {
-				addDocument(commandItem{icon: portrait.IconFolderOpen, title: "Switch to " + root.Name, detail: "Workspace", run: func() { a.ActivateWorkspace(root.ID) }})
+				add(commandItem{icon: portrait.IconFolderOpen, title: "Switch to " + root.Name, detail: "Workspace", run: func() { a.ActivateWorkspace(root.ID) }})
 			}
 		}
 	}
@@ -302,7 +292,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		}
 		if a.OpenRecent != nil {
 			for _, recent := range m.Recents {
-				addDocument(commandItem{icon: portrait.IconFolder, title: "Open " + recent.Name, detail: recent.Root, run: func() { a.OpenRecent(recent.Root) }})
+				add(commandItem{icon: portrait.IconFolder, title: "Open " + recent.Name, detail: recent.Root, run: func() { a.OpenRecent(recent.Root) }})
 			}
 		}
 		if a.SetAppearance != nil {
@@ -411,9 +401,6 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 	}
 	switch {
 	case selectedItem != nil:
-		if selectedItem.opensDocument && s.settingsOpen {
-			s.closeSettings()
-		}
 		s.closeCommand(a)
 		selectedItem.run()
 	case panel.Dismissed():

@@ -384,26 +384,3 @@ func TestSettingsSearchRapidTypeAndEnterOpensDisplayedMatch(t *testing.T) {
 		t.Fatalf("rapid Enter did not open matched Search & Papers page; visible texts: %v", app.Texts())
 	}
 }
-
-func TestCommandBarCanLeaveSettingsToOpenADocument(t *testing.T) {
-	model := libraryModel()
-	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{
-			Activate: func(id string) { model.Workspace.ActiveID = id },
-		}, nativeui.Slots{})
-	}, 1280, 820)
-	shell.OpenSettings("general")
-	app.Frame()
-	app.Key(ui.Cmd, ui.KeyK)
-	mustAccess(t, app, ui.RoleDialog, "Command Bar")
-	app.Key(0, ui.KeyEscape)
-	mustAccess(t, app, ui.RoleMain, "Settings")
-	app.Key(ui.Cmd, ui.KeyK)
-	app.Type("Two.md")
-	app.Key(0, ui.KeyEnter)
-	mustAccess(t, app, ui.RoleMain, "Document")
-	if model.Workspace.ActiveID != "b" {
-		t.Fatalf("opened document %q, want b", model.Workspace.ActiveID)
-	}
-}

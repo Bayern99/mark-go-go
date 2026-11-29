@@ -86,7 +86,15 @@ cat "$SOURCE" >>"$WORK/expected"
 
 launch "$WORK/notes/Welcome.md"
 document_window 'Welcome' 'Welcome.md' 'Markdown Preview'
+auto menu "$APP_NAME" 'Settings…' --settle
+auto wait --text 'Close settings'
 open -a "$APP" "$SOURCE"
+auto wait --text 'Close settings' --gone
+document_window 'Original bytes.' 'Discussion.md' 'Markdown Preview'
+auto menu "$APP_NAME" 'Settings…' --settle
+auto wait --text 'Close settings'
+open -a "$APP" "$SOURCE"
+auto wait --text 'Close settings' --gone
 document_window 'Original bytes.' 'Discussion.md' 'Markdown Preview'
 auto press key=Markdown --settle
 document_window 'Original bytes.' 'Discussion.md' 'Markdown source'
@@ -138,4 +146,4 @@ document_window '前🙂# Discussion' 'Discussion.md' 'Markdown source'
 if grep -F 'Discard this draft' "$WORK/tree"; then exit 1; fi
 cmp "$WORK/expected" "$SOURCE"
 quit
-echo "PASS  native Content, Finder open, close/reopen, view restore, cancel and discard, editable source, menu save, undo, redo, and fresh-process restore. Screenshot $REPORT"
+echo "PASS  native Content, Finder open and reopen replace Settings, close/reopen, view restore, cancel and discard, editable source, menu save, undo, redo, and fresh-process restore. Screenshot $REPORT"

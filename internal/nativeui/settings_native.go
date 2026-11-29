@@ -466,6 +466,10 @@ func (f *galleryFocus) move(c *ui.Context, tile ui.Element, rows [][]portrait.Sp
 		nextX = max(0, x-1)
 	case tile.Shortcut(0, ui.KeyRight):
 		nextX = min(len(rows[y])-1, x+1)
+	case tile.Shortcut(0, ui.KeyHome):
+		nextX = 0
+	case tile.Shortcut(0, ui.KeyEnd):
+		nextX = len(rows[y]) - 1
 	case tile.Shortcut(0, ui.KeyUp):
 		nextY = max(0, y-1)
 	case tile.Shortcut(0, ui.KeyDown):

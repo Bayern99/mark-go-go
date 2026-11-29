@@ -449,6 +449,7 @@ func (h *Service) MCPOpenDocument(ctx context.Context, root, idOrPath string, re
 	}
 
 	h.activate(targetSession)
+	h.presentDocument(targetSession)
 	if win := h.sessionWindow(targetSession); win != nil && !win.IsDestroyed() {
 		win.Show()
 		win.Focus()

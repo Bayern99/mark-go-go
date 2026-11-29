@@ -303,3 +303,47 @@ func revealSpace(t *testing.T, app *ui.Tester, space portrait.Space) ui.AccessIn
 	t.Fatalf("space card %q stayed outside Settings content: %v offscreen=%v", name, info.Bounds, info.Offscreen)
 	return info
 }
+
+func TestAppearanceGalleryHomeAndEndStayInTheVisibleRow(t *testing.T) {
+	for _, tc := range []struct {
+		name, query        string
+		width              int
+		start, first, last int
+	}{
+		{name: "five columns", width: 1280, start: 3, first: 1, last: 5},
+		{name: "wrapped row", width: 784, start: 2, first: 1, last: 3},
+		{name: "filtered short row", width: 1280, query: "fire", start: 12, first: 12, last: 13},
+		{name: "harmony", width: 1280, start: 0, first: 0, last: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := openAppearance(t, tc.width, 820)
+			if tc.query != "" {
+				app.Key(0, ui.KeySlash)
+				app.Type(tc.query)
+			}
+			label := func(i int) string { return "Space: " + portrait.Spaces[i].Label }
+			focused := func(i int) bool {
+				card, ok := app.AccessByRole(ui.RoleButton, label(i))
+				return ok && card.Focused
+			}
+			for range 36 {
+				if focused(tc.start) {
+					break
+				}
+				app.Key(0, ui.KeyTab)
+			}
+			if !focused(tc.start) {
+				t.Fatalf("Tab did not reach %s", label(tc.start))
+			}
+			for _, step := range []struct {
+				key    ui.Key
+				target int
+			}{{ui.KeyEnd, tc.last}, {ui.KeyHome, tc.first}} {
+				app.Key(0, step.key)
+				if !focused(step.target) {
+					t.Errorf("%v did not focus %s", step.key, label(step.target))
+				}
+			}
+		})
+	}
+}

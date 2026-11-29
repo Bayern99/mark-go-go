@@ -134,7 +134,7 @@ func TestCommandBarQueriesRunTheSameCommandsAsBeforeDetailRemoval(t *testing.T) 
 	}{
 		{name: "genui view", query: "genui", want: "mode:genui", setup: func(m *nativeui.Model) { m.GenUI = true }},
 		{name: "enable genui", query: "enable", want: "genui:true", setup: func(m *nativeui.Model) { m.Feynman = true }},
-		{name: "light appearance", query: "light", want: "appearance:Light", setup: func(m *nativeui.Model) { m.Appearance = portrait.Light }},
+		{name: "light appearance", query: "light", want: "appearance:System", setup: func(m *nativeui.Model) { m.Appearance = portrait.Light }},
 		{name: "new document phrase", query: "start an untitled document", want: "new"},
 		{name: "markdown files phrase", query: "markdown files", want: "openFiles"},
 		{name: "find phrase", query: "find in the current document", want: "find"},

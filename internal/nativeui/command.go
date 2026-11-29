@@ -296,20 +296,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 			}
 		}
 		if a.SetAppearance != nil {
-			current := m.Appearance
-			if current == "" {
-				current = portrait.System
-			}
-			appearances := make([]portrait.Appearance, 0, len(portrait.Appearances))
-			if slices.Contains(portrait.Appearances[:], current) {
-				appearances = append(appearances, current)
-			}
 			for _, appearance := range portrait.Appearances {
-				if appearance != current {
-					appearances = append(appearances, appearance)
-				}
-			}
-			for _, appearance := range appearances {
 				add(commandItem{icon: portrait.IconMoon, title: "Appearance: " + string(appearance), keywords: "light, dark or follow the system", run: func() { a.SetAppearance(appearance) }})
 			}
 		}

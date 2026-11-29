@@ -214,8 +214,6 @@ func (t *turn) guardFailure() error {
 	return failure
 }
 
-// guardState is the guard extension's own word on whether it is enforcing the
-// paths this app handed it.
 type guardStatus string
 
 const (
@@ -224,6 +222,8 @@ const (
 	guardUnconfigured guardStatus = "unconfigured"
 )
 
+// guardState is the guard extension's own word on whether it is enforcing the
+// paths this app handed it.
 type guardState struct {
 	state   guardStatus
 	version string

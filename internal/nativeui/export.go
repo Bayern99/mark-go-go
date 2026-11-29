@@ -578,7 +578,7 @@ func (w *Window) exportDone(result export.Result, target string, err error, keyb
 			toast.Tone = portrait.Tones.Warning
 			toast.Title = fmt.Sprintf("Exported %s with %d warnings", filepath.Base(target), len(result.Warnings))
 			toast.Action = "Details"
-			toast.OnAction = func() { w.ShowAlert("Export warnings", formatExportWarnings(result.Warnings)) }
+			toast.OnAction = func(keyboard bool) { w.showAlert("Export warnings", formatExportWarnings(result.Warnings), keyboard) }
 		}
 		return toast, true
 	})

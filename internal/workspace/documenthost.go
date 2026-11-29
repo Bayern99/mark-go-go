@@ -30,6 +30,8 @@ var DocumentStateChanged = desktop.Event[DocumentInfo]{}
 
 type Service struct {
 	CreateWindow   func(mygo.WindowOptions) *mygo.Window
+	OpenFilePanel  func(mygo.OpenDialogOptions) ([]string, error)
+	SaveFilePanel  func(mygo.SaveDialogOptions) (string, error)
 	mu             sync.Mutex
 	sessionWriteMu sync.Mutex
 
@@ -51,6 +53,7 @@ type Service struct {
 	sessionReady bool
 	quitPending  map[*mygo.Window]bool
 	quitAttempt  int
+	quitKeyboard bool
 	quitSequence int
 	quitSaving   bool
 	quitTimer    *time.Timer
@@ -928,7 +931,11 @@ func (h *Service) askSavePath(s *docSession) (string, error) {
 		dir, _ := mygo.App.Path(mygo.PathDocuments)
 		def = filepath.Join(dir, s.doc.Name()+"."+ext)
 	}
-	target, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+	pick := h.SaveFilePanel
+	if pick == nil {
+		pick = mygo.Dialog.Save
+	}
+	target, err := pick(mygo.SaveDialogOptions{
 		Parent:      h.sessionWindow(s),
 		DefaultPath: def,
 		Filters:     []mygo.FileFilter{{Name: "Markdown Document", Extensions: []string{"md", "markdown"}}},

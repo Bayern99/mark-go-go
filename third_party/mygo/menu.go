@@ -727,7 +727,7 @@ func nextZoom(cur float64, dir int) float64 {
 func performRole(role MenuRole, win *Window) {
 	switch role {
 	case RoleQuit:
-		App.Quit()
+		App.quit(MenuActivationByKeyboard())
 		return
 	case "":
 		return

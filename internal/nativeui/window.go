@@ -232,8 +232,7 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 			}
 		})
 		workspace.DocumentReloaded.Listen(w.win, w.reload)
-		workspace.CommandRequested.Listen(w.win, w.command)
-		workspace.QuitFailed.Listen(w.win, func(f workspace.QuitFailure) { w.ShowAlert(f.Title, f.Body) })
+		w.listenForCommands()
 		w.win.OnFocus(func() {
 			w.menuKnown = false
 			w.updateMenu()
@@ -406,6 +405,11 @@ func (w *Window) publish(id string, attempt int) error {
 		d.published = d.source.Version()
 	}
 	return err
+}
+
+func (w *Window) listenForCommands() {
+	workspace.CommandRequested.Listen(w.win, w.command)
+	workspace.QuitFailed.Listen(w.win, func(f workspace.QuitFailure) { w.showAlert(f.Title, f.Body, f.Keyboard) })
 }
 
 func (w *Window) command(cmd workspace.NativeCommand) {
@@ -636,7 +640,7 @@ func (w *Window) View(c *ui.Context) {
 		OpenPath:          w.openPath, Reveal: w.Reveal, SetMode: w.SetMode,
 		OpenFolder:     func() { go w.action(func() error { _, err := w.host.PickFolder(w.ctx); return err }) },
 		NewDocument:    func() { go w.action(func() error { _, err := w.host.New(w.ctx); return err }) },
-		OpenFiles:      w.OpenFiles,
+		OpenFiles:      func() { w.OpenFiles(c.KeyboardInput()) },
 		Find:           func() { w.win.EditContent("find") },
 		Undo:           func() { w.command(workspace.NativeCommand{Command: "undo", ID: w.snapshot.ActiveID}) },
 		Save:           documentCommand("save"),

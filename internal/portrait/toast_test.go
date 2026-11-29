@@ -114,7 +114,7 @@ func TestToastEscapeClosesFocusedToastWithoutRunningAction(t *testing.T) {
 	called := false
 	h.notify(portrait.ToastSpec{
 		ID: "deleted", Title: "Note deleted", Action: "Undo", Timeout: -1,
-		OnAction: func() { called = true },
+		OnAction: func(bool) { called = true },
 	})
 	tt.Frame()
 	tt.Advance(portrait.Motion.Enter)
@@ -142,7 +142,7 @@ func TestToastActionRunsOnceAndCloses(t *testing.T) {
 	var calls []string
 	h.notify(portrait.ToastSpec{
 		ID: "deleted", Title: "Note deleted", Action: "Undo", Timeout: -1,
-		OnAction: func() { calls = append(calls, "deleted") },
+		OnAction: func(bool) { calls = append(calls, "deleted") },
 	})
 	tt.Frame()
 	tt.Advance(portrait.Motion.Enter)

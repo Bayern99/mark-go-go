@@ -46,7 +46,6 @@ var (
 		"hide":               "hide:",
 		"hideOthers":         "hideOtherApplications:",
 		"unhide":             "unhideAllApplications:",
-		"quit":               "terminate:",
 		"startSpeaking":      "startSpeaking:",
 		"stopSpeaking":       "stopSpeaking:",
 	}

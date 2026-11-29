@@ -19,7 +19,6 @@ const (
 	controlHeight = 40
 	controlRadius = 10
 	dateLayout    = "2006-01-02"
-	burstLength   = 1600 * time.Millisecond
 )
 
 type press struct {
@@ -838,12 +837,13 @@ func (r *Reading) celebration(c *ui.Context, when bool, state *componentState) {
 		return
 	}
 	passed := c.Now().Sub(state.date)
-	if passed >= burstLength || !when {
+	duration := portrait.Motion.Celebration
+	if passed >= duration || !when {
 		state.running = false
 		return
 	}
 	c.After(16 * time.Millisecond)
-	progress := float32(passed) / float32(burstLength)
+	progress := float32(passed) / float32(duration)
 	ui.Column(c).Height(0).AlignSelf(ui.Stretch).AccessHidden(true).Draw(func(painter *ui.Painter, box ui.Rect) {
 		for i := range 48 {
 			seed := float64(i)

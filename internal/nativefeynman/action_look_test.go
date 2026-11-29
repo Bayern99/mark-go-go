@@ -36,9 +36,9 @@ func TestPackageUpdateAndDiagnosticsUseActionSecondary(t *testing.T) {
 	diagnostics.Frame()
 	for _, label := range []string{"Run feynman setup preview", "Launch the Feynman setup wizard in Terminal", "Refresh Feynman CLI settings"} {
 		title := map[string]string{
-			"Run feynman setup preview":                     "Verify Preview",
-			"Launch the Feynman setup wizard in Terminal":   "Run Setup in Terminal",
-			"Refresh Feynman CLI settings":                  "Refresh",
+			"Run feynman setup preview":                   "Verify Preview",
+			"Launch the Feynman setup wizard in Terminal": "Run Setup in Terminal",
+			"Refresh Feynman CLI settings":                "Refresh",
 		}[label]
 		assertActionLook(t, diagnostics, label, title, portrait.ActionSecondary, false)
 	}

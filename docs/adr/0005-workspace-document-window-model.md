@@ -13,3 +13,9 @@
 - **`internal/workspace/documenthost.go`**：磁盘基线只在确认干净的状态通知后更新；外部写入后到来的脏通知、失败的 Stat 或缺失文件都不能覆盖已知基线，否则后续保存会静默覆盖他人的修改。
 - **`internal/workspace/document_decisions.go`**：移动目标在被占用或已被其他标签页打开时先拒绝；获准替换时先把原目标移到同目录临时兄弟文件，任何一步失败都能恢复双方，成功后临时副本才删除。
 - **`internal/workspace/document_decisions.go`**：普通文档原地保存，只有未命名或只读文档使用系统 Save As；保存前重新检查磁盘，关闭和恢复阶段的错误留在 Portrait 窗口内，操作系统结束会话时则让 MyGo 原地写出。
+- **`internal/workspace/document_decisions.go`**：移动目标命名保持文档身份：已保存文档沿用文件名，未命名文档使用 MyGo 为 Markdown 文档补上的扩展名，预检和替换确认都按这个目标判断。
+- **`internal/workspace/settings.go`**：后端 `Args` 必须区分显式空列表与未设置：空列表表示删除默认参数，`nil` 表示继续使用注册表默认参数，因此该字段不能使用 `omitempty`。
+- **`internal/workspace/document_decisions.go`**：移动失败恢复目的地时，若跨设备复制留下了部分目标文件而 source 仍完整，必须先清掉部分副本，原始目的地才能恢复。
+- **`internal/workspace/documenthost.go`**：冲突与权限路径使用 `SaveAnyway` 而不是 `Save`：`Save` 会打开 MyGo 自己的 alert，而这里已经决定由哪张 Portrait sheet 回答。
+- **`internal/workspace/settings.go`**：未选择后端时默认 Antigravity，因为 settings.json v1 的 `agy` 就是这个后端；v1 顶层 agent 字段也原样迁入 Antigravity。
+- **`internal/workspace/settings.go`**：`setModels` 中 `nil` 表示本次没有声明新模型并保留旧列表，只有明确列表才覆盖记录。

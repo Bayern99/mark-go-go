@@ -56,3 +56,17 @@ Status: experimental (branch `t3/arc-inspired-editor-redesign`; amends ADR 0004,
 - **`internal/nativeui/document.go`**：welcome plate 要通过解码和缓存等门径才显示；资源缺失或损坏退回普通 paper。所有进程槽被其他窗口 pin 住时只是暂时 busy，容量释放后重试，不锁定为永久失败。
 - **`internal/nativeui/portrait.go`**：滚动边缘淡隐只在内容滚到边缘下时出现，首尾静止行保持完整；设置搜索中没有任何匹配行的页面不能留下孤立标题。
 - **`internal/nativeui/sidebar.go`**：文件树、outline、tab strip 和快捷键呈现各自有明确层级与平台规则；选中的 tab 是唯一步进更重的 tab，macOS 用 Command 而 Ctrl 平台用合并拼写。
+- **`internal/nativeui/dialogs.go`**：move picker 列出工作区全部文件夹，包括 sidebar 中已折叠的文件夹；移动目标不跟随导航可见性。
+- **`internal/nativeui/dialogs.go`**：Open Files 与 Open Recent 的错误留在 Portrait UI，不升级为系统级 alert。
+- **`internal/nativeui/dialogs.go`**：move sheet 中“选择其他文件夹”位于 leading edge，与 Decision 的 discard 位置一致；Cancel 与 Move 一起留在右侧。
+- **`internal/nativeui/panels.go`**：阅读与 Markdown 切换不能暴露编辑器自己的 Command-/ comment shortcut 到窗口 view command。
+- **`internal/nativeui/panels.go`**：GenUI 默认随插件开关保持开启，兼容在插件开关出现前已经保存 view 的读者；关闭 GenUI 时同步 editor mode，使输入与 undo 立即可用。
+- **`internal/nativeui/portrait.go`**：滚动边缘 fade 保持很窄，静止行不因装饰损失完整 ink。
+- **`internal/nativeui/settings.go`**：设置搜索在计算出匹配行的同一帧消费 Enter，避免按键同时落入其他控件。
+- **`internal/nativeui/settings.go`**：搜索 header 命名当前屏幕内容，而不是伪造 `Settings / Search` 页面路径；页面 link 的文字 x 对齐组标题，而不是按钮 padding。
+- **`internal/nativeui/shell.go`**：research panel 自己的 header 已承载标题与工具；dialog 保留 accessible name，但不再绘制重复标题。
+- **`internal/nativeui/sidebar.go`**：popover 菜单紧贴触发器下方，与其他 popover 保持一致。
+- **`internal/nativeui/sidebar.go`**：folder 保留较强 ink，因为一整列相同 file icon 的 Ink2 会形成沉重竖条；Markdown 扩展名用二级 ink 后退，outline heading 保持统一全文。
+- **`internal/nativeui/window.go`**：菜单命令可能先于窗口注册到达；窗口命令优先使用自己的已注册窗口，否则使用 front window，保证 Open 仍落在真实 Portrait window。
+- **`internal/nativeui/window.go`**：`RunOnMain` 在 loop 关闭后丢弃 closure；此时仍向 MyGo 请求同一个 destroyed placeholder，遵循其窗口生命周期契约，不把 nil 交给调用方。
+- **`internal/nativeui/window.go`**：滚动位置只在内存中持续更新，不能每帧写 session；tab、view 与 quit 持久化路径保存当时的最新值。

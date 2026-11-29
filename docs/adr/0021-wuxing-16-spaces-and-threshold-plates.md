@@ -185,3 +185,8 @@ Status: accepted (amends ADR 0013, ADR 0014, ADR 0015 and ADR 0020; builds on AD
 - **`internal/plates/plates.go`**：Prefetch 以窗口内 generation 区分新旧请求，只有最新请求能回调；容量不足时 busy 而不启动 decode，slot 释放后唤醒等待者。回调必须非阻塞，并把 UI 工作交回主线程。
 - **`internal/plates/plates.go`**：锁顺序固定为最多一个窗口 notifyMu 再到 store mutex；唤醒一次只处理一个等待窗口，避免回调释放其他窗口时形成 AB-BA 死锁。ReleaseWindow 使 pending callback 失效并释放该窗口全部引用。
 - **`internal/portrait/space.go`**：Space 分配保持稳定：legacySpaceSlots 冻结原有自动分配顺序，canonical name 与只读 alias 都可解析；SearchKeywords 是由名称、中文元素、无声调拼音和 polarity 派生的数据，不进入可比较的 Space 值。
+- **`internal/plates/plates.go`**：`ReleaseDisplayed` 只在 bitmap 首个渲染帧之后释放 CPU pixels；`DecodeBitmap` 保留 JPEG bytes，renderer 之后需要时 MyGo 可以恢复像素，缓存 slot 仍计入预算。
+- **`internal/portrait/space.go`**：`Space` 必须保持可比较值，theme cache 才能以它为 key；它同时承载 workspace 在明暗外观下的 scenery 与 accent。
+- **`internal/portrait/space.go`**：window material 上的 scenery 是半透明的，让桌面透过窗口材质显现。
+- **`internal/portrait/space.go`**：palette dot 同时使用 Space scenery 与 mark，保证十六个五行 Space 并排时仍可区分。
+- **`internal/portrait/wuxing_test.go`**：Note 与 Important 是评审中发现相近的一对 callout tone；每个 Space 都必须让读者能够区分它们。

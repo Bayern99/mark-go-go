@@ -22,3 +22,4 @@ Mark Go Go 直接通过 Go 子进程对接 Feynman 官方内置且有上游 CI �
 - **`internal/nativefeynman/state.go`**：提交失败后的草稿可以恢复，但不能覆盖用户在请求期间新输入的内容；失败提交及其来源单独保留，供用户显式取回。
 - **`internal/nativefeynman/chat.go`**：动作弹层把名称保持完整，描述另起一行，窄面板也不能把动作名截成省略号。
 - **`internal/agent/feynman/research_test.go`**：测试中的等待以事件或状态达成为准，挂起保护只把坏等待变成失败；成功的测试从不依靠时间流逝。
+- **`internal/agent/feynman/research.go`**：Feynman RPC 的 `thinking_delta` 与 `thinking_end` 没有 public 或 summary 标记，无法可靠区分原始私密推理；因此保留已经向用户披露的 reasoning stream，不额外门控。

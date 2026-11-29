@@ -22,3 +22,10 @@ Status: accepted
 - **`internal/hostterm/terminal.go`**：hostterm 在用户自己的系统终端中运行命令，不携带应用私有 profile 或环境；让用户能手工运行同一条命令。
 - **`scripts/genplates/main.go`**：genplates 只用 Go 标准库处理锁定的 Wu Xing 源图，避免资产管线依赖系统图片 codec；裁剪保留完整宽度和中央垂直光口，得到精确 16:9。
 - **`internal/nativeai/settings.go`**：External Agents 设置页如实显示本地 socket 的监听状态和最近一次真实调用；Open Recent 是应用自己的 submenu，MyGo 只刷新 role-based submenu。
+- **`cmd/portrait-gallery/main.go`**：`portrait-gallery` 是独立的实时组件矩阵二进制，刻意不并入 Mark Go Go 应用二进制。
+- **`internal/fsutil/fsutil_test.go`**：Finder 启动的进程没有 shell 初始化后的 PATH；测试按这种环境构造，迫使应用检查 Node version manager 与 package manager 的稳定安装位置。
+- **`internal/nativeai/settings.go`**：home 下的长路径在设置行中用 `~` 缩写，保持 library 路径可读。
+- **`main.go`**：markgogo CLI 与应用解析同一个 user data folder；覆盖该目录时必须同时移动应用数据位置。
+- **`main.go`**：Open Recent 中同名文件逐级加入父文件夹直到可区分；无法靠文件夹区分时保留完整路径。
+- **`main.go`**：Portrait 窗口尚未注册时，菜单命令回落到 front window，使 Open 仍能工作。
+- **`scripts/genplates/main.go`**：downsampling 时 Catmull-Rom kernel 必须加宽并使用 edge-replicated normalized weights，以避免缩图 aliasing。

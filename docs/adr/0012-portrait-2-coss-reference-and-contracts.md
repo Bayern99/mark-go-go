@@ -73,4 +73,24 @@ Portrait 的设计变量不再只以退役 WebUI 为唯一基准。每个导出�
 - **`internal/portrait/portraitgallery/gallery.go`**：Portrait gallery 固定状态和列顺序，注册组件携带结构契约并验证全部 cell 轴；headless renderer 才使用 drive，实时预览不能抢夺检查者的焦点。
 - **`internal/portrait/button.go`**：组件行为保持明确边界：loading 按钮暴露进度并禁用，长决策列表滚动而动作行常驻，Bare 去掉字段边框以便组合容器拥有边缘，空 select 显示提示而不是空白轨道。
 - **`internal/portrait/settings.go`**：设置矩阵按 harmony、yang、yin 和 generating cycle 排列，列数有上限；IconScale 是原生界面唯一 glyph 尺寸 scale。
-- **`internal/portrait/tone.go`**：neutral notice 不宣告语义边界，用 hairline 保持安静；语义 tone 保留满足 3:1 对比的边界。DateField 包装当前 MyGo 的 DateInput 能力，把框架细节挡在应用界面之外。
+- **`internal/portrait/tone.go`**：neutral notice 不宣告语义边界，用 hairline 保持安静；语义 tone 保留满足 3:1 对比的边界。
+- **`internal/portrait/checkbox.go`**：工具栏与卡片中的 compact checkbox/radio 使用 13/18 标签，与旁边按钮和卡片标题对齐；对话框与阅读表面的标准控件保留 14/22 标签。
+- **`internal/portrait/checkbox.go`**：`CheckboxFace` 集中拥有 checkbox 的几何与颜色，Settings、GenUI 与 Markdown Preview 只提供交互状态，保证同一 organ 像素一致。
+- **`internal/portrait/code.go`**：`CodeTheme` 是文档与 chat 共用的语法和编辑器 chrome palette，防止两个 Markdown renderer 的 accent、diagnostic 与 diff 颜色漂移。
+- **`internal/portrait/code.go`**：深色 field 中当前 find match 需要更强的 tint，才能在视觉上与其他 matches 分开。
+- **`internal/portrait/controls.go`**：hover 或 focus 才出现的二级动作使用同一 eased reveal；ReduceMotion 立即显示，hover 不可用的环境通过 `RevealFor` 保持可见。
+- **`internal/portrait/controls.go`**：`SegmentKey` 使 tab 身份独立于可见标题与 accessible label，文案变化不能改变选择身份。
+- **`internal/portrait/controls.go`**：`RowCapsule` 表示列表自身的选择，`RowWash` 只回显别处作出的选择，两者不能互换。
+- **`internal/portrait/dialog.go`**：Confirm 的 Cancel、Escape 与 backdrop click 都只解散不确认；确认路径先关闭再调用 `OnConfirm`，所有关闭路径都把焦点还给 `spec.Return`。
+- **`internal/portrait/dialog.go`**：Confirm、Decision、Prompt 与 Move 共用按钮 organ；destructive tone 使用 Danger 填充，其他 tone 使用 Accent。
+- **`internal/portrait/dialog_shell.go`**：叠在另一个 modal 上的 dialog 需要分离感，但不能叠加第二层全强度 backdrop blur 与 scrim。
+- **`internal/portrait/portrait.go`**：Important alert 固定使用 GitHub violet，不从 Space 派生；否则 accent 与 danger 接近的 Space 会把 Important 画得类似 Note 或 Caution。
+- **`internal/portrait/reader_controls.go`**：`Segmented` 在 MyGo keyboard 与 radio-group 行为上叠加 Portrait track 和 selected capsule；`SegmentedWithSpec` 只允许读者按内容 theme 调整密度，不改变同一 accessible control 与 motion。
+- **`internal/portrait/reader_controls.go`**：date field 使用与 text field 相同的边框权重，避免一个表单混入不同权重。
+- **`internal/portrait/settings_controls.go`**：工具或步骤的结果用 status badge 表达，不用标题旁边的绿色文字。
+- **`internal/portrait/settings_controls.go`**：`IconColumn` 让列表中每行文字从同一个 x 开始，不论该行是否显示 icon 或 check mark。
+- **`internal/portrait/skeleton.go`**：`Shimmer` 是 GenUI 旧名，兼容名称保留为 `Skeleton` 的 alias。
+- **`internal/portrait/skeleton.go`**：ReduceMotion 下 skeleton 保持静态 base fill，不调度动画帧。
+- **`internal/portrait/switch.go`**：switch thumb 正常跟随 `Motion.Switch`；ReduceMotion 直接放到终点，不播放移动。
+- **`internal/portrait/toast.go`**：toast 复用 ID 时更新可见 toast，而不是堆叠第二条；`ToastViewportBase` 拥有最新三条上限、timeout、focus pause 与 Escape dismissal。
+- **`internal/portrait/tone_test.go`**：hairline tone 不表达语义边界，形状由 wash 承载，因此边框 token 是 calm line 而不是需要 3:1 对比的语义边界。

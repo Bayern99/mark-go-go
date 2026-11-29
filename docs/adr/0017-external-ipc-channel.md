@@ -28,3 +28,10 @@ Status: accepted
 - **`internal/ipc/shim.go`**：stdio shim 在 MCP 客户端与 socket 之间转发完整消息。应用重启后重新连接并恢复旧协议握手，但结果未知的消息绝不重放，避免重复执行。
 - **`internal/agentcli/agentcli.go`**：CLI 安装只链接到用户自己的 bin 目录，不 sudo、不写 /usr/local/bin、不改 shell profile，也绝不覆盖不是本应用创建的路径。
 - **`internal/agentguide/agentguide.go`**：MCP 配置只包含 command 与 args，没有 port 或 token；未知 harness 归到 Other，保证保存或粘贴的值不会让设置页失去提示。
+- **`cmd/markgogo/main.go`**：CLI 在 positional argument 之后仍继续读取 flags，使帮助中的 `read doc.md --sections` 形式与实际解析一致。
+- **`internal/agentcli/agentcli.go`**：安装链接必须指向绝对 source，因为 symlink 会相对自身所在目录解析。
+- **`internal/agentguide/agentguide.go`**：所有 harness 使用与 channel 和 CLI 相同的工具名，避免外部 agent 学习另一套命名。
+- **`internal/agentguide/agentguide.go`**：`SKILL.md` 只写在 Mark Go Go 自己的文件夹；每个 harness 从自身位置读取 skill，本应用不修改其他程序的配置。
+- **`internal/ipc/ipc.go`**：`HelloReply` 在首帧回答调用方工作目录解析到的工作区，或解释不能解析的原因；连接绑定从首帧开始。
+- **`internal/ipc/ipc.go`**：路径比较先解析 symlink 并转为绝对路径，使调用方工作目录与应用打开的 workspace root 能规范比较。
+- **`internal/ipc/shim.go`**：连接断裂时，未回答请求只报告结果未知，绝不重放；否则一次工具调用可能在应用侧执行两次。

@@ -22,3 +22,9 @@ Mark Go Go 在桌面端 Go 进程内提供一个仅监听 `127.0.0.1` 随机端�
 - **`internal/mcp/protocol.go`**：现代协议版本随每个请求声明，旧客户端通过 initialize 协商；未知旧版本回落到服务器支持的最新握手版本，一个 socket 连接承载一个 MCP 会话。
 - **`internal/mcp/external.go`**：Settings 只报告真实请求；通知不计入 LastCall，匿名旧客户端显示为 unknown，而不是编造客户端名。
 - **`internal/workspace/mcp_bridge.go`**：工作区文件列表有上限，连接在握手时绑定打开的 root，读取截断按行边界进行且不破坏 rune。
+- **`internal/mcp/audit.go`**：写入工具的审计记录是用户数据目录中的 JSONL 行，记录通道、目标与结果；该格式是外部审计兼容边界。
+- **`internal/mcp/external.go`**：调用方工作目录可能同时落入多个打开的 root，外部 socket 选择包含该目录的最深工作区，避免把请求绑定到过宽的父目录。
+- **`internal/mcp/external_test.go`**：Darwin 的 Unix socket 路径上限是 104 字节；测试用户数据目录必须保持短小，否则 socket 无法在测试系统上绑定。
+- **`internal/mcp/server.go`**：`discoverTTL` 是客户端可缓存 discover 结果的固定时长，属于协议行为而不是实现细节。
+- **`internal/mcp/toolcalls.go`**：`read_document` 的整文件读取受 `maxReadDocumentBytes` 限制，防止大文档一次性淹没客户端上下文。
+- **`internal/mcp/toolcalls.go`**：外部通道没有 Feynman session，因此它创建的文档记录在应用为该工作区维护的 research work folder，而不是会话私有目录。

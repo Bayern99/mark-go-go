@@ -137,7 +137,6 @@ func (s *Shell) settingsSearch(c *ui.Context) portrait.Field {
 				return false
 			}
 			if strings.TrimSpace(key.Text()) != "" {
-				// Consume Enter once this frame computes the matching rows.
 				s.settingsSubmitQuery = key.Text()
 				return true
 			}
@@ -280,8 +279,6 @@ func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settin
 			}
 			header.Children(func() {
 				if query.Active() {
-					// The search header names what is on screen, not a
-					// "Settings / Search" path into a page.
 					portrait.Type.UI.Apply(ui.Text(c, "Search results")).FontWeight(600).TextColor(portrait.Colors.Ink).Role(ui.RoleHeading).Grow(1)
 				} else {
 					portrait.Type.UI.Apply(ui.Text(c, "Settings")).TextColor(portrait.Colors.Ink3)
@@ -372,10 +369,6 @@ func (s *Shell) settingsBody(c *ui.Context, current SettingsPage, catalog settin
 					if !match.PageMatch(page) {
 						continue
 					}
-					// A page's link is drawn above its rows, but a keyword can
-					// match the page's own name while none of its settings do.
-					// The link is therefore filled in only once the page drew a
-					// row, so a search never leaves an orphan heading or empty gap.
 					block := ui.Column(c.Key("search-page-" + page.route())).FillWidth()
 					var heading ui.Element
 					block.Children(func() {
@@ -397,8 +390,6 @@ func (s *Shell) settingsBody(c *ui.Context, current SettingsPage, catalog settin
 					matchedPages = append(matchedPages, page.route())
 					heading.Children(func() {
 						ui.Column(c).FillWidth().Padding(0, 0, portrait.Settings.HeadingGap, 0).Children(func() {
-							// A link's text starts at the group headings' x, not
-							// its button padding's.
 							path := catalog.path(page)
 							link := portrait.ButtonWith(c, path, "Open "+path, portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Regular}).AlignSelf(ui.Start).Justify(ui.Start).Padding(0)
 							if link.Clicked() {

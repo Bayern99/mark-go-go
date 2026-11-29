@@ -51,14 +51,8 @@ func (p *previewLayout) replace(start, end int, text string) {
 	}
 }
 
-// markerWidth is the column a list marker occupies. Bullets and task
-// checkboxes share it, so their text starts at the same x.
 const markerWidth = 20
 
-// bulletMarker puts an ordinary bullet in the shared marker column, centered
-// as a task's checkbox is, so both their texts start at the same x. The
-// display text keeps the bullet: readable says what the projection shows in
-// place of an element.
 func (p *previewLayout) bulletMarker(start, end int) {
 	if end <= start {
 		return
@@ -349,8 +343,6 @@ func (p *previewLayout) inlineContent(src string, b *parser.Block, inlines []par
 	}
 }
 
-// inlineFloor is the offset a break's line ending and indentation may be
-// hidden back to: the end of the inline before it, or the block's start.
 func inlineFloor(block *parser.Block, inlines []parser.Inline, i int) int {
 	if i > 0 {
 		return inlines[i-1].End
@@ -358,10 +350,6 @@ func inlineFloor(block *parser.Block, inlines []parser.Inline, i int) int {
 	return block.Start
 }
 
-// reflowBreak hides a paragraph's line ending with the spaces around it. A
-// soft break reads as one space, or as nothing between two CJK runes, where
-// CommonMark and CJK typesetting join the lines; a hard break, two trailing
-// spaces or a backslash, keeps its break.
 func (p *previewLayout) reflowBreak(src string, inlines []parser.Inline, index, floor int) {
 	in := inlines[index]
 	start, end := in.Start, in.End
@@ -382,9 +370,6 @@ func (p *previewLayout) reflowBreak(src string, inlines []parser.Inline, index, 
 	p.replace(start, end, sep)
 }
 
-// joinsWithoutSpace reports whether the visible inline runes around a soft
-// break are CJK, ignoring hidden Markdown emphasis delimiters while keeping
-// literal visible punctuation such as an unmatched '*'.
 func joinsWithoutSpace(inlines []parser.Inline, index int) bool {
 	beforeText := strings.TrimRight(parser.PlainText(inlines[:index]), " \t")
 	afterText := strings.TrimLeft(parser.PlainText(inlines[index+1:]), " \t")
@@ -396,31 +381,26 @@ func joinsWithoutSpace(inlines []parser.Inline, index int) bool {
 	return cjkRune(before) && cjkRune(after)
 }
 
-// cjkRune reports whether r is CJK writing: ideographs, kana or their
-// punctuation. Portrait's contract keeps the Unicode script tables out of
-// the native surfaces, so the ranges are written here.
 func cjkRune(r rune) bool {
 	switch {
-	case r >= 0x2E80 && r <= 0x33FF: // radicals, symbols and punctuation
+	case r >= 0x2E80 && r <= 0x33FF:
 		return true
-	case r >= 0x3400 && r <= 0x4DBF: // Unified Ideographs Extension A
+	case r >= 0x3400 && r <= 0x4DBF:
 		return true
-	case r >= 0x4E00 && r <= 0x9FFF: // Unified Ideographs
+	case r >= 0x4E00 && r <= 0x9FFF:
 		return true
-	case r >= 0xF900 && r <= 0xFAFF: // Compatibility Ideographs
+	case r >= 0xF900 && r <= 0xFAFF:
 		return true
-	case r >= 0xFE30 && r <= 0xFE4F: // Compatibility Forms
+	case r >= 0xFE30 && r <= 0xFE4F:
 		return true
-	case r >= 0xFF00 && r <= 0xFF65: // Halfwidth and Fullwidth Forms
+	case r >= 0xFF00 && r <= 0xFF65:
 		return true
-	case r >= 0x20000 && r <= 0x3FFFF: // Extensions B and on
+	case r >= 0x20000 && r <= 0x3FFFF:
 		return true
 	}
 	return false
 }
 
-// addIndent adds horizontal insets to a line's existing font style, or
-// gives it a style of its own. Quoted headings need both.
 func (p *previewLayout) addIndent(line int, left, right float32) {
 	for i := len(p.styles) - 1; i >= 0; i-- {
 		if p.styles[i].Line == line {
@@ -445,14 +425,9 @@ func (p *previewLayout) thematicBreak(snap editor.Snapshot, start, end int) {
 			ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Background(portrait.Colors.Line).AccessHidden(true)
 		})
 	}}
-	// The rule takes the room of its own Markdown line, vertically
-	// centered in it: an emptied line keeps its height below the rule
-	// otherwise, doubling the space under it.
 	p.hideLines(snap, start, end, "", block)
 }
 
-// draftLabel names the block a draft without a block of its own is
-// composed in.
 func draftLabel(draft *blockDraft) string {
 	switch draft.kind {
 	case "link":
@@ -463,9 +438,6 @@ func draftLabel(draft *blockDraft) string {
 	return "Block editor"
 }
 
-// hideLines hides the lines start through end belong to, with the newline
-// that ends them, and puts block in their place: the block then takes the
-// room the lines had, rather than standing above lines left empty.
 func (p *previewLayout) hideLines(snap editor.Snapshot, start, end int, visible string, block editor.Block) {
 	first := snap.LineStart(snap.LineOf(start))
 	last := snap.LineEnd(snap.LineOf(max(start, end-1)))
@@ -784,8 +756,6 @@ func (d *Document) prepareView(c *ui.Context) {
 		st.OnHover = nil
 		st.Label = "Markdown source"
 		st.Font = portrait.Editor.Code.Font(400)
-		// Markdown source shows ##, -> and :== as written: no ligatures or
-		// contextual alternates fuse them into one glyph.
 		st.Font.Features = "liga=0, calt=0"
 
 		st.ReadingColumn = editor.ReadingColumn{}
@@ -805,8 +775,6 @@ func (d *Document) prepareView(c *ui.Context) {
 		return
 	}
 	st.ContextMenu = func(m *ui.Menu) {
-		// The pointer's hover card keeps its link actions; these are the
-		// same ones, where the keyboard's caret is in the link too.
 		links := d.previewLinkMenu(c.Services(), m)
 		if !d.state.ReadOnly {
 			if links {
@@ -845,8 +813,6 @@ func (d *Document) prepareView(c *ui.Context) {
 		return
 	}
 	if p.dirty || p.document == nil || p.version != d.Version() || p.space != space.Name || p.dark != dark {
-		// Quote, code, table and callout backgrounds come from the Space's
-		// tokens, so a content, Space or appearance change rebuilds once.
 		p.space, p.dark = space.Name, dark
 		d.buildPreview(st.Buffer)
 	}

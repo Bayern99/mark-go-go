@@ -19,7 +19,6 @@ const (
 	toolCreateCheckpoint = "create_checkpoint"
 )
 
-// auditTools are the tools that change what the user sees or has on disk.
 var auditTools = map[string]bool{
 	toolProposeEdit:      true,
 	toolCreateDocument:   true,
@@ -307,5 +306,3 @@ func (s *Server) handleToolsCall(ctx context.Context, binding *sessionBinding, r
 	}
 	return result, nil
 }
-
-// targetPathOf reports what a tool call acted on, for the audit record.

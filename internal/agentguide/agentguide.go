@@ -1,7 +1,3 @@
-// Package agentguide is the one copy of what an external agent is told about
-// Mark Go Go: the prompt `markgogo agent-prompt` prints and Settings /
-// External Agents copies, the static SKILL.md, and the MCP configuration a
-// client pastes.
 package agentguide
 
 import (
@@ -13,31 +9,20 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 )
 
-// Harness IDs. Each one names an external agent the page writes a prompt for.
 const (
 	HarnessCodex = "codex"
 	HarnessPi    = "pi"
 	HarnessOther = "other"
 )
 
-// Harness is one external agent: what it is like to connect, and the line the
-// reader runs to hand it the same tools.
 type Harness struct {
-	ID, Name string
-	// Summary says how this harness reaches the workspace.
-	Summary string
-	// PromptSummary says what Copy prompt puts on the clipboard.
+	ID, Name      string
+	Summary       string
 	PromptSummary string
-	// Connect is the command or step that gives the harness the tools. It is
-	// empty when there is nothing to run beyond the prompt itself.
-	Connect string
-	// Prompt opens the shared instructions with what this harness needs to
-	// know.
-	Prompt string
+	Connect       string
+	Prompt        string
 }
 
-// Harnesses are the agents Settings / External Agents offers, in the order it
-// shows them.
 var Harnesses = []Harness{
 	{
 		ID: HarnessCodex, Name: "Codex",
@@ -62,8 +47,6 @@ var Harnesses = []Harness{
 	},
 }
 
-// HarnessByID finds a harness; an unknown ID is Other, so a saved or pasted
-// value never leaves the page without a prompt.
 func HarnessByID(id string) Harness {
 	for _, harness := range Harnesses {
 		if harness.ID == id {
@@ -73,17 +56,10 @@ func HarnessByID(id string) Harness {
 	return Harnesses[len(Harnesses)-1]
 }
 
-// MCPConfig is the JSON object an MCP client is given: a command and its
-// arguments, no port and no token.
 const MCPConfig = `{"command":"markgogo","args":["mcp"]}`
 
-// GeneralPrompt is the instructions with no harness in mind: what
-// `markgogo agent-prompt` prints.
 func GeneralPrompt(socketPath string) string { return fmt.Sprintf(sharedPrompt, socketPath) }
 
-// Prompt is the instructions to paste into a harness. The socket path is named
-// because a reader may want to check that the app listens where the agent
-// looks.
 func Prompt(harnessID, socketPath string) string {
 	harness := HarnessByID(harnessID)
 	var out strings.Builder
@@ -94,8 +70,6 @@ func Prompt(harnessID, socketPath string) string {
 	return out.String()
 }
 
-// sharedPrompt is what every harness is told. It names the tools by the names
-// the channel and the CLI both use.
 const sharedPrompt = `You are reading and editing the Markdown workspace that Mark Go Go has open.
 
 The app listens at %s. Use the markgogo CLI, or ` + "`markgogo mcp`" + ` as an MCP stdio server when your client only speaks MCP. Both bind to the workspace that contains your working directory.
@@ -111,8 +85,6 @@ create_document (or ` + "`markgogo new`" + `) immediately creates a new file and
 Errors carry a stable code: APP_NOT_RUNNING, WORKSPACE_NOT_OPEN, VERSION_CONFLICT, NOT_FOUND, PATH_DENIED or INVALID_ARGS, with a hint. When APP_NOT_RUNNING says the connection closed mid-request, the write may or may not have happened: read the document again instead of retrying blindly.
 `
 
-// Skill is the static SKILL.md: the same instructions in the shape a harness
-// that reads skills expects.
 func Skill() string { return skill }
 
 const skill = `---
@@ -163,15 +135,10 @@ connection the write may or may not have happened: read the document again
 rather than retrying blindly.
 `
 
-// SkillPath is where the app keeps the SKILL.md it writes for the reader. It
-// stays in the app's own folder: each harness reads skills from its own place,
-// and Mark Go Go does not write into another program's configuration.
 func SkillPath(userDataDir string) string {
 	return filepath.Join(userDataDir, "agent", "SKILL.md")
 }
 
-// InstallSkill writes the static SKILL.md into the app's folder and reports
-// where it went.
 func InstallSkill(userDataDir string) (string, error) {
 	if strings.TrimSpace(userDataDir) == "" {
 		return "", fmt.Errorf("Mark Go Go has no user data folder for the skill")

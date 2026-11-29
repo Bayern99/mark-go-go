@@ -7,8 +7,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-// previewLink is the link at a position of Preview, with the source ranges
-// its actions edit.
 type previewLink struct {
 	link                             parser.Inline
 	destination                      string
@@ -17,9 +15,6 @@ type previewLink struct {
 	canOpen, canEdit, canRemove      bool
 }
 
-// linkAt returns the link under an offset of Preview, as the pointer finds
-// one: the inline itself, its label and destination, and which actions it
-// takes.
 func (d *Document) linkAt(offset int) (previewLink, bool) {
 	if d.mode != Preview || d.preview.document == nil || d.preview.version != d.Version() {
 		return previewLink{}, false
@@ -59,8 +54,6 @@ func (d *Document) previewHover(req editor.HoverRequest) {
 		return
 	}
 	in, destination := found.link, found.destination
-	// The card draws the URL itself as its mono line: the hover's own
-	// title would show it twice.
 	d.state.ShowHover(in.Start, in.End, "", func(c *ui.Context) {
 		if draft := d.draft; draft != nil && draft.kind == "link" && draft.anchor == in.Start {
 			d.drawDraft(c, draft)
@@ -101,10 +94,6 @@ func (d *Document) previewHover(req editor.HoverRequest) {
 	})
 }
 
-// previewLinkMenu puts the link's actions in the context menu too, so the
-// keyboard reaches what the pointer's hover card shows: the same open, copy,
-// edit and remove, on the link the caret is in. It reports whether it added
-// them.
 func (d *Document) previewLinkMenu(services ui.Services, m *ui.Menu) bool {
 	found, ok := d.linkAt(d.state.Cursor())
 	if !ok {
@@ -124,8 +113,6 @@ func (d *Document) previewLinkMenu(services ui.Services, m *ui.Menu) bool {
 	if found.canEdit && m.Item("Edit link").Chosen() {
 		d.openDraft(found.destinationStart, found.destinationEnd, "link", true)
 		d.draft.anchor = found.link.Start
-		// No hover card shows the draft here, so the link's own line
-		// carries it instead.
 		d.preview.dirty = true
 		services.Invalidate()
 	}

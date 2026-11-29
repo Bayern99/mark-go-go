@@ -61,8 +61,6 @@ type panel struct {
 	settings        workspace.Settings
 	settingsMessage string
 
-	// Seams for the settings page: production points them at the workspace
-	// service, tests at fakes that never start an agent or a terminal.
 	save             func(workspace.SettingsPatch) (workspace.Settings, error)
 	probe            func(string) (genui.ProbeResult, error)
 	refresh          func(string) (genui.ModelCatalog, error)
@@ -122,9 +120,6 @@ func (p *panel) changed() {
 	}
 }
 
-// suspend drops every watched view while GenUI is off: a generation in flight
-// is cancelled before it can write, and its listener stops. The saved view
-// stays on disk, so turning GenUI back on reads it again.
 func (p *panel) suspend() {
 	for id, v := range p.views {
 		if v.run.active() {
@@ -137,8 +132,6 @@ func (p *panel) suspend() {
 	}
 }
 
-// viewFor is the document's view, opened and watched on first use. It reports
-// nil while GenUI is off, so a document never reaches the reader then.
 func (p *panel) viewFor(d workspace.DocumentInfo) *documentView {
 	if !p.win.PluginEnabled("genui") {
 		return nil
@@ -446,9 +439,6 @@ func placePopoverHorizontal(panel, anchor ui.Element, pane ui.Rect, width float3
 	bounds := anchor.Bounds()
 	offset := min(0, pane.X+pane.W-portrait.Shell.PageInset-(bounds.X+bounds.W))
 	left := bounds.X + bounds.W - width + offset
-	// MyGo clamps an overflowing attachment to the window before applying
-	// Left. Correct only a base position that survives that clamp, or the
-	// same left inset would be applied twice on narrow screens.
 	if left < pane.X+portrait.Shell.PageInset && left >= portrait.Shell.PageInset {
 		offset += pane.X + portrait.Shell.PageInset - left
 	}
@@ -468,8 +458,6 @@ func notePopoverRoom(pane ui.Rect, anchor ui.Element) (above bool, maxHeight flo
 	return false, roomBelow
 }
 
-// backendSummary is the panel's read-only line: which backend makes the view
-// and which model it will ask for. The settings page is the only editor.
 func (p *panel) backendSummary() string {
 	id, backend := p.settings.GenUI.Active()
 	name := id

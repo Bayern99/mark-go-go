@@ -126,8 +126,6 @@ func NewService() *Service {
 	return host
 }
 
-// OnSettingsChanged listens for committed settings without needing a window,
-// so the composition root can start and stop the local MCP channel.
 func (h *Service) OnSettingsChanged(fn func(Settings)) {
 	h.mu.Lock()
 	h.settingsHooks = append(h.settingsHooks, fn)
@@ -175,17 +173,12 @@ func (s *docSession) documentState() mygo.DocumentState {
 	return mygo.DocumentState{Name: name, Path: path, Edited: s.edited}
 }
 
-// diskStamp is the file a session last read or wrote: its modification time
-// and size, the pair MyGo compares to know whether another app changed it.
 type diskStamp struct {
 	modTime int64
 	size    int64
 	known   bool
 }
 
-// recordDisk remembers the file a session's document now has, so a close can
-// see an external change even when MyGo's watch has not looked yet. It reports
-// whether the file is a different one than the session last saw.
 func (h *Service) recordDisk(s *docSession) bool {
 	if s == nil {
 		return false
@@ -194,9 +187,6 @@ func (h *Service) recordDisk(s *docSession) bool {
 	if path := s.currentPath(); path != "" {
 		info, err := os.Stat(path)
 		if err != nil {
-			// Never overwrite an established baseline with unknown on a failed
-			// Stat (for example, an external delete before the watcher catches
-			// up); changedOnDisk must continue reporting the missing file.
 			return false
 		}
 		stamp = diskStamp{modTime: info.ModTime().UnixNano(), size: info.Size(), known: true}
@@ -208,11 +198,6 @@ func (h *Service) recordDisk(s *docSession) bool {
 	return changed
 }
 
-// syncDisk updates a session's disk baseline ONLY on confirmed clean state
-// notifications (no unsaved edits, no conflict, no deletion). Dirty edit
-// notifications can arrive after another app writes the file and before MyGo's
-// watcher raises Conflict, so adopting disk state while Edited is true would
-// risk silently overwriting the foreign edit on Save.
 func (h *Service) syncDisk(s *docSession, state mygo.DocumentState) bool {
 	if s == nil || state.Edited || state.Conflict || state.Deleted {
 		return false
@@ -220,8 +205,6 @@ func (h *Service) syncDisk(s *docSession, state mygo.DocumentState) bool {
 	return h.recordDisk(s)
 }
 
-// changedOnDisk reports whether the file at the session's path differs from
-// what the session last read or wrote.
 func (h *Service) changedOnDisk(s *docSession) bool {
 	if s == nil {
 		return false
@@ -450,8 +433,6 @@ func (h *Service) adopt(doc *mygo.Document[string], win *mygo.Window) {
 	h.recordDisk(s)
 	offState := doc.OnStateChange(func(state mygo.DocumentState) {
 		if h.syncDisk(s, state) && !state.Edited {
-			// A write landed and nothing was typed over it: any save that
-			// failed before it is settled.
 			h.noteSaveError(s, nil)
 		}
 		h.mu.Lock()
@@ -826,9 +807,6 @@ func (h *Service) Load(ctx context.Context, documentID string) (Snapshot, error)
 	return s.snapshot(), nil
 }
 
-// SetDocumentScrollY records a document's scroll position for the session.
-// It does not save the session: callers that want the value on disk reach
-// the usual tab, view or quit persistence paths.
 func (h *Service) SetDocumentScrollY(documentID string, scrollY float32) {
 	if h == nil {
 		return
@@ -888,8 +866,6 @@ func (h *Service) saveDocument(s *docSession) error {
 	if h.changedOnDisk(s) {
 		return ErrSaveConflict
 	}
-	// SaveAnyway, not Save: Save opens MyGo's own conflict and permission
-	// alerts, and this path has already decided which Portrait sheet answers.
 	if err := s.doc.SaveAnyway(); err != nil {
 		return err
 	}

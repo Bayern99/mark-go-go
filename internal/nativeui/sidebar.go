@@ -126,7 +126,6 @@ func (s *Shell) space(c *ui.Context, m Model, a Actions) {
 		meta = fmt.Sprintf("%s · %d files", w.Root, m.Navigation.Total)
 	}
 	space := spaceOf(m)
-	// The menu hangs right below its trigger, as every other popover does.
 	switcher := portrait.Menu(c, &s.workspaceMenu, func(menu *portrait.MenuBuilder) {
 		var current string
 		menu.Section("Workspaces")
@@ -542,9 +541,6 @@ type navItem struct {
 	current                               ui.Current
 }
 
-// navRow is one row of the file tree or the outline: a 28pt row whose 12pt
-// title sits under the workspace name's 14pt and the open tabs' 13pt, so a
-// folder reads as a hierarchy rather than a list of the same weight.
 func navRow(c *ui.Context, item navItem) ui.Element {
 	role := item.role
 	if role == 0 {
@@ -566,8 +562,6 @@ func navRow(c *ui.Context, item navItem) ui.Element {
 	if weight == 0 && item.selected {
 		weight = 500
 	}
-	// Folders keep the stronger ink: a column of identical file icons in Ink2
-	// reads as one heavy stripe down the tree.
 	iconColor := portrait.Colors.Ink3
 	if item.icon == portrait.IconFolder {
 		iconColor = portrait.Colors.Ink2
@@ -615,9 +609,6 @@ func navRow(c *ui.Context, item navItem) ui.Element {
 	return row
 }
 
-// navTitle draws a row's name as one truncating line, with a Markdown file
-// extension in the secondary ink so a column of `.md` suffixes recedes while
-// outline headings keep their full text uniform.
 func navTitle(c *ui.Context, title string, ink ui.Color, weight int, file bool) {
 	stem, suffix := title, ""
 	if file {
@@ -636,8 +627,6 @@ func navTitle(c *ui.Context, title string, ink ui.Color, weight int, file bool) 
 	if suffix == "" {
 		return
 	}
-	// The extension continues the title's paragraph as a span, so the line
-	// still truncates as a whole and a long name never wraps.
 	text.Children(func() {
 		portrait.Type.Meta.Apply(ui.Text(c, suffix)).TextColor(portrait.Colors.Ink2)
 	})

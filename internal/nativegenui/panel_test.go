@@ -85,7 +85,6 @@ func TestReaderNoteShortcutsFollowNoteFocus(t *testing.T) {
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyEnter)
 	app.Frame()
-	// The window has no open document, so reaching addNote reports it.
 	if v.message != "Document closed" || v.noteTarget != card.ID || v.note != "Second draft" {
 		t.Fatalf("Cmd+Enter focused on the note did not save it: target=%q note=%q message=%q", v.noteTarget, v.note, v.message)
 	}
@@ -115,7 +114,6 @@ func TestReaderNoteShortcutsIgnoreActiveIMEComposition(t *testing.T) {
 	app.Type("keep ")
 	app.Frame()
 
-	// Start IME composition with active marked text.
 	app.Compose("ceshi", 5)
 	app.Frame()
 
@@ -131,7 +129,6 @@ func TestReaderNoteShortcutsIgnoreActiveIMEComposition(t *testing.T) {
 		t.Fatalf("Cmd+Enter during active IME composition prematurely submitted note: target=%q note=%q message=%q", v.noteTarget, v.note, v.message)
 	}
 
-	// End composition and press Cmd+Enter; now it submits cleanly.
 	app.Compose("", 0)
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyEnter)

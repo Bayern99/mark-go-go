@@ -11,8 +11,6 @@ func TestShortcutFormatterUsesPlatformConventions(t *testing.T) {
 	original := shortcutPlatform
 	t.Cleanup(func() { shortcutPlatform = original })
 	shortcutPlatform = "darwin"
-	// ui.Cmd is fixed when the binary is built, so name Command as macOS
-	// resolves it rather than through the host's ui.Cmd.
 	if got, want := shortcutKeys(ui.Super|ui.Shift, "O"), []string{"⇧", "⌘", "O"}; !slices.Equal(got, want) {
 		t.Fatalf("macOS shortcut = %v, want %v", got, want)
 	}

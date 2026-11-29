@@ -622,8 +622,6 @@ func (p *panel) commandList(c *ui.Context) {
 	ui.Scroll(c.Key("research-actions-list")).MaxHeight(portrait.Form.ListMax).FillWidth().Role(ui.RoleListBox).Label("Research actions").Children(func() {
 		for i, command := range commands {
 			selected := i == p.commandSelection.Index
-			// The name stays whole and the description takes its own line, so
-			// a short panel never cuts an action to an ellipsis.
 			spec := portrait.ListRowSpec{
 				Title: "/" + command.Name, Detail: command.Description, Label: "Choose research action " + command.Name, Selected: selected, Glass: true,
 			}

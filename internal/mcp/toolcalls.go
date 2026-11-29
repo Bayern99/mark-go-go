@@ -19,12 +19,8 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 )
 
-// maxReadDocumentBytes bounds one read_document result, which keeps a whole-file
-// read of a large document from flooding a client's context.
 const maxReadDocumentBytes = 256 << 10
 
-// resolveTargetDocument finds the document a tool call names, preferring the
-// open document id over the path.
 func (s *Server) resolveTargetDocument(root, documentID, docPath string) (workspace.DocumentMCPState, error) {
 	if s.deps.Workspace == nil {
 		return workspace.DocumentMCPState{}, errors.New("the workspace bridge is unavailable")
@@ -40,9 +36,6 @@ func (s *Server) resolveTargetDocument(root, documentID, docPath string) (worksp
 	return doc, err
 }
 
-// workDir is the research work folder that records documents this channel
-// creates. The external channel has no Feynman session, so it uses the folder
-// the app keeps for the workspace itself.
 func (s *Server) workDir(binding *sessionBinding) string {
 	if binding.work != "" {
 		return binding.work
@@ -76,8 +69,6 @@ func lineRangeText(text string, startLine, endLine int) (string, error) {
 	return strings.Join(lines[startLine-1:endLine], "\n"), nil
 }
 
-// truncateAtLine cuts a read at a line boundary without breaking a rune, and
-// reports whether anything was dropped.
 func truncateAtLine(text string) (string, bool) {
 	if len(text) <= maxReadDocumentBytes {
 		return text, false

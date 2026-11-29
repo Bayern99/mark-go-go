@@ -9,9 +9,6 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genui"
 )
 
-// ListModels reads the models Pi offers and the thinking levels the current one
-// supports. It runs in a folder of its own, submits no prompt and no document
-// text, and ends the process before it returns.
 func ListModels(ctx context.Context, cfg Config) (genui.ModelCatalog, error) {
 	r := &Runner{cfg: cfg}
 	return r.listModels(ctx)

@@ -171,10 +171,6 @@ func writeTestExecutable(t *testing.T, dir, name string) string {
 	return path
 }
 
-// TestStableUserBinDirsFindToolsWithoutShellInitialization covers a Finder
-// launch: the process PATH has no shell additions, so the app has to look in
-// the places Node version managers and package managers install the CLIs it
-// starts.
 func TestStableUserBinDirsFindToolsWithoutShellInitialization(t *testing.T) {
 	home := t.TempDir()
 	fnmBin := filepath.Join(home, ".local", "share", "fnm", "aliases", "default", "bin")

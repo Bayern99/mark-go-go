@@ -29,8 +29,6 @@ const (
 	advancedTitle      = "Advanced"
 )
 
-// backendEdit is the half-typed state of one backend's fields, so switching
-// backends or redrawing does not lose what the user was writing.
 func (p *panel) settingsPage() nativeui.SettingsPage {
 	return nativeui.SettingsPage{
 		ID: "genui", Plugin: "genui", DefaultSection: true, Label: "GenUI", Icon: portrait.IconSparkle, Order: 210,
@@ -225,8 +223,6 @@ func (p *panel) drawBackendStatus(c *ui.Context, id string) ui.Element {
 	return portrait.SettingsStatus(c, label, tone).Busy(state.busy)
 }
 
-// offeredModels is the agent's latest word on its models: what the last refresh
-// declared, and the saved list until a refresh declares any.
 func offeredModels(backend workspace.GenUIBackend, catalog genui.ModelCatalog) []genui.ModelOption {
 	if catalog.Models != nil {
 		return catalog.Models
@@ -257,9 +253,6 @@ func modelDescription(catalog genui.ModelCatalog, backend workspace.GenUIBackend
 	return "The model the backend uses."
 }
 
-// effortLevels are the levels the current model offers. An ACP agent declares
-// the option only for models that have one, so a model without levels shows no
-// choice at all.
 func effortLevels(catalog genui.ModelCatalog, model string) []genui.Choice {
 	if len(catalog.ThoughtLevels) == 0 {
 		return nil
@@ -277,7 +270,6 @@ func loginHint(backend genui.Backend) string {
 	return backend.LoginHint
 }
 
-// connectionDescription is what the last test learned, or what the test does.
 func connectionDescription(state *backendStatus, backend genui.Backend) string {
 	if state.busy {
 		return "Testing the command and asking the agent for its models…"

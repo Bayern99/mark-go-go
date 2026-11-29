@@ -176,3 +176,18 @@ Status: accepted (amends ADR 0013, ADR 0014, ADR 0015 and ADR 0020; builds on AD
 - **将 55.7 MiB PNG 直接 `go:embed` 或运行时 `DecodeBitmapScaled`**：拖慢三平台编译链接、膨胀二进制，并在首次打开画廊时触发主线程大内存解码峰值，故否决。
 - **浅色纸页微染或压深 `Ink3`**：草稿染色纸导致 9–13 套浅色跌破 WCAG 4.5:1，而压深 `Ink3` 会压扁全应用三级墨色层次并压缩代码面余量，故否决。
 - **阳健 140ms / 阴顺 190ms / 和合 160ms 三档切境时长**：30ms 差异低于人眼可感知阈值，跨阴阳切换归属模糊，故否决。
+
+## 代码层决定
+
+- **`internal/plates/plates.go`**：plate 图片始终是外部资源；Store 懒加载并可并发查询，但 bitmap 绘制、CachedFull、TryPrefetch、SetWindowActive、ReleaseDisplayed 和 ReleaseWindow 都只在主线程执行。
+- **`internal/plates/plates.go`**：缩略图只使用预生成的 640x360 资源，LRU 最多 16 张，绝不读取或解码对应 full-size plate。
+- **`internal/plates/plates.go`**：full-size 缓存每个窗口最多 2 张、整个进程最多 4 张，含进行中的 decode；正在显示或 cross-fade 的条目被 pin，其他窗口不能驱逐它们。
+- **`internal/plates/plates.go`**：Prefetch 以窗口内 generation 区分新旧请求，只有最新请求能回调；容量不足时 busy 而不启动 decode，slot 释放后唤醒等待者。回调必须非阻塞，并把 UI 工作交回主线程。
+- **`internal/plates/plates.go`**：锁顺序固定为最多一个窗口 notifyMu 再到 store mutex；唤醒一次只处理一个等待窗口，避免回调释放其他窗口时形成 AB-BA 死锁。ReleaseWindow 使 pending callback 失效并释放该窗口全部引用。
+- **`internal/portrait/space.go`**：Space 分配保持稳定：legacySpaceSlots 冻结原有自动分配顺序，canonical name 与只读 alias 都可解析；SearchKeywords 是由名称、中文元素、无声调拼音和 polarity 派生的数据，不进入可比较的 Space 值。
+- **`internal/plates/plates.go`**：`ReleaseDisplayed` 只在 bitmap 首个渲染帧之后释放 CPU pixels；`DecodeBitmap` 保留 JPEG bytes，renderer 之后需要时 MyGo 可以恢复像素，缓存 slot 仍计入预算。
+- **`internal/portrait/space.go`**：`Space` 必须保持可比较值，theme cache 才能以它为 key；它同时承载 workspace 在明暗外观下的 scenery 与 accent。
+- **`internal/portrait/space.go`**：window material 上的 scenery 是半透明的，让桌面透过窗口材质显现。
+- **`internal/portrait/space.go`**：palette dot 同时使用 Space scenery 与 mark，保证十六个五行 Space 并排时仍可区分。
+- **`internal/portrait/wuxing_test.go`**：Note 与 Important 是评审中发现相近的一对 callout tone；每个 Space 都必须让读者能够区分它们。
+- **`internal/plates/plates.go`**：full-size plate 的固定预算是整个进程最多四个 slot，命中 `CachedFull` 时在返回前原子 pin，后台 decode 开始前先在主线程释放被驱逐 bitmap 的 CPU pixels；generation wraparound 也必须保留 stale-request rejection。

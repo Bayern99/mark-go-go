@@ -26,8 +26,6 @@ var tokenProvenance = func() map[string]string {
 			provenance[prefix+"."+field] = source
 		}
 	}
-	// The Space owns its accent, page and element colours; the inks are the
-	// shared Wu Xing defaults in each appearance.
 	register(sourceWuxing, "Colors", "Paper", "Accent", "Ink", "OnAccent", "Success", "Warn", "Danger")
 	register(sourceWebUI, "Colors", "Ink2", "Ink3", "Ink4")
 	register(sourceDerived, "Colors",
@@ -43,11 +41,9 @@ var tokenProvenance = func() map[string]string {
 		register(sourceDerived, "Tones."+name, "Solid", "OnSolid", "Ink", "Soft", "Wash", "Border", "Ring")
 	}
 	register(sourceDerived, "Radii", "XS", "S", "M", "L", "XL", "Pill", "Track", "Segment")
-	// Sizes reference coss's three desktop control tiers, tuned to Portrait's 22/28/32 density.
 	register(sourceDerived, "Sizes", "Compact", "Regular", "Large")
 	register(sourceWebUI, "Type", "Small", "UI", "Control", "Meta", "Code", "H4", "H5", "H6")
 	register(sourceDerived, "Type", "H3", "CodeSmall")
-	// Display, Title and Reading keep the WebUI sizes and take Arc's tracking rule.
 	register(sourceDerived, "Type", "Display", "Title", "Reading", "Heading")
 	register(sourceWuxing, "Spaces", "FiveElements", "WoodFire")
 	register(sourceWuxing21, "Spaces", "JiaWood", "BingFire", "WuEarth", "GengMetal", "RenWater", "YiWood", "DingFire", "JiEarth", "XinMetal", "GuiWater", "WaterWood", "FireEarth", "EarthMetal", "MetalWater")

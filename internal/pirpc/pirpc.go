@@ -1,8 +1,3 @@
-// Package pirpc speaks Pi's JSONL RPC transport: one JSON record per line on
-// stdin and stdout, responses correlated by id, session events by type, and the
-// extension UI sub-protocol. It knows nothing about which CLI arguments make a
-// program speak RPC or what its commands mean; each backend names the program,
-// prepares the *exec.Cmd, and reads the events it cares about.
 package pirpc
 
 import (
@@ -23,26 +18,16 @@ import (
 )
 
 const (
-	// MaxRecordBytes is the longest single JSONL record a program may write.
 	MaxRecordBytes = 32 << 20
-	// PipeDrainGrace is how long the pipes get to deliver what the program
-	// wrote before it exited.
 	PipeDrainGrace = 250 * time.Millisecond
-	// PipeCloseGrace is how long the pipes get to report EOF once closed.
 	PipeCloseGrace = 100 * time.Millisecond
 
 	defaultStderrLimit = 8 << 10
 )
 
-// Config is what a backend hands the transport. The command carries the
-// backend's own executable, arguments, working folder and environment, so no
-// CLI knowledge lives here.
 type Config struct {
-	Command *exec.Cmd
-	// Name is how error messages refer to the program, such as "Feynman".
-	Name string
-	// StderrLimit caps how much error output is kept for the message that
-	// explains an exit. Zero keeps the default.
+	Command     *exec.Cmd
+	Name        string
 	StderrLimit int
 }
 
@@ -77,9 +62,6 @@ type Client struct {
 	stderr *fsutil.LimitBuffer
 }
 
-// New wires the program's pipes and starts it. Start must follow, once the
-// caller has installed its handlers, so no record is dispatched into a client
-// that is still being assembled.
 func New(cfg Config) (*Client, error) {
 	if cfg.Command == nil {
 		return nil, errors.New("no command to start")
@@ -142,9 +124,6 @@ func (c *Client) Exited() <-chan struct{} {
 	return c.exited
 }
 
-// SetHandlers installs the two callbacks a backend receives records through:
-// one for session events, one for extension UI requests. Passing nil stops
-// delivery, which a backend does before it lets the process exit.
 func (c *Client) SetHandlers(onEvent func(eventType string, raw json.RawMessage), onUIReq func(raw json.RawMessage)) {
 	c.handlerMu.Lock()
 	c.onEvent = onEvent
@@ -152,7 +131,6 @@ func (c *Client) SetHandlers(onEvent func(eventType string, raw json.RawMessage)
 	c.handlerMu.Unlock()
 }
 
-// Start begins reading the program's records.
 func (c *Client) Start() {
 	go c.readLoop()
 	go func() {
@@ -173,9 +151,6 @@ func (c *Client) Start() {
 	}()
 }
 
-// StderrTail is what the program wrote to its error output, so a failure can
-// quote the program's own explanation, such as an extension that failed to
-// load.
 func (c *Client) StderrTail() string {
 	if c == nil {
 		return ""
@@ -275,8 +250,6 @@ func (c *Client) dispatch(line []byte) {
 	}
 }
 
-// Call sends one command and decodes its response data into result when result
-// is not nil.
 func (c *Client) Call(commandType string, fields map[string]any, result any) error {
 	ch := make(chan CallResponse, 1)
 	id := c.reserve(ch)
@@ -313,14 +286,10 @@ func (c *Client) Call(commandType string, fields map[string]any, result any) err
 	return nil
 }
 
-// Send writes one command without waiting for its answer, for a command whose
-// reply the caller does not need, such as an abort.
 func (c *Client) Send(commandType string, fields map[string]any) error {
 	return c.write(commandRecord(commandType, fields, c.reserve(nil)))
 }
 
-// commandRecord is one outgoing record: the caller's fields, its kind and the id
-// a response is matched by.
 func commandRecord(kind string, fields map[string]any, id string) map[string]any {
 	record := make(map[string]any, len(fields)+2)
 	maps.Copy(record, fields)
@@ -329,8 +298,6 @@ func commandRecord(kind string, fields map[string]any, id string) map[string]any
 	return record
 }
 
-// reserve hands out the next id and, when a reply is expected, the channel it
-// will arrive on.
 func (c *Client) reserve(reply chan CallResponse) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -342,7 +309,6 @@ func (c *Client) reserve(reply chan CallResponse) string {
 	return id
 }
 
-// SendUIResponse answers an extension_ui_request by the id it carried.
 func (c *Client) SendUIResponse(id string, fields map[string]any) error {
 	return c.write(commandRecord("extension_ui_response", fields, id))
 }
@@ -366,8 +332,6 @@ func (c *Client) goneMessage(commandType string) string {
 	return msg
 }
 
-// Kill stops the program and everything it started, then waits for the pipes to
-// close. It is safe to call more than once.
 func (c *Client) Kill() {
 	c.killOnce.Do(func() {
 		_ = c.stdin.Close()
@@ -376,8 +340,6 @@ func (c *Client) Kill() {
 	<-c.exited
 }
 
-// Shutdown asks the program to exit by closing its input, gives it grace to
-// finish on its own, and kills it when it does not.
 func (c *Client) Shutdown(grace time.Duration) {
 	c.shutOnce.Do(func() {
 		_ = c.stdin.Close()

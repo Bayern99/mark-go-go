@@ -159,8 +159,6 @@ func (s *Service) SubmitProposal(input ProposeInput) (ChangeProposal, error) {
 	return s.submitProposal(input, nil, input.BaseText, false)
 }
 
-// RestoreProposal restores a previously dismissed proposal only when its target
-// document has no newer proposal queued, so Undo never overwrites newer work.
 func (s *Service) RestoreProposal(input ProposeInput) (ChangeProposal, error) {
 	return s.submitProposal(input, nil, input.BaseText, true)
 }

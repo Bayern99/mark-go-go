@@ -26,3 +26,33 @@ GenUI 只有一条路：`agy acp`。生成流程又把 ACP 细节（进程缓存
 - 真实 Codex 与 Antigravity 的模型刷新、登录与流式生成仍需在有这两个 CLI 的机器上实测；本 ADR 的自动化覆盖使用 Fake ACP。
 - Pi 的后端只实现 `Runner`，编排层不再改动；其自动化覆盖用 Fake Pi，真实 Pi 的流式生成与越界写入拦截仍需在有 Pi 账户的机器上实测。
 - Pi 的凭证检查用 `pi auth check --provider <p> --json --no-refresh`，只读退出码与状态，不请求也不输出凭证；未记录 `provider` 时登录状态保持未知，而不是显示已登录。
+
+## 代码层决定
+
+- **`internal/genui/orchestrator.go`**：orchestrator 拥有协议无关的生成流程：每轮独立目录、prompt、preview、校验和提交；Runner 只处理某个 agent 的协议。
+- **`internal/acp/probe.go`**：probe 只证明无需生成即可证明的事实：executable 可解析、能回答版本、ACP initialize 握手兼容。缺少版本答案不是不可用证据，认证状态也必须由证据驱动，不能从 authMethods 猜测。
+- **`internal/acp/generate.go`**：模型与 effort 只在 agent 声明的 options 中存在并提供所请求值时写入；失败不会误入 legacy 路径。只有 legacy 模型列表接受复合 id。设置与下一次运行记录 agent 实际确认的值，而不是请求值。
+- **`internal/pigenui/pigenui.go`**：Pi 没有 sandbox 且工具调用前不询问，因此每次生成必须加载应用自带的 guard extension，并在握手证明 guard active 且版本匹配后才发送 prompt；否则拒绝生成。
+- **`internal/pigenui/guard/policy.js`**：guard policy 与 Pi API 解耦，可用 plain Node 测试。路径按 Pi 的规则解释并解析存在部分的符号链接，读取限制在轮次目录内，写入只允许该轮 out.json；tool allowlist 只包含文件工具，从不向模型声明 shell。
+- **`internal/pigenui/pigenui.go`**：每个 Pi 轮次使用自己的进程和目录，结束后关闭。Pi session 不能更换工作目录，guard 允许路径在进程生命周期内固定，因此复用进程会牺牲隔离。启动参数禁用其他 extensions、项目资源、MCP、context files 和 Pi history。
+- **`internal/pigenui/probe.go`**：Pi 以 provider 命名凭证检查、模型写入和 Terminal 登录；应用把 provider 记录在所选模型旁。auth check 不请求或打印 credential，只用退出码区分 ready、not_ready 和 invalid。
+- **`internal/pigenui/runner.go`**：取消、超时或窗口消失时先请求 Pi 停止并给出短暂宽限，再结束进程组。pirpc 只是按行 JSONL 传输和 id 关联，不理解后端命令语义。
+- **`internal/acp/generate.go`**：reasoning effort 的协议名按后端兼容：agy 使用 `thought_level`，Codex 使用 `reasoning_effort`。
+- **`internal/acp/generate.go`**：ACP 启动参数是后端协议的一部分：`codex-acp` 为空参数，agy 使用 `acp`。
+- **`internal/acp/generate.go`**：turn 结束时只有 session 已关闭且进程 idle 的进程可以复用，其他进程必须退出，避免把不可交接状态带给下一轮。
+- **`internal/acp/probe.go`**：Codex CLI 可由 `CODEX_PATH` 指定；未指定时按普通工具查找 `codex`。
+- **`internal/acp/probe.go`**：`ListModels` 只执行 initialize、`session/new`、读取声明与 `session/close`；模型刷新绝不发送 prompt 或运行生成。
+- **`internal/genui/backend.go`**：settings.json v1 中的 `agy` 是 Antigravity CLI 名称，迁移与规范化必须继续识别它。
+- **`internal/genui/sectiontext.go`**：`SectionHashOf` 的引用文本使用 UTF-16 offsets，并排除 section 自身排除的 ranges；这是 view file 兼容约束。
+- **`internal/genui/statementpreview.go`**：preview 可以读取尚未写完的 `out.json`，但在完整文件通过 `CheckCandidate` 前不做候选校验。
+- **`internal/pigenui/guard.go`**：guard extension 写到 turn folder 之外的独立文件夹，使 agent 既不能读取也不能覆盖约束自己的代码。
+- **`internal/pigenui/probe.go`**：Pi 对未知 provider 报告 `not_ready`；因为不存在可登录对象，这不表示 login-required。
+- **`internal/pigenui/runner.go`**：Pi 的 `handled` 表示 extension 已消费 prompt，因此没有 generation run，也不会等到 `agent_settled`。
+- **`internal/pigenui/runner.go`**：普通 Pi command 带着 turn cancellation 快速应答；prompt 先被 acknowledged，随后通过事件继续流式报告。
+- **`internal/pigenui/runner.go`**：Pi 的流式 delta 嵌在 `message_update.assistantMessageEvent`，tool run 是顶层 `tool_execution` record；事件形状属于 RPC 兼容边界。
+- **`internal/acp/generate.go`**：ACP agent 每轮只按后端声明的命令与参数启动一次，并始终在该轮自己的 folder 中运行。
+- **`internal/nativegenui/settings_page_test.go`**：窗口重新聚焦只重新检查已经测试过的后端的登录状态；它不会自行打开 model session，也不会探测没人测试过的后端。
+- **`internal/pigenui/models.go`**：模型刷新与凭证 probe 不提交 prompt，也不提交文档文本；它们在独立 folder 中短暂运行，并在返回前结束自己的进程。
+- **`internal/pirpc/process_unix.go`**：受管 CLI 放进自己的 process group，停止时杀掉整组；否则 CLI 启动的 helper 会继续持有管道，使关闭无法完成。
+- **`internal/workspace/settings.go`**：后端配置缺失的字段从 registry defaults 补齐，因此只写入部分字段的 settings 文件仍能启动对应 CLI。
+- **`internal/workspace/settings.go`**：首次运行没有可用 probe 时保持 Antigravity，让没有探测结果的 store 也有确定的后端选择。

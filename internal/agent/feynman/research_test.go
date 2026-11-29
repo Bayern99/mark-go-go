@@ -151,8 +151,6 @@ func TestDirectFeynmanCommandAndFraming(t *testing.T) {
 		_, err := h.Prompt(ctx, root, "large payload test", "", "")
 		done <- err
 	}()
-	// The prompt's result and the large update can arrive in either order, so
-	// each is received exactly once; the guard only turns a hang into a failure.
 	var gotLarge, prompted bool
 	guard := time.After(time.Minute)
 	for !gotLarge || !prompted {
@@ -844,8 +842,6 @@ func containsArgPair(args []string, flag, val string) bool {
 
 var unclaimed sync.Map
 
-// researchTestHangGuard only turns a broken wait into a failure. Tests pass
-// when their event or condition arrives, never because a duration elapsed.
 func researchTestHangGuard(t *testing.T) <-chan time.Time {
 	t.Helper()
 	timer := time.NewTimer(time.Minute)

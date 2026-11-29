@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// assertProcessGone proves a finished turn left no Pi process behind.
 func assertProcessGone(t *testing.T, starts []map[string]any) {
 	t.Helper()
 	if len(starts) == 0 {

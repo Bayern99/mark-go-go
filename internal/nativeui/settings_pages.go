@@ -28,8 +28,6 @@ type settingsSearchState struct {
 	pages   map[string]int
 }
 
-// counting records a setting row that matched, so the pane knows whether a
-// page it draws has anything to show under its heading.
 func (s *settingsSearchState) counting() {
 	if s == nil {
 		return
@@ -44,7 +42,6 @@ func (s *settingsSearchState) counting() {
 	s.pages[s.page]++
 }
 
-// hits is how many of a page's settings matched the search.
 func (s *settingsSearchState) hits(id string) int {
 	if s == nil {
 		return 0

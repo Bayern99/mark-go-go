@@ -115,7 +115,6 @@ func TestGenerationAndCopyFeedback(t *testing.T) {
 	if !app.HasText("Generating…") {
 		t.Fatal("generation did not show its persistent progress toast")
 	}
-	// Clearing Generating without an explicit completion notification must not fabricate success.
 	model.Workspace.Documents[0].Generating = false
 	app.Frame()
 	if app.HasText("Generated") {
@@ -126,7 +125,6 @@ func TestGenerationAndCopyFeedback(t *testing.T) {
 	if app.HasText("Generating…") || !app.HasText("Generation failed") {
 		t.Fatalf("generation toast did not update in place on failure: %q", app.Texts())
 	}
-	// Empty-selection copy command must not fabricate a Copied toast.
 	if err := app.Click("Document source"); err != nil {
 		t.Fatal(err)
 	}

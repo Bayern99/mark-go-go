@@ -58,9 +58,6 @@ type Slots struct {
 }
 
 type Shell struct {
-	// Plates is shared by every window. WindowID scopes its full-size cache
-	// entries to this shell; both are optional so tests and asset-light builds
-	// safely retain the paper-only welcome.
 	Plates   *plates.Store
 	WindowID string
 
@@ -630,8 +627,6 @@ func (s *Shell) drawer(c *ui.Context, left bool, width, height float32, m Model,
 			if left {
 				portrait.PanelTitle(c, name).Grow(1)
 			} else {
-				// The research panel's own header carries its title and tools.
-				// Keep the dialog's accessible name without drawing that title twice.
 				ui.Row(c).Grow(1)
 			}
 			close := portrait.QuietIconButton(c, portrait.IconX, "Close "+name)

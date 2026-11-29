@@ -375,7 +375,6 @@ func TestAsyncSendFailurePreservesRawIndentationAndSeparatesInterveningDraft(t *
 		t.Fatalf("empty composer restored %q, want raw indented draft", got)
 	}
 
-	// Whitespace-only indentation + attachment in the composer must not be overwritten.
 	pSpace := fixtureReadyPanel()
 	pSpace.state.draft = "    "
 	pSpace.state.sources = []string{"/workspace/notes/indent.md"}
@@ -414,7 +413,6 @@ func TestAsyncSendFailurePreservesRawIndentationAndSeparatesInterveningDraft(t *
 	if p2.state.failedDraft != "new draft typed while waiting" || len(p2.state.failedSources) != 1 || p2.state.failedSources[0] != "/workspace/notes/new.md" {
 		t.Fatalf("swap lost intervening draft or sources: %q %v", p2.state.failedDraft, p2.state.failedSources)
 	}
-	// Sending the active draft must not discard the held failed draft.
 	sent := make(chan struct{}, 1)
 	p2.submitPrompt = func(string, string, string, string, []string) (string, error) {
 		sent <- struct{}{}
@@ -428,7 +426,6 @@ func TestAsyncSendFailurePreservesRawIndentationAndSeparatesInterveningDraft(t *
 		t.Fatalf("send() discarded held failed draft: %q %v", p2.state.failedDraft, p2.state.failedSources)
 	}
 
-	// Swapping a sources-only composer keeps the held attachment visible and swappable back.
 	pSrcOnly := fixtureReadyPanel()
 	pSrcOnly.state.draft = ""
 	pSrcOnly.state.sources = []string{"/workspace/notes/B.md"}

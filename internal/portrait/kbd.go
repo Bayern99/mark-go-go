@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Kbd presents one or more keyboard keys as a compact group of keycaps.
 func Kbd(c *ui.Context, keys ...string) ui.Element {
 	return KbdTint(c, Colors.Ink3, Colors.Fill, keys...)
 }

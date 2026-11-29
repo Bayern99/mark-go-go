@@ -24,23 +24,13 @@ const helloTimeout = 5 * time.Second
 
 var socketFiles sync.Mutex
 
-// unknownClient is what the channel calls a request whose _meta named no
-// client: the legacy handshake may not, and Settings says so rather than
-// inventing a name.
 const unknownClient = "An unknown client"
 
-// ExternalCall is one request the local channel answered: which client sent
-// it and when. It is what Settings / External Agents shows as the last external
-// call, so a reader can tell whether the agent they connected is the one
-// talking to the app.
 type ExternalCall struct {
 	Source string
 	At     time.Time
 }
 
-// ExternalServer is the opt-in local socket channel: newline-delimited
-// JSON-RPC at <UserData>/ipc.sock, opened by a first frame that names the
-// caller's working directory.
 type ExternalServer struct {
 	server *Server
 	deps   Dependencies
@@ -63,34 +53,24 @@ func NewExternalServer(deps Dependencies) *ExternalServer {
 	}
 }
 
-// SocketPath reports where the server listens once started.
 func (e *ExternalServer) SocketPath() string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.path
 }
 
-// Listening reports whether the socket is being served now.
 func (e *ExternalServer) Listening() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.ln != nil
 }
 
-// LastCall reports the most recent request the socket answered. A server that
-// has answered none reports false, and the page says no agent has called yet.
 func (e *ExternalServer) LastCall() (source string, at time.Time, ok bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.last.Source, e.last.At, e.last.Source != ""
 }
 
-// note records the request in line as the last thing the channel saw. A
-// notification carries a method but no id, and a client that names itself in
-// one request rarely repeats the name in the next: only requests count, so the
-// page never reports "an unknown client" one frame after a named one. It reads
-// only what the page shows, so a malformed message stays the dispatcher's
-// business.
 func (e *ExternalServer) note(line []byte, legacyClient *string) {
 	var message struct {
 		ID     json.RawMessage `json:"id"`
@@ -115,8 +95,6 @@ func (e *ExternalServer) note(line []byte, legacyClient *string) {
 	e.mu.Unlock()
 }
 
-// clientName reads the client a request named in its _meta, or says it named
-// none.
 func clientName(raw json.RawMessage) string {
 	var info struct {
 		Name    string `json:"name"`
@@ -131,7 +109,6 @@ func clientName(raw json.RawMessage) string {
 	return strings.TrimSpace(info.Name)
 }
 
-// Start listens on the socket, cleaning up a socket a previous run left behind.
 func (e *ExternalServer) Start() error {
 	e.lifecycle.Lock()
 	defer e.lifecycle.Unlock()
@@ -152,7 +129,6 @@ func (e *ExternalServer) Start() error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	// The socket's parent folder holds only the user's own files.
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return err
 	}
@@ -188,8 +164,6 @@ func (e *ExternalServer) Start() error {
 	return nil
 }
 
-// clearStaleSocket removes a socket file that nothing answers on, and refuses
-// to take over one that another instance is serving.
 func clearStaleSocket(path string) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -327,8 +301,6 @@ func (e *ExternalServer) serve(conn net.Conn) {
 	}
 }
 
-// rootFor picks the deepest open workspace that contains the caller's working
-// directory.
 func (e *ExternalServer) rootFor(cwd string) (string, *ipc.AppError) {
 	if e.deps.Workspace == nil {
 		return "", &ipc.AppError{Code: ipc.CodeWorkspaceNotOpen, Message: "The workspace bridge is unavailable."}
@@ -362,7 +334,6 @@ func (e *ExternalServer) rootFor(cwd string) (string, *ipc.AppError) {
 	return best, nil
 }
 
-// Close stops listening, closes the open connections, and removes the socket.
 func (e *ExternalServer) Close() error {
 	e.lifecycle.Lock()
 	defer e.lifecycle.Unlock()

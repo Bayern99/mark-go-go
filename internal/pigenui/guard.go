@@ -9,18 +9,11 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genui"
 )
 
-// guardFiles is the guard extension that ships with this app. It is copied out
-// per turn instead of being loaded from the user's Pi folders, so a Pi
-// installation's own extensions, packages or settings can never replace it.
-//
 //go:embed guard/guard.js guard/policy.js
 var guardFiles embed.FS
 
 var guardNames = []string{"guard.js", "policy.js"}
 
-// writeGuard copies the guard extension into a folder of its own and returns
-// its entry point. The folder sits outside the turn's folder, so the agent can
-// neither read nor overwrite the code that constrains it.
 func writeGuard() (path string, cleanup func(), err error) {
 	dir, err := os.MkdirTemp("", "markgogo-pi-guard-")
 	if err != nil {

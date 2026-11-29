@@ -166,8 +166,6 @@ func startPeer(t *testing.T) (*Client, chan capturedRecord, chan string) {
 	return client, events, ui
 }
 
-// runPeerFixture is the program under test: a peer that answers the commands
-// the tests send and nothing else.
 func runPeerFixture() {
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 0, 64<<10), MaxRecordBytes)

@@ -1,5 +1,3 @@
-// Package nativeai is Settings / External Agents: what an external agent can
-// use, how to install the markgogo command, and how to connect a harness.
 package nativeai
 
 import (
@@ -62,13 +60,9 @@ const (
 	mcpKeywords = "mcp stdio shim configuration server"
 )
 
-// Channel reports this app's local socket the way the page shows it.
 type Channel struct {
-	// Listening reports whether the app answers on its socket now.
 	Listening func() bool
-	// LastCall reports the most recent request the socket answered: the client
-	// that sent it and when. ok is false when nothing has called yet.
-	LastCall func() (source string, at time.Time, ok bool)
+	LastCall  func() (source string, at time.Time, ok bool)
 }
 
 type panel struct {
@@ -83,7 +77,6 @@ type panel struct {
 	message      string
 }
 
-// Install registers the page in every window of the app.
 func Install(host *workspace.Service, channel Channel) func(*nativeui.Window) nativeui.Panels {
 	return func(win *nativeui.Window) nativeui.Panels {
 		p := &panel{
@@ -253,7 +246,6 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery) {
 	})
 }
 
-// command is the state of the markgogo command the page describes.
 type commandState struct {
 	status, description string
 	tone                portrait.Tone
@@ -293,7 +285,6 @@ func (p *panel) externalNote() string {
 	return externalDescription
 }
 
-// socket is what the page says about the local channel now.
 type socketState struct {
 	status, description string
 	tone                portrait.Tone
@@ -318,7 +309,6 @@ func (p *panel) socket() socketState {
 	}
 }
 
-// calls describes the last external request, or says nobody has called yet.
 func (p *panel) calls() string {
 	if p.channel.LastCall != nil {
 		if source, at, ok := p.channel.LastCall(); ok {
@@ -377,8 +367,6 @@ func (p *panel) installSkill() {
 	p.message = ""
 }
 
-// copy puts text on the clipboard and says so; an empty harness line copies
-// nothing.
 func (p *panel) copy(c *ui.Context, title, text string) {
 	if strings.TrimSpace(text) == "" {
 		return
@@ -387,8 +375,6 @@ func (p *panel) copy(c *ui.Context, title, text string) {
 	portrait.Notify(c, portrait.ToastSpec{ID: pageID + "-" + title, Tone: portrait.Tones.Success, Title: title})
 }
 
-// shortPath names a path under the home folder with a ~, so a long library
-// path stays readable in a row.
 func shortPath(path string) string {
 	if path == "" {
 		return "Not set"

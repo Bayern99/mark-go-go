@@ -1,6 +1,5 @@
 package portrait
 
-// SettingsTokens describe the Settings Center navigation and content column.
 type SettingsTokens struct {
 	TopBar, Column                                    float32
 	ColumnPadX, ColumnPadTop, ColumnPadBottom         float32
@@ -22,13 +21,10 @@ var Settings = SettingsTokens{
 	SpaceColumns: 5, SpaceCardMin: 114, SpaceGap: 10,
 }
 
-// SpaceGalleryNet is the gallery width inside the default Settings page.
 func SpaceGalleryNet() float32 {
 	return Settings.Column - 2*Settings.ColumnPadX - 2*Editor.Hairline - 2*Settings.RowPadX
 }
 
-// SpaceGalleryGroups are the Appearance matrix in row order: the harmony
-// banner, then yang, yin and the generating cycle.
 func SpaceGalleryGroups() [][]Space {
 	groups := [][]Space{{}, {}, {}, {}}
 	for _, space := range Spaces {
@@ -46,8 +42,6 @@ func SpaceGalleryGroups() [][]Space {
 	return groups
 }
 
-// SpaceGalleryColumns reports how many matrix cards fit in width, never
-// more than SpaceColumns. A non-positive width uses the default page.
 func SpaceGalleryColumns(width float32) int {
 	columns := galleryColumns(width)
 	cap := int(Settings.SpaceColumns)
@@ -60,8 +54,6 @@ func SpaceGalleryColumns(width float32) int {
 	return columns
 }
 
-// SpaceGallerySpan is the column count of one semantic group. The harmony
-// banner always occupies the whole row.
 func SpaceGallerySpan(group []Space, width float32) int {
 	if len(group) > 0 && group[0].Polarity == PolarityHarmony {
 		return 1
@@ -85,7 +77,6 @@ func galleryColumns(width float32) int {
 	return columns
 }
 
-// IconScale is the only glyph sizing scale used by native surfaces.
 type IconScale struct{ XS, S, M, L float32 }
 
 var IconSizes = IconScale{XS: 12, S: 14, M: 16, L: 20}

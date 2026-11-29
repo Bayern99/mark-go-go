@@ -8,10 +8,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-// quoteInk is the token that paints blockquote prose: a quote is quiet body
-// text, not a caution, so it takes Ink2 rather than TokenType's Warn, as
-// chat's blockquotes do. portrait.CodeTheme gives TokenRegexp that ink, and
-// Markdown has no regexp to lose it to.
 const quoteInk = editor.TokenRegexp
 
 type markdownHighlighter struct {
@@ -71,7 +67,6 @@ func (h *markdownHighlighter) Tokens(line int, text string, dst []editor.Token) 
 		cursorAt(h.quotes, offset),
 		cursorAt(h.completed, offset),
 	}
-	// A line no range reaches only needs ATX heading-marker separation.
 	if !reaches(h.code, cursors[0], offset, len(text)) &&
 		!reaches(h.quotes, cursors[1], offset, len(text)) &&
 		!reaches(h.completed, cursors[2], offset, len(text)) {
@@ -109,9 +104,6 @@ func (h *markdownHighlighter) Tokens(line int, text string, dst []editor.Token) 
 	return splitATXHeadingMarker(text, dst, start), final
 }
 
-// splitATXHeadingMarker keeps the bold title apart from its leading hashes.
-// In particular, adjacent hashes in IBM Plex Mono stay distinct in regular
-// weight instead of fusing into the bold heading's ink.
 func splitATXHeadingMarker(text string, dst []editor.Token, start int) []editor.Token {
 	marker := atxHeadingMarkerEnd(text)
 	if marker == 0 {
@@ -164,14 +156,10 @@ func atxHeadingMarkerEnd(text string) int {
 	return end
 }
 
-// cursorAt is the first range that can still reach offset. The ranges are
-// sorted, so a line's pass starts where the line does rather than at the
-// beginning of the document.
 func cursorAt(ranges []editor.Range, offset int) int {
 	return sort.Search(len(ranges), func(i int) bool { return ranges[i].End > offset })
 }
 
-// reaches reports whether the range at cursor meets the line at offset.
 func reaches(ranges []editor.Range, cursor, offset, length int) bool {
 	return cursor < len(ranges) && ranges[cursor].Start < offset+length
 }

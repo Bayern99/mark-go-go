@@ -2,9 +2,6 @@ package pirpc
 
 import "bytes"
 
-// SplitJSONLLines is the bufio.Scanner split function for the transport's
-// framing: one record per LF, an optional preceding CR stripped, and the final
-// record delivered at EOF even without a trailing newline.
 func SplitJSONLLines(data []byte, atEOF bool) (advance int, token []byte, err error) {
 	if atEOF && len(data) == 0 {
 		return 0, nil, nil

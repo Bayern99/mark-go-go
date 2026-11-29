@@ -65,9 +65,6 @@ func renderFindBar(c *ui.Context, bar ui.Element, find *editor.FindBar) {
 	})
 }
 
-// matchCounter shows how many matches there are and which is selected. Its
-// room is the widest count the matches can have, so the query field keeps
-// its place as the index grows from 9 to 10 or from 99 to 100.
 func matchCounter(c *ui.Context, find *editor.FindBar) {
 	total, _ := find.Matches()
 	status := find.Status()
@@ -75,14 +72,10 @@ func matchCounter(c *ui.Context, find *editor.FindBar) {
 		MinWidth(counterWidth(status, total)).TextAlign(ui.End)
 }
 
-// counterWidth is the width of the widest count: the count in status padded
-// to the digits of total, whose digits share one advance as tabular figures.
 func counterWidth(status string, total int) float32 {
 	return textAdvance(widestCount(status, total), portrait.Type.Meta.Size)
 }
 
-// widestCount is status with its count as long as total's, the number of
-// digits a count can have at most: "9 of 100" reserves "000 of 100".
 func widestCount(status string, total int) string {
 	start := strings.IndexFunc(status, func(r rune) bool { return r >= '0' && r <= '9' })
 	if start < 0 {

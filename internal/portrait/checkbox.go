@@ -8,15 +8,10 @@ const (
 	checkboxStroke = 1.5
 )
 
-// Checkbox creates a Portrait check box editing checked. Disable or mark it
-// invalid with the returned element's Disabled and Invalid methods.
 func Checkbox(c *ui.Context, checked *bool, label string) ui.Element {
 	return checkboxWithLabel(c, checked, label, Type.Small, 500)
 }
 
-// CompactCheckbox is the check box for toolbars and cards, where its label has
-// to sit at 13/18 like the buttons and card titles beside it. Checkbox keeps
-// the 14/22 label that Decision dialogs and reader surfaces are set in.
 func CompactCheckbox(c *ui.Context, checked *bool, label string) ui.Element {
 	return checkboxWithLabel(c, checked, label, Type.UI, 400)
 }
@@ -31,17 +26,12 @@ func checkboxWithLabel(c *ui.Context, checked *bool, label string, style TypeSty
 	return control
 }
 
-// CheckboxState creates a Portrait check box that can also report a mixed
-// state, as a select-all control over a partially selected group does.
 func CheckboxState(c *ui.Context, state *ui.CheckState, label string) ui.Element {
 	control := ui.CheckboxStateBase(c, state).Gap(checkboxGap).AlignItems(ui.Center).FocusRing(false)
 	CheckboxFace(c, control, *state, label)
 	return control
 }
 
-// CheckboxFace paints the one checkbox organ shared by settings, GenUI and
-// Markdown Preview. The control supplies interaction state; the face owns all
-// geometry and color so every surface stays pixel-identical.
 func CheckboxFace(c *ui.Context, control ui.Element, state ui.CheckState, label string) {
 	checkboxFace(c, control, state, label, Type.Small, 500)
 }

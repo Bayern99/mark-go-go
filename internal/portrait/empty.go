@@ -2,8 +2,6 @@ package portrait
 
 import "github.com/egoist/mygo/ui"
 
-// EmptySpec describes an empty state. Action builds its optional call to
-// action inside the empty state's layout.
 type EmptySpec struct {
 	Icon        Icon
 	Title       string
@@ -11,8 +9,6 @@ type EmptySpec struct {
 	Action      func(*ui.Context) ui.Element
 }
 
-// Empty presents an icon, title, description, and optional action as a
-// vertically stacked empty state.
 func Empty(c *ui.Context, spec EmptySpec) ui.Element {
 	e := ui.Column(c).Gap(6).AlignItems(ui.Center).MinWidth(0).
 		Role(ui.RoleGroup).Label(spec.Title).Description(spec.Description)

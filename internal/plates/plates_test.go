@@ -85,8 +85,6 @@ func assertJPEG(t *testing.T, fsys fs.FS, name string, width, height int) {
 	if config.Width != width || config.Height != height {
 		t.Errorf("%s is %dx%d, want %dx%d", name, config.Width, config.Height, width, height)
 	}
-	// 1672x941 is the nearest integral-pixel representation of 16:9 at
-	// that width; DingFire and the thumbnails are exactly 16:9.
 	if height != (width*9+8)/16 {
 		t.Errorf("%s has non-16:9 dimensions %dx%d", name, width, height)
 	}
@@ -157,8 +155,6 @@ func TestThumbnailLRUBudget(t *testing.T) {
 	if count := store.ThumbCount(); count != thumbLimit {
 		t.Fatalf("ThumbCount=%d after requesting all appearances, want %d", count, thumbLimit)
 	}
-	// Cache hits and another appearance may reorder or replace entries, but
-	// neither can grow the cache beyond the fixed decoded-bitmap budget.
 	for _, space := range portrait.Spaces {
 		store.Thumb(space, true)
 		if count := store.ThumbCount(); count > thumbLimit {
@@ -212,7 +208,6 @@ func TestFullBitmapWindowAndProcessBudgets(t *testing.T) {
 		}
 	}
 
-	// Releasing displayed pixels does not release the bitmap's cache slot.
 	for _, windowID := range windows {
 		for _, space := range portrait.Spaces {
 			store.ReleaseDisplayed(windowID, keyFor(space, false))
@@ -281,8 +276,6 @@ func TestPrefetchDiscardsOutOfOrderGeneration(t *testing.T) {
 		t.Fatalf("current callback=%+v, want the new bitmap", current)
 	}
 
-	// Let the older decoder finish last. Waiting for both loader goroutines,
-	// rather than sleeping, makes the absence of a stale callback deterministic.
 	close(releaseOld)
 	store.loading.Wait()
 	select {
@@ -329,7 +322,6 @@ func TestCachedFullHitCancelsInFlightPrefetch(t *testing.T) {
 	})
 	<-startedB
 
-	// Switching back to cached A before B completes must supersede B.
 	if got, ok := store.CachedFull("win", spaceA, false); !ok || got != bitmapA {
 		t.Fatalf("CachedFull(A) = (%p, %v), want %p", got, ok, bitmapA)
 	}
@@ -362,7 +354,6 @@ func TestPinnedFullBudgetRefusesFifthWindowReservesAtomicallyAndWakesWaiters(t *
 		t.Fatalf("counts = full %d reserved %d, want 4 and 0", store.FullCount(), store.ReservedFullCount())
 	}
 
-	// A 5th welcome window cannot evict any of the 4 pinned windows or exceed 4.
 	if bitmap, ok := store.Full("w5", portrait.Spaces[4], false); ok || bitmap != nil {
 		t.Fatalf("5th window bypassed pinned budget: (%p, %v)", bitmap, ok)
 	}
@@ -381,9 +372,6 @@ func TestPinnedFullBudgetRefusesFifthWindowReservesAtomicallyAndWakesWaiters(t *
 		}
 	}
 
-	// Unpinning w1 wakes w5. When w5 reserves a slot, w1's unused entry is
-	// evicted and released synchronously before decode begins so FullCount +
-	// ReservedFullCount never exceeds 4 even during concurrent prefetches.
 	store.SetWindowActive("w1")
 	select {
 	case <-woke:
@@ -409,8 +397,6 @@ func TestPinnedFullBudgetRefusesFifthWindowReservesAtomicallyAndWakesWaiters(t *
 	if store.FullCount()+store.ReservedFullCount() != processFullLimit {
 		t.Fatalf("live slots during decode = full %d + reserved %d, want %d", store.FullCount(), store.ReservedFullCount(), processFullLimit)
 	}
-	// While w5 holds the 4th slot as an in-flight reservation, a 6th window
-	// must see busy rather than over-committing a 5th concurrent decode.
 	if _, busy6 := store.TryPrefetch("w6", portrait.Spaces[5], false, nil, nil); !busy6 {
 		t.Fatal("w6 over-committed a 5th concurrent full-plate decode")
 	}
@@ -422,7 +408,6 @@ func TestPinnedFullBudgetRefusesFifthWindowReservesAtomicallyAndWakesWaiters(t *
 	if store.FullCount() != processFullLimit || store.ReservedFullCount() != 0 {
 		t.Fatalf("settled counts = full %d reserved %d, want 4 and 0", store.FullCount(), store.ReservedFullCount())
 	}
-	// CachedFull hit atomically pins w5 so w6 cannot evict it before SetWindowActive.
 	if _, ok := store.CachedFull("w5", portrait.Spaces[4], false); !ok {
 		t.Fatal("w5 plate missing from cache")
 	}
@@ -433,7 +418,6 @@ func TestPinnedFullBudgetRefusesFifthWindowReservesAtomicallyAndWakesWaiters(t *
 
 func TestWaiterReleasedDuringEarlierNotificationIsNotInvokedAndSuccessWakesWaiter(t *testing.T) {
 	store := newFixtureStore(t)
-	// Pin 3 windows, leave 4th slot occupied by an in-flight decode.
 	for i, win := range []string{"w1", "w2", "w3"} {
 		space := portrait.Spaces[i]
 		if _, ok := store.Full(win, space, false); !ok {
@@ -457,8 +441,6 @@ func TestWaiterReleasedDuringEarlierNotificationIsNotInvokedAndSuccessWakesWaite
 	}
 	<-started
 
-	// Register two waiting windows (w5, w6). Whichever wakes first releases
-	// the other synchronously; the released window must NEVER be invoked.
 	woke := make(chan string, 2)
 	_, busy5 := store.TryPrefetch("w5", portrait.Spaces[4], false, nil, func() {
 		woke <- "w5"
@@ -472,8 +454,6 @@ func TestWaiterReleasedDuringEarlierNotificationIsNotInvokedAndSuccessWakesWaite
 		t.Fatalf("expected both w5 and w6 busy, got busy5=%v busy6=%v", busy5, busy6)
 	}
 
-	// Completing w4's decode successfully commits an unpinned entry and must
-	// wake waiting windows, while respecting ReleaseWindow on the second waiter.
 	close(release)
 	store.loading.Wait()
 	if !<-done4 {
@@ -494,7 +474,6 @@ func TestWaiterReleasedDuringEarlierNotificationIsNotInvokedAndSuccessWakesWaite
 func TestConcurrentWakeupsCrossReleasingWaitersNeverDeadlock(t *testing.T) {
 	for iter := 0; iter < 30; iter++ {
 		store := newFixtureStore(t)
-		// Pin 2 windows; occupy the remaining 2 slots with 2 concurrent decodes.
 		for i, win := range []string{"w1", "w2"} {
 			space := portrait.Spaces[i]
 			if _, ok := store.Full(win, space, false); !ok {
@@ -532,7 +511,6 @@ func TestConcurrentWakeupsCrossReleasingWaitersNeverDeadlock(t *testing.T) {
 			t.Fatalf("iter %d: expected w5 and w6 busy, got %v %v", iter, busy5, busy6)
 		}
 
-		// Releasing both decodes simultaneously enters wakeWaiters concurrently.
 		close(release)
 		store.loading.Wait()
 		select {

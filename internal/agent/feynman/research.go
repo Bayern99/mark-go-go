@@ -1459,9 +1459,6 @@ func (h *ResearchManager) handleRPCEvent(s *researchSession, eventType string, r
 				return
 			}
 		case "thinking_delta":
-			// The RPC exposes thinking_delta/thinking_end without a public or
-			// summary marker, so there is no reliable raw-private payload to gate.
-			// Keep the established, user-disclosed reasoning stream unchanged.
 			if ame.Delta != "" {
 				s.streamedThink = true
 				s.streamMu.Unlock()

@@ -66,3 +66,41 @@ Portrait 的设计变量不再只以退役 WebUI 为唯一基准。每个导出�
 - 照搬 coss ui 的取值与 Tailwind 色板：其语义与状态模型完整，但色彩与 Portrait 的墨色、材质不同系；只取语义与档位，色值由 Portrait 推导并以 C3、C5 约束。
 - 通过 WebView 或 React 渲染 coss ui 组件：与原生界面方向相反（见 ADR 0010、ADR 0011）。
 - 只靠人工视觉评审：来源、对比度和阶梯无法持续保证，改为可反射的自动化契约加关系型像素断言。
+
+## 代码层决定
+
+- **`internal/portrait/appearance.go`**：Use 让每个 token 跟随 Space 的明暗外观；窗口构建时调用它，保证同一帧内绘制的内容都使用当前 Space。
+- **`internal/portrait/portraitgallery/gallery.go`**：Portrait gallery 固定状态和列顺序，注册组件携带结构契约并验证全部 cell 轴；headless renderer 才使用 drive，实时预览不能抢夺检查者的焦点。
+- **`internal/portrait/button.go`**：组件行为保持明确边界：loading 按钮暴露进度并禁用，长决策列表滚动而动作行常驻，Bare 去掉字段边框以便组合容器拥有边缘，空 select 显示提示而不是空白轨道。
+- **`internal/portrait/settings.go`**：设置矩阵按 harmony、yang、yin 和 generating cycle 排列，列数有上限；IconScale 是原生界面唯一 glyph 尺寸 scale。
+- **`internal/portrait/tone.go`**：neutral notice 不宣告语义边界，用 hairline 保持安静；语义 tone 保留满足 3:1 对比的边界。
+- **`internal/portrait/checkbox.go`**：工具栏与卡片中的 compact checkbox/radio 使用 13/18 标签，与旁边按钮和卡片标题对齐；对话框与阅读表面的标准控件保留 14/22 标签。
+- **`internal/portrait/checkbox.go`**：`CheckboxFace` 集中拥有 checkbox 的几何与颜色，Settings、GenUI 与 Markdown Preview 只提供交互状态，保证同一 organ 像素一致。
+- **`internal/portrait/code.go`**：`CodeTheme` 是文档与 chat 共用的语法和编辑器 chrome palette，防止两个 Markdown renderer 的 accent、diagnostic 与 diff 颜色漂移。
+- **`internal/portrait/code.go`**：深色 field 中当前 find match 需要更强的 tint，才能在视觉上与其他 matches 分开。
+- **`internal/portrait/controls.go`**：hover 或 focus 才出现的二级动作使用同一 eased reveal；ReduceMotion 立即显示，hover 不可用的环境通过 `RevealFor` 保持可见。
+- **`internal/portrait/controls.go`**：`SegmentKey` 使 tab 身份独立于可见标题与 accessible label，文案变化不能改变选择身份。
+- **`internal/portrait/controls.go`**：`RowCapsule` 表示列表自身的选择，`RowWash` 只回显别处作出的选择，两者不能互换。
+- **`internal/portrait/dialog.go`**：Confirm 的 Cancel、Escape 与 backdrop click 都只解散不确认；确认路径先关闭再调用 `OnConfirm`，所有关闭路径都把焦点还给 `spec.Return`。
+- **`internal/portrait/dialog.go`**：Confirm、Decision、Prompt 与 Move 共用按钮 organ；destructive tone 使用 Danger 填充，其他 tone 使用 Accent。
+- **`internal/portrait/dialog_shell.go`**：叠在另一个 modal 上的 dialog 需要分离感，但不能叠加第二层全强度 backdrop blur 与 scrim。
+- **`internal/portrait/portrait.go`**：Important alert 固定使用 GitHub violet，不从 Space 派生；否则 accent 与 danger 接近的 Space 会把 Important 画得类似 Note 或 Caution。
+- **`internal/portrait/reader_controls.go`**：`Segmented` 在 MyGo keyboard 与 radio-group 行为上叠加 Portrait track 和 selected capsule；`SegmentedWithSpec` 只允许读者按内容 theme 调整密度，不改变同一 accessible control 与 motion。
+- **`internal/portrait/reader_controls.go`**：date field 使用与 text field 相同的边框权重，避免一个表单混入不同权重。
+- **`internal/portrait/settings_controls.go`**：工具或步骤的结果用 status badge 表达，不用标题旁边的绿色文字。
+- **`internal/portrait/settings_controls.go`**：`IconColumn` 让列表中每行文字从同一个 x 开始，不论该行是否显示 icon 或 check mark。
+- **`internal/portrait/skeleton.go`**：`Shimmer` 是 GenUI 旧名，兼容名称保留为 `Skeleton` 的 alias。
+- **`internal/portrait/skeleton.go`**：ReduceMotion 下 skeleton 保持静态 base fill，不调度动画帧。
+- **`internal/portrait/switch.go`**：switch thumb 正常跟随 `Motion.Switch`；ReduceMotion 直接放到终点，不播放移动。
+- **`internal/portrait/toast.go`**：toast 复用 ID 时更新可见 toast，而不是堆叠第二条；`ToastViewportBase` 拥有最新三条上限、timeout、focus pause 与 Escape dismissal。
+- **`internal/portrait/tone_test.go`**：hairline tone 不表达语义边界，形状由 wash 承载，因此边框 token 是 calm line 而不是需要 3:1 对比的语义边界。
+- **`internal/nativereview/checkpoints.go`**：checkpoint list 的 inset 让行 focus ring 留在 scroll viewport 内。
+- **`internal/nativeui/dialog_dark_test.go`**：每个 modal dialog 都绘制共享的 paper sheet material，Confirm、Decision 与 Prompt 不再保留较亮的 pop surface。
+- **`internal/nativeui/toast_test.go`**：success toast 只能来自显式完成通知；生成状态消失或空 selection 的 copy command 都不能捏造成功提示。
+- **`internal/portrait/alert_test.go`**：alert title 与 body 都使用 UI style，层级由 title 的 weight 表达，不靠更小 size 制造反差。
+- **`internal/portrait/decision.go`**：Decision 本身不写盘也不丢弃内容，所有磁盘行为属于 callbacks；调用方提供的值是已提交编辑，不按仍在输入的 keystroke 处理。
+- **`internal/portrait/decision.go`**：Prompt 预选择文件名 stem 时保留扩展名不选，让用户继续输入时不会先替换扩展名。
+- **`internal/portrait/form.go`**：field、menu、popover 与 dialog 的 control height 只能来自封闭的 Sizes ladder。
+- **`internal/portrait/frame.go`**：Card 是带 hairline edge 的 opaque sheet，在 Paper、Chrome 与 Glass surface 上都安全。
+- **`internal/portrait/provenance_test.go`**：token provenance 固定为 Space 拥有 accent、page 与 element colour，ink 使用共享 Wu Xing defaults；Sizes 来自 coss 三个桌面 control tier 并调成 22/28/32，Display、Title 与 Reading 保持 WebUI sizes 并采用 Arc tracking。
+- **`internal/portrait/review_regressions_test.go`**：trigger 稍后重新出现或被重新启用时，绝不能从 Keep 偷回 focus。

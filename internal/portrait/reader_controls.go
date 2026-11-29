@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Slider draws a tokenized slider on MyGo's accessible slider primitive.
 func Slider(c *ui.Context, value *float64, lo, hi float64) ui.Element {
 	s := ui.SliderBase(c, value, lo, hi).Height(Sizes.Regular).Padding(0, 8).MinWidth(0)
 	s.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -30,14 +29,10 @@ func Slider(c *ui.Context, value *float64, lo, hi float64) ui.Element {
 	return s
 }
 
-// Radio draws the shared radio organ on MyGo's accessible radio primitive.
 func Radio[T comparable](c *ui.Context, selected *T, value T, label string) ui.Element {
 	return radioWithLabel(c, selected, value, label, Type.Small, 400)
 }
 
-// CompactRadio is the radio for toolbars and cards, where its label has to sit
-// at 13/18 like the buttons and card titles beside it. Radio keeps the 14/22
-// label that dialogs and reader surfaces are set in.
 func CompactRadio[T comparable](c *ui.Context, selected *T, value T, label string) ui.Element {
 	return radioWithLabel(c, selected, value, label, Type.UI, 400)
 }
@@ -70,18 +65,12 @@ func radioWithLabel[T comparable](c *ui.Context, selected *T, value T, label str
 	return r.Label(label)
 }
 
-// DateField gives the native accessible date editor Portrait field chrome.
-// MyGo currently exposes DateInput rather than a DateInputBase; this wrapper
-// keeps that framework detail out of every application surface.
 func DateField(c *ui.Context, date *time.Time, label string) ui.Element {
 	d := ui.DateInput(c, date).Label(label).FocusRing(false).Border(0, ui.Transparent).Height(Form.Field).Padding(0, Form.PadX).Radius(Form.Radius)
-	// The same border as a text field, so a form does not mix weights.
 	applyFieldLook(d, false)
 	return d
 }
 
-// Segmented builds an accessible segmented control with Portrait's track and
-// selected capsule, backed by MyGo's keyboard and radio-group behavior.
 type SegmentedSpec struct {
 	Track, Capsule Surface
 	Group          string
@@ -91,8 +80,6 @@ func Segmented(c *ui.Context, selected *int, options []string, label string) ui.
 	return SegmentedWithSpec(c, selected, options, label, SegmentedSpec{Track: Materials.Track, Capsule: Materials.Raised})
 }
 
-// SegmentedWithSpec permits document readers to derive density from their
-// content theme while sharing the same accessible control and motion.
 func SegmentedWithSpec(c *ui.Context, selected *int, options []string, label string, spec SegmentedSpec) ui.Element {
 	parts := ui.SegmentedBase(c, selected, len(options))
 	track := parts.Track.Label(label).Padding(2).Gap(2).Radius(Radii.Track).AlignItems(ui.Center).AlignSelf(ui.Start).Shrink(0)

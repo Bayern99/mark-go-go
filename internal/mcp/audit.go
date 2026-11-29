@@ -11,8 +11,6 @@ import (
 
 const auditFileName = "mcp-audit.jsonl"
 
-// auditEvent is one JSONL line in the user data folder: what a write tool
-// changed, over which channel, and how it ended.
 type auditEvent struct {
 	Time    string `json:"time"`
 	Channel string `json:"channel"`

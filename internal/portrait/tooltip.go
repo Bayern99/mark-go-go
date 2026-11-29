@@ -6,8 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Tooltip describes anchor and, when keys are supplied, shows their Kbd
-// keycaps alongside the description.
 func Tooltip(c *ui.Context, anchor ui.Element, text string, keys ...string) ui.Element {
 	if text == "" {
 		return anchor

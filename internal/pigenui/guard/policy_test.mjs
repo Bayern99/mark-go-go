@@ -1,6 +1,3 @@
-// Behaviour of the guard policy against real files. Run by
-// TestGuardPolicyBlocksPathsOutsideTheTurn (Go) when Node is installed:
-//   node guard/policy_test.mjs
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,10 +19,7 @@ fs.writeFileSync(path.join(outside, "secret.md"), "secret\n");
 fs.symlinkSync(path.join(outside, "secret.md"), path.join(root, "escape.md"));
 fs.symlinkSync(outside, path.join(root, "escape-dir"));
 
-// Pi runs with the turn's folder as its working directory, which is what makes
-// a relative path resolve inside the folder.
 process.chdir(root);
-// Pi expands ~ to the home folder; point it outside the turn.
 process.env.HOME = outside;
 
 const allowed = { root, out: path.join(root, "out.json") };

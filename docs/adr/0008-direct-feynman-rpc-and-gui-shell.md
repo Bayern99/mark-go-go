@@ -15,3 +15,12 @@ Mark Go Go 直接通过 Go 子进程对接 Feynman 官方内置且有上游 CI �
 - Feynman 进程使用应用准备的 `<UserData>/research/<hash>/work` 作为 `--cwd`，把 `.pi/mcp.json` 与脚手架留在该目录。会话 `.jsonl` 使用应用 Feynman profile 的 `.feynman/sessions`。该目录尚未创建时，应用会链接已有全局会话目录。会话按 `cwd` 过滤，兼容 `session-search` 技能。
 - 移除 `sandbox-exec` 后，文档写安全由产品级的 Change proposal 审阅流、单文档检查点与外部修改冲突检测保障，同步解锁跨平台运行。
 - 会话历史列表与删除通过读取标准 Pi `.jsonl` 会话文件头实现，恢复/切换/分支使用原生 RPC 命令。
+
+## 代码层决定
+
+- **`internal/nativefeynman/extension.go`**：Feynman 重连只由明确的用户动作触发，失败不形成自动重试循环；切换 root 时丢弃旧工作区的会话、分叉和树视图，避免旧状态泄漏。
+- **`internal/nativefeynman/state.go`**：提交失败后的草稿可以恢复，但不能覆盖用户在请求期间新输入的内容；失败提交及其来源单独保留，供用户显式取回。
+- **`internal/nativefeynman/chat.go`**：动作弹层把名称保持完整，描述另起一行，窄面板也不能把动作名截成省略号。
+- **`internal/agent/feynman/research_test.go`**：测试中的等待以事件或状态达成为准；同一结果的 prompt result 与 large update 可以任意顺序到达并各自只接收一次。挂起保护只把坏等待变成失败，成功的测试从不依靠时间流逝。
+- **`internal/agent/feynman/research.go`**：Feynman RPC 的 `thinking_delta` 与 `thinking_end` 没有 public 或 summary 标记，无法可靠区分原始私密推理；因此保留已经向用户披露的 reasoning stream，不额外门控。
+- **`internal/agent/feynman/rpc.go`**：Feynman 使用共享 JSONL transport，但 transport 报告的消息仍写 Feynman 的名字，让共享客户端中的失败与客户端留在本包时读起来相同。

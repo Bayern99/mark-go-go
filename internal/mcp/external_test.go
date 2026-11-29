@@ -136,11 +136,8 @@ func (h *socketHarness) MCPOpenDocument(ctx context.Context, root, idOrPath stri
 
 func (h *socketHarness) UserDataDir() string { return h.userData }
 
-// newSocketHarness builds a workspace with one open document and one file on
-// disk, plus a user data folder the test owns.
 func newSocketHarness(t *testing.T) (*socketHarness, string) {
 	t.Helper()
-	// Keep the app's real user data folder out of these tests.
 	t.Setenv("HOME", t.TempDir())
 	root := fsutil.CanonicalPath(t.TempDir())
 	path := filepath.Join(root, "report.md")
@@ -151,8 +148,6 @@ func newSocketHarness(t *testing.T) (*socketHarness, string) {
 	if err := os.WriteFile(filepath.Join(root, "closed.md"), []byte("# Closed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Darwin gives Unix sockets 104 bytes of path, so the user data folder of
-	// these tests stays short.
 	userData, err := os.MkdirTemp("", "mgipc")
 	if err != nil {
 		t.Fatal(err)
@@ -356,7 +351,6 @@ func TestExternalChannelKeepsItsSocketPrivateAndClearsAStaleOne(t *testing.T) {
 		t.Fatalf("call after Close = %v, want APP_NOT_RUNNING", err)
 	}
 
-	// A leftover socket file from a crashed run must not stop the next start.
 	restarted := startExternal(t, h)
 	client, reply := connectExternal(t, restarted, h.roots[0])
 	if !reply.OK {
@@ -938,7 +932,6 @@ func TestTheChannelRemembersTheLastExternalCall(t *testing.T) {
 	if !reply.OK {
 		t.Fatalf("hello reply = %+v", reply)
 	}
-	// A legacy client names itself nowhere, and the page says as much.
 	if resp := client.call("tools/list", nil); resp.Error != nil {
 		t.Fatalf("tools/list: %+v", resp.Error)
 	}
@@ -947,7 +940,6 @@ func TestTheChannelRemembersTheLastExternalCall(t *testing.T) {
 		t.Fatalf("last call = %q at %v, %t; want an unnamed client and a time", source, at, ok)
 	}
 
-	// A modern client names itself in the request's _meta.
 	resp := client.raw(map[string]any{
 		"jsonrpc": "2.0", "id": 2, "method": "tools/call",
 		"params": map[string]any{
@@ -982,8 +974,6 @@ func TestANotificationOrResponseIsNotAnExternalCall(t *testing.T) {
 	srv := &ExternalServer{}
 	var legacyClient string
 	srv.note([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/clientInfo":{"name":"markgogo-mcp","version":"0.6.0"}}}}`), &legacyClient)
-	// A client names itself in a request and then sends notifications and
-	// receives responses in the same shape; neither is a call.
 	srv.note([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized","params":{"_meta":{"io.modelcontextprotocol/clientInfo":{"name":"someone else"}}}}`), &legacyClient)
 	srv.note([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`), &legacyClient)
 	srv.note([]byte(`not json`), &legacyClient)

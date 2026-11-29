@@ -293,8 +293,6 @@ func (h *Service) StartGeneration(ctx context.Context, documentID string, req ge
 		defer close(result)
 		var err error
 		if backendID == genui.BackendPi {
-			// Pi speaks its own RPC mode, so it runs on the same orchestrator
-			// with its own runner instead of an ACP session.
 			err = generateOnPi(runCtx, h.piConfig(backend), job, send)
 		} else {
 			err = acp.RunGeneration(runCtx, job, send)
@@ -306,8 +304,6 @@ func (h *Service) StartGeneration(ctx context.Context, documentID string, req ge
 	return result
 }
 
-// settingsSelection records what the agent confirmed, so the next run uses the
-// values that took effect rather than the ones asked for.
 func settingsSelection(st *settingsStore) acp.SelectionUpdater {
 	if st == nil {
 		return nil

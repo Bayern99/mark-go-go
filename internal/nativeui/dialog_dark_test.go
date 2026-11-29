@@ -10,8 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// darkRenameWindow is the production rename prompt in a dark Space, with a
-// saved document so the prompt preselects a real stem.
 func darkRenameWindow(t *testing.T) *Window {
 	t.Helper()
 	snapshot := workspace.WorkspaceSnapshot{
@@ -29,7 +27,6 @@ func darkRenameWindow(t *testing.T) *Window {
 	return w
 }
 
-// rgba is a Portrait token as an 8-bit color.
 func rgba(c ui.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A} }
 
 func near(a, b ui.Color, tolerance int) bool {
@@ -43,7 +40,6 @@ func abs(n int) int {
 	return n
 }
 
-// luminance is the relative luminance WCAG's contrast ratio uses.
 func luminance(c color.RGBA) float64 {
 	channel := func(v uint8) float64 {
 		s := float64(v) / 255
@@ -63,9 +59,6 @@ func contrastRatio(a, b color.RGBA) float64 {
 	return (la + 0.05) / (lb + 0.05)
 }
 
-// TestDarkRenamePromptKeepsItsFieldReadable draws the production prompt in a
-// dark Space and checks what the review found unreadable: the field's ink and
-// its selection against the field's own background.
 func TestDarkRenamePromptKeepsItsFieldReadable(t *testing.T) {
 	w := darkRenameWindow(t)
 	app := ui.NewTester(func(c *ui.Context) { w.DrawDialog(c) }, 620, 340)
@@ -92,8 +85,6 @@ func TestDarkRenamePromptKeepsItsFieldReadable(t *testing.T) {
 	if bestRatio < 4.5 {
 		t.Fatalf("field ink %v has contrast %.2f against the field background, want at least 4.5", best, bestRatio)
 	}
-	// The value's stem is preselected, so the field must show the selection
-	// tint somewhere inside it.
 	selection := portrait.Theme().Selection
 	found := 0
 	for px, n := range counts {
@@ -106,8 +97,6 @@ func TestDarkRenamePromptKeepsItsFieldReadable(t *testing.T) {
 	}
 }
 
-// TestDarkRenamePromptTitleIsReadable checks the sheet's heading, the other
-// dark-mode text the review found near-invisible.
 func TestDarkRenamePromptTitleIsReadable(t *testing.T) {
 	w := darkRenameWindow(t)
 	app := ui.NewTester(func(c *ui.Context) { w.DrawDialog(c) }, 620, 340)
@@ -130,8 +119,6 @@ func TestDarkRenamePromptTitleIsReadable(t *testing.T) {
 	}
 }
 
-// darkMoveWindow is the production move picker in a dark Space, with a saved
-// document and the workspace's folders to move it to.
 func darkMoveWindow(t *testing.T) *Window {
 	t.Helper()
 	root := "/Users/ada/Field Notes"
@@ -154,8 +141,6 @@ func darkMoveWindow(t *testing.T) *Window {
 	return w
 }
 
-// labelContrast is the strongest contrast the pixels of a label reach against
-// paper, the color a sheet paints behind its text.
 func labelContrast(t *testing.T, app *ui.Tester, label string) float64 {
 	t.Helper()
 	node, ok := app.Find(label)
@@ -185,9 +170,6 @@ func darkDialog(t *testing.T, kind string) *ui.Tester {
 	return app
 }
 
-// TestDarkMovePickerTextIsReadable draws the production move picker in a dark
-// Space: its title, its explanation and the folders it offers must all stay
-// readable on the sheet it now paints with.
 func TestDarkMovePickerTextIsReadable(t *testing.T) {
 	app := darkDialog(t, "move_picker")
 	for _, label := range []string{"Move “Quiet Software.md”", "Drafts", "Research"} {
@@ -197,8 +179,6 @@ func TestDarkMovePickerTextIsReadable(t *testing.T) {
 	}
 }
 
-// TestDarkAlertTextIsReadable checks an alert raised while closing: the same
-// sheet material, with text that has to survive the dark Space.
 func TestDarkAlertTextIsReadable(t *testing.T) {
 	app := darkDialog(t, "quit_failed")
 	for _, label := range []string{"Could not quit Mark Go Go"} {
@@ -208,8 +188,6 @@ func TestDarkAlertTextIsReadable(t *testing.T) {
 	}
 }
 
-// dialogPanel is the box the production dialog's sheet paints, as assistive
-// technology sees it.
 func dialogPanel(t *testing.T, app *ui.Tester, role ui.Role, label string) ui.Rect {
 	t.Helper()
 	info, ok := app.AccessByRole(role, label)
@@ -219,9 +197,6 @@ func dialogPanel(t *testing.T, app *ui.Tester, role ui.Role, label string) ui.Re
 	return info.Bounds
 }
 
-// TestDialogsPaintTheSharedSheetMaterial draws every modal dialog in a dark
-// Space and checks the sheet behind its text: paper, as Confirm, Decision and
-// Prompt paint, rather than the lighter pop surface a dialog used to keep.
 func TestDialogsPaintTheSharedSheetMaterial(t *testing.T) {
 	for _, tc := range []struct {
 		name, kind      string
@@ -246,10 +221,7 @@ func TestDialogsPaintTheSharedSheetMaterial(t *testing.T) {
 			app.Frame()
 			app.Frame()
 			panel := dialogPanel(t, app, tc.role, tc.label)
-			// The Space settles its palette when the window is made, so the
-			// sheet's paper is read here.
 			paper := rgba(portrait.Colors.Paper)
-			// A point inside the panel's own padding, past its rounded corner.
 			img := app.Image()
 			px := img.RGBAAt(int((panel.X+8)*2), int((panel.Y+8)*2))
 			if !near(ui.Color{R: px.R, G: px.G, B: px.B}, ui.Color{R: paper.R, G: paper.G, B: paper.B}, 4) {

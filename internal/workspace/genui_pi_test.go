@@ -14,9 +14,6 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genui"
 )
 
-// writePiScript puts an executable at dir/pi and returns its path. The scripts
-// below stand in for the Pi CLI, which is the only system boundary these tests
-// cannot run for real.
 func writePiScript(t *testing.T, dir, script string) string {
 	t.Helper()
 	path := filepath.Join(dir, "pi")
@@ -26,8 +23,6 @@ func writePiScript(t *testing.T, dir, script string) string {
 	return path
 }
 
-// putPiOnPath makes dir's fake pi the first `pi` a lookup finds while keeping the
-// rest of the PATH, so the script's own tools still work.
 func putPiOnPath(t *testing.T, dir string) {
 	t.Helper()
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -158,8 +153,6 @@ func TestProbeGenUIWithoutAProviderClaimsNoLogin(t *testing.T) {
 	}
 }
 
-// piRPCScript answers a whole turn: the guard's status report, the model and
-// level writes, and a prompt that writes a view before it settles.
 const piRPCScript = `#!/bin/sh
 printf '{"type":"extension_ui_request","id":"status","method":"setStatus","statusKey":"mgo-guard","statusText":"ready:%s:%s"}\n' "$MGO_GUARD_VERSION" "$MGO_GUARD_TOKEN"
 while IFS= read -r line; do

@@ -25,8 +25,6 @@ func dangerSurfaces() {
 	}}
 }
 
-// ButtonSpec describes the independent axes of a button. Size is one of
-// Sizes.Compact, Sizes.Regular, or Sizes.Large; its zero value is Regular.
 type ButtonSpec struct {
 	Look              Look
 	Size              float32
@@ -37,8 +35,6 @@ type ButtonSpec struct {
 	Disabled          bool
 }
 
-// ButtonWith builds a text or icon button from spec. A loading button exposes
-// its progress and is disabled, so it cannot trigger the action again.
 func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element {
 	if !spec.Disabled && (spec.Look == Danger || spec.DangerText) && spec.Leading == IconNone && colorHueDistance(Colors.Accent, Colors.Danger) <= 35 {
 		spec.Leading = IconWarning

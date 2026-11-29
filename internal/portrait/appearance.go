@@ -18,7 +18,6 @@ func AppearanceNamed(name string) Appearance {
 	return System
 }
 
-// IsDark resolves the appearance against the system's.
 func (a Appearance) IsDark(systemDark bool) bool {
 	switch a {
 	case Light:
@@ -59,9 +58,6 @@ var (
 
 func init() { Use(DefaultSpace, false) }
 
-// Use has every token follow space in the light or the dark appearance.
-// A window calls it as it starts to build, so all it builds and paints that
-// frame takes the colours of the Space it shows.
 func Use(space Space, dark bool) {
 	key := lookKey{space.Name, dark}
 	if t := resolved[key]; t != nil {
@@ -94,8 +90,6 @@ func apply(space Space, dark bool, t *tokens) {
 	active.space, active.dark, active.key = space, dark, lookKey{space.Name, dark}
 }
 
-// ActiveSpace is the Space the tokens follow, and whether they are dark.
 func ActiveSpace() (Space, bool) { return active.space, active.dark }
 
-// IsDark reports whether the tokens follow the dark appearance.
 func IsDark() bool { return active.dark }

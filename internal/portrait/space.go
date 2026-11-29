@@ -12,8 +12,6 @@ type Scheme struct {
 	Success, Warn, Danger ui.Color
 }
 
-// Space is the scenery and accent of one workspace, in the light and the
-// dark appearance. It stays a comparable value so theme caches can key on it.
 type Space struct {
 	Name, Label, Element string
 	Polarity             SpacePolarity
@@ -54,8 +52,6 @@ func (s Scheme) elements(success, warn, danger ui.Color) Scheme {
 	return s
 }
 
-// Spaces is the closed semantic matrix of sixteen Wu Xing Spaces
-// (wuxing@adr-0014 and wuxing@adr-0021).
 var Spaces = [...]Space{
 	{Name: "FiveElements", Label: "Five Elements", Element: "太和 · 五行全备", Polarity: PolarityHarmony, PlateBase: "five_elements", FocalX: 0.58, FocalY: 0.62,
 		Light: light("#F2E6CE", "#C6E3E1", "#FFFFFF", "#FBF7EE", "#2E5D8C", "#AB372F"),
@@ -107,18 +103,14 @@ var Spaces = [...]Space{
 		Dark:  dark("#0F1A20", "#142334", "#15181C", "#1D2229", "#A8C9E4", "#A8C9E4").elements(ui.Hex("#A4C2A8"), ui.Hex("#B5AA90"), darkDanger)},
 }
 
-// DefaultSpace is the Space of a window without a workspace folder.
 var DefaultSpace = Spaces[0]
 
 var legacySpaceAliases = map[string]string{
 	"Wood": "JiaWood", "Fire": "BingFire", "Earth": "WuEarth", "Metal": "GengMetal", "Water": "RenWater",
 }
 
-// legacySpaceSlots permanently freezes the original automatic assignment
-// order; adding Spaces must not change existing workspaces' identities.
 var legacySpaceSlots = [8]string{"FiveElements", "MetalWater", "WoodFire", "Earth", "Metal", "Wood", "Water", "Fire"}
 
-// SpaceNamed finds a canonical Space or resolves a read-only legacy alias.
 func SpaceNamed(name string) (Space, bool) {
 	for _, s := range Spaces {
 		if s.Name == name {
@@ -131,8 +123,6 @@ func SpaceNamed(name string) (Space, bool) {
 	return Space{}, false
 }
 
-// SpaceFor gives a workspace root a stable Space, so each folder keeps its
-// identity until the reader picks another.
 func SpaceFor(root string) Space {
 	if root == "" {
 		return DefaultSpace
@@ -146,8 +136,6 @@ func SpaceFor(root string) Space {
 	return space
 }
 
-// ResolveSpace prefers a saved canonical name or alias over automatic root
-// assignment, including for windows without a workspace folder.
 func ResolveSpace(root, savedName string) Space {
 	if space, ok := SpaceNamed(savedName); ok {
 		return space
@@ -167,8 +155,6 @@ func (s Space) In(dark bool) Scheme {
 
 func (s Space) Scheme() Scheme { return s.In(active.dark) }
 
-// Paint fills e with the scenery. Over a window material the scenery is
-// translucent so the desktop shows through it.
 func (s Space) Paint(e ui.Element, translucent bool) ui.Element {
 	sc := s.Scheme()
 	top := sc.From.Mix(sc.To, 0.22)
@@ -188,7 +174,6 @@ func (s Space) Paint(e ui.Element, translucent bool) ui.Element {
 	})
 }
 
-// Preview paints the compact scenery preview used by Space cards.
 func (s Space) Preview(e ui.Element, dark bool) ui.Element {
 	sc := s.In(dark)
 	return e.LinearGradient(ui.LinearGradient{
@@ -202,14 +187,11 @@ func (s Space) Preview(e ui.Element, dark bool) ui.Element {
 	})
 }
 
-// Swatch fills a small mark with the Space's colour at full strength.
 func (s Space) Swatch(e ui.Element) ui.Element {
 	sc := s.Scheme()
 	return e.Gradient(sc.Mark.Mix(sc.Paper, 0.28), sc.Mark, sceneryAngle)
 }
 
-// Dot fills a palette dot with both the Space's scenery and its mark so all
-// sixteen Wu Xing Spaces read distinctly side by side.
 func (s Space) Dot(e ui.Element) ui.Element {
 	sc := s.Scheme()
 	return e.LinearGradient(ui.LinearGradient{

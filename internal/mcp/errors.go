@@ -11,8 +11,6 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 )
 
-// appError is the stable, machine-readable failure a tool returns in
-// structuredContent when isError is true.
 type appError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -39,8 +37,6 @@ func newAppError(code, message string) *appError {
 	return &appError{Code: code, Message: message, Hint: hints[code]}
 }
 
-// classifyFailure turns a failure from the workspace or review service into a
-// stable app error.
 func classifyFailure(err error) *appError {
 	switch {
 	case err == nil:
@@ -75,7 +71,6 @@ func toolJSON(payload any) (mcpCallToolResult, *rpcError) {
 	}, nil
 }
 
-// appErrorOf reports the app error a tool result carries, if any.
 func appErrorOf(result mcpCallToolResult) *appError {
 	if !result.IsError {
 		return nil

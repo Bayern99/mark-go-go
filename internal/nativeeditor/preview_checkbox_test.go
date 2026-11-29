@@ -79,9 +79,6 @@ func abs(n int) int {
 	return n
 }
 
-// TestPreviewBulletAndTaskTextShareOneColumn pins the marker column: an
-// ordinary bullet and a task checkbox occupy the same 20 points, so the first
-// glyph of their text starts at the same x.
 func TestPreviewBulletAndTaskTextShareOneColumn(t *testing.T) {
 	const src = "- Alpha\n- [ ] Beta\n- [x] Gamma\n"
 	d := New(src)

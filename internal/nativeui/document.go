@@ -179,10 +179,6 @@ func documentStateText(doc workspace.DocumentInfo) string {
 	return strings.Join(parts, " · ")
 }
 
-// welcomePlate resolves the five stage gates and returns only a decoded,
-// cached image. Misses load off the UI thread and invalidate this window when
-// the current generation finishes; loading, missing and damaged assets all
-// leave the ordinary paper welcome in place.
 func (s *Shell) welcomePlate(c *ui.Context, m Model, availW, availH float32) *ui.Bitmap {
 	if s.Plates == nil || s.researchDocked || availW < portrait.Shell.WelcomeMinWidth || availH < portrait.Shell.WelcomeMinHeight || c.Preferences().HighContrast {
 		s.releasePlates()
@@ -220,9 +216,6 @@ func (s *Shell) welcomePlate(c *ui.Context, m Model, availW, availH float32) *ui
 		services.Invalidate()
 	})
 	if busy {
-		// All process slots are currently pinned by other welcome windows.
-		// Stay on plain paper without latching a permanent failure; onSlotFree
-		// invalidates this window as soon as capacity returns.
 		s.plate.slotsBusy(key)
 		return nil
 	}
@@ -335,10 +328,6 @@ func (s *Shell) releaseDisplayedPlate(c *ui.Context, key plates.Key, plate *ui.B
 		s.plateReleased = plate
 		return
 	}
-	// After(0) schedules one follow-up frame once the current paint pass has
-	// uploaded this bitmap to the renderer. Tracking pointer identity avoids
-	// releasing before paint on multi-pass build frames and still releases if
-	// the same key is later evicted and re-decoded.
 	c.After(0)
 }
 

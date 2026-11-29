@@ -3,27 +3,19 @@ package mcp
 import "encoding/json"
 
 const (
-	// modernProtocolVersion declares its version on every request.
-	modernProtocolVersion = "2026-07-28"
-	// latestLegacyProtocolVersion is the newest handshake-based revision the
-	// server answers when a legacy client asks for one it does not know.
+	modernProtocolVersion       = "2026-07-28"
 	latestLegacyProtocolVersion = "2025-11-25"
-	// defaultProtocolVersion serves a legacy client that never initializes.
-	defaultProtocolVersion = "2025-03-26"
+	defaultProtocolVersion      = "2025-03-26"
 
-	// channelFeynman names the Feynman HTTP channel in proposal sources and
-	// audit records; channelExternal names the local socket.
 	channelFeynman  = "mcp"
 	channelExternal = "external-ipc"
 
-	errCodeParseError       = -32700
-	errCodeInvalidRequest   = -32600
-	errCodeMethodNotFound   = -32601
-	errCodeInvalidParams    = -32602
-	errCodeInternalError    = -32603
-	errCodeResourceNotFound = -32002
-	// errCodeUnsupportedProtocolVersion reports a request that states a
-	// protocol revision this server does not implement.
+	errCodeParseError                 = -32700
+	errCodeInvalidRequest             = -32600
+	errCodeMethodNotFound             = -32601
+	errCodeInvalidParams              = -32602
+	errCodeInternalError              = -32603
+	errCodeResourceNotFound           = -32002
 	errCodeUnsupportedProtocolVersion = -32022
 )
 

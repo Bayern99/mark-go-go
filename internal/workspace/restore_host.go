@@ -222,8 +222,6 @@ func (h *Service) showQuitFailure(win *mygo.Window, err error, keyboard bool) {
 		}
 	}
 	if win != nil {
-		// A window exists, so the Portrait shell owns its alerts: keep the
-		// failure in-window rather than raising a native one above it.
 		log.Printf("markgogo: quit: %s", detail)
 		return
 	}
@@ -241,10 +239,6 @@ func (h *Service) showQuitFailure(win *mygo.Window, err error, keyboard bool) {
 
 func (h *Service) OnBeforeQuit(e *mygo.QuitEvent) {
 	if e.SessionEnding {
-		// The OS ends the session: the quit cannot be canceled, the process
-		// may exit as soon as this returns, and no sheet or alert could still
-		// be answered. Keep the session and let MyGo write each document in
-		// place on its way out.
 		h.persistSession()
 		h.mu.Lock()
 		h.quit.endSession()

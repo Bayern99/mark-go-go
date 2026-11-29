@@ -36,8 +36,6 @@ const acpSessionCloseTimeout = time.Second
 
 const statementPreviewInterval = 25 * time.Millisecond
 
-// thoughtOptionIDs and thoughtOptionCategories are the names agents use for the
-// reasoning-effort option: agy spells it thought_level, Codex reasoning_effort.
 var thoughtOptionIDs = []string{traceThoughtID, "thoughtLevel", "reasoning_effort"}
 
 var thoughtOptionCategories = []string{traceThoughtID, "thoughtLevel", "reasoning_effort", "reasoning"}
@@ -46,7 +44,6 @@ type ModelUpdater interface {
 	SetModels(backend string, models []string) error
 }
 
-// SelectionUpdater records the model and thought level the agent confirmed.
 type SelectionUpdater interface {
 	SetSelection(backend, model, thoughtLevel string) error
 }
@@ -55,15 +52,13 @@ type GenerationJob struct {
 	Req          genui.GenerateRequest
 	Backend      string
 	AgentCommand string
-	// Args are the arguments that make the command speak ACP over stdio;
-	// they are empty for codex-acp and ["acp"] for agy.
-	Args      []string
-	Model     string
-	ViewPath  string
-	Now       func() time.Time
-	Models    ModelUpdater
-	Selection SelectionUpdater
-	Timeout   time.Duration
+	Args         []string
+	Model        string
+	ViewPath     string
+	Now          func() time.Time
+	Models       ModelUpdater
+	Selection    SelectionUpdater
+	Timeout      time.Duration
 
 	Env []string
 
@@ -127,8 +122,6 @@ func RunGeneration(ctx context.Context, job GenerationJob, progress func(genui.G
 	return orchestrator.Run(ctx, sent)
 }
 
-// startAgent resolves and launches the backend's command with the arguments it
-// declared. It runs once per turn, inside the turn's folder.
 func (r *turnRunner) startAgent(dir string) error {
 	if r.agent != nil {
 		return nil
@@ -180,8 +173,6 @@ func (r *turnRunner) startAgent(dir string) error {
 	return nil
 }
 
-// Close releases the turn's process: an idle one whose session was closed is
-// kept for reuse, anything else exits.
 func (r *turnRunner) Close() error {
 	if r == nil {
 		return nil
@@ -363,10 +354,6 @@ func (r *turnRunner) step(phase genui.Phase, text string) error {
 	return r.turn.Progress(genui.GenerateProgress{Phase: phase, Text: text})
 }
 
-// applyModel writes the requested model through the declared model option and
-// only falls back to the legacy model list when that option is missing. A
-// failed write on the main path is reported as is: it never becomes a legacy
-// write, because the agent already said which values it accepts.
 func (r *turnRunner) applyModel(ctx context.Context, requested string) error {
 	if requested == "" {
 		return nil
@@ -400,7 +387,6 @@ func (r *turnRunner) applyModel(ctx context.Context, requested string) error {
 	}
 	value := requested
 	if !slices.Contains(r.legacyModels, value) && slices.Contains(r.legacyModels, r.job.Model) {
-		// The legacy model list is the only place a compound id may be used.
 		value = r.job.Model
 	}
 	r.markModelRequested(value)
@@ -422,9 +408,6 @@ func (r *turnRunner) applyModel(ctx context.Context, requested string) error {
 	return nil
 }
 
-// applyThoughtLevel writes the reasoning effort only when the current options
-// declare an option for it and offer the requested value. A backend that knows
-// neither is not a failure: the session simply runs at its own default.
 func (r *turnRunner) applyThoughtLevel(ctx context.Context, requested string) error {
 	if requested == "" {
 		return nil
@@ -457,8 +440,6 @@ func findThoughtOption(raw json.RawMessage) (acpConfigOption, bool) {
 	return findConfigOptionIn(raw, thoughtOptionIDs, thoughtOptionCategories)
 }
 
-// confirmedSelection records what the agent reported, so the settings page and
-// the next run use the values that took effect rather than the ones asked for.
 func (r *turnRunner) confirmedSelection() error {
 	if r.job.Selection == nil {
 		return nil
@@ -470,8 +451,6 @@ func (r *turnRunner) confirmedSelection() error {
 	if !confirmed || model == "" {
 		return nil
 	}
-	// Only the effort the agent reports back is recorded; an effort it did not
-	// confirm leaves the saved one alone.
 	thought := ""
 	requested := strings.TrimSpace(r.turn.ThoughtLevel)
 	if requested != "" {
@@ -540,9 +519,6 @@ func (m *modelConfirmation) note(actual, target string) {
 	m.actual = actual
 }
 
-// turnRunner is the ACP adapter behind genui.Runner: it owns the process, the
-// session and the declared options, and the orchestrator owns everything a
-// generation needs regardless of protocol.
 var _ genui.Runner = (*turnRunner)(nil)
 
 type turnRunner struct {
@@ -621,7 +597,6 @@ func (r *turnRunner) agentCallResult(method string, err error) error {
 	}
 }
 
-// authRequired names the sign-in the backend actually has, not always agy's.
 func (r *turnRunner) authRequired(detail string) error {
 	if b, ok := genui.BackendByID(r.job.Backend); ok && b.LoginHint != "" {
 		e := genui.NewFailure(genui.FailAuthRequired, "The agent is not signed in.", b.LoginHint)
@@ -794,8 +769,6 @@ func (r *turnRunner) markModelRequested(requested string) {
 	r.modelMu.Unlock()
 }
 
-// thoughtActual reads the effort the agent currently reports, from the latest
-// options it sent or its update notification.
 func (r *turnRunner) thoughtActual() (string, bool) {
 	opt, ok := findThoughtOption(r.currentOptions())
 	if !ok {
@@ -1028,8 +1001,6 @@ func choosePermissionOption(options []PermissionOption, allowed bool) string {
 	return fallback
 }
 
-// legacyModelValues reads the pre-configOptions model list an agent may still
-// declare. It is consulted only when session/new had no model option.
 func legacyModelValues(raw json.RawMessage) []string {
 	if len(raw) == 0 {
 		return nil

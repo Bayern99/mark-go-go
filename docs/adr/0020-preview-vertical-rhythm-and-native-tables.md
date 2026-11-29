@@ -59,3 +59,27 @@ Mark Go Go 采用 Portrait 2.0 界面设计语言（[ADR 0012](0012-portrait-2-c
 - `internal/portrait` 新增的垂直节奏与表格设计变量均须满足 ADR 0012 五类契约（来源登记 `portrait-derived`、取值锁定、16 套配色 WCAG AA、封闭阶梯、派生不变量），且原生包字面量只减不增。
 - `third_party/mygo/ui/editor` 的行内对齐改动为受控 vendored 补丁，须附带覆盖单行、多行折行与 CJK 命中测试的独立包测试。
 - 实施按 Parent Spec `#211` 下的 7 张垂直切片工单（`#212`–`#218`）在独立工作树推进，统一合入集成开发分支后由 Codex 执行 Standards + Spec 双轴审查。
+
+## 代码层决定
+
+- **`internal/nativeeditor/highlight.go`**：blockquote 是安静正文而不是警告，使用 Ink2；Markdown 没有其他 regexp 可以夺走这个 ink。ATX heading 的井号与粗体标题分开，避免 IBM Plex Mono 中相邻井号融入粗体。
+- **`internal/nativeeditor/motion.go`**：编辑器行背景在 editor 自己的文本几何中绘制，因此 fold、换行和滚动时块装饰与文字同帧移动。
+- **`internal/nativeeditor/preview.go`**：preview 隐藏整行及其换行并用块占位，使块继承原行空间；CJK 范围写在这里，因为 Portrait 契约不把 Unicode script tables 暴露给原生界面。
+- **`internal/nativeeditor/table.go`**：table 重建只在子文本与 raw cell 只差表格转义时保留 caret、selection 和 history。
+- **`internal/nativeeditor/theme.go`**：复制失败不能因为剪贴板已有正文而显示 Copied；section fold 的边界条件不能吞掉下一标题或错误折叠 EOF 前内容。主题只让 accent 与 warning 跟随 Space，其余 token 保持 portrait.CodeTheme。
+- **`internal/nativeeditor/findbar.go`**：match counter 预留最大计数宽度，个位数变化从 9 到 10 或 99 到 100 时 query field 不移动。
+- **`internal/nativeeditor/links.go`**：hover card 已经把 URL 作为 mono line 绘制，标题不能再重复同一 URL。
+- **`internal/nativeeditor/links.go`**：link 的 open、copy、edit 与 remove 同时出现在 pointer hover card 与 keyboard context menu，键盘 caret 所在链接必须拥有同等操作。
+- **`internal/nativeeditor/navigation.go`**：fold toggle 是 reading gutter 中的紧凑控件，并与 heading 首 glyph 保持一线空隙。
+- **`internal/nativeeditor/navigation.go`**：fold triangle 随 heading 尺寸缩放，避免 H1 使用与正文 heading 相同的小标记。
+- **`internal/nativeeditor/navigation.go`**：fold triangle 展开时向下、折叠时向右，圆角软化，视觉中心在两个方向都对齐几何中心。
+- **`internal/nativeeditor/preview.go`**：bullet 与 task checkbox 共享同一个 marker column 并居中，正文首 glyph 因此在同一 x 开始。
+- **`internal/nativeeditor/preview.go`**：Markdown soft break 通常显示为一个空格；两侧可见 rune 都是 CJK 时按 CommonMark 与中文排版规则无空格连接，hard break、两个行尾空格或反斜杠仍保留换行。判断时忽略隐藏的 emphasis delimiter，但保留可见标点。
+- **`internal/nativeeditor/preview.go`**：quoted heading 同时需要行内缩进与独立 font style，`addIndent` 必须把水平 inset 加入既有 style。
+- **`internal/nativeeditor/preview.go`**：thematic break 占用自己 Markdown 行的高度并垂直居中；清空该行会保留行高，让 rule 下方空间翻倍。
+- **`internal/nativeeditor/preview.go`**：Markdown source 中的 `##`、`->` 与 `:==` 必须按原字符显示，禁用会把它们合成单 glyph 的 ligature 与 contextual alternate。
+- **`internal/nativeeditor/preview.go`**：quote、code、table 与 callout 背景来自 Space token；内容、Space 或 appearance 任一变化都只重建一次。
+- **`internal/nativeeditor/special.go`**：Cancel 位于 primary action 左侧，与所有 Portrait dialog 的按钮顺序一致。
+- **`internal/nativeeditor/preview_test.go`**：Preview 按 Markdown source 的行布局自己的行，但读取与复制的是 CommonMark 从这些行组成的 paragraph。
+- **`internal/nativeeditor/table.go`**：table cell 中的 pipe 必须转义，单元格内的换行写成 Markdown table 能读回的 HTML break。
+- **`internal/nativeeditor/theme.go`**：编辑器共享 syntax token 保持 `portrait.CodeTheme` 的颜色，只覆盖文档自己的 accent 与 warning，使同一代码块在编辑器和聊天中读法一致。

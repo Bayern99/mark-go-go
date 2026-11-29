@@ -11,8 +11,6 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// decisionFixture is a service whose sessions point at real files on disk, so
-// every close and move decision is judged against bytes the test wrote.
 type decisionFixture struct {
 	host *Service
 	dir  string
@@ -28,7 +26,6 @@ func newDecisionFixture(t *testing.T, autosave mygo.Autosave) *decisionFixture {
 	return &decisionFixture{host: h, dir: t.TempDir()}
 }
 
-// writeFile puts body at dir/name with mode and returns the path.
 func (f *decisionFixture) writeFile(t *testing.T, name, body string, mode os.FileMode) string {
 	t.Helper()
 	path := filepath.Join(f.dir, name)
@@ -41,7 +38,6 @@ func (f *decisionFixture) writeFile(t *testing.T, name, body string, mode os.Fil
 	return path
 }
 
-// session records a tab for the file, as an open document would be.
 func (f *decisionFixture) session(t *testing.T, id, path string, edited bool) *docSession {
 	t.Helper()
 	s := &docSession{host: f.host, id: id, pathFn: func() string { return path }, edited: edited}
@@ -54,8 +50,6 @@ func (f *decisionFixture) session(t *testing.T, id, path string, edited bool) *d
 	return s
 }
 
-// edited reports the session's own dirty flag, which is what a session
-// without an open document publishes.
 func (f *decisionFixture) edited(id string) bool {
 	s, err := f.host.docSession(id)
 	if err != nil {
@@ -93,8 +87,6 @@ func readDecisionFile(t *testing.T, path string) string {
 	return string(body)
 }
 
-// TestClosePreflightClassifiesRealDocumentStates names every condition a
-// close must distinguish, with a real file behind each one.
 func TestClosePreflightClassifiesRealDocumentStates(t *testing.T) {
 	f := newDecisionFixture(t, mygo.AutosaveInPlace)
 	ctx := context.Background()
@@ -178,9 +170,6 @@ func TestClosePreflightAsksForEveryDocumentWhenAutosaveIsOff(t *testing.T) {
 	}
 }
 
-// TestDiscardLeavesTheFileBytesUnchanged is the e2e smoke test's guarantee at
-// the service level: Don't Save closes an autosave-off document without
-// writing a byte.
 func TestDiscardLeavesTheFileBytesUnchanged(t *testing.T) {
 	f := newDecisionFixture(t, mygo.AutosaveOff)
 	path := f.writeFile(t, "Discussion.md", "# Discussion\n\nOriginal draft.\n", 0o600)
@@ -207,8 +196,6 @@ func TestDiscardLeavesTheFileBytesUnchanged(t *testing.T) {
 	}
 }
 
-// TestFailedSaveKeepsEveryDocumentDirty checks the ordering a batch close must
-// keep: no document loses its dirty flag before every save has succeeded.
 func TestFailedSaveKeepsEveryDocumentDirty(t *testing.T) {
 	f := newDecisionFixture(t, mygo.AutosaveOff)
 	saving := f.writeFile(t, "saving.md", "# saving\n", 0o600)
@@ -225,7 +212,6 @@ func TestFailedSaveKeepsEveryDocumentDirty(t *testing.T) {
 	if got, want := ids(unsaved), []string{"saving"}; !sameIDs(got, want) {
 		t.Fatalf("unsaved documents = %v, want %v", got, want)
 	}
-	// The window never commits a close whose saves failed.
 	if f.edited("saving") == false || f.edited("discarding") == false {
 		t.Fatal("a failed close must leave every document edited")
 	}
@@ -256,9 +242,6 @@ func TestCommitCloseDiscardsOnlyTheChosenDocuments(t *testing.T) {
 	}
 }
 
-// TestMoveRefusesATakenDestinationBeforeTouchingIt covers the entry guard: a
-// replacement needs the user's confirmation, and asking for it must not have
-// changed either file.
 func TestMoveRefusesATakenDestinationBeforeTouchingIt(t *testing.T) {
 	f := newDecisionFixture(t, mygo.AutosaveOff)
 	source := f.writeFile(t, "essays/notes.md", "# source\n", 0o600)
@@ -277,8 +260,6 @@ func TestMoveRefusesATakenDestinationBeforeTouchingIt(t *testing.T) {
 	}
 }
 
-// TestMoveRefusesADestinationAnotherTabHas checks the reservation before any
-// rename, so an open destination is never lost.
 func TestMoveRefusesADestinationAnotherTabHas(t *testing.T) {
 	f := newDecisionFixture(t, mygo.AutosaveOff)
 	source := f.writeFile(t, "essays/notes.md", "# source\n", 0o600)
@@ -298,9 +279,6 @@ func TestMoveRefusesADestinationAnotherTabHas(t *testing.T) {
 	}
 }
 
-// TestMoveReplacementDisplacesAndRestoresTheDestination exercises the exact
-// pair MoveToFolder runs around the move: the destination leaves its name
-// first, and comes back untouched when the move fails.
 func TestMoveReplacementDisplacesAndRestoresTheDestination(t *testing.T) {
 	f := newDecisionFixture(t, mygo.AutosaveOff)
 	target := f.writeFile(t, "archive/notes.md", "# destination\n", 0o600)
@@ -329,7 +307,6 @@ func TestMoveReplacementDisplacesAndRestoresTheDestination(t *testing.T) {
 		t.Fatalf("temporary sibling survived the restore: %v", err)
 	}
 
-	// Partial copy at target is cleared when source stays intact.
 	displaced, err = displaceFile(target)
 	if err != nil {
 		t.Fatal(err)
@@ -344,7 +321,6 @@ func TestMoveReplacementDisplacesAndRestoresTheDestination(t *testing.T) {
 		t.Fatalf("restored over partial copy = %q, want original", got)
 	}
 
-	// The success path drops the displaced copy instead of restoring it.
 	displaced, err = displaceFile(target)
 	if err != nil {
 		t.Fatal(err)
@@ -381,9 +357,6 @@ func TestFailedInfoPromotesConflictAndRestoreDirtyReMarksDiscarded(t *testing.T)
 	}
 }
 
-// TestMoveTargetOfAnUntitledDocumentIsChecked covers the destination MyGo
-// computes for a document that has no file yet: the picker must be able to ask
-// before that write replaces something.
 func TestMoveTargetOfAnUntitledDocumentIsChecked(t *testing.T) {
 	f := newDecisionFixture(t, mygo.AutosaveOff)
 	directory := filepath.Join(f.dir, "archive")

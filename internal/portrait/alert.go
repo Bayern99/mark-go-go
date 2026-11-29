@@ -2,14 +2,11 @@ package portrait
 
 import "github.com/egoist/mygo/ui"
 
-// AlertAction is the optional action attached to an Alert.
 type AlertAction struct {
 	Label    string
 	OnAction func()
 }
 
-// Alert presents a titled message with a semantic tone. The optional body
-// adds detail and the optional action offers one next step.
 func Alert(c *ui.Context, tone Tone, title, body string, actions ...AlertAction) ui.Element {
 	label := title
 	if label == "" {

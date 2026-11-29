@@ -9,13 +9,6 @@ import (
 	"testing"
 )
 
-// TestGuardPolicyKeepsToolCallsInTheTurn covers the guard's own decisions
-// against real files: a read outside the turn's folder, a write that is not
-// out.json, a climb with "..", and a symbolic link that leaves the folder.
-//
-// The policy is plain JavaScript so it runs under Node, which is what Pi itself
-// needs; a machine without Node skips this and still runs the Go tests that prove
-// a turn never starts without the guard.
 func TestGuardPolicyKeepsToolCallsInTheTurn(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -53,8 +46,6 @@ func TestTheGuardShipsWithAMatchingVersion(t *testing.T) {
 	if !strings.Contains(string(source), "./policy.js") {
 		t.Error("the guard does not import the policy it ships with")
 	}
-	// The policy holds the version the guard reports; this package holds the one
-	// it accepts, and a mismatch stops a turn rather than generating unguarded.
 	policy, err := os.ReadFile(filepath.Join(dir, "policy.js"))
 	if err != nil {
 		t.Fatal(err)

@@ -8,13 +8,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// shortcutPlatform is replaceable by tests so the Ctrl-platform presentation
-// is covered even when the test binary runs on macOS.
 var shortcutPlatform = runtime.GOOS
 
-// shortcutKeys formats the platform's primary modifier through ui.Cmd: Command
-// on macOS and Control elsewhere. Key names stay separate keycaps on macOS;
-// Ctrl platforms use their conventional joined spelling in one keycap.
 func shortcutKeys(mods ui.Modifiers, keys ...string) []string {
 	if shortcutPlatform == "darwin" {
 		parts := make([]string, 0, len(keys)+4)

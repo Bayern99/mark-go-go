@@ -6,8 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// ToastSpec describes one transient operation notification. Reusing ID
-// updates the visible toast in place.
 type ToastSpec struct {
 	ID       string
 	Tone     Tone
@@ -17,7 +15,6 @@ type ToastSpec struct {
 	Timeout  time.Duration
 }
 
-// Notify shows or updates a toast in the viewport built by Toasts.
 func Notify(c *ui.Context, spec ToastSpec) {
 	c.AddToast(ui.Toast{
 		ID:      spec.ID,
@@ -29,7 +26,6 @@ func Notify(c *ui.Context, spec ToastSpec) {
 	})
 }
 
-// Toast builds one toast with the same look used by Toasts.
 func Toast(c *ui.Context, spec ToastSpec) ui.Element {
 	return toast(c, ui.Toast{
 		ID:      spec.ID,
@@ -41,8 +37,6 @@ func Toast(c *ui.Context, spec ToastSpec) ui.Element {
 	})
 }
 
-// Toasts builds the shell's toast viewport. ToastViewportBase owns the
-// newest-three limit, timeouts, focus pausing, and Escape dismissal.
 func Toasts(c *ui.Context) ui.Element {
 	return ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
 		viewport.Padding(16).AlignItems(ui.End).Gap(8)
@@ -58,7 +52,7 @@ func toast(c *ui.Context, t ui.Toast) ui.Element {
 	root := parts.Root.Row().Gap(10).Padding(10, 12).Radius(Radii.L).
 		MaxWidth(380).AlignItems(ui.Center).Label(t.Title)
 	pop := Materials.Pop
-	pop.Shadows = pop.Shadows[1:] // Toast owns its one crisp border.
+	pop.Shadows = pop.Shadows[1:]
 	pop.Apply(root)
 	root.Border(0.5, tone.Border).Background(Colors.Paper.Mix(tone.Solid, toneWashAlpha))
 	enter := ui.Motion{Y: 8, Opacity: 0}

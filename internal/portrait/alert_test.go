@@ -75,8 +75,6 @@ func TestAlertKeepsTitleAndBodyInProportion(t *testing.T) {
 	if !ok {
 		t.Fatal("body is missing")
 	}
-	// A 14/22 body under a 13/18 title read upside down: both lines belong to
-	// the UI style so the title's weight, not its size, leads.
 	if body.H != portrait.Type.UI.Leading {
 		t.Fatalf("body leading %v, want the title's %v", body.H, portrait.Type.UI.Leading)
 	}

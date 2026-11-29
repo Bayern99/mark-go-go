@@ -32,9 +32,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// testConfig points the runner at the fake Pi in this test binary. The folder
-// the guard is written to and the process the turn starts are real, so what the
-// tests read is what the app would launch.
 func testConfig(t *testing.T, logPath string) Config {
 	t.Helper()
 	return Config{
@@ -95,8 +92,6 @@ func TestATurnStartsPiInTheTurnsFolderWithOnlyTheFileTools(t *testing.T) {
 		t.Fatalf("started %d processes, want one", len(starts))
 	}
 	args := fixtureStrings(starts[0]["args"])
-	// The guard file lives in a folder of its own, so its path is the one
-	// argument the test cannot know in advance.
 	if len(args) != 11 {
 		t.Fatalf("args = %v, want eleven arguments", args)
 	}

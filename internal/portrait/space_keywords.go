@@ -2,8 +2,6 @@ package portrait
 
 import "strings"
 
-// spacePinyin is the toneless reading of each Space's stem (or cycle) and
-// its two-character mood, so search can match zhaorong as well as 昭融.
 var spacePinyin = map[string]string{
 	"FiveElements": "taihe wuxingquanbei",
 	"JiaWood":      "jiamu zhili",
@@ -23,9 +21,6 @@ var spacePinyin = map[string]string{
 	"MetalWater":   "jinshengshui cuiqing",
 }
 
-// SearchKeywords is the needle for one Space: English label, canonical name,
-// Chinese element, toneless pinyin, and polarity. It is derived data, not a
-// field, so Space stays a comparable value.
 func (s Space) SearchKeywords() string {
 	parts := []string{s.Label, s.Name, s.Element, spacePinyin[s.Name], s.polarityKeywords()}
 	out := make([]string, 0, len(parts))

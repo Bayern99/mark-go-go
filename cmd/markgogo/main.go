@@ -1,6 +1,3 @@
-// Command markgogo is the thin Mark Go Go client for external agents. It talks
-// to the running app over its local socket and reads files itself when the app
-// is not running; it does not link the desktop UI.
 package main
 
 import (
@@ -23,8 +20,6 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/markdown"
 )
 
-// Exit codes. Each stable app error code has its own, so a script can branch on
-// the status alone.
 const (
 	exitOK               = 0
 	exitFailure          = 1
@@ -71,7 +66,6 @@ type app struct {
 	client ipc.Client
 }
 
-// run is the whole CLI, so tests can drive it without a process.
 func run(argv []string, stdout, stderr io.Writer) int {
 	return runWith(os.Stdin, argv, stdout, stderr)
 }
@@ -131,7 +125,6 @@ func runWith(stdin io.Reader, argv []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// fail reports an error the way a script can read it, and never on stdout.
 func (a *app) fail(err error) {
 	var appErr *ipc.AppError
 	if !errors.As(err, &appErr) {
@@ -174,8 +167,6 @@ func (a *app) write(payload any) int {
 	return exitOK
 }
 
-// deliver writes a tool's structured result and maps its error code to an exit
-// status.
 func (a *app) deliver(result json.RawMessage, err error) int {
 	if err != nil {
 		a.fail(err)
@@ -193,16 +184,12 @@ func (a *app) deliverPayload(result json.RawMessage) int {
 	return a.write(payload)
 }
 
-// flags builds a quiet flag set; parse then keeps reading flags that follow
-// positional arguments, so `read doc.md --sections` reads the way the help
-// writes it.
 func (a *app) flags(name string) *flag.FlagSet {
 	set := flag.NewFlagSet(name, flag.ContinueOnError)
 	set.SetOutput(io.Discard)
 	return set
 }
 
-// parse splits flags from positionals and stops at "--".
 func parse(set *flag.FlagSet, args []string) ([]string, error) {
 	var positional []string
 	rest := args
@@ -356,7 +343,6 @@ func (a *app) runRead(args []string) int {
 	return a.readFromDisk(document, "", *heading, startLine, endLine)
 }
 
-// readFromDisk reads a document without the app: text, outline or notes.
 func (a *app) readFromDisk(document, kind, heading string, startLine, endLine int) int {
 	path := document
 	if !filepath.IsAbs(path) {
@@ -420,7 +406,6 @@ func findSection(sections []markdown.Section, heading string) (markdown.Section,
 	return markdown.Section{}, false
 }
 
-// deliverResource unwraps an MCP resource read into readable JSON.
 func (a *app) deliverResource(result json.RawMessage) int {
 	var payload struct {
 		Contents []struct {

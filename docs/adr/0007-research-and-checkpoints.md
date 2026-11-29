@@ -9,3 +9,13 @@
 Feynman 的工具在本机写文件，工具通知可能晚于写入。研究进程在独立目录生成 Markdown，宿主将新文件发布到工作区。修改已有原文时，编辑器提供当前缓冲区副本，用户审阅差异后应用。编辑器在应用时核对文档身份、版本和正文，并通过 Markdown 编辑事务保留撤销能力。
 
 Git 检查点面向正在编辑的一份原文。宿主按仓库内的路径将已保存的文字记录为独立本地引用，让该文件的版本恢复与同仓库的其他暂存工作互不干扰。恢复使用相同的编辑事务。不在 Git 仓库中时，每篇文档最多保留 50 个快照；之后执行 `git init` 仍可读取这些快照。检查点按路径记录，文档改名后从新路径重新开始。
+
+## 代码层决定
+
+- **`internal/nativereview/diff.go`**：审阅差异保留两侧原文，并让成对的删除行和插入行显示制表符、行尾空格、CRLF 与缺失末尾换行；只有空白差异的行必须能被看见。
+- **`internal/review/proposal.go`**：提议被关闭时不直接丢失，而是保留可撤销状态；恢复只在目标文档没有更新的提议排队时进行，Undo 永远不能覆盖更新的工作。
+- **`internal/nativereview/panels.go`**：提议标签超过可读数量上限后进入选择器，界面不能把所有标签压缩到不可读。
+- **`internal/nativereview/scene.go`**：验收场景复用真实提议、检查点和差异绘制代码，不为截图复制一套界面逻辑。
+- **`internal/nativereview/diff.go`**：diff 的文本切分保留每一行的行尾 terminator，最后一行没有换行时 terminator 为空；只有这样，CRLF、LF 与缺失末尾换行才能在审阅中区分。
+- **`internal/nativereview/panels.go`**：被关闭的提议保留 hunks 与已作决定，Undo 以原 proposal ID 重新提交并回放决定；超时后的 toast 不再能恢复提议。
+- **`internal/nativereview/panels.go`**：提议标签以 proposal ID 为 key，而不是以文件名或显示标签为 key；同名文档用所在文件夹消歧，因此 ID 记录不一致或 basename 相同也不会合并两个提议。

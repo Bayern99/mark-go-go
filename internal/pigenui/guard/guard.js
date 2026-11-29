@@ -1,8 +1,3 @@
-// The guard extension Mark Go Go loads into every Pi generation. The host
-// passes the turn's allowed paths through the environment, which never changes
-// for the life of the process, and this extension reports that it is guarding
-// before the host sends a prompt. If it is not guarding, the host must not
-// generate anything: Pi has no sandbox of its own.
 import { GUARD_VERSION, blockedReason } from "./policy.js";
 
 const STATUS_KEY = "mgo-guard";

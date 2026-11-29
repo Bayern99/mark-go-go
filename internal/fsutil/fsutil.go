@@ -150,10 +150,6 @@ func DefaultUserBinDirs() []string {
 	return StableUserBinDirsFor(home, "/opt/homebrew/bin", "/usr/local/bin")
 }
 
-// StableUserBinDirsFor lists where a user's CLI tools live when the app was
-// started from Finder: its PATH holds no shell initialization, so the Node
-// version manager directories have to be named here. fnm's default alias is a
-// stable path; the fnm_multishells directories are per-shell and never used.
 func StableUserBinDirsFor(home string, system ...string) []string {
 	var dirs []string
 	if home != "" {

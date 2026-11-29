@@ -1,5 +1,3 @@
-// Command portrait-gallery opens the live Portrait component matrix.
-// It is deliberately separate from the Mark Go Go application binary.
 package main
 
 import (

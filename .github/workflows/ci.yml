@@ -2,10 +2,6 @@ name: CI
 
 on:
   pull_request:
-    # Documentation-only pull requests start no runner. No job here is a
-    # required check: a path-filtered required workflow stays pending and
-    # blocks the merge. Require a check only after moving this filter into
-    # the jobs, so a skipped job still reports success.
     paths:
       - '**'
       - '!README*.md'
@@ -19,8 +15,6 @@ on:
       - 'docs/genui/view-format.md'
       - '!.out-of-scope/**'
       - '!.devin/**'
-  # Every commit on main runs the whole suite, documentation included, and is
-  # never cancelled by a newer one.
   push:
     branches: [main]
   workflow_dispatch:
@@ -50,6 +44,8 @@ jobs:
             printf 'Go files need gofmt:\n%s\n' "$unformatted" >&2
             exit 1
           fi
+      - name: Check comment ratchet
+        run: go test . -run TestCommentRatchet -count=1
       - run: go tool mygo vet
       - name: Cross-compile Windows host
         run: GOOS=windows GOARCH=amd64 go build ./...
@@ -68,9 +64,6 @@ jobs:
           - { label: nativeeditor, packages: ./internal/nativeeditor }
           - label: remaining
             exclude: internal/nativeui internal/nativegenui internal/portrait internal/agent/feynman internal/nativefeynman internal/nativeeditor
-          # Contrast rasterizes every Space × Light/Dark; it dominated one
-          # round-robin shard. Run Light and Dark on their own machines, and
-          # compile the nativeui race binary once per job.
           - { label: nativeui contrast Light, suite: nativeui, run: 'TestSettingsContrastOnPaintedSurfaces/.*/Light$' }
           - { label: nativeui contrast Dark, suite: nativeui, run: 'TestSettingsContrastOnPaintedSurfaces/.*/Dark$' }
           - { label: nativeui 1/4, suite: nativeui, shard: 1, shards: 4, skip: TestSettingsContrastOnPaintedSurfaces }

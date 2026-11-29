@@ -15,8 +15,6 @@ func SectionHashAsWritten(section string) string {
 	return markdown.SectionHashAsWritten(section)
 }
 
-// SectionHashOf hashes the text a SectionRef names, in UTF-16 offsets, without
-// the ranges the section excludes.
 func SectionHashOf(text string, sec SectionRef) (string, bool) {
 	var hashed strings.Builder
 	at := sec.Start

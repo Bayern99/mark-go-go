@@ -466,8 +466,6 @@ func ExtractSections(markdown string) []Section {
 	return out
 }
 
-// ContentStart is the offset just past a note's opening marker, where its
-// text begins.
 func (n Note) ContentStart() int { return n.cutStart }
 
 func (n Note) ByteRange() (start, end int) { return n.startByte, n.endByte }

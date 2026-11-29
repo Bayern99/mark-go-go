@@ -1,6 +1,7 @@
 # Mark Go Go
 
 以代码、测试和配置确认当前行为。用命名、结构和测试表达意图。代码注释保留工具指令和许可证。
+注释棘轮测试强制执行该规则，`.devin/skills/delete-comment` 是清理流程。
 
 - 术语与决策：[GLOSSARY.md](GLOSSARY.md) · [相关 ADR](docs/adr/)。
 - Issues：用 `gh` 操作 `Bayern99/mark-go-go`。分诊见 [triage-labels.md](docs/agents/triage-labels.md)。

@@ -112,15 +112,10 @@ func paletteFor(s Scheme, dark bool) Palette {
 	}
 }
 
-// importantTone is GitHub's violet for an Important alert. It is fixed rather
-// than derived from the Space: a Space whose accent and danger tone meet, as
-// Fire's do, would otherwise paint Important like Note or Caution.
 var importantTone = paletteTone{Light: ui.Hex("#8250DF"), Dark: ui.Hex("#C4B5FD")}
 
-// paletteTone is a color pair that does not follow the Space's tokens.
 type paletteTone struct{ Light, Dark ui.Color }
 
-// ForAppearance returns the tone for the light or the dark palette.
 func (t paletteTone) ForAppearance(dark bool) ui.Color {
 	if dark {
 		return t.Dark

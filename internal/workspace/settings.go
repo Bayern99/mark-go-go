@@ -16,17 +16,9 @@ import (
 
 const settingsSchemaVersion = 2
 
-// GenUIBackend is one backend's own configuration. A new backend starts from
-// the registry defaults, so an untouched backend still knows how its CLI is
-// launched.
 type GenUIBackend struct {
-	Command string `json:"command,omitempty"`
-	// Provider is the provider the saved model belongs to. Pi names a provider
-	// in its credential check, its model write and its Terminal login, so the
-	// app records it beside the model instead of guessing from the model id.
-	Provider string `json:"provider,omitempty"`
-	// Args has no omitempty: an explicitly empty list is how a backend's
-	// default arguments are removed, which nil still means "use the default".
+	Command      string              `json:"command,omitempty"`
+	Provider     string              `json:"provider,omitempty"`
 	Args         []string            `json:"args"`
 	Model        string              `json:"model,omitempty"`
 	Models       []string            `json:"models"`
@@ -42,9 +34,7 @@ type GenUISettings struct {
 type Settings struct {
 	SchemaVersion int           `json:"schemaVersion"`
 	GenUI         GenUISettings `json:"genui"`
-	// ExternalIPC opens the local socket external agents and the markgogo CLI
-	// use. It is off until the user turns it on.
-	ExternalIPC bool `json:"externalIPC,omitempty"`
+	ExternalIPC   bool          `json:"externalIPC,omitempty"`
 }
 
 type GenUIBackendPatch struct {
@@ -95,8 +85,6 @@ func defaultSettings() Settings {
 
 func DefaultSettings() Settings { return defaultSettings() }
 
-// For returns a backend's settings, filling anything the file left out from the
-// registry defaults so a partially written file still launches.
 func (g GenUISettings) For(id string) GenUIBackend {
 	id = genui.NormalizeBackendID(id)
 	settings := defaultBackendSettings(id)
@@ -120,8 +108,6 @@ func (g GenUISettings) For(id string) GenUIBackend {
 	return settings
 }
 
-// Active is the backend a generation runs on and its settings. The default
-// backend is Antigravity, which is what settings.json v1 meant by "agy".
 func (g GenUISettings) Active() (string, GenUIBackend) {
 	id := genui.NormalizeBackendID(g.Backend)
 	if id == "" {
@@ -153,9 +139,7 @@ type settingsStore struct {
 	mu       sync.Mutex
 	dir      string
 	onChange func(Settings)
-	// detect names the backend a first run should use. Nil keeps Antigravity,
-	// so a store built without a probe stays deterministic.
-	detect func() string
+	detect   func() string
 }
 
 func (st *settingsStore) path() string {
@@ -196,8 +180,6 @@ func (st *settingsStore) getLocked() Settings {
 		raw = value
 	}
 	if len(raw) == 0 {
-		// settings.json v1 kept the agent in top-level fields; they belonged to
-		// agy, so they move to the Antigravity backend unchanged.
 		_, command := fields["agentCommand"]
 		_, model := fields["model"]
 		_, models := fields["models"]
@@ -342,9 +324,6 @@ func applyGenUIPatch(g *GenUISettings, p GenUIPatch) error {
 	return nil
 }
 
-// SetSelection records the model and effort an agent confirmed. Empty values
-// are left as they are, so an agent that applies only the model does not erase
-// the effort the user chose.
 func (st *settingsStore) SetSelection(backendID, model, thoughtLevel string) error {
 	st.mu.Lock()
 	if st.dir == "" {
@@ -386,8 +365,6 @@ func (st *settingsStore) SetSelection(backendID, model, thoughtLevel string) err
 	return nil
 }
 
-// writeLocked persists committed settings and returns the listener to call
-// after the lock is released.
 func (st *settingsStore) writeLocked(s Settings) (func(Settings), error) {
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
@@ -399,7 +376,6 @@ func (st *settingsStore) writeLocked(s Settings) (func(Settings), error) {
 	return st.onChange, nil
 }
 
-// setModels records the models an agent declared. A nil list leaves the previous list intact.
 func (st *settingsStore) setModels(backendID string, models []string) error {
 	cleaned := cleanModels(models)
 	if st == nil || models == nil {

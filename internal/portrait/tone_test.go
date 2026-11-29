@@ -13,11 +13,8 @@ func TestTonesMeetWCAGAA(t *testing.T) {
 		paper := wcagColor(portrait.Colors.Paper)
 		black := ui.RGB(0, 0, 0)
 		for _, tc := range []struct {
-			name string
-			tone portrait.Tone
-			// A hairline tone announces no semantic boundary: its wash carries
-			// the shape, so its border token is the calm line instead of a
-			// 3:1 boundary.
+			name     string
+			tone     portrait.Tone
 			hairline bool
 		}{
 			{"Neutral", portrait.Tones.Neutral, true},

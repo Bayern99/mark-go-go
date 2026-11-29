@@ -201,8 +201,6 @@ func TestMCPRootBindingDoesNotReviveWhenAWorkspaceReopens(t *testing.T) {
 	svc.addWorkspaceToWindow("ws-0", root, "", nil)
 	t.Cleanup(func() {
 		svc.forgetWindow(nil)
-		// forgetWindow persists the session in the background; let it finish
-		// before the settings folder is removed.
 		svc.sessionWG.Wait()
 	})
 	if binding() {

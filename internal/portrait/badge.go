@@ -2,12 +2,10 @@ package portrait
 
 import "github.com/egoist/mygo/ui"
 
-// Badge presents a short status label with a semantic tone.
 func Badge(c *ui.Context, text string, tone Tone) ui.Element {
 	return badge(c, Icon{}, text, tone)
 }
 
-// BadgeLeadingIcon presents a badge with a decorative Phosphor icon.
 func BadgeLeadingIcon(c *ui.Context, icon Icon, text string, tone Tone) ui.Element {
 	return badge(c, icon, text, tone)
 }

@@ -15,3 +15,15 @@ Status: accepted
 - 留在 A2UI 的 JSON 组件：没有表达式和状态语法，原语目录下输出冗长。
 - 用 WebView 内嵌上游 React 渲染器：与原生界面方向相反。
 - 依赖上游 `@openuidev/a2ui`：该包为实验性的 TypeScript 实现，这里只沿用“components 里放语句”的约定。
+
+## 代码层决定
+
+- **`internal/nativegenui/panel.go`**：GenUI 设置页通过接缝访问工作区服务，测试使用假实现，不启动 agent 或终端；面板的 backend 摘要是只读状态，设置页才是编辑器。
+- **`internal/nativegenui/settings_actions.go`**：窗口重新聚焦只重新探测登录状态，让 Terminal 中完成的登录显现出来；模型目录不会因为聚焦而自动打开会话，只有 Test & Refresh 明确刷新模型。
+- **`internal/nativegenui/settings.go`**：reasoning effort 只在当前模型声明该选项并提供所请求级别时写入；没有级别的模型不显示选择。
+- **`internal/nativegenui/source_preview.go`**：一次新运行的截止逻辑不能清掉更新的运行；source preview 只由明确点击打开，指针移动和键盘焦点都不拥有它，只有固定弹层里的按钮才会切换到 Markdown。
+- **`internal/nativegenui/panel.go`**：附件位置只修正能在 MyGo 窗口钳制后保留下来的基准位置，避免窄窗口上重复应用左缩进。
+- **`internal/nativegenui/panel.go`**：关闭 GenUI 时取消进行中的生成并停止监听，但已保存 view 留在磁盘；重新打开插件后读取该 view，而不是把关闭插件当作删除内容。
+- **`internal/nativegenui/reading_test.go`**：highlight 的旧截止时间不能清理更新的 highlight；测试用虚拟时钟先到达旧 deadline，验证只有最新一次运行拥有自己的结束路径。
+- **`internal/nativegenui/settings.go`**：后端编辑字段保留半输入状态，切换后端或重绘不能丢弃用户尚未保存的文字。
+- **`internal/nativegenui/settings.go`**：模型列表以最近一次 refresh 为准；refresh 尚未返回声明前沿用已保存列表，避免界面把离线或未完成刷新误当作没有模型。

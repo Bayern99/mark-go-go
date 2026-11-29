@@ -9,14 +9,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// SceneSettingsPage is the GenUI settings page the reader installs, drawn from
-// the given settings by the same code, for the acceptance scenes.
 func SceneSettingsPage(settings workspace.Settings) nativeui.SettingsPage {
 	return SceneSettings(SceneSettingsState{Settings: settings})
 }
 
-// SceneSettingsState is the visual state of the GenUI plugin detail for an
-// acceptance scene: the saved backend plus the last probe, models, and error.
 type SceneSettingsState struct {
 	Settings workspace.Settings
 	Status   genui.ProbeResult
@@ -40,7 +36,6 @@ func SceneSettings(state SceneSettingsState) nativeui.SettingsPage {
 	return p.settingsPage()
 }
 
-// SceneRequest draws the reader's floating generation composer.
 func SceneRequest(c *ui.Context, request string) {
 	v := &documentView{request: request, loaded: true}
 	p := &panel{settings: workspace.DefaultSettings()}
@@ -56,8 +51,6 @@ func SceneFailure(c *ui.Context, message, hint, detail string) {
 	p.drawReader(c, v, d, "", false)
 }
 
-// SceneReading builds a reading view from published statement JSON, so a scene
-// draws the reader's own controls.
 func SceneReading(data string) (*Reading, error) {
 	surface, err := Open(data)
 	if err != nil {

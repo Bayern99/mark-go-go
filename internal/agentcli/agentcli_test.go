@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// writeShipped lays out a build that carries a markgogo executable.
 func writeShipped(t *testing.T, dir string) string {
 	t.Helper()
 	source := filepath.Join(dir, Name)

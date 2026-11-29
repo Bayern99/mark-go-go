@@ -72,18 +72,12 @@ var (
 	windowSequence atomic.Uint64
 )
 
-// AfterWorkspaceChange runs once a window has refreshed for a workspace
-// change. The app installs its Open Recent refresh here: the submenu is the
-// app's own, and MyGo only refreshes the role-based one.
 var AfterWorkspaceChange func()
 
 func WindowFor(native *mygo.Window) *Window {
 	return windowRegistry[native]
 }
 
-// FrontWindow returns a window Portrait has registered, preferring the one the
-// app has focused, so a menu command that arrives before its window is
-// registered still runs in a real Portrait window.
 func FrontWindow() *Window {
 	if w := WindowFor(mygo.FocusedWindow()); w != nil {
 		return w
@@ -96,8 +90,6 @@ func FrontWindow() *Window {
 	return nil
 }
 
-// ResetAllMenuStates invalidates cached Undo/Redo menu enablement across all
-// open Portrait windows after the application menu is rebuilt.
 func ResetAllMenuStates() {
 	for _, w := range windowRegistry {
 		if w != nil {
@@ -206,8 +198,6 @@ func NewWindow(host *workspace.Service, opts mygo.WindowOptions, extensions ...f
 	return NewWindowWithPlates(host, opts, nil, extensions...)
 }
 
-// NewWindowWithPlates shares one lazy plate store across all application
-// windows while giving each window a stable cache and release identity.
 func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plateStore *plates.Store, extensions ...func(*Window) Panels) *mygo.Window {
 	w := &Window{host: host, documents: make(map[string]*openDocument)}
 	w.shell.Plates = plateStore
@@ -284,9 +274,6 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 		})
 	})
 	if w.win == nil {
-		// RunOnMain drops its closure once the loop has shut down. Ask mygo
-		// for the same destroyed placeholder it returns in that case, rather
-		// than handing nil to callers that expect a window.
 		w.win = mygo.NewWindow(opts)
 	}
 	w.RefreshPandoc()
@@ -399,9 +386,6 @@ func (w *Window) publish(id string, attempt int) error {
 	if w.closing[id] {
 		return nil
 	}
-	// Keep the session's scroll position current without writing it to disk
-	// here: every frame would then write the session. The tab, view and quit
-	// persistence paths save whichever value is latest.
 	w.host.SetDocumentScrollY(id, d.source.ScrollY())
 	if d.published == d.source.Version() {
 		return nil

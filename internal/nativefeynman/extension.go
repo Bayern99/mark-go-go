@@ -124,8 +124,6 @@ func (p *panel) syncConnection() {
 	p.connectRoot(false)
 }
 
-// reconnect tears down the current connection and starts a new one. It is only
-// called from explicit user actions, so failures never start a retry loop.
 func (p *panel) reconnect() {
 	p.connectRoot(true)
 }
@@ -235,8 +233,6 @@ func (p *panel) resetSessionViews() {
 	p.resetQuestionState()
 }
 
-// switchRoot drops every view that describes the previous workspace so
-// stale conversations, forks, and trees cannot leak into the new root.
 func (p *panel) switchRoot(root string) {
 	p.settingsRoot = ""
 	p.confirmationOpen = false
@@ -432,7 +428,6 @@ func (p *panel) header(c *ui.Context) {
 				p.loadSessions(s.root)
 			}
 		}
-		// Leave room for Settings at the popover's end and begin below the tabs.
 		popoverWidth := portrait.Form.MenuMin
 		if panelWidth := heading.Bounds().W; panelWidth > 0 {
 			popoverWidth = min(portrait.Form.MenuMax, panelWidth-portrait.Sizes.Regular-portrait.Form.Gap-2*portrait.Shell.PageInset)

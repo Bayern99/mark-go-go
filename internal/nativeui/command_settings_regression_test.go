@@ -362,7 +362,6 @@ func TestNarrowResearchDrawerHasOneVisibleTitleAndKeepsPanelTools(t *testing.T) 
 			visibleTitles++
 		}
 	}
-	// One is the dialog's accessible label and one is the single visible title.
 	if visibleTitles != 2 {
 		t.Fatalf("Research title/label count = %d, want 2: %v", visibleTitles, app.Texts())
 	}
@@ -442,7 +441,6 @@ func TestSettingsSearchRapidTypeAndEnterOpensDisplayedMatch(t *testing.T) {
 	app.Frame()
 	app.Key(0, ui.KeySlash)
 	app.Frame()
-	// Deliver text and Enter without an intermediate frame.
 	app.Type("key")
 	app.Key(0, ui.KeyEnter)
 	app.Frame()

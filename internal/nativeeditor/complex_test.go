@@ -512,7 +512,6 @@ func TestChevronFoldMovesEOFCaretToLastVisibleHeading(t *testing.T) {
 		})
 	}
 
-	// Selection ending at EOF also collapses to the visible heading.
 	const src = "# One\n\nBody.\n\n# Two\n\nLast."
 	d := nativeeditor.New(src)
 	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 740, 420)
@@ -530,7 +529,6 @@ func TestChevronFoldMovesEOFCaretToLastVisibleHeading(t *testing.T) {
 		t.Fatalf("selection ending at EOF left caret at %d..%d, want %d", a, z, twoStart)
 	}
 
-	// Non-last section boundary: caret at the start of the next heading stays there.
 	d2 := nativeeditor.New(src)
 	tt2 := ui.NewTester(func(c *ui.Context) { d2.View(c, false).Fill().AutoFocus() }, 740, 420)
 	tt2.Frame()
@@ -546,7 +544,6 @@ func TestChevronFoldMovesEOFCaretToLastVisibleHeading(t *testing.T) {
 		t.Fatalf("non-last boundary fold moved caret to %d..%d, want %d", a, z, twoStart)
 	}
 
-	// Keyboard fold at EOF after an empty final heading must not fold an earlier section.
 	const emptyLast = "# One\n\nBody.\n\n# Empty"
 	d3 := nativeeditor.New(emptyLast)
 	tt3 := ui.NewTester(func(c *ui.Context) { d3.View(c, false).Fill().AutoFocus() }, 740, 420)

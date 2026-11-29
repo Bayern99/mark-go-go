@@ -72,7 +72,7 @@ func (g Glass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 type MaterialSet struct {
 	Raised, RaisedHover, RaisedPress                   Surface
 	AccentRaised, AccentRaisedHover, AccentRaisedPress Surface
-	Card, GlassCapsule                                 Surface
+	Card, PaperCapsule, GlassCapsule                   Surface
 	Row, Sunken, Track, Sheet, Pop, Page               Surface
 	Glass, GlassOverlay, Backdrop                      Glass
 	GlassSelected, GlassHover                          ui.Color
@@ -94,9 +94,12 @@ func materialsFor(p Palette, dark bool) MaterialSet {
 	edge := func(a float32) ui.Color { return p.Accent.Mix(black(1), 0.35).Alpha(a) }
 	if !dark {
 		glassSelected := white(0.85)
+		capsuleShadow := out(0, 2, 5, -1, black(0.18))
+		raised := flat(p.Paper,
+			in(0, 0, 0, 0.5, black(0.12)), out(0, 1, 2, 0, black(0.05)), out(0, 2, 6, -2, black(0.04)))
 		return MaterialSet{
-			Raised: flat(p.Paper,
-				in(0, 0, 0, 0.5, black(0.12)), out(0, 1, 2, 0, black(0.05)), out(0, 2, 6, -2, black(0.04))),
+			Raised:       raised,
+			PaperCapsule: raised.withShadow(capsuleShadow),
 			RaisedHover: flat(p.Paper,
 				in(0, 0, 0, 0.5, black(0.16)), out(0, 1, 3, 0, black(0.07)), out(0, 4, 10, -3, black(0.07))),
 			RaisedPress: flat(p.Paper.Mix(p.Ink, 0.07),
@@ -125,16 +128,19 @@ func materialsFor(p Palette, dark bool) MaterialSet {
 				in(0, 0, 0, 0.5, white(0.60)), out(0, 0, 0, 0.5, black(0.10)), out(0, 4, 12, 0, black(0.06)), out(0, 24, 60, -12, black(0.22))}},
 			GlassSelected: glassSelected,
 			GlassCapsule: flat(glassSelected,
-				in(0, 0, 0, 0.5, black(0.16)), in(0, 1.5, 0, 0, white(0.98)), out(0, 2, 5, -1, black(0.18))),
+				in(0, 0, 0, 0.5, black(0.16)), in(0, 1.5, 0, 0, white(0.98)), capsuleShadow),
 			GlassHover: white(0.50),
 			Backdrop:   Glass{Tint: p.ModalScrim, Fallback: p.ModalScrim, Blur: 12},
 		}
 	}
 	lift := func(t float32) ui.Color { return p.Paper.Mix(p.Ink, t) }
 	glassSelected := p.Paper.Alpha(0.85)
+	capsuleShadow := out(0, 2, 5, -1, black(0.58))
+	raised := flat(lift(0.07),
+		in(0, 0, 0, 0.5, white(0.10)), out(0, 1, 2, 0, black(0.30)), out(0, 2, 6, -2, black(0.24)))
 	return MaterialSet{
-		Raised: flat(lift(0.07),
-			in(0, 0, 0, 0.5, white(0.10)), out(0, 1, 2, 0, black(0.30)), out(0, 2, 6, -2, black(0.24))),
+		Raised:       raised,
+		PaperCapsule: raised.withShadow(capsuleShadow),
 		RaisedHover: flat(lift(0.10),
 			in(0, 0, 0, 0.5, white(0.14)), out(0, 1, 3, 0, black(0.34)), out(0, 4, 10, -3, black(0.30))),
 		RaisedPress: flat(lift(0.04),
@@ -163,7 +169,7 @@ func materialsFor(p Palette, dark bool) MaterialSet {
 			in(0, 0, 0, 0.5, white(0.12)), out(0, 0, 0, 0.5, black(0.50)), out(0, 4, 12, 0, black(0.24)), out(0, 24, 60, -12, black(0.55))}},
 		GlassSelected: glassSelected,
 		GlassCapsule: flat(glassSelected,
-			in(0, 0, 0, 0.5, white(0.12)), in(0, 1.5, 0, 0, white(0.16)), out(0, 2, 5, -1, black(0.58))),
+			in(0, 0, 0, 0.5, white(0.12)), in(0, 1.5, 0, 0, white(0.16)), capsuleShadow),
 		GlassHover: white(0.06),
 		Backdrop:   Glass{Tint: p.ModalScrim, Fallback: p.ModalScrim, Blur: 12},
 	}

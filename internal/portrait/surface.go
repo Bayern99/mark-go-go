@@ -2,6 +2,11 @@ package portrait
 
 import "github.com/egoist/mygo/ui"
 
+func (s Surface) withShadow(shadow Shadow) Surface {
+	s.Shadows = append(append(Shadows(nil), s.Shadows...), shadow)
+	return s
+}
+
 func (s Surface) Mix(o Surface, t float32) Surface {
 	return Surface{From: mix(s.From, o.From, t), To: mix(s.To, o.To, t), Shadows: s.Shadows.Mix(o.Shadows, t)}
 }

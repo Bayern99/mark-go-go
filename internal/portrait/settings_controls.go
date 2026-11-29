@@ -154,7 +154,7 @@ func OutputBlock(c *ui.Context, title, value string) ui.Element {
 	root.Children(func() {
 		ui.Row(c).FillWidth().Padding(Form.Gap, Form.PadX).AlignItems(ui.Center).Children(func() {
 			Caption(c, title).Grow(1)
-			copy := ButtonWith(c, "Copy", "Copy "+title, ButtonSpec{Look: Quiet, Size: Sizes.Compact, Leading: IconCopy})
+			copy := ButtonWith(c, "Copy", "Copy "+title, ButtonSpec{Look: ActionSecondary, Size: Sizes.Compact, Leading: IconCopy})
 			if copy.Clicked() {
 				c.WriteClipboard(value)
 			}
@@ -168,13 +168,12 @@ func OutputBlock(c *ui.Context, title, value string) ui.Element {
 
 func Chip(c *ui.Context, icon Icon, label string, onRemove func()) ui.Element {
 	row := ui.ButtonBase(c).Label(label).Height(Sizes.Compact).Padding(0, Form.Gap).Gap(Form.HelpGap).Radius(Radii.S).AlignItems(ui.Center)
-	Press(row, Quiet)
-	row.Background(Colors.AccentSoft)
+	ink := Press(row, ActionSecondary)
 	row.Children(func() {
 		if icon.Glyph != "" {
-			Glyph(c, icon, IconSizes.XS, Colors.Accent)
+			Glyph(c, icon, IconSizes.XS, ink)
 		}
-		Type.Meta.Apply(ui.Text(c, label)).TextColor(Colors.Accent).MaxLines(1).Ellipsis("…")
+		Type.Meta.Apply(ui.Text(c, label)).TextColor(ink).MaxLines(1).Ellipsis("…")
 		if onRemove != nil {
 			remove := ButtonWith(c, "", "Remove "+label, ButtonSpec{Look: Quiet, Size: Sizes.Compact, Leading: IconX})
 			if remove.Clicked() {
@@ -190,6 +189,7 @@ type ListRowSpec struct {
 	Title, Detail string
 	Trailing      func()
 	Selected      bool
+	Glass         bool
 	Group, Label  string
 	// IconColumn keeps the text of every row in a list at one x, whether the
 	// row shows an icon or not, as a check mark beside the current one does.
@@ -203,20 +203,32 @@ func ListRow(c *ui.Context, spec ListRowSpec) ui.Element {
 	}
 	row := ui.ButtonBase(c).Label(label).FillWidth().MinHeight(Sizes.Regular).Padding(Form.HelpGap, Form.PadX).Gap(Form.Gap).
 		Radius(Radii.M).AlignItems(ui.Center).AccessSelected(spec.Selected)
-	if spec.Selected && spec.Group != "" {
-		RowCapsule(c, row, true, spec.Group)
+	iconInk := Colors.Ink2
+	if spec.Selected {
+		iconInk = Colors.Accent
+		switch {
+		case spec.Glass:
+			Materials.GlassCapsule.Apply(row)
+		case spec.Group == "":
+			Materials.PaperCapsule.Apply(row)
+		default:
+			RowCapsule(c, row, true, spec.Group)
+		}
 	} else {
 		RowHover(row, row.Hovered())
 	}
 	row.Children(func() {
 		switch {
 		case spec.Icon.Glyph != "":
-			Glyph(c, spec.Icon, IconSizes.M, Colors.Ink2).Shrink(0)
+			Glyph(c, spec.Icon, IconSizes.M, iconInk).Shrink(0)
 		case spec.IconColumn:
 			ui.Box(c).Size(IconSizes.M, IconSizes.M).Shrink(0).AccessHidden(true)
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			Label(c, spec.Title).MaxLines(1).Ellipsis("…")
+			title := Label(c, spec.Title).MaxLines(1).Ellipsis("…")
+			if spec.Selected {
+				title.FontWeight(500)
+			}
 			if spec.Detail != "" {
 				Caption(c, spec.Detail).MaxLines(2).Ellipsis("…")
 			}

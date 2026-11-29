@@ -78,7 +78,7 @@ func toast(c *ui.Context, t ui.Toast) ui.Element {
 		})
 		if t.Action != "" {
 			b := parts.ActionButton().Label(t.Action).Height(Sizes.Regular).Padding(0, 8).Radius(Radii.M).AlignItems(ui.Center).Shrink(0)
-			ink := Press(b, Quiet)
+			ink := Press(b, ActionSecondary)
 			b.Children(func() { Type.UI.Apply(ui.Text(c, t.Action)).FontWeight(600).TextColor(ink).MaxLines(1) })
 		}
 		close := parts.CloseButton().Label("Close").Size(Sizes.Regular, Sizes.Regular).Radius(Radii.M).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)

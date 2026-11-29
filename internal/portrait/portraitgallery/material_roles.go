@@ -41,7 +41,7 @@ func MaterialRoles(c *ui.Context) ui.Element {
 		materialPair(c, func() {
 			materialPanel(c, false, func() {
 				portrait.GroupHeading(c, "Selected on paper")
-				materialSelection(c, "Paper selection", portrait.Materials.Raised)
+				materialSelection(c, "Paper selection", portrait.Materials.PaperCapsule)
 			})
 		}, func() {
 			materialPanel(c, true, func() {

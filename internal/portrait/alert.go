@@ -30,7 +30,7 @@ func Alert(c *ui.Context, tone Tone, title, body string, actions ...AlertAction)
 		if len(actions) > 0 && actions[0].Label != "" {
 			action := actions[0]
 			b := ui.ButtonBase(c.Key("alert action")).Label(action.Label).Height(Sizes.Regular).Padding(0, 8).Radius(Radii.M).AlignItems(ui.Center).Shrink(0)
-			ink := Press(b, Quiet)
+			ink := Press(b, ActionSecondary)
 			b.Children(func() { Type.UI.Apply(ui.Text(c, action.Label)).FontWeight(600).TextColor(ink).MaxLines(1) })
 			if b.Clicked() && action.OnAction != nil {
 				action.OnAction()

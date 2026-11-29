@@ -140,13 +140,13 @@ func (s *Segments) SegmentKey(c *ui.Context, key, title, label string, selected 
 }
 
 func (s *Segments) Capsule(c *ui.Context, owner ui.Element, selected bool) {
-	capsule(c, owner, selected, s.group, Radii.Segment, Materials.Raised)
+	capsule(c, owner, selected, s.group, Radii.Segment, Materials.PaperCapsule)
 }
 
 // RowCapsule marks the selected row of a list with a raised sheet that
 // slides between rows of the same group.
 func RowCapsule(c *ui.Context, owner ui.Element, selected bool, group string) {
-	capsule(c, owner, selected, group, Radii.M, Materials.Raised)
+	capsule(c, owner, selected, group, Radii.M, Materials.PaperCapsule)
 }
 
 // RowWash marks a selected row that echoes a selection made elsewhere, as a

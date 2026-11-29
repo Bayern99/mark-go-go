@@ -211,7 +211,7 @@ func Select(c *ui.Context, selected *string, options []Option, spec SelectSpec) 
 		} else {
 			trigger.MinWidth(Form.SelectMin).MaxWidth(Form.SelectMax)
 		}
-		Press(trigger, Raised)
+		Press(trigger, ActionSecondary)
 		trigger.Children(func() {
 			ink := Colors.Ink
 			if !chosen {

@@ -49,7 +49,6 @@ func TestQuitStateAbortAndReset(t *testing.T) {
 		{name: "saving aborts when allowed", phase: quitSaving, allowSaving: true, wantPhase: quitIdle, wantAbort: true},
 		{name: "saving refuses when disallowed", phase: quitSaving, wantPhase: quitSaving},
 		{name: "committed ignores abort", phase: quitCommitted, allowSaving: true, wantPhase: quitCommitted},
-		{name: "session ending ignores abort", phase: quitSessionEnding, allowSaving: true, wantPhase: quitSessionEnding},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -72,18 +71,57 @@ func TestQuitStateAbortAndReset(t *testing.T) {
 	}
 }
 
-func TestQuitStateEndSessionAndStrings(t *testing.T) {
+func TestQuitStateEndSessionKeepsAttempt(t *testing.T) {
+	win := &mygo.Window{}
 	q := quitState{}
+	attempt, started := q.start(false, map[*mygo.Window]bool{win: true})
+	if !started {
+		t.Fatal("start was refused")
+	}
 	q.endSession()
-	if q.phase != quitSessionEnding || !q.quitting() || q.active() {
+	if !q.sessionEnding || !q.quitting() || q.phase != quitFlushing || q.attempt != attempt {
 		t.Fatalf("endSession state = %+v", q)
 	}
+	q.finishFlush()
+	if q.phase != quitSaving || q.attempt != attempt {
+		t.Fatalf("finishFlush after session end = %+v", q)
+	}
+	if !q.commit(attempt) {
+		t.Fatal("commit after session end was ignored")
+	}
+	if q.phase != quitCommitted || !q.quitting() {
+		t.Fatalf("commit state = %+v", q)
+	}
+}
+
+func TestQuitStateStartAfterEndSession(t *testing.T) {
+	q := quitState{}
+	q.endSession()
+	attempt, started := q.start(false, map[*mygo.Window]bool{})
+	if !started || attempt == 0 || q.phase != quitFlushing || !q.sessionEnding {
+		t.Fatalf("start after endSession = attempt %d started %v state %+v", attempt, started, q)
+	}
+}
+
+func TestQuitStateAbortClearsSessionEnding(t *testing.T) {
+	q := quitState{}
+	attempt, started := q.start(true, map[*mygo.Window]bool{})
+	if !started {
+		t.Fatal("start was refused")
+	}
+	q.endSession()
+	aborted, _ := q.abort(attempt, true)
+	if !aborted || q.sessionEnding || q.quitting() || q.phase != quitIdle {
+		t.Fatalf("abort after session end = %v state %+v", aborted, q)
+	}
+}
+
+func TestQuitStateStrings(t *testing.T) {
 	words := map[quitPhase]string{
-		quitIdle:          "idle",
-		quitFlushing:      "flushing",
-		quitSaving:        "saving",
-		quitCommitted:     "committed",
-		quitSessionEnding: "session ending",
+		quitIdle:      "idle",
+		quitFlushing:  "flushing",
+		quitSaving:    "saving",
+		quitCommitted: "committed",
 	}
 	for phase, want := range words {
 		if got := phase.String(); got != want {

@@ -13,7 +13,6 @@ const (
 	quitFlushing
 	quitSaving
 	quitCommitted
-	quitSessionEnding
 )
 
 func (p quitPhase) String() string {
@@ -24,20 +23,19 @@ func (p quitPhase) String() string {
 		return "saving"
 	case quitCommitted:
 		return "committed"
-	case quitSessionEnding:
-		return "session ending"
 	default:
 		return "idle"
 	}
 }
 
 type quitState struct {
-	phase    quitPhase
-	attempt  int
-	sequence int
-	keyboard bool
-	pending  map[*mygo.Window]bool
-	timer    *time.Timer
+	phase         quitPhase
+	attempt       int
+	sequence      int
+	keyboard      bool
+	sessionEnding bool
+	pending       map[*mygo.Window]bool
+	timer         *time.Timer
 }
 
 func (q quitState) active() bool {
@@ -45,7 +43,7 @@ func (q quitState) active() bool {
 }
 
 func (q quitState) quitting() bool {
-	return q.phase == quitCommitted || q.phase == quitSessionEnding
+	return q.phase == quitCommitted || q.sessionEnding
 }
 
 func (q quitState) committed() bool {
@@ -57,7 +55,7 @@ func (q quitState) saving() bool {
 }
 
 func (q *quitState) start(keyboard bool, pending map[*mygo.Window]bool) (int, bool) {
-	if q.phase != quitIdle {
+	if q.active() || q.committed() {
 		return 0, false
 	}
 	q.sequence++
@@ -105,10 +103,11 @@ func (q *quitState) abort(attempt int, allowSaving bool) (aborted, keyboard bool
 	q.phase = quitIdle
 	q.attempt = 0
 	q.keyboard = false
+	q.sessionEnding = false
 	q.pending = nil
 	return true, keyboard
 }
 
 func (q *quitState) endSession() {
-	q.phase = quitSessionEnding
+	q.sessionEnding = true
 }

@@ -18,7 +18,7 @@ import (
 
 const (
 	feedbackAppData = "MGG_TEST_FEEDBACK_APP_DATA"
-	feedbackGuard   = time.Minute
+	feedbackGuard   = 2 * time.Minute
 )
 
 func feedbackApp(t *testing.T) bool {
@@ -33,9 +33,10 @@ func feedbackApp(t *testing.T) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := feedbackContext(t)
+	budget := feedbackTimeout(t) - 15*time.Second
+	ctx, cancel := context.WithTimeout(t.Context(), budget)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, "-test.run", "^"+t.Name()+"$", "-test.v")
+	cmd := exec.CommandContext(ctx, exe, "-test.run", "^"+t.Name()+"$", "-test.v", "-test.timeout="+(budget-10*time.Second).String())
 	cmd.Env = append(os.Environ(), feedbackAppData+"="+t.TempDir())
 	log, err := cmd.CombinedOutput()
 	if err != nil {
@@ -75,25 +76,43 @@ func feedbackWorkspace(t *testing.T, mode os.FileMode) (*workspace.Service, *Win
 	if _, err := host.Open(context.Background(), path); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := host.Snapshot(w.ctx)
-	if err != nil {
-		t.Fatal(err)
+	var snapshot workspace.WorkspaceSnapshot
+	var snapshotErr error
+	mygo.RunOnMain(func() {
+		snapshot, snapshotErr = host.Snapshot(w.ctx)
+		if snapshotErr == nil {
+			w.snapshot = snapshot
+		}
+	})
+	if snapshotErr != nil {
+		t.Fatal(snapshotErr)
 	}
-	w.snapshot = snapshot
 	t.Cleanup(func() {
-		w.win.Destroy()
-		host.WaitForSessionWrites(time.Second)
+		mygo.RunOnMain(func() { w.win.Destroy() })
+		waitForSessionWrites(t, host)
 		host.CloseAgentCache()
 	})
 	return host, w
 }
 
-func feedbackContext(t *testing.T) (context.Context, context.CancelFunc) {
+func feedbackTimeout(t *testing.T) time.Duration {
 	t.Helper()
 	if deadline, ok := t.Deadline(); ok {
-		return context.WithDeadline(t.Context(), deadline)
+		return time.Until(deadline)
 	}
-	return context.WithTimeout(t.Context(), feedbackGuard)
+	return feedbackGuard
+}
+
+func feedbackContext(t *testing.T) (context.Context, context.CancelFunc) {
+	t.Helper()
+	return context.WithTimeout(t.Context(), feedbackTimeout(t))
+}
+
+func waitForSessionWrites(t *testing.T, host *workspace.Service) {
+	t.Helper()
+	if !host.WaitForSessionWrites(feedbackTimeout(t)) {
+		t.Fatal("session writes did not finish")
+	}
 }
 
 func waitForFeedback(t *testing.T, ready func() bool) {

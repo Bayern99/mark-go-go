@@ -842,7 +842,7 @@ func (h *Service) forgetWindow(win *mygo.Window) {
 	}()
 }
 
-func (h *Service) WaitForSessionWrites(limit time.Duration) {
+func (h *Service) WaitForSessionWrites(limit time.Duration) bool {
 	done := make(chan struct{})
 	go func() {
 		h.sessionWG.Wait()
@@ -850,6 +850,8 @@ func (h *Service) WaitForSessionWrites(limit time.Duration) {
 	}()
 	select {
 	case <-done:
+		return true
 	case <-time.After(limit):
+		return false
 	}
 }

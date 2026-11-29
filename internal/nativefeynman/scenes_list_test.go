@@ -90,11 +90,14 @@ func wuxingScenes() []shellScene {
 	var scenes []shellScene
 	for _, space := range sceneSpaces() {
 		for _, dark := range []bool{false, true} {
-			name := space + "_light"
+			suffix := "_light"
 			if dark {
-				name = space + "_dark"
+				suffix = "_dark"
 			}
-			scenes = append(scenes, shellScene{name: name, width: 1440, height: 1100, feynman: true, mode: "preview", space: space, dark: dark})
+			scenes = append(scenes,
+				shellScene{name: space + suffix, width: 1440, height: 1100, feynman: true, mode: "preview", space: space, dark: dark},
+				shellScene{name: "welcome_" + space + suffix, width: 1280, height: 820, empty: true, mode: "preview", space: space, dark: dark},
+			)
 		}
 	}
 	scenes = append(scenes,

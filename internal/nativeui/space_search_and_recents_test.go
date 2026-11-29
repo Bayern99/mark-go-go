@@ -94,6 +94,10 @@ func TestCommandBarSearchesSpacesByChinesePinyinAndPolarity(t *testing.T) {
 
 func TestSettingsSearchReachesWuXingSpaceByChinesePinyinAndPolarity(t *testing.T) {
 	yang := spaceCommandTitles(portrait.PolarityYang)
+	allSpaces := make([]string, len(portrait.Spaces))
+	for i, space := range portrait.Spaces {
+		allSpaces[i] = "Space: " + space.Label
+	}
 	for _, tc := range []struct {
 		query      string
 		want       []string
@@ -103,6 +107,8 @@ func TestSettingsSearchReachesWuXingSpaceByChinesePinyinAndPolarity(t *testing.T
 		{query: "清莹", want: []string{spaceCommandTitle("XinMetal")}, selectName: spaceCommandTitle("XinMetal"), wantSpace: "XinMetal"},
 		{query: "zhaorong", want: []string{spaceCommandTitle("DingFire")}, selectName: spaceCommandTitle("DingFire"), wantSpace: "DingFire"},
 		{query: "阳", want: yang, selectName: spaceCommandTitle("WuEarth"), wantSpace: "WuEarth"},
+		{query: "wu xing", want: allSpaces, selectName: spaceCommandTitle("JiaWood"), wantSpace: "JiaWood"},
+		{query: "space", want: allSpaces, selectName: spaceCommandTitle("DingFire"), wantSpace: "DingFire"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			model := libraryModel()

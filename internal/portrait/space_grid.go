@@ -17,9 +17,9 @@ var SpaceGrid = SpaceGridTokens{
 // name stays distinct from the footer trigger while its description carries
 // the Chinese element and character.
 func SpaceGridOption(c *ui.Context, space Space, selected bool) ui.Element {
-	option := ui.ButtonBase(c.Key("space-popover-" + space.Name)).Role(ui.RoleRadio).
-		Label("Space: " + space.Label).Description(space.Element).AccessSelected(selected).
-		Height(SpaceGrid.OptionHeight).Padding(Form.PopoverPad).Radius(Radii.M)
+	option := ui.ButtonBase(c.Key("space-popover-"+space.Name)).Role(ui.RoleRadio).
+		Label("Space: "+space.Label).Description(space.Element).AccessSelected(selected).
+		Height(SpaceGrid.OptionHeight).Padding(Form.PopoverPad, Form.PopoverGap).Radius(Radii.M)
 	if selected {
 		option.Background(Colors.AccentSoft).Border(1.5, Colors.Accent)
 	} else {

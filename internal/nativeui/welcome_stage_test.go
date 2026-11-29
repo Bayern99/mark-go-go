@@ -7,6 +7,7 @@ import (
 	"image/jpeg"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -218,6 +219,92 @@ func TestWelcomePlateReleasesPixelsOnlyAfterPaintAndAcrossReload(t *testing.T) {
 	app.Frame()
 	if shell.plateReleased != second {
 		t.Fatalf("after reload post-paint frame: painted=%p released=%p, want %p", shell.platePainted, shell.plateReleased, second)
+	}
+}
+
+func TestWelcomeStageBannerDropsActivePlateAndReleasesWindowSlots(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		apply func(*Model)
+	}{
+		{name: "message banner", apply: func(m *Model) { m.Message = "Workspace failed to load." }},
+		{name: "restore error banner", apply: func(m *Model) { m.Workspace.RestoreError = "Session restore failed." }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const windowID = "welcome-banner-drop"
+			store := welcomeFixtureStore(t, true, false)
+			if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
+				t.Fatal("failed to warm full plate")
+			}
+			shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
+			model := Model{}
+			app := ui.NewTester(func(c *ui.Context) {
+				shell.Draw(c, model, Actions{}, Slots{})
+			}, 736, 576)
+			app.Frame()
+			if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); !ok {
+				t.Fatal("welcome plate did not render before banner appeared")
+			}
+			if got := store.WindowFullCount(windowID); got != 1 {
+				t.Fatalf("WindowFullCount before banner = %d, want 1", got)
+			}
+
+			tc.apply(&model)
+			app.Frame()
+			if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
+				t.Fatal("welcome plate remained visible after banner appeared")
+			}
+			if got := store.WindowFullCount(windowID); got != 0 {
+				t.Fatalf("WindowFullCount after banner = %d, want 0", got)
+			}
+			page := mustWelcomeAccess(t, app, ui.RoleMain, "Document").Bounds
+			if got := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
+				t.Fatalf("fallback pixel after banner = %v, want opaque white paper", got)
+			}
+		})
+	}
+}
+
+func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
+	store := welcomeFixtureStore(t, true, false)
+	for i, win := range []string{"w1", "w2", "w3", "w4"} {
+		space := portrait.Spaces[i]
+		if _, ok := store.Full(win, space, false); !ok {
+			t.Fatalf("failed to warm %s", win)
+		}
+		store.SetWindowActive(win, plates.Key{Base: space.PlateBase, Dark: false})
+	}
+	shell := Shell{Plates: store, WindowID: "w5", hideSidebar: true}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, Model{}, Actions{}, Slots{})
+	}, 736, 576)
+	app.Frame()
+	if !shell.plateBusy || shell.plateFailed {
+		t.Fatalf("5th window under full budget: busy=%v failed=%v, want busy=true failed=false", shell.plateBusy, shell.plateFailed)
+	}
+	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
+		t.Fatal("5th window rendered a plate while 4 other windows were pinned")
+	}
+
+	// Releasing one pinned window frees capacity; the 5th window retries
+	// cleanly on its next frame rather than staying stuck in plateFailed.
+	store.ReleaseWindow("w1")
+	app.Frame()
+	if shell.plateBusy || shell.plateFailed {
+		t.Fatalf("5th window after w1 release: busy=%v failed=%v", shell.plateBusy, shell.plateFailed)
+	}
+	// Wait for the background prefetch to finish, then draw the ready plate.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, ok := store.CachedFull("w5", portrait.DefaultSpace, false); ok {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+		app.Frame()
+	}
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); !ok {
+		t.Fatal("5th window did not recover its welcome plate after capacity returned")
 	}
 }
 

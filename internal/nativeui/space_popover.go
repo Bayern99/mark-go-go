@@ -21,7 +21,11 @@ func (s *Shell) spacePopover(c *ui.Context, anchor ui.Element, active portrait.S
 	if maxWidth := width - 2*portrait.Shell.PageInset; maxWidth > 0 {
 		popoverWidth = min(popoverWidth, maxWidth)
 	}
-	optionWidth := min(portrait.SpaceGrid.OptionWidth, max(0, (popoverWidth-2*portrait.Form.PopoverPad-2*portrait.Editor.Hairline-4*portrait.Form.Gap)/5))
+	columnGap := portrait.Form.Gap
+	if popoverWidth < portrait.Form.PopoverWide {
+		columnGap = portrait.Form.HelpGap
+	}
+	optionWidth := min(portrait.SpaceGrid.OptionWidth, max(0, (popoverWidth-2*portrait.Form.PopoverPad-2*portrait.Editor.Hairline-4*columnGap)/5))
 	popover := portrait.PopoverWithSpec(c, anchor, &s.spaceOpen, portrait.PopoverSpec{
 		Width: popoverWidth, Placement: ui.AnchorTopStart,
 	}, func() {
@@ -29,7 +33,7 @@ func (s *Shell) spacePopover(c *ui.Context, anchor ui.Element, active portrait.S
 		grid.Children(func() {
 			for rowIndex, row := range spacePopoverRows {
 				rowIndex, row := rowIndex, row
-				ui.Row(c.Key("space-popover-row-" + row.label)).FillWidth().Gap(portrait.Form.Gap).
+				ui.Row(c.Key("space-popover-row-" + row.label)).FillWidth().Gap(columnGap).
 					Justify(ui.Center).Role(ui.RoleRadioGroup).Label(row.label).Children(func() {
 					for column := 0; column < row.count; column++ {
 						index := row.start + column

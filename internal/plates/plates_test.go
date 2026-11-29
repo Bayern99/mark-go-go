@@ -348,7 +348,7 @@ func TestCachedFullHitCancelsInFlightPrefetch(t *testing.T) {
 	}
 }
 
-func TestPinnedFullBudgetRefusesFifthWindowAndDefersEvictionRelease(t *testing.T) {
+func TestPinnedFullBudgetRefusesFifthWindowReservesAtomicallyAndWakesWaiters(t *testing.T) {
 	store := newFixtureStore(t)
 	windows := []string{"w1", "w2", "w3", "w4"}
 	for i, win := range windows {
@@ -358,21 +358,22 @@ func TestPinnedFullBudgetRefusesFifthWindowAndDefersEvictionRelease(t *testing.T
 		}
 		store.SetWindowActive(win, keyFor(space, false))
 	}
-	if store.FullCount() != processFullLimit {
-		t.Fatalf("FullCount = %d, want %d", store.FullCount(), processFullLimit)
+	if store.FullCount() != processFullLimit || store.ReservedFullCount() != 0 {
+		t.Fatalf("counts = full %d reserved %d, want 4 and 0", store.FullCount(), store.ReservedFullCount())
 	}
 
 	// A 5th welcome window cannot evict any of the 4 pinned windows or exceed 4.
 	if bitmap, ok := store.Full("w5", portrait.Spaces[4], false); ok || bitmap != nil {
 		t.Fatalf("5th window bypassed pinned budget: (%p, %v)", bitmap, ok)
 	}
-	result := make(chan bool, 1)
-	store.Prefetch("w5", portrait.Spaces[4], false, func(bitmap *ui.Bitmap, ok bool) {
-		result <- ok && bitmap != nil
+	woke := make(chan struct{}, 2)
+	_, busy := store.TryPrefetch("w5", portrait.Spaces[4], false, func(*ui.Bitmap, bool) {
+		t.Error("busy TryPrefetch should not invoke done")
+	}, func() {
+		woke <- struct{}{}
 	})
-	store.loading.Wait()
-	if <-result {
-		t.Fatal("5th window Prefetch bypassed pinned process budget")
+	if !busy {
+		t.Fatal("5th window TryPrefetch should report busy when all 4 slots are pinned")
 	}
 	for i, win := range windows {
 		if _, ok := store.CachedFull(win, portrait.Spaces[i], false); !ok {
@@ -380,31 +381,53 @@ func TestPinnedFullBudgetRefusesFifthWindowAndDefersEvictionRelease(t *testing.T
 		}
 	}
 
-	// Unpinning w1 allows w5's background Prefetch to evict w1's unused entry
-	// without calling ReleasePixels on the loader goroutine; it is queued until
-	// a main-thread Store method drains it.
+	// Unpinning w1 wakes w5. When w5 reserves a slot, w1's unused entry is
+	// evicted and released synchronously before decode begins so FullCount +
+	// ReservedFullCount never exceeds 4 even during concurrent prefetches.
 	store.SetWindowActive("w1")
-	store.Prefetch("w5", portrait.Spaces[4], false, func(bitmap *ui.Bitmap, ok bool) {
+	select {
+	case <-woke:
+	default:
+		t.Fatal("unpinning w1 did not wake waiting window w5")
+	}
+	started := make(chan struct{}, 1)
+	releaseDecode := make(chan struct{})
+	baseDecode := store.decode
+	store.decode = func(data []byte) (*ui.Bitmap, error) {
+		started <- struct{}{}
+		<-releaseDecode
+		return baseDecode(data)
+	}
+	result := make(chan bool, 1)
+	_, busy = store.TryPrefetch("w5", portrait.Spaces[4], false, func(bitmap *ui.Bitmap, ok bool) {
 		result <- ok && bitmap != nil
-	})
+	}, nil)
+	if busy {
+		t.Fatal("w5 TryPrefetch stayed busy after w1 unpinned")
+	}
+	<-started
+	if store.FullCount()+store.ReservedFullCount() != processFullLimit {
+		t.Fatalf("live slots during decode = full %d + reserved %d, want %d", store.FullCount(), store.ReservedFullCount(), processFullLimit)
+	}
+	// While w5 holds the 4th slot as an in-flight reservation, a 6th window
+	// must see busy rather than over-committing a 5th concurrent decode.
+	if _, busy6 := store.TryPrefetch("w6", portrait.Spaces[5], false, nil, nil); !busy6 {
+		t.Fatal("w6 over-committed a 5th concurrent full-plate decode")
+	}
+	close(releaseDecode)
 	store.loading.Wait()
 	if !<-result {
-		t.Fatal("w5 Prefetch failed after w1 unpinned")
+		t.Fatal("w5 TryPrefetch failed after slot reservation")
 	}
-	store.mu.Lock()
-	queued := len(store.evicted)
-	store.mu.Unlock()
-	if queued != 1 {
-		t.Fatalf("queued evicted bitmaps after background Prefetch = %d, want 1", queued)
+	if store.FullCount() != processFullLimit || store.ReservedFullCount() != 0 {
+		t.Fatalf("settled counts = full %d reserved %d, want 4 and 0", store.FullCount(), store.ReservedFullCount())
 	}
+	// CachedFull hit atomically pins w5 so w6 cannot evict it before SetWindowActive.
 	if _, ok := store.CachedFull("w5", portrait.Spaces[4], false); !ok {
 		t.Fatal("w5 plate missing from cache")
 	}
-	store.mu.Lock()
-	afterDrain := len(store.evicted)
-	store.mu.Unlock()
-	if afterDrain != 0 {
-		t.Fatalf("main-thread CachedFull left %d evicted bitmaps undrained", afterDrain)
+	if _, busy6 := store.TryPrefetch("w6", portrait.Spaces[5], false, nil, nil); !busy6 {
+		t.Fatal("CachedFull hit did not atomically pin w5 against eviction")
 	}
 }
 

@@ -281,6 +281,16 @@ func wuXingSpaceSearchKeywords() string {
 	return strings.Join(parts, " ")
 }
 
+func isSpaceCategoryQuery(query string) bool {
+	normalized := strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(query))), " ")
+	switch normalized {
+	case "wu xing", "wuxing", "wu xing space", "wuxing space", "space", "spaces", "五行", "五行境":
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q SettingsQuery) {
 	spaceKeywords := wuXingSpaceSearchKeywords()
 	if !q.Active() || q.Matches("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
@@ -319,7 +329,7 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 			}
 		}
 		groups := portrait.SpaceGalleryGroups()
-		if q.Active() {
+		if q.Active() && !isSpaceCategoryQuery(q.Text) {
 			filtered := make([][]portrait.Space, 0, len(groups))
 			for _, group := range groups {
 				var matched []portrait.Space

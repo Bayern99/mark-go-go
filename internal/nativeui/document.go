@@ -206,14 +206,14 @@ func (s *Shell) welcomePlate(c *ui.Context, m Model, availW, availH float32) *ui
 	}
 	if bitmap, ok := s.Plates.CachedFull(s.WindowID, space, s.dark); ok {
 		s.plateRequest = key
-		s.platePending, s.plateFailed, s.plateAwaiting = false, false, false
+		s.platePending, s.plateFailed, s.plateBusy, s.plateAwaiting = false, false, false, false
 		s.plateDone = nil
 		s.plateWindowActive = true
 		return bitmap
 	}
 	if s.plateRequest != key {
 		s.plateRequest = key
-		s.platePending, s.plateFailed = false, false
+		s.platePending, s.plateFailed, s.plateBusy = false, false, false
 		s.plateDone = nil
 	}
 	if s.platePending || s.plateFailed {
@@ -222,15 +222,27 @@ func (s *Shell) welcomePlate(c *ui.Context, m Model, availW, availH float32) *ui
 	}
 	done := make(chan welcomePlateResult, 1)
 	services := c.Services()
-	s.plateDone = done
-	s.platePending = true
 	s.plateAwaiting = true
 	s.plateWindowActive = true
 	s.Plates.SetWindowActive(s.WindowID)
-	s.Plates.Prefetch(s.WindowID, space, s.dark, func(_ *ui.Bitmap, ok bool) {
+	_, busy := s.Plates.TryPrefetch(s.WindowID, space, s.dark, func(_ *ui.Bitmap, ok bool) {
 		done <- welcomePlateResult{key: key, ok: ok}
 		services.Invalidate()
+	}, func() {
+		services.Invalidate()
 	})
+	if busy {
+		// All process slots are currently pinned by other welcome windows.
+		// Stay on plain paper without latching a permanent failure; onSlotFree
+		// invalidates this window as soon as capacity returns.
+		s.plateBusy = true
+		s.platePending = false
+		s.plateDone = nil
+		return nil
+	}
+	s.plateBusy = false
+	s.plateDone = done
+	s.platePending = true
 	return nil
 }
 
@@ -309,7 +321,7 @@ func (s *Shell) releasePlates() {
 	if s.Plates != nil {
 		s.Plates.ReleaseWindow(s.WindowID)
 	}
-	s.plateWindowActive, s.platePending, s.plateFailed = false, false, false
+	s.plateWindowActive, s.platePending, s.plateFailed, s.plateBusy = false, false, false, false
 	s.plateRequest = plates.Key{}
 	s.plateDone = nil
 }

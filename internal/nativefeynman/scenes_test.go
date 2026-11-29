@@ -291,6 +291,11 @@ func TestShellScenes(t *testing.T) {
 			app.Advance(2 * time.Second)
 			app.Frame()
 			app.Frame()
+			if sc.empty && plateStore != nil {
+				if _, ok := app.AccessByRole(ui.RoleImage, space.Label+" welcome plate"); !ok {
+					t.Fatalf("welcome scene %q did not render %s welcome plate", sc.name, space.Label)
+				}
+			}
 			if strings.HasPrefix(sc.name, "feynman_picker_") {
 				row, ok := app.AccessByRole(ui.RoleButton, "Show Anthropic models")
 				if !ok {

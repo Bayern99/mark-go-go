@@ -66,12 +66,10 @@ func SpaceCardWithPlate(c *ui.Context, space Space, selected, dark bool, plate *
 						Glyph(c, IconCheckCircle, IconSizes.M, Colors.Accent).Shrink(0)
 					}
 				})
-				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(Form.Gap).Children(func() {
-					Caption(c, space.Element).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-					if plate != nil {
-						spaceCardSwatches(c, sc)
-					}
-				})
+				Caption(c, space.Element).FillWidth().MinWidth(0).MaxLines(1).Ellipsis("…")
+				if plate != nil {
+					spaceCardSwatches(c, sc)
+				}
 			})
 		})
 	})
@@ -79,8 +77,9 @@ func SpaceCardWithPlate(c *ui.Context, space Space, selected, dark bool, plate *
 }
 
 func spaceCardSwatches(c *ui.Context, sc Scheme) {
-	ui.Row(c).Shrink(0).Gap(Form.HelpGap).AlignItems(ui.Center).AccessHidden(true).Children(func() {
+	ui.Row(c).FillWidth().Gap(Form.PopoverGap).AlignItems(ui.Center).AccessHidden(true).Children(func() {
+		ui.Box(c).Size(IconSizes.S, Form.Gap+Form.HelpGap).Radius(Radii.XS).Background(sc.Paper).Border(Editor.Hairline, Colors.Line).Shrink(0)
 		ui.Box(c).Size(Form.Gap+Form.HelpGap, Form.Gap+Form.HelpGap).Radius(Radii.Pill).Background(sc.Mark).Shrink(0)
-		ui.Box(c).Size(IconSizes.S, Form.PopoverPad-1).Radius(Radii.Pill).Background(sc.Accent).Shrink(0)
+		ui.Box(c).Size(IconSizes.M, Form.PopoverPad-1).Radius(Radii.Pill).Background(sc.Accent).Shrink(0)
 	})
 }

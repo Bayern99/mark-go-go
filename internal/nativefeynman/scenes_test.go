@@ -10,6 +10,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/nativeai"
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/nativegenui"
 	"github.com/Bayern99/mark-go-go/internal/nativereview"
@@ -274,6 +275,8 @@ func TestShellScenes(t *testing.T) {
 					Models:  []string{"claude-sonnet-4-5", "gpt-5.4", "gemini-3-pro"},
 				}
 				slots.Settings = append(slots.Settings, nativegenui.SceneSettingsPage(settings))
+			case strings.HasPrefix(sc.name, "settings_external_agents_"):
+				slots.Settings = append(slots.Settings, nativeai.SceneSettingsPage())
 			}
 			app := ui.NewTester(func(c *ui.Context) {
 				c.SetMenuPresentation(ui.PopoverMenus)
@@ -396,6 +399,8 @@ func sceneWitnesses(sc shellScene) []string {
 		return []string{"Search & Papers", "Web search"}
 	case strings.HasPrefix(sc.name, "settings_genui_"):
 		return []string{"Agent backend"}
+	case strings.HasPrefix(sc.name, "settings_external_agents_"):
+		return []string{"Allow external agents", "Copy prompt", "Advanced"}
 	}
 	return nil
 }

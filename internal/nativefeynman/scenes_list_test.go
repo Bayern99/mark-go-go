@@ -173,7 +173,7 @@ func pass2Scenes() []shellScene {
 			shellScene{name: "genui_controls" + suffix, width: 1280, height: 900, mode: "genui", space: space, dark: dark},
 			shellScene{name: "diff" + suffix, width: 1280, height: 820, mode: "preview", space: space, dark: dark, act: func(app *ui.Tester) { _ = app.Click("Checkpoints") }},
 		)
-		for _, page := range []string{"Shortcuts", "Search & Papers", "Packages", "Plugins", "GenUI", "Diagnostics"} {
+		for _, page := range []string{"Shortcuts", "Search & Papers", "Packages", "Plugins", "GenUI", "External Agents", "Diagnostics"} {
 			name := strings.ToLower(strings.ReplaceAll(page, " & ", "_"))
 			name = strings.ReplaceAll(name, " ", "_")
 			scenes = append(scenes, shellScene{name: "settings_" + name + suffix, width: 1440, height: 900, feynman: true, mode: "preview", space: space, dark: dark, research: sceneSettingsModal, act: openSettingsScene(page)})

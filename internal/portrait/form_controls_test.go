@@ -182,6 +182,60 @@ func TestPortraitDisclosureLandsAtOnceWhenInstant(t *testing.T) {
 	}
 }
 
+func TestDisclosureTriggerIsAQuietTitleNotARaisedBar(t *testing.T) {
+	open := false
+	app := ui.NewTester(onChrome(func(c *ui.Context) {
+		ui.Column(c).FillWidth().Width(480).Children(func() {
+			portrait.Disclosure(c, "Advanced", &open, portrait.DisclosureSpec{}, func() {
+				portrait.Caption(c, "Body")
+			})
+		})
+	}), 560, 200)
+	app.Frame()
+	trigger, ok := app.AccessByRole(ui.RoleDisclosure, "Advanced")
+	if !ok {
+		t.Fatal("disclosure trigger missing")
+	}
+	x := int(trigger.Bounds.X + trigger.Bounds.W - 12)
+	y := int(trigger.Bounds.Y + trigger.Bounds.H/2)
+	chrome := luma(app, int(trigger.Bounds.X)-8, y)
+	got := luma(app, x, y)
+	if got != chrome {
+		t.Fatalf("trigger trailing edge luma %d, want chrome %d (raised bar)", got, chrome)
+	}
+}
+
+func TestDisclosureBodyCardAlignsWithTheCardAbove(t *testing.T) {
+	open := true
+	app := ui.NewTester(onChrome(func(c *ui.Context) {
+		ui.Column(c).FillWidth().Width(480).Gap(portrait.Settings.GroupGap).Children(func() {
+			portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
+				rows.Row(portrait.RowSpec{Title: "Backend", Description: "The agent."}, nil)
+			})
+			portrait.Disclosure(c, "Advanced", &open, portrait.DisclosureSpec{Instant: true, Flush: true}, func() {
+				portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
+					rows.Row(portrait.RowSpec{Title: "Agent command", Description: "The command."}, nil)
+				})
+			})
+		})
+	}), 560, 400)
+	app.Frame()
+	main, ok := app.AccessByRole(ui.RoleGroup, "Backend")
+	if !ok {
+		t.Fatal("main card row missing")
+	}
+	inner, ok := app.AccessByRole(ui.RoleGroup, "Agent command")
+	if !ok {
+		t.Fatal("disclosure body row missing")
+	}
+	if inner.Bounds.X != main.Bounds.X {
+		t.Fatalf("inner card x=%v, want aligned with main x=%v", inner.Bounds.X, main.Bounds.X)
+	}
+	if inner.Bounds.W != main.Bounds.W {
+		t.Fatalf("inner card w=%v, want same width as main w=%v", inner.Bounds.W, main.Bounds.W)
+	}
+}
+
 func TestTextAreaBareHandsItsEdgeToTheContainer(t *testing.T) {
 	value := "Reply"
 	for _, tc := range []struct {

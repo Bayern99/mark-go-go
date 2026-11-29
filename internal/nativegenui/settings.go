@@ -124,7 +124,6 @@ func (p *panel) drawDefaults(c *ui.Context, id string, backend workspace.GenUIBa
 					options = append(options, portrait.Option{Value: model.Key(), Label: label})
 				}
 				if len(options) == 0 {
-					portrait.Caption(c, "Test & Refresh to load the models the backend offers.")
 					return
 				}
 				selected := saved.Key()
@@ -323,7 +322,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery, id string,
 		edit.advancedOpen = true
 	}
 	info, _ := genui.BackendByID(id)
-	portrait.Disclosure(c.Key("genui-advanced-"+id), advancedTitle, &edit.advancedOpen, portrait.DisclosureSpec{Instant: q.Active()}, func() {
+	portrait.Disclosure(c.Key("genui-advanced-"+id), advancedTitle, &edit.advancedOpen, portrait.DisclosureSpec{Instant: q.Active(), Flush: true}, func() {
 		portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
 			if showCommand {
 				rows.Row(portrait.RowSpec{Title: "Agent command", Description: "The command the backend runs.", Stacked: true}, func() {

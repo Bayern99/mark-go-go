@@ -1,9 +1,13 @@
 package nativegenui
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -32,6 +36,27 @@ func openGenUISettingsFixture(t *testing.T, width int, on bool) (*ui.Tester, *na
 	}, width, 820)
 	app.Frame()
 	return app, shell, &model
+}
+
+func TestPluginsBreadcrumbIsAnInlineLink(t *testing.T) {
+	app, shell, _ := openGenUISettingsFixture(t, 1280, true)
+	shell.OpenSettings("genui")
+	app.Frame()
+	crumb, ok := app.Access("Back to Plugins")
+	if !ok {
+		t.Fatal("the Plugins breadcrumb is missing")
+	}
+	x := int(crumb.Bounds.X + crumb.Bounds.W/2)
+	header := lumaAt(app, x, int(crumb.Bounds.Y-4))
+	aboveText := lumaAt(app, x, int(crumb.Bounds.Y+2))
+	if aboveText != header {
+		t.Fatalf("Plugins breadcrumb paints a fill (inside %d, header %d)", aboveText, header)
+	}
+}
+
+func lumaAt(app *ui.Tester, x, y int) uint32 {
+	r, g, b, _ := app.Image().At(x, y).RGBA()
+	return r + g + b
 }
 
 func TestGenUISettingsConfigureOpensPluginDetailWithoutASectionList(t *testing.T) {
@@ -99,17 +124,16 @@ func TestGenUISettingsSearchResultsOpenThePluginDetail(t *testing.T) {
 	app.Type("backend")
 	app.Frame()
 	if link, ok := app.Access("Open GenUI"); !ok || !link.Focusable {
-		if link, ok = app.Access("Open GenUI / GenUI"); !ok || !link.Focusable {
-			t.Fatalf("the result did not identify the GenUI plugin: %v", app.Texts())
-		}
+		t.Fatalf("the result did not identify the GenUI plugin: %v", app.Texts())
+	}
+	if _, ok := app.Access("Open GenUI / GenUI"); ok {
+		t.Fatal("a single-section plugin still repeats its section in the path")
 	}
 	if _, ok := app.Access("Test & Refresh"); !ok && !app.HasText("Agent backend") && !app.HasText("Backend") {
 		t.Fatal("search did not show the real backend controls")
 	}
 	if err := app.Click("Open GenUI"); err != nil {
-		if err = app.Click("Open GenUI / GenUI"); err != nil {
-			t.Fatal(err)
-		}
+		t.Fatal(err)
 	}
 	app.Frame()
 	if _, ok := app.Access("Back to Plugins"); !ok {
@@ -125,6 +149,12 @@ func TestGenUISettingsCommandOpensThePluginDetail(t *testing.T) {
 	app.Key(ui.Cmd, ui.KeyK)
 	app.Type("settings: genui")
 	app.Frame()
+	if !commandTitle(app, "Settings: GenUI") {
+		t.Fatalf("command titles = %q, want Settings: GenUI", app.Texts())
+	}
+	if commandTitle(app, "Settings: GenUI / GenUI") {
+		t.Fatal("the command bar still repeats the GenUI section")
+	}
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
 	if _, ok := app.Access("Test & Refresh"); !ok {
@@ -141,6 +171,63 @@ func TestGenUISettingsCommandOpensThePluginDetail(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); ok {
 		t.Fatal("the disabled plugin still has a command")
 	}
+}
+
+func TestREADMEsSendModelChoiceToTheGenUISettingsPage(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for _, name := range []string{"README.md", "README.en.md"} {
+		body, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(body)
+		if strings.Contains(text, "**Generation**") {
+			t.Errorf("%s still sends model choice to the removed Generation group", name)
+		}
+		if !strings.Contains(text, "Settings / Plugins / GenUI") {
+			t.Errorf("%s does not name Settings / Plugins / GenUI", name)
+		}
+	}
+}
+
+func TestTheRefreshNoteIsFullyReadableInDefaultAndNarrowWindows(t *testing.T) {
+	for _, width := range []int{1280, 640} {
+		app, shell, _ := openGenUISettingsFixture(t, width, true)
+		shell.OpenSettings("genui")
+		app.Frame()
+		text, rect, ok := visibleRefreshNote(app)
+		if !ok {
+			t.Fatalf("width %d: Test & Refresh note is missing: %q", width, app.Texts())
+		}
+		if !strings.Contains(text, "in its own state") || strings.Contains(text, "…") {
+			t.Fatalf("width %d: Test & Refresh note is truncated: %q", width, text)
+		}
+		if rect.H <= 2*portrait.Type.Meta.Leading {
+			t.Fatalf("width %d: Test & Refresh note is capped at two lines: %+v", width, rect)
+		}
+	}
+}
+
+func visibleRefreshNote(app *ui.Tester) (string, ui.Rect, bool) {
+	if rect, ok := app.Find(refreshNote); ok {
+		return refreshNote, rect, true
+	}
+	for _, text := range app.Texts() {
+		if strings.Contains(text, "record the session") {
+			rect, ok := app.Find(text)
+			return text, rect, ok
+		}
+	}
+	return "", ui.Rect{}, false
+}
+
+func commandTitle(app *ui.Tester, title string) bool {
+	for _, text := range app.Texts() {
+		if text == title {
+			return true
+		}
+	}
+	return false
 }
 
 func TestGenUISettingsNarrowWindowHasNoSectionSelect(t *testing.T) {

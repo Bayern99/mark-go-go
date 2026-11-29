@@ -172,6 +172,8 @@ func TestShellScenes(t *testing.T) {
 		scenes = feynmanSettingsScenes()
 	case "genui-settings":
 		scenes = genuiSettingsScenes()
+	case "fix-settings-pages":
+		scenes = fixSettingsPagesScenes()
 	}
 	t.Logf("exporting %d scenes", len(scenes))
 	plateStore := scenePlateStore()

@@ -229,8 +229,15 @@ func TestABuildWithoutTheCommandSaysHowToGetOne(t *testing.T) {
 	if !app.HasText("Not in this build") {
 		t.Fatalf("the page does not report a build without markgogo: %q", app.Texts())
 	}
-	if !app.HasText("go build -o ~/.local/bin/markgogo ./cmd/markgogo") {
-		t.Fatalf("the page does not say how to install the command: %q", app.Texts())
+	const command = "go build -o ~/.local/bin/markgogo ./cmd/markgogo"
+	if _, ok := app.Find(command); !ok {
+		t.Fatalf("the build command is not fully visible: %q", app.Texts())
+	}
+	if _, ok := app.Access("Copy Build command"); !ok {
+		t.Fatalf("the build command is not in a copyable block: %q", app.Texts())
+	}
+	if _, ok := app.Find("Keep ~/.local/bin on your PATH."); !ok {
+		t.Fatalf("the PATH note is not its own readable line: %q", app.Texts())
 	}
 	if info, ok := app.Access("Install the markgogo command"); !ok || !info.Disabled {
 		t.Fatalf("Install = %+v, %t; want a disabled button", info, ok)
@@ -251,6 +258,28 @@ func TestAForeignCommandAtTheInstallPathIsLeftAlone(t *testing.T) {
 	}
 	if !app.HasText("Another program's markgogo is at this path") {
 		t.Fatalf("the page does not say why it leaves the path alone: %q", app.Texts())
+	}
+}
+
+func TestCopyPromptDescribesThePromptNotTheConnection(t *testing.T) {
+	p, _ := testPanel(t)
+	app := pageTester(p, "")
+	if !app.HasText("Copy Codex's workspace instructions") {
+		t.Fatalf("Copy prompt does not say what it copies: %q", app.Texts())
+	}
+	if app.HasText("A sandboxed tool") {
+		t.Fatalf("Copy prompt still uses the connection summary: %q", app.Texts())
+	}
+	if err := app.Click("Copy the prompt for Codex"); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.Clipboard(); !strings.Contains(got, "sandbox") {
+		t.Fatalf("copied %q, want the unchanged Codex prompt", got)
+	}
+
+	openAdvanced(t, app)
+	if !app.HasText("A sandboxed tool") {
+		t.Fatalf("the connection summary left the page: %q", app.Texts())
 	}
 }
 

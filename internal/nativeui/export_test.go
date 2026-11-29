@@ -315,11 +315,9 @@ func TestPandocExportUnavailableShowsPortraitDialogWithoutSavePanel(t *testing.T
 	w.documents = map[string]*openDocument{"doc": {source: nativeeditor.New("# Guide")}}
 	previousProbe := ProbePandoc
 	previousDialog := saveExportDialog
-	previousShown := pandocDialogShown
 	t.Cleanup(func() {
 		ProbePandoc = previousProbe
 		saveExportDialog = previousDialog
-		pandocDialogShown = previousShown
 	})
 	ProbePandoc = func(context.Context, string, ...[]string) pandoc.Status {
 		return pandoc.Status{Error: "Pandoc was not found", InstallHint: pandoc.InstallCommand}
@@ -329,13 +327,14 @@ func TestPandocExportUnavailableShowsPortraitDialogWithoutSavePanel(t *testing.T
 		saveCalled <- struct{}{}
 		return "", nil
 	}
-	shown := make(chan struct{})
-	pandocDialogShown = func() { close(shown) }
 	w.ExportMarkdown("markdown-docx")
-	select {
-	case <-shown:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Pandoc guidance was not shown")
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		w.runOnDraw()
+		if w.dialog != nil {
+			break
+		}
+		time.Sleep(time.Millisecond)
 	}
 	if w.dialog == nil || w.dialog.kind != "pandoc" || !strings.Contains(w.dialog.body, "Pandoc was not found") {
 		t.Fatalf("dialog = %+v", w.dialog)
@@ -545,6 +544,7 @@ func TestExportFailureShowsCloseableAlertWithFullError(t *testing.T) {
 		t.Fatalf("fixture is %d bytes, want ≥300", len(detail))
 	}
 	w.exportDone(export.Result{}, "", errors.New(detail), true)
+	w.runOnDraw()
 	w.showNotices()
 	if len(w.toasts) != 0 {
 		t.Fatalf("export failure toasted %+v", w.toasts)

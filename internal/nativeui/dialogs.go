@@ -312,11 +312,29 @@ func (w *Window) requestSave(id string, keyboard bool) {
 }
 
 func (w *Window) applyOnDraw(fn func()) {
+	if w == nil {
+		return
+	}
 	if w.win != nil {
 		w.win.Update(fn)
 		return
 	}
-	fn()
+	w.drawMu.Lock()
+	w.onDraw = append(w.onDraw, fn)
+	w.drawMu.Unlock()
+}
+
+func (w *Window) runOnDraw() {
+	if w == nil {
+		return
+	}
+	w.drawMu.Lock()
+	fns := w.onDraw
+	w.onDraw = nil
+	w.drawMu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
 }
 
 // actionDialog runs an action and routes its failure to the sheet that can

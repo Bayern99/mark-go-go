@@ -32,11 +32,13 @@ func TestSaveConflictAndReadOnlyErrorsOpenTheirDecisions(t *testing.T) {
 		{ID: "doc", Name: "Note.md"},
 	}}}
 	w.actionDialog("Could not save", false, func() error { return workspace.ErrSaveConflict }, portrait.ToastSpec{ID: "save:doc"})
+	w.runOnDraw()
 	if w.dialog == nil || w.dialog.kind != "conflict" {
 		t.Fatalf("conflict error opened %+v", w.dialog)
 	}
 	w.dialog = nil
 	w.actionDialog("Could not save", false, func() error { return workspace.ErrSaveReadOnly }, portrait.ToastSpec{ID: "save:doc"})
+	w.runOnDraw()
 	if w.dialog == nil || w.dialog.kind != "readonly" {
 		t.Fatalf("read-only error opened %+v", w.dialog)
 	}
@@ -45,6 +47,7 @@ func TestSaveConflictAndReadOnlyErrorsOpenTheirDecisions(t *testing.T) {
 func TestOtherSaveFailureShowsAlert(t *testing.T) {
 	w := &Window{}
 	w.actionDialog("Could not save", false, func() error { return errors.New("disk full") }, portrait.ToastSpec{ID: "save:doc"})
+	w.runOnDraw()
 	if w.dialog == nil || w.dialog.kind != "alert" || w.dialog.title != "Could not save" || w.dialog.body != "disk full" {
 		t.Fatalf("save failure alert = %+v", w.dialog)
 	}
@@ -56,6 +59,7 @@ func TestOtherSaveFailureShowsAlert(t *testing.T) {
 func TestCanceledSaveIsSilent(t *testing.T) {
 	w := &Window{}
 	w.actionDialog("Could not save", false, func() error { return mygo.ErrCanceled }, portrait.ToastSpec{ID: "save:doc", Title: "Saved"})
+	w.runOnDraw()
 	if w.dialog != nil || len(w.toasts) != 0 {
 		t.Fatalf("canceled save dialog=%+v toasts=%+v", w.dialog, w.toasts)
 	}

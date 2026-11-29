@@ -48,6 +48,8 @@ type Window struct {
 	toasts                        []portrait.ToastSpec
 	notices                       []toastNotice
 	noticeMu                      sync.Mutex
+	onDraw                        []func()
+	drawMu                        sync.Mutex
 	shell                         Shell
 	slots                         Slots
 	navigation                    workspace.NavSnapshot
@@ -581,6 +583,7 @@ func (w *Window) View(c *ui.Context) {
 	if w.ctx == nil {
 		return
 	}
+	w.runOnDraw()
 	c.SetMenuPresentation(ui.PopoverMenus)
 	if w.snapshot.ID == "" {
 		w.refresh()

@@ -52,7 +52,7 @@ func (r *Rows) Row(spec RowSpec, control func()) ui.Element {
 					}
 				})
 				if spec.Description != "" {
-					Caption(r.context(), spec.Description).MaxWidth(Settings.DescriptionMax).MaxLines(2).Ellipsis("…").Wrap()
+					Caption(r.context(), spec.Description).MaxWidth(Settings.DescriptionMax).Wrap()
 				}
 			})
 			if control != nil {
@@ -75,6 +75,7 @@ type DisclosureSpec struct {
 	Tone    Tone
 	Leading Icon
 	Instant bool
+	Flush   bool
 }
 
 type disclosureKey struct{}
@@ -87,7 +88,7 @@ func Disclosure(c *ui.Context, title string, open *bool, spec DisclosureSpec, bu
 			label = title
 		}
 		trigger := ui.ButtonBase(c.Key("disclosure")).Role(ui.RoleDisclosure).Expanded(*open).
-			FillWidth().Height(Sizes.Regular).Padding(0, Form.PadX).Gap(Form.Gap).Radius(Radii.M).
+			FillWidth().Height(Sizes.Regular).Gap(Form.Gap).
 			AlignItems(ui.Center).Label(label)
 		if trigger.Clicked() {
 			*open = !*open
@@ -101,7 +102,6 @@ func Disclosure(c *ui.Context, title string, open *bool, spec DisclosureSpec, bu
 		if anim.Duration == 0 {
 			progress = flag(*open)
 		}
-		Press(trigger, ActionSecondary)
 		trigger.Children(func() {
 			caret := Glyph(c, IconCaretRight, IconSizes.XS, Colors.Ink3)
 			caret.TransformOrigin(0.5, 0.5).Rotate(90 * progress)
@@ -123,8 +123,12 @@ func Disclosure(c *ui.Context, title string, open *bool, spec DisclosureSpec, bu
 			clip := ui.Column(c.Key("disclosure-panel")).FillWidth().Shrink(0)
 			var inner ui.Element
 			clip.Children(func() {
-				inner = ui.Column(c).FillWidth().Shrink(0).
-					Padding(Form.AreaPadY, Form.PadX).PaddingStart(Form.PadX + Form.AreaPadY).Gap(Form.Gap)
+				inner = ui.Column(c).FillWidth().Shrink(0).Gap(Form.Gap)
+				if spec.Flush {
+					inner.Padding(Form.Gap, 0, 0, 0)
+				} else {
+					inner.Padding(Form.AreaPadY, Form.PadX).PaddingStart(Form.PadX + Form.AreaPadY)
+				}
 				inner.Children(build)
 			})
 			if progress < 1 {

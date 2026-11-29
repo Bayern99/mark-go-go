@@ -1,0 +1,109 @@
+package nativeui
+
+import (
+	"context"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/Bayern99/mark-go-go/internal/desktop"
+	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+const feedbackAppData = "MGG_TEST_FEEDBACK_APP_DATA"
+
+func feedbackApp(t *testing.T) bool {
+	t.Helper()
+	if os.Getenv(feedbackAppData) != "" {
+		return true
+	}
+	if runtime.GOOS != "darwin" {
+		t.Skip("feedback fixture needs a macOS AppKit session")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "-test.run", "^"+t.Name()+"$", "-test.v")
+	cmd.Env = append(os.Environ(), feedbackAppData+"="+t.TempDir())
+	log, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("feedback app: %v\n%s", err, log)
+	}
+	return false
+}
+
+func feedbackWorkspace(t *testing.T, mode os.FileMode) (*workspace.Service, *Window) {
+	t.Helper()
+	host := workspace.NewService()
+	host.SetAutosave(mygo.AutosaveOff)
+	host.SetDocuments(mygo.NewDocuments(mygo.DocumentsOptions[string]{
+		Types: []mygo.DocumentType{{Name: "Markdown", Extensions: []string{"md"}}},
+		Read: func(r io.Reader) (string, error) {
+			b, err := io.ReadAll(r)
+			return string(b), err
+		},
+		Write:      func(w io.Writer, text string) error { _, err := io.WriteString(w, text); return err },
+		Equal:      func(a, b string) bool { return a == b },
+		Autosave:   mygo.AutosaveOff,
+		NoUntitled: true,
+		Window:     host.OpenWindow,
+	}))
+	var w *Window
+	host.CreateWindow = func(opts mygo.WindowOptions) *mygo.Window {
+		opts.Hidden = true
+		opts.Content = ui.View(func(*ui.Context) {})
+		win := mygo.NewWindow(opts)
+		w = &Window{host: host, win: win, ctx: desktop.WithWindow(context.Background(), win)}
+		return win
+	}
+	path := feedbackFile(t, t.TempDir(), "Original.md", "original")
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.Open(context.Background(), path); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := host.Snapshot(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.snapshot = snapshot
+	t.Cleanup(func() {
+		w.win.Destroy()
+		host.WaitForSessionWrites(time.Second)
+		host.CloseAgentCache()
+	})
+	return host, w
+}
+
+func waitForFeedback(t *testing.T, ready func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var ok bool
+		mygo.RunOnMain(func() { ok = ready() })
+		if ok {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("timed out waiting for window feedback")
+}
+
+func feedbackFile(t *testing.T, dir, name, text string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}

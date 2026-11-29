@@ -740,7 +740,7 @@ func TestAckQuitWindowWaitsForEveryWindow(t *testing.T) {
 	if !h.quitSaving || h.quitting || h.sessionReady {
 		t.Fatal("last ack must wait for a successful session write before marking quit ready")
 	}
-	committed, err := h.saveQuitAttempt(1, file, func(sessionFileData) error {
+	committed, _, err := h.saveQuitAttempt(1, file, func(sessionFileData) error {
 		if h.sessionReady || h.quitting {
 			t.Fatal("quit was marked ready before the session write")
 		}
@@ -775,7 +775,7 @@ func TestQuitAttemptRejectsStaleAckAfterRetry(t *testing.T) {
 	if len(h.quitPending) != 2 {
 		t.Fatalf("stale ack changed pending windows: %d", len(h.quitPending))
 	}
-	if h.abortQuitAttempt(2, other, false) {
+	if aborted, _ := h.abortQuitAttempt(2, other, false); aborted {
 		t.Fatal("a failure from a window outside the attempt must be ignored")
 	}
 	if h.quitAttempt != 2 {
@@ -798,7 +798,7 @@ func TestQuitAttemptIsBoundedAndDoesNotCaptureNewWindows(t *testing.T) {
 		},
 		byID: map[string]*docSession{},
 	}
-	attempt, windows, started := h.beginQuitAttempt()
+	attempt, windows, started := h.beginQuitAttempt(false)
 	if !started || len(windows) != 1 || h.quitTimer == nil {
 		if h.quitTimer != nil {
 			h.quitTimer.Stop()
@@ -814,7 +814,7 @@ func TestQuitAttemptIsBoundedAndDoesNotCaptureNewWindows(t *testing.T) {
 		h.quitTimer.Stop()
 		t.Fatal("quit captured a workspace that never acknowledged its flush")
 	}
-	if !h.abortQuitAttempt(attempt, nil, false) {
+	if aborted, _ := h.abortQuitAttempt(attempt, nil, false); !aborted {
 		h.quitTimer.Stop()
 		t.Fatal("changed workspace should invalidate the attempt")
 	}
@@ -834,7 +834,7 @@ func TestQuitAttemptSaveFailureLeavesAppOpenAndRetryable(t *testing.T) {
 		quitSaving:   true,
 	}
 
-	committed, err := h.saveQuitAttempt(4, sessionFileData{}, func(sessionFileData) error {
+	committed, _, err := h.saveQuitAttempt(4, sessionFileData{}, func(sessionFileData) error {
 		return errors.New("disk full")
 	})
 	if err == nil || committed {
@@ -843,7 +843,7 @@ func TestQuitAttemptSaveFailureLeavesAppOpenAndRetryable(t *testing.T) {
 	if h.sessionReady || h.quitting || h.quitSaving || h.quitPending != nil || h.quitAttempt != 0 {
 		t.Fatal("failed session write must leave the app open and clear the failed attempt")
 	}
-	if attempt, wins, started := h.beginQuitAttempt(); !started || attempt != 5 || len(wins) != 1 {
+	if attempt, wins, started := h.beginQuitAttempt(false); !started || attempt != 5 || len(wins) != 1 {
 		if h.quitTimer != nil {
 			h.quitTimer.Stop()
 		}

@@ -416,7 +416,7 @@ func (p *panel) dismissProposal(c *ui.Context, active review.ChangeProposal) {
 		Title:    "Proposal dismissed",
 		Action:   "Undo",
 		Timeout:  undoDismissTimeout,
-		OnAction: func() { p.restoreDismissed(active.ID) },
+		OnAction: func(bool) { p.restoreDismissed(active.ID) },
 	})
 }
 

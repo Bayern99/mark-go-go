@@ -185,7 +185,7 @@ func recentItems(host *workspace.Service) []*mygo.MenuItem {
 		path, label := path, labels[i]
 		items = append(items, &mygo.MenuItem{Label: label, ToolTip: path, Click: func(_ *mygo.MenuItem, win *mygo.Window) {
 			if w := portraitWindow(win); w != nil {
-				w.OpenRecentDocument(path)
+				w.OpenRecentDocument(path, mygo.MenuActivationByKeyboard())
 				return
 			}
 			go func() {
@@ -359,7 +359,7 @@ func buildMenu(host *workspace.Service, genuiEnabled bool) *mygo.Menu {
 		{Role: mygo.RoleFileMenu, Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleNew}, {Label: "Open…", Accelerator: "CmdOrCtrl+O", Click: func(_ *mygo.MenuItem, win *mygo.Window) {
 				if w := portraitWindow(win); w != nil {
-					w.OpenFiles()
+					w.OpenFiles(mygo.MenuActivationByKeyboard())
 					return
 				}
 				go func() {

@@ -313,7 +313,7 @@ func registerAppDelegate() {
 			}
 			b.h.Ready()
 		}),
-		// terminate: (Cmd+Q and the Quit menu item) ends up here. Rather
+		// AppKit termination requests end up here. Rather
 		// than letting AppKit exit the process, stop the run loop so Run
 		// returns and deferred cleanup in main runs.
 		method("applicationShouldTerminate:", func(self id, _ objc.SEL, app id) uint {

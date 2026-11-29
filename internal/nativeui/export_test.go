@@ -532,7 +532,7 @@ func TestExportWarningsDetailsOpensPortraitAlert(t *testing.T) {
 	if len(w.toasts) != 1 || w.toasts[0].Action != "Details" || w.toasts[0].OnAction == nil || !strings.Contains(w.toasts[0].Title, "2 warnings") {
 		t.Fatalf("warning toast = %+v", w.toasts)
 	}
-	w.toasts[0].OnAction()
+	w.toasts[0].OnAction(false)
 	if w.dialog == nil || w.dialog.kind != "alert" || w.dialog.title != "Export warnings" || !strings.Contains(w.dialog.body, "Mermaid diagram 1 failed") || !strings.Contains(w.dialog.body, "Remote image omitted") {
 		t.Fatalf("warning details dialog = %+v", w.dialog)
 	}

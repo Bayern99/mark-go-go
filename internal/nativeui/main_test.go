@@ -1,15 +1,34 @@
-package nativeui_test
+package nativeui
 
 import (
+	"fmt"
 	"os"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/egoist/mygo"
 )
 
 func TestMain(m *testing.M) {
 	if err := portrait.RegisterFonts(); err != nil {
 		panic(err)
 	}
-	os.Exit(m.Run())
+	dir := os.Getenv(feedbackAppData)
+	if dir == "" {
+		os.Exit(m.Run())
+	}
+	mygo.App.SetPath(mygo.PathUserData, dir)
+	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+	result := make(chan int, 1)
+	mygo.App.WhenReady(func() {
+		go func() {
+			result <- m.Run()
+			mygo.App.Quit()
+		}()
+	})
+	if err := mygo.App.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(<-result)
 }

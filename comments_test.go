@@ -251,7 +251,11 @@ func writeCommentBaseline(path string, counts map[string]commentCount) error {
 			lines = append(lines, fmt.Sprintf("%s\t%d", file, counts[file].count))
 		}
 	}
-	return os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+	text := strings.Join(lines, "\n")
+	if text != "" {
+		text += "\n"
+	}
+	return os.WriteFile(path, []byte(text), 0o644)
 }
 
 func sortedCommentKeys(counts map[string]int) []string {

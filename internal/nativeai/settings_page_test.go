@@ -391,3 +391,18 @@ func TestSearchOpensAdvancedWithoutPlayingTheExpandMotion(t *testing.T) {
 		t.Fatalf("search opened Advanced with animation from y=%v to y=%v, want immediate landing", first.Bounds.Y, settled.Bounds.Y)
 	}
 }
+
+func TestExpandedConnectionCopyHasARaisedFace(t *testing.T) {
+	p, _ := testPanel(t)
+	app := pageTester(p, "")
+	openAdvanced(t, app)
+	copy, ok := app.AccessByRole(ui.RoleButton, "Copy what connects Codex")
+	if !ok {
+		t.Fatal("missing connection Copy button")
+	}
+	x, y := int(copy.Bounds.X), int(copy.Bounds.Y+copy.Bounds.H/2)
+	img := app.Image()
+	if face, behind := img.RGBAAt(x+5, y), img.RGBAAt(x-6, y); face == behind {
+		t.Errorf("Copy has no face of its own: button and card are both %v", face)
+	}
+}

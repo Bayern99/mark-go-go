@@ -1,8 +1,6 @@
 package portrait
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,8 +42,6 @@ func controlLooks() {
 	}
 }
 
-const hoverShadow = 140 * time.Millisecond
-
 type hoverKey struct{}
 type pressKey struct{}
 
@@ -58,7 +54,7 @@ func Press(b ui.Element, look Look) ui.Color {
 	}
 	ease := Motion.EaseOut.Easing()
 	hovered, pressed := b.Hovered(), b.Pressed()
-	h := b.AnimateTo(hoverKey{}, flag(hovered && !pressed), ui.Animation{Duration: hoverShadow, Ease: ease})
+	h := b.AnimateTo(hoverKey{}, flag(hovered && !pressed), ui.Animation{Duration: Motion.Hover, Ease: ease})
 	p := b.AnimateTo(pressKey{}, flag(pressed), ui.Animation{Duration: Motion.Press, Ease: ease})
 	f.rest.Mix(f.hover, h).Mix(f.press, p).Apply(b)
 	scale := 1 - (1-f.sink)*p
@@ -71,7 +67,7 @@ func Press(b ui.Element, look Look) ui.Color {
 
 func RowHover(row ui.Element, on bool) {
 	ease := Motion.EaseOut.Easing()
-	h := row.AnimateTo(hoverKey{}, flag(on), ui.Animation{Duration: hoverShadow, Ease: ease})
+	h := row.AnimateTo(hoverKey{}, flag(on), ui.Animation{Duration: Motion.Hover, Ease: ease})
 	p := row.AnimateTo(pressKey{}, flag(row.Pressed()), ui.Animation{Duration: Motion.Press, Ease: ease})
 	if h > 0 || p > 0 {
 		Surface{ui.Transparent, ui.Transparent, nil}.Mix(Materials.Row, h).Mix(Materials.RaisedPress, p).Apply(row)
@@ -81,14 +77,14 @@ func RowHover(row ui.Element, on bool) {
 // Reveal eases e in while on, as a row's secondary action shows on hover or
 // focus; ReduceMotion shows it at once.
 func Reveal(e ui.Element, on bool) ui.Element {
-	return e.Opacity(e.AnimateTo(revealKey{}, flag(on), ui.Animation{Duration: hoverShadow, Ease: Motion.EaseOut.Easing()}))
+	return e.Opacity(e.AnimateTo(revealKey{}, flag(on), ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()}))
 }
 
 // RevealFor keeps secondary actions visible where hover is unavailable and
 // otherwise gives them the same eased reveal as Reveal.
 func RevealFor(c *ui.Context, e ui.Element, on bool) ui.Element {
 	visible := on || !c.Preferences().Hover()
-	duration := hoverShadow
+	duration := Motion.Hover
 	if c.Preferences().ReduceMotion {
 		duration = 0
 	}

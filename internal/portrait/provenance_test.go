@@ -60,7 +60,7 @@ var tokenProvenance = func() map[string]string {
 	register(sourceDerived, "IconSizes", "XS", "S", "M", "L")
 	register(sourceDerived, "SpaceGrid", "OptionWidth", "OptionHeight", "Dot")
 	register(sourceWebUI, "Motion", "Press", "Switch", "Expand", "Enter", "Menu", "Jump")
-	register(sourceDerived, "Motion", "Morph", "Scenery")
+	register(sourceDerived, "Motion", "Morph", "Scenery", "Hover")
 	register(sourceWebUI, "Motion.EaseOut", "X1", "Y1", "X2", "Y2")
 	register(sourceWebUI, "Motion.EaseInOut", "X1", "Y1", "X2", "Y2")
 	register(sourceDerived, "GenUI",
@@ -75,8 +75,6 @@ var tokenProvenance = func() map[string]string {
 		"Halo.Duration", "Halo.Ease.X1", "Halo.Ease.Y1", "Halo.Ease.X2", "Halo.Ease.Y2",
 		"Halo.From", "Halo.To", "Halo.Center.X", "Halo.Center.Y", "Halo.Inset",
 		"Halo.Fill.Stops", "Halo.Fill.Center.X", "Halo.Fill.Center.Y", "Halo.Fill.Radius", "Halo.Fill.Oklab",
-		"Rim.Duration", "Rim.Ease.X1", "Rim.Ease.Y1", "Rim.Ease.X2", "Rim.Ease.Y2",
-		"Rim.From", "Rim.To", "Rim.Width", "Rim.Stops",
 		"Source.From", "Source.To", "Source.Shadows",
 		"SourceHover.From", "SourceHover.To", "SourceHover.Shadows",
 		"SourcePress.From", "SourcePress.To", "SourcePress.Shadows",

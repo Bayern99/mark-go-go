@@ -109,6 +109,57 @@ func TestSelectedFileRowIsHeavier(t *testing.T) {
 	}
 }
 
+func TestSelectedNavRowUsesAPaperCapsule(t *testing.T) {
+	under := func(kind string) (height, shadow, ground uint32) {
+		app := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(40).Children(func() {
+				switch kind {
+				case "nav":
+					navRow(c, navItem{key: "selected", title: "Quiet Notes", icon: portrait.IconFileText, selected: true, group: "files"})
+				case "capsule":
+					row := ui.Row(c).FillWidth().MinHeight(portrait.Sizes.Regular).Radius(portrait.Radii.M)
+					row.Children(func() { portrait.RowCapsule(c, row, true, "files") })
+				default:
+					row := ui.Row(c).FillWidth().MinHeight(portrait.Sizes.Regular).Radius(portrait.Radii.M)
+					row.Children(func() { portrait.RowWash(c, row, true, "files") })
+				}
+			})
+		}, 280, 140)
+		app.Frame()
+		bottom := float32(40) + portrait.Sizes.Regular
+		if kind == "nav" {
+			info, ok := app.AccessByRole(ui.RoleTreeItem, "Quiet Notes")
+			if !ok {
+				t.Fatal("selected nav row is missing")
+			}
+			if info.Bounds.H != portrait.Sizes.Regular {
+				t.Fatalf("selected nav row height = %v, want %v so the tree stays dense", info.Bounds.H, portrait.Sizes.Regular)
+			}
+			bottom = info.Bounds.Y + info.Bounds.H
+		}
+		luma := func(x, y int) uint32 {
+			r, g, b, _ := app.Image().At(x, y).RGBA()
+			return r + g + b
+		}
+		return uint32(bottom), luma(140, int(bottom)+2), luma(140, 120)
+	}
+	_, nav, ground := under("nav")
+	_, capsule, _ := under("capsule")
+	_, wash, _ := under("wash")
+	navToCapsule := absU32(nav, capsule)
+	navToWash := absU32(nav, wash)
+	if nav >= ground || navToCapsule > navToWash {
+		t.Fatalf("selected nav row shadow %d is closer to a flat wash %d than to a paper capsule %d (paper %d)", nav, wash, capsule, ground)
+	}
+}
+
+func absU32(a, b uint32) uint32 {
+	if a > b {
+		return a - b
+	}
+	return b - a
+}
+
 // TestOnlyTheSelectedTabIsHeavier keeps the tab strip's weight to its one
 // selected tab: the weight is set inside the selection check, never outside it.
 func TestOnlyTheSelectedTabIsHeavier(t *testing.T) {

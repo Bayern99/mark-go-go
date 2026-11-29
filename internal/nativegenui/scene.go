@@ -1,6 +1,8 @@
 package nativegenui
 
 import (
+	"path/filepath"
+
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
@@ -69,6 +71,10 @@ func SceneReading(data string) (*Reading, error) {
 }
 
 func SceneReaderPanel(data, raw string, failure *genui.GenerateFailure) (func(*ui.Context), error) {
+	return SceneReaderPanelNamed(data, raw, "Field Notes.md", failure)
+}
+
+func SceneReaderPanelNamed(data, raw, path string, failure *genui.GenerateFailure) (func(*ui.Context), error) {
 	surface, err := Open(data)
 	if err != nil {
 		return nil, err
@@ -77,6 +83,6 @@ func SceneReaderPanel(data, raw string, failure *genui.GenerateFailure) (func(*u
 	v.reading.Load(surface)
 	v.index(raw)
 	p := &panel{settings: workspace.DefaultSettings()}
-	d := workspace.DocumentInfo{Path: "Field Notes.md"}
+	d := workspace.DocumentInfo{Path: path, Name: filepath.Base(path)}
 	return func(c *ui.Context) { p.drawReader(c, v, d, raw, false) }, nil
 }

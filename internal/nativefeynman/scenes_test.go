@@ -186,6 +186,8 @@ func TestShellScenes(t *testing.T) {
 		scenes = fixSettingsPagesScenes()
 	case "fix-material":
 		scenes = fixMaterialScenes()
+	case "readme":
+		scenes = readmeScenes()
 	}
 	t.Logf("exporting %d scenes", len(scenes))
 	plateStore := scenePlateStore()
@@ -198,6 +200,9 @@ func TestShellScenes(t *testing.T) {
 			model := sceneModel(sc.feynman, sc.mode)
 			if sc.name == "dense_sidebar_genui_failure_light" {
 				model = denseSidebarSceneModel()
+			}
+			if sc.name == "hero-genui" || sc.name == "genui-source" {
+				model = readmeSceneModel()
 			}
 			if sc.settings == "diagnostics" {
 				model.PreferenceFile = "/Users/ada/Library/Application Support/Mark Go Go/portrait.json"
@@ -232,6 +237,11 @@ func TestShellScenes(t *testing.T) {
 			sourceText := sceneDocument
 			if sc.document != "" {
 				sourceText = sc.document
+				model.Sections = workspace.ExtractSections(sourceText)
+			}
+			var readmeView string
+			if sc.name == "hero-genui" || sc.name == "genui-source" {
+				sourceText, readmeView = loadReadmeFixture(t)
 				model.Sections = workspace.ExtractSections(sourceText)
 			}
 			source := nativeeditor.New(sourceText)
@@ -270,7 +280,7 @@ func TestShellScenes(t *testing.T) {
 				if !sceneWindow.SceneDialog(sc.dialog) {
 					t.Fatalf("scene dialog %q is not a production dialog", sc.dialog)
 				}
-			case strings.HasPrefix(sc.name, "proposals_"):
+			case strings.HasPrefix(sc.name, "proposals_") || sc.name == "feynman-review":
 				reviewScene.OpenProposals()
 				slots.Review = reviewScene.Proposals
 			case strings.HasPrefix(sc.name, "checkpoints_"):
@@ -278,6 +288,12 @@ func TestShellScenes(t *testing.T) {
 				slots.Checkpoints = reviewScene.Checkpoints
 			case strings.HasPrefix(sc.name, "diff_"):
 				slots.Checkpoints = reviewScene.Checkpoints
+			case sc.name == "hero-genui" || sc.name == "genui-source":
+				draw, err := nativegenui.SceneReaderPanelNamed(readmeView, sourceText, "/Users/ada/Field Notes/Essays/Kissaten.md", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				slots.GenUI = draw
 			case strings.HasPrefix(sc.name, "genui_panel_"):
 				var failure *genui.GenerateFailure
 				if strings.Contains(sc.name, "failed") {

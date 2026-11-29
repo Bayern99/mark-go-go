@@ -50,6 +50,8 @@ jobs:
             printf 'Go files need gofmt:\n%s\n' "$unformatted" >&2
             exit 1
           fi
+      - name: Check comment ratchet
+        run: go test . -run TestCommentRatchet -count=1
       - run: go tool mygo vet
       - name: Cross-compile Windows host
         run: GOOS=windows GOARCH=amd64 go build ./...

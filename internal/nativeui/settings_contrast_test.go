@@ -24,6 +24,9 @@ func TestSettingsContrastOnPaintedSurfaces(t *testing.T) {
 				}, 1280, 820)
 				app.SetScale(settingsPixelScale)
 				rest := app.Image()
+				if active, dark := portrait.ActiveSpace(); active.Name != space.Name || dark != (appearance == portrait.Dark) {
+					t.Fatalf("drew Settings in %s dark=%v, want %s %s", active.Name, dark, space.Name, appearance)
+				}
 				for _, category := range []string{"General", "Appearance", "Diagnostics"} {
 					tab := settingsAccess(t, app, ui.RoleTab, category)
 					ink, threshold := portrait.Colors.Ink2, 4.5

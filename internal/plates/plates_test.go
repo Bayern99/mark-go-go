@@ -491,6 +491,63 @@ func TestWaiterReleasedDuringEarlierNotificationIsNotInvokedAndSuccessWakesWaite
 	}
 }
 
+func TestConcurrentWakeupsCrossReleasingWaitersNeverDeadlock(t *testing.T) {
+	for iter := 0; iter < 30; iter++ {
+		store := newFixtureStore(t)
+		// Pin 2 windows; occupy the remaining 2 slots with 2 concurrent decodes.
+		for i, win := range []string{"w1", "w2"} {
+			space := portrait.Spaces[i]
+			if _, ok := store.Full(win, space, false); !ok {
+				t.Fatalf("Full(%s) failed", win)
+			}
+			store.SetWindowActive(win, keyFor(space, false))
+		}
+		started := make(chan struct{}, 2)
+		release := make(chan struct{})
+		baseDecode := store.decode
+		store.decode = func(data []byte) (*ui.Bitmap, error) {
+			started <- struct{}{}
+			<-release
+			return baseDecode(data)
+		}
+		if _, busy := store.TryPrefetch("w3", portrait.Spaces[2], false, nil, nil); busy {
+			t.Fatal("w3 should have reserved slot 3")
+		}
+		if _, busy := store.TryPrefetch("w4", portrait.Spaces[3], false, nil, nil); busy {
+			t.Fatal("w4 should have reserved slot 4")
+		}
+		<-started
+		<-started
+
+		woke := make(chan string, 2)
+		_, busy5 := store.TryPrefetch("w5", portrait.Spaces[4], false, nil, func() {
+			woke <- "w5"
+			store.ReleaseWindow("w6")
+		})
+		_, busy6 := store.TryPrefetch("w6", portrait.Spaces[5], false, nil, func() {
+			woke <- "w6"
+			store.ReleaseWindow("w5")
+		})
+		if !busy5 || !busy6 {
+			t.Fatalf("iter %d: expected w5 and w6 busy, got %v %v", iter, busy5, busy6)
+		}
+
+		// Releasing both decodes simultaneously enters wakeWaiters concurrently.
+		close(release)
+		store.loading.Wait()
+		select {
+		case first := <-woke:
+			select {
+			case second := <-woke:
+				t.Fatalf("iter %d: both %s and %s woke despite cross-ReleaseWindow", iter, first, second)
+			default:
+			}
+		default:
+			t.Fatalf("iter %d: no waiter woke after concurrent decode completions", iter)
+		}
+	}
+}
+
 func newFixtureStore(t *testing.T) *Store {
 	t.Helper()
 	var encoded bytes.Buffer

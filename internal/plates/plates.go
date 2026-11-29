@@ -61,6 +61,8 @@ type Store struct {
 	reserved    int
 	winReserved map[string]int
 	waiters     map[string]func()
+	waking      bool
+	wakePending bool
 
 	generation uint64
 	latest     map[string]uint64
@@ -520,33 +522,59 @@ func (s *Store) commitReservedLocked(id fullKey, bitmap *ui.Bitmap) *ui.Bitmap {
 	return bitmap
 }
 
-// wakeWaiters notifies each currently waiting window under its own per-window
-// notify mutex so ReleaseWindow or CachedFull on another window (including
-// re-entrantly from an earlier waiter's callback) suppresses that window's
-// callback without deadlocking.
+// wakeWaiters drains waiting windows one at a time so concurrent wakeups never
+// hold two windows' notify mutexes simultaneously (preventing AB-BA deadlocks
+// if callbacks release other windows), while still serializing each window's
+// callback against its own ReleaseWindow and CachedFull calls.
 func (s *Store) wakeWaiters() {
 	s.mu.Lock()
 	if len(s.waiters) == 0 {
 		s.mu.Unlock()
 		return
 	}
-	windowIDs := make([]string, 0, len(s.waiters))
-	for windowID := range s.waiters {
-		windowIDs = append(windowIDs, windowID)
+	if s.waking {
+		s.wakePending = true
+		s.mu.Unlock()
+		return
 	}
+	s.waking = true
 	s.mu.Unlock()
 
-	for _, windowID := range windowIDs {
-		wm := s.windowNotifyMu(windowID)
-		wm.Lock()
+	for {
 		s.mu.Lock()
-		wake := s.waiters[windowID]
-		delete(s.waiters, windowID)
-		s.mu.Unlock()
-		if wake != nil {
-			wake()
+		s.wakePending = false
+		windowIDs := make([]string, 0, len(s.waiters))
+		for windowID := range s.waiters {
+			windowIDs = append(windowIDs, windowID)
 		}
-		wm.Unlock()
+		if len(windowIDs) == 0 {
+			s.waking = false
+			s.mu.Unlock()
+			return
+		}
+		s.mu.Unlock()
+
+		for _, windowID := range windowIDs {
+			wm := s.windowNotifyMu(windowID)
+			wm.Lock()
+			s.mu.Lock()
+			wake := s.waiters[windowID]
+			delete(s.waiters, windowID)
+			s.mu.Unlock()
+			if wake != nil {
+				wake()
+			}
+			wm.Unlock()
+		}
+
+		s.mu.Lock()
+		if !s.wakePending || len(s.waiters) == 0 {
+			s.waking = false
+			s.wakePending = false
+			s.mu.Unlock()
+			return
+		}
+		s.mu.Unlock()
 	}
 }
 

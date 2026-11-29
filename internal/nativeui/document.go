@@ -249,28 +249,29 @@ func (s *Shell) welcomePlate(c *ui.Context, m Model, availW, availH float32) *ui
 func (s *Shell) welcomeStage(c *ui.Context, m Model, a Actions, plate *ui.Bitmap, availW, availH float32) {
 	space := spaceOf(m)
 	key := plates.Key{Base: space.PlateBase, Dark: s.dark}
-	ui.Column(c).Grow(1).MinHeight(collapsible).MaxHeight(availH).FillWidth().Clip().Children(func() {
-		ui.Image(c, plate).Fill().Fit(ui.Cover).ObjectPosition(space.FocalX, space.FocalY).Label(space.Label + " welcome plate").
-			DrawOver(func(_ *ui.Painter, _ ui.Rect) {
-				s.platePainted = plate
-			})
-		if s.sceneryOpacity > 0 && s.sceneryFromPlate != nil {
-			from := s.sceneryFrom
-			ui.Image(c, s.sceneryFromPlate).Fit(ui.Cover).ObjectPosition(from.FocalX, from.FocalY).
-				Absolute().Top(0).Left(0).Right(0).Bottom(0).
-				Opacity(s.sceneryOpacity).IgnoreInput(true).AccessHidden(true)
-		}
-		cardWidth := min(portrait.Shell.WelcomeCardMax, max(0, availW-2*portrait.Form.DialogPad))
-		cardHeight := availH - portrait.Form.DialogPad - portrait.Form.DialogPad
-		card := ui.Column(c).Absolute().Left(portrait.Form.DialogPad).Top(portrait.Form.DialogPad).
-			Width(cardWidth).MaxHeight(cardHeight).Radius(portrait.Radii.L).Clip().Role(ui.RoleGroup).Label("Welcome slip")
-		portrait.Materials.Page.Apply(card)
-		card.Children(func() {
-			ui.Scroll(c).FillWidth().MaxHeight(cardHeight).Children(func() {
-				ui.Column(c).FillWidth().Padding(portrait.Form.DialogPad).Children(func() {
+	slipWidth := min(portrait.Shell.WelcomeCardMax, max(0, availW/2))
+	slipPad := 2 * portrait.Form.DialogPad
+	ui.Row(c).Grow(1).MinHeight(collapsible).MaxHeight(availH).FillWidth().AlignItems(ui.Stretch).Clip().Children(func() {
+		slip := ui.Column(c).Width(slipWidth).FillHeight().Shrink(0).Background(portrait.Colors.Paper).
+			BorderWidth(0, portrait.Editor.Hairline, 0, 0).BorderColor(portrait.Colors.Line).Role(ui.RoleGroup).Label("Welcome slip")
+		slip.Children(func() {
+			ui.Scroll(c).Fill().Children(func() {
+				ui.Column(c).FillWidth().MinHeight(availH).Justify(ui.Center).Padding(slipPad).Children(func() {
 					s.welcomeContent(c, m, a, portrait.Type.Display, portrait.Type.Reading, portrait.Form.DialogPad, false)
 				})
 			})
+		})
+		ui.Box(c).Grow(1).MinWidth(0).FillHeight().Clip().Children(func() {
+			ui.Image(c, plate).Fill().Fit(ui.Cover).ObjectPosition(space.FocalX, space.FocalY).Label(space.Label + " welcome plate").
+				DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+					s.platePainted = plate
+				})
+			if s.sceneryOpacity > 0 && s.sceneryFromPlate != nil {
+				from := s.sceneryFrom
+				ui.Image(c, s.sceneryFromPlate).Fit(ui.Cover).ObjectPosition(from.FocalX, from.FocalY).
+					Absolute().Top(0).Left(0).Right(0).Bottom(0).
+					Opacity(s.sceneryOpacity).IgnoreInput(true).AccessHidden(true)
+			}
 		})
 	})
 	s.releaseDisplayedPlate(c, key, plate)

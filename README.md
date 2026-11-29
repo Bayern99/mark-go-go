@@ -6,7 +6,7 @@
 
 [下载](#安装) · [GenUI 怎么工作](#genui把一篇文档变成可核对的阅读视图) · [从源码运行](#从源码运行) · [更新日志](CHANGELOG.md)
 
-![Mark Go Go：一篇 Markdown 文档的 GenUI 阅读视图，卡片旁是指回原文章节的出处](docs/images/readme/hero-genui.png)
+![Mark Go Go：一篇 Markdown 文档的 GenUI 阅读视图，由摘要卡、表格和图表组成](docs/images/readme/hero-genui.png)
 
 <sub>macOS 实际界面。</sub>
 

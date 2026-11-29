@@ -6,7 +6,7 @@
 
 [Download](#install) · [How GenUI works](#genui-a-reading-view-you-can-check-against-the-source) · [Run from source](#run-from-source) · [Changelog](CHANGELOG.md)
 
-![Mark Go Go: the GenUI reading view of a Markdown document, with each card pointing back to the section it came from](docs/images/readme/hero-genui.png)
+![Mark Go Go: the GenUI reading view of a Markdown document, made of a summary card, a table, and a chart](docs/images/readme/hero-genui.png)
 
 <sub>The actual macOS interface.</sub>
 

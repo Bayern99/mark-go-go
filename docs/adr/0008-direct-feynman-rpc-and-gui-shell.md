@@ -18,13 +18,22 @@ Mark Go Go 直接通过 Go 子进程对接 Feynman 官方内置且有上游 CI �
 
 ## 代码层决定
 
-- **internal/agent/feynman/research_test.go:154**：迁移的代码层决策：The prompt's result and the large update can arrive in either order, so // each is received exactly once; the guard only turns a hang into a failure.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/agent/feynman/research_test.go:847**：迁移的代码层决策：researchTestHangGuard only turns a broken wait into a failure. Tests pass // when their event or condition arrives, never because a duration elapsed.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativefeynman/chat.go:625**：迁移的代码层决策：The name stays whole and the description takes its own line, so // a short panel never cuts an action to an ellipsis.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativefeynman/extension.go:128**：迁移的代码层决策：reconnect tears down the current connection and starts a new one. It is only // called from explicit user actions, so failures never start a retry loop.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativefeynman/extension.go:239**：迁移的代码层决策：switchRoot drops every view that describes the previous workspace so // stale conversations, forks, and trees cannot leak into the new root.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativefeynman/interaction_regression_test.go:378**：迁移的代码层决策：Whitespace-only indentation + attachment in the composer must not be overwritten.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativefeynman/interaction_regression_test.go:417**：迁移的代码层决策：Sending the active draft must not discard the held failed draft.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativefeynman/interaction_regression_test.go:431**：迁移的代码层决策：Swapping a sources-only composer keeps the held attachment visible and swappable back.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativefeynman/scenes_test.go:379**：迁移的代码层决策：Each production surface must show a control only it has, so a // scene cannot pass with a stand-in panel.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativefeynman/state.go:104**：迁移的代码层决策：restoreDraft returns submitted input to the composer after a failure without // overwriting anything the user typed while the request was in flight. When // the user already started a new draft, the failed submission and its sources // stay separately available for recovery instead of being dropped or merged.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+以下摘要按主题归纳迁入条目，原文约束保留在“迁移原文”中，便于追溯到删除前的代码位置。
+
+- Feynman 重连只由明确的用户动作触发，失败不形成自动重试循环；切换 root 时丢弃旧工作区的会话、分叉和树视图，避免旧状态泄漏。
+- 提交失败后的草稿可以恢复，但不能覆盖用户在请求期间新输入的内容；失败提交及其来源单独保留，供用户显式取回。
+- 动作弹层把名称保持完整，描述另起一行，窄面板也不能把动作名截成省略号。
+- 测试中的等待以事件或状态达成为准，挂起保护只把坏等待变成失败；成功的测试从不依靠时间流逝。
+
+### 迁移原文
+
+- **internal/agent/feynman/research_test.go:154**：The prompt's result and the large update can arrive in either order, so each is received exactly once; the guard only turns a hang into a failure.
+- **internal/agent/feynman/research_test.go:847**：researchTestHangGuard only turns a broken wait into a failure. Tests pass when their event or condition arrives, never because a duration elapsed.
+- **internal/nativefeynman/chat.go:625**：The name stays whole and the description takes its own line, so a short panel never cuts an action to an ellipsis.
+- **internal/nativefeynman/extension.go:128**：reconnect tears down the current connection and starts a new one. It is only called from explicit user actions, so failures never start a retry loop.
+- **internal/nativefeynman/extension.go:239**：switchRoot drops every view that describes the previous workspace so stale conversations, forks, and trees cannot leak into the new root.
+- **internal/nativefeynman/interaction_regression_test.go:378**：Whitespace-only indentation + attachment in the composer must not be overwritten.
+- **internal/nativefeynman/interaction_regression_test.go:417**：Sending the active draft must not discard the held failed draft.
+- **internal/nativefeynman/interaction_regression_test.go:431**：Swapping a sources-only composer keeps the held attachment visible and swappable back.
+- **internal/nativefeynman/scenes_test.go:379**：Each production surface must show a control only it has, so a scene cannot pass with a stand-in panel.
+- **internal/nativefeynman/state.go:104**：restoreDraft returns submitted input to the composer after a failure without overwriting anything the user typed while the request was in flight. When the user already started a new draft, the failed submission and its sources stay separately available for recovery instead of being dropped or merged.

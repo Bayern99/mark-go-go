@@ -17,28 +17,38 @@ Mark Go Go 在桌面端 Go 进程内提供一个仅监听 `127.0.0.1` 随机端�
 
 ## 代码层决定
 
-- **internal/mcp/errors.go:14**：迁移的代码层决策：appError is the stable, machine-readable failure a tool returns in // structuredContent when isError is true.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/errors.go:42**：迁移的代码层决策：classifyFailure turns a failure from the workspace or review service into a // stable app error.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/external.go:27**：迁移的代码层决策：unknownClient is what the channel calls a request whose _meta named no // client: the legacy handshake may not, and Settings says so rather than // inventing a name.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/external.go:41**：迁移的代码层决策：ExternalServer is the opt-in local socket channel: newline-delimited // JSON-RPC at <UserData>/ipc.sock, opened by a first frame that names the // caller's working directory.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/external.go:73**：迁移的代码层决策：Listening reports whether the socket is being served now.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/external.go:80**：迁移的代码层决策：LastCall reports the most recent request the socket answered. A server that // has answered none reports false, and the page says no agent has called yet.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/external.go:88**：迁移的代码层决策：note records the request in line as the last thing the channel saw. A // notification carries a method but no id, and a client that names itself in // one request rarely repeats the name in the next: only requests count, so the // page never reports "an unknown client" one frame after a named one. It reads // only what the page shows, so a malformed message stays the dispatcher's // business.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/external.go:134**：迁移的代码层决策：Start listens on the socket, cleaning up a socket a previous run left behind.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/external.go:155**：迁移的代码层决策：The socket's parent folder holds only the user's own files.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/external.go:191**：迁移的代码层决策：clearStaleSocket removes a socket file that nothing answers on, and refuses // to take over one that another instance is serving.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/external.go:365**：迁移的代码层决策：Close stops listening, closes the open connections, and removes the socket.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/external_test.go:359**：迁移的代码层决策：A leftover socket file from a crashed run must not stop the next start.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/external_test.go:941**：迁移的代码层决策：A legacy client names itself nowhere, and the page says as much.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/protocol.go:6**：迁移的代码层决策：modernProtocolVersion declares its version on every request.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/protocol.go:8**：迁移的代码层决策：latestLegacyProtocolVersion is the newest handshake-based revision the // server answers when a legacy client asks for one it does not know.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/protocol.go:11**：迁移的代码层决策：defaultProtocolVersion serves a legacy client that never initializes.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/protocol.go:14**：迁移的代码层决策：channelFeynman names the Feynman HTTP channel in proposal sources and // audit records; channelExternal names the local socket.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/protocol.go:25**：迁移的代码层决策：errCodeUnsupportedProtocolVersion reports a request that states a // protocol revision this server does not implement.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/server.go:62**：迁移的代码层决策：source is the provenance tag the server writes for this channel; a caller // cannot claim another one.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/server.go:518**：迁移的代码层决策：handleInitialize answers a legacy handshake, agreeing to the requested // revision or, when it is unknown, to the newest one the handshake supports.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/server.go:538**：迁移的代码层决策：The socket carries one MCP session per connection.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/mcp/toolcalls.go:79**：迁移的代码层决策：truncateAtLine cuts a read at a line boundary without breaking a rune, and // reports whether anything was dropped.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/workspace/mcp_bridge.go:23**：迁移的代码层决策：MaxWorkspaceListingFiles bounds the file list an MCP client receives so // that listing a large folder never becomes an unbounded transfer.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/workspace/mcp_bridge.go:28**：迁移的代码层决策：Errors MCP callers map onto their stable error codes.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/workspace/mcp_bridge.go:136**：迁移的代码层决策：MCPBindRoot ties a connection to the workspace instances open at its handshake.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+以下摘要按主题归纳迁入条目，原文约束保留在“迁移原文”中，便于追溯到删除前的代码位置。
+
+- 外部 socket 是显式开启的本地通道，使用换行分隔的 JSON-RPC，首帧声明调用方工作目录；服务启动时清理无响应的遗留 socket，但绝不接管仍由其他实例服务的 socket。
+- 工具失败映射为稳定、机器可读的 app error，放在 structuredContent 中；proposal source 由服务器按通道写入，调用方不能伪造来源。
+- 现代协议版本随每个请求声明，旧客户端通过 initialize 协商；未知旧版本回落到服务器支持的最新握手版本，一个 socket 连接承载一个 MCP 会话。
+- Settings 只报告真实请求；通知不计入 LastCall，匿名旧客户端显示为 unknown，而不是编造客户端名。
+- 工作区文件列表有上限，连接在握手时绑定打开的 root，读取截断按行边界进行且不破坏 rune。
+
+### 迁移原文
+
+- **internal/mcp/errors.go:14**：appError is the stable, machine-readable failure a tool returns in structuredContent when isError is true.
+- **internal/mcp/errors.go:42**：classifyFailure turns a failure from the workspace or review service into a stable app error.
+- **internal/mcp/external.go:27**：unknownClient is what the channel calls a request whose _meta named no client: the legacy handshake may not, and Settings says so rather than inventing a name.
+- **internal/mcp/external.go:41**：ExternalServer is the opt-in local socket channel: newline-delimited JSON-RPC at <UserData>/ipc.sock, opened by a first frame that names the caller's working directory.
+- **internal/mcp/external.go:73**：Listening reports whether the socket is being served now.
+- **internal/mcp/external.go:80**：LastCall reports the most recent request the socket answered. A server that has answered none reports false, and the page says no agent has called yet.
+- **internal/mcp/external.go:88**：note records the request in line as the last thing the channel saw. A notification carries a method but no id, and a client that names itself in one request rarely repeats the name in the next: only requests count, so the page never reports "an unknown client" one frame after a named one. It reads only what the page shows, so a malformed message stays the dispatcher's business.
+- **internal/mcp/external.go:134**：Start listens on the socket, cleaning up a socket a previous run left behind.
+- **internal/mcp/external.go:155**：The socket's parent folder holds only the user's own files.
+- **internal/mcp/external.go:191**：clearStaleSocket removes a socket file that nothing answers on, and refuses to take over one that another instance is serving.
+- **internal/mcp/external.go:365**：Close stops listening, closes the open connections, and removes the socket.
+- **internal/mcp/external_test.go:359**：A leftover socket file from a crashed run must not stop the next start.
+- **internal/mcp/external_test.go:941**：A legacy client names itself nowhere, and the page says as much.
+- **internal/mcp/protocol.go:6**：modernProtocolVersion declares its version on every request.
+- **internal/mcp/protocol.go:8**：latestLegacyProtocolVersion is the newest handshake-based revision the server answers when a legacy client asks for one it does not know.
+- **internal/mcp/protocol.go:11**：defaultProtocolVersion serves a legacy client that never initializes.
+- **internal/mcp/protocol.go:14**：channelFeynman names the Feynman HTTP channel in proposal sources and audit records; channelExternal names the local socket.
+- **internal/mcp/protocol.go:25**：errCodeUnsupportedProtocolVersion reports a request that states a protocol revision this server does not implement.
+- **internal/mcp/server.go:62**：source is the provenance tag the server writes for this channel; a caller cannot claim another one.
+- **internal/mcp/server.go:518**：handleInitialize answers a legacy handshake, agreeing to the requested revision or, when it is unknown, to the newest one the handshake supports.
+- **internal/mcp/server.go:538**：The socket carries one MCP session per connection.
+- **internal/mcp/toolcalls.go:79**：truncateAtLine cuts a read at a line boundary without breaking a rune, and reports whether anything was dropped.
+- **internal/workspace/mcp_bridge.go:23**：MaxWorkspaceListingFiles bounds the file list an MCP client receives so that listing a large folder never becomes an unbounded transfer.
+- **internal/workspace/mcp_bridge.go:28**：Errors MCP callers map onto their stable error codes.
+- **internal/workspace/mcp_bridge.go:136**：MCPBindRoot ties a connection to the workspace instances open at its handshake.

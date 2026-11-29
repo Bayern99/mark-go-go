@@ -12,11 +12,20 @@ Git 检查点面向正在编辑的一份原文。宿主按仓库内的路径将�
 
 ## 代码层决定
 
-- **internal/nativereview/diff.go:13**：迁移的代码层决策：diffSides are the two texts a diff was computed from. A review shows them // so the view can mark whitespace the lines themselves cannot show: a tab, // spaces at a line's end, a CRLF against a LF, or a missing last newline.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativereview/diff.go:133**：迁移的代码层决策：hunkMarks marks each changed line of a hunk: a delete and the insert that // replaces it are compared, so the row can show the whitespace they differ by // rather than two identical-looking lines.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativereview/diff.go:236**：迁移的代码层决策：pairMarks compares a delete with the insert replacing it. Lines that differ // only in whitespace are marked with what tells them apart; lines whose text // differs keep only the trailing whitespace marker, which is always visible.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativereview/diff.go:275**：迁移的代码层决策：normalizeLine folds the whitespace a monospace row cannot show as a change.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativereview/panels.go:201**：迁移的代码层决策：maxProposalTabs is how many tabs still fit a readable label; past it the // documents move into a selector instead of squeezing every label.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativereview/panels.go:390**：迁移的代码层决策：dismissProposal removes a proposal but keeps enough of it to put it back: // the popover shows an Undo toast instead of deleting the work silently.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/nativereview/scene.go:19**：迁移的代码层决策：Scene draws the review surfaces from recorded state, so the acceptance // images come from the same proposal, checkpoint and diff code a running // window draws rather than a copy of it.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
-- **internal/review/proposal.go:162**：迁移的代码层决策：RestoreProposal restores a previously dismissed proposal only when its target // document has no newer proposal queued, so Undo never overwrites newer work.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+以下摘要按主题归纳迁入条目，原文约束保留在“迁移原文”中，便于追溯到删除前的代码位置。
+
+- 审阅差异保留两侧原文，并让成对的删除行和插入行显示制表符、行尾空格、CRLF 与缺失末尾换行；只有空白差异的行必须能被看见。
+- 提议被关闭时不直接丢失，而是保留可撤销状态；恢复只在目标文档没有更新的提议排队时进行，Undo 永远不能覆盖更新的工作。
+- 提议标签超过可读数量上限后进入选择器，界面不能把所有标签压缩到不可读。
+- 验收场景复用真实提议、检查点和差异绘制代码，不为截图复制一套界面逻辑。
+
+### 迁移原文
+
+- **internal/nativereview/diff.go:13**：diffSides are the two texts a diff was computed from. A review shows them so the view can mark whitespace the lines themselves cannot show: a tab, spaces at a line's end, a CRLF against a LF, or a missing last newline.
+- **internal/nativereview/diff.go:133**：hunkMarks marks each changed line of a hunk: a delete and the insert that replaces it are compared, so the row can show the whitespace they differ by rather than two identical-looking lines.
+- **internal/nativereview/diff.go:236**：pairMarks compares a delete with the insert replacing it. Lines that differ only in whitespace are marked with what tells them apart; lines whose text differs keep only the trailing whitespace marker, which is always visible.
+- **internal/nativereview/diff.go:275**：normalizeLine folds the whitespace a monospace row cannot show as a change.
+- **internal/nativereview/panels.go:201**：maxProposalTabs is how many tabs still fit a readable label; past it the documents move into a selector instead of squeezing every label.
+- **internal/nativereview/panels.go:390**：dismissProposal removes a proposal but keeps enough of it to put it back: the popover shows an Undo toast instead of deleting the work silently.
+- **internal/nativereview/scene.go:19**：Scene draws the review surfaces from recorded state, so the acceptance images come from the same proposal, checkpoint and diff code a running window draws rather than a copy of it.
+- **internal/review/proposal.go:162**：RestoreProposal restores a previously dismissed proposal only when its target document has no newer proposal queued, so Undo never overwrites newer work.

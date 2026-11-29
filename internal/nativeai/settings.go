@@ -137,7 +137,7 @@ func (p *panel) drawTasks(c *ui.Context, q nativeui.SettingsQuery) {
 	if !showExternal && !showAgent && !showPrompt && !showCommand {
 		return
 	}
-	portrait.SettingsGroup(c, "", func(rows *portrait.Rows) {
+	portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
 		if showExternal {
 			rows.Row(portrait.RowSpec{Title: externalTitle, Description: externalNote}, func() {
 				on := p.settings.ExternalIPC
@@ -157,7 +157,7 @@ func (p *panel) drawTasks(c *ui.Context, q nativeui.SettingsQuery) {
 		}
 		if showPrompt {
 			rows.Row(portrait.RowSpec{Title: promptTitle, Description: harness.Summary}, func() {
-				if portrait.AccentButton(c, "Copy prompt", "Copy the prompt for "+harness.Name).Clicked() {
+				if portrait.PrimaryButton(c, "Copy prompt", "Copy the prompt for "+harness.Name).Clicked() {
 					p.copy(c, "Copied prompt", agentguide.Prompt(harness.ID, ipc.SocketPath(p.userData)))
 				}
 			})
@@ -168,12 +168,12 @@ func (p *panel) drawTasks(c *ui.Context, q nativeui.SettingsQuery) {
 				ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 					portrait.Badge(c, command.status, command.tone)
 					if installed {
-						if portrait.Button(c, "Uninstall", "Uninstall the markgogo command").Clicked() {
+						if portrait.ButtonWith(c, "Uninstall", "Uninstall the markgogo command", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true}).Clicked() {
 							p.removeCommand()
 						}
 						return
 					}
-					install := portrait.AccentButton(c, "Install", "Install the markgogo command")
+					install := portrait.SecondaryButton(c, "Install", "Install the markgogo command")
 					install.Disabled(!p.install.Shipped())
 					if install.Clicked() {
 						p.addCommand()
@@ -203,7 +203,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery) {
 		p.advancedOpen = true
 	}
 	portrait.Disclosure(c.Key("ai-advanced"), advancedTitle, &p.advancedOpen, portrait.DisclosureSpec{Instant: q.Active()}, func() {
-		portrait.SettingsGroup(c, "", func(rows *portrait.Rows) {
+		portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
 			if showPath {
 				rows.Row(portrait.RowSpec{Title: pathTitle, Description: pathDescription, Stacked: true}, func() {
 					portrait.Type.CodeSmall.Apply(ui.Text(c, shortPath(p.install.Path()))).TextColor(portrait.Colors.Ink2).Selectable().Wrap()
@@ -222,7 +222,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery) {
 			}
 			if showConnect {
 				rows.Row(portrait.RowSpec{Title: connectTitle, Description: harness.Connect}, func() {
-					if portrait.ButtonWith(c, "Copy", "Copy what connects "+harness.Name, portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Regular, Leading: portrait.IconCopy}).Clicked() {
+					if portrait.ButtonWith(c, "Copy", "Copy what connects "+harness.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Leading: portrait.IconCopy}).Clicked() {
 						p.copy(c, "Copied connection", harness.Connect)
 					}
 				})
@@ -230,10 +230,10 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery) {
 			if showSkill {
 				rows.Row(portrait.RowSpec{Title: skillTitle, Description: skill}, func() {
 					ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-						if portrait.Button(c, "Install SKILL.md", "Install SKILL.md").Clicked() {
+						if portrait.SecondaryButton(c, "Install SKILL.md", "Install SKILL.md").Clicked() {
 							p.installSkill()
 						}
-						if portrait.ButtonWith(c, "Copy", "Copy SKILL.md", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Regular, Leading: portrait.IconCopy}).Clicked() {
+						if portrait.ButtonWith(c, "Copy", "Copy SKILL.md", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Leading: portrait.IconCopy}).Clicked() {
 							p.copy(c, "Copied SKILL.md", agentguide.Skill())
 						}
 					})

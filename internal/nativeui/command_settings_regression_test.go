@@ -282,7 +282,7 @@ func TestNarrowResearchDrawerHasOneVisibleTitleAndKeepsPanelTools(t *testing.T) 
 	slots := nativeui.Slots{Research: func(c *ui.Context) {
 		ui.Row(c).Height(portrait.Shell.PageBar).AlignItems(ui.Center).Children(func() {
 			portrait.Type.UI.Apply(ui.Text(c, "Research")).TextColor(portrait.Colors.Ink)
-			portrait.QuietButton(c, "Workspace conversation history", "Workspace conversation history")
+			portrait.SecondaryButton(c, "Workspace conversation history", "Workspace conversation history")
 		})
 	}}
 	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 480, 720)

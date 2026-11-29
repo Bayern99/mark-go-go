@@ -417,3 +417,23 @@ func TestChoosingASegmentMovesTheChoiceAtOnceUnderReducedMotion(t *testing.T) {
 		t.Errorf("after the transition %q is chosen", got)
 	}
 }
+
+func TestSavedGhostButtonHasARaisedFaceAndStillActs(t *testing.T) {
+	view := statementView(t, `$count = 0`, `root = Col([Button("Count", @Set($count, $count + 1), "ghost"), Text("Count is " + $count)])`)
+	app, _ := shown(t, view, 600, nil)
+	button, ok := app.AccessByRole(ui.RoleButton, "Count")
+	if !ok {
+		t.Fatal("the saved ghost button did not render")
+	}
+	x, y := int(button.Bounds.X+button.Bounds.W/2), int(button.Bounds.Y+button.Bounds.H)
+	img := app.Image()
+	if edge, canvas := img.RGBAAt(x, y-1), img.RGBAAt(x+int(button.Bounds.W)+6, y-1); edge == canvas {
+		t.Errorf("Count has no visible bottom edge: button and canvas are both %v", edge)
+	}
+	if err := app.Click("Count"); err != nil {
+		t.Fatal(err)
+	}
+	if got := texts(app); !strings.Contains(got, "Count is 1") {
+		t.Errorf("the saved action did not run: %s", got)
+	}
+}

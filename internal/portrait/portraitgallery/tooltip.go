@@ -13,7 +13,7 @@ func init() {
 
 func tooltipCell(c *ui.Context, cell Cell) ui.Element {
 	label := labelFor(cell)
-	button := portrait.Button(c, label, label)
+	button := portrait.SecondaryButton(c, label, label)
 	portrait.Tooltip(c, button, label)
 	return controlState(button, cell)
 }

@@ -104,9 +104,11 @@ func TestPluginsPageTogglesGenUIAndOpensItsSettings(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleSwitch, "Enable Git"); !ok {
 		t.Fatal("Plugins lost the Git switch")
 	}
-	if err := app.Click("Configure GenUI"); err != nil {
-		t.Fatal(err)
+	description, ok := app.Find("Read-only reading views derived from the Markdown.")
+	if !ok {
+		t.Fatal("the GenUI card has no description")
 	}
+	app.ClickAt(description.X+description.W/2, description.Y+description.H/2)
 	app.Frame()
 	if !app.HasText("GenUI generation settings") {
 		t.Fatal("Configure GenUI did not open the GenUI page")

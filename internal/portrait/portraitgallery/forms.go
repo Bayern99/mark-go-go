@@ -97,7 +97,7 @@ func popoverCell(c *ui.Context, cell Cell) ui.Element {
 func dialogCell(c *ui.Context, cell Cell) ui.Element {
 	open := false
 	portrait.DialogShell(c, "gallery dialog", &open, portrait.DialogSpec{Label: "Gallery"}, func() {})
-	return controlState(portrait.Button(c, labelFor(cell), labelFor(cell)), cell)
+	return controlState(portrait.SecondaryButton(c, labelFor(cell), labelFor(cell)), cell)
 }
 func settingsGroupCell(c *ui.Context, cell Cell) ui.Element {
 	var row ui.Element

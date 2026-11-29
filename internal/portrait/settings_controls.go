@@ -13,26 +13,12 @@ type Rows struct {
 	first   bool
 }
 
-// SettingsGroup builds a section heading and its rounded, divided row card.
-func SettingsGroup(c *ui.Context, title string, build func(*Rows)) ui.Element {
-	return settingsGroup(c, title, build, func(card ui.Element) {
-		card.Background(Colors.Fill).Border(Editor.Hairline, Colors.Line)
-	})
-}
-
 func SettingsCardGroup(c *ui.Context, title string, build func(*Rows)) ui.Element {
-	return settingsGroup(c, title, build, func(card ui.Element) {
-		Materials.Card.Apply(card)
-	})
-}
-
-func settingsGroup(c *ui.Context, title string, build func(*Rows), style func(ui.Element)) ui.Element {
 	return ui.Column(c).FillWidth().Gap(Settings.HeadingGap).Children(func() {
 		if title != "" {
 			GroupHeading(c, title)
 		}
-		card := ui.Column(c).FillWidth().Radius(Radii.L).Clip()
-		style(card)
+		card := RaisedCard(c).FillWidth().Clip()
 		rows := &Rows{context: func() *ui.Context { return c }, first: true}
 		card.Children(func() { build(rows) })
 	})
@@ -115,7 +101,7 @@ func Disclosure(c *ui.Context, title string, open *bool, spec DisclosureSpec, bu
 		if anim.Duration == 0 {
 			progress = flag(*open)
 		}
-		RowHover(trigger, trigger.Hovered())
+		Press(trigger, ActionSecondary)
 		trigger.Children(func() {
 			caret := Glyph(c, IconCaretRight, IconSizes.XS, Colors.Ink3)
 			caret.TransformOrigin(0.5, 0.5).Rotate(90 * progress)

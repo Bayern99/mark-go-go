@@ -121,7 +121,7 @@ func framedArea(c *ui.Context, key, label string, value *string, placeholder str
 }
 
 func settingsSection(c *ui.Context, group, title, description string, build func()) {
-	portrait.SettingsGroup(c, group, func(rows *portrait.Rows) {
+	portrait.SettingsCardGroup(c, group, func(rows *portrait.Rows) {
 		rows.Row(portrait.RowSpec{Title: title, Description: description, Stacked: true}, func() {
 			ui.Column(c).FillWidth().Gap(portrait.Form.Gap).Children(build)
 		})

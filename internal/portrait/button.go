@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var dangerRest, dangerHover, dangerPress, dangerOutlineRest, dangerOutlineHover, dangerOutlinePress Surface
+var dangerRest, dangerHover, dangerPress Surface
 
 func dangerSurfaces() {
 	dangerRest = Surface{Tones.Danger.Solid, Tones.Danger.Solid, Shadows{
@@ -22,15 +22,6 @@ func dangerSurfaces() {
 	dangerPress = Surface{Tones.Danger.Solid.Mix(black(1), 0.08), Tones.Danger.Solid.Mix(black(1), 0.08), Shadows{
 		in(0, 1, 2, 0, black(0.2)),
 		out(0, 0.5, 1, 0, colorWithAlpha(Tones.Danger.Solid, 0.2)),
-	}}
-	dangerOutlineRest = Surface{ui.Transparent, ui.Transparent, Shadows{
-		in(0, 0, 0, 1, Tones.Danger.Border),
-	}}
-	dangerOutlineHover = Surface{Tones.Danger.Wash, Tones.Danger.Wash, Shadows{
-		in(0, 0, 0, 1, Tones.Danger.Border),
-	}}
-	dangerOutlinePress = Surface{Tones.Danger.Soft, Tones.Danger.Soft, Shadows{
-		in(0, 0, 0, 1, Tones.Danger.Ring),
 	}}
 }
 
@@ -49,7 +40,7 @@ type ButtonSpec struct {
 // ButtonWith builds a text or icon button from spec. A loading button exposes
 // its progress and is disabled, so it cannot trigger the action again.
 func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element {
-	if (spec.Look == Danger || spec.Look == DangerOutline || spec.DangerText) && spec.Leading == IconNone && colorHueDistance(Colors.Accent, Colors.Danger) <= 35 {
+	if (spec.Look == Danger || spec.DangerText) && spec.Leading == IconNone && colorHueDistance(Colors.Accent, Colors.Danger) <= 35 {
 		spec.Leading = IconWarning
 	}
 	size, radius, padding, textStyle := buttonSize(spec.Size)
@@ -139,8 +130,6 @@ func selectedButtonLook(b ui.Element, look Look, ink ui.Color) ui.Color {
 		Materials.AccentRaisedPress.Apply(b)
 	case Danger:
 		dangerPress.Apply(b)
-	case DangerOutline:
-		dangerOutlinePress.Apply(b)
 	default:
 		Materials.Row.Apply(b)
 	}
@@ -165,10 +154,6 @@ func PrimaryButton(c *ui.Context, title, label string) ui.Element {
 
 func SecondaryButton(c *ui.Context, title, label string) ui.Element {
 	return ButtonWith(c, title, label, ButtonSpec{Look: ActionSecondary})
-}
-
-func QuietButton(c *ui.Context, title, label string) ui.Element {
-	return ButtonWith(c, title, label, ButtonSpec{Look: Quiet})
 }
 
 func IconButton(c *ui.Context, icon Icon, label string) ui.Element {

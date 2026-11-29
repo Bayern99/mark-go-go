@@ -48,7 +48,7 @@ func TestPortraitSelectStepperAndSettingsRows(t *testing.T) {
 		ui.Column(c).Gap(10).Children(func() {
 			portrait.Select(c, &choice, []portrait.Option{{Value: "light", Label: "Light"}, {Value: "dark", Label: "Dark"}}, portrait.SelectSpec{Label: "Appearance select"})
 			portrait.Stepper(c, &value, 15, 18, 1, nil)
-			portrait.SettingsGroup(c, "Reading", func(rows *portrait.Rows) {
+			portrait.SettingsCardGroup(c, "Reading", func(rows *portrait.Rows) {
 				rows.Row(portrait.RowSpec{Title: "Text size", Description: "Reading size", Reset: func() { resets++ }}, func() {
 					portrait.Caption(c, "16 pt")
 				})
@@ -125,7 +125,7 @@ func TestPortraitDisclosureLandsAtOnceForKeyboard(t *testing.T) {
 			portrait.Disclosure(c, "Runtime details", &open, portrait.DisclosureSpec{}, func() {
 				portrait.Caption(c, "Runtime ready")
 			})
-			portrait.QuietButton(c, "Following action", "Following action")
+			portrait.SecondaryButton(c, "Following action", "Following action")
 		})
 	}), 520, 360)
 	app.Frame()
@@ -158,7 +158,7 @@ func TestPortraitDisclosureLandsAtOnceWhenInstant(t *testing.T) {
 			portrait.Disclosure(c, "Runtime details", &open, portrait.DisclosureSpec{Instant: instant}, func() {
 				portrait.Caption(c, "Runtime ready")
 			})
-			portrait.QuietButton(c, "Following action", "Following action")
+			portrait.SecondaryButton(c, "Following action", "Following action")
 		})
 	}), 520, 360)
 	app.Frame()

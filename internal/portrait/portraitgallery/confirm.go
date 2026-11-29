@@ -16,7 +16,7 @@ func confirmCell(c *ui.Context, cell Cell) ui.Element {
 	owner := ui.Column(c)
 	open := ui.Local(owner, "confirm open", func() bool { return false })
 	trigger := ui.Local(owner, "confirm trigger", func() ui.Handle { return ui.Handle{} })
-	button := controlState(portrait.Button(c, label, label).Bind(trigger).MaxWidth(cellWidth-24), cell)
+	button := controlState(portrait.SecondaryButton(c, label, label).Bind(trigger).MaxWidth(cellWidth-24), cell)
 	if button.Clicked() {
 		*open = true
 	}

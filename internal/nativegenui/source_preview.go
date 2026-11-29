@@ -80,14 +80,14 @@ func (v *documentView) drawSourcePreview(c *ui.Context, targets []sourcePreviewT
 			}
 			ui.Row(c).FillWidth().Justify(ui.End).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 				openMarkdown := portrait.ButtonWith(c, "Open in Markdown", "Open in Markdown", portrait.ButtonSpec{
-					Look: portrait.Raised, Size: portrait.Sizes.Compact, Disabled: !target.found,
+					Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact, Disabled: !target.found,
 				})
 				if openMarkdown.Clicked() && target.found {
 					highlightCard(v.reader(), target.node)
 					v.openSourceInMarkdown(target.section)
 					*state = sourcePreviewState{}
 				}
-				close := portrait.ButtonWith(c, "×", "Close", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Compact})
+				close := portrait.ButtonWith(c, "", "Close", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Compact, Leading: portrait.IconX})
 				if close.Clicked() {
 					*state = sourcePreviewState{}
 					anchor.Focus()

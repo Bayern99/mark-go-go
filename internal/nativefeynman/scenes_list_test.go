@@ -112,6 +112,67 @@ func genuiSettingsScenes() []shellScene {
 	}
 }
 
+func materialCloseoutScenes() []shellScene {
+	var scenes []shellScene
+	for _, appearance := range []struct {
+		space, suffix string
+		dark          bool
+	}{{"JiaWood", "_JiaWood_light", false}, {"MetalWater", "_MetalWater_dark", true}} {
+		for _, section := range []struct {
+			name, page, mode string
+			witness          []string
+			act              func(*ui.Tester)
+		}{
+			{"settings_plugins", "plugins", "preview", []string{"Optional plugins", "Configure Feynman Research", "Configure GenUI"}, nil},
+			{"feynman_models", "plugins/feynman/models", "preview", []string{"Service tier", "Set default", "Log out"}, nil},
+			{"feynman_mcp", "plugins/feynman/mcp", "preview", []string{"library-catalogue", "reading-notes", "Remove MCP server library-catalogue"}, nil},
+			{"settings_genui_default", "genui", "preview", []string{"Backend", "Test & Refresh", "Advanced"}, nil},
+			{"settings_genui_custom", "genui", "preview", []string{"Agent command", "Arguments", "Save command", "Save arguments"}, nil},
+			{"settings_external_agents_default", "ai-integration", "preview", []string{"Copy prompt", "Command Line Tool"}, nil},
+			{"settings_external_agents_advanced", "ai-integration", "preview", []string{"Install path", "MCP (stdio)", "Copy what connects Codex"}, func(app *ui.Tester) { _ = app.Click("Advanced") }},
+			{"settings_external_agents_advanced_lower", "ai-integration", "preview", []string{"Copy what connects Codex", "MCP (stdio)"}, func(app *ui.Tester) {
+				_ = app.Click("Advanced")
+				app.Advance(time.Second)
+				if content, ok := app.Access("Settings content"); ok {
+					app.Scroll(content.Bounds.X+content.Bounds.W/2, content.Bounds.Y+content.Bounds.H/2, 0, 460)
+				}
+			}},
+			{"settings_appearance", "appearance", "preview", []string{"Theme", "Appearance"}, nil},
+			{"genui_panel_saved", "", "genui", []string{"Reading notes", "Generate", "Remove marker", "Show method", "Add note"}, func(app *ui.Tester) {
+				if title, ok := app.Find("Reading notes"); ok {
+					app.Move(title.X+title.W/2, title.Y+title.H/2)
+				}
+			}},
+			{"genui_panel_failed", "", "genui", []string{"Reading notes", "Generation failed", "Retry", "Generation failure details"}, nil},
+			{"genui_panel_failed_details", "", "genui", []string{"Reading notes", "Generation failed", "Timed out waiting for the agent response."}, func(app *ui.Tester) { _ = app.Click("Generation failure details") }},
+		} {
+			scenes = append(scenes, shellScene{
+				name: section.name + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, feynman: section.page != "",
+				mode: section.mode, settings: section.page, research: sceneFeynmanDetail,
+				witness: section.witness, act: section.act,
+			})
+		}
+	}
+	return scenes
+}
+
+const materialReaderStatements = `{
+  "version": 3,
+  "language": "openui-lang/1.0",
+  "sources": {"notes": {"heading": "Field notes"}},
+  "a2ui": [{
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "view",
+      "catalogId": "markgogo.dev:genui/v3",
+      "components": [
+        "root = Source([\"notes\"], [Card([Title(\"Reading notes\", \"lg\"), Text(\"Review the findings from the first visit.\"), Row([Button(\"Show method\", null, \"ghost\"), Button(\"Remove marker\", null, \"outline\", \"danger\")])])])"
+      ]
+    }
+  }]
+}`
+
 func feynmanSettingsScenes() []shellScene {
 	var scenes []shellScene
 	for _, section := range []struct{ name, witness string }{

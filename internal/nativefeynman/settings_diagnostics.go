@@ -9,7 +9,7 @@ func (p *panel) statusSettings(c *ui.Context) {
 	s := p.state
 	settingsSection(c, "Feynman CLI", "Status & diagnostics", "Feynman CLI status, doctor and setup output.", func() {
 		ui.Row(c).Wrap().Gap(4).Children(func() {
-			if controlButton(c, "Run Doctor", "Run feynman doctor").Disabled(s.cliBusy).Clicked() {
+			if portrait.PrimaryButton(c, "Run Doctor", "Run feynman doctor").Disabled(s.cliBusy).Clicked() {
 				p.runSettingsUpdate(func() (func(), error) {
 					result, err := p.host.CLIDoctor(p.window.Context(), s.root)
 					return func() { s.doctorResult = &result }, err

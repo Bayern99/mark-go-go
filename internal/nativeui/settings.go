@@ -334,7 +334,7 @@ func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settin
 					portrait.Type.UI.Apply(ui.Text(c, "/")).TextColor(portrait.Colors.Ink4)
 					label := current.Label
 					if detail {
-						back := portrait.ButtonWith(c, "Plugins", "Back to Plugins", portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Regular}).Padding(0)
+						back := portrait.SecondaryButton(c, "Plugins", "Back to Plugins")
 						if back.Clicked() {
 							s.OpenSettings("plugins")
 							s.settingsPluginRow = current.Plugin

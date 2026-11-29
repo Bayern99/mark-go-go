@@ -562,7 +562,7 @@ func TestSearchOpensAdvancedWithoutPlayingTheExpandMotion(t *testing.T) {
 	app := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).FillWidth().Padding(12).Gap(8).Children(func() {
 			page.Draw(c, nativeui.SettingsQuery{Text: "agent command"})
-			portrait.QuietButton(c, "Following action", "Following action")
+			portrait.SecondaryButton(c, "Following action", "Following action")
 		})
 	}, 640, 900)
 	app.Frame()

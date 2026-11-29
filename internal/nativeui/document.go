@@ -428,9 +428,9 @@ func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede po
 			}
 			ui.Row(c).Grow(1)
 			hint := ui.ButtonBase(c.Key("command hint")).Label("Open the Command Bar").Height(portrait.Sizes.Large).Padding(0, 8).Gap(6).Radius(portrait.Radii.M).AlignItems(ui.Center)
-			portrait.Press(hint, portrait.Quiet)
+			ink := portrait.Press(hint, portrait.ActionSecondary)
 			hint.Children(func() {
-				portrait.Type.UI.Apply(ui.Text(c, "Search and commands")).TextColor(portrait.Colors.Ink3)
+				portrait.Type.UI.Apply(ui.Text(c, "Search and commands")).TextColor(ink)
 				shortcutKbd(c, ui.Cmd, "K")
 			})
 			if hint.Clicked() {
@@ -446,7 +446,7 @@ func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede po
 		}
 		for _, r := range m.Recents {
 			row := portrait.Tooltip(c, ui.ButtonBase(c.Key(r.Root)).Label(r.Name), r.Root).FillWidth().Height(portrait.Shell.CommandRow).Padding(0, 10).Gap(10).Radius(portrait.Radii.M).AlignItems(ui.Center)
-			ink := portrait.Press(row, portrait.Quiet)
+			ink := portrait.Press(row, portrait.ActionSecondary)
 			row.Children(func() {
 				portrait.ResolveSpace(r.Root, m.Spaces[r.Root]).Swatch(ui.Box(c).Size(portrait.Shell.Swatch, portrait.Shell.Swatch).Radius(portrait.Radii.XS).Shrink(0).AccessHidden(true))
 				portrait.Type.UI.Apply(ui.Text(c, r.Name)).FontWeight(500).TextColor(ink).MaxLines(1).Shrink(0)

@@ -61,7 +61,6 @@ func lookSurfacesMeetWCAGAA(t *testing.T) {
 		{"ActionPrimary", ActionPrimary},
 		{"ActionSecondary", ActionSecondary},
 		{"Danger", Danger},
-		{"DangerOutline", DangerOutline},
 		{"Link", Link},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

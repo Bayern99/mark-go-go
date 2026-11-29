@@ -70,8 +70,6 @@ type Shell struct {
 	focusedTab, dark                                        bool
 	checkpoints                                             bool
 	settingsOpen, workspaceMenu                             bool
-	spaceOpen, spaceFocusPending                            bool
-	spaceFocus, spaceColumn                                 int
 	settingsTab, settingsQuery                              string
 	settingsMatchedQuery                                    string
 	settingsMatchedPages                                    []string

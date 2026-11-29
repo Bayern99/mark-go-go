@@ -251,7 +251,7 @@ func TestSettingsValueChoicesAreRadioGroups(t *testing.T) {
 }
 
 func TestNavigationControlsHavePressedFeedback(t *testing.T) {
-	for _, target := range []string{"Search or run a command", "One.md", "Two.md", "Space", "Show Library"} {
+	for _, target := range []string{"Search or run a command", "One.md", "Two.md", "Settings", "Show Library"} {
 		t.Run(target, func(t *testing.T) {
 			model := libraryModel()
 			model.Navigation.Entries = []workspace.NavEntry{{ID: "one", Kind: "file", Name: "One.md", Path: "/library/One.md", DocumentID: "a"}}

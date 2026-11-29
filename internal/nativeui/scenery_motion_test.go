@@ -18,7 +18,7 @@ import (
 
 func TestPointerSceneryCrossfadeThenClears(t *testing.T) {
 	shell, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
-	chooseSpace(t, app, "Jia Wood")
+	chooseSpace(t, shell, app, "Jia Wood")
 	if !shell.sceneryFading || shell.sceneryOpacity != 1 || shell.sceneryFrom.Name != "FiveElements" || shell.sceneryFromPlate != nil {
 		t.Fatalf("pointer switch opening frame = fading %v opacity %v from %s plate %v", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryFrom.Name, shell.sceneryFromPlate != nil)
 	}
@@ -37,15 +37,11 @@ func TestPointerSceneryCrossfadeThenClears(t *testing.T) {
 }
 
 func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
-	t.Run("popover enter", func(t *testing.T) {
+	t.Run("settings gallery enter", func(t *testing.T) {
 		shell, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
-		if err := app.Click("Space"); err != nil {
-			t.Fatal(err)
-		}
-		app.Key(0, ui.KeyDown)
-		app.Key(0, ui.KeyEnter)
+		commitSpaceFromSettings(t, shell, app, "Jia Wood", true)
 		if shell.sceneryFading || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "JiaWood" {
-			t.Fatalf("popover Enter faded: fading %v opacity %v space %s", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryShown.Name)
+			t.Fatalf("settings gallery Enter faded: fading %v opacity %v space %s", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryShown.Name)
 		}
 	})
 	t.Run("command enter", func(t *testing.T) {
@@ -59,7 +55,7 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 	})
 	t.Run("reduce motion", func(t *testing.T) {
 		shell, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{ReduceMotion: true})
-		chooseSpace(t, app, "Jia Wood")
+		chooseSpace(t, shell, app, "Jia Wood")
 		if shell.sceneryFading || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "JiaWood" {
 			t.Fatalf("reduced motion faded: fading %v opacity %v space %s", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryShown.Name)
 		}
@@ -89,7 +85,8 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 	})
 	t.Run("light to dark", func(t *testing.T) {
 		shell, model, app := newSceneryApp(t, "WuEarth", ui.Preferences{})
-		if err := app.Click("Switch to Dark Mode"); err != nil {
+		openAppearanceSettings(t, shell, app)
+		if err := app.Click("Dark"); err != nil {
 			t.Fatal(err)
 		}
 		if shell.sceneryFading || shell.sceneryOpacity != 0 || !model.Appearance.IsDark(false) {
@@ -258,7 +255,7 @@ func TestWuEarthToJiEarthKeepsSidebarContrast(t *testing.T) {
 		t.Fatalf("Wu Earth bottom = %v, want #E2C17C", wu.Light.To)
 	}
 	shell, _, app := newSceneryApp(t, "WuEarth", ui.Preferences{})
-	chooseSpace(t, app, "Ji Earth")
+	chooseSpace(t, shell, app, "Ji Earth")
 	checkContrastFrame(t, app, shell, wu, ji, "opening")
 	app.Advance(100 * time.Millisecond)
 	checkContrastFrame(t, app, shell, wu, ji, "100ms")
@@ -398,14 +395,45 @@ func mustSpace(t *testing.T, name string) portrait.Space {
 	return space
 }
 
-func chooseSpace(t *testing.T, app *ui.Tester, label string) {
+func chooseSpace(t *testing.T, shell *Shell, app *ui.Tester, label string) {
 	t.Helper()
-	if err := app.Click("Space"); err != nil {
+	commitSpaceFromSettings(t, shell, app, label, false)
+	if err := app.Click("Close settings"); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Click("Space: " + label); err != nil {
-		t.Fatal(err)
+	app.Frame()
+}
+
+func openAppearanceSettings(t *testing.T, shell *Shell, app *ui.Tester) {
+	t.Helper()
+	shell.OpenSettings("appearance")
+	app.Frame()
+	app.Frame()
+}
+
+func commitSpaceFromSettings(t *testing.T, shell *Shell, app *ui.Tester, label string, keyboard bool) {
+	t.Helper()
+	openAppearanceSettings(t, shell, app)
+	name := "Space: " + label
+	if !keyboard {
+		if err := app.Click(name); err != nil {
+			t.Fatal(err)
+		}
+		return
 	}
+	focused := false
+	for range 80 {
+		if info, ok := app.AccessByRole(ui.RoleButton, name); ok && info.Focused {
+			focused = true
+			break
+		}
+		app.Key(0, ui.KeyTab)
+		app.Frame()
+	}
+	if !focused {
+		t.Fatalf("Tab did not reach %s", name)
+	}
+	app.Key(0, ui.KeyEnter)
 }
 
 func sceneryGap(t *testing.T, app *ui.Tester) (int, int) {

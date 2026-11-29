@@ -198,7 +198,7 @@ func dragSidebarTo(t *testing.T, app *ui.Tester, width float32) {
 	app.Frame()
 }
 
-func TestCurrentSpaceButtonStaysWithinNarrowSidebars(t *testing.T) {
+func TestSidebarFooterStaysWithinNarrowSidebars(t *testing.T) {
 	for _, width := range []float32{232, portrait.Shell.SidebarMin} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			model := libraryModel()
@@ -209,22 +209,28 @@ func TestCurrentSpaceButtonStaysWithinNarrowSidebars(t *testing.T) {
 			app.Frame()
 			dragSidebarTo(t, app, width)
 			side := mustAccess(t, app, ui.RoleNavigation, "Workspace navigation").Bounds
-			button := mustAccess(t, app, ui.RoleButton, "Space")
-			r := button.Bounds
-			if button.Offscreen || r.X < side.X || r.X+r.W > side.X+side.W {
-				t.Errorf("current Space at %v overflows sidebar %v", r, side)
+			for _, name := range []string{"Space", "Switch to Dark Mode", "Switch to Light Mode"} {
+				if _, ok := app.AccessByRole(ui.RoleButton, name); ok {
+					t.Errorf("narrow sidebar still exposes %q", name)
+				}
 			}
-			space := portrait.SpaceFor(model.Workspace.Root)
-			if want := space.Label + " · " + space.Element; button.Description != want {
-				t.Errorf("current Space description = %q, want %q", button.Description, want)
+			for _, name := range []string{"Settings", "New document"} {
+				button := mustAccess(t, app, ui.RoleButton, name)
+				r := button.Bounds
+				if button.Offscreen || r.X < side.X || r.X+r.W > side.X+side.W {
+					t.Errorf("%s at %v overflows sidebar %v", name, r, side)
+				}
 			}
-			appearance := mustAccess(t, app, ui.RoleButton, "Switch to Dark Mode")
-			if appearance.Offscreen || appearance.Bounds.X+appearance.Bounds.W > side.X+side.W {
-				t.Errorf("appearance toggle at %v overflows sidebar %v", appearance.Bounds, side)
+			for _, name := range []string{"Show Library", "Show Lab"} {
+				mark := mustAccess(t, app, ui.RoleTab, name)
+				r := mark.Bounds
+				if mark.Offscreen || r.X < side.X || r.X+r.W > side.X+side.W {
+					t.Errorf("%s at %v overflows sidebar %v", name, r, side)
+				}
 			}
 			for _, option := range portrait.Spaces {
 				if _, ok := app.AccessByRole(ui.RoleButton, "Space: "+option.Label); ok {
-					t.Errorf("footer still renders the old palette button for %s", option.Name)
+					t.Errorf("footer still renders a Space picker button for %s", option.Name)
 				}
 			}
 		})

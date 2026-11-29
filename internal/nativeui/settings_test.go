@@ -465,3 +465,57 @@ func TestDocumentDecisionsDismissAboveSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestNarrowSettingsSearchHasItsOwnSpaceInsideThePaper(t *testing.T) {
+	var shell nativeui.Shell
+	shell.OpenSettings("general")
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+	}, 560, 720)
+	app.Frame()
+
+	paper := mustAccess(t, app, ui.RoleMain, "Settings").Bounds
+	category := mustAccess(t, app, ui.RoleMenuButton, "Settings category").Bounds
+	search := mustAccess(t, app, ui.RoleTextField, "Search settings").Bounds
+	row := mustAccess(t, app, ui.RoleGroup, "Show sidebar").Bounds
+	if paper.Y < 56 || paper.Y > 72 || category.Y+category.H > paper.Y {
+		t.Fatalf("category %v should sit on the scenery above the paper %v", category, paper)
+	}
+	if search.Y < paper.Y+12 || search.X < row.X || search.X+search.W > row.X+row.W {
+		t.Fatalf("search %v needs room below the paper edge %v and should align with the content %v", search, paper, row)
+	}
+	app.Key(0, ui.KeySlash)
+	if !app.Focused("Search settings") {
+		t.Fatal("slash did not focus search in the narrow paper")
+	}
+}
+
+func TestSettingsCategoriesAreAnUngroupedKeyboardList(t *testing.T) {
+	var shell nativeui.Shell
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+	}, 1280, 820)
+	app.Key(ui.Cmd, ui.KeyComma)
+	if _, ok := app.Access("Workspace"); ok {
+		t.Fatal("Settings navigation still has a Workspace heading")
+	}
+	for range 4 {
+		if app.Focused("General") {
+			break
+		}
+		app.Key(0, ui.KeyTab)
+	}
+	if !app.Focused("General") {
+		t.Fatal("Tab did not reach the first category")
+	}
+	app.Key(0, ui.KeyDown)
+	if !app.Focused("Appearance") {
+		t.Fatal("Down did not move to the next category")
+	}
+	app.Key(0, ui.KeyEnd)
+	if !app.Focused("Diagnostics") {
+		t.Fatal("End did not reach Diagnostics at the end of the list")
+	}
+	app.Key(0, ui.KeyEnter)
+	mustAccess(t, app, ui.RoleHeading, "Diagnostics")
+}

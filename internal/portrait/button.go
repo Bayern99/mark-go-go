@@ -40,7 +40,7 @@ type ButtonSpec struct {
 // ButtonWith builds a text or icon button from spec. A loading button exposes
 // its progress and is disabled, so it cannot trigger the action again.
 func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element {
-	if (spec.Look == Danger || spec.DangerText) && spec.Leading == IconNone && colorHueDistance(Colors.Accent, Colors.Danger) <= 35 {
+	if !spec.Disabled && (spec.Look == Danger || spec.DangerText) && spec.Leading == IconNone && colorHueDistance(Colors.Accent, Colors.Danger) <= 35 {
 		spec.Leading = IconWarning
 	}
 	size, radius, padding, textStyle := buttonSize(spec.Size)
@@ -54,15 +54,27 @@ func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element 
 		Tooltip(c, b, label)
 	}
 	b.Selected(spec.Selected).Disabled(spec.Disabled || spec.Loading).Busy(spec.Loading)
-	ink := Press(b, spec.Look)
-	if spec.Ink.A > 0 && !b.Hovered() && !b.Pressed() && !b.FocusVisible() {
-		ink = spec.Ink
+	look := spec.Look
+	if spec.Disabled {
+		b.DimDisabled(false)
+		switch look {
+		case ActionPrimary, Accent, Danger:
+			look = ActionSecondary
+		}
 	}
-	if spec.DangerText {
-		ink = Tones.Danger.Ink
-	}
-	if spec.Selected && !b.Pressed() {
-		ink = selectedButtonLook(b, spec.Look, ink)
+	ink := Press(b, look)
+	if spec.Disabled {
+		ink = Colors.Ink2
+	} else {
+		if spec.Ink.A > 0 && !b.Hovered() && !b.Pressed() && !b.FocusVisible() {
+			ink = spec.Ink
+		}
+		if spec.DangerText {
+			ink = Tones.Danger.Ink
+		}
+		if spec.Selected && !b.Pressed() {
+			ink = selectedButtonLook(b, look, ink)
+		}
 	}
 	b.Children(func() {
 		if spec.Loading {
@@ -72,7 +84,7 @@ func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element 
 		}
 		if title != "" {
 			text := textStyle.Apply(ui.Text(c, title)).FontWeight(500).TextColor(ink).MaxLines(1).Ellipsis("…")
-			if spec.Look == Link && (b.Hovered() || b.Pressed() || spec.Selected) {
+			if !spec.Disabled && look == Link && (b.Hovered() || b.Pressed() || spec.Selected) {
 				text.Underline().UnderlineOffset(2)
 			}
 		}

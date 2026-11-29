@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Shell) page(c *ui.Context, doc workspace.DocumentInfo, m Model, a Actions, slots Slots) {
-	sheet(c).Role(ui.RoleMain).Label("Document").Children(func() {
+	paperPage(c).Role(ui.RoleMain).Label("Document").Children(func() {
 		s.pageBar(c, doc, m, a, slots)
 		if doc.ID == "" {
 			s.welcome(c, m, a)

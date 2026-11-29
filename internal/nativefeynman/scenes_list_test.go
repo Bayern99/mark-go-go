@@ -227,14 +227,14 @@ func feynmanSettingsScenes() []shellScene {
 		})
 	}
 	return append(scenes,
-		shellScene{name: "feynman_settings_models_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, research: sceneSettingsModal, settings: "models", witness: []string{"Back to Plugins", "Service tier"}},
-		shellScene{name: "feynman_settings_narrow", width: 640, height: 720, feynman: true, mode: "preview", space: "MetalWater", research: sceneSettingsModal, settings: "models", witness: []string{"Back to Plugins", "Feynman section"}},
+		shellScene{name: "feynman_settings_models_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, research: sceneSettings, settings: "models", witness: []string{"Back to Plugins", "Service tier"}},
+		shellScene{name: "feynman_settings_narrow", width: 640, height: 720, feynman: true, mode: "preview", space: "MetalWater", research: sceneSettings, settings: "models", witness: []string{"Back to Plugins", "Feynman section"}},
 		shellScene{name: "feynman_settings_disabled_link", width: 1440, height: 900, mode: "preview", space: "MetalWater", settings: "tools", witness: []string{"Optional plugins", "Enable Feynman"}},
 	)
 }
 
 func sceneFeynmanDetail(p *panel) {
-	sceneSettingsModal(p)
+	sceneSettings(p)
 	p.searchProvider = "auto"
 	p.state.searchStatus = &feynman.CLISearchStatusResult{Parsed: true, Configured: true, SavedAPIKeys: "exa"}
 	p.state.alphaStatus = &feynman.CLIAlphaStatusResult{Parsed: true, LoggedIn: true, Account: "reader@example.com"}
@@ -278,14 +278,14 @@ func wuxingScenes() []shellScene {
 		shellScene{name: "settings_appearance_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "WoodFire", dark: true, act: openSettingsScene("Appearance")},
 		shellScene{name: "settings_appearance_narrow_light", width: 784, height: 820, mode: "preview", space: "WoodFire", act: openSettingsScene("Appearance")},
 		shellScene{name: "settings_editor_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, act: openSettingsScene("Editor")},
-		shellScene{name: "settings_models_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", research: sceneSettingsModal, act: openSettingsScene("Models & Providers")},
-		shellScene{name: "settings_models_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "FiveElements", dark: true, research: sceneSettingsModal, act: openSettingsScene("Models & Providers")},
-		shellScene{name: "settings_mcp_add_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", research: sceneSettingsModal, act: func(app *ui.Tester) {
+		shellScene{name: "settings_models_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", research: sceneSettings, act: openSettingsScene("Models & Providers")},
+		shellScene{name: "settings_models_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "FiveElements", dark: true, research: sceneSettings, act: openSettingsScene("Models & Providers")},
+		shellScene{name: "settings_mcp_add_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", research: sceneSettings, act: func(app *ui.Tester) {
 			openSettingsScene("MCP Servers")(app)
 			app.Frame()
 			_ = app.Click("Open the add MCP server form")
 		}},
-		shellScene{name: "settings_search_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, research: sceneSettingsModal, act: func(app *ui.Tester) { openSettingsScene("general")(app); app.Key(0, ui.KeySlash); app.Type("key") }},
+		shellScene{name: "settings_search_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, research: sceneSettings, act: func(app *ui.Tester) { openSettingsScene("general")(app); app.Key(0, ui.KeySlash); app.Type("key") }},
 		shellScene{name: "settings_narrow_light", width: 640, height: 720, feynman: true, mode: "preview", space: "WoodFire", act: openSettingsScene("general")},
 		shellScene{name: "workspace_menu_light", width: 1280, height: 820, mode: "preview", space: "JiaWood", act: func(app *ui.Tester) { _ = app.Click("Switch workspace") }},
 		shellScene{name: "workspace_menu_dark", width: 1280, height: 820, mode: "preview", space: "JiaWood", dark: true, act: func(app *ui.Tester) { _ = app.Click("Switch workspace") }},
@@ -370,7 +370,7 @@ func pass2Scenes() []shellScene {
 		for _, page := range []string{"Shortcuts", "Search & Papers", "Packages", "Plugins", "GenUI", "External Agents", "Diagnostics"} {
 			name := strings.ToLower(strings.ReplaceAll(page, " & ", "_"))
 			name = strings.ReplaceAll(name, " ", "_")
-			scenes = append(scenes, shellScene{name: "settings_" + name + suffix, width: 1440, height: 900, feynman: true, mode: "preview", space: space, dark: dark, research: sceneSettingsModal, act: openSettingsScene(page)})
+			scenes = append(scenes, shellScene{name: "settings_" + name + suffix, width: 1440, height: 900, feynman: true, mode: "preview", space: space, dark: dark, research: sceneSettings, act: openSettingsScene(page)})
 		}
 	}
 	return scenes
@@ -558,11 +558,6 @@ func sceneLinkHover(app *ui.Tester, source *nativeeditor.Document) {
 		app.Advance(time.Second)
 		app.Frame()
 	}
-}
-
-func sceneSettingsModal(p *panel) {
-	sceneSettings(p)
-	p.state.selectedTab = "chat"
 }
 
 func openModelPicker(app *ui.Tester) {

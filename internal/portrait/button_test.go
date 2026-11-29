@@ -174,3 +174,33 @@ func TestDangerButtonUsesTheDangerTone(t *testing.T) {
 		t.Fatalf("danger fill rgb(%d, %d, %d), want 鹅血石红 rgb(171, 55, 47)", r>>8, g>>8, b>>8)
 	}
 }
+
+func TestDisabledActionsShareTheNeutralFaceAndInk(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprint(dark), func(t *testing.T) {
+			space, _ := portrait.SpaceNamed("BingFire")
+			t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
+			render := func(spec portrait.ButtonSpec) []uint32 {
+				app := ui.NewTester(onChrome(func(c *ui.Context) {
+					portrait.Use(space, dark)
+					portrait.ButtonWith(c, "Apply", "Apply", spec)
+				}), 240, 120)
+				app.Frame()
+				info, ok := app.AccessByRole(ui.RoleButton, "Apply")
+				if !ok || info.Disabled != spec.Disabled {
+					t.Fatalf("Apply did not expose its availability: %+v", info)
+				}
+				return region(app.Image(), info.Bounds)
+			}
+			primary := render(portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: true})
+			secondary := render(portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: true})
+			danger := render(portrait.ButtonSpec{Look: portrait.Danger, Disabled: true})
+			if differs(primary, secondary) != 0 || differs(danger, secondary) != 0 {
+				t.Fatal("unavailable actions still use different meanings or emphasis")
+			}
+			if enabled := render(portrait.ButtonSpec{Look: portrait.ActionPrimary}); differs(primary, enabled) == 0 {
+				t.Fatal("unavailable primary action still looks enabled")
+			}
+		})
+	}
+}

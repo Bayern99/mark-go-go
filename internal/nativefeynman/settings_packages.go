@@ -25,10 +25,10 @@ func (p *panel) packageSettings(c *ui.Context) {
 							if item.Installed {
 								action, label = "remove", "Remove"
 							}
-							if portrait.ButtonWith(c, label, label+" "+item.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: item.Installed, Size: portrait.Sizes.Regular}).Disabled(s.cliBusy).Clicked() {
+							if portrait.ButtonWith(c, label, label+" "+item.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: item.Installed, Size: portrait.Sizes.Regular, Disabled: s.cliBusy}).Clicked() {
 								p.packageAction(action, item.Name)
 							}
-							if item.Installed && controlButton(c, "Update", "Update "+item.Name).Disabled(s.cliBusy).Clicked() {
+							if item.Installed && portrait.ButtonWith(c.Key("research-control-Update"), "Update", "Update "+item.Name, portrait.ButtonSpec{Look: portrait.Raised, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
 								p.packageAction("update", item.Name)
 							}
 						})
@@ -39,7 +39,7 @@ func (p *panel) packageSettings(c *ui.Context) {
 		rows.Row(portrait.RowSpec{Stacked: true}, func() {
 			ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 				input(c, "feynman-package-name", "Package name", &p.packageTarget, "Optional target")
-				if portrait.PrimaryButton(c, "Update all", "Update all installed Feynman packages").Disabled(s.cliBusy).Clicked() {
+				if portrait.ButtonWith(c, "Update all", "Update all installed Feynman packages", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: s.cliBusy}).Clicked() {
 					p.packageAction("update", strings.TrimSpace(p.packageTarget))
 				}
 			})

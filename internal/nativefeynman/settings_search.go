@@ -11,24 +11,26 @@ func (p *panel) alphaSettings(c *ui.Context) {
 	s := p.state
 	settingsSection(c, "alphaXiv", "Account", "Paper search and annotation account.", func() {
 		if s.alphaStatus == nil {
-			mutedText(c, "alphaXiv status has not loaded.")
+			portrait.SettingsStatus(c, "alphaXiv status has not loaded.", portrait.Tones.Neutral)
 		} else if s.alphaStatus.Parsed {
-			label := s.alphaStatus.StatusText
+			label, tone := s.alphaStatus.StatusText, portrait.Tones.Neutral
 			if s.alphaStatus.LoggedIn {
-				label = "Signed in"
+				label, tone = "Signed in", portrait.Tones.Success
 				if s.alphaStatus.Account != "" {
 					label += " as " + s.alphaStatus.Account
 				}
 			}
-			mutedText(c, label)
+			if label != "" {
+				portrait.SettingsStatus(c, label, tone)
+			}
 		} else {
 			resultText(c, s.alphaStatus.Command, s.alphaStatus.RawOutput, s.alphaStatus.Error)
 		}
 		ui.Row(c).Wrap().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-			if portrait.PrimaryButton(c, "Sign in to alphaXiv in Terminal", "Sign in to alphaXiv using Terminal").Disabled(s.cliBusy).Clicked() {
+			if portrait.ButtonWith(c, "Sign in to alphaXiv in Terminal", "Sign in to alphaXiv using Terminal", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: s.cliBusy}).Clicked() {
 				p.launchWizard("alpha_login", "")
 			}
-			if s.alphaStatus != nil && s.alphaStatus.LoggedIn && portrait.ButtonWith(c, "Log out", "Log out from alphaXiv", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Size: portrait.Sizes.Regular}).Disabled(s.cliBusy).Clicked() {
+			if s.alphaStatus != nil && s.alphaStatus.LoggedIn && portrait.ButtonWith(c, "Log out", "Log out from alphaXiv", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Size: portrait.Sizes.Regular, Disabled: s.cliBusy}).Clicked() {
 				p.runSettingsUpdate(func() (func(), error) {
 					result, err := p.host.CLIAlphaLogout(p.window.Context(), s.root)
 					return func() { s.cliResult = firstNonEmpty(result.Summary, result.RawOutput) }, err
@@ -72,7 +74,7 @@ func (p *panel) searchSettings(c *ui.Context) {
 						continue
 					}
 					provider := provider
-					trigger := portrait.ButtonWith(c, "Clear "+provider+" API key", "Remove the saved "+provider+" API key", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Size: portrait.Sizes.Regular}).Disabled(s.cliBusy)
+					trigger := portrait.ButtonWith(c, "Clear "+provider+" API key", "Remove the saved "+provider+" API key", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Size: portrait.Sizes.Regular, Disabled: s.cliBusy}).AlignSelf(ui.Start)
 					p.confirmOnClick("clear-search-key:"+provider, trigger, portrait.ConfirmSpec{
 						Title:        "Clear API key?",
 						Body:         "Remove the saved " + provider + " API key? This action cannot be undone.",

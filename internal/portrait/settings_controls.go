@@ -69,6 +69,18 @@ func (r *Rows) Row(spec RowSpec, control func()) ui.Element {
 	return row
 }
 
+func SettingsStatus(c *ui.Context, label string, tone Tone) ui.Element {
+	ink, dot := Colors.Ink2, Colors.Ink3
+	switch tone {
+	case Tones.Success, Tones.Warning, Tones.Danger:
+		ink, dot = tone.Ink, tone.Solid
+	}
+	return ui.Row(c).Gap(Form.HelpGap).AlignItems(ui.Center).Role(ui.RoleStatus).Label(label).Children(func() {
+		ui.Box(c).Size(Settings.StatusDot, Settings.StatusDot).Radius(Radii.Pill).Background(dot).Shrink(0).AccessHidden(true)
+		Type.Meta.Apply(ui.Text(c, label)).TextColor(ink).Wrap()
+	})
+}
+
 type DisclosureSpec struct {
 	Status  string
 	Label   string

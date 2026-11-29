@@ -137,13 +137,15 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 				if q.Active() && !slices.ContainsFunc(settings, func(setting pluginSetting) bool { return setting.matches(q) }) {
 					return
 				}
-				portrait.GroupHeading(c, "Optional plugins")
 				ui.Column(c).FillWidth().Gap(portrait.Settings.HeadingGap).Children(func() {
-					for _, setting := range settings {
-						if q.Match(setting.title, setting.description, setting.keyword) {
-							s.settingsPluginCard(c.Key(setting.id()), setting, setting.settingsRoute(slots.Settings))
+					portrait.GroupHeading(c, "Optional plugins")
+					ui.Column(c).FillWidth().Gap(portrait.Settings.GroupGap).Children(func() {
+						for _, setting := range settings {
+							if q.Match(setting.title, setting.description, setting.keyword) {
+								s.settingsPluginCard(c.Key(setting.id()), setting, setting.settingsRoute(slots.Settings))
+							}
 						}
-					}
+					})
 				})
 			},
 		},
@@ -193,10 +195,13 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 							if status == "" {
 								status = "Not found"
 							}
-							rows.Row(portrait.RowSpec{Title: "Pandoc status", Description: status}, func() {
-								if portrait.PrimaryButton(c, "Test & Refresh", "Test and refresh Pandoc status").Clicked() && a.RefreshPandoc != nil {
-									a.RefreshPandoc()
-								}
+							rows.Row(portrait.RowSpec{Title: "Pandoc status", Stacked: true}, func() {
+								ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
+									portrait.SettingsStatus(c, status, portrait.Tones.Neutral).Grow(1).MinWidth(0)
+									if portrait.PrimaryButton(c, "Test & Refresh", "Test and refresh Pandoc status").Clicked() && a.RefreshPandoc != nil {
+										a.RefreshPandoc()
+									}
+								})
 							})
 						}
 					})
@@ -543,8 +548,7 @@ func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q Settings
 			return
 		}
 		rows.Row(portrait.RowSpec{Title: "Reset reading state", Description: "Reset folded headings and table widths for this document."}, func() {
-			button := portrait.ButtonWith(c, "Reset reading state", "Reset folded headings and table widths", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true})
-			button.Disabled(m.Workspace.ActiveID == "")
+			button := portrait.ButtonWith(c, "Reset reading state", "Reset folded headings and table widths", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Disabled: m.Workspace.ActiveID == ""})
 			if button.Clicked() && a.ResetPreferencePrefixes != nil {
 				key := activeDocument(m.Workspace).Path
 				if key == "" {

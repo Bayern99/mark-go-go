@@ -104,8 +104,8 @@ Status: accepted (amends ADR 0013, ADR 0014, ADR 0015 and ADR 0020; builds on AD
    - 左下距底 40pt 是可选 Recent 脚注，最多四个 13pt Inter 工作区名以 `·` 相隔，路径仅保留在无障碍名称中。顶部不显示独立品牌字标，右侧只保留约 55% 墨色的命令和设置图标，并保留 macOS 红绿灯与拖窗区；Space 与外观切换属于 Settings 与命令栏。文字不使用纸卡、签条或其他容器，只以尽量轻的左侧柔光与微弱底部渐变保证对比度。打开任意已有 `doc.ID` 的原文（包括未命名原文）立即恢复常规侧栏与纯纸编辑器。
    - **响应式、分屏互斥与可访问性退化**：直接按完整窗口几何判定，仅当 `!researchDocked` 且窗口满足 `width >= 720 && height >= 520`、无错误提示横幅、未开启 `HighContrast` 且图版就绪时启用摄影封面；任一条件不满足一律**退回既有居中不透明纯纸欢迎页**，纸页外继续显示当前 Space 渐变。
 2. **Settings / Appearance 5 列语义画廊**：
-   - 将 [space_card.go](../../internal/portrait/space_card.go) 的 `32pt` 渐变预览升级为接近 16:9 比例的摄影缩略图画幅（保留纸色片、标记点与强调色胶囊；名称、选中勾留在图外）。
-   - 明确布局：**顶部 Row 0 为 `FiveElements` 通栏卡片**，其下为 **3 行 × 5 列语义矩阵**（阳/阴/生 × 木火土金水）。将现有列数上限从 `min(4, …)`（`internal/nativeui/settings_native.go:317`）提升至 `5`；由于设置内容列 `720pt` 扣两侧 `32pt` 外边距后为 `656pt`，再进入 `SettingsGroup` 扣除发丝边框与 `SettingsRow` 两侧各 `16pt` 内边距后，网格实际可用净宽约为 **`622pt`**，因此将卡片最小宽与列距调整为满足实际净宽的阈值（如单卡最小 `116pt`、列距 `8pt`，`5×116 + 4×8 = 612pt ≤ 622pt`；或沿用 `10pt` 列距配 `114pt` 单卡，`5×114 + 4×10 = 610pt ≤ 622pt`），确保默认 `1040×720` sheet 真正渲染 5 列，窄 sheet 按组自适应折行。
+   - [摄影图砖](../../internal/portrait/space_card.go) 使用 16:9 画幅与各境焦点。未选中图砖只有圆角，选中项用 Accent 环与勾。图下保留英文名与中文气势名两行，色点进入提示与无障碍描述。
+   - 太和通栏，其后为阳 / 阴 / 生三行，每行五境。默认 `1280×820` 主窗口在设置纸页里一屏显示 16 境，较窄时按可用宽度折行。
 3. **侧栏底栏不再承担 Space／外观编辑（修订 ADR 0015 chrome 例外；见文末修订）**：
    - 废除 8 颗色点横排与其后的当前境色块弹层、昼夜按钮；底栏只保留多工作区色点（切换工作区）、Settings 与新建原文。
    - Space 与 Appearance 的完整编辑器唯一归属 `Settings / Appearance`：太和通栏加 `3×5` 语义画廊、System / Light / Dark，以及搜索与 Reset。命令栏保留 `Space: …`、`Appearance: …` 与 `Toggle Dark Mode`；macOS View 的 `Appearance…` 深链不变。

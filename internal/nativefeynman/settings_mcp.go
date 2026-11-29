@@ -27,7 +27,7 @@ func (p *panel) mcpSettings(c *ui.Context) {
 			} else {
 				for _, server := range s.mcpServers.Servers {
 					rows.Row(portrait.RowSpec{Title: server.Name, Description: strings.Join([]string{server.Scope, server.Transport, server.Status}, " · ")}, func() {
-						trigger := portrait.ButtonWith(c, "Remove", "Remove MCP server "+server.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Size: portrait.Sizes.Regular}).Disabled(s.cliBusy)
+						trigger := portrait.ButtonWith(c, "Remove", "Remove MCP server "+server.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Size: portrait.Sizes.Regular, Disabled: s.cliBusy})
 						p.confirmOnClick("remove-mcp:"+server.Scope+":"+server.Name, trigger, portrait.ConfirmSpec{
 							Title:        "Remove MCP server?",
 							Body:         "Remove “" + server.Name + "” from Feynman? This action cannot be undone.",

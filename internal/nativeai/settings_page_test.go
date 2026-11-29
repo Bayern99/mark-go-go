@@ -111,20 +111,28 @@ func TestThePageShowsEveryWayAnAgentReachesTheWindow(t *testing.T) {
 	}
 }
 
-func TestTheDefaultPageFitsASettingsSheet(t *testing.T) {
+func TestExternalAgentsDefaultTasksFitInTheSettingsPaper(t *testing.T) {
 	p, _ := testPanel(t)
-	const height = 560
-	app := pageTesterSize(p, "", 720, height)
+	var shell nativeui.Shell
+	shell.OpenSettings("ai-integration")
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, nativeui.Model{}, nativeui.Actions{}, nativeui.Slots{Settings: []nativeui.SettingsPage{p.settingsPage()}})
+	}, 560, 720)
+	app.Frame()
+	paper, ok := app.AccessByRole(ui.RoleMain, "Settings")
+	if !ok {
+		t.Fatal("missing Settings paper")
+	}
 	for _, label := range []string{"Allow external agents", "Copy prompt", "Command Line Tool", "Advanced"} {
 		info, ok := app.AccessByRole(ui.RoleGroup, label)
 		if !ok {
 			info, ok = app.Access(label)
 		}
 		if !ok {
-			t.Fatalf("the sheet cannot reach %q: %q", label, app.Texts())
+			t.Fatalf("the Settings page cannot reach %q: %q", label, app.Texts())
 		}
-		if info.Bounds.Y+info.Bounds.H > float32(height) {
-			t.Errorf("%q sits at y=%.0f h=%.0f, below a %d-tall sheet", label, info.Bounds.Y, info.Bounds.H, height)
+		if info.Offscreen || info.Bounds.Y+info.Bounds.H > paper.Bounds.Y+paper.Bounds.H {
+			t.Errorf("%q at %v is outside the Settings paper %v", label, info.Bounds, paper.Bounds)
 		}
 	}
 }

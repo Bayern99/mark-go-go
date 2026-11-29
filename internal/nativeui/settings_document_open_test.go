@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/ipc"
@@ -33,6 +34,8 @@ func TestDroppingADocumentReplacesSettings(t *testing.T) {
 	assertSettingsPresentedDocument(t, w, app, "Dropped.md")
 }
 
+const unexpectedSettingsPickerCall = "settings picker called unexpectedly: no reply queued"
+
 type settingsOpenReply struct {
 	paths  []string
 	err    error
@@ -48,7 +51,7 @@ func settingsOpenWorkspace(t *testing.T) (*workspace.Service, *mygo.Documents[st
 		select {
 		case reply = <-openReplies:
 		default:
-			return nil, errors.New("settings picker called unexpectedly: no reply queued")
+			return nil, errors.New(unexpectedSettingsPickerCall)
 		}
 		if reply.picked != nil {
 			close(reply.picked)
@@ -208,8 +211,12 @@ func TestCanceledOrFailedOpenKeepsSettings(t *testing.T) {
 
 func dismissSettingsOpenAlert(t *testing.T, w *Window, app *ui.Tester, title string) {
 	t.Helper()
-	if got := awaitDialog(t, w).title; got != title {
-		t.Fatalf("failure alert = %q, want %q", got, title)
+	alert := awaitDialog(t, w)
+	if alert.title != title {
+		t.Fatalf("failure alert = %q, want %q", alert.title, title)
+	}
+	if strings.Contains(alert.body, unexpectedSettingsPickerCall) {
+		t.Fatalf("settings picker called unexpectedly: %s", alert.body)
 	}
 	mygo.RunOnMain(func() {
 		app.Frame()
@@ -275,12 +282,14 @@ func TestCommandBarAndControlTabPresentDocumentsFromSettings(t *testing.T) {
 		}
 		return false
 	})
+	var resultVisible bool
 	mygo.RunOnMain(func() {
 		app.Frame()
-		if _, ok := app.AccessByRole(ui.RoleOption, query); !ok {
-			t.Errorf("workspace search result %q is not visible", query)
-		}
+		_, resultVisible = app.AccessByRole(ui.RoleOption, query)
 	})
+	if !resultVisible {
+		t.Fatalf("workspace search result %q is not visible", query)
+	}
 	mygo.RunOnMain(func() { app.Key(0, ui.KeyEnter) })
 	assertSettingsPresentedDocument(t, w, app, filepath.Base(path))
 }

@@ -47,7 +47,7 @@ type tokens struct {
 	reader     ReaderTokens
 	tray       ui.Color
 	danger     [6]Surface
-	looks      [Link + 1]feedback
+	looks      [ActionSecondary + 1]feedback
 	rings      struct{ Field, Editing, Invalid Shadows }
 }
 
@@ -83,7 +83,7 @@ func Use(space Space, dark bool) {
 	Reader = readerFor(Colors, dark)
 	frameTray = Colors.Fill.Alpha(0.72)
 	dangerSurfaces()
-	controlLooks()
+	controlLooks(dark)
 	t := &tokens{Colors, Materials, Tones, Highlights, Diff, DefaultSkeleton, GenUI, Reader, frameTray,
 		[6]Surface{dangerRest, dangerHover, dangerPress, dangerOutlineRest, dangerOutlineHover, dangerOutlinePress}, looks, Rings}
 	resolved[key] = t

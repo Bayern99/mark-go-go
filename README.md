@@ -87,7 +87,7 @@ scripts/verify.sh     # gofmt、mygo vet、全部包的 -race 测试与 Windows 
 AI 相关的设置分在两处，作用不同：
 
 - **Settings / GenUI**：选择哪个 Agent 为当前文档生成阅读视图。Agent 只收到这篇文档，产出的视图经应用校验后才保存。
-- **Settings / AI Integration**：让你在终端里运行的 Agent 读写整个工作区。
+- **Settings / External Agents**：让你在终端里运行的 Agent 读写整个工作区。
 
 ### GenUI 后端
 
@@ -104,7 +104,7 @@ AI 相关的设置分在两处，作用不同：
 
 ### 外部 Agent 与 `markgogo` 命令
 
-**Settings / AI Integration** 把一个窗口的工作区交给你在终端里运行的 Agent。
+**Settings / External Agents** 把一个窗口的工作区交给你在终端里运行的 Agent。
 
 - **`markgogo` 命令**：安装包在 `Contents/Resources/markgogo` 中带有这个独立的命令行程序。点 **Install** 会在 `~/.local/bin` 创建一个指向它的链接，**Uninstall** 只删除这个链接。整个过程不需要 sudo，不修改 shell 配置，也不动其他程序放在那里的文件。从源码直接运行应用时没有这份程序，页面显示 `Not in this build`。此时可以在仓库目录中运行 `go build -o ~/.local/bin/markgogo ./cmd/markgogo` 手动构建。`go install …@latest` 无法构建，因为 `go.mod` 用 `replace` 指向仓库内置的 MyGo。
 - **本机通道**：默认关闭。打开后，应用在用户数据目录的 `ipc.sock` 上收发 JSON-RPC 消息，每条消息占一行。目录权限为 `0700`，socket 为 `0600`，只有你本人的账户能连接。通道不监听网络端口，也不使用 Token。页面显示通道是否在监听，以及最近一次外部调用的来源和时间。关闭后停止监听并删除 socket。

@@ -1,6 +1,7 @@
 package nativefeynman
 
 import (
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/nativeai"
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/nativegenui"
 	"github.com/Bayern99/mark-go-go/internal/nativereview"
@@ -159,8 +161,11 @@ func TestShellScenes(t *testing.T) {
 	}
 	prefix := os.Getenv("MGG_SCENES_PREFIX")
 	scenes := sceneList()
-	if os.Getenv("MGG_SCENES_SET") == "wuxing" {
+	switch os.Getenv("MGG_SCENES_SET") {
+	case "wuxing":
 		scenes = wuxingScenes()
+	case "feynman-settings":
+		scenes = feynmanSettingsScenes()
 	}
 	t.Logf("exporting %d scenes", len(scenes))
 	plateStore := scenePlateStore()
@@ -274,6 +279,8 @@ func TestShellScenes(t *testing.T) {
 					Models:  []string{"claude-sonnet-4-5", "gpt-5.4", "gemini-3-pro"},
 				}
 				slots.Settings = append(slots.Settings, nativegenui.SceneSettingsPage(settings))
+			case strings.HasPrefix(sc.name, "settings_external_agents_"):
+				slots.Settings = append(slots.Settings, nativeai.SceneSettingsPage())
 			}
 			app := ui.NewTester(func(c *ui.Context) {
 				c.SetMenuPresentation(ui.PopoverMenus)
@@ -281,6 +288,9 @@ func TestShellScenes(t *testing.T) {
 				sceneWindow.DrawDialog(c)
 			}, sc.width, sc.height)
 			app.SetScale(2)
+			if sc.settings != "" {
+				shell.OpenSettings(sc.settings)
+			}
 			app.Frame()
 			if sc.act != nil {
 				sc.act(app)
@@ -323,35 +333,39 @@ func TestShellScenes(t *testing.T) {
 			}
 			// Each production surface must show a control only it has, so a
 			// scene cannot pass with a stand-in panel.
-			for _, want := range sceneWitnesses(sc) {
+			for _, want := range append(sceneWitnesses(sc), sc.witness...) {
 				if _, ok := app.Find(want); !ok {
 					t.Fatalf("scene %s does not show its production control %q: %q", sc.name, want, app.Texts())
 				}
 			}
-			path := filepath.Join(dir, prefix+sc.name+".png")
-			file, err := os.Create(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := png.Encode(file, app.Image()); err != nil {
-				_ = file.Close()
-				t.Fatal(err)
-			}
-			if err := file.Close(); err != nil {
-				t.Fatal(err)
-			}
-			exported, err := os.Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := png.Decode(exported); err != nil {
-				_ = exported.Close()
-				t.Fatalf("exported scene %s is not a complete PNG: %v", path, err)
-			}
-			if err := exported.Close(); err != nil {
-				t.Fatal(err)
-			}
+			writeScenePNG(t, filepath.Join(dir, prefix+sc.name+".png"), app.Image())
 		})
+	}
+}
+
+func writeScenePNG(t *testing.T, path string, img image.Image) {
+	t.Helper()
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, img); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := png.Decode(exported); err != nil {
+		_ = exported.Close()
+		t.Fatalf("exported scene %s is not a complete PNG: %v", path, err)
+	}
+	if err := exported.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -393,9 +407,11 @@ func sceneWitnesses(sc shellScene) []string {
 	case sc.name == "settings_mcp_add_light":
 		return []string{"Project-local"}
 	case sc.name == "settings_search_dark":
-		return []string{"Search & Papers", "Web search"}
+		return []string{"Open Feynman / Search & Papers", "Web search"}
 	case strings.HasPrefix(sc.name, "settings_genui_"):
 		return []string{"Agent backend"}
+	case strings.HasPrefix(sc.name, "settings_external_agents_"):
+		return []string{"Allow external agents", "Copy prompt", "Advanced"}
 	}
 	return nil
 }

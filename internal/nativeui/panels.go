@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
@@ -138,24 +139,31 @@ type pluginSetting struct {
 
 func pluginSettings(m Model, a Actions) []pluginSetting {
 	return []pluginSetting{
-		{"Feynman", "Feynman Research", "Side-by-side AI research assistant, models, and MCP tools.", "feynman plugin", "models", m.Feynman, a.SetFeynman},
+		{"Feynman", "Feynman Research", "Side-by-side AI research assistant, models, and MCP tools.", "feynman plugin", "", m.Feynman, a.SetFeynman},
 		{"GenUI", "GenUI", "Read-only reading views derived from the Markdown.", "genui generation view plugin", "genui", m.GenUI, a.SetGenUI},
 		{"Git", "Git Checkpoints", "Save, diff, and restore local document snapshots.", "git plugin checkpoints", "", m.Git, a.SetGit},
 	}
 }
 
-func (p pluginSetting) matches(q SettingsQuery) bool {
-	return q.Matches(p.title, p.description, p.keyword)
+func (p pluginSetting) id() string { return strings.ToLower(p.name) }
+
+func (p pluginSetting) settingsRoute(pages []SettingsPage) string {
+	if !p.on {
+		return ""
+	}
+	for _, page := range pages {
+		if page.Plugin == p.id() && page.Draw != nil && (page.Visible == nil || page.Visible()) {
+			return pluginSettingsRoute(p.id())
+		}
+	}
+	if page := settingsPageByID(pages, p.configure); page.ID != "" && (page.Visible == nil || page.Visible()) {
+		return p.configure
+	}
+	return ""
 }
 
-// settingsPageOpen reports whether a plugin page is registered and visible, so
-// Plugins never links to a destination the Settings Center would not show.
-func settingsPageOpen(pages []SettingsPage, id string) bool {
-	if id == "" || !settingsPageVisible(pages, id) {
-		return false
-	}
-	page := settingsPageByID(pages, id)
-	return page.Visible == nil || page.Visible()
+func (p pluginSetting) matches(q SettingsQuery) bool {
+	return q.Matches(p.title, p.description, p.keyword)
 }
 
 func (w *Window) Preference(key string) string { return w.store().values[key] }

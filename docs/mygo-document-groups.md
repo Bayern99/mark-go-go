@@ -11,4 +11,8 @@
 | macOS 最近使用标签切换 | [AppKit 窗口的 Ctrl+Tab 转发](../third_party/mygo/internal/darwin/window.go) · [工作区快捷键](../internal/nativeui/shell.go) |
 | 可编辑 Markdown Preview、精确换行、选区与共用撤销 | [编辑端](../internal/nativeeditor/) · [原生缓冲](../third_party/mygo/ui/editor/buffer.go) · [上游编辑器差异](https://github.com/egoist/mygo/compare/ebde9399baf2734b3361856a53f4036859973d1d...f098a223fcbccfb2ce772f8d12f171f1b79c5c7a) |
 
+## 原生菜单激活来源（#237）
+
+[MyGo 菜单回调](../third_party/mygo/menu.go) 在处理菜单动作时通过 `MenuActivationByKeyboard()` 暴露键盘来源，供应用在回调内读取并带到稍后绘制的 Settings 或关闭确认框。此时界面的焦点状态不足以判断来源。后端分别使用 [macOS AppKit 当前事件](../third_party/mygo/internal/darwin/menu.go)、[Linux GTK 当前事件](../third_party/mygo/internal/linux/menu.go) 和 [Windows 加速键路径](../third_party/mygo/internal/windows/menu.go) 区分来源。macOS arm64 用隔离的原生应用和注入的 AppKit 键盘事件验证了 `⌘,` 重开 Feynman 设置详情以及 `⌘W` 打开未保存确认框时，首帧不入场过渡，指针关闭文档时仍有入场。MyGo 模块的 `go test ./...` 在 macOS 通过。Linux amd64 与 Windows amd64 只做了交叉编译。
+
 升级前对照 `SOURCE.txt` 指定的上游提交核对补丁，跑文档组用例与三平台编译，再做 [macOS 原生 smoke](agents/native-automation.md)。

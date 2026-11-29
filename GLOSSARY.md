@@ -21,7 +21,8 @@
 | 生成要求 · Generation request | 读者随 GenUI 保存并可沿用的生成偏好。 |
 | 批注 · Note | 与原文一同保存的读者文字意见。 |
 | 研究会话 · Research session | 同一文件夹工作区内跨文档续接的研究对话（内置支持 Feynman，不绑死核心编辑模型）。 |
-| 外部 Agent · External agent | 用户在自己的终端里运行、经 `markgogo` 命令或 stdio 垫片读写当前工作区的 Harness（Codex、Pi 等）；它不生成阅读视图，与 GenUI 后端是两件事。 |
+| 外部 Agent · External agent | 用户在自己的终端里运行、经 `markgogo` 命令或 stdio 垫片读写当前工作区的 Harness（Codex、Pi 等）；它不生成阅读视图，与 GenUI 后端是两件事。在 `Settings / External Agents` 里配置。 |
+| 外部 Agent 设置 · External Agents | Settings Center 中连接外部 Agent 的页面；显示名是 External Agents，页面 ID 与 `OpenSettings` 深链仍为 `ai-integration`。 |
 | 外部通道 · External IPC | 应用在用户数据目录里的 `ipc.sock` 上按行接收 JSON-RPC 的本机通道，默认关闭；外部 Agent 与 `markgogo` CLI 经它读写当前工作区。 |
 | stdio 垫片 · stdio shim | `markgogo mcp`：把 MCP 客户端的标准输入输出按行接到外部通道，客户端不需要非标准字段。 |
 | 守卫扩展 · Guard extension | 随应用分发、由 GenUI 的 Pi 后端在每轮生成时以 `-e` 显式加载的扩展；把读取限制在本轮隔离目录、写入限制在本轮 `out.json`，未确认加载时不生成。 |
@@ -34,9 +35,9 @@
 | 图版 · Plate | 某个 Space 在指定浅深外观下的门槛摄影资产；欢迎舞台使用大图，Appearance 只使用预生成的 `640×360` 缩略图，二者都按每境焦点以 Cover 裁切。 |
 | 纸页 · Page | 浮在布景上的不透明圆角纸面，承载当前原文及其顶行；浅色固定纯白，深色随 Space 使用各境深色纸。 |
 | 欢迎舞台 · Welcome stage | 无文档时的全出血摄影封面，图版铺满窗口并承担 Space 身份。左侧是 Libertinus Sans 英文标题与斜体副标题，以及 Inter 眉题和不附快捷键提示的文字链接；左下是可选的 Inter Recent 脚注。研究面板停靠、窗口不足 `720×520`、出现错误提示、高对比或图版未就绪时，退回纯纸欢迎页。 |
-| 侧栏 · Sidebar | 布景左侧的导航：命令入口、文档标签、工作区、文件或大纲；底栏当前境色块按钮打开 `1+3×5` 语义网格弹层，完整画廊位于 `Settings / Appearance`。 |
+| 侧栏 · Sidebar | 布景左侧的导航：命令入口、文档标签、工作区、文件或大纲；底栏保留多工作区色点、Settings 与新建原文。Space 与外观在 `Settings / Appearance` 和命令栏切换。 |
 | 设置中心 · Settings Center | `⌘,` 打开的统一设置 sheet；分类导航、实时搜索、重置与深链都从这里进入。 |
-| 设置页 · Settings page | 通过 `SettingsPage` 注册的一个设置分类；拥有标签、图标、关键词、绘制、可见性与可选重置行为。 |
+| 设置页 · Settings page | 通过 `SettingsPage` 注册的设置分类或插件详情分区；拥有标签、图标、关键词、绘制、可见性与可选重置行为。 |
 | 插件 · Plugin | 可在 `Settings / Plugins` 单独开关的功能模块（Feynman、GenUI、Git Checkpoints）。GenUI 缺省开启，其余缺省关闭；开关保存在 `mgo.plugin.*`。 |
 | 命令栏 · Command Bar | `⌘K` 打开的浮层，搜索原文、文件、标题并执行命令。 |
 | 色调 · Tone | Portrait 的一组语义配色：Neutral、Accent（即 Success）、Info、Warning 或 Danger。 |

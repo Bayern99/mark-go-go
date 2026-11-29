@@ -256,7 +256,7 @@ func TestCardsLandAtOnceWithReducedMotion(t *testing.T) {
 	}
 }
 
-func TestHaloAndRimSweepOnceWhenAViewIsGenerated(t *testing.T) {
+func TestHaloSweepsOnceWhenAViewIsGenerated(t *testing.T) {
 	var reader nativegenui.Reading
 	reader.Load(threeCards(t))
 	tt := ui.NewTester(reader.View, 520, 600)

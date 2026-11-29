@@ -41,7 +41,7 @@ macOS 正式构建的窗口、编辑、滚动、切换与内存对照见 [Portra
 
 ### 界面
 
-- 设置中心的 Plugins、GenUI、AI Integration 三页在 1280 × 820 窗口中的浅色与深色外观下均检查通过。
+- 设置中心的 Plugins、GenUI、External Agents 三页在 1280 × 820 窗口中的浅色与深色外观下均检查通过。
 - 关闭 GenUI 插件后，活动文档回到 Preview，GenUI 入口和 macOS View 菜单中的 GenUI 项被禁用，两个窗口状态一致；重新开启后恢复。
 - 从 GenUI 来源按钮跳到原文，再返回 GenUI，插件关闭与重开后均正确。
 - 命令栏与 Feynman Actions 的键盘行为（[#175](https://github.com/Bayern99/mark-go-go/issues/175)）和 GenUI 来源摘录预览（[#177](https://github.com/Bayern99/mark-go-go/issues/177)）由无窗口的 `ui.Tester` 用例覆盖，未做真机检查。

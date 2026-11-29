@@ -42,7 +42,7 @@ func resetPreferences(a Actions, keys ...string) {
 }
 
 func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsPage {
-	generalKeys := []string{sidebarHiddenPreference, sidebarViewPreference, researchHiddenPreference, "mgo.researchWidth", defaultViewPreference}
+	generalKeys := []string{sidebarHiddenPreference, sidebarViewPreference, defaultViewPreference}
 	editorKeys := []string{readingSizePreference, readingWidthPreference, codeSizePreference, lineNumbersPreference}
 	dirtyKeys := func(keys ...string) func() bool {
 		return func() bool {
@@ -57,15 +57,14 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 	pages := []SettingsPage{
 		{
 			ID: "general", Label: "General", Icon: portrait.IconSlidersHorizontal, Order: 10,
-			Keywords: []string{"sidebar navigation files outline research panel width documents default preview markdown"},
+			Keywords: []string{"sidebar navigation files outline documents default preview markdown"},
 			Dirty:    dirtyKeys(generalKeys...), Reset: func() {
 				resetPreferences(a, generalKeys...)
-				s.hideSidebar, s.hideResearch, s.outline = false, false, false
-				s.rightWidth = portrait.Shell.ResearchWidth
+				s.hideSidebar, s.outline = false, false
 			},
 			Draw: func(c *ui.Context, q SettingsQuery) {
 				if !q.Active() || q.Matches("Show sidebar", "Keep the workspace navigation visible.", "sidebar navigation") || q.Matches("Default navigation view", "Choose Files or Outline for a new window.", "files outline navigation") {
-					portrait.SettingsGroup(c, "Sidebar", func(rows *portrait.Rows) {
+					portrait.SettingsCardGroup(c, "Sidebar", func(rows *portrait.Rows) {
 						if q.Match("Show sidebar", "Keep the workspace navigation visible.", "sidebar navigation") {
 							rows.Row(portrait.RowSpec{Title: "Show sidebar", Description: "Keep the workspace navigation visible."}, func() {
 								visible := preference(m, sidebarHiddenPreference, "") != "on"
@@ -92,35 +91,8 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 						}
 					})
 				}
-				if m.Feynman && (!q.Active() || q.Matches("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") || q.Matches("Panel width", "The saved research panel width.", "research width")) {
-					portrait.SettingsGroup(c, "Research panel", func(rows *portrait.Rows) {
-						if q.Match("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") {
-							rows.Row(portrait.RowSpec{Title: "Show research panel", Description: "Keep Feynman beside the document when there is room."}, func() {
-								visible := preference(m, researchHiddenPreference, "") != "on"
-								if portrait.Switch(c.Key("settings-show-research"), &visible).Label("Show research panel").Changed() {
-									s.hideResearch = !visible
-									if visible {
-										setPreference(a, researchHiddenPreference, "")
-									} else {
-										setPreference(a, researchHiddenPreference, "on")
-									}
-								}
-							})
-						}
-						if q.Match("Panel width", "The saved research panel width.", "research width") {
-							spec := portrait.RowSpec{Title: "Panel width", Description: "Drag the divider to resize. The default is 376 points."}
-							if m.Preferences["mgo.researchWidth"] != "" {
-								spec.Reset = func() { resetPreferences(a, "mgo.researchWidth"); s.rightWidth = portrait.Shell.ResearchWidth }
-							}
-							rows.Row(spec, func() {
-								width := preference(m, "mgo.researchWidth", strconv.Itoa(int(portrait.Shell.ResearchWidth)))
-								portrait.Type.UI.Apply(ui.Text(c, width+" pt")).TextColor(portrait.Colors.Ink2)
-							})
-						}
-					})
-				}
 				if !q.Active() || q.Matches("Default view", "Used when a document has no saved view.", "documents preview markdown") {
-					portrait.SettingsGroup(c, "Documents", func(rows *portrait.Rows) {
+					portrait.SettingsCardGroup(c, "Documents", func(rows *portrait.Rows) {
 						if q.Match("Default view", "Used when a document has no saved view.", "documents preview markdown") {
 							rows.Row(portrait.RowSpec{Title: "Default view", Description: "Used when a document has no saved view."}, func() {
 								mode := preference(m, defaultViewPreference, "preview")
@@ -165,24 +137,34 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 				if q.Active() && !slices.ContainsFunc(settings, func(setting pluginSetting) bool { return setting.matches(q) }) {
 					return
 				}
-				portrait.SettingsGroup(c, "Optional plugins", func(rows *portrait.Rows) {
+				portrait.SettingsCardGroup(c, "Optional plugins", func(rows *portrait.Rows) {
 					for _, setting := range settings {
 						if !q.Match(setting.title, setting.description, setting.keyword) {
 							continue
 						}
-						rows.Row(portrait.RowSpec{Title: setting.title, Description: setting.description}, func() {
+						locate := s.settingsPluginRow == setting.id()
+						row := rows.Row(portrait.RowSpec{Title: setting.title, Description: setting.description}, func() {
 							on := setting.on
-							if portrait.Switch(c.Key("settings-plugin-"+strings.ToLower(setting.name)), &on).Label("Enable "+setting.name).Changed() && setting.set != nil {
+							toggle := portrait.Switch(c.Key("settings-plugin-"+setting.id()), &on).Label("Enable " + setting.name)
+							if toggle.Changed() && setting.set != nil {
 								setting.set(on)
 							}
-							// A plugin is configured where its own page lives, and only
-							// while it is on: a hidden page is no destination.
-							if setting.on && settingsPageOpen(settingsPages(slots), setting.configure) {
-								if portrait.ButtonWith(c, "Configure →", "Configure "+setting.title, portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Regular}).Clicked() {
-									s.openSettings(setting.configure, c.KeyboardInput())
+							focus := toggle
+							if route := setting.settingsRoute(slots.Settings); route != "" {
+								configure := portrait.ButtonWith(c, "Configure →", "Configure "+setting.title, portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Regular})
+								if configure.Clicked() {
+									s.openSettings(route, c.KeyboardInput())
 								}
+								focus = configure
+							}
+							if locate {
+								focus.Focus(ui.FocusOptions{PreventScroll: true})
 							}
 						})
+						if locate {
+							s.settingsPluginRow = ""
+							row.ScrollIntoView()
+						}
 					}
 				})
 			},
@@ -269,6 +251,48 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 				})
 			},
 		},
+	}
+	if slices.ContainsFunc(slots.Settings, func(page SettingsPage) bool { return page.Plugin == "feynman" }) {
+		keys := []string{researchHiddenPreference, "mgo.researchWidth"}
+		pages = append(pages, SettingsPage{
+			ID: "general", Plugin: "feynman", Label: "General", Icon: portrait.IconSlidersHorizontal, Order: 90,
+			Keywords: []string{"research feynman panel width divider resize"},
+			Dirty:    dirtyKeys(keys...),
+			Reset: func() {
+				resetPreferences(a, keys...)
+				s.hideResearch = false
+				s.rightWidth = portrait.Shell.ResearchWidth
+			},
+			Draw: func(c *ui.Context, q SettingsQuery) {
+				if !q.Active() || q.Matches("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") || q.Matches("Panel width", "Drag the divider to resize. The default is 376 points.", "research width") {
+					portrait.SettingsGroup(c, "Research panel", func(rows *portrait.Rows) {
+						if q.Match("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") {
+							rows.Row(portrait.RowSpec{Title: "Show research panel", Description: "Keep Feynman beside the document when there is room."}, func() {
+								visible := preference(m, researchHiddenPreference, "") != "on"
+								if portrait.Switch(c.Key("settings-show-research"), &visible).Label("Show research panel").Changed() {
+									s.hideResearch = !visible
+									if visible {
+										setPreference(a, researchHiddenPreference, "")
+									} else {
+										setPreference(a, researchHiddenPreference, "on")
+									}
+								}
+							})
+						}
+						if q.Match("Panel width", "Drag the divider to resize. The default is 376 points.", "research width") {
+							spec := portrait.RowSpec{Title: "Panel width", Description: "Drag the divider to resize. The default is 376 points."}
+							if m.Preferences["mgo.researchWidth"] != "" {
+								spec.Reset = func() { resetPreferences(a, "mgo.researchWidth"); s.rightWidth = portrait.Shell.ResearchWidth }
+							}
+							rows.Row(spec, func() {
+								width := preference(m, "mgo.researchWidth", strconv.Itoa(int(portrait.Shell.ResearchWidth)))
+								portrait.Type.UI.Apply(ui.Text(c, width+" pt")).TextColor(portrait.Colors.Ink2)
+							})
+						}
+					})
+				}
+			},
+		})
 	}
 	return pages
 }

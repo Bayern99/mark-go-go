@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"slices"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -71,6 +72,9 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 			}
 			if _, ok := app.AccessByRole(ui.RoleButton, "Space"); ok || app.HasText(space.Element) {
 				t.Fatal("the photographic cover kept a Space switcher or Chinese Space title")
+			}
+			if _, ok := app.AccessByRole(ui.RoleButton, "Switch to Dark Mode"); ok {
+				t.Fatal("the photographic cover kept an appearance toggle")
 			}
 			if got := welcomeRGB(app, int(page.X+page.W/2), int(page.Y+portrait.Shell.PageBar/2)); got == [3]uint8{255, 255, 255} {
 				t.Fatal("the cover retained an opaque paper masthead")
@@ -358,6 +362,42 @@ func TestWelcomeCoverActions(t *testing.T) {
 				t.Fatalf("%s calls = %d, want 1", tc.action, calls)
 			}
 		})
+	}
+}
+
+func TestWelcomeChromeHasCommandAndSettingsWithoutAppearance(t *testing.T) {
+	const windowID = "welcome-chrome"
+	store := welcomeFixtureStore(t, true, false)
+	if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
+		t.Fatal("failed to warm full plate")
+	}
+	var appearances []portrait.Appearance
+	shell := Shell{Plates: store, WindowID: windowID}
+	model := Model{}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, Actions{SetAppearance: func(a portrait.Appearance) {
+			appearances = append(appearances, a)
+			model.Appearance = a
+		}}, Slots{})
+	}, 1280, 820)
+	app.Frame()
+	mustWelcomeAccess(t, app, ui.RoleButton, "Search or run a command")
+	mustWelcomeAccess(t, app, ui.RoleButton, "Settings")
+	mustWelcomeAccess(t, app, ui.RoleButton, "Open Folder")
+	mustWelcomeAccess(t, app, ui.RoleButton, "New Document")
+	if _, ok := app.AccessByRole(ui.RoleButton, "Switch to Dark Mode"); ok {
+		t.Fatal("welcome chrome still exposes an appearance toggle")
+	}
+	if _, ok := app.AccessByRole(ui.RoleButton, "Switch to Light Mode"); ok {
+		t.Fatal("welcome chrome still exposes an appearance toggle")
+	}
+	shell.OpenSettings("appearance")
+	app.Frame()
+	if err := app.Click("Dark"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(appearances, []portrait.Appearance{portrait.Dark}) {
+		t.Fatalf("Appearance settings stored %v, want [Dark]", appearances)
 	}
 }
 

@@ -52,15 +52,17 @@ var tokenProvenance = func() map[string]string {
 	register(sourceWuxing, "Spaces", "FiveElements", "WoodFire")
 	register(sourceWuxing21, "Spaces", "JiaWood", "BingFire", "WuEarth", "GengMetal", "RenWater", "YiWood", "DingFire", "JiEarth", "XinMetal", "GuiWater", "WaterWood", "FireEarth", "EarthMetal", "MetalWater")
 	register(sourceDerived, "DefaultSkeleton", "Period", "Base", "Glint")
+	for _, surface := range []string{"Card", "GlassCapsule"} {
+		register(sourceDerived, "Materials."+surface, "From", "To", "Shadows")
+	}
 	register(sourceDerived, "Frame", "Inset", "InnerRadius", "OuterRadius")
 	register(sourceDerived, "Form", "Field", "FieldCompact", "Radius", "PadX", "Gap", "AreaMin", "AreaCompact", "AreaPadY", "LabelGap", "HelpGap", "SelectMin", "SelectMax", "MenuRow", "MenuRadius", "MenuPad", "MenuMin", "MenuMax", "PopoverPad", "PopoverGap", "PopoverHeader", "PopoverWide", "DialogWidth", "DialogPad", "DialogGap", "ListMax", "BubbleRatio", "BubbleMax")
 	register(sourceDerived, "Settings", "Width", "Height", "Margin", "Radius", "Rail", "Header", "Column", "ColumnPadX", "ColumnPadTop", "ColumnPadBottom", "GroupGap", "HeadingGap", "NavRow", "NavSectionGap", "Collapse", "Row", "RowCompact", "RowPadX", "RowPadY", "RowGap", "DescriptionMax", "SpacePreview", "SpacePlatePreview", "SpaceBannerWidth", "SpaceBannerHeight", "SpaceColumns", "SpaceCardMin", "SpaceGap")
-	register(sourceDerived, "Shell", "WorkspaceName", "Section", "PageInset", "PageRadius", "PageBar", "Strip", "Row", "SidebarWidth", "DrawerEdge", "CommandWidth", "CommandTop", "CommandRow", "Documents", "Results", "Swatch", "CommandInput", "SpaceDotButton", "SpaceDotCircle", "ResearchWidth", "ResearchMin", "ResearchMax", "SidebarMin", "SidebarMax", "PageMin", "WelcomeMinWidth", "WelcomeMinHeight", "WelcomeTitle", "WelcomeTitleCompact", "WelcomeKicker", "WelcomeSubtitle", "WelcomeSubtitleCompact", "WelcomeButtonText", "WelcomeRecentName", "WelcomeChrome", "WelcomeChromeButton", "WelcomeActionHeight", "WelcomeRecentRow", "WelcomeGutterRatio", "WelcomeSubtitleWidth", "WelcomeKickerGap", "WelcomeSubtitleGap", "WelcomeActionsGap", "WelcomeActionLinkGap", "WelcomeFootnoteBottom", "WelcomeClusterLift")
+	register(sourceDerived, "Shell", "WorkspaceName", "Section", "PageInset", "PageRadius", "PageBar", "Strip", "Row", "SidebarWidth", "DrawerEdge", "CommandWidth", "CommandTop", "CommandRow", "Documents", "Results", "Swatch", "CommandInput", "ResearchWidth", "ResearchMin", "ResearchMax", "SidebarMin", "SidebarMax", "PageMin", "WelcomeMinWidth", "WelcomeMinHeight", "WelcomeTitle", "WelcomeTitleCompact", "WelcomeKicker", "WelcomeSubtitle", "WelcomeSubtitleCompact", "WelcomeButtonText", "WelcomeRecentName", "WelcomeChrome", "WelcomeChromeButton", "WelcomeActionHeight", "WelcomeRecentRow", "WelcomeGutterRatio", "WelcomeSubtitleWidth", "WelcomeKickerGap", "WelcomeSubtitleGap", "WelcomeActionsGap", "WelcomeActionLinkGap", "WelcomeFootnoteBottom", "WelcomeClusterLift")
 	register(sourceDerived, "Editor", "Body", "Code", "Column", "GutterLeft", "GutterRight", "BlockRadius", "BlockPadX", "BlockPadY", "TableCellPadX", "TableCellPadY", "TableRadius", "TableColumnMin", "TableColumnMax", "TableColumnResizeMin", "TableRowMin", "TableEdgeFade", "TableGutter", "TableHandle", "TablePin", "TableInsertZone", "TableIndicator", "ListGap", "NestedListGap", "ParagraphGap", "HeadingBefore", "HeadingAfter", "CodeBlockBottom", "ThematicBreakHeight", "QuoteBarWidth", "Hairline")
 	register(sourceDerived, "IconSizes", "XS", "S", "M", "L")
-	register(sourceDerived, "SpaceGrid", "OptionWidth", "OptionHeight", "Dot")
 	register(sourceWebUI, "Motion", "Press", "Switch", "Expand", "Enter", "Menu", "Jump")
-	register(sourceDerived, "Motion", "Morph", "Scenery")
+	register(sourceDerived, "Motion", "Morph", "Scenery", "Hover")
 	register(sourceWebUI, "Motion.EaseOut", "X1", "Y1", "X2", "Y2")
 	register(sourceWebUI, "Motion.EaseInOut", "X1", "Y1", "X2", "Y2")
 	register(sourceDerived, "GenUI",
@@ -75,8 +77,6 @@ var tokenProvenance = func() map[string]string {
 		"Halo.Duration", "Halo.Ease.X1", "Halo.Ease.Y1", "Halo.Ease.X2", "Halo.Ease.Y2",
 		"Halo.From", "Halo.To", "Halo.Center.X", "Halo.Center.Y", "Halo.Inset",
 		"Halo.Fill.Stops", "Halo.Fill.Center.X", "Halo.Fill.Center.Y", "Halo.Fill.Radius", "Halo.Fill.Oklab",
-		"Rim.Duration", "Rim.Ease.X1", "Rim.Ease.Y1", "Rim.Ease.X2", "Rim.Ease.Y2",
-		"Rim.From", "Rim.To", "Rim.Width", "Rim.Stops",
 		"Source.From", "Source.To", "Source.Shadows",
 		"SourceHover.From", "SourceHover.To", "SourceHover.Shadows",
 		"SourcePress.From", "SourcePress.To", "SourcePress.Shadows",
@@ -96,6 +96,8 @@ func TestEveryTokenDeclaresProvenance(t *testing.T) {
 		{"Sizes", portrait.Sizes},
 		{"Type", portrait.Type},
 		{"DefaultSkeleton", portrait.DefaultSkeleton},
+		{"Materials.Card", portrait.Materials.Card},
+		{"Materials.GlassCapsule", portrait.Materials.GlassCapsule},
 		{"Frame", struct {
 			Inset, InnerRadius, OuterRadius float32
 		}{portrait.FrameInset, portrait.FrameInnerRadius, portrait.FrameOuterRadius}},
@@ -104,7 +106,6 @@ func TestEveryTokenDeclaresProvenance(t *testing.T) {
 		{"Shell", portrait.Shell},
 		{"Editor", portrait.Editor},
 		{"IconSizes", portrait.IconSizes},
-		{"SpaceGrid", portrait.SpaceGrid},
 		{"GenUI", portrait.GenUI},
 		{"Motion", portrait.Motion},
 	} {
@@ -191,7 +192,6 @@ func TestTokensMatchTheirSource(t *testing.T) {
 		"GenUI.StatusDot", "GenUI.BackendCardHeight", "GenUI.BackendCardBorder", "GenUI.SelectionBorder", "GenUI.BackendCardSelectedInset",
 		"GenUI.CommandWidth", "GenUI.CommandMenuWidth", "GenUI.ReadingBottom", "GenUI.NoteRule",
 		"Radii.XS", "Radii.S", "Radii.M", "Radii.L", "Radii.XL", "Radii.Pill", "Radii.Track", "Radii.Segment",
-		"SpaceGrid.OptionWidth", "SpaceGrid.OptionHeight", "SpaceGrid.Dot",
 	)
 }
 

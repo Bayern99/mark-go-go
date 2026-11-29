@@ -274,15 +274,6 @@ func (s *Shell) welcomeChrome(c *ui.Context, a Actions, width float32) {
 		if search.Clicked() {
 			s.toggleCommand(c, a)
 		}
-		if a.SetAppearance != nil {
-			icon, label, next := portrait.IconMoon, "Switch to Dark Mode", portrait.Dark
-			if s.dark {
-				icon, label, next = portrait.IconSun, "Switch to Light Mode", portrait.Light
-			}
-			if welcomeIconButton(c, icon, label).Clicked() {
-				a.SetAppearance(next)
-			}
-		}
 		if width >= sidebarDocksAt {
 			if welcomeIconButton(c, portrait.IconGear, "Settings").Clicked() {
 				s.openSettings("", c.KeyboardInput())

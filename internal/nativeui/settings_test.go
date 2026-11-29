@@ -137,11 +137,8 @@ func TestSettingsPreferencesRoundTripThroughActions(t *testing.T) {
 	if info, ok := app.AccessByRole(ui.RoleSwitch, "Show sidebar"); ok {
 		app.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
 	}
-	if info, ok := app.AccessByRole(ui.RoleSwitch, "Show research panel"); ok {
-		app.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
-	}
 	app.Frame()
-	if model.Preferences["mgo.viewMode.default"] != "markdown" || model.Preferences["mgo.sidebar.hidden"] != "on" || model.Preferences["mgo.research.hidden"] != "on" {
+	if model.Preferences["mgo.viewMode.default"] != "markdown" || model.Preferences["mgo.sidebar.hidden"] != "on" {
 		t.Fatalf("general preferences = %v", model.Preferences)
 	}
 	if info, ok := app.AccessByRole(ui.RoleMenuButton, "Default navigation view"); ok {

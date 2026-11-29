@@ -84,8 +84,6 @@ func (o *cardOwners) owner(c *ui.Context) ui.Element {
 type cardIn struct{ load uint64 }
 type haloScale struct{ run uint64 }
 type haloFade struct{ run uint64 }
-type rimTurn struct{ run uint64 }
-type rimFade struct{ run uint64 }
 type shimmer struct{}
 
 type jumpFill struct {
@@ -215,7 +213,7 @@ func (r *Reading) drawHalo(c *ui.Context) {
 	if r.halo == r.haloShown {
 		return
 	}
-	h, rim := portrait.GenUI.Halo, portrait.GenUI.Rim
+	h := portrait.GenUI.Halo
 	if !portrait.Animates(c, false) {
 		r.haloShown = r.halo
 		return
@@ -223,7 +221,7 @@ func (r *Reading) drawHalo(c *ui.Context) {
 	if r.haloAt.IsZero() {
 		r.haloAt = c.Now()
 	}
-	if c.Now().Sub(r.haloAt) >= max(h.Duration, rim.Duration) {
+	if c.Now().Sub(r.haloAt) >= h.Duration {
 		r.haloShown, r.haloAt = r.halo, time.Time{}
 		return
 	}
@@ -232,10 +230,6 @@ func (r *Reading) drawHalo(c *ui.Context) {
 		Radius(12).RadialGradient(h.Fill).IgnoreInput(true).AccessHidden(true).ZIndex(2)
 	scale := glow.Keyframes(haloScale{run}, []ui.Keyframe{{At: 0, Value: h.From}, {At: h.Duration, Value: h.To, Ease: h.Ease.Easing()}})
 	glow.Opacity(glow.Keyframes(haloFade{run}, h.Opacity())).TransformOrigin(h.Center.X, h.Center.Y).Scale(scale, scale)
-	edge := ui.Box(c.Key("rim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(portrait.GenUI.CardRadius).
-		Border(rim.Width, ui.Color{}).IgnoreInput(true).AccessHidden(true).ZIndex(2)
-	angle := edge.Keyframes(rimTurn{run}, []ui.Keyframe{{At: 0, Value: rim.From}, {At: rim.Duration, Value: rim.To, Ease: rim.Ease.Easing()}})
-	edge.BorderConicGradient(ui.ConicGradient{Stops: rim.Stops, Angle: angle}).Opacity(edge.Keyframes(rimFade{run}, rim.Opacity()))
 }
 
 func (r *Reading) card(c *ui.Context, e ui.Element, framed bool) ui.Element {

@@ -73,29 +73,28 @@ func ptrIfOK[T any](value T, err error) *T {
 }
 
 func (p *panel) settingsPages() []nativeui.SettingsPage {
-	visible := func() bool { return p.window != nil && (p.window.Native() == nil || p.window.PluginEnabled("feynman")) }
 	return []nativeui.SettingsPage{
-		{ID: "models", Section: "Research", Label: "Models & Providers", Icon: portrait.IconCube, Order: 100, Visible: visible,
+		{ID: "models", Plugin: "feynman", DefaultSection: true, Label: "Models & Providers", Icon: portrait.IconCube, Order: 100,
 			Keywords: []string{"models providers authentication service tier default pin show picker sign in log out"},
 			Dirty: func() bool {
-				return p.window.Preference("feynman.models.pinned") != "" || p.window.Preference("feynman.models.hidden") != ""
+				return p.preference("feynman.models.pinned") != "" || p.preference("feynman.models.hidden") != ""
 			},
 			Reset: func() {
-				p.window.SetPreference("feynman.models.pinned", "")
-				p.window.SetPreference("feynman.models.hidden", "")
+				p.setPreference("feynman.models.pinned", "")
+				p.setPreference("feynman.models.hidden", "")
 			},
 			Draw: func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "models", q) }},
-		{ID: "search", Section: "Research", Label: "Search & Papers", Icon: portrait.IconMagnifyingGlass, Order: 110, Visible: visible,
+		{ID: "search", Plugin: "feynman", Label: "Search & Papers", Icon: portrait.IconMagnifyingGlass, Order: 110,
 			Keywords: []string{"web search provider api key exa brave tavily alphaxiv account papers"},
 			Dirty:    func() bool { return p.searchProvider != "" && p.searchProvider != "auto" }, Reset: p.resetSearchSettings,
 			Draw: func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "search", q) }},
-		{ID: "mcp", Section: "Research", Label: "MCP Servers", Icon: portrait.IconPlugs, Order: 120, Visible: visible,
+		{ID: "mcp", Plugin: "feynman", Label: "MCP Servers", Icon: portrait.IconPlugs, Order: 120,
 			Keywords: []string{"mcp servers transport http stdio headers bearer command arguments environment exposure project local add remove"},
 			Draw:     func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "mcp", q) }},
-		{ID: "packages", Section: "Research", Label: "Packages", Icon: portrait.IconSparkle, Order: 130, Visible: visible,
+		{ID: "packages", Plugin: "feynman", Label: "Packages", Icon: portrait.IconSparkle, Order: 130,
 			Keywords: []string{"packages workflows skills extensions install remove update target"},
 			Draw:     func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "packages", q) }},
-		{ID: "diagnostics", Section: "Footer", Label: "Diagnostics", Icon: portrait.IconWrench, Order: 900, Visible: visible,
+		{ID: "diagnostics", Plugin: "feynman", Label: "Diagnostics", Icon: portrait.IconWrench, Order: 900,
 			Keywords: []string{"diagnostics feynman cli doctor setup preview status refresh"},
 			Draw:     func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "diagnostics", q) }},
 	}

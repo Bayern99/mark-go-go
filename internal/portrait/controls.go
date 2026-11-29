@@ -1,8 +1,6 @@
 package portrait
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,6 +13,8 @@ const (
 	Danger
 	DangerOutline
 	Link
+	ActionPrimary
+	ActionSecondary
 )
 
 type feedback struct {
@@ -24,12 +24,12 @@ type feedback struct {
 }
 
 var (
-	looks [Link + 1]feedback
+	looks [ActionSecondary + 1]feedback
 	Rings struct{ Field, Editing, Invalid Shadows }
 )
 
-func controlLooks() {
-	looks = [...]feedback{
+func controlLooks(dark bool) {
+	looks = [ActionSecondary + 1]feedback{
 		Raised:        {Materials.Raised, Materials.RaisedHover, Materials.RaisedPress, Colors.Ink, Colors.Ink, 0.98},
 		Accent:        {Materials.AccentRaised, Materials.AccentRaisedHover, Materials.AccentRaisedPress, Colors.OnAccent, Colors.OnAccent, 0.985},
 		Quiet:         {Surface{ui.Transparent, ui.Transparent, nil}, Materials.Row, Materials.RaisedPress, Colors.Ink2, Colors.Ink, 0.97},
@@ -37,14 +37,14 @@ func controlLooks() {
 		DangerOutline: {dangerOutlineRest, dangerOutlineHover, dangerOutlinePress, Tones.Danger.Ink, Tones.Danger.Ink, 0.98},
 		Link:          {Surface{ui.Transparent, ui.Transparent, nil}, Surface{ui.Transparent, ui.Transparent, nil}, Surface{Colors.AccentSoft, Colors.AccentSoft, nil}, Colors.Accent, Colors.Accent, 0.98},
 	}
+	looks[ActionPrimary] = actionRelief(looks[Accent], true, dark)
+	looks[ActionSecondary] = actionRelief(looks[Raised], false, dark)
 	Rings = struct{ Field, Editing, Invalid Shadows }{
 		Field:   Shadows{out(0, 0, 0, 1, Colors.Accent), out(0, 0, 0, 3, Colors.Focus)},
 		Editing: Shadows{out(0, 0, 0, 1, Colors.Accent), out(0, 0, 0, 3, Colors.Focus)},
 		Invalid: Shadows{out(0, 0, 0, 1, Colors.Danger), out(0, 0, 0, 3, Tones.Danger.Soft)},
 	}
 }
-
-const hoverShadow = 140 * time.Millisecond
 
 type hoverKey struct{}
 type pressKey struct{}
@@ -58,7 +58,7 @@ func Press(b ui.Element, look Look) ui.Color {
 	}
 	ease := Motion.EaseOut.Easing()
 	hovered, pressed := b.Hovered(), b.Pressed()
-	h := b.AnimateTo(hoverKey{}, flag(hovered && !pressed), ui.Animation{Duration: hoverShadow, Ease: ease})
+	h := b.AnimateTo(hoverKey{}, flag(hovered && !pressed), ui.Animation{Duration: Motion.Hover, Ease: ease})
 	p := b.AnimateTo(pressKey{}, flag(pressed), ui.Animation{Duration: Motion.Press, Ease: ease})
 	f.rest.Mix(f.hover, h).Mix(f.press, p).Apply(b)
 	scale := 1 - (1-f.sink)*p
@@ -71,7 +71,7 @@ func Press(b ui.Element, look Look) ui.Color {
 
 func RowHover(row ui.Element, on bool) {
 	ease := Motion.EaseOut.Easing()
-	h := row.AnimateTo(hoverKey{}, flag(on), ui.Animation{Duration: hoverShadow, Ease: ease})
+	h := row.AnimateTo(hoverKey{}, flag(on), ui.Animation{Duration: Motion.Hover, Ease: ease})
 	p := row.AnimateTo(pressKey{}, flag(row.Pressed()), ui.Animation{Duration: Motion.Press, Ease: ease})
 	if h > 0 || p > 0 {
 		Surface{ui.Transparent, ui.Transparent, nil}.Mix(Materials.Row, h).Mix(Materials.RaisedPress, p).Apply(row)
@@ -81,14 +81,14 @@ func RowHover(row ui.Element, on bool) {
 // Reveal eases e in while on, as a row's secondary action shows on hover or
 // focus; ReduceMotion shows it at once.
 func Reveal(e ui.Element, on bool) ui.Element {
-	return e.Opacity(e.AnimateTo(revealKey{}, flag(on), ui.Animation{Duration: hoverShadow, Ease: Motion.EaseOut.Easing()}))
+	return e.Opacity(e.AnimateTo(revealKey{}, flag(on), ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()}))
 }
 
 // RevealFor keeps secondary actions visible where hover is unavailable and
 // otherwise gives them the same eased reveal as Reveal.
 func RevealFor(c *ui.Context, e ui.Element, on bool) ui.Element {
 	visible := on || !c.Preferences().Hover()
-	duration := hoverShadow
+	duration := Motion.Hover
 	if c.Preferences().ReduceMotion {
 		duration = 0
 	}

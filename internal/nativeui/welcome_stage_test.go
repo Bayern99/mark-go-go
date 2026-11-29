@@ -23,7 +23,7 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 	}{
 		{name: "719x520 falls back to paper", availW: 719, availH: 520},
 		{name: "720x519 falls back to paper", availW: 720, availH: 519},
-		{name: "720x520 shows plate and left slip", availW: 720, availH: 520, stage: true},
+		{name: "720x520 shows the full-window cover", availW: 720, availH: 520, stage: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const windowID = "welcome-bounds"
@@ -32,9 +32,8 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 			if bitmap, ok := store.Full(windowID, space, false); !ok || bitmap == nil {
 				t.Fatal("failed to warm the deterministic full-plate fixture")
 			}
-			shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
-			width := int(tc.availW + 2*portrait.Shell.PageInset)
-			height := int(tc.availH + 2*portrait.Shell.PageInset + portrait.Shell.PageBar)
+			shell := Shell{Plates: store, WindowID: windowID}
+			width, height := int(tc.availW), int(tc.availH)
 			app := ui.NewTester(func(c *ui.Context) {
 				shell.Draw(c, Model{}, Actions{}, Slots{})
 			}, width, height)
@@ -50,15 +49,31 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 				}
 				return
 			}
-			slip := mustWelcomeAccess(t, app, ui.RoleGroup, "Welcome slip").Bounds
-			if slip.X >= page.X+page.W/2 || slip.W > portrait.Shell.WelcomeCardMax {
-				t.Fatalf("welcome slip bounds = %+v, want a left-side card at most %.0fpt wide", slip, portrait.Shell.WelcomeCardMax)
+			if page.X != 0 || page.Y != 0 || int(page.W) != width || int(page.H) != height {
+				t.Fatalf("cover bounds = %+v, want the full %dx%d window", page, width, height)
 			}
-			if got := welcomeRGB(app, int(slip.X+slip.W/2), int(slip.Y+4)); got != [3]uint8{255, 255, 255} {
-				t.Fatalf("welcome slip pixel = %v, want opaque paper", got)
+			image := mustWelcomeAccess(t, app, ui.RoleImage, space.Label+" welcome plate").Bounds
+			if image != page {
+				t.Fatalf("plate bounds = %+v, want cover bounds %+v", image, page)
 			}
-			if got := welcomeRGB(app, int(page.X+page.W/2), int(page.Y+portrait.Shell.PageBar/2)); got != [3]uint8{255, 255, 255} {
-				t.Fatalf("page-bar pixel = %v, want the unchanged opaque paper masthead", got)
+			if _, ok := app.AccessByRole(ui.RoleNavigation, "Workspace navigation"); ok {
+				t.Fatal("the full-window cover kept the docked sidebar")
+			}
+			if _, ok := app.AccessByRole(ui.RoleGroup, "Welcome slip"); ok {
+				t.Fatal("the full-window cover kept the retired paper slip")
+			}
+			title, ok := app.Find("A quiet place for Markdown.")
+			if !ok || title.X != tc.availW*portrait.Shell.WelcomeGutterRatio {
+				t.Fatalf("cover title = %+v, want left inset %.0f", title, tc.availW*portrait.Shell.WelcomeGutterRatio)
+			}
+			if !app.HasText("MARK GO GO") || !app.HasText("Open a folder to read and write, or start a blank page.") {
+				t.Fatal("the quiet English cover copy is incomplete")
+			}
+			if _, ok := app.AccessByRole(ui.RoleButton, "Space"); ok || app.HasText(space.Element) {
+				t.Fatal("the photographic cover kept a Space switcher or Chinese Space title")
+			}
+			if got := welcomeRGB(app, int(page.X+page.W/2), int(page.Y+portrait.Shell.PageBar/2)); got == [3]uint8{255, 255, 255} {
+				t.Fatal("the cover retained an opaque paper masthead")
 			}
 			open := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H/2))
 			if open == [3]uint8{255, 255, 255} || open[2] <= open[0] {
@@ -305,6 +320,44 @@ func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); !ok {
 		t.Fatal("5th window did not recover its welcome plate after capacity returned")
+	}
+}
+
+func TestWelcomeCoverActions(t *testing.T) {
+	for _, tc := range []struct {
+		name, action string
+		folder       bool
+	}{
+		{name: "open folder", action: "Open Folder"},
+		{name: "new document", action: "New Document"},
+		{name: "open recent", action: "Field Notes — /field"},
+		{name: "open folder in a workspace", action: "Open Folder", folder: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const windowID = "welcome-actions"
+			store := welcomeFixtureStore(t, true, false)
+			if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
+				t.Fatal("failed to warm full plate")
+			}
+			model := Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/field"}}}
+			if tc.folder {
+				model.Workspace = workspace.WorkspaceSnapshot{Kind: "folder", Name: "Library", Root: "/library"}
+				model.Spaces = map[string]string{"/library": "FiveElements"}
+			}
+			calls := 0
+			count := func() { calls++ }
+			shell := Shell{Plates: store, WindowID: windowID}
+			app := ui.NewTester(func(c *ui.Context) {
+				shell.Draw(c, model, Actions{OpenFolder: count, OpenFiles: count, NewDocument: count, OpenRecent: func(string) { count() }}, Slots{})
+			}, 1280, 820)
+			app.Frame()
+			if err := app.Click(tc.action); err != nil {
+				t.Fatal(err)
+			}
+			if calls != 1 {
+				t.Fatalf("%s calls = %d, want 1", tc.action, calls)
+			}
+		})
 	}
 }
 

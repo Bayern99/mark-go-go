@@ -239,9 +239,23 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	if paths := root.DroppedFiles(); len(paths) > 0 && a.Drop != nil {
 		a.Drop(slices.Clone(paths))
 	}
+	var coverPlate *ui.Bitmap
+	if doc.ID == "" && m.Message == "" && m.Workspace.RestoreError == "" && !s.researchDocked {
+		coverPlate = s.welcomePlate(c, m, width, height)
+	} else {
+		s.releasePlates()
+	}
 	root.Children(func() {
 		scenery := ui.Column(c).Fill().TextColor(portrait.Colors.Ink).Font(portrait.FontSans)
 		scenery.Children(func() {
+			if coverPlate != nil {
+				s.syncScenery(c, spaceOf(m), coverPlate)
+				s.stepSceneryFade(scenery)
+				s.syncWindowActivePlates(spaceOf(m), coverPlate)
+				spaceOf(m).Paint(scenery, false)
+				s.welcomeStage(c, m, a, coverPlate, width, height)
+				return
+			}
 			target := float32(0)
 			if s.sidebarDocked {
 				target = 1
@@ -288,9 +302,6 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			edge := inset - (inset/2)*progress
 			s.sidebarEdge = edge
 
-			// Welcome geometry comes from the window and the settled split sizes,
-			// not from the page's previous-frame Bounds. The height is the net
-			// stage below the opaque 40pt page bar.
 			remaining := max(0, width-shownWidth)
 			first := remaining
 			pageRightInset := inset
@@ -298,20 +309,10 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 				first = remaining - right - 1
 				pageRightInset = inset / 2
 			}
-			pageWidth := max(0, first-edge-pageRightInset)
-			pageHeight := max(0, height-2*inset-portrait.Shell.PageBar)
-			var welcomePlate *ui.Bitmap
-			if doc.ID == "" && m.Message == "" && m.Workspace.RestoreError == "" {
-				welcomePlate = s.welcomePlate(c, m, pageWidth, pageHeight)
-			} else {
-				s.releasePlates()
-			}
-			s.syncScenery(c, spaceOf(m), welcomePlate)
+			s.syncScenery(c, spaceOf(m), nil)
 			sceneryOpacity := s.stepSceneryFade(scenery)
-			s.syncWindowActivePlates(spaceOf(m), welcomePlate)
-			// A displayed plate has an opaque photographic surface. Do not let
-			// the window material show through that surface's scenery.
-			spaceOf(m).Paint(scenery, translucent && welcomePlate == nil)
+			s.syncWindowActivePlates(spaceOf(m), nil)
+			spaceOf(m).Paint(scenery, translucent)
 			if sceneryOpacity > 0 {
 				veil := ui.Box(c.Key("scenery-fade")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(-1).IgnoreInput(true).AccessHidden(true)
 				s.sceneryFrom.Paint(veil, translucent && s.sceneryFromPlate == nil)
@@ -330,7 +331,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 							}
 						})
 					}
-					page := func() { s.page(c, doc, m, a, slots, welcomePlate, pageWidth, pageHeight) }
+					page := func() { s.page(c, doc, m, a, slots) }
 					if !s.researchDocked {
 						ui.Column(c).Grow(1).MinHeight(0).FillWidth().Padding(inset, inset, inset, edge).Children(page)
 						return

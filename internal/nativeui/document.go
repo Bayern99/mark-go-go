@@ -9,15 +9,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (s *Shell) page(c *ui.Context, doc workspace.DocumentInfo, m Model, a Actions, slots Slots, plate *ui.Bitmap, availW, availH float32) {
+func (s *Shell) page(c *ui.Context, doc workspace.DocumentInfo, m Model, a Actions, slots Slots) {
 	sheet(c).Role(ui.RoleMain).Label("Document").Children(func() {
 		s.pageBar(c, doc, m, a, slots)
 		if doc.ID == "" {
-			if plate != nil {
-				s.welcomeStage(c, m, a, plate, availW, availH)
-			} else {
-				s.welcome(c, m, a)
-			}
+			s.welcome(c, m, a)
 			return
 		}
 		ui.Column(c).FillWidth().Padding(0, 12).Gap(6).Children(func() {
@@ -246,35 +242,126 @@ func (s *Shell) welcomePlate(c *ui.Context, m Model, availW, availH float32) *ui
 	return nil
 }
 
-func (s *Shell) welcomeStage(c *ui.Context, m Model, a Actions, plate *ui.Bitmap, availW, availH float32) {
+func (s *Shell) welcomeStage(c *ui.Context, m Model, a Actions, plate *ui.Bitmap, width, height float32) {
 	space := spaceOf(m)
 	key := plates.Key{Base: space.PlateBase, Dark: s.dark}
-	slipWidth := min(portrait.Shell.WelcomeCardMax, max(0, availW/2))
-	slipPad := 2 * portrait.Form.DialogPad
-	ui.Row(c).Grow(1).MinHeight(collapsible).MaxHeight(availH).FillWidth().AlignItems(ui.Stretch).Clip().Children(func() {
-		slip := ui.Column(c).Width(slipWidth).FillHeight().Shrink(0).Background(portrait.Colors.Paper).
-			BorderWidth(0, portrait.Editor.Hairline, 0, 0).BorderColor(portrait.Colors.Line).Role(ui.RoleGroup).Label("Welcome slip")
-		slip.Children(func() {
-			ui.Scroll(c).Fill().Children(func() {
-				ui.Column(c).FillWidth().MinHeight(availH).Justify(ui.Center).Padding(slipPad).Children(func() {
-					s.welcomeContent(c, m, a, portrait.Type.Display, portrait.Type.Reading, portrait.Form.DialogPad, false)
-				})
+	ui.Column(c).Fill().Clip().Role(ui.RoleMain).Label("Document").Children(func() {
+		ui.Image(c, plate).Fill().Fit(ui.Cover).ObjectPosition(space.FocalX, space.FocalY).Label(space.Label + " welcome plate").
+			DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+				s.platePainted = plate
 			})
-		})
-		ui.Box(c).Grow(1).MinWidth(0).FillHeight().Clip().Children(func() {
-			ui.Image(c, plate).Fill().Fit(ui.Cover).ObjectPosition(space.FocalX, space.FocalY).Label(space.Label + " welcome plate").
-				DrawOver(func(_ *ui.Painter, _ ui.Rect) {
-					s.platePainted = plate
-				})
-			if s.sceneryOpacity > 0 && s.sceneryFromPlate != nil {
-				from := s.sceneryFrom
-				ui.Image(c, s.sceneryFromPlate).Fit(ui.Cover).ObjectPosition(from.FocalX, from.FocalY).
-					Absolute().Top(0).Left(0).Right(0).Bottom(0).
-					Opacity(s.sceneryOpacity).IgnoreInput(true).AccessHidden(true)
-			}
+		if s.sceneryOpacity > 0 && s.sceneryFromPlate != nil {
+			from := s.sceneryFrom
+			ui.Image(c, s.sceneryFromPlate).Fit(ui.Cover).ObjectPosition(from.FocalX, from.FocalY).
+				Absolute().Top(0).Left(0).Right(0).Bottom(0).
+				Opacity(s.sceneryOpacity).IgnoreInput(true).AccessHidden(true)
+		}
+		portrait.WelcomeQuietScrim(ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true), s.dark)
+		portrait.WelcomeEdgeScrim(ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true), s.dark)
+		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
+			s.welcomeChrome(c, a, width)
+			s.welcomeCoverContent(c, a, width, height)
+			s.welcomeFootnote(c, m, a, width)
 		})
 	})
 	s.releaseDisplayedPlate(c, key, plate)
+}
+
+func (s *Shell) welcomeChrome(c *ui.Context, a Actions, width float32) {
+	ui.Row(c).FillWidth().Height(portrait.Shell.WelcomeChrome).Padding(0, width*portrait.Shell.WelcomeGutterRatio, 0, 0).Gap(portrait.Form.Gap).AlignItems(ui.Center).DragWindow().Children(func() {
+		ui.Row(c).Grow(1)
+		search := welcomeIconButton(c, portrait.IconMagnifyingGlass, "Search or run a command").Bind(&s.command.trigger)
+		if search.Clicked() {
+			s.toggleCommand(c, a)
+		}
+		if a.SetAppearance != nil {
+			icon, label, next := portrait.IconMoon, "Switch to Dark Mode", portrait.Dark
+			if s.dark {
+				icon, label, next = portrait.IconSun, "Switch to Light Mode", portrait.Light
+			}
+			if welcomeIconButton(c, icon, label).Clicked() {
+				a.SetAppearance(next)
+			}
+		}
+		if width >= sidebarDocksAt {
+			if welcomeIconButton(c, portrait.IconGear, "Settings").Clicked() {
+				s.OpenSettings("")
+			}
+		}
+	})
+}
+
+func (s *Shell) welcomeCoverContent(c *ui.Context, a Actions, width, height float32) {
+	title, subtitle := portrait.Shell.WelcomeTitle, portrait.Shell.WelcomeSubtitle
+	if width < 960 {
+		title, subtitle = portrait.Shell.WelcomeTitleCompact, portrait.Shell.WelcomeSubtitleCompact
+	}
+	ui.Column(c).Absolute().Top(0).Bottom(height * 0.1).Left(width * portrait.Shell.WelcomeGutterRatio).Right(0).Justify(ui.Center).Children(func() {
+		ui.Column(c).FillWidth().Children(func() {
+			portrait.Shell.WelcomeKicker.Apply(ui.Text(c, "MARK GO GO")).FontWeight(500).TextColor(portrait.Colors.Ink.Alpha(0.62)).SingleLine().Padding(0, 0, portrait.Shell.WelcomeKickerGap, 0)
+			title.Apply(ui.Text(c, "A quiet place for Markdown.")).FontWeight(500).TextColor(portrait.Colors.Ink).SingleLine().Padding(0, 0, portrait.Shell.WelcomeSubtitleGap, 0)
+			subtitle.Apply(ui.Text(c, "Open a folder to read and write, or start a blank page.")).FontWeight(400).TextColor(portrait.Colors.Ink.Alpha(0.72)).MaxWidth(width * portrait.Shell.WelcomeSubtitleWidth).Wrap().Pretty()
+			ui.Row(c).Padding(portrait.Shell.WelcomeActionsGap, 0, 0, 0).Gap(portrait.Shell.WelcomeActionLinkGap).AlignItems(ui.Center).Children(func() {
+				if welcomeTextLink(c, "Open Folder", shortcutText(ui.Cmd|ui.Shift, "O")).Clicked() && a.OpenFolder != nil {
+					a.OpenFolder()
+				}
+				if welcomeTextLink(c, "New Document", shortcutText(ui.Cmd, "N")).Clicked() && a.NewDocument != nil {
+					a.NewDocument()
+				}
+			})
+		})
+	})
+}
+
+func welcomeTextLink(c *ui.Context, title, hint string) ui.Element {
+	button := ui.ButtonBase(c.Key(title)).Label(title).Height(portrait.Shell.WelcomeActionHeight).AlignItems(ui.Center)
+	button.Children(func() {
+		ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Children(func() {
+				portrait.Shell.WelcomeButtonText.Apply(ui.Text(c, title)).FontWeight(500).TextColor(portrait.Colors.Ink).SingleLine()
+				line := ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Background(portrait.Clear).AccessHidden(true)
+				if button.Hovered() || button.FocusVisible() {
+					line.Background(portrait.Colors.Accent)
+				}
+			})
+			portrait.Shell.WelcomeButtonText.Apply(ui.Text(c, hint)).FontWeight(400).TextColor(portrait.Colors.Ink.Alpha(0.5)).SingleLine().AccessHidden(true)
+		})
+	})
+	return button
+}
+
+func (s *Shell) welcomeFootnote(c *ui.Context, m Model, a Actions, width float32) {
+	if len(m.Recents) == 0 {
+		return
+	}
+	ui.Row(c).Absolute().Left(width * portrait.Shell.WelcomeGutterRatio).Bottom(portrait.Shell.WelcomeFootnoteBottom).
+		Height(portrait.Shell.WelcomeRecentRow).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
+		portrait.Shell.WelcomeRecentName.Apply(ui.Text(c, "Recent")).TextColor(portrait.Colors.Ink.Alpha(0.55)).SingleLine().Shrink(0)
+		for i, r := range m.Recents {
+			if i == 4 {
+				break
+			}
+			row := ui.ButtonBase(c.Key(r.Root)).Label(r.Name + " — " + r.Root).Height(portrait.Shell.WelcomeRecentRow).AlignItems(ui.Center).Shrink(0)
+			row.Children(func() {
+				portrait.Shell.WelcomeRecentName.Apply(ui.Text(c, r.Name)).TextColor(portrait.Colors.Ink).SingleLine()
+			})
+			if row.Clicked() && a.OpenRecent != nil {
+				a.OpenRecent(r.Root)
+			}
+			if i < min(4, len(m.Recents))-1 {
+				portrait.Shell.WelcomeRecentName.Apply(ui.Text(c, " · ")).TextColor(portrait.Colors.Ink.Alpha(0.55)).SingleLine().AccessHidden(true)
+			}
+		}
+	})
+}
+
+func welcomeIconButton(c *ui.Context, icon portrait.Icon, label string) ui.Element {
+	button := ui.ButtonBase(c.Key(label)).Label(label).Size(portrait.Shell.WelcomeChromeButton, portrait.Shell.WelcomeChromeButton).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Center)
+	portrait.Press(button, portrait.Quiet)
+	button.Children(func() {
+		portrait.Glyph(c, icon, portrait.IconSizes.L, portrait.Colors.Ink.Alpha(0.55))
+	})
+	return button
 }
 
 func (s *Shell) releaseDisplayedPlate(c *ui.Context, key plates.Key, plate *ui.Bitmap) {

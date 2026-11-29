@@ -313,7 +313,28 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 		}
 		spec := portrait.RowSpec{Title: "Space for this workspace", Description: m.Workspace.Name + " · each folder keeps its own pigment scenery and accent", Stacked: true}
 		if m.Spaces[m.Workspace.Root] != "" {
-			spec.Reset = func() { setPreference(a, spacePreference+m.Workspace.Root, "") }
+			spec.Reset = func() {
+				s.noteSpaceTrigger(c, false)
+				setPreference(a, spacePreference+m.Workspace.Root, "")
+			}
+		}
+		groups := portrait.SpaceGalleryGroups()
+		if q.Active() {
+			filtered := make([][]portrait.Space, 0, len(groups))
+			for _, group := range groups {
+				var matched []portrait.Space
+				for _, space := range group {
+					if q.Matches(space.Label, space.Element, space.SearchKeywords()) {
+						matched = append(matched, space)
+					}
+				}
+				if len(matched) > 0 {
+					filtered = append(filtered, matched)
+				}
+			}
+			if len(filtered) > 0 {
+				groups = filtered
+			}
 		}
 		rows.Row(spec, func() {
 			activeSpace := spaceOf(m)
@@ -323,7 +344,7 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 				c.Invalidate()
 			}
 			grid.Children(func() {
-				for _, group := range portrait.SpaceGalleryGroups() {
+				for _, group := range groups {
 					span := portrait.SpaceGallerySpan(group, available)
 					for start := 0; start < len(group); start += span {
 						end := min(start+span, len(group))

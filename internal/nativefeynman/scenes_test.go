@@ -184,7 +184,11 @@ func TestShellScenes(t *testing.T) {
 				model.Appearance = portrait.Dark
 			}
 			if sc.empty {
-				model = nativeui.Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/Users/ada/Field Notes"}, {Name: "Lab", Root: "/Users/ada/Lab"}}, Appearance: model.Appearance, Spaces: model.Spaces}
+				spaces := map[string]string{}
+				if sc.space != "" {
+					spaces[""] = sc.space
+				}
+				model = nativeui.Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/Users/ada/Field Notes"}, {Name: "Lab", Root: "/Users/ada/Lab"}}, Appearance: model.Appearance, Spaces: spaces}
 				if plateStore != nil {
 					// Pre-warming makes the exported welcome scene deterministic;
 					// production reaches the same cache hit through Prefetch.

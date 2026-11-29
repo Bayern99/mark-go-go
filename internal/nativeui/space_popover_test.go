@@ -147,8 +147,9 @@ func TestSpacePopoverTwoDimensionalKeyboardAndCommitContract(t *testing.T) {
 		{ui.KeyUp, 0},    // harmony again
 		{ui.KeyRight, 0}, // harmony has no horizontal sibling
 		{ui.KeyLeft, 0},  // nor can it leave the grid
-		{ui.KeyEnd, 15},  // Metal–Water
-		{ui.KeyHome, 0},  // Five Elements
+		{ui.KeyEnd, 15},  // Metal–Water (column 4)
+		{ui.KeyHome, 0},  // Five Elements (remembers column 4)
+		{ui.KeyDown, 5},  // Ren Water (column 4)
 		{ui.KeyEnd, 15},  // commit a different Space
 	}
 	for _, step := range steps {
@@ -210,5 +211,54 @@ func TestSpacePopoverFooterDoesNotWrapAtDefaultOrMinimumSidebarWidth(t *testing.
 				t.Fatalf("footer controls wrapped onto different lines: Space %v, appearance %v", trigger.Bounds, appearance.Bounds)
 			}
 		})
+	}
+}
+
+func TestSpacePopoverFitsMinimumWindowAndSelectsFifthColumn(t *testing.T) {
+	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
+	model := libraryModel()
+	model.Spaces = map[string]string{model.Workspace.Root: "DingFire"}
+	var shell nativeui.Shell
+	var chosen []string
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, nativeui.Actions{
+			SetSpace: func(name string) {
+				chosen = append(chosen, name)
+				model.Spaces[model.Workspace.Root] = name
+			},
+			SetAppearance: func(portrait.Appearance) {},
+		}, nativeui.Slots{})
+	}, 480, 360)
+	app.Frame()
+	if err := app.Click("Show navigation"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if err := app.Click("Space"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+
+	// Opening on DingFire (column 1) must initialize column memory so Home -> Down lands on BingFire.
+	requireSpaceFocus(t, app, 7)
+	app.Key(0, ui.KeyHome)
+	app.Frame()
+	requireSpaceFocus(t, app, 0)
+	app.Key(0, ui.KeyDown)
+	app.Frame()
+	requireSpaceFocus(t, app, 2)
+
+	for index, space := range portrait.Spaces {
+		option := mustAccess(t, app, ui.RoleRadio, spaceOptionName(index))
+		if option.Offscreen || option.Bounds.X < 0 || option.Bounds.X+option.Bounds.W > 480 {
+			t.Fatalf("%s clipped at 480x360: %+v", space.Name, option)
+		}
+	}
+	if err := app.Click(spaceOptionName(15)); err != nil {
+		t.Fatalf("click 5th column MetalWater at 480x360: %v", err)
+	}
+	app.Frame()
+	if !slices.Equal(chosen, []string{"MetalWater"}) {
+		t.Fatalf("5th column click stored %v, want [MetalWater]", chosen)
 	}
 }

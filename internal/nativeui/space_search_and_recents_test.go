@@ -93,11 +93,29 @@ func TestCommandBarSearchesSpacesByChinesePinyinAndPolarity(t *testing.T) {
 }
 
 func TestSettingsSearchReachesWuXingSpaceByChinesePinyinAndPolarity(t *testing.T) {
-	for _, query := range []string{"清莹", "zhaorong", "阳"} {
-		t.Run(query, func(t *testing.T) {
+	yang := spaceCommandTitles(portrait.PolarityYang)
+	for _, tc := range []struct {
+		query      string
+		want       []string
+		selectName string
+		wantSpace  string
+	}{
+		{query: "清莹", want: []string{spaceCommandTitle("XinMetal")}, selectName: spaceCommandTitle("XinMetal"), wantSpace: "XinMetal"},
+		{query: "zhaorong", want: []string{spaceCommandTitle("DingFire")}, selectName: spaceCommandTitle("DingFire"), wantSpace: "DingFire"},
+		{query: "阳", want: yang, selectName: spaceCommandTitle("WuEarth"), wantSpace: "WuEarth"},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			model := libraryModel()
+			model.Spaces = map[string]string{}
 			var shell nativeui.Shell
+			var chosen []string
 			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+				shell.Draw(c, model, nativeui.Actions{
+					SetSpace: func(name string) {
+						chosen = append(chosen, name)
+						model.Spaces[model.Workspace.Root] = name
+					},
+				}, nativeui.Slots{})
 			}, 1280, 820)
 			app.Frame()
 			app.Key(ui.Cmd, ui.KeyComma)
@@ -107,19 +125,35 @@ func TestSettingsSearchReachesWuXingSpaceByChinesePinyinAndPolarity(t *testing.T
 			if !app.Focused("Search settings") {
 				t.Fatal("/ did not focus Settings search")
 			}
-			app.Type(query)
+			app.Type(tc.query)
 			app.Frame()
 			if _, ok := app.AccessByRole(ui.RoleHeading, "Wu Xing Space"); !ok {
-				t.Fatalf("settings search %q did not show Wu Xing Space: %v", query, app.Texts())
+				t.Fatalf("settings search %q did not show Wu Xing Space: %v", tc.query, app.Texts())
 			}
 			if _, ok := app.AccessByRole(ui.RoleGroup, "Space for this workspace"); !ok {
-				t.Fatalf("settings search %q did not show the Space row", query)
+				t.Fatalf("settings search %q did not show the Space row", tc.query)
 			}
 			if _, ok := app.Access("Open Appearance"); !ok {
 				t.Fatal("settings search did not keep the Appearance page link")
 			}
 			if app.HasText("Reading text size in points.") || app.HasText("Keep the workspace navigation visible.") || app.HasText("Choose Light, Dark, or follow macOS automatically.") {
 				t.Fatal("settings search left unrelated rows visible")
+			}
+			var cards []string
+			for _, info := range app.AccessAll() {
+				if info.Role == ui.RoleButton && len(info.Name) > 7 && info.Name[:7] == "Space: " {
+					cards = append(cards, info.Name)
+				}
+			}
+			if !slices.Equal(cards, tc.want) {
+				t.Fatalf("settings search %q rendered cards %v, want %v", tc.query, cards, tc.want)
+			}
+			if err := app.Click(tc.selectName); err != nil {
+				t.Fatalf("click filtered card %q: %v", tc.selectName, err)
+			}
+			app.Frame()
+			if !slices.Equal(chosen, []string{tc.wantSpace}) {
+				t.Fatalf("clicking filtered card %q stored %v, want [%s]", tc.selectName, chosen, tc.wantSpace)
 			}
 		})
 	}

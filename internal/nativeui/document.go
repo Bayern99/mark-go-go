@@ -226,6 +226,7 @@ func (s *Shell) welcomePlate(c *ui.Context, m Model, availW, availH float32) *ui
 	s.platePending = true
 	s.plateAwaiting = true
 	s.plateWindowActive = true
+	s.Plates.SetWindowActive(s.WindowID)
 	s.Plates.Prefetch(s.WindowID, space, s.dark, func(_ *ui.Bitmap, ok bool) {
 		done <- welcomePlateResult{key: key, ok: ok}
 		services.Invalidate()
@@ -237,7 +238,10 @@ func (s *Shell) welcomeStage(c *ui.Context, m Model, a Actions, plate *ui.Bitmap
 	space := spaceOf(m)
 	key := plates.Key{Base: space.PlateBase, Dark: s.dark}
 	ui.Column(c).Grow(1).MinHeight(collapsible).MaxHeight(availH).FillWidth().Clip().Children(func() {
-		ui.Image(c, plate).Fill().Fit(ui.Cover).ObjectPosition(space.FocalX, space.FocalY).Label(space.Label + " welcome plate")
+		ui.Image(c, plate).Fill().Fit(ui.Cover).ObjectPosition(space.FocalX, space.FocalY).Label(space.Label + " welcome plate").
+			DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+				s.platePainted = plate
+			})
 		if s.sceneryOpacity > 0 && s.sceneryFromPlate != nil {
 			from := s.sceneryFrom
 			ui.Image(c, s.sceneryFromPlate).Fit(ui.Cover).ObjectPosition(from.FocalX, from.FocalY).
@@ -257,28 +261,47 @@ func (s *Shell) welcomeStage(c *ui.Context, m Model, a Actions, plate *ui.Bitmap
 			})
 		})
 	})
-	s.releaseDisplayedPlate(c, key)
+	s.releaseDisplayedPlate(c, key, plate)
 }
 
-func (s *Shell) releaseDisplayedPlate(c *ui.Context, key plates.Key) {
-	if s.Plates == nil || s.plateReleased == key {
+func (s *Shell) releaseDisplayedPlate(c *ui.Context, key plates.Key, plate *ui.Bitmap) {
+	if s.Plates == nil || plate == nil || s.plateReleased == plate {
 		return
 	}
-	if s.plateReleasePending == key {
+	if s.platePainted == plate {
 		s.Plates.ReleaseDisplayed(s.WindowID, key)
-		s.plateReleased = key
-		s.plateReleasePending = plates.Key{}
+		s.plateReleased = plate
 		return
 	}
-	// After(0) runs on the next main-thread frame, after the first image has
-	// been painted. The cache slot remains counted; only CPU pixels are dropped.
-	s.plateReleasePending = key
+	// After(0) schedules one follow-up frame once the current paint pass has
+	// uploaded this bitmap to the renderer. Tracking pointer identity avoids
+	// releasing before paint on multi-pass build frames and still releases if
+	// the same key is later evicted and re-decoded.
 	c.After(0)
+}
+
+func (s *Shell) syncWindowActivePlates(space portrait.Space, plate *ui.Bitmap) {
+	if s.Plates == nil || (!s.plateWindowActive && !s.platePending) {
+		return
+	}
+	var active [2]plates.Key
+	count := 0
+	if plate != nil {
+		active[count] = plates.Key{Base: space.PlateBase, Dark: s.dark}
+		count++
+	}
+	if s.sceneryOpacity > 0 && s.sceneryFromPlate != nil {
+		active[count] = plates.Key{Base: s.sceneryFrom.PlateBase, Dark: s.sceneryFromDark}
+		count++
+	}
+	s.Plates.SetWindowActive(s.WindowID, active[:count]...)
 }
 
 func (s *Shell) releasePlates() {
 	s.shownPlate = nil
 	s.sceneryFromPlate = nil
+	s.platePainted = nil
+	s.plateReleased = nil
 	s.plateAwaiting = false
 	if !s.plateWindowActive && !s.platePending {
 		return
@@ -287,7 +310,7 @@ func (s *Shell) releasePlates() {
 		s.Plates.ReleaseWindow(s.WindowID)
 	}
 	s.plateWindowActive, s.platePending, s.plateFailed = false, false, false
-	s.plateRequest, s.plateReleasePending, s.plateReleased = plates.Key{}, plates.Key{}, plates.Key{}
+	s.plateRequest = plates.Key{}
 	s.plateDone = nil
 }
 

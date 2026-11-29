@@ -27,7 +27,7 @@ func SpaceGridOption(c *ui.Context, space Space, selected bool) ui.Element {
 		RowHover(option, option.Hovered())
 	}
 	option.Children(func() {
-		ui.Column(c).FillWidth().Gap(Form.PopoverGap).Children(func() {
+		ui.Column(c).FillWidth().MinWidth(0).Gap(Form.PopoverGap).Children(func() {
 			ui.Row(c).FillWidth().Height(SpaceGrid.Dot).AlignItems(ui.Center).Children(func() {
 				space.Dot(ui.Box(c).Size(SpaceGrid.Dot, SpaceGrid.Dot).Radius(Radii.XS).AccessHidden(true))
 				ui.Row(c).Grow(1)
@@ -35,8 +35,8 @@ func SpaceGridOption(c *ui.Context, space Space, selected bool) ui.Element {
 					Glyph(c, IconCheck, IconSizes.XS, Colors.Accent).AccessHidden(true)
 				}
 			})
-			Type.Meta.Apply(ui.Text(c, space.Label)).TextColor(Colors.Ink).MaxLines(1).Ellipsis("…")
-			Type.Meta.Apply(ui.Text(c, space.Element)).TextColor(Colors.Ink2).MaxLines(1).Ellipsis("…")
+			Type.Meta.Apply(ui.Text(c, space.Label)).TextColor(Colors.Ink).MinWidth(0).MaxLines(1).Ellipsis("…")
+			Type.Meta.Apply(ui.Text(c, space.Element)).TextColor(Colors.Ink2).MinWidth(0).MaxLines(1).Ellipsis("…")
 		})
 	})
 	return option

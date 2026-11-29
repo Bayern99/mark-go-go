@@ -10,6 +10,7 @@ type SettingsTokens struct {
 	Row, RowCompact, RowPadX, RowPadY, RowGap float32
 	DescriptionMax                            float32
 	SpacePreview, SpacePlatePreview           float32
+	SpaceBannerWidth, SpaceBannerHeight       float32
 	// SpaceColumns is the yang / yin / cycle matrix. SpaceCardMin and
 	// SpaceGap fit that matrix in the default sheet: the content column
 	// loses both ColumnPadX, the group hairline and both RowPadX, leaving
@@ -25,6 +26,7 @@ var Settings = SettingsTokens{
 	NavRow: Sizes.Large, NavSectionGap: 14, Collapse: 720,
 	Row: 56, RowCompact: 44, RowPadX: 16, RowPadY: 12, RowGap: 16,
 	DescriptionMax: 440, SpacePreview: 32, SpacePlatePreview: 56,
+	SpaceBannerWidth: 160, SpaceBannerHeight: 90,
 	SpaceColumns: 5, SpaceCardMin: 114, SpaceGap: 10,
 }
 

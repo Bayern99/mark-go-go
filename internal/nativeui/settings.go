@@ -106,6 +106,9 @@ func (s *Shell) settingsDialog(c *ui.Context, width, height float32, m Model, a 
 			Title: "Reset " + label + "?", Body: "Restore the defaults for " + label + ".",
 			ConfirmLabel: "Reset to defaults", Return: &s.settingsReset,
 			OnConfirm: func() {
+				if s.settingsResetID == "all" || s.settingsResetID == "appearance" {
+					s.noteSpaceTrigger(c, false)
+				}
 				if s.settingsResetID == "all" && a.ResetPreferencePrefixes != nil {
 					a.ResetPreferencePrefixes("mgo.", "feynman.")
 				} else if page.Reset != nil {

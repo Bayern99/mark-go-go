@@ -64,6 +64,29 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 			t.Fatalf("reduced motion faded: fading %v opacity %v space %s", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryShown.Name)
 		}
 	})
+	t.Run("settings space reset keyboard", func(t *testing.T) {
+		shell, model, app := newSceneryApp(t, "JiaWood", ui.Preferences{})
+		shell.OpenSettings("appearance")
+		app.Frame()
+		app.Frame()
+		const target = "Reset Space for this workspace"
+		focused := false
+		for range 40 {
+			if info, ok := app.AccessByRole(ui.RoleButton, target); ok && info.Focused {
+				focused = true
+				break
+			}
+			app.Key(0, ui.KeyTab)
+			app.Frame()
+		}
+		if !focused {
+			t.Fatalf("Tab did not reach %s", target)
+		}
+		app.Key(0, ui.KeyEnter)
+		if shell.sceneryFading || shell.sceneryOpacity != 0 || model.Spaces[model.Workspace.Root] != "" {
+			t.Fatalf("keyboard Space reset faded: fading %v opacity %v saved %q", shell.sceneryFading, shell.sceneryOpacity, model.Spaces[model.Workspace.Root])
+		}
+	})
 	t.Run("light to dark", func(t *testing.T) {
 		shell, model, app := newSceneryApp(t, "WuEarth", ui.Preferences{})
 		if err := app.Click("Switch to Dark Mode"); err != nil {
@@ -279,25 +302,35 @@ func checkContrastFrame(t *testing.T, app *ui.Tester, shell *Shell, wu, ji portr
 	if !ok {
 		t.Fatal("missing the selected file row")
 	}
-	if !rowHasPaper(app, row.Bounds) {
-		t.Errorf("%s selected file icon is not sitting on paper", name)
+	iconSlot := ui.Rect{X: row.Bounds.X, Y: row.Bounds.Y, W: 32, H: row.Bounds.H}
+	if !rectHasPaper(app, iconSlot) {
+		t.Errorf("%s selected file icon slot %v is not sitting on paper", name, iconSlot)
+	}
+	editedRow, ok := app.AccessByRole(ui.RoleTreeItem, "Edited.md")
+	if !ok {
+		t.Fatal("missing the edited file row")
+	}
+	badgeSlot := ui.Rect{X: editedRow.Bounds.X + editedRow.Bounds.W - 60, Y: editedRow.Bounds.Y, W: 60, H: editedRow.Bounds.H}
+	if !rectHasPaper(app, badgeSlot) {
+		t.Errorf("%s Edited status badge %v is not sitting on paper", name, badgeSlot)
 	}
 	tab, ok := app.AccessByRole(ui.RoleTab, "One.md")
 	if !ok {
 		t.Fatal("missing the selected document tab")
 	}
-	if !rowHasPaper(app, tab.Bounds) {
+	if !rectHasPaper(app, tab.Bounds) {
 		t.Errorf("%s selected tab is not sitting on an opaque sheet", name)
 	}
 }
 
-func rowHasPaper(app *ui.Tester, bounds ui.Rect) bool {
+func rectHasPaper(app *ui.Tester, bounds ui.Rect) bool {
+	img := app.Image()
 	x0, y0 := int(bounds.X), int(bounds.Y)
 	x1, y1 := int(bounds.X+bounds.W), int(bounds.Y+bounds.H)
 	for y := y0; y < y1; y++ {
 		for x := x0; x < x1; x++ {
-			pixel := sceneryRGB(app, x, y)
-			if pixel[0] >= 252 && pixel[1] >= 252 && pixel[2] >= 252 {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if uint8(r>>8) >= 252 && uint8(g>>8) >= 252 && uint8(b>>8) >= 252 {
 				return true
 			}
 		}
@@ -314,13 +347,21 @@ func newSceneryApp(t *testing.T, space string, prefs ui.Preferences) (*Shell, *M
 			Kind: "folder", Name: "Library", Root: root, ActiveID: "a",
 			Documents: []workspace.DocumentInfo{{ID: "a", Name: "One.md", Path: root + "/One.md", ViewMode: "preview"}},
 		},
-		Spaces:     map[string]string{root: space},
-		Navigation: workspace.NavSnapshot{Entries: []workspace.NavEntry{{ID: "one", Kind: "file", Name: "One.md", Path: root + "/One.md", DocumentID: "a"}}},
+		Spaces: map[string]string{root: space},
+		Navigation: workspace.NavSnapshot{Entries: []workspace.NavEntry{
+			{ID: "one", Kind: "file", Name: "One.md", Path: root + "/One.md", DocumentID: "a"},
+			{ID: "edited", Kind: "file", Name: "Edited.md", Path: root + "/Edited.md", Edited: true},
+		}},
 	}
 	var shell Shell
 	app := ui.NewTesterWith(func(c *ui.Context) {
 		shell.Draw(c, *model, Actions{
-			SetSpace:      func(name string) { model.Spaces[root] = name },
+			SetSpace: func(name string) { model.Spaces[root] = name },
+			SetPreference: func(key, value string) {
+				if key == spacePreference+root {
+					model.Spaces[root] = value
+				}
+			},
 			SetAppearance: func(appearance portrait.Appearance) { model.Appearance = appearance },
 		}, Slots{})
 	}, 1280, 820, ui.TesterOptions{Preferences: prefs})

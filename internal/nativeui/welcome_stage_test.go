@@ -76,6 +76,8 @@ func TestWelcomeStageFallsBackForDockedResearchAndHighContrast(t *testing.T) {
 	}{
 		{name: "1600x900 with docked research", model: Model{Feynman: true}, hideSide: true},
 		{name: "high contrast", prefs: ui.Preferences{HighContrast: true}, hideSide: true},
+		{name: "message banner at minimum height", model: Model{Message: "Workspace failed to load."}, hideSide: true},
+		{name: "restore error banner at minimum height", model: Model{Workspace: workspace.WorkspaceSnapshot{RestoreError: "Previous session could not be restored."}}, hideSide: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const windowID = "welcome-gates"
@@ -168,6 +170,54 @@ func TestAppearanceGalleryDecodesOnlyThumbnailPlates(t *testing.T) {
 	}
 	if got := store.FullCount(); got != 0 {
 		t.Fatalf("Appearance decoded %d full-size plates, want 0", got)
+	}
+}
+
+func TestWelcomePlateReleasesPixelsOnlyAfterPaintAndAcrossReload(t *testing.T) {
+	const windowID = "welcome-paint-release"
+	store := welcomeFixtureStore(t, true, false)
+	first, ok := store.Full(windowID, portrait.DefaultSpace, false)
+	if !ok || first == nil {
+		t.Fatal("failed to warm first full plate")
+	}
+	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
+	releasedBeforePaint := false
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, Model{}, Actions{}, Slots{})
+		if shell.plateReleased != nil && shell.platePainted != shell.plateReleased {
+			releasedBeforePaint = true
+		}
+	}, 736, 576)
+
+	// Tester.Frame runs the first frame, paints it (recording platePainted),
+	// and then settles the After(0) post-paint frame (setting plateReleased).
+	app.Frame()
+	if releasedBeforePaint {
+		t.Fatal("plate pixels were released before the bitmap was painted")
+	}
+	if shell.platePainted != first || shell.plateReleased != first {
+		t.Fatalf("after initial paint: painted=%p released=%p, want %p", shell.platePainted, shell.plateReleased, first)
+	}
+
+	// If the same key is released and re-decoded into a new Bitmap pointer,
+	// tracking by pointer identity releases the reloaded bitmap after its paint.
+	store.ReleaseWindow(windowID)
+	second, ok := store.Full(windowID, portrait.DefaultSpace, false)
+	if !ok || second == nil || second == first {
+		t.Fatalf("reloaded bitmap = %p (first %p), want a distinct bitmap", second, first)
+	}
+	// Frame 1 paints the reloaded bitmap without releasing before paint; the
+	// follow-up frame releases CPU pixels for the reloaded pointer.
+	app.Frame()
+	if releasedBeforePaint {
+		t.Fatal("reloaded plate pixels were released before paint")
+	}
+	if shell.platePainted != second || shell.plateReleased == second {
+		t.Fatalf("after reload frame 1: painted=%p released=%p, want painted=%p and not yet released", shell.platePainted, shell.plateReleased, second)
+	}
+	app.Frame()
+	if shell.plateReleased != second {
+		t.Fatalf("after reload post-paint frame: painted=%p released=%p, want %p", shell.platePainted, shell.plateReleased, second)
 	}
 }
 

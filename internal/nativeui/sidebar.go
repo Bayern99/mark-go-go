@@ -619,11 +619,13 @@ func navRow(c *ui.Context, item navItem) ui.Element {
 				}
 			})
 			if item.trailing != "" {
-				tColor := item.trailingColor
-				if tColor == (ui.Color{}) {
-					tColor = portrait.Colors.Ink2
+				if item.trailingColor != (ui.Color{}) {
+					ui.Box(c).Shrink(0).Background(portrait.Colors.Paper).Radius(portrait.Radii.XS).Padding(0, portrait.Form.HelpGap).Children(func() {
+						portrait.Type.Meta.Apply(ui.Text(c, item.trailing)).TextColor(item.trailingColor).FontFeatures("tnum").AccessHidden(true)
+					})
+				} else {
+					portrait.Type.Meta.Apply(ui.Text(c, item.trailing)).TextColor(portrait.Colors.Ink2).FontFeatures("tnum").Shrink(0).AccessHidden(true)
 				}
-				portrait.Type.Meta.Apply(ui.Text(c, item.trailing)).TextColor(tColor).FontFeatures("tnum").Shrink(0).AccessHidden(true)
 			}
 			if item.chevron {
 				portrait.Glyph(c, portrait.IconCaretRight, portrait.IconSizes.XS, portrait.Colors.Ink3).Shrink(0)

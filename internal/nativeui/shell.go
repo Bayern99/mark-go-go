@@ -64,46 +64,46 @@ type Shell struct {
 	Plates   *plates.Store
 	WindowID string
 
-	ready, outline, navFocus                         bool
-	leftOpen, rightOpen, hideResearch, hideSidebar   bool
-	filterOpen, filterFocus                          bool
-	focusedTab, dark                                 bool
-	checkpoints                                      bool
-	settingsOpen, workspaceMenu                      bool
-	spaceOpen, spaceFocusPending                     bool
-	spaceFocus, spaceColumn                          int
-	settingsTab, settingsQuery                       string
-	settingsMatchedQuery                             string
-	settingsMatchedPages                             []string
-	settingsSubmitQuery                              string
-	settingsFocus, settingsEditing                   bool
-	settingsResetOpen                                bool
-	settingsResetID                                  string
-	settingsReset, settingsResults                   ui.Handle
-	settingsNav                                      map[string]*ui.Handle
-	command                                          commandBar
-	workspaceID, activeID, query, tabFocus           string
-	tabScroll                                        string
-	filterReturn                                     ui.Handle
-	history                                          []string
-	leftWidth, rightWidth                            float32
-	leftToggle, rightToggle                          ui.Handle
-	leftKeys, rightKeys                              portrait.KeyTrigger
-	queries                                          map[string]string
-	drills                                           map[string]string
-	scrolls                                          map[string]*ui.ScrollState
-	openCheckpoints                                  map[string]bool
-	selectedOutline                                  map[string]int
-	sidebarDocked, researchDocked                    bool
-	sidebarShown, sidebarEdge                        float32
-	sidebarInstant, wideReady, lastWide              bool
-	sidebarAnimating                                 bool
-	settle                                           int
-	plateRequest, plateReleasePending, plateReleased plates.Key
-	platePending, plateFailed, plateWindowActive     bool
-	plateDone                                        chan welcomePlateResult
-	plateAwaiting                                    bool
-	shownPlate                                       *ui.Bitmap
+	ready, outline, navFocus                       bool
+	leftOpen, rightOpen, hideResearch, hideSidebar bool
+	filterOpen, filterFocus                        bool
+	focusedTab, dark                               bool
+	checkpoints                                    bool
+	settingsOpen, workspaceMenu                    bool
+	spaceOpen, spaceFocusPending                   bool
+	spaceFocus, spaceColumn                        int
+	settingsTab, settingsQuery                     string
+	settingsMatchedQuery                           string
+	settingsMatchedPages                           []string
+	settingsSubmitQuery                            string
+	settingsFocus, settingsEditing                 bool
+	settingsResetOpen                              bool
+	settingsResetID                                string
+	settingsReset, settingsResults                 ui.Handle
+	settingsNav                                    map[string]*ui.Handle
+	command                                        commandBar
+	workspaceID, activeID, query, tabFocus         string
+	tabScroll                                      string
+	filterReturn                                   ui.Handle
+	history                                        []string
+	leftWidth, rightWidth                          float32
+	leftToggle, rightToggle                        ui.Handle
+	leftKeys, rightKeys                            portrait.KeyTrigger
+	queries                                        map[string]string
+	drills                                         map[string]string
+	scrolls                                        map[string]*ui.ScrollState
+	openCheckpoints                                map[string]bool
+	selectedOutline                                map[string]int
+	sidebarDocked, researchDocked                  bool
+	sidebarShown, sidebarEdge                      float32
+	sidebarInstant, wideReady, lastWide            bool
+	sidebarAnimating                               bool
+	settle                                         int
+	plateRequest                                   plates.Key
+	platePending, plateFailed, plateWindowActive   bool
+	plateDone                                      chan welcomePlateResult
+	plateAwaiting                                  bool
+	platePainted, plateReleased, shownPlate        *ui.Bitmap
 
 	spaceKeyboard                               bool
 	spaceKeys                                   portrait.KeyTrigger
@@ -301,13 +301,14 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			pageWidth := max(0, first-edge-pageRightInset)
 			pageHeight := max(0, height-2*inset-portrait.Shell.PageBar)
 			var welcomePlate *ui.Bitmap
-			if doc.ID == "" {
+			if doc.ID == "" && m.Message == "" && m.Workspace.RestoreError == "" {
 				welcomePlate = s.welcomePlate(c, m, pageWidth, pageHeight)
 			} else {
-				s.plateAwaiting = false
+				s.releasePlates()
 			}
 			s.syncScenery(c, spaceOf(m), welcomePlate)
 			sceneryOpacity := s.stepSceneryFade(scenery)
+			s.syncWindowActivePlates(spaceOf(m), welcomePlate)
 			// A displayed plate has an opaque photographic surface. Do not let
 			// the window material show through that surface's scenery.
 			spaceOf(m).Paint(scenery, translucent && welcomePlate == nil)

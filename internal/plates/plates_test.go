@@ -298,6 +298,116 @@ func TestPrefetchDiscardsOutOfOrderGeneration(t *testing.T) {
 	}
 }
 
+func TestCachedFullHitCancelsInFlightPrefetch(t *testing.T) {
+	spaceA, spaceB := portrait.Spaces[0], portrait.Spaces[1]
+	store := New(fstest.MapFS{
+		spaceA.PlateBase + "_light.jpg": {Data: []byte("a")},
+		spaceB.PlateBase + "_light.jpg": {Data: []byte("b")},
+	})
+	startedB := make(chan struct{}, 1)
+	releaseB := make(chan struct{})
+	bitmapA := ui.NewBitmap(image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+	bitmapB := ui.NewBitmap(image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+	store.decode = func(data []byte) (*ui.Bitmap, error) {
+		switch string(data) {
+		case "a":
+			return bitmapA, nil
+		case "b":
+			startedB <- struct{}{}
+			<-releaseB
+			return bitmapB, nil
+		default:
+			return nil, fmt.Errorf("unexpected fixture %q", data)
+		}
+	}
+	if got, ok := store.Full("win", spaceA, false); !ok || got != bitmapA {
+		t.Fatalf("Full(A) = (%p, %v), want %p", got, ok, bitmapA)
+	}
+	callbacks := make(chan bool, 1)
+	store.Prefetch("win", spaceB, false, func(_ *ui.Bitmap, ok bool) {
+		callbacks <- ok
+	})
+	<-startedB
+
+	// Switching back to cached A before B completes must supersede B.
+	if got, ok := store.CachedFull("win", spaceA, false); !ok || got != bitmapA {
+		t.Fatalf("CachedFull(A) = (%p, %v), want %p", got, ok, bitmapA)
+	}
+	close(releaseB)
+	store.loading.Wait()
+	select {
+	case ok := <-callbacks:
+		t.Fatalf("superseded prefetch B invoked callback (ok=%v)", ok)
+	default:
+	}
+	if store.FullCount() != 1 || store.WindowFullCount("win") != 1 {
+		t.Fatalf("counts after A->B->A = full %d window %d, want 1 and 1", store.FullCount(), store.WindowFullCount("win"))
+	}
+	if got, ok := store.CachedFull("win", spaceB, false); ok || got != nil {
+		t.Fatalf("superseded B entered cache: (%p, %v)", got, ok)
+	}
+}
+
+func TestPinnedFullBudgetRefusesFifthWindowAndDefersEvictionRelease(t *testing.T) {
+	store := newFixtureStore(t)
+	windows := []string{"w1", "w2", "w3", "w4"}
+	for i, win := range windows {
+		space := portrait.Spaces[i]
+		if bitmap, ok := store.Full(win, space, false); !ok || bitmap == nil {
+			t.Fatalf("Full(%s) failed", win)
+		}
+		store.SetWindowActive(win, keyFor(space, false))
+	}
+	if store.FullCount() != processFullLimit {
+		t.Fatalf("FullCount = %d, want %d", store.FullCount(), processFullLimit)
+	}
+
+	// A 5th welcome window cannot evict any of the 4 pinned windows or exceed 4.
+	if bitmap, ok := store.Full("w5", portrait.Spaces[4], false); ok || bitmap != nil {
+		t.Fatalf("5th window bypassed pinned budget: (%p, %v)", bitmap, ok)
+	}
+	result := make(chan bool, 1)
+	store.Prefetch("w5", portrait.Spaces[4], false, func(bitmap *ui.Bitmap, ok bool) {
+		result <- ok && bitmap != nil
+	})
+	store.loading.Wait()
+	if <-result {
+		t.Fatal("5th window Prefetch bypassed pinned process budget")
+	}
+	for i, win := range windows {
+		if _, ok := store.CachedFull(win, portrait.Spaces[i], false); !ok {
+			t.Fatalf("pinned window %s was evicted", win)
+		}
+	}
+
+	// Unpinning w1 allows w5's background Prefetch to evict w1's unused entry
+	// without calling ReleasePixels on the loader goroutine; it is queued until
+	// a main-thread Store method drains it.
+	store.SetWindowActive("w1")
+	store.Prefetch("w5", portrait.Spaces[4], false, func(bitmap *ui.Bitmap, ok bool) {
+		result <- ok && bitmap != nil
+	})
+	store.loading.Wait()
+	if !<-result {
+		t.Fatal("w5 Prefetch failed after w1 unpinned")
+	}
+	store.mu.Lock()
+	queued := len(store.evicted)
+	store.mu.Unlock()
+	if queued != 1 {
+		t.Fatalf("queued evicted bitmaps after background Prefetch = %d, want 1", queued)
+	}
+	if _, ok := store.CachedFull("w5", portrait.Spaces[4], false); !ok {
+		t.Fatal("w5 plate missing from cache")
+	}
+	store.mu.Lock()
+	afterDrain := len(store.evicted)
+	store.mu.Unlock()
+	if afterDrain != 0 {
+		t.Fatalf("main-thread CachedFull left %d evicted bitmaps undrained", afterDrain)
+	}
+}
+
 func newFixtureStore(t *testing.T) *Store {
 	t.Helper()
 	var encoded bytes.Buffer

@@ -38,10 +38,12 @@ type fullKey struct {
 type fullEntry struct {
 	id     fullKey
 	bitmap *ui.Bitmap
+	pinned bool
 }
 
 // Store is a lazy plate loader. Its methods are safe for concurrent use.
-// UI bitmap drawing and ReleaseDisplayed remain main-thread operations.
+// UI bitmap drawing, SetWindowActive, ReleaseDisplayed and ReleaseWindow
+// remain main-thread operations.
 type Store struct {
 	fsys   fs.FS
 	decode func([]byte) (*ui.Bitmap, error)
@@ -52,6 +54,7 @@ type Store struct {
 	fulls    map[fullKey]*list.Element
 	fullLRU  list.List // front is most recently used
 	windows  map[string]map[Key]*list.Element
+	evicted  []*ui.Bitmap
 
 	generation uint64
 	latest     map[string]uint64
@@ -116,9 +119,10 @@ func (s *Store) Thumb(space portrait.Space, dark bool) (*ui.Bitmap, bool) {
 }
 
 // CachedFull returns an already decoded full-size plate without touching the
-// filesystem or starting a decode. It lets the UI distinguish a synchronous
-// cache hit from a miss that should be handed to Prefetch.
+// filesystem or starting a decode. On a hit it supersedes any in-flight
+// Prefetch for windowID and drains deferred pixel releases on the main thread.
 func (s *Store) CachedFull(windowID string, space portrait.Space, dark bool) (*ui.Bitmap, bool) {
+	s.drainEvicted()
 	key := keyFor(space, dark)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -126,8 +130,31 @@ func (s *Store) CachedFull(windowID string, space portrait.Space, dark bool) (*u
 	if element == nil {
 		return nil, false
 	}
+	s.beginRequestLocked(windowID)
 	s.fullLRU.MoveToFront(element)
 	return element.Value.(*fullEntry).bitmap, true
+}
+
+// SetWindowActive pins the full-size cache entries currently displayed or
+// cross-fading in windowID so background evictions cannot drop a bitmap that
+// is still painting. Call it on the main thread.
+func (s *Store) SetWindowActive(windowID string, keys ...Key) {
+	active := make(map[Key]bool, len(keys))
+	for _, key := range keys {
+		if key.Base != "" {
+			active[key] = true
+		}
+	}
+	s.mu.Lock()
+	for key, element := range s.windows[windowID] {
+		entry := element.Value.(*fullEntry)
+		entry.pinned = active[key]
+		if entry.pinned {
+			s.fullLRU.MoveToFront(element)
+		}
+	}
+	s.mu.Unlock()
+	s.drainEvicted()
 }
 
 // Full synchronously loads and caches a full-size plate for windowID. Since
@@ -136,7 +163,9 @@ func (s *Store) CachedFull(windowID string, space portrait.Space, dark bool) (*u
 func (s *Store) Full(windowID string, space portrait.Space, dark bool) (*ui.Bitmap, bool) {
 	key := keyFor(space, dark)
 	generation := s.beginRequest(windowID)
-	return s.fullAtGeneration(windowID, key, generation)
+	bitmap, ok := s.fullAtGeneration(windowID, key, generation)
+	s.drainEvicted()
+	return bitmap, ok
 }
 
 // Prefetch asynchronously loads a full-size plate. Requests in one window are
@@ -165,24 +194,30 @@ func (s *Store) Prefetch(windowID string, space portrait.Space, dark bool, done 
 // frame. DecodeBitmap retains the JPEG bytes so MyGo can restore those pixels
 // if a renderer needs them later. The cached bitmap slot remains counted.
 func (s *Store) ReleaseDisplayed(windowID string, key Key) {
+	s.drainEvicted()
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var bitmap *ui.Bitmap
 	if element := s.fulls[fullKey{windowID: windowID, key: key}]; element != nil {
-		element.Value.(*fullEntry).bitmap.ReleasePixels()
+		bitmap = element.Value.(*fullEntry).bitmap
+	}
+	s.mu.Unlock()
+	if bitmap != nil {
+		bitmap.ReleasePixels()
 	}
 }
 
 // ReleaseWindow invalidates pending callbacks and releases every full-size
-// cache reference belonging to windowID. Call it when leaving the welcome
-// stage or closing a window, and drop the caller's bitmap references too.
+// cache reference belonging to windowID. Call it on the main thread when
+// leaving the welcome stage or closing a window, and drop caller references.
 func (s *Store) ReleaseWindow(windowID string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	delete(s.latest, windowID)
 	for key := range s.windows[windowID] {
 		s.removeFullLocked(s.windows[windowID][key])
 	}
 	delete(s.windows, windowID)
+	s.mu.Unlock()
+	s.drainEvicted()
 }
 
 // ThumbCount reports the number of cached decoded thumbnail slots.
@@ -213,6 +248,10 @@ func keyFor(space portrait.Space, dark bool) Key {
 func (s *Store) beginRequest(windowID string) uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.beginRequestLocked(windowID)
+}
+
+func (s *Store) beginRequestLocked(windowID string) uint64 {
 	s.generation++
 	if s.generation == 0 { // preserve stale-request rejection on wraparound
 		s.generation++
@@ -234,6 +273,10 @@ func (s *Store) fullAtGeneration(windowID string, key Key, generation uint64) (*
 		s.mu.Unlock()
 		return bitmap, true
 	}
+	if !s.canFitFullLocked(windowID) {
+		s.mu.Unlock()
+		return nil, false
+	}
 	s.mu.Unlock()
 
 	if key.Base == "" {
@@ -247,14 +290,15 @@ func (s *Store) fullAtGeneration(windowID string, key Key, generation uint64) (*
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.latest[windowID] != generation {
-		bitmap.ReleasePixels()
 		return nil, false
 	}
 	if element := s.fulls[id]; element != nil {
 		// A concurrent request for the same target may have populated it.
 		s.fullLRU.MoveToFront(element)
-		bitmap.ReleasePixels()
 		return element.Value.(*fullEntry).bitmap, true
+	}
+	if !s.canFitFullLocked(windowID) {
+		return nil, false
 	}
 	element := s.fullLRU.PushFront(&fullEntry{id: id, bitmap: bitmap})
 	s.fulls[id] = element
@@ -263,12 +307,67 @@ func (s *Store) fullAtGeneration(windowID string, key Key, generation uint64) (*
 	}
 	s.windows[windowID][key] = element
 	for len(s.windows[windowID]) > windowFullLimit {
-		s.evictWindowFullLocked(windowID)
+		victim := s.findWindowVictimLocked(windowID, element)
+		if victim == nil {
+			break
+		}
+		s.removeFullLocked(victim)
 	}
 	for len(s.fulls) > processFullLimit {
-		s.removeFullLocked(s.fullLRU.Back())
+		victim := s.findProcessVictimLocked(element)
+		if victim == nil {
+			break
+		}
+		s.removeFullLocked(victim)
 	}
 	return bitmap, true
+}
+
+func (s *Store) canFitFullLocked(windowID string) bool {
+	if len(s.windows[windowID]) >= windowFullLimit && s.findWindowVictimLocked(windowID, nil) == nil {
+		return false
+	}
+	if len(s.fulls) >= processFullLimit && s.findProcessVictimLocked(nil) == nil {
+		return false
+	}
+	return true
+}
+
+func (s *Store) findWindowVictimLocked(windowID string, exclude *list.Element) *list.Element {
+	for element := s.fullLRU.Back(); element != nil; element = element.Prev() {
+		if element == exclude {
+			continue
+		}
+		entry := element.Value.(*fullEntry)
+		if entry.id.windowID == windowID && !entry.pinned {
+			return element
+		}
+	}
+	return nil
+}
+
+func (s *Store) findProcessVictimLocked(exclude *list.Element) *list.Element {
+	for element := s.fullLRU.Back(); element != nil; element = element.Prev() {
+		if element == exclude {
+			continue
+		}
+		if !element.Value.(*fullEntry).pinned {
+			return element
+		}
+	}
+	return nil
+}
+
+func (s *Store) drainEvicted() {
+	s.mu.Lock()
+	evicted := s.evicted
+	s.evicted = nil
+	s.mu.Unlock()
+	for _, bitmap := range evicted {
+		if bitmap != nil {
+			bitmap.ReleasePixels()
+		}
+	}
 }
 
 func (s *Store) load(key Key, thumb bool) (*ui.Bitmap, bool) {
@@ -309,15 +408,6 @@ func (s *Store) evictThumbLocked() {
 	entry.bitmap.ReleasePixels()
 }
 
-func (s *Store) evictWindowFullLocked(windowID string) {
-	for element := s.fullLRU.Back(); element != nil; element = element.Prev() {
-		if element.Value.(*fullEntry).id.windowID == windowID {
-			s.removeFullLocked(element)
-			return
-		}
-	}
-}
-
 func (s *Store) removeFullLocked(element *list.Element) {
 	if element == nil {
 		return
@@ -331,5 +421,7 @@ func (s *Store) removeFullLocked(element *list.Element) {
 		}
 	}
 	s.fullLRU.Remove(element)
-	entry.bitmap.ReleasePixels()
+	if entry.bitmap != nil {
+		s.evicted = append(s.evicted, entry.bitmap)
+	}
 }

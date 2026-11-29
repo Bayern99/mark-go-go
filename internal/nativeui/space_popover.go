@@ -16,8 +16,14 @@ var spacePopoverRows = [...]struct {
 }
 
 func (s *Shell) spacePopover(c *ui.Context, anchor ui.Element, active portrait.Space, a Actions) {
+	width, _ := c.Size()
+	popoverWidth := portrait.Form.PopoverWide
+	if maxWidth := width - 2*portrait.Shell.PageInset; maxWidth > 0 {
+		popoverWidth = min(popoverWidth, maxWidth)
+	}
+	optionWidth := min(portrait.SpaceGrid.OptionWidth, max(0, (popoverWidth-2*portrait.Form.PopoverPad-2*portrait.Editor.Hairline-4*portrait.Form.Gap)/5))
 	popover := portrait.PopoverWithSpec(c, anchor, &s.spaceOpen, portrait.PopoverSpec{
-		Width: portrait.Form.PopoverWide, Placement: ui.AnchorTopStart,
+		Width: popoverWidth, Placement: ui.AnchorTopStart,
 	}, func() {
 		grid := ui.Column(c).FillWidth().Gap(portrait.Form.PopoverGap).Role(ui.RoleRadioGroup).Label("Spaces")
 		grid.Children(func() {
@@ -32,7 +38,7 @@ func (s *Shell) spacePopover(c *ui.Context, anchor ui.Element, active portrait.S
 						if rowIndex == 0 {
 							option.FillWidth()
 						} else {
-							option.Width(portrait.SpaceGrid.OptionWidth)
+							option.Width(optionWidth)
 						}
 						if option.Clicked() {
 							s.spaceOpen = false
@@ -83,15 +89,24 @@ func (s *Shell) openSpacePopover(active portrait.Space) {
 			break
 		}
 	}
+	if row, column := spaceCoordinate(s.spaceFocus); row > 0 {
+		s.spaceColumn = column
+	}
 	s.spaceFocusPending = true
 }
 
 func (s *Shell) moveSpaceFocus(from int, key ui.Key) {
-	if key == ui.KeyHome || key == ui.KeyEnd {
-		s.spaceFocus = 0
-		if key == ui.KeyEnd {
-			s.spaceFocus = len(portrait.Spaces) - 1
+	if key == ui.KeyHome {
+		if row, column := spaceCoordinate(from); row > 0 {
+			s.spaceColumn = column
 		}
+		s.spaceFocus = 0
+		s.spaceFocusPending = true
+		return
+	}
+	if key == ui.KeyEnd {
+		s.spaceFocus = len(portrait.Spaces) - 1
+		_, s.spaceColumn = spaceCoordinate(s.spaceFocus)
 		s.spaceFocusPending = true
 		return
 	}

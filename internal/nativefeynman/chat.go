@@ -73,7 +73,7 @@ func (p *panel) chat(c *ui.Context) {
 		ui.Row(c).Padding(4, 6).Gap(5).Children(func() {
 			if s.status == statusConnecting {
 				mutedText(c, "Connecting to Feynman…")
-			} else if controlButton(c, "Reconnect", "Reconnect to Feynman").Clicked() {
+			} else if panelButton(c, "Reconnect", "Reconnect to Feynman").Clicked() {
 				p.reconnect()
 			}
 		})
@@ -492,19 +492,23 @@ func (p *panel) composer(c *ui.Context) {
 					includeDocumentButton(c, &s.includeDoc)
 				}
 				ui.Row(c).Grow(1).Justify(ui.End).Gap(4).Children(func() {
+					submitLook := portrait.ActionPrimary
+					if s.permission != nil {
+						submitLook = portrait.ActionSecondary
+					}
 					if s.status == statusWorking {
 						emptyDraft := strings.TrimSpace(s.draft) == ""
-						if portrait.ButtonWith(c, "Steer", "Send a steering message", portrait.ButtonSpec{Look: portrait.Raised, Size: portrait.Sizes.Regular, Disabled: emptyDraft}).Clicked() {
+						if portrait.ButtonWith(c, "Steer", "Send a steering message", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Disabled: emptyDraft}).Clicked() {
 							p.steer()
 						}
-						if portrait.ButtonWith(c, "Follow up", "Queue a follow-up message", portrait.ButtonSpec{Look: portrait.Raised, Size: portrait.Sizes.Regular, Disabled: emptyDraft}).Clicked() {
+						if portrait.ButtonWith(c, "Follow up", "Queue a follow-up message", portrait.ButtonSpec{Look: submitLook, Size: portrait.Sizes.Regular, Disabled: emptyDraft}).Clicked() {
 							p.followUp()
 						}
-						if portrait.ButtonWith(c, "Stop", "Stop the current research action", portrait.ButtonSpec{Look: portrait.DangerOutline, Size: portrait.Sizes.Regular, Leading: portrait.IconStop}).Clicked() {
+						if portrait.ButtonWith(c, "Stop", "Stop the current research action", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Size: portrait.Sizes.Regular, Leading: portrait.IconStop}).Clicked() {
 							p.run(func() error { return p.host.Abort(p.window.Context(), s.root) })
 						}
 					} else {
-						if portrait.ButtonWith(c, "Send", "Send research prompt", portrait.ButtonSpec{Look: portrait.Accent, Size: portrait.Sizes.Regular, Leading: portrait.IconPaperPlaneRight, Disabled: s.status != statusReady || strings.TrimSpace(s.draft) == ""}).Clicked() {
+						if portrait.ButtonWith(c, "Send", "Send research prompt", portrait.ButtonSpec{Look: submitLook, Size: portrait.Sizes.Regular, Leading: portrait.IconPaperPlaneRight, Disabled: s.status != statusReady || strings.TrimSpace(s.draft) == ""}).Clicked() {
 							p.send()
 						}
 					}
@@ -564,12 +568,12 @@ func (p *panel) slashCommandMatches(draft string) bool {
 }
 
 func researchActionsButtonSpec(open bool) portrait.ButtonSpec {
-	return portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Regular, Trailing: portrait.IconCaretUp, Selected: open}
+	return portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Trailing: portrait.IconCaretUp, Selected: open}
 }
 
 func includeDocumentButton(c *ui.Context, include *bool) ui.Element {
 	button := portrait.ButtonWith(c.Key("research-include-document"), "Include doc", "Include doc", portrait.ButtonSpec{
-		Look: portrait.Quiet, Size: portrait.Sizes.Regular, Leading: portrait.IconFileText, Selected: *include,
+		Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Leading: portrait.IconFileText, Selected: *include,
 	}).Checked(*include)
 	if button.Clicked() {
 		*include = !*include
@@ -619,18 +623,15 @@ func (p *panel) commandList(c *ui.Context) {
 			// The name stays whole and the description takes its own line, so
 			// a short panel never cuts an action to an ellipsis.
 			spec := portrait.ListRowSpec{
-				Title: "/" + command.Name, Detail: command.Description, Label: "Choose research action " + command.Name, Selected: selected,
+				Title: "/" + command.Name, Detail: command.Description, Label: "Choose research action " + command.Name, Selected: selected, Glass: true,
 			}
 			if command.Source != "" {
 				source := command.Source
 				spec.Trailing = func() { portrait.Caption(c, source).Shrink(0) }
 			}
 			row := portrait.ListRow(c.Key("research-action-"+command.Name), spec).Role(ui.RoleOption).TabStop(false)
-			if selected {
-				row.Background(portrait.Colors.AccentSoft)
-				if p.commandSelection.Moved {
-					row.ScrollIntoView()
-				}
+			if selected && p.commandSelection.Moved {
+				row.ScrollIntoView()
 			}
 			if row.Clicked() {
 				p.chooseResearchCommand(command)
@@ -731,7 +732,7 @@ func (p *panel) question(c *ui.Context, question feynman.ResearchUpdate) {
 	if confirm {
 		tone, icon = portrait.Tones.Warning, portrait.IconWarning
 	}
-	portrait.Card(c.Key("research-question")).Role(ui.RoleGroup).Label("Feynman confirmation").Padding(portrait.Form.AreaPadY, portrait.Form.PadX).Margin(0, 0, portrait.Form.Gap, 0).Gap(portrait.Form.Gap).Radius(portrait.Radii.L).
+	portrait.RaisedCard(c.Key("research-question")).Role(ui.RoleGroup).Label("Feynman confirmation").Padding(portrait.Form.AreaPadY, portrait.Form.PadX).Margin(0, 0, portrait.Form.Gap, 0).Gap(portrait.Form.Gap).Radius(portrait.Radii.L).
 		Border(portrait.Editor.Hairline, portrait.Tones.Neutral.Border).Children(func() {
 		ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 			portrait.Glyph(c, icon, portrait.IconSizes.M, tone.Ink).Shrink(0)
@@ -747,10 +748,10 @@ func (p *panel) question(c *ui.Context, question feynman.ResearchUpdate) {
 				input(c, "research-question-answer", title, &p.questionText, question.Placeholder)
 			}
 			ui.Row(c).Justify(ui.End).Gap(4).Children(func() {
-				if portrait.ButtonWith(c, "Cancel", "Cancel this Feynman request", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Regular}).Disabled(p.questionPending).Clicked() {
+				if portrait.ButtonWith(c, "Cancel", "Cancel this Feynman request", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular}).Disabled(p.questionPending).Clicked() {
 					p.answerQuestion("", true)
 				}
-				if portrait.ButtonWith(c, "Submit", "Submit answer to Feynman", portrait.ButtonSpec{Look: portrait.Accent, Size: portrait.Sizes.Regular}).Disabled(p.questionPending).Clicked() {
+				if portrait.ButtonWith(c, "Submit", "Submit answer to Feynman", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Regular}).Disabled(p.questionPending).Clicked() {
 					p.answerQuestion(p.questionText, false)
 				}
 			})
@@ -765,15 +766,15 @@ func (p *panel) question(c *ui.Context, question feynman.ResearchUpdate) {
 			ui.Row(c).Justify(ui.End).Gap(4).Children(func() {
 				if hostConfirm {
 					decline, accept := options[1], options[0]
-					if portrait.ButtonWith(c, decline.Name, "Answer "+decline.Name, portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Regular}).KeyShortcuts(0, ui.KeyEscape).Disabled(p.questionPending).Clicked() {
+					if portrait.ButtonWith(c, decline.Name, "Answer "+decline.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular}).KeyShortcuts(0, ui.KeyEscape).Disabled(p.questionPending).Clicked() {
 						p.answerQuestion(decline.ID, false)
 					}
-					if portrait.ButtonWith(c, accept.Name, "Answer "+accept.Name, portrait.ButtonSpec{Look: portrait.Accent, Size: portrait.Sizes.Regular}).Disabled(p.questionPending).Clicked() {
+					if portrait.ButtonWith(c, accept.Name, "Answer "+accept.Name, portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Regular}).Disabled(p.questionPending).Clicked() {
 						p.answerQuestion(accept.ID, false)
 					}
 					return
 				}
-				if portrait.ButtonWith(c, "Cancel", "Cancel confirmation", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Regular}).Disabled(p.questionPending).Clicked() {
+				if portrait.ButtonWith(c, "Cancel", "Cancel confirmation", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular}).Disabled(p.questionPending).Clicked() {
 					p.answerQuestion("", true)
 				}
 				for i, option := range options {
@@ -808,13 +809,13 @@ func (p *panel) question(c *ui.Context, question feynman.ResearchUpdate) {
 			mutedText(c, "No matching options")
 		}
 		ui.Row(c).Justify(ui.End).Gap(4).Children(func() {
-			if portrait.ButtonWith(c, "Cancel", "Cancel this Feynman request", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Regular}).Disabled(p.questionPending).Clicked() {
+			if portrait.ButtonWith(c, "Cancel", "Cancel this Feynman request", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular}).Disabled(p.questionPending).Clicked() {
 				p.answerQuestion("", true)
 			}
-			if toolList && portrait.ButtonWith(c, "Use in question", "Insert the selected tool into the Feynman prompt", portrait.ButtonSpec{Look: portrait.Raised, Size: portrait.Sizes.Regular}).Disabled(!selectedVisible || p.questionPending).Clicked() {
+			if toolList && portrait.ButtonWith(c, "Use in question", "Insert the selected tool into the Feynman prompt", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular}).Disabled(!selectedVisible || p.questionPending).Clicked() {
 				p.answerQuestion(p.questionPick, false, true)
 			}
-			if portrait.ButtonWith(c, "Confirm", "Confirm selected choice", portrait.ButtonSpec{Look: portrait.Accent, Size: portrait.Sizes.Regular}).Disabled(!selectedVisible || p.questionPending).Clicked() {
+			if portrait.ButtonWith(c, "Confirm", "Confirm selected choice", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Regular}).Disabled(!selectedVisible || p.questionPending).Clicked() {
 				p.answerQuestion(p.questionPick, false)
 			}
 		})
@@ -833,7 +834,7 @@ func (p *panel) sessions(c *ui.Context) {
 			title = "Rename conversation"
 		}
 		ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-			if p.sessionView != "" && portrait.ButtonWith(c, "Back", "Return to conversation history", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Compact, Leading: portrait.IconCaretLeft}).Clicked() {
+			if p.sessionView != "" && portrait.ButtonWith(c, "Back", "Return to conversation history", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Leading: portrait.IconCaretLeft}).Clicked() {
 				p.sessionView = ""
 			}
 			sectionTitle(c, title).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
@@ -866,6 +867,9 @@ func (p *panel) sessions(c *ui.Context) {
 				},
 				Item: func(item ui.Element) {
 					item.Height(portrait.Form.MenuRow).Padding(0, portrait.Form.PadX-portrait.Form.PopoverGap).Gap(portrait.Form.Gap).Radius(portrait.Form.MenuRadius).AlignItems(ui.Center)
+					if item.Highlighted() && !item.IsDisabled() {
+						portrait.Materials.GlassCapsule.Apply(item)
+					}
 				},
 			})
 		})
@@ -873,14 +877,15 @@ func (p *panel) sessions(c *ui.Context) {
 			if p.sessionView == "rename" {
 				ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 					input(c, "feynman-session-name", "Conversation name", &s.renameDraft, "Rename conversation").Grow(1)
-					if portrait.Button(c, "Save name", "Rename this conversation").Disabled(strings.TrimSpace(s.renameDraft) == "").Clicked() {
+					if portrait.PrimaryButton(c, "Save name", "Rename this conversation").Disabled(strings.TrimSpace(s.renameDraft) == "").Clicked() {
 						p.renameSession()
 						p.sessionView = ""
 					}
 				})
 			}
 			filterInput(c, "feynman-session-filter", "Filter conversations", &s.sessionFilter, "Find a conversation…")
-			ui.Column(c.Key("feynman-sessions-list")).FillWidth().Label("Workspace conversations").Children(func() {
+			portrait.RaisedCard(c.Key("feynman-sessions-list")).FillWidth().Padding(portrait.Form.PopoverGap).Label("Workspace conversations").Children(func() {
+				first := true
 				for _, row := range s.sessionRows {
 					row := row
 					title := row.Title
@@ -890,16 +895,17 @@ func (p *panel) sessions(c *ui.Context) {
 					if !strings.Contains(strings.ToLower(title), strings.ToLower(s.sessionFilter)) {
 						continue
 					}
+					if !first {
+						ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Background(portrait.Colors.Line).AccessHidden(true)
+					}
+					first = false
 					var mark portrait.Icon
 					if row.Current {
 						mark = portrait.IconCheck
 					}
 					container := ui.Row(c).FillWidth().Gap(portrait.Form.PopoverGap).AlignItems(ui.Center)
 					container.Children(func() {
-						choice := discreteButton(c, title, row.Preview, mark).Grow(1).Disabled(s.status != statusReady || s.draft != "" || len(s.sources) > 0)
-						if row.Current {
-							choice.Background(portrait.Colors.AccentSoft).Checked(true)
-						}
+						choice := discreteButton(c, title, row.Preview, mark, row.Current).Checked(row.Current).Grow(1).Disabled(s.status != statusReady || s.draft != "" || len(s.sources) > 0)
 						if choice.Clicked() {
 							p.selectSession(row.ID)
 						}
@@ -924,7 +930,7 @@ func (p *panel) sessions(c *ui.Context) {
 					if len(label) > 180 {
 						label = label[:180] + "…"
 					}
-					if discreteButton(c, label, "Fork conversation from this message", portrait.Icon{}).Disabled(s.status != statusReady || s.draft != "").Clicked() {
+					if discreteButton(c, label, "Fork conversation from this message", portrait.Icon{}, false).Disabled(s.status != statusReady || s.draft != "").Clicked() {
 						p.forkFrom(item.EntryID)
 					}
 				}
@@ -952,14 +958,25 @@ func conversationActionItem(menu *ui.Menu, spec portrait.MenuItemSpec) *ui.MenuI
 		item.Danger()
 	}
 	item.Content(func(content ui.MenuItemContent) {
+		ink, muted, iconInk := content.Text, content.Muted, content.Text
+		highlighted := item.Highlighted() && !spec.Disabled
+		if highlighted {
+			ink, muted, iconInk = portrait.Colors.Ink, portrait.Colors.Ink2, portrait.Colors.Accent
+			if spec.Danger {
+				ink, iconInk = portrait.Colors.Danger, portrait.Colors.Danger
+			}
+		}
 		ui.Row(content.Context).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 			if spec.Icon.Glyph != "" {
-				portrait.Glyph(content.Context, spec.Icon, portrait.IconSizes.M, content.Text).Shrink(0)
+				portrait.Glyph(content.Context, spec.Icon, portrait.IconSizes.M, iconInk).Shrink(0)
 			}
 			ui.Column(content.Context).Grow(1).MinWidth(0).Children(func() {
-				text(content.Context, portrait.Type.UI, spec.Label).TextColor(content.Text).MaxLines(1).Ellipsis("…")
+				title := text(content.Context, portrait.Type.UI, spec.Label).TextColor(ink).MaxLines(1).Ellipsis("…")
+				if highlighted {
+					title.FontWeight(500)
+				}
 				if spec.Detail != "" {
-					text(content.Context, portrait.Type.Meta, spec.Detail).TextColor(content.Muted).MaxLines(1).Ellipsis("…")
+					text(content.Context, portrait.Type.Meta, spec.Detail).TextColor(muted).MaxLines(1).Ellipsis("…")
 				}
 			})
 		})
@@ -1013,7 +1030,7 @@ func (p *panel) treeNode(c *ui.Context, node feynman.ResearchTreeNode, depth int
 	current := node.Entry.ID == p.researchTree.LeafID
 	row := ui.Row(c).Gap(portrait.Form.Gap).Padding(portrait.Form.HelpGap, portrait.Form.Gap).Margin(0, 0, 0, float32(depth)*portrait.IconSizes.XS).Radius(portrait.Radii.M).AlignItems(ui.Center).FillWidth()
 	if current {
-		row.Background(portrait.Colors.AccentSoft)
+		portrait.Materials.GlassCapsule.Apply(row)
 	}
 	row.Children(func() {
 		if current {

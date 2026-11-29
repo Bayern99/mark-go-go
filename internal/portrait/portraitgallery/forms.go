@@ -90,7 +90,7 @@ func contextMenuCell(c *ui.Context, cell Cell) ui.Element {
 }
 func popoverCell(c *ui.Context, cell Cell) ui.Element {
 	open := false
-	anchor := portrait.QuietButton(c, labelFor(cell), labelFor(cell))
+	anchor := portrait.SecondaryButton(c, labelFor(cell), labelFor(cell))
 	portrait.Popover(c, anchor, &open, func() { portrait.Caption(c, "Details") })
 	return controlState(anchor, cell)
 }
@@ -101,7 +101,7 @@ func dialogCell(c *ui.Context, cell Cell) ui.Element {
 }
 func settingsGroupCell(c *ui.Context, cell Cell) ui.Element {
 	var row ui.Element
-	group := portrait.SettingsGroup(c, "Group", func(rows *portrait.Rows) {
+	group := portrait.SettingsCardGroup(c, "Group", func(rows *portrait.Rows) {
 		row = rows.Row(portrait.RowSpec{Title: labelFor(cell)}, func() {})
 	})
 	_ = group

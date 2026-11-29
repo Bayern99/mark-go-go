@@ -69,7 +69,7 @@ scripts/verify.sh     # gofmt、mygo vet、全部包的 -race 测试与 Windows 
 
 三个插件都在 **Settings / Plugins** 或命令栏里单独开关。GenUI 默认开启，Feynman 和 Git 默认关闭。关闭 GenUI 后，文档回到 Preview，已保存的视图不会删除。
 
-**GenUI 阅读视图。** 在文档中央切换到 **GenUI**，点右上角 **Request** 生成视图。生成过程中卡片会逐张出现。视图保存在文档同目录的 `.<文件名>.genui.json` 中，Markdown 原文始终不变。视图里的来源按钮显示依据的章节：悬停或用键盘聚焦可以预览原文摘录，点击跳回原文。原文改动后，相应卡片会标记为已过时，可以单独更新，也可以退回上一版视图。生成由你在 **Settings / GenUI** 选择的本机 Agent 完成，见下文的[后端说明](#genui-后端)。视图格式见 [docs/genui/view-format.md](docs/genui/view-format.md)。
+**GenUI 阅读视图。** 在文档中央切换到 **GenUI**，点右上角 **Request** 生成视图。生成过程中卡片会逐张出现。视图保存在文档同目录的 `.<文件名>.genui.json` 中，Markdown 原文始终不变。视图里的来源按钮显示依据的章节：悬停或用键盘聚焦可以预览原文摘录，点击跳回原文。原文改动后，相应卡片会标记为已过时，可以单独更新，也可以退回上一版视图。生成由你在 **Settings / Plugins / GenUI** 选择的本机 Agent 完成，见下文的[后端说明](#genui-后端)。视图格式见 [docs/genui/view-format.md](docs/genui/view-format.md)。
 
 **Feynman。** [Feynman](https://feynman.is) 是 Companion 开发的开源（MIT）研究代理 CLI，基于 Pi 代理运行时和 alphaXiv 构建。Mark Go Go 通过 `feynman --mode rpc` 连接你已安装的 Feynman（[安装指南](https://feynman.is/docs/getting-started/setup)）。窗口宽度在 1180 点以上时，它显示为文档旁可调宽的第二张纸页，较窄时显示为抽屉。
 
@@ -86,7 +86,7 @@ scripts/verify.sh     # gofmt、mygo vet、全部包的 -race 测试与 Windows 
 
 AI 相关的设置分在两处，作用不同：
 
-- **Settings / GenUI**：选择哪个 Agent 为当前文档生成阅读视图。Agent 只收到这篇文档，产出的视图经应用校验后才保存。
+- **Settings / Plugins / GenUI**：选择哪个 Agent 为当前文档生成阅读视图。Agent 只收到这篇文档，产出的视图经应用校验后才保存。
 - **Settings / External Agents**：让你在终端里运行的 Agent 读写整个工作区。
 
 ### GenUI 后端

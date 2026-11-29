@@ -45,7 +45,7 @@ func Confirm(c *ui.Context, open *bool, spec ConfirmSpec) ui.Element {
 					MinWidth(0).Wrap().AccessHidden(true)
 			}
 			ui.Row(c).Justify(ui.End).AlignItems(ui.Center).Gap(Form.DialogGap).Wrap().Children(func() {
-				cancel := QuietButton(c, spec.CancelLabel, spec.CancelLabel).AutoFocus()
+				cancel := SecondaryButton(c, spec.CancelLabel, spec.CancelLabel).AutoFocus()
 				if cancel.Clicked() {
 					*open = false
 				}
@@ -81,5 +81,5 @@ func confirmLook(tone Tone) Look {
 	if tone == Tones.Danger {
 		return Danger
 	}
-	return Accent
+	return ActionPrimary
 }

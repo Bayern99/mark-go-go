@@ -374,7 +374,7 @@ func (s *Shell) files(c *ui.Context, m Model, a Actions) {
 		}
 		if w.Kind != "folder" {
 			sidebarNote(c, "Open a folder to browse its Markdown files here.")
-			if portrait.ButtonLeadingIcon(c, portrait.IconFolderPlus, "Open Folder…", "Open a folder").Margin(2, 8).Clicked() && a.OpenFolder != nil {
+			if portrait.ButtonWith(c, "Open Folder…", "Open a folder", portrait.ButtonSpec{Look: portrait.ActionSecondary, Leading: portrait.IconFolderPlus}).Margin(2, 8).Clicked() && a.OpenFolder != nil {
 				a.OpenFolder()
 			}
 			return
@@ -485,8 +485,8 @@ func (s *Shell) sidebarFooter(c *ui.Context, m Model, a Actions) {
 						selected := root.Root == w.Root
 						dot := portrait.Tooltip(c, ui.ButtonBase(c.Key("space:"+root.ID)).Role(ui.RoleTab).Label("Show "+root.Name), root.Root).Size(portrait.Sizes.Compact, portrait.Sizes.Compact).Radius(portrait.Radii.S).AlignItems(ui.Center).Justify(ui.Center).AccessSelected(selected).Shrink(0)
 						portrait.Press(dot, portrait.Quiet)
-						if selected {
-							dot.Background(portrait.Materials.GlassSelected)
+						if selected && !dot.Pressed() {
+							portrait.Materials.GlassCapsule.Apply(dot)
 						}
 						dot.Children(func() {
 							mark := spaceNamed(m, root.Root).Swatch(ui.Box(c).Size(portrait.Type.Meta.Size, portrait.Type.Meta.Size).Radius(portrait.Radii.XS).AccessHidden(true))

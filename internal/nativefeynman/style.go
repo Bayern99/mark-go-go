@@ -35,20 +35,24 @@ func controlButton(c *ui.Context, label, description string) ui.Element {
 	return option(c, "research-control-"+label, label, description, portrait.Raised, false, false)
 }
 
+func panelButton(c *ui.Context, label, description string) ui.Element {
+	return option(c, "research-control-"+label, label, description, portrait.ActionSecondary, false, false)
+}
+
 func smallButton(c *ui.Context, label, description string) ui.Element {
-	return option(c, "research-small-"+label, label, description, portrait.Raised, true, false)
+	return option(c, "research-small-"+label, label, description, portrait.ActionSecondary, true, false)
 }
 
 func toolButton(c *ui.Context, label, description string, small, selected bool) ui.Element {
-	return option(c, "research-tool-"+label, label, description, portrait.Quiet, small, selected)
+	return option(c, "research-tool-"+label, label, description, portrait.ActionSecondary, small, selected)
 }
 
 func choiceButton(c *ui.Context, key, label, description string, selected, small bool) ui.Element {
-	return option(c, key, label, description, portrait.Quiet, small, selected).Checked(selected)
+	return option(c, key, label, description, portrait.ActionSecondary, small, selected).Checked(selected)
 }
 
-func discreteButton(c *ui.Context, label, description string, mark portrait.Icon) ui.Element {
-	return portrait.Tooltip(c, portrait.ListRow(c.Key("research-option-"+label), portrait.ListRowSpec{Icon: mark, Title: label, Label: description, IconColumn: true}), description)
+func discreteButton(c *ui.Context, label, description string, mark portrait.Icon, selected bool) ui.Element {
+	return portrait.Tooltip(c, portrait.ListRow(c.Key("research-option-"+label), portrait.ListRowSpec{Icon: mark, Title: label, Label: description, IconColumn: true, Glass: true, Selected: selected}), description)
 }
 
 func chip(c *ui.Context, key string, icon portrait.Icon, label, description string, compact bool) ui.Element {
@@ -125,7 +129,7 @@ func settingsSection(c *ui.Context, group, title, description string, build func
 }
 
 func card(c *ui.Context) ui.Element {
-	return portrait.Card(c)
+	return portrait.RaisedCard(c)
 }
 
 func sectionTitle(c *ui.Context, title string) ui.Element {

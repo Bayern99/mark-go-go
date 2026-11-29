@@ -41,6 +41,7 @@ type ButtonSpec struct {
 	Size              float32
 	Leading, Trailing Icon
 	Ink               ui.Color
+	DangerText        bool
 	Loading, Selected bool
 	Disabled          bool
 }
@@ -48,7 +49,7 @@ type ButtonSpec struct {
 // ButtonWith builds a text or icon button from spec. A loading button exposes
 // its progress and is disabled, so it cannot trigger the action again.
 func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element {
-	if (spec.Look == Danger || spec.Look == DangerOutline) && spec.Leading == IconNone && colorHueDistance(Colors.Accent, Colors.Danger) <= 35 {
+	if (spec.Look == Danger || spec.Look == DangerOutline || spec.DangerText) && spec.Leading == IconNone && colorHueDistance(Colors.Accent, Colors.Danger) <= 35 {
 		spec.Leading = IconWarning
 	}
 	size, radius, padding, textStyle := buttonSize(spec.Size)
@@ -65,6 +66,9 @@ func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element 
 	ink := Press(b, spec.Look)
 	if spec.Ink.A > 0 && !b.Hovered() && !b.Pressed() && !b.FocusVisible() {
 		ink = spec.Ink
+	}
+	if spec.DangerText {
+		ink = Tones.Danger.Ink
 	}
 	if spec.Selected && !b.Pressed() {
 		ink = selectedButtonLook(b, spec.Look, ink)
@@ -153,6 +157,14 @@ func ButtonLeadingIcon(c *ui.Context, icon Icon, title, label string) ui.Element
 
 func AccentButton(c *ui.Context, title, label string) ui.Element {
 	return ButtonWith(c, title, label, ButtonSpec{Look: Accent})
+}
+
+func PrimaryButton(c *ui.Context, title, label string) ui.Element {
+	return ButtonWith(c, title, label, ButtonSpec{Look: ActionPrimary})
+}
+
+func SecondaryButton(c *ui.Context, title, label string) ui.Element {
+	return ButtonWith(c, title, label, ButtonSpec{Look: ActionSecondary})
 }
 
 func QuietButton(c *ui.Context, title, label string) ui.Element {

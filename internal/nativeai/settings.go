@@ -20,7 +20,7 @@ const (
 	pageID    = "ai-integration"
 	pageLabel = "External Agents"
 
-	introNote     = "Connect an external agent to this window. A GenUI backend is not one: it signs in in Settings / GenUI and only ever writes a document's reading view."
+	introNote     = "Connect an external agent to this window. A GenUI backend is not one: it signs in in Settings / Plugins / GenUI and only ever writes a document's reading view."
 	introKeywords = "external agent genui backend"
 
 	agentTitle       = "Agent"

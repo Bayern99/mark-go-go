@@ -88,10 +88,27 @@ func openSettingsScene(category string) func(*ui.Tester) {
 			app.Frame()
 			_ = app.Click("Configure Feynman Research")
 			app.Frame()
+		case "GenUI":
+			_ = app.Click("Plugins")
+			app.Frame()
+			_ = app.Click("Configure GenUI")
+			app.Frame()
+			return
 		}
 		if category != "" && category != "general" {
 			_ = app.Click(category)
 		}
+	}
+}
+
+func genuiSettingsScenes() []shellScene {
+	witness := []string{"Back to Plugins", "Backend", "Test & Refresh", "Advanced"}
+	return []shellScene{
+		{name: "settings_genui_default", width: 1440, height: 900, mode: "preview", space: "MetalWater", settings: "genui", witness: witness},
+		{name: "settings_genui_signin", width: 1440, height: 900, mode: "preview", space: "WoodFire", settings: "genui", witness: append(append([]string{}, witness...), "Sign in in Terminal")},
+		{name: "settings_genui_custom", width: 1440, height: 900, mode: "preview", space: "JiaWood", settings: "genui", witness: []string{"Back to Plugins", "Backend", "Agent command", "Arguments"}},
+		{name: "settings_genui_models_failed", width: 1440, height: 900, mode: "preview", space: "GengMetal", settings: "genui", witness: []string{"Back to Plugins", "Backend", "The agent did not answer."}},
+		{name: "settings_genui_narrow", width: 640, height: 720, mode: "preview", space: "MetalWater", settings: "genui", witness: []string{"Back to Plugins", "Backend"}},
 	}
 }
 
@@ -186,6 +203,36 @@ func wuxingScenes() []shellScene {
 		shellScene{name: "feynman_files_empty_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", research: sceneFilesEmpty},
 	)
 	return append(scenes, pass2Scenes()...)
+}
+
+func materialRolloutScenes() []shellScene {
+	var scenes []shellScene
+	for _, theme := range []struct {
+		space string
+		dark  bool
+	}{{"JiaWood", false}, {"MetalWater", true}} {
+		suffix := "_light"
+		if theme.dark {
+			suffix = "_dark"
+		}
+		for _, sc := range []shellScene{
+			{name: "material_main"},
+			{name: "material_command", act: func(app *ui.Tester) { app.Key(ui.Cmd, ui.KeyK) }},
+			{name: "material_confirm", dialog: "revert_confirm"},
+			{name: "material_general", feynman: true, act: openSettingsScene("general")},
+			{name: "material_editor", feynman: true, act: openSettingsScene("Editor")},
+			{name: "material_research", feynman: true, research: func(p *panel) {
+				sceneActionCommands(p)
+				p.state.draft = "Compare the notes on page materials."
+			}},
+		} {
+			sc.name += "_" + theme.space + suffix
+			sc.space, sc.dark, sc.mode = theme.space, theme.dark, "preview"
+			sc.width, sc.height = 1280, 820
+			scenes = append(scenes, sc)
+		}
+	}
+	return scenes
 }
 
 func pass2Scenes() []shellScene {

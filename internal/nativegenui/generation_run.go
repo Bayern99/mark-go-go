@@ -41,7 +41,7 @@ func (r generationRun) failed() bool {
 }
 
 func (r *generationRun) start(cancel context.CancelFunc) bool {
-	if r.phase == runActive {
+	if cancel == nil || r.phase == runActive {
 		return false
 	}
 	r.phase = runActive
@@ -60,6 +60,9 @@ func (r *generationRun) finish() bool {
 }
 
 func (r *generationRun) fail(failure *genui.GenerateFailure, backend string) bool {
+	if failure == nil {
+		return r.finish()
+	}
 	r.phase = runFailed
 	r.cancel = nil
 	r.failure = failure

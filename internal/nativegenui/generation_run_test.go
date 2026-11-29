@@ -19,6 +19,12 @@ func TestGenerationRunTransitions(t *testing.T) {
 		t.Fatalf("fail before start phase = %v, want failed", r.phase)
 	}
 	r.finish()
+	if r.start(nil) {
+		t.Fatal("start with a nil cancel succeeded")
+	}
+	if r.phase != runIdle || r.cancel != nil {
+		t.Fatalf("nil start changed state = %+v", r)
+	}
 	if !r.start(func() { cancelled++ }) {
 		t.Fatal("start from idle was refused")
 	}
@@ -56,6 +62,18 @@ func TestGenerationRunTransitions(t *testing.T) {
 	}
 	if !r.failed() || r.failure != failure {
 		t.Fatalf("late failure state = %+v", r)
+	}
+	if !r.fail(nil, "codex") {
+		t.Fatal("nil failure was refused")
+	}
+	if r.phase != runIdle || r.failure != nil || r.backend != "" || r.cancel != nil {
+		t.Fatalf("nil failure state = %+v, want a finish", r)
+	}
+	if !r.start(func() { cancelled++ }) {
+		t.Fatal("start after nil failure was refused")
+	}
+	if !r.fail(nil, "") || r.phase != runIdle {
+		t.Fatalf("nil failure while active state = %+v, want idle", r)
 	}
 }
 

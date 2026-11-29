@@ -257,7 +257,6 @@ func TestTabCloseStaysVisibleWithoutHoverCapability(t *testing.T) {
 	}
 	hoverApp, hidden := render(ui.Preferences{})
 	noHover, visible := render(ui.Preferences{NoHover: true})
-	// Compare the same close-button region on an otherwise identical frame.
 	if changed(pixels(hoverApp.Image(), hidden), pixels(noHover.Image(), visible)) == 0 {
 		t.Fatal("close button is still hidden on a device without hover")
 	}
@@ -292,7 +291,6 @@ func TestDocumentTabCapsuleLandsAtOnceForTheKeyboard(t *testing.T) {
 	if m.Workspace.ActiveID != "b" {
 		t.Fatal("Right did not activate the next tab")
 	}
-	// The close action's eased reveal is independent of the keyboard capsule.
 	app.Advance(time.Second)
 	first := pixels(app.Image(), tabs.Bounds)
 	app.Advance(time.Second)

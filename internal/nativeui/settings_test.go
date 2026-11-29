@@ -256,9 +256,6 @@ func TestSettingsResetAndNarrowNavigation(t *testing.T) {
 	}
 }
 
-// TestSettingsSearchDropsAHeadingWithNoMatchingRows keeps a page's link with
-// its rows: a keyword that names a page whose settings no longer match leaves
-// no heading over nothing, only the empty state.
 func TestSettingsSearchDropsAHeadingWithNoMatchingRows(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
@@ -289,7 +286,6 @@ func TestSettingsSearchDropsAHeadingWithNoMatchingRows(t *testing.T) {
 	if !app.HasText("No settings match “deck”") {
 		t.Fatal("search with no matching settings did not say so")
 	}
-	// A row that does match keeps its page's heading, above the row.
 	app.Key(0, ui.KeyEscape)
 	app.Frame()
 	app.Type("motion")
@@ -408,7 +404,6 @@ func TestSettingsRestoresTheResearchPanel(t *testing.T) {
 			if probe.name == "drawer" {
 				app.Key(ui.Cmd|ui.Alt, ui.Key0)
 			} else {
-				// Drag the splitter between the document and research, leaving sidebar width intact.
 				for _, info := range app.AccessAll() {
 					if info.Role == ui.RoleSplitter && info.Bounds.X > 720 {
 						x, y := info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2

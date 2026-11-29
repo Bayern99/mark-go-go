@@ -33,7 +33,6 @@ func TestSetPreferenceRollsBackFailedWriteAndAllowsRetry(t *testing.T) {
 	if w.failure == "" {
 		t.Fatal("failed preference write did not surface an error")
 	}
-	// Retrying the same value must not take the unchanged-value fast path.
 	w.setPreference("key", "new")
 	if got := w.preferences.values["key"]; got != "old" || w.failure == "" {
 		t.Fatalf("same-value retry left value %q and failure %q", got, w.failure)

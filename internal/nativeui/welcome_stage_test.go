@@ -211,8 +211,6 @@ func TestWelcomePlateReleasesPixelsOnlyAfterPaintAndAcrossReload(t *testing.T) {
 		}
 	}, 736, 576)
 
-	// Tester.Frame runs the first frame, paints it (recording platePainted),
-	// and then settles the After(0) post-paint frame (setting plateReleased).
 	app.Frame()
 	if releasedBeforePaint {
 		t.Fatal("plate pixels were released before the bitmap was painted")
@@ -221,15 +219,11 @@ func TestWelcomePlateReleasesPixelsOnlyAfterPaintAndAcrossReload(t *testing.T) {
 		t.Fatalf("after initial paint: painted=%p released=%p, want %p", shell.platePainted, shell.plateReleased, first)
 	}
 
-	// If the same key is released and re-decoded into a new Bitmap pointer,
-	// tracking by pointer identity releases the reloaded bitmap after its paint.
 	store.ReleaseWindow(windowID)
 	second, ok := store.Full(windowID, portrait.DefaultSpace, false)
 	if !ok || second == nil || second == first {
 		t.Fatalf("reloaded bitmap = %p (first %p), want a distinct bitmap", second, first)
 	}
-	// Frame 1 paints the reloaded bitmap without releasing before paint; the
-	// follow-up frame releases CPU pixels for the reloaded pointer.
 	app.Frame()
 	if releasedBeforePaint {
 		t.Fatal("reloaded plate pixels were released before paint")
@@ -307,14 +301,11 @@ func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
 		t.Fatal("5th window rendered a plate while 4 other windows were pinned")
 	}
 
-	// Releasing one pinned window frees capacity; the 5th window retries
-	// cleanly on its next frame rather than staying stuck in plateFailed.
 	store.ReleaseWindow("w1")
 	app.Frame()
 	if shell.plate.phase == plateSlotsBusy || shell.plate.phase == plateFailed {
 		t.Fatalf("5th window after w1 release: phase=%v", shell.plate.phase)
 	}
-	// Wait for the background prefetch to finish, then draw the ready plate.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, ok := store.CachedFull("w5", portrait.DefaultSpace, false); ok {

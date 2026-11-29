@@ -185,8 +185,6 @@ func spaceCommandTitles(polarity portrait.SpacePolarity) []string {
 	return titles
 }
 
-// recentSwatchColor samples the welcome row's leading colour mark. The row
-// pads 10pt and the mark is portrait.Shell.Swatch square, centred on the row.
 func recentSwatchColor(t *testing.T, app *ui.Tester, name string) [3]int {
 	t.Helper()
 	b := mustAccess(t, app, ui.RoleButton, name).Bounds
@@ -214,8 +212,6 @@ func meanColor(img *image.RGBA, x0, y0, size int) [3]int {
 }
 
 func swatchMidpoint(space portrait.Space) [3]int {
-	// The mark gradients from Mark mixed 28% toward paper to Mark, so the
-	// interior average is the halfway mix.
 	mid := space.Light.Mark.Mix(space.Light.Paper, 0.14)
 	return [3]int{int(mid.R), int(mid.G), int(mid.B)}
 }

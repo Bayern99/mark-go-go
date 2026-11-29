@@ -12,9 +12,6 @@ import (
 
 const sampleRowTitle = "Quiet Software Notes.md"
 
-// inkArea is the pixels of one band of the image that are not the paper
-// behind them: an icon's column is skipped, so a title's own ink is what the
-// measurement sees.
 func inkArea(img *image.RGBA, area image.Rectangle, paper ui.Color) (width, height, count int) {
 	minX, minY, maxX, maxY := area.Max.X, area.Max.Y, area.Min.X-1, area.Min.Y-1
 	for y := area.Min.Y; y < area.Max.Y; y++ {
@@ -34,8 +31,6 @@ func inkArea(img *image.RGBA, area image.Rectangle, paper ui.Color) (width, heig
 	return maxX - minX + 1, maxY - minY + 1, count
 }
 
-// paperBands renders a test image at twice the scale, so a pixel measurement
-// sees the glyphs' own shapes.
 func paperBands(height int, build func(c *ui.Context)) (*ui.Tester, *image.RGBA) {
 	app := ui.NewTester(build, 400, height)
 	app.SetScale(2)
@@ -44,17 +39,10 @@ func paperBands(height int, build func(c *ui.Context)) (*ui.Tester, *image.RGBA)
 	return app, app.Image()
 }
 
-// TestFileRowTitlesAreMetaSized checks the sidebar's step: the file tree and
-// the outline carry their names at 12pt Meta, so they sit under the open tabs'
-// 13pt UI and the workspace name's 14pt, in a row that stays 28pt tall.
 func TestFileRowTitlesAreMetaSized(t *testing.T) {
-	// Where the title starts: the row's 8pt padding, the 14pt icon and the
-	// 7pt gap between them.
 	const titleLeft = 30
 
 	app, img := paperBands(84, func(c *ui.Context) {
-		// The same name at the two steps above the file tree, in bands the
-		// row heights match so the measurements line up.
 		textBand := func(style portrait.TypeStyle) {
 			ui.Row(c).Height(portrait.Sizes.Regular).Padding(0, 0, 0, titleLeft).AlignItems(ui.Center).Children(func() {
 				style.Apply(ui.Text(c, sampleRowTitle)).TextColor(portrait.Colors.Ink)
@@ -80,7 +68,6 @@ func TestFileRowTitlesAreMetaSized(t *testing.T) {
 	if rowHeight >= uiHeight {
 		t.Fatalf("file row title ink is %dpx tall, want it under the UI step's %dpx", rowHeight, uiHeight)
 	}
-	// The row itself stays airy: 28pt for a 12pt name.
 	info, ok := app.AccessByRole(ui.RoleTreeItem, sampleRowTitle)
 	if !ok {
 		t.Fatalf("the file row is not in the tree")
@@ -90,9 +77,6 @@ func TestFileRowTitlesAreMetaSized(t *testing.T) {
 	}
 }
 
-// TestSelectedFileRowIsHeavier checks the gentle selection: the active file's
-// name is drawn at 500 over the 400 of the rows around it, without a bolder
-// ink than theirs.
 func TestSelectedFileRowIsHeavier(t *testing.T) {
 	_, img := paperBands(80, func(c *ui.Context) {
 		ui.Column(c).Fill().Background(portrait.Colors.Paper).Children(func() {
@@ -160,8 +144,6 @@ func absU32(a, b uint32) uint32 {
 	return b - a
 }
 
-// TestOnlyTheSelectedTabIsHeavier keeps the tab strip's weight to its one
-// selected tab: the weight is set inside the selection check, never outside it.
 func TestOnlyTheSelectedTabIsHeavier(t *testing.T) {
 	src, err := os.ReadFile("tabs.go")
 	if err != nil {
@@ -179,9 +161,6 @@ func TestOnlyTheSelectedTabIsHeavier(t *testing.T) {
 	}
 }
 
-// TestScrollEdgeMaskOnlyFadesWhatScrollsUnderIt keeps the fade off the rows at
-// rest: the top fades only once the list scrolled past its first row, and the
-// bottom only while rows wait below.
 func TestScrollEdgeMaskOnlyFadesWhatItMust(t *testing.T) {
 	stops := func(scroll *ui.ScrollState) []float32 {
 		mask := scrollEdgeMask(180, scroll)
@@ -208,10 +187,6 @@ func TestScrollEdgeMaskOnlyFadesWhatItMust(t *testing.T) {
 	}
 }
 
-// TestMarkdownExtensionIsMutedWithoutBreakingTruncation draws file names with
-// their extension in the secondary ink, and keeps a long name on the row's one
-// line: the extension is a span of the same paragraph, so the ellipsis still
-// cuts the whole name.
 func TestMarkdownExtensionIsMutedWithoutBreakingTruncation(t *testing.T) {
 	paper := portrait.Colors.Paper
 	_, short := paperBands(40, func(c *ui.Context) {

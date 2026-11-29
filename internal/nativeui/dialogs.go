@@ -33,8 +33,6 @@ func isCloseDialog(d *windowDialog) bool {
 	return d != nil && strings.HasPrefix(d.kind, "close")
 }
 
-// setClosing protects documents whose edits must not reach the model while a
-// close is being resolved, and releases them once it is over.
 func (w *Window) setClosing(ids []string, closing bool) {
 	if w.closing == nil {
 		w.closing = map[string]bool{}
@@ -48,10 +46,6 @@ func (w *Window) setClosing(ids []string, closing bool) {
 	}
 }
 
-// cancelDialog closes the dialog that is up. Only the close dialog owns
-// closing flags, so a rename or move prompt never strands another dialog's
-// documents: those flags outlive every replacement and are released by the
-// close flow itself.
 func (w *Window) cancelDialog() {
 	if w.dialog == nil {
 		return
@@ -63,10 +57,6 @@ func (w *Window) cancelDialog() {
 	w.showNextDialog()
 }
 
-// showDialog replaces the dialog that is up. A close decision owns its
-// documents until it resolves, so a later alert waits its turn instead of
-// replacing the sheet and stranding the flags; every other request waits too,
-// as a sheet blocks its window's commands.
 func (w *Window) showDialog(d *windowDialog, keyboard bool) {
 	d.keys = portrait.KeyTrigger{}
 	if keyboard {
@@ -81,7 +71,6 @@ func (w *Window) showDialog(d *windowDialog, keyboard bool) {
 	w.dialog = d
 }
 
-// showNextDialog presents the first queued alert once the sheet is gone.
 func (w *Window) showNextDialog() {
 	for w.dialog == nil && len(w.alerts) > 0 {
 		d := w.alerts[0]
@@ -117,9 +106,6 @@ func first(values []string) string {
 	return values[0]
 }
 
-// requestClose preflights every document the close targets. Documents that
-// autosave in place are written first and never asked about; only untitled,
-// read-only, conflicted, deleted or failed documents reach the sheet.
 func (w *Window) requestClose(kind, root string, ids []string, keyboard bool) {
 	if isCloseDialog(w.dialog) {
 		return
@@ -152,8 +138,6 @@ func (w *Window) requestClose(kind, root string, ids []string, keyboard bool) {
 	go w.commitClose(d, workspace.CloseSelection{Silent: infoIDs(plan.Silent)}, keyboard)
 }
 
-// closeTargets resolves the documents a close covers from the workspace
-// service, so a restored tab the window never activated is still asked about.
 func (w *Window) closeTargets(kind, root string, ids []string) []string {
 	if kind == "closeDocument" {
 		return ids
@@ -183,10 +167,6 @@ func (w *Window) performClose(d *windowDialog) {
 	w.runDialogAction(d, func() error { _, err := w.closeDocumentTargets(d); return err }, portrait.ToastSpec{})
 }
 
-// resolveClose answers the sheet. Every fallible save runs before anything is
-// discarded, and the close itself only runs once all of them succeeded. The
-// sheet stays up, showing progress, so the documents it protects cannot take
-// an edit the close would then drop.
 func (w *Window) resolveClose(d *windowDialog, save, keyboard bool) {
 	d.busy, d.open = true, true
 	w.dialog = d
@@ -235,8 +215,6 @@ func (w *Window) commitClose(d *windowDialog, sel workspace.CloseSelection, keyb
 	})
 }
 
-// promoteClose sends a document whose save failed back to a Portrait sheet
-// instead of a raw error string.
 func (w *Window) promoteClose(unsaved []workspace.DocumentInfo, keyboard bool) {
 	if len(unsaved) == 1 {
 		doc := unsaved[0]
@@ -266,8 +244,6 @@ func (w *Window) promoteClose(unsaved []workspace.DocumentInfo, keyboard bool) {
 	w.showAlert("Could not save "+strings.Join(names, ", "), body, keyboard)
 }
 
-// closeDocumentTargets runs the close itself, now that every edit is either
-// written or explicitly discarded.
 func (w *Window) closeDocumentTargets(d *windowDialog) (workspace.CloseResult, error) {
 	switch d.kind {
 	case "closeDocument":
@@ -337,9 +313,6 @@ func (w *Window) runOnDraw() {
 	}
 }
 
-// actionDialog runs an action and routes its failure to the sheet that can
-// resolve it: a conflict or read-only document gets its Portrait decision,
-// and anything else an in-window alert instead of a native dialog.
 func (w *Window) actionDialog(title string, keyboard bool, run func() error, success portrait.ToastSpec) {
 	err := run()
 	w.applyOnDraw(func() {
@@ -368,8 +341,6 @@ func (w *Window) actionDialog(title string, keyboard bool, run func() error, suc
 	})
 }
 
-// saveConflict is the inline conflict alert's Save Anyway: the user chose to
-// keep their version, so it writes without asking again.
 func (w *Window) saveConflict(id string, keyboard bool) {
 	go w.actionDialog("Could not save the document", keyboard, func() error { return w.host.SaveAnyway(w.ctx, id) }, portrait.ToastSpec{ID: "save:" + id, Tone: portrait.Tones.Success, Title: "Saved"})
 }
@@ -410,8 +381,6 @@ func (w *Window) openMove(id string, keyboard bool) {
 	w.showDialog(&windowDialog{kind: "move", id: id, open: true, title: "Move “" + doc.Name + "”", body: "Choose a folder in this workspace, or choose another folder.", folders: w.moveFolders()}, keyboard)
 }
 
-// moveFolders lists every folder of the workspace, so a move can reach one the
-// sidebar has collapsed. A scene supplies the list with the rest of its data.
 func (w *Window) moveFolders() []workspace.NavEntry {
 	if w.host == nil {
 		return w.sceneFolders
@@ -420,14 +389,11 @@ func (w *Window) moveFolders() []workspace.NavEntry {
 	return folders
 }
 
-// moveCurrent reports whether directory already holds the document.
 func (w *Window) moveCurrent(d *windowDialog, directory string) bool {
 	doc := w.documentInfo(d.id)
 	return directory != "" && filepath.Clean(directory) == filepath.Clean(filepath.Dir(doc.Path))
 }
 
-// chooseMove commits a chosen destination. A taken name asks first and is
-// only replaced once the user agrees.
 func (w *Window) chooseMove(d *windowDialog, directory string, keyboard bool) {
 	if directory == "" || isCloseDialog(w.dialog) {
 		return
@@ -456,7 +422,6 @@ func moveSameFile(target, path string) bool {
 	return filepath.Clean(target) == filepath.Clean(path)
 }
 
-// ShowAlert presents errors in the Calm Portrait window rather than NSAlert.
 func (w *Window) ShowAlert(title, body string) {
 	w.showAlert(title, body, false)
 }
@@ -478,7 +443,6 @@ func (w *Window) ShowAlertAsync(title, body string, keyboard bool) {
 	w.applyOnDraw(func() { w.showAlert(title, body, keyboard) })
 }
 
-// OpenFiles and OpenRecentDocument keep Open errors inside the Portrait UI.
 func (w *Window) OpenFiles(keyboard bool) {
 	go func() {
 		if err := w.host.OpenFiles(w.ctx); err != nil && !errors.Is(err, mygo.ErrCanceled) {
@@ -504,8 +468,6 @@ func (w *Window) drawDialog(c *ui.Context) {
 	switch d.kind {
 	case "closeDocument", "closeWorkspace", "closeRoot":
 		if d.busy {
-			// The saves are running. Escape cannot dismiss this one: the
-			// documents stay protected until the close resolves.
 			open := true
 			progress := portrait.DialogShell(c, "close progress", &open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: keyboard}, func() {
 				portrait.Type.Title.Apply(ui.Text(c, d.title)).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
@@ -603,9 +565,6 @@ func (w *Window) drawDialog(c *ui.Context) {
 	}
 }
 
-// drawMove is the Portrait folder picker: every folder of the workspace, with
-// the document's own folder checked at the trailing edge and one primary Move
-// action. It paints with the sheet every other modal uses.
 func (w *Window) drawMove(c *ui.Context, d *windowDialog, keyboard bool) {
 	current := filepath.Dir(w.documentInfo(d.id).Path)
 	panel := portrait.DialogShell(c, "move document", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Glass: true, Keyboard: keyboard}, func() {
@@ -643,8 +602,6 @@ func (w *Window) drawMove(c *ui.Context, d *windowDialog, keyboard bool) {
 			})
 		})
 		ui.Row(c).AlignItems(ui.Center).Gap(portrait.Form.DialogGap).Children(func() {
-			// Choosing another folder sits at the leading edge, as Decision's
-			// discard action does; Cancel and Move stay together on the right.
 			if portrait.SecondaryButton(c, "Choose another folder…", "Choose another folder").Clicked() {
 				keyboard := c.KeyboardInput()
 				go func() {

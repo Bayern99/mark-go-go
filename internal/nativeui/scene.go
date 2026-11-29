@@ -9,10 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// SceneWindow builds a Window around recorded workspace state, for the scene
-// exports and the contract tests that must draw the interface a real window
-// draws. It has no host and no native window: every dialog it shows comes from
-// the same drawDialog a running window uses.
 func SceneWindow(snapshot workspace.WorkspaceSnapshot, navigation workspace.NavSnapshot, folders []workspace.NavEntry, source string, space portrait.Space, dark bool) *Window {
 	if space.Name == "" {
 		space = portrait.DefaultSpace
@@ -32,7 +28,6 @@ func SceneWindow(snapshot workspace.WorkspaceSnapshot, navigation workspace.NavS
 	return w
 }
 
-// sceneInfo is the first document of the recorded workspace.
 func (w *Window) sceneInfo() workspace.DocumentInfo {
 	if w.snapshot.ActiveID != "" {
 		return w.documentInfo(w.snapshot.ActiveID)
@@ -43,8 +38,6 @@ func (w *Window) sceneInfo() workspace.DocumentInfo {
 	return workspace.DocumentInfo{ID: "untitled", Name: "Untitled"}
 }
 
-// SceneDialog opens one production dialog by the name the acceptance scenes
-// use. It returns false for a name this window does not know.
 func (w *Window) SceneDialog(kind string) bool {
 	doc := w.sceneInfo()
 	w.dialog = nil
@@ -76,9 +69,6 @@ func (w *Window) SceneDialog(kind string) bool {
 	return w.dialog != nil
 }
 
-// DrawDialog renders the open dialog inside the Space's theme, so its fields,
-// titles and Backdrop take the tokens the shell paints with rather than the
-// system appearance's.
 func (w *Window) DrawDialog(c *ui.Context) {
 	w.runOnDraw()
 	if w.dialog == nil {
@@ -88,5 +78,4 @@ func (w *Window) DrawDialog(c *ui.Context) {
 	themed(c, &t).Absolute().Size(0, 0).Children(func() { w.drawDialog(c) })
 }
 
-// DialogOpen reports whether a dialog is up, for a test or a scene.
 func (w *Window) DialogOpen() bool { return w.dialog != nil }

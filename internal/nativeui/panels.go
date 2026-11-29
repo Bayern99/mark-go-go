@@ -71,8 +71,6 @@ func (w *Window) SetMode(mode string) {
 	}
 }
 
-// ToggleMode switches between reading and Markdown without exposing the
-// editor's Command-/ comment shortcut on the window's view command.
 func (w *Window) ToggleMode() {
 	mode := "preview"
 	if w.viewMode(w.Active()) != "markdown" {
@@ -81,9 +79,6 @@ func (w *Window) ToggleMode() {
 	w.SetMode(mode)
 }
 
-// pluginsShippedOn are the plugins a reader keeps until they turn them off.
-// GenUI ships on so a reader who already saved views keeps them after the
-// plugin switch arrives.
 var pluginsShippedOn = map[string]bool{"genui": true}
 
 func (w *Window) PluginEnabled(name string) bool {
@@ -101,8 +96,6 @@ func pluginEnabled(name, flag string) bool {
 	return flag == "on"
 }
 
-// fallbackMode keeps GenUI out of reach while its plugin is off: a saved or
-// restored GenUI mode reads as Preview instead.
 func fallbackMode(mode string, genui bool) string {
 	if mode == "genui" && !genui {
 		return "preview"
@@ -114,8 +107,6 @@ func (w *Window) viewMode(doc workspace.DocumentInfo) string {
 	return fallbackMode(doc.ViewMode, w.PluginEnabled("genui"))
 }
 
-// syncEditorMode moves the active document's editor to the view it shows when
-// GenUI is turned off, so typing and undo work before another refresh.
 func (w *Window) syncEditorMode() {
 	doc := w.Active()
 	if doc.ID == "" {
@@ -130,8 +121,6 @@ func (w *Window) syncEditorMode() {
 	}
 }
 
-// pluginSetting is one row of Settings / Plugins. The switch writes the
-// plugin preference; Configure opens the plugin's own settings page.
 type pluginSetting struct {
 	name, title, description, keyword, configure string
 	on                                           bool

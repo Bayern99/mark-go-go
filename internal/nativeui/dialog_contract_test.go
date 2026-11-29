@@ -19,8 +19,6 @@ func TestPortraitDialogAndMenuSourceContract(t *testing.T) {
 	if src := read("window.go"); !strings.Contains(src, "c.SetMenuPresentation(ui.PopoverMenus)") {
 		t.Fatal("Window.View must opt every text/editor menu into in-window popover menus")
 	}
-	// Save, Close, Rename and MoveTo with an empty argument each open a native
-	// alert, panel or confirmation; the Portrait surfaces own those decisions.
 	forbidden := []string{"mygo.Dialog.Message", "doc.Save()", "doc.Close()", `doc.Rename("")`, `doc.MoveTo("")`}
 	err := filepath.Walk("..", func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -39,13 +37,10 @@ func TestPortraitDialogAndMenuSourceContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// documenthost.go is the one audited boundary for conflict-checked Save;
-	// its Save method returns Portrait-decision sentinels before native prompts.
 	host := read("../workspace/documenthost.go")
 	if !strings.Contains(host, "return ErrSaveConflict") || !strings.Contains(host, "return ErrSaveReadOnly") {
 		t.Fatal("interactive Save must be pre-empted by Portrait conflict/read-only decisions")
 	}
-	// A move must displace a taken destination, never delete it up front.
 	moves := read("../workspace/document_decisions.go")
 	if strings.Contains(moves, "os.Remove(target)") {
 		t.Fatal("a move must never remove its destination before the move committed")
@@ -60,8 +55,6 @@ func TestCloseDialogOwnsItsDocumentsUntilItResolves(t *testing.T) {
 	w.setClosing([]string{"a", "b"}, true)
 	w.dialog = &windowDialog{kind: "closeWorkspace", ids: []string{"a", "b"}, open: true}
 
-	// A quit failure alert arrives while the sheet is up: it waits instead of
-	// replacing the sheet and stranding the closing flags.
 	w.ShowAlert("Could not quit", "The document is still open.")
 	if w.dialog == nil || w.dialog.kind != "closeWorkspace" {
 		t.Fatalf("the alert replaced the close sheet: %+v", w.dialog)
@@ -73,8 +66,6 @@ func TestCloseDialogOwnsItsDocumentsUntilItResolves(t *testing.T) {
 		t.Fatal("the queued alert dropped the close's closing flags")
 	}
 
-	// Every other request waits for the sheet as well, as a modal window
-	// blocks its menu commands.
 	w.openRename("a", false)
 	if w.dialog.kind != "closeWorkspace" {
 		t.Fatalf("a rename replaced the close sheet: %+v", w.dialog)

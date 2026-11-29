@@ -1,6 +1,3 @@
-// Package plates lazily loads the threshold photography for Wu Xing Spaces.
-// Images remain external resources; the package caches decoded bitmaps under
-// fixed thumbnail and full-size budgets.
 package plates
 
 import (
@@ -19,7 +16,6 @@ const (
 	processFullLimit = 4
 )
 
-// Key identifies one appearance of a Space's photographic plate.
 type Key struct {
 	Base string
 	Dark bool
@@ -41,22 +37,16 @@ type fullEntry struct {
 	pinned bool
 }
 
-// Store is a lazy plate loader. Its methods are safe for concurrent use.
-// UI bitmap drawing, CachedFull, TryPrefetch, SetWindowActive,
-// ReleaseDisplayed and ReleaseWindow remain main-thread operations.
 type Store struct {
 	fsys   fs.FS
 	decode func([]byte) (*ui.Bitmap, error)
 
-	// Per-window notify mutexes serialize a window's completion and slot-free
-	// callbacks against its own CachedFull hits and ReleaseWindow calls.
-	// Lock order is always at most one window notifyMu -> s.mu.
 	mu          sync.Mutex
 	notifyLocks map[string]*sync.Mutex
 	thumbs      map[Key]*list.Element
-	thumbLRU    list.List // front is most recently used
+	thumbLRU    list.List
 	fulls       map[fullKey]*list.Element
-	fullLRU     list.List // front is most recently used
+	fullLRU     list.List
 	windows     map[string]map[Key]*list.Element
 	reserved    int
 	winReserved map[string]int
@@ -68,8 +58,6 @@ type Store struct {
 	loading    sync.WaitGroup
 }
 
-// New creates a Store rooted at fsys. Test filesystems can inject missing or
-// damaged assets without touching the production resource directory.
 func New(fsys fs.FS) *Store {
 	return &Store{
 		fsys:        fsys,
@@ -84,8 +72,6 @@ func New(fsys fs.FS) *Store {
 	}
 }
 
-// NewFromResources creates a Store for the application's resources/plates
-// directory. The directory is not scanned until an image is requested.
 func NewFromResources(dir string) *Store {
 	return New(os.DirFS(dir))
 }
@@ -104,8 +90,6 @@ func (s *Store) windowNotifyMu(windowID string) *sync.Mutex {
 	return lock
 }
 
-// Thumb returns only the pre-generated 640x360 thumbnail. It never reads or
-// decodes the corresponding full-size plate. The LRU holds at most 16 images.
 func (s *Store) Thumb(space portrait.Space, dark bool) (*ui.Bitmap, bool) {
 	key := keyFor(space, dark)
 	if key.Base == "" {
@@ -129,7 +113,6 @@ func (s *Store) Thumb(space portrait.Space, dark bool) (*ui.Bitmap, bool) {
 	var evicted []*ui.Bitmap
 	s.mu.Lock()
 	if element := s.thumbs[key]; element != nil {
-		// Another loader won the race; retain the already published bitmap.
 		s.thumbLRU.MoveToFront(element)
 		published := element.Value.(*thumbEntry).bitmap
 		s.mu.Unlock()
@@ -147,10 +130,6 @@ func (s *Store) Thumb(space portrait.Space, dark bool) (*ui.Bitmap, bool) {
 	return bitmap, true
 }
 
-// CachedFull returns an already decoded full-size plate without touching the
-// filesystem or starting a decode. On a hit it atomically pins the entry so no
-// background work can evict it before SetWindowActive runs, and supersedes any
-// in-flight Prefetch or slot-waiter for windowID before returning.
 func (s *Store) CachedFull(windowID string, space portrait.Space, dark bool) (*ui.Bitmap, bool) {
 	key := keyFor(space, dark)
 	wm := s.windowNotifyMu(windowID)
@@ -173,10 +152,6 @@ func (s *Store) CachedFull(windowID string, space portrait.Space, dark bool) (*u
 	return bitmap, true
 }
 
-// SetWindowActive pins the full-size cache entries currently displayed or
-// cross-fading in windowID so other windows cannot evict them while they are
-// painting. Unpinning an entry wakes windows waiting for process capacity.
-// Call it on the main thread.
 func (s *Store) SetWindowActive(windowID string, keys ...Key) {
 	active := make(map[Key]bool, len(keys))
 	for _, key := range keys {
@@ -203,10 +178,6 @@ func (s *Store) SetWindowActive(windowID string, keys ...Key) {
 	}
 }
 
-// Full synchronously loads and caches a full-size plate for windowID. Since
-// decoding is synchronous, interface code should normally use Prefetch or
-// TryPrefetch. Each window retains at most two plates and the process retains
-// at most four, including any in-flight decodes.
 func (s *Store) Full(windowID string, space portrait.Space, dark bool) (*ui.Bitmap, bool) {
 	key := keyFor(space, dark)
 	wm := s.windowNotifyMu(windowID)
@@ -253,12 +224,6 @@ func (s *Store) Full(windowID string, space portrait.Space, dark bool) (*ui.Bitm
 	return published, true
 }
 
-// Prefetch asynchronously loads a full-size plate. Requests in one window are
-// generations: only the newest request invokes done, so a slow old load cannot
-// overwrite a newer target. If all process or window slots are pinned, done is
-// invoked with (nil, false). done must be non-blocking and hand UI work off to
-// the main thread without calling CachedFull or ReleaseWindow for the same
-// window synchronously.
 func (s *Store) Prefetch(windowID string, space portrait.Space, dark bool, done func(*ui.Bitmap, bool)) uint64 {
 	generation, busy := s.TryPrefetch(windowID, space, dark, done, nil)
 	if busy && done != nil {
@@ -279,10 +244,6 @@ func (s *Store) Prefetch(windowID string, space portrait.Space, dark bool, done 
 	return generation
 }
 
-// TryPrefetch reserves a full-size slot on the main thread (evicting and
-// releasing unused bitmaps synchronously before decoding begins) and starts a
-// background decode. When all slots are pinned, busy is true, no decode starts,
-// and onSlotFree is invoked once a slot is unpinned or released.
 func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, done func(*ui.Bitmap, bool), onSlotFree func()) (uint64, bool) {
 	key := keyFor(space, dark)
 	id := fullKey{windowID: windowID, key: key}
@@ -324,8 +285,6 @@ func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, do
 	s.mu.Unlock()
 	wm.Unlock()
 
-	// Evicted unused bitmaps release CPU pixels on the caller's (main) thread
-	// before the background decode begins, keeping live full bitmaps <= 4.
 	releaseBitmaps(evicted)
 
 	s.loading.Add(1)
@@ -357,16 +316,11 @@ func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, do
 			done(published, true)
 		}
 		wm.Unlock()
-		// A newly committed entry starts unpinned until displayed, so wake any
-		// waiting window that was blocked only by this in-flight reservation.
 		s.wakeWaiters()
 	}()
 	return generation, false
 }
 
-// ReleaseDisplayed drops the CPU pixels after the bitmap's first rendered
-// frame. DecodeBitmap retains the JPEG bytes so MyGo can restore those pixels
-// if a renderer needs them later. The cached bitmap slot remains counted.
 func (s *Store) ReleaseDisplayed(windowID string, key Key) {
 	s.mu.Lock()
 	var bitmap *ui.Bitmap
@@ -379,9 +333,6 @@ func (s *Store) ReleaseDisplayed(windowID string, key Key) {
 	}
 }
 
-// ReleaseWindow invalidates pending callbacks and releases every full-size
-// cache reference belonging to windowID. Call it on the main thread when
-// leaving the welcome stage or closing a window, and drop caller references.
 func (s *Store) ReleaseWindow(windowID string) {
 	var evicted []*ui.Bitmap
 	wm := s.windowNotifyMu(windowID)
@@ -403,28 +354,24 @@ func (s *Store) ReleaseWindow(windowID string) {
 	}
 }
 
-// ThumbCount reports the number of cached decoded thumbnail slots.
 func (s *Store) ThumbCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.thumbs)
 }
 
-// FullCount reports the number of cached decoded full-size slots process-wide.
 func (s *Store) FullCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.fulls)
 }
 
-// ReservedFullCount reports in-flight full-size decode reservations.
 func (s *Store) ReservedFullCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.reserved
 }
 
-// WindowFullCount reports the number of full-size slots held for one window.
 func (s *Store) WindowFullCount(windowID string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -437,17 +384,13 @@ func keyFor(space portrait.Space, dark bool) Key {
 
 func (s *Store) beginRequestLocked(windowID string) uint64 {
 	s.generation++
-	if s.generation == 0 { // preserve stale-request rejection on wraparound
+	if s.generation == 0 {
 		s.generation++
 	}
 	s.latest[windowID] = s.generation
 	return s.generation
 }
 
-// reserveSlotLocked atomically secures one full-size slot for windowID by
-// collecting enough unpinned LRU victims first so len(fulls)+reserved never
-// exceeds processFullLimit and len(windows[windowID])+winReserved[windowID]
-// never exceeds windowFullLimit.
 func (s *Store) reserveSlotLocked(windowID string) ([]*ui.Bitmap, bool) {
 	needWin := len(s.windows[windowID]) + s.winReserved[windowID] + 1 - windowFullLimit
 	if needWin < 0 {
@@ -521,10 +464,6 @@ func (s *Store) commitReservedLocked(id fullKey, bitmap *ui.Bitmap) *ui.Bitmap {
 	return bitmap
 }
 
-// wakeWaiters drains waiting windows one at a time so concurrent wakeups never
-// hold two windows' notify mutexes simultaneously (preventing AB-BA deadlocks
-// if callbacks release other windows), while still serializing each window's
-// callback against its own ReleaseWindow and CachedFull calls.
 func (s *Store) wakeWaiters() {
 	s.mu.Lock()
 	if len(s.waiters) == 0 {

@@ -134,8 +134,6 @@ func TestAppearanceGalleryWrapsAndSelectsInNarrowWindows(t *testing.T) {
 				}
 				app.Frame()
 				chosen := mustAccess(t, app, ui.RoleButton, "Space: "+space.Label)
-				// SpaceCard is a button. AccessSelected is the pressed
-				// state, which the accessibility tree reports as Checked.
 				if !chosen.Checked {
 					t.Fatalf("%s AccessSelected = false after click", space.Name)
 				}

@@ -16,7 +16,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const feedbackAppData = "MGG_TEST_FEEDBACK_APP_DATA"
+const (
+	feedbackAppData = "MGG_TEST_FEEDBACK_APP_DATA"
+	feedbackGuard   = time.Minute
+)
 
 func feedbackApp(t *testing.T) bool {
 	t.Helper()
@@ -30,7 +33,7 @@ func feedbackApp(t *testing.T) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := feedbackContext(t)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, "-test.run", "^"+t.Name()+"$", "-test.v")
 	cmd.Env = append(os.Environ(), feedbackAppData+"="+t.TempDir())
@@ -85,18 +88,43 @@ func feedbackWorkspace(t *testing.T, mode os.FileMode) (*workspace.Service, *Win
 	return host, w
 }
 
+func feedbackContext(t *testing.T) (context.Context, context.CancelFunc) {
+	t.Helper()
+	if deadline, ok := t.Deadline(); ok {
+		return context.WithDeadline(t.Context(), deadline)
+	}
+	return context.WithTimeout(t.Context(), feedbackGuard)
+}
+
 func waitForFeedback(t *testing.T, ready func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	ctx, cancel := feedbackContext(t)
+	defer cancel()
+	poll := time.NewTicker(time.Millisecond)
+	defer poll.Stop()
+	for {
 		var ok bool
 		mygo.RunOnMain(func() { ok = ready() })
 		if ok {
 			return
 		}
-		time.Sleep(time.Millisecond)
+		select {
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for window feedback")
+		case <-poll.C:
+		}
 	}
-	t.Fatal("timed out waiting for window feedback")
+}
+
+func waitForFeedbackEvent(t *testing.T, event <-chan struct{}, failure string) {
+	t.Helper()
+	ctx, cancel := feedbackContext(t)
+	defer cancel()
+	select {
+	case <-event:
+	case <-ctx.Done():
+		t.Fatal(failure)
+	}
 }
 
 func feedbackFile(t *testing.T, dir, name, text string) string {

@@ -422,9 +422,43 @@ func TestUpwardPopoverPointerDismissalDoesNotStealFocus(t *testing.T) {
 	}
 }
 
+func TestLocalRunDisablesGenerationActions(t *testing.T) {
+	p, v, d := polishPanel()
+	v.reading.surface = &Surface{
+		Sources: map[string]Reference{"overview": {Heading: "Overview", Hash: "stale"}},
+		Nodes:   map[string]Node{"card": {ID: "card", ComponentID: "card", Sources: []string{"overview"}}},
+	}
+	v.index("# Overview\n\nAn overview.\n")
+	v.snapshot.CanUndo = true
+	if !v.run.start(func() {}) {
+		t.Fatal("local run did not start")
+	}
+	d.Generating = false
+	busy := v.busy(d)
+	if !busy {
+		t.Fatal("a local active run is not busy")
+	}
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			p.drawSources(c, v, d, v.reading.surface.Nodes["card"], busy)
+			p.drawOptions(c, v, d, busy)
+		})
+	}, 640, 600)
+	app.Frame()
+	if update, ok := app.Access("Update card"); !ok || !update.Disabled {
+		t.Fatalf("Update card access = %+v present %v, want disabled", update, ok)
+	}
+	if regenerate, ok := app.Access("Regenerate changed (1)"); !ok || !regenerate.Disabled {
+		t.Fatalf("Regenerate access = %+v present %v, want disabled", regenerate, ok)
+	}
+	if restore, ok := app.Access("Restore previous view"); !ok || !restore.Disabled {
+		t.Fatalf("Restore access = %+v present %v, want disabled", restore, ok)
+	}
+}
+
 func TestGenerationStartHandsComposerFocusToCancel(t *testing.T) {
 	p, v, d := polishPanel()
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, v.busy(d)) }, polishSize, 480)
 	app.Frame()
 	clickField(t, app, "Generation request")
 

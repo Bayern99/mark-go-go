@@ -193,7 +193,7 @@ func (p *panel) draw(c *ui.Context) {
 	c = c.Key(d.ID)
 	raw := p.win.Source().Source()
 	v.index(raw)
-	busy := d.Generating
+	busy := v.busy(d)
 	p.drawReader(c, v, d, raw, busy)
 }
 
@@ -215,12 +215,9 @@ func (p *panel) drawCommandDock(c *ui.Context, v *documentView, d workspace.Docu
 				p.drawBusyPill(c, v, busy)
 				return
 			}
-			switch v.run.phase {
-			case runActive:
-				p.drawBusyPill(c, v, busy)
-			case runFailed:
+			if v.run.failed() {
 				p.drawFailurePill(c, v, d, pill)
-			default:
+			} else {
 				p.drawComposePill(c, v, d)
 				p.drawCommandOptions(c, v, d, pill, false)
 			}
@@ -1103,6 +1100,10 @@ func generationCancelled(err error) bool {
 	return err != nil && (errors.Is(err, context.Canceled) || genui.FailureOf(err).Kind == genui.FailCancelled)
 }
 
+func (v *documentView) busy(d workspace.DocumentInfo) bool {
+	return v.run.active() || d.Generating
+}
+
 func (v *documentView) finished(err error) {
 	v.finishedWithBackend(err, "")
 }
@@ -1122,9 +1123,7 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 		}
 		return
 	}
-	if !v.run.finish() {
-		return
-	}
+	v.run.finish()
 	v.requestEdited = false
 	v.reader().Halo()
 }

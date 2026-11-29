@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -534,6 +535,33 @@ func TestExportWarningsDetailsOpensPortraitAlert(t *testing.T) {
 	w.toasts[0].OnAction()
 	if w.dialog == nil || w.dialog.kind != "alert" || w.dialog.title != "Export warnings" || !strings.Contains(w.dialog.body, "Mermaid diagram 1 failed") || !strings.Contains(w.dialog.body, "Remote image omitted") {
 		t.Fatalf("warning details dialog = %+v", w.dialog)
+	}
+}
+
+func TestExportFailureShowsCloseableAlertWithFullError(t *testing.T) {
+	w := &Window{}
+	detail := strings.Repeat("pandoc could not write the attached figure ", 8)
+	if len(detail) < 300 {
+		t.Fatalf("fixture is %d bytes, want ≥300", len(detail))
+	}
+	w.exportDone(export.Result{}, "", errors.New(detail))
+	w.showNotices()
+	if len(w.toasts) != 0 {
+		t.Fatalf("export failure toasted %+v", w.toasts)
+	}
+	if w.dialog == nil || w.dialog.kind != "alert" || w.dialog.title != "Export failed" || w.dialog.body != detail {
+		t.Fatalf("export failure dialog = %+v", w.dialog)
+	}
+	app := ui.NewTester(w.DrawDialog, 640, 480)
+	app.Frame()
+	if !app.HasText("Export failed") || !app.HasText(detail) {
+		t.Fatalf("alert truncated the error: %v", app.Texts())
+	}
+	if err := app.Click("Dismiss alert"); err != nil {
+		t.Fatal(err)
+	}
+	if w.DialogOpen() {
+		t.Fatal("OK did not close the export failure alert")
 	}
 }
 

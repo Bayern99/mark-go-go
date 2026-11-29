@@ -11,30 +11,28 @@ const (
 	activitySwitching
 )
 
+var researchActivityText = map[researchActivity]struct {
+	name    string
+	refusal string
+}{
+	activityIdle:        {"idle", "Wait for the current research operation to finish."},
+	activityPrompting:   {"research reply", "Wait for the research reply to finish."},
+	activityConfiguring: {"session update", "Wait for Feynman to finish updating the session."},
+	activitySwitching:   {"conversation switch", "Wait for the conversation switch to finish."},
+}
+
 func (a researchActivity) String() string {
-	switch a {
-	case activityPrompting:
-		return "research reply"
-	case activityConfiguring:
-		return "session update"
-	case activitySwitching:
-		return "conversation switch"
-	default:
-		return "idle"
+	if text, ok := researchActivityText[a]; ok {
+		return text.name
 	}
+	return researchActivityText[activityIdle].name
 }
 
 func (a researchActivity) refusal() error {
-	switch a {
-	case activityPrompting:
-		return errors.New("Wait for the research reply to finish.")
-	case activityConfiguring:
-		return errors.New("Wait for Feynman to finish updating the session.")
-	case activitySwitching:
-		return errors.New("Wait for the conversation switch to finish.")
-	default:
-		return errors.New("Wait for the current research operation to finish.")
+	if text, ok := researchActivityText[a]; ok {
+		return errors.New(text.refusal)
 	}
+	return errors.New(researchActivityText[activityIdle].refusal)
 }
 
 func (s *researchSession) startActivity(activity researchActivity) bool {

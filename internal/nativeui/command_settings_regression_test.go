@@ -126,6 +126,73 @@ func TestCommandBarDocumentCommandsAndSynonymsUseWindowActions(t *testing.T) {
 	}
 }
 
+func TestCommandBarQueriesRunTheSameCommandsAsBeforeDetailRemoval(t *testing.T) {
+	for _, tc := range []struct {
+		name, query, want string
+		setup             func(*nativeui.Model)
+		checkPlugin       bool
+	}{
+		{name: "genui view", query: "genui", want: "mode:genui", setup: func(m *nativeui.Model) { m.GenUI = true }},
+		{name: "enable genui", query: "enable", want: "genui:true", setup: func(m *nativeui.Model) { m.Feynman = true }},
+		{name: "light appearance", query: "light", want: "appearance:System", setup: func(m *nativeui.Model) { m.Appearance = portrait.Light }},
+		{name: "new document phrase", query: "start an untitled document", want: "new"},
+		{name: "markdown files phrase", query: "markdown files", want: "openFiles"},
+		{name: "find phrase", query: "find in the current document", want: "find"},
+		{name: "undo phrase", query: "undo the last edit", want: "undo"},
+		{name: "system appearance phrase", query: "follow the system", want: "appearance:System"},
+		{name: "space phrase", query: "colours of this workspace", want: "space:" + portrait.Spaces[0].Name},
+		{name: "settings center phrase", query: "settings center", want: "settings:general", checkPlugin: true, setup: func(m *nativeui.Model) { m.GenUI = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model := libraryModel()
+			model.Preferences = map[string]string{}
+			if tc.setup != nil {
+				tc.setup(&model)
+			}
+			var events []string
+			actions := nativeui.Actions{
+				SetMode: func(mode string) { events = append(events, "mode:"+mode) },
+				SetGenUI: func(on bool) {
+					if on {
+						events = append(events, "genui:true")
+					} else {
+						events = append(events, "genui:false")
+					}
+				},
+				SetFeynman:    func(bool) {},
+				SetGit:        func(bool) {},
+				NewDocument:   func() { events = append(events, "new") },
+				OpenFiles:     func() { events = append(events, "openFiles") },
+				Find:          func() { events = append(events, "find") },
+				Undo:          func() { events = append(events, "undo") },
+				SetAppearance: func(appearance portrait.Appearance) { events = append(events, "appearance:"+string(appearance)) },
+				SetSpace:      func(space string) { events = append(events, "space:"+space) },
+			}
+			var shell nativeui.Shell
+			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, genuiSlots()) }, 1100, 720)
+			app.Frame()
+			app.Key(ui.Cmd, ui.KeyK)
+			app.Type(tc.query)
+			if tc.checkPlugin {
+				if _, ok := app.AccessByRole(ui.RoleOption, "Settings: GenUI"); !ok {
+					t.Fatalf("settings center results omit the plugin page: %v", app.Texts())
+				}
+			}
+			app.Key(0, ui.KeyEnter)
+			app.Frame()
+			if tc.want == "settings:general" {
+				if !app.HasText("Show sidebar") {
+					t.Fatalf("settings center did not open General: %v", app.Texts())
+				}
+				return
+			}
+			if !slices.Contains(events, tc.want) {
+				t.Fatalf("query %q ran %v, want %q", tc.query, events, tc.want)
+			}
+		})
+	}
+}
+
 func TestCommandBarSettingsKeywordOpensSettings(t *testing.T) {
 	model := libraryModel()
 	var shell nativeui.Shell

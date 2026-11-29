@@ -21,6 +21,9 @@ func TestPlateStateTransitions(t *testing.T) {
 	if p.start(key, make(chan welcomePlateResult, 1)) {
 		t.Fatal("a second load started while loading")
 	}
+	if p.start(key, nil) {
+		t.Fatal("a load started without a result channel")
+	}
 	if p.finish(welcomePlateResult{key: other, ok: true}) {
 		t.Fatal("a stale load result finished the current key")
 	}
@@ -31,6 +34,9 @@ func TestPlateStateTransitions(t *testing.T) {
 		t.Fatal("a failed key started again without a key reset")
 	}
 	p.reset()
+	if p.start(key, nil) {
+		t.Fatal("a nil-channel load started from idle")
+	}
 	if p.finish(welcomePlateResult{key: key, ok: true}) {
 		t.Fatal("finish after reset succeeded")
 	}

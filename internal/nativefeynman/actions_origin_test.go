@@ -21,25 +21,25 @@ func TestActionsOriginTransitions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			p := &panel{state: &paneState{}}
 			p.openActions(tt.open)
-			if !p.state.actionsOpen || p.actionsOrigin != tt.open {
-				t.Fatalf("open origin = %v open %v, want %v", p.actionsOrigin, p.state.actionsOpen, tt.open)
+			if !p.state.actionsOpen || p.state.actionsOrigin != tt.open {
+				t.Fatalf("open origin = %v open %v, want %v", p.state.actionsOrigin, p.state.actionsOpen, tt.open)
 			}
 			p.openActions(actionsFromSlash)
-			if p.actionsOrigin != actionsFromSlash {
-				t.Fatalf("a second open did not move to slash: %v", p.actionsOrigin)
+			if p.state.actionsOrigin != actionsFromSlash {
+				t.Fatalf("a second open did not move to slash: %v", p.state.actionsOrigin)
 			}
-			p.actionsOrigin = tt.open
+			p.state.actionsOrigin = tt.open
 			p.filterActions()
-			if p.actionsOrigin != tt.filterWant {
-				t.Fatalf("filter origin = %v, want %v", p.actionsOrigin, tt.filterWant)
+			if p.state.actionsOrigin != tt.filterWant {
+				t.Fatalf("filter origin = %v, want %v", p.state.actionsOrigin, tt.filterWant)
 			}
 			p.closeActions()
-			if p.state.actionsOpen || p.actionsOrigin != actionsIdle {
-				t.Fatalf("close origin = %v open %v, want idle closed", p.actionsOrigin, p.state.actionsOpen)
+			if p.state.actionsOpen || p.state.actionsOrigin != actionsIdle {
+				t.Fatalf("close origin = %v open %v, want idle closed", p.state.actionsOrigin, p.state.actionsOpen)
 			}
 			p.closeActions()
-			if p.state.actionsOpen || p.actionsOrigin != actionsIdle {
-				t.Fatalf("stale close changed origin = %v open %v", p.actionsOrigin, p.state.actionsOpen)
+			if p.state.actionsOpen || p.state.actionsOrigin != actionsIdle {
+				t.Fatalf("stale close changed origin = %v open %v", p.state.actionsOrigin, p.state.actionsOpen)
 			}
 		})
 	}
@@ -48,8 +48,8 @@ func TestActionsOriginTransitions(t *testing.T) {
 	p.openActions(actionsFromSlash)
 	p.suppressActions()
 	p.suppressActions()
-	if p.state.actionsOpen || p.actionsOrigin != actionsSuppressed {
-		t.Fatalf("suppressed state = %v open %v", p.actionsOrigin, p.state.actionsOpen)
+	if p.state.actionsOpen || p.state.actionsOrigin != actionsSuppressed {
+		t.Fatalf("suppressed state = %v open %v", p.state.actionsOrigin, p.state.actionsOpen)
 	}
 }
 
@@ -92,18 +92,51 @@ func TestActionsClosedOriginInvariantAfterEscape(t *testing.T) {
 				}
 				app.Type("rev")
 				app.Frame()
-				if p.actionsOrigin != actionsFiltered {
-					t.Fatalf("filter origin = %v, want filtered", p.actionsOrigin)
+				if p.state.actionsOrigin != actionsFiltered {
+					t.Fatalf("filter origin = %v, want filtered", p.state.actionsOrigin)
 				}
 			}
 			app.Key(0, ui.KeyEscape)
 			app.Frame()
-			if p.state.actionsOpen || (p.actionsOrigin != actionsIdle && p.actionsOrigin != actionsSuppressed) {
-				t.Fatalf("closed origin invariant broken: open %v origin %v", p.state.actionsOpen, p.actionsOrigin)
+			if p.state.actionsOpen || (p.state.actionsOrigin != actionsIdle && p.state.actionsOrigin != actionsSuppressed) {
+				t.Fatalf("closed origin invariant broken: open %v origin %v", p.state.actionsOpen, p.state.actionsOrigin)
 			}
-			if p.actionsOrigin != tc.want {
-				t.Fatalf("closed origin = %v, want %v", p.actionsOrigin, tc.want)
+			if p.state.actionsOrigin != tc.want {
+				t.Fatalf("closed origin = %v, want %v", p.state.actionsOrigin, tc.want)
 			}
 		})
+	}
+}
+
+func TestSwitchRootResetsSlashActionsOrigin(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.state.draft = ""
+	p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Justify(ui.End).Children(func() { p.composer(c) })
+	}, 640, 600)
+	app.Frame()
+	if err := app.Click("Research prompt"); err != nil {
+		t.Fatal(err)
+	}
+	app.Type("/rev")
+	app.Frame()
+	if !p.state.actionsOpen || p.state.actionsOrigin != actionsFromSlash {
+		t.Fatalf("slash draft did not open actions: open %v origin %v", p.state.actionsOpen, p.state.actionsOrigin)
+	}
+	p.switchRoot("/workspace/other")
+	p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
+	p.state.status = statusReady
+	app.Frame()
+	if p.state.actionsOpen || p.state.actionsOrigin != actionsIdle {
+		t.Fatalf("switchRoot left actions open=%v origin=%v", p.state.actionsOpen, p.state.actionsOrigin)
+	}
+	if err := app.Click("Research prompt"); err != nil {
+		t.Fatal(err)
+	}
+	app.Type("/zzz")
+	app.Frame()
+	if p.state.actionsOpen || p.state.actionsOrigin != actionsIdle {
+		t.Fatalf("non-matching slash draft in the new root: open=%v origin=%v, want closed idle", p.state.actionsOpen, p.state.actionsOrigin)
 	}
 }

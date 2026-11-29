@@ -134,26 +134,17 @@ func (h *Service) ackQuitWindow(win *mygo.Window, attempt int) (done bool, file 
 }
 
 func (h *Service) ackQuitWindowLocked(win *mygo.Window, attempt int) (done bool, file sessionFileData) {
-	if attempt == 0 || attempt != h.quit.attempt || h.quit.phase != quitFlushing || h.quit.pending == nil {
+	if win != nil && !h.quit.ack(win, attempt) {
 		return false, sessionFileData{}
-	}
-	if win != nil {
-		if !h.quit.pending[win] {
-			return false, sessionFileData{}
-		}
-		h.quit.pending[win] = false
-	}
-	for _, pending := range h.quit.pending {
-		if pending {
-			return false, sessionFileData{}
-		}
 	}
 	for win := range h.byWindow {
 		if _, included := h.quit.pending[win]; !included {
 			return false, sessionFileData{}
 		}
 	}
-	h.quit.finishFlush()
+	if !h.quit.finishFlush(attempt) {
+		return false, sessionFileData{}
+	}
 	return true, h.captureSessionLocked()
 }
 

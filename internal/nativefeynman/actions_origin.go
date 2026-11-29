@@ -26,22 +26,22 @@ func (o actionsOrigin) String() string {
 }
 
 func (p *panel) openActions(origin actionsOrigin) {
-	p.actionsOrigin = origin
+	p.state.actionsOrigin = origin
 	p.state.actionsOpen = true
 }
 
 func (p *panel) closeActions() {
-	p.actionsOrigin = actionsIdle
+	p.state.actionsOrigin = actionsIdle
 	p.state.actionsOpen = false
 }
 
 func (p *panel) suppressActions() {
-	p.actionsOrigin = actionsSuppressed
+	p.state.actionsOrigin = actionsSuppressed
 	p.state.actionsOpen = false
 }
 
 func (p *panel) filterActions() {
-	if p.actionsOrigin == actionsFromSlash {
-		p.actionsOrigin = actionsFiltered
+	if p.state.actionsOrigin == actionsFromSlash {
+		p.state.actionsOrigin = actionsFiltered
 	}
 }

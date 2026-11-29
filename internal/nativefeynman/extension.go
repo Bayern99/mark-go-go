@@ -54,7 +54,6 @@ type panel struct {
 	commandQuery         string
 	commandSelection     nativekit.CommandSelection
 	commandCaret         int
-	actionsOrigin        actionsOrigin
 	actionsFocusFilter   bool
 	actionsFocusDraft    bool
 	questionText         string

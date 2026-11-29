@@ -10,7 +10,7 @@ func TestSceneryPhaseTransitions(t *testing.T) {
 		stepWant   sceneryPhase
 		activeWant bool
 	}{
-		{name: "unset starts once", phase: sceneryUnset, beginWant: sceneryFadeStart, stepWant: sceneryUnset},
+		{name: "unset never starts", phase: sceneryUnset, beginWant: sceneryUnset, stepWant: sceneryUnset},
 		{name: "still starts", phase: sceneryStill, beginWant: sceneryFadeStart, stepWant: sceneryStill},
 		{name: "fade start is not restarted", phase: sceneryFadeStart, beginWant: sceneryFadeStart, stepWant: sceneryFading, activeWant: true},
 		{name: "fading is not restarted", phase: sceneryFading, beginWant: sceneryFading, stepWant: sceneryFading, activeWant: true},

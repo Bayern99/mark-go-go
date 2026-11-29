@@ -156,6 +156,33 @@ func TestSettingsSearchClearCloseAndDeepLink(t *testing.T) {
 	}
 }
 
+func TestSettingsSearchKeepsRemovedDescriptionPhrases(t *testing.T) {
+	for _, tc := range []struct {
+		query, control string
+	}{
+		{"workspace navigation visible", "Show sidebar"},
+		{"follow macos automatically", "Appearance mode"},
+		{"reading text size in points", "Text size"},
+		{"paper size used for pdf export", "Paper size"},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			var shell nativeui.Shell
+			model := libraryModel()
+			model.Preferences = map[string]string{}
+			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+			app.Frame()
+			app.Key(ui.Cmd, ui.KeyComma)
+			app.Frame()
+			app.Key(0, ui.KeySlash)
+			app.Type(tc.query)
+			app.Frame()
+			if !app.HasText(tc.control) {
+				t.Fatalf("query %q did not keep %q visible: %v", tc.query, tc.control, app.Texts())
+			}
+		})
+	}
+}
+
 func TestSettingsPreferencesRoundTripThroughActions(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()

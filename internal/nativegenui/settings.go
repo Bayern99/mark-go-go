@@ -32,7 +32,7 @@ const (
 func (p *panel) settingsPage() nativeui.SettingsPage {
 	return nativeui.SettingsPage{
 		ID: "genui", Plugin: "genui", DefaultSection: true, Label: "GenUI", Icon: portrait.IconSparkle, Order: 210,
-		Keywords: []string{"genui generation backend agent model reasoning effort codex antigravity custom"},
+		Keywords: []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs."},
 		Dirty: func() bool {
 			id, backend := p.settings.GenUI.Active()
 			defaults := workspace.DefaultSettings().GenUI.For(id)
@@ -68,7 +68,7 @@ func (p *panel) drawSettingsPage(c *ui.Context, q nativeui.SettingsQuery) {
 	showModel := q.Match("Model", "The model the backend uses.", modelKeywords)
 	showEffort := len(effortLevels(state.catalog, genui.ModelOption{ID: backend.Model, Provider: backend.Provider}.Key())) > 0 &&
 		q.Match("Reasoning effort", "How long the model may think before answering.", effortKeywords)
-	showCommand := q.Match("Agent command", "", commandKeywords)
+	showCommand := q.Match("Agent command", "The command the backend runs.", commandKeywords)
 	showArgs := id != genui.BackendPi && q.Match("Arguments", "The arguments that make the command speak ACP.", argumentsKeywords)
 	if q.Active() && !showBackend && !showRefresh && !showLogin && !showModel && !showEffort && !showCommand && !showArgs {
 		return

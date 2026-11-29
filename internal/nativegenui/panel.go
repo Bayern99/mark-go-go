@@ -204,7 +204,7 @@ func (p *panel) drawCommandDock(c *ui.Context, v *documentView, d workspace.Docu
 			Padding(portrait.Form.PopoverPad, portrait.Form.PadX).Radius(portrait.Radii.Pill).AlignItems(ui.End)
 		portrait.Materials.Pop.Apply(pill)
 		pill.Children(func() {
-			if busy {
+			if busy || v.run.active() {
 				p.drawBusyPill(c, v, busy)
 				return
 			}
@@ -844,7 +844,11 @@ func (p *panel) drawSources(c *ui.Context, v *documentView, d workspace.Document
 				if componentID == "" {
 					componentID = n.ID
 				}
-				p.generate(v, []string{componentID})
+				if p.startGeneration != nil {
+					p.startGeneration(v, []string{componentID})
+				} else {
+					p.generate(v, []string{componentID})
+				}
 			}
 		})
 		if status != "" {

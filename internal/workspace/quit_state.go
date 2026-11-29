@@ -69,15 +69,33 @@ func (q *quitState) start(keyboard bool, pending map[*mygo.Window]bool) (int, bo
 	return q.attempt, true
 }
 
-func (q *quitState) finishFlush() {
-	if q.phase != quitFlushing {
-		return
+func (q *quitState) flushing(attempt int) bool {
+	return attempt != 0 && attempt == q.attempt && q.phase == quitFlushing
+}
+
+func (q *quitState) ack(win *mygo.Window, attempt int) bool {
+	if !q.flushing(attempt) || !q.pending[win] {
+		return false
+	}
+	q.pending[win] = false
+	return true
+}
+
+func (q *quitState) finishFlush(attempt int) bool {
+	if !q.flushing(attempt) {
+		return false
+	}
+	for _, pending := range q.pending {
+		if pending {
+			return false
+		}
 	}
 	q.phase = quitSaving
 	if q.timer != nil {
 		q.timer.Stop()
 		q.timer = nil
 	}
+	return true
 }
 
 func (q *quitState) commit(attempt int) bool {

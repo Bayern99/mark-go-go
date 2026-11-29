@@ -43,7 +43,7 @@ func (p *plateState) resetKey(key plates.Key) {
 }
 
 func (p *plateState) start(key plates.Key, done chan welcomePlateResult) bool {
-	if p.phase == plateLoading || p.phase == plateFailed {
+	if done == nil || p.phase == plateLoading || p.phase == plateFailed {
 		return false
 	}
 	p.phase = plateLoading

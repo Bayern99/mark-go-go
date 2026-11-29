@@ -79,7 +79,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 							})
 						}
 						if q.Match("Default navigation view", "Choose Files or Outline for a new window.", "files outline navigation") {
-							rows.Row(portrait.RowSpec{Title: "Default navigation view"}, func() {
+							rows.Row(portrait.RowSpec{Title: "Default navigation view", Description: "For new windows."}, func() {
 								view := preference(m, sidebarViewPreference, "files")
 								before := view
 								portrait.Select(c, &view, []portrait.Option{{Value: "files", Label: "Files"}, {Value: "outline", Label: "Outline"}}, portrait.SelectSpec{Label: "Default navigation view"})

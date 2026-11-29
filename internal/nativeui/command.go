@@ -263,7 +263,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		}
 		add(commandItem{icon: icon, title: "Toggle Dark Mode", detail: "Appearance", keywords: "color colour theme appearance", run: func() { a.SetAppearance(next) }})
 	}
-	add(commandItem{icon: portrait.IconGear, title: "Open Settings…", detail: "General, Appearance, Editor, Research", keywords: "preferences settings keyboard shortcut color colour theme", keys: shortcutKeys(ui.Cmd, ","), run: func() { s.OpenSettings("") }})
+	add(commandItem{icon: portrait.IconGear, title: "Open Settings…", detail: "General, Appearance, Editor, Plugins", keywords: "preferences settings keyboard shortcut color colour theme", keys: shortcutKeys(ui.Cmd, ","), run: func() { s.OpenSettings("") }})
 	if doc.ID != "" && a.CloseDocument != nil {
 		add(commandItem{icon: portrait.IconX, title: "Close Document", detail: labels[doc.ID], keys: shortcutKeys(ui.Cmd, "W"), run: func() { a.CloseDocument(doc.ID) }})
 	}
@@ -275,12 +275,19 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		}
 	}
 	if needle != "" {
-		pages := mergeSettingsPages(append(s.nativeSettingsPages(m, a, slots), settingsPages(slots)...))
-		for _, page := range pages {
-			page := page
-			if page.Visible == nil || page.Visible() {
-				add(commandItem{icon: page.Icon, title: "Settings: " + page.Label, detail: "Settings Center", run: func() { s.OpenSettings(page.ID) }})
+		catalog := s.settingsCatalog(m, a, slots)
+		for _, plugin := range pluginSettings(m, a) {
+			route := pluginSettingsRoute(plugin.id())
+			if page, _ := catalog.resolve(route); page.Plugin != "" {
+				add(commandItem{icon: portrait.IconPuzzlePiece, title: "Settings: " + plugin.name, detail: "Plugin settings", run: func() { s.OpenSettings(route) }})
 			}
+		}
+		for _, page := range catalog.pages {
+			item := commandItem{icon: page.Icon, title: "Settings: " + catalog.path(page), detail: "Settings Center", run: func() { s.OpenSettings(page.route()) }}
+			if page.Plugin != "" {
+				item.keywords = "Settings: " + page.Label
+			}
+			add(item)
 		}
 		if a.OpenRecent != nil {
 			for _, recent := range m.Recents {

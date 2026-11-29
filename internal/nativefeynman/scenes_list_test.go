@@ -36,6 +36,8 @@ type shellScene struct {
 	space         string
 	dark          bool
 	dialog        string
+	settings      string
+	witness       []string
 	act           func(*ui.Tester)
 	actSource     func(*ui.Tester, *nativeeditor.Document)
 	research      func(*panel)
@@ -80,10 +82,54 @@ func openSettingsScene(category string) func(*ui.Tester) {
 	return func(app *ui.Tester) {
 		app.Key(ui.Cmd, ui.KeyComma)
 		app.Frame()
+		switch category {
+		case "Models & Providers", "Search & Papers", "MCP Servers", "Packages":
+			_ = app.Click("Plugins")
+			app.Frame()
+			_ = app.Click("Configure Feynman Research")
+			app.Frame()
+		}
 		if category != "" && category != "general" {
 			_ = app.Click(category)
 		}
 	}
+}
+
+func feynmanSettingsScenes() []shellScene {
+	var scenes []shellScene
+	for _, section := range []struct{ name, witness string }{
+		{"general", "Show research panel"}, {"models", "Service tier"},
+		{"search", "Search provider"}, {"mcp", "Open the add MCP server form"},
+		{"packages", "Package name"}, {"diagnostics", "Run feynman doctor"},
+	} {
+		scenes = append(scenes, shellScene{
+			name: "feynman_settings_" + section.name, width: 1440, height: 900,
+			feynman: true, mode: "preview", space: "MetalWater", research: sceneFeynmanDetail,
+			settings: "plugins/feynman/" + section.name, witness: []string{"Back to Plugins", section.witness},
+		})
+	}
+	return append(scenes,
+		shellScene{name: "feynman_settings_models_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, research: sceneSettingsModal, settings: "models", witness: []string{"Back to Plugins", "Service tier"}},
+		shellScene{name: "feynman_settings_narrow", width: 640, height: 720, feynman: true, mode: "preview", space: "MetalWater", research: sceneSettingsModal, settings: "models", witness: []string{"Back to Plugins", "Feynman section"}},
+		shellScene{name: "feynman_settings_disabled_link", width: 1440, height: 900, mode: "preview", space: "MetalWater", settings: "tools", witness: []string{"Optional plugins", "Enable Feynman"}},
+	)
+}
+
+func sceneFeynmanDetail(p *panel) {
+	sceneSettingsModal(p)
+	p.searchProvider = "auto"
+	p.state.searchStatus = &feynman.CLISearchStatusResult{Parsed: true, Configured: true, SavedAPIKeys: "exa"}
+	p.state.alphaStatus = &feynman.CLIAlphaStatusResult{Parsed: true, LoggedIn: true, Account: "reader@example.com"}
+	p.state.mcpServers = &feynman.CLIMCPListResult{Parsed: true, Servers: []feynman.CLIMCPServer{
+		{Name: "library-catalogue", Scope: "Project", Transport: "http", Status: "Ready"},
+		{Name: "reading-notes", Scope: "Global", Transport: "stdio", Status: "Ready"},
+	}}
+	p.state.packages = &feynman.CLIPackageListResult{Parsed: true, Packages: []feynman.CLIPackageEntry{
+		{Name: "reading-journal", Description: "Keep a record of sources and notes", Kind: "Workflow", Installed: true},
+		{Name: "paper-notes", Description: "Annotate papers as you read", Kind: "Skill"},
+	}}
+	p.state.cliStatus.Sections = []feynman.CLISection{{Title: "Runtime"}}
+	p.state.doctorResult = &feynman.CLIDoctorResult{Parsed: true, Healthy: true}
 }
 
 func wuxingScenes() []shellScene {

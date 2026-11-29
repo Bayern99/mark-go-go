@@ -73,6 +73,8 @@ type Shell struct {
 	spaceOpen, spaceFocusPending                            bool
 	spaceFocus, spaceColumn                                 int
 	settingsTab, settingsQuery                              string
+	settingsPluginRow                                       string
+	settingsSectionFocus                                    bool
 	settingsMatchedQuery                                    string
 	settingsMatchedPages                                    []string
 	settingsSubmitQuery                                     string
@@ -391,9 +393,14 @@ func (s *Shell) OpenSettings(tab string) {
 			tab = "general"
 		}
 	}
-	s.settingsTab = tab
-	s.settingsQuery = ""
+	s.selectSettingsPage(tab)
 	s.settingsOpen = true
+}
+
+func (s *Shell) selectSettingsPage(route string) {
+	s.settingsTab, s.settingsQuery = route, ""
+	s.settingsPluginRow = ""
+	s.settingsSectionFocus = true
 }
 
 func (s *Shell) drillTo(root, dir string) {

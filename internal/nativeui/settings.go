@@ -1,7 +1,6 @@
 package nativeui
 
 import (
-	"sort"
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -9,34 +8,29 @@ import (
 )
 
 func (s *Shell) settingsDialog(c *ui.Context, width, height float32, m Model, a Actions, slots Slots) {
-	pages := mergeSettingsPages(append(s.nativeSettingsPages(m, a, slots), settingsPages(slots)...))
-	visible := make([]SettingsPage, 0, len(pages))
-	for _, page := range pages {
-		if page.Visible == nil || page.Visible() {
-			visible = append(visible, page)
-		}
+	catalog := s.settingsCatalog(m, a, slots)
+	visible := catalog.categories
+	current, pluginRow := catalog.resolve(s.settingsTab)
+	if pluginRow != "" && s.settingsOpen {
+		s.settingsPluginRow = pluginRow
+		s.settingsQuery = ""
 	}
-	sort.SliceStable(visible, func(i, j int) bool { return visible[i].Order < visible[j].Order })
-	if len(visible) == 0 {
-		s.settingsOpen = false
-		return
+	if current.Plugin == "" {
+		s.settingsSectionFocus = false
 	}
-	if !settingsPageVisible(visible, s.settingsTab) {
-		s.settingsTab = visible[0].ID
-	}
+	s.settingsTab = current.route()
 	if s.settingsNav == nil {
 		s.settingsNav = map[string]*ui.Handle{}
 	}
-	if s.settingsOpen && !s.settingsEditing && (c.Shortcut(0, ui.KeySlash) || c.Shortcut(ui.Cmd, ui.KeyF)) {
-		s.settingsFocus = true
-	}
 	searchState := &settingsSearchState{}
 	query := SettingsQuery{Text: s.settingsQuery, state: searchState}
-	current := settingsPageByID(visible, s.settingsTab)
 	portrait.DialogShell(c, "settings dialog", &s.settingsOpen, portrait.DialogSpec{
 		Label: "Settings", Width: portrait.Settings.Width, Height: portrait.Settings.Height,
 		Margin: portrait.Settings.Margin, Radius: portrait.Settings.Radius, Glass: true,
 	}, func() {
+		if !s.settingsEditing && (c.Shortcut(0, ui.KeySlash) || c.Shortcut(ui.Cmd, ui.KeyF)) {
+			s.settingsFocus = true
+		}
 		sheetWidth := min(portrait.Settings.Width, max(0, width-2*portrait.Settings.Margin))
 		ui.Column(c).Fill().MinWidth(0).Children(func() {
 			if m.Message != "" {
@@ -49,14 +43,14 @@ func (s *Shell) settingsDialog(c *ui.Context, width, height float32, m Model, a 
 				if sheetWidth >= portrait.Settings.Collapse {
 					railButtons := map[string]ui.Element{}
 					s.settingsRail(c, visible, railButtons)
-					s.settingsPane(c, current, visible, query, searchState, true)
+					s.settingsPane(c, current, catalog, query, true, sheetWidth >= portrait.Settings.Rail+portrait.Settings.Column)
 					if query.Active() {
 						for _, page := range visible {
 							button, ok := railButtons[page.ID]
 							if !ok {
 								continue
 							}
-							if searchState.hits(page.ID) > 0 {
+							if catalog.categoryHasHits(page.ID, searchState) {
 								button.Background(portrait.Colors.AccentSoft)
 							} else {
 								// Unmatched destinations stay fully legible and clickable;
@@ -69,7 +63,7 @@ func (s *Shell) settingsDialog(c *ui.Context, width, height float32, m Model, a 
 					ui.Column(c).Fill().MinWidth(0).Children(func() {
 						ui.Row(c).FillWidth().Height(portrait.Settings.Header).Padding(0, portrait.Form.PadX).Gap(portrait.Form.Gap).
 							BorderWidth(0, 0, portrait.Editor.Hairline, 0).BorderColor(portrait.Colors.Line).AlignItems(ui.Center).Children(func() {
-							selected := s.settingsTab
+							selected := current.category()
 							options := make([]portrait.Option, 0, len(visible))
 							for _, page := range visible {
 								options = append(options, portrait.Option{Value: page.ID, Label: page.Label})
@@ -77,27 +71,27 @@ func (s *Shell) settingsDialog(c *ui.Context, width, height float32, m Model, a 
 							before := selected
 							portrait.Select(c, &selected, options, portrait.SelectSpec{Label: "Settings category", Width: portrait.Form.MenuMin})
 							if selected != before {
-								s.settingsTab, s.settingsQuery = selected, ""
+								s.selectSettingsPage(selected)
 							}
 							s.settingsSearch(c, visible).Frame().Grow(1).MinWidth(0)
 							if !query.Active() && current.Reset != nil && current.Dirty != nil && current.Dirty() {
 								reset := portrait.QuietIconButton(c, portrait.IconArrowCounterClockwise, "Reset "+current.Label+" to defaults").Bind(&s.settingsReset)
 								if reset.Clicked() {
-									s.settingsResetID, s.settingsResetOpen = current.ID, true
+									s.settingsResetID, s.settingsResetOpen = current.route(), true
 								}
 							}
 							if portrait.QuietIconButton(c, portrait.IconX, "Close settings").Clicked() {
 								s.settingsOpen = false
 							}
 						})
-						s.settingsPane(c, current, visible, query, searchState, false)
+						s.settingsPane(c, current, catalog, query, false, false)
 					})
 				}
 			})
 		})
 	})
 	if s.settingsResetOpen {
-		page := settingsPageByID(visible, s.settingsResetID)
+		page := settingsPageByID(catalog.pages, s.settingsResetID)
 		label := page.Label
 		if s.settingsResetID == "all" {
 			label = "all settings"
@@ -165,18 +159,9 @@ func settingsResetConfirm(c *ui.Context, open *bool, spec portrait.ConfirmSpec) 
 	return panel
 }
 
-func settingsPageVisible(pages []SettingsPage, id string) bool {
-	for _, page := range pages {
-		if page.ID == id {
-			return true
-		}
-	}
-	return false
-}
-
 func settingsPageByID(pages []SettingsPage, id string) SettingsPage {
 	for _, page := range pages {
-		if page.ID == id {
+		if page.route() == id {
 			return page
 		}
 	}
@@ -204,7 +189,7 @@ func (s *Shell) settingsSearch(c *ui.Context, _ []SettingsPage) portrait.Field {
 			if s.settingsMatchedQuery == key.Text() {
 				s.settingsSubmitQuery = ""
 				if len(s.settingsMatchedPages) > 0 {
-					s.settingsTab = s.settingsMatchedPages[0]
+					s.selectSettingsPage(s.settingsMatchedPages[0])
 					key.SetText("")
 					return true
 				}
@@ -253,10 +238,11 @@ func (s *Shell) settingsRail(c *ui.Context, pages []SettingsPage, buttons map[st
 }
 
 func (s *Shell) settingsNavItem(c *ui.Context, pages []SettingsPage, index int, page SettingsPage) ui.Element {
-	selected := s.settingsTab == page.ID && s.settingsQuery == ""
-	button := ui.ButtonBase(c.Key("settings-page-"+page.ID)).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
+	route := page.route()
+	selected := (s.settingsTab == route || page.ID == "plugins" && strings.HasPrefix(s.settingsTab, "plugins/")) && s.settingsQuery == ""
+	button := ui.ButtonBase(c.Key("settings-page-"+route)).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
 		FillWidth().Height(portrait.Settings.NavRow).Padding(0, portrait.Form.PadX).Gap(portrait.Form.Gap).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Start).
-		Bind(settingsHandle(s.settingsNav, page.ID))
+		Bind(settingsHandle(s.settingsNav, route))
 	ink := portrait.Colors.Ink2
 	if selected {
 		button.Background(portrait.Colors.AccentSoft)
@@ -266,14 +252,20 @@ func (s *Shell) settingsNavItem(c *ui.Context, pages []SettingsPage, index int, 
 		ink = portrait.Colors.Ink
 	}
 	button.Children(func() {
-		portrait.Glyph(c, page.Icon, portrait.IconSizes.M, ink).Shrink(0)
+		if page.Plugin == "" {
+			portrait.Glyph(c, page.Icon, portrait.IconSizes.M, ink).Shrink(0)
+		}
 		text := portrait.Type.UI.Apply(ui.Text(c, page.Label)).TextColor(ink).MaxLines(1).Ellipsis("…")
 		if selected {
 			text.FontWeight(500)
 		}
 	})
 	if button.Clicked() {
-		s.settingsTab, s.settingsQuery = page.ID, ""
+		s.selectSettingsPage(route)
+	}
+	if page.Plugin != "" && selected && s.settingsSectionFocus {
+		s.settingsSectionFocus = false
+		button.Focus()
 	}
 	if button.Focused() {
 		next := -1
@@ -288,7 +280,7 @@ func (s *Shell) settingsNavItem(c *ui.Context, pages []SettingsPage, index int, 
 			next = len(pages) - 1
 		}
 		if next >= 0 && next < len(pages) {
-			handle := s.settingsNav[pages[next].ID]
+			handle := s.settingsNav[pages[next].route()]
 			if handle != nil {
 				handle.Focus(c)
 			}
@@ -313,107 +305,157 @@ func (s *Shell) nextSettingsNav(pages []SettingsPage, index, delta int) int {
 	return -1
 }
 
-func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, pages []SettingsPage, query SettingsQuery, searchState *settingsSearchState, withRail bool) {
+func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settingsCatalog, query SettingsQuery, withRail, withSections bool) {
 	pane := ui.Column(c).Grow(1).MinWidth(0).FillHeight()
 	if !withRail {
 		pane.FillWidth()
 	}
 	pane.Children(func() {
-		scroll := s.scrollState("settings:" + s.settingsTab)
-		if withRail {
+		scroll := s.scrollState("settings:" + current.route())
+		detail := current.Plugin != "" && !query.Active()
+		if withRail || detail {
 			header := ui.Row(c).FillWidth().Height(portrait.Settings.Header).Padding(0, portrait.Settings.ColumnPadX/2).Gap(portrait.Form.Gap).AlignItems(ui.Center)
 			if scroll.Y > 0 {
 				header.BorderWidth(0, 0, portrait.Editor.Hairline, 0).BorderColor(portrait.Colors.Line)
 			}
 			header.Children(func() {
-				if !withRail {
-					ui.Spacer(c)
-				} else if query.Active() {
+				if query.Active() {
 					// The search header names what is on screen, not a
 					// "Settings / Search" path into a page.
 					portrait.Type.UI.Apply(ui.Text(c, "Search results")).FontWeight(600).TextColor(portrait.Colors.Ink).Role(ui.RoleHeading).Grow(1)
 				} else {
 					portrait.Type.UI.Apply(ui.Text(c, "Settings")).TextColor(portrait.Colors.Ink3)
 					portrait.Type.UI.Apply(ui.Text(c, "/")).TextColor(portrait.Colors.Ink4)
-					portrait.Type.UI.Apply(ui.Text(c, current.Label)).FontWeight(600).TextColor(portrait.Colors.Ink).Role(ui.RoleHeading).Grow(1)
+					label := current.Label
+					if detail {
+						back := portrait.ButtonWith(c, "Plugins", "Back to Plugins", portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Regular}).Padding(0)
+						if back.Clicked() {
+							s.OpenSettings("plugins")
+							s.settingsPluginRow = current.Plugin
+						}
+						portrait.Type.UI.Apply(ui.Text(c, "/")).TextColor(portrait.Colors.Ink4)
+						label = catalog.plugins[current.Plugin]
+					}
+					portrait.Type.UI.Apply(ui.Text(c, label)).FontWeight(600).TextColor(portrait.Colors.Ink).Role(ui.RoleHeading).Grow(1)
 				}
-				if !query.Active() && current.Reset != nil && current.Dirty != nil && current.Dirty() {
+				if withRail && !query.Active() && current.Reset != nil && current.Dirty != nil && current.Dirty() {
 					reset := portrait.ButtonWith(c, "Reset to defaults", "Reset "+current.Label+" to defaults", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Regular, Leading: portrait.IconArrowCounterClockwise}).Bind(&s.settingsReset)
 					if reset.Clicked() {
-						s.settingsResetID, s.settingsResetOpen = current.ID, true
+						s.settingsResetID, s.settingsResetOpen = current.route(), true
 					}
 				}
-				if portrait.QuietIconButton(c, portrait.IconX, "Close settings").Clicked() {
+				if withRail && portrait.QuietIconButton(c, portrait.IconX, "Close settings").Clicked() {
 					s.settingsOpen = false
 				}
 			})
 		}
-		ui.Scroll(c.Key("settings-body-" + s.settingsTab)).Grow(1).MinHeight(collapsible).FillWidth().TrackScroll(scroll).
-			Label("Settings content").Bind(&s.settingsResults).Focusable().Children(func() {
-			ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				gap := portrait.Settings.GroupGap
-				if query.Active() {
-					gap = collapsible
-				}
-				ui.Column(c).FillWidth().MaxWidth(portrait.Settings.Column).Padding(portrait.Settings.ColumnPadTop, portrait.Settings.ColumnPadX, portrait.Settings.ColumnPadBottom, portrait.Settings.ColumnPadX).
-					Gap(gap).Children(func() {
-					if !query.Active() {
-						s.settingsMatchedQuery, s.settingsMatchedPages = "", nil
-						current.Draw(c, query)
-						return
-					}
-					match := SettingsQuery{Text: query.Text}
-					var matchedPages []string
-					for _, page := range pages {
-						if !match.PageMatch(page) {
-							continue
-						}
-						// A page's link is drawn above its rows, but a keyword can
-						// match the page's own name while none of its settings do.
-						// The link is therefore filled in only once the page drew a
-						// row, so a search never leaves an orphan heading or empty gap.
-						block := ui.Column(c.Key("search-page-" + page.ID)).FillWidth()
-						var heading ui.Element
-						block.Children(func() {
-							heading = ui.Column(c.Key("search-page-heading-" + page.ID)).FillWidth()
+		if detail {
+			sections := catalog.sections(current.Plugin)
+			if withSections {
+				ui.Row(c).FillWidth().Grow(1).MinHeight(collapsible).AlignItems(ui.Start).Children(func() {
+					ui.Scroll(c.Key("settings-sections-" + current.Plugin)).Width(portrait.Form.MenuMin).Shrink(0).FillHeight().Children(func() {
+						ui.Column(c).FillWidth().Padding(portrait.Settings.ColumnPadTop, portrait.Form.PadX).Gap(portrait.Form.PopoverGap).
+							Role(ui.RoleTabList).Label(catalog.plugins[current.Plugin] + " sections").Children(func() {
+							for i, section := range sections {
+								s.settingsNavItem(c, sections, i, section)
+							}
 						})
-						block.Children(func() {
-							searchState.page = page.ID
-							page.Draw(c, query)
-							searchState.page = ""
-						})
-						if searchState.hits(page.ID) == 0 {
-							continue
-						}
-						if len(matchedPages) > 0 {
-							block.Padding(portrait.Settings.GroupGap, 0, 0, 0)
-						}
-						matchedPages = append(matchedPages, page.ID)
-						heading.Children(func() {
-							ui.Column(c).FillWidth().Padding(0, 0, portrait.Settings.HeadingGap, 0).Children(func() {
-								// A link's text starts at the group headings' x, not
-								// its button padding's.
-								link := portrait.ButtonWith(c, page.Label, "Open "+page.Label, portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Regular}).AlignSelf(ui.Start).Justify(ui.Start).Padding(0)
-								if link.Clicked() {
-									s.settingsTab, s.settingsQuery = page.ID, ""
-								}
-							})
-						})
-					}
-					s.settingsMatchedQuery = query.Text
-					s.settingsMatchedPages = matchedPages
-					if s.settingsSubmitQuery != "" {
-						pending := s.settingsSubmitQuery
-						s.settingsSubmitQuery = ""
-						if pending == query.Text && len(matchedPages) > 0 {
-							s.settingsTab, s.settingsQuery = matchedPages[0], ""
-							c.Invalidate()
-						}
-					}
-					if searchState.matches == 0 {
-						portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconMagnifyingGlass, Title: "No settings match “" + query.Text + "”", Description: "Try a different setting name or keyword."})
-					}
+					})
+					ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
+						s.settingsBody(c, current, catalog, query, scroll)
+					})
 				})
+				return
+			}
+			ui.Row(c).FillWidth().Padding(0, portrait.Settings.ColumnPadX/2).Children(func() {
+				selected := current.route()
+				options := make([]portrait.Option, 0, len(sections))
+				for _, section := range sections {
+					options = append(options, portrait.Option{Value: section.route(), Label: section.Label})
+				}
+				selectSection := portrait.Select(c.Key("settings-section-"+current.Plugin), &selected, options,
+					portrait.SelectSpec{Label: catalog.plugins[current.Plugin] + " section", Width: portrait.Form.MenuMin})
+				if s.settingsSectionFocus {
+					s.settingsSectionFocus = false
+					selectSection.Focus()
+				}
+				if selected != current.route() {
+					s.selectSettingsPage(selected)
+				}
+			})
+		}
+		s.settingsBody(c, current, catalog, query, scroll)
+	})
+}
+
+func (s *Shell) settingsBody(c *ui.Context, current SettingsPage, catalog settingsCatalog, query SettingsQuery, scroll *ui.ScrollState) {
+	searchState := query.state
+	ui.Scroll(c.Key("settings-body-" + current.route())).Grow(1).MinWidth(0).MinHeight(collapsible).FillWidth().TrackScroll(scroll).
+		Label("Settings content").Bind(&s.settingsResults).Focusable().Children(func() {
+		ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			gap := portrait.Settings.GroupGap
+			if query.Active() {
+				gap = collapsible
+			}
+			ui.Column(c).FillWidth().MaxWidth(portrait.Settings.Column).Padding(portrait.Settings.ColumnPadTop, portrait.Settings.ColumnPadX, portrait.Settings.ColumnPadBottom, portrait.Settings.ColumnPadX).
+				Gap(gap).Children(func() {
+				if !query.Active() {
+					s.settingsMatchedQuery, s.settingsMatchedPages = "", nil
+					current.Draw(c, query)
+					return
+				}
+				match := SettingsQuery{Text: query.Text}
+				var matchedPages []string
+				for _, page := range catalog.pages {
+					if !match.PageMatch(page) {
+						continue
+					}
+					// A page's link is drawn above its rows, but a keyword can
+					// match the page's own name while none of its settings do.
+					// The link is therefore filled in only once the page drew a
+					// row, so a search never leaves an orphan heading or empty gap.
+					block := ui.Column(c.Key("search-page-" + page.route())).FillWidth()
+					var heading ui.Element
+					block.Children(func() {
+						heading = ui.Column(c.Key("search-page-heading-" + page.route())).FillWidth()
+					})
+					block.Children(func() {
+						searchState.page = page.route()
+						page.Draw(c, query)
+						searchState.page = ""
+					})
+					if searchState.hits(page.route()) == 0 {
+						continue
+					}
+					if len(matchedPages) > 0 {
+						block.Padding(portrait.Settings.GroupGap, 0, 0, 0)
+					}
+					matchedPages = append(matchedPages, page.route())
+					heading.Children(func() {
+						ui.Column(c).FillWidth().Padding(0, 0, portrait.Settings.HeadingGap, 0).Children(func() {
+							// A link's text starts at the group headings' x, not
+							// its button padding's.
+							path := catalog.path(page)
+							link := portrait.ButtonWith(c, path, "Open "+path, portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Regular}).AlignSelf(ui.Start).Justify(ui.Start).Padding(0)
+							if link.Clicked() {
+								s.selectSettingsPage(page.route())
+							}
+						})
+					})
+				}
+				s.settingsMatchedQuery = query.Text
+				s.settingsMatchedPages = matchedPages
+				if s.settingsSubmitQuery != "" {
+					pending := s.settingsSubmitQuery
+					s.settingsSubmitQuery = ""
+					if pending == query.Text && len(matchedPages) > 0 {
+						s.selectSettingsPage(matchedPages[0])
+						c.Invalidate()
+					}
+				}
+				if searchState.matches == 0 {
+					portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconMagnifyingGlass, Title: "No settings match “" + query.Text + "”", Description: "Try a different setting name or keyword."})
+				}
 			})
 		})
 	})

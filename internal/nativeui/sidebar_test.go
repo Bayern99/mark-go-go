@@ -298,41 +298,84 @@ func TestZeroIndentDrillDownAndAncestors(t *testing.T) {
 	}
 }
 
-func TestSidebarFooterOpensSpacePopoverAndSwitchesAppearance(t *testing.T) {
+func TestSidebarFooterKeepsWorkspaceMarksWithoutSpaceOrAppearance(t *testing.T) {
 	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	var shell nativeui.Shell
 	model := libraryModel()
+	model.Workspace.Workspaces = append(model.Workspace.Workspaces, workspace.WorkspaceSummary{
+		ID: "w3", Root: "/field", Name: "Field", Kind: "folder",
+	})
 	var appearances []portrait.Appearance
+	var activated []string
+	newDocs := 0
 	actions := nativeui.Actions{
-		SetSpace:      func(name string) { t.Errorf("footer current-Space button directly stored %q", name) },
-		SetAppearance: func(a portrait.Appearance) { appearances = append(appearances, a); model.Appearance = a },
+		SetAppearance:     func(a portrait.Appearance) { appearances = append(appearances, a); model.Appearance = a },
+		ActivateWorkspace: func(id string) { activated = append(activated, id) },
+		NewDocument:       func() { newDocs++ },
 	}
 	app := ui.NewTester(func(c *ui.Context) {
 		shell.Draw(c, model, actions, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
-	current := mustAccess(t, app, ui.RoleButton, "Space")
-	space := portrait.SpaceFor(model.Workspace.Root)
-	if want := space.Label + " · " + space.Element; current.Description != want {
-		t.Fatalf("current Space description = %q, want %q", current.Description, want)
+	assertNoSpaceOrAppearanceChrome(t, app)
+	if got := footerContentNames(t, app); !slices.Equal(got, []string{"Show Library", "Show Lab", "Show Field", "Settings", "New document"}) {
+		t.Fatalf("three-workspace footer controls = %v, want five remaining actions", got)
 	}
-	if err := app.Click("Switch to Dark Mode"); err != nil {
+	if err := app.Click("Show Lab"); err != nil {
 		t.Fatal(err)
 	}
-	app.Frame()
-	if err := app.Click("Space"); err != nil {
+	if err := app.Click("New document"); err != nil {
 		t.Fatal(err)
 	}
-	app.Frame()
-	if _, ok := app.AccessByRole(ui.RolePopup, "Space options"); !ok {
-		t.Fatal("current Space button did not open its Space popover")
+	if !slices.Equal(activated, []string{"w2"}) || newDocs != 1 {
+		t.Fatalf("workspace and new document actions = %v / %d", activated, newDocs)
 	}
-	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); ok {
-		t.Fatal("current Space button opened Settings instead of the direct picker")
+	shell.OpenSettings("appearance")
+	app.Frame()
+	if err := app.Click("Dark"); err != nil {
+		t.Fatal(err)
 	}
 	if !slices.Equal(appearances, []portrait.Appearance{portrait.Dark}) {
-		t.Fatalf("footer appearance toggle stored %v, want [Dark]", appearances)
+		t.Fatalf("Appearance settings stored %v, want [Dark]", appearances)
 	}
+}
+
+func assertNoSpaceOrAppearanceChrome(t *testing.T, app *ui.Tester) {
+	t.Helper()
+	for _, name := range []string{"Space", "Switch to Dark Mode", "Switch to Light Mode"} {
+		if _, ok := app.AccessByRole(ui.RoleButton, name); ok {
+			t.Fatalf("chrome still exposes %q", name)
+		}
+	}
+	if _, ok := app.AccessByRole(ui.RolePopup, "Space options"); ok {
+		t.Fatal("chrome still exposes a Space popover")
+	}
+}
+
+func footerContentNames(t *testing.T, app *ui.Tester) []string {
+	t.Helper()
+	side := mustAccess(t, app, ui.RoleNavigation, "Workspace navigation").Bounds
+	want := map[string]bool{
+		"Space": true, "Switch to Dark Mode": true, "Switch to Light Mode": true,
+		"Show Library": true, "Show Lab": true, "Show Field": true,
+		"Settings": true, "New document": true,
+	}
+	var names []string
+	seen := map[string]bool{}
+	for _, info := range app.AccessAll() {
+		if !want[info.Name] || seen[info.Name] {
+			continue
+		}
+		if info.Bounds.X+info.Bounds.W < side.X || info.Bounds.X > side.X+side.W {
+			continue
+		}
+		if info.Bounds.Y+info.Bounds.H < side.Y || info.Bounds.Y > side.Y+side.H {
+			continue
+		}
+		seen[info.Name] = true
+		names = append(names, info.Name)
+	}
+	return names
 }
 
 func TestSettingsCenterNavigatesCategories(t *testing.T) {
@@ -349,7 +392,7 @@ func TestSettingsCenterNavigatesCategories(t *testing.T) {
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyComma)
 	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); !ok {
+	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); !ok {
 		t.Fatal("Command-, did not open Settings")
 	}
 	for _, category := range []string{"General", "Appearance", "Editor", "Shortcuts", "Plugins", "Registered Page"} {
@@ -369,7 +412,7 @@ func TestSettingsCenterNavigatesCategories(t *testing.T) {
 	}
 	app.Key(0, ui.KeyEscape)
 	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); ok {
+	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); ok {
 		t.Fatal("Escape left Settings open")
 	}
 }

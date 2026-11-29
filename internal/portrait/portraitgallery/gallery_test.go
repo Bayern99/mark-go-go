@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestGallery(t *testing.T) {
-	for _, required := range []Component{Button, AccentButton, QuietButton, DangerButton, DangerOutlineButton, LinkButton, IconButton, Group, Track, InputFrame, Tooltip, Spinner, Card, Frame, Skeleton} {
+	for _, required := range []Component{Button, AccentButton, QuietButton, DangerButton, LinkButton, IconButton, Group, Track, InputFrame, Tooltip, Spinner, Card, Frame, Skeleton} {
 		if _, ok := Lookup(required); !ok {
 			t.Fatalf("required component %s is not registered", required)
 		}
@@ -192,7 +192,7 @@ func TestGalleryRejectsFrameAwayFromPaper(t *testing.T) {
 
 func TestGalleryButtonsChangeWhilePressedAndRecover(t *testing.T) {
 	components := []Component{
-		Button, AccentButton, QuietButton, DangerButton, DangerOutlineButton, LinkButton, IconButton, Group,
+		Button, AccentButton, QuietButton, DangerButton, LinkButton, IconButton, Group,
 	}
 	combos := []struct {
 		preference Preference

@@ -19,7 +19,7 @@ type blockDraft struct {
 	rev                  uint64
 	start, end, anchor   int
 	original, text, kind string
-	focus                bool
+	focus, keyboard      bool
 	err                  error
 	prefix, suffix       string
 }
@@ -405,12 +405,12 @@ func (d *Document) blockActions(c *ui.Context, block ui.Element, snap editor.Sna
 			d.preview.returnTo(label)
 			c.Invalidate()
 		}
-		if kind == "note" && !d.state.ReadOnly && smallButton(c, "Delete note", "Delete note").Clicked() {
+		if kind == "note" && !d.state.ReadOnly && portrait.ButtonWith(c, "Delete note", "Delete note", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, DangerText: true}).Clicked() {
 			d.deleteNote(snap, start, end)
 			c.Invalidate()
 		}
 		if !d.state.ReadOnly && smallButton(c, "Edit", "Edit "+kind).Clicked() && d.Version() == snap.Version() {
-			d.openDraft(start, end, kind)
+			d.openDraft(start, end, kind, c.KeyboardInput())
 		}
 	})
 }
@@ -425,14 +425,14 @@ func flag(b bool) float32 {
 }
 
 func smallButton(c *ui.Context, title, label string) ui.Element {
-	return portrait.ButtonWith(c, title, label, portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Compact})
+	return portrait.ButtonWith(c, title, label, portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact})
 }
 
-func (d *Document) openDraft(start, end int, kind string) {
+func (d *Document) openDraft(start, end int, kind string, keyboard bool) {
 	idx := d.sourceIndex()
 	a, z := idx.rawAtEditor(start), idx.rawAtEditor(end)
 	src := idx.raw[a:z]
-	d.draft = &blockDraft{rev: d.Version(), anchor: start, start: a, end: z, original: src, text: normalizeLines(src), kind: kind, focus: true}
+	d.draft = &blockDraft{rev: d.Version(), anchor: start, start: a, end: z, original: src, text: normalizeLines(src), kind: kind, focus: true, keyboard: keyboard}
 	if kind == "note" {
 		_, d.draft.text, _ = readNote(src)
 	}
@@ -471,7 +471,7 @@ func preserveLines(raw, next string) string {
 
 func (d *Document) drawDraft(c *ui.Context, draft *blockDraft) {
 	in := ui.Motion{Y: -3, Scale: 0.99, Blur: 1.5}
-	ui.Column(c.Key("composer")).FillWidth().TransformOrigin(0.5, 0).Transition(portrait.Transition(c, false, ui.ElementTransition{Duration: portrait.Motion.Expand, Ease: portrait.Motion.EaseOut.Easing(), Enter: &in})).Children(func() {
+	ui.Column(c.Key("composer")).FillWidth().TransformOrigin(0.5, 0).Transition(portrait.Transition(c, draft.keyboard, ui.ElementTransition{Duration: portrait.Motion.Expand, Ease: portrait.Motion.EaseOut.Easing(), Enter: &in})).Children(func() {
 		d.composer(c, draft)
 	})
 }
@@ -503,10 +503,10 @@ func (d *Document) composer(c *ui.Context, draft *blockDraft) {
 		emptyLink := draft.kind == "link" && strings.TrimSpace(draft.text) == ""
 		emptyNote := (draft.kind == "note" || draft.kind == "new note") && strings.TrimSpace(draft.text) == ""
 		// Cancel sits left of the primary action, as in every Portrait dialog.
-		if portrait.QuietButton(c, "Cancel", "Cancel").Clicked() {
+		if portrait.SecondaryButton(c, "Cancel", "Cancel").Clicked() {
 			cancel = true
 		}
-		if portrait.AccentButton(c, "Save", "Save").Disabled(d.state.ReadOnly || emptyLink || emptyNote).Clicked() {
+		if portrait.PrimaryButton(c, "Save", "Save").Disabled(d.state.ReadOnly || emptyLink || emptyNote).Clicked() {
 			save = true
 		}
 	})

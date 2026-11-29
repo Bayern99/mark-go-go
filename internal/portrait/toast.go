@@ -13,31 +13,31 @@ type ToastSpec struct {
 	Tone     Tone
 	Title    string
 	Action   string
-	OnAction func()
+	OnAction func(bool)
 	Timeout  time.Duration
 }
 
 // Notify shows or updates a toast in the viewport built by Toasts.
 func Notify(c *ui.Context, spec ToastSpec) {
 	c.AddToast(ui.Toast{
-		ID:       spec.ID,
-		Type:     toneType(spec.Tone),
-		Title:    spec.Title,
-		Action:   spec.Action,
-		OnAction: spec.OnAction,
-		Timeout:  spec.Timeout,
+		ID:      spec.ID,
+		Type:    toneType(spec.Tone),
+		Title:   spec.Title,
+		Action:  spec.Action,
+		Data:    spec.OnAction,
+		Timeout: spec.Timeout,
 	})
 }
 
 // Toast builds one toast with the same look used by Toasts.
 func Toast(c *ui.Context, spec ToastSpec) ui.Element {
 	return toast(c, ui.Toast{
-		ID:       spec.ID,
-		Type:     toneType(spec.Tone),
-		Title:    spec.Title,
-		Action:   spec.Action,
-		OnAction: spec.OnAction,
-		Timeout:  spec.Timeout,
+		ID:      spec.ID,
+		Type:    toneType(spec.Tone),
+		Title:   spec.Title,
+		Action:  spec.Action,
+		Data:    spec.OnAction,
+		Timeout: spec.Timeout,
 	})
 }
 
@@ -78,7 +78,10 @@ func toast(c *ui.Context, t ui.Toast) ui.Element {
 		})
 		if t.Action != "" {
 			b := parts.ActionButton().Label(t.Action).Height(Sizes.Regular).Padding(0, 8).Radius(Radii.M).AlignItems(ui.Center).Shrink(0)
-			ink := Press(b, Quiet)
+			if action, ok := t.Data.(func(bool)); ok && action != nil && b.Clicked() {
+				action(c.KeyboardInput())
+			}
+			ink := Press(b, ActionSecondary)
 			b.Children(func() { Type.UI.Apply(ui.Text(c, t.Action)).FontWeight(600).TextColor(ink).MaxLines(1) })
 		}
 		close := parts.CloseButton().Label("Close").Size(Sizes.Regular, Sizes.Regular).Radius(Radii.M).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)

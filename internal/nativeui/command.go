@@ -57,6 +57,7 @@ func (s *Shell) captureCommandFocus(c *ui.Context, a Actions) {
 		bar.returnFocus = *handle
 		bar.hasReturn = true
 	}
+	capture(&s.settingsSearchFocus)
 	if a.CommandFocus != nil {
 		capture(a.CommandFocus())
 	}
@@ -71,7 +72,7 @@ func (s *Shell) closeCommand(a Actions) {
 	returnFocus, hasReturn := s.command.returnFocus, s.command.hasReturn
 	trigger := s.command.trigger
 	s.command = commandBar{trigger: trigger}
-	if hasReturn {
+	if hasReturn && s.settingsVisible == s.settingsOpen {
 		returnFocus.Focus()
 	}
 }
@@ -263,7 +264,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		}
 		add(commandItem{icon: icon, title: "Toggle Dark Mode", detail: "Appearance", keywords: "color colour theme appearance", run: func() { a.SetAppearance(next) }})
 	}
-	add(commandItem{icon: portrait.IconGear, title: "Open Settings…", detail: "General, Appearance, Editor, Research", keywords: "preferences settings keyboard shortcut color colour theme", keys: shortcutKeys(ui.Cmd, ","), run: func() { s.OpenSettings("") }})
+	add(commandItem{icon: portrait.IconGear, title: "Open Settings…", detail: "General, Appearance, Editor, Plugins", keywords: "preferences settings keyboard shortcut color colour theme", keys: shortcutKeys(ui.Cmd, ","), run: func() { s.OpenSettings("") }})
 	if doc.ID != "" && a.CloseDocument != nil {
 		add(commandItem{icon: portrait.IconX, title: "Close Document", detail: labels[doc.ID], keys: shortcutKeys(ui.Cmd, "W"), run: func() { a.CloseDocument(doc.ID) }})
 	}
@@ -275,12 +276,19 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		}
 	}
 	if needle != "" {
-		pages := mergeSettingsPages(append(s.nativeSettingsPages(m, a, slots), settingsPages(slots)...))
-		for _, page := range pages {
-			page := page
-			if page.Visible == nil || page.Visible() {
-				add(commandItem{icon: page.Icon, title: "Settings: " + page.Label, detail: "Settings Center", run: func() { s.OpenSettings(page.ID) }})
+		catalog := s.settingsCatalog(m, a, slots)
+		for _, plugin := range pluginSettings(m, a) {
+			route := pluginSettingsRoute(plugin.id())
+			if page, _ := catalog.resolve(route); page.Plugin != "" {
+				add(commandItem{icon: portrait.IconPuzzlePiece, title: "Settings: " + plugin.name, detail: "Plugin settings", run: func() { s.OpenSettings(route) }})
 			}
+		}
+		for _, page := range catalog.pages {
+			item := commandItem{icon: page.Icon, title: "Settings: " + catalog.path(page), detail: "Settings Center", run: func() { s.OpenSettings(page.route()) }}
+			if page.Plugin != "" {
+				item.keywords = "Settings: " + page.Label
+			}
+			add(item)
 		}
 		if a.OpenRecent != nil {
 			for _, recent := range m.Recents {
@@ -311,14 +319,14 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 		items = s.commandItems(c, m, a, slots, width)
 		bar.selection.Clamp(len(items))
 	}
-	var run func()
+	var selectedItem *commandItem
 	if bar.open {
 		s.captureCommandFocus(c, a)
 	}
 	resultsScroll := s.scrollState("command results")
 	panel := portrait.DialogShell(c, "command bar", &bar.open, portrait.DialogSpec{
 		Label: "Command Bar", Width: portrait.Shell.CommandWidth, Margin: 2 * portrait.Shell.PageInset,
-		Radius: portrait.Radii.XL, Glass: true, Top: min(portrait.Shell.CommandTop, height/8),
+		Radius: portrait.Radii.XL, Glass: true, Instant: true, Top: min(portrait.Shell.CommandTop, height/8),
 	}, func() {
 		ui.Row(c).Height(portrait.Shell.CommandInput).Padding(0, 14, 0, 18).Gap(10).AlignItems(ui.Center).Children(func() {
 			portrait.Glyph(c, portrait.IconMagnifyingGlass, portrait.IconSizes.L, portrait.Colors.Ink3)
@@ -337,7 +345,7 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 				}
 			}
 			if bar.selection.Shortcuts(input, len(items)) {
-				run = items[bar.selection.Index].run
+				selectedItem = &items[bar.selection.Index]
 			}
 			if input.Shortcut(ui.Cmd, ui.KeyK) || input.Shortcut(ui.Cmd, ui.KeyT) {
 				s.toggleCommand(c, a)
@@ -355,20 +363,22 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 				selected := i == bar.selection.Index
 				row := ui.ButtonBase(c.Key(fmt.Sprintf("result:%d", i))).Role(ui.RoleOption).Label(item.title).Description(item.detail).AccessSelected(selected).TabStop(false).
 					FillWidth().Height(portrait.Shell.CommandRow).Padding(0, 10).Gap(10).Radius(portrait.Radii.M).AlignItems(ui.Center)
-				ink, muted := portrait.Colors.Ink, portrait.Colors.Ink3
-				switch {
-				case selected:
-					row.Background(portrait.Colors.AccentSoft)
-					muted = portrait.Colors.Ink2
-				case row.Hovered():
-					row.Background(portrait.Colors.Fill)
+				muted, iconInk := portrait.Colors.Ink3, portrait.Colors.Ink3
+				if selected {
+					portrait.Materials.GlassCapsule.Apply(row)
+					muted, iconInk = portrait.Colors.Ink2, portrait.Colors.Accent
+				} else {
+					portrait.RowHover(row, row.Hovered())
 				}
 				if selected && bar.selection.Moved {
 					row.ScrollIntoView()
 				}
 				row.Children(func() {
-					portrait.Glyph(c, item.icon, portrait.IconSizes.M, muted).Shrink(0)
-					portrait.Type.UI.Apply(ui.Text(c, item.title)).FontWeight(500).TextColor(ink).MaxLines(1).Ellipsis("…").MinWidth(0).Shrink(1)
+					portrait.Glyph(c, item.icon, portrait.IconSizes.M, iconInk).Shrink(0)
+					title := portrait.Type.UI.Apply(ui.Text(c, item.title)).TextColor(portrait.Colors.Ink).MaxLines(1).Ellipsis("…").MinWidth(0).Shrink(1)
+					if selected {
+						title.FontWeight(500)
+					}
 					portrait.Type.Meta.Apply(ui.Text(c, item.detail)).TextColor(muted).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).AccessHidden(true)
 					if selected {
 						portrait.Glyph(c, portrait.IconArrowElbowDownLeft, portrait.IconSizes.S, muted).Shrink(0)
@@ -377,7 +387,7 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 					}
 				})
 				if row.Clicked() {
-					run = item.run
+					selectedItem = &items[i]
 				}
 			}
 			bar.selection.Moved = false
@@ -390,9 +400,9 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 		portrait.Materials.GlassOverlay.Apply(panel).TransformOrigin(0.5, 0)
 	}
 	switch {
-	case run != nil:
+	case selectedItem != nil:
 		s.closeCommand(a)
-		run()
+		selectedItem.run()
 	case panel.Dismissed():
 		s.closeCommand(a)
 	}

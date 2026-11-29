@@ -10,6 +10,7 @@ type ConfirmSpec struct {
 	Tone                      Tone
 	Return                    *ui.Handle
 	OnConfirm                 func()
+	Keyboard                  bool
 }
 
 // Confirm shows a modal confirmation while open is true. Cancel, Escape, and
@@ -36,7 +37,7 @@ func Confirm(c *ui.Context, open *bool, spec ConfirmSpec) ui.Element {
 	}
 	var panel ui.Element
 	owner.Children(func() {
-		panel = DialogShell(c, "confirm dialog", open, DialogSpec{Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true}, func() {
+		panel = DialogShell(c, "confirm dialog", open, DialogSpec{Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: spec.Keyboard}, func() {
 			Type.Title.Apply(ui.Text(c, spec.Title)).FontWeight(600).TextColor(Colors.Ink).
 				MinWidth(0).Wrap().AccessHidden(true)
 			if spec.Body != "" {
@@ -44,7 +45,7 @@ func Confirm(c *ui.Context, open *bool, spec ConfirmSpec) ui.Element {
 					MinWidth(0).Wrap().AccessHidden(true)
 			}
 			ui.Row(c).Justify(ui.End).AlignItems(ui.Center).Gap(Form.DialogGap).Wrap().Children(func() {
-				cancel := QuietButton(c, spec.CancelLabel, spec.CancelLabel).AutoFocus()
+				cancel := SecondaryButton(c, spec.CancelLabel, spec.CancelLabel).AutoFocus()
 				if cancel.Clicked() {
 					*open = false
 				}
@@ -80,5 +81,5 @@ func confirmLook(tone Tone) Look {
 	if tone == Tones.Danger {
 		return Danger
 	}
-	return Accent
+	return ActionPrimary
 }

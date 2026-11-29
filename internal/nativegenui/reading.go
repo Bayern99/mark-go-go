@@ -84,8 +84,6 @@ func (o *cardOwners) owner(c *ui.Context) ui.Element {
 type cardIn struct{ load uint64 }
 type haloScale struct{ run uint64 }
 type haloFade struct{ run uint64 }
-type rimTurn struct{ run uint64 }
-type rimFade struct{ run uint64 }
 type shimmer struct{}
 
 type jumpFill struct {
@@ -215,7 +213,7 @@ func (r *Reading) drawHalo(c *ui.Context) {
 	if r.halo == r.haloShown {
 		return
 	}
-	h, rim := portrait.GenUI.Halo, portrait.GenUI.Rim
+	h := portrait.GenUI.Halo
 	if !portrait.Animates(c, false) {
 		r.haloShown = r.halo
 		return
@@ -223,7 +221,7 @@ func (r *Reading) drawHalo(c *ui.Context) {
 	if r.haloAt.IsZero() {
 		r.haloAt = c.Now()
 	}
-	if c.Now().Sub(r.haloAt) >= max(h.Duration, rim.Duration) {
+	if c.Now().Sub(r.haloAt) >= h.Duration {
 		r.haloShown, r.haloAt = r.halo, time.Time{}
 		return
 	}
@@ -232,10 +230,6 @@ func (r *Reading) drawHalo(c *ui.Context) {
 		Radius(12).RadialGradient(h.Fill).IgnoreInput(true).AccessHidden(true).ZIndex(2)
 	scale := glow.Keyframes(haloScale{run}, []ui.Keyframe{{At: 0, Value: h.From}, {At: h.Duration, Value: h.To, Ease: h.Ease.Easing()}})
 	glow.Opacity(glow.Keyframes(haloFade{run}, h.Opacity())).TransformOrigin(h.Center.X, h.Center.Y).Scale(scale, scale)
-	edge := ui.Box(c.Key("rim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(portrait.GenUI.CardRadius).
-		Border(rim.Width, ui.Color{}).IgnoreInput(true).AccessHidden(true).ZIndex(2)
-	angle := edge.Keyframes(rimTurn{run}, []ui.Keyframe{{At: 0, Value: rim.From}, {At: rim.Duration, Value: rim.To, Ease: rim.Ease.Easing()}})
-	edge.BorderConicGradient(ui.ConicGradient{Stops: rim.Stops, Angle: angle}).Opacity(edge.Keyframes(rimFade{run}, rim.Opacity()))
 }
 
 func (r *Reading) card(c *ui.Context, e ui.Element, framed bool) ui.Element {
@@ -383,7 +377,7 @@ func (r *Reading) node(c *ui.Context, id string, parents map[string]bool) {
 					if state.expanded {
 						label = "Show fewer"
 					}
-					toggle := portrait.ButtonWith(c, label, label, portrait.ButtonSpec{Look: portrait.Quiet}).AlignSelf(ui.Start)
+					toggle := portrait.ButtonWith(c, label, label, portrait.ButtonSpec{Look: portrait.ActionSecondary}).AlignSelf(ui.Start)
 					if toggle.Clicked() {
 						state.expanded = !state.expanded
 					}
@@ -450,8 +444,8 @@ func (r *Reading) node(c *ui.Context, id string, parents map[string]bool) {
 					}
 					disabled := r.SelectItem == nil || (r.CanSelect != nil && !r.CanSelect(n))
 					b := ui.ButtonBase(c.Key(i)).Label(item.Text).Description(status).Disabled(disabled).DimDisabled(false).Gap(8).Radius(6).Padding(4, 6).AlignItems(ui.Start)
-					if b.Hovered() && !disabled {
-						b.Background(portrait.Colors.AccentSoft)
+					if !disabled {
+						portrait.Press(b, portrait.ActionSecondary)
 					}
 					b.Children(func() {
 						box := ui.Row(c).Size(16, 16).Shrink(0).Margin(6, 0, 0, 0).Radius(4).Border(1, portrait.Colors.Ink3).AlignItems(ui.Center).Justify(ui.Center)
@@ -592,7 +586,7 @@ func comparison(c *ui.Context, n Node, st *componentState) {
 						}
 					}
 					ui.Column(c.Key(i)).Width(128).Shrink(0).Role(ui.RoleColumnHeader).Label(label).Sort(order).Children(func() {
-						if portrait.ButtonWith(c, label+mark, "Sort by "+label, portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Compact}).Clicked() {
+						if portrait.ButtonWith(c, label+mark, "Sort by "+label, portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact}).Clicked() {
 							if st.column != i {
 								st.order = 0
 							}

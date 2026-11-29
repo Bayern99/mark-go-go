@@ -11,32 +11,37 @@ import (
 
 func (p *panel) mcpSettings(c *ui.Context) {
 	s := p.state
-	settingsSection(c, "MCP Servers", "Configured servers", "Manage MCP servers and their tool exposure.", func() {
-		if !p.mcpAddOpen {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Children(func() {
-				if portrait.Button(c, "Add server…", "Open the add MCP server form").Clicked() {
-					p.mcpAddOpen = true
-				}
-			})
-		}
+	portrait.SettingsCardGroup(c, "MCP Servers", func(rows *portrait.Rows) {
+		rows.Row(portrait.RowSpec{Title: "Configured servers", Description: "Manage MCP servers and their tool exposure."}, func() {
+			if !p.mcpAddOpen && portrait.PrimaryButton(c, "Add server…", "Open the add MCP server form").Clicked() {
+				p.mcpAddOpen = true
+			}
+		})
 		if s.mcpServers != nil {
 			if !s.mcpServers.Parsed {
-				resultText(c, s.mcpServers.Command, s.mcpServers.RawOutput, s.mcpServers.Error)
+				rows.Row(portrait.RowSpec{Title: s.mcpServers.Command, Stacked: true}, func() {
+					resultText(c, "", s.mcpServers.RawOutput, s.mcpServers.Error)
+				})
 			} else if len(s.mcpServers.Servers) == 0 {
-				mutedText(c, "No MCP servers configured.")
+				rows.Row(portrait.RowSpec{Title: "No MCP servers configured."}, nil)
 			} else {
 				for _, server := range s.mcpServers.Servers {
-					ui.Row(c.Key("mcp-server-" + server.Name)).Wrap().Gap(4).AlignItems(ui.Center).Children(func() {
-						ui.Column(c).Grow(1).Children(func() {
-							text(c, portrait.Type.UI, server.Name).FontWeight(600).TextColor(portrait.Colors.Ink)
-							mutedText(c, strings.Join([]string{server.Scope, server.Transport, server.Status}, " · "))
-						})
-						trigger := portrait.ButtonWith(c, "Remove", "Remove MCP server "+server.Name, portrait.ButtonSpec{Look: portrait.DangerOutline, Size: portrait.Sizes.Regular}).Disabled(s.cliBusy)
-						p.confirmOnClick("remove-mcp:"+server.Scope+":"+server.Name, trigger, portrait.ConfirmSpec{
-							Title:        "Remove MCP server?",
-							Body:         "Remove “" + server.Name + "” from Feynman? This action cannot be undone.",
-							ConfirmLabel: "Remove",
-							OnConfirm:    func() { p.removeMCPServer(server) },
+					rows.Row(portrait.RowSpec{Title: server.Name, Description: strings.Join([]string{server.Scope, server.Transport}, " · ")}, func() {
+						ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
+							if server.Status != "" {
+								tone := portrait.Tones.Neutral
+								if strings.EqualFold(server.Status, "Ready") {
+									tone = portrait.Tones.Success
+								}
+								portrait.SettingsStatus(c, server.Status, tone).MaxWidth(portrait.Form.SelectMin)
+							}
+							trigger := portrait.ButtonWith(c, "Remove", "Remove MCP server "+server.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Size: portrait.Sizes.Regular, Disabled: s.cliBusy})
+							p.confirmOnClick("remove-mcp:"+server.Scope+":"+server.Name, trigger, portrait.ConfirmSpec{
+								Title:        "Remove MCP server?",
+								Body:         "Remove “" + server.Name + "” from Feynman? This action cannot be undone.",
+								ConfirmLabel: "Remove",
+								OnConfirm:    func() { p.removeMCPServer(server) },
+							})
 						})
 					})
 				}
@@ -54,7 +59,7 @@ func (p *panel) mcpSettings(c *ui.Context) {
 			if showTransportError {
 				displayedTransportError = transportError
 			}
-			ui.Column(c.Key("feynman-mcp-add-form")).Gap(portrait.Form.Gap).Padding(portrait.Form.AreaPadY, 0, 0, 0).BorderWidth(portrait.Editor.Hairline, 0, 0, 0).BorderColor(portrait.Colors.Line).Children(func() {
+			ui.Column(c.Key("feynman-mcp-add-form")).Gap(portrait.Form.Gap).Padding(portrait.Settings.RowPadY, portrait.Settings.RowPadX).BorderWidth(portrait.Editor.Hairline, 0, 0, 0).BorderColor(portrait.Colors.Line).Children(func() {
 				portrait.FormRow(c, "Name", "", func() { input(c, "feynman-mcp-name", "Server name", &p.serverName, "Name") })
 				portrait.FormRow(c, "Transport", "", func() {
 					selected := 0
@@ -102,10 +107,10 @@ func (p *panel) mcpSettings(c *ui.Context) {
 					portrait.Checkbox(c.Key("feynman-mcp-local"), &p.serverLocal, "Project-local configuration")
 				})
 				ui.Row(c).Justify(ui.End).Gap(portrait.Form.Gap).Children(func() {
-					if portrait.QuietButton(c, "Cancel", "Cancel adding MCP server").Clicked() {
+					if portrait.SecondaryButton(c, "Cancel", "Cancel adding MCP server").Clicked() {
 						p.mcpAddOpen = false
 					}
-					if portrait.ButtonWith(c, "Add server", "Add MCP server to Feynman", portrait.ButtonSpec{Look: portrait.Accent, Size: portrait.Sizes.Regular, Disabled: s.cliBusy || validation != ""}).Clicked() {
+					if portrait.ButtonWith(c, "Add server", "Add MCP server to Feynman", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Regular, Disabled: s.cliBusy || validation != ""}).Clicked() {
 						p.addMCPServer()
 					}
 				})

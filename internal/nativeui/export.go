@@ -218,6 +218,10 @@ func (w *Window) ExportPDFOptions(title string) (export.Options, pdf.Options) {
 }
 
 func (w *Window) ExportMarkdown(formatID string) {
+	w.exportMarkdown(formatID, mygo.MenuActivationByKeyboard())
+}
+
+func (w *Window) exportMarkdown(formatID string, keyboard bool) {
 	if w == nil {
 		return
 	}
@@ -271,13 +275,13 @@ func (w *Window) ExportMarkdown(formatID string) {
 				w.pandocStatusChanged()
 			}
 			if !pandocStatus.Available {
-				w.showPandocDialogAsync(pandocStatus)
+				w.showPandocDialogAsync(pandocStatus, keyboard)
 				return
 			}
 		}
 		target, err := w.ChooseExportPath(defaultPath, format.Ext)
 		if err != nil || target == "" {
-			w.exportDone(export.Result{}, "", err)
+			w.exportDone(export.Result{}, "", err, keyboard)
 			return
 		}
 		if err := ctx.Err(); err != nil {
@@ -286,7 +290,7 @@ func (w *Window) ExportMarkdown(formatID string) {
 		if formatID == "markdown-latex" {
 			assetDir, err := chooseUniqueAssetDir(filepath.Dir(target), filepath.Base(target))
 			if err != nil {
-				w.exportDone(export.Result{}, "", err)
+				w.exportDone(export.Result{}, "", err, keyboard)
 				return
 			}
 			options.AssetDir = assetDir
@@ -298,14 +302,14 @@ func (w *Window) ExportMarkdown(formatID string) {
 			result, err = markdownexport.Render(text, options)
 		}
 		if err != nil {
-			w.exportDone(result, "", err)
+			w.exportDone(result, "", err, keyboard)
 			return
 		}
 		if formatID == "markdown-pdf" {
 			data, err := PrintPDF(ctx, result.Data, pdfOpts)
 			if err != nil {
 				if !errors.Is(err, context.Canceled) {
-					w.exportDone(result, "", err)
+					w.exportDone(result, "", err, keyboard)
 				}
 				return
 			}
@@ -314,7 +318,7 @@ func (w *Window) ExportMarkdown(formatID string) {
 		if ctx.Err() != nil {
 			return
 		}
-		w.WriteExport(target, result)
+		w.WriteExport(target, result, keyboard)
 	}()
 }
 
@@ -327,36 +331,27 @@ func exportPath(path, name, ext string) string {
 	return filepath.Join(dir, name)
 }
 
-func (w *Window) showPandocDialogAsync(status pandoc.Status) {
-	show := func() {
+func (w *Window) showPandocDialogAsync(status pandoc.Status, keyboard bool) {
+	w.applyOnDraw(func() {
 		body := "Pandoc 2.15.0 or later is required for this export format."
 		if status.Error != "" {
 			body += "\n\n" + status.Error
 		}
-		w.showDialog(&windowDialog{kind: "pandoc", open: true, title: "Pandoc is required", body: body})
+		w.showDialog(&windowDialog{kind: "pandoc", open: true, title: "Pandoc is required", body: body}, keyboard)
 		if w.win != nil {
 			w.win.Invalidate()
 		}
 		if pandocDialogShown != nil {
 			pandocDialogShown()
 		}
-	}
-	if w.Native() != nil {
-		w.Native().Update(show)
-		return
-	}
-	show()
+	})
 }
 
 func (w *Window) NotifyAsync(spec portrait.ToastSpec) {
 	if w == nil {
 		return
 	}
-	if w.Native() != nil {
-		w.Native().Update(func() { w.Notify(spec) })
-		return
-	}
-	w.Notify(spec)
+	w.applyOnDraw(func() { w.Notify(spec) })
 }
 
 func (w *Window) ChooseExportPath(defaultPath, ext string) (string, error) {
@@ -494,7 +489,7 @@ func writeAttachmentsExclusive(dir string, attachments []export.Attachment) erro
 	return nil
 }
 
-func (w *Window) WriteExport(target string, result export.Result) {
+func (w *Window) WriteExport(target string, result export.Result, keyboard bool) {
 	if w == nil {
 		return
 	}
@@ -502,7 +497,7 @@ func (w *Window) WriteExport(target string, result export.Result) {
 	if err == nil {
 		err = writeExportFile(target, result.Data)
 	}
-	w.exportDone(result, target, err)
+	w.exportDone(result, target, err, keyboard)
 }
 
 func formatExportWarnings(warnings []string) string {
@@ -554,28 +549,28 @@ func (w *Window) SavePDF(defaultPath string, result export.Result) {
 func (w *Window) saveExport(defaultPath string, result export.Result, ext string) {
 	target, err := w.ChooseExportPath(defaultPath, ext)
 	if err != nil || target == "" {
-		w.exportDone(result, "", err)
+		w.exportDone(result, "", err, false)
 		return
 	}
-	w.WriteExport(target, result)
+	w.WriteExport(target, result, false)
 }
 
-func (w *Window) exportDone(result export.Result, target string, err error) {
+func (w *Window) exportDone(result export.Result, target string, err error, keyboard bool) {
+	if err != nil && !errors.Is(err, mygo.ErrCanceled) {
+		w.ShowAlertAsync("Export failed", err.Error(), keyboard)
+		return
+	}
 	w.notifyLater(func() (portrait.ToastSpec, bool) {
-		switch {
-		case err == nil && target != "":
-			toast := portrait.ToastSpec{ID: "export", Tone: portrait.Tones.Success, Title: "Exported " + filepath.Base(target)}
-			if len(result.Warnings) > 0 {
-				toast.Tone = portrait.Tones.Warning
-				toast.Title = fmt.Sprintf("Exported %s with %d warnings", filepath.Base(target), len(result.Warnings))
-				toast.Action = "Details"
-				toast.OnAction = func() { w.ShowAlert("Export warnings", formatExportWarnings(result.Warnings)) }
-			}
-			return toast, true
-		case errors.Is(err, mygo.ErrCanceled), err == nil:
+		if err != nil || target == "" {
 			return portrait.ToastSpec{}, false
-		default:
-			return portrait.ToastSpec{ID: "export", Tone: portrait.Tones.Danger, Title: "Export failed: " + err.Error()}, true
 		}
+		toast := portrait.ToastSpec{ID: "export", Tone: portrait.Tones.Success, Title: "Exported " + filepath.Base(target)}
+		if len(result.Warnings) > 0 {
+			toast.Tone = portrait.Tones.Warning
+			toast.Title = fmt.Sprintf("Exported %s with %d warnings", filepath.Base(target), len(result.Warnings))
+			toast.Action = "Details"
+			toast.OnAction = func(keyboard bool) { w.showAlert("Export warnings", formatExportWarnings(result.Warnings), keyboard) }
+		}
+		return toast, true
 	})
 }

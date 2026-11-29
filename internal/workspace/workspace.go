@@ -56,19 +56,22 @@ type CloseResult struct {
 }
 
 type NativeCommand struct {
-	ID      string `json:"id"`
-	Command string `json:"command"`
-	Attempt int    `json:"attempt,omitempty"`
+	ID       string `json:"id"`
+	Command  string `json:"command"`
+	Attempt  int    `json:"attempt,omitempty"`
+	Keyboard bool   `json:"-"`
 }
 
 type QuitFailure struct {
 	Title, Body string
+	Keyboard    bool
 }
 
 var (
-	WorkspaceChanged = desktop.Event[WorkspaceSnapshot]{}
-	CommandRequested = desktop.Event[NativeCommand]{}
-	QuitFailed       = desktop.Event[QuitFailure]{}
+	WorkspaceChanged  = desktop.Event[WorkspaceSnapshot]{}
+	DocumentPresented = desktop.Event[string]{}
+	CommandRequested  = desktop.Event[NativeCommand]{}
+	QuitFailed        = desktop.Event[QuitFailure]{}
 )
 
 const (
@@ -305,6 +308,7 @@ func (h *Service) Open(ctx context.Context, path string) (DocumentInfo, error) {
 	for _, item := range candidates {
 		if fsutil.SameFile(item.path, abs) {
 			h.activate(item.session)
+			h.presentDocument(item.session)
 			if w := item.session.doc.Window(); w != nil {
 				w.Show()
 				w.Focus()
@@ -360,6 +364,7 @@ func (h *Service) OpenWorkspace(ctx context.Context, root string) error {
 	for _, item := range candidates {
 		if fsutil.SameRoot(item.root, abs) {
 			h.activateWorkspace(item.ws)
+			h.presentWorkspaceDocument(item.ws)
 			item.ws.win.Show()
 			item.ws.win.Focus()
 			h.rememberRoot(abs)
@@ -393,6 +398,7 @@ func (h *Service) ActivateWorkspace(ctx context.Context, workspaceID string) err
 		return errNoWorkspace
 	}
 	h.activateWorkspace(w)
+	h.presentWorkspaceDocument(w)
 	if w.win != nil {
 		w.win.Show()
 		w.win.Focus()
@@ -442,6 +448,7 @@ func (h *Service) Duplicate(ctx context.Context, documentID string) (DocumentInf
 	if err != nil {
 		return DocumentInfo{}, err
 	}
+	h.presentDocument(d)
 	return d.info(), nil
 }
 
@@ -451,11 +458,27 @@ func (h *Service) Activate(ctx context.Context, documentID string) error {
 		return err
 	}
 	h.activate(s)
+	h.presentDocument(s)
 	if win := h.sessionWindow(s); win != nil {
 		win.Show()
 		win.Focus()
 	}
 	return nil
+}
+
+func (h *Service) presentDocument(s *docSession) {
+	if win := h.sessionWindow(s); win != nil {
+		_ = DocumentPresented.Emit(win, s.id)
+	}
+}
+
+func (h *Service) presentWorkspaceDocument(w *workspace) {
+	h.mu.Lock()
+	s := h.byID[w.active]
+	h.mu.Unlock()
+	if s != nil {
+		h.presentDocument(s)
+	}
 }
 
 func (h *Service) activate(s *docSession) {
@@ -630,7 +653,7 @@ func (h *Service) InterceptCommand(role mygo.MenuRole, doc *mygo.Document[string
 	if !matchesVisibleDocument {
 		return true
 	}
-	_ = CommandRequested.Emit(win, NativeCommand{ID: doc.ID(), Command: cmd})
+	_ = CommandRequested.Emit(win, NativeCommand{ID: doc.ID(), Command: cmd, Keyboard: mygo.MenuActivationByKeyboard()})
 	return true
 }
 
@@ -696,7 +719,7 @@ func (h *Service) InterceptWindowClose(win *mygo.Window) bool {
 	if skip {
 		return false
 	}
-	_ = CommandRequested.Emit(win, NativeCommand{Command: "closeWorkspace"})
+	_ = CommandRequested.Emit(win, NativeCommand{Command: "closeWorkspace", Keyboard: mygo.MenuActivationByKeyboard()})
 	return true
 }
 
@@ -819,7 +842,7 @@ func (h *Service) forgetWindow(win *mygo.Window) {
 	}()
 }
 
-func (h *Service) WaitForSessionWrites(limit time.Duration) {
+func (h *Service) WaitForSessionWrites(limit time.Duration) bool {
 	done := make(chan struct{})
 	go func() {
 		h.sessionWG.Wait()
@@ -827,6 +850,8 @@ func (h *Service) WaitForSessionWrites(limit time.Duration) {
 	}()
 	select {
 	case <-done:
+		return true
 	case <-time.After(limit):
+		return false
 	}
 }

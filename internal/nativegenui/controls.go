@@ -19,7 +19,6 @@ const (
 	controlHeight = 40
 	controlRadius = 10
 	dateLayout    = "2006-01-02"
-	burstLength   = 1600 * time.Millisecond
 )
 
 type press struct {
@@ -267,32 +266,20 @@ func named(el ui.Element, label, fallback string, required bool) ui.Element {
 }
 
 func (r *Reading) button(c *ui.Context, p props, at place) {
-	look, size := portrait.Accent, portrait.Sizes.Regular
+	size := portrait.Sizes.Regular
 	switch p.text("size") {
 	case "sm":
 		size = portrait.Sizes.Compact
 	case "lg":
 		size = portrait.Sizes.Large
 	}
-	switch p.text("variant") {
-	case "outline":
-		look = portrait.Raised
-	case "soft":
-		look = portrait.Raised
-	case "ghost":
-		look = portrait.Quiet
-	}
-	if p.text("color") == "danger" {
-		look = portrait.Danger
-		if p.text("variant") == "outline" {
-			look = portrait.DangerOutline
-		}
-	}
 	label, disabled := p.text("label"), p.on("disabled")
-	button := portrait.ButtonWith(c, label, label, portrait.ButtonSpec{Look: look, Size: size}).Disabled(disabled).Shrink(0)
-	if p.text("color") == "success" && look == portrait.Accent {
-		button.Background(portrait.Colors.Success)
+	color := p.text("color")
+	spec := portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: size, DangerText: color == "danger"}
+	if color == "success" {
+		spec.Ink = portrait.Tones.Success.Ink
 	}
+	button := portrait.ButtonWith(c, label, label, spec).Disabled(disabled).Shrink(0)
 	if p.on("block") {
 		button.AlignSelf(ui.Stretch)
 		if at.row {
@@ -302,11 +289,11 @@ func (r *Reading) button(c *ui.Context, p props, at place) {
 		button.AlignSelf(ui.Start)
 	}
 	if name := p.text("icon"); name != "" {
-		iconInk := portrait.Colors.OnAccent
-		if look == portrait.Raised || look == portrait.Quiet {
-			iconInk = portrait.Colors.Ink
-		} else if look == portrait.DangerOutline {
-			iconInk = portrait.Colors.Danger
+		iconInk := portrait.Colors.Ink
+		if spec.DangerText {
+			iconInk = portrait.Tones.Danger.Ink
+		} else if color == "success" {
+			iconInk = portrait.Tones.Success.Ink
 		}
 		button.Children(func() { r.glyph(c, name, portrait.IconSizes.M, iconInk) })
 	}
@@ -326,17 +313,14 @@ func (r *Reading) control(c *ui.Context, e *openuilang.Element, p props, path st
 		if label == "" {
 			label = p.text("icon")
 		}
-		look := portrait.Raised
-		switch p.text("variant") {
-		case "ghost":
+		look := portrait.ActionSecondary
+		if p.text("variant") == "ghost" {
 			look = portrait.Quiet
-		case "solid":
-			look = portrait.Accent
 		}
 		button := portrait.ButtonWith(c, "", label, portrait.ButtonSpec{Look: look, Size: portrait.Sizes.Regular}).Tooltip(p.text("label")).Radius(portrait.Radii.Pill).Shrink(0).AlignSelf(ui.Start)
 		iconInk := portrait.Colors.Ink
-		if look == portrait.Accent {
-			iconInk = portrait.Colors.OnAccent
+		if look == portrait.Quiet {
+			iconInk = portrait.Colors.Ink2
 		}
 		button.Children(func() { r.glyph(c, p.text("icon"), portrait.IconSizes.L, iconInk) })
 		if button.Clicked() {
@@ -824,12 +808,12 @@ func (r *Reading) timer(c *ui.Context, field bound, p props, state *componentSta
 			if state.running {
 				toggle = "Pause"
 			}
-			if portrait.ButtonWith(c.Key("toggle"), toggle, toggle, portrait.ButtonSpec{Look: portrait.Raised}).Disabled(left == 0).Clicked() && left > 0 {
+			if portrait.ButtonWith(c.Key("toggle"), toggle, toggle, portrait.ButtonSpec{Look: portrait.ActionSecondary}).Disabled(left == 0).Clicked() && left > 0 {
 				state.running = !state.running
 				state.date = c.Now()
 				c.Services().Invalidate()
 			}
-			if portrait.ButtonWith(c.Key("reset"), "Reset", "Reset timer", portrait.ButtonSpec{Look: portrait.Raised}).Disabled(left == state.number && !state.running).Clicked() {
+			if portrait.ButtonWith(c.Key("reset"), "Reset", "Reset timer", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Disabled(left == state.number && !state.running).Clicked() {
 				state.running = false
 				field.set(state.number)
 			}
@@ -853,12 +837,13 @@ func (r *Reading) celebration(c *ui.Context, when bool, state *componentState) {
 		return
 	}
 	passed := c.Now().Sub(state.date)
-	if passed >= burstLength || !when {
+	duration := portrait.Motion.Celebration
+	if passed >= duration || !when {
 		state.running = false
 		return
 	}
 	c.After(16 * time.Millisecond)
-	progress := float32(passed) / float32(burstLength)
+	progress := float32(passed) / float32(duration)
 	ui.Column(c).Height(0).AlignSelf(ui.Stretch).AccessHidden(true).Draw(func(painter *ui.Painter, box ui.Rect) {
 		for i := range 48 {
 			seed := float64(i)

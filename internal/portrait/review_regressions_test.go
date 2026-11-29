@@ -10,8 +10,8 @@ import (
 func TestGroupDoesNotAccumulateHandlesAcrossFrames(t *testing.T) {
 	app := ui.NewTester(func(c *ui.Context) {
 		portrait.Group(c, "Review actions", func(g *portrait.GroupBuilder) {
-			g.Add(portrait.Button(c, "Accept", "Accept"))
-			g.Add(portrait.Button(c, "Reject", "Reject"))
+			g.Add(portrait.SecondaryButton(c, "Accept", "Accept"))
+			g.Add(portrait.SecondaryButton(c, "Reject", "Reject"))
 		})
 	}, 400, 120)
 	for i := 0; i < 100; i++ {
@@ -32,11 +32,11 @@ func TestConfirmDoesNotStealFocusLaterWhenTriggerDisappeared(t *testing.T) {
 	app := ui.NewTester(func(c *ui.Context) {
 		ui.Row(c).Gap(8).Children(func() {
 			if showTrigger {
-				if portrait.Button(c, "Delete", "Delete").Bind(&trigger).Clicked() {
+				if portrait.SecondaryButton(c, "Delete", "Delete").Bind(&trigger).Clicked() {
 					open = true
 				}
 			}
-			portrait.Button(c, "Keep", "Keep").Bind(&other)
+			portrait.SecondaryButton(c, "Keep", "Keep").Bind(&other)
 		})
 		portrait.Confirm(c, &open, portrait.ConfirmSpec{
 			Title: "Delete item?", Body: "This cannot be undone.",
@@ -81,11 +81,11 @@ func TestConfirmDoesNotStealFocusLaterWhenTriggerWasDisabled(t *testing.T) {
 	open := false
 	app := ui.NewTester(func(c *ui.Context) {
 		ui.Row(c).Gap(8).Children(func() {
-			del := portrait.Button(c, "Delete", "Delete").Bind(&trigger).Disabled(disableTrigger)
+			del := portrait.SecondaryButton(c, "Delete", "Delete").Bind(&trigger).Disabled(disableTrigger)
 			if del.Clicked() {
 				open = true
 			}
-			portrait.Button(c, "Keep", "Keep").Bind(&other)
+			portrait.SecondaryButton(c, "Keep", "Keep").Bind(&other)
 		})
 		portrait.Confirm(c, &open, portrait.ConfirmSpec{
 			Title: "Delete item?", Body: "This cannot be undone.",

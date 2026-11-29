@@ -29,7 +29,7 @@ func TestReaderNoteShortcutsFollowNoteFocus(t *testing.T) {
 	app := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Children(func() {
 			p.drawSources(c, v, workspace.DocumentInfo{Path: "doc.md"}, card, false)
-			portrait.Button(c, "Elsewhere", "Elsewhere").Absolute().Left(20).Bottom(20)
+			portrait.SecondaryButton(c, "Elsewhere", "Elsewhere").Absolute().Left(20).Bottom(20)
 		})
 	}, 620, 420)
 	app.Frame()
@@ -249,6 +249,85 @@ func TestChangedConditionalSourcesNameTheirStatementsEvenWhenHidden(t *testing.T
 	settings.Frame()
 	if !settings.HasText("Regenerate changed (1)") || settings.HasText("Regenerate changed (2)") {
 		t.Errorf("the update action did not reduce its changed count: %v", settings.Texts())
+	}
+}
+
+func TestLocalViewLoadHidesTheSkeletonUntil300msAndHoldsIt500ms(t *testing.T) {
+	v := &documentView{}
+	p := &panel{win: &nativeui.Window{}}
+	app := ui.NewTester(func(c *ui.Context) {
+		p.drawView(c, v, workspace.DocumentInfo{Name: "Guide.md"}, "", false)
+	}, 640, 420)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); ok {
+		t.Fatal("local load showed a skeleton immediately")
+	}
+
+	app.Advance(299 * time.Millisecond)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); ok {
+		t.Fatal("local load showed a skeleton at 299ms")
+	}
+
+	app.Advance(time.Millisecond)
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); !ok {
+		t.Fatal("local load hid the skeleton after 300ms")
+	}
+
+	v.loaded = true
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); !ok {
+		t.Fatal("local load hid the skeleton as soon as the file arrived")
+	}
+
+	app.Advance(499 * time.Millisecond)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); !ok {
+		t.Fatal("local load hid the skeleton before 500ms on screen")
+	}
+
+	app.Advance(time.Millisecond)
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); ok {
+		t.Fatal("local load left the skeleton after 500ms on screen")
+	}
+}
+
+func TestLocalViewLoadThatFinishesIn299msNeverShowsASkeleton(t *testing.T) {
+	v := &documentView{}
+	p := &panel{win: &nativeui.Window{}}
+	app := ui.NewTester(func(c *ui.Context) {
+		p.drawView(c, v, workspace.DocumentInfo{Name: "Guide.md"}, "", false)
+	}, 640, 420)
+	app.Frame()
+	v.loaded = true
+	app.Advance(299 * time.Millisecond)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); ok {
+		t.Fatal("a 299ms load still showed the skeleton")
+	}
+	app.Advance(time.Millisecond)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); ok {
+		t.Fatal("a leftover timer showed the skeleton after a fast load")
+	}
+	if !app.HasText("No view yet") {
+		t.Fatalf("fast load did not reach the empty state: %v", app.Texts())
+	}
+}
+
+func TestGeneratingViewShowsImmediately(t *testing.T) {
+	v := &documentView{loaded: true, cancel: func() {}}
+	p := &panel{win: &nativeui.Window{}}
+	app := ui.NewTester(func(c *ui.Context) {
+		p.drawView(c, v, workspace.DocumentInfo{Name: "Guide.md"}, "", true)
+	}, 640, 420)
+	app.Frame()
+	status, ok := app.AccessByRole(ui.RoleStatus, "Generating view…")
+	if !ok || !app.HasText("Your agent is laying out this document.") {
+		t.Fatalf("generation waited to show its status: %v", app.Texts())
+	}
+	if !status.Busy {
+		t.Fatal("generation status is not busy")
 	}
 }
 

@@ -577,7 +577,11 @@ func (h *Service) OpenFiles(ctx context.Context) error {
 	if w, err := h.workspaceOf(ctx); err == nil && w != nil {
 		parent = w.win
 	}
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: parent, Title: "Open Markdown", Filters: []mygo.FileFilter{{Name: "Markdown Document", Extensions: []string{"md", "markdown"}}}, Multiple: true})
+	pick := h.OpenFilePanel
+	if pick == nil {
+		pick = mygo.Dialog.Open
+	}
+	paths, err := pick(mygo.OpenDialogOptions{Parent: parent, Title: "Open Markdown", Filters: []mygo.FileFilter{{Name: "Markdown Document", Extensions: []string{"md", "markdown"}}}, Multiple: true})
 	if err != nil {
 		return err
 	}

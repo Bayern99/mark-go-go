@@ -642,8 +642,8 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		}
 		return 0, false
 	case wmCommand:
-		if hiword(wp) == 0 && lp == 0 { // a menu item
-			w.b.menuCommand(loword(wp), w)
+		if lp == 0 && hiword(wp) <= 1 { // a menu item or accelerator
+			w.b.menuCommandWithInput(loword(wp), w, hiword(wp) == 1)
 			return 0, true
 		}
 	case wmEnterMenuLoop:

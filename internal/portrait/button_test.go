@@ -18,7 +18,6 @@ func TestButtonSpecLookSizeAndStateMatrix(t *testing.T) {
 		{"accent", portrait.Accent},
 		{"quiet", portrait.Quiet},
 		{"danger", portrait.Danger},
-		{"danger-outline", portrait.DangerOutline},
 		{"link", portrait.Link},
 	}
 	sizes := []struct {
@@ -105,7 +104,7 @@ func TestDisabledButtonsDoNotPaintHoverFeedback(t *testing.T) {
 		look portrait.Look
 	}{
 		{"raised", portrait.Raised}, {"accent", portrait.Accent}, {"quiet", portrait.Quiet},
-		{"danger", portrait.Danger}, {"danger-outline", portrait.DangerOutline}, {"link", portrait.Link},
+		{"danger", portrait.Danger}, {"link", portrait.Link},
 	}
 	for _, tc := range looks {
 		t.Run(tc.name, func(t *testing.T) {
@@ -127,10 +126,11 @@ func TestDisabledButtonsDoNotPaintHoverFeedback(t *testing.T) {
 func TestDangerButtonsSeparateFromSimilarAccents(t *testing.T) {
 	eachLook(t, func(t *testing.T, _ portrait.Space, _ bool) {
 		wantWarning := tokenHueDistance(portrait.Colors.Accent, portrait.Colors.Danger) <= 35
-		for _, look := range []portrait.Look{portrait.Danger, portrait.DangerOutline} {
+		for _, spec := range []portrait.ButtonSpec{{Look: portrait.Danger}, {Look: portrait.ActionSecondary, DangerText: true}} {
 			render := func(leading portrait.Icon) []uint32 {
 				tt := ui.NewTester(onChrome(func(c *ui.Context) {
-					portrait.ButtonWith(c, "Delete", "Delete", portrait.ButtonSpec{Look: look, Leading: leading})
+					spec.Leading = leading
+					portrait.ButtonWith(c, "Delete", "Delete", spec)
 				}), 240, 120)
 				tt.Frame()
 				info, _ := tt.AccessByRole(ui.RoleButton, "Delete")
@@ -139,7 +139,7 @@ func TestDangerButtonsSeparateFromSimilarAccents(t *testing.T) {
 			automatic, explicit := render(portrait.IconNone), render(portrait.IconWarning)
 			same := differs(automatic, explicit) == 0
 			if same != wantWarning {
-				t.Errorf("look %v: automatic warning = %v, want %v (hue distance %.1f)", look, same, wantWarning, tokenHueDistance(portrait.Colors.Accent, portrait.Colors.Danger))
+				t.Errorf("look %v: automatic warning = %v, want %v (hue distance %.1f)", spec.Look, same, wantWarning, tokenHueDistance(portrait.Colors.Accent, portrait.Colors.Danger))
 			}
 		}
 	})
@@ -172,5 +172,35 @@ func TestDangerButtonUsesTheDangerTone(t *testing.T) {
 	r, g, b, _ := tt.Image().At(int(info.Bounds.X+info.Bounds.W)-6, int(info.Bounds.Y+info.Bounds.H/2)).RGBA()
 	if r>>8 != 171 || g>>8 != 55 || b>>8 != 47 {
 		t.Fatalf("danger fill rgb(%d, %d, %d), want 鹅血石红 rgb(171, 55, 47)", r>>8, g>>8, b>>8)
+	}
+}
+
+func TestDisabledActionsShareTheNeutralFaceAndInk(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprint(dark), func(t *testing.T) {
+			space, _ := portrait.SpaceNamed("BingFire")
+			t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
+			render := func(spec portrait.ButtonSpec) []uint32 {
+				app := ui.NewTester(onChrome(func(c *ui.Context) {
+					portrait.Use(space, dark)
+					portrait.ButtonWith(c, "Apply", "Apply", spec)
+				}), 240, 120)
+				app.Frame()
+				info, ok := app.AccessByRole(ui.RoleButton, "Apply")
+				if !ok || info.Disabled != spec.Disabled {
+					t.Fatalf("Apply did not expose its availability: %+v", info)
+				}
+				return region(app.Image(), info.Bounds)
+			}
+			primary := render(portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: true})
+			secondary := render(portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: true})
+			danger := render(portrait.ButtonSpec{Look: portrait.Danger, Disabled: true})
+			if differs(primary, secondary) != 0 || differs(danger, secondary) != 0 {
+				t.Fatal("unavailable actions still use different meanings or emphasis")
+			}
+			if enabled := render(portrait.ButtonSpec{Look: portrait.ActionPrimary}); differs(primary, enabled) == 0 {
+				t.Fatal("unavailable primary action still looks enabled")
+			}
+		})
 	}
 }

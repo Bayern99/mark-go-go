@@ -50,24 +50,24 @@ func (w *Window) SceneDialog(kind string) bool {
 	w.dialog = nil
 	switch kind {
 	case "unsaved_single":
-		w.showDialog(w.closeDecision("closeDocument", w.snapshot.Root, []string{doc.ID}, workspace.ClosePlan{Prompt: []workspace.DocumentInfo{doc}}))
+		w.showDialog(w.closeDecision("closeDocument", w.snapshot.Root, []string{doc.ID}, workspace.ClosePlan{Prompt: []workspace.DocumentInfo{doc}}), false)
 	case "unsaved_multi":
 		docs := w.snapshot.Documents
 		if len(docs) < 2 {
 			docs = append(append([]workspace.DocumentInfo(nil), docs...), workspace.DocumentInfo{ID: "untitled", Name: "Untitled 2"})
 		}
 		ids := infoIDs(docs)
-		w.showDialog(w.closeDecision("closeWorkspace", w.snapshot.Root, ids, workspace.ClosePlan{Prompt: docs}))
+		w.showDialog(w.closeDecision("closeWorkspace", w.snapshot.Root, ids, workspace.ClosePlan{Prompt: docs}), false)
 	case "conflict_decision":
-		w.openConflict(doc.ID)
+		w.openConflict(doc.ID, false)
 	case "readonly_decision":
-		w.openReadOnly(doc.ID)
+		w.openReadOnly(doc.ID, false)
 	case "rename_prompt":
-		w.openRename(doc.ID)
+		w.openRename(doc.ID, false)
 	case "move_picker":
-		w.openMove(doc.ID)
+		w.openMove(doc.ID, false)
 	case "revert_confirm":
-		w.openRevert(doc.ID)
+		w.openRevert(doc.ID, false)
 	case "quit_failed":
 		w.ShowAlert("Could not quit Mark Go Go", "Mark Go Go could not safely prepare all open documents for quitting.\n\nYour documents are still open. Resolve the issue, then choose Quit again.")
 	default:
@@ -80,6 +80,7 @@ func (w *Window) SceneDialog(kind string) bool {
 // titles and Backdrop take the tokens the shell paints with rather than the
 // system appearance's.
 func (w *Window) DrawDialog(c *ui.Context) {
+	w.runOnDraw()
 	if w.dialog == nil {
 		return
 	}

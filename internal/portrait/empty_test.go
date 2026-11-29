@@ -16,7 +16,7 @@ func TestEmptyStacksContentAndRunsItsAction(t *testing.T) {
 			Title:       "No checkpoints",
 			Description: "Save a version to compare or restore it later.",
 			Action: func(c *ui.Context) ui.Element {
-				button := portrait.QuietButton(c, "Create checkpoint", "Create checkpoint")
+				button := portrait.SecondaryButton(c, "Create checkpoint", "Create checkpoint")
 				if button.Clicked() {
 					clicked = true
 				}

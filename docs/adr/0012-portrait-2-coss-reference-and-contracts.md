@@ -50,8 +50,8 @@ Portrait 的设计变量不再只以退役 WebUI 为唯一基准。每个导出�
 
 ## 材质与交互
 
-- 按钮按控件扩展既有 `Look`：`Raised`、`Accent`、`Quiet`，新增 `Danger`、`DangerOutline`、`Link`。工具条内一律 `Quiet`。不新造 `Outline` 按钮、`InputLine` 或 `FlatCard`。
-- 容器沿用 0.5px 阴影 hairline。`Card` 复用 `Materials.Sheet`，可放在 Glass 底面上（例如停靠的 Feynman 面板）；`Frame` 托盘只允许放在 Paper 底面上。
+- 共用文字按钮为 `ActionPrimary` 与 `ActionSecondary`。破坏性确认用 `Danger`，其他破坏性动作使用次按钮并以危险色标记文字。`Quiet` 用于纯图标，`Link` 用于行内文字。
+- 容器沿用 0.5px 阴影 hairline。`Card` 复用 `Materials.Sheet`，可放在 Glass 底面上（例如停靠的 Feynman 面板）；`Frame` 使用一张有内边距的 `Materials.Card`。
 - 不可逆操作 Clear API key、Remove MCP server、Delete conversation 弹出 `Confirm`：基于 `DialogBase`，默认聚焦 Cancel，按钮右对齐为 Cancel（Raised）与确认（Danger）；Esc 或点击背景等同 Cancel；`Return *ui.Handle` 归还焦点；遮罩 `ModalScrim = RGBA(29, 29, 31, 0.12)`，不模糊。Delete note 不弹确认，由编辑器 Undo 撤销。
 - 右键菜单保留 macOS 原生 `SystemMenus`。
 

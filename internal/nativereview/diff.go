@@ -342,7 +342,7 @@ func trailingRun(body string) string {
 }
 
 func hunkButtons(c *ui.Context, h review.DiffHunk, decisions map[string]review.HunkDecision) {
-	portrait.Group(c, "Hunk actions", func(g *portrait.GroupBuilder) {
+	group := portrait.Group(c, "Hunk actions", func(g *portrait.GroupBuilder) {
 		if decide(c, g, "Accept", "Accept hunk", decisions[h.ID] == review.HunkAccepted, h.Conflict) {
 			decisions[h.ID] = review.HunkAccepted
 		}
@@ -353,10 +353,11 @@ func hunkButtons(c *ui.Context, h review.DiffHunk, decisions map[string]review.H
 			delete(decisions, h.ID)
 		}
 	})
+	portrait.Materials.Raised.Apply(group)
 }
 
 func decide(c *ui.Context, g *portrait.GroupBuilder, title, label string, selected, disabled bool) bool {
-	b := portrait.ButtonWith(c, title, label, portrait.ButtonSpec{Look: portrait.Quiet, Selected: selected}).Disabled(disabled)
+	b := portrait.ButtonWith(c, title, label, portrait.ButtonSpec{Look: portrait.ActionSecondary, Selected: selected}).Disabled(disabled)
 	if disabled {
 		b.Opacity(0.5)
 	}

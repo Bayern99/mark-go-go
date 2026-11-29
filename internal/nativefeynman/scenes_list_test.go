@@ -36,6 +36,8 @@ type shellScene struct {
 	space         string
 	dark          bool
 	dialog        string
+	settings      string
+	witness       []string
 	act           func(*ui.Tester)
 	actSource     func(*ui.Tester, *nativeeditor.Document)
 	research      func(*panel)
@@ -53,6 +55,71 @@ func sceneActions(model *nativeui.Model) nativeui.Actions {
 					model.Workspace.Documents[i].ViewMode = mode
 				}
 			}
+		},
+		Filter: func(q string) { model.Search.Query = q },
+	}
+}
+
+func loadReadmeFixture(t *testing.T) (string, string) {
+	t.Helper()
+	root := filepath.Join("..", "testdata", "readme")
+	md, err := os.ReadFile(filepath.Join(root, "kissaten.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := os.ReadFile(filepath.Join(root, "kissaten.md.genui.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(md), string(view)
+}
+
+func readmeSceneModel() nativeui.Model {
+	m := sceneModel(false, "genui")
+	root := "/Users/ada/Field Notes"
+	path := root + "/Essays/Kissaten.md"
+	m.GenUI = true
+	m.Crumbs = workspace.Breadcrumbs(root, path)
+	for i := range m.Workspace.Documents {
+		if m.Workspace.Documents[i].ID == "a" {
+			m.Workspace.Documents[i].Name = "Kissaten.md"
+			m.Workspace.Documents[i].Path = path
+			m.Workspace.Documents[i].ViewMode = "genui"
+		}
+	}
+	for i := range m.Navigation.Entries {
+		if m.Navigation.Entries[i].DocumentID == "a" {
+			m.Navigation.Entries[i].Name = "Kissaten.md"
+			m.Navigation.Entries[i].Path = path
+		}
+	}
+	return m
+}
+
+func readmeScenes() []shellScene {
+	return []shellScene{
+		{
+			name: "hero-genui", width: 1280, height: 820, mode: "genui", space: "JiaWood",
+			witness: []string{"Kissaten", "Time is the product", "Independent shops, 2023", "Generate"},
+		},
+		{
+			name: "genui-source", width: 1280, height: 820, mode: "genui", space: "JiaWood",
+			witness: []string{"Independent shops, 2023", "Open in Markdown", "Source preview: Shops by prefecture"},
+			act: func(app *ui.Tester) {
+				if title, ok := app.Find("Independent shops, 2023"); ok {
+					app.Move(title.X+title.W/2, title.Y+title.H/2)
+				}
+				app.Frame()
+				_ = app.Click("Shops by prefecture")
+			},
+		},
+		{
+			name: "feynman-review", width: 1280, height: 820, feynman: true, mode: "preview", space: "JiaWood",
+			witness: []string{"Change proposals", "Accept hunk", "Apply decisions"},
+		},
+		{
+			name: "appearance-spaces", width: 1280, height: 820, mode: "preview", space: "JiaWood", settings: "appearance",
+			witness: []string{"Theme", "Wu Xing Space", "Space: Jia Wood"},
 		},
 	}
 }
@@ -80,10 +147,260 @@ func openSettingsScene(category string) func(*ui.Tester) {
 	return func(app *ui.Tester) {
 		app.Key(ui.Cmd, ui.KeyComma)
 		app.Frame()
+		switch category {
+		case "Models & Providers", "Search & Papers", "MCP Servers", "Packages":
+			_ = app.Click("Plugins")
+			app.Frame()
+			_ = app.Click("Configure Feynman Research")
+			app.Frame()
+		case "GenUI":
+			_ = app.Click("Plugins")
+			app.Frame()
+			_ = app.Click("Configure GenUI")
+			app.Frame()
+			return
+		}
 		if category != "" && category != "general" {
 			_ = app.Click(category)
 		}
 	}
+}
+
+func genuiSettingsScenes() []shellScene {
+	witness := []string{"Back to Plugins", "Backend", "Test & Refresh", "Advanced"}
+	return []shellScene{
+		{name: "settings_genui_default", width: 1440, height: 900, mode: "preview", space: "MetalWater", settings: "genui", witness: witness},
+		{name: "settings_genui_signin", width: 1440, height: 900, mode: "preview", space: "WoodFire", settings: "genui", witness: append(append([]string{}, witness...), "Sign in in Terminal")},
+		{name: "settings_genui_custom", width: 1440, height: 900, mode: "preview", space: "JiaWood", settings: "genui", witness: []string{"Back to Plugins", "Backend", "Agent command", "Arguments"}},
+		{name: "settings_genui_models_failed", width: 1440, height: 900, mode: "preview", space: "GengMetal", settings: "genui", witness: []string{"Back to Plugins", "Backend", "The agent did not answer."}},
+		{name: "settings_genui_narrow", width: 640, height: 720, mode: "preview", space: "MetalWater", settings: "genui", witness: []string{"Back to Plugins", "Backend"}},
+	}
+}
+
+func settingsPageScenes() []shellScene {
+	var scenes []shellScene
+	for _, look := range []struct {
+		suffix, space string
+		dark          bool
+	}{{"JiaWood_light", "JiaWood", false}, {"MetalWater_dark", "MetalWater", true}} {
+		scenes = append(scenes,
+			shellScene{name: "general_" + look.suffix, width: 1280, height: 820, mode: "preview", settings: "general", space: look.space, dark: look.dark, witness: []string{"Default navigation view", "Default view"}},
+			shellScene{name: "appearance_" + look.suffix, width: 1280, height: 820, mode: "preview", settings: "appearance", space: look.space, dark: look.dark, witness: []string{"Theme", "Wu Xing Space", "Space: Metal–Water"}},
+		)
+	}
+	return append(scenes,
+		shellScene{name: "plugins_JiaWood_light", width: 1280, height: 820, feynman: true, mode: "preview", space: "JiaWood", settings: "plugins", witness: []string{"Configure Feynman Research", "Configure GenUI"}},
+		shellScene{name: "feynman_MetalWater_dark", width: 1280, height: 820, feynman: true, mode: "preview", space: "MetalWater", dark: true, settings: "models", research: sceneFeynmanDetail, witness: []string{"Feynman sections", "Service tier"}},
+		shellScene{name: "general_narrow_JiaWood_light", width: 560, height: 720, mode: "preview", space: "JiaWood", settings: "general", witness: []string{"Settings category", "Close settings", "Default view"}},
+	)
+}
+
+func fixSettingsPagesScenes() []shellScene {
+	var scenes []shellScene
+	for _, appearance := range []struct {
+		space, suffix string
+		dark          bool
+	}{{"JiaWood", "_light", false}, {"MetalWater", "_dark", true}} {
+		scenes = append(scenes,
+			shellScene{name: "settings_genui_default" + appearance.suffix, width: 1440, height: 900, mode: "preview", space: appearance.space, dark: appearance.dark, settings: "genui", witness: []string{"Back to Plugins", "Backend", "Test & Refresh"}},
+			shellScene{name: "settings_genui_narrow" + appearance.suffix, width: 640, height: 720, mode: "preview", space: appearance.space, dark: appearance.dark, settings: "genui", witness: []string{"Back to Plugins", "Backend"}},
+			shellScene{name: "settings_genui_custom" + appearance.suffix, width: 1440, height: 900, mode: "preview", space: appearance.space, dark: appearance.dark, settings: "genui", witness: []string{"Back to Plugins", "Agent command", "Arguments"}},
+			shellScene{name: "settings_external_agents_default" + appearance.suffix, width: 1440, height: 900, mode: "preview", space: appearance.space, dark: appearance.dark, settings: "ai-integration", witness: []string{"Copy prompt", "Not in this build", "Build command"}},
+			shellScene{name: "settings_external_agents_advanced" + appearance.suffix, width: 1440, height: 900, mode: "preview", space: appearance.space, dark: appearance.dark, settings: "ai-integration", witness: []string{"Install path", "A sandboxed tool: the shim reaches the same socket, but the sandbox has to allow it."}, act: func(app *ui.Tester) { _ = app.Click("Advanced") }},
+			shellScene{name: "settings_feynman_detail" + appearance.suffix, width: 1440, height: 900, feynman: true, mode: "preview", space: appearance.space, dark: appearance.dark, research: sceneFeynmanDetail, settings: "plugins/feynman/models", witness: []string{"Back to Plugins", "Service tier"}},
+			shellScene{name: "settings_search_genui" + appearance.suffix, width: 1440, height: 900, mode: "preview", space: appearance.space, dark: appearance.dark, settings: "plugins", witness: []string{"Search results", "Configure GenUI"}, act: func(app *ui.Tester) {
+				app.Key(0, ui.KeySlash)
+				app.Type("genui")
+			}},
+		)
+	}
+	return scenes
+}
+
+func materialCloseoutScenes() []shellScene {
+	var scenes []shellScene
+	for _, appearance := range []struct {
+		space, suffix string
+		dark          bool
+	}{{"JiaWood", "_JiaWood_light", false}, {"MetalWater", "_MetalWater_dark", true}} {
+		for _, section := range []struct {
+			name, page, mode string
+			witness          []string
+			act              func(*ui.Tester)
+		}{
+			{"settings_plugins", "plugins", "preview", []string{"Optional plugins", "Configure Feynman Research", "Configure GenUI"}, nil},
+			{"feynman_models", "plugins/feynman/models", "preview", []string{"Service tier", "Set default", "Log out"}, nil},
+			{"feynman_mcp", "plugins/feynman/mcp", "preview", []string{"library-catalogue", "reading-notes", "Remove MCP server library-catalogue"}, nil},
+			{"settings_genui_default", "genui", "preview", []string{"Backend", "Test & Refresh", "Advanced"}, nil},
+			{"settings_genui_custom", "genui", "preview", []string{"Agent command", "Arguments", "Save command", "Save arguments"}, nil},
+			{"settings_external_agents_default", "ai-integration", "preview", []string{"Copy prompt", "Command Line Tool"}, nil},
+			{"settings_external_agents_advanced", "ai-integration", "preview", []string{"Install path", "MCP (stdio)", "Copy what connects Codex"}, func(app *ui.Tester) { _ = app.Click("Advanced") }},
+			{"settings_external_agents_advanced_lower", "ai-integration", "preview", []string{"Copy what connects Codex", "MCP (stdio)"}, func(app *ui.Tester) {
+				_ = app.Click("Advanced")
+				app.Advance(time.Second)
+				if content, ok := app.Access("Settings content"); ok {
+					app.Scroll(content.Bounds.X+content.Bounds.W/2, content.Bounds.Y+content.Bounds.H/2, 0, 460)
+				}
+			}},
+			{"settings_appearance", "appearance", "preview", []string{"Theme", "Appearance"}, nil},
+			{"genui_panel_saved", "", "genui", []string{"Reading notes", "Generate", "Remove marker", "Show method", "Add note"}, func(app *ui.Tester) {
+				if title, ok := app.Find("Reading notes"); ok {
+					app.Move(title.X+title.W/2, title.Y+title.H/2)
+				}
+			}},
+			{"genui_panel_failed", "", "genui", []string{"Reading notes", "Generation failed", "Retry", "Generation failure details"}, nil},
+			{"genui_panel_failed_details", "", "genui", []string{"Reading notes", "Generation failed", "Timed out waiting for the agent response."}, func(app *ui.Tester) { _ = app.Click("Generation failure details") }},
+		} {
+			scenes = append(scenes, shellScene{
+				name: section.name + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, feynman: section.page != "",
+				mode: section.mode, settings: section.page, research: sceneFeynmanDetail,
+				witness: section.witness, act: section.act,
+			})
+		}
+	}
+	return scenes
+}
+
+const materialReaderStatements = `{
+  "version": 3,
+  "language": "openui-lang/1.0",
+  "sources": {"notes": {"heading": "Field notes"}},
+  "a2ui": [{
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "view",
+      "catalogId": "markgogo.dev:genui/v3",
+      "components": [
+        "root = Source([\"notes\"], [Card([Title(\"Reading notes\", \"lg\"), Text(\"Review the findings from the first visit.\"), Row([Button(\"Show method\", null, \"ghost\"), Button(\"Remove marker\", null, \"outline\", \"danger\")])])])"
+      ]
+    }
+  }]
+}`
+
+func feynmanSettingsScenes() []shellScene {
+	var scenes []shellScene
+	for _, section := range []struct{ name, witness string }{
+		{"general", "Show research panel"}, {"models", "Service tier"},
+		{"search", "Search provider"}, {"mcp", "Open the add MCP server form"},
+		{"packages", "Package name"}, {"diagnostics", "Run feynman doctor"},
+	} {
+		scenes = append(scenes, shellScene{
+			name: "feynman_settings_" + section.name, width: 1440, height: 900,
+			feynman: true, mode: "preview", space: "MetalWater", research: sceneFeynmanDetail,
+			settings: "plugins/feynman/" + section.name, witness: []string{"Back to Plugins", section.witness},
+		})
+	}
+	return append(scenes,
+		shellScene{name: "feynman_settings_models_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, research: sceneSettings, settings: "models", witness: []string{"Back to Plugins", "Service tier"}},
+		shellScene{name: "feynman_settings_narrow", width: 640, height: 720, feynman: true, mode: "preview", space: "MetalWater", research: sceneSettings, settings: "models", witness: []string{"Back to Plugins", "Feynman section"}},
+		shellScene{name: "feynman_settings_disabled_link", width: 1440, height: 900, mode: "preview", space: "MetalWater", settings: "tools", witness: []string{"Optional plugins", "Enable Feynman"}},
+	)
+}
+
+func fixMaterialScenes() []shellScene {
+	var scenes []shellScene
+	for _, appearance := range []struct {
+		space, suffix string
+		dark          bool
+	}{{"JiaWood", "_JiaWood_light", false}, {"MetalWater", "_MetalWater_dark", true}} {
+		scenes = append(scenes,
+			shellScene{
+				name: "sidebar_files" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, mode: "preview",
+				witness: []string{"Quiet Software.md", "Essays"},
+				act:     func(app *ui.Tester) { _ = app.Click("Essays") },
+			},
+			shellScene{
+				name: "sidebar_outline" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, mode: "preview",
+				witness: []string{"Principles", "Outline"},
+				act: func(app *ui.Tester) {
+					_ = app.Click("Outline")
+					_ = app.Click("Principles")
+				},
+			},
+			shellScene{
+				name: "sidebar_search" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, mode: "preview",
+				witness: []string{"Quiet Software.md", "Good tools recede."},
+				act: func(app *ui.Tester) {
+					_ = app.Click("Filter files")
+					_ = app.Click("Filter files and headings")
+					app.Type("Quiet")
+				},
+			},
+			shellScene{
+				name: "feynman_search" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, feynman: true, mode: "preview",
+				settings: "plugins/feynman/search", research: sceneSearchPapers,
+				witness: []string{"Back to Plugins", "Search provider", "Sign in to alphaXiv in Terminal", "Save"},
+			},
+			shellScene{
+				name: "feynman_packages" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, feynman: true, mode: "preview",
+				settings: "plugins/feynman/packages", research: sceneFeynmanDetail,
+				witness: []string{"Back to Plugins", "Package name", "Update"},
+			},
+			shellScene{
+				name: "feynman_diagnostics" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, feynman: true, mode: "preview",
+				settings: "plugins/feynman/diagnostics", research: sceneFeynmanDetail,
+				witness: []string{"Back to Plugins", "Verify Preview", "Run Setup in Terminal", "Refresh"},
+			},
+			shellScene{
+				name: "genui_panel_note" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, mode: "genui",
+				witness: []string{"Reading notes", "Save note", "Generate"},
+				act: func(app *ui.Tester) {
+					if title, ok := app.Find("Reading notes"); ok {
+						app.Move(title.X+title.W/2, title.Y+title.H/2)
+					}
+					app.Advance(time.Second)
+					_ = app.Click("Add note")
+					app.Advance(300 * time.Millisecond)
+					_ = app.Click("Reader note")
+					app.Type("Draft note")
+				},
+			},
+			shellScene{
+				name: "feynman_queue" + appearance.suffix, width: 1440, height: 900,
+				space: appearance.space, dark: appearance.dark, feynman: true, mode: "preview",
+				research: sceneQueuedResearch,
+				witness:  []string{"Clear queue", "Queue · 1 steering · 1 follow-up"},
+			},
+		)
+	}
+	return scenes
+}
+
+func sceneSearchPapers(p *panel) {
+	sceneFeynmanDetail(p)
+	p.state.alphaStatus = &feynman.CLIAlphaStatusResult{Parsed: true}
+}
+
+func sceneQueuedResearch(p *panel) {
+	p.state.queue = feynman.ResearchQueueState{
+		Steering: []string{"Tighten the opening sentence."},
+		FollowUp: []string{"What should the next heading cover?"},
+	}
+}
+
+func sceneFeynmanDetail(p *panel) {
+	sceneSettings(p)
+	p.searchProvider = "auto"
+	p.state.searchStatus = &feynman.CLISearchStatusResult{Parsed: true, Configured: true, SavedAPIKeys: "exa"}
+	p.state.alphaStatus = &feynman.CLIAlphaStatusResult{Parsed: true, LoggedIn: true, Account: "reader@example.com"}
+	p.state.mcpServers = &feynman.CLIMCPListResult{Parsed: true, Servers: []feynman.CLIMCPServer{
+		{Name: "library-catalogue", Scope: "Project", Transport: "http", Status: "Ready"},
+		{Name: "reading-notes", Scope: "Global", Transport: "stdio", Status: "Ready"},
+	}}
+	p.state.packages = &feynman.CLIPackageListResult{Parsed: true, Packages: []feynman.CLIPackageEntry{
+		{Name: "reading-journal", Description: "Keep a record of sources and notes", Kind: "Workflow", Installed: true},
+		{Name: "paper-notes", Description: "Annotate papers as you read", Kind: "Skill"},
+	}}
+	p.state.cliStatus.Sections = []feynman.CLISection{{Title: "Runtime"}}
+	p.state.doctorResult = &feynman.CLIDoctorResult{Parsed: true, Healthy: true}
 }
 
 func wuxingScenes() []shellScene {
@@ -103,8 +420,8 @@ func wuxingScenes() []shellScene {
 	scenes = append(scenes,
 		shellScene{name: "welcome_light", width: 1280, height: 820, empty: true, mode: "preview", space: "JiaWood"},
 		shellScene{name: "welcome_dark", width: 1280, height: 820, empty: true, mode: "preview", space: "MetalWater", dark: true},
-		shellScene{name: "space_popover_light", width: 1280, height: 820, mode: "preview", space: "JiaWood", act: func(app *ui.Tester) { _ = app.Click("Space") }},
-		shellScene{name: "space_popover_dark", width: 1280, height: 820, mode: "preview", space: "MetalWater", dark: true, act: func(app *ui.Tester) { _ = app.Click("Space") }},
+		shellScene{name: "sidebar_footer_light", width: 1280, height: 820, mode: "preview", space: "JiaWood"},
+		shellScene{name: "sidebar_footer_dark", width: 1280, height: 820, mode: "preview", space: "MetalWater", dark: true},
 		shellScene{name: "command_bar_dark", width: 1280, height: 820, mode: "preview", space: "WoodFire", dark: true, act: func(app *ui.Tester) { app.Key(ui.Cmd, ui.KeyK); app.Type("space") }},
 		shellScene{name: "markdown_dark", width: 1280, height: 820, mode: "markdown", space: "FiveElements", dark: true},
 		shellScene{name: "feynman_picker_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", research: sceneModels, act: openModelPicker},
@@ -114,14 +431,14 @@ func wuxingScenes() []shellScene {
 		shellScene{name: "settings_appearance_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "WoodFire", dark: true, act: openSettingsScene("Appearance")},
 		shellScene{name: "settings_appearance_narrow_light", width: 784, height: 820, mode: "preview", space: "WoodFire", act: openSettingsScene("Appearance")},
 		shellScene{name: "settings_editor_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, act: openSettingsScene("Editor")},
-		shellScene{name: "settings_models_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", research: sceneSettingsModal, act: openSettingsScene("Models & Providers")},
-		shellScene{name: "settings_models_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "FiveElements", dark: true, research: sceneSettingsModal, act: openSettingsScene("Models & Providers")},
-		shellScene{name: "settings_mcp_add_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", research: sceneSettingsModal, act: func(app *ui.Tester) {
+		shellScene{name: "settings_models_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", research: sceneSettings, act: openSettingsScene("Models & Providers")},
+		shellScene{name: "settings_models_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "FiveElements", dark: true, research: sceneSettings, act: openSettingsScene("Models & Providers")},
+		shellScene{name: "settings_mcp_add_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", research: sceneSettings, act: func(app *ui.Tester) {
 			openSettingsScene("MCP Servers")(app)
 			app.Frame()
 			_ = app.Click("Open the add MCP server form")
 		}},
-		shellScene{name: "settings_search_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, research: sceneSettingsModal, act: func(app *ui.Tester) { openSettingsScene("general")(app); app.Key(0, ui.KeySlash); app.Type("key") }},
+		shellScene{name: "settings_search_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, research: sceneSettings, act: func(app *ui.Tester) { openSettingsScene("general")(app); app.Key(0, ui.KeySlash); app.Type("key") }},
 		shellScene{name: "settings_narrow_light", width: 640, height: 720, feynman: true, mode: "preview", space: "WoodFire", act: openSettingsScene("general")},
 		shellScene{name: "workspace_menu_light", width: 1280, height: 820, mode: "preview", space: "JiaWood", act: func(app *ui.Tester) { _ = app.Click("Switch workspace") }},
 		shellScene{name: "workspace_menu_dark", width: 1280, height: 820, mode: "preview", space: "JiaWood", dark: true, act: func(app *ui.Tester) { _ = app.Click("Switch workspace") }},
@@ -140,6 +457,36 @@ func wuxingScenes() []shellScene {
 		shellScene{name: "feynman_files_empty_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", research: sceneFilesEmpty},
 	)
 	return append(scenes, pass2Scenes()...)
+}
+
+func materialRolloutScenes() []shellScene {
+	var scenes []shellScene
+	for _, theme := range []struct {
+		space string
+		dark  bool
+	}{{"JiaWood", false}, {"MetalWater", true}} {
+		suffix := "_light"
+		if theme.dark {
+			suffix = "_dark"
+		}
+		for _, sc := range []shellScene{
+			{name: "material_main"},
+			{name: "material_command", act: func(app *ui.Tester) { app.Key(ui.Cmd, ui.KeyK) }},
+			{name: "material_confirm", dialog: "revert_confirm"},
+			{name: "material_general", feynman: true, act: openSettingsScene("general")},
+			{name: "material_editor", feynman: true, act: openSettingsScene("Editor")},
+			{name: "material_research", feynman: true, research: func(p *panel) {
+				sceneActionCommands(p)
+				p.state.draft = "Compare the notes on page materials."
+			}},
+		} {
+			sc.name += "_" + theme.space + suffix
+			sc.space, sc.dark, sc.mode = theme.space, theme.dark, "preview"
+			sc.width, sc.height = 1280, 820
+			scenes = append(scenes, sc)
+		}
+	}
+	return scenes
 }
 
 func pass2Scenes() []shellScene {
@@ -173,10 +520,10 @@ func pass2Scenes() []shellScene {
 			shellScene{name: "genui_controls" + suffix, width: 1280, height: 900, mode: "genui", space: space, dark: dark},
 			shellScene{name: "diff" + suffix, width: 1280, height: 820, mode: "preview", space: space, dark: dark, act: func(app *ui.Tester) { _ = app.Click("Checkpoints") }},
 		)
-		for _, page := range []string{"Shortcuts", "Search & Papers", "Packages", "Plugins", "GenUI", "Diagnostics"} {
+		for _, page := range []string{"Shortcuts", "Search & Papers", "Packages", "Plugins", "GenUI", "External Agents", "Diagnostics"} {
 			name := strings.ToLower(strings.ReplaceAll(page, " & ", "_"))
 			name = strings.ReplaceAll(name, " ", "_")
-			scenes = append(scenes, shellScene{name: "settings_" + name + suffix, width: 1440, height: 900, feynman: true, mode: "preview", space: space, dark: dark, research: sceneSettingsModal, act: openSettingsScene(page)})
+			scenes = append(scenes, shellScene{name: "settings_" + name + suffix, width: 1440, height: 900, feynman: true, mode: "preview", space: space, dark: dark, research: sceneSettings, act: openSettingsScene(page)})
 		}
 	}
 	return scenes
@@ -317,6 +664,19 @@ func TestPass2SceneCoverage(t *testing.T) {
 	}
 }
 
+func TestReadmeSceneCoverage(t *testing.T) {
+	scenes := readmeScenes()
+	if len(scenes) != 4 {
+		t.Fatalf("readme scenes = %d, want 4", len(scenes))
+	}
+	want := []string{"hero-genui", "genui-source", "feynman-review", "appearance-spaces"}
+	for i, name := range want {
+		if scenes[i].name != name {
+			t.Fatalf("readme scene %d = %q, want %q", i, scenes[i].name, name)
+		}
+	}
+}
+
 func sceneHistory(p *panel) {
 	p.state.sessionsOpen = true
 	p.state.sessionRows = []feynman.ResearchConversation{{ID: "current", Title: "Quiet software", Current: true, Preview: "Current research"}, {ID: "older", Title: "Reading notes", Preview: "An earlier conversation"}}
@@ -364,11 +724,6 @@ func sceneLinkHover(app *ui.Tester, source *nativeeditor.Document) {
 		app.Advance(time.Second)
 		app.Frame()
 	}
-}
-
-func sceneSettingsModal(p *panel) {
-	sceneSettings(p)
-	p.state.selectedTab = "chat"
 }
 
 func openModelPicker(app *ui.Tester) {

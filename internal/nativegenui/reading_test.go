@@ -256,7 +256,7 @@ func TestCardsLandAtOnceWithReducedMotion(t *testing.T) {
 	}
 }
 
-func TestHaloAndRimSweepOnceWhenAViewIsGenerated(t *testing.T) {
+func TestHaloSweepsOnceWhenAViewIsGenerated(t *testing.T) {
 	var reader nativegenui.Reading
 	reader.Load(threeCards(t))
 	tt := ui.NewTester(reader.View, 520, 600)
@@ -430,7 +430,7 @@ func TestLocatedCardSourceButtonStillWorksDuringHighlight(t *testing.T) {
 	}
 	clicks := 0
 	reader := nativegenui.Reading{Sources: func(c *ui.Context, _ nativegenui.Node) {
-		if portrait.Button(c, "Show in source", "Show in source").Clicked() {
+		if portrait.SecondaryButton(c, "Show in source", "Show in source").Clicked() {
 			clicks++
 		}
 	}}

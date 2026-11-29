@@ -1,6 +1,7 @@
 package nativefeynman
 
 import (
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/nativeai"
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/nativegenui"
 	"github.com/Bayern99/mark-go-go/internal/nativereview"
@@ -69,7 +71,7 @@ func sceneModel(feynmanOn bool, mode string) nativeui.Model {
 		return workspace.NavEntry{ID: id, Kind: kind, Name: name, Path: root + "/" + path, Parent: parent, Depth: depth, MarkdownCount: count, FolderState: state, DocumentID: doc}
 	}
 	return nativeui.Model{
-		Feynman: feynmanOn, Git: true,
+		Feynman: feynmanOn, GenUI: true, Git: true,
 		Crumbs: workspace.Breadcrumbs(root, root+"/Essays/Quiet Software.md"),
 		Workspace: workspace.WorkspaceSnapshot{
 			ID: "w1", Root: root, Name: "Field Notes", Kind: "folder", ActiveID: "a", Documents: docs,
@@ -86,6 +88,11 @@ func sceneModel(feynmanOn bool, mode string) nativeui.Model {
 			entry("f3", "folder", "Archive", "Archive", 0, 3, workspace.FolderCollapsed, ""),
 			entry("r1", "file", "Reading List.md", "Reading List.md", 0, 0, "", "b"),
 		}},
+		Search: workspace.NavSearchResult{Hits: []workspace.NavSearchHit{{
+			Path: root + "/Essays/Quiet Software.md", Name: "Quiet Software.md",
+			Excerpt: "Good tools recede.", DocumentID: "a",
+			Headings: []workspace.HeadingHit{{Text: "Principles", Offset: 1, Level: 2}},
+		}}},
 		Sections: workspace.ExtractSections(sceneDocument),
 	}
 }
@@ -159,8 +166,28 @@ func TestShellScenes(t *testing.T) {
 	}
 	prefix := os.Getenv("MGG_SCENES_PREFIX")
 	scenes := sceneList()
-	if os.Getenv("MGG_SCENES_SET") == "wuxing" {
+	sceneSet := os.Getenv("MGG_SCENES_SET")
+	switch sceneSet {
+	case "wuxing":
 		scenes = wuxingScenes()
+	case "settings-audit", "settings-closeout":
+		scenes = settingsCloseoutScenes(sceneSet == "settings-audit")
+	case "settings-page":
+		scenes = settingsPageScenes()
+	case "material-rollout":
+		scenes = materialRolloutScenes()
+	case "material-closeout":
+		scenes = materialCloseoutScenes()
+	case "feynman-settings":
+		scenes = feynmanSettingsScenes()
+	case "genui-settings":
+		scenes = genuiSettingsScenes()
+	case "fix-settings-pages":
+		scenes = fixSettingsPagesScenes()
+	case "fix-material":
+		scenes = fixMaterialScenes()
+	case "readme":
+		scenes = readmeScenes()
 	}
 	t.Logf("exporting %d scenes", len(scenes))
 	plateStore := scenePlateStore()
@@ -174,7 +201,13 @@ func TestShellScenes(t *testing.T) {
 			if sc.name == "dense_sidebar_genui_failure_light" {
 				model = denseSidebarSceneModel()
 			}
-			if sc.mode == "genui" {
+			if sc.name == "hero-genui" || sc.name == "genui-source" {
+				model = readmeSceneModel()
+			}
+			if sc.settings == "diagnostics" {
+				model.PreferenceFile = "/Users/ada/Library/Application Support/Mark Go Go/portrait.json"
+			}
+			if sc.mode == "genui" || sc.settings == "plugins" {
 				model.GenUI = true
 			}
 			if sc.space != "" {
@@ -204,6 +237,11 @@ func TestShellScenes(t *testing.T) {
 			sourceText := sceneDocument
 			if sc.document != "" {
 				sourceText = sc.document
+				model.Sections = workspace.ExtractSections(sourceText)
+			}
+			var readmeView string
+			if sc.name == "hero-genui" || sc.name == "genui-source" {
+				sourceText, readmeView = loadReadmeFixture(t)
 				model.Sections = workspace.ExtractSections(sourceText)
 			}
 			source := nativeeditor.New(sourceText)
@@ -242,7 +280,7 @@ func TestShellScenes(t *testing.T) {
 				if !sceneWindow.SceneDialog(sc.dialog) {
 					t.Fatalf("scene dialog %q is not a production dialog", sc.dialog)
 				}
-			case strings.HasPrefix(sc.name, "proposals_"):
+			case strings.HasPrefix(sc.name, "proposals_") || sc.name == "feynman-review":
 				reviewScene.OpenProposals()
 				slots.Review = reviewScene.Proposals
 			case strings.HasPrefix(sc.name, "checkpoints_"):
@@ -250,6 +288,22 @@ func TestShellScenes(t *testing.T) {
 				slots.Checkpoints = reviewScene.Checkpoints
 			case strings.HasPrefix(sc.name, "diff_"):
 				slots.Checkpoints = reviewScene.Checkpoints
+			case sc.name == "hero-genui" || sc.name == "genui-source":
+				draw, err := nativegenui.SceneReaderPanelNamed(readmeView, sourceText, "/Users/ada/Field Notes/Essays/Kissaten.md", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				slots.GenUI = draw
+			case strings.HasPrefix(sc.name, "genui_panel_"):
+				var failure *genui.GenerateFailure
+				if strings.Contains(sc.name, "failed") {
+					failure = &genui.GenerateFailure{Kind: genui.FailTimeout, Message: "The agent timed out.", Hint: "Check the connection and try again.", Detail: "Timed out waiting for the agent response."}
+				}
+				draw, err := nativegenui.SceneReaderPanel(materialReaderStatements, "# Field notes\n\nReview the findings from the first visit.\n", failure)
+				if err != nil {
+					t.Fatal(err)
+				}
+				slots.GenUI = draw
 			case strings.HasPrefix(sc.name, "genui_controls_"):
 				reading, err := nativegenui.SceneReading(sceneStatements)
 				if err != nil {
@@ -265,15 +319,13 @@ func TestShellScenes(t *testing.T) {
 				slots.GenUI = func(c *ui.Context) {
 					nativegenui.SceneFailure(c, "The agent is not signed in.", "Run `agy acp --login` in Terminal, then retry.", "Authentication required")
 				}
-			case strings.HasPrefix(sc.name, "settings_genui_"):
-				settings := workspace.DefaultSettings()
-				settings.GenUI.Backends[genui.BackendAntigravity] = workspace.GenUIBackend{
-					Command: "feynman",
-					Args:    []string{"genui", "--json"},
-					Model:   "claude-sonnet-4-5",
-					Models:  []string{"claude-sonnet-4-5", "gpt-5.4", "gemini-3-pro"},
-				}
-				slots.Settings = append(slots.Settings, nativegenui.SceneSettingsPage(settings))
+			case strings.HasPrefix(sc.name, "settings_genui_") || sc.settings == "plugins":
+				slots.Settings = append(slots.Settings, sceneGenUISettingsPage(sc.name))
+			case strings.HasPrefix(sc.name, "settings_external_agents_"):
+				slots.Settings = append(slots.Settings, nativeai.SceneSettingsPage())
+			}
+			if sceneSet == "settings-page" {
+				slots.Settings = append(slots.Settings, nativeai.SceneSettingsPage())
 			}
 			app := ui.NewTester(func(c *ui.Context) {
 				c.SetMenuPresentation(ui.PopoverMenus)
@@ -281,6 +333,9 @@ func TestShellScenes(t *testing.T) {
 				sceneWindow.DrawDialog(c)
 			}, sc.width, sc.height)
 			app.SetScale(2)
+			if sc.settings != "" {
+				shell.OpenSettings(sc.settings)
+			}
 			app.Frame()
 			if sc.act != nil {
 				sc.act(app)
@@ -323,41 +378,55 @@ func TestShellScenes(t *testing.T) {
 			}
 			// Each production surface must show a control only it has, so a
 			// scene cannot pass with a stand-in panel.
-			for _, want := range sceneWitnesses(sc) {
+			for _, want := range append(sceneWitnesses(sc), sc.witness...) {
 				if _, ok := app.Find(want); !ok {
 					t.Fatalf("scene %s does not show its production control %q: %q", sc.name, want, app.Texts())
 				}
 			}
-			path := filepath.Join(dir, prefix+sc.name+".png")
-			file, err := os.Create(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := png.Encode(file, app.Image()); err != nil {
-				_ = file.Close()
-				t.Fatal(err)
-			}
-			if err := file.Close(); err != nil {
-				t.Fatal(err)
-			}
-			exported, err := os.Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := png.Decode(exported); err != nil {
-				_ = exported.Close()
-				t.Fatalf("exported scene %s is not a complete PNG: %v", path, err)
-			}
-			if err := exported.Close(); err != nil {
-				t.Fatal(err)
-			}
+			writeScenePNG(t, filepath.Join(dir, prefix+sc.name+".png"), app.Image())
 		})
+	}
+}
+
+func writeScenePNG(t *testing.T, path string, img image.Image) {
+	t.Helper()
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, img); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := png.Decode(exported); err != nil {
+		_ = exported.Close()
+		t.Fatalf("exported scene %s is not a complete PNG: %v", path, err)
+	}
+	if err := exported.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 
 // sceneWitnesses names the control a surface is known by.
 func sceneWitnesses(sc shellScene) []string {
 	switch {
+	case strings.HasPrefix(sc.name, "material_main_"):
+		return []string{"Switch workspace", "Markdown Preview"}
+	case strings.HasPrefix(sc.name, "material_command_"):
+		return []string{"Search documents, headings and commands", "Results"}
+	case strings.HasPrefix(sc.name, "material_general_"):
+		return []string{"Settings", "Default view"}
+	case strings.HasPrefix(sc.name, "material_editor_"):
+		return []string{"Settings", "Reading line width", "Line numbers"}
+	case strings.HasPrefix(sc.name, "material_research_"):
+		return []string{"Feynman conversation", "Actions", "Send research prompt"}
 	case sc.dialog == "unsaved_single":
 		return []string{"Don't Save"}
 	case sc.dialog == "unsaved_multi":
@@ -393,9 +462,45 @@ func sceneWitnesses(sc shellScene) []string {
 	case sc.name == "settings_mcp_add_light":
 		return []string{"Project-local"}
 	case sc.name == "settings_search_dark":
-		return []string{"Search & Papers", "Web search"}
+		return []string{"Open Feynman / Search & Papers", "Web search"}
 	case strings.HasPrefix(sc.name, "settings_genui_"):
-		return []string{"Agent backend"}
+		return []string{"Backend", "Test & Refresh"}
+	case strings.HasPrefix(sc.name, "settings_external_agents_"):
+		return []string{"Allow external agents", "Copy prompt", "Advanced"}
 	}
 	return nil
+}
+
+func sceneGenUISettingsPage(name string) nativeui.SettingsPage {
+	settings := workspace.DefaultSettings()
+	models := []genui.ModelOption{
+		{ID: "claude-sonnet-4-5", Name: "Claude Sonnet 4.5"},
+		{ID: "gpt-5.4", Name: "GPT-5.4"},
+		{ID: "gemini-3-pro", Name: "Gemini 3 Pro"},
+	}
+	antigravity := settings.GenUI.For(genui.BackendAntigravity)
+	antigravity.Model = "claude-sonnet-4-5"
+	antigravity.Models = []string{"claude-sonnet-4-5", "gpt-5.4", "gemini-3-pro"}
+	settings.GenUI.Backends[genui.BackendAntigravity] = antigravity
+	state := nativegenui.SceneSettingsState{Settings: settings}
+	switch {
+	case strings.Contains(name, "custom"):
+		custom := genui.BackendCustom
+		settings.GenUI.Backend = custom
+		backend := settings.GenUI.For(custom)
+		backend.Command = "my-acp"
+		backend.Args = []string{"--stdio"}
+		settings.GenUI.Backends[custom] = backend
+		state.Settings = settings
+	case strings.Contains(name, "signin"):
+		state.Status = genui.ProbeResult{Status: genui.AgentLoginRequired, Hint: "Run `agy acp --login` in Terminal, then choose Test & Refresh."}
+		state.Catalog = genui.ModelCatalog{Models: models, CurrentModel: "claude-sonnet-4-5"}
+	case strings.Contains(name, "models_failed"):
+		state.Message = "The agent did not answer."
+		state.Status = genui.ProbeResult{Status: genui.AgentFailed, Detail: "The agent did not answer."}
+	default:
+		state.Status = genui.ProbeResult{Status: genui.AgentReady, Version: "agy 1.4.0"}
+		state.Catalog = genui.ModelCatalog{Models: models, CurrentModel: "claude-sonnet-4-5"}
+	}
+	return nativegenui.SceneSettings(state)
 }

@@ -103,7 +103,7 @@ func (h *Service) PrepareQuit(ctx context.Context, attempt int, failure string) 
 	return nil
 }
 
-func (h *Service) beginQuitAttempt() (int, []*mygo.Window, bool) {
+func (h *Service) beginQuitAttempt(keyboard bool) (int, []*mygo.Window, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.sessionReady || h.quitAttempt != 0 {
@@ -123,6 +123,7 @@ func (h *Service) beginQuitAttempt() (int, []*mygo.Window, bool) {
 		}
 	}
 	h.quitAttempt = attempt
+	h.quitKeyboard = keyboard
 	h.quitPending = pending
 	h.quitSaving = false
 	h.quitTimer = time.AfterFunc(quitAckTimeout, func() {
@@ -169,71 +170,74 @@ func (h *Service) saveQuitAttempt(
 	attempt int,
 	file sessionFileData,
 	save func(sessionFileData) error,
-) (bool, error) {
+) (committed, keyboard bool, err error) {
 	if err := save(file); err != nil {
-		if !h.abortQuitAttempt(attempt, nil, true) {
-			return false, errStaleQuitAttempt
+		ok, keyboard := h.abortQuitAttempt(attempt, nil, true)
+		if !ok {
+			return false, false, errStaleQuitAttempt
 		}
-		return false, err
+		return false, keyboard, err
 	}
 	h.mu.Lock()
 	if attempt == 0 || attempt != h.quitAttempt || !h.quitSaving {
 		h.mu.Unlock()
 		h.persistSession()
-		return false, errStaleQuitAttempt
+		return false, false, errStaleQuitAttempt
 	}
 	h.sessionReady = true
 	h.quitting = true
 	h.quitPending = nil
 	h.quitSaving = false
 	h.quitAttempt = 0
+	h.quitKeyboard = false
 	h.mu.Unlock()
-	return true, nil
+	return true, false, nil
 }
 
 func (h *Service) completeQuitAttempt(attempt int, file sessionFileData, win *mygo.Window) {
-	committed, err := h.saveQuitAttempt(attempt, file, h.saveQuitSession)
+	committed, keyboard, err := h.saveQuitAttempt(attempt, file, h.saveQuitSession)
 	if errors.Is(err, errStaleQuitAttempt) {
 		return
 	}
 	if err != nil {
-		h.showQuitFailure(win, err)
+		h.showQuitFailure(win, err, keyboard)
 	} else if committed {
 		go mygo.App.Quit()
 	}
 }
 
-func (h *Service) abortQuitAttempt(attempt int, win *mygo.Window, allowSaving bool) bool {
+func (h *Service) abortQuitAttempt(attempt int, win *mygo.Window, allowSaving bool) (aborted, keyboard bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if attempt == 0 || attempt != h.quitAttempt || h.sessionReady || (h.quitSaving && !allowSaving) {
-		return false
+		return false, false
 	}
 	if win != nil && !h.quitPending[win] {
-		return false
+		return false, false
 	}
 	if h.quitTimer != nil {
 		h.quitTimer.Stop()
 		h.quitTimer = nil
 	}
+	keyboard = h.quitKeyboard
+	h.quitKeyboard = false
 	h.quitAttempt = 0
 	h.quitPending = nil
 	h.quitSaving = false
 	h.quitting = false
-	return true
+	return true, keyboard
 }
 
 func (h *Service) failQuitAttempt(attempt int, win *mygo.Window, err error, allowSaving, persist bool) {
-	if !h.abortQuitAttempt(attempt, win, allowSaving) {
-		return
+	if aborted, keyboard := h.abortQuitAttempt(attempt, win, allowSaving); aborted {
+		if persist {
+			h.persistSession()
+		}
+		h.showQuitFailure(win, err, keyboard)
 	}
-	if persist {
-		h.persistSession()
-	}
-	h.showQuitFailure(win, err)
 }
 
-func (h *Service) showQuitFailure(win *mygo.Window, err error) {
+func (h *Service) showQuitFailure(win *mygo.Window, err error, keyboard bool) {
 	if win == nil {
 		win = mygo.FocusedWindow()
 	}
@@ -241,7 +245,7 @@ func (h *Service) showQuitFailure(win *mygo.Window, err error) {
 	if err != nil {
 		detail = err.Error() + "\n\n" + detail
 	}
-	failure := QuitFailure{Title: "Could not quit Mark Go Go", Body: "Mark Go Go could not safely prepare all open documents for quitting.\n\n" + detail}
+	failure := QuitFailure{Title: "Could not quit Mark Go Go", Body: "Mark Go Go could not safely prepare all open documents for quitting.\n\n" + detail, Keyboard: keyboard}
 	targets := []*mygo.Window{win}
 	if focused := mygo.FocusedWindow(); focused != nil && focused != win {
 		targets = append(targets, focused)
@@ -284,7 +288,7 @@ func (h *Service) OnBeforeQuit(e *mygo.QuitEvent) {
 		h.mu.Unlock()
 		return
 	}
-	attempt, wins, started := h.beginQuitAttempt()
+	attempt, wins, started := h.beginQuitAttempt(e.Keyboard)
 	if !started {
 		h.mu.Lock()
 		ready := h.sessionReady

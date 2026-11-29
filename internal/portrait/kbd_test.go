@@ -38,7 +38,7 @@ func TestKbdLongCJKAcrossPreferences(t *testing.T) {
 
 func TestTooltipRendersShortcutKeycaps(t *testing.T) {
 	tt := ui.NewTester(onChrome(func(c *ui.Context) {
-		button := portrait.Button(c, "Quick open", "Quick open")
+		button := portrait.SecondaryButton(c, "Quick open", "Quick open")
 		portrait.Tooltip(c, button, "Quick open", "⌘", "K")
 	}), 320, 180)
 	tt.Frame()

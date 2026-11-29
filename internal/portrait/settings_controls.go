@@ -13,13 +13,12 @@ type Rows struct {
 	first   bool
 }
 
-// SettingsGroup builds a section heading and its rounded, divided row card.
-func SettingsGroup(c *ui.Context, title string, build func(*Rows)) ui.Element {
+func SettingsCardGroup(c *ui.Context, title string, build func(*Rows)) ui.Element {
 	return ui.Column(c).FillWidth().Gap(Settings.HeadingGap).Children(func() {
 		if title != "" {
 			GroupHeading(c, title)
 		}
-		card := ui.Column(c).FillWidth().Radius(Radii.L).Clip().Background(Colors.Fill).Border(Editor.Hairline, Colors.Line)
+		card := RaisedCard(c).FillWidth().Clip()
 		rows := &Rows{context: func() *ui.Context { return c }, first: true}
 		card.Children(func() { build(rows) })
 	})
@@ -53,7 +52,7 @@ func (r *Rows) Row(spec RowSpec, control func()) ui.Element {
 					}
 				})
 				if spec.Description != "" {
-					Caption(r.context(), spec.Description).MaxWidth(Settings.DescriptionMax).MaxLines(2).Ellipsis("…").Wrap()
+					Caption(r.context(), spec.Description).MaxWidth(Settings.DescriptionMax).Wrap()
 				}
 			})
 			if control != nil {
@@ -70,11 +69,25 @@ func (r *Rows) Row(spec RowSpec, control func()) ui.Element {
 	return row
 }
 
+func SettingsStatus(c *ui.Context, label string, tone Tone) ui.Element {
+	ink, dot := Colors.Ink2, Colors.Ink3
+	switch tone {
+	case Tones.Success, Tones.Warning, Tones.Danger:
+		ink, dot = tone.Ink, tone.Solid
+	}
+	return ui.Row(c).Gap(Form.HelpGap).AlignItems(ui.Center).Role(ui.RoleStatus).Label(label).Children(func() {
+		ui.Box(c).Size(Settings.StatusDot, Settings.StatusDot).Radius(Radii.Pill).Background(dot).Shrink(0).AccessHidden(true)
+		Type.Meta.Apply(ui.Text(c, label)).TextColor(ink).Wrap()
+	})
+}
+
 type DisclosureSpec struct {
 	Status  string
 	Label   string
 	Tone    Tone
 	Leading Icon
+	Instant bool
+	Flush   bool
 }
 
 type disclosureKey struct{}
@@ -87,21 +100,20 @@ func Disclosure(c *ui.Context, title string, open *bool, spec DisclosureSpec, bu
 			label = title
 		}
 		trigger := ui.ButtonBase(c.Key("disclosure")).Role(ui.RoleDisclosure).Expanded(*open).
-			FillWidth().Height(Sizes.Regular).Padding(0, Form.PadX).Gap(Form.Gap).Radius(Radii.M).
+			FillWidth().Height(Sizes.Regular).Gap(Form.Gap).
 			AlignItems(ui.Center).Label(label)
 		if trigger.Clicked() {
 			*open = !*open
 			trigger.Expanded(*open)
 		}
 		anim := ui.Animation{Duration: Motion.Expand, Ease: Motion.EaseInOut.Easing()}
-		if !Animates(c, c.KeyboardInput()) {
+		if spec.Instant || !Animates(c, c.KeyboardInput()) {
 			anim.Duration = 0
 		}
 		progress := trigger.AnimateTo(disclosureKey{}, flag(*open), anim)
 		if anim.Duration == 0 {
 			progress = flag(*open)
 		}
-		RowHover(trigger, trigger.Hovered())
 		trigger.Children(func() {
 			caret := Glyph(c, IconCaretRight, IconSizes.XS, Colors.Ink3)
 			caret.TransformOrigin(0.5, 0.5).Rotate(90 * progress)
@@ -123,8 +135,12 @@ func Disclosure(c *ui.Context, title string, open *bool, spec DisclosureSpec, bu
 			clip := ui.Column(c.Key("disclosure-panel")).FillWidth().Shrink(0)
 			var inner ui.Element
 			clip.Children(func() {
-				inner = ui.Column(c).FillWidth().Shrink(0).
-					Padding(Form.AreaPadY, Form.PadX).PaddingStart(Form.PadX + Form.AreaPadY).Gap(Form.Gap)
+				inner = ui.Column(c).FillWidth().Shrink(0).Gap(Form.Gap)
+				if spec.Flush {
+					inner.Padding(Form.Gap, 0, 0, 0)
+				} else {
+					inner.Padding(Form.AreaPadY, Form.PadX).PaddingStart(Form.PadX + Form.AreaPadY)
+				}
 				inner.Children(build)
 			})
 			if progress < 1 {
@@ -140,7 +156,7 @@ func OutputBlock(c *ui.Context, title, value string) ui.Element {
 	root.Children(func() {
 		ui.Row(c).FillWidth().Padding(Form.Gap, Form.PadX).AlignItems(ui.Center).Children(func() {
 			Caption(c, title).Grow(1)
-			copy := ButtonWith(c, "Copy", "Copy "+title, ButtonSpec{Look: Quiet, Size: Sizes.Compact, Leading: IconCopy})
+			copy := ButtonWith(c, "Copy", "Copy "+title, ButtonSpec{Look: ActionSecondary, Size: Sizes.Compact, Leading: IconCopy})
 			if copy.Clicked() {
 				c.WriteClipboard(value)
 			}
@@ -154,13 +170,12 @@ func OutputBlock(c *ui.Context, title, value string) ui.Element {
 
 func Chip(c *ui.Context, icon Icon, label string, onRemove func()) ui.Element {
 	row := ui.ButtonBase(c).Label(label).Height(Sizes.Compact).Padding(0, Form.Gap).Gap(Form.HelpGap).Radius(Radii.S).AlignItems(ui.Center)
-	Press(row, Quiet)
-	row.Background(Colors.AccentSoft)
+	ink := Press(row, ActionSecondary)
 	row.Children(func() {
 		if icon.Glyph != "" {
-			Glyph(c, icon, IconSizes.XS, Colors.Accent)
+			Glyph(c, icon, IconSizes.XS, ink)
 		}
-		Type.Meta.Apply(ui.Text(c, label)).TextColor(Colors.Accent).MaxLines(1).Ellipsis("…")
+		Type.Meta.Apply(ui.Text(c, label)).TextColor(ink).MaxLines(1).Ellipsis("…")
 		if onRemove != nil {
 			remove := ButtonWith(c, "", "Remove "+label, ButtonSpec{Look: Quiet, Size: Sizes.Compact, Leading: IconX})
 			if remove.Clicked() {
@@ -176,6 +191,7 @@ type ListRowSpec struct {
 	Title, Detail string
 	Trailing      func()
 	Selected      bool
+	Glass         bool
 	Group, Label  string
 	// IconColumn keeps the text of every row in a list at one x, whether the
 	// row shows an icon or not, as a check mark beside the current one does.
@@ -189,20 +205,32 @@ func ListRow(c *ui.Context, spec ListRowSpec) ui.Element {
 	}
 	row := ui.ButtonBase(c).Label(label).FillWidth().MinHeight(Sizes.Regular).Padding(Form.HelpGap, Form.PadX).Gap(Form.Gap).
 		Radius(Radii.M).AlignItems(ui.Center).AccessSelected(spec.Selected)
-	if spec.Selected && spec.Group != "" {
-		RowCapsule(c, row, true, spec.Group)
+	iconInk := Colors.Ink2
+	if spec.Selected {
+		iconInk = Colors.Accent
+		switch {
+		case spec.Glass:
+			Materials.GlassCapsule.Apply(row)
+		case spec.Group == "":
+			Materials.PaperCapsule.Apply(row)
+		default:
+			RowCapsule(c, row, true, spec.Group)
+		}
 	} else {
 		RowHover(row, row.Hovered())
 	}
 	row.Children(func() {
 		switch {
 		case spec.Icon.Glyph != "":
-			Glyph(c, spec.Icon, IconSizes.M, Colors.Ink2).Shrink(0)
+			Glyph(c, spec.Icon, IconSizes.M, iconInk).Shrink(0)
 		case spec.IconColumn:
 			ui.Box(c).Size(IconSizes.M, IconSizes.M).Shrink(0).AccessHidden(true)
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			Label(c, spec.Title).MaxLines(1).Ellipsis("…")
+			title := Label(c, spec.Title).MaxLines(1).Ellipsis("…")
+			if spec.Selected {
+				title.FontWeight(500)
+			}
 			if spec.Detail != "" {
 				Caption(c, spec.Detail).MaxLines(2).Ellipsis("…")
 			}

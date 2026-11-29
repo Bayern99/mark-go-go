@@ -1,36 +1,28 @@
 package portrait
 
-// SettingsTokens describe the Settings Center sheet, rail and content column.
+// SettingsTokens describe the Settings Center navigation and content column.
 type SettingsTokens struct {
-	Width, Height, Margin, Radius             float32
-	Rail, Header, Column                      float32
-	ColumnPadX, ColumnPadTop, ColumnPadBottom float32
-	GroupGap, HeadingGap                      float32
-	NavRow, NavSectionGap, Collapse           float32
-	Row, RowCompact, RowPadX, RowPadY, RowGap float32
-	DescriptionMax                            float32
-	SpacePreview, SpacePlatePreview           float32
-	SpaceBannerWidth, SpaceBannerHeight       float32
-	// SpaceColumns is the yang / yin / cycle matrix. SpaceCardMin and
-	// SpaceGap fit that matrix in the default sheet: the content column
-	// loses both ColumnPadX, the group hairline and both RowPadX, leaving
-	// about 622, and 5×114 + 4×10 = 610.
-	SpaceColumns, SpaceCardMin, SpaceGap float32
+	TopBar, Column                                    float32
+	ColumnPadX, ColumnPadTop, ColumnPadBottom         float32
+	GroupGap, HeadingGap                              float32
+	NavRow, Collapse                                  float32
+	Row, RowCompact, RowPadX, RowPadY, RowGap         float32
+	DescriptionMax, StatusDot                         float32
+	SpaceAspect, SpaceBannerWidth, SpaceSelectionRing float32
+	SpaceColumns, SpaceCardMin, SpaceGap              float32
 }
 
 var Settings = SettingsTokens{
-	Width: 1040, Height: 720, Margin: 32, Radius: Radii.XL,
-	Rail: 224, Header: 44, Column: 720,
-	ColumnPadX: 32, ColumnPadTop: 28, ColumnPadBottom: 40,
-	GroupGap: 28, HeadingGap: 10,
-	NavRow: Sizes.Large, NavSectionGap: 14, Collapse: 720,
+	TopBar: 64, Column: 720,
+	ColumnPadX: 32, ColumnPadTop: 22, ColumnPadBottom: 40,
+	GroupGap: 34, HeadingGap: 10,
+	NavRow: Sizes.Large, Collapse: 720,
 	Row: 56, RowCompact: 44, RowPadX: 16, RowPadY: 12, RowGap: 16,
-	DescriptionMax: 440, SpacePreview: 32, SpacePlatePreview: 56,
-	SpaceBannerWidth: 160, SpaceBannerHeight: 90,
+	DescriptionMax: 440, StatusDot: 6, SpaceAspect: 16.0 / 9, SpaceBannerWidth: 168, SpaceSelectionRing: 1.5,
 	SpaceColumns: 5, SpaceCardMin: 114, SpaceGap: 10,
 }
 
-// SpaceGalleryNet is the gallery width inside the default Settings sheet.
+// SpaceGalleryNet is the gallery width inside the default Settings page.
 func SpaceGalleryNet() float32 {
 	return Settings.Column - 2*Settings.ColumnPadX - 2*Editor.Hairline - 2*Settings.RowPadX
 }
@@ -55,7 +47,7 @@ func SpaceGalleryGroups() [][]Space {
 }
 
 // SpaceGalleryColumns reports how many matrix cards fit in width, never
-// more than SpaceColumns. A non-positive width uses the default sheet.
+// more than SpaceColumns. A non-positive width uses the default page.
 func SpaceGalleryColumns(width float32) int {
 	columns := galleryColumns(width)
 	cap := int(Settings.SpaceColumns)

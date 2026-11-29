@@ -131,7 +131,7 @@ func (p *panel) drawProposals(c *ui.Context) {
 	}
 	width, height := c.Size()
 	ui.Row(c).Padding(3, 12).Children(func() {
-		button := portrait.ButtonWith(c, fmt.Sprintf("Change proposals · %d", len(p.latest.Proposals)), "Change proposals", portrait.ButtonSpec{Look: portrait.Quiet, Leading: portrait.IconSparkle, Selected: p.open})
+		button := portrait.ButtonWith(c, fmt.Sprintf("Change proposals · %d", len(p.latest.Proposals)), "Change proposals", portrait.ButtonSpec{Look: portrait.ActionSecondary, Leading: portrait.IconSparkle, Selected: p.open})
 		if button.Clicked() {
 			p.open = !p.open
 		}
@@ -172,7 +172,7 @@ func (p *panel) proposalPopover(c *ui.Context) {
 			portrait.Type.Meta.Apply(ui.Text(c, active.Source)).TextColor(portrait.Colors.Ink3)
 		}
 		if !proposalTargets(p.win.Active(), active) {
-			if portrait.Button(c, "Open "+proposalLabel(active), "Open "+proposalLabel(active)).AlignSelf(ui.Start).Clicked() {
+			if portrait.PrimaryButton(c, "Open "+proposalLabel(active), "Open "+proposalLabel(active)).AlignSelf(ui.Start).Clicked() {
 				p.openTarget(active)
 			}
 		} else {
@@ -342,7 +342,7 @@ func (p *panel) drawComparison(c *ui.Context, active review.ChangeProposal) {
 		if p.compared.ID != "" {
 			portrait.Alert(c, portrait.Tones.Warning, "Stale comparison", review.ErrStaleComparison.Error())
 		}
-		if portrait.Button(c, "Compare current text", "Compare current text").AlignSelf(ui.Start).Clicked() {
+		if portrait.PrimaryButton(c, "Compare current text", "Compare current text").AlignSelf(ui.Start).Clicked() {
 			base := read(p.win)
 			compared, err := p.proposals.SyncProposal(p.root, active.ID, base.text)
 			p.clearComparison()
@@ -359,19 +359,19 @@ func (p *panel) drawComparison(c *ui.Context, active review.ChangeProposal) {
 		}
 	}
 	ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-		if portrait.ButtonWith(c, "Dismiss proposal", "Dismiss proposal", portrait.ButtonSpec{Look: portrait.DangerOutline}).Clicked() {
+		if portrait.ButtonWith(c, "Dismiss proposal", "Dismiss proposal", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true}).Clicked() {
 			p.dismissProposal(c, active)
 		}
 		ui.Spacer(c)
 		if available {
-			if portrait.Button(c, "Accept all clean hunks", "Accept all clean hunks").Clicked() {
+			if portrait.SecondaryButton(c, "Accept all clean hunks", "Accept all clean hunks").Clicked() {
 				for _, h := range p.compared.Hunks {
 					if !h.Conflict && p.decisions[h.ID] != review.HunkRejected {
 						p.decisions[h.ID] = review.HunkAccepted
 					}
 				}
 			}
-			if portrait.AccentButton(c, "Apply decisions", "Apply decisions").Disabled(len(p.decisions) == 0 || p.win.Active().ReadOnly).Clicked() {
+			if portrait.PrimaryButton(c, "Apply decisions", "Apply decisions").Disabled(len(p.decisions) == 0 || p.win.Active().ReadOnly).Clicked() {
 				err := p.proposals.ApplyReviewed(p.root, p.compared.ID, p.compared.Revision, p.base.text, p.decisions, func(next string) error {
 					return p.base.apply(p.win, next)
 				})
@@ -416,7 +416,7 @@ func (p *panel) dismissProposal(c *ui.Context, active review.ChangeProposal) {
 		Title:    "Proposal dismissed",
 		Action:   "Undo",
 		Timeout:  undoDismissTimeout,
-		OnAction: func() { p.restoreDismissed(active.ID) },
+		OnAction: func(bool) { p.restoreDismissed(active.ID) },
 	})
 }
 

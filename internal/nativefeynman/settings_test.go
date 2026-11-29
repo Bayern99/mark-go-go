@@ -168,3 +168,19 @@ func TestSettingsPrefillServiceTierAndCollapseStatusSections(t *testing.T) {
 		t.Fatal("opening Runtime did not reveal its status entries")
 	}
 }
+
+func TestMCPFormCancelHasARaisedFace(t *testing.T) {
+	p := fixtureSettingsPanel()
+	p.mcpAddOpen = true
+	app := ui.NewTester(func(c *ui.Context) { p.mcpSettings(c) }, 800, 1000)
+	app.Frame()
+	cancel, ok := app.AccessByRole(ui.RoleButton, "Cancel adding MCP server")
+	if !ok {
+		t.Fatal("missing Cancel button")
+	}
+	x, y := int(cancel.Bounds.X), int(cancel.Bounds.Y+cancel.Bounds.H/2)
+	img := app.Image()
+	if face, behind := img.RGBAAt(x+5, y), img.RGBAAt(x-6, y); face == behind {
+		t.Errorf("Cancel has no face of its own: button and card are both %v", face)
+	}
+}

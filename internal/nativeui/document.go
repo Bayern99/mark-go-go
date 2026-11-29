@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Shell) page(c *ui.Context, doc workspace.DocumentInfo, m Model, a Actions, slots Slots) {
-	sheet(c).Role(ui.RoleMain).Label("Document").Children(func() {
+	paperPage(c).Role(ui.RoleMain).Label("Document").Children(func() {
 		s.pageBar(c, doc, m, a, slots)
 		if doc.ID == "" {
 			s.welcome(c, m, a)
@@ -26,10 +26,10 @@ func (s *Shell) page(c *ui.Context, doc workspace.DocumentInfo, m Model, a Actio
 			if doc.Conflict {
 				portrait.Alert(c, portrait.Tones.Warning, "The file changed on disk.", "Choose which version to keep before saving.")
 				ui.Row(c).Gap(portrait.Form.Gap).Children(func() {
-					if portrait.AccentButton(c, "Save Anyway", "Save over the disk version").Clicked() && a.SaveConflict != nil {
+					if portrait.PrimaryButton(c, "Save Anyway", "Save over the disk version").Clicked() && a.SaveConflict != nil {
 						a.SaveConflict(doc.ID)
 					}
-					if portrait.ButtonWith(c, "Revert to Disk", "Revert to the disk version", portrait.ButtonSpec{Look: portrait.DangerOutline}).Clicked() && a.RevertConflict != nil {
+					if portrait.ButtonWith(c, "Revert to Disk", "Revert to the disk version", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true}).Clicked() && a.RevertConflict != nil {
 						a.RevertConflict(doc.ID)
 					}
 				})
@@ -39,7 +39,7 @@ func (s *Shell) page(c *ui.Context, doc workspace.DocumentInfo, m Model, a Actio
 			}
 			if m.ReturnToGenUI && m.GenUI && slots.GenUI != nil {
 				ui.Row(c).Children(func() {
-					if portrait.ButtonLeadingIcon(c, portrait.IconArrowLeft, "Back to GenUI", "Back to GenUI").Clicked() && a.SetMode != nil {
+					if portrait.ButtonWith(c, "Back to GenUI", "Back to GenUI", portrait.ButtonSpec{Look: portrait.ActionSecondary, Leading: portrait.IconArrowLeft}).Clicked() && a.SetMode != nil {
 						a.SetMode("genui")
 					}
 				})
@@ -108,7 +108,7 @@ func (s *Shell) pageBar(c *ui.Context, doc workspace.DocumentInfo, m Model, a Ac
 					continue
 				}
 				b := ui.ButtonBase(c.Key(crumb.Path)).Label("Reveal "+crumb.Name).Padding(2, 4).Radius(portrait.Radii.S).MinWidth(0).Shrink(1)
-				ink := portrait.Press(b, portrait.Quiet)
+				ink := portrait.Press(b, portrait.Link)
 				if !b.Hovered() {
 					ink = portrait.Colors.Ink3
 				}
@@ -268,23 +268,14 @@ func (s *Shell) welcomeStage(c *ui.Context, m Model, a Actions, plate *ui.Bitmap
 }
 
 func (s *Shell) welcomeChrome(c *ui.Context, a Actions, width float32) {
-	ui.Row(c).FillWidth().Height(portrait.Shell.WelcomeChrome).Padding(0, width*portrait.Shell.WelcomeGutterRatio, 0, 0).Gap(portrait.Form.Gap).AlignItems(ui.Center).DragWindow().Children(func() {
+	ui.Row(c).Absolute().Top(0).Left(0).Right(0).ZIndex(1).Height(portrait.Shell.WelcomeChrome).Padding(0, width*portrait.Shell.WelcomeGutterRatio, 0, 0).Gap(portrait.Form.Gap).AlignItems(ui.Center).DragWindow().Children(func() {
 		ui.Row(c).Grow(1)
 		search := welcomeIconButton(c, portrait.IconMagnifyingGlass, "Search or run a command").Bind(&s.command.trigger)
 		if search.Clicked() {
 			s.toggleCommand(c, a)
 		}
-		if a.SetAppearance != nil {
-			icon, label, next := portrait.IconMoon, "Switch to Dark Mode", portrait.Dark
-			if s.dark {
-				icon, label, next = portrait.IconSun, "Switch to Light Mode", portrait.Light
-			}
-			if welcomeIconButton(c, icon, label).Clicked() {
-				a.SetAppearance(next)
-			}
-		}
 		if width >= sidebarDocksAt {
-			if welcomeIconButton(c, portrait.IconGear, "Settings").Clicked() {
+			if welcomeIconButton(c, portrait.IconGear, "Settings").KeepFocus().Bind(&s.welcomeSettings).Clicked() {
 				s.OpenSettings("")
 			}
 		}
@@ -302,29 +293,15 @@ func (s *Shell) welcomeCoverContent(c *ui.Context, a Actions, width, height floa
 			title.Apply(ui.Text(c, "A Quiet Place for Markdown.")).FontWeight(400).TextColor(portrait.Colors.Ink).SingleLine().Padding(0, 0, portrait.Shell.WelcomeSubtitleGap, 0)
 			subtitle.Apply(ui.Text(c, "Open a folder to read and write, or start a blank page.")).FontWeight(400).Italic().TextColor(portrait.Colors.Ink.Alpha(0.75)).MaxWidth(width * portrait.Shell.WelcomeSubtitleWidth).Wrap().Pretty()
 			ui.Row(c).Padding(portrait.Shell.WelcomeActionsGap, 0, 0, 0).Gap(portrait.Shell.WelcomeActionLinkGap).AlignItems(ui.Center).Children(func() {
-				if welcomeTextLink(c, "Open Folder").Clicked() && a.OpenFolder != nil {
+				if portrait.ButtonWith(c, "Open Folder", "Open Folder", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Large}).Clicked() && a.OpenFolder != nil {
 					a.OpenFolder()
 				}
-				if welcomeTextLink(c, "New Document").Clicked() && a.NewDocument != nil {
+				if portrait.ButtonWith(c, "New Document", "New Document", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Large}).Clicked() && a.NewDocument != nil {
 					a.NewDocument()
 				}
 			})
 		})
 	})
-}
-
-func welcomeTextLink(c *ui.Context, title string) ui.Element {
-	button := ui.ButtonBase(c.Key(title)).Label(title).Height(portrait.Shell.WelcomeActionHeight).AlignItems(ui.Center)
-	button.Children(func() {
-		ui.Column(c).Children(func() {
-			portrait.Shell.WelcomeButtonText.Apply(ui.Text(c, title)).FontWeight(500).TextColor(portrait.Colors.Ink).SingleLine()
-			line := ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Background(portrait.Clear).AccessHidden(true)
-			if button.Hovered() || button.FocusVisible() {
-				line.Background(portrait.Colors.Accent)
-			}
-		})
-	})
-	return button
 }
 
 func (s *Shell) welcomeFootnote(c *ui.Context, m Model, a Actions, width float32) {
@@ -438,11 +415,11 @@ func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede po
 		}
 		ui.Row(c).Padding(top/4, 0, 6, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 			if m.Workspace.Kind != "folder" {
-				if portrait.ButtonWith(c, "Open Folder", "Open Folder", portrait.ButtonSpec{Look: portrait.Accent, Size: portrait.Sizes.Large}).Clicked() && a.OpenFolder != nil {
+				if portrait.ButtonWith(c, "Open Folder", "Open Folder", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Large}).Clicked() && a.OpenFolder != nil {
 					a.OpenFolder()
 				}
 			}
-			if portrait.ButtonWith(c, "New Document", "New Document", portrait.ButtonSpec{Size: portrait.Sizes.Large}).Clicked() && a.NewDocument != nil {
+			if portrait.ButtonWith(c, "New Document", "New Document", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Large}).Clicked() && a.NewDocument != nil {
 				a.NewDocument()
 			}
 			if !showHint {
@@ -450,9 +427,9 @@ func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede po
 			}
 			ui.Row(c).Grow(1)
 			hint := ui.ButtonBase(c.Key("command hint")).Label("Open the Command Bar").Height(portrait.Sizes.Large).Padding(0, 8).Gap(6).Radius(portrait.Radii.M).AlignItems(ui.Center)
-			portrait.Press(hint, portrait.Quiet)
+			ink := portrait.Press(hint, portrait.ActionSecondary)
 			hint.Children(func() {
-				portrait.Type.UI.Apply(ui.Text(c, "Search and commands")).TextColor(portrait.Colors.Ink3)
+				portrait.Type.UI.Apply(ui.Text(c, "Search and commands")).TextColor(ink)
 				shortcutKbd(c, ui.Cmd, "K")
 			})
 			if hint.Clicked() {
@@ -468,7 +445,7 @@ func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede po
 		}
 		for _, r := range m.Recents {
 			row := portrait.Tooltip(c, ui.ButtonBase(c.Key(r.Root)).Label(r.Name), r.Root).FillWidth().Height(portrait.Shell.CommandRow).Padding(0, 10).Gap(10).Radius(portrait.Radii.M).AlignItems(ui.Center)
-			ink := portrait.Press(row, portrait.Quiet)
+			ink := portrait.Press(row, portrait.ActionSecondary)
 			row.Children(func() {
 				portrait.ResolveSpace(r.Root, m.Spaces[r.Root]).Swatch(ui.Box(c).Size(portrait.Shell.Swatch, portrait.Shell.Swatch).Radius(portrait.Radii.XS).Shrink(0).AccessHidden(true))
 				portrait.Type.UI.Apply(ui.Text(c, r.Name)).FontWeight(500).TextColor(ink).MaxLines(1).Shrink(0)

@@ -46,7 +46,6 @@ var (
 		"hide":               "hide:",
 		"hideOthers":         "hideOtherApplications:",
 		"unhide":             "unhideAllApplications:",
-		"quit":               "terminate:",
 		"startSpeaking":      "startSpeaking:",
 		"stopSpeaking":       "stopSpeaking:",
 	}
@@ -95,7 +94,10 @@ func registerMenuTarget() {
 	}
 	classDef("MyGoMenuTarget", "NSObject", nil, []objc.MethodDef{
 		method("mygoMenuItemClicked:", func(self id, _ objc.SEL, item id) {
-			theBackend.h.MenuItemClicked(sendInt(item, "tag"))
+			event := send(theBackend.app, "currentEvent")
+			const keyDown, keyUp = 10, 11
+			kind := sendInt(event, "type")
+			platform.DispatchMenuActivation(theBackend.h, sendInt(item, "tag"), kind == keyDown || kind == keyUp)
 		}),
 		method("mygoContextItemClicked:", contextItemClicked),
 		// The app's items keep the state it gave them in a menu that

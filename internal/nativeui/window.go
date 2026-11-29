@@ -48,6 +48,8 @@ type Window struct {
 	toasts                        []portrait.ToastSpec
 	notices                       []toastNotice
 	noticeMu                      sync.Mutex
+	onDraw                        []func()
+	drawMu                        sync.Mutex
 	shell                         Shell
 	slots                         Slots
 	navigation                    workspace.NavSnapshot
@@ -105,7 +107,7 @@ func ResetAllMenuStates() {
 	}
 }
 
-func (w *Window) OpenSettings(tab string) {
+func (w *Window) OpenSettings(tab string, _ bool) {
 	if w == nil {
 		return
 	}
@@ -125,12 +127,16 @@ func (w *Window) OpenCheckpoints() {
 	}
 }
 
-func (w *Window) OpenCommandBar() {
+func (w *Window) OpenCommandBar(keyboard bool) {
 	if w == nil {
 		return
 	}
-	trigger := w.shell.command.trigger
-	w.shell.command = commandBar{open: true, focus: true, capture: true, trigger: trigger}
+	if keyboard {
+		w.shell.commandShortcut = true
+	} else if !w.shell.command.open {
+		trigger := w.shell.command.trigger
+		w.shell.command = commandBar{open: true, focus: true, capture: true, trigger: trigger}
+	}
 	if w.win != nil {
 		w.win.Invalidate()
 	}
@@ -228,8 +234,16 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 			}
 		})
 		workspace.DocumentReloaded.Listen(w.win, w.reload)
-		workspace.CommandRequested.Listen(w.win, w.command)
-		workspace.QuitFailed.Listen(w.win, func(f workspace.QuitFailure) { w.ShowAlert(f.Title, f.Body) })
+		workspace.DocumentPresented.Listen(w.win, func(id string) {
+			if !w.shell.settingsOpen {
+				return
+			}
+			w.refresh()
+			if w.snapshot.ActiveID == id && w.Source() != nil {
+				w.presentDocument()
+			}
+		})
+		w.listenForCommands()
 		w.win.OnFocus(func() {
 			w.menuKnown = false
 			w.updateMenu()
@@ -404,6 +418,11 @@ func (w *Window) publish(id string, attempt int) error {
 	return err
 }
 
+func (w *Window) listenForCommands() {
+	workspace.CommandRequested.Listen(w.win, w.command)
+	workspace.QuitFailed.Listen(w.win, func(f workspace.QuitFailure) { w.showAlert(f.Title, f.Body, f.Keyboard) })
+}
+
 func (w *Window) command(cmd workspace.NativeCommand) {
 	if cmd.Command == "flushQuit" {
 		failure := ""
@@ -434,21 +453,21 @@ func (w *Window) command(cmd workspace.NativeCommand) {
 		}
 		switch cmd.Command {
 		case "save":
-			w.requestSave(cmd.ID)
+			w.requestSave(cmd.ID, cmd.Keyboard)
 		case "saveAs":
 			go w.actionToast(func() error { return w.host.SaveAs(w.ctx, cmd.ID) }, portrait.ToastSpec{ID: "save:" + cmd.ID, Tone: portrait.Tones.Success, Title: "Saved"})
 		case "rename":
-			w.openRename(cmd.ID)
+			w.openRename(cmd.ID, cmd.Keyboard)
 		case "moveTo":
-			w.openMove(cmd.ID)
+			w.openMove(cmd.ID, cmd.Keyboard)
 		case "revert":
-			w.openRevert(cmd.ID)
+			w.openRevert(cmd.ID, cmd.Keyboard)
 		case "duplicate":
 			go w.action(func() error { _, err := w.host.Duplicate(w.ctx, cmd.ID); return err })
 		case "close":
-			w.requestClose("closeDocument", "", []string{cmd.ID})
+			w.requestClose("closeDocument", "", []string{cmd.ID}, cmd.Keyboard)
 		case "closeWorkspace":
-			w.requestClose("closeWorkspace", "", nil)
+			w.requestClose("closeWorkspace", "", nil, cmd.Keyboard)
 		}
 	}
 }
@@ -516,6 +535,16 @@ func (w *Window) applyReveal() {
 	}
 }
 
+func (w *Window) presentDocument() {
+	if w.shell.settingsOpen {
+		w.shell.closeSettings()
+		w.shell.settingsReturnFocus = nil
+		w.shell.clearSceneryFade()
+		w.shell.sceneryReady = false
+		w.focusSource = true
+	}
+}
+
 func (w *Window) openDropped(paths []string) error {
 	var failures []error
 	for _, path := range paths {
@@ -554,6 +583,7 @@ func (w *Window) View(c *ui.Context) {
 	if w.ctx == nil {
 		return
 	}
+	w.runOnDraw()
 	c.SetMenuPresentation(ui.PopoverMenus)
 	if w.snapshot.ID == "" {
 		w.refresh()
@@ -611,6 +641,11 @@ func (w *Window) View(c *ui.Context) {
 			w.failure = err.Error()
 		}
 	}
+	documentCommand := func(name string) func(string) {
+		return func(id string) {
+			w.command(workspace.NativeCommand{Command: name, ID: id, Keyboard: c.KeyboardInput()})
+		}
+	}
 	actions := Actions{
 		Drop: func(paths []string) { go w.action(func() error { return w.openDropped(paths) }) },
 		RevealPath: func(path string) {
@@ -622,20 +657,20 @@ func (w *Window) View(c *ui.Context) {
 		},
 		Activate:          func(id string) { go w.action(func() error { return w.host.Activate(w.ctx, id) }) },
 		ActivateWorkspace: func(id string) { go w.action(func() error { return w.host.ActivateWorkspace(w.ctx, id) }) },
-		CloseDocument:     func(id string) { w.command(workspace.NativeCommand{Command: "close", ID: id}) },
-		CloseWorkspace:    func(id string) { w.requestClose("closeRoot", id, nil) },
+		CloseDocument:     documentCommand("close"),
+		CloseWorkspace:    func(id string) { w.requestClose("closeRoot", id, nil, c.KeyboardInput()) },
 		OpenPath:          w.openPath, Reveal: w.Reveal, SetMode: w.SetMode,
 		OpenFolder:     func() { go w.action(func() error { _, err := w.host.PickFolder(w.ctx); return err }) },
 		NewDocument:    func() { go w.action(func() error { _, err := w.host.New(w.ctx); return err }) },
-		OpenFiles:      w.OpenFiles,
+		OpenFiles:      func() { w.OpenFiles(c.KeyboardInput()) },
 		Find:           func() { w.win.EditContent("find") },
 		Undo:           func() { w.command(workspace.NativeCommand{Command: "undo", ID: w.snapshot.ActiveID}) },
-		Save:           func(id string) { w.command(workspace.NativeCommand{Command: "save", ID: id}) },
-		SaveAs:         func(id string) { w.command(workspace.NativeCommand{Command: "saveAs", ID: id}) },
-		Rename:         func(id string) { w.command(workspace.NativeCommand{Command: "rename", ID: id}) },
-		Move:           func(id string) { w.command(workspace.NativeCommand{Command: "moveTo", ID: id}) },
-		Revert:         func(id string) { w.command(workspace.NativeCommand{Command: "revert", ID: id}) },
-		ExportMarkdown: w.ExportMarkdown,
+		Save:           documentCommand("save"),
+		SaveAs:         documentCommand("saveAs"),
+		Rename:         documentCommand("rename"),
+		Move:           documentCommand("moveTo"),
+		Revert:         documentCommand("revert"),
+		ExportMarkdown: func(formatID string) { w.exportMarkdown(formatID, c.KeyboardInput()) },
 		RefreshPandoc:  w.RefreshPandoc,
 		CommandFocus:   func() *ui.Handle { return &w.focusReturn },
 		OpenRecent:     func(path string) { go w.action(func() error { return w.host.OpenWorkspace(w.ctx, path) }) },
@@ -654,7 +689,8 @@ func (w *Window) View(c *ui.Context) {
 			}
 		},
 		SetFeynman: func(value bool) { w.setPlugin("feynman", value) }, SetGit: func(value bool) { w.setPlugin("git", value) }, SetGenUI: func(value bool) { w.setPlugin("genui", value) },
-		SaveConflict: w.saveConflict, RevertConflict: w.openRevert,
+		SaveConflict:   func(id string) { w.saveConflict(id, c.KeyboardInput()) },
+		RevertConflict: func(id string) { w.openRevert(id, c.KeyboardInput()) },
 	}
 	if !w.shell.ready {
 		w.shell.hideSidebar = w.Preference(sidebarHiddenPreference) == "on"

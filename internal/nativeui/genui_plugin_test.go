@@ -11,7 +11,7 @@ import (
 
 func genuiPage() nativeui.SettingsPage {
 	return nativeui.SettingsPage{
-		ID: "genui", Section: "Workspace", Label: "GenUI", Icon: portrait.IconSparkle, Order: 210,
+		ID: "genui", Plugin: "genui", DefaultSection: true, Label: "GenUI", Icon: portrait.IconSparkle, Order: 210,
 		Draw: func(c *ui.Context, q nativeui.SettingsQuery) { ui.Text(c, "GenUI generation settings") },
 	}
 }
@@ -92,8 +92,8 @@ func TestPluginsPageTogglesGenUIAndOpensItsSettings(t *testing.T) {
 	shell.OpenSettings("plugins")
 	app.Frame()
 
-	if !app.HasText("WORKSPACE") {
-		t.Fatal("the Plugins page is not in the Workspace group")
+	if tab := mustAccess(t, app, ui.RoleTab, "Plugins"); !tab.Selected || app.HasText("WORKSPACE") {
+		t.Fatal("Plugins is not selected in the ungrouped Settings navigation")
 	}
 	if on := mustAccess(t, app, ui.RoleSwitch, "Enable GenUI"); !on.Checked {
 		t.Fatal("GenUI reads as off in Plugins while its plugin is on")
@@ -104,12 +104,20 @@ func TestPluginsPageTogglesGenUIAndOpensItsSettings(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleSwitch, "Enable Git"); !ok {
 		t.Fatal("Plugins lost the Git switch")
 	}
-	if err := app.Click("Configure GenUI"); err != nil {
-		t.Fatal(err)
+	description, ok := app.Find("Read-only reading views derived from the Markdown.")
+	if !ok {
+		t.Fatal("the GenUI card has no description")
 	}
+	app.ClickAt(description.X+description.W/2, description.Y+description.H/2)
 	app.Frame()
 	if !app.HasText("GenUI generation settings") {
 		t.Fatal("Configure GenUI did not open the GenUI page")
+	}
+	if _, ok := app.Access("Back to Plugins"); !ok {
+		t.Fatal("Configure GenUI did not open the plugin detail")
+	}
+	if _, ok := app.AccessByRole(ui.RoleTabList, "GenUI sections"); ok {
+		t.Fatal("GenUI still shows a second-level section list")
 	}
 
 	shell.OpenSettings("plugins")

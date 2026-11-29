@@ -1,7 +1,7 @@
 // Package agentguide is the one copy of what an external agent is told about
-// Mark Go Go: the prompt `markgogo agent-prompt` prints and Settings / AI
-// Integration copies, the static SKILL.md, and the MCP configuration a client
-// pastes.
+// Mark Go Go: the prompt `markgogo agent-prompt` prints and Settings /
+// External Agents copies, the static SKILL.md, and the MCP configuration a
+// client pastes.
 package agentguide
 
 import (
@@ -26,6 +26,8 @@ type Harness struct {
 	ID, Name string
 	// Summary says how this harness reaches the workspace.
 	Summary string
+	// PromptSummary says what Copy prompt puts on the clipboard.
+	PromptSummary string
 	// Connect is the command or step that gives the harness the tools. It is
 	// empty when there is nothing to run beyond the prompt itself.
 	Connect string
@@ -34,26 +36,29 @@ type Harness struct {
 	Prompt string
 }
 
-// Harnesses are the agents Settings / AI Integration offers, in the order it
+// Harnesses are the agents Settings / External Agents offers, in the order it
 // shows them.
 var Harnesses = []Harness{
 	{
 		ID: HarnessCodex, Name: "Codex",
-		Summary: "A sandboxed tool: the shim reaches the same socket, but the sandbox has to allow it.",
-		Connect: "codex mcp add markgogo -- markgogo mcp",
-		Prompt:  "You run in a sandbox. The reader registers the stdio server with `codex mcp add markgogo -- markgogo mcp`; if the sandbox denies the app's socket, say so instead of retrying.",
+		Summary:       "A sandboxed tool: the shim reaches the same socket, but the sandbox has to allow it.",
+		PromptSummary: "Copy Codex's workspace instructions, including the stdio and sandbox requirements.",
+		Connect:       "codex mcp add markgogo -- markgogo mcp",
+		Prompt:        "You run in a sandbox. The reader registers the stdio server with `codex mcp add markgogo -- markgogo mcp`; if the sandbox denies the app's socket, say so instead of retrying.",
 	},
 	{
 		ID: HarnessPi, Name: "Pi",
-		Summary: "A shell tool: it runs the markgogo command, or reads the SKILL.md below.",
-		Connect: "Add the prompt or the SKILL.md to what Pi reads, such as AGENTS.md.",
-		Prompt:  "You have a shell and read this project's instructions. Run the markgogo command, or follow the SKILL.md the reader installed.",
+		Summary:       "A shell tool: it runs the markgogo command, or reads the SKILL.md below.",
+		PromptSummary: "Copy Pi's workspace instructions, including the markgogo command and SKILL.md.",
+		Connect:       "Add the prompt or the SKILL.md to what Pi reads, such as AGENTS.md.",
+		Prompt:        "You have a shell and read this project's instructions. Run the markgogo command, or follow the SKILL.md the reader installed.",
 	},
 	{
 		ID: HarnessOther, Name: "Other",
-		Summary: "Any agent that can run a command or speak MCP over stdio.",
-		Connect: MCPConfig,
-		Prompt:  "Connect to the app the way your own tools allow: the markgogo command, or the stdio server `" + MCPConfig + "`.",
+		Summary:       "Any agent that can run a command or speak MCP over stdio.",
+		PromptSummary: "Copy workspace instructions for an agent that can run a command or speak MCP over stdio.",
+		Connect:       MCPConfig,
+		Prompt:        "Connect to the app the way your own tools allow: the markgogo command, or the stdio server `" + MCPConfig + "`.",
 	},
 }
 
@@ -118,7 +123,7 @@ description: Read and edit the Markdown workspace that Mark Go Go has open.
 # markgogo
 
 ` + "`markgogo`" + ` is Mark Go Go's command for an external agent. It reaches the running
-app over the local socket the reader opens in Settings / AI Integration. Run
+app over the local socket the reader opens in Settings / External Agents. Run
 ` + "`markgogo status`" + ` first: it names the workspace your working directory resolves
 to, or explains why the socket could not be reached.
 

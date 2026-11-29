@@ -80,7 +80,7 @@ func TestDecisionArrowsAndFocusReturn(t *testing.T) {
 	discards := 0
 	app := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Children(func() {
-			Button(c, "Close tab", "Close tab").Bind(&returnFocus)
+			SecondaryButton(c, "Close tab", "Close tab").Bind(&returnFocus)
 			Decision(c, &open, DecisionSpec{Title: "Save changes?", Return: &returnFocus, OnDiscard: func() { discards++ }})
 		})
 	}, 640, 420)

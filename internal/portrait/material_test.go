@@ -41,29 +41,64 @@ func TestMaterialHairlinesRemainVisibleAtOneAndTwoX(t *testing.T) {
 		{"Page", portrait.Materials.Page},
 		{"Sunken", portrait.Materials.Sunken},
 	} {
-		for _, scale := range []float32{1, 2} {
-			t.Run(tc.name, func(t *testing.T) {
-				tt := ui.NewTester(func(c *ui.Context) {
-					ui.Column(c).Fill().Background(portrait.Colors.Chrome).Padding(40).Children(func() {
-						tc.surface.Apply(ui.Row(c).Size(120, 60).Radius(8)).Label(tc.name)
-					})
-				}, 200, 160)
-				tt.SetScale(scale)
-				tt.Frame()
-				info, ok := tt.Access(tc.name)
-				if !ok || info.Bounds.W != 120 || info.Bounds.H != 60 {
-					t.Fatalf("surface bounds = %+v, found %v", info.Bounds, ok)
-				}
-				x, y := int(info.Bounds.X*scale), int((info.Bounds.Y+info.Bounds.H/2)*scale)
-				edge := tt.Image().RGBAAt(x, y)
-				face := tt.Image().RGBAAt(x+int(2*scale), y)
-				chrome := tt.Image().RGBAAt(int(10*scale), y)
-				if edge == face || edge == chrome {
-					t.Fatalf("scale %v: edge %v, face %v, chrome %v; hairline is not visible", scale, edge, face, chrome)
-				}
+		t.Run(tc.name, func(t *testing.T) { assertMaterialHairline(t, tc.surface) })
+	}
+}
+
+func TestCardHairlineRemainsVisibleAcrossSpaces(t *testing.T) {
+	eachLook(t, func(t *testing.T, _ portrait.Space, _ bool) {
+		assertMaterialHairline(t, portrait.Materials.Card)
+	})
+}
+
+func assertMaterialHairline(t *testing.T, surface portrait.Surface) {
+	t.Helper()
+	for _, scale := range []float32{1, 2} {
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).Fill().Background(portrait.Colors.Chrome).Padding(40).Children(func() {
+				surface.Apply(ui.Row(c).Size(120, 60).Radius(8)).Label("Sample surface")
 			})
+		}, 200, 160)
+		tt.SetScale(scale)
+		tt.Frame()
+		info, ok := tt.Access("Sample surface")
+		if !ok || info.Bounds.W != 120 || info.Bounds.H != 60 {
+			t.Fatalf("surface bounds = %+v, found %v", info.Bounds, ok)
+		}
+		x, y := int(info.Bounds.X*scale), int((info.Bounds.Y+info.Bounds.H/2)*scale)
+		img := tt.Image()
+		edge := img.RGBAAt(x, y)
+		face := img.RGBAAt(x+int(2*scale), y)
+		chrome := img.RGBAAt(int(10*scale), y)
+		if edge == face || edge == chrome {
+			t.Fatalf("scale %v: edge %v, face %v, chrome %v; hairline is not visible", scale, edge, face, chrome)
 		}
 	}
+}
+
+func TestSampleCardsAndSelectionsKeepTheirInkReadable(t *testing.T) {
+	eachLook(t, func(t *testing.T, space portrait.Space, dark bool) {
+		p, m := portrait.Colors, portrait.Materials
+		check := func(name string, face [4]float64) {
+			assertWCAGContrast(t, name+" Ink", wcagContrast(wcagColor(p.Ink), face), 7)
+			assertWCAGContrast(t, name+" Ink2", wcagContrast(wcagColor(p.Ink2), face), 4.5)
+		}
+		for _, c := range []ui.Color{m.Card.From, m.Card.To} {
+			face := wcagColor(c)
+			check("Card", face)
+			assertWCAGContrast(t, "Card caption", wcagContrast(wcagColor(p.Ink3), face), 4.5)
+		}
+		check("Paper selection", wcagColor(m.PaperCapsule.From))
+		selected := wcagColor(m.GlassCapsule.From)
+		scheme := space.In(dark)
+		for _, ground := range []ui.Color{scheme.From, scheme.To, p.Paper} {
+			for _, glass := range []ui.Color{m.Glass.Tint, m.GlassOverlay.Tint, p.Paper} {
+				face := wcagOver(selected, wcagOver(wcagColor(glass), wcagColor(ground)))
+				check("Glass selection", face)
+				assertWCAGContrast(t, "Glass selection accent icon", wcagContrast(wcagColor(p.Accent), face), 3)
+			}
+		}
+	})
 }
 
 func TestPageIsPaperFloatingOverEveryScenery(t *testing.T) {
@@ -82,4 +117,39 @@ func TestPageIsPaperFloatingOverEveryScenery(t *testing.T) {
 			t.Errorf("%s: no shadow under the page: %d vs scenery %d", space.Name, below, scenery)
 		}
 	})
+}
+
+func TestPaperSelectionCastsAShortShadow(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
+			space, ok := portrait.SpaceNamed("JiaWood")
+			if dark {
+				space, ok = portrait.SpaceNamed("MetalWater")
+			}
+			if !ok {
+				t.Fatal("missing test Space")
+			}
+			portrait.Use(space, dark)
+			t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
+			shadow := func(glass bool) (edge, ground uint32) {
+				tt := ui.NewTester(func(c *ui.Context) {
+					ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(40).Children(func() {
+						row := ui.Row(c).Size(120, 32).Radius(portrait.Radii.M)
+						if glass {
+							portrait.Materials.GlassCapsule.Apply(row)
+						} else {
+							row.Children(func() { portrait.RowCapsule(c, row, true, "") })
+						}
+					})
+				}, 200, 160)
+				tt.Frame()
+				return luma(tt, 100, 73), luma(tt, 100, 84)
+			}
+			paper, ground := shadow(false)
+			glass, _ := shadow(true)
+			if glass >= ground || paper > glass {
+				t.Fatalf("luminance under paper %d, under glass %d, bare paper %d; paper selection should cast at least as strong a short shadow", paper, glass, ground)
+			}
+		})
+	}
 }

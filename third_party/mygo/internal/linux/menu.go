@@ -122,10 +122,17 @@ func initMenuCallbacks() {
 			}
 			return
 		}
+		keyboard := false
+		if event := gtkGetCurrentEvent(); event != 0 {
+			const keyPress, keyRelease = 8, 9
+			kind := field[int32](event, 0)
+			keyboard = kind == keyPress || kind == keyRelease
+			gdkEventFree(event)
+		}
 		if w != nil {
-			w.h.MenuItemClicked(id)
+			platform.DispatchMenuActivation(w.h, id, keyboard)
 		} else {
-			b.h.MenuItemClicked(id)
+			platform.DispatchMenuActivation(b.h, id, keyboard)
 		}
 	})
 	cbMenuDeactivate = purego.NewCallback(func(menu, loop ptr) {

@@ -30,7 +30,7 @@ var socketFiles sync.Mutex
 const unknownClient = "An unknown client"
 
 // ExternalCall is one request the local channel answered: which client sent
-// it and when. It is what Settings / AI Integration shows as the last external
+// it and when. It is what Settings / External Agents shows as the last external
 // call, so a reader can tell whether the agent they connected is the one
 // talking to the app.
 type ExternalCall struct {

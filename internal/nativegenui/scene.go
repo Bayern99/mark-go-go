@@ -1,6 +1,8 @@
 package nativegenui
 
 import (
+	"path/filepath"
+
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
@@ -10,7 +12,31 @@ import (
 // SceneSettingsPage is the GenUI settings page the reader installs, drawn from
 // the given settings by the same code, for the acceptance scenes.
 func SceneSettingsPage(settings workspace.Settings) nativeui.SettingsPage {
-	p := &panel{settings: settings}
+	return SceneSettings(SceneSettingsState{Settings: settings})
+}
+
+// SceneSettingsState is the visual state of the GenUI plugin detail for an
+// acceptance scene: the saved backend plus the last probe, models, and error.
+type SceneSettingsState struct {
+	Settings workspace.Settings
+	Status   genui.ProbeResult
+	Catalog  genui.ModelCatalog
+	Message  string
+}
+
+func SceneSettings(state SceneSettingsState) nativeui.SettingsPage {
+	settings := state.Settings
+	if settings.GenUI.Backend == "" {
+		settings = workspace.DefaultSettings()
+	}
+	p := &panel{settings: settings, settingsMessage: state.Message}
+	id, _ := p.settings.GenUI.Active()
+	if state.Status.Status != "" || state.Catalog.Models != nil {
+		s := p.status(id)
+		s.probe = state.Status
+		s.catalog = state.Catalog
+		s.tested = true
+	}
 	return p.settingsPage()
 }
 
@@ -42,4 +68,21 @@ func SceneReading(data string) (*Reading, error) {
 	r := &Reading{}
 	r.Load(surface)
 	return r, nil
+}
+
+func SceneReaderPanel(data, raw string, failure *genui.GenerateFailure) (func(*ui.Context), error) {
+	return SceneReaderPanelNamed(data, raw, "Field Notes.md", failure)
+}
+
+func SceneReaderPanelNamed(data, raw, path string, failure *genui.GenerateFailure) (func(*ui.Context), error) {
+	surface, err := Open(data)
+	if err != nil {
+		return nil, err
+	}
+	v := &documentView{loaded: true, failure: failure}
+	v.reading.Load(surface)
+	v.index(raw)
+	p := &panel{settings: workspace.DefaultSettings()}
+	d := workspace.DocumentInfo{Path: path, Name: filepath.Base(path)}
+	return func(c *ui.Context) { p.drawReader(c, v, d, raw, false) }, nil
 }

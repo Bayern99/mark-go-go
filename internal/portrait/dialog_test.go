@@ -19,7 +19,7 @@ type confirmFixture struct {
 
 func (f *confirmFixture) view(c *ui.Context) {
 	ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(24).Children(func() {
-		trigger := portrait.Button(c, confirmTriggerLabel, confirmTriggerLabel).Bind(&f.returnFocus)
+		trigger := portrait.SecondaryButton(c, confirmTriggerLabel, confirmTriggerLabel).Bind(&f.returnFocus)
 		if trigger.Clicked() {
 			f.open = true
 		}
@@ -160,6 +160,10 @@ func TestConfirmUsesRightAlignedCancelThenDangerButton(t *testing.T) {
 	if got, want := confirm.Bounds.X+confirm.Bounds.W, dialog.Bounds.X+dialog.Bounds.W-20; got != want {
 		t.Fatalf("Delete right edge %v, want panel content edge %v", got, want)
 	}
+	y := int(cancel.Bounds.Y+cancel.Bounds.H) + 1
+	if shadow, panel := luma(tt, int(cancel.Bounds.X+cancel.Bounds.W/2), y), luma(tt, int(cancel.Bounds.X)-8, y); shadow >= panel {
+		t.Fatalf("Cancel has no visible relief below its edge: %d on %d", shadow, panel)
+	}
 	px := tt.Image().RGBAAt(int(confirm.Bounds.X+4), int(confirm.Bounds.Y+confirm.Bounds.H/2))
 	want := portrait.Tones.Danger.Solid
 	if px.R != want.R || px.G != want.G || px.B != want.B {
@@ -245,15 +249,8 @@ func TestConfirmSharesDecisionButtonOrgan(t *testing.T) {
 			}), 600, 400)
 			tt.Frame()
 			tt.Advance(time.Second)
-			cancel, _ := tt.AccessByRole(ui.RoleButton, "Cancel")
 			confirm, _ := tt.AccessByRole(ui.RoleButton, "Discard")
 			img := tt.Image()
-			// Cancel is Quiet: at rest it shows the sheet behind it, where a
-			// Raised button would paint its own fill.
-			between := img.RGBAAt(int(cancel.Bounds.X)-4, int(cancel.Bounds.Y+cancel.Bounds.H/2))
-			if got := img.RGBAAt(int(cancel.Bounds.X+3), int(cancel.Bounds.Y+cancel.Bounds.H/2)); got != between {
-				t.Fatalf("Cancel painted %v over the sheet's %v", got, between)
-			}
 			px := img.RGBAAt(int(confirm.Bounds.X+4), int(confirm.Bounds.Y+confirm.Bounds.H/2))
 			if px.R != tc.fill.R || px.G != tc.fill.G || px.B != tc.fill.B {
 				t.Fatalf("Discard fill = #%02x%02x%02x, want #%02x%02x%02x", px.R, px.G, px.B, tc.fill.R, tc.fill.G, tc.fill.B)

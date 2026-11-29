@@ -1,0 +1,27 @@
+{
+  "version": 3,
+  "language": "openui-lang/1.0",
+  "sources": {
+    "survive": {"heading": "Why they survive", "hash": "fnv1a32:597464c0"},
+    "prefecture": {"heading": "Shops by prefecture", "hash": "fnv1a32:839a19b8"},
+    "costs": {"heading": "What it costs", "hash": "fnv1a32:94cca7ea"}
+  },
+  "a2ui": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "view",
+        "catalogId": "markgogo.dev:genui/v3",
+        "components": [
+          "root = Col([title, lead, facts])",
+          "title = Title(\"Kissaten\", \"xl\")",
+          "lead = Source([\"survive\"], [Card([Title(\"Time is the product\", \"md\"), Text(\"A 2024 survey of 180 shops found a median stay of **74 minutes**, against 18 in a chain café.\"), Row([Badge(\"¥450–¥650 a cup\", \"info\", \"wallet\"), Badge(\"Owner at the counter\", \"success\"), Badge(\"Unchanging menu\", null, \"list\")], 2)])])",
+          "facts = Grid([shops, prices], 2, 280, 3)",
+          "shops = Source([\"prefecture\"], [Card([Title(\"Independent shops, 2023\", \"md\"), Caption(\"Municipal counts, chains excluded\"), Table([\"Prefecture\", \"Shops\", \"Cup\", \"Pre-1980\"], [[\"Tokyo\", 1240, \"¥580\", \"41%\"], [\"Osaka\", 610, \"¥520\", \"55%\"], [\"Kyoto\", 390, \"¥600\", \"62%\"], [\"Kanazawa\", 84, \"¥480\", \"71%\"], [\"Fukuoka\", 210, \"¥500\", \"48%\"]])])])",
+          "prices = Source([\"costs\"], [Card([Title(\"What a morning costs\", \"md\"), Caption(\"Yen, 40 shops in 2024\"), Chart(\"bar\", items, \"item\", [\"Kanazawa\", \"Kyoto\"], null, false, 200)])])",
+          "items = [{item: \"Blend\", Kanazawa: 480, Kyoto: 600}, {item: \"Toast\", Kanazawa: 350, Kyoto: 420}, {item: \"Morning set\", Kanazawa: 700, Kyoto: 850}, {item: \"Hand-drip\", Kanazawa: 650, Kyoto: 780}]"
+        ]
+      }
+    }
+  ]
+}

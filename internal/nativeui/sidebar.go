@@ -374,7 +374,7 @@ func (s *Shell) files(c *ui.Context, m Model, a Actions) {
 		}
 		if w.Kind != "folder" {
 			sidebarNote(c, "Open a folder to browse its Markdown files here.")
-			if portrait.ButtonLeadingIcon(c, portrait.IconFolderPlus, "Open Folder…", "Open a folder").Margin(2, 8).Clicked() && a.OpenFolder != nil {
+			if portrait.ButtonWith(c, "Open Folder…", "Open a folder", portrait.ButtonSpec{Look: portrait.ActionSecondary, Leading: portrait.IconFolderPlus}).Margin(2, 8).Clicked() && a.OpenFolder != nil {
 				a.OpenFolder()
 			}
 			return
@@ -477,34 +477,7 @@ func (s *Shell) files(c *ui.Context, m Model, a Actions) {
 
 func (s *Shell) sidebarFooter(c *ui.Context, m Model, a Actions) {
 	w := m.Workspace
-	activeSpace := spaceOf(m)
 	ui.Column(c).FillWidth().Shrink(0).Gap(4).Padding(6, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(portrait.Colors.Line).Children(func() {
-		ui.Row(c.Key("current-space-footer")).FillWidth().MinHeight(portrait.Sizes.Compact).Gap(2).AlignItems(ui.Center).Children(func() {
-			description := activeSpace.Label + " · " + activeSpace.Element
-			button := ui.ButtonBase(c.Key("current-space")).Label("Space").Description(description).Expanded(s.spaceOpen).
-				Size(portrait.Shell.SpaceDotButton, portrait.Shell.SpaceDotButton).Radius(portrait.Radii.S).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
-			portrait.Press(button, portrait.Quiet)
-			button.Children(func() {
-				activeSpace.Swatch(ui.Box(c).Size(portrait.Shell.SpaceDotCircle, portrait.Shell.SpaceDotCircle).Radius(portrait.Radii.XS).AccessHidden(true))
-			})
-			if button.Clicked() {
-				s.spaceOpen = !s.spaceOpen
-				if s.spaceOpen {
-					s.openSpacePopover(activeSpace)
-				}
-			}
-			s.spacePopover(c, button, activeSpace, a)
-			ui.Row(c).Grow(1)
-			if a.SetAppearance != nil {
-				icon, label, next := portrait.IconMoon, "Switch to Dark Mode", portrait.Dark
-				if s.dark {
-					icon, label, next = portrait.IconSun, "Switch to Light Mode", portrait.Light
-				}
-				if portrait.QuietIconButton(c, icon, label).Size(portrait.Sizes.Compact, portrait.Sizes.Compact).Clicked() {
-					a.SetAppearance(next)
-				}
-			}
-		})
 		ui.Row(c).FillWidth().Height(portrait.Sizes.Regular).Gap(2).AlignItems(ui.Center).Children(func() {
 			if len(w.Workspaces) > 1 {
 				ui.Row(c).Role(ui.RoleTabList).Label("Workspaces").Gap(2).AlignItems(ui.Center).MinWidth(0).Shrink(1).Clip().Children(func() {
@@ -512,8 +485,8 @@ func (s *Shell) sidebarFooter(c *ui.Context, m Model, a Actions) {
 						selected := root.Root == w.Root
 						dot := portrait.Tooltip(c, ui.ButtonBase(c.Key("space:"+root.ID)).Role(ui.RoleTab).Label("Show "+root.Name), root.Root).Size(portrait.Sizes.Compact, portrait.Sizes.Compact).Radius(portrait.Radii.S).AlignItems(ui.Center).Justify(ui.Center).AccessSelected(selected).Shrink(0)
 						portrait.Press(dot, portrait.Quiet)
-						if selected {
-							dot.Background(portrait.Materials.GlassSelected)
+						if selected && !dot.Pressed() {
+							portrait.Materials.GlassCapsule.Apply(dot)
 						}
 						dot.Children(func() {
 							mark := spaceNamed(m, root.Root).Swatch(ui.Box(c).Size(portrait.Type.Meta.Size, portrait.Type.Meta.Size).Radius(portrait.Radii.XS).AccessHidden(true))
@@ -528,7 +501,7 @@ func (s *Shell) sidebarFooter(c *ui.Context, m Model, a Actions) {
 				})
 			}
 			ui.Row(c).Grow(1)
-			if portrait.QuietIconButton(c, portrait.IconGear, "Settings").Clicked() {
+			if portrait.QuietIconButton(c, portrait.IconGear, "Settings").KeepFocus().Bind(&s.sidebarSettings).Clicked() {
 				s.OpenSettings("")
 			}
 			if portrait.QuietIconButton(c, portrait.IconPlus, "New document").Clicked() && a.NewDocument != nil {
@@ -603,7 +576,7 @@ func navRow(c *ui.Context, item navItem) ui.Element {
 		iconColor = portrait.Colors.Accent
 	}
 	row.Children(func() {
-		portrait.RowWash(c, row, item.selected, item.group)
+		portrait.RowCapsule(c, row, item.selected, item.group)
 		ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).ZIndex(1).Children(func() {
 			if iconColor == portrait.Colors.Accent {
 				ui.Box(c).Shrink(0).Background(portrait.Colors.Paper).Radius(portrait.Radii.XS).Children(func() {

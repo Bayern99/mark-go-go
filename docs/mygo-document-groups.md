@@ -11,4 +11,14 @@
 | macOS 最近使用标签切换 | [AppKit 窗口的 Ctrl+Tab 转发](../third_party/mygo/internal/darwin/window.go) · [工作区快捷键](../internal/nativeui/shell.go) |
 | 可编辑 Markdown Preview、精确换行、选区与共用撤销 | [编辑端](../internal/nativeeditor/) · [原生缓冲](../third_party/mygo/ui/editor/buffer.go) · [上游编辑器差异](https://github.com/egoist/mygo/compare/ebde9399baf2734b3361856a53f4036859973d1d...f098a223fcbccfb2ce772f8d12f171f1b79c5c7a) |
 
+## 打开文档与设置页（#230）
+
+[MyGo 文档控制器](../third_party/mygo/document.go) 在新建、打开或重开文档成功后调用 `DocumentOpened`。Settings 监听工作区的 [DocumentPresented](../internal/workspace/workspace.go)，在目标文档就绪后立即让位。决定对话框临时聚焦文档仍走 `DocumentFocused`。 [原生 Finder 回归](../scripts/native-automation-smoke.sh)
+
+## 原生菜单激活来源（#237）
+
+[MyGo 菜单回调](../third_party/mygo/menu.go) 在处理菜单动作时通过 `MenuActivationByKeyboard()` 暴露键盘来源，供应用在回调内读取并带到稍后绘制的确认框或 Alert。Quit 菜单角色也在派发时记录来源，并经 `QuitEvent.Keyboard` 传到会话保存；macOS 应用菜单的 Quit 经过 MyGo 菜单回调。此时界面的焦点状态不足以判断来源。后端分别使用 [macOS AppKit 当前事件](../third_party/mygo/internal/darwin/menu.go)、[Linux GTK 当前事件](../third_party/mygo/internal/linux/menu.go) 和 [Windows 加速键路径](../third_party/mygo/internal/windows/menu.go) 区分来源。macOS arm64 用隔离的原生应用和注入的 AppKit 键盘事件验证了 `⌘,` 重开 Feynman 设置详情以及 `⌘W` 打开未保存确认框时，首帧不入场过渡，指针关闭文档时仍有入场。MyGo 模块的 `go test ./...` 在 macOS 通过。Linux amd64 与 Windows amd64 只做了交叉编译。
+
+Windows 目前只能识别加速键。使用 Alt 或 F10 打开菜单，再用方向键选择并按 Enter 激活菜单项时，仍按指针触发处理。见 [#247](https://github.com/Bayern99/mark-go-go/issues/247)。
+
 升级前对照 `SOURCE.txt` 指定的上游提交核对补丁，跑文档组用例与三平台编译，再做 [macOS 原生 smoke](agents/native-automation.md)。

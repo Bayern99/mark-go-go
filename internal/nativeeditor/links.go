@@ -86,7 +86,7 @@ func (d *Document) previewHover(req editor.HoverRequest) {
 				return
 			}
 			if found.canEdit && portrait.ListRow(c, portrait.ListRowSpec{Icon: portrait.IconPencil, Title: "Edit link", Label: "Edit link"}).Clicked() && d.Version() == req.Version {
-				d.openDraft(found.destinationStart, found.destinationEnd, "link")
+				d.openDraft(found.destinationStart, found.destinationEnd, "link", c.KeyboardInput())
 				d.draft.anchor = in.Start
 				c.Invalidate()
 			}
@@ -122,7 +122,7 @@ func (d *Document) previewLinkMenu(services ui.Services, m *ui.Menu) bool {
 		return true
 	}
 	if found.canEdit && m.Item("Edit link").Chosen() {
-		d.openDraft(found.destinationStart, found.destinationEnd, "link")
+		d.openDraft(found.destinationStart, found.destinationEnd, "link", true)
 		d.draft.anchor = found.link.Start
 		// No hover card shows the draft here, so the link's own line
 		// carries it instead.

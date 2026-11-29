@@ -46,9 +46,9 @@ func TestGenUICardsEnterStaggeredUpToTheSeventh(t *testing.T) {
 	}
 }
 
-func TestGenUIHaloAndRimFollowTheirKeyframes(t *testing.T) {
-	h, r := portrait.GenUI.Halo, portrait.GenUI.Rim
-	if h.Duration != 950*time.Millisecond || h.Ease != (portrait.CubicBezier{0.16, 1, 0.3, 1}) || h.From != 0.32 || h.To != 2.15 || h.Center != (ui.Point{X: 0.86, Y: 0.24}) || h.Inset != 24 {
+func TestGenUIHaloFollowsItsKeyframes(t *testing.T) {
+	h := portrait.GenUI.Halo
+	if h.Duration != 950*time.Millisecond || h.Ease != portrait.Motion.EaseOut || h.From != 0.32 || h.To != 2.15 || h.Center != (ui.Point{X: 0.86, Y: 0.24}) || h.Inset != 24 {
 		t.Fatalf("halo %+v", h)
 	}
 	wantHaloStops := []ui.GradientStop{
@@ -66,39 +66,14 @@ func TestGenUIHaloAndRimFollowTheirKeyframes(t *testing.T) {
 			t.Fatalf("halo stop %d = %+v, want %+v", i, st, wantHaloStops[i])
 		}
 	}
-	if r.Duration != 900*time.Millisecond || r.Ease != (portrait.CubicBezier{0.22, 1, 0.36, 1}) || r.From != -60 || r.To != 300 || r.Width != 1.5 {
-		t.Fatalf("rim %+v", r)
+	frames := h.Opacity()
+	want := []ui.Keyframe{{At: 0, Value: 0}, {At: 171 * time.Millisecond, Value: 1}, {At: 950 * time.Millisecond, Value: 0}}
+	if len(frames) != len(want) {
+		t.Fatalf("halo opacity = %+v", frames)
 	}
-	wantRimStops := []ui.GradientStop{
-		{Color: ui.Transparent, At: 0},
-		{Color: ui.Transparent, At: 250.0 / 360.0},
-		{Color: portrait.Colors.Accent.Mix(portrait.Colors.Paper, 0.35), At: 312.0 / 360.0},
-		{Color: ui.RGB(255, 255, 255).Alpha(0.96), At: 338.0 / 360.0},
-		{Color: ui.Transparent, At: 1},
-	}
-	if len(r.Stops) != len(wantRimStops) {
-		t.Fatalf("rim stops %+v", r.Stops)
-	}
-	for i, st := range r.Stops {
-		if st.Color != wantRimStops[i].Color || !near(st.At, wantRimStops[i].At) {
-			t.Fatalf("rim stop %d = %+v, want %+v", i, st, wantRimStops[i])
-		}
-	}
-	for _, tc := range []struct {
-		name   string
-		frames []ui.Keyframe
-		want   []ui.Keyframe
-	}{
-		{"halo opacity", h.Opacity(), []ui.Keyframe{{At: 0, Value: 0}, {At: 171 * time.Millisecond, Value: 1}, {At: 950 * time.Millisecond, Value: 0}}},
-		{"rim opacity", r.Opacity(), []ui.Keyframe{{At: 0, Value: 0}, {At: 135 * time.Millisecond, Value: 0.95}, {At: 675 * time.Millisecond, Value: 0.72}, {At: 900 * time.Millisecond, Value: 0}}},
-	} {
-		if len(tc.frames) != len(tc.want) {
-			t.Fatalf("%s = %+v", tc.name, tc.frames)
-		}
-		for i, f := range tc.frames {
-			if f.At != tc.want[i].At || !near(f.Value, tc.want[i].Value) || (i > 0 && f.Ease == nil) {
-				t.Errorf("%s frame %d = %+v, want %+v eased", tc.name, i, f, tc.want[i])
-			}
+	for i, f := range frames {
+		if f.At != want[i].At || !near(f.Value, want[i].Value) || (i > 0 && f.Ease == nil) {
+			t.Errorf("halo opacity frame %d = %+v, want %+v eased", i, f, want[i])
 		}
 	}
 }

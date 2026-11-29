@@ -19,6 +19,7 @@ import (
 type windowDialog struct {
 	kind, id, root string
 	open, busy     bool
+	keys           portrait.KeyTrigger
 	plan           workspace.ClosePlan
 	docs           []workspace.DocumentInfo
 	ids            []string
@@ -66,7 +67,11 @@ func (w *Window) cancelDialog() {
 // documents until it resolves, so a later alert waits its turn instead of
 // replacing the sheet and stranding the flags; every other request waits too,
 // as a sheet blocks its window's commands.
-func (w *Window) showDialog(d *windowDialog) {
+func (w *Window) showDialog(d *windowDialog, keyboard bool) {
+	d.keys = portrait.KeyTrigger{}
+	if keyboard {
+		d.keys.Flip()
+	}
 	if w.dialog != nil && isCloseDialog(w.dialog) {
 		if d.kind == "alert" {
 			w.alerts = append(w.alerts, d)
@@ -115,7 +120,7 @@ func first(values []string) string {
 // requestClose preflights every document the close targets. Documents that
 // autosave in place are written first and never asked about; only untitled,
 // read-only, conflicted, deleted or failed documents reach the sheet.
-func (w *Window) requestClose(kind, root string, ids []string) {
+func (w *Window) requestClose(kind, root string, ids []string, keyboard bool) {
 	if isCloseDialog(w.dialog) {
 		return
 	}
@@ -134,7 +139,7 @@ func (w *Window) requestClose(kind, root string, ids []string) {
 	if plan.NeedsDecision() {
 		w.setClosing(targets, true)
 		d := w.closeDecision(kind, root, targets, plan)
-		w.showDialog(d)
+		w.showDialog(d, keyboard)
 		return
 	}
 	if len(plan.Silent) == 0 {
@@ -143,8 +148,8 @@ func (w *Window) requestClose(kind, root string, ids []string) {
 	}
 	w.setClosing(targets, true)
 	d := &windowDialog{kind: kind, root: root, id: first(targets), ids: targets, plan: plan, open: true, busy: true, title: "Saving changes…"}
-	w.showDialog(d)
-	go w.commitClose(d, workspace.CloseSelection{Silent: infoIDs(plan.Silent)})
+	w.showDialog(d, keyboard)
+	go w.commitClose(d, workspace.CloseSelection{Silent: infoIDs(plan.Silent)}, keyboard)
 }
 
 // closeTargets resolves the documents a close covers from the workspace
@@ -182,14 +187,14 @@ func (w *Window) performClose(d *windowDialog) {
 // discarded, and the close itself only runs once all of them succeeded. The
 // sheet stays up, showing progress, so the documents it protects cannot take
 // an edit the close would then drop.
-func (w *Window) resolveClose(d *windowDialog, save bool) {
+func (w *Window) resolveClose(d *windowDialog, save, keyboard bool) {
 	d.busy, d.open = true, true
 	w.dialog = d
 	sel := workspace.SelectClose(d.plan, save, d.selected)
-	go w.commitClose(d, sel)
+	go w.commitClose(d, sel, keyboard)
 }
 
-func (w *Window) commitClose(d *windowDialog, sel workspace.CloseSelection) {
+func (w *Window) commitClose(d *windowDialog, sel workspace.CloseSelection, keyboard bool) {
 	unsaved, err := w.host.ResolveClose(w.ctx, sel)
 	committed := false
 	if err == nil && len(unsaved) == 0 {
@@ -215,16 +220,16 @@ func (w *Window) commitClose(d *windowDialog, sel workspace.CloseSelection) {
 		d.busy = false
 		w.failure = ""
 		if len(unsaved) > 0 {
-			w.promoteClose(unsaved)
+			w.promoteClose(unsaved, keyboard)
 			return
 		}
 		switch {
 		case closeRes.Canceled, errors.Is(err, mygo.ErrCanceled), errors.Is(closeErr, mygo.ErrCanceled):
 			w.showNextDialog()
 		case err != nil:
-			w.ShowAlert("Could not close", err.Error())
+			w.showAlert("Could not close", err.Error(), keyboard)
 		case closeErr != nil:
-			w.ShowAlert("Could not close", closeErr.Error())
+			w.showAlert("Could not close", closeErr.Error(), keyboard)
 		}
 		w.showNextDialog()
 	})
@@ -232,18 +237,18 @@ func (w *Window) commitClose(d *windowDialog, sel workspace.CloseSelection) {
 
 // promoteClose sends a document whose save failed back to a Portrait sheet
 // instead of a raw error string.
-func (w *Window) promoteClose(unsaved []workspace.DocumentInfo) {
+func (w *Window) promoteClose(unsaved []workspace.DocumentInfo, keyboard bool) {
 	if len(unsaved) == 1 {
 		doc := unsaved[0]
 		switch {
 		case doc.Conflict:
-			w.openConflict(doc.ID)
+			w.openConflict(doc.ID, keyboard)
 			return
 		case doc.ReadOnly:
-			w.openReadOnly(doc.ID)
+			w.openReadOnly(doc.ID, keyboard)
 			return
 		case doc.Deleted:
-			w.openConflict(doc.ID)
+			w.openConflict(doc.ID, keyboard)
 			return
 		}
 	}
@@ -258,7 +263,7 @@ func (w *Window) promoteClose(unsaved []workspace.DocumentInfo) {
 	if len(reasons) > 0 {
 		body = reasons[0] + ". " + body
 	}
-	w.ShowAlert("Could not save "+strings.Join(names, ", "), body)
+	w.showAlert("Could not save "+strings.Join(names, ", "), body, keyboard)
 }
 
 // closeDocumentTargets runs the close itself, now that every edit is either
@@ -293,25 +298,51 @@ func (w *Window) runDialogAction(d *windowDialog, run func() error, success port
 	}()
 }
 
-func (w *Window) requestSave(id string) {
+func (w *Window) requestSave(id string, keyboard bool) {
 	doc := w.documentInfo(id)
 	if doc.Conflict {
-		w.openConflict(id)
+		w.openConflict(id, keyboard)
 		return
 	}
 	if doc.ReadOnly {
-		w.openReadOnly(id)
+		w.openReadOnly(id, keyboard)
 		return
 	}
-	go w.actionDialog("Could not save", func() error { return w.host.Save(w.ctx, id) }, portrait.ToastSpec{ID: "save:" + id, Tone: portrait.Tones.Success, Title: "Saved"})
+	go w.actionDialog("Could not save", keyboard, func() error { return w.host.Save(w.ctx, id) }, portrait.ToastSpec{ID: "save:" + id})
+}
+
+func (w *Window) applyOnDraw(fn func()) {
+	if w == nil {
+		return
+	}
+	if w.win != nil {
+		w.win.Update(fn)
+		return
+	}
+	w.drawMu.Lock()
+	w.onDraw = append(w.onDraw, fn)
+	w.drawMu.Unlock()
+}
+
+func (w *Window) runOnDraw() {
+	if w == nil {
+		return
+	}
+	w.drawMu.Lock()
+	fns := w.onDraw
+	w.onDraw = nil
+	w.drawMu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
 }
 
 // actionDialog runs an action and routes its failure to the sheet that can
 // resolve it: a conflict or read-only document gets its Portrait decision,
 // and anything else an in-window alert instead of a native dialog.
-func (w *Window) actionDialog(title string, run func() error, success portrait.ToastSpec) {
+func (w *Window) actionDialog(title string, keyboard bool, run func() error, success portrait.ToastSpec) {
 	err := run()
-	w.win.Update(func() {
+	w.applyOnDraw(func() {
 		w.failure = ""
 		switch {
 		case err == nil:
@@ -321,26 +352,26 @@ func (w *Window) actionDialog(title string, run func() error, success portrait.T
 		case errors.Is(err, mygo.ErrCanceled):
 		case errors.Is(err, workspace.ErrSaveConflict):
 			if strings.HasPrefix(success.ID, "save:") {
-				w.openConflict(strings.TrimPrefix(success.ID, "save:"))
+				w.openConflict(strings.TrimPrefix(success.ID, "save:"), keyboard)
 				return
 			}
-			w.ShowAlert(title, workspace.ErrSaveConflict.Error())
+			w.showAlert(title, workspace.ErrSaveConflict.Error(), keyboard)
 		case errors.Is(err, workspace.ErrSaveReadOnly):
 			if strings.HasPrefix(success.ID, "save:") {
-				w.openReadOnly(strings.TrimPrefix(success.ID, "save:"))
+				w.openReadOnly(strings.TrimPrefix(success.ID, "save:"), keyboard)
 				return
 			}
-			w.ShowAlert(title, workspace.ErrSaveReadOnly.Error())
+			w.showAlert(title, workspace.ErrSaveReadOnly.Error(), keyboard)
 		default:
-			w.ShowAlert(title, err.Error())
+			w.showAlert(title, err.Error(), keyboard)
 		}
 	})
 }
 
 // saveConflict is the inline conflict alert's Save Anyway: the user chose to
 // keep their version, so it writes without asking again.
-func (w *Window) saveConflict(id string) {
-	go w.actionDialog("Could not save the document", func() error { return w.host.SaveAnyway(w.ctx, id) }, portrait.ToastSpec{ID: "save:" + id, Tone: portrait.Tones.Success, Title: "Saved"})
+func (w *Window) saveConflict(id string, keyboard bool) {
+	go w.actionDialog("Could not save the document", keyboard, func() error { return w.host.SaveAnyway(w.ctx, id) }, portrait.ToastSpec{ID: "save:" + id, Tone: portrait.Tones.Success, Title: "Saved"})
 }
 
 func (w *Window) documentInfo(id string) workspace.DocumentInfo {
@@ -352,31 +383,31 @@ func (w *Window) documentInfo(id string) workspace.DocumentInfo {
 	return workspace.DocumentInfo{ID: id}
 }
 
-func (w *Window) openConflict(id string) {
+func (w *Window) openConflict(id string, keyboard bool) {
 	doc := w.documentInfo(id)
-	w.showDialog(&windowDialog{kind: "conflict", id: id, open: true, title: "“" + doc.Name + "” changed on disk", body: "Save your version over the disk file, or revert to the disk version. Your unsaved text remains open until you choose."})
+	w.showDialog(&windowDialog{kind: "conflict", id: id, open: true, title: "“" + doc.Name + "” changed on disk", body: "Save your version over the disk file, or revert to the disk version. Your unsaved text remains open until you choose."}, keyboard)
 }
 
-func (w *Window) openReadOnly(id string) {
+func (w *Window) openReadOnly(id string, keyboard bool) {
 	doc := w.documentInfo(id)
-	w.showDialog(&windowDialog{kind: "readonly", id: id, open: true, title: "“" + doc.Name + "” is read only", body: "Choose Save As to save your changes to a new file."})
+	w.showDialog(&windowDialog{kind: "readonly", id: id, open: true, title: "“" + doc.Name + "” is read only", body: "Choose Save As to save your changes to a new file."}, keyboard)
 }
 
-func (w *Window) openRename(id string) {
+func (w *Window) openRename(id string, keyboard bool) {
 	doc := w.documentInfo(id)
 	name := doc.Name
 	stem := strings.TrimSuffix(name, filepath.Ext(name))
-	w.showDialog(&windowDialog{kind: "rename", id: id, open: true, value: name, title: "Rename “" + name + "”", dir: fmt.Sprint(utf8.RuneCountInString(stem))})
+	w.showDialog(&windowDialog{kind: "rename", id: id, open: true, value: name, title: "Rename “" + name + "”", dir: fmt.Sprint(utf8.RuneCountInString(stem))}, keyboard)
 }
 
-func (w *Window) openRevert(id string) {
+func (w *Window) openRevert(id string, keyboard bool) {
 	doc := w.documentInfo(id)
-	w.showDialog(&windowDialog{kind: "revert", id: id, open: true, title: "Revert to saved?", body: "Revert “" + doc.Name + "” to the bytes on disk? Unsaved changes will be lost."})
+	w.showDialog(&windowDialog{kind: "revert", id: id, open: true, title: "Revert to saved?", body: "Revert “" + doc.Name + "” to the bytes on disk? Unsaved changes will be lost."}, keyboard)
 }
 
-func (w *Window) openMove(id string) {
+func (w *Window) openMove(id string, keyboard bool) {
 	doc := w.documentInfo(id)
-	w.showDialog(&windowDialog{kind: "move", id: id, open: true, title: "Move “" + doc.Name + "”", body: "Choose a folder in this workspace, or choose another folder.", folders: w.moveFolders()})
+	w.showDialog(&windowDialog{kind: "move", id: id, open: true, title: "Move “" + doc.Name + "”", body: "Choose a folder in this workspace, or choose another folder.", folders: w.moveFolders()}, keyboard)
 }
 
 // moveFolders lists every folder of the workspace, so a move can reach one the
@@ -397,7 +428,7 @@ func (w *Window) moveCurrent(d *windowDialog, directory string) bool {
 
 // chooseMove commits a chosen destination. A taken name asks first and is
 // only replaced once the user agrees.
-func (w *Window) chooseMove(d *windowDialog, directory string) {
+func (w *Window) chooseMove(d *windowDialog, directory string, keyboard bool) {
 	if directory == "" || isCloseDialog(w.dialog) {
 		return
 	}
@@ -407,15 +438,15 @@ func (w *Window) chooseMove(d *windowDialog, directory string) {
 		if _, err := os.Lstat(target); err == nil {
 			d.kind, d.dir, d.open = "moveReplace", directory, true
 			d.title, d.body = "Replace “"+filepath.Base(target)+"”?", "A file with that name already exists in the destination. Replacing it cannot be undone."
-			w.showDialog(d)
+			w.showDialog(d, keyboard)
 			return
 		} else if !errors.Is(err, os.ErrNotExist) {
-			w.ShowAlert("Could not move the document", err.Error())
+			w.showAlert("Could not move the document", err.Error(), keyboard)
 			return
 		}
 	}
 	w.cancelDialog()
-	go w.actionDialog("Could not move the document", func() error { return w.host.MoveToFolder(w.ctx, d.id, directory, false) }, portrait.ToastSpec{})
+	go w.actionDialog("Could not move the document", keyboard, func() error { return w.host.MoveToFolder(w.ctx, d.id, directory, false) }, portrait.ToastSpec{})
 }
 
 func moveSameFile(target, path string) bool {
@@ -427,35 +458,40 @@ func moveSameFile(target, path string) bool {
 
 // ShowAlert presents errors in the Calm Portrait window rather than NSAlert.
 func (w *Window) ShowAlert(title, body string) {
+	w.showAlert(title, body, false)
+}
+
+func (w *Window) showAlert(title, body string, keyboard bool) {
 	if w == nil {
 		return
 	}
-	w.showDialog(&windowDialog{kind: "alert", open: true, title: title, body: body})
+	w.showDialog(&windowDialog{kind: "alert", open: true, title: title, body: body}, keyboard)
 	if w.win != nil {
 		w.win.Invalidate()
 	}
 }
 
+func (w *Window) ShowAlertAsync(title, body string, keyboard bool) {
+	if w == nil {
+		return
+	}
+	w.applyOnDraw(func() { w.showAlert(title, body, keyboard) })
+}
+
 // OpenFiles and OpenRecentDocument keep Open errors inside the Portrait UI.
-func (w *Window) OpenFiles() {
+func (w *Window) OpenFiles(keyboard bool) {
 	go func() {
-		err := w.host.OpenFiles(w.ctx)
-		w.win.Update(func() {
-			if err != nil && !errors.Is(err, mygo.ErrCanceled) {
-				w.ShowAlert("Could not open document", err.Error())
-			}
-		})
+		if err := w.host.OpenFiles(w.ctx); err != nil && !errors.Is(err, mygo.ErrCanceled) {
+			w.ShowAlertAsync("Could not open document", err.Error(), keyboard)
+		}
 	}()
 }
 
-func (w *Window) OpenRecentDocument(path string) {
+func (w *Window) OpenRecentDocument(path string, keyboard bool) {
 	go func() {
-		_, err := w.host.Open(w.ctx, path)
-		w.win.Update(func() {
-			if err != nil {
-				w.ShowAlert("Could not open recent document", err.Error())
-			}
-		})
+		if _, err := w.host.Open(w.ctx, path); err != nil {
+			w.ShowAlertAsync("Could not open recent document", err.Error(), keyboard)
+		}
 	}()
 }
 
@@ -464,13 +500,14 @@ func (w *Window) drawDialog(c *ui.Context) {
 	if d == nil {
 		return
 	}
+	keyboard := d.keys.Live(c)
 	switch d.kind {
 	case "closeDocument", "closeWorkspace", "closeRoot":
 		if d.busy {
 			// The saves are running. Escape cannot dismiss this one: the
 			// documents stay protected until the close resolves.
 			open := true
-			progress := portrait.DialogShell(c, "close progress", &open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true}, func() {
+			progress := portrait.DialogShell(c, "close progress", &open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: keyboard}, func() {
 				portrait.Type.Title.Apply(ui.Text(c, d.title)).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
 				ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 					portrait.Spinner(c, "Saving changes")
@@ -490,23 +527,23 @@ func (w *Window) drawDialog(c *ui.Context) {
 		} else if len(d.docs) == 1 && d.docs[0].Path == "" {
 			save = "Save…"
 		}
-		portrait.Decision(c, &d.open, portrait.DecisionSpec{Title: d.title, Body: d.body, Documents: docs, Selected: &d.selected, SaveLabel: save, DiscardLabel: discard, Return: &w.focusReturn, OnSave: func() { w.resolveClose(d, true) }, OnDiscard: func() { w.resolveClose(d, false) }, OnCancel: w.cancelDialog})
+		portrait.Decision(c, &d.open, portrait.DecisionSpec{Title: d.title, Keyboard: keyboard, Body: d.body, Documents: docs, Selected: &d.selected, SaveLabel: save, DiscardLabel: discard, Return: &w.focusReturn, OnSave: func() { w.resolveClose(d, true, c.KeyboardInput()) }, OnDiscard: func() { w.resolveClose(d, false, c.KeyboardInput()) }, OnCancel: w.cancelDialog})
 	case "conflict":
-		portrait.Decision(c, &d.open, portrait.DecisionSpec{Title: d.title, Body: d.body, SaveLabel: "Save Anyway", DiscardLabel: "Revert to Disk", Return: &w.focusReturn, OnSave: func() {
+		portrait.Decision(c, &d.open, portrait.DecisionSpec{Title: d.title, Keyboard: keyboard, Body: d.body, SaveLabel: "Save Anyway", DiscardLabel: "Revert to Disk", Return: &w.focusReturn, OnSave: func() {
 			w.dialog = nil
-			go w.actionDialog("Could not save the document", func() error { return w.host.SaveAnyway(w.ctx, d.id) }, portrait.ToastSpec{ID: "save:" + d.id, Tone: portrait.Tones.Success, Title: "Saved"})
+			go w.actionDialog("Could not save the document", c.KeyboardInput(), func() error { return w.host.SaveAnyway(w.ctx, d.id) }, portrait.ToastSpec{ID: "save:" + d.id, Tone: portrait.Tones.Success, Title: "Saved"})
 		}, OnDiscard: func() {
 			w.dialog = nil
-			w.showDialog(&windowDialog{kind: "revert", id: d.id, open: true, title: "Revert to disk?", body: "Replace your unsaved text with the version on disk? This cannot be undone."})
+			w.showDialog(&windowDialog{kind: "revert", id: d.id, open: true, title: "Revert to disk?", body: "Replace your unsaved text with the version on disk? This cannot be undone."}, c.KeyboardInput())
 		}, OnCancel: w.cancelDialog})
 	case "readonly":
-		portrait.Decision(c, &d.open, portrait.DecisionSpec{Title: d.title, Body: d.body, SaveLabel: "Save As…", HideDiscard: true, Return: &w.focusReturn, OnSave: func() {
+		portrait.Decision(c, &d.open, portrait.DecisionSpec{Title: d.title, Keyboard: keyboard, Body: d.body, SaveLabel: "Save As…", HideDiscard: true, Return: &w.focusReturn, OnSave: func() {
 			w.dialog = nil
-			go w.actionDialog("Could not save the document", func() error { return w.host.SaveAs(w.ctx, d.id) }, portrait.ToastSpec{ID: "save:" + d.id, Tone: portrait.Tones.Success, Title: "Saved"})
+			go w.actionDialog("Could not save the document", c.KeyboardInput(), func() error { return w.host.SaveAs(w.ctx, d.id) }, portrait.ToastSpec{ID: "save:" + d.id, Tone: portrait.Tones.Success, Title: "Saved"})
 		}, OnCancel: w.cancelDialog})
 	case "rename":
 		selectTo, _ := strconv.Atoi(d.dir)
-		portrait.Prompt(c, &d.open, portrait.PromptSpec{Title: d.title, Label: "File name", Value: &d.value, SelectTo: selectTo, SubmitLabel: "Rename", Return: &w.focusReturn, Validate: func(name string) string {
+		portrait.Prompt(c, &d.open, portrait.PromptSpec{Title: d.title, Keyboard: keyboard, Label: "File name", Value: &d.value, SelectTo: selectTo, SubmitLabel: "Rename", Return: &w.focusReturn, Validate: func(name string) string {
 			if err := workspace.ValidateDocumentName(name); err != nil {
 				return err.Error()
 			}
@@ -514,47 +551,47 @@ func (w *Window) drawDialog(c *ui.Context) {
 		}, OnSubmit: func() {
 			name := d.value
 			w.dialog = nil
-			go w.actionDialog("Could not rename the document", func() error { return w.host.RenameTo(w.ctx, d.id, name) }, portrait.ToastSpec{})
+			go w.actionDialog("Could not rename the document", c.KeyboardInput(), func() error { return w.host.RenameTo(w.ctx, d.id, name) }, portrait.ToastSpec{})
 		}})
 	case "revert":
-		portrait.Confirm(c, &d.open, portrait.ConfirmSpec{Title: d.title, Body: d.body, ConfirmLabel: "Revert", Return: &w.focusReturn, OnConfirm: func() {
+		portrait.Confirm(c, &d.open, portrait.ConfirmSpec{Title: d.title, Keyboard: keyboard, Body: d.body, ConfirmLabel: "Revert", Return: &w.focusReturn, OnConfirm: func() {
 			w.dialog = nil
-			go w.actionDialog("Could not revert the document", func() error { return w.host.Revert(w.ctx, d.id) }, portrait.ToastSpec{ID: "restore:" + d.id, Tone: portrait.Tones.Success, Title: "Restored"})
+			go w.actionDialog("Could not revert the document", c.KeyboardInput(), func() error { return w.host.Revert(w.ctx, d.id) }, portrait.ToastSpec{ID: "restore:" + d.id, Tone: portrait.Tones.Success, Title: "Restored"})
 		}})
 	case "moveReplace":
-		portrait.Confirm(c, &d.open, portrait.ConfirmSpec{Title: d.title, Body: d.body, ConfirmLabel: "Replace", Return: &w.focusReturn, OnConfirm: func() {
+		portrait.Confirm(c, &d.open, portrait.ConfirmSpec{Title: d.title, Keyboard: keyboard, Body: d.body, ConfirmLabel: "Replace", Return: &w.focusReturn, OnConfirm: func() {
 			w.dialog = nil
-			go w.actionDialog("Could not move the document", func() error { return w.host.MoveToFolder(w.ctx, d.id, d.dir, true) }, portrait.ToastSpec{})
+			go w.actionDialog("Could not move the document", c.KeyboardInput(), func() error { return w.host.MoveToFolder(w.ctx, d.id, d.dir, true) }, portrait.ToastSpec{})
 		}})
 	case "move":
-		w.drawMove(c, d)
+		w.drawMove(c, d, keyboard)
 	case "pandoc":
-		panel := portrait.DialogShell(c, "pandoc required", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true}, func() {
+		panel := portrait.DialogShell(c, "pandoc required", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: keyboard}, func() {
 			portrait.Type.Title.Apply(ui.Text(c, d.title)).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
 			portrait.Type.Small.Apply(ui.Text(c, d.body)).TextColor(portrait.Colors.Ink2).Wrap().Pretty()
 			portrait.Type.Code.Apply(ui.Text(c, pandoc.InstallCommand)).TextColor(portrait.Colors.Ink).Wrap()
 			ui.Row(c).Justify(ui.End).AlignItems(ui.Center).Gap(portrait.Form.DialogGap).Wrap().Children(func() {
-				if portrait.QuietButton(c, "Copy command", "Copy Pandoc install command").Clicked() {
+				if portrait.SecondaryButton(c, "Copy command", "Copy Pandoc install command").Clicked() {
 					c.WriteClipboard(pandoc.InstallCommand)
 				}
-				if portrait.QuietButton(c, "Open Settings", "Open Export settings").Clicked() {
+				if portrait.SecondaryButton(c, "Open Settings", "Open Export settings").Clicked() {
 					d.open = false
-					w.OpenSettings("export")
+					w.OpenSettings("export", c.KeyboardInput())
 				}
-				if portrait.AccentButton(c, "Close", "Close Pandoc guidance").Clicked() {
+				if portrait.PrimaryButton(c, "Close", "Close Pandoc guidance").Clicked() {
 					d.open = false
 				}
 			})
 		}).Padding(portrait.Form.DialogPad).Gap(portrait.Form.DialogGap)
 		portrait.Materials.Sheet.Apply(panel)
 	case "alert":
-		alert := portrait.DialogShell(c, "portrait alert", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true}, func() {
+		alert := portrait.DialogShell(c, "portrait alert", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: keyboard}, func() {
 			portrait.Type.Title.Apply(ui.Text(c, d.title)).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
 			ui.Scroll(c).MaxHeight(portrait.Form.ListMax).FillWidth().Children(func() {
 				portrait.Type.Small.Apply(ui.Text(c, d.body)).TextColor(portrait.Colors.Ink2).Wrap()
 			})
 			ui.Row(c).Justify(ui.End).Children(func() {
-				if portrait.AccentButton(c, "OK", "Dismiss alert").AutoFocus().Clicked() {
+				if portrait.PrimaryButton(c, "OK", "Dismiss alert").AutoFocus().Clicked() {
 					d.open = false
 				}
 			})
@@ -569,61 +606,64 @@ func (w *Window) drawDialog(c *ui.Context) {
 // drawMove is the Portrait folder picker: every folder of the workspace, with
 // the document's own folder checked at the trailing edge and one primary Move
 // action. It paints with the sheet every other modal uses.
-func (w *Window) drawMove(c *ui.Context, d *windowDialog) {
+func (w *Window) drawMove(c *ui.Context, d *windowDialog, keyboard bool) {
 	current := filepath.Dir(w.documentInfo(d.id).Path)
-	panel := portrait.DialogShell(c, "move document", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Glass: true}, func() {
+	panel := portrait.DialogShell(c, "move document", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Glass: true, Keyboard: keyboard}, func() {
 		portrait.Type.Title.Apply(ui.Text(c, d.title)).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
 		portrait.Type.Small.Apply(ui.Text(c, d.body)).TextColor(portrait.Colors.Ink2).Wrap().Pretty()
-		ui.Scroll(c).MaxHeight(portrait.Form.ListMax).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Gap(portrait.Form.PopoverGap).Children(func() {
-				row := func(key, path, name string, depth int) {
-					isCurrent := moveSameFile(path, current)
-					spec := portrait.ListRowSpec{Icon: portrait.IconFolder, Title: name, Label: "Move to " + path, Selected: d.dir == path, Group: "move destination"}
-					if isCurrent {
-						spec.Trailing = func() {
-							portrait.Glyph(c, portrait.IconCheck, portrait.IconSizes.S, portrait.Colors.Accent).Shrink(0).AccessHidden(true)
+		portrait.RaisedCard(c).FillWidth().Children(func() {
+			ui.Scroll(c).MaxHeight(portrait.Form.ListMax).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().Padding(portrait.Form.PopoverGap).Gap(portrait.Form.PopoverGap).Children(func() {
+					row := func(key, path, name string, depth int) {
+						isCurrent := moveSameFile(path, current)
+						spec := portrait.ListRowSpec{Icon: portrait.IconFolder, Title: name, Label: "Move to " + path, Selected: d.dir == path, Group: "move destination"}
+						if isCurrent {
+							spec.Trailing = func() {
+								portrait.Glyph(c, portrait.IconCheck, portrait.IconSizes.S, portrait.Colors.Accent).Shrink(0).AccessHidden(true)
+							}
+						}
+						b := portrait.ListRow(c.Key(key), spec)
+						if isCurrent {
+							b.Description("Current folder")
+						}
+						if depth > 0 {
+							b.Margin(0, 0, 0, float32(depth)*portrait.Form.PadX)
+						}
+						if b.Clicked() {
+							d.dir = path
 						}
 					}
-					b := portrait.ListRow(c.Key(key), spec)
-					if isCurrent {
-						b.Description("Current folder")
+					if w.snapshot.Root != "" {
+						row("move-root", w.snapshot.Root, w.snapshot.Name, 0)
 					}
-					if depth > 0 {
-						b.Margin(0, 0, 0, float32(depth)*portrait.Form.PadX)
+					for _, entry := range d.folders {
+						row(entry.Path, entry.Path, entry.Name, entry.Depth)
 					}
-					if b.Clicked() {
-						d.dir = path
-					}
-				}
-				if w.snapshot.Root != "" {
-					row("move-root", w.snapshot.Root, w.snapshot.Name, 0)
-				}
-				for _, entry := range d.folders {
-					row(entry.Path, entry.Path, entry.Name, entry.Depth)
-				}
+				})
 			})
 		})
 		ui.Row(c).AlignItems(ui.Center).Gap(portrait.Form.DialogGap).Children(func() {
 			// Choosing another folder sits at the leading edge, as Decision's
 			// discard action does; Cancel and Move stay together on the right.
-			if portrait.QuietButton(c, "Choose another folder…", "Choose another folder").Clicked() {
+			if portrait.SecondaryButton(c, "Choose another folder…", "Choose another folder").Clicked() {
+				keyboard := c.KeyboardInput()
 				go func() {
 					directory, err := w.host.ChooseFolder(w.ctx)
 					w.win.Update(func() {
 						if err == nil {
-							w.chooseMove(d, directory)
+							w.chooseMove(d, directory, keyboard)
 						} else if !errors.Is(err, mygo.ErrCanceled) {
-							w.ShowAlert("Could not choose a folder", err.Error())
+							w.showAlert("Could not choose a folder", err.Error(), keyboard)
 						}
 					})
 				}()
 			}
 			ui.Spacer(c)
-			if portrait.QuietButton(c, "Cancel", "Cancel move").Clicked() {
+			if portrait.SecondaryButton(c, "Cancel", "Cancel move").Clicked() {
 				d.open = false
 			}
-			if portrait.AccentButton(c, "Move", "Move to the chosen folder").Disabled(d.dir == "" || moveSameFile(d.dir, current)).Clicked() {
-				w.chooseMove(d, d.dir)
+			if portrait.PrimaryButton(c, "Move", "Move to the chosen folder").Disabled(d.dir == "" || moveSameFile(d.dir, current)).Clicked() {
+				w.chooseMove(d, d.dir, c.KeyboardInput())
 			}
 		})
 	}).Padding(portrait.Form.DialogPad).Gap(portrait.Form.DialogGap)

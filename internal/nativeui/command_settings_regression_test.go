@@ -135,7 +135,7 @@ func TestCommandBarSettingsKeywordOpensSettings(t *testing.T) {
 	app.Type("keyboard")
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); !ok {
+	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); !ok {
 		t.Fatal("keyboard synonym did not open Settings")
 	}
 }
@@ -162,7 +162,7 @@ func TestSettingsUnmatchedCategoriesStayReadableAndClickable(t *testing.T) {
 	var shell nativeui.Shell
 	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
-	shell.OpenSettings("general")
+	shell.OpenSettings("editor")
 	app.Frame()
 	before := darkestCategoryPixel(t, app, "General")
 	app.Key(0, ui.KeySlash)
@@ -189,15 +189,15 @@ func TestPreferenceFailureAlertRemainsVisibleInsideSettings(t *testing.T) {
 	app.Frame()
 	shell.OpenSettings("diagnostics")
 	app.Frame()
-	dialog := mustAccess(t, app, ui.RoleDialog, "Settings").Bounds
+	paper := mustAccess(t, app, ui.RoleMain, "Settings").Bounds
 	found := false
 	for _, info := range app.AccessAll() {
-		if info.Role == ui.RoleAlert && info.Name == model.Message && info.Bounds.X >= dialog.X && info.Bounds.Y >= dialog.Y && info.Bounds.X+info.Bounds.W <= dialog.X+dialog.W && info.Bounds.Y+info.Bounds.H <= dialog.Y+dialog.H {
+		if info.Role == ui.RoleAlert && info.Name == model.Message && info.Bounds.X >= paper.X && info.Bounds.Y >= paper.Y && info.Bounds.X+info.Bounds.W <= paper.X+paper.W && info.Bounds.Y+info.Bounds.H <= paper.Y+paper.H {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatal("preference failure is only behind the Settings sheet")
+		t.Fatal("preference failure is missing from the Settings paper")
 	}
 }
 
@@ -251,7 +251,7 @@ func TestSettingsValueChoicesAreRadioGroups(t *testing.T) {
 }
 
 func TestNavigationControlsHavePressedFeedback(t *testing.T) {
-	for _, target := range []string{"Search or run a command", "One.md", "Two.md", "Space", "Show Library"} {
+	for _, target := range []string{"Search or run a command", "One.md", "Two.md", "Settings", "Show Library"} {
 		t.Run(target, func(t *testing.T) {
 			model := libraryModel()
 			model.Navigation.Entries = []workspace.NavEntry{{ID: "one", Kind: "file", Name: "One.md", Path: "/library/One.md", DocumentID: "a"}}
@@ -282,7 +282,7 @@ func TestNarrowResearchDrawerHasOneVisibleTitleAndKeepsPanelTools(t *testing.T) 
 	slots := nativeui.Slots{Research: func(c *ui.Context) {
 		ui.Row(c).Height(portrait.Shell.PageBar).AlignItems(ui.Center).Children(func() {
 			portrait.Type.UI.Apply(ui.Text(c, "Research")).TextColor(portrait.Colors.Ink)
-			portrait.QuietButton(c, "Workspace conversation history", "Workspace conversation history")
+			portrait.SecondaryButton(c, "Workspace conversation history", "Workspace conversation history")
 		})
 	}}
 	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 480, 720)

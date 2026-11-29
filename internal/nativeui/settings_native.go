@@ -42,7 +42,7 @@ func resetPreferences(a Actions, keys ...string) {
 }
 
 func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsPage {
-	generalKeys := []string{sidebarHiddenPreference, sidebarViewPreference, researchHiddenPreference, "mgo.researchWidth", defaultViewPreference}
+	generalKeys := []string{sidebarHiddenPreference, sidebarViewPreference, defaultViewPreference}
 	editorKeys := []string{readingSizePreference, readingWidthPreference, codeSizePreference, lineNumbersPreference}
 	dirtyKeys := func(keys ...string) func() bool {
 		return func() bool {
@@ -57,15 +57,14 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 	pages := []SettingsPage{
 		{
 			ID: "general", Label: "General", Icon: portrait.IconSlidersHorizontal, Order: 10,
-			Keywords: []string{"sidebar navigation files outline research panel width documents default preview markdown"},
+			Keywords: []string{"sidebar navigation files outline documents default preview markdown"},
 			Dirty:    dirtyKeys(generalKeys...), Reset: func() {
 				resetPreferences(a, generalKeys...)
-				s.hideSidebar, s.hideResearch, s.outline = false, false, false
-				s.rightWidth = portrait.Shell.ResearchWidth
+				s.hideSidebar, s.outline = false, false
 			},
 			Draw: func(c *ui.Context, q SettingsQuery) {
 				if !q.Active() || q.Matches("Show sidebar", "Keep the workspace navigation visible.", "sidebar navigation") || q.Matches("Default navigation view", "Choose Files or Outline for a new window.", "files outline navigation") {
-					portrait.SettingsGroup(c, "Sidebar", func(rows *portrait.Rows) {
+					portrait.SettingsCardGroup(c, "Sidebar", func(rows *portrait.Rows) {
 						if q.Match("Show sidebar", "Keep the workspace navigation visible.", "sidebar navigation") {
 							rows.Row(portrait.RowSpec{Title: "Show sidebar", Description: "Keep the workspace navigation visible."}, func() {
 								visible := preference(m, sidebarHiddenPreference, "") != "on"
@@ -92,35 +91,8 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 						}
 					})
 				}
-				if m.Feynman && (!q.Active() || q.Matches("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") || q.Matches("Panel width", "The saved research panel width.", "research width")) {
-					portrait.SettingsGroup(c, "Research panel", func(rows *portrait.Rows) {
-						if q.Match("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") {
-							rows.Row(portrait.RowSpec{Title: "Show research panel", Description: "Keep Feynman beside the document when there is room."}, func() {
-								visible := preference(m, researchHiddenPreference, "") != "on"
-								if portrait.Switch(c.Key("settings-show-research"), &visible).Label("Show research panel").Changed() {
-									s.hideResearch = !visible
-									if visible {
-										setPreference(a, researchHiddenPreference, "")
-									} else {
-										setPreference(a, researchHiddenPreference, "on")
-									}
-								}
-							})
-						}
-						if q.Match("Panel width", "The saved research panel width.", "research width") {
-							spec := portrait.RowSpec{Title: "Panel width", Description: "Drag the divider to resize. The default is 376 points."}
-							if m.Preferences["mgo.researchWidth"] != "" {
-								spec.Reset = func() { resetPreferences(a, "mgo.researchWidth"); s.rightWidth = portrait.Shell.ResearchWidth }
-							}
-							rows.Row(spec, func() {
-								width := preference(m, "mgo.researchWidth", strconv.Itoa(int(portrait.Shell.ResearchWidth)))
-								portrait.Type.UI.Apply(ui.Text(c, width+" pt")).TextColor(portrait.Colors.Ink2)
-							})
-						}
-					})
-				}
 				if !q.Active() || q.Matches("Default view", "Used when a document has no saved view.", "documents preview markdown") {
-					portrait.SettingsGroup(c, "Documents", func(rows *portrait.Rows) {
+					portrait.SettingsCardGroup(c, "Documents", func(rows *portrait.Rows) {
 						if q.Match("Default view", "Used when a document has no saved view.", "documents preview markdown") {
 							rows.Row(portrait.RowSpec{Title: "Default view", Description: "Used when a document has no saved view."}, func() {
 								mode := preference(m, defaultViewPreference, "preview")
@@ -165,25 +137,15 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 				if q.Active() && !slices.ContainsFunc(settings, func(setting pluginSetting) bool { return setting.matches(q) }) {
 					return
 				}
-				portrait.SettingsGroup(c, "Optional plugins", func(rows *portrait.Rows) {
-					for _, setting := range settings {
-						if !q.Match(setting.title, setting.description, setting.keyword) {
-							continue
+				ui.Column(c).FillWidth().Gap(portrait.Settings.HeadingGap).Children(func() {
+					portrait.GroupHeading(c, "Optional plugins")
+					ui.Column(c).FillWidth().Gap(portrait.Settings.GroupGap).Children(func() {
+						for _, setting := range settings {
+							if q.Match(setting.title, setting.description, setting.keyword) {
+								s.settingsPluginCard(c.Key(setting.id()), setting, setting.settingsRoute(slots.Settings))
+							}
 						}
-						rows.Row(portrait.RowSpec{Title: setting.title, Description: setting.description}, func() {
-							on := setting.on
-							if portrait.Switch(c.Key("settings-plugin-"+strings.ToLower(setting.name)), &on).Label("Enable "+setting.name).Changed() && setting.set != nil {
-								setting.set(on)
-							}
-							// A plugin is configured where its own page lives, and only
-							// while it is on: a hidden page is no destination.
-							if setting.on && settingsPageOpen(settingsPages(slots), setting.configure) {
-								if portrait.ButtonWith(c, "Configure →", "Configure "+setting.title, portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Regular}).Clicked() {
-									s.OpenSettings(setting.configure)
-								}
-							}
-						})
-					}
+					})
 				})
 			},
 		},
@@ -198,7 +160,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 					return
 				}
 				if pdfMatch {
-					portrait.SettingsGroup(c, "PDF", func(rows *portrait.Rows) {
+					portrait.SettingsCardGroup(c, "PDF", func(rows *portrait.Rows) {
 						if !q.Match("Paper size", "Choose the paper size used for PDF export.", "export pdf a4 us letter print") {
 							return
 						}
@@ -216,7 +178,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 					})
 				}
 				if pandocMatch {
-					portrait.SettingsGroup(c, "Pandoc", func(rows *portrait.Rows) {
+					portrait.SettingsCardGroup(c, "Pandoc", func(rows *portrait.Rows) {
 						if q.Match("Pandoc path", "Optional absolute path to the Pandoc executable.", "export pandoc path docx pptx epub rtf latex") {
 							rows.Row(portrait.RowSpec{Title: "Pandoc path", Description: "Optional absolute path to the Pandoc executable.", Stacked: true}, func() {
 								value := m.Preferences[PandocPathPreference]
@@ -233,10 +195,13 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 							if status == "" {
 								status = "Not found"
 							}
-							rows.Row(portrait.RowSpec{Title: "Pandoc status", Description: status}, func() {
-								if portrait.QuietButton(c, "Test & Refresh", "Test and refresh Pandoc status").Clicked() && a.RefreshPandoc != nil {
-									a.RefreshPandoc()
-								}
+							rows.Row(portrait.RowSpec{Title: "Pandoc status", Stacked: true}, func() {
+								ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
+									portrait.SettingsStatus(c, status, portrait.Tones.Neutral).Grow(1).MinWidth(0)
+									if portrait.PrimaryButton(c, "Test & Refresh", "Test and refresh Pandoc status").Clicked() && a.RefreshPandoc != nil {
+										a.RefreshPandoc()
+									}
+								})
 							})
 						}
 					})
@@ -250,19 +215,19 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 				if q.Active() && !q.Matches("Preferences file", m.PreferenceFile, "preferences path finder") && !q.Matches("Reset all settings", "Restore every application and research preference.", "reset preferences") {
 					return
 				}
-				portrait.SettingsGroup(c, "Application", func(rows *portrait.Rows) {
+				portrait.SettingsCardGroup(c, "Application", func(rows *portrait.Rows) {
 					if q.Match("Preferences file", m.PreferenceFile, "preferences path finder") {
 						rows.Row(portrait.RowSpec{Title: "Preferences file", Description: m.PreferenceFile}, func() {
-							if portrait.QuietButton(c, "Reveal in Finder", "Reveal preferences in Finder").Clicked() && a.RevealPreferences != nil {
+							if portrait.SecondaryButton(c, "Reveal in Finder", "Reveal preferences in Finder").Clicked() && a.RevealPreferences != nil {
 								a.RevealPreferences()
 							}
 						})
 					}
 					if q.Match("Reset all settings", "Restore every application and research preference.", "reset preferences") {
 						rows.Row(portrait.RowSpec{Title: "Reset all settings", Description: "Restore every application and research preference."}, func() {
-							reset := portrait.ButtonWith(c, "Reset all settings", "Reset all settings", portrait.ButtonSpec{Look: portrait.Danger, Size: portrait.Sizes.Regular}).Bind(&s.settingsReset)
+							reset := portrait.ButtonWith(c, "Reset all settings", "Reset all settings", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, DangerText: true}).Bind(&s.settingsReset)
 							if reset.Clicked() {
-								s.settingsResetID, s.settingsResetOpen = "all", true
+								s.openSettingsReset(c, "all")
 							}
 						})
 					}
@@ -270,7 +235,95 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 			},
 		},
 	}
+	if slices.ContainsFunc(slots.Settings, func(page SettingsPage) bool { return page.Plugin == "feynman" }) {
+		keys := []string{researchHiddenPreference, "mgo.researchWidth"}
+		pages = append(pages, SettingsPage{
+			ID: "general", Plugin: "feynman", Label: "General", Icon: portrait.IconSlidersHorizontal, Order: 90,
+			Keywords: []string{"research feynman panel width divider resize"},
+			Dirty:    dirtyKeys(keys...),
+			Reset: func() {
+				resetPreferences(a, keys...)
+				s.hideResearch = false
+				s.rightWidth = portrait.Shell.ResearchWidth
+			},
+			Draw: func(c *ui.Context, q SettingsQuery) {
+				if !q.Active() || q.Matches("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") || q.Matches("Panel width", "Drag the divider to resize. The default is 376 points.", "research width") {
+					portrait.SettingsCardGroup(c, "Research panel", func(rows *portrait.Rows) {
+						if q.Match("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") {
+							rows.Row(portrait.RowSpec{Title: "Show research panel", Description: "Keep Feynman beside the document when there is room."}, func() {
+								visible := preference(m, researchHiddenPreference, "") != "on"
+								if portrait.Switch(c.Key("settings-show-research"), &visible).Label("Show research panel").Changed() {
+									s.hideResearch = !visible
+									if visible {
+										setPreference(a, researchHiddenPreference, "")
+									} else {
+										setPreference(a, researchHiddenPreference, "on")
+									}
+								}
+							})
+						}
+						if q.Match("Panel width", "Drag the divider to resize. The default is 376 points.", "research width") {
+							spec := portrait.RowSpec{Title: "Panel width", Description: "Drag the divider to resize. The default is 376 points."}
+							if m.Preferences["mgo.researchWidth"] != "" {
+								spec.Reset = func() { resetPreferences(a, "mgo.researchWidth"); s.rightWidth = portrait.Shell.ResearchWidth }
+							}
+							rows.Row(spec, func() {
+								width := preference(m, "mgo.researchWidth", strconv.Itoa(int(portrait.Shell.ResearchWidth)))
+								portrait.Type.UI.Apply(ui.Text(c, width+" pt")).TextColor(portrait.Colors.Ink2)
+							})
+						}
+					})
+				}
+			},
+		})
+	}
 	return pages
+}
+
+func (s *Shell) settingsPluginCard(c *ui.Context, setting pluginSetting, route string) {
+	locate := s.settingsPluginRow == setting.id()
+	card := portrait.RaisedCard(c).FillWidth().Role(ui.RoleGroup).Label(setting.title)
+	var target, toggle ui.Element
+	card.Children(func() {
+		ui.Row(c).FillWidth().MinHeight(portrait.Settings.Row).AlignItems(ui.Stretch).Children(func() {
+			if route == "" {
+				target = ui.Row(c)
+			} else {
+				target = ui.ButtonBase(c.Key("configure")).Label("Configure " + setting.title).
+					Description(setting.description).Radius(portrait.Radii.L)
+			}
+			target.Grow(1).MinWidth(0).Padding(portrait.Settings.RowPadY, portrait.Settings.RowPadX).
+				Gap(portrait.Settings.RowGap).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(portrait.Form.HelpGap).Children(func() {
+					portrait.Label(c, setting.title).MaxLines(2).Ellipsis("…")
+					portrait.Caption(c, setting.description).MaxLines(2).Ellipsis("…").Wrap()
+				})
+				if route != "" {
+					portrait.Label(c, "Configure →").FontWeight(500).TextColor(portrait.Colors.Ink2)
+				}
+			})
+			ui.Row(c).Padding(0, portrait.Settings.RowPadX, 0, 0).AlignItems(ui.Center).Children(func() {
+				on := setting.on
+				toggle = portrait.Switch(c.Key("settings-plugin-"+setting.id()), &on).Label("Enable " + setting.name)
+				if toggle.Changed() && setting.set != nil {
+					setting.set(on)
+				}
+			})
+		})
+	})
+	focus := toggle
+	if route != "" {
+		portrait.ClickableCardFeedback(c, card, target)
+		if target.Clicked() {
+			s.OpenSettings(route)
+		}
+		focus = target
+	}
+	if locate {
+		s.settingsPluginRow = ""
+		focus.Focus(ui.FocusOptions{PreventScroll: true})
+		card.ScrollIntoView()
+	}
 }
 
 func wuXingSpaceSearchKeywords() string {
@@ -294,7 +347,7 @@ func isSpaceCategoryQuery(query string) bool {
 func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q SettingsQuery) {
 	spaceKeywords := wuXingSpaceSearchKeywords()
 	if !q.Active() || q.Matches("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
-		portrait.SettingsGroup(c, "Theme", func(rows *portrait.Rows) {
+		portrait.SettingsCardGroup(c, "Theme", func(rows *portrait.Rows) {
 			if q.Match("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
 				rows.Row(portrait.RowSpec{Title: "Appearance", Description: "Choose Light, Dark, or follow macOS automatically."}, func() {
 					options := make([]string, len(portrait.Appearances))
@@ -317,7 +370,7 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 	if q.Active() && !q.Matches("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
 		return
 	}
-	portrait.SettingsGroup(c, "Wu Xing Space", func(rows *portrait.Rows) {
+	portrait.SettingsCardGroup(c, "Wu Xing Space", func(rows *portrait.Rows) {
 		if !q.Match("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
 			return
 		}
@@ -346,45 +399,96 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 				groups = filtered
 			}
 		}
-		rows.Row(spec, func() {
-			activeSpace := spaceOf(m)
-			grid := ui.Column(c).FillWidth().Gap(portrait.Settings.SpaceGap)
-			available := grid.Bounds().W
-			if available <= 0 {
-				c.Invalidate()
-			}
-			grid.Children(func() {
-				for _, group := range groups {
-					span := portrait.SpaceGallerySpan(group, available)
-					for start := 0; start < len(group); start += span {
-						end := min(start+span, len(group))
-						row := group[start:end]
-						ui.Row(c.Key("space-row-" + row[0].Name)).FillWidth().Gap(portrait.Settings.SpaceGap).Children(func() {
-							for _, space := range row {
-								var thumbnail *ui.Bitmap
-								if s.Plates != nil {
-									thumbnail, _ = s.Plates.Thumb(space, s.dark)
-								}
-								card := portrait.SpaceCardWithPlate(c, space, space.Name == activeSpace.Name, s.dark, thumbnail)
-								if card.Clicked() && a.SetSpace != nil {
-									s.noteSpaceTrigger(c, false)
-									a.SetSpace(space.Name)
-								}
-							}
-							for extra := len(row); extra < span; extra++ {
-								ui.Box(c).Grow(1).MinWidth(0).AccessHidden(true)
-							}
-						})
+		rows.Row(spec, func() { s.spaceGallery(c, m, a, groups) })
+	})
+}
+
+type galleryFocus struct {
+	column  int
+	pending string
+}
+
+func (s *Shell) spaceGallery(c *ui.Context, m Model, a Actions, groups [][]portrait.Space) {
+	active := spaceOf(m)
+	grid := ui.Column(c.Key("space gallery")).FillWidth().Gap(portrait.Settings.SpaceGap)
+	focus := ui.Local(grid, "keyboard position", func() galleryFocus { return galleryFocus{} })
+	width := grid.Bounds().W
+	if width <= 0 {
+		c.Invalidate()
+	}
+	var rows [][]portrait.Space
+	var spans []int
+	for _, group := range groups {
+		span := portrait.SpaceGallerySpan(group, width)
+		for start := 0; start < len(group); start += span {
+			rows = append(rows, group[start:min(start+span, len(group))])
+			spans = append(spans, span)
+		}
+	}
+	grid.Children(func() {
+		for y, row := range rows {
+			ui.Row(c.Key("space-row-" + row[0].Name)).FillWidth().Gap(portrait.Settings.SpaceGap).Children(func() {
+				for x, space := range row {
+					var thumbnail *ui.Bitmap
+					if s.Plates != nil {
+						thumbnail, _ = s.Plates.Thumb(space, s.dark)
 					}
+					tile := portrait.SpaceCardWithPlate(c, space, space.Name == active.Name, s.dark, thumbnail)
+					if tile.Clicked() && a.SetSpace != nil {
+						s.noteSpaceTrigger(c, false)
+						a.SetSpace(space.Name)
+					}
+					focus.move(c, tile, rows, x, y)
+				}
+				for extra := len(row); extra < spans[y]; extra++ {
+					ui.Box(c).Grow(1).MinWidth(0).AccessHidden(true)
 				}
 			})
-		})
+		}
 	})
+}
+
+func (f *galleryFocus) move(c *ui.Context, tile ui.Element, rows [][]portrait.Space, x, y int) {
+	if f.pending == rows[y][x].Name {
+		tile.Focus().ScrollIntoView()
+		f.pending = ""
+	}
+	if !tile.Focused() {
+		return
+	}
+	harmony := rows[y][x].Polarity == portrait.PolarityHarmony
+	if !harmony {
+		f.column = x
+	}
+	nextX, nextY := x, y
+	switch {
+	case tile.Shortcut(0, ui.KeyLeft):
+		nextX = max(0, x-1)
+	case tile.Shortcut(0, ui.KeyRight):
+		nextX = min(len(rows[y])-1, x+1)
+	case tile.Shortcut(0, ui.KeyHome):
+		nextX = 0
+	case tile.Shortcut(0, ui.KeyEnd):
+		nextX = len(rows[y]) - 1
+	case tile.Shortcut(0, ui.KeyUp):
+		nextY = max(0, y-1)
+	case tile.Shortcut(0, ui.KeyDown):
+		nextY = min(len(rows)-1, y+1)
+	default:
+		return
+	}
+	if nextY != y {
+		nextX = min(f.column, len(rows[nextY])-1)
+	}
+	if nextX != x || nextY != y {
+		f.pending = rows[nextY][nextX].Name
+		c.Invalidate()
+	}
 }
 
 func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q SettingsQuery) {
 	if !q.Active() || q.Matches("Text size", "Reading text size in points.", "editor reading text size") || q.Matches("Line width", "Maximum reading column width.", "line width narrow default wide") {
-		portrait.SettingsGroup(c, "Reading", func(rows *portrait.Rows) {
+		portrait.SettingsCardGroup(c, "Reading", func(rows *portrait.Rows) {
 			if q.Match("Text size", "Reading text size in points.", "editor reading text size") {
 				rows.Row(portrait.RowSpec{Title: "Text size", Description: "Reading text size in points."}, func() {
 					value := float32(preferenceInt(m, readingSizePreference, 16))
@@ -415,7 +519,7 @@ func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q Settings
 		})
 	}
 	if !q.Active() || q.Matches("Code size", "Markdown source text size in points.", "code size markdown") || q.Matches("Line numbers", "Show line numbers in Markdown source.", "line numbers source") {
-		portrait.SettingsGroup(c, "Markdown source", func(rows *portrait.Rows) {
+		portrait.SettingsCardGroup(c, "Markdown source", func(rows *portrait.Rows) {
 			if q.Match("Code size", "Markdown source text size in points.", "code size markdown") {
 				rows.Row(portrait.RowSpec{Title: "Code size", Description: "Markdown source text size in points."}, func() {
 					value := float32(preferenceInt(m, codeSizePreference, 13))
@@ -443,13 +547,12 @@ func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q Settings
 	if q.Active() && !q.Matches("Reset reading state", "Reset folded headings and table widths for this document", "folded headings table widths") {
 		return
 	}
-	portrait.SettingsGroup(c, "Maintenance", func(rows *portrait.Rows) {
+	portrait.SettingsCardGroup(c, "Maintenance", func(rows *portrait.Rows) {
 		if !q.Match("Reset reading state", "Reset folded headings and table widths for this document", "folded headings table widths") {
 			return
 		}
 		rows.Row(portrait.RowSpec{Title: "Reset reading state", Description: "Reset folded headings and table widths for this document."}, func() {
-			button := portrait.Button(c, "Reset reading state", "Reset folded headings and table widths")
-			button.Disabled(m.Workspace.ActiveID == "")
+			button := portrait.ButtonWith(c, "Reset reading state", "Reset folded headings and table widths", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Disabled: m.Workspace.ActiveID == ""})
 			if button.Clicked() && a.ResetPreferencePrefixes != nil {
 				key := activeDocument(m.Workspace).Path
 				if key == "" {
@@ -502,7 +605,7 @@ func shortcutSettings(c *ui.Context, q SettingsQuery) {
 	if len(matched) == 0 {
 		return
 	}
-	portrait.SettingsGroup(c, "Keyboard shortcuts", func(rows *portrait.Rows) {
+	portrait.SettingsCardGroup(c, "Keyboard shortcuts", func(rows *portrait.Rows) {
 		for _, shortcut := range matched {
 			shortcut := shortcut
 			rows.Row(portrait.RowSpec{Title: shortcut.title, Description: shortcut.detail}, func() { shortcutKbd(c, shortcut.mods, shortcut.keys...) })

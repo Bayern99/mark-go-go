@@ -18,11 +18,11 @@ func groupCell(c *ui.Context, cell Cell) ui.Element {
 		second = "拒绝"
 	}
 	group := portrait.Group(c, "Hunk actions", func(g *portrait.GroupBuilder) {
-		spec := portrait.ButtonSpec{Look: portrait.Quiet, Loading: cell.State == Loading, Selected: cell.State == Selected}
+		spec := portrait.ButtonSpec{Look: portrait.ActionSecondary, Loading: cell.State == Loading, Selected: cell.State == Selected}
 		accept := portrait.ButtonWith(c, first, first, spec)
 		controlState(accept, cell).MaxWidth(72).Shrink(1).MinWidth(0)
 		g.Add(accept)
-		g.Add(portrait.QuietButton(c, second, second)).MaxWidth(48).Shrink(1).MinWidth(0)
+		g.Add(portrait.SecondaryButton(c, second, second)).MaxWidth(48).Shrink(1).MinWidth(0)
 	})
 	if cell.State == Disabled {
 		group.Disabled(true)

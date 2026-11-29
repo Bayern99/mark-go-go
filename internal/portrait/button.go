@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var dangerRest, dangerHover, dangerPress, dangerOutlineRest, dangerOutlineHover, dangerOutlinePress Surface
+var dangerRest, dangerHover, dangerPress Surface
 
 func dangerSurfaces() {
 	dangerRest = Surface{Tones.Danger.Solid, Tones.Danger.Solid, Shadows{
@@ -23,15 +23,6 @@ func dangerSurfaces() {
 		in(0, 1, 2, 0, black(0.2)),
 		out(0, 0.5, 1, 0, colorWithAlpha(Tones.Danger.Solid, 0.2)),
 	}}
-	dangerOutlineRest = Surface{ui.Transparent, ui.Transparent, Shadows{
-		in(0, 0, 0, 1, Tones.Danger.Border),
-	}}
-	dangerOutlineHover = Surface{Tones.Danger.Wash, Tones.Danger.Wash, Shadows{
-		in(0, 0, 0, 1, Tones.Danger.Border),
-	}}
-	dangerOutlinePress = Surface{Tones.Danger.Soft, Tones.Danger.Soft, Shadows{
-		in(0, 0, 0, 1, Tones.Danger.Ring),
-	}}
 }
 
 // ButtonSpec describes the independent axes of a button. Size is one of
@@ -41,6 +32,7 @@ type ButtonSpec struct {
 	Size              float32
 	Leading, Trailing Icon
 	Ink               ui.Color
+	DangerText        bool
 	Loading, Selected bool
 	Disabled          bool
 }
@@ -48,7 +40,7 @@ type ButtonSpec struct {
 // ButtonWith builds a text or icon button from spec. A loading button exposes
 // its progress and is disabled, so it cannot trigger the action again.
 func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element {
-	if (spec.Look == Danger || spec.Look == DangerOutline) && spec.Leading == IconNone && colorHueDistance(Colors.Accent, Colors.Danger) <= 35 {
+	if !spec.Disabled && (spec.Look == Danger || spec.DangerText) && spec.Leading == IconNone && colorHueDistance(Colors.Accent, Colors.Danger) <= 35 {
 		spec.Leading = IconWarning
 	}
 	size, radius, padding, textStyle := buttonSize(spec.Size)
@@ -62,12 +54,27 @@ func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element 
 		Tooltip(c, b, label)
 	}
 	b.Selected(spec.Selected).Disabled(spec.Disabled || spec.Loading).Busy(spec.Loading)
-	ink := Press(b, spec.Look)
-	if spec.Ink.A > 0 && !b.Hovered() && !b.Pressed() && !b.FocusVisible() {
-		ink = spec.Ink
+	look := spec.Look
+	if spec.Disabled {
+		b.DimDisabled(false)
+		switch look {
+		case ActionPrimary, Accent, Danger:
+			look = ActionSecondary
+		}
 	}
-	if spec.Selected && !b.Pressed() {
-		ink = selectedButtonLook(b, spec.Look, ink)
+	ink := Press(b, look)
+	if spec.Disabled {
+		ink = Colors.Ink2
+	} else {
+		if spec.Ink.A > 0 && !b.Hovered() && !b.Pressed() && !b.FocusVisible() {
+			ink = spec.Ink
+		}
+		if spec.DangerText {
+			ink = Tones.Danger.Ink
+		}
+		if spec.Selected && !b.Pressed() {
+			ink = selectedButtonLook(b, look, ink)
+		}
 	}
 	b.Children(func() {
 		if spec.Loading {
@@ -77,7 +84,7 @@ func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element 
 		}
 		if title != "" {
 			text := textStyle.Apply(ui.Text(c, title)).FontWeight(500).TextColor(ink).MaxLines(1).Ellipsis("…")
-			if spec.Look == Link && (b.Hovered() || b.Pressed() || spec.Selected) {
+			if !spec.Disabled && look == Link && (b.Hovered() || b.Pressed() || spec.Selected) {
 				text.Underline().UnderlineOffset(2)
 			}
 		}
@@ -129,36 +136,24 @@ func colorHue(c ui.Color) float64 {
 
 func selectedButtonLook(b ui.Element, look Look, ink ui.Color) ui.Color {
 	switch look {
+	case ActionPrimary, ActionSecondary:
+		looks[look].press.Apply(b)
 	case Accent:
 		Materials.AccentRaisedPress.Apply(b)
 	case Danger:
 		dangerPress.Apply(b)
-	case DangerOutline:
-		dangerOutlinePress.Apply(b)
 	default:
 		Materials.Row.Apply(b)
 	}
 	return ink
 }
 
-func Button(c *ui.Context, title, label string) ui.Element {
-	return ButtonWith(c, title, label, ButtonSpec{Look: Raised})
+func PrimaryButton(c *ui.Context, title, label string) ui.Element {
+	return ButtonWith(c, title, label, ButtonSpec{Look: ActionPrimary})
 }
 
-func ButtonLeadingIcon(c *ui.Context, icon Icon, title, label string) ui.Element {
-	return ButtonWith(c, title, label, ButtonSpec{Look: Raised, Leading: icon})
-}
-
-func AccentButton(c *ui.Context, title, label string) ui.Element {
-	return ButtonWith(c, title, label, ButtonSpec{Look: Accent})
-}
-
-func QuietButton(c *ui.Context, title, label string) ui.Element {
-	return ButtonWith(c, title, label, ButtonSpec{Look: Quiet})
-}
-
-func IconButton(c *ui.Context, icon Icon, label string) ui.Element {
-	return ButtonWith(c, "", label, ButtonSpec{Look: Raised, Leading: icon})
+func SecondaryButton(c *ui.Context, title, label string) ui.Element {
+	return ButtonWith(c, title, label, ButtonSpec{Look: ActionSecondary})
 }
 
 func QuietIconButton(c *ui.Context, icon Icon, label string) ui.Element {

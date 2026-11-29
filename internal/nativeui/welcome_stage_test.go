@@ -5,6 +5,8 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"math"
+	"slices"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -44,7 +46,7 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 				t.Fatalf("photographic stage = %v, want %v; available %.0fx%.0f", photographed, tc.stage, tc.availW, tc.availH)
 			}
 			if !tc.stage {
-				if got := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
+				if got := welcomeRGB(app.Image(), int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
 					t.Fatalf("fallback page pixel = %v, want opaque white paper", got)
 				}
 				return
@@ -72,10 +74,14 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 			if _, ok := app.AccessByRole(ui.RoleButton, "Space"); ok || app.HasText(space.Element) {
 				t.Fatal("the photographic cover kept a Space switcher or Chinese Space title")
 			}
-			if got := welcomeRGB(app, int(page.X+page.W/2), int(page.Y+portrait.Shell.PageBar/2)); got == [3]uint8{255, 255, 255} {
+			if _, ok := app.AccessByRole(ui.RoleButton, "Switch to Dark Mode"); ok {
+				t.Fatal("the photographic cover kept an appearance toggle")
+			}
+			img := app.Image()
+			if got := welcomeRGB(img, int(page.X+page.W/2), int(page.Y+portrait.Shell.PageBar/2)); got == [3]uint8{255, 255, 255} {
 				t.Fatal("the cover retained an opaque paper masthead")
 			}
-			open := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H/2))
+			open := welcomeRGB(img, int(page.X+page.W-24), int(page.Y+page.H/2))
 			if open == [3]uint8{255, 255, 255} || open[2] <= open[0] {
 				t.Fatalf("open right side pixel = %v, want the blue photographic fixture", open)
 			}
@@ -114,7 +120,7 @@ func TestWelcomeStageFallsBackForDockedResearchAndHighContrast(t *testing.T) {
 				t.Fatal("a disabled gate left the photographic stage visible")
 			}
 			page := mustWelcomeAccess(t, app, ui.RoleMain, "Document").Bounds
-			if got := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
+			if got := welcomeRGB(app.Image(), int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
 				t.Fatalf("fallback page pixel = %v, want opaque white paper", got)
 			}
 		})
@@ -273,7 +279,7 @@ func TestWelcomeStageBannerDropsActivePlateAndReleasesWindowSlots(t *testing.T) 
 				t.Fatalf("WindowFullCount after banner = %d, want 0", got)
 			}
 			page := mustWelcomeAccess(t, app, ui.RoleMain, "Document").Bounds
-			if got := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
+			if got := welcomeRGB(app.Image(), int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
 				t.Fatalf("fallback pixel after banner = %v, want opaque white paper", got)
 			}
 		})
@@ -323,6 +329,112 @@ func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
 	}
 }
 
+func TestWelcomeCoverUsesPortraitPrimaryAndSecondaryActions(t *testing.T) {
+	app, _ := welcomeCoverApp(t, Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/field"}}})
+	title, ok := app.Find("A Quiet Place for Markdown.")
+	if !ok {
+		t.Fatal("missing cover title")
+	}
+	subtitle, ok := app.Find("Open a folder to read and write, or start a blank page.")
+	if !ok {
+		t.Fatal("missing cover subtitle")
+	}
+	open := mustWelcomeAccess(t, app, ui.RoleButton, "Open Folder").Bounds
+	doc := mustWelcomeAccess(t, app, ui.RoleButton, "New Document").Bounds
+	if open.H != portrait.Sizes.Large || doc.H != portrait.Sizes.Large {
+		t.Fatalf("action heights = %.0f/%.0f, want Sizes.Large %.0f", open.H, doc.H, portrait.Sizes.Large)
+	}
+	if open.X != title.X {
+		t.Fatalf("Open Folder left = %.0f, want the cluster edge %.0f", open.X, title.X)
+	}
+	if doc.Y != open.Y || doc.X <= open.X+open.W {
+		t.Fatalf("New Document = %+v, want the same row to the right of Open Folder %+v", doc, open)
+	}
+	if gap := open.Y - (subtitle.Y + subtitle.H); gap != portrait.Shell.WelcomeActionsGap {
+		t.Fatalf("subtitle-to-actions gap = %.0f, want %.0f", gap, portrait.Shell.WelcomeActionsGap)
+	}
+
+	img := app.Image()
+	openFace := welcomeRGB(img, int(open.X+8), int(open.Y+open.H/2))
+	docFace := welcomeRGB(img, int(doc.X+8), int(doc.Y+doc.H/2))
+	if d := welcomeColorDist(openFace, portrait.Colors.Accent); d > 48 {
+		t.Fatalf("Open Folder face %v is not AccentRaised (accent %v, dist %d)", openFace, portrait.Colors.Accent, d)
+	}
+	if d := welcomeColorDist(docFace, portrait.Materials.Raised.From); d > 48 {
+		t.Fatalf("New Document face %v is not Raised (raised %v, dist %d)", docFace, portrait.Materials.Raised.From, d)
+	}
+	if d := welcomeColorDist(docFace, portrait.Colors.Accent); d < 80 {
+		t.Fatalf("New Document face %v is too close to Accent %v; this view has one primary", docFace, portrait.Colors.Accent)
+	}
+
+	for i, action := range []struct {
+		name   string
+		bounds ui.Rect
+	}{{"Open Folder", open}, {"New Document", doc}} {
+		b := action.bounds
+		if i > 0 {
+			img = app.Image()
+		}
+		assertWelcomeBevel(t, img, action.name, b)
+		app.Press(b.X+b.W/2, b.Y+b.H/2)
+		app.Advance(300 * time.Millisecond)
+		if changed, total := welcomeChangedPixels(img, app.Image(), b); changed < total/4 {
+			t.Errorf("pressing %q changes %d of %d pixels", action.name, changed, total)
+		}
+		app.Release(b.X+b.W/2, b.Y+b.H/2)
+		app.Move(0, 0)
+		app.Advance(300 * time.Millisecond)
+	}
+}
+
+func TestWelcomeDarkCoverHasNoActionBlob(t *testing.T) {
+	app := welcomeDarkQuietCover(t)
+	open := mustWelcomeAccess(t, app, ui.RoleButton, "Open Folder").Bounds
+	doc := mustWelcomeAccess(t, app, ui.RoleButton, "New Document").Bounds
+	img := app.Image()
+	assertWelcomeBevel(t, img, "New Document", doc)
+
+	glow := welcomeMeanLuma(img, ui.Rect{
+		X: open.X, Y: open.Y + open.H + 36, W: doc.X + doc.W - open.X, H: 48,
+	})
+	field := welcomeMeanLuma(img, ui.Rect{
+		X: doc.X + doc.W + 240, Y: open.Y + open.H + 36, W: 120, H: 48,
+	})
+	if glow > field+6 {
+		t.Fatalf("dark action scrim reads as a brighter ellipse: under buttons %d vs quiet field %d", glow, field)
+	}
+}
+
+func assertWelcomeBevel(t *testing.T, img *image.RGBA, name string, b ui.Rect) {
+	t.Helper()
+	bottom := float32(math.Round(float64(b.Y + b.H)))
+	strip := ui.Rect{X: b.X + b.W/4, Y: bottom - 3, W: b.W / 2, H: 2}
+	edge := welcomeMeanLuma(img, strip)
+	strip.Y = bottom - 7
+	face := welcomeMeanLuma(img, strip)
+	if edge >= face-6 {
+		t.Errorf("%q lower edge does not read as a bevel: edge %d vs face %d", name, edge, face)
+	}
+}
+
+func TestWelcomeCoverKeyboardOrder(t *testing.T) {
+	app, _ := welcomeCoverApp(t, Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/field"}}})
+	for _, name := range []string{"Search or run a command", "Settings", "Open Folder", "New Document", "Field Notes — /field"} {
+		reached := false
+		for i := 0; i < 24; i++ {
+			if app.Focused(name) {
+				reached = true
+				break
+			}
+			app.Key(0, ui.KeyTab)
+		}
+		if !reached {
+			t.Fatalf("Tab never reached %s", name)
+		}
+		app.Key(0, ui.KeyTab)
+	}
+}
+
 func TestWelcomeCoverActions(t *testing.T) {
 	for _, tc := range []struct {
 		name, action string
@@ -361,13 +473,77 @@ func TestWelcomeCoverActions(t *testing.T) {
 	}
 }
 
+func TestWelcomeChromeHasCommandAndSettingsWithoutAppearance(t *testing.T) {
+	const windowID = "welcome-chrome"
+	store := welcomeFixtureStore(t, true, false)
+	if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
+		t.Fatal("failed to warm full plate")
+	}
+	var appearances []portrait.Appearance
+	shell := Shell{Plates: store, WindowID: windowID}
+	model := Model{}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, Actions{SetAppearance: func(a portrait.Appearance) {
+			appearances = append(appearances, a)
+			model.Appearance = a
+		}}, Slots{})
+	}, 1280, 820)
+	app.Frame()
+	mustWelcomeAccess(t, app, ui.RoleButton, "Search or run a command")
+	mustWelcomeAccess(t, app, ui.RoleButton, "Settings")
+	mustWelcomeAccess(t, app, ui.RoleButton, "Open Folder")
+	mustWelcomeAccess(t, app, ui.RoleButton, "New Document")
+	if _, ok := app.AccessByRole(ui.RoleButton, "Switch to Dark Mode"); ok {
+		t.Fatal("welcome chrome still exposes an appearance toggle")
+	}
+	if _, ok := app.AccessByRole(ui.RoleButton, "Switch to Light Mode"); ok {
+		t.Fatal("welcome chrome still exposes an appearance toggle")
+	}
+	shell.OpenSettings("appearance")
+	app.Frame()
+	if err := app.Click("Dark"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(appearances, []portrait.Appearance{portrait.Dark}) {
+		t.Fatalf("Appearance settings stored %v, want [Dark]", appearances)
+	}
+}
+
+func welcomeDarkQuietCover(t *testing.T) *ui.Tester {
+	t.Helper()
+	const windowID = "welcome-dark-quiet"
+	store := welcomeFixtureStoreColor(t, true, false, color.NRGBA{R: 8, G: 8, B: 10, A: 255})
+	space, ok := portrait.SpaceNamed("GengMetal")
+	if !ok {
+		t.Fatal("GengMetal is missing")
+	}
+	if _, ok := store.Full(windowID, space, true); !ok {
+		t.Fatal("failed to warm GengMetal dark plate")
+	}
+	shell := &Shell{Plates: store, WindowID: windowID}
+	model := Model{Appearance: portrait.Dark, Spaces: map[string]string{"": space.Name}}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, Actions{}, Slots{})
+	}, 1280, 820)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleImage, space.Label+" welcome plate"); !ok {
+		t.Fatal("photographic cover did not render")
+	}
+	return app
+}
+
 func welcomeFixtureStore(t *testing.T, full, thumbnails bool) *plates.Store {
+	t.Helper()
+	return welcomeFixtureStoreColor(t, full, thumbnails, color.NRGBA{R: 20, G: 90, B: 140, A: 255})
+}
+
+func welcomeFixtureStoreColor(t *testing.T, full, thumbnails bool, fill color.NRGBA) *plates.Store {
 	t.Helper()
 	var encoded bytes.Buffer
 	img := image.NewNRGBA(image.Rect(0, 0, 64, 36))
 	for y := 0; y < 36; y++ {
 		for x := 0; x < 64; x++ {
-			img.SetNRGBA(x, y, color.NRGBA{R: 20, G: 90, B: 140, A: 255})
+			img.SetNRGBA(x, y, fill)
 		}
 	}
 	if err := jpeg.Encode(&encoded, img, &jpeg.Options{Quality: 90}); err != nil {
@@ -397,7 +573,74 @@ func mustWelcomeAccess(t *testing.T, app *ui.Tester, role ui.Role, name string) 
 	return info
 }
 
-func welcomeRGB(app *ui.Tester, x, y int) [3]uint8 {
-	r, g, b, _ := app.Image().At(x, y).RGBA()
-	return [3]uint8{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)}
+func welcomeRGB(img *image.RGBA, x, y int) [3]uint8 {
+	p := img.RGBAAt(x, y)
+	return [3]uint8{p.R, p.G, p.B}
+}
+
+func welcomeCoverApp(t *testing.T, model Model) (*ui.Tester, *Shell) {
+	t.Helper()
+	const windowID = "welcome-cover"
+	store := welcomeFixtureStore(t, true, false)
+	space, ok := portrait.SpaceNamed("JiaWood")
+	if !ok {
+		t.Fatal("JiaWood is missing")
+	}
+	if _, ok := store.Full(windowID, space, false); !ok {
+		t.Fatal("failed to warm JiaWood plate")
+	}
+	if model.Spaces == nil {
+		model.Spaces = map[string]string{"": "JiaWood"}
+	}
+	shell := &Shell{Plates: store, WindowID: windowID}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, Actions{}, Slots{})
+	}, 1280, 820)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleImage, space.Label+" welcome plate"); !ok {
+		t.Fatal("photographic cover did not render")
+	}
+	return app, shell
+}
+
+func welcomeColorDist(got [3]uint8, want ui.Color) int {
+	d := func(a, b uint8) int {
+		n := int(a) - int(b)
+		if n < 0 {
+			return -n
+		}
+		return n
+	}
+	return d(got[0], want.R) + d(got[1], want.G) + d(got[2], want.B)
+}
+
+func welcomeLuma(img *image.RGBA, x, y int) int {
+	p := welcomeRGB(img, x, y)
+	return int(p[0]) + int(p[1]) + int(p[2])
+}
+
+func welcomeMeanLuma(img *image.RGBA, r ui.Rect) int {
+	sum, n := 0, 0
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			sum += welcomeLuma(img, x, y)
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return sum / n
+}
+
+func welcomeChangedPixels(before, after *image.RGBA, r ui.Rect) (changed, total int) {
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			total++
+			if welcomeRGB(before, x, y) != welcomeRGB(after, x, y) {
+				changed++
+			}
+		}
+	}
+	return changed, total
 }

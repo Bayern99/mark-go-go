@@ -374,12 +374,12 @@ func (p *panel) draw(c *ui.Context) {
 	p.drawConfirmation(c)
 }
 
-func (p *panel) openSettings(tab string) {
+func (p *panel) openSettings(tab string, keyboard bool) {
 	if p.state != nil && p.state.root != "" && p.settingsRoot != p.state.root {
 		p.loadSettings(p.state.root)
 	}
 	if p.window != nil {
-		p.window.OpenSettings(tab)
+		p.window.OpenSettings(tab, keyboard)
 	}
 }
 
@@ -449,7 +449,7 @@ func (p *panel) header(c *ui.Context) {
 	}
 	settingsBtn := func() {
 		if portrait.QuietIconButton(c, portrait.IconGear, "Feynman settings").Clicked() {
-			p.openSettings("models")
+			p.openSettings("models", c.KeyboardInput())
 		}
 	}
 	heading = ui.Row(c.Key("feynman-heading")).Height(portrait.Shell.PageBar).Gap(6).AlignItems(ui.Center).Padding(0, 4)

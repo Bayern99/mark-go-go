@@ -9,28 +9,28 @@ func (p *panel) statusSettings(c *ui.Context) {
 	s := p.state
 	settingsSection(c, "Feynman CLI", "Status & diagnostics", "Feynman CLI status, doctor and setup output.", func() {
 		ui.Row(c).Wrap().Gap(4).Children(func() {
-			if controlButton(c, "Run Doctor", "Run feynman doctor").Disabled(s.cliBusy).Clicked() {
+			if portrait.ButtonWith(c, "Run Doctor", "Run feynman doctor", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: s.cliBusy}).Clicked() {
 				p.runSettingsUpdate(func() (func(), error) {
 					result, err := p.host.CLIDoctor(p.window.Context(), s.root)
 					return func() { s.doctorResult = &result }, err
 				})
 			}
-			if controlButton(c, "Verify Preview", "Run feynman setup preview").Disabled(s.cliBusy).Clicked() {
+			if portrait.ButtonWith(c.Key("research-control-Verify Preview"), "Verify Preview", "Run feynman setup preview", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
 				p.runSettingsUpdate(func() (func(), error) {
 					result, err := p.host.CLISetupPreview(p.window.Context(), s.root)
 					return func() { s.setupPreview = &result }, err
 				})
 			}
-			if controlButton(c, "Run Setup in Terminal", "Launch the Feynman setup wizard in Terminal").Disabled(s.cliBusy).Clicked() {
+			if portrait.ButtonWith(c.Key("research-control-Run Setup in Terminal"), "Run Setup in Terminal", "Launch the Feynman setup wizard in Terminal", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
 				p.launchWizard("setup", "")
 			}
-			if controlButton(c, "Refresh", "Refresh Feynman CLI settings").Disabled(s.cliBusy).Clicked() {
+			if portrait.ButtonWith(c.Key("research-control-Refresh"), "Refresh", "Refresh Feynman CLI settings", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
 				p.settingsRoot = ""
 				p.loadSettings(s.root)
 			}
 		})
 		if s.cliStatus == nil {
-			mutedText(c, "Feynman CLI status has not loaded.")
+			portrait.SettingsStatus(c, "Feynman CLI status has not loaded.", portrait.Tones.Neutral)
 		} else if s.cliStatus.Parsed {
 			for _, section := range s.cliStatus.Sections {
 				portrait.Disclosure(c.Key("cli-status-"+section.Title), section.Title, p.collapsibleState("cli-status-"+section.Title), portrait.DisclosureSpec{}, func() {
@@ -47,11 +47,11 @@ func (p *panel) statusSettings(c *ui.Context) {
 		}
 		if s.doctorResult != nil {
 			if s.doctorResult.Parsed {
-				status := "Needs attention"
+				status, tone := "Needs attention", portrait.Tones.Warning
 				if s.doctorResult.Healthy {
-					status = "Healthy"
+					status, tone = "Healthy", portrait.Tones.Success
 				}
-				mutedText(c, "Doctor · "+status)
+				portrait.SettingsStatus(c, "Doctor · "+status, tone)
 				for _, issue := range s.doctorResult.Issues {
 					portrait.Alert(c, portrait.Tones.Warning, "Doctor issue", issue)
 				}

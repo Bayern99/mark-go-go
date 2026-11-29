@@ -36,7 +36,7 @@ func TestToastActionIsAboveDrawerAndPopover(t *testing.T) {
 	called := 0
 	pending = &portrait.ToastSpec{
 		ID: "restore:a", Tone: portrait.Tones.Success, Title: "Restored", Action: "Undo", Timeout: -1,
-		OnAction: func() { called++ },
+		OnAction: func(bool) { called++ },
 	}
 	app.Frame()
 	app.Advance(portrait.Motion.Enter)

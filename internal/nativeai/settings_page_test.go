@@ -45,14 +45,43 @@ func testPanel(t *testing.T) (*panel, *[]workspace.SettingsPatch) {
 }
 
 func pageTester(p *panel, query string) *ui.Tester {
+	return pageTesterSize(p, query, 640, 1400)
+}
+
+func pageTesterSize(p *panel, query string, width, height int) *ui.Tester {
 	page := p.settingsPage()
 	app := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Padding(12).Children(func() {
 			page.Draw(c, nativeui.SettingsQuery{Text: query})
 		})
-	}, 640, 1700)
+	}, width, height)
 	app.Frame()
 	return app
+}
+
+func openAdvanced(t *testing.T, app *ui.Tester) {
+	t.Helper()
+	info, ok := app.AccessByRole(ui.RoleDisclosure, "Advanced")
+	if !ok {
+		t.Fatal("the page has no Advanced disclosure")
+	}
+	app.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	app.Advance(portrait.Motion.Expand)
+	app.Frame()
+}
+
+func chooseAgent(t *testing.T, app *ui.Tester, name string) {
+	t.Helper()
+	trigger, ok := app.AccessByRole(ui.RoleMenuButton, "Agent")
+	if !ok {
+		t.Fatal("the page has no Agent select")
+	}
+	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	app.Frame()
+	if err := app.Click(name); err != nil {
+		t.Fatalf("choosing %s: %v", name, err)
+	}
+	app.Frame()
 }
 
 func TestThePageShowsEveryWayAnAgentReachesTheWindow(t *testing.T) {
@@ -60,21 +89,55 @@ func TestThePageShowsEveryWayAnAgentReachesTheWindow(t *testing.T) {
 	app := pageTester(p, "")
 
 	for _, want := range []string{
-		"External Agent Capabilities", "Command Line Tool", "Agent Prompt",
-		"Agent Skill", "MCP (stdio)", "Allow external agents", "Last external call",
-		"Codex", "Pi", "Other",
+		"Allow external agents", "Agent", "Copy prompt", "Command Line Tool", "Advanced",
 	} {
 		if !app.HasText(want) {
-			t.Errorf("the page lacks %q: %q", want, app.Texts())
+			t.Errorf("the default page lacks %q: %q", want, app.Texts())
 		}
 	}
 	if !app.HasText("A GenUI backend is not one") {
 		t.Errorf("the page does not tell an external agent from a GenUI backend: %q", app.Texts())
 	}
+	for _, leftover := range []string{
+		"External Agent Capabilities", "Agent Prompt", "Agent Skill",
+		"Last external call", "Install path", "MCP (stdio)",
+	} {
+		if app.HasText(leftover) {
+			t.Errorf("the default page still shows %q: %q", leftover, app.Texts())
+		}
+	}
+	if _, ok := app.AccessByRole(ui.RoleMenuButton, "Agent"); !ok {
+		t.Error("Agent is not a select")
+	}
 }
 
-// nativeuiPageLabel is the label Settings Center lists the page under.
-const nativeuiPageLabel = "AI Integration"
+func TestExternalAgentsDefaultTasksFitInTheSettingsPaper(t *testing.T) {
+	p, _ := testPanel(t)
+	var shell nativeui.Shell
+	shell.OpenSettings("ai-integration")
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, nativeui.Model{}, nativeui.Actions{}, nativeui.Slots{Settings: []nativeui.SettingsPage{p.settingsPage()}})
+	}, 560, 720)
+	app.Frame()
+	paper, ok := app.AccessByRole(ui.RoleMain, "Settings")
+	if !ok {
+		t.Fatal("missing Settings paper")
+	}
+	for _, label := range []string{"Allow external agents", "Copy prompt", "Command Line Tool", "Advanced"} {
+		info, ok := app.AccessByRole(ui.RoleGroup, label)
+		if !ok {
+			info, ok = app.Access(label)
+		}
+		if !ok {
+			t.Fatalf("the Settings page cannot reach %q: %q", label, app.Texts())
+		}
+		if info.Offscreen || info.Bounds.Y+info.Bounds.H > paper.Bounds.Y+paper.Bounds.H {
+			t.Errorf("%q at %v is outside the Settings paper %v", label, info.Bounds, paper.Bounds)
+		}
+	}
+}
+
+const nativeuiPageLabel = "External Agents"
 
 func TestThePageIsRegisteredUnderTheWorkspaceSection(t *testing.T) {
 	p, _ := testPanel(t)
@@ -93,9 +156,6 @@ func TestThePageIsRegisteredUnderTheWorkspaceSection(t *testing.T) {
 func TestTheSocketSwitchSavesTheSettingTheAppStartsOn(t *testing.T) {
 	p, saved := testPanel(t)
 	app := pageTester(p, "")
-	if !app.HasText("Not listening. The switch above opens it.") {
-		t.Fatalf("the off socket is not described: %q", app.Texts())
-	}
 	info, ok := app.AccessByRole(ui.RoleSwitch, "Allow external agents")
 	if !ok {
 		t.Fatal("the page has no switch for external agents")
@@ -109,6 +169,7 @@ func TestTheSocketSwitchSavesTheSettingTheAppStartsOn(t *testing.T) {
 	if !p.settings.ExternalIPC {
 		t.Fatal("the page did not take the saved setting")
 	}
+	openAdvanced(t, app)
 	if !app.HasText("Answering below.") {
 		t.Fatalf("the socket still reads off after turning it on: %q", app.Texts())
 	}
@@ -119,7 +180,7 @@ func TestASwitchThatCouldNotOpenTheSocketSaysSo(t *testing.T) {
 	p.settings.ExternalIPC = true
 	p.channel.Listening = func() bool { return false }
 	app := pageTester(p, "")
-	if !app.HasText("Not answering") {
+	if !app.HasText("Not answering") && !app.HasText("Another copy of Mark Go Go may already be listening") {
 		t.Fatalf("a switch with no socket behind it reads as listening or off: %q", app.Texts())
 	}
 	if !app.HasText("Another copy of Mark Go Go may already be listening") {
@@ -176,21 +237,64 @@ func TestABuildWithoutTheCommandSaysHowToGetOne(t *testing.T) {
 	if !app.HasText("Not in this build") {
 		t.Fatalf("the page does not report a build without markgogo: %q", app.Texts())
 	}
-	if !app.HasText("go build -o ~/.local/bin/markgogo ./cmd/markgogo") {
-		t.Fatalf("the page does not say how to install the command: %q", app.Texts())
+	const command = "go build -o ~/.local/bin/markgogo ./cmd/markgogo"
+	if _, ok := app.Find(command); !ok {
+		t.Fatalf("the build command is not fully visible: %q", app.Texts())
+	}
+	if _, ok := app.Access("Copy Build command"); !ok {
+		t.Fatalf("the build command is not in a copyable block: %q", app.Texts())
+	}
+	if _, ok := app.Find("Keep ~/.local/bin on your PATH."); !ok {
+		t.Fatalf("the PATH note is not its own readable line: %q", app.Texts())
 	}
 	if info, ok := app.Access("Install the markgogo command"); !ok || !info.Disabled {
 		t.Fatalf("Install = %+v, %t; want a disabled button", info, ok)
 	}
 }
 
+func TestAForeignCommandAtTheInstallPathIsLeftAlone(t *testing.T) {
+	p, _ := testPanel(t)
+	if err := os.MkdirAll(p.install.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.install.Path(), []byte("#!/bin/sh\necho someone else\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := pageTester(p, "")
+	if !app.HasText("In the way") {
+		t.Fatalf("a foreign command is not reported: %q", app.Texts())
+	}
+	if !app.HasText("Another program's markgogo is at this path") {
+		t.Fatalf("the page does not say why it leaves the path alone: %q", app.Texts())
+	}
+}
+
+func TestCopyPromptDescribesThePromptNotTheConnection(t *testing.T) {
+	p, _ := testPanel(t)
+	app := pageTester(p, "")
+	if !app.HasText("Copy Codex's workspace instructions") {
+		t.Fatalf("Copy prompt does not say what it copies: %q", app.Texts())
+	}
+	if app.HasText("A sandboxed tool") {
+		t.Fatalf("Copy prompt still uses the connection summary: %q", app.Texts())
+	}
+	if err := app.Click("Copy the prompt for Codex"); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.Clipboard(); !strings.Contains(got, "sandbox") {
+		t.Fatalf("copied %q, want the unchanged Codex prompt", got)
+	}
+
+	openAdvanced(t, app)
+	if !app.HasText("A sandboxed tool") {
+		t.Fatalf("the connection summary left the page: %q", app.Texts())
+	}
+}
+
 func TestCopyingAPromptCopiesTheSelectedHarness(t *testing.T) {
 	p, _ := testPanel(t)
 	app := pageTester(p, "")
-	if err := app.Click("Pi harness"); err != nil {
-		t.Fatalf("selecting Pi: %v", err)
-	}
-	app.Frame()
+	chooseAgent(t, app, "Pi")
 	if err := app.Click("Copy the prompt for Pi"); err != nil {
 		t.Fatalf("copying the prompt: %v", err)
 	}
@@ -198,10 +302,7 @@ func TestCopyingAPromptCopiesTheSelectedHarness(t *testing.T) {
 		t.Fatalf("copied %q, want the Pi prompt", got)
 	}
 
-	if err := app.Click("Codex harness"); err != nil {
-		t.Fatalf("selecting Codex: %v", err)
-	}
-	app.Frame()
+	chooseAgent(t, app, "Codex")
 	if err := app.Click("Copy the prompt for Codex"); err != nil {
 		t.Fatalf("copying the Codex prompt: %v", err)
 	}
@@ -210,9 +311,26 @@ func TestCopyingAPromptCopiesTheSelectedHarness(t *testing.T) {
 	}
 }
 
+func TestOtherKeepsTheMCPConnectionReachable(t *testing.T) {
+	p, _ := testPanel(t)
+	app := pageTester(p, "")
+	chooseAgent(t, app, "Other")
+	openAdvanced(t, app)
+	if err := app.Click("Copy what connects Other"); err != nil {
+		t.Fatalf("copying the Other connection: %v", err)
+	}
+	if got := app.Clipboard(); got != agentguide.MCPConfig {
+		t.Fatalf("copied %q, want the MCP configuration", got)
+	}
+	if !app.HasText(agentguide.MCPConfig) {
+		t.Fatalf("Other's MCP configuration is not on screen: %q", app.Texts())
+	}
+}
+
 func TestTheSkillCanBeCopiedAndInstalled(t *testing.T) {
 	p, _ := testPanel(t)
 	app := pageTester(p, "")
+	openAdvanced(t, app)
 	if err := app.Click("Copy SKILL.md"); err != nil {
 		t.Fatalf("copying the skill: %v", err)
 	}
@@ -236,14 +354,9 @@ func TestTheMCPConfigurationStartsCollapsedAndCanBeCopied(t *testing.T) {
 	p, _ := testPanel(t)
 	app := pageTester(p, "")
 	if app.HasText(agentguide.MCPConfig) {
-		t.Fatal("the MCP configuration is on screen before the reader opens it")
+		t.Fatal("the MCP configuration is on screen before the reader opens Advanced")
 	}
-	if err := app.Click("Server configuration"); err != nil {
-		t.Fatalf("opening the MCP configuration: %v", err)
-	}
-	// The disclosure opens over Motion.Expand; the tester's clock moves it.
-	app.Advance(portrait.Motion.Expand)
-	app.Frame()
+	openAdvanced(t, app)
 	if !app.HasText(agentguide.MCPConfig) {
 		t.Fatalf("the opened configuration is not on screen: %q", app.Texts())
 	}
@@ -260,12 +373,16 @@ func TestTheLastExternalCallNamesTheClientAndTheTime(t *testing.T) {
 	at := time.Date(2026, 11, 25, 9, 11, 0, 0, time.UTC)
 	p.channel.LastCall = func() (string, time.Time, bool) { return "markgogo-mcp 0.6.0", at, true }
 	app := pageTester(p, "")
+	openAdvanced(t, app)
 	if !app.HasText("markgogo-mcp 0.6.0 · 2026-11-25 09:11 UTC") {
 		t.Fatalf("the last call is not on screen: %q", app.Texts())
 	}
+}
 
-	p.channel.LastCall = func() (string, time.Time, bool) { return "", time.Time{}, false }
-	app = pageTester(p, "")
+func TestASocketNobodyHasUsedSaysSo(t *testing.T) {
+	p, _ := testPanel(t)
+	app := pageTester(p, "")
+	openAdvanced(t, app)
 	if !app.HasText("No external agent has used the socket since Mark Go Go started.") {
 		t.Fatalf("a socket nobody has used reads oddly: %q", app.Texts())
 	}
@@ -279,7 +396,50 @@ func TestSearchFindsOnlyTheRowsThatMatch(t *testing.T) {
 	if !app.HasText("Last external call") || !app.HasText("markgogo-mcp 0.6.0 · 2026-11-25 09:11 UTC") {
 		t.Fatalf("search lost the row that matched: %q", app.Texts())
 	}
-	if app.HasText("Agent Skill") || app.HasText("Not listening") {
+	if app.HasText("Copy prompt") || app.HasText("Not installed") {
 		t.Fatalf("search left unrelated rows: %q", app.Texts())
+	}
+}
+
+func TestSearchOpensAdvancedWithoutPlayingTheExpandMotion(t *testing.T) {
+	p, _ := testPanel(t)
+	page := p.settingsPage()
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillWidth().Padding(12).Gap(8).Children(func() {
+			page.Draw(c, nativeui.SettingsQuery{Text: "socket"})
+			portrait.SecondaryButton(c, "Following action", "Following action")
+		})
+	}, 640, 900)
+	app.Frame()
+	if !app.HasText("Socket") || !p.advancedOpen {
+		t.Fatalf("search did not open Advanced onto the matching row: %q", app.Texts())
+	}
+	first, ok := app.AccessByRole(ui.RoleButton, "Following action")
+	if !ok {
+		t.Fatal("Following action not found after search opened Advanced")
+	}
+	app.Advance(portrait.Motion.Expand)
+	app.Frame()
+	settled, ok := app.AccessByRole(ui.RoleButton, "Following action")
+	if !ok {
+		t.Fatal("Following action not found after settling")
+	}
+	if first.Bounds.Y != settled.Bounds.Y {
+		t.Fatalf("search opened Advanced with animation from y=%v to y=%v, want immediate landing", first.Bounds.Y, settled.Bounds.Y)
+	}
+}
+
+func TestExpandedConnectionCopyHasARaisedFace(t *testing.T) {
+	p, _ := testPanel(t)
+	app := pageTester(p, "")
+	openAdvanced(t, app)
+	copy, ok := app.AccessByRole(ui.RoleButton, "Copy what connects Codex")
+	if !ok {
+		t.Fatal("missing connection Copy button")
+	}
+	x, y := int(copy.Bounds.X), int(copy.Bounds.Y+copy.Bounds.H/2)
+	img := app.Image()
+	if face, behind := img.RGBAAt(x+5, y), img.RGBAAt(x-6, y); face == behind {
+		t.Errorf("Copy has no face of its own: button and card are both %v", face)
 	}
 }

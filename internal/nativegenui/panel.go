@@ -47,6 +47,7 @@ type documentView struct {
 	previewSource                                                  sourcePreviewState
 	previewTargets                                                 []sourcePreviewTarget
 	previewAnchors                                                 map[string]*ui.Handle
+	loadWait                                                       portrait.Pending
 }
 type headingKey struct {
 	name       string
@@ -70,7 +71,7 @@ type panel struct {
 	confirmSelection func(string, workspace.GenUIBackendPatch) (genui.ModelCatalog, workspace.Settings, error)
 	signIn           func(string) error
 	runOnUI          func(func())
-	openSettings     func(string)
+	openSettings     func(string, bool)
 	startGeneration  func(*documentView, []string)
 
 	edits    map[string]*backendEdit
@@ -242,7 +243,11 @@ func (p *panel) drawComposePill(c *ui.Context, v *documentView, d workspace.Docu
 		generateShortcut = request.Shortcut(ui.Cmd, ui.KeyEnter) && !request.Composing()
 	})
 	canGenerate := d.Path != ""
-	generate := portrait.ButtonWith(c, "Generate", "Generate", portrait.ButtonSpec{Look: portrait.Accent, Size: portrait.Sizes.Compact}).Disabled(!canGenerate)
+	generateLook := portrait.ActionPrimary
+	if v.noteTarget != "" {
+		generateLook = portrait.ActionSecondary
+	}
+	generate := portrait.ButtonWith(c, "Generate", "Generate", portrait.ButtonSpec{Look: generateLook, Size: portrait.Sizes.Compact}).Disabled(!canGenerate)
 	portrait.Tooltip(c, generate, "Generate", "⌘↩")
 	if (generate.Clicked() || generateShortcut) && canGenerate {
 		v.focusCancel = true
@@ -271,7 +276,7 @@ func (p *panel) drawBusyPill(c *ui.Context, v *documentView, busy bool) {
 		portrait.Type.Small.Apply(ui.Text(c, message)).TextColor(portrait.Colors.Ink2).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 	})
 	cancel := portrait.ButtonWith(c, "Cancel", "Cancel generation", portrait.ButtonSpec{
-		Look: portrait.Quiet, Size: portrait.Sizes.Compact, Disabled: busy && v.cancel == nil,
+		Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Disabled: busy && v.cancel == nil,
 	})
 	if cancel.Clicked() && v.cancel != nil {
 		v.cancel()
@@ -301,7 +306,7 @@ func (p *panel) drawFailurePill(c *ui.Context, v *documentView, d workspace.Docu
 
 func (p *panel) drawFailureDetails(c *ui.Context, v *documentView, roomAnchor *ui.Element, above bool) {
 	details := portrait.ButtonWith(c, "Details", "Generation failure details", portrait.ButtonSpec{
-		Look: portrait.Link, Size: portrait.Sizes.Compact, Ink: portrait.Tones.Danger.Ink,
+		Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Ink: portrait.Tones.Danger.Ink,
 	}).Expanded(v.failureOpen)
 	if details.Clicked() {
 		v.failureOpen = !v.failureOpen
@@ -333,24 +338,24 @@ func (p *panel) drawFailureDetails(c *ui.Context, v *documentView, roomAnchor *u
 }
 
 func (p *panel) drawFailureRecovery(c *ui.Context, v *documentView, d workspace.DocumentInfo, busy bool) {
-	label, action := p.failureRecovery(v, d, busy)
+	label, action := p.failureRecovery(v, d, busy, c.KeyboardInput())
 	if action == nil {
 		return
 	}
-	if portrait.ButtonWith(c, label, label, portrait.ButtonSpec{Look: portrait.Accent, Size: portrait.Sizes.Compact}).Clicked() {
+	if portrait.ButtonWith(c, label, label, portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact}).Clicked() {
 		action()
 	}
 }
 
-func (p *panel) failureRecovery(v *documentView, d workspace.DocumentInfo, busy bool) (string, func()) {
+func (p *panel) failureRecovery(v *documentView, d workspace.DocumentInfo, busy, keyboard bool) (string, func()) {
 	if v.failure == nil {
 		return "", nil
 	}
 	switch v.failure.Kind {
 	case genui.FailAgentNotFound:
-		return "Configure agent", p.openGenUISettings
+		return "Configure agent", func() { p.openGenUISettings(keyboard) }
 	case genui.FailModelInvalid:
-		return "Choose model", p.openGenUISettings
+		return "Choose model", func() { p.openGenUISettings(keyboard) }
 	case genui.FailAuthRequired:
 		return "Sign in in Terminal", func() {
 			id := v.failureBackend
@@ -367,12 +372,12 @@ func (p *panel) failureRecovery(v *documentView, d workspace.DocumentInfo, busy 
 	}
 }
 
-func (p *panel) openGenUISettings() {
+func (p *panel) openGenUISettings(keyboard bool) {
 	if p.openSettings != nil {
-		p.openSettings("genui")
+		p.openSettings("genui", keyboard)
 		return
 	}
-	p.win.OpenSettings("genui")
+	p.win.OpenSettings("genui", keyboard)
 }
 
 func (p *panel) retryGeneration(v *documentView) {
@@ -497,9 +502,14 @@ func (p *panel) drawView(c *ui.Context, v *documentView, d workspace.DocumentInf
 			_ = source.SelectUTF16(section.Start, section.End)
 		}
 	}
-	switch {
-	case !v.loaded:
+	if v.loadWait.Visible(c, !v.loaded) {
 		loading(c, "Loading the GenUI view", "Reading the view file for this document.")
+		return
+	}
+	if !v.loaded {
+		return
+	}
+	switch {
 	case v.snapshot.Error != "":
 		portrait.Alert(c, portrait.Tones.Danger, "GenUI view", v.snapshot.Error)
 	case v.cancel != nil && v.reader().surface == nil:
@@ -520,7 +530,7 @@ func (p *panel) drawView(c *ui.Context, v *documentView, d workspace.DocumentInf
 				Description: "Generate a reading view from this document. The Markdown stays the source.",
 			}
 			spec.Action = func(c *ui.Context) ui.Element {
-				b := portrait.AccentButton(c, "Write a request", "Write a request").Margin(6, 0, 0, 0)
+				b := portrait.SecondaryButton(c, "Write a request", "Write a request").Margin(6, 0, 0, 0)
 				if b.Clicked() {
 					v.focusRequest = true
 				}
@@ -694,11 +704,11 @@ func (p *panel) drawOptions(c *ui.Context, v *documentView, d workspace.Document
 		ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Margin(portrait.Form.PopoverGap, inset).Background(portrait.Colors.Line).AccessHidden(true)
 		if optionMenuRow(c, "Export HTML…", "Export HTML", portrait.IconExport, false).Clicked() {
 			v.options = false
-			p.exportHTML(v, d)
+			p.exportHTML(v, d, c.KeyboardInput())
 		}
 		if optionMenuRow(c, "Export PDF…", "Export PDF", portrait.IconExport, false).Clicked() {
 			v.options = false
-			p.exportPDF(v, d)
+			p.exportPDF(v, d, c.KeyboardInput())
 		}
 		includeNotes := p.win.IncludeReaderNotes()
 		ui.Row(c).FillWidth().Padding(0, inset).MinHeight(portrait.Form.MenuRow).AlignItems(ui.Center).Children(func() {
@@ -712,7 +722,7 @@ func (p *panel) drawOptions(c *ui.Context, v *documentView, d workspace.Document
 		})
 		if optionMenuRow(c, "Configure…", "Configure GenUI", portrait.IconSlidersHorizontal, false).Clicked() {
 			v.options = false
-			p.openGenUISettings()
+			p.openGenUISettings(c.KeyboardInput())
 		}
 	})
 }
@@ -723,7 +733,7 @@ func optionMenuRow(c *ui.Context, title, label string, icon portrait.Icon, disab
 		Padding(0, inset).Gap(portrait.Form.Gap).Radius(portrait.Form.MenuRadius).
 		AlignItems(ui.Center).Justify(ui.Start).Disabled(disabled)
 	if row.Hovered() && !disabled {
-		row.Background(portrait.Colors.Fill)
+		portrait.Materials.GlassCapsule.Apply(row)
 	}
 	ink := portrait.Colors.Ink
 	iconInk := portrait.Colors.Ink2
@@ -775,7 +785,7 @@ func (p *panel) drawSources(c *ui.Context, v *documentView, d workspace.Document
 	var addNote ui.Element
 	status, missing := "", false
 	corner.Children(func() {
-		actions := ui.Row(c).Gap(0).AlignItems(ui.Center).MinWidth(0).Padding(portrait.Form.PopoverGap).Radius(portrait.Radii.Pill)
+		actions := ui.Row(c).Gap(portrait.Form.PopoverGap).AlignItems(ui.Center).MinWidth(0).Padding(portrait.Form.PopoverGap).Radius(portrait.Radii.Pill)
 		if cornerMaxWidth > 0 {
 			actions.MaxWidth(cornerMaxWidth)
 		}
@@ -883,7 +893,7 @@ func (p *panel) drawSources(c *ui.Context, v *documentView, d workspace.Document
 	panel := portrait.PopoverWithSpec(c, addNote, &noteOpen, portrait.PopoverSpec{
 		Width: width, MaxHeight: maxHeight, Opaque: true, Placement: placement,
 	}, func() {
-		portrait.Frame(c, func() {
+		portrait.RaisedCard(c).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Gap(portrait.Form.Gap).Padding(portrait.Form.PadX).Children(func() {
 				portrait.Type.Meta.Apply(ui.Text(c, "Reader note")).FontWeight(500).TextColor(portrait.Colors.Ink2).AccessHidden(true).IgnoreInput(true)
 				note := portrait.TextArea(c, &v.note, portrait.AreaSpec{Label: "Reader note", Placeholder: "Reader note", Rows: 3, Bare: true}).AutoFocus()
@@ -897,11 +907,11 @@ func (p *panel) drawSources(c *ui.Context, v *documentView, d workspace.Document
 				enabled := len(ss) > 0 && !d.ReadOnly && strings.TrimSpace(v.note) != ""
 				ui.Row(c).FillWidth().Justify(ui.End).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 					portrait.Type.Meta.Apply(ui.Text(c, "⌘↩")).TextColor(portrait.Colors.Ink3).Grow(1).MinWidth(0)
-					cancel := portrait.ButtonWith(c, "Cancel note", "Cancel note", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Compact})
+					cancel := portrait.ButtonWith(c, "Cancel note", "Cancel note", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact})
 					if cancel.Clicked() || cancelShortcut {
 						closeNote(true)
 					}
-					save := portrait.ButtonWith(c, "Save note", "Save note", portrait.ButtonSpec{Look: portrait.Accent, Size: portrait.Sizes.Compact}).Disabled(!enabled)
+					save := portrait.ButtonWith(c, "Save note", "Save note", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact}).Disabled(!enabled)
 					if (save.Clicked() || saveShortcut) && enabled {
 						v.noteError = message(p.addNote(ss[0], v.note))
 						v.message = v.noteError
@@ -952,13 +962,13 @@ func sourceHeading(c *ui.Context, label string, disabled bool) ui.Element {
 		ink = portrait.Colors.Ink3
 	}
 	return portrait.ButtonWith(c, "§ "+label, label, portrait.ButtonSpec{
-		Look: portrait.Link, Size: portrait.Sizes.Compact, Ink: ink, Disabled: disabled,
+		Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Ink: ink, Disabled: disabled,
 	})
 }
 
 func sourceButton(c *ui.Context, label string, disabled bool) ui.Element {
 	return portrait.ButtonWith(c, label, label, portrait.ButtonSpec{
-		Look: portrait.Link, Size: portrait.Sizes.Compact, Ink: portrait.Colors.Ink3, Disabled: disabled,
+		Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Ink: portrait.Colors.Ink3, Disabled: disabled,
 	})
 }
 

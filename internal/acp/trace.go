@@ -664,11 +664,11 @@ func (t *generationTrace) promptResult(result json.RawMessage) {
 	})
 }
 
-func (t *generationTrace) phase(phase, text string) {
+func (t *generationTrace) phase(phase genui.Phase, text string) {
 	if t == nil {
 		return
 	}
-	t.emit(TracePhase, &tracePhasePayload{Phase: phase, Text: text})
+	t.emit(TracePhase, &tracePhasePayload{Phase: string(phase), Text: text})
 }
 
 // artifactOrView sends an orchestrator artifact to the trace, routing the
@@ -685,7 +685,8 @@ func (t *generationTrace) artifactOrView(name, path, content string) {
 // to the reader, so the trace keeps one phase entry per change.
 func (t *generationTrace) phases(send func(genui.GenerateProgress) error) func(genui.GenerateProgress) error {
 	var mu sync.Mutex
-	phase, text := "", ""
+	var phase genui.Phase
+	text := ""
 	return func(p genui.GenerateProgress) error {
 		mu.Lock()
 		if p.Phase != phase || p.Text != text {

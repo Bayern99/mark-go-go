@@ -285,7 +285,7 @@ func (r *turnRunner) ExecuteTurn(ctx context.Context, turn genui.Turn) (genui.Tu
 	if models := configValues(opened.ConfigOptions, "model"); len(models) > 0 && r.job.Models != nil {
 		_ = r.job.Models.SetModels(r.job.Backend, models)
 	}
-	if err := r.step("starting", "Agent ready"); err != nil {
+	if err := r.step(genui.PhaseStarting, genui.PhaseStarting.CanonicalText()); err != nil {
 		return none, err
 	}
 
@@ -356,7 +356,7 @@ func (r *turnRunner) ExecuteTurn(ctx context.Context, turn genui.Turn) (genui.Tu
 	return genui.TurnResult{Model: r.modelStamp(), Reply: r.lastReply()}, nil
 }
 
-func (r *turnRunner) step(phase, text string) error {
+func (r *turnRunner) step(phase genui.Phase, text string) error {
 	if r.turn.Progress == nil {
 		return nil
 	}
@@ -464,10 +464,10 @@ func (r *turnRunner) confirmedSelection() error {
 		return nil
 	}
 	r.modelMu.Lock()
-	model, confirmed := r.modelActual, r.modelConfirmed
-	mismatch := r.modelMismatch
+	model := r.model.actual
+	confirmed := r.model.phase == modelConfirmed
 	r.modelMu.Unlock()
-	if mismatch != "" || !confirmed || model == "" {
+	if !confirmed || model == "" {
 		return nil
 	}
 	// Only the effort the agent reports back is recorded; an effort it did not
@@ -481,6 +481,63 @@ func (r *turnRunner) confirmedSelection() error {
 	}
 	_ = r.job.Selection.SetSelection(r.job.Backend, model, thought)
 	return nil
+}
+
+type modelPhase uint8
+
+const (
+	modelUnrequested modelPhase = iota
+	modelRequested
+	modelConfirmed
+	modelMismatched
+)
+
+func (p modelPhase) String() string {
+	switch p {
+	case modelRequested:
+		return "requested"
+	case modelConfirmed:
+		return "confirmed"
+	case modelMismatched:
+		return "mismatched"
+	default:
+		return "unrequested"
+	}
+}
+
+type modelConfirmation struct {
+	phase  modelPhase
+	target string
+	actual string
+	detail string
+}
+
+func (m *modelConfirmation) request(target string) {
+	if m.phase != modelMismatched {
+		m.phase = modelRequested
+	}
+	m.target = target
+}
+
+func (m *modelConfirmation) confirm(model string) {
+	if m.phase == modelMismatched {
+		return
+	}
+	m.phase = modelConfirmed
+	m.actual = model
+}
+
+func (m *modelConfirmation) note(actual, target string) {
+	if m.phase == modelUnrequested || m.phase == modelMismatched {
+		return
+	}
+	if actual != target {
+		m.phase = modelMismatched
+		m.detail = fmt.Sprintf("The agent reports the model %q, not the requested %q, so the view was not changed.", actual, target)
+		return
+	}
+	m.phase = modelConfirmed
+	m.actual = actual
 }
 
 // turnRunner is the ACP adapter behind genui.Runner: it owns the process, the
@@ -506,12 +563,8 @@ type turnRunner struct {
 	cancelMu           sync.Mutex
 	cancelAcknowledged bool
 
-	modelMu        sync.Mutex
-	modelRequested bool
-	modelTarget    string
-	modelActual    string
-	modelConfirmed bool
-	modelMismatch  string
+	modelMu sync.Mutex
+	model   modelConfirmation
 
 	optionsMu sync.Mutex
 	options   json.RawMessage
@@ -701,10 +754,7 @@ func (r *turnRunner) currentOptions() json.RawMessage {
 func (r *turnRunner) confirmModel(model string) {
 	r.modelMu.Lock()
 	defer r.modelMu.Unlock()
-	if r.modelMismatch == "" {
-		r.modelActual = model
-		r.modelConfirmed = true
-	}
+	r.model.confirm(model)
 }
 
 func (r *turnRunner) noteModelOptions(options json.RawMessage) {
@@ -712,9 +762,9 @@ func (r *turnRunner) noteModelOptions(options json.RawMessage) {
 		return
 	}
 	r.modelMu.Lock()
-	requested := r.modelRequested
+	unrequested := r.model.phase == modelUnrequested
 	r.modelMu.Unlock()
-	if !requested {
+	if unrequested {
 		return
 	}
 	opt, ok := findConfigOption(options, traceModelOption)
@@ -731,26 +781,16 @@ func (r *turnRunner) noteModelOptions(options json.RawMessage) {
 	}
 	r.modelMu.Lock()
 	defer r.modelMu.Unlock()
-	target := r.modelTarget
+	target := r.model.target
 	if target == "" {
 		target = r.job.Model
 	}
-	if actual != target {
-		if r.modelMismatch == "" {
-			r.modelMismatch = fmt.Sprintf("The agent reports the model %q, not the requested %q, so the view was not changed.", actual, target)
-		}
-		return
-	}
-	if r.modelMismatch == "" {
-		r.modelActual = actual
-		r.modelConfirmed = true
-	}
+	r.model.note(actual, target)
 }
 
 func (r *turnRunner) markModelRequested(requested string) {
 	r.modelMu.Lock()
-	r.modelRequested = true
-	r.modelTarget = requested
+	r.model.request(requested)
 	r.modelMu.Unlock()
 }
 
@@ -774,8 +814,8 @@ func (r *turnRunner) modelProblem() error {
 	}
 	r.modelMu.Lock()
 	defer r.modelMu.Unlock()
-	if r.modelMismatch != "" {
-		return genui.AgentError(r.modelMismatch)
+	if r.model.phase == modelMismatched {
+		return genui.AgentError(r.model.detail)
 	}
 	return nil
 }
@@ -783,10 +823,7 @@ func (r *turnRunner) modelProblem() error {
 func (r *turnRunner) modelStamp() string {
 	r.modelMu.Lock()
 	defer r.modelMu.Unlock()
-	if r.modelConfirmed && r.modelActual != "" {
-		return r.modelActual
-	}
-	return ""
+	return r.model.actual
 }
 
 func (r *turnRunner) notificationBelongsToSession(params json.RawMessage) bool {
@@ -853,7 +890,7 @@ func (r *turnRunner) handleNotification(method string, params json.RawMessage) {
 			r.replyMu.Unlock()
 		}
 	case "agent_thought_chunk":
-		_ = r.step("thinking", "Thinking")
+		_ = r.step(genui.PhaseThinking, genui.PhaseThinking.CanonicalText())
 	case "config_option_update":
 		opts := u.ConfigOptions
 		if len(opts) == 0 {
@@ -939,9 +976,9 @@ func (r *turnRunner) handleToolCall(id, kind, title, name string, locations []Lo
 	}
 	switch effectiveKind {
 	case "read", "search":
-		_ = r.step("reading", "Reading its files")
+		_ = r.step(genui.PhaseReading, genui.PhaseReading.CanonicalText())
 	case "edit":
-		_ = r.step("writing", "Writing the view")
+		_ = r.step(genui.PhaseWriting, genui.PhaseWriting.CanonicalText())
 	}
 }
 

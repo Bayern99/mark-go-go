@@ -38,8 +38,31 @@ type TextRange struct {
 	End   int `json:"end"`
 }
 
+type Phase string
+
+const (
+	PhaseStarting Phase = "starting"
+	PhaseThinking Phase = "thinking"
+	PhaseReading  Phase = "reading"
+	PhaseWriting  Phase = "writing"
+	PhaseChecking Phase = "checking"
+	PhaseFailed   Phase = "failed"
+)
+
+var phaseText = map[Phase]string{
+	PhaseStarting: "Agent ready",
+	PhaseThinking: "Thinking",
+	PhaseReading:  "Reading its files",
+	PhaseWriting:  "Writing the view",
+	PhaseChecking: "Checking the view",
+}
+
+func (p Phase) CanonicalText() string {
+	return phaseText[p]
+}
+
 type GenerateProgress struct {
-	Phase   string            `json:"phase"`
+	Phase   Phase             `json:"phase"`
 	Text    string            `json:"text"`
 	Failure *GenerateFailure  `json:"failure,omitempty"`
 	Preview *StatementPreview `json:"preview,omitempty"`

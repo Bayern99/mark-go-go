@@ -12,7 +12,7 @@ import (
 func (p *panel) mcpSettings(c *ui.Context) {
 	s := p.state
 	portrait.SettingsCardGroup(c, "MCP Servers", func(rows *portrait.Rows) {
-		rows.Row(portrait.RowSpec{Title: "Configured servers", Description: "Manage MCP servers and their tool exposure."}, func() {
+		rows.Row(portrait.RowSpec{Title: "Configured servers"}, func() {
 			if !p.mcpAddOpen && portrait.PrimaryButton(c, "Add server…", "Open the add MCP server form").Clicked() {
 				p.mcpAddOpen = true
 			}

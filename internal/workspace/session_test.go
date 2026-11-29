@@ -675,23 +675,28 @@ func TestPersistSkippedWhenQuittingRestoringOrSessionReady(t *testing.T) {
 		byWindow: make(map[*mygo.Window]*workspace),
 		byID:     map[string]*docSession{},
 		settings: &settingsStore{dir: dir},
-		quitting: true,
+		quit:     quitState{phase: quitCommitted},
 	}
 	h.persistSession()
 	if _, err := os.Stat(filepath.Join(dir, sessionFile)); !os.IsNotExist(err) {
 		t.Fatalf("quit must not write session, err=%v", err)
 	}
-	h.quitting = false
+	h.quit.phase = quitIdle
 	h.restoring = true
 	h.persistSession()
 	if _, err := os.Stat(filepath.Join(dir, sessionFile)); !os.IsNotExist(err) {
 		t.Fatalf("restore must not write session, err=%v", err)
 	}
 	h.restoring = false
-	h.sessionReady = true
+	h.quit.phase = quitCommitted
 	h.persistSession()
 	if _, err := os.Stat(filepath.Join(dir, sessionFile)); !os.IsNotExist(err) {
 		t.Fatalf("sessionReady must not overwrite session, err=%v", err)
+	}
+	h.quit = quitState{sessionEnding: true}
+	h.persistSession()
+	if _, err := os.Stat(filepath.Join(dir, sessionFile)); !os.IsNotExist(err) {
+		t.Fatalf("OS session end without a quit attempt must not write session, err=%v", err)
 	}
 }
 
@@ -718,10 +723,13 @@ func TestAckQuitWindowWaitsForEveryWindow(t *testing.T) {
 			"doc-a": {id: "doc-a", pathFn: func() string { return "a.md" }, viewMode: "markdown"},
 			"doc-b": {id: "doc-b", pathFn: func() string { return "b.md" }, viewMode: "genui"},
 		},
-		settings:     &settingsStore{dir: dir},
-		quitAttempt:  1,
-		quitSequence: 1,
-		quitPending:  map[*mygo.Window]bool{a: true, b: true},
+		settings: &settingsStore{dir: dir},
+		quit: quitState{
+			phase:    quitFlushing,
+			attempt:  1,
+			sequence: 1,
+			pending:  map[*mygo.Window]bool{a: true, b: true},
+		},
 	}
 	done, _ := h.ackQuitWindow(a, 1)
 	if done {
@@ -737,11 +745,11 @@ func TestAckQuitWindowWaitsForEveryWindow(t *testing.T) {
 	if len(file.Workspaces) != 2 {
 		t.Fatalf("captured %d workspaces", len(file.Workspaces))
 	}
-	if !h.quitSaving || h.quitting || h.sessionReady {
+	if !h.quit.saving() || h.quit.quitting() {
 		t.Fatal("last ack must wait for a successful session write before marking quit ready")
 	}
 	committed, _, err := h.saveQuitAttempt(1, file, func(sessionFileData) error {
-		if h.sessionReady || h.quitting {
+		if h.quit.quitting() {
 			t.Fatal("quit was marked ready before the session write")
 		}
 		return nil
@@ -749,7 +757,7 @@ func TestAckQuitWindowWaitsForEveryWindow(t *testing.T) {
 	if err != nil || !committed {
 		t.Fatalf("saveQuitAttempt = committed %v, err %v", committed, err)
 	}
-	if !h.quitting || !h.sessionReady || h.quitAttempt != 0 || h.quitPending != nil {
+	if !h.quit.quitting() || !h.quit.committed() || h.quit.attempt != 0 || h.quit.pending != nil {
 		t.Fatal("successful session write must make quit ready and clear the attempt")
 	}
 }
@@ -763,22 +771,25 @@ func TestQuitAttemptRejectsStaleAckAfterRetry(t *testing.T) {
 			a: {id: "ws-a"},
 			b: {id: "ws-b"},
 		},
-		byID:         map[string]*docSession{},
-		quitAttempt:  2,
-		quitSequence: 2,
-		quitPending:  map[*mygo.Window]bool{a: true, b: true},
+		byID: map[string]*docSession{},
+		quit: quitState{
+			phase:    quitFlushing,
+			attempt:  2,
+			sequence: 2,
+			pending:  map[*mygo.Window]bool{a: true, b: true},
+		},
 	}
 
 	if done, _ := h.ackQuitWindow(a, 1); done {
 		t.Fatal("an ack from the previous attempt completed a retry")
 	}
-	if len(h.quitPending) != 2 {
-		t.Fatalf("stale ack changed pending windows: %d", len(h.quitPending))
+	if len(h.quit.pending) != 2 {
+		t.Fatalf("stale ack changed pending windows: %d", len(h.quit.pending))
 	}
 	if aborted, _ := h.abortQuitAttempt(2, other, false); aborted {
 		t.Fatal("a failure from a window outside the attempt must be ignored")
 	}
-	if h.quitAttempt != 2 {
+	if h.quit.attempt != 2 {
 		t.Fatal("foreign failure changed the current attempt")
 	}
 	if done, _ := h.ackQuitWindow(a, 2); done {
@@ -799,9 +810,9 @@ func TestQuitAttemptIsBoundedAndDoesNotCaptureNewWindows(t *testing.T) {
 		byID: map[string]*docSession{},
 	}
 	attempt, windows, started := h.beginQuitAttempt(false)
-	if !started || len(windows) != 1 || h.quitTimer == nil {
-		if h.quitTimer != nil {
-			h.quitTimer.Stop()
+	if !started || len(windows) != 1 || h.quit.timer == nil {
+		if h.quit.timer != nil {
+			h.quit.timer.Stop()
 		}
 		t.Fatal("quit attempt must start a bounded ack timer for every current window")
 	}
@@ -810,12 +821,12 @@ func TestQuitAttemptIsBoundedAndDoesNotCaptureNewWindows(t *testing.T) {
 	h.byWindow[b] = &workspace{id: "ws-b"}
 	h.mu.Unlock()
 	done, _ := h.ackQuitWindow(a, attempt)
-	if done || h.quitSaving {
-		h.quitTimer.Stop()
+	if done || h.quit.saving() {
+		h.quit.timer.Stop()
 		t.Fatal("quit captured a workspace that never acknowledged its flush")
 	}
 	if aborted, _ := h.abortQuitAttempt(attempt, nil, false); !aborted {
-		h.quitTimer.Stop()
+		h.quit.timer.Stop()
 		t.Fatal("changed workspace should invalidate the attempt")
 	}
 	if done, _ := h.ackQuitWindow(a, attempt); done {
@@ -826,12 +837,14 @@ func TestQuitAttemptIsBoundedAndDoesNotCaptureNewWindows(t *testing.T) {
 func TestQuitAttemptSaveFailureLeavesAppOpenAndRetryable(t *testing.T) {
 	a := &mygo.Window{}
 	h := &Service{
-		byWindow:     map[*mygo.Window]*workspace{a: {id: "ws-a"}},
-		byID:         map[string]*docSession{},
-		quitAttempt:  4,
-		quitSequence: 4,
-		quitPending:  map[*mygo.Window]bool{},
-		quitSaving:   true,
+		byWindow: map[*mygo.Window]*workspace{a: {id: "ws-a"}},
+		byID:     map[string]*docSession{},
+		quit: quitState{
+			phase:    quitSaving,
+			attempt:  4,
+			sequence: 4,
+			pending:  map[*mygo.Window]bool{},
+		},
 	}
 
 	committed, _, err := h.saveQuitAttempt(4, sessionFileData{}, func(sessionFileData) error {
@@ -840,16 +853,16 @@ func TestQuitAttemptSaveFailureLeavesAppOpenAndRetryable(t *testing.T) {
 	if err == nil || committed {
 		t.Fatalf("save failure = committed %v, err %v", committed, err)
 	}
-	if h.sessionReady || h.quitting || h.quitSaving || h.quitPending != nil || h.quitAttempt != 0 {
+	if h.quit.quitting() || h.quit.saving() || h.quit.pending != nil || h.quit.attempt != 0 {
 		t.Fatal("failed session write must leave the app open and clear the failed attempt")
 	}
 	if attempt, wins, started := h.beginQuitAttempt(false); !started || attempt != 5 || len(wins) != 1 {
-		if h.quitTimer != nil {
-			h.quitTimer.Stop()
+		if h.quit.timer != nil {
+			h.quit.timer.Stop()
 		}
 		t.Fatalf("retry = attempt %d, windows %d, started %v", attempt, len(wins), started)
-	} else if h.quitTimer != nil {
-		h.quitTimer.Stop()
+	} else if h.quit.timer != nil {
+		h.quit.timer.Stop()
 	}
 }
 

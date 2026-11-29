@@ -26,7 +26,8 @@ func TestTurningGenUIOffCancelsTheGenerationAndStopsWatching(t *testing.T) {
 	watcher := &viewWatcher{}
 	p := &panel{win: win, views: map[string]*documentView{}, watch: watcher.watch, unwatch: watcher.unwatch}
 	cancelled := 0
-	p.views["a"] = &documentView{cancel: func() { cancelled++ }}
+	p.views["a"] = &documentView{}
+	p.views["a"].run.start(func() { cancelled++ })
 
 	win.SetPreference("mgo.plugin.genui", "off")
 	p.changed()

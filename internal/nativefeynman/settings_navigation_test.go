@@ -240,6 +240,28 @@ func TestFeynmanSettingsNarrowSelectWorksWithKeyboard(t *testing.T) {
 	}
 }
 
+func TestFeynmanSettingsSearchKeepsRemovedDescriptionPhrases(t *testing.T) {
+	for _, tc := range []struct {
+		query, control string
+	}{
+		{"service tier used for research requests", "Service tier"},
+		{"manage mcp servers", "Open the add MCP server form"},
+		{"install and update feynman packages", "Package name"},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			app, _, _ := openFeynmanSettingsFixture(t, 1280)
+			app.Key(ui.Cmd, ui.KeyComma)
+			app.Frame()
+			app.Key(0, ui.KeySlash)
+			app.Type(tc.query)
+			app.Frame()
+			if !app.HasText(tc.control) {
+				t.Fatalf("query %q did not keep %q visible: %v", tc.query, tc.control, app.Texts())
+			}
+		})
+	}
+}
+
 func TestFeynmanSettingsCommandsOpenTheirDestination(t *testing.T) {
 	for _, tc := range []struct{ query, control string }{
 		{"settings: feynman", "Service tier"},

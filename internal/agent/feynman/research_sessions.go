@@ -309,15 +309,15 @@ func (h *ResearchManager) beginConversationChange(ctx context.Context, root stri
 	default:
 		return nil, "", nil, errors.New("Feynman is connecting.")
 	}
-	if s.busy || s.switching || s.configuring {
-		return nil, "", nil, errors.New("Wait for the current research operation to finish.")
+	if s.activity != activityIdle {
+		return nil, "", nil, s.activity.refusal()
 	}
-	s.switching = true
+	s.startActivity(activitySwitching)
 	s.turn = make(chan struct{})
 	currentID := s.id
 	return s, currentID, func() {
 		h.mu.Lock()
-		s.switching = false
+		s.finishActivity(activitySwitching)
 		close(s.turn)
 		h.mu.Unlock()
 	}, nil

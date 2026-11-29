@@ -10,7 +10,7 @@ import (
 func (p *panel) packageSettings(c *ui.Context) {
 	s := p.state
 	portrait.SettingsCardGroup(c, "Packages", func(rows *portrait.Rows) {
-		rows.Row(portrait.RowSpec{Title: "Workflows, skills and extensions", Description: "Install and update Feynman packages."}, nil)
+		rows.Row(portrait.RowSpec{Title: "Workflows, skills and extensions"}, nil)
 		if s.packages != nil {
 			if !s.packages.Parsed {
 				rows.Row(portrait.RowSpec{Title: s.packages.Command, Stacked: true}, func() {

@@ -316,7 +316,8 @@ func TestLocalViewLoadThatFinishesIn299msNeverShowsASkeleton(t *testing.T) {
 }
 
 func TestGeneratingViewShowsImmediately(t *testing.T) {
-	v := &documentView{loaded: true, cancel: func() {}}
+	v := &documentView{loaded: true}
+	v.run.start(func() {})
 	p := &panel{win: &nativeui.Window{}}
 	app := ui.NewTester(func(c *ui.Context) {
 		p.drawView(c, v, workspace.DocumentInfo{Name: "Guide.md"}, "", true)
@@ -416,7 +417,8 @@ func TestTheReaderStartsOverOnlyWhenAWholeNewViewArrives(t *testing.T) {
 		app.Release(box.X+box.W*share, box.Y+box.H/2)
 	}
 	generating := func(ids ...string) {
-		v.cancel, v.lastIDs, v.reading.Replacing = func() {}, ids, ids
+		v.run.start(func() {})
+		v.lastIDs, v.reading.Replacing = ids, ids
 	}
 
 	choose(0.8)
@@ -429,8 +431,8 @@ func TestTheReaderStartsOverOnlyWhenAWholeNewViewArrives(t *testing.T) {
 		t.Errorf("while a card is updated the page shows %q and %v, want a placeholder in place of the card", got, app.Texts())
 	}
 	v.finished(errors.New("the agent stopped"))
-	if got := total(); got != "Total 1200" || app.HasText("Updating card…") || !app.HasText("Old risks") || v.failure == nil {
-		t.Errorf("after an update that failed the page shows %q and %v, failure %v, want the card as it was", got, app.Texts(), v.failure)
+	if got := total(); got != "Total 1200" || app.HasText("Updating card…") || !app.HasText("Old risks") || !v.run.failed() {
+		t.Errorf("after an update that failed the page shows %q and %v, failure %v, want the card as it was", got, app.Texts(), v.run.failure)
 	}
 
 	generating("risks")
@@ -442,8 +444,8 @@ func TestTheReaderStartsOverOnlyWhenAWholeNewViewArrives(t *testing.T) {
 
 	generating()
 	v.finished(errors.New("the agent stopped"))
-	if got := total(); got != "Total 1200" || v.failure == nil {
-		t.Errorf("after a full generation that failed the page shows %q, failure %v", got, v.failure)
+	if got := total(); got != "Total 1200" || !v.run.failed() {
+		t.Errorf("after a full generation that failed the page shows %q, failure %v", got, v.run.failure)
 	}
 
 	generating()
@@ -452,7 +454,7 @@ func TestTheReaderStartsOverOnlyWhenAWholeNewViewArrives(t *testing.T) {
 	if got := total(); got != "Total 600" {
 		t.Errorf("after a full generation the page shows %q, want the new view's Total 600", got)
 	}
-	if v.cancel != nil || v.reading.Replacing != nil {
+	if v.run.active() || v.reading.Replacing != nil {
 		t.Error("the finished generation still counts as running")
 	}
 
@@ -606,7 +608,8 @@ func statementTestPreview(t *testing.T, statements []string) *genui.StatementPre
 }
 
 func TestAFullStatementGenerationAppearsProgressivelyAndMatchesTheReopenedSidecar(t *testing.T) {
-	v := &documentView{cancel: func() {}}
+	v := &documentView{}
+	v.run.start(func() {})
 	p := &panel{views: map[string]*documentView{"doc": v}}
 	app := ui.NewTesterWith(func(c *ui.Context) { v.reader().View(c) }, 640, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
@@ -671,7 +674,7 @@ func TestAFailedOrCancelledFullStatementPreviewRestoresTheOriginalReader(t *test
 				t.Fatalf("the original reader did not change to 8 months: %v", app.Texts())
 			}
 
-			v.cancel = func() {}
+			v.run.start(func() {})
 			v.lastIDs = nil
 			v.progressed(genui.GenerateProgress{Preview: statementTestPreview(t, []string{`root = Col([Text("Provisional replacement")])`})})
 			app.Frame()
@@ -703,6 +706,7 @@ func TestAStatementPreviewDoesNotReplaceTheSingleCardUpdatePlaceholder(t *testin
 		`risks = Card([Text("Old risks")])`,
 	})})
 	v.reading.Replacing = v.lastIDs
+	v.run.start(func() {})
 	v.progressed(genui.GenerateProgress{Preview: statementTestPreview(t, []string{`root = Col([Text("Wrong full preview")])`})})
 	app := ui.NewTester(v.reading.View, 600, 500)
 	app.Frame()

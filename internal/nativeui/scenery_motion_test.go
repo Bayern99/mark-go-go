@@ -19,16 +19,16 @@ import (
 func TestPointerSceneryCrossfadeThenClears(t *testing.T) {
 	shell, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
 	chooseSpace(t, shell, app, "Jia Wood")
-	if !shell.sceneryFading || shell.sceneryOpacity != 1 || shell.sceneryFrom.Name != "FiveElements" || shell.sceneryFromPlate != nil {
-		t.Fatalf("pointer switch opening frame = fading %v opacity %v from %s plate %v", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryFrom.Name, shell.sceneryFromPlate != nil)
+	if !shell.sceneryPhase.active() || shell.sceneryOpacity != 1 || shell.sceneryFrom.Name != "FiveElements" || shell.sceneryFromPlate != nil {
+		t.Fatalf("pointer switch opening frame = fading %v opacity %v from %s plate %v", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryFrom.Name, shell.sceneryFromPlate != nil)
 	}
 	app.Advance(100 * time.Millisecond)
 	if shell.sceneryOpacity <= 0 || shell.sceneryOpacity >= 1 {
 		t.Fatalf("opacity at 100ms = %v, want it strictly between 0 and 1", shell.sceneryOpacity)
 	}
 	app.Advance(portrait.Motion.Scenery)
-	if shell.sceneryFading || shell.sceneryOpacity != 0 || shell.sceneryFromPlate != nil || shell.sceneryShown.Name != "JiaWood" {
-		t.Fatalf("settled switch = fading %v opacity %v plate %v space %s", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryFromPlate != nil, shell.sceneryShown.Name)
+	if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || shell.sceneryFromPlate != nil || shell.sceneryShown.Name != "JiaWood" {
+		t.Fatalf("settled switch = fading %v opacity %v plate %v space %s", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryFromPlate != nil, shell.sceneryShown.Name)
 	}
 	gapX, gapY := sceneryGap(t, app)
 	if pixel := sceneryRGB(app, gapX, gapY); !pixelWithin(pixel, portrait.Spaces[1]) {
@@ -40,8 +40,8 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 	t.Run("settings gallery enter", func(t *testing.T) {
 		shell, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
 		commitSpaceFromSettings(t, shell, app, "Jia Wood", true)
-		if shell.sceneryFading || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "JiaWood" {
-			t.Fatalf("settings gallery Enter faded: fading %v opacity %v space %s", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryShown.Name)
+		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "JiaWood" {
+			t.Fatalf("settings gallery Enter faded: fading %v opacity %v space %s", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryShown.Name)
 		}
 		first := sceneryRGB(app, 24, 700)
 		app.Advance(100 * time.Millisecond)
@@ -54,15 +54,15 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 		app.Key(ui.Cmd, ui.KeyK)
 		app.Type("Space: Jia Wood")
 		app.Key(0, ui.KeyEnter)
-		if shell.sceneryFading || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "JiaWood" {
-			t.Fatalf("command Enter faded: fading %v opacity %v space %s", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryShown.Name)
+		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "JiaWood" {
+			t.Fatalf("command Enter faded: fading %v opacity %v space %s", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryShown.Name)
 		}
 	})
 	t.Run("reduce motion", func(t *testing.T) {
 		shell, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{ReduceMotion: true})
 		chooseSpace(t, shell, app, "Jia Wood")
-		if shell.sceneryFading || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "JiaWood" {
-			t.Fatalf("reduced motion faded: fading %v opacity %v space %s", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryShown.Name)
+		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "JiaWood" {
+			t.Fatalf("reduced motion faded: fading %v opacity %v space %s", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryShown.Name)
 		}
 	})
 	t.Run("settings space reset keyboard", func(t *testing.T) {
@@ -84,8 +84,8 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 			t.Fatalf("Tab did not reach %s", target)
 		}
 		app.Key(0, ui.KeyEnter)
-		if shell.sceneryFading || shell.sceneryOpacity != 0 || model.Spaces[model.Workspace.Root] != "" {
-			t.Fatalf("keyboard Space reset faded: fading %v opacity %v saved %q", shell.sceneryFading, shell.sceneryOpacity, model.Spaces[model.Workspace.Root])
+		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || model.Spaces[model.Workspace.Root] != "" {
+			t.Fatalf("keyboard Space reset faded: fading %v opacity %v saved %q", shell.sceneryPhase.active(), shell.sceneryOpacity, model.Spaces[model.Workspace.Root])
 		}
 	})
 	t.Run("light to dark", func(t *testing.T) {
@@ -94,8 +94,8 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 		if err := app.Click("Dark"); err != nil {
 			t.Fatal(err)
 		}
-		if shell.sceneryFading || shell.sceneryOpacity != 0 || !model.Appearance.IsDark(false) {
-			t.Fatalf("appearance switch faded: fading %v opacity %v appearance %s", shell.sceneryFading, shell.sceneryOpacity, model.Appearance)
+		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || !model.Appearance.IsDark(false) {
+			t.Fatalf("appearance switch faded: fading %v opacity %v appearance %s", shell.sceneryPhase.active(), shell.sceneryOpacity, model.Appearance)
 		}
 	})
 }
@@ -161,8 +161,8 @@ func TestWelcomePlateCrossfadesAndDropsAMissingPlate(t *testing.T) {
 	}
 	model.Spaces[model.Workspace.Root] = "JiaWood"
 	app.Frame()
-	if !shell.sceneryFading || shell.sceneryOpacity != 1 || shell.sceneryFromPlate == nil {
-		t.Fatalf("plate fade opening = fading %v opacity %v retained %v", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryFromPlate != nil)
+	if !shell.sceneryPhase.active() || shell.sceneryOpacity != 1 || shell.sceneryFromPlate == nil {
+		t.Fatalf("plate fade opening = fading %v opacity %v retained %v", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryFromPlate != nil)
 	}
 	if got := sceneryRGB(app, probeX, probeY); got != before {
 		t.Fatalf("opening plate pixel %v, want the outgoing plate %v", got, before)
@@ -172,8 +172,8 @@ func TestWelcomePlateCrossfadesAndDropsAMissingPlate(t *testing.T) {
 		t.Fatalf("plate fade at 100ms = opacity %v retained %v", shell.sceneryOpacity, shell.sceneryFromPlate != nil)
 	}
 	app.Advance(portrait.Motion.Scenery)
-	if shell.sceneryFading || shell.sceneryFromPlate != nil {
-		t.Fatalf("settled plate fade leaked fading %v plate %v", shell.sceneryFading, shell.sceneryFromPlate != nil)
+	if shell.sceneryPhase.active() || shell.sceneryFromPlate != nil {
+		t.Fatalf("settled plate fade leaked fading %v plate %v", shell.sceneryPhase.active(), shell.sceneryFromPlate != nil)
 	}
 	if _, ok := app.AccessByRole(ui.RoleImage, "Jia Wood welcome plate"); !ok {
 		t.Fatal("settled welcome is missing Jia Wood's plate")
@@ -184,8 +184,8 @@ func TestWelcomePlateCrossfadesAndDropsAMissingPlate(t *testing.T) {
 
 	model.Spaces[model.Workspace.Root] = "WuEarth"
 	app.Frame()
-	if shell.sceneryFading || shell.sceneryFromPlate != nil {
-		t.Fatalf("missing plate faded: fading %v retained %v", shell.sceneryFading, shell.sceneryFromPlate != nil)
+	if shell.sceneryPhase.active() || shell.sceneryFromPlate != nil {
+		t.Fatalf("missing plate faded: fading %v retained %v", shell.sceneryPhase.active(), shell.sceneryFromPlate != nil)
 	}
 	if _, ok := app.AccessByRole(ui.RoleImage, "Wu Earth welcome plate"); ok {
 		t.Fatal("an unready plate left a photographic frame")
@@ -220,7 +220,7 @@ func TestWelcomePlateCloseDropsTheFadeReference(t *testing.T) {
 	}
 	shell.releasePlates()
 	shell.clearSceneryFade()
-	if shell.sceneryFromPlate != nil || shell.shownPlate != nil || shell.sceneryFading {
+	if shell.sceneryFromPlate != nil || shell.shownPlate != nil || shell.sceneryPhase.active() {
 		t.Fatal("closing the window kept a plate or fade")
 	}
 }
@@ -276,8 +276,8 @@ func TestRapidSpaceChangesSettleOnTheLatest(t *testing.T) {
 	app.Frame()
 	app.Advance(portrait.Motion.Scenery)
 	wu, _ := portrait.SpaceNamed("WuEarth")
-	if shell.sceneryFading || shell.sceneryOpacity != 0 || shell.sceneryFromPlate != nil || shell.sceneryShown.Name != "WuEarth" {
-		t.Fatalf("rapid switch settled fading %v opacity %v plate %v space %s", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryFromPlate != nil, shell.sceneryShown.Name)
+	if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || shell.sceneryFromPlate != nil || shell.sceneryShown.Name != "WuEarth" {
+		t.Fatalf("rapid switch settled fading %v opacity %v plate %v space %s", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryFromPlate != nil, shell.sceneryShown.Name)
 	}
 	gapX, gapY := sceneryGap(t, app)
 	if pixel := sceneryRGB(app, gapX, gapY); !pixelWithin(pixel, wu) {

@@ -75,7 +75,7 @@ func ptrIfOK[T any](value T, err error) *T {
 func (p *panel) settingsPages() []nativeui.SettingsPage {
 	return []nativeui.SettingsPage{
 		{ID: "models", Plugin: "feynman", DefaultSection: true, Label: "Models & Providers", Icon: portrait.IconCube, Order: 100,
-			Keywords: []string{"models providers authentication service tier default pin show picker sign in log out"},
+			Keywords: []string{"models providers authentication service tier default pin show picker sign in log out", "The service tier used for research requests."},
 			Dirty: func() bool {
 				return p.preference("feynman.models.pinned") != "" || p.preference("feynman.models.hidden") != ""
 			},
@@ -89,10 +89,10 @@ func (p *panel) settingsPages() []nativeui.SettingsPage {
 			Dirty:    func() bool { return p.searchProvider != "" && p.searchProvider != "auto" }, Reset: p.resetSearchSettings,
 			Draw: func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "search", q) }},
 		{ID: "mcp", Plugin: "feynman", Label: "MCP Servers", Icon: portrait.IconPlugs, Order: 120,
-			Keywords: []string{"mcp servers transport http stdio headers bearer command arguments environment exposure project local add remove"},
+			Keywords: []string{"mcp servers transport http stdio headers bearer command arguments environment exposure project local add remove", "Manage MCP servers and their tool exposure."},
 			Draw:     func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "mcp", q) }},
 		{ID: "packages", Plugin: "feynman", Label: "Packages", Icon: portrait.IconSparkle, Order: 130,
-			Keywords: []string{"packages workflows skills extensions install remove update target"},
+			Keywords: []string{"packages workflows skills extensions install remove update target", "Install and update Feynman packages."},
 			Draw:     func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "packages", q) }},
 		{ID: "diagnostics", Plugin: "feynman", Label: "Diagnostics", Icon: portrait.IconWrench, Order: 900,
 			Keywords: []string{"diagnostics feynman cli doctor setup preview status refresh"},
@@ -106,13 +106,13 @@ func feynmanSettingsTabMatches(tab string, q nativeui.SettingsQuery) bool {
 		return q.Matches("Web search", "Provider & API key routing and saved authentication.", "web search provider api key exa brave tavily") ||
 			q.Matches("alphaXiv", "Paper search and annotation account.", "alphaxiv account papers")
 	case "mcp":
-		return q.Matches("MCP Servers", "Configured servers and tool exposure.", "mcp servers transport http stdio headers bearer command arguments environment exposure project local add remove")
+		return q.Matches("MCP Servers", "Configured servers and tool exposure.", "mcp servers transport http stdio headers bearer command arguments environment exposure project local add remove", "Manage MCP servers and their tool exposure.")
 	case "packages":
-		return q.Matches("Packages", "Workflows, skills, and extensions.", "packages workflows skills extensions install remove update target")
+		return q.Matches("Packages", "Workflows, skills, and extensions.", "packages workflows skills extensions install remove update target", "Install and update Feynman packages.")
 	case "diagnostics":
 		return q.Matches("Diagnostics", "Feynman CLI doctor, setup, and preview status.", "diagnostics feynman cli doctor setup preview status refresh")
 	default:
-		return q.Matches("Models & Providers", "Authentication, service tier, default model, and picker visibility.", "models providers authentication service tier default pin show picker sign in log out")
+		return q.Matches("Models & Providers", "Authentication, service tier, default model, and picker visibility.", "models providers authentication service tier default pin show picker sign in log out", "The service tier used for research requests.")
 	}
 }
 
@@ -134,13 +134,13 @@ func (p *panel) drawSettingsPage(c *ui.Context, tab string, q nativeui.SettingsQ
 		drawWebSearch = q.Matches("Web search", "Provider & API key routing and saved authentication.", "web search provider api key exa brave tavily")
 		drawAlpha = q.Matches("alphaXiv", "Paper search and annotation account.", "alphaxiv account papers")
 	case "mcp":
-		drawMCP = q.Matches("MCP Servers", "Configured servers and tool exposure.", "mcp servers transport http stdio headers bearer command arguments environment exposure project local add remove")
+		drawMCP = q.Matches("MCP Servers", "Configured servers and tool exposure.", "mcp servers transport http stdio headers bearer command arguments environment exposure project local add remove", "Manage MCP servers and their tool exposure.")
 	case "packages":
-		drawPackages = q.Matches("Packages", "Workflows, skills, and extensions.", "packages workflows skills extensions install remove update target")
+		drawPackages = q.Matches("Packages", "Workflows, skills, and extensions.", "packages workflows skills extensions install remove update target", "Install and update Feynman packages.")
 	case "diagnostics":
 		drawDiagnostics = q.Matches("Diagnostics", "Feynman CLI doctor, setup, and preview status.", "diagnostics feynman cli doctor setup preview status refresh")
 	default:
-		drawModels = q.Matches("Models & Providers", "Authentication, service tier, default model, and picker visibility.", "models providers authentication service tier default pin show picker sign in log out")
+		drawModels = q.Matches("Models & Providers", "Authentication, service tier, default model, and picker visibility.", "models providers authentication service tier default pin show picker sign in log out", "The service tier used for research requests.")
 	}
 	if q.Active() && !(drawWebSearch || drawAlpha || drawMCP || drawPackages || drawDiagnostics || drawModels) {
 		return
@@ -149,7 +149,7 @@ func (p *panel) drawSettingsPage(c *ui.Context, tab string, q nativeui.SettingsQ
 		if q.Active() {
 			return
 		}
-		portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconFolderOpen, Title: "Open a workspace folder", Description: "Configure Feynman models, MCP servers, and diagnostics after opening a folder."})
+		portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconFolderOpen, Title: "Open a workspace folder"})
 		return
 	}
 	if p.settingsRoot != s.root && !s.cliBusy {
@@ -167,16 +167,16 @@ func (p *panel) drawSettingsPage(c *ui.Context, tab string, q nativeui.SettingsQ
 	if drawAlpha && q.Match("alphaXiv", "Paper search and annotation account.", "alphaxiv account papers") {
 		p.alphaSettings(c)
 	}
-	if drawMCP && q.Match("MCP Servers", "Configured servers and tool exposure.", "mcp servers transport http stdio headers bearer command arguments environment exposure project local add remove") {
+	if drawMCP && q.Match("MCP Servers", "Configured servers and tool exposure.", "mcp servers transport http stdio headers bearer command arguments environment exposure project local add remove", "Manage MCP servers and their tool exposure.") {
 		p.mcpSettings(c)
 	}
-	if drawPackages && q.Match("Packages", "Workflows, skills, and extensions.", "packages workflows skills extensions install remove update target") {
+	if drawPackages && q.Match("Packages", "Workflows, skills, and extensions.", "packages workflows skills extensions install remove update target", "Install and update Feynman packages.") {
 		p.packageSettings(c)
 	}
 	if drawDiagnostics && q.Match("Diagnostics", "Feynman CLI doctor, setup, and preview status.", "diagnostics feynman cli doctor setup preview status refresh") {
 		p.statusSettings(c)
 	}
-	if drawModels && q.Match("Models & Providers", "Authentication, service tier, default model, and picker visibility.", "models providers authentication service tier default pin show picker sign in log out") {
+	if drawModels && q.Match("Models & Providers", "Authentication, service tier, default model, and picker visibility.", "models providers authentication service tier default pin show picker sign in log out", "The service tier used for research requests.") {
 		p.modelSettings(c)
 	}
 	if !q.Active() || tab == p.firstMatchingFeynmanSettingsTab(q) {

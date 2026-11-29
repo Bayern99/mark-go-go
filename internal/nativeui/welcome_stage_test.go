@@ -300,8 +300,8 @@ func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
 		shell.Draw(c, Model{}, Actions{}, Slots{})
 	}, 736, 576)
 	app.Frame()
-	if !shell.plateBusy || shell.plateFailed {
-		t.Fatalf("5th window under full budget: busy=%v failed=%v, want busy=true failed=false", shell.plateBusy, shell.plateFailed)
+	if shell.plate.phase != plateSlotsBusy {
+		t.Fatalf("5th window under full budget: phase=%v, want slots busy", shell.plate.phase)
 	}
 	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
 		t.Fatal("5th window rendered a plate while 4 other windows were pinned")
@@ -311,8 +311,8 @@ func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
 	// cleanly on its next frame rather than staying stuck in plateFailed.
 	store.ReleaseWindow("w1")
 	app.Frame()
-	if shell.plateBusy || shell.plateFailed {
-		t.Fatalf("5th window after w1 release: busy=%v failed=%v", shell.plateBusy, shell.plateFailed)
+	if shell.plate.phase == plateSlotsBusy || shell.plate.phase == plateFailed {
+		t.Fatalf("5th window after w1 release: phase=%v", shell.plate.phase)
 	}
 	// Wait for the background prefetch to finish, then draw the ready plate.
 	deadline := time.Now().Add(2 * time.Second)

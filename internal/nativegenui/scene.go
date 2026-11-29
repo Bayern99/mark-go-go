@@ -49,10 +49,8 @@ func SceneRequest(c *ui.Context, request string) {
 }
 
 func SceneFailure(c *ui.Context, message, hint, detail string) {
-	v := &documentView{
-		loaded:  true,
-		failure: &genui.GenerateFailure{Message: message, Hint: hint, Detail: detail},
-	}
+	v := &documentView{loaded: true}
+	v.run = generationRun{phase: runFailed, failure: &genui.GenerateFailure{Message: message, Hint: hint, Detail: detail}}
 	p := &panel{settings: workspace.DefaultSettings()}
 	d := workspace.DocumentInfo{Path: "ch05-s05-jade-hybrid-ceramics.md"}
 	p.drawReader(c, v, d, "", false)
@@ -79,7 +77,10 @@ func SceneReaderPanelNamed(data, raw, path string, failure *genui.GenerateFailur
 	if err != nil {
 		return nil, err
 	}
-	v := &documentView{loaded: true, failure: failure}
+	v := &documentView{loaded: true}
+	if failure != nil {
+		v.run = generationRun{phase: runFailed, failure: failure}
+	}
 	v.reading.Load(surface)
 	v.index(raw)
 	p := &panel{settings: workspace.DefaultSettings()}

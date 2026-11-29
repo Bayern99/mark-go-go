@@ -34,7 +34,7 @@ const (
 func (p *panel) settingsPage() nativeui.SettingsPage {
 	return nativeui.SettingsPage{
 		ID: "genui", Plugin: "genui", DefaultSection: true, Label: "GenUI", Icon: portrait.IconSparkle, Order: 210,
-		Keywords: []string{"genui generation backend agent model reasoning effort codex antigravity custom"},
+		Keywords: []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs."},
 		Dirty: func() bool {
 			id, backend := p.settings.GenUI.Active()
 			defaults := workspace.DefaultSettings().GenUI.For(id)
@@ -312,7 +312,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery, id string,
 	portrait.Disclosure(c.Key("genui-advanced-"+id), advancedTitle, &edit.advancedOpen, portrait.DisclosureSpec{Instant: q.Active(), Flush: true}, func() {
 		portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
 			if showCommand {
-				rows.Row(portrait.RowSpec{Title: "Agent command", Description: "The command the backend runs.", Stacked: true}, func() {
+				rows.Row(portrait.RowSpec{Title: "Agent command", Stacked: true}, func() {
 					ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 						field := portrait.TextField(c, &edit.command, portrait.FieldSpec{Label: "Agent command", Placeholder: "Agent command", Size: portrait.Form.FieldCompact})
 						field.Frame().Grow(1).MinWidth(0)

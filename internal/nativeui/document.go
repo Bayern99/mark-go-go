@@ -190,36 +190,28 @@ func (s *Shell) welcomePlate(c *ui.Context, m Model, availW, availH float32) *ui
 	}
 	space := spaceOf(m)
 	key := plates.Key{Base: space.PlateBase, Dark: s.dark}
-	if s.plateDone != nil {
+	if s.plate.done != nil {
 		select {
-		case result := <-s.plateDone:
-			if result.key == s.plateRequest {
-				s.platePending = false
-				s.plateFailed = !result.ok
-			}
+		case result := <-s.plate.done:
+			s.plate.finish(result)
 		default:
 		}
 	}
 	if bitmap, ok := s.Plates.CachedFull(s.WindowID, space, s.dark); ok {
-		s.plateRequest = key
-		s.platePending, s.plateFailed, s.plateBusy, s.plateAwaiting = false, false, false, false
-		s.plateDone = nil
-		s.plateWindowActive = true
+		s.plate.ready(key)
+		s.plateAwaiting = false
+		s.plateSlotHeld = true
 		return bitmap
 	}
-	if s.plateRequest != key {
-		s.plateRequest = key
-		s.platePending, s.plateFailed, s.plateBusy = false, false, false
-		s.plateDone = nil
-	}
-	if s.platePending || s.plateFailed {
+	s.plate.resetKey(key)
+	if s.plate.phase == plateLoading || s.plate.phase == plateFailed {
 		s.plateAwaiting = true
 		return nil
 	}
 	done := make(chan welcomePlateResult, 1)
 	services := c.Services()
 	s.plateAwaiting = true
-	s.plateWindowActive = true
+	s.plateSlotHeld = true
 	s.Plates.SetWindowActive(s.WindowID)
 	_, busy := s.Plates.TryPrefetch(s.WindowID, space, s.dark, func(_ *ui.Bitmap, ok bool) {
 		done <- welcomePlateResult{key: key, ok: ok}
@@ -231,14 +223,10 @@ func (s *Shell) welcomePlate(c *ui.Context, m Model, availW, availH float32) *ui
 		// All process slots are currently pinned by other welcome windows.
 		// Stay on plain paper without latching a permanent failure; onSlotFree
 		// invalidates this window as soon as capacity returns.
-		s.plateBusy = true
-		s.platePending = false
-		s.plateDone = nil
+		s.plate.slotsBusy(key)
 		return nil
 	}
-	s.plateBusy = false
-	s.plateDone = done
-	s.platePending = true
+	s.plate.start(key, done)
 	return nil
 }
 
@@ -355,7 +343,7 @@ func (s *Shell) releaseDisplayedPlate(c *ui.Context, key plates.Key, plate *ui.B
 }
 
 func (s *Shell) syncWindowActivePlates(space portrait.Space, plate *ui.Bitmap) {
-	if s.Plates == nil || (!s.plateWindowActive && !s.platePending) {
+	if s.Plates == nil || (!s.plateSlotHeld && s.plate.phase != plateLoading) {
 		return
 	}
 	var active [2]plates.Key
@@ -377,15 +365,14 @@ func (s *Shell) releasePlates() {
 	s.platePainted = nil
 	s.plateReleased = nil
 	s.plateAwaiting = false
-	if !s.plateWindowActive && !s.platePending {
+	if !s.plateSlotHeld && s.plate.phase != plateLoading {
 		return
 	}
 	if s.Plates != nil {
 		s.Plates.ReleaseWindow(s.WindowID)
 	}
-	s.plateWindowActive, s.platePending, s.plateFailed, s.plateBusy = false, false, false, false
-	s.plateRequest = plates.Key{}
-	s.plateDone = nil
+	s.plateSlotHeld = false
+	s.plate.reset()
 }
 
 func (s *Shell) welcome(c *ui.Context, m Model, a Actions) {

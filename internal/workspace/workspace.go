@@ -714,7 +714,7 @@ func setMenuItemRoleEnabled(it *mygo.MenuItem, role mygo.MenuRole, on bool) {
 
 func (h *Service) InterceptWindowClose(win *mygo.Window) bool {
 	h.mu.Lock()
-	skip := h.quitting || h.sessionReady
+	skip := h.quit.quitting()
 	h.mu.Unlock()
 	if skip {
 		return false
@@ -792,7 +792,7 @@ func (h *Service) addWorkspaceToWindow(id, root, title string, win *mygo.Window)
 	h.byWorkspace[id] = w
 	h.byWindow[win] = w
 	h.workspaceOrder = appendWorkspaceOrder(h.workspaceOrder, id)
-	attempt, saving := h.quitAttempt, h.quitSaving
+	attempt, saving := h.quit.attempt, h.quit.saving()
 	h.mu.Unlock()
 	if attempt != 0 {
 		h.failQuitAttempt(attempt, nil, errors.New("a workspace opened while preparing to quit"), saving, !saving)
@@ -819,8 +819,8 @@ func (h *Service) forgetWindow(win *mygo.Window) {
 	done := false
 	attempt := 0
 	var file sessionFileData
-	if h.quitAttempt != 0 && h.quitPending != nil {
-		attempt = h.quitAttempt
+	if h.quit.active() && h.quit.pending != nil {
+		attempt = h.quit.attempt
 		done, file = h.ackQuitWindowLocked(win, attempt)
 	}
 	h.mu.Unlock()

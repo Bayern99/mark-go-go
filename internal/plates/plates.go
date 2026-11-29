@@ -61,8 +61,7 @@ type Store struct {
 	reserved    int
 	winReserved map[string]int
 	waiters     map[string]func()
-	waking      bool
-	wakePending bool
+	wake        wakeState
 
 	generation uint64
 	latest     map[string]uint64
@@ -532,23 +531,21 @@ func (s *Store) wakeWaiters() {
 		s.mu.Unlock()
 		return
 	}
-	if s.waking {
-		s.wakePending = true
+	if !s.wake.request() {
 		s.mu.Unlock()
 		return
 	}
-	s.waking = true
 	s.mu.Unlock()
 
 	for {
 		s.mu.Lock()
-		s.wakePending = false
+		s.wake.consumeRerun()
 		windowIDs := make([]string, 0, len(s.waiters))
 		for windowID := range s.waiters {
 			windowIDs = append(windowIDs, windowID)
 		}
 		if len(windowIDs) == 0 {
-			s.waking = false
+			s.wake.finish()
 			s.mu.Unlock()
 			return
 		}
@@ -568,9 +565,8 @@ func (s *Store) wakeWaiters() {
 		}
 
 		s.mu.Lock()
-		if !s.wakePending || len(s.waiters) == 0 {
-			s.waking = false
-			s.wakePending = false
+		if !s.wake.rerun() || len(s.waiters) == 0 {
+			s.wake.finish()
 			s.mu.Unlock()
 			return
 		}

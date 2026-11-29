@@ -74,9 +74,7 @@ type researchSession struct {
 	commands       []ResearchCommand
 	config         []ResearchConfig
 	queue          ResearchQueueState
-	busy           bool
-	configuring    bool
-	switching      bool
+	activity       researchActivity
 	turn           chan struct{}
 	settled        chan bool
 	legacyEnded    chan struct{}
@@ -504,16 +502,17 @@ func (h *ResearchManager) Compact(ctx context.Context, root, customInstructions 
 		h.mu.Unlock()
 		return ResearchCompactionResult{}, errors.New("Feynman is connecting.")
 	}
-	if s.busy || s.configuring || s.switching {
+	if s.activity != activityIdle {
+		activity := s.activity
 		h.mu.Unlock()
-		return ResearchCompactionResult{}, errors.New("Wait for the current research operation to finish.")
+		return ResearchCompactionResult{}, activity.refusal()
 	}
-	s.configuring = true
+	s.startActivity(activityConfiguring)
 	s.turn = make(chan struct{})
 	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
-		s.configuring = false
+		s.finishActivity(activityConfiguring)
 		close(s.turn)
 		h.mu.Unlock()
 	}()
@@ -555,9 +554,10 @@ func (h *ResearchManager) SetModel(ctx context.Context, root, provider, modelID 
 		h.mu.Unlock()
 		return ResearchModel{}, errors.New("Feynman is connecting.")
 	}
-	if s.busy || s.configuring || s.switching {
+	if s.activity != activityIdle {
+		activity := s.activity
 		h.mu.Unlock()
-		return ResearchModel{}, errors.New("Wait for the current research operation to finish.")
+		return ResearchModel{}, activity.refusal()
 	}
 	if provider == "" {
 		for _, m := range s.models {
@@ -567,12 +567,12 @@ func (h *ResearchManager) SetModel(ctx context.Context, root, provider, modelID 
 			}
 		}
 	}
-	s.configuring = true
+	s.startActivity(activityConfiguring)
 	s.turn = make(chan struct{})
 	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
-		s.configuring = false
+		s.finishActivity(activityConfiguring)
 		close(s.turn)
 		h.mu.Unlock()
 	}()
@@ -632,16 +632,17 @@ func (h *ResearchManager) SetThinkingLevel(ctx context.Context, root, level stri
 		h.mu.Unlock()
 		return errors.New("Feynman is connecting.")
 	}
-	if s.busy || s.configuring || s.switching {
+	if s.activity != activityIdle {
+		activity := s.activity
 		h.mu.Unlock()
-		return errors.New("Wait for the current research operation to finish.")
+		return activity.refusal()
 	}
-	s.configuring = true
+	s.startActivity(activityConfiguring)
 	s.turn = make(chan struct{})
 	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
-		s.configuring = false
+		s.finishActivity(activityConfiguring)
 		close(s.turn)
 		h.mu.Unlock()
 	}()
@@ -732,13 +733,14 @@ func (h *ResearchManager) PromptWithSources(ctx context.Context, root, text, doc
 		h.mu.Unlock()
 		return "", errors.New("Feynman is connecting.")
 	}
-	if s.busy || s.configuring || s.switching {
+	if s.activity != activityIdle {
+		activity := s.activity
 		h.mu.Unlock()
-		return "", errors.New("Wait for the current research operation to finish.")
+		return "", activity.refusal()
 	}
 	approved := maps.Clone(s.sources)
 	imagePrompts := s.imagePrompts
-	s.busy = true
+	s.startActivity(activityPrompting)
 	s.cancelled = false
 	s.turnErr = nil
 	s.turn = make(chan struct{})
@@ -760,7 +762,7 @@ func (h *ResearchManager) PromptWithSources(ctx context.Context, root, text, doc
 		s.legacyEnded = nil
 		s.settleMu.Unlock()
 		h.mu.Lock()
-		s.busy = false
+		s.finishActivity(activityPrompting)
 		close(s.turn)
 		h.mu.Unlock()
 	}()
@@ -977,7 +979,7 @@ func (h *ResearchManager) Cancel(ctx context.Context, root string) error {
 	root = fsutil.CanonicalPath(root)
 	h.mu.Lock()
 	s, err := h.activeLocked(ctx, root)
-	if err != nil || !s.busy {
+	if err != nil || s.activity != activityPrompting {
 		h.mu.Unlock()
 		return err
 	}
@@ -1034,7 +1036,7 @@ func (h *ResearchManager) stop(root string, s *researchSession, message string) 
 	}
 	s.cancelled = true
 	var turn chan struct{}
-	if s.busy || s.switching || s.configuring {
+	if s.activity != activityIdle {
 		turn = s.turn
 	}
 	offWindow := s.offWindow

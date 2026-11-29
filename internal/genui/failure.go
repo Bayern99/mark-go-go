@@ -98,6 +98,6 @@ func FailureOf(err error) GenerateFailure {
 
 func ReportFailure(err error, progress func(GenerateProgress) error) error {
 	f := FailureOf(err)
-	_ = progress(GenerateProgress{Phase: "failed", Text: f.Message, Failure: &f})
+	_ = progress(GenerateProgress{Phase: PhaseFailed, Text: f.Message, Failure: &f})
 	return &GenError{f}
 }

@@ -26,9 +26,8 @@ func hostSession(t *testing.T, h *Service, id, path string) *docSession {
 
 func TestCommitGenerationWriteGuardsLiveSlot(t *testing.T) {
 	h := &Service{}
-	s := &docSession{host: h, generating: true}
 	slot := &generationSlot{path: "/work/a.md"}
-	s.genSlot = slot
+	s := &docSession{host: h, genSlot: slot}
 
 	if err := h.commitGenerationWrite(s, slot); err == nil || !strings.Contains(err.Error(), "path changed") {
 		t.Errorf("live empty path = %v, want path-changed", err)
@@ -64,11 +63,11 @@ func TestCommitGenerationWriteGuardsLiveSlot(t *testing.T) {
 
 func TestRejectPathChangeWhileGenerating(t *testing.T) {
 	h := &Service{}
-	s := &docSession{host: h, generating: true, genSlot: &generationSlot{path: "/work/a.md"}}
+	s := &docSession{host: h, genSlot: &generationSlot{path: "/work/a.md"}}
 	if err := h.rejectPathChange(s); err == nil || err.Error() != errGenBusy {
 		t.Errorf("rejectPathChange = %v, want %q", err, errGenBusy)
 	}
-	s.generating = false
+	s.genSlot = nil
 	if err := h.rejectPathChange(s); err != nil {
 		t.Errorf("idle rejectPathChange = %v", err)
 	}
@@ -82,7 +81,6 @@ func TestCancelGenerationMarksAbandonedWithoutClearingIdleSlot(t *testing.T) {
 	called := false
 	slot := &generationSlot{cancel: func() { called = true }}
 	s.genSlot = slot
-	s.generating = true
 	h.cancelGeneration(s)
 	if !slot.abandoned || !called {
 		t.Fatalf("cancelGeneration abandoned=%v called=%v", slot.abandoned, called)

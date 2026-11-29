@@ -218,7 +218,7 @@ func TestComposerGrowsFromOneToThreeLinesWithoutClipping(t *testing.T) {
 
 func TestFirstGenerationFailureKeepsOneCanvasRecoveryAndNoPillRetry(t *testing.T) {
 	p, v, d := polishPanel()
-	v.failure = &genui.GenerateFailure{Message: "The agent exited", Hint: "Check the agent command.", Detail: "stderr: unknown flag"}
+	v.run = generationRun{phase: runFailed, failure: &genui.GenerateFailure{Message: "The agent exited", Hint: "Check the agent command.", Detail: "stderr: unknown flag"}}
 	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
 	app.Frame()
 
@@ -266,7 +266,7 @@ func TestRegenerationFailureKeepsOldViewAndOnePillRecovery(t *testing.T) {
 		`root = Col([first])`,
 		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
 	)
-	v.failure = &genui.GenerateFailure{Kind: genui.FailTimeout, Message: "Timed out", Detail: "deadline exceeded"}
+	v.run = generationRun{phase: runFailed, failure: &genui.GenerateFailure{Kind: genui.FailTimeout, Message: "Timed out", Detail: "deadline exceeded"}}
 	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
 	app.Frame()
 
@@ -316,7 +316,7 @@ func TestFailureRecoveryDispatchesByKind(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			p, v, d := polishPanel()
-			v.failure = &genui.GenerateFailure{Kind: test.kind, Message: "Generation did not finish"}
+			v.run = generationRun{phase: runFailed, failure: &genui.GenerateFailure{Kind: test.kind, Message: "Generation did not finish"}}
 			v.lastIDs = []string{"risks", "summary"}
 			var openedSettings string
 			p.openSettings = func(tab string, _ bool) { openedSettings = tab }
@@ -363,8 +363,7 @@ func TestFailureRecoveryDispatchesByKind(t *testing.T) {
 
 func TestGenUIAuthFailureTargetsFailedBackendAfterActiveSwitch(t *testing.T) {
 	p, v, d := polishPanel()
-	v.failure = &genui.GenerateFailure{Kind: genui.FailAuthRequired, Message: "Session expired"}
-	v.failureBackend = "codex"
+	v.run = generationRun{phase: runFailed, failure: &genui.GenerateFailure{Kind: genui.FailAuthRequired, Message: "Session expired"}, backend: "codex"}
 	p.settings.GenUI.Backend = "antigravity"
 	signed := make(chan string, 1)
 	p.signIn = func(id string) error { signed <- id; return nil }
@@ -423,14 +422,87 @@ func TestUpwardPopoverPointerDismissalDoesNotStealFocus(t *testing.T) {
 	}
 }
 
+func TestLocalRunDisablesGenerationActions(t *testing.T) {
+	p, v, d := polishPanel()
+	v.reading.surface = &Surface{
+		Sources: map[string]Reference{"overview": {Heading: "Overview", Hash: "stale"}},
+		Nodes:   map[string]Node{"card": {ID: "card", ComponentID: "card", Sources: []string{"overview"}}},
+	}
+	v.index("# Overview\n\nAn overview.\n")
+	v.snapshot.CanUndo = true
+	if !v.run.start(func() {}) {
+		t.Fatal("local run did not start")
+	}
+	d.Generating = false
+	busy := v.busy(d)
+	if !busy {
+		t.Fatal("a local active run is not busy")
+	}
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			p.drawSources(c, v, d, v.reading.surface.Nodes["card"], busy)
+			p.drawOptions(c, v, d, busy)
+		})
+	}, 640, 600)
+	app.Frame()
+	if update, ok := app.Access("Update card"); !ok || !update.Disabled {
+		t.Fatalf("Update card access = %+v present %v, want disabled", update, ok)
+	}
+	if regenerate, ok := app.Access("Regenerate changed (1)"); !ok || !regenerate.Disabled {
+		t.Fatalf("Regenerate access = %+v present %v, want disabled", regenerate, ok)
+	}
+	if restore, ok := app.Access("Restore previous view"); !ok || !restore.Disabled {
+		t.Fatalf("Restore access = %+v present %v, want disabled", restore, ok)
+	}
+}
+
+func TestUpdateCardStartsBusyDockInTheSamePass(t *testing.T) {
+	p, v, d := polishPanel()
+	polishStatements(t, p, v,
+		`root = Col([first])`,
+		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
+	)
+	started := false
+	p.startGeneration = func(view *documentView, ids []string) {
+		started = true
+		if len(ids) != 1 || ids[0] != "first" {
+			t.Errorf("Update card started ids %v, want first", ids)
+		}
+		if !view.run.start(func() {}) {
+			t.Error("Update card could not start its idle local run")
+		}
+		view.message = "Thinking"
+	}
+	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+	app.Frame()
+	card, ok := app.Find("First card")
+	if !ok {
+		t.Fatalf("the reading view is missing: %v", app.Texts())
+	}
+	app.Move(card.X+card.W/2, card.Y+card.H/2)
+	app.Frame()
+	if err := app.Click("Update card"); err != nil {
+		t.Fatal(err)
+	}
+	if !started || !v.run.active() {
+		t.Fatalf("Update card started = %v with run phase %s", started, v.run.phase)
+	}
+	if _, ok := app.Access("Cancel generation"); !ok {
+		t.Fatalf("the same pass did not draw the busy pill: %v", app.Texts())
+	}
+	if _, ok := app.Access("Generation request"); ok {
+		t.Fatal("the same pass still drew the compose pill")
+	}
+}
+
 func TestGenerationStartHandsComposerFocusToCancel(t *testing.T) {
 	p, v, d := polishPanel()
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, v.busy(d)) }, polishSize, 480)
 	app.Frame()
 	clickField(t, app, "Generation request")
 
 	cancelled := false
-	v.cancel = func() { cancelled = true }
+	v.run.start(func() { cancelled = true })
 	v.focusCancel = true
 	v.message = "Thinking"
 	app.Frame()

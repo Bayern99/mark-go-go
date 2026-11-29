@@ -302,7 +302,7 @@ func (w *Window) refresh() {
 		w.focusSource = true
 	}
 	rootChanged := w.snapshot.ID == "" || next.Root != w.snapshot.Root
-	if next.ActiveID != "" && (w.shell.plateWindowActive || w.shell.platePending) {
+	if next.ActiveID != "" && (w.shell.plateSlotHeld || w.shell.plate.phase == plateLoading) {
 		w.shell.releasePlates()
 	}
 	w.snapshot = next
@@ -540,7 +540,7 @@ func (w *Window) presentDocument() {
 		w.shell.closeSettings()
 		w.shell.settingsReturnFocus = nil
 		w.shell.clearSceneryFade()
-		w.shell.sceneryReady = false
+		w.shell.sceneryPhase = sceneryUnset
 		w.focusSource = true
 	}
 }

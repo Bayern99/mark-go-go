@@ -268,15 +268,15 @@ func (s *Shell) welcomeStage(c *ui.Context, m Model, a Actions, plate *ui.Bitmap
 }
 
 func (s *Shell) welcomeChrome(c *ui.Context, a Actions, width float32) {
-	ui.Row(c).FillWidth().Height(portrait.Shell.WelcomeChrome).Padding(0, width*portrait.Shell.WelcomeGutterRatio, 0, 0).Gap(portrait.Form.Gap).AlignItems(ui.Center).DragWindow().Children(func() {
+	ui.Row(c).Absolute().Top(0).Left(0).Right(0).ZIndex(1).Height(portrait.Shell.WelcomeChrome).Padding(0, width*portrait.Shell.WelcomeGutterRatio, 0, 0).Gap(portrait.Form.Gap).AlignItems(ui.Center).DragWindow().Children(func() {
 		ui.Row(c).Grow(1)
 		search := welcomeIconButton(c, portrait.IconMagnifyingGlass, "Search or run a command").Bind(&s.command.trigger)
 		if search.Clicked() {
 			s.toggleCommand(c, a)
 		}
 		if width >= sidebarDocksAt {
-			if welcomeIconButton(c, portrait.IconGear, "Settings").Clicked() {
-				s.openSettings("", c.KeyboardInput())
+			if welcomeIconButton(c, portrait.IconGear, "Settings").KeepFocus().Bind(&s.welcomeSettings).Clicked() {
+				s.OpenSettings("")
 			}
 		}
 	})

@@ -12,7 +12,8 @@ ADR 0013/0014 的 Settings 只有外观与少量 Feynman 配置，Space、Appear
 
 采用 **Unified Settings Center · 设置中心**：
 
-- `⌘,` 打开 1040×720 的圆角 sheet，窗口边缘保留 32 点；左侧 224 点分类栏带 `/` 与 `⌘F` 搜索，右侧是 `Settings / Category` 面包屑、按需出现的 Reset 与 Close。内容列最大 720 点，设置按圆角卡片分组，行间使用发丝线。sheet 小于 720 点时分类栏折叠成 Select。
+- `⌘,` 与深链把主窗口切到设置视图。左侧是布景上的分类导航与搜索，右侧复用内缩 8 点、圆角 12 点的文档纸页，页首保留 `Settings / Category` 与按需 Reset。内容列最大 720 点，设置按圆角卡片分组。窗口不足 720 点时，布景上的顶部栏提供返回与分类选择，搜索放在纸页内。
+- 进入与返回在一帧内完成。返回恢复原文档的焦点和滚动位置、研究面板或抽屉的状态与宽度；从欢迎封面进入时，返回封面。文档决定对话框和命令栏仍在设置之上。命令栏打开文档时先退出设置。
 - 设置页通过 `nativeui.SettingsPage` 注册。`nativeui` 提供 General、Appearance、Editor、Shortcuts、Plugins、Diagnostics。有插件归属的 `SettingsPage` 注册为 `plugins/<plugin>/<section>`，插件列表的 Configure 打开默认分区。Feynman 的六个分区只在详情左侧显示，窄窗改为页首 Select。GenUI 只有一个分区，不显示二级列表。默认分区为 Models & Providers，面包屑可返回插件列表。`OpenSettings` 保留单一深链入口，空字符串回到上次位置。`models`、`search`、`mcp`、`packages` 和兼容别名 `tools` 仍打开对应 Feynman 分区，旧 `genui` 深链打开 GenUI 详情；插件关闭时定位到 Plugins 的对应行。
 - 搜索复用真实设置行，不维护另一套搜索结果 UI。第一次 Esc 清空查询，第二次关闭；Down 进入结果，Enter 打开第一个匹配分类。
 - 一个偏好只有一个编辑器，即设置中心。窗口 chrome 只保留工作区切换与深链，不再放 Space 或外观控件。[ADR 0021](0021-wuxing-16-spaces-and-threshold-plates.md) 的十六境画廊与 System / Light / Dark 唯一归属 `Settings / Appearance`，命令栏保留 `Space: …`、`Appearance: …` 与 `Toggle Dark Mode`。工作区菜单不再包含 Space/Appearance 子菜单，侧栏不再包含 Plugins 菜单，macOS View 以 `Appearance…` 深链替代两个子菜单。

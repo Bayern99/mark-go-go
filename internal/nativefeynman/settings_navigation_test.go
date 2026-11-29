@@ -62,7 +62,7 @@ func TestSettingsShortcutReopensFeynmanDetailInOneFrame(t *testing.T) {
 	app.Advance(time.Second)
 	app.Key(0, ui.KeyEscape)
 	app.Advance(time.Second)
-	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); ok {
+	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); ok {
 		t.Fatal("Escape did not close Settings")
 	}
 
@@ -264,7 +264,7 @@ func TestFeynmanSettingsCommandsOpenTheirDestination(t *testing.T) {
 			app.Frame()
 			app.Key(0, ui.KeyEnter)
 			app.Frame()
-			if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); ok {
+			if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); ok {
 				t.Fatal("the disabled plugin still has a command")
 			}
 		})

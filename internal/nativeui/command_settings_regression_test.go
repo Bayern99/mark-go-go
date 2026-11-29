@@ -135,7 +135,7 @@ func TestCommandBarSettingsKeywordOpensSettings(t *testing.T) {
 	app.Type("keyboard")
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); !ok {
+	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); !ok {
 		t.Fatal("keyboard synonym did not open Settings")
 	}
 }
@@ -162,7 +162,7 @@ func TestSettingsUnmatchedCategoriesStayReadableAndClickable(t *testing.T) {
 	var shell nativeui.Shell
 	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
-	shell.OpenSettings("general")
+	shell.OpenSettings("editor")
 	app.Frame()
 	before := darkestCategoryPixel(t, app, "General")
 	app.Key(0, ui.KeySlash)
@@ -189,15 +189,15 @@ func TestPreferenceFailureAlertRemainsVisibleInsideSettings(t *testing.T) {
 	app.Frame()
 	shell.OpenSettings("diagnostics")
 	app.Frame()
-	dialog := mustAccess(t, app, ui.RoleDialog, "Settings").Bounds
+	paper := mustAccess(t, app, ui.RoleMain, "Settings").Bounds
 	found := false
 	for _, info := range app.AccessAll() {
-		if info.Role == ui.RoleAlert && info.Name == model.Message && info.Bounds.X >= dialog.X && info.Bounds.Y >= dialog.Y && info.Bounds.X+info.Bounds.W <= dialog.X+dialog.W && info.Bounds.Y+info.Bounds.H <= dialog.Y+dialog.H {
+		if info.Role == ui.RoleAlert && info.Name == model.Message && info.Bounds.X >= paper.X && info.Bounds.Y >= paper.Y && info.Bounds.X+info.Bounds.W <= paper.X+paper.W && info.Bounds.Y+info.Bounds.H <= paper.Y+paper.H {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatal("preference failure is only behind the Settings sheet")
+		t.Fatal("preference failure is missing from the Settings paper")
 	}
 }
 
@@ -382,5 +382,28 @@ func TestSettingsSearchRapidTypeAndEnterOpensDisplayedMatch(t *testing.T) {
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleHeading, "Search & Papers"); !ok {
 		t.Fatalf("rapid Enter did not open matched Search & Papers page; visible texts: %v", app.Texts())
+	}
+}
+
+func TestCommandBarCanLeaveSettingsToOpenADocument(t *testing.T) {
+	model := libraryModel()
+	var shell nativeui.Shell
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, nativeui.Actions{
+			Activate: func(id string) { model.Workspace.ActiveID = id },
+		}, nativeui.Slots{})
+	}, 1280, 820)
+	shell.OpenSettings("general")
+	app.Frame()
+	app.Key(ui.Cmd, ui.KeyK)
+	mustAccess(t, app, ui.RoleDialog, "Command Bar")
+	app.Key(0, ui.KeyEscape)
+	mustAccess(t, app, ui.RoleMain, "Settings")
+	app.Key(ui.Cmd, ui.KeyK)
+	app.Type("Two.md")
+	app.Key(0, ui.KeyEnter)
+	mustAccess(t, app, ui.RoleMain, "Document")
+	if model.Workspace.ActiveID != "b" {
+		t.Fatalf("opened document %q, want b", model.Workspace.ActiveID)
 	}
 }

@@ -43,6 +43,11 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 		if shell.sceneryFading || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "JiaWood" {
 			t.Fatalf("settings gallery Enter faded: fading %v opacity %v space %s", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryShown.Name)
 		}
+		first := sceneryRGB(app, 24, 700)
+		app.Advance(100 * time.Millisecond)
+		if got := sceneryRGB(app, 24, 700); got != first || !pixelWithin(first, mustSpace(t, "JiaWood")) {
+			t.Fatalf("keyboard scenery pixel changed after the first frame: %v -> %v", first, got)
+		}
 	})
 	t.Run("command enter", func(t *testing.T) {
 		shell, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
@@ -95,15 +100,47 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 	})
 }
 
-func TestSettingsCardPointerCrossfades(t *testing.T) {
+func TestSettingsGalleryPointerCrossfadesTheVisibleScenery(t *testing.T) {
 	shell, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
-	shell.OpenSettings("appearance")
-	app.Frame()
+	openAppearanceSettings(t, shell, app)
+	const x, y = 24, 700
+	first := sceneryRGB(app, x, y)
 	if err := app.Click("Space: Jia Wood"); err != nil {
 		t.Fatal(err)
 	}
-	if !shell.sceneryFading || shell.sceneryOpacity != 1 || shell.sceneryShown.Name != "JiaWood" {
-		t.Fatalf("settings card = fading %v opacity %v space %s", shell.sceneryFading, shell.sceneryOpacity, shell.sceneryShown.Name)
+	if got := sceneryRGB(app, x, y); got != first {
+		t.Fatalf("opening scenery pixel %v, want outgoing pixel %v", got, first)
+	}
+	app.Advance(65 * time.Millisecond)
+	mid := sceneryRGB(app, x, y)
+	app.Advance(portrait.Motion.Scenery)
+	last := sceneryRGB(app, x, y)
+	if mid == first || mid == last || !pixelWithin(last, mustSpace(t, "JiaWood")) {
+		t.Fatalf("Settings scenery start, middle, settled = %v, %v, %v", first, mid, last)
+	}
+}
+
+func TestSettingsReturnsToThePhotographicWelcome(t *testing.T) {
+	store := plateStore(t, map[string][3]uint8{"five_elements_light": {20, 40, 180}})
+	_, _, app := newWelcomeApp(t, store, "welcome-settings", "FiveElements")
+	const cover = "Five Elements welcome plate"
+	before := sceneryRGB(app, 1200, 700)
+	if _, ok := app.AccessByRole(ui.RoleImage, cover); !ok {
+		t.Fatal("missing the welcome cover before opening Settings")
+	}
+	clickSettings := app.Click("Settings")
+	if clickSettings != nil {
+		t.Fatal(clickSettings)
+	}
+	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); !ok {
+		t.Fatal("the welcome gear did not open the settings paper")
+	}
+	if _, ok := app.AccessByRole(ui.RoleImage, cover); ok {
+		t.Fatal("the welcome cover stayed in Settings")
+	}
+	app.Key(0, ui.KeyEscape)
+	if _, ok := app.AccessByRole(ui.RoleImage, cover); !ok || sceneryRGB(app, 1200, 700) != before {
+		t.Fatal("the first frame after leaving Settings did not restore the welcome cover")
 	}
 }
 

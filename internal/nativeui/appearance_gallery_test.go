@@ -9,20 +9,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestAppearanceGalleryFiveColumnsAtDefaultSheet(t *testing.T) {
-	net := portrait.SpaceGalleryNet()
-	if net < 620 || net > 624 {
-		t.Fatalf("default gallery net width %v, want about 622", net)
+func TestAppearanceGalleryFitsTheDefaultWindow(t *testing.T) {
+	app := openAppearance(t, 1280, 820)
+	content, ok := app.Access("Settings content")
+	if !ok {
+		t.Fatal("missing Settings content")
 	}
-	if got := portrait.SpaceGalleryColumns(net); got != 5 {
-		t.Fatalf("SpaceGalleryColumns(%v) = %d, want 5", net, got)
-	}
-	need := 5*portrait.Settings.SpaceCardMin + 4*portrait.Settings.SpaceGap
-	if need > net {
-		t.Fatalf("five cards need %v, net width is %v", need, net)
-	}
-
-	app := openAppearance(t, int(portrait.Settings.Width+2*portrait.Settings.Margin), int(portrait.Settings.Height+2*portrait.Settings.Margin))
+	viewport := content.Bounds
 	if len(portrait.Spaces) != 16 {
 		t.Fatalf("Spaces = %d, want 16", len(portrait.Spaces))
 	}
@@ -52,12 +45,59 @@ func TestAppearanceGalleryFiveColumnsAtDefaultSheet(t *testing.T) {
 		t.Fatalf("row order yang %v yin %v cycle %v", first.Y, yinTop.Y, cycleTop.Y)
 	}
 	for _, space := range portrait.Spaces {
+		box := spaceCardBounds(t, app, space)
+		if box.Y < viewport.Y || box.Y+box.H > viewport.Y+viewport.H {
+			t.Fatalf("%s (%v) requires scrolling in %v", space.Label, box, viewport)
+		}
 		assertNameInsideCard(t, app, space)
 	}
 }
 
-func TestAppearanceGalleryWrapsAndSelectsWhenTheSheetIsNarrow(t *testing.T) {
-	for _, width := range []int{784, int(portrait.Settings.Collapse)} {
+func TestAppearanceGalleryMovesFocusByRowAndColumn(t *testing.T) {
+	var shell nativeui.Shell
+	model := libraryModel()
+	model.Spaces = map[string]string{model.Workspace.Root: "FiveElements"}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, nativeui.Actions{SetSpace: func(name string) { model.Spaces[model.Workspace.Root] = name }}, nativeui.Slots{})
+	}, 1280, 820)
+	shell.OpenSettings("appearance")
+	app.Frame()
+	label := func(i int) string { return "Space: " + portrait.Spaces[i].Label }
+	focused := func(i int) bool {
+		info, ok := app.AccessByRole(ui.RoleButton, label(i))
+		return ok && info.Focused
+	}
+	for i := 0; i < 24 && !focused(0); i++ {
+		app.Key(0, ui.KeyTab)
+	}
+	if !focused(0) {
+		t.Fatal("Tab did not reach Five Elements")
+	}
+	for _, step := range []struct {
+		key   ui.Key
+		index int
+	}{{ui.KeyDown, 1}, {ui.KeyRight, 2}, {ui.KeyDown, 7}, {ui.KeyDown, 12}, {ui.KeyUp, 7}, {ui.KeyUp, 2}, {ui.KeyUp, 0}, {ui.KeyDown, 2}} {
+		app.Key(0, step.key)
+		if !focused(step.index) {
+			t.Fatalf("key %v did not focus %s", step.key, label(step.index))
+		}
+	}
+	if got := model.Spaces[model.Workspace.Root]; got != "FiveElements" {
+		t.Fatalf("moving focus changed Space to %s", got)
+	}
+	app.Key(0, ui.KeySpace)
+	if got := model.Spaces[model.Workspace.Root]; got != "BingFire" {
+		t.Fatalf("Space selected %q, want BingFire", got)
+	}
+	app.Key(0, ui.KeyDown)
+	app.Key(0, ui.KeyEnter)
+	if got := model.Spaces[model.Workspace.Root]; got != "DingFire" {
+		t.Fatalf("Enter selected %q, want DingFire", got)
+	}
+}
+
+func TestAppearanceGalleryWrapsAndSelectsInNarrowWindows(t *testing.T) {
+	for _, width := range []int{784, 600} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			model := libraryModel()
 			model.Spaces = map[string]string{}

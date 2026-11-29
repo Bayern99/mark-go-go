@@ -7,17 +7,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Skeleton describes a loading placeholder's base fill and moving glint.
-// Apply can paint any element; View provides an accessible progress placeholder.
 type Skeleton struct {
 	Period      time.Duration
 	Base, Glint ui.Color
 }
 
-// Shimmer is the original GenUI name for Skeleton.
 type Shimmer = Skeleton
 
-// DefaultSkeleton is the shared loading-placeholder appearance.
 var DefaultSkeleton Skeleton
 
 func skeletonFor(p Palette, dark bool) Skeleton {
@@ -49,7 +45,6 @@ func premultipliedMix(a, b ui.Color, t float32) ui.Color {
 	return ui.Color{R: ch(a.R, b.R), G: ch(a.G, b.G), B: ch(a.B, b.B), A: uint8(alpha*255 + 0.5)}
 }
 
-// Gradient returns the glint at progress through one skeleton period.
 func (s Skeleton) Gradient(progress float32) ui.LinearGradient {
 	pos := shimmerStartPosition + (shimmerEndPosition-shimmerStartPosition)*progress
 	left := -(shimmerTile - 1) * pos
@@ -80,8 +75,6 @@ func (s Skeleton) Gradient(progress float32) ui.LinearGradient {
 	return ui.LinearGradient{Angle: 90, Stops: stops}
 }
 
-// Apply paints a skeleton onto e. Reduced-motion preferences hold the base
-// fill still and schedule no animation frames.
 func (s Skeleton) Apply(c *ui.Context, e ui.Element) ui.Element {
 	if !Loops(c) {
 		return e.Background(s.Base)
@@ -89,7 +82,6 @@ func (s Skeleton) Apply(c *ui.Context, e ui.Element) ui.Element {
 	return e.LinearGradient(s.Gradient(e.Loop(skeletonLoopKey{}, s.Period, ui.Linear)))
 }
 
-// View builds an accessible loading placeholder with the standard radius.
 func (s Skeleton) View(c *ui.Context, label string) ui.Element {
 	e := ui.Box(c.Key("skeleton:" + label)).Height(Sizes.Regular).Radius(Radii.M).
 		Role(ui.RoleProgress).Label(label)

@@ -7,9 +7,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestLookSurfacesMeetWCAGAA verifies that the actual button Look surfaces
-// (rest, hover, press) in controls.go/button.go meet WCAG AA contrast against
-// their ink colors when composited over Paper.
 func TestLookSurfacesMeetWCAGAA(t *testing.T) {
 	t.Cleanup(func() { Use(DefaultSpace, false) })
 	for _, space := range Spaces {

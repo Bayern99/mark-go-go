@@ -123,8 +123,6 @@ func Disclosure(c *ui.Context, title string, open *bool, spec DisclosureSpec, bu
 			Label(c, title).Grow(1).MaxLines(1).Ellipsis("…")
 			if spec.Status != "" {
 				if spec.Tone != (Tone{}) {
-					// A tool or step's outcome reads as a status badge, not as
-					// a green word beside the title.
 					Badge(c, spec.Status, spec.Tone)
 				} else {
 					Type.Meta.Apply(ui.Text(c, spec.Status)).TextColor(Colors.Ink3).MaxLines(1)
@@ -193,9 +191,7 @@ type ListRowSpec struct {
 	Selected      bool
 	Glass         bool
 	Group, Label  string
-	// IconColumn keeps the text of every row in a list at one x, whether the
-	// row shows an icon or not, as a check mark beside the current one does.
-	IconColumn bool
+	IconColumn    bool
 }
 
 func ListRow(c *ui.Context, spec ListRowSpec) ui.Element {

@@ -12,8 +12,6 @@ var (
 	FrameInnerRadius = Radii.M
 )
 
-// Card presents content on an opaque sheet with a hairline edge. It is safe
-// on Paper, Chrome, and Glass surfaces.
 func Card(c *ui.Context, content ...func()) ui.Element {
 	e := ui.Column(c).Radius(FrameInnerRadius)
 	Materials.Sheet.Apply(e)

@@ -154,7 +154,6 @@ func TestPromptPreselectsStemAndValidates(t *testing.T) {
 	if !node.Focused {
 		t.Fatal("the rename field does not take the keyboard focus")
 	}
-	// The stem is preselected, so typing replaces "Draft" and leaves ".md".
 	app.Type("Notes")
 	app.Frame()
 	if value != "Notes.md" {

@@ -37,8 +37,6 @@ func DialogShell(c *ui.Context, key string, open *bool, spec DialogSpec, build f
 	}
 	return ui.DialogBase(c.Key(key), open, func(back, panel ui.Element) {
 		if spec.Nested {
-			// A dialog above another modal needs separation, not a second
-			// full-strength backdrop blur and scrim.
 			back.Background(Colors.Scrim)
 		} else if spec.Glass {
 			Materials.Backdrop.Apply(back)

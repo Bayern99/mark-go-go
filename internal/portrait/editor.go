@@ -2,8 +2,6 @@ package portrait
 
 import "math"
 
-// EditorTokens are reading and source typography metrics, independent from
-// the fixed interface type scale.
 type EditorTokens struct {
 	Body, Code                           TypeStyle
 	Column, GutterLeft, GutterRight      float32

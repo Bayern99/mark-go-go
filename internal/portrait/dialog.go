@@ -2,8 +2,6 @@ package portrait
 
 import "github.com/egoist/mygo/ui"
 
-// ConfirmSpec describes a destructive confirmation dialog. Tone defaults to
-// Danger. Return identifies the control that receives focus after any close.
 type ConfirmSpec struct {
 	Title, Body               string
 	ConfirmLabel, CancelLabel string
@@ -13,9 +11,6 @@ type ConfirmSpec struct {
 	Keyboard                  bool
 }
 
-// Confirm shows a modal confirmation while open is true. Cancel, Escape, and
-// a backdrop click dismiss without confirming; confirming closes first and
-// then calls OnConfirm. Every close path returns focus to spec.Return.
 func Confirm(c *ui.Context, open *bool, spec ConfirmSpec) ui.Element {
 	if spec.ConfirmLabel == "" {
 		spec.ConfirmLabel = "Confirm"
@@ -75,8 +70,6 @@ func Confirm(c *ui.Context, open *bool, spec ConfirmSpec) ui.Element {
 	return panel
 }
 
-// confirmLook gives Confirm the same button organ as Decision, Prompt and
-// Move: a destructive tone fills with Danger, every other tone with Accent.
 func confirmLook(tone Tone) Look {
 	if tone == Tones.Danger {
 		return Danger

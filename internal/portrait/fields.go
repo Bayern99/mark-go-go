@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Field keeps a text field's decorated frame and input together.
 type Field struct {
 	frame func() ui.Element
 	input func() ui.Element
@@ -121,9 +120,7 @@ type AreaSpec struct {
 	MinHeight          float32
 	Mono, Invalid      bool
 	Disabled           bool
-	// Bare omits the frame's border, background and shadow so a composite
-	// container owns the edge instead of drawing a second one.
-	Bare bool
+	Bare               bool
 }
 
 func TextArea(c *ui.Context, value *string, spec AreaSpec) ui.Element {
@@ -190,7 +187,6 @@ func Select(c *ui.Context, selected *string, options []Option, spec SelectSpec) 
 			}
 		}
 		if !chosen && spec.Placeholder != "" {
-			// An empty select shows what it wants rather than a blank track.
 			title = spec.Placeholder
 		}
 		trigger = Menu(c.Key("menu"), open, func(menu *MenuBuilder) {

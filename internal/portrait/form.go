@@ -1,7 +1,5 @@
 package portrait
 
-// FormTokens defines the shared metrics for fields, menus, popovers and
-// dialogs. Control heights continue to come from the closed Sizes ladder.
 type FormTokens struct {
 	Field, FieldCompact                   float32
 	Radius, PadX, Gap                     float32

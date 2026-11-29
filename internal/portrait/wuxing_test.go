@@ -311,8 +311,6 @@ func TestUseSwapsTokensAndReturns(t *testing.T) {
 	}
 }
 
-// TestCalloutTonesStayDistinct checks that Note and Important, the pair the
-// reviews found alike, are colors a reader can tell apart in every Space.
 func TestCalloutTonesStayDistinct(t *testing.T) {
 	distance := func(a, b ui.Color) int {
 		diff := func(x, y uint8) int {

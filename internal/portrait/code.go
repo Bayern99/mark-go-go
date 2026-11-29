@@ -5,16 +5,11 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// CodeTheme is the shared syntax and editor-chrome palette for documents and
-// chat. Keeping it here prevents the two Markdown renderers from drifting to
-// different accent, diagnostic and diff colors.
 func CodeTheme(t *ui.Theme) *editor.Theme {
 	return codeThemeFor(Colors, IsDark(), t.Selection)
 }
 
 func codeThemeFor(colors Palette, dark bool, selection ui.Color) *editor.Theme {
-	// A dark field needs a stronger tint for the same visible difference, so
-	// the current find match stands apart from the other matches.
 	match, currentMatch := float32(0.18), float32(0.45)
 	if dark {
 		match, currentMatch = 0.22, 0.62

@@ -76,14 +76,10 @@ func RowHover(row ui.Element, on bool) {
 	}
 }
 
-// Reveal eases e in while on, as a row's secondary action shows on hover or
-// focus; ReduceMotion shows it at once.
 func Reveal(e ui.Element, on bool) ui.Element {
 	return e.Opacity(e.AnimateTo(revealKey{}, flag(on), ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()}))
 }
 
-// RevealFor keeps secondary actions visible where hover is unavailable and
-// otherwise gives them the same eased reveal as Reveal.
 func RevealFor(c *ui.Context, e ui.Element, on bool) ui.Element {
 	visible := on || !c.Preferences().Hover()
 	duration := Motion.Hover
@@ -118,8 +114,6 @@ func (s *Segments) Segment(c *ui.Context, title, label string, selected bool) ui
 	return s.SegmentKey(c, label, title, label, selected)
 }
 
-// SegmentKey adds a tab whose identity is independent of its visible title
-// and accessible label.
 func (s *Segments) SegmentKey(c *ui.Context, key, title, label string, selected bool) ui.Element {
 	b := ui.ButtonBase(c.Key(key)).Label(label).Role(ui.RoleTab).AccessSelected(selected).Height(Sizes.Regular-4).Padding(0, 10).Radius(Radii.Segment).AlignItems(ui.Center).Justify(ui.Center).MinWidth(0)
 	RowHover(b, b.Hovered() && !selected)
@@ -141,14 +135,10 @@ func (s *Segments) Capsule(c *ui.Context, owner ui.Element, selected bool) {
 	capsule(c, owner, selected, s.group, Radii.Segment, Materials.PaperCapsule)
 }
 
-// RowCapsule marks the selected row of a list with a raised sheet that
-// slides between rows of the same group.
 func RowCapsule(c *ui.Context, owner ui.Element, selected bool, group string) {
 	capsule(c, owner, selected, group, Radii.M, Materials.PaperCapsule)
 }
 
-// RowWash marks a selected row that echoes a selection made elsewhere, as a
-// file whose document already has the raised capsule among the open ones.
 func RowWash(c *ui.Context, owner ui.Element, selected bool, group string) {
 	capsule(c, owner, selected, group, Radii.M, flat(Materials.GlassHover))
 }

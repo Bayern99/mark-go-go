@@ -52,21 +52,17 @@ func TestConfirmDoesNotStealFocusLaterWhenTriggerDisappeared(t *testing.T) {
 	if !open {
 		t.Fatal("confirm dialog did not open")
 	}
-	// Trigger disappears while dialog is open.
 	showTrigger = false
 	app.Frame()
-	// Dismiss via Escape.
 	app.Key(0, ui.KeyEscape)
 	app.Frame()
 	if open {
 		t.Fatal("confirm dialog did not close on Escape")
 	}
-	// Move focus to another control.
 	if err := app.Click("Keep"); err != nil {
 		t.Fatal(err)
 	}
 	app.Frame()
-	// Trigger reappears later: must NOT steal focus from Keep.
 	showTrigger = true
 	app.Frame()
 	keep, ok := app.AccessByRole(ui.RoleButton, "Keep")
@@ -101,7 +97,6 @@ func TestConfirmDoesNotStealFocusLaterWhenTriggerWasDisabled(t *testing.T) {
 	if !open {
 		t.Fatal("confirm dialog did not open")
 	}
-	// Trigger stays bound but disabled while dialog closes.
 	disableTrigger = true
 	app.Frame()
 	app.Key(0, ui.KeyEscape)
@@ -109,12 +104,10 @@ func TestConfirmDoesNotStealFocusLaterWhenTriggerWasDisabled(t *testing.T) {
 	if open {
 		t.Fatal("confirm dialog did not close on Escape")
 	}
-	// Focus another control.
 	if err := app.Click("Keep"); err != nil {
 		t.Fatal(err)
 	}
 	app.Frame()
-	// Re-enabling trigger later must NOT steal focus from Keep.
 	disableTrigger = false
 	app.Frame()
 	keep, ok := app.AccessByRole(ui.RoleButton, "Keep")

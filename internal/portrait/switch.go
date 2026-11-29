@@ -10,8 +10,6 @@ const (
 
 type switchThumbKey struct{}
 
-// Switch creates a Portrait switch editing on. Its thumb follows the switch
-// with Motion.Switch, except that ReduceMotion puts it directly at its end.
 func Switch(c *ui.Context, on *bool) ui.Element {
 	control := ui.SwitchBase(c, on).Size(switchWidth, switchHeight).Radius(Radii.Pill).
 		FocusRing(false).Cursor(ui.CursorPointer)

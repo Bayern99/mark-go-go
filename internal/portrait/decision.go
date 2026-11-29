@@ -6,15 +6,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// DecisionDocument is one edited document in a close preflight.
 type DecisionDocument struct {
 	ID, Name string
 	Untitled bool
 }
 
-// DecisionSpec describes the non-native Save / Don't Save / Cancel choice.
-// For multiple documents, Selected contains one save checkbox per document;
-// unchecked documents are discarded by Save Selected.
 type DecisionSpec struct {
 	Title, Body                          string
 	Documents                            []DecisionDocument
@@ -25,8 +21,6 @@ type DecisionSpec struct {
 	HideDiscard, Keyboard                bool
 }
 
-// Decision presents an application-drawn modal decision without writing or
-// discarding anything itself. All disk behavior belongs to the callbacks.
 func Decision(c *ui.Context, open *bool, spec DecisionSpec) ui.Element {
 	if spec.SaveLabel == "" {
 		spec.SaveLabel = "Save"
@@ -75,8 +69,6 @@ func Decision(c *ui.Context, open *bool, spec DecisionSpec) ui.Element {
 				Type.Small.Apply(ui.Text(c, spec.Body)).TextColor(Colors.Ink2).MinWidth(0).Wrap().AccessHidden(true)
 			}
 			if len(spec.Documents) > 1 && spec.Selected != nil {
-				// A long list scrolls so the action row below always stays on
-				// screen, whatever the window's height.
 				RaisedCard(c).FillWidth().Children(func() {
 					ui.Scroll(c).MaxHeight(Form.ListMax).FillWidth().Role(ui.RoleGroup).Label("Documents to save").Children(func() {
 						ui.Column(c).FillWidth().Children(func() {
@@ -159,7 +151,6 @@ func Decision(c *ui.Context, open *bool, spec DecisionSpec) ui.Element {
 	return panel
 }
 
-// PromptSpec describes an application-drawn single-field prompt.
 type PromptSpec struct {
 	Title, Label, Placeholder string
 	Value                     *string
@@ -171,8 +162,6 @@ type PromptSpec struct {
 	Keyboard                  bool
 }
 
-// Prompt shows a field with inline validation. SelectTo is a rune offset used
-// to preselect a filename stem while leaving its extension untouched.
 func Prompt(c *ui.Context, open *bool, spec PromptSpec) ui.Element {
 	if spec.SubmitLabel == "" {
 		spec.SubmitLabel = "OK"
@@ -223,8 +212,6 @@ func Prompt(c *ui.Context, open *bool, spec PromptSpec) ui.Element {
 				*touched = false
 				*submitAttempted = false
 			} else if *spec.Value != *lastValue {
-				// Values supplied by the caller are already committed edits, not
-				// keystrokes whose incomplete extension should stay quiet.
 				*touched = true
 			}
 			*lastValue = *spec.Value

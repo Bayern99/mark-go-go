@@ -1,5 +1,3 @@
-// Package portraitgallery builds the Portrait component state matrix for
-// structural tests, relational pixel tests, and local visual review.
 package portraitgallery
 
 import (
@@ -13,10 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Component identifies a registered gallery component.
 type Component string
 
-// State identifies one column in a component sheet.
 type State string
 
 const (
@@ -31,10 +27,8 @@ const (
 	LongCJK      State = "long-cjk"
 )
 
-// States is the fixed column order used by sheets and PNG exports.
 var States = []State{Rest, Hover, Pressed, FocusVisible, Disabled, Loading, Selected, Invalid, LongCJK}
 
-// Preference selects the system preferences used to render a cell.
 type Preference string
 
 const (
@@ -43,10 +37,8 @@ const (
 	ReduceTransparency Preference = "reduce-transparency"
 )
 
-// Preferences is the preference axis of the gallery matrix.
 var Preferences = []Preference{Default, HighContrast, ReduceTransparency}
 
-// Surface identifies the material behind a component.
 type Surface string
 
 const (
@@ -55,22 +47,17 @@ const (
 	Glass  Surface = "glass"
 )
 
-// Surfaces is the surface axis of the gallery matrix.
 var Surfaces = []Surface{Paper, Chrome, Glass}
 
-// Cell is one component/state/preference/surface combination.
 type Cell struct {
 	Component  Component
 	State      State
 	Preference Preference
 	Surface    Surface
 
-	// drive is set only by the headless renderer. Live previews must not
-	// steal focus from the person inspecting the other cells.
 	drive bool
 }
 
-// Definition registers a component and its structural contract.
 type Definition struct {
 	Name             Component
 	Role             ui.Role
@@ -97,7 +84,6 @@ func register(d Definition) {
 	registry.byName[d.Name] = d
 }
 
-// Components returns the registered components in registration order.
 func Components() []Definition {
 	out := make([]Definition, 0, len(registry.order))
 	for _, name := range registry.order {
@@ -107,7 +93,6 @@ func Components() []Definition {
 	return out
 }
 
-// Lookup returns a component definition without exposing registry storage.
 func Lookup(name Component) (Definition, bool) {
 	d, ok := registry.byName[name]
 	d.AllowedSurfaces = slices.Clone(d.AllowedSurfaces)
@@ -127,8 +112,6 @@ func normalize(cell Cell) Cell {
 	return cell
 }
 
-// ValidateSurface checks a component's surface constraint. A nil or empty
-// AllowedSurfaces list permits every surface.
 func (d Definition) ValidateSurface(surface Surface) error {
 	if !slices.Contains(Surfaces, surface) {
 		return fmt.Errorf("portraitgallery: unknown surface %q", surface)
@@ -139,7 +122,6 @@ func (d Definition) ValidateSurface(surface Surface) error {
 	return nil
 }
 
-// Validate checks all cell axes, including the component's surface contract.
 func Validate(cell Cell) error {
 	cell = normalize(cell)
 	d, ok := Lookup(cell.Component)
@@ -155,8 +137,6 @@ func Validate(cell Cell) error {
 	return d.ValidateSurface(cell.Surface)
 }
 
-// Build constructs the production control for cell. Invalid cells are
-// programming errors and panic before any content is built.
 func Build(c *ui.Context, cell Cell) ui.Element {
 	cell = normalize(cell)
 	if err := Validate(cell); err != nil {
@@ -232,8 +212,6 @@ func cellView(c *ui.Context, cell Cell) ui.Element {
 	return root
 }
 
-// Sheet builds a live, inspectable row of every state for one component.
-// Pointer and keyboard input operate on the real controls in the preview.
 func Sheet(c *ui.Context, component Component, preference Preference, surface Surface) ui.Element {
 	cell := normalize(Cell{Component: component, Preference: preference, Surface: surface})
 	if err := Validate(cell); err != nil {
@@ -312,7 +290,6 @@ func (s *cellSession) render(cell Cell, needImage bool) (cellRender, error) {
 		tt.Advance(300 * time.Millisecond)
 		s.pressed, s.px, s.py = true, cx, cy
 	case FocusVisible:
-		// Build keeps focus on this cell; Tab makes that focus visible.
 		tt.Key(0, ui.KeyTab)
 		tt.Frame()
 	case Loading:
@@ -360,9 +337,6 @@ func renderSheetWith(session *cellSession, component Component, preference Prefe
 	return sheet, nil
 }
 
-// RenderSheet renders one component across all states for a preference and
-// surface. Each state is driven independently so hover, press, focus, and
-// tooltips can all appear in the same returned image.
 func RenderSheet(component Component, preference Preference, surface Surface) (*image.RGBA, error) {
 	return renderSheetWith(nil, component, preference, surface, true, nil)
 }

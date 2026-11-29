@@ -599,6 +599,14 @@ func TestARejectedModelChoiceDoesNotSaveTheRequestedModel(t *testing.T) {
 	}
 }
 
+func TestSearchFindsAgentCommandByBackendRuns(t *testing.T) {
+	p, _ := settingsPanel(t, workspace.DefaultSettings())
+	app := pageTester(p, "backend runs")
+	if !app.HasText("Agent command") {
+		t.Fatalf("backend runs did not keep the Agent command row: %q", app.Texts())
+	}
+}
+
 func TestSearchOpensAdvancedWithoutPlayingTheExpandMotion(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
 	page := p.settingsPage()

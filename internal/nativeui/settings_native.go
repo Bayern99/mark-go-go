@@ -57,15 +57,15 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 	pages := []SettingsPage{
 		{
 			ID: "general", Label: "General", Icon: portrait.IconSlidersHorizontal, Order: 10,
-			Keywords: []string{"sidebar navigation files outline documents default preview markdown"},
+			Keywords: []string{"sidebar navigation files outline documents default preview markdown", "Keep the workspace navigation visible.", "Choose Files or Outline for a new window."},
 			Dirty:    dirtyKeys(generalKeys...), Reset: func() {
 				resetPreferences(a, generalKeys...)
 				s.hideSidebar, s.outline = false, false
 			},
 			Draw: func(c *ui.Context, q SettingsQuery) {
-				if !q.Active() || q.Matches("Show sidebar", "", "sidebar navigation workspace visible keep") || q.Matches("Default navigation view", "", "files outline navigation choose new window") {
+				if !q.Active() || q.Matches("Show sidebar", "Keep the workspace navigation visible.", "sidebar navigation") || q.Matches("Default navigation view", "Choose Files or Outline for a new window.", "files outline navigation") {
 					portrait.SettingsCardGroup(c, "Sidebar", func(rows *portrait.Rows) {
-						if q.Match("Show sidebar", "", "sidebar navigation workspace visible keep") {
+						if q.Match("Show sidebar", "Keep the workspace navigation visible.", "sidebar navigation") {
 							rows.Row(portrait.RowSpec{Title: "Show sidebar"}, func() {
 								visible := preference(m, sidebarHiddenPreference, "") != "on"
 								if portrait.Switch(c.Key("settings-show-sidebar"), &visible).Label("Show sidebar").Changed() {
@@ -78,7 +78,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 								}
 							})
 						}
-						if q.Match("Default navigation view", "", "files outline navigation choose new window") {
+						if q.Match("Default navigation view", "Choose Files or Outline for a new window.", "files outline navigation") {
 							rows.Row(portrait.RowSpec{Title: "Default navigation view"}, func() {
 								view := preference(m, sidebarViewPreference, "files")
 								before := view
@@ -113,14 +113,14 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 		},
 		{
 			ID: "appearance", Label: "Appearance", Icon: portrait.IconPalette, Order: 20,
-			Keywords: []string{"appearance theme system light dark wu xing wuxing space spaces 五行 五行境 pigment scenery accent workspace", wuXingSpaceSearchKeywords()},
+			Keywords: []string{"appearance theme system light dark wu xing wuxing space spaces 五行 五行境 pigment scenery accent workspace", wuXingSpaceSearchKeywords(), "Choose Light, Dark, or follow macOS automatically."},
 			Dirty:    func() bool { return m.Appearance != portrait.System || m.Spaces[m.Workspace.Root] != "" },
 			Reset:    func() { resetPreferences(a, appearancePreference, spacePreference+m.Workspace.Root) },
 			Draw:     func(c *ui.Context, q SettingsQuery) { s.appearanceSettingsPage(c, m, a, q) },
 		},
 		{
 			ID: "editor", Label: "Editor", Icon: portrait.IconFileText, Order: 30,
-			Keywords: []string{"editor reading text size line width narrow default wide markdown source code size line numbers folded headings table widths reset"},
+			Keywords: []string{"editor reading text size line width narrow default wide markdown source code size line numbers folded headings table widths reset", "Reading text size in points.", "Maximum reading column width.", "Markdown source text size in points.", "Show line numbers in Markdown source."},
 			Dirty:    dirtyKeys(editorKeys...), Reset: func() { resetPreferences(a, editorKeys...) },
 			Draw: func(c *ui.Context, q SettingsQuery) { s.editorSettingsPage(c, m, a, q) },
 		},
@@ -151,17 +151,17 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 		},
 		{
 			ID: "export", Section: "Workspace", Label: "Export", Icon: portrait.IconExport, Order: 220,
-			Keywords: []string{"export pdf paper size a4 us letter print pandoc path docx pptx epub rtf latex"},
+			Keywords: []string{"export pdf paper size a4 us letter print pandoc path docx pptx epub rtf latex", "Choose the paper size used for PDF export."},
 			Dirty:    dirtyKeys(PaperSizePreference, PandocPathPreference), Reset: func() { resetPreferences(a, PaperSizePreference, PandocPathPreference) },
 			Draw: func(c *ui.Context, q SettingsQuery) {
-				pdfMatch := q.Matches("Paper size", "", "export pdf a4 us letter print choose paper size used")
+				pdfMatch := q.Matches("Paper size", "Choose the paper size used for PDF export.", "export pdf a4 us letter print")
 				pandocMatch := q.Matches("Pandoc path", "Optional absolute path to the Pandoc executable.", "export pandoc path docx pptx epub rtf latex") || q.Matches("Pandoc status", "Test the configured Pandoc installation.", "pandoc test refresh status")
 				if q.Active() && !pdfMatch && !pandocMatch {
 					return
 				}
 				if pdfMatch {
 					portrait.SettingsCardGroup(c, "PDF", func(rows *portrait.Rows) {
-						if !q.Match("Paper size", "", "export pdf a4 us letter print choose paper size used") {
+						if !q.Match("Paper size", "Choose the paper size used for PDF export.", "export pdf a4 us letter print") {
 							return
 						}
 						rows.Row(portrait.RowSpec{Title: "Paper size"}, func() {
@@ -346,9 +346,9 @@ func isSpaceCategoryQuery(query string) bool {
 
 func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q SettingsQuery) {
 	spaceKeywords := wuXingSpaceSearchKeywords()
-	if !q.Active() || q.Matches("Appearance", "", "appearance theme dark light system choose follow macos automatically") {
+	if !q.Active() || q.Matches("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
 		portrait.SettingsCardGroup(c, "Theme", func(rows *portrait.Rows) {
-			if q.Match("Appearance", "", "appearance theme dark light system choose follow macos automatically") {
+			if q.Match("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
 				rows.Row(portrait.RowSpec{Title: "Appearance"}, func() {
 					options := make([]string, len(portrait.Appearances))
 					selected := 0
@@ -487,9 +487,9 @@ func (f *galleryFocus) move(c *ui.Context, tile ui.Element, rows [][]portrait.Sp
 }
 
 func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q SettingsQuery) {
-	if !q.Active() || q.Matches("Text size", "", "editor reading text size points") || q.Matches("Line width", "", "line width narrow default wide maximum reading column") {
+	if !q.Active() || q.Matches("Text size", "Reading text size in points.", "editor reading text size") || q.Matches("Line width", "Maximum reading column width.", "line width narrow default wide") {
 		portrait.SettingsCardGroup(c, "Reading", func(rows *portrait.Rows) {
-			if q.Match("Text size", "", "editor reading text size points") {
+			if q.Match("Text size", "Reading text size in points.", "editor reading text size") {
 				rows.Row(portrait.RowSpec{Title: "Text size"}, func() {
 					value := float32(preferenceInt(m, readingSizePreference, 16))
 					before := value
@@ -499,7 +499,7 @@ func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q Settings
 					}
 				})
 			}
-			if q.Match("Line width", "", "line width narrow default wide maximum reading column") {
+			if q.Match("Line width", "Maximum reading column width.", "line width narrow default wide") {
 				rows.Row(portrait.RowSpec{Title: "Line width"}, func() {
 					width := preferenceInt(m, readingWidthPreference, 624)
 					widths := []int{560, 624, 720}
@@ -518,9 +518,9 @@ func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q Settings
 			}
 		})
 	}
-	if !q.Active() || q.Matches("Code size", "", "code size markdown source text points") || q.Matches("Line numbers", "", "line numbers source show markdown") {
+	if !q.Active() || q.Matches("Code size", "Markdown source text size in points.", "code size markdown") || q.Matches("Line numbers", "Show line numbers in Markdown source.", "line numbers source") {
 		portrait.SettingsCardGroup(c, "Markdown source", func(rows *portrait.Rows) {
-			if q.Match("Code size", "", "code size markdown source text points") {
+			if q.Match("Code size", "Markdown source text size in points.", "code size markdown") {
 				rows.Row(portrait.RowSpec{Title: "Code size"}, func() {
 					value := float32(preferenceInt(m, codeSizePreference, 13))
 					before := value
@@ -530,7 +530,7 @@ func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q Settings
 					}
 				})
 			}
-			if q.Match("Line numbers", "", "line numbers source show markdown") {
+			if q.Match("Line numbers", "Show line numbers in Markdown source.", "line numbers source") {
 				rows.Row(portrait.RowSpec{Title: "Line numbers"}, func() {
 					on := preference(m, lineNumbersPreference, "on") != "off"
 					if portrait.Switch(c.Key("settings-line-numbers"), &on).Label("Line numbers").Changed() {

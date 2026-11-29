@@ -287,6 +287,20 @@ func TestSlashPopoverStaysAboveComposerAndRemembersEscape(t *testing.T) {
 	if p.state.actionsOpen {
 		t.Fatal("continuing the dismissed slash draft reopened the popover")
 	}
+	app.Type("/x")
+	app.Frame()
+	if p.state.actionsOpen {
+		t.Fatal("a path-like slash draft reopened the popover")
+	}
+	app.Key(0, ui.KeyBackspace)
+	app.Key(0, ui.KeyBackspace)
+	app.Frame()
+	if p.state.draft != "/review" {
+		t.Fatalf("draft after editing back = %q, want /review", p.state.draft)
+	}
+	if p.state.actionsOpen || p.actionsOrigin != actionsSuppressed {
+		t.Fatalf("matching slash draft reopened or reset suppression: open %v origin %v", p.state.actionsOpen, p.actionsOrigin)
+	}
 	if err := app.Click("Browse workflows, skills and extensions"); err != nil {
 		t.Fatal(err)
 	}

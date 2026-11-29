@@ -447,7 +447,11 @@ func (p *panel) composer(c *ui.Context) {
 					if p.actionsOrigin == actionsFromSlash {
 						p.commandQuery = ""
 					}
-					p.closeActions()
+					if p.actionsOrigin == actionsSuppressed {
+						s.actionsOpen = false
+					} else {
+						p.closeActions()
+					}
 				}
 			}
 			ui.Row(c).Wrap().Gap(4).AlignItems(ui.Center).Children(func() {
@@ -480,11 +484,7 @@ func (p *panel) composer(c *ui.Context) {
 							actionsBtn.Focus()
 						}
 					} else {
-						if strings.HasPrefix(s.draft, "/") {
-							p.suppressActions()
-						} else {
-							p.closeActions()
-						}
+						p.suppressActions()
 						if escaped {
 							draftEditor.Focus()
 						}

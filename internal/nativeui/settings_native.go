@@ -310,7 +310,7 @@ func (s *Shell) settingsPluginCard(c *ui.Context, setting pluginSetting, route s
 	if route != "" {
 		portrait.ClickableCardFeedback(c, card, target)
 		if target.Clicked() {
-			s.openSettings(route, c.KeyboardInput())
+			s.OpenSettings(route)
 		}
 		focus = target
 	}
@@ -394,40 +394,87 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 				groups = filtered
 			}
 		}
-		rows.Row(spec, func() {
-			activeSpace := spaceOf(m)
-			grid := ui.Column(c).FillWidth().Gap(portrait.Settings.SpaceGap)
-			available := grid.Bounds().W
-			if available <= 0 {
-				c.Invalidate()
-			}
-			grid.Children(func() {
-				for _, group := range groups {
-					span := portrait.SpaceGallerySpan(group, available)
-					for start := 0; start < len(group); start += span {
-						end := min(start+span, len(group))
-						row := group[start:end]
-						ui.Row(c.Key("space-row-" + row[0].Name)).FillWidth().Gap(portrait.Settings.SpaceGap).Children(func() {
-							for _, space := range row {
-								var thumbnail *ui.Bitmap
-								if s.Plates != nil {
-									thumbnail, _ = s.Plates.Thumb(space, s.dark)
-								}
-								card := portrait.SpaceCardWithPlate(c, space, space.Name == activeSpace.Name, s.dark, thumbnail)
-								if card.Clicked() && a.SetSpace != nil {
-									s.noteSpaceTrigger(c, false)
-									a.SetSpace(space.Name)
-								}
-							}
-							for extra := len(row); extra < span; extra++ {
-								ui.Box(c).Grow(1).MinWidth(0).AccessHidden(true)
-							}
-						})
+		rows.Row(spec, func() { s.spaceGallery(c, m, a, groups) })
+	})
+}
+
+type galleryFocus struct {
+	column  int
+	pending string
+}
+
+func (s *Shell) spaceGallery(c *ui.Context, m Model, a Actions, groups [][]portrait.Space) {
+	active := spaceOf(m)
+	grid := ui.Column(c.Key("space gallery")).FillWidth().Gap(portrait.Settings.SpaceGap)
+	focus := ui.Local(grid, "keyboard position", func() galleryFocus { return galleryFocus{} })
+	width := grid.Bounds().W
+	if width <= 0 {
+		c.Invalidate()
+	}
+	var rows [][]portrait.Space
+	var spans []int
+	for _, group := range groups {
+		span := portrait.SpaceGallerySpan(group, width)
+		for start := 0; start < len(group); start += span {
+			rows = append(rows, group[start:min(start+span, len(group))])
+			spans = append(spans, span)
+		}
+	}
+	grid.Children(func() {
+		for y, row := range rows {
+			ui.Row(c.Key("space-row-" + row[0].Name)).FillWidth().Gap(portrait.Settings.SpaceGap).Children(func() {
+				for x, space := range row {
+					var thumbnail *ui.Bitmap
+					if s.Plates != nil {
+						thumbnail, _ = s.Plates.Thumb(space, s.dark)
 					}
+					tile := portrait.SpaceCardWithPlate(c, space, space.Name == active.Name, s.dark, thumbnail)
+					if tile.Clicked() && a.SetSpace != nil {
+						s.noteSpaceTrigger(c, false)
+						a.SetSpace(space.Name)
+					}
+					focus.move(c, tile, rows, x, y)
+				}
+				for extra := len(row); extra < spans[y]; extra++ {
+					ui.Box(c).Grow(1).MinWidth(0).AccessHidden(true)
 				}
 			})
-		})
+		}
 	})
+}
+
+func (f *galleryFocus) move(c *ui.Context, tile ui.Element, rows [][]portrait.Space, x, y int) {
+	if f.pending == rows[y][x].Name {
+		tile.Focus().ScrollIntoView()
+		f.pending = ""
+	}
+	if !tile.Focused() {
+		return
+	}
+	harmony := rows[y][x].Polarity == portrait.PolarityHarmony
+	if !harmony {
+		f.column = x
+	}
+	nextX, nextY := x, y
+	switch {
+	case tile.Shortcut(0, ui.KeyLeft):
+		nextX = max(0, x-1)
+	case tile.Shortcut(0, ui.KeyRight):
+		nextX = min(len(rows[y])-1, x+1)
+	case tile.Shortcut(0, ui.KeyUp):
+		nextY = max(0, y-1)
+	case tile.Shortcut(0, ui.KeyDown):
+		nextY = min(len(rows)-1, y+1)
+	default:
+		return
+	}
+	if nextY != y {
+		nextX = min(f.column, len(rows[nextY])-1)
+	}
+	if nextX != x || nextY != y {
+		f.pending = rows[nextY][nextX].Name
+		c.Invalidate()
+	}
 }
 
 func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q SettingsQuery) {

@@ -92,8 +92,8 @@ func TestPluginsPageTogglesGenUIAndOpensItsSettings(t *testing.T) {
 	shell.OpenSettings("plugins")
 	app.Frame()
 
-	if !app.HasText("WORKSPACE") {
-		t.Fatal("the Plugins page is not in the Workspace group")
+	if tab := mustAccess(t, app, ui.RoleTab, "Plugins"); !tab.Selected || app.HasText("WORKSPACE") {
+		t.Fatal("Plugins is not selected in the ungrouped Settings navigation")
 	}
 	if on := mustAccess(t, app, ui.RoleSwitch, "Enable GenUI"); !on.Checked {
 		t.Fatal("GenUI reads as off in Plugins while its plugin is on")

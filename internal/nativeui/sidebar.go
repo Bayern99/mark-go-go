@@ -149,7 +149,7 @@ func (s *Shell) space(c *ui.Context, m Model, a Actions) {
 		}
 		menu.Separator()
 		if menu.Item(portrait.MenuItemSpec{Label: "Settings…", Icon: portrait.IconGear, Shortcut: shortcutKeys(ui.Cmd, ",")}).Clicked() {
-			s.openSettings("", c.KeyboardInput())
+			s.OpenSettings("")
 		}
 	})
 	switcher = portrait.Tooltip(c, switcher.Label("Switch workspace").Value(name), meta).FillWidth().Height(portrait.Shell.Row).Padding(0, 8).Gap(8).Radius(portrait.Radii.M).AlignItems(ui.Center)
@@ -501,8 +501,8 @@ func (s *Shell) sidebarFooter(c *ui.Context, m Model, a Actions) {
 				})
 			}
 			ui.Row(c).Grow(1)
-			if portrait.QuietIconButton(c, portrait.IconGear, "Settings").Clicked() {
-				s.openSettings("", c.KeyboardInput())
+			if portrait.QuietIconButton(c, portrait.IconGear, "Settings").KeepFocus().Bind(&s.sidebarSettings).Clicked() {
+				s.OpenSettings("")
 			}
 			if portrait.QuietIconButton(c, portrait.IconPlus, "New document").Clicked() && a.NewDocument != nil {
 				a.NewDocument()

@@ -1,49 +1,108 @@
 package nativeui_test
 
 import (
+	"strings"
 	"testing"
-	"time"
 
+	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/egoist/mygo/ui"
 )
 
-func TestSettingsSheetMotionFollowsOpeningInput(t *testing.T) {
-	for _, tc := range []struct {
-		name         string
-		shortcut     bool
-		reduceMotion bool
-	}{
-		{name: "shortcut", shortcut: true},
-		{name: "pointer"},
-		{name: "reduced motion", reduceMotion: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+func TestSettingsReplacesTheDocumentImmediately(t *testing.T) {
+	for _, entry := range []string{"shortcut", "gear", "command", "deep link"} {
+		t.Run(entry, func(t *testing.T) {
 			var shell nativeui.Shell
 			model := libraryModel()
-			app := ui.NewTesterWith(func(c *ui.Context) {
+			app := ui.NewTester(func(c *ui.Context) {
 				shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
-			}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduceMotion}})
+			}, 1280, 820)
 			app.Frame()
-			if tc.shortcut {
-				app.ClickAt(1270, 810)
+			page := mustAccess(t, app, ui.RoleMain, "Document").Bounds
+			scenery := sceneryAt(app, 24, 700)
+			paper := sceneryAt(app, 1250, 700)
+			switch entry {
+			case "shortcut":
 				app.Key(ui.Cmd, ui.KeyComma)
-			} else if err := app.Click("Settings"); err != nil {
-				t.Fatal(err)
-			}
-			mustAccess(t, app, ui.RoleDialog, "Settings")
-			if tc.shortcut || tc.reduceMotion {
-				assertOverlaySettlesAtOnce(t, app, "open Settings")
-			} else {
-				first := app.Image().RGBAAt(1270, 810)
-				app.Advance(48 * time.Millisecond)
-				mid := app.Image().RGBAAt(1270, 810)
-				app.Advance(200 * time.Millisecond)
-				last := app.Image().RGBAAt(1270, 810)
-				if first == mid || mid == last || first == last {
-					t.Fatalf("pointer scrim at start, mid, end = %v, %v, %v; want an intermediate shade", first, mid, last)
+			case "gear":
+				if err := app.Click("Settings"); err != nil {
+					t.Fatal(err)
 				}
+			case "command":
+				app.Key(ui.Cmd, ui.KeyK)
+				app.Type("settings: general")
+				app.Key(0, ui.KeyEnter)
+			case "deep link":
+				shell.OpenSettings("general")
+				app.Frame()
+			}
+			settings := mustAccess(t, app, ui.RoleMain, "Settings").Bounds
+			if settings.Y != page.Y || settings.H != page.H || settings.X+settings.W != page.X+page.W {
+				t.Fatalf("Settings paper %v does not align with the document paper %v", settings, page)
+			}
+			if _, ok := app.AccessByRole(ui.RoleMain, "Document"); ok {
+				t.Fatal("the document is still on screen")
+			}
+			if sceneryAt(app, 24, 700) != scenery || sceneryAt(app, 1250, 700) != paper {
+				t.Fatal("opening Settings changed the window scenery or paper")
+			}
+			assertOverlaySettlesAtOnce(t, app, "open Settings")
+			if entry == "gear" {
+				if err := app.Click("Close settings"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				app.Key(0, ui.KeyEscape)
+			}
+			mustAccess(t, app, ui.RoleMain, "Document")
+			assertOverlaySettlesAtOnce(t, app, "leave Settings")
+		})
+	}
+}
+
+func TestSettingsRestoresDocumentScrollAndFocus(t *testing.T) {
+	for _, entry := range []string{"shortcut", "gear", "command", "deep link"} {
+		t.Run(entry, func(t *testing.T) {
+			var shell nativeui.Shell
+			var focus ui.Handle
+			model := libraryModel()
+			model.Workspace.Documents[0].ViewMode = "markdown"
+			source := nativeeditor.New(strings.Repeat("A long document with many lines.\n", 160))
+			source.SetMode(nativeeditor.Markdown)
+			app := ui.NewTester(func(c *ui.Context) {
+				shell.Draw(c, model, nativeui.Actions{CommandFocus: func() *ui.Handle { return &focus }}, nativeui.Slots{
+					Document: func(c *ui.Context) { source.View(c, false).Fill().Bind(&focus) },
+				})
+			}, 1280, 820)
+			app.Frame()
+			editor := mustAccess(t, app, ui.RoleTextField, "Markdown source").Bounds
+			app.ClickAt(editor.X+90, editor.Y+60)
+			app.Scroll(editor.X+90, editor.Y+60, 0, 650)
+			before := source.ScrollY()
+			if before < 100 || !app.Focused("Markdown source") {
+				t.Fatalf("document setup: scroll=%v, focused=%v", before, app.Focused("Markdown source"))
+			}
+			switch entry {
+			case "shortcut":
+				app.Key(ui.Cmd, ui.KeyComma)
+			case "gear":
+				if err := app.Click("Settings"); err != nil {
+					t.Fatal(err)
+				}
+			case "command":
+				app.Key(ui.Cmd, ui.KeyK)
+				app.Type("settings: general")
+				app.Key(0, ui.KeyEnter)
+			case "deep link":
+				shell.OpenSettings("appearance")
+				app.Frame()
+			}
+			mustAccess(t, app, ui.RoleMain, "Settings")
+			app.Key(0, ui.KeyEscape)
+			mustAccess(t, app, ui.RoleMain, "Document")
+			if after := source.ScrollY(); after != before || !app.Focused("Markdown source") {
+				t.Fatalf("returned to scroll %v and focus %v, want scroll %v and editor focus", after, app.Focused("Markdown source"), before)
 			}
 		})
 	}
@@ -87,7 +146,7 @@ func TestSettingsSearchClearCloseAndDeepLink(t *testing.T) {
 	}
 	app.Key(0, ui.KeyEscape)
 	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); ok {
+	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); ok {
 		t.Fatal("second Escape did not close Settings")
 	}
 	shell.OpenSettings("tools")
@@ -306,7 +365,7 @@ func TestClosingSettingsWhilePluginSwitchAnimates(t *testing.T) {
 	app.Advance(portrait.Motion.Enter / 4)
 	app.Image()
 	app.Advance(portrait.Motion.Enter)
-	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); ok {
+	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); ok {
 		t.Fatal("Settings did not close")
 	}
 }
@@ -328,5 +387,81 @@ func TestSettingsSelectionLiftsAboveTheRail(t *testing.T) {
 	img := app.Image()
 	if shadow, rail := img.RGBAAt(x-36, y), img.RGBAAt(x+7, y); shadow.R >= rail.R {
 		t.Fatalf("selected category casts no shadow below its edge: %v on %v", shadow, rail)
+	}
+}
+
+func TestSettingsRestoresTheResearchPanel(t *testing.T) {
+	for _, probe := range []struct {
+		name  string
+		width int
+	}{{"docked", 1440}, {"drawer", 920}} {
+		t.Run(probe.name, func(t *testing.T) {
+			var shell nativeui.Shell
+			model := libraryModel()
+			model.Feynman = true
+			app := ui.NewTester(func(c *ui.Context) {
+				shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{
+					Research: func(c *ui.Context) { ui.Text(c, "Research content") },
+				})
+			}, probe.width, 820)
+			app.Frame()
+			if probe.name == "drawer" {
+				app.Key(ui.Cmd|ui.Alt, ui.Key0)
+			} else {
+				// Drag the splitter between the document and research, leaving sidebar width intact.
+				for _, info := range app.AccessAll() {
+					if info.Role == ui.RoleSplitter && info.Bounds.X > 720 {
+						x, y := info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2
+						app.Press(x, y)
+						app.Move(x-90, y)
+						app.Release(x-90, y)
+						break
+					}
+				}
+			}
+			before := mustAccess(t, app, ui.RoleComplementary, "Feynman research").Bounds
+			if probe.name == "docked" && before.W <= portrait.Shell.ResearchWidth {
+				t.Fatalf("test failed to widen the docked panel: %v", before)
+			}
+			app.Key(ui.Cmd, ui.KeyComma)
+			mustAccess(t, app, ui.RoleMain, "Settings")
+			if _, ok := app.AccessByRole(ui.RoleComplementary, "Feynman research"); ok {
+				t.Fatal("research is still visible in Settings")
+			}
+			app.Key(0, ui.KeyEscape)
+			if after := mustAccess(t, app, ui.RoleComplementary, "Feynman research").Bounds; after != before {
+				t.Fatalf("research bounds after returning %v, want %v", after, before)
+			}
+		})
+	}
+}
+
+func TestDocumentDecisionsDismissAboveSettings(t *testing.T) {
+	for _, decision := range []struct {
+		kind, title string
+	}{{"unsaved_single", "Save changes to “One.md”?"}, {"conflict_decision", "“One.md” changed on disk"}} {
+		t.Run(decision.kind, func(t *testing.T) {
+			var shell nativeui.Shell
+			model := libraryModel()
+			scene := nativeui.SceneWindow(model.Workspace, model.Navigation, nil, "# Notes", portrait.DefaultSpace, false)
+			app := ui.NewTester(func(c *ui.Context) {
+				shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+				scene.DrawDialog(c)
+			}, 1280, 820)
+			shell.OpenSettings("general")
+			app.Frame()
+			if !scene.SceneDialog(decision.kind) {
+				t.Fatal("scene could not open the document decision")
+			}
+			app.Frame()
+			if !app.HasText(decision.title) {
+				t.Fatalf("missing decision %q; visible text: %v", decision.title, app.Texts())
+			}
+			app.Key(0, ui.KeyEscape)
+			app.Advance(portrait.Motion.Enter)
+			mustAccess(t, app, ui.RoleMain, "Settings")
+			app.Key(0, ui.KeyEscape)
+			mustAccess(t, app, ui.RoleMain, "Document")
+		})
 	}
 }

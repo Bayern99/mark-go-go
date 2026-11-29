@@ -8,7 +8,6 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 )
 
-// viewWatcher records the documents the panel watches and stops watching.
 type viewWatcher struct{ watched, unwatched []string }
 
 func (v *viewWatcher) watch(_ context.Context, id string) error {

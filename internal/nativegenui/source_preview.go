@@ -38,8 +38,6 @@ func (v *documentView) toggleSourcePreview(key, cardID string) {
 	v.previewSource = sourcePreviewState{key: key, cardID: cardID, open: true}
 }
 
-// drawSourcePreview draws only the preview explicitly opened by a source
-// click. Pointer motion and keyboard focus never own or dismiss this state.
 func (v *documentView) drawSourcePreview(c *ui.Context, targets []sourcePreviewTarget) {
 	state := &v.previewSource
 	if !state.open {
@@ -110,10 +108,7 @@ func (v *documentView) drawSourcePreview(c *ui.Context, targets []sourcePreviewT
 	}
 }
 
-// openSourceInMarkdown is deliberately separate from opening the preview:
-// only the explicit button in the pinned popover changes the document view.
 func (v *documentView) openSourceInMarkdown(section workspace.Section) {
-	// The panel supplies the window-backed action through this field in draw.
 	if v.openSource != nil {
 		v.openSource(section)
 	}

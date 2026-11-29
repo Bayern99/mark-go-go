@@ -7,9 +7,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestGenUISettingsSaveErrorSurvivesSettingsSearch covers a save from inside
-// Settings search: the page draws only the rows the query matched, and the
-// error the save saved has to show above them.
 func TestGenUISettingsSaveErrorSurvivesSettingsSearch(t *testing.T) {
 	const message = "The agent command must not be empty."
 	draw := func(query string) *ui.Tester {

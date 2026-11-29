@@ -389,7 +389,6 @@ func TestLocatingAnotherCardKeepsOnlyTheLatestHighlight(t *testing.T) {
 		t.Fatal("the previous card stayed highlighted or the latest target did not highlight")
 	}
 
-	// Let the first run reach its old deadline. It must not clear the new run.
 	tt.Advance(portrait.Motion.Jump - 200*time.Millisecond)
 	if changedPixelsIn(still, tt.Image(), second) == 0 {
 		t.Fatal("the old highlight deadline cleared the latest card")

@@ -15,3 +15,19 @@ Status: accepted
 - 留在 A2UI 的 JSON 组件：没有表达式和状态语法，原语目录下输出冗长。
 - 用 WebView 内嵌上游 React 渲染器：与原生界面方向相反。
 - 依赖上游 `@openuidev/a2ui`：该包为实验性的 TypeScript 实现，这里只沿用“components 里放语句”的约定。
+
+## 代码层决定
+
+- **internal/nativegenui/panel.go:64**：迁移的代码层决策：Seams for the settings page: production points them at the workspace // service, tests at fakes that never start an agent or a terminal.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativegenui/panel.go:140**：迁移的代码层决策：viewFor is the document's view, opened and watched on first use. It reports // nil while GenUI is off, so a document never reaches the reader then.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativegenui/panel.go:449**：迁移的代码层决策：MyGo clamps an overflowing attachment to the window before applying // Left. Correct only a base position that survives that clamp, or the // same left inset would be applied twice on narrow screens.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativegenui/panel.go:471**：迁移的代码层决策：backendSummary is the panel's read-only line: which backend makes the view // and which model it will ask for. The settings page is the only editor.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativegenui/panel_settings_test.go:10**：迁移的代码层决策：TestGenUISettingsSaveErrorSurvivesSettingsSearch covers a save from inside // Settings search: the page draws only the rows the query matched, and the // error the save saved has to show above them.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativegenui/reading_test.go:392**：迁移的代码层决策：Let the first run reach its old deadline. It must not clear the new run.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativegenui/settings.go:260**：迁移的代码层决策：effortLevels are the levels the current model offers. An ACP agent declares // the option only for models that have one, so a model without levels shows no // choice at all.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativegenui/settings_actions.go:128**：迁移的代码层决策：probeOnFocus re-tests a backend the user already tested, so a sign-in // finished in Terminal shows up when the window comes back. It never opens a // session for models: that stays behind Test & Refresh.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativegenui/settings_actions.go:139**：迁移的代码层决策：testConnection probes a backend, and refreshes its models when asked. The // window's OnFocus only probes, so returning to the window never opens a model // session on its own.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativegenui/settings_page_test.go:419**：迁移的代码层决策：syncedUI hands work started off the UI thread back to the test's thread, so a // test never touches panel state while the test frame is drawing.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativegenui/settings_page_test.go:458**：迁移的代码层决策：TestAFocusRecheckKeepsTheModelsAndOnlyRetestsTheLogin covers the window's // OnFocus refresh: a sign-in finished in Terminal shows up, but coming back to // the window never opens a model session on its own.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativegenui/source_preview.go:41**：迁移的代码层决策：drawSourcePreview draws only the preview explicitly opened by a source // click. Pointer motion and keyboard focus never own or dismiss this state.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativegenui/source_preview.go:113**：迁移的代码层决策：openSourceInMarkdown is deliberately separate from opening the preview: // only the explicit button in the pinned popover changes the document view.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。

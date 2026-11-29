@@ -14,7 +14,6 @@ type backendEdit struct {
 	advancedOpen, advancedChosen   bool
 }
 
-// backendStatus is what the last Test & Refresh learned about one backend.
 type backendStatus struct {
 	probe   genui.ProbeResult
 	catalog genui.ModelCatalog
@@ -125,9 +124,6 @@ func (p *panel) selectBackendOption(id string, choice workspace.GenUIBackendPatc
 	}()
 }
 
-// probeOnFocus re-tests a backend the user already tested, so a sign-in
-// finished in Terminal shows up when the window comes back. It never opens a
-// session for models: that stays behind Test & Refresh.
 func (p *panel) probeOnFocus() {
 	id, _ := p.settings.GenUI.Active()
 	if state := p.status(id); !state.tested || state.busy {
@@ -136,9 +132,6 @@ func (p *panel) probeOnFocus() {
 	p.testConnection(id, false)
 }
 
-// testConnection probes a backend, and refreshes its models when asked. The
-// window's OnFocus only probes, so returning to the window never opens a model
-// session on its own.
 func (p *panel) testConnection(id string, refreshModels bool) {
 	state := p.status(id)
 	if state.busy {
@@ -191,7 +184,6 @@ func firstError(errs ...error) error {
 	return nil
 }
 
-// after returns work to the UI thread, or runs it inline when no window exists.
 func (p *panel) after(fn func()) {
 	if p.runOnUI != nil {
 		p.runOnUI(fn)

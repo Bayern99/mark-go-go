@@ -13,8 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// settingsPanel is a panel whose saving behaves like the settings store, so a
-// click can be observed through the page it redraws.
 func settingsPanel(t *testing.T, settings workspace.Settings) (*panel, *[]workspace.SettingsPatch) {
 	t.Helper()
 	saved := &[]workspace.SettingsPatch{}
@@ -27,8 +25,6 @@ func settingsPanel(t *testing.T, settings workspace.Settings) (*panel, *[]worksp
 	return p, saved
 }
 
-// applyTestSettings mirrors the store's patch rules for the fields the page
-// writes. The store's own rules are covered by its tests.
 func applyTestSettings(settings *workspace.Settings, patch workspace.SettingsPatch) {
 	if patch.GenUI == nil {
 		return
@@ -416,8 +412,6 @@ func visibleCaption(app *ui.Tester, needle string) (string, bool) {
 	return "", false
 }
 
-// syncedUI hands work started off the UI thread back to the test's thread, so a
-// test never touches panel state while the test frame is drawing.
 func syncedUI(p *panel) chan func() {
 	work := make(chan func(), 8)
 	p.runOnUI = func(fn func()) { work <- fn }
@@ -430,7 +424,6 @@ func runUI(t *testing.T, work chan func()) {
 	fn()
 }
 
-// clickButton clicks a button whose name is also a row title.
 func clickButton(t *testing.T, app *ui.Tester, name string) {
 	t.Helper()
 	info, ok := app.AccessByRole(ui.RoleButton, name)
@@ -441,7 +434,6 @@ func clickButton(t *testing.T, app *ui.Tester, name string) {
 	app.Frame()
 }
 
-// clickField focuses a text field, whose accessible name also labels its row.
 func clickField(t *testing.T, app *ui.Tester, name string) {
 	t.Helper()
 	for _, info := range app.AccessAll() {
@@ -455,9 +447,6 @@ func clickField(t *testing.T, app *ui.Tester, name string) {
 	t.Fatalf("no focusable field %q; texts: %q", name, app.Texts())
 }
 
-// TestAFocusRecheckKeepsTheModelsAndOnlyRetestsTheLogin covers the window's
-// OnFocus refresh: a sign-in finished in Terminal shows up, but coming back to
-// the window never opens a model session on its own.
 func TestAFocusRecheckKeepsTheModelsAndOnlyRetestsTheLogin(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
 	probes, refreshes := 0, 0
@@ -471,7 +460,6 @@ func TestAFocusRecheckKeepsTheModelsAndOnlyRetestsTheLogin(t *testing.T) {
 		return genui.ModelCatalog{Models: []genui.ModelOption{{ID: "gpt-6-sol"}}, CurrentModel: "gpt-6-sol"}, nil
 	}
 
-	// A backend nobody tested is not probed on focus.
 	p.probeOnFocus()
 	if probes != 0 || refreshes != 0 {
 		t.Fatalf("focus probed an untested backend: probes=%d refreshes=%d", probes, refreshes)

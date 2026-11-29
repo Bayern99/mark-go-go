@@ -167,7 +167,6 @@ func (r *Reading) View(c *ui.Context) {
 
 func (r *Reading) Halo() { r.halo++ }
 
-// Highlight fades the current instance of a component's card once.
 func (r *Reading) Highlight(id string) {
 	r.jumpRun++
 	r.jumpID = id

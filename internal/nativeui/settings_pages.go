@@ -155,6 +155,8 @@ func (s settingsCatalog) resolve(route string) (SettingsPage, string) {
 	switch route {
 	case "models", "search", "mcp", "packages":
 		route = pluginSettingsRoute("feynman") + "/" + route
+	case "genui":
+		route = pluginSettingsRoute("genui")
 	}
 	if rest, ok := strings.CutPrefix(route, "plugins/"); ok {
 		plugin, section, _ := strings.Cut(rest, "/")

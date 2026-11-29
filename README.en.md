@@ -69,7 +69,7 @@ scripts/verify.sh     # gofmt, mygo vet, -race tests for every package, Windows 
 
 Each plugin is switched on or off in **Settings / Plugins** or from the Command Bar. GenUI starts on; Feynman and Git start off. Turning GenUI off returns documents to Preview without deleting saved views.
 
-**GenUI reading views.** Switch the centre of the window to **GenUI** and use **Request** at the top right to generate a view. Cards appear one by one while it generates. The view is saved beside the document as `.<name>.genui.json`; the Markdown itself is never changed. Source buttons in the view show the section each item came from: hover or focus one with the keyboard to preview the source excerpt, and click it to jump back to the text. When the source changes, the affected cards are marked out of date; you can update them one at a time or return to the previous view. Generation is done by the local agent you choose in **Settings / GenUI**; see [GenUI backends](#genui-backends) below. The view format is described in [docs/genui/view-format.md](docs/genui/view-format.md).
+**GenUI reading views.** Switch the centre of the window to **GenUI** and use **Request** at the top right to generate a view. Cards appear one by one while it generates. The view is saved beside the document as `.<name>.genui.json`; the Markdown itself is never changed. Source buttons in the view show the section each item came from: hover or focus one with the keyboard to preview the source excerpt, and click it to jump back to the text. When the source changes, the affected cards are marked out of date; you can update them one at a time or return to the previous view. Generation is done by the local agent you choose in **Settings / Plugins / GenUI**; see [GenUI backends](#genui-backends) below. The view format is described in [docs/genui/view-format.md](docs/genui/view-format.md).
 
 **Feynman.** [Feynman](https://feynman.is) is an open-source (MIT) research agent CLI developed by Companion and built on the Pi agent runtime and alphaXiv. Mark Go Go connects to your installed Feynman through `feynman --mode rpc` ([setup guide](https://feynman.is/docs/getting-started/setup)). In windows at least 1180 pt wide it appears as a resizable second page beside the document; narrower windows show it as a drawer.
 
@@ -86,7 +86,7 @@ Switching documents within a workspace keeps the conversation and any unsent dra
 
 AI settings live in two places that do different jobs:
 
-- **Settings / GenUI**: choose which agent generates a reading view for the current document. The agent receives only that document, and the app validates the view it produces before saving it.
+- **Settings / Plugins / GenUI**: choose which agent generates a reading view for the current document. The agent receives only that document, and the app validates the view it produces before saving it.
 - **Settings / External Agents**: let an agent you run in your terminal read and edit the whole workspace.
 
 ### GenUI backends

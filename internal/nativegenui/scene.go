@@ -10,7 +10,31 @@ import (
 // SceneSettingsPage is the GenUI settings page the reader installs, drawn from
 // the given settings by the same code, for the acceptance scenes.
 func SceneSettingsPage(settings workspace.Settings) nativeui.SettingsPage {
-	p := &panel{settings: settings}
+	return SceneSettings(SceneSettingsState{Settings: settings})
+}
+
+// SceneSettingsState is the visual state of the GenUI plugin detail for an
+// acceptance scene: the saved backend plus the last probe, models, and error.
+type SceneSettingsState struct {
+	Settings workspace.Settings
+	Status   genui.ProbeResult
+	Catalog  genui.ModelCatalog
+	Message  string
+}
+
+func SceneSettings(state SceneSettingsState) nativeui.SettingsPage {
+	settings := state.Settings
+	if settings.GenUI.Backend == "" {
+		settings = workspace.DefaultSettings()
+	}
+	p := &panel{settings: settings, settingsMessage: state.Message}
+	id, _ := p.settings.GenUI.Active()
+	if state.Status.Status != "" || state.Catalog.Models != nil {
+		s := p.status(id)
+		s.probe = state.Status
+		s.catalog = state.Catalog
+		s.tested = true
+	}
 	return p.settingsPage()
 }
 

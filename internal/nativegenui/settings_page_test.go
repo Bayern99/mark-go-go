@@ -8,6 +8,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -70,26 +71,62 @@ func pageTester(p *panel, query string) *ui.Tester {
 	return app
 }
 
+func chooseBackend(t *testing.T, app *ui.Tester, name string) {
+	t.Helper()
+	trigger, ok := app.AccessByRole(ui.RoleMenuButton, "Backend")
+	if !ok {
+		t.Fatal("the page has no Backend select")
+	}
+	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	app.Frame()
+	if err := app.Click(name); err != nil {
+		t.Fatalf("choosing %s: %v", name, err)
+	}
+	app.Frame()
+}
+
+func TestTheDefaultPageShowsBackendModelRefreshAndAdvanced(t *testing.T) {
+	p, _ := settingsPanel(t, workspace.DefaultSettings())
+	app := pageTester(p, "")
+	for _, want := range []string{"Backend", "Model", "Test & Refresh", "Advanced"} {
+		if !app.HasText(want) {
+			t.Fatalf("the default page lacks %q: %q", want, app.Texts())
+		}
+	}
+	if _, ok := app.AccessByRole(ui.RoleMenuButton, "Backend"); !ok {
+		t.Fatal("Backend is not a select")
+	}
+	if _, ok := app.AccessByRole(ui.RoleButton, "Sign in in Terminal"); ok {
+		t.Fatal("Sign in is on the default page before the backend needs it")
+	}
+	if app.HasText("Agent command") || app.HasText("Arguments") {
+		t.Fatalf("a known backend's Advanced rows start open: %q", app.Texts())
+	}
+	if _, ok := app.Access("Codex backend"); ok {
+		t.Fatal("the 2×2 backend cards are still on the default page")
+	}
+}
+
 func TestGenUISettingsOffersFourChoosableBackends(t *testing.T) {
 	p, saved := settingsPanel(t, workspace.DefaultSettings())
 	app := pageTester(p, "")
 
+	trigger, ok := app.AccessByRole(ui.RoleMenuButton, "Backend")
+	if !ok {
+		t.Fatal("the page has no Backend select")
+	}
+	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	app.Frame()
 	for _, name := range []string{"Codex", "Antigravity", "Custom ACP", "Pi"} {
 		if !app.HasText(name) {
-			t.Fatalf("the backend cards are missing %q: %q", name, app.Texts())
+			t.Fatalf("the backend menu is missing %q: %q", name, app.Texts())
 		}
 	}
 	if app.HasText("Coming soon") {
 		t.Fatalf("a backend is still offered as coming soon: %q", app.Texts())
 	}
-	if info, ok := app.Access("Pi backend"); !ok || info.Disabled {
-		t.Fatalf("Pi card = %+v, %t; want a card the reader can choose", info, ok)
-	}
-	if !app.HasText("pi --mode rpc") {
-		t.Fatalf("the Pi card does not say what it runs: %q", app.Texts())
-	}
-	if err := app.Click("Codex backend"); err != nil {
-		t.Fatalf("clicking the Codex card: %v", err)
+	if err := app.Click("Codex"); err != nil {
+		t.Fatalf("choosing Codex: %v", err)
 	}
 	app.Frame()
 	if len(*saved) != 1 || (*saved)[0].GenUI == nil || (*saved)[0].GenUI.Backend == nil || *(*saved)[0].GenUI.Backend != genui.BackendCodex {
@@ -98,10 +135,7 @@ func TestGenUISettingsOffersFourChoosableBackends(t *testing.T) {
 	if id, _ := p.settings.GenUI.Active(); id != genui.BackendCodex {
 		t.Fatalf("active backend = %q, want codex", id)
 	}
-	if err := app.Click("Pi backend"); err != nil {
-		t.Fatalf("clicking the Pi card: %v", err)
-	}
-	app.Frame()
+	chooseBackend(t, app, "Pi")
 	last := (*saved)[len(*saved)-1]
 	if last.GenUI == nil || last.GenUI.Backend == nil || *last.GenUI.Backend != genui.BackendPi {
 		t.Fatalf("saved patches = %+v, want the Pi backend selected last", *saved)
@@ -111,43 +145,24 @@ func TestGenUISettingsOffersFourChoosableBackends(t *testing.T) {
 	}
 }
 
-func TestBackendCardsExposeSelectionAndStatusAndShareGeometry(t *testing.T) {
+func TestBackendSelectShowsTheCurrentBackendStatus(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
 	p.status(genui.BackendAntigravity).probe.Status = genui.AgentReady
 	p.status(genui.BackendPi).probe.Status = genui.AgentLoginRequired
 	app := pageTester(p, "")
 
-	active, ok := app.Access("Antigravity backend")
-	if !ok || !active.Checked || active.Description != "Status: Ready" {
-		t.Fatalf("active backend = %+v, present %t; want pressed/selected with Ready status", active, ok)
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Ready"); !ok {
+		t.Fatalf("current backend status is missing: %q", app.Texts())
 	}
-	pi, ok := app.Access("Pi backend")
-	if !ok || pi.Checked || pi.Description != "Status: Sign in" {
-		t.Fatalf("Pi backend = %+v, present %t; want unselected with Sign in status", pi, ok)
+
+	chooseBackend(t, app, "Pi")
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Sign in"); !ok {
+		t.Fatalf("Pi status is missing: %q", app.Texts())
 	}
 	p.status(genui.BackendPi).busy = true
 	app.Frame()
-	pi, _ = app.Access("Pi backend")
-	if pi.Description != "Status: Testing…" {
-		t.Errorf("busy Pi description = %q, want Testing…", pi.Description)
-	}
-
-	names := []string{"Codex backend", "Antigravity backend", "Custom ACP backend", "Pi backend"}
-	cards := make([]ui.AccessInfo, len(names))
-	for i, name := range names {
-		cards[i], ok = app.Access(name)
-		if !ok {
-			t.Fatalf("missing backend card %q", name)
-		}
-		if cards[i].Bounds.H != cards[0].Bounds.H {
-			t.Errorf("%s height %v, want the shared height %v", name, cards[i].Bounds.H, cards[0].Bounds.H)
-		}
-		if cards[i].Bounds.W != cards[0].Bounds.W {
-			t.Errorf("%s width %v, want the equal column width %v", name, cards[i].Bounds.W, cards[0].Bounds.W)
-		}
-	}
-	if cards[0].Bounds.X != cards[2].Bounds.X || cards[1].Bounds.X != cards[3].Bounds.X {
-		t.Errorf("the selected card shifted a column: top %+v %+v, bottom %+v %+v", cards[0].Bounds, cards[1].Bounds, cards[2].Bounds, cards[3].Bounds)
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Testing…"); !ok {
+		t.Fatalf("busy Pi status is missing: %q", app.Texts())
 	}
 }
 
@@ -271,6 +286,7 @@ func TestAdvancedHoldsTheCommandAndArgumentsAndIsOpenForCustomACP(t *testing.T) 
 
 func TestSignInInTerminalRunsTheChosenBackendAndIsUnavailableForCustomACP(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
+	p.status(genui.BackendAntigravity).probe.Status = genui.AgentLoginRequired
 	signed := make(chan string, 1)
 	work := syncedUI(p)
 	p.signIn = func(id string) error {
@@ -289,12 +305,12 @@ func TestSignInInTerminalRunsTheChosenBackendAndIsUnavailableForCustomACP(t *tes
 		t.Fatal(err)
 	}
 	app = pageTester(p, "")
-	if info, ok := app.AccessByRole(ui.RoleButton, "Sign in in Terminal"); !ok || !info.Disabled {
-		t.Fatalf("Custom ACP offers a sign-in this app cannot run: %+v, %t", info, ok)
+	if _, ok := app.AccessByRole(ui.RoleButton, "Sign in in Terminal"); ok {
+		t.Fatal("Custom ACP still offers a sign-in this app cannot run")
 	}
 }
 
-func TestASaveErrorShowsAboveTheBackendCards(t *testing.T) {
+func TestASaveErrorShowsAboveTheBackendControls(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
 	p.settingsMessage = "The agent command must not be empty."
 	app := pageTester(p, "")
@@ -537,5 +553,33 @@ func TestARejectedModelChoiceDoesNotSaveTheRequestedModel(t *testing.T) {
 	runUI(t, work)
 	if len(*saved) != 0 || p.settings.GenUI.For(genui.BackendAntigravity).Model != "model-a" || p.settingsMessage != "The agent rejected the model." {
 		t.Fatal("the requested model was saved without agent confirmation")
+	}
+}
+
+func TestSearchOpensAdvancedWithoutPlayingTheExpandMotion(t *testing.T) {
+	p, _ := settingsPanel(t, workspace.DefaultSettings())
+	page := p.settingsPage()
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillWidth().Padding(12).Gap(8).Children(func() {
+			page.Draw(c, nativeui.SettingsQuery{Text: "agent command"})
+			portrait.QuietButton(c, "Following action", "Following action")
+		})
+	}, 640, 900)
+	app.Frame()
+	if !app.HasText("Agent command") {
+		t.Fatalf("search did not open Advanced onto the matching row: %q", app.Texts())
+	}
+	first, ok := app.AccessByRole(ui.RoleButton, "Following action")
+	if !ok {
+		t.Fatal("Following action not found after search opened Advanced")
+	}
+	app.Advance(portrait.Motion.Expand)
+	app.Frame()
+	settled, ok := app.AccessByRole(ui.RoleButton, "Following action")
+	if !ok {
+		t.Fatal("Following action not found after settling")
+	}
+	if first.Bounds.Y != settled.Bounds.Y {
+		t.Fatalf("search opened Advanced with animation from y=%v to y=%v, want immediate landing", first.Bounds.Y, settled.Bounds.Y)
 	}
 }

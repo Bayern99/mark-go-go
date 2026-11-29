@@ -67,7 +67,7 @@ func (r *Runner) ExecuteTurn(ctx context.Context, turn genui.Turn) (genui.TurnRe
 	if err := live.awaitGuard(ctx, r.cfg.guardGrace()); err != nil {
 		return none, err
 	}
-	if err := live.step("starting", "Agent ready"); err != nil {
+	if err := live.step(genui.PhaseStarting, genui.PhaseStarting.CanonicalText()); err != nil {
 		return none, err
 	}
 	if err := live.applyModel(ctx, r.cfg.Provider, r.cfg.Model); err != nil {
@@ -216,8 +216,16 @@ func (t *turn) guardFailure() error {
 
 // guardState is the guard extension's own word on whether it is enforcing the
 // paths this app handed it.
+type guardStatus string
+
+const (
+	guardReady        guardStatus = "ready"
+	guardMismatch     guardStatus = "mismatch"
+	guardUnconfigured guardStatus = "unconfigured"
+)
+
 type guardState struct {
-	state   string
+	state   guardStatus
 	version string
 	token   string
 }
@@ -227,7 +235,7 @@ func readGuardStatus(text string) guardState {
 	for len(parts) < 3 {
 		parts = append(parts, "")
 	}
-	return guardState{state: parts[0], version: parts[1], token: parts[2]}
+	return guardState{state: guardStatus(parts[0]), version: parts[1], token: parts[2]}
 }
 
 // guardHint is what a reader is told when nothing ran: the refusal is the safe
@@ -236,15 +244,15 @@ const guardHint = "Nothing was generated. Reinstall Mark Go Go if this keeps hap
 
 func (g guardState) accept(token string) error {
 	switch {
-	case g.state == "ready" && g.version == GuardVersion && g.token == token:
+	case g.state == guardReady && g.version == GuardVersion && g.token == token:
 		return nil
-	case g.state == "ready":
+	case g.state == guardReady:
 		return genui.NewFailure(genui.FailAgentError,
 			"The guard that restricts Pi's file access is not the version this app expects, so nothing was generated.", guardHint)
-	case g.state == "mismatch":
+	case g.state == guardMismatch:
 		return genui.NewFailure(genui.FailAgentError,
 			fmt.Sprintf("The guard that restricts Pi's file access reported version %q, which this app does not speak, so nothing was generated.", g.version), guardHint)
-	case g.state == "unconfigured":
+	case g.state == guardUnconfigured:
 		return genui.NewFailure(genui.FailAgentError,
 			"The guard that restricts Pi's file access started without the paths this turn allows, so nothing was generated.", guardHint)
 	default:
@@ -362,7 +370,7 @@ func (t *turn) goneFailure() error {
 	return failure
 }
 
-func (t *turn) step(phase, text string) error {
+func (t *turn) step(phase genui.Phase, text string) error {
 	return t.progress(genui.GenerateProgress{Phase: phase, Text: text})
 }
 
@@ -434,7 +442,7 @@ func (t *turn) handleEvent(eventType string, raw json.RawMessage) {
 		}
 		switch update.Event.Type {
 		case "thinking_delta":
-			_ = t.step("thinking", "Thinking")
+			_ = t.step(genui.PhaseThinking, genui.PhaseThinking.CanonicalText())
 		case "error":
 			if message := strings.TrimSpace(update.Event.Error); message != "" {
 				t.fail(genui.NewFailure(genui.FailAgentMessage, "Pi's model stopped: "+message, genui.HintAgentMessage))
@@ -476,9 +484,9 @@ func (t *turn) handleEvent(eventType string, raw json.RawMessage) {
 		}
 		switch started.ToolName {
 		case "read":
-			_ = t.step("reading", "Reading its files")
+			_ = t.step(genui.PhaseReading, genui.PhaseReading.CanonicalText())
 		case "write", "edit":
-			_ = t.step("writing", "Writing the view")
+			_ = t.step(genui.PhaseWriting, genui.PhaseWriting.CanonicalText())
 		}
 
 	case "agent_settled":

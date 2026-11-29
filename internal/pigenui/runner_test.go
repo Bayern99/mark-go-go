@@ -61,9 +61,9 @@ func turnDir(t *testing.T) string {
 	return resolved
 }
 
-func runTurn(t *testing.T, cfg Config, turn genui.Turn) (genui.TurnResult, []string, error) {
+func runTurn(t *testing.T, cfg Config, turn genui.Turn) (genui.TurnResult, []genui.Phase, error) {
 	t.Helper()
-	var phases []string
+	var phases []genui.Phase
 	turn.Progress = func(progress genui.GenerateProgress) error {
 		phases = append(phases, progress.Phase)
 		return nil
@@ -132,7 +132,7 @@ func TestATurnStartsPiInTheTurnsFolderWithOnlyTheFileTools(t *testing.T) {
 	if token, _ := guard["token"].(string); token == "" {
 		t.Error("the guard got no token, so the handshake could not be tied to this turn")
 	}
-	wantPhases := []string{"starting", "thinking", "reading", "writing"}
+	wantPhases := []genui.Phase{genui.PhaseStarting, genui.PhaseThinking, genui.PhaseReading, genui.PhaseWriting}
 	if !slices.Equal(phases, wantPhases) {
 		t.Errorf("phases = %v, want %v", phases, wantPhases)
 	}

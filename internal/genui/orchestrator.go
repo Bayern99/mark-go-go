@@ -109,7 +109,7 @@ func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) 
 	}
 
 	send := &progressSender{send: progress, artifact: o.artifact}
-	if err := send.step("starting", "Starting the agent"); err != nil {
+	if err := send.step(PhaseStarting, "Starting the agent"); err != nil {
 		return interrupted()
 	}
 	var promptText string
@@ -145,7 +145,7 @@ func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) 
 		}
 		return err
 	}
-	if err := send.step("checking", "Checking the view"); err != nil {
+	if err := send.step(PhaseChecking, PhaseChecking.CanonicalText()); err != nil {
 		return interrupted()
 	}
 	run := &orchestratorRun{
@@ -398,7 +398,7 @@ type progressSender struct {
 	mu          sync.Mutex
 	send        func(GenerateProgress) error
 	artifact    func(name, path, content string)
-	phase       string
+	phase       Phase
 	text        string
 	lastPreview StatementPreview
 	hasPreview  bool
@@ -415,16 +415,16 @@ func (ps *progressSender) preview(data []byte) error {
 		return nil
 	}
 	ps.lastPreview, ps.hasPreview = preview, true
-	if ps.phase != "writing" || ps.text != "Writing the view" {
-		ps.phase, ps.text = "writing", "Writing the view"
+	if ps.phase != PhaseWriting || ps.text != "Writing the view" {
+		ps.phase, ps.text = PhaseWriting, PhaseWriting.CanonicalText()
 	}
-	if err := ps.send(GenerateProgress{Phase: "writing", Text: "Writing the view", Preview: &preview}); err != nil {
+	if err := ps.send(GenerateProgress{Phase: PhaseWriting, Text: PhaseWriting.CanonicalText(), Preview: &preview}); err != nil {
 		return ErrCancelled
 	}
 	return nil
 }
 
-func (ps *progressSender) step(phase, text string) error {
+func (ps *progressSender) step(phase Phase, text string) error {
 	return ps.report(GenerateProgress{Phase: phase, Text: text})
 }
 

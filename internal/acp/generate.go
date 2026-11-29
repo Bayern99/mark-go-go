@@ -285,7 +285,7 @@ func (r *turnRunner) ExecuteTurn(ctx context.Context, turn genui.Turn) (genui.Tu
 	if models := configValues(opened.ConfigOptions, "model"); len(models) > 0 && r.job.Models != nil {
 		_ = r.job.Models.SetModels(r.job.Backend, models)
 	}
-	if err := r.step("starting", "Agent ready"); err != nil {
+	if err := r.step(genui.PhaseStarting, genui.PhaseStarting.CanonicalText()); err != nil {
 		return none, err
 	}
 
@@ -356,7 +356,7 @@ func (r *turnRunner) ExecuteTurn(ctx context.Context, turn genui.Turn) (genui.Tu
 	return genui.TurnResult{Model: r.modelStamp(), Reply: r.lastReply()}, nil
 }
 
-func (r *turnRunner) step(phase, text string) error {
+func (r *turnRunner) step(phase genui.Phase, text string) error {
 	if r.turn.Progress == nil {
 		return nil
 	}
@@ -853,7 +853,7 @@ func (r *turnRunner) handleNotification(method string, params json.RawMessage) {
 			r.replyMu.Unlock()
 		}
 	case "agent_thought_chunk":
-		_ = r.step("thinking", "Thinking")
+		_ = r.step(genui.PhaseThinking, genui.PhaseThinking.CanonicalText())
 	case "config_option_update":
 		opts := u.ConfigOptions
 		if len(opts) == 0 {
@@ -939,9 +939,9 @@ func (r *turnRunner) handleToolCall(id, kind, title, name string, locations []Lo
 	}
 	switch effectiveKind {
 	case "read", "search":
-		_ = r.step("reading", "Reading its files")
+		_ = r.step(genui.PhaseReading, genui.PhaseReading.CanonicalText())
 	case "edit":
-		_ = r.step("writing", "Writing the view")
+		_ = r.step(genui.PhaseWriting, genui.PhaseWriting.CanonicalText())
 	}
 }
 

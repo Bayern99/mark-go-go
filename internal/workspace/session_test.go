@@ -693,6 +693,11 @@ func TestPersistSkippedWhenQuittingRestoringOrSessionReady(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, sessionFile)); !os.IsNotExist(err) {
 		t.Fatalf("sessionReady must not overwrite session, err=%v", err)
 	}
+	h.quit = quitState{sessionEnding: true}
+	h.persistSession()
+	if _, err := os.Stat(filepath.Join(dir, sessionFile)); !os.IsNotExist(err) {
+		t.Fatalf("OS session end without a quit attempt must not write session, err=%v", err)
+	}
 }
 
 func TestLaunchPathsFromArgsOnlyMarkdown(t *testing.T) {

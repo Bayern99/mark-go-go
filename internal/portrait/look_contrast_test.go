@@ -58,6 +58,8 @@ func lookSurfacesMeetWCAGAA(t *testing.T) {
 	}{
 		{"Raised", Raised},
 		{"Accent", Accent},
+		{"ActionPrimary", ActionPrimary},
+		{"ActionSecondary", ActionSecondary},
 		{"Danger", Danger},
 		{"DangerOutline", DangerOutline},
 		{"Link", Link},
@@ -88,6 +90,38 @@ func lookSurfacesMeetWCAGAA(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSampleActionTextReachesSevenToOne(t *testing.T) {
+	t.Cleanup(func() { Use(DefaultSpace, false) })
+	for _, name := range []string{"JiaWood", "BingFire", "WuEarth", "MetalWater"} {
+		space, ok := SpaceNamed(name)
+		if !ok {
+			t.Fatalf("unknown Space %q", name)
+		}
+		for _, appearance := range []Appearance{Light, Dark} {
+			t.Run(name+"/"+string(appearance), func(t *testing.T) {
+				Use(space, appearance == Dark)
+				for _, action := range []struct {
+					name string
+					look Look
+				}{{"primary", ActionPrimary}, {"secondary", ActionSecondary}} {
+					f := looks[action.look]
+					for _, state := range []struct {
+						name string
+						face Surface
+						ink  ui.Color
+					}{{"rest", f.rest, f.ink}, {"hover", f.hover, f.hoverInk}, {"press", f.press, f.hoverInk}} {
+						for _, color := range []ui.Color{state.face.From, state.face.To} {
+							if got := lookContrast(lookRGBA(state.ink), lookRGBA(color)); got < 7 {
+								t.Errorf("%s %s contrast %.2f, want at least 7", action.name, state.name, got)
+							}
+						}
+					}
+				}
+			})
+		}
 	}
 }
 

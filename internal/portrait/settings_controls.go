@@ -15,11 +15,24 @@ type Rows struct {
 
 // SettingsGroup builds a section heading and its rounded, divided row card.
 func SettingsGroup(c *ui.Context, title string, build func(*Rows)) ui.Element {
+	return settingsGroup(c, title, build, func(card ui.Element) {
+		card.Background(Colors.Fill).Border(Editor.Hairline, Colors.Line)
+	})
+}
+
+func SettingsCardGroup(c *ui.Context, title string, build func(*Rows)) ui.Element {
+	return settingsGroup(c, title, build, func(card ui.Element) {
+		Materials.Card.Apply(card)
+	})
+}
+
+func settingsGroup(c *ui.Context, title string, build func(*Rows), style func(ui.Element)) ui.Element {
 	return ui.Column(c).FillWidth().Gap(Settings.HeadingGap).Children(func() {
 		if title != "" {
 			GroupHeading(c, title)
 		}
-		card := ui.Column(c).FillWidth().Radius(Radii.L).Clip().Background(Colors.Fill).Border(Editor.Hairline, Colors.Line)
+		card := ui.Column(c).FillWidth().Radius(Radii.L).Clip()
+		style(card)
 		rows := &Rows{context: func() *ui.Context { return c }, first: true}
 		card.Children(func() { build(rows) })
 	})

@@ -65,7 +65,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 			},
 			Draw: func(c *ui.Context, q SettingsQuery) {
 				if !q.Active() || q.Matches("Show sidebar", "Keep the workspace navigation visible.", "sidebar navigation") || q.Matches("Default navigation view", "Choose Files or Outline for a new window.", "files outline navigation") {
-					portrait.SettingsGroup(c, "Sidebar", func(rows *portrait.Rows) {
+					portrait.SettingsCardGroup(c, "Sidebar", func(rows *portrait.Rows) {
 						if q.Match("Show sidebar", "Keep the workspace navigation visible.", "sidebar navigation") {
 							rows.Row(portrait.RowSpec{Title: "Show sidebar", Description: "Keep the workspace navigation visible."}, func() {
 								visible := preference(m, sidebarHiddenPreference, "") != "on"
@@ -93,7 +93,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 					})
 				}
 				if m.Feynman && (!q.Active() || q.Matches("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") || q.Matches("Panel width", "The saved research panel width.", "research width")) {
-					portrait.SettingsGroup(c, "Research panel", func(rows *portrait.Rows) {
+					portrait.SettingsCardGroup(c, "Research panel", func(rows *portrait.Rows) {
 						if q.Match("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") {
 							rows.Row(portrait.RowSpec{Title: "Show research panel", Description: "Keep Feynman beside the document when there is room."}, func() {
 								visible := preference(m, researchHiddenPreference, "") != "on"
@@ -120,7 +120,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 					})
 				}
 				if !q.Active() || q.Matches("Default view", "Used when a document has no saved view.", "documents preview markdown") {
-					portrait.SettingsGroup(c, "Documents", func(rows *portrait.Rows) {
+					portrait.SettingsCardGroup(c, "Documents", func(rows *portrait.Rows) {
 						if q.Match("Default view", "Used when a document has no saved view.", "documents preview markdown") {
 							rows.Row(portrait.RowSpec{Title: "Default view", Description: "Used when a document has no saved view."}, func() {
 								mode := preference(m, defaultViewPreference, "preview")
@@ -165,7 +165,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 				if q.Active() && !slices.ContainsFunc(settings, func(setting pluginSetting) bool { return setting.matches(q) }) {
 					return
 				}
-				portrait.SettingsGroup(c, "Optional plugins", func(rows *portrait.Rows) {
+				portrait.SettingsCardGroup(c, "Optional plugins", func(rows *portrait.Rows) {
 					for _, setting := range settings {
 						if !q.Match(setting.title, setting.description, setting.keyword) {
 							continue

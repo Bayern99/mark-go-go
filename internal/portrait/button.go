@@ -129,6 +129,8 @@ func colorHue(c ui.Color) float64 {
 
 func selectedButtonLook(b ui.Element, look Look, ink ui.Color) ui.Color {
 	switch look {
+	case ActionPrimary, ActionSecondary:
+		looks[look].press.Apply(b)
 	case Accent:
 		Materials.AccentRaisedPress.Apply(b)
 	case Danger:

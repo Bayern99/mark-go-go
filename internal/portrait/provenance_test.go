@@ -52,6 +52,9 @@ var tokenProvenance = func() map[string]string {
 	register(sourceWuxing, "Spaces", "FiveElements", "WoodFire")
 	register(sourceWuxing21, "Spaces", "JiaWood", "BingFire", "WuEarth", "GengMetal", "RenWater", "YiWood", "DingFire", "JiEarth", "XinMetal", "GuiWater", "WaterWood", "FireEarth", "EarthMetal", "MetalWater")
 	register(sourceDerived, "DefaultSkeleton", "Period", "Base", "Glint")
+	for _, surface := range []string{"Card", "GlassCapsule"} {
+		register(sourceDerived, "Materials."+surface, "From", "To", "Shadows")
+	}
 	register(sourceDerived, "Frame", "Inset", "InnerRadius", "OuterRadius")
 	register(sourceDerived, "Form", "Field", "FieldCompact", "Radius", "PadX", "Gap", "AreaMin", "AreaCompact", "AreaPadY", "LabelGap", "HelpGap", "SelectMin", "SelectMax", "MenuRow", "MenuRadius", "MenuPad", "MenuMin", "MenuMax", "PopoverPad", "PopoverGap", "PopoverHeader", "PopoverWide", "DialogWidth", "DialogPad", "DialogGap", "ListMax", "BubbleRatio", "BubbleMax")
 	register(sourceDerived, "Settings", "Width", "Height", "Margin", "Radius", "Rail", "Header", "Column", "ColumnPadX", "ColumnPadTop", "ColumnPadBottom", "GroupGap", "HeadingGap", "NavRow", "NavSectionGap", "Collapse", "Row", "RowCompact", "RowPadX", "RowPadY", "RowGap", "DescriptionMax", "SpacePreview", "SpacePlatePreview", "SpaceBannerWidth", "SpaceBannerHeight", "SpaceColumns", "SpaceCardMin", "SpaceGap")
@@ -93,6 +96,8 @@ func TestEveryTokenDeclaresProvenance(t *testing.T) {
 		{"Sizes", portrait.Sizes},
 		{"Type", portrait.Type},
 		{"DefaultSkeleton", portrait.DefaultSkeleton},
+		{"Materials.Card", portrait.Materials.Card},
+		{"Materials.GlassCapsule", portrait.Materials.GlassCapsule},
 		{"Frame", struct {
 			Inset, InnerRadius, OuterRadius float32
 		}{portrait.FrameInset, portrait.FrameInnerRadius, portrait.FrameOuterRadius}},

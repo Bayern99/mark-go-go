@@ -13,6 +13,8 @@ const (
 	Danger
 	DangerOutline
 	Link
+	ActionPrimary
+	ActionSecondary
 )
 
 type feedback struct {
@@ -22,12 +24,12 @@ type feedback struct {
 }
 
 var (
-	looks [Link + 1]feedback
+	looks [ActionSecondary + 1]feedback
 	Rings struct{ Field, Editing, Invalid Shadows }
 )
 
-func controlLooks() {
-	looks = [...]feedback{
+func controlLooks(dark bool) {
+	looks = [ActionSecondary + 1]feedback{
 		Raised:        {Materials.Raised, Materials.RaisedHover, Materials.RaisedPress, Colors.Ink, Colors.Ink, 0.98},
 		Accent:        {Materials.AccentRaised, Materials.AccentRaisedHover, Materials.AccentRaisedPress, Colors.OnAccent, Colors.OnAccent, 0.985},
 		Quiet:         {Surface{ui.Transparent, ui.Transparent, nil}, Materials.Row, Materials.RaisedPress, Colors.Ink2, Colors.Ink, 0.97},
@@ -35,6 +37,8 @@ func controlLooks() {
 		DangerOutline: {dangerOutlineRest, dangerOutlineHover, dangerOutlinePress, Tones.Danger.Ink, Tones.Danger.Ink, 0.98},
 		Link:          {Surface{ui.Transparent, ui.Transparent, nil}, Surface{ui.Transparent, ui.Transparent, nil}, Surface{Colors.AccentSoft, Colors.AccentSoft, nil}, Colors.Accent, Colors.Accent, 0.98},
 	}
+	looks[ActionPrimary] = actionRelief(looks[Accent], true, dark)
+	looks[ActionSecondary] = actionRelief(looks[Raised], false, dark)
 	Rings = struct{ Field, Editing, Invalid Shadows }{
 		Field:   Shadows{out(0, 0, 0, 1, Colors.Accent), out(0, 0, 0, 3, Colors.Focus)},
 		Editing: Shadows{out(0, 0, 0, 1, Colors.Accent), out(0, 0, 0, 3, Colors.Focus)},

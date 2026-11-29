@@ -16,9 +16,6 @@ import (
 
 const genuiProbeTimeout = 30 * time.Second
 
-// UsableModel is the model a generation may ask for: the saved one only while
-// the backend's list still declares it. A stale choice is left out rather than
-// written, so the agent keeps its own current model instead of refusing.
 func (b GenUIBackend) UsableModel() string {
 	model := strings.TrimSpace(b.Model)
 	if len(b.ModelOptions) > 0 {
@@ -64,8 +61,6 @@ func (s *Service) genUIProbeConfig(backendID string) (acp.ProbeConfig, error) {
 	}, nil
 }
 
-// ProbeGenUI confirms whether a backend can be started and what it answered.
-// It never sends a generation request.
 func (s *Service) ProbeGenUI(backendID string) (genui.ProbeResult, error) {
 	b, ok := genui.BackendByID(backendID)
 	if !ok {
@@ -83,8 +78,6 @@ func (s *Service) ProbeGenUI(backendID string) (genui.ProbeResult, error) {
 	return acp.Probe(ctx, cfg)
 }
 
-// RefreshGenUIModels reads a backend's models through a short-lived session and
-// records the list. It submits no generation request and no document text.
 func (s *Service) RefreshGenUIModels(backendID string) (genui.ModelCatalog, error) {
 	if b, ok := genui.BackendByID(backendID); ok && b.ID == genui.BackendPi {
 		return s.refreshPi(b.ID, s.genUISettings().GenUI.For(b.ID))
@@ -177,16 +170,12 @@ func (s *Service) ConfirmGenUISelection(id string, choice GenUIBackendPatch) (ge
 	return catalog, updated, err
 }
 
-// OpenGenUILogin starts a backend's own sign-in command in the system Terminal.
-// The app never inherits another plugin's command, profile or environment.
 func (s *Service) OpenGenUILogin(backendID string) error {
 	b, ok := genui.BackendByID(backendID)
 	if !ok {
 		return errors.New("Unknown GenUI backend.")
 	}
 	if b.LoginCommand == "" {
-		// A custom agent has no entry point this app could guess; the hint says
-		// to sign in with the agent's own command instead of running it here.
 		return errors.New(b.LoginHint)
 	}
 	settings := s.genUISettings().GenUI.For(b.ID)
@@ -196,8 +185,6 @@ func (s *Service) OpenGenUILogin(backendID string) error {
 	}
 	args := slices.Clone(b.LoginArgs)
 	if b.ID == genui.BackendPi {
-		// Pi signs a provider in, not a model, so the app names the provider it
-		// recorded beside the model rather than asking Pi to guess.
 		provider := strings.TrimSpace(settings.Provider)
 		if provider == "" {
 			return errors.New(b.LoginHint)

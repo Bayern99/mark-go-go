@@ -19,18 +19,13 @@ import (
 )
 
 const (
-	maxMCPDocumentBytes = 8 << 20
-	// MaxWorkspaceListingFiles bounds the file list an MCP client receives so
-	// that listing a large folder never becomes an unbounded transfer.
+	maxMCPDocumentBytes      = 8 << 20
 	MaxWorkspaceListingFiles = 200
 )
 
-// Errors MCP callers map onto their stable error codes.
 var (
-	// ErrWorkspaceNotOpen reports that no workspace of this window has that root.
 	ErrWorkspaceNotOpen = errNoWorkspace
-	// ErrPathDenied reports a path outside the workspace or in an excluded folder.
-	ErrPathDenied = errors.New("the path is not inside the workspace")
+	ErrPathDenied       = errors.New("the path is not inside the workspace")
 )
 
 type WorkspaceFileEntry struct {
@@ -50,10 +45,8 @@ type WorkspaceMCPState struct {
 	OpenDocuments    []DocumentInfo       `json:"openDocuments"`
 	Folders          []string             `json:"folders"`
 	Files            []WorkspaceFileEntry `json:"files"`
-	// Truncated reports that more files exist than the listing carries.
-	Truncated bool `json:"truncated,omitempty"`
-	// FilesLimit is the number of files a full listing may carry.
-	FilesLimit int `json:"filesLimit"`
+	Truncated        bool                 `json:"truncated,omitempty"`
+	FilesLimit       int                  `json:"filesLimit"`
 }
 
 type DocumentMCPState struct {
@@ -116,7 +109,6 @@ func (h *Service) openSessionsForWorkspace(root string) ([]*docSession, string) 
 	return sessions, activeID
 }
 
-// MCPOpenRoots lists the roots of the workspaces this window has open.
 func (h *Service) MCPOpenRoots() []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -133,7 +125,6 @@ func (h *Service) MCPOpenRoots() []string {
 	return roots
 }
 
-// MCPBindRoot ties a connection to the workspace instances open at its handshake.
 func (h *Service) MCPBindRoot(root string) func() bool {
 	h.mu.Lock()
 	var bound []*workspace
@@ -158,8 +149,6 @@ func (h *Service) MCPBindRoot(root string) func() bool {
 	}
 }
 
-// MCPOpenDocuments lists the open documents of one workspace root without
-// walking the folder.
 func (h *Service) MCPOpenDocuments(root string) ([]DocumentInfo, error) {
 	canonRoot := fsutil.CanonicalPath(root)
 	if canonRoot == "" {

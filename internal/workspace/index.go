@@ -1076,10 +1076,6 @@ func containsFold(hay, needle string) bool {
 	return needle != "" && strings.Contains(strings.ToLower(hay), needle)
 }
 
-// Folders returns every folder of the active workspace, sorted by path. It is
-// the move picker's list: moving may target a folder the sidebar collapsed or
-// one that holds no Markdown yet, so the navigation snapshot's visible
-// entries are not enough.
 func (h *Service) Folders(ctx context.Context) ([]NavEntry, error) {
 	w, err := h.workspaceOf(ctx)
 	if err != nil {

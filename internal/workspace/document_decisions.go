@@ -22,38 +22,24 @@ var (
 	ErrDocumentClosed        = errors.New("markgogo: the document is no longer open")
 )
 
-// markdownExtension is the extension a document's kind saves an untitled
-// document as. Mark Go Go has one document kind, whose first extension is
-// the one MyGo appends for a new document.
 const markdownExtension = ".md"
 
-// ClosePlan is what a close preflight found. Documents in Silent save
-// themselves in place, so the sheet never asks about a change autosave has
-// already written. Documents in Prompt cannot decide alone and need the
-// user's Save / Don't Save / Cancel choice.
 type ClosePlan struct {
 	Silent, Prompt []DocumentInfo
 }
 
-// NeedsDecision reports whether the plan needs the Portrait decision sheet.
 func (p ClosePlan) NeedsDecision() bool { return len(p.Prompt) > 0 }
 
-// Documents returns the plan's documents, the asked ones first.
 func (p ClosePlan) Documents() []DocumentInfo {
 	out := make([]DocumentInfo, 0, len(p.Prompt)+len(p.Silent))
 	out = append(out, p.Prompt...)
 	return append(out, p.Silent...)
 }
 
-// CloseSelection is the answer a close plan received: which documents save,
-// which are discarded, and which save in place without being asked.
 type CloseSelection struct {
 	Silent, Save, Discard []string
 }
 
-// SelectClose answers a plan with keep[i] telling, for each document of
-// plan.Prompt in order, whether it should be saved. save is false for Don't
-// Save, which discards every asked document.
 func SelectClose(plan ClosePlan, save bool, keep []bool) CloseSelection {
 	sel := CloseSelection{Silent: infoIDs(plan.Silent)}
 	for i, doc := range plan.Prompt {
@@ -74,26 +60,18 @@ func infoIDs(docs []DocumentInfo) []string {
 	return ids
 }
 
-// SetAutosave records how the app's documents save, so a close asks only
-// about the documents that cannot save themselves.
 func (h *Service) SetAutosave(a mygo.Autosave) {
 	h.mu.Lock()
 	h.autosave = a
 	h.mu.Unlock()
 }
 
-// AutosavesInPlace reports whether ordinary documents write themselves.
 func (h *Service) AutosavesInPlace() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.autosave == mygo.AutosaveInPlace
 }
 
-// CloseTargetIDs returns every document that closing kind targets, taken
-// from the workspace service rather than a window's editor cache: a tab the
-// window never activated still closes, so it must still be preflighted.
-// workspaceID names the root for a root close and the document for a single
-// document close.
 func (h *Service) CloseTargetIDs(ctx context.Context, kind, workspaceID string) ([]string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -119,8 +97,6 @@ func (h *Service) CloseTargetIDs(ctx context.Context, kind, workspaceID string) 
 	return nil, nil
 }
 
-// windowTabsLocked returns the tabs of every workspace the window hosts, in
-// the order the session keeps them.
 func (h *Service) windowTabsLocked(win *mygo.Window) []string {
 	seenWorkspace, seenDoc := map[string]bool{}, map[string]bool{}
 	var ids []string
@@ -155,8 +131,6 @@ func (h *Service) windowTabsLocked(win *mygo.Window) []string {
 	return ids
 }
 
-// ClosePreflight classifies every edited document among ids. It never saves,
-// discards or changes document state.
 func (h *Service) ClosePreflight(ctx context.Context, ids []string) (ClosePlan, error) {
 	var plan ClosePlan
 	if len(ids) == 0 {
@@ -171,7 +145,6 @@ func (h *Service) ClosePreflight(ctx context.Context, ids []string) (ClosePlan, 
 	for _, id := range ids {
 		s, err := h.docSession(id)
 		if err != nil {
-			// A tab without a session has no edits to lose.
 			continue
 		}
 		if !s.documentState().Edited {
@@ -187,11 +160,6 @@ func (h *Service) ClosePreflight(ctx context.Context, ids []string) (ClosePlan, 
 	return plan, nil
 }
 
-// autosavesInPlace reports whether a document writes its own changes before
-// a close: only then can the sheet pass over it, because MyGo's autosave
-// timer has already put the draft on disk or will before the tab closes.
-// closeInfo is a document's state with what its file says, for a session
-// whose document has not been opened yet.
 func (h *Service) closeInfo(s *docSession) DocumentInfo {
 	info := s.info()
 	readOnly, deleted := h.fileState(s)
@@ -226,8 +194,6 @@ func (h *Service) hasSaveError(s *docSession) bool {
 	return s.saveError != ""
 }
 
-// fileState reads the read-only and deleted state from the session's file,
-// including live documents whose file disappeared before the watcher fired.
 func (h *Service) fileState(s *docSession) (readOnly, deleted bool) {
 	if s == nil {
 		return false, false
@@ -250,9 +216,6 @@ func (h *Service) autosavesInPlace(info DocumentInfo) bool {
 	return h.AutosavesInPlace() && info.Path != "" && !info.ReadOnly && !info.Conflict && !info.Deleted
 }
 
-// ResolveClose performs every fallible save of a close and reports the
-// documents that still need a decision. It discards nothing: a canceled
-// Save As panel or a failed save leaves every document edited.
 func (h *Service) ResolveClose(ctx context.Context, sel CloseSelection) ([]DocumentInfo, error) {
 	var unsaved []DocumentInfo
 	for _, id := range append(slices.Clone(sel.Silent), sel.Save...) {
@@ -266,8 +229,6 @@ func (h *Service) ResolveClose(ctx context.Context, sel CloseSelection) ([]Docum
 	return unsaved, nil
 }
 
-// failedInfo describes a document whose save failed, with the reason and the
-// conflict or read-only flag so the window promotes it to the matching sheet.
 func (h *Service) failedInfo(id string, err error) DocumentInfo {
 	info := DocumentInfo{ID: id}
 	if s, docErr := h.docSession(id); docErr == nil {
@@ -285,9 +246,6 @@ func (h *Service) failedInfo(id string, err error) DocumentInfo {
 	return info
 }
 
-// CommitClose marks the discarded documents clean. Call it only after every
-// save of ResolveClose succeeded: until then the close may still abort, and
-// a clean flag on an unwritten document would lose the next close's prompt.
 func (h *Service) CommitClose(ctx context.Context, sel CloseSelection) error {
 	for _, id := range sel.Discard {
 		s, err := h.docSession(id)
@@ -307,8 +265,6 @@ func (h *Service) CommitClose(ctx context.Context, sel CloseSelection) error {
 	return nil
 }
 
-// RestoreDirty re-marks open documents as edited if the close that followed
-// CommitClose was canceled or refused, so an unwritten draft never stays clean.
 func (h *Service) RestoreDirty(ctx context.Context, ids []string) {
 	for _, id := range ids {
 		s, err := h.docSession(id)
@@ -325,12 +281,10 @@ func (h *Service) RestoreDirty(ctx context.Context, ids []string) {
 	}
 }
 
-// DiscardDocument resolves a close decision without writing to disk.
 func (h *Service) DiscardDocument(ctx context.Context, documentID string) error {
 	return h.CommitClose(ctx, CloseSelection{Discard: []string{documentID}})
 }
 
-// SaveAnyway performs the non-interactive overwrite chosen by the user.
 func (h *Service) SaveAnyway(ctx context.Context, documentID string) error {
 	s, err := h.docSession(documentID)
 	if err != nil {
@@ -351,10 +305,6 @@ func (h *Service) SaveAnyway(ctx context.Context, documentID string) error {
 	return nil
 }
 
-// SaveForClose saves an ordinary document in place and uses the OS Save As
-// panel only for an untitled or read-only document. It rechecks the disk
-// first so closing a document another app changed never overwrites it
-// silently; the caller shows the Portrait decision for the sentinel's id.
 func (h *Service) SaveForClose(ctx context.Context, documentID string) error {
 	s, err := h.docSession(documentID)
 	if err != nil {
@@ -379,7 +329,6 @@ func (h *Service) SaveForClose(ctx context.Context, documentID string) error {
 	return h.SaveAnyway(ctx, documentID)
 }
 
-// RenameTo performs the already validated, non-interactive rename.
 func (h *Service) RenameTo(ctx context.Context, documentID, name string) error {
 	s, err := h.docSession(documentID)
 	if err != nil {
@@ -414,9 +363,6 @@ func ValidateDocumentName(name string) error {
 	return nil
 }
 
-// MoveTarget reports the file a move writes into directory: a saved
-// document keeps its name, and an untitled one takes its name with the
-// Markdown extension MyGo appends.
 func MoveTarget(doc DocumentInfo, directory string) string {
 	if directory == "" {
 		return ""
@@ -431,10 +377,6 @@ func MoveTarget(doc DocumentInfo, directory string) string {
 	return filepath.Join(directory, name+markdownExtension)
 }
 
-// MoveToFolder performs a chosen move. A displaced destination is renamed to
-// a temporary sibling first, so a move that fails in any way — a reservation,
-// a permission, a cross-device copy — puts both files back instead of
-// destroying the destination.
 func (h *Service) MoveToFolder(ctx context.Context, documentID, directory string, replace bool) error {
 	s, err := h.docSession(documentID)
 	if err != nil {
@@ -485,8 +427,6 @@ func (h *Service) MoveToFolder(ctx context.Context, documentID, directory string
 	return nil
 }
 
-// rejectOpenPath refuses a destination that another tab already has, before
-// anything on disk moves.
 func (h *Service) rejectOpenPath(documentID, target string) error {
 	canon := fsutil.CanonicalPath(target)
 	h.mu.Lock()
@@ -505,9 +445,6 @@ func (h *Service) rejectOpenPath(documentID, target string) error {
 	return nil
 }
 
-// displaceFile renames path to an empty temporary sibling in the same folder
-// and returns that sibling, so the caller can restore it or drop it once the
-// replacement commits.
 func displaceFile(path string) (string, error) {
 	temp, err := os.CreateTemp(filepath.Dir(path), ".markgogo-replace-*")
 	if err != nil {
@@ -525,9 +462,6 @@ func displaceFile(path string) (string, error) {
 	return name, nil
 }
 
-// restoreFile puts a displaced destination back after a failed move. When a
-// failed cross-volume copy left a partial file at destination while the
-// source stayed intact, clear the partial copy first so the original returns.
 func restoreFile(displaced, destination string, sourceIntact bool) error {
 	if displaced == "" {
 		return nil
@@ -545,15 +479,12 @@ func restoreFile(displaced, destination string, sourceIntact bool) error {
 	return os.Rename(displaced, destination)
 }
 
-// dropFile removes a displaced destination once the replacement committed.
 func dropFile(displaced string) {
 	if displaced != "" {
 		_ = os.Remove(displaced)
 	}
 }
 
-// ChooseFolder is the OS-only escape hatch for a destination outside the
-// workspace's Portrait folder list.
 func (h *Service) ChooseFolder(ctx context.Context) (string, error) {
 	w, _ := h.workspaceOf(ctx)
 	var parent *mygo.Window
@@ -570,8 +501,6 @@ func (h *Service) ChooseFolder(ctx context.Context) (string, error) {
 	return paths[0], nil
 }
 
-// OpenFiles uses the OS picker but routes all subsequent errors to the caller
-// instead of MyGo's document-error NSAlert. It also works with zero windows.
 func (h *Service) OpenFiles(ctx context.Context) error {
 	var parent *mygo.Window
 	if w, err := h.workspaceOf(ctx); err == nil && w != nil {

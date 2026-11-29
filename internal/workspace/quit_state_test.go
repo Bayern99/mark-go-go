@@ -163,6 +163,33 @@ func TestQuitStateFinishFlush(t *testing.T) {
 	}
 }
 
+func TestQuitStateAckRejectsBeforeMarking(t *testing.T) {
+	win, other := &mygo.Window{}, &mygo.Window{}
+	tests := []struct {
+		name    string
+		phase   quitPhase
+		attempt int
+		win     *mygo.Window
+		wantAck bool
+	}{
+		{name: "current attempt marks the window", phase: quitFlushing, attempt: 3, win: win, wantAck: true},
+		{name: "stale attempt leaves the window pending", phase: quitFlushing, attempt: 2, win: win},
+		{name: "saving phase leaves the window pending", phase: quitSaving, attempt: 3, win: win},
+		{name: "unknown window is refused", phase: quitFlushing, attempt: 3, win: other},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q := quitState{phase: tt.phase, attempt: 3, pending: map[*mygo.Window]bool{win: true}}
+			if got := q.ack(tt.win, tt.attempt); got != tt.wantAck {
+				t.Fatalf("ack = %v, want %v", got, tt.wantAck)
+			}
+			if q.pending[win] == tt.wantAck {
+				t.Fatalf("pending[win] = %v after ack %v", q.pending[win], tt.wantAck)
+			}
+		})
+	}
+}
+
 func TestQuitStateStrings(t *testing.T) {
 	words := map[quitPhase]string{
 		quitIdle:      "idle",

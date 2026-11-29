@@ -2,6 +2,8 @@
 
 Status: accepted (amends ADR 0013, ADR 0014, ADR 0015 and ADR 0020; builds on ADR 0012 and ADR 0019)
 
+> 修订（issue #234）：侧栏底栏语义弹层与欢迎页昼夜图标不再作为高频快捷例外。Space 与 Appearance 只留在 `Settings / Appearance` 与命令栏；`spaceKeys` / `spaceKeyboard` 仍由设置画廊与命令栏经 `noteSpaceTrigger` 共用。见文末「修订」。
+
 ## Context
 
 [ADR 0014](0014-wuxing-spaces-per-space-accent-and-dark-mode.md) 确立了八个五行 Space 与 16 套浅深外观的色彩系统，但在进一步深化五行体系与视觉图版时暴露出四类结构边界：
@@ -66,7 +68,7 @@ Status: accepted (amends ADR 0013, ADR 0014, ADR 0015 and ADR 0020; builds on AD
   - **戊土与土生金禁燥红**：`WuEarth`、`EarthMetal` 所有字段禁止 `#482522`。
   - **丙火与丁火禁过粉**：`BingFire`、`DingFire` 浅色禁止 `#F6DCCE`。
   - **己土禁刺眼荧光黄**：`JiEarth` 所有字段禁止 `#C9E079`。
-  - **区分度与可接受近似记录**：16 境 `(Light.Accent, Dark.Accent)` 全部 **16 对精确互异**。已明确接受以下同类色相近对（均通过 C3，并列为弹层视觉走查项，借双语名称与选中态辨识）：浅色 `GengMetal`/`GuiWater`（OKLab ΔE×100 ≈ 2.3）、`BingFire`/`WoodFire`（3.3）、`MetalWater`/`FiveElements`（4.1）；深色 `RenWater`/`GuiWater`（2.0）、`BingFire`/`WoodFire`/`DingFire`（2.3–2.6）。
+  - **区分度与可接受近似记录**：16 境 `(Light.Accent, Dark.Accent)` 全部 **16 对精确互异**。已明确接受以下同类色相近对（均通过 C3，并列为 Settings 画廊视觉走查项，借双语名称与选中态辨识）：浅色 `GengMetal`/`GuiWater`（OKLab ΔE×100 ≈ 2.3）、`BingFire`/`WoodFire`（3.3）、`MetalWater`/`FiveElements`（4.1）；深色 `RenWater`/`GuiWater`（2.0）、`BingFire`/`WoodFire`/`DingFire`（2.3–2.6）。
 - **语义色与全局脱钩色**：`Success`/`Warn`/`Danger` 维持共享默认值，仅在对比度或 30° 色相间距需要时以 `.elements()` 覆写（`WoodFire`、`MetalWater`）。已明确接受 `JiEarth` 浅色 Accent 沿用 `#815F25`（同默认 Warn，继承旧 `Earth`）、`WoodFire` Accent 沿用 `#AB372F`（同默认 Danger，按钮按既有 `ButtonWith` 规则在色相差 ≤ 35° 时自动补预警图标）。`Reader.Purple`/`Pink`（GenUI 目录具名色）、`Important`（固定语义紫混 12% Accent）与六色 `Charts` **全部保持不动**，并在 32 套外观上复核可读性与辨识度。
 
 #### 冻结色表（16 境 × 浅深双态 = 32 套，已按生产公式复算通过 0 失败；Go 合约测试随 Slice 1 落地锁值）
@@ -99,15 +101,15 @@ Status: accepted (amends ADR 0013, ADR 0014, ADR 0015 and ADR 0020; builds on AD
 1. **无文档欢迎舞台（`doc.ID == ""`）**：
    - 当前 `(Space, Light/Dark)` 图版以 `Fit(Cover)` 和每境 `ObjectPosition` 焦点铺满窗口四边，不保留纸页圆角、页边距、不透明天头或停靠侧栏；绘制图版时强制不透明，绕过 `shell.go` 的半透明布景分支。
    - 照片本身承担 Space 身份，封面不显示 Space 名称或切换器。左侧距窗口边缘 6.5% 的静区只有一组英文文字，垂直居中并略向上移。眉题 `MARK GO GO` 用 Inter 500、12pt、0.18em 字距和 62% 墨色。标题 `A Quiet Place for Markdown.` 用带碑刻感的 Libertinus Sans Regular 49.5pt、57pt 行高及 +0.002em 字距，整行控制在约 600pt，以避开崖壁、竹叶与倒影。副标题 `Open a folder to read and write, or start a blank page.` 用 Libertinus Sans Italic 21pt、32pt 行高和 75% 墨色，最大宽为窗口的 40%。下方相隔 30pt 是 Open Folder 与 New Document 两个 15pt Inter 文字链接。封面不附快捷键提示，菜单快捷键照常使用。悬停和键盘聚焦使用 Space 强调色下划线。低于 960pt 宽时标题与副标题缩为 36.5pt 和 18pt。
-   - 左下距底 40pt 是可选 Recent 脚注，最多四个 13pt Inter 工作区名以 `·` 相隔，路径仅保留在无障碍名称中。顶部不显示独立品牌字标，右侧只保留约 55% 墨色的命令、外观和设置图标，并保留 macOS 红绿灯与拖窗区；Space 切换仍属于侧栏弹层、Settings 与命令栏。文字不使用纸卡、签条或其他容器，只以尽量轻的左侧柔光与微弱底部渐变保证对比度。打开任意已有 `doc.ID` 的原文（包括未命名原文）立即恢复常规侧栏与纯纸编辑器。
+   - 左下距底 40pt 是可选 Recent 脚注，最多四个 13pt Inter 工作区名以 `·` 相隔，路径仅保留在无障碍名称中。顶部不显示独立品牌字标，右侧只保留约 55% 墨色的命令和设置图标，并保留 macOS 红绿灯与拖窗区；Space 与外观切换属于 Settings 与命令栏。文字不使用纸卡、签条或其他容器，只以尽量轻的左侧柔光与微弱底部渐变保证对比度。打开任意已有 `doc.ID` 的原文（包括未命名原文）立即恢复常规侧栏与纯纸编辑器。
    - **响应式、分屏互斥与可访问性退化**：直接按完整窗口几何判定，仅当 `!researchDocked` 且窗口满足 `width >= 720 && height >= 520`、无错误提示横幅、未开启 `HighContrast` 且图版就绪时启用摄影封面；任一条件不满足一律**退回既有居中不透明纯纸欢迎页**，纸页外继续显示当前 Space 渐变。
 2. **Settings / Appearance 5 列语义画廊**：
    - 将 [space_card.go](../../internal/portrait/space_card.go) 的 `32pt` 渐变预览升级为接近 16:9 比例的摄影缩略图画幅（保留纸色片、标记点与强调色胶囊；名称、选中勾留在图外）。
    - 明确布局：**顶部 Row 0 为 `FiveElements` 通栏卡片**，其下为 **3 行 × 5 列语义矩阵**（阳/阴/生 × 木火土金水）。将现有列数上限从 `min(4, …)`（`internal/nativeui/settings_native.go:317`）提升至 `5`；由于设置内容列 `720pt` 扣两侧 `32pt` 外边距后为 `656pt`，再进入 `SettingsGroup` 扣除发丝边框与 `SettingsRow` 两侧各 `16pt` 内边距后，网格实际可用净宽约为 **`622pt`**，因此将卡片最小宽与列距调整为满足实际净宽的阈值（如单卡最小 `116pt`、列距 `8pt`，`5×116 + 4×8 = 612pt ≤ 622pt`；或沿用 `10pt` 列距配 `114pt` 单卡，`5×114 + 4×10 = 610pt ≤ 622pt`），确保默认 `1040×720` sheet 真正渲染 5 列，窄 sheet 按组自适应折行。
-3. **侧栏底栏语义弹层（修订 ADR 0015 chrome 例外）**：
-   - 废除 8 颗色点横排；底栏收为 **1 颗「当前境」色块按钮**（无障碍 `Label("Space")` + 描述 `<Label> · <Element>`，避免与弹层和设置卡片的 `Space: <Label>` 选项同名冲突）+ 昼夜切换按钮，为文件树释放稳定高度。
-   - 点击当前境按钮打开 Portrait `Popover`（作为「打开后直接选境」的高频快捷切换例外，搜索与 Reset 唯一归属 `Settings / Appearance`）：第一行太和，下方 `3×5` 语义色块网格，采用 MyGo 原生 `RoleRadioGroup` / `RoleRadio`（每行分组，选项提供英文名、中文气势名与选中态）。
-   - **完整键盘契约**：打开时初始焦点落在当前境；`← / →` 同行移动，`↑ / ↓` 同列移动（太和行按 `↓` 落入上次或默认第 1 列，阳干行按 `↑` 落回太和）；`Home / End` 跳至首末项；`Enter / Space` 提交切换并关闭弹层、归还焦点至触发按钮；`Esc` 取消且不写偏好、关闭弹层并归还焦点至触发按钮。
+3. **侧栏底栏不再承担 Space／外观编辑（修订 ADR 0015 chrome 例外；见文末修订）**：
+   - 废除 8 颗色点横排与其后的当前境色块弹层、昼夜按钮；底栏只保留多工作区色点（切换工作区）、Settings 与新建原文。
+   - Space 与 Appearance 的完整编辑器唯一归属 `Settings / Appearance`：太和通栏加 `3×5` 语义画廊、System / Light / Dark，以及搜索与 Reset。命令栏保留 `Space: …`、`Appearance: …` 与 `Toggle Dark Mode`；macOS View 的 `Appearance…` 深链不变。
+   - 切境动效的键盘门控（`spaceKeys` / `spaceKeyboard`，经 `noteSpaceTrigger`）由设置画廊与命令栏共用，不随弹层删除。
 4. **资产管线与内存硬约束**：
    - **格式与打包（锁定 JPEG q88，零外部编码依赖）**：离线资产脚本将 32 张锁版母图统一规范为 16:9（其中 `ding_fire` 原图 `1536×1024` 保全宽、上下均衡各裁 `80px` 得 `1536×864` 保留完整竖直光隙并经人工目检签收；`wood_fire_dark` 原图 `1671×941` 补齐至 `1672×941`），输出 **64 个衍生文件**——32 张大图（`<base>_{light,dark}.jpg`，JPEG q88）+ 32 张预生成缩略图（`<base>_{light,dark}_thumb.jpg`，`640×360`，JPEG q85），放入 `resources/plates/`（随 MyGo `resources/` 机制打包，图像载荷随外部资源分发而非 `go:embed` 进二进制），并在 `resources/licenses/` 记录图像生成与授权说明；仓库内总增量控制在 ~5–8 MiB（免 LFS）。
    - **封面字体**：从 [Libertinus 7.051](https://github.com/alerque/libertinus/releases/tag/v7.051) 取 Sans Regular 与 Italic 的 OpenType 文件，以 `pyftsubset` 保留基本拉丁字符、Latin-1 标点与常用排印标点，以及 `kern`、`liga`、`calt` 特性。两个字形子集随应用内嵌，[SIL OFL 1.1](../../resources/licenses/OFL-Libertinus-Sans.txt) 随应用分发。
@@ -158,6 +160,14 @@ Status: accepted (amends ADR 0013, ADR 0014, ADR 0015 and ADR 0020; builds on AD
 
 - 实施按 Parent Spec `#221` 下的 7 张垂直切片工单（`#222`–`#228`）在独立工作树推进，统一合入集成开发分支后执行 Standards + Spec 双轴审查（显式依赖 DAG：`#222 → #223`、`#222 → #224`、`#222 → #225`、`#222 → #226`、`#224 + #225 + #226 → #227`、`#227 → #228`，其中 `#223` 只依赖 `#222`、不阻塞 `#227`）；每张合入切片均以 `scripts/verify.sh`（`go test -race ./...`、`go tool mygo vet`、Windows 交叉编译）全绿为门槛，且 `DESIGN.md` 与 `GLOSSARY.md` 随对应功能切片同步更新。
 - 自动分配仍收敛在旧 8 槽经别名后的 8 个默认落点（太和 + 金生水 + 木生火 + 五阳干），五阴干与其余三组相生境需用户手动挑选，避免静默打乱存量用户工作区身份。
+
+## 修订（issue #234）
+
+本 ADR 原 §4.3 把侧栏当前境色块 + `1+3×5` Popover 和昼夜按钮定为 ADR 0015 的高频 chrome 例外；欢迎舞台右上角也保留外观图标。该例外已撤回：
+
+- 侧栏与欢迎舞台不再提供 Space 或昼夜入口；完整选择只在 Settings 与命令栏。
+- 设置画廊与命令栏仍通过 `noteSpaceTrigger` 写入 `spaceKeys` / `spaceKeyboard`，指针切境交叉淡入与键盘首帧瞬切的覆盖改走这两条路径。
+- ADR 0015 的 chrome 例外同步收窄为工作区色点与深链。
 
 ## Alternatives considered
 

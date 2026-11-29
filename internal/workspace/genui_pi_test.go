@@ -205,7 +205,7 @@ func TestPiGenerationWritesTheViewInItsOwnTurn(t *testing.T) {
 		Format:   "a2ui",
 		Language: genui.StatementLanguage,
 	}, func(progress genui.GenerateProgress) error {
-		phases = append(phases, progress.Phase)
+		phases = append(phases, string(progress.Phase))
 		return nil
 	})
 	if done != nil {

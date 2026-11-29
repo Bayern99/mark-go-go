@@ -1,6 +1,7 @@
 package nativefeynman
 
 import (
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -328,30 +329,34 @@ func TestShellScenes(t *testing.T) {
 					t.Fatalf("scene %s does not show its production control %q: %q", sc.name, want, app.Texts())
 				}
 			}
-			path := filepath.Join(dir, prefix+sc.name+".png")
-			file, err := os.Create(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := png.Encode(file, app.Image()); err != nil {
-				_ = file.Close()
-				t.Fatal(err)
-			}
-			if err := file.Close(); err != nil {
-				t.Fatal(err)
-			}
-			exported, err := os.Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := png.Decode(exported); err != nil {
-				_ = exported.Close()
-				t.Fatalf("exported scene %s is not a complete PNG: %v", path, err)
-			}
-			if err := exported.Close(); err != nil {
-				t.Fatal(err)
-			}
+			writeScenePNG(t, filepath.Join(dir, prefix+sc.name+".png"), app.Image())
 		})
+	}
+}
+
+func writeScenePNG(t *testing.T, path string, img image.Image) {
+	t.Helper()
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, img); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := png.Decode(exported); err != nil {
+		_ = exported.Close()
+		t.Fatalf("exported scene %s is not a complete PNG: %v", path, err)
+	}
+	if err := exported.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

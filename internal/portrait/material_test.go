@@ -36,6 +36,7 @@ func TestMaterialHairlinesRemainVisibleAtOneAndTwoX(t *testing.T) {
 		surface portrait.Surface
 	}{
 		{"Raised", portrait.Materials.Raised},
+		{"Card", portrait.Materials.Card},
 		{"Pop", portrait.Materials.Pop},
 		{"Sheet", portrait.Materials.Sheet},
 		{"Page", portrait.Materials.Page},
@@ -64,6 +65,31 @@ func TestMaterialHairlinesRemainVisibleAtOneAndTwoX(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestSampleCardsAndSelectionsKeepTheirInkReadable(t *testing.T) {
+	eachLook(t, func(t *testing.T, space portrait.Space, dark bool) {
+		p, m := portrait.Colors, portrait.Materials
+		check := func(name string, face [4]float64) {
+			assertWCAGContrast(t, name+" Ink", wcagContrast(wcagColor(p.Ink), face), 7)
+			assertWCAGContrast(t, name+" Ink2", wcagContrast(wcagColor(p.Ink2), face), 4.5)
+		}
+		for _, c := range []ui.Color{m.Card.From, m.Card.To} {
+			face := wcagColor(c)
+			check("Card", face)
+			assertWCAGContrast(t, "Card caption", wcagContrast(wcagColor(p.Ink3), face), 4.5)
+		}
+		check("Paper selection", wcagColor(m.Raised.From))
+		selected := wcagColor(m.GlassCapsule.From)
+		scheme := space.In(dark)
+		for _, ground := range []ui.Color{scheme.From, scheme.To, p.Paper} {
+			for _, glass := range []ui.Color{m.Glass.Tint, m.GlassOverlay.Tint, p.Paper} {
+				face := wcagOver(selected, wcagOver(wcagColor(glass), wcagColor(ground)))
+				check("Glass selection", face)
+				assertWCAGContrast(t, "Glass selection accent icon", wcagContrast(wcagColor(p.Accent), face), 3)
+			}
+		}
+	})
 }
 
 func TestPageIsPaperFloatingOverEveryScenery(t *testing.T) {

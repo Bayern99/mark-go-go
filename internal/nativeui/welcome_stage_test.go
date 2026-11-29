@@ -62,7 +62,7 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 			if _, ok := app.AccessByRole(ui.RoleGroup, "Welcome slip"); ok {
 				t.Fatal("the full-window cover kept the retired paper slip")
 			}
-			title, ok := app.Find("A quiet place for Markdown.")
+			title, ok := app.Find("A Quiet Place for Markdown.")
 			if !ok || title.X != tc.availW*portrait.Shell.WelcomeGutterRatio {
 				t.Fatalf("cover title = %+v, want left inset %.0f", title, tc.availW*portrait.Shell.WelcomeGutterRatio)
 			}

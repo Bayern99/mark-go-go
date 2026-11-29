@@ -98,8 +98,8 @@ Status: accepted (amends ADR 0013, ADR 0014, ADR 0015 and ADR 0020; builds on AD
 
 1. **无文档欢迎舞台（`doc.ID == ""`）**：
    - 当前 `(Space, Light/Dark)` 图版以 `Fit(Cover)` 和每境 `ObjectPosition` 焦点铺满窗口四边，不保留纸页圆角、页边距、不透明天头或停靠侧栏；绘制图版时强制不透明，绕过 `shell.go` 的半透明布景分支。
-   - 照片本身承担 Space 身份，封面不显示中英文 Space 名称或 Space 切换器。左侧静区只有一组全英文文字，距左为窗口宽度的 6.5%，垂直居中并略作光学上移以避开地平线：12pt、0.18em 字距、62% 墨色的 `MARK GO GO` kicker；44pt Inter 500、1.15 行高的 `A quiet place for Markdown.`；16pt、1.6 行高、72% 墨色且最大宽为窗口 40% 的固定副标题。相隔 36pt 是 Open Folder 与 New Document 两个 15pt 文字链接，显示真实快捷键，悬停和键盘聚焦使用 Space 强调色的 1pt 下划线，不使用填充按钮或胶囊。低于 960pt 宽时标题和副标题改为 34/15pt。
-   - 左下距底 40pt 是可选 Recent 脚注，最多四个 13pt 工作区名以 `·` 相隔，路径仅保留在无障碍名称中。顶部不显示独立品牌字标，右侧只保留约 55% 墨色的命令、外观和设置图标，并保留 macOS 红绿灯与拖窗区；Space 切换仍属于侧栏弹层、Settings 与命令栏。文字不使用纸卡、签条或其他容器，只以尽量轻的左侧柔光与微弱底部渐变保证对比度。打开任意已有 `doc.ID` 的原文（包括未命名原文）立即恢复常规侧栏与纯纸编辑器。
+   - 照片本身承担 Space 身份，封面不显示 Space 名称或切换器。左侧距窗口边缘 6.5% 的静区只有一组英文文字，垂直居中并略向上移。眉题 `MARK GO GO` 用 Inter 500、12pt、0.18em 字距和 62% 墨色。标题 `A Quiet Place for Markdown.` 用带碑刻感的 Libertinus Sans Regular 49.5pt、57pt 行高及 +0.002em 字距，整行控制在约 600pt，以避开崖壁、竹叶与倒影。副标题 `Open a folder to read and write, or start a blank page.` 用 Libertinus Sans Italic 21pt、32pt 行高和 75% 墨色，最大宽为窗口的 40%。下方相隔 30pt 是 Open Folder 与 New Document 两个 15pt Inter 文字链接。封面不附快捷键提示，菜单快捷键照常使用。悬停和键盘聚焦使用 Space 强调色下划线。低于 960pt 宽时标题与副标题缩为 36.5pt 和 18pt。
+   - 左下距底 40pt 是可选 Recent 脚注，最多四个 13pt Inter 工作区名以 `·` 相隔，路径仅保留在无障碍名称中。顶部不显示独立品牌字标，右侧只保留约 55% 墨色的命令、外观和设置图标，并保留 macOS 红绿灯与拖窗区；Space 切换仍属于侧栏弹层、Settings 与命令栏。文字不使用纸卡、签条或其他容器，只以尽量轻的左侧柔光与微弱底部渐变保证对比度。打开任意已有 `doc.ID` 的原文（包括未命名原文）立即恢复常规侧栏与纯纸编辑器。
    - **响应式、分屏互斥与可访问性退化**：直接按完整窗口几何判定，仅当 `!researchDocked` 且窗口满足 `width >= 720 && height >= 520`、无错误提示横幅、未开启 `HighContrast` 且图版就绪时启用摄影封面；任一条件不满足一律**退回既有居中不透明纯纸欢迎页**，纸页外继续显示当前 Space 渐变。
 2. **Settings / Appearance 5 列语义画廊**：
    - 将 [space_card.go](../../internal/portrait/space_card.go) 的 `32pt` 渐变预览升级为接近 16:9 比例的摄影缩略图画幅（保留纸色片、标记点与强调色胶囊；名称、选中勾留在图外）。
@@ -110,6 +110,7 @@ Status: accepted (amends ADR 0013, ADR 0014, ADR 0015 and ADR 0020; builds on AD
    - **完整键盘契约**：打开时初始焦点落在当前境；`← / →` 同行移动，`↑ / ↓` 同列移动（太和行按 `↓` 落入上次或默认第 1 列，阳干行按 `↑` 落回太和）；`Home / End` 跳至首末项；`Enter / Space` 提交切换并关闭弹层、归还焦点至触发按钮；`Esc` 取消且不写偏好、关闭弹层并归还焦点至触发按钮。
 4. **资产管线与内存硬约束**：
    - **格式与打包（锁定 JPEG q88，零外部编码依赖）**：离线资产脚本将 32 张锁版母图统一规范为 16:9（其中 `ding_fire` 原图 `1536×1024` 保全宽、上下均衡各裁 `80px` 得 `1536×864` 保留完整竖直光隙并经人工目检签收；`wood_fire_dark` 原图 `1671×941` 补齐至 `1672×941`），输出 **64 个衍生文件**——32 张大图（`<base>_{light,dark}.jpg`，JPEG q88）+ 32 张预生成缩略图（`<base>_{light,dark}_thumb.jpg`，`640×360`，JPEG q85），放入 `resources/plates/`（随 MyGo `resources/` 机制打包，图像载荷随外部资源分发而非 `go:embed` 进二进制），并在 `resources/licenses/` 记录图像生成与授权说明；仓库内总增量控制在 ~5–8 MiB（免 LFS）。
+   - **封面字体**：从 [Libertinus 7.051](https://github.com/alerque/libertinus/releases/tag/v7.051) 取 Sans Regular 与 Italic 的 OpenType 文件，以 `pyftsubset` 保留基本拉丁字符、Latin-1 标点与常用排印标点，以及 `kern`、`liga`、`calt` 特性。两个字形子集随应用内嵌，[SIL OFL 1.1](../../resources/licenses/OFL-Libertinus-Sans.txt) 随应用分发。
    - **架构隔离**：`portrait.Space` 保持纯数据可比较值结构体，仅登记资源相对名（由 `snake_case(Name)` 推导）与每境 `ObjectPosition(x, y)` 焦点；图版解码与缓存器放在 `portrait` 之外（`internal/plates` 包），运行时从 `PathResources/plates` 读取，单元测试通过 `fs.FS` 注入（CI 资源完备性测试显式定位仓库 `resources/plates`）。
    - **内存与主线程守卫**：画廊只读取预生成 `640×360` 缩略图（16 张解码约 14.7 MiB），严禁主线程同步解码全尺寸原图；大图经 `DecodeBitmap` 加载，显示上传后在主线程调用 `ReleasePixels()`（注意不可对 `DecodeBitmapScaled` 依赖 `ReleasePixels`）。常驻预算：**全进程大图槽位 ≤ 2 张/每窗（上限 4 张）**，离开欢迎态、切境或关窗时释放引用，以**已解码位图计数**写入自动化预算测试。
 

@@ -14,7 +14,7 @@ import (
 var typefaces embed.FS
 
 var RegisterFonts = sync.OnceValue(func() error {
-	files, err := fs.Glob(typefaces, "fonts/*.ttf")
+	files, err := fs.Glob(typefaces, "fonts/*.[ot]tf")
 	if err != nil {
 		return err
 	}
@@ -35,6 +35,8 @@ var RegisterFonts = sync.OnceValue(func() error {
 			name = "IBM Plex Mono"
 		case strings.Contains(path, "Phosphor"):
 			name = "Phosphor"
+		case strings.HasPrefix(path, "fonts/libertinus-sans-"):
+			name = FontWelcome
 		}
 		if err := ui.RegisterFont(contents, name); err != nil {
 			return fmt.Errorf("load %s: %w", path, err)

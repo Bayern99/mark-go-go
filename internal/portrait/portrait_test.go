@@ -15,6 +15,7 @@ func TestFontStacksMatchTheirLockedValues(t *testing.T) {
 		{"display", portrait.FontDisplay, "Inter Display, Inter, IBM Plex Sans SC"},
 		{"mono", portrait.FontMono, "IBM Plex Mono, IBM Plex Sans SC"},
 		{"icons", portrait.FontIcons, "Phosphor"},
+		{"welcome", portrait.FontWelcome, "Libertinus Sans"},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s stack = %q, want %q", tc.name, tc.got, tc.want)
@@ -50,11 +51,11 @@ func TestTypeScaleMatchesItsLockedValues(t *testing.T) {
 
 func TestWelcomeCoverTokens(t *testing.T) {
 	title := portrait.Shell.WelcomeTitle
-	if title.Family != portrait.FontSans || title.Size != 44 || !near(title.Leading, 50.6) || !near(title.Tracking, 0.44) {
-		t.Fatalf("welcome title = %+v, want Inter 44/50.6 with 0.01em tracking", title)
+	if title.Family != portrait.FontWelcome || title.Size != 49.5 || !near(title.Leading, 57) || !near(title.Tracking, 0.099) {
+		t.Fatalf("welcome title = %+v, want Libertinus Sans 49.5/57 with +0.002em tracking", title)
 	}
-	if portrait.Shell.WelcomeTitleCompact.Size != 34 || portrait.Shell.WelcomeSubtitleCompact.Size != 15 {
-		t.Fatalf("compact welcome type = %.0f/%.0f, want 34/15", portrait.Shell.WelcomeTitleCompact.Size, portrait.Shell.WelcomeSubtitleCompact.Size)
+	if portrait.Shell.WelcomeTitleCompact.Size != 36.5 || portrait.Shell.WelcomeSubtitleCompact.Size != 18 {
+		t.Fatalf("compact welcome type = %g/%g, want 36.5/18", portrait.Shell.WelcomeTitleCompact.Size, portrait.Shell.WelcomeSubtitleCompact.Size)
 	}
 	if portrait.Shell.WelcomeGutterRatio != 0.065 || portrait.Shell.WelcomeSubtitleWidth != 0.4 {
 		t.Fatalf("welcome measures = %.3f/%.1f, want 0.065/0.4", portrait.Shell.WelcomeGutterRatio, portrait.Shell.WelcomeSubtitleWidth)

@@ -296,16 +296,16 @@ func (s *Shell) welcomeCoverContent(c *ui.Context, a Actions, width, height floa
 	if width < 960 {
 		title, subtitle = portrait.Shell.WelcomeTitleCompact, portrait.Shell.WelcomeSubtitleCompact
 	}
-	ui.Column(c).Absolute().Top(0).Bottom(height * 0.1).Left(width * portrait.Shell.WelcomeGutterRatio).Right(0).Justify(ui.Center).Children(func() {
+	ui.Column(c).Absolute().Top(0).Bottom(height*0.1 + portrait.Shell.WelcomeClusterLift).Left(width * portrait.Shell.WelcomeGutterRatio).Right(0).Justify(ui.Center).Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
 			portrait.Shell.WelcomeKicker.Apply(ui.Text(c, "MARK GO GO")).FontWeight(500).TextColor(portrait.Colors.Ink.Alpha(0.62)).SingleLine().Padding(0, 0, portrait.Shell.WelcomeKickerGap, 0)
-			title.Apply(ui.Text(c, "A quiet place for Markdown.")).FontWeight(500).TextColor(portrait.Colors.Ink).SingleLine().Padding(0, 0, portrait.Shell.WelcomeSubtitleGap, 0)
-			subtitle.Apply(ui.Text(c, "Open a folder to read and write, or start a blank page.")).FontWeight(400).TextColor(portrait.Colors.Ink.Alpha(0.72)).MaxWidth(width * portrait.Shell.WelcomeSubtitleWidth).Wrap().Pretty()
+			title.Apply(ui.Text(c, "A Quiet Place for Markdown.")).FontWeight(400).TextColor(portrait.Colors.Ink).SingleLine().Padding(0, 0, portrait.Shell.WelcomeSubtitleGap, 0)
+			subtitle.Apply(ui.Text(c, "Open a folder to read and write, or start a blank page.")).FontWeight(400).Italic().TextColor(portrait.Colors.Ink.Alpha(0.75)).MaxWidth(width * portrait.Shell.WelcomeSubtitleWidth).Wrap().Pretty()
 			ui.Row(c).Padding(portrait.Shell.WelcomeActionsGap, 0, 0, 0).Gap(portrait.Shell.WelcomeActionLinkGap).AlignItems(ui.Center).Children(func() {
-				if welcomeTextLink(c, "Open Folder", shortcutText(ui.Cmd|ui.Shift, "O")).Clicked() && a.OpenFolder != nil {
+				if welcomeTextLink(c, "Open Folder").Clicked() && a.OpenFolder != nil {
 					a.OpenFolder()
 				}
-				if welcomeTextLink(c, "New Document", shortcutText(ui.Cmd, "N")).Clicked() && a.NewDocument != nil {
+				if welcomeTextLink(c, "New Document").Clicked() && a.NewDocument != nil {
 					a.NewDocument()
 				}
 			})
@@ -313,18 +313,15 @@ func (s *Shell) welcomeCoverContent(c *ui.Context, a Actions, width, height floa
 	})
 }
 
-func welcomeTextLink(c *ui.Context, title, hint string) ui.Element {
+func welcomeTextLink(c *ui.Context, title string) ui.Element {
 	button := ui.ButtonBase(c.Key(title)).Label(title).Height(portrait.Shell.WelcomeActionHeight).AlignItems(ui.Center)
 	button.Children(func() {
-		ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Children(func() {
-				portrait.Shell.WelcomeButtonText.Apply(ui.Text(c, title)).FontWeight(500).TextColor(portrait.Colors.Ink).SingleLine()
-				line := ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Background(portrait.Clear).AccessHidden(true)
-				if button.Hovered() || button.FocusVisible() {
-					line.Background(portrait.Colors.Accent)
-				}
-			})
-			portrait.Shell.WelcomeButtonText.Apply(ui.Text(c, hint)).FontWeight(400).TextColor(portrait.Colors.Ink.Alpha(0.5)).SingleLine().AccessHidden(true)
+		ui.Column(c).Children(func() {
+			portrait.Shell.WelcomeButtonText.Apply(ui.Text(c, title)).FontWeight(500).TextColor(portrait.Colors.Ink).SingleLine()
+			line := ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Background(portrait.Clear).AccessHidden(true)
+			if button.Hovered() || button.FocusVisible() {
+				line.Background(portrait.Colors.Accent)
+			}
 		})
 	})
 	return button
@@ -349,7 +346,7 @@ func (s *Shell) welcomeFootnote(c *ui.Context, m Model, a Actions, width float32
 				a.OpenRecent(r.Root)
 			}
 			if i < min(4, len(m.Recents))-1 {
-				portrait.Shell.WelcomeRecentName.Apply(ui.Text(c, " · ")).TextColor(portrait.Colors.Ink.Alpha(0.55)).SingleLine().AccessHidden(true)
+				portrait.Shell.WelcomeRecentName.Apply(ui.Text(c, "·")).TextColor(portrait.Colors.Ink.Alpha(0.55)).SingleLine().AccessHidden(true)
 			}
 		}
 	})

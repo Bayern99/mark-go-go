@@ -35,3 +35,6 @@ Status: accepted
 - **`internal/ipc/ipc.go`**：`HelloReply` 在首帧回答调用方工作目录解析到的工作区，或解释不能解析的原因；连接绑定从首帧开始。
 - **`internal/ipc/ipc.go`**：路径比较先解析 symlink 并转为绝对路径，使调用方工作目录与应用打开的 workspace root 能规范比较。
 - **`internal/ipc/shim.go`**：连接断裂时，未回答请求只报告结果未知，绝不重放；否则一次工具调用可能在应用侧执行两次。
+- **`internal/agentcli/agentcli.go`**：安装链接只有解析到当前 build 携带的 command 才算 current；同一 bundle 内指向旧位置的链接不是当前安装。
+- **`internal/agentcli/agentcli.go`**：随应用携带的 markgogo 先查 shipped resource，找不到时才查应用 executable 旁边的副本。
+- **`internal/agentguide/agentguide.go`**：外部 agent 被告知的内容只有一份来源：`markgogo agent-prompt` 与设置页复制的是同一 prompt，外加静态 `SKILL.md` 和可粘贴的 MCP 配置。

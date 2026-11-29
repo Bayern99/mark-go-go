@@ -190,3 +190,4 @@ Status: accepted (amends ADR 0013, ADR 0014, ADR 0015 and ADR 0020; builds on AD
 - **`internal/portrait/space.go`**：window material 上的 scenery 是半透明的，让桌面透过窗口材质显现。
 - **`internal/portrait/space.go`**：palette dot 同时使用 Space scenery 与 mark，保证十六个五行 Space 并排时仍可区分。
 - **`internal/portrait/wuxing_test.go`**：Note 与 Important 是评审中发现相近的一对 callout tone；每个 Space 都必须让读者能够区分它们。
+- **`internal/plates/plates.go`**：full-size plate 的固定预算是整个进程最多四个 slot，命中 `CachedFull` 时在返回前原子 pin，后台 decode 开始前先在主线程释放被驱逐 bitmap 的 CPU pixels；generation wraparound 也必须保留 stale-request rejection。

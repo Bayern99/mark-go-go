@@ -80,3 +80,6 @@ Mark Go Go 采用 Portrait 2.0 界面设计语言（[ADR 0012](0012-portrait-2-c
 - **`internal/nativeeditor/preview.go`**：Markdown source 中的 `##`、`->` 与 `:==` 必须按原字符显示，禁用会把它们合成单 glyph 的 ligature 与 contextual alternate。
 - **`internal/nativeeditor/preview.go`**：quote、code、table 与 callout 背景来自 Space token；内容、Space 或 appearance 任一变化都只重建一次。
 - **`internal/nativeeditor/special.go`**：Cancel 位于 primary action 左侧，与所有 Portrait dialog 的按钮顺序一致。
+- **`internal/nativeeditor/preview_test.go`**：Preview 按 Markdown source 的行布局自己的行，但读取与复制的是 CommonMark 从这些行组成的 paragraph。
+- **`internal/nativeeditor/table.go`**：table cell 中的 pipe 必须转义，单元格内的换行写成 Markdown table 能读回的 HTML break。
+- **`internal/nativeeditor/theme.go`**：编辑器共享 syntax token 保持 `portrait.CodeTheme` 的颜色，只覆盖文档自己的 accent 与 warning，使同一代码块在编辑器和聊天中读法一致。

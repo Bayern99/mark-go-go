@@ -29,3 +29,4 @@ Status: accepted
 - **`main.go`**：Open Recent 中同名文件逐级加入父文件夹直到可区分；无法靠文件夹区分时保留完整路径。
 - **`main.go`**：Portrait 窗口尚未注册时，菜单命令回落到 front window，使 Open 仍能工作。
 - **`scripts/genplates/main.go`**：downsampling 时 Catmull-Rom kernel 必须加宽并使用 edge-replicated normalized weights，以避免缩图 aliasing。
+- **`internal/nativefeynman/scenes_test.go`**：验收 scene 必须绘制生产 surface，并用只有该 surface 拥有的 witness control 证明；welcome cache 预热只为导出确定性，Pass 2 acceptance set 不得缩小。

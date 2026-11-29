@@ -28,3 +28,5 @@ Mark Go Go 在桌面端 Go 进程内提供一个仅监听 `127.0.0.1` 随机端�
 - **`internal/mcp/server.go`**：`discoverTTL` 是客户端可缓存 discover 结果的固定时长，属于协议行为而不是实现细节。
 - **`internal/mcp/toolcalls.go`**：`read_document` 的整文件读取受 `maxReadDocumentBytes` 限制，防止大文档一次性淹没客户端上下文。
 - **`internal/mcp/toolcalls.go`**：外部通道没有 Feynman session，因此它创建的文档记录在应用为该工作区维护的 research work folder，而不是会话私有目录。
+- **`internal/mcp/external_test.go`**：MCP 测试把应用真实用户数据目录隔离开，尤其不能让写入工具的 audit records 落到真实目录。
+- **`internal/mcp/toolcalls.go`**：工具调用解析目标文档时优先使用打开文档的 id，其次才使用路径。

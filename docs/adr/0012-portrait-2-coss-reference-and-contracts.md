@@ -94,3 +94,13 @@ Portrait 的设计变量不再只以退役 WebUI 为唯一基准。每个导出�
 - **`internal/portrait/switch.go`**：switch thumb 正常跟随 `Motion.Switch`；ReduceMotion 直接放到终点，不播放移动。
 - **`internal/portrait/toast.go`**：toast 复用 ID 时更新可见 toast，而不是堆叠第二条；`ToastViewportBase` 拥有最新三条上限、timeout、focus pause 与 Escape dismissal。
 - **`internal/portrait/tone_test.go`**：hairline tone 不表达语义边界，形状由 wash 承载，因此边框 token 是 calm line 而不是需要 3:1 对比的语义边界。
+- **`internal/nativereview/checkpoints.go`**：checkpoint list 的 inset 让行 focus ring 留在 scroll viewport 内。
+- **`internal/nativeui/dialog_dark_test.go`**：每个 modal dialog 都绘制共享的 paper sheet material，Confirm、Decision 与 Prompt 不再保留较亮的 pop surface。
+- **`internal/nativeui/toast_test.go`**：success toast 只能来自显式完成通知；生成状态消失或空 selection 的 copy command 都不能捏造成功提示。
+- **`internal/portrait/alert_test.go`**：alert title 与 body 都使用 UI style，层级由 title 的 weight 表达，不靠更小 size 制造反差。
+- **`internal/portrait/decision.go`**：Decision 本身不写盘也不丢弃内容，所有磁盘行为属于 callbacks；调用方提供的值是已提交编辑，不按仍在输入的 keystroke 处理。
+- **`internal/portrait/decision.go`**：Prompt 预选择文件名 stem 时保留扩展名不选，让用户继续输入时不会先替换扩展名。
+- **`internal/portrait/form.go`**：field、menu、popover 与 dialog 的 control height 只能来自封闭的 Sizes ladder。
+- **`internal/portrait/frame.go`**：Card 是带 hairline edge 的 opaque sheet，在 Paper、Chrome 与 Glass surface 上都安全。
+- **`internal/portrait/provenance_test.go`**：token provenance 固定为 Space 拥有 accent、page 与 element colour，ink 使用共享 Wu Xing defaults；Sizes 来自 coss 三个桌面 control tier 并调成 22/28/32，Display、Title 与 Reading 保持 WebUI sizes 并采用 Arc tracking。
+- **`internal/portrait/review_regressions_test.go`**：trigger 稍后重新出现或被重新启用时，绝不能从 Keep 偷回 focus。

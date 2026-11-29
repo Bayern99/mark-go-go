@@ -50,3 +50,9 @@ GenUI 只有一条路：`agy acp`。生成流程又把 ACP 细节（进程缓存
 - **`internal/pigenui/runner.go`**：Pi 的 `handled` 表示 extension 已消费 prompt，因此没有 generation run，也不会等到 `agent_settled`。
 - **`internal/pigenui/runner.go`**：普通 Pi command 带着 turn cancellation 快速应答；prompt 先被 acknowledged，随后通过事件继续流式报告。
 - **`internal/pigenui/runner.go`**：Pi 的流式 delta 嵌在 `message_update.assistantMessageEvent`，tool run 是顶层 `tool_execution` record；事件形状属于 RPC 兼容边界。
+- **`internal/acp/generate.go`**：ACP agent 每轮只按后端声明的命令与参数启动一次，并始终在该轮自己的 folder 中运行。
+- **`internal/nativegenui/settings_page_test.go`**：窗口重新聚焦只重新检查已经测试过的后端的登录状态；它不会自行打开 model session，也不会探测没人测试过的后端。
+- **`internal/pigenui/models.go`**：模型刷新与凭证 probe 不提交 prompt，也不提交文档文本；它们在独立 folder 中短暂运行，并在返回前结束自己的进程。
+- **`internal/pirpc/process_unix.go`**：受管 CLI 放进自己的 process group，停止时杀掉整组；否则 CLI 启动的 helper 会继续持有管道，使关闭无法完成。
+- **`internal/workspace/settings.go`**：后端配置缺失的字段从 registry defaults 补齐，因此只写入部分字段的 settings 文件仍能启动对应 CLI。
+- **`internal/workspace/settings.go`**：首次运行没有可用 probe 时保持 Antigravity，让没有探测结果的 store 也有确定的后端选择。

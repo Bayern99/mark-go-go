@@ -88,7 +88,7 @@ func (p *panel) drawDefaults(c *ui.Context, id string, backend workspace.GenUIBa
 	state := p.status(id)
 	saved := genui.ModelOption{ID: backend.Model, Provider: backend.Provider}
 	levels := effortLevels(state.catalog, saved.Key())
-	portrait.SettingsGroup(c, "", func(rows *portrait.Rows) {
+	portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
 		if showBackend {
 			rows.Row(portrait.RowSpec{Title: backendTitle, Description: backendDescription}, func() {
 				ui.Row(c).Gap(portrait.Form.HelpGap).AlignItems(ui.Center).Children(func() {
@@ -167,7 +167,7 @@ func (p *panel) drawDefaults(c *ui.Context, id string, backend workspace.GenUIBa
 		}
 		if showRefresh {
 			rows.Row(portrait.RowSpec{Title: "Test & Refresh", Description: connectionDescription(state, info)}, func() {
-				button := portrait.AccentButton(c, "Test & Refresh", "Test & Refresh")
+				button := portrait.PrimaryButton(c, "Test & Refresh", "Test & Refresh")
 				button.Disabled(state.busy)
 				if button.Clicked() {
 					p.testConnection(id, true)
@@ -176,7 +176,7 @@ func (p *panel) drawDefaults(c *ui.Context, id string, backend workspace.GenUIBa
 		}
 		if showLogin {
 			rows.Row(portrait.RowSpec{Title: "Sign in in Terminal", Description: loginHint(info)}, func() {
-				if portrait.Button(c, "Sign in in Terminal", "Sign in in Terminal").Clicked() {
+				if portrait.SecondaryButton(c, "Sign in in Terminal", "Sign in in Terminal").Clicked() {
 					p.signInInTerminal(id)
 				}
 			})
@@ -324,7 +324,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery, id string,
 	}
 	info, _ := genui.BackendByID(id)
 	portrait.Disclosure(c.Key("genui-advanced-"+id), advancedTitle, &edit.advancedOpen, portrait.DisclosureSpec{Instant: q.Active()}, func() {
-		portrait.SettingsGroup(c, "", func(rows *portrait.Rows) {
+		portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
 			if showCommand {
 				rows.Row(portrait.RowSpec{Title: "Agent command", Description: "The command the backend runs.", Stacked: true}, func() {
 					ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
@@ -341,7 +341,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery, id string,
 						field := portrait.TextField(c, &edit.arguments, portrait.FieldSpec{Label: "Arguments", Placeholder: `["acp"]`, Size: portrait.Form.FieldCompact})
 						field.Frame().Grow(1).MinWidth(0)
 						field.Input().OnChange(func() { edit.argumentsEdited = true })
-						save := portrait.AccentButton(c, "Save arguments", "Save arguments")
+						save := portrait.SecondaryButton(c, "Save arguments", "Save arguments")
 						save.Disabled(!edit.argumentsEdited)
 						if save.Clicked() {
 							args, err := parseArguments(edit.arguments)
@@ -366,7 +366,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery, id string,
 }
 
 func (p *panel) drawSaveCommand(c *ui.Context, id string, edit *backendEdit) {
-	save := portrait.AccentButton(c, "Save command", "Save command")
+	save := portrait.SecondaryButton(c, "Save command", "Save command")
 	save.Disabled(!edit.commandEdited || strings.TrimSpace(edit.command) == "")
 	if save.Clicked() {
 		p.saveBackend(id, workspace.GenUIBackendPatch{Command: &edit.command})

@@ -387,7 +387,8 @@ func (r *Reading) table(c *ui.Context, p props, path string, depth int, at place
 							direction = ui.SortDescending
 						}
 					}
-					slot.Sort(direction).Justify(ui.Start)
+					slot.Sort(direction).Justify(ui.Start).Radius(portrait.Radii.M)
+					portrait.Press(slot, portrait.ActionSecondary)
 					if numeric[i] {
 						slot.Justify(ui.End)
 					}

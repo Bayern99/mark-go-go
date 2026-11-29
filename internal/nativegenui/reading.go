@@ -377,7 +377,7 @@ func (r *Reading) node(c *ui.Context, id string, parents map[string]bool) {
 					if state.expanded {
 						label = "Show fewer"
 					}
-					toggle := portrait.ButtonWith(c, label, label, portrait.ButtonSpec{Look: portrait.Quiet}).AlignSelf(ui.Start)
+					toggle := portrait.ButtonWith(c, label, label, portrait.ButtonSpec{Look: portrait.ActionSecondary}).AlignSelf(ui.Start)
 					if toggle.Clicked() {
 						state.expanded = !state.expanded
 					}
@@ -444,8 +444,8 @@ func (r *Reading) node(c *ui.Context, id string, parents map[string]bool) {
 					}
 					disabled := r.SelectItem == nil || (r.CanSelect != nil && !r.CanSelect(n))
 					b := ui.ButtonBase(c.Key(i)).Label(item.Text).Description(status).Disabled(disabled).DimDisabled(false).Gap(8).Radius(6).Padding(4, 6).AlignItems(ui.Start)
-					if b.Hovered() && !disabled {
-						b.Background(portrait.Colors.AccentSoft)
+					if !disabled {
+						portrait.Press(b, portrait.ActionSecondary)
 					}
 					b.Children(func() {
 						box := ui.Row(c).Size(16, 16).Shrink(0).Margin(6, 0, 0, 0).Radius(4).Border(1, portrait.Colors.Ink3).AlignItems(ui.Center).Justify(ui.Center)
@@ -586,7 +586,7 @@ func comparison(c *ui.Context, n Node, st *componentState) {
 						}
 					}
 					ui.Column(c.Key(i)).Width(128).Shrink(0).Role(ui.RoleColumnHeader).Label(label).Sort(order).Children(func() {
-						if portrait.ButtonWith(c, label+mark, "Sort by "+label, portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Compact}).Clicked() {
+						if portrait.ButtonWith(c, label+mark, "Sort by "+label, portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact}).Clicked() {
 							if st.column != i {
 								st.order = 0
 							}

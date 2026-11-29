@@ -19,7 +19,7 @@ type confirmFixture struct {
 
 func (f *confirmFixture) view(c *ui.Context) {
 	ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(24).Children(func() {
-		trigger := portrait.Button(c, confirmTriggerLabel, confirmTriggerLabel).Bind(&f.returnFocus)
+		trigger := portrait.SecondaryButton(c, confirmTriggerLabel, confirmTriggerLabel).Bind(&f.returnFocus)
 		if trigger.Clicked() {
 			f.open = true
 		}

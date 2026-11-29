@@ -243,7 +243,11 @@ func (p *panel) drawComposePill(c *ui.Context, v *documentView, d workspace.Docu
 		generateShortcut = request.Shortcut(ui.Cmd, ui.KeyEnter) && !request.Composing()
 	})
 	canGenerate := d.Path != ""
-	generate := portrait.ButtonWith(c, "Generate", "Generate", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact}).Disabled(!canGenerate)
+	generateLook := portrait.ActionPrimary
+	if v.noteTarget != "" {
+		generateLook = portrait.ActionSecondary
+	}
+	generate := portrait.ButtonWith(c, "Generate", "Generate", portrait.ButtonSpec{Look: generateLook, Size: portrait.Sizes.Compact}).Disabled(!canGenerate)
 	portrait.Tooltip(c, generate, "Generate", "⌘↩")
 	if (generate.Clicked() || generateShortcut) && canGenerate {
 		v.focusCancel = true

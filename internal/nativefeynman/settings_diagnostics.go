@@ -15,16 +15,16 @@ func (p *panel) statusSettings(c *ui.Context) {
 					return func() { s.doctorResult = &result }, err
 				})
 			}
-			if portrait.ButtonWith(c.Key("research-control-Verify Preview"), "Verify Preview", "Run feynman setup preview", portrait.ButtonSpec{Look: portrait.Raised, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
+			if portrait.ButtonWith(c.Key("research-control-Verify Preview"), "Verify Preview", "Run feynman setup preview", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
 				p.runSettingsUpdate(func() (func(), error) {
 					result, err := p.host.CLISetupPreview(p.window.Context(), s.root)
 					return func() { s.setupPreview = &result }, err
 				})
 			}
-			if portrait.ButtonWith(c.Key("research-control-Run Setup in Terminal"), "Run Setup in Terminal", "Launch the Feynman setup wizard in Terminal", portrait.ButtonSpec{Look: portrait.Raised, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
+			if portrait.ButtonWith(c.Key("research-control-Run Setup in Terminal"), "Run Setup in Terminal", "Launch the Feynman setup wizard in Terminal", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
 				p.launchWizard("setup", "")
 			}
-			if portrait.ButtonWith(c.Key("research-control-Refresh"), "Refresh", "Refresh Feynman CLI settings", portrait.ButtonSpec{Look: portrait.Raised, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
+			if portrait.ButtonWith(c.Key("research-control-Refresh"), "Refresh", "Refresh Feynman CLI settings", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
 				p.settingsRoot = ""
 				p.loadSettings(s.root)
 			}

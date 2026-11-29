@@ -32,7 +32,7 @@ func option(c *ui.Context, key, title, description string, look portrait.Look, s
 }
 
 func controlButton(c *ui.Context, label, description string) ui.Element {
-	return option(c, "research-control-"+label, label, description, portrait.Raised, false, false)
+	return option(c, "research-control-"+label, label, description, portrait.ActionSecondary, false, false)
 }
 
 func panelButton(c *ui.Context, label, description string) ui.Element {

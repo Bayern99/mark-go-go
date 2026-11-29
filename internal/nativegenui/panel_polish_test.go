@@ -637,6 +637,55 @@ func TestReaderNoteActionsRunCancelThenSaveFromTheRight(t *testing.T) {
 	assertPopoversInside(t, app, ui.Rect{W: polishSize, H: 420})
 }
 
+func TestGenerateYieldsThePrimaryLookWhileANoteDraftIsOpen(t *testing.T) {
+	p, v, d := polishPanel()
+	polishStatements(t, p, v,
+		`root = Col([first])`,
+		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
+	)
+	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 420)
+	app.Frame()
+	if !buttonHasAccentFace(t, app, "Generate") {
+		t.Fatal("Generate is not the primary action before a note draft opens")
+	}
+
+	v.noteTarget, v.note = "root/0", "Draft note"
+	app.Frame()
+	if !buttonHasAccentFace(t, app, "Save note") {
+		t.Fatal("Save note is not the primary action while the draft is open")
+	}
+	if buttonHasAccentFace(t, app, "Generate") {
+		t.Fatal("Generate stayed primary while the note draft is open")
+	}
+
+	v.noteTarget, v.note = "", ""
+	app.Frame()
+	if !buttonHasAccentFace(t, app, "Generate") {
+		t.Fatal("Generate did not become primary again after the draft closed")
+	}
+}
+
+func buttonHasAccentFace(t *testing.T, app *ui.Tester, label string) bool {
+	t.Helper()
+	info, ok := app.Access(label)
+	if !ok {
+		t.Fatalf("missing %q: %v", label, app.Texts())
+	}
+	px := app.Image().RGBAAt(int(info.Bounds.X)+5, int(info.Bounds.Y+info.Bounds.H/2))
+	accent := portrait.Colors.Accent
+	paper := portrait.Colors.Paper
+	accentDist := absInt(int(px.R)-int(accent.R)) + absInt(int(px.G)-int(accent.G)) + absInt(int(px.B)-int(accent.B))
+	paperDist := absInt(int(px.R)-int(paper.R)) + absInt(int(px.G)-int(paper.G)) + absInt(int(px.B)-int(paper.B))
+	return accentDist < paperDist
+}
+
+func absInt(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
 func TestShowAllKeepsItsOwnWidthInsideTheCard(t *testing.T) {
 	view, err := Open(`{"version":2,"sources":{"overview":{"heading":"Overview"}},"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"v","catalogId":"markgogo.dev:genui/v1","components":[{"id":"root","component":"KeyPoints","title":"Report","items":["One","Two","Three","Four","Five","Six"],"sources":["overview"]}]}}]}`)
 	if err != nil {

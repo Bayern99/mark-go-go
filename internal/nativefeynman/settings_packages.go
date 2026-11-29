@@ -28,7 +28,7 @@ func (p *panel) packageSettings(c *ui.Context) {
 							if portrait.ButtonWith(c, label, label+" "+item.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: item.Installed, Size: portrait.Sizes.Regular, Disabled: s.cliBusy}).Clicked() {
 								p.packageAction(action, item.Name)
 							}
-							if item.Installed && portrait.ButtonWith(c.Key("research-control-Update"), "Update", "Update "+item.Name, portrait.ButtonSpec{Look: portrait.Raised, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
+							if item.Installed && portrait.ButtonWith(c.Key("research-control-Update"), "Update", "Update "+item.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
 								p.packageAction("update", item.Name)
 							}
 						})

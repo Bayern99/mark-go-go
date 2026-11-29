@@ -55,7 +55,7 @@ var tokenProvenance = func() map[string]string {
 	for _, surface := range []string{"Card", "GlassCapsule"} {
 		register(sourceDerived, "Materials."+surface, "From", "To", "Shadows")
 	}
-	register(sourceDerived, "Frame", "Inset", "InnerRadius", "OuterRadius")
+	register(sourceDerived, "Frame", "Inset", "InnerRadius")
 	register(sourceDerived, "Form", "Field", "FieldCompact", "Radius", "PadX", "Gap", "AreaMin", "AreaCompact", "AreaPadY", "LabelGap", "HelpGap", "SelectMin", "SelectMax", "MenuRow", "MenuRadius", "MenuPad", "MenuMin", "MenuMax", "PopoverPad", "PopoverGap", "PopoverHeader", "PopoverWide", "DialogWidth", "DialogPad", "DialogGap", "ListMax", "BubbleRatio", "BubbleMax")
 	register(sourceDerived, "Settings", "TopBar", "Column", "ColumnPadX", "ColumnPadTop", "ColumnPadBottom", "GroupGap", "HeadingGap", "NavRow", "Collapse", "Row", "RowCompact", "RowPadX", "RowPadY", "RowGap", "DescriptionMax", "StatusDot", "SpaceAspect", "SpaceBannerWidth", "SpaceSelectionRing", "SpaceColumns", "SpaceCardMin", "SpaceGap")
 	register(sourceDerived, "Shell", "WorkspaceName", "Section", "PageInset", "PageRadius", "PageBar", "Strip", "Row", "SidebarWidth", "DrawerEdge", "CommandWidth", "CommandTop", "CommandRow", "Documents", "Results", "Swatch", "CommandInput", "ResearchWidth", "ResearchMin", "ResearchMax", "SidebarMin", "SidebarMax", "PageMin", "WelcomeMinWidth", "WelcomeMinHeight", "WelcomeTitle", "WelcomeTitleCompact", "WelcomeKicker", "WelcomeSubtitle", "WelcomeSubtitleCompact", "WelcomeRecentName", "WelcomeChrome", "WelcomeChromeButton", "WelcomeRecentRow", "WelcomeGutterRatio", "WelcomeSubtitleWidth", "WelcomeKickerGap", "WelcomeSubtitleGap", "WelcomeActionsGap", "WelcomeActionLinkGap", "WelcomeFootnoteBottom", "WelcomeClusterLift")
@@ -99,8 +99,8 @@ func TestEveryTokenDeclaresProvenance(t *testing.T) {
 		{"Materials.Card", portrait.Materials.Card},
 		{"Materials.GlassCapsule", portrait.Materials.GlassCapsule},
 		{"Frame", struct {
-			Inset, InnerRadius, OuterRadius float32
-		}{portrait.FrameInset, portrait.FrameInnerRadius, portrait.FrameOuterRadius}},
+			Inset, InnerRadius float32
+		}{portrait.FrameInset, portrait.FrameInnerRadius}},
 		{"Form", portrait.Form},
 		{"Settings", portrait.Settings},
 		{"Shell", portrait.Shell},
@@ -157,8 +157,8 @@ func TestTokensMatchTheirSource(t *testing.T) {
 	}); got != want {
 		t.Errorf("DefaultSkeleton = %+v, want %+v", got, want)
 	}
-	if portrait.FrameInset != 4 || portrait.FrameInnerRadius != portrait.Radii.M || portrait.FrameOuterRadius != portrait.Radii.L {
-		t.Errorf("Frame tokens = (%v, %v, %v), want (4, %v, %v)", portrait.FrameInset, portrait.FrameInnerRadius, portrait.FrameOuterRadius, portrait.Radii.M, portrait.Radii.L)
+	if portrait.FrameInset != 4 || portrait.FrameInnerRadius != portrait.Radii.M || portrait.FrameInnerRadius+portrait.FrameInset != portrait.Radii.L {
+		t.Errorf("Frame tokens = (%v, %v), want (4, %v) with inner+inset = %v", portrait.FrameInset, portrait.FrameInnerRadius, portrait.Radii.M, portrait.Radii.L)
 	}
 
 	if got, want := portrait.Colors.Accent, ui.Hex("#2E5D8C"); got != want {

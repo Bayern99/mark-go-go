@@ -576,7 +576,7 @@ func navRow(c *ui.Context, item navItem) ui.Element {
 		iconColor = portrait.Colors.Accent
 	}
 	row.Children(func() {
-		portrait.RowWash(c, row, item.selected, item.group)
+		portrait.RowCapsule(c, row, item.selected, item.group)
 		ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).ZIndex(1).Children(func() {
 			if iconColor == portrait.Colors.Accent {
 				ui.Box(c).Shrink(0).Background(portrait.Colors.Paper).Radius(portrait.Radii.XS).Children(func() {

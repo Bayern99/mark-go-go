@@ -10,7 +10,6 @@ const FrameInset float32 = 4
 
 var (
 	FrameInnerRadius = Radii.M
-	FrameOuterRadius = Radii.L
 )
 
 // Card presents content on an opaque sheet with a hairline edge. It is safe

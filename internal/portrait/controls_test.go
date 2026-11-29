@@ -42,14 +42,13 @@ func TestRaisedButtonsAreLitFromAboveAndSinkWhilePressed(t *testing.T) {
 		name  string
 		build func(c *ui.Context) ui.Element
 	}{
-		{"raised", func(c *ui.Context) ui.Element { return portrait.Button(c, "Checkpoints", "Checkpoints") }},
-		{"accent", func(c *ui.Context) ui.Element { return portrait.AccentButton(c, "Open Folder", "Open Folder") }},
-		{"icon", func(c *ui.Context) ui.Element { return portrait.IconButton(c, portrait.IconPlugs, "Plugins") }},
+		{"raised", func(c *ui.Context) ui.Element { return portrait.SecondaryButton(c, "Checkpoints", "Checkpoints") }},
+		{"accent", func(c *ui.Context) ui.Element { return portrait.PrimaryButton(c, "Open Folder", "Open Folder") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tt := ui.NewTester(onChrome(func(c *ui.Context) { tc.build(c) }), 240, 160)
 			tt.Frame()
-			info, ok := tt.AccessByRole(ui.RoleButton, map[string]string{"raised": "Checkpoints", "accent": "Open Folder", "icon": "Plugins"}[tc.name])
+			info, ok := tt.AccessByRole(ui.RoleButton, map[string]string{"raised": "Checkpoints", "accent": "Open Folder"}[tc.name])
 			if !ok {
 				t.Fatal("button missing from the accessibility tree")
 			}
@@ -83,7 +82,7 @@ func TestRaisedButtonsAreLitFromAboveAndSinkWhilePressed(t *testing.T) {
 }
 
 func TestPressedLookEasesInOverThePressDuration(t *testing.T) {
-	tt := ui.NewTester(onChrome(func(c *ui.Context) { portrait.Button(c, "Checkpoints", "Checkpoints") }), 240, 160)
+	tt := ui.NewTester(onChrome(func(c *ui.Context) { portrait.SecondaryButton(c, "Checkpoints", "Checkpoints") }), 240, 160)
 	tt.Frame()
 	info, _ := tt.AccessByRole(ui.RoleButton, "Checkpoints")
 	b := info.Bounds
@@ -100,7 +99,7 @@ func TestPressedLookEasesInOverThePressDuration(t *testing.T) {
 }
 
 func TestHoverDeepensTheRaisedShadow(t *testing.T) {
-	tt := ui.NewTester(onChrome(func(c *ui.Context) { portrait.Button(c, "Checkpoints", "Checkpoints") }), 240, 160)
+	tt := ui.NewTester(onChrome(func(c *ui.Context) { portrait.SecondaryButton(c, "Checkpoints", "Checkpoints") }), 240, 160)
 	tt.Frame()
 	info, _ := tt.AccessByRole(ui.RoleButton, "Checkpoints")
 	b := info.Bounds
@@ -116,7 +115,7 @@ func TestHoverDeepensTheRaisedShadow(t *testing.T) {
 func TestIconButtonsKeepTheirNameAndTooltip(t *testing.T) {
 	tt := ui.NewTester(onChrome(func(c *ui.Context) {
 		ui.Row(c).Gap(8).Children(func() {
-			portrait.IconButton(c, portrait.IconSidebar.Mirrored(), "Toggle research")
+			portrait.QuietIconButton(c, portrait.IconSidebar.Mirrored(), "Toggle research")
 			portrait.QuietIconButton(c, portrait.IconX, "Close Paper.md")
 		})
 	}), 240, 160)
@@ -365,7 +364,7 @@ func TestTrackIsARecessedWashUnderItsRaisedSegment(t *testing.T) {
 func TestPopoverPanelFloatsOnARaisedShadow(t *testing.T) {
 	open := true
 	tt := ui.NewTester(onChrome(func(c *ui.Context) {
-		anchor := portrait.Button(c, "More", "More documents")
+		anchor := portrait.SecondaryButton(c, "More", "More documents")
 		portrait.Popover(c, anchor, &open, func() { ui.Text(c, "Hidden.md").Padding(8) })
 	}), 320, 240)
 	tt.Frame()

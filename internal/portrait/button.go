@@ -148,28 +148,12 @@ func selectedButtonLook(b ui.Element, look Look, ink ui.Color) ui.Color {
 	return ink
 }
 
-func Button(c *ui.Context, title, label string) ui.Element {
-	return ButtonWith(c, title, label, ButtonSpec{Look: Raised})
-}
-
-func ButtonLeadingIcon(c *ui.Context, icon Icon, title, label string) ui.Element {
-	return ButtonWith(c, title, label, ButtonSpec{Look: Raised, Leading: icon})
-}
-
-func AccentButton(c *ui.Context, title, label string) ui.Element {
-	return ButtonWith(c, title, label, ButtonSpec{Look: Accent})
-}
-
 func PrimaryButton(c *ui.Context, title, label string) ui.Element {
 	return ButtonWith(c, title, label, ButtonSpec{Look: ActionPrimary})
 }
 
 func SecondaryButton(c *ui.Context, title, label string) ui.Element {
 	return ButtonWith(c, title, label, ButtonSpec{Look: ActionSecondary})
-}
-
-func IconButton(c *ui.Context, icon Icon, label string) ui.Element {
-	return ButtonWith(c, "", label, ButtonSpec{Look: Raised, Leading: icon})
 }
 
 func QuietIconButton(c *ui.Context, icon Icon, label string) ui.Element {

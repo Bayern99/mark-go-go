@@ -53,7 +53,7 @@ func TestDerivedTokenInvariants(t *testing.T) {
 	if portrait.FrameInset != 4 {
 		t.Errorf("Frame inset = %v, want 4", portrait.FrameInset)
 	}
-	if got, want := portrait.FrameOuterRadius, portrait.FrameInnerRadius+portrait.FrameInset; got != want {
+	if got, want := portrait.FrameInnerRadius+portrait.FrameInset, portrait.Radii.L; got != want {
 		t.Errorf("Frame outer radius = %v, want inner radius + inset = %v", got, want)
 	}
 	eachLook(t, func(t *testing.T, _ portrait.Space, dark bool) {

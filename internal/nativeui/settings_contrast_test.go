@@ -12,14 +12,18 @@ import (
 const settingsPixelScale = 2
 
 func TestSettingsContrastOnPaintedSurfaces(t *testing.T) {
+	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	for _, space := range portrait.Spaces {
 		for _, appearance := range []portrait.Appearance{portrait.Light, portrait.Dark} {
 			t.Run(space.Name+"/"+string(appearance), func(t *testing.T) {
-				shell, model, app := newSceneryApp(t, space.Name, ui.Preferences{})
-				model.Appearance = appearance
-				app.SetScale(settingsPixelScale)
+				model := Model{Appearance: appearance, Spaces: map[string]string{"": space.Name}}
+				var shell Shell
 				shell.OpenSettings("general")
-				app.Frame()
+				app := ui.NewTester(func(c *ui.Context) {
+					shell.Draw(c, model, Actions{}, Slots{})
+				}, 1280, 820)
+				app.SetScale(settingsPixelScale)
+				rest := app.Image()
 				for _, category := range []string{"General", "Appearance", "Diagnostics"} {
 					tab := settingsAccess(t, app, ui.RoleTab, category)
 					ink, threshold := portrait.Colors.Ink2, 4.5
@@ -29,16 +33,17 @@ func TestSettingsContrastOnPaintedSurfaces(t *testing.T) {
 					if tab.Selected {
 						ink, threshold = portrait.Colors.Ink, 7
 					}
-					assertSettingsNavInk(t, app, tab, ink, threshold)
+					assertSettingsNavInk(t, app, rest, tab, ink, threshold)
 				}
+				assertSettingsSearchInk(t, app, rest, "placeholder", portrait.Colors.Ink2, 4.5)
+
 				hover := settingsAccess(t, app, ui.RoleTab, "Appearance")
 				app.Move(hover.Bounds.X+hover.Bounds.W/2, hover.Bounds.Y+hover.Bounds.H/2)
-				assertSettingsNavInk(t, app, hover, portrait.Colors.Ink, 7)
+				assertSettingsNavInk(t, app, app.Image(), hover, portrait.Colors.Ink, 7)
 
-				assertSettingsSearchInk(t, app, "placeholder", portrait.Colors.Ink2, 4.5)
 				app.Key(0, ui.KeySlash)
 				app.Type("Line numbers")
-				assertSettingsSearchInk(t, app, "query", portrait.Colors.Ink, 7)
+				assertSettingsSearchInk(t, app, app.Image(), "query", portrait.Colors.Ink, 7)
 			})
 		}
 	}
@@ -80,13 +85,13 @@ func settingsAccess(t *testing.T, app *ui.Tester, role ui.Role, name string) ui.
 	return node
 }
 
-func assertSettingsNavInk(t *testing.T, app *ui.Tester, tab ui.AccessInfo, ink ui.Color, want float64) {
+func assertSettingsNavInk(t *testing.T, app *ui.Tester, img *image.RGBA, tab ui.AccessInfo, ink ui.Color, want float64) {
 	t.Helper()
 	text := settingsTextBounds(t, app, tab.Name)
 	if tab.Selected {
-		assertSettingsSurface(t, app.Image(), tab.Bounds, text.X+text.W+2, portrait.Materials.PaperCapsule.From)
+		assertSettingsSurface(t, img, tab.Bounds, text.X+text.W+2, portrait.Materials.PaperCapsule.From)
 	}
-	if err := settingsInkError(app.Image(), text, tab.Bounds, text.X+text.W+2, ui.Rect{}, ink, want); err != nil {
+	if err := settingsInkError(img, text, tab.Bounds, text.X+text.W+2, ui.Rect{}, ink, want); err != nil {
 		t.Errorf("navigation %s: %v", tab.Name, err)
 	}
 }
@@ -100,15 +105,15 @@ func settingsTextBounds(t *testing.T, app *ui.Tester, name string) ui.Rect {
 	return bounds
 }
 
-func assertSettingsSearchInk(t *testing.T, app *ui.Tester, state string, ink ui.Color, want float64) {
+func assertSettingsSearchInk(t *testing.T, app *ui.Tester, img *image.RGBA, state string, ink ui.Color, want float64) {
 	t.Helper()
 	surface := settingsAccess(t, app, ui.RoleGroup, "Settings search field").Bounds
 	text := settingsAccess(t, app, ui.RoleTextField, "Search settings").Bounds
 	caret, _ := app.TextCaret()
 	backdropX := text.X + text.W - 4
 	text.W -= 6
-	assertSettingsSurface(t, app.Image(), surface, backdropX, portrait.Colors.Paper)
-	if err := settingsInkError(app.Image(), text, surface, backdropX, caret, ink, want); err != nil {
+	assertSettingsSurface(t, img, surface, backdropX, portrait.Colors.Paper)
+	if err := settingsInkError(img, text, surface, backdropX, caret, ink, want); err != nil {
 		t.Errorf("search %s: %v", state, err)
 	}
 }

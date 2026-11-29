@@ -225,7 +225,7 @@ func TestResearchSendButtonSinksWhilePressed(t *testing.T) {
 	}
 }
 
-func TestResearchToolbarActionsAreQuietAndShowWhatIsOpen(t *testing.T) {
+func TestResearchToolbarSeparatesTextActionsFromIconControls(t *testing.T) {
 	p := fixtureReadyPanel()
 	app := ui.NewTester(func(c *ui.Context) { drawWidePane(c, p) }, 1280, 820)
 	app.Frame()
@@ -243,10 +243,20 @@ func TestResearchToolbarActionsAreQuietAndShowWhatIsOpen(t *testing.T) {
 		y := info.Bounds.Y + info.Bounds.H/2
 		return at(info.Bounds.X+3, y), at(info.Bounds.X-2, y)
 	}
-	for _, name := range []string{"Workspace conversation history", "Attach source files", "Browse workflows, skills and extensions"} {
+	for _, name := range []string{"Workspace conversation history", "Attach source files"} {
 		if inside, outside := edge(name); inside != outside {
 			t.Errorf("%s paints a raised fill at rest: %d vs surrounding %d", name, inside, outside)
 		}
+	}
+	actions, ok := app.AccessByRole(ui.RoleButton, "Browse workflows, skills and extensions")
+	if !ok {
+		t.Fatal("missing Actions")
+	}
+	img := app.Image()
+	x := int(actions.Bounds.X + actions.Bounds.W/2)
+	y := int(actions.Bounds.Y+actions.Bounds.H) + 1
+	if shadow, ground := img.RGBAAt(x, y), img.RGBAAt(x, y+9); shadow.R >= ground.R {
+		t.Fatalf("Actions casts no shadow below its edge: %v on %v", shadow, ground)
 	}
 	p.state.sessionsOpen = true
 	app.Frame()

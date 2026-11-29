@@ -14,10 +14,10 @@ func (p *panel) files(c *ui.Context) {
 	ui.Row(c.Key("research-files-heading")).Gap(portrait.Form.Gap).Margin(0, 0, portrait.Form.Gap, 0).AlignItems(ui.Center).Children(func() {
 		sectionTitle(c, "Research files")
 		ui.Row(c).Grow(1)
-		if controlButton(c, "Refresh", "Refresh research artifacts").Disabled(s.filesLoading || s.status == statusWorking).Clicked() {
+		if portrait.PrimaryButton(c, "Refresh", "Refresh research artifacts").Disabled(s.filesLoading || s.status == statusWorking).Clicked() {
 			p.refreshFiles(s.root)
 		}
-		if controlButton(c, "Open folder", "Reveal the research output folder").Clicked() {
+		if panelButton(c, "Open folder", "Reveal the research output folder").Clicked() {
 			p.run(func() error { return p.host.RevealOutputs(p.window.Context(), s.root) })
 		}
 	})
@@ -38,7 +38,7 @@ func (p *panel) files(c *ui.Context) {
 		if len(s.artifacts) == 0 {
 			return
 		}
-		list := portrait.Card(c).FillWidth().Padding(0).Radius(portrait.Radii.L).Clip()
+		list := portrait.RaisedCard(c).FillWidth().Padding(0).Radius(portrait.Radii.L).Clip()
 		list.Children(func() {
 			for i, file := range s.artifacts {
 				if i > 0 {
@@ -73,7 +73,7 @@ func (p *panel) fileRow(c *ui.Context, file review.ResearchArtifact) {
 				if file.Missing {
 					description = "Restore the deleted research artifact"
 				}
-				button := portrait.ButtonWith(c, action, description, portrait.ButtonSpec{Look: portrait.Raised, Size: portrait.Sizes.Regular})
+				button := portrait.ButtonWith(c, action, description, portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular})
 				button.Disabled(p.state.status == statusWorking && (file.Proposal || file.Missing))
 				if button.Clicked() {
 					p.openArtifact(file)

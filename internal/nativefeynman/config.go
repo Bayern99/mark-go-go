@@ -291,7 +291,7 @@ func (p *panel) configPicker(c *ui.Context, picker researchPicker) {
 	currentLabel := currentResearchPickerLabel(picker)
 	description := picker.label + ": " + currentLabel
 	button := portrait.ButtonWith(c.Key("research-config-"+picker.key), currentLabel, picker.label, portrait.ButtonSpec{
-		Look: portrait.Quiet, Size: portrait.Sizes.Regular, Leading: picker.icon, Trailing: portrait.IconCaretDown,
+		Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Leading: picker.icon, Trailing: portrait.IconCaretDown,
 	}).Value(currentLabel).MinWidth(0).MaxWidth(max(float32(96), width*0.62)).Expanded(*open).Disabled(picker.disabled)
 	button = portrait.Tooltip(c, button, description)
 	if button.Clicked() {
@@ -363,7 +363,7 @@ func (p *panel) configPicker(c *ui.Context, picker researchPicker) {
 			})
 		})
 		if picker.key == "model" {
-			manage := portrait.ButtonWith(c.Key("manage-models"), "Manage models & providers…", "Manage models and providers", portrait.ButtonSpec{Look: portrait.Quiet, Trailing: portrait.IconCaretRight}).FillWidth()
+			manage := portrait.ButtonWith(c.Key("manage-models"), "Manage models & providers…", "Manage models and providers", portrait.ButtonSpec{Look: portrait.ActionSecondary, Trailing: portrait.IconCaretRight}).FillWidth()
 			if manage.Clicked() {
 				*open = false
 				state.query, state.provider = "", ""
@@ -415,7 +415,7 @@ func (p *panel) pickerRowView(c *ui.Context, picker researchPicker, row pickerRo
 	if row.kind != pickerChoice {
 		key = "research-picker-provider-" + picker.key + "-" + row.provider + "-" + strconv.Itoa(int(row.kind))
 	}
-	spec := portrait.ListRowSpec{Title: row.item.label, Detail: row.item.detail, Label: row.label(), Selected: row.item.current}
+	spec := portrait.ListRowSpec{Title: row.item.label, Detail: row.item.detail, Label: row.label(), Selected: row.item.current, Glass: true}
 	switch row.kind {
 	case pickerBack:
 		spec.Icon, spec.Title, spec.Detail = portrait.IconCaretLeft, "Back", providerLabel(row.provider)
@@ -431,9 +431,6 @@ func (p *panel) pickerRowView(c *ui.Context, picker researchPicker, row pickerRo
 		}
 	}
 	b := portrait.ListRow(c.Key(key), spec)
-	if row.item.current {
-		b.Background(portrait.Colors.AccentSoft)
-	}
 	if row.kind == pickerChoice {
 		b.Checked(row.item.current)
 	}

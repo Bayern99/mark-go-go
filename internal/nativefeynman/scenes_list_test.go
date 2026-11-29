@@ -142,6 +142,36 @@ func wuxingScenes() []shellScene {
 	return append(scenes, pass2Scenes()...)
 }
 
+func materialRolloutScenes() []shellScene {
+	var scenes []shellScene
+	for _, theme := range []struct {
+		space string
+		dark  bool
+	}{{"JiaWood", false}, {"MetalWater", true}} {
+		suffix := "_light"
+		if theme.dark {
+			suffix = "_dark"
+		}
+		for _, sc := range []shellScene{
+			{name: "material_main"},
+			{name: "material_command", act: func(app *ui.Tester) { app.Key(ui.Cmd, ui.KeyK) }},
+			{name: "material_confirm", dialog: "revert_confirm"},
+			{name: "material_general", feynman: true, act: openSettingsScene("general")},
+			{name: "material_editor", feynman: true, act: openSettingsScene("Editor")},
+			{name: "material_research", feynman: true, research: func(p *panel) {
+				sceneActionCommands(p)
+				p.state.draft = "Compare the notes on page materials."
+			}},
+		} {
+			sc.name += "_" + theme.space + suffix
+			sc.space, sc.dark, sc.mode = theme.space, theme.dark, "preview"
+			sc.width, sc.height = 1280, 820
+			scenes = append(scenes, sc)
+		}
+	}
+	return scenes
+}
+
 func pass2Scenes() []shellScene {
 	var scenes []shellScene
 	for _, dark := range []bool{false, true} {

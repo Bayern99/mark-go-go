@@ -37,7 +37,7 @@
 | 欢迎舞台 · Welcome stage | 无文档时的全出血摄影封面，图版铺满窗口并承担 Space 身份。左侧是 Libertinus Sans 英文标题与斜体副标题，以及 Inter 眉题和不附快捷键提示的文字链接；左下是可选的 Inter Recent 脚注。研究面板停靠、窗口不足 `720×520`、出现错误提示、高对比或图版未就绪时，退回纯纸欢迎页。 |
 | 侧栏 · Sidebar | 布景左侧的导航：命令入口、文档标签、工作区、文件或大纲；底栏保留多工作区色点、Settings 与新建原文。Space 与外观在 `Settings / Appearance` 和命令栏切换。 |
 | 设置中心 · Settings Center | `⌘,` 打开的统一设置 sheet；分类导航、实时搜索、重置与深链都从这里进入。 |
-| 设置页 · Settings page | 通过 `SettingsPage` 注册的一个设置分类；拥有标签、图标、关键词、绘制、可见性与可选重置行为。 |
+| 设置页 · Settings page | 通过 `SettingsPage` 注册的设置分类或插件详情分区；拥有标签、图标、关键词、绘制、可见性与可选重置行为。 |
 | 插件 · Plugin | 可在 `Settings / Plugins` 单独开关的功能模块（Feynman、GenUI、Git Checkpoints）。GenUI 缺省开启，其余缺省关闭；开关保存在 `mgo.plugin.*`。 |
 | 命令栏 · Command Bar | `⌘K` 打开的浮层，搜索原文、文件、标题并执行命令。 |
 | 色调 · Tone | Portrait 的一组语义配色：Neutral、Accent（即 Success）、Info、Warning 或 Danger。 |

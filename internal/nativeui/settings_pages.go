@@ -1,15 +1,18 @@
 package nativeui
 
 import (
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/egoist/mygo/ui"
 )
 
-// SettingsPage is one registered Settings Center destination.
 type SettingsPage struct {
 	ID, Section, Label string
+	Plugin             string
+	DefaultSection     bool
 	Icon               portrait.Icon
 	Order              int
 	Visible            func() bool
@@ -87,8 +90,102 @@ func (q SettingsQuery) PageMatch(page SettingsPage) bool {
 	return q.Matches(page.Label, page.Section, page.Keywords...)
 }
 
-func settingsPages(slots Slots) []SettingsPage {
-	return slots.Settings
+func (p SettingsPage) route() string {
+	if p.Plugin != "" {
+		return pluginSettingsRoute(p.Plugin) + "/" + p.ID
+	}
+	return p.ID
+}
+
+func (p SettingsPage) category() string {
+	if p.Plugin != "" {
+		return "plugins"
+	}
+	return p.ID
+}
+
+func pluginSettingsRoute(plugin string) string {
+	return "plugins/" + plugin
+}
+
+type settingsCatalog struct {
+	pages, categories []SettingsPage
+	plugins           map[string]string
+}
+
+func (s *Shell) settingsCatalog(m Model, a Actions, slots Slots) settingsCatalog {
+	catalog := settingsCatalog{plugins: map[string]string{}}
+	for _, plugin := range pluginSettings(m, a) {
+		if plugin.on {
+			catalog.plugins[plugin.id()] = plugin.name
+		}
+	}
+	for _, page := range mergeSettingsPages(append(s.nativeSettingsPages(m, a, slots), slots.Settings...)) {
+		if page.Visible != nil && !page.Visible() || page.Plugin != "" && catalog.plugins[page.Plugin] == "" {
+			continue
+		}
+		catalog.pages = append(catalog.pages, page)
+	}
+	sort.SliceStable(catalog.pages, func(i, j int) bool { return catalog.pages[i].Order < catalog.pages[j].Order })
+	for _, page := range catalog.pages {
+		if page.Plugin == "" {
+			catalog.categories = append(catalog.categories, page)
+		}
+	}
+	return catalog
+}
+
+func (s settingsCatalog) sections(plugin string) []SettingsPage {
+	var sections []SettingsPage
+	if plugin == "" {
+		return sections
+	}
+	for _, page := range s.pages {
+		if page.Plugin == plugin {
+			sections = append(sections, page)
+		}
+	}
+	return sections
+}
+
+func (s settingsCatalog) resolve(route string) (SettingsPage, string) {
+	if page := settingsPageByID(s.pages, route); page.ID != "" {
+		return page, ""
+	}
+	switch route {
+	case "models", "search", "mcp", "packages":
+		route = pluginSettingsRoute("feynman") + "/" + route
+	}
+	if rest, ok := strings.CutPrefix(route, "plugins/"); ok {
+		plugin, section, _ := strings.Cut(rest, "/")
+		if section != "" {
+			if page := settingsPageByID(s.pages, route); page.ID != "" {
+				return page, ""
+			}
+		}
+		sections := s.sections(plugin)
+		if i := slices.IndexFunc(sections, func(p SettingsPage) bool { return p.DefaultSection }); i >= 0 {
+			return sections[i], ""
+		}
+		if len(sections) > 0 {
+			return sections[0], ""
+		}
+		return settingsPageByID(s.categories, "plugins"), plugin
+	}
+	return s.categories[0], ""
+}
+
+func (s settingsCatalog) path(page SettingsPage) string {
+	if page.Plugin != "" {
+		return s.plugins[page.Plugin] + " / " + page.Label
+	}
+	return page.Label
+}
+
+func (s settingsCatalog) categoryHasHits(id string, search *settingsSearchState) bool {
+	return slices.ContainsFunc(s.pages, func(p SettingsPage) bool {
+		return p.category() == id && search.hits(p.route()) > 0
+	})
 }
 
 func mergeSettingsPages(pages []SettingsPage) []SettingsPage {
@@ -99,7 +196,7 @@ func mergeSettingsPages(pages []SettingsPage) []SettingsPage {
 		}
 		found := -1
 		for i := range merged {
-			if merged[i].ID == page.ID {
+			if merged[i].route() == page.route() {
 				found = i
 				break
 			}

@@ -166,6 +166,8 @@ func TestShellScenes(t *testing.T) {
 		scenes = wuxingScenes()
 	case "material-rollout":
 		scenes = materialRolloutScenes()
+	case "feynman-settings":
+		scenes = feynmanSettingsScenes()
 	}
 	t.Logf("exporting %d scenes", len(scenes))
 	plateStore := scenePlateStore()
@@ -288,6 +290,9 @@ func TestShellScenes(t *testing.T) {
 				sceneWindow.DrawDialog(c)
 			}, sc.width, sc.height)
 			app.SetScale(2)
+			if sc.settings != "" {
+				shell.OpenSettings(sc.settings)
+			}
 			app.Frame()
 			if sc.act != nil {
 				sc.act(app)
@@ -330,7 +335,7 @@ func TestShellScenes(t *testing.T) {
 			}
 			// Each production surface must show a control only it has, so a
 			// scene cannot pass with a stand-in panel.
-			for _, want := range sceneWitnesses(sc) {
+			for _, want := range append(sceneWitnesses(sc), sc.witness...) {
 				if _, ok := app.Find(want); !ok {
 					t.Fatalf("scene %s does not show its production control %q: %q", sc.name, want, app.Texts())
 				}
@@ -414,7 +419,7 @@ func sceneWitnesses(sc shellScene) []string {
 	case sc.name == "settings_mcp_add_light":
 		return []string{"Project-local"}
 	case sc.name == "settings_search_dark":
-		return []string{"Search & Papers", "Web search"}
+		return []string{"Open Feynman / Search & Papers", "Web search"}
 	case strings.HasPrefix(sc.name, "settings_genui_"):
 		return []string{"Agent backend"}
 	case strings.HasPrefix(sc.name, "settings_external_agents_"):

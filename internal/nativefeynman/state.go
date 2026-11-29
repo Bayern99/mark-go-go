@@ -58,6 +58,7 @@ type paneState struct {
 	includeDoc    bool
 	selectedTab   string
 	actionsOpen   bool
+	actionsOrigin actionsOrigin
 	sessionsOpen  bool
 	sessionRows   []feynman.ResearchConversation
 	sessionFilter string

@@ -279,7 +279,7 @@ func TestSlashPopoverStaysAboveComposerAndRemembersEscape(t *testing.T) {
 	}
 	app.Key(0, ui.KeyEscape)
 	app.Frame()
-	if p.state.actionsOpen || p.actionsOrigin != actionsSuppressed {
+	if p.state.actionsOpen || p.state.actionsOrigin != actionsSuppressed {
 		t.Fatal("Escape did not dismiss and remember the slash popover")
 	}
 	app.Type("iew")
@@ -298,14 +298,14 @@ func TestSlashPopoverStaysAboveComposerAndRemembersEscape(t *testing.T) {
 	if p.state.draft != "/review" {
 		t.Fatalf("draft after editing back = %q, want /review", p.state.draft)
 	}
-	if p.state.actionsOpen || p.actionsOrigin != actionsSuppressed {
-		t.Fatalf("matching slash draft reopened or reset suppression: open %v origin %v", p.state.actionsOpen, p.actionsOrigin)
+	if p.state.actionsOpen || p.state.actionsOrigin != actionsSuppressed {
+		t.Fatalf("matching slash draft reopened or reset suppression: open %v origin %v", p.state.actionsOpen, p.state.actionsOrigin)
 	}
 	if err := app.Click("Browse workflows, skills and extensions"); err != nil {
 		t.Fatal(err)
 	}
 	app.Frame()
-	if !p.state.actionsOpen || p.actionsOrigin == actionsSuppressed {
+	if !p.state.actionsOpen || p.state.actionsOrigin == actionsSuppressed {
 		t.Fatal("manual Actions click did not reopen the dismissed popover")
 	}
 	if err := app.Click("Filter research actions"); err != nil {

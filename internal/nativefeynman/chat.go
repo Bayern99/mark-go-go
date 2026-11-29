@@ -391,7 +391,7 @@ func (p *panel) composer(c *ui.Context) {
 					if key.Mods != 0 {
 						return false
 					}
-					if s.actionsOpen && p.actionsOrigin == actionsFromSlash {
+					if s.actionsOpen && p.state.actionsOrigin == actionsFromSlash {
 						commands := p.filteredCommands(p.commandQuery)
 						switch key.Key {
 						case ui.KeyDown, ui.KeyUp:
@@ -431,23 +431,23 @@ func (p *panel) composer(c *ui.Context) {
 			}
 			if draftEditor.Changed() {
 				if !strings.HasPrefix(s.draft, "/") {
-					if p.actionsOrigin == actionsFromSlash {
+					if p.state.actionsOrigin == actionsFromSlash {
 						p.commandQuery = ""
 					}
 					p.closeActions()
-				} else if p.actionsOrigin == actionsFromSlash && !strings.Contains(strings.TrimPrefix(s.draft, "/"), "/") {
+				} else if p.state.actionsOrigin == actionsFromSlash && !strings.Contains(strings.TrimPrefix(s.draft, "/"), "/") {
 					p.commandQuery = strings.TrimSpace(strings.TrimPrefix(s.draft, "/"))
 					p.commandSelection.Reset()
 					s.actionsOpen = true
-				} else if p.actionsOrigin != actionsSuppressed && p.slashCommandMatches(s.draft) {
+				} else if p.state.actionsOrigin != actionsSuppressed && p.slashCommandMatches(s.draft) {
 					p.commandQuery = strings.TrimSpace(strings.TrimPrefix(s.draft, "/"))
 					p.commandSelection.Reset()
 					p.openActions(actionsFromSlash)
-				} else if p.actionsOrigin == actionsFromSlash || strings.Contains(strings.TrimPrefix(s.draft, "/"), "/") {
-					if p.actionsOrigin == actionsFromSlash {
+				} else if p.state.actionsOrigin == actionsFromSlash || strings.Contains(strings.TrimPrefix(s.draft, "/"), "/") {
+					if p.state.actionsOrigin == actionsFromSlash {
 						p.commandQuery = ""
 					}
-					if p.actionsOrigin == actionsSuppressed {
+					if p.state.actionsOrigin == actionsSuppressed {
 						s.actionsOpen = false
 					} else {
 						p.closeActions()
@@ -478,7 +478,7 @@ func (p *panel) composer(c *ui.Context) {
 				if actionsPopover.Dismissed() {
 					p.actionsFocusFilter = false
 					escaped := !actionsPopover.PressedInside() && !actionsPopover.PressedOutside()
-					if p.actionsOrigin == actionsFromButton {
+					if p.state.actionsOrigin == actionsFromButton {
 						p.closeActions()
 						if escaped {
 							actionsBtn.Focus()

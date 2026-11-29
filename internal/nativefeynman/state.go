@@ -101,10 +101,6 @@ func newPaneState(root string) *paneState {
 	}
 }
 
-// restoreDraft returns submitted input to the composer after a failure without
-// overwriting anything the user typed while the request was in flight. When
-// the user already started a new draft, the failed submission and its sources
-// stay separately available for recovery instead of being dropped or merged.
 func (s *paneState) restoreDraft(rawDraft string, sources []string) {
 	if s.draft == "" && len(s.sources) == 0 {
 		s.draft = rawDraft

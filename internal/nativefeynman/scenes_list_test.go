@@ -564,8 +564,6 @@ const previewOrgansDocument = `# Preview Organs
 ` + "```go\nfunc calm() string {\n\treturn \"shared syntax\"\n}\n```" + `
 `
 
-// sceneFolders is the move picker's list: every folder of the recorded
-// workspace, including one the sidebar shows collapsed.
 func sceneFolders() []workspace.NavEntry {
 	root := "/Users/ada/Field Notes"
 	folder := func(name, rel string, depth int) workspace.NavEntry {
@@ -579,8 +577,6 @@ func sceneFolders() []workspace.NavEntry {
 	}
 }
 
-// sceneReview is the recorded review state the proposal, checkpoint and diff
-// scenes draw through nativereview.
 func sceneReview() nativereview.SceneState {
 	root := "/Users/ada/Field Notes"
 	path := root + "/Essays/Quiet Software.md"
@@ -614,8 +610,6 @@ func sceneReview() nativereview.SceneState {
 	return state
 }
 
-// sceneStatements is a published view whose statements draw every control the
-// reader renders, so the controls scene exercises the production widgets.
 const sceneStatements = `{
   "version": 3,
   "language": "openui-lang/1.0",
@@ -647,7 +641,6 @@ func sceneChatOrgans(p *panel) {
 	p.state.messages = []message{{kind: "assistant", messageID: "organs", text: previewOrgansDocument}}
 }
 
-// TestPass2SceneCoverage keeps the Pass 2 acceptance set from shrinking.
 func TestPass2SceneCoverage(t *testing.T) {
 	scenes := pass2Scenes()
 	if len(scenes) < 44 {

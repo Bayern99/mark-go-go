@@ -223,8 +223,6 @@ func TestShellScenes(t *testing.T) {
 				}
 				model = nativeui.Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/Users/ada/Field Notes"}, {Name: "Lab", Root: "/Users/ada/Lab"}}, Appearance: model.Appearance, Spaces: spaces}
 				if plateStore != nil {
-					// Pre-warming makes the exported welcome scene deterministic;
-					// production reaches the same cache hit through Prefetch.
 					welcomeSpace := portrait.DefaultSpace
 					if named, ok := portrait.SpaceNamed(sc.space); ok {
 						welcomeSpace = named
@@ -254,9 +252,6 @@ func TestShellScenes(t *testing.T) {
 			if named, ok := portrait.SpaceNamed(sc.space); ok {
 				space = named
 			}
-			// Every scene draws production surfaces: the dialogs come from
-			// Window.drawDialog, the review panels from nativereview's own
-			// draw code, and the reading controls from nativegenui's.
 			sceneWindow := nativeui.SceneWindow(model.Workspace, model.Navigation, sceneFolders(), sourceText, space, sc.dark)
 			if sc.name == "dense_sidebar_genui_failure_light" || sc.name == "feynman_working_light" {
 				p.window = sceneWindow
@@ -376,8 +371,6 @@ func TestShellScenes(t *testing.T) {
 					t.Fatal("link hover scene has no visible hover-card actions")
 				}
 			}
-			// Each production surface must show a control only it has, so a
-			// scene cannot pass with a stand-in panel.
 			for _, want := range append(sceneWitnesses(sc), sc.witness...) {
 				if _, ok := app.Find(want); !ok {
 					t.Fatalf("scene %s does not show its production control %q: %q", sc.name, want, app.Texts())
@@ -414,7 +407,6 @@ func writeScenePNG(t *testing.T, path string, img image.Image) {
 	}
 }
 
-// sceneWitnesses names the control a surface is known by.
 func sceneWitnesses(sc shellScene) []string {
 	switch {
 	case strings.HasPrefix(sc.name, "material_main_"):

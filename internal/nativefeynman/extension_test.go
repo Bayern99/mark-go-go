@@ -104,13 +104,11 @@ func TestEmptyRootDisconnectSwitchesToEmptyRoot(t *testing.T) {
 		questionPending: true,
 	}
 
-	// Disabling plugin while root remains non-empty disconnects without clearing state.root.
 	p.disconnect(false)
 	if p.connected != "" || p.state.status != statusOffline || p.state.root != oldState.root {
 		t.Fatalf("disconnect(false): connected=%q status=%q root=%q", p.connected, p.state.status, p.state.root)
 	}
 
-	// Empty workspace root clears state via switchRoot(""), even when already disconnected.
 	p.disconnect(true)
 	if p.state.root != "" || p.state.status != statusOffline {
 		t.Fatalf("disconnect(true): root=%q status=%q", p.state.root, p.state.status)

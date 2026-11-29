@@ -258,7 +258,6 @@ func (s *Shell) welcomeStage(c *ui.Context, m Model, a Actions, plate *ui.Bitmap
 		}
 		portrait.WelcomeQuietScrim(ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true), s.dark)
 		portrait.WelcomeEdgeScrim(ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true), s.dark)
-		portrait.WelcomeActionScrim(ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true), s.dark)
 		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
 			s.welcomeChrome(c, a, width)
 			s.welcomeCoverContent(c, a, width, height)

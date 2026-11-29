@@ -16,7 +16,7 @@ func (h *ResearchManager) Artifacts(ctx context.Context, root string) ([]review.
 	canonRoot := fsutil.CanonicalPath(w.Root)
 	h.mu.Lock()
 	session := h.sessions[canonRoot]
-	busy := session != nil && session.busy
+	busy := session != nil && session.activity == activityPrompting
 	h.mu.Unlock()
 	if busy {
 		return nil, errors.New("Feynman is still writing research files.")

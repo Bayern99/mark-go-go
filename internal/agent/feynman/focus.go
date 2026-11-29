@@ -98,7 +98,7 @@ func (h *ResearchManager) RefreshModels(ctx context.Context, root string) ([]Res
 		h.mu.Unlock()
 		return nil, errors.New("Feynman is connecting.")
 	}
-	for s.busy {
+	for s.activity == activityPrompting {
 		turn := s.turn
 		h.mu.Unlock()
 		select {
@@ -115,7 +115,7 @@ func (h *ResearchManager) RefreshModels(ctx context.Context, root string) ([]Res
 			return nil, errors.New("Feynman session changed before the model refresh.")
 		}
 	}
-	if s.configuring || s.switching {
+	if s.activity == activityConfiguring || s.activity == activitySwitching {
 		modelsCopy := slices.Clone(s.models)
 		h.mu.Unlock()
 		return modelsCopy, nil

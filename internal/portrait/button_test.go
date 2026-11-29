@@ -18,7 +18,6 @@ func TestButtonSpecLookSizeAndStateMatrix(t *testing.T) {
 		{"accent", portrait.Accent},
 		{"quiet", portrait.Quiet},
 		{"danger", portrait.Danger},
-		{"danger-outline", portrait.DangerOutline},
 		{"link", portrait.Link},
 	}
 	sizes := []struct {
@@ -105,7 +104,7 @@ func TestDisabledButtonsDoNotPaintHoverFeedback(t *testing.T) {
 		look portrait.Look
 	}{
 		{"raised", portrait.Raised}, {"accent", portrait.Accent}, {"quiet", portrait.Quiet},
-		{"danger", portrait.Danger}, {"danger-outline", portrait.DangerOutline}, {"link", portrait.Link},
+		{"danger", portrait.Danger}, {"link", portrait.Link},
 	}
 	for _, tc := range looks {
 		t.Run(tc.name, func(t *testing.T) {
@@ -127,10 +126,11 @@ func TestDisabledButtonsDoNotPaintHoverFeedback(t *testing.T) {
 func TestDangerButtonsSeparateFromSimilarAccents(t *testing.T) {
 	eachLook(t, func(t *testing.T, _ portrait.Space, _ bool) {
 		wantWarning := tokenHueDistance(portrait.Colors.Accent, portrait.Colors.Danger) <= 35
-		for _, look := range []portrait.Look{portrait.Danger, portrait.DangerOutline} {
+		for _, spec := range []portrait.ButtonSpec{{Look: portrait.Danger}, {Look: portrait.ActionSecondary, DangerText: true}} {
 			render := func(leading portrait.Icon) []uint32 {
 				tt := ui.NewTester(onChrome(func(c *ui.Context) {
-					portrait.ButtonWith(c, "Delete", "Delete", portrait.ButtonSpec{Look: look, Leading: leading})
+					spec.Leading = leading
+					portrait.ButtonWith(c, "Delete", "Delete", spec)
 				}), 240, 120)
 				tt.Frame()
 				info, _ := tt.AccessByRole(ui.RoleButton, "Delete")
@@ -139,7 +139,7 @@ func TestDangerButtonsSeparateFromSimilarAccents(t *testing.T) {
 			automatic, explicit := render(portrait.IconNone), render(portrait.IconWarning)
 			same := differs(automatic, explicit) == 0
 			if same != wantWarning {
-				t.Errorf("look %v: automatic warning = %v, want %v (hue distance %.1f)", look, same, wantWarning, tokenHueDistance(portrait.Colors.Accent, portrait.Colors.Danger))
+				t.Errorf("look %v: automatic warning = %v, want %v (hue distance %.1f)", spec.Look, same, wantWarning, tokenHueDistance(portrait.Colors.Accent, portrait.Colors.Danger))
 			}
 		}
 	})

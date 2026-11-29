@@ -1,7 +1,5 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
-
 type Appearance string
 
 const (
@@ -45,8 +43,7 @@ type tokens struct {
 	skeleton   Skeleton
 	genUI      GenUITokens
 	reader     ReaderTokens
-	tray       ui.Color
-	danger     [6]Surface
+	danger     [3]Surface
 	looks      [ActionSecondary + 1]feedback
 	rings      struct{ Field, Editing, Invalid Shadows }
 }
@@ -81,20 +78,18 @@ func Use(space Space, dark bool) {
 	DefaultSkeleton = skeletonFor(Colors, dark)
 	GenUI = genUIFor(Colors, Materials, DefaultSkeleton)
 	Reader = readerFor(Colors, dark)
-	frameTray = Colors.Fill.Alpha(0.72)
 	dangerSurfaces()
 	controlLooks(dark)
-	t := &tokens{Colors, Materials, Tones, Highlights, Diff, DefaultSkeleton, GenUI, Reader, frameTray,
-		[6]Surface{dangerRest, dangerHover, dangerPress, dangerOutlineRest, dangerOutlineHover, dangerOutlinePress}, looks, Rings}
+	t := &tokens{Colors, Materials, Tones, Highlights, Diff, DefaultSkeleton, GenUI, Reader,
+		[3]Surface{dangerRest, dangerHover, dangerPress}, looks, Rings}
 	resolved[key] = t
 	active.space, active.dark, active.key = space, dark, key
 }
 
 func apply(space Space, dark bool, t *tokens) {
 	Colors, Materials, Tones, Highlights, Diff = t.colors, t.materials, t.tones, t.highlights, t.diff
-	DefaultSkeleton, GenUI, Reader, frameTray = t.skeleton, t.genUI, t.reader, t.tray
+	DefaultSkeleton, GenUI, Reader = t.skeleton, t.genUI, t.reader
 	dangerRest, dangerHover, dangerPress = t.danger[0], t.danger[1], t.danger[2]
-	dangerOutlineRest, dangerOutlineHover, dangerOutlinePress = t.danger[3], t.danger[4], t.danger[5]
 	looks, Rings = t.looks, t.rings
 	active.space, active.dark, active.key = space, dark, lookKey{space.Name, dark}
 }

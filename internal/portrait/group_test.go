@@ -12,7 +12,7 @@ func TestGroupConnectsActionButtonsWithoutSegmentedSemantics(t *testing.T) {
 	tt := ui.NewTester(onChrome(func(c *ui.Context) {
 		portrait.Group(c, "Hunk actions", func(g *portrait.GroupBuilder) {
 			for _, action := range []string{"Accept", "Reject", "Clear"} {
-				if g.Add(portrait.QuietButton(c, action, action+" hunk")).Clicked() {
+				if g.Add(portrait.SecondaryButton(c, action, action+" hunk")).Clicked() {
 					clicked = action
 				}
 			}

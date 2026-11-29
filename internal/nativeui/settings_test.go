@@ -58,7 +58,7 @@ func TestSettingsSearchClearCloseAndDeepLink(t *testing.T) {
 		ID: "mcp", Section: "Research", Label: "MCP Servers", Icon: portrait.IconPlugs, Order: 120,
 		Keywords: []string{"mcp server"},
 		Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
-			portrait.SettingsGroup(c, "Servers", func(rows *portrait.Rows) {
+			portrait.SettingsCardGroup(c, "Servers", func(rows *portrait.Rows) {
 				rows.Row(portrait.RowSpec{Title: "MCP server", Description: "Research tools"}, func() {})
 			})
 		},
@@ -211,7 +211,7 @@ func TestSettingsSearchDropsAHeadingWithNoMatchingRows(t *testing.T) {
 			if !q.Match("Motion speed", "How fast the panel moves") {
 				return
 			}
-			portrait.SettingsGroup(c, "Deck", func(rows *portrait.Rows) {
+			portrait.SettingsCardGroup(c, "Deck", func(rows *portrait.Rows) {
 				rows.Row(portrait.RowSpec{Title: "Motion speed", Description: "How fast the panel moves"}, func() {})
 			})
 		},
@@ -254,7 +254,7 @@ func TestSettingsSearchEnterOpensFirstDisplayedMatchWithoutPhantomGap(t *testing
 			if !q.Match("API key", "Saved provider authentication", "key") {
 				return
 			}
-			portrait.SettingsGroup(c, "Web search", func(rows *portrait.Rows) {
+			portrait.SettingsCardGroup(c, "Web search", func(rows *portrait.Rows) {
 				rows.Row(portrait.RowSpec{Title: "API key", Description: "Saved provider authentication"}, func() {})
 			})
 		},

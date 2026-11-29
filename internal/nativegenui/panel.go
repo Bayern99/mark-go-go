@@ -40,10 +40,8 @@ type documentView struct {
 	excerpts                                                       map[sourceExcerptKey]string
 	sections                                                       map[headingKey]workspace.Section
 	notes                                                          []workspace.Note
-	failure                                                        *genui.GenerateFailure
-	failureBackend                                                 string
 	lastIDs                                                        []string
-	cancel                                                         context.CancelFunc
+	run                                                            generationRun
 	previewSource                                                  sourcePreviewState
 	previewTargets                                                 []sourcePreviewTarget
 	previewAnchors                                                 map[string]*ui.Handle
@@ -100,8 +98,8 @@ func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
 func (p *panel) close() {
 	p.closed = true
 	for _, v := range p.views {
-		if v.cancel != nil {
-			v.cancel()
+		if v.run.active() {
+			v.run.cancelActive()
 		}
 	}
 }
@@ -116,8 +114,8 @@ func (p *panel) changed() {
 	}
 	for id, v := range p.views {
 		if !open[id] {
-			if v.cancel != nil {
-				v.cancel()
+			if v.run.active() {
+				v.run.cancelActive()
 			}
 			delete(p.views, id)
 		}
@@ -129,8 +127,8 @@ func (p *panel) changed() {
 // stays on disk, so turning GenUI back on reads it again.
 func (p *panel) suspend() {
 	for id, v := range p.views {
-		if v.cancel != nil {
-			v.cancel()
+		if v.run.active() {
+			v.run.cancelActive()
 		}
 		if p.unwatch != nil {
 			_ = p.unwatch(p.win.Context(), id)
@@ -195,7 +193,7 @@ func (p *panel) draw(c *ui.Context) {
 	c = c.Key(d.ID)
 	raw := p.win.Source().Source()
 	v.index(raw)
-	busy := v.cancel != nil || d.Generating
+	busy := d.Generating
 	p.drawReader(c, v, d, raw, busy)
 }
 
@@ -213,10 +211,14 @@ func (p *panel) drawCommandDock(c *ui.Context, v *documentView, d workspace.Docu
 			Padding(portrait.Form.PopoverPad, portrait.Form.PadX).Radius(portrait.Radii.Pill).AlignItems(ui.End)
 		portrait.Materials.Pop.Apply(pill)
 		pill.Children(func() {
-			switch {
-			case busy || v.cancel != nil:
+			if busy {
 				p.drawBusyPill(c, v, busy)
-			case v.failure != nil:
+				return
+			}
+			switch v.run.phase {
+			case runActive:
+				p.drawBusyPill(c, v, busy)
+			case runFailed:
 				p.drawFailurePill(c, v, d, pill)
 			default:
 				p.drawComposePill(c, v, d)
@@ -276,10 +278,10 @@ func (p *panel) drawBusyPill(c *ui.Context, v *documentView, busy bool) {
 		portrait.Type.Small.Apply(ui.Text(c, message)).TextColor(portrait.Colors.Ink2).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 	})
 	cancel := portrait.ButtonWith(c, "Cancel", "Cancel generation", portrait.ButtonSpec{
-		Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Disabled: busy && v.cancel == nil,
+		Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Disabled: busy && !v.run.active(),
 	})
-	if cancel.Clicked() && v.cancel != nil {
-		v.cancel()
+	if cancel.Clicked() && v.run.active() {
+		v.run.cancelActive()
 	}
 	if v.focusCancel {
 		cancel.Focus()
@@ -289,7 +291,7 @@ func (p *panel) drawBusyPill(c *ui.Context, v *documentView, busy bool) {
 
 func (p *panel) drawFailurePill(c *ui.Context, v *documentView, d workspace.DocumentInfo, pill ui.Element) {
 	status := "Generation failed"
-	if message := strings.TrimSpace(v.failure.Message); message != "" {
+	if message := strings.TrimSpace(v.run.failure.Message); message != "" {
 		status += " · " + message
 	}
 	ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(portrait.Form.Gap).AlignItems(ui.Center).Role(ui.RoleStatus).Label(status).Children(func() {
@@ -348,17 +350,17 @@ func (p *panel) drawFailureRecovery(c *ui.Context, v *documentView, d workspace.
 }
 
 func (p *panel) failureRecovery(v *documentView, d workspace.DocumentInfo, busy, keyboard bool) (string, func()) {
-	if v.failure == nil {
+	if !v.run.failed() {
 		return "", nil
 	}
-	switch v.failure.Kind {
+	switch v.run.failure.Kind {
 	case genui.FailAgentNotFound:
 		return "Configure agent", func() { p.openGenUISettings(keyboard) }
 	case genui.FailModelInvalid:
 		return "Choose model", func() { p.openGenUISettings(keyboard) }
 	case genui.FailAuthRequired:
 		return "Sign in in Terminal", func() {
-			id := v.failureBackend
+			id := v.run.backend
 			if id == "" {
 				id, _ = p.settings.GenUI.Active()
 			}
@@ -485,12 +487,12 @@ func (p *panel) backendSummary() string {
 }
 
 func (p *panel) drawGenerationStatus(c *ui.Context, v *documentView) {
-	if v.failure == nil {
+	if !v.run.failed() {
 		return
 	}
-	portrait.Alert(c, portrait.Tones.Danger, "Generation failed", strings.TrimSpace(v.failure.Message+" "+v.failure.Hint))
-	if v.failure.Detail != "" {
-		portrait.OutputBlock(c, "Generation details", v.failure.Detail)
+	portrait.Alert(c, portrait.Tones.Danger, "Generation failed", strings.TrimSpace(v.run.failure.Message+" "+v.run.failure.Hint))
+	if v.run.failure.Detail != "" {
+		portrait.OutputBlock(c, "Generation details", v.run.failure.Detail)
 	}
 }
 
@@ -512,9 +514,9 @@ func (p *panel) drawView(c *ui.Context, v *documentView, d workspace.DocumentInf
 	switch {
 	case v.snapshot.Error != "":
 		portrait.Alert(c, portrait.Tones.Danger, "GenUI view", v.snapshot.Error)
-	case v.cancel != nil && v.reader().surface == nil:
+	case v.run.active() && v.reader().surface == nil:
 		loading(c, "Generating view…", "Your agent is laying out this document.")
-	case v.failure != nil && v.reader().surface == nil:
+	case v.run.failed() && v.reader().surface == nil:
 		ui.Column(c).FillWidth().Gap(portrait.Form.Gap).Children(func() {
 			p.drawGenerationStatus(c, v)
 			ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
@@ -1044,15 +1046,17 @@ func (v *documentView) generationRequest(text string, ids []string) genui.Genera
 }
 
 func (p *panel) generate(v *documentView, ids []string) {
-	if v.cancel != nil {
+	if v.run.active() {
 		return
 	}
 	d := p.win.Active()
 	text := p.win.Source().Source()
 	ctx, cancel := context.WithCancel(p.win.Context())
-	v.cancel = cancel
-	v.failure = nil
-	v.failureBackend, _ = p.settings.GenUI.Active()
+	if !v.run.start(cancel) {
+		cancel()
+		return
+	}
+	backend, _ := p.settings.GenUI.Active()
 	v.options = false
 	v.failureOpen = false
 	v.lastIDs = slices.Clone(ids)
@@ -1077,7 +1081,7 @@ func (p *panel) generate(v *documentView, ids []string) {
 				return
 			}
 			if p.views[d.ID] == v {
-				v.finished(err)
+				v.finishedWithBackend(err, backend)
 			}
 			p.win.Notify(generationOutcomeToast(d.ID, err))
 		})
@@ -1100,16 +1104,25 @@ func generationCancelled(err error) bool {
 }
 
 func (v *documentView) finished(err error) {
-	v.cancel = nil
+	v.finishedWithBackend(err, "")
+}
+
+func (v *documentView) finishedWithBackend(err error, backend string) {
 	v.reading.Replacing = nil
 	v.message = ""
 	if err != nil {
 		v.discardPreview()
 		if generationCancelled(err) {
+			v.run.finish()
 			return
 		}
 		f := genui.FailureOf(err)
-		v.failure = &f
+		if v.run.fail(&f, backend) {
+			v.failureOpen = false
+		}
+		return
+	}
+	if !v.run.finish() {
 		return
 	}
 	v.requestEdited = false

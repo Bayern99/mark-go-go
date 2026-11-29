@@ -218,7 +218,7 @@ func TestComposerGrowsFromOneToThreeLinesWithoutClipping(t *testing.T) {
 
 func TestFirstGenerationFailureKeepsOneCanvasRecoveryAndNoPillRetry(t *testing.T) {
 	p, v, d := polishPanel()
-	v.failure = &genui.GenerateFailure{Message: "The agent exited", Hint: "Check the agent command.", Detail: "stderr: unknown flag"}
+	v.run = generationRun{phase: runFailed, failure: &genui.GenerateFailure{Message: "The agent exited", Hint: "Check the agent command.", Detail: "stderr: unknown flag"}}
 	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
 	app.Frame()
 
@@ -266,7 +266,7 @@ func TestRegenerationFailureKeepsOldViewAndOnePillRecovery(t *testing.T) {
 		`root = Col([first])`,
 		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
 	)
-	v.failure = &genui.GenerateFailure{Kind: genui.FailTimeout, Message: "Timed out", Detail: "deadline exceeded"}
+	v.run = generationRun{phase: runFailed, failure: &genui.GenerateFailure{Kind: genui.FailTimeout, Message: "Timed out", Detail: "deadline exceeded"}}
 	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
 	app.Frame()
 
@@ -316,7 +316,7 @@ func TestFailureRecoveryDispatchesByKind(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			p, v, d := polishPanel()
-			v.failure = &genui.GenerateFailure{Kind: test.kind, Message: "Generation did not finish"}
+			v.run = generationRun{phase: runFailed, failure: &genui.GenerateFailure{Kind: test.kind, Message: "Generation did not finish"}}
 			v.lastIDs = []string{"risks", "summary"}
 			var openedSettings string
 			p.openSettings = func(tab string, _ bool) { openedSettings = tab }
@@ -363,8 +363,7 @@ func TestFailureRecoveryDispatchesByKind(t *testing.T) {
 
 func TestGenUIAuthFailureTargetsFailedBackendAfterActiveSwitch(t *testing.T) {
 	p, v, d := polishPanel()
-	v.failure = &genui.GenerateFailure{Kind: genui.FailAuthRequired, Message: "Session expired"}
-	v.failureBackend = "codex"
+	v.run = generationRun{phase: runFailed, failure: &genui.GenerateFailure{Kind: genui.FailAuthRequired, Message: "Session expired"}, backend: "codex"}
 	p.settings.GenUI.Backend = "antigravity"
 	signed := make(chan string, 1)
 	p.signIn = func(id string) error { signed <- id; return nil }
@@ -430,7 +429,7 @@ func TestGenerationStartHandsComposerFocusToCancel(t *testing.T) {
 	clickField(t, app, "Generation request")
 
 	cancelled := false
-	v.cancel = func() { cancelled = true }
+	v.run.start(func() { cancelled = true })
 	v.focusCancel = true
 	v.message = "Thinking"
 	app.Frame()

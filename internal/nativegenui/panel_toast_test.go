@@ -11,12 +11,13 @@ import (
 
 func TestCancelledGenerationFinishesWithoutFailureRecoveryUI(t *testing.T) {
 	for _, err := range []error{context.Canceled, genui.NewFailure(genui.FailCancelled, "cancelled", "")} {
-		v := &documentView{cancel: func() {}, reading: Reading{Replacing: []string{"card"}}}
+		v := &documentView{reading: Reading{Replacing: []string{"card"}}}
+		v.run.start(func() {})
 		v.finished(err)
-		if v.failure != nil || v.options || v.failureOpen {
-			t.Errorf("cancellation %v produced failure=%v options-open=%t details-open=%t", err, v.failure, v.options, v.failureOpen)
+		if v.run.failed() || v.options || v.failureOpen {
+			t.Errorf("cancellation %v produced failure=%v options-open=%t details-open=%t", err, v.run.failure, v.options, v.failureOpen)
 		}
-		if v.cancel != nil || v.message != "" || v.reading.Replacing != nil {
+		if v.run.active() || v.message != "" || v.reading.Replacing != nil {
 			t.Errorf("cancellation %v left generation state behind: %+v", err, v)
 		}
 	}

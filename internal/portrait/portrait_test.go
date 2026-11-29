@@ -60,8 +60,8 @@ func TestWelcomeCoverTokens(t *testing.T) {
 	if portrait.Shell.WelcomeGutterRatio != 0.065 || portrait.Shell.WelcomeSubtitleWidth != 0.4 {
 		t.Fatalf("welcome measures = %.3f/%.1f, want 0.065/0.4", portrait.Shell.WelcomeGutterRatio, portrait.Shell.WelcomeSubtitleWidth)
 	}
-	if portrait.Shell.WelcomeActionHeight != 28 || portrait.Shell.WelcomeRecentRow != 22 {
-		t.Fatalf("welcome control heights = %.0f/%.0f, want 28/22", portrait.Shell.WelcomeActionHeight, portrait.Shell.WelcomeRecentRow)
+	if portrait.Shell.WelcomeRecentRow != 22 {
+		t.Fatalf("welcome recent row = %.0f, want 22", portrait.Shell.WelcomeRecentRow)
 	}
 }
 

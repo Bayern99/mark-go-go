@@ -87,7 +87,7 @@ Switching documents within a workspace keeps the conversation and any unsent dra
 AI settings live in two places that do different jobs:
 
 - **Settings / GenUI**: choose which agent generates a reading view for the current document. The agent receives only that document, and the app validates the view it produces before saving it.
-- **Settings / AI Integration**: let an agent you run in your terminal read and edit the whole workspace.
+- **Settings / External Agents**: let an agent you run in your terminal read and edit the whole workspace.
 
 ### GenUI backends
 
@@ -104,7 +104,7 @@ Each generation runs in its own temporary folder, and the result replaces the cu
 
 ### External agents and the `markgogo` command
 
-**Settings / AI Integration** hands one window's workspace to an agent you run in your terminal.
+**Settings / External Agents** hands one window's workspace to an agent you run in your terminal.
 
 - **The `markgogo` command**: the app package carries this standalone command-line program at `Contents/Resources/markgogo`. **Install** creates a link to it in `~/.local/bin`, and **Uninstall** removes only that link. No sudo is needed, no shell profile is changed, and files other programs put there are left alone. When the app runs straight from source there is no bundled program and the page shows `Not in this build`; build it by hand from a checkout with `go build -o ~/.local/bin/markgogo ./cmd/markgogo`. `go install …@latest` cannot build it, because `go.mod` uses `replace` to point at the bundled MyGo.
 - **The local channel**: off by default. When on, the app exchanges JSON-RPC messages, one per line, on `ipc.sock` in its user data folder. The folder is `0700` and the socket `0600`, so only your own account can connect. The channel opens no network port and uses no token. The page shows whether it is listening and the source and time of the most recent external call. Turning it off stops listening and removes the socket.

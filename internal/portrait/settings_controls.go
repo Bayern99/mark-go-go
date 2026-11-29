@@ -75,6 +75,7 @@ type DisclosureSpec struct {
 	Label   string
 	Tone    Tone
 	Leading Icon
+	Instant bool
 }
 
 type disclosureKey struct{}
@@ -94,7 +95,7 @@ func Disclosure(c *ui.Context, title string, open *bool, spec DisclosureSpec, bu
 			trigger.Expanded(*open)
 		}
 		anim := ui.Animation{Duration: Motion.Expand, Ease: Motion.EaseInOut.Easing()}
-		if !Animates(c, c.KeyboardInput()) {
+		if spec.Instant || !Animates(c, c.KeyboardInput()) {
 			anim.Duration = 0
 		}
 		progress := trigger.AnimateTo(disclosureKey{}, flag(*open), anim)

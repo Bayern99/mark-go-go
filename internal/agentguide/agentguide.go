@@ -1,7 +1,7 @@
 // Package agentguide is the one copy of what an external agent is told about
-// Mark Go Go: the prompt `markgogo agent-prompt` prints and Settings / AI
-// Integration copies, the static SKILL.md, and the MCP configuration a client
-// pastes.
+// Mark Go Go: the prompt `markgogo agent-prompt` prints and Settings /
+// External Agents copies, the static SKILL.md, and the MCP configuration a
+// client pastes.
 package agentguide
 
 import (
@@ -34,7 +34,7 @@ type Harness struct {
 	Prompt string
 }
 
-// Harnesses are the agents Settings / AI Integration offers, in the order it
+// Harnesses are the agents Settings / External Agents offers, in the order it
 // shows them.
 var Harnesses = []Harness{
 	{
@@ -118,7 +118,7 @@ description: Read and edit the Markdown workspace that Mark Go Go has open.
 # markgogo
 
 ` + "`markgogo`" + ` is Mark Go Go's command for an external agent. It reaches the running
-app over the local socket the reader opens in Settings / AI Integration. Run
+app over the local socket the reader opens in Settings / External Agents. Run
 ` + "`markgogo status`" + ` first: it names the workspace your working directory resolves
 to, or explains why the socket could not be reached.
 

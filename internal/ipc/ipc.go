@@ -295,12 +295,12 @@ const (
 // NotRunning reports that nothing answered at the socket.
 func NotRunning(socketPath string, cause error) error {
 	reason := "unreachable"
-	hint := "Check Settings / AI Integration and the socket path. In a sandbox, try the host's markgogo mcp stdio connection."
+	hint := "Check Settings / External Agents and the socket path. In a sandbox, try the host's markgogo mcp stdio connection."
 	var netErr net.Error
 	switch {
 	case errors.Is(cause, os.ErrNotExist):
 		reason = "socket_missing"
-		hint = "Start the Mark Go Go app and enable its local channel in Settings / AI Integration. To use another profile, set " + UserDataEnv + "."
+		hint = "Start the Mark Go Go app and enable its local channel in Settings / External Agents. To use another profile, set " + UserDataEnv + "."
 	case errors.Is(cause, os.ErrPermission), errors.Is(cause, syscall.EPERM):
 		reason = "permission_denied"
 	case errors.Is(cause, syscall.ECONNREFUSED):

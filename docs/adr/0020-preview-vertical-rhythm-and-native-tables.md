@@ -59,3 +59,20 @@ Mark Go Go 采用 Portrait 2.0 界面设计语言（[ADR 0012](0012-portrait-2-c
 - `internal/portrait` 新增的垂直节奏与表格设计变量均须满足 ADR 0012 五类契约（来源登记 `portrait-derived`、取值锁定、16 套配色 WCAG AA、封闭阶梯、派生不变量），且原生包字面量只减不增。
 - `third_party/mygo/ui/editor` 的行内对齐改动为受控 vendored 补丁，须附带覆盖单行、多行折行与 CJK 命中测试的独立包测试。
 - 实施按 Parent Spec `#211` 下的 7 张垂直切片工单（`#212`–`#218`）在独立工作树推进，统一合入集成开发分支后由 Codex 执行 Standards + Spec 双轴审查。
+
+## 代码层决定
+
+- **internal/nativeeditor/complex_test.go:533**：迁移的代码层决策：Non-last section boundary: caret at the start of the next heading stays there.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativeeditor/complex_test.go:549**：迁移的代码层决策：Keyboard fold at EOF after an empty final heading must not fold an earlier section.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativeeditor/copy_toast_test.go:34**：迁移的代码层决策：Failed write must not show Copied even when clipboard already holds body.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativeeditor/highlight.go:11**：迁移的代码层决策：quoteInk is the token that paints blockquote prose: a quote is quiet body // text, not a caution, so it takes Ink2 rather than TokenType's Warn, as // chat's blockquotes do. portrait.CodeTheme gives TokenRegexp that ink, and // Markdown has no regexp to lose it to.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativeeditor/highlight.go:74**：迁移的代码层决策：A line no range reaches only needs ATX heading-marker separation.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativeeditor/highlight.go:112**：迁移的代码层决策：splitATXHeadingMarker keeps the bold title apart from its leading hashes. // In particular, adjacent hashes in IBM Plex Mono stay distinct in regular // weight instead of fusing into the bold heading's ink.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativeeditor/highlight.go:167**：迁移的代码层决策：cursorAt is the first range that can still reach offset. The ranges are // sorted, so a line's pass starts where the line does rather than at the // beginning of the document.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativeeditor/links.go:127**：迁移的代码层决策：No hover card shows the draft here, so the link's own line // carries it instead.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativeeditor/motion.go:103**：迁移的代码层决策：decorate gives the editor the line backgrounds it paints in its own text // geometry. Keeping them here, rather than drawing around the editor, makes // panels follow wrapping, folds and scrolling in the same frame as the text.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativeeditor/preview.go:399**：迁移的代码层决策：cjkRune reports whether r is CJK writing: ideographs, kana or their // punctuation. Portrait's contract keeps the Unicode script tables out of // the native surfaces, so the ranges are written here.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativeeditor/preview.go:466**：迁移的代码层决策：hideLines hides the lines start through end belong to, with the newline // that ends them, and puts block in their place: the block then takes the // room the lines had, rather than standing above lines left empty.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativeeditor/preview_test.go:994**：迁移的代码层决策：paperRuleY returns the row of the only ink between two paragraphs: the // thematic break's rule.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativeeditor/table.go:407**：迁移的代码层决策：cellMatches reports whether the child text and the raw cell differ only // by table escaping, so a rebuild keeps its caret, selection and history.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。
+- **internal/nativeeditor/theme.go:15**：迁移的代码层决策：The accent and warning tones follow the window theme, which the shell // sets from the Space; every other token keeps portrait.CodeTheme's.。保留原因：维持本 ADR 覆盖的协议、格式、平台、线程或兼容性契约。

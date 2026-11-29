@@ -772,8 +772,6 @@ func TestPreviewSoftBreaksJoinParagraphLines(t *testing.T) {
 	d := nativeeditor.New(src)
 	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 560, 320)
 	tt.Frame()
-	// Preview lays its own lines out by the source's, but what it reads and
-	// copies is the paragraph CommonMark makes of them.
 	preview, ok := tt.Access("Markdown Preview")
 	if want := "Short lines join here at 560 points.\n"; !ok || preview.Value != want {
 		t.Fatalf("Preview reads %q, want the paragraph joined: %q", preview.Value, want)
@@ -991,8 +989,6 @@ func TestThematicBreakStaysWithinTheReadingColumn(t *testing.T) {
 	}
 }
 
-// paperRuleY returns the row of the only ink between two paragraphs: the
-// thematic break's rule.
 func paperRuleY(t *testing.T, tt *ui.Tester, top, bottom float32) float32 {
 	t.Helper()
 	image := tt.Image()

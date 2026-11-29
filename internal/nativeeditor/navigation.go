@@ -84,19 +84,12 @@ func (p *previewLayout) heading(snap editor.Snapshot, i, firstText int) {
 	}})
 }
 
-// The fold toggle is a compact control in the reading gutter, a hair clear of
-// the heading's first glyph.
 var foldToggleSize, foldToggleGap = portrait.Sizes.Compact, portrait.Editor.Hairline * 4
 
-// foldMarkSize scales the disclosure triangle with its heading, so an H1 does
-// not wear the same small mark as body-sized headings.
 func foldMarkSize(fontSize float32) float32 {
 	return 4.5 + fontSize*0.2
 }
 
-// drawFoldMark draws a filled disclosure triangle with softened corners,
-// pointing down while the section is open and right once it is folded. Its
-// optical centre sits on the box's centre in both directions.
 func drawFoldMark(p *ui.Painter, r ui.Rect, folded bool, ink ui.Color) {
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	long, short := r.W*0.86, r.W*0.62

@@ -62,16 +62,12 @@ type panel struct {
 	checkpointDocs map[string]*checkpointState
 }
 
-// dismissedProposal is what "Dismiss proposal" removed, so the toast it shows
-// can put the same proposal back with the hunks and decisions it had.
 type dismissedProposal struct {
 	proposal  review.ChangeProposal
 	decisions map[string]review.HunkDecision
 	at        time.Time
 }
 
-// undoDismissTimeout keeps a dismissed proposal reachable for long enough to
-// notice the mistake without holding the toast on screen.
 const undoDismissTimeout = 8 * time.Second
 
 func Install(work *workspace.Service, proposals *review.Service, checkpoints *review.CheckpointHost) func(*nativeui.Window) nativeui.Panels {
@@ -191,15 +187,10 @@ func proposalLabel(p review.ChangeProposal) string {
 	return filepath.Base(p.Path)
 }
 
-// proposalTab is one document in the proposal popover. Its key is the
-// proposal ID, so two proposals whose files share a basename still have two
-// distinct tabs.
 type proposalTab struct {
 	key, title, tip string
 }
 
-// maxProposalTabs is how many tabs still fit a readable label; past it the
-// documents move into a selector instead of squeezing every label.
 const maxProposalTabs = 4
 
 func proposalTabs(proposals []review.ChangeProposal) []proposalTab {
@@ -221,8 +212,6 @@ func proposalTabs(proposals []review.ChangeProposal) []proposalTab {
 		}
 		tabs[i] = proposalTab{key: item.ID, title: title, tip: tip}
 	}
-	// A tab's key and label stay distinct even when records disagree about
-	// an ID or two documents share a folder and a name.
 	keys := map[string]int{}
 	for i := range tabs {
 		if tabs[i].key == "" {
@@ -247,8 +236,6 @@ func proposalTabs(proposals []review.ChangeProposal) []proposalTab {
 	return tabs
 }
 
-// proposalDisambiguation names a document that shares its basename with
-// another proposal by the folder that holds it.
 func proposalDisambiguation(p review.ChangeProposal, index int) string {
 	rel := ""
 	if p.Path != "" {
@@ -272,8 +259,6 @@ func proposalDisambiguation(p review.ChangeProposal, index int) string {
 	return filepath.Base(rel)
 }
 
-// proposalPicker draws one tab per document until there are more documents
-// than fit readable tabs, and a selector from then on.
 func (p *panel) proposalPicker(c *ui.Context, tabs []proposalTab) {
 	if len(tabs) > maxProposalTabs {
 		selected := p.selected
@@ -387,8 +372,6 @@ func (p *panel) drawComparison(c *ui.Context, active review.ChangeProposal) {
 	})
 }
 
-// dismissProposal removes a proposal but keeps enough of it to put it back:
-// the popover shows an Undo toast instead of deleting the work silently.
 func (p *panel) dismissProposal(c *ui.Context, active review.ChangeProposal) {
 	if _, err := p.proposals.DismissProposal(p.root, active.ID); err != nil {
 		p.proposalError = err.Error()
@@ -402,7 +385,6 @@ func (p *panel) dismissProposal(c *ui.Context, active review.ChangeProposal) {
 		p.dismissed = map[string]*dismissedProposal{}
 	}
 	for id, kept := range p.dismissed {
-		// A toast that timed out can no longer undo its proposal.
 		if time.Since(kept.at) > undoDismissTimeout {
 			delete(p.dismissed, id)
 		}
@@ -420,8 +402,6 @@ func (p *panel) dismissProposal(c *ui.Context, active review.ChangeProposal) {
 	})
 }
 
-// restoreDismissed resubmits the dismissed proposal under its old ID, so the
-// same hunks return, then replays the decisions it had.
 func (p *panel) restoreDismissed(id string) {
 	dismissed := p.dismissed[id]
 	if dismissed == nil {

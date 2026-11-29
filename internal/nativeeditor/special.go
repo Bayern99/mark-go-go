@@ -502,7 +502,6 @@ func (d *Document) composer(c *ui.Context, draft *blockDraft) {
 	ui.Row(c).Gap(6).Margin(8, 0, 0, 0).Justify(ui.End).Children(func() {
 		emptyLink := draft.kind == "link" && strings.TrimSpace(draft.text) == ""
 		emptyNote := (draft.kind == "note" || draft.kind == "new note") && strings.TrimSpace(draft.text) == ""
-		// Cancel sits left of the primary action, as in every Portrait dialog.
 		if portrait.SecondaryButton(c, "Cancel", "Cancel").Clicked() {
 			cancel = true
 		}

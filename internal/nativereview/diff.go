@@ -10,14 +10,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// diffSides are the two texts a diff was computed from. A review shows them
-// so the view can mark whitespace the lines themselves cannot show: a tab,
-// spaces at a line's end, a CRLF against a LF, or a missing last newline.
 type diffSides struct{ before, after string }
 
 func (s diffSides) known() bool { return s.before != "" || s.after != "" }
 
-// diffMarks are what one changed line adds to its row and its description.
 type diffMarks struct {
 	glyphs string
 	eof    bool
@@ -130,9 +126,6 @@ func diffLine(c *ui.Context, line review.DiffLine, marks diffMarks) {
 	})
 }
 
-// hunkMarks marks each changed line of a hunk: a delete and the insert that
-// replaces it are compared, so the row can show the whitespace they differ by
-// rather than two identical-looking lines.
 func hunkMarks(lines []review.DiffLine, sides diffSides) []diffMarks {
 	marks := make([]diffMarks, len(lines))
 	before, after := rawLines(sides.before), rawLines(sides.after)
@@ -193,7 +186,6 @@ func markEOFEnding(m *diffMarks, line review.DiffLine, before, after []string) {
 	}
 }
 
-// rawLines splits text the way the diff does, keeping each line's terminator.
 func rawLines(text string) []string {
 	var out []string
 	for text != "" {
@@ -219,8 +211,6 @@ func rawAt(lines []string, index int) (string, bool) {
 	return lines[index], true
 }
 
-// splitEnding separates a raw line's text from its terminator, which is empty
-// on a last line that has no newline.
 func splitEnding(raw string) (body, ending string) {
 	switch {
 	case strings.HasSuffix(raw, "\r\n"):
@@ -233,9 +223,6 @@ func splitEnding(raw string) (body, ending string) {
 	return raw, ""
 }
 
-// pairMarks compares a delete with the insert replacing it. Lines that differ
-// only in whitespace are marked with what tells them apart; lines whose text
-// differs keep only the trailing whitespace marker, which is always visible.
 func pairMarks(deleted, inserted string) (diffMarks, diffMarks) {
 	deletedBody, deletedEnd := splitEnding(deleted)
 	insertedBody, insertedEnd := splitEnding(inserted)
@@ -272,7 +259,6 @@ func pairMarks(deleted, inserted string) (diffMarks, diffMarks) {
 	return left, right
 }
 
-// normalizeLine folds the whitespace a monospace row cannot show as a change.
 func normalizeLine(body string) string {
 	body = strings.ReplaceAll(body, "\t", "    ")
 	return strings.Trim(body, " ")

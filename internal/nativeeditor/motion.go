@@ -100,9 +100,6 @@ func (d *Document) applyRevealScroll(c *ui.Context) {
 	c.Invalidate()
 }
 
-// decorate gives the editor the line backgrounds it paints in its own text
-// geometry. Keeping them here, rather than drawing around the editor, makes
-// panels follow wrapping, folds and scrolling in the same frame as the text.
 func (d *Document) decorate(c *ui.Context) {
 	d.state.LineBackgrounds = append([]editor.LineBackground(nil), d.preview.backgrounds...)
 	if d.mode == Preview {

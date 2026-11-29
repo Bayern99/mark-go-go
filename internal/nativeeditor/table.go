@@ -369,8 +369,6 @@ func (p *previewLayout) table(snap editor.Snapshot, idx int) {
 	}})
 }
 
-// escapeCell writes text as one table cell: pipes escaped, line breaks as
-// the HTML breaks Markdown tables read.
 func escapeCell(s string) string {
 	var out strings.Builder
 	slashes := 0
@@ -404,13 +402,10 @@ func escapeCell(s string) string {
 	return out.String()
 }
 
-// cellMatches reports whether the child text and the raw cell differ only
-// by table escaping, so a rebuild keeps its caret, selection and history.
 func cellMatches(source, raw string) bool {
 	return source == raw || escapeCell(source) == raw
 }
 
-// cellRawOffset maps an offset in the child text to the escaped cell source.
 func cellRawOffset(source string, off int) int {
 	return len(escapeCell(source[:max(0, min(off, len(source)))]))
 }

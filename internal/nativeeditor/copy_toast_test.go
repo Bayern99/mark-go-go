@@ -17,7 +17,6 @@ func TestCopyCodeButtonSkipsEmptyAndFailedWrites(t *testing.T) {
 		portrait.Toasts(c)
 	}, 400, 200)
 
-	// Empty code block preserves existing clipboard and shows no toast.
 	app.Frame()
 	app.SetClipboard("keep me")
 	if err := app.Click("Copy code"); err != nil {
@@ -31,7 +30,6 @@ func TestCopyCodeButtonSkipsEmptyAndFailedWrites(t *testing.T) {
 		t.Fatal("empty code block showed Copied toast")
 	}
 
-	// Failed write must not show Copied even when clipboard already holds body.
 	body = "fmt.Println(1)"
 	app.SetClipboard(body)
 	app.FailClipboard(errors.New("denied"))
@@ -45,7 +43,6 @@ func TestCopyCodeButtonSkipsEmptyAndFailedWrites(t *testing.T) {
 		t.Fatal("failed clipboard write with identical preexisting text showed Copied toast")
 	}
 
-	// Successful write shows Copied toast.
 	app.FailClipboard(nil)
 	app.SetClipboard("old")
 	app.Frame()

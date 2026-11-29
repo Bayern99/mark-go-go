@@ -103,7 +103,6 @@ func (p *panel) drawCheckpoints(c *ui.Context) {
 func (p *panel) drawCheckpointList(c *ui.Context, s *checkpointState) {
 	portrait.RaisedCard(c).FillWidth().Children(func() {
 		ui.Scroll(c).MaxHeight(portrait.Form.ListMax).Label("Saved checkpoints").Children(func() {
-			// The inset keeps a row's focus ring inside the scroll viewport.
 			ui.Column(c).Gap(4).Padding(3).Children(func() {
 				for _, item := range s.items {
 					when := time.UnixMilli(item.CreatedAt).Local().Format("2006-01-02 15:04")

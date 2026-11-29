@@ -663,9 +663,10 @@ type scrollDrag struct {
 // labelNode is an element showing or labeled with text, for tests and
 // assistive technology.
 type labelNode struct {
-	id   uint64
-	text string
-	r    Rect
+	id     uint64
+	text   string
+	r      Rect
+	isText bool
 }
 
 type hit struct {
@@ -1822,10 +1823,10 @@ func (rt *engine) commitElement(e *node, clip Rect, hidden bool) {
 		}
 		switch {
 		case !inline:
-			rt.labels = append(rt.labels, labelNode{e.id, label, v})
+			rt.labels = append(rt.labels, labelNode{e.id, label, v, e.kind == kindText})
 		case len(e.frags) > 0 && (e.label != "" || e.flags&interactive != 0):
 			// Their paragraph shows the text of the others.
-			rt.labels = append(rt.labels, labelNode{e.id, label, intersect(e.visualRect(e.frags[0]), clip)})
+			rt.labels = append(rt.labels, labelNode{e.id, label, intersect(e.visualRect(e.frags[0]), clip), e.kind == kindText})
 		}
 	}
 	if e.flags&flagFocusable != 0 && !e.IsDisabled() && !noInput {

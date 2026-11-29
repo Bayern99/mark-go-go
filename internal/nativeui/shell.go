@@ -70,7 +70,12 @@ type Shell struct {
 	focusedTab, dark                                        bool
 	checkpoints                                             bool
 	settingsOpen, workspaceMenu                             bool
-	settingsKeys, settingsResetKeys                         portrait.KeyTrigger
+	settingsResetKeys                                       portrait.KeyTrigger
+	settingsVisible, settingsEntering                       bool
+	settingsReturnFocus                                     *ui.Handle
+	settingsReturnDocument                                  string
+	settingsSearchFocus                                     ui.Handle
+	sidebarSettings, welcomeSettings                        ui.Handle
 	settingsTab, settingsQuery                              string
 	settingsPluginRow                                       string
 	settingsSectionFocus                                    bool
@@ -178,17 +183,18 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	}
 	if c.Shortcut(ui.Ctrl, ui.KeyTab) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
 		if len(s.history) > 1 && a.Activate != nil {
+			s.closeSettings()
 			a.Activate(s.history[1])
 		}
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyE) && doc.ID != "" && a.SetMode != nil {
+	if !s.settingsOpen && c.Shortcut(ui.Cmd, ui.KeyE) && doc.ID != "" && a.SetMode != nil {
 		if doc.ViewMode == "markdown" {
 			a.SetMode("preview")
 		} else {
 			a.SetMode("markdown")
 		}
 	}
-	if c.Shortcut(ui.Cmd|ui.Alt, ui.Key0) && m.Feynman {
+	if !s.settingsOpen && c.Shortcut(ui.Cmd|ui.Alt, ui.Key0) && m.Feynman {
 		s.toggleResearch(width)
 		if width >= researchDocksAt {
 			s.persistResearch(a)
@@ -196,7 +202,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.leftKeys.Flip()
 		s.rightKeys.Flip()
 	}
-	if c.Shortcut(ui.Cmd, ui.Key0) {
+	if !s.settingsOpen && c.Shortcut(ui.Cmd, ui.Key0) {
 		s.toggleSidebar(width)
 		s.sidebarInstant = true
 		if width >= sidebarDocksAt {
@@ -211,12 +217,31 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {
 		if s.settingsOpen {
-			s.settingsOpen = false
-			s.settingsKeys.Flip()
+			s.closeSettings()
 		} else {
-			s.openSettings("", true)
+			s.OpenSettings("")
 		}
 	}
+
+	returning := s.settingsVisible && !s.settingsOpen
+	s.settingsEntering = !s.settingsVisible && s.settingsOpen
+	if s.settingsEntering {
+		c.Invalidate()
+		s.captureSettingsFocus(c, a)
+		s.workspaceMenu = false
+		s.clearSceneryFade()
+		s.shownPlate = nil
+		s.plateAwaiting = false
+	}
+	if returning {
+		c.Invalidate()
+		s.sidebarInstant = true
+		if s.settingsReturnFocus != nil && s.activeID == s.settingsReturnDocument {
+			s.settingsReturnFocus.Focus(c)
+		}
+		s.settingsReturnFocus = nil
+	}
+	s.settingsVisible = s.settingsOpen
 	wide := width >= sidebarDocksAt
 	if s.wideReady && wide != s.lastWide {
 		s.sidebarInstant = true
@@ -244,13 +269,22 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		a.Drop(slices.Clone(paths))
 	}
 	var coverPlate *ui.Bitmap
-	if doc.ID == "" && m.Message == "" && m.Workspace.RestoreError == "" && !s.researchDocked {
-		coverPlate = s.welcomePlate(c, m, width, height)
-	} else {
-		s.releasePlates()
+	if !s.settingsVisible {
+		if doc.ID == "" && m.Message == "" && m.Workspace.RestoreError == "" && !s.researchDocked {
+			coverPlate = s.welcomePlate(c, m, width, height)
+		} else {
+			s.releasePlates()
+		}
 	}
 	root.Children(func() {
 		scenery := ui.Column(c).Fill().TextColor(portrait.Colors.Ink).Font(portrait.FontSans)
+		if s.settingsOpen && (scenery.Shortcut(0, ui.KeyEscape) || c.Shortcut(0, ui.KeyEscape)) {
+			if s.settingsQuery != "" {
+				s.settingsQuery, s.settingsSubmitQuery = "", ""
+			} else {
+				s.closeSettings()
+			}
+		}
 		scenery.Children(func() {
 			if coverPlate != nil {
 				s.syncScenery(c, spaceOf(m), coverPlate)
@@ -258,6 +292,21 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 				s.syncWindowActivePlates(spaceOf(m), coverPlate)
 				spaceOf(m).Paint(scenery, false)
 				s.welcomeStage(c, m, a, coverPlate, width, height)
+				return
+			}
+			s.syncScenery(c, spaceOf(m), nil)
+			sceneryOpacity := s.stepSceneryFade(scenery)
+			if !s.settingsVisible {
+				s.syncWindowActivePlates(spaceOf(m), nil)
+			}
+			spaceOf(m).Paint(scenery, translucent)
+			if sceneryOpacity > 0 {
+				veil := ui.Box(c.Key("scenery-fade")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(-1).IgnoreInput(true).AccessHidden(true)
+				s.sceneryFrom.Paint(veil, translucent && s.sceneryFromPlate == nil)
+				veil.Opacity(sceneryOpacity)
+			}
+			if s.settingsVisible {
+				s.settings(c, width, m, a, slots)
 				return
 			}
 			target := float32(0)
@@ -313,16 +362,6 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 				first = remaining - right - 1
 				pageRightInset = inset / 2
 			}
-			s.syncScenery(c, spaceOf(m), nil)
-			sceneryOpacity := s.stepSceneryFade(scenery)
-			s.syncWindowActivePlates(spaceOf(m), nil)
-			spaceOf(m).Paint(scenery, translucent)
-			if sceneryOpacity > 0 {
-				veil := ui.Box(c.Key("scenery-fade")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(-1).IgnoreInput(true).AccessHidden(true)
-				s.sceneryFrom.Paint(veil, translucent && s.sceneryFromPlate == nil)
-				veil.Opacity(sceneryOpacity)
-			}
-
 			stage := func() {
 				themed(c, &t).Fill().MinWidth(0).Children(func() {
 					if m.Message != "" || m.Workspace.RestoreError != "" {
@@ -377,22 +416,19 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 				}
 			})
 		})
-		s.drawer(c, true, width, height, m, a, slots)
-		s.drawer(c, false, width, height, m, a, slots)
+		if !s.settingsVisible {
+			s.drawer(c, true, width, height, m, a, slots, returning)
+			s.drawer(c, false, width, height, m, a, slots, returning)
+		}
 		s.commandBar(c, width, height, m, a, slots)
-		s.settingsDialog(c, width, height, m, a, slots)
+		if s.settingsVisible != s.settingsOpen {
+			c.Invalidate()
+		}
 		portrait.Toasts(c)
 	})
 }
 
 func (s *Shell) OpenSettings(tab string) {
-	s.openSettings(tab, false)
-}
-
-func (s *Shell) openSettings(tab string, keyboard bool) {
-	if !s.settingsOpen && keyboard {
-		s.settingsKeys.Flip()
-	}
 	if tab == "tools" {
 		tab = "mcp"
 	}
@@ -404,6 +440,30 @@ func (s *Shell) openSettings(tab string, keyboard bool) {
 	}
 	s.selectSettingsPage(tab)
 	s.settingsOpen = true
+}
+
+func (s *Shell) closeSettings() {
+	s.settingsOpen, s.settingsResetOpen = false, false
+	s.settingsEditing, s.settingsFocus = false, false
+}
+
+func (s *Shell) captureSettingsFocus(c *ui.Context, a Actions) {
+	s.settingsReturnDocument = s.activeID
+	handles := []*ui.Handle{&s.sidebarSettings, &s.welcomeSettings, &s.filterReturn, &s.rightToggle, &s.leftToggle}
+	if a.CommandFocus != nil {
+		handles = append(handles, a.CommandFocus())
+	}
+	for _, handle := range handles {
+		if handle != nil && handle.Focused(c) {
+			s.settingsReturnFocus = handle
+			return
+		}
+	}
+	if a.CommandFocus != nil {
+		if handle := a.CommandFocus(); handle != nil && s.activeID != "" {
+			s.settingsReturnFocus = handle
+		}
+	}
 }
 
 func (s *Shell) selectSettingsPage(route string) {
@@ -548,12 +608,12 @@ func (s *Shell) toggleSidebar(width float32) {
 	}
 }
 
-func (s *Shell) drawer(c *ui.Context, left bool, width, height float32, m Model, a Actions, slots Slots) {
+func (s *Shell) drawer(c *ui.Context, left bool, width, height float32, m Model, a Actions, slots Slots, returning bool) {
 	open, anchor, name, keys := &s.rightOpen, &s.rightToggle, "Research", &s.rightKeys
 	if left {
 		open, anchor, name, keys = &s.leftOpen, &s.leftToggle, "Navigation", &s.leftKeys
 	}
-	keyboard := keys.Live(c)
+	keyboard := keys.Live(c) || returning
 	slide, origin := portrait.Overlays.DrawerRight, float32(1)
 	if left {
 		slide, origin = portrait.Overlays.DrawerLeft, 0
@@ -583,6 +643,9 @@ func (s *Shell) drawer(c *ui.Context, left bool, width, height float32, m Model,
 				anchor.Focus(c)
 			}
 		})
+		if c.Shortcut(ui.Cmd, ui.KeyComma) {
+			s.OpenSettings("")
+		}
 		if left {
 			s.sidebar(c, m, a, false)
 		} else {

@@ -112,6 +112,24 @@ func genuiSettingsScenes() []shellScene {
 	}
 }
 
+func settingsPageScenes() []shellScene {
+	var scenes []shellScene
+	for _, look := range []struct {
+		suffix, space string
+		dark          bool
+	}{{"JiaWood_light", "JiaWood", false}, {"MetalWater_dark", "MetalWater", true}} {
+		scenes = append(scenes,
+			shellScene{name: "general_" + look.suffix, width: 1280, height: 820, mode: "preview", settings: "general", space: look.space, dark: look.dark, witness: []string{"Default navigation view", "Default view"}},
+			shellScene{name: "appearance_" + look.suffix, width: 1280, height: 820, mode: "preview", settings: "appearance", space: look.space, dark: look.dark, witness: []string{"Theme", "Wu Xing Space", "Space: Metal–Water"}},
+		)
+	}
+	return append(scenes,
+		shellScene{name: "plugins_JiaWood_light", width: 1280, height: 820, feynman: true, mode: "preview", space: "JiaWood", settings: "plugins", witness: []string{"Configure Feynman Research", "Configure GenUI"}},
+		shellScene{name: "feynman_MetalWater_dark", width: 1280, height: 820, feynman: true, mode: "preview", space: "MetalWater", dark: true, settings: "models", research: sceneFeynmanDetail, witness: []string{"Feynman sections", "Service tier"}},
+		shellScene{name: "general_narrow_JiaWood_light", width: 560, height: 720, mode: "preview", space: "JiaWood", settings: "general", witness: []string{"Settings category", "Close settings", "Default view"}},
+	)
+}
+
 func materialCloseoutScenes() []shellScene {
 	var scenes []shellScene
 	for _, appearance := range []struct {

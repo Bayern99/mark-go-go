@@ -161,9 +161,12 @@ func TestShellScenes(t *testing.T) {
 	}
 	prefix := os.Getenv("MGG_SCENES_PREFIX")
 	scenes := sceneList()
-	switch os.Getenv("MGG_SCENES_SET") {
+	sceneSet := os.Getenv("MGG_SCENES_SET")
+	switch sceneSet {
 	case "wuxing":
 		scenes = wuxingScenes()
+	case "settings-page":
+		scenes = settingsPageScenes()
 	case "material-rollout":
 		scenes = materialRolloutScenes()
 	case "material-closeout":
@@ -289,6 +292,9 @@ func TestShellScenes(t *testing.T) {
 			case strings.HasPrefix(sc.name, "settings_genui_") || sc.settings == "plugins":
 				slots.Settings = append(slots.Settings, sceneGenUISettingsPage(sc.name))
 			case strings.HasPrefix(sc.name, "settings_external_agents_"):
+				slots.Settings = append(slots.Settings, nativeai.SceneSettingsPage())
+			}
+			if sceneSet == "settings-page" {
 				slots.Settings = append(slots.Settings, nativeai.SceneSettingsPage())
 			}
 			app := ui.NewTester(func(c *ui.Context) {

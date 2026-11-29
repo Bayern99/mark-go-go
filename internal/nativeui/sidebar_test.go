@@ -392,7 +392,7 @@ func TestSettingsCenterNavigatesCategories(t *testing.T) {
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyComma)
 	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); !ok {
+	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); !ok {
 		t.Fatal("Command-, did not open Settings")
 	}
 	for _, category := range []string{"General", "Appearance", "Editor", "Shortcuts", "Plugins", "Registered Page"} {
@@ -412,7 +412,7 @@ func TestSettingsCenterNavigatesCategories(t *testing.T) {
 	}
 	app.Key(0, ui.KeyEscape)
 	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleDialog, "Settings"); ok {
+	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); ok {
 		t.Fatal("Escape left Settings open")
 	}
 }

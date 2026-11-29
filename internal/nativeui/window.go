@@ -105,11 +105,11 @@ func ResetAllMenuStates() {
 	}
 }
 
-func (w *Window) OpenSettings(tab string, keyboard bool) {
+func (w *Window) OpenSettings(tab string, _ bool) {
 	if w == nil {
 		return
 	}
-	w.shell.openSettings(tab, keyboard)
+	w.shell.OpenSettings(tab)
 	if w.win != nil {
 		w.win.Invalidate()
 	}

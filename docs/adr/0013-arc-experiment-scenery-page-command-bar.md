@@ -49,62 +49,10 @@ Status: experimental (branch `t3/arc-inspired-editor-redesign`; amends ADR 0004,
 
 ## 代码层决定
 
-以下摘要按主题归纳迁入条目，原文约束保留在“迁移原文”中，便于追溯到删除前的代码位置。
-
-- 窗口内对话框串行化。关闭决策拥有其文档的 closing 标记直到结束，替换 sheet 不能让这些标记 stranded；保存进行中 Escape 不能解散关闭 sheet。
-- 关闭流程先写可自动保存的文档，再询问未命名、只读、冲突、删除或失败文档；所有可失败保存成功后才执行丢弃和关闭，错误提升到可解决的 Portrait sheet 或窗口内 alert，而不是裸 NSAlert。
-- 移动目标被占用时必须先征得同意；冲突 alert 的 Save Anyway 是用户明确保留自己版本后的写入，不再重复询问。
-- 所有模态界面使用当前 Space 的 paper sheet material，暗色 Space 中标题、说明和候选项都必须可读；scene 绘制使用真实窗口的 drawDialog。
-- welcome plate 要通过解码和缓存等门径才显示；资源缺失或损坏退回普通 paper。所有进程槽被其他窗口 pin 住时只是暂时 busy，容量释放后重试，不锁定为永久失败。
-- 滚动边缘淡隐只在内容滚到边缘下时出现，首尾静止行保持完整；设置搜索中没有任何匹配行的页面不能留下孤立标题。
-- 文件树、outline、tab strip 和快捷键呈现各自有明确层级与平台规则；选中的 tab 是唯一步进更重的 tab，macOS 用 Command 而 Ctrl 平台用合并拼写。
-
-### 迁移原文
-
-- **internal/nativeui/appearance_gallery_test.go:137**：SpaceCard is a button. AccessSelected is the pressed state, which the accessibility tree reports as Checked.
-- **internal/nativeui/dialog_contract_test.go:42**：documenthost.go is the one audited boundary for conflict-checked Save; its Save method returns Portrait-decision sentinels before native prompts.
-- **internal/nativeui/dialog_contract_test.go:48**：A move must displace a taken destination, never delete it up front.
-- **internal/nativeui/dialog_contract_test.go:63**：A quit failure alert arrives while the sheet is up: it waits instead of replacing the sheet and stranding the closing flags.
-- **internal/nativeui/dialog_dark_test.go:32**：rgba is a Portrait token as an 8-bit color.
-- **internal/nativeui/dialog_dark_test.go:95**：The value's stem is preselected, so the field must show the selection tint somewhere inside it.
-- **internal/nativeui/dialog_dark_test.go:188**：TestDarkMovePickerTextIsReadable draws the production move picker in a dark Space: its title, its explanation and the folders it offers must all stay readable on the sheet it now paints with.
-- **internal/nativeui/dialog_dark_test.go:222**：TestDialogsPaintTheSharedSheetMaterial draws every modal dialog in a dark Space and checks the sheet behind its text: paper, as Confirm, Decision and Prompt paint, rather than the lighter pop surface a dialog used to keep.
-- **internal/nativeui/dialogs.go:36**：setClosing protects documents whose edits must not reach the model while a close is being resolved, and releases them once it is over.
-- **internal/nativeui/dialogs.go:51**：cancelDialog closes the dialog that is up. Only the close dialog owns closing flags, so a rename or move prompt never strands another dialog's documents: those flags outlive every replacement and are released by the close flow itself.
-- **internal/nativeui/dialogs.go:66**：showDialog replaces the dialog that is up. A close decision owns its documents until it resolves, so a later alert waits its turn instead of replacing the sheet and stranding the flags; every other request waits too, as a sheet blocks its window's commands.
-- **internal/nativeui/dialogs.go:120**：requestClose preflights every document the close targets. Documents that autosave in place are written first and never asked about; only untitled, read-only, conflicted, deleted or failed documents reach the sheet.
-- **internal/nativeui/dialogs.go:155**：closeTargets resolves the documents a close covers from the workspace service, so a restored tab the window never activated is still asked about.
-- **internal/nativeui/dialogs.go:186**：resolveClose answers the sheet. Every fallible save runs before anything is discarded, and the close itself only runs once all of them succeeded. The sheet stays up, showing progress, so the documents it protects cannot take an edit the close would then drop.
-- **internal/nativeui/dialogs.go:238**：promoteClose sends a document whose save failed back to a Portrait sheet instead of a raw error string.
-- **internal/nativeui/dialogs.go:340**：actionDialog runs an action and routes its failure to the sheet that can resolve it: a conflict or read-only document gets its Portrait decision, and anything else an in-window alert instead of a native dialog.
-- **internal/nativeui/dialogs.go:371**：saveConflict is the inline conflict alert's Save Anyway: the user chose to keep their version, so it writes without asking again.
-- **internal/nativeui/dialogs.go:429**：chooseMove commits a chosen destination. A taken name asks first and is only replaced once the user agrees.
-- **internal/nativeui/dialogs.go:459**：ShowAlert presents errors in the Calm Portrait window rather than NSAlert.
-- **internal/nativeui/dialogs.go:507**：The saves are running. Escape cannot dismiss this one: the documents stay protected until the close resolves.
-- **internal/nativeui/document.go:182**：welcomePlate resolves the five stage gates and returns only a decoded, cached image. Misses load off the UI thread and invalidate this window when the current generation finishes; loading, missing and damaged assets all leave the ordinary paper welcome in place.
-- **internal/nativeui/document.go:223**：All process slots are currently pinned by other welcome windows. Stay on plain paper without latching a permanent failure; onSlotFree invalidates this window as soon as capacity returns.
-- **internal/nativeui/panels.go:104**：fallbackMode keeps GenUI out of reach while its plugin is off: a saved or restored GenUI mode reads as Preview instead.
-- **internal/nativeui/portrait.go:16**：The research header shares the document page bar's 40pt row. One hairline of inset replaces the drawer's 8pt padding, keeping both headers on the same baseline instead of seven points apart.
-- **internal/nativeui/portrait.go:33**：scrollEdgeMask fades a scrolling list at the edge its content goes under. The top fades only once the list has scrolled past its first row, and the bottom only while rows wait to be scrolled into view, so the first and the last row are whole at rest. ScrollState reports how far the container scrolled and how far it can, as the last frame laid it out; the frame after a resize or a first fill therefore shows the list without a fade.
-- **internal/nativeui/preferences_test.go:36**：Retrying the same value must not take the unchanged-value fast path.
-- **internal/nativeui/scene.go:12**：SceneWindow builds a Window around recorded workspace state, for the scene exports and the contract tests that must draw the interface a real window draws. It has no host and no native window: every dialog it shows comes from the same drawDialog a running window uses.
-- **internal/nativeui/scene.go:79**：DrawDialog renders the open dialog inside the Space's theme, so its fields, titles and Backdrop take the tokens the shell paints with rather than the system appearance's.
-- **internal/nativeui/settings.go:375**：A page's link is drawn above its rows, but a keyword can match the page's own name while none of its settings do. The link is therefore filled in only once the page drew a row, so a search never leaves an orphan heading or empty gap.
-- **internal/nativeui/settings_test.go:259**：TestSettingsSearchDropsAHeadingWithNoMatchingRows keeps a page's link with its rows: a keyword that names a page whose settings no longer match leaves no heading over nothing, only the empty state.
-- **internal/nativeui/shell.go:61**：Plates is shared by every window. WindowID scopes its full-size cache entries to this shell; both are optional so tests and asset-light builds safely retain the paper-only welcome.
-- **internal/nativeui/shortcuts.go:11**：shortcutPlatform is replaceable by tests so the Ctrl-platform presentation is covered even when the test binary runs on macOS.
-- **internal/nativeui/shortcuts.go:15**：shortcutKeys formats the platform's primary modifier through ui.Cmd: Command on macOS and Control elsewhere. Key names stay separate keycaps on macOS; Ctrl platforms use their conventional joined spelling in one keycap.
-- **internal/nativeui/shortcuts_test.go:14**：ui.Cmd is fixed when the binary is built, so name Command as macOS resolves it rather than through the host's ui.Cmd.
-- **internal/nativeui/sidebar.go:545**：navRow is one row of the file tree or the outline: a 28pt row whose 12pt title sits under the workspace name's 14pt and the open tabs' 13pt, so a folder reads as a hierarchy rather than a list of the same weight.
-- **internal/nativeui/sidebar.go:639**：The extension continues the title's paragraph as a span, so the line still truncates as a whole and a long name never wraps.
-- **internal/nativeui/tabs.go:130**：Only the open document's tab is a step heavier, so the tab strip reads as one selected tab rather than five of them.
-- **internal/nativeui/toast_test.go:118**：Clearing Generating without an explicit completion notification must not fabricate success.
-- **internal/nativeui/toast_test.go:129**：Empty-selection copy command must not fabricate a Copied toast.
-- **internal/nativeui/typography_test.go:15**：inkArea is the pixels of one band of the image that are not the paper behind them: an icon's column is skipped, so a title's own ink is what the measurement sees.
-- **internal/nativeui/typography_test.go:37**：paperBands renders a test image at twice the scale, so a pixel measurement sees the glyphs' own shapes.
-- **internal/nativeui/typography_test.go:163**：TestOnlyTheSelectedTabIsHeavier keeps the tab strip's weight to its one selected tab: the weight is set inside the selection check, never outside it.
-- **internal/nativeui/typography_test.go:182**：TestScrollEdgeMaskOnlyFadesWhatScrollsUnderIt keeps the fade off the rows at rest: the top fades only once the list scrolled past its first row, and the bottom only while rows wait below.
-- **internal/nativeui/welcome_stage_test.go:310**：Releasing one pinned window frees capacity; the 5th window retries cleanly on its next frame rather than staying stuck in plateFailed.
-- **internal/nativeui/window.go:75**：AfterWorkspaceChange runs once a window has refreshed for a workspace change. The app installs its Open Recent refresh here: the submenu is the app's own, and MyGo only refreshes the role-based one.
-- **internal/nativeui/window.go:99**：ResetAllMenuStates invalidates cached Undo/Redo menu enablement across all open Portrait windows after the application menu is rebuilt.
-- **internal/nativeui/window.go:209**：NewWindowWithPlates shares one lazy plate store across all application windows while giving each window a stable cache and release identity.
+- **`internal/nativeui/dialogs.go`**：窗口内对话框串行化。关闭决策拥有其文档的 closing 标记直到结束，替换 sheet 不能让这些标记 stranded；保存进行中 Escape 不能解散关闭 sheet。
+- **`internal/nativeui/dialogs.go`**：关闭流程先写可自动保存的文档，再询问未命名、只读、冲突、删除或失败文档；所有可失败保存成功后才执行丢弃和关闭，错误提升到可解决的 Portrait sheet 或窗口内 alert，而不是裸 NSAlert。
+- **`internal/nativeui/dialogs.go`**：移动目标被占用时必须先征得同意；冲突 alert 的 Save Anyway 是用户明确保留自己版本后的写入，不再重复询问。
+- **`internal/nativeui/scene.go`**：所有模态界面使用当前 Space 的 paper sheet material，暗色 Space 中标题、说明和候选项都必须可读；scene 绘制使用真实窗口的 drawDialog。
+- **`internal/nativeui/document.go`**：welcome plate 要通过解码和缓存等门径才显示；资源缺失或损坏退回普通 paper。所有进程槽被其他窗口 pin 住时只是暂时 busy，容量释放后重试，不锁定为永久失败。
+- **`internal/nativeui/portrait.go`**：滚动边缘淡隐只在内容滚到边缘下时出现，首尾静止行保持完整；设置搜索中没有任何匹配行的页面不能留下孤立标题。
+- **`internal/nativeui/sidebar.go`**：文件树、outline、tab strip 和快捷键呈现各自有明确层级与平台规则；选中的 tab 是唯一步进更重的 tab，macOS 用 Command 而 Ctrl 平台用合并拼写。

@@ -62,27 +62,8 @@ Mark Go Go 采用 Portrait 2.0 界面设计语言（[ADR 0012](0012-portrait-2-c
 
 ## 代码层决定
 
-以下摘要按主题归纳迁入条目，原文约束保留在“迁移原文”中，便于追溯到删除前的代码位置。
-
-- blockquote 是安静正文而不是警告，使用 Ink2；Markdown 没有其他 regexp 可以夺走这个 ink。ATX heading 的井号与粗体标题分开，避免 IBM Plex Mono 中相邻井号融入粗体。
-- 编辑器行背景在 editor 自己的文本几何中绘制，因此 fold、换行和滚动时块装饰与文字同帧移动。
-- preview 隐藏整行及其换行并用块占位，使块继承原行空间；CJK 范围写在这里，因为 Portrait 契约不把 Unicode script tables 暴露给原生界面。
-- table 重建只在子文本与 raw cell 只差表格转义时保留 caret、selection 和 history。
-- 复制失败不能因为剪贴板已有正文而显示 Copied；section fold 的边界条件不能吞掉下一标题或错误折叠 EOF 前内容。主题只让 accent 与 warning 跟随 Space，其余 token 保持 portrait.CodeTheme。
-
-### 迁移原文
-
-- **internal/nativeeditor/complex_test.go:533**：Non-last section boundary: caret at the start of the next heading stays there.
-- **internal/nativeeditor/complex_test.go:549**：Keyboard fold at EOF after an empty final heading must not fold an earlier section.
-- **internal/nativeeditor/copy_toast_test.go:34**：Failed write must not show Copied even when clipboard already holds body.
-- **internal/nativeeditor/highlight.go:11**：quoteInk is the token that paints blockquote prose: a quote is quiet body text, not a caution, so it takes Ink2 rather than TokenType's Warn, as chat's blockquotes do. portrait.CodeTheme gives TokenRegexp that ink, and Markdown has no regexp to lose it to.
-- **internal/nativeeditor/highlight.go:74**：A line no range reaches only needs ATX heading-marker separation.
-- **internal/nativeeditor/highlight.go:112**：splitATXHeadingMarker keeps the bold title apart from its leading hashes. In particular, adjacent hashes in IBM Plex Mono stay distinct in regular weight instead of fusing into the bold heading's ink.
-- **internal/nativeeditor/highlight.go:167**：cursorAt is the first range that can still reach offset. The ranges are sorted, so a line's pass starts where the line does rather than at the beginning of the document.
-- **internal/nativeeditor/links.go:127**：No hover card shows the draft here, so the link's own line carries it instead.
-- **internal/nativeeditor/motion.go:103**：decorate gives the editor the line backgrounds it paints in its own text geometry. Keeping them here, rather than drawing around the editor, makes panels follow wrapping, folds and scrolling in the same frame as the text.
-- **internal/nativeeditor/preview.go:399**：cjkRune reports whether r is CJK writing: ideographs, kana or their punctuation. Portrait's contract keeps the Unicode script tables out of the native surfaces, so the ranges are written here.
-- **internal/nativeeditor/preview.go:466**：hideLines hides the lines start through end belong to, with the newline that ends them, and puts block in their place: the block then takes the room the lines had, rather than standing above lines left empty.
-- **internal/nativeeditor/preview_test.go:994**：paperRuleY returns the row of the only ink between two paragraphs: the thematic break's rule.
-- **internal/nativeeditor/table.go:407**：cellMatches reports whether the child text and the raw cell differ only by table escaping, so a rebuild keeps its caret, selection and history.
-- **internal/nativeeditor/theme.go:15**：The accent and warning tones follow the window theme, which the shell sets from the Space; every other token keeps portrait.CodeTheme's.
+- **`internal/nativeeditor/highlight.go`**：blockquote 是安静正文而不是警告，使用 Ink2；Markdown 没有其他 regexp 可以夺走这个 ink。ATX heading 的井号与粗体标题分开，避免 IBM Plex Mono 中相邻井号融入粗体。
+- **`internal/nativeeditor/motion.go`**：编辑器行背景在 editor 自己的文本几何中绘制，因此 fold、换行和滚动时块装饰与文字同帧移动。
+- **`internal/nativeeditor/preview.go`**：preview 隐藏整行及其换行并用块占位，使块继承原行空间；CJK 范围写在这里，因为 Portrait 契约不把 Unicode script tables 暴露给原生界面。
+- **`internal/nativeeditor/table.go`**：table 重建只在子文本与 raw cell 只差表格转义时保留 caret、selection 和 history。
+- **`internal/nativeeditor/theme.go`**：复制失败不能因为剪贴板已有正文而显示 Copied；section fold 的边界条件不能吞掉下一标题或错误折叠 EOF 前内容。主题只让 accent 与 warning 跟随 Space，其余 token 保持 portrait.CodeTheme。

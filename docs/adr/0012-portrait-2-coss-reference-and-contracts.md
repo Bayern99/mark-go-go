@@ -69,33 +69,8 @@ Portrait 的设计变量不再只以退役 WebUI 为唯一基准。每个导出�
 
 ## 代码层决定
 
-以下摘要按主题归纳迁入条目，原文约束保留在“迁移原文”中，便于追溯到删除前的代码位置。
-
-- Use 让每个 token 跟随 Space 的明暗外观；窗口构建时调用它，保证同一帧内绘制的内容都使用当前 Space。
-- Portrait gallery 固定状态和列顺序，注册组件携带结构契约并验证全部 cell 轴；headless renderer 才使用 drive，实时预览不能抢夺检查者的焦点。
-- 组件行为保持明确边界：loading 按钮暴露进度并禁用，长决策列表滚动而动作行常驻，Bare 去掉字段边框以便组合容器拥有边缘，空 select 显示提示而不是空白轨道。
-- 设置矩阵按 harmony、yang、yin 和 generating cycle 排列，列数有上限；IconScale 是原生界面唯一 glyph 尺寸 scale。
-- neutral notice 不宣告语义边界，用 hairline 保持安静；语义 tone 保留满足 3:1 对比的边界。DateField 包装当前 MyGo 的 DateInput 能力，把框架细节挡在应用界面之外。
-
-### 迁移原文
-
-- **internal/portrait/appearance.go:62**：Use has every token follow space in the light or the dark appearance. A window calls it as it starts to build, so all it builds and paints that frame takes the colours of the Space it shows.
-- **internal/portrait/button.go:40**：ButtonWith builds a text or icon button from spec. A loading button exposes its progress and is disabled, so it cannot trigger the action again.
-- **internal/portrait/decision.go:78**：A long list scrolls so the action row below always stays on screen, whatever the window's height.
-- **internal/portrait/fields.go:124**：Bare omits the frame's border, background and shadow so a composite container owns the edge instead of drawing a second one.
-- **internal/portrait/fields.go:193**：An empty select shows what it wants rather than a blank track.
-- **internal/portrait/group.go:18**：Group lays out action buttons as one horizontally connected control. Unlike Track, it has no tab-list or selection behavior; each button keeps its own action, name, and place in the keyboard order.
-- **internal/portrait/portraitgallery/gallery.go:34**：States is the fixed column order used by sheets and PNG exports.
-- **internal/portrait/portraitgallery/gallery.go:68**：drive is set only by the headless renderer. Live previews must not steal focus from the person inspecting the other cells.
-- **internal/portrait/portraitgallery/gallery.go:73**：Definition registers a component and its structural contract.
-- **internal/portrait/portraitgallery/gallery.go:100**：Components returns the registered components in registration order.
-- **internal/portrait/portraitgallery/gallery.go:142**：Validate checks all cell axes, including the component's surface contract.
-- **internal/portrait/reader_controls.go:73**：DateField gives the native accessible date editor Portrait field chrome. MyGo currently exposes DateInput rather than a DateInputBase; this wrapper keeps that framework detail out of every application surface.
-- **internal/portrait/review_regressions_test.go:69**：Trigger reappears later: must NOT steal focus from Keep.
-- **internal/portrait/review_regressions_test.go:117**：Re-enabling trigger later must NOT steal focus from Keep.
-- **internal/portrait/settings.go:30**：SpaceGalleryGroups are the Appearance matrix in row order: the harmony banner, then yang, yin and the generating cycle.
-- **internal/portrait/settings.go:49**：SpaceGalleryColumns reports how many matrix cards fit in width, never more than SpaceColumns. A non-positive width uses the default page.
-- **internal/portrait/settings.go:63**：SpaceGallerySpan is the column count of one semantic group. The harmony banner always occupies the whole row.
-- **internal/portrait/settings.go:88**：IconScale is the only glyph sizing scale used by native surfaces.
-- **internal/portrait/tone.go:25**：A neutral notice announces no semantic boundary: a hairline keeps it calm and lets the wash carry the edge, where the semantic tones keep the border that has to hold 3:1 on paper.
-- **internal/portrait/tone_test.go:18**：A hairline tone announces no semantic boundary: its wash carries the shape, so its border token is the calm line instead of a 3:1 boundary.
+- **`internal/portrait/appearance.go`**：Use 让每个 token 跟随 Space 的明暗外观；窗口构建时调用它，保证同一帧内绘制的内容都使用当前 Space。
+- **`internal/portrait/portraitgallery/gallery.go`**：Portrait gallery 固定状态和列顺序，注册组件携带结构契约并验证全部 cell 轴；headless renderer 才使用 drive，实时预览不能抢夺检查者的焦点。
+- **`internal/portrait/button.go`**：组件行为保持明确边界：loading 按钮暴露进度并禁用，长决策列表滚动而动作行常驻，Bare 去掉字段边框以便组合容器拥有边缘，空 select 显示提示而不是空白轨道。
+- **`internal/portrait/settings.go`**：设置矩阵按 harmony、yang、yin 和 generating cycle 排列，列数有上限；IconScale 是原生界面唯一 glyph 尺寸 scale。
+- **`internal/portrait/tone.go`**：neutral notice 不宣告语义边界，用 hairline 保持安静；语义 tone 保留满足 3:1 对比的边界。DateField 包装当前 MyGo 的 DateInput 能力，把框架细节挡在应用界面之外。

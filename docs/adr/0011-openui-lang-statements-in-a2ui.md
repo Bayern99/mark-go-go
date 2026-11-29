@@ -18,26 +18,8 @@ Status: accepted
 
 ## 代码层决定
 
-以下摘要按主题归纳迁入条目，原文约束保留在“迁移原文”中，便于追溯到删除前的代码位置。
-
-- GenUI 设置页通过接缝访问工作区服务，测试使用假实现，不启动 agent 或终端；面板的 backend 摘要是只读状态，设置页才是编辑器。
-- 窗口重新聚焦只重新探测登录状态，让 Terminal 中完成的登录显现出来；模型目录不会因为聚焦而自动打开会话，只有 Test & Refresh 明确刷新模型。
-- reasoning effort 只在当前模型声明该选项并提供所请求级别时写入；没有级别的模型不显示选择。
-- 一次新运行的截止逻辑不能清掉更新的运行；source preview 只由明确点击打开，指针移动和键盘焦点都不拥有它，只有固定弹层里的按钮才会切换到 Markdown。
-- 附件位置只修正能在 MyGo 窗口钳制后保留下来的基准位置，避免窄窗口上重复应用左缩进。
-
-### 迁移原文
-
-- **internal/nativegenui/panel.go:64**：Seams for the settings page: production points them at the workspace service, tests at fakes that never start an agent or a terminal.
-- **internal/nativegenui/panel.go:140**：viewFor is the document's view, opened and watched on first use. It reports nil while GenUI is off, so a document never reaches the reader then.
-- **internal/nativegenui/panel.go:449**：MyGo clamps an overflowing attachment to the window before applying Left. Correct only a base position that survives that clamp, or the same left inset would be applied twice on narrow screens.
-- **internal/nativegenui/panel.go:471**：backendSummary is the panel's read-only line: which backend makes the view and which model it will ask for. The settings page is the only editor.
-- **internal/nativegenui/panel_settings_test.go:10**：TestGenUISettingsSaveErrorSurvivesSettingsSearch covers a save from inside Settings search: the page draws only the rows the query matched, and the error the save saved has to show above them.
-- **internal/nativegenui/reading_test.go:392**：Let the first run reach its old deadline. It must not clear the new run.
-- **internal/nativegenui/settings.go:260**：effortLevels are the levels the current model offers. An ACP agent declares the option only for models that have one, so a model without levels shows no choice at all.
-- **internal/nativegenui/settings_actions.go:128**：probeOnFocus re-tests a backend the user already tested, so a sign-in finished in Terminal shows up when the window comes back. It never opens a session for models: that stays behind Test & Refresh.
-- **internal/nativegenui/settings_actions.go:139**：testConnection probes a backend, and refreshes its models when asked. The window's OnFocus only probes, so returning to the window never opens a model session on its own.
-- **internal/nativegenui/settings_page_test.go:419**：syncedUI hands work started off the UI thread back to the test's thread, so a test never touches panel state while the test frame is drawing.
-- **internal/nativegenui/settings_page_test.go:458**：TestAFocusRecheckKeepsTheModelsAndOnlyRetestsTheLogin covers the window's OnFocus refresh: a sign-in finished in Terminal shows up, but coming back to the window never opens a model session on its own.
-- **internal/nativegenui/source_preview.go:41**：drawSourcePreview draws only the preview explicitly opened by a source click. Pointer motion and keyboard focus never own or dismiss this state.
-- **internal/nativegenui/source_preview.go:113**：openSourceInMarkdown is deliberately separate from opening the preview: only the explicit button in the pinned popover changes the document view.
+- **`internal/nativegenui/panel.go`**：GenUI 设置页通过接缝访问工作区服务，测试使用假实现，不启动 agent 或终端；面板的 backend 摘要是只读状态，设置页才是编辑器。
+- **`internal/nativegenui/settings_actions.go`**：窗口重新聚焦只重新探测登录状态，让 Terminal 中完成的登录显现出来；模型目录不会因为聚焦而自动打开会话，只有 Test & Refresh 明确刷新模型。
+- **`internal/nativegenui/settings.go`**：reasoning effort 只在当前模型声明该选项并提供所请求级别时写入；没有级别的模型不显示选择。
+- **`internal/nativegenui/source_preview.go`**：一次新运行的截止逻辑不能清掉更新的运行；source preview 只由明确点击打开，指针移动和键盘焦点都不拥有它，只有固定弹层里的按钮才会切换到 Markdown。
+- **`internal/nativegenui/panel.go`**：附件位置只修正能在 MyGo 窗口钳制后保留下来的基准位置，避免窄窗口上重复应用左缩进。

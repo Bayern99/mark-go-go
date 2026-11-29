@@ -179,44 +179,9 @@ Status: accepted (amends ADR 0013, ADR 0014, ADR 0015 and ADR 0020; builds on AD
 
 ## 代码层决定
 
-以下摘要按主题归纳迁入条目，原文约束保留在“迁移原文”中，便于追溯到删除前的代码位置。
-
-- plate 图片始终是外部资源；Store 懒加载并可并发查询，但 bitmap 绘制、CachedFull、TryPrefetch、SetWindowActive、ReleaseDisplayed 和 ReleaseWindow 都只在主线程执行。
-- 缩略图只使用预生成的 640x360 资源，LRU 最多 16 张，绝不读取或解码对应 full-size plate。
-- full-size 缓存每个窗口最多 2 张、整个进程最多 4 张，含进行中的 decode；正在显示或 cross-fade 的条目被 pin，其他窗口不能驱逐它们。
-- Prefetch 以窗口内 generation 区分新旧请求，只有最新请求能回调；容量不足时 busy 而不启动 decode，slot 释放后唤醒等待者。回调必须非阻塞，并把 UI 工作交回主线程。
-- 锁顺序固定为最多一个窗口 notifyMu 再到 store mutex；唤醒一次只处理一个等待窗口，避免回调释放其他窗口时形成 AB-BA 死锁。ReleaseWindow 使 pending callback 失效并释放该窗口全部引用。
-- Space 分配保持稳定：legacySpaceSlots 冻结原有自动分配顺序，canonical name 与只读 alias 都可解析；SearchKeywords 是由名称、中文元素、无声调拼音和 polarity 派生的数据，不进入可比较的 Space 值。
-
-### 迁移原文
-
-- **internal/plates/plates.go:1**：Package plates lazily loads the threshold photography for Wu Xing Spaces. Images remain external resources; the package caches decoded bitmaps under fixed thumbnail and full-size budgets.
-- **internal/plates/plates.go:44**：Store is a lazy plate loader. Its methods are safe for concurrent use. UI bitmap drawing, CachedFull, TryPrefetch, SetWindowActive, ReleaseDisplayed and ReleaseWindow remain main-thread operations.
-- **internal/plates/plates.go:51**：Per-window notify mutexes serialize a window's completion and slot-free callbacks against its own CachedFull hits and ReleaseWindow calls. Lock order is always at most one window notifyMu -> s.mu.
-- **internal/plates/plates.go:107**：Thumb returns only the pre-generated 640x360 thumbnail. It never reads or decodes the corresponding full-size plate. The LRU holds at most 16 images.
-- **internal/plates/plates.go:132**：Another loader won the race; retain the already published bitmap.
-- **internal/plates/plates.go:176**：SetWindowActive pins the full-size cache entries currently displayed or cross-fading in windowID so other windows cannot evict them while they are painting. Unpinning an entry wakes windows waiting for process capacity. Call it on the main thread.
-- **internal/plates/plates.go:206**：Full synchronously loads and caches a full-size plate for windowID. Since decoding is synchronous, interface code should normally use Prefetch or TryPrefetch. Each window retains at most two plates and the process retains at most four, including any in-flight decodes.
-- **internal/plates/plates.go:256**：Prefetch asynchronously loads a full-size plate. Requests in one window are generations: only the newest request invokes done, so a slow old load cannot overwrite a newer target. If all process or window slots are pinned, done is invoked with (nil, false). done must be non-blocking and hand UI work off to the main thread without calling CachedFull or ReleaseWindow for the same window synchronously.
-- **internal/plates/plates.go:282**：TryPrefetch reserves a full-size slot on the main thread (evicting and releasing unused bitmaps synchronously before decoding begins) and starts a background decode. When all slots are pinned, busy is true, no decode starts, and onSlotFree is invoked once a slot is unpinned or released.
-- **internal/plates/plates.go:360**：A newly committed entry starts unpinned until displayed, so wake any waiting window that was blocked only by this in-flight reservation.
-- **internal/plates/plates.go:382**：ReleaseWindow invalidates pending callbacks and releases every full-size cache reference belonging to windowID. Call it on the main thread when leaving the welcome stage or closing a window, and drop caller references.
-- **internal/plates/plates.go:447**：reserveSlotLocked atomically secures one full-size slot for windowID by collecting enough unpinned LRU victims first so len(fulls)+reserved never exceeds processFullLimit and len(windows[windowID])+winReserved[windowID] never exceeds windowFullLimit.
-- **internal/plates/plates.go:524**：wakeWaiters drains waiting windows one at a time so concurrent wakeups never hold two windows' notify mutexes simultaneously (preventing AB-BA deadlocks if callbacks release other windows), while still serializing each window's callback against its own ReleaseWindow and CachedFull calls.
-- **internal/plates/plates_test.go:88**：1672x941 is the nearest integral-pixel representation of 16:9 at that width; DingFire and the thumbnails are exactly 16:9.
-- **internal/plates/plates_test.go:160**：Cache hits and another appearance may reorder or replace entries, but neither can grow the cache beyond the fixed decoded-bitmap budget.
-- **internal/plates/plates_test.go:284**：Let the older decoder finish last. Waiting for both loader goroutines, rather than sleeping, makes the absence of a stale callback deterministic.
-- **internal/plates/plates_test.go:332**：Switching back to cached A before B completes must supersede B.
-- **internal/plates/plates_test.go:365**：A 5th welcome window cannot evict any of the 4 pinned windows or exceed 4.
-- **internal/plates/plates_test.go:384**：Unpinning w1 wakes w5. When w5 reserves a slot, w1's unused entry is evicted and released synchronously before decode begins so FullCount + ReservedFullCount never exceeds 4 even during concurrent prefetches.
-- **internal/plates/plates_test.go:412**：While w5 holds the 4th slot as an in-flight reservation, a 6th window must see busy rather than over-committing a 5th concurrent decode.
-- **internal/plates/plates_test.go:425**：CachedFull hit atomically pins w5 so w6 cannot evict it before SetWindowActive.
-- **internal/plates/plates_test.go:436**：Pin 3 windows, leave 4th slot occupied by an in-flight decode.
-- **internal/plates/plates_test.go:460**：Register two waiting windows (w5, w6). Whichever wakes first releases the other synchronously; the released window must NEVER be invoked.
-- **internal/plates/plates_test.go:475**：Completing w4's decode successfully commits an unpinned entry and must wake waiting windows, while respecting ReleaseWindow on the second waiter.
-- **internal/plates/plates_test.go:497**：Pin 2 windows; occupy the remaining 2 slots with 2 concurrent decodes.
-- **internal/portrait/space.go:117**：legacySpaceSlots permanently freezes the original automatic assignment order; adding Spaces must not change existing workspaces' identities.
-- **internal/portrait/space.go:121**：SpaceNamed finds a canonical Space or resolves a read-only legacy alias.
-- **internal/portrait/space.go:134**：SpaceFor gives a workspace root a stable Space, so each folder keeps its identity until the reader picks another.
-- **internal/portrait/space.go:149**：ResolveSpace prefers a saved canonical name or alias over automatic root assignment, including for windows without a workspace folder.
-- **internal/portrait/space_keywords.go:26**：SearchKeywords is the needle for one Space: English label, canonical name, Chinese element, toneless pinyin, and polarity. It is derived data, not a field, so Space stays a comparable value.
+- **`internal/plates/plates.go`**：plate 图片始终是外部资源；Store 懒加载并可并发查询，但 bitmap 绘制、CachedFull、TryPrefetch、SetWindowActive、ReleaseDisplayed 和 ReleaseWindow 都只在主线程执行。
+- **`internal/plates/plates.go`**：缩略图只使用预生成的 640x360 资源，LRU 最多 16 张，绝不读取或解码对应 full-size plate。
+- **`internal/plates/plates.go`**：full-size 缓存每个窗口最多 2 张、整个进程最多 4 张，含进行中的 decode；正在显示或 cross-fade 的条目被 pin，其他窗口不能驱逐它们。
+- **`internal/plates/plates.go`**：Prefetch 以窗口内 generation 区分新旧请求，只有最新请求能回调；容量不足时 busy 而不启动 decode，slot 释放后唤醒等待者。回调必须非阻塞，并把 UI 工作交回主线程。
+- **`internal/plates/plates.go`**：锁顺序固定为最多一个窗口 notifyMu 再到 store mutex；唤醒一次只处理一个等待窗口，避免回调释放其他窗口时形成 AB-BA 死锁。ReleaseWindow 使 pending callback 失效并释放该窗口全部引用。
+- **`internal/portrait/space.go`**：Space 分配保持稳定：legacySpaceSlots 冻结原有自动分配顺序，canonical name 与只读 alias 都可解析；SearchKeywords 是由名称、中文元素、无声调拼音和 polarity 派生的数据，不进入可比较的 Space 值。

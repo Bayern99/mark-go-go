@@ -198,7 +198,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 					return
 				}
 				if pdfMatch {
-					portrait.SettingsGroup(c, "PDF", func(rows *portrait.Rows) {
+					portrait.SettingsCardGroup(c, "PDF", func(rows *portrait.Rows) {
 						if !q.Match("Paper size", "Choose the paper size used for PDF export.", "export pdf a4 us letter print") {
 							return
 						}
@@ -216,7 +216,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 					})
 				}
 				if pandocMatch {
-					portrait.SettingsGroup(c, "Pandoc", func(rows *portrait.Rows) {
+					portrait.SettingsCardGroup(c, "Pandoc", func(rows *portrait.Rows) {
 						if q.Match("Pandoc path", "Optional absolute path to the Pandoc executable.", "export pandoc path docx pptx epub rtf latex") {
 							rows.Row(portrait.RowSpec{Title: "Pandoc path", Description: "Optional absolute path to the Pandoc executable.", Stacked: true}, func() {
 								value := m.Preferences[PandocPathPreference]
@@ -234,7 +234,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 								status = "Not found"
 							}
 							rows.Row(portrait.RowSpec{Title: "Pandoc status", Description: status}, func() {
-								if portrait.QuietButton(c, "Test & Refresh", "Test and refresh Pandoc status").Clicked() && a.RefreshPandoc != nil {
+								if portrait.PrimaryButton(c, "Test & Refresh", "Test and refresh Pandoc status").Clicked() && a.RefreshPandoc != nil {
 									a.RefreshPandoc()
 								}
 							})
@@ -250,17 +250,17 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 				if q.Active() && !q.Matches("Preferences file", m.PreferenceFile, "preferences path finder") && !q.Matches("Reset all settings", "Restore every application and research preference.", "reset preferences") {
 					return
 				}
-				portrait.SettingsGroup(c, "Application", func(rows *portrait.Rows) {
+				portrait.SettingsCardGroup(c, "Application", func(rows *portrait.Rows) {
 					if q.Match("Preferences file", m.PreferenceFile, "preferences path finder") {
 						rows.Row(portrait.RowSpec{Title: "Preferences file", Description: m.PreferenceFile}, func() {
-							if portrait.QuietButton(c, "Reveal in Finder", "Reveal preferences in Finder").Clicked() && a.RevealPreferences != nil {
+							if portrait.SecondaryButton(c, "Reveal in Finder", "Reveal preferences in Finder").Clicked() && a.RevealPreferences != nil {
 								a.RevealPreferences()
 							}
 						})
 					}
 					if q.Match("Reset all settings", "Restore every application and research preference.", "reset preferences") {
 						rows.Row(portrait.RowSpec{Title: "Reset all settings", Description: "Restore every application and research preference."}, func() {
-							reset := portrait.ButtonWith(c, "Reset all settings", "Reset all settings", portrait.ButtonSpec{Look: portrait.Danger, Size: portrait.Sizes.Regular}).Bind(&s.settingsReset)
+							reset := portrait.ButtonWith(c, "Reset all settings", "Reset all settings", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, DangerText: true}).Bind(&s.settingsReset)
 							if reset.Clicked() {
 								s.settingsResetID, s.settingsResetOpen = "all", true
 							}
@@ -294,7 +294,7 @@ func isSpaceCategoryQuery(query string) bool {
 func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q SettingsQuery) {
 	spaceKeywords := wuXingSpaceSearchKeywords()
 	if !q.Active() || q.Matches("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
-		portrait.SettingsGroup(c, "Theme", func(rows *portrait.Rows) {
+		portrait.SettingsCardGroup(c, "Theme", func(rows *portrait.Rows) {
 			if q.Match("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
 				rows.Row(portrait.RowSpec{Title: "Appearance", Description: "Choose Light, Dark, or follow macOS automatically."}, func() {
 					options := make([]string, len(portrait.Appearances))
@@ -317,7 +317,7 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 	if q.Active() && !q.Matches("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
 		return
 	}
-	portrait.SettingsGroup(c, "Wu Xing Space", func(rows *portrait.Rows) {
+	portrait.SettingsCardGroup(c, "Wu Xing Space", func(rows *portrait.Rows) {
 		if !q.Match("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
 			return
 		}
@@ -384,7 +384,7 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 
 func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q SettingsQuery) {
 	if !q.Active() || q.Matches("Text size", "Reading text size in points.", "editor reading text size") || q.Matches("Line width", "Maximum reading column width.", "line width narrow default wide") {
-		portrait.SettingsGroup(c, "Reading", func(rows *portrait.Rows) {
+		portrait.SettingsCardGroup(c, "Reading", func(rows *portrait.Rows) {
 			if q.Match("Text size", "Reading text size in points.", "editor reading text size") {
 				rows.Row(portrait.RowSpec{Title: "Text size", Description: "Reading text size in points."}, func() {
 					value := float32(preferenceInt(m, readingSizePreference, 16))
@@ -415,7 +415,7 @@ func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q Settings
 		})
 	}
 	if !q.Active() || q.Matches("Code size", "Markdown source text size in points.", "code size markdown") || q.Matches("Line numbers", "Show line numbers in Markdown source.", "line numbers source") {
-		portrait.SettingsGroup(c, "Markdown source", func(rows *portrait.Rows) {
+		portrait.SettingsCardGroup(c, "Markdown source", func(rows *portrait.Rows) {
 			if q.Match("Code size", "Markdown source text size in points.", "code size markdown") {
 				rows.Row(portrait.RowSpec{Title: "Code size", Description: "Markdown source text size in points."}, func() {
 					value := float32(preferenceInt(m, codeSizePreference, 13))
@@ -443,12 +443,12 @@ func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q Settings
 	if q.Active() && !q.Matches("Reset reading state", "Reset folded headings and table widths for this document", "folded headings table widths") {
 		return
 	}
-	portrait.SettingsGroup(c, "Maintenance", func(rows *portrait.Rows) {
+	portrait.SettingsCardGroup(c, "Maintenance", func(rows *portrait.Rows) {
 		if !q.Match("Reset reading state", "Reset folded headings and table widths for this document", "folded headings table widths") {
 			return
 		}
 		rows.Row(portrait.RowSpec{Title: "Reset reading state", Description: "Reset folded headings and table widths for this document."}, func() {
-			button := portrait.Button(c, "Reset reading state", "Reset folded headings and table widths")
+			button := portrait.ButtonWith(c, "Reset reading state", "Reset folded headings and table widths", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true})
 			button.Disabled(m.Workspace.ActiveID == "")
 			if button.Clicked() && a.ResetPreferencePrefixes != nil {
 				key := activeDocument(m.Workspace).Path
@@ -502,7 +502,7 @@ func shortcutSettings(c *ui.Context, q SettingsQuery) {
 	if len(matched) == 0 {
 		return
 	}
-	portrait.SettingsGroup(c, "Keyboard shortcuts", func(rows *portrait.Rows) {
+	portrait.SettingsCardGroup(c, "Keyboard shortcuts", func(rows *portrait.Rows) {
 		for _, shortcut := range matched {
 			shortcut := shortcut
 			rows.Row(portrait.RowSpec{Title: shortcut.title, Description: shortcut.detail}, func() { shortcutKbd(c, shortcut.mods, shortcut.keys...) })

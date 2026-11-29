@@ -57,11 +57,7 @@ func (s *Shell) settingsDialog(c *ui.Context, width, height float32, m Model, a 
 								continue
 							}
 							if searchState.hits(page.ID) > 0 {
-								button.Background(portrait.Colors.AccentSoft)
-							} else {
-								// Unmatched destinations stay fully legible and clickable;
-								// only the matched surface treatment changes.
-								button.Background(portrait.Clear)
+								portrait.Materials.Row.Apply(button)
 							}
 						}
 					}
@@ -137,7 +133,7 @@ func settingsResetConfirm(c *ui.Context, open *bool, spec portrait.ConfirmSpec) 
 			portrait.Type.Title.Apply(ui.Text(c, spec.Title)).FontWeight(600).TextColor(portrait.Colors.Ink).MinWidth(0).Wrap().AccessHidden(true)
 			portrait.Type.Small.Apply(ui.Text(c, spec.Body)).TextColor(portrait.Colors.Ink2).MinWidth(0).Wrap().Pretty().AccessHidden(true)
 			ui.Row(c).Justify(ui.End).AlignItems(ui.Center).Gap(portrait.Form.DialogGap).Wrap().Children(func() {
-				if portrait.QuietButton(c, "Cancel", "Cancel").AutoFocus().Clicked() {
+				if portrait.SecondaryButton(c, "Cancel", "Cancel").AutoFocus().Clicked() {
 					*open = false
 				}
 				if portrait.ButtonWith(c, spec.ConfirmLabel, spec.ConfirmLabel, portrait.ButtonSpec{Look: portrait.Danger}).Clicked() {
@@ -224,7 +220,7 @@ func (s *Shell) settingsSearch(c *ui.Context, _ []SettingsPage) portrait.Field {
 }
 
 func (s *Shell) settingsRail(c *ui.Context, pages []SettingsPage, buttons map[string]ui.Element) {
-	rail := ui.Column(c).Width(portrait.Settings.Rail).FillHeight().Background(portrait.Colors.Fill).
+	rail := ui.Column(c).Width(portrait.Settings.Rail).FillHeight().
 		BorderWidth(0, 1, 0, 0).BorderColor(portrait.Colors.Line)
 	rail.Children(func() {
 		ui.Row(c).FillWidth().Height(portrait.Settings.Header).AlignItems(ui.Center).Children(func() { s.settingsSearch(c, pages) })
@@ -257,16 +253,18 @@ func (s *Shell) settingsNavItem(c *ui.Context, pages []SettingsPage, index int, 
 	button := ui.ButtonBase(c.Key("settings-page-"+page.ID)).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
 		FillWidth().Height(portrait.Settings.NavRow).Padding(0, portrait.Form.PadX).Gap(portrait.Form.Gap).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Start).
 		Bind(settingsHandle(s.settingsNav, page.ID))
-	ink := portrait.Colors.Ink2
+	ink, iconInk := portrait.Colors.Ink2, portrait.Colors.Ink2
 	if selected {
-		button.Background(portrait.Colors.AccentSoft)
-		ink = portrait.Colors.Accent
-	} else if button.Hovered() {
-		button.Background(portrait.Colors.FillHover)
-		ink = portrait.Colors.Ink
+		portrait.Materials.PaperCapsule.Apply(button)
+		ink, iconInk = portrait.Colors.Ink, portrait.Colors.Accent
+	} else {
+		portrait.RowHover(button, button.Hovered())
+		if button.Hovered() {
+			ink, iconInk = portrait.Colors.Ink, portrait.Colors.Ink
+		}
 	}
 	button.Children(func() {
-		portrait.Glyph(c, page.Icon, portrait.IconSizes.M, ink).Shrink(0)
+		portrait.Glyph(c, page.Icon, portrait.IconSizes.M, iconInk).Shrink(0)
 		text := portrait.Type.UI.Apply(ui.Text(c, page.Label)).TextColor(ink).MaxLines(1).Ellipsis("…")
 		if selected {
 			text.FontWeight(500)
@@ -338,7 +336,7 @@ func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, pages []Settin
 					portrait.Type.UI.Apply(ui.Text(c, current.Label)).FontWeight(600).TextColor(portrait.Colors.Ink).Role(ui.RoleHeading).Grow(1)
 				}
 				if !query.Active() && current.Reset != nil && current.Dirty != nil && current.Dirty() {
-					reset := portrait.ButtonWith(c, "Reset to defaults", "Reset "+current.Label+" to defaults", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Regular, Leading: portrait.IconArrowCounterClockwise}).Bind(&s.settingsReset)
+					reset := portrait.ButtonWith(c, "Reset to defaults", "Reset "+current.Label+" to defaults", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Leading: portrait.IconArrowCounterClockwise, DangerText: true}).Bind(&s.settingsReset)
 					if reset.Clicked() {
 						s.settingsResetID, s.settingsResetOpen = current.ID, true
 					}

@@ -26,10 +26,10 @@ func (s *Shell) page(c *ui.Context, doc workspace.DocumentInfo, m Model, a Actio
 			if doc.Conflict {
 				portrait.Alert(c, portrait.Tones.Warning, "The file changed on disk.", "Choose which version to keep before saving.")
 				ui.Row(c).Gap(portrait.Form.Gap).Children(func() {
-					if portrait.AccentButton(c, "Save Anyway", "Save over the disk version").Clicked() && a.SaveConflict != nil {
+					if portrait.PrimaryButton(c, "Save Anyway", "Save over the disk version").Clicked() && a.SaveConflict != nil {
 						a.SaveConflict(doc.ID)
 					}
-					if portrait.ButtonWith(c, "Revert to Disk", "Revert to the disk version", portrait.ButtonSpec{Look: portrait.DangerOutline}).Clicked() && a.RevertConflict != nil {
+					if portrait.ButtonWith(c, "Revert to Disk", "Revert to the disk version", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true}).Clicked() && a.RevertConflict != nil {
 						a.RevertConflict(doc.ID)
 					}
 				})
@@ -39,7 +39,7 @@ func (s *Shell) page(c *ui.Context, doc workspace.DocumentInfo, m Model, a Actio
 			}
 			if m.ReturnToGenUI && m.GenUI && slots.GenUI != nil {
 				ui.Row(c).Children(func() {
-					if portrait.ButtonLeadingIcon(c, portrait.IconArrowLeft, "Back to GenUI", "Back to GenUI").Clicked() && a.SetMode != nil {
+					if portrait.ButtonWith(c, "Back to GenUI", "Back to GenUI", portrait.ButtonSpec{Look: portrait.ActionSecondary, Leading: portrait.IconArrowLeft}).Clicked() && a.SetMode != nil {
 						a.SetMode("genui")
 					}
 				})
@@ -108,7 +108,7 @@ func (s *Shell) pageBar(c *ui.Context, doc workspace.DocumentInfo, m Model, a Ac
 					continue
 				}
 				b := ui.ButtonBase(c.Key(crumb.Path)).Label("Reveal "+crumb.Name).Padding(2, 4).Radius(portrait.Radii.S).MinWidth(0).Shrink(1)
-				ink := portrait.Press(b, portrait.Quiet)
+				ink := portrait.Press(b, portrait.Link)
 				if !b.Hovered() {
 					ink = portrait.Colors.Ink3
 				}

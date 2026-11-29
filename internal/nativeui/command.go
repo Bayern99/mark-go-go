@@ -355,20 +355,22 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 				selected := i == bar.selection.Index
 				row := ui.ButtonBase(c.Key(fmt.Sprintf("result:%d", i))).Role(ui.RoleOption).Label(item.title).Description(item.detail).AccessSelected(selected).TabStop(false).
 					FillWidth().Height(portrait.Shell.CommandRow).Padding(0, 10).Gap(10).Radius(portrait.Radii.M).AlignItems(ui.Center)
-				ink, muted := portrait.Colors.Ink, portrait.Colors.Ink3
-				switch {
-				case selected:
-					row.Background(portrait.Colors.AccentSoft)
-					muted = portrait.Colors.Ink2
-				case row.Hovered():
-					row.Background(portrait.Colors.Fill)
+				muted, iconInk := portrait.Colors.Ink3, portrait.Colors.Ink3
+				if selected {
+					portrait.Materials.GlassCapsule.Apply(row)
+					muted, iconInk = portrait.Colors.Ink2, portrait.Colors.Accent
+				} else {
+					portrait.RowHover(row, row.Hovered())
 				}
 				if selected && bar.selection.Moved {
 					row.ScrollIntoView()
 				}
 				row.Children(func() {
-					portrait.Glyph(c, item.icon, portrait.IconSizes.M, muted).Shrink(0)
-					portrait.Type.UI.Apply(ui.Text(c, item.title)).FontWeight(500).TextColor(ink).MaxLines(1).Ellipsis("…").MinWidth(0).Shrink(1)
+					portrait.Glyph(c, item.icon, portrait.IconSizes.M, iconInk).Shrink(0)
+					title := portrait.Type.UI.Apply(ui.Text(c, item.title)).TextColor(portrait.Colors.Ink).MaxLines(1).Ellipsis("…").MinWidth(0).Shrink(1)
+					if selected {
+						title.FontWeight(500)
+					}
 					portrait.Type.Meta.Apply(ui.Text(c, item.detail)).TextColor(muted).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).AccessHidden(true)
 					if selected {
 						portrait.Glyph(c, portrait.IconArrowElbowDownLeft, portrait.IconSizes.S, muted).Shrink(0)

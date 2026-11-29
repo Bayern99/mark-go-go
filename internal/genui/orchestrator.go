@@ -415,7 +415,7 @@ func (ps *progressSender) preview(data []byte) error {
 		return nil
 	}
 	ps.lastPreview, ps.hasPreview = preview, true
-	if ps.phase != PhaseWriting || ps.text != "Writing the view" {
+	if ps.phase != PhaseWriting || ps.text != PhaseWriting.CanonicalText() {
 		ps.phase, ps.text = PhaseWriting, PhaseWriting.CanonicalText()
 	}
 	if err := ps.send(GenerateProgress{Phase: PhaseWriting, Text: PhaseWriting.CanonicalText(), Preview: &preview}); err != nil {

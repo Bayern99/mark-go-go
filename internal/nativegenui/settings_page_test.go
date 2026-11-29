@@ -107,6 +107,22 @@ func TestTheDefaultPageShowsBackendModelRefreshAndAdvanced(t *testing.T) {
 	}
 }
 
+func TestAnEmptyModelListKeepsTheLoadHintOnce(t *testing.T) {
+	p, _ := settingsPanel(t, workspace.DefaultSettings())
+	app := pageTester(p, "")
+	chooseBackend(t, app, "Custom ACP")
+	count := 0
+	hint := "Test & Refresh to load the models the backend offers."
+	for _, text := range app.Texts() {
+		if text == hint {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("empty model hint appeared %d times: %q", count, app.Texts())
+	}
+}
+
 func TestGenUISettingsOffersFourChoosableBackends(t *testing.T) {
 	p, saved := settingsPanel(t, workspace.DefaultSettings())
 	app := pageTester(p, "")
@@ -371,6 +387,33 @@ func TestTheRefreshNotePromisesOnlyWhatTheAppCanKeep(t *testing.T) {
 	if strings.Contains(refreshNote, "no local state") || !strings.Contains(refreshNote, "does not submit a generation request") {
 		t.Fatalf("refresh note = %q, want a promise the app can keep", refreshNote)
 	}
+}
+
+func TestAProbeErrorIsFullyReadableInsteadOfEllipsized(t *testing.T) {
+	const detail = "The agent refused the session because stdin is not a tty and the sandbox blocked ~/.codex. Re-run Test & Refresh after signing in from a terminal that can reach the agent."
+	p, _ := settingsPanel(t, workspace.DefaultSettings())
+	p.status(genui.BackendAntigravity).probe.Detail = detail
+	app := pageTester(p, "")
+	text, ok := visibleCaption(app, "sandbox blocked")
+	if !ok {
+		t.Fatalf("the probe detail is missing: %q", app.Texts())
+	}
+	if text != detail || strings.Contains(text, "…") {
+		t.Fatalf("the probe detail is truncated: %q", text)
+	}
+	rect, ok := app.Find(text)
+	if !ok || rect.H <= 2*portrait.Type.Meta.Leading {
+		t.Fatalf("the probe detail is capped at two lines: %+v text=%q", rect, text)
+	}
+}
+
+func visibleCaption(app *ui.Tester, needle string) (string, bool) {
+	for _, text := range app.Texts() {
+		if strings.Contains(text, needle) {
+			return text, true
+		}
+	}
+	return "", false
 }
 
 // syncedUI hands work started off the UI thread back to the test's thread, so a

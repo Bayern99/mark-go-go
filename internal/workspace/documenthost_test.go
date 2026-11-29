@@ -16,18 +16,19 @@ import (
 func TestDocumentInfoReadsOneSessionState(t *testing.T) {
 	host := &Service{}
 	session := &docSession{host: host, viewMode: "preview"}
+	slot := &generationSlot{}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for i := range 2000 {
 			host.mu.Lock()
 			if i%2 == 0 {
-				session.generating = true
+				session.genSlot = slot
 				session.viewMode = "markdown"
 				session.actionError = "save failed"
 				session.restoreError = "could not restore"
 			} else {
-				session.generating = false
+				session.genSlot = nil
 				session.viewMode = "preview"
 				session.actionError = ""
 				session.restoreError = ""

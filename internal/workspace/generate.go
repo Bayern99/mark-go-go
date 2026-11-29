@@ -247,13 +247,12 @@ func (h *Service) StartGeneration(ctx context.Context, documentID string, req ge
 		h.mu.Unlock()
 		return refuse(errNoDocument)
 	}
-	if s.generating {
+	if s.generating() {
 		h.mu.Unlock()
 		return refuse(genui.NewFailure(genui.FailBusy, "A view is already being generated.", genui.HintBusy))
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	slot := &generationSlot{cancel: cancel, path: docPath}
-	s.generating = true
 	s.genSlot = slot
 	h.runs.Add(1)
 	w := s.ws
@@ -345,7 +344,6 @@ func (h *Service) releaseGeneration(s *docSession, slot *generationSlot) {
 	h.mu.Lock()
 	if s.genSlot == slot {
 		s.genSlot = nil
-		s.generating = false
 	}
 	w := s.ws
 	win := s.win
@@ -363,7 +361,7 @@ func (h *Service) releaseGeneration(s *docSession, slot *generationSlot) {
 
 func (h *Service) rejectPathChange(s *docSession) error {
 	h.mu.Lock()
-	busy := s.generating
+	busy := s.generating()
 	h.mu.Unlock()
 	if busy {
 		return errors.New(errGenBusy)

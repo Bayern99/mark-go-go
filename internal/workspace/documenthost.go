@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -48,15 +47,8 @@ type Service struct {
 	runs         sync.WaitGroup
 	sessionWG    sync.WaitGroup
 	disableWatch bool
-	quitting     bool
 	restoring    bool
-	sessionReady bool
-	quitPending  map[*mygo.Window]bool
-	quitAttempt  int
-	quitKeyboard bool
-	quitSequence int
-	quitSaving   bool
-	quitTimer    *time.Timer
+	quit         quitState
 
 	agentCache *acp.ProcessCache
 
@@ -82,7 +74,6 @@ type docSession struct {
 	offReload       func()
 	offState        func()
 	offClosed       func()
-	generating      bool
 	genSlot         *generationSlot
 	closed          bool
 	pathFn          func() string
@@ -98,6 +89,10 @@ type docSession struct {
 	disk            diskStamp
 
 	view *genui.ViewFollower
+}
+
+func (s *docSession) generating() bool {
+	return s != nil && s.genSlot != nil
 }
 
 type generationSlot struct {
@@ -161,11 +156,11 @@ func (s *docSession) info() DocumentInfo {
 	}
 	s.host.mu.Lock()
 	defer s.host.mu.Unlock()
-	return s.makeInfo(st, s.generating)
+	return s.makeInfo(st, s.generating())
 }
 
 func (s *docSession) infoLocked() DocumentInfo {
-	return s.makeInfo(s.documentState(), s.generating)
+	return s.makeInfo(s.documentState(), s.generating())
 }
 
 func (s *docSession) documentState() mygo.DocumentState {
@@ -716,7 +711,7 @@ func (h *Service) PathChangeLock(doc *mygo.Document[string]) error {
 func (h *Service) lockedPathChange(id string) error {
 	h.mu.Lock()
 	s := h.byID[id]
-	busy := s != nil && s.generating
+	busy := s != nil && s.generating()
 	h.mu.Unlock()
 	if busy {
 		return errors.New(errGenBusy)
@@ -745,7 +740,7 @@ func (h *Service) reserveTarget(id, path, target string) (func(), error) {
 			h.mu.Unlock()
 			return nil, nil
 		}
-		if s.generating && !fsutil.SameFile(target, path) {
+		if s.generating() && !fsutil.SameFile(target, path) {
 			h.mu.Unlock()
 			return nil, errors.New(errGenBusy)
 		}

@@ -124,7 +124,7 @@ func TestPathChangeLockFollowsTheDocument(t *testing.T) {
 	h := NewService()
 	a := hostSession(t, h, "doc-a", aPath)
 	b := hostSession(t, h, "doc-b", bPath)
-	a.generating = true
+	a.genSlot = &generationSlot{}
 
 	if err := h.lockedPathChange(a.id); err == nil || err.Error() != errGenBusy {
 		t.Fatalf("generating document lock = %v, want %q", err, errGenBusy)
@@ -146,7 +146,7 @@ func TestPathChangeLockFollowsTheDocument(t *testing.T) {
 func TestSaveRefusedWhileGeneratingIsVisibleOnTheDocument(t *testing.T) {
 	h := NewService()
 	s := hostSession(t, h, "doc-a", "")
-	s.generating = true
+	s.genSlot = &generationSlot{}
 
 	err := h.Save(context.Background(), s.id)
 	if err == nil || err.Error() != errGenBusy {

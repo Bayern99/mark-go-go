@@ -360,7 +360,7 @@ func (h *Service) persistSession() {
 	h.sessionWriteMu.Lock()
 	defer h.sessionWriteMu.Unlock()
 	h.mu.Lock()
-	if h.quitting || h.restoring || h.sessionReady || h.quitPending != nil {
+	if h.quit.quitting() || h.restoring || h.quit.pending != nil {
 		h.mu.Unlock()
 		return
 	}

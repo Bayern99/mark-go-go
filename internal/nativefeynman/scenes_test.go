@@ -166,6 +166,8 @@ func TestShellScenes(t *testing.T) {
 		scenes = wuxingScenes()
 	case "material-rollout":
 		scenes = materialRolloutScenes()
+	case "material-closeout":
+		scenes = materialCloseoutScenes()
 	case "feynman-settings":
 		scenes = feynmanSettingsScenes()
 	case "genui-settings":
@@ -183,7 +185,7 @@ func TestShellScenes(t *testing.T) {
 			if sc.name == "dense_sidebar_genui_failure_light" {
 				model = denseSidebarSceneModel()
 			}
-			if sc.mode == "genui" {
+			if sc.mode == "genui" || sc.settings == "plugins" {
 				model.GenUI = true
 			}
 			if sc.space != "" {
@@ -259,6 +261,16 @@ func TestShellScenes(t *testing.T) {
 				slots.Checkpoints = reviewScene.Checkpoints
 			case strings.HasPrefix(sc.name, "diff_"):
 				slots.Checkpoints = reviewScene.Checkpoints
+			case strings.HasPrefix(sc.name, "genui_panel_"):
+				var failure *genui.GenerateFailure
+				if strings.Contains(sc.name, "failed") {
+					failure = &genui.GenerateFailure{Kind: genui.FailTimeout, Message: "The agent timed out.", Hint: "Check the connection and try again.", Detail: "Timed out waiting for the agent response."}
+				}
+				draw, err := nativegenui.SceneReaderPanel(materialReaderStatements, "# Field notes\n\nReview the findings from the first visit.\n", failure)
+				if err != nil {
+					t.Fatal(err)
+				}
+				slots.GenUI = draw
 			case strings.HasPrefix(sc.name, "genui_controls_"):
 				reading, err := nativegenui.SceneReading(sceneStatements)
 				if err != nil {
@@ -274,7 +286,7 @@ func TestShellScenes(t *testing.T) {
 				slots.GenUI = func(c *ui.Context) {
 					nativegenui.SceneFailure(c, "The agent is not signed in.", "Run `agy acp --login` in Terminal, then retry.", "Authentication required")
 				}
-			case strings.HasPrefix(sc.name, "settings_genui_"):
+			case strings.HasPrefix(sc.name, "settings_genui_") || sc.settings == "plugins":
 				slots.Settings = append(slots.Settings, sceneGenUISettingsPage(sc.name))
 			case strings.HasPrefix(sc.name, "settings_external_agents_"):
 				slots.Settings = append(slots.Settings, nativeai.SceneSettingsPage())

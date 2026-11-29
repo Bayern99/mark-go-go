@@ -75,6 +75,7 @@ func SceneReaderPanel(data, raw string, failure *genui.GenerateFailure) (func(*u
 	}
 	v := &documentView{loaded: true, failure: failure}
 	v.reading.Load(surface)
+	v.index(raw)
 	p := &panel{settings: workspace.DefaultSettings()}
 	d := workspace.DocumentInfo{Path: "Field Notes.md"}
 	return func(c *ui.Context) { p.drawReader(c, v, d, raw, false) }, nil

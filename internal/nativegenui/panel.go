@@ -781,7 +781,7 @@ func (p *panel) drawSources(c *ui.Context, v *documentView, d workspace.Document
 	var addNote ui.Element
 	status, missing := "", false
 	corner.Children(func() {
-		actions := ui.Row(c).Gap(0).AlignItems(ui.Center).MinWidth(0).Padding(portrait.Form.PopoverGap).Radius(portrait.Radii.Pill)
+		actions := ui.Row(c).Gap(portrait.Form.PopoverGap).AlignItems(ui.Center).MinWidth(0).Padding(portrait.Form.PopoverGap).Radius(portrait.Radii.Pill)
 		if cornerMaxWidth > 0 {
 			actions.MaxWidth(cornerMaxWidth)
 		}

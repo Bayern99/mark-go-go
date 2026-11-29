@@ -34,3 +34,19 @@ func WelcomeEdgeScrim(e ui.Element, dark bool) ui.Element {
 		},
 	})
 }
+
+func WelcomeActionScrim(e ui.Element, dark bool) ui.Element {
+	if !dark {
+		return e
+	}
+	return e.RadialGradient(ui.RadialGradient{
+		Center: ui.Point{X: 0.18, Y: 0.54},
+		Radius: 200,
+		Oklab:  true,
+		Stops: []ui.GradientStop{
+			{Color: white(0.09), At: 0},
+			{Color: white(0.035), At: 0.42},
+			{Color: white(0), At: 1},
+		},
+	})
+}

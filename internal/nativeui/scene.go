@@ -80,6 +80,7 @@ func (w *Window) SceneDialog(kind string) bool {
 // titles and Backdrop take the tokens the shell paints with rather than the
 // system appearance's.
 func (w *Window) DrawDialog(c *ui.Context) {
+	w.runOnDraw()
 	if w.dialog == nil {
 		return
 	}

@@ -332,7 +332,7 @@ func exportPath(path, name, ext string) string {
 }
 
 func (w *Window) showPandocDialogAsync(status pandoc.Status, keyboard bool) {
-	show := func() {
+	w.applyOnDraw(func() {
 		body := "Pandoc 2.15.0 or later is required for this export format."
 		if status.Error != "" {
 			body += "\n\n" + status.Error
@@ -344,23 +344,14 @@ func (w *Window) showPandocDialogAsync(status pandoc.Status, keyboard bool) {
 		if pandocDialogShown != nil {
 			pandocDialogShown()
 		}
-	}
-	if w.Native() != nil {
-		w.Native().Update(show)
-		return
-	}
-	show()
+	})
 }
 
 func (w *Window) NotifyAsync(spec portrait.ToastSpec) {
 	if w == nil {
 		return
 	}
-	if w.Native() != nil {
-		w.Native().Update(func() { w.Notify(spec) })
-		return
-	}
-	w.Notify(spec)
+	w.applyOnDraw(func() { w.Notify(spec) })
 }
 
 func (w *Window) ChooseExportPath(defaultPath, ext string) (string, error) {

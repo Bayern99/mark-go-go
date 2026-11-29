@@ -310,15 +310,14 @@ func TestGenUIExportFailureShowsAlertWithFullError(t *testing.T) {
 			}
 			win := &nativeui.Window{}
 			tc.call(&panel{win: win})
+			app := ui.NewTester(win.DrawDialog, 640, 520)
 			deadline := time.Now().Add(2 * time.Second)
 			for time.Now().Before(deadline) && !win.DialogOpen() {
-				time.Sleep(time.Millisecond)
+				app.Frame()
 			}
 			if !win.DialogOpen() {
 				t.Fatal("export did not open an alert")
 			}
-			app := ui.NewTester(win.DrawDialog, 640, 520)
-			app.Frame()
 			if !app.HasText("Export failed") || !app.HasText(detail) {
 				t.Fatalf("alert truncated the error: %v", app.Texts())
 			}

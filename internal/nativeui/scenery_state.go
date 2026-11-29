@@ -27,7 +27,7 @@ func (p sceneryPhase) active() bool {
 }
 
 func (p sceneryPhase) beginFade() sceneryPhase {
-	if p.active() {
+	if p == sceneryUnset || p.active() {
 		return p
 	}
 	return sceneryFadeStart

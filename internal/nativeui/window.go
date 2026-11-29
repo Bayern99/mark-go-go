@@ -11,10 +11,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Bayern99/mark-go-go/internal/desktop"
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
+	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo"
@@ -65,6 +67,7 @@ type Window struct {
 var (
 	windowRegistry = map[*mygo.Window]*Window{}
 	windowOrder    []*mygo.Window
+	windowSequence atomic.Uint64
 )
 
 // AfterWorkspaceChange runs once a window has refreshed for a workspace
@@ -194,7 +197,15 @@ const (
 )
 
 func NewWindow(host *workspace.Service, opts mygo.WindowOptions, extensions ...func(*Window) Panels) *mygo.Window {
+	return NewWindowWithPlates(host, opts, nil, extensions...)
+}
+
+// NewWindowWithPlates shares one lazy plate store across all application
+// windows while giving each window a stable cache and release identity.
+func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plateStore *plates.Store, extensions ...func(*Window) Panels) *mygo.Window {
 	w := &Window{host: host, documents: make(map[string]*openDocument)}
+	w.shell.Plates = plateStore
+	w.shell.WindowID = "window-" + strconv.FormatUint(windowSequence.Add(1), 10)
 	opts.Content = ui.View(w.View)
 	if runtime.GOOS == "darwin" {
 		opts.TitleBarStyle = mygo.TitleBarHidden
@@ -245,6 +256,11 @@ func NewWindow(host *workspace.Service, opts mygo.WindowOptions, extensions ...f
 		windowRegistry[w.win] = w
 		windowOrder = append(windowOrder, w.win)
 		w.win.OnClosed(func() {
+			w.shell.releasePlates()
+			w.shell.clearSceneryFade()
+			if w.shell.Plates != nil {
+				w.shell.Plates.ReleaseWindow(w.shell.WindowID)
+			}
 			if w.cancel != nil {
 				w.cancel()
 			}
@@ -272,6 +288,9 @@ func (w *Window) refresh() {
 		w.focusSource = true
 	}
 	rootChanged := w.snapshot.ID == "" || next.Root != w.snapshot.Root
+	if next.ActiveID != "" && (w.shell.plateWindowActive || w.shell.platePending) {
+		w.shell.releasePlates()
+	}
 	w.snapshot = next
 	if rootChanged {
 		w.navigation, _ = w.host.NavSnapshot(w.ctx)
@@ -550,6 +569,9 @@ func (w *Window) View(c *ui.Context) {
 	}
 	for _, root := range w.snapshot.Workspaces {
 		model.Spaces[root.Root] = w.Preference(spacePreference + root.Root)
+	}
+	for _, recent := range w.recents {
+		model.Spaces[recent.Root] = w.Preference(spacePreference + recent.Root)
 	}
 	model.Spaces[w.snapshot.Root] = w.Preference(spacePreference + w.snapshot.Root)
 	if d != nil {

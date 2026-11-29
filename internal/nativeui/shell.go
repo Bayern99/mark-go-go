@@ -3,6 +3,7 @@ package nativeui
 import (
 	"slices"
 
+	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
@@ -57,42 +58,70 @@ type Slots struct {
 }
 
 type Shell struct {
-	ready, outline, navFocus                       bool
-	leftOpen, rightOpen, hideResearch, hideSidebar bool
-	filterOpen, filterFocus                        bool
-	focusedTab, dark                               bool
-	checkpoints                                    bool
-	settingsOpen, workspaceMenu                    bool
-	settingsTab, settingsQuery                     string
-	settingsMatchedQuery                           string
-	settingsMatchedPages                           []string
-	settingsSubmitQuery                            string
-	settingsFocus, settingsEditing                 bool
-	settingsResetOpen                              bool
-	settingsResetID                                string
-	settingsReset, settingsResults                 ui.Handle
-	settingsNav                                    map[string]*ui.Handle
-	command                                        commandBar
-	workspaceID, activeID, query, tabFocus         string
-	tabScroll                                      string
-	filterReturn                                   ui.Handle
-	history                                        []string
-	leftWidth, rightWidth                          float32
-	leftToggle, rightToggle                        ui.Handle
-	leftKeys, rightKeys                            portrait.KeyTrigger
-	queries                                        map[string]string
-	drills                                         map[string]string
-	scrolls                                        map[string]*ui.ScrollState
-	openCheckpoints                                map[string]bool
-	selectedOutline                                map[string]int
-	sidebarDocked, researchDocked                  bool
-	sidebarShown, sidebarEdge                      float32
-	sidebarInstant, wideReady, lastWide            bool
-	sidebarAnimating                               bool
-	settle                                         int
+	// Plates is shared by every window. WindowID scopes its full-size cache
+	// entries to this shell; both are optional so tests and asset-light builds
+	// safely retain the paper-only welcome.
+	Plates   *plates.Store
+	WindowID string
+
+	ready, outline, navFocus                                bool
+	leftOpen, rightOpen, hideResearch, hideSidebar          bool
+	filterOpen, filterFocus                                 bool
+	focusedTab, dark                                        bool
+	checkpoints                                             bool
+	settingsOpen, workspaceMenu                             bool
+	spaceOpen, spaceFocusPending                            bool
+	spaceFocus, spaceColumn                                 int
+	settingsTab, settingsQuery                              string
+	settingsMatchedQuery                                    string
+	settingsMatchedPages                                    []string
+	settingsSubmitQuery                                     string
+	settingsFocus, settingsEditing                          bool
+	settingsResetOpen                                       bool
+	settingsResetID                                         string
+	settingsReset, settingsResults                          ui.Handle
+	settingsNav                                             map[string]*ui.Handle
+	command                                                 commandBar
+	workspaceID, activeID, query, tabFocus                  string
+	tabScroll                                               string
+	filterReturn                                            ui.Handle
+	history                                                 []string
+	leftWidth, rightWidth                                   float32
+	leftToggle, rightToggle                                 ui.Handle
+	leftKeys, rightKeys                                     portrait.KeyTrigger
+	queries                                                 map[string]string
+	drills                                                  map[string]string
+	scrolls                                                 map[string]*ui.ScrollState
+	openCheckpoints                                         map[string]bool
+	selectedOutline                                         map[string]int
+	sidebarDocked, researchDocked                           bool
+	sidebarShown, sidebarEdge                               float32
+	sidebarInstant, wideReady, lastWide                     bool
+	sidebarAnimating                                        bool
+	settle                                                  int
+	plateRequest                                            plates.Key
+	platePending, plateFailed, plateBusy, plateWindowActive bool
+	plateDone                                               chan welcomePlateResult
+	plateAwaiting                                           bool
+	platePainted, plateReleased, shownPlate                 *ui.Bitmap
+
+	spaceKeyboard                               bool
+	spaceKeys                                   portrait.KeyTrigger
+	sceneryReady, sceneryFading, sceneryRestart bool
+	sceneryShownDark, sceneryFromDark           bool
+	sceneryOpacity                              float32
+	sceneryShown, sceneryFrom                   portrait.Space
+	sceneryFromPlate                            *ui.Bitmap
+}
+
+type welcomePlateResult struct {
+	key plates.Key
+	ok  bool
 }
 
 type sidebarMotionKey struct{}
+
+type sceneryFadeKey struct{}
 
 const (
 	sidebarDocksAt  = 641
@@ -101,6 +130,9 @@ const (
 
 func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	if !s.ready {
+		if s.WindowID == "" {
+			s.WindowID = "shell"
+		}
 		s.queries = map[string]string{}
 		s.drills = map[string]string{}
 		s.openCheckpoints = map[string]bool{}
@@ -139,6 +171,9 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.checkpoints = false
 	}
 	doc := activeDocument(m.Workspace)
+	if doc.ID != "" && (s.plateWindowActive || s.platePending) {
+		s.releasePlates()
+	}
 	if c.Shortcut(ui.Ctrl, ui.KeyTab) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
 		if len(s.history) > 1 && a.Activate != nil {
 			a.Activate(s.history[1])
@@ -204,10 +239,23 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	if paths := root.DroppedFiles(); len(paths) > 0 && a.Drop != nil {
 		a.Drop(slices.Clone(paths))
 	}
+	var coverPlate *ui.Bitmap
+	if doc.ID == "" && m.Message == "" && m.Workspace.RestoreError == "" && !s.researchDocked {
+		coverPlate = s.welcomePlate(c, m, width, height)
+	} else {
+		s.releasePlates()
+	}
 	root.Children(func() {
 		scenery := ui.Column(c).Fill().TextColor(portrait.Colors.Ink).Font(portrait.FontSans)
-		spaceOf(m).Paint(scenery, translucent)
 		scenery.Children(func() {
+			if coverPlate != nil {
+				s.syncScenery(c, spaceOf(m), coverPlate)
+				s.stepSceneryFade(scenery)
+				s.syncWindowActivePlates(spaceOf(m), coverPlate)
+				spaceOf(m).Paint(scenery, false)
+				s.welcomeStage(c, m, a, coverPlate, width, height)
+				return
+			}
 			target := float32(0)
 			if s.sidebarDocked {
 				target = 1
@@ -253,6 +301,24 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			inset := portrait.Shell.PageInset
 			edge := inset - (inset/2)*progress
 			s.sidebarEdge = edge
+
+			remaining := max(0, width-shownWidth)
+			first := remaining
+			pageRightInset := inset
+			if s.researchDocked {
+				first = remaining - right - 1
+				pageRightInset = inset / 2
+			}
+			s.syncScenery(c, spaceOf(m), nil)
+			sceneryOpacity := s.stepSceneryFade(scenery)
+			s.syncWindowActivePlates(spaceOf(m), nil)
+			spaceOf(m).Paint(scenery, translucent)
+			if sceneryOpacity > 0 {
+				veil := ui.Box(c.Key("scenery-fade")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(-1).IgnoreInput(true).AccessHidden(true)
+				s.sceneryFrom.Paint(veil, translucent && s.sceneryFromPlate == nil)
+				veil.Opacity(sceneryOpacity)
+			}
+
 			stage := func() {
 				themed(c, &t).Fill().MinWidth(0).Children(func() {
 					if m.Message != "" || m.Workspace.RestoreError != "" {
@@ -270,11 +336,9 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 						ui.Column(c).Grow(1).MinHeight(0).FillWidth().Padding(inset, inset, inset, edge).Children(page)
 						return
 					}
-					remaining := max(0, width-shownWidth)
-					first := remaining - right - 1
 					quietSplit(c, &t).Grow(1).MinHeight(0).FillWidth().Children(func() {
 						if ui.Split(c.Key("research-split"), &first,
-							func() { themed(c, &t).Fill().Padding(inset, inset/2, inset, edge).Children(page) },
+							func() { themed(c, &t).Fill().Padding(inset, pageRightInset, inset, edge).Children(page) },
 							func() {
 								themed(c, &t).Fill().Padding(inset, inset, inset, inset/2).Children(func() { s.research(c, slots, true) })
 							}).Fill().SplitReset(remaining - portrait.Shell.ResearchWidth - 1).Changed() {
@@ -354,6 +418,74 @@ func quietSplit(c *ui.Context, t *ui.Theme) ui.Element {
 }
 
 func spaceOf(m Model) portrait.Space { return spaceNamed(m, m.Workspace.Root) }
+
+func (s *Shell) noteSpaceTrigger(c *ui.Context, keyboard bool) {
+	if keyboard || c.KeyboardInput() {
+		s.spaceKeyboard = true
+		s.spaceKeys.Flip()
+		return
+	}
+	s.spaceKeyboard = false
+	s.spaceKeys = portrait.KeyTrigger{}
+}
+
+func (s *Shell) syncScenery(c *ui.Context, space portrait.Space, plate *ui.Bitmap) {
+	if !s.sceneryReady {
+		s.sceneryReady = true
+		s.sceneryShown, s.sceneryShownDark, s.shownPlate = space, s.dark, plate
+		return
+	}
+	if space == s.sceneryShown && s.dark == s.sceneryShownDark {
+		if plate != nil {
+			s.shownPlate = plate
+		}
+		return
+	}
+	keyboard := s.spaceKeyboard
+	s.spaceKeyboard = false
+	if s.spaceKeys.Live(c) || s.leftKeys.Live(c) || s.rightKeys.Live(c) {
+		keyboard = true
+	}
+	if !portrait.Animates(c, keyboard) || s.dark != s.sceneryShownDark || s.plateAwaiting {
+		s.clearSceneryFade()
+		s.sceneryShown, s.sceneryShownDark, s.shownPlate = space, s.dark, plate
+		return
+	}
+	if !s.sceneryFading {
+		s.sceneryFrom, s.sceneryFromDark, s.sceneryFromPlate = s.sceneryShown, s.sceneryShownDark, s.shownPlate
+		s.sceneryFading, s.sceneryRestart = true, true
+	}
+	s.sceneryShown, s.sceneryShownDark, s.shownPlate = space, s.dark, plate
+}
+
+func (s *Shell) stepSceneryFade(host ui.Element) float32 {
+	if !s.sceneryFading {
+		s.sceneryOpacity = 0
+		return 0
+	}
+	if s.sceneryRestart {
+		host.Jump(sceneryFadeKey{}, 1)
+		s.sceneryRestart = false
+	}
+	opacity := host.AnimateTo(sceneryFadeKey{}, 0, ui.Animation{
+		Duration: portrait.Motion.Scenery,
+		Ease:     portrait.Motion.EaseOut.Easing(),
+	})
+	if opacity <= 0 {
+		s.clearSceneryFade()
+		return 0
+	}
+	s.sceneryOpacity = opacity
+	return opacity
+}
+
+func (s *Shell) clearSceneryFade() {
+	s.sceneryFading, s.sceneryRestart = false, false
+	s.sceneryOpacity = 0
+	s.sceneryFrom = portrait.Space{}
+	s.sceneryFromDark = false
+	s.sceneryFromPlate = nil
+}
 
 func clamp(value, low, high float32) float32 { return max(low, min(value, high)) }
 

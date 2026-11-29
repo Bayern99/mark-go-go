@@ -2,6 +2,7 @@ package nativefeynman
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,11 +12,20 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/nativereview"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/review"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
+
+func scenePlateStore() *plates.Store {
+	dir := filepath.Join("..", "..", "resources", "plates")
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return nil
+	}
+	return plates.NewFromResources(dir)
+}
 
 type shellScene struct {
 	name          string
@@ -80,45 +90,53 @@ func wuxingScenes() []shellScene {
 	var scenes []shellScene
 	for _, space := range sceneSpaces() {
 		for _, dark := range []bool{false, true} {
-			name := space + "_light"
+			suffix := "_light"
 			if dark {
-				name = space + "_dark"
+				suffix = "_dark"
 			}
-			scenes = append(scenes, shellScene{name: name, width: 1440, height: 1100, feynman: true, mode: "preview", space: space, dark: dark})
+			scenes = append(scenes,
+				shellScene{name: space + suffix, width: 1440, height: 1100, feynman: true, mode: "preview", space: space, dark: dark},
+				shellScene{name: "welcome_" + space + suffix, width: 1280, height: 820, empty: true, mode: "preview", space: space, dark: dark},
+			)
 		}
 	}
 	scenes = append(scenes,
+		shellScene{name: "welcome_light", width: 1280, height: 820, empty: true, mode: "preview", space: "JiaWood"},
+		shellScene{name: "welcome_dark", width: 1280, height: 820, empty: true, mode: "preview", space: "MetalWater", dark: true},
+		shellScene{name: "space_popover_light", width: 1280, height: 820, mode: "preview", space: "JiaWood", act: func(app *ui.Tester) { _ = app.Click("Space") }},
+		shellScene{name: "space_popover_dark", width: 1280, height: 820, mode: "preview", space: "MetalWater", dark: true, act: func(app *ui.Tester) { _ = app.Click("Space") }},
 		shellScene{name: "command_bar_dark", width: 1280, height: 820, mode: "preview", space: "WoodFire", dark: true, act: func(app *ui.Tester) { app.Key(ui.Cmd, ui.KeyK); app.Type("space") }},
 		shellScene{name: "markdown_dark", width: 1280, height: 820, mode: "markdown", space: "FiveElements", dark: true},
-		shellScene{name: "feynman_picker_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "Wood", research: sceneModels, act: openModelPicker},
-		shellScene{name: "feynman_picker_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "Wood", dark: true, research: sceneModels, act: openModelPicker},
+		shellScene{name: "feynman_picker_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", research: sceneModels, act: openModelPicker},
+		shellScene{name: "feynman_picker_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", dark: true, research: sceneModels, act: openModelPicker},
 		shellScene{name: "settings_general_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "WoodFire", act: openSettingsScene("general")},
 		shellScene{name: "settings_appearance_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "WoodFire", act: openSettingsScene("Appearance")},
 		shellScene{name: "settings_appearance_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "WoodFire", dark: true, act: openSettingsScene("Appearance")},
+		shellScene{name: "settings_appearance_narrow_light", width: 784, height: 820, mode: "preview", space: "WoodFire", act: openSettingsScene("Appearance")},
 		shellScene{name: "settings_editor_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, act: openSettingsScene("Editor")},
 		shellScene{name: "settings_models_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", research: sceneSettingsModal, act: openSettingsScene("Models & Providers")},
 		shellScene{name: "settings_models_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "FiveElements", dark: true, research: sceneSettingsModal, act: openSettingsScene("Models & Providers")},
-		shellScene{name: "settings_mcp_add_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "Wood", research: sceneSettingsModal, act: func(app *ui.Tester) {
+		shellScene{name: "settings_mcp_add_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", research: sceneSettingsModal, act: func(app *ui.Tester) {
 			openSettingsScene("MCP Servers")(app)
 			app.Frame()
 			_ = app.Click("Open the add MCP server form")
 		}},
 		shellScene{name: "settings_search_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, research: sceneSettingsModal, act: func(app *ui.Tester) { openSettingsScene("general")(app); app.Key(0, ui.KeySlash); app.Type("key") }},
 		shellScene{name: "settings_narrow_light", width: 640, height: 720, feynman: true, mode: "preview", space: "WoodFire", act: openSettingsScene("general")},
-		shellScene{name: "workspace_menu_light", width: 1280, height: 820, mode: "preview", space: "Wood", act: func(app *ui.Tester) { _ = app.Click("Switch workspace") }},
-		shellScene{name: "workspace_menu_dark", width: 1280, height: 820, mode: "preview", space: "Wood", dark: true, act: func(app *ui.Tester) { _ = app.Click("Switch workspace") }},
+		shellScene{name: "workspace_menu_light", width: 1280, height: 820, mode: "preview", space: "JiaWood", act: func(app *ui.Tester) { _ = app.Click("Switch workspace") }},
+		shellScene{name: "workspace_menu_dark", width: 1280, height: 820, mode: "preview", space: "JiaWood", dark: true, act: func(app *ui.Tester) { _ = app.Click("Switch workspace") }},
 		shellScene{name: "feynman_history_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, research: sceneHistory},
-		shellScene{name: "feynman_actions_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "Wood", research: sceneActionCommands, act: func(app *ui.Tester) { _ = app.Click("Browse workflows, skills and extensions") }},
+		shellScene{name: "feynman_actions_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", research: sceneActionCommands, act: func(app *ui.Tester) { _ = app.Click("Browse workflows, skills and extensions") }},
 		shellScene{name: "feynman_question_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "WoodFire", research: sceneQuestion},
 		shellScene{name: "feynman_files_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, research: sceneFiles},
-		shellScene{name: "alpha_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "Wood", research: sceneAlpha},
-		shellScene{name: "checkpoints_light", width: 1280, height: 820, mode: "preview", space: "Wood", act: func(app *ui.Tester) { _ = app.Click("Checkpoints") }},
+		shellScene{name: "alpha_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", research: sceneAlpha},
+		shellScene{name: "checkpoints_light", width: 1280, height: 820, mode: "preview", space: "JiaWood", act: func(app *ui.Tester) { _ = app.Click("Checkpoints") }},
 		shellScene{name: "proposals_dark", width: 1280, height: 820, mode: "preview", space: "MetalWater", dark: true},
 		shellScene{name: "find_bar_dark", width: 1280, height: 820, mode: "markdown", space: "MetalWater", dark: true, act: func(app *ui.Tester) { _ = app.Click("Markdown source"); app.Key(ui.Cmd, ui.KeyF); app.Type("Markdown") }},
 		shellScene{name: "genui_request_light", width: 1280, height: 820, mode: "genui", space: "WoodFire"},
 		shellScene{name: "sidebar_drilled_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "FiveElements", act: func(app *ui.Tester) { _ = app.Click("Essays") }},
-		shellScene{name: "dense_sidebar_genui_failure_light", width: 1680, height: 1127, feynman: true, mode: "genui", space: "Metal", research: sceneNoticeAndIncludeDoc},
-		shellScene{name: "feynman_working_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "Wood", research: sceneWorkingComposer},
+		shellScene{name: "dense_sidebar_genui_failure_light", width: 1680, height: 1127, feynman: true, mode: "genui", space: "GengMetal", research: sceneNoticeAndIncludeDoc},
+		shellScene{name: "feynman_working_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", research: sceneWorkingComposer},
 		shellScene{name: "feynman_files_empty_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", research: sceneFilesEmpty},
 	)
 	return append(scenes, pass2Scenes()...)
@@ -127,7 +145,7 @@ func wuxingScenes() []shellScene {
 func pass2Scenes() []shellScene {
 	var scenes []shellScene
 	for _, dark := range []bool{false, true} {
-		suffix, space := "_light", "Wood"
+		suffix, space := "_light", "JiaWood"
 		if dark {
 			suffix, space = "_dark", "MetalWater"
 		}
@@ -397,5 +415,5 @@ func sceneSpaces() []string {
 	if only := os.Getenv("MGG_SCENES_SPACE"); only != "" {
 		return []string{only}
 	}
-	return []string{"FiveElements", "MetalWater", "WoodFire", "Earth", "Metal", "Wood", "Water", "Fire"}
+	return []string{"FiveElements", "JiaWood", "BingFire", "WuEarth", "GengMetal", "RenWater", "YiWood", "DingFire", "JiEarth", "XinMetal", "GuiWater", "WaterWood", "WoodFire", "FireEarth", "EarthMetal", "MetalWater"}
 }

@@ -109,13 +109,26 @@ func TestExportOptionsCapturePortraitAndDocument(t *testing.T) {
 	w.shell.dark = true
 	w.snapshot = workspace.WorkspaceSnapshot{ActiveID: "doc", Documents: []workspace.DocumentInfo{{ID: "doc", Name: "Guide.md", Path: filepath.Join("docs", "Guide.md")}}}
 	options := w.ExportOptions("Guide")
-	if options.SpaceName != "Water" || !options.Dark || !options.PrintLight || !options.IncludeNotes || options.BaseDir != "docs" || options.Title != "Guide" {
+	if options.SpaceName != "RenWater" || !options.Dark || !options.PrintLight || !options.IncludeNotes || options.BaseDir != "docs" || options.Title != "Guide" {
 		t.Fatalf("options = %+v", options)
 	}
 	for _, tc := range []struct{ ext, want string }{{".html", filepath.Join("docs", "Guide.html")}, {".pdf", filepath.Join("docs", "Guide.pdf")}} {
 		if got := exportPath(filepath.Join("docs", "Guide.md"), "Guide.md", tc.ext); got != tc.want {
 			t.Fatalf("exportPath(%q) = %q, want %q", tc.ext, got, tc.want)
 		}
+	}
+}
+
+func TestSavedWaterAliasOverridesTheEarthSlotForUIAndExport(t *testing.T) {
+	root := "/Users/ada/Field Notes"
+	w := pluginWindow(map[string]string{spacePreference + root: "Water"})
+	w.snapshot = workspace.WorkspaceSnapshot{Kind: "folder", Root: root}
+	model := Model{Workspace: w.snapshot, Spaces: map[string]string{root: "Water"}}
+	if got := spaceOf(model).Name; got != "RenWater" {
+		t.Fatalf("UI Space = %q, want RenWater", got)
+	}
+	if got := w.ExportOptions("Guide").SpaceName; got != "RenWater" {
+		t.Fatalf("export Space = %q, want RenWater", got)
 	}
 }
 

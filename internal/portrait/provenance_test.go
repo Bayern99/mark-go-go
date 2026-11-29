@@ -11,11 +11,12 @@ import (
 )
 
 const (
-	sourceWebUI   = "webui@c6504af"
-	sourceCOSS    = "coss@b2336c4"
-	sourceArc     = "arc@adr-0013"
-	sourceWuxing  = "wuxing@adr-0014"
-	sourceDerived = "portrait-derived"
+	sourceWebUI    = "webui@c6504af"
+	sourceCOSS     = "coss@b2336c4"
+	sourceArc      = "arc@adr-0013"
+	sourceWuxing   = "wuxing@adr-0014"
+	sourceWuxing21 = "wuxing@adr-0021"
+	sourceDerived  = "portrait-derived"
 )
 
 var tokenProvenance = func() map[string]string {
@@ -48,13 +49,20 @@ var tokenProvenance = func() map[string]string {
 	register(sourceDerived, "Type", "H3", "CodeSmall")
 	// Display, Title and Reading keep the WebUI sizes and take Arc's tracking rule.
 	register(sourceDerived, "Type", "Display", "Title", "Reading", "Heading")
-	register(sourceWuxing, "Spaces", "FiveElements", "MetalWater", "WoodFire", "Earth", "Metal", "Wood", "Water", "Fire")
+	register(sourceWuxing, "Spaces", "FiveElements", "WoodFire")
+	register(sourceWuxing21, "Spaces", "JiaWood", "BingFire", "WuEarth", "GengMetal", "RenWater", "YiWood", "DingFire", "JiEarth", "XinMetal", "GuiWater", "WaterWood", "FireEarth", "EarthMetal", "MetalWater")
 	register(sourceDerived, "DefaultSkeleton", "Period", "Base", "Glint")
 	register(sourceDerived, "Frame", "Inset", "InnerRadius", "OuterRadius")
 	register(sourceDerived, "Form", "Field", "FieldCompact", "Radius", "PadX", "Gap", "AreaMin", "AreaCompact", "AreaPadY", "LabelGap", "HelpGap", "SelectMin", "SelectMax", "MenuRow", "MenuRadius", "MenuPad", "MenuMin", "MenuMax", "PopoverPad", "PopoverGap", "PopoverHeader", "PopoverWide", "DialogWidth", "DialogPad", "DialogGap", "ListMax", "BubbleRatio", "BubbleMax")
-	register(sourceDerived, "Settings", "Width", "Height", "Margin", "Radius", "Rail", "Header", "Column", "ColumnPadX", "ColumnPadTop", "ColumnPadBottom", "GroupGap", "HeadingGap", "NavRow", "NavSectionGap", "Collapse", "Row", "RowCompact", "RowPadX", "RowPadY", "RowGap", "DescriptionMax", "SpacePreview")
+	register(sourceDerived, "Settings", "Width", "Height", "Margin", "Radius", "Rail", "Header", "Column", "ColumnPadX", "ColumnPadTop", "ColumnPadBottom", "GroupGap", "HeadingGap", "NavRow", "NavSectionGap", "Collapse", "Row", "RowCompact", "RowPadX", "RowPadY", "RowGap", "DescriptionMax", "SpacePreview", "SpacePlatePreview", "SpaceBannerWidth", "SpaceBannerHeight", "SpaceColumns", "SpaceCardMin", "SpaceGap")
+	register(sourceDerived, "Shell", "WorkspaceName", "Section", "PageInset", "PageRadius", "PageBar", "Strip", "Row", "SidebarWidth", "DrawerEdge", "CommandWidth", "CommandTop", "CommandRow", "Documents", "Results", "Swatch", "CommandInput", "SpaceDotButton", "SpaceDotCircle", "ResearchWidth", "ResearchMin", "ResearchMax", "SidebarMin", "SidebarMax", "PageMin", "WelcomeMinWidth", "WelcomeMinHeight", "WelcomeTitle", "WelcomeTitleCompact", "WelcomeKicker", "WelcomeSubtitle", "WelcomeSubtitleCompact", "WelcomeButtonText", "WelcomeRecentName", "WelcomeChrome", "WelcomeChromeButton", "WelcomeActionHeight", "WelcomeRecentRow", "WelcomeGutterRatio", "WelcomeSubtitleWidth", "WelcomeKickerGap", "WelcomeSubtitleGap", "WelcomeActionsGap", "WelcomeActionLinkGap", "WelcomeFootnoteBottom", "WelcomeClusterLift")
 	register(sourceDerived, "Editor", "Body", "Code", "Column", "GutterLeft", "GutterRight", "BlockRadius", "BlockPadX", "BlockPadY", "TableCellPadX", "TableCellPadY", "TableRadius", "TableColumnMin", "TableColumnMax", "TableColumnResizeMin", "TableRowMin", "TableEdgeFade", "TableGutter", "TableHandle", "TablePin", "TableInsertZone", "TableIndicator", "ListGap", "NestedListGap", "ParagraphGap", "HeadingBefore", "HeadingAfter", "CodeBlockBottom", "ThematicBreakHeight", "QuoteBarWidth", "Hairline")
 	register(sourceDerived, "IconSizes", "XS", "S", "M", "L")
+	register(sourceDerived, "SpaceGrid", "OptionWidth", "OptionHeight", "Dot")
+	register(sourceWebUI, "Motion", "Press", "Switch", "Expand", "Enter", "Menu", "Jump")
+	register(sourceDerived, "Motion", "Morph", "Scenery")
+	register(sourceWebUI, "Motion.EaseOut", "X1", "Y1", "X2", "Y2")
+	register(sourceWebUI, "Motion.EaseInOut", "X1", "Y1", "X2", "Y2")
 	register(sourceDerived, "GenUI",
 		"Card.From", "Card.To", "Card.Shadows",
 		"CardRadius", "CardPadding", "CardGap", "SkeletonRadius",
@@ -93,9 +101,12 @@ func TestEveryTokenDeclaresProvenance(t *testing.T) {
 		}{portrait.FrameInset, portrait.FrameInnerRadius, portrait.FrameOuterRadius}},
 		{"Form", portrait.Form},
 		{"Settings", portrait.Settings},
+		{"Shell", portrait.Shell},
 		{"Editor", portrait.Editor},
 		{"IconSizes", portrait.IconSizes},
+		{"SpaceGrid", portrait.SpaceGrid},
 		{"GenUI", portrait.GenUI},
+		{"Motion", portrait.Motion},
 	} {
 		collectTokenPaths(root.name, reflect.ValueOf(root.value), actual)
 	}
@@ -104,7 +115,7 @@ func TestEveryTokenDeclaresProvenance(t *testing.T) {
 		actual["Spaces."+space.Name] = struct{}{}
 	}
 
-	allowed := map[string]bool{sourceWebUI: true, sourceCOSS: true, sourceArc: true, sourceWuxing: true, sourceDerived: true}
+	allowed := map[string]bool{sourceWebUI: true, sourceCOSS: true, sourceArc: true, sourceWuxing: true, sourceWuxing21: true, sourceDerived: true}
 	var failures []string
 	for path := range actual {
 		source, ok := tokenProvenance[path]
@@ -171,7 +182,8 @@ func TestTokensMatchTheirSource(t *testing.T) {
 		t.Errorf("Tones = %+v, want %+v", portrait.Tones, wantTones)
 	}
 
-	assertTokenSources(t, sourceWuxing, "Colors.Accent", "Colors.Paper", "Colors.Success", "Spaces.FiveElements", "Spaces.MetalWater", "Spaces.WoodFire", "Spaces.Earth")
+	assertTokenSources(t, sourceWuxing, "Colors.Accent", "Colors.Paper", "Colors.Success", "Spaces.FiveElements", "Spaces.WoodFire")
+	assertTokenSources(t, sourceWuxing21, "Spaces.JiaWood", "Spaces.BingFire", "Spaces.WuEarth", "Spaces.GengMetal", "Spaces.RenWater", "Spaces.YiWood", "Spaces.DingFire", "Spaces.JiEarth", "Spaces.XinMetal", "Spaces.GuiWater", "Spaces.WaterWood", "Spaces.FireEarth", "Spaces.EarthMetal", "Spaces.MetalWater")
 	assertTokenSources(t, sourceDerived,
 		"Colors.ModalScrim", "Colors.Code", "Type.Heading", "Type.Display", "Type.Title", "Type.Reading",
 		"Sizes.Compact", "Sizes.Regular", "Sizes.Large",
@@ -179,6 +191,7 @@ func TestTokensMatchTheirSource(t *testing.T) {
 		"GenUI.StatusDot", "GenUI.BackendCardHeight", "GenUI.BackendCardBorder", "GenUI.SelectionBorder", "GenUI.BackendCardSelectedInset",
 		"GenUI.CommandWidth", "GenUI.CommandMenuWidth", "GenUI.ReadingBottom", "GenUI.NoteRule",
 		"Radii.XS", "Radii.S", "Radii.M", "Radii.L", "Radii.XL", "Radii.Pill", "Radii.Track", "Radii.Segment",
+		"SpaceGrid.OptionWidth", "SpaceGrid.OptionHeight", "SpaceGrid.Dot",
 	)
 }
 

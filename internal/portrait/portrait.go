@@ -7,6 +7,7 @@ const (
 	FontDisplay = "Inter Display, Inter, IBM Plex Sans SC"
 	FontMono    = "IBM Plex Mono, IBM Plex Sans SC"
 	FontIcons   = "Phosphor"
+	FontWelcome = "Libertinus Sans"
 )
 
 const (

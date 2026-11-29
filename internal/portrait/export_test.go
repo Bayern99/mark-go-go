@@ -11,8 +11,12 @@ import (
 func TestExportSnapshotDoesNotChangeActiveTokens(t *testing.T) {
 	portrait.Use(portrait.DefaultSpace, false)
 	before := portrait.Colors
-	snapshot := portrait.Snapshot(portrait.Spaces[7], true)
-	if snapshot.Colors.Paper != portrait.Spaces[7].Dark.Paper || snapshot.Reader.Charts != portrait.Reader.Charts {
+	space, ok := portrait.SpaceNamed("BingFire")
+	if !ok {
+		t.Fatal("BingFire is missing")
+	}
+	snapshot := portrait.Snapshot(space, true)
+	if snapshot.Colors.Paper != space.Dark.Paper || snapshot.Reader.Charts != portrait.Reader.Charts {
 		t.Fatal("export snapshot did not resolve its own appearance")
 	}
 	if portrait.Colors != before {
@@ -52,7 +56,10 @@ func TestLightSnapshotDeletedTokenDoesNotReadActiveDarkPalette(t *testing.T) {
 }
 
 func TestSnapshotAndAppearanceUseAreRaceFree(t *testing.T) {
-	space := portrait.Spaces[1]
+	space, ok := portrait.SpaceNamed("MetalWater")
+	if !ok {
+		t.Fatal("MetalWater is missing")
+	}
 	want := portrait.Snapshot(space, false).Colors.Ink3
 	var wg sync.WaitGroup
 	wg.Add(2)

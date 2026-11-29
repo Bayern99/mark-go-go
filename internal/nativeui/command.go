@@ -85,7 +85,7 @@ func (s *Shell) searchQuery(root string) string {
 
 func (s *Shell) wantsSections() bool { return s.outline || s.command.open }
 
-func (s *Shell) commandItems(m Model, a Actions, slots Slots, width float32) []commandItem {
+func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, width float32) []commandItem {
 	w := m.Workspace
 	doc := activeDocument(w)
 	query := strings.TrimSpace(s.command.query)
@@ -294,7 +294,10 @@ func (s *Shell) commandItems(m Model, a Actions, slots Slots, width float32) []c
 		}
 		if a.SetSpace != nil {
 			for _, space := range portrait.Spaces {
-				add(commandItem{icon: portrait.IconPalette, title: "Space: " + space.Label, detail: "Colours of this workspace", run: func() { a.SetSpace(space.Name) }})
+				add(commandItem{icon: portrait.IconPalette, title: "Space: " + space.Label, detail: "Colours of this workspace", keywords: space.SearchKeywords(), run: func() {
+					s.noteSpaceTrigger(c, false)
+					a.SetSpace(space.Name)
+				}})
 			}
 		}
 	}
@@ -305,7 +308,7 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 	bar := &s.command
 	var items []commandItem
 	if bar.open {
-		items = s.commandItems(m, a, slots, width)
+		items = s.commandItems(c, m, a, slots, width)
 		bar.selection.Clamp(len(items))
 	}
 	var run func()

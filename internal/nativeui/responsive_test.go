@@ -145,6 +145,27 @@ func TestAppearanceGridUsesAvailableWidthAt784(t *testing.T) {
 		shell.OpenSettings("appearance")
 		app.Frame()
 		app.Frame()
+		if width == 784 {
+			banner := mustAccess(t, app, ui.RoleButton, "Space: "+portrait.Spaces[0].Label).Bounds
+			next := mustAccess(t, app, ui.RoleButton, "Space: "+portrait.Spaces[1].Label).Bounds
+			if next.Y <= banner.Y+1 {
+				t.Fatalf("784pt grid kept Five Elements beside the next Space: %v %v", banner, next)
+			}
+			group := mustAccess(t, app, ui.RoleGroup, "Space for this workspace").Bounds
+			for _, space := range portrait.Spaces {
+				card := mustAccess(t, app, ui.RoleButton, "Space: "+space.Label).Bounds
+				if card.X < group.X-1 || card.X+card.W > group.X+group.W+1 {
+					t.Fatalf("%s overflows the Space group at 784pt: card %v group %v", space.Name, card, group)
+				}
+			}
+		}
+		content, ok := app.Access("Settings content")
+		if !ok {
+			t.Fatal("Settings content is missing")
+		}
+		app.Scroll(content.Bounds.X+content.Bounds.W/2, content.Bounds.Y+content.Bounds.H/2, 0, 10000)
+		app.Frame()
+		app.Frame()
 		label, ok := app.Find("Metal–Water")
 		if !ok {
 			t.Fatalf("Metal–Water is not drawn at %dpt", width)
@@ -152,15 +173,9 @@ func TestAppearanceGridUsesAvailableWidthAt784(t *testing.T) {
 		return app, label
 	}
 	_, wide := render(1280)
-	app, narrow := render(784)
+	_, narrow := render(784)
 	if narrow.W+1 < wide.W {
 		t.Fatalf("Metal–Water truncated at 784pt: width %v, full width %v", narrow.W, wide.W)
-	}
-	first := mustAccess(t, app, ui.RoleButton, "Space: "+portrait.Spaces[0].Label).Bounds
-	second := mustAccess(t, app, ui.RoleButton, "Space: "+portrait.Spaces[1].Label).Bounds
-	third := mustAccess(t, app, ui.RoleButton, "Space: "+portrait.Spaces[2].Label).Bounds
-	if second.Y < first.Y-1 || second.Y > first.Y+1 || third.Y <= first.Y {
-		t.Fatalf("784pt grid did not collapse to two columns: %v %v %v", first, second, third)
 	}
 }
 
@@ -183,37 +198,34 @@ func dragSidebarTo(t *testing.T, app *ui.Tester, width float32) {
 	app.Frame()
 }
 
-func TestSpaceDotsWrapWithoutOverflowAndKeepTheirPitch(t *testing.T) {
+func TestCurrentSpaceButtonStaysWithinNarrowSidebars(t *testing.T) {
 	for _, width := range []float32{232, portrait.Shell.SidebarMin} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			model := libraryModel()
 			var shell nativeui.Shell
-			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+			app := ui.NewTester(func(c *ui.Context) {
+				shell.Draw(c, model, nativeui.Actions{SetAppearance: func(portrait.Appearance) {}}, nativeui.Slots{})
+			}, 1280, 820)
 			app.Frame()
 			dragSidebarTo(t, app, width)
 			side := mustAccess(t, app, ui.RoleNavigation, "Workspace navigation").Bounds
-			var previous ui.AccessInfo
-			rows := 0
-			for _, space := range portrait.Spaces {
-				dot := mustAccess(t, app, ui.RoleButton, "Space: "+space.Label)
-				r := dot.Bounds
-				if dot.Offscreen || r.X < side.X || r.X+r.W > side.X+side.W {
-					t.Errorf("%s at %v overflows sidebar %v", space.Label, r, side)
-				}
-				if previous.Bounds.W > 0 {
-					if r.Y != previous.Bounds.Y {
-						rows++
-					} else if pitch := (r.X + r.W/2) - (previous.Bounds.X + previous.Bounds.W/2); pitch != portrait.Shell.SpaceDotButton+2 {
-						t.Errorf("dot pitch = %v, want %v", pitch, portrait.Shell.SpaceDotButton+2)
-					}
-				}
-				previous = dot
+			button := mustAccess(t, app, ui.RoleButton, "Space")
+			r := button.Bounds
+			if button.Offscreen || r.X < side.X || r.X+r.W > side.X+side.W {
+				t.Errorf("current Space at %v overflows sidebar %v", r, side)
 			}
-			if width == portrait.Shell.SidebarMin && rows == 0 {
-				t.Fatal("Space dots did not wrap at SidebarMin")
+			space := portrait.SpaceFor(model.Workspace.Root)
+			if want := space.Label + " · " + space.Element; button.Description != want {
+				t.Errorf("current Space description = %q, want %q", button.Description, want)
 			}
-			if width == 232 && rows != 0 {
-				t.Fatal("Space dots wrapped at the default 232pt sidebar")
+			appearance := mustAccess(t, app, ui.RoleButton, "Switch to Dark Mode")
+			if appearance.Offscreen || appearance.Bounds.X+appearance.Bounds.W > side.X+side.W {
+				t.Errorf("appearance toggle at %v overflows sidebar %v", appearance.Bounds, side)
+			}
+			for _, option := range portrait.Spaces {
+				if _, ok := app.AccessByRole(ui.RoleButton, "Space: "+option.Label); ok {
+					t.Errorf("footer still renders the old palette button for %s", option.Name)
+				}
 			}
 		})
 	}

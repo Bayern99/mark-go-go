@@ -15,6 +15,7 @@ func TestFontStacksMatchTheirLockedValues(t *testing.T) {
 		{"display", portrait.FontDisplay, "Inter Display, Inter, IBM Plex Sans SC"},
 		{"mono", portrait.FontMono, "IBM Plex Mono, IBM Plex Sans SC"},
 		{"icons", portrait.FontIcons, "Phosphor"},
+		{"welcome", portrait.FontWelcome, "Libertinus Sans"},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s stack = %q, want %q", tc.name, tc.got, tc.want)
@@ -45,6 +46,22 @@ func TestTypeScaleMatchesItsLockedValues(t *testing.T) {
 		if s.Size != tc.size || s.Leading != tc.leading || !near(s.Tracking, tc.tracking) || s.Family != tc.family {
 			t.Errorf("%s = %+v, want %v/%v tracking %v in %q", tc.name, s, tc.size, tc.leading, tc.tracking, tc.family)
 		}
+	}
+}
+
+func TestWelcomeCoverTokens(t *testing.T) {
+	title := portrait.Shell.WelcomeTitle
+	if title.Family != portrait.FontWelcome || title.Size != 49.5 || !near(title.Leading, 57) || !near(title.Tracking, 0.099) {
+		t.Fatalf("welcome title = %+v, want Libertinus Sans 49.5/57 with +0.002em tracking", title)
+	}
+	if portrait.Shell.WelcomeTitleCompact.Size != 36.5 || portrait.Shell.WelcomeSubtitleCompact.Size != 18 {
+		t.Fatalf("compact welcome type = %g/%g, want 36.5/18", portrait.Shell.WelcomeTitleCompact.Size, portrait.Shell.WelcomeSubtitleCompact.Size)
+	}
+	if portrait.Shell.WelcomeGutterRatio != 0.065 || portrait.Shell.WelcomeSubtitleWidth != 0.4 {
+		t.Fatalf("welcome measures = %.3f/%.1f, want 0.065/0.4", portrait.Shell.WelcomeGutterRatio, portrait.Shell.WelcomeSubtitleWidth)
+	}
+	if portrait.Shell.WelcomeActionHeight != 28 || portrait.Shell.WelcomeRecentRow != 22 {
+		t.Fatalf("welcome control heights = %.0f/%.0f, want 28/22", portrait.Shell.WelcomeActionHeight, portrait.Shell.WelcomeRecentRow)
 	}
 }
 
@@ -298,6 +315,7 @@ func TestMotionMatchesTheWebUIBaseline(t *testing.T) {
 		{"enter", m.Enter, 200 * time.Millisecond},
 		{"menu", m.Menu, 150 * time.Millisecond},
 		{"jump", m.Jump, 420 * time.Millisecond},
+		{"scenery", m.Scenery, 200 * time.Millisecond},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("duration-%s = %v, want %v", tc.name, tc.got, tc.want)

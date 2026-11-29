@@ -1,0 +1,403 @@
+package nativeui
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/Bayern99/mark-go-go/internal/plates"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestWelcomeStageExactAvailableBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		availW, availH float32
+		stage          bool
+	}{
+		{name: "719x520 falls back to paper", availW: 719, availH: 520},
+		{name: "720x519 falls back to paper", availW: 720, availH: 519},
+		{name: "720x520 shows the full-window cover", availW: 720, availH: 520, stage: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const windowID = "welcome-bounds"
+			store := welcomeFixtureStore(t, true, false)
+			space := portrait.DefaultSpace
+			if bitmap, ok := store.Full(windowID, space, false); !ok || bitmap == nil {
+				t.Fatal("failed to warm the deterministic full-plate fixture")
+			}
+			shell := Shell{Plates: store, WindowID: windowID}
+			width, height := int(tc.availW), int(tc.availH)
+			app := ui.NewTester(func(c *ui.Context) {
+				shell.Draw(c, Model{}, Actions{}, Slots{})
+			}, width, height)
+			app.Frame()
+			page := mustWelcomeAccess(t, app, ui.RoleMain, "Document").Bounds
+			_, photographed := app.AccessByRole(ui.RoleImage, space.Label+" welcome plate")
+			if photographed != tc.stage {
+				t.Fatalf("photographic stage = %v, want %v; available %.0fx%.0f", photographed, tc.stage, tc.availW, tc.availH)
+			}
+			if !tc.stage {
+				if got := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
+					t.Fatalf("fallback page pixel = %v, want opaque white paper", got)
+				}
+				return
+			}
+			if page.X != 0 || page.Y != 0 || int(page.W) != width || int(page.H) != height {
+				t.Fatalf("cover bounds = %+v, want the full %dx%d window", page, width, height)
+			}
+			image := mustWelcomeAccess(t, app, ui.RoleImage, space.Label+" welcome plate").Bounds
+			if image != page {
+				t.Fatalf("plate bounds = %+v, want cover bounds %+v", image, page)
+			}
+			if _, ok := app.AccessByRole(ui.RoleNavigation, "Workspace navigation"); ok {
+				t.Fatal("the full-window cover kept the docked sidebar")
+			}
+			if _, ok := app.AccessByRole(ui.RoleGroup, "Welcome slip"); ok {
+				t.Fatal("the full-window cover kept the retired paper slip")
+			}
+			title, ok := app.Find("A Quiet Place for Markdown.")
+			if !ok || title.X != tc.availW*portrait.Shell.WelcomeGutterRatio {
+				t.Fatalf("cover title = %+v, want left inset %.0f", title, tc.availW*portrait.Shell.WelcomeGutterRatio)
+			}
+			if !app.HasText("MARK GO GO") || !app.HasText("Open a folder to read and write, or start a blank page.") {
+				t.Fatal("the quiet English cover copy is incomplete")
+			}
+			if _, ok := app.AccessByRole(ui.RoleButton, "Space"); ok || app.HasText(space.Element) {
+				t.Fatal("the photographic cover kept a Space switcher or Chinese Space title")
+			}
+			if got := welcomeRGB(app, int(page.X+page.W/2), int(page.Y+portrait.Shell.PageBar/2)); got == [3]uint8{255, 255, 255} {
+				t.Fatal("the cover retained an opaque paper masthead")
+			}
+			open := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H/2))
+			if open == [3]uint8{255, 255, 255} || open[2] <= open[0] {
+				t.Fatalf("open right side pixel = %v, want the blue photographic fixture", open)
+			}
+		})
+	}
+}
+
+func TestWelcomeStageFallsBackForDockedResearchAndHighContrast(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		model    Model
+		prefs    ui.Preferences
+		hideSide bool
+	}{
+		{name: "1600x900 with docked research", model: Model{Feynman: true}, hideSide: true},
+		{name: "high contrast", prefs: ui.Preferences{HighContrast: true}, hideSide: true},
+		{name: "message banner at minimum height", model: Model{Message: "Workspace failed to load."}, hideSide: true},
+		{name: "restore error banner at minimum height", model: Model{Workspace: workspace.WorkspaceSnapshot{RestoreError: "Previous session could not be restored."}}, hideSide: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const windowID = "welcome-gates"
+			store := welcomeFixtureStore(t, true, false)
+			if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
+				t.Fatal("failed to warm full plate")
+			}
+			shell := Shell{Plates: store, WindowID: windowID, hideSidebar: tc.hideSide}
+			width, height := 736, 576
+			if tc.model.Feynman {
+				width, height = 1600, 900
+			}
+			app := ui.NewTesterWith(func(c *ui.Context) {
+				shell.Draw(c, tc.model, Actions{}, Slots{})
+			}, width, height, ui.TesterOptions{Preferences: tc.prefs})
+			app.Frame()
+			if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
+				t.Fatal("a disabled gate left the photographic stage visible")
+			}
+			page := mustWelcomeAccess(t, app, ui.RoleMain, "Document").Bounds
+			if got := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
+				t.Fatalf("fallback page pixel = %v, want opaque white paper", got)
+			}
+		})
+	}
+}
+
+func TestWelcomeStageMissingPlatesFallsBackWithoutCrashing(t *testing.T) {
+	store := plates.New(fstest.MapFS{})
+	shell := Shell{Plates: store, WindowID: "missing-plates", hideSidebar: true}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, Model{}, Actions{}, Slots{})
+	}, 736, 576)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
+		t.Fatal("missing assets produced a photographic stage")
+	}
+	if !app.HasText("Welcome") || store.FullCount() != 0 {
+		t.Fatalf("missing assets did not retain the safe paper welcome; full count = %d", store.FullCount())
+	}
+	store.ReleaseWindow(shell.WindowID)
+}
+
+func TestLeavingWelcomeReleasesWindowFullPlates(t *testing.T) {
+	const windowID = "welcome-release"
+	store := welcomeFixtureStore(t, true, false)
+	if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
+		t.Fatal("failed to warm full plate")
+	}
+	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
+	model := Model{}
+	slots := Slots{Document: func(c *ui.Context) {
+		ui.Box(c).Fill().Background(portrait.Colors.Paper)
+	}}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, Actions{}, slots)
+	}, 736, 576)
+	app.Frame()
+	if store.WindowFullCount(windowID) != 1 {
+		t.Fatalf("welcome full count = %d, want 1", store.WindowFullCount(windowID))
+	}
+	model.Workspace.ActiveID = "untitled"
+	model.Workspace.Documents = []workspace.DocumentInfo{{ID: "untitled", Name: "Untitled", ViewMode: "preview"}}
+	app.Frame()
+	if got := store.WindowFullCount(windowID); got != 0 {
+		t.Fatalf("full count after opening a document = %d, want 0", got)
+	}
+	if app.HasText("Recent workspaces") {
+		t.Fatal("an existing untitled document returned to the welcome page")
+	}
+}
+
+func TestAppearanceGalleryDecodesOnlyThumbnailPlates(t *testing.T) {
+	const windowID = "appearance-thumbnails"
+	store := welcomeFixtureStore(t, false, true)
+	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
+	model := Model{Workspace: workspace.WorkspaceSnapshot{
+		ID: "workspace", Root: "/library", Name: "Library", Kind: "folder", ActiveID: "doc",
+		Documents: []workspace.DocumentInfo{{ID: "doc", Name: "One.md", ViewMode: "preview"}},
+	}}
+	slots := Slots{Document: func(c *ui.Context) { ui.Box(c).Fill().Background(portrait.Colors.Paper) }}
+	shell.OpenSettings("appearance")
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, Actions{}, slots)
+	}, 1280, 820)
+	app.Frame()
+	app.Frame()
+	if got := store.ThumbCount(); got != len(portrait.Spaces) || got > 16 {
+		t.Fatalf("thumbnail count = %d, want one for each of %d Spaces and never more than 16", got, len(portrait.Spaces))
+	}
+	if got := store.FullCount(); got != 0 {
+		t.Fatalf("Appearance decoded %d full-size plates, want 0", got)
+	}
+}
+
+func TestWelcomePlateReleasesPixelsOnlyAfterPaintAndAcrossReload(t *testing.T) {
+	const windowID = "welcome-paint-release"
+	store := welcomeFixtureStore(t, true, false)
+	first, ok := store.Full(windowID, portrait.DefaultSpace, false)
+	if !ok || first == nil {
+		t.Fatal("failed to warm first full plate")
+	}
+	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
+	releasedBeforePaint := false
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, Model{}, Actions{}, Slots{})
+		if shell.plateReleased != nil && shell.platePainted != shell.plateReleased {
+			releasedBeforePaint = true
+		}
+	}, 736, 576)
+
+	// Tester.Frame runs the first frame, paints it (recording platePainted),
+	// and then settles the After(0) post-paint frame (setting plateReleased).
+	app.Frame()
+	if releasedBeforePaint {
+		t.Fatal("plate pixels were released before the bitmap was painted")
+	}
+	if shell.platePainted != first || shell.plateReleased != first {
+		t.Fatalf("after initial paint: painted=%p released=%p, want %p", shell.platePainted, shell.plateReleased, first)
+	}
+
+	// If the same key is released and re-decoded into a new Bitmap pointer,
+	// tracking by pointer identity releases the reloaded bitmap after its paint.
+	store.ReleaseWindow(windowID)
+	second, ok := store.Full(windowID, portrait.DefaultSpace, false)
+	if !ok || second == nil || second == first {
+		t.Fatalf("reloaded bitmap = %p (first %p), want a distinct bitmap", second, first)
+	}
+	// Frame 1 paints the reloaded bitmap without releasing before paint; the
+	// follow-up frame releases CPU pixels for the reloaded pointer.
+	app.Frame()
+	if releasedBeforePaint {
+		t.Fatal("reloaded plate pixels were released before paint")
+	}
+	if shell.platePainted != second || shell.plateReleased == second {
+		t.Fatalf("after reload frame 1: painted=%p released=%p, want painted=%p and not yet released", shell.platePainted, shell.plateReleased, second)
+	}
+	app.Frame()
+	if shell.plateReleased != second {
+		t.Fatalf("after reload post-paint frame: painted=%p released=%p, want %p", shell.platePainted, shell.plateReleased, second)
+	}
+}
+
+func TestWelcomeStageBannerDropsActivePlateAndReleasesWindowSlots(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		apply func(*Model)
+	}{
+		{name: "message banner", apply: func(m *Model) { m.Message = "Workspace failed to load." }},
+		{name: "restore error banner", apply: func(m *Model) { m.Workspace.RestoreError = "Session restore failed." }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const windowID = "welcome-banner-drop"
+			store := welcomeFixtureStore(t, true, false)
+			if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
+				t.Fatal("failed to warm full plate")
+			}
+			shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
+			model := Model{}
+			app := ui.NewTester(func(c *ui.Context) {
+				shell.Draw(c, model, Actions{}, Slots{})
+			}, 736, 576)
+			app.Frame()
+			if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); !ok {
+				t.Fatal("welcome plate did not render before banner appeared")
+			}
+			if got := store.WindowFullCount(windowID); got != 1 {
+				t.Fatalf("WindowFullCount before banner = %d, want 1", got)
+			}
+
+			tc.apply(&model)
+			app.Frame()
+			if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
+				t.Fatal("welcome plate remained visible after banner appeared")
+			}
+			if got := store.WindowFullCount(windowID); got != 0 {
+				t.Fatalf("WindowFullCount after banner = %d, want 0", got)
+			}
+			page := mustWelcomeAccess(t, app, ui.RoleMain, "Document").Bounds
+			if got := welcomeRGB(app, int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
+				t.Fatalf("fallback pixel after banner = %v, want opaque white paper", got)
+			}
+		})
+	}
+}
+
+func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
+	store := welcomeFixtureStore(t, true, false)
+	for i, win := range []string{"w1", "w2", "w3", "w4"} {
+		space := portrait.Spaces[i]
+		if _, ok := store.Full(win, space, false); !ok {
+			t.Fatalf("failed to warm %s", win)
+		}
+		store.SetWindowActive(win, plates.Key{Base: space.PlateBase, Dark: false})
+	}
+	shell := Shell{Plates: store, WindowID: "w5", hideSidebar: true}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, Model{}, Actions{}, Slots{})
+	}, 736, 576)
+	app.Frame()
+	if !shell.plateBusy || shell.plateFailed {
+		t.Fatalf("5th window under full budget: busy=%v failed=%v, want busy=true failed=false", shell.plateBusy, shell.plateFailed)
+	}
+	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
+		t.Fatal("5th window rendered a plate while 4 other windows were pinned")
+	}
+
+	// Releasing one pinned window frees capacity; the 5th window retries
+	// cleanly on its next frame rather than staying stuck in plateFailed.
+	store.ReleaseWindow("w1")
+	app.Frame()
+	if shell.plateBusy || shell.plateFailed {
+		t.Fatalf("5th window after w1 release: busy=%v failed=%v", shell.plateBusy, shell.plateFailed)
+	}
+	// Wait for the background prefetch to finish, then draw the ready plate.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, ok := store.CachedFull("w5", portrait.DefaultSpace, false); ok {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+		app.Frame()
+	}
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); !ok {
+		t.Fatal("5th window did not recover its welcome plate after capacity returned")
+	}
+}
+
+func TestWelcomeCoverActions(t *testing.T) {
+	for _, tc := range []struct {
+		name, action string
+		folder       bool
+	}{
+		{name: "open folder", action: "Open Folder"},
+		{name: "new document", action: "New Document"},
+		{name: "open recent", action: "Field Notes — /field"},
+		{name: "open folder in a workspace", action: "Open Folder", folder: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const windowID = "welcome-actions"
+			store := welcomeFixtureStore(t, true, false)
+			if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
+				t.Fatal("failed to warm full plate")
+			}
+			model := Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/field"}}}
+			if tc.folder {
+				model.Workspace = workspace.WorkspaceSnapshot{Kind: "folder", Name: "Library", Root: "/library"}
+				model.Spaces = map[string]string{"/library": "FiveElements"}
+			}
+			calls := 0
+			count := func() { calls++ }
+			shell := Shell{Plates: store, WindowID: windowID}
+			app := ui.NewTester(func(c *ui.Context) {
+				shell.Draw(c, model, Actions{OpenFolder: count, OpenFiles: count, NewDocument: count, OpenRecent: func(string) { count() }}, Slots{})
+			}, 1280, 820)
+			app.Frame()
+			if err := app.Click(tc.action); err != nil {
+				t.Fatal(err)
+			}
+			if calls != 1 {
+				t.Fatalf("%s calls = %d, want 1", tc.action, calls)
+			}
+		})
+	}
+}
+
+func welcomeFixtureStore(t *testing.T, full, thumbnails bool) *plates.Store {
+	t.Helper()
+	var encoded bytes.Buffer
+	img := image.NewNRGBA(image.Rect(0, 0, 64, 36))
+	for y := 0; y < 36; y++ {
+		for x := 0; x < 64; x++ {
+			img.SetNRGBA(x, y, color.NRGBA{R: 20, G: 90, B: 140, A: 255})
+		}
+	}
+	if err := jpeg.Encode(&encoded, img, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	files := make(fstest.MapFS)
+	for _, space := range portrait.Spaces {
+		for _, appearance := range []string{"light", "dark"} {
+			base := space.PlateBase + "_" + appearance
+			if full {
+				files[base+".jpg"] = &fstest.MapFile{Data: bytes.Clone(encoded.Bytes())}
+			}
+			if thumbnails {
+				files[base+"_thumb.jpg"] = &fstest.MapFile{Data: bytes.Clone(encoded.Bytes())}
+			}
+		}
+	}
+	return plates.New(files)
+}
+
+func mustWelcomeAccess(t *testing.T, app *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+	t.Helper()
+	info, ok := app.AccessByRole(role, name)
+	if !ok {
+		t.Fatalf("missing accessible %v %q", role, name)
+	}
+	return info
+}
+
+func welcomeRGB(app *ui.Tester, x, y int) [3]uint8 {
+	r, g, b, _ := app.Image().At(x, y).RGBA()
+	return [3]uint8{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)}
+}

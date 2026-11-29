@@ -141,7 +141,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 		},
 		{
 			ID: "appearance", Label: "Appearance", Icon: portrait.IconPalette, Order: 20,
-			Keywords: []string{"appearance theme system light dark wu xing space pigment scenery accent workspace"},
+			Keywords: []string{"appearance theme system light dark wu xing wuxing space spaces 五行 五行境 pigment scenery accent workspace", wuXingSpaceSearchKeywords()},
 			Dirty:    func() bool { return m.Appearance != portrait.System || m.Spaces[m.Workspace.Root] != "" },
 			Reset:    func() { resetPreferences(a, appearancePreference, spacePreference+m.Workspace.Root) },
 			Draw:     func(c *ui.Context, q SettingsQuery) { s.appearanceSettingsPage(c, m, a, q) },
@@ -273,7 +273,26 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 	return pages
 }
 
+func wuXingSpaceSearchKeywords() string {
+	parts := make([]string, len(portrait.Spaces))
+	for i, space := range portrait.Spaces {
+		parts[i] = space.SearchKeywords()
+	}
+	return strings.Join(parts, " ")
+}
+
+func isSpaceCategoryQuery(query string) bool {
+	normalized := strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(query))), " ")
+	switch normalized {
+	case "wu xing", "wuxing", "wu xing space", "wuxing space", "space", "spaces", "五行", "五行境":
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q SettingsQuery) {
+	spaceKeywords := wuXingSpaceSearchKeywords()
 	if !q.Active() || q.Matches("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
 		portrait.SettingsGroup(c, "Theme", func(rows *portrait.Rows) {
 			if q.Match("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
@@ -295,37 +314,68 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 			}
 		})
 	}
-	if q.Active() && !q.Matches("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space wu xing") {
+	if q.Active() && !q.Matches("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
 		return
 	}
 	portrait.SettingsGroup(c, "Wu Xing Space", func(rows *portrait.Rows) {
-		if !q.Match("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space wu xing") {
+		if !q.Match("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
 			return
 		}
 		spec := portrait.RowSpec{Title: "Space for this workspace", Description: m.Workspace.Name + " · each folder keeps its own pigment scenery and accent", Stacked: true}
 		if m.Spaces[m.Workspace.Root] != "" {
-			spec.Reset = func() { setPreference(a, spacePreference+m.Workspace.Root, "") }
+			spec.Reset = func() {
+				s.noteSpaceTrigger(c, false)
+				setPreference(a, spacePreference+m.Workspace.Root, "")
+			}
+		}
+		groups := portrait.SpaceGalleryGroups()
+		if q.Active() && !isSpaceCategoryQuery(q.Text) {
+			filtered := make([][]portrait.Space, 0, len(groups))
+			for _, group := range groups {
+				var matched []portrait.Space
+				for _, space := range group {
+					if q.Matches(space.Label, space.Element, space.SearchKeywords()) {
+						matched = append(matched, space)
+					}
+				}
+				if len(matched) > 0 {
+					filtered = append(filtered, matched)
+				}
+			}
+			if len(filtered) > 0 {
+				groups = filtered
+			}
 		}
 		rows.Row(spec, func() {
 			activeSpace := spaceOf(m)
-			grid := ui.Column(c).FillWidth().Gap(portrait.Form.PadX)
+			grid := ui.Column(c).FillWidth().Gap(portrait.Settings.SpaceGap)
 			available := grid.Bounds().W
 			if available <= 0 {
-				available = portrait.Settings.Column
 				c.Invalidate()
 			}
-			columns := max(1, min(4, int((available+portrait.Form.PadX)/(portrait.Form.SelectMin+portrait.Form.PadX))))
 			grid.Children(func() {
-				for start := 0; start < len(portrait.Spaces); start += columns {
-					ui.Row(c.Key("space-row-" + portrait.Spaces[start].Name)).FillWidth().Gap(portrait.Form.PadX).Children(func() {
-						for column := 0; column < columns && start+column < len(portrait.Spaces); column++ {
-							space := portrait.Spaces[start+column]
-							card := portrait.SpaceCard(c, space, space.Name == activeSpace.Name, s.dark)
-							if card.Clicked() && a.SetSpace != nil {
-								a.SetSpace(space.Name)
+				for _, group := range groups {
+					span := portrait.SpaceGallerySpan(group, available)
+					for start := 0; start < len(group); start += span {
+						end := min(start+span, len(group))
+						row := group[start:end]
+						ui.Row(c.Key("space-row-" + row[0].Name)).FillWidth().Gap(portrait.Settings.SpaceGap).Children(func() {
+							for _, space := range row {
+								var thumbnail *ui.Bitmap
+								if s.Plates != nil {
+									thumbnail, _ = s.Plates.Thumb(space, s.dark)
+								}
+								card := portrait.SpaceCardWithPlate(c, space, space.Name == activeSpace.Name, s.dark, thumbnail)
+								if card.Clicked() && a.SetSpace != nil {
+									s.noteSpaceTrigger(c, false)
+									a.SetSpace(space.Name)
+								}
 							}
-						}
-					})
+							for extra := len(row); extra < span; extra++ {
+								ui.Box(c).Grow(1).MinWidth(0).AccessHidden(true)
+							}
+						})
+					}
 				}
 			})
 		})

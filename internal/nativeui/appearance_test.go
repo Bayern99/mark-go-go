@@ -42,7 +42,7 @@ func TestAppearanceFollowsTheSystemUnlessChosen(t *testing.T) {
 				t.Fatalf("page is %v, want %v", got, rgb(tc.want.Paper))
 			}
 			if portrait.Colors.Accent != tc.want.Accent {
-				t.Fatalf("accent %+v, want Earth's %+v", portrait.Colors.Accent, tc.want.Accent)
+				t.Fatalf("accent %+v, want Wu Earth's %+v", portrait.Colors.Accent, tc.want.Accent)
 			}
 		})
 	}
@@ -61,10 +61,14 @@ func TestEverySpaceTakesItsOwnAccent(t *testing.T) {
 		if portrait.Colors.Accent != space.Dark.Accent || pageFace(t, app) != rgb(space.Dark.Paper) {
 			t.Errorf("%s dark drew accent %+v on %v", space.Name, portrait.Colors.Accent, pageFace(t, app))
 		}
-		seen[[2]ui.Color{space.Light.Accent, space.Dark.Accent}] = space.Name
+		pair := [2]ui.Color{space.Light.Accent, space.Dark.Accent}
+		if previous, exists := seen[pair]; exists {
+			t.Errorf("%s and %s share the accent pair %+v", previous, space.Name, pair)
+		}
+		seen[pair] = space.Name
 	}
-	if len(seen) < len(portrait.Spaces)-1 {
-		t.Errorf("only %d distinct accent pairs across %d Spaces", len(seen), len(portrait.Spaces))
+	if len(portrait.Spaces) != 16 || len(seen) != 16 {
+		t.Errorf("%d distinct accent pairs across %d Spaces, want exactly 16", len(seen), len(portrait.Spaces))
 	}
 }
 

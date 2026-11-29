@@ -132,7 +132,10 @@ func listRowCell(c *ui.Context, cell Cell) ui.Element {
 	return controlState(portrait.ListRow(c, portrait.ListRowSpec{Title: labelFor(cell), Label: labelFor(cell)}), cell)
 }
 func spaceCardCell(c *ui.Context, cell Cell) ui.Element {
-	space := portrait.Spaces[1]
+	space, ok := portrait.SpaceNamed("MetalWater")
+	if !ok {
+		return controlState(ui.Box(c), cell)
+	}
 	space.Label = labelFor(cell)[len("Space: "):]
 	return controlState(portrait.SpaceCard(c, space, cell.State == Selected, false).Width(112), cell)
 }

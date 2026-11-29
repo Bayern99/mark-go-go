@@ -302,7 +302,9 @@ func (s *Shell) drillAncestors(c *ui.Context, root, name, dir string) {
 		}
 		current := parts[len(parts)-1]
 		ui.Row(c.Key("anc-current")).FillWidth().Height(portrait.Sizes.Compact).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
-			portrait.Glyph(c, portrait.IconFolderOpen, portrait.Type.Meta.Size, portrait.Colors.Accent).Shrink(0)
+			ui.Box(c).Shrink(0).Background(portrait.Colors.Paper).Radius(portrait.Radii.XS).Children(func() {
+				portrait.Glyph(c, portrait.IconFolderOpen, portrait.Type.Meta.Size, portrait.Colors.Accent)
+			})
 			portrait.Type.Meta.Apply(ui.Text(c, current)).FontWeight(600).TextColor(portrait.Colors.Ink).MaxLines(1).Ellipsis("…").MinWidth(0)
 		})
 	})
@@ -477,28 +479,22 @@ func (s *Shell) sidebarFooter(c *ui.Context, m Model, a Actions) {
 	w := m.Workspace
 	activeSpace := spaceOf(m)
 	ui.Column(c).FillWidth().Shrink(0).Gap(4).Padding(6, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(portrait.Colors.Line).Children(func() {
-		ui.Row(c.Key("wuxing-palette-strip")).FillWidth().MinHeight(portrait.Sizes.Compact).Gap(2).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Role(ui.RoleGroup).Label("Wu Xing Spaces").Gap(2).Wrap().AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-				for _, opt := range portrait.Spaces {
-					selected := opt.Name == activeSpace.Name
-					tip := opt.Label + " · " + opt.Element
-					btn := portrait.Tooltip(c, ui.ButtonBase(c.Key("palette:"+opt.Name)).Label("Space: "+opt.Label).AccessSelected(selected), tip).
-						Size(portrait.Shell.SpaceDotButton, portrait.Shell.SpaceDotButton).Radius(portrait.Radii.Pill).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
-					portrait.Press(btn, portrait.Quiet)
-					if selected {
-						btn.Border(1.5, portrait.Colors.Accent)
-					}
-					btn.Children(func() {
-						dot := opt.Dot(ui.Box(c).Size(portrait.Shell.SpaceDotCircle, portrait.Shell.SpaceDotCircle).Radius(portrait.Radii.Pill).AccessHidden(true))
-						if !selected && !btn.Hovered() {
-							dot.Opacity(0.84)
-						}
-					})
-					if btn.Clicked() && !selected && a.SetSpace != nil {
-						a.SetSpace(opt.Name)
-					}
-				}
+		ui.Row(c.Key("current-space-footer")).FillWidth().MinHeight(portrait.Sizes.Compact).Gap(2).AlignItems(ui.Center).Children(func() {
+			description := activeSpace.Label + " · " + activeSpace.Element
+			button := ui.ButtonBase(c.Key("current-space")).Label("Space").Description(description).Expanded(s.spaceOpen).
+				Size(portrait.Shell.SpaceDotButton, portrait.Shell.SpaceDotButton).Radius(portrait.Radii.S).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
+			portrait.Press(button, portrait.Quiet)
+			button.Children(func() {
+				activeSpace.Swatch(ui.Box(c).Size(portrait.Shell.SpaceDotCircle, portrait.Shell.SpaceDotCircle).Radius(portrait.Radii.XS).AccessHidden(true))
 			})
+			if button.Clicked() {
+				s.spaceOpen = !s.spaceOpen
+				if s.spaceOpen {
+					s.openSpacePopover(activeSpace)
+				}
+			}
+			s.spacePopover(c, button, activeSpace, a)
+			ui.Row(c).Grow(1)
 			if a.SetAppearance != nil {
 				icon, label, next := portrait.IconMoon, "Switch to Dark Mode", portrait.Dark
 				if s.dark {
@@ -543,10 +539,7 @@ func (s *Shell) sidebarFooter(c *ui.Context, m Model, a Actions) {
 }
 
 func spaceNamed(m Model, root string) portrait.Space {
-	if space, ok := portrait.SpaceNamed(m.Spaces[root]); ok {
-		return space
-	}
-	return portrait.SpaceFor(root)
+	return portrait.ResolveSpace(root, m.Spaces[root])
 }
 
 func sidebarNote(c *ui.Context, text string) ui.Element {
@@ -612,7 +605,13 @@ func navRow(c *ui.Context, item navItem) ui.Element {
 	row.Children(func() {
 		portrait.RowWash(c, row, item.selected, item.group)
 		ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).ZIndex(1).Children(func() {
-			portrait.Glyph(c, item.icon, portrait.Type.Small.Size, iconColor).Shrink(0)
+			if iconColor == portrait.Colors.Accent {
+				ui.Box(c).Shrink(0).Background(portrait.Colors.Paper).Radius(portrait.Radii.XS).Children(func() {
+					portrait.Glyph(c, item.icon, portrait.Type.Small.Size, iconColor)
+				})
+			} else {
+				portrait.Glyph(c, item.icon, portrait.Type.Small.Size, iconColor).Shrink(0)
+			}
 			ui.Column(c).MinWidth(0).Grow(1).AlignItems(ui.Start).Children(func() {
 				navTitle(c, item.title, ink, weight, item.icon == portrait.IconFileText)
 				if item.excerpt != "" {
@@ -620,11 +619,13 @@ func navRow(c *ui.Context, item navItem) ui.Element {
 				}
 			})
 			if item.trailing != "" {
-				tColor := item.trailingColor
-				if tColor == (ui.Color{}) {
-					tColor = portrait.Colors.Ink2
+				if item.trailingColor != (ui.Color{}) {
+					ui.Box(c).Shrink(0).Background(portrait.Colors.Paper).Radius(portrait.Radii.XS).Padding(0, portrait.Form.HelpGap).Children(func() {
+						portrait.Type.Meta.Apply(ui.Text(c, item.trailing)).TextColor(item.trailingColor).FontFeatures("tnum").AccessHidden(true)
+					})
+				} else {
+					portrait.Type.Meta.Apply(ui.Text(c, item.trailing)).TextColor(portrait.Colors.Ink2).FontFeatures("tnum").Shrink(0).AccessHidden(true)
 				}
-				portrait.Type.Meta.Apply(ui.Text(c, item.trailing)).TextColor(tColor).FontFeatures("tnum").Shrink(0).AccessHidden(true)
 			}
 			if item.chevron {
 				portrait.Glyph(c, portrait.IconCaretRight, portrait.IconSizes.XS, portrait.Colors.Ink3).Shrink(0)

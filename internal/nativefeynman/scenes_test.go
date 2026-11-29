@@ -165,6 +165,8 @@ func TestShellScenes(t *testing.T) {
 	switch sceneSet {
 	case "wuxing":
 		scenes = wuxingScenes()
+	case "settings-audit", "settings-closeout":
+		scenes = settingsCloseoutScenes(sceneSet == "settings-audit")
 	case "settings-page":
 		scenes = settingsPageScenes()
 	case "material-rollout":
@@ -189,6 +191,9 @@ func TestShellScenes(t *testing.T) {
 			model := sceneModel(sc.feynman, sc.mode)
 			if sc.name == "dense_sidebar_genui_failure_light" {
 				model = denseSidebarSceneModel()
+			}
+			if sc.settings == "diagnostics" {
+				model.PreferenceFile = "/Users/ada/Library/Application Support/Mark Go Go/portrait.json"
 			}
 			if sc.mode == "genui" || sc.settings == "plugins" {
 				model.GenUI = true

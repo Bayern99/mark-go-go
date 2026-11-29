@@ -35,7 +35,7 @@ func (s *Shell) settings(c *ui.Context, width float32, m Model, a Actions, slots
 			slot.FillWidth().Padding(0, inset, inset, inset)
 		}
 		slot.Children(func() {
-			sheet(c).Role(ui.RoleMain).Label("Settings").Children(func() {
+			paperPage(c).Role(ui.RoleMain).Label("Settings").Children(func() {
 				if m.Message != "" {
 					ui.Row(c).FillWidth().Padding(portrait.Form.PopoverPad, portrait.Form.PadX, 0, portrait.Form.PadX).Children(func() {
 						portrait.Alert(c, portrait.Tones.Danger, m.Message, "")
@@ -47,8 +47,8 @@ func (s *Shell) settings(c *ui.Context, width float32, m Model, a Actions, slots
 					})
 				}
 				if !wide {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						s.settingsSearch(c).Frame().Grow(1).MinWidth(0)
+					ui.Row(c).FillWidth().Padding(portrait.Form.PadX, portrait.Settings.ColumnPadX, 0, portrait.Settings.ColumnPadX).Children(func() {
+						s.settingsSearch(c).Frame().Grow(1).MinWidth(0).MaxWidth(portrait.Form.ListMax)
 					})
 				}
 				s.settingsPane(c, current, catalog, query, wide, w >= portrait.Settings.Column)
@@ -111,7 +111,6 @@ func settingsPageByID(pages []SettingsPage, id string) SettingsPage {
 func (s *Shell) settingsSearch(c *ui.Context) portrait.Field {
 	field := portrait.SearchField(c, &s.settingsQuery, portrait.SearchSpec{Label: "Search settings", Placeholder: "Search", Shortcut: []string{"/"}, Size: portrait.Sizes.Regular, SingleFocusRing: true})
 	field.Input().Bind(&s.settingsSearchFocus)
-	field.Frame().Margin(portrait.Form.MenuPad, portrait.Form.PadX)
 	if s.settingsFocus {
 		field.Input().Focus()
 		s.settingsFocus = false
@@ -168,7 +167,7 @@ func (s *Shell) settingsRail(c *ui.Context, width float32, pages []SettingsPage)
 			s.settingsBack(c)
 			portrait.Label(c, "Settings").FontWeight(600)
 		})
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() { s.settingsSearch(c).Frame().Grow(1) })
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() { s.settingsSearch(c).Frame().Grow(1).Margin(portrait.Form.MenuPad, portrait.Form.PadX) })
 		ui.Column(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(0, portrait.Form.PadX).
 			Role(ui.RoleTabList).Label("Settings categories").Children(func() {
 			ui.Scroll(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(scrollContentInset).Gap(portrait.Form.HelpGap).Children(func() {
@@ -270,7 +269,11 @@ func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settin
 		scroll := s.scrollState("settings:" + current.route())
 		detail := current.Plugin != "" && !query.Active()
 		if wide || detail || query.Active() || current.Reset != nil && current.Dirty != nil && current.Dirty() {
-			header := ui.Row(c).FillWidth().Height(portrait.Shell.PageBar).Padding(0, portrait.Settings.ColumnPadX/2).Gap(portrait.Form.Gap).AlignItems(ui.Center).DragWindow()
+			pad := portrait.Settings.ColumnPadX / 2
+			if !wide {
+				pad = portrait.Settings.ColumnPadX
+			}
+			header := ui.Row(c).FillWidth().Height(portrait.Shell.PageBar).Padding(0, pad).Gap(portrait.Form.Gap).AlignItems(ui.Center).DragWindow()
 			if scroll.Y > 0 {
 				header.BorderWidth(0, 0, portrait.Editor.Hairline, 0).BorderColor(portrait.Colors.Line)
 			}
@@ -321,7 +324,7 @@ func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settin
 					})
 					return
 				}
-				ui.Row(c).FillWidth().Padding(0, portrait.Settings.ColumnPadX/2).Children(func() {
+				ui.Row(c).FillWidth().Padding(0, portrait.Settings.ColumnPadX).Children(func() {
 					selected := current.route()
 					options := make([]portrait.Option, 0, len(sections))
 					for _, section := range sections {
@@ -350,14 +353,12 @@ func (s *Shell) settingsBody(c *ui.Context, current SettingsPage, catalog settin
 	ui.Scroll(c.Key("settings-body-" + current.route())).Grow(1).MinWidth(0).MinHeight(collapsible).FillWidth().TrackScroll(scroll).
 		Label("Settings content").Bind(&s.settingsResults).Focusable().Children(func() {
 		ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			gap, top := portrait.Settings.GroupGap, portrait.Settings.ColumnPadTop
+			gap := portrait.Settings.GroupGap
 			if query.Active() {
 				gap = collapsible
-			} else if current.ID == "general" || current.ID == "appearance" {
-				gap = portrait.Settings.PageGroupGap
-				top = portrait.Settings.PagePadTop
+
 			}
-			ui.Column(c).FillWidth().MaxWidth(portrait.Settings.Column).Padding(top, portrait.Settings.ColumnPadX, portrait.Settings.ColumnPadBottom, portrait.Settings.ColumnPadX).
+			ui.Column(c).FillWidth().MaxWidth(portrait.Settings.Column).Padding(portrait.Settings.ColumnPadTop, portrait.Settings.ColumnPadX, portrait.Settings.ColumnPadBottom, portrait.Settings.ColumnPadX).
 				Gap(gap).Children(func() {
 				if !query.Active() {
 					s.settingsMatchedQuery, s.settingsMatchedPages = "", nil
@@ -380,9 +381,11 @@ func (s *Shell) settingsBody(c *ui.Context, current SettingsPage, catalog settin
 						heading = ui.Column(c.Key("search-page-heading-" + page.route())).FillWidth()
 					})
 					block.Children(func() {
-						searchState.page = page.route()
-						page.Draw(c, query)
-						searchState.page = ""
+						ui.Column(c).FillWidth().Gap(portrait.Settings.GroupGap).Children(func() {
+							searchState.page = page.route()
+							page.Draw(c, query)
+							searchState.page = ""
+						})
 					})
 					if searchState.hits(page.route()) == 0 {
 						continue

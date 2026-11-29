@@ -188,12 +188,6 @@ func (s settingsCatalog) path(page SettingsPage) string {
 	return name + " / " + page.Label
 }
 
-func (s settingsCatalog) categoryHasHits(id string, search *settingsSearchState) bool {
-	return slices.ContainsFunc(s.pages, func(p SettingsPage) bool {
-		return p.category() == id && search.hits(p.route()) > 0
-	})
-}
-
 func mergeSettingsPages(pages []SettingsPage) []SettingsPage {
 	merged := make([]SettingsPage, 0, len(pages))
 	for _, page := range pages {

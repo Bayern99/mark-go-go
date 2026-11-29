@@ -44,3 +44,20 @@ func TestSettingsMaterialSampleGroupsCastAShortShadow(t *testing.T) {
 		}
 	}
 }
+
+func TestPluginCardsHaveRoomToReadAsSeparateGroups(t *testing.T) {
+	var shell nativeui.Shell
+	shell.OpenSettings("plugins")
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+	}, 1280, 820)
+	app.Frame()
+	first := mustAccess(t, app, ui.RoleGroup, "Feynman Research").Bounds
+	second := mustAccess(t, app, ui.RoleGroup, "GenUI").Bounds
+	third := mustAccess(t, app, ui.RoleGroup, "Git Checkpoints").Bounds
+	for _, gap := range []float32{second.Y - (first.Y + first.H), third.Y - (second.Y + second.H)} {
+		if gap < 32 || gap > 36 {
+			t.Errorf("plugin card gap = %v points, want 32–36", gap)
+		}
+	}
+}

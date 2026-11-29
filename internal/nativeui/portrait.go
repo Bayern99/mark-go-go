@@ -22,7 +22,7 @@ func panel(c *ui.Context, docked bool) ui.Element {
 	return e
 }
 
-func sheet(c *ui.Context) ui.Element {
+func paperPage(c *ui.Context) ui.Element {
 	return portrait.Materials.Page.Apply(ui.Column(c).Fill().MinWidth(0).Radius(portrait.Shell.PageRadius).Clip())
 }
 

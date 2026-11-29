@@ -36,7 +36,7 @@
 | 纸页 · Page | 浮在布景上的不透明圆角纸面，承载当前原文及其顶行，或设置内容；浅色固定纯白，深色随 Space 使用各境深色纸。 |
 | 欢迎舞台 · Welcome stage | 无文档时的全出血摄影封面，图版铺满窗口并承担 Space 身份。左侧是 Libertinus Sans 英文标题与斜体副标题、Inter 眉题，以及 Open Folder 主按钮与 New Document 次按钮；左下是可选的 Inter Recent 脚注。研究面板停靠、窗口不足 `720×520`、出现错误提示、高对比或图版未就绪时，退回纯纸欢迎页。 |
 | 侧栏 · Sidebar | 布景左侧的导航：命令入口、文档标签、工作区、文件或大纲；底栏保留多工作区色点、Settings 与新建原文。Space 与外观在 `Settings / Appearance` 和命令栏切换。 |
-| 设置中心 · Settings Center | `⌘,` 打开的主窗口设置视图。分类导航在布景上，设置内容在纸页内，返回后恢复原来的工作区视图。 |
+| 设置中心 · Settings Center | `⌘,` 打开的主窗口设置视图。分类导航直接坐在 Space 布景上，分组卡片在复用的文档纸页里。窄窗的分类入口在布景栏，搜索在纸页里。返回后恢复原来的工作区视图。 |
 | 设置页 · Settings page | 通过 `SettingsPage` 注册的设置分类或插件详情分区；拥有标签、图标、关键词、绘制、可见性与可选重置行为。 |
 | 插件 · Plugin | 可在 `Settings / Plugins` 单独开关的功能模块（Feynman、GenUI、Git Checkpoints）。GenUI 缺省开启，其余缺省关闭；开关保存在 `mgo.plugin.*`。插件自己的设置在 `Settings / Plugins / <Plugin>`。 |
 | 命令栏 · Command Bar | `⌘K` 打开的浮层，搜索原文、文件、标题并执行命令。 |

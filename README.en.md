@@ -53,8 +53,8 @@ scripts/verify.sh     # gofmt, mygo vet, -race tests for every package, Windows 
 ### Workspaces and appearance
 
 - In the sidebar, **Files** is the file tree and **Outline** is the current document's headings; click a heading to jump to it. `Ctrl+Tab` cycles recent documents.
-- Each workspace can pick a colour Space (eight in total, drawn from traditional Chinese Wu Xing colours) and an appearance of System, Light, or Dark, which helps tell folders apart.
-- `⌘,` opens the Settings Center, where app and plugin settings live, with search.
+- Each workspace can pick a colour Space (sixteen in total, drawn from traditional Chinese Wu Xing colours) and an appearance of System, Light, or Dark, which helps tell folders apart.
+- `⌘,` switches the main window to the Settings Center, where you can search app and plugin settings. Press Esc to return to your document or the welcome page.
 
 | Shortcut | Action |
 |---|---|

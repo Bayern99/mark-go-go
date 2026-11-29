@@ -4,21 +4,21 @@ package portrait
 type SettingsTokens struct {
 	TopBar, Column                                    float32
 	ColumnPadX, ColumnPadTop, ColumnPadBottom         float32
-	GroupGap, HeadingGap, PageGroupGap, PagePadTop    float32
+	GroupGap, HeadingGap                              float32
 	NavRow, Collapse                                  float32
 	Row, RowCompact, RowPadX, RowPadY, RowGap         float32
-	DescriptionMax                                    float32
+	DescriptionMax, StatusDot                         float32
 	SpaceAspect, SpaceBannerWidth, SpaceSelectionRing float32
 	SpaceColumns, SpaceCardMin, SpaceGap              float32
 }
 
 var Settings = SettingsTokens{
 	TopBar: 64, Column: 720,
-	ColumnPadX: 32, ColumnPadTop: 28, ColumnPadBottom: 40,
-	GroupGap: 28, HeadingGap: 10, PageGroupGap: 34, PagePadTop: 22,
+	ColumnPadX: 32, ColumnPadTop: 22, ColumnPadBottom: 40,
+	GroupGap: 34, HeadingGap: 10,
 	NavRow: Sizes.Large, Collapse: 720,
 	Row: 56, RowCompact: 44, RowPadX: 16, RowPadY: 12, RowGap: 16,
-	DescriptionMax: 440, SpaceAspect: 16.0 / 9, SpaceBannerWidth: 168, SpaceSelectionRing: 1.5,
+	DescriptionMax: 440, StatusDot: 6, SpaceAspect: 16.0 / 9, SpaceBannerWidth: 168, SpaceSelectionRing: 1.5,
 	SpaceColumns: 5, SpaceCardMin: 114, SpaceGap: 10,
 }
 

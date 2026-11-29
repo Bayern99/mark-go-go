@@ -168,15 +168,14 @@ func (p *panel) drawTasks(c *ui.Context, q nativeui.SettingsQuery) {
 			installed := p.install.State() == agentcli.StateInstalled
 			rows.Row(portrait.RowSpec{Title: commandTitle, Description: command.description, Stacked: !p.install.Shipped()}, func() {
 				ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-					portrait.Badge(c, command.status, command.tone)
+					portrait.SettingsStatus(c, command.status, command.tone)
 					if installed {
 						if portrait.ButtonWith(c, "Uninstall", "Uninstall the markgogo command", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true}).Clicked() {
 							p.removeCommand()
 						}
 						return
 					}
-					install := portrait.SecondaryButton(c, "Install", "Install the markgogo command")
-					install.Disabled(!p.install.Shipped())
+					install := portrait.ButtonWith(c, "Install", "Install the markgogo command", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: !p.install.Shipped()})
 					if install.Clicked() {
 						p.addCommand()
 					}
@@ -218,7 +217,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery) {
 			if showSocket {
 				rows.Row(portrait.RowSpec{Title: socketTitle, Description: socket.description, Stacked: true}, func() {
 					ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-						portrait.Badge(c, socket.status, socket.tone)
+						portrait.SettingsStatus(c, socket.status, socket.tone)
 						portrait.Type.CodeSmall.Apply(ui.Text(c, shortPath(ipc.SocketPath(p.userData)))).TextColor(portrait.Colors.Ink2).Selectable()
 					})
 				})

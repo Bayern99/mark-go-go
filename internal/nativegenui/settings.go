@@ -166,8 +166,7 @@ func (p *panel) drawDefaults(c *ui.Context, id string, backend workspace.GenUIBa
 		}
 		if showRefresh {
 			rows.Row(portrait.RowSpec{Title: "Test & Refresh", Description: connectionDescription(state, info)}, func() {
-				button := portrait.PrimaryButton(c, "Test & Refresh", "Test & Refresh")
-				button.Disabled(state.busy)
+				button := portrait.ButtonWith(c, "Test & Refresh", "Test & Refresh", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: state.busy})
 				if button.Clicked() {
 					p.testConnection(id, true)
 				}
@@ -220,22 +219,10 @@ func statusLook(status genui.ProbeResult) (string, portrait.Tone) {
 func (p *panel) drawBackendStatus(c *ui.Context, id string) ui.Element {
 	state := p.status(id)
 	label, tone := statusLook(state.probe)
-	ink := portrait.Colors.Ink3
-	if !state.busy {
-		switch state.probe.Status {
-		case genui.AgentReady, genui.AgentLoginRequired, genui.AgentOutdated, genui.AgentMissing, genui.AgentFailed:
-			ink = tone.Ink
-		}
-	}
 	if state.busy {
 		label, tone = "Testing…", portrait.Tones.Neutral
 	}
-	row := ui.Row(c).Gap(portrait.Form.HelpGap).AlignItems(ui.Center).Role(ui.RoleStatus).Label(label).Busy(state.busy)
-	row.Children(func() {
-		ui.Box(c).Size(portrait.GenUI.StatusDot, portrait.GenUI.StatusDot).Radius(portrait.Radii.Pill).Background(tone.Solid).AccessHidden(true)
-		portrait.Type.Meta.Apply(ui.Text(c, label)).TextColor(ink).MaxLines(1)
-	})
-	return row
+	return portrait.SettingsStatus(c, label, tone).Busy(state.busy)
 }
 
 // offeredModels is the agent's latest word on its models: what the last refresh
@@ -340,8 +327,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery, id string,
 						field := portrait.TextField(c, &edit.arguments, portrait.FieldSpec{Label: "Arguments", Placeholder: `["acp"]`, Size: portrait.Form.FieldCompact})
 						field.Frame().Grow(1).MinWidth(0)
 						field.Input().OnChange(func() { edit.argumentsEdited = true })
-						save := portrait.SecondaryButton(c, "Save arguments", "Save arguments")
-						save.Disabled(!edit.argumentsEdited)
+						save := portrait.ButtonWith(c, "Save arguments", "Save arguments", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: !edit.argumentsEdited})
 						if save.Clicked() {
 							args, err := parseArguments(edit.arguments)
 							if err != nil {
@@ -365,8 +351,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery, id string,
 }
 
 func (p *panel) drawSaveCommand(c *ui.Context, id string, edit *backendEdit) {
-	save := portrait.SecondaryButton(c, "Save command", "Save command")
-	save.Disabled(!edit.commandEdited || strings.TrimSpace(edit.command) == "")
+	save := portrait.ButtonWith(c, "Save command", "Save command", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: !edit.commandEdited || strings.TrimSpace(edit.command) == ""})
 	if save.Clicked() {
 		p.saveBackend(id, workspace.GenUIBackendPatch{Command: &edit.command})
 		edit.commandEdited = false

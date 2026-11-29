@@ -50,14 +50,14 @@ Mark Go Go 的原生桌面界面由 MyGo Native UI 绘制，[internal/portrait](
 - Preview、Markdown 和就地块编辑共用原文缓冲及 Undo/Redo。段落、表格、公式、Mermaid、脚注和批注在原生视图中呈现；表格列宽可在任意行的列边界拖拽调整，横向滚动留在表格区域；列宽按字形估算，汉字等全角字按一个字号宽计，长单元格在列内换行，行高随最高的单元格增长，不再裁切。测试检查编辑前后原文的字节保真。 [原文状态](internal/nativeeditor/source.go) · [特殊块](internal/nativeeditor/special.go) · [表格](internal/nativeeditor/table.go) · [编辑测试](internal/nativeeditor/)
 - 表格在 GFM 边界内直接编辑原文：表格左侧与顶部各有一条 16 点的固定手柄槽，悬停、聚焦或选中时显形，点手柄选整行或整列，Shift 点击扩展；行下缘与列右缘的 12 点热区在悬停时显出 2 点强调色指示线与 14 点 `+` 插入钉。手柄、插入钉与格内右键都开同一张 Portrait 菜单：上方/下方插行、左侧/右侧插列、左/中/右对齐、清空选中格、删除行/列。插行、插列、删行、删列、改对齐与末格 `Tab` 增行都按解析器的实际分列规则拼成一段替换文本，裁去首尾相同字节后经共享缓冲一次写入：只改分隔行对应槽位与目标行，逐行保留原有 CRLF/LF，转义 `\|` 与反引号里的 `|` 按解析器的读法处理，单步 Undo 回到操作前，源码视图与 Preview 一致。插删列时显式迁移已调列宽与本地记录，只读文档不写回（菜单中的结构编辑项禁用），输入法组字态不写回、不开结构菜单。GFM 之外不做合并单元格、单元格底色、多表头行、标题列、列宽写回原文与行列拖拽重排。 [表格结构](internal/nativeeditor/tableops.go) · [手柄与菜单](internal/nativeeditor/tablemenu.go) · [ADR 0020](docs/adr/0020-preview-vertical-rhythm-and-native-tables.md)
 - Preview 的垂直节奏由随 15–18 点阅读字号派生的 `EditorTokens` 驱动：段内折行与软/硬换行的净空隙为 0，16 点下紧凑列表项间 6 点、嵌套列表首项 5 点，段落、松散列表和表格等块外边界为 `ParagraphGap`（16 点）。标题前大后小，16 点下 H1–H6 分别为 38/14、30/10、24/10、22/6、20/5、20/4；文首标题上距为 0，相邻块取 `max(prev.after, curr.before)`，标题紧跟标题时后者的 `before` 减半。块间第一个结构空行仍是可编辑源行，行高固定压到 `ParagraphGap`（16 点），超出的标题前距以及无空行的块边界在可见行上使用显式高度的 `Above` 块，标题间距先于折叠块。代码块底部以真实 `Below` 块保留 12 点布局，令面板外的上下纸色空隙都为 16 点；分隔线高度随正文行高变化并保持居中发丝实线，引用竖线的声明与绘制宽度同为 3 点。 [编辑器变量](internal/portrait/editor.go) · [节奏实现](internal/nativeeditor/preview.go) · [ADR 0020](docs/adr/0020-preview-vertical-rhythm-and-native-tables.md)
-- GenUI 是只读的衍生视图。来源动作定位回原文，未知组件保持隔离并给出可读反馈。还没有视图时，纸页中央是一个空状态和一个强调按钮。版本 3 视图由布局与文本原语组成，网格按可用宽度减少列数，末行只剩一张卡时这张卡占满整行；并排的卡片等高；行里的标题只在词间换行，放不下时其余项换到下一行。卡片是圆角 12 的纸。视图格式和完整示例见 [GenUI 格式](docs/genui/view-format.md)。 [原生阅读器](internal/nativegenui/) · [格式校验](internal/genui/)
+- GenUI 是只读的衍生视图。来源动作定位回原文，未知组件保持隔离并给出可读反馈。还没有视图时，纸页中央是一个空状态和一个强调按钮。读取本地视图文件时，加载骨架在等待超过 300ms 后才出现，一旦出现至少保持 500ms；未到阈值时留白，不闪骨架。“Generating view…” 立即显示，不经这段延迟。版本 3 视图由布局与文本原语组成，网格按可用宽度减少列数，末行只剩一张卡时这张卡占满整行；并排的卡片等高；行里的标题只在词间换行，放不下时其余项换到下一行。卡片是圆角 12 的纸。视图格式和完整示例见 [GenUI 格式](docs/genui/view-format.md)。 [原生阅读器](internal/nativegenui/) · [延迟显示](internal/portrait/pending.go) · [格式校验](internal/genui/)
 - 版本 3 的 `Title` 按声明的字号绘制，字重 600：sm 15、md 17、lg 21、xl 25、2xl 32、3xl 40 点；卡片、网格格子、列表项等紧凑位置里声明的字号保持顺序，"2xl"、"3xl" 画成 "xl" 的 25 点。卡片开头的 "sm"、"md" 标题不缩小，不小于同卡的列表项标题（15 点）和正文（15 点）。`Text` 正文 16 点，紧凑位置 15 点；声明字号时 xs 12、sm 14、md 16（紧凑位置 15）、lg 18 点。紧跟卡片开头标题的纯文字 `Text`，按副标题字号在所在宽度里排得下一行时是副标题：13 点（声明的字号更小时不放大）、次要色，与标题相距 2 点；排不下时按正文的字号和颜色绘制。同样的文字在同样的宽度下样式相同，与窗口此前的宽度无关。`Caption` 12 点、次要色，紧跟卡片开头标题时 13 点。 [字号表](internal/nativegenui/statements.go) · [字号用例](internal/nativegenui/statements_test.go)
 - Feynman 研究面板聚焦 `Chat / Files / alphaXiv` 三栏。History、Actions、Model / Thinking 使用 Portrait 弹层、SearchField 与 ListRow；问题卡、工具输出、文件列表和 alphaXiv 分组共用 Card、Disclosure、Alert 与 OutputBlock。低频配置统一进入 Settings Center 的 Models & Providers、Search & Papers、MCP Servers、Packages 与 Diagnostics；研究齿轮、模型选择器底部和 alphaXiv Account 都是深链，不再存在独立设置标签。 [研究面板](internal/nativefeynman/extension.go) · [设置](internal/nativefeynman/settings.go) · [设置中心](internal/nativeui/settings.go)
 - Review 差异视图按段显示行号、增删符号和增删底色，行号与符号对辅助技术隐藏，每行的内容节点自述其变更与行号（Added / Removed / Unchanged）；每段可接受、拒绝或清除选择。 [差异视图](internal/nativereview/diff.go)
 
 ## 状态与可访问性
 
-状态同时使用可读文字或控件名称表达。侧栏的标签报告未保存、冲突、删除、只读和生成状态，窄位置用 6 点的色调圆点加提示，完整状态在无障碍说明里；纸页顶行用文字写出 Edited、Conflict、Read only 和 Generating。打开的原文是标签列表里的标签，方向键、Home 和 End 在其间移动；命令栏的结果是列表框里的选项；工作区色点是标签。可操作的标签、菜单、来源和输入控件提供原生角色与辅助说明。 [标签状态](internal/nativeui/tabs.go) · [可访问控件](internal/nativeui/)
+状态同时使用可读文字或控件名称表达。侧栏的标签报告未保存、冲突、删除、只读和生成状态，窄位置用 6 点的色调圆点加提示，完整状态在无障碍说明里；纸页顶行用文字写出 Edited、Conflict、Read only 和 Generating。普通保存成功只通过 `Edited` 消失表达，不弹 Saved；`Save Anyway` 与 `Save As…` 仍提示 Saved。导出失败打开需手动关闭的 Portrait Alert，正文是完整错误；带警告的成功导出仍用提示。打开的原文是标签列表里的标签，方向键、Home 和 End 在其间移动；命令栏的结果是列表框里的选项；工作区色点是标签。可操作的标签、菜单、来源和输入控件提供原生角色与辅助说明。 [标签状态](internal/nativeui/tabs.go) · [可访问控件](internal/nativeui/)
 
 ## 界面改动如何验收
 
@@ -71,6 +71,6 @@ Mark Go Go 的原生桌面界面由 MyGo Native UI 绘制，[internal/portrait](
 
 - 没有 Arc 的悬停滑出侧栏、两篇原文并排的分屏和标签自动归档。
 - macOS 的系统侧栏材质跟随系统外观；所选外观与系统不同时布景改为不透明，桌面不再透出。
-- macOS 菜单栏、窗口 chrome 与任意路径的文件打开/保存面板仍由系统绘制；应用内菜单、关闭决策、重命名、移动确认、恢复确认和可定位到窗口的错误提示使用 Portrait，并跟随 Space 与深浅外观。
+- macOS 菜单栏、窗口 chrome 与任意路径的文件打开/保存面板仍由系统绘制；应用内菜单、关闭决策、重命名、移动确认、恢复确认、导出失败和可定位到窗口的错误提示使用 Portrait，并跟随 Space 与深浅外观。
 - Inter 的五个字重文件比原来的 IBM Plex Sans 与 Barlow 多约 1.5 MB。
 - 隐藏标题栏与系统材质只在 macOS 上启用，Windows 与 Linux 的原生窗口尚未实测。

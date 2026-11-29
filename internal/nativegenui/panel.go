@@ -47,6 +47,7 @@ type documentView struct {
 	previewSource                                                  sourcePreviewState
 	previewTargets                                                 []sourcePreviewTarget
 	previewAnchors                                                 map[string]*ui.Handle
+	loadWait                                                       portrait.Pending
 }
 type headingKey struct {
 	name       string
@@ -497,9 +498,14 @@ func (p *panel) drawView(c *ui.Context, v *documentView, d workspace.DocumentInf
 			_ = source.SelectUTF16(section.Start, section.End)
 		}
 	}
-	switch {
-	case !v.loaded:
+	if v.loadWait.Visible(c, !v.loaded) {
 		loading(c, "Loading the GenUI view", "Reading the view file for this document.")
+		return
+	}
+	if !v.loaded {
+		return
+	}
+	switch {
 	case v.snapshot.Error != "":
 		portrait.Alert(c, portrait.Tones.Danger, "GenUI view", v.snapshot.Error)
 	case v.cancel != nil && v.reader().surface == nil:

@@ -303,7 +303,15 @@ func (w *Window) requestSave(id string) {
 		w.openReadOnly(id)
 		return
 	}
-	go w.actionDialog("Could not save", func() error { return w.host.Save(w.ctx, id) }, portrait.ToastSpec{ID: "save:" + id, Tone: portrait.Tones.Success, Title: "Saved"})
+	go w.actionDialog("Could not save", func() error { return w.host.Save(w.ctx, id) }, portrait.ToastSpec{ID: "save:" + id})
+}
+
+func (w *Window) applyOnDraw(fn func()) {
+	if w.win != nil {
+		w.win.Update(fn)
+		return
+	}
+	fn()
 }
 
 // actionDialog runs an action and routes its failure to the sheet that can
@@ -311,7 +319,7 @@ func (w *Window) requestSave(id string) {
 // and anything else an in-window alert instead of a native dialog.
 func (w *Window) actionDialog(title string, run func() error, success portrait.ToastSpec) {
 	err := run()
-	w.win.Update(func() {
+	w.applyOnDraw(func() {
 		w.failure = ""
 		switch {
 		case err == nil:
@@ -434,6 +442,13 @@ func (w *Window) ShowAlert(title, body string) {
 	if w.win != nil {
 		w.win.Invalidate()
 	}
+}
+
+func (w *Window) ShowAlertAsync(title, body string) {
+	if w == nil {
+		return
+	}
+	w.applyOnDraw(func() { w.ShowAlert(title, body) })
 }
 
 // OpenFiles and OpenRecentDocument keep Open errors inside the Portrait UI.

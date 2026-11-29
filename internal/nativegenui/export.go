@@ -55,7 +55,7 @@ func (p *panel) exportPDF(v *documentView, d workspace.DocumentInfo) {
 		target, err := genUIChoosePath(p.win, path, ".pdf")
 		if err != nil || target == "" {
 			if err != nil && !errors.Is(err, mygo.ErrCanceled) {
-				p.win.NotifyAsync(portrait.ToastSpec{ID: "genui-export", Tone: portrait.Tones.Danger, Title: "Export failed: " + err.Error()})
+				p.win.ShowAlertAsync("Export failed", err.Error())
 			}
 			return
 		}
@@ -64,13 +64,13 @@ func (p *panel) exportPDF(v *documentView, d workspace.DocumentInfo) {
 		}
 		result, err := genuiexport.RenderSnapshot(root, problems, sources, notes, options)
 		if err != nil {
-			p.win.NotifyAsync(portrait.ToastSpec{ID: "genui-export", Tone: portrait.Tones.Danger, Title: "Export failed: " + err.Error()})
+			p.win.ShowAlertAsync("Export failed", err.Error())
 			return
 		}
 		result.Data, err = nativeui.PrintPDF(ctx, result.Data, pdfOpts)
 		if err != nil {
 			if !errors.Is(err, context.Canceled) {
-				p.win.NotifyAsync(portrait.ToastSpec{ID: "genui-export", Tone: portrait.Tones.Danger, Title: "Export failed: " + err.Error()})
+				p.win.ShowAlertAsync("Export failed", err.Error())
 			}
 			return
 		}
@@ -105,7 +105,7 @@ func (p *panel) exportHTML(v *documentView, d workspace.DocumentInfo) {
 		target, err := genUIChoosePath(p.win, path, ".html")
 		if err != nil || target == "" {
 			if err != nil && !errors.Is(err, mygo.ErrCanceled) {
-				p.win.NotifyAsync(portrait.ToastSpec{ID: "genui-export", Tone: portrait.Tones.Danger, Title: "Export failed: " + err.Error()})
+				p.win.ShowAlertAsync("Export failed", err.Error())
 			}
 			return
 		}
@@ -114,7 +114,7 @@ func (p *panel) exportHTML(v *documentView, d workspace.DocumentInfo) {
 		}
 		result, err := genuiexport.RenderSnapshot(root, problems, sources, notes, options)
 		if err != nil {
-			p.win.NotifyAsync(portrait.ToastSpec{ID: "genui-export", Tone: portrait.Tones.Danger, Title: "Export failed: " + err.Error()})
+			p.win.ShowAlertAsync("Export failed", err.Error())
 			return
 		}
 		if ctx.Err() != nil {

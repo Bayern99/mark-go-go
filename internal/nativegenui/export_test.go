@@ -3,6 +3,8 @@ package nativegenui
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os"
 	"regexp"
 	"runtime"
 	"strings"
@@ -270,6 +272,60 @@ func TestV3PDFExportUsesSnapshotAndPDFOptions(t *testing.T) {
 	result := waitGenUISave(t, saved)
 	if string(result.Data) != "%PDF-genui" {
 		t.Fatalf("saved PDF result = %q", result.Data)
+	}
+}
+
+func TestGenUIExportFailureShowsAlertWithFullError(t *testing.T) {
+	src, err := os.ReadFile("export.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(src), `"Export failed: "`) {
+		t.Fatal("GenUI export still puts the error in a toast title")
+	}
+	detail := strings.Repeat("could not write the chosen export path ", 10)
+	if len(detail) < 300 {
+		t.Fatalf("fixture is %d bytes, want ≥300", len(detail))
+	}
+	surface := exportStatementView(t, `root = Text("Guide")`)
+	view := &documentView{}
+	view.reading.Load(surface)
+	previousChoose := genUIChoosePath
+	t.Cleanup(func() { genUIChoosePath = previousChoose })
+	genUIChoosePath = func(*nativeui.Window, string, string) (string, error) {
+		return "", errors.New(detail)
+	}
+	run := []struct {
+		name string
+		call func(*panel)
+		skip bool
+	}{
+		{name: "html", call: func(p *panel) { p.exportHTML(view, workspace.DocumentInfo{Path: "guide.md"}) }},
+		{name: "pdf", call: func(p *panel) { p.exportPDF(view, workspace.DocumentInfo{Path: "guide.md"}) }, skip: runtime.GOOS != "darwin"},
+	}
+	for _, tc := range run {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.skip {
+				t.Skip("built-in PDF export is registered only on macOS")
+			}
+			win := &nativeui.Window{}
+			tc.call(&panel{win: win})
+			deadline := time.Now().Add(2 * time.Second)
+			for time.Now().Before(deadline) && !win.DialogOpen() {
+				time.Sleep(time.Millisecond)
+			}
+			if !win.DialogOpen() {
+				t.Fatal("export did not open an alert")
+			}
+			app := ui.NewTester(win.DrawDialog, 640, 520)
+			app.Frame()
+			if !app.HasText("Export failed") || !app.HasText(detail) {
+				t.Fatalf("alert truncated the error: %v", app.Texts())
+			}
+			if app.HasText("Export failed: " + detail) {
+				t.Fatal("export failure still used a toast title")
+			}
+		})
 	}
 }
 

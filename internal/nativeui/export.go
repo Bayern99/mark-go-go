@@ -561,21 +561,21 @@ func (w *Window) saveExport(defaultPath string, result export.Result, ext string
 }
 
 func (w *Window) exportDone(result export.Result, target string, err error) {
+	if err != nil && !errors.Is(err, mygo.ErrCanceled) {
+		w.ShowAlertAsync("Export failed", err.Error())
+		return
+	}
 	w.notifyLater(func() (portrait.ToastSpec, bool) {
-		switch {
-		case err == nil && target != "":
-			toast := portrait.ToastSpec{ID: "export", Tone: portrait.Tones.Success, Title: "Exported " + filepath.Base(target)}
-			if len(result.Warnings) > 0 {
-				toast.Tone = portrait.Tones.Warning
-				toast.Title = fmt.Sprintf("Exported %s with %d warnings", filepath.Base(target), len(result.Warnings))
-				toast.Action = "Details"
-				toast.OnAction = func() { w.ShowAlert("Export warnings", formatExportWarnings(result.Warnings)) }
-			}
-			return toast, true
-		case errors.Is(err, mygo.ErrCanceled), err == nil:
+		if err != nil || target == "" {
 			return portrait.ToastSpec{}, false
-		default:
-			return portrait.ToastSpec{ID: "export", Tone: portrait.Tones.Danger, Title: "Export failed: " + err.Error()}, true
 		}
+		toast := portrait.ToastSpec{ID: "export", Tone: portrait.Tones.Success, Title: "Exported " + filepath.Base(target)}
+		if len(result.Warnings) > 0 {
+			toast.Tone = portrait.Tones.Warning
+			toast.Title = fmt.Sprintf("Exported %s with %d warnings", filepath.Base(target), len(result.Warnings))
+			toast.Action = "Details"
+			toast.OnAction = func() { w.ShowAlert("Export warnings", formatExportWarnings(result.Warnings)) }
+		}
+		return toast, true
 	})
 }

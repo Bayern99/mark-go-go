@@ -291,7 +291,9 @@ func (p *panel) composer(c *ui.Context) {
 				for i, item := range s.queue.FollowUp {
 					p.queueItem(c, "follow-up", i, item)
 				}
-				if smallButton(c, "Clear queue", "Clear queued research messages").AlignSelf(ui.Start).Clicked() {
+				if portrait.ButtonWith(c.Key("research-small-Clear queue"), "Clear queue", "Clear queued research messages", portrait.ButtonSpec{
+					Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, DangerText: true,
+				}).AlignSelf(ui.Start).Clicked() {
 					p.runUpdate(func() (func(), error) {
 						_, err := p.host.ClearQueue(p.window.Context(), s.root)
 						return func() { s.queue = feynman.ResearchQueueState{} }, err
@@ -778,9 +780,9 @@ func (p *panel) question(c *ui.Context, question feynman.ResearchUpdate) {
 					p.answerQuestion("", true)
 				}
 				for i, option := range options {
-					look := portrait.Raised
+					look := portrait.ActionSecondary
 					if i == len(options)-1 {
-						look = portrait.Accent
+						look = portrait.ActionPrimary
 					}
 					if portrait.ButtonWith(c, option.Name, "Answer "+option.Name, portrait.ButtonSpec{Look: look, Size: portrait.Sizes.Regular}).Disabled(p.questionPending).Clicked() {
 						p.answerQuestion(option.ID, false)

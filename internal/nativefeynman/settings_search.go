@@ -27,7 +27,7 @@ func (p *panel) alphaSettings(c *ui.Context) {
 			resultText(c, s.alphaStatus.Command, s.alphaStatus.RawOutput, s.alphaStatus.Error)
 		}
 		ui.Row(c).Wrap().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-			if portrait.ButtonWith(c, "Sign in to alphaXiv in Terminal", "Sign in to alphaXiv using Terminal", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: s.cliBusy}).Clicked() {
+			if portrait.ButtonWith(c, "Sign in to alphaXiv in Terminal", "Sign in to alphaXiv using Terminal", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).Clicked() {
 				p.launchWizard("alpha_login", "")
 			}
 			if s.alphaStatus != nil && s.alphaStatus.LoggedIn && portrait.ButtonWith(c, "Log out", "Log out from alphaXiv", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Size: portrait.Sizes.Regular, Disabled: s.cliBusy}).Clicked() {
@@ -97,7 +97,7 @@ func (p *panel) searchSettings(c *ui.Context) {
 			})
 		})
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-			if portrait.ButtonWith(c, "Reset to Auto", "Reset search routing to automatic", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Disabled: s.cliBusy}).Clicked() {
+			if portrait.ButtonWith(c, "Reset to Auto", "Reset search routing to automatic", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true, Size: portrait.Sizes.Regular, Disabled: s.cliBusy}).Clicked() {
 				p.resetSearchSettings()
 			}
 			if portrait.ButtonWith(c, "Save", "Set the selected web search provider and API key", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Regular, Disabled: s.cliBusy || strings.TrimSpace(p.searchProvider) == ""}).Clicked() {

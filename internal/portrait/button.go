@@ -9,17 +9,17 @@ import (
 var dangerRest, dangerHover, dangerPress Surface
 
 func dangerSurfaces() {
-	dangerRest = Surface{Tones.Danger.Solid, Tones.Danger.Solid, Shadows{
+	dangerRest = Surface{From: Tones.Danger.Solid, To: Tones.Danger.Solid, Shadows: Shadows{
 		in(0, 1, 0, 0, white(0.16)),
 		in(0, -1, 0, 0, black(0.12)),
 		out(0, 1, 2, 0, colorWithAlpha(Tones.Danger.Solid, 0.24)),
 	}}
-	dangerHover = Surface{Tones.Danger.Solid.Mix(Colors.OnAccent, 0.08), Tones.Danger.Solid.Mix(Colors.OnAccent, 0.08), Shadows{
+	dangerHover = Surface{From: Tones.Danger.Solid.Mix(Colors.OnAccent, 0.08), To: Tones.Danger.Solid.Mix(Colors.OnAccent, 0.08), Shadows: Shadows{
 		in(0, 1, 0, 0, white(0.2)),
 		in(0, -1, 0, 0, black(0.14)),
 		out(0, 2, 4, 0, colorWithAlpha(Tones.Danger.Solid, 0.3)),
 	}}
-	dangerPress = Surface{Tones.Danger.Solid.Mix(black(1), 0.08), Tones.Danger.Solid.Mix(black(1), 0.08), Shadows{
+	dangerPress = Surface{From: Tones.Danger.Solid.Mix(black(1), 0.08), To: Tones.Danger.Solid.Mix(black(1), 0.08), Shadows: Shadows{
 		in(0, 1, 2, 0, black(0.2)),
 		out(0, 0.5, 1, 0, colorWithAlpha(Tones.Danger.Solid, 0.2)),
 	}}

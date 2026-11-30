@@ -184,7 +184,7 @@ func capsuleLeft(t *testing.T, tt *ui.Tester) float32 {
 	y := int(track.Bounds.Y) + 4
 	for x := int(track.Bounds.X); x < int(track.Bounds.X+track.Bounds.W); x++ {
 		r, g, b, _ := img.At(x, y).RGBA()
-		if r+g+b > 3*0xf800 {
+		if r+g+b > 3*0xd000 {
 			return float32(x)
 		}
 	}

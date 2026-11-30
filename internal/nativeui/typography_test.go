@@ -86,8 +86,9 @@ func TestSelectedFileRowIsHeavier(t *testing.T) {
 	})
 	paper := portrait.Colors.Paper
 	rowEnd := int(portrait.Sizes.Regular * 2)
-	_, _, plain := inkArea(img, image.Rect(30*2, 0, 400*2, rowEnd), paper)
-	_, _, selected := inkArea(img, image.Rect(30*2, rowEnd, 400*2, 2*rowEnd), paper)
+	const textInset = 6 * 2
+	_, _, plain := inkArea(img, image.Rect(30*2, textInset, 400*2, rowEnd-textInset), paper)
+	_, _, selected := inkArea(img, image.Rect(30*2, rowEnd+textInset, 400*2, 2*rowEnd-textInset), paper)
 	if selected <= plain {
 		t.Fatalf("the selected row's title has %d ink pixels, no more than the %d of an inactive row", selected, plain)
 	}

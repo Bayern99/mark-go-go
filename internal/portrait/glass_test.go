@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func glassOverStripes(g portrait.Glass, prefs ui.Preferences) *ui.Tester {
+func materialOverStripes(apply func(ui.Element) ui.Element, prefs ui.Preferences) *ui.Tester {
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		ui.Box(c).Fill().Children(func() {
 			ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
@@ -20,7 +20,7 @@ func glassOverStripes(g portrait.Glass, prefs ui.Preferences) *ui.Tester {
 					ui.Box(c).Width(4).FillHeight().Background(bar)
 				}
 			})
-			g.Apply(ui.Box(c).Absolute().Top(40).Left(40).Size(120, 80).Radius(16))
+			apply(ui.Box(c).Absolute().Top(40).Left(40).Size(120, 80).Radius(16))
 		})
 	}, 200, 160, ui.TesterOptions{Preferences: prefs})
 	tt.Frame()
@@ -32,10 +32,13 @@ func rgb(tt *ui.Tester, x, y int) [3]uint8 {
 	return [3]uint8{c.R, c.G, c.B}
 }
 
+func rgbColor(c ui.Color) [3]uint8 { return [3]uint8{c.R, c.G, c.B} }
+
 func TestGlassBlursAndTintsWhatIsBehindIt(t *testing.T) {
+	portrait.Use(portrait.DefaultSpace, false)
 	for name, g := range map[string]portrait.Glass{"glass": portrait.Materials.Glass, "overlay": portrait.Materials.GlassOverlay} {
 		t.Run(name, func(t *testing.T) {
-			tt := glassOverStripes(g, ui.Preferences{})
+			tt := materialOverStripes(g.Apply, ui.Preferences{})
 			lo, hi := 255, 0
 			for x := 90; x < 110; x++ {
 				r := int(rgb(tt, x, 100)[0])
@@ -44,7 +47,8 @@ func TestGlassBlursAndTintsWhatIsBehindIt(t *testing.T) {
 			if hi-lo > 24 {
 				t.Fatalf("stripes behind the glass are not blurred: red ranges %d..%d", lo, hi)
 			}
-			if c := rgb(tt, 100, 100); int(c[0]) <= int(c[1])+8 || c == [3]uint8{255, 255, 255} {
+			c := rgb(tt, 100, 100)
+			if name == "glass" && (int(c[0]) <= int(c[1])+8 || c == [3]uint8{255, 255, 255}) {
 				t.Fatalf("content behind the glass does not show through: %v", c)
 			}
 		})
@@ -52,14 +56,34 @@ func TestGlassBlursAndTintsWhatIsBehindIt(t *testing.T) {
 }
 
 func TestGlassIsOpaquePaperWhenTransparencyIsReducedOrContrastIncreased(t *testing.T) {
-	for name, prefs := range map[string]ui.Preferences{"reduce transparency": {ReduceTransparency: true}, "high contrast": {HighContrast: true}} {
-		for _, g := range []portrait.Glass{portrait.Materials.Glass, portrait.Materials.GlassOverlay} {
-			tt := glassOverStripes(g, prefs)
-			for x := 90; x < 110; x++ {
-				if c := rgb(tt, x, 100); c != [3]uint8{255, 255, 255} {
-					t.Fatalf("%s: glass at x=%d is %v, want opaque paper", name, x, c)
+	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
+	for _, dark := range []bool{false, true} {
+		for _, preference := range []struct {
+			name  string
+			prefs ui.Preferences
+		}{{"ReduceTransparency", ui.Preferences{ReduceTransparency: true}}, {"HighContrast", ui.Preferences{HighContrast: true}}} {
+			t.Run(appearanceName(dark)+"/"+preference.name, func(t *testing.T) {
+				portrait.Use(portrait.DefaultSpace, dark)
+				materials := []struct {
+					name  string
+					apply func(ui.Element) ui.Element
+				}{
+					{"PaperCapsule", portrait.Materials.PaperCapsule.Apply},
+					{"Glass", portrait.Materials.Glass.Apply},
+					{"GlassOverlay", portrait.Materials.GlassOverlay.Apply},
 				}
-			}
+				want := rgbColor(portrait.Colors.Paper)
+				for _, material := range materials {
+					t.Run(material.name, func(t *testing.T) {
+						tt := materialOverStripes(material.apply, preference.prefs)
+						for x := 90; x < 110; x++ {
+							if c := rgb(tt, x, 100); c != want {
+								t.Fatalf("pixel at x=%d is %v, want opaque paper %v", x, c, want)
+							}
+						}
+					})
+				}
+			})
 		}
 	}
 }

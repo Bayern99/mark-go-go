@@ -9,6 +9,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-30
+
+0.7.0 是 0.6.0 之后的首个正式版，包含下方 [0.6.5-rc.1] 的全部内容；0.6.5 不再单独发布正式版。 0.7.0 is the first stable release after 0.6.0 and includes everything in 0.6.5-rc.1 below; 0.6.5 will not ship as a stable release.
+
+### 五行十六境 · Wu Xing 16 Spaces
+
+- **五行十六境与门槛摄影图版（#221–#228，[ADR 0021](docs/adr/0021-wuxing-16-spaces-and-threshold-plates.md)）**：Space 由 8 个扩为 16 个，按五行 5 列矩阵排序，32 套浅深配色取自清洗后的五行 742 色表并全部通过 WCAG AA 契约；旧 8 槽的工作区按冻结映射自动迁移。Settings / Appearance 改为一屏看全的 5 列语义画廊；欢迎页最近工作区的色标按手选 Space 显示，并支持中文、拼音与阴阳极性搜索。无文档时的欢迎舞台改为「天头 + 图版 + 签条」，配 64 个离线 JPEG 摄影图版（`internal/plates` 懒加载缓存），布景与图版切换统一交叉淡入（`Motion.Scenery`），过渡中保持对比度。 Spaces grow from 8 to 16 in a five-column Wu Xing matrix with 32 WCAG AA light and dark palettes; old workspaces migrate automatically. Appearance shows all 16 at once, recent workspaces search by Chinese, pinyin, or polarity, and the empty welcome stage carries offline photographic plates with a shared scenery crossfade.
+- **外观入口收拢（#234）**：侧栏底栏与欢迎页不再放 Space 与昼夜控件，外观只在 `Settings / Appearance` 与命令栏里切换。 Space and day/night controls leave the sidebar and welcome page; appearance is changed in Settings or the Command Bar.
+
+### 界面与材质 · Interface and materials
+
+- **Settings 改为整页（#230、#244）**：Settings 不再是模态弹窗，而是替换主窗口内容：导航坐在布景上，右侧复用文档纸页，每组一张卡片，去掉大块灰底。 Settings replaces the window content instead of opening a modal sheet: navigation on the scenery, one card per group on the document paper.
+- **Settings 结构收敛（#231、#232、#233、#262）**：Feynman 与 GenUI 归入 `Settings / Plugins`，Feynman 详情页带六个二级分区，GenUI 后端改用一个 Select；AI Integration 收敛为 External Agents 的四项任务加 Advanced；只复述标题的行说明全部删除，原文保留为隐藏搜索词。 Feynman and GenUI move under Plugins, AI Integration becomes External Agents with four tasks, and descriptions that only restated a row title are gone while staying searchable.
+- **半拟物材质角色（#242、#243）**：全应用只用一种卡片、一对主次按钮和两种选中胶囊；移除 `DangerOutline` 与灰底分组。欢迎页 Open Folder / New Document 改用主次按钮（#236）。 One card, one primary/secondary button pair, and two selection capsules across the app; the welcome actions use the primary and secondary buttons.
+- **浅色磨砂与深色 Liquid Glass 成为默认外观（#259）**：浅色布景整体压深 6%，选中胶囊为磨砂白底加细描边与顶内高光；深色胶囊与浮层使用 MyGo 原生 Liquid Glass。减少透明度与高对比度下改为不透明回退，16 个深色 Space 在四种底色上全部通过对比度测试。 Light mode uses a frosted white selection capsule on slightly deeper scenery and dark mode uses MyGo's native Liquid Glass, with opaque fallbacks for Reduce Transparency and High Contrast.
+- **多彩图标（#246）**：Settings 一级导航改用 20 pt 方形色块图标（`TileGlyph`），其余 30 个图标换成按调用方颜色着色的 Phosphor Duotone 双层矢量，未选中时不再漏出强调色。 Settings navigation gets square tile icons and 30 icons become caller-tinted Phosphor Duotone vectors.
+- **侧栏单一选中胶囊（#261）**：同一文档只在 Open Documents 显示选中胶囊，Files 与筛选结果改为浅色回显（`Materials.Echo`）；只有在 Open Documents 内直接点击才滑动胶囊；在 Files 区域悬停或用键盘操作时冻结上方列表高度，点选文件不再把 Files 往下推。 The sidebar shows one selection capsule per document, echoes it quietly in Files, and no longer pushes Files down when a file opens.
+- **间距与纵向节奏（#260）**：命令栏只显示整行，底部不再半切；弹出菜单行高 32、最小宽 220；Settings 顶部留白加大到 34。 The Command Bar fits whole rows, popup menus are roomier, and Settings has more top padding.
+
+### 动效与反馈 · Motion and feedback
+
+- **键盘触发的浮层首帧到位（#237）**：命令栏任何来源都不播开合动画；对话框与块编辑草稿由键盘打开时直接到位，指针打开时保留过渡。 Overlays opened from the keyboard appear in their final state; the Command Bar never animates open or closed.
+- **保存、导出与加载反馈（#238）**：普通保存不再弹 Saved；导出失败改为 Alert；GenUI 本地加载在 300 ms 后才显示进度、至少保留 500 ms。 Plain saves are silent, export failures raise an Alert, and GenUI local loading shows progress only after 300 ms and keeps it for at least 500 ms.
+- **Motion token 收口（#239）**：Hover 进入 Motion token，去掉手写曲线；GenUI 生成完成只保留光晕。 Hover timing joins the Motion tokens and GenUI completion keeps only the glow.
+- **Feynman 拒绝原因（#257）**：Feynman 拒绝新请求时说明正在运行的是回复、会话更新还是切换会话。 Feynman says what is still running when it refuses a request.
+
+### 工程与可靠性 · Engineering and reliability
+
+- **显式状态机（#257）**：退出流程、Feynman 研究活动、GenUI 生成、欢迎图版加载、布景淡入、ACP 模型确认等改为带类型的阶段与转换方法，每个状态机都有转换表测试。 Implicit flag combinations become typed state machines with transition tests.
+- **代码注释清理（#258，[ADR 0022](docs/adr/0022-automation-and-platform-adapters.md)）**：决策类注释移入对应 ADR 的「代码层决定」一节，其余删除；`TestCommentRatchet` 阻止新增注释。 Decision comments move into the owning ADRs, the rest are deleted, and a ratchet test keeps them out.
+- **CI 提速（#249）**：对比度测试独立分片，nativeui 竞态测试二进制只编译一次。 CI runs contrast tests on their own shards and compiles the nativeui race binary once.
+- 修复设置页与反馈测试的竞态和超时，无原生窗口时窗口 Alert 改走绘制线程（#238）。 Settings and feedback test races are fixed, and window alerts queue onto the draw path when no native window exists.
+
 ## [0.6.5-rc.1] - 2026-11-27
 
 ### 界面与编辑 · Interface and editing

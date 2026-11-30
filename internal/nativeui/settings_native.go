@@ -645,7 +645,10 @@ func shortcutRowKeys(c *ui.Context, chords []shortcutChord) {
 		return
 	}
 	ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-		for _, chord := range chords {
+		for i, chord := range chords {
+			if i > 0 {
+				portrait.Type.Meta.Apply(ui.Text(c, "/")).TextColor(portrait.Colors.Ink3).AccessHidden(true)
+			}
 			shortcutKbd(c, chord.mods, chord.keys...)
 		}
 	})

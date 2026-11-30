@@ -35,6 +35,27 @@ func TestWorkspaceMenuClosesTheCurrentlySelectedWorkspace(t *testing.T) {
 	}
 }
 
+func TestWorkspaceMenuUsesPopupMenuMetrics(t *testing.T) {
+	model := libraryModel()
+	var shell nativeui.Shell
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+	}, 1280, 820)
+	if err := app.Click("Switch workspace"); err != nil {
+		t.Fatal(err)
+	}
+	item, ok := app.Access("Open Folder…")
+	if !ok {
+		t.Fatalf("workspace menu did not open Open Folder…: %v", app.Texts())
+	}
+	if item.Bounds.H != portrait.Form.MenuRow {
+		t.Fatalf("Open Folder… row height %v, want MenuRow %v", item.Bounds.H, portrait.Form.MenuRow)
+	}
+	if item.Bounds.W+2*portrait.Form.MenuPad < portrait.Form.PopupMenuMin {
+		t.Fatalf("workspace menu item width %v plus pad is under PopupMenuMin %v", item.Bounds.W, portrait.Form.PopupMenuMin)
+	}
+}
+
 func TestWorkspaceMenuKeepsSwitchTargetWhenEarlierRootDisappears(t *testing.T) {
 	projects := workspace.WorkspaceSummary{ID: "projects", Root: "/Projects", Name: "Projects", Kind: "folder"}
 	firstNotes := workspace.WorkspaceSummary{ID: "first-notes", Root: "/a/Notes", Name: "Notes", Kind: "folder"}

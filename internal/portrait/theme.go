@@ -23,7 +23,7 @@ type ShellTokens struct {
 	PageInset, PageRadius, PageBar            float32
 	Strip, Row, SidebarWidth, DrawerEdge      float32
 	CommandWidth, CommandTop, CommandRow      float32
-	Documents, Results, Swatch                float32
+	Documents, ResultRows, Swatch             float32
 	CommandInput                              float32
 	ResearchWidth, ResearchMin, ResearchMax   float32
 	SidebarMin, SidebarMax, PageMin           float32
@@ -54,7 +54,7 @@ var Shell = ShellTokens{
 	CommandTop:    96,
 	CommandRow:    36,
 	Documents:     8 * Sizes.Large,
-	Results:       10 * 36,
+	ResultRows:    9,
 	Swatch:        16,
 	CommandInput:  52,
 	ResearchWidth: 376, ResearchMin: 310, ResearchMax: 800,
@@ -69,6 +69,55 @@ var Shell = ShellTokens{
 	WelcomeChrome:          72, WelcomeChromeButton: 40, WelcomeRecentRow: 22,
 	WelcomeGutterRatio: 0.065, WelcomeSubtitleWidth: 0.4,
 	WelcomeKickerGap: 12, WelcomeSubtitleGap: 14, WelcomeActionsGap: 30, WelcomeActionLinkGap: 28, WelcomeFootnoteBottom: 40, WelcomeClusterLift: 24,
+}
+
+const (
+	commandResultsPad    float32 = 6
+	commandResultsBorder float32 = 1
+	commandResultsChrome         = commandResultsBorder + commandResultsPad
+	commandResultsStride float32 = 37
+)
+
+func (s ShellTokens) CommandDialogTop(height float32) float32 {
+	return min(s.CommandTop, height/8)
+}
+
+func (s ShellTokens) CommandResultsVisibleRows(top, height float32) int {
+	avail := height - top - s.CommandInput - s.Strip
+	inner := avail - commandResultsChrome
+	if inner < 0 {
+		inner = 0
+	}
+	n := int(inner / commandResultsStride)
+	if n < 1 {
+		n = 1
+	}
+	if maxRows := int(s.ResultRows); n > maxRows {
+		n = maxRows
+	}
+	return n
+}
+
+func (s ShellTokens) CommandResultsMaxHeight(top, height float32) float32 {
+	return commandResultsChrome + commandResultsStride*float32(s.CommandResultsVisibleRows(top, height))
+}
+
+func (s ShellTokens) CommandResultsScrollY(currentY float32, index int, top, height float32) float32 {
+	visible := s.CommandResultsVisibleRows(top, height)
+	rowTop := commandResultsPad + float32(index)*commandResultsStride
+	rowBottom := rowTop + s.CommandRow
+	viewportInner := commandResultsPad + float32(visible)*commandResultsStride
+	if rowTop-currentY < commandResultsPad {
+		return float32(index) * commandResultsStride
+	}
+	if rowBottom-currentY > viewportInner {
+		return float32(index-visible+1) * commandResultsStride
+	}
+	return currentY
+}
+
+func (s ShellTokens) CommandResultsEndScrollY(count int, top, height float32) float32 {
+	return float32(max(0, count-s.CommandResultsVisibleRows(top, height))) * commandResultsStride
 }
 
 var Clear = white(0)

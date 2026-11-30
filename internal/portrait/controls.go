@@ -31,9 +31,9 @@ func controlLooks(dark bool) {
 	looks = [ActionSecondary + 1]feedback{
 		Raised: {Materials.Raised, Materials.RaisedHover, Materials.RaisedPress, Colors.Ink, Colors.Ink, 0.98},
 		Accent: {Materials.AccentRaised, Materials.AccentRaisedHover, Materials.AccentRaisedPress, Colors.OnAccent, Colors.OnAccent, 0.985},
-		Quiet:  {Surface{ui.Transparent, ui.Transparent, nil}, Materials.Row, Materials.RaisedPress, Colors.Ink2, Colors.Ink, 0.97},
+		Quiet:  {flat(ui.Transparent), Materials.Row, Materials.RaisedPress, Colors.Ink2, Colors.Ink, 0.97},
 		Danger: {dangerRest, dangerHover, dangerPress, Tones.Danger.OnSolid, Tones.Danger.OnSolid, 0.985},
-		Link:   {Surface{ui.Transparent, ui.Transparent, nil}, Surface{ui.Transparent, ui.Transparent, nil}, Surface{Colors.AccentSoft, Colors.AccentSoft, nil}, Colors.Accent, Colors.Accent, 0.98},
+		Link:   {flat(ui.Transparent), flat(ui.Transparent), flat(Colors.AccentSoft), Colors.Accent, Colors.Accent, 0.98},
 	}
 	looks[ActionPrimary] = actionRelief(looks[Accent], true, dark)
 	looks[ActionSecondary] = actionRelief(looks[Raised], false, dark)
@@ -72,7 +72,7 @@ func RowHover(row ui.Element, on bool) {
 	h := row.AnimateTo(hoverKey{}, flag(on), ui.Animation{Duration: Motion.Hover, Ease: ease})
 	p := row.AnimateTo(pressKey{}, flag(row.Pressed()), ui.Animation{Duration: Motion.Press, Ease: ease})
 	if h > 0 || p > 0 {
-		Surface{ui.Transparent, ui.Transparent, nil}.Mix(Materials.Row, h).Mix(Materials.RaisedPress, p).Apply(row)
+		flat(ui.Transparent).Mix(Materials.Row, h).Mix(Materials.RaisedPress, p).Apply(row)
 	}
 }
 
@@ -157,7 +157,7 @@ func capsule(c *ui.Context, _ ui.Element, selected bool, group string, radius fl
 func InputFrame(c *ui.Context) ui.Element {
 	f := ui.Row(c).Height(Form.Field).Padding(0, Form.PopoverPad, 0, Form.PadX).Gap(Form.Gap).Radius(Radii.M).AlignItems(ui.Center)
 	if f.FocusWithin() {
-		Surface{Colors.Paper, Colors.Paper, Rings.Field}.Apply(f)
+		Surface{From: Colors.Paper, To: Colors.Paper, Shadows: Rings.Field}.Apply(f)
 	} else {
 		Materials.Sunken.Apply(f)
 	}

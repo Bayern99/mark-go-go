@@ -191,60 +191,49 @@ func TestDarkColorsMatchTheirLockedValues(t *testing.T) {
 }
 
 func TestMaterialsMatchTheirLockedValues(t *testing.T) {
+	portrait.Use(portrait.DefaultSpace, false)
 	black := func(a float32) ui.Color { return ui.RGBA(0, 0, 0, a) }
 	white := func(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
 	accent := ui.Hex("#2E5D8C")
 	glow := func(a float32) ui.Color { return accent.Alpha(a) }
 	edge := func(a float32) ui.Color { return accent.Mix(ui.RGB(0, 0, 0), 0.35).Alpha(a) }
-	in := func(x, y, blur, spread float32, c ui.Color) portrait.Shadow {
-		return portrait.Shadow{Inset: true, X: x, Y: y, Blur: blur, Spread: spread, Color: c}
-	}
-	out := func(x, y, blur, spread float32, c ui.Color) portrait.Shadow {
-		return portrait.Shadow{X: x, Y: y, Blur: blur, Spread: spread, Color: c}
-	}
-	paper := ui.Hex("#ffffff")
+	paper, ink := ui.Hex("#ffffff"), ui.Hex("#1D1B1C")
 	m := portrait.Materials
 	for _, tc := range []struct {
-		name    string
-		got     portrait.Surface
-		fill    ui.Color
-		shadows []portrait.Shadow
+		name     string
+		got      portrait.Surface
+		from, to ui.Color
+		shadows  []portrait.Shadow
 	}{
-		{"raised", m.Raised, paper, []portrait.Shadow{
-			in(0, 0, 0, 0.5, black(0.12)), out(0, 1, 2, 0, black(0.05)), out(0, 2, 6, -2, black(0.04))}},
-		{"raised-hover", m.RaisedHover, paper, []portrait.Shadow{
-			in(0, 0, 0, 0.5, black(0.16)), out(0, 1, 3, 0, black(0.07)), out(0, 4, 10, -3, black(0.07))}},
-		{"raised-press", m.RaisedPress, paper.Mix(ui.Hex("#1D1B1C"), 0.07), []portrait.Shadow{
-			in(0, 0, 0, 0.5, black(0.18)), out(0, 0.5, 1, 0, black(0.03)), out(0, 0, 0, 0, ui.Transparent)}},
-		{"accent-raised", m.AccentRaised, accent, []portrait.Shadow{
-			in(0, 1, 0, 0, white(0.18)), in(0, 0, 0, 0.5, edge(0.5)), out(0, 1, 2, 0, glow(0.25)), out(0, 4, 12, -4, glow(0.35))}},
-		{"accent-raised-hover", m.AccentRaisedHover, accent.Mix(paper, 0.08), []portrait.Shadow{
-			in(0, 1, 0, 0, white(0.22)), in(0, 0, 0, 0.5, edge(0.5)), out(0, 2, 4, 0, glow(0.28)), out(0, 6, 16, -4, glow(0.42))}},
-		{"accent-raised-press", m.AccentRaisedPress, accent.Mix(ui.RGB(0, 0, 0), 0.1), []portrait.Shadow{
-			in(0, 1, 2, 0, black(0.22)), in(0, 0, 0, 0.5, edge(0.55)), out(0, 0.5, 1, 0, glow(0.2)), out(0, 0, 0, 0, ui.Transparent)}},
-		{"row", m.Row, black(0.055), nil},
-		{"sunken", m.Sunken, black(0.05), []portrait.Shadow{in(0, 0, 0, 0.5, black(0.05))}},
-		{"track", m.Track, black(0.055), nil},
-		{"sheet", m.Sheet, paper, []portrait.Shadow{
-			in(0, 0, 0, 0.5, black(0.08)), out(0, 1, 2, 0, black(0.04))}},
-		{"pop", m.Pop, paper, []portrait.Shadow{
-			in(0, 0, 0, 0.5, black(0.10)), out(0, 4, 14, 0, black(0.08)), out(0, 18, 44, -10, black(0.16))}},
-		{"page", m.Page, paper, []portrait.Shadow{
-			in(0, 0, 0, 0.5, black(0.10)), out(0, 1, 2, 0, black(0.05)), out(0, 6, 20, -6, black(0.10))}},
+		{"raised", m.Raised, paper, paper.Mix(ink, 0.02), []portrait.Shadow{
+			lockedIn(0, 1, 0.5, 0, white(0.90)), lockedIn(0, 0, 0, 0.5, black(0.11)), lockedOut(0, 1, 2, 0, black(0.05)), lockedOut(0, 2, 6, -2, black(0.04))}},
+		{"raised-hover", m.RaisedHover, paper, paper.Mix(ink, 0.015), []portrait.Shadow{
+			lockedIn(0, 1, 0.5, 0, white(0.95)), lockedIn(0, 0, 0, 0.5, black(0.14)), lockedOut(0, 1, 3, 0, black(0.07)), lockedOut(0, 4, 10, -3, black(0.07))}},
+		{"raised-press", m.RaisedPress, paper.Mix(ink, 0.07), paper.Mix(ink, 0.07), []portrait.Shadow{
+			lockedIn(0, 1, 0.5, 0, ui.Transparent), lockedIn(0, 0, 0, 0.5, black(0.18)), lockedOut(0, 0.5, 1, 0, black(0.03)), lockedOut(0, 0, 0, 0, ui.Transparent)}},
+		{"accent-raised", m.AccentRaised, accent, accent, []portrait.Shadow{
+			lockedIn(0, 1, 0, 0, white(0.18)), lockedIn(0, 0, 0, 0.5, edge(0.5)), lockedOut(0, 1, 2, 0, glow(0.25)), lockedOut(0, 4, 12, -4, glow(0.35))}},
+		{"accent-raised-hover", m.AccentRaisedHover, accent.Mix(paper, 0.08), accent.Mix(paper, 0.08), []portrait.Shadow{
+			lockedIn(0, 1, 0, 0, white(0.22)), lockedIn(0, 0, 0, 0.5, edge(0.5)), lockedOut(0, 2, 4, 0, glow(0.28)), lockedOut(0, 6, 16, -4, glow(0.42))}},
+		{"accent-raised-press", m.AccentRaisedPress, accent.Mix(ui.RGB(0, 0, 0), 0.1), accent.Mix(ui.RGB(0, 0, 0), 0.1), []portrait.Shadow{
+			lockedIn(0, 1, 2, 0, black(0.22)), lockedIn(0, 0, 0, 0.5, edge(0.55)), lockedOut(0, 0.5, 1, 0, glow(0.2)), lockedOut(0, 0, 0, 0, ui.Transparent)}},
+		{"card", m.Card, paper.Mix(accent, 0.018), paper.Mix(accent, 0.035), []portrait.Shadow{
+			lockedIn(0, 1, 0.5, 0, white(0.94)), lockedIn(0, 0, 0, 0.5, black(0.16)), lockedOut(0, 3, 7, -1, black(0.18))}},
+		{"paper-capsule", m.PaperCapsule, paper, paper, []portrait.Shadow{
+			lockedIn(0, 1, 0, 0, white(1)), lockedOut(0, 0, 0, 1, black(0.12)), lockedOut(0, 8, 24, 0, black(0.10))}},
+		{"glass-capsule", m.GlassCapsule, white(0.94), white(0.94), []portrait.Shadow{
+			lockedIn(0, 1, 0, 0, white(1)), lockedOut(0, 0, 0, 1, black(0.12)), lockedOut(0, 6, 18, 0, black(0.10))}},
+		{"row", m.Row, black(0.055), black(0.055), nil},
+		{"sunken", m.Sunken, black(0.05), black(0.05), []portrait.Shadow{lockedIn(0, 0, 0, 0.5, black(0.05))}},
+		{"track", m.Track, black(0.085), black(0.085), nil},
+		{"sheet", m.Sheet, paper, paper, []portrait.Shadow{
+			lockedIn(0, 0, 0, 0.5, black(0.08)), lockedOut(0, 1, 2, 0, black(0.04))}},
+		{"pop", m.Pop, paper, paper, []portrait.Shadow{
+			lockedIn(0, 0, 0, 0.5, black(0.10)), lockedOut(0, 4, 14, 0, black(0.08)), lockedOut(0, 18, 44, -10, black(0.16))}},
+		{"page", m.Page, paper, paper, []portrait.Shadow{
+			lockedIn(0, 0, 0, 0.5, black(0.10)), lockedOut(0, 1, 2, 0, black(0.05)), lockedOut(0, 6, 20, -6, black(0.10))}},
 	} {
-		g := tc.got
-		if !sameColor(g.From, tc.fill) || !sameColor(g.To, tc.fill) {
-			t.Errorf("%s fill %+v → %+v, want one flat %+v", tc.name, g.From, g.To, tc.fill)
-		}
-		if len(g.Shadows) != len(tc.shadows) {
-			t.Errorf("%s has %d shadow layers, want %d", tc.name, len(g.Shadows), len(tc.shadows))
-			continue
-		}
-		for i, s := range tc.shadows {
-			if !sameShadow(g.Shadows[i], s) {
-				t.Errorf("%s layer %d = %+v, want %+v", tc.name, i+1, g.Shadows[i], s)
-			}
-		}
+		assertLockedSurface(t, tc.name, tc.got, tc.from, tc.to, tc.shadows)
 	}
 	for name, states := range map[string][3]portrait.Surface{
 		"raised": {m.Raised, m.RaisedHover, m.RaisedPress},
@@ -256,44 +245,57 @@ func TestMaterialsMatchTheirLockedValues(t *testing.T) {
 	}
 }
 
-func TestGlassMatchesItsLockedValues(t *testing.T) {
+func TestDarkMaterialsMatchTheirLockedValues(t *testing.T) {
+	portrait.Use(portrait.DefaultSpace, true)
+	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	black := func(a float32) ui.Color { return ui.RGBA(0, 0, 0, a) }
 	white := func(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
-	in := func(x, y, blur, spread float32, c ui.Color) portrait.Shadow {
-		return portrait.Shadow{Inset: true, X: x, Y: y, Blur: blur, Spread: spread, Color: c}
-	}
-	out := func(x, y, blur, spread float32, c ui.Color) portrait.Shadow {
-		return portrait.Shadow{X: x, Y: y, Blur: blur, Spread: spread, Color: c}
-	}
+	accent := ui.Hex("#B0D8E8")
+	paper, ink := ui.Hex("#1A1A1A"), ui.Hex("#F2F3F4")
+	m := portrait.Materials
 	for _, tc := range []struct {
-		name                       string
-		got                        portrait.Glass
-		tint                       ui.Color
-		blur, saturate, brightness float32
-		rim                        []portrait.Shadow
+		name     string
+		got      portrait.Surface
+		from, to ui.Color
+		shadows  []portrait.Shadow
 	}{
-		{"glass", portrait.Materials.Glass, white(0.70), 20, 1.8, 1, []portrait.Shadow{
-			in(0, 0, 0, 0.5, white(0.55)), out(0, 0, 0, 0.5, black(0.08)), out(0, 8, 32, -8, black(0.12))}},
-		{"glass-overlay", portrait.Materials.GlassOverlay, white(0.85), 32, 1.8, 1, []portrait.Shadow{
-			in(0, 0, 0, 0.5, white(0.60)), out(0, 0, 0, 0.5, black(0.10)), out(0, 4, 12, 0, black(0.06)), out(0, 24, 60, -12, black(0.22))}},
+		{"raised", m.Raised, paper.Mix(ink, 0.085), paper.Mix(ink, 0.055), []portrait.Shadow{
+			lockedIn(0, 1, 0.5, 0, white(0.12)), lockedIn(0, 0, 0, 0.5, white(0.10)), lockedOut(0, 1, 2, 0, black(0.30)), lockedOut(0, 2, 6, -2, black(0.24))}},
+		{"raised-hover", m.RaisedHover, paper.Mix(ink, 0.115), paper.Mix(ink, 0.085), []portrait.Shadow{
+			lockedIn(0, 1, 0.5, 0, white(0.16)), lockedIn(0, 0, 0, 0.5, white(0.14)), lockedOut(0, 1, 3, 0, black(0.34)), lockedOut(0, 4, 10, -3, black(0.30))}},
+		{"raised-press", m.RaisedPress, paper.Mix(ink, 0.045), paper.Mix(ink, 0.035), []portrait.Shadow{
+			lockedIn(0, 1, 0.5, 0, ui.Transparent), lockedIn(0, 0, 0, 0.5, white(0.12)), lockedOut(0, 0.5, 1, 0, black(0.20)), lockedOut(0, 0, 0, 0, ui.Transparent)}},
+		{"card", m.Card, paper.Mix(accent, 0.095), paper.Mix(accent, 0.055), []portrait.Shadow{
+			lockedIn(0, 1, 0.5, 0, white(0.12)), lockedIn(0, 0, 0, 0.5, white(0.05)), lockedOut(0, 3, 7, -1, black(0.64))}},
+		{"paper-capsule", m.PaperCapsule, paper, paper, []portrait.Shadow{
+			lockedOut(0, 2, 8, -2, black(0.45)), lockedOut(0, 6, 16, -4, black(0.30))}},
+		{"glass-capsule", m.GlassCapsule, white(0.10), white(0.065), []portrait.Shadow{
+			lockedIn(0, 1, 0.5, 0, white(0.18)), lockedIn(0, 0, 0, 0.5, white(0.05)), lockedOut(0, 2, 6, -2, black(0.32))}},
+		{"pop", m.Pop, paper.Mix(ink, 0.04), paper.Mix(ink, 0.04), []portrait.Shadow{
+			lockedIn(0, 1, 0.5, 0, white(0.12)), lockedIn(0, 0, 0, 0.5, white(0.06)), lockedOut(0, 4, 14, 0, black(0.30)), lockedOut(0, 18, 44, -10, black(0.50))}},
+		{"page", m.Page, paper, paper, []portrait.Shadow{
+			lockedIn(0, 1, 0.5, 0, white(0.08)), lockedIn(0, 0, 0, 0.5, white(0.04)), lockedOut(0, 1, 2, 0, black(0.30)), lockedOut(0, 6, 20, -6, black(0.36))}},
 	} {
-		g := tc.got
-		if !sameColor(g.Tint, tc.tint) || g.Blur != tc.blur || !near(g.Saturate, tc.saturate) || !near(g.Brightness, tc.brightness) {
-			t.Errorf("%s = tint %+v blur %v saturate %v brightness %v", tc.name, g.Tint, g.Blur, g.Saturate, g.Brightness)
-		}
-		if len(g.Rim) != len(tc.rim) {
-			t.Errorf("%s rim has %d layers, want %d", tc.name, len(g.Rim), len(tc.rim))
-			continue
-		}
-		for i, s := range tc.rim {
-			if !sameShadow(g.Rim[i], s) {
-				t.Errorf("%s rim layer %d = %+v, want %+v", tc.name, i+1, g.Rim[i], s)
-			}
-		}
-		if len(g.Highlight.Stops) != 0 {
-			t.Errorf("%s highlight %+v, want plain frosted glass without a sheen", tc.name, g.Highlight)
-		}
+		assertLockedSurface(t, tc.name, tc.got, tc.from, tc.to, tc.shadows)
 	}
+	assertLockedGlass(t, "glass", m.Glass, paper.Alpha(0.72), []portrait.Shadow{
+		lockedOut(0, 0, 0, 0.5, black(0.40)), lockedOut(0, 8, 32, -8, black(0.40)),
+	})
+	assertLockedGlass(t, "glass-overlay", m.GlassOverlay, paper.Alpha(0.36), []portrait.Shadow{
+		lockedOut(0, 0, 0, 0.5, black(0.50)), lockedOut(0, 4, 12, 0, black(0.24)), lockedOut(0, 24, 60, -12, black(0.55)),
+	})
+}
+
+func TestGlassMatchesItsLockedValues(t *testing.T) {
+	portrait.Use(portrait.DefaultSpace, false)
+	black := func(a float32) ui.Color { return ui.RGBA(0, 0, 0, a) }
+	white := func(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
+	assertLockedGlass(t, "glass", portrait.Materials.Glass, ui.Color{}, []portrait.Shadow{
+		lockedOut(0, 0, 0, 0.5, black(0.08)), lockedOut(0, 8, 32, -8, black(0.14)),
+	})
+	assertLockedGlass(t, "glass-overlay", portrait.Materials.GlassOverlay, ui.Color{}, []portrait.Shadow{
+		lockedOut(0, 0, 0, 0.5, black(0.10)), lockedOut(0, 4, 12, 0, black(0.06)), lockedOut(0, 24, 60, -12, black(0.22)),
+	})
 	if s := portrait.Materials.GlassSelected; !sameColor(s, white(0.85)) {
 		t.Errorf("glass-selected %+v", s)
 	}
@@ -338,6 +340,46 @@ func TestCurvesEaseLikeTheirCSSCounterparts(t *testing.T) {
 	}
 	if got := ease(0.5); got < 0.955 || got > 0.975 {
 		t.Fatalf("ease-out(0.5) = %v, want ≈0.966", got)
+	}
+}
+
+func lockedIn(x, y, blur, spread float32, c ui.Color) portrait.Shadow {
+	return portrait.Shadow{Inset: true, X: x, Y: y, Blur: blur, Spread: spread, Color: c}
+}
+
+func lockedOut(x, y, blur, spread float32, c ui.Color) portrait.Shadow {
+	return portrait.Shadow{X: x, Y: y, Blur: blur, Spread: spread, Color: c}
+}
+
+func assertLockedSurface(t *testing.T, name string, got portrait.Surface, from, to ui.Color, shadows []portrait.Shadow) {
+	t.Helper()
+	if !sameColor(got.From, from) || !sameColor(got.To, to) {
+		t.Errorf("%s fill %+v to %+v, want %+v to %+v", name, got.From, got.To, from, to)
+	}
+	if len(got.Shadows) != len(shadows) {
+		t.Errorf("%s has %d shadow layers, want %d", name, len(got.Shadows), len(shadows))
+		return
+	}
+	for i, want := range shadows {
+		if !sameShadow(got.Shadows[i], want) {
+			t.Errorf("%s layer %d = %+v, want %+v", name, i+1, got.Shadows[i], want)
+		}
+	}
+}
+
+func assertLockedGlass(t *testing.T, name string, got portrait.Glass, tint ui.Color, rim []portrait.Shadow) {
+	t.Helper()
+	if !sameColor(got.Tint, tint) {
+		t.Errorf("%s tint = %+v, want %+v", name, got.Tint, tint)
+	}
+	if len(got.Rim) != len(rim) {
+		t.Errorf("%s rim has %d layers, want %d", name, len(got.Rim), len(rim))
+		return
+	}
+	for i, want := range rim {
+		if !sameShadow(got.Rim[i], want) {
+			t.Errorf("%s rim layer %d = %+v, want %+v", name, i+1, got.Rim[i], want)
+		}
 	}
 }
 

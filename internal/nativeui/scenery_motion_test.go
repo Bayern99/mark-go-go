@@ -303,9 +303,12 @@ func TestWuEarthToJiEarthKeepsSidebarContrast(t *testing.T) {
 func checkContrastFrame(t *testing.T, app *ui.Tester, shell *Shell, wu, ji portrait.Space, name string) {
 	t.Helper()
 	opacity := shell.sceneryOpacity
-	oldMid, newMid := wu.Light.From.Mix(wu.Light.To, 0.64), ji.Light.From.Mix(ji.Light.To, 0.64)
+	oldMid := wu.Light.From.Mix(wu.Light.To, 0.64).Mix(portrait.Colors.Ink, 0.06)
+	newMid := ji.Light.From.Mix(ji.Light.To, 0.64).Mix(portrait.Colors.Ink, 0.06)
 	mid := oldMid.Mix(newMid, 1-opacity)
-	bot := wu.Light.To.Mix(ji.Light.To, 1-opacity)
+	oldBottom := wu.Light.To.Mix(portrait.Colors.Ink, 0.06)
+	newBottom := ji.Light.To.Mix(portrait.Colors.Ink, 0.06)
+	bot := oldBottom.Mix(newBottom, 1-opacity)
 	ink, ink2, accent := portrait.Colors.Ink, portrait.Colors.Ink2, portrait.Colors.Accent
 	for _, ground := range []struct {
 		name  string
@@ -497,7 +500,8 @@ func sceneryRGB(app *ui.Tester, x, y int) [3]uint8 {
 }
 
 func pixelWithin(pixel [3]uint8, space portrait.Space) bool {
-	from, to := space.Light.From, space.Light.To
+	from := space.Light.From.Mix(ui.Hex("#1D1B1C"), 0.06)
+	to := space.Light.To.Mix(ui.Hex("#1D1B1C"), 0.06)
 	low := [3]int{int(min(from.R, to.R)), int(min(from.G, to.G)), int(min(from.B, to.B))}
 	high := [3]int{int(max(from.R, to.R)), int(max(from.G, to.G)), int(max(from.B, to.B))}
 	for i := range pixel {

@@ -56,11 +56,11 @@ func TextField(c *ui.Context, value *string, spec FieldSpec) Field {
 
 func applyFieldLook(frame ui.Element, invalid bool) {
 	if invalid {
-		Surface{Colors.Paper, Colors.Paper, Rings.Invalid}.Apply(frame)
+		Surface{From: Colors.Paper, To: Colors.Paper, Shadows: Rings.Invalid}.Apply(frame)
 	} else if frame.FocusWithin() {
-		Surface{Colors.Paper, Colors.Paper, Rings.Field}.Apply(frame)
+		Surface{From: Colors.Paper, To: Colors.Paper, Shadows: Rings.Field}.Apply(frame)
 	} else {
-		Surface{Colors.Paper, Colors.Paper, Shadows{in(0, 0, 0, 1, Colors.Line)}}.Apply(frame)
+		Surface{From: Colors.Paper, To: Colors.Paper, Shadows: Shadows{in(0, 0, 0, 1, Colors.Line)}}.Apply(frame)
 	}
 }
 
@@ -107,7 +107,7 @@ func SearchField(c *ui.Context, value *string, spec SearchSpec) Field {
 		}
 	})
 	if spec.SingleFocusRing && frame.FocusWithin() {
-		Surface{Colors.Paper, Colors.Paper, Shadows{out(0, 0, 0, 1, Colors.Accent), out(0, 0, 0, 3, Colors.Focus)}}.Apply(frame)
+		Surface{From: Colors.Paper, To: Colors.Paper, Shadows: Shadows{out(0, 0, 0, 1, Colors.Accent), out(0, 0, 0, 3, Colors.Focus)}}.Apply(frame)
 	} else {
 		applyFieldLook(frame, false)
 	}

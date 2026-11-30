@@ -140,7 +140,12 @@ func RowCapsule(c *ui.Context, owner ui.Element, selected bool, group string) {
 }
 
 func RowWash(c *ui.Context, owner ui.Element, selected bool, group string) {
-	capsule(c, owner, selected, group, Radii.M, flat(Materials.GlassHover))
+	capsule(c, owner, selected, group, Radii.M, flat(Materials.Echo))
+	if !selected {
+		return
+	}
+	hover := ui.Row(c.Key("echo-hover")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(Radii.M).AccessHidden(true).IgnoreInput(true)
+	RowHover(hover, owner.Hovered())
 }
 
 func capsule(c *ui.Context, _ ui.Element, selected bool, group string, radius float32, surface Surface) {

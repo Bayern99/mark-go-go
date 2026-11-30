@@ -57,6 +57,10 @@ type Slots struct {
 	Settings                                       []SettingsPage
 }
 
+type activationIntent struct {
+	source, documentID, path string
+}
+
 type Shell struct {
 	Plates   *plates.Store
 	WindowID string
@@ -88,6 +92,10 @@ type Shell struct {
 	commandShortcut                                bool
 	workspaceID, activeID, query, tabFocus         string
 	tabScroll                                      string
+	pendingActivation                              activationIntent
+	documentCapsuleGroup                           string
+	filesFreeze, documentsFrozen                   bool
+	documentsFrozenCount                           int
 	filterReturn                                   ui.Handle
 	history                                        []string
 	leftWidth, rightWidth                          float32
@@ -145,11 +153,24 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			s.rightWidth = portrait.Shell.ResearchWidth
 		}
 	}
-	if s.workspaceID != m.Workspace.Root {
+	workspaceChanged := s.workspaceID != m.Workspace.Root
+	if workspaceChanged {
 		s.workspaceID, s.query = m.Workspace.Root, s.queries[m.Workspace.Root]
 		s.filterOpen = s.query != ""
+		s.pendingActivation = activationIntent{}
+		s.documentCapsuleGroup = ""
 	}
 	if s.activeID != m.Workspace.ActiveID {
+		intent := s.pendingActivation
+		matches := intent.documentID != "" && intent.documentID == m.Workspace.ActiveID
+		if active := activeDocument(m.Workspace); intent.path != "" && active.Path == intent.path {
+			matches = true
+		}
+		s.documentCapsuleGroup = ""
+		if intent.source == "documents" && matches && !c.KeyboardInput() {
+			s.documentCapsuleGroup = "documents"
+		}
+		s.pendingActivation = activationIntent{}
 		if s.activeID != "" {
 			s.openCheckpoints[s.activeID] = s.checkpoints
 		}

@@ -340,8 +340,8 @@ func checkContrastFrame(t *testing.T, app *ui.Tester, shell *Shell, wu, ji portr
 		t.Fatal("missing the selected file row")
 	}
 	iconSlot := ui.Rect{X: row.Bounds.X, Y: row.Bounds.Y, W: 32, H: row.Bounds.H}
-	if !rectHasPaper(app, iconSlot) {
-		t.Errorf("%s selected file icon slot %v is not sitting on paper", name, iconSlot)
+	if rectHasPaper(app, iconSlot) {
+		t.Errorf("%s selected file icon slot %v still has a paper-backed icon", name, iconSlot)
 	}
 	editedRow, ok := app.AccessByRole(ui.RoleTreeItem, "Edited.md")
 	if !ok {

@@ -79,7 +79,7 @@ type MaterialSet struct {
 	Card, PaperCapsule, GlassCapsule                   Surface
 	Row, Sunken, Track, Sheet, Pop, Page               Surface
 	Glass, GlassOverlay, Backdrop                      Glass
-	GlassSelected, GlassHover                          ui.Color
+	GlassSelected, GlassHover, Echo                    ui.Color
 }
 
 func in(x, y, blur, spread float32, c ui.Color) Shadow {
@@ -136,6 +136,7 @@ func materialsFor(p Palette, dark bool) MaterialSet {
 			GlassCapsule: flat(white(0.94),
 				in(0, 1, 0, 0, white(1)), out(0, 0, 0, 1, black(0.12)), out(0, 6, 18, 0, black(0.10))),
 			GlassHover: white(0.50),
+			Echo:       white(0.50),
 			Backdrop:   Glass{Tint: p.ModalScrim, Fallback: p.ModalScrim, Blur: 12},
 		}
 	}
@@ -181,6 +182,7 @@ func materialsFor(p Palette, dark bool) MaterialSet {
 			in(0, 1, 0.5, 0, white(0.18)), in(0, 0, 0, 0.5, white(0.05)), out(0, 2, 6, -2, black(0.32)),
 		}},
 		GlassHover: white(0.06),
+		Echo:       white(0.14),
 		Backdrop:   Glass{Tint: p.ModalScrim, Fallback: p.ModalScrim, Blur: 12},
 	}
 }

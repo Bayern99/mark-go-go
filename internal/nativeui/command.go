@@ -324,9 +324,10 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 		s.captureCommandFocus(c, a)
 	}
 	resultsScroll := s.scrollState("command results")
+	top := portrait.Shell.CommandDialogTop(height)
 	panel := portrait.DialogShell(c, "command bar", &bar.open, portrait.DialogSpec{
 		Label: "Command Bar", Width: portrait.Shell.CommandWidth, Margin: 2 * portrait.Shell.PageInset,
-		Radius: portrait.Radii.XL, Glass: true, Instant: true, Top: min(portrait.Shell.CommandTop, height/8),
+		Radius: portrait.Radii.XL, Glass: true, Instant: true, Top: top,
 	}, func() {
 		ui.Row(c).Height(portrait.Shell.CommandInput).Padding(0, 14, 0, 18).Gap(10).AlignItems(ui.Center).Children(func() {
 			portrait.Glyph(c, portrait.IconMagnifyingGlass, portrait.IconSizes.L, portrait.Colors.Ink3)
@@ -338,9 +339,9 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 			}
 			if input.Changed() {
 				bar.selection.Reset()
+				resultsScroll.Y = 0
 				if query := strings.TrimSpace(bar.query); a.Filter != nil && m.Workspace.Kind == "folder" && (query != "" || bar.sent != "") {
 					bar.sent = query
-					resultsScroll.Y = 0
 					a.Filter(query)
 				}
 			}
@@ -352,12 +353,14 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 			}
 			portrait.KbdTint(c, portrait.Colors.Ink2, portrait.Colors.Fill, "esc")
 		})
-		resultsBottom := float32(6)
-		if resultsScroll.MaxY > 0 {
-			resultsBottom = portrait.Sizes.Regular
+		switch {
+		case bar.selection.Moved:
+			resultsScroll.Y = portrait.Shell.CommandResultsScrollY(bar.selection.Index, top, height)
+		case len(items) > 0 && resultsScroll.MaxY > 0 && resultsScroll.Y >= resultsScroll.MaxY-1:
+			resultsScroll.Y = portrait.Shell.CommandResultsScrollY(len(items)-1, top, height)
 		}
-		ui.Scroll(c.Key("command results")).FillWidth().MaxHeight(min(portrait.Shell.Results, height-portrait.Shell.CommandTop-portrait.Shell.CommandInput-portrait.Shell.Strip)).
-			Padding(6, 6, resultsBottom, 6).Gap(1).BorderWidth(1, 0, 0, 0).BorderColor(portrait.Colors.Line).Role(ui.RoleListBox).Label("Results").
+		ui.Scroll(c.Key("command results")).FillWidth().MaxHeight(portrait.Shell.CommandResultsMaxHeight(top, height)).
+			Padding(6, 6, 6, 6).Gap(1).BorderWidth(1, 0, 0, 0).BorderColor(portrait.Colors.Line).Role(ui.RoleListBox).Label("Results").
 			TrackScroll(resultsScroll).MaskLinearGradient(scrollEdgeMask(180, resultsScroll)).Children(func() {
 			for i, item := range items {
 				selected := i == bar.selection.Index
@@ -369,9 +372,6 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 					muted, iconInk = portrait.Colors.Ink2, portrait.Colors.Accent
 				} else {
 					portrait.RowHover(row, row.Hovered())
-				}
-				if selected && bar.selection.Moved {
-					row.ScrollIntoView()
 				}
 				row.Children(func() {
 					portrait.Glyph(c, item.icon, portrait.IconSizes.M, iconInk).Shrink(0)

@@ -44,6 +44,45 @@ func TestWorkspaceNameStyleMatchesTheWebUI(t *testing.T) {
 	}
 }
 
+func TestCommandResultsViewportFitsWholeRows(t *testing.T) {
+	if portrait.Shell.ResultRows != 9 {
+		t.Fatalf("ResultRows = %v, want 9", portrait.Shell.ResultRows)
+	}
+	top := portrait.Shell.CommandDialogTop(820)
+	if top != portrait.Shell.CommandTop {
+		t.Fatalf("dialog top at 820 = %v, want CommandTop %v", top, portrait.Shell.CommandTop)
+	}
+	if got, want := portrait.Shell.CommandResultsMaxHeight(top, 820), float32(7+37*9); got != want {
+		t.Fatalf("results max height at 820 = %v, want %v", got, want)
+	}
+	shortTop := portrait.Shell.CommandDialogTop(360)
+	if shortTop != 360.0/8 {
+		t.Fatalf("dialog top at 360 = %v, want height/8 = %v", shortTop, 360.0/8)
+	}
+	short := portrait.Shell.CommandResultsMaxHeight(shortTop, 360)
+	n := int((short - 7) / 37)
+	if short != 7+37*float32(n) || n < 1 || n > 9 {
+		t.Fatalf("short-window height %v is not 7+37n for n in 1..9", short)
+	}
+	tinyTop := portrait.Shell.CommandDialogTop(80)
+	tiny := portrait.Shell.CommandResultsMaxHeight(tinyTop, 80)
+	if tiny != 7+37 {
+		t.Fatalf("very short window height %v, want one row 44", tiny)
+	}
+}
+
+func TestPopupMenuTokensStayOnTheClosedLadder(t *testing.T) {
+	if portrait.Form.MenuPad != 6 || portrait.Form.MenuRow != portrait.Sizes.Large || portrait.Form.PopupMenuMin != 220 {
+		t.Fatalf("popup menu pad %v row %v min %v, want 6, Large %v and 220", portrait.Form.MenuPad, portrait.Form.MenuRow, portrait.Form.PopupMenuMin, portrait.Sizes.Large)
+	}
+	if portrait.Form.MenuMin != 180 {
+		t.Fatalf("MenuMin = %v, want 180 for selects and other popovers", portrait.Form.MenuMin)
+	}
+	if portrait.Settings.ColumnPadTop != 34 || portrait.Settings.RailSearchPad != 4 {
+		t.Fatalf("ColumnPadTop %v RailSearchPad %v, want 34 and 4", portrait.Settings.ColumnPadTop, portrait.Settings.RailSearchPad)
+	}
+}
+
 func TestClearIsTransparentButNotTheZeroColor(t *testing.T) {
 	if portrait.Clear == (ui.Color{}) || portrait.Clear.A != 0 {
 		t.Errorf("clear %+v", portrait.Clear)

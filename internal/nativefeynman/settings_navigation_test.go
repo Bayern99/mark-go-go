@@ -162,6 +162,9 @@ func TestFeynmanSettingsGeneralOwnsOnlyResearchPanelPreferences(t *testing.T) {
 	if !app.HasText("420 pt") {
 		t.Fatal("Feynman General did not show the existing width")
 	}
+	if app.HasText("Keep Feynman beside the document when there is room.") {
+		t.Fatal("Show research panel still shows its removed description")
+	}
 	toggle, ok := app.AccessByRole(ui.RoleSwitch, "Show research panel")
 	if !ok {
 		t.Fatal("missing research switch")
@@ -247,6 +250,7 @@ func TestFeynmanSettingsSearchKeepsRemovedDescriptionPhrases(t *testing.T) {
 		{"service tier used for research requests", "Service tier"},
 		{"manage mcp servers", "Open the add MCP server form"},
 		{"install and update feynman packages", "Package name"},
+		{"keep feynman beside the document", "Show research panel"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			app, _, _ := openFeynmanSettingsFixture(t, 1280)

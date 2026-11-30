@@ -20,6 +20,7 @@ const (
 	readingWidthPreference   = "mgo.editor.readingWidth"
 	codeSizePreference       = "mgo.editor.codeSize"
 	lineNumbersPreference    = "mgo.editor.lineNumbers"
+	spaceFolderKeyword       = "each folder keeps its own pigment scenery and accent"
 )
 
 func preference(m Model, key, fallback string) string {
@@ -113,7 +114,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 		},
 		{
 			ID: "appearance", Label: "Appearance", Icon: portrait.IconPalette, Order: 20,
-			Keywords: []string{"appearance theme system light dark wu xing wuxing space spaces 五行 五行境 pigment scenery accent workspace", wuXingSpaceSearchKeywords(), "Choose Light, Dark, or follow macOS automatically."},
+			Keywords: []string{"appearance theme system light dark wu xing wuxing space spaces 五行 五行境 pigment scenery accent workspace", wuXingSpaceSearchKeywords(), "Choose Light, Dark, or follow macOS automatically.", spaceFolderKeyword},
 			Dirty:    func() bool { return m.Appearance != portrait.System || m.Spaces[m.Workspace.Root] != "" },
 			Reset:    func() { resetPreferences(a, appearancePreference, spacePreference+m.Workspace.Root) },
 			Draw:     func(c *ui.Context, q SettingsQuery) { s.appearanceSettingsPage(c, m, a, q) },
@@ -126,7 +127,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 		},
 		{
 			ID: "shortcuts", Label: "Shortcuts", Icon: portrait.IconCommand, Order: 40,
-			Keywords: []string{"shortcuts keyboard keys command bar settings sidebar research preview markdown previous document close open folder save cancel search"},
+			Keywords: shortcutSettingsKeywords(),
 			Draw:     func(c *ui.Context, q SettingsQuery) { shortcutSettings(c, q) },
 		},
 		{
@@ -239,7 +240,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 		keys := []string{researchHiddenPreference, "mgo.researchWidth"}
 		pages = append(pages, SettingsPage{
 			ID: "general", Plugin: "feynman", Label: "General", Icon: portrait.IconSlidersHorizontal, Order: 90,
-			Keywords: []string{"research feynman panel width divider resize"},
+			Keywords: []string{"research feynman panel width divider resize", "Keep Feynman beside the document when there is room."},
 			Dirty:    dirtyKeys(keys...),
 			Reset: func() {
 				resetPreferences(a, keys...)
@@ -250,7 +251,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 				if !q.Active() || q.Matches("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") || q.Matches("Panel width", "Drag the divider to resize. The default is 376 points.", "research width") {
 					portrait.SettingsCardGroup(c, "Research panel", func(rows *portrait.Rows) {
 						if q.Match("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") {
-							rows.Row(portrait.RowSpec{Title: "Show research panel", Description: "Keep Feynman beside the document when there is room."}, func() {
+							rows.Row(portrait.RowSpec{Title: "Show research panel"}, func() {
 								visible := preference(m, researchHiddenPreference, "") != "on"
 								if portrait.Switch(c.Key("settings-show-research"), &visible).Label("Show research panel").Changed() {
 									s.hideResearch = !visible
@@ -367,14 +368,14 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 			}
 		})
 	}
-	if q.Active() && !q.Matches("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
+	if q.Active() && !q.Matches("Space for this workspace", m.Workspace.Name, spaceFolderKeyword, "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
 		return
 	}
 	portrait.SettingsCardGroup(c, "Wu Xing Space", func(rows *portrait.Rows) {
-		if !q.Match("Space for this workspace", m.Workspace.Name+" · each folder keeps its own pigment scenery and accent", "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
+		if !q.Match("Space for this workspace", m.Workspace.Name, spaceFolderKeyword, "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
 			return
 		}
-		spec := portrait.RowSpec{Title: "Space for this workspace", Description: m.Workspace.Name + " · each folder keeps its own pigment scenery and accent", Stacked: true}
+		spec := portrait.RowSpec{Title: "Space for this workspace", Description: m.Workspace.Name, Stacked: true}
 		if m.Spaces[m.Workspace.Root] != "" {
 			spec.Reset = func() {
 				s.noteSpaceTrigger(c, false)
@@ -572,33 +573,58 @@ func preferenceInt(m Model, key string, fallback int) int {
 	return value
 }
 
+type shortcutChord struct {
+	mods ui.Modifiers
+	keys []string
+}
+
+type shortcutRow struct {
+	title, detail string
+	chords        []shortcutChord
+}
+
+func shortcutRows() []shortcutRow {
+	return []shortcutRow{
+		{"Command Bar", "Search files and run commands", []shortcutChord{{ui.Cmd, []string{"K"}}, {ui.Cmd, []string{"T"}}}},
+		{"Settings", "Open the Settings Center", []shortcutChord{{ui.Cmd, []string{","}}}},
+		{"Sidebar", "Show or hide navigation", []shortcutChord{{ui.Cmd, []string{"0"}}}},
+		{"Research", "Show or hide research", []shortcutChord{{ui.Cmd | ui.Alt, []string{"0"}}}},
+		{"Preview ↔ Markdown", "Switch the document mode", []shortcutChord{{ui.Cmd, []string{"E"}}}},
+		{"Previous document", "Return to the previous tab", []shortcutChord{{ui.Ctrl, []string{"Tab"}}}},
+		{"Close document", "Close the current document", []shortcutChord{{ui.Cmd, []string{"W"}}}},
+		{"Open document", "Open Markdown files", []shortcutChord{{ui.Cmd, []string{"O"}}}},
+		{"Open folder", "Open a workspace folder", []shortcutChord{{ui.Cmd | ui.Shift, []string{"O"}}}},
+		{"Save", "Save the current document", []shortcutChord{{ui.Cmd, []string{"S"}}}},
+		{"Find", "Find in the current document", []shortcutChord{{ui.Cmd, []string{"F"}}}},
+		{"Duplicate", "Duplicate the current document", []shortcutChord{{ui.Cmd, []string{"D"}}}},
+		{"Save note or block", "Commit the active draft", []shortcutChord{{ui.Cmd, []string{"↩"}}}},
+		{"Cancel", "Cancel the active decision", []shortcutChord{{ui.Cmd, []string{"."}}}},
+		{"Dismiss", "Close the active surface", []shortcutChord{{0, []string{"Esc"}}}},
+		{"Search settings", "Focus Settings search", []shortcutChord{{0, []string{"/"}}}},
+	}
+}
+
+func shortcutSettingsKeywords() []string {
+	keywords := []string{"shortcuts keyboard keys command bar settings sidebar research preview markdown previous document close open folder save cancel search"}
+	for _, shortcut := range shortcutRows() {
+		keywords = append(keywords, shortcut.detail)
+		keywords = append(keywords, shortcutSearchKeys(shortcut)...)
+	}
+	return keywords
+}
+
+func shortcutSearchKeys(shortcut shortcutRow) []string {
+	keys := make([]string, 0, 2*len(shortcut.chords))
+	for _, chord := range shortcut.chords {
+		keys = append(keys, strings.Join(shortcutKeys(chord.mods, chord.keys...), " "), shortcutText(chord.mods, chord.keys...))
+	}
+	return keys
+}
+
 func shortcutSettings(c *ui.Context, q SettingsQuery) {
-	type shortcutRow struct {
-		title, detail string
-		mods          ui.Modifiers
-		keys          []string
-	}
-	shortcuts := []shortcutRow{
-		{"Command Bar", "Search files and run commands · also " + shortcutText(ui.Cmd, "T"), ui.Cmd, []string{"K"}},
-		{"Settings", "Open the Settings Center", ui.Cmd, []string{","}},
-		{"Sidebar", "Show or hide navigation", ui.Cmd, []string{"0"}},
-		{"Research", "Show or hide research", ui.Cmd | ui.Alt, []string{"0"}},
-		{"Preview ↔ Markdown", "Switch the document mode", ui.Cmd, []string{"E"}},
-		{"Previous document", "Return to the previous tab", ui.Ctrl, []string{"Tab"}},
-		{"Close document", "Close the current document", ui.Cmd, []string{"W"}},
-		{"Open document", "Open Markdown files", ui.Cmd, []string{"O"}},
-		{"Open folder", "Open a workspace folder", ui.Cmd | ui.Shift, []string{"O"}},
-		{"Save", "Save the current document", ui.Cmd, []string{"S"}},
-		{"Find", "Find in the current document", ui.Cmd, []string{"F"}},
-		{"Duplicate", "Duplicate the current document", ui.Cmd, []string{"D"}},
-		{"Save note or block", "Commit the active draft", ui.Cmd, []string{"↩"}},
-		{"Cancel", "Cancel the active decision", ui.Cmd, []string{"."}},
-		{"Dismiss", "Close the active surface", 0, []string{"Esc"}},
-		{"Search settings", "Focus Settings search", 0, []string{"/"}},
-	}
-	matched := make([]shortcutRow, 0, len(shortcuts))
-	for _, shortcut := range shortcuts {
-		if q.Match(shortcut.title, shortcut.detail, strings.Join(shortcutKeys(shortcut.mods, shortcut.keys...), " ")) {
+	matched := make([]shortcutRow, 0, 16)
+	for _, shortcut := range shortcutRows() {
+		if q.Match(shortcut.title, shortcut.detail, shortcutSearchKeys(shortcut)...) {
 			matched = append(matched, shortcut)
 		}
 	}
@@ -608,7 +634,19 @@ func shortcutSettings(c *ui.Context, q SettingsQuery) {
 	portrait.SettingsCardGroup(c, "Keyboard shortcuts", func(rows *portrait.Rows) {
 		for _, shortcut := range matched {
 			shortcut := shortcut
-			rows.Row(portrait.RowSpec{Title: shortcut.title, Description: shortcut.detail}, func() { shortcutKbd(c, shortcut.mods, shortcut.keys...) })
+			rows.Row(portrait.RowSpec{Title: shortcut.title}, func() { shortcutRowKeys(c, shortcut.chords) })
+		}
+	})
+}
+
+func shortcutRowKeys(c *ui.Context, chords []shortcutChord) {
+	if len(chords) == 1 {
+		shortcutKbd(c, chords[0].mods, chords[0].keys...)
+		return
+	}
+	ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
+		for _, chord := range chords {
+			shortcutKbd(c, chord.mods, chord.keys...)
 		}
 	})
 }

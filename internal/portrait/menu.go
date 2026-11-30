@@ -77,7 +77,7 @@ func (m *MenuBuilder) item(item ui.Element, spec MenuItemSpec, checked bool) ui.
 	}
 	item.Children(func() {
 		if spec.Icon.Glyph != "" {
-			Glyph(m.context(), spec.Icon, IconSizes.M, iconInk).Shrink(0)
+			GlyphWith(m.context(), spec.Icon, IconSizes.M, GlyphSpec{Color: iconInk, Disabled: spec.Disabled}).Shrink(0)
 		}
 		ui.Column(m.context()).Grow(1).MinWidth(0).Children(func() {
 			title := Type.UI.Apply(ui.Text(m.context(), spec.Label)).TextColor(ink).MaxLines(1).Ellipsis("…")

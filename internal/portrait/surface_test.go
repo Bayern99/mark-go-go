@@ -85,8 +85,8 @@ func TestPromotedMaterialsUseTheExpectedBacking(t *testing.T) {
 			t.Fatalf("PaperCapsule dark=%v has material %T, want Portrait Glass", dark, Materials.PaperCapsule.material)
 		}
 		if dark {
-			if !capsule.optical || capsule.Tint != ui.Transparent {
-				t.Errorf("dark PaperCapsule = %+v, want untinted Regular optical glass", capsule)
+			if !capsule.optical || capsule.Tint != Colors.Paper.Alpha(0.15) {
+				t.Errorf("dark PaperCapsule = %+v, want Regular optical glass tinted Paper 0.15", capsule)
 			}
 		} else if capsule.optical || capsule.Blur != 20 || capsule.Tint != white(0.94) {
 			t.Errorf("light PaperCapsule = %+v, want Blur 20 with a 0.94 white tint", capsule)

@@ -250,6 +250,7 @@ func TestDarkMaterialsMatchTheirLockedValues(t *testing.T) {
 	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	black := func(a float32) ui.Color { return ui.RGBA(0, 0, 0, a) }
 	white := func(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
+	accent := ui.Hex("#B0D8E8")
 	paper, ink := ui.Hex("#1A1A1A"), ui.Hex("#F2F3F4")
 	m := portrait.Materials
 	for _, tc := range []struct {
@@ -264,13 +265,13 @@ func TestDarkMaterialsMatchTheirLockedValues(t *testing.T) {
 			lockedIn(0, 1, 0.5, 0, white(0.16)), lockedIn(0, 0, 0, 0.5, white(0.14)), lockedOut(0, 1, 3, 0, black(0.34)), lockedOut(0, 4, 10, -3, black(0.30))}},
 		{"raised-press", m.RaisedPress, paper.Mix(ink, 0.045), paper.Mix(ink, 0.035), []portrait.Shadow{
 			lockedIn(0, 1, 0.5, 0, ui.Transparent), lockedIn(0, 0, 0, 0.5, white(0.12)), lockedOut(0, 0.5, 1, 0, black(0.20)), lockedOut(0, 0, 0, 0, ui.Transparent)}},
-		{"card", m.Card, paper, paper, []portrait.Shadow{
+		{"card", m.Card, paper.Mix(accent, 0.095), paper.Mix(accent, 0.055), []portrait.Shadow{
 			lockedIn(0, 1, 0.5, 0, white(0.12)), lockedIn(0, 0, 0, 0.5, white(0.05)), lockedOut(0, 3, 7, -1, black(0.64))}},
 		{"paper-capsule", m.PaperCapsule, paper, paper, []portrait.Shadow{
 			lockedOut(0, 2, 8, -2, black(0.45)), lockedOut(0, 6, 16, -4, black(0.30))}},
 		{"glass-capsule", m.GlassCapsule, white(0.10), white(0.065), []portrait.Shadow{
 			lockedIn(0, 1, 0.5, 0, white(0.18)), lockedIn(0, 0, 0, 0.5, white(0.05)), lockedOut(0, 2, 6, -2, black(0.32))}},
-		{"pop", m.Pop, paper, paper, []portrait.Shadow{
+		{"pop", m.Pop, paper.Mix(ink, 0.04), paper.Mix(ink, 0.04), []portrait.Shadow{
 			lockedIn(0, 1, 0.5, 0, white(0.12)), lockedIn(0, 0, 0, 0.5, white(0.06)), lockedOut(0, 4, 14, 0, black(0.30)), lockedOut(0, 18, 44, -10, black(0.50))}},
 		{"page", m.Page, paper, paper, []portrait.Shadow{
 			lockedIn(0, 1, 0.5, 0, white(0.08)), lockedIn(0, 0, 0, 0.5, white(0.04)), lockedOut(0, 1, 2, 0, black(0.30)), lockedOut(0, 6, 20, -6, black(0.36))}},
@@ -278,10 +279,10 @@ func TestDarkMaterialsMatchTheirLockedValues(t *testing.T) {
 		assertLockedSurface(t, tc.name, tc.got, tc.from, tc.to, tc.shadows)
 	}
 	assertLockedGlass(t, "glass", m.Glass, paper.Alpha(0.72), []portrait.Shadow{
-		lockedIn(0, 0, 0, 0.5, white(0.10)), lockedOut(0, 0, 0, 0.5, black(0.40)), lockedOut(0, 8, 32, -8, black(0.40)),
+		lockedOut(0, 0, 0, 0.5, black(0.40)), lockedOut(0, 8, 32, -8, black(0.40)),
 	})
-	assertLockedGlass(t, "glass-overlay", m.GlassOverlay, paper.Alpha(0.30), []portrait.Shadow{
-		lockedIn(0, 0, 0, 0.5, white(0.12)), lockedOut(0, 0, 0, 0.5, black(0.50)), lockedOut(0, 4, 12, 0, black(0.24)), lockedOut(0, 24, 60, -12, black(0.55)),
+	assertLockedGlass(t, "glass-overlay", m.GlassOverlay, paper.Alpha(0.36), []portrait.Shadow{
+		lockedOut(0, 0, 0, 0.5, black(0.50)), lockedOut(0, 4, 12, 0, black(0.24)), lockedOut(0, 24, 60, -12, black(0.55)),
 	})
 }
 
@@ -289,11 +290,11 @@ func TestGlassMatchesItsLockedValues(t *testing.T) {
 	portrait.Use(portrait.DefaultSpace, false)
 	black := func(a float32) ui.Color { return ui.RGBA(0, 0, 0, a) }
 	white := func(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
-	assertLockedGlass(t, "glass", portrait.Materials.Glass, white(0.70), []portrait.Shadow{
-		lockedIn(0, 0, 0, 0.5, white(0.55)), lockedOut(0, 0, 0, 0.5, black(0.08)), lockedOut(0, 8, 32, -8, black(0.14)),
+	assertLockedGlass(t, "glass", portrait.Materials.Glass, ui.Color{}, []portrait.Shadow{
+		lockedOut(0, 0, 0, 0.5, black(0.08)), lockedOut(0, 8, 32, -8, black(0.14)),
 	})
-	assertLockedGlass(t, "glass-overlay", portrait.Materials.GlassOverlay, white(0.85), []portrait.Shadow{
-		lockedIn(0, 0, 0, 0.5, white(0.60)), lockedOut(0, 0, 0, 0.5, black(0.10)), lockedOut(0, 4, 12, 0, black(0.06)), lockedOut(0, 24, 60, -12, black(0.22)),
+	assertLockedGlass(t, "glass-overlay", portrait.Materials.GlassOverlay, ui.Color{}, []portrait.Shadow{
+		lockedOut(0, 0, 0, 0.5, black(0.10)), lockedOut(0, 4, 12, 0, black(0.06)), lockedOut(0, 24, 60, -12, black(0.22)),
 	})
 	if s := portrait.Materials.GlassSelected; !sameColor(s, white(0.85)) {
 		t.Errorf("glass-selected %+v", s)

@@ -1,7 +1,5 @@
 package portrait
 
-// Phosphor Duotone and Bold SVG path data from @phosphor-icons/core@2.1.0.
-// MIT license, see fonts/LICENSE-Phosphor.txt.
 type phosphorPaths struct {
 	Block string
 	Line  string

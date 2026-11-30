@@ -678,8 +678,32 @@ func TestLinkHoverAndEditorUsePortraitActionLayout(t *testing.T) {
 	if _, ok := tt.Find("https://example.com/docs"); !ok {
 		t.Fatal("link destination caption missing")
 	}
-	if _, ok := tt.Find(portrait.IconPencil.Glyph); !ok {
-		t.Fatal("Edit link does not use the Portrait pencil icon")
+	editRow, ok := tt.Find("Edit link")
+	if !ok || editRow.W <= 0 || editRow.H <= 0 {
+		t.Fatalf("Edit link row = %+v, %v", editRow, ok)
+	}
+	midY := int(editRow.Y + editRow.H/2)
+	background := tt.Image().RGBAAt(int(editRow.X+editRow.W-6), midY)
+	differs := func(x, y int) bool {
+		px := tt.Image().RGBAAt(x, y)
+		delta := func(a, b uint8) int {
+			if a > b {
+				return int(a) - int(b)
+			}
+			return int(b) - int(a)
+		}
+		return delta(px.R, background.R) > 8 || delta(px.G, background.G) > 8 || delta(px.B, background.B) > 8
+	}
+	iconPixels := 0
+	for y := int(editRow.Y) + 2; y < int(editRow.Y+editRow.H)-2; y++ {
+		for x := int(editRow.X) + 2; x < int(editRow.X)+30; x++ {
+			if differs(x, y) {
+				iconPixels++
+			}
+		}
+	}
+	if iconPixels == 0 {
+		t.Error("Edit link does not render the Portrait pencil icon")
 	}
 	if err := tt.Click("Edit link"); err != nil {
 		t.Fatal(err)

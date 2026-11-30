@@ -189,6 +189,7 @@ type ListRowSpec struct {
 	Title, Detail string
 	Trailing      func()
 	Selected      bool
+	Disabled      bool
 	Glass         bool
 	Group, Label  string
 	IconColumn    bool
@@ -200,7 +201,7 @@ func ListRow(c *ui.Context, spec ListRowSpec) ui.Element {
 		label = spec.Title
 	}
 	row := ui.ButtonBase(c).Label(label).FillWidth().MinHeight(Sizes.Regular).Padding(Form.HelpGap, Form.PadX).Gap(Form.Gap).
-		Radius(Radii.M).AlignItems(ui.Center).AccessSelected(spec.Selected)
+		Radius(Radii.M).AlignItems(ui.Center).AccessSelected(spec.Selected).Disabled(spec.Disabled)
 	iconInk := Colors.Ink2
 	if spec.Selected {
 		iconInk = Colors.Accent
@@ -218,7 +219,7 @@ func ListRow(c *ui.Context, spec ListRowSpec) ui.Element {
 	row.Children(func() {
 		switch {
 		case spec.Icon.Glyph != "":
-			Glyph(c, spec.Icon, IconSizes.M, iconInk).Shrink(0)
+			GlyphWith(c, spec.Icon, IconSizes.M, GlyphSpec{Color: iconInk, Disabled: spec.Disabled}).Shrink(0)
 		case spec.IconColumn:
 			ui.Box(c).Size(IconSizes.M, IconSizes.M).Shrink(0).AccessHidden(true)
 		}

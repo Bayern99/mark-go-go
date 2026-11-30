@@ -5,7 +5,7 @@ type SettingsTokens struct {
 	ColumnPadX, ColumnPadTop, ColumnPadBottom         float32
 	RailSearchPad                                     float32
 	GroupGap, HeadingGap                              float32
-	NavRow, Collapse                                  float32
+	NavRow, NavIconGap, Collapse                      float32
 	Row, RowCompact, RowPadX, RowPadY, RowGap         float32
 	DescriptionMax, StatusDot                         float32
 	SpaceAspect, SpaceBannerWidth, SpaceSelectionRing float32
@@ -16,7 +16,7 @@ var Settings = SettingsTokens{
 	TopBar: 64, Column: 720,
 	ColumnPadX: 32, ColumnPadTop: 34, ColumnPadBottom: 40, RailSearchPad: 4,
 	GroupGap: 34, HeadingGap: 10,
-	NavRow: Sizes.Large, Collapse: 720,
+	NavRow: Sizes.Large, NavIconGap: 8, Collapse: 720,
 	Row: 56, RowCompact: 44, RowPadX: 16, RowPadY: 12, RowGap: 16,
 	DescriptionMax: 440, StatusDot: 6, SpaceAspect: 16.0 / 9, SpaceBannerWidth: 168, SpaceSelectionRing: 1.5,
 	SpaceColumns: 5, SpaceCardMin: 114, SpaceGap: 10,

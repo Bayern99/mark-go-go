@@ -211,7 +211,7 @@ func (s *Shell) settingsNavItem(c *ui.Context, pages []SettingsPage, index int, 
 	route := page.route()
 	selected := (s.settingsTab == route || page.ID == "plugins" && strings.HasPrefix(s.settingsTab, "plugins/")) && s.settingsQuery == ""
 	button := ui.ButtonBase(c.Key("settings-page-"+route)).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
-		FillWidth().Height(portrait.Settings.NavRow).Padding(0, portrait.Form.PadX).Gap(portrait.Form.Gap).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Start).
+		FillWidth().Height(portrait.Settings.NavRow).Padding(0, portrait.Form.PadX).Gap(portrait.Settings.NavIconGap).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Start).
 		Bind(settingsHandle(s.settingsNav, route))
 	ink, iconInk := portrait.Colors.Ink2, portrait.Colors.Ink2
 	if selected {
@@ -223,7 +223,7 @@ func (s *Shell) settingsNavItem(c *ui.Context, pages []SettingsPage, index int, 
 	}
 	button.Children(func() {
 		if page.Plugin == "" {
-			portrait.Glyph(c, page.Icon, portrait.IconSizes.M, iconInk).Shrink(0)
+			portrait.TileGlyph(c, page.Icon, portrait.TileSpec{Color: iconInk, Selected: selected}).Shrink(0)
 		}
 		text := portrait.Type.UI.Apply(ui.Text(c, page.Label)).TextColor(ink).MaxLines(1).Ellipsis("…")
 		if selected {

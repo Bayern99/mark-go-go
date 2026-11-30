@@ -140,6 +140,10 @@ func sceneList() []shellScene {
 		{name: "narrow", width: 560, height: 720, mode: "preview"},
 		{name: "narrow_drawer", width: 560, height: 720, mode: "preview", act: func(app *ui.Tester) { _ = app.Click("Show navigation") }},
 		{name: "welcome", width: 1280, height: 820, empty: true, mode: "preview"},
+		{name: "settings_general_fiveelements_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "FiveElements", act: openSettingsScene("general")},
+		{name: "settings_general_jiawood_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", dark: true, act: openSettingsScene("general")},
+		{name: "document_tree_command_fiveelements_light", width: 1280, height: 820, mode: "preview", space: "FiveElements", act: func(app *ui.Tester) { app.Key(ui.Cmd, ui.KeyK) }},
+		{name: "document_tree_command_jiawood_dark", width: 1280, height: 820, mode: "preview", space: "JiaWood", dark: true, act: func(app *ui.Tester) { app.Key(ui.Cmd, ui.KeyK) }},
 	}
 }
 

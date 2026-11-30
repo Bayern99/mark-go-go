@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -376,4 +377,229 @@ func TestPageBarCarriesPathStateAndViewsInOneRow(t *testing.T) {
 	if !slices.Equal(revealed, []string{"/library"}) {
 		t.Fatalf("the folder crumb revealed %v", revealed)
 	}
+}
+
+func commandOverflowModel() nativeui.Model {
+	model := libraryModel()
+	for _, name := range []string{
+		"Alpha.md", "Bravo.md", "Charlie.md", "Delta.md", "Echo.md", "Foxtrot.md",
+		"Golf.md", "Hotel.md", "India.md", "Juliet.md", "Kilo.md", "Lima.md",
+	} {
+		model.Workspace.Documents = append(model.Workspace.Documents, workspace.DocumentInfo{
+			ID: name, Name: name, Path: "/library/" + name, ViewMode: "preview",
+		})
+	}
+	return model
+}
+
+func TestCommandBarResultsFitWholeRows(t *testing.T) {
+	t.Run("initial open", func(t *testing.T) {
+		model := commandOverflowModel()
+		app := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+		assertCommandResultsAtTop(t, app)
+		assertCommandResultsWholeRows(t, app, 820)
+	})
+	t.Run("query change folder", func(t *testing.T) {
+		model := commandOverflowModel()
+		app := openCommandBar(t, &model, nativeui.Actions{Filter: func(query string) { model.Search.Query = query }}, 1280, 820)
+		scrollCommandResults(t, app)
+		app.Type("md")
+		app.Frame()
+		assertCommandResultsAtTop(t, app)
+		assertCommandResultsWholeRows(t, app, 820)
+	})
+	t.Run("query change non-folder", func(t *testing.T) {
+		model := commandOverflowModel()
+		model.Workspace.Kind = "file"
+		app := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+		scrollCommandResults(t, app)
+		app.Type("md")
+		app.Frame()
+		assertCommandResultsAtTop(t, app)
+		assertCommandResultsWholeRows(t, app, 820)
+	})
+	t.Run("scrolled to bottom", func(t *testing.T) {
+		model := commandOverflowModel()
+		app := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+		scrollCommandResults(t, app)
+		assertCommandResultsWholeRows(t, app, 820)
+	})
+	t.Run("keyboard movement", func(t *testing.T) {
+		model := commandOverflowModel()
+		app := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+		for range 20 {
+			app.Key(0, ui.KeyDown)
+		}
+		app.Frame()
+		assertCommandResultsWholeRows(t, app, 820)
+		assertSelectedCommandRowFullyVisible(t, app)
+	})
+	t.Run("short-window resize", func(t *testing.T) {
+		model := commandOverflowModel()
+		app := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+		assertCommandResultsWholeRows(t, app, 820)
+		app.SetSize(1280, 360)
+		app.Frame()
+		assertCommandResultsWholeRows(t, app, 360)
+	})
+}
+
+func openCommandBar(t *testing.T, model *nativeui.Model, actions nativeui.Actions, width, height int) *ui.Tester {
+	t.Helper()
+	var shell nativeui.Shell
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, *model, actions, nativeui.Slots{})
+	}, width, height)
+	app.Key(ui.Cmd, ui.KeyK)
+	if !commandBarOpen(app) {
+		t.Fatal("command bar did not open")
+	}
+	return app
+}
+
+func commandResultsViewport(t *testing.T, app *ui.Tester) ui.AccessInfo {
+	t.Helper()
+	return mustAccess(t, app, ui.RoleListBox, "Results")
+}
+
+func visibleCommandRows(app *ui.Tester, viewport ui.Rect) []ui.AccessInfo {
+	rowsTop := viewport.Y + 7
+	var rows []ui.AccessInfo
+	for _, info := range app.AccessAll() {
+		if info.Role != ui.RoleOption {
+			continue
+		}
+		top, bottom := info.Bounds.Y, info.Bounds.Y+info.Bounds.H
+		overlap := min(bottom, viewport.Y+viewport.H) - max(top, rowsTop)
+		if overlap < 2 {
+			continue
+		}
+		rows = append(rows, info)
+	}
+	return rows
+}
+
+func assertCommandResultsWholeRows(t *testing.T, app *ui.Tester, windowHeight int) {
+	t.Helper()
+	viewport := commandResultsViewport(t, app)
+	var total int
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleOption {
+			total++
+		}
+	}
+	top := portrait.Shell.CommandDialogTop(float32(windowHeight))
+	wantH := portrait.Shell.CommandResultsMaxHeight(top, float32(windowHeight))
+	if total > int(portrait.Shell.ResultRows) && viewport.Bounds.H != wantH {
+		t.Errorf("results viewport height %v, want filled max %v", viewport.Bounds.H, wantH)
+	}
+	rows := visibleCommandRows(app, viewport.Bounds)
+	if len(rows) == 0 {
+		t.Fatal("command bar has no visible result rows")
+	}
+	for _, row := range rows {
+		if row.Bounds.H != portrait.Shell.CommandRow {
+			t.Errorf("command row %q height %v, want %v", row.Name, row.Bounds.H, portrait.Shell.CommandRow)
+		}
+		if row.Bounds.Y < viewport.Bounds.Y-0.5 || row.Bounds.Y+row.Bounds.H > viewport.Bounds.Y+viewport.Bounds.H+0.5 {
+			t.Errorf("clipped command row %q: row=%v viewport=%v", row.Name, row.Bounds, viewport.Bounds)
+		}
+	}
+}
+
+func assertCommandResultsAtTop(t *testing.T, app *ui.Tester) {
+	t.Helper()
+	viewport := commandResultsViewport(t, app)
+	rows := visibleCommandRows(app, viewport.Bounds)
+	if len(rows) == 0 {
+		t.Fatal("command bar has no visible result rows")
+	}
+	first := rows[0]
+	for _, row := range rows[1:] {
+		if row.Bounds.Y < first.Bounds.Y {
+			first = row
+		}
+	}
+	wantY := viewport.Bounds.Y + 7
+	if first.Bounds.Y < wantY-0.5 || first.Bounds.Y > wantY+0.5 {
+		t.Errorf("first visible row %q at y=%v, want viewport top chrome y=%v", first.Name, first.Bounds.Y, wantY)
+	}
+}
+
+func assertSelectedCommandRowFullyVisible(t *testing.T, app *ui.Tester) {
+	t.Helper()
+	viewport := commandResultsViewport(t, app)
+	var selected ui.AccessInfo
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleOption && info.Selected {
+			selected = info
+			break
+		}
+	}
+	if selected.Role != ui.RoleOption {
+		t.Fatal("no selected command row")
+	}
+	if selected.Bounds.Y < viewport.Bounds.Y-0.5 || selected.Bounds.Y+selected.Bounds.H > viewport.Bounds.Y+viewport.Bounds.H+0.5 {
+		t.Errorf("selected row %q is clipped: row=%v viewport=%v", selected.Name, selected.Bounds, viewport.Bounds)
+	}
+}
+
+func scrollCommandResults(t *testing.T, app *ui.Tester) {
+	t.Helper()
+	viewport := commandResultsViewport(t, app)
+	app.Scroll(viewport.Bounds.X+viewport.Bounds.W/2, viewport.Bounds.Y+viewport.Bounds.H/2, 0, 4000)
+	app.Frame()
+}
+
+func TestCommandBarKeyboardScrollsByWholeRowsOnlyWhenNeeded(t *testing.T) {
+	model := commandOverflowModel()
+	app := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+	viewport := commandResultsViewport(t, app)
+	snapshot := func() map[string]float32 {
+		rows := map[string]float32{}
+		for _, row := range visibleCommandRows(app, viewport.Bounds) {
+			rows[row.Name] = row.Bounds.Y
+		}
+		return rows
+	}
+	for range 12 {
+		app.Key(0, ui.KeyDown)
+	}
+	app.Frame()
+	assertCommandResultsWholeRows(t, app, 820)
+	before := snapshot()
+	if len(before) == 0 {
+		t.Fatal("no visible rows before KeyUp")
+	}
+	app.Key(0, ui.KeyUp)
+	app.Frame()
+	after := snapshot()
+	if len(after) != len(before) {
+		t.Fatalf("one KeyUp changed the visible rows from %d to %d", len(before), len(after))
+	}
+	for name, y := range before {
+		if after[name] != y {
+			t.Errorf("row %q moved from y=%v to y=%v on a KeyUp that should not scroll", name, y, after[name])
+		}
+	}
+	assertCommandResultsWholeRows(t, app, 820)
+	for range 8 {
+		app.Key(0, ui.KeyUp)
+	}
+	app.Frame()
+	scrolled := snapshot()
+	var shared int
+	for name, y := range scrolled {
+		if _, ok := before[name]; ok {
+			shared++
+			if d := y - before[name]; d < 36.5 || d > 37.5 {
+				t.Errorf("row %q shifted by %v scrolling up, want one whole row stride 37", name, d)
+			}
+		}
+	}
+	if shared == 0 {
+		t.Error("scrolling up past the top visible row did not move any row")
+	}
+	assertCommandResultsWholeRows(t, app, 820)
+	assertSelectedCommandRowFullyVisible(t, app)
 }

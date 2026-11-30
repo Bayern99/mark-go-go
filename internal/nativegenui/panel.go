@@ -667,8 +667,8 @@ func (v *documentView) changedIDs() []string {
 
 func (p *panel) drawOptions(c *ui.Context, v *documentView, d workspace.DocumentInfo, busy bool) {
 	inset := portrait.Form.PadX - 2
-	ui.Column(c).FillWidth().Padding(portrait.Form.MenuPad).Gap(portrait.Form.PopoverGap).Children(func() {
-		ui.Row(c).FillWidth().Padding(portrait.Form.MenuPad, inset).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).FillWidth().Padding(portrait.GenUI.MenuPad).Gap(portrait.Form.PopoverGap).Children(func() {
+		ui.Row(c).FillWidth().Padding(portrait.GenUI.MenuPad, inset).AlignItems(ui.Center).Children(func() {
 			portrait.Type.Meta.Apply(ui.Text(c, p.backendSummary())).TextColor(portrait.Colors.Ink3).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		})
@@ -698,7 +698,7 @@ func (p *panel) drawOptions(c *ui.Context, v *documentView, d workspace.Document
 			p.exportPDF(v, d, c.KeyboardInput())
 		}
 		includeNotes := p.win.IncludeReaderNotes()
-		ui.Row(c).FillWidth().Padding(0, inset).MinHeight(portrait.Form.MenuRow).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Padding(0, inset).MinHeight(portrait.GenUI.MenuRow).AlignItems(ui.Center).Children(func() {
 			if portrait.CompactCheckbox(c, &includeNotes, "Include reader notes").Clicked() {
 				value := "off"
 				if includeNotes {
@@ -716,7 +716,7 @@ func (p *panel) drawOptions(c *ui.Context, v *documentView, d workspace.Document
 
 func optionMenuRow(c *ui.Context, title, label string, icon portrait.Icon, disabled bool) ui.Element {
 	inset := portrait.Form.PadX - 2
-	row := ui.ButtonBase(c.Key(label)).Label(label).FillWidth().Height(portrait.Form.MenuRow).
+	row := ui.ButtonBase(c.Key(label)).Label(label).FillWidth().Height(portrait.GenUI.MenuRow).
 		Padding(0, inset).Gap(portrait.Form.Gap).Radius(portrait.Form.MenuRadius).
 		AlignItems(ui.Center).Justify(ui.Start).Disabled(disabled)
 	if row.Hovered() && !disabled {

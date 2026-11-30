@@ -32,6 +32,9 @@ func TestGenUICardIsASheetOnTheCardRadius(t *testing.T) {
 	if g.CommandWidth != 540 || g.CommandMenuWidth != 240 || g.ReadingBottom != 96 || g.NoteRule != 2 {
 		t.Fatalf("command width %v menu width %v reading bottom %v note rule %v, want 540, 240, 96 and 2", g.CommandWidth, g.CommandMenuWidth, g.ReadingBottom, g.NoteRule)
 	}
+	if g.MenuPad != 4 || g.MenuRow != portrait.Sizes.Regular {
+		t.Fatalf("options menu pad %v row %v, want 4 and Regular %v", g.MenuPad, g.MenuRow, portrait.Sizes.Regular)
+	}
 }
 
 func TestGenUICardsEnterStaggeredUpToTheSeventh(t *testing.T) {

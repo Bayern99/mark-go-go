@@ -44,8 +44,71 @@ func TestWorkspaceNameStyleMatchesTheWebUI(t *testing.T) {
 	}
 }
 
+func TestCommandResultsViewportFitsWholeRows(t *testing.T) {
+	if portrait.Shell.ResultRows != 9 {
+		t.Fatalf("ResultRows = %v, want 9", portrait.Shell.ResultRows)
+	}
+	top := portrait.Shell.CommandDialogTop(820)
+	if top != portrait.Shell.CommandTop {
+		t.Fatalf("dialog top at 820 = %v, want CommandTop %v", top, portrait.Shell.CommandTop)
+	}
+	if got, want := portrait.Shell.CommandResultsMaxHeight(top, 820), float32(7+37*9); got != want {
+		t.Fatalf("results max height at 820 = %v, want %v", got, want)
+	}
+	shortTop := portrait.Shell.CommandDialogTop(360)
+	if shortTop != 360.0/8 {
+		t.Fatalf("dialog top at 360 = %v, want height/8 = %v", shortTop, 360.0/8)
+	}
+	short := portrait.Shell.CommandResultsMaxHeight(shortTop, 360)
+	n := int((short - 7) / 37)
+	if short != 7+37*float32(n) || n < 1 || n > 9 {
+		t.Fatalf("short-window height %v is not 7+37n for n in 1..9", short)
+	}
+	tinyTop := portrait.Shell.CommandDialogTop(80)
+	tiny := portrait.Shell.CommandResultsMaxHeight(tinyTop, 80)
+	if tiny != 7+37 {
+		t.Fatalf("very short window height %v, want one row 44", tiny)
+	}
+}
+
+func TestPopupMenuTokensStayOnTheClosedLadder(t *testing.T) {
+	if portrait.Form.MenuPad != 6 || portrait.Form.MenuRow != portrait.Sizes.Large || portrait.Form.PopupMenuMin != 220 {
+		t.Fatalf("popup menu pad %v row %v min %v, want 6, Large %v and 220", portrait.Form.MenuPad, portrait.Form.MenuRow, portrait.Form.PopupMenuMin, portrait.Sizes.Large)
+	}
+	if portrait.Form.MenuMin != 180 {
+		t.Fatalf("MenuMin = %v, want 180 for selects and other popovers", portrait.Form.MenuMin)
+	}
+	if portrait.Settings.ColumnPadTop != 34 || portrait.Settings.RailSearchPad != 4 {
+		t.Fatalf("ColumnPadTop %v RailSearchPad %v, want 34 and 4", portrait.Settings.ColumnPadTop, portrait.Settings.RailSearchPad)
+	}
+}
+
 func TestClearIsTransparentButNotTheZeroColor(t *testing.T) {
 	if portrait.Clear == (ui.Color{}) || portrait.Clear.A != 0 {
 		t.Errorf("clear %+v", portrait.Clear)
+	}
+}
+
+func TestCommandResultsScrollYClampsToTheVisibleWindow(t *testing.T) {
+	top := portrait.Shell.CommandDialogTop(820)
+	visible := portrait.Shell.CommandResultsVisibleRows(top, 820)
+	if visible != 9 {
+		t.Fatalf("visible rows at 820 = %d, want 9", visible)
+	}
+	scrolled := float32(4 * 37)
+	if got := portrait.Shell.CommandResultsScrollY(scrolled, 8, top, 820); got != scrolled {
+		t.Errorf("scrolling to a fully visible row moved the scroll to %v, want unchanged %v", got, scrolled)
+	}
+	if got := portrait.Shell.CommandResultsScrollY(scrolled, 3, top, 820); got != 3*37 {
+		t.Errorf("scrolling up past the top visible row = %v, want row aligned at top %v", got, 3*37)
+	}
+	if got := portrait.Shell.CommandResultsScrollY(scrolled, 13, top, 820); got != 5*37 {
+		t.Errorf("scrolling down past the bottom visible row = %v, want row aligned at bottom %v", got, 5*37)
+	}
+	if got := portrait.Shell.CommandResultsScrollY(0, 0, top, 820); got != 0 {
+		t.Errorf("first row at rest = %v, want 0", got)
+	}
+	if got := portrait.Shell.CommandResultsEndScrollY(19, top, 820); got != 10*37 {
+		t.Errorf("bottom snap = %v, want whole-row bottom alignment %v", got, 10*37)
 	}
 }

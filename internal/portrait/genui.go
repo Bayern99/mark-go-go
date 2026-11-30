@@ -42,6 +42,7 @@ type GenUITokens struct {
 	CommandWidth, CommandMenuWidth   float32
 	ReadingBottom                    float32
 	NoteRule                         float32
+	MenuPad, MenuRow                 float32
 	Replacing                        ui.Color
 	Enter                            CardMotion
 	Shimmer                          Shimmer
@@ -67,6 +68,8 @@ func genUIFor(p Palette, materials MaterialSet, shimmer Skeleton) GenUITokens {
 		CommandMenuWidth:         240,
 		ReadingBottom:            96,
 		NoteRule:                 2,
+		MenuPad:                  4,
+		MenuRow:                  Sizes.Regular,
 		Replacing:                p.Code,
 		Enter:                    CardMotion{Duration: 220 * time.Millisecond, Stagger: 36 * time.Millisecond, MaxStagger: 6, Rise: 5, Blur: 2, Ease: Motion.EaseOut},
 		Shimmer:                  shimmer,

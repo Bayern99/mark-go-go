@@ -30,7 +30,7 @@ func MenuWithSpec(c *ui.Context, open *bool, spec MenuSpec, build func(*MenuBuil
 		if spec.TopOffset != 0 {
 			panel.Margin(spec.TopOffset, 0, 0, 0)
 		}
-		panel.MinWidth(Form.MenuMin).MaxWidth(Form.MenuMax).Padding(Form.MenuPad).Gap(Form.PopoverGap).Radius(Radii.L)
+		panel.MinWidth(Form.PopupMenuMin).MaxWidth(Form.MenuMax).Padding(Form.MenuPad).Gap(Form.PopoverGap).Radius(Radii.L)
 		Materials.GlassOverlay.Apply(panel)
 		build(builder)
 	})
@@ -41,7 +41,7 @@ func ContextMenu(c *ui.Context, target ui.Element, open *bool, build func(*MenuB
 	parts := ui.ContextMenuBase(c, target, open)
 	builder := &MenuBuilder{context: func() *ui.Context { return c }, parts: func() ui.MenuParts { return parts }}
 	parts.Popup(func(panel ui.Element) {
-		panel.MinWidth(Form.MenuMin).MaxWidth(Form.MenuMax).Padding(Form.MenuPad).Gap(Form.PopoverGap).Radius(Radii.L)
+		panel.MinWidth(Form.PopupMenuMin).MaxWidth(Form.MenuMax).Padding(Form.MenuPad).Gap(Form.PopoverGap).Radius(Radii.L)
 		Materials.GlassOverlay.Apply(panel)
 		build(builder)
 	})
@@ -65,7 +65,7 @@ func (m *MenuBuilder) item(item ui.Element, spec MenuItemSpec, checked bool) ui.
 	if spec.Danger {
 		ink = Colors.Danger
 	}
-	item.Label(spec.Label).Height(Form.MenuRow).Padding(0, Form.PadX-2).Gap(Form.Gap).Radius(Form.MenuRadius).
+	item.Label(spec.Label).Height(Form.MenuRow).Padding(0, Form.PadX).Gap(Form.Gap).Radius(Form.MenuRadius).
 		AlignItems(ui.Center).Disabled(spec.Disabled)
 	highlighted := item.Highlighted()
 	iconInk := ink

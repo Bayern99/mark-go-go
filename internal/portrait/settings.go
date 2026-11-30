@@ -3,6 +3,7 @@ package portrait
 type SettingsTokens struct {
 	TopBar, Column                                    float32
 	ColumnPadX, ColumnPadTop, ColumnPadBottom         float32
+	RailSearchPad                                     float32
 	GroupGap, HeadingGap                              float32
 	NavRow, Collapse                                  float32
 	Row, RowCompact, RowPadX, RowPadY, RowGap         float32
@@ -13,7 +14,7 @@ type SettingsTokens struct {
 
 var Settings = SettingsTokens{
 	TopBar: 64, Column: 720,
-	ColumnPadX: 32, ColumnPadTop: 22, ColumnPadBottom: 40,
+	ColumnPadX: 32, ColumnPadTop: 34, ColumnPadBottom: 40, RailSearchPad: 4,
 	GroupGap: 34, HeadingGap: 10,
 	NavRow: Sizes.Large, Collapse: 720,
 	Row: 56, RowCompact: 44, RowPadX: 16, RowPadY: 12, RowGap: 16,

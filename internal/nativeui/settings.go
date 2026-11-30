@@ -167,7 +167,9 @@ func (s *Shell) settingsRail(c *ui.Context, width float32, pages []SettingsPage)
 			s.settingsBack(c)
 			portrait.Label(c, "Settings").FontWeight(600)
 		})
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() { s.settingsSearch(c).Frame().Grow(1).Margin(portrait.Form.MenuPad, portrait.Form.PadX) })
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			s.settingsSearch(c).Frame().Grow(1).Margin(portrait.Settings.RailSearchPad, portrait.Form.PadX)
+		})
 		ui.Column(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(0, portrait.Form.PadX).
 			Role(ui.RoleTabList).Label("Settings categories").Children(func() {
 			ui.Scroll(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(scrollContentInset).Gap(portrait.Form.HelpGap).Children(func() {

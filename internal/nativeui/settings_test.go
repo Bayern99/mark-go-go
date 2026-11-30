@@ -619,3 +619,58 @@ func TestSettingsCategoriesAreAnUngroupedKeyboardList(t *testing.T) {
 	app.Key(0, ui.KeyEnter)
 	mustAccess(t, app, ui.RoleHeading, "Diagnostics")
 }
+
+func TestSettingsGeneralFirstCardUsesColumnPadTop(t *testing.T) {
+	var shell nativeui.Shell
+	shell.OpenSettings("general")
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+	}, 1280, 820)
+	app.Frame()
+	content := mustAccess(t, app, ui.RoleScroll, "Settings content")
+	heading, ok := app.AccessByRole(ui.RoleHeading, "Sidebar")
+	if !ok {
+		t.Fatal("General is missing its first Sidebar heading")
+	}
+	if got, want := heading.Bounds.Y-content.Bounds.Y, portrait.Settings.ColumnPadTop; got != want {
+		t.Fatalf("General first card top offset %v, want ColumnPadTop %v", got, want)
+	}
+}
+
+func TestPluginSectionRailAlignsWithTheFirstCard(t *testing.T) {
+	var shell nativeui.Shell
+	model := libraryModel()
+	model.Feynman = true
+	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
+		ID: "models", Plugin: "feynman", Label: "Models & Providers", Order: 100,
+		Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
+			portrait.SettingsCardGroup(c, "Models", func(rows *portrait.Rows) {
+				rows.Row(portrait.RowSpec{Title: "Service tier"}, func() {})
+			})
+		},
+	}}}
+	shell.OpenSettings("plugins/feynman/general")
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, nativeui.Actions{}, slots)
+	}, 1280, 820)
+	app.Frame()
+	list := mustAccess(t, app, ui.RoleTabList, "Feynman sections")
+	var firstTab ui.AccessInfo
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleTab && info.Bounds.X >= list.Bounds.X && info.Bounds.X+info.Bounds.W <= list.Bounds.X+list.Bounds.W {
+			if firstTab.Role == 0 || info.Bounds.Y < firstTab.Bounds.Y {
+				firstTab = info
+			}
+		}
+	}
+	if firstTab.Role != ui.RoleTab {
+		t.Fatal("plugin section rail has no items")
+	}
+	heading, ok := app.AccessByRole(ui.RoleHeading, "Research panel")
+	if !ok {
+		t.Fatal("Feynman General is missing its first card heading")
+	}
+	if firstTab.Bounds.Y != heading.Bounds.Y {
+		t.Fatalf("plugin section rail first item y=%v, first card y=%v, want aligned", firstTab.Bounds.Y, heading.Bounds.Y)
+	}
+}

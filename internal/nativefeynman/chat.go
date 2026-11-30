@@ -860,11 +860,11 @@ func (p *panel) sessions(c *ui.Context) {
 			}, ui.PopoverMenuButtonOptions{
 				At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &p.sessionMenu,
 				Panel: func(panel ui.Element) {
-					panel.MinWidth(portrait.Form.MenuMin).MaxWidth(portrait.Form.MenuMax).Padding(portrait.Form.MenuPad).Gap(portrait.Form.PopoverGap).Radius(portrait.Radii.L)
+					panel.MinWidth(portrait.Form.PopupMenuMin).MaxWidth(portrait.Form.MenuMax).Padding(portrait.Form.MenuPad).Gap(portrait.Form.PopoverGap).Radius(portrait.Radii.L)
 					portrait.Materials.GlassOverlay.Apply(panel)
 				},
 				Item: func(item ui.Element) {
-					item.Height(portrait.Form.MenuRow).Padding(0, portrait.Form.PadX-portrait.Form.PopoverGap).Gap(portrait.Form.Gap).Radius(portrait.Form.MenuRadius).AlignItems(ui.Center)
+					item.Height(portrait.Form.MenuRow).Padding(0, portrait.Form.PadX).Gap(portrait.Form.Gap).Radius(portrait.Form.MenuRadius).AlignItems(ui.Center)
 					if item.Highlighted() && !item.IsDisabled() {
 						portrait.Materials.GlassCapsule.Apply(item)
 					}

@@ -463,13 +463,14 @@ func commandResultsViewport(t *testing.T, app *ui.Tester) ui.AccessInfo {
 }
 
 func visibleCommandRows(app *ui.Tester, viewport ui.Rect) []ui.AccessInfo {
+	rowsTop := viewport.Y + 7
 	var rows []ui.AccessInfo
 	for _, info := range app.AccessAll() {
 		if info.Role != ui.RoleOption {
 			continue
 		}
 		top, bottom := info.Bounds.Y, info.Bounds.Y+info.Bounds.H
-		overlap := min(bottom, viewport.Y+viewport.H) - max(top, viewport.Y)
+		overlap := min(bottom, viewport.Y+viewport.H) - max(top, rowsTop)
 		if overlap < 2 {
 			continue
 		}
@@ -548,4 +549,57 @@ func scrollCommandResults(t *testing.T, app *ui.Tester) {
 	viewport := commandResultsViewport(t, app)
 	app.Scroll(viewport.Bounds.X+viewport.Bounds.W/2, viewport.Bounds.Y+viewport.Bounds.H/2, 0, 4000)
 	app.Frame()
+}
+
+func TestCommandBarKeyboardScrollsByWholeRowsOnlyWhenNeeded(t *testing.T) {
+	model := commandOverflowModel()
+	app := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+	viewport := commandResultsViewport(t, app)
+	snapshot := func() map[string]float32 {
+		rows := map[string]float32{}
+		for _, row := range visibleCommandRows(app, viewport.Bounds) {
+			rows[row.Name] = row.Bounds.Y
+		}
+		return rows
+	}
+	for range 12 {
+		app.Key(0, ui.KeyDown)
+	}
+	app.Frame()
+	assertCommandResultsWholeRows(t, app, 820)
+	before := snapshot()
+	if len(before) == 0 {
+		t.Fatal("no visible rows before KeyUp")
+	}
+	app.Key(0, ui.KeyUp)
+	app.Frame()
+	after := snapshot()
+	if len(after) != len(before) {
+		t.Fatalf("one KeyUp changed the visible rows from %d to %d", len(before), len(after))
+	}
+	for name, y := range before {
+		if after[name] != y {
+			t.Errorf("row %q moved from y=%v to y=%v on a KeyUp that should not scroll", name, y, after[name])
+		}
+	}
+	assertCommandResultsWholeRows(t, app, 820)
+	for range 8 {
+		app.Key(0, ui.KeyUp)
+	}
+	app.Frame()
+	scrolled := snapshot()
+	var shared int
+	for name, y := range scrolled {
+		if _, ok := before[name]; ok {
+			shared++
+			if d := y - before[name]; d < 36.5 || d > 37.5 {
+				t.Errorf("row %q shifted by %v scrolling up, want one whole row stride 37", name, d)
+			}
+		}
+	}
+	if shared == 0 {
+		t.Error("scrolling up past the top visible row did not move any row")
+	}
+	assertCommandResultsWholeRows(t, app, 820)
+	assertSelectedCommandRowFullyVisible(t, app)
 }

@@ -102,12 +102,22 @@ func (s ShellTokens) CommandResultsMaxHeight(top, height float32) float32 {
 	return commandResultsChrome + commandResultsStride*float32(s.CommandResultsVisibleRows(top, height))
 }
 
-func (s ShellTokens) CommandResultsScrollY(index int, top, height float32) float32 {
+func (s ShellTokens) CommandResultsScrollY(currentY float32, index int, top, height float32) float32 {
 	visible := s.CommandResultsVisibleRows(top, height)
-	if index < visible {
-		return 0
+	rowTop := commandResultsPad + float32(index)*commandResultsStride
+	rowBottom := rowTop + s.CommandRow
+	viewportInner := commandResultsPad + float32(visible)*commandResultsStride
+	if rowTop-currentY < commandResultsPad {
+		return float32(index) * commandResultsStride
 	}
-	return commandResultsPad + float32(index-visible+1)*commandResultsStride
+	if rowBottom-currentY > viewportInner {
+		return float32(index-visible+1) * commandResultsStride
+	}
+	return currentY
+}
+
+func (s ShellTokens) CommandResultsEndScrollY(count int, top, height float32) float32 {
+	return float32(max(0, count-s.CommandResultsVisibleRows(top, height))) * commandResultsStride
 }
 
 var Clear = white(0)

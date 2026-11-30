@@ -355,9 +355,9 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 		})
 		switch {
 		case bar.selection.Moved:
-			resultsScroll.Y = portrait.Shell.CommandResultsScrollY(bar.selection.Index, top, height)
+			resultsScroll.Y = portrait.Shell.CommandResultsScrollY(resultsScroll.Y, bar.selection.Index, top, height)
 		case len(items) > 0 && resultsScroll.MaxY > 0 && resultsScroll.Y >= resultsScroll.MaxY-1:
-			resultsScroll.Y = portrait.Shell.CommandResultsScrollY(len(items)-1, top, height)
+			resultsScroll.Y = portrait.Shell.CommandResultsEndScrollY(len(items), top, height)
 		}
 		ui.Scroll(c.Key("command results")).FillWidth().MaxHeight(portrait.Shell.CommandResultsMaxHeight(top, height)).
 			Padding(6, 6, 6, 6).Gap(1).BorderWidth(1, 0, 0, 0).BorderColor(portrait.Colors.Line).Role(ui.RoleListBox).Label("Results").

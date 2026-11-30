@@ -88,3 +88,27 @@ func TestClearIsTransparentButNotTheZeroColor(t *testing.T) {
 		t.Errorf("clear %+v", portrait.Clear)
 	}
 }
+
+func TestCommandResultsScrollYClampsToTheVisibleWindow(t *testing.T) {
+	top := portrait.Shell.CommandDialogTop(820)
+	visible := portrait.Shell.CommandResultsVisibleRows(top, 820)
+	if visible != 9 {
+		t.Fatalf("visible rows at 820 = %d, want 9", visible)
+	}
+	scrolled := float32(4 * 37)
+	if got := portrait.Shell.CommandResultsScrollY(scrolled, 8, top, 820); got != scrolled {
+		t.Errorf("scrolling to a fully visible row moved the scroll to %v, want unchanged %v", got, scrolled)
+	}
+	if got := portrait.Shell.CommandResultsScrollY(scrolled, 3, top, 820); got != 3*37 {
+		t.Errorf("scrolling up past the top visible row = %v, want row aligned at top %v", got, 3*37)
+	}
+	if got := portrait.Shell.CommandResultsScrollY(scrolled, 13, top, 820); got != 5*37 {
+		t.Errorf("scrolling down past the bottom visible row = %v, want row aligned at bottom %v", got, 5*37)
+	}
+	if got := portrait.Shell.CommandResultsScrollY(0, 0, top, 820); got != 0 {
+		t.Errorf("first row at rest = %v, want 0", got)
+	}
+	if got := portrait.Shell.CommandResultsEndScrollY(19, top, 820); got != 10*37 {
+		t.Errorf("bottom snap = %v, want whole-row bottom alignment %v", got, 10*37)
+	}
+}

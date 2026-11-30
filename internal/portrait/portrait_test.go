@@ -188,6 +188,9 @@ func TestDarkColorsMatchTheirLockedValues(t *testing.T) {
 	if g := portrait.Materials.GlassSelected; !sameColor(g, ui.Hex("#1A1A1A").Alpha(0.85)) {
 		t.Errorf("dark glass-selected %+v", g)
 	}
+	if echo := portrait.Materials.Echo; !sameColor(echo, ui.RGBA(255, 255, 255, 0.14)) {
+		t.Errorf("dark echo %+v", echo)
+	}
 }
 
 func TestMaterialsMatchTheirLockedValues(t *testing.T) {
@@ -301,6 +304,9 @@ func TestGlassMatchesItsLockedValues(t *testing.T) {
 	}
 	if s := portrait.Materials.GlassHover; !sameColor(s, white(0.50)) {
 		t.Errorf("glass-hover %+v", s)
+	}
+	if s := portrait.Materials.Echo; !sameColor(s, white(0.50)) {
+		t.Errorf("echo %+v", s)
 	}
 }
 

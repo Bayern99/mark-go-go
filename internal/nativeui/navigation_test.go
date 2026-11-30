@@ -121,8 +121,11 @@ func checkFileTreeSelection(t *testing.T, app *ui.Tester, name string) {
 	}
 }
 
-func TestFileTreeCapsuleMovesVerticallyThenSettles(t *testing.T) {
+func TestFileTreeEchoLandsAtOnceForThePointer(t *testing.T) {
 	app, m := fileTreeMotionShell(ui.Preferences{})
+	two := mustAccess(t, app, ui.RoleTreeItem, "Two.md")
+	app.Move(two.Bounds.X+two.Bounds.W/2, two.Bounds.Y+two.Bounds.H/2)
+	app.Advance(time.Second)
 	from := fileTreePixels(t, app)
 	if err := app.Click("Two.md"); err != nil {
 		t.Fatal(err)
@@ -130,21 +133,23 @@ func TestFileTreeCapsuleMovesVerticallyThenSettles(t *testing.T) {
 	if m.Workspace.ActiveID != "two" {
 		t.Fatalf("click activated %q, want two", m.Workspace.ActiveID)
 	}
+	app.Advance(portrait.Motion.Hover)
+	landed := fileTreePixels(t, app)
+	if changed(from, landed) == 0 {
+		t.Fatal("the active file did not gain its echo wash")
+	}
 	app.Advance(portrait.Motion.Switch / 3)
-	mid := fileTreePixels(t, app)
-	app.Advance(time.Second)
-	to := fileTreePixels(t, app)
-	if changed(from, mid) == 0 || changed(mid, to) == 0 {
-		t.Fatal("selection capsule did not pass through an intermediate vertical position")
+	if n := changed(landed, fileTreePixels(t, app)); n != 0 {
+		t.Fatalf("file echo moved after a pointer switch: %d pixels changed", n)
 	}
 	app.Advance(time.Second)
-	if n := changed(to, fileTreePixels(t, app)); n != 0 {
-		t.Fatalf("selection capsule kept moving after settling: %d pixels changed", n)
+	if n := changed(landed, fileTreePixels(t, app)); n != 0 {
+		t.Fatalf("file echo kept moving after settling: %d pixels changed", n)
 	}
 	checkFileTreeSelection(t, app, "Two.md")
 }
 
-func TestFileTreeCapsuleLandsAtOnceForKeyboardOrReducedMotion(t *testing.T) {
+func TestFileTreeEchoLandsAtOnceForKeyboardOrReducedMotion(t *testing.T) {
 	t.Run("keyboard", func(t *testing.T) {
 		app, m := fileTreeMotionShell(ui.Preferences{})
 		focus(t, app, "One.md")

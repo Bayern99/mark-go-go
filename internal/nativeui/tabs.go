@@ -111,7 +111,7 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions) {
 				s.tabScroll = ""
 			}
 			row.Children(func() {
-				portrait.RowCapsule(c, row, selected, "documents")
+				portrait.RowCapsule(c, row, selected, s.documentCapsuleGroup)
 				tab := ui.ButtonBase(c.Key("tab")).Label(labels[d.ID]).Height(portrait.Shell.Row).Padding(0, 2, 0, 8).Gap(8).AlignItems(ui.Center).Justify(ui.Start).MinWidth(0).Grow(1).Shrink(1).ZIndex(1).Role(ui.RoleTab).TabStop(selected).AccessSelected(selected)
 				if status != "" {
 					tab.Description(status)
@@ -138,8 +138,12 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions) {
 					s.tabFocus = ""
 					s.focusedTab = true
 				}
+				if tab.Pressed() {
+					s.primeDocumentActivation(c, d.ID, d.Path)
+				}
 				if tab.Clicked() && a.Activate != nil {
 					s.leftOpen = false
+					s.recordActivation("documents", d.ID, d.Path)
 					a.Activate(d.ID)
 				}
 				if tab.Focused() && len(docs) > 1 && a.Activate != nil {
@@ -171,15 +175,20 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions) {
 				closeTab := portrait.QuietIconButton(c, portrait.IconX, "Close "+labels[d.ID]).Size(portrait.Sizes.Compact, portrait.Sizes.Compact).Radius(portrait.Radii.S).ZIndex(1)
 				portrait.RevealFor(c, closeTab, hovered || selected || closeTab.Hovered() || closeTab.Focused())
 				if closeTab.Clicked() && a.CloseDocument != nil {
+					s.pendingActivation = activationIntent{}
+					s.documentCapsuleGroup = ""
 					a.CloseDocument(d.ID)
 				}
 			})
 			contextOpen := ui.Local(row, "Portrait tab menu", func() bool { return false })
 			portrait.ContextMenu(c, row, contextOpen, func(menu *portrait.MenuBuilder) {
 				if menu.Item(portrait.MenuItemSpec{Label: "Activate", Icon: portrait.IconFileText}).Clicked() && a.Activate != nil {
+					s.recordActivation("documents", d.ID, d.Path)
 					a.Activate(d.ID)
 				}
 				if menu.Item(portrait.MenuItemSpec{Label: "Close Document", Icon: portrait.IconX}).Clicked() && a.CloseDocument != nil {
+					s.pendingActivation = activationIntent{}
+					s.documentCapsuleGroup = ""
 					a.CloseDocument(d.ID)
 				}
 			})

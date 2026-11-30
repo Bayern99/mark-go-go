@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"testing"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/egoist/mygo/ui"
@@ -93,6 +94,58 @@ func TestCompositedDarkCapsulesMeetContrastAcrossSpaces(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestEchoStatesAreDistinguishableAcrossSpaces(t *testing.T) {
+	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
+	for _, space := range portrait.Spaces {
+		for _, dark := range []bool{false, true} {
+			portrait.Use(space, dark)
+			scheme := space.In(dark)
+			grounds := []ui.Color{scheme.From, scheme.From.Mix(scheme.To, 0.64), scheme.To}
+			if !dark {
+				for i := range grounds {
+					grounds[i] = grounds[i].Mix(portrait.Colors.Ink, 0.06)
+				}
+			}
+			threshold := 1.10
+			if dark {
+				threshold = 1.15
+			}
+			for _, ground := range grounds {
+				app := ui.NewTesterWith(func(c *ui.Context) {
+					ui.Box(c).Fill().Background(ground).Children(func() {
+						ui.Row(c).Absolute().Top(20).Left(10).Size(40, 32)
+						hover := ui.Row(c).Absolute().Top(20).Left(70).Size(40, 32).Radius(portrait.Radii.M)
+						portrait.RowHover(hover, true)
+						echo := ui.Row(c).Absolute().Top(20).Left(130).Size(40, 32).Radius(portrait.Radii.M)
+						echo.Children(func() { portrait.RowWash(c, echo, true, "") })
+						hoveredEcho := ui.Row(c.Key("hovered-echo")).Absolute().Top(20).Left(190).Size(40, 32).Radius(portrait.Radii.M)
+						hoveredEcho.Children(func() { portrait.RowWash(c, hoveredEcho, true, "") })
+					})
+				}, 250, 80, ui.TesterOptions{Dark: dark})
+				app.Move(210, 36)
+				app.Advance(time.Second)
+				colors := make([][4]float64, 4)
+				for i, x := range []int{30, 90, 150, 210} {
+					pixel := app.Image().RGBAAt(x, 36)
+					colors[i] = wcagColor(ui.RGB(pixel.R, pixel.G, pixel.B))
+				}
+				for _, check := range []struct {
+					name                   string
+					foreground, background int
+				}{
+					{"echo/normal", 2, 0},
+					{"echo/hover", 2, 1},
+					{"hovered-echo/echo", 3, 2},
+				} {
+					if ratio := wcagContrast(colors[check.foreground], colors[check.background]); ratio < threshold {
+						t.Errorf("%s dark=%v ground=%+v %s contrast = %.4f, want at least %.2f", space.Name, dark, ground, check.name, ratio, threshold)
+					}
+				}
+			}
 		}
 	}
 }

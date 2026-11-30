@@ -51,6 +51,7 @@ var tokenProvenance = func() map[string]string {
 	for _, surface := range []string{"Card", "GlassCapsule"} {
 		register(sourceDerived, "Materials."+surface, "From", "To", "Shadows")
 	}
+	register(sourceDerived, "Materials", "Echo")
 	register(sourceDerived, "Frame", "Inset", "InnerRadius")
 	register(sourceDerived, "Form", "Field", "FieldCompact", "Radius", "PadX", "Gap", "AreaMin", "AreaCompact", "AreaPadY", "LabelGap", "HelpGap", "SelectMin", "SelectMax", "MenuRow", "MenuRadius", "MenuPad", "MenuMin", "MenuMax", "PopupMenuMin", "PopoverPad", "PopoverGap", "PopoverHeader", "PopoverWide", "DialogWidth", "DialogPad", "DialogGap", "ListMax", "BubbleRatio", "BubbleMax")
 	register(sourceDerived, "Settings", "TopBar", "Column", "ColumnPadX", "ColumnPadTop", "ColumnPadBottom", "RailSearchPad", "GroupGap", "HeadingGap", "NavRow", "Collapse", "Row", "RowCompact", "RowPadX", "RowPadY", "RowGap", "DescriptionMax", "StatusDot", "SpaceAspect", "SpaceBannerWidth", "SpaceSelectionRing", "SpaceColumns", "SpaceCardMin", "SpaceGap")
@@ -95,6 +96,7 @@ func TestEveryTokenDeclaresProvenance(t *testing.T) {
 		{"DefaultSkeleton", portrait.DefaultSkeleton},
 		{"Materials.Card", portrait.Materials.Card},
 		{"Materials.GlassCapsule", portrait.Materials.GlassCapsule},
+		{"Materials.Echo", portrait.Materials.Echo},
 		{"Frame", struct {
 			Inset, InnerRadius float32
 		}{portrait.FrameInset, portrait.FrameInnerRadius}},

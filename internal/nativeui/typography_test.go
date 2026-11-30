@@ -94,13 +94,13 @@ func TestSelectedFileRowIsHeavier(t *testing.T) {
 	}
 }
 
-func TestSelectedNavRowUsesAPaperCapsule(t *testing.T) {
+func TestSelectedNavRowUsesAnEchoWash(t *testing.T) {
 	under := func(kind string) (height, shadow, ground uint32) {
 		app := ui.NewTester(func(c *ui.Context) {
 			ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(40).Children(func() {
 				switch kind {
 				case "nav":
-					navRow(c, navItem{key: "selected", title: "Quiet Notes", icon: portrait.IconFileText, selected: true, group: "files"})
+					navRow(c, navItem{key: "selected", title: "Quiet Notes", icon: portrait.IconFileText, selected: true, echo: true, group: "files"})
 				case "capsule":
 					row := ui.Row(c).FillWidth().MinHeight(portrait.Sizes.Regular).Radius(portrait.Radii.M)
 					row.Children(func() { portrait.RowCapsule(c, row, true, "files") })
@@ -131,10 +131,11 @@ func TestSelectedNavRowUsesAPaperCapsule(t *testing.T) {
 	_, nav, ground := under("nav")
 	_, capsule, _ := under("capsule")
 	_, wash, _ := under("wash")
-	navToCapsule := absU32(nav, capsule)
-	navToWash := absU32(nav, wash)
-	if nav >= ground || navToCapsule > navToWash {
-		t.Fatalf("selected nav row shadow %d is closer to a flat wash %d than to a paper capsule %d (paper %d)", nav, wash, capsule, ground)
+	if nav != wash || nav != ground {
+		t.Fatalf("selected nav row shadow %d, echo wash %d, bare paper %d; echo rows must be flat", nav, wash, ground)
+	}
+	if capsule >= ground {
+		t.Fatalf("paper capsule shadow %d should remain distinct from bare paper %d", capsule, ground)
 	}
 }
 

@@ -9,9 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
-## [0.7.0] - 2026-11-30
+## [0.7.0-rc.1] - 2026-11-30
 
-0.7.0 是 0.6.0 之后的首个正式版，包含下方 [0.6.5-rc.1] 的全部内容；0.6.5 不再单独发布正式版。 0.7.0 is the first stable release after 0.6.0 and includes everything in 0.6.5-rc.1 below; 0.6.5 will not ship as a stable release.
+0.7.0 的首个候选版，包含下方 [0.6.5-rc.1] 的全部内容；0.6.5 不再单独发布正式版。 The first 0.7.0 release candidate, including everything in 0.6.5-rc.1 below; 0.6.5 will not ship as a stable release.
 
 ### 五行十六境 · Wu Xing 16 Spaces
 

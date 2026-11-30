@@ -79,8 +79,8 @@ func genUIFor(p Palette, materials MaterialSet, shimmer Skeleton) GenUITokens {
 				{Color: p.Accent.Alpha(0.11), At: 0.38},
 				{Color: p.Accent.Mix(p.Paper, 0.45).Alpha(0.19), At: 0.50},
 				{Color: ui.Transparent, At: 0.68}}}},
-		Source:      Surface{p.Paper, p.Paper, Shadows{out(0, 0, 0, 0.5, p.LineStrong)}},
-		SourceHover: Surface{p.Code, p.Code, Shadows{out(0, 0, 0, 0.5, p.LineStrong)}},
-		SourcePress: Surface{materials.RaisedPress.From, materials.RaisedPress.To, Shadows{out(0, 0, 0, 0.5, p.LineStrong)}},
+		Source:      Surface{From: p.Paper, To: p.Paper, Shadows: Shadows{out(0, 0, 0, 0.5, p.LineStrong)}},
+		SourceHover: Surface{From: p.Code, To: p.Code, Shadows: Shadows{out(0, 0, 0, 0.5, p.LineStrong)}},
+		SourcePress: Surface{From: materials.RaisedPress.From, To: materials.RaisedPress.To, Shadows: Shadows{out(0, 0, 0, 0.5, p.LineStrong)}},
 	}
 }

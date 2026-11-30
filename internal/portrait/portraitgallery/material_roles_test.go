@@ -26,8 +26,12 @@ func TestGlassSelectionShowsReliefInBothAppearances(t *testing.T) {
 				p := glass.RGBAAt(x, y)
 				return int(p.R) + int(p.G) + int(p.B)
 			}
-			if rim, face := luma(int(2*box.Y)+1), luma(int(2*box.Y)+8); rim <= face+3 {
+			rim, face := luma(int(2*box.Y)+1), luma(int(2*box.Y)+8)
+			if appearance == portrait.Dark && rim <= face+3 {
 				t.Errorf("inner top light is not visible: rim %d, face %d", rim, face)
+			}
+			if appearance == portrait.Light && rim != 3*255 {
+				t.Errorf("crisp white top light = %d, want saturated white", rim)
 			}
 			bottom := int(2 * (box.Y + box.H))
 			if near, far := luma(bottom+3), luma(bottom+20); near >= far-4 {

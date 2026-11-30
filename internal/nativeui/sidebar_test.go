@@ -195,7 +195,10 @@ func sceneryAt(app *ui.Tester, x, y int) [3]int {
 
 func within(pixel [3]int, space portrait.Space) bool {
 	s := space.Light
-	from, to := [3]int{int(s.From.R), int(s.From.G), int(s.From.B)}, [3]int{int(s.To.R), int(s.To.G), int(s.To.B)}
+	darkenedFrom := s.From.Mix(ui.Hex("#1D1B1C"), 0.06)
+	darkenedTo := s.To.Mix(ui.Hex("#1D1B1C"), 0.06)
+	from := [3]int{int(darkenedFrom.R), int(darkenedFrom.G), int(darkenedFrom.B)}
+	to := [3]int{int(darkenedTo.R), int(darkenedTo.G), int(darkenedTo.B)}
 	for i := range pixel {
 		if pixel[i] < min(from[i], to[i])-2 || pixel[i] > max(from[i], to[i])+2 {
 			return false

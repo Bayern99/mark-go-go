@@ -160,6 +160,9 @@ func (s Space) Paint(e ui.Element, translucent bool) ui.Element {
 	top := sc.From.Mix(sc.To, 0.22)
 	mid := sc.From.Mix(sc.To, 0.64)
 	bot := sc.To
+	if !active.dark {
+		top, mid, bot = top.Mix(Colors.Ink, 0.06), mid.Mix(Colors.Ink, 0.06), bot.Mix(Colors.Ink, 0.06)
+	}
 	if translucent {
 		top, mid, bot = top.Alpha(sceneryTranslucent), mid.Alpha(sceneryTranslucent), bot.Alpha(sceneryTranslucent)
 	}

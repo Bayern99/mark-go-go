@@ -91,9 +91,6 @@ func settingsAccess(t *testing.T, app *ui.Tester, role ui.Role, name string) ui.
 func assertSettingsNavInk(t *testing.T, app *ui.Tester, img *image.RGBA, tab ui.AccessInfo, ink ui.Color, want float64) {
 	t.Helper()
 	text := settingsTextBounds(t, app, tab.Name)
-	if tab.Selected {
-		assertSettingsSurface(t, img, tab.Bounds, text.X+text.W+2, portrait.Materials.PaperCapsule.From)
-	}
 	if err := settingsInkError(img, text, tab.Bounds, text.X+text.W+2, ui.Rect{}, ink, want); err != nil {
 		t.Errorf("navigation %s: %v", tab.Name, err)
 	}

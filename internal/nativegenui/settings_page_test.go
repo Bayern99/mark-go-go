@@ -264,8 +264,19 @@ func TestReasoningEffortAppearsOnlyForAModelThatOffersIt(t *testing.T) {
 		CurrentModel:  "gpt-6-sol",
 		ThoughtLevels: []genui.Choice{{Value: "low"}, {Value: "high"}},
 	}
-	if app := pageTester(p, ""); !app.HasText("Reasoning effort") {
+	app := pageTester(p, "")
+	if !app.HasText("Reasoning effort") {
 		t.Fatalf("a model with effort levels hides the choice: %q", app.Texts())
+	}
+	if app.HasText("How long the model may think before answering.") {
+		t.Fatal("Reasoning effort still shows its removed description")
+	}
+	app = pageTester(p, "think before answering")
+	if !app.HasText("Reasoning effort") {
+		t.Fatalf("think before answering did not keep Reasoning effort: %q", app.Texts())
+	}
+	if app.HasText("How long the model may think before answering.") {
+		t.Fatal("search surfaced the removed Reasoning effort description")
 	}
 }
 

@@ -1,6 +1,7 @@
 package nativeui_test
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -164,6 +165,7 @@ func TestSettingsSearchKeepsRemovedDescriptionPhrases(t *testing.T) {
 		{"follow macos automatically", "Appearance mode"},
 		{"reading text size in points", "Text size"},
 		{"paper size used for pdf export", "Paper size"},
+		{"each folder keeps its own pigment scenery", "Space for this workspace"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			var shell nativeui.Shell
@@ -180,6 +182,82 @@ func TestSettingsSearchKeepsRemovedDescriptionPhrases(t *testing.T) {
 				t.Fatalf("query %q did not keep %q visible: %v", tc.query, tc.control, app.Texts())
 			}
 		})
+	}
+}
+
+func TestSettingsSearchFindsCommandBarByRemovedPhrase(t *testing.T) {
+	var shell nativeui.Shell
+	model := libraryModel()
+	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	app.Frame()
+	app.Key(ui.Cmd, ui.KeyComma)
+	app.Frame()
+	app.Key(0, ui.KeySlash)
+	app.Type("search files and run commands")
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleGroup, "Command Bar"); !ok {
+		t.Fatalf("search did not keep the Command Bar row: %v", app.Texts())
+	}
+}
+
+func TestSpaceRowDescriptionIsTheWorkspaceName(t *testing.T) {
+	var shell nativeui.Shell
+	model := libraryModel()
+	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	app.Frame()
+	shell.OpenSettings("appearance")
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleGroup, "Space for this workspace"); !ok {
+		t.Fatal("Space row is missing")
+	}
+	if app.HasText("each folder keeps its own pigment scenery and accent") {
+		t.Fatal("Space row still shows the removed scenery phrase")
+	}
+	model.Workspace.Name = ""
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleGroup, "Space for this workspace"); !ok {
+		t.Fatal("unnamed workspace hid the Space row")
+	}
+	if app.HasText("each folder keeps its own pigment scenery and accent") {
+		t.Fatal("unnamed Space row still shows the removed scenery phrase")
+	}
+}
+
+func TestShortcutRowsDropRestatedDescriptionsAndShowCommandBarKeys(t *testing.T) {
+	var shell nativeui.Shell
+	model := libraryModel()
+	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	app.Frame()
+	shell.OpenSettings("shortcuts")
+	app.Frame()
+	for _, title := range []string{
+		"Command Bar", "Settings", "Sidebar", "Research", "Preview ↔ Markdown", "Previous document",
+		"Close document", "Open document", "Open folder", "Save", "Find", "Duplicate",
+		"Save note or block", "Cancel", "Dismiss", "Search settings",
+	} {
+		if _, ok := app.AccessByRole(ui.RoleGroup, title); !ok {
+			t.Fatalf("missing shortcut row %q: %v", title, app.Texts())
+		}
+	}
+	primary, alternate, also := "Ctrl+K", "Ctrl+T", "also Ctrl+T"
+	if runtime.GOOS == "darwin" {
+		primary, alternate, also = "⌘ K", "⌘ T", "also ⌘T"
+	}
+	if _, ok := app.AccessByRole(ui.RoleText, primary); !ok {
+		t.Fatalf("Command Bar is missing primary %q: %v", primary, app.Texts())
+	}
+	if _, ok := app.AccessByRole(ui.RoleText, alternate); !ok {
+		t.Fatalf("Command Bar is missing alternate %q: %v", alternate, app.Texts())
+	}
+	for _, phrase := range []string{
+		"Search files and run commands",
+		"Open the Settings Center",
+		"Show or hide navigation",
+		also,
+	} {
+		if app.HasText(phrase) {
+			t.Fatalf("shortcut row still shows %q", phrase)
+		}
 	}
 }
 

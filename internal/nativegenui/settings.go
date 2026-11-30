@@ -32,7 +32,7 @@ const (
 func (p *panel) settingsPage() nativeui.SettingsPage {
 	return nativeui.SettingsPage{
 		ID: "genui", Plugin: "genui", DefaultSection: true, Label: "GenUI", Icon: portrait.IconSparkle, Order: 210,
-		Keywords: []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs."},
+		Keywords: []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs.", "How long the model may think before answering."},
 		Dirty: func() bool {
 			id, backend := p.settings.GenUI.Active()
 			defaults := workspace.DefaultSettings().GenUI.For(id)
@@ -142,7 +142,7 @@ func (p *panel) drawDefaults(c *ui.Context, id string, backend workspace.GenUIBa
 			})
 		}
 		if showEffort && len(levels) > 0 {
-			rows.Row(portrait.RowSpec{Title: "Reasoning effort", Description: "How long the model may think before answering."}, func() {
+			rows.Row(portrait.RowSpec{Title: "Reasoning effort"}, func() {
 				options := make([]portrait.Option, 0, len(levels))
 				for _, level := range levels {
 					label := level.Name

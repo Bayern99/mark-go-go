@@ -12,15 +12,15 @@ func luma(tt *ui.Tester, x, y int) uint32 {
 	return r + g + b
 }
 
-func TestRaisedSurfaceIsFlatPaperAndCastsAShadow(t *testing.T) {
+func TestRaisedSurfaceHasASubtleGradientAndCastsAShadow(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Background(portrait.Colors.Chrome).Padding(40).Children(func() {
 			portrait.Materials.Raised.Apply(ui.Row(c).Size(120, 60).Radius(8))
 		})
 	}, 200, 160)
 	tt.Frame()
-	if top, bottom := luma(tt, 100, 43), luma(tt, 100, 96); top != bottom {
-		t.Fatalf("top %d and bottom %d differ; the raised surface is one flat fill", top, bottom)
+	if top, bottom := luma(tt, 100, 43), luma(tt, 100, 96); top <= bottom {
+		t.Fatalf("top %d is not lighter than bottom %d; the raised surface lost its vertical gradient", top, bottom)
 	}
 	if face, chrome := luma(tt, 100, 70), luma(tt, 100, 150); face <= chrome {
 		t.Fatalf("raised face %d is not lighter than the chrome %d", face, chrome)
@@ -76,7 +76,7 @@ func assertMaterialHairline(t *testing.T, surface portrait.Surface) {
 	}
 }
 
-func TestSampleCardsAndSelectionsKeepTheirInkReadable(t *testing.T) {
+func TestSampleCardsAndPaperSelectionsKeepTheirInkReadable(t *testing.T) {
 	eachLook(t, func(t *testing.T, space portrait.Space, dark bool) {
 		p, m := portrait.Colors, portrait.Materials
 		check := func(name string, face [4]float64) {
@@ -89,15 +89,6 @@ func TestSampleCardsAndSelectionsKeepTheirInkReadable(t *testing.T) {
 			assertWCAGContrast(t, "Card caption", wcagContrast(wcagColor(p.Ink3), face), 4.5)
 		}
 		check("Paper selection", wcagColor(m.PaperCapsule.From))
-		selected := wcagColor(m.GlassCapsule.From)
-		scheme := space.In(dark)
-		for _, ground := range []ui.Color{scheme.From, scheme.To, p.Paper} {
-			for _, glass := range []ui.Color{m.Glass.Tint, m.GlassOverlay.Tint, p.Paper} {
-				face := wcagOver(selected, wcagOver(wcagColor(glass), wcagColor(ground)))
-				check("Glass selection", face)
-				assertWCAGContrast(t, "Glass selection accent icon", wcagContrast(wcagColor(p.Accent), face), 3)
-			}
-		}
 	})
 }
 

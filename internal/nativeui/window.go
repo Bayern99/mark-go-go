@@ -252,6 +252,12 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 		workspace.WorkspacePresented.Listen(w.win, func(root string) {
 			w.refresh()
 			if w.snapshot.Page == workspace.WindowPageWorkspace && fsutil.SameRoot(w.snapshot.Root, root) {
+				w.shell.hideSidebar = false
+				w.shell.outline = false
+				if width, _ := w.win.ContentSize(); width < sidebarDocksAt {
+					w.shell.leftOpen = true
+					w.shell.rightOpen = false
+				}
 				w.presentWorkspace()
 			}
 		})

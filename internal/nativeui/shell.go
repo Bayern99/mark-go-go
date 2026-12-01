@@ -164,7 +164,9 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	if workspaceChanged {
 		s.workspaceID, s.query = m.Workspace.Root, s.queries[m.Workspace.Root]
 		s.filterOpen = s.query != ""
-		s.pendingActivation = activationIntent{}
+		if !s.pendingActivation.revealsTabs() {
+			s.pendingActivation = activationIntent{}
+		}
 		s.documentCapsuleGroup = ""
 	}
 	if s.activeID != m.Workspace.ActiveID {

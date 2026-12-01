@@ -278,6 +278,7 @@ func (s *Shell) welcomeCoverContent(c *ui.Context, m Model, a Actions, width, he
 			ui.Row(c).Padding(portrait.Shell.WelcomeActionsGap, 0, 0, 0).Gap(portrait.Shell.WelcomeActionLinkGap).AlignItems(ui.Center).Children(func() {
 				s.homeActionButtons(c, m, a)
 			})
+			homeResumeCaption(c, m, portrait.Colors.Ink.Alpha(0.75))
 		})
 	})
 }
@@ -304,6 +305,12 @@ func homeResumeTarget(m Model) string {
 	return target
 }
 
+func homeResumeCaption(c *ui.Context, m Model, ink ui.Color) {
+	if target := homeResumeTarget(m); target != "" {
+		portrait.Type.Meta.Apply(ui.Text(c, target)).TextColor(ink).MaxLines(1).Ellipsis("…").Padding(portrait.Form.Gap, 0, 0, 0)
+	}
+}
+
 func (s *Shell) focusHomeAction(button ui.Element) {
 	if s.homeFocus {
 		button.Focus()
@@ -314,14 +321,11 @@ func (s *Shell) focusHomeAction(button ui.Element) {
 func (s *Shell) homeActionButtons(c *ui.Context, m Model, a Actions) {
 	_, resume := homeResume(m)
 	if resume {
-		ui.Column(c).Gap(2).AlignItems(ui.Start).Children(func() {
-			button := portrait.ButtonWith(c, "Resume", "Resume", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Large}).Description(homeResumeTarget(m))
-			s.focusHomeAction(button)
-			if button.Clicked() && a.Resume != nil {
-				a.Resume()
-			}
-			portrait.Type.Meta.Apply(ui.Text(c, homeResumeTarget(m))).TextColor(portrait.Colors.Ink.Alpha(0.75)).MaxLines(1).Ellipsis("…")
-		})
+		button := portrait.ButtonWith(c, "Resume", "Resume", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Large}).Description(homeResumeTarget(m))
+		s.focusHomeAction(button)
+		if button.Clicked() && a.Resume != nil {
+			a.Resume()
+		}
 	}
 	look := portrait.ActionPrimary
 	if resume {
@@ -500,6 +504,9 @@ func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede po
 				s.toggleCommand(c, a)
 			}
 		})
+		if home {
+			homeResumeCaption(c, m, portrait.Colors.Ink3)
+		}
 		if !home && m.Workspace.Kind == "folder" {
 			return
 		}

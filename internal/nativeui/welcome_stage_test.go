@@ -470,6 +470,18 @@ func TestWelcomeCoverResumeAndOpenWorkspaceActions(t *testing.T) {
 	}
 	resume := mustWelcomeAccess(t, app, ui.RoleButton, "Resume").Bounds
 	open := mustWelcomeAccess(t, app, ui.RoleButton, "Open Folder").Bounds
+	newDoc := mustWelcomeAccess(t, app, ui.RoleButton, "New Document").Bounds
+	for name, b := range map[string]ui.Rect{"Open Folder": open, "New Document": newDoc} {
+		if b.Y != resume.Y || b.H != resume.H {
+			t.Errorf("%s at y=%v h=%v, Resume at y=%v h=%v; Home actions are not one aligned row", name, b.Y, b.H, resume.Y, resume.H)
+		}
+	}
+	if gap, want := open.X-(resume.X+resume.W), newDoc.X-(open.X+open.W); gap != want {
+		t.Errorf("Resume to Open Folder gap %v, Open Folder to New Document gap %v", gap, want)
+	}
+	if caption := mustWelcomeAccess(t, app, ui.RoleText, "Library · Notes.md").Bounds; caption.Y < resume.Y+resume.H || caption.X != resume.X {
+		t.Errorf("Resume caption %v is not below the action row starting at %v", caption, resume)
+	}
 	img := app.Image()
 	if d := welcomeColorDist(welcomeRGB(img, int(resume.X+8), int(resume.Y+resume.H/2)), portrait.Colors.Accent); d > 48 {
 		t.Fatalf("Resume is not the primary action: color distance %d", d)

@@ -62,6 +62,15 @@ type activationIntent struct {
 	source, documentID, path string
 }
 
+func (a activationIntent) revealsTabs() bool {
+	switch a.source {
+	case "documents", "command", "cycle":
+		return true
+	default:
+		return false
+	}
+}
+
 type Shell struct {
 	Plates   *plates.Store
 	WindowID string
@@ -97,11 +106,9 @@ type Shell struct {
 	tabScroll                                      string
 	pendingActivation                              activationIntent
 	documentCapsuleGroup                           string
-	filesFreeze, documentsFrozen                   bool
-	documentsFrozenCount                           int
 	filterReturn                                   ui.Handle
 	history                                        []string
-	leftWidth, rightWidth                          float32
+	leftWidth, rightWidth, docsSplit               float32
 	leftToggle, rightToggle                        ui.Handle
 	leftKeys, rightKeys                            portrait.KeyTrigger
 	queries                                        map[string]string
@@ -151,10 +158,13 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.drills = map[string]string{}
 		s.openCheckpoints = map[string]bool{}
 		s.selectedOutline = map[string]int{}
-		s.leftWidth, s.ready = portrait.Shell.SidebarWidth, true
+		if s.leftWidth == 0 {
+			s.leftWidth = portrait.Shell.SidebarWidth
+		}
 		if s.rightWidth == 0 {
 			s.rightWidth = portrait.Shell.ResearchWidth
 		}
+		s.ready = true
 	}
 	if s.windowPage != m.Workspace.Page {
 		s.windowPage = m.Workspace.Page
@@ -177,7 +187,9 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	if workspaceChanged {
 		s.workspaceID, s.query = m.Workspace.Root, s.queries[m.Workspace.Root]
 		s.filterOpen = s.query != ""
-		s.pendingActivation = activationIntent{}
+		if !s.pendingActivation.revealsTabs() {
+			s.pendingActivation = activationIntent{}
+		}
 		s.documentCapsuleGroup = ""
 	}
 	if s.activeID != m.Workspace.ActiveID {
@@ -194,8 +206,11 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		if s.activeID != "" {
 			s.openCheckpoints[s.activeID] = s.checkpoints
 		}
+		previous := s.activeID
 		s.activeID = m.Workspace.ActiveID
-		s.tabScroll = s.activeID
+		if previous == "" || intent.revealsTabs() {
+			s.tabScroll = s.activeID
+		}
 		s.leftOpen, s.checkpoints = false, s.openCheckpoints[s.activeID]
 	}
 	s.history = slices.DeleteFunc(s.history, func(id string) bool {
@@ -220,7 +235,9 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	}
 	if c.Shortcut(ui.Ctrl, ui.KeyTab) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
 		if len(s.history) > 1 && a.Activate != nil {
-			a.Activate(s.history[1])
+			id := s.history[1]
+			s.recordActivation("cycle", id, "")
+			a.Activate(id)
 		}
 	}
 	if !s.settingsOpen && m.Workspace.Page == workspace.WindowPageWorkspace && c.Shortcut(ui.Cmd, ui.KeyE) && doc.ID != "" && a.SetMode != nil {
@@ -470,7 +487,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 				return
 			}
 			actual := left
-			quietSplit(c, &t).Fill().Children(func() {
+			workspaceSplit(c, &t).Fill().Children(func() {
 				if ui.Split(c.Key("library-split"), &actual, func() { themed(c, &t).Fill().Children(func() { s.sidebar(c, m, a, true) }) }, stage).Fill().SplitReset(portrait.Shell.SidebarWidth).Changed() {
 					s.leftWidth = clamp(actual, portrait.Shell.SidebarMin, portrait.Shell.SidebarMax)
 				}
@@ -551,6 +568,12 @@ func quietSplit(c *ui.Context, t *ui.Theme) ui.Element {
 	quiet := *t
 	quiet.Border = portrait.Clear
 	return themed(c, &quiet)
+}
+
+func workspaceSplit(c *ui.Context, t *ui.Theme) ui.Element {
+	split := *t
+	split.Border = portrait.Colors.Line
+	return themed(c, &split)
 }
 
 func spaceOf(m Model) portrait.Space { return spaceNamed(m, m.Workspace.Root) }

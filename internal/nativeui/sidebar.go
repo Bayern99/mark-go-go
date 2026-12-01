@@ -42,61 +42,123 @@ func (s *Shell) sidebar(c *ui.Context, m Model, a Actions, docked bool) {
 		s.commandField(c, a)
 		navStack := ui.Column(c.Key("nav-stack")).FillWidth().Grow(1).MinHeight(collapsible).Gap(0)
 		navStack.Children(func() {
-			s.docsSection(c, m, a)
-			filesArea := ui.Column(c.Key("files-area")).FillWidth().Grow(1).MinHeight(collapsible).Gap(6)
-			filesArea.Children(func() {
-				s.navHeader(c, m, a)
-				if s.outline {
-					s.outlineList(c, m, a)
-				} else {
-					s.files(c, m, a)
-				}
-			})
-			freeze := filesArea.Hovered() || filesArea.FocusWithin() && c.KeyboardInput()
-			if freeze != s.filesFreeze {
-				s.filesFreeze = freeze
-				c.Invalidate()
-			}
+			s.docsFilesSplit(c, m, a, docked)
 		})
 		s.sidebarFooter(c, m, a)
 	})
 }
 
-type documentsHeightKey struct{}
-
-func documentsHeight(count int) float32 {
-	if count == 0 {
-		return collapsible
-	}
-	scrollHeight := min(portrait.Shell.Documents, float32(count)*portrait.Shell.Row+2*scrollContentInset)
-	return scrollHeight + 2*portrait.Form.Gap + 5*hairlineHeight
+func documentsMaxRows() int {
+	return int(portrait.Shell.Documents / portrait.Shell.Row)
 }
 
-func (s *Shell) docsSection(c *ui.Context, m Model, a Actions) {
-	count := len(m.Workspace.Documents)
-	if s.filesFreeze && !s.documentsFrozen {
-		s.documentsFrozen = true
-		s.documentsFrozenCount = count
-	}
-	if !s.filesFreeze {
-		s.documentsFrozen = false
-	}
-	if s.documentsFrozen {
-		count = s.documentsFrozenCount
-	}
-	section := ui.Column(c.Key("docs-section")).FillWidth().Shrink(0).Clip()
-	height := documentsHeight(count)
-	if portrait.Animates(c, c.KeyboardInput()) {
-		height = section.AnimateTo(documentsHeightKey{}, height, ui.Animation{Duration: portrait.Motion.Switch, Ease: portrait.Motion.EaseInOut.Easing()})
+func documentsDividerHeight() float32 {
+	return hairlineHeight
+}
+
+func documentsFilesMin() float32 {
+	return portrait.Sizes.Large + portrait.Form.Gap + 4*portrait.Sizes.Regular
+}
+
+func documentsChrome(docked bool) float32 {
+	pad := portrait.Shell.PageInset + portrait.Shell.PageInset/2
+	gaps := 3
+	chrome := pad + 2*portrait.Shell.Row + portrait.Form.Gap + hairlineHeight + portrait.Sizes.Regular
+	if docked {
+		pad = 2 * portrait.Shell.PageInset
+		gaps = 4
+		chrome = pad + portrait.Shell.PageBar + 2*portrait.Shell.Row + portrait.Form.Gap + hairlineHeight + portrait.Sizes.Regular
 	} else {
-		height = section.Jump(documentsHeightKey{}, height)
+		chrome += portrait.Shell.DrawerEdge + portrait.Sizes.Regular + portrait.Form.PopoverGap
 	}
-	section.Height(height).Children(func() {
-		s.documents(c, m, a)
-		ui.Box(c).Height(portrait.Form.Gap)
-		ui.Box(c).FillWidth().Height(hairlineHeight).Background(portrait.Colors.Line).Margin(2, 0)
-		ui.Box(c).Height(portrait.Form.Gap)
-	})
+	return chrome + float32(gaps)*portrait.Form.Gap
+}
+
+func documentsAvailableHeight(windowHeight float32, docked bool) float32 {
+	if docked {
+		return windowHeight
+	}
+	edge := portrait.Shell.DrawerEdge
+	return max(10*edge, windowHeight-2*edge)
+}
+
+func documentsFitRows(windowHeight float32, docked bool) int {
+	avail := documentsAvailableHeight(windowHeight, docked) - documentsChrome(docked) - documentsFilesMin() - documentsDividerHeight()
+	rows := int(avail / portrait.Shell.Row)
+	if rows < 1 {
+		rows = 1
+	}
+	return rows
+}
+
+func documentsVisibleRows(windowHeight float32, docked bool) int {
+	rows := documentsFitRows(windowHeight, docked)
+	if maxRows := documentsMaxRows(); rows > maxRows {
+		rows = maxRows
+	}
+	return rows
+}
+
+func documentsScrollHeight(windowHeight float32, docked bool) float32 {
+	return float32(documentsVisibleRows(windowHeight, docked)) * portrait.Shell.Row
+}
+
+func documentsChosenHeight(windowHeight float32, docked bool, preferred float32) float32 {
+	fit := documentsFitRows(windowHeight, docked)
+	rows := documentsVisibleRows(windowHeight, docked)
+	if preferred > 0 {
+		rows = int(preferred / portrait.Shell.Row)
+		if rows < 1 {
+			rows = 1
+		}
+		if rows > fit {
+			rows = fit
+		}
+	}
+	return float32(rows) * portrait.Shell.Row
+}
+
+const documentsSplitResetOffset = 0.25
+
+func documentsClampSplit(h, windowHeight float32, docked bool) float32 {
+	minH := portrait.Shell.Row
+	maxH := float32(documentsFitRows(windowHeight, docked)) * portrait.Shell.Row
+	if h < minH {
+		return minH
+	}
+	if h > maxH {
+		return maxH
+	}
+	return h
+}
+
+func (s *Shell) docsFilesSplit(c *ui.Context, m Model, a Actions, docked bool) {
+	_, height := c.Size()
+	defaultH := documentsScrollHeight(height, docked)
+	viewport := documentsChosenHeight(height, docked, s.docsSplit)
+	shown := defaultH
+	if s.docsSplit > 0 {
+		shown = documentsClampSplit(s.docsSplit, height, docked)
+	}
+	resetMark := defaultH + documentsSplitResetOffset
+	if ui.SplitVertical(c.Key("docs-split"), &shown, func() {
+		s.documents(c, m, a, viewport)
+	}, func() {
+		filesArea := ui.Column(c.Key("files-area")).FillWidth().Grow(1).MinHeight(collapsible).Gap(6)
+		filesArea.Children(func() {
+			s.navHeader(c, m, a)
+			if s.outline {
+				s.outlineList(c, m, a)
+			} else {
+				s.files(c, m, a)
+			}
+		})
+	}).Fill().SplitReset(resetMark).Changed() {
+		s.docsSplit = documentsClampSplit(shown, height, docked)
+		if shown == resetMark {
+			s.docsSplit = 0
+		}
+	}
 }
 
 func (s *Shell) primeDocumentActivation(c *ui.Context, documentID, path string) {
@@ -111,6 +173,9 @@ func (s *Shell) primeDocumentActivation(c *ui.Context, documentID, path string) 
 func (s *Shell) recordActivation(source, documentID, path string) {
 	s.pendingActivation = activationIntent{source: source, documentID: documentID, path: path}
 	if documentID != "" && documentID == s.activeID {
+		if s.pendingActivation.revealsTabs() {
+			s.tabScroll = documentID
+		}
 		s.pendingActivation = activationIntent{}
 		s.documentCapsuleGroup = ""
 	}
@@ -222,7 +287,7 @@ func (s *Shell) space(c *ui.Context, m Model, a Actions) {
 	}
 	switcher.Children(func() {
 		space.Swatch(ui.Box(c).Size(portrait.Shell.Swatch, portrait.Shell.Swatch).Radius(portrait.Radii.XS).Shrink(0).AccessHidden(true))
-		portrait.Shell.WorkspaceName.Apply(ui.Text(c, name)).FontWeight(600).TextColor(portrait.Colors.Ink).MaxLines(1).Ellipsis("…").MinWidth(0).Shrink(1)
+		portrait.Shell.WorkspaceName.Apply(ui.Text(c, name)).FontWeight(600).TextColor(portrait.Colors.Ink).SingleLine().TruncateMiddle().Ellipsis("…").MinWidth(0).Shrink(1)
 		ui.Row(c).Grow(1)
 		portrait.Glyph(c, portrait.IconCaretDown, portrait.IconSizes.XS, portrait.Colors.Ink2)
 	})
@@ -350,7 +415,7 @@ func (s *Shell) drillAncestors(c *ui.Context, root, name, dir string) {
 			}
 			b.Children(func() {
 				portrait.Glyph(c, portrait.IconCaretLeft, portrait.Type.Meta.Size, ink).Shrink(0)
-				portrait.Type.Meta.Apply(ui.Text(c, label)).TextColor(ink).MaxLines(1).Ellipsis("…").MinWidth(0)
+				portrait.Type.Meta.Apply(ui.Text(c, label)).TextColor(ink).SingleLine().TruncateMiddle().Ellipsis("…").MinWidth(0)
 			})
 			if b.Clicked() {
 				s.drillTo(root, target)
@@ -369,7 +434,7 @@ func (s *Shell) drillAncestors(c *ui.Context, root, name, dir string) {
 			ui.Box(c).Shrink(0).Background(portrait.Colors.Paper).Radius(portrait.Radii.XS).Children(func() {
 				portrait.Glyph(c, portrait.IconFolderOpen, portrait.Type.Meta.Size, portrait.Colors.Accent)
 			})
-			portrait.Type.Meta.Apply(ui.Text(c, current)).FontWeight(600).TextColor(portrait.Colors.Ink).MaxLines(1).Ellipsis("…").MinWidth(0)
+			portrait.Type.Meta.Apply(ui.Text(c, current)).FontWeight(600).TextColor(portrait.Colors.Ink).SingleLine().TruncateMiddle().Ellipsis("…").MinWidth(0)
 		})
 	})
 }
@@ -598,6 +663,14 @@ func (s *Shell) scrollState(key string) *ui.ScrollState {
 		s.scrolls[key] = &ui.ScrollState{}
 	}
 	return s.scrolls[key]
+}
+
+func (s *Shell) DocumentsScrollY() float32 {
+	return s.scrollState("documents").Y
+}
+
+func (s *Shell) DocumentsSplit() float32 {
+	return s.docsSplit
 }
 
 type navItem struct {

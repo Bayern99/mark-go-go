@@ -230,7 +230,16 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 			}
 			w.refresh()
 			if w.snapshot.ActiveID == id && w.Source() != nil {
-				w.presentDocument()
+				w.presentWorkspace()
+			}
+		})
+		workspace.WorkspacePresented.Listen(w.win, func(root string) {
+			if !w.shell.settingsOpen {
+				return
+			}
+			w.refresh()
+			if w.snapshot.Page == workspace.WindowPageWorkspace && fsutil.SameRoot(w.snapshot.Root, root) {
+				w.presentWorkspace()
 			}
 		})
 		w.listenForCommands()
@@ -289,7 +298,7 @@ func (w *Window) refresh() {
 		w.focusSource = true
 	}
 	rootChanged := w.snapshot.ID == "" || next.Root != w.snapshot.Root
-	if next.ActiveID != "" && (w.shell.plateSlotHeld || w.shell.plate.phase == plateLoading) {
+	if next.Page != workspace.WindowPageHome && (w.shell.plateSlotHeld || w.shell.plate.phase == plateLoading) {
 		w.shell.releasePlates()
 	}
 	w.snapshot = next
@@ -519,7 +528,7 @@ func (w *Window) applyReveal() {
 	}
 }
 
-func (w *Window) presentDocument() {
+func (w *Window) presentWorkspace() {
 	if w.shell.settingsOpen {
 		w.shell.closeSettings()
 		w.shell.settingsReturnFocus = nil

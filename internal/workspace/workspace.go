@@ -22,8 +22,16 @@ type WorkspaceSummary struct {
 	Kind string `json:"kind"`
 }
 
+type WindowPage string
+
+const (
+	WindowPageHome      WindowPage = "home"
+	WindowPageWorkspace WindowPage = "workspace"
+)
+
 type WorkspaceSnapshot struct {
 	ID           string             `json:"id"`
+	Page         WindowPage         `json:"page"`
 	Root         string             `json:"root"`
 	Name         string             `json:"name"`
 	Kind         string             `json:"kind"`
@@ -68,10 +76,11 @@ type QuitFailure struct {
 }
 
 var (
-	WorkspaceChanged  = desktop.Event[WorkspaceSnapshot]{}
-	DocumentPresented = desktop.Event[string]{}
-	CommandRequested  = desktop.Event[NativeCommand]{}
-	QuitFailed        = desktop.Event[QuitFailure]{}
+	WorkspaceChanged   = desktop.Event[WorkspaceSnapshot]{}
+	WorkspacePresented = desktop.Event[string]{}
+	DocumentPresented  = desktop.Event[string]{}
+	CommandRequested   = desktop.Event[NativeCommand]{}
+	QuitFailed         = desktop.Event[QuitFailure]{}
 )
 
 const (
@@ -250,8 +259,13 @@ func (h *Service) snapshotWorkspaceLocked(win *mygo.Window) (WorkspaceSnapshot, 
 	if windowID == "" {
 		windowID = w.id
 	}
+	page := WindowPageWorkspace
+	if w.root == "" {
+		page = WindowPageHome
+	}
 	return WorkspaceSnapshot{
 		ID:           windowID,
+		Page:         page,
 		Root:         w.root,
 		Name:         w.name(),
 		Kind:         w.kind(),
@@ -365,6 +379,7 @@ func (h *Service) OpenWorkspace(ctx context.Context, root string) error {
 		if fsutil.SameRoot(item.root, abs) {
 			h.activateWorkspace(item.ws)
 			h.presentWorkspaceDocument(item.ws)
+			h.presentWorkspace(item.ws)
 			item.ws.win.Show()
 			item.ws.win.Focus()
 			h.rememberRoot(abs)
@@ -377,12 +392,17 @@ func (h *Service) OpenWorkspace(ctx context.Context, root string) error {
 	} else {
 		win = h.preferredWindow()
 	}
+	var opened *workspace
 	if win == nil {
 		win = h.newWorkspaceWindow(abs, filepath.Base(abs))
+		h.mu.Lock()
+		opened = h.byWindow[win]
+		h.mu.Unlock()
 	} else {
-		w := h.addWorkspaceToWindow("", abs, filepath.Base(abs), win)
-		h.activateWorkspace(w)
+		opened = h.addWorkspaceToWindow("", abs, filepath.Base(abs), win)
+		h.activateWorkspace(opened)
 	}
+	h.presentWorkspace(opened)
 	win.Show()
 	win.Focus()
 	h.rememberRoot(abs)
@@ -478,6 +498,12 @@ func (h *Service) presentWorkspaceDocument(w *workspace) {
 	h.mu.Unlock()
 	if s != nil {
 		h.presentDocument(s)
+	}
+}
+
+func (h *Service) presentWorkspace(w *workspace) {
+	if w != nil && w.win != nil {
+		_ = WorkspacePresented.Emit(w.win, w.root)
 	}
 }
 

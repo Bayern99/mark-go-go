@@ -37,7 +37,7 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 			shell := Shell{Plates: store, WindowID: windowID}
 			width, height := int(tc.availW), int(tc.availH)
 			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, Model{}, Actions{}, Slots{})
+				shell.Draw(c, homeModel(), Actions{}, Slots{})
 			}, width, height)
 			app.Frame()
 			page := mustWelcomeAccess(t, app, ui.RoleMain, "Document").Bounds
@@ -107,6 +107,7 @@ func TestWelcomeStageFallsBackForDockedResearchAndHighContrast(t *testing.T) {
 			if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
 				t.Fatal("failed to warm full plate")
 			}
+			tc.model.Workspace.Page = workspace.WindowPageHome
 			shell := Shell{Plates: store, WindowID: windowID, hideSidebar: tc.hideSide}
 			width, height := 736, 576
 			if tc.model.Feynman {
@@ -131,7 +132,7 @@ func TestWelcomeStageMissingPlatesFallsBackWithoutCrashing(t *testing.T) {
 	store := plates.New(fstest.MapFS{})
 	shell := Shell{Plates: store, WindowID: "missing-plates", hideSidebar: true}
 	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, Model{}, Actions{}, Slots{})
+		shell.Draw(c, homeModel(), Actions{}, Slots{})
 	}, 736, 576)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
@@ -150,7 +151,7 @@ func TestLeavingWelcomeReleasesWindowFullPlates(t *testing.T) {
 		t.Fatal("failed to warm full plate")
 	}
 	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
-	model := Model{}
+	model := homeModel()
 	slots := Slots{Document: func(c *ui.Context) {
 		ui.Box(c).Fill().Background(portrait.Colors.Paper)
 	}}
@@ -161,6 +162,7 @@ func TestLeavingWelcomeReleasesWindowFullPlates(t *testing.T) {
 	if store.WindowFullCount(windowID) != 1 {
 		t.Fatalf("welcome full count = %d, want 1", store.WindowFullCount(windowID))
 	}
+	model.Workspace.Page = workspace.WindowPageWorkspace
 	model.Workspace.ActiveID = "untitled"
 	model.Workspace.Documents = []workspace.DocumentInfo{{ID: "untitled", Name: "Untitled", ViewMode: "preview"}}
 	app.Frame()
@@ -169,6 +171,34 @@ func TestLeavingWelcomeReleasesWindowFullPlates(t *testing.T) {
 	}
 	if app.HasText("Recent workspaces") {
 		t.Fatal("an existing untitled document returned to the welcome page")
+	}
+}
+
+func TestWorkspacePageIgnoresLateWelcomePlate(t *testing.T) {
+	const windowID = "workspace-late-plate"
+	store := welcomeFixtureStore(t, true, false)
+	shell := Shell{Plates: store, WindowID: windowID}
+	model := homeModel()
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, Actions{}, Slots{})
+	}, 1280, 820)
+	app.Frame()
+
+	model.Workspace = workspace.WorkspaceSnapshot{Page: workspace.WindowPageWorkspace, Kind: "folder", Name: "Library", Root: "/library"}
+	app.Frame()
+	if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
+		t.Fatal("failed to finish the late full plate")
+	}
+	app.Frame()
+
+	mustWelcomeAccess(t, app, ui.RoleNavigation, "Workspace navigation")
+	mustWelcomeAccess(t, app, ui.RoleTab, "Files")
+	mustWelcomeAccess(t, app, ui.RoleButton, "New Document")
+	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
+		t.Fatal("late plate changed the workspace back to the welcome cover")
+	}
+	if !app.HasText("Open a Markdown file from this folder.") {
+		t.Fatal("folder empty state disappeared after the late plate completed")
 	}
 }
 
@@ -205,7 +235,7 @@ func TestWelcomePlateReleasesPixelsOnlyAfterPaintAndAcrossReload(t *testing.T) {
 	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
 	releasedBeforePaint := false
 	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, Model{}, Actions{}, Slots{})
+		shell.Draw(c, homeModel(), Actions{}, Slots{})
 		if shell.plateReleased != nil && shell.platePainted != shell.plateReleased {
 			releasedBeforePaint = true
 		}
@@ -252,7 +282,7 @@ func TestWelcomeStageBannerDropsActivePlateAndReleasesWindowSlots(t *testing.T) 
 				t.Fatal("failed to warm full plate")
 			}
 			shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
-			model := Model{}
+			model := homeModel()
 			app := ui.NewTester(func(c *ui.Context) {
 				shell.Draw(c, model, Actions{}, Slots{})
 			}, 736, 576)
@@ -291,7 +321,7 @@ func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
 	}
 	shell := Shell{Plates: store, WindowID: "w5", hideSidebar: true}
 	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, Model{}, Actions{}, Slots{})
+		shell.Draw(c, homeModel(), Actions{}, Slots{})
 	}, 736, 576)
 	app.Frame()
 	if shell.plate.phase != plateSlotsBusy {
@@ -434,7 +464,7 @@ func TestWelcomeCoverActions(t *testing.T) {
 		{name: "open folder", action: "Open Folder"},
 		{name: "new document", action: "New Document"},
 		{name: "open recent", action: "Field Notes — /field"},
-		{name: "open folder in a workspace", action: "Open Folder", folder: true},
+		{name: "new document in a folder workspace", action: "New Document", folder: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const windowID = "welcome-actions"
@@ -442,9 +472,10 @@ func TestWelcomeCoverActions(t *testing.T) {
 			if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
 				t.Fatal("failed to warm full plate")
 			}
-			model := Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/field"}}}
+			model := homeModel()
+			model.Recents = []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/field"}}
 			if tc.folder {
-				model.Workspace = workspace.WorkspaceSnapshot{Kind: "folder", Name: "Library", Root: "/library"}
+				model.Workspace = workspace.WorkspaceSnapshot{Page: workspace.WindowPageWorkspace, Kind: "folder", Name: "Library", Root: "/library"}
 				model.Spaces = map[string]string{"/library": "FiveElements"}
 			}
 			calls := 0
@@ -454,6 +485,14 @@ func TestWelcomeCoverActions(t *testing.T) {
 				shell.Draw(c, model, Actions{OpenFolder: count, OpenFiles: count, NewDocument: count, OpenRecent: func(string) { count() }}, Slots{})
 			}, 1280, 820)
 			app.Frame()
+			if tc.folder {
+				mustWelcomeAccess(t, app, ui.RoleNavigation, "Workspace navigation")
+				mustWelcomeAccess(t, app, ui.RoleTab, "Files")
+				mustWelcomeAccess(t, app, ui.RoleTree, "Workspace files")
+				if !app.HasText("Open a Markdown file from this folder.") || app.HasText("A Quiet Place for Markdown.") {
+					t.Fatal("folder workspace did not keep its files and paper empty state")
+				}
+			}
 			if err := app.Click(tc.action); err != nil {
 				t.Fatal(err)
 			}
@@ -472,7 +511,7 @@ func TestWelcomeChromeHasCommandAndSettingsWithoutAppearance(t *testing.T) {
 	}
 	var appearances []portrait.Appearance
 	shell := Shell{Plates: store, WindowID: windowID}
-	model := Model{}
+	model := homeModel()
 	app := ui.NewTester(func(c *ui.Context) {
 		shell.Draw(c, model, Actions{SetAppearance: func(a portrait.Appearance) {
 			appearances = append(appearances, a)
@@ -512,7 +551,7 @@ func welcomeDarkQuietCover(t *testing.T) *ui.Tester {
 		t.Fatal("failed to warm GengMetal dark plate")
 	}
 	shell := &Shell{Plates: store, WindowID: windowID}
-	model := Model{Appearance: portrait.Dark, Spaces: map[string]string{"": space.Name}}
+	model := Model{Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageHome}, Appearance: portrait.Dark, Spaces: map[string]string{"": space.Name}}
 	app := ui.NewTester(func(c *ui.Context) {
 		shell.Draw(c, model, Actions{}, Slots{})
 	}, 1280, 820)
@@ -521,6 +560,10 @@ func welcomeDarkQuietCover(t *testing.T) *ui.Tester {
 		t.Fatal("photographic cover did not render")
 	}
 	return app
+}
+
+func homeModel() Model {
+	return Model{Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageHome}}
 }
 
 func welcomeFixtureStore(t *testing.T, full, thumbnails bool) *plates.Store {
@@ -571,6 +614,7 @@ func welcomeRGB(img *image.RGBA, x, y int) [3]uint8 {
 
 func welcomeCoverApp(t *testing.T, model Model) (*ui.Tester, *Shell) {
 	t.Helper()
+	model.Workspace.Page = workspace.WindowPageHome
 	const windowID = "welcome-cover"
 	store := welcomeFixtureStore(t, true, false)
 	space, ok := portrait.SpaceNamed("JiaWood")

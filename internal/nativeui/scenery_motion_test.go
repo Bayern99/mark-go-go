@@ -415,7 +415,7 @@ func newWelcomeApp(t *testing.T, store *plates.Store, windowID, space string) (*
 		t.Fatal("failed to warm the opening plate")
 	}
 	model := &Model{
-		Workspace: workspace.WorkspaceSnapshot{Kind: "folder", Name: "Library", Root: root},
+		Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageHome, Kind: "folder", Name: "Library", Root: root},
 		Spaces:    map[string]string{root: space},
 	}
 	shell := &Shell{Plates: store, WindowID: windowID}

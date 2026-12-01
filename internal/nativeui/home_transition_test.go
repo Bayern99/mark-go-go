@@ -1,12 +1,14 @@
 package nativeui
 
 import (
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -100,6 +102,64 @@ func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T
 	}
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 0 {
 		t.Fatalf("settled ordered transition retained %d plates", got)
+	}
+}
+
+func TestHomeWorkspaceEntryServicePresentationAfterWorkspaceFrame(t *testing.T) {
+	if !feedbackApp(t) {
+		return
+	}
+	host, _, w, app, _, _ := settingsOpenWorkspace(t)
+	store := plateStore(t, map[string][3]uint8{"metal_water_light": {20, 90, 140}})
+	space := mustSpace(t, "MetalWater")
+	mygo.RunOnMain(func() {
+		w.shell.closeSettings()
+		w.shell.Plates = store
+		w.shell.WindowID = "ordered-service-events"
+		w.setPreference(spacePreference+w.snapshot.Root, space.Name)
+		if _, ok := store.Full(w.shell.WindowID, space, false); !ok {
+			t.Error("failed to warm the service Home plate")
+		}
+	})
+	if err := host.ShowHome(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.settingsOpen })
+	mygo.RunOnMain(func() {
+		app.Frame()
+		app.Frame()
+	})
+	if got := store.WindowFullCount(w.shell.WindowID); got != 1 {
+		t.Fatalf("Home retained %d plates, want 1", got)
+	}
+	frameDone := make(chan struct{})
+	var frameOnce sync.Once
+	previousAfterWorkspaceChange := AfterWorkspaceChange
+	AfterWorkspaceChange = func() {
+		frameOnce.Do(func() {
+			app.Frame()
+			close(frameDone)
+		})
+	}
+	t.Cleanup(func() { AfterWorkspaceChange = previousAfterWorkspaceChange })
+	if err := host.Resume(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-frameDone:
+	case <-time.After(feedbackTimeout(t)):
+		t.Fatal("Workspace notification did not draw before presentation")
+	}
+	if got := store.WindowFullCount(w.shell.WindowID); got != 1 {
+		t.Fatalf("service Workspace frame released the source plate: slots = %d", got)
+	}
+	mygo.RunOnMain(func() { app.Frame() })
+	if !w.shell.homeEntryPhase.active() || w.shell.homeEntryPlate == nil {
+		t.Fatal("service FromHome presentation did not start after the Workspace frame")
+	}
+	mygo.RunOnMain(func() { app.Advance(portrait.Motion.Scenery) })
+	if got := store.WindowFullCount(w.shell.WindowID); got != 0 {
+		t.Fatalf("settled service transition retained %d plates", got)
 	}
 }
 

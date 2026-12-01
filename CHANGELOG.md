@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### 界面与材质 · Interface and materials
+
+- **侧栏打开文档区固定视口（#271）**：上方 Open Documents 按窗口可用高度使用固定行数滚动视口，打开、关闭、切换和指针离开 Files 都不再改变与 Files 的分界；从 Files 选择时保留滚动位置，命令栏、Ctrl+Tab 与上区键盘导航只做最小 reveal。 The open-documents list keeps a stable viewport, and only command, Control-Tab, and in-list keyboard navigation scroll a hidden tab into view.
+
 ## [0.7.0-rc.1] - 2026-11-30
 
 0.7.0 的首个候选版，包含下方 [0.6.5-rc.1] 的全部内容；0.6.5 不再单独发布正式版。 The first 0.7.0 release candidate, including everything in 0.6.5-rc.1 below; 0.6.5 will not ship as a stable release.

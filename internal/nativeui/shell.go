@@ -148,10 +148,13 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.drills = map[string]string{}
 		s.openCheckpoints = map[string]bool{}
 		s.selectedOutline = map[string]int{}
-		s.leftWidth, s.ready = portrait.Shell.SidebarWidth, true
+		if s.leftWidth == 0 {
+			s.leftWidth = portrait.Shell.SidebarWidth
+		}
 		if s.rightWidth == 0 {
 			s.rightWidth = portrait.Shell.ResearchWidth
 		}
+		s.ready = true
 	}
 	workspaceChanged := s.workspaceID != m.Workspace.Root
 	if workspaceChanged {
@@ -426,7 +429,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 				return
 			}
 			actual := left
-			quietSplit(c, &t).Fill().Children(func() {
+			workspaceSplit(c, &t).Fill().Children(func() {
 				if ui.Split(c.Key("library-split"), &actual, func() { themed(c, &t).Fill().Children(func() { s.sidebar(c, m, a, true) }) }, stage).Fill().SplitReset(portrait.Shell.SidebarWidth).Changed() {
 					s.leftWidth = clamp(actual, portrait.Shell.SidebarMin, portrait.Shell.SidebarMax)
 				}
@@ -507,6 +510,12 @@ func quietSplit(c *ui.Context, t *ui.Theme) ui.Element {
 	quiet := *t
 	quiet.Border = portrait.Clear
 	return themed(c, &quiet)
+}
+
+func workspaceSplit(c *ui.Context, t *ui.Theme) ui.Element {
+	split := *t
+	split.Border = portrait.Colors.Line
+	return themed(c, &split)
 }
 
 func spaceOf(m Model) portrait.Space { return spaceNamed(m, m.Workspace.Root) }

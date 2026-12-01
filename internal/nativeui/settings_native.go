@@ -14,7 +14,9 @@ import (
 const (
 	sidebarHiddenPreference  = "mgo.sidebar.hidden"
 	sidebarViewPreference    = "mgo.sidebar.view"
+	sidebarWidthPreference   = "mgo.sidebarWidth"
 	researchHiddenPreference = "mgo.research.hidden"
+	researchWidthPreference  = "mgo.researchWidth"
 	defaultViewPreference    = "mgo.viewMode.default"
 	readingSizePreference    = "mgo.editor.readingSize"
 	readingWidthPreference   = "mgo.editor.readingWidth"
@@ -113,7 +115,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 			},
 		},
 		{
-			ID: "appearance", Label: "Appearance", Icon: portrait.IconPalette, Order: 20,
+			ID: "appearance", Label: "Appearance", Icon: portrait.IconPalette, Order: 20, Gallery: true,
 			Keywords: []string{"appearance theme system light dark wu xing wuxing space spaces 五行 五行境 pigment scenery accent workspace", wuXingSpaceSearchKeywords(), "Choose Light, Dark, or follow macOS automatically.", spaceFolderKeyword},
 			Dirty:    func() bool { return m.Appearance != portrait.System || m.Spaces[m.Workspace.Root] != "" },
 			Reset:    func() { resetPreferences(a, appearancePreference, spacePreference+m.Workspace.Root) },
@@ -237,7 +239,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 		},
 	}
 	if slices.ContainsFunc(slots.Settings, func(page SettingsPage) bool { return page.Plugin == "feynman" }) {
-		keys := []string{researchHiddenPreference, "mgo.researchWidth"}
+		keys := []string{researchHiddenPreference, researchWidthPreference}
 		pages = append(pages, SettingsPage{
 			ID: "general", Plugin: "feynman", Label: "General", Icon: portrait.IconSlidersHorizontal, Order: 90,
 			Keywords: []string{"research feynman panel width divider resize", "Keep Feynman beside the document when there is room."},
@@ -265,11 +267,11 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 						}
 						if q.Match("Panel width", "Drag the divider to resize. The default is 376 points.", "research width") {
 							spec := portrait.RowSpec{Title: "Panel width", Description: "Drag the divider to resize. The default is 376 points."}
-							if m.Preferences["mgo.researchWidth"] != "" {
-								spec.Reset = func() { resetPreferences(a, "mgo.researchWidth"); s.rightWidth = portrait.Shell.ResearchWidth }
+							if m.Preferences[researchWidthPreference] != "" {
+								spec.Reset = func() { resetPreferences(a, researchWidthPreference); s.rightWidth = portrait.Shell.ResearchWidth }
 							}
 							rows.Row(spec, func() {
-								width := preference(m, "mgo.researchWidth", strconv.Itoa(int(portrait.Shell.ResearchWidth)))
+								width := preference(m, researchWidthPreference, strconv.Itoa(int(portrait.Shell.ResearchWidth)))
 								portrait.Type.UI.Apply(ui.Text(c, width+" pt")).TextColor(portrait.Colors.Ink2)
 							})
 						}

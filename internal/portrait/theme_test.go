@@ -81,6 +81,15 @@ func TestPopupMenuTokensStayOnTheClosedLadder(t *testing.T) {
 	if portrait.Settings.ColumnPadTop != 34 || portrait.Settings.RailSearchPad != 4 {
 		t.Fatalf("ColumnPadTop %v RailSearchPad %v, want 34 and 4", portrait.Settings.ColumnPadTop, portrait.Settings.RailSearchPad)
 	}
+	if portrait.Settings.FormColumn != 880 || portrait.Settings.FormMin != 560 || portrait.Settings.Column != 720 {
+		t.Fatalf("FormColumn %v FormMin %v Column %v, want 880, 560 and 720", portrait.Settings.FormColumn, portrait.Settings.FormMin, portrait.Settings.Column)
+	}
+	if portrait.SettingsShowPluginSections(portrait.Settings.FormMin + portrait.Form.MenuMin - 1) {
+		t.Fatal("plugin sections should collapse when the remaining form column is below FormMin")
+	}
+	if !portrait.SettingsShowPluginSections(portrait.Settings.FormMin + portrait.Form.MenuMin) {
+		t.Fatal("plugin sections should stay when the remaining form column is FormMin")
+	}
 }
 
 func TestClearIsTransparentButNotTheZeroColor(t *testing.T) {

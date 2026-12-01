@@ -51,13 +51,17 @@ func (s *Shell) settings(c *ui.Context, width float32, m Model, a Actions, slots
 						s.settingsSearch(c).Frame().Grow(1).MinWidth(0).MaxWidth(portrait.Form.ListMax)
 					})
 				}
-				s.settingsPane(c, current, catalog, query, wide, w >= portrait.Settings.Column)
+				s.settingsPane(c, current, catalog, query, wide, portrait.SettingsShowPluginSections(w))
 			})
 		})
 	}
 	if wide {
-		rail := clamp(s.leftWidth, portrait.Shell.SidebarMin, min(portrait.Shell.SidebarMax, width-2*inset-portrait.Shell.PageMin))
-		rail += hairlineHeight - inset/2
+		labels := make([]string, 0, len(catalog.categories))
+		for _, page := range catalog.categories {
+			labels = append(labels, page.Label)
+		}
+		rail := portrait.SettingsCategoryWidth(c, labels, 2*scrollContentInset)
+		rail = clamp(rail, portrait.Form.PadX*2+portrait.IconSizes.L, min(portrait.Shell.SidebarMax, width-2*inset-portrait.Shell.PageMin))
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			s.settingsRail(c, rail, catalog.categories)
 			paper(width - rail - 2*inset)
@@ -160,19 +164,20 @@ func (s *Shell) settingsBack(c *ui.Context) {
 }
 
 func (s *Shell) settingsRail(c *ui.Context, width float32, pages []SettingsPage) {
+	pad := max(portrait.Form.PadX, c.TitleBar().Left)
 	ui.Column(c).Width(width).FillHeight().Shrink(0).Padding(portrait.Shell.PageInset, 0).
 		Role(ui.RoleNavigation).Label("Settings navigation").Children(func() {
-		ui.Row(c).FillWidth().Height(portrait.Shell.PageBar).Padding(0, portrait.Form.PadX, 0, max(portrait.Form.PadX, c.TitleBar().Left)).
+		ui.Row(c).FillWidth().Height(portrait.Shell.PageBar).Padding(0, portrait.Form.PadX, 0, pad).
 			AlignItems(ui.Center).Gap(portrait.Form.Gap).DragWindow().Children(func() {
 			s.settingsBack(c)
 			portrait.Label(c, "Settings").FontWeight(600)
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			s.settingsSearch(c).Frame().Grow(1).Margin(portrait.Settings.RailSearchPad, portrait.Form.PadX)
+			s.settingsSearch(c).Frame().Grow(1).Margin(portrait.Settings.RailSearchPad, portrait.Form.PadX, portrait.Settings.RailSearchPad, pad)
 		})
-		ui.Column(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(0, portrait.Form.PadX).
+		ui.Column(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(0, portrait.Form.PadX, 0, pad).
 			Role(ui.RoleTabList).Label("Settings categories").Children(func() {
-			ui.Scroll(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(scrollContentInset).Gap(portrait.Form.HelpGap).Children(func() {
+			ui.Scroll(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(scrollContentInset, 0).Gap(portrait.Form.HelpGap).Children(func() {
 				for i, page := range pages {
 					if page.Section != "Footer" {
 						s.settingsNavItem(c, pages, i, page)
@@ -181,7 +186,7 @@ func (s *Shell) settingsRail(c *ui.Context, width float32, pages []SettingsPage)
 			})
 			for i, page := range pages {
 				if page.Section == "Footer" {
-					ui.Column(c).FillWidth().Padding(scrollContentInset).Children(func() { s.settingsNavItem(c, pages, i, page) })
+					ui.Column(c).FillWidth().Padding(scrollContentInset, 0).Children(func() { s.settingsNavItem(c, pages, i, page) })
 				}
 			}
 		})
@@ -358,7 +363,7 @@ func (s *Shell) settingsBody(c *ui.Context, current SettingsPage, catalog settin
 				gap = collapsible
 
 			}
-			ui.Column(c).FillWidth().MaxWidth(portrait.Settings.Column).Padding(portrait.Settings.ColumnPadTop, portrait.Settings.ColumnPadX, portrait.Settings.ColumnPadBottom, portrait.Settings.ColumnPadX).
+			ui.Column(c).FillWidth().MaxWidth(portrait.SettingsContentMax(!query.Active() && current.Gallery)).Padding(portrait.Settings.ColumnPadTop, portrait.Settings.ColumnPadX, portrait.Settings.ColumnPadBottom, portrait.Settings.ColumnPadX).
 				Gap(gap).Children(func() {
 				if !query.Active() {
 					s.settingsMatchedQuery, s.settingsMatchedPages = "", nil

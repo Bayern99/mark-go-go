@@ -680,11 +680,14 @@ func (w *Window) View(c *ui.Context) {
 		w.shell.hideSidebar = w.Preference(sidebarHiddenPreference) == "on"
 		w.shell.hideResearch = w.Preference(researchHiddenPreference) == "on"
 		w.shell.outline = w.Preference(sidebarViewPreference) == "outline"
-		if v, err := strconv.ParseFloat(w.Preference("mgo.researchWidth"), 32); err == nil && v >= float64(portrait.Shell.ResearchMin) && v <= float64(portrait.Shell.ResearchMax) {
+		if v, err := strconv.ParseFloat(w.Preference(researchWidthPreference), 32); err == nil && v >= float64(portrait.Shell.ResearchMin) && v <= float64(portrait.Shell.ResearchMax) {
 			w.shell.rightWidth = float32(v)
 		}
+		if v, err := strconv.ParseFloat(w.Preference(sidebarWidthPreference), 32); err == nil && v >= float64(portrait.Shell.SidebarMin) && v <= float64(portrait.Shell.SidebarMax) {
+			w.shell.leftWidth = float32(v)
+		}
 	}
-	oldWidth := w.shell.rightWidth
+	oldLeft, oldRight := w.shell.leftWidth, w.shell.rightWidth
 	readingSize, _ := strconv.ParseFloat(w.Preference(readingSizePreference), 32)
 	codeSize, _ := strconv.ParseFloat(w.Preference(codeSizePreference), 32)
 	readingWidth, _ := strconv.ParseFloat(w.Preference(readingWidthPreference), 32)
@@ -706,7 +709,10 @@ func (w *Window) View(c *ui.Context) {
 	w.shell.Draw(c, model, actions, slots)
 	w.DrawDialog(c)
 	w.updateMenu()
-	if oldWidth != 0 && oldWidth != w.shell.rightWidth {
-		w.setPreference("mgo.researchWidth", strconv.Itoa(int(w.shell.rightWidth)))
+	if oldRight != 0 && oldRight != w.shell.rightWidth {
+		w.setPreference(researchWidthPreference, strconv.Itoa(int(w.shell.rightWidth)))
+	}
+	if oldLeft != 0 && oldLeft != w.shell.leftWidth {
+		w.setPreference(sidebarWidthPreference, strconv.Itoa(int(w.shell.leftWidth)))
 	}
 }

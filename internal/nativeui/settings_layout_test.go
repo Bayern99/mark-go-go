@@ -24,7 +24,7 @@ func dragLayoutSidebar(t *testing.T, app *ui.Tester, width float32) {
 	t.Helper()
 	var divider ui.AccessInfo
 	for _, info := range app.AccessAll() {
-		if info.Role == ui.RoleSplitter {
+		if info.Role == ui.RoleSplitter && info.Bounds.H > info.Bounds.W {
 			divider = info
 			break
 		}

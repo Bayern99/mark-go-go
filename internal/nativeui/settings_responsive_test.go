@@ -150,7 +150,7 @@ func TestSidebarSplitterStaysVisibleAndResets(t *testing.T) {
 	app.Frame()
 	var divider ui.AccessInfo
 	for _, info := range app.AccessAll() {
-		if info.Role == ui.RoleSplitter {
+		if info.Role == ui.RoleSplitter && info.Bounds.H > info.Bounds.W {
 			divider = info
 			break
 		}
@@ -176,7 +176,7 @@ func TestSidebarSplitterStaysVisibleAndResets(t *testing.T) {
 	}
 	var resetHandle ui.AccessInfo
 	for _, info := range app.AccessAll() {
-		if info.Role == ui.RoleSplitter {
+		if info.Role == ui.RoleSplitter && info.Bounds.H > info.Bounds.W {
 			resetHandle = info
 			break
 		}

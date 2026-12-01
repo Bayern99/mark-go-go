@@ -46,6 +46,8 @@ jobs:
           fi
       - name: Check comment ratchet
         run: go test . -run TestCommentRatchet -count=1
+      - name: Home entry contrast on real plates
+        run: go test ./internal/nativeui -run '^TestHomeWorkspaceEntryRealPlateFileContrast$' -count=1
       - run: go tool mygo vet
       - name: Cross-compile Windows host
         run: GOOS=windows GOARCH=amd64 go build ./...
@@ -66,10 +68,10 @@ jobs:
             exclude: internal/nativeui internal/nativegenui internal/portrait internal/agent/feynman internal/nativefeynman internal/nativeeditor
           - { label: nativeui contrast Light, suite: nativeui, run: 'TestSettingsContrastOnPaintedSurfaces/.*/Light$' }
           - { label: nativeui contrast Dark, suite: nativeui, run: 'TestSettingsContrastOnPaintedSurfaces/.*/Dark$' }
-          - { label: nativeui 1/4, suite: nativeui, shard: 1, shards: 4, skip: TestSettingsContrastOnPaintedSurfaces }
-          - { label: nativeui 2/4, suite: nativeui, shard: 2, shards: 4, skip: TestSettingsContrastOnPaintedSurfaces }
-          - { label: nativeui 3/4, suite: nativeui, shard: 3, shards: 4, skip: TestSettingsContrastOnPaintedSurfaces }
-          - { label: nativeui 4/4, suite: nativeui, shard: 4, shards: 4, skip: TestSettingsContrastOnPaintedSurfaces }
+          - { label: nativeui 1/4, suite: nativeui, shard: 1, shards: 4, skip: 'TestSettingsContrastOnPaintedSurfaces|TestHomeWorkspaceEntryRealPlateFileContrast' }
+          - { label: nativeui 2/4, suite: nativeui, shard: 2, shards: 4, skip: 'TestSettingsContrastOnPaintedSurfaces|TestHomeWorkspaceEntryRealPlateFileContrast' }
+          - { label: nativeui 3/4, suite: nativeui, shard: 3, shards: 4, skip: 'TestSettingsContrastOnPaintedSurfaces|TestHomeWorkspaceEntryRealPlateFileContrast' }
+          - { label: nativeui 4/4, suite: nativeui, shard: 4, shards: 4, skip: 'TestSettingsContrastOnPaintedSurfaces|TestHomeWorkspaceEntryRealPlateFileContrast' }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -110,7 +112,7 @@ jobs:
           fi
           list="$(./.pkg.test -test.list . | grep -E '^(Test|Example|Fuzz)')"
           if [[ -n "${SKIP:-}" ]]; then
-            list="$(printf '%s\n' "$list" | grep -v "^${SKIP}$")"
+            list="$(printf '%s\n' "$list" | grep -Ev "^(${SKIP})$")"
           fi
           mine="$(printf '%s\n' "$list" | awk -v n="$SHARDS" -v k="$SHARD" '(NR - 1) % n == k - 1')"
           echo "shard $SHARD/$SHARDS runs $(printf '%s\n' "$mine" | grep -c . || true) tests"

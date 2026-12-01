@@ -99,6 +99,29 @@ func ResetAllMenuStates() {
 	}
 }
 
+func (w *Window) ShowHome() {
+	if w == nil {
+		return
+	}
+	if err := w.publish(w.snapshot.ActiveID, 0); err != nil {
+		w.failure = err.Error()
+		return
+	}
+	w.menuKnown = false
+	if w.snapshot.Page == workspace.WindowPageHome && w.shell.settingsOpen {
+		w.shell.closeSettings()
+		w.shell.settingsReturnFocus = nil
+	}
+	go w.action(func() error { return w.host.ShowHome(w.ctx) })
+}
+
+func (w *Window) Resume() {
+	if w == nil {
+		return
+	}
+	go w.action(func() error { return w.host.Resume(w.ctx) })
+}
+
 func (w *Window) OpenSettings(tab string, _ bool) {
 	if w == nil {
 		return
@@ -225,11 +248,8 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 		})
 		workspace.DocumentReloaded.Listen(w.win, w.reload)
 		workspace.DocumentPresented.Listen(w.win, func(id string) {
-			if !w.shell.settingsOpen {
-				return
-			}
 			w.refresh()
-			if w.snapshot.ActiveID == id && w.Source() != nil {
+			if w.snapshot.Page == workspace.WindowPageWorkspace && w.snapshot.ActiveID == id && w.Source() != nil {
 				w.presentWorkspace()
 			}
 		})
@@ -301,6 +321,10 @@ func (w *Window) refresh() {
 		w.focusSource = true
 	}
 	rootChanged := w.snapshot.ID == "" || next.Root != w.snapshot.Root
+	if next.Page == workspace.WindowPageHome && w.snapshot.Page != workspace.WindowPageHome && w.shell.settingsOpen {
+		w.shell.closeSettings()
+		w.shell.settingsReturnFocus = nil
+	}
 	if next.Page != workspace.WindowPageHome && (w.shell.plateSlotHeld || w.shell.plate.phase == plateLoading) {
 		w.shell.releasePlates()
 	}
@@ -431,6 +455,9 @@ func (w *Window) command(cmd workspace.NativeCommand) {
 		go w.host.PrepareQuit(w.ctx, cmd.Attempt, failure)
 		return
 	}
+	if w.snapshot.Page == workspace.WindowPageHome && cmd.Command != "closeWorkspace" {
+		return
+	}
 	d := w.documents[cmd.ID]
 	switch cmd.Command {
 	case "undo", "redo":
@@ -537,8 +564,8 @@ func (w *Window) presentWorkspace() {
 		w.shell.settingsReturnFocus = nil
 		w.shell.clearSceneryFade()
 		w.shell.sceneryPhase = sceneryUnset
-		w.focusSource = true
 	}
+	w.focusSource = true
 }
 
 func (w *Window) openDropped(paths []string) error {
@@ -609,7 +636,7 @@ func (w *Window) View(c *ui.Context) {
 		model.ReturnToGenUI = d.returnToGenUI && model.GenUI
 		model.Crumbs = d.crumbs
 	}
-	if d != nil && w.shell.wantsSections() {
+	if d != nil && w.snapshot.Page == workspace.WindowPageWorkspace && w.shell.wantsSections() {
 		if d.sections == nil || d.outlineVersion != d.source.Version() {
 			d.sections = workspace.ExtractSections(d.source.Source())
 			d.outlineVersion = d.source.Version()
@@ -653,13 +680,19 @@ func (w *Window) View(c *ui.Context) {
 		},
 		Activate:          func(id string) { go w.action(func() error { return w.host.Activate(w.ctx, id) }) },
 		ActivateWorkspace: func(id string) { go w.action(func() error { return w.host.ActivateWorkspace(w.ctx, id) }) },
+		ShowHome:          w.ShowHome,
+		Resume:            w.Resume,
 		CloseDocument:     documentCommand("close"),
 		CloseWorkspace:    func(id string) { w.requestClose("closeRoot", id, nil, c.KeyboardInput()) },
 		OpenPath:          w.openPath, Reveal: w.Reveal, SetMode: w.SetMode,
-		OpenFolder:     func() { go w.action(func() error { _, err := w.host.PickFolder(w.ctx); return err }) },
-		NewDocument:    func() { go w.action(func() error { _, err := w.host.New(w.ctx); return err }) },
-		OpenFiles:      func() { w.OpenFiles(c.KeyboardInput()) },
-		Find:           func() { w.win.EditContent("find") },
+		OpenFolder:  func() { go w.action(func() error { _, err := w.host.PickFolder(w.ctx); return err }) },
+		NewDocument: func() { go w.action(func() error { _, err := w.host.New(w.ctx); return err }) },
+		OpenFiles:   func() { w.OpenFiles(c.KeyboardInput()) },
+		Find: func() {
+			if w.snapshot.Page == workspace.WindowPageWorkspace {
+				w.win.EditContent("find")
+			}
+		},
 		Undo:           func() { w.command(workspace.NativeCommand{Command: "undo", ID: w.snapshot.ActiveID}) },
 		Save:           documentCommand("save"),
 		SaveAs:         documentCommand("saveAs"),

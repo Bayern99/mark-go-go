@@ -38,6 +38,7 @@ type Actions struct {
 	OpenPath                                                   func(path string, offset int)
 	Reveal                                                     func(int)
 	NewDocument, OpenFolder                                    func()
+	ShowHome, Resume                                           func()
 	Save, SaveAs, Rename, Move, Revert                         func(string)
 	ExportMarkdown                                             func(formatID string)
 	RefreshPandoc                                              func()
@@ -80,6 +81,8 @@ type Shell struct {
 	focusedTab, dark                               bool
 	checkpoints                                    bool
 	settingsOpen, workspaceMenu                    bool
+	windowPage                                     workspace.WindowPage
+	homeFocus, homeRightOpen, homeCover            bool
 	settingsResetKeys                              portrait.KeyTrigger
 	settingsVisible, settingsEntering              bool
 	settingsReturnFocus                            *ui.Handle
@@ -163,6 +166,23 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		}
 		s.ready = true
 	}
+	if s.windowPage != m.Workspace.Page {
+		s.windowPage = m.Workspace.Page
+		if s.windowPage == workspace.WindowPageHome {
+			s.homeFocus = true
+			s.homeRightOpen = s.rightOpen
+			s.leftOpen, s.rightOpen = false, false
+			s.workspaceMenu, s.checkpoints = false, false
+			s.closeSettings()
+			s.settingsReturnFocus = nil
+			if s.command.open {
+				s.closeCommand(a)
+			}
+		} else {
+			s.rightOpen = s.homeRightOpen
+			s.homeRightOpen = false
+		}
+	}
 	workspaceChanged := s.workspaceID != m.Workspace.Root
 	if workspaceChanged {
 		s.workspaceID, s.query = m.Workspace.Root, s.queries[m.Workspace.Root]
@@ -220,7 +240,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			a.Activate(id)
 		}
 	}
-	if !s.settingsOpen && c.Shortcut(ui.Cmd, ui.KeyE) && doc.ID != "" && a.SetMode != nil {
+	if !s.settingsOpen && m.Workspace.Page == workspace.WindowPageWorkspace && c.Shortcut(ui.Cmd, ui.KeyE) && doc.ID != "" && a.SetMode != nil {
 		if doc.ViewMode == "markdown" {
 			a.SetMode("preview")
 		} else {
@@ -269,7 +289,9 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	if returning {
 		c.Invalidate()
 		s.sidebarInstant = true
-		if s.settingsReturnFocus != nil && s.activeID == s.settingsReturnDocument {
+		if s.windowPage == workspace.WindowPageHome {
+			s.homeFocus = true
+		} else if s.settingsReturnFocus != nil && s.activeID == s.settingsReturnDocument {
 			s.settingsReturnFocus.Focus(c)
 		}
 		s.settingsReturnFocus = nil
@@ -303,12 +325,16 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	}
 	var coverPlate *ui.Bitmap
 	if !s.settingsVisible {
-		if m.Workspace.Page == workspace.WindowPageHome && m.Message == "" && m.Workspace.RestoreError == "" && !s.researchDocked {
+		if m.Workspace.Page == workspace.WindowPageHome && m.Message == "" && m.Workspace.RestoreError == "" {
 			coverPlate = s.welcomePlate(c, m, width, height)
 		} else {
 			s.releasePlates()
 		}
 	}
+	if coverPlate != nil && !s.homeCover {
+		s.homeFocus = true
+	}
+	s.homeCover = coverPlate != nil
 	root.Children(func() {
 		scenery := ui.Column(c).Fill().TextColor(portrait.Colors.Ink).Font(portrait.FontSans)
 		if s.settingsOpen && (scenery.Shortcut(0, ui.KeyEscape) || c.Shortcut(0, ui.KeyEscape)) {
@@ -340,6 +366,24 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			}
 			if s.settingsVisible {
 				s.settings(c, width, m, a, slots)
+				return
+			}
+			if m.Workspace.Page == workspace.WindowPageHome {
+				themed(c, &t).Fill().Padding(portrait.Shell.PageInset).Children(func() {
+					paperPage(c).Role(ui.RoleMain).Label("Document").Children(func() {
+						if m.Message != "" || m.Workspace.RestoreError != "" {
+							ui.Column(c).FillWidth().Padding(portrait.Shell.PageInset, portrait.Shell.PageInset, 0, portrait.Shell.PageInset).Gap(portrait.Shell.PageInset).Children(func() {
+								if m.Message != "" {
+									portrait.Alert(c, portrait.Tones.Danger, m.Message, "")
+								}
+								if m.Workspace.RestoreError != "" {
+									portrait.Alert(c, portrait.Tones.Danger, m.Workspace.RestoreError, "")
+								}
+							})
+						}
+						s.welcome(c, m, a)
+					})
+				})
 				return
 			}
 			target := float32(0)
@@ -492,7 +536,7 @@ func (s *Shell) captureSettingsFocus(c *ui.Context, a Actions) {
 			return
 		}
 	}
-	if a.CommandFocus != nil {
+	if a.CommandFocus != nil && s.windowPage != workspace.WindowPageHome {
 		if handle := a.CommandFocus(); handle != nil && s.activeID != "" {
 			s.settingsReturnFocus = handle
 		}

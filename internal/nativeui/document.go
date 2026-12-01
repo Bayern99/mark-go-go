@@ -376,12 +376,8 @@ func (s *Shell) welcomeFootnote(c *ui.Context, m Model, a Actions, width float32
 			row.Children(func() {
 				portrait.Shell.WelcomeRecentName.Apply(ui.Text(c, link.name)).TextColor(portrait.Colors.Ink).SingleLine()
 			})
-			if row.Clicked() {
-				if link.workspaceID != "" && a.ActivateWorkspace != nil {
-					a.ActivateWorkspace(link.workspaceID)
-				} else if a.OpenRecent != nil {
-					a.OpenRecent(link.root)
-				}
+			if row.Clicked() && a.OpenRecent != nil {
+				a.OpenRecent(link.root)
 			}
 			if i < min(4, len(links))-1 {
 				portrait.Shell.WelcomeRecentName.Apply(ui.Text(c, "·")).TextColor(portrait.Colors.Ink.Alpha(0.55)).SingleLine().AccessHidden(true)

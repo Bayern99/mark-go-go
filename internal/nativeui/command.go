@@ -171,7 +171,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 	if a.OpenFolder != nil {
 		add(commandItem{icon: portrait.IconFolderPlus, title: "Open Folder…", detail: "Add a workspace to this window", keywords: "open folder workspace", keys: shortcutKeys(ui.Cmd|ui.Shift, "O"), run: a.OpenFolder})
 	}
-	if a.ShowHome != nil && w.Page != workspace.WindowPageHome {
+	if a.ShowHome != nil && (w.Page != workspace.WindowPageHome || s.settingsOpen) {
 		add(commandItem{icon: portrait.IconArrowLeft, title: "Show Home", detail: "Keep this workspace and its documents open", keywords: "welcome home resume", run: a.ShowHome})
 	}
 	if doc.ID != "" {

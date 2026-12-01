@@ -188,6 +188,44 @@ func TestLeavingWelcomeReleasesWindowFullPlates(t *testing.T) {
 	}
 }
 
+func TestHomeResumeKeepsKeyboardFocusWhenCoverArrives(t *testing.T) {
+	const windowID = "home-late-cover-focus"
+	store := welcomeFixtureStore(t, true, false)
+	model := homeModel()
+	model.Workspace = workspace.WorkspaceSnapshot{
+		Page: workspace.WindowPageWorkspace, Root: "/library", Name: "Library", Kind: "folder", ActiveID: "doc",
+		Documents: []workspace.DocumentInfo{{ID: "doc", Name: "One.md", ViewMode: "preview"}},
+	}
+	model.Spaces = map[string]string{"/library": portrait.DefaultSpace.Name}
+	resumed := 0
+	actions := Actions{
+		ShowHome: func() { model.Workspace.Page = workspace.WindowPageHome },
+		Resume:   func() { resumed++ },
+	}
+	shell := Shell{Plates: store, WindowID: windowID}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, actions, Slots{})
+	}, 1280, 820)
+	app.Frame()
+	app.Key(ui.Cmd, ui.KeyK)
+	app.Type("Show Home")
+	app.Key(0, ui.KeyEnter)
+	app.Frame()
+	if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
+		t.Fatal("failed to finish the late full plate")
+	}
+	app.Frame()
+	app.Frame()
+	mustWelcomeAccess(t, app, ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate")
+	if !app.Focused("Resume") {
+		t.Fatal("Resume lost keyboard focus when the photographic cover arrived")
+	}
+	app.Key(0, ui.KeyEnter)
+	if resumed != 1 {
+		t.Fatalf("Return executed Resume %d times, want 1", resumed)
+	}
+}
+
 func TestWorkspacePageIgnoresLateWelcomePlate(t *testing.T) {
 	const windowID = "workspace-late-plate"
 	store := welcomeFixtureStore(t, true, false)

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -194,6 +195,182 @@ func TestHomeResumePresentsAnEmptyWorkspace(t *testing.T) {
 	assertWorkspacePage(t, w, app, empty)
 	if w.snapshot.ActiveID != "" {
 		t.Fatalf("empty workspace resumed document %q", w.snapshot.ActiveID)
+	}
+}
+
+func TestHomeAllowsWindowCloseButNotDocumentCommands(t *testing.T) {
+	if !feedbackApp(t) {
+		return
+	}
+	host, _, w, app, root, _ := settingsOpenWorkspace(t)
+	path := filepath.Join(root, "Original.md")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mygo.RunOnMain(func() {
+		w.shell.closeSettings()
+		source := w.Source()
+		if err := source.Apply(source.Version(), 0, 0, "", "Unsaved on Home\n"); err != nil {
+			t.Error(err)
+		}
+		if err := w.publish(w.snapshot.ActiveID, 0); err != nil {
+			t.Error(err)
+		}
+		app.Frame()
+	})
+	if err := host.ShowHome(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome })
+	mygo.RunOnMain(func() {
+		documentID := w.snapshot.ActiveID
+		w.command(workspace.NativeCommand{ID: documentID, Command: "save", Keyboard: true})
+		w.command(workspace.NativeCommand{ID: documentID, Command: "undo", Keyboard: true})
+		w.command(workspace.NativeCommand{Command: "closeWorkspace", Keyboard: true})
+		app.Frame()
+		if w.dialog == nil || w.dialog.kind != "closeWorkspace" {
+			t.Errorf("Home window close did not open the close workflow: %+v", w.dialog)
+			return
+		}
+		if err := app.Click("Cancel"); err != nil {
+			t.Error(err)
+		}
+	})
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatal("Home document commands changed the hidden document on disk")
+	}
+}
+
+func TestSystemOpenExistingDocumentLeavesHomeButFocusDoesNot(t *testing.T) {
+	if !feedbackApp(t) {
+		return
+	}
+	host, docs, w, app, _, _ := settingsOpenWorkspace(t)
+	mygo.RunOnMain(func() { w.shell.closeSettings() })
+	nativeDoc := docs.ForWindow(w.win)
+	if err := host.ShowHome(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome })
+	if nativeDoc == nil {
+		t.Fatal("fixture has no retained native document")
+	}
+	host.DocumentFocused(nativeDoc)
+	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome })
+	host.DocumentOpened(nativeDoc)
+	snapshot, err := host.Snapshot(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Page != workspace.WindowPageWorkspace || snapshot.ActiveID != nativeDoc.ID() {
+		t.Fatalf("explicit system open left service snapshot at %+v", snapshot)
+	}
+	waitForFeedback(t, func() bool {
+		return w.snapshot.Page == workspace.WindowPageWorkspace && w.snapshot.ActiveID == nativeDoc.ID() && !w.shell.settingsOpen
+	})
+	mygo.RunOnMain(func() {
+		app.Frame()
+		if _, ok := app.AccessByRole(ui.RoleMain, "Document"); !ok {
+			t.Error("system-opened document is not visible")
+		}
+	})
+}
+
+func TestShowHomeCommandIsAvailableFromSettingsOpenedAtHome(t *testing.T) {
+	if !feedbackApp(t) {
+		return
+	}
+	host, _, w, app, _, _ := settingsOpenWorkspace(t)
+	if err := host.ShowHome(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.settingsOpen })
+	assertHomePage(t, w, app)
+	reopenSettings(w, app)
+	mygo.RunOnMain(func() {
+		app.Key(ui.Cmd, ui.KeyK)
+		app.Type("Show Home")
+		app.Frame()
+		if _, ok := app.AccessByRole(ui.RoleOption, "Show Home"); !ok {
+			t.Errorf("Show Home is missing with Settings = %v, page = %q: %v", w.shell.settingsOpen, w.snapshot.Page, app.Texts())
+			app.Key(0, ui.KeyEscape)
+			return
+		}
+		app.Key(0, ui.KeyEnter)
+	})
+	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.settingsOpen })
+}
+
+func TestSettingsFromHomeKeepsOrdinaryEmptyWorkspaceSwitch(t *testing.T) {
+	if !feedbackApp(t) {
+		return
+	}
+	host, _, w, app, _, _ := settingsOpenWorkspace(t)
+	snapshot, err := host.Snapshot(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalID := selectedWorkspaceID(t, snapshot)
+	empty := t.TempDir()
+	if err := host.OpenWorkspace(w.ctx, empty); err != nil {
+		t.Fatal(err)
+	}
+	assertWorkspacePage(t, w, app, empty)
+	emptySnapshot, err := host.Snapshot(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyID := selectedWorkspaceID(t, emptySnapshot)
+	if err := host.ActivateWorkspace(w.ctx, originalID); err != nil {
+		t.Fatal(err)
+	}
+	waitForFeedback(t, func() bool { return w.snapshot.ActiveID != "" && w.snapshot.Page == workspace.WindowPageWorkspace })
+	if err := host.ShowHome(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome })
+	assertHomePage(t, w, app)
+	reopenSettings(w, app)
+	if err := host.ActivateWorkspace(w.ctx, emptyID); err != nil {
+		t.Fatal(err)
+	}
+	waitForFeedback(t, func() bool { return fsutil.SameRoot(w.snapshot.Root, empty) && w.snapshot.ActiveID == "" })
+	assertSettingsStayOpen(t, app)
+}
+
+func TestHomeResumeRestoresResearchDrawer(t *testing.T) {
+	model := homeModel()
+	model.Feynman = true
+	model.Workspace = workspace.WorkspaceSnapshot{
+		Page: workspace.WindowPageWorkspace, Root: "/library", Name: "Library", Kind: "folder", ActiveID: "doc",
+		Documents: []workspace.DocumentInfo{{ID: "doc", Name: "One.md", ViewMode: "preview"}},
+	}
+	var shell Shell
+	actions := Actions{Resume: func() { model.Workspace.Page = workspace.WindowPageWorkspace }}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, actions, Slots{Research: func(c *ui.Context) { ui.Text(c, "Research draft") }})
+	}, 1000, 820)
+	app.Frame()
+	app.Key(ui.Cmd|ui.Alt, ui.Key0)
+	if _, ok := app.AccessByRole(ui.RoleComplementary, "Feynman research"); !ok {
+		t.Fatal("research drawer did not open")
+	}
+	model.Workspace.Page = workspace.WindowPageHome
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleComplementary, "Feynman research"); ok {
+		t.Fatal("Home left the research drawer visible")
+	}
+	if err := app.Click("Resume"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleComplementary, "Feynman research"); !ok {
+		t.Fatal("Resume did not restore the research drawer")
 	}
 }
 

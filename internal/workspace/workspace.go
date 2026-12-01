@@ -448,26 +448,22 @@ func (h *Service) Resume(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return h.ActivateWorkspace(ctx, w.id)
+	if err := h.ActivateWorkspace(ctx, w.id); err != nil {
+		return err
+	}
+	h.presentWorkspace(w)
+	return nil
 }
 
 func (h *Service) ActivateWorkspace(ctx context.Context, workspaceID string) error {
 	h.mu.Lock()
 	w := h.workspaceByIDLocked(workspaceID)
-	fromHome := false
-	if w != nil {
-		current := h.byWindow[w.win]
-		fromHome = current != nil && current.windowPage() == WindowPageHome
-	}
 	h.mu.Unlock()
 	if w == nil {
 		return errNoWorkspace
 	}
 	h.activateWorkspace(w)
 	h.presentWorkspaceDocument(w)
-	if fromHome {
-		h.presentWorkspace(w)
-	}
 	if w.win != nil {
 		w.win.Show()
 		w.win.Focus()

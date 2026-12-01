@@ -73,7 +73,7 @@ type Shell struct {
 	checkpoints                                    bool
 	settingsOpen, workspaceMenu                    bool
 	windowPage                                     workspace.WindowPage
-	homeFocus                                      bool
+	homeFocus, homeRightOpen, homeCover            bool
 	settingsResetKeys                              portrait.KeyTrigger
 	settingsVisible, settingsEntering              bool
 	settingsReturnFocus                            *ui.Handle
@@ -160,6 +160,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.windowPage = m.Workspace.Page
 		if s.windowPage == workspace.WindowPageHome {
 			s.homeFocus = true
+			s.homeRightOpen = s.rightOpen
 			s.leftOpen, s.rightOpen = false, false
 			s.workspaceMenu, s.checkpoints = false, false
 			s.closeSettings()
@@ -167,6 +168,9 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			if s.command.open {
 				s.closeCommand(a)
 			}
+		} else {
+			s.rightOpen = s.homeRightOpen
+			s.homeRightOpen = false
 		}
 	}
 	workspaceChanged := s.workspaceID != m.Workspace.Root
@@ -310,6 +314,10 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			s.releasePlates()
 		}
 	}
+	if coverPlate != nil && !s.homeCover {
+		s.homeFocus = true
+	}
+	s.homeCover = coverPlate != nil
 	root.Children(func() {
 		scenery := ui.Column(c).Fill().TextColor(portrait.Colors.Ink).Font(portrait.FontSans)
 		if s.settingsOpen && (scenery.Shortcut(0, ui.KeyEscape) || c.Shortcut(0, ui.KeyEscape)) {

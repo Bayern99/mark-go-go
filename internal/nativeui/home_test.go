@@ -62,11 +62,10 @@ func TestShowHomeFromSettingsAndResumePreservesDocument(t *testing.T) {
 	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.settingsOpen })
 	mygo.RunOnMain(func() {
 		app.Frame()
-		if _, ok := app.AccessByRole(ui.RoleButton, "Resume"); !ok {
+		if resume, ok := app.AccessByRole(ui.RoleButton, "Resume"); !ok {
 			t.Error("Home has no Resume action")
-		}
-		if !app.HasText("Original.md") {
-			t.Error("Resume does not identify the active document")
+		} else if !strings.Contains(resume.Description, "Original.md") {
+			t.Errorf("Resume description %q does not identify the active document", resume.Description)
 		}
 		if _, ok := app.AccessByRole(ui.RoleHeading, "Open Workspaces"); !ok {
 			t.Error("Home does not list open workspaces")

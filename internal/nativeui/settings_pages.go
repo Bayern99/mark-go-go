@@ -13,6 +13,7 @@ type SettingsPage struct {
 	ID, Section, Label string
 	Plugin             string
 	DefaultSection     bool
+	Gallery            bool
 	Icon               portrait.Icon
 	Order              int
 	Visible            func() bool

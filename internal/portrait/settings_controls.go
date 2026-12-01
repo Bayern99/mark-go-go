@@ -24,6 +24,11 @@ func SettingsCardGroup(c *ui.Context, title string, build func(*Rows)) ui.Elemen
 	})
 }
 
+type rowStack struct {
+	stacked bool
+	control float32
+}
+
 func (r *Rows) Row(spec RowSpec, control func()) ui.Element {
 	if !r.first {
 		ui.Box(r.context()).FillWidth().Height(Editor.Hairline).Background(Colors.Line).AccessHidden(true)
@@ -35,9 +40,11 @@ func (r *Rows) Row(spec RowSpec, control func()) ui.Element {
 	}
 	row := ui.Column(r.context()).FillWidth().MinHeight(minHeight).Padding(Settings.RowPadY, Settings.RowPadX).
 		Justify(ui.Center).Role(ui.RoleGroup).Label(spec.Title)
+	state := ui.Local(row, "settings-row-stack", func() rowStack { return rowStack{} })
+	stacked := spec.Stacked || state.stacked
 	row.Children(func() {
 		content := ui.Row(r.context()).FillWidth().Gap(Settings.RowGap).AlignItems(ui.Center)
-		if spec.Stacked {
+		if stacked {
 			content = ui.Column(r.context()).FillWidth().Gap(Settings.RowPadY).AlignItems(ui.Start)
 		}
 		content.Children(func() {
@@ -57,14 +64,27 @@ func (r *Rows) Row(spec RowSpec, control func()) ui.Element {
 			})
 			if control != nil {
 				var holder ui.Element
-				if spec.Stacked {
+				if stacked {
 					holder = ui.Column(r.context()).FillWidth().Gap(Form.Gap).AlignItems(ui.Start)
 				} else {
 					holder = ui.Row(r.context()).Shrink(0).AlignItems(ui.Center).Justify(ui.End)
 				}
 				holder.Children(control)
+				if !spec.Stacked && !stacked {
+					if w := holder.Bounds().W; w > 0 {
+						state.control = w
+					}
+				}
 			}
 		})
+		if !spec.Stacked && control != nil {
+			inner := row.Bounds().W - 2*Settings.RowPadX
+			want := SettingsRowNeedsStack(r.context(), spec.Title, state.control, inner)
+			if state.stacked != want {
+				state.stacked = want
+				r.context().Invalidate()
+			}
+		}
 	})
 	return row
 }

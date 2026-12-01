@@ -1,7 +1,9 @@
 package portrait
 
+import "github.com/egoist/mygo/ui"
+
 type SettingsTokens struct {
-	TopBar, Column                                    float32
+	TopBar, Column, FormColumn, FormMin               float32
 	ColumnPadX, ColumnPadTop, ColumnPadBottom         float32
 	RailSearchPad                                     float32
 	GroupGap, HeadingGap                              float32
@@ -13,13 +15,44 @@ type SettingsTokens struct {
 }
 
 var Settings = SettingsTokens{
-	TopBar: 64, Column: 720,
+	TopBar: 64, Column: 720, FormColumn: 880, FormMin: 560,
 	ColumnPadX: 32, ColumnPadTop: 34, ColumnPadBottom: 40, RailSearchPad: 4,
 	GroupGap: 34, HeadingGap: 10,
 	NavRow: Sizes.Large, NavIconGap: 8, Collapse: 720,
 	Row: 56, RowCompact: 44, RowPadX: 16, RowPadY: 12, RowGap: 16,
 	DescriptionMax: 440, StatusDot: 6, SpaceAspect: 16.0 / 9, SpaceBannerWidth: 168, SpaceSelectionRing: 1.5,
 	SpaceColumns: 5, SpaceCardMin: 114, SpaceGap: 10,
+}
+
+func SettingsContentMax(gallery bool) float32 {
+	if gallery {
+		return Settings.Column
+	}
+	return Settings.FormColumn
+}
+
+func SettingsShowPluginSections(paperWidth float32) bool {
+	return paperWidth-Form.MenuMin >= Settings.FormMin
+}
+
+func SettingsCategoryWidth(c *ui.Context, labels []string, extra float32) float32 {
+	left := max(Form.PadX, c.TitleBar().Left)
+	widest := float32(0)
+	for _, label := range labels {
+		w, _ := c.MeasureText(0, ui.Span{Text: label, Font: FontSans, Size: Type.UI.Size})
+		widest = max(widest, w)
+	}
+	item := 2*Form.PadX + IconSizes.L + Settings.NavIconGap + widest
+	title, _ := c.MeasureText(0, ui.Span{Text: "Settings", Font: FontSans, Size: Type.UI.Size, Weight: 600})
+	return left + max(item, Sizes.Regular+Form.Gap+title, Form.MenuMin) + Form.PadX + extra
+}
+
+func SettingsRowNeedsStack(c *ui.Context, title string, controlWidth, innerWidth float32) bool {
+	if innerWidth <= 0 || controlWidth <= 0 {
+		return false
+	}
+	label, _ := c.MeasureText(0, ui.Span{Text: title, Font: FontSans, Size: Type.UI.Size, Weight: 500})
+	return label+Settings.RowGap+controlWidth > innerWidth
 }
 
 func SpaceGalleryNet() float32 {

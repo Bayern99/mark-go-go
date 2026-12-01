@@ -284,7 +284,7 @@ func (s *Shell) space(c *ui.Context, m Model, a Actions) {
 	}
 	switcher.Children(func() {
 		space.Swatch(ui.Box(c).Size(portrait.Shell.Swatch, portrait.Shell.Swatch).Radius(portrait.Radii.XS).Shrink(0).AccessHidden(true))
-		portrait.Shell.WorkspaceName.Apply(ui.Text(c, name)).FontWeight(600).TextColor(portrait.Colors.Ink).MaxLines(1).Ellipsis("…").MinWidth(0).Shrink(1)
+		portrait.Shell.WorkspaceName.Apply(ui.Text(c, name)).FontWeight(600).TextColor(portrait.Colors.Ink).SingleLine().TruncateMiddle().Ellipsis("…").MinWidth(0).Shrink(1)
 		ui.Row(c).Grow(1)
 		portrait.Glyph(c, portrait.IconCaretDown, portrait.IconSizes.XS, portrait.Colors.Ink2)
 	})
@@ -412,7 +412,7 @@ func (s *Shell) drillAncestors(c *ui.Context, root, name, dir string) {
 			}
 			b.Children(func() {
 				portrait.Glyph(c, portrait.IconCaretLeft, portrait.Type.Meta.Size, ink).Shrink(0)
-				portrait.Type.Meta.Apply(ui.Text(c, label)).TextColor(ink).MaxLines(1).Ellipsis("…").MinWidth(0)
+				portrait.Type.Meta.Apply(ui.Text(c, label)).TextColor(ink).SingleLine().TruncateMiddle().Ellipsis("…").MinWidth(0)
 			})
 			if b.Clicked() {
 				s.drillTo(root, target)
@@ -431,7 +431,7 @@ func (s *Shell) drillAncestors(c *ui.Context, root, name, dir string) {
 			ui.Box(c).Shrink(0).Background(portrait.Colors.Paper).Radius(portrait.Radii.XS).Children(func() {
 				portrait.Glyph(c, portrait.IconFolderOpen, portrait.Type.Meta.Size, portrait.Colors.Accent)
 			})
-			portrait.Type.Meta.Apply(ui.Text(c, current)).FontWeight(600).TextColor(portrait.Colors.Ink).MaxLines(1).Ellipsis("…").MinWidth(0)
+			portrait.Type.Meta.Apply(ui.Text(c, current)).FontWeight(600).TextColor(portrait.Colors.Ink).SingleLine().TruncateMiddle().Ellipsis("…").MinWidth(0)
 		})
 	})
 }

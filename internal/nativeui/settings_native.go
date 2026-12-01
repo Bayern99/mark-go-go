@@ -15,6 +15,7 @@ const (
 	sidebarHiddenPreference  = "mgo.sidebar.hidden"
 	sidebarViewPreference    = "mgo.sidebar.view"
 	sidebarWidthPreference   = "mgo.sidebarWidth"
+	sidebarSplitPreference   = "mgo.sidebarSplit"
 	researchHiddenPreference = "mgo.research.hidden"
 	researchWidthPreference  = "mgo.researchWidth"
 	defaultViewPreference    = "mgo.viewMode.default"

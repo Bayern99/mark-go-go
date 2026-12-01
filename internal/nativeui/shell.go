@@ -61,6 +61,15 @@ type activationIntent struct {
 	source, documentID, path string
 }
 
+func (a activationIntent) revealsTabs() bool {
+	switch a.source {
+	case "documents", "command", "cycle":
+		return true
+	default:
+		return false
+	}
+}
+
 type Shell struct {
 	Plates   *plates.Store
 	WindowID string
@@ -94,11 +103,9 @@ type Shell struct {
 	tabScroll                                      string
 	pendingActivation                              activationIntent
 	documentCapsuleGroup                           string
-	filesFreeze, documentsFrozen                   bool
-	documentsFrozenCount                           int
 	filterReturn                                   ui.Handle
 	history                                        []string
-	leftWidth, rightWidth                          float32
+	leftWidth, rightWidth, docsSplit               float32
 	leftToggle, rightToggle                        ui.Handle
 	leftKeys, rightKeys                            portrait.KeyTrigger
 	queries                                        map[string]string
@@ -160,7 +167,9 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	if workspaceChanged {
 		s.workspaceID, s.query = m.Workspace.Root, s.queries[m.Workspace.Root]
 		s.filterOpen = s.query != ""
-		s.pendingActivation = activationIntent{}
+		if !s.pendingActivation.revealsTabs() {
+			s.pendingActivation = activationIntent{}
+		}
 		s.documentCapsuleGroup = ""
 	}
 	if s.activeID != m.Workspace.ActiveID {
@@ -177,8 +186,11 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		if s.activeID != "" {
 			s.openCheckpoints[s.activeID] = s.checkpoints
 		}
+		previous := s.activeID
 		s.activeID = m.Workspace.ActiveID
-		s.tabScroll = s.activeID
+		if previous == "" || intent.revealsTabs() {
+			s.tabScroll = s.activeID
+		}
 		s.leftOpen, s.checkpoints = false, s.openCheckpoints[s.activeID]
 	}
 	s.history = slices.DeleteFunc(s.history, func(id string) bool {
@@ -203,7 +215,9 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	}
 	if c.Shortcut(ui.Ctrl, ui.KeyTab) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
 		if len(s.history) > 1 && a.Activate != nil {
-			a.Activate(s.history[1])
+			id := s.history[1]
+			s.recordActivation("cycle", id, "")
+			a.Activate(id)
 		}
 	}
 	if !s.settingsOpen && c.Shortcut(ui.Cmd, ui.KeyE) && doc.ID != "" && a.SetMode != nil {

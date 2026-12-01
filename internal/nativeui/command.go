@@ -119,6 +119,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 			detail += " · " + status
 		}
 		add(commandItem{icon: portrait.IconFileText, title: labels[d.ID], detail: detail, run: func() {
+			s.recordActivation("command", d.ID, d.Path)
 			if a.Activate != nil {
 				a.Activate(d.ID)
 			}
@@ -145,14 +146,20 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 					if rel, err := filepath.Rel(w.Root, filepath.Dir(hit.Path)); err == nil && rel != "." {
 						folder = filepath.ToSlash(rel)
 					}
-					items = append(items, commandItem{icon: portrait.IconFileText, title: hit.Name, detail: folder, run: func() { a.OpenPath(hit.Path, -1) }})
+					items = append(items, commandItem{icon: portrait.IconFileText, title: hit.Name, detail: folder, run: func() {
+						s.recordActivation("command", hit.DocumentID, hit.Path)
+						a.OpenPath(hit.Path, -1)
+					}})
 					found++
 				}
 				for _, heading := range hit.Headings {
 					if hit.DocumentID == s.activeID && hit.DocumentID != "" {
 						continue
 					}
-					items = append(items, commandItem{icon: portrait.IconHash, title: heading.Text, detail: "Heading in " + hit.Name, run: func() { a.OpenPath(hit.Path, heading.Offset) }})
+					items = append(items, commandItem{icon: portrait.IconHash, title: heading.Text, detail: "Heading in " + hit.Name, run: func() {
+						s.recordActivation("command", hit.DocumentID, hit.Path)
+						a.OpenPath(hit.Path, heading.Offset)
+					}})
 					found++
 				}
 			}

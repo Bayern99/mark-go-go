@@ -686,8 +686,11 @@ func (w *Window) View(c *ui.Context) {
 		if v, err := strconv.ParseFloat(w.Preference(sidebarWidthPreference), 32); err == nil && v >= float64(portrait.Shell.SidebarMin) && v <= float64(portrait.Shell.SidebarMax) {
 			w.shell.leftWidth = float32(v)
 		}
+		if v, err := strconv.ParseFloat(w.Preference(sidebarSplitPreference), 32); err == nil && v >= float64(portrait.Shell.Row) {
+			w.shell.docsSplit = float32(v)
+		}
 	}
-	oldLeft, oldRight := w.shell.leftWidth, w.shell.rightWidth
+	oldLeft, oldRight, oldSplit := w.shell.leftWidth, w.shell.rightWidth, w.shell.docsSplit
 	readingSize, _ := strconv.ParseFloat(w.Preference(readingSizePreference), 32)
 	codeSize, _ := strconv.ParseFloat(w.Preference(codeSizePreference), 32)
 	readingWidth, _ := strconv.ParseFloat(w.Preference(readingWidthPreference), 32)
@@ -714,5 +717,8 @@ func (w *Window) View(c *ui.Context) {
 	}
 	if oldLeft != 0 && oldLeft != w.shell.leftWidth {
 		w.setPreference(sidebarWidthPreference, strconv.Itoa(int(w.shell.leftWidth)))
+	}
+	if oldSplit != w.shell.docsSplit {
+		w.setPreference(sidebarSplitPreference, strconv.Itoa(int(w.shell.docsSplit)))
 	}
 }

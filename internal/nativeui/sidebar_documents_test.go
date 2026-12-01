@@ -777,10 +777,17 @@ func TestDocumentsSplitShortWindowRestoresTheChosenHeight(t *testing.T) {
 		t.Fatal("drag did not store a documents split")
 	}
 	filesBefore := f.filesY(t)
+	gap := filesBefore - (chosen.Y + chosen.H)
 	f.app.SetSize(1280, 500)
 	short := f.docsList(t)
 	if short.H >= chosen.H-1 {
 		t.Fatalf("short window did not constrain documents viewport from %v to %v", chosen.H, short.H)
+	}
+	if got := f.filesY(t) - (short.Y + short.H); got < gap-1 || got > gap+1 {
+		t.Fatalf("short window left %v between the documents list and Files, want %v", got, gap)
+	}
+	if row := mustAccess(t, f.app, ui.RoleTreeItem, "File 00.md").Bounds; row.Y+row.H > 500 {
+		t.Fatalf("short window left no complete Files row: File 00.md at %v", row)
 	}
 	if f.shell.DocumentsSplit() != preferred {
 		t.Fatalf("short window changed stored split from %v to %v", preferred, f.shell.DocumentsSplit())
@@ -798,4 +805,24 @@ func TestDocumentsSplitShortWindowRestoresTheChosenHeight(t *testing.T) {
 		t.Fatalf("restored split %v, want %v", f.shell.DocumentsSplit(), preferred)
 	}
 	f.assertCompleteVisibleTabs(t)
+}
+
+func TestDocumentsSplitResetInAShortWindowReturnsToAutomaticCapacity(t *testing.T) {
+	f := newSidebarDocumentsFixtureAt(t, 10, 12, 1280, 820, ui.Preferences{})
+	auto := f.docsList(t)
+	f.dragDocsSplit(t, 5*portrait.Shell.Row)
+	f.app.SetSize(1280, 500)
+	f.app.Frame()
+	div := f.docsSplitter(t)
+	x, y := div.Bounds.X+div.Bounds.W/2, div.Bounds.Y+div.Bounds.H/2
+	f.app.ClickAt(x, y)
+	f.app.ClickAt(x, y)
+	f.app.Frame()
+	if got := f.shell.DocumentsSplit(); got != 0 {
+		t.Fatalf("reset stored split %v, want automatic capacity", got)
+	}
+	f.app.SetSize(1280, 820)
+	if got := f.docsList(t); got.H != auto.H {
+		t.Fatalf("after reset and enlarge documents viewport %v, want automatic %v", got.H, auto.H)
+	}
 }

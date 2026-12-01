@@ -118,6 +118,8 @@ func documentsChosenHeight(windowHeight float32, docked bool, preferred float32)
 	return float32(rows) * portrait.Shell.Row
 }
 
+const documentsSplitResetOffset = 0.25
+
 func documentsClampSplit(h, windowHeight float32, docked bool) float32 {
 	minH := portrait.Shell.Row
 	maxH := float32(documentsFitRows(windowHeight, docked)) * portrait.Shell.Row
@@ -133,11 +135,12 @@ func documentsClampSplit(h, windowHeight float32, docked bool) float32 {
 func (s *Shell) docsFilesSplit(c *ui.Context, m Model, a Actions, docked bool) {
 	_, height := c.Size()
 	defaultH := documentsScrollHeight(height, docked)
-	shown := s.docsSplit
-	if shown == 0 {
-		shown = defaultH
+	viewport := documentsChosenHeight(height, docked, s.docsSplit)
+	shown := defaultH
+	if s.docsSplit > 0 {
+		shown = documentsClampSplit(s.docsSplit, height, docked)
 	}
-	viewport := documentsChosenHeight(height, docked, shown)
+	resetMark := defaultH + documentsSplitResetOffset
 	if ui.SplitVertical(c.Key("docs-split"), &shown, func() {
 		s.documents(c, m, a, viewport)
 	}, func() {
@@ -150,8 +153,11 @@ func (s *Shell) docsFilesSplit(c *ui.Context, m Model, a Actions, docked bool) {
 				s.files(c, m, a)
 			}
 		})
-	}).Fill().SplitReset(defaultH).Changed() {
+	}).Fill().SplitReset(resetMark).Changed() {
 		s.docsSplit = documentsClampSplit(shown, height, docked)
+		if shown == resetMark {
+			s.docsSplit = 0
+		}
 	}
 }
 

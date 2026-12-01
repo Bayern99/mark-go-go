@@ -683,8 +683,12 @@ func (w *Window) View(c *ui.Context) {
 		if v, err := strconv.ParseFloat(w.Preference("mgo.researchWidth"), 32); err == nil && v >= float64(portrait.Shell.ResearchMin) && v <= float64(portrait.Shell.ResearchMax) {
 			w.shell.rightWidth = float32(v)
 		}
+		if v, err := strconv.ParseFloat(w.Preference(sidebarSplitPreference), 32); err == nil && v >= float64(portrait.Shell.Row) {
+			w.shell.docsSplit = float32(v)
+		}
 	}
 	oldWidth := w.shell.rightWidth
+	oldSplit := w.shell.docsSplit
 	readingSize, _ := strconv.ParseFloat(w.Preference(readingSizePreference), 32)
 	codeSize, _ := strconv.ParseFloat(w.Preference(codeSizePreference), 32)
 	readingWidth, _ := strconv.ParseFloat(w.Preference(readingWidthPreference), 32)
@@ -708,5 +712,8 @@ func (w *Window) View(c *ui.Context) {
 	w.updateMenu()
 	if oldWidth != 0 && oldWidth != w.shell.rightWidth {
 		w.setPreference("mgo.researchWidth", strconv.Itoa(int(w.shell.rightWidth)))
+	}
+	if oldSplit != w.shell.docsSplit {
+		w.setPreference(sidebarSplitPreference, strconv.Itoa(int(w.shell.docsSplit)))
 	}
 }

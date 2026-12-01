@@ -105,7 +105,7 @@ type Shell struct {
 	documentCapsuleGroup                           string
 	filterReturn                                   ui.Handle
 	history                                        []string
-	leftWidth, rightWidth                          float32
+	leftWidth, rightWidth, docsSplit               float32
 	leftToggle, rightToggle                        ui.Handle
 	leftKeys, rightKeys                            portrait.KeyTrigger
 	queries                                        map[string]string

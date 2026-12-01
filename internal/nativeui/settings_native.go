@@ -14,6 +14,7 @@ import (
 const (
 	sidebarHiddenPreference  = "mgo.sidebar.hidden"
 	sidebarViewPreference    = "mgo.sidebar.view"
+	sidebarSplitPreference   = "mgo.sidebarSplit"
 	researchHiddenPreference = "mgo.research.hidden"
 	defaultViewPreference    = "mgo.viewMode.default"
 	readingSizePreference    = "mgo.editor.readingSize"

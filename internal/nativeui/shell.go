@@ -312,7 +312,6 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	} else {
 		s.homeEntryPending = false
 		s.homeEntryHold = false
-		s.homeEntryKeyboard = false
 		if s.homeEntryPhase.active() {
 			s.releasePlates()
 		}

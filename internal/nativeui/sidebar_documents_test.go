@@ -639,6 +639,84 @@ func TestDocumentCapsuleSlidesOnlyForDocumentPointerActivation(t *testing.T) {
 	})
 }
 
+func (f *sidebarDocumentsFixture) assertTabVisible(t *testing.T, name, how string) {
+	t.Helper()
+	list := f.docsList(t)
+	tab := mustAccess(t, f.app, ui.RoleTab, name)
+	if tab.Offscreen || tab.Bounds.Y < list.Y || tab.Bounds.Y+tab.Bounds.H > list.Y+list.H {
+		t.Fatalf("%s left %s %v outside %v", how, name, tab.Bounds, list)
+	}
+}
+
+func TestCommandOnTheHiddenCurrentDocumentRevealsItsTab(t *testing.T) {
+	f := newSidebarDocumentsFixture(t, 10, 12)
+	if err := f.app.Click("File 00.md"); err != nil {
+		t.Fatal(err)
+	}
+	f.leaveAndSettle()
+	if f.model.Workspace.ActiveID != "doc-00" {
+		t.Fatalf("Files did not activate File 00.md, active=%s", f.model.Workspace.ActiveID)
+	}
+	list := f.docsList(t)
+	if hidden := mustAccess(t, f.app, ui.RoleTab, "File 00.md"); !hidden.Offscreen && hidden.Bounds.Y >= list.Y && hidden.Bounds.Y+hidden.Bounds.H <= list.Y+list.H {
+		t.Fatalf("File 00.md is already in the viewport %v at %v", list, hidden.Bounds)
+	}
+	if err := f.app.Click("Search or run a command"); err != nil {
+		t.Fatal(err)
+	}
+	f.app.Type("File 00")
+	f.app.Key(0, ui.KeyEnter)
+	f.app.Frame()
+	f.app.Frame()
+	f.assertTabVisible(t, "File 00.md", "command bar on the current document")
+}
+
+func TestCrossWorkspaceCommandAndCycleRevealTheTargetTab(t *testing.T) {
+	f := newSidebarDocumentsFixture(t, 1, 1)
+	f.model.Workspace.Documents = nil
+	for i := range 12 {
+		root := "/library"
+		if i == 0 {
+			root = "/lab"
+		}
+		f.model.Workspace.Documents = append(f.model.Workspace.Documents, workspace.DocumentInfo{
+			WorkspaceRoot: root, ID: fmt.Sprintf("doc-%02d", i), Name: fmt.Sprintf("File %02d.md", i),
+			Path: fmt.Sprintf("%s/File %02d.md", root, i), ViewMode: "preview",
+		})
+	}
+	f.model.Workspace.ActiveID = "doc-11"
+	activate := func(id string) {
+		for _, d := range f.model.Workspace.Documents {
+			if d.ID == id {
+				f.model.Workspace.ActiveID, f.model.Workspace.Root, f.model.Navigation.Root = id, d.WorkspaceRoot, d.WorkspaceRoot
+			}
+		}
+	}
+	f.shell = &nativeui.Shell{}
+	f.app = ui.NewTester(func(c *ui.Context) {
+		f.shell.Draw(c, f.model, nativeui.Actions{Activate: activate}, nativeui.Slots{})
+	}, 1280, 820)
+	f.app.Frame()
+	if err := f.app.Click("Search or run a command"); err != nil {
+		t.Fatal(err)
+	}
+	f.app.Type("File 00")
+	f.app.Key(0, ui.KeyEnter)
+	f.app.Frame()
+	f.app.Frame()
+	if f.model.Workspace.Root != "/lab" {
+		t.Fatalf("command bar did not switch to the other workspace, root=%s", f.model.Workspace.Root)
+	}
+	f.assertTabVisible(t, "File 00.md", "cross-workspace command bar")
+	f.app.Key(ui.Ctrl, ui.KeyTab)
+	f.app.Frame()
+	f.app.Frame()
+	if f.model.Workspace.ActiveID != "doc-11" || f.model.Workspace.Root != "/library" {
+		t.Fatalf("Control Tab did not return to File 11.md in Library, active=%s root=%s", f.model.Workspace.ActiveID, f.model.Workspace.Root)
+	}
+	f.assertTabVisible(t, "File 11.md", "cross-workspace Control Tab")
+}
+
 func TestDocumentsSplitDragKeyboardAndReset(t *testing.T) {
 	f := newSidebarDocumentsFixture(t, 10, 12)
 	before := f.docsList(t)

@@ -167,6 +167,9 @@ func (s *Shell) primeDocumentActivation(c *ui.Context, documentID, path string) 
 func (s *Shell) recordActivation(source, documentID, path string) {
 	s.pendingActivation = activationIntent{source: source, documentID: documentID, path: path}
 	if documentID != "" && documentID == s.activeID {
+		if s.pendingActivation.revealsTabs() {
+			s.tabScroll = documentID
+		}
 		s.pendingActivation = activationIntent{}
 		s.documentCapsuleGroup = ""
 	}

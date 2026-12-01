@@ -108,6 +108,10 @@ func (w *Window) ShowHome() {
 		return
 	}
 	w.menuKnown = false
+	if w.snapshot.Page == workspace.WindowPageHome && w.shell.settingsOpen {
+		w.shell.closeSettings()
+		w.shell.settingsReturnFocus = nil
+	}
 	go w.action(func() error { return w.host.ShowHome(w.ctx) })
 }
 
@@ -255,6 +259,12 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 			}
 			w.refresh()
 			if w.snapshot.Page == workspace.WindowPageWorkspace && fsutil.SameRoot(w.snapshot.Root, presented.Root) {
+				w.shell.hideSidebar = false
+				w.shell.outline = false
+				if width, _ := w.win.ContentSize(); width < sidebarDocksAt {
+					w.shell.leftOpen = true
+					w.shell.rightOpen = false
+				}
 				w.presentWorkspace()
 			}
 		})
@@ -445,7 +455,7 @@ func (w *Window) command(cmd workspace.NativeCommand) {
 		go w.host.PrepareQuit(w.ctx, cmd.Attempt, failure)
 		return
 	}
-	if w.snapshot.Page == workspace.WindowPageHome {
+	if w.snapshot.Page == workspace.WindowPageHome && cmd.Command != "closeWorkspace" {
 		return
 	}
 	d := w.documents[cmd.ID]

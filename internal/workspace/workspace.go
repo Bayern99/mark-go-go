@@ -454,7 +454,11 @@ func (h *Service) Resume(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return h.ActivateWorkspace(ctx, w.id)
+	if err := h.ActivateWorkspace(ctx, w.id); err != nil {
+		return err
+	}
+	h.presentWorkspace(w, true)
+	return nil
 }
 
 func (h *Service) ActivateWorkspace(ctx context.Context, workspaceID string) error {
@@ -464,10 +468,7 @@ func (h *Service) ActivateWorkspace(ctx context.Context, workspaceID string) err
 	if w == nil {
 		return errNoWorkspace
 	}
-	fromHome := h.activateWorkspace(w)
-	if fromHome {
-		h.presentWorkspace(w, true)
-	}
+	h.activateWorkspace(w)
 	h.presentWorkspaceDocument(w)
 	if w.win != nil {
 		w.win.Show()

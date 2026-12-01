@@ -492,6 +492,13 @@ func (h *Service) DocumentFocused(doc *mygo.Document[string]) {
 
 func (h *Service) DocumentOpened(doc *mygo.Document[string]) {
 	if s, err := h.docSession(doc.ID()); err == nil {
+		h.mu.Lock()
+		current := h.byWindow[s.win]
+		fromHome := current != nil && current.windowPage() == WindowPageHome
+		h.mu.Unlock()
+		if fromHome {
+			h.activate(s)
+		}
 		h.presentDocument(s)
 	}
 }

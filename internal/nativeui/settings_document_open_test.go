@@ -410,6 +410,58 @@ func TestOpenFolderPickerOutcomesFromHome(t *testing.T) {
 	})
 }
 
+func TestOpenFolderRevealsFilesFromHome(t *testing.T) {
+	if !feedbackApp(t) {
+		return
+	}
+	for _, probe := range []struct {
+		name         string
+		hideSidebar  bool
+		outline      bool
+		documentName string
+	}{
+		{name: "collapsed sidebar and empty folder", hideSidebar: true},
+		{name: "Outline and Markdown file", outline: true, documentName: "Fresh.md"},
+	} {
+		t.Run(probe.name, func(t *testing.T) {
+			_, _, w, app, _, openReplies := settingsOpenWorkspace(t)
+			host := w.host
+			showHomeFromSettings(t, host, w, app)
+			mygo.RunOnMain(func() {
+				w.shell.hideSidebar = probe.hideSidebar
+				w.shell.outline = probe.outline
+			})
+			root := t.TempDir()
+			if probe.documentName != "" {
+				feedbackFile(t, root, probe.documentName, "# Fresh\n")
+			}
+			queueSettingsOpenReply(t, openReplies, settingsOpenReply{paths: []string{root}})
+			runHomeCommand(app, "open folder")
+			assertWorkspacePage(t, w, app, root)
+			if probe.documentName != "" {
+				waitForFeedback(t, func() bool {
+					return slices.ContainsFunc(w.navigation.Entries, func(entry workspace.NavEntry) bool { return entry.Name == probe.documentName })
+				})
+			}
+			mygo.RunOnMain(func() {
+				app.Frame()
+				files, ok := app.AccessByRole(ui.RoleTab, "Files")
+				if !ok || !files.Selected {
+					t.Errorf("Files is not selected after Open Folder: %+v, found %v", files, ok)
+				}
+				if probe.documentName != "" {
+					if err := app.Click(probe.documentName); err != nil {
+						t.Errorf("opened file is not actionable in Files: %v", err)
+					}
+				}
+			})
+			if probe.documentName != "" {
+				assertSettingsPresentedDocument(t, w, app, probe.documentName)
+			}
+		})
+	}
+}
+
 func selectedWorkspaceID(t *testing.T, snapshot workspace.WorkspaceSnapshot) string {
 	t.Helper()
 	for _, item := range snapshot.Workspaces {

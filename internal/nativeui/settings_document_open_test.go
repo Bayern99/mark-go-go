@@ -492,7 +492,7 @@ func assertWorkspacePage(t *testing.T, w *Window, app *ui.Tester, root string) {
 		if _, ok := app.AccessByRole(ui.RoleButton, "New Document"); !ok {
 			t.Error("folder empty state has no New Document action")
 		}
-		if app.HasText("A Quiet Place for Markdown.") {
+		if app.HasText("A Place for Your Markdown") {
 			t.Error("Workspace returned to the photographic Home cover")
 		}
 	})

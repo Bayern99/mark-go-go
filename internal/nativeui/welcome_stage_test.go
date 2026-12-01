@@ -64,7 +64,7 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 			if _, ok := app.AccessByRole(ui.RoleGroup, "Welcome slip"); ok {
 				t.Fatal("the full-window cover kept the retired paper slip")
 			}
-			title, ok := app.Find("A Quiet Place for Markdown.")
+			title, ok := app.Find("A Place for Your Markdown")
 			if !ok || title.X != tc.availW*portrait.Shell.WelcomeGutterRatio {
 				t.Fatalf("cover title = %+v, want left inset %.0f", title, tc.availW*portrait.Shell.WelcomeGutterRatio)
 			}
@@ -404,7 +404,7 @@ func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
 
 func TestWelcomeCoverUsesPortraitPrimaryAndSecondaryActions(t *testing.T) {
 	app, _ := welcomeCoverApp(t, Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/field"}}})
-	title, ok := app.Find("A Quiet Place for Markdown.")
+	title, ok := app.Find("A Place for Your Markdown")
 	if !ok {
 		t.Fatal("missing cover title")
 	}
@@ -581,7 +581,7 @@ func TestWelcomeCoverActions(t *testing.T) {
 				mustWelcomeAccess(t, app, ui.RoleNavigation, "Workspace navigation")
 				mustWelcomeAccess(t, app, ui.RoleTab, "Files")
 				mustWelcomeAccess(t, app, ui.RoleTree, "Workspace files")
-				if !app.HasText("Open a Markdown file from this folder.") || app.HasText("A Quiet Place for Markdown.") {
+				if !app.HasText("Open a Markdown file from this folder.") || app.HasText("A Place for Your Markdown") {
 					t.Fatal("folder workspace did not keep its files and paper empty state")
 				}
 			}

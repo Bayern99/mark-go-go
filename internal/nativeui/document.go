@@ -273,7 +273,7 @@ func (s *Shell) welcomeCoverContent(c *ui.Context, m Model, a Actions, width, he
 	ui.Column(c).Absolute().Top(0).Bottom(height*0.1 + portrait.Shell.WelcomeClusterLift).Left(width * portrait.Shell.WelcomeGutterRatio).Right(0).Justify(ui.Center).Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
 			portrait.Shell.WelcomeKicker.Apply(ui.Text(c, "MARK GO GO")).FontWeight(500).TextColor(portrait.Colors.Ink.Alpha(0.62)).SingleLine().Padding(0, 0, portrait.Shell.WelcomeKickerGap, 0)
-			title.Apply(ui.Text(c, "A Quiet Place for Markdown.")).FontWeight(400).TextColor(portrait.Colors.Ink).SingleLine().Padding(0, 0, portrait.Shell.WelcomeSubtitleGap, 0)
+			title.Apply(ui.Text(c, "A Place for Your Markdown")).FontWeight(400).TextColor(portrait.Colors.Ink).SingleLine().Padding(0, 0, portrait.Shell.WelcomeSubtitleGap, 0)
 			subtitle.Apply(ui.Text(c, "Open a folder to read and write, or start a blank page.")).FontWeight(400).Italic().TextColor(portrait.Colors.Ink.Alpha(0.75)).MaxWidth(width * portrait.Shell.WelcomeSubtitleWidth).Wrap().Pretty()
 			ui.Row(c).Padding(portrait.Shell.WelcomeActionsGap, 0, 0, 0).Gap(portrait.Shell.WelcomeActionLinkGap).AlignItems(ui.Center).Children(func() {
 				s.homeActionButtons(c, m, a)

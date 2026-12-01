@@ -713,7 +713,7 @@ func (w *Window) View(c *ui.Context) {
 	if oldWidth != 0 && oldWidth != w.shell.rightWidth {
 		w.setPreference("mgo.researchWidth", strconv.Itoa(int(w.shell.rightWidth)))
 	}
-	if w.shell.docsSplit != 0 && oldSplit != w.shell.docsSplit {
+	if oldSplit != w.shell.docsSplit {
 		w.setPreference(sidebarSplitPreference, strconv.Itoa(int(w.shell.docsSplit)))
 	}
 }

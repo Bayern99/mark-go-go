@@ -111,3 +111,23 @@ func TestSidebarSplitPreferenceIsReadByNewWindowsOnly(t *testing.T) {
 		t.Fatalf("new window documents viewport %v, want saved %v", got.H, afterA.H)
 	}
 }
+
+func TestSidebarSplitResetIsSavedForNewWindows(t *testing.T) {
+	dir := t.TempDir()
+	store := preferencesFor(dir)
+	t.Cleanup(func() { delete(preferenceStores, dir) })
+
+	_, app := sidebarSplitWindow(t, store, 1280, 820)
+	auto := docsListBounds(t, app)
+	dragDocsSplit(t, app, -3*portrait.Shell.Row)
+	div := docsSplitHandle(t, app)
+	x, y := div.Bounds.X+div.Bounds.W/2, div.Bounds.Y+div.Bounds.H/2
+	app.ClickAt(x, y)
+	app.ClickAt(x, y)
+	app.Frame()
+
+	_, fresh := sidebarSplitWindow(t, store, 1280, 820)
+	if got := docsListBounds(t, fresh); got.H != auto.H {
+		t.Fatalf("new window after reset documents viewport %v, want automatic %v", got.H, auto.H)
+	}
+}

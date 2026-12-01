@@ -118,6 +118,12 @@ type Shell struct {
 	plateSlotHeld                                  bool
 	plateAwaiting                                  bool
 	platePainted, plateReleased, shownPlate        *ui.Bitmap
+	homeEntryPending, homeEntryKeyboard            bool
+	homeEntryPhase                                 sceneryPhase
+	homeEntryOpacity                               float32
+	homeEntrySpace                                 portrait.Space
+	homeEntryDark                                  bool
+	homeEntryPlate                                 *ui.Bitmap
 
 	spaceKeyboard                     bool
 	spaceKeys                         portrait.KeyTrigger
@@ -211,7 +217,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.checkpoints = false
 	}
 	doc := activeDocument(m.Workspace)
-	if m.Workspace.Page != workspace.WindowPageHome && (s.plateSlotHeld || s.plate.phase == plateLoading) {
+	if m.Workspace.Page != workspace.WindowPageHome && !s.homeEntryPending && !s.homeEntryPhase.active() && (s.plateSlotHeld || s.plate.phase == plateLoading) {
 		s.releasePlates()
 	}
 	if c.Shortcut(ui.Ctrl, ui.KeyTab) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
@@ -292,6 +298,15 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	}
 	systemDark := c.Theme().Dark
 	s.dark = m.Appearance.IsDark(systemDark)
+	if m.Workspace.Page == workspace.WindowPageWorkspace {
+		s.prepareHomeWorkspaceEntry(c, m)
+	} else {
+		s.homeEntryPending = false
+		s.homeEntryKeyboard = false
+		if s.homeEntryPhase.active() {
+			s.releasePlates()
+		}
+	}
 	portrait.Use(spaceOf(m), s.dark)
 	t := portrait.Theme()
 	translucent := c.Vibrancy() && !portrait.Opaque(c) && s.dark == systemDark
@@ -306,7 +321,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	if !s.settingsVisible {
 		if m.Workspace.Page == workspace.WindowPageHome && m.Message == "" && m.Workspace.RestoreError == "" {
 			coverPlate = s.welcomePlate(c, m, width, height)
-		} else {
+		} else if !s.homeEntryPhase.active() {
 			s.releasePlates()
 		}
 	}
@@ -330,6 +345,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			}
 			s.syncScenery(c, spaceOf(m), nil)
 			sceneryOpacity := s.stepSceneryFade(scenery)
+			homeEntryOpacity := s.stepHomeWorkspaceEntry(scenery)
 			if !s.settingsVisible {
 				s.syncWindowActivePlates(spaceOf(m), nil)
 			}
@@ -339,6 +355,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 				s.sceneryFrom.Paint(veil, translucent && s.sceneryFromPlate == nil)
 				veil.Opacity(sceneryOpacity)
 			}
+			s.drawHomeWorkspaceEntry(c, homeEntryOpacity)
 			if s.settingsVisible {
 				s.settings(c, width, m, a, slots)
 				return

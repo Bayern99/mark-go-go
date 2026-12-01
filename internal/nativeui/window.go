@@ -249,9 +249,12 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 				w.presentWorkspace()
 			}
 		})
-		workspace.WorkspacePresented.Listen(w.win, func(root string) {
+		workspace.WorkspacePresented.Listen(w.win, func(presented workspace.WorkspacePresentation) {
+			if presented.FromHome {
+				w.shell.queueHomeWorkspaceEntry()
+			}
 			w.refresh()
-			if w.snapshot.Page == workspace.WindowPageWorkspace && fsutil.SameRoot(w.snapshot.Root, root) {
+			if w.snapshot.Page == workspace.WindowPageWorkspace && fsutil.SameRoot(w.snapshot.Root, presented.Root) {
 				w.presentWorkspace()
 			}
 		})
@@ -314,9 +317,6 @@ func (w *Window) refresh() {
 	if next.Page == workspace.WindowPageHome && w.snapshot.Page != workspace.WindowPageHome && w.shell.settingsOpen {
 		w.shell.closeSettings()
 		w.shell.settingsReturnFocus = nil
-	}
-	if next.Page != workspace.WindowPageHome && (w.shell.plateSlotHeld || w.shell.plate.phase == plateLoading) {
-		w.shell.releasePlates()
 	}
 	w.snapshot = next
 	if rootChanged {
@@ -636,6 +636,11 @@ func (w *Window) View(c *ui.Context) {
 		model.DocumentOffset = head
 		model.HasDocumentOffset = true
 	}
+	noteHomeEntry := func() {
+		if w.snapshot.Page == workspace.WindowPageHome {
+			w.shell.noteHomeWorkspaceTrigger(c.KeyboardInput())
+		}
+	}
 	slots := w.slots
 	slots.Document = func(c *ui.Context) {
 		if d == nil {
@@ -660,7 +665,10 @@ func (w *Window) View(c *ui.Context) {
 		}
 	}
 	actions := Actions{
-		Drop: func(paths []string) { go w.action(func() error { return w.openDropped(paths) }) },
+		Drop: func(paths []string) {
+			noteHomeEntry()
+			go w.action(func() error { return w.openDropped(paths) })
+		},
 		RevealPath: func(path string) {
 			if err := w.host.RevealPath(w.ctx, path); err != nil {
 				w.failure = err.Error()
@@ -668,16 +676,38 @@ func (w *Window) View(c *ui.Context) {
 			w.shell.outline = false
 			w.shell.drillTo(w.snapshot.Root, path)
 		},
-		Activate:          func(id string) { go w.action(func() error { return w.host.Activate(w.ctx, id) }) },
-		ActivateWorkspace: func(id string) { go w.action(func() error { return w.host.ActivateWorkspace(w.ctx, id) }) },
-		ShowHome:          w.ShowHome,
-		Resume:            w.Resume,
-		CloseDocument:     documentCommand("close"),
-		CloseWorkspace:    func(id string) { w.requestClose("closeRoot", id, nil, c.KeyboardInput()) },
-		OpenPath:          w.openPath, Reveal: w.Reveal, SetMode: w.SetMode,
-		OpenFolder:  func() { go w.action(func() error { _, err := w.host.PickFolder(w.ctx); return err }) },
-		NewDocument: func() { go w.action(func() error { _, err := w.host.New(w.ctx); return err }) },
-		OpenFiles:   func() { w.OpenFiles(c.KeyboardInput()) },
+		Activate: func(id string) {
+			noteHomeEntry()
+			go w.action(func() error { return w.host.Activate(w.ctx, id) })
+		},
+		ActivateWorkspace: func(id string) {
+			noteHomeEntry()
+			go w.action(func() error { return w.host.ActivateWorkspace(w.ctx, id) })
+		},
+		ShowHome: w.ShowHome,
+		Resume: func() {
+			noteHomeEntry()
+			w.Resume()
+		},
+		CloseDocument:  documentCommand("close"),
+		CloseWorkspace: func(id string) { w.requestClose("closeRoot", id, nil, c.KeyboardInput()) },
+		OpenPath: func(path string, offset int) {
+			noteHomeEntry()
+			w.openPath(path, offset)
+		},
+		Reveal: w.Reveal, SetMode: w.SetMode,
+		OpenFolder: func() {
+			noteHomeEntry()
+			go w.action(func() error { _, err := w.host.PickFolder(w.ctx); return err })
+		},
+		NewDocument: func() {
+			noteHomeEntry()
+			go w.action(func() error { _, err := w.host.New(w.ctx); return err })
+		},
+		OpenFiles: func() {
+			noteHomeEntry()
+			w.OpenFiles(c.KeyboardInput())
+		},
 		Find: func() {
 			if w.snapshot.Page == workspace.WindowPageWorkspace {
 				w.win.EditContent("find")
@@ -692,7 +722,10 @@ func (w *Window) View(c *ui.Context) {
 		ExportMarkdown: func(formatID string) { w.exportMarkdown(formatID, c.KeyboardInput()) },
 		RefreshPandoc:  w.RefreshPandoc,
 		CommandFocus:   func() *ui.Handle { return &w.focusReturn },
-		OpenRecent:     func(path string) { go w.action(func() error { return w.host.OpenWorkspace(w.ctx, path) }) },
+		OpenRecent: func(path string) {
+			noteHomeEntry()
+			go w.action(func() error { return w.host.OpenWorkspace(w.ctx, path) })
+		},
 		ToggleFolder: func(rel string) {
 			if err := w.host.ToggleFolder(w.ctx, rel); err != nil {
 				w.failure = err.Error()

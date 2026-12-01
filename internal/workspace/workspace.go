@@ -29,6 +29,11 @@ const (
 	WindowPageWorkspace WindowPage = "workspace"
 )
 
+type WorkspacePresentation struct {
+	Root     string
+	FromHome bool
+}
+
 type WorkspaceSnapshot struct {
 	ID           string             `json:"id"`
 	Page         WindowPage         `json:"page"`
@@ -77,7 +82,7 @@ type QuitFailure struct {
 
 var (
 	WorkspaceChanged   = desktop.Event[WorkspaceSnapshot]{}
-	WorkspacePresented = desktop.Event[string]{}
+	WorkspacePresented = desktop.Event[WorkspacePresentation]{}
 	DocumentPresented  = desktop.Event[string]{}
 	CommandRequested   = desktop.Event[NativeCommand]{}
 	QuitFailed         = desktop.Event[QuitFailure]{}
@@ -393,9 +398,9 @@ func (h *Service) OpenWorkspace(ctx context.Context, root string) error {
 	h.mu.Unlock()
 	for _, item := range candidates {
 		if fsutil.SameRoot(item.root, abs) {
-			h.activateWorkspace(item.ws)
+			fromHome := h.activateWorkspace(item.ws)
+			h.presentWorkspace(item.ws, fromHome)
 			h.presentWorkspaceDocument(item.ws)
-			h.presentWorkspace(item.ws)
 			item.ws.win.Show()
 			item.ws.win.Focus()
 			h.rememberRoot(abs)
@@ -409,6 +414,7 @@ func (h *Service) OpenWorkspace(ctx context.Context, root string) error {
 		win = h.preferredWindow()
 	}
 	var opened *workspace
+	fromHome := false
 	if win == nil {
 		win = h.newWorkspaceWindow(abs, filepath.Base(abs))
 		h.mu.Lock()
@@ -416,9 +422,9 @@ func (h *Service) OpenWorkspace(ctx context.Context, root string) error {
 		h.mu.Unlock()
 	} else {
 		opened = h.addWorkspaceToWindow("", abs, filepath.Base(abs), win)
-		h.activateWorkspace(opened)
+		fromHome = h.activateWorkspace(opened)
 	}
-	h.presentWorkspace(opened)
+	h.presentWorkspace(opened, fromHome)
 	win.Show()
 	win.Focus()
 	h.rememberRoot(abs)
@@ -454,20 +460,15 @@ func (h *Service) Resume(ctx context.Context) error {
 func (h *Service) ActivateWorkspace(ctx context.Context, workspaceID string) error {
 	h.mu.Lock()
 	w := h.workspaceByIDLocked(workspaceID)
-	fromHome := false
-	if w != nil {
-		current := h.byWindow[w.win]
-		fromHome = current != nil && current.windowPage() == WindowPageHome
-	}
 	h.mu.Unlock()
 	if w == nil {
 		return errNoWorkspace
 	}
-	h.activateWorkspace(w)
-	h.presentWorkspaceDocument(w)
+	fromHome := h.activateWorkspace(w)
 	if fromHome {
-		h.presentWorkspace(w)
+		h.presentWorkspace(w, true)
 	}
+	h.presentWorkspaceDocument(w)
 	if w.win != nil {
 		w.win.Show()
 		w.win.Focus()
@@ -475,11 +476,13 @@ func (h *Service) ActivateWorkspace(ctx context.Context, workspaceID string) err
 	return nil
 }
 
-func (h *Service) activateWorkspace(w *workspace) {
+func (h *Service) activateWorkspace(w *workspace) bool {
 	if w == nil {
-		return
+		return false
 	}
 	h.mu.Lock()
+	current := h.byWindow[w.win]
+	fromHome := current != nil && current.windowPage() == WindowPageHome
 	h.byWindow[w.win] = w
 	w.showWorkspace()
 	active := w.active
@@ -496,6 +499,7 @@ func (h *Service) activateWorkspace(w *workspace) {
 	h.emitNav(w)
 	h.emitSearch(w, h.indexOf(w))
 	h.persistSession()
+	return fromHome
 }
 
 func (h *Service) New(ctx context.Context) (DocumentInfo, error) {
@@ -551,9 +555,9 @@ func (h *Service) presentWorkspaceDocument(w *workspace) {
 	}
 }
 
-func (h *Service) presentWorkspace(w *workspace) {
+func (h *Service) presentWorkspace(w *workspace, fromHome bool) {
 	if w != nil && w.win != nil {
-		_ = WorkspacePresented.Emit(w.win, w.root)
+		_ = WorkspacePresented.Emit(w.win, WorkspacePresentation{Root: w.root, FromHome: fromHome})
 	}
 }
 
@@ -578,7 +582,7 @@ func (h *Service) activate(s *docSession) {
 	h.mu.Unlock()
 	h.emitWorkspace(w)
 	if fromHome {
-		h.presentWorkspace(w)
+		h.presentWorkspace(w, true)
 	}
 	h.persistSession()
 }
@@ -862,7 +866,9 @@ func (h *Service) addWorkspaceToWindow(id, root, title string, win *mygo.Window)
 	}
 	h.mu.Lock()
 	windowID := id
+	page := WindowPage("")
 	if current := h.byWindow[win]; current != nil {
+		page = current.windowPage()
 		windowID = current.windowID
 		if windowID == "" {
 			windowID = current.id
@@ -872,7 +878,7 @@ func (h *Service) addWorkspaceToWindow(id, root, title string, win *mygo.Window)
 			h.workspaceOrder = removeWorkspaceOrder(h.workspaceOrder, current.id)
 		}
 	}
-	w := &workspace{id: id, windowID: windowID, root: root, win: win}
+	w := &workspace{id: id, windowID: windowID, root: root, win: win, page: page}
 	if h.byWorkspace == nil {
 		h.byWorkspace = make(map[string]*workspace)
 	}

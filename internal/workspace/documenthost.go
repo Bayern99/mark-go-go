@@ -469,7 +469,7 @@ func (h *Service) adopt(doc *mygo.Document[string], win *mygo.Window) {
 	}
 	h.emitWorkspace(w)
 	if fromHome {
-		h.presentWorkspace(w)
+		h.presentWorkspace(w, true)
 	}
 	h.reindexOpenDocument(s)
 	h.persistSession()

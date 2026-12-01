@@ -425,6 +425,10 @@ func (s *Shell) syncWindowActivePlates(space portrait.Space, plate *ui.Bitmap) {
 		active[count] = plates.Key{Base: s.sceneryFrom.PlateBase, Dark: s.sceneryFromDark}
 		count++
 	}
+	if s.homeEntryOpacity > 0 && s.homeEntryPlate != nil && count < len(active) {
+		active[count] = plates.Key{Base: s.homeEntrySpace.PlateBase, Dark: s.homeEntryDark}
+		count++
+	}
 	s.Plates.SetWindowActive(s.WindowID, active[:count]...)
 }
 
@@ -434,6 +438,13 @@ func (s *Shell) releasePlates() {
 	s.platePainted = nil
 	s.plateReleased = nil
 	s.plateAwaiting = false
+	s.homeEntryPending = false
+	s.homeEntryKeyboard = false
+	s.homeEntryPhase = s.homeEntryPhase.clear()
+	s.homeEntryOpacity = 0
+	s.homeEntrySpace = portrait.Space{}
+	s.homeEntryDark = false
+	s.homeEntryPlate = nil
 	if !s.plateSlotHeld && s.plate.phase != plateLoading {
 		return
 	}

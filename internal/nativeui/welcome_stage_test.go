@@ -89,14 +89,13 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 	}
 }
 
-func TestWelcomeStageFallsBackForDockedResearchAndHighContrast(t *testing.T) {
+func TestWelcomeStageFallsBackForHighContrastAndBanners(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		model    Model
 		prefs    ui.Preferences
 		hideSide bool
 	}{
-		{name: "1600x900 with docked research", model: Model{Feynman: true}, hideSide: true},
 		{name: "high contrast", prefs: ui.Preferences{HighContrast: true}, hideSide: true},
 		{name: "message banner at minimum height", model: Model{Message: "Workspace failed to load."}, hideSide: true},
 		{name: "restore error banner at minimum height", model: Model{Workspace: workspace.WorkspaceSnapshot{RestoreError: "Previous session could not be restored."}}, hideSide: true},
@@ -110,9 +109,6 @@ func TestWelcomeStageFallsBackForDockedResearchAndHighContrast(t *testing.T) {
 			tc.model.Workspace.Page = workspace.WindowPageHome
 			shell := Shell{Plates: store, WindowID: windowID, hideSidebar: tc.hideSide}
 			width, height := 736, 576
-			if tc.model.Feynman {
-				width, height = 1600, 900
-			}
 			app := ui.NewTesterWith(func(c *ui.Context) {
 				shell.Draw(c, tc.model, Actions{}, Slots{})
 			}, width, height, ui.TesterOptions{Preferences: tc.prefs})
@@ -125,6 +121,24 @@ func TestWelcomeStageFallsBackForDockedResearchAndHighContrast(t *testing.T) {
 				t.Fatalf("fallback page pixel = %v, want opaque white paper", got)
 			}
 		})
+	}
+}
+
+func TestWelcomeStageHidesDockedResearch(t *testing.T) {
+	const windowID = "welcome-hidden-research"
+	store := welcomeFixtureStore(t, true, false)
+	if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
+		t.Fatal("failed to warm full plate")
+	}
+	model := Model{Feynman: true, Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageHome}}
+	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, Actions{}, Slots{})
+	}, 1600, 900)
+	app.Frame()
+	mustWelcomeAccess(t, app, ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate")
+	if _, ok := app.AccessByRole(ui.RoleComplementary, "Feynman research"); ok {
+		t.Fatal("Home left the research panel visible")
 	}
 }
 
@@ -436,6 +450,34 @@ func assertWelcomeBevel(t *testing.T, img *image.RGBA, name string, b ui.Rect) {
 	if edge >= face-6 {
 		t.Errorf("%q lower edge does not read as a bevel: edge %d vs face %d", name, edge, face)
 	}
+}
+
+func TestWelcomeCoverResumeAndOpenWorkspaceActions(t *testing.T) {
+	model := homeModel()
+	model.Workspace = workspace.WorkspaceSnapshot{
+		Page: workspace.WindowPageHome, Kind: "folder", Name: "Library", Root: "/library", ActiveID: "doc",
+		Workspaces: []workspace.WorkspaceSummary{{ID: "library", Kind: "folder", Name: "Library", Root: "/library"}},
+		Documents:  []workspace.DocumentInfo{{ID: "doc", Name: "Notes.md", ViewMode: "markdown", Edited: true}},
+	}
+	model.Spaces = map[string]string{"/library": "JiaWood"}
+	app, _ := welcomeCoverApp(t, model)
+	app.Frame()
+	if !app.Focused("Resume") {
+		t.Error("Home did not focus Resume")
+	}
+	if !app.HasText("Library · Notes.md") {
+		t.Error("Resume does not identify its workspace and document")
+	}
+	resume := mustWelcomeAccess(t, app, ui.RoleButton, "Resume").Bounds
+	open := mustWelcomeAccess(t, app, ui.RoleButton, "Open Folder").Bounds
+	img := app.Image()
+	if d := welcomeColorDist(welcomeRGB(img, int(resume.X+8), int(resume.Y+resume.H/2)), portrait.Colors.Accent); d > 48 {
+		t.Fatalf("Resume is not the primary action: color distance %d", d)
+	}
+	if d := welcomeColorDist(welcomeRGB(img, int(open.X+8), int(open.Y+open.H/2)), portrait.Colors.Accent); d < 80 {
+		t.Fatalf("Open Folder remained primary beside Resume: color distance %d", d)
+	}
+	mustWelcomeAccess(t, app, ui.RoleButton, "Library — /library")
 }
 
 func TestWelcomeCoverKeyboardOrder(t *testing.T) {

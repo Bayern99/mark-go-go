@@ -202,6 +202,9 @@ func (s *Shell) space(c *ui.Context, m Model, a Actions) {
 			}
 		}
 		menu.Separator()
+		if menu.Item(portrait.MenuItemSpec{Label: "Show Home", Icon: portrait.IconArrowLeft}).Clicked() && a.ShowHome != nil {
+			a.ShowHome()
+		}
 		if menu.Item(portrait.MenuItemSpec{Label: "Open Folder…", Icon: portrait.IconFolderOpen, Shortcut: shortcutKeys(ui.Cmd|ui.Shift, "O")}).Clicked() && a.OpenFolder != nil {
 			a.OpenFolder()
 		}

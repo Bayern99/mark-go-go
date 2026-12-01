@@ -10,6 +10,11 @@ func (w *Window) updateMenu() {
 	}
 	d := w.documents[w.snapshot.ActiveID]
 	var undo, redo bool
+	if w.snapshot.Page == workspace.WindowPageHome {
+		workspace.ApplyNativeEditMenu(false, false)
+		w.menuKnown, w.menuUndo, w.menuRedo = true, false, false
+		return
+	}
 	if d != nil && w.viewMode(w.Active()) != "genui" && d.source.Focused() {
 		undo, redo = d.source.CanUndo(), d.source.CanRedo()
 	} else {

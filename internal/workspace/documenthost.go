@@ -417,7 +417,10 @@ func (h *Service) adopt(doc *mygo.Document[string], win *mygo.Window) {
 	if !found {
 		w.tabs = append(w.tabs, id)
 	}
+	current := h.byWindow[win]
+	fromHome := current != nil && current.windowPage() == WindowPageHome
 	w.active = id
+	w.page = WindowPageWorkspace
 	h.byWindow[win] = w
 	h.mu.Unlock()
 
@@ -465,6 +468,9 @@ func (h *Service) adopt(doc *mygo.Document[string], win *mygo.Window) {
 		h.docs.SetActive(doc)
 	}
 	h.emitWorkspace(w)
+	if fromHome {
+		h.presentWorkspace(w)
+	}
 	h.reindexOpenDocument(s)
 	h.persistSession()
 }
@@ -474,7 +480,13 @@ func (h *Service) DocumentFocused(doc *mygo.Document[string]) {
 		return
 	}
 	if s, err := h.docSession(doc.ID()); err == nil {
-		h.activate(s)
+		h.mu.Lock()
+		current := h.byWindow[s.win]
+		home := current != nil && current.windowPage() == WindowPageHome
+		h.mu.Unlock()
+		if !home {
+			h.activate(s)
+		}
 	}
 }
 

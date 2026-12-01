@@ -89,6 +89,9 @@ func (s *Shell) wantsSections() bool { return s.outline || s.command.open }
 func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, width float32) []commandItem {
 	w := m.Workspace
 	doc := activeDocument(w)
+	if w.Page == workspace.WindowPageHome {
+		doc = workspace.DocumentInfo{}
+	}
 	query := strings.TrimSpace(s.command.query)
 	needle := strings.ToLower(query)
 	var items []commandItem
@@ -167,6 +170,9 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 	}
 	if a.OpenFolder != nil {
 		add(commandItem{icon: portrait.IconFolderPlus, title: "Open Folder…", detail: "Add a workspace to this window", keywords: "open folder workspace", keys: shortcutKeys(ui.Cmd|ui.Shift, "O"), run: a.OpenFolder})
+	}
+	if a.ShowHome != nil && w.Page != workspace.WindowPageHome {
+		add(commandItem{icon: portrait.IconArrowLeft, title: "Show Home", detail: "Keep this workspace and its documents open", keywords: "welcome home resume", run: a.ShowHome})
 	}
 	if doc.ID != "" {
 		if a.Save != nil {

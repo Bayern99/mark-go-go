@@ -1,8 +1,10 @@
 package nativeui
 
 import (
+	"slices"
 	"strings"
 
+	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
@@ -180,7 +182,7 @@ func documentStateText(doc workspace.DocumentInfo) string {
 }
 
 func (s *Shell) welcomePlate(c *ui.Context, m Model, availW, availH float32) *ui.Bitmap {
-	if s.Plates == nil || s.researchDocked || availW < portrait.Shell.WelcomeMinWidth || availH < portrait.Shell.WelcomeMinHeight || c.Preferences().HighContrast {
+	if s.Plates == nil || availW < portrait.Shell.WelcomeMinWidth || availH < portrait.Shell.WelcomeMinHeight || c.Preferences().HighContrast {
 		s.releasePlates()
 		return nil
 	}
@@ -241,7 +243,7 @@ func (s *Shell) welcomeStage(c *ui.Context, m Model, a Actions, plate *ui.Bitmap
 		portrait.WelcomeEdgeScrim(ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true), s.dark)
 		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
 			s.welcomeChrome(c, a, width)
-			s.welcomeCoverContent(c, a, width, height)
+			s.welcomeCoverContent(c, m, a, width, height)
 			s.welcomeFootnote(c, m, a, width)
 		})
 	})
@@ -263,7 +265,7 @@ func (s *Shell) welcomeChrome(c *ui.Context, a Actions, width float32) {
 	})
 }
 
-func (s *Shell) welcomeCoverContent(c *ui.Context, a Actions, width, height float32) {
+func (s *Shell) welcomeCoverContent(c *ui.Context, m Model, a Actions, width, height float32) {
 	title, subtitle := portrait.Shell.WelcomeTitle, portrait.Shell.WelcomeSubtitle
 	if width < 960 {
 		title, subtitle = portrait.Shell.WelcomeTitleCompact, portrait.Shell.WelcomeSubtitleCompact
@@ -274,36 +276,117 @@ func (s *Shell) welcomeCoverContent(c *ui.Context, a Actions, width, height floa
 			title.Apply(ui.Text(c, "A Quiet Place for Markdown.")).FontWeight(400).TextColor(portrait.Colors.Ink).SingleLine().Padding(0, 0, portrait.Shell.WelcomeSubtitleGap, 0)
 			subtitle.Apply(ui.Text(c, "Open a folder to read and write, or start a blank page.")).FontWeight(400).Italic().TextColor(portrait.Colors.Ink.Alpha(0.75)).MaxWidth(width * portrait.Shell.WelcomeSubtitleWidth).Wrap().Pretty()
 			ui.Row(c).Padding(portrait.Shell.WelcomeActionsGap, 0, 0, 0).Gap(portrait.Shell.WelcomeActionLinkGap).AlignItems(ui.Center).Children(func() {
-				if portrait.ButtonWith(c, "Open Folder", "Open Folder", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Large}).Clicked() && a.OpenFolder != nil {
-					a.OpenFolder()
-				}
-				if portrait.ButtonWith(c, "New Document", "New Document", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Large}).Clicked() && a.NewDocument != nil {
-					a.NewDocument()
-				}
+				s.homeActionButtons(c, m, a)
 			})
 		})
 	})
 }
 
+func homeResume(m Model) (workspace.DocumentInfo, bool) {
+	if m.Workspace.Page != workspace.WindowPageHome || m.Workspace.Root == "" && m.Workspace.ActiveID == "" {
+		return workspace.DocumentInfo{}, false
+	}
+	return activeDocument(m.Workspace), true
+}
+
+func homeResumeTarget(m Model) string {
+	doc, ok := homeResume(m)
+	if !ok {
+		return ""
+	}
+	target := m.Workspace.Name
+	if target == "" {
+		target = "Untitled"
+	}
+	if doc.ID != "" && doc.Name != "" {
+		target += " · " + doc.Name
+	}
+	return target
+}
+
+func (s *Shell) focusHomeAction(button ui.Element) {
+	if s.homeFocus {
+		button.Focus()
+		s.homeFocus = false
+	}
+}
+
+func (s *Shell) homeActionButtons(c *ui.Context, m Model, a Actions) {
+	_, resume := homeResume(m)
+	if resume {
+		ui.Column(c).Gap(2).AlignItems(ui.Start).Children(func() {
+			button := portrait.ButtonWith(c, "Resume", "Resume", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Large}).Description(homeResumeTarget(m))
+			s.focusHomeAction(button)
+			if button.Clicked() && a.Resume != nil {
+				a.Resume()
+			}
+			portrait.Type.Meta.Apply(ui.Text(c, homeResumeTarget(m))).TextColor(portrait.Colors.Ink.Alpha(0.75)).MaxLines(1).Ellipsis("…")
+		})
+	}
+	look := portrait.ActionPrimary
+	if resume {
+		look = portrait.ActionSecondary
+	}
+	open := portrait.ButtonWith(c, "Open Folder", "Open Folder", portrait.ButtonSpec{Look: look, Size: portrait.Sizes.Large})
+	if !resume {
+		s.focusHomeAction(open)
+	}
+	if open.Clicked() && a.OpenFolder != nil {
+		a.OpenFolder()
+	}
+	if portrait.ButtonWith(c, "New Document", "New Document", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Large}).Clicked() && a.NewDocument != nil {
+		a.NewDocument()
+	}
+}
+
+type homeWorkspaceLink struct {
+	name, root, workspaceID string
+}
+
+func homeWorkspaceLinks(m Model) []homeWorkspaceLink {
+	links := make([]homeWorkspaceLink, 0, len(m.Workspace.Workspaces)+len(m.Recents))
+	for _, w := range m.Workspace.Workspaces {
+		if w.Root != "" {
+			links = append(links, homeWorkspaceLink{name: w.Name, root: w.Root, workspaceID: w.ID})
+		}
+	}
+	for _, r := range m.Recents {
+		open := slices.ContainsFunc(links, func(link homeWorkspaceLink) bool { return fsutil.SameRoot(link.root, r.Root) })
+		if !open {
+			links = append(links, homeWorkspaceLink{name: r.Name, root: r.Root})
+		}
+	}
+	return links
+}
+
 func (s *Shell) welcomeFootnote(c *ui.Context, m Model, a Actions, width float32) {
-	if len(m.Recents) == 0 {
+	links := homeWorkspaceLinks(m)
+	if len(links) == 0 {
 		return
+	}
+	label := "Recent"
+	if links[0].workspaceID != "" {
+		label = "Workspaces"
 	}
 	ui.Row(c).Absolute().Left(width * portrait.Shell.WelcomeGutterRatio).Bottom(portrait.Shell.WelcomeFootnoteBottom).
 		Height(portrait.Shell.WelcomeRecentRow).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-		portrait.Shell.WelcomeRecentName.Apply(ui.Text(c, "Recent")).TextColor(portrait.Colors.Ink.Alpha(0.55)).SingleLine().Shrink(0)
-		for i, r := range m.Recents {
+		portrait.Shell.WelcomeRecentName.Apply(ui.Text(c, label)).TextColor(portrait.Colors.Ink.Alpha(0.55)).SingleLine().Shrink(0)
+		for i, link := range links {
 			if i == 4 {
 				break
 			}
-			row := ui.ButtonBase(c.Key(r.Root)).Label(r.Name + " — " + r.Root).Height(portrait.Shell.WelcomeRecentRow).AlignItems(ui.Center).Shrink(0)
+			row := ui.ButtonBase(c.Key(link.root)).Label(link.name + " — " + link.root).Height(portrait.Shell.WelcomeRecentRow).AlignItems(ui.Center).Shrink(0)
 			row.Children(func() {
-				portrait.Shell.WelcomeRecentName.Apply(ui.Text(c, r.Name)).TextColor(portrait.Colors.Ink).SingleLine()
+				portrait.Shell.WelcomeRecentName.Apply(ui.Text(c, link.name)).TextColor(portrait.Colors.Ink).SingleLine()
 			})
-			if row.Clicked() && a.OpenRecent != nil {
-				a.OpenRecent(r.Root)
+			if row.Clicked() {
+				if link.workspaceID != "" && a.ActivateWorkspace != nil {
+					a.ActivateWorkspace(link.workspaceID)
+				} else if a.OpenRecent != nil {
+					a.OpenRecent(link.root)
+				}
 			}
-			if i < min(4, len(m.Recents))-1 {
+			if i < min(4, len(links))-1 {
 				portrait.Shell.WelcomeRecentName.Apply(ui.Text(c, "·")).TextColor(portrait.Colors.Ink.Alpha(0.55)).SingleLine().AccessHidden(true)
 			}
 		}
@@ -391,13 +474,17 @@ func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede po
 			lede.Apply(ui.Text(c, "Open a folder to browse Markdown files, or start an untitled document.")).TextColor(portrait.Colors.Ink3).Wrap().Pretty()
 		}
 		ui.Row(c).Padding(top/4, 0, 6, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-			if home || m.Workspace.Kind != "folder" {
-				if portrait.ButtonWith(c, "Open Folder", "Open Folder", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Large}).Clicked() && a.OpenFolder != nil {
-					a.OpenFolder()
+			if home {
+				s.homeActionButtons(c, m, a)
+			} else {
+				if m.Workspace.Kind != "folder" {
+					if portrait.ButtonWith(c, "Open Folder", "Open Folder", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Large}).Clicked() && a.OpenFolder != nil {
+						a.OpenFolder()
+					}
 				}
-			}
-			if portrait.ButtonWith(c, "New Document", "New Document", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Large}).Clicked() && a.NewDocument != nil {
-				a.NewDocument()
+				if portrait.ButtonWith(c, "New Document", "New Document", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Large}).Clicked() && a.NewDocument != nil {
+					a.NewDocument()
+				}
 			}
 			if !showHint {
 				return
@@ -415,6 +502,29 @@ func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede po
 		})
 		if !home && m.Workspace.Kind == "folder" {
 			return
+		}
+		if home {
+			var open []workspace.WorkspaceSummary
+			for _, item := range m.Workspace.Workspaces {
+				if item.Root != "" {
+					open = append(open, item)
+				}
+			}
+			if len(open) > 0 {
+				portrait.Shell.Section.Apply(ui.Text(c, "Open workspaces")).Label("Open Workspaces").Role(ui.RoleHeading).FontWeight(600).TextColor(portrait.Colors.Ink3).Padding(top/3, 0, 2, 0)
+				for _, item := range open {
+					row := portrait.Tooltip(c, ui.ButtonBase(c.Key("open:"+item.ID)).Label(item.Name), item.Root).FillWidth().Height(portrait.Shell.CommandRow).Padding(0, 10).Gap(10).Radius(portrait.Radii.M).AlignItems(ui.Center)
+					ink := portrait.Press(row, portrait.ActionSecondary)
+					row.Children(func() {
+						portrait.ResolveSpace(item.Root, m.Spaces[item.Root]).Swatch(ui.Box(c).Size(portrait.Shell.Swatch, portrait.Shell.Swatch).Radius(portrait.Radii.XS).Shrink(0).AccessHidden(true))
+						portrait.Type.UI.Apply(ui.Text(c, item.Name)).FontWeight(500).TextColor(ink).MaxLines(1).Shrink(0)
+						portrait.Type.Meta.Apply(ui.Text(c, item.Root)).TextColor(portrait.Colors.Ink3).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).AccessHidden(true)
+					})
+					if row.Clicked() && a.ActivateWorkspace != nil {
+						a.ActivateWorkspace(item.ID)
+					}
+				}
+			}
 		}
 		portrait.Shell.Section.Apply(ui.Text(c, "Recent workspaces")).Label("Recent Workspaces").Role(ui.RoleHeading).FontWeight(600).TextColor(portrait.Colors.Ink3).Padding(top/3, 0, 2, 0)
 		if len(m.Recents) == 0 {

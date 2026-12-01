@@ -104,6 +104,7 @@ type workspace struct {
 	win          *mygo.Window
 	tabs         []string
 	active       string
+	page         WindowPage
 	index        *workspaceIndex
 	restoreError string
 }
@@ -113,6 +114,24 @@ func (w *workspace) kind() string {
 		return "untitled"
 	}
 	return "folder"
+}
+
+func (w *workspace) windowPage() WindowPage {
+	if w.page != "" {
+		return w.page
+	}
+	if w.root == "" && w.active == "" && len(w.tabs) == 0 {
+		return WindowPageHome
+	}
+	return WindowPageWorkspace
+}
+
+func (w *workspace) showWorkspace() {
+	if w.root == "" && w.active == "" && len(w.tabs) == 0 {
+		w.page = WindowPageHome
+		return
+	}
+	w.page = WindowPageWorkspace
 }
 
 func (w *workspace) name() string {
@@ -259,10 +278,7 @@ func (h *Service) snapshotWorkspaceLocked(win *mygo.Window) (WorkspaceSnapshot, 
 	if windowID == "" {
 		windowID = w.id
 	}
-	page := WindowPageWorkspace
-	if w.root == "" {
-		page = WindowPageHome
-	}
+	page := w.windowPage()
 	return WorkspaceSnapshot{
 		ID:           windowID,
 		Page:         page,
@@ -410,15 +426,48 @@ func (h *Service) OpenWorkspace(ctx context.Context, root string) error {
 	return nil
 }
 
+func (h *Service) ShowHome(ctx context.Context) error {
+	w, err := h.workspaceOf(ctx)
+	if err != nil {
+		return err
+	}
+	h.mu.Lock()
+	w.page = WindowPageHome
+	h.mu.Unlock()
+	if h.docs != nil && w.win != nil && !w.win.IsDestroyed() {
+		h.docs.ClearActive(w.win, w.name())
+		ApplyNativeEditMenu(false, false)
+	}
+	h.emitWorkspace(w)
+	h.persistSession()
+	return nil
+}
+
+func (h *Service) Resume(ctx context.Context) error {
+	w, err := h.workspaceOf(ctx)
+	if err != nil {
+		return err
+	}
+	return h.ActivateWorkspace(ctx, w.id)
+}
+
 func (h *Service) ActivateWorkspace(ctx context.Context, workspaceID string) error {
 	h.mu.Lock()
 	w := h.workspaceByIDLocked(workspaceID)
+	fromHome := false
+	if w != nil {
+		current := h.byWindow[w.win]
+		fromHome = current != nil && current.windowPage() == WindowPageHome
+	}
 	h.mu.Unlock()
 	if w == nil {
 		return errNoWorkspace
 	}
 	h.activateWorkspace(w)
 	h.presentWorkspaceDocument(w)
+	if fromHome {
+		h.presentWorkspace(w)
+	}
 	if w.win != nil {
 		w.win.Show()
 		w.win.Focus()
@@ -432,6 +481,7 @@ func (h *Service) activateWorkspace(w *workspace) {
 	}
 	h.mu.Lock()
 	h.byWindow[w.win] = w
+	w.showWorkspace()
 	active := w.active
 	h.mu.Unlock()
 	if active != "" {
@@ -512,8 +562,14 @@ func (h *Service) activate(s *docSession) {
 		h.docs.SetActive(s.doc)
 	}
 	h.mu.Lock()
+	fromHome := false
+	if s.win != nil {
+		current := h.byWindow[s.win]
+		fromHome = current != nil && current.windowPage() == WindowPageHome
+	}
 	if s.ws != nil {
 		s.ws.active = s.id
+		s.ws.page = WindowPageWorkspace
 		if s.win != nil {
 			h.byWindow[s.win] = s.ws
 		}
@@ -521,6 +577,9 @@ func (h *Service) activate(s *docSession) {
 	w := s.ws
 	h.mu.Unlock()
 	h.emitWorkspace(w)
+	if fromHome {
+		h.presentWorkspace(w)
+	}
 	h.persistSession()
 }
 
@@ -674,7 +733,7 @@ func (h *Service) InterceptCommand(role mygo.MenuRole, doc *mygo.Document[string
 	}
 	h.mu.Lock()
 	current := h.byWindow[win]
-	matchesVisibleDocument := current != nil && current.active == doc.ID()
+	matchesVisibleDocument := current != nil && current.windowPage() == WindowPageWorkspace && current.active == doc.ID()
 	h.mu.Unlock()
 	if !matchesVisibleDocument {
 		return true
@@ -694,11 +753,13 @@ func (h *Service) SetNativeEditState(ctx context.Context, documentID string, can
 	h.mu.Lock()
 	w := h.byWindow[win]
 	active := ""
+	visible := false
 	if w != nil {
 		active = w.active
+		visible = w.windowPage() == WindowPageWorkspace
 	}
 	h.mu.Unlock()
-	if active != documentID {
+	if !visible || active != documentID {
 		return nil
 	}
 	ApplyNativeEditMenu(canUndo, canRedo)

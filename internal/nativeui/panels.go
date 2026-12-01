@@ -45,6 +45,9 @@ func (w *Window) Reveal(offset int) {
 	w.win.Invalidate()
 }
 func (w *Window) SetMode(mode string) {
+	if w.snapshot.Page == workspace.WindowPageHome {
+		return
+	}
 	id := w.snapshot.ActiveID
 	if d := w.documents[id]; d != nil {
 		d.returnToGenUI = false

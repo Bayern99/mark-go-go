@@ -381,8 +381,9 @@ func (s *Shell) welcome(c *ui.Context, m Model, a Actions) {
 }
 
 func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede portrait.TypeStyle, top float32, showHint bool) {
+	home := m.Workspace.Page == workspace.WindowPageHome
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
-		if m.Workspace.Kind == "folder" {
+		if !home && m.Workspace.Kind == "folder" {
 			title.In(portrait.FontDisplay).Apply(ui.Text(c, m.Workspace.Name)).FontWeight(600).TextColor(portrait.Colors.Ink)
 			lede.Apply(ui.Text(c, "Open a Markdown file from this folder.")).TextColor(portrait.Colors.Ink3).Wrap().Pretty()
 		} else {
@@ -390,7 +391,7 @@ func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede po
 			lede.Apply(ui.Text(c, "Open a folder to browse Markdown files, or start an untitled document.")).TextColor(portrait.Colors.Ink3).Wrap().Pretty()
 		}
 		ui.Row(c).Padding(top/4, 0, 6, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-			if m.Workspace.Kind != "folder" {
+			if home || m.Workspace.Kind != "folder" {
 				if portrait.ButtonWith(c, "Open Folder", "Open Folder", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Large}).Clicked() && a.OpenFolder != nil {
 					a.OpenFolder()
 				}
@@ -412,7 +413,7 @@ func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede po
 				s.toggleCommand(c, a)
 			}
 		})
-		if m.Workspace.Kind == "folder" {
+		if !home && m.Workspace.Kind == "folder" {
 			return
 		}
 		portrait.Shell.Section.Apply(ui.Text(c, "Recent workspaces")).Label("Recent Workspaces").Role(ui.RoleHeading).FontWeight(600).TextColor(portrait.Colors.Ink3).Padding(top/3, 0, 2, 0)

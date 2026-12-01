@@ -210,7 +210,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.checkpoints = false
 	}
 	doc := activeDocument(m.Workspace)
-	if doc.ID != "" && (s.plateSlotHeld || s.plate.phase == plateLoading) {
+	if m.Workspace.Page != workspace.WindowPageHome && (s.plateSlotHeld || s.plate.phase == plateLoading) {
 		s.releasePlates()
 	}
 	if c.Shortcut(ui.Ctrl, ui.KeyTab) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
@@ -303,7 +303,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	}
 	var coverPlate *ui.Bitmap
 	if !s.settingsVisible {
-		if doc.ID == "" && m.Message == "" && m.Workspace.RestoreError == "" && !s.researchDocked {
+		if m.Workspace.Page == workspace.WindowPageHome && m.Message == "" && m.Workspace.RestoreError == "" && !s.researchDocked {
 			coverPlate = s.welcomePlate(c, m, width, height)
 		} else {
 			s.releasePlates()

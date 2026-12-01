@@ -14,7 +14,8 @@ ADR 0013/0014 的 Settings 只有外观与少量 Feynman 配置，Space、Appear
 
 - `⌘,` 与深链把主窗口切到设置视图。左侧是布景上的分类导航与搜索，右侧复用内缩 8 点、圆角 12 点的文档纸页，页首保留 `Settings / Category` 与按需 Reset。普通表单内容列最大 880 点，Appearance 画廊最大 720 点。窗口不足 720 点时，64 点高的布景栏承载 Space 名称、返回与分类选择，搜索与内容列对齐，置于纸页内。
 - 每组采用一张 `Materials.Card`，组与组之间留 34 点。卡内用行和发丝线分隔。分类选中态用 `PaperCapsule`，分段控件用 Track 与 Raised 选中格，Select 用标准 Raised。状态用 6 点圆点与 Meta 文字，只在成功、警告和错误时用语义色。禁用按钮使用中性面与次级墨色，技术输出保留 `Colors.Code`。
-- 进入与返回在一帧内完成。返回恢复原文档的焦点和滚动位置、研究面板或抽屉的状态与宽度；从欢迎封面进入时，返回封面。文档决定对话框和命令栏仍在设置之上。打开、创建或主动切到文档成功后，目标窗口立即显示文档。取消、打开失败和切到空工作区都保留设置。
+- 进入与返回在一帧内完成。返回恢复原文档的焦点和滚动位置、研究面板或抽屉的状态与宽度；从欢迎封面进入时，返回封面。文档决定对话框和命令栏仍在设置之上。打开、创建或主动切到文档成功后，目标窗口立即显示文档。取消或打开失败保留设置；除下述明确 Open Folder 成功路径外，其他切到空工作区的动作仍保留设置。
+- **修订（issue #270）**：Settings 内明确执行 Open Folder 是成功即导航的动作。新目录与已有目录两条成功分支都进入所选 Workspace；即使没有活动文档，也显示 Files、文件夹空状态与新建入口。取消或失败仍留在 Settings。普通 `WorkspaceChanged`、后台索引和图版就绪只更新数据或外观，不选择页面；其他工作区选择动作的既有语义不变。
 - 设置页通过 `nativeui.SettingsPage` 注册。`nativeui` 提供 General、Appearance、Editor、Shortcuts、Plugins、Diagnostics。有插件归属的 `SettingsPage` 注册为 `plugins/<plugin>/<section>`，插件列表的 Configure 打开默认分区。Feynman 的六个分区只在详情左侧显示，窄窗改为页首 Select。GenUI 只有一个分区，不显示二级列表。默认分区为 Models & Providers，面包屑可返回插件列表。`OpenSettings` 保留单一深链入口，空字符串回到上次位置。`models`、`search`、`mcp`、`packages` 和兼容别名 `tools` 仍打开对应 Feynman 分区，旧 `genui` 深链打开 GenUI 详情；插件关闭时定位到 Plugins 的对应行。
 - 搜索复用真实设置行，不维护另一套搜索结果 UI。第一次 Esc 清空查询，第二次返回工作区；Down 进入结果，Enter 打开第一个匹配分类。
 - 一个偏好只有一个编辑器，即设置中心。窗口 chrome 只保留工作区切换与深链，不再放 Space 或外观控件。[ADR 0021](0021-wuxing-16-spaces-and-threshold-plates.md) 的十六境画廊与 System / Light / Dark 唯一归属 `Settings / Appearance`，命令栏保留 `Space: …`、`Appearance: …` 与 `Toggle Dark Mode`。工作区菜单不再包含 Space/Appearance 子菜单，侧栏不再包含 Plugins 菜单，macOS View 以 `Appearance…` 深链替代两个子菜单。

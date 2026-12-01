@@ -1177,10 +1177,15 @@ func (h *Service) PickFolder(ctx context.Context) (string, error) {
 	if w != nil {
 		parent = w.win
 	}
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+	pick := h.OpenFilePanel
+	if pick == nil {
+		pick = mygo.Dialog.Open
+	}
+	paths, err := pick(mygo.OpenDialogOptions{
 		Parent:      parent,
 		Title:       "Open Folder",
-		ButtonLabel: "Open",
+		ButtonLabel: "Open Folder",
+		Message:     "Choose a folder to open as a workspace.",
 		Directory:   true,
 	})
 	if err != nil {

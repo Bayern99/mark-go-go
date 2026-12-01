@@ -6,6 +6,9 @@
 | 未命名原文 · Untitled document | 尚未首次保存的原文。 |
 | 工作区 · Workspace | 一个文件夹根目录及其文件导航。 |
 | 工作区窗口 · Workspace window | 承载一组文档标签与一个或多个工作区的窗口。 |
+| 窗口页面 · Window page | 服务层窗口快照明确给出的 `Home` 或 `Workspace` 呈现身份；活动文档、后台索引与图版状态不用于推断页面。 |
+| 首页 · Home | 当前无可恢复工作会话时的窗口首页，以及后续主动返回首页动作的页面身份；摄影资产是否就绪只决定它的外观。 |
+| 工作区空状态 · Workspace empty state | 已选中文件夹工作区但没有活动文档的 Workspace 页面；保留 Files、目录名和新建原文入口，不显示摄影封面。 |
 | 当前工作区 · Selected workspace | 左栏正在显示文件树与过滤结果的工作区。 |
 | 文档标签 · Document tab | 侧栏里切换原文的竖排控件。 |
 | 视图模式 · View mode | 同一原文在中央的 Preview、Markdown 或 GenUI。 |
@@ -34,7 +37,7 @@
 | 外观 · Appearance | System、Light 或 Dark；System 跟随系统的浅色或深色外观。设置页以五列语义画廊展示当前外观的摄影缩略图，缺图时退回渐变。 |
 | 图版 · Plate | 某个 Space 在指定浅深外观下的门槛摄影资产；欢迎舞台使用大图，Appearance 只使用预生成的 `640×360` 缩略图，二者都按每境焦点以 Cover 裁切。 |
 | 纸页 · Page | 浮在布景上的不透明圆角纸面，承载当前原文及其顶行，或设置内容；浅色固定纯白，深色随 Space 使用各境深色纸。 |
-| 欢迎舞台 · Welcome stage | 无文档时的全出血摄影封面，图版铺满窗口并承担 Space 身份。左侧是 Libertinus Sans 英文标题与斜体副标题、Inter 眉题，以及 Open Folder 主按钮与 New Document 次按钮；左下是可选的 Inter Recent 脚注。研究面板停靠、窗口不足 `720×520`、出现错误提示、高对比或图版未就绪时，退回纯纸欢迎页。 |
+| 欢迎舞台 · Welcome stage | Home 的全出血摄影封面呈现，图版铺满窗口并承担 Space 身份。左侧是 Libertinus Sans 英文标题与斜体副标题、Inter 眉题，以及 Open Folder 主按钮与 New Document 次按钮；左下是可选的 Inter Recent 脚注。研究面板停靠、窗口不足 `720×520`、出现错误提示、高对比或图版未就绪时，退回纯纸首页；Workspace 空目录不使用这个封面。 |
 | 侧栏 · Sidebar | 布景左侧的导航：命令入口、文档标签、工作区、文件或大纲；底栏保留多工作区色点、Settings 与新建原文。Space 与外观在 `Settings / Appearance` 和命令栏切换。 |
 | 设置中心 · Settings Center | `⌘,` 打开的主窗口设置视图。分类导航直接坐在 Space 布景上，分组卡片在复用的文档纸页里。窄窗的分类入口在布景栏，搜索在纸页里。返回后恢复原来的工作区视图。 |
 | 设置页 · Settings page | 通过 `SettingsPage` 注册的设置分类或插件详情分区；拥有标签、图标、关键词、绘制、可见性与可选重置行为。 |

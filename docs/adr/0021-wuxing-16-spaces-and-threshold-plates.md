@@ -169,6 +169,15 @@ Status: accepted (amends ADR 0013, ADR 0014, ADR 0015 and ADR 0020; builds on AD
 - 设置画廊与命令栏仍通过 `noteSpaceTrigger` 写入 `spaceKeys` / `spaceKeyboard`，指针切境交叉淡入与键盘首帧瞬切的覆盖改走这两条路径。
 - ADR 0015 的 chrome 例外同步收窄为工作区色点与深链。
 
+## 修订（issue #275）
+
+Home → Workspace 采用短暂进门承接，不采用纸页外常驻景物；方案 C 的否决与 `PageInset = 8` 不变。
+
+- 只有服务层 `WorkspacePresented` 明确标记 `FromHome` 的成功导航才可触发，包括 Open Folder 成功、Resume 与从 Home 打开文档或工作区。普通 `WorkspaceChanged`、`doc.ID`、后台索引、图版就绪、Settings 往返和恢复通知都不是触发来源。
+- 承接只复用 Home 已经显示的位图，并比较源与目标的 `PlateBase + Dark`。身份不同按既有切境处理；不为过渡重新推导源身份、等待解码或额外常驻一张目标图。
+- 目标文档、Files、Research、焦点与命中区域首帧即采用最终布局并可读可操作。照片仅在 `IgnoreInput` 且 `AccessHidden` 的底层以 `Motion.Scenery = 200ms` 淡成目标 Space 渐变，封面柔光仍用于照片静区；过渡中的侧栏始终绘制目标 Space 的不透明布景，直接复用切境的 Ink / Ink2 对比度契约，未选中文件名的 Ink2 对周围底色至少 4.5:1；不改变纸页尺寸或位置。
+- 键盘入口、Reduce Motion、High Contrast、源图缺失或缓存槽位不足直接落位。首个过渡帧之后照常 `ReleaseDisplayed` 释放 CPU pixels；淡出结束立即 `ReleaseWindow` 释放图版引用。每窗 2 张、全进程 4 张的预算不变，稳定 Workspace 不占用大图槽位。
+
 ## Alternatives considered
 
 - **方案 A · 日常编辑的全窗摄影布景 + 侧栏线性遮罩**：日常编辑时 78% 面积被纸页覆盖，底图主体完全被挡；水平镜像则把复杂照片垫在每日阅读的文件树背后，破坏 C3 布景对比度契约，故否决。

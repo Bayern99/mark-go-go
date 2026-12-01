@@ -10,6 +10,33 @@ import (
 	"github.com/egoist/mygo"
 )
 
+func TestWorkspaceActivationReportsOnlyHomePresentation(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		page WindowPage
+		want bool
+	}{
+		{name: "Home", page: WindowPageHome, want: true},
+		{name: "Workspace", page: WindowPageWorkspace},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			win := &mygo.Window{}
+			current := &workspace{id: "current", win: win, page: tc.page}
+			host := &Service{
+				byWindow:     map[*mygo.Window]*workspace{win: current},
+				byWorkspace:  map[string]*workspace{current.id: current},
+				byID:         map[string]*docSession{},
+				settings:     &settingsStore{dir: t.TempDir()},
+				disableWatch: true,
+			}
+			opened := host.addWorkspaceToWindow("opened", t.TempDir(), "Opened", win)
+			if got := host.activateWorkspace(opened); got != tc.want {
+				t.Fatalf("Home presentation = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestShowHomePreservesSessionAndWorkspaceRestore(t *testing.T) {
 	for _, tc := range []struct {
 		name string

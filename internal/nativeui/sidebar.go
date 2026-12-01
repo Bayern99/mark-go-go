@@ -15,6 +15,9 @@ const hairlineHeight = float32(1)
 
 func (s *Shell) sidebar(c *ui.Context, m Model, a Actions, docked bool) {
 	side := ui.Column(c).Grow(1).MinHeight(collapsible).FillWidth().MinWidth(0).Role(ui.RoleNavigation).Label("Workspace navigation").Gap(6)
+	if s.homeEntryPhase.active() {
+		s.homeEntrySpace.Paint(side, false)
+	}
 	edge := portrait.Shell.PageInset
 	if docked {
 		side.Padding(edge, edge/2, edge, edge)

@@ -42,16 +42,7 @@ func (s *Shell) sidebar(c *ui.Context, m Model, a Actions, docked bool) {
 		s.commandField(c, a)
 		navStack := ui.Column(c.Key("nav-stack")).FillWidth().Grow(1).MinHeight(collapsible).Gap(0)
 		navStack.Children(func() {
-			s.docsSection(c, m, a, docked)
-			filesArea := ui.Column(c.Key("files-area")).FillWidth().Grow(1).MinHeight(collapsible).Gap(6)
-			filesArea.Children(func() {
-				s.navHeader(c, m, a)
-				if s.outline {
-					s.outlineList(c, m, a)
-				} else {
-					s.files(c, m, a)
-				}
-			})
+			s.docsFilesSplit(c, m, a, docked)
 		})
 		s.sidebarFooter(c, m, a)
 	})
@@ -62,7 +53,7 @@ func documentsMaxRows() int {
 }
 
 func documentsDividerHeight() float32 {
-	return 2*portrait.Form.Gap + 5*hairlineHeight
+	return hairlineHeight
 }
 
 func documentsFilesMin() float32 {
@@ -91,13 +82,17 @@ func documentsAvailableHeight(windowHeight float32, docked bool) float32 {
 	return max(10*edge, windowHeight-2*edge)
 }
 
-func documentsVisibleRows(windowHeight float32, docked bool) int {
+func documentsFitRows(windowHeight float32, docked bool) int {
 	avail := documentsAvailableHeight(windowHeight, docked) - documentsChrome(docked) - documentsFilesMin() - documentsDividerHeight()
-	inner := min(avail, portrait.Shell.Documents)
-	rows := int(inner / portrait.Shell.Row)
+	rows := int(avail / portrait.Shell.Row)
 	if rows < 1 {
 		rows = 1
 	}
+	return rows
+}
+
+func documentsVisibleRows(windowHeight float32, docked bool) int {
+	rows := documentsFitRows(windowHeight, docked)
 	if maxRows := documentsMaxRows(); rows > maxRows {
 		rows = maxRows
 	}
@@ -108,16 +103,56 @@ func documentsScrollHeight(windowHeight float32, docked bool) float32 {
 	return float32(documentsVisibleRows(windowHeight, docked)) * portrait.Shell.Row
 }
 
-func (s *Shell) docsSection(c *ui.Context, m Model, a Actions, docked bool) {
+func documentsChosenHeight(windowHeight float32, docked bool, preferred float32) float32 {
+	fit := documentsFitRows(windowHeight, docked)
+	rows := documentsVisibleRows(windowHeight, docked)
+	if preferred > 0 {
+		rows = int(preferred / portrait.Shell.Row)
+		if rows < 1 {
+			rows = 1
+		}
+		if rows > fit {
+			rows = fit
+		}
+	}
+	return float32(rows) * portrait.Shell.Row
+}
+
+func documentsClampSplit(h, windowHeight float32, docked bool) float32 {
+	minH := portrait.Shell.Row
+	maxH := float32(documentsFitRows(windowHeight, docked)) * portrait.Shell.Row
+	if h < minH {
+		return minH
+	}
+	if h > maxH {
+		return maxH
+	}
+	return h
+}
+
+func (s *Shell) docsFilesSplit(c *ui.Context, m Model, a Actions, docked bool) {
 	_, height := c.Size()
-	viewport := documentsScrollHeight(height, docked)
-	section := ui.Column(c.Key("docs-section")).FillWidth().Shrink(0).Clip()
-	section.Height(viewport + documentsDividerHeight()).Children(func() {
+	defaultH := documentsScrollHeight(height, docked)
+	shown := s.docsSplit
+	if shown == 0 {
+		shown = defaultH
+	}
+	viewport := documentsChosenHeight(height, docked, shown)
+	if ui.SplitVertical(c.Key("docs-split"), &shown, func() {
 		s.documents(c, m, a, viewport)
-		ui.Box(c).Height(portrait.Form.Gap)
-		ui.Box(c).FillWidth().Height(hairlineHeight).Background(portrait.Colors.Line).Margin(2, 0)
-		ui.Box(c).Height(portrait.Form.Gap)
-	})
+	}, func() {
+		filesArea := ui.Column(c.Key("files-area")).FillWidth().Grow(1).MinHeight(collapsible).Gap(6)
+		filesArea.Children(func() {
+			s.navHeader(c, m, a)
+			if s.outline {
+				s.outlineList(c, m, a)
+			} else {
+				s.files(c, m, a)
+			}
+		})
+	}).Fill().SplitReset(defaultH).Changed() {
+		s.docsSplit = documentsClampSplit(shown, height, docked)
+	}
 }
 
 func (s *Shell) primeDocumentActivation(c *ui.Context, documentID, path string) {
@@ -620,6 +655,10 @@ func (s *Shell) scrollState(key string) *ui.ScrollState {
 
 func (s *Shell) DocumentsScrollY() float32 {
 	return s.scrollState("documents").Y
+}
+
+func (s *Shell) DocumentsSplit() float32 {
+	return s.docsSplit
 }
 
 type navItem struct {

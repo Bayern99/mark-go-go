@@ -177,6 +177,50 @@ func (f *sidebarDocumentsFixture) leaveAndSettle() {
 	f.app.Advance(time.Second)
 }
 
+func (f *sidebarDocumentsFixture) docsSplitter(t *testing.T) ui.AccessInfo {
+	t.Helper()
+	list := f.docsList(t)
+	var found ui.AccessInfo
+	for _, info := range f.app.AccessAll() {
+		if info.Role != ui.RoleSplitter || info.Bounds.W <= info.Bounds.H {
+			continue
+		}
+		if info.Bounds.Y >= list.Y-1 && info.Bounds.Y <= list.Y+list.H+24 {
+			return info
+		}
+		found = info
+	}
+	if found.Bounds.W == 0 {
+		t.Fatal("documents splitter is missing")
+	}
+	return found
+}
+
+func (f *sidebarDocumentsFixture) dragDocsSplit(t *testing.T, deltaY float32) {
+	t.Helper()
+	div := f.docsSplitter(t)
+	x := div.Bounds.X + div.Bounds.W/2
+	y := div.Bounds.Y + div.Bounds.H/2
+	f.app.Press(x, y)
+	f.app.Move(x, y+deltaY)
+	f.app.Release(x, y+deltaY)
+	f.app.Frame()
+}
+
+func (f *sidebarDocumentsFixture) focusDocsSplit(t *testing.T) {
+	t.Helper()
+	div := f.docsSplitter(t)
+	f.app.ClickAt(div.Bounds.X+div.Bounds.W/2, div.Bounds.Y+div.Bounds.H/2)
+	f.app.Frame()
+	for range 40 {
+		if f.docsSplitter(t).Focused {
+			return
+		}
+		f.app.Key(0, ui.KeyTab)
+	}
+	t.Fatal("could not focus the documents splitter")
+}
+
 func TestOpeningFilesKeepsTheDividerAndClickedRowStill(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -593,4 +637,87 @@ func TestDocumentCapsuleSlidesOnlyForDocumentPointerActivation(t *testing.T) {
 			t.Fatalf("external activation moved the capsule by %d pixels", n)
 		}
 	})
+}
+
+func TestDocumentsSplitDragKeyboardAndReset(t *testing.T) {
+	f := newSidebarDocumentsFixture(t, 10, 12)
+	before := f.docsList(t)
+	filesBefore := f.filesY(t)
+	f.assertCompleteVisibleTabs(t)
+	f.dragDocsSplit(t, -3*portrait.Shell.Row)
+	shrunk := f.docsList(t)
+	if shrunk.H >= before.H-portrait.Shell.Row/2 {
+		t.Fatalf("drag did not shrink documents viewport from %v to %v", before.H, shrunk.H)
+	}
+	if got := f.filesY(t); got >= filesBefore {
+		t.Fatalf("files divider did not follow the drag: before Y=%v after %v", filesBefore, got)
+	}
+	if f.shell.DocumentsSplit() == 0 {
+		t.Fatal("drag did not store a documents split")
+	}
+	f.assertCompleteVisibleTabs(t)
+	if shrunk != f.docsList(t) {
+		t.Fatalf("documents viewport moved after drag from %v to %v", shrunk, f.docsList(t))
+	}
+
+	f.focusDocsSplit(t)
+	for range 12 {
+		f.app.Key(0, ui.KeyDown)
+	}
+	f.app.Frame()
+	grown := f.docsList(t)
+	if grown.H <= shrunk.H+portrait.Shell.Row/2 {
+		t.Fatalf("keyboard did not grow documents viewport from %v to %v", shrunk.H, grown.H)
+	}
+	f.assertCompleteVisibleTabs(t)
+
+	div := f.docsSplitter(t)
+	x, y := div.Bounds.X+div.Bounds.W/2, div.Bounds.Y+div.Bounds.H/2
+	f.app.ClickAt(x, y)
+	f.app.ClickAt(x, y)
+	f.app.Frame()
+	reset := f.docsList(t)
+	if reset.H < before.H-1 || reset.H > before.H+1 {
+		t.Fatalf("double-click reset documents viewport to %v, want %v", reset.H, before.H)
+	}
+	if got := f.filesY(t); got < filesBefore-1 || got > filesBefore+1 {
+		t.Fatalf("double-click reset files divider to Y=%v, want %v", got, filesBefore)
+	}
+	f.assertCompleteVisibleTabs(t)
+}
+
+func TestDocumentsSplitShortWindowRestoresTheChosenHeight(t *testing.T) {
+	f := newSidebarDocumentsFixtureAt(t, 10, 12, 1280, 820, ui.Preferences{})
+	before := f.docsList(t)
+	f.dragDocsSplit(t, 5*portrait.Shell.Row)
+	chosen := f.docsList(t)
+	if chosen.H <= before.H+portrait.Shell.Row/2 {
+		t.Fatalf("drag did not grow documents viewport from %v to %v", before.H, chosen.H)
+	}
+	preferred := f.shell.DocumentsSplit()
+	if preferred == 0 {
+		t.Fatal("drag did not store a documents split")
+	}
+	filesBefore := f.filesY(t)
+	f.app.SetSize(1280, 500)
+	short := f.docsList(t)
+	if short.H >= chosen.H-1 {
+		t.Fatalf("short window did not constrain documents viewport from %v to %v", chosen.H, short.H)
+	}
+	if f.shell.DocumentsSplit() != preferred {
+		t.Fatalf("short window changed stored split from %v to %v", preferred, f.shell.DocumentsSplit())
+	}
+	f.assertCompleteVisibleTabs(t)
+	f.app.SetSize(1280, 820)
+	restored := f.docsList(t)
+	if restored.H < chosen.H-1 || restored.H > chosen.H+1 {
+		t.Fatalf("restored documents viewport %v, want chosen %v", restored.H, chosen.H)
+	}
+	if got := f.filesY(t); got < filesBefore-1 || got > filesBefore+1 {
+		t.Fatalf("restored files divider Y=%v, want %v", got, filesBefore)
+	}
+	if f.shell.DocumentsSplit() != preferred {
+		t.Fatalf("restored split %v, want %v", f.shell.DocumentsSplit(), preferred)
+	}
+	f.assertCompleteVisibleTabs(t)
 }

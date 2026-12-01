@@ -42,7 +42,7 @@ func (s *Shell) sidebar(c *ui.Context, m Model, a Actions, docked bool) {
 		s.commandField(c, a)
 		navStack := ui.Column(c.Key("nav-stack")).FillWidth().Grow(1).MinHeight(collapsible).Gap(0)
 		navStack.Children(func() {
-			s.docsSection(c, m, a)
+			s.docsSection(c, m, a, docked)
 			filesArea := ui.Column(c.Key("files-area")).FillWidth().Grow(1).MinHeight(collapsible).Gap(6)
 			filesArea.Children(func() {
 				s.navHeader(c, m, a)
@@ -52,47 +52,68 @@ func (s *Shell) sidebar(c *ui.Context, m Model, a Actions, docked bool) {
 					s.files(c, m, a)
 				}
 			})
-			freeze := filesArea.Hovered() || filesArea.FocusWithin() && c.KeyboardInput()
-			if freeze != s.filesFreeze {
-				s.filesFreeze = freeze
-				c.Invalidate()
-			}
 		})
 		s.sidebarFooter(c, m, a)
 	})
 }
 
-type documentsHeightKey struct{}
-
-func documentsHeight(count int) float32 {
-	if count == 0 {
-		return collapsible
-	}
-	scrollHeight := min(portrait.Shell.Documents, float32(count)*portrait.Shell.Row+2*scrollContentInset)
-	return scrollHeight + 2*portrait.Form.Gap + 5*hairlineHeight
+func documentsMaxRows() int {
+	return int(portrait.Shell.Documents / portrait.Shell.Row)
 }
 
-func (s *Shell) docsSection(c *ui.Context, m Model, a Actions) {
-	count := len(m.Workspace.Documents)
-	if s.filesFreeze && !s.documentsFrozen {
-		s.documentsFrozen = true
-		s.documentsFrozenCount = count
-	}
-	if !s.filesFreeze {
-		s.documentsFrozen = false
-	}
-	if s.documentsFrozen {
-		count = s.documentsFrozenCount
-	}
-	section := ui.Column(c.Key("docs-section")).FillWidth().Shrink(0).Clip()
-	height := documentsHeight(count)
-	if portrait.Animates(c, c.KeyboardInput()) {
-		height = section.AnimateTo(documentsHeightKey{}, height, ui.Animation{Duration: portrait.Motion.Switch, Ease: portrait.Motion.EaseInOut.Easing()})
+func documentsDividerHeight() float32 {
+	return 2*portrait.Form.Gap + 5*hairlineHeight
+}
+
+func documentsFilesMin() float32 {
+	return portrait.Sizes.Large + portrait.Form.Gap + 4*portrait.Sizes.Regular
+}
+
+func documentsChrome(docked bool) float32 {
+	pad := portrait.Shell.PageInset + portrait.Shell.PageInset/2
+	gaps := 3
+	chrome := pad + 2*portrait.Shell.Row + portrait.Form.Gap + hairlineHeight + portrait.Sizes.Regular
+	if docked {
+		pad = 2 * portrait.Shell.PageInset
+		gaps = 4
+		chrome = pad + portrait.Shell.PageBar + 2*portrait.Shell.Row + portrait.Form.Gap + hairlineHeight + portrait.Sizes.Regular
 	} else {
-		height = section.Jump(documentsHeightKey{}, height)
+		chrome += portrait.Shell.DrawerEdge + portrait.Sizes.Regular + portrait.Form.PopoverGap
 	}
-	section.Height(height).Children(func() {
-		s.documents(c, m, a)
+	return chrome + float32(gaps)*portrait.Form.Gap
+}
+
+func documentsAvailableHeight(windowHeight float32, docked bool) float32 {
+	if docked {
+		return windowHeight
+	}
+	edge := portrait.Shell.DrawerEdge
+	return max(10*edge, windowHeight-2*edge)
+}
+
+func documentsVisibleRows(windowHeight float32, docked bool) int {
+	avail := documentsAvailableHeight(windowHeight, docked) - documentsChrome(docked) - documentsFilesMin() - documentsDividerHeight()
+	inner := min(avail, portrait.Shell.Documents)
+	rows := int(inner / portrait.Shell.Row)
+	if rows < 1 {
+		rows = 1
+	}
+	if maxRows := documentsMaxRows(); rows > maxRows {
+		rows = maxRows
+	}
+	return rows
+}
+
+func documentsScrollHeight(windowHeight float32, docked bool) float32 {
+	return float32(documentsVisibleRows(windowHeight, docked)) * portrait.Shell.Row
+}
+
+func (s *Shell) docsSection(c *ui.Context, m Model, a Actions, docked bool) {
+	_, height := c.Size()
+	viewport := documentsScrollHeight(height, docked)
+	section := ui.Column(c.Key("docs-section")).FillWidth().Shrink(0).Clip()
+	section.Height(viewport + documentsDividerHeight()).Children(func() {
+		s.documents(c, m, a, viewport)
 		ui.Box(c).Height(portrait.Form.Gap)
 		ui.Box(c).FillWidth().Height(hairlineHeight).Background(portrait.Colors.Line).Margin(2, 0)
 		ui.Box(c).Height(portrait.Form.Gap)
@@ -595,6 +616,10 @@ func (s *Shell) scrollState(key string) *ui.ScrollState {
 		s.scrolls[key] = &ui.ScrollState{}
 	}
 	return s.scrolls[key]
+}
+
+func (s *Shell) DocumentsScrollY() float32 {
+	return s.scrollState("documents").Y
 }
 
 type navItem struct {

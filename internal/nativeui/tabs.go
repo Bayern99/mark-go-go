@@ -87,18 +87,14 @@ func stateLabel(edited, conflict, deleted, readOnly, generating bool) string {
 	return strings.Join(tags, " · ")
 }
 
-func (s *Shell) documents(c *ui.Context, m Model, a Actions) {
+func (s *Shell) documents(c *ui.Context, m Model, a Actions, viewport float32) {
 	docs := m.Workspace.Documents
 	if len(docs) == 0 {
 		return
 	}
 	labels := tabLabels(docs)
 	scroll := s.scrollState("documents")
-	bottomPad := scrollContentInset
-	if scroll.MaxY > 0 {
-		bottomPad = portrait.Sizes.Regular
-	}
-	ui.Scroll(c.Key("documents")).FillWidth().MaxHeight(portrait.Shell.Documents).Shrink(0).Padding(scrollContentInset, scrollContentInset, bottomPad, scrollContentInset).Role(ui.RoleTabList).Label("Documents").TrackScroll(scroll).MaskLinearGradient(scrollEdgeMask(180, scroll)).Children(func() {
+	ui.Scroll(c.Key("documents")).FillWidth().Height(viewport).Shrink(0).Role(ui.RoleTabList).Label("Documents").TrackScroll(scroll).MaskLinearGradient(scrollEdgeMask(180, scroll)).Children(func() {
 		for i, d := range docs {
 			selected := d.ID == s.activeID
 			states := documentStates(d.Edited, d.Conflict, d.Deleted, d.ReadOnly, d.Generating)
@@ -149,16 +145,23 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions) {
 				if tab.Focused() && len(docs) > 1 && a.Activate != nil {
 					switch {
 					case tab.Shortcut(0, ui.KeyDown), tab.Shortcut(0, ui.KeyRight):
-						s.tabFocus = docs[(i+1)%len(docs)].ID
+						next := docs[(i+1)%len(docs)]
+						s.tabFocus = next.ID
+						s.recordActivation("documents", next.ID, next.Path)
 						a.Activate(s.tabFocus)
 					case tab.Shortcut(0, ui.KeyUp), tab.Shortcut(0, ui.KeyLeft):
-						s.tabFocus = docs[(i+len(docs)-1)%len(docs)].ID
+						next := docs[(i+len(docs)-1)%len(docs)]
+						s.tabFocus = next.ID
+						s.recordActivation("documents", next.ID, next.Path)
 						a.Activate(s.tabFocus)
 					case tab.Shortcut(0, ui.KeyHome):
 						s.tabFocus = docs[0].ID
+						s.recordActivation("documents", docs[0].ID, docs[0].Path)
 						a.Activate(s.tabFocus)
 					case tab.Shortcut(0, ui.KeyEnd):
-						s.tabFocus = docs[len(docs)-1].ID
+						last := docs[len(docs)-1]
+						s.tabFocus = last.ID
+						s.recordActivation("documents", last.ID, last.Path)
 						a.Activate(s.tabFocus)
 					}
 				}

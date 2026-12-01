@@ -240,7 +240,10 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 		}
 		w.win = mygo.NewWindow(opts)
 		w.ctx, w.cancel = context.WithCancel(desktop.WithWindow(context.Background(), w.win))
-		workspace.WorkspaceChanged.Listen(w.win, func(_ workspace.WorkspaceSnapshot) {
+		workspace.WorkspaceChanged.Listen(w.win, func(snapshot workspace.WorkspaceSnapshot) {
+			if snapshot.HomePresentationPending {
+				w.shell.holdHomeWorkspaceEntry()
+			}
 			w.refresh()
 			if AfterWorkspaceChange != nil {
 				AfterWorkspaceChange()

@@ -35,15 +35,16 @@ type WorkspacePresentation struct {
 }
 
 type WorkspaceSnapshot struct {
-	ID           string             `json:"id"`
-	Page         WindowPage         `json:"page"`
-	Root         string             `json:"root"`
-	Name         string             `json:"name"`
-	Kind         string             `json:"kind"`
-	Workspaces   []WorkspaceSummary `json:"workspaces"`
-	Documents    []DocumentInfo     `json:"documents"`
-	ActiveID     string             `json:"activeId"`
-	RestoreError string             `json:"restoreError,omitempty"`
+	ID                      string             `json:"id"`
+	Page                    WindowPage         `json:"page"`
+	Root                    string             `json:"root"`
+	Name                    string             `json:"name"`
+	Kind                    string             `json:"kind"`
+	Workspaces              []WorkspaceSummary `json:"workspaces"`
+	Documents               []DocumentInfo     `json:"documents"`
+	ActiveID                string             `json:"activeId"`
+	RestoreError            string             `json:"restoreError,omitempty"`
+	HomePresentationPending bool               `json:"homePresentationPending,omitempty"`
 }
 
 type DocumentInfo struct {
@@ -103,15 +104,16 @@ var (
 )
 
 type workspace struct {
-	id           string
-	windowID     string
-	root         string
-	win          *mygo.Window
-	tabs         []string
-	active       string
-	page         WindowPage
-	index        *workspaceIndex
-	restoreError string
+	id                      string
+	windowID                string
+	root                    string
+	win                     *mygo.Window
+	tabs                    []string
+	active                  string
+	page                    WindowPage
+	homePresentationPending bool
+	index                   *workspaceIndex
+	restoreError            string
 }
 
 func (w *workspace) kind() string {
@@ -285,15 +287,16 @@ func (h *Service) snapshotWorkspaceLocked(win *mygo.Window) (WorkspaceSnapshot, 
 	}
 	page := w.windowPage()
 	return WorkspaceSnapshot{
-		ID:           windowID,
-		Page:         page,
-		Root:         w.root,
-		Name:         w.name(),
-		Kind:         w.kind(),
-		Workspaces:   summaries,
-		Documents:    docs,
-		ActiveID:     w.active,
-		RestoreError: w.restoreError,
+		ID:                      windowID,
+		Page:                    page,
+		Root:                    w.root,
+		Name:                    w.name(),
+		Kind:                    w.kind(),
+		Workspaces:              summaries,
+		Documents:               docs,
+		ActiveID:                w.active,
+		RestoreError:            w.restoreError,
+		HomePresentationPending: w.homePresentationPending,
 	}, nil
 }
 
@@ -398,7 +401,7 @@ func (h *Service) OpenWorkspace(ctx context.Context, root string) error {
 	h.mu.Unlock()
 	for _, item := range candidates {
 		if fsutil.SameRoot(item.root, abs) {
-			fromHome := h.activateWorkspace(item.ws)
+			fromHome := h.activateWorkspace(item.ws, true)
 			h.presentWorkspace(item.ws, fromHome)
 			h.presentWorkspaceDocument(item.ws)
 			item.ws.win.Show()
@@ -422,7 +425,7 @@ func (h *Service) OpenWorkspace(ctx context.Context, root string) error {
 		h.mu.Unlock()
 	} else {
 		opened = h.addWorkspaceToWindow("", abs, filepath.Base(abs), win)
-		fromHome = h.activateWorkspace(opened)
+		fromHome = h.activateWorkspace(opened, true)
 	}
 	h.presentWorkspace(opened, fromHome)
 	win.Show()
@@ -454,10 +457,13 @@ func (h *Service) Resume(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := h.ActivateWorkspace(ctx, w.id); err != nil {
-		return err
+	fromHome := h.activateWorkspace(w, true)
+	h.presentWorkspaceDocument(w)
+	if w.win != nil {
+		w.win.Show()
+		w.win.Focus()
 	}
-	h.presentWorkspace(w, true)
+	h.presentWorkspace(w, fromHome)
 	return nil
 }
 
@@ -477,13 +483,16 @@ func (h *Service) ActivateWorkspace(ctx context.Context, workspaceID string) err
 	return nil
 }
 
-func (h *Service) activateWorkspace(w *workspace) bool {
+func (h *Service) activateWorkspace(w *workspace, presentHome ...bool) bool {
 	if w == nil {
 		return false
 	}
 	h.mu.Lock()
 	current := h.byWindow[w.win]
 	fromHome := current != nil && current.windowPage() == WindowPageHome
+	if fromHome && len(presentHome) > 0 && presentHome[0] {
+		w.homePresentationPending = true
+	}
 	h.byWindow[w.win] = w
 	w.showWorkspace()
 	active := w.active
@@ -558,6 +567,9 @@ func (h *Service) presentWorkspaceDocument(w *workspace) {
 
 func (h *Service) presentWorkspace(w *workspace, fromHome bool) {
 	if w != nil && w.win != nil {
+		h.mu.Lock()
+		w.homePresentationPending = false
+		h.mu.Unlock()
 		_ = WorkspacePresented.Emit(w.win, WorkspacePresentation{Root: w.root, FromHome: fromHome})
 	}
 }
@@ -580,6 +592,9 @@ func (h *Service) activate(s *docSession) {
 		}
 	}
 	w := s.ws
+	if fromHome && w != nil {
+		w.homePresentationPending = true
+	}
 	h.mu.Unlock()
 	h.emitWorkspace(w)
 	if fromHome {

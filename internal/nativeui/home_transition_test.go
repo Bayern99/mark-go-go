@@ -74,6 +74,35 @@ func TestHomeWorkspaceEntryRequiresExplicitPresentationAndSettles(t *testing.T) 
 	}
 }
 
+func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T) {
+	shell, model, app := newHomeWorkspaceEntryApp(t, "metal-water-ordered-events", "MetalWater", false, ui.Preferences{}, true)
+	model.Workspace.Page = workspace.WindowPageWorkspace
+	model.Workspace.HomePresentationPending = true
+	app.Frame()
+	if shell.homeEntryPhase.active() {
+		t.Fatal("Workspace state started the transition before the explicit presentation")
+	}
+	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
+		t.Fatalf("Workspace frame released the source plate before presentation: slots = %d", got)
+	}
+	model.Workspace.HomePresentationPending = false
+	shell.queueHomeWorkspaceEntry()
+	app.Frame()
+	if !shell.homeEntryPhase.active() || shell.homeEntryPlate == nil {
+		t.Fatal("explicit FromHome presentation did not start the ordered entry transition")
+	}
+	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
+		t.Fatalf("opening ordered transition retained %d plates, want 1", got)
+	}
+	app.Advance(portrait.Motion.Scenery)
+	if shell.homeEntryPhase.active() || shell.homeEntryPlate != nil {
+		t.Fatal("ordered transition did not settle")
+	}
+	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 0 {
+		t.Fatalf("settled ordered transition retained %d plates", got)
+	}
+}
+
 func TestHomeWorkspaceEntryDirectFallbacks(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

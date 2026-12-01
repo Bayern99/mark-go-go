@@ -421,6 +421,7 @@ func (h *Service) adopt(doc *mygo.Document[string], win *mygo.Window) {
 	fromHome := current != nil && current.windowPage() == WindowPageHome
 	w.active = id
 	w.page = WindowPageWorkspace
+	w.homePresentationPending = fromHome
 	h.byWindow[win] = w
 	h.mu.Unlock()
 

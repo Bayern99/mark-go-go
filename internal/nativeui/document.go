@@ -435,6 +435,7 @@ func (s *Shell) releasePlates() {
 	s.plateReleased = nil
 	s.plateAwaiting = false
 	s.homeEntryPending = false
+	s.homeEntryHold = false
 	s.homeEntryKeyboard = false
 	s.homeEntryPhase = s.homeEntryPhase.clear()
 	s.homeEntryOpacity = 0

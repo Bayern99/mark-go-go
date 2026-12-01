@@ -119,11 +119,13 @@ type Shell struct {
 	plateAwaiting                                  bool
 	platePainted, plateReleased, shownPlate        *ui.Bitmap
 	homeEntryPending, homeEntryKeyboard            bool
-	homeEntryPhase                                 sceneryPhase
-	homeEntryOpacity                               float32
-	homeEntrySpace                                 portrait.Space
-	homeEntryDark                                  bool
-	homeEntryPlate                                 *ui.Bitmap
+	homeEntryHold                                  bool
+
+	homeEntryPhase   sceneryPhase
+	homeEntryOpacity float32
+	homeEntrySpace   portrait.Space
+	homeEntryDark    bool
+	homeEntryPlate   *ui.Bitmap
 
 	spaceKeyboard                     bool
 	spaceKeys                         portrait.KeyTrigger
@@ -161,6 +163,9 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		if s.rightWidth == 0 {
 			s.rightWidth = portrait.Shell.ResearchWidth
 		}
+	}
+	if m.Workspace.HomePresentationPending {
+		s.holdHomeWorkspaceEntry()
 	}
 	if s.windowPage != m.Workspace.Page {
 		s.windowPage = m.Workspace.Page
@@ -221,7 +226,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.checkpoints = false
 	}
 	doc := activeDocument(m.Workspace)
-	if m.Workspace.Page != workspace.WindowPageHome && !s.homeEntryPending && !s.homeEntryPhase.active() && (s.plateSlotHeld || s.plate.phase == plateLoading) {
+	if m.Workspace.Page != workspace.WindowPageHome && !s.homeEntryPending && !s.homeEntryHold && !s.homeEntryPhase.active() && (s.plateSlotHeld || s.plate.phase == plateLoading) {
 		s.releasePlates()
 	}
 	if c.Shortcut(ui.Ctrl, ui.KeyTab) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
@@ -306,6 +311,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.prepareHomeWorkspaceEntry(c, m)
 	} else {
 		s.homeEntryPending = false
+		s.homeEntryHold = false
 		s.homeEntryKeyboard = false
 		if s.homeEntryPhase.active() {
 			s.releasePlates()
@@ -325,7 +331,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	if !s.settingsVisible {
 		if m.Workspace.Page == workspace.WindowPageHome && m.Message == "" && m.Workspace.RestoreError == "" {
 			coverPlate = s.welcomePlate(c, m, width, height)
-		} else if !s.homeEntryPhase.active() {
+		} else if !s.homeEntryPhase.active() && !s.homeEntryHold {
 			s.releasePlates()
 		}
 	}

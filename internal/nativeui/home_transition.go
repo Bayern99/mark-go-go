@@ -13,14 +13,21 @@ func (s *Shell) noteHomeWorkspaceTrigger(keyboard bool) {
 	s.homeEntryKeyboard = keyboard
 }
 
+func (s *Shell) holdHomeWorkspaceEntry() {
+	if s.windowPage == workspace.WindowPageHome || s.homeEntryHold {
+		s.homeEntryHold = true
+	}
+}
+
 func (s *Shell) queueHomeWorkspaceEntry() {
-	if s.windowPage == workspace.WindowPageHome {
+	if s.windowPage == workspace.WindowPageHome || s.homeEntryHold {
 		s.homeEntryPending = true
 	}
 }
 
 func (s *Shell) prepareHomeWorkspaceEntry(c *ui.Context, m Model) {
 	if s.homeEntryPhase.active() {
+		s.homeEntryHold = false
 		to := spaceOf(m)
 		if to.PlateBase != s.homeEntrySpace.PlateBase || s.dark != s.homeEntryDark || s.settingsOpen || !portrait.Animates(c, false) || c.Preferences().HighContrast {
 			s.releasePlates()
@@ -30,6 +37,7 @@ func (s *Shell) prepareHomeWorkspaceEntry(c *ui.Context, m Model) {
 	if !s.homeEntryPending {
 		return
 	}
+	s.homeEntryHold = false
 	s.homeEntryPending = false
 	keyboard := s.homeEntryKeyboard
 	s.homeEntryKeyboard = false

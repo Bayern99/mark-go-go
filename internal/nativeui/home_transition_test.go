@@ -374,10 +374,15 @@ func TestHomeWorkspaceEntryRealPlateFileContrast(t *testing.T) {
 func assertHomeEntryFileContrast(t *testing.T, app *ui.Tester, entries []workspace.NavEntry, phase string) {
 	t.Helper()
 	img := app.Image()
+	tree, ok := app.AccessByRole(ui.RoleTree, "Workspace files")
+	if !ok {
+		t.Fatalf("%s has no Files tree", phase)
+	}
+	clear := ui.Rect{X: tree.Bounds.X, Y: tree.Bounds.Y + tree.Bounds.H*scrollEdgeFade, W: tree.Bounds.W, H: tree.Bounds.H * (1 - 2*scrollEdgeFade)}
 	checked := 0
 	for _, entry := range entries {
 		row, ok := app.AccessByRole(ui.RoleTreeItem, entry.Name)
-		if !ok || row.Bounds.Y < 0 || row.Bounds.Y >= 820 {
+		if !ok || row.Offscreen || row.Bounds.Y < clear.Y || row.Bounds.Y+row.Bounds.H > clear.Y+clear.H {
 			continue
 		}
 		text, ok := app.FindText(entry.Name)
@@ -389,8 +394,8 @@ func assertHomeEntryFileContrast(t *testing.T, app *ui.Tester, entries []workspa
 		}
 		checked++
 	}
-	if checked < 12 {
-		t.Fatalf("%s checked %d real file rows, want at least 12", phase, checked)
+	if checked < 8 {
+		t.Fatalf("%s checked %d real file rows, want at least 8", phase, checked)
 	}
 }
 

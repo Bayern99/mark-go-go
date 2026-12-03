@@ -257,7 +257,7 @@ func TestShellScenes(t *testing.T) {
 				p.window = sceneWindow
 				p.state.root = model.Workspace.Root
 			}
-			reviewScene := nativereview.NewScene(sceneWindow, sceneReview(strings.HasPrefix(sc.name, "checkpoints_same_")))
+			reviewScene := nativereview.NewScene(sceneWindow, sceneReview(strings.HasPrefix(sc.name, "checkpoints_same_"), strings.HasPrefix(sc.name, "checkpoints_reused_")))
 			slots := nativeui.Slots{
 				Document: func(c *ui.Context) {
 					field := source.View(c.Key("scene-doc"), false).Grow(1).MinHeight(0).FillWidth()
@@ -368,6 +368,9 @@ func TestShellScenes(t *testing.T) {
 					t.Fatalf("model provider row is blank: bounds=%+v contrasting pixels=%d", row.Bounds, ink)
 				}
 			}
+			if strings.HasPrefix(sc.name, "checkpoints_reused_") && !app.HasText("Already saved as “Before review”") {
+				t.Fatalf("reused checkpoint scene has no reused result line: %q", app.Texts())
+			}
 			if strings.HasPrefix(sc.name, "link_hover_") {
 				if _, ok := app.Find("Open link"); !ok {
 					t.Fatal("link hover scene has no visible hover-card actions")
@@ -441,6 +444,8 @@ func sceneWitnesses(sc shellScene) []string {
 		return []string{"Apply decisions", "Dismiss proposal"}
 	case strings.HasPrefix(sc.name, "checkpoints_same_"):
 		return []string{"No differences from the current text", "Restore shown version"}
+	case strings.HasPrefix(sc.name, "checkpoints_reused_"):
+		return []string{"Before review · Local snapshot · 2026-01-14 10:15"}
 	case strings.HasPrefix(sc.name, "checkpoints_"):
 		return []string{"Create checkpoint"}
 	case strings.HasPrefix(sc.name, "diff_"):

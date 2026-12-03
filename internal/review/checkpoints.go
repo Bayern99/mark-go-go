@@ -29,6 +29,7 @@ const (
 var (
 	lastCheckpointMicro atomic.Int64
 	localCheckpointsMu  sync.Mutex
+	checkpointCreateMu  sync.Mutex
 )
 
 type Checkpoint struct {
@@ -46,6 +47,12 @@ type checkpointPayload struct {
 	Label     string `json:"label,omitempty"`
 	Source    string `json:"source,omitempty"`
 	Content   string `json:"content"`
+}
+
+type CheckpointCreation struct {
+	Checkpoint  Checkpoint
+	Created     bool
+	Checkpoints []Checkpoint
 }
 
 type CheckpointDoc struct {
@@ -330,12 +337,24 @@ func (d checkpointFile) createLocal(text, label, source string) (Checkpoint, err
 	return entry, nil
 }
 
-func (d checkpointFile) create(ctx context.Context, text, label, source string) (Checkpoint, error) {
+func (d checkpointFile) create(ctx context.Context, text, label, source string) (Checkpoint, bool, error) {
 	if err := d.verifySavedText(text); err != nil {
-		return Checkpoint{}, err
+		return Checkpoint{}, false, err
+	}
+	checkpointCreateMu.Lock()
+	defer checkpointCreateMu.Unlock()
+	existing, err := d.list(ctx)
+	if err != nil {
+		return Checkpoint{}, false, err
+	}
+	if len(existing) > 0 {
+		if newest, err := d.read(ctx, existing[0].ID); err == nil && newest == text {
+			return existing[0], false, nil
+		}
 	}
 	if d.backend == "local" {
-		return d.createLocal(text, label, source)
+		created, err := d.createLocal(text, label, source)
+		return created, err == nil, err
 	}
 	id, createdAt := nextCheckpointID()
 	payload := checkpointPayload{
@@ -348,17 +367,17 @@ func (d checkpointFile) create(ctx context.Context, text, label, source string) 
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return Checkpoint{}, err
+		return Checkpoint{}, false, err
 	}
 	object, err := checkpointGit(ctx, d.repo, string(encoded), "hash-object", "-w", "--no-filters", "--stdin")
 	if err != nil {
-		return Checkpoint{}, fmt.Errorf("could not write the checkpoint: %w", err)
+		return Checkpoint{}, false, fmt.Errorf("could not write the checkpoint: %w", err)
 	}
 	_, err = checkpointGit(ctx, d.repo, "", "update-ref", "--no-deref", d.prefix+id, strings.TrimSpace(object), "")
 	if err != nil {
-		return Checkpoint{}, fmt.Errorf("could not record the checkpoint: %w", err)
+		return Checkpoint{}, false, fmt.Errorf("could not record the checkpoint: %w", err)
 	}
-	return Checkpoint{ID: id, CreatedAt: createdAt, Label: payload.Label, Source: payload.Source, Backend: "git"}, nil
+	return Checkpoint{ID: id, CreatedAt: createdAt, Label: payload.Label, Source: payload.Source, Backend: "git"}, true, nil
 }
 
 func (d checkpointFile) list(ctx context.Context) ([]Checkpoint, error) {
@@ -431,17 +450,21 @@ func (d checkpointFile) read(ctx context.Context, id string) (string, error) {
 	return "", errors.New("This checkpoint is no longer available.")
 }
 
-func CreateCheckpoint(ctx context.Context, workspaceRoot, path, expectedText, label, source, userDataDir string) (Checkpoint, int, error) {
+func (d checkpointFile) createAndList(ctx context.Context, text, label, source string) (CheckpointCreation, error) {
+	created, wrote, err := d.create(ctx, text, label, source)
+	if err != nil {
+		return CheckpointCreation{}, err
+	}
+	list, err := d.list(ctx)
+	return CheckpointCreation{Checkpoint: created, Created: wrote, Checkpoints: list}, err
+}
+
+func CreateCheckpoint(ctx context.Context, workspaceRoot, path, expectedText, label, source, userDataDir string) (CheckpointCreation, error) {
 	file, err := openCheckpointFile(ctx, workspaceRoot, path, userDataDir)
 	if err != nil {
-		return Checkpoint{}, 0, err
+		return CheckpointCreation{}, err
 	}
-	created, err := file.create(ctx, expectedText, label, source)
-	if err != nil {
-		return Checkpoint{}, 0, err
-	}
-	list, err := file.list(ctx)
-	return created, len(list), err
+	return file.createAndList(ctx, expectedText, label, source)
 }
 
 func ListCheckpoints(ctx context.Context, workspaceRoot, path, userDataDir string) ([]Checkpoint, error) {
@@ -487,18 +510,15 @@ func (h *CheckpointHost) List(ctx context.Context, documentID, path string) ([]C
 	return file.list(ctx)
 }
 
-func (h *CheckpointHost) Create(ctx context.Context, documentID, path, expectedText, label, source string) ([]Checkpoint, error) {
+func (h *CheckpointHost) Create(ctx context.Context, documentID, path, expectedText, label, source string) (CheckpointCreation, error) {
 	doc, file, err := h.document(ctx, documentID, path)
 	if err != nil {
-		return nil, err
+		return CheckpointCreation{}, err
 	}
 	if doc.Path != path || doc.Edited || doc.Conflict || doc.Deleted || doc.Content != expectedText {
-		return nil, errors.New("Save the current document and resolve any conflicts before creating a checkpoint.")
+		return CheckpointCreation{}, errors.New("Save the current document and resolve any conflicts before creating a checkpoint.")
 	}
-	if _, err := file.create(ctx, expectedText, label, source); err != nil {
-		return nil, err
-	}
-	return file.list(ctx)
+	return file.createAndList(ctx, expectedText, label, source)
 }
 
 func (h *CheckpointHost) Read(ctx context.Context, documentID, path, checkpointID string) (string, error) {

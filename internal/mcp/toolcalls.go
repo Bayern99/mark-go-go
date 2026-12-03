@@ -569,14 +569,14 @@ func (s *Server) toolCreateCheckpoint(ctx context.Context, binding *sessionBindi
 	if s.deps.Workspace != nil {
 		userDataDir = s.deps.Workspace.UserDataDir()
 	}
-	created, count, err := review.CreateCheckpoint(ctx, binding.root, doc.Path, doc.Text, strings.TrimSpace(args.Label), binding.source(), userDataDir)
+	creation, err := review.CreateCheckpoint(ctx, binding.root, doc.Path, doc.Text, strings.TrimSpace(args.Label), binding.source(), userDataDir)
 	if err != nil {
 		return toolFailure(newAppError(ipc.CodeInvalidArgs, err.Error())), nil
 	}
 	return toolJSON(map[string]any{
-		"created":          true,
-		"checkpoint":       created,
-		"checkpointsCount": count,
+		"created":          creation.Created,
+		"checkpoint":       creation.Checkpoint,
+		"checkpointsCount": len(creation.Checkpoints),
 		"path":             doc.Path,
 		"relPath":          doc.RelPath,
 	})

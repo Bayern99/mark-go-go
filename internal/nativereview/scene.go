@@ -47,7 +47,7 @@ func NewScene(win *nativeui.Window, state SceneState) *Scene {
 		}
 		if state.Reused != nil {
 			checkpoints.selected = state.Reused.ID
-			checkpoints.createOp.Finish(checkpointSaved(review.CheckpointCreation{Checkpoint: *state.Reused, Checkpoints: state.Checkpoints}), nil, time.Now())
+			checkpoints.createOp.Finish(checkpointSaved(review.CheckpointCreation{Checkpoint: *state.Reused, Checkpoints: state.Checkpoints}), nil, time.UnixMilli(state.Reused.CreatedAt).Add(time.Minute))
 		}
 		p.checkpointDocs[doc.ID] = checkpoints
 	}

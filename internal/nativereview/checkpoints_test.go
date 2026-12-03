@@ -257,7 +257,7 @@ func TestSavingUnchangedTextReusesAndSelectsTheNewestCheckpoint(t *testing.T) {
 	}
 	f.release()
 	f.app.Frame()
-	if !f.app.HasText("Already saved as “Before edits” · 12:03:41") {
+	if !f.app.HasText("Already saved as “Before edits” · 2026-01-14 09:30 · 12:03:41") {
 		t.Fatalf("a repeated save left no reused result: %q", f.app.Texts())
 	}
 	newest, ok := f.app.AccessByRole(ui.RoleButton, "Before edits · Git ref · 2026-01-14 09:30")

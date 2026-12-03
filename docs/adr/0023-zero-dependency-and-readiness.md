@@ -38,6 +38,16 @@ Status: accepted
 - **`internal/nativefeynman/async.go`**：Feynman 的操作状态随 `paneState` 按工作区隔离；完成时间由可注入时钟产生，界面测试用可控 host 动作决定何时完成，不等待真实 CLI。重复完成同一文案仍写入新时间并触发 Jump 高亮。
 - **`internal/nativefeynman/async.go`**：第一批只接入 Reconnect、Files Refresh、Diagnostics Refresh、Run Doctor、Verify Preview 与 alphaXiv annotation List。其他 Feynman 操作以及 GenUI 保持原路径（Checkpoints 的 Compare 由 #301 接入）；设置操作现有的 `cliBusy` 串行约束不变。
 - **`internal/nativefeynman/files.go`**：Files Refresh 与 alphaXiv List 的空集合分别显示 `No research files` / `No annotations` 结果行，并保留列表区域的明确空状态。Reconnect 的结果行独立于连接按钮的显隐，连接成功后仍可读到本次结果。
+- **`internal/agent/feynman/process.go`**：未安装提示只说安装指南，不在错误里指向 Feynman 设置；`runCLI` 与 `Connect` 在各自命令工厂之前共用同一个未安装错误，因此 CLI 缺失时不会启动进程。
+- **`internal/nativefeynman/readiness.go`**：设置页与研究面板读取面板持有的同一份 Feynman readiness；启动、焦点与 `Check again` 只解析路径，找到后仅转为 `unverified`，不在本工单隐式重连或判定 `ready`。未安装时 compact Setup 卡片代替 composer，草稿只读保留，面板主操作深链到设置。
+- **`internal/nativefeynman/settings.go`**：设置首次加载先做轻检查，缺失时跳过其余 CLI 子命令；`internal/nativeui` 的 `SettingsPage.DrawHead` 让合并注册的 General 与其他 Feynman 分区都在工作区空状态之前绘制同一张 Setup 卡片。
+- **`internal/nativeui/settings.go`**：插件的 `DrawHead` 在普通浏览时画在当前分区顶部；搜索时同一插件只画一次，放在它第一个命中的分区前，避免一页出现多张 Setup 卡片。
+- **`internal/nativefeynman/settings_diagnostics.go`**：CLI 未安装时 Diagnostics 不提供 Run Doctor、Verify Preview、Run Setup in Terminal 与 Refresh，由页首 Setup 卡片的 `Check again` 作为唯一主操作；仍未找到时结果行以失败语义显示原因。
+- **`internal/workspace/genui.go`**：`CheckGenUIReadiness` 对没有活动后端或 Custom ACP 空命令返回插件级未设置，不调用 `acp.CheckReadiness`；其他后端共用路径解析轻检查，Codex 的双命令条件不变。
+- **`internal/genui/runner.go`**：模型列表结果与生成失败通过同一状态分类入口更新 GenUI 状态；Pi 空列表、ACP 空列表和认证错误按本 ADR 区分，取消、超时、无效输出与普通生成错误不覆盖已有就绪状态。
+- **`internal/genui/runner.go`**：`ModelProbeResult` 只在读到非空模型列表时给出 `ready`；列表未读到、读取失败、被取消或超时时，Pi 凭证检查得到的 `ready` 退回 `unverified`，已知的需登录等状态保持不变。
+- **`internal/nativegenui/settings_actions.go`**：生成操作在未设置、未安装、需登录、版本过旧或无法运行时换成 `Set up GenUI…`；`unverified` 与未检查不阻止生成。
+- **`internal/workspace/settings.go`**：在设置里为当前自动探测出的后端选择模型，也算用户明确选择了这个后端，之后的探测不再改写它。
 - **`internal/review/diff.go`**：`Compare` 在 hunks 之外返回“相同”标记，判定为逐字节相等；只有空白、制表符或 CRLF 不同的两份文字仍算不同，沿用审阅差异里这些差异必须可见的约定。
 - **`internal/nativereview/checkpoints.go`**：Compare 用 Portrait 的异步按钮与结果行；相同版本显示带该检查点标签与时间的空状态，`Restore shown version` 保持禁用，并在可访问说明与提示里写明原因。
 - **`internal/nativereview/checkpoints.go`**：检查点面板通过 `checkpointSource` 小接口调用 `review.CheckpointHost`，主线程回调与完成时间可注入；界面测试因此能同步驱动一次比较，不启动真实文件与 Git。

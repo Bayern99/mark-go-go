@@ -9,12 +9,16 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
 func settingsPanel(t *testing.T, settings workspace.Settings) (*panel, *[]workspace.SettingsPatch) {
 	t.Helper()
+	if settings.GenUI.Backend == "" {
+		settings.GenUI.Backend = genui.BackendAntigravity
+	}
 	saved := &[]workspace.SettingsPatch{}
 	p := &panel{settings: settings, settingsMessage: ""}
 	p.save = func(patch workspace.SettingsPatch) (workspace.Settings, error) {
@@ -42,6 +46,9 @@ func applyTestSettings(settings *workspace.Settings, patch workspace.SettingsPat
 		}
 		if backendPatch.Model != nil {
 			backend.Model = *backendPatch.Model
+		}
+		if backendPatch.Provider != nil {
+			backend.Provider = *backendPatch.Provider
 		}
 		if backendPatch.Models != nil {
 			backend.Models = *backendPatch.Models
@@ -75,10 +82,20 @@ func chooseBackend(t *testing.T, app *ui.Tester, name string) {
 	}
 	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
 	app.Frame()
-	if err := app.Click(name); err != nil {
-		t.Fatalf("choosing %s: %v", name, err)
+	clickBackendOption(t, app, name)
+}
+
+func clickBackendOption(t *testing.T, app *ui.Tester, name string) {
+	t.Helper()
+	for _, item := range app.AccessAll() {
+		if item.Name != name && !strings.HasPrefix(item.Name, name+" · ") {
+			continue
+		}
+		app.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
+		app.Frame()
+		return
 	}
-	app.Frame()
+	t.Fatalf("choosing %s: menu item not found in %q", name, app.Texts())
 }
 
 func TestTheDefaultPageShowsBackendModelRefreshAndAdvanced(t *testing.T) {
@@ -129,7 +146,7 @@ func TestGenUISettingsOffersFourChoosableBackends(t *testing.T) {
 	}
 	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
 	app.Frame()
-	for _, name := range []string{"Codex", "Antigravity", "Custom ACP", "Pi"} {
+	for _, name := range []string{"Codex · Not checked", "Pi · Not checked", "Antigravity · Not checked", "Custom ACP · Not set up"} {
 		if !app.HasText(name) {
 			t.Fatalf("the backend menu is missing %q: %q", name, app.Texts())
 		}
@@ -137,10 +154,7 @@ func TestGenUISettingsOffersFourChoosableBackends(t *testing.T) {
 	if app.HasText("Coming soon") {
 		t.Fatalf("a backend is still offered as coming soon: %q", app.Texts())
 	}
-	if err := app.Click("Codex"); err != nil {
-		t.Fatalf("choosing Codex: %v", err)
-	}
-	app.Frame()
+	clickBackendOption(t, app, "Codex")
 	if len(*saved) != 1 || (*saved)[0].GenUI == nil || (*saved)[0].GenUI.Backend == nil || *(*saved)[0].GenUI.Backend != genui.BackendCodex {
 		t.Fatalf("saved patches = %+v, want the codex backend selected", *saved)
 	}
@@ -168,7 +182,7 @@ func TestBackendSelectShowsTheCurrentBackendStatus(t *testing.T) {
 	}
 
 	chooseBackend(t, app, "Pi")
-	if _, ok := app.AccessByRole(ui.RoleStatus, "Sign in"); !ok {
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Needs sign-in"); !ok {
 		t.Fatalf("Pi status is missing: %q", app.Texts())
 	}
 	p.status(genui.BackendPi).busy = true
@@ -192,7 +206,11 @@ func TestPiReadyConnectionExplainsTheSandboxWithoutInstallCopy(t *testing.T) {
 }
 
 func TestTestAndRefreshReportsTheBackendAndLoadsItsModels(t *testing.T) {
-	p, _ := settingsPanel(t, workspace.DefaultSettings())
+	settings := workspace.DefaultSettings()
+	backend := settings.GenUI.For(genui.BackendAntigravity)
+	backend.Model = "model-no-longer-offered"
+	settings.GenUI.Backends[genui.BackendAntigravity] = backend
+	p, _ := settingsPanel(t, settings)
 	started, release := make(chan struct{}), make(chan struct{})
 	work := syncedUI(p)
 	p.probe = func(id string) (genui.ProbeResult, error) {
@@ -219,10 +237,10 @@ func TestTestAndRefreshReportsTheBackendAndLoadsItsModels(t *testing.T) {
 	app.Frame()
 
 	state := p.status(genui.BackendAntigravity)
-	if state.probe.Status != genui.AgentUnknown {
-		t.Fatalf("status = %+v, want the unknown login state the probe reported", state)
+	if state.probe.Status != genui.AgentReady {
+		t.Fatalf("status = %+v, want ready after a nonempty model list", state)
 	}
-	if !app.HasText("Login unknown") {
+	if !app.HasText("Ready") {
 		t.Fatalf("the card does not show the probe result: %q", app.Texts())
 	}
 	if got := state.catalog.Models; len(got) != 2 || got[0].ID != "gpt-6-sol" {
@@ -373,7 +391,7 @@ func TestThePanelOptionsShowTheReadOnlyBackendSummaryAndConfigure(t *testing.T) 
 	v := &documentView{options: true}
 	app := ui.NewTester(func(c *ui.Context) { p.drawCommandDock(c, v, workspace.DocumentInfo{}, false) }, 520, 120)
 	app.Frame()
-	if !app.HasText("Antigravity · gemini-4-hydrogen") {
+	if !app.HasText("Antigravity · Agent default") {
 		t.Fatalf("the panel does not summarise the backend and model: %q", app.Texts())
 	}
 	if _, ok := app.Access("Configure GenUI"); !ok {
@@ -456,6 +474,146 @@ func clickField(t *testing.T, app *ui.Tester, name string) {
 		return
 	}
 	t.Fatalf("no focusable field %q; texts: %q", name, app.Texts())
+}
+
+func TestUnsetBackendShowsNotSetUpAndNoConcreteModel(t *testing.T) {
+	for _, id := range []string{"", genui.BackendCustom} {
+		t.Run(id, func(t *testing.T) {
+			settings := workspace.DefaultSettings()
+			settings.GenUI.Backend = id
+			p := &panel{settings: settings}
+			app := pageTester(p, "")
+			if _, ok := app.AccessByRole(ui.RoleStatus, "Not set up"); !ok {
+				t.Fatalf("Backend does not say Not set up: %q", app.Texts())
+			}
+			if !app.HasText("—") || app.HasText("gemini-4-hydrogen") {
+				t.Fatalf("unset model row = %q", app.Texts())
+			}
+			if _, ok := app.AccessByRole(ui.RoleMenuButton, "Model"); ok {
+				t.Fatal("an unset backend offered a model before one was read")
+			}
+		})
+	}
+}
+
+func TestBackendMenuUsesProbeOrderAndReadiness(t *testing.T) {
+	p, _ := settingsPanel(t, workspace.DefaultSettings())
+	p.checkReadiness = func(id string) (readiness.Readiness, bool) {
+		switch id {
+		case genui.BackendCodex:
+			return readiness.Readiness{State: readiness.Unverified}, true
+		case genui.BackendPi:
+			return readiness.Readiness{State: readiness.NotInstalled}, true
+		case genui.BackendAntigravity:
+			return readiness.Readiness{State: readiness.NeedsLogin}, true
+		default:
+			return readiness.Readiness{}, false
+		}
+	}
+	p.refreshLightReadiness()
+	app := pageTester(p, "")
+	trigger, ok := app.AccessByRole(ui.RoleMenuButton, "Backend")
+	if !ok {
+		t.Fatal("Backend is not a select")
+	}
+	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	app.Frame()
+	texts := app.Texts()
+	previous := -1
+	for _, want := range []string{"Codex · Installed", "Pi · Not installed", "Antigravity · Needs sign-in", "Custom ACP · Not set up"} {
+		at := -1
+		for i := previous + 1; i < len(texts); i++ {
+			if texts[i] == want {
+				at = i
+				break
+			}
+		}
+		if at < 0 {
+			t.Fatalf("backend menu order = %q, want %q after index %d", texts, want, previous)
+		}
+		previous = at
+	}
+}
+
+func TestCheckAgainOnlyResolvesExecutables(t *testing.T) {
+	p, _ := settingsPanel(t, workspace.DefaultSettings())
+	checks := 0
+	p.checkReadiness = func(id string) (readiness.Readiness, bool) {
+		checks++
+		return readiness.Readiness{State: readiness.NotInstalled}, true
+	}
+	p.probe = func(string) (genui.ProbeResult, error) {
+		t.Fatal("Check again started a process-level probe")
+		return genui.ProbeResult{}, nil
+	}
+	app := pageTester(p, "")
+	clickButton(t, app, "Check again")
+	if checks != 4 {
+		t.Fatalf("checks = %d, want all four backends", checks)
+	}
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Not installed"); !ok {
+		t.Fatalf("Check again did not update the status: %q", app.Texts())
+	}
+}
+
+func TestFocusReloadsAnAutomaticBackendWithoutStartingAProcess(t *testing.T) {
+	settings := workspace.DefaultSettings()
+	p := &panel{settings: settings}
+	p.reloadSettings = func() workspace.Settings {
+		settings.GenUI.Backend = genui.BackendCodex
+		return settings
+	}
+	p.checkReadiness = func(string) (readiness.Readiness, bool) {
+		return readiness.Readiness{State: readiness.Unverified}, true
+	}
+	p.probe = func(string) (genui.ProbeResult, error) {
+		t.Fatal("focus probed an untested backend")
+		return genui.ProbeResult{}, nil
+	}
+	p.probeOnFocus()
+	if p.settings.GenUI.Backend != genui.BackendCodex {
+		t.Fatalf("focused settings backend = %q, want Codex", p.settings.GenUI.Backend)
+	}
+}
+
+func TestResetClearsTheModelProvider(t *testing.T) {
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendPi
+	backend := settings.GenUI.For(genui.BackendPi)
+	backend.Provider = "anthropic"
+	settings.GenUI.Backends[genui.BackendPi] = backend
+	p, saved := settingsPanel(t, settings)
+	page := p.settingsPage()
+	if !page.Dirty() {
+		t.Fatal("a stored provider did not make the page resettable")
+	}
+	page.Reset()
+	if len(*saved) != 1 {
+		t.Fatalf("reset patches = %+v", *saved)
+	}
+	patch := (*saved)[0].GenUI.Backends[genui.BackendPi]
+	if patch.Provider == nil || *patch.Provider != "" {
+		t.Fatalf("reset provider = %+v, want an explicit empty provider", patch.Provider)
+	}
+}
+
+func TestUnsetPanelOffersSetupInsteadOfGeneration(t *testing.T) {
+	p := &panel{settings: workspace.DefaultSettings()}
+	opened := ""
+	p.openSettings = func(id string, _ bool) { opened = id }
+	p.startGeneration = func(*documentView, []string) { t.Fatal("setup started generation") }
+	v := &documentView{}
+	app := ui.NewTester(func(c *ui.Context) {
+		p.drawCommandDock(c, v, workspace.DocumentInfo{Path: "document.md"}, false)
+	}, 520, 120)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleButton, "Generate"); ok {
+		t.Fatal("an unset backend still offers Generate")
+	}
+	clickButton(t, app, "Set up GenUI…")
+	if opened != "genui" {
+		t.Fatalf("setup opened %q, want GenUI settings", opened)
+	}
 }
 
 func TestAFocusRecheckKeepsTheModelsAndOnlyRetestsTheLogin(t *testing.T) {
@@ -632,4 +790,25 @@ func TestSearchOpensAdvancedWithoutPlayingTheExpandMotion(t *testing.T) {
 	if first.Bounds.Y != settled.Bounds.Y {
 		t.Fatalf("search opened Advanced with animation from y=%v to y=%v, want immediate landing", first.Bounds.Y, settled.Bounds.Y)
 	}
+}
+
+func TestSelectedBackendWhoseCommandIsGoneOffersSetup(t *testing.T) {
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendCodex
+	p := &panel{settings: settings}
+	p.checkReadiness = func(string) (readiness.Readiness, bool) {
+		return readiness.Readiness{State: readiness.NotInstalled, Detail: "codex-acp was not found."}, true
+	}
+	p.refreshLightReadiness()
+	p.openSettings = func(string, bool) {}
+	p.startGeneration = func(*documentView, []string) { t.Fatal("a missing backend started generation") }
+	v := &documentView{}
+	app := ui.NewTester(func(c *ui.Context) {
+		p.drawCommandDock(c, v, workspace.DocumentInfo{Path: "document.md"}, false)
+	}, 520, 120)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleButton, "Generate"); ok {
+		t.Fatal("a selected backend whose command is gone still offers Generate")
+	}
+	clickButton(t, app, "Set up GenUI…")
 }

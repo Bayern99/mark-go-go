@@ -59,6 +59,55 @@ func (r ProbeResult) Readiness(dependency string, searchedDirs []string, checked
 	return result
 }
 
+func ModelProbeResult(backendID string, probe ProbeResult, catalog ModelCatalog, err error) ProbeResult {
+	if err != nil {
+		return withoutReadyClaim(GenerationProbeResult(probe, err))
+	}
+	if catalog.Models == nil {
+		return withoutReadyClaim(probe)
+	}
+	if len(catalog.Models) == 0 {
+		if backendID == BackendPi {
+			probe.Status = AgentLoginRequired
+			probe.Detail = "Pi returned no models. Sign in to a provider, then choose Test & Refresh."
+			if backend, ok := BackendByID(BackendPi); ok {
+				probe.Hint = backend.LoginHint
+			}
+		} else {
+			probe.Status = AgentUnknown
+		}
+		return probe
+	}
+	switch probe.Status {
+	case AgentLoginRequired, AgentOutdated, AgentMissing, AgentFailed:
+		return probe
+	default:
+		probe.Status = AgentReady
+		return probe
+	}
+}
+
+func withoutReadyClaim(probe ProbeResult) ProbeResult {
+	if probe.Status == AgentReady {
+		probe.Status = AgentUnknown
+	}
+	return probe
+}
+
+func GenerationProbeResult(probe ProbeResult, err error) ProbeResult {
+	if err == nil {
+		return probe
+	}
+	failure := FailureOf(err)
+	switch {
+	case failure.Kind == FailAgentNotFound:
+		probe.Status = AgentMissing
+	case failure.Kind == FailAuthRequired || IsAuthError(0, err.Error()):
+		probe.Status = AgentLoginRequired
+	}
+	return probe
+}
+
 type ModelOption struct {
 	ID       string `json:"id"`
 	Name     string `json:"name,omitempty"`

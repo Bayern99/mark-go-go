@@ -63,6 +63,16 @@ func TestCustomACPHasNoLoginCommandOfItsOwn(t *testing.T) {
 	}
 }
 
+func TestCheckGenUIReadinessLeavesAnEmptyCustomCommandNotSetUp(t *testing.T) {
+	s := &Service{settings: &settingsStore{dir: t.TempDir()}}
+	for _, id := range []string{"", genui.BackendCustom} {
+		result, configured := s.CheckGenUIReadiness(id)
+		if configured || result.State != "" {
+			t.Fatalf("CheckGenUIReadiness(%q) = %+v, %t, want plugin-level not set up", id, result, configured)
+		}
+	}
+}
+
 func TestProbeGenUIWithoutACommandReportsACustomAgentThatIsNotSetUp(t *testing.T) {
 	s := &Service{settings: &settingsStore{dir: t.TempDir()}}
 	result, err := s.ProbeGenUI(genui.BackendCustom)
@@ -89,6 +99,19 @@ func TestGenUIProbeConfigCarriesTheBackendCommandAndArguments(t *testing.T) {
 	}
 	if cfg.Command != "codex-acp" || len(cfg.Args) != 0 {
 		t.Fatalf("codex config = %+v, want codex-acp without arguments", cfg)
+	}
+}
+
+func TestGenerationRefusesAnUnsetBackend(t *testing.T) {
+	h := &Service{settings: &settingsStore{dir: t.TempDir()}}
+	s := hostSession(t, h, "doc-1", filepath.Join(t.TempDir(), "doc.md"))
+	err := <-h.StartGeneration(t.Context(), s.id, genui.GenerateRequest{Text: "# A\n", Mode: "full"}, func(genui.GenerateProgress) error { return nil })
+	failure := genui.FailureOf(err)
+	if failure.Kind != genui.FailAgentNotFound || !strings.Contains(failure.Message, "not set up") {
+		t.Fatalf("failure = %+v, want an unset backend", failure)
+	}
+	if s.info().Generating {
+		t.Fatal("an unset backend left the document busy")
 	}
 }
 

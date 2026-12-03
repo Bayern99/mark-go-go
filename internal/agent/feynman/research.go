@@ -150,6 +150,9 @@ func (h *ResearchManager) workspace(ctx context.Context, root string) (Workspace
 }
 
 func (h *ResearchManager) Connect(ctx context.Context, root string) error {
+	if err := feynmanReadinessError(CheckReadiness()); err != nil {
+		return err
+	}
 	w, err := h.workspace(ctx, root)
 	if err != nil {
 		return err

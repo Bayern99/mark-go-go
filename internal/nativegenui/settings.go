@@ -36,14 +36,18 @@ func (p *panel) settingsPage() nativeui.SettingsPage {
 		Dirty: func() bool {
 			id, backend := p.settings.GenUI.Active()
 			defaults := workspace.DefaultSettings().GenUI.For(id)
-			return backend.Model != defaults.Model || backend.Command != defaults.Command ||
+			return backend.Model != defaults.Model || backend.Provider != defaults.Provider || backend.Command != defaults.Command ||
 				backend.ThoughtLevel != defaults.ThoughtLevel || !slices.Equal(backend.Args, defaults.Args)
 		},
 		Reset: func() {
 			id, _ := p.settings.GenUI.Active()
+			if id == "" {
+				return
+			}
 			defaults := workspace.DefaultSettings().GenUI.For(id)
 			p.saveBackend(id, workspace.GenUIBackendPatch{
 				Model:        &defaults.Model,
+				Provider:     &defaults.Provider,
 				Command:      &defaults.Command,
 				Args:         &defaults.Args,
 				ThoughtLevel: &defaults.ThoughtLevel,
@@ -63,13 +67,13 @@ func (p *panel) drawSettingsPage(c *ui.Context, q nativeui.SettingsQuery) {
 	login := loginHint(info)
 	showBackend := q.Match(backendTitle, backendDescription, backendKeywords)
 	showRefresh := q.Match("Test & Refresh", refreshNote, refreshKeywords)
-	showLogin := info.LoginCommand != "" && (state.probe.Status == genui.AgentLoginRequired || state.probe.Status == genui.AgentUnknown) &&
+	showLogin := p.backendSetUp(id) && info.LoginCommand != "" && (state.probe.Status == genui.AgentLoginRequired || state.probe.Status == genui.AgentUnknown) &&
 		q.Match("Sign in in Terminal", login, loginKeywords)
 	showModel := q.Match("Model", "The model the backend uses.", modelKeywords)
 	showEffort := len(effortLevels(state.catalog, genui.ModelOption{ID: backend.Model, Provider: backend.Provider}.Key())) > 0 &&
 		q.Match("Reasoning effort", "How long the model may think before answering.", effortKeywords)
-	showCommand := q.Match("Agent command", "The command the backend runs.", commandKeywords)
-	showArgs := id != genui.BackendPi && q.Match("Arguments", "The arguments that make the command speak ACP.", argumentsKeywords)
+	showCommand := id != "" && q.Match("Agent command", "The command the backend runs.", commandKeywords)
+	showArgs := id != "" && id != genui.BackendPi && q.Match("Arguments", "The arguments that make the command speak ACP.", argumentsKeywords)
 	if q.Active() && !showBackend && !showRefresh && !showLogin && !showModel && !showEffort && !showCommand && !showArgs {
 		return
 	}
@@ -92,11 +96,8 @@ func (p *panel) drawDefaults(c *ui.Context, id string, backend workspace.GenUIBa
 				ui.Row(c).Gap(portrait.Form.HelpGap).AlignItems(ui.Center).Children(func() {
 					selected := id
 					options := make([]portrait.Option, 0, len(genui.Backends))
-					for _, item := range genui.Backends {
-						if !item.Ready {
-							continue
-						}
-						options = append(options, portrait.Option{Value: item.ID, Label: item.Name})
+					for _, item := range genui.OrderedBackends() {
+						options = append(options, portrait.Option{Value: item.ID, Label: p.backendOptionLabel(item)})
 					}
 					before := selected
 					portrait.Select(c.Key("genui-backend"), &selected, options, portrait.SelectSpec{Label: backendTitle})
@@ -109,6 +110,10 @@ func (p *panel) drawDefaults(c *ui.Context, id string, backend workspace.GenUIBa
 		}
 		if showModel {
 			rows.Row(portrait.RowSpec{Title: "Model", Description: modelDescription(state.catalog, backend)}, func() {
+				if !p.backendSetUp(id) {
+					portrait.Type.UI.Apply(ui.Text(c, "—")).TextColor(portrait.Colors.Ink2)
+					return
+				}
 				models := offeredModels(backend, state.catalog)
 				options := make([]portrait.Option, 0, len(models))
 				for _, model := range models {
@@ -164,10 +169,15 @@ func (p *panel) drawDefaults(c *ui.Context, id string, backend workspace.GenUIBa
 		}
 		if showRefresh {
 			rows.Row(portrait.RowSpec{Title: "Test & Refresh", Description: connectionDescription(state, info)}, func() {
-				button := portrait.ButtonWith(c, "Test & Refresh", "Test & Refresh", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: state.busy})
-				if button.Clicked() {
-					p.testConnection(id, true)
-				}
+				ui.Row(c).Gap(portrait.Form.HelpGap).AlignItems(ui.Center).Children(func() {
+					button := portrait.ButtonWith(c, "Test & Refresh", "Test & Refresh", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: state.busy || !p.backendSetUp(id)})
+					if button.Clicked() {
+						p.testConnection(id, true)
+					}
+					if portrait.SecondaryButton(c, "Check again", "Check again").Clicked() {
+						p.reloadAndCheckReadiness()
+					}
+				})
 			})
 		}
 		if showLogin {
@@ -200,9 +210,9 @@ func statusLook(status genui.ProbeResult) (string, portrait.Tone) {
 	case genui.AgentReady:
 		return "Ready", portrait.Tones.Success
 	case genui.AgentLoginRequired:
-		return "Sign in", portrait.Tones.Warning
+		return "Needs sign-in", portrait.Tones.Warning
 	case genui.AgentUnknown:
-		return "Login unknown", portrait.Tones.Neutral
+		return "Unverified", portrait.Tones.Neutral
 	case genui.AgentOutdated:
 		return "Update needed", portrait.Tones.Danger
 	case genui.AgentMissing:
@@ -210,12 +220,26 @@ func statusLook(status genui.ProbeResult) (string, portrait.Tone) {
 	case genui.AgentFailed:
 		return "Not working", portrait.Tones.Danger
 	default:
-		return "Not tested", portrait.Tones.Neutral
+		return "Not checked", portrait.Tones.Neutral
 	}
+}
+
+func (p *panel) backendOptionLabel(backend genui.Backend) string {
+	if !p.backendSetUp(backend.ID) {
+		return backend.Name + " · Not set up"
+	}
+	label, _ := statusLook(p.status(backend.ID).probe)
+	if label == "Unverified" {
+		label = "Installed"
+	}
+	return backend.Name + " · " + label
 }
 
 func (p *panel) drawBackendStatus(c *ui.Context, id string) ui.Element {
 	state := p.status(id)
+	if !p.backendSetUp(id) {
+		return portrait.SettingsStatus(c, "Not set up", portrait.Tones.Neutral)
+	}
 	label, tone := statusLook(state.probe)
 	if state.busy {
 		label, tone = "Testing…", portrait.Tones.Neutral

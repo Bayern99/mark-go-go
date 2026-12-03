@@ -7,7 +7,7 @@ AI settings live in two places that do different jobs:
 
 Each plugin is switched on or off in **Settings / Plugins** or from the Command Bar. GenUI starts on; Feynman and Git start off. Turning GenUI off returns documents to Preview without deleting saved views.
 
-Four backends are available, and none is the designated default vendor. On first use the app probes for installed commands in the order `codex-acp`, `pi`, `agy`. **Test & Refresh** reads only the command version and the model list and never sends document content. Model and reasoning effort are chosen in **Settings / Plugins / GenUI**; the command and arguments are edited under **Advanced**.
+Four backends are available, and none is the designated default vendor. On first use and when a window regains focus, the app lightly probes for installed commands in the order `codex-acp`, `pi`, `agy`; Codex requires both `codex-acp` and `codex`. This step only resolves paths and starts no process. If nothing is found, GenUI shows **Not set up** without selecting a backend or model; an explicit user choice is never replaced by automatic probing. **Check again** also resolves paths only. **Test & Refresh** reads only the command version and the model list and never sends document content. Model and reasoning effort are chosen in **Settings / Plugins / GenUI**; the command and arguments are edited under **Advanced**.
 
 | Backend | Install | Sign in | Notes |
 |---|---|---|---|

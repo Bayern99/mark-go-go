@@ -18,6 +18,7 @@ type SettingsPage struct {
 	Order              int
 	Visible            func() bool
 	Keywords           []string
+	DrawHead           func(c *ui.Context, q SettingsQuery)
 	Draw               func(c *ui.Context, q SettingsQuery)
 	Reset              func()
 	Dirty              func() bool
@@ -208,6 +209,15 @@ func mergeSettingsPages(pages []SettingsPage) []SettingsPage {
 		previous.Draw = func(c *ui.Context, q SettingsQuery) {
 			first(c, q)
 			second(c, q)
+		}
+		if previous.DrawHead == nil {
+			previous.DrawHead = page.DrawHead
+		} else if page.DrawHead != nil {
+			firstHead, secondHead := previous.DrawHead, page.DrawHead
+			previous.DrawHead = func(c *ui.Context, q SettingsQuery) {
+				firstHead(c, q)
+				secondHead(c, q)
+			}
 		}
 		if previous.Reset == nil {
 			previous.Reset = page.Reset

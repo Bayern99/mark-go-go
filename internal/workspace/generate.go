@@ -239,6 +239,9 @@ func (h *Service) StartGeneration(ctx context.Context, documentID string, req ge
 		settings = h.settings.get()
 	}
 	backendID, backend := settings.GenUI.Active()
+	if backendID == "" {
+		return refuse(genui.NewFailure(genui.FailAgentNotFound, "The GenUI backend is not set up.", "Choose a backend in GenUI settings."))
+	}
 	if b, ok := genui.BackendByID(backendID); ok && strings.TrimSpace(backend.Command) == "" {
 		return refuse(genui.NewFailure(genui.FailAgentNotFound, "The "+b.Name+" backend has no command yet.", b.InstallHint))
 	}

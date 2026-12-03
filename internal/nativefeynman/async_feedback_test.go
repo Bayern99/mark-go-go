@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/review"
 	"github.com/egoist/mygo/ui"
 )
@@ -207,6 +208,9 @@ func TestReconnectShowsPendingAndTimestampedFailure(t *testing.T) {
 
 func TestDiagnosticsRefreshThatCannotStartEndsWithAReason(t *testing.T) {
 	p := fixtureReadyPanel()
+	p.readinessFn = func() readiness.Readiness {
+		return readiness.Readiness{Dependency: "Feynman CLI", State: readiness.Unverified}
+	}
 	p.now = func() time.Time { return time.Date(2026, time.March, 8, 12, 6, 0, 0, time.UTC) }
 	app := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Children(func() { p.statusSettings(c) })

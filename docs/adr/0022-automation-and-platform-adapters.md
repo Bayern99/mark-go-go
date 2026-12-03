@@ -17,6 +17,8 @@ Status: accepted
 ## 代码层决定
 
 - **`.github/workflows/ci.yml`**：文档-only pull request 不启动 runner；当前没有 required check，因为路径过滤后的 required workflow 会保持 pending 并阻塞合并。main 上每个提交始终运行完整套件且不被后续提交取消。对比测试把 Light 与 Dark 分到独立机器，并各编译一次 nativeui race binary。
+- **`scripts/verify.sh`**：哪些测试跳过 race、哪些单独以非 race 运行、nativeui 如何分片，只在这个脚本里定义；CI 的 checks 与 race job 只调用 `verify.sh checks` 和 `verify.sh race <group>`，`verify_matrix_test.go` 保证 CI 矩阵与脚本的分组一致。不带参数时本地一次跑完全部 race 测试；macOS 上 nativeui 的反馈测试会真实运行，耗时远超 CI 的 Linux 分片，因此本地超时放宽到 90 分钟。
+- **`internal/nativeui/feedback_main_thread_test.go`**：使用真实反馈窗口的测试只在 `mygo.RunOnMain` 或 `waitForFeedback` 的条件里读写 `Window` 状态；静态扫描从调用 `feedbackApp` 的测试出发，跟进同包测试 helper，发现测试线程上的读取即失败。
 - **`internal/appversion/appversion.go`**：GUI、MCP server 和 markgogo CLI 共同报告同一个 appversion；构建可用 ldflags 覆盖版本。
 - **`internal/fsutil/fsutil.go`**：Finder 启动的应用 PATH 不包含 shell 初始化，因此启动外部 CLI 时必须检查稳定的用户 bin 目录；fnm 的默认 alias 是稳定路径，per-shell multishell 目录不用。
 - **`internal/hostterm/terminal.go`**：hostterm 在用户自己的系统终端中运行命令，不携带应用私有 profile 或环境；让用户能手工运行同一条命令。

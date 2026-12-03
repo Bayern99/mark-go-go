@@ -36,7 +36,7 @@ Status: accepted
 - **`internal/agent/feynman/process.go`**：Feynman 的轻检查与原有进程启动路径共用解析结果；轻检查只找到 CLI 时为 `unverified`。查找与传给 Feynman 的 PATH 只含绝对路径目录，沿用原先的做法，避免当前目录里的同名文件被当作 CLI。缺失时的补救文案仍是原来那句，由 #296 按本 ADR 的界面规则改写。
 - **`internal/portrait/async.go`**：Portrait 以 `AsyncOperation`、`AsyncButton` 与 `AsyncResult` 分别保存单次操作状态、绘制固定 key 的进行中按钮和绘制带完成时间的结果行。开始操作同步发生在点击回调里，完成回调沿用各窗口已有的主线程 `Update` 路径，不在后台 goroutine 直接改界面。
 - **`internal/nativefeynman/async.go`**：Feynman 的操作状态随 `paneState` 按工作区隔离；完成时间由可注入时钟产生，界面测试用可控 host 动作决定何时完成，不等待真实 CLI。重复完成同一文案仍写入新时间并触发 Jump 高亮。
-- **`internal/nativefeynman/async.go`**：第一批只接入 Reconnect、Files Refresh、Diagnostics Refresh、Run Doctor、Verify Preview 与 alphaXiv annotation List。其他 Feynman 操作以及 GenUI、Checkpoints 保持原路径；设置操作现有的 `cliBusy` 串行约束不变。
+- **`internal/nativefeynman/async.go`**：第一批只接入 Reconnect、Files Refresh、Diagnostics Refresh、Run Doctor、Verify Preview 与 alphaXiv annotation List。其他 Feynman 操作以及 GenUI 保持原路径（Checkpoints 的 Compare 由 #301 接入）；设置操作现有的 `cliBusy` 串行约束不变。
 - **`internal/nativefeynman/files.go`**：Files Refresh 与 alphaXiv List 的空集合分别显示 `No research files` / `No annotations` 结果行，并保留列表区域的明确空状态。Reconnect 的结果行独立于连接按钮的显隐，连接成功后仍可读到本次结果。
 - **`internal/agent/feynman/process.go`**：未安装提示只说安装指南，不在错误里指向 Feynman 设置；`runCLI` 与 `Connect` 在各自命令工厂之前共用同一个未安装错误，因此 CLI 缺失时不会启动进程。
 - **`internal/nativefeynman/readiness.go`**：设置页与研究面板读取面板持有的同一份 Feynman readiness；启动、焦点与 `Check again` 只解析路径，找到后转为 `unverified`；Feynman 已启用且有工作区时，`Check again` 随后重新连接（#297），是否 `ready` 由连接后的模型列表决定。未安装时 compact Setup 卡片代替 composer，草稿只读保留，面板主操作深链到设置。
@@ -48,6 +48,9 @@ Status: accepted
 - **`internal/genui/runner.go`**：`ModelProbeResult` 只在读到非空模型列表时给出 `ready`；列表未读到、读取失败、被取消或超时时，Pi 凭证检查得到的 `ready` 退回 `unverified`，已知的需登录等状态保持不变。
 - **`internal/nativegenui/settings_actions.go`**：生成操作在未设置、未安装、需登录、版本过旧或无法运行时换成 `Set up GenUI…`；`unverified` 与未检查不阻止生成。
 - **`internal/workspace/settings.go`**：在设置里为当前自动探测出的后端选择模型，也算用户明确选择了这个后端，之后的探测不再改写它。
+- **`internal/review/diff.go`**：`Compare` 在 hunks 之外返回“相同”标记，判定为逐字节相等；只有空白、制表符或 CRLF 不同的两份文字仍算不同，沿用审阅差异里这些差异必须可见的约定。
+- **`internal/nativereview/checkpoints.go`**：Compare 用 Portrait 的异步按钮与结果行；相同版本显示带该检查点标签与时间的空状态，`Restore shown version` 保持禁用，并在可访问说明与提示里写明原因。
+- **`internal/nativereview/checkpoints.go`**：检查点面板通过 `checkpointSource` 小接口调用 `review.CheckpointHost`，主线程回调与完成时间可注入；界面测试因此能同步驱动一次比较，不启动真实文件与 Git。
 - **`internal/agent/feynman/session_readiness.go`**：研究会话握手调用 `get_available_models` 时不再丢弃错误；非空模型列表为 `ready`，成功但为空为 `needs-login`（`Run Setup in Terminal`），调用失败或缺少 `models` 字段保持 `unverified`。`SessionReadiness` 只报告本次会话已有的证据，未连接时不改写依赖状态；`RefreshModels` 成功后更新同一份证据。
 - **`internal/nativefeynman/readiness.go`**：面板把 `CheckReadiness` 的路径结果与会话模型证据合并成一份 readiness；命令消失时旧的 `ready` 作废。Setup 卡片按 `not-installed` 与 `needs-login` 分支，后者标题为 `No models available`，唯一主操作是 `Run Setup in Terminal`。`Check again` 只解析路径；插件已启用且有工作区时随后重连研究会话并重新加载设置，没有工作区或未启用时只更新 readiness。
 - **`internal/nativefeynman/extension.go`**：CLI 缺失时不再把工作区记作已连接，重新找到后下一次同步或 `Check again` 会发起连接；重试连接保留同一工作区的草稿与面板状态。窗口焦点只做轻探测，模型刷新沿用已连上的会话，不启动新进程。

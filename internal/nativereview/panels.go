@@ -47,9 +47,11 @@ type panel struct {
 	win            *nativeui.Window
 	workspace      *workspace.Service
 	proposals      *review.Service
-	checkpoints    *review.CheckpointHost
+	checkpoints    checkpointSource
 	ctx            context.Context
 	root           string
+	update         func(func())
+	now            func() time.Time
 	latest         review.ReviewUpdateEvent
 	selected       string
 	compared       review.ChangeProposal

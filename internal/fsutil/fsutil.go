@@ -147,7 +147,7 @@ func DefaultUserBinDirs() []string {
 	if err != nil {
 		home = ""
 	}
-	return StableUserBinDirsFor(home, "/opt/homebrew/bin", "/usr/local/bin")
+	return StableUserBinDirsFor(home, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")
 }
 
 func StableUserBinDirsFor(home string, system ...string) []string {
@@ -173,61 +173,104 @@ func WithUserBinPath(env []string) []string {
 		env = os.Environ()
 	}
 	out := make([]string, 0, len(env)+1)
-	var path string
 	for _, entry := range env {
-		key, value, _ := strings.Cut(entry, "=")
+		key, _, _ := strings.Cut(entry, "=")
 		if key == "PATH" || runtime.GOOS == "windows" && strings.EqualFold(key, "PATH") {
-			path = value
 			continue
 		}
 		out = append(out, entry)
 	}
-	dirs := append(filepath.SplitList(path), DefaultUserBinDirs()...)
+	dirs := ExecutableSearchDirs(env, DefaultUserBinDirs())
 	return append(out, "PATH="+strings.Join(dirs, string(os.PathListSeparator)))
 }
 
-func ResolveExecutable(command string, env []string, extraDirs []string) (string, bool) {
-	if command == "" {
-		return "", false
-	}
-	if strings.ContainsRune(command, '/') || strings.ContainsRune(command, os.PathSeparator) {
-		return command, true
-	}
-	if env == nil {
-		if path, err := exec.LookPath(command); err == nil {
-			return path, true
-		}
-	} else {
-		pathValue := ""
+func ExecutableSearchDirs(env []string, extraDirs []string) []string {
+	pathValue := os.Getenv("PATH")
+	if env != nil {
+		pathValue = ""
 		for _, entry := range env {
-			if strings.HasPrefix(entry, "PATH=") {
-				pathValue = strings.TrimPrefix(entry, "PATH=")
+			key, value, _ := strings.Cut(entry, "=")
+			if key == "PATH" || runtime.GOOS == "windows" && strings.EqualFold(key, "PATH") {
+				pathValue = value
 				break
 			}
 		}
-		if found, ok := findExecutableInDirs(filepath.SplitList(pathValue), command); ok {
-			return found, true
-		}
 	}
-	return findExecutableInDirs(extraDirs, command)
+	candidates := append(filepath.SplitList(pathValue), extraDirs...)
+	dirs := make([]string, 0, len(candidates))
+	seen := make(map[string]bool, len(candidates))
+	for _, dir := range candidates {
+		if dir == "" || seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		dirs = append(dirs, dir)
+	}
+	return dirs
+}
+
+type ExecutableResolution struct {
+	Path         string
+	SearchedDirs []string
+}
+
+func ResolveExecutable(command string, env []string, extraDirs []string) (string, bool) {
+	resolved := ResolveExecutableDetails(command, env, extraDirs)
+	return resolved.Path, resolved.Path != ""
+}
+
+func ResolveExecutableDetails(command string, env []string, extraDirs []string) ExecutableResolution {
+	if command == "" {
+		return ExecutableResolution{}
+	}
+	if strings.ContainsRune(command, '/') || strings.ContainsRune(command, os.PathSeparator) {
+		for _, candidate := range executableNames(command) {
+			if isExecutableFile(candidate) {
+				return ExecutableResolution{Path: candidate}
+			}
+		}
+		return ExecutableResolution{}
+	}
+	resolved := ExecutableResolution{SearchedDirs: ExecutableSearchDirs(env, extraDirs)}
+	if env == nil {
+		if path, err := exec.LookPath(command); err == nil {
+			resolved.Path = path
+			return resolved
+		}
+	} else if found, ok := findExecutableInDirs(resolved.SearchedDirs, command); ok {
+		resolved.Path = found
+		return resolved
+	}
+	if env == nil {
+		resolved.Path, _ = findExecutableInDirs(extraDirs, command)
+	}
+	return resolved
+}
+
+func isExecutableFile(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	return runtime.GOOS == "windows" || info.Mode().Perm()&0o111 != 0
+}
+
+func executableNames(name string) []string {
+	if runtime.GOOS == "windows" && filepath.Ext(name) == "" {
+		return []string{name, name + ".exe", name + ".cmd", name + ".bat"}
+	}
+	return []string{name}
 }
 
 func findExecutableInDirs(dirs []string, name string) (string, bool) {
-	candidates := []string{name}
-	if runtime.GOOS == "windows" && filepath.Ext(name) == "" {
-		candidates = append(candidates, name+".exe", name+".cmd", name+".bat")
-	}
+	candidates := executableNames(name)
 	for _, dir := range dirs {
 		if dir == "" {
 			continue
 		}
 		for _, candidateName := range candidates {
 			candidate := filepath.Join(dir, candidateName)
-			info, err := os.Stat(candidate)
-			if err != nil || !info.Mode().IsRegular() {
-				continue
-			}
-			if runtime.GOOS == "windows" || info.Mode().Perm()&0o111 != 0 {
+			if isExecutableFile(candidate) {
 				return candidate, true
 			}
 		}

@@ -321,7 +321,7 @@ func TestNewServiceDetectsTheFirstInstalledBackendOnAnEmptyProfile(t *testing.T)
 	t.Setenv("HOME", t.TempDir())
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
-	for _, command := range []string{"codex-acp", "agy", "pi"} {
+	for _, command := range []string{"codex-acp", "codex", "agy", "pi"} {
 		if err := os.WriteFile(filepath.Join(bin, command), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -338,6 +338,40 @@ func TestNewServiceDetectsTheFirstInstalledBackendOnAnEmptyProfile(t *testing.T)
 		if err != nil || settings.GenUI.Backend != genui.BackendCodex {
 			t.Fatalf("first backend for profile %q = %q, %v, want Codex", profile, settings.GenUI.Backend, err)
 		}
+	}
+}
+
+func TestNewServiceDoesNotAutoSelectCodexWithoutCodexCLI(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test uses Unix executable fixtures")
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CODEX_PATH", "")
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	if err := os.WriteFile(filepath.Join(bin, "codex-acp"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService()
+	svc.settings.dir = t.TempDir()
+	settings, err := svc.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.GenUI.Backend != genui.BackendAntigravity {
+		t.Fatalf("first backend with only codex-acp = %q, want the existing Antigravity fallback", settings.GenUI.Backend)
+	}
+
+	customCodex := filepath.Join(t.TempDir(), "custom-codex")
+	if err := os.WriteFile(customCodex, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_PATH", customCodex)
+	svc = NewService()
+	svc.settings.dir = t.TempDir()
+	settings, err = svc.GetSettings()
+	if err != nil || settings.GenUI.Backend != genui.BackendCodex {
+		t.Fatalf("first backend with CODEX_PATH = %q, %v, want Codex", settings.GenUI.Backend, err)
 	}
 }
 

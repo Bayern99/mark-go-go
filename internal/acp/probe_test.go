@@ -9,11 +9,13 @@ import (
 
 	"path/filepath"
 	"runtime"
-
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 )
 
 func probeConfig(t *testing.T, spec fakeSpec, mutate func(*ProbeConfig)) ProbeConfig {
@@ -37,6 +39,67 @@ func probeConfig(t *testing.T, spec fakeSpec, mutate func(*ProbeConfig)) ProbeCo
 		mutate(&cfg)
 	}
 	return cfg
+}
+
+func TestCodexReadinessChecksBothExecutablesWithoutStartingThem(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test uses Unix executable permissions")
+	}
+	home := t.TempDir()
+	bin := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", bin)
+	t.Setenv("CODEX_PATH", "")
+	marker := filepath.Join(t.TempDir(), "started")
+	script := "#!/bin/sh\nprintf started > " + strconv.Quote(marker) + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "codex-acp"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wantDirs := []string{
+		bin,
+		filepath.Join(home, ".local", "bin"),
+		filepath.Join(home, ".local", "share", "fnm", "aliases", "default", "bin"),
+		filepath.Join(home, ".volta", "bin"),
+		filepath.Join(home, ".bun", "bin"),
+		"/opt/homebrew/bin",
+		"/usr/local/bin",
+		"/usr/bin",
+		"/bin",
+	}
+	cfg := ProbeConfig{Backend: genui.BackendCodex, Command: "codex-acp"}
+	got := CheckReadiness(cfg)
+	if got.State != readiness.NotInstalled || !strings.Contains(got.Detail, "codex CLI") || got.Action == nil {
+		t.Fatalf("Codex without codex = %+v, want not-installed and the missing codex CLI", got)
+	}
+	if !slices.Equal(got.SearchedDirs, wantDirs) || got.CheckedAt.IsZero() {
+		t.Fatalf("Codex search evidence = %+v, want directories %v and a check time", got, wantDirs)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("path-only readiness started codex-acp: %v", err)
+	}
+
+	customDir := t.TempDir()
+	customCodex := filepath.Join(customDir, "custom-codex")
+	if err := os.WriteFile(customCodex, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_PATH", customCodex)
+	got = CheckReadiness(cfg)
+	if got.State != readiness.Unverified || got.Executable != filepath.Join(bin, "codex-acp") {
+		t.Fatalf("Codex with CODEX_PATH = %+v, want unverified", got)
+	}
+	if !slices.Equal(got.SearchedDirs, wantDirs) || got.CheckedAt.IsZero() {
+		t.Fatalf("CODEX_PATH search evidence = %+v, want directories %v and a check time", got, wantDirs)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("path-only readiness started a Codex executable: %v", err)
+	}
+
+	t.Setenv("CODEX_PATH", filepath.Join(customDir, "missing-codex"))
+	got = CheckReadiness(cfg)
+	if got.State != readiness.NotInstalled || !strings.Contains(got.Detail, "codex CLI") {
+		t.Fatalf("Codex with a missing CODEX_PATH = %+v, want not-installed", got)
+	}
 }
 
 func TestProbeReportsAMissingExecutable(t *testing.T) {

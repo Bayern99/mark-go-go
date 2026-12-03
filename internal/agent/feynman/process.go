@@ -6,9 +6,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/pirpc"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/review"
 )
 
@@ -49,25 +51,54 @@ func feynmanProfileEnv(env []string, profile string) []string {
 		"PI_CODING_AGENT_SESSION_DIR="+filepath.Join(profile, ".feynman", "sessions"))
 }
 
+const installFeynmanHint = "Install Feynman CLI, then open Feynman settings to set up the app profile."
+
+func absoluteSearchPath(env []string) []string {
+	for i, entry := range env {
+		value, ok := strings.CutPrefix(entry, "PATH=")
+		if !ok {
+			continue
+		}
+		var dirs []string
+		for _, dir := range filepath.SplitList(value) {
+			if filepath.IsAbs(dir) {
+				dirs = append(dirs, dir)
+			}
+		}
+		env[i] = "PATH=" + strings.Join(dirs, string(os.PathListSeparator))
+	}
+	return env
+}
+
+func CheckReadiness() readiness.Readiness {
+	resolved := fsutil.ResolveExecutableDetails("feynman", absoluteSearchPath(fsutil.WithUserBinPath(nil)), nil)
+	result := readiness.Readiness{
+		Dependency:   "Feynman CLI",
+		SearchedDirs: resolved.SearchedDirs,
+		Executable:   resolved.Path,
+		CheckedAt:    time.Now(),
+	}
+	if resolved.Path == "" {
+		result.State = readiness.NotInstalled
+		result.Detail = "The Feynman CLI executable feynman was not found."
+		result.Action = &readiness.Action{Label: installFeynmanHint}
+		return result
+	}
+	result.State = readiness.Unverified
+	result.Detail = "The Feynman CLI executable was found; its runtime has not been checked."
+	result.Action = &readiness.Action{Label: "Check again"}
+	return result
+}
+
 func resolveFeynmanExecutable() (string, string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
+	if _, err := os.UserHomeDir(); err != nil {
 		return "", "", err
 	}
-	dirs := append(filepath.SplitList(os.Getenv("PATH")), fsutil.DefaultUserBinDirs()...)
-	dirs = append(dirs, filepath.Join(home, ".local", "share", "fnm", "aliases", "default", "bin"), "/usr/bin", "/bin")
-	paths := make([]string, 0, len(dirs))
-	for _, dir := range dirs {
-		if filepath.IsAbs(dir) {
-			paths = append(paths, dir)
-		}
+	resolved := CheckReadiness()
+	if resolved.State == readiness.NotInstalled {
+		return "", "", errors.New(installFeynmanHint)
 	}
-	pathEnv := "PATH=" + strings.Join(paths, string(os.PathListSeparator))
-	feynmanBin, ok := fsutil.ResolveExecutable("feynman", []string{pathEnv}, nil)
-	if !ok {
-		return "", "", errors.New("Install Feynman CLI, then open Feynman settings to set up the app profile.")
-	}
-	return feynmanBin, pathEnv, nil
+	return resolved.Executable, "PATH=" + strings.Join(resolved.SearchedDirs, string(os.PathListSeparator)), nil
 }
 
 func (h *ResearchManager) researchCommand(root, work string) (*exec.Cmd, error) {

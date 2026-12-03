@@ -201,6 +201,7 @@ func (p *panel) attachSources() {
 
 func (p *panel) runUpdateFeedback(id string, run func() (string, func(), error)) {
 	if p.state.cliBusy {
+		p.finishAsync(id, "", errFeynmanBusy)
 		return
 	}
 	message := ""
@@ -230,9 +231,7 @@ func (p *panel) runUpdate(run func() (func(), error), done ...func(error)) {
 			} else if apply != nil {
 				apply()
 			}
-			if len(done) > 0 && done[0] != nil {
-				done[0](err)
-			}
+			finishDone(done, err)
 		})
 	}()
 }

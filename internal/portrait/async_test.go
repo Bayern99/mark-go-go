@@ -112,3 +112,24 @@ func TestAsyncButtonShowsImmediateFeedbackAndRefreshesRepeatedResults(t *testing
 		t.Fatal("failure and success result lines use the same semantic color")
 	}
 }
+
+func TestAsyncResultSkipsTheHighlightUnderReduceMotion(t *testing.T) {
+	var operation portrait.AsyncOperation
+	app := ui.NewTesterWith(onChrome(func(c *ui.Context) {
+		portrait.AsyncResult(c, "refresh-result", &operation)
+	}), 480, 80, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	now := time.Now()
+	operation.Start()
+	operation.Finish("Still not installed", nil, now)
+	app.Frame()
+	status, ok := app.AccessByRole(ui.RoleStatus, "Still not installed · "+now.Format("15:04:05"))
+	if !ok {
+		t.Fatal("result is missing")
+	}
+	fresh := region(app.Image(), status.Bounds)
+	app.Advance(portrait.Motion.Jump + time.Millisecond)
+	app.Frame()
+	if differs(fresh, region(app.Image(), status.Bounds)) != 0 {
+		t.Fatal("result line changed after the highlight duration under Reduce Motion; it should land without the highlight")
+	}
+}

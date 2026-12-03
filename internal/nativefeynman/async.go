@@ -1,6 +1,7 @@
 package nativefeynman
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -24,6 +25,19 @@ func (p *panel) asyncOperation(id string) *portrait.AsyncOperation {
 		p.state.operations[id] = &portrait.AsyncOperation{}
 	}
 	return p.state.operations[id]
+}
+
+var (
+	errFeynmanBusy        = errors.New("Feynman is busy with another action")
+	errFeynmanUnavailable = errors.New("Feynman is not available in this window")
+	errNoResearchFolder   = errors.New("Open a folder to use Feynman")
+	errAlreadyConnecting  = errors.New("Feynman is already connecting")
+)
+
+func finishDone(done []func(error), err error) {
+	if len(done) > 0 && done[0] != nil {
+		done[0](err)
+	}
 }
 
 func researchFilesResult(count int) string {

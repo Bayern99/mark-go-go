@@ -204,3 +204,23 @@ func TestReconnectShowsPendingAndTimestampedFailure(t *testing.T) {
 		t.Fatal("successful reconnect result disappeared with the reconnect button")
 	}
 }
+
+func TestDiagnosticsRefreshThatCannotStartEndsWithAReason(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.now = func() time.Time { return time.Date(2026, time.March, 8, 12, 6, 0, 0, time.UTC) }
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() { p.statusSettings(c) })
+	}, 640, 480)
+	app.Frame()
+	if err := app.Click("Refresh Feynman CLI settings"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	button, ok := app.AccessByRole(ui.RoleButton, "Refresh Feynman CLI settings")
+	if !ok || button.Busy || button.Disabled {
+		t.Fatalf("refresh that could not start = %+v, present=%t; want it idle again", button, ok)
+	}
+	if !app.HasText("Feynman is not available in this window · 12:06:00") {
+		t.Fatalf("refresh that could not start left no result line: %v", app.Texts())
+	}
+}

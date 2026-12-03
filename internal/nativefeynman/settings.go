@@ -9,7 +9,15 @@ import (
 )
 
 func (p *panel) loadSettings(root string, done ...func(error)) {
-	if root == "" || p.state.cliBusy || p.host == nil {
+	switch {
+	case root == "":
+		finishDone(done, errNoResearchFolder)
+		return
+	case p.state.cliBusy:
+		finishDone(done, errFeynmanBusy)
+		return
+	case p.host == nil:
+		finishDone(done, errFeynmanUnavailable)
 		return
 	}
 	p.settingsRoot = root
@@ -40,15 +48,14 @@ func (p *panel) loadSettings(root string, done ...func(error)) {
 					break
 				}
 			}
-			if len(done) > 0 && done[0] != nil {
-				done[0](resultErr)
-			}
+			finishDone(done, resultErr)
 		})
 	}()
 }
 
 func (p *panel) runSettingsFeedback(id string, run func() (string, func(), error)) {
 	if p.state.cliBusy {
+		p.finishAsync(id, "", errFeynmanBusy)
 		return
 	}
 	message := ""
@@ -79,9 +86,7 @@ func (p *panel) runSettingsUpdate(run func() (func(), error), done ...func(error
 			} else if apply != nil {
 				apply()
 			}
-			if len(done) > 0 && done[0] != nil {
-				done[0](err)
-			}
+			finishDone(done, err)
 		})
 	}()
 }

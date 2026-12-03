@@ -73,6 +73,7 @@ func (p *panel) statusSettings(c *ui.Context) {
 
 func (p *panel) refreshDiagnostics() {
 	if p.state.cliBusy {
+		p.finishAsync(asyncDiagnosticsRefresh, "", errFeynmanBusy)
 		return
 	}
 	done := func(err error) { p.finishAsync(asyncDiagnosticsRefresh, "Settings refreshed", err) }
@@ -85,32 +86,28 @@ func (p *panel) refreshDiagnostics() {
 }
 
 func (p *panel) runDoctor() {
+	s, ctx, doctor := p.state, p.window.Context(), p.doctorFn
+	if doctor == nil {
+		doctor = func() (feynman.CLIDoctorResult, error) { return p.host.CLIDoctor(ctx, s.root) }
+	}
 	p.runSettingsFeedback(asyncRunDoctor, func() (string, func(), error) {
-		var result feynman.CLIDoctorResult
-		var err error
-		if p.doctorFn != nil {
-			result, err = p.doctorFn()
-		} else {
-			result, err = p.host.CLIDoctor(p.window.Context(), p.state.root)
-		}
+		result, err := doctor()
 		message := "Needs attention"
 		if result.Healthy {
 			message = "Healthy"
 		}
-		return message, func() { p.state.doctorResult = &result }, err
+		return message, func() { s.doctorResult = &result }, err
 	})
 }
 
 func (p *panel) verifyPreview() {
+	s, ctx, preview := p.state, p.window.Context(), p.previewFn
+	if preview == nil {
+		preview = func() (feynman.CLICommandResult, error) { return p.host.CLISetupPreview(ctx, s.root) }
+	}
 	p.runSettingsFeedback(asyncVerifyPreview, func() (string, func(), error) {
-		var result feynman.CLICommandResult
-		var err error
-		if p.previewFn != nil {
-			result, err = p.previewFn()
-		} else {
-			result, err = p.host.CLISetupPreview(p.window.Context(), p.state.root)
-		}
+		result, err := preview()
 		message := firstNonEmpty(result.Summary, "Preview verified")
-		return message, func() { p.state.setupPreview = &result }, err
+		return message, func() { s.setupPreview = &result }, err
 	})
 }

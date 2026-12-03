@@ -78,10 +78,10 @@ func AsyncResult(c *ui.Context, key string, operation *AsyncOperation) {
 	if operation.failed {
 		ink = Tones.Danger.Ink
 	}
-	elapsed := max(c.Now().Sub(operation.completedAt), 0)
-	highlight := Highlights.Jump.At(elapsed)
-	if remaining := Highlights.Jump.Duration - elapsed; remaining > 0 {
-		c.After(remaining)
+	highlight := ui.Transparent
+	if elapsed := max(c.Now().Sub(operation.completedAt), 0); Animates(c, false) && elapsed < Highlights.Jump.Duration {
+		highlight = Highlights.Jump.At(elapsed)
+		c.AnimationFrame()
 	}
 	ui.Row(c.Key(key)).Role(ui.RoleStatus).Label(line).Radius(Radii.S).Background(highlight).Children(func() {
 		Type.Meta.Apply(ui.Text(c, line)).TextColor(ink).Wrap().FillWidth().MinWidth(0)

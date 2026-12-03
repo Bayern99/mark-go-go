@@ -145,18 +145,22 @@ func (p *panel) reconnect() {
 
 func (p *panel) connectRoot(force bool, done ...func(error)) {
 	if p.closed || p.host == nil || p.window.Native() == nil {
+		finishDone(done, errFeynmanUnavailable)
 		return
 	}
 	root := p.window.Workspace().Root
 	if !p.window.PluginEnabled("feynman") || root == "" {
 		p.disconnect(root == "")
+		finishDone(done, errNoResearchFolder)
 		return
 	}
 	root = p.stateRoot(root)
 	if root == p.connected && !force {
+		finishDone(done, nil)
 		return
 	}
 	if force && p.state.status == statusConnecting {
+		finishDone(done, errAlreadyConnecting)
 		return
 	}
 	previous := p.connected
@@ -177,9 +181,7 @@ func (p *panel) connectRoot(force bool, done ...func(error)) {
 			p.update(root, func() {
 				p.state.status = statusOffline
 				p.state.error = err.Error()
-				if len(done) > 0 && done[0] != nil {
-					done[0](err)
-				}
+				finishDone(done, err)
 			})
 			return
 		}
@@ -211,9 +213,7 @@ func (p *panel) connectRoot(force bool, done ...func(error)) {
 			if commandsErr == nil {
 				p.state.commands = commands
 			}
-			if len(done) > 0 && done[0] != nil {
-				done[0](nil)
-			}
+			finishDone(done, nil)
 		})
 	}()
 }

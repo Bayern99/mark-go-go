@@ -33,4 +33,4 @@ Status: accepted
 - **`internal/readiness/readiness.go`**：插件无关的就绪状态值包含七个状态、外部依赖、说明、搜索目录、可执行文件、版本、检查时间与至多一个补救动作。
 - **`internal/genui/runner.go`**：`ProbeResult.Readiness` 是 GenUI `AgentStatus` 到共用状态的唯一映射；没有更具体证据的 `unknown` 映射为 `unverified`。
 - **`internal/acp/probe.go`**：`CheckReadiness` 只解析路径，不运行 `--version` 或 ACP 握手。Codex 必须同时解析 `codex-acp` 与 `CODEX_PATH`（默认 `codex`）；进程级 `Probe` 的版本与握手判定不变。
-- **`internal/agent/feynman/process.go`**：Feynman 的轻检查与原有进程启动路径共用解析结果；轻检查只找到 CLI 时为 `unverified`，缺失时保留原有安装补救文案。
+- **`internal/agent/feynman/process.go`**：Feynman 的轻检查与原有进程启动路径共用解析结果；轻检查只找到 CLI 时为 `unverified`。查找与传给 Feynman 的 PATH 只含绝对路径目录，沿用原先的做法，避免当前目录里的同名文件被当作 CLI。缺失时的补救文案仍是原来那句，由 #296 按本 ADR 的界面规则改写。

@@ -78,14 +78,10 @@ func CheckReadiness(cfg ProbeConfig) readiness.Readiness {
 }
 
 func codexCommand(cfg ProbeConfig) string {
-	command := cfg.CodexCommand
-	if command == "" {
-		command = strings.TrimSpace(os.Getenv("CODEX_PATH"))
+	if cfg.CodexCommand != "" {
+		return cfg.CodexCommand
 	}
-	if command == "" {
-		return "codex"
-	}
-	return command
+	return genui.CodexCommand()
 }
 
 func appendSearchDirs(groups ...[]string) []string {

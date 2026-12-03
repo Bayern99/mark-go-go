@@ -224,8 +224,10 @@ func ResolveExecutableDetails(command string, env []string, extraDirs []string) 
 		return ExecutableResolution{}
 	}
 	if strings.ContainsRune(command, '/') || strings.ContainsRune(command, os.PathSeparator) {
-		if isExecutableFile(command) {
-			return ExecutableResolution{Path: command}
+		for _, candidate := range executableNames(command) {
+			if isExecutableFile(candidate) {
+				return ExecutableResolution{Path: candidate}
+			}
 		}
 		return ExecutableResolution{}
 	}
@@ -253,11 +255,15 @@ func isExecutableFile(path string) bool {
 	return runtime.GOOS == "windows" || info.Mode().Perm()&0o111 != 0
 }
 
-func findExecutableInDirs(dirs []string, name string) (string, bool) {
-	candidates := []string{name}
+func executableNames(name string) []string {
 	if runtime.GOOS == "windows" && filepath.Ext(name) == "" {
-		candidates = append(candidates, name+".exe", name+".cmd", name+".bat")
+		return []string{name, name + ".exe", name + ".cmd", name + ".bat"}
 	}
+	return []string{name}
+}
+
+func findExecutableInDirs(dirs []string, name string) (string, bool) {
+	candidates := executableNames(name)
 	for _, dir := range dirs {
 		if dir == "" {
 			continue

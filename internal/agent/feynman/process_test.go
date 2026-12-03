@@ -50,3 +50,20 @@ func TestFeynmanReadinessResolvesExecutableWithoutStartingIt(t *testing.T) {
 		t.Fatalf("found Feynman search evidence = %+v, want directories %v and a check time", got, wantDirs)
 	}
 }
+
+func TestFeynmanIgnoresRelativePathEntries(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test uses Unix executable permissions")
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("feynman", []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", ".")
+
+	got := CheckReadiness()
+	if got.State != readiness.NotInstalled || slices.Contains(got.SearchedDirs, ".") {
+		t.Fatalf("readiness with PATH=. = %+v, want not-installed without searching the working directory", got)
+	}
+}

@@ -6,7 +6,6 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,7 +15,7 @@ func (p *panel) loadSettings(root string, done ...func(error)) {
 		p.refreshReadiness()
 	}
 	switch {
-	case p.readiness.State == readiness.NotInstalled:
+	case feynmanDependencyReadiness(p.readiness.State).missingCLI:
 		finishDone(done, errors.New(p.readiness.Detail))
 		return
 	case root == "":
@@ -108,7 +107,7 @@ func ptrIfOK[T any](value T, err error) *T {
 }
 
 func (p *panel) drawSettingsHead(c *ui.Context, _ nativeui.SettingsQuery) {
-	if p.readiness.State == readiness.NotInstalled || p.readiness.State == readiness.NeedsLogin {
+	if feynmanDependencyReadiness(p.readiness.State).setup {
 		p.setupCard(c, false)
 	}
 }
@@ -194,10 +193,10 @@ func (p *panel) drawSettingsPage(c *ui.Context, tab string, q nativeui.SettingsQ
 		portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconFolderOpen, Title: "Open a workspace folder"})
 		return
 	}
-	if p.settingsRoot != s.root && !s.cliBusy && p.readiness.State != readiness.NotInstalled {
+	if p.settingsRoot != s.root && !s.cliBusy && !feynmanDependencyReadiness(p.readiness.State).missingCLI {
 		p.loadSettings(s.root)
 	}
-	if s.cliError != "" && p.readiness.State != readiness.NotInstalled && (!q.Active() || tab == p.firstMatchingFeynmanSettingsTab(q)) {
+	if s.cliError != "" && !feynmanDependencyReadiness(p.readiness.State).setup && (!q.Active() || tab == p.firstMatchingFeynmanSettingsTab(q)) {
 		portrait.Alert(c, portrait.Tones.Danger, "Feynman CLI", s.cliError)
 	}
 	if s.cliResult != "" && !q.Active() {

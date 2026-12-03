@@ -10,7 +10,6 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/review"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo"
@@ -70,22 +69,6 @@ func (p *panel) chat(c *ui.Context) {
 	if s.permission != nil {
 		p.question(c, *s.permission)
 	}
-	reconnecting := p.asyncOperation(asyncReconnect).Running()
-	if p.readiness.State != readiness.NotInstalled && p.readiness.State != readiness.NeedsLogin && (s.status == statusOffline || s.status == statusConnecting || reconnecting) {
-		ui.Row(c).Padding(4, 6).Gap(5).Children(func() {
-			if s.status == statusConnecting && !reconnecting {
-				mutedText(c, "Connecting to Feynman…")
-			} else {
-				portrait.AsyncButton(c, "research-control-Reconnect", "Reconnect", "Reconnect to Feynman", portrait.AsyncButtonSpec{
-					Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary},
-					PendingTitle: "Reconnecting…",
-					State:        p.asyncOperation(asyncReconnect),
-					OnPress:      p.reconnect,
-				})
-			}
-		})
-	}
-	portrait.AsyncResult(c, "research-reconnect-result", p.asyncOperation(asyncReconnect))
 	p.composer(c)
 }
 
@@ -288,10 +271,32 @@ func decodeDataImage(source string) (ui.ImageSource, error) {
 
 func (p *panel) composer(c *ui.Context) {
 	s := p.state
-	if p.readiness.State == readiness.NotInstalled || p.readiness.State == readiness.NeedsLogin {
+	availability := p.composerReadiness()
+	if availability.setup {
 		p.setupCard(c, true)
 		return
 	}
+	if availability.reason == "" {
+		s.submissionHint = ""
+	}
+	if availability.reason != "" {
+		reason := strings.TrimSuffix(availability.reason, ".")
+		if s.status == statusOffline && s.error != "" {
+			reason += " · " + s.error
+		}
+		ui.Row(c.Key("research-composer-status")).Role(ui.RoleStatus).Label(reason).Padding(4, 6).Gap(5).AlignItems(ui.Center).Children(func() {
+			text(c, portrait.Type.Meta, reason).TextColor(portrait.Colors.Ink2).Wrap().Grow(1).MinWidth(0)
+			if availability.reconnect {
+				portrait.AsyncButton(c, "research-control-Reconnect", "Reconnect", "Reconnect to Feynman", portrait.AsyncButtonSpec{
+					Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary},
+					PendingTitle: "Reconnecting…",
+					State:        p.asyncOperation(asyncReconnect),
+					OnPress:      p.reconnect,
+				})
+			}
+		})
+	}
+	portrait.AsyncResult(c, "research-reconnect-result", p.asyncOperation(asyncReconnect))
 	compact := compactResearchLayout(c)
 	if s.queue.Steering != nil || s.queue.FollowUp != nil {
 		if len(s.queue.Steering)+len(s.queue.FollowUp) > 0 {
@@ -424,6 +429,8 @@ func (p *panel) composer(c *ui.Context) {
 					accepted := false
 					if s.status == statusWorking {
 						accepted = p.followUp()
+					} else if availability.reason != "" {
+						s.submissionHint = availability.reason + " Your draft is kept."
 					} else {
 						accepted = p.send()
 					}
@@ -442,6 +449,7 @@ func (p *panel) composer(c *ui.Context) {
 				p.commandCaret = 0
 			}
 			if draftEditor.Changed() {
+				s.submissionHint = ""
 				if !strings.HasPrefix(s.draft, "/") {
 					if p.state.actionsOrigin == actionsFromSlash {
 						p.commandQuery = ""
@@ -465,6 +473,9 @@ func (p *panel) composer(c *ui.Context) {
 						p.closeActions()
 					}
 				}
+			}
+			if s.submissionHint != "" {
+				text(c.Key("research-submission-hint"), portrait.Type.Meta, s.submissionHint).Role(ui.RoleStatus).Label(s.submissionHint).TextColor(portrait.Colors.Ink2).FillWidth().Wrap()
 			}
 			ui.Row(c).Wrap().Gap(4).AlignItems(ui.Center).Children(func() {
 				if portrait.ButtonWith(c, "", "Attach source files", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Regular, Leading: portrait.IconPaperclip, Disabled: s.status == statusOffline || s.status == statusConnecting}).Clicked() {
@@ -522,7 +533,15 @@ func (p *panel) composer(c *ui.Context) {
 							p.run(func() error { return p.host.Abort(p.window.Context(), s.root) })
 						}
 					} else {
-						if portrait.ButtonWith(c, "Send", "Send research prompt", portrait.ButtonSpec{Look: submitLook, Size: portrait.Sizes.Regular, Leading: portrait.IconPaperPlaneRight, Disabled: s.status != statusReady || strings.TrimSpace(s.draft) == ""}).Clicked() {
+						title := "Send"
+						if availability.connecting {
+							title = "Connecting…"
+						}
+						send := portrait.ButtonWith(c, title, "Send research prompt", portrait.ButtonSpec{Look: submitLook, Size: portrait.Sizes.Regular, Leading: portrait.IconPaperPlaneRight, Disabled: availability.reason != "" || strings.TrimSpace(s.draft) == ""})
+						if availability.reason != "" {
+							send = portrait.Tooltip(c, send, availability.reason)
+						}
+						if send.Clicked() {
 							p.send()
 						}
 					}

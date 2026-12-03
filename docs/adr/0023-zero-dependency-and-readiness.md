@@ -56,3 +56,4 @@ Status: accepted
 - **`internal/nativefeynman/extension.go`**：CLI 缺失时不再把工作区记作已连接，重新找到后下一次同步或 `Check again` 会发起连接；重试连接保留同一工作区的草稿与面板状态。窗口焦点只做轻探测，模型刷新沿用已连上的会话，不启动新进程。
 - **`internal/nativefeynman/readiness.go`**：需登录时，设置页 Setup 卡片的唯一主操作是 `Run Setup in Terminal`；研究面板的紧凑卡片只深链到 Feynman 设置，不直接启动向导，Diagnostics 也不再提供第二个同名按钮。
 - **`internal/agent/feynman/focus.go`**：`RefreshModels` 与握手共用同一个模型列表读取，回复缺少 `models` 字段或调用失败时记为 `unverified`，并保留上一次的模型列表。
+- **`internal/nativefeynman/readiness.go`**：`researchComposerReadiness` 统一决定依赖的 Setup 卡片、连接中与连接失败的 composer 表现及提交原因；只有依赖不阻止且会话为 `ready` 才能提交，未就绪按 Enter 只保留草稿并显示原因，恢复后不自动发送。Reconnect 的失败原因同时进入 composer 状态行，异步结果仍保留完成时间。

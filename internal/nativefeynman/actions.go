@@ -53,7 +53,7 @@ func (p *panel) loadSessions(root string) {
 
 func (p *panel) send() bool {
 	s := p.state
-	if s.status != statusReady || strings.TrimSpace(s.draft) == "" {
+	if p.composerReadiness().reason != "" || s.status != statusReady || strings.TrimSpace(s.draft) == "" {
 		return false
 	}
 	root := s.root
@@ -85,6 +85,7 @@ func (p *panel) send() bool {
 	}
 	s.draft = ""
 	s.sources = nil
+	s.submissionHint = ""
 	s.status, s.progress, s.error = statusWorking, "Working…", ""
 	p.chatFollow = true
 	if win := p.window.Native(); win != nil {

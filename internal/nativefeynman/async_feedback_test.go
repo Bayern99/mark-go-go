@@ -180,6 +180,9 @@ func TestReconnectShowsPendingAndTimestampedFailure(t *testing.T) {
 	}
 	complete(errors.New("Still not installed"))
 	app.Frame()
+	if !app.HasText("Feynman isn't connected · Still not installed") {
+		t.Fatalf("reconnect failure is missing from the composer reason line: %v", app.Texts())
+	}
 	if !app.HasText("Still not installed · 12:03:41") {
 		t.Fatal("reconnect failure has no timestamped result line")
 	}

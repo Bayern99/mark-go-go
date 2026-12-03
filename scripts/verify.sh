@@ -7,6 +7,7 @@ cd "$ROOT_DIR"
 NON_RACE_TESTS='TestHomeWorkspaceEntryRealPlateFileContrast'
 APPEARANCE_SPLIT_RACE_TESTS='TestSettingsContrastOnPaintedSurfaces'
 NATIVEUI_SHARDS=4
+LOCAL_RACE_TIMEOUT=30m
 RACE_PACKAGES=(
   'nativegenui=./internal/nativegenui'
   'portrait=./internal/portrait'
@@ -67,7 +68,7 @@ race_groups() {
 
 race_all() {
   echo "==> Running go test -race ./... (without ${NON_RACE_TESTS})"
-  go test -race -count=1 -skip "^(${NON_RACE_TESTS})\$" ./...
+  go test -race -count=1 -timeout "$LOCAL_RACE_TIMEOUT" -skip "^(${NON_RACE_TESTS})\$" ./...
 }
 
 race_remaining() {

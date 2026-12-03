@@ -3,12 +3,17 @@ package nativefeynman
 import (
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/egoist/mygo/ui"
 )
 
 func (p *panel) statusSettings(c *ui.Context) {
 	s := p.state
 	settingsSection(c, "Feynman CLI", "Status & diagnostics", "Feynman CLI status, doctor and setup output.", func() {
+		if p.readiness.State == readiness.NotInstalled {
+			portrait.SettingsStatus(c, "Diagnostics run once the Feynman CLI is installed.", portrait.Tones.Neutral)
+			return
+		}
 		ui.Row(c).Wrap().Gap(4).Children(func() {
 			portrait.AsyncButton(c, "research-control-Run Doctor", "Run Doctor", "Run feynman doctor", portrait.AsyncButtonSpec{
 				Button:       portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: s.cliBusy},

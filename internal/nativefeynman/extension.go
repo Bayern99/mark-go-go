@@ -1,6 +1,7 @@
 package nativefeynman
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativekit"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/review"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
@@ -26,6 +28,8 @@ func NewExtension(research *feynman.ResearchHost, reviewService *review.Service)
 
 func (e Extension) Attach(window *nativeui.Window) nativeui.Panels {
 	p := &panel{window: window, host: e.Research, review: e.Review, state: newPaneState(""), serverTransport: "http", serverExposure: "direct", alphaMode: "semantic", collapsed: make(map[string]*bool)}
+	p.refreshReadiness()
+	window.Native().OnFocus(func() { p.refreshReadiness() })
 	feynman.Updated.Listen(window.Native(), p.researchUpdated)
 	feynman.FocusRequested.Listen(window.Native(), p.focusRequested)
 	review.ResearchFilePublished.Listen(window.Native(), p.filePublished)
@@ -114,6 +118,8 @@ type panel struct {
 	refreshFn            func(func([]review.ResearchArtifact, error))
 	filesDone            func([]review.ResearchArtifact, error)
 	settingsRefreshFn    func(func(error))
+	readinessFn          func() readiness.Readiness
+	readiness            readiness.Readiness
 	doctorFn             func() (feynman.CLIDoctorResult, error)
 	previewFn            func() (feynman.CLICommandResult, error)
 	alphaAnnotateFn      func(string, string, string) (feynman.CLIAlphaAnnotateResult, error)
@@ -155,6 +161,16 @@ func (p *panel) connectRoot(force bool, done ...func(error)) {
 		return
 	}
 	root = p.stateRoot(root)
+	if p.readiness.State == readiness.NotInstalled {
+		if p.connected != root {
+			p.disconnect(false)
+			p.switchRoot(root)
+		}
+		p.connected = root
+		p.state.status = statusOffline
+		finishDone(done, errors.New(p.readiness.Detail))
+		return
+	}
 	if root == p.connected && !force {
 		finishDone(done, nil)
 		return
@@ -315,6 +331,9 @@ func (p *panel) filePublished(event review.ResearchFilePublishedEvent) {
 }
 
 func (p *panel) focusRequested(event feynman.ResearchFocusEvent) {
+	if p.refreshReadiness().State == readiness.NotInstalled {
+		return
+	}
 	root := fsutil.CanonicalPath(event.Root)
 	if root != p.state.root {
 		return
@@ -403,7 +422,7 @@ func (p *panel) draw(c *ui.Context) {
 			return
 		}
 		p.tabs(c)
-		if s.error != "" {
+		if s.error != "" && p.readiness.State != readiness.NotInstalled {
 			portrait.Alert(c, portrait.Tones.Danger, "Research error", s.error, portrait.AlertAction{Label: "Dismiss", OnAction: func() { s.error = "" }})
 		}
 		switch s.selectedTab {

@@ -304,6 +304,9 @@ func applyGenUIPatch(g *GenUISettings, p GenUIPatch) error {
 		}
 		if patch.Model != nil {
 			backend.Model = strings.TrimSpace(*patch.Model)
+			if id == g.Backend {
+				g.backendExplicit = true
+			}
 		}
 		if patch.Provider != nil {
 			backend.Provider = strings.TrimSpace(*patch.Provider)

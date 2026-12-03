@@ -435,3 +435,52 @@ func TestLegacyExecutablePathWithSpacesMigratesAsOnePath(t *testing.T) {
 		t.Fatalf("migrated backend = %+v", backend)
 	}
 }
+
+func TestChoosingAModelKeepsTheDetectedBackend(t *testing.T) {
+	dir := t.TempDir()
+	detected := genui.BackendCodex
+	store := &settingsStore{dir: dir, detect: func() string { return detected }}
+	model := "gpt-6-sol"
+	if _, err := store.apply(SettingsPatch{GenUI: &GenUIPatch{Backends: map[string]GenUIBackendPatch{genui.BackendCodex: {Model: &model}}}}); err != nil {
+		t.Fatal(err)
+	}
+	detected = genui.BackendPi
+	reloaded := (&settingsStore{dir: dir, detect: func() string { return detected }}).get()
+	if id, backend := reloaded.GenUI.Active(); id != genui.BackendCodex || backend.Model != model {
+		t.Fatalf("after choosing a Codex model and Pi appearing, active = %q %+v; want Codex with %q", id, backend, model)
+	}
+}
+
+func TestSettingsV1MigrationStaysTheUsersChoiceAfterSaving(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"model": "claude-opus-5-5", "agentCommand": "agy"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	detect := func() string { return genui.BackendCodex }
+	ipc := true
+	if _, err := (&settingsStore{dir: dir, detect: detect}).apply(SettingsPatch{ExternalIPC: &ipc}); err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := (&settingsStore{dir: dir, detect: detect}).get().GenUI.Active(); id != genui.BackendAntigravity {
+		t.Fatalf("saved v1 settings reloaded as %q, want the migrated Antigravity choice", id)
+	}
+}
+
+func TestStoredV2AntigravityIsKeptWhenAnotherBackendAppears(t *testing.T) {
+	dir := t.TempDir()
+	stored := `{"schemaVersion": 2, "genui": {"backend": "antigravity", "backends": {"antigravity": {"command": "agy", "args": ["acp"], "model": "gemini-4-hydrogen"}}}}`
+	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(stored), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store := &settingsStore{dir: dir, detect: func() string { return genui.BackendCodex }}
+	if id, backend := store.get().GenUI.Active(); id != genui.BackendAntigravity || backend.Model != "gemini-4-hydrogen" {
+		t.Fatalf("stored v2 Antigravity loaded as %q %+v", id, backend)
+	}
+	ipc := false
+	if _, err := store.apply(SettingsPatch{ExternalIPC: &ipc}); err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := (&settingsStore{dir: dir, detect: func() string { return genui.BackendCodex }}).get().GenUI.Active(); id != genui.BackendAntigravity {
+		t.Fatalf("stored v2 Antigravity was replaced by %q after saving", id)
+	}
+}

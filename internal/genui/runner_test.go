@@ -24,8 +24,11 @@ func TestModelProbeResultClassifiesReadiness(t *testing.T) {
 		{name: "Pi empty", backend: BackendPi, probe: ProbeResult{Status: AgentReady}, catalog: empty, want: AgentLoginRequired},
 		{name: "models do not override login", backend: BackendCodex, probe: ProbeResult{Status: AgentLoginRequired}, catalog: nonempty, want: AgentLoginRequired},
 		{name: "authentication error", backend: BackendCustom, probe: ProbeResult{Status: AgentUnknown}, err: NewFailure(FailAuthRequired, "Sign in.", ""), want: AgentLoginRequired},
-		{name: "canceled", backend: BackendPi, probe: ProbeResult{Status: AgentReady}, err: context.Canceled, want: AgentReady},
-		{name: "timeout", backend: BackendCodex, probe: ProbeResult{Status: AgentReady}, err: context.DeadlineExceeded, want: AgentReady},
+		{name: "canceled list leaves Pi unverified", backend: BackendPi, probe: ProbeResult{Status: AgentReady}, err: context.Canceled, want: AgentUnknown},
+		{name: "timed out list leaves Pi unverified", backend: BackendPi, probe: ProbeResult{Status: AgentReady}, err: context.DeadlineExceeded, want: AgentUnknown},
+		{name: "failed list leaves Pi unverified", backend: BackendPi, probe: ProbeResult{Status: AgentReady}, err: errors.New("network unreachable"), want: AgentUnknown},
+		{name: "unread list leaves Pi unverified", backend: BackendPi, probe: ProbeResult{Status: AgentReady}, catalog: ModelCatalog{}, want: AgentUnknown},
+		{name: "canceled list keeps a known login need", backend: BackendCodex, probe: ProbeResult{Status: AgentLoginRequired}, err: context.Canceled, want: AgentLoginRequired},
 		{name: "unread list stays unverified", backend: BackendCustom, probe: ProbeResult{Status: AgentUnknown}, catalog: ModelCatalog{}, want: AgentUnknown},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

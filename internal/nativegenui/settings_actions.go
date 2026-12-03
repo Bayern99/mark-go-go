@@ -127,6 +127,17 @@ func (p *panel) selectBackendOption(id string, choice workspace.GenUIBackendPatc
 	}()
 }
 
+func (p *panel) backendBlocked(id string) bool {
+	if !p.backendSetUp(id) {
+		return true
+	}
+	switch p.status(id).probe.Status {
+	case genui.AgentMissing, genui.AgentLoginRequired, genui.AgentOutdated, genui.AgentFailed:
+		return true
+	}
+	return false
+}
+
 func (p *panel) backendSetUp(id string) bool {
 	if id == "" {
 		return false

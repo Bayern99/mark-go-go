@@ -61,10 +61,10 @@ func (r ProbeResult) Readiness(dependency string, searchedDirs []string, checked
 
 func ModelProbeResult(backendID string, probe ProbeResult, catalog ModelCatalog, err error) ProbeResult {
 	if err != nil {
-		return GenerationProbeResult(probe, err)
+		return withoutReadyClaim(GenerationProbeResult(probe, err))
 	}
 	if catalog.Models == nil {
-		return probe
+		return withoutReadyClaim(probe)
 	}
 	if len(catalog.Models) == 0 {
 		if backendID == BackendPi {
@@ -85,6 +85,13 @@ func ModelProbeResult(backendID string, probe ProbeResult, catalog ModelCatalog,
 		probe.Status = AgentReady
 		return probe
 	}
+}
+
+func withoutReadyClaim(probe ProbeResult) ProbeResult {
+	if probe.Status == AgentReady {
+		probe.Status = AgentUnknown
+	}
+	return probe
 }
 
 func GenerationProbeResult(probe ProbeResult, err error) ProbeResult {

@@ -791,3 +791,24 @@ func TestSearchOpensAdvancedWithoutPlayingTheExpandMotion(t *testing.T) {
 		t.Fatalf("search opened Advanced with animation from y=%v to y=%v, want immediate landing", first.Bounds.Y, settled.Bounds.Y)
 	}
 }
+
+func TestSelectedBackendWhoseCommandIsGoneOffersSetup(t *testing.T) {
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendCodex
+	p := &panel{settings: settings}
+	p.checkReadiness = func(string) (readiness.Readiness, bool) {
+		return readiness.Readiness{State: readiness.NotInstalled, Detail: "codex-acp was not found."}, true
+	}
+	p.refreshLightReadiness()
+	p.openSettings = func(string, bool) {}
+	p.startGeneration = func(*documentView, []string) { t.Fatal("a missing backend started generation") }
+	v := &documentView{}
+	app := ui.NewTester(func(c *ui.Context) {
+		p.drawCommandDock(c, v, workspace.DocumentInfo{Path: "document.md"}, false)
+	}, 520, 120)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleButton, "Generate"); ok {
+		t.Fatal("a selected backend whose command is gone still offers Generate")
+	}
+	clickButton(t, app, "Set up GenUI…")
+}

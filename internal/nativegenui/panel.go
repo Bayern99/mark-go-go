@@ -244,7 +244,7 @@ func (p *panel) drawComposePill(c *ui.Context, v *documentView, d workspace.Docu
 		generateShortcut = request.Shortcut(ui.Cmd, ui.KeyEnter) && !request.Composing()
 	})
 	activeID, _ := p.settings.GenUI.Active()
-	if !p.backendSetUp(activeID) {
+	if p.backendBlocked(activeID) {
 		setup := portrait.ButtonWith(c, "Set up GenUI…", "Set up GenUI…", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact})
 		if setup.Clicked() {
 			p.openGenUISettings(c.KeyboardInput())
@@ -694,7 +694,7 @@ func (p *panel) drawOptions(c *ui.Context, v *documentView, d workspace.Document
 		})
 		ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Margin(portrait.Form.PopoverGap, inset).Background(portrait.Colors.Line).AccessHidden(true)
 		activeID, _ := p.settings.GenUI.Active()
-		canGenerate := !busy && d.Path != "" && p.backendSetUp(activeID)
+		canGenerate := !busy && d.Path != "" && !p.backendBlocked(activeID)
 		if ids := v.changedIDs(); len(ids) > 0 {
 			label := fmt.Sprintf("Regenerate changed (%d)", len(ids))
 			if optionMenuRow(c, label, label, portrait.IconSparkle, !canGenerate).Clicked() {

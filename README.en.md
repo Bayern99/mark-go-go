@@ -104,7 +104,7 @@ You need the Go version declared in [go.mod](go.mod). Node.js is not required.
 ```sh
 go tool mygo dev      # run locally
 go tool mygo build    # package for the current platform
-scripts/verify.sh     # gofmt, mygo vet, -race tests for every package, Windows amd64 cross-build
+scripts/verify.sh     # the same checks as CI: gofmt, comment ratchet, mygo vet, Windows amd64 cross-build, and every package's tests (-race, except the few CI runs without it)
 ```
 
 ## Documentation

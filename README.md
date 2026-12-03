@@ -104,7 +104,7 @@ Feynman 对正文的修改都以提案出现，你逐条比较、接受或拒绝
 ```sh
 go tool mygo dev      # 本地运行
 go tool mygo build    # 构建当前平台的安装包
-scripts/verify.sh     # gofmt、mygo vet、全部包的 -race 测试与 Windows amd64 交叉编译
+scripts/verify.sh     # 与 CI 相同的检查：gofmt、注释棘轮、mygo vet、Windows amd64 交叉编译，以及全部包的测试（-race，个别测试按 CI 不开 race）
 ```
 
 ## 文档

@@ -2,6 +2,7 @@ package nativereview
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -70,6 +71,26 @@ func TestCheckpointCompareOfAnotherVersionShowsItsDiff(t *testing.T) {
 	}
 }
 
+func TestCheckpointCompareThatCannotReadEndsWithTheReason(t *testing.T) {
+	f := newCheckpointCompareFixture(t, "", review.Checkpoint{ID: "c1", Label: "Before edits", Backend: "local"}, errors.New("checkpoint c1 is missing"))
+	if err := f.app.Click("Compare the selected checkpoint"); err != nil {
+		t.Fatal(err)
+	}
+	f.app.Frame()
+	f.release()
+	f.app.Frame()
+	compare, ok := f.app.AccessByRole(ui.RoleButton, "Compare the selected checkpoint")
+	if !ok || compare.Busy || compare.Disabled {
+		t.Fatalf("Compare after a read failure = %+v, present=%t; want it idle", compare, ok)
+	}
+	if !f.app.HasText("checkpoint c1 is missing · 12:03:41") {
+		t.Fatalf("read failure left no result line: %q", f.app.Texts())
+	}
+	if _, ok := f.app.AccessByRole(ui.RoleGroup, "No differences from the current text"); ok {
+		t.Fatal("a failed read claimed there were no differences")
+	}
+}
+
 type fixtureCheckpoints struct {
 	items []review.Checkpoint
 	read  func() (string, error)
@@ -99,7 +120,7 @@ func (f *checkpointCompareFixture) release() {
 	<-f.finished
 }
 
-func newCheckpointCompareFixture(t *testing.T, checkpointText string, checkpoint review.Checkpoint) *checkpointCompareFixture {
+func newCheckpointCompareFixture(t *testing.T, checkpointText string, checkpoint review.Checkpoint, readErr ...error) *checkpointCompareFixture {
 	t.Helper()
 	const root = "/workspace"
 	const text = "current text\n"
@@ -111,9 +132,16 @@ func newCheckpointCompareFixture(t *testing.T, checkpointText string, checkpoint
 	items := []review.Checkpoint{checkpoint}
 	state := &checkpointState{id: "a", path: path, loaded: true, items: items, selected: checkpoint.ID, shown: checkpoint}
 	p := &panel{
-		win:            win,
-		ctx:            context.Background(),
-		checkpoints:    fixtureCheckpoints{items: items, read: func() (string, error) { close(f.started); <-f.releaseCh; return checkpointText, nil }},
+		win: win,
+		ctx: context.Background(),
+		checkpoints: fixtureCheckpoints{items: items, read: func() (string, error) {
+			close(f.started)
+			<-f.releaseCh
+			if len(readErr) > 0 {
+				return "", readErr[0]
+			}
+			return checkpointText, nil
+		}},
 		checkpointDocs: map[string]*checkpointState{"a": state},
 		update:         func(change func()) { change(); close(f.finished) },
 		now:            func() time.Time { return time.Date(2026, time.March, 8, 12, 3, 41, 0, time.UTC) },

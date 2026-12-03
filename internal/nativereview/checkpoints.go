@@ -102,12 +102,12 @@ func (p *panel) drawCheckpoints(c *ui.Context) {
 			p.drawCheckpointList(c, s)
 		}
 		if s.comparing {
-			if s.comparison.Identical {
+			valid := s.base.current(p.win)
+			if s.comparison.Identical && valid {
 				portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconCheckCircle, Title: "No differences from the current text", Description: checkpointName(s.shown) + " · " + checkpointWhen(s.shown)})
-			} else {
+			} else if !s.comparison.Identical {
 				drawDiffSides(c, s.comparison.Hunks, nil, diffSides{before: s.base.text, after: s.original})
 			}
-			valid := s.base.current(p.win)
 			if !valid {
 				portrait.Alert(c, portrait.Tones.Warning, "Document changed", "The document changed. Compare again before restoring.")
 			}
@@ -220,12 +220,11 @@ func (p *panel) compareCheckpoint(s *checkpointState) {
 	base, id := read(p.win), s.selected
 	p.checkpointTask(s, func() func() {
 		text, err := p.checkpoints.Read(p.ctx, s.id, s.path, id)
+		if err != nil {
+			return func() { s.compareOp.Finish("", err, p.clock()) }
+		}
 		comparison := review.Compare(base.text, text)
 		return func() {
-			if err != nil {
-				s.compareOp.Finish("", err, p.clock())
-				return
-			}
 			s.comparing, s.base, s.original, s.shown, s.comparison = true, base, text, s.item(id), comparison
 			s.compareOp.Finish(compareResult(comparison), nil, p.clock())
 		}

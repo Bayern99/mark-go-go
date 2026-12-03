@@ -36,7 +36,7 @@ Status: accepted
 - **`internal/agent/feynman/process.go`**：Feynman 的轻检查与原有进程启动路径共用解析结果；轻检查只找到 CLI 时为 `unverified`。查找与传给 Feynman 的 PATH 只含绝对路径目录，沿用原先的做法，避免当前目录里的同名文件被当作 CLI。缺失时的补救文案仍是原来那句，由 #296 按本 ADR 的界面规则改写。
 - **`internal/portrait/async.go`**：Portrait 以 `AsyncOperation`、`AsyncButton` 与 `AsyncResult` 分别保存单次操作状态、绘制固定 key 的进行中按钮和绘制带完成时间的结果行。开始操作同步发生在点击回调里，完成回调沿用各窗口已有的主线程 `Update` 路径，不在后台 goroutine 直接改界面。
 - **`internal/nativefeynman/async.go`**：Feynman 的操作状态随 `paneState` 按工作区隔离；完成时间由可注入时钟产生，界面测试用可控 host 动作决定何时完成，不等待真实 CLI。重复完成同一文案仍写入新时间并触发 Jump 高亮。
-- **`internal/nativefeynman/async.go`**：第一批只接入 Reconnect、Files Refresh、Diagnostics Refresh、Run Doctor、Verify Preview 与 alphaXiv annotation List。其他 Feynman 操作以及 GenUI、Checkpoints 保持原路径；设置操作现有的 `cliBusy` 串行约束不变。
+- **`internal/nativefeynman/async.go`**：第一批只接入 Reconnect、Files Refresh、Diagnostics Refresh、Run Doctor、Verify Preview 与 alphaXiv annotation List。其他 Feynman 操作以及 GenUI 保持原路径（Checkpoints 的 Compare 由 #301 接入）；设置操作现有的 `cliBusy` 串行约束不变。
 - **`internal/nativefeynman/files.go`**：Files Refresh 与 alphaXiv List 的空集合分别显示 `No research files` / `No annotations` 结果行，并保留列表区域的明确空状态。Reconnect 的结果行独立于连接按钮的显隐，连接成功后仍可读到本次结果。
 - **`internal/review/diff.go`**：`Compare` 在 hunks 之外返回“相同”标记，判定为逐字节相等；只有空白、制表符或 CRLF 不同的两份文字仍算不同，沿用审阅差异里这些差异必须可见的约定。
 - **`internal/nativereview/checkpoints.go`**：Compare 用 Portrait 的异步按钮与结果行；相同版本显示带该检查点标签与时间的空状态，`Restore shown version` 保持禁用，并在可访问说明与提示里写明原因。

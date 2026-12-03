@@ -48,3 +48,4 @@ Status: accepted
 - **`internal/genui/runner.go`**：`ModelProbeResult` 只在读到非空模型列表时给出 `ready`；列表未读到、读取失败、被取消或超时时，Pi 凭证检查得到的 `ready` 退回 `unverified`，已知的需登录等状态保持不变。
 - **`internal/nativegenui/settings_actions.go`**：生成操作在未设置、未安装、需登录、版本过旧或无法运行时换成 `Set up GenUI…`；`unverified` 与未检查不阻止生成。
 - **`internal/workspace/settings.go`**：在设置里为当前自动探测出的后端选择模型，也算用户明确选择了这个后端，之后的探测不再改写它。
+- **`internal/nativegenui/setup_guidance.go`**：完整 Setup 卡片只从 GenUI 设置页的 `DrawHead` 绘制，文档视图与面板复用同一状态生成紧凑卡片；已安装后端的预选只改会话内设置，不经过保存路径，只有用户点击后端才成为明确选择。轻检查与模型读取使用互斥的 `AsyncOperation`，绘制卡片不重新读取设置存储或启动进程；只有 `Load models` 启动模型会话，只有 `Generate reading view` 调用现有生成路径。

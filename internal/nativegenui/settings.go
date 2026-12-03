@@ -56,7 +56,8 @@ func (p *panel) settingsPage() nativeui.SettingsPage {
 				edit.commandEdited, edit.argumentsEdited = false, false
 			}
 		},
-		Draw: p.drawSettingsPage,
+		DrawHead: p.drawSetupHead,
+		Draw:     p.drawSettingsPage,
 	}
 }
 
@@ -169,15 +170,10 @@ func (p *panel) drawDefaults(c *ui.Context, id string, backend workspace.GenUIBa
 		}
 		if showRefresh {
 			rows.Row(portrait.RowSpec{Title: "Test & Refresh", Description: connectionDescription(state, info)}, func() {
-				ui.Row(c).Gap(portrait.Form.HelpGap).AlignItems(ui.Center).Children(func() {
-					button := portrait.ButtonWith(c, "Test & Refresh", "Test & Refresh", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: state.busy || !p.backendSetUp(id)})
-					if button.Clicked() {
-						p.testConnection(id, true)
-					}
-					if portrait.SecondaryButton(c, "Check again", "Check again").Clicked() {
-						p.reloadAndCheckReadiness()
-					}
-				})
+				button := portrait.ButtonWith(c, "Test & Refresh", "Test & Refresh", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: state.busy || !p.backendSetUp(id) || p.setupCheck.Running() || p.setupLoad.Running()})
+				if button.Clicked() {
+					p.testConnection(id, true)
+				}
 			})
 		}
 		if showLogin {

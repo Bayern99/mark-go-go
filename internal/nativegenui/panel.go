@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf16"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
@@ -72,9 +73,15 @@ type panel struct {
 	runOnUI          func(func())
 	openSettings     func(string, bool)
 	startGeneration  func(*documentView, []string)
+	currentDocument  func() (*documentView, workspace.DocumentInfo, bool)
+	now              func() time.Time
 
-	edits    map[string]*backendEdit
-	backends map[string]*backendStatus
+	edits          map[string]*backendEdit
+	backends       map[string]*backendStatus
+	setupDismissed bool
+	setupProvider  string
+	setupCheck     portrait.AsyncOperation
+	setupLoad      portrait.AsyncOperation
 }
 
 func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
@@ -93,6 +100,13 @@ func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
 		p.signIn = host.OpenGenUILogin
 		p.openSettings = win.OpenSettings
 		p.startGeneration = p.generate
+		p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) {
+			d := win.Active()
+			if d.ID == "" {
+				return nil, d, false
+			}
+			return p.viewFor(d), d, true
+		}
 		p.refreshLightReadiness()
 		workspace.SettingsChanged.Listen(win.Native(), func(next workspace.Settings) {
 			p.settings = next
@@ -202,11 +216,20 @@ func (p *panel) draw(c *ui.Context) {
 func (p *panel) drawReader(c *ui.Context, v *documentView, d workspace.DocumentInfo, raw string, busy bool) {
 	ui.Column(c).Fill().MinHeight(0).Bind(&v.pane).Children(func() {
 		p.drawView(c, v, d, raw, busy)
-		p.drawCommandDock(c, v, d, busy)
+		if v.reader().surface != nil || !p.setupRequired() {
+			p.drawCommandDock(c, v, d, busy)
+		}
 	})
 }
 
 func (p *panel) drawCommandDock(c *ui.Context, v *documentView, d workspace.DocumentInfo, busy bool) {
+	if p.setupRequired() {
+		ui.Row(c).Absolute().Left(portrait.Shell.PageInset).Right(portrait.Shell.PageInset).Bottom(portrait.Shell.PageInset).
+			Justify(ui.Center).MinWidth(0).Children(func() {
+			p.drawSetupCard(c, true).MaxWidth(portrait.GenUI.CommandWidth)
+		})
+		return
+	}
 	ui.Row(c).Absolute().Left(portrait.Shell.PageInset).Right(portrait.Shell.PageInset).Bottom(portrait.Shell.PageInset).
 		Justify(ui.Center).MinWidth(0).Children(func() {
 		pill := ui.Row(c).FillWidth().MaxWidth(portrait.GenUI.CommandWidth).MinWidth(0).Gap(portrait.Form.Gap).
@@ -382,6 +405,7 @@ func (p *panel) failureRecovery(v *documentView, d workspace.DocumentInfo, busy,
 }
 
 func (p *panel) openGenUISettings(keyboard bool) {
+	p.setupDismissed = false
 	if p.openSettings != nil {
 		p.openSettings("genui", keyboard)
 		return
@@ -528,6 +552,10 @@ func (p *panel) drawView(c *ui.Context, v *documentView, d workspace.DocumentInf
 				p.drawFailureRecovery(c, v, d, busy)
 				p.drawFailureDetails(c, v, nil, false)
 			})
+		})
+	case v.reader().surface == nil && p.setupRequired():
+		ui.Column(c).FillWidth().Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			p.drawSetupCard(c, true).MaxWidth(portrait.GenUI.CommandWidth)
 		})
 	case v.reader().surface == nil:
 		ui.Column(c).FillWidth().Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() {

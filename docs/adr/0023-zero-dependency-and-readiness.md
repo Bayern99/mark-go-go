@@ -56,3 +56,5 @@ Status: accepted
 - **`internal/nativefeynman/extension.go`**：CLI 缺失时不再把工作区记作已连接，重新找到后下一次同步或 `Check again` 会发起连接；重试连接保留同一工作区的草稿与面板状态。窗口焦点只做轻探测，模型刷新沿用已连上的会话，不启动新进程。
 - **`internal/nativefeynman/readiness.go`**：需登录时，设置页 Setup 卡片的唯一主操作是 `Run Setup in Terminal`；研究面板的紧凑卡片只深链到 Feynman 设置，不直接启动向导，Diagnostics 也不再提供第二个同名按钮。
 - **`internal/agent/feynman/focus.go`**：`RefreshModels` 与握手共用同一个模型列表读取，回复缺少 `models` 字段或调用失败时记为 `unverified`，并保留上一次的模型列表。
+- **`internal/nativegenui/setup_guidance.go`**：完整 Setup 卡片只从 GenUI 设置页的 `DrawHead` 绘制，文档视图与面板复用同一状态生成紧凑卡片；已安装后端的预选只改会话内设置，不经过保存路径，只有用户点击后端才成为明确选择。轻检查与模型读取使用互斥的 `AsyncOperation`，绘制卡片不重新读取设置存储或启动进程；只有 `Load models` 启动模型会话，只有 `Generate reading view` 调用现有生成路径。
+- **`internal/nativegenui/setup_guidance.go`**：文档视图与面板只在后端已知会失败时显示紧凑卡片，`unverified` 与未检查照常显示生成操作；设置页的分步卡片在同样条件下出现，开始后保留到当前文档有第一个阅读视图，第 5 步才有 `Generate reading view`。卡片同一时刻只有一个主操作：模型列表读到之前是 `Load models`，之后是 `Generate reading view`。自检命令与 Pi 登录命令取自后端定义与用户填写的命令。

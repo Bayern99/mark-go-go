@@ -17,10 +17,11 @@ type backendEdit struct {
 }
 
 type backendStatus struct {
-	probe   genui.ProbeResult
-	catalog genui.ModelCatalog
-	tested  bool
-	busy    bool
+	probe        genui.ProbeResult
+	catalog      genui.ModelCatalog
+	searchedDirs []string
+	tested       bool
+	busy         bool
 }
 
 func (p *panel) status(id string) *backendStatus {
@@ -170,20 +171,36 @@ func readinessProbe(result readiness.Readiness) genui.ProbeResult {
 	return probe
 }
 
+type lightReadiness struct {
+	result     readiness.Readiness
+	configured bool
+}
+
 func (p *panel) refreshLightReadiness() {
 	if p.checkReadiness == nil {
 		return
 	}
+	results := make(map[string]lightReadiness, len(genui.Backends))
+	for _, backend := range genui.OrderedBackends() {
+		result, configured := p.checkReadiness(backend.ID)
+		results[backend.ID] = lightReadiness{result: result, configured: configured}
+	}
+	p.applyLightReadiness(results)
+}
+
+func (p *panel) applyLightReadiness(results map[string]lightReadiness) {
 	for _, backend := range genui.OrderedBackends() {
 		state := p.status(backend.ID)
 		previousExecutable := state.probe.Executable
-		result, configured := p.checkReadiness(backend.ID)
-		if !configured {
+		checked := results[backend.ID]
+		if !checked.configured {
 			state.probe = genui.ProbeResult{}
+			state.searchedDirs = nil
 			state.tested = false
 			continue
 		}
-		probe := readinessProbe(result)
+		state.searchedDirs = append([]string(nil), checked.result.SearchedDirs...)
+		probe := readinessProbe(checked.result)
 		if probe.Status == genui.AgentMissing || probe.Executable != previousExecutable {
 			state.tested = false
 		}
@@ -191,6 +208,26 @@ func (p *panel) refreshLightReadiness() {
 			probe = genui.ModelProbeResult(backend.ID, probe, state.catalog, nil)
 		}
 		state.probe = probe
+	}
+	active, _ := p.settings.GenUI.Active()
+	if active != "" {
+		return
+	}
+	for _, backend := range genui.OrderedBackends() {
+		if !backendInstalled(p.status(backend.ID).probe.Status) {
+			continue
+		}
+		p.settings.GenUI.Backend = backend.ID
+		return
+	}
+}
+
+func backendInstalled(status genui.AgentStatus) bool {
+	switch status {
+	case genui.AgentReady, genui.AgentLoginRequired, genui.AgentUnknown, genui.AgentOutdated, genui.AgentFailed:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -223,8 +260,19 @@ func (p *panel) noteGenerationFailure(err error, id string) {
 }
 
 func (p *panel) testConnection(id string, refreshModels bool) {
+	p.testConnectionDone(id, refreshModels, nil)
+}
+
+func (p *panel) testConnectionDone(id string, refreshModels bool, done func(error)) {
 	state := p.status(id)
 	if state.busy || !p.backendSetUp(id) {
+		if done != nil {
+			err := errors.New("Another backend check is already running.")
+			if !p.backendSetUp(id) {
+				err = errors.New("Choose and install a backend first.")
+			}
+			done(err)
+		}
 		return
 	}
 	state.busy = true
@@ -254,7 +302,11 @@ func (p *panel) testConnection(id string, refreshModels bool) {
 				state.catalog = catalog
 			}
 			state.probe = genui.ModelProbeResult(id, state.probe, state.catalog, refreshErr)
-			p.settingsMessage = message(firstError(probeErr, refreshErr))
+			err := firstError(probeErr, refreshErr)
+			p.settingsMessage = message(err)
+			if done != nil {
+				done(err)
+			}
 		})
 	}()
 }

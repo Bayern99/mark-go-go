@@ -5,6 +5,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -56,6 +57,7 @@ type Actions struct {
 type Slots struct {
 	Document, GenUI, Research, Checkpoints, Review func(*ui.Context)
 	Settings                                       []SettingsPage
+	PluginReadiness                                map[string]func() (readiness.Readiness, bool)
 }
 
 type activationIntent struct {

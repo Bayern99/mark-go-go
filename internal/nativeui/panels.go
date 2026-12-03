@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -13,6 +14,7 @@ import (
 type Panels struct {
 	GenUI, Research, Checkpoints, Review func(*ui.Context)
 	Settings                             []SettingsPage
+	PluginReadiness                      map[string]func() (readiness.Readiness, bool)
 	Changed, Closed                      func()
 }
 
@@ -176,6 +178,14 @@ func (w *Window) install(p Panels) {
 	}
 	if len(p.Settings) != 0 {
 		w.slots.Settings = append(w.slots.Settings, p.Settings...)
+	}
+	if len(p.PluginReadiness) != 0 {
+		if w.slots.PluginReadiness == nil {
+			w.slots.PluginReadiness = map[string]func() (readiness.Readiness, bool){}
+		}
+		for plugin, current := range p.PluginReadiness {
+			w.slots.PluginReadiness[plugin] = current
+		}
 	}
 	if p.Changed != nil {
 		w.changed = append(w.changed, p.Changed)

@@ -34,10 +34,11 @@ func (e Extension) Attach(window *nativeui.Window) nativeui.Panels {
 	feynman.FocusRequested.Listen(window.Native(), p.focusRequested)
 	review.ResearchFilePublished.Listen(window.Native(), p.filePublished)
 	return nativeui.Panels{
-		Research: p.draw,
-		Settings: p.settingsPages(),
-		Changed:  p.syncConnection,
-		Closed:   p.close,
+		Research:        p.draw,
+		Settings:        p.settingsPages(),
+		PluginReadiness: map[string]func() (readiness.Readiness, bool){"feynman": p.pluginReadiness},
+		Changed:         p.syncConnection,
+		Closed:          p.close,
 	}
 }
 

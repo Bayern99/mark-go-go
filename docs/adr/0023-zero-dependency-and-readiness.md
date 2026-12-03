@@ -58,3 +58,6 @@ Status: accepted
 - **`internal/agent/feynman/focus.go`**：`RefreshModels` 与握手共用同一个模型列表读取，回复缺少 `models` 字段或调用失败时记为 `unverified`，并保留上一次的模型列表。
 - **`internal/nativegenui/setup_guidance.go`**：完整 Setup 卡片只从 GenUI 设置页的 `DrawHead` 绘制，文档视图与面板复用同一状态生成紧凑卡片；已安装后端的预选只改会话内设置，不经过保存路径，只有用户点击后端才成为明确选择。轻检查与模型读取使用互斥的 `AsyncOperation`，绘制卡片不重新读取设置存储或启动进程；只有 `Load models` 启动模型会话，只有 `Generate reading view` 调用现有生成路径。
 - **`internal/nativegenui/setup_guidance.go`**：文档视图与面板只在后端已知会失败时显示紧凑卡片，`unverified` 与未检查照常显示生成操作；设置页的分步卡片在同样条件下出现，开始后保留到当前文档有第一个阅读视图，第 5 步才有 `Generate reading view`。卡片同一时刻只有一个主操作：模型列表读到之前是 `Load models`，之后是 `Generate reading view`。自检命令与 Pi 登录命令取自后端定义与用户填写的命令。
+- **`internal/nativeui/panels.go`**：`Panels.PluginReadiness` 通过 `Slots` 向 Plugins 列表提供只读状态函数；返回 `(Readiness, setUp)`，`setUp=false` 专用于插件级 `Not set up`，不扩张外部依赖的七种状态。外壳只负责状态文案与色调，不重新判断依赖；Git Checkpoints 不注册状态函数。
+- **`internal/nativefeynman/readiness.go`**：Plugins 列表的 getter 只返回面板当前 `readiness`，不调用 `refreshReadiness`；详情页、研究面板与列表因此读取同一快照。
+- **`internal/nativegenui/settings_actions.go`**：Plugins 列表的 getter 只读取当前后端的 `backendStatus.probe` 并复用 `ProbeResult.Readiness` 映射；无后端或 Custom ACP 空命令返回 `setUp=false`，读取列表不执行轻探测或进程级探测。

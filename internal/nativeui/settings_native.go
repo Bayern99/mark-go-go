@@ -8,6 +8,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/export/pdf"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -146,7 +147,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 					ui.Column(c).FillWidth().Gap(portrait.Settings.GroupGap).Children(func() {
 						for _, setting := range settings {
 							if q.Match(setting.title, setting.description, setting.keyword) {
-								s.settingsPluginCard(c.Key(setting.id()), setting, setting.settingsRoute(slots.Settings))
+								s.settingsPluginCard(c.Key(setting.id()), setting, setting.settingsRoute(slots.Settings), slots.PluginReadiness[setting.id()])
 							}
 						}
 					})
@@ -284,7 +285,7 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 	return pages
 }
 
-func (s *Shell) settingsPluginCard(c *ui.Context, setting pluginSetting, route string) {
+func (s *Shell) settingsPluginCard(c *ui.Context, setting pluginSetting, route string, current func() (readiness.Readiness, bool)) {
 	locate := s.settingsPluginRow == setting.id()
 	card := portrait.RaisedCard(c).FillWidth().Role(ui.RoleGroup).Label(setting.title)
 	var target, toggle ui.Element
@@ -301,6 +302,11 @@ func (s *Shell) settingsPluginCard(c *ui.Context, setting pluginSetting, route s
 				ui.Column(c).Grow(1).MinWidth(0).Gap(portrait.Form.HelpGap).Children(func() {
 					portrait.Label(c, setting.title).MaxLines(2).Ellipsis("…")
 					portrait.Caption(c, setting.description).MaxLines(2).Ellipsis("…").Wrap()
+					if current != nil {
+						result, setUp := current()
+						label, tone := pluginReadinessLook(result.State, setUp)
+						portrait.SettingsStatus(c, label, tone)
+					}
 				})
 				if route != "" {
 					portrait.Label(c, "Configure →").FontWeight(500).TextColor(portrait.Colors.Ink2)
@@ -327,6 +333,30 @@ func (s *Shell) settingsPluginCard(c *ui.Context, setting pluginSetting, route s
 		s.settingsPluginRow = ""
 		focus.Focus(ui.FocusOptions{PreventScroll: true})
 		card.ScrollIntoView()
+	}
+}
+
+func pluginReadinessLook(state readiness.State, setUp bool) (string, portrait.Tone) {
+	if !setUp {
+		return "Not set up", portrait.Tones.Neutral
+	}
+	switch state {
+	case readiness.Ready:
+		return "Ready", portrait.Tones.Success
+	case readiness.NotInstalled:
+		return "Not installed", portrait.Tones.Danger
+	case readiness.NeedsLogin:
+		return "Needs sign-in", portrait.Tones.Warning
+	case readiness.Outdated:
+		return "Update needed", portrait.Tones.Danger
+	case readiness.Broken:
+		return "Not working", portrait.Tones.Danger
+	case readiness.Unverified:
+		return "Unverified", portrait.Tones.Neutral
+	case readiness.Checking:
+		return "Checking…", portrait.Tones.Neutral
+	default:
+		return "Not checked", portrait.Tones.Neutral
 	}
 }
 

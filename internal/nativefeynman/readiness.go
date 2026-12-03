@@ -12,6 +12,10 @@ import (
 
 const asyncCheckReadiness = "check-readiness"
 
+func (p *panel) pluginReadiness() (readiness.Readiness, bool) {
+	return p.readiness, true
+}
+
 func (p *panel) refreshReadiness() readiness.Readiness {
 	check := p.readinessFn
 	if check == nil {

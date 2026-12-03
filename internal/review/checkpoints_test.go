@@ -46,17 +46,17 @@ func TestCheckpointHostUsesDocumentLookupSeam(t *testing.T) {
 		doc: CheckpointDoc{WorkspaceRoot: root, Path: path, Content: text},
 	})
 	created, err := host.Create(context.Background(), "doc-1", path, text, "Before Feynman edit", "feynman")
-	if err != nil || len(created) != 1 {
+	if err != nil || len(created.Checkpoints) != 1 {
 		t.Fatalf("Create = %v, %v; want 1 checkpoint", created, err)
 	}
-	if created[0].Label != "Before Feynman edit" || created[0].Source != "feynman" || created[0].Backend != "git" || created[0].CreatedAt <= 0 {
-		t.Fatalf("Create metadata = %+v; want label/source/backend/createdAt", created[0])
+	if created.Checkpoint.Label != "Before Feynman edit" || created.Checkpoint.Source != "feynman" || created.Checkpoint.Backend != "git" || created.Checkpoint.CreatedAt <= 0 {
+		t.Fatalf("Create metadata = %+v; want label/source/backend/createdAt", created.Checkpoint)
 	}
 	listed, err := host.List(context.Background(), "doc-1", path)
-	if err != nil || len(listed) != 1 || listed[0] != created[0] {
-		t.Fatalf("List = %+v, %v; want [%+v]", listed, err, created[0])
+	if err != nil || len(listed) != 1 || listed[0] != created.Checkpoint {
+		t.Fatalf("List = %+v, %v; want [%+v]", listed, err, created.Checkpoint)
 	}
-	got, err := host.Read(context.Background(), "doc-1", path, created[0].ID)
+	got, err := host.Read(context.Background(), "doc-1", path, created.Checkpoint.ID)
 	if err != nil || got != text {
 		t.Fatalf("Read = %q, %v; want %q", got, err, text)
 	}
@@ -92,7 +92,7 @@ func TestGitCheckpointSupportsLabelsProvenanceAndLegacyRawBlobs(t *testing.T) {
 	if err := os.WriteFile(path, []byte(updatedText), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.create(ctx, updatedText, "Before MCP edit", "mcp"); err != nil {
+	if _, _, err := doc.create(ctx, updatedText, "Before MCP edit", "mcp"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -166,7 +166,7 @@ func TestDocumentCheckpointPreservesContentsBranchAndStaging(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.create(ctx, first, "", "user"); err != nil {
+	if _, _, err := doc.create(ctx, first, "", "user"); err != nil {
 		t.Fatal(err)
 	}
 	versions, err := doc.list(ctx)
@@ -174,10 +174,10 @@ func TestDocumentCheckpointPreservesContentsBranchAndStaging(t *testing.T) {
 		t.Fatalf("history %v: %v", versions, err)
 	}
 	write("draft.md", "later\n")
-	if _, err := doc.create(ctx, first, "", "user"); err == nil {
+	if _, _, err := doc.create(ctx, first, "", "user"); err == nil {
 		t.Fatal("checkpoint accepted a stale document buffer")
 	}
-	if _, err := doc.create(ctx, "later\n", "Second save", "user"); err != nil {
+	if _, _, err := doc.create(ctx, "later\n", "Second save", "user"); err != nil {
 		t.Fatal(err)
 	}
 	restored, err := doc.read(ctx, versions[0].ID)
@@ -217,7 +217,7 @@ func TestCheckpointInNewRepositoryGuardsIgnoredAndReplacedDocuments(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.create(ctx, "new\n", "", ""); err != nil {
+	if _, _, err := doc.create(ctx, "new\n", "", ""); err != nil {
 		t.Fatal("explicit checkpoint of an untracked document:", err)
 	}
 	if _, err := doc.read(ctx, "../../heads/main"); err == nil {
@@ -229,7 +229,7 @@ func TestCheckpointInNewRepositoryGuardsIgnoredAndReplacedDocuments(t *testing.T
 	if err := os.Symlink(ignored, path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.create(ctx, "new\n", "", ""); err == nil {
+	if _, _, err := doc.create(ctx, "new\n", "", ""); err == nil {
 		t.Fatal("recorded a document replaced by a symlink")
 	}
 }
@@ -252,7 +252,7 @@ func TestGitIgnoreRuleCoversExistingDocumentCheckpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.create(ctx, "paper", "", ""); err != nil {
+	if _, _, err := doc.create(ctx, "paper", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("paper.md\n"), 0600); err != nil {
@@ -274,17 +274,22 @@ func TestLocalCheckpointRemainsReadableAfterGitInit(t *testing.T) {
 	lookup := &fakeDocLookup{dataDir: data, doc: CheckpointDoc{WorkspaceRoot: root, Path: path, Content: initial}}
 	host := NewCheckpointHost(lookup)
 	old, err := host.Create(ctx, "doc", path, initial, "Before init", "user")
-	if err != nil || len(old) != 1 {
+	if err != nil || len(old.Checkpoints) != 1 {
 		t.Fatalf("local create: %+v, %v", old, err)
 	}
 	if out, err := exec.Command("git", "init", "--quiet", root).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %s: %v", out, err)
 	}
-	current, err := host.Create(ctx, "doc", path, initial, "After init", "user")
-	if err != nil || len(current) != 2 || current[0].Backend != "git" || current[1] != old[0] {
+	const edited = "# Initial\n\nEdited after the first commit.\n"
+	if err := os.WriteFile(path, []byte(edited), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lookup.doc.Content = edited
+	current, err := host.Create(ctx, "doc", path, edited, "After init", "user")
+	if err != nil || len(current.Checkpoints) != 2 || current.Checkpoints[0].Backend != "git" || current.Checkpoints[1] != old.Checkpoint {
 		t.Fatalf("expected Git and earlier local snapshots: %+v, %v", current, err)
 	}
-	if text, err := host.Read(ctx, "doc", path, old[0].ID); err != nil || text != initial {
+	if text, err := host.Read(ctx, "doc", path, old.Checkpoint.ID); err != nil || text != initial {
 		t.Fatalf("read earlier local snapshot: %q, %v", text, err)
 	}
 }
@@ -311,11 +316,11 @@ func TestNonGitCheckpointFallbackAndCapAtFiftyEntries(t *testing.T) {
 	}
 
 	afterV1, err := host.Create(ctx, "doc-non-git", path, v1, "Initial snapshot", "user")
-	if err != nil || len(afterV1) != 1 {
+	if err != nil || len(afterV1.Checkpoints) != 1 || !afterV1.Created {
 		t.Fatalf("Create v1 = %+v, %v; want 1 checkpoint", afterV1, err)
 	}
-	if afterV1[0].Label != "Initial snapshot" || afterV1[0].Source != "user" || afterV1[0].Backend != "local" {
-		t.Fatalf("v1 metadata = %+v; want local snapshot metadata", afterV1[0])
+	if afterV1.Checkpoint.Label != "Initial snapshot" || afterV1.Checkpoint.Source != "user" || afterV1.Checkpoint.Backend != "local" {
+		t.Fatalf("v1 metadata = %+v; want local snapshot metadata", afterV1.Checkpoint)
 	}
 
 	wsEntries, err := os.ReadDir(root)
@@ -333,21 +338,21 @@ func TestNonGitCheckpointFallbackAndCapAtFiftyEntries(t *testing.T) {
 
 	lookup.doc.Content = v2
 	afterV2, err := host.Create(ctx, "doc-non-git", path, v2, "Before Feynman edit", "feynman")
-	if err != nil || len(afterV2) != 2 {
+	if err != nil || len(afterV2.Checkpoints) != 2 {
 		t.Fatalf("Create v2 = %+v, %v; want 2 checkpoints", afterV2, err)
 	}
-	if afterV2[0].Label != "Before Feynman edit" || afterV2[0].Source != "feynman" || afterV2[0].Backend != "local" {
-		t.Fatalf("v2 metadata = %+v", afterV2[0])
+	if afterV2.Checkpoint.Label != "Before Feynman edit" || afterV2.Checkpoint.Source != "feynman" || afterV2.Checkpoint.Backend != "local" {
+		t.Fatalf("v2 metadata = %+v", afterV2.Checkpoint)
 	}
-	if afterV2[1].ID != afterV1[0].ID {
-		t.Fatalf("expected newest-first ordering, got %+v", afterV2)
+	if afterV2.Checkpoints[1].ID != afterV1.Checkpoint.ID {
+		t.Fatalf("expected newest-first ordering, got %+v", afterV2.Checkpoints)
 	}
 
-	gotV1, err := host.Read(ctx, "doc-non-git", path, afterV1[0].ID)
+	gotV1, err := host.Read(ctx, "doc-non-git", path, afterV1.Checkpoint.ID)
 	if err != nil || gotV1 != v1 {
 		t.Fatalf("Read v1 = %q, %v; want %q", gotV1, err, v1)
 	}
-	gotV2, err := host.Read(ctx, "doc-non-git", path, afterV2[0].ID)
+	gotV2, err := host.Read(ctx, "doc-non-git", path, afterV2.Checkpoint.ID)
 	if err != nil || gotV2 != v2 {
 		t.Fatalf("Read v2 = %q, %v; want %q", gotV2, err, v2)
 	}
@@ -362,7 +367,7 @@ func TestNonGitCheckpointFallbackAndCapAtFiftyEntries(t *testing.T) {
 		t.Fatalf("expected index.json in %s: %v", docDir, err)
 	}
 
-	allIDs := []string{afterV1[0].ID, afterV2[0].ID}
+	allIDs := []string{afterV1.Checkpoint.ID, afterV2.Checkpoint.ID}
 	for i := 3; i <= 55; i++ {
 		body := fmt.Sprintf("# Revision %d\n", i)
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
@@ -373,7 +378,7 @@ func TestNonGitCheckpointFallbackAndCapAtFiftyEntries(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Create #%d: %v", i, err)
 		}
-		allIDs = append(allIDs, list[0].ID)
+		allIDs = append(allIDs, list.Checkpoint.ID)
 	}
 
 	capped, err := host.List(ctx, "doc-non-git", path)
@@ -398,5 +403,87 @@ func TestNonGitCheckpointFallbackAndCapAtFiftyEntries(t *testing.T) {
 	gotNewestRetained, err := host.Read(ctx, "doc-non-git", path, capped[0].ID)
 	if err != nil || gotNewestRetained != "# Revision 55\n" {
 		t.Fatalf("Read newest retained = %q, %v; want %q", gotNewestRetained, err, "# Revision 55\n")
+	}
+}
+
+func TestCreatingTheSameTextAgainReusesTheNewestCheckpoint(t *testing.T) {
+	root := t.TempDir()
+	if err := exec.Command("git", "init", "--quiet", root).Run(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "draft.md")
+	const text = "# Draft\n\nBody.\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	lookup := &fakeDocLookup{doc: CheckpointDoc{WorkspaceRoot: root, Path: path, Content: text}}
+	host := NewCheckpointHost(lookup)
+
+	first, err := host.Create(ctx, "doc", path, text, "Before edits", "user")
+	if err != nil || !first.Created || len(first.Checkpoints) != 1 {
+		t.Fatalf("first Create = %+v, %v; want one new checkpoint", first, err)
+	}
+
+	repeated, err := host.Create(ctx, "doc", path, text, "Another label", "mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repeated.Created {
+		t.Fatal("saving the same text again wrote a second snapshot")
+	}
+	if repeated.Checkpoint.ID != first.Checkpoint.ID || repeated.Checkpoint.Label != "Before edits" || repeated.Checkpoint.Source != "user" {
+		t.Fatalf("reused checkpoint = %+v; want the first one unchanged", repeated.Checkpoint)
+	}
+	if len(repeated.Checkpoints) != 1 {
+		t.Fatalf("checkpoints after the repeated save = %d; want 1", len(repeated.Checkpoints))
+	}
+
+	for range 55 {
+		if _, err := host.Create(ctx, "doc", path, text, "Again", "user"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	capped, err := host.List(ctx, "doc", path)
+	if err != nil || len(capped) != 1 {
+		t.Fatalf("List after 56 identical saves = %+v, %v; want the one snapshot", capped, err)
+	}
+
+	changed := text + "\n"
+	if err := os.WriteFile(path, []byte(changed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lookup.doc.Content = changed
+	next, err := host.Create(ctx, "doc", path, changed, "Trailing line", "user")
+	if err != nil || !next.Created || len(next.Checkpoints) != 2 {
+		t.Fatalf("Create with a trailing line = %+v, %v; want a second snapshot", next, err)
+	}
+	if next.Checkpoint.ID == first.Checkpoint.ID || next.Checkpoints[0].ID != next.Checkpoint.ID {
+		t.Fatalf("new snapshot = %+v; want a new id at the top", next.Checkpoints)
+	}
+}
+
+func TestCreateCheckpointReusesTheNewestLocalSnapshot(t *testing.T) {
+	root, dataDir := t.TempDir(), t.TempDir()
+	path := filepath.Join(root, "draft.md")
+	const text = "# Non-Git Draft\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	first, err := CreateCheckpoint(ctx, root, path, text, "Before edits", "mcp", dataDir)
+	if err != nil || !first.Created || len(first.Checkpoints) != 1 || first.Checkpoint.Backend != "local" {
+		t.Fatalf("first CreateCheckpoint = %+v, %v; want one new local snapshot", first, err)
+	}
+	repeated, err := CreateCheckpoint(ctx, root, path, text, "Again", "mcp", dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repeated.Created || repeated.Checkpoint.ID != first.Checkpoint.ID || len(repeated.Checkpoints) != 1 {
+		t.Fatalf("repeated CreateCheckpoint = %+v, %v; want the first snapshot reused", repeated, err)
+	}
+	if got, err := ReadCheckpoint(ctx, root, path, repeated.Checkpoint.ID, dataDir); err != nil || got != text {
+		t.Fatalf("Read of the reused checkpoint = %q, %v; want %q", got, err, text)
 	}
 }

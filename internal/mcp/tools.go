@@ -235,14 +235,14 @@ func (s *Server) handleToolsList() any {
 		{
 			Name:        toolCreateCheckpoint,
 			Title:       "Create Checkpoint",
-			Description: "Immediately record a labeled provenance checkpoint of a saved Markdown document, so the user can compare or restore it later.",
+			Description: "Immediately record a labeled provenance checkpoint of a saved Markdown document, so the user can compare or restore it later. When the text is unchanged since the newest checkpoint, reuses that checkpoint instead of adding a duplicate, says so with created: false, and leaves checkpointsCount as it was.",
 			InputSchema: objectSchema(map[string]any{
 				"documentId": stringProp("Open document id"),
 				"path":       stringProp("Workspace-relative or absolute path of the saved Markdown document"),
 				"label":      stringProp("Human-readable checkpoint label"),
 			}),
 			OutputSchema: objectSchema(map[string]any{
-				"created": boolProp("Whether the checkpoint was created"),
+				"created": boolProp("Whether this call added a snapshot; false when the text was unchanged and the newest checkpoint is reused"),
 				"checkpoint": objectSchema(map[string]any{
 					"id":        stringProp("Id of the checkpoint"),
 					"createdAt": intProp("Unix seconds when the checkpoint was created"),

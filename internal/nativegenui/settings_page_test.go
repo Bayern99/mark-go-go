@@ -546,8 +546,14 @@ func TestCheckAgainOnlyResolvesExecutables(t *testing.T) {
 		t.Fatal("Check again started a process-level probe")
 		return genui.ProbeResult{}, nil
 	}
-	app := pageTester(p, "")
+	work := syncedUI(p)
+	p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) {
+		return &documentView{}, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, true
+	}
+	app := setupPageTester(p)
 	clickButton(t, app, "Check again")
+	runUI(t, work)
+	app.Frame()
 	if checks != 4 {
 		t.Fatalf("checks = %d, want all four backends", checks)
 	}

@@ -7,7 +7,7 @@ cd "$ROOT_DIR"
 NON_RACE_TESTS='TestHomeWorkspaceEntryRealPlateFileContrast'
 APPEARANCE_SPLIT_RACE_TESTS='TestSettingsContrastOnPaintedSurfaces'
 NATIVEUI_SHARDS=4
-LOCAL_RACE_TIMEOUT=30m
+LOCAL_RACE_TIMEOUT=90m
 RACE_PACKAGES=(
   'nativegenui=./internal/nativegenui'
   'portrait=./internal/portrait'

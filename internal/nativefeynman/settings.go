@@ -1,6 +1,7 @@
 package nativefeynman
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
@@ -16,7 +17,7 @@ func (p *panel) loadSettings(root string, done ...func(error)) {
 	}
 	switch {
 	case p.readiness.State == readiness.NotInstalled:
-		finishDone(done, nil)
+		finishDone(done, errors.New(p.readiness.Detail))
 		return
 	case root == "":
 		finishDone(done, errNoResearchFolder)

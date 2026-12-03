@@ -190,3 +190,55 @@ func TestFeynmanCheckAgainFindsCLIAndRestoresComposer(t *testing.T) {
 		t.Fatal("composer did not return after the CLI was found")
 	}
 }
+
+func TestFeynmanSettingsSearchShowsOneSetupCard(t *testing.T) {
+	shell := new(nativeui.Shell)
+	model := sceneModel(true, "preview")
+	panel := fixtureSettingsPanel()
+	panel.readiness = readiness.Readiness{Dependency: "Feynman CLI", State: readiness.NotInstalled, Detail: "The Feynman CLI executable feynman was not found.", CheckedAt: time.Now()}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{Settings: panel.settingsPages()})
+	}, 1280, 820)
+	shell.OpenSettings("plugins/feynman/models")
+	app.Frame()
+	app.Key(0, ui.KeySlash)
+	app.Frame()
+	app.Type("feynman")
+	app.Frame()
+	setupCount := 0
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleGroup && info.Name == "Feynman CLI setup" {
+			setupCount++
+		}
+	}
+	if setupCount != 1 {
+		t.Fatalf("Setup card count while searching = %d, want 1", setupCount)
+	}
+}
+
+func TestFeynmanSettingsActionsThatCannotRunExplainWhy(t *testing.T) {
+	panel := fixtureReadyPanel()
+	missing := readiness.Readiness{Dependency: "Feynman CLI", State: readiness.NotInstalled, Detail: "The Feynman CLI executable feynman was not found.", CheckedAt: time.Now()}
+	panel.readiness = missing
+	panel.readinessFn = func() readiness.Readiness { return missing }
+	panel.now = func() time.Time { return time.Date(2026, time.March, 8, 12, 7, 0, 0, time.UTC) }
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			panel.drawSettingsHead(c, nativeui.SettingsQuery{})
+			panel.statusSettings(c)
+		})
+	}, 1000, 900)
+	app.Frame()
+	for _, label := range []string{"Run feynman doctor", "Run feynman setup preview", "Refresh Feynman CLI settings"} {
+		if _, ok := app.AccessByRole(ui.RoleButton, label); ok {
+			t.Errorf("%q is offered while the CLI is not installed", label)
+		}
+	}
+	if err := app.Click("Check Feynman CLI again"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if !app.HasText("The Feynman CLI executable feynman was not found. · 12:07:00") {
+		t.Fatalf("Check again that still finds nothing did not report it as a failure: %v", app.Texts())
+	}
+}

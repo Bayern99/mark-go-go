@@ -1,6 +1,7 @@
 package nativefeynman
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
@@ -28,11 +29,11 @@ func (p *panel) refreshReadiness() readiness.Readiness {
 
 func (p *panel) checkReadinessAgain() {
 	result := p.refreshReadiness()
-	message := "Feynman CLI found"
+	var err error
 	if result.State == readiness.NotInstalled {
-		message = "Feynman CLI is still not installed"
+		err = errors.New(result.Detail)
 	}
-	p.finishAsync(asyncCheckReadiness, message, nil)
+	p.finishAsync(asyncCheckReadiness, "Feynman CLI found", err)
 }
 
 func (p *panel) setupCard(c *ui.Context, compact bool) {

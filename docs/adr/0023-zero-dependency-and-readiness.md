@@ -41,3 +41,5 @@ Status: accepted
 - **`internal/agent/feynman/process.go`**：未安装提示只说安装指南，不在错误里指向 Feynman 设置；`runCLI` 与 `Connect` 在各自命令工厂之前共用同一个未安装错误，因此 CLI 缺失时不会启动进程。
 - **`internal/nativefeynman/readiness.go`**：设置页与研究面板读取面板持有的同一份 Feynman readiness；启动、焦点与 `Check again` 只解析路径，找到后仅转为 `unverified`，不在本工单隐式重连或判定 `ready`。未安装时 compact Setup 卡片代替 composer，草稿只读保留，面板主操作深链到设置。
 - **`internal/nativefeynman/settings.go`**：设置首次加载先做轻检查，缺失时跳过其余 CLI 子命令；`internal/nativeui` 的 `SettingsPage.DrawHead` 让合并注册的 General 与其他 Feynman 分区都在工作区空状态之前绘制同一张 Setup 卡片。
+- **`internal/nativeui/settings.go`**：插件的 `DrawHead` 在普通浏览时画在当前分区顶部；搜索时同一插件只画一次，放在它第一个命中的分区前，避免一页出现多张 Setup 卡片。
+- **`internal/nativefeynman/settings_diagnostics.go`**：CLI 未安装时 Diagnostics 不提供 Run Doctor、Verify Preview、Run Setup in Terminal 与 Refresh，由页首 Setup 卡片的 `Check again` 作为唯一主操作；仍未找到时结果行以失败语义显示原因。

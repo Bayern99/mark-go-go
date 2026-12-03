@@ -1,0 +1,28 @@
+# ADR 0023 · 零依赖可用与外部依赖的就绪状态
+
+Status: accepted
+
+## Context
+
+0.7.0-rc.1 在一台没有任何 AI CLI 的 Mac 上首次启动时（#285–#289），Feynman 缺 CLI 只有一条字符串错误，并把已经在设置页的用户指回设置页；几个按钮点了没有可见变化；研究面板的 Send 看起来能点；GenUI 没有后端时显示 Antigravity 和一个具体模型。GenUI 有类型化的 `AgentStatus`，Feynman 没有；两者查找可执行文件的目录也不同。ADR 0016 已规定应用只调用用户本机已装、未修改的 CLI，不代管凭证。#291 要求三处界面读同一个状态，并且每个未就绪状态只有一个明确的下一步。
+
+## Decision
+
+- **零依赖可用。** 不装任何外部依赖时，Markdown 编辑、预览、Checkpoints 与导出（Pandoc 除外）完整可用；首次启动不弹出配置向导，Setup 卡片只在用户打开某个插件时出现。
+- **术语。** 外部依赖指用户自己安装、应用会调用的命令；就绪状态是某个外部依赖当前能否使用。插件的就绪状态由它当前用到的外部依赖推出。GenUI 没有选后端，或所选 Custom ACP 的命令为空时，是插件级的 `Not set up`，不是依赖的就绪状态。
+- **状态集合。** `checking`、`ready`、`unverified`、`not-installed`、`needs-login`、`outdated`、`broken`。GenUI 的 `AgentStatus` 一一对应：`ready`→`ready`，`unknown`→`unverified`，`login-required`→`needs-login`，`agent-outdated`→`outdated`，`not-installed`→`not-installed`，`failed`→`broken`。只找到可执行文件、没有更多证据时是 `unverified`。
+- **什么算 ready。** GenUI 后端在模型列表读取成功且不需要登录时才是 `ready`；ACP 握手成功只说明 `unverified`。Pi 与 Feynman 明确返回空模型列表时是 `needs-login`；ACP 后端的空模型列表不足以判断，保持 `unverified`，只有收到需要认证的错误才是 `needs-login`。Feynman 连接成功并读到非空模型列表才是 `ready`。
+- **什么会阻止操作。** 只有已知会失败的状态（`Not set up`、`not-installed`、`needs-login`、`outdated`、`broken`）把生成或发送换成 Setup 卡片；`unverified` 与首次 `checking` 不阻止。依赖就绪与会话可用是两件事：Feynman 的发送还要求研究会话已经连上，连接中与连接失败由研究面板自己的状态表达。只有能证明依赖本身有问题的失败（命令缺失、明确要求登录）才改写就绪状态；取消、超时、输出无效只报告这一次失败。
+- **探测分轻重。** 启动、窗口重新获得焦点和 `Check again` 只解析可执行文件，不启动进程；命令消失时旧的 `ready` 作废，重新找到后从 `unverified` 开始。首装引导里启动进程的探测只在用户点击时运行（`Load models`、Feynman 已启用且有工作区时的 `Check again` 重新连接）；此外只有本次会话已测试、已发起登录的后端会在焦点探测时重新运行进程级检查。GenUI 只在用户没有明确选择后端时自动选择；旧版设置里已存的后端一律视为用户的选择，因为首次运行的回退与用户选择写入的字段相同，无法区分。
+- **可执行文件查找共用一处。** Feynman 与 GenUI 用同一份 Finder 启动场景的目录列表（含 Feynman 原先额外查的 `/usr/bin`、`/bin`）。带路径分隔符的命令也要确认文件存在且可执行。Codex 后端同时查 `codex-acp` 与 `CODEX_PATH`（默认 `codex`），缺任何一个都是 `not-installed`。
+- **完整引导只在设置中心。** 遵循 ADR 0015“一个偏好只有一个编辑器”：选后端、模型、provider 等步骤只在插件详情页页首的 Setup 卡片里完成；文档视图与插件面板只显示紧凑卡片，说明当前状态，主操作跳到对应的设置页。已有的阅读视图照常显示。
+- **界面位置。** Plugins 列表的每一行（包括未启用的插件）显示状态圆点与一行文字，没有外部依赖的插件不画圆点；列表行不展开 Setup 卡片，点击进入详情页。Setup 卡片出现在插件详情页页首和插件面板里，文案说明缺什么、找过哪里、下一步做什么，只给一个主操作；不出现“打开某某设置”，除非当前确实不在设置里且这句话本身可以点击。
+- **异步操作的反馈。** 可点的异步操作按下的同一帧进入进行中状态并禁止重复提交，结束后显示带时间的结果行；结果与上次相同也刷新时间。这条规则以 Portrait 的共用组件实现，写进 `DESIGN.md`。长任务的已用时间与取消暂不做。
+- **空结果也是结果。** 比较、刷新、搜索返回空时显示明确的空状态。创建 checkpoint 时内容与最新一份快照相同则不写入，提示已保存过；界面、MCP 的 `create_checkpoint` 与 `markgogo checkpoint` 走同一条创建路径，重复时 MCP 返回已有 checkpoint 与 `created: false`。
+
+## Consequences
+
+- 首装用户不用点击就能在 Plugins 列表里看到每个插件还差什么；装好 CLI 后回到应用，焦点探测即可更新状态，不需要重启。
+- 依赖缺失时，Feynman 设置页不再并发启动注定失败的 CLI 子命令。
+- GenUI 不再有写死的默认模型；ADR 0018 中“首次运行没有可用 probe 时保持 Antigravity”与“重新聚焦不探测未测试过的后端”两条随 #289 修改。
+- 第一版只覆盖 Feynman CLI 与 GenUI 的四个后端。Pandoc 保留现有状态行；`markgogo doctor --json`、`Copy diagnostics`、Windows 的查找目录、checkpoint 列表的差异统计另开 issue。

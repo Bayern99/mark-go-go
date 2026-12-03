@@ -70,7 +70,7 @@ func TestRequestSaveWritesSilentlyAndRoutesDiskConflict(t *testing.T) {
 		return
 	}
 	host, w := feedbackWorkspace(t, 0o600)
-	doc := w.Active()
+	doc := mainActive(w)
 	editFeedbackDocument(t, host, w, "ordinary edit")
 	mygo.RunOnMain(func() { w.requestSave(doc.ID, true) })
 	assertSavedFeedback(t, host, w, doc.Path, "ordinary edit", false)
@@ -93,7 +93,7 @@ func TestInlineSaveAnywayWritesAndConfirmsSaved(t *testing.T) {
 		return
 	}
 	host, w := feedbackWorkspace(t, 0o600)
-	doc := w.Active()
+	doc := mainActive(w)
 	editFeedbackDocument(t, host, w, "keep my version")
 	feedbackFile(t, filepath.Dir(doc.Path), filepath.Base(doc.Path), "external change")
 	mygo.RunOnMain(func() { w.saveConflict(doc.ID, false) })
@@ -113,7 +113,7 @@ func TestSaveAsWritesChosenFileAndConfirmsSaved(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			host, w := feedbackWorkspace(t, tc.mode)
-			doc := w.Active()
+			doc := mainActive(w)
 			target := filepath.Join(filepath.Dir(doc.Path), "Copy.md")
 			host.SaveFilePanel = func(mygo.SaveDialogOptions) (string, error) { return target, nil }
 			editFeedbackDocument(t, host, w, "new copy")
@@ -136,7 +136,7 @@ func TestSaveAsWritesChosenFileAndConfirmsSaved(t *testing.T) {
 
 func editFeedbackDocument(t *testing.T, host *workspace.Service, w *Window, text string) {
 	t.Helper()
-	if err := host.Update(w.ctx, w.Active().ID, text); err != nil {
+	if err := host.Update(w.ctx, mainActive(w).ID, text); err != nil {
 		t.Fatal(err)
 	}
 	mygo.RunOnMain(func() { w.failure = "Previous save error" })
@@ -166,7 +166,7 @@ func assertSavedFeedback(t *testing.T, host *workspace.Service, w *Window, path,
 		notices = append(notices[:0], w.toasts...)
 		return true
 	})
-	id := w.Active().ID
+	id := mainActive(w).ID
 	if toast {
 		if len(notices) != 1 || notices[0].ID != "save:"+id || notices[0].Title != "Saved" {
 			t.Fatalf("save feedback = %+v, want Saved under save:%s", notices, id)

@@ -193,8 +193,8 @@ func TestHomeResumePresentsAnEmptyWorkspace(t *testing.T) {
 		}
 	})
 	assertWorkspacePage(t, w, app, empty)
-	if w.snapshot.ActiveID != "" {
-		t.Fatalf("empty workspace resumed document %q", w.snapshot.ActiveID)
+	if id := mainSnapshot(w).ActiveID; id != "" {
+		t.Fatalf("empty workspace resumed document %q", id)
 	}
 }
 

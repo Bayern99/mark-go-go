@@ -358,7 +358,7 @@ func TestOpenFolderPickerOutcomesFromSettings(t *testing.T) {
 	runSettingsCommand(app, "open folder")
 	waitForFeedbackEvent(t, picked, "folder panel was not requested")
 	assertSettingsStayOpen(t, app)
-	if !fsutil.SameRoot(w.snapshot.Root, root) {
+	if !fsutil.SameRoot(mainSnapshot(w).Root, root) {
 		t.Fatal("canceling Open Folder changed the workspace")
 	}
 
@@ -366,7 +366,7 @@ func TestOpenFolderPickerOutcomesFromSettings(t *testing.T) {
 	runSettingsCommand(app, "open folder")
 	waitForFeedback(t, func() bool { return w.failure != "" })
 	assertSettingsStayOpen(t, app)
-	if !fsutil.SameRoot(w.snapshot.Root, root) {
+	if !fsutil.SameRoot(mainSnapshot(w).Root, root) {
 		t.Fatal("failed Open Folder changed the workspace")
 	}
 

@@ -175,6 +175,18 @@ func waitForSessionWrites(t *testing.T, host *workspace.Service) {
 	}
 }
 
+func mainSnapshot(w *Window) workspace.WorkspaceSnapshot {
+	var snapshot workspace.WorkspaceSnapshot
+	mygo.RunOnMain(func() { snapshot = w.snapshot })
+	return snapshot
+}
+
+func mainActive(w *Window) workspace.DocumentInfo {
+	var doc workspace.DocumentInfo
+	mygo.RunOnMain(func() { doc = w.Active() })
+	return doc
+}
+
 func waitForFeedback(t *testing.T, ready func() bool) {
 	t.Helper()
 	ctx, cancel := feedbackContext(t)

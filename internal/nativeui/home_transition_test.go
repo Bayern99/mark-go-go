@@ -114,10 +114,11 @@ func TestHomeWorkspaceEntryServicePresentationAfterWorkspaceFrame(t *testing.T) 
 	host, _, w, app, _, _ := settingsOpenWorkspace(t)
 	store := plateStore(t, map[string][3]uint8{"metal_water_light": {20, 90, 140}})
 	space := mustSpace(t, "MetalWater")
+	const windowID = "ordered-service-events"
 	mygo.RunOnMain(func() {
 		w.shell.closeSettings()
 		w.shell.Plates = store
-		w.shell.WindowID = "ordered-service-events"
+		w.shell.WindowID = windowID
 		w.setPreference(spacePreference+w.snapshot.Root, space.Name)
 		if _, ok := store.Full(w.shell.WindowID, space, false); !ok {
 			t.Error("failed to warm the service Home plate")
@@ -131,7 +132,7 @@ func TestHomeWorkspaceEntryServicePresentationAfterWorkspaceFrame(t *testing.T) 
 		app.Frame()
 		app.Frame()
 	})
-	if got := store.WindowFullCount(w.shell.WindowID); got != 1 {
+	if got := store.WindowFullCount(windowID); got != 1 {
 		t.Fatalf("Home retained %d plates, want 1", got)
 	}
 	frameDone := make(chan struct{})
@@ -152,15 +153,19 @@ func TestHomeWorkspaceEntryServicePresentationAfterWorkspaceFrame(t *testing.T) 
 	case <-time.After(feedbackTimeout(t)):
 		t.Fatal("Workspace notification did not draw before presentation")
 	}
-	if got := store.WindowFullCount(w.shell.WindowID); got != 1 {
+	if got := store.WindowFullCount(windowID); got != 1 {
 		t.Fatalf("service Workspace frame released the source plate: slots = %d", got)
 	}
-	mygo.RunOnMain(func() { app.Frame() })
-	if !w.shell.homeEntryPhase.active() || w.shell.homeEntryPlate == nil {
+	var started bool
+	mygo.RunOnMain(func() {
+		app.Frame()
+		started = w.shell.homeEntryPhase.active() && w.shell.homeEntryPlate != nil
+	})
+	if !started {
 		t.Fatal("service FromHome presentation did not start after the Workspace frame")
 	}
 	mygo.RunOnMain(func() { app.Advance(portrait.Motion.Scenery) })
-	if got := store.WindowFullCount(w.shell.WindowID); got != 0 {
+	if got := store.WindowFullCount(windowID); got != 0 {
 		t.Fatalf("settled service transition retained %d plates", got)
 	}
 }
@@ -222,21 +227,28 @@ func checkHomeWorkspaceEntryInput(t *testing.T, keyboard bool) {
 			return
 		}
 	})
+	var started bool
 	waitForFeedback(t, func() bool {
-		return w.snapshot.Page == workspace.WindowPageWorkspace && w.shell.homeEntryPending
+		if w.snapshot.Page != workspace.WindowPageWorkspace {
+			return false
+		}
+		if w.shell.homeEntryPending {
+			if !keyboard && w.shell.shownPlate == nil {
+				t.Error("pointer presentation lost the shown plate before drawing")
+			}
+			app.Frame()
+		}
+		started = started || w.shell.homeEntryPhase.active() || w.shell.homeEntryPlate != nil
+		return !w.shell.homeEntryPending && !w.shell.homeEntryHold
 	})
-	mygo.RunOnMain(func() {
-		if !keyboard && w.shell.shownPlate == nil {
-			t.Error("pointer presentation lost the shown plate before drawing")
-		}
-		app.Frame()
-		if keyboard && (w.shell.homeEntryPhase.active() || w.shell.homeEntryPlate != nil) {
-			t.Error("keyboard Return played the photographic entry fade")
-		}
-		if !keyboard && (!w.shell.homeEntryPhase.active() || w.shell.homeEntryPlate == nil) {
+	if keyboard && started {
+		t.Error("keyboard Return played the photographic entry fade")
+	}
+	if !keyboard && !started {
+		mygo.RunOnMain(func() {
 			t.Errorf("pointer click did not play the photographic entry fade: active %v plate %v pending %v hold %v keyboard %v opacity %v", w.shell.homeEntryPhase.active(), w.shell.homeEntryPlate != nil, w.shell.homeEntryPending, w.shell.homeEntryHold, w.shell.homeEntryKeyboard, w.shell.homeEntryOpacity)
-		}
-	})
+		})
+	}
 }
 
 func TestHomeWorkspaceEntryDirectFallbacks(t *testing.T) {

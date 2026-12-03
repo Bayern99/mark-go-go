@@ -12,10 +12,6 @@ import (
 
 const asyncCheckReadiness = "check-readiness"
 
-<<<<<<< HEAD
-func (p *panel) pluginReadiness() (readiness.Readiness, bool) {
-	return p.readiness, true
-=======
 type composerReadiness struct {
 	setup      bool
 	missingCLI bool
@@ -50,7 +46,10 @@ func feynmanDependencyReadiness(state readiness.State) composerReadiness {
 
 func (p *panel) composerReadiness() composerReadiness {
 	return researchComposerReadiness(p.readiness.State, p.state.status, p.asyncOperation(asyncReconnect).Running())
->>>>>>> origin/main
+}
+
+func (p *panel) pluginReadiness() (readiness.Readiness, bool) {
+	return p.readiness, true
 }
 
 func (p *panel) refreshReadiness() readiness.Readiness {

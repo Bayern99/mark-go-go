@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
@@ -137,6 +138,14 @@ func (p *panel) backendBlocked(id string) bool {
 		return true
 	}
 	return false
+}
+
+func (p *panel) pluginReadiness() (readiness.Readiness, bool) {
+	id, _ := p.settings.GenUI.Active()
+	if !p.backendSetUp(id) {
+		return readiness.Readiness{}, false
+	}
+	return p.status(id).probe.Readiness(id, nil, time.Time{}), true
 }
 
 func (p *panel) backendSetUp(id string) bool {

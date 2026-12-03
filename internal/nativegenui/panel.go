@@ -114,7 +114,13 @@ func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
 		})
 		win.Native().OnFocus(p.probeOnFocus)
 		genui.ViewChanged.Listen(win.Native(), p.updated)
-		return nativeui.Panels{GenUI: p.draw, Settings: []nativeui.SettingsPage{p.settingsPage()}, Changed: p.changed, Closed: p.close}
+		return nativeui.Panels{
+			GenUI:           p.draw,
+			Settings:        []nativeui.SettingsPage{p.settingsPage()},
+			PluginReadiness: map[string]func() (readiness.Readiness, bool){"genui": p.pluginReadiness},
+			Changed:         p.changed,
+			Closed:          p.close,
+		}
 	}
 }
 func (p *panel) close() {

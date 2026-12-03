@@ -48,6 +48,10 @@ func (p *panel) composerReadiness() composerReadiness {
 	return researchComposerReadiness(p.readiness.State, p.state.status, p.asyncOperation(asyncReconnect).Running())
 }
 
+func (p *panel) pluginReadiness() (readiness.Readiness, bool) {
+	return p.readiness, true
+}
+
 func (p *panel) refreshReadiness() readiness.Readiness {
 	check := p.readinessFn
 	if check == nil {

@@ -62,3 +62,6 @@ Status: accepted
 - **`internal/nativereview/scene.go`**：验收场景可以直接带上一次复用保存的结果，截图基线覆盖重复保存状态，按钮与结果行仍由生产绘制代码画出。
 - **`internal/nativefeynman/readiness.go`**：`researchComposerReadiness` 统一决定依赖的 Setup 卡片、连接中与连接失败的 composer 表现及提交原因；只有依赖不阻止且会话为 `ready` 才能提交，未就绪按 Enter 只保留草稿并显示原因，恢复后不自动发送。Reconnect 的失败原因同时进入 composer 状态行，异步结果仍保留完成时间。
 - **`internal/nativefeynman/chat.go`**：MyGo 不为禁用控件显示悬停提示，所以禁用 Send 的原因写进它的可访问描述，并以可见的状态行显示在输入框上方；按 Enter 的提示只在原因不变时保留，原因变化即清除。Diagnostics 在任何 Setup 卡片状态下都不提供操作按钮。
+- **`internal/nativeui/panels.go`**：`Panels.PluginReadiness` 通过 `Slots` 向 Plugins 列表提供只读状态函数；返回 `(Readiness, setUp)`，`setUp=false` 专用于插件级 `Not set up`，不扩张外部依赖的七种状态。外壳只负责状态文案与色调，不重新判断依赖；Git Checkpoints 不注册状态函数。
+- **`internal/nativefeynman/readiness.go`**：Plugins 列表的 getter 只返回面板当前 `readiness`，不调用 `refreshReadiness`；详情页、研究面板与列表因此读取同一快照。
+- **`internal/nativegenui/settings_actions.go`**：Plugins 列表的 getter 只读取当前后端的 `backendStatus.probe` 并复用 `ProbeResult.Readiness` 映射；无后端或 Custom ACP 空命令返回 `setUp=false`，读取列表不执行轻探测或进程级探测。

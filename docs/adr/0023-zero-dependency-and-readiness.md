@@ -38,3 +38,6 @@ Status: accepted
 - **`internal/nativefeynman/async.go`**：Feynman 的操作状态随 `paneState` 按工作区隔离；完成时间由可注入时钟产生，界面测试用可控 host 动作决定何时完成，不等待真实 CLI。重复完成同一文案仍写入新时间并触发 Jump 高亮。
 - **`internal/nativefeynman/async.go`**：第一批只接入 Reconnect、Files Refresh、Diagnostics Refresh、Run Doctor、Verify Preview 与 alphaXiv annotation List。其他 Feynman 操作以及 GenUI、Checkpoints 保持原路径；设置操作现有的 `cliBusy` 串行约束不变。
 - **`internal/nativefeynman/files.go`**：Files Refresh 与 alphaXiv List 的空集合分别显示 `No research files` / `No annotations` 结果行，并保留列表区域的明确空状态。Reconnect 的结果行独立于连接按钮的显隐，连接成功后仍可读到本次结果。
+- **`internal/review/diff.go`**：`Compare` 在 hunks 之外返回“相同”标记，判定为逐字节相等；只有空白、制表符或 CRLF 不同的两份文字仍算不同，沿用审阅差异里这些差异必须可见的约定。
+- **`internal/nativereview/checkpoints.go`**：Compare 用 Portrait 的异步按钮与结果行；相同版本显示带该检查点标签与时间的空状态，`Restore shown version` 保持禁用，并在可访问说明与提示里写明原因。
+- **`internal/nativereview/checkpoints.go`**：检查点面板通过 `checkpointSource` 小接口调用 `review.CheckpointHost`，主线程回调与完成时间可注入；界面测试因此能同步驱动一次比较，不启动真实文件与 Git。

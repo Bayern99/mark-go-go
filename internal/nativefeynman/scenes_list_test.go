@@ -452,6 +452,7 @@ func wuxingScenes() []shellScene {
 		shellScene{name: "feynman_files_dark", width: 1440, height: 900, feynman: true, mode: "preview", space: "MetalWater", dark: true, research: sceneFiles},
 		shellScene{name: "alpha_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", research: sceneAlpha},
 		shellScene{name: "checkpoints_light", width: 1280, height: 820, mode: "preview", space: "JiaWood", act: func(app *ui.Tester) { _ = app.Click("Checkpoints") }},
+		shellScene{name: "checkpoints_same_light", width: 1280, height: 820, mode: "preview", space: "JiaWood", act: func(app *ui.Tester) { _ = app.Click("Checkpoints") }},
 		shellScene{name: "proposals_dark", width: 1280, height: 820, mode: "preview", space: "MetalWater", dark: true},
 		shellScene{name: "find_bar_dark", width: 1280, height: 820, mode: "markdown", space: "MetalWater", dark: true, act: func(app *ui.Tester) { _ = app.Click("Markdown source"); app.Key(ui.Cmd, ui.KeyF); app.Type("Markdown") }},
 		shellScene{name: "genui_request_light", width: 1280, height: 820, mode: "genui", space: "WoodFire"},
@@ -581,7 +582,7 @@ func sceneFolders() []workspace.NavEntry {
 	}
 }
 
-func sceneReview() nativereview.SceneState {
+func sceneReview(identical bool) nativereview.SceneState {
 	root := "/Users/ada/Field Notes"
 	path := root + "/Essays/Quiet Software.md"
 	hunks := []review.DiffHunk{{
@@ -599,13 +600,17 @@ func sceneReview() nativereview.SceneState {
 		Source: "Feynman Research", Summary: "Tighten the introduction and keep the checklist.",
 		Hunks: hunks, CreatedAt: time.Now().UnixMilli(),
 	}
+	comparison := &review.Comparison{Hunks: hunks}
+	if identical {
+		comparison = &review.Comparison{Identical: true}
+	}
 	state := nativereview.SceneState{
 		Proposals: review.ReviewUpdateEvent{WorkspaceRoot: root, Revision: 1, Proposals: []review.ChangeProposal{proposal, {
 			ID: "p2", Revision: 1, WorkspaceRoot: root, Path: root + "/Reading List.md",
 			Source: "Feynman Research", Summary: "Add the two books read this week.",
 		}}},
-		Compared: proposal,
-		Hunks:    hunks,
+		Compared:   proposal,
+		Comparison: comparison,
 		Checkpoints: []review.Checkpoint{
 			{ID: "c1", CreatedAt: time.Date(2026, 1, 14, 9, 30, 0, 0, time.Local).UnixMilli(), Label: "Quiet beginning", Backend: "git", Source: "git:HEAD"},
 			{ID: "c2", CreatedAt: time.Date(2026, 1, 14, 10, 15, 0, 0, time.Local).UnixMilli(), Label: "Before review", Backend: "local"},

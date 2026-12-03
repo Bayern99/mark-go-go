@@ -1,6 +1,7 @@
 package nativereview
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -9,13 +10,21 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type checkpointSource interface {
+	List(ctx context.Context, documentID, path string) ([]review.Checkpoint, error)
+	Create(ctx context.Context, documentID, path, expectedText, label, source string) ([]review.Checkpoint, error)
+	Read(ctx context.Context, documentID, path, checkpointID string) (string, error)
+}
+
 type checkpointState struct {
 	id, path, label, selected, errorText string
 	items                                []review.Checkpoint
 	loaded, busy, comparing              bool
 	base                                 reading
 	original                             string
-	diff                                 []review.DiffHunk
+	shown                                review.Checkpoint
+	comparison                           review.Comparison
+	compareOp                            portrait.AsyncOperation
 	confirmOpen                          bool
 	confirmKeys                          portrait.KeyTrigger
 	restoreReturn                        ui.Handle
@@ -23,6 +32,33 @@ type checkpointState struct {
 
 func checkpointEmpty(c *ui.Context, title, description string) ui.Element {
 	return portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconFileText, Title: title, Description: description})
+}
+
+func checkpointName(item review.Checkpoint) string {
+	if name := strings.TrimSpace(item.Label); name != "" {
+		return name
+	}
+	return "Snapshot"
+}
+
+func checkpointWhen(item review.Checkpoint) string {
+	return time.UnixMilli(item.CreatedAt).Local().Format("2006-01-02 15:04")
+}
+
+func compareResult(comparison review.Comparison) string {
+	if comparison.Identical {
+		return "No differences"
+	}
+	return "Differences found"
+}
+
+func (s *checkpointState) item(id string) review.Checkpoint {
+	for _, item := range s.items {
+		if item.ID == id {
+			return item
+		}
+	}
+	return review.Checkpoint{ID: id}
 }
 
 func (p *panel) drawCheckpoints(c *ui.Context) {
@@ -66,12 +102,21 @@ func (p *panel) drawCheckpoints(c *ui.Context) {
 			p.drawCheckpointList(c, s)
 		}
 		if s.comparing {
-			drawDiffSides(c, s.diff, nil, diffSides{before: s.base.text, after: s.original})
+			if s.comparison.Identical {
+				portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconCheckCircle, Title: "No differences from the current text", Description: checkpointName(s.shown) + " · " + checkpointWhen(s.shown)})
+			} else {
+				drawDiffSides(c, s.comparison.Hunks, nil, diffSides{before: s.base.text, after: s.original})
+			}
 			valid := s.base.current(p.win)
 			if !valid {
 				portrait.Alert(c, portrait.Tones.Warning, "Document changed", "The document changed. Compare again before restoring.")
 			}
-			if portrait.ButtonWith(c, "Restore shown version", "Restore shown version", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true}).AlignSelf(ui.Start).Disabled(s.busy || !valid || active.ReadOnly || s.base.text == s.original).Bind(&s.restoreReturn).Clicked() {
+			restore := portrait.ButtonWith(c, "Restore shown version", "Restore shown version", portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: true}).AlignSelf(ui.Start).
+				Disabled(s.busy || !valid || active.ReadOnly || s.comparison.Identical).Bind(&s.restoreReturn)
+			if s.comparison.Identical && valid {
+				restore = portrait.Tooltip(c, restore, "This checkpoint matches the current text. Nothing to restore.")
+			}
+			if restore.Clicked() {
 				s.confirmOpen = true
 				if c.KeyboardInput() {
 					s.confirmKeys.Flip()
@@ -105,15 +150,12 @@ func (p *panel) drawCheckpointList(c *ui.Context, s *checkpointState) {
 		ui.Scroll(c).MaxHeight(portrait.Form.ListMax).Label("Saved checkpoints").Children(func() {
 			ui.Column(c).Gap(4).Padding(3).Children(func() {
 				for _, item := range s.items {
-					when := time.UnixMilli(item.CreatedAt).Local().Format("2006-01-02 15:04")
+					when := checkpointWhen(item)
 					backend := "Git ref"
 					if item.Backend == "local" {
 						backend = "Local snapshot"
 					}
-					name := strings.TrimSpace(item.Label)
-					if name == "" {
-						name = "Snapshot"
-					}
+					name := checkpointName(item)
 					selected := s.selected == item.ID
 					row := ui.ButtonBase(c.Key(item.ID)).Label(name+" · "+backend+" · "+when).FillWidth().Height(portrait.Sizes.Regular).Padding(0, 8).Gap(6).Radius(portrait.Radii.M).AlignItems(ui.Center).Selected(selected).Disabled(s.busy)
 					portrait.Tooltip(c, row, item.Source)
@@ -131,9 +173,13 @@ func (p *panel) drawCheckpointList(c *ui.Context, s *checkpointState) {
 			})
 		})
 	})
-	if portrait.SecondaryButton(c, "Compare", "Compare the selected checkpoint").AlignSelf(ui.Start).Disabled(s.busy || s.selected == "").Clicked() {
-		p.compareCheckpoint(s)
-	}
+	portrait.AsyncButton(c, "checkpoints-Compare", "Compare", "Compare the selected checkpoint", portrait.AsyncButtonSpec{
+		Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.busy || s.selected == ""},
+		PendingTitle: "Comparing…",
+		State:        &s.compareOp,
+		OnPress:      func() { p.compareCheckpoint(s) },
+	}).AlignSelf(ui.Start)
+	portrait.AsyncResult(c, "checkpoints-compare-result", &s.compareOp)
 }
 
 func (p *panel) loadCheckpoints(s *checkpointState) {
@@ -174,16 +220,14 @@ func (p *panel) compareCheckpoint(s *checkpointState) {
 	base, id := read(p.win), s.selected
 	p.checkpointTask(s, func() func() {
 		text, err := p.checkpoints.Read(p.ctx, s.id, s.path, id)
-		var diff []review.DiffHunk
-		if err == nil {
-			diff = review.ComputeDiff(base.text, text)
-		}
+		comparison := review.Compare(base.text, text)
 		return func() {
 			if err != nil {
-				s.errorText = err.Error()
+				s.compareOp.Finish("", err, p.clock())
 				return
 			}
-			s.comparing, s.base, s.original, s.diff = true, base, text, diff
+			s.comparing, s.base, s.original, s.shown, s.comparison = true, base, text, s.item(id), comparison
+			s.compareOp.Finish(compareResult(comparison), nil, p.clock())
 		}
 	})
 }
@@ -192,7 +236,7 @@ func (p *panel) checkpointTask(s *checkpointState, run func() func()) {
 	s.busy, s.errorText = true, ""
 	go func() {
 		result := run()
-		p.win.Native().Update(func() {
+		p.onMain(func() {
 			if p.ctx.Err() != nil || p.checkpointDocs[s.id] != s {
 				return
 			}
@@ -200,4 +244,19 @@ func (p *panel) checkpointTask(s *checkpointState, run func() func()) {
 			result()
 		})
 	}()
+}
+
+func (p *panel) onMain(change func()) {
+	if p.update != nil {
+		p.update(change)
+		return
+	}
+	p.win.Native().Update(change)
+}
+
+func (p *panel) clock() time.Time {
+	if p.now != nil {
+		return p.now()
+	}
+	return time.Now()
 }

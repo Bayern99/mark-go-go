@@ -11,7 +11,7 @@ import (
 type SceneState struct {
 	Proposals   review.ReviewUpdateEvent
 	Compared    review.ChangeProposal
-	Hunks       []review.DiffHunk
+	Comparison  *review.Comparison
 	Checkpoints []review.Checkpoint
 }
 
@@ -37,10 +37,10 @@ func NewScene(win *nativeui.Window, state SceneState) *Scene {
 	if doc := win.Active(); doc.ID != "" {
 		checkpoints := &checkpointState{id: doc.ID, path: doc.Path, loaded: true, items: state.Checkpoints}
 		if len(checkpoints.items) > 0 {
-			checkpoints.selected = checkpoints.items[0].ID
+			checkpoints.selected, checkpoints.shown = checkpoints.items[0].ID, checkpoints.items[0]
 		}
-		if len(state.Checkpoints) > 0 && len(state.Hunks) > 0 {
-			checkpoints.comparing, checkpoints.diff, checkpoints.base = true, state.Hunks, p.base
+		if len(state.Checkpoints) > 0 && state.Comparison != nil {
+			checkpoints.comparing, checkpoints.comparison, checkpoints.base = true, *state.Comparison, p.base
 			checkpoints.original = p.base.text
 		}
 		p.checkpointDocs[doc.ID] = checkpoints

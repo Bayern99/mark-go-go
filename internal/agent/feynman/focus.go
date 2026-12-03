@@ -137,6 +137,8 @@ func (h *ResearchManager) RefreshModels(ctx context.Context, root string) ([]Res
 
 	h.mu.Lock()
 	s.models = modelsResp.Models
+	s.modelsChecked = true
+	s.modelsErr = nil
 	if hasState {
 		s.state = state
 		if state.ThinkingLevel != "" {

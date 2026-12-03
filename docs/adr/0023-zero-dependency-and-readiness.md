@@ -48,3 +48,6 @@ Status: accepted
 - **`internal/genui/runner.go`**：`ModelProbeResult` 只在读到非空模型列表时给出 `ready`；列表未读到、读取失败、被取消或超时时，Pi 凭证检查得到的 `ready` 退回 `unverified`，已知的需登录等状态保持不变。
 - **`internal/nativegenui/settings_actions.go`**：生成操作在未设置、未安装、需登录、版本过旧或无法运行时换成 `Set up GenUI…`；`unverified` 与未检查不阻止生成。
 - **`internal/workspace/settings.go`**：在设置里为当前自动探测出的后端选择模型，也算用户明确选择了这个后端，之后的探测不再改写它。
+- **`internal/agent/feynman/session_readiness.go`**：研究会话握手调用 `get_available_models` 时不再丢弃错误；非空模型列表为 `ready`，成功但为空为 `needs-login`（`Run Setup in Terminal`），调用失败或缺少 `models` 字段保持 `unverified`。`SessionReadiness` 只报告本次会话已有的证据，未连接时不改写依赖状态；`RefreshModels` 成功后更新同一份证据。
+- **`internal/nativefeynman/readiness.go`**：面板把 `CheckReadiness` 的路径结果与会话模型证据合并成一份 readiness；命令消失时旧的 `ready` 作废。Setup 卡片按 `not-installed` 与 `needs-login` 分支，后者标题为 `No models available`，唯一主操作是 `Run Setup in Terminal`。`Check again` 只解析路径；插件已启用且有工作区时随后重连研究会话并重新加载设置，没有工作区或未启用时只更新 readiness。
+- **`internal/nativefeynman/extension.go`**：CLI 缺失时不再把工作区记作已连接，重新找到后下一次同步或 `Check again` 会发起连接；重试连接保留同一工作区的草稿与面板状态。窗口焦点只做轻探测，模型刷新沿用已连上的会话，不启动新进程。

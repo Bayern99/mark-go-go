@@ -842,6 +842,20 @@ func fixtureCommand(home string) func(root, work string) (*exec.Cmd, error) {
 	}
 }
 
+func fixtureCommandWithModels(home, models string) func(root, work string) (*exec.Cmd, error) {
+	command := fixtureCommand(home)
+	return func(root, work string) (*exec.Cmd, error) {
+		cmd, err := command(root, work)
+		if err != nil {
+			return nil, err
+		}
+		if models != "" {
+			cmd.Env = append(cmd.Env, "MGO_FIXTURE_FEYNMAN_MODELS="+models)
+		}
+		return cmd, nil
+	}
+}
+
 func containsArgPair(args []string, flag, val string) bool {
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] == flag && args[i+1] == val {
@@ -1162,7 +1176,16 @@ func runFeynmanRPCFixture() {
 			})
 
 		case "get_available_models":
-			respond(reqID, "get_available_models", map[string]any{"models": availableModels})
+			switch os.Getenv("MGO_FIXTURE_FEYNMAN_MODELS") {
+			case "empty":
+				respond(reqID, "get_available_models", map[string]any{"models": []ResearchModel{}})
+			case "error":
+				respondErr(reqID, "get_available_models", "No model providers are signed in")
+			case "missing":
+				respond(reqID, "get_available_models", map[string]any{})
+			default:
+				respond(reqID, "get_available_models", map[string]any{"models": availableModels})
+			}
 
 		case "get_available_thinking_levels":
 			respond(reqID, "get_available_thinking_levels", map[string]any{

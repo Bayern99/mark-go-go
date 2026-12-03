@@ -1,6 +1,7 @@
 package nativefeynman
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -240,5 +241,190 @@ func TestFeynmanSettingsActionsThatCannotRunExplainWhy(t *testing.T) {
 	app.Frame()
 	if !app.HasText("The Feynman CLI executable feynman was not found. · 12:07:00") {
 		t.Fatalf("Check again that still finds nothing did not report it as a failure: %v", app.Texts())
+	}
+}
+
+func needsLoginReadiness() readiness.Readiness {
+	return readiness.Readiness{
+		Dependency: "Feynman CLI",
+		State:      readiness.NeedsLogin,
+		Detail:     "Feynman is connected, but it reports no available models.",
+		CheckedAt:  time.Now(),
+		Action:     &readiness.Action{Label: "Run Setup in Terminal"},
+	}
+}
+
+func TestFeynmanNeedsLoginSetupCardOffersRunSetupInTerminal(t *testing.T) {
+	p := fixtureSettingsPanel()
+	p.readiness = needsLoginReadiness()
+	app := ui.NewTester(func(c *ui.Context) {
+		panel := p
+		panel.drawSettingsHead(c, nativeui.SettingsQuery{})
+	}, 1000, 900)
+	app.Frame()
+	if !app.HasText("No models available") || !app.HasText("reports no available models") {
+		t.Fatalf("needs-login Setup card is missing its explanation: %v", app.Texts())
+	}
+	if _, ok := app.AccessByRole(ui.RoleButton, "Launch the Feynman setup wizard in Terminal"); !ok {
+		t.Fatalf("needs-login Setup card has no Run Setup in Terminal action: %v", app.Texts())
+	}
+	setupCount := 0
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleGroup && info.Name == "Feynman models setup" {
+			setupCount++
+		}
+	}
+	if setupCount != 1 {
+		t.Fatalf("needs-login Setup card count = %d, want 1", setupCount)
+	}
+}
+
+func TestFeynmanNeedsLoginComposerKeepsTheDraftReadOnly(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.state.status = statusOffline
+	p.state.draft = "ping"
+	p.readiness = needsLoginReadiness()
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() { p.composer(c) })
+	}, 1000, 900)
+	app.Frame()
+	if !app.HasText("No models available") || !app.HasText("Draft kept · “ping”") {
+		t.Fatalf("needs-login composer card = %v", app.Texts())
+	}
+	if _, ok := app.AccessByRole(ui.RoleTextField, "Research prompt"); ok {
+		t.Fatal("needs-login state still shows the editable composer")
+	}
+	if _, ok := app.AccessByRole(ui.RoleButton, "Launch the Feynman setup wizard in Terminal"); !ok {
+		t.Fatalf("needs-login composer card has no Run Setup in Terminal action: %v", app.Texts())
+	}
+}
+
+func TestCheckAgainReconnectsAFailedWorkspace(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.state.status = statusOffline
+	p.connected = p.state.root
+	p.window.SetPreference("mgo.plugin.feynman", "on")
+	missing := readiness.Readiness{Dependency: "Feynman CLI", State: readiness.NotInstalled, Detail: "The Feynman CLI executable feynman was not found.", CheckedAt: time.Now()}
+	found := readiness.Readiness{Dependency: "Feynman CLI", State: readiness.Unverified, Detail: "The Feynman CLI executable was found; its runtime has not been checked.", CheckedAt: time.Now(), Action: &readiness.Action{Label: "Check again"}}
+	p.readiness = missing
+	p.readinessFn = func() readiness.Readiness { return found }
+	attempts := 0
+	p.connectFn = func(done func(error)) {
+		attempts++
+		if attempts == 1 {
+			p.state.status = statusOffline
+			done(errors.New("Feynman did not start."))
+			return
+		}
+		p.state.status = statusReady
+		done(nil)
+	}
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			p.drawSettingsHead(c, nativeui.SettingsQuery{})
+			p.chat(c)
+		})
+	}, 1000, 900)
+	app.Frame()
+	p.reconnect()
+	app.Frame()
+	if attempts != 1 || p.state.status != statusOffline {
+		t.Fatalf("first connection attempt = %d with status %q, want a failure", attempts, p.state.status)
+	}
+	if err := app.Click("Check Feynman CLI again"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if attempts != 2 {
+		t.Fatalf("Check again issued %d connection attempts, want 2", attempts)
+	}
+	if p.state.status != statusReady {
+		t.Fatalf("status after Check again reconnected = %q, want ready", p.state.status)
+	}
+	if _, ok := app.AccessByRole(ui.RoleTextField, "Research prompt"); !ok {
+		t.Fatal("research composer did not return after Check again reconnected")
+	}
+	send, ok := app.AccessByRole(ui.RoleButton, "Send research prompt")
+	if !ok || send.Disabled {
+		t.Fatalf("Send after Check again = %+v, present=%t", send, ok)
+	}
+}
+
+func TestCheckAgainWithoutEnabledWorkspaceOnlyResolvesThePath(t *testing.T) {
+	missing := readiness.Readiness{Dependency: "Feynman CLI", State: readiness.NotInstalled, Detail: "The Feynman CLI executable feynman was not found.", CheckedAt: time.Now()}
+	found := readiness.Readiness{Dependency: "Feynman CLI", State: readiness.Unverified, Detail: "The Feynman CLI executable was found; its runtime has not been checked.", CheckedAt: time.Now()}
+	for _, tc := range []struct {
+		name    string
+		root    string
+		enabled bool
+	}{
+		{name: "no workspace", enabled: true},
+		{name: "plugin disabled", root: "/workspace/notes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := fixtureReadyPanel()
+			p.state.root = tc.root
+			manager := feynman.NewResearchManager(nil)
+			defer manager.Close()
+			p.host = manager.Host()
+			if tc.enabled {
+				p.window.SetPreference("mgo.plugin.feynman", "on")
+			}
+			p.readiness = missing
+			p.settingsRoot = "/previous/settings"
+			checks := 0
+			p.readinessFn = func() readiness.Readiness {
+				checks++
+				return found
+			}
+			attempts := 0
+			p.connectFn = func(done func(error)) {
+				attempts++
+				done(nil)
+			}
+			app := ui.NewTester(func(c *ui.Context) {
+				p.drawSettingsHead(c, nativeui.SettingsQuery{})
+			}, 1000, 900)
+			app.Frame()
+			if err := app.Click("Check Feynman CLI again"); err != nil {
+				t.Fatal(err)
+			}
+			app.Frame()
+			if checks != 1 || attempts != 0 {
+				t.Fatalf("Check again checks=%d attempts=%d, want 1 check and no connection", checks, attempts)
+			}
+			if p.settingsRoot != "/previous/settings" || p.state.cliBusy || p.state.cliStatus != nil {
+				t.Fatalf("Check again loaded settings without an enabled workspace: root=%q busy=%t status=%+v", p.settingsRoot, p.state.cliBusy, p.state.cliStatus)
+			}
+		})
+	}
+}
+
+func TestWindowFocusChecksCLIWithoutStartingAProcess(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.state.root = t.TempDir()
+	p.window.SetPreference("mgo.plugin.feynman", "on")
+	checks := 0
+	p.readinessFn = func() readiness.Readiness {
+		checks++
+		return readiness.Readiness{Dependency: "Feynman CLI", State: readiness.Unverified, Detail: "The Feynman CLI executable was found; its runtime has not been checked.", CheckedAt: time.Now()}
+	}
+	attempts := 0
+	p.connectFn = func(done func(error)) {
+		attempts++
+		done(nil)
+	}
+	p.windowFocused()
+	if checks != 1 {
+		t.Fatalf("window focus ran %d readiness checks, want 1", checks)
+	}
+	if attempts != 0 {
+		t.Fatalf("window focus started %d connection attempts, want none", attempts)
+	}
+	if p.connected != "" {
+		t.Fatalf("window focus connected to %q", p.connected)
+	}
+	if p.state.cliBusy || p.state.cliStatus != nil || p.state.filesLoading {
+		t.Fatalf("window focus started another action: busy=%t status=%+v files=%t", p.state.cliBusy, p.state.cliStatus, p.state.filesLoading)
 	}
 }

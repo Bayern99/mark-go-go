@@ -27,8 +27,9 @@ type GenUIBackend struct {
 }
 
 type GenUISettings struct {
-	Backend  string                  `json:"backend"`
-	Backends map[string]GenUIBackend `json:"backends,omitempty"`
+	Backend         string                  `json:"backend,omitempty"`
+	Backends        map[string]GenUIBackend `json:"backends,omitempty"`
+	backendExplicit bool
 }
 
 type Settings struct {
@@ -67,15 +68,13 @@ func defaultBackendSettings(id string) GenUIBackend {
 	return GenUIBackend{
 		Command: b.Command,
 		Args:    slices.Clone(b.Args),
-		Model:   b.DefaultModel,
-		Models:  slices.Clone(b.DefaultModels),
 	}
 }
 
 func defaultSettings() Settings {
 	s := Settings{
 		SchemaVersion: settingsSchemaVersion,
-		GenUI:         GenUISettings{Backend: genui.BackendAntigravity, Backends: map[string]GenUIBackend{}},
+		GenUI:         GenUISettings{Backends: map[string]GenUIBackend{}},
 	}
 	for _, b := range genui.Backends {
 		s.GenUI.Backends[b.ID] = defaultBackendSettings(b.ID)
@@ -110,9 +109,6 @@ func (g GenUISettings) For(id string) GenUIBackend {
 
 func (g GenUISettings) Active() (string, GenUIBackend) {
 	id := genui.NormalizeBackendID(g.Backend)
-	if id == "" {
-		id = genui.BackendAntigravity
-	}
 	return id, g.For(id)
 }
 
@@ -154,7 +150,7 @@ func (st *settingsStore) firstBackend() string {
 			}
 		}
 	}
-	return genui.BackendAntigravity
+	return ""
 }
 
 func (st *settingsStore) getLocked() Settings {
@@ -185,6 +181,8 @@ func (st *settingsStore) getLocked() Settings {
 		_, models := fields["models"]
 		if command || model || models {
 			migrateV1(s.GenUI.Backends, fields)
+			s.GenUI.Backend = genui.BackendAntigravity
+			s.GenUI.backendExplicit = true
 		} else {
 			s.GenUI.Backend = st.firstBackend()
 		}
@@ -194,6 +192,7 @@ func (st *settingsStore) getLocked() Settings {
 	if json.Unmarshal(raw, &stored) == nil {
 		if id := genui.NormalizeBackendID(stored.Backend); id != "" {
 			s.GenUI.Backend = id
+			s.GenUI.backendExplicit = true
 		}
 		for id, backend := range stored.Backends {
 			id = genui.NormalizeBackendID(id)
@@ -205,6 +204,7 @@ func (st *settingsStore) getLocked() Settings {
 	}
 	if b, ok := genui.BackendByID(s.GenUI.Backend); !ok || !b.Ready {
 		s.GenUI.Backend = st.firstBackend()
+		s.GenUI.backendExplicit = false
 	} else {
 		s.GenUI.Backend = b.ID
 	}
@@ -288,6 +288,7 @@ func applyGenUIPatch(g *GenUISettings, p GenUIPatch) error {
 			return errors.New(b.Name + " is not available in this release.")
 		}
 		g.Backend = b.ID
+		g.backendExplicit = true
 	}
 	for id, patch := range p.Backends {
 		id = genui.NormalizeBackendID(id)
@@ -366,7 +367,11 @@ func (st *settingsStore) SetSelection(backendID, model, thoughtLevel string) err
 }
 
 func (st *settingsStore) writeLocked(s Settings) (func(Settings), error) {
-	data, err := json.MarshalIndent(s, "", "  ")
+	stored := s
+	if !stored.GenUI.backendExplicit {
+		stored.GenUI.Backend = ""
+	}
+	data, err := json.MarshalIndent(stored, "", "  ")
 	if err != nil {
 		return nil, err
 	}

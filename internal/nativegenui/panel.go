@@ -17,6 +17,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genuikit"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -62,6 +63,8 @@ type panel struct {
 	settingsMessage string
 
 	save             func(workspace.SettingsPatch) (workspace.Settings, error)
+	reloadSettings   func() workspace.Settings
+	checkReadiness   func(string) (readiness.Readiness, bool)
 	probe            func(string) (genui.ProbeResult, error)
 	refresh          func(string) (genui.ModelCatalog, error)
 	confirmSelection func(string, workspace.GenUIBackendPatch) (genui.ModelCatalog, workspace.Settings, error)
@@ -79,12 +82,18 @@ func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
 		p := &panel{win: win, host: host, views: make(map[string]*documentView), watch: host.WatchView, unwatch: host.UnwatchView}
 		p.settings, _ = host.GetSettings()
 		p.save = host.SetSettings
+		p.reloadSettings = func() workspace.Settings {
+			settings, _ := host.GetSettings()
+			return settings
+		}
+		p.checkReadiness = host.CheckGenUIReadiness
 		p.probe = host.ProbeGenUI
 		p.refresh = host.RefreshGenUIModels
 		p.confirmSelection = host.ConfirmGenUISelection
 		p.signIn = host.OpenGenUILogin
 		p.openSettings = win.OpenSettings
 		p.startGeneration = p.generate
+		p.refreshLightReadiness()
 		workspace.SettingsChanged.Listen(win.Native(), func(next workspace.Settings) {
 			p.settings = next
 		})
@@ -234,6 +243,14 @@ func (p *panel) drawComposePill(c *ui.Context, v *documentView, d workspace.Docu
 		}
 		generateShortcut = request.Shortcut(ui.Cmd, ui.KeyEnter) && !request.Composing()
 	})
+	activeID, _ := p.settings.GenUI.Active()
+	if !p.backendSetUp(activeID) {
+		setup := portrait.ButtonWith(c, "Set up GenUI…", "Set up GenUI…", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact})
+		if setup.Clicked() {
+			p.openGenUISettings(c.KeyboardInput())
+		}
+		return
+	}
 	canGenerate := d.Path != ""
 	generateLook := portrait.ActionPrimary
 	if v.noteTarget != "" {
@@ -460,6 +477,9 @@ func notePopoverRoom(pane ui.Rect, anchor ui.Element) (above bool, maxHeight flo
 
 func (p *panel) backendSummary() string {
 	id, backend := p.settings.GenUI.Active()
+	if !p.backendSetUp(id) {
+		return "Not set up · —"
+	}
 	name := id
 	if b, ok := genui.BackendByID(id); ok {
 		name = b.Name
@@ -673,7 +693,8 @@ func (p *panel) drawOptions(c *ui.Context, v *documentView, d workspace.Document
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		})
 		ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Margin(portrait.Form.PopoverGap, inset).Background(portrait.Colors.Line).AccessHidden(true)
-		canGenerate := !busy && d.Path != ""
+		activeID, _ := p.settings.GenUI.Active()
+		canGenerate := !busy && d.Path != "" && p.backendSetUp(activeID)
 		if ids := v.changedIDs(); len(ids) > 0 {
 			label := fmt.Sprintf("Regenerate changed (%d)", len(ids))
 			if optionMenuRow(c, label, label, portrait.IconSparkle, !canGenerate).Clicked() {
@@ -1071,6 +1092,7 @@ func (p *panel) generate(v *documentView, ids []string) {
 			}
 			if p.views[d.ID] == v {
 				v.finishedWithBackend(err, backend)
+				p.noteGenerationFailure(err, backend)
 			}
 			p.win.Notify(generationOutcomeToast(d.ID, err))
 		})

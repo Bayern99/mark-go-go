@@ -7,7 +7,7 @@ AI 相关的设置分在两处，作用不同：
 
 三个插件都在 **Settings / Plugins** 或命令栏里单独开关。GenUI 默认开启，Feynman 和 Git 默认关闭。关闭 GenUI 后，文档回到 Preview，已保存的视图不会删除。
 
-可选四种后端，没有默认指定的厂商。首次使用时按 `codex-acp`、`pi`、`agy` 的顺序探测已安装的命令。**Test & Refresh** 只读取命令版本和模型列表，不会发送文档内容。模型和思考等级直接在 **Settings / Plugins / GenUI** 中选择，命令和参数在 **Advanced** 中修改。
+可选四种后端，没有默认指定的厂商。首次使用以及窗口重新获得焦点时按 `codex-acp`、`pi`、`agy` 的顺序轻探测已安装的命令；Codex 必须同时找到 `codex-acp` 与 `codex`。这一步只解析路径，不启动进程；找不到时显示 **Not set up**，不选择后端或模型，用户明确选择后不再被自动探测替换。**Check again** 也只重新解析路径；**Test & Refresh** 只读取命令版本和模型列表，不会发送文档内容。模型和思考等级直接在 **Settings / Plugins / GenUI** 中选择，命令和参数在 **Advanced** 中修改。
 
 | 后端 | 安装 | 登录 | 说明 |
 |---|---|---|---|

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
@@ -30,7 +31,9 @@ func openGenUISettingsFixture(t *testing.T, width int, on bool) (*ui.Tester, *na
 	t.Helper()
 	shell := new(nativeui.Shell)
 	model := genuiSettingsModel(on)
-	page := SceneSettingsPage(workspace.DefaultSettings())
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendAntigravity
+	page := SceneSettingsPage(settings)
 	app := ui.NewTester(func(c *ui.Context) {
 		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{Settings: []nativeui.SettingsPage{page}})
 	}, width, 820)

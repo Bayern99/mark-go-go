@@ -3,8 +3,10 @@ package nativegenui
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 )
 
@@ -84,6 +86,7 @@ func (p *panel) selectBackend(id string) {
 	}
 	p.settingsMessage = ""
 	p.settings = next
+	p.refreshLightReadiness()
 }
 
 func (p *panel) saveBackend(id string, patch workspace.GenUIBackendPatch) {
@@ -124,17 +127,93 @@ func (p *panel) selectBackendOption(id string, choice workspace.GenUIBackendPatc
 	}()
 }
 
+func (p *panel) backendSetUp(id string) bool {
+	if id == "" {
+		return false
+	}
+	return id != genui.BackendCustom || strings.TrimSpace(p.settings.GenUI.For(id).Command) != ""
+}
+
+func readinessProbe(result readiness.Readiness) genui.ProbeResult {
+	probe := genui.ProbeResult{
+		Executable: result.Executable,
+		Version:    result.Version,
+		Detail:     result.Detail,
+		Status:     genui.AgentUnknown,
+	}
+	if result.Action != nil {
+		probe.Hint = result.Action.Label
+	}
+	switch result.State {
+	case readiness.Ready:
+		probe.Status = genui.AgentReady
+	case readiness.NeedsLogin:
+		probe.Status = genui.AgentLoginRequired
+	case readiness.Outdated:
+		probe.Status = genui.AgentOutdated
+	case readiness.NotInstalled:
+		probe.Status = genui.AgentMissing
+	case readiness.Broken:
+		probe.Status = genui.AgentFailed
+	}
+	return probe
+}
+
+func (p *panel) refreshLightReadiness() {
+	if p.checkReadiness == nil {
+		return
+	}
+	for _, backend := range genui.OrderedBackends() {
+		state := p.status(backend.ID)
+		previousExecutable := state.probe.Executable
+		result, configured := p.checkReadiness(backend.ID)
+		if !configured {
+			state.probe = genui.ProbeResult{}
+			state.tested = false
+			continue
+		}
+		probe := readinessProbe(result)
+		if probe.Status == genui.AgentMissing || probe.Executable != previousExecutable {
+			state.tested = false
+		}
+		if state.tested {
+			probe = genui.ModelProbeResult(backend.ID, probe, state.catalog, nil)
+		}
+		state.probe = probe
+	}
+}
+
+func (p *panel) reloadAndCheckReadiness() {
+	if p.reloadSettings != nil {
+		p.settings = p.reloadSettings()
+	}
+	p.refreshLightReadiness()
+}
+
 func (p *panel) probeOnFocus() {
+	p.reloadAndCheckReadiness()
 	id, _ := p.settings.GenUI.Active()
-	if state := p.status(id); !state.tested || state.busy {
+	if !p.backendSetUp(id) {
+		return
+	}
+	state := p.status(id)
+	if !state.tested || state.busy || state.probe.Status == genui.AgentMissing {
 		return
 	}
 	p.testConnection(id, false)
 }
 
+func (p *panel) noteGenerationFailure(err error, id string) {
+	if err == nil || id == "" {
+		return
+	}
+	state := p.status(id)
+	state.probe = genui.GenerationProbeResult(state.probe, err)
+}
+
 func (p *panel) testConnection(id string, refreshModels bool) {
 	state := p.status(id)
-	if state.busy {
+	if state.busy || !p.backendSetUp(id) {
 		return
 	}
 	state.busy = true
@@ -155,10 +234,15 @@ func (p *panel) testConnection(id string, refreshModels bool) {
 			state := p.status(id)
 			state.busy = false
 			state.tested = true
-			state.probe = result
+			if probeErr == nil {
+				state.probe = result
+			} else {
+				state.probe = genui.GenerationProbeResult(state.probe, probeErr)
+			}
 			if refreshModels && refresh != nil && refreshErr == nil && (catalog.Models != nil || catalog.CurrentModel != "") {
 				state.catalog = catalog
 			}
+			state.probe = genui.ModelProbeResult(id, state.probe, state.catalog, refreshErr)
 			p.settingsMessage = message(firstError(probeErr, refreshErr))
 		})
 	}()

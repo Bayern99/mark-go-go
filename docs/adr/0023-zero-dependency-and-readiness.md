@@ -38,3 +38,5 @@ Status: accepted
 - **`internal/nativefeynman/async.go`**：Feynman 的操作状态随 `paneState` 按工作区隔离；完成时间由可注入时钟产生，界面测试用可控 host 动作决定何时完成，不等待真实 CLI。重复完成同一文案仍写入新时间并触发 Jump 高亮。
 - **`internal/nativefeynman/async.go`**：第一批只接入 Reconnect、Files Refresh、Diagnostics Refresh、Run Doctor、Verify Preview 与 alphaXiv annotation List。其他 Feynman 操作以及 GenUI、Checkpoints 保持原路径；设置操作现有的 `cliBusy` 串行约束不变。
 - **`internal/nativefeynman/files.go`**：Files Refresh 与 alphaXiv List 的空集合分别显示 `No research files` / `No annotations` 结果行，并保留列表区域的明确空状态。Reconnect 的结果行独立于连接按钮的显隐，连接成功后仍可读到本次结果。
+- **`internal/workspace/genui.go`**：`CheckGenUIReadiness` 对没有活动后端或 Custom ACP 空命令返回插件级未设置，不调用 `acp.CheckReadiness`；其他后端共用路径解析轻检查，Codex 的双命令条件不变。
+- **`internal/genui/runner.go`**：模型列表结果与生成失败通过同一状态分类入口更新 GenUI 状态；Pi 空列表、ACP 空列表和认证错误按本 ADR 区分，取消、超时、无效输出与普通生成错误不覆盖已有就绪状态。

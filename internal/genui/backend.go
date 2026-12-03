@@ -13,17 +13,15 @@ const (
 )
 
 type Backend struct {
-	ID            string
-	Name          string
-	Command       string
-	Args          []string
-	LoginCommand  string
-	LoginArgs     []string
-	InstallHint   string
-	LoginHint     string
-	Ready         bool
-	DefaultModel  string
-	DefaultModels []string
+	ID           string
+	Name         string
+	Command      string
+	Args         []string
+	LoginCommand string
+	LoginArgs    []string
+	InstallHint  string
+	LoginHint    string
+	Ready        bool
 }
 
 var Backends = []Backend{
@@ -38,17 +36,15 @@ var Backends = []Backend{
 		Ready:        true,
 	},
 	{
-		ID:            BackendAntigravity,
-		Name:          "Antigravity",
-		Command:       "agy",
-		Args:          []string{"acp"},
-		LoginCommand:  "agy",
-		LoginArgs:     []string{"acp", "--login"},
-		InstallHint:   "Install the Antigravity CLI, which provides agy, or set the agent command to its full path.",
-		LoginHint:     "Run `agy acp --login` in Terminal, then choose Test & Refresh.",
-		Ready:         true,
-		DefaultModel:  "gemini-4-hydrogen",
-		DefaultModels: []string{"gemini-4-hydrogen", "gemini-4-argon", "claude-opus-5-5"},
+		ID:           BackendAntigravity,
+		Name:         "Antigravity",
+		Command:      "agy",
+		Args:         []string{"acp"},
+		LoginCommand: "agy",
+		LoginArgs:    []string{"acp", "--login"},
+		InstallHint:  "Install the Antigravity CLI, which provides agy, or set the agent command to its full path.",
+		LoginHint:    "Run `agy acp --login` in Terminal, then choose Test & Refresh.",
+		Ready:        true,
 	},
 	{
 		ID:          BackendCustom,
@@ -70,6 +66,19 @@ var Backends = []Backend{
 }
 
 var ProbeOrder = []string{BackendCodex, BackendPi, BackendAntigravity}
+
+func OrderedBackends() []Backend {
+	ordered := make([]Backend, 0, len(Backends))
+	for _, id := range ProbeOrder {
+		if backend, ok := BackendByID(id); ok && backend.Ready {
+			ordered = append(ordered, backend)
+		}
+	}
+	if backend, ok := BackendByID(BackendCustom); ok && backend.Ready {
+		ordered = append(ordered, backend)
+	}
+	return ordered
+}
 
 func BackendByID(id string) (Backend, bool) {
 	id = NormalizeBackendID(id)

@@ -68,7 +68,8 @@ func TestSettingsStoreDoesNotHoldLockDuringOnChange(t *testing.T) {
 			}
 		},
 	}
-	if _, err := st.apply(SettingsPatch{GenUI: &GenUIPatch{Backends: map[string]GenUIBackendPatch{
+	backend := genui.BackendAntigravity
+	if _, err := st.apply(SettingsPatch{GenUI: &GenUIPatch{Backend: &backend, Backends: map[string]GenUIBackendPatch{
 		genui.BackendAntigravity: {Model: &model},
 	}}}); err != nil {
 		t.Fatal(err)

@@ -19,7 +19,9 @@ const polishWidth = float32(polishSize)
 
 func polishPanel() (*panel, *documentView, workspace.DocumentInfo) {
 	v := &documentView{loaded: true}
-	p := &panel{win: &nativeui.Window{}, views: map[string]*documentView{"doc": v}, settings: workspace.DefaultSettings()}
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendAntigravity
+	p := &panel{win: &nativeui.Window{}, views: map[string]*documentView{"doc": v}, settings: settings}
 	return p, v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}
 }
 
@@ -82,7 +84,7 @@ func TestCommandDockAndOptionsStayInsideANarrowPane(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Frame()
-	if !app.HasText("Antigravity · gemini-4-hydrogen") {
+	if !app.HasText("Antigravity · Agent default") {
 		t.Fatalf("options omit the backend summary: %v", app.Texts())
 	}
 	assertPopoversInside(t, app, ui.Rect{X: paneX, Y: 0, W: paneWidth, H: paneHeight})

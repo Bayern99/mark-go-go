@@ -3,14 +3,18 @@ package nativegenui
 import (
 	"testing"
 
+	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestGenUISettingsSaveErrorSurvivesSettingsSearch(t *testing.T) {
 	const message = "The agent command must not be empty."
 	draw := func(query string) *ui.Tester {
-		p := &panel{settingsMessage: message}
+		settings := workspace.DefaultSettings()
+		settings.GenUI.Backend = genui.BackendAntigravity
+		p := &panel{settings: settings, settingsMessage: message}
 		page := p.settingsPage()
 		app := ui.NewTester(func(c *ui.Context) {
 			ui.Column(c).Fill().Padding(12).Children(func() {

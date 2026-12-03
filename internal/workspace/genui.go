@@ -12,6 +12,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/hostterm"
 	"github.com/Bayern99/mark-go-go/internal/pigenui"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 )
 
 const genuiProbeTimeout = 30 * time.Second
@@ -59,6 +60,22 @@ func (s *Service) genUIProbeConfig(backendID string) (acp.ProbeConfig, error) {
 		Command: command,
 		Args:    settings.Args,
 	}, nil
+}
+
+func (s *Service) CheckGenUIReadiness(backendID string) (readiness.Readiness, bool) {
+	b, ok := genui.BackendByID(backendID)
+	if !ok {
+		return readiness.Readiness{}, false
+	}
+	settings := s.genUISettings().GenUI.For(b.ID)
+	if strings.TrimSpace(settings.Command) == "" {
+		return readiness.Readiness{}, false
+	}
+	cfg, err := s.genUIProbeConfig(b.ID)
+	if err != nil {
+		return readiness.Readiness{}, false
+	}
+	return acp.CheckReadiness(cfg), true
 }
 
 func (s *Service) ProbeGenUI(backendID string) (genui.ProbeResult, error) {

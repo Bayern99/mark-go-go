@@ -20,10 +20,16 @@ type SceneSettingsState struct {
 	Message  string
 }
 
+func sceneBackendSettings() workspace.Settings {
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendAntigravity
+	return settings
+}
+
 func SceneSettings(state SceneSettingsState) nativeui.SettingsPage {
 	settings := state.Settings
 	if settings.GenUI.Backend == "" {
-		settings = workspace.DefaultSettings()
+		settings = sceneBackendSettings()
 	}
 	p := &panel{settings: settings, settingsMessage: state.Message}
 	id, _ := p.settings.GenUI.Active()
@@ -38,7 +44,7 @@ func SceneSettings(state SceneSettingsState) nativeui.SettingsPage {
 
 func SceneRequest(c *ui.Context, request string) {
 	v := &documentView{request: request, loaded: true}
-	p := &panel{settings: workspace.DefaultSettings()}
+	p := &panel{settings: sceneBackendSettings()}
 	d := workspace.DocumentInfo{Path: "Field Notes.md"}
 	p.drawReader(c, v, d, "", false)
 }
@@ -46,7 +52,7 @@ func SceneRequest(c *ui.Context, request string) {
 func SceneFailure(c *ui.Context, message, hint, detail string) {
 	v := &documentView{loaded: true}
 	v.run = generationRun{phase: runFailed, failure: &genui.GenerateFailure{Message: message, Hint: hint, Detail: detail}}
-	p := &panel{settings: workspace.DefaultSettings()}
+	p := &panel{settings: sceneBackendSettings()}
 	d := workspace.DocumentInfo{Path: "ch05-s05-jade-hybrid-ceramics.md"}
 	p.drawReader(c, v, d, "", false)
 }
@@ -76,7 +82,7 @@ func SceneReaderPanelNamed(data, raw, path string, failure *genui.GenerateFailur
 	}
 	v.reading.Load(surface)
 	v.index(raw)
-	p := &panel{settings: workspace.DefaultSettings()}
+	p := &panel{settings: sceneBackendSettings()}
 	d := workspace.DocumentInfo{Path: path, Name: filepath.Base(path)}
 	return func(c *ui.Context) { p.drawReader(c, v, d, raw, false) }, nil
 }

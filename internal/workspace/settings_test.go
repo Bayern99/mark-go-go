@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,17 +17,12 @@ import (
 func TestSettingsStore(t *testing.T) {
 	dir := t.TempDir()
 	st := &settingsStore{dir: dir}
-	wantDefaults := GenUIBackend{
-		Command: "agy",
-		Args:    []string{"acp"},
-		Model:   "gemini-4-hydrogen",
-		Models:  []string{"gemini-4-hydrogen", "gemini-4-argon", "claude-opus-5-5"},
+	if id, settings := st.get().GenUI.Active(); id != "" || !reflect.DeepEqual(settings, GenUIBackend{}) {
+		t.Errorf("defaults = %q %+v, want no backend or model", id, settings)
 	}
-	if id, settings := st.get().GenUI.Active(); id != genui.BackendAntigravity || !reflect.DeepEqual(settings, wantDefaults) {
-		t.Errorf("defaults = %q %+v, want antigravity %+v", id, settings, wantDefaults)
-	}
-	backend := GenUIBackend{Model: "m-1", Command: "/usr/bin/agy", Args: []string{"acp"}, Models: wantDefaults.Models}
-	if _, err := st.apply(SettingsPatch{GenUI: &GenUIPatch{Backends: map[string]GenUIBackendPatch{
+	backend := GenUIBackend{Model: "m-1", Command: "/usr/bin/agy", Args: []string{"acp"}}
+	selected := genui.BackendAntigravity
+	if _, err := st.apply(SettingsPatch{GenUI: &GenUIPatch{Backend: &selected, Backends: map[string]GenUIBackendPatch{
 		genui.BackendAntigravity: {Model: &backend.Model, Command: &backend.Command},
 	}}}); err != nil {
 		t.Fatalf("apply: %v", err)
@@ -81,7 +77,8 @@ func TestSettingsPatchKeepsUntouchedFields(t *testing.T) {
 	st := &settingsStore{dir: dir, onChange: func(s Settings) { announced = append(announced, s) }}
 
 	model := "claude-opus-5-5"
-	if _, err := st.apply(SettingsPatch{GenUI: &GenUIPatch{Backends: map[string]GenUIBackendPatch{
+	selected := genui.BackendAntigravity
+	if _, err := st.apply(SettingsPatch{GenUI: &GenUIPatch{Backend: &selected, Backends: map[string]GenUIBackendPatch{
 		genui.BackendAntigravity: {Model: &model},
 	}}}); err != nil {
 		t.Fatalf("apply model: %v", err)
@@ -93,7 +90,7 @@ func TestSettingsPatchKeepsUntouchedFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apply command: %v", err)
 	}
-	want := GenUIBackend{Command: command, Args: []string{"acp"}, Model: model, Models: defaultBackendSettings(genui.BackendAntigravity).Models}
+	want := GenUIBackend{Command: command, Args: []string{"acp"}, Model: model}
 	if id, settings := committed.GenUI.Active(); id != genui.BackendAntigravity || !reflect.DeepEqual(settings, want) {
 		t.Errorf("committed = %+v, want %+v", settings, want)
 	}
@@ -238,8 +235,8 @@ func TestFirstRunPicksTheFirstInstalledBackendWithARunner(t *testing.T) {
 		want   string
 	}{
 		{name: "codex", detect: func() string { return genui.BackendCodex }, want: genui.BackendCodex},
-		{name: "nothing installed", detect: func() string { return "" }, want: genui.BackendAntigravity},
-		{name: "no probe", detect: nil, want: genui.BackendAntigravity},
+		{name: "nothing installed", detect: func() string { return "" }},
+		{name: "no probe", detect: nil},
 		{name: "pi", detect: func() string { return genui.BackendPi }, want: genui.BackendPi},
 		{name: "legacy alias", detect: func() string { return "agy" }, want: genui.BackendAntigravity},
 	} {
@@ -274,7 +271,7 @@ func TestSettingsV2KeepsBackendsApart(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(stored), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got := (&settingsStore{dir: dir}).get()
+	got := (&settingsStore{dir: dir, detect: func() string { return genui.BackendPi }}).get()
 	if got.GenUI.Backend != genui.BackendCodex {
 		t.Fatalf("backend = %q, want codex", got.GenUI.Backend)
 	}
@@ -358,8 +355,8 @@ func TestNewServiceDoesNotAutoSelectCodexWithoutCodexCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.GenUI.Backend != genui.BackendAntigravity {
-		t.Fatalf("first backend with only codex-acp = %q, want the existing Antigravity fallback", settings.GenUI.Backend)
+	if settings.GenUI.Backend != "" {
+		t.Fatalf("first backend with only codex-acp = %q, want not set up", settings.GenUI.Backend)
 	}
 
 	customCodex := filepath.Join(t.TempDir(), "custom-codex")
@@ -372,6 +369,57 @@ func TestNewServiceDoesNotAutoSelectCodexWithoutCodexCLI(t *testing.T) {
 	settings, err = svc.GetSettings()
 	if err != nil || settings.GenUI.Backend != genui.BackendCodex {
 		t.Fatalf("first backend with CODEX_PATH = %q, %v, want Codex", settings.GenUI.Backend, err)
+	}
+}
+
+func TestSettingsStoreRefreshesOnlyAnAutomaticBackend(t *testing.T) {
+	dir := t.TempDir()
+	detected := ""
+	st := &settingsStore{dir: dir, detect: func() string { return detected }}
+	if id, backend := st.get().GenUI.Active(); id != "" || backend.Model != "" || backend.Models != nil {
+		t.Fatalf("first run = %q %+v, want no backend or model", id, backend)
+	}
+
+	detected = genui.BackendCodex
+	if id, _ := st.get().GenUI.Active(); id != genui.BackendCodex {
+		t.Fatalf("later detection = %q, want Codex", id)
+	}
+	if _, err := st.apply(SettingsPatch{ExternalIPC: new(true)}); err != nil {
+		t.Fatalf("saving an unrelated preference: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, settingsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored struct {
+		GenUI struct {
+			Backend  *string                               `json:"backend"`
+			Backends map[string]map[string]json.RawMessage `json:"backends"`
+		} `json:"genui"`
+	}
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.GenUI.Backend != nil {
+		t.Fatalf("automatic backend was persisted as %q", *stored.GenUI.Backend)
+	}
+	for id, backend := range stored.GenUI.Backends {
+		if _, ok := backend["model"]; ok {
+			t.Fatalf("%s wrote a model before one was read", id)
+		}
+	}
+	detected = ""
+	if id, _ := (&settingsStore{dir: dir, detect: func() string { return detected }}).get().GenUI.Active(); id != "" {
+		t.Fatalf("automatic backend survived as a user choice: %q", id)
+	}
+
+	detected = genui.BackendCodex
+	selected := genui.BackendPi
+	if _, err := st.apply(SettingsPatch{GenUI: &GenUIPatch{Backend: &selected}}); err != nil {
+		t.Fatalf("selecting Pi: %v", err)
+	}
+	if id, _ := st.get().GenUI.Active(); id != genui.BackendPi {
+		t.Fatalf("detection replaced the user's backend with %q", id)
 	}
 }
 

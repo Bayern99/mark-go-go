@@ -3,6 +3,7 @@ package nativefeynman
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
@@ -108,6 +109,15 @@ type panel struct {
 	activeDocument       func() workspace.DocumentInfo
 	loadResearchDocument func(string) (workspace.Snapshot, error)
 	submitPrompt         func(root, prompt, documentID, base string, sources []string) (string, error)
+	now                  func() time.Time
+	connectFn            func(func(error))
+	refreshFn            func(func([]review.ResearchArtifact, error))
+	filesDone            func([]review.ResearchArtifact, error)
+	settingsRefreshFn    func(func(error))
+	doctorFn             func() (feynman.CLIDoctorResult, error)
+	previewFn            func() (feynman.CLICommandResult, error)
+	alphaAnnotateFn      func(string, string, string) (feynman.CLIAlphaAnnotateResult, error)
+	updateFn             func(string, func())
 }
 
 func (p *panel) collapsibleState(key string) *bool {
@@ -125,10 +135,15 @@ func (p *panel) syncConnection() {
 }
 
 func (p *panel) reconnect() {
-	p.connectRoot(true)
+	done := func(err error) { p.finishAsync(asyncReconnect, "Connected", err) }
+	if p.connectFn != nil {
+		p.connectFn(done)
+		return
+	}
+	p.connectRoot(true, done)
 }
 
-func (p *panel) connectRoot(force bool) {
+func (p *panel) connectRoot(force bool, done ...func(error)) {
 	if p.closed || p.host == nil || p.window.Native() == nil {
 		return
 	}
@@ -162,6 +177,9 @@ func (p *panel) connectRoot(force bool) {
 			p.update(root, func() {
 				p.state.status = statusOffline
 				p.state.error = err.Error()
+				if len(done) > 0 && done[0] != nil {
+					done[0](err)
+				}
 			})
 			return
 		}
@@ -192,6 +210,9 @@ func (p *panel) connectRoot(force bool) {
 			}
 			if commandsErr == nil {
 				p.state.commands = commands
+			}
+			if len(done) > 0 && done[0] != nil {
+				done[0](nil)
 			}
 		})
 	}()
@@ -235,6 +256,7 @@ func (p *panel) resetSessionViews() {
 
 func (p *panel) switchRoot(root string) {
 	p.settingsRoot = ""
+	p.filesDone = nil
 	p.confirmationOpen = false
 	p.confirmationSpec = portrait.ConfirmSpec{}
 	p.state = newPaneState(root)
@@ -242,6 +264,10 @@ func (p *panel) switchRoot(root string) {
 }
 
 func (p *panel) update(root string, change func()) {
+	if p.updateFn != nil {
+		p.updateFn(root, change)
+		return
+	}
 	win := p.window.Native()
 	if win == nil {
 		return
@@ -298,7 +324,28 @@ func (p *panel) focusRequested(event feynman.ResearchFocusEvent) {
 	}
 }
 
-func (p *panel) refreshFiles(root string) {
+func (p *panel) refreshFilesFeedback() {
+	done := func(files []review.ResearchArtifact, err error) {
+		if err != nil {
+			p.state.filesError = err.Error()
+		} else {
+			p.state.artifacts = files
+			p.state.filesError = ""
+		}
+		p.finishAsync(asyncFilesRefresh, researchFilesResult(len(files)), err)
+	}
+	if p.refreshFn != nil {
+		p.refreshFn(done)
+		return
+	}
+	p.refreshFiles(p.state.root, done)
+}
+
+func (p *panel) refreshFiles(root string, done ...func([]review.ResearchArtifact, error)) {
+	if len(done) > 0 && done[0] != nil {
+		p.filesDone = done[0]
+	}
+	complete := p.filesDone
 	p.state.filesRequest++
 	request := p.state.filesRequest
 	p.state.filesLoading = true
@@ -312,9 +359,13 @@ func (p *panel) refreshFiles(root string) {
 			p.state.filesLoading = false
 			if err != nil {
 				p.state.filesError = err.Error()
-				return
+			} else if complete == nil {
+				p.state.artifacts = files
 			}
-			p.state.artifacts = files
+			if complete != nil {
+				p.filesDone = nil
+				complete(files, err)
+			}
 		})
 	}()
 }

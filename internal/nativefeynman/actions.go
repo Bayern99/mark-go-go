@@ -199,23 +199,39 @@ func (p *panel) attachSources() {
 	})
 }
 
-func (p *panel) runUpdate(run func() (func(), error)) {
+func (p *panel) runUpdateFeedback(id string, run func() (string, func(), error)) {
+	if p.state.cliBusy {
+		return
+	}
+	message := ""
+	p.runUpdate(func() (func(), error) {
+		var apply func()
+		var err error
+		message, apply, err = run()
+		return apply, err
+	}, func(err error) { p.finishAsync(id, message, err) })
+}
+
+func (p *panel) runUpdate(run func() (func(), error), done ...func(error)) {
 	if p.state.cliBusy {
 		return
 	}
 	root := p.state.root
 	p.state.cliBusy = true
-	p.window.Native().Invalidate()
+	if win := p.window.Native(); win != nil {
+		win.Invalidate()
+	}
 	go func() {
 		apply, err := run()
 		p.update(root, func() {
 			p.state.cliBusy = false
 			if err != nil {
 				p.state.error = err.Error()
-				return
-			}
-			if apply != nil {
+			} else if apply != nil {
 				apply()
+			}
+			if len(done) > 0 && done[0] != nil {
+				done[0](err)
 			}
 		})
 	}()

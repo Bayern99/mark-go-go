@@ -44,6 +44,14 @@ Mark Go Go 的原生桌面界面由 MyGo Native UI 绘制，[internal/portrait](
 - **共用控件**：主次按钮、图标按钮、分段控件、TextField、SearchField、TextArea、Select、Stepper、Slider、Radio、DateField、Menu、ContextMenu、Popover、DialogShell、SettingsCardGroup/Row、Disclosure、OutputBlock、Chip、ListRow、Tooltip、Alert、Badge、Toast、Decision、Prompt、Confirm、Card、Frame、Skeleton、TileGlyph 与 Phosphor 图标。图标尺寸只取 XS 12、S 14、M 16、L 20；除 GenUI 文档内容阅读器外，原生表面不直接调用框架的 Button/TextInput/TextArea/Select/Popover/Collapsible。 [控件](internal/portrait/controls.go) · [表单](internal/portrait/fields.go) · [设置行](internal/portrait/settings_controls.go)
 - **图标规则**：30 个物件图标使用 Phosphor Duotone 官方 256 viewBox 几何，线条层用调用方颜色，装饰填充层也用调用方颜色，浅色 alpha 0.16、深色 0.22，不读取 Accent；其余图标保持 Regular 字形。Duotone 线条层与官方 Regular SVG 经同一渲染器比较，像素剪影 IoU 至少 0.90。Settings 顶层分类导航单独使用 TileGlyph：20pt 方砖、圆角 6、居中 14pt Bold 字形。未选中砖面是 Paper 与 Ink 混合的中性面，字形用 Ink2；只有选中砖面使用 Accent 竖向两段 Oklab 渐变，字形用 OnAccent，并对两段中对比度较低的一段验算至少 3:1。砖缘只有 0.5pt 内嵌发丝线与 1pt 内顶高光，没有外投影。图标几何不加描边、外发光、闪光、瞳孔、放射线或动作线，也不使用固定材质色和卡通造型。禁用时 Duotone 只去掉装饰填充层，方砖只将砖面去饱和，都不额外降低透明度；高对比优先于方砖，在 20pt 槽内居中绘制 16pt Regular 调用方颜色字形。 [图标](internal/portrait/icons_vector.go) · [方砖](internal/portrait/icons_tile.go) · [图标用例](internal/portrait/icons_vector_acceptance_test.go)
 
+## 异步操作反馈
+
+可点的异步操作在按下的同一帧给出反馈，不让用户猜测点击是否生效。Portrait 的 AsyncButton 复用 ButtonSpec 的 loading 外观，可见标题改为进行时，按钮同时禁止重复提交；逻辑 key 与无障碍名称保持不变，进行中原有键盘焦点不丢失。进行中与其他禁用按钮一样使用中性面与次级墨色，不保留可点击的悬停或按下反馈。
+
+操作结束后，在按钮旁或所属区块顶部用 AsyncResult 显示一行 `结果 · HH:MM:SS`。结果行使用 Meta 字号与 Ink2，失败改用 Danger 语义色；时间取本次完成时间，而不是开始时间。即使结果文字与上一次完全相同，也必须刷新时间，并按 `Highlights.Jump` 短暂高亮本次结果。进行中清除上一轮的旧结果，完成后再写入新结果。
+
+空结果也是结果。刷新文件、列出批注或搜索返回空集合时，结果行明确写出空结果，所属列表同时显示空状态文案，不能保持点击前的内容不变。长任务的已用时间与取消不属于这一组件的当前契约。
+
 ## 玻璃材质
 
 玻璃只留给盖在内容上面的东西：抽屉、弹层和命令栏。它使用与 vendored 框架同一上游提交的官方 [glass 插件](third_party/mygo/plugins/glass/)，以非 Native 的 `glass.Glass{Style: glass.Regular}` 光学着色器模糊并折射背后已绘制的内容，再叠染色和内外发丝线，不使用径向高光。浅色 GlassOverlay 使用 `white(0.85)`，深色使用 `Colors.Paper.Alpha(0.30)`；两者都有独立的精细外投影。停靠的侧栏不用玻璃，它就是布景；停靠的研究面板是纸。Reduce Transparency 或 High Contrast 任一偏好独立开启时，PaperCapsule、Glass 与 GlassOverlay 都改用不透明 Paper。`saturate()` 和 `brightness()` 暂无对应能力，见 issue #91。 [玻璃用例](internal/nativeui/glass_test.go)

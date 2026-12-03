@@ -14,13 +14,17 @@ func (p *panel) files(c *ui.Context) {
 	ui.Row(c.Key("research-files-heading")).Gap(portrait.Form.Gap).Margin(0, 0, portrait.Form.Gap, 0).AlignItems(ui.Center).Children(func() {
 		sectionTitle(c, "Research files")
 		ui.Row(c).Grow(1)
-		if portrait.PrimaryButton(c, "Refresh", "Refresh research artifacts").Disabled(s.filesLoading || s.status == statusWorking).Clicked() {
-			p.refreshFiles(s.root)
-		}
+		portrait.AsyncButton(c, "research-files-Refresh", "Refresh", "Refresh research artifacts", portrait.AsyncButtonSpec{
+			Button:       portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: s.filesLoading || s.status == statusWorking},
+			PendingTitle: "Refreshing…",
+			State:        p.asyncOperation(asyncFilesRefresh),
+			OnPress:      p.refreshFilesFeedback,
+		})
 		if panelButton(c, "Open folder", "Reveal the research output folder").Clicked() {
 			p.run(func() error { return p.host.RevealOutputs(p.window.Context(), s.root) })
 		}
 	})
+	portrait.AsyncResult(c, "research-files-refresh-result", p.asyncOperation(asyncFilesRefresh))
 	if s.filesError != "" {
 		portrait.Alert(c, portrait.Tones.Danger, "Research files", s.filesError)
 	}

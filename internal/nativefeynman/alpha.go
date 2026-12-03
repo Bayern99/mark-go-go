@@ -97,13 +97,24 @@ func (p *panel) alphaXiv(c *ui.Context) {
 			input(c, "alpha-note", "Paper note", &p.alphaNoteInput, "Private paper annotation")
 			ui.Row(c).Wrap().Gap(portrait.Form.Gap).Children(func() {
 				for _, action := range []string{"list", "get", "set", "clear"} {
-					if panelButton(c, titleWord(action), "alphaXiv annotation "+action).Disabled(s.cliBusy || (action != "list" && p.alphaPaperID == "")).Clicked() {
+					if action == "list" {
+						portrait.AsyncButton(c, "research-control-alphaXiv-list", "List", "alphaXiv annotation list", portrait.AsyncButtonSpec{
+							Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy},
+							PendingTitle: "Listing…",
+							State:        p.asyncOperation(asyncAlphaXivList),
+							OnPress:      func() { p.alphaAnnotate("list") },
+						})
+					} else if panelButton(c, titleWord(action), "alphaXiv annotation "+action).Disabled(s.cliBusy || p.alphaPaperID == "").Clicked() {
 						p.alphaAnnotate(action)
 					}
 				}
 			})
+			portrait.AsyncResult(c, "research-alphaxiv-list-result", p.asyncOperation(asyncAlphaXivList))
 			if p.alphaAnnotation != nil {
 				if p.alphaAnnotation.Parsed {
+					if len(p.alphaAnnotation.Annotations) == 0 && p.alphaAnnotation.Note == "" {
+						mutedText(c, "No annotations yet.")
+					}
 					for _, annotation := range p.alphaAnnotation.Annotations {
 						text(c, portrait.Type.Meta, annotation.PaperID+" · "+annotation.Note).TextColor(portrait.Colors.Ink).FillWidth().Wrap()
 					}
@@ -275,9 +286,15 @@ func (p *panel) alphaAnnotate(action string) {
 	if action == "set" {
 		note = strings.TrimSpace(p.alphaNoteInput)
 	}
-	p.runUpdate(func() (func(), error) {
-		result, err := p.host.CLIAlphaAnnotate(p.window.Context(), root, action, id, note)
-		return func() {
+	run := func() (string, func(), error) {
+		var result feynman.CLIAlphaAnnotateResult
+		var err error
+		if p.alphaAnnotateFn != nil {
+			result, err = p.alphaAnnotateFn(action, id, note)
+		} else {
+			result, err = p.host.CLIAlphaAnnotate(p.window.Context(), root, action, id, note)
+		}
+		apply := func() {
 			p.alphaAnnotation = &result
 			if action == "get" && result.Note != "" {
 				p.alphaNoteInput = result.Note
@@ -285,6 +302,15 @@ func (p *panel) alphaAnnotate(action string) {
 			if action == "clear" {
 				p.alphaNoteInput = ""
 			}
-		}, err
+		}
+		return alphaAnnotationsResult(len(result.Annotations)), apply, err
+	}
+	if action == "list" {
+		p.runUpdateFeedback(asyncAlphaXivList, run)
+		return
+	}
+	p.runUpdate(func() (func(), error) {
+		_, apply, err := run()
+		return apply, err
 	})
 }

@@ -1,6 +1,7 @@
 package nativefeynman
 
 import (
+	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/egoist/mygo/ui"
 )
@@ -9,26 +10,31 @@ func (p *panel) statusSettings(c *ui.Context) {
 	s := p.state
 	settingsSection(c, "Feynman CLI", "Status & diagnostics", "Feynman CLI status, doctor and setup output.", func() {
 		ui.Row(c).Wrap().Gap(4).Children(func() {
-			if portrait.ButtonWith(c, "Run Doctor", "Run feynman doctor", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: s.cliBusy}).Clicked() {
-				p.runSettingsUpdate(func() (func(), error) {
-					result, err := p.host.CLIDoctor(p.window.Context(), s.root)
-					return func() { s.doctorResult = &result }, err
-				})
-			}
-			if portrait.ButtonWith(c.Key("research-control-Verify Preview"), "Verify Preview", "Run feynman setup preview", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
-				p.runSettingsUpdate(func() (func(), error) {
-					result, err := p.host.CLISetupPreview(p.window.Context(), s.root)
-					return func() { s.setupPreview = &result }, err
-				})
-			}
+			portrait.AsyncButton(c, "research-control-Run Doctor", "Run Doctor", "Run feynman doctor", portrait.AsyncButtonSpec{
+				Button:       portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: s.cliBusy},
+				PendingTitle: "Running Doctor…",
+				State:        p.asyncOperation(asyncRunDoctor),
+				OnPress:      p.runDoctor,
+			})
+			portrait.AsyncButton(c, "research-control-Verify Preview", "Verify Preview", "Run feynman setup preview", portrait.AsyncButtonSpec{
+				Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy},
+				PendingTitle: "Verifying Preview…",
+				State:        p.asyncOperation(asyncVerifyPreview),
+				OnPress:      p.verifyPreview,
+			}).MinWidth(0)
 			if portrait.ButtonWith(c.Key("research-control-Run Setup in Terminal"), "Run Setup in Terminal", "Launch the Feynman setup wizard in Terminal", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
 				p.launchWizard("setup", "")
 			}
-			if portrait.ButtonWith(c.Key("research-control-Refresh"), "Refresh", "Refresh Feynman CLI settings", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
-				p.settingsRoot = ""
-				p.loadSettings(s.root)
-			}
+			portrait.AsyncButton(c, "research-control-Refresh", "Refresh", "Refresh Feynman CLI settings", portrait.AsyncButtonSpec{
+				Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy},
+				PendingTitle: "Refreshing…",
+				State:        p.asyncOperation(asyncDiagnosticsRefresh),
+				OnPress:      p.refreshDiagnostics,
+			}).MinWidth(0)
 		})
+		portrait.AsyncResult(c, "research-diagnostics-refresh-result", p.asyncOperation(asyncDiagnosticsRefresh))
+		portrait.AsyncResult(c, "research-run-doctor-result", p.asyncOperation(asyncRunDoctor))
+		portrait.AsyncResult(c, "research-verify-preview-result", p.asyncOperation(asyncVerifyPreview))
 		if s.cliStatus == nil {
 			portrait.SettingsStatus(c, "Feynman CLI status has not loaded.", portrait.Tones.Neutral)
 		} else if s.cliStatus.Parsed {
@@ -62,5 +68,49 @@ func (p *panel) statusSettings(c *ui.Context) {
 		if s.setupPreview != nil {
 			resultText(c, s.setupPreview.Command, s.setupPreview.RawOutput, s.setupPreview.Error)
 		}
+	})
+}
+
+func (p *panel) refreshDiagnostics() {
+	if p.state.cliBusy {
+		return
+	}
+	done := func(err error) { p.finishAsync(asyncDiagnosticsRefresh, "Settings refreshed", err) }
+	if p.settingsRefreshFn != nil {
+		p.settingsRefreshFn(done)
+		return
+	}
+	p.settingsRoot = ""
+	p.loadSettings(p.state.root, done)
+}
+
+func (p *panel) runDoctor() {
+	p.runSettingsFeedback(asyncRunDoctor, func() (string, func(), error) {
+		var result feynman.CLIDoctorResult
+		var err error
+		if p.doctorFn != nil {
+			result, err = p.doctorFn()
+		} else {
+			result, err = p.host.CLIDoctor(p.window.Context(), p.state.root)
+		}
+		message := "Needs attention"
+		if result.Healthy {
+			message = "Healthy"
+		}
+		return message, func() { p.state.doctorResult = &result }, err
+	})
+}
+
+func (p *panel) verifyPreview() {
+	p.runSettingsFeedback(asyncVerifyPreview, func() (string, func(), error) {
+		var result feynman.CLICommandResult
+		var err error
+		if p.previewFn != nil {
+			result, err = p.previewFn()
+		} else {
+			result, err = p.host.CLISetupPreview(p.window.Context(), p.state.root)
+		}
+		message := firstNonEmpty(result.Summary, "Preview verified")
+		return message, func() { p.state.setupPreview = &result }, err
 	})
 }

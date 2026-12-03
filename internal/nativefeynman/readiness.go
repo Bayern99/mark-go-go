@@ -18,6 +18,13 @@ func (p *panel) refreshReadiness() readiness.Readiness {
 		check = feynman.CheckReadiness
 	}
 	p.readiness = check()
+	if p.readiness.State != readiness.NotInstalled {
+		if connection := p.connectionReadiness(); connection.State != "" {
+			p.readiness.State = connection.State
+			p.readiness.Detail = connection.Detail
+			p.readiness.Action = connection.Action
+		}
+	}
 	if p.readiness.State == readiness.NotInstalled && p.state != nil {
 		p.state.status = statusOffline
 	}
@@ -27,32 +34,68 @@ func (p *panel) refreshReadiness() readiness.Readiness {
 	return p.readiness
 }
 
+func (p *panel) connectionReadiness() readiness.Readiness {
+	if p.sessionReadinessFn != nil {
+		return p.sessionReadinessFn()
+	}
+	if p.host == nil || p.state == nil || p.state.root == "" {
+		return readiness.Readiness{}
+	}
+	return p.host.SessionReadiness(p.state.root)
+}
+
+func (p *panel) windowFocused() {
+	p.refreshReadiness()
+}
+
 func (p *panel) checkReadinessAgain() {
 	result := p.refreshReadiness()
-	var err error
 	if result.State == readiness.NotInstalled {
-		err = errors.New(result.Detail)
+		p.finishAsync(asyncCheckReadiness, "", errors.New(result.Detail))
+		return
 	}
-	p.finishAsync(asyncCheckReadiness, "Feynman CLI found", err)
+	p.finishAsync(asyncCheckReadiness, "Feynman CLI found", nil)
+	if p.state == nil || p.state.root == "" || p.window == nil || !p.window.PluginEnabled("feynman") {
+		return
+	}
+	if p.host != nil && !p.state.cliBusy {
+		p.settingsRoot = p.state.root
+		p.loadSettings(p.state.root)
+	}
+	p.reconnect()
 }
 
 func (p *panel) setupCard(c *ui.Context, compact bool) {
-	if p.readiness.State != readiness.NotInstalled {
+	state := p.readiness.State
+	if state != readiness.NotInstalled && state != readiness.NeedsLogin {
 		return
 	}
 	key := "feynman-cli-setup"
+	label := "Feynman CLI setup"
+	title := "Feynman CLI is not installed"
+	if state == readiness.NeedsLogin {
+		key = "feynman-models-setup"
+		label = "Feynman models setup"
+		title = "No models available"
+	}
 	if compact {
 		key += "-compact"
 	}
-	card := portrait.RaisedCard(c.Key(key)).Role(ui.RoleGroup).Label("Feynman CLI setup").FillWidth().Gap(portrait.Form.Gap).Padding(portrait.Form.PadX).Radius(portrait.Radii.L)
+	card := portrait.RaisedCard(c.Key(key)).Role(ui.RoleGroup).Label(label).FillWidth().Gap(portrait.Form.Gap).Padding(portrait.Form.PadX).Radius(portrait.Radii.L)
 	card.Children(func() {
-		text(c, portrait.Type.UI, "Feynman CLI is not installed").FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
+		text(c, portrait.Type.UI, title).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
 		if !compact {
 			text(c, portrait.Type.Meta, p.readiness.Detail).TextColor(portrait.Colors.Ink2).Wrap()
 			if len(p.readiness.SearchedDirs) > 0 {
 				text(c, portrait.Type.Meta, "Searched: "+strings.Join(p.readiness.SearchedDirs, ", ")).TextColor(portrait.Colors.Ink2).Wrap()
 			}
 			ui.Row(c).Wrap().Gap(portrait.Form.Gap).Children(func() {
+				if state == readiness.NeedsLogin {
+					if portrait.ButtonWith(c.Key("research-control-Run Setup in Terminal"), "Run Setup in Terminal", "Launch the Feynman setup wizard in Terminal", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: p.state.cliBusy}).Clicked() {
+						p.launchWizard("setup", "")
+					}
+					return
+				}
 				portrait.AsyncButton(c, "research-control-Check again", "Check again", "Check Feynman CLI again", portrait.AsyncButtonSpec{
 					Button:       portrait.ButtonSpec{Look: portrait.ActionPrimary},
 					PendingTitle: "Checking…",

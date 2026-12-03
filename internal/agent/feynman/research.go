@@ -69,6 +69,8 @@ type researchSession struct {
 	sessionName    string
 	state          ResearchSessionState
 	models         []ResearchModel
+	modelsChecked  bool
+	modelsErr      error
 	thinkingLevels []string
 	thinkingLevel  string
 	commands       []ResearchCommand

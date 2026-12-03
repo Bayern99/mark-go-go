@@ -42,7 +42,18 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("USERPROFILE", home); err != nil {
 		panic(err)
 	}
+	bin, err := os.MkdirTemp("", "feynman-test-bin-")
+	if err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "feynman"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
+		panic(err)
+	}
 	code := m.Run()
+	_ = os.RemoveAll(bin)
 	_ = os.RemoveAll(home)
 	os.Exit(code)
 }

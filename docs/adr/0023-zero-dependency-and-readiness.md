@@ -38,3 +38,6 @@ Status: accepted
 - **`internal/nativefeynman/async.go`**：Feynman 的操作状态随 `paneState` 按工作区隔离；完成时间由可注入时钟产生，界面测试用可控 host 动作决定何时完成，不等待真实 CLI。重复完成同一文案仍写入新时间并触发 Jump 高亮。
 - **`internal/nativefeynman/async.go`**：第一批只接入 Reconnect、Files Refresh、Diagnostics Refresh、Run Doctor、Verify Preview 与 alphaXiv annotation List。其他 Feynman 操作以及 GenUI、Checkpoints 保持原路径；设置操作现有的 `cliBusy` 串行约束不变。
 - **`internal/nativefeynman/files.go`**：Files Refresh 与 alphaXiv List 的空集合分别显示 `No research files` / `No annotations` 结果行，并保留列表区域的明确空状态。Reconnect 的结果行独立于连接按钮的显隐，连接成功后仍可读到本次结果。
+- **`internal/agent/feynman/process.go`**：未安装提示只说安装指南，不在错误里指向 Feynman 设置；`runCLI` 与 `Connect` 在各自命令工厂之前共用同一个未安装错误，因此 CLI 缺失时不会启动进程。
+- **`internal/nativefeynman/readiness.go`**：设置页与研究面板读取面板持有的同一份 Feynman readiness；启动、焦点与 `Check again` 只解析路径，找到后仅转为 `unverified`，不在本工单隐式重连或判定 `ready`。未安装时 compact Setup 卡片代替 composer，草稿只读保留，面板主操作深链到设置。
+- **`internal/nativefeynman/settings.go`**：设置首次加载先做轻检查，缺失时跳过其余 CLI 子命令；`internal/nativeui` 的 `SettingsPage.DrawHead` 让合并注册的 General 与其他 Feynman 分区都在工作区空状态之前绘制同一张 Setup 卡片。

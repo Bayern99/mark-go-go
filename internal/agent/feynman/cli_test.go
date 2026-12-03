@@ -39,6 +39,38 @@ func cliFixtureCommand(home, mode string) func(ctx context.Context, work string,
 	}
 }
 
+func TestFeynmanMissingCLIStartsNoProcesses(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test uses Unix executable permissions")
+	}
+	home, bin, root := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", bin)
+	h := NewResearchManager(fakeWorkspaceLookup{dataDir: t.TempDir()})
+	defer h.Close()
+	cliCalls, connectCalls := 0, 0
+	h.cliCommand = func(context.Context, string, ...string) (*exec.Cmd, error) {
+		cliCalls++
+		return nil, fmt.Errorf("unexpected CLI process factory")
+	}
+	h.command = func(string, string) (*exec.Cmd, error) {
+		connectCalls++
+		return nil, fmt.Errorf("unexpected Connect process factory")
+	}
+
+	_, cliErr := h.CLIStatus(context.Background(), root)
+	connectErr := h.Connect(context.Background(), root)
+	if cliCalls != 0 || connectCalls != 0 {
+		t.Fatalf("missing CLI process factory calls = CLI %d, Connect %d; want 0, 0", cliCalls, connectCalls)
+	}
+	if cliErr == nil || connectErr == nil || cliErr.Error() != connectErr.Error() {
+		t.Fatalf("missing CLI errors = %v and %v; want the same not-installed result", cliErr, connectErr)
+	}
+	if strings.Contains(cliErr.Error(), "open Feynman settings") {
+		t.Fatalf("missing CLI error points back to settings: %v", cliErr)
+	}
+}
+
 func TestFeynmanClearsOnlyTheSelectedWebSearchCredential(t *testing.T) {
 	const before = `{
 		"provider": "auto", "searchProvider": "brave", "route": "gemini",

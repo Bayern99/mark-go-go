@@ -1,0 +1,192 @@
+package nativefeynman
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
+	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
+	"github.com/egoist/mygo/ui"
+)
+
+func writeExecutable(dir, name string) error {
+	return os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nexit 0\n"), 0o755)
+}
+
+func TestFeynmanSettingsShowOneSetupCardWithoutWorkspace(t *testing.T) {
+	shell := new(nativeui.Shell)
+	model := sceneModel(true, "preview")
+	model.Workspace.Root = ""
+	panel := fixtureSettingsPanel()
+	panel.state = newPaneState("")
+	panel.readiness = readiness.Readiness{
+		Dependency:   "Feynman CLI",
+		State:        readiness.NotInstalled,
+		Detail:       "The Feynman CLI executable feynman was not found.",
+		SearchedDirs: []string{"/missing/bin", "/empty/bin"},
+		CheckedAt:    time.Now(),
+		Action:       &readiness.Action{Label: "Install Feynman CLI using the installation guide.", URL: "https://feynman.is/docs/getting-started/setup"},
+	}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{Settings: panel.settingsPages()})
+	}, 1280, 820)
+	shell.OpenSettings("models")
+	app.Frame()
+
+	if !app.HasText("Feynman CLI is not installed") {
+		t.Fatal("Feynman settings have no not-installed Setup card")
+	}
+	if !app.HasText("/missing/bin") || !app.HasText("/empty/bin") {
+		t.Fatalf("Setup card does not list searched directories: %v", app.Texts())
+	}
+	if !app.HasText("Open a workspace folder") {
+		t.Fatal("the no-workspace state disappeared")
+	}
+	setupCount := 0
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleGroup && info.Name == "Feynman CLI setup" {
+			setupCount++
+		}
+	}
+	if setupCount != 1 {
+		t.Fatalf("Setup card count = %d, want 1", setupCount)
+	}
+	setup, _ := app.AccessByRole(ui.RoleGroup, "Feynman CLI setup")
+	empty, _ := app.Find("Open a workspace folder")
+	if setup.Bounds.Y >= empty.Y {
+		t.Fatalf("Setup card is not at the page head: setup=%+v empty=%+v", setup.Bounds, empty)
+	}
+	if err := app.Click("Open the Feynman installation guide"); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.OpenedURLs(); len(got) != 1 || got[0] != "https://feynman.is/docs/getting-started/setup" {
+		t.Fatalf("installation guide opened %v", got)
+	}
+	for _, tab := range []string{"general", "models", "search", "mcp", "packages", "diagnostics"} {
+		shell.OpenSettings("plugins/feynman/" + tab)
+		app.Frame()
+		if !app.HasText("Feynman CLI is not installed") {
+			t.Errorf("%s has no not-installed Setup card", tab)
+		}
+		setupCount := 0
+		for _, info := range app.AccessAll() {
+			if info.Role == ui.RoleGroup && info.Name == "Feynman CLI setup" {
+				setupCount++
+			}
+		}
+		if setupCount != 1 {
+			t.Errorf("%s Setup card count = %d, want 1", tab, setupCount)
+		}
+		for _, text := range app.Texts() {
+			if strings.Contains(text, "open Feynman settings") || strings.Contains(text, "Open Feynman settings") {
+				t.Errorf("%s still points back to settings: %q", tab, text)
+			}
+		}
+	}
+}
+
+func TestFeynmanSettingsLoadChecksCLIOnceAndSkipsSubcommands(t *testing.T) {
+	home, bin, root := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", bin)
+	panel := fixtureSettingsPanel()
+	panel.state.root = root
+	panel.state.cliStatus = nil
+	checks := 0
+	panel.readinessFn = func() readiness.Readiness {
+		checks++
+		return feynman.CheckReadiness()
+	}
+	manager := feynman.NewResearchManager(nil)
+	defer manager.Close()
+	panel.host = manager.Host()
+	app := ui.NewTester(func(c *ui.Context) {
+		panel.drawSettingsHead(c, nativeui.SettingsQuery{})
+		panel.drawSettingsPage(c, "models", nativeui.SettingsQuery{})
+	}, 1000, 900)
+	app.Frame()
+	if checks != 1 {
+		t.Fatalf("settings readiness checks = %d, want 1", checks)
+	}
+	if !app.HasText("Feynman CLI is not installed") {
+		t.Fatal("settings loaded without the not-installed Setup card")
+	}
+	app.Frame()
+	if checks != 1 {
+		t.Fatalf("repeated settings frame checks = %d, want 1", checks)
+	}
+	if panel.state.cliBusy || panel.state.cliStatus != nil {
+		t.Fatalf("missing CLI still loaded settings: busy=%t status=%+v", panel.state.cliBusy, panel.state.cliStatus)
+	}
+}
+
+func TestFeynmanFocusInvalidatesReadyAndFindsCLIWithoutConnecting(t *testing.T) {
+	home, bin := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", bin)
+	panel := fixtureReadyPanel()
+	panel.readiness = feynman.CheckReadiness()
+	panel.focusRequested(feynman.ResearchFocusEvent{Root: panel.state.root})
+	if panel.state.status != statusOffline {
+		t.Fatalf("status after CLI disappeared = %q, want offline", panel.state.status)
+	}
+	if err := writeExecutable(bin, "feynman"); err != nil {
+		t.Fatal(err)
+	}
+	checks := 0
+	panel.readinessFn = func() readiness.Readiness {
+		checks++
+		return feynman.CheckReadiness()
+	}
+	panel.focusRequested(feynman.ResearchFocusEvent{Root: panel.state.root})
+	if panel.readiness.State != readiness.Unverified || checks != 1 {
+		t.Fatalf("focus readiness = %q after %d checks, want unverified after 1", panel.readiness.State, checks)
+	}
+}
+
+func TestFeynmanCheckAgainFindsCLIAndRestoresComposer(t *testing.T) {
+	home, bin := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", bin)
+	panel := fixtureReadyPanel()
+	panel.readiness = feynman.CheckReadiness()
+	panel.state.status = statusOffline
+	panel.state.draft = "ping"
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			panel.drawSettingsHead(c, nativeui.SettingsQuery{})
+			panel.drawSettingsPage(c, "models", nativeui.SettingsQuery{})
+			panel.composer(c)
+		})
+	}, 1000, 900)
+	app.Frame()
+	if !app.HasText("Draft kept · “ping”") {
+		t.Fatal("missing compact Setup card draft summary")
+	}
+	if _, ok := app.AccessByRole(ui.RoleTextField, "Research prompt"); ok {
+		t.Fatal("not-installed state still shows the editable composer")
+	}
+	if err := app.Click("Open Feynman settings"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeExecutable(bin, "feynman"); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Click("Check Feynman CLI again"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if panel.readiness.State != readiness.Unverified {
+		t.Fatalf("readiness after Check again = %q, want unverified", panel.readiness.State)
+	}
+	if app.HasText("Feynman CLI is not installed") || app.HasText("Draft kept · “ping”") {
+		t.Fatal("Setup cards remained after the CLI was found")
+	}
+	if _, ok := app.AccessByRole(ui.RoleTextField, "Research prompt"); !ok {
+		t.Fatal("composer did not return after the CLI was found")
+	}
+}

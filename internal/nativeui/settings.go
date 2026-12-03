@@ -367,6 +367,9 @@ func (s *Shell) settingsBody(c *ui.Context, current SettingsPage, catalog settin
 				Gap(gap).Children(func() {
 				if !query.Active() {
 					s.settingsMatchedQuery, s.settingsMatchedPages = "", nil
+					if current.DrawHead != nil {
+						current.DrawHead(c, query)
+					}
 					current.Draw(c, query)
 					return
 				}
@@ -384,6 +387,9 @@ func (s *Shell) settingsBody(c *ui.Context, current SettingsPage, catalog settin
 					block.Children(func() {
 						ui.Column(c).FillWidth().Gap(portrait.Settings.GroupGap).Children(func() {
 							searchState.page = page.route()
+							if page.DrawHead != nil {
+								page.DrawHead(c, query)
+							}
 							page.Draw(c, query)
 							searchState.page = ""
 						})

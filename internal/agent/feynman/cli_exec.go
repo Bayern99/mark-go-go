@@ -87,6 +87,9 @@ func (h *ResearchManager) runCLI(ctx context.Context, root string, timeout time.
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
+	if err := feynmanReadinessError(CheckReadiness()); err != nil {
+		return "", 0, err
+	}
 	h.mu.Lock()
 	factory := h.cliCommand
 	h.mu.Unlock()

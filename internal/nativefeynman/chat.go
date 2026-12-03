@@ -10,6 +10,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/review"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo"
@@ -70,7 +71,7 @@ func (p *panel) chat(c *ui.Context) {
 		p.question(c, *s.permission)
 	}
 	reconnecting := p.asyncOperation(asyncReconnect).Running()
-	if s.status == statusOffline || s.status == statusConnecting || reconnecting {
+	if p.readiness.State != readiness.NotInstalled && (s.status == statusOffline || s.status == statusConnecting || reconnecting) {
 		ui.Row(c).Padding(4, 6).Gap(5).Children(func() {
 			if s.status == statusConnecting && !reconnecting {
 				mutedText(c, "Connecting to Feynman…")
@@ -287,6 +288,10 @@ func decodeDataImage(source string) (ui.ImageSource, error) {
 
 func (p *panel) composer(c *ui.Context) {
 	s := p.state
+	if p.readiness.State == readiness.NotInstalled {
+		p.setupCard(c, true)
+		return
+	}
 	compact := compactResearchLayout(c)
 	if s.queue.Steering != nil || s.queue.FollowUp != nil {
 		if len(s.queue.Steering)+len(s.queue.FollowUp) > 0 {

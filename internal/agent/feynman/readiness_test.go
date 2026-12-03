@@ -1,6 +1,7 @@
 package feynman
 
 import (
+	"context"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/readiness"
@@ -48,5 +49,21 @@ func TestResearchSessionReadinessWithoutASessionIsNotReported(t *testing.T) {
 	defer h.Close()
 	if got := h.SessionReadiness(t.TempDir()); got.State != "" {
 		t.Fatalf("readiness without a session = %+v, want no session evidence", got)
+	}
+}
+
+func TestRefreshingModelsKeepsAMissingModelsFieldUnverified(t *testing.T) {
+	home, root, data := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("FEYNMAN_HOME", home)
+	h := NewResearchManager(fakeWorkspaceLookup{dataDir: data})
+	defer h.Close()
+	h.command = fixtureCommandWithModels(home, "missing")
+	if err := h.connect(WorkspaceRef{Root: root}, func(ResearchUpdate) {}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+	_, _ = h.RefreshModels(context.Background(), root)
+	if got := h.SessionReadiness(root); got.State != readiness.Unverified {
+		t.Fatalf("readiness after refreshing a reply without a models field = %q, want unverified", got.State)
 	}
 }

@@ -115,12 +115,6 @@ func (p *panel) setupCard(c *ui.Context, compact bool) {
 		if draft := strings.TrimSpace(p.state.draft); draft != "" {
 			text(c, portrait.Type.Meta, "Draft kept · “"+draft+"”").TextColor(portrait.Colors.Ink2).MaxLines(2).Ellipsis("…").Wrap()
 		}
-		if state == readiness.NeedsLogin {
-			if portrait.ButtonWith(c.Key("research-control-Run Setup in Terminal"), "Run Setup in Terminal", "Launch the Feynman setup wizard in Terminal", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact, Disabled: p.state.cliBusy}).AlignSelf(ui.Start).Clicked() {
-				p.launchWizard("setup", "")
-			}
-			return
-		}
 		if portrait.ButtonWith(c.Key("feynman-open-settings"), "Open Feynman settings", "Open Feynman settings", portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Compact}).AlignSelf(ui.Start).Clicked() {
 			p.openSettings("models", c.KeyboardInput())
 		}

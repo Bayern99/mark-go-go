@@ -294,8 +294,32 @@ func TestFeynmanNeedsLoginComposerKeepsTheDraftReadOnly(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleTextField, "Research prompt"); ok {
 		t.Fatal("needs-login state still shows the editable composer")
 	}
-	if _, ok := app.AccessByRole(ui.RoleButton, "Launch the Feynman setup wizard in Terminal"); !ok {
-		t.Fatalf("needs-login composer card has no Run Setup in Terminal action: %v", app.Texts())
+	if _, ok := app.AccessByRole(ui.RoleButton, "Launch the Feynman setup wizard in Terminal"); ok {
+		t.Fatal("the panel's compact card launches setup itself; it should send the user to Feynman settings")
+	}
+	if _, ok := app.AccessByRole(ui.RoleButton, "Open Feynman settings"); !ok {
+		t.Fatalf("needs-login composer card has no link to Feynman settings: %v", app.Texts())
+	}
+}
+
+func TestFeynmanNeedsLoginDiagnosticsOffersNoSecondSetupAction(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.readiness = needsLoginReadiness()
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			p.drawSettingsHead(c, nativeui.SettingsQuery{})
+			p.statusSettings(c)
+		})
+	}, 1000, 900)
+	app.Frame()
+	setup := 0
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleButton && info.Name == "Launch the Feynman setup wizard in Terminal" {
+			setup++
+		}
+	}
+	if setup != 1 {
+		t.Fatalf("Run Setup in Terminal buttons on the Diagnostics page = %d, want only the Setup card's", setup)
 	}
 }
 

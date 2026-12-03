@@ -60,6 +60,40 @@ func TestGenUIOffOffersNoGenUIViewOrBackLink(t *testing.T) {
 	}
 }
 
+func TestDocumentTopBarShowsCompactGenUISetupWithoutHidingAnExistingView(t *testing.T) {
+	var shell nativeui.Shell
+	model := libraryModel()
+	model.Preferences = map[string]string{}
+	model.GenUI = true
+	slots := genuiSlots()
+	slots.GenUI = func(c *ui.Context) {
+		ui.Text(c, "Step 1 · Choose a backend")
+		portrait.PrimaryButton(c, "Set up GenUI…", "Set up GenUI…")
+	}
+	actions := nativeui.Actions{SetMode: func(mode string) { model.Workspace.Documents[0].ViewMode = mode }}
+	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, slots) }, 1280, 820)
+	app.Frame()
+	genUI := mustAccess(t, app, ui.RoleTab, "GenUI")
+	app.ClickAt(genUI.Bounds.X+genUI.Bounds.W/2, genUI.Bounds.Y+genUI.Bounds.H/2)
+	app.Frame()
+	if !mustAccess(t, app, ui.RoleTab, "GenUI").Selected || !app.HasText("Step 1 · Choose a backend") {
+		t.Fatalf("document top bar did not open compact GenUI setup: %q", app.Texts())
+	}
+	if app.HasText("GenUI reader") {
+		t.Fatal("a missing view unexpectedly showed the reader")
+	}
+
+	slots.GenUI = func(c *ui.Context) {
+		ui.Text(c, "GenUI reader")
+		ui.Text(c, "Step 4 · Sign in to Codex")
+		portrait.PrimaryButton(c, "Set up GenUI…", "Set up GenUI…")
+	}
+	app.Frame()
+	if !app.HasText("GenUI reader") || !app.HasText("Step 4 · Sign in to Codex") || !app.HasText("Set up GenUI…") {
+		t.Fatalf("setup replaced the existing reader instead of only its generation area: %q", app.Texts())
+	}
+}
+
 func TestCommandBarOffersGenUIOnlyWhileItsPluginIsOn(t *testing.T) {
 	for _, on := range []bool{true, false} {
 		var shell nativeui.Shell

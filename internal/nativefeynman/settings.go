@@ -108,7 +108,7 @@ func ptrIfOK[T any](value T, err error) *T {
 }
 
 func (p *panel) drawSettingsHead(c *ui.Context, _ nativeui.SettingsQuery) {
-	if p.readiness.State == readiness.NotInstalled {
+	if p.readiness.State == readiness.NotInstalled || p.readiness.State == readiness.NeedsLogin {
 		p.setupCard(c, false)
 	}
 }

@@ -29,7 +29,7 @@ func NewExtension(research *feynman.ResearchHost, reviewService *review.Service)
 func (e Extension) Attach(window *nativeui.Window) nativeui.Panels {
 	p := &panel{window: window, host: e.Research, review: e.Review, state: newPaneState(""), serverTransport: "http", serverExposure: "direct", alphaMode: "semantic", collapsed: make(map[string]*bool)}
 	p.refreshReadiness()
-	window.Native().OnFocus(func() { p.refreshReadiness() })
+	window.Native().OnFocus(p.windowFocused)
 	feynman.Updated.Listen(window.Native(), p.researchUpdated)
 	feynman.FocusRequested.Listen(window.Native(), p.focusRequested)
 	review.ResearchFilePublished.Listen(window.Native(), p.filePublished)
@@ -119,6 +119,7 @@ type panel struct {
 	filesDone            func([]review.ResearchArtifact, error)
 	settingsRefreshFn    func(func(error))
 	readinessFn          func() readiness.Readiness
+	sessionReadinessFn   func() readiness.Readiness
 	readiness            readiness.Readiness
 	doctorFn             func() (feynman.CLIDoctorResult, error)
 	previewFn            func() (feynman.CLICommandResult, error)
@@ -162,11 +163,12 @@ func (p *panel) connectRoot(force bool, done ...func(error)) {
 	}
 	root = p.stateRoot(root)
 	if p.readiness.State == readiness.NotInstalled {
-		if p.connected != root {
+		if p.connected != "" || p.state.root != root {
 			p.disconnect(false)
+		}
+		if p.state.root != root {
 			p.switchRoot(root)
 		}
-		p.connected = root
 		p.state.status = statusOffline
 		finishDone(done, errors.New(p.readiness.Detail))
 		return
@@ -181,7 +183,7 @@ func (p *panel) connectRoot(force bool, done ...func(error)) {
 	}
 	previous := p.connected
 	p.connected = root
-	if previous != root {
+	if previous != root && p.state.root != root {
 		p.switchRoot(root)
 	}
 	p.state.status = statusConnecting
@@ -211,6 +213,7 @@ func (p *panel) connectRoot(force bool, done ...func(error)) {
 			if p.state.status == statusConnecting {
 				p.state.status = statusReady
 			}
+			p.refreshReadiness()
 			if stateErr == nil {
 				p.state.session = state
 				p.state.title = state.SessionName
@@ -338,8 +341,15 @@ func (p *panel) focusRequested(event feynman.ResearchFocusEvent) {
 	if root != p.state.root {
 		return
 	}
+	if p.host == nil {
+		return
+	}
 	if p.state.status == statusReady || p.state.status == statusWorking {
-		go func() { _, _ = p.host.RefreshModels(p.window.Context(), root) }()
+		go func() {
+			if _, err := p.host.RefreshModels(p.window.Context(), root); err == nil {
+				p.update(root, func() { p.refreshReadiness() })
+			}
+		}()
 	}
 }
 

@@ -122,11 +122,12 @@ func (h *ResearchManager) RefreshModels(ctx context.Context, root string) ([]Res
 	}
 	h.mu.Unlock()
 
-	var modelsResp struct {
-		Models []ResearchModel `json:"models"`
-	}
-	if err := s.rpc.Call("get_available_models", nil, &modelsResp); err != nil {
-		return nil, err
+	models, modelsErr := readAvailableModels(s)
+	if modelsErr != nil {
+		h.mu.Lock()
+		s.modelsChecked, s.modelsErr = true, modelsErr
+		h.mu.Unlock()
+		return nil, modelsErr
 	}
 	var state ResearchSessionState
 	hasState := s.rpc.Call("get_state", nil, &state) == nil
@@ -136,7 +137,9 @@ func (h *ResearchManager) RefreshModels(ctx context.Context, root string) ([]Res
 	_ = s.rpc.Call("get_available_thinking_levels", nil, &levelsResp)
 
 	h.mu.Lock()
-	s.models = modelsResp.Models
+	s.models = models
+	s.modelsChecked = true
+	s.modelsErr = nil
 	if hasState {
 		s.state = state
 		if state.ThinkingLevel != "" {

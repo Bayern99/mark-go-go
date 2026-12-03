@@ -39,7 +39,7 @@ Status: accepted
 - **`internal/nativefeynman/async.go`**：第一批只接入 Reconnect、Files Refresh、Diagnostics Refresh、Run Doctor、Verify Preview 与 alphaXiv annotation List。其他 Feynman 操作以及 GenUI 保持原路径（Checkpoints 的 Compare 由 #301 接入）；设置操作现有的 `cliBusy` 串行约束不变。
 - **`internal/nativefeynman/files.go`**：Files Refresh 与 alphaXiv List 的空集合分别显示 `No research files` / `No annotations` 结果行，并保留列表区域的明确空状态。Reconnect 的结果行独立于连接按钮的显隐，连接成功后仍可读到本次结果。
 - **`internal/agent/feynman/process.go`**：未安装提示只说安装指南，不在错误里指向 Feynman 设置；`runCLI` 与 `Connect` 在各自命令工厂之前共用同一个未安装错误，因此 CLI 缺失时不会启动进程。
-- **`internal/nativefeynman/readiness.go`**：设置页与研究面板读取面板持有的同一份 Feynman readiness；启动、焦点与 `Check again` 只解析路径，找到后仅转为 `unverified`，不在本工单隐式重连或判定 `ready`。未安装时 compact Setup 卡片代替 composer，草稿只读保留，面板主操作深链到设置。
+- **`internal/nativefeynman/readiness.go`**：设置页与研究面板读取面板持有的同一份 Feynman readiness；启动、焦点与 `Check again` 只解析路径，找到后转为 `unverified`；Feynman 已启用且有工作区时，`Check again` 随后重新连接（#297），是否 `ready` 由连接后的模型列表决定。未安装时 compact Setup 卡片代替 composer，草稿只读保留，面板主操作深链到设置。
 - **`internal/nativefeynman/settings.go`**：设置首次加载先做轻检查，缺失时跳过其余 CLI 子命令；`internal/nativeui` 的 `SettingsPage.DrawHead` 让合并注册的 General 与其他 Feynman 分区都在工作区空状态之前绘制同一张 Setup 卡片。
 - **`internal/nativeui/settings.go`**：插件的 `DrawHead` 在普通浏览时画在当前分区顶部；搜索时同一插件只画一次，放在它第一个命中的分区前，避免一页出现多张 Setup 卡片。
 - **`internal/nativefeynman/settings_diagnostics.go`**：CLI 未安装时 Diagnostics 不提供 Run Doctor、Verify Preview、Run Setup in Terminal 与 Refresh，由页首 Setup 卡片的 `Check again` 作为唯一主操作；仍未找到时结果行以失败语义显示原因。
@@ -51,5 +51,12 @@ Status: accepted
 - **`internal/review/diff.go`**：`Compare` 在 hunks 之外返回“相同”标记，判定为逐字节相等；只有空白、制表符或 CRLF 不同的两份文字仍算不同，沿用审阅差异里这些差异必须可见的约定。
 - **`internal/nativereview/checkpoints.go`**：Compare 用 Portrait 的异步按钮与结果行；相同版本显示带该检查点标签与时间的空状态，`Restore shown version` 保持禁用，并在可访问说明与提示里写明原因。
 - **`internal/nativereview/checkpoints.go`**：检查点面板通过 `checkpointSource` 小接口调用 `review.CheckpointHost`，主线程回调与完成时间可注入；界面测试因此能同步驱动一次比较，不启动真实文件与 Git。
+- **`internal/agent/feynman/session_readiness.go`**：研究会话握手调用 `get_available_models` 时不再丢弃错误；非空模型列表为 `ready`，成功但为空为 `needs-login`（`Run Setup in Terminal`），调用失败或缺少 `models` 字段保持 `unverified`。`SessionReadiness` 只报告本次会话已有的证据，未连接时不改写依赖状态；`RefreshModels` 成功后更新同一份证据。
+- **`internal/nativefeynman/readiness.go`**：面板把 `CheckReadiness` 的路径结果与会话模型证据合并成一份 readiness；命令消失时旧的 `ready` 作废。Setup 卡片按 `not-installed` 与 `needs-login` 分支，后者标题为 `No models available`，唯一主操作是 `Run Setup in Terminal`。`Check again` 只解析路径；插件已启用且有工作区时随后重连研究会话并重新加载设置，没有工作区或未启用时只更新 readiness。
+- **`internal/nativefeynman/extension.go`**：CLI 缺失时不再把工作区记作已连接，重新找到后下一次同步或 `Check again` 会发起连接；重试连接保留同一工作区的草稿与面板状态。窗口焦点只做轻探测，模型刷新沿用已连上的会话，不启动新进程。
+- **`internal/nativefeynman/readiness.go`**：需登录时，设置页 Setup 卡片的唯一主操作是 `Run Setup in Terminal`；研究面板的紧凑卡片只深链到 Feynman 设置，不直接启动向导，Diagnostics 也不再提供第二个同名按钮。
+- **`internal/agent/feynman/focus.go`**：`RefreshModels` 与握手共用同一个模型列表读取，回复缺少 `models` 字段或调用失败时记为 `unverified`，并保留上一次的模型列表。
+- **`internal/nativegenui/setup_guidance.go`**：完整 Setup 卡片只从 GenUI 设置页的 `DrawHead` 绘制，文档视图与面板复用同一状态生成紧凑卡片；已安装后端的预选只改会话内设置，不经过保存路径，只有用户点击后端才成为明确选择。轻检查与模型读取使用互斥的 `AsyncOperation`，绘制卡片不重新读取设置存储或启动进程；只有 `Load models` 启动模型会话，只有 `Generate reading view` 调用现有生成路径。
+- **`internal/nativegenui/setup_guidance.go`**：文档视图与面板只在后端已知会失败时显示紧凑卡片，`unverified` 与未检查照常显示生成操作；设置页的分步卡片在同样条件下出现，开始后保留到当前文档有第一个阅读视图，第 5 步才有 `Generate reading view`。卡片同一时刻只有一个主操作：模型列表读到之前是 `Load models`，之后是 `Generate reading view`。自检命令与 Pi 登录命令取自后端定义与用户填写的命令。
 - **`internal/nativereview/checkpoints.go`**：保存检查点走 Portrait 的异步按钮与结果行，进行中显示 `Saving…`；结果行在写入时写 `Saved as “<label>”`，复用已有快照时写 `Already saved as “<label>”` 并选中那一行，快照数量不变。
 - **`internal/nativereview/scene.go`**：验收场景可以直接带上一次复用保存的结果，截图基线覆盖重复保存状态，按钮与结果行仍由生产绘制代码画出。

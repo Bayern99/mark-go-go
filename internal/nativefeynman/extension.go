@@ -142,7 +142,14 @@ func (p *panel) syncConnection() {
 }
 
 func (p *panel) reconnect() {
-	done := func(err error) { p.finishAsync(asyncReconnect, "Connected", err) }
+	p.state.error = ""
+	p.state.submissionHint = ""
+	done := func(err error) {
+		if err != nil {
+			p.state.error = err.Error()
+		}
+		p.finishAsync(asyncReconnect, "Connected", err)
+	}
 	if p.connectFn != nil {
 		p.connectFn(done)
 		return
@@ -162,7 +169,7 @@ func (p *panel) connectRoot(force bool, done ...func(error)) {
 		return
 	}
 	root = p.stateRoot(root)
-	if p.readiness.State == readiness.NotInstalled {
+	if feynmanDependencyReadiness(p.readiness.State).missingCLI {
 		if p.connected != "" || p.state.root != root {
 			p.disconnect(false)
 		}
@@ -334,7 +341,7 @@ func (p *panel) filePublished(event review.ResearchFilePublishedEvent) {
 }
 
 func (p *panel) focusRequested(event feynman.ResearchFocusEvent) {
-	if p.refreshReadiness().State == readiness.NotInstalled {
+	if feynmanDependencyReadiness(p.refreshReadiness().State).missingCLI {
 		return
 	}
 	root := fsutil.CanonicalPath(event.Root)
@@ -432,7 +439,7 @@ func (p *panel) draw(c *ui.Context) {
 			return
 		}
 		p.tabs(c)
-		if s.error != "" && p.readiness.State != readiness.NotInstalled {
+		if s.error != "" && !p.composerReadiness().setup && ((s.selectedTab != "" && s.selectedTab != "chat") || s.status != statusOffline) {
 			portrait.Alert(c, portrait.Tones.Danger, "Research error", s.error, portrait.AlertAction{Label: "Dismiss", OnAction: func() { s.error = "" }})
 		}
 		switch s.selectedTab {

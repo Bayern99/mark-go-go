@@ -52,7 +52,7 @@ Status: accepted
 - **`internal/nativereview/checkpoints.go`**：Compare 用 Portrait 的异步按钮与结果行；相同版本显示带该检查点标签与时间的空状态，`Restore shown version` 保持禁用，并在可访问说明与提示里写明原因。
 - **`internal/nativereview/checkpoints.go`**：检查点面板通过 `checkpointSource` 小接口调用 `review.CheckpointHost`，主线程回调与完成时间可注入；界面测试因此能同步驱动一次比较，不启动真实文件与 Git。
 - **`internal/agent/feynman/session_readiness.go`**：研究会话握手调用 `get_available_models` 时不再丢弃错误；非空模型列表为 `ready`，成功但为空为 `needs-login`（`Run Setup in Terminal`），调用失败或缺少 `models` 字段保持 `unverified`。`SessionReadiness` 只报告本次会话已有的证据，未连接时不改写依赖状态；`RefreshModels` 成功后更新同一份证据。
-- **`internal/nativefeynman/readiness.go`**：面板把 `CheckReadiness` 的路径结果与会话模型证据合并成一份 readiness；命令消失时旧的 `ready` 作废。Setup 卡片按 `not-installed` 与 `needs-login` 分支，后者标题为 `No models available`，唯一主操作是 `Run Setup in Terminal`。`Check again` 只解析路径；插件已启用且有工作区时随后重连研究会话并重新加载设置，没有工作区或未启用时只更新 readiness。
+- **`internal/nativefeynman/readiness.go`**：面板把 `CheckReadiness` 的路径结果与会话模型证据合并成一份 readiness；命令消失时旧的 `ready` 作废。Setup 卡片覆盖 `not-installed`、`needs-login`、`outdated` 与 `broken`（#298 起由 `researchComposerReadiness` 统一判定）；`needs-login` 标题为 `No models available`，唯一主操作是 `Run Setup in Terminal`，其余为 `Check again`。`Check again` 只解析路径；插件已启用且有工作区时随后重连研究会话并重新加载设置，没有工作区或未启用时只更新 readiness。
 - **`internal/nativefeynman/extension.go`**：CLI 缺失时不再把工作区记作已连接，重新找到后下一次同步或 `Check again` 会发起连接；重试连接保留同一工作区的草稿与面板状态。窗口焦点只做轻探测，模型刷新沿用已连上的会话，不启动新进程。
 - **`internal/nativefeynman/readiness.go`**：需登录时，设置页 Setup 卡片的唯一主操作是 `Run Setup in Terminal`；研究面板的紧凑卡片只深链到 Feynman 设置，不直接启动向导，Diagnostics 也不再提供第二个同名按钮。
 - **`internal/agent/feynman/focus.go`**：`RefreshModels` 与握手共用同一个模型列表读取，回复缺少 `models` 字段或调用失败时记为 `unverified`，并保留上一次的模型列表。
@@ -60,3 +60,5 @@ Status: accepted
 - **`internal/nativegenui/setup_guidance.go`**：文档视图与面板只在后端已知会失败时显示紧凑卡片，`unverified` 与未检查照常显示生成操作；设置页的分步卡片在同样条件下出现，开始后保留到当前文档有第一个阅读视图，第 5 步才有 `Generate reading view`。卡片同一时刻只有一个主操作：模型列表读到之前是 `Load models`，之后是 `Generate reading view`。自检命令与 Pi 登录命令取自后端定义与用户填写的命令。
 - **`internal/nativereview/checkpoints.go`**：保存检查点走 Portrait 的异步按钮与结果行，进行中显示 `Saving…`；结果行在写入时写 `Saved as “<label>”`，复用已有快照时写 `Already saved as “<label>”` 并选中那一行，快照数量不变。
 - **`internal/nativereview/scene.go`**：验收场景可以直接带上一次复用保存的结果，截图基线覆盖重复保存状态，按钮与结果行仍由生产绘制代码画出。
+- **`internal/nativefeynman/readiness.go`**：`researchComposerReadiness` 统一决定依赖的 Setup 卡片、连接中与连接失败的 composer 表现及提交原因；只有依赖不阻止且会话为 `ready` 才能提交，未就绪按 Enter 只保留草稿并显示原因，恢复后不自动发送。Reconnect 的失败原因同时进入 composer 状态行，异步结果仍保留完成时间。
+- **`internal/nativefeynman/chat.go`**：MyGo 不为禁用控件显示悬停提示，所以禁用 Send 的原因写进它的可访问描述，并以可见的状态行显示在输入框上方；按 Enter 的提示只在原因不变时保留，原因变化即清除。Diagnostics 在任何 Setup 卡片状态下都不提供操作按钮。

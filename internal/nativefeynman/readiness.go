@@ -12,6 +12,42 @@ import (
 
 const asyncCheckReadiness = "check-readiness"
 
+type composerReadiness struct {
+	setup      bool
+	missingCLI bool
+	connecting bool
+	reconnect  bool
+	reason     string
+}
+
+func researchComposerReadiness(state readiness.State, status connectionStatus, reconnecting bool) composerReadiness {
+	switch state {
+	case readiness.NotInstalled:
+		return composerReadiness{setup: true, missingCLI: true, reason: "Feynman CLI is not installed."}
+	case readiness.NeedsLogin:
+		return composerReadiness{setup: true, reason: "No models available."}
+	case readiness.Outdated:
+		return composerReadiness{setup: true, reason: "Feynman CLI is outdated."}
+	case readiness.Broken:
+		return composerReadiness{setup: true, reason: "Feynman CLI cannot run."}
+	}
+	if status == statusConnecting || reconnecting {
+		return composerReadiness{connecting: true, reconnect: reconnecting, reason: "Feynman is connecting."}
+	}
+	if status != statusReady && status != statusWorking {
+		return composerReadiness{reconnect: true, reason: "Feynman isn't connected."}
+	}
+	return composerReadiness{}
+}
+
+func feynmanDependencyReadiness(state readiness.State) composerReadiness {
+	return researchComposerReadiness(state, statusReady, false)
+}
+
+func (p *panel) composerReadiness() composerReadiness {
+	return researchComposerReadiness(p.readiness.State, p.state.status, p.asyncOperation(asyncReconnect).Running())
+}
+
 func (p *panel) refreshReadiness() readiness.Readiness {
 	check := p.readinessFn
 	if check == nil {
@@ -25,7 +61,7 @@ func (p *panel) refreshReadiness() readiness.Readiness {
 			p.readiness.Action = connection.Action
 		}
 	}
-	if p.readiness.State == readiness.NotInstalled && p.state != nil {
+	if feynmanDependencyReadiness(p.readiness.State).missingCLI && p.state != nil {
 		p.state.status = statusOffline
 	}
 	if p.window != nil && p.window.Native() != nil {
@@ -67,16 +103,21 @@ func (p *panel) checkReadinessAgain() {
 
 func (p *panel) setupCard(c *ui.Context, compact bool) {
 	state := p.readiness.State
-	if state != readiness.NotInstalled && state != readiness.NeedsLogin {
+	if !feynmanDependencyReadiness(state).setup {
 		return
 	}
 	key := "feynman-cli-setup"
 	label := "Feynman CLI setup"
 	title := "Feynman CLI is not installed"
-	if state == readiness.NeedsLogin {
+	switch state {
+	case readiness.NeedsLogin:
 		key = "feynman-models-setup"
 		label = "Feynman models setup"
 		title = "No models available"
+	case readiness.Outdated:
+		title = "Feynman CLI is outdated"
+	case readiness.Broken:
+		title = "Feynman CLI cannot run"
 	}
 	if compact {
 		key += "-compact"

@@ -157,6 +157,11 @@ func TestFeynmanCheckAgainFindsCLIAndRestoresComposer(t *testing.T) {
 	panel.readiness = feynman.CheckReadiness()
 	panel.state.status = statusOffline
 	panel.state.draft = "ping"
+	submissions := 0
+	panel.submitPrompt = func(_, _, _, _ string, _ []string) (string, error) {
+		submissions++
+		return "", nil
+	}
 	app := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Children(func() {
 			panel.drawSettingsHead(c, nativeui.SettingsQuery{})
@@ -187,8 +192,12 @@ func TestFeynmanCheckAgainFindsCLIAndRestoresComposer(t *testing.T) {
 	if app.HasText("Feynman CLI is not installed") || app.HasText("Draft kept · “ping”") {
 		t.Fatal("Setup cards remained after the CLI was found")
 	}
-	if _, ok := app.AccessByRole(ui.RoleTextField, "Research prompt"); !ok {
-		t.Fatal("composer did not return after the CLI was found")
+	editor, ok := app.AccessByRole(ui.RoleTextField, "Research prompt")
+	if !ok || editor.Value != "ping" || panel.state.draft != "ping" {
+		t.Fatalf("restored composer editor = %+v, present=%t; draft = %q", editor, ok, panel.state.draft)
+	}
+	if submissions != 0 {
+		t.Fatalf("restoring the composer sent %d requests", submissions)
 	}
 }
 

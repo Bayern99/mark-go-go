@@ -12,8 +12,8 @@ Status: accepted
 - **术语。** 外部依赖指用户自己安装、应用会调用的命令；就绪状态是某个外部依赖当前能否使用。插件的就绪状态由它当前用到的外部依赖推出。GenUI 没有选后端，或所选 Custom ACP 的命令为空时，是插件级的 `Not set up`，不是依赖的就绪状态。
 - **状态集合。** `checking`、`ready`、`unverified`、`not-installed`、`needs-login`、`outdated`、`broken`。GenUI 的 `AgentStatus` 一一对应：`ready`→`ready`，`unknown`→`unverified`，`login-required`→`needs-login`，`agent-outdated`→`outdated`，`not-installed`→`not-installed`，`failed`→`broken`。只找到可执行文件、没有更多证据时是 `unverified`。
 - **什么算 ready。** GenUI 后端在模型列表读取成功且不需要登录时才是 `ready`；ACP 握手成功只说明 `unverified`。Pi 与 Feynman 明确返回空模型列表时是 `needs-login`；ACP 后端的空模型列表不足以判断，保持 `unverified`，只有收到需要认证的错误才是 `needs-login`。Feynman 连接成功并读到非空模型列表才是 `ready`。
-- **什么会阻止操作。** 只有已知会失败的状态（`Not set up`、`not-installed`、`needs-login`、`outdated`、`broken`）把生成或发送换成 Setup 卡片；`unverified` 与首次 `checking` 不阻止。只有能证明依赖本身有问题的失败（命令缺失、明确要求登录）才改写就绪状态；取消、超时、输出无效只报告这一次失败。
-- **探测分轻重。** 启动、窗口重新获得焦点和 `Check again` 只解析可执行文件，不启动进程；命令消失时旧的 `ready` 作废，重新找到后从 `unverified` 开始。启动进程的探测只在用户点击时运行（`Load models`、Feynman 已启用且有工作区时的 `Check again` 重新连接），或只针对本次会话已测试、已发起登录的后端。GenUI 只在用户没有明确选择后端时自动选择；旧版设置里已存的后端一律视为用户的选择，因为首次运行的回退与用户选择写入的字段相同，无法区分。
+- **什么会阻止操作。** 只有已知会失败的状态（`Not set up`、`not-installed`、`needs-login`、`outdated`、`broken`）把生成或发送换成 Setup 卡片；`unverified` 与首次 `checking` 不阻止。依赖就绪与会话可用是两件事：Feynman 的发送还要求研究会话已经连上，连接中与连接失败由研究面板自己的状态表达。只有能证明依赖本身有问题的失败（命令缺失、明确要求登录）才改写就绪状态；取消、超时、输出无效只报告这一次失败。
+- **探测分轻重。** 启动、窗口重新获得焦点和 `Check again` 只解析可执行文件，不启动进程；命令消失时旧的 `ready` 作废，重新找到后从 `unverified` 开始。首装引导里启动进程的探测只在用户点击时运行（`Load models`、Feynman 已启用且有工作区时的 `Check again` 重新连接）；此外只有本次会话已测试、已发起登录的后端会在焦点探测时重新运行进程级检查。GenUI 只在用户没有明确选择后端时自动选择；旧版设置里已存的后端一律视为用户的选择，因为首次运行的回退与用户选择写入的字段相同，无法区分。
 - **可执行文件查找共用一处。** Feynman 与 GenUI 用同一份 Finder 启动场景的目录列表（含 Feynman 原先额外查的 `/usr/bin`、`/bin`）。带路径分隔符的命令也要确认文件存在且可执行。Codex 后端同时查 `codex-acp` 与 `CODEX_PATH`（默认 `codex`），缺任何一个都是 `not-installed`。
 - **界面位置。** Plugins 列表的每一行（包括未启用的插件）显示状态圆点与一行文字，没有外部依赖的插件不画圆点；列表行不展开 Setup 卡片，点击进入详情页。Setup 卡片出现在插件详情页页首和插件面板里，文案说明缺什么、找过哪里、下一步做什么，只给一个主操作；不出现“打开某某设置”，除非当前确实不在设置里且这句话本身可以点击。
 - **异步操作的反馈。** 可点的异步操作按下的同一帧进入进行中状态并禁止重复提交，结束后显示带时间的结果行；结果与上次相同也刷新时间。这条规则以 Portrait 的共用组件实现，写进 `DESIGN.md`。长任务的已用时间与取消暂不做。

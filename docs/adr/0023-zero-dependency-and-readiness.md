@@ -43,3 +43,8 @@ Status: accepted
 - **`internal/nativefeynman/settings.go`**：设置首次加载先做轻检查，缺失时跳过其余 CLI 子命令；`internal/nativeui` 的 `SettingsPage.DrawHead` 让合并注册的 General 与其他 Feynman 分区都在工作区空状态之前绘制同一张 Setup 卡片。
 - **`internal/nativeui/settings.go`**：插件的 `DrawHead` 在普通浏览时画在当前分区顶部；搜索时同一插件只画一次，放在它第一个命中的分区前，避免一页出现多张 Setup 卡片。
 - **`internal/nativefeynman/settings_diagnostics.go`**：CLI 未安装时 Diagnostics 不提供 Run Doctor、Verify Preview、Run Setup in Terminal 与 Refresh，由页首 Setup 卡片的 `Check again` 作为唯一主操作；仍未找到时结果行以失败语义显示原因。
+- **`internal/workspace/genui.go`**：`CheckGenUIReadiness` 对没有活动后端或 Custom ACP 空命令返回插件级未设置，不调用 `acp.CheckReadiness`；其他后端共用路径解析轻检查，Codex 的双命令条件不变。
+- **`internal/genui/runner.go`**：模型列表结果与生成失败通过同一状态分类入口更新 GenUI 状态；Pi 空列表、ACP 空列表和认证错误按本 ADR 区分，取消、超时、无效输出与普通生成错误不覆盖已有就绪状态。
+- **`internal/genui/runner.go`**：`ModelProbeResult` 只在读到非空模型列表时给出 `ready`；列表未读到、读取失败、被取消或超时时，Pi 凭证检查得到的 `ready` 退回 `unverified`，已知的需登录等状态保持不变。
+- **`internal/nativegenui/settings_actions.go`**：生成操作在未设置、未安装、需登录、版本过旧或无法运行时换成 `Set up GenUI…`；`unverified` 与未检查不阻止生成。
+- **`internal/workspace/settings.go`**：在设置里为当前自动探测出的后端选择模型，也算用户明确选择了这个后端，之后的探测不再改写它。

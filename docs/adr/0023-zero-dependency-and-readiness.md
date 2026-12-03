@@ -26,3 +26,11 @@ Status: accepted
 - 依赖缺失时，Feynman 设置页不再并发启动注定失败的 CLI 子命令。
 - GenUI 不再有写死的默认模型；ADR 0018 中“首次运行没有可用 probe 时保持 Antigravity”与“重新聚焦不探测未测试过的后端”两条随 #289 修改。
 - 第一版只覆盖 Feynman CLI 与 GenUI 的四个后端。Pandoc 保留现有状态行；`markgogo doctor --json`、`Copy diagnostics`、Windows 的查找目录、checkpoint 列表的差异统计另开 issue。
+
+## 代码层决定
+
+- **`internal/fsutil/fsutil.go`**：`ResolveExecutableDetails` 是共用的可执行文件解析器，返回路径与实际搜索目录；`ResolveExecutable` 保留原调用形式并委托给它。显式路径必须是存在且可执行的普通文件；`DefaultUserBinDirs` 补齐 Feynman 原先额外检查的 `/usr/bin` 与 `/bin`。
+- **`internal/readiness/readiness.go`**：插件无关的就绪状态值包含七个状态、外部依赖、说明、搜索目录、可执行文件、版本、检查时间与至多一个补救动作。
+- **`internal/genui/runner.go`**：`ProbeResult.Readiness` 是 GenUI `AgentStatus` 到共用状态的唯一映射；没有更具体证据的 `unknown` 映射为 `unverified`。
+- **`internal/acp/probe.go`**：`CheckReadiness` 只解析路径，不运行 `--version` 或 ACP 握手。Codex 必须同时解析 `codex-acp` 与 `CODEX_PATH`（默认 `codex`）；进程级 `Probe` 的版本与握手判定不变。
+- **`internal/agent/feynman/process.go`**：Feynman 的轻检查与原有进程启动路径共用解析结果；轻检查只找到 CLI 时为 `unverified`，缺失时保留原有安装补救文案。

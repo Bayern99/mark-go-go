@@ -1,6 +1,12 @@
 package genui
 
-import "context"
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/Bayern99/mark-go-go/internal/readiness"
+)
 
 type AgentStatus string
 
@@ -20,6 +26,37 @@ type ProbeResult struct {
 	AuthMethods []string    `json:"authMethods,omitempty"`
 	Detail      string      `json:"detail,omitempty"`
 	Hint        string      `json:"hint,omitempty"`
+}
+
+func (r ProbeResult) Readiness(dependency string, searchedDirs []string, checkedAt time.Time) readiness.Readiness {
+	var state readiness.State
+	switch r.Status {
+	case AgentReady:
+		state = readiness.Ready
+	case AgentLoginRequired:
+		state = readiness.NeedsLogin
+	case AgentOutdated:
+		state = readiness.Outdated
+	case AgentMissing:
+		state = readiness.NotInstalled
+	case AgentFailed:
+		state = readiness.Broken
+	default:
+		state = readiness.Unverified
+	}
+	result := readiness.Readiness{
+		Dependency:   dependency,
+		State:        state,
+		Detail:       r.Detail,
+		SearchedDirs: slices.Clone(searchedDirs),
+		Executable:   r.Executable,
+		Version:      r.Version,
+		CheckedAt:    checkedAt,
+	}
+	if r.Hint != "" {
+		result.Action = &readiness.Action{Label: r.Hint}
+	}
+	return result
 }
 
 type ModelOption struct {

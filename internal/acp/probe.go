@@ -13,6 +13,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/pirpc"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 )
 
 const probeTimeout = 20 * time.Second
@@ -49,6 +50,59 @@ func (c ProbeConfig) timeout() time.Duration {
 	return probeTimeout
 }
 
+func CheckReadiness(cfg ProbeConfig) readiness.Readiness {
+	backend, _ := cfg.backend()
+	resolved := fsutil.ResolveExecutableDetails(cfg.Command, fsutil.WithUserBinPath(cfg.Env), nil)
+	searchedDirs := resolved.SearchedDirs
+	result := genui.ProbeResult{Status: genui.AgentUnknown, Executable: resolved.Path, Hint: "Check again"}
+	if resolved.Path == "" {
+		result.Status = genui.AgentMissing
+		result.Detail = "Could not find the agent command \"" + cfg.Command + "\"."
+		result.Hint = backend.InstallHint
+		return result.Readiness(backend.Name, searchedDirs, time.Now())
+	}
+	if cfg.Backend == genui.BackendCodex {
+		codex := fsutil.ResolveExecutableDetails(codexCommand(cfg), fsutil.WithUserBinPath(cfg.Env), nil)
+		searchedDirs = appendSearchDirs(searchedDirs, codex.SearchedDirs)
+		if codex.Path == "" {
+			result.Status = genui.AgentMissing
+			result.Detail = "The codex CLI behind codex-acp was not found."
+			result.Hint = "Install the Codex CLI, or set CODEX_PATH to its executable, then try again."
+			return result.Readiness(backend.Name, searchedDirs, time.Now())
+		}
+		result.Detail = "The codex-acp and codex executables were found; their runtimes have not been checked."
+	} else {
+		result.Detail = "The agent executable was found; its runtime has not been checked."
+	}
+	return result.Readiness(backend.Name, searchedDirs, time.Now())
+}
+
+func codexCommand(cfg ProbeConfig) string {
+	command := cfg.CodexCommand
+	if command == "" {
+		command = strings.TrimSpace(os.Getenv("CODEX_PATH"))
+	}
+	if command == "" {
+		return "codex"
+	}
+	return command
+}
+
+func appendSearchDirs(groups ...[]string) []string {
+	var dirs []string
+	seen := map[string]bool{}
+	for _, group := range groups {
+		for _, dir := range group {
+			if dir == "" || seen[dir] {
+				continue
+			}
+			seen[dir] = true
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
+}
+
 func Probe(ctx context.Context, cfg ProbeConfig) (genui.ProbeResult, error) {
 	backend, _ := cfg.backend()
 	result := genui.ProbeResult{Hint: backend.InstallHint}
@@ -66,13 +120,7 @@ func Probe(ctx context.Context, cfg ProbeConfig) (genui.ProbeResult, error) {
 	result.Executable = resolved
 	env := cfg.Env
 	if cfg.Backend == genui.BackendCodex {
-		codex := cfg.CodexCommand
-		if codex == "" {
-			codex = strings.TrimSpace(os.Getenv("CODEX_PATH"))
-		}
-		if codex == "" {
-			codex = "codex"
-		}
+		codex := codexCommand(cfg)
 		path, err := resolveAgentCommand(codex, cfg.Env)
 		if err != nil {
 			result.Status = genui.AgentMissing

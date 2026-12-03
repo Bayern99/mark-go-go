@@ -89,28 +89,40 @@ func TestResolveExecutable(t *testing.T) {
 	}
 	binDir := t.TempDir()
 	extraDir := t.TempDir()
-
-	nonExec := filepath.Join(binDir, "tool-a")
+	pathHit := writeTestExecutable(t, binDir, "path-tool")
+	extraHit := writeTestExecutable(t, extraDir, "extra-tool")
+	explicit := writeTestExecutable(t, binDir, "explicit-tool")
+	nonExec := filepath.Join(binDir, "non-executable")
 	if err := os.WriteFile(nonExec, []byte("#!/bin/sh\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	execExtra := filepath.Join(extraDir, "tool-a")
-	if err := os.WriteFile(execExtra, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 
-	got, ok := ResolveExecutable("tool-a", []string{"PATH=" + binDir}, []string{extraDir})
-	if !ok || got != execExtra {
-		t.Fatalf("ResolveExecutable = (%q, %v), want (%q, true)", got, ok, execExtra)
-	}
-
-	explicit := filepath.Join(binDir, "custom")
-	if got, ok := ResolveExecutable(explicit, nil, nil); !ok || got != explicit {
-		t.Fatalf("explicit path = (%q, %v), want (%q, true)", got, ok, explicit)
-	}
-
-	if got, ok := ResolveExecutable("definitely-missing-binary-xyz", []string{"PATH=" + binDir}, nil); ok || got != "" {
-		t.Fatalf("missing binary = (%q, %v), want (\"\", false)", got, ok)
+	for _, tt := range []struct {
+		name      string
+		command   string
+		env       []string
+		extraDirs []string
+		wantPath  string
+		wantDirs  []string
+	}{
+		{name: "PATH hit", command: "path-tool", env: []string{"PATH=" + binDir}, wantPath: pathHit, wantDirs: []string{binDir}},
+		{name: "extra directory hit", command: "extra-tool", env: []string{"PATH=" + binDir}, extraDirs: []string{extraDir}, wantPath: extraHit, wantDirs: []string{binDir, extraDir}},
+		{name: "not found", command: "missing-tool", env: []string{"PATH=" + binDir}, extraDirs: []string{extraDir}, wantDirs: []string{binDir, extraDir}},
+		{name: "executable explicit path", command: explicit, wantPath: explicit},
+		{name: "missing explicit path", command: filepath.Join(binDir, "missing-explicit")},
+		{name: "non-executable explicit path", command: nonExec},
+		{name: "non-executable PATH entry", command: "non-executable", env: []string{"PATH=" + binDir}, wantDirs: []string{binDir}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ResolveExecutableDetails(tt.command, tt.env, tt.extraDirs)
+			if got.Path != tt.wantPath || !slices.Equal(got.SearchedDirs, tt.wantDirs) {
+				t.Fatalf("ResolveExecutableDetails = %+v, want path %q and directories %v", got, tt.wantPath, tt.wantDirs)
+			}
+			path, ok := ResolveExecutable(tt.command, tt.env, tt.extraDirs)
+			if path != tt.wantPath || ok != (tt.wantPath != "") {
+				t.Fatalf("ResolveExecutable = (%q, %v), want (%q, %v)", path, ok, tt.wantPath, tt.wantPath != "")
+			}
+		})
 	}
 }
 

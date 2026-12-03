@@ -1801,8 +1801,8 @@ func TestGenerateCommandNotFound(t *testing.T) {
 
 	missing := filepath.Join(t.TempDir(), "agy")
 	err, _, _ = driveGeneration(t, fakeSpec{}, nil, func(job *GenerationJob) { job.AgentCommand = missing })
-	if f := failureFrom(t, err); f.Kind != genui.FailAgentNotFound || !strings.HasPrefix(f.Message, fmt.Sprintf("Could not start the agent command %q:", missing)) {
-		t.Errorf("failure = %+v, want agent-not-found for the full path", f)
+	if f := failureFrom(t, err); f.Kind != genui.FailAgentNotFound || f.Message != fmt.Sprintf("Could not find the agent command %q.", missing) || f.Hint != genui.HintAgentNotFound {
+		t.Errorf("failure = %+v, want not-found for the missing full path", f)
 	}
 }
 

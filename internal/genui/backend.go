@@ -1,6 +1,9 @@
 package genui
 
-import "strings"
+import (
+	"os"
+	"strings"
+)
 
 const (
 	BackendCodex       = "codex"
@@ -98,9 +101,19 @@ func DetectBackend(resolve func(command string) bool) string {
 		if !ok || !b.Ready || b.Command == "" {
 			continue
 		}
-		if resolve(b.Command) {
-			return b.ID
+		if !resolve(b.Command) {
+			continue
 		}
+		if b.ID == BackendCodex {
+			codex := strings.TrimSpace(os.Getenv("CODEX_PATH"))
+			if codex == "" {
+				codex = "codex"
+			}
+			if !resolve(codex) {
+				continue
+			}
+		}
+		return b.ID
 	}
 	return ""
 }

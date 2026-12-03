@@ -71,7 +71,7 @@ func (p *panel) chat(c *ui.Context) {
 		p.question(c, *s.permission)
 	}
 	reconnecting := p.asyncOperation(asyncReconnect).Running()
-	if p.readiness.State != readiness.NotInstalled && (s.status == statusOffline || s.status == statusConnecting || reconnecting) {
+	if p.readiness.State != readiness.NotInstalled && p.readiness.State != readiness.NeedsLogin && (s.status == statusOffline || s.status == statusConnecting || reconnecting) {
 		ui.Row(c).Padding(4, 6).Gap(5).Children(func() {
 			if s.status == statusConnecting && !reconnecting {
 				mutedText(c, "Connecting to Feynman…")
@@ -288,7 +288,7 @@ func decodeDataImage(source string) (ui.ImageSource, error) {
 
 func (p *panel) composer(c *ui.Context) {
 	s := p.state
-	if p.readiness.State == readiness.NotInstalled {
+	if p.readiness.State == readiness.NotInstalled || p.readiness.State == readiness.NeedsLogin {
 		p.setupCard(c, true)
 		return
 	}

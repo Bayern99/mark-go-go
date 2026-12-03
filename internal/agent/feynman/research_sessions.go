@@ -436,10 +436,7 @@ func (h *ResearchManager) syncConversationState(s *researchSession, work, fallba
 	_ = s.rpc.Call("get_commands", nil, &cmdsResp)
 	filteredCmds := filterResearchCommands(cmdsResp.Commands)
 
-	var modelsResp struct {
-		Models []ResearchModel `json:"models"`
-	}
-	_ = s.rpc.Call("get_available_models", nil, &modelsResp)
+	models, modelsErr := readAvailableModels(s)
 
 	var levelsResp struct {
 		Levels []string `json:"levels"`
@@ -456,12 +453,14 @@ func (h *ResearchManager) syncConversationState(s *researchSession, work, fallba
 
 	h.mu.Lock()
 	s.state = state
-	s.models = modelsResp.Models
+	s.models = models
+	s.modelsChecked = true
+	s.modelsErr = modelsErr
 	s.thinkingLevels = levelsResp.Levels
 	s.thinkingLevel = state.ThinkingLevel
 	s.commands = filteredCmds
-	s.imagePrompts = modelSupportsImages(state.Model, modelsResp.Models)
-	cfg := buildResearchConfig(state, modelsResp.Models, levelsResp.Levels)
+	s.imagePrompts = modelSupportsImages(state.Model, models)
+	cfg := buildResearchConfig(state, models, levelsResp.Levels)
 	s.config = cfg
 	h.mu.Unlock()
 
@@ -476,7 +475,7 @@ func (h *ResearchManager) syncConversationState(s *researchSession, work, fallba
 		s.emit(ResearchUpdate{
 			Kind:           "config",
 			Config:         cfg,
-			Models:         modelsResp.Models,
+			Models:         models,
 			ThinkingLevels: levelsResp.Levels,
 			ThinkingLevel:  state.ThinkingLevel,
 			State:          &state,

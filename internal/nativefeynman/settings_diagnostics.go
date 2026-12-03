@@ -10,8 +10,12 @@ import (
 func (p *panel) statusSettings(c *ui.Context) {
 	s := p.state
 	settingsSection(c, "Feynman CLI", "Status & diagnostics", "Feynman CLI status, doctor and setup output.", func() {
-		if p.readiness.State == readiness.NotInstalled {
+		switch p.readiness.State {
+		case readiness.NotInstalled:
 			portrait.SettingsStatus(c, "Diagnostics run once the Feynman CLI is installed.", portrait.Tones.Neutral)
+			return
+		case readiness.NeedsLogin:
+			portrait.SettingsStatus(c, "Diagnostics run once Feynman has a model available.", portrait.Tones.Neutral)
 			return
 		}
 		ui.Row(c).Wrap().Gap(4).Children(func() {

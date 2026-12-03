@@ -3,6 +3,7 @@ package feynman
 import (
 	"context"
 
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/review"
 )
 
@@ -120,6 +121,10 @@ func (h *ResearchHost) SessionStats(ctx context.Context, root string) (ResearchS
 
 func (h *ResearchHost) Sessions(ctx context.Context, root string) ([]ResearchConversation, error) {
 	return h.m.Sessions(ctx, root)
+}
+
+func (h *ResearchHost) SessionReadiness(root string) readiness.Readiness {
+	return h.m.SessionReadiness(root)
 }
 
 func (h *ResearchHost) SetConfig(ctx context.Context, root, id, value string) error {

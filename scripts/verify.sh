@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 NON_RACE_TESTS='TestHomeWorkspaceEntryRealPlateFileContrast'
-SPLIT_RACE_TESTS='TestSettingsContrastOnPaintedSurfaces'
+APPEARANCE_SPLIT_RACE_TESTS='TestSettingsContrastOnPaintedSurfaces'
 NATIVEUI_SHARDS=4
 RACE_PACKAGES=(
   'nativegenui=./internal/nativegenui'
@@ -44,7 +44,10 @@ checks() {
   echo "==> Cross-compiling Windows host"
   local win_out
   win_out="$(mktemp -d)"
-  GOOS=windows GOARCH=amd64 go build -o "$win_out/" ./...
+  if ! GOOS=windows GOARCH=amd64 go build -o "$win_out/" ./...; then
+    rm -rf "$win_out"
+    exit 1
+  fi
   rm -rf "$win_out"
 }
 
@@ -80,6 +83,10 @@ race_remaining() {
   while IFS= read -r pkg_path; do
     packages+=("$pkg_path")
   done < <(go list ./... | grep -Fxv "${excluded[@]}")
+  if [ "${#packages[@]}" -eq 0 ]; then
+    echo "no packages left for the remaining race group" >&2
+    exit 1
+  fi
   go test -race -count=1 "${packages[@]}"
 }
 
@@ -89,19 +96,23 @@ nativeui_binary() {
   go test -race -c -o "$NATIVEUI_TEST" ./internal/nativeui
 }
 
+run_nativeui_binary() {
+  (cd ./internal/nativeui && "$NATIVEUI_TEST" "$@")
+}
+
 race_nativeui_contrast() {
   nativeui_binary
-  (cd ./internal/nativeui && "$NATIVEUI_TEST" -test.run "^(${SPLIT_RACE_TESTS})\$/.*/$1\$" -test.count=1)
+  run_nativeui_binary -test.run "^(${APPEARANCE_SPLIT_RACE_TESTS})\$/.*/$1\$" -test.count=1
 }
 
 race_nativeui_shard() {
   local shard="$1" shards="$2"
   nativeui_binary
-  local list mine
-  list="$(cd ./internal/nativeui && "$NATIVEUI_TEST" -test.list . | grep -E '^(Test|Example|Fuzz)' | grep -Ev "^(${NON_RACE_TESTS}|${SPLIT_RACE_TESTS})\$")"
-  mine="$(printf '%s\n' "$list" | awk -v n="$shards" -v k="$shard" '(NR - 1) % n == k - 1')"
-  echo "shard $shard/$shards runs $(printf '%s\n' "$mine" | grep -c . || true) tests"
-  (cd ./internal/nativeui && "$NATIVEUI_TEST" -test.run "^($(printf '%s\n' "$mine" | paste -sd '|' -))\$" -test.count=1)
+  local tests shard_tests
+  tests="$(run_nativeui_binary -test.list . | grep -E '^(Test|Example|Fuzz)' | grep -Ev "^(${NON_RACE_TESTS}|${APPEARANCE_SPLIT_RACE_TESTS})\$")"
+  shard_tests="$(printf '%s\n' "$tests" | awk -v n="$shards" -v k="$shard" '(NR - 1) % n == k - 1')"
+  echo "shard $shard/$shards runs $(printf '%s\n' "$shard_tests" | grep -c . || true) tests"
+  run_nativeui_binary -test.run "^($(printf '%s\n' "$shard_tests" | paste -sd '|' -))\$" -test.count=1
 }
 
 race() {

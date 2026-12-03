@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-var offMainWindowMembers = map[string]bool{
+var offMainSafeWindowMembers = map[string]bool{
 	"host": true, "win": true, "ctx": true, "cancel": true, "noticeMu": true, "drawMu": true,
 	"Context": true, "Native": true, "OpenFiles": true, "OpenRecentDocument": true,
 }
@@ -102,14 +102,14 @@ func writeScanFixture(t *testing.T, dir, name, text string) {
 }
 
 type windowScan struct {
-	fset    *token.FileSet
-	funcs   map[string]*ast.FuncDecl
-	tests   map[string]bool
-	owned   map[string]bool
-	results map[string][]int
-	tracked map[string]map[string]bool
-	queue   []string
-	reads   map[string]bool
+	fset          *token.FileSet
+	funcs         map[string]*ast.FuncDecl
+	inTestFile    map[string]bool
+	mainOwned     map[string]bool
+	windowResults map[string][]int
+	tracked       map[string]map[string]bool
+	queue         []string
+	reads         map[string]bool
 }
 
 func offMainWindowReads(dir string) ([]string, error) {
@@ -118,13 +118,13 @@ func offMainWindowReads(dir string) ([]string, error) {
 		return nil, err
 	}
 	s := &windowScan{
-		fset:    token.NewFileSet(),
-		funcs:   map[string]*ast.FuncDecl{},
-		tests:   map[string]bool{},
-		owned:   map[string]bool{},
-		results: map[string][]int{},
-		tracked: map[string]map[string]bool{},
-		reads:   map[string]bool{},
+		fset:          token.NewFileSet(),
+		funcs:         map[string]*ast.FuncDecl{},
+		inTestFile:    map[string]bool{},
+		mainOwned:     map[string]bool{},
+		windowResults: map[string][]int{},
+		tracked:       map[string]map[string]bool{},
+		reads:         map[string]bool{},
 	}
 	for _, path := range paths {
 		file, err := parser.ParseFile(s.fset, path, nil, 0)
@@ -133,11 +133,11 @@ func offMainWindowReads(dir string) ([]string, error) {
 		}
 		s.index(file, strings.HasSuffix(path, "_test.go"))
 	}
-	for name := range offMainWindowMembers {
-		delete(s.owned, name)
+	for name := range offMainSafeWindowMembers {
+		delete(s.mainOwned, name)
 	}
 	for name, fn := range s.funcs {
-		if s.tests[name] && callsFunc(fn.Body, "feedbackApp") {
+		if s.inTestFile[name] && callsFunc(fn.Body, "feedbackApp") {
 			s.track(name)
 		}
 	}
@@ -166,7 +166,7 @@ func (s *windowScan) index(file *ast.File, test bool) {
 				if st, ok := ts.Type.(*ast.StructType); ok {
 					for _, field := range st.Fields.List {
 						for _, name := range field.Names {
-							s.owned[name.Name] = true
+							s.mainOwned[name.Name] = true
 						}
 					}
 				}
@@ -174,13 +174,13 @@ func (s *windowScan) index(file *ast.File, test bool) {
 		case *ast.FuncDecl:
 			if d.Recv != nil {
 				if isWindowPointer(d.Recv.List[0].Type) {
-					s.owned[d.Name.Name] = true
+					s.mainOwned[d.Name.Name] = true
 				}
 				continue
 			}
 			s.funcs[d.Name.Name] = d
-			s.tests[d.Name.Name] = test
-			s.results[d.Name.Name] = windowResults(d.Type.Results)
+			s.inTestFile[d.Name.Name] = test
+			s.windowResults[d.Name.Name] = windowResultIndexes(d.Type.Results)
 		}
 	}
 }
@@ -210,13 +210,13 @@ func (s *windowScan) walk(fn string) {
 	offMain(decl.Body, func(n ast.Node) {
 		switch x := n.(type) {
 		case *ast.SelectorExpr:
-			if id, ok := x.X.(*ast.Ident); ok && windows[id.Name] && s.owned[x.Sel.Name] {
+			if id, ok := x.X.(*ast.Ident); ok && windows[id.Name] && s.mainOwned[x.Sel.Name] {
 				pos := s.fset.Position(x.Pos())
 				s.reads[fmt.Sprintf("%s:%d:%d %s reads %s.%s", filepath.Base(pos.Filename), pos.Line, pos.Column, fn, id.Name, x.Sel.Name)] = true
 			}
 		case *ast.CallExpr:
 			id, ok := x.Fun.(*ast.Ident)
-			if !ok || !s.tests[id.Name] {
+			if !ok || !s.inTestFile[id.Name] {
 				return
 			}
 			params := paramNames(s.funcs[id.Name].Type.Params)
@@ -246,7 +246,7 @@ func (s *windowScan) collectWindows(body *ast.BlockStmt, windows map[string]bool
 			if !ok {
 				return true
 			}
-			for _, i := range s.results[id.Name] {
+			for _, i := range s.windowResults[id.Name] {
 				if i < len(x.Lhs) {
 					if name, ok := x.Lhs[i].(*ast.Ident); ok && name.Name != "_" {
 						windows[name.Name] = true
@@ -314,7 +314,7 @@ func isWindowPointer(expr ast.Expr) bool {
 	return ok && id.Name == "Window"
 }
 
-func windowResults(results *ast.FieldList) []int {
+func windowResultIndexes(results *ast.FieldList) []int {
 	if results == nil {
 		return nil
 	}

@@ -227,7 +227,7 @@ func checkHomeWorkspaceEntryInput(t *testing.T, keyboard bool) {
 			return
 		}
 	})
-	started := false
+	var started bool
 	waitForFeedback(t, func() bool {
 		if w.snapshot.Page != workspace.WindowPageWorkspace {
 			return false
@@ -245,7 +245,9 @@ func checkHomeWorkspaceEntryInput(t *testing.T, keyboard bool) {
 		t.Error("keyboard Return played the photographic entry fade")
 	}
 	if !keyboard && !started {
-		t.Error("pointer click did not play the photographic entry fade")
+		mygo.RunOnMain(func() {
+			t.Errorf("pointer click did not play the photographic entry fade: active %v plate %v pending %v hold %v keyboard %v opacity %v", w.shell.homeEntryPhase.active(), w.shell.homeEntryPlate != nil, w.shell.homeEntryPending, w.shell.homeEntryHold, w.shell.homeEntryKeyboard, w.shell.homeEntryOpacity)
+		})
 	}
 }
 

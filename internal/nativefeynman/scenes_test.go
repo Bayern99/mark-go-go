@@ -257,7 +257,7 @@ func TestShellScenes(t *testing.T) {
 				p.window = sceneWindow
 				p.state.root = model.Workspace.Root
 			}
-			reviewScene := nativereview.NewScene(sceneWindow, sceneReview())
+			reviewScene := nativereview.NewScene(sceneWindow, sceneReview(strings.HasPrefix(sc.name, "checkpoints_same_")))
 			slots := nativeui.Slots{
 				Document: func(c *ui.Context) {
 					field := source.View(c.Key("scene-doc"), false).Grow(1).MinHeight(0).FillWidth()
@@ -278,6 +278,8 @@ func TestShellScenes(t *testing.T) {
 			case strings.HasPrefix(sc.name, "proposals_") || sc.name == "feynman-review":
 				reviewScene.OpenProposals()
 				slots.Review = reviewScene.Proposals
+			case strings.HasPrefix(sc.name, "checkpoints_same_"):
+				slots.Checkpoints = reviewScene.Checkpoints
 			case strings.HasPrefix(sc.name, "checkpoints_"):
 				reviewScene.ShowCheckpointList()
 				slots.Checkpoints = reviewScene.Checkpoints
@@ -437,6 +439,8 @@ func sceneWitnesses(sc shellScene) []string {
 		return []string{"Dismiss alert"}
 	case strings.HasPrefix(sc.name, "proposals_"):
 		return []string{"Apply decisions", "Dismiss proposal"}
+	case strings.HasPrefix(sc.name, "checkpoints_same_"):
+		return []string{"No differences from the current text", "Restore shown version"}
 	case strings.HasPrefix(sc.name, "checkpoints_"):
 		return []string{"Create checkpoint"}
 	case strings.HasPrefix(sc.name, "diff_"):

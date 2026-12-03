@@ -408,6 +408,15 @@ func extractClusters(before, after string) ([]textLine, []textLine, []editOp, []
 	return a, b, ops, clusters
 }
 
+type Comparison struct {
+	Identical bool
+	Hunks     []DiffHunk
+}
+
+func Compare(before, after string) Comparison {
+	return Comparison{Identical: before == after, Hunks: ComputeDiff(before, after)}
+}
+
 func ComputeDiff(before, after string) []DiffHunk {
 	return BuildHunks(before, after, DefaultContextLines)
 }

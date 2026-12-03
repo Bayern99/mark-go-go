@@ -43,6 +43,9 @@
 | 设置中心 · Settings Center | `⌘,` 打开的主窗口设置视图。分类导航直接坐在 Space 布景上，分组卡片在复用的文档纸页里。窄窗的分类入口在布景栏，搜索在纸页里。返回后恢复原来的工作区视图。 |
 | 设置页 · Settings page | 通过 `SettingsPage` 注册的设置分类或插件详情分区；拥有标签、图标、关键词、绘制、可见性与可选重置行为。 |
 | 插件 · Plugin | 可在 `Settings / Plugins` 单独开关的功能模块（Feynman、GenUI、Git Checkpoints）。GenUI 缺省开启，其余缺省关闭；开关保存在 `mgo.plugin.*`。插件自己的设置在 `Settings / Plugins / <Plugin>`。 |
+| 外部依赖 · External dependency | 用户自己安装、应用会调用的命令：Feynman CLI、GenUI 各后端的命令（Codex 还需要它背后的 `codex`，Custom ACP 是用户填写的命令）与 Pandoc。应用不代装，也不代管凭证。应用自己的 `markgogo` 命令不算外部依赖。 |
+| 就绪状态 · Readiness | 某个外部依赖在本机当前能否使用：检查中（checking）、可用（ready）、已找到未确认（unverified）、未安装（not-installed）、需登录（needs-login）、版本过旧（outdated）、无法运行（broken）。插件的就绪状态由它当前用到的外部依赖推出；GenUI 没有选后端时是插件自己的未设置（Not set up），不是某个依赖的就绪状态。没有外部依赖的功能始终可用。 |
+| Setup 卡片 · Setup card | 插件未就绪时，在插件详情页页首与插件面板里代替不可用操作的卡片：写明缺什么、找过哪里、下一步做什么，只给一个主操作。 |
 | 命令栏 · Command Bar | `⌘K` 打开的浮层，搜索原文、文件、标题并执行命令。 |
 | 色调 · Tone | Portrait 的一组语义配色：Neutral、Accent（即 Success）、Info、Warning 或 Danger。 |
 | 托盘 · Frame | 放在纸面上、比内容外扩一圈的浅色衬底，用来把一组卡片或控件收在一起。 |

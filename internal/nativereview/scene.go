@@ -2,6 +2,7 @@ package nativereview
 
 import (
 	"context"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/review"
@@ -13,6 +14,7 @@ type SceneState struct {
 	Compared    review.ChangeProposal
 	Comparison  *review.Comparison
 	Checkpoints []review.Checkpoint
+	Reused      *review.Checkpoint
 }
 
 type Scene struct{ p *panel }
@@ -42,6 +44,10 @@ func NewScene(win *nativeui.Window, state SceneState) *Scene {
 		if len(state.Checkpoints) > 0 && state.Comparison != nil {
 			checkpoints.comparing, checkpoints.comparison, checkpoints.base = true, *state.Comparison, p.base
 			checkpoints.original = p.base.text
+		}
+		if state.Reused != nil {
+			checkpoints.selected = state.Reused.ID
+			checkpoints.createOp.Finish(checkpointSaved(review.CheckpointCreation{Checkpoint: *state.Reused, Checkpoints: state.Checkpoints}), nil, time.Now())
 		}
 		p.checkpointDocs[doc.ID] = checkpoints
 	}

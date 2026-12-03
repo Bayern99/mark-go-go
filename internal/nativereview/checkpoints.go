@@ -12,7 +12,7 @@ import (
 
 type checkpointSource interface {
 	List(ctx context.Context, documentID, path string) ([]review.Checkpoint, error)
-	Create(ctx context.Context, documentID, path, expectedText, label, source string) ([]review.Checkpoint, error)
+	Create(ctx context.Context, documentID, path, expectedText, label, source string) (review.CheckpointCreation, error)
 	Read(ctx context.Context, documentID, path, checkpointID string) (string, error)
 }
 
@@ -25,6 +25,7 @@ type checkpointState struct {
 	shown                                review.Checkpoint
 	comparison                           review.Comparison
 	compareOp                            portrait.AsyncOperation
+	createOp                             portrait.AsyncOperation
 	confirmOpen                          bool
 	confirmKeys                          portrait.KeyTrigger
 	restoreReturn                        ui.Handle
@@ -50,6 +51,13 @@ func compareResult(comparison review.Comparison) string {
 		return "No differences"
 	}
 	return "Differences found"
+}
+
+func checkpointSaved(creation review.CheckpointCreation) string {
+	if !creation.Created {
+		return "Already saved as “" + checkpointName(creation.Checkpoint) + "”"
+	}
+	return "Saved as “" + checkpointName(creation.Checkpoint) + "”"
 }
 
 func (s *checkpointState) item(id string) review.Checkpoint {
@@ -79,16 +87,26 @@ func (p *panel) drawCheckpoints(c *ui.Context) {
 		ui.Row(c).Gap(portrait.Form.Gap).Children(func() {
 			field := portrait.TextField(c, &s.label, portrait.FieldSpec{Label: "Checkpoint label", Placeholder: "Optional label", Size: portrait.Form.FieldCompact})
 			field.Frame().Grow(1)
-			label := field.Input()
+			input := field.Input()
 			canCreate := !s.busy && !active.Edited && !active.Conflict && !active.Deleted
-			if portrait.ButtonWith(c, "Create checkpoint", "Create checkpoint", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Form.FieldCompact}).Disabled(!canCreate).Clicked() || label.Submitted() && canCreate {
+			save := func() {
 				if err := p.win.Publish(); err != nil {
-					s.errorText = err.Error()
-				} else {
-					p.createCheckpoint(s)
+					s.createOp.Finish("", err, p.clock())
+					return
 				}
+				p.createCheckpoint(s)
+			}
+			portrait.AsyncButton(c, "checkpoints-Create", "Create checkpoint", "Create checkpoint", portrait.AsyncButtonSpec{
+				Button:       portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Form.FieldCompact, Disabled: !canCreate},
+				PendingTitle: "Saving…",
+				State:        &s.createOp,
+				OnPress:      save,
+			})
+			if input.Submitted() && canCreate && s.createOp.Start() {
+				save()
 			}
 		})
+		portrait.AsyncResult(c, "checkpoints-save-result", &s.createOp)
 		if active.Edited || active.Conflict || active.Deleted {
 			portrait.Caption(c, "Save the current document and resolve any conflicts to create a checkpoint.").Wrap()
 		}
@@ -193,14 +211,19 @@ func (p *panel) createCheckpoint(s *checkpointState) {
 	base := read(p.win)
 	label := strings.TrimSpace(s.label)
 	p.checkpointTask(s, func() func() {
-		list, err := p.checkpoints.Create(p.ctx, s.id, s.path, base.text, label, "user")
+		creation, err := p.checkpoints.Create(p.ctx, s.id, s.path, base.text, label, "user")
 		return func() {
 			if err == nil {
 				s.label = ""
 				s.comparing = false
-				s.selected = ""
+				s.selected = creation.Checkpoint.ID
 			}
-			s.updateList(list, err)
+			s.updateList(creation.Checkpoints, err)
+			if err != nil {
+				s.createOp.Finish("", err, p.clock())
+				return
+			}
+			s.createOp.Finish(checkpointSaved(creation), nil, p.clock())
 		}
 	})
 }

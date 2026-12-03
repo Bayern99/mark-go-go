@@ -37,7 +37,16 @@ func callTool(t *testing.T, urlStr, token, sid, name string, args map[string]any
 	return out
 }
 
-func TestConcurrentMCPCheckpointCallsReturnTheirOwnSnapshot(t *testing.T) {
+func decodeCheckpointReply(t *testing.T, result mcpCallToolResult) checkpointReply {
+	t.Helper()
+	var reply checkpointReply
+	if err := json.Unmarshal([]byte(result.Content[0].Text), &reply); err != nil {
+		t.Fatalf("decode create_checkpoint answer %q: %v", result.Content[0].Text, err)
+	}
+	return reply
+}
+
+func TestConcurrentMCPCheckpointCallsOfUnchangedTextWriteOneSnapshot(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	root := fsutil.CanonicalPath(t.TempDir())
 	if out, err := exec.Command("git", "init", "--quiet", root).CombinedOutput(); err != nil {
@@ -46,11 +55,12 @@ func TestConcurrentMCPCheckpointCallsReturnTheirOwnSnapshot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "paper.md"), []byte("# Paper\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	srv := NewServer(Dependencies{Workspace: &testWorkspaceHarness{svc: workspace.NewService(), root: root}})
+	wsSvc := workspace.NewService()
+	srv := NewServer(Dependencies{Workspace: &testWorkspaceHarness{svc: wsSvc, root: root}})
 	t.Cleanup(func() { _ = srv.Close() })
 	token, sid := initTestSession(t, srv, root, review.WorkDir(t.TempDir(), root))
 	start := make(chan struct{})
-	results := make(chan review.Checkpoint, 8)
+	results := make(chan checkpointReply, 8)
 	var workers sync.WaitGroup
 	for i := range 8 {
 		workers.Go(func() {
@@ -61,27 +71,44 @@ func TestConcurrentMCPCheckpointCallsReturnTheirOwnSnapshot(t *testing.T) {
 				t.Errorf("create %q failed: %+v", label, result)
 				return
 			}
-			var reply struct{ Checkpoint review.Checkpoint }
+			var reply checkpointReply
 			if err := json.Unmarshal([]byte(result.Content[0].Text), &reply); err != nil {
 				t.Error(err)
 				return
 			}
-			if reply.Checkpoint.Label != label {
-				t.Errorf("request %q received %q", label, reply.Checkpoint.Label)
-			}
-			results <- reply.Checkpoint
+			results <- reply
 		})
 	}
 	close(start)
 	workers.Wait()
 	close(results)
-	ids := map[string]bool{}
-	for cp := range results {
-		ids[cp.ID] = true
+	ids, writers, created := map[string]bool{}, 0, 0
+	for reply := range results {
+		ids[reply.Checkpoint.ID] = true
+		writers++
+		if reply.Created {
+			created++
+		}
+		if reply.CheckpointsCount != 1 {
+			t.Errorf("checkpointsCount = %d, want 1 aka %+v", reply.CheckpointsCount, reply)
+		}
 	}
-	if len(ids) != 8 || ids[""] {
-		t.Errorf("expected eight unique Checkpoint IDs, got %v", ids)
+	if writers != 8 || len(ids) != 1 || ids[""] {
+		t.Errorf("%d answers named %v; want eight calls reporting one checkpoint", writers, ids)
 	}
+	if created != 1 {
+		t.Errorf("%d of eight calls reported created: true, want exactly one", created)
+	}
+	cps, err := review.ListCheckpoints(context.Background(), root, filepath.Join(root, "paper.md"), wsSvc.UserDataDir())
+	if err != nil || len(cps) != 1 {
+		t.Fatalf("checkpoints on disk = %+v, %v; want one snapshot", cps, err)
+	}
+}
+
+type checkpointReply struct {
+	Created          bool              `json:"created"`
+	Checkpoint       review.Checkpoint `json:"checkpoint"`
+	CheckpointsCount int               `json:"checkpointsCount"`
 }
 
 func TestMCPToolsEndToEnd(t *testing.T) {
@@ -141,6 +168,9 @@ func TestMCPToolsEndToEnd(t *testing.T) {
 	var toolNames []string
 	for _, tl := range listedTools.Tools {
 		toolNames = append(toolNames, tl.Name)
+		if tl.Name == "create_checkpoint" && !strings.Contains(tl.Description, "created: false") {
+			t.Errorf("create_checkpoint description does not tell the agent about reuse: %q", tl.Description)
+		}
 	}
 	for _, want := range []string{"propose_edit", "create_document", "open_document", "write_genui_view", "create_checkpoint"} {
 		if !slices.Contains(toolNames, want) {
@@ -456,12 +486,28 @@ func TestMCPToolsEndToEnd(t *testing.T) {
 	if cpRes.IsError {
 		t.Fatalf("create_checkpoint failed: %+v", cpRes.Content)
 	}
+	firstCP := decodeCheckpointReply(t, cpRes)
+	if !firstCP.Created || firstCP.CheckpointsCount != 1 {
+		t.Fatalf("first create_checkpoint = %+v; want a new checkpoint", firstCP)
+	}
 	cps, err := review.ListCheckpoints(context.Background(), root, filepath.Join(root, "outputs", "summary.md"), wsSvc.UserDataDir())
 	if err != nil {
 		t.Fatalf("ListCheckpoints failed: %v", err)
 	}
 	if len(cps) != 1 || cps[0].Label != "Initial research summary" || cps[0].Source != "mcp" {
 		t.Fatalf("unexpected checkpoints: %+v", cps)
+	}
+
+	againCP := callTool(t, srv.URL(), token, sid, "create_checkpoint", map[string]any{
+		"path":  "outputs/summary.md",
+		"label": "Same document again",
+	})
+	if againCP.IsError {
+		t.Fatalf("second create_checkpoint failed: %+v", againCP.Content)
+	}
+	reused := decodeCheckpointReply(t, againCP)
+	if reused.Created || reused.Checkpoint.ID != firstCP.Checkpoint.ID || reused.CheckpointsCount != 1 {
+		t.Fatalf("repeated create_checkpoint = %+v; want %+v reused", reused, firstCP.Checkpoint)
 	}
 
 	rm := feynman.NewResearchManager(nil)

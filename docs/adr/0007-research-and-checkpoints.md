@@ -19,3 +19,5 @@ Git 检查点面向正在编辑的一份原文。宿主按仓库内的路径将�
 - **`internal/nativereview/diff.go`**：diff 的文本切分保留每一行的行尾 terminator，最后一行没有换行时 terminator 为空；只有这样，CRLF、LF 与缺失末尾换行才能在审阅中区分。
 - **`internal/nativereview/panels.go`**：被关闭的提议保留 hunks 与已作决定，Undo 以原 proposal ID 重新提交并回放决定；超时后的 toast 不再能恢复提议。
 - **`internal/nativereview/panels.go`**：提议标签以 proposal ID 为 key，而不是以文件名或显示标签为 key；同名文档用所在文件夹消歧，因此 ID 记录不一致或 basename 相同也不会合并两个提议。
+- **`internal/review/checkpoints.go`**：创建检查点与去重在同一把进程内锁里完成：先与这份原文最新一份快照逐字节比较（与 `Compare` 判定“相同”的口径一致），相同则返回那一份并标记未写入，不新建引用或本地快照，因此重复内容不占每篇 50 份的配额；比较与写入不能分开，否则两个并发调用都会写入。返回结构与存储格式无关，快照格式与配额不变。
+- **`internal/mcp/toolcalls.go`**：`create_checkpoint` 的 `created` 取创建路径的真实结果，复用时为 `false`、`checkpointsCount` 不变；`markgogo checkpoint` 只是转调，原样输出同一个结果，因此重复保存时命令行也报告复用。

@@ -105,7 +105,7 @@ func TestInstallingTheSkillWritesIntoTheAppsOwnFolder(t *testing.T) {
 
 func TestAgentGuidesIdentifyWhichOperationsTakeEffectImmediately(t *testing.T) {
 	for _, guide := range []string{GeneralPrompt("/tmp/ipc.sock"), Skill()} {
-		for _, phrase := range []string{"review", "immediately creates", "refuses to overwrite", "immediately replaces", "immediately snapshots"} {
+		for _, phrase := range []string{"review", "immediately creates", "refuses to overwrite", "immediately replaces", "immediately snapshots", "created: false"} {
 			if !strings.Contains(guide, phrase) {
 				t.Errorf("agent guide lacks %q", phrase)
 			}

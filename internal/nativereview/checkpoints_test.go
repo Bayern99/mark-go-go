@@ -14,6 +14,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+var (
+	fixtureCheckpointBeforeEdits = review.Checkpoint{
+		ID: "c1", CreatedAt: time.Date(2026, time.January, 14, 9, 30, 0, 0, time.Local).UnixMilli(), Label: "Before edits", Backend: "git",
+	}
+	fixtureCheckpointFirstDraft = review.Checkpoint{
+		ID: "c2", CreatedAt: time.Date(2026, time.January, 14, 8, 5, 0, 0, time.Local).UnixMilli(), Label: "First draft", Backend: "git",
+	}
+)
+
 func TestCheckpointCompareOfTheShownVersionShowsNoDifferences(t *testing.T) {
 	f := newCheckpointCompareFixture(t, "current text\n", review.Checkpoint{
 		ID: "c1", CreatedAt: time.Date(2026, time.January, 14, 9, 30, 0, 0, time.Local).UnixMilli(), Label: "Before edits", Backend: "local",
@@ -92,16 +101,20 @@ func TestCheckpointCompareThatCannotReadEndsWithTheReason(t *testing.T) {
 }
 
 type fixtureCheckpoints struct {
-	items []review.Checkpoint
-	read  func() (string, error)
+	items  []review.Checkpoint
+	read   func() (string, error)
+	create func() (review.CheckpointCreation, error)
 }
 
 func (f fixtureCheckpoints) List(context.Context, string, string) ([]review.Checkpoint, error) {
 	return f.items, nil
 }
 
-func (f fixtureCheckpoints) Create(context.Context, string, string, string, string, string) ([]review.Checkpoint, error) {
-	return f.items, nil
+func (f fixtureCheckpoints) Create(context.Context, string, string, string, string, string) (review.CheckpointCreation, error) {
+	if f.create != nil {
+		return f.create()
+	}
+	return review.CheckpointCreation{Checkpoints: f.items}, nil
 }
 
 func (f fixtureCheckpoints) Read(context.Context, string, string, string) (string, error) {
@@ -227,4 +240,119 @@ func TestCheckpointRowsKeepTheirFocusRingInsideTheList(t *testing.T) {
 	if inset := name.Y - list.Bounds.Y; inset < 2.5 {
 		t.Fatalf("the first checkpoint row starts %.1f from the list top %v; a focused row's ring would clip", inset, list.Bounds)
 	}
+}
+
+func TestSavingUnchangedTextReusesAndSelectsTheNewestCheckpoint(t *testing.T) {
+	f := newCheckpointSaveFixture(t, review.CheckpointCreation{
+		Checkpoint:  fixtureCheckpointBeforeEdits,
+		Checkpoints: []review.Checkpoint{fixtureCheckpointBeforeEdits, fixtureCheckpointFirstDraft},
+	})
+	if err := f.app.Click("Create checkpoint"); err != nil {
+		t.Fatal(err)
+	}
+	f.app.Frame()
+	save, ok := f.app.AccessByRole(ui.RoleButton, "Create checkpoint")
+	if !ok || !save.Busy || !save.Disabled || !f.app.HasText("Saving…") {
+		t.Fatalf("pending Create checkpoint = %+v, present=%t", save, ok)
+	}
+	f.release()
+	f.app.Frame()
+	if !f.app.HasText("Already saved as “Before edits” · 12:03:41") {
+		t.Fatalf("a repeated save left no reused result: %q", f.app.Texts())
+	}
+	newest, ok := f.app.AccessByRole(ui.RoleButton, "Before edits · Git ref · 2026-01-14 09:30")
+	if !ok || !newest.Checked {
+		t.Fatalf("the newest checkpoint row = %+v, present=%t; want it selected", newest, ok)
+	}
+	older, ok := f.app.AccessByRole(ui.RoleButton, "First draft · Git ref · 2026-01-14 08:05")
+	if !ok || older.Checked {
+		t.Fatalf("the older checkpoint row = %+v, present=%t; want it no longer selected", older, ok)
+	}
+	if save, _ = f.app.AccessByRole(ui.RoleButton, "Create checkpoint"); save.Busy || save.Disabled {
+		t.Fatalf("Create checkpoint after the reuse = %+v; want it idle", save)
+	}
+	if rows := checkpointRows(f.app); rows != 2 {
+		t.Fatalf("the list shows %d snapshot rows; want the two it started with", rows)
+	}
+}
+
+func checkpointRows(app *ui.Tester) int {
+	rows := 0
+	for _, info := range app.AccessAll() {
+		if info.Role != ui.RoleButton {
+			continue
+		}
+		if strings.Contains(info.Name, " · Git ref · ") || strings.Contains(info.Name, " · Local snapshot · ") {
+			rows++
+		}
+	}
+	return rows
+}
+
+func TestSavingChangedTextRecordsANewCheckpoint(t *testing.T) {
+	fresh := review.Checkpoint{
+		ID: "c3", CreatedAt: time.Date(2026, time.January, 14, 11, 0, 0, 0, time.Local).UnixMilli(), Label: "Fresh note", Backend: "git",
+	}
+	f := newCheckpointSaveFixture(t, review.CheckpointCreation{
+		Checkpoint:  fresh,
+		Created:     true,
+		Checkpoints: []review.Checkpoint{fresh, fixtureCheckpointBeforeEdits, fixtureCheckpointFirstDraft},
+	})
+	if err := f.app.Click("Create checkpoint"); err != nil {
+		t.Fatal(err)
+	}
+	f.app.Frame()
+	f.release()
+	f.app.Frame()
+	if !f.app.HasText("Saved as “Fresh note” · 12:03:41") {
+		t.Fatalf("a new save left no result: %q", f.app.Texts())
+	}
+	row, ok := f.app.AccessByRole(ui.RoleButton, "Fresh note · Git ref · 2026-01-14 11:00")
+	if !ok || !row.Checked {
+		t.Fatalf("the new checkpoint row = %+v, present=%t; want it selected", row, ok)
+	}
+	if !f.app.HasText("Before edits · Git ref · 2026-01-14 09:30") {
+		t.Fatalf("the earlier checkpoints are gone: %q", f.app.Texts())
+	}
+	if rows := checkpointRows(f.app); rows != 3 {
+		t.Fatalf("the list shows %d snapshot rows; want the three the save returned", rows)
+	}
+}
+
+type checkpointSaveFixture struct {
+	app                *ui.Tester
+	started, releaseCh chan struct{}
+	finished           chan struct{}
+}
+
+func (f *checkpointSaveFixture) release() {
+	<-f.started
+	close(f.releaseCh)
+	<-f.finished
+}
+
+func newCheckpointSaveFixture(t *testing.T, creation review.CheckpointCreation) *checkpointSaveFixture {
+	t.Helper()
+	const root = "/workspace"
+	path := root + "/Quiet Software.md"
+	win := nativeui.SceneWindow(workspace.WorkspaceSnapshot{
+		Root: root, ActiveID: "a", Documents: []workspace.DocumentInfo{{WorkspaceRoot: root, ID: "a", Path: path}},
+	}, workspace.NavSnapshot{}, nil, "current text\n", portrait.DefaultSpace, false)
+	f := &checkpointSaveFixture{started: make(chan struct{}), releaseCh: make(chan struct{}), finished: make(chan struct{})}
+	state := &checkpointState{id: "a", path: path, loaded: true, items: []review.Checkpoint{fixtureCheckpointBeforeEdits, fixtureCheckpointFirstDraft}, selected: fixtureCheckpointFirstDraft.ID}
+	p := &panel{
+		win: win,
+		ctx: context.Background(),
+		checkpoints: fixtureCheckpoints{items: state.items, create: func() (review.CheckpointCreation, error) {
+			close(f.started)
+			<-f.releaseCh
+			return creation, nil
+		}},
+		checkpointDocs: map[string]*checkpointState{"a": state},
+		update:         func(change func()) { change(); close(f.finished) },
+		now:            func() time.Time { return time.Date(2026, time.March, 8, 12, 3, 41, 0, time.UTC) },
+	}
+	f.app = ui.NewTester(func(c *ui.Context) { p.drawCheckpoints(c) }, 520, 720)
+	f.app.Frame()
+	return f
 }

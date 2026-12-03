@@ -9,7 +9,7 @@
 - **When changes take effect**: only edit proposals (`markgogo propose`, MCP tool `propose_edit`) go to the review queue and change the document after you accept them. The other writes take effect immediately:
   - `markgogo new` (`create_document`) creates a document and never overwrites an existing file;
   - `markgogo genui write` (`write_genui_view`) validates and then replaces the reading view;
-  - `markgogo checkpoint` (`create_checkpoint`) snapshots a saved document.
+  - `markgogo checkpoint` (`create_checkpoint`) snapshots a saved document; when the text matches the newest checkpoint of that document it writes nothing and returns that checkpoint with `created: false`.
 - **Protocol**: the channel speaks MCP `2026-07-28` (`server/discover` and a per-request `_meta` version) and also accepts the `2025-11-25` `initialize` handshake from older clients.
 
 The reading view format is in [the GenUI view format](genui/view-format.md); the local agents that generate a view are in [GenUI backends](genui/backends.en.md).

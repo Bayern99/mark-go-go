@@ -51,3 +51,5 @@ Status: accepted
 - **`internal/review/diff.go`**：`Compare` 在 hunks 之外返回“相同”标记，判定为逐字节相等；只有空白、制表符或 CRLF 不同的两份文字仍算不同，沿用审阅差异里这些差异必须可见的约定。
 - **`internal/nativereview/checkpoints.go`**：Compare 用 Portrait 的异步按钮与结果行；相同版本显示带该检查点标签与时间的空状态，`Restore shown version` 保持禁用，并在可访问说明与提示里写明原因。
 - **`internal/nativereview/checkpoints.go`**：检查点面板通过 `checkpointSource` 小接口调用 `review.CheckpointHost`，主线程回调与完成时间可注入；界面测试因此能同步驱动一次比较，不启动真实文件与 Git。
+- **`internal/nativereview/checkpoints.go`**：保存检查点走 Portrait 的异步按钮与结果行，进行中显示 `Saving…`；结果行在写入时写 `Saved as “<label>”`，复用已有快照时写 `Already saved as “<label>”` 并选中那一行，快照数量不变。
+- **`internal/nativereview/scene.go`**：验收场景可以直接带上一次复用保存的结果，截图基线覆盖重复保存状态，按钮与结果行仍由生产绘制代码画出。

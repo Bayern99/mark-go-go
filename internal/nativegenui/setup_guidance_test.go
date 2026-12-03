@@ -151,6 +151,8 @@ func TestGenUISetupActionsAreMutuallyExclusiveAndTimestampResults(t *testing.T) 
 	p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) {
 		return &documentView{}, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, true
 	}
+
+	p.setupStarted = true
 	app := setupPageTester(p)
 	clickButton(t, app, "Check again")
 	<-checkStarted
@@ -300,5 +302,43 @@ func TestGenUISetupGuideWalksReadinessWithoutImplicitProcesses(t *testing.T) {
 	}
 	if checks < 4 {
 		t.Fatalf("light readiness checked only %d backends", checks)
+	}
+}
+
+func TestReadyBackendKeepsGenerationForADocumentWithoutAView(t *testing.T) {
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendCodex
+	p := &panel{settings: settings}
+	p.status(genui.BackendCodex).probe.Status = genui.AgentUnknown
+	v := &documentView{}
+	p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) {
+		return v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, true
+	}
+	p.startGeneration = func(*documentView, []string) {}
+	app := ui.NewTester(func(c *ui.Context) {
+		p.drawCommandDock(c, v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, false)
+	}, 520, 160)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleButton, "Set up GenUI…"); ok {
+		t.Fatal("a backend that is not known to fail was replaced by the setup card")
+	}
+	if _, ok := app.AccessByRole(ui.RoleGroup, "GenUI setup"); ok {
+		t.Fatal("a backend that is not known to fail showed the compact setup card")
+	}
+}
+
+func TestLoadModelsStepIsNotDoneWithAnEmptyModelList(t *testing.T) {
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendPi
+	p, _ := settingsPanel(t, settings)
+	state := p.status(genui.BackendPi)
+	state.probe.Status = genui.AgentLoginRequired
+	state.catalog.Models = []genui.ModelOption{}
+	if got := p.setupProgress(); got != "Step 4 · Sign in to Pi" {
+		t.Fatalf("progress with an empty Pi model list = %q, want the sign-in step", got)
+	}
+	state.probe.Status = genui.AgentUnknown
+	if got := p.setupProgress(); got != "Step 3 · Load models" {
+		t.Fatalf("progress with an empty model list = %q, want the Load models step", got)
 	}
 }

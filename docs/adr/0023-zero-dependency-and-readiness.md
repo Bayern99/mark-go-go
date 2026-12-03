@@ -49,3 +49,4 @@ Status: accepted
 - **`internal/nativegenui/settings_actions.go`**：生成操作在未设置、未安装、需登录、版本过旧或无法运行时换成 `Set up GenUI…`；`unverified` 与未检查不阻止生成。
 - **`internal/workspace/settings.go`**：在设置里为当前自动探测出的后端选择模型，也算用户明确选择了这个后端，之后的探测不再改写它。
 - **`internal/nativegenui/setup_guidance.go`**：完整 Setup 卡片只从 GenUI 设置页的 `DrawHead` 绘制，文档视图与面板复用同一状态生成紧凑卡片；已安装后端的预选只改会话内设置，不经过保存路径，只有用户点击后端才成为明确选择。轻检查与模型读取使用互斥的 `AsyncOperation`，绘制卡片不重新读取设置存储或启动进程；只有 `Load models` 启动模型会话，只有 `Generate reading view` 调用现有生成路径。
+- **`internal/nativegenui/setup_guidance.go`**：文档视图与面板只在后端已知会失败时显示紧凑卡片，`unverified` 与未检查照常显示生成操作；设置页的分步卡片在同样条件下出现，开始后保留到当前文档有第一个阅读视图，第 5 步才有 `Generate reading view`。卡片同一时刻只有一个主操作：模型列表读到之前是 `Load models`，之后是 `Generate reading view`。自检命令与 Pi 登录命令取自后端定义与用户填写的命令。

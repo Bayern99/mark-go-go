@@ -79,6 +79,7 @@ type panel struct {
 	edits          map[string]*backendEdit
 	backends       map[string]*backendStatus
 	setupDismissed bool
+	setupStarted   bool
 	setupProvider  string
 	setupCheck     portrait.AsyncOperation
 	setupLoad      portrait.AsyncOperation

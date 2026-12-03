@@ -9,7 +9,7 @@ AI 相关的设置分在两处，作用不同：
 
 可选四种后端，没有默认指定的厂商。首次使用以及窗口重新获得焦点时按 `codex-acp`、`pi`、`agy` 的顺序轻探测已安装的命令；Codex 必须同时找到 `codex-acp` 与 `codex`。这一步只解析路径，不启动进程；找不到时显示 **Not set up**，不选择后端或模型，用户明确选择后不再被自动探测替换。**Check again** 也只重新解析路径；**Test & Refresh** 只读取命令版本和模型列表，不会发送文档内容。模型和思考等级直接在 **Settings / Plugins / GenUI** 中选择，命令和参数在 **Advanced** 中修改。
 
-未就绪或当前文档还没有阅读视图时，**Settings / Plugins / GenUI** 页首显示可关闭的分步 Setup 卡片：选择后端、按安装说明与自检命令安装、点击 **Load models**、按需登录，最后点击 **Generate reading view**。已安装的后端排在前面并预选；**Open guide** 打开对应文档。只有点击 **Load models**（或 **Test & Refresh**）才启动后端读取模型，只有点击 **Generate reading view** 才把当前文档交给后端。文档的 GenUI 视图与 GenUI 面板只显示当前步骤和 **Set up GenUI…** 紧凑卡片，跳到设置页继续；已有阅读视图保持显示，只有生成操作被紧凑卡片代替。
+后端未设置、未安装、需登录、版本过旧或无法运行时，**Settings / Plugins / GenUI** 页首显示可关闭的分步 Setup 卡片（开始引导后，直到当前文档生成第一个阅读视图前都保留）：选择后端、按安装说明与自检命令安装、点击 **Load models**、按需登录，最后点击 **Generate reading view**。已安装的后端排在前面并预选；**Open guide** 打开对应文档。只有点击 **Load models**（或 **Test & Refresh**）才启动后端读取模型，只有点击 **Generate reading view** 才把当前文档交给后端。文档的 GenUI 视图与 GenUI 面板只显示当前步骤和 **Set up GenUI…** 紧凑卡片，跳到设置页继续；已有阅读视图保持显示，只有生成操作被紧凑卡片代替。
 
 | 后端 | 安装 | 登录 | 说明 |
 |---|---|---|---|

@@ -1,7 +1,11 @@
 package nativereview
 
 import (
+	"context"
+	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -9,6 +13,143 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestCheckpointCompareOfTheShownVersionShowsNoDifferences(t *testing.T) {
+	f := newCheckpointCompareFixture(t, "current text\n", review.Checkpoint{
+		ID: "c1", CreatedAt: time.Date(2026, time.January, 14, 9, 30, 0, 0, time.Local).UnixMilli(), Label: "Before edits", Backend: "local",
+	})
+	if err := f.app.Click("Compare the selected checkpoint"); err != nil {
+		t.Fatal(err)
+	}
+	f.app.Frame()
+	compare, ok := f.app.AccessByRole(ui.RoleButton, "Compare the selected checkpoint")
+	if !ok || !compare.Busy || !compare.Disabled || !f.app.HasText("Comparing…") {
+		t.Fatalf("pending Compare = %+v, present=%t", compare, ok)
+	}
+	f.release()
+	f.app.Frame()
+	empty, ok := f.app.AccessByRole(ui.RoleGroup, "No differences from the current text")
+	if !ok {
+		t.Fatalf("identical comparison has no empty state: %q", f.app.Texts())
+	}
+	if empty.Description != "Before edits · 2026-01-14 09:30" {
+		t.Fatalf("empty state description = %q, want the checkpoint's label and time", empty.Description)
+	}
+	if !f.app.HasText("No differences · 12:03:41") {
+		t.Fatalf("identical comparison has no timestamped result: %q", f.app.Texts())
+	}
+	restore, ok := f.app.AccessByRole(ui.RoleButton, "Restore shown version")
+	if !ok || !restore.Disabled {
+		t.Fatalf("Restore = %+v, present=%t; want it disabled for a matching checkpoint", restore, ok)
+	}
+	if !strings.Contains(restore.Description, "matches the current text") {
+		t.Fatalf("disabled Restore description = %q, want the reason", restore.Description)
+	}
+}
+
+func TestCheckpointCompareOfAnotherVersionShowsItsDiff(t *testing.T) {
+	f := newCheckpointCompareFixture(t, "older text\n", review.Checkpoint{
+		ID: "c1", CreatedAt: time.Date(2026, time.January, 14, 9, 30, 0, 0, time.Local).UnixMilli(), Label: "Before edits", Backend: "local",
+	})
+	if err := f.app.Click("Compare the selected checkpoint"); err != nil {
+		t.Fatal(err)
+	}
+	f.app.Frame()
+	f.release()
+	f.app.Frame()
+	for _, want := range []string{"current text", "older text", "Differences found · 12:03:41"} {
+		if !f.app.HasText(want) {
+			t.Fatalf("differing comparison does not show %q: %q", want, f.app.Texts())
+		}
+	}
+	if _, ok := f.app.AccessByRole(ui.RoleGroup, "No differences from the current text"); ok {
+		t.Fatal("differing comparison showed the identical empty state")
+	}
+	restore, ok := f.app.AccessByRole(ui.RoleButton, "Restore shown version")
+	if !ok || restore.Disabled {
+		t.Fatalf("Restore = %+v, present=%t; want it available for a differing checkpoint", restore, ok)
+	}
+}
+
+func TestCheckpointCompareThatCannotReadEndsWithTheReason(t *testing.T) {
+	f := newCheckpointCompareFixture(t, "", review.Checkpoint{ID: "c1", Label: "Before edits", Backend: "local"}, errors.New("checkpoint c1 is missing"))
+	if err := f.app.Click("Compare the selected checkpoint"); err != nil {
+		t.Fatal(err)
+	}
+	f.app.Frame()
+	f.release()
+	f.app.Frame()
+	compare, ok := f.app.AccessByRole(ui.RoleButton, "Compare the selected checkpoint")
+	if !ok || compare.Busy || compare.Disabled {
+		t.Fatalf("Compare after a read failure = %+v, present=%t; want it idle", compare, ok)
+	}
+	if !f.app.HasText("checkpoint c1 is missing · 12:03:41") {
+		t.Fatalf("read failure left no result line: %q", f.app.Texts())
+	}
+	if _, ok := f.app.AccessByRole(ui.RoleGroup, "No differences from the current text"); ok {
+		t.Fatal("a failed read claimed there were no differences")
+	}
+}
+
+type fixtureCheckpoints struct {
+	items []review.Checkpoint
+	read  func() (string, error)
+}
+
+func (f fixtureCheckpoints) List(context.Context, string, string) ([]review.Checkpoint, error) {
+	return f.items, nil
+}
+
+func (f fixtureCheckpoints) Create(context.Context, string, string, string, string, string) ([]review.Checkpoint, error) {
+	return f.items, nil
+}
+
+func (f fixtureCheckpoints) Read(context.Context, string, string, string) (string, error) {
+	return f.read()
+}
+
+type checkpointCompareFixture struct {
+	app                *ui.Tester
+	started, releaseCh chan struct{}
+	finished           chan struct{}
+}
+
+func (f *checkpointCompareFixture) release() {
+	<-f.started
+	close(f.releaseCh)
+	<-f.finished
+}
+
+func newCheckpointCompareFixture(t *testing.T, checkpointText string, checkpoint review.Checkpoint, readErr ...error) *checkpointCompareFixture {
+	t.Helper()
+	const root = "/workspace"
+	const text = "current text\n"
+	path := root + "/Quiet Software.md"
+	win := nativeui.SceneWindow(workspace.WorkspaceSnapshot{
+		Root: root, ActiveID: "a", Documents: []workspace.DocumentInfo{{WorkspaceRoot: root, ID: "a", Path: path}},
+	}, workspace.NavSnapshot{}, nil, text, portrait.DefaultSpace, false)
+	f := &checkpointCompareFixture{started: make(chan struct{}), releaseCh: make(chan struct{}), finished: make(chan struct{})}
+	items := []review.Checkpoint{checkpoint}
+	state := &checkpointState{id: "a", path: path, loaded: true, items: items, selected: checkpoint.ID, shown: checkpoint}
+	p := &panel{
+		win: win,
+		ctx: context.Background(),
+		checkpoints: fixtureCheckpoints{items: items, read: func() (string, error) {
+			close(f.started)
+			<-f.releaseCh
+			if len(readErr) > 0 {
+				return "", readErr[0]
+			}
+			return checkpointText, nil
+		}},
+		checkpointDocs: map[string]*checkpointState{"a": state},
+		update:         func(change func()) { change(); close(f.finished) },
+		now:            func() time.Time { return time.Date(2026, time.March, 8, 12, 3, 41, 0, time.UTC) },
+	}
+	f.app = ui.NewTester(func(c *ui.Context) { p.drawCheckpoints(c) }, 520, 720)
+	f.app.Frame()
+	return f
+}
 
 func checkpointLayoutTester(t *testing.T, withError bool) *ui.Tester {
 	t.Helper()
@@ -19,7 +160,7 @@ func checkpointLayoutTester(t *testing.T, withError bool) *ui.Tester {
 		Root: root, ActiveID: "a", Documents: []workspace.DocumentInfo{{WorkspaceRoot: root, ID: "a", Path: path}},
 	}, workspace.NavSnapshot{}, nil, "current text\n", portrait.DefaultSpace, false)
 	scene := NewScene(win, SceneState{
-		Compared: proposal, Hunks: fixtureHunks(), Checkpoints: []review.Checkpoint{{ID: "c1", Label: "Before edits"}},
+		Compared: proposal, Comparison: &review.Comparison{Hunks: fixtureHunks()}, Checkpoints: []review.Checkpoint{{ID: "c1", Label: "Before edits"}},
 	})
 	if withError {
 		scene.p.checkpointDocs["a"].errorText = "Could not refresh checkpoints"

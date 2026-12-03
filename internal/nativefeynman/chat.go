@@ -474,6 +474,9 @@ func (p *panel) composer(c *ui.Context) {
 					}
 				}
 			}
+			if s.submissionHint != "" && !strings.HasPrefix(s.submissionHint, availability.reason+" ") {
+				s.submissionHint = ""
+			}
 			if s.submissionHint != "" {
 				text(c.Key("research-submission-hint"), portrait.Type.Meta, s.submissionHint).Role(ui.RoleStatus).Label(s.submissionHint).TextColor(portrait.Colors.Ink2).FillWidth().Wrap()
 			}

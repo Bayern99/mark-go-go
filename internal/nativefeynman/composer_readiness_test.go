@@ -140,3 +140,39 @@ func TestComposerRecoveryRestoresDraftWithoutSending(t *testing.T) {
 		t.Fatalf("recovery retained a stale hint or sent %d requests: %v", submissions, app.Texts())
 	}
 }
+
+func TestComposerDropsAnEnterHintWhenTheReasonChanges(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.readiness = readiness.Readiness{Dependency: "Feynman CLI", State: readiness.Unverified}
+	p.state.status = statusConnecting
+	p.state.draft = "ping"
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() { p.composer(c) })
+	}, 1000, 900)
+	app.Frame()
+	if err := app.Click("Research prompt"); err != nil {
+		t.Fatal(err)
+	}
+	app.Key(0, ui.KeyEnter)
+	app.Frame()
+	if !app.HasText("Feynman is connecting. Your draft is kept.") {
+		t.Fatalf("Enter while connecting left no hint: %v", app.Texts())
+	}
+	p.state.status = statusOffline
+	app.Frame()
+	if app.HasText("Feynman is connecting. Your draft is kept.") {
+		t.Fatal("the connecting hint stayed after the connection failed")
+	}
+}
+
+func TestDiagnosticsOffersNoActionsForABrokenCLI(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.readiness = readiness.Readiness{Dependency: "Feynman CLI", State: readiness.Broken, Detail: "feynman exited with status 1."}
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() { p.statusSettings(c) })
+	}, 1000, 900)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleButton, "Run feynman doctor"); ok {
+		t.Fatal("Diagnostics offers Run Doctor next to the Setup card's primary action")
+	}
+}

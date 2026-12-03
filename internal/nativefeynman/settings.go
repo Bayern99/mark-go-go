@@ -8,8 +8,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (p *panel) loadSettings(root string) {
-	if root == "" || p.state.cliBusy || p.host == nil {
+func (p *panel) loadSettings(root string, done ...func(error)) {
+	switch {
+	case root == "":
+		finishDone(done, errNoResearchFolder)
+		return
+	case p.state.cliBusy:
+		finishDone(done, errFeynmanBusy)
+		return
+	case p.host == nil:
+		finishDone(done, errFeynmanUnavailable)
 		return
 	}
 	p.settingsRoot = root
@@ -32,35 +40,53 @@ func (p *panel) loadSettings(root string) {
 			p.state.searchStatus = ptrIfOK(search, searchErr)
 			p.state.mcpServers = ptrIfOK(mcp, mcpErr)
 			p.state.packages = ptrIfOK(packages, packagesErr)
+			var resultErr error
 			for _, err := range []error{statusErr, doctorErr, modelsErr, alphaErr, searchErr, mcpErr, packagesErr} {
 				if err != nil {
 					p.state.cliError = err.Error()
+					resultErr = err
 					break
 				}
 			}
+			finishDone(done, resultErr)
 		})
 	}()
 }
 
-func (p *panel) runSettingsUpdate(run func() (func(), error)) {
+func (p *panel) runSettingsFeedback(id string, run func() (string, func(), error)) {
+	if p.state.cliBusy {
+		p.finishAsync(id, "", errFeynmanBusy)
+		return
+	}
+	message := ""
+	p.runSettingsUpdate(func() (func(), error) {
+		var apply func()
+		var err error
+		message, apply, err = run()
+		return apply, err
+	}, func(err error) { p.finishAsync(id, message, err) })
+}
+
+func (p *panel) runSettingsUpdate(run func() (func(), error), done ...func(error)) {
 	if p.state.cliBusy {
 		return
 	}
 	root := p.state.root
 	p.state.cliBusy = true
 	p.state.cliError = ""
-	p.window.Native().Invalidate()
+	if win := p.window.Native(); win != nil {
+		win.Invalidate()
+	}
 	go func() {
 		apply, err := run()
 		p.update(root, func() {
 			p.state.cliBusy = false
 			if err != nil {
 				p.state.cliError = err.Error()
-				return
-			}
-			if apply != nil {
+			} else if apply != nil {
 				apply()
 			}
+			finishDone(done, err)
 		})
 	}()
 }

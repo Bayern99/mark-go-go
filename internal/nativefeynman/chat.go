@@ -69,15 +69,22 @@ func (p *panel) chat(c *ui.Context) {
 	if s.permission != nil {
 		p.question(c, *s.permission)
 	}
-	if s.status == statusOffline || s.status == statusConnecting {
+	reconnecting := p.asyncOperation(asyncReconnect).Running()
+	if s.status == statusOffline || s.status == statusConnecting || reconnecting {
 		ui.Row(c).Padding(4, 6).Gap(5).Children(func() {
-			if s.status == statusConnecting {
+			if s.status == statusConnecting && !reconnecting {
 				mutedText(c, "Connecting to Feynman…")
-			} else if panelButton(c, "Reconnect", "Reconnect to Feynman").Clicked() {
-				p.reconnect()
+			} else {
+				portrait.AsyncButton(c, "research-control-Reconnect", "Reconnect", "Reconnect to Feynman", portrait.AsyncButtonSpec{
+					Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary},
+					PendingTitle: "Reconnecting…",
+					State:        p.asyncOperation(asyncReconnect),
+					OnPress:      p.reconnect,
+				})
 			}
 		})
 	}
+	portrait.AsyncResult(c, "research-reconnect-result", p.asyncOperation(asyncReconnect))
 	p.composer(c)
 }
 

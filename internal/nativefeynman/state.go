@@ -5,6 +5,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/review"
 )
 
@@ -87,6 +88,7 @@ type paneState struct {
 	alphaPath     string
 	alphaFullText bool
 	alphaOutput   string
+	operations    map[string]*portrait.AsyncOperation
 }
 
 func newPaneState(root string) *paneState {
@@ -97,6 +99,7 @@ func newPaneState(root string) *paneState {
 		statuses:    make(map[string]string),
 		widgets:     make(map[string]feynman.ResearchUpdate),
 		inputValues: make(map[string]string),
+		operations:  make(map[string]*portrait.AsyncOperation),
 		selectedTab: "chat",
 		searchMode:  "relevance",
 	}

@@ -20,6 +20,13 @@ Status: accepted
 - **异步操作的反馈。** 可点的异步操作按下的同一帧进入进行中状态并禁止重复提交，结束后显示带时间的结果行；结果与上次相同也刷新时间。这条规则以 Portrait 的共用组件实现，写进 `DESIGN.md`。长任务的已用时间与取消暂不做。
 - **空结果也是结果。** 比较、刷新、搜索返回空时显示明确的空状态。创建 checkpoint 时内容与最新一份快照相同则不写入，提示已保存过；界面、MCP 的 `create_checkpoint` 与 `markgogo checkpoint` 走同一条创建路径，重复时 MCP 返回已有 checkpoint 与 `created: false`。
 
+## 代码层决定
+
+- Portrait 以 `AsyncOperation`、`AsyncButton` 与 `AsyncResult` 分别保存单次操作状态、绘制固定 key 的进行中按钮和绘制带完成时间的结果行。开始操作同步发生在点击回调里，完成回调沿用各窗口已有的主线程 `Update` 路径，不在后台 goroutine 直接改界面。
+- Feynman 的操作状态随 `paneState` 按工作区隔离；完成时间由可注入时钟产生，界面测试用可控 host 动作决定何时完成，不等待真实 CLI。重复完成同一文案仍写入新时间并触发 Jump 高亮。
+- 第一批只接入 Reconnect、Files Refresh、Diagnostics Refresh、Run Doctor、Verify Preview 与 alphaXiv annotation List。其他 Feynman 操作以及 GenUI、Checkpoints 保持原路径；设置操作现有的 `cliBusy` 串行约束不变。
+- Files Refresh 与 alphaXiv List 的空集合分别显示 `No research files` / `No annotations` 结果行，并保留列表区域的明确空状态。Reconnect 的结果行独立于连接按钮的显隐，连接成功后仍可读到本次结果。
+
 ## Consequences
 
 - 首装用户不用点击就能在 Plugins 列表里看到每个插件还差什么；装好 CLI 后回到应用，焦点探测即可更新状态，不需要重启。

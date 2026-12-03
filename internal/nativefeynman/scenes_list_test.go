@@ -453,6 +453,7 @@ func wuxingScenes() []shellScene {
 		shellScene{name: "alpha_light", width: 1440, height: 900, feynman: true, mode: "preview", space: "JiaWood", research: sceneAlpha},
 		shellScene{name: "checkpoints_light", width: 1280, height: 820, mode: "preview", space: "JiaWood", act: func(app *ui.Tester) { _ = app.Click("Checkpoints") }},
 		shellScene{name: "checkpoints_same_light", width: 1280, height: 820, mode: "preview", space: "JiaWood", act: func(app *ui.Tester) { _ = app.Click("Checkpoints") }},
+		shellScene{name: "checkpoints_reused_light", width: 1280, height: 820, mode: "preview", space: "JiaWood", act: func(app *ui.Tester) { _ = app.Click("Checkpoints") }},
 		shellScene{name: "proposals_dark", width: 1280, height: 820, mode: "preview", space: "MetalWater", dark: true},
 		shellScene{name: "find_bar_dark", width: 1280, height: 820, mode: "markdown", space: "MetalWater", dark: true, act: func(app *ui.Tester) { _ = app.Click("Markdown source"); app.Key(ui.Cmd, ui.KeyF); app.Type("Markdown") }},
 		shellScene{name: "genui_request_light", width: 1280, height: 820, mode: "genui", space: "WoodFire"},
@@ -582,7 +583,7 @@ func sceneFolders() []workspace.NavEntry {
 	}
 }
 
-func sceneReview(identical bool) nativereview.SceneState {
+func sceneReview(identical, reused bool) nativereview.SceneState {
 	root := "/Users/ada/Field Notes"
 	path := root + "/Essays/Quiet Software.md"
 	hunks := []review.DiffHunk{{
@@ -615,6 +616,10 @@ func sceneReview(identical bool) nativereview.SceneState {
 			{ID: "c1", CreatedAt: time.Date(2026, 1, 14, 9, 30, 0, 0, time.Local).UnixMilli(), Label: "Quiet beginning", Backend: "git", Source: "git:HEAD"},
 			{ID: "c2", CreatedAt: time.Date(2026, 1, 14, 10, 15, 0, 0, time.Local).UnixMilli(), Label: "Before review", Backend: "local"},
 		},
+	}
+	if reused {
+		state.Checkpoints = []review.Checkpoint{state.Checkpoints[1], state.Checkpoints[0]}
+		state.Reused = &state.Checkpoints[0]
 	}
 	return state
 }

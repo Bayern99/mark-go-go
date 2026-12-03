@@ -517,3 +517,44 @@ func TestAgentPromptMentionsTheChannelAndTheReviewFlow(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckpointPrintsAReusedSnapshot(t *testing.T) {
+	var calls []map[string]any
+	existing := map[string]any{"id": "1768383000000000", "createdAt": 1768383000000, "label": "Before review", "source": "cli", "backend": "local"}
+	startFakeApp(t, func(method string, params map[string]any) map[string]any {
+		if method == "tools/call" {
+			args, _ := params["arguments"].(map[string]any)
+			calls = append(calls, args)
+			created := len(calls) == 1
+			return result(method, map[string]any{
+				"content": []map[string]any{{"type": "text", "text": "{}"}},
+				"structuredContent": map[string]any{
+					"created":          created,
+					"checkpoint":       existing,
+					"checkpointsCount": 1,
+					"path":             "/tmp/workspace/outputs/notes.md",
+					"relPath":          "outputs/notes.md",
+				},
+			})
+		}
+		return result(method, map[string]any{})
+	})
+
+	for _, wantCreated := range []bool{true, false} {
+		code, stdout, stderr := runCLI(t, nil, "checkpoint", "outputs/notes.md", "--label", "Before review")
+		if code != exitOK {
+			t.Fatalf("checkpoint exit = %d, stderr = %s", code, stderr)
+		}
+		out := decodeJSON(t, stdout)
+		if out["created"] != wantCreated || out["checkpointsCount"] != float64(1) {
+			t.Fatalf("checkpoint output = %v; want created=%v and one checkpoint", out, wantCreated)
+		}
+		checkpoint, _ := out["checkpoint"].(map[string]any)
+		if checkpoint["id"] != "1768383000000000" || checkpoint["label"] != "Before review" {
+			t.Fatalf("printed checkpoint = %v; want the one the app reported", checkpoint)
+		}
+	}
+	if len(calls) != 2 || calls[1]["label"] != "Before review" || calls[1]["path"] != "outputs/notes.md" {
+		t.Fatalf("checkpoint calls = %v", calls)
+	}
+}

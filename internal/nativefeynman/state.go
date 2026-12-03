@@ -89,6 +89,8 @@ type paneState struct {
 	alphaFullText bool
 	alphaOutput   string
 	operations    map[string]*portrait.AsyncOperation
+
+	submissionHint string
 }
 
 func newPaneState(root string) *paneState {

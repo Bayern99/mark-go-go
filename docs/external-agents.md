@@ -9,7 +9,7 @@
 - **何时生效**：只有修改提案（`markgogo propose`，MCP 工具 `propose_edit`）会进入审阅队列，在你接受后才修改原文。其余写操作立即生效：
   - `markgogo new`（`create_document`）新建文档，不会覆盖已有文件；
   - `markgogo genui write`（`write_genui_view`）校验后替换阅读视图；
-  - `markgogo checkpoint`（`create_checkpoint`）为已保存的文档创建快照。
+  - `markgogo checkpoint`（`create_checkpoint`）为已保存的文档创建快照；正文与该文档最新一份快照相同时不写入新快照，而是返回那一份与 `created: false`。
 - **协议**：通道使用 MCP `2026-07-28`（`server/discover` 与逐请求的 `_meta` 版本），同时兼容旧客户端的 `2025-11-25` `initialize` 握手。
 
 阅读视图的格式见 [GenUI 视图格式](genui/view-format.md)；生成阅读视图所用的本机 Agent 见 [GenUI 后端](genui/backends.md)。

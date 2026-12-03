@@ -14,7 +14,7 @@ func TestAsyncResultHighlightsAnIdenticalResultAgain(t *testing.T) {
 	app := ui.NewTester(onChrome(func(c *ui.Context) {
 		portrait.AsyncResult(c, "refresh-result", &operation)
 	}), 480, 80)
-	now := time.Now()
+	now := app.Now()
 	operation.Start()
 	operation.Finish("Still not installed", errors.New("Still not installed"), now)
 	app.Frame()
@@ -24,17 +24,17 @@ func TestAsyncResultHighlightsAnIdenticalResultAgain(t *testing.T) {
 	}
 	app.Advance(portrait.Motion.Jump + time.Millisecond)
 	app.Frame()
-	settled := region(app.Image(), status.Bounds)
+	row := status.Bounds
+	settled := region(app.Image(), row)
 
 	now = now.Add(portrait.Motion.Jump + time.Millisecond)
 	operation.Start()
 	operation.Finish("", errors.New("Still not installed"), now)
 	app.Frame()
-	status, ok = app.AccessByRole(ui.RoleStatus, "Still not installed · "+now.Format("15:04:05"))
-	if !ok {
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Still not installed · "+now.Format("15:04:05")); !ok {
 		t.Fatal("repeated result is missing")
 	}
-	if differs(settled, region(app.Image(), status.Bounds)) == 0 {
+	if differs(settled, region(app.Image(), row)) == 0 {
 		t.Fatal("identical completed result was not highlighted again")
 	}
 }
@@ -118,7 +118,7 @@ func TestAsyncResultSkipsTheHighlightUnderReduceMotion(t *testing.T) {
 	app := ui.NewTesterWith(onChrome(func(c *ui.Context) {
 		portrait.AsyncResult(c, "refresh-result", &operation)
 	}), 480, 80, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	now := time.Now()
+	now := app.Now()
 	operation.Start()
 	operation.Finish("Still not installed", nil, now)
 	app.Frame()

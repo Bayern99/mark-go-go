@@ -1,15 +1,24 @@
 package nativefeynman
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/egoist/mygo/ui"
 )
 
 func (p *panel) loadSettings(root string, done ...func(error)) {
+	if p.settingsRoot != root {
+		p.settingsRoot = root
+		p.refreshReadiness()
+	}
 	switch {
+	case p.readiness.State == readiness.NotInstalled:
+		finishDone(done, errors.New(p.readiness.Detail))
+		return
 	case root == "":
 		finishDone(done, errNoResearchFolder)
 		return
@@ -98,9 +107,16 @@ func ptrIfOK[T any](value T, err error) *T {
 	return &value
 }
 
+func (p *panel) drawSettingsHead(c *ui.Context, _ nativeui.SettingsQuery) {
+	if p.readiness.State == readiness.NotInstalled {
+		p.setupCard(c, false)
+	}
+}
+
 func (p *panel) settingsPages() []nativeui.SettingsPage {
 	return []nativeui.SettingsPage{
-		{ID: "models", Plugin: "feynman", DefaultSection: true, Label: "Models & Providers", Icon: portrait.IconCube, Order: 100,
+		{ID: "general", Plugin: "feynman", Label: "General", DrawHead: p.drawSettingsHead, Draw: func(*ui.Context, nativeui.SettingsQuery) {}},
+		{ID: "models", Plugin: "feynman", DefaultSection: true, Label: "Models & Providers", Icon: portrait.IconCube, Order: 100, DrawHead: p.drawSettingsHead,
 			Keywords: []string{"models providers authentication service tier default pin show picker sign in log out", "The service tier used for research requests."},
 			Dirty: func() bool {
 				return p.preference("feynman.models.pinned") != "" || p.preference("feynman.models.hidden") != ""
@@ -110,17 +126,17 @@ func (p *panel) settingsPages() []nativeui.SettingsPage {
 				p.setPreference("feynman.models.hidden", "")
 			},
 			Draw: func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "models", q) }},
-		{ID: "search", Plugin: "feynman", Label: "Search & Papers", Icon: portrait.IconMagnifyingGlass, Order: 110,
+		{ID: "search", Plugin: "feynman", Label: "Search & Papers", Icon: portrait.IconMagnifyingGlass, Order: 110, DrawHead: p.drawSettingsHead,
 			Keywords: []string{"web search provider api key exa brave tavily alphaxiv account papers"},
 			Dirty:    func() bool { return p.searchProvider != "" && p.searchProvider != "auto" }, Reset: p.resetSearchSettings,
 			Draw: func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "search", q) }},
-		{ID: "mcp", Plugin: "feynman", Label: "MCP Servers", Icon: portrait.IconPlugs, Order: 120,
+		{ID: "mcp", Plugin: "feynman", Label: "MCP Servers", Icon: portrait.IconPlugs, Order: 120, DrawHead: p.drawSettingsHead,
 			Keywords: []string{"mcp servers transport http stdio headers bearer command arguments environment exposure project local add remove", "Manage MCP servers and their tool exposure."},
 			Draw:     func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "mcp", q) }},
-		{ID: "packages", Plugin: "feynman", Label: "Packages", Icon: portrait.IconSparkle, Order: 130,
+		{ID: "packages", Plugin: "feynman", Label: "Packages", Icon: portrait.IconSparkle, Order: 130, DrawHead: p.drawSettingsHead,
 			Keywords: []string{"packages workflows skills extensions install remove update target", "Install and update Feynman packages."},
 			Draw:     func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "packages", q) }},
-		{ID: "diagnostics", Plugin: "feynman", Label: "Diagnostics", Icon: portrait.IconWrench, Order: 900,
+		{ID: "diagnostics", Plugin: "feynman", Label: "Diagnostics", Icon: portrait.IconWrench, Order: 900, DrawHead: p.drawSettingsHead,
 			Keywords: []string{"diagnostics feynman cli doctor setup preview status refresh"},
 			Draw:     func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "diagnostics", q) }},
 	}
@@ -144,7 +160,7 @@ func feynmanSettingsTabMatches(tab string, q nativeui.SettingsQuery) bool {
 
 func (p *panel) firstMatchingFeynmanSettingsTab(q nativeui.SettingsQuery) string {
 	for _, page := range p.settingsPages() {
-		if q.PageMatch(page) && feynmanSettingsTabMatches(page.ID, q) {
+		if page.ID != "general" && q.PageMatch(page) && feynmanSettingsTabMatches(page.ID, q) {
 			return page.ID
 		}
 	}
@@ -178,10 +194,10 @@ func (p *panel) drawSettingsPage(c *ui.Context, tab string, q nativeui.SettingsQ
 		portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconFolderOpen, Title: "Open a workspace folder"})
 		return
 	}
-	if p.settingsRoot != s.root && !s.cliBusy {
+	if p.settingsRoot != s.root && !s.cliBusy && p.readiness.State != readiness.NotInstalled {
 		p.loadSettings(s.root)
 	}
-	if s.cliError != "" && (!q.Active() || tab == p.firstMatchingFeynmanSettingsTab(q)) {
+	if s.cliError != "" && p.readiness.State != readiness.NotInstalled && (!q.Active() || tab == p.firstMatchingFeynmanSettingsTab(q)) {
 		portrait.Alert(c, portrait.Tones.Danger, "Feynman CLI", s.cliError)
 	}
 	if s.cliResult != "" && !q.Active() {

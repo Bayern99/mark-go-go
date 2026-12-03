@@ -5,11 +5,16 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/egoist/mygo/ui"
 )
 
 func fixtureSettingsPanel() *panel {
 	p := fixtureReadyPanel()
+	p.readinessFn = func() readiness.Readiness {
+		return readiness.Readiness{Dependency: "Feynman CLI", State: readiness.Unverified}
+	}
+	p.readiness = p.readinessFn()
 	s := p.state
 	s.selectedTab = "chat"
 	s.cliModels = &feynman.CLIModelListResult{Parsed: true, Tier: "priority", Models: []feynman.CLIModelEntry{

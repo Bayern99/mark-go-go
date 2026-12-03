@@ -6,9 +6,17 @@
 
 | 在哪里 | 做什么 | 不做什么 |
 |---|---|---|
-| 本机（实现 Agent） | `gofmt`、`go vet`、改动包的定向测试（`go test ./<包> -run <相关测试>`，需要时加 `-race`），以及能用夹具在 `ui.Tester` 里证明的行为 | 不跑不带参数的 `scripts/verify.sh`、全量 `go test ./...` 或全量 race；不在本机做首装、缺依赖的实机验证 |
+| 本机（实现 Agent） | `gofmt`、`go vet`、改动包的定向测试（`go test ./<包> -run <相关测试>`，需要时加 `-race`），以及能用夹具在 `ui.Tester` 里证明的行为。改动涉及外部依赖查找的包时，再用空 HOME 与最小 PATH 跑一次这些包的测试（见下文），防止测试依赖本机装了什么 | 不跑不带参数的 `scripts/verify.sh`、全量 `go test ./...` 或全量 race；不在本机做首装、缺依赖的实机验证 |
 | GitHub CI | 全量 race 分片、Windows 交叉编译、注释棘轮（`scripts/verify.sh checks` 与 `race <group>`） | |
 | Devin 云电脑 | 没有装过外部依赖的干净环境里，构建指定提交并按工单验收项实测、截图 | 不改代码、不推分支、不关 issue、不改标签 |
+
+测试不能依赖本机装了哪些外部依赖：需要“已安装”或“未安装”的测试要自己注入就绪状态或在临时目录里放可执行文件。用下面的命令模拟没有任何外部依赖的环境（CI 的 Linux runner 就是这样）：
+
+```sh
+env GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" \
+  HOME="$(mktemp -d)" PATH="$(dirname "$(command -v go)"):/usr/bin:/bin" \
+  go test ./<改动的包> -count=1
+```
 
 工单的验收项如果依赖“本机没有某个外部依赖”或“首次启动、没有应用数据”，就属于干净机器验证。实现 Agent 在 PR 合并后（或维护者指定的提交上）按下面的模板写好提示词交给维护者，维护者复制给 Devin。一组相关工单可以合成一次验证，减少云电脑的启动次数。
 

@@ -59,11 +59,10 @@ func (m *menuInput) chose(s menuSource) {
 	m.opening = s
 }
 
-// menuSelect records a menu's selection, WM_MENUSELECT, which names the
-// mouse on the item the mouse chose and nothing of the keyboard, and closes
-// the menus with 0xFFFFFFFF, which leaves the selection as it was.
-func (m *menuInput) menuSelect(wp uintptr) {
-	if loword(wp) == 0xFFFF && hiword(wp) == 0xFFFF {
+// menuSelect records WM_MENUSELECT selections and its close notification,
+// whose high word is 0xFFFF and lParam is 0.
+func (m *menuInput) menuSelect(wp, lp uintptr) {
+	if hiword(wp) == 0xFFFF && lp == 0 {
 		return
 	}
 	if hiword(wp)&mfMouseSelect != 0 {

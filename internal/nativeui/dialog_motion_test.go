@@ -63,3 +63,53 @@ func TestWindowDecisionMotionFollowsCommandInput(t *testing.T) {
 		})
 	}
 }
+
+func TestWindowPointerDecisionAnimatesAfterKeyboardInput(t *testing.T) {
+	assertWindowDecisionMotionAfterKeyboardInput(t, false)
+}
+
+func TestWindowKeyboardDecisionSkipsMotionAfterKeyboardInput(t *testing.T) {
+	assertWindowDecisionMotionAfterKeyboardInput(t, true)
+}
+
+func assertWindowDecisionMotionAfterKeyboardInput(t *testing.T, keyboard bool) {
+	t.Helper()
+	doc := workspace.DocumentInfo{ID: "a", Name: "Draft.md"}
+	w := SceneWindow(workspace.WorkspaceSnapshot{Documents: []workspace.DocumentInfo{doc}}, workspace.NavSnapshot{}, nil, "", portrait.DefaultSpace, false)
+	modality := false
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		modality = c.KeyboardInput()
+		ui.Column(c).Fill().Background(portrait.Colors.Paper)
+		w.DrawDialog(c)
+	}, 640, 500, ui.TesterOptions{})
+	tt.ClickAt(630, 490)
+	tt.Frame()
+	if modality {
+		t.Fatal("pointer input left the surface in keyboard modality")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !modality {
+		t.Fatal("Escape did not put the surface in keyboard modality")
+	}
+	plan := workspace.ClosePlan{Prompt: []workspace.DocumentInfo{doc}}
+	w.showDialog(w.closeDecision("closeDocument", "", []string{doc.ID}, plan), keyboard)
+	tt.Frame()
+	first := tt.Image()
+	tt.Advance(16 * time.Millisecond)
+	next := tt.Image()
+	tt.Advance(48 * time.Millisecond)
+	middle := tt.Image()
+	tt.Advance(200 * time.Millisecond)
+	last := tt.Image()
+	if keyboard {
+		if !bytes.Equal(first.Pix, last.Pix) || !bytes.Equal(next.Pix, last.Pix) {
+			t.Fatal("the keyboard decision played an opening transition after keyboard input")
+		}
+		return
+	}
+	a, b, c := first.RGBAAt(630, 490), middle.RGBAAt(630, 490), last.RGBAAt(630, 490)
+	if a == b || b == c || a == c {
+		t.Fatalf("pointer scrim after keyboard input at start, mid, end = %v, %v, %v; want an intermediate shade", a, b, c)
+	}
+}

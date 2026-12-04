@@ -18,7 +18,7 @@ type DecisionSpec struct {
 	SaveLabel, DiscardLabel, CancelLabel string
 	Return                               *ui.Handle
 	OnSave, OnDiscard, OnCancel          func()
-	HideDiscard, Keyboard                bool
+	HideDiscard, Keyboard, Pointer       bool
 }
 
 func Decision(c *ui.Context, open *bool, spec DecisionSpec) ui.Element {
@@ -42,7 +42,7 @@ func Decision(c *ui.Context, open *bool, spec DecisionSpec) ui.Element {
 	}
 	var panel ui.Element
 	owner.Children(func() {
-		panel = DialogShell(c, "decision dialog", open, DialogSpec{Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: spec.Keyboard}, func() {
+		panel = DialogShell(c, "decision dialog", open, DialogSpec{Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: spec.Keyboard, Pointer: spec.Pointer}, func() {
 			hasSelection := len(spec.Documents) > 0 && spec.Selected != nil
 			checkedCount, uncheckedCount := 0, 0
 			if hasSelection {
@@ -160,6 +160,7 @@ type PromptSpec struct {
 	Return                    *ui.Handle
 	OnSubmit                  func()
 	Keyboard                  bool
+	Pointer                   bool
 }
 
 func Prompt(c *ui.Context, open *bool, spec PromptSpec) ui.Element {
@@ -192,7 +193,7 @@ func Prompt(c *ui.Context, open *bool, spec PromptSpec) ui.Element {
 	}
 	var panel ui.Element
 	owner.Children(func() {
-		panel = DialogShell(c, "prompt dialog", open, DialogSpec{Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleDialog, Glass: true, Keyboard: spec.Keyboard}, func() {
+		panel = DialogShell(c, "prompt dialog", open, DialogSpec{Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleDialog, Glass: true, Keyboard: spec.Keyboard, Pointer: spec.Pointer}, func() {
 			Type.Title.Apply(ui.Text(c, spec.Title)).FontWeight(600).TextColor(Colors.Ink).Wrap().AccessHidden(true)
 			problem := ""
 			if spec.Validate != nil {

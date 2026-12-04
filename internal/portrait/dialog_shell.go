@@ -15,6 +15,7 @@ type DialogSpec struct {
 	DrawerRight   bool
 	DrawerMotion  OverlayMotion
 	Keyboard      bool
+	Pointer       bool
 	OriginX       float32
 	Align         ui.Align
 	Top           float32
@@ -67,7 +68,7 @@ func DialogShell(c *ui.Context, key string, open *bool, spec DialogSpec, build f
 			Radius(spec.Radius).Clip().Role(spec.Role).Label(spec.Label).
 			TransformOrigin(0.5, 0.5)
 		if !spec.Drawer && !spec.Instant {
-			back.Transition(Overlays.Scrim.Transition(c, spec.Keyboard || c.KeyboardInput()))
+			back.Transition(Overlays.Scrim.Transition(c, spec.Keyboard || !spec.Pointer && c.KeyboardInput()))
 		}
 		if spec.Height != 0 {
 			panel.Height(min(spec.Height, max(0, windowHeight-2*spec.Margin)))

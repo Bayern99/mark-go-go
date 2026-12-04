@@ -201,6 +201,82 @@ func TestFeynmanCheckAgainFindsCLIAndRestoresComposer(t *testing.T) {
 	}
 }
 
+func TestFeynmanMissingCLIHidesConnectAndKeepsTheTypedDraft(t *testing.T) {
+	home, bin := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", bin)
+	if err := writeExecutable(bin, "feynman"); err != nil {
+		t.Fatal(err)
+	}
+	panel := fixtureReadyPanel()
+	panel.readiness = feynman.CheckReadiness()
+	panel.state.status = statusConnecting
+	panel.state.messages = nil
+	panel.state.draft = ""
+	submissions := 0
+	panel.submitPrompt = func(_, _, _, _ string, _ []string) (string, error) {
+		submissions++
+		return "", nil
+	}
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			panel.drawSettingsHead(c, nativeui.SettingsQuery{})
+			panel.header(c)
+			panel.chat(c)
+		})
+	}, 1000, 900)
+	app.Frame()
+	if err := app.Click("Research prompt"); err != nil {
+		t.Fatalf("the connecting composer is not editable: %v", err)
+	}
+	app.Type("ping")
+	app.Frame()
+	if panel.state.draft != "ping" {
+		t.Fatalf("draft typed into the composer = %q, want ping", panel.state.draft)
+	}
+	if err := os.Remove(filepath.Join(bin, "feynman")); err != nil {
+		t.Fatal(err)
+	}
+	panel.windowFocused()
+	app.Frame()
+	if !app.HasText("Draft kept · “ping”") {
+		t.Fatalf("the compact Setup card lost the typed draft: %v", app.Texts())
+	}
+	if _, ok := app.AccessByRole(ui.RoleButton, "Connect Feynman to this workspace"); ok {
+		t.Fatal("the missing CLI still offers a Connect button that cannot do anything")
+	}
+	if err := app.Click("Check Feynman CLI again"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if !app.HasText("Draft kept · “ping”") || panel.state.draft != "ping" {
+		t.Fatalf("Check again that finds no CLI changed the draft to %q: %v", panel.state.draft, app.Texts())
+	}
+	if _, ok := app.AccessByRole(ui.RoleTextField, "Research prompt"); ok {
+		t.Fatal("the missing CLI still shows the editable composer")
+	}
+	if _, ok := app.AccessByRole(ui.RoleButton, "Send research prompt"); ok {
+		t.Fatal("the missing CLI still shows Send")
+	}
+	if _, ok := app.AccessByRole(ui.RoleButton, "Connect Feynman to this workspace"); ok {
+		t.Fatal("Check again that finds no CLI brought back the Connect button")
+	}
+	if err := writeExecutable(bin, "feynman"); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Click("Check Feynman CLI again"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	editor, ok := app.AccessByRole(ui.RoleTextField, "Research prompt")
+	if !ok || editor.Value != "ping" || panel.state.draft != "ping" {
+		t.Fatalf("restored composer editor = %+v, present=%t; draft = %q", editor, ok, panel.state.draft)
+	}
+	if submissions != 0 {
+		t.Fatalf("restoring the composer sent %d requests", submissions)
+	}
+}
+
 func TestFeynmanSettingsSearchShowsOneSetupCard(t *testing.T) {
 	shell := new(nativeui.Shell)
 	model := sceneModel(true, "preview")

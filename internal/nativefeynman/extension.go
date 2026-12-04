@@ -499,7 +499,7 @@ func (p *panel) header(c *ui.Context) {
 	_, height := c.Size()
 	var heading ui.Element
 	connect := func() {
-		if p.connected == "" && s.root != "" && s.status == statusOffline && toolButton(c, "Connect", "Connect Feynman to this workspace", true, false).Clicked() {
+		if p.connected == "" && s.root != "" && s.status == statusOffline && !p.composerReadiness().setup && toolButton(c, "Connect", "Connect Feynman to this workspace", true, false).Clicked() {
 			p.syncConnection()
 		}
 	}

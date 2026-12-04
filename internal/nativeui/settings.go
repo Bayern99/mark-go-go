@@ -316,7 +316,7 @@ func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settin
 				if withSections {
 					ui.Row(c).FillWidth().Grow(1).MinHeight(collapsible).AlignItems(ui.Start).Children(func() {
 						ui.Scroll(c.Key("settings-sections-" + current.Plugin)).Width(portrait.Form.MenuMin).Shrink(0).FillHeight().Children(func() {
-							ui.Column(c).FillWidth().Padding(portrait.Settings.ColumnPadTop, portrait.Form.PadX).Gap(portrait.Form.PopoverGap).
+							ui.Column(c).FillWidth().Padding(portrait.Settings.ColumnPadTop, portrait.Settings.ColumnPadX, 0, 0).Gap(portrait.Form.PopoverGap).
 								Role(ui.RoleTabList).Label(catalog.plugins[current.Plugin] + " sections").Children(func() {
 								for i, section := range sections {
 									s.settingsNavItem(c, sections, i, section)

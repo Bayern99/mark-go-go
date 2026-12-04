@@ -52,6 +52,7 @@ const (
 	callsTitle    = "Last external call"
 	callsKeywords = "last call client source time agent"
 
+	connectionTitle  = "Connection"
 	advancedTitle    = "Advanced"
 	advancedKeywords = "advanced"
 
@@ -132,7 +133,7 @@ func (p *panel) drawTasks(c *ui.Context, q nativeui.SettingsQuery) {
 	if !showExternal && !showAgent && !showPrompt && !showCommand {
 		return
 	}
-	portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
+	portrait.SettingsCardGroup(c, connectionTitle, func(rows *portrait.Rows) {
 		if showExternal {
 			rows.Row(portrait.RowSpec{Title: externalTitle, Description: externalNote}, func() {
 				on := p.settings.ExternalIPC
@@ -201,7 +202,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery) {
 		p.advancedOpen = true
 	}
 	portrait.Disclosure(c.Key("ai-advanced"), advancedTitle, &p.advancedOpen, portrait.DisclosureSpec{Instant: q.Active(), Flush: true}, func() {
-		portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
+		portrait.SettingsCardGroup(c, advancedTitle, func(rows *portrait.Rows) {
 			if showPath {
 				rows.Row(portrait.RowSpec{Title: pathTitle, Description: pathDescription, Stacked: true}, func() {
 					portrait.Type.CodeSmall.Apply(ui.Text(c, shortPath(p.install.Path()))).TextColor(portrait.Colors.Ink2).Selectable().Wrap()

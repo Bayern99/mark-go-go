@@ -197,10 +197,7 @@ func TestNativeSurfacesTakeDesignValuesFromPortrait(t *testing.T) {
 	}
 }
 
-var emptyGroupHeadingAllowlist = map[string]int{
-	"../nativeai/settings.go":    2,
-	"../nativegenui/settings.go": 2,
-}
+var emptyGroupHeadingAllowlist = map[string]int{}
 
 func emptyGroupHeadings(t *testing.T) map[string]int {
 	t.Helper()

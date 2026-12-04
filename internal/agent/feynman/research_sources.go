@@ -70,6 +70,14 @@ func selectedResearchFiles(paths []string) (map[string]os.FileInfo, error) {
 	return files, nil
 }
 
+func fileSourcePath(path string) string {
+	slashed := filepath.ToSlash(path)
+	if strings.HasPrefix(slashed, "/") {
+		return slashed
+	}
+	return "/" + slashed
+}
+
 func researchSourceBlocks(approved map[string]os.FileInfo, paths []string, images bool) ([]map[string]string, []string, error) {
 	var blocks []map[string]string
 	var linkedImages []string
@@ -83,7 +91,7 @@ func researchSourceBlocks(approved map[string]os.FileInfo, paths []string, image
 		if err != nil || !info.Mode().IsRegular() || !os.SameFile(picked, info) {
 			return nil, nil, fmt.Errorf("Research source %q changed. Please reattach it.", picked.Name())
 		}
-		ref := &url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
+		ref := &url.URL{Scheme: "file", Path: fileSourcePath(path)}
 		blocks = append(blocks, map[string]string{"type": "resource_link", "uri": ref.String(), "name": info.Name()})
 		switch strings.ToLower(filepath.Ext(path)) {
 		case ".png", ".jpg", ".jpeg", ".gif":

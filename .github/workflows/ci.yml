@@ -82,4 +82,5 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
       - name: Run the finder, ACP and Feynman tests
-        run: go test ./internal/fsutil ./internal/acp ./internal/agent/feynman -count=1
+        shell: bash
+        run: scripts/verify.sh windows

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -116,7 +117,7 @@ func TestGenerateUpdate(t *testing.T) {
 	if prev, err := os.ReadFile(genui.PrevViewPath(viewPath)); err != nil || string(prev) != baseViewText {
 		t.Errorf("kept view = %q, %v; want the view before the update", prev, err)
 	}
-	if info, err := os.Stat(genui.PrevViewPath(viewPath)); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(genui.PrevViewPath(viewPath)); runtime.GOOS != "windows" && (err != nil || info.Mode().Perm() != 0o600) {
 		t.Errorf("kept view mode = %v, %v; want 0600, the view's", info.Mode().Perm(), err)
 	}
 	if snap := genui.ReadView(viewPath); !snap.CanUndo || snap.Text != string(raw) {

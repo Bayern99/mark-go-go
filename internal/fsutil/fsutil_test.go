@@ -184,6 +184,9 @@ func writeTestExecutable(t *testing.T, dir, name string) string {
 }
 
 func TestStableUserBinDirsFindToolsWithoutShellInitialization(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test uses the Unix search directories and bare executable names")
+	}
 	home := t.TempDir()
 	fnmBin := filepath.Join(home, ".local", "share", "fnm", "aliases", "default", "bin")
 	writeTestExecutable(t, fnmBin, "codex-acp")
@@ -316,6 +319,9 @@ func TestWindowsResolutionFollowsPathextAndSkipsBareFiles(t *testing.T) {
 		{name: "macOS keeps a bare file without an extension", host: darwin, env: []string{"PATH=" + bin}, command: "bare-only", want: filepath.Join(bin, "bare-only")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && tt.host.goos != "windows" {
+				t.Skip("a Windows file system does not carry the Unix executable bit")
+			}
 			got := resolveExecutableDetailsFor(tt.host, tt.command, tt.env, nil)
 			if got.Path != tt.want {
 				t.Fatalf("resolveExecutableDetailsFor(%q) = %q, want %q", tt.command, got.Path, tt.want)
@@ -379,7 +385,14 @@ func TestHostResolutionFollowsTheNativeExecutableRules(t *testing.T) {
 		want = writeTestExecutable(t, bin, "tool")
 	}
 	got, ok := ResolveExecutable("tool", nil, nil)
-	if !ok || got != want {
+	if !ok || !sameTestPath(got, want) {
 		t.Fatalf("ResolveExecutable(tool) = %q, %t; want %q", got, ok, want)
 	}
+}
+
+func sameTestPath(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return a == b
 }

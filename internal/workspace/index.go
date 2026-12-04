@@ -583,7 +583,8 @@ func (h *Service) watchIndex(w *workspace, idx *workspaceIndex, gen int) {
 			}
 			return !fsutil.MarkdownName(base)
 		},
-		Debounce: 80 * time.Millisecond,
+		Debounce:     80 * time.Millisecond,
+		PollInterval: 2 * time.Second,
 	})
 	if err != nil {
 		return

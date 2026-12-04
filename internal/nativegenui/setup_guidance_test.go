@@ -514,3 +514,30 @@ func TestGenUISetupMarksOnlyTheCurrentStepAsNext(t *testing.T) {
 		t.Fatalf("the untitled load step lost its explanation: %q", app.Texts())
 	}
 }
+
+func TestGenUISetupCheckThatPreselectsABackendKeepsItsResult(t *testing.T) {
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = ""
+	p, _ := settingsPanel(t, settings)
+	p.settings.GenUI.Backend = ""
+	installed := false
+	p.checkReadiness = func(id string) (readiness.Readiness, bool) {
+		if id == genui.BackendCodex && installed {
+			return readiness.Readiness{State: readiness.Unverified}, true
+		}
+		return readiness.Readiness{State: readiness.NotInstalled}, true
+	}
+	work := syncedUI(p)
+	p.refreshLightReadiness()
+	app := setupPageTester(p)
+	installed = true
+	clickButton(t, app, "Check again")
+	runUI(t, work)
+	app.Frame()
+	if id, _ := p.settings.GenUI.Active(); id != genui.BackendCodex {
+		t.Fatalf("the check did not preselect Codex: %q", id)
+	}
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Installation found"); !ok {
+		t.Fatalf("the check that preselected Codex left no result: %q", app.Texts())
+	}
+}

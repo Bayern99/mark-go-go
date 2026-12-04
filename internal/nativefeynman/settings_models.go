@@ -74,16 +74,18 @@ func (p *panel) modelSettings(c *ui.Context) {
 	for _, group := range groups {
 		p.providerGroup(c, group)
 	}
-	portrait.SettingsCardGroup(c, "Add provider", func(rows *portrait.Rows) {
-		rows.Row(portrait.RowSpec{Title: "Provider id", Description: "Another provider, such as anthropic."}, func() {
-			ui.Row(c).Gap(portrait.Form.Gap).Children(func() {
-				input(c, "feynman-provider-login", "Model provider", &p.loginProvider, "Provider id").Width(portrait.Form.SelectMin)
-				if portrait.ButtonWith(c, "Sign in in Terminal", "Sign in to another model provider in Terminal", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy || strings.TrimSpace(p.loginProvider) == ""}).Clicked() {
-					p.launchWizard("model_login", strings.TrimSpace(p.loginProvider))
-				}
+	if !feynmanDependencyReadiness(p.readiness.State).missingCLI {
+		portrait.SettingsCardGroup(c, "Add provider", func(rows *portrait.Rows) {
+			rows.Row(portrait.RowSpec{Title: "Provider id", Description: "Another provider, such as anthropic."}, func() {
+				ui.Row(c).Gap(portrait.Form.Gap).Children(func() {
+					input(c, "feynman-provider-login", "Model provider", &p.loginProvider, "Provider id").Width(portrait.Form.SelectMin)
+					if portrait.ButtonWith(c, "Sign in in Terminal", "Sign in to another model provider in Terminal", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy || strings.TrimSpace(p.loginProvider) == ""}).Clicked() {
+						p.launchWizard("model_login", strings.TrimSpace(p.loginProvider))
+					}
+				})
 			})
 		})
-	})
+	}
 }
 
 func serviceTierOptions(current string) []portrait.Option {

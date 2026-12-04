@@ -93,6 +93,40 @@ func TestTheFeynmanModelsEmptyStateSitsOnTheGroupEdge(t *testing.T) {
 	)
 }
 
+func TestTheFeynmanModelsOfferAddingAProviderOnlyWithTheCLI(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state readiness.State
+		want  bool
+	}{
+		{name: "missing CLI", state: readiness.NotInstalled},
+		{name: "CLI present", state: readiness.Ready, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := fixtureSettingsPanel()
+			p.readiness = readiness.Readiness{Dependency: "Feynman CLI", State: tc.state, CheckedAt: time.Now()}
+			if !tc.want {
+				p.state.cliModels = nil
+				p.state.models = nil
+			}
+			app := settingsSurface(t, p, 1280)
+			if got := app.HasText("Add provider"); got != tc.want {
+				t.Fatalf("Add provider shown = %t, want %t: %v", got, tc.want, app.Texts())
+			}
+			_, ok := app.AccessByRole(ui.RoleButton, "Sign in to another model provider in Terminal")
+			if ok != tc.want {
+				t.Fatalf("another-provider sign-in present = %t, want %t: %v", ok, tc.want, app.Texts())
+			}
+			if tc.want {
+				return
+			}
+			if _, ok := app.AccessByRole(ui.RoleGroup, "Feynman CLI setup"); !ok {
+				t.Fatalf("the setup card is missing: %v", uitest.Names(app))
+			}
+		})
+	}
+}
+
 func TestTheFeynmanModelsKeepOneMissingReason(t *testing.T) {
 	p := fixtureSettingsPanel()
 	p.readiness = needsLoginReadiness()

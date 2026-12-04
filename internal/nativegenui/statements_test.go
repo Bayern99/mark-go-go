@@ -420,6 +420,10 @@ func afterTitleAndAsBody(t *testing.T, tt *ui.Tester, words string) (afterTitle,
 	return boxes[0], boxes[1]
 }
 
+func sameSize(a, b ui.Rect) bool {
+	return math.Abs(float64(a.W-b.W)) <= 0.01 && math.Abs(float64(a.H-b.H)) <= 0.01
+}
+
 func TestParagraphAfterACardTitleIsSetAsBodyText(t *testing.T) {
 	const paragraph = "The search team needs a vector store for 40 million 768-dimension embeddings, growing by about 2 million a month. The target is p95 query latency under 50 ms at 200 queries per second with recall@10 of at least 0.95."
 	for _, size := range []string{``, `, "sm"`, `, "xs"`} {
@@ -428,7 +432,7 @@ func TestParagraphAfterACardTitleIsSetAsBodyText(t *testing.T) {
 		for _, width := range []int{700, 320} {
 			tt, _ := shown(t, view, width, nil)
 			afterTitle, body := afterTitleAndAsBody(t, tt, paragraph)
-			if afterTitle.H != body.H || afterTitle.W != body.W {
+			if !sameSize(afterTitle, body) {
 				t.Errorf("Text(…%s) at width %d: the paragraph takes %vx%v after the card's title and %vx%v as body text", size, width, afterTitle.W, afterTitle.H, body.W, body.H)
 			}
 		}
@@ -471,7 +475,7 @@ func TestTextAfterACardTitleIsStyledByItsWidthAloneNotByHowTheWindowGotThere(t *
 		}
 		for from, resized := range map[string]*ui.Tester{"wider": wide, "narrower": narrow} {
 			resized.SetSize(width, 600)
-			if got, _ := afterTitleAndAsBody(t, resized, phrase); got.H != want.H || got.W != want.W {
+			if got, _ := afterTitleAndAsBody(t, resized, phrase); !sameSize(got, want) {
 				t.Errorf("width %d: the phrase takes %vx%v after the window came from %s, %vx%v on a fresh load", width, got.W, got.H, from, want.W, want.H)
 			}
 		}

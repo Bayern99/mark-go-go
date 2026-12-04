@@ -33,6 +33,7 @@ type ButtonSpec struct {
 	DangerText        bool
 	Loading, Selected bool
 	Disabled          bool
+	Hint              string
 }
 
 func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element {
@@ -46,8 +47,12 @@ func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element 
 	} else {
 		b.Padding(0, padding)
 	}
-	if label != title {
-		Tooltip(c, b, label)
+	hint := spec.Hint
+	if hint == "" {
+		hint = label
+	}
+	if hint != title {
+		Tooltip(c, b, hint)
 	}
 	b.Selected(spec.Selected).Disabled(spec.Disabled || spec.Loading).Busy(spec.Loading)
 	look := spec.Look

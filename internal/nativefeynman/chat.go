@@ -541,10 +541,7 @@ func (p *panel) composer(c *ui.Context) {
 						if availability.connecting {
 							title = "Connecting…"
 						}
-						send := portrait.ButtonWith(c, title, "Send research prompt", portrait.ButtonSpec{Look: submitLook, Size: portrait.Sizes.Regular, Leading: portrait.IconPaperPlaneRight, Disabled: availability.reason != "" || strings.TrimSpace(s.draft) == ""})
-						if availability.reason != "" {
-							send = portrait.Tooltip(c, send, availability.reason)
-						}
+						send := portrait.ButtonWith(c, title, "Send research prompt", portrait.ButtonSpec{Look: submitLook, Size: portrait.Sizes.Regular, Leading: portrait.IconPaperPlaneRight, Hint: availability.reason, Disabled: availability.reason != "" || strings.TrimSpace(s.draft) == ""})
 						if send.Clicked() {
 							p.send()
 						}

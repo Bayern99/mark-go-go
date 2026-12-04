@@ -30,8 +30,7 @@ func (s *Shell) sidebar(c *ui.Context, m Model, a Actions, docked bool) {
 				ui.Row(c).Grow(1)
 				showHide := s.sidebarDocked && (!s.sidebarAnimating || s.sidebarShown >= c.TitleBar().Left+portrait.Sizes.Regular+portrait.Shell.PageInset)
 				if showHide {
-					hide := portrait.QuietIconButton(c, portrait.IconSidebar, "Hide sidebar").KeyShortcuts(ui.Cmd, ui.Key0)
-					portrait.Tooltip(c, hide, "Hide sidebar · "+shortcutText(ui.Cmd, "0"))
+					hide := portrait.ButtonWith(c, "", "Hide sidebar", portrait.ButtonSpec{Look: portrait.Quiet, Leading: portrait.IconSidebar, Hint: "Hide sidebar · " + shortcutText(ui.Cmd, "0")}).KeyShortcuts(ui.Cmd, ui.Key0)
 					if hide.Clicked() {
 						s.hideSidebar = true
 						s.sidebarInstant = c.KeyboardInput()

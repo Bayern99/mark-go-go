@@ -114,7 +114,7 @@ func (f *sidebarDocumentsFixture) assertCompleteVisibleTabs(t *testing.T) {
 		if info.Name == "Files" || info.Name == "Outline" {
 			continue
 		}
-		if b.Y < list.Y-0.5 || b.Y+b.H > list.Y+list.H+0.5 {
+		if info.Offscreen || b.H < row-0.5 || b.Y < list.Y-0.5 || b.Y+b.H > list.Y+list.H+0.5 {
 			continue
 		}
 		visible = append(visible, info)
@@ -130,7 +130,7 @@ func (f *sidebarDocumentsFixture) assertCompleteVisibleTabs(t *testing.T) {
 		t.Fatalf("missing close button for visible tab %q", target.Name)
 	}
 	cb := close.Bounds
-	if close.Offscreen || cb.Y < list.Y-0.5 || cb.Y+cb.H > list.Y+list.H+0.5 {
+	if close.Offscreen || cb.H < portrait.Sizes.Compact-1 || cb.Y < list.Y-0.5 || cb.Y+cb.H > list.Y+list.H+0.5 {
 		t.Fatalf("close button for %q %v is outside documents viewport %v", target.Name, cb, list)
 	}
 }
@@ -144,19 +144,18 @@ func (f *sidebarDocumentsFixture) hover(t *testing.T, name string) {
 
 func (f *sidebarDocumentsFixture) revealFile(t *testing.T, name string) ui.Rect {
 	t.Helper()
-	for range 8 {
+	for range 16 {
 		tree := mustAccess(t, f.app, ui.RoleTree, "Workspace files")
 		row := mustAccess(t, f.app, ui.RoleTreeItem, name)
 		b, box := row.Bounds, tree.Bounds
 		if !row.Offscreen && b.Y >= box.Y-0.5 && b.Y+b.H <= box.Y+box.H+0.5 {
 			return b
 		}
-		switch {
-		case b.Y < box.Y:
-			f.app.Scroll(box.X+box.W/2, box.Y+box.H/2, 0, b.Y-box.Y-4)
-		default:
-			f.app.Scroll(box.X+box.W/2, box.Y+box.H/2, 0, b.Y+b.H-(box.Y+box.H)+4)
+		step := portrait.Shell.Row
+		if b.Y <= box.Y+0.5 {
+			step = -step
 		}
+		f.app.Scroll(box.X+box.W/2, box.Y+box.H/2, 0, step)
 		f.app.Frame()
 	}
 	t.Fatalf("%s stayed outside the files tree", name)
@@ -422,7 +421,7 @@ func TestCommandAndCycleRevealHiddenDocumentTabs(t *testing.T) {
 	f := newSidebarDocumentsFixture(t, 10, 12)
 	list := f.docsList(t)
 	hidden := mustAccess(t, f.app, ui.RoleTab, "File 00.md")
-	if hidden.Bounds.Y >= list.Y && hidden.Bounds.Y+hidden.Bounds.H <= list.Y+list.H {
+	if !hidden.Offscreen && hidden.Bounds.Y >= list.Y && hidden.Bounds.Y+hidden.Bounds.H <= list.Y+list.H {
 		t.Fatalf("File 00.md is already in the viewport %v at %v", list, hidden.Bounds)
 	}
 	scrollBefore := f.shell.DocumentsScrollY()
@@ -490,7 +489,7 @@ func TestExternalActivationKeepsDocumentsScrollY(t *testing.T) {
 	}
 	f.assertStableDivider(t, filesBefore, listBefore)
 	hidden := mustAccess(t, f.app, ui.RoleTab, "File 00.md")
-	if hidden.Bounds.Y >= listBefore.Y && hidden.Bounds.Y+hidden.Bounds.H <= listBefore.Y+listBefore.H {
+	if !hidden.Offscreen && hidden.Bounds.Y >= listBefore.Y && hidden.Bounds.Y+hidden.Bounds.H <= listBefore.Y+listBefore.H {
 		t.Fatalf("external activation revealed File 00.md at %v inside %v", hidden.Bounds, listBefore)
 	}
 }

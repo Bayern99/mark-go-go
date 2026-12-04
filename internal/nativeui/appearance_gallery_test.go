@@ -285,21 +285,32 @@ func revealSpace(t *testing.T, app *ui.Tester, space portrait.Space) ui.AccessIn
 			t.Fatal("Settings content is missing")
 		}
 		view, r := content.Bounds, info.Bounds
-		if !info.Offscreen && r.H > 0 && r.Y >= view.Y-0.5 && r.Y+r.H <= view.Y+view.H+0.5 {
+		if !info.Offscreen && r.Y >= view.Y-0.5 && r.Y+r.H <= view.Y+view.H+0.5 && spaceReadsWhole(t, app, space) {
 			return info
 		}
-		dy := float32(80)
-		switch {
-		case r.H > 0 && r.Y+r.H > view.Y+view.H:
-			dy = r.Y + r.H - (view.Y + view.H) + 12
-		case r.H > 0 && r.Y < view.Y:
-			dy = r.Y - view.Y - 12
+		dy := view.H / 2
+		if r.Y <= view.Y+0.5 {
+			dy = -dy
 		}
 		app.Scroll(view.X+view.W/2, view.Y+view.H/2, 0, dy)
 		app.Frame()
 	}
 	t.Fatalf("space card %q stayed outside Settings content: %v offscreen=%v", name, info.Bounds, info.Offscreen)
 	return info
+}
+
+func spaceReadsWhole(t *testing.T, app *ui.Tester, space portrait.Space) bool {
+	t.Helper()
+	for _, line := range []struct {
+		text    string
+		leading float32
+	}{{space.Label, portrait.Type.UI.Leading}, {space.Element, portrait.Type.Meta.Leading}} {
+		r, ok := app.Find(line.text)
+		if !ok || r.H < line.leading-1 {
+			return false
+		}
+	}
+	return true
 }
 
 func TestAppearanceGalleryHomeAndEndStayInTheVisibleRow(t *testing.T) {

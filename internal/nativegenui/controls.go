@@ -317,7 +317,7 @@ func (r *Reading) control(c *ui.Context, e *openuilang.Element, p props, path st
 		if p.text("variant") == "ghost" {
 			look = portrait.Quiet
 		}
-		button := portrait.ButtonWith(c, "", label, portrait.ButtonSpec{Look: look, Size: portrait.Sizes.Regular}).Tooltip(p.text("label")).Radius(portrait.Radii.Pill).Shrink(0).AlignSelf(ui.Start)
+		button := portrait.ButtonWith(c, "", label, portrait.ButtonSpec{Look: look, Size: portrait.Sizes.Regular, Hint: p.text("label")}).Radius(portrait.Radii.Pill).Shrink(0).AlignSelf(ui.Start)
 		iconInk := portrait.Colors.Ink
 		if look == portrait.Quiet {
 			iconInk = portrait.Colors.Ink2

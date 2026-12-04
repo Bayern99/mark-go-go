@@ -17,14 +17,14 @@ RACE_PACKAGES=(
 
 usage() {
   cat >&2 <<'EOF'
-usage: scripts/verify.sh [checks | race <group> | race-groups]
+usage: scripts/verify.sh [fast [pkg...] | checks | race <group> | race-groups]
 
 Without arguments, runs checks and then every race test in one pass.
 EOF
   exit 2
 }
 
-checks() {
+check_gofmt() {
   echo "==> Checking Go formatting"
   local unformatted
   unformatted="$(find . -name '*.go' -not -path './third_party/*' -not -path './.git/*' -print0 | xargs -0 gofmt -l)"
@@ -32,6 +32,25 @@ checks() {
     printf 'Go files need gofmt:\n%s\n' "$unformatted" >&2
     exit 1
   fi
+}
+
+fast() {
+  check_gofmt
+
+  echo "==> Checking root invariants and comment ratchet"
+  go test . -count=1
+
+  if [ "$#" -gt 0 ]; then
+    echo "==> Running go vet on target packages"
+    go vet "$@"
+
+    echo "==> Running targeted package tests"
+    go test -count=1 "$@"
+  fi
+}
+
+checks() {
+  check_gofmt
 
   echo "==> Checking root invariants and comment ratchet"
   go test . -count=1
@@ -136,6 +155,10 @@ case "${1:-}" in
     checks
     race_all
     echo "==> All verification checks passed"
+    ;;
+  fast)
+    shift
+    fast "$@"
     ;;
   checks)
     [ "$#" -eq 1 ] || usage

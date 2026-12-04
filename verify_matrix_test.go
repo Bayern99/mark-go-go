@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -88,4 +89,111 @@ func TestVerifyAndCISkipWindows(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestVerifyFastRunsRootInvariantsAndTargetedPackages(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not installed")
+	}
+	runWithStubs := func(t *testing.T, failGofmt, failRoot bool, args ...string) ([]string, error) {
+		t.Helper()
+		binDir := t.TempDir()
+		logPath := filepath.Join(binDir, "calls.log")
+		gofmtStub := "#!/bin/sh\necho \"gofmt $1\" >> \"$STUB_LOG\"\nif [ \"$STUB_FAIL_GOFMT\" = \"1\" ]; then echo \"main.go\"; fi\n"
+		if err := os.WriteFile(filepath.Join(binDir, "gofmt"), []byte(gofmtStub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		goStub := "#!/bin/sh\necho \"go $*\" >> \"$STUB_LOG\"\nif [ \"$STUB_FAIL_ROOT\" = \"1\" ] && [ \"$1\" = \"test\" ] && [ \"$2\" = \".\" ]; then exit 1; fi\n"
+		if err := os.WriteFile(filepath.Join(binDir, "go"), []byte(goStub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bash, append([]string{"scripts/verify.sh", "fast"}, args...)...)
+		failGofmtVal, failRootVal := "0", "0"
+		if failGofmt {
+			failGofmtVal = "1"
+		}
+		if failRoot {
+			failRootVal = "1"
+		}
+		cmd.Env = []string{
+			"PATH=" + binDir + ":/usr/bin:/bin",
+			"STUB_LOG=" + logPath,
+			"STUB_FAIL_GOFMT=" + failGofmtVal,
+			"STUB_FAIL_ROOT=" + failRootVal,
+		}
+		out, runErr := cmd.CombinedOutput()
+		if runErr != nil && !failGofmt && !failRoot {
+			t.Fatalf("scripts/verify.sh fast %v failed: %v\n%s", args, runErr, out)
+		}
+		data, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatalf("read stub log: %v", err)
+		}
+		var lines []string
+		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+			if line != "" {
+				lines = append(lines, line)
+			}
+		}
+		return lines, runErr
+	}
+
+	t.Run("with_packages", func(t *testing.T) {
+		got, err := runWithStubs(t, false, false, "./internal/readiness", "./internal/diagnostics")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) < 4 || got[0] != "gofmt -l" {
+			t.Fatalf("unexpected calls: %v", got)
+		}
+		tail := got[len(got)-3:]
+		wantTail := []string{
+			"go test . -count=1",
+			"go vet ./internal/readiness ./internal/diagnostics",
+			"go test -count=1 ./internal/readiness ./internal/diagnostics",
+		}
+		if !slices.Equal(tail, wantTail) {
+			t.Fatalf("tail calls = %v, want %v", tail, wantTail)
+		}
+	})
+
+	t.Run("without_packages", func(t *testing.T) {
+		got, err := runWithStubs(t, false, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) < 2 || got[0] != "gofmt -l" || got[len(got)-1] != "go test . -count=1" {
+			t.Fatalf("unexpected calls without packages: %v", got)
+		}
+		for _, call := range got {
+			if strings.HasPrefix(call, "go vet") || strings.Contains(call, "./...") {
+				t.Fatalf("zero-arg fast ran unexpected command %q (all: %v)", call, got)
+			}
+		}
+	})
+
+	t.Run("stops_when_gofmt_fails", func(t *testing.T) {
+		got, err := runWithStubs(t, true, false, "./internal/readiness")
+		if err == nil {
+			t.Fatal("expected non-zero exit when gofmt reports unformatted files")
+		}
+		for _, call := range got {
+			if strings.HasPrefix(call, "go ") {
+				t.Fatalf("fast ran go after gofmt failure: %v", got)
+			}
+		}
+	})
+
+	t.Run("stops_when_root_invariants_fail", func(t *testing.T) {
+		got, err := runWithStubs(t, false, true, "./internal/readiness")
+		if err == nil {
+			t.Fatal("expected non-zero exit when root invariants fail")
+		}
+		for _, call := range got {
+			if strings.HasPrefix(call, "go vet") || strings.Contains(call, "./internal/readiness") {
+				t.Fatalf("fast continued after root invariant failure: %v", got)
+			}
+		}
+	})
 }

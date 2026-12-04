@@ -170,20 +170,21 @@ func (p *panel) drawDefaults(c *ui.Context, id string, backend workspace.GenUIBa
 		}
 		if showRefresh {
 			rows.Row(portrait.RowSpec{Title: "Test & Refresh", Description: connectionDescription(state, info)}, func() {
+				check, load := p.setupChecks.operation(id), p.setupLoads.operation(id)
 				ui.Column(c).Gap(portrait.Form.HelpGap).Children(func() {
 					ui.Row(c).Gap(portrait.Form.HelpGap).AlignItems(ui.Center).Children(func() {
-						button := portrait.ButtonWith(c, "Test & Refresh", "Test & Refresh", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: state.busy || !p.backendSetUp(id) || p.setupCheck.Running() || p.setupLoad.Running()})
+						button := portrait.ButtonWith(c, "Test & Refresh", "Test & Refresh", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: state.busy || !p.backendSetUp(id) || check.Running() || load.Running()})
 						if button.Clicked() {
 							p.testConnection(id, true)
 						}
 						portrait.AsyncButton(c, "genui-settings-check", "Check again", "Check again", portrait.AsyncButtonSpec{
-							Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: p.setupLoad.Running() || state.busy},
+							Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: load.Running() || state.busy},
 							PendingTitle: "Checking…",
-							State:        &p.setupCheck,
+							State:        check,
 							OnPress:      p.checkSetupReadiness,
 						})
 					})
-					portrait.AsyncResult(c, "genui-settings-check-result", &p.setupCheck)
+					portrait.AsyncResult(c, "genui-settings-check-result", check)
 				})
 			})
 		}

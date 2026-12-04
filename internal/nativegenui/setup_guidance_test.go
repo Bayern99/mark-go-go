@@ -1,6 +1,7 @@
 package nativegenui
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -190,6 +191,126 @@ func TestGenUISetupActionsAreMutuallyExclusiveAndTimestampResults(t *testing.T) 
 	app.Frame()
 	if !app.HasText("Models loaded · 16:45:07") {
 		t.Fatalf("Load models has no timed result: %q", app.Texts())
+	}
+}
+
+func TestGenUISetupCheckResultLeavesWithItsBackend(t *testing.T) {
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendCodex
+	p, _ := settingsPanel(t, settings)
+	p.now = func() time.Time { return time.Date(2026, time.December, 3, 16, 45, 7, 0, time.UTC) }
+	p.checkReadiness = func(id string) (readiness.Readiness, bool) {
+		if id == genui.BackendCodex {
+			return readiness.Readiness{State: readiness.Unverified}, true
+		}
+		return readiness.Readiness{State: readiness.NotInstalled}, true
+	}
+	work := syncedUI(p)
+	p.setupStarted = true
+	p.status(genui.BackendCodex).probe.Status = genui.AgentUnknown
+	app := setupPageTester(p)
+	clickButton(t, app, "Check again")
+	runUI(t, work)
+	app.Frame()
+	if !app.HasText("Installation found · 16:45:07") {
+		t.Fatalf("Check again has no result: %q", app.Texts())
+	}
+
+	clickButton(t, app, "Choose Pi backend")
+	app.Frame()
+	if app.HasText("Installation found") {
+		t.Fatalf("the Codex check result stayed on the Pi card: %q", app.Texts())
+	}
+	if !app.HasText("Install Pi") {
+		t.Fatalf("the switch did not show the Pi card: %q", app.Texts())
+	}
+
+	clickButton(t, app, "Choose Codex backend")
+	app.Frame()
+	if app.HasText("Installation found") {
+		t.Fatalf("the check result from the previous visit came back with Codex: %q", app.Texts())
+	}
+}
+
+func TestGenUISetupLoadResultLeavesWithItsBackend(t *testing.T) {
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendCodex
+	p, _ := settingsPanel(t, settings)
+	p.now = func() time.Time { return time.Date(2026, time.December, 3, 16, 45, 7, 0, time.UTC) }
+	p.checkReadiness = func(string) (readiness.Readiness, bool) {
+		return readiness.Readiness{State: readiness.Unverified}, true
+	}
+	p.probe = func(string) (genui.ProbeResult, error) {
+		return genui.ProbeResult{Status: genui.AgentUnknown}, nil
+	}
+	p.refresh = func(string) (genui.ModelCatalog, error) {
+		return genui.ModelCatalog{Models: []genui.ModelOption{{ID: "gpt-6-sol"}}}, nil
+	}
+	work := syncedUI(p)
+	p.setupStarted = true
+	p.status(genui.BackendCodex).probe.Status = genui.AgentUnknown
+	app := setupPageTester(p)
+	clickButton(t, app, "Load models")
+	runUI(t, work)
+	app.Frame()
+	if !app.HasText("Models loaded · 16:45:07") {
+		t.Fatalf("Load models has no result: %q", app.Texts())
+	}
+
+	clickButton(t, app, "Choose Pi backend")
+	app.Frame()
+	if app.HasText("Models loaded") {
+		t.Fatalf("the Codex model list result stayed on the Pi card: %q", app.Texts())
+	}
+
+	clickButton(t, app, "Choose Codex backend")
+	app.Frame()
+	if app.HasText("Models loaded") {
+		t.Fatalf("the model list result from the previous visit came back with Codex: %q", app.Texts())
+	}
+}
+
+func TestGenUISetupCheckThatFinishesAfterASwitchStaysOffTheNewBackend(t *testing.T) {
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendCodex
+	p, _ := settingsPanel(t, settings)
+	p.now = func() time.Time { return time.Date(2026, time.December, 3, 16, 45, 7, 0, time.UTC) }
+	started, release := make(chan struct{}), make(chan struct{})
+	var blocks atomic.Int32
+	p.checkReadiness = func(id string) (readiness.Readiness, bool) {
+		if id == genui.BackendCodex && blocks.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		return readiness.Readiness{State: readiness.Unverified}, true
+	}
+	work := syncedUI(p)
+	p.setupStarted = true
+	p.status(genui.BackendCodex).probe.Status = genui.AgentUnknown
+	app := setupPageTester(p)
+	clickButton(t, app, "Check again")
+	<-started
+
+	p.selectBackend(genui.BackendPi)
+	app.Frame()
+	close(release)
+	runUI(t, work)
+	app.Frame()
+	if app.HasText("Installation found") {
+		t.Fatalf("a check that finished after the switch wrote onto the Pi card: %q", app.Texts())
+	}
+}
+
+func TestGenUISetupSelfCheckCoversBothCodexCommands(t *testing.T) {
+	t.Setenv("CODEX_PATH", "/opt/agents/bin/codex")
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendCodex
+	p, _ := settingsPanel(t, settings)
+	p.setupStarted = true
+	p.status(genui.BackendCodex).probe.Status = genui.AgentUnknown
+	app := setupPageTester(p)
+	if !app.HasText("codex-acp --version && /opt/agents/bin/codex --version") {
+		t.Fatalf("Codex self-check = %q", app.Texts())
 	}
 }
 

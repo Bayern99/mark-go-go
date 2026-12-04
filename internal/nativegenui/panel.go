@@ -81,8 +81,8 @@ type panel struct {
 	setupDismissed bool
 	setupStarted   bool
 	setupProvider  string
-	setupCheck     portrait.AsyncOperation
-	setupLoad      portrait.AsyncOperation
+	setupChecks    backendOperations
+	setupLoads     backendOperations
 }
 
 func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {

@@ -43,6 +43,17 @@ func (o *AsyncOperation) Finish(result string, err error, completedAt time.Time)
 	o.completedAt = completedAt
 }
 
+func (o *AsyncOperation) Reset() {
+	if o == nil {
+		return
+	}
+	o.running = false
+	o.result = ""
+	o.failed = false
+	o.hasResult = false
+	o.completedAt = time.Time{}
+}
+
 func (o *AsyncOperation) Running() bool {
 	return o != nil && o.running
 }

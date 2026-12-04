@@ -55,6 +55,7 @@ func TestAppVersionMatchesTheShippedVersion(t *testing.T) {
 func TestDiagnosticsReportTheCrashLogWhereTheAppWritesIt(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	mygo.App.SetName("Mark Go Go")
 	logs, err := mygo.App.Path(mygo.PathLogs)
 	if err != nil {

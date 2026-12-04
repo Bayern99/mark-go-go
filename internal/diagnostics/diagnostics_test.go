@@ -23,6 +23,14 @@ func writeExecutable(t *testing.T, path string) {
 	}
 }
 
+func setHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	return home
+}
+
 func findDependency(t *testing.T, report diagnostics.Report, name string) readiness.Readiness {
 	t.Helper()
 	for _, dependency := range report.Dependencies {
@@ -55,8 +63,7 @@ func TestRedactHomeReplacesEveryWholeHomePath(t *testing.T) {
 }
 
 func TestAppReportMergesSessionEvidenceAndHidesTheHomeFolder(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := setHome(t)
 	agent := filepath.Join(home, ".local", "bin", "custom-acp")
 	writeExecutable(t, agent)
 	writeExecutable(t, filepath.Join(home, ".local", "bin", "feynman"))
@@ -120,8 +127,7 @@ func TestAppReportMergesSessionEvidenceAndHidesTheHomeFolder(t *testing.T) {
 }
 
 func TestOfflineReportReadsFeynmanAndGenUIFromTheSettingsFile(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := setHome(t)
 	dir := filepath.Join(home, "Mark Go Go")
 	agent := filepath.Join(home, "bin", "acme-agent")
 	writeExecutable(t, agent)
@@ -157,8 +163,7 @@ func TestOfflineReportReadsFeynmanAndGenUIFromTheSettingsFile(t *testing.T) {
 }
 
 func TestOfflineReportWithoutSettingsOrSocket(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := setHome(t)
 	dir := filepath.Join(home, "empty")
 	report := diagnostics.Offline(diagnostics.OfflineInput{
 		UserDataDir: dir,
@@ -227,8 +232,7 @@ func TestOfflineReportDescribesTheCrashLogWithoutItsText(t *testing.T) {
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			home := t.TempDir()
-			t.Setenv("HOME", home)
+			home := setHome(t)
 			path := crashLogPath(t, home)
 			if tt.write {
 				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

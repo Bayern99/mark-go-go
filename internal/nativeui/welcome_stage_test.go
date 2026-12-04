@@ -372,8 +372,13 @@ func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
 		store.SetWindowActive(win, plates.Key{Base: space.PlateBase, Dark: false})
 	}
 	shell := Shell{Plates: store, WindowID: "w5", hideSidebar: true}
+	loadingPass := false
 	app := ui.NewTester(func(c *ui.Context) {
+		painted := shell.platePainted
 		shell.Draw(c, homeModel(), Actions{}, Slots{})
+		if shell.plate.phase == plateLoading && shell.platePainted == painted {
+			loadingPass = true
+		}
 	}, 736, 576)
 	app.Frame()
 	if shell.plate.phase != plateSlotsBusy {
@@ -385,17 +390,18 @@ func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
 
 	store.ReleaseWindow("w1")
 	app.Frame()
-	if shell.plate.phase == plateSlotsBusy || shell.plate.phase == plateFailed {
-		t.Fatalf("5th window after w1 release: phase=%v", shell.plate.phase)
+	if !loadingPass {
+		t.Fatal("5th window never loaded its plate without displaying it after w1 freed a slot")
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, ok := store.CachedFull("w5", portrait.DefaultSpace, false); ok {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-		app.Frame()
+	awaitWelcomePlateResult(t, &shell)
+	app.Frame()
+	if shell.plate.phase != plateReady {
+		t.Fatalf("5th window after its prefetch completed: phase=%v, want ready", shell.plate.phase)
 	}
+	if shell.plate.done != nil {
+		t.Fatal("5th window kept its prefetch result after a frame consumed it")
+	}
+	awaitWelcomePlateResult(t, &shell)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); !ok {
 		t.Fatal("5th window did not recover its welcome plate after capacity returned")
@@ -656,6 +662,21 @@ func welcomeDarkQuietCover(t *testing.T) *ui.Tester {
 
 func homeModel() Model {
 	return Model{Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageHome}}
+}
+
+func awaitWelcomePlateResult(t *testing.T, shell *Shell) {
+	t.Helper()
+	if shell.plate.phase != plateLoading || shell.plate.done == nil {
+		return
+	}
+	timer := time.NewTimer(feedbackTimeout(t))
+	defer timer.Stop()
+	select {
+	case result := <-shell.plate.done:
+		shell.plate.done <- result
+	case <-timer.C:
+		t.Fatal("welcome plate prefetch reported no result")
+	}
 }
 
 func welcomeFixtureStore(t *testing.T, full, thumbnails bool) *plates.Store {

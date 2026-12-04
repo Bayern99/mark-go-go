@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo/internal/rope"
 	"github.com/egoist/mygo/internal/text"
-	"github.com/egoist/mygo/transfer"
 )
 
 // apply makes edits to the buffer as one step of undo, and gives the
@@ -60,7 +59,6 @@ func (ed *editor) applyEnds(edits []Edit, ends func(lineEnds) []string, kind edi
 			return false
 		}
 		ed.setSels(mergeSels(sels), revealFit)
-		ed.blinkStart = ed.frameNow
 		return true
 	}
 	if ed.snippet != nil {
@@ -80,7 +78,7 @@ func (ed *editor) applyEnds(edits []Edit, ends func(lineEnds) []string, kind edi
 	}
 	b.setSelectionsAfter(ed, slices.Clone(ed.sels))
 	ed.reveal = max(ed.reveal, revealFit)
-	ed.blinkStart = ed.frameNow
+	ed.blinkAgain = true
 	ed.needsBuild = true
 	return true
 }
@@ -417,10 +415,6 @@ func (ed *editor) undo(redo bool) bool {
 // VS Code do.
 func (ed *editor) copy(cut bool) {
 	r := &ed.view.text
-	slice := r.Slice
-	if b := ed.buf(); b.exactSource {
-		slice = b.Snapshot().RawSlice
-	}
 	var pieces []string
 	var whole []bool
 	var edits []Edit
@@ -428,9 +422,9 @@ func (ed *editor) copy(cut bool) {
 		if s.empty() {
 			line := r.LineOf(s.head)
 			a, z := r.LineStart(line), min(r.Len(), r.LineEnd(line)+1)
-			t := slice(a, z)
+			t := r.Slice(a, z)
 			from := a
-			if !strings.HasSuffix(t, "\n") && !strings.HasSuffix(t, "\r") {
+			if !strings.HasSuffix(t, "\n") {
 				t += "\n"
 				// The last line has no newline of its own to take along, so
 				// a cut would leave an empty line (or, when it is empty,
@@ -443,29 +437,8 @@ func (ed *editor) copy(cut bool) {
 			edits = append(edits, Edit{Start: from, End: z})
 			continue
 		}
-		pieces, whole = append(pieces, slice(s.start(), s.end())), append(whole, false)
+		pieces, whole = append(pieces, r.Slice(s.start(), s.end())), append(whole, false)
 		edits = append(edits, Edit{Start: s.start(), End: s.end()})
-	}
-	if p := ed.o.projection; p != nil {
-		lastClip = clipboard{}
-		var plain, md []string
-		for _, s := range ed.sels {
-			a, z := s.start(), s.end()
-			if s.empty() {
-				line := r.LineOf(a)
-				a, z = r.LineStart(line), min(r.Len(), r.LineEnd(line)+1)
-			}
-			plain = append(plain, p.Text(a, z))
-			md = append(md, p.Markdown(a, z))
-		}
-		ed.services.WriteClipboardData(transfer.New(transfer.NewItem(
-			transfer.Bytes(transfer.Text, []byte(strings.Join(plain, "\n"))),
-			transfer.Bytes(transfer.Markdown, []byte(strings.Join(md, "\n"))),
-		)))
-		if cut && !ed.o.readOnly {
-			ed.apply(edits, editOther, nil)
-		}
-		return
 	}
 	var text strings.Builder
 	for i, p := range pieces {
@@ -482,27 +455,32 @@ func (ed *editor) copy(cut bool) {
 }
 
 // paste inserts text at the selections: a piece each when the clipboard
-// holds what this editor copied from as many selections, and whole lines
-// above the lines of carets.
-func (ed *editor) paste(text string) {
+// holds what this editor copied from as many selections, whole lines
+// above the lines of carets, or, when splitLines is true, a line each
+// when multi-line text has as many lines as selections.
+func (ed *editor) paste(text string, splitLines bool) {
 	if ed.o.readOnly || text == "" {
 		return
 	}
-	if !ed.buf().exactSource {
-		text = strings.ReplaceAll(text, "\r\n", "\n")
-	}
+	raw := text
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	r := &ed.view.text
 	pieces := []string{text}
 	whole := []bool{false}
 	clip := lastClip
 	switch {
-	case clip.text != text:
-	case len(clip.pieces) == len(ed.sels):
+	case clip.text == text && len(clip.pieces) == len(ed.sels):
 		pieces, whole = clip.pieces, clip.lines
-	case !slices.Contains(clip.lines, false):
+	case clip.text == text && !slices.Contains(clip.lines, false):
 		// Whole lines, from one caret or several: pasted as lines above
 		// each caret's, as Zed's.
 		whole = []bool{true}
+	case splitLines && len(ed.sels) > 1:
+		if trimmed := strings.TrimSuffix(lf(raw), "\n"); strings.Count(trimmed, "\n")+1 == len(ed.sels) {
+			lines := strings.Split(trimmed, "\n")
+			ed.replaceEach(editOther, false, func(i int, _ sel) string { return lines[i] })
+			return
+		}
 	}
 	var edits []Edit
 	for i, s := range ed.sels {
@@ -518,15 +496,7 @@ func (ed *editor) paste(text string) {
 		edits = append(edits, Edit{Start: s.start(), End: s.end(), Text: p})
 	}
 	sels := slices.Clone(ed.sels)
-	var endings func(lineEnds) []string
-	if ed.buf().exactSource {
-		codes := make([]string, len(edits))
-		for i, e := range edits {
-			edits[i].Text, codes[i] = exactEnds(e.Text)
-		}
-		endings = func(lineEnds) []string { return codes }
-	}
-	ed.applyEnds(edits, endings, editOther, func(move func(int, bias) int) []sel {
+	ed.apply(edits, editOther, func(move func(int, bias) int) []sel {
 		for i := range sels {
 			sels[i].collapse(move(sels[i].end(), biasRight))
 		}

@@ -344,7 +344,7 @@ func (w *window) popupMenuBar(key uintptr) {
 	}
 	procDestroyMenu.Call(popup)
 	if cmd != 0 && !w.closed {
-		w.b.menuCommandWithInput(cmd, w, w.menuInput.byKeyboard())
+		w.b.menuCommand(cmd, w)
 	}
 }
 
@@ -417,10 +417,6 @@ func (b *Backend) UpdateMenuItem(it *platform.MenuItem) {
 
 // menuCommand runs the item behind a command id.
 func (b *Backend) menuCommand(cmd uint16, w *window) {
-	b.menuCommandWithInput(cmd, w, false)
-}
-
-func (b *Backend) menuCommandWithInput(cmd uint16, w *window, keyboard bool) {
 	e := b.menus.entries[cmd]
 	if e == nil {
 		return
@@ -428,15 +424,13 @@ func (b *Backend) menuCommandWithInput(cmd uint16, w *window, keyboard bool) {
 	if w == nil {
 		w = b.focusedWindow()
 	}
-	// Undo/Redo of a document window are the app's editor history, not the
-	// web view's empty undo manager.
-	if w != nil && e.role != "undo" && e.role != "redo" && editRole(w, e.role) {
+	if w != nil && editRole(w, e.role) {
 		return
 	}
 	if w != nil {
-		platform.DispatchMenuActivation(w.h, e.uid, keyboard)
+		w.h.MenuItemClicked(e.uid)
 	} else {
-		platform.DispatchMenuActivation(b.h, e.uid, keyboard)
+		b.h.MenuItemClicked(e.uid)
 	}
 }
 
@@ -578,6 +572,13 @@ func (b *Backend) trackPopup(menu, owner uintptr, pt point, flags uintptr, exclu
 	// open on Alt (menuProc).
 	b.popups++
 	defer func() { b.popups-- }()
+	// Its items are measured and drawn at the DPI of the monitor it shows
+	// on, as buildMenu made their icons, not at the owner's: the hidden
+	// application window, which owns the menus of trays and those without
+	// a window, has the DPI of the monitor at 0,0 as the app started.
+	old := b.popupDPI
+	b.popupDPI = monitorDPI(monitorAt(int(pt.X), int(pt.Y)))
+	defer func() { b.popupDPI = old }()
 	var params *tpmParams
 	if exclude != nil {
 		params = &tpmParams{Exclude: *exclude}

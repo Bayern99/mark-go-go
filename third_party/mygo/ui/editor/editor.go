@@ -21,7 +21,6 @@ const (
 // options are a code editor's options for a frame, from a
 // State or a DiffState.
 type options struct {
-	projection *TextProjection
 	// diffSide is the side of a diff viewer the editor shows, which
 	// names it.
 	diffSide      int8
@@ -32,8 +31,6 @@ type options struct {
 	indent        IndentStyle
 	wrap          bool
 	wrapColumn    int
-	readingColumn ReadingColumn
-	textAlign     TextAlign
 	lineNumbers   LineNumbers
 	whitespace    Whitespace
 	wrapGuides    []int
@@ -113,6 +110,19 @@ func (s *sharedScroll) set(y float64) {
 	}
 }
 
+// scroll scrolls to y as the user asks, dropping every side's pending
+// reveal when it moves, as setScroll does. The frame calls set alone,
+// between the reveals it does.
+func (s *sharedScroll) scroll(y float64) {
+	before := s.y
+	s.set(y)
+	if s.y != before {
+		for _, side := range s.eds {
+			side.reveal = revealNone
+		}
+	}
+}
+
 // decor shows a diff in an editor: the colors of lines and their
 // gutters, the words changed, the numbers of lines, and blocks.
 type decor interface {
@@ -182,7 +192,13 @@ type editor struct {
 	// above it changes height. Otherwise the anchor is the line's top.
 	anchorRows bool
 	reveal     reveal
-	r          ui.Rect // the element's box of the last frame, in the window
+	// revealAt is the offset of the text to bring into view, -1 for none:
+	// a find bar's match or a go to line, in a viewer as high as its
+	// lines, which has no scroll of its own. revealed is the offset asked
+	// for last, so that the same one is not asked again: the user may
+	// scroll away from it.
+	revealAt, revealed int
+	r                  ui.Rect // the element's box of the last frame, in the window
 	// laidW is the width the editor was laid out at last, which an editor
 	// as high as its content lays out at again as it builds: the element's,
 	// or the half of a split diff's its row's Draw gives it while the
@@ -218,6 +234,10 @@ type editor struct {
 	pointer      ui.Point
 	pointerIn    bool
 	hoverLine    int
+	// blinkAgain starts the caret's blink at the next frame, shown first,
+	// after the carets moved: the app may move them between frames, long
+	// after the last frame's time.
+	blinkAgain bool
 	// region is the part of the editor under the pointer, which its
 	// cursor and the scroll bars' highlight show.
 	region region
@@ -248,6 +268,14 @@ type editor struct {
 	diags    []Diagnostic
 	gitDiff  *gitDiff
 	brackets bracketCache
+	// indent is the indentation DetectIndent read of the text, kept until
+	// the text is set again (indentSets of indentBuf) or its language
+	// changes (indentLang), which is the word on a tie.
+	indent      Indentation
+	indentSets  uint64
+	indentBuf   *Buffer
+	indentLang  *Language
+	indentKnown bool
 
 	// placed are the elements of replacements and blocks the last build
 	// placed, at the scroll of placedScroll, which a frame painting them
@@ -293,6 +321,9 @@ type gesture struct {
 	add      bool // added to the selections, which keep the others
 	others   []sel
 	colStart ui.Point
+	// drag, set by startDrag, takes the drag's points in place of the
+	// text's selection.
+	drag func(cx float32, cy float64)
 }
 
 // init sets up the editor for a frame.
@@ -321,8 +352,10 @@ func (ed *editor) init(buf *Buffer, o options, t *ui.Theme) {
 		ed.sels = []sel{{goal: -1, id: 0}}
 		ed.nextID = 1
 		ed.blinkStart = ed.frameNow
-		ed.hover.asked = -1
+		ed.hover.asked, ed.hover.restOff = -1, -1
 		ed.hoverLine = -1
+		// No text has come into view yet: -1, not the text's start.
+		ed.revealAt, ed.revealed = -1, -1
 	}
 	if ed.view.lineHeight == 0 {
 		ed.view.setStyle(o.font, o.lineHeight, 1, ed.tabSize())
@@ -336,6 +369,11 @@ func (ed *editor) tabSize() int {
 	if ed.o.tabSize > 0 {
 		return ed.o.tabSize
 	}
+	if ed.o.indent == IndentDetect {
+		if ind := ed.detectIndent(); ind.Style == IndentSpaces {
+			return ind.Width
+		}
+	}
 	if l := ed.language(); l != nil && l.TabSize > 0 {
 		return l.TabSize
 	}
@@ -348,9 +386,33 @@ func (ed *editor) hardTabs() bool {
 		return true
 	case IndentSpaces:
 		return false
+	case IndentDetect:
+		if ind := ed.detectIndent(); ind.Style != IndentAuto {
+			return ind.Style == IndentTabs
+		}
 	}
 	l := ed.language()
 	return l != nil && l.HardTabs
+}
+
+// detectIndent returns the indentation the buffer's text has, read from its
+// first indentSample bytes when the text is set, and kept until it is set
+// again: an edit does not change how a text is written, and reading it once
+// per keystroke would let a pasted block flip the buffer's tab width, as VS
+// Code reads a model's text when it is set.
+func (ed *editor) detectIndent() Indentation {
+	b := ed.buf()
+	if b == nil {
+		return Indentation{}
+	}
+	sets, l := b.setCount(), b.Language()
+	if ed.indentKnown && ed.indentBuf == b && ed.indentSets == sets && ed.indentLang == l {
+		return ed.indent
+	}
+	s := b.Snapshot()
+	ed.indent = detectIndent(s.Slice(0, min(s.Len(), indentSample)), l != nil && l.HardTabs)
+	ed.indentBuf, ed.indentSets, ed.indentLang, ed.indentKnown = b, sets, l, true
+	return ed.indent
 }
 
 func (ed *editor) language() *Language {
@@ -467,9 +529,12 @@ func (ed *editor) resetForBuffer() {
 	ed.complete.close()
 	ed.hover.close()
 	ed.find.scope, ed.find.stale, ed.find.lowerVer, ed.find.lower = nil, true, 0, ""
+	// The text of the old buffer is gone: none of it has come into view.
+	ed.revealed, ed.revealAt = -1, -1
 	ed.goTo.open = false
 	ed.gesture.active = false
 	ed.brackets = bracketCache{}
+	ed.indentKnown = false
 	ed.scrollY, ed.scrollX, ed.anchorLine, ed.anchorOff = 0, 0, 0, 0
 	ed.anchorRows = false
 	ed.paintedW = 0
@@ -492,7 +557,7 @@ func (ed *editor) setSels(sels []sel, reveal reveal) {
 	if reveal != revealNone {
 		ed.reveal = max(ed.reveal, reveal)
 	}
-	ed.blinkStart = ed.frameNow
+	ed.blinkAgain = true
 	ed.autoclosed = ed.autoclosed[:0]
 	// What select next, add cursor and select larger go on from.
 	ed.wholeWord = false
@@ -725,9 +790,14 @@ func (ed *editor) scrollMax() float64 {
 	return max(0, total-float64(ed.viewH))
 }
 
-// setScroll scrolls to y, keeping the place by its line.
+// setScroll scrolls to y, keeping the place by its line. A scroll that
+// moves drops a pending reveal: the newer scroll stands. One that does
+// not, as the wheel's at either end, leaves it.
 func (ed *editor) setScroll(y float64) {
 	y = max(0, min(y, ed.scrollMax()))
+	if y != ed.scrollY {
+		ed.reveal = revealNone
+	}
 	ed.scrollY = y
 	h := &ed.view.heights
 	ed.anchorLine, ed.anchorRows = h.lineAt(y), false
@@ -803,16 +873,24 @@ func (ed *editor) doReveal() {
 			ed.setScroll(bottom + margin - h)
 		}
 	}
-	// Sideways.
+	// Sideways, the whole of the selection: the caret at the left edge
+	// would hide the start of the text selected, as a find bar's match.
+	// The ends of a selection spanning lines are on their own lines: only
+	// the one on the caret's counts.
 	w := ed.r.W - ed.textX - 8
 	// A stand-in caret stays fixed horizontally with its block.
 	if !v.wrap && w > 0 && !v.heights.isHidden(line) {
-		x := cr.X
+		start, end := cr.X, cr.X
+		if p := ed.primary(); !p.empty() {
+			if r, ok := ed.caretRect(p.start()); ok && r.Y == cr.Y {
+				start = r.X
+			}
+		}
 		em := v.charWidth * 2
-		if x-em < ed.scrollX {
-			ed.scrollX = max(0, x-em)
-		} else if x+em > ed.scrollX+w {
-			ed.scrollX = x + em - w
+		if start-em < ed.scrollX {
+			ed.scrollX = max(0, start-em)
+		} else if end+em > ed.scrollX+w {
+			ed.scrollX = end + em - w
 		}
 	}
 }
@@ -820,6 +898,28 @@ func (ed *editor) doReveal() {
 func (ed *editor) unfoldLine(line int) {
 	ed.folds = slices.DeleteFunc(ed.folds, func(f fold) bool { return line > f.start && line <= f.end })
 }
+
+// askReveal asks the containers around the editor to bring the text at off
+// into view, unless that is the text they brought into view last: one the
+// app asks for again every frame would keep the user from scrolling it
+// away.
+func (ed *editor) askReveal(off int) {
+	if off == ed.revealed {
+		return
+	}
+	ed.askRevealNow(off)
+}
+
+// askRevealNow asks for the text at off to come into view, as the user
+// asked for it, even one that came into view before.
+func (ed *editor) askRevealNow(off int) {
+	ed.revealed, ed.revealAt = off, off
+}
+
+// forgetReveal makes the text at the next ask come into view, though it
+// did before: a bar opened anew shows its match, not where the user
+// scrolled away from it.
+func (ed *editor) forgetReveal() { ed.revealed = -1 }
 
 // gutterWidth returns the width of the gutter: the numbers, the fold
 // markers and the bars of changes.

@@ -34,6 +34,7 @@ func (w *Window) attachContent(content Content) {
 	w.conn = &surface.Conn{
 		Surface:        s,
 		Window:         w,
+		ContentCorners: w.contentCorners(),
 		Clipboard:      backend().Clipboard(),
 		StartDataDrag:  w.startDataDrag,
 		CancelDataDrag: w.cancelDataDrag,
@@ -307,12 +308,6 @@ func (h *windowHandler) SurfaceEvent(ev platform.SurfaceEvent) bool {
 func (w *Window) contentCommand(cmd string) {
 	(&windowHandler{w}).SurfaceEvent(platform.SurfaceEvent{Kind: platform.SurfaceCommand, Text: cmd})
 }
-
-func (w *Window) CanEditContent(cmd string) bool {
-	return (&windowHandler{w}).SurfaceEvent(platform.SurfaceEvent{Kind: platform.SurfaceCommandEnabled, Text: cmd})
-}
-
-func (w *Window) EditContent(cmd string) { w.contentCommand(cmd) }
 
 // detachContent tells the Content its window closed. Main thread only.
 func (w *Window) detachContent() {

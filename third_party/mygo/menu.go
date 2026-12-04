@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"weak"
 
 	"github.com/egoist/mygo/internal/platform"
@@ -627,14 +626,6 @@ func (m *Menu) snapshotLocked() *platform.Menu {
 }
 
 func (it *MenuItem) snapshotLocked() *platform.MenuItem {
-	role := string(it.Role)
-	if it.Role == RoleClose && hasDocuments() {
-		// Documents own Close: a press must reach performRole(RoleClose),
-		// whose document role closes the active document through the
-		// app's Command. The window's own performClose would close every
-		// tab of a folder window instead.
-		role = ""
-	}
 	p := &platform.MenuItem{
 		ID:             it.uid,
 		Label:          it.Label,
@@ -645,7 +636,7 @@ func (it *MenuItem) snapshotLocked() *platform.MenuItem {
 		BadgeColor:     menuColor(it.BadgeColor),
 		BadgeTextColor: menuColor(it.BadgeTextColor),
 		KeepOpen:       it.KeepOpen,
-		Role:           role,
+		Role:           string(it.Role),
 		Accelerator:    it.Accelerator,
 		Enabled:        !it.Disabled,
 		Visible:        !it.Hidden,
@@ -676,12 +667,8 @@ func (it *MenuItem) snapshotLocked() *platform.MenuItem {
 	return p
 }
 
-var menuActivationKeyboard atomic.Bool
-
-func MenuActivationByKeyboard() bool { return menuActivationKeyboard.Load() }
-
 // menuItemClicked runs on the main thread when the backend reports a click.
-func menuItemClicked(uid int, win *Window, keyboard bool) {
+func menuItemClicked(uid int, win *Window) {
 	it := lookupMenuItem(uid)
 	if it == nil {
 		return
@@ -692,8 +679,6 @@ func menuItemClicked(uid int, win *Window, keyboard bool) {
 	case MenuItemRadio:
 		it.SetChecked(true)
 	}
-	previous := menuActivationKeyboard.Swap(keyboard)
-	defer menuActivationKeyboard.Store(previous)
 	performRole(it.Role, win)
 	if it.Click != nil {
 		// The context menu of a web view's page is its window's.
@@ -727,11 +712,11 @@ func nextZoom(cur float64, dir int) float64 {
 func performRole(role MenuRole, win *Window) {
 	switch role {
 	case RoleQuit:
-		App.quit(MenuActivationByKeyboard())
+		App.Quit()
 		return
 	case "":
 		return
-	case RoleNew, RoleOpen, RoleSave, RoleSaveAs, RoleDuplicate, RoleRename, RoleMoveTo, RoleRevert, RoleClose, RoleUndo, RoleRedo:
+	case RoleNew, RoleOpen, RoleSave, RoleSaveAs, RoleDuplicate, RoleRename, RoleMoveTo, RoleRevert:
 		if perform, _ := linkedDocuments(); perform != nil {
 			perform(role, win)
 		}
@@ -786,6 +771,8 @@ func performRole(role MenuRole, win *Window) {
 		} else {
 			n.Maximize()
 		}
+	case RoleClose:
+		win.top().close()
 	case RoleUndo, RoleRedo, RoleCut, RoleCopy, RolePaste, RoleDelete, RoleSelectAll, RolePasteAndMatchStyle:
 		cmd := map[MenuRole]string{
 			RoleUndo: "undo", RoleRedo: "redo", RoleCut: "cut", RoleCopy: "copy", RolePaste: "paste",

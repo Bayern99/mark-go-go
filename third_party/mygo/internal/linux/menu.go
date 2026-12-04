@@ -90,20 +90,13 @@ func initMenuCallbacks() {
 				break
 			}
 		}
-		role := itemRoles[id]
-		if cmd, ok := editCommands[role]; ok {
+		if cmd, ok := editCommands[itemRoles[id]]; ok {
 			if w == nil {
 				for _, x := range b.windows {
 					if !x.closed && gtkWindowIsActive(x.win) {
 						w = x
 						break
 					}
-				}
-			}
-			if w != nil && w.surface == nil && (role == "undo" || role == "redo") {
-				if h, ok := w.h.(interface{ HandlesDocumentHistory() bool }); ok && h.HandlesDocumentHistory() {
-					w.h.MenuItemClicked(id)
-					return
 				}
 			}
 			var v *window
@@ -115,6 +108,7 @@ func initMenuCallbacks() {
 				webkitWebViewExecuteEditingCommand(v.web, cs(cmd))
 			} else if w != nil {
 				if w.surface != nil {
+					role := itemRoles[id]
 					w.h.SurfaceEvent(platform.SurfaceEvent{Kind: platform.SurfaceCommand, Text: role})
 				} else {
 					webkitWebViewExecuteEditingCommand(w.web, cs(cmd))
@@ -122,17 +116,10 @@ func initMenuCallbacks() {
 			}
 			return
 		}
-		keyboard := false
-		if event := gtkGetCurrentEvent(); event != 0 {
-			const keyPress, keyRelease = 8, 9
-			kind := field[int32](event, 0)
-			keyboard = kind == keyPress || kind == keyRelease
-			gdkEventFree(event)
-		}
 		if w != nil {
-			platform.DispatchMenuActivation(w.h, id, keyboard)
+			w.h.MenuItemClicked(id)
 		} else {
-			platform.DispatchMenuActivation(b.h, id, keyboard)
+			b.h.MenuItemClicked(id)
 		}
 	})
 	cbMenuDeactivate = purego.NewCallback(func(menu, loop ptr) {
@@ -236,6 +223,11 @@ func dropOwner(owner int) {
 		}
 		if len(kept) == 0 {
 			delete(itemsByID, id)
+			// No menu shows the item any more: an app that builds a
+			// context menu of new items each time it shows one would
+			// otherwise leave a role here for each, for good, which
+			// enableEditItems walks.
+			delete(itemRoles, id)
 		} else {
 			itemsByID[id] = kept
 		}

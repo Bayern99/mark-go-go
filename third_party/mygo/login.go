@@ -119,7 +119,7 @@ func (a *Application) Relaunch(args ...string) {
 		// open behind the one in front. It passes the right on while it
 		// still has it.
 		backend().App().AllowForeground()
-		if a.prepareQuit(false) {
+		if a.prepareQuit() {
 			a.stopLoop()
 		} else {
 			a.relaunch, a.relaunchArgs = false, nil

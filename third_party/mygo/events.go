@@ -27,7 +27,6 @@ type CloseEvent struct {
 // Preventing it cancels the quit, unless SessionEnding is set.
 type QuitEvent struct {
 	Preventable
-	Keyboard bool
 	// SessionEnding is true when the OS ends the session (logout, restart,
 	// shutdown) on Windows and macOS: the quit cannot be canceled, and the
 	// process may end once the quit listeners return, so they must do

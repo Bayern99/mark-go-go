@@ -97,6 +97,10 @@ type Application struct {
 	onWindowCreated   listeners[func(*Window)]
 
 	onNotificationClick listeners[func(string)]
+
+	// fileExtensions is the immutable set of runtime extensions. mu guards
+	// replacing it and taking a snapshot for command-line file delivery.
+	fileExtensions map[string]struct{}
 }
 
 // App is the application singleton.
@@ -128,6 +132,7 @@ func (a *Application) Run() error {
 	}
 	a.running = true
 	a.mu.Unlock()
+	logCrashes()
 	go cleanUpdateLeftovers()
 
 	b := backend()
@@ -192,15 +197,13 @@ func (a *Application) IsReady() bool {
 // Quit closes all windows and then quits. OnBeforeQuit and OnWillQuit
 // listeners, as well as the OnClose listeners of every window, can cancel
 // it.
-func (a *Application) Quit() { a.quit(false) }
-
-func (a *Application) quit(keyboard bool) {
+func (a *Application) Quit() {
 	postMain(func() {
 		if a.stopping {
 			backend().Quit()
 			return
 		}
-		if a.prepareQuit(keyboard) {
+		if a.prepareQuit() {
 			a.stopLoop()
 		}
 	})
@@ -254,11 +257,11 @@ func (a *Application) Exit(code int) {
 
 // prepareQuit runs the quit sequence on the main thread and reports whether
 // the application may quit.
-func (a *Application) prepareQuit(keyboard bool) bool {
+func (a *Application) prepareQuit() bool {
 	if a.quitting {
 		return false
 	}
-	before := &QuitEvent{Keyboard: keyboard}
+	before := &QuitEvent{}
 	fire1(&a.onBeforeQuit, before)
 	if before.prevented {
 		fire(&a.onQuitCanceled)
@@ -272,7 +275,7 @@ func (a *Application) prepareQuit(keyboard bool) bool {
 			return false
 		}
 	}
-	will := &QuitEvent{Keyboard: keyboard}
+	will := &QuitEvent{}
 	fire1(&a.onWillQuit, will)
 	if will.prevented {
 		a.quitting = false
@@ -667,9 +670,10 @@ func (a *Application) OnOpenURL(fn func(url string)) (off func()) {
 // OnOpenFile is called when a file is opened with the application: one of
 // the types of fileAssociations in mygo.config.ts opened from the file manager,
 // a file dropped on the Dock icon (macOS), or one passed on the command
-// line. Register it before Run to receive the files the app was launched
-// with; on Windows and Linux, RequestSingleInstanceLock makes the first
-// instance get those of later ones.
+// line with an extension from fileAssociations or SetOpenFileExtensions.
+// Register it before Run to receive the files the app was launched with.
+// On Windows and Linux, RequestSingleInstanceLock makes the first instance
+// get those of later ones.
 func (a *Application) OnOpenFile(fn func(path string)) (off func()) {
 	return a.onOpenFile.add(fn, false)
 }
@@ -704,7 +708,7 @@ func (a *Application) ClearBrowsingData() error {
 }
 
 // Dock controls the application's Dock icon (macOS). Its methods do
-// nothing on other platforms.
+// nothing on other platforms, but SetBadge.
 type Dock struct {
 	mu   sync.Mutex
 	menu *Menu
@@ -732,9 +736,14 @@ func (d *Dock) Menu() *Menu {
 	return d.menu
 }
 
-// SetBadge shows text on the Dock icon; "" clears it.
+// SetBadge shows text on the Dock icon; "" clears it. Windows shows it on
+// the taskbar buttons of the app's windows, a number past 99 as 99+, and
+// Linux on the launcher entry where the dock supports it.
 func (d *Dock) SetBadge(text string) {
 	needsApp("App.Dock.SetBadge")
+	if text != "" {
+		linkBadges()
+	}
 	onMain(func() { backend().App().SetBadge(text) })
 }
 
@@ -757,7 +766,8 @@ func (d *Dock) CancelBounce(id int) {
 	onMain(func() { backend().App().CancelBounce(id) })
 }
 
-// SetIcon replaces the Dock icon with a PNG image.
+// SetIcon replaces the Dock icon with a PNG image, which it keeps while
+// the activation policy changes; nil restores the app's own icon.
 func (d *Dock) SetIcon(png []byte) error {
 	needsApp("App.Dock.SetIcon")
 	return onMainValue(func() error { return backend().App().SetDockIcon(png) })
@@ -779,7 +789,7 @@ func (appHandler) QuitRequested() bool {
 		// The loop goes on although asked to stop: ask again.
 		return true
 	}
-	if !App.prepareQuit(false) {
+	if !App.prepareQuit() {
 		return false
 	}
 	// The backend stops its loop itself.
@@ -808,9 +818,7 @@ func (appHandler) OpenFiles(paths []string) {
 		fire1(&App.onOpenFile, p)
 	}
 }
-func (appHandler) MenuItemClicked(id int) { menuItemClicked(id, FocusedWindow(), false) }
-
-func (appHandler) MenuItemKeyActivated(id int) { menuItemClicked(id, FocusedWindow(), true) }
+func (appHandler) MenuItemClicked(id int) { menuItemClicked(id, FocusedWindow()) }
 func (appHandler) ThemeChanged() {
 	updateBackgrounds()
 	contentThemeChanged()

@@ -3,7 +3,7 @@ module github.com/Bayern99/mark-go-go
 go 1.27.3
 
 require (
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v0.11.1
 	github.com/go-tex/math v0.50.0
 	github.com/zkrebbekx/go-mermaid v0.1.6
 	golang.org/x/text v0.43.0

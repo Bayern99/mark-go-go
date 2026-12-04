@@ -16,7 +16,6 @@ const defaultScrollMargin = 3
 // its own, as its selections, folds and scroll position. Set the options
 // before building the editor; zero values are the defaults, those of Zed.
 type State struct {
-	Projection *TextProjection
 	// Buffer is the text the editor edits; one is made when nil.
 	Buffer *Buffer
 	// Font is the editor's font: the system's monospaced font of 13 DIPs
@@ -26,21 +25,25 @@ type State struct {
 	// 1.5 when 0.
 	LineHeight float32
 	// TabSize is how many columns a tab and a level of indentation take:
-	// the language's, else 4, when 0.
+	// the language's, else 4, when 0 — with IndentDetect, the step the
+	// text's own lines take, when they take it with spaces.
 	TabSize int
 	// Indent says whether indenting inserts tabs or spaces: as the
-	// language's files usually do (Go's tabs) by default.
+	// language's files usually do (Go's tabs) by default, or as the text
+	// itself is indented, with IndentDetect.
 	Indent IndentStyle
 	// SoftWrap wraps lines at the editor's width, or at WrapColumn
 	// columns when narrower.
 	SoftWrap   bool
 	WrapColumn int
-	// ReadingColumn centers wrapped prose within the horizontal margins.
-	ReadingColumn ReadingColumn
-	textAlign     TextAlign
 	// LineNumbers shows the numbers of lines in the gutter, absolute by
 	// default.
 	LineNumbers LineNumbers
+	// GutterDigits is the minimum number of digits reserved for line
+	// numbers, as Monaco's lineNumbersMinChars: 0 is the default of three,
+	// and 1 or 2 make a narrower gutter. The gutter still grows when line
+	// numbers need more digits.
+	GutterDigits int
 	// ReadOnly makes the text selectable and copyable, not editable.
 	ReadOnly bool
 	// Whitespace says where spaces and tabs show as dots and arrows:
@@ -66,12 +69,15 @@ type State struct {
 	NoFolding bool
 	// NoActiveLine stops highlighting the lines with a caret.
 	NoActiveLine bool
-	// CursorShape is the shape of the carets: bars by default, or blocks
-	// over the character after them, as Vim's normal mode has, or
-	// underlines, as its pending operators do.
+	// CursorShape is the shape of the carets: bars by default, blocks
+	// over the character after them, as Vim's normal mode has,
+	// underlines, as its pending operators do, or none to hide them.
 	CursorShape CursorShape
 	// FitContent makes the editor as high as its lines, to show in a
-	// scroll view or a list, rather than scrolling them itself.
+	// scroll view or a list, rather than scrolling them itself. The
+	// containers around it scroll it: its find bar and go to line bring
+	// their text into view through them, and the bars stick to the top of
+	// the part of the text those containers show.
 	FitContent bool
 	// KeepScrollbars keeps the thumbs of the scroll bars, and the marks
 	// of the carets on the vertical one, showing while the text has
@@ -187,6 +193,12 @@ const (
 	IndentAuto IndentStyle = iota
 	IndentSpaces
 	IndentTabs
+	// IndentDetect indents as the text's own lines do, as DetectIndent
+	// reads them, and as the language's files do when none of them is
+	// indented, or when the language writes its files with tabs and the
+	// text only leans to spaces. The text is read when the buffer is set,
+	// not on every edit.
+	IndentDetect
 )
 
 // LineNumbers is how the gutter numbers lines.
@@ -225,6 +237,9 @@ const (
 	CursorBlock
 	// CursorUnderline underlines the character after the caret.
 	CursorUnderline
+	// CursorNone hides the carets without arming the blink timer, as
+	// when the app draws its own carets over the editor.
+	CursorNone
 )
 
 // GutterMark marks a line in the gutter.
@@ -236,24 +251,9 @@ type GutterMark struct {
 // LineBackground fills lines First to Last, from 0, with Color. The lines
 // are those of the text when it is set: an edit adding or removing lines
 // above them doesn't move them.
-//
-// Radius rounds the background's corners and Stroke draws a border of that
-// many DIPs in StrokeColor. A decorated background covers consecutive
-// visible lines as one rectangle, rather than rounding every row.
-// ReadingColumn limits its base rectangle to the reading column instead of
-// the editor's full text area. PaddingLeft and PaddingRight extend it
-// horizontally; PaddingTop and PaddingBottom extend its first and last
-// edges, as a block attached above a line may need. Zero values of all
-// these fields retain the original per-row, full-width fill.
 type LineBackground struct {
-	First, Last               int
-	Color                     ui.Color
-	Radius                    float32
-	Stroke                    float32
-	StrokeColor               ui.Color
-	ReadingColumn             bool
-	PaddingLeft, PaddingRight float32
-	PaddingTop, PaddingBottom float32
+	First, Last int
+	Color       ui.Color
 }
 
 // TextBackground fills bytes Start to End of the text with Color. Ranges
@@ -274,7 +274,7 @@ func (st *State) options() options {
 	}
 	return options{
 		readOnly: st.ReadOnly, font: st.Font, lineHeight: st.LineHeight, tabSize: st.TabSize, indent: st.Indent,
-		wrap: st.SoftWrap, wrapColumn: st.WrapColumn, readingColumn: st.ReadingColumn, textAlign: st.textAlign, lineNumbers: st.LineNumbers, whitespace: st.Whitespace,
+		wrap: st.SoftWrap, wrapColumn: st.WrapColumn, lineNumbers: st.LineNumbers, whitespace: st.Whitespace,
 		wrapGuides: st.WrapGuides, indentGuides: !st.NoIndentGuides,
 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
 		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, scrollbar: st.Scrollbar,
@@ -283,7 +283,7 @@ func (st *State) options() options {
 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
-		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, projection: st.Projection, noInputMethod: st.NoInputMethod, minDigits: 3,
+		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits),
 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
 		renderCompletions: st.RenderCompletions, renderHover: st.RenderHover,
 	}
@@ -344,7 +344,7 @@ func (st *State) SelectedText() string {
 // Insert replaces each selection with text, as typing or pasting it.
 func (st *State) Insert(text string) {
 	st.ensure()
-	st.ed.retry(func() bool { st.ed.paste(text); return true })
+	st.ed.retry(func() bool { st.ed.paste(text, false); return true })
 }
 
 // Run runs a command as its key would, and reports whether it did
@@ -355,16 +355,21 @@ func (st *State) Run(cmd Command) bool {
 }
 
 // GoTo puts the caret at a line and column, from 0, and scrolls it to
-// the middle of the editor.
+// the middle of the editor: an editor as high as its lines has no scroll
+// of its own, so the containers around it take the line into view.
 func (st *State) GoTo(p Pos) {
 	st.ensure()
 	off := offsetOf(st.ed.view.text, p)
 	st.ed.setSels([]sel{st.ed.newSel(off, off)}, revealCenter)
+	st.ed.askRevealNow(off)
 }
 
-// ScrollTo scrolls a line to the top of the editor.
+// ScrollTo scrolls a line to the top of the editor. The position asked
+// for stands, as SetScrollY's does, though the editor is there already:
+// it drops a pending reveal of the selections.
 func (st *State) ScrollTo(line int) {
 	st.ensure()
+	st.ed.reveal = revealNone
 	st.ed.setScroll(st.ed.view.heights.top(line))
 }
 
@@ -375,6 +380,7 @@ func (st *State) ScrollY() float64 { return st.ed.scrollY }
 
 func (st *State) SetScrollY(y float64) {
 	st.ensure()
+	st.ed.reveal = revealNone
 	st.ed.setScroll(y)
 }
 
@@ -396,6 +402,13 @@ func (st *State) LineTop(line int) float64 {
 	return st.ed.view.heights.top(line)
 }
 
+// TextX returns where the text starts in the editor's box, right of the
+// gutter, in DIPs, as the last frame laid it out. Unlike a Rect, it stays
+// as the text scrolls sideways: what belongs to a line rather than to a
+// place in it, as a mark beside its number, is drawn left of TextX at the
+// Y of the line's Rect.
+func (st *State) TextX() float32 { return st.ed.textX }
+
 // Rect returns where the caret at byte offset off shows, in DIPs from the
 // top left of the editor's box, as the last frame laid it out, and whether
 // its line shows: a line a fold hides doesn't. It is as high as a row; the
@@ -414,15 +427,6 @@ func (st *State) Rect(off int) (ui.Rect, bool) {
 	r.Y -= float32(st.ed.scrollY)
 	return r, true
 }
-
-func (st *State) SetTextAlign(align TextAlign) {
-	st.textAlign = align
-	st.ensure()
-	st.ed.o.textAlign = align
-	st.ed.view.setTextAlign(align, st.ed.view.alignWidth)
-}
-
-func (st *State) TextAlign() TextAlign { return st.textAlign }
 
 // Find opens the find bar with query, and selects its first match after
 // the caret.
@@ -641,8 +645,6 @@ func (st *State) SetSuggestion(offset int, text string) {
 // frame.
 func (st *State) Focused() bool { return st.ed.focused }
 
-func (st *State) Composing() bool { return st.ed.markedActive }
-
 // VisibleLines returns the first and the last line, from 0, that the
 // last frame showed, those hidden by folds among them.
 func (st *State) VisibleLines() (first, last int) { return st.ed.shown[0], st.ed.shown[1] }
@@ -660,15 +662,11 @@ func (st *State) ensure() {
 	ed.sync()
 }
 
-// TextProjection supplies the accessible text and clipboard representations
-// of source that the app displays through replacements. Offsets into the
-// buffer count UTF-8 bytes, and accessibility selects runes in the result.
-type TextProjection struct {
-	Text         func(start, end int) string
-	SourceOffset func(displayRune int) int
-	Markdown     func(start, end int) string
+// gutterDigits is the gutter's digits for State.GutterDigits: three when it
+// is not set.
+func gutterDigits(n int) int {
+	if n < 1 {
+		return 3
+	}
+	return n
 }
-
-// ReadingColumn limits the width of prose in DIPs. Blocks may request
-// more width, bounded by the viewport between Left and Right.
-type ReadingColumn struct{ Width, Left, Right float32 }

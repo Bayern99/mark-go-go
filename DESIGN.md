@@ -10,6 +10,19 @@ Mark Go Go 的原生桌面界面由 MyGo Native UI 绘制，[internal/portrait](
 - **工作区即 Space。** 每个文件夹工作区是十六个五行 Space 之一，布景、纸页、强调色和元素色都随它变，一眼认出身在哪个工作区。浅色与深色外观同样完整。
 - **不照搬的部分。** 强调色属于 Space 而不随系统强调色变，32 套配色逐套验算对比度。Arc 的文字灰度达不到正文对比度，墨色是五行表中的墨色与霜白。界面与正文使用 Inter，摄影封面的标题与副标题另用带碑刻感的 Libertinus Sans。
 
+## 信息呈现原则
+
+以下各条只在维护者明确要求时修改；`TestDesignPrinciplesLocked` 锁定本节全文。功能、菜单层级或组件重构的 issue 与 PR 不顺带改动本节。
+
+1. **前台只写结论和下一步。** 搜索目录、自检命令、环境变量和原始报错放进 Disclosure、Diagnostics 或复制按钮；依赖找到后不再显示搜索目录。
+2. **设置分组都有组标题。** 组标题下是一张带发丝线分隔行的圆角卡片；每行有标题，作用不自明时加一句说明。
+3. **少量平行选项用卡片并列。** 不超过四个、各自有状态的选项（如 GenUI 后端）用卡片同时显示名称、状态和标识，不藏进下拉框。
+4. **状态、操作和结果放在一起。** 同一步的操作排在同一行，结果紧跟触发它的控件；换了对象（如换后端、换工作区），上一个对象的结果立即清除。
+5. **步骤标题不与按钮重复。** 步骤名和按钮文字相同时只保留按钮。
+6. **同一屏不重复。** 同一个操作、同一个缺失原因或同一个空状态在一屏内只出现一次。
+7. **时间只在需要分辨时出现。** 操作推动状态前进时，用新状态表达，不显示时间；只有重试后结论不变时，才显示完成时间。一行最多一个时间。
+8. **避让只影响自己那一行。** 窗口控件只让出同一行的位置，不推整列；文档纸页的空状态不出现设置向导的步骤编号。
+
 ## 窗口构成
 
 - **布景 Scenery**：窗口底色是取自所在 Space 当前外观的 160° Oklab 三段渐变；浅色 Paint 的三个色标先各自向 `Colors.Ink` 混合 6%，再应用透明度，Preview、Swatch 与 Dot 不做这层加深。未手选的工作区按永久冻结的旧八槽顺序做根路径哈希，再经只读别名映射到规范境，扩容不会改变既有工作区身份；已保存的十六个规范名与 `Wood` / `Fire` / `Earth` / `Metal` / `Water` 五个旧名都可解析。Space 与外观只在 `Settings / Appearance` 和命令栏切换：设置页是完整的 `1+3×5` 语义画廊与 System / Light / Dark 编辑器，命令栏保留 `Space: …`、`Appearance: …` 与 `Toggle Dark Mode`。工作区菜单和 macOS View 不再维护第二套编辑器，View 的 `Appearance…` 直接深链。主窗口布景保持不透明传统色，玻璃只用于浮层。 [布景](internal/portrait/space.go) · [设置中心](internal/nativeui/settings.go)
@@ -27,7 +40,7 @@ Mark Go Go 的原生桌面界面由 MyGo Native UI 绘制，[internal/portrait](
 
 `⌘,`、Settings 齿轮、命令栏和 macOS 菜单深链把主窗口切到统一设置中心。分类导航直接放在 Space 布景上，选中项用与文档侧栏相同的纸面胶囊，Diagnostics 固定在底部。右侧复用文档的 `Materials.Page`，沿窗缘内缩 8 点，保留 12 点圆角、发丝线和柔影。纸页顶部是 `Settings / Category` 与按需 Reset，普通表单内容列最大 880 点（`Settings.FormColumn`），Appearance 画廊最大 720 点（`Settings.Column`），顶部留白 34 点并与插件分区导轨第一项对齐。窗口不足 720 点时，顶部 64 点的布景栏保留 Space 色块、名称、返回与分类选择。搜索在纸页内，与卡片左缘对齐，Feynman 分区选择紧跟插件路径。打开与返回在一帧内完成，Esc 先清空搜索，再返回原文档与原先的焦点、滚动位置。欢迎封面、研究停靠与抽屉在返回时恢复。命令栏与文档决定对话框仍浮在设置之上。成功打开、创建或主动切到一篇文档时，目标窗口立即显示文档。Home → Settings → 返回回到 Home，Workspace → Settings → 返回回到 Workspace；Settings 内 ⌘K 的 Show Home 明确切换到 Home。取消或打开失败时保留设置；其他切到空工作区的动作也保留设置。修订后的明确 Open Folder 成功路径例外：从 Settings 打开新目录或已有目录后都进入所选 Workspace，空目录同样显示 Files、文件夹空状态与新建入口；普通 `WorkspaceChanged`、索引和图版完成不触发这次导航。
 
-设置页由 `SettingsPage` 注册而不是硬编码：General、Appearance、Editor、Shortcuts、Plugins、Diagnostics 属于外壳；Appearance 的 Space 画廊保持太和通栏与 `3×5` 阳 / 阴 / 生矩阵，默认 1280×820 窗口内一屏看全，窄窗按可用宽度折行。图砖使用当前浅深外观的预生成 `640×360` 摄影缩略图，保持 16:9，以 Cover 和该境焦点裁切。英文名与中文气势名各占一行，选中图砖有 Accent 环与勾，色点放在悬停提示和无障碍描述中。方向键在图砖之间移动焦点，Home / End 到当前可视行的首尾，Enter 或 Space 选择。缩略图不可用时退回原渐变预览，设置页绝不读取或解码全尺寸图版，缩略图缓存最多 16 张；GenUI 与 Feynman 将分区注册到 `Settings / Plugins`。`OpenSettings` 是唯一深链入口，空值恢复上次位置。每个偏好只有 Settings Center 一个编辑器；chrome 仅保留工作区切换与深链，不再放 Space 或外观控件。General 持久化导航和默认文档视图，Editor 持久化阅读和源码偏好，Plugins 保存各插件的 `mgo.plugin.*` 开关并深链到插件自己的设置页，Diagnostics 可定位偏好文件或经确认重置全部设置。Plugins 列表的 Feynman 与 GenUI 卡片在说明下用 6 点圆点和一行 Meta 文字显示同一个只读就绪状态，未启用时也显示；Git Checkpoints 没有外部依赖，不画状态圆点。状态不在行内展开 Setup 卡片，已启用插件仍点击进入详情页，未启用插件仍先打开开关。GenUI 缺省开启，关闭时文档回到 `Preview` 且不再监听或生成，已保存的视图留在磁盘上。`Settings / Plugins / GenUI` 是后端的唯一编辑器：`Backend` Select 带当前后端的一行状态、`Model`、只解析路径的 `Check again`、读取模型的 `Test & Refresh` 与 `Advanced`；Codex、Antigravity 与 Pi 需要登录时出现 `Sign in in Terminal`，思考等级按能力出现，命令与参数在 `Advanced`（仅 Custom ACP 默认展开）。没有后端时 Backend 显示 `Not set up`、Model 显示 `—`，模型列表读取成功前不出现具体模型 ID；Backend 下拉按 Codex、Pi、Antigravity、Custom ACP 排列并显示各项安装状态。面板只保留后端与模型的只读摘要、`Configure…` 与生成动作；未设置时摘要为 `Not set up · —`，生成动作换成 `Set up GenUI…` 并跳转到该设置页。External Agents 页是外部 Agent 的唯一编辑器（显示名 External Agents，页面 ID 仍为 `ai-integration`）：默认四项任务是 `Allow external agents`、`Agent` Select、`Copy prompt` 与 `Command Line Tool` 的状态和 Install / Uninstall；折叠的 `Advanced` 里是安装路径、socket 状态、最近一次外部调用、Copy connection、Install / Copy SKILL.md 与 MCP (stdio) 配置；页首写明外部 Harness 连接与 GenUI 后端登录是两件事。 [设置中心](internal/nativeui/settings.go) · [外壳设置页](internal/nativeui/settings_native.go) · [ADR 0015](docs/adr/0015-unified-settings-center.md) · [ADR 0018](docs/adr/0018-genui-backends-and-orchestrator.md) · [GenUI 设置页](internal/nativegenui/settings.go) · [External Agents 设置页](internal/nativeai/settings.go) · [ADR 0016](docs/adr/0016-ai-integration-faces.md)
+设置页由 `SettingsPage` 注册而不是硬编码：General、Appearance、Editor、Shortcuts、Plugins、Diagnostics 属于外壳；Appearance 的 Space 画廊保持太和通栏与 `3×5` 阳 / 阴 / 生矩阵，默认 1280×820 窗口内一屏看全，窄窗按可用宽度折行。图砖使用当前浅深外观的预生成 `640×360` 摄影缩略图，保持 16:9，以 Cover 和该境焦点裁切。英文名与中文气势名各占一行，选中图砖有 Accent 环与勾，色点放在悬停提示和无障碍描述中。方向键在图砖之间移动焦点，Home / End 到当前可视行的首尾，Enter 或 Space 选择。缩略图不可用时退回原渐变预览，设置页绝不读取或解码全尺寸图版，缩略图缓存最多 16 张；GenUI 与 Feynman 将分区注册到 `Settings / Plugins`。`OpenSettings` 是唯一深链入口，空值恢复上次位置。每个偏好只有 Settings Center 一个编辑器；chrome 仅保留工作区切换与深链，不再放 Space 或外观控件。General 持久化导航和默认文档视图，Editor 持久化阅读和源码偏好，Plugins 保存各插件的 `mgo.plugin.*` 开关并深链到插件自己的设置页，Diagnostics 可定位偏好文件或经确认重置全部设置。Plugins 列表的 Feynman 与 GenUI 卡片在说明下用 6 点圆点和一行 Meta 文字显示同一个只读就绪状态，未启用时也显示；Git Checkpoints 没有外部依赖，不画状态圆点。状态不在行内展开 Setup 卡片，已启用插件仍点击进入详情页，未启用插件仍先打开开关。GenUI 缺省开启，关闭时文档回到 `Preview` 且不再监听或生成，已保存的视图留在磁盘上。`Settings / Plugins / GenUI` 是后端的唯一编辑器，下面是现状，布局按信息呈现原则重排的工作见 [#325](https://github.com/Bayern99/mark-go-go/issues/325)：`Backend` Select 带当前后端的一行状态、`Model`、只解析路径的 `Check again`、读取模型的 `Test & Refresh` 与 `Advanced`；Codex、Antigravity 与 Pi 需要登录时出现 `Sign in in Terminal`，思考等级按能力出现，命令与参数在 `Advanced`（仅 Custom ACP 默认展开）。没有后端时 Backend 显示 `Not set up`、Model 显示 `—`，模型列表读取成功前不出现具体模型 ID；Backend 下拉按 Codex、Pi、Antigravity、Custom ACP 排列并显示各项安装状态。面板只保留后端与模型的只读摘要、`Configure…` 与生成动作；未设置时摘要为 `Not set up · —`，生成动作换成 `Set up GenUI…` 并跳转到该设置页。External Agents 页是外部 Agent 的唯一编辑器（显示名 External Agents，页面 ID 仍为 `ai-integration`）：默认四项任务是 `Allow external agents`、`Agent` Select、`Copy prompt` 与 `Command Line Tool` 的状态和 Install / Uninstall；折叠的 `Advanced` 里是安装路径、socket 状态、最近一次外部调用、Copy connection、Install / Copy SKILL.md 与 MCP (stdio) 配置；页首写明外部 Harness 连接与 GenUI 后端登录是两件事。 [设置中心](internal/nativeui/settings.go) · [外壳设置页](internal/nativeui/settings_native.go) · [ADR 0015](docs/adr/0015-unified-settings-center.md) · [ADR 0018](docs/adr/0018-genui-backends-and-orchestrator.md) · [GenUI 设置页](internal/nativegenui/settings.go) · [External Agents 设置页](internal/nativeai/settings.go) · [ADR 0016](docs/adr/0016-ai-integration-faces.md)
 
 ## Portrait 模块
 
@@ -48,7 +61,7 @@ Mark Go Go 的原生桌面界面由 MyGo Native UI 绘制，[internal/portrait](
 
 可点的异步操作在按下的同一帧给出反馈，不让用户猜测点击是否生效。Portrait 的 AsyncButton 复用 ButtonSpec 的 loading 外观，可见标题改为进行时，按钮同时禁止重复提交；逻辑 key 与无障碍名称保持不变，进行中原有键盘焦点不丢失。进行中与其他禁用按钮一样使用中性面与次级墨色，不保留可点击的悬停或按下反馈。
 
-操作结束后，在按钮旁或所属区块顶部用 AsyncResult 显示一行 `结果 · HH:MM:SS`。结果行使用 Meta 字号与 Ink2，失败改用 Danger 语义色；时间取本次完成时间，而不是开始时间。即使结果文字与上一次完全相同，也必须刷新时间，并按 `Highlights.Jump` 短暂高亮本次结果。进行中清除上一轮的旧结果，完成后再写入新结果。
+操作结束后，在按钮旁或所属区块顶部用 AsyncResult 显示一行 `结果 · HH:MM:SS`；按信息呈现原则第 7 条收窄时间显示的工作见 [#324](https://github.com/Bayern99/mark-go-go/issues/324)。结果行使用 Meta 字号与 Ink2，失败改用 Danger 语义色；时间取本次完成时间，而不是开始时间。即使结果文字与上一次完全相同，也必须刷新时间，并按 `Highlights.Jump` 短暂高亮本次结果。进行中清除上一轮的旧结果，完成后再写入新结果。
 
 空结果也是结果。刷新文件、列出批注或搜索返回空集合时，结果行明确写出空结果，所属列表同时显示空状态文案，不能保持点击前的内容不变。长任务的已用时间与取消不属于这一组件的当前契约。
 

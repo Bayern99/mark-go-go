@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -145,7 +146,8 @@ func (f *ViewFollower) startViewWatch(path string, gen int) error {
 	name, prev := filepath.Base(path), filepath.Base(PrevViewPath(path))
 	ctx, cancel := context.WithCancel(context.Background())
 	w, err := mygo.WatchFiles(ctx, filepath.Dir(path), mygo.FileWatchOptions{
-		Ignore: func(p string, _ bool) bool { return p != name && p != prev },
+		Ignore:       func(p string, _ bool) bool { return p != name && p != prev },
+		PollInterval: 2 * time.Second,
 	})
 	if err != nil {
 		cancel()

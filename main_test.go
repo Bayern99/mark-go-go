@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/appversion"
+	"github.com/Bayern99/mark-go-go/internal/diagnostics"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo"
 )
@@ -47,6 +49,21 @@ func TestAppVersionMatchesTheShippedVersion(t *testing.T) {
 	}
 	if appversion.Version != config.Version {
 		t.Fatalf("appversion.Version = %q, mygo.json ships %q", appversion.Version, config.Version)
+	}
+}
+
+func TestDiagnosticsReportTheCrashLogWhereTheAppWritesIt(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	mygo.App.SetName("Mark Go Go")
+	logs, err := mygo.App.Path(mygo.PathLogs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := diagnostics.App(diagnostics.AppInput{AppVersion: appversion.Version})
+	if want := diagnostics.RedactHome(home, filepath.Join(logs, "crash.log")); report.CrashLog.Path != want {
+		t.Fatalf("crash log path = %q, want %q", report.CrashLog.Path, want)
 	}
 }
 

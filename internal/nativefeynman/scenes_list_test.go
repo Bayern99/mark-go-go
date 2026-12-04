@@ -14,6 +14,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/review"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
@@ -168,6 +169,58 @@ func openSettingsScene(category string) func(*ui.Tester) {
 			_ = app.Click(category)
 		}
 	}
+}
+
+func pluginPageScenes() []shellScene {
+	sizes := []struct {
+		suffix        string
+		width, height int
+	}{{"1280", 1280, 820}, {"720", 720, 820}}
+	var scenes []shellScene
+	for _, size := range sizes {
+		scenes = append(scenes,
+			shellScene{name: "plugins_list_" + size.suffix, width: size.width, height: size.height, mode: "preview", space: "JiaWood", settings: "plugins", witness: []string{"GenUI", "Configure GenUI"}},
+			shellScene{name: "settings_genui_ready_" + size.suffix, width: size.width, height: size.height, mode: "preview", space: "JiaWood", settings: "genui", witness: []string{"Back to Plugins"}},
+			shellScene{name: "settings_genui_unset_" + size.suffix, width: size.width, height: size.height, mode: "preview", space: "JiaWood", settings: "genui", witness: []string{"Back to Plugins", "Set up GenUI"}},
+			shellScene{name: "settings_genui_missing_" + size.suffix, width: size.width, height: size.height, mode: "preview", space: "JiaWood", settings: "genui", witness: []string{"Back to Plugins", "Set up GenUI"}},
+			shellScene{name: "settings_feynman_missing_" + size.suffix, width: size.width, height: size.height, feynman: true, mode: "preview", space: "JiaWood", settings: "plugins/feynman/models", research: sceneFeynmanMissing, witness: []string{"Back to Plugins", "Feynman CLI is not installed"}},
+			shellScene{name: "settings_feynman_no_models_" + size.suffix, width: size.width, height: size.height, feynman: true, mode: "preview", space: "JiaWood", settings: "plugins/feynman/models", research: sceneFeynmanNoModels, witness: []string{"Back to Plugins", "No models available"}},
+			shellScene{name: "settings_feynman_empty_models_" + size.suffix, width: size.width, height: size.height, feynman: true, mode: "preview", space: "JiaWood", settings: "plugins/feynman/models", research: sceneFeynmanEmptyModels, witness: []string{"Back to Plugins", "No models yet"}},
+			shellScene{name: "genui_empty_" + size.suffix, width: size.width, height: size.height, mode: "genui", space: "JiaWood", witness: []string{"Set up GenUI…"}},
+		)
+	}
+	return scenes
+}
+
+func sceneFeynmanMissing(p *panel) {
+	sceneSettings(p)
+	p.state.cliModels = nil
+	missing := readiness.Readiness{
+		Dependency:   "Feynman CLI",
+		State:        readiness.NotInstalled,
+		Detail:       "The Feynman CLI executable feynman was not found.",
+		SearchedDirs: []string{"/opt/homebrew/bin", "/usr/local/bin", "/Users/ada/.local/bin"},
+		Action:       &readiness.Action{Label: "Install Feynman CLI using the installation guide.", URL: "https://feynman.is/docs/getting-started/setup"},
+	}
+	p.readiness = missing
+	p.readinessFn = func() readiness.Readiness { return missing }
+}
+
+func sceneFeynmanNoModels(p *panel) {
+	sceneSettings(p)
+	p.state.cliModels = &feynman.CLIModelListResult{Parsed: true, Models: []feynman.CLIModelEntry{}}
+	login := needsLoginReadiness()
+	p.readiness = login
+	p.readinessFn = func() readiness.Readiness { return login }
+}
+
+func sceneFeynmanEmptyModels(p *panel) {
+	sceneSettings(p)
+	p.state.cliModels = &feynman.CLIModelListResult{Parsed: true, Models: []feynman.CLIModelEntry{}}
+	p.state.models = nil
+	ready := readiness.Readiness{Dependency: "Feynman CLI", State: readiness.Ready, Detail: "Feynman CLI is installed.", CheckedAt: time.Now()}
+	p.readiness = ready
+	p.readinessFn = func() readiness.Readiness { return ready }
 }
 
 func genuiSettingsScenes() []shellScene {

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/appversion"
+	"github.com/Bayern99/mark-go-go/internal/diagnostics"
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/ipc"
 	"github.com/Bayern99/mark-go-go/internal/review"
@@ -45,9 +46,14 @@ type ReviewBridge interface {
 	SubmitProposal(input review.ProposeInput) (review.ChangeProposal, error)
 }
 
+type DiagnosticsBridge interface {
+	DiagnosticsReport(root string) diagnostics.Report
+}
+
 type Dependencies struct {
-	Workspace WorkspaceBridge
-	Review    ReviewBridge
+	Workspace   WorkspaceBridge
+	Review      ReviewBridge
+	Diagnostics DiagnosticsBridge
 }
 
 type sessionBinding struct {
@@ -617,6 +623,16 @@ func (s *Server) dispatchMessage(ctx context.Context, binding *sessionBinding, r
 	switch req.Method {
 	case "server/discover":
 		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: s.discoverResult()}, "", true
+
+	case "server/doctor":
+		if s.deps.Diagnostics == nil {
+			return rpcResponse{
+				JSONRPC: "2.0",
+				ID:      req.ID,
+				Error:   &rpcError{Code: errCodeMethodNotFound, Message: fmt.Sprintf("method not found: %s", req.Method)},
+			}, "", true
+		}
+		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: s.deps.Diagnostics.DiagnosticsReport(binding.root)}, "", true
 
 	case "ping":
 		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}, "", true

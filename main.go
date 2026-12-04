@@ -13,7 +13,10 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
+	"github.com/Bayern99/mark-go-go/internal/appversion"
 	"github.com/Bayern99/mark-go-go/internal/desktop"
+	"github.com/Bayern99/mark-go-go/internal/diagnostics"
+	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/ipc"
 	"github.com/Bayern99/mark-go-go/internal/macos"
 	"github.com/Bayern99/mark-go-go/internal/mcp"
@@ -52,6 +55,48 @@ func (a workspaceAdapter) CheckpointDocument(ctx context.Context, documentID, pa
 	return review.CheckpointDoc{WorkspaceRoot: doc.WorkspaceRoot, Path: doc.Path, Content: doc.Content, Edited: doc.Edited, Conflict: doc.Conflict, Deleted: doc.Deleted}, nil
 }
 
+type diagnosticsAdapter struct {
+	host     *workspace.Service
+	research *feynman.ResearchManager
+	external *mcp.ExternalServer
+}
+
+func (a *diagnosticsAdapter) DiagnosticsReport(root string) diagnostics.Report {
+	settings, err := a.host.GetSettings()
+	if err != nil {
+		settings = workspace.DefaultSettings()
+	}
+	backends := make([]diagnostics.GenUIBackend, 0, len(genui.Backends))
+	for _, backend := range genui.Backends {
+		stored := settings.GenUI.For(backend.ID)
+		backends = append(backends, diagnostics.GenUIBackend{ID: backend.ID, Name: backend.Name, Command: stored.Command, Args: stored.Args})
+	}
+	dir := a.host.UserDataDir()
+	socket := ipc.SocketPath(dir)
+	listening := false
+	if a.external != nil {
+		if path := a.external.SocketPath(); path != "" {
+			socket = path
+		}
+		listening = a.external.Listening()
+	}
+	return diagnostics.App(diagnostics.AppInput{
+		AppVersion:     appversion.Version,
+		ExternalIPC:    diagnostics.ExternalIPC{Enabled: settings.ExternalIPC, Listening: listening, Socket: socket},
+		GenUI:          backends,
+		FeynmanSession: a.research.SessionReadiness(root),
+		PandocPath:     diagnostics.PandocPath(dir),
+	})
+}
+
+func (a *diagnosticsAdapter) reportText() string {
+	root := ""
+	if roots := a.host.MCPOpenRoots(); len(roots) > 0 {
+		root = roots[0]
+	}
+	return a.DiagnosticsReport(root).JSONText()
+}
+
 func main() {
 	if dir := strings.TrimSpace(os.Getenv(ipc.UserDataEnv)); dir != "" {
 		mygo.App.SetPath(mygo.PathUserData, dir)
@@ -88,10 +133,14 @@ func main() {
 			plateStore = plates.NewFromResources(dir)
 		}
 	}
+	diagnosticsSvc := &diagnosticsAdapter{host: host, research: research}
 	externalServer := mcp.NewExternalServer(mcp.Dependencies{
-		Workspace: host,
-		Review:    reviewSvc,
+		Workspace:   host,
+		Review:      reviewSvc,
+		Diagnostics: diagnosticsSvc,
 	})
+	diagnosticsSvc.external = externalServer
+	nativeui.DiagnosticsReport = diagnosticsSvc.reportText
 	host.CreateWindow = func(opts mygo.WindowOptions) *mygo.Window {
 		return nativeui.NewWindowWithPlates(host, opts, plateStore, nativegenui.Install(host), nativereview.Install(host, reviewSvc, review.NewCheckpointHost(adapter)), nativefeynman.NewExtension(research.Host(), reviewSvc), nativeai.Install(host, nativeai.Channel{
 			Listening: externalServer.Listening,

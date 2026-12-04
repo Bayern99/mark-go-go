@@ -69,3 +69,17 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
         run: scripts/verify.sh race "$GROUP"
+
+  windows:
+    name: Windows external dependency tests
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Run the finder, ACP and Feynman tests
+        run: go test ./internal/fsutil ./internal/acp ./internal/agent/feynman -count=1

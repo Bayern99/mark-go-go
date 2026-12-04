@@ -67,3 +67,26 @@ func TestFeynmanIgnoresRelativePathEntries(t *testing.T) {
 		t.Fatalf("readiness with PATH=. = %+v, want not-installed without searching the working directory", got)
 	}
 }
+
+func TestAbsoluteSearchPathDropsRelativeEntriesForTheHostPlatform(t *testing.T) {
+	bin := t.TempDir()
+	other := t.TempDir()
+	for _, tt := range []struct {
+		name string
+		goos string
+		env  []string
+		want []string
+	}{
+		{name: "macOS keeps a lowercase lookalike key", goos: "darwin", env: []string{"PATH=" + bin, "Path=.:" + other}, want: []string{"PATH=" + bin, "Path=.:" + other}},
+		{name: "Windows matches the PATH key case-insensitively", goos: "windows", env: []string{"Path=." + string(os.PathListSeparator) + bin}, want: []string{"Path=" + bin}},
+		{name: "Windows rewrites every PATH entry", goos: "windows", env: []string{"PATH=.:..", "Path=" + bin + string(os.PathListSeparator) + "."}, want: []string{"PATH=", "Path=" + bin}},
+		{name: "Unix keeps a lookalike key", goos: "linux", env: []string{"PATHX=.:" + bin, "path=.:" + bin}, want: []string{"PATHX=.:" + bin, "path=.:" + bin}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env := slices.Clone(tt.env)
+			if got := absoluteSearchPathFor(tt.goos, env); !slices.Equal(got, tt.want) {
+				t.Fatalf("absoluteSearchPathFor(%q) = %q, want %q", tt.goos, got, tt.want)
+			}
+		})
+	}
+}

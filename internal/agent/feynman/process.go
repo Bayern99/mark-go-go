@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -57,9 +58,13 @@ const (
 )
 
 func absoluteSearchPath(env []string) []string {
+	return absoluteSearchPathFor(runtime.GOOS, env)
+}
+
+func absoluteSearchPathFor(goos string, env []string) []string {
 	for i, entry := range env {
-		value, ok := strings.CutPrefix(entry, "PATH=")
-		if !ok {
+		key, value, ok := strings.Cut(entry, "=")
+		if !ok || !fsutil.IsPathEnvKey(goos, key) {
 			continue
 		}
 		var dirs []string
@@ -68,7 +73,7 @@ func absoluteSearchPath(env []string) []string {
 				dirs = append(dirs, dir)
 			}
 		}
-		env[i] = "PATH=" + strings.Join(dirs, string(os.PathListSeparator))
+		env[i] = key + "=" + strings.Join(dirs, string(os.PathListSeparator))
 	}
 	return env
 }

@@ -16,7 +16,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -817,7 +816,7 @@ func killFakeDescendants(t *testing.T, path string) {
 	t.Helper()
 	for _, e := range logEntries(readFakeLog(t, path), "descendant-pid") {
 		pid := int(e["pid"].(float64))
-		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		if err := killProcess(pid); err != nil && !errors.Is(err, errProcessGone) {
 			t.Errorf("kill fake descendant %d: %v", pid, err)
 		}
 		waitForFakeDeath(t, pid)
@@ -828,7 +827,7 @@ func killFakeProcesses(t *testing.T, path string) {
 	t.Helper()
 	for _, e := range logEntries(readFakeLog(t, path), "pid") {
 		pid := int(e["pid"].(float64))
-		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		if err := killProcess(pid); err != nil && !errors.Is(err, errProcessGone) {
 			t.Errorf("kill fake agent %d: %v", pid, err)
 		}
 		waitForFakeDeath(t, pid)
@@ -839,12 +838,12 @@ func waitForFakeDeath(t *testing.T, pid int) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		if !processAlive(pid) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if err := syscall.Kill(pid, 0); err == nil {
+	if processAlive(pid) {
 		t.Errorf("fake process %d is still running", pid)
 	}
 }
@@ -1538,7 +1537,7 @@ func hangingRun(t *testing.T, timeout time.Duration, interrupt func(cancel conte
 		t.Errorf("the agent never got session/cancel")
 	}
 	pid := int(logEntries(log, "pid")[0]["pid"].(float64))
-	if syscall.Kill(pid, 0) == nil {
+	if processAlive(pid) {
 		t.Errorf("the agent process %d is still running", pid)
 	}
 	tempDirGone(t, log)
@@ -1605,7 +1604,7 @@ func TestGenerateCancelAcknowledgedWithoutProcessExit(t *testing.T) {
 		t.Errorf("the agent answered the cancelled turn %d times, want once", got)
 	}
 	pid := int(logEntries(log, "pid")[0]["pid"].(float64))
-	if syscall.Kill(pid, 0) == nil {
+	if processAlive(pid) {
 		t.Errorf("the one-shot run left its agent process %d running", pid)
 	}
 	sentinelKept(t, viewPath, sentinel)

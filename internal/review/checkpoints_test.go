@@ -2,6 +2,7 @@ package review
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -403,6 +404,148 @@ func TestNonGitCheckpointFallbackAndCapAtFiftyEntries(t *testing.T) {
 	gotNewestRetained, err := host.Read(ctx, "doc-non-git", path, capped[0].ID)
 	if err != nil || gotNewestRetained != "# Revision 55\n" {
 		t.Fatalf("Read newest retained = %q, %v; want %q", gotNewestRetained, err, "# Revision 55\n")
+	}
+}
+
+func TestCheckpointsRecordTheContentHashAndLeaveOlderSnapshotsAlone(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	if err := exec.Command("git", "init", "--quiet", root).Run(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "notes.md")
+	const text = "# Notes\n\nHashed body.\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host := NewCheckpointHost(&fakeDocLookup{dataDir: t.TempDir(), doc: CheckpointDoc{WorkspaceRoot: root, Path: path, Content: text}})
+	created, err := host.Create(ctx, "doc", path, text, "Hashed", "user")
+	if err != nil || created.Checkpoint.ContentHash != ContentHash(text) {
+		t.Fatalf("Create = %+v, %v; want the content hash", created, err)
+	}
+	listed, err := host.List(ctx, "doc", path)
+	if err != nil || len(listed) != 1 || listed[0].ContentHash != ContentHash(text) {
+		t.Fatalf("List = %+v, %v; want the stored hash", listed, err)
+	}
+
+	const legacyID = "1700000000000000"
+	const legacyText = "Older body.\n"
+	legacy, err := json.Marshal(checkpointPayload{Format: checkpointPayloadFormat, ID: legacyID, CreatedAt: createdAtFromID(legacyID), Label: "Legacy", Content: legacyText})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := openCheckpointFile(ctx, root, path, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	object, err := checkpointGit(ctx, root, string(legacy), "hash-object", "-w", "--no-filters", "--stdin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := checkpointGit(ctx, root, "", "update-ref", "--no-deref", file.prefix+legacyID, strings.TrimSpace(object), ""); err != nil {
+		t.Fatal(err)
+	}
+	listed, err = host.List(ctx, "doc", path)
+	if err != nil || len(listed) != 2 {
+		t.Fatalf("List with the older payload = %+v, %v; want both snapshots", listed, err)
+	}
+	if listed[1].ID != legacyID || listed[1].ContentHash != "" {
+		t.Fatalf("older payload = %+v; want it listed without a content hash", listed[1])
+	}
+	diffs, err := host.DiffStats(ctx, "doc", path, text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diffs[created.Checkpoint.ID] != (CheckpointDiff{Identical: true}) {
+		t.Fatalf("hashed snapshot diff = %+v; want it marked identical without reading", diffs[created.Checkpoint.ID])
+	}
+	if diffs[legacyID] != (CheckpointDiff{Added: 1, Removed: 3}) {
+		t.Fatalf("older payload diff = %+v; want the read comparison against the current text", diffs[legacyID])
+	}
+
+	localRoot, localData := t.TempDir(), t.TempDir()
+	localPath := filepath.Join(localRoot, "draft.md")
+	const localText = "# Local\n\nBody.\n"
+	if err := os.WriteFile(localPath, []byte(localText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	localHost := NewCheckpointHost(&fakeDocLookup{dataDir: localData, doc: CheckpointDoc{WorkspaceRoot: localRoot, Path: localPath, Content: localText}})
+	if local, err := localHost.Create(ctx, "doc", localPath, localText, "Local", "user"); err != nil || local.Checkpoint.ContentHash != ContentHash(localText) {
+		t.Fatalf("local Create = %+v, %v; want the content hash", local, err)
+	}
+	dirs, err := os.ReadDir(filepath.Join(localData, "checkpoints"))
+	if err != nil || len(dirs) != 1 {
+		t.Fatalf("checkpoint directories = %v, %v; want one document", dirs, err)
+	}
+	indexPath := filepath.Join(localData, "checkpoints", dirs[0].Name(), "index.json")
+	index, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []Checkpoint
+	if err := json.Unmarshal(index, &entries); err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].ContentHash != ContentHash(localText) {
+		t.Fatalf("local index = %+v; want the stored content hash", entries)
+	}
+	entries[0].ContentHash = ""
+	olderIndex, err := json.Marshal(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(indexPath, olderIndex, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	listedLocal, err := localHost.List(ctx, "doc", localPath)
+	if err != nil || len(listedLocal) != 1 || listedLocal[0].ContentHash != "" {
+		t.Fatalf("List of an index without hashes = %+v, %v; want it left without one", listedLocal, err)
+	}
+	if after, err := os.ReadFile(indexPath); err != nil || string(after) != string(olderIndex) {
+		t.Fatalf("List rewrote the older index: %q, %v", after, err)
+	}
+}
+
+func TestCheckpointDiffStatsReportChangesAgainstTheCurrentText(t *testing.T) {
+	root, dataDir := t.TempDir(), t.TempDir()
+	path := filepath.Join(root, "draft.md")
+	ctx := context.Background()
+	const current = "One\nTwo\nThree\n"
+	const shorter = "One\nThree\n"
+	const longer = "One\nTwo\nThree\nFour\nFive\n"
+	lookup := &fakeDocLookup{dataDir: dataDir, doc: CheckpointDoc{WorkspaceRoot: root, Path: path}}
+	host := NewCheckpointHost(lookup)
+	create := func(text, label string) CheckpointCreation {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		lookup.doc.Content = text
+		creation, err := host.Create(ctx, "doc", path, text, label, "user")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return creation
+	}
+	shorterSnapshot := create(shorter, "Two lines")
+	longerSnapshot := create(longer, "Five lines")
+	sameSnapshot := create(current, "Current")
+
+	diffs, err := host.DiffStats(ctx, "doc", path, current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diffs) != 3 {
+		t.Fatalf("diffs = %+v; want one entry per snapshot", diffs)
+	}
+	if diffs[sameSnapshot.Checkpoint.ID] != (CheckpointDiff{Identical: true}) {
+		t.Fatalf("same snapshot = %+v; want it marked identical", diffs[sameSnapshot.Checkpoint.ID])
+	}
+	if diffs[shorterSnapshot.Checkpoint.ID] != (CheckpointDiff{Removed: 1}) {
+		t.Fatalf("shorter snapshot = %+v; want one removed line", diffs[shorterSnapshot.Checkpoint.ID])
+	}
+	if diffs[longerSnapshot.Checkpoint.ID] != (CheckpointDiff{Added: 2}) {
+		t.Fatalf("longer snapshot = %+v; want two added lines", diffs[longerSnapshot.Checkpoint.ID])
 	}
 }
 

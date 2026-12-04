@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -33,7 +34,11 @@ func TestResearchSourceContextUsesOnlySelectedCurrentFiles(t *testing.T) {
 		t.Fatal(len(blocks), warnings, err)
 	}
 	u, _ := url.Parse(blocks[0]["uri"])
-	if blocks[0]["type"] != "resource_link" || u.Path != selected[0] || blocks[1]["type"] != "image" || blocks[1]["mimeType"] != "image/png" || blocks[1]["data"] != pixel || blocks[2]["name"] != "notes.md" {
+	wantURIPath := selected[0]
+	if runtime.GOOS == "windows" {
+		wantURIPath = "/" + filepath.ToSlash(wantURIPath)
+	}
+	if blocks[0]["type"] != "resource_link" || u.Path != wantURIPath || blocks[1]["type"] != "image" || blocks[1]["mimeType"] != "image/png" || blocks[1]["data"] != pixel || blocks[2]["name"] != "notes.md" {
 		t.Fatal(blocks)
 	}
 	blocks, warnings, err = researchSourceBlocks(approved, selected, false)

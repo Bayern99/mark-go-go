@@ -9,9 +9,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -68,8 +68,6 @@ func logPids(t *testing.T, path string) []int {
 	}
 	return pids
 }
-
-func processAlive(pid int) bool { return syscall.Kill(pid, 0) == nil }
 
 func waitForProcessExit(t *testing.T, pid int) {
 	t.Helper()
@@ -155,6 +153,9 @@ func TestAgentCacheDiscardsIdleProcessOnEnvironmentChange(t *testing.T) {
 
 func TestAgentCacheDiscardsIdleProcessOnExecutableChange(t *testing.T) {
 	c := newCacheHarness(t, fakeSpec{Out: minimalOut, SessionClose: true})
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links require Developer Mode or privileges on Windows")
+	}
 	copyCommand := filepath.Join(t.TempDir(), "agent-copy")
 	if err := os.Symlink(os.Args[0], copyCommand); err != nil {
 		t.Fatal(err)

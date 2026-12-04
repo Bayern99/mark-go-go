@@ -413,8 +413,28 @@ type Comparison struct {
 	Hunks     []DiffHunk
 }
 
+type DiffStat struct {
+	Added   int
+	Removed int
+}
+
 func Compare(before, after string) Comparison {
 	return Comparison{Identical: before == after, Hunks: ComputeDiff(before, after)}
+}
+
+func (c Comparison) Stat() DiffStat {
+	var stat DiffStat
+	for _, hunk := range c.Hunks {
+		for _, line := range hunk.Lines {
+			switch line.Kind {
+			case DiffLineInsert:
+				stat.Added++
+			case DiffLineDelete:
+				stat.Removed++
+			}
+		}
+	}
+	return stat
 }
 
 func ComputeDiff(before, after string) []DiffHunk {

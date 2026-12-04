@@ -181,6 +181,41 @@ func genuiSettingsScenes() []shellScene {
 	}
 }
 
+func settingsShellScenes() []shellScene {
+	pages := []struct{ id, witness string }{
+		{"general", "Default view"},
+		{"appearance", "Wu Xing Space"},
+		{"editor", "Markdown source"},
+		{"shortcuts", "Keyboard shortcuts"},
+		{"plugins", "Configure GenUI"},
+		{"diagnostics", "Reset all settings"},
+	}
+	sizes := []struct {
+		suffix        string
+		width, height int
+	}{{"wide", 1280, 820}, {"narrow", 720, 820}}
+	var scenes []shellScene
+	for _, size := range sizes {
+		for _, page := range pages {
+			scenes = append(scenes, shellScene{
+				name: "settings_" + page.id + "_" + size.suffix, width: size.width, height: size.height,
+				mode: "preview", space: "JiaWood", settings: page.id,
+				witness: []string{"Settings navigation", "Close settings", page.witness},
+			})
+		}
+		scenes = append(scenes, shellScene{
+			name: "settings_navigation_" + size.suffix, width: size.width, height: size.height,
+			mode: "preview", space: "JiaWood", settings: "general",
+			witness: []string{"Settings navigation", "Close settings", "Default view"},
+			act: func(app *ui.Tester) {
+				app.SetTitleBar(ui.TitleBar{Left: 78})
+				app.Frame()
+			},
+		})
+	}
+	return scenes
+}
+
 func settingsPageScenes() []shellScene {
 	var scenes []shellScene
 	for _, look := range []struct {
@@ -602,16 +637,25 @@ func sceneReview(identical, reused bool) nativereview.SceneState {
 		Hunks: hunks, CreatedAt: time.Now().UnixMilli(),
 	}
 	comparison := &review.Comparison{Hunks: hunks}
+	checkpointDiffs := map[string]review.CheckpointDiff{
+		"c1": {Added: 2, Removed: 1},
+		"c2": {Identical: true},
+	}
 	if identical {
 		comparison = &review.Comparison{Identical: true}
+		checkpointDiffs = map[string]review.CheckpointDiff{
+			"c1": {Identical: true},
+			"c2": {Added: 2, Removed: 1},
+		}
 	}
 	state := nativereview.SceneState{
 		Proposals: review.ReviewUpdateEvent{WorkspaceRoot: root, Revision: 1, Proposals: []review.ChangeProposal{proposal, {
 			ID: "p2", Revision: 1, WorkspaceRoot: root, Path: root + "/Reading List.md",
 			Source: "Feynman Research", Summary: "Add the two books read this week.",
 		}}},
-		Compared:   proposal,
-		Comparison: comparison,
+		Compared:        proposal,
+		Comparison:      comparison,
+		CheckpointDiffs: checkpointDiffs,
 		Checkpoints: []review.Checkpoint{
 			{ID: "c1", CreatedAt: time.Date(2026, 1, 14, 9, 30, 0, 0, time.Local).UnixMilli(), Label: "Quiet beginning", Backend: "git", Source: "git:HEAD"},
 			{ID: "c2", CreatedAt: time.Date(2026, 1, 14, 10, 15, 0, 0, time.Local).UnixMilli(), Label: "Before review", Backend: "local"},

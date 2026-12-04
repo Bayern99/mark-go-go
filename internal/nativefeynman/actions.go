@@ -11,21 +11,21 @@ import (
 
 func (p *panel) run(run func() error) {
 	root := p.state.root
-	go func() {
+	p.spawn(func() {
 		err := run()
 		p.update(root, func() {
 			if err != nil {
 				p.state.error = err.Error()
 			}
 		})
-	}()
+	})
 }
 
 func (p *panel) runCLI(run func() (string, error)) {
 	root := p.state.root
 	p.state.cliBusy = true
 	p.state.cliError, p.state.cliResult = "", ""
-	go func() {
+	p.spawn(func() {
 		result, err := run()
 		p.update(root, func() {
 			p.state.cliBusy = false
@@ -35,11 +35,11 @@ func (p *panel) runCLI(run func() (string, error)) {
 			}
 			p.state.cliResult = result
 		})
-	}()
+	})
 }
 
 func (p *panel) loadSessions(root string) {
-	go func() {
+	p.spawn(func() {
 		rows, err := p.host.Sessions(p.window.Context(), root)
 		p.update(root, func() {
 			if err != nil {
@@ -48,7 +48,7 @@ func (p *panel) loadSessions(root string) {
 			}
 			p.state.sessionRows = rows
 		})
-	}()
+	})
 }
 
 func (p *panel) send() bool {
@@ -91,7 +91,7 @@ func (p *panel) send() bool {
 	if win := p.window.Native(); win != nil {
 		win.Invalidate()
 	}
-	go func() {
+	p.spawn(func() {
 		var proposed string
 		var err error
 		if p.submitPrompt != nil {
@@ -108,7 +108,7 @@ func (p *panel) send() bool {
 				err = submitProposal(p.review, root, document, base, proposed)
 			}
 		}
-		p.update(root, func() {
+		p.updateSession(root, func() {
 			if err != nil {
 				p.state.error = err.Error()
 				p.state.restoreDraft(rawDraft, sources)
@@ -119,7 +119,7 @@ func (p *panel) send() bool {
 			}
 			p.refreshFiles(root)
 		})
-	}()
+	})
 	return true
 }
 
@@ -145,20 +145,20 @@ func (p *panel) queueMessage(steer bool) bool {
 	if win := p.window.Native(); win != nil {
 		win.Invalidate()
 	}
-	go func() {
+	p.spawn(func() {
 		var err error
 		if steer {
 			err = p.host.Steer(p.window.Context(), root, text, sources)
 		} else {
 			err = p.host.FollowUp(p.window.Context(), root, text, sources)
 		}
-		p.update(root, func() {
+		p.updateSession(root, func() {
 			if err != nil {
 				p.state.error = err.Error()
 				p.state.restoreDraft(rawDraft, sources)
 			}
 		})
-	}()
+	})
 	return true
 }
 
@@ -223,7 +223,7 @@ func (p *panel) runUpdate(run func() (func(), error), done ...func(error)) {
 	if win := p.window.Native(); win != nil {
 		win.Invalidate()
 	}
-	go func() {
+	p.spawn(func() {
 		apply, err := run()
 		p.update(root, func() {
 			p.state.cliBusy = false
@@ -234,7 +234,7 @@ func (p *panel) runUpdate(run func() (func(), error), done ...func(error)) {
 			}
 			finishDone(done, err)
 		})
-	}()
+	})
 }
 
 func (p *panel) answerQuestion(value string, cancelled bool, useTool ...bool) {
@@ -256,7 +256,7 @@ func (p *panel) answerQuestion(value string, cancelled bool, useTool ...bool) {
 		}
 	}
 	p.questionPending = true
-	go func() {
+	p.spawn(func() {
 		var err error
 		switch kind {
 		case "input", "editor":
@@ -269,7 +269,7 @@ func (p *panel) answerQuestion(value string, cancelled bool, useTool ...bool) {
 			}
 			err = p.host.Answer(p.window.Context(), root, requestID, value)
 		}
-		p.update(root, func() {
+		p.updateSession(root, func() {
 			p.questionPending = false
 			if err != nil {
 				p.state.error = err.Error()
@@ -283,7 +283,7 @@ func (p *panel) answerQuestion(value string, cancelled bool, useTool ...bool) {
 				p.state.selectedTab = "chat"
 			}
 		})
-	}()
+	})
 }
 
 func (p *panel) dismissError() { p.state.error = "" }

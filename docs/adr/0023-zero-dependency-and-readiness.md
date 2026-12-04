@@ -29,6 +29,7 @@ Status: accepted
 
 ## 代码层决定
 
+- **`internal/fsutil/fsutil.go`**：Windows 只查 `%APPDATA%\npm`、`%USERPROFILE%\.local\bin`、`%LOCALAPPDATA%\Programs`、`%USERPROFILE%\.volta\bin`、`%USERPROFILE%\.bun\bin`、`%USERPROFILE%\scoop\shims`、`%LOCALAPPDATA%\fnm_multishells` 与 `%NVM_SYMLINK%`，不混入 Unix 目录；无扩展名的命令按 `PATHEXT`（缺省 `.COM;.EXE;.BAT;.CMD`）拼接扩展名查找，不把无扩展名的裸文件当候选，已带扩展名的命令原样查找。平台与进程环境以 `hostLayout` 注入，Windows 规则在 macOS 上可单测。Feynman 裁剪 `PATH` 时在 Windows 上不区分键名大小写（#305）。
 - **`internal/fsutil/fsutil.go`**：`ResolveExecutableDetails` 是共用的可执行文件解析器，返回路径与实际搜索目录；`ResolveExecutable` 保留原调用形式并委托给它。显式路径必须是存在且可执行的普通文件；`DefaultUserBinDirs` 补齐 Feynman 原先额外检查的 `/usr/bin` 与 `/bin`。
 - **`internal/readiness/readiness.go`**：插件无关的就绪状态值包含七个状态、外部依赖、说明、搜索目录、可执行文件、版本、检查时间与至多一个补救动作。
 - **`internal/genui/runner.go`**：`ProbeResult.Readiness` 是 GenUI `AgentStatus` 到共用状态的唯一映射；没有更具体证据的 `unknown` 映射为 `unverified`。

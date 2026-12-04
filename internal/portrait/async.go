@@ -11,6 +11,10 @@ type AsyncOperation struct {
 	result      string
 	failed      bool
 	hasResult   bool
+	repeat      bool
+	last        string
+	lastFailed  bool
+	settled     bool
 	completedAt time.Time
 }
 
@@ -22,6 +26,7 @@ func (o *AsyncOperation) Start() bool {
 	o.result = ""
 	o.failed = false
 	o.hasResult = false
+	o.repeat = false
 	o.completedAt = time.Time{}
 	return true
 }
@@ -38,8 +43,10 @@ func (o *AsyncOperation) Finish(result string, err error, completedAt time.Time)
 	if result == "" {
 		result = "Completed"
 	}
+	o.repeat = o.settled && o.last == result && o.lastFailed == (err != nil)
 	o.result = result
 	o.hasResult = true
+	o.last, o.lastFailed, o.settled = result, err != nil, true
 	o.completedAt = completedAt
 }
 
@@ -51,11 +58,41 @@ func (o *AsyncOperation) Reset() {
 	o.result = ""
 	o.failed = false
 	o.hasResult = false
+	o.repeat = false
+	o.last, o.lastFailed, o.settled = "", false, false
 	o.completedAt = time.Time{}
 }
 
 func (o *AsyncOperation) Running() bool {
 	return o != nil && o.running
+}
+
+func (o *AsyncOperation) Shown() bool {
+	return o != nil && o.hasResult
+}
+
+func (o *AsyncOperation) line() string {
+	line := o.result
+	if o.repeat {
+		line += " · " + o.completedAt.Format("15:04:05")
+	}
+	return line
+}
+
+func (o *AsyncOperation) ink() ui.Color {
+	if o.failed {
+		return Tones.Danger.Ink
+	}
+	return Colors.Ink2
+}
+
+func (o *AsyncOperation) highlight(c *ui.Context) ui.Color {
+	elapsed := max(c.Now().Sub(o.completedAt), 0)
+	if !Animates(c, false) || elapsed >= Highlights.Jump.Duration {
+		return ui.Transparent
+	}
+	c.AnimationFrame()
+	return Highlights.Jump.At(elapsed)
 }
 
 type AsyncButtonSpec struct {
@@ -81,20 +118,23 @@ func AsyncButton(c *ui.Context, key, title, label string, spec AsyncButtonSpec) 
 }
 
 func AsyncResult(c *ui.Context, key string, operation *AsyncOperation) {
-	if operation == nil || !operation.hasResult {
+	if !operation.Shown() {
 		return
 	}
-	line := operation.result + " · " + operation.completedAt.Format("15:04:05")
-	ink := Colors.Ink2
-	if operation.failed {
-		ink = Tones.Danger.Ink
-	}
-	highlight := ui.Transparent
-	if elapsed := max(c.Now().Sub(operation.completedAt), 0); Animates(c, false) && elapsed < Highlights.Jump.Duration {
-		highlight = Highlights.Jump.At(elapsed)
-		c.AnimationFrame()
-	}
+	line := operation.line()
+	highlight := operation.highlight(c)
 	ui.Row(c.Key(key)).Role(ui.RoleStatus).Label(line).Radius(Radii.S).Background(highlight).Children(func() {
-		Type.Meta.Apply(ui.Text(c, line)).TextColor(ink).Wrap().FillWidth().MinWidth(0)
+		Type.Meta.Apply(ui.Text(c, line)).TextColor(operation.ink()).Wrap().FillWidth().MinWidth(0)
+	})
+}
+
+func asyncResultInline(c *ui.Context, key string, operation *AsyncOperation) {
+	if !operation.Shown() {
+		return
+	}
+	line := operation.line()
+	highlight := operation.highlight(c)
+	ui.Row(c.Key(key)).Role(ui.RoleStatus).Label(line).Radius(Radii.S).Background(highlight).Shrink(0).Children(func() {
+		Type.Meta.Apply(ui.Text(c, line)).TextColor(operation.ink()).MaxLines(1).Ellipsis("…")
 	})
 }

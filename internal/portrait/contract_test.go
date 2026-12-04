@@ -196,3 +196,69 @@ func TestNativeSurfacesTakeDesignValuesFromPortrait(t *testing.T) {
 		}
 	}
 }
+
+var emptyGroupHeadingAllowlist = map[string]int{
+	"../nativeai/settings.go":    2,
+	"../nativegenui/settings.go": 2,
+}
+
+func emptyGroupHeadings(t *testing.T) map[string]int {
+	t.Helper()
+	counts := map[string]int{}
+	fset := token.NewFileSet()
+	for _, file := range nativeSourceFiles(t) {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(fset, file, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) < 2 {
+				return true
+			}
+			fun := call.Fun
+			for {
+				paren, ok := fun.(*ast.ParenExpr)
+				if !ok {
+					break
+				}
+				fun = paren.X
+			}
+			sel, ok := fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "SettingsCardGroup" {
+				return true
+			}
+			if lit, ok := call.Args[1].(*ast.BasicLit); ok && lit.Kind == token.STRING && lit.Value == `""` {
+				counts[file]++
+			}
+			return true
+		})
+	}
+	return counts
+}
+
+func TestSettingsGroupsKeepAHeading(t *testing.T) {
+	actual := emptyGroupHeadings(t)
+	files := make([]string, 0, len(actual)+len(emptyGroupHeadingAllowlist))
+	for file := range actual {
+		files = append(files, file)
+	}
+	for file := range emptyGroupHeadingAllowlist {
+		if actual[file] == 0 {
+			files = append(files, file)
+		}
+	}
+	sort.Strings(files)
+	for _, file := range files {
+		want, got := emptyGroupHeadingAllowlist[file], actual[file]
+		switch {
+		case got > want:
+			t.Errorf("%s passes an empty title to SettingsCardGroup %d times, allowed %d; name the group heading instead", file, got, want)
+		case got < want:
+			t.Errorf("%s passes an empty title to SettingsCardGroup %d times, allowed %d; lower the allowlist to %d (把 allowlist 下调到 %d)", file, got, want, got, got)
+		}
+	}
+}

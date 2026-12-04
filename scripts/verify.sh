@@ -17,7 +17,7 @@ RACE_PACKAGES=(
 
 usage() {
   cat >&2 <<'EOF'
-usage: scripts/verify.sh [checks | race <group> | race-groups]
+usage: scripts/verify.sh [checks | windows | race <group> | race-groups]
 
 Without arguments, runs checks and then every race test in one pass.
 EOF
@@ -50,6 +50,10 @@ checks() {
     exit 1
   fi
   rm -rf "$win_out"
+}
+
+windows() {
+  go test ./internal/fsutil ./internal/acp ./internal/agent/feynman -count=1
 }
 
 race_groups() {
@@ -149,6 +153,10 @@ case "${1:-}" in
   checks)
     [ "$#" -eq 1 ] || usage
     checks
+    ;;
+  windows)
+    [ "$#" -eq 1 ] || usage
+    windows
     ;;
   race)
     [ "$#" -eq 2 ] || usage

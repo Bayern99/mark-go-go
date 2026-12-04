@@ -53,7 +53,7 @@ func TestCommentRatchet(t *testing.T) {
 	}
 	if len(excess) > 0 {
 		sort.Strings(excess)
-		t.Fatalf("Comments are not allowed (AGENTS.md). Delete it, move a decision to docs/adr, or file an issue. See .devin/skills/delete-comment.\n%s", strings.Join(excess, "\n"))
+		t.Fatalf("Comments are not allowed (keep only tool directives and license headers). Delete the comment, express intent through names or tests, record non-obvious constraints in an ADR, or file an issue for workarounds.\n%s", strings.Join(excess, "\n"))
 	}
 	if len(missing) > 0 {
 		sort.Strings(missing)

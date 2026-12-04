@@ -11,14 +11,22 @@ import (
 
 func TestAcceptanceDocumentationLinks(t *testing.T) {
 	link := regexp.MustCompile(`\[[^\]\n]+\]\(([^\s)]+)\)`)
-	docs := []string{"ARCHITECTURE.md", "DESIGN.md", "README.md", "README.en.md"}
-	err := filepath.WalkDir("docs", func(path string, entry fs.DirEntry, err error) error {
+	var docs []string
+	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !entry.IsDir() && filepath.Ext(path) == ".md" {
-			docs = append(docs, path)
+		if entry.IsDir() {
+			switch entry.Name() {
+			case ".git", "third_party", "testdata", "node_modules", "build", ".mygo":
+				return filepath.SkipDir
+			}
+			return nil
 		}
+		if filepath.Ext(path) != ".md" || path == "CHANGELOG.md" {
+			return nil
+		}
+		docs = append(docs, path)
 		return nil
 	})
 	if err != nil {

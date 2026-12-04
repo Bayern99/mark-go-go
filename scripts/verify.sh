@@ -33,8 +33,8 @@ checks() {
     exit 1
   fi
 
-  echo "==> Checking the comment ratchet"
-  go test . -run '^TestCommentRatchet$' -count=1
+  echo "==> Checking root invariants and comment ratchet"
+  go test . -count=1
 
   echo "==> Running tests kept out of the race detector"
   go test ./internal/nativeui -run "^(${NON_RACE_TESTS})\$" -count=1

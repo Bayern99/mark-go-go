@@ -91,11 +91,11 @@ Open a folder of Markdown files to begin. GenUI is on by default, but it needs a
 
 ## Know before you start
 
-- **Platforms**: releases are published for macOS on Apple silicon only. CI runs the full automated test suite on Linux and only cross-compiles for Windows; neither platform has been verified on real hardware.
+- **Platforms**: releases are published for macOS on Apple silicon only. CI runs the full automated test suite on Linux, which has not been verified on real hardware; Windows is not supported.
 - **AI**: the app provides no model, account, or subscription. AI features call CLIs you install and sign in to yourself, and each provider's terms govern usage and data handling.
 - **Where your documents go**: the app does not send documents to any service on its own. Document content goes to the local agent you configured only when you turn on GenUI, Feynman, or the external channel and actually use them. Remote images referenced in Markdown are downloaded over HTTPS for display.
 - **What is not here**: cloud sync, collaboration, an account system.
-- **Verification**: every commit runs formatting checks, `mygo vet`, `-race` tests for every package, and a Windows cross-build in CI. Acceptance records from a real Mac are in [docs/acceptance.md](docs/acceptance.md).
+- **Verification**: every commit runs formatting checks, `mygo vet`, and `-race` tests for every package in CI. Acceptance records from a real Mac are in [docs/acceptance.md](docs/acceptance.md).
 
 ## Run from source
 
@@ -104,7 +104,7 @@ You need the Go version declared in [go.mod](go.mod). Node.js is not required.
 ```sh
 go tool mygo dev      # run locally
 go tool mygo build    # package for the current platform
-scripts/verify.sh     # the same checks as CI: gofmt, comment ratchet, mygo vet, Windows amd64 cross-build, and every package's tests (-race, except the few CI runs without it)
+scripts/verify.sh     # the same checks as CI: gofmt, repo invariants & comment ratchet, mygo vet, and every package's tests (-race, except the few CI runs without it)
 ```
 
 ## Documentation

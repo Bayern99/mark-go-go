@@ -53,6 +53,10 @@ func (h *markdownHighlighter) parse(text editor.Snapshot) {
 	slices.SortFunc(h.quotes, func(a, b editor.Range) int { return a.Start - b.Start })
 }
 
+func (h *markdownHighlighter) Unwrap() editor.Highlighter {
+	return h.Highlighter
+}
+
 func (h *markdownHighlighter) Edit(old, next editor.Snapshot, changes []editor.Change) {
 	h.Highlighter.Edit(old, next, changes)
 	h.parse(next)

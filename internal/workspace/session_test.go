@@ -899,3 +899,48 @@ func TestSetDocumentScrollYUpdatesSnapshotWithoutWritingSession(t *testing.T) {
 		t.Fatalf("unknown document changed the snapshot: %v", snap.ScrollY)
 	}
 }
+
+func TestPlanSessionRestoreFollowsRenamedRecoveryDocument(t *testing.T) {
+	root := t.TempDir()
+	oldPath := filepath.Join(root, "before.md")
+	newPath := filepath.Join(root, "after.md")
+	if err := os.WriteFile(newPath, []byte("# renamed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file := sessionFileData{Workspaces: []sessionWorkspace{{
+		ID:       "ws",
+		Root:     root,
+		Tabs:     []sessionTab{{ID: "doc-1", Path: oldPath, ViewMode: "markdown", ScrollY: 24}},
+		ActiveID: "doc-1",
+		Active:   true,
+	}}}
+
+	plan := planSessionRestore(file, restoreLive{
+		OpenByID: map[string]restoreDoc{
+			"doc-1": {ID: "doc-1", Path: newPath},
+		},
+		OpenByPath: map[string]restoreDoc{
+			sessionPathKey(newPath): {ID: "doc-1", Path: newPath},
+		},
+	})
+	if len(plan.Workspaces) != 1 || len(plan.Workspaces[0].Tabs) != 1 {
+		t.Fatalf("plan = %+v", plan.Workspaces)
+	}
+	tab := plan.Workspaces[0].Tabs[0]
+	if tab.ReuseID != "doc-1" || tab.Path != newPath || tab.RestoreError != "" {
+		t.Fatalf("restored renamed tab = %+v, want ReuseID=doc-1 Path=%q RestoreError empty", tab, newPath)
+	}
+
+	if err := os.Remove(newPath); err != nil {
+		t.Fatal(err)
+	}
+	missingPlan := planSessionRestore(file, restoreLive{
+		OpenByID: map[string]restoreDoc{
+			"doc-1": {ID: "doc-1", Path: newPath},
+		},
+	})
+	missingTab := missingPlan.Workspaces[0].Tabs[0]
+	if missingTab.Path != newPath || missingTab.RestoreError != missingFileMessage(newPath) {
+		t.Fatalf("missing renamed tab = %+v, want Path=%q RestoreError=%q", missingTab, newPath, missingFileMessage(newPath))
+	}
+}

@@ -432,6 +432,17 @@ func (g *docGroup) isClosing() bool {
 	return g.closing
 }
 
+func (b *docBase) isGroupClosing() bool {
+	w := b.Window()
+	if w == nil {
+		return false
+	}
+	docRegistry.Lock()
+	defer docRegistry.Unlock()
+	g := docRegistry.byWindow[w]
+	return g != nil && g.closing
+}
+
 func (g *docGroup) beginClosing() bool {
 	docRegistry.Lock()
 	defer docRegistry.Unlock()
@@ -460,6 +471,7 @@ func (g *docGroup) commitCloseDocuments(w *Window, docs, discarded []*docBase) e
 	}
 	for _, b := range discarded {
 		b.mu.Lock()
+		b.closing = true
 		b.discarded = true
 		b.mu.Unlock()
 	}
@@ -532,7 +544,21 @@ func (b *docBase) confirmCloseDeferred() (discard bool, err error) {
 }
 
 func (b *docBase) closeDocument() error {
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return nil
+	}
+	if b.closing {
+		b.mu.Unlock()
+		return ErrCanceled
+	}
+	b.closing = true
+	b.mu.Unlock()
 	if err := b.confirmClose(); err != nil {
+		b.mu.Lock()
+		b.closing = false
+		b.mu.Unlock()
 		return err
 	}
 	onMain(func() { b.finishClose(false) })
@@ -548,6 +574,7 @@ func (b *docBase) finishClose(keepIfEdited bool) {
 		return
 	}
 	w := b.window
+	b.closing = false
 	b.closed = true
 	b.window = nil
 	keep := b.edited && !b.discarded

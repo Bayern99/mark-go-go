@@ -9,7 +9,16 @@
 | 菜单路由和原生校验 | [document_menu.go](../third_party/mygo/document_menu.go) · [menu.go](../third_party/mygo/menu.go) · [Darwin WebKit](../third_party/mygo/internal/darwin/webview.go) · [Darwin window](../third_party/mygo/internal/darwin/window.go) · [Linux menu](../third_party/mygo/internal/linux/menu.go) · [Windows menu](../third_party/mygo/internal/windows/menu.go) · [Windows 菜单来源](../third_party/mygo/internal/windows/menuinput.go) |
 | 原生 Content 与 WebKit 的按需初始化 | [Darwin 启动](../third_party/mygo/internal/darwin/app.go) · [窗口创建](../third_party/mygo/internal/darwin/window.go) · [原生界面](../third_party/mygo/ui/) · [Markdown 源码编辑器](../third_party/mygo/ui/editor/) |
 | macOS 最近使用标签切换 | [AppKit 窗口的 Ctrl+Tab 转发](../third_party/mygo/internal/darwin/window.go) · [工作区快捷键](../internal/nativeui/shell.go) |
-| 可编辑 Markdown Preview、精确换行、选区与共用撤销 | [编辑端](../internal/nativeeditor/) · [原生缓冲](../third_party/mygo/ui/editor/buffer.go) · [上游编辑器差异](https://github.com/egoist/mygo/compare/ebde9399baf2734b3361856a53f4036859973d1d...f098a223fcbccfb2ce772f8d12f171f1b79c5c7a) |
+| 可编辑 Markdown Preview、精确换行、选区、回车续写与共用撤销 | [编辑端](../internal/nativeeditor/) · [原生缓冲](../third_party/mygo/ui/editor/buffer.go) · [Markdown 续写](../third_party/mygo/ui/editor/markdown.go) |
+
+## 文档控制器胶水（v0.11.1）
+
+升级到 MyGo v0.11.1 后，本地文档组与路径占锁补丁对齐了四项上游变更：
+
+- **写盘与路径租约（#2315 / #2313）**：[document_file.go](../third_party/mygo/document_file.go) 的 `writeHoldingIO` 返回 `(wrote, moved, err)` 并接收显式 `claimed bool`（即使 `ReservePath == nil` 或原地保存返回 `release == nil` 也不重复 `claimPath`）；[document_flow.go](../third_party/mygo/document_flow.go) 的 `askPath` 与 `moveTo`（未命名与已保存两分支）统一先 `claimPath` 再 `confirmReplace`，取消或失败立即释放租约，`saveInteractive` 与 `rename("")` 复用 `askPath` 返回的 `release` 不再二次占锁。
+- **取消退出恢复与关闭状态（#2320）**：[document.go](../third_party/mygo/document.go) 的 `docBase.closing` 改为受 `b.mu` 保护，在 [document_group.go](../third_party/mygo/document_group.go) 的 `closeDocument` 入口置 `true`（`confirmClose` 失败清回 `false`）；`documentsQuitCanceled` 在加 `b.mu` 之前读取 `b.isGroupClosing()` 以避免锁序反转，锁内仅在 `b.discarded && !b.closing && !b.closed && !groupClosing` 时复活恢复副本。
+- **改名后恢复路径同步（#2316）**：[session.go](../internal/workspace/session.go) 的 `planSessionRestore` 按 `ID` 复用恢复文档时以非空 `doc.Path` 同步 `pt.Path`，避免同工作区改名崩溃恢复后误报旧路径缺失。
+- **高亮器解包（#1939）**：[markdown.go](../third_party/mygo/ui/editor/markdown.go) 的 `markdownFenced` 通过 `Unwrap() Highlighter` 解包自定义高亮器以复用缓存行状态，避免长文档回车全量重扫。
 
 ## 打开文档与设置页（#230）
 

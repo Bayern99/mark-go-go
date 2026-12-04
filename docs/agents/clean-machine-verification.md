@@ -7,8 +7,8 @@
 | 在哪里 | 做什么 | 不做什么 |
 |---|---|---|
 | 本机（实现 Agent） | `gofmt`、`go vet`、改动包的定向测试（`go test ./<包> -run <相关测试>`，需要时加 `-race`），以及能用夹具在 `ui.Tester` 里证明的行为。改动涉及外部依赖查找的包时，再用空 HOME 与最小 PATH 跑一次这些包的测试（见下文），防止测试依赖本机装了什么 | 不跑不带参数的 `scripts/verify.sh`、全量 `go test ./...` 或全量 race；不在本机做首装、缺依赖的实机验证 |
-| GitHub CI | 全量 race 分片、Windows 交叉编译、注释棘轮（`scripts/verify.sh checks` 与 `race <group>`） | |
-| Devin 云电脑 | 没有装过外部依赖的干净环境里，构建指定提交并按工单验收项实测、截图；macOS 之外也可以用它的 Windows 环境运行应用实测 | 不改代码、不推分支、不关 issue、不改标签 |
+| GitHub CI | 全量 race 分片、注释棘轮（`scripts/verify.sh checks` 与 `race <group>`） | Windows 构建与测试 |
+| Devin 云电脑 | 没有装过外部依赖的干净环境里，构建指定提交并按工单验收项实测、截图 | 不改代码、不推分支、不关 issue、不改标签；不做 Windows 验证 |
 
 测试不能依赖本机装了哪些外部依赖：需要“已安装”或“未安装”的测试要自己注入就绪状态或在临时目录里放可执行文件。用下面的命令模拟没有任何外部依赖的环境（CI 的 Linux runner 就是这样）：
 
@@ -27,7 +27,6 @@ Devin 云电脑没有 computer use，不要求全量实测。正式构建（`go 
 - 按名称查找控件时同时限定角色：设置行的分组与行内的文本框常常同名，只按名称会命中外层分组。
 - 需要往文本框输入或读取完整可访问树的验收项，可以另外按 [原生 Automation](native-automation.md) 的手动检查方式，用同一提交的 e2e 测试副本（`GOFLAGS=-tags=e2e` 与 `MYGO_AUTOMATION`）完成，并在报告里注明用的是哪个构建。首装与缺依赖的结论仍以正式构建为准。
 - 截图只截应用窗口，不截整个屏幕。
-- Windows 环境同样没有 computer use。键盘与菜单类验收可以用系统自带的输入注入（如 PowerShell 调用 `SendInput`）和 UI Automation 读取界面；做不到的项记 BLOCKED，CI 上的自动化测试仍是 Windows 行为的基础保证。
 
 ## Devin 提示词模板
 

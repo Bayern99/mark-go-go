@@ -75,4 +75,4 @@ VoiceOver 系统字幕读出了 Preview 编辑区的名称、类型、插入位�
 
 ## 正式候选包
 
-发布前从最终提交导出干净源码，在 PATH 中无 Node 或 npm 的情况下运行 `go tool mygo build -skip-notarize`。正式标签为 `mygo_nodownload,mygo_noinspector`，包内二进制应为 Mach-O arm64。依次检查应用包严格验签、DMG 映像校验，只读挂载后核对二进制、Info.plist、Applications 快捷方式和挂载应用的验签，并检查包内没有 HTML、CSS、JavaScript 和 WebAssembly 资源。无 Developer ID 身份时包经 ad hoc 签名且未公证。每个发布的 DMG 大小和 SHA-256 写在对应 GitHub Release；不同提交的校验和不可复用。同一提交的 GitHub CI 需要全绿（含 Linux amd64 构建与 Windows 交叉编译）；首装与缺依赖的场景由 Devin 云电脑在干净环境验收，见[本地验证与干净机器验证](clean-machine-verification.md)。
+发布前从最终提交导出干净源码，在 PATH 中无 Node 或 npm 的情况下运行 `go tool mygo build -skip-notarize`。正式标签为 `mygo_nodownload,mygo_noinspector`，包内二进制应为 Mach-O arm64。依次检查应用包严格验签、DMG 映像校验，只读挂载后核对二进制、Info.plist、Applications 快捷方式和挂载应用的验签，并检查包内没有 HTML、CSS、JavaScript 和 WebAssembly 资源。无 Developer ID 身份时包经 ad hoc 签名且未公证。每个发布的 DMG 大小和 SHA-256 写在对应 GitHub Release；不同提交的校验和不可复用。同一提交的 GitHub CI 需要全绿（含 Linux amd64 构建；不检查 Windows）；首装与缺依赖的场景由 Devin 云电脑在干净环境验收，见[本地验证与干净机器验证](clean-machine-verification.md)。

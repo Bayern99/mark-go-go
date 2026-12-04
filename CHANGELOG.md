@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - **侧栏打开文档区固定视口（#271）**：上方 Open Documents 按窗口可用高度使用固定行数滚动视口，打开、关闭、切换和指针离开 Files 都不再改变与 Files 的分界；从 Files 选择时保留滚动位置，命令栏、Ctrl+Tab 与上区键盘导航只做最小 reveal。 The open-documents list keeps a stable viewport, and only command, Control-Tab, and in-list keyboard navigation scroll a hidden tab into view.
 - **侧栏打开文档 / Files 分界可调（#276）**：分界可拖动、可用键盘调整、双击复位到 #271 的默认容量，位置作为 `mgo.sidebarSplit` 应用级偏好保存；新窗口和重启沿用，已打开的其他窗口保留各自布局，窗口变矮只约束显示高度。 The open-documents / Files split is resizable, resets to the default viewport, and is remembered as an app preference.
+- **macOS 与 Windows 改用系统中文字体（#274，[ADR 0024](docs/adr/0024-system-han-fonts.md)）**：两份包不再内嵌 IBM Plex Sans SC（24.13 MiB），汉字按苹方 PingFang SC（macOS）与微软雅黑 Microsoft YaHei UI（Windows）回退，Linux 仍随包携带并使用内嵌字体；字体栈三项统一为 Plex SC → 苹方 → 微软雅黑，HTML 导出同步。同一参数下 DMG 从 48.9 MB 降到 20.8 MB。 The macOS and Windows packages drop the bundled CJK typeface and fall back to PingFang SC and Microsoft YaHei UI, keeping IBM Plex Sans SC only on Linux and shrinking the DMG from 48.9 MB to 20.8 MB.
 
 ## [0.7.0-rc.1] - 2026-11-30
 

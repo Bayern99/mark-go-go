@@ -507,7 +507,7 @@ func (r *Reading) control(c *ui.Context, e *openuilang.Element, p props, path st
 		r.pressable++
 		card.Children(func() {
 			if text, ok := p.value(side).(string); ok {
-				ui.Text(c.Key(side), text).Font(typeface(text)).FontSize(portrait.Reader.Flip).FontWeight(600).TextColor(theme.Text).TextAlign(ui.Center).MinWidth(0).Wrap()
+				ui.Text(c.Key(side), text).Font(portrait.FontSans).FontSize(portrait.Reader.Flip).FontWeight(600).TextColor(theme.Text).TextAlign(ui.Center).MinWidth(0).Wrap()
 			} else {
 				ui.Column(c.Key(side)).MinWidth(0).AlignSelf(ui.Stretch).Children(func() {
 					r.stack(c, p.value(side), path+"/"+side, depth, place{compact: true, nested: true}, groupGap, true)

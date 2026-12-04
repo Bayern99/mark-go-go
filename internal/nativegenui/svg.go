@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -131,7 +132,7 @@ func (r *Reading) svgShape(c *ui.Context, e *openuilang.Element, path string, in
 		if weight == 0 {
 			weight = 400
 		}
-		span := ui.Span{Text: content, Font: typeface(content), Size: size, Weight: weight, Color: color}
+		span := ui.Span{Text: content, Font: portrait.FontSans, Size: size, Weight: weight, Color: color}
 		x, y := svgNumber(p, "x", 0), svgNumber(p, "y", 0)
 		anchor := p.text("anchor")
 		return func(painter *ui.Painter) {

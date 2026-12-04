@@ -3,9 +3,10 @@ package portrait
 import "github.com/egoist/mygo/ui"
 
 const (
-	FontSans    = "Inter, IBM Plex Sans SC"
-	FontDisplay = "Inter Display, Inter, IBM Plex Sans SC"
-	FontMono    = "IBM Plex Mono, IBM Plex Sans SC"
+	FontHan     = "IBM Plex Sans SC, PingFang SC, Microsoft YaHei UI"
+	FontSans    = "Inter, " + FontHan
+	FontDisplay = "Inter Display, Inter, " + FontHan
+	FontMono    = "IBM Plex Mono, " + FontHan
 	FontIcons   = "Phosphor"
 	FontWelcome = "Libertinus Sans"
 )

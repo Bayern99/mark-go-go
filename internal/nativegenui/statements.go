@@ -842,7 +842,7 @@ func (r *Reading) element(c *ui.Context, e *openuilang.Element, path string, dep
 		if named, ok := ink(c, p.text("color")); ok {
 			color = named
 		}
-		title := ui.Text(c, p.text("text")).Font(typeface(p.text("text"))).FontSize(face.size).FontWeight(600).LineHeight(face.line).LetterSpacing(face.tracking).TextColor(color).Role(ui.RoleHeading).Wrap().Balance()
+		title := ui.Text(c, p.text("text")).Font(portrait.FontSans).FontSize(face.size).FontWeight(600).LineHeight(face.line).LetterSpacing(face.tracking).TextColor(color).Role(ui.RoleHeading).Wrap().Balance()
 		if at.row {
 			title.MaxWidthPercent(100)
 		} else {
@@ -895,7 +895,7 @@ func (r *Reading) element(c *ui.Context, e *openuilang.Element, path string, dep
 		}
 		pill.Children(func() {
 			r.glyph(c, p.text("icon"), 14, color)
-			ui.Text(c, p.text("text")).Font(typeface(p.text("text"))).FontSize(portrait.Reader.Label).FontWeight(500).FixedLineHeight(18).TextColor(color)
+			ui.Text(c, p.text("text")).Font(portrait.FontSans).FontSize(portrait.Reader.Label).FontWeight(500).FixedLineHeight(18).TextColor(color)
 		})
 	case "Link":
 		address := p.text("url")
@@ -1014,15 +1014,6 @@ func length(fixed, percent func(float32) ui.Element, value any) {
 	}
 }
 
-func typeface(text string) string {
-	for _, r := range text {
-		if r >= 0x2e80 && r <= 0x9fff || r >= 0xf900 && r <= 0xfaff || r >= 0xff00 && r <= 0xffef {
-			return "IBM Plex Sans SC"
-		}
-	}
-	return "Inter"
-}
-
 type textStyle struct {
 	size, line     float32
 	color          ui.Color
@@ -1035,7 +1026,7 @@ type textStyle struct {
 var inlineMark = regexp.MustCompile("\\*\\*([^*\n]+)\\*\\*|__([^_\n]+)__|\\*([^*\n]+)\\*|`([^`\n]+)`|~~([^~\n]+)~~|\\[([^\\]\n]+)\\]\\(((?:[^()\\s]|\\([^()\\s]*\\))+)\\)")
 
 func (s textStyle) apply(text ui.Element, content string) ui.Element {
-	text.Font(typeface(content)).FontSize(s.size).TextColor(s.color)
+	text.Font(portrait.FontSans).FontSize(s.size).TextColor(s.color)
 	if s.weight > 0 {
 		text.FontWeight(s.weight)
 	}
@@ -1135,7 +1126,7 @@ func (r *Reading) list(c *ui.Context, p props, items []any, path string, depth i
 			continue
 		}
 		measured := func(text string) float32 {
-			width, _ := c.MeasureText(0, ui.Span{Text: text, Font: typeface(label), Size: markerSize, Features: markerFeatures})
+			width, _ := c.MeasureText(0, ui.Span{Text: text, Font: portrait.FontSans, Size: markerSize, Features: markerFeatures})
 			return float32(math.Ceil(float64(width)))
 		}
 		whole := measured(label)
@@ -1164,7 +1155,7 @@ func (r *Reading) list(c *ui.Context, p props, items []any, path string, depth i
 			ui.Row(c.Key(at + "#row")).MinWidth(0).AlignItems(ui.Stretch).Role(ui.RoleListItem).Children(func() {
 				if labelled {
 					ui.Column(c.Key("label")).Width(markerColumn).Shrink(0).Children(func() {
-						ui.Text(c, label).Font(typeface(label)).FontSize(markerSize).FixedLineHeight(24).TextColor(theme.TextMuted).Wrap().FontFeatures(markerFeatures)
+						ui.Text(c, label).Font(portrait.FontSans).FontSize(markerSize).FixedLineHeight(24).TextColor(theme.TextMuted).Wrap().FontFeatures(markerFeatures)
 					})
 					ui.Column(c.Key("labelgap")).Width(12).Shrink(0)
 				}

@@ -12,11 +12,16 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/portrait/hanfonts"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestMain(m *testing.M) {
 	if err := portrait.RegisterFonts(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := hanfonts.Register(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

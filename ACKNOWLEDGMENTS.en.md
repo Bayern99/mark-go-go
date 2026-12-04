@@ -7,7 +7,7 @@
 MyGo Native UI provides the native window host and widget foundation. Mark Go Go draws its workspace shell, Markdown editor, GenUI reader and Feynman panel in pure Go.
 
 - [Portrait design system](internal/portrait/) · [Window shell, Settings Center, tabs and navigation](internal/nativeui/) · [Markdown Preview and source editing](internal/nativeeditor/) · [GenUI reader](internal/nativegenui/) · [Feynman research panel](internal/nativefeynman/) · [Proposal review](internal/nativereview/)
-- Inter, Inter Display, IBM Plex Sans SC and IBM Plex Mono, together with Phosphor icons, ship bundled with the native app. [Fonts and their licences](internal/portrait/fonts/)
+- Inter, Inter Display and IBM Plex Mono, together with Phosphor icons, ship bundled with the native app. IBM Plex Sans SC ships with Linux packages only; macOS and Windows draw Han in their system fonts (PingFang SC / Microsoft YaHei UI). [Fonts and their licences](internal/portrait/fonts/) · [Linux Han fonts](internal/portrait/hanfonts/) · [Decision](docs/adr/0024-system-han-fonts.md)
 
 ## Design and style references
 

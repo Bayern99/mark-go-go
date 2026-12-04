@@ -253,7 +253,7 @@ func referenceGlyph(t *testing.T, family, glyph string) (image.Rectangle, int) {
 	return inkBox(tt.Image(), ui.Rect{X: r.X - 2, Y: r.Y - 2, W: r.W + 4, H: r.H + 4})
 }
 
-func TestDiffSetsHanInIBMPlexSansSC(t *testing.T) {
+func TestDiffSetsHanInTheStackHanFamily(t *testing.T) {
 	tt := diffTester(t, glyphScale, nil)
 	line := find(t, tt, "写作 trailing")
 	size := portrait.Diff.Lines.Size
@@ -261,10 +261,10 @@ func TestDiffSetsHanInIBMPlexSansSC(t *testing.T) {
 	want, wantInk := referenceGlyph(t, "IBM Plex Sans SC", "写")
 	system, _ := referenceGlyph(t, "sans-serif", "写")
 	if want == system {
-		t.Skip("system fallback draws 写 like IBM Plex Sans SC; the test cannot tell them apart")
+		t.Skip("system fallback draws 写 like the stack's IBM Plex Sans SC; the test cannot tell them apart")
 	}
 	if !similar(got, want) || similar(got, system) || gotInk < wantInk*8/10 || gotInk > wantInk*12/10 {
-		t.Fatalf("写 in the diff has ink box %v (%d), want IBM Plex Sans SC %v (%d); system %v", got, gotInk, want, wantInk, system)
+		t.Fatalf("写 in the diff has ink box %v (%d), want the stack's IBM Plex Sans SC %v (%d); system %v", got, gotInk, want, wantInk, system)
 	}
 }
 

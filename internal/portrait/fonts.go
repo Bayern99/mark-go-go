@@ -25,8 +25,6 @@ var RegisterFonts = sync.OnceValue(func() error {
 		}
 		var name string
 		switch {
-		case strings.Contains(path, "IBMPlexSansSC"):
-			name = "IBM Plex Sans SC"
 		case strings.Contains(path, "inter-display"):
 			name = "Inter Display"
 		case strings.Contains(path, "inter-"):
@@ -42,5 +40,5 @@ var RegisterFonts = sync.OnceValue(func() error {
 			return fmt.Errorf("load %s: %w", path, err)
 		}
 	}
-	return nil
+	return registerHanFonts()
 })

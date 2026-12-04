@@ -65,9 +65,13 @@ func (s *Setup) Step(spec SetupStep) ui.Element {
 			if spec.Status != "" {
 				SettingsStatus(c, spec.Status, spec.Tone).Shrink(0)
 			}
-			if title := stepTitle(spec); title != "" {
+			title := stepTitle(spec)
+			switch {
+			case title != "":
 				Label(c, title).FontWeight(600).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			} else {
+			case spec.Detail != "":
+				Caption(c, spec.Detail).Grow(1).MinWidth(0).MaxLines(2).Ellipsis("…")
+			default:
 				ui.Row(c).Grow(1)
 			}
 			if len(spec.Actions) > 0 || spec.Slot != nil || spec.Result.Shown() {
@@ -84,7 +88,7 @@ func (s *Setup) Step(spec SetupStep) ui.Element {
 				})
 			}
 		})
-		if spec.Detail != "" {
+		if spec.Detail != "" && stepTitle(spec) != "" {
 			Caption(c, spec.Detail).MaxWidth(Settings.DescriptionMax).MaxLines(2).Ellipsis("…")
 		}
 		if spec.Diagnosis != "" && spec.Details != nil {

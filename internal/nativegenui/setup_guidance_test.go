@@ -488,3 +488,29 @@ func TestAnEmptyModelListLeavesTheLoadStepOpen(t *testing.T) {
 		t.Fatalf("an empty model list marked Load models done: %q", app.Texts())
 	}
 }
+
+func TestGenUISetupMarksOnlyTheCurrentStepAsNext(t *testing.T) {
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendCodex
+	p, _ := settingsPanel(t, settings)
+	p.checkReadiness = func(string) (readiness.Readiness, bool) {
+		return readiness.Readiness{State: readiness.NotInstalled, Detail: "codex-acp was not found."}, true
+	}
+	p.refreshLightReadiness()
+	app := setupPageTester(p)
+	marks := map[string]int{}
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleStatus && (info.Name == "Next" || info.Name == "Done") {
+			marks[info.Name]++
+		}
+	}
+	if marks["Next"] != 1 {
+		t.Fatalf("steps marked Next = %d, want only the install step: %q", marks["Next"], app.Texts())
+	}
+	if marks["Done"] != 1 {
+		t.Fatalf("steps marked Done = %d, want only Choose a backend before Codex is installed: %q", marks["Done"], app.Texts())
+	}
+	if !app.HasText("Load models reads only the model list; it does not send your document.") {
+		t.Fatalf("the untitled load step lost its explanation: %q", app.Texts())
+	}
+}

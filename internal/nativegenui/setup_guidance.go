@@ -95,7 +95,7 @@ func (p *panel) drawSetupCard(c *ui.Context) ui.Element {
 		},
 		Build: func(setup *portrait.Setup) {
 			setup.Step(portrait.SetupStep{
-				Status:  setupStatus(setUp),
+				Status:  setupStatus(setUp, stepChoose, next),
 				Tone:    setupTone(setUp),
 				Title:   "Choose a backend",
 				Detail:  chooseBackendDetail(active, setUp),
@@ -106,7 +106,7 @@ func (p *panel) drawSetupCard(c *ui.Context) ui.Element {
 				return
 			}
 			setup.Step(portrait.SetupStep{
-				Status:    setupStatus(installed),
+				Status:    setupStatus(installed, stepInstall, next),
 				Tone:      setupTone(installed),
 				Title:     "Install " + info.Name,
 				Detail:    installDetail(state, info),
@@ -116,7 +116,7 @@ func (p *panel) drawSetupCard(c *ui.Context) ui.Element {
 				Details:   func() { p.drawDiagnosis(c, active, state, info) },
 			})
 			setup.Step(portrait.SetupStep{
-				Status: setupStatus(modelsLoaded),
+				Status: setupStatus(modelsLoaded, stepLoadModels, next),
 				Tone:   setupTone(modelsLoaded),
 				Title:  "Load models",
 				Detail: setupLoadNote,
@@ -129,9 +129,9 @@ func (p *panel) drawSetupCard(c *ui.Context) ui.Element {
 				}},
 				Result: load,
 			})
-			setup.Step(p.signInStep(c, active, info, loggedIn, next, pending))
+			setup.Step(p.signInStep(c, active, info, loggedIn, installed && modelsLoaded, next, pending))
 			setup.Step(portrait.SetupStep{
-				Status: setupStatus(documentHasView(v)),
+				Status: setupStatus(documentHasView(v), stepGenerate, next),
 				Tone:   setupTone(documentHasView(v)),
 				Title:  "Generate reading view",
 				Detail: "The reading view is saved beside the document; the Markdown stays the source.",
@@ -177,11 +177,15 @@ func setupNextStep(setUp, installed, loggedIn, modelsLoaded bool) setupStage {
 	}
 }
 
-func setupStatus(done bool) string {
-	if done {
+func setupStatus(done bool, stage, next setupStage) string {
+	switch {
+	case done:
 		return "Done"
+	case stage == next:
+		return "Next"
+	default:
+		return ""
 	}
-	return "Next"
 }
 
 func setupTone(done bool) portrait.Tone {
@@ -265,9 +269,9 @@ func (p *panel) drawDiagnosis(c *ui.Context, id string, state *backendStatus, in
 	portrait.OutputBlock(c, info.Name+" self-check", setupSelfCheck(id, p.settings.GenUI.For(id)))
 }
 
-func (p *panel) signInStep(c *ui.Context, id string, info genui.Backend, loggedIn bool, next setupStage, pending bool) portrait.SetupStep {
+func (p *panel) signInStep(c *ui.Context, id string, info genui.Backend, loggedIn, confirmed bool, next setupStage, pending bool) portrait.SetupStep {
 	if loggedIn {
-		return portrait.SetupStep{Status: setupStatus(true), Tone: setupTone(true), Title: "Sign in if needed"}
+		return portrait.SetupStep{Status: setupStatus(confirmed, stepSignIn, next), Tone: setupTone(confirmed), Title: "Sign in if needed"}
 	}
 	if id == genui.BackendPi {
 		if p.setupProvider == "" {

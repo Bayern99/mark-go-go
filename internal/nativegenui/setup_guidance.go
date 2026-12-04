@@ -390,11 +390,17 @@ func (p *panel) checkSetupReadiness() {
 			results[backend.ID] = lightReadiness{result: found, configured: configured}
 		}
 		p.after(func() {
+			unchanged := false
 			if active, _ := p.settings.GenUI.Active(); active == started {
+				unchanged = true
 				p.settings = settings
 			}
 			p.applyLightReadiness(results)
 			active, _ := p.settings.GenUI.Active()
+			if unchanged && active != started {
+				result.Reset()
+				result = p.setupChecks.operation(active)
+			}
 			if active == "" || p.status(active).probe.Status == genui.AgentMissing {
 				result.Finish("", errors.New("No installed GenUI backend was found."), p.setupNow())
 				return

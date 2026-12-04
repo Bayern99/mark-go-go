@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -556,5 +557,90 @@ func TestCheckpointPrintsAReusedSnapshot(t *testing.T) {
 	}
 	if len(calls) != 2 || calls[1]["label"] != "Before review" || calls[1]["path"] != "outputs/notes.md" {
 		t.Fatalf("checkpoint calls = %v", calls)
+	}
+}
+
+func TestDoctorPrintsTheOfflineReportWhenTheAppIsClosed(t *testing.T) {
+	dir := t.TempDir()
+	agent := filepath.Join(dir, "custom-acp")
+	if err := os.WriteFile(agent, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{"externalIPC":true,"genui":{"backends":{"custom":{"command":"` + agent + `","args":[]}}}}`
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(ipc.UserDataEnv, dir)
+
+	code, stdout, stderr := runCLI(t, nil, "doctor")
+	if code != exitOK {
+		t.Fatalf("doctor exit = %d, stderr = %s", code, stderr)
+	}
+	out := decodeJSON(t, stdout)
+	if out["source"] != "offline" {
+		t.Fatalf("source = %v, want offline", out["source"])
+	}
+	if out["appVersion"] != appversion.Version {
+		t.Fatalf("appVersion = %v, want %q", out["appVersion"], appversion.Version)
+	}
+	channel, _ := out["externalIPC"].(map[string]any)
+	if channel["enabled"] != true || channel["listening"] != false {
+		t.Fatalf("externalIPC = %v, want the stored channel on and not listening", channel)
+	}
+	if channel["socket"] != filepath.Join(dir, "ipc.sock") {
+		t.Fatalf("socket = %v", channel["socket"])
+	}
+	dependencies, _ := out["dependencies"].([]any)
+	var custom map[string]any
+	for _, entry := range dependencies {
+		dependency, _ := entry.(map[string]any)
+		if dependency["dependency"] == "GenUI Custom ACP" {
+			custom = dependency
+		}
+	}
+	if custom == nil || custom["executable"] != agent || custom["state"] != "unverified" {
+		t.Fatalf("Custom ACP dependency = %v, want the configured executable for %s", custom, agent)
+	}
+}
+
+func TestDoctorAsksTheRunningAppForItsSnapshot(t *testing.T) {
+	methods := []string{}
+	startFakeApp(t, func(method string, params map[string]any) map[string]any {
+		methods = append(methods, method)
+		return result(method, map[string]any{
+			"source":      "app",
+			"appVersion":  "0.9.0",
+			"os":          runtime.GOOS,
+			"arch":        runtime.GOARCH,
+			"generatedAt": "2026-03-04T05:06:07Z",
+			"externalIPC": map[string]any{"enabled": true, "listening": true, "socket": "~/Mark Go Go/ipc.sock"},
+			"dependencies": []map[string]any{
+				{"dependency": "Feynman CLI", "state": "needs-login", "detail": "Feynman reports no available models."},
+			},
+		})
+	})
+
+	code, stdout, stderr := runCLI(t, nil, "doctor", "--json")
+	if code != exitOK {
+		t.Fatalf("doctor exit = %d, stderr = %s", code, stderr)
+	}
+	out := decodeJSON(t, stdout)
+	if out["source"] != "app" || out["appVersion"] != "0.9.0" {
+		t.Fatalf("doctor output = %v, want the app snapshot", out)
+	}
+	channel, _ := out["externalIPC"].(map[string]any)
+	if channel["listening"] != true || channel["socket"] != "~/Mark Go Go/ipc.sock" {
+		t.Fatalf("externalIPC = %v", channel)
+	}
+	dependencies, _ := out["dependencies"].([]any)
+	if len(dependencies) != 1 {
+		t.Fatalf("dependencies = %v", dependencies)
+	}
+	first, _ := dependencies[0].(map[string]any)
+	if first["state"] != "needs-login" {
+		t.Fatalf("first dependency = %v", first)
+	}
+	if len(methods) != 1 || methods[0] != "server/doctor" {
+		t.Fatalf("doctor methods = %v", methods)
 	}
 }

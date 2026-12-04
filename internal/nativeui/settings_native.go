@@ -215,12 +215,19 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 		},
 		{
 			ID: "diagnostics", Section: "Footer", Label: "Diagnostics", Icon: portrait.IconWrench, Order: 900,
-			Keywords: []string{"diagnostics application preferences file reveal finder reset all settings"},
+			Keywords: []string{"diagnostics application preferences file reveal finder reset all settings", "Copy the readiness of every external dependency.", "dependencies readiness report bug"},
 			Draw: func(c *ui.Context, q SettingsQuery) {
-				if q.Active() && !q.Matches("Preferences file", m.PreferenceFile, "preferences path finder") && !q.Matches("Reset all settings", "Restore every application and research preference.", "reset preferences") {
+				if q.Active() && !q.Matches("Preferences file", m.PreferenceFile, "preferences path finder") && !q.Matches("Reset all settings", "Restore every application and research preference.", "reset preferences") && !q.Matches("Copy diagnostics", "Copy the readiness of every external dependency.", "dependencies readiness report bug") {
 					return
 				}
 				portrait.SettingsCardGroup(c, "Application", func(rows *portrait.Rows) {
+					if q.Match("Copy diagnostics", "Copy the readiness of every external dependency.", "dependencies readiness report bug") {
+						rows.Row(portrait.RowSpec{Title: "Copy diagnostics", Description: "Copy the readiness of every external dependency."}, func() {
+							if portrait.SecondaryButton(c, "Copy diagnostics", "Copy diagnostics").Clicked() {
+								copyDiagnostics(c)
+							}
+						})
+					}
 					if q.Match("Preferences file", m.PreferenceFile, "preferences path finder") {
 						rows.Row(portrait.RowSpec{Title: "Preferences file", Description: m.PreferenceFile}, func() {
 							if portrait.SecondaryButton(c, "Reveal in Finder", "Reveal preferences in Finder").Clicked() && a.RevealPreferences != nil {

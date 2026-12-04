@@ -45,15 +45,18 @@ Usage:
   markgogo genui format
   markgogo genui write <document> --candidate <file|->
   markgogo checkpoint <document> [--label <text>]
+  markgogo doctor [--json]
   markgogo agent-prompt
   markgogo mcp
   markgogo --version
 
 Every command but genui format and agent-prompt answers with JSON. <document> is
 an open document id or a workspace-relative path. Every command that needs the
-app returns APP_NOT_RUNNING while Mark Go Go is closed, except read and genui
-format, which read from disk. The app's local channel is off until it is
-enabled in Mark Go Go.`
+app returns APP_NOT_RUNNING while Mark Go Go is closed, except read, genui
+format and doctor, which read from disk. The app's local channel is off until it
+is enabled in Mark Go Go. doctor reports the readiness of every external
+dependency and says whether the report came from the running app or from the
+settings on disk.`
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -115,6 +118,8 @@ func runWith(stdin io.Reader, argv []string, stdout, stderr io.Writer) int {
 		return cli.runGenUI(rest)
 	case "checkpoint":
 		return cli.runCheckpoint(rest)
+	case "doctor":
+		return cli.runDoctor(rest)
 	case "agent-prompt":
 		return cli.runAgentPrompt(rest)
 	case "mcp":

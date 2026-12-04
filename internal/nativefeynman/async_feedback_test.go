@@ -107,7 +107,7 @@ func TestFilesRefreshEndsWithoutFeynmanCLI(t *testing.T) {
 	f.work.Wait()
 	app.Frame()
 	f.settled(t, app, "Refresh research artifacts", "Refreshing…")
-	if !app.HasText("No research files · 12:04:05") || !app.HasText("No research files yet") {
+	if !app.HasText("No research files") || !app.HasText("No research files yet") {
 		t.Fatalf("files refresh without a CLI did not end in an empty result: %v", app.Texts())
 	}
 }
@@ -126,7 +126,7 @@ func TestFilesRefreshEndsWithTheHostFailure(t *testing.T) {
 	f.work.Wait()
 	app.Frame()
 	f.settled(t, app, "Refresh research artifacts", "Refreshing…")
-	if !app.HasText("The research folder is unavailable. · 12:04:05") {
+	if !app.HasText("The research folder is unavailable.") {
 		t.Fatalf("files refresh without a CLI did not report its failure: %v", app.Texts())
 	}
 	if app.HasText("Loading research files…") {
@@ -149,8 +149,8 @@ func TestFilesRefreshFromAnotherWorkspaceIsDropped(t *testing.T) {
 	f.work.Wait()
 	app.Frame()
 	f.settled(t, app, "Refresh research artifacts", "Refreshing…")
-	if app.HasText("No research files · 12:04:05") {
-		t.Fatal("a refresh from the previous workspace reported into the current one")
+	if _, reported := app.AccessByRole(ui.RoleStatus, "No research files"); reported {
+		t.Fatalf("a refresh from the previous workspace reported into the current one: %v", app.Texts())
 	}
 }
 
@@ -174,16 +174,16 @@ func TestAlphaXivListEndsWithoutFeynmanCLI(t *testing.T) {
 	app.Frame()
 	f.settled(t, app, "alphaXiv annotation list", "Listing…")
 	reason := "The Feynman CLI executable feynman was not found. Install Feynman CLI using the installation guide."
-	if !app.HasText(reason + " · 12:06:12") {
+	if !app.HasText(reason) {
 		t.Fatalf("alphaXiv list without a CLI did not report why it failed: %v", app.Texts())
 	}
 }
 
 func TestDiagnosticsActionsEndWithAPlaceholderCLI(t *testing.T) {
 	tests := []struct{ name, label, pending, result string }{
-		{name: "refresh", label: "Refresh Feynman CLI settings", pending: "Refreshing…", result: "Settings refreshed · 12:05:09"},
-		{name: "doctor", label: "Run feynman doctor", pending: "Running Doctor…", result: "Healthy · 12:05:09"},
-		{name: "preview", label: "Run feynman setup preview", pending: "Verifying Preview…", result: "Preview verified · 12:05:09"},
+		{name: "refresh", label: "Refresh Feynman CLI settings", pending: "Refreshing…", result: "Settings refreshed"},
+		{name: "doctor", label: "Run feynman doctor", pending: "Running Doctor…", result: "Healthy"},
+		{name: "preview", label: "Run feynman setup preview", pending: "Verifying Preview…", result: "Preview verified"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -212,7 +212,7 @@ func TestDiagnosticsActionsEndWithAPlaceholderCLI(t *testing.T) {
 	}
 }
 
-func TestReconnectShowsPendingAndTimestampedFailure(t *testing.T) {
+func TestReconnectShowsPendingAndTimesOnlyARepeatedFailure(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.status = statusOffline
 	p.connected = p.state.root
@@ -240,8 +240,8 @@ func TestReconnectShowsPendingAndTimestampedFailure(t *testing.T) {
 	if !app.HasText("Feynman isn't connected · Still not installed") {
 		t.Fatalf("reconnect failure is missing from the composer reason line: %v", app.Texts())
 	}
-	if !app.HasText("Still not installed · 12:03:41") {
-		t.Fatal("reconnect failure has no timestamped result line")
+	if !app.HasText("Still not installed") {
+		t.Fatal("reconnect failure has no result line")
 	}
 	now = now.Add(2 * time.Second)
 	if err := app.Click("Reconnect to Feynman"); err != nil {
@@ -261,7 +261,7 @@ func TestReconnectShowsPendingAndTimestampedFailure(t *testing.T) {
 	p.state.status = statusReady
 	complete(nil)
 	app.Frame()
-	if !app.HasText("Connected · 12:03:45") {
+	if !app.HasText("Connected") {
 		t.Fatal("successful reconnect result disappeared with the reconnect button")
 	}
 }
@@ -284,7 +284,7 @@ func TestDiagnosticsRefreshThatCannotStartEndsWithAReason(t *testing.T) {
 	if !ok || button.Busy || button.Disabled {
 		t.Fatalf("refresh that could not start = %+v, present=%t; want it idle again", button, ok)
 	}
-	if !app.HasText("Feynman is not available in this window · 12:06:00") {
+	if !app.HasText("Feynman is not available in this window") {
 		t.Fatalf("refresh that could not start left no result line: %v", app.Texts())
 	}
 }

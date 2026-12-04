@@ -69,7 +69,7 @@ func compareResult(comparison review.Comparison) string {
 
 func checkpointSaved(creation review.CheckpointCreation) string {
 	if !creation.Created {
-		return "Already saved as “" + checkpointName(creation.Checkpoint) + "” · " + checkpointWhen(creation.Checkpoint)
+		return "Already saved as “" + checkpointName(creation.Checkpoint) + "”"
 	}
 	return "Saved as “" + checkpointName(creation.Checkpoint) + "”"
 }

@@ -36,7 +36,6 @@ func SettingsShowPluginSections(paperWidth float32) bool {
 }
 
 func SettingsCategoryWidth(c *ui.Context, labels []string, extra float32) float32 {
-	left := max(Form.PadX, c.TitleBar().Left)
 	widest := float32(0)
 	for _, label := range labels {
 		w, _ := c.MeasureText(0, ui.Span{Text: label, Font: FontSans, Size: Type.UI.Size})
@@ -44,7 +43,12 @@ func SettingsCategoryWidth(c *ui.Context, labels []string, extra float32) float3
 	}
 	item := 2*Form.PadX + IconSizes.L + Settings.NavIconGap + widest
 	title, _ := c.MeasureText(0, ui.Span{Text: "Settings", Font: FontSans, Size: Type.UI.Size, Weight: 600})
-	return left + max(item, Sizes.Regular+Form.Gap+title, Form.MenuMin) + Form.PadX + extra
+	heading := SettingsTitleInset(c) + Sizes.Regular + Form.Gap + title - Form.PadX
+	return Form.PadX + max(item, heading, Form.MenuMin) + Form.PadX + extra
+}
+
+func SettingsTitleInset(c *ui.Context) float32 {
+	return max(Form.PadX, c.TitleBar().Left+Form.PadX)
 }
 
 func SettingsRowNeedsStack(c *ui.Context, title string, controlWidth, innerWidth float32) bool {

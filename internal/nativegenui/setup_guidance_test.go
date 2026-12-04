@@ -132,7 +132,7 @@ func TestGenUISetupGuideOffersPiProviderAndCustomACPLoginGuidance(t *testing.T) 
 	})
 }
 
-func TestGenUISetupActionsAreMutuallyExclusiveAndTimestampResults(t *testing.T) {
+func TestGenUISetupActionsAreMutuallyExclusiveAndShowTheirResults(t *testing.T) {
 	settings := workspace.DefaultSettings()
 	settings.GenUI.Backend = genui.BackendCodex
 	p, _ := settingsPanel(t, settings)
@@ -167,8 +167,8 @@ func TestGenUISetupActionsAreMutuallyExclusiveAndTimestampResults(t *testing.T) 
 	close(releaseCheck)
 	runUI(t, work)
 	app.Frame()
-	if !app.HasText("Installation found · 16:45:07") {
-		t.Fatalf("Check again has no timed result: %q", app.Texts())
+	if !app.HasText("Installation found") || app.HasText("Installation found · 16:45:07") {
+		t.Fatalf("a new Check again result = %q, want it without a time", app.Texts())
 	}
 
 	probeStarted, releaseProbe := make(chan struct{}), make(chan struct{})
@@ -189,8 +189,8 @@ func TestGenUISetupActionsAreMutuallyExclusiveAndTimestampResults(t *testing.T) 
 	close(releaseProbe)
 	runUI(t, work)
 	app.Frame()
-	if !app.HasText("Models loaded · 16:45:07") {
-		t.Fatalf("Load models has no timed result: %q", app.Texts())
+	if !app.HasText("Models loaded") || app.HasText("Models loaded · 16:45:07") {
+		t.Fatalf("a new Load models result = %q, want it without a time", app.Texts())
 	}
 }
 
@@ -212,7 +212,7 @@ func TestGenUISetupCheckResultLeavesWithItsBackend(t *testing.T) {
 	clickButton(t, app, "Check again")
 	runUI(t, work)
 	app.Frame()
-	if !app.HasText("Installation found · 16:45:07") {
+	if !app.HasText("Installation found") {
 		t.Fatalf("Check again has no result: %q", app.Texts())
 	}
 
@@ -253,7 +253,7 @@ func TestGenUISetupLoadResultLeavesWithItsBackend(t *testing.T) {
 	clickButton(t, app, "Load models")
 	runUI(t, work)
 	app.Frame()
-	if !app.HasText("Models loaded · 16:45:07") {
+	if !app.HasText("Models loaded") {
 		t.Fatalf("Load models has no result: %q", app.Texts())
 	}
 
@@ -326,8 +326,8 @@ func TestGenUISetupCheckThatCannotStartReportsWhy(t *testing.T) {
 	app := setupPageTester(p)
 	clickButton(t, app, "Check again")
 	app.Frame()
-	if !app.HasText("Readiness checks are unavailable. · 16:45:07") {
-		t.Fatalf("unavailable check did not end with a result: %q", app.Texts())
+	if !app.HasText("Readiness checks are unavailable.") || app.HasText("Readiness checks are unavailable. · 16:45:07") {
+		t.Fatalf("a new unavailable check = %q, want its result without a time", app.Texts())
 	}
 }
 

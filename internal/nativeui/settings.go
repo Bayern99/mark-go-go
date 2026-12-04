@@ -164,18 +164,18 @@ func (s *Shell) settingsBack(c *ui.Context) {
 }
 
 func (s *Shell) settingsRail(c *ui.Context, width float32, pages []SettingsPage) {
-	pad := max(portrait.Form.PadX, c.TitleBar().Left)
+	pad := portrait.Form.PadX
 	ui.Column(c).Width(width).FillHeight().Shrink(0).Padding(portrait.Shell.PageInset, 0).
 		Role(ui.RoleNavigation).Label("Settings navigation").Children(func() {
-		ui.Row(c).FillWidth().Height(portrait.Shell.PageBar).Padding(0, portrait.Form.PadX, 0, pad).
+		ui.Row(c).FillWidth().Height(portrait.Shell.PageBar).Padding(0, pad, 0, portrait.SettingsTitleInset(c)).
 			AlignItems(ui.Center).Gap(portrait.Form.Gap).DragWindow().Children(func() {
 			s.settingsBack(c)
 			portrait.Label(c, "Settings").FontWeight(600)
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			s.settingsSearch(c).Frame().Grow(1).Margin(portrait.Settings.RailSearchPad, portrait.Form.PadX, portrait.Settings.RailSearchPad, pad)
+			s.settingsSearch(c).Frame().Grow(1).Margin(portrait.Settings.RailSearchPad, pad, portrait.Settings.RailSearchPad, pad)
 		})
-		ui.Column(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(0, portrait.Form.PadX, 0, pad).
+		ui.Column(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(0, pad, 0, pad).
 			Role(ui.RoleTabList).Label("Settings categories").Children(func() {
 			ui.Scroll(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(scrollContentInset, 0).Gap(portrait.Form.HelpGap).Children(func() {
 				for i, page := range pages {

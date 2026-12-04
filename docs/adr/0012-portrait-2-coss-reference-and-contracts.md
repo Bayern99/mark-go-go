@@ -59,6 +59,7 @@ Portrait 的设计变量不再只以退役 WebUI 为唯一基准。每个导出�
 
 - `internal/portrait/`：零领域依赖、零 IO 与 goroutine、零跨帧语义状态（只用调用方传入的 `*bool`、`*string` 与 `ui.Local`、`AnimateTo`）。设计变量、按钮、`InputFrame`、Alert、Badge、`Card`、`Frame`、`Confirm` 等外观组件放这里。
 - `internal/nativekit/`：被两个及以上原生包复用的有状态组件，自动受 [守护测试](../../internal/portrait/contract_test.go) 约束。
+- `internal/uitest/`：`ui.Tester` 可访问树与节点边界的共用断言（同一行、左缘对齐、同一屏重名操作、窗口控件不推整列），只被测试导入。
 - `internal/native<feature>/`：只有一个原生包使用的有状态组件，留在该包。
 
 **Considered Options**

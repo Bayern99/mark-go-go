@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	backendTitle       = "Backend"
+	backendGroup       = "Backend"
+	backendTitle       = "Agent backend"
 	backendDescription = "The agent that makes a document's reading view."
 	refreshNote        = "Test & Refresh reads the agent's model list. It does not submit a generation request or your document text, though the agent may record the session in its own state."
 	backendKeywords    = "backend agent backend codex antigravity custom pi"
@@ -26,7 +27,10 @@ const (
 	effortKeywords     = "reasoning effort thought level"
 	commandKeywords    = "agent command arguments"
 	argumentsKeywords  = "arguments agent command"
+	connectionTitle    = "Connection"
+	generationTitle    = "Generation"
 	advancedTitle      = "Advanced"
+	advancedDetails    = "Command and arguments"
 )
 
 func (p *panel) settingsPage() nativeui.SettingsPage {
@@ -67,48 +71,142 @@ func (p *panel) drawSettingsPage(c *ui.Context, q nativeui.SettingsQuery) {
 	state := p.status(id)
 	login := loginHint(info)
 	showBackend := q.Match(backendTitle, backendDescription, backendKeywords)
-	showRefresh := q.Match("Test & Refresh", refreshNote, refreshKeywords)
-	showLogin := p.backendSetUp(id) && info.LoginCommand != "" && (state.probe.Status == genui.AgentLoginRequired || state.probe.Status == genui.AgentUnknown) &&
-		q.Match("Sign in in Terminal", login, loginKeywords)
 	showModel := q.Match("Model", "The model the backend uses.", modelKeywords)
 	showEffort := len(effortLevels(state.catalog, genui.ModelOption{ID: backend.Model, Provider: backend.Provider}.Key())) > 0 &&
 		q.Match("Reasoning effort", "How long the model may think before answering.", effortKeywords)
+	showRefresh := q.Match("Test & Refresh", refreshNote, refreshKeywords)
+	showLogin := p.signInRowShown(id, info) && q.Match("Sign in in Terminal", login, loginKeywords)
 	showCommand := id != "" && q.Match("Agent command", "The command the backend runs.", commandKeywords)
 	showArgs := id != "" && id != genui.BackendPi && q.Match("Arguments", "The arguments that make the command speak ACP.", argumentsKeywords)
-	if q.Active() && !showBackend && !showRefresh && !showLogin && !showModel && !showEffort && !showCommand && !showArgs {
+	if q.Active() && !showBackend && !showModel && !showEffort && !showRefresh && !showLogin && !showCommand && !showArgs {
 		return
 	}
 	if p.settingsMessage != "" {
 		portrait.Alert(c, portrait.Tones.Danger, "GenUI settings", p.settingsMessage)
 	}
-	if showBackend || showRefresh || showLogin || showModel || showEffort {
-		p.drawDefaults(c, id, backend, info, showBackend, showRefresh, showLogin, showModel, showEffort)
-	}
+	p.drawBackendCards(c, showBackend, id)
+	p.drawConnection(c, q, id, info, showRefresh, showLogin)
+	p.drawGeneration(c, id, backend, showModel, showEffort)
 	p.drawAdvanced(c, q, id, backend, showCommand, showArgs)
 }
 
-func (p *panel) drawDefaults(c *ui.Context, id string, backend workspace.GenUIBackend, info genui.Backend, showBackend, showRefresh, showLogin, showModel, showEffort bool) {
+func (p *panel) signInRowShown(id string, backend genui.Backend) bool {
+	if !p.backendSetUp(id) || backend.LoginCommand == "" {
+		return false
+	}
+	switch p.status(id).probe.Status {
+	case genui.AgentLoginRequired:
+		return !p.setupCardShown()
+	case genui.AgentUnknown:
+		return true
+	}
+	return false
+}
+
+func (p *panel) drawBackendCards(c *ui.Context, showBackend bool, active string) {
+	if !showBackend {
+		return
+	}
+	portrait.SettingsCardGroup(c, backendGroup, func(rows *portrait.Rows) {
+		rows.Row(portrait.RowSpec{Title: backendTitle, Description: backendDescription, Stacked: true}, func() {
+			grid := ui.Column(c).Role(ui.RoleRadioGroup).Label(backendTitle).FillWidth().Gap(portrait.Form.Gap)
+			grid.Children(func() {
+				backends := genui.OrderedBackends()
+				for start := 0; start < len(backends); start += 2 {
+					ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Stretch).Children(func() {
+						for column := 0; column < 2 && start+column < len(backends); column++ {
+							backend := backends[start+column]
+							p.backendCard(c, backend, backend.ID == active)
+						}
+					})
+				}
+			})
+		})
+	})
+}
+
+func (p *panel) backendCard(c *ui.Context, backend genui.Backend, selected bool) {
+	border := portrait.GenUI.BackendCardBorder
+	padding := portrait.Form.PadX
+	if selected {
+		border = portrait.GenUI.SelectionBorder
+		padding -= portrait.GenUI.BackendCardSelectedInset
+	}
+	card := ui.ButtonBase(c.Key("backend-"+backend.ID)).Role(ui.RoleRadio).Label(backend.Name+" backend").
+		Description("Status: "+p.backendStatusLabel(backend.ID)).Checked(selected).AccessSelected(selected).
+		Grow(1).Basis(0).MinWidth(0).MinHeight(portrait.GenUI.BackendCardHeight).AlignItems(ui.Start).
+		Padding(padding).Radius(portrait.Radii.M).Border(border, portrait.Colors.Line).Background(portrait.Colors.Paper)
+	if selected {
+		card.BorderColor(portrait.Colors.Accent)
+	} else if card.Hovered() {
+		card.Background(portrait.Colors.Fill)
+	}
+	card.Children(func() {
+		ui.Column(c).FillWidth().Gap(portrait.Form.Gap).Children(func() {
+			ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
+				portrait.Label(c, backend.Name).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				p.drawBackendStatus(c, backend.ID).Shrink(0)
+				if selected {
+					portrait.Glyph(c, portrait.IconCheckCircle, portrait.IconSizes.M, portrait.Colors.Accent).Shrink(0)
+				}
+			})
+			portrait.Type.CodeSmall.Apply(ui.Text(c, backendPrompt(backend))).TextColor(portrait.Colors.Ink2).
+				MinWidth(0).MaxLines(1).Ellipsis("…")
+		})
+	})
+	if card.Clicked() && !selected {
+		p.selectBackend(backend.ID)
+	}
+}
+
+func (p *panel) drawConnection(c *ui.Context, q nativeui.SettingsQuery, id string, backend genui.Backend, showRefresh, showLogin bool) {
+	if !showRefresh && !showLogin {
+		return
+	}
+	state := p.status(id)
+	portrait.SettingsCardGroup(c, connectionTitle, func(rows *portrait.Rows) {
+		if showRefresh {
+			rows.Row(portrait.RowSpec{Title: "Test & Refresh", Description: p.connectionRowDescription(id, backend)}, func() {
+				look := portrait.ActionPrimary
+				if p.setupCardShown() {
+					look = portrait.ActionSecondary
+				}
+				check, load := p.setupChecks.operation(id), p.setupLoads.operation(id)
+				button := portrait.ButtonWith(c, "Test & Refresh", "Test & Refresh", portrait.ButtonSpec{Look: look, Disabled: state.busy || !p.backendSetUp(id) || check.Running() || load.Running()})
+				if button.Clicked() {
+					p.testConnection(id, true)
+				}
+			})
+		}
+		if showLogin {
+			rows.Row(portrait.RowSpec{Title: "Sign in in Terminal", Description: loginHint(backend)}, func() {
+				if portrait.SecondaryButton(c, "Sign in in Terminal", "Sign in in Terminal").Clicked() {
+					p.signInInTerminal(id)
+				}
+			})
+		}
+	})
+}
+
+func (p *panel) connectionRowDescription(id string, backend genui.Backend) string {
+	state := p.status(id)
+	if state.busy {
+		return "Testing the command and asking the agent for its models…"
+	}
+	if p.setupCardShown() {
+		return refreshNote
+	}
+	return connectionDescription(state, backend)
+}
+
+func (p *panel) drawGeneration(c *ui.Context, id string, backend workspace.GenUIBackend, showModel, showEffort bool) {
+	if !showModel && !showEffort {
+		return
+	}
 	state := p.status(id)
 	saved := genui.ModelOption{ID: backend.Model, Provider: backend.Provider}
 	levels := effortLevels(state.catalog, saved.Key())
-	portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
-		if showBackend {
-			rows.Row(portrait.RowSpec{Title: backendTitle, Description: backendDescription}, func() {
-				ui.Row(c).Gap(portrait.Form.HelpGap).AlignItems(ui.Center).Children(func() {
-					selected := id
-					options := make([]portrait.Option, 0, len(genui.Backends))
-					for _, item := range genui.OrderedBackends() {
-						options = append(options, portrait.Option{Value: item.ID, Label: p.backendOptionLabel(item)})
-					}
-					before := selected
-					portrait.Select(c.Key("genui-backend"), &selected, options, portrait.SelectSpec{Label: backendTitle})
-					if selected != before {
-						p.selectBackend(selected)
-					}
-					p.drawBackendStatus(c, id).Shrink(0)
-				})
-			})
-		}
+	portrait.SettingsCardGroup(c, generationTitle, func(rows *portrait.Rows) {
 		if showModel {
 			rows.Row(portrait.RowSpec{Title: "Model", Description: modelDescription(state.catalog, backend)}, func() {
 				if !p.backendSetUp(id) {
@@ -168,33 +266,6 @@ func (p *panel) drawDefaults(c *ui.Context, id string, backend workspace.GenUIBa
 				}
 			})
 		}
-		if showRefresh {
-			rows.Row(portrait.RowSpec{Title: "Test & Refresh", Description: connectionDescription(state, info)}, func() {
-				check, load := p.setupChecks.operation(id), p.setupLoads.operation(id)
-				ui.Column(c).Gap(portrait.Form.HelpGap).Children(func() {
-					ui.Row(c).Gap(portrait.Form.HelpGap).AlignItems(ui.Center).Children(func() {
-						button := portrait.ButtonWith(c, "Test & Refresh", "Test & Refresh", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: state.busy || !p.backendSetUp(id) || check.Running() || load.Running()})
-						if button.Clicked() {
-							p.testConnection(id, true)
-						}
-						portrait.AsyncButton(c, "genui-settings-check", "Check again", "Check again", portrait.AsyncButtonSpec{
-							Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: load.Running() || state.busy},
-							PendingTitle: "Checking…",
-							State:        check,
-							OnPress:      p.checkSetupReadiness,
-						})
-					})
-					portrait.AsyncResult(c, "genui-settings-check-result", check)
-				})
-			})
-		}
-		if showLogin {
-			rows.Row(portrait.RowSpec{Title: "Sign in in Terminal", Description: loginHint(info)}, func() {
-				if portrait.SecondaryButton(c, "Sign in in Terminal", "Sign in in Terminal").Clicked() {
-					p.signInInTerminal(id)
-				}
-			})
-		}
 	})
 }
 
@@ -232,15 +303,16 @@ func statusLook(status genui.ProbeResult) (string, portrait.Tone) {
 	}
 }
 
-func (p *panel) backendOptionLabel(backend genui.Backend) string {
-	if !p.backendSetUp(backend.ID) {
-		return backend.Name + " · Not set up"
+func (p *panel) backendStatusLabel(id string) string {
+	state := p.status(id)
+	if !p.backendSetUp(id) {
+		return "Not set up"
 	}
-	label, _ := statusLook(p.status(backend.ID).probe)
-	if label == "Unverified" {
-		label = "Installed"
+	if state.busy {
+		return "Testing…"
 	}
-	return backend.Name + " · " + label
+	label, _ := statusLook(state.probe)
+	return label
 }
 
 func (p *panel) drawBackendStatus(c *ui.Context, id string) ui.Element {
@@ -333,44 +405,55 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery, id string,
 		edit.advancedOpen = true
 	}
 	info, _ := genui.BackendByID(id)
-	portrait.Disclosure(c.Key("genui-advanced-"+id), advancedTitle, &edit.advancedOpen, portrait.DisclosureSpec{Instant: q.Active(), Flush: true}, func() {
-		portrait.SettingsCardGroup(c, "", func(rows *portrait.Rows) {
-			if showCommand {
-				rows.Row(portrait.RowSpec{Title: "Agent command", Stacked: true}, func() {
-					ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-						field := portrait.TextField(c, &edit.command, portrait.FieldSpec{Label: "Agent command", Placeholder: "Agent command", Size: portrait.Form.FieldCompact})
-						field.Frame().Grow(1).MinWidth(0)
-						field.Input().OnChange(func() { edit.commandEdited = true })
-						p.drawSaveCommand(c, id, edit)
-					})
+	ui.Column(c).FillWidth().Gap(portrait.Settings.HeadingGap).Children(func() {
+		portrait.GroupHeading(c, advancedTitle)
+		card := portrait.RaisedCard(c.Key("genui-advanced-card-"+id)).FillWidth().Clip().
+			Padding(portrait.Settings.RowPadY, portrait.Settings.RowPadX)
+		card.Children(func() {
+			portrait.Disclosure(c.Key("genui-advanced-"+id), advancedDetails, &edit.advancedOpen, portrait.DisclosureSpec{Instant: q.Active(), Flush: true}, func() {
+				ui.Column(c).FillWidth().Gap(portrait.Form.Gap).Children(func() {
+					if showCommand {
+						ui.Column(c).FillWidth().Gap(portrait.Form.HelpGap).Children(func() {
+							portrait.Label(c, "Agent command")
+							ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
+								field := portrait.TextField(c, &edit.command, portrait.FieldSpec{Label: "Agent command", Placeholder: "Agent command", Size: portrait.Form.FieldCompact})
+								field.Frame().Grow(1).MinWidth(0)
+								field.Input().OnChange(func() { edit.commandEdited = true })
+								p.drawSaveCommand(c, id, edit)
+							})
+							portrait.Caption(c, "The command the backend runs.")
+						})
+					}
+					if showArgs {
+						ui.Column(c).FillWidth().Gap(portrait.Form.HelpGap).Children(func() {
+							portrait.Label(c, "Arguments")
+							ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
+								field := portrait.TextField(c, &edit.arguments, portrait.FieldSpec{Label: "Arguments", Placeholder: `["acp"]`, Size: portrait.Form.FieldCompact})
+								field.Frame().Grow(1).MinWidth(0)
+								field.Input().OnChange(func() { edit.argumentsEdited = true })
+								save := portrait.ButtonWith(c, "Save arguments", "Save arguments", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: !edit.argumentsEdited})
+								if save.Clicked() {
+									args, err := parseArguments(edit.arguments)
+									if err != nil {
+										p.settingsMessage = err.Error()
+									} else {
+										p.saveBackend(id, workspace.GenUIBackendPatch{Args: &args})
+										edit.argumentsEdited = false
+									}
+								}
+							})
+							portrait.Caption(c, "The arguments that make the command speak ACP.")
+						})
+					}
+					if prompt := backendPrompt(info); prompt != "" {
+						portrait.Caption(c, prompt)
+					}
+					if backend.Command == "" && id == genui.BackendCustom {
+						portrait.Caption(c, "Set the command to the ACP agent you run.")
+					}
 				})
-			}
-			if showArgs {
-				rows.Row(portrait.RowSpec{Title: "Arguments", Description: "The arguments that make the command speak ACP.", Stacked: true}, func() {
-					ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-						field := portrait.TextField(c, &edit.arguments, portrait.FieldSpec{Label: "Arguments", Placeholder: `["acp"]`, Size: portrait.Form.FieldCompact})
-						field.Frame().Grow(1).MinWidth(0)
-						field.Input().OnChange(func() { edit.argumentsEdited = true })
-						save := portrait.ButtonWith(c, "Save arguments", "Save arguments", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: !edit.argumentsEdited})
-						if save.Clicked() {
-							args, err := parseArguments(edit.arguments)
-							if err != nil {
-								p.settingsMessage = err.Error()
-							} else {
-								p.saveBackend(id, workspace.GenUIBackendPatch{Args: &args})
-								edit.argumentsEdited = false
-							}
-						}
-					})
-				})
-			}
+			})
 		})
-		if prompt := backendPrompt(info); prompt != "" {
-			portrait.Caption(c, prompt)
-		}
-		if backend.Command == "" && id == genui.BackendCustom {
-			portrait.Caption(c, "Set the command to the ACP agent you run.")
-		}
 	})
 }
 

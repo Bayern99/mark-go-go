@@ -143,58 +143,122 @@ func (p *panel) setupCard(c *ui.Context, compact bool) {
 	if !feynmanDependencyReadiness(state).setup {
 		return
 	}
-	key := "feynman-cli-setup"
-	label := "Feynman CLI setup"
-	title := "Feynman CLI is not installed"
+	key, label, title := feynmanSetupLook(state)
+	if compact {
+		key += "-compact"
+	}
+	if compact {
+		card := portrait.RaisedCard(c.Key(key)).Role(ui.RoleGroup).Label(label).FillWidth().Gap(portrait.Form.Gap).Padding(portrait.Form.PadX).Radius(portrait.Radii.L)
+		card.Children(func() {
+			text(c, portrait.Type.UI, title).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
+			if draft := strings.TrimSpace(p.state.draft); draft != "" {
+				text(c, portrait.Type.Meta, "Draft kept · “"+draft+"”").TextColor(portrait.Colors.Ink2).MaxLines(2).Ellipsis("…").Wrap()
+			}
+			if portrait.ButtonWith(c.Key("feynman-open-settings"), "Open Feynman settings", "Open Feynman settings", portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Compact}).AlignSelf(ui.Start).Clicked() {
+				p.openSettings("models", c.KeyboardInput())
+			}
+		})
+		return
+	}
+	portrait.SetupCard(c, key, portrait.SetupCardSpec{
+		Title: title,
+		Label: label,
+		Build: func(setup *portrait.Setup) {
+			step := portrait.SetupStep{
+				Status:  feynmanSetupStatus(state),
+				Tone:    feynmanSetupTone(state),
+				Title:   feynmanSetupStep(state),
+				Detail:  p.setupDetail(state),
+				Actions: p.setupActions(c, state),
+				Result:  p.asyncOperation(asyncCheckReadiness),
+			}
+			if state == readiness.NotInstalled && len(p.readiness.SearchedDirs) > 0 {
+				step.Diagnosis = "Searched folders"
+				step.Details = func() {
+					portrait.Caption(c, "Searched: "+strings.Join(p.readiness.SearchedDirs, ", ")).Wrap()
+				}
+			}
+			setup.Step(step)
+		},
+	})
+}
+
+func feynmanSetupLook(state readiness.State) (key, label, title string) {
+	key, label, title = "feynman-cli-setup", "Feynman CLI setup", "Feynman CLI is not installed"
 	switch state {
 	case readiness.NeedsLogin:
-		key = "feynman-models-setup"
-		label = "Feynman models setup"
-		title = "No models available"
+		key, label, title = "feynman-models-setup", "Feynman models setup", "No models available"
 	case readiness.Outdated:
 		title = "Feynman CLI is outdated"
 	case readiness.Broken:
 		title = "Feynman CLI cannot run"
 	}
-	if compact {
-		key += "-compact"
+	return key, label, title
+}
+
+func feynmanSetupStatus(state readiness.State) string {
+	switch state {
+	case readiness.NeedsLogin:
+		return "Needs sign-in"
+	case readiness.Outdated:
+		return "Outdated"
+	case readiness.Broken:
+		return "Broken"
+	default:
+		return "Not installed"
 	}
-	card := portrait.RaisedCard(c.Key(key)).Role(ui.RoleGroup).Label(label).FillWidth().Gap(portrait.Form.Gap).Padding(portrait.Form.PadX).Radius(portrait.Radii.L)
-	card.Children(func() {
-		text(c, portrait.Type.UI, title).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
-		if !compact {
-			text(c, portrait.Type.Meta, p.readiness.Detail).TextColor(portrait.Colors.Ink2).Wrap()
-			if len(p.readiness.SearchedDirs) > 0 {
-				text(c, portrait.Type.Meta, "Searched: "+strings.Join(p.readiness.SearchedDirs, ", ")).TextColor(portrait.Colors.Ink2).Wrap()
-			}
-			ui.Row(c).Wrap().Gap(portrait.Form.Gap).Children(func() {
-				if state == readiness.NeedsLogin {
-					if portrait.ButtonWith(c.Key("research-control-Run Setup in Terminal"), "Run Setup in Terminal", "Launch the Feynman setup wizard in Terminal", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: p.state.cliBusy}).Clicked() {
-						p.launchWizard("setup", "")
-					}
-					return
-				}
-				portrait.AsyncButton(c, "research-control-Check again", "Check again", "Check Feynman CLI again", portrait.AsyncButtonSpec{
-					Button:       portrait.ButtonSpec{Look: portrait.ActionPrimary},
-					PendingTitle: "Checking…",
-					State:        p.asyncOperation(asyncCheckReadiness),
-					OnPress:      p.checkReadinessAgain,
-				})
-				if p.readiness.Action != nil && p.readiness.Action.URL != "" {
-					address := p.readiness.Action.URL
-					if portrait.ButtonWith(c.Key("feynman-install-guide"), "Installation guide", "Open the Feynman installation guide", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Clicked() {
-						c.OpenURL(address)
-					}
-				}
-			})
-			portrait.AsyncResult(c, "research-check-readiness-result", p.asyncOperation(asyncCheckReadiness))
-			return
-		}
-		if draft := strings.TrimSpace(p.state.draft); draft != "" {
-			text(c, portrait.Type.Meta, "Draft kept · “"+draft+"”").TextColor(portrait.Colors.Ink2).MaxLines(2).Ellipsis("…").Wrap()
-		}
-		if portrait.ButtonWith(c.Key("feynman-open-settings"), "Open Feynman settings", "Open Feynman settings", portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Compact}).AlignSelf(ui.Start).Clicked() {
-			p.openSettings("models", c.KeyboardInput())
-		}
-	})
+}
+
+func feynmanSetupTone(state readiness.State) portrait.Tone {
+	if state == readiness.NeedsLogin {
+		return portrait.Tones.Warning
+	}
+	return portrait.Tones.Danger
+}
+
+func feynmanSetupStep(state readiness.State) string {
+	if state == readiness.NeedsLogin {
+		return "Sign in to Feynman"
+	}
+	return "Install the Feynman CLI"
+}
+
+func (p *panel) setupDetail(state readiness.State) string {
+	if state == readiness.NeedsLogin {
+		return p.readiness.Detail
+	}
+	switch state {
+	case readiness.Outdated:
+		return "Update the Feynman CLI, then choose Check again."
+	case readiness.Broken:
+		return "Fix the Feynman CLI installation, then choose Check again."
+	default:
+		return "Install the Feynman CLI, then choose Check again."
+	}
+}
+
+func (p *panel) setupActions(c *ui.Context, state readiness.State) []portrait.SetupAction {
+	if state == readiness.NeedsLogin {
+		return []portrait.SetupAction{{
+			Key: "research-control-Run Setup in Terminal", Title: "Run Setup in Terminal", Label: "Launch the Feynman setup wizard in Terminal",
+			Spec:    portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: p.state.cliBusy},
+			OnPress: func() { p.launchWizard("setup", "") },
+		}}
+	}
+	actions := []portrait.SetupAction{{
+		Key: "research-control-Check again", Title: "Check again", Label: "Check Feynman CLI again",
+		Spec:         portrait.ButtonSpec{Look: portrait.ActionPrimary},
+		PendingTitle: "Checking…",
+		State:        p.asyncOperation(asyncCheckReadiness),
+		OnPress:      p.checkReadinessAgain,
+	}}
+	if p.readiness.Action != nil && p.readiness.Action.URL != "" {
+		address := p.readiness.Action.URL
+		actions = append(actions, portrait.SetupAction{
+			Key: "feynman-install-guide", Title: "Installation guide", Label: "Open the Feynman installation guide",
+			Spec:    portrait.ButtonSpec{Look: portrait.ActionSecondary},
+			OnPress: func() { c.OpenURL(address) },
+		})
+	}
+	return actions
 }

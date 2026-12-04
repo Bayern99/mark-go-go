@@ -43,6 +43,13 @@ func TestFeynmanSettingsShowOneSetupCardWithoutWorkspace(t *testing.T) {
 	if !app.HasText("Feynman CLI is not installed") {
 		t.Fatal("Feynman settings have no not-installed Setup card")
 	}
+	if app.HasText("/missing/bin") || app.HasText("/empty/bin") {
+		t.Fatalf("the searched directories fill the card instead of its diagnosis: %v", app.Texts())
+	}
+	if err := app.Click("Searched folders"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
 	if !app.HasText("/missing/bin") || !app.HasText("/empty/bin") {
 		t.Fatalf("Setup card does not list searched directories: %v", app.Texts())
 	}

@@ -307,8 +307,8 @@ func TestLocalViewLoadThatFinishesIn299msNeverShowsASkeleton(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); ok {
 		t.Fatal("a leftover timer showed the skeleton after a fast load")
 	}
-	if !app.HasText("Step 1 · Choose a backend") || !app.HasText("Set up GenUI…") {
-		t.Fatalf("fast load did not reach compact GenUI setup: %v", app.Texts())
+	if !app.HasText("No view yet") || app.HasText("Step 1 · Choose a backend") {
+		t.Fatalf("fast load did not reach the GenUI empty state: %v", app.Texts())
 	}
 }
 

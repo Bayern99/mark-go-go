@@ -14,10 +14,12 @@ func SceneSettingsPage(settings workspace.Settings) nativeui.SettingsPage {
 }
 
 type SceneSettingsState struct {
-	Settings workspace.Settings
-	Status   genui.ProbeResult
-	Catalog  genui.ModelCatalog
-	Message  string
+	Settings     workspace.Settings
+	Status       genui.ProbeResult
+	Catalog      genui.ModelCatalog
+	Message      string
+	SearchedDirs []string
+	Unset        bool
 }
 
 func sceneBackendSettings() workspace.Settings {
@@ -28,7 +30,7 @@ func sceneBackendSettings() workspace.Settings {
 
 func SceneSettings(state SceneSettingsState) nativeui.SettingsPage {
 	settings := state.Settings
-	if settings.GenUI.Backend == "" {
+	if settings.GenUI.Backend == "" && !state.Unset {
 		settings = sceneBackendSettings()
 	}
 	p := &panel{settings: settings, settingsMessage: state.Message}
@@ -37,6 +39,7 @@ func SceneSettings(state SceneSettingsState) nativeui.SettingsPage {
 		s := p.status(id)
 		s.probe = state.Status
 		s.catalog = state.Catalog
+		s.searchedDirs = append([]string(nil), state.SearchedDirs...)
 		s.tested = true
 	}
 	return p.settingsPage()
@@ -47,6 +50,13 @@ func SceneRequest(c *ui.Context, request string) {
 	p := &panel{settings: sceneBackendSettings()}
 	d := workspace.DocumentInfo{Path: "Field Notes.md"}
 	p.drawReader(c, v, d, "", false)
+}
+
+func SceneUnsetReader(c *ui.Context) {
+	v := &documentView{loaded: true}
+	p := &panel{settings: workspace.DefaultSettings()}
+	d := workspace.DocumentInfo{Path: "Field Notes.md", Name: "Field Notes.md"}
+	p.drawReader(c, v, d, "# Field notes\n\nReview the findings from the first visit.\n", false)
 }
 
 func SceneFailure(c *ui.Context, message, hint, detail string) {

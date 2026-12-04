@@ -10,6 +10,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -76,38 +77,29 @@ func pageTester(p *panel, query string) *ui.Tester {
 
 func chooseBackend(t *testing.T, app *ui.Tester, name string) {
 	t.Helper()
-	trigger, ok := app.AccessByRole(ui.RoleMenuButton, "Backend")
+	card, ok := app.AccessByRole(ui.RoleRadio, name+" backend")
 	if !ok {
-		t.Fatal("the page has no Backend select")
+		t.Fatalf("no %s backend card; texts: %q", name, app.Texts())
 	}
-	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	app.ClickAt(card.Bounds.X+card.Bounds.W/2, card.Bounds.Y+card.Bounds.H/2)
 	app.Frame()
-	clickBackendOption(t, app, name)
 }
 
-func clickBackendOption(t *testing.T, app *ui.Tester, name string) {
-	t.Helper()
-	for _, item := range app.AccessAll() {
-		if item.Name != name && !strings.HasPrefix(item.Name, name+" · ") {
-			continue
-		}
-		app.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
-		app.Frame()
-		return
-	}
-	t.Fatalf("choosing %s: menu item not found in %q", name, app.Texts())
-}
-
-func TestTheDefaultPageShowsBackendModelRefreshAndAdvanced(t *testing.T) {
+func TestTheDefaultPageGroupsBackendConnectionGenerationAndAdvanced(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
 	app := pageTester(p, "")
-	for _, want := range []string{"Backend", "Model", "Test & Refresh", "Advanced"} {
+	for _, heading := range []string{"Backend", "Connection", "Generation", "Advanced"} {
+		if _, ok := app.AccessByRole(ui.RoleHeading, heading); !ok {
+			t.Fatalf("the default page has no %q group heading: %q", heading, app.Texts())
+		}
+	}
+	for _, want := range []string{"Model", "Test & Refresh"} {
 		if !app.HasText(want) {
 			t.Fatalf("the default page lacks %q: %q", want, app.Texts())
 		}
 	}
-	if _, ok := app.AccessByRole(ui.RoleMenuButton, "Backend"); !ok {
-		t.Fatal("Backend is not a select")
+	if _, ok := app.AccessByRole(ui.RoleMenuButton, "Backend"); ok {
+		t.Fatal("the backend is still a select instead of the cards")
 	}
 	if _, ok := app.AccessByRole(ui.RoleButton, "Sign in in Terminal"); ok {
 		t.Fatal("Sign in is on the default page before the backend needs it")
@@ -115,8 +107,10 @@ func TestTheDefaultPageShowsBackendModelRefreshAndAdvanced(t *testing.T) {
 	if app.HasText("Agent command") || app.HasText("Arguments") {
 		t.Fatalf("a known backend's Advanced rows start open: %q", app.Texts())
 	}
-	if _, ok := app.Access("Codex backend"); ok {
-		t.Fatal("the 2×2 backend cards are still on the default page")
+	for _, name := range []string{"Codex backend", "Pi backend", "Antigravity backend", "Custom ACP backend"} {
+		if _, ok := app.AccessByRole(ui.RoleRadio, name); !ok {
+			t.Fatalf("the 2×2 backend cards lack %q: %q", name, app.Texts())
+		}
 	}
 }
 
@@ -140,21 +134,21 @@ func TestGenUISettingsOffersFourChoosableBackends(t *testing.T) {
 	p, saved := settingsPanel(t, workspace.DefaultSettings())
 	app := pageTester(p, "")
 
-	trigger, ok := app.AccessByRole(ui.RoleMenuButton, "Backend")
-	if !ok {
-		t.Fatal("the page has no Backend select")
-	}
-	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
-	app.Frame()
-	for _, name := range []string{"Codex · Not checked", "Pi · Not checked", "Antigravity · Not checked", "Custom ACP · Not set up"} {
-		if !app.HasText(name) {
-			t.Fatalf("the backend menu is missing %q: %q", name, app.Texts())
+	for name, prompt := range map[string]string{
+		"Codex": "codex-acp", "Pi": "pi --mode rpc", "Antigravity": "agy acp", "Custom ACP": "Your own ACP agent over stdio",
+	} {
+		card, ok := app.AccessByRole(ui.RoleRadio, name+" backend")
+		if !ok {
+			t.Fatalf("the page has no %s backend card: %q", name, app.Texts())
+		}
+		if !uitest.Inside(uitest.Text(t, app, prompt).Bounds, card.Bounds) {
+			t.Fatalf("the %s card does not name the command it runs: %q", name, app.Texts())
 		}
 	}
 	if app.HasText("Coming soon") {
 		t.Fatalf("a backend is still offered as coming soon: %q", app.Texts())
 	}
-	clickBackendOption(t, app, "Codex")
+	chooseBackend(t, app, "Codex")
 	if len(*saved) != 1 || (*saved)[0].GenUI == nil || (*saved)[0].GenUI.Backend == nil || *(*saved)[0].GenUI.Backend != genui.BackendCodex {
 		t.Fatalf("saved patches = %+v, want the codex backend selected", *saved)
 	}
@@ -171,24 +165,29 @@ func TestGenUISettingsOffersFourChoosableBackends(t *testing.T) {
 	}
 }
 
-func TestBackendSelectShowsTheCurrentBackendStatus(t *testing.T) {
+func TestBackendCardsShowEachBackendsStatus(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
 	p.status(genui.BackendAntigravity).probe.Status = genui.AgentReady
 	p.status(genui.BackendPi).probe.Status = genui.AgentLoginRequired
 	app := pageTester(p, "")
 
-	if _, ok := app.AccessByRole(ui.RoleStatus, "Ready"); !ok {
-		t.Fatalf("current backend status is missing: %q", app.Texts())
+	for name, want := range map[string]string{"Antigravity backend": "Ready", "Pi backend": "Needs sign-in"} {
+		card, ok := app.AccessByRole(ui.RoleRadio, name)
+		if !ok {
+			t.Fatalf("no %s card: %q", name, app.Texts())
+		}
+		if card.Description != "Status: "+want {
+			t.Fatalf("the %s card describes %q, want %q", name, card.Description, "Status: "+want)
+		}
+		if !app.HasText(want) {
+			t.Fatalf("the %s card does not show %q: %q", name, want, app.Texts())
+		}
 	}
 
-	chooseBackend(t, app, "Pi")
-	if _, ok := app.AccessByRole(ui.RoleStatus, "Needs sign-in"); !ok {
-		t.Fatalf("Pi status is missing: %q", app.Texts())
-	}
 	p.status(genui.BackendPi).busy = true
 	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleStatus, "Testing…"); !ok {
-		t.Fatalf("busy Pi status is missing: %q", app.Texts())
+	if card, ok := app.AccessByRole(ui.RoleRadio, "Pi backend"); !ok || card.Description != "Status: Testing…" {
+		t.Fatalf("busy Pi card = %+v, present=%t", card, ok)
 	}
 }
 
@@ -334,18 +333,27 @@ func TestSignInInTerminalRunsTheChosenBackendAndIsUnavailableForCustomACP(t *tes
 		signed <- id
 		return nil
 	}
-	app := pageTester(p, "")
+	p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) {
+		return &documentView{}, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, true
+	}
+	app := setupPageTester(p)
 	clickButton(t, app, "Sign in in Terminal")
 	runUI(t, work)
 	if got := <-signed; got != genui.BackendAntigravity {
 		t.Fatalf("signed in %q, want the active backend", got)
 	}
 
+	p.setupDismissed = true
+	app = setupPageTester(p)
+	if _, ok := app.AccessByRole(ui.RoleButton, "Sign in in Terminal"); !ok {
+		t.Fatalf("dismissing the guide left no way to sign in: %q", app.Texts())
+	}
+
 	custom := genui.BackendCustom
 	if _, err := p.save(workspace.SettingsPatch{GenUI: &workspace.GenUIPatch{Backend: &custom}}); err != nil {
 		t.Fatal(err)
 	}
-	app = pageTester(p, "")
+	app = setupPageTester(p)
 	if _, ok := app.AccessByRole(ui.RoleButton, "Sign in in Terminal"); ok {
 		t.Fatal("Custom ACP still offers a sign-in this app cannot run")
 	}
@@ -482,9 +490,23 @@ func TestUnsetBackendShowsNotSetUpAndNoConcreteModel(t *testing.T) {
 			settings := workspace.DefaultSettings()
 			settings.GenUI.Backend = id
 			p := &panel{settings: settings}
-			app := pageTester(p, "")
-			if _, ok := app.AccessByRole(ui.RoleStatus, "Not set up"); !ok {
-				t.Fatalf("Backend does not say Not set up: %q", app.Texts())
+			p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) {
+				return &documentView{}, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, true
+			}
+			app := setupPageTester(p)
+			unset := "No GenUI backend is set up."
+			if id == genui.BackendCustom {
+				unset = "Set the command your ACP agent runs in Advanced below."
+			}
+			if !app.HasText(unset) {
+				t.Fatalf("the guide does not say what is unset: %q", app.Texts())
+			}
+			custom, ok := app.AccessByRole(ui.RoleRadio, "Custom ACP backend")
+			if !ok {
+				t.Fatalf("the page has no Custom ACP card: %q", app.Texts())
+			}
+			if custom.Description != "Status: Not set up" {
+				t.Fatalf("the Custom ACP card describes %q, want Not set up", custom.Description)
 			}
 			if !app.HasText("—") || app.HasText("gemini-4-hydrogen") {
 				t.Fatalf("unset model row = %q", app.Texts())
@@ -496,7 +518,7 @@ func TestUnsetBackendShowsNotSetUpAndNoConcreteModel(t *testing.T) {
 	}
 }
 
-func TestBackendMenuUsesProbeOrderAndReadiness(t *testing.T) {
+func TestBackendCardsFollowTheProbeOrder(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
 	p.checkReadiness = func(id string) (readiness.Readiness, bool) {
 		switch id {
@@ -512,26 +534,28 @@ func TestBackendMenuUsesProbeOrderAndReadiness(t *testing.T) {
 	}
 	p.refreshLightReadiness()
 	app := pageTester(p, "")
-	trigger, ok := app.AccessByRole(ui.RoleMenuButton, "Backend")
-	if !ok {
-		t.Fatal("Backend is not a select")
+	cards := []struct{ name, status string }{
+		{"Codex backend", "Unverified"},
+		{"Pi backend", "Not installed"},
+		{"Antigravity backend", "Needs sign-in"},
+		{"Custom ACP backend", "Not set up"},
 	}
-	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
-	app.Frame()
-	texts := app.Texts()
-	previous := -1
-	for _, want := range []string{"Codex · Installed", "Pi · Not installed", "Antigravity · Needs sign-in", "Custom ACP · Not set up"} {
-		at := -1
-		for i := previous + 1; i < len(texts); i++ {
-			if texts[i] == want {
-				at = i
-				break
-			}
+	previous := ui.Rect{}
+	for i, card := range cards {
+		info, ok := app.AccessByRole(ui.RoleRadio, card.name)
+		if !ok {
+			t.Fatalf("the page has no %q: %q", card.name, app.Texts())
 		}
-		if at < 0 {
-			t.Fatalf("backend menu order = %q, want %q after index %d", texts, want, previous)
+		if i > 0 && (info.Bounds.Y < previous.Y || info.Bounds.Y == previous.Y && info.Bounds.X <= previous.X) {
+			t.Fatalf("%q is not laid out after the card before it: %+v", card.name, info.Bounds)
 		}
-		previous = at
+		if info.Description != "Status: "+card.status {
+			t.Fatalf("%q describes %q, want %q", card.name, info.Description, "Status: "+card.status)
+		}
+		if !app.HasText(card.status) {
+			t.Fatalf("%q does not report %q: %q", card.name, card.status, app.Texts())
+		}
+		previous = info.Bounds
 	}
 }
 
@@ -550,6 +574,8 @@ func TestCheckAgainOnlyResolvesExecutables(t *testing.T) {
 	p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) {
 		return &documentView{}, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, true
 	}
+	p.refreshLightReadiness()
+	checks = 0
 	app := setupPageTester(p)
 	clickButton(t, app, "Check again")
 	runUI(t, work)
@@ -557,8 +583,8 @@ func TestCheckAgainOnlyResolvesExecutables(t *testing.T) {
 	if checks != 4 {
 		t.Fatalf("checks = %d, want all four backends", checks)
 	}
-	if _, ok := app.AccessByRole(ui.RoleStatus, "Not installed"); !ok {
-		t.Fatalf("Check again did not update the status: %q", app.Texts())
+	if card, ok := app.AccessByRole(ui.RoleRadio, "Codex backend"); !ok || card.Description != "Status: Not installed" {
+		t.Fatalf("Check again did not update the cards: %+v, present=%t", card, ok)
 	}
 }
 

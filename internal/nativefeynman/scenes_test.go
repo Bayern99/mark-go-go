@@ -184,6 +184,8 @@ func TestShellScenes(t *testing.T) {
 		scenes = feynmanSettingsScenes()
 	case "genui-settings":
 		scenes = genuiSettingsScenes()
+	case "plugin-pages":
+		scenes = pluginPageScenes()
 	case "fix-settings-pages":
 		scenes = fixSettingsPagesScenes()
 	case "fix-material":
@@ -303,6 +305,8 @@ func TestShellScenes(t *testing.T) {
 					t.Fatal(err)
 				}
 				slots.GenUI = draw
+			case strings.HasPrefix(sc.name, "genui_empty_"):
+				slots.GenUI = nativegenui.SceneUnsetReader
 			case strings.HasPrefix(sc.name, "genui_controls_"):
 				reading, err := nativegenui.SceneReading(sceneStatements)
 				if err != nil {
@@ -487,6 +491,16 @@ func sceneGenUISettingsPage(name string) nativeui.SettingsPage {
 	settings.GenUI.Backends[genui.BackendAntigravity] = antigravity
 	state := nativegenui.SceneSettingsState{Settings: settings}
 	switch {
+	case strings.Contains(name, "unset"):
+		state.Settings = workspace.DefaultSettings()
+		state.Settings.GenUI.Backend = ""
+		state.Unset = true
+	case strings.Contains(name, "missing"):
+		codex := genui.BackendCodex
+		settings.GenUI.Backend = codex
+		state.Settings = settings
+		state.Status = genui.ProbeResult{Status: genui.AgentMissing, Detail: "codex-acp was not found."}
+		state.SearchedDirs = []string{"/opt/homebrew/bin", "/usr/local/bin"}
 	case strings.Contains(name, "custom"):
 		custom := genui.BackendCustom
 		settings.GenUI.Backend = custom

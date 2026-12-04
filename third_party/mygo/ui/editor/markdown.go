@@ -191,10 +191,23 @@ func (ed *editor) markdownNewline() bool {
 	})
 }
 
+func unwrapTokenHighlighter(h Highlighter) (*tokenHighlighter, bool) {
+	for h != nil {
+		if th, ok := h.(*tokenHighlighter); ok {
+			return th, true
+		}
+		u, ok := h.(interface{ Unwrap() Highlighter })
+		if !ok {
+			return nil, false
+		}
+		h = u.Unwrap()
+	}
+	return nil, false
+}
+
 // markdownFenced reports whether line lies inside a fenced code block.
 func (ed *editor) markdownFenced(line int) bool {
-	h, ok := ed.highlighter().(*tokenHighlighter)
-	if ok {
+	if h, ok := unwrapTokenHighlighter(ed.highlighter()); ok {
 		if state, final := h.stateOf(line); final {
 			return state&mdFence != 0
 		}

@@ -29,6 +29,7 @@ func newTableCell(text string) *Document {
 	d := New(text)
 	d.inlineOnly = true
 	language := *editor.LanguageNamed("Markdown")
+	language.Name = "Markdown inline"
 	language.Highlighter = newInlineMarkdownHighlighter
 	d.state.Buffer.SetLanguage(&language)
 	return d

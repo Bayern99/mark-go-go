@@ -445,7 +445,7 @@ func sceneWitnesses(sc shellScene) []string {
 	case strings.HasPrefix(sc.name, "checkpoints_same_"):
 		return []string{"No differences from the current text", "Restore shown version"}
 	case strings.HasPrefix(sc.name, "checkpoints_reused_"):
-		return []string{"Before review · Local snapshot · 2026-01-14 10:15"}
+		return []string{"Before review · Local snapshot · Same as current · 2026-01-14 10:15"}
 	case strings.HasPrefix(sc.name, "checkpoints_"):
 		return []string{"Create checkpoint"}
 	case strings.HasPrefix(sc.name, "diff_"):

@@ -61,6 +61,16 @@ func TestCompareReportsInsertedAndDeletedLines(t *testing.T) {
 	assertLines(t, deleted.Hunks[0].Lines, want)
 }
 
+func TestCompareCountsInsertedAndDeletedLines(t *testing.T) {
+	stat := Compare("One\nTwo\nThree\n", "One\nFour\nThree\nFive\n").Stat()
+	if stat.Added != 2 || stat.Removed != 1 {
+		t.Fatalf("stat = %+v, want 2 added and 1 removed", stat)
+	}
+	if identical := Compare("Same\n", "Same\n").Stat(); identical.Added != 0 || identical.Removed != 0 {
+		t.Fatalf("identical stat = %+v, want zeros", identical)
+	}
+}
+
 func assertLines(t *testing.T, got, want []DiffLine) {
 	t.Helper()
 	if len(got) != len(want) {

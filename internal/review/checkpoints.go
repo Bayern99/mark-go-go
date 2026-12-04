@@ -33,20 +33,32 @@ var (
 )
 
 type Checkpoint struct {
-	ID        string `json:"id"`
-	CreatedAt int64  `json:"createdAt"`
-	Label     string `json:"label,omitempty"`
-	Source    string `json:"source,omitempty"`
-	Backend   string `json:"backend,omitempty"`
+	ID          string `json:"id"`
+	CreatedAt   int64  `json:"createdAt"`
+	Label       string `json:"label,omitempty"`
+	Source      string `json:"source,omitempty"`
+	Backend     string `json:"backend,omitempty"`
+	ContentHash string `json:"contentHash,omitempty"`
+}
+
+type CheckpointDiff struct {
+	Identical bool
+	Added     int
+	Removed   int
+}
+
+func ContentHash(text string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(text)))
 }
 
 type checkpointPayload struct {
-	Format    string `json:"markgogoCheckpoint"`
-	ID        string `json:"id"`
-	CreatedAt int64  `json:"createdAt"`
-	Label     string `json:"label,omitempty"`
-	Source    string `json:"source,omitempty"`
-	Content   string `json:"content"`
+	Format      string `json:"markgogoCheckpoint"`
+	ID          string `json:"id"`
+	CreatedAt   int64  `json:"createdAt"`
+	Label       string `json:"label,omitempty"`
+	Source      string `json:"source,omitempty"`
+	ContentHash string `json:"contentHash,omitempty"`
+	Content     string `json:"content"`
 }
 
 type CheckpointCreation struct {
@@ -124,11 +136,12 @@ func parseCheckpointBlob(id, raw string) (Checkpoint, string) {
 		if err := json.Unmarshal([]byte(raw), &payload); err == nil && payload.Format == checkpointPayloadFormat &&
 			payload.ID == id && payload.CreatedAt == createdAtFromID(id) {
 			return Checkpoint{
-				ID:        id,
-				CreatedAt: payload.CreatedAt,
-				Label:     strings.TrimSpace(payload.Label),
-				Source:    normalizeCheckpointSource(payload.Source),
-				Backend:   "git",
+				ID:          id,
+				CreatedAt:   payload.CreatedAt,
+				Label:       strings.TrimSpace(payload.Label),
+				Source:      normalizeCheckpointSource(payload.Source),
+				Backend:     "git",
+				ContentHash: payload.ContentHash,
 			}, payload.Content
 		}
 	}
@@ -306,11 +319,12 @@ func (d checkpointFile) createLocal(text, label, source string) (Checkpoint, err
 		return Checkpoint{}, fmt.Errorf("could not write the checkpoint: %w", err)
 	}
 	entry := Checkpoint{
-		ID:        id,
-		CreatedAt: createdAt,
-		Label:     strings.TrimSpace(label),
-		Source:    normalizeCheckpointSource(source),
-		Backend:   "local",
+		ID:          id,
+		CreatedAt:   createdAt,
+		Label:       strings.TrimSpace(label),
+		Source:      normalizeCheckpointSource(source),
+		Backend:     "local",
+		ContentHash: ContentHash(text),
 	}
 	next := make([]Checkpoint, 0, min(len(entries)+1, maxLocalCheckpoints))
 	next = append(next, entry)
@@ -358,12 +372,13 @@ func (d checkpointFile) create(ctx context.Context, text, label, source string) 
 	}
 	id, createdAt := nextCheckpointID()
 	payload := checkpointPayload{
-		Format:    checkpointPayloadFormat,
-		ID:        id,
-		CreatedAt: createdAt,
-		Label:     strings.TrimSpace(label),
-		Source:    normalizeCheckpointSource(source),
-		Content:   text,
+		Format:      checkpointPayloadFormat,
+		ID:          id,
+		CreatedAt:   createdAt,
+		Label:       strings.TrimSpace(label),
+		Source:      normalizeCheckpointSource(source),
+		ContentHash: ContentHash(text),
+		Content:     text,
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
@@ -377,7 +392,7 @@ func (d checkpointFile) create(ctx context.Context, text, label, source string) 
 	if err != nil {
 		return Checkpoint{}, false, fmt.Errorf("could not record the checkpoint: %w", err)
 	}
-	return Checkpoint{ID: id, CreatedAt: createdAt, Label: payload.Label, Source: payload.Source, Backend: "git"}, true, nil
+	return Checkpoint{ID: id, CreatedAt: createdAt, Label: payload.Label, Source: payload.Source, Backend: "git", ContentHash: payload.ContentHash}, true, nil
 }
 
 func (d checkpointFile) list(ctx context.Context) ([]Checkpoint, error) {
@@ -448,6 +463,29 @@ func (d checkpointFile) read(ctx context.Context, id string) (string, error) {
 		}
 	}
 	return "", errors.New("This checkpoint is no longer available.")
+}
+
+func (d checkpointFile) diffStats(ctx context.Context, against string) (map[string]CheckpointDiff, error) {
+	list, err := d.list(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hash := ContentHash(against)
+	diffs := make(map[string]CheckpointDiff, len(list))
+	for _, cp := range list {
+		if cp.ContentHash == hash {
+			diffs[cp.ID] = CheckpointDiff{Identical: true}
+			continue
+		}
+		text, err := d.read(ctx, cp.ID)
+		if err != nil {
+			continue
+		}
+		comparison := Compare(against, text)
+		stat := comparison.Stat()
+		diffs[cp.ID] = CheckpointDiff{Identical: comparison.Identical, Added: stat.Added, Removed: stat.Removed}
+	}
+	return diffs, nil
 }
 
 func (d checkpointFile) createAndList(ctx context.Context, text, label, source string) (CheckpointCreation, error) {
@@ -527,4 +565,12 @@ func (h *CheckpointHost) Read(ctx context.Context, documentID, path, checkpointI
 		return "", err
 	}
 	return file.read(ctx, checkpointID)
+}
+
+func (h *CheckpointHost) DiffStats(ctx context.Context, documentID, path, against string) (map[string]CheckpointDiff, error) {
+	_, file, err := h.document(ctx, documentID, path)
+	if err != nil {
+		return nil, err
+	}
+	return file.diffStats(ctx, against)
 }

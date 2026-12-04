@@ -535,6 +535,42 @@ func TestTheEmptyStateFocusesTheFloatingComposer(t *testing.T) {
 	}
 }
 
+func TestTheEmptyStateOffersARequestOnlyWithAUsableBackend(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		backend string
+		status  genui.AgentStatus
+		want    bool
+	}{
+		{name: "no backend"},
+		{name: "missing CLI", backend: genui.BackendCodex, status: genui.AgentMissing},
+		{name: "needs sign-in", backend: genui.BackendPi, status: genui.AgentLoginRequired},
+		{name: "unverified", backend: genui.BackendAntigravity, status: genui.AgentUnknown, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, v, d := polishPanel()
+			p.settings.GenUI.Backend = tc.backend
+			if tc.backend != "" {
+				p.status(tc.backend).probe = genui.ProbeResult{Status: tc.status}
+			}
+			app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+			app.Frame()
+			if !app.HasText("No view yet") {
+				t.Fatalf("the empty state is missing: %v", app.Texts())
+			}
+			if _, ok := app.Access("Write a request"); ok != tc.want {
+				t.Fatalf("Write a request present = %t, want %t: %v", ok, tc.want, app.Texts())
+			}
+			if tc.want {
+				return
+			}
+			if _, ok := app.Access("Set up GenUI…"); !ok {
+				t.Fatalf("the empty state lost its setup action: %v", app.Texts())
+			}
+		})
+	}
+}
+
 func TestNotePopoverDoesNotMoveCardsAndRestoresFocus(t *testing.T) {
 	p, v, d := polishPanel()
 	polishStatements(t, p, v,

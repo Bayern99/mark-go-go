@@ -558,12 +558,14 @@ func (p *panel) drawView(c *ui.Context, v *documentView, d workspace.DocumentInf
 				Title:       "No view yet",
 				Description: "Generate a reading view from this document. The Markdown stays the source.",
 			}
-			spec.Action = func(c *ui.Context) ui.Element {
-				b := portrait.SecondaryButton(c, "Write a request", "Write a request").Margin(6, 0, 0, 0)
-				if b.Clicked() {
-					v.focusRequest = true
+			if active, _ := p.settings.GenUI.Active(); !p.backendBlocked(active) {
+				spec.Action = func(c *ui.Context) ui.Element {
+					b := portrait.SecondaryButton(c, "Write a request", "Write a request").Margin(6, 0, 0, 0)
+					if b.Clicked() {
+						v.focusRequest = true
+					}
+					return b
 				}
-				return b
 			}
 			portrait.Empty(c, spec).MaxWidth(portrait.Shell.SidebarWidth + portrait.Shell.Documents/4)
 		})

@@ -12,6 +12,7 @@ import (
 func TestScalesAreClosed(t *testing.T) {
 	assertClosedScale(t, "Sizes", reflect.ValueOf(portrait.Sizes), []float32{22, 28, 32})
 	assertClosedScale(t, "Radii", reflect.ValueOf(portrait.Radii), []float32{4, 6, 8, 12, 16, 999, 10, 8})
+	assertClosedScale(t, "IconSizes", reflect.ValueOf(portrait.IconSizes), []float32{12, 14, 16, 20})
 
 	typography := reflect.ValueOf(portrait.Type)
 	for i := 0; i < typography.NumField(); i++ {

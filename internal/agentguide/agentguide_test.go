@@ -112,3 +112,15 @@ func TestAgentGuidesIdentifyWhichOperationsTakeEffectImmediately(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentGuidesExcludeClaudeCode(t *testing.T) {
+	texts := []string{GeneralPrompt("/tmp/ipc.sock"), Skill(), MCPConfig}
+	for _, harness := range Harnesses {
+		texts = append(texts, harness.ID, harness.Name, harness.Summary, harness.PromptSummary, harness.Connect, harness.Prompt, Prompt(harness.ID, "/tmp/ipc.sock"))
+	}
+	for _, text := range texts {
+		if strings.Contains(strings.ToLower(text), "claude") {
+			t.Errorf("agentguide mentions Claude: %q", text)
+		}
+	}
+}

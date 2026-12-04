@@ -9,7 +9,6 @@ on:
       - '!AGENTS.md'
       - '!ARCHITECTURE.md'
       - '!CHANGELOG.md'
-      - '!DESIGN.md'
       - '!GLOSSARY.md'
       - '!docs/**/*.md'
       - 'docs/genui/view-format.md'

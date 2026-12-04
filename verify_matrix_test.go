@@ -53,3 +53,39 @@ func readCI(t *testing.T) string {
 	}
 	return string(b)
 }
+
+func TestVerifyAndCISkipWindows(t *testing.T) {
+	ci := readCI(t)
+	verifyBytes, err := os.ReadFile("scripts/verify.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify := string(verifyBytes)
+	for _, forbidden := range []string{"windows-latest", "GOOS=windows"} {
+		if strings.Contains(ci, forbidden) {
+			t.Errorf(".github/workflows/ci.yml contains %q; Windows is not tested", forbidden)
+		}
+		if strings.Contains(verify, forbidden) {
+			t.Errorf("scripts/verify.sh contains %q; Windows is not tested", forbidden)
+		}
+	}
+	staleREADME := []struct {
+		file  string
+		terms []string
+	}{
+		{"README.md", []string{"Windows 只做交叉编译", "Windows 交叉编译", "Windows amd64 交叉编译"}},
+		{"README.en.md", []string{"cross-compiles for Windows", "Windows cross-build", "Windows amd64 cross-build"}},
+	}
+	for _, check := range staleREADME {
+		body, err := os.ReadFile(check.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(body)
+		for _, term := range check.terms {
+			if strings.Contains(text, term) {
+				t.Errorf("%s still claims %q after Windows testing was removed", check.file, term)
+			}
+		}
+	}
+}

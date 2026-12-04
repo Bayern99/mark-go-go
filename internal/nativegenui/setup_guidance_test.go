@@ -1,6 +1,7 @@
 package nativegenui
 
 import (
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -26,7 +28,7 @@ func setupPageTester(p *panel) *ui.Tester {
 	return app
 }
 
-func TestGenUICompactSetupReplacesOnlyGenerationAndReopensTheGuide(t *testing.T) {
+func TestAnEmptyGenUIDocumentKeepsTheSourceAndOneSetupLink(t *testing.T) {
 	settings := workspace.DefaultSettings()
 	settings.GenUI.Backend = ""
 	p := &panel{settings: settings}
@@ -36,20 +38,31 @@ func TestGenUICompactSetupReplacesOnlyGenerationAndReopensTheGuide(t *testing.T)
 	}
 	opened := ""
 	p.openSettings = func(id string, _ bool) { opened = id }
-	p.startGeneration = func(*documentView, []string) { t.Fatal("compact setup generated a view") }
+	p.startGeneration = func(*documentView, []string) { t.Fatal("setup generated a view") }
 	app := ui.NewTester(func(c *ui.Context) {
 		p.drawReader(c, v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, "# Document", false)
 	}, 700, 600)
 	app.Frame()
-	if !app.HasText("Step 1 · Choose a backend") || app.HasText("No view yet") {
-		t.Fatalf("empty view did not use compact setup: %q", app.Texts())
+	if !app.HasText("No view yet") {
+		t.Fatalf("empty view does not say the Markdown is still the source: %q", app.Texts())
 	}
-	if _, ok := app.AccessByRole(ui.RoleTextField, "Generation request"); ok {
-		t.Fatal("compact setup left the generation composer editable")
+	for _, text := range app.Texts() {
+		if strings.HasPrefix(text, "Step ") {
+			t.Fatalf("the document empty state numbers the setup steps: %q", app.Texts())
+		}
+	}
+	if _, ok := app.AccessByRole(ui.RoleGroup, "GenUI setup"); ok {
+		t.Fatal("the document still carries the setup guide")
+	}
+	if _, ok := app.AccessByRole(ui.RoleTextField, "Generation request"); !ok {
+		t.Fatal("the generation composer is missing")
+	}
+	if _, ok := app.AccessByRole(ui.RoleButton, "Generate"); ok {
+		t.Fatal("an unset backend still offers Generate")
 	}
 	clickButton(t, app, "Set up GenUI…")
 	if opened != "genui" {
-		t.Fatalf("compact setup opened %q", opened)
+		t.Fatalf("the setup link opened %q", opened)
 	}
 
 	settingsPage := setupPageTester(p)
@@ -57,9 +70,6 @@ func TestGenUICompactSetupReplacesOnlyGenerationAndReopensTheGuide(t *testing.T)
 	settingsPage.Frame()
 	if _, ok := settingsPage.AccessByRole(ui.RoleGroup, "GenUI setup"); ok {
 		t.Fatal("dismissed setup guide is still visible")
-	}
-	if _, ok := settingsPage.AccessByRole(ui.RoleStatus, "Not set up"); !ok {
-		t.Fatal("dismissing setup removed the Backend Not set up status")
 	}
 	app.Frame()
 	clickButton(t, app, "Set up GenUI…")
@@ -76,10 +86,10 @@ func TestGenUICompactSetupReplacesOnlyGenerationAndReopensTheGuide(t *testing.T)
 	v.snapshot.Exists = true
 	app.Frame()
 	if !app.HasText("Existing reading view") {
-		t.Fatalf("existing reading view was replaced by setup: %q", app.Texts())
+		t.Fatalf("existing reading view was replaced: %q", app.Texts())
 	}
 	if !app.HasText("Set up GenUI…") {
-		t.Fatalf("generation area did not keep compact setup beside the existing view: %q", app.Texts())
+		t.Fatalf("the generation area lost its setup action beside the existing view: %q", app.Texts())
 	}
 }
 
@@ -216,7 +226,7 @@ func TestGenUISetupCheckResultLeavesWithItsBackend(t *testing.T) {
 		t.Fatalf("Check again has no result: %q", app.Texts())
 	}
 
-	clickButton(t, app, "Choose Pi backend")
+	chooseBackend(t, app, "Pi")
 	app.Frame()
 	if app.HasText("Installation found") {
 		t.Fatalf("the Codex check result stayed on the Pi card: %q", app.Texts())
@@ -225,7 +235,7 @@ func TestGenUISetupCheckResultLeavesWithItsBackend(t *testing.T) {
 		t.Fatalf("the switch did not show the Pi card: %q", app.Texts())
 	}
 
-	clickButton(t, app, "Choose Codex backend")
+	chooseBackend(t, app, "Codex")
 	app.Frame()
 	if app.HasText("Installation found") {
 		t.Fatalf("the check result from the previous visit came back with Codex: %q", app.Texts())
@@ -257,13 +267,13 @@ func TestGenUISetupLoadResultLeavesWithItsBackend(t *testing.T) {
 		t.Fatalf("Load models has no result: %q", app.Texts())
 	}
 
-	clickButton(t, app, "Choose Pi backend")
+	chooseBackend(t, app, "Pi")
 	app.Frame()
 	if app.HasText("Models loaded") {
 		t.Fatalf("the Codex model list result stayed on the Pi card: %q", app.Texts())
 	}
 
-	clickButton(t, app, "Choose Codex backend")
+	chooseBackend(t, app, "Codex")
 	app.Frame()
 	if app.HasText("Models loaded") {
 		t.Fatalf("the model list result from the previous visit came back with Codex: %q", app.Texts())
@@ -309,6 +319,13 @@ func TestGenUISetupSelfCheckCoversBothCodexCommands(t *testing.T) {
 	p.setupStarted = true
 	p.status(genui.BackendCodex).probe.Status = genui.AgentUnknown
 	app := setupPageTester(p)
+	if app.HasText("codex-acp --version && /opt/agents/bin/codex --version") {
+		t.Fatalf("the self-check fills the card instead of its diagnosis: %q", app.Texts())
+	}
+	if err := app.Click("Searched folders and the self-check"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
 	if !app.HasText("codex-acp --version && /opt/agents/bin/codex --version") {
 		t.Fatalf("Codex self-check = %q", app.Texts())
 	}
@@ -320,6 +337,7 @@ func TestGenUISetupCheckThatCannotStartReportsWhy(t *testing.T) {
 	p, _ := settingsPanel(t, settings)
 	p.now = func() time.Time { return time.Date(2026, time.December, 3, 16, 45, 7, 0, time.UTC) }
 	p.status(genui.BackendCodex).probe.Status = genui.AgentUnknown
+	p.setupStarted = true
 	p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) {
 		return &documentView{}, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, true
 	}
@@ -392,8 +410,8 @@ func TestGenUISetupGuideWalksReadinessWithoutImplicitProcesses(t *testing.T) {
 	if len(*saved) != 0 {
 		t.Fatalf("automatic preselection was saved as an explicit choice: %+v", *saved)
 	}
-	if !app.HasText("✓ Choose a backend") || !app.HasText("✓ Install Codex") {
-		t.Fatalf("completed install steps are not checked: %q", app.Texts())
+	if !app.HasText("Install Codex") || !app.HasText("Open Codex guide") {
+		t.Fatalf("the guide did not reach the install step: %q", app.Texts())
 	}
 
 	phase = "login"
@@ -414,7 +432,7 @@ func TestGenUISetupGuideWalksReadinessWithoutImplicitProcesses(t *testing.T) {
 	if probes != 2 || refreshes != 2 || generations != 0 {
 		t.Fatalf("second Load models calls = probes %d, refreshes %d, generations %d", probes, refreshes, generations)
 	}
-	if !app.HasText("✓ Load models") || !app.HasText("Generate reading view") {
+	if !app.HasText("Load models") || !app.HasText("Generate reading view") || !app.HasText("Models loaded") {
 		t.Fatalf("model and generation steps did not advance: %q", app.Texts())
 	}
 	clickButton(t, app, "Generate reading view")
@@ -448,18 +466,25 @@ func TestReadyBackendKeepsGenerationForADocumentWithoutAView(t *testing.T) {
 	}
 }
 
-func TestLoadModelsStepIsNotDoneWithAnEmptyModelList(t *testing.T) {
+func TestAnEmptyModelListLeavesTheLoadStepOpen(t *testing.T) {
 	settings := workspace.DefaultSettings()
 	settings.GenUI.Backend = genui.BackendPi
 	p, _ := settingsPanel(t, settings)
-	state := p.status(genui.BackendPi)
-	state.probe.Status = genui.AgentLoginRequired
-	state.catalog.Models = []genui.ModelOption{}
-	if got := p.setupProgress(); got != "Step 4 · Sign in to Pi" {
-		t.Fatalf("progress with an empty Pi model list = %q, want the sign-in step", got)
+	p.status(genui.BackendPi).probe.Status = genui.AgentUnknown
+	p.status(genui.BackendPi).catalog.Models = []genui.ModelOption{}
+	p.setupStarted = true
+	app := setupPageTester(p)
+	step, ok := app.AccessByRole(ui.RoleGroup, "Load models")
+	if !ok {
+		t.Fatalf("the guide has no Load models step: %q", app.Texts())
 	}
-	state.probe.Status = genui.AgentUnknown
-	if got := p.setupProgress(); got != "Step 3 · Load models" {
-		t.Fatalf("progress with an empty model list = %q, want the Load models step", got)
+	pending := false
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleStatus && info.Name == "Next" && uitest.Inside(info.Bounds, step.Bounds) {
+			pending = true
+		}
+	}
+	if !pending {
+		t.Fatalf("an empty model list marked Load models done: %q", app.Texts())
 	}
 }

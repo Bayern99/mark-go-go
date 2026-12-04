@@ -1,6 +1,7 @@
 package nativegenui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -50,17 +51,18 @@ func TestGenUIPluginListReadsTheDetailAndPanelSnapshot(t *testing.T) {
 			}
 			view := &documentView{loaded: true}
 			panelApp := ui.NewTester(func(c *ui.Context) {
-				p.drawView(c, view, workspace.DocumentInfo{}, "", false)
+				p.drawReader(c, view, workspace.DocumentInfo{}, "", false)
 			}, 800, 600)
 			panelApp.Frame()
-			switch fixture.probe.Status {
-			case genui.AgentMissing:
-				if !panelApp.HasText("Step 2 · Install Codex") {
-					t.Fatalf("panel does not use the not-installed snapshot: %v", panelApp.Texts())
+			for _, text := range panelApp.Texts() {
+				if strings.HasPrefix(text, "Step ") {
+					t.Fatalf("the document empty state numbers the setup steps: %v", panelApp.Texts())
 				}
-			case genui.AgentLoginRequired:
-				if !panelApp.HasText("Step 4 · Sign in to Codex") {
-					t.Fatalf("panel does not use the needs-login snapshot: %v", panelApp.Texts())
+			}
+			switch fixture.probe.Status {
+			case genui.AgentMissing, genui.AgentLoginRequired:
+				if !panelApp.HasText("No view yet") || !panelApp.HasText("Set up GenUI…") {
+					t.Fatalf("panel does not point an unusable backend at setup: %v", panelApp.Texts())
 				}
 			default:
 				if !panelApp.HasText("No view yet") || panelApp.HasText("Set up GenUI…") {

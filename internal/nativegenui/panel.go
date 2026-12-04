@@ -223,20 +223,11 @@ func (p *panel) draw(c *ui.Context) {
 func (p *panel) drawReader(c *ui.Context, v *documentView, d workspace.DocumentInfo, raw string, busy bool) {
 	ui.Column(c).Fill().MinHeight(0).Bind(&v.pane).Children(func() {
 		p.drawView(c, v, d, raw, busy)
-		if v.reader().surface != nil || !p.setupRequired() {
-			p.drawCommandDock(c, v, d, busy)
-		}
+		p.drawCommandDock(c, v, d, busy)
 	})
 }
 
 func (p *panel) drawCommandDock(c *ui.Context, v *documentView, d workspace.DocumentInfo, busy bool) {
-	if p.setupRequired() {
-		ui.Row(c).Absolute().Left(portrait.Shell.PageInset).Right(portrait.Shell.PageInset).Bottom(portrait.Shell.PageInset).
-			Justify(ui.Center).MinWidth(0).Children(func() {
-			p.drawSetupCard(c, true).MaxWidth(portrait.GenUI.CommandWidth)
-		})
-		return
-	}
 	ui.Row(c).Absolute().Left(portrait.Shell.PageInset).Right(portrait.Shell.PageInset).Bottom(portrait.Shell.PageInset).
 		Justify(ui.Center).MinWidth(0).Children(func() {
 		pill := ui.Row(c).FillWidth().MaxWidth(portrait.GenUI.CommandWidth).MinWidth(0).Gap(portrait.Form.Gap).
@@ -559,10 +550,6 @@ func (p *panel) drawView(c *ui.Context, v *documentView, d workspace.DocumentInf
 				p.drawFailureRecovery(c, v, d, busy)
 				p.drawFailureDetails(c, v, nil, false)
 			})
-		})
-	case v.reader().surface == nil && p.setupRequired():
-		ui.Column(c).FillWidth().Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			p.drawSetupCard(c, true).MaxWidth(portrait.GenUI.CommandWidth)
 		})
 	case v.reader().surface == nil:
 		ui.Column(c).FillWidth().Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() {

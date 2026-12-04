@@ -10,6 +10,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/review"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo"
@@ -59,7 +60,7 @@ func (p *panel) chat(c *ui.Context) {
 		p.chatScroll.Y = math.MaxFloat32
 	}
 	ui.Scroll(c.Key("feynman-chat-scroll")).Grow(1).FillWidth().MinHeight(0).Label("Feynman conversation").TrackScroll(&p.chatScroll).Children(func() {
-		if len(s.messages) == 0 && s.status == statusReady {
+		if len(s.messages) == 0 && s.status == statusReady && p.readiness.State == readiness.Ready {
 			text(c, portrait.Type.UI, "Ask Feynman to research this workspace.").TextColor(portrait.Colors.Ink3).Padding(12, 8)
 		}
 		for i, item := range s.messages {

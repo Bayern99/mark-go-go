@@ -6,6 +6,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,7 +32,7 @@ func fixtureReadyPanel() *panel {
 	state.stats.Cost = 0.0125
 	state.stats.ContextUsage = &feynman.ResearchContextUsage{Tokens: 1500, ContextWindow: 200000, Percent: 0.0075}
 	state.messages = []message{{kind: "assistant", messageID: "fixture-reply", text: "Created first"}}
-	return &panel{window: &nativeui.Window{}, state: state, collapsed: make(map[string]*bool)}
+	return &panel{window: &nativeui.Window{}, state: state, readiness: readiness.Readiness{State: readiness.Ready}, collapsed: make(map[string]*bool)}
 }
 
 func drawFixturePane(c *ui.Context, p *panel, width, height float32) {

@@ -37,18 +37,18 @@ func TestFilesRefreshShowsPendingAndEmptyResult(t *testing.T) {
 	if app.HasText("old.md") {
 		t.Fatal("empty refresh retained the previous file list")
 	}
-	if !app.HasText("No research files · 12:04:05") || !app.HasText("No research files yet") {
+	if !app.HasText("No research files") || !app.HasText("No research files yet") {
 		t.Fatal("empty files refresh did not show both its result and empty state")
 	}
 }
 
-func TestDiagnosticsActionsShowPendingAndTimestampedResults(t *testing.T) {
+func TestDiagnosticsActionsShowPendingAndResults(t *testing.T) {
 	tests := []struct {
 		name, label, pending, result string
 		install                      func(*panel, chan struct{}, chan error, chan struct{})
 	}{
 		{
-			name: "refresh", label: "Refresh Feynman CLI settings", pending: "Refreshing…", result: "Settings refreshed · 12:05:09",
+			name: "refresh", label: "Refresh Feynman CLI settings", pending: "Refreshing…", result: "Settings refreshed",
 			install: func(p *panel, started chan struct{}, release chan error, finished chan struct{}) {
 				p.settingsRefreshFn = func(done func(error)) {
 					close(started)
@@ -60,7 +60,7 @@ func TestDiagnosticsActionsShowPendingAndTimestampedResults(t *testing.T) {
 			},
 		},
 		{
-			name: "doctor", label: "Run feynman doctor", pending: "Running Doctor…", result: "Healthy · 12:05:09",
+			name: "doctor", label: "Run feynman doctor", pending: "Running Doctor…", result: "Healthy",
 			install: func(p *panel, started chan struct{}, release chan error, finished chan struct{}) {
 				p.doctorFn = func() (feynman.CLIDoctorResult, error) {
 					close(started)
@@ -69,7 +69,7 @@ func TestDiagnosticsActionsShowPendingAndTimestampedResults(t *testing.T) {
 			},
 		},
 		{
-			name: "preview", label: "Run feynman setup preview", pending: "Verifying Preview…", result: "Preview verified · 12:05:09",
+			name: "preview", label: "Run feynman setup preview", pending: "Verifying Preview…", result: "Preview verified",
 			install: func(p *panel, started chan struct{}, release chan error, finished chan struct{}) {
 				p.previewFn = func() (feynman.CLICommandResult, error) {
 					close(started)
@@ -150,12 +150,12 @@ func TestAlphaXivListShowsPendingAndEmptyResult(t *testing.T) {
 	if app.HasText("old-paper · old note") {
 		t.Fatal("empty alphaXiv list retained the previous annotations")
 	}
-	if !app.HasText("No annotations · 12:06:12") || !app.HasText("No annotations yet.") {
+	if !app.HasText("No annotations") || !app.HasText("No annotations yet.") {
 		t.Fatal("empty alphaXiv list did not show both its result and empty state")
 	}
 }
 
-func TestReconnectShowsPendingAndTimestampedFailure(t *testing.T) {
+func TestReconnectShowsPendingAndFailure(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.status = statusOffline
 	p.connected = p.state.root
@@ -183,8 +183,8 @@ func TestReconnectShowsPendingAndTimestampedFailure(t *testing.T) {
 	if !app.HasText("Feynman isn't connected · Still not installed") {
 		t.Fatalf("reconnect failure is missing from the composer reason line: %v", app.Texts())
 	}
-	if !app.HasText("Still not installed · 12:03:41") {
-		t.Fatal("reconnect failure has no timestamped result line")
+	if !app.HasText("Still not installed") || app.HasText("Still not installed · 12:03:41") {
+		t.Fatalf("a first reconnect failure = %q, want it without a time", app.Texts())
 	}
 	now = now.Add(2 * time.Second)
 	if err := app.Click("Reconnect to Feynman"); err != nil {
@@ -204,8 +204,8 @@ func TestReconnectShowsPendingAndTimestampedFailure(t *testing.T) {
 	p.state.status = statusReady
 	complete(nil)
 	app.Frame()
-	if !app.HasText("Connected · 12:03:45") {
-		t.Fatal("successful reconnect result disappeared with the reconnect button")
+	if !app.HasText("Connected") || app.HasText("Connected · 12:03:45") {
+		t.Fatalf("successful reconnect result = %q, want the new state without a time", app.Texts())
 	}
 }
 
@@ -227,7 +227,7 @@ func TestDiagnosticsRefreshThatCannotStartEndsWithAReason(t *testing.T) {
 	if !ok || button.Busy || button.Disabled {
 		t.Fatalf("refresh that could not start = %+v, present=%t; want it idle again", button, ok)
 	}
-	if !app.HasText("Feynman is not available in this window · 12:06:00") {
-		t.Fatalf("refresh that could not start left no result line: %v", app.Texts())
+	if !app.HasText("Feynman is not available in this window") || app.HasText("Feynman is not available in this window · 12:06:00") {
+		t.Fatalf("a new refresh result = %v, want it without a time", app.Texts())
 	}
 }

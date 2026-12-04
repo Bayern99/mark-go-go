@@ -44,8 +44,8 @@ func TestCheckpointCompareOfTheShownVersionShowsNoDifferences(t *testing.T) {
 	if empty.Description != "Before edits · 2026-01-14 09:30" {
 		t.Fatalf("empty state description = %q, want the checkpoint's label and time", empty.Description)
 	}
-	if !f.app.HasText("No differences · 12:03:41") {
-		t.Fatalf("identical comparison has no timestamped result: %q", f.app.Texts())
+	if !f.app.HasText("No differences") || f.app.HasText("No differences · 12:03:41") {
+		t.Fatalf("a new comparison result = %q, want it without a time", f.app.Texts())
 	}
 	restore, ok := f.app.AccessByRole(ui.RoleButton, "Restore shown version")
 	if !ok || !restore.Disabled {
@@ -66,7 +66,7 @@ func TestCheckpointCompareOfAnotherVersionShowsItsDiff(t *testing.T) {
 	f.app.Frame()
 	f.release()
 	f.app.Frame()
-	for _, want := range []string{"current text", "older text", "Differences found · 12:03:41"} {
+	for _, want := range []string{"current text", "older text", "Differences found"} {
 		if !f.app.HasText(want) {
 			t.Fatalf("differing comparison does not show %q: %q", want, f.app.Texts())
 		}
@@ -92,8 +92,8 @@ func TestCheckpointCompareThatCannotReadEndsWithTheReason(t *testing.T) {
 	if !ok || compare.Busy || compare.Disabled {
 		t.Fatalf("Compare after a read failure = %+v, present=%t; want it idle", compare, ok)
 	}
-	if !f.app.HasText("checkpoint c1 is missing · 12:03:41") {
-		t.Fatalf("read failure left no result line: %q", f.app.Texts())
+	if !f.app.HasText("checkpoint c1 is missing") || f.app.HasText("checkpoint c1 is missing · 12:03:41") {
+		t.Fatalf("a new read failure = %q, want it without a time", f.app.Texts())
 	}
 	if _, ok := f.app.AccessByRole(ui.RoleGroup, "No differences from the current text"); ok {
 		t.Fatal("a failed read claimed there were no differences")
@@ -257,7 +257,7 @@ func TestSavingUnchangedTextReusesAndSelectsTheNewestCheckpoint(t *testing.T) {
 	}
 	f.release()
 	f.app.Frame()
-	if !f.app.HasText("Already saved as “Before edits” · 2026-01-14 09:30 · 12:03:41") {
+	if !f.app.HasText("Already saved as “Before edits”") {
 		t.Fatalf("a repeated save left no reused result: %q", f.app.Texts())
 	}
 	newest, ok := f.app.AccessByRole(ui.RoleButton, "Before edits · Git ref · 2026-01-14 09:30")
@@ -273,6 +273,30 @@ func TestSavingUnchangedTextReusesAndSelectsTheNewestCheckpoint(t *testing.T) {
 	}
 	if rows := checkpointRows(f.app); rows != 2 {
 		t.Fatalf("the list shows %d snapshot rows; want the two it started with", rows)
+	}
+}
+
+func TestRepeatedReusedSaveShowsTheCompletionTime(t *testing.T) {
+	f := newCheckpointSaveFixture(t, review.CheckpointCreation{
+		Checkpoint:  fixtureCheckpointBeforeEdits,
+		Checkpoints: []review.Checkpoint{fixtureCheckpointBeforeEdits, fixtureCheckpointFirstDraft},
+	})
+	save := func() {
+		if err := f.app.Click("Create checkpoint"); err != nil {
+			t.Fatal(err)
+		}
+		f.app.Frame()
+		f.release()
+		f.app.Frame()
+	}
+	save()
+	if _, ok := f.app.AccessByRole(ui.RoleStatus, "Already saved as “Before edits”"); !ok {
+		t.Fatalf("the reused save = %q, want the conclusion without a time", f.app.Texts())
+	}
+	f.now = f.now.Add(2 * time.Second)
+	save()
+	if _, ok := f.app.AccessByRole(ui.RoleStatus, "Already saved as “Before edits” · 12:03:43"); !ok {
+		t.Fatalf("the repeated reused save = %q, want one completion time", f.app.Texts())
 	}
 }
 
@@ -304,8 +328,8 @@ func TestSavingChangedTextRecordsANewCheckpoint(t *testing.T) {
 	f.app.Frame()
 	f.release()
 	f.app.Frame()
-	if !f.app.HasText("Saved as “Fresh note” · 12:03:41") {
-		t.Fatalf("a new save left no result: %q", f.app.Texts())
+	if !f.app.HasText("Saved as “Fresh note”") || f.app.HasText("Saved as “Fresh note” · 12:03:41") {
+		t.Fatalf("a new save = %q, want its result without a time", f.app.Texts())
 	}
 	row, ok := f.app.AccessByRole(ui.RoleButton, "Fresh note · Git ref · 2026-01-14 11:00")
 	if !ok || !row.Checked {
@@ -321,6 +345,7 @@ func TestSavingChangedTextRecordsANewCheckpoint(t *testing.T) {
 
 type checkpointSaveFixture struct {
 	app                *ui.Tester
+	now                time.Time
 	started, releaseCh chan struct{}
 	finished           chan struct{}
 }
@@ -329,6 +354,7 @@ func (f *checkpointSaveFixture) release() {
 	<-f.started
 	close(f.releaseCh)
 	<-f.finished
+	f.started, f.releaseCh, f.finished = make(chan struct{}), make(chan struct{}), make(chan struct{})
 }
 
 func newCheckpointSaveFixture(t *testing.T, creation review.CheckpointCreation) *checkpointSaveFixture {
@@ -338,7 +364,10 @@ func newCheckpointSaveFixture(t *testing.T, creation review.CheckpointCreation) 
 	win := nativeui.SceneWindow(workspace.WorkspaceSnapshot{
 		Root: root, ActiveID: "a", Documents: []workspace.DocumentInfo{{WorkspaceRoot: root, ID: "a", Path: path}},
 	}, workspace.NavSnapshot{}, nil, "current text\n", portrait.DefaultSpace, false)
-	f := &checkpointSaveFixture{started: make(chan struct{}), releaseCh: make(chan struct{}), finished: make(chan struct{})}
+	f := &checkpointSaveFixture{
+		now:     time.Date(2026, time.March, 8, 12, 3, 41, 0, time.UTC),
+		started: make(chan struct{}), releaseCh: make(chan struct{}), finished: make(chan struct{}),
+	}
 	state := &checkpointState{id: "a", path: path, loaded: true, items: []review.Checkpoint{fixtureCheckpointBeforeEdits, fixtureCheckpointFirstDraft}, selected: fixtureCheckpointFirstDraft.ID}
 	p := &panel{
 		win: win,
@@ -350,7 +379,7 @@ func newCheckpointSaveFixture(t *testing.T, creation review.CheckpointCreation) 
 		}},
 		checkpointDocs: map[string]*checkpointState{"a": state},
 		update:         func(change func()) { change(); close(f.finished) },
-		now:            func() time.Time { return time.Date(2026, time.March, 8, 12, 3, 41, 0, time.UTC) },
+		now:            func() time.Time { return f.now },
 	}
 	f.app = ui.NewTester(func(c *ui.Context) { p.drawCheckpoints(c) }, 520, 720)
 	f.app.Frame()

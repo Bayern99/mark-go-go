@@ -326,8 +326,8 @@ func TestFeynmanSettingsActionsThatCannotRunExplainWhy(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Frame()
-	if !app.HasText("The Feynman CLI executable feynman was not found. · 12:07:00") {
-		t.Fatalf("Check again that still finds nothing did not report it as a failure: %v", app.Texts())
+	if !app.HasText("The Feynman CLI executable feynman was not found.") || app.HasText("The Feynman CLI executable feynman was not found. · 12:07:00") {
+		t.Fatalf("Check again that finds nothing new = %v, want the reason without a time", app.Texts())
 	}
 }
 

@@ -107,6 +107,7 @@ func ptrIfOK[T any](value T, err error) *T {
 }
 
 func (p *panel) drawSettingsHead(c *ui.Context, _ nativeui.SettingsQuery) {
+	p.applyPending()
 	if feynmanDependencyReadiness(p.readiness.State).setup {
 		p.setupCard(c, false)
 	}
@@ -167,6 +168,7 @@ func (p *panel) firstMatchingFeynmanSettingsTab(q nativeui.SettingsQuery) string
 }
 
 func (p *panel) drawSettingsPage(c *ui.Context, tab string, q nativeui.SettingsQuery) {
+	p.applyPending()
 	p.syncConnection()
 	s := p.state
 	var drawWebSearch, drawAlpha, drawMCP, drawPackages, drawDiagnostics, drawModels bool

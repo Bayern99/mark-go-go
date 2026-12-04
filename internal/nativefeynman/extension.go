@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
@@ -118,6 +119,7 @@ type panel struct {
 	connectFn            func(func(error))
 	filesDone            func([]review.ResearchArtifact, error)
 	spawnFn              func(func())
+	pending              pendingUpdates
 	readinessFn          func() readiness.Readiness
 	sessionReadinessFn   func() readiness.Readiness
 	readiness            readiness.Readiness
@@ -301,7 +303,32 @@ func (p *panel) onMain(run func()) {
 		win.Update(run)
 		return
 	}
-	run()
+	p.pending.add(run)
+}
+
+func (p *panel) applyPending() {
+	for _, run := range p.pending.take() {
+		run()
+	}
+}
+
+type pendingUpdates struct {
+	mu   sync.Mutex
+	runs []func()
+}
+
+func (q *pendingUpdates) add(run func()) {
+	q.mu.Lock()
+	q.runs = append(q.runs, run)
+	q.mu.Unlock()
+}
+
+func (q *pendingUpdates) take() []func() {
+	q.mu.Lock()
+	runs := q.runs
+	q.runs = nil
+	q.mu.Unlock()
+	return runs
 }
 
 func (p *panel) applyUpdate(root string, change func(), session bool) {
@@ -445,6 +472,7 @@ func (p *panel) close() {
 }
 
 func (p *panel) draw(c *ui.Context) {
+	p.applyPending()
 	p.syncConnection()
 	s := p.state
 	ui.Column(c.Key("feynman-pane")).Fill().MinWidth(0).Children(func() {

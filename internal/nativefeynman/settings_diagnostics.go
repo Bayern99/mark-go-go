@@ -81,10 +81,6 @@ func (p *panel) refreshDiagnostics() {
 		return
 	}
 	done := func(err error) { p.finishAsync(asyncDiagnosticsRefresh, "Settings refreshed", err) }
-	if p.settingsRefreshFn != nil {
-		p.settingsRefreshFn(done)
-		return
-	}
 	p.settingsRoot = ""
 	p.loadSettings(p.state.root, done)
 }

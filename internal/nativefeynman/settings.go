@@ -31,7 +31,7 @@ func (p *panel) loadSettings(root string, done ...func(error)) {
 	p.settingsRoot = root
 	p.state.cliBusy = true
 	p.state.cliError = ""
-	go func() {
+	p.spawn(func() {
 		status, statusErr := p.host.CLIStatus(p.window.Context(), root)
 		doctor, doctorErr := p.host.CLIDoctor(p.window.Context(), root)
 		models, modelsErr := p.host.CLIModelList(p.window.Context(), root)
@@ -58,7 +58,7 @@ func (p *panel) loadSettings(root string, done ...func(error)) {
 			}
 			finishDone(done, resultErr)
 		})
-	}()
+	})
 }
 
 func (p *panel) runSettingsFeedback(id string, run func() (string, func(), error)) {
@@ -85,7 +85,7 @@ func (p *panel) runSettingsUpdate(run func() (func(), error), done ...func(error
 	if win := p.window.Native(); win != nil {
 		win.Invalidate()
 	}
-	go func() {
+	p.spawn(func() {
 		apply, err := run()
 		p.update(root, func() {
 			p.state.cliBusy = false
@@ -96,7 +96,7 @@ func (p *panel) runSettingsUpdate(run func() (func(), error), done ...func(error
 			}
 			finishDone(done, err)
 		})
-	}()
+	})
 }
 
 func ptrIfOK[T any](value T, err error) *T {

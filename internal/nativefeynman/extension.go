@@ -116,16 +116,14 @@ type panel struct {
 	submitPrompt         func(root, prompt, documentID, base string, sources []string) (string, error)
 	now                  func() time.Time
 	connectFn            func(func(error))
-	refreshFn            func(func([]review.ResearchArtifact, error))
 	filesDone            func([]review.ResearchArtifact, error)
-	settingsRefreshFn    func(func(error))
+	spawnFn              func(func())
 	readinessFn          func() readiness.Readiness
 	sessionReadinessFn   func() readiness.Readiness
 	readiness            readiness.Readiness
 	doctorFn             func() (feynman.CLIDoctorResult, error)
 	previewFn            func() (feynman.CLICommandResult, error)
 	alphaAnnotateFn      func(string, string, string) (feynman.CLIAlphaAnnotateResult, error)
-	updateFn             func(string, func())
 }
 
 func (p *panel) collapsibleState(key string) *bool {
@@ -198,13 +196,13 @@ func (p *panel) connectRoot(force bool, done ...func(error)) {
 	p.state.error = ""
 	p.window.Native().Invalidate()
 	ctx := p.window.Context()
-	go func() {
+	p.spawn(func() {
 		if previous != "" {
 			_ = p.host.Disconnect(ctx, previous)
 		}
 		err := p.host.Connect(ctx, root)
 		if err != nil {
-			p.update(root, func() {
+			p.updateSession(root, func() {
 				p.state.status = statusOffline
 				p.state.error = err.Error()
 				finishDone(done, err)
@@ -217,7 +215,7 @@ func (p *panel) connectRoot(force bool, done ...func(error)) {
 		stats, statsErr := p.host.SessionStats(ctx, root)
 		files, filesErr := p.host.Artifacts(ctx, root)
 		commands, commandsErr := p.host.Commands(ctx, root)
-		p.update(root, func() {
+		p.updateSession(root, func() {
 			if p.state.status == statusConnecting {
 				p.state.status = statusReady
 			}
@@ -242,7 +240,7 @@ func (p *panel) connectRoot(force bool, done ...func(error)) {
 			}
 			finishDone(done, nil)
 		})
-	}()
+	})
 }
 
 func (p *panel) stateRoot(root string) string {
@@ -257,7 +255,7 @@ func (p *panel) disconnect(clearRoot bool) {
 			p.state.status = statusOffline
 		}
 		if p.host != nil && p.window != nil {
-			go func() { _ = p.host.Disconnect(p.window.Context(), previous) }()
+			p.spawn(func() { _ = p.host.Disconnect(p.window.Context(), previous) })
 		}
 	}
 	if clearRoot && p.state != nil && p.state.root != "" {
@@ -291,21 +289,41 @@ func (p *panel) switchRoot(root string) {
 }
 
 func (p *panel) update(root string, change func()) {
-	if p.updateFn != nil {
-		p.updateFn(root, change)
+	p.onMain(func() { p.applyUpdate(root, change, false) })
+}
+
+func (p *panel) updateSession(root string, change func()) {
+	p.onMain(func() { p.applyUpdate(root, change, true) })
+}
+
+func (p *panel) onMain(run func()) {
+	if win := p.window.Native(); win != nil {
+		win.Update(run)
 		return
 	}
+	run()
+}
+
+func (p *panel) applyUpdate(root string, change func(), session bool) {
 	win := p.window.Native()
-	if win == nil {
+	if win != nil && win.IsDestroyed() {
 		return
 	}
-	win.Update(func() {
-		if win.IsDestroyed() || p.closed || p.connected != root || p.state.root != root {
-			return
-		}
-		change()
+	if p.closed || p.state == nil || p.state.root != root || (session && p.connected != root) {
+		return
+	}
+	change()
+	if win != nil {
 		win.Invalidate()
-	})
+	}
+}
+
+func (p *panel) spawn(run func()) {
+	if p.spawnFn != nil {
+		p.spawnFn(run)
+		return
+	}
+	go run()
 }
 
 func (p *panel) researchUpdated(update feynman.ResearchUpdate) {
@@ -353,11 +371,11 @@ func (p *panel) focusRequested(event feynman.ResearchFocusEvent) {
 		return
 	}
 	if p.state.status == statusReady || p.state.status == statusWorking {
-		go func() {
+		p.spawn(func() {
 			if _, err := p.host.RefreshModels(p.window.Context(), root); err == nil {
-				p.update(root, func() { p.refreshReadiness() })
+				p.updateSession(root, func() { p.refreshReadiness() })
 			}
-		}()
+		})
 	}
 }
 
@@ -371,10 +389,6 @@ func (p *panel) refreshFilesFeedback() {
 		}
 		p.finishAsync(asyncFilesRefresh, researchFilesResult(len(files)), err)
 	}
-	if p.refreshFn != nil {
-		p.refreshFn(done)
-		return
-	}
 	p.refreshFiles(p.state.root, done)
 }
 
@@ -387,7 +401,7 @@ func (p *panel) refreshFiles(root string, done ...func([]review.ResearchArtifact
 	request := p.state.filesRequest
 	p.state.filesLoading = true
 	p.state.filesError = ""
-	go func() {
+	p.spawn(func() {
 		files, err := p.host.Artifacts(p.window.Context(), root)
 		p.update(root, func() {
 			if p.state.filesRequest != request {
@@ -404,7 +418,7 @@ func (p *panel) refreshFiles(root string, done ...func([]review.ResearchArtifact
 				complete(files, err)
 			}
 		})
-	}()
+	})
 }
 
 func dedupeArtifacts(files []review.ResearchArtifact) []review.ResearchArtifact {
@@ -426,7 +440,7 @@ func (p *panel) close() {
 	if root := p.connected; root != "" && p.host != nil {
 		p.connected = ""
 		ctx := p.window.Context()
-		go func() { _ = p.host.Disconnect(ctx, root) }()
+		p.spawn(func() { _ = p.host.Disconnect(ctx, root) })
 	}
 }
 

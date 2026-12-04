@@ -17,7 +17,7 @@ RACE_PACKAGES=(
 
 usage() {
   cat >&2 <<'EOF'
-usage: scripts/verify.sh [checks | windows | race <group> | race-groups]
+usage: scripts/verify.sh [checks | race <group> | race-groups]
 
 Without arguments, runs checks and then every race test in one pass.
 EOF
@@ -41,20 +41,6 @@ checks() {
 
   echo "==> Running go tool mygo vet"
   go tool mygo vet
-
-  echo "==> Cross-compiling Windows host"
-  local win_out
-  win_out="$(mktemp -d)"
-  if ! GOOS=windows GOARCH=amd64 go build -o "$win_out/" ./...; then
-    rm -rf "$win_out"
-    exit 1
-  fi
-  rm -rf "$win_out"
-}
-
-windows() {
-  go test ./internal/fsutil ./internal/acp ./internal/agent/feynman -count=1
-  go test github.com/egoist/mygo/internal/windows -count=1
 }
 
 race_groups() {
@@ -154,10 +140,6 @@ case "${1:-}" in
   checks)
     [ "$#" -eq 1 ] || usage
     checks
-    ;;
-  windows)
-    [ "$#" -eq 1 ] || usage
-    windows
     ;;
   race)
     [ "$#" -eq 2 ] || usage

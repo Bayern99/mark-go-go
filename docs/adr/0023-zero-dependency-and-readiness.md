@@ -65,3 +65,5 @@ Status: accepted
 - **`internal/nativeui/panels.go`**：`Panels.PluginReadiness` 通过 `Slots` 向 Plugins 列表提供只读状态函数；返回 `(Readiness, setUp)`，`setUp=false` 专用于插件级 `Not set up`，不扩张外部依赖的七种状态。外壳只负责状态文案与色调，不重新判断依赖；Git Checkpoints 不注册状态函数。
 - **`internal/nativefeynman/readiness.go`**：Plugins 列表的 getter 只返回面板当前 `readiness`，不调用 `refreshReadiness`；详情页、研究面板与列表因此读取同一快照。
 - **`internal/nativegenui/settings_actions.go`**：Plugins 列表的 getter 只读取当前后端的 `backendStatus.probe` 并复用 `ProbeResult.Readiness` 映射；无后端或 Custom ACP 空命令返回 `setUp=false`，读取列表不执行轻探测或进程级探测。
+- **`internal/nativegenui/setup_guidance.go`**：`Check again` 与 `Load models` 的操作状态按后端分开保存，结果写回发起它的后端，切换后端时调用 `AsyncOperation.Reset` 清空全部结果（DESIGN.md 信息呈现原则第 4 条），因此切换后才完成的异步结果不会落到新后端的卡片上。Codex 的自检同 `acp.CheckReadiness` 一样要求两条命令，列出 `codex-acp --version` 与 `genui.CodexCommand() --version`。
+- **`internal/portrait/async.go`**：`AsyncOperation.Reset` 清空进行中标记、结果、失败标记与完成时间，让操作状态可以随所属对象一起作废。

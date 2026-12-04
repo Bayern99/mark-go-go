@@ -88,6 +88,8 @@ func (p *panel) selectBackend(id string) {
 	}
 	p.settingsMessage = ""
 	p.settings = next
+	p.setupChecks.reset()
+	p.setupLoads.reset()
 	p.refreshLightReadiness()
 }
 

@@ -113,6 +113,38 @@ func TestAsyncButtonShowsImmediateFeedbackAndRefreshesRepeatedResults(t *testing
 	}
 }
 
+func TestAsyncOperationResetDiscardsTheCompletedResult(t *testing.T) {
+	var operation portrait.AsyncOperation
+	app := ui.NewTester(onChrome(func(c *ui.Context) {
+		portrait.AsyncResult(c, "refresh-result", &operation)
+	}), 480, 80)
+	now := time.Date(2026, time.March, 8, 12, 3, 41, 0, time.UTC)
+	operation.Start()
+	operation.Finish("Installation found", nil, now)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Installation found · 12:03:41"); !ok {
+		t.Fatal("completed result is missing before Reset")
+	}
+
+	operation.Reset()
+	app.Frame()
+	if operation.Running() {
+		t.Fatal("Reset kept the operation running")
+	}
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Installation found · 12:03:41"); ok {
+		t.Fatal("Reset kept the completed result")
+	}
+
+	if !operation.Start() {
+		t.Fatal("a reset operation could not start again")
+	}
+	operation.Finish("", nil, now.Add(time.Minute))
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleStatus, "Completed · 12:04:41"); !ok {
+		t.Fatalf("result after Reset = %q", app.Texts())
+	}
+}
+
 func TestAsyncResultSkipsTheHighlightUnderReduceMotion(t *testing.T) {
 	var operation portrait.AsyncOperation
 	app := ui.NewTesterWith(onChrome(func(c *ui.Context) {

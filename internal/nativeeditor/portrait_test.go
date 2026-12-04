@@ -76,7 +76,7 @@ func referenceGlyph(t *testing.T, family, glyph string, size float32) (image.Rec
 	return inkBox(tt.Image(), ui.Rect{X: r.X - 2, Y: r.Y - 2, W: r.W + 4, H: r.H + 4})
 }
 
-func TestPreviewSetsHanInIBMPlexSansSCBesideLatin(t *testing.T) {
+func TestPreviewSetsHanInTheStackHanFamilyBesideLatin(t *testing.T) {
 	const src = "Portrait 写作 sample.\n"
 	d := nativeeditor.New(src)
 	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 300)
@@ -89,10 +89,10 @@ func TestPreviewSetsHanInIBMPlexSansSCBesideLatin(t *testing.T) {
 	want, wantInk := referenceGlyph(t, "IBM Plex Sans SC", "写", 16)
 	system, _ := referenceGlyph(t, "sans-serif", "写", 16)
 	if want == system {
-		t.Skip("system fallback draws 写 like IBM Plex Sans SC; the test cannot tell them apart")
+		t.Skip("system fallback draws 写 like the stack's IBM Plex Sans SC; the test cannot tell them apart")
 	}
 	if !similar(got, want) || similar(got, system) || gotInk < wantInk*9/10 || gotInk > wantInk*11/10 {
-		t.Fatalf("写 in Preview has ink box %v (%d), want IBM Plex Sans SC %v (%d); system fallback %v", got, gotInk, want, wantInk, system)
+		t.Fatalf("写 in Preview has ink box %v (%d), want the stack's IBM Plex Sans SC %v (%d); system fallback %v", got, gotInk, want, wantInk, system)
 	}
 }
 

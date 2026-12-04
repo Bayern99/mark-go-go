@@ -129,8 +129,8 @@ func CSS(options export.Options) string {
 	}
 	b.WriteString(";")
 	b.WriteString(variables(current))
-	b.WriteString("--font-sans:Inter,'IBM Plex Sans SC',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;")
-	b.WriteString("--font-display:'Inter Display',Inter,'IBM Plex Sans SC',sans-serif;")
+	b.WriteString("--font-sans:Inter,'IBM Plex Sans SC','PingFang SC','Microsoft YaHei UI',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;")
+	b.WriteString("--font-display:'Inter Display',Inter,'IBM Plex Sans SC','PingFang SC','Microsoft YaHei UI',sans-serif;")
 	b.WriteString("--font-mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Consolas,monospace;")
 	b.WriteString("--font-icons:Phosphor;}")
 	b.WriteString(baseCSS)

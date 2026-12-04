@@ -71,3 +71,15 @@ func TestColorSerialization(t *testing.T) {
 		t.Fatalf("unsafe color = %q", got)
 	}
 }
+
+func TestFontStacksFallBackFromPlexSansSCToTheSystemHanFonts(t *testing.T) {
+	css := CSS(export.Options{SpaceName: "Water"})
+	for _, want := range []string{
+		"--font-sans:Inter,'IBM Plex Sans SC','PingFang SC','Microsoft YaHei UI',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;",
+		"--font-display:'Inter Display',Inter,'IBM Plex Sans SC','PingFang SC','Microsoft YaHei UI',sans-serif;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("CSS is missing %q", want)
+		}
+	}
+}

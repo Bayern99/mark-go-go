@@ -234,12 +234,12 @@ type textFit struct {
 	whole          bool
 }
 
-func (s textStyle) font(content string) ui.Font {
-	return ui.Font{Family: typeface(content), Size: s.size, Weight: s.weight, Italic: s.italic, Features: s.features}
+func (s textStyle) font() ui.Font {
+	return ui.Font{Family: portrait.FontSans, Size: s.size, Weight: s.weight, Italic: s.italic, Features: s.features}
 }
 
 func (r *Reading) fitted(content string, style textStyle) textFit {
-	font := style.font(content)
+	font := style.font()
 	key := measuredText{content, font}
 	if known, ok := r.fits[key]; ok {
 		return known
@@ -653,13 +653,13 @@ func (r *Reading) chart(c *ui.Context, p props, path string, at place) {
 func swatch(c *ui.Context, name string, color ui.Color, theme *ui.Theme) {
 	ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		ui.Column(c).Width(8).Height(8).Radius(2).Shrink(0).Background(color)
-		ui.Text(c, name).Font(typeface(name)).FontSize(portrait.Reader.Caption).TextColor(theme.TextMuted)
+		ui.Text(c, name).Font(portrait.FontSans).FontSize(portrait.Reader.Caption).TextColor(theme.TextMuted)
 	})
 }
 
 func tickLabel(c *ui.Context, theme *ui.Theme) func(chart.Side, chart.Tick) {
 	return func(_ chart.Side, t chart.Tick) {
-		ui.Text(c, t.Label).Font(typeface(t.Label)).FontSize(portrait.Reader.Tick).TextColor(theme.TextMuted).FontFeatures("tnum").NoWrap()
+		ui.Text(c, t.Label).Font(portrait.FontSans).FontSize(portrait.Reader.Tick).TextColor(theme.TextMuted).FontFeatures("tnum").NoWrap()
 	}
 }
 
@@ -853,7 +853,7 @@ func (r *Reading) pie(c *ui.Context, labels []string, one series, ring, share bo
 			for i, label := range labels {
 				ui.Row(c.Key(i)).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
 					ui.Column(c).Width(8).Height(8).Radius(2).Shrink(0).Background(colors[i])
-					ui.Text(c, label).Font(typeface(label)).FontSize(portrait.Reader.Label).TextColor(theme.Text).MinWidth(0).Wrap()
+					ui.Text(c, label).Font(portrait.FontSans).FontSize(portrait.Reader.Label).TextColor(theme.Text).MinWidth(0).Wrap()
 					value := grouped(one.values[i])
 					if share && total > 0 {
 						value = grouped(math.Round(max(one.values[i], 0)/total*1000)/10) + "%"

@@ -11,11 +11,15 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/export"
 	"github.com/Bayern99/mark-go-go/internal/export/assets"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/portrait/hanfonts"
 	mermaid "github.com/zkrebbekx/go-mermaid"
 )
 
 func TestMain(m *testing.M) {
 	if err := portrait.RegisterFonts(); err != nil {
+		panic(err)
+	}
+	if err := hanfonts.Register(); err != nil {
 		panic(err)
 	}
 	os.Exit(m.Run())

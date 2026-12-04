@@ -6,11 +6,15 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/portrait/hanfonts"
 	"github.com/egoist/mygo"
 )
 
 func TestMain(m *testing.M) {
 	if err := portrait.RegisterFonts(); err != nil {
+		panic(err)
+	}
+	if err := hanfonts.Register(); err != nil {
 		panic(err)
 	}
 	dir := os.Getenv(feedbackAppData)

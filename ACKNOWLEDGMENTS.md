@@ -7,7 +7,7 @@
 MyGo Native UI 提供窗口与控件基础，应用以纯 Go 代码绘制工作区、编辑器、GenUI 与 Feynman 面板。
 
 - [Portrait 设计系统](internal/portrait/) · [窗口外壳、设置中心、标签与导航](internal/nativeui/) · [Markdown Preview 与源码编辑](internal/nativeeditor/) · [GenUI 阅读视图](internal/nativegenui/) · [Feynman 研究面板](internal/nativefeynman/) · [提案审阅](internal/nativereview/)
-- Inter、Inter Display、IBM Plex Sans SC 与 IBM Plex Mono 字体，以及 Phosphor 图标随原生应用打包。[字体与随附许可证](internal/portrait/fonts/)
+- Inter、Inter Display 与 IBM Plex Mono 字体，以及 Phosphor 图标随原生应用打包。IBM Plex Sans SC 只随 Linux 包分发；macOS 与 Windows 的汉字使用系统字体（苹方 PingFang SC / 微软雅黑 Microsoft YaHei UI）。[字体与随附许可证](internal/portrait/fonts/) · [Linux 中文字体](internal/portrait/hanfonts/) · [决定](docs/adr/0024-system-han-fonts.md)
 
 ## 设计与风格参考
 

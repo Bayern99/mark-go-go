@@ -22,3 +22,6 @@ Git 检查点面向正在编辑的一份原文。宿主按仓库内的路径将�
 - **`internal/review/checkpoints.go`**：创建检查点与去重在同一把进程内锁里完成：先与这份原文最新一份快照逐字节比较（与 `Compare` 判定“相同”的口径一致），相同则返回那一份并标记未写入，不新建引用或本地快照，因此重复内容不占每篇 50 份的配额；比较与写入不能分开，否则两个并发调用都会写入。返回结构与存储格式无关，快照格式与配额不变。
 - **`internal/mcp/toolcalls.go`**：`create_checkpoint` 的 `created` 取创建路径的真实结果，复用时为 `false`、`checkpointsCount` 不变；`markgogo checkpoint` 只是转调，原样输出同一个结果，因此重复保存时命令行也报告复用。
 - **`internal/review/checkpoints.go`**：正文与最新快照逐字节相同时复用那一份，即使这次填了不同的标签也不改名、不另存；界面提示 `Already saved as “<原标签>” · <原时间>`，让用户看到沿用的是哪一份。
+- **`internal/review/checkpoints.go`**：`Checkpoint`（`index.json`）与 `checkpointPayload` 新增可选 `contentHash`（正文的 SHA-256 十六进制），格式仍是 `markgogo-checkpoint-v1`。已写下的旧快照没有哈希时不迁移、不回填，读取与恢复照旧，只是不能靠哈希判定“与当前正文相同”。
+- **`internal/review/checkpoints.go`**：`DiffStats` 把当前正文与每份快照做 `Compare`，汇总成 `+n −m`；快照记录的哈希与当前正文相同就直接判定相同，不读正文。
+- **`internal/nativereview/checkpoints.go`**：列表行右侧先写与当前正文的差异（`+n −m`，相同时 `Same as current`）再写唯一一个时间；`Git ref` 与 `Local snapshot` 只留在无障碍名称里，内容哈希不出现在界面。打开列表时按哈希即时标出相同项，其余行在后台异步统计，正文变化后按新正文重算。

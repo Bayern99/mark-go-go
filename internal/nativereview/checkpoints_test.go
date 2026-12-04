@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -104,6 +105,7 @@ type fixtureCheckpoints struct {
 	items  []review.Checkpoint
 	read   func() (string, error)
 	create func() (review.CheckpointCreation, error)
+	stats  func(against string) (map[string]review.CheckpointDiff, error)
 }
 
 func (f fixtureCheckpoints) List(context.Context, string, string) ([]review.Checkpoint, error) {
@@ -119,6 +121,13 @@ func (f fixtureCheckpoints) Create(context.Context, string, string, string, stri
 
 func (f fixtureCheckpoints) Read(context.Context, string, string, string) (string, error) {
 	return f.read()
+}
+
+func (f fixtureCheckpoints) DiffStats(_ context.Context, _, _, against string) (map[string]review.CheckpointDiff, error) {
+	if f.stats != nil {
+		return f.stats(against)
+	}
+	return nil, nil
 }
 
 type checkpointCompareFixture struct {
@@ -297,6 +306,67 @@ func TestRepeatedReusedSaveShowsTheCompletionTime(t *testing.T) {
 	save()
 	if _, ok := f.app.AccessByRole(ui.RoleStatus, "Already saved as “Before edits” · 12:03:43"); !ok {
 		t.Fatalf("the repeated reused save = %q, want one completion time", f.app.Texts())
+	}
+}
+
+func TestCheckpointRowsShowHowTheyDifferFromTheCurrentText(t *testing.T) {
+	const root = "/workspace"
+	const text = "current text\n"
+	path := root + "/Quiet Software.md"
+	win := nativeui.SceneWindow(workspace.WorkspaceSnapshot{
+		Root: root, ActiveID: "a", Documents: []workspace.DocumentInfo{{WorkspaceRoot: root, ID: "a", Path: path}},
+	}, workspace.NavSnapshot{}, nil, text, portrait.DefaultSpace, false)
+	same := review.Checkpoint{
+		ID: "c1", CreatedAt: time.Date(2026, time.January, 14, 9, 30, 0, 0, time.Local).UnixMilli(), Label: "Before edits", Backend: "git", ContentHash: review.ContentHash(text),
+	}
+	older := review.Checkpoint{
+		ID: "c2", CreatedAt: time.Date(2026, time.January, 14, 8, 5, 0, 0, time.Local).UnixMilli(), Label: "First draft", Backend: "local",
+	}
+	items := []review.Checkpoint{same, older}
+	state := &checkpointState{id: "a", path: path, loaded: true, items: items, selected: same.ID}
+	against := make(chan string, 1)
+	started, releaseCh, applied := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	p := &panel{
+		win: win,
+		ctx: context.Background(),
+		checkpoints: fixtureCheckpoints{items: items, stats: func(text string) (map[string]review.CheckpointDiff, error) {
+			against <- text
+			close(started)
+			<-releaseCh
+			return map[string]review.CheckpointDiff{"c2": {Added: 2, Removed: 1}}, nil
+		}},
+		checkpointDocs: map[string]*checkpointState{"a": state},
+		update:         func(change func()) { change(); once.Do(func() { close(applied) }) },
+	}
+	app := ui.NewTester(func(c *ui.Context) { p.drawCheckpoints(c) }, 520, 720)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleButton, "Before edits · Git ref · Same as current · 2026-01-14 09:30"); !ok {
+		t.Fatalf("the snapshot matching the current text = %q; want it marked as the same", app.Texts())
+	}
+	select {
+	case got := <-against:
+		if got != text {
+			t.Fatalf("diff stats were computed against %q; want the current text", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the panel never computed the diffs of the remaining snapshots")
+	}
+	<-started
+	close(releaseCh)
+	<-applied
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleButton, "First draft · Local snapshot · +2 −1 · 2026-01-14 08:05"); !ok {
+		t.Fatalf("the older snapshot = %q; want its difference and time", app.Texts())
+	}
+	if _, found := app.FindText("+2 −1 · 2026-01-14 08:05"); !found {
+		t.Fatalf("the row does not show its difference next to one time: %q", app.Texts())
+	}
+	if _, found := app.FindText("Git ref"); found {
+		t.Fatal("the row still shows the backend next to the difference")
+	}
+	if app.HasText(review.ContentHash(text)) {
+		t.Fatal("a row shows the content hash")
 	}
 }
 

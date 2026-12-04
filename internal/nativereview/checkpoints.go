@@ -2,7 +2,9 @@ package nativereview
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -14,6 +16,7 @@ type checkpointSource interface {
 	List(ctx context.Context, documentID, path string) ([]review.Checkpoint, error)
 	Create(ctx context.Context, documentID, path, expectedText, label, source string) (review.CheckpointCreation, error)
 	Read(ctx context.Context, documentID, path, checkpointID string) (string, error)
+	DiffStats(ctx context.Context, documentID, path, against string) (map[string]review.CheckpointDiff, error)
 }
 
 type checkpointState struct {
@@ -29,6 +32,10 @@ type checkpointState struct {
 	confirmOpen                          bool
 	confirmKeys                          portrait.KeyTrigger
 	restoreReturn                        ui.Handle
+	diffs                                map[string]review.CheckpointDiff
+	diffsHash                            string
+	diffsTried                           map[string]bool
+	diffsRunning                         atomic.Bool
 }
 
 func checkpointEmpty(c *ui.Context, title, description string) ui.Element {
@@ -44,6 +51,13 @@ func checkpointName(item review.Checkpoint) string {
 
 func checkpointWhen(item review.Checkpoint) string {
 	return time.UnixMilli(item.CreatedAt).Local().Format("2006-01-02 15:04")
+}
+
+func checkpointDiffText(diff review.CheckpointDiff) string {
+	if diff.Identical {
+		return "Same as current"
+	}
+	return fmt.Sprintf("+%d −%d", diff.Added, diff.Removed)
 }
 
 func compareResult(comparison review.Comparison) string {
@@ -69,6 +83,20 @@ func (s *checkpointState) item(id string) review.Checkpoint {
 	return review.Checkpoint{ID: id}
 }
 
+func (s *checkpointState) diff(item review.Checkpoint, hash string) (review.CheckpointDiff, bool) {
+	if hash == "" {
+		return review.CheckpointDiff{}, false
+	}
+	if item.ContentHash != "" && item.ContentHash == hash {
+		return review.CheckpointDiff{Identical: true}, true
+	}
+	if s.diffsHash != hash {
+		return review.CheckpointDiff{}, false
+	}
+	diff, ok := s.diffs[item.ID]
+	return diff, ok
+}
+
 func (p *panel) drawCheckpoints(c *ui.Context) {
 	width, _ := c.Size()
 	active := p.win.Active()
@@ -81,6 +109,11 @@ func (p *panel) drawCheckpoints(c *ui.Context) {
 		s = &checkpointState{id: active.ID, path: active.Path}
 		p.checkpointDocs[active.ID] = s
 		p.loadCheckpoints(s)
+	}
+	current := read(p.win)
+	diffHash := ""
+	if current.document != nil {
+		diffHash = review.ContentHash(current.text)
 	}
 	ui.Column(c).Width(min(portrait.Form.PopoverWide, max(portrait.Form.MenuMin, width-40))).Padding(portrait.Form.AreaPadY).Gap(portrait.Form.Gap).Children(func() {
 		portrait.Type.UI.Apply(ui.Text(c, "Checkpoints")).FontWeight(600).TextColor(portrait.Colors.Ink)
@@ -117,7 +150,8 @@ func (p *panel) drawCheckpoints(c *ui.Context) {
 			checkpointEmpty(c, "No checkpoints for this document.", "Create a checkpoint to save a version for comparison or restoration.")
 		}
 		if len(s.items) > 0 {
-			p.drawCheckpointList(c, s)
+			p.refreshCheckpointDiffs(s, current.text, diffHash)
+			p.drawCheckpointList(c, s, diffHash)
 		}
 		if s.comparing {
 			valid := s.base.current(p.win)
@@ -163,7 +197,7 @@ func (p *panel) drawCheckpoints(c *ui.Context) {
 	})
 }
 
-func (p *panel) drawCheckpointList(c *ui.Context, s *checkpointState) {
+func (p *panel) drawCheckpointList(c *ui.Context, s *checkpointState, hash string) {
 	portrait.RaisedCard(c).FillWidth().Children(func() {
 		ui.Scroll(c).MaxHeight(portrait.Form.ListMax).Label("Saved checkpoints").Children(func() {
 			ui.Column(c).Gap(4).Padding(3).Children(func() {
@@ -173,15 +207,19 @@ func (p *panel) drawCheckpointList(c *ui.Context, s *checkpointState) {
 					if item.Backend == "local" {
 						backend = "Local snapshot"
 					}
+					detail := when
+					if chip, ok := s.diff(item, hash); ok {
+						detail = checkpointDiffText(chip) + " · " + when
+					}
 					name := checkpointName(item)
 					selected := s.selected == item.ID
-					row := ui.ButtonBase(c.Key(item.ID)).Label(name+" · "+backend+" · "+when).FillWidth().Height(portrait.Sizes.Regular).Padding(0, 8).Gap(6).Radius(portrait.Radii.M).AlignItems(ui.Center).Selected(selected).Disabled(s.busy)
+					row := ui.ButtonBase(c.Key(item.ID)).Label(name+" · "+backend+" · "+detail).FillWidth().Height(portrait.Sizes.Regular).Padding(0, 8).Gap(6).Radius(portrait.Radii.M).AlignItems(ui.Center).Selected(selected).Disabled(s.busy)
 					portrait.Tooltip(c, row, item.Source)
 					portrait.RowHover(row, row.Hovered() && !selected)
 					row.Children(func() {
 						portrait.RowCapsule(c, row, selected, "checkpoints:"+s.id)
 						portrait.Type.UI.Apply(ui.Text(c, name)).FontWeight(500).TextColor(portrait.Colors.Ink).ZIndex(1).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
-						portrait.Type.Meta.Apply(ui.Text(c, backend+" · "+when)).FontFeatures("tnum").TextColor(portrait.Colors.Ink3).ZIndex(1).MaxLines(1).Shrink(0)
+						portrait.Type.Meta.Apply(ui.Text(c, detail)).FontFeatures("tnum").TextColor(portrait.Colors.Ink3).ZIndex(1).MaxLines(1).Shrink(0)
 					})
 					if row.Clicked() {
 						s.selected = item.ID
@@ -198,6 +236,47 @@ func (p *panel) drawCheckpointList(c *ui.Context, s *checkpointState) {
 		OnPress:      func() { p.compareCheckpoint(s) },
 	}).AlignSelf(ui.Start)
 	portrait.AsyncResult(c, "checkpoints-compare-result", &s.compareOp)
+}
+
+func (p *panel) refreshCheckpointDiffs(s *checkpointState, text, hash string) {
+	if p.checkpoints == nil || hash == "" {
+		return
+	}
+	if s.diffsHash != hash {
+		s.diffsHash, s.diffs, s.diffsTried = hash, map[string]review.CheckpointDiff{}, map[string]bool{}
+	}
+	if s.diffsRunning.Load() {
+		return
+	}
+	var pending []string
+	for _, item := range s.items {
+		if item.ContentHash == hash || s.diffsTried[item.ID] {
+			continue
+		}
+		pending = append(pending, item.ID)
+	}
+	if len(pending) == 0 {
+		return
+	}
+	for _, id := range pending {
+		s.diffsTried[id] = true
+	}
+	s.diffsRunning.Store(true)
+	go func() {
+		diffs, err := p.checkpoints.DiffStats(p.ctx, s.id, s.path, text)
+		s.diffsRunning.Store(false)
+		if err != nil || len(diffs) == 0 {
+			return
+		}
+		p.onMain(func() {
+			if p.ctx.Err() != nil || p.checkpointDocs[s.id] != s || s.diffsHash != hash {
+				return
+			}
+			for id, diff := range diffs {
+				s.diffs[id] = diff
+			}
+		})
+	}()
 }
 
 func (p *panel) loadCheckpoints(s *checkpointState) {
@@ -234,6 +313,7 @@ func (s *checkpointState) updateList(list []review.Checkpoint, err error) {
 		return
 	}
 	s.loaded, s.items = true, list
+	s.diffs, s.diffsHash, s.diffsTried = nil, "", nil
 	if s.selected == "" && len(list) > 0 {
 		s.selected = list[0].ID
 	}

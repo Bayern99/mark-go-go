@@ -5,7 +5,7 @@
 
 - 术语与决策：[GLOSSARY.md](GLOSSARY.md) · [相关 ADR](docs/adr/)。
 - Issues：用 `gh` 操作 `Bayern99/mark-go-go`。分诊见 [triage-labels.md](docs/agents/triage-labels.md)。
-- 界面改动：涉及布局、排版、组件或交互时读 [DESIGN.md](DESIGN.md)。
+- 界面改动：涉及布局、排版、组件或交互时读 [DESIGN.md](DESIGN.md)。其中「信息呈现原则」只在维护者明确要求时修改，`TestDesignPrinciplesLocked` 锁定全文；功能、菜单层级或组件重构不顺带改动它。
 - 原生窗口、菜单或恢复验证：[原生 Automation](docs/agents/native-automation.md)。
 - 不接入 Claude Code：外部 Harness、提示词、`SKILL.md`、文档与验收都不包含 Claude Code。
 - 验证分工：本机已装齐外部依赖，只做基本验证（格式、vet、改动包的定向测试）；全量测试交给 GitHub CI，首装与缺依赖的实机验证交给 Devin 云电脑。见 [本地验证与干净机器验证](docs/agents/clean-machine-verification.md)。

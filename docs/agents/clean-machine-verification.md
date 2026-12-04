@@ -20,9 +20,17 @@ env GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go e
 
 工单的验收项如果依赖“本机没有某个外部依赖”或“首次启动、没有应用数据”，就属于干净机器验证。实现 Agent 在 PR 合并后（或维护者指定的提交上）按下面的模板写好提示词交给维护者，维护者复制给 Devin。一组相关工单可以合成一次验证，减少云电脑的启动次数。
 
+## Devin 能做到的范围
+
+Devin 云电脑没有 computer use，不要求全量实测。正式构建（`go tool mygo build -skip-notarize`）不带 `mygo-automation`，只能用 macOS 系统 Accessibility 读界面、按按钮。能做的就做，做不到的记 BLOCKED 并写明原因。
+
+- 按名称查找控件时同时限定角色：设置行的分组与行内的文本框常常同名，只按名称会命中外层分组。
+- 需要往文本框输入或读取完整可访问树的验收项，可以另外按 [原生 Automation](native-automation.md) 的手动检查方式，用同一提交的 e2e 测试副本（`GOFLAGS=-tags=e2e` 与 `MYGO_AUTOMATION`）完成，并在报告里注明用的是哪个构建。首装与缺依赖的结论仍以正式构建为准。
+- 截图只截应用窗口，不截整个屏幕。
+
 ## Devin 提示词模板
 
-把尖括号里的内容换成具体值。验收项逐条照抄工单里需要干净机器的那几条，不要改写成更宽的说法。
+把尖括号里的内容换成具体值。验收项逐条照抄工单里需要干净机器的那几条，不要改写成更宽的说法。照抄前对照相关 ADR 与工单：验收步骤不能要求规格不允许出现的界面，例如在已被 Setup 卡片代替的输入框里打字。
 
 ```text
 你在 Devin 云电脑上为 Mark Go Go（GitHub: Bayern99/mark-go-go）做干净机器验证。只验证和报告，不改代码、不推分支、不关 issue、不改标签。不要安装或使用 Claude Code。
@@ -43,7 +51,8 @@ env GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go e
 2. ……>
 
 ## 证据
-- 每条验收项至少一张截图，文件名以验收项编号开头。能用 `go tool mygo-automation snapshot --full` 时同时保存可访问树。
+- 每条验收项至少一张应用窗口截图，文件名以验收项编号开头，同名保存 macOS Accessibility 树（JSONL）。用 e2e 测试副本完成的项改存 `go tool mygo-automation snapshot --full`，并注明构建。
+- 按名称查找控件时同时限定角色。做不到的项记 BLOCKED 并写明卡在哪里，不要绕过界面直接改应用数据。
 - 记录每一步的实际时间，用来核对界面上的时间戳。
 
 ## 报告

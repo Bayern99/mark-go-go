@@ -10,11 +10,12 @@ import (
 )
 
 type SceneState struct {
-	Proposals   review.ReviewUpdateEvent
-	Compared    review.ChangeProposal
-	Comparison  *review.Comparison
-	Checkpoints []review.Checkpoint
-	Reused      *review.Checkpoint
+	Proposals       review.ReviewUpdateEvent
+	Compared        review.ChangeProposal
+	Comparison      *review.Comparison
+	Checkpoints     []review.Checkpoint
+	CheckpointDiffs map[string]review.CheckpointDiff
+	Reused          *review.Checkpoint
 }
 
 type Scene struct{ p *panel }
@@ -37,7 +38,10 @@ func NewScene(win *nativeui.Window, state SceneState) *Scene {
 		p.base = reading{document: source, id: doc.ID, path: doc.Path, text: source.Source(), revision: source.Version()}
 	}
 	if doc := win.Active(); doc.ID != "" {
-		checkpoints := &checkpointState{id: doc.ID, path: doc.Path, loaded: true, items: state.Checkpoints}
+		checkpoints := &checkpointState{id: doc.ID, path: doc.Path, loaded: true, items: state.Checkpoints, diffs: state.CheckpointDiffs}
+		if current := win.Source(); current != nil {
+			checkpoints.diffsHash = review.ContentHash(current.Source())
+		}
 		if len(checkpoints.items) > 0 {
 			checkpoints.selected, checkpoints.shown = checkpoints.items[0].ID, checkpoints.items[0]
 		}

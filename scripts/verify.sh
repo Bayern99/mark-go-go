@@ -54,6 +54,7 @@ checks() {
 
 windows() {
   go test ./internal/fsutil ./internal/acp ./internal/agent/feynman -count=1
+  go test github.com/egoist/mygo/internal/windows -count=1
 }
 
 race_groups() {

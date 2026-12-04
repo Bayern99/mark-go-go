@@ -81,6 +81,6 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      - name: Run the finder, ACP and Feynman tests
+      - name: Run the finder, ACP, Feynman and Windows menu tests
         shell: bash
         run: scripts/verify.sh windows

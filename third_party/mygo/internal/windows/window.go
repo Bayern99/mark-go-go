@@ -134,9 +134,10 @@ type window struct {
 	// autoHideMenu keeps hmenu off the window except while revealed, when
 	// the keyboard is in the menu bar.
 	autoHideMenu, revealed bool
-	inMenu                 bool    // in a menu loop, of the bar or a popup
-	menusHaveKeyboard      bool    // the bar's menu loop took the keyboard from the page (takeKeyboardForMenus)
-	menuKey                menuKey // the letter that opened popupMenuBar
+	inMenu                 bool      // in a menu loop, of the bar or a popup
+	menusHaveKeyboard      bool      // the bar's menu loop took the keyboard from the page (takeKeyboardForMenus)
+	menuKey                menuKey   // the letter that opened popupMenuBar
+	menuInput              menuInput // the input that chose in the menus (menuinput.go)
 
 	programmatic bool
 	loading      bool
@@ -643,11 +644,14 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		return 0, false
 	case wmCommand:
 		if lp == 0 && hiword(wp) <= 1 { // a menu item or accelerator
-			w.b.menuCommandWithInput(loword(wp), w, hiword(wp) == 1)
+			w.b.menuCommandWithInput(loword(wp), w, hiword(wp) == 1 || w.menuInput.byKeyboard())
 			return 0, true
 		}
+	case wmMenuSelect:
+		w.menuInput.menuSelect(wp)
 	case wmEnterMenuLoop:
 		w.inMenu = true
+		w.menuInput.enter()
 		if w.surface != nil {
 			w.surface.liftKeys()
 		}
@@ -656,6 +660,7 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		}
 	case wmExitMenuLoop:
 		w.inMenu = false
+		w.menuInput.leave()
 		w.giveKeyboardBack()
 	case wmMenuChar:
 		if r, ok := w.menuChar(wp, lp); ok {
@@ -666,13 +671,16 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		// and a letter (lp the letter) open the menu of the letter; Alt and
 		// Space open the window menu. WebView2 passes no Alt+letter on: the
 		// letters come from native UI only.
-		if wp&0xFFF0 == scKeyMenu && lp != ' ' && w.hmenu != 0 {
-			if w.barless() {
-				w.popupMenuBar(lp)
-				return 0, true
-			}
-			if lp == 0 && w.autoHideMenu && !w.revealed {
-				return w.revealMenu(wp, lp), true
+		if wp&0xFFF0 == scKeyMenu && w.hmenu != 0 {
+			w.menuInput.keyMenu()
+			if lp != ' ' {
+				if w.barless() {
+					w.popupMenuBar(lp)
+					return 0, true
+				}
+				if lp == 0 && w.autoHideMenu && !w.revealed {
+					return w.revealMenu(wp, lp), true
+				}
 			}
 		}
 	}

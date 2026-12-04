@@ -344,7 +344,7 @@ func (w *window) popupMenuBar(key uintptr) {
 	}
 	procDestroyMenu.Call(popup)
 	if cmd != 0 && !w.closed {
-		w.b.menuCommand(cmd, w)
+		w.b.menuCommandWithInput(cmd, w, w.menuInput.byKeyboard())
 	}
 }
 

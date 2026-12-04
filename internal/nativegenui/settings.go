@@ -66,6 +66,7 @@ func (p *panel) settingsPage() nativeui.SettingsPage {
 }
 
 func (p *panel) drawSettingsPage(c *ui.Context, q nativeui.SettingsQuery) {
+	p.applyPending()
 	id, backend := p.settings.GenUI.Active()
 	info, _ := genui.BackendByID(id)
 	state := p.status(id)

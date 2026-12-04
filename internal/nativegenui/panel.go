@@ -78,6 +78,7 @@ type panel struct {
 
 	edits          map[string]*backendEdit
 	backends       map[string]*backendStatus
+	pending        pendingUpdates
 	setupDismissed bool
 	setupStarted   bool
 	setupProvider  string
@@ -221,6 +222,7 @@ func (p *panel) draw(c *ui.Context) {
 }
 
 func (p *panel) drawReader(c *ui.Context, v *documentView, d workspace.DocumentInfo, raw string, busy bool) {
+	p.applyPending()
 	ui.Column(c).Fill().MinHeight(0).Bind(&v.pane).Children(func() {
 		p.drawView(c, v, d, raw, busy)
 		p.drawCommandDock(c, v, d, busy)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
@@ -353,5 +354,30 @@ func (p *panel) after(fn func()) {
 			return
 		}
 	}
-	fn()
+	p.pending.add(fn)
+}
+
+func (p *panel) applyPending() {
+	for _, run := range p.pending.take() {
+		run()
+	}
+}
+
+type pendingUpdates struct {
+	mu   sync.Mutex
+	runs []func()
+}
+
+func (q *pendingUpdates) add(run func()) {
+	q.mu.Lock()
+	q.runs = append(q.runs, run)
+	q.mu.Unlock()
+}
+
+func (q *pendingUpdates) take() []func() {
+	q.mu.Lock()
+	runs := q.runs
+	q.runs = nil
+	q.mu.Unlock()
+	return runs
 }

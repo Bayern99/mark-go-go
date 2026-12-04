@@ -9,4 +9,4 @@
 - 原生窗口、菜单或恢复验证：[原生 Automation](docs/agents/native-automation.md)。
 - 不接入 Claude Code：外部 Harness、提示词、`SKILL.md`、文档与验收都不包含 Claude Code。
 - 验证分工：本机已装齐外部依赖，只做基本验证（格式、vet、改动包的定向测试）；全量测试交给 GitHub CI，首装与缺依赖的实机验证交给 Devin 云电脑。见 [本地验证与干净机器验证](docs/agents/clean-machine-verification.md)。
-- 本机不启动虚拟机或容器：不运行 Docker、Colima、Lima、QEMU 等，也不为此安装任何软件。需要 Linux 或 Windows 上的验证时，只用 GitHub 的云端 CI。
+- 本机不启动虚拟机或容器：不运行 Docker、Colima、Lima、QEMU 等，也不为此安装任何软件。需要 Linux 或 Windows 上的验证时，自动化测试用 GitHub 的云端 CI；Windows 上要运行应用的实机验证交给 Devin 云电脑的 Windows 环境。

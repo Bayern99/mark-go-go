@@ -44,6 +44,39 @@ func feynmanDependencyReadiness(state readiness.State) composerReadiness {
 	return researchComposerReadiness(state, statusReady, false)
 }
 
+func researchStatusLook(state readiness.State, status connectionStatus) (string, portrait.Tone) {
+	switch status {
+	case statusConnecting, statusWorking:
+		return string(status), portrait.Tones.Warning
+	}
+	switch state {
+	case readiness.Ready:
+		return string(status), statusTone(status)
+	case readiness.NotInstalled:
+		return "not installed", portrait.Tones.Danger
+	case readiness.NeedsLogin:
+		return "needs sign-in", portrait.Tones.Warning
+	case readiness.Outdated:
+		return "outdated", portrait.Tones.Danger
+	case readiness.Broken:
+		return "broken", portrait.Tones.Danger
+	case readiness.Unverified:
+		return "unverified", portrait.Tones.Neutral
+	case readiness.Checking:
+		return "checking", portrait.Tones.Neutral
+	default:
+		return "not checked", portrait.Tones.Neutral
+	}
+}
+
+func (p *panel) statusLook() (string, portrait.Tone) {
+	status := p.state.status
+	if status == "" {
+		status = statusOffline
+	}
+	return researchStatusLook(p.readiness.State, status)
+}
+
 func (p *panel) composerReadiness() composerReadiness {
 	return researchComposerReadiness(p.readiness.State, p.state.status, p.asyncOperation(asyncReconnect).Running())
 }

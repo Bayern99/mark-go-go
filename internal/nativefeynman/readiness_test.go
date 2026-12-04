@@ -2,6 +2,7 @@ package nativefeynman
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/egoist/mygo/ui"
 )
@@ -385,6 +387,128 @@ func TestFeynmanNeedsLoginComposerKeepsTheDraftReadOnly(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleButton, "Open Feynman settings"); !ok {
 		t.Fatalf("needs-login composer card has no link to Feynman settings: %v", app.Texts())
 	}
+}
+
+func TestFeynmanNeedsLoginHeaderAndEmptyChatDoNotSayReady(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.readiness = needsLoginReadiness()
+	p.state.status = statusReady
+	p.state.messages = nil
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			p.header(c)
+			p.chat(c)
+		})
+	}, 1000, 900)
+	app.Frame()
+	status, ok := app.AccessByRole(ui.RoleStatus, "Feynman connection status")
+	if !ok {
+		t.Fatalf("the header has no connection status: %v", app.Texts())
+	}
+	if status.Value == "ready" {
+		t.Fatal("the header still claims ready while Feynman reports no models")
+	}
+	if status.Value != "needs sign-in" {
+		t.Fatalf("header status = %q, want needs sign-in", status.Value)
+	}
+	if !strings.Contains(status.Description, "needs sign-in") || strings.Contains(status.Description, "ready") {
+		t.Fatalf("header status tooltip = %q, want needs sign-in and no ready", status.Description)
+	}
+	if tonePixels(app, status.Bounds, portrait.Tones.Success) != 0 {
+		t.Fatal("the header still draws the success dot while Feynman reports no models")
+	}
+	if tonePixels(app, status.Bounds, portrait.Tones.Warning) == 0 {
+		t.Fatal("the header does not draw the warning dot for a missing sign-in")
+	}
+	if app.HasText("Ask Feynman to research this workspace.") {
+		t.Fatal("the empty conversation still invites a question that cannot be sent")
+	}
+	if !app.HasText("No models available") {
+		t.Fatalf("the compact Setup card no longer explains what is missing: %v", app.Texts())
+	}
+}
+
+func TestFeynmanHeaderStatusFollowsReadiness(t *testing.T) {
+	for _, fixture := range []struct {
+		state readiness.State
+		want  string
+		tone  portrait.Tone
+	}{
+		{readiness.Ready, "ready", portrait.Tones.Success},
+		{readiness.NotInstalled, "not installed", portrait.Tones.Danger},
+		{readiness.NeedsLogin, "needs sign-in", portrait.Tones.Warning},
+		{readiness.Outdated, "outdated", portrait.Tones.Danger},
+		{readiness.Broken, "broken", portrait.Tones.Danger},
+		{readiness.Unverified, "unverified", portrait.Tones.Neutral},
+		{readiness.Checking, "checking", portrait.Tones.Neutral},
+	} {
+		t.Run(string(fixture.state), func(t *testing.T) {
+			p := fixtureReadyPanel()
+			p.readiness = readiness.Readiness{Dependency: "Feynman CLI", State: fixture.state}
+			p.state.status = statusReady
+			p.state.messages = nil
+			app := ui.NewTester(func(c *ui.Context) {
+				ui.Column(c).Fill().Children(func() { p.header(c) })
+			}, 1000, 900)
+			app.Frame()
+			status, ok := app.AccessByRole(ui.RoleStatus, "Feynman connection status")
+			if !ok || status.Value != fixture.want {
+				t.Fatalf("header status = %+v, present=%t; want %q", status, ok, fixture.want)
+			}
+			if fixture.state != readiness.Ready && tonePixels(app, status.Bounds, portrait.Tones.Success) != 0 {
+				t.Fatal("a non-ready readiness still draws the success dot")
+			}
+			if fixture.state != readiness.Ready && strings.Contains(status.Description, "ready") {
+				t.Fatalf("a non-ready readiness still calls itself ready: %q", status.Description)
+			}
+			if tonePixels(app, status.Bounds, fixture.tone) == 0 {
+				t.Fatalf("the header dot does not carry the %q tone", fixture.want)
+			}
+		})
+	}
+}
+
+func TestFeynmanReadyHeaderAndEmptyChatInviteResearch(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.state.messages = nil
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			p.header(c)
+			p.chat(c)
+		})
+	}, 1000, 900)
+	app.Frame()
+	status, ok := app.AccessByRole(ui.RoleStatus, "Feynman connection status")
+	if !ok || status.Value != "ready" {
+		t.Fatalf("ready header status = %+v, present=%t", status, ok)
+	}
+	if tonePixels(app, status.Bounds, portrait.Tones.Success) == 0 {
+		t.Fatal("the ready header does not draw the success dot")
+	}
+	if !app.HasText("Ask Feynman to research this workspace.") {
+		t.Fatalf("the empty ready conversation lost its invitation: %v", app.Texts())
+	}
+	if !strings.Contains(status.Description, "ready") {
+		t.Fatalf("the ready header tooltip = %q, want ready", status.Description)
+	}
+}
+
+func tonePixels(app *ui.Tester, bounds ui.Rect, tone portrait.Tone) int {
+	img := app.Image()
+	matched := 0
+	for y := int(bounds.Y); y < int(bounds.Y+bounds.H); y++ {
+		for x := int(bounds.X); x < int(bounds.X+bounds.W); x++ {
+			pixel := img.RGBAAt(x, y)
+			if channelNear(pixel.R, tone.Solid.R) && channelNear(pixel.G, tone.Solid.G) && channelNear(pixel.B, tone.Solid.B) {
+				matched++
+			}
+		}
+	}
+	return matched
+}
+
+func channelNear(got, want uint8) bool {
+	return math.Abs(float64(got)-float64(want)) <= 2
 }
 
 func TestFeynmanNeedsLoginDiagnosticsOffersNoSecondSetupAction(t *testing.T) {

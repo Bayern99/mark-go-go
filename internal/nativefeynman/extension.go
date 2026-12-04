@@ -474,10 +474,7 @@ func (p *panel) heading(c *ui.Context) {
 	if s.title != "" {
 		name += " · " + s.title
 	}
-	status := string(s.status)
-	if status == "" {
-		status = string(statusOffline)
-	}
+	status, tone := p.statusLook()
 	tip := status
 	if name != "" {
 		tip = name + " · " + status
@@ -488,7 +485,7 @@ func (p *panel) heading(c *ui.Context) {
 		text(c, portrait.Type.Meta, status).TextColor(portrait.Colors.Ink3).Label("Feynman connection status").MaxLines(1)
 	} else {
 		dot := ui.Box(c.Key("feynman-status-dot")).Size(6, 6).Radius(portrait.Radii.Pill).
-			Background(statusTone(s.status).Solid).Role(ui.RoleStatus).Label("Feynman connection status").Value(status).Shrink(0)
+			Background(tone.Solid).Role(ui.RoleStatus).Label("Feynman connection status").Value(status).Shrink(0)
 		portrait.Tooltip(c, dot, tip)
 	}
 	ui.Row(c).Grow(1)

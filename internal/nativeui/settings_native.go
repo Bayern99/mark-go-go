@@ -287,6 +287,11 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 
 func (s *Shell) settingsPluginCard(c *ui.Context, setting pluginSetting, route string, current func() (readiness.Readiness, bool)) {
 	locate := s.settingsPluginRow == setting.id()
+	status, statusTone := "", portrait.Tones.Neutral
+	if current != nil {
+		result, setUp := current()
+		status, statusTone = pluginReadinessLook(result.State, setUp)
+	}
 	card := portrait.RaisedCard(c).FillWidth().Role(ui.RoleGroup).Label(setting.title)
 	var target, toggle ui.Element
 	card.Children(func() {
@@ -295,7 +300,7 @@ func (s *Shell) settingsPluginCard(c *ui.Context, setting pluginSetting, route s
 				target = ui.Row(c)
 			} else {
 				target = ui.ButtonBase(c.Key("configure")).Label("Configure " + setting.title).
-					Description(setting.description).Radius(portrait.Radii.L)
+					Description(pluginCardDescription(setting.description, status)).Radius(portrait.Radii.L)
 			}
 			target.Grow(1).MinWidth(0).Padding(portrait.Settings.RowPadY, portrait.Settings.RowPadX).
 				Gap(portrait.Settings.RowGap).AlignItems(ui.Center).Children(func() {
@@ -303,9 +308,7 @@ func (s *Shell) settingsPluginCard(c *ui.Context, setting pluginSetting, route s
 					portrait.Label(c, setting.title).MaxLines(2).Ellipsis("…")
 					portrait.Caption(c, setting.description).MaxLines(2).Ellipsis("…").Wrap()
 					if current != nil {
-						result, setUp := current()
-						label, tone := pluginReadinessLook(result.State, setUp)
-						portrait.SettingsStatus(c, label, tone)
+						portrait.SettingsStatus(c, status, statusTone)
 					}
 				})
 				if route != "" {
@@ -334,6 +337,16 @@ func (s *Shell) settingsPluginCard(c *ui.Context, setting pluginSetting, route s
 		focus.Focus(ui.FocusOptions{PreventScroll: true})
 		card.ScrollIntoView()
 	}
+}
+
+func pluginCardDescription(description, status string) string {
+	if status == "" {
+		return description
+	}
+	if description == "" {
+		return status
+	}
+	return description + " · " + status
 }
 
 func pluginReadinessLook(state readiness.State, setUp bool) (string, portrait.Tone) {

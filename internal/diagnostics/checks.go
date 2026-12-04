@@ -68,7 +68,15 @@ func PandocDependency(ctx context.Context, configuredPath string) readiness.Read
 	case status.Path == "":
 		result.State = readiness.NotInstalled
 		result.Detail = status.Error
-		result.Action = &readiness.Action{Label: pandoc.InstallCommand}
+		if pandoc.InstallCommand != "" {
+			result.Action = &readiness.Action{
+				Label:   pandoc.InstallCommand,
+				Command: pandoc.InstallCommand,
+				URL:     pandoc.InstallGuideURL,
+			}
+		} else {
+			result.Action = &readiness.Action{Label: "Download Pandoc", URL: pandoc.InstallGuideURL}
+		}
 	case strings.Contains(status.Error, "too old"):
 		result.State = readiness.Outdated
 		result.Detail = status.Error

@@ -351,16 +351,32 @@ func TestPandocGuidanceCopiesCommandAndOpensExportSettings(t *testing.T) {
 	w.dialog = &windowDialog{kind: "pandoc", open: true, title: "Pandoc is required", body: "Pandoc was not found"}
 	app := ui.NewTester(func(c *ui.Context) { w.drawDialog(c) }, 640, 400)
 	app.Frame()
-	for _, text := range []string{"Pandoc is required", "Pandoc was not found", pandoc.InstallCommand, "Copy command", "Open Settings", "Close"} {
+	for _, text := range []string{"Pandoc is required", "Pandoc was not found", "Download page", "Open Settings", "Close"} {
 		if !app.HasText(text) {
 			t.Errorf("Pandoc guidance missing %q: %v", text, app.Texts())
 		}
 	}
-	if err := app.Click("Copy command"); err != nil {
+	if pandoc.InstallCommand != "" {
+		for _, text := range []string{pandoc.InstallCommand, "Copy command"} {
+			if !app.HasText(text) {
+				t.Errorf("Pandoc guidance missing %q: %v", text, app.Texts())
+			}
+		}
+		if err := app.Click("Copy command"); err != nil {
+			t.Fatal(err)
+		}
+		if app.Clipboard() != pandoc.InstallCommand {
+			t.Fatalf("clipboard = %q", app.Clipboard())
+		}
+	} else if app.HasText("Copy command") {
+		t.Fatal("Pandoc guidance offered Copy command without an install command")
+	}
+	if err := app.Click("Download page"); err != nil {
 		t.Fatal(err)
 	}
-	if app.Clipboard() != pandoc.InstallCommand {
-		t.Fatalf("clipboard = %q", app.Clipboard())
+	openedURLs := app.OpenedURLs()
+	if len(openedURLs) != 1 || openedURLs[0] != pandoc.InstallGuideURL {
+		t.Fatalf("opened URLs = %v, want %q", openedURLs, pandoc.InstallGuideURL)
 	}
 	if err := app.Click("Open Settings"); err != nil {
 		t.Fatal(err)

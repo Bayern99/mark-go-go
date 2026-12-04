@@ -533,10 +533,17 @@ func (w *Window) drawDialog(c *ui.Context) {
 		panel := portrait.DialogShell(c, "pandoc required", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: keyboard, Pointer: d.pointer}, func() {
 			portrait.Type.Title.Apply(ui.Text(c, d.title)).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
 			portrait.Type.Small.Apply(ui.Text(c, d.body)).TextColor(portrait.Colors.Ink2).Wrap().Pretty()
-			portrait.Type.Code.Apply(ui.Text(c, pandoc.InstallCommand)).TextColor(portrait.Colors.Ink).Wrap()
+			if pandoc.InstallCommand != "" {
+				portrait.Type.Code.Apply(ui.Text(c, pandoc.InstallCommand)).TextColor(portrait.Colors.Ink).Wrap()
+			}
 			ui.Row(c).Justify(ui.End).AlignItems(ui.Center).Gap(portrait.Form.DialogGap).Wrap().Children(func() {
-				if portrait.SecondaryButton(c, "Copy command", "Copy Pandoc install command").Clicked() {
-					c.WriteClipboard(pandoc.InstallCommand)
+				if pandoc.InstallCommand != "" {
+					if portrait.SecondaryButton(c, "Copy command", "Copy Pandoc install command").Clicked() {
+						c.WriteClipboard(pandoc.InstallCommand)
+					}
+				}
+				if portrait.SecondaryButton(c, "Download page", "Open the Pandoc download page").Clicked() {
+					c.OpenURL(pandoc.InstallGuideURL)
 				}
 				if portrait.SecondaryButton(c, "Open Settings", "Open Export settings").Clicked() {
 					d.open = false

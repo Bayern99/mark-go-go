@@ -14,7 +14,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 )
 
-const InstallCommand = "brew install pandoc"
+const InstallGuideURL = "https://pandoc.org/installing.html"
 
 var versionPattern = regexp.MustCompile(`^pandoc\s+(\d+)\.(\d+)(?:\.(\d+))?`)
 var commandContext = exec.CommandContext
@@ -29,8 +29,19 @@ type Status struct {
 	InstallHint string
 }
 
+func InstallAdvice() string {
+	if InstallCommand != "" {
+		return "Install with " + InstallCommand + ", or download it from " + InstallGuideURL + "."
+	}
+	return "Download it from " + InstallGuideURL + "."
+}
+
 func Probe(ctx context.Context, configuredPath string, extraDirs ...[]string) Status {
-	status := Status{Path: strings.TrimSpace(configuredPath), InstallHint: InstallCommand}
+	installHint := InstallCommand
+	if installHint == "" {
+		installHint = InstallGuideURL
+	}
+	status := Status{Path: strings.TrimSpace(configuredPath), InstallHint: installHint}
 	if status.Path != "" {
 		if !filepath.IsAbs(status.Path) {
 			status.Error = "Configured Pandoc path must be an absolute path."
@@ -46,7 +57,7 @@ func Probe(ctx context.Context, configuredPath string, extraDirs ...[]string) St
 			return status
 		}
 	} else {
-		dirs := []string{"/opt/homebrew/bin", "/usr/local/bin"}
+		dirs := defaultSearchDirs()
 		for _, extra := range extraDirs {
 			dirs = append(dirs, extra...)
 		}

@@ -28,6 +28,27 @@ func TestParseVersion(t *testing.T) {
 	}
 }
 
+func TestInstallAdvice(t *testing.T) {
+	advice := InstallAdvice()
+	if !strings.Contains(advice, InstallGuideURL) {
+		t.Fatalf("InstallAdvice() = %q, want %q", advice, InstallGuideURL)
+	}
+	if InstallCommand != "" {
+		if !strings.Contains(advice, InstallCommand) {
+			t.Fatalf("InstallAdvice() = %q, want %q", advice, InstallCommand)
+		}
+	} else if strings.Contains(advice, "Install with ") {
+		t.Fatalf("InstallAdvice() = %q, want download-only guidance", advice)
+	}
+	wantHint := InstallCommand
+	if wantHint == "" {
+		wantHint = InstallGuideURL
+	}
+	if got := Probe(context.Background(), "relative-pandoc-path").InstallHint; got != wantHint {
+		t.Fatalf("Probe InstallHint = %q, want %q", got, wantHint)
+	}
+}
+
 func TestProbeRejectsOldVersion(t *testing.T) {
 	installFakeCommand(t)
 	status := Probe(context.Background(), os.Args[0])

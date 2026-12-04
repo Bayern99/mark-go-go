@@ -30,7 +30,7 @@ func Render(ctx context.Context, source, formatID string, options export.Options
 		if reason == "" {
 			reason = "Pandoc 2.15.0 or later is required."
 		}
-		return export.Result{}, fmt.Errorf("%s Install with %s.", reason, InstallCommand)
+		return export.Result{}, fmt.Errorf("%s %s", reason, InstallAdvice())
 	}
 	markdown, attachments, warnings, err := PreprocessWithAttachments(source, formatID, options)
 	if err != nil {

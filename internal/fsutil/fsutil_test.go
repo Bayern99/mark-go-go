@@ -184,6 +184,9 @@ func writeTestExecutable(t *testing.T, dir, name string) string {
 }
 
 func TestStableUserBinDirsFindToolsWithoutShellInitialization(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test uses the Unix search directories and bare executable names")
+	}
 	home := t.TempDir()
 	fnmBin := filepath.Join(home, ".local", "share", "fnm", "aliases", "default", "bin")
 	writeTestExecutable(t, fnmBin, "codex-acp")
@@ -231,4 +234,165 @@ func TestStableUserBinDirsFindToolsWithoutShellInitialization(t *testing.T) {
 	if _, ok := ResolveExecutable("agy", barePath, dirs); ok {
 		t.Fatal("a transient fnm_multishells directory served agy")
 	}
+}
+
+func TestWindowsUserBinDirsUseOnlyWindowsLocations(t *testing.T) {
+	home := t.TempDir()
+	appData := filepath.Join(home, "AppData", "Roaming")
+	localAppData := filepath.Join(home, "AppData", "Local")
+	nvmSymlink := filepath.Join(home, "nvm4w", "nodejs")
+	env := map[string]string{
+		"APPDATA":      appData,
+		"LOCALAPPDATA": localAppData,
+		"USERPROFILE":  home,
+		"NVM_SYMLINK":  nvmSymlink,
+	}
+	host := hostLayout{goos: "windows", home: home, env: func(key string) string { return env[key] }}
+	want := []string{
+		filepath.Join(appData, "npm"),
+		filepath.Join(home, ".local", "bin"),
+		filepath.Join(localAppData, "Programs"),
+		filepath.Join(home, ".volta", "bin"),
+		filepath.Join(home, ".bun", "bin"),
+		filepath.Join(home, "scoop", "shims"),
+		filepath.Join(localAppData, "fnm_multishells"),
+		nvmSymlink,
+	}
+	if got := userBinDirsFor(host); !slices.Equal(got, want) {
+		t.Fatalf("userBinDirsFor(windows) = %v, want %v", got, want)
+	}
+	for _, dir := range userBinDirsFor(host) {
+		for _, unix := range []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"} {
+			if dir == unix {
+				t.Fatalf("Windows search directories include the Unix path %q", unix)
+			}
+		}
+	}
+}
+
+func TestWindowsUserBinDirsDropLocationsTheEnvironmentDoesNotName(t *testing.T) {
+	home := t.TempDir()
+	host := hostLayout{goos: "windows", home: home, env: func(string) string { return "" }}
+	want := []string{
+		filepath.Join(home, ".local", "bin"),
+		filepath.Join(home, ".volta", "bin"),
+		filepath.Join(home, ".bun", "bin"),
+		filepath.Join(home, "scoop", "shims"),
+	}
+	if got := userBinDirsFor(host); !slices.Equal(got, want) {
+		t.Fatalf("userBinDirsFor(windows) = %v, want %v", got, want)
+	}
+}
+
+func TestWindowsResolutionFollowsPathextAndSkipsBareFiles(t *testing.T) {
+	bin := t.TempDir()
+	for name, mode := range map[string]os.FileMode{
+		"tool":        0o755,
+		"tool.EXE":    0o644,
+		"bare-only":   0o755,
+		"report.bat":  0o644,
+		"command.CMD": 0o644,
+		"dot.cmd":     0o644,
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("fixture\n"), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	windows := hostLayout{goos: "windows", env: func(string) string { return "" }}
+	darwin := hostLayout{goos: "darwin", env: func(string) string { return "" }}
+
+	for _, tt := range []struct {
+		name    string
+		host    hostLayout
+		env     []string
+		command string
+		want    string
+	}{
+		{name: "Windows appends the default PATHEXT", host: windows, env: []string{"PATH=" + bin}, command: "tool", want: filepath.Join(bin, "tool.EXE")},
+		{name: "Windows skips a bare file without an extension", host: windows, env: []string{"PATH=" + bin}, command: "bare-only"},
+		{name: "Windows reads PATHEXT from the environment", host: windows, env: []string{"PATH=" + bin, "PATHEXT=.CMD"}, command: "command", want: filepath.Join(bin, "command.CMD")},
+		{name: "Windows adds a missing extension dot", host: windows, env: []string{"PATH=" + bin, "PATHEXT=cmd"}, command: "dot", want: filepath.Join(bin, "dot.cmd")},
+		{name: "Windows looks up a name that already has an extension", host: windows, env: []string{"PATH=" + bin}, command: "report.bat", want: filepath.Join(bin, "report.bat")},
+		{name: "Windows finds PATH under any key case", host: windows, env: []string{"Path=" + bin}, command: "tool", want: filepath.Join(bin, "tool.EXE")},
+		{name: "macOS keeps the bare executable", host: darwin, env: []string{"PATH=" + bin}, command: "tool", want: filepath.Join(bin, "tool")},
+		{name: "macOS ignores PATHEXT", host: darwin, env: []string{"PATH=" + bin, "PATHEXT=.CMD"}, command: "dot"},
+		{name: "macOS keeps a bare file without an extension", host: darwin, env: []string{"PATH=" + bin}, command: "bare-only", want: filepath.Join(bin, "bare-only")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && tt.host.goos != "windows" {
+				t.Skip("a Windows file system does not carry the Unix executable bit")
+			}
+			got := resolveExecutableDetailsFor(tt.host, tt.command, tt.env, nil)
+			if got.Path != tt.want {
+				t.Fatalf("resolveExecutableDetailsFor(%q) = %q, want %q", tt.command, got.Path, tt.want)
+			}
+		})
+	}
+}
+
+func TestWindowsResolutionSearchesExtraDirectoriesWithPathext(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "feynman.CMD"), []byte("fixture\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "feynman"), []byte("fixture\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	host := hostLayout{goos: "windows", env: func(string) string { return "" }}
+	got := resolveExecutableDetailsFor(host, "feynman", []string{"PATH=" + t.TempDir()}, []string{bin})
+	if want := filepath.Join(bin, "feynman.CMD"); got.Path != want {
+		t.Fatalf("resolveExecutableDetailsFor with an extra directory = %q, want %q", got.Path, want)
+	}
+}
+
+func TestDefaultUserBinDirsFollowTheHostPlatform(t *testing.T) {
+	dirs := DefaultUserBinDirs()
+	if runtime.GOOS == "windows" {
+		if len(dirs) == 0 {
+			t.Fatal("DefaultUserBinDirs is empty on Windows")
+		}
+		for _, dir := range dirs {
+			if !filepath.IsAbs(dir) {
+				t.Errorf("DefaultUserBinDirs holds the relative path %q", dir)
+			}
+			for _, unix := range []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"} {
+				if dir == unix {
+					t.Errorf("DefaultUserBinDirs holds the Unix path %q", unix)
+				}
+			}
+		}
+		return
+	}
+	for _, want := range []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"} {
+		if !slices.Contains(dirs, want) {
+			t.Errorf("DefaultUserBinDirs is missing %q; got %v", want, dirs)
+		}
+	}
+}
+
+func TestHostResolutionFollowsTheNativeExecutableRules(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	var want string
+	if runtime.GOOS == "windows" {
+		for _, name := range []string{"tool.CMD", "tool.EXE"} {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte("fixture\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want = filepath.Join(bin, "tool.EXE")
+	} else {
+		want = writeTestExecutable(t, bin, "tool")
+	}
+	got, ok := ResolveExecutable("tool", nil, nil)
+	if !ok || !sameTestPath(got, want) {
+		t.Fatalf("ResolveExecutable(tool) = %q, %t; want %q", got, ok, want)
+	}
+}
+
+func sameTestPath(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return a == b
 }

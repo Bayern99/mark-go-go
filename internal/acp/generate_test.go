@@ -12,11 +12,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -444,7 +444,7 @@ func fakeEmitForeignSession(sessionID string, nextID *int64, pending map[int64]b
 			"kind":          "edit",
 			"title":         "Foreign write",
 			"status":        "in_progress",
-			"locations":     []map[string]any{{"path": "/etc/hosts"}},
+			"locations":     []map[string]any{{"path": outsideFilePath()}},
 		},
 	}})
 	send(map[string]any{"jsonrpc": "2.0", "method": "session/config_option_update", "params": map[string]any{
@@ -462,7 +462,7 @@ func fakeEmitForeignSession(sessionID string, nextID *int64, pending map[int64]b
 		"toolCall": map[string]any{
 			"kind":      "edit",
 			"title":     "Foreign write",
-			"locations": []map[string]any{{"path": "/etc/hosts"}},
+			"locations": []map[string]any{{"path": outsideFilePath()}},
 		},
 		"options": []map[string]any{
 			{"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
@@ -594,6 +594,13 @@ func fakeLogger() (func(map[string]any), func()) {
 		data, _ := json.Marshal(v)
 		fmt.Fprintln(f, string(data))
 	}, func() { f.Close() }
+}
+
+func outsideFilePath() string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(os.Getenv("SystemRoot"), "System32", "drivers", "etc", "hosts")
+	}
+	return "/etc/hosts"
 }
 
 func fakeResolve(cwd, p string) string {
@@ -817,7 +824,7 @@ func killFakeDescendants(t *testing.T, path string) {
 	t.Helper()
 	for _, e := range logEntries(readFakeLog(t, path), "descendant-pid") {
 		pid := int(e["pid"].(float64))
-		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		if err := killProcess(pid); err != nil && !errors.Is(err, errProcessGone) {
 			t.Errorf("kill fake descendant %d: %v", pid, err)
 		}
 		waitForFakeDeath(t, pid)
@@ -828,7 +835,7 @@ func killFakeProcesses(t *testing.T, path string) {
 	t.Helper()
 	for _, e := range logEntries(readFakeLog(t, path), "pid") {
 		pid := int(e["pid"].(float64))
-		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		if err := killProcess(pid); err != nil && !errors.Is(err, errProcessGone) {
 			t.Errorf("kill fake agent %d: %v", pid, err)
 		}
 		waitForFakeDeath(t, pid)
@@ -839,12 +846,12 @@ func waitForFakeDeath(t *testing.T, pid int) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		if !processAlive(pid) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if err := syscall.Kill(pid, 0); err == nil {
+	if processAlive(pid) {
 		t.Errorf("fake process %d is still running", pid)
 	}
 }
@@ -877,9 +884,13 @@ func waitForLog(t *testing.T, path, substr string) {
 func tempDirGone(t *testing.T, log []map[string]any) {
 	t.Helper()
 	cwd := logEntries(log, "cwd")[0]["cwd"].(string)
-	if _, err := os.Stat(cwd); !os.IsNotExist(err) {
+	if _, err := os.Stat(cwd); !os.IsNotExist(err) && hostRemovesTheAgentFolder() {
 		t.Errorf("the temporary folder %s still exists", cwd)
 	}
+}
+
+func hostRemovesTheAgentFolder() bool {
+	return runtime.GOOS != "windows"
 }
 
 func compactJSON(t *testing.T, s string) string {
@@ -1215,9 +1226,9 @@ func TestGeneratePermissionPolicy(t *testing.T) {
 			{Kind: "read", Title: "Read source", Locations: []string{"source.md"}},
 			{Kind: "search", Title: "Search", Locations: []string{"source.md", "out.json"}},
 			{Kind: "edit", Title: "Write out", Locations: []string{"out.json"}},
-			{Kind: "read", Title: "Read outside", Locations: []string{"/etc/hosts"}},
+			{Kind: "read", Title: "Read outside", Locations: []string{outsideFilePath()}},
 			{Kind: "read", Title: "Escape", Locations: []string{"../escape.md"}},
-			{Kind: "read", Title: "Link out", Locations: []string{"outside-link"}, Symlink: "/etc/hosts"},
+			{Kind: "read", Title: "Link out", Locations: []string{"outside-link"}, Symlink: outsideFilePath()},
 			{Kind: "read", Title: "Other file", Locations: []string{"other.md"}},
 			{Kind: "execute", Title: "Run", Locations: []string{"source.md"}},
 			{Kind: "edit", Title: "Edit source", Locations: []string{"source.md"}},
@@ -1430,7 +1441,7 @@ func TestGenerateToolCallUpdate(t *testing.T) {
 	}
 	badPath := fakeSpec{
 		ToolCalls: []fakeToolCallSpec{
-			{Update: true, ToolCallID: "bad", Kind: "edit", Title: "Outside write", Locations: []string{"/etc/hosts"}, Status: "in_progress"},
+			{Update: true, ToolCallID: "bad", Kind: "edit", Title: "Outside write", Locations: []string{outsideFilePath()}, Status: "in_progress"},
 		},
 		Out: minimalOut,
 	}
@@ -1454,7 +1465,7 @@ func TestGenerateToolCallUpdate(t *testing.T) {
 
 	badNoKind := fakeSpec{
 		ToolCalls: []fakeToolCallSpec{
-			{Update: true, ToolCallID: "where", Title: "Outside unknown", Locations: []string{"/etc/hosts"}, Status: "in_progress"},
+			{Update: true, ToolCallID: "where", Title: "Outside unknown", Locations: []string{outsideFilePath()}, Status: "in_progress"},
 		},
 		Out: minimalOut,
 	}
@@ -1473,7 +1484,7 @@ func TestGenerateInvalidOutputs(t *testing.T) {
 		{"missing out.json", fakeSpec{}, "The agent did not write out.json."},
 		{"not json", fakeSpec{Out: "not json"}, "The agent's out.json is not valid JSON."},
 		{"too large", fakeSpec{OutSize: genui.MaxViewBytes + 1}, "more than the"},
-		{"symlink", fakeSpec{OutSymlink: "/etc/hosts"}, "symbolic link"},
+		{"symlink", fakeSpec{OutSymlink: outsideFilePath()}, "symbolic link"},
 		{"no a2ui", fakeSpec{Out: `{"sources":{}}`}, `no "a2ui"`},
 		{"empty a2ui", fakeSpec{Out: `{"a2ui":[],"sources":{}}`}, `non-empty "a2ui" array`},
 		{"sources not object", fakeSpec{Out: `{"a2ui":[{"x":1}],"sources":[]}`}, `"sources" as an object`},
@@ -1538,7 +1549,7 @@ func hangingRun(t *testing.T, timeout time.Duration, interrupt func(cancel conte
 		t.Errorf("the agent never got session/cancel")
 	}
 	pid := int(logEntries(log, "pid")[0]["pid"].(float64))
-	if syscall.Kill(pid, 0) == nil {
+	if processAlive(pid) {
 		t.Errorf("the agent process %d is still running", pid)
 	}
 	tempDirGone(t, log)
@@ -1605,7 +1616,7 @@ func TestGenerateCancelAcknowledgedWithoutProcessExit(t *testing.T) {
 		t.Errorf("the agent answered the cancelled turn %d times, want once", got)
 	}
 	pid := int(logEntries(log, "pid")[0]["pid"].(float64))
-	if syscall.Kill(pid, 0) == nil {
+	if processAlive(pid) {
 		t.Errorf("the one-shot run left its agent process %d running", pid)
 	}
 	sentinelKept(t, viewPath, sentinel)

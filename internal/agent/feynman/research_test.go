@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -46,7 +47,11 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "feynman"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	stub := filepath.Join(bin, "feynman")
+	if runtime.GOOS == "windows" {
+		stub += ".cmd"
+	}
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		panic(err)
 	}
 	if err := os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
@@ -59,6 +64,9 @@ func TestMain(m *testing.M) {
 }
 
 func TestDirectFeynmanCommandAndFraming(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test uses a shell fixture and the Unix search directories")
+	}
 	home := t.TempDir()
 	root := t.TempDir()
 	data := t.TempDir()
@@ -2033,7 +2041,7 @@ func TestSteerAndFollowUpForwardNonImageSourceURIs(t *testing.T) {
 			t.Errorf("RPC message has no attachment section: %q", message)
 		}
 		for _, path := range paths {
-			uri := (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
+			uri := (&url.URL{Scheme: "file", Path: fileSourcePath(path)}).String()
 			if !strings.Contains(message, uri) {
 				t.Errorf("RPC message %q does not include %q", message, uri)
 			}

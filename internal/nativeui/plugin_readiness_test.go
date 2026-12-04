@@ -55,24 +55,36 @@ func TestPluginsReadinessIsVisibleWithinTwoClicks(t *testing.T) {
 func TestPluginsReadinessStateLabels(t *testing.T) {
 	states := []struct {
 		state readiness.State
+		setUp bool
 		want  string
 	}{
-		{readiness.NotInstalled, "Not installed"},
-		{readiness.Unverified, "Unverified"},
-		{readiness.NeedsLogin, "Needs sign-in"},
-		{readiness.Ready, "Ready"},
+		{readiness.NotInstalled, true, "Not installed"},
+		{readiness.Unverified, true, "Unverified"},
+		{readiness.NeedsLogin, true, "Needs sign-in"},
+		{readiness.Ready, true, "Ready"},
+		{readiness.Ready, false, "Not set up"},
 	}
-	for _, plugin := range []string{"feynman", "genui"} {
+	plugins := []struct {
+		id, title, description string
+	}{
+		{"feynman", "Feynman Research", "Side-by-side AI research assistant, models, and MCP tools."},
+		{"genui", "GenUI", "Read-only reading views derived from the Markdown."},
+	}
+	for _, plugin := range plugins {
 		for _, fixture := range states {
-			t.Run(plugin+"/"+string(fixture.state), func(t *testing.T) {
+			t.Run(plugin.id+"/"+fixture.want, func(t *testing.T) {
 				var shell nativeui.Shell
 				model := libraryModel()
 				model.Preferences = map[string]string{}
 				model.Feynman, model.GenUI = true, true
 				current := readiness.Readiness{State: fixture.state}
 				slots := genuiSlots()
+				slots.Settings = append(slots.Settings, nativeui.SettingsPage{
+					ID: "general", Plugin: "feynman", Label: "General",
+					Draw: func(*ui.Context, nativeui.SettingsQuery) {},
+				})
 				slots.PluginReadiness = map[string]func() (readiness.Readiness, bool){
-					plugin: func() (readiness.Readiness, bool) { return current, true },
+					plugin.id: func() (readiness.Readiness, bool) { return current, fixture.setUp },
 				}
 				app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
 				shell.OpenSettings("plugins")
@@ -80,7 +92,31 @@ func TestPluginsReadinessStateLabels(t *testing.T) {
 				if !app.HasText(fixture.want) {
 					t.Fatalf("list does not show %q: %v", fixture.want, app.Texts())
 				}
+				button := mustAccess(t, app, ui.RoleButton, "Configure "+plugin.title)
+				want := plugin.description + " · " + fixture.want
+				if button.Description != want {
+					t.Errorf("the configure button describes %q, want %q", button.Description, want)
+				}
 			})
 		}
+	}
+}
+
+func TestPluginWithoutReadinessDescribesOnlyItsDescription(t *testing.T) {
+	var shell nativeui.Shell
+	model := libraryModel()
+	model.Preferences = map[string]string{}
+	model.Git = true
+	slots := genuiSlots()
+	slots.Settings = append(slots.Settings, nativeui.SettingsPage{
+		ID: "general", Plugin: "git", Label: "General",
+		Draw: func(*ui.Context, nativeui.SettingsQuery) {},
+	})
+	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
+	shell.OpenSettings("plugins")
+	app.Frame()
+	button := mustAccess(t, app, ui.RoleButton, "Configure Git Checkpoints")
+	if want := "Save, diff, and restore local document snapshots."; button.Description != want {
+		t.Errorf("the Git Checkpoints button describes %q, want %q", button.Description, want)
 	}
 }

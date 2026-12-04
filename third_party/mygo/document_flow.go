@@ -25,7 +25,7 @@ import (
 var docRegistry struct {
 	sync.Mutex
 	kinds    []*docKind
-	byWindow map[*Window]*docBase
+	byWindow map[*Window]*docGroup
 	// launched tells that the app delivered the files it started with;
 	// pending are those it was asked to open before.
 	launched bool
@@ -88,6 +88,11 @@ func startDocuments() {
 		}
 		for _, p := range pending {
 			openFileOfKind(p)
+		}
+		for _, k := range docKinds() {
+			if k.afterStart != nil {
+				k.afterStart()
+			}
 		}
 		if k := defaultDocKind(); k != nil && !k.noUntitled && len(allDocuments()) == 0 {
 			k.newUntitled()
@@ -173,127 +178,6 @@ func openDocument(path string) *docBase {
 	return nil
 }
 
-// documentFor returns the document w shows.
-func documentFor(w *Window) *docBase {
-	if w == nil {
-		return nil
-	}
-	docRegistry.Lock()
-	defer docRegistry.Unlock()
-	return docRegistry.byWindow[w]
-}
-
-// attach makes w the window of b. Main thread only.
-func (b *docBase) attach(w *Window) {
-	b.mu.Lock()
-	b.window = w
-	b.mu.Unlock()
-	docRegistry.Lock()
-	if docRegistry.byWindow == nil {
-		docRegistry.byWindow = map[*Window]*docBase{}
-	}
-	docRegistry.byWindow[w] = b
-	docRegistry.Unlock()
-	w.OnClose(b.windowClosing)
-	w.OnClosed(b.windowClosed)
-	w.OnFocus(func() {
-		go b.checkDisk()
-		refreshDocumentMenus()
-	})
-	w.OnBlur(func() {
-		b.mu.Lock()
-		now := b.edited && b.autosavesLocked()
-		b.mu.Unlock()
-		if now {
-			go b.persist()
-		}
-		refreshDocumentMenus()
-	})
-	if p := w.Page(); p != nil {
-		// The document names the window, not the page.
-		p.OnPageTitleUpdated(func(e *TitleEvent) { e.PreventDefault() })
-	}
-}
-
-// focus brings b's window to the front.
-func (b *docBase) focus() {
-	b.mu.Lock()
-	w := b.window
-	b.mu.Unlock()
-	if w != nil {
-		w.Show()
-		w.Focus()
-	}
-}
-
-// windowClosing decides whether b's window may close, on the main
-// thread: an unedited document closes, an edited one is saved in place
-// or asks first, which keeps the window open until it is answered.
-func (b *docBase) windowClosing(e *CloseEvent) {
-	if b.closing {
-		e.PreventDefault()
-		return
-	}
-	if e.DefaultPrevented() || App.quitting {
-		return // the quit took care of the documents
-	}
-	b.mu.Lock()
-	edited, autosaves, path := b.edited, b.autosavesLocked(), b.path
-	b.mu.Unlock()
-	if !edited {
-		return
-	}
-	e.PreventDefault()
-	b.closing = true
-	go func() {
-		ok := false
-		if autosaves {
-			_, err := b.write(path, writeAutosave)
-			ok = err == nil
-		}
-		if !ok {
-			ok = b.askToSave()
-		}
-		onMain(func() {
-			b.closing = false
-			if w := e.Window; ok && w.native != nil {
-				w.destroy()
-			}
-		})
-	}()
-}
-
-// windowClosed closes b with its window. Main thread only.
-func (b *docBase) windowClosed() {
-	b.mu.Lock()
-	w := b.window
-	b.closed = true
-	b.window = nil
-	keep := b.edited && !b.discarded
-	if b.timer != nil {
-		b.timer.Stop()
-	}
-	b.mu.Unlock()
-	docRegistry.Lock()
-	delete(docRegistry.byWindow, w)
-	docRegistry.Unlock()
-	k := b.kind
-	k.mu.Lock()
-	if i := slices.Index(k.docs, b); i >= 0 {
-		k.docs = slices.Delete(k.docs, i, i+1)
-	}
-	k.mu.Unlock()
-	b.watch()
-	if keep {
-		// Closed without asking (Window.Destroy, a parent closing, a quit
-		// keeping documents): the changes stay in the recovery copy.
-		docWork.Go(func() { b.backup() })
-	} else {
-		docWork.Go(func() { k.recovery.remove(b) })
-	}
-	refreshDocumentMenus()
-}
-
 // discard drops the unsaved changes of b, which is closing.
 func (b *docBase) discard() {
 	b.mu.Lock()
@@ -324,6 +208,15 @@ func saveButtons(save, discard string) (buttons []string, saveAt, discardAt, can
 // askToSave asks whether to save b's changes before it closes, saves or
 // discards them, and reports whether b may close.
 func (b *docBase) askToSave() bool {
+	ok, discard := b.askToSaveDecision()
+	if ok && discard {
+		b.discard()
+	}
+	return ok
+}
+
+// askToSaveDecision asks what to do without committing a discard.
+func (b *docBase) askToSaveDecision() (ok, discard bool) {
 	s := b.State()
 	tx := menuMessages()
 	var opts MessageOptions
@@ -350,16 +243,15 @@ func (b *docBase) askToSave() bool {
 	opts.CancelButton = cancelAt
 	r, err := Dialog.Message(opts)
 	if err != nil {
-		return false
+		return false, false
 	}
 	switch r.Button {
 	case saveAt:
-		return b.saveOrShow() == nil
+		return b.saveOrShow() == nil, false
 	case discardAt:
-		b.discard()
-		return true
+		return true, true
 	}
-	return false
+	return false, false
 }
 
 // saveOrShow saves b as File > Save does, and shows why it failed.
@@ -379,11 +271,14 @@ func (b *docBase) saveInteractive(as bool) error {
 	path, readOnly := b.path, b.readOnly
 	b.mu.Unlock()
 	if as || path == "" {
-		target, err := b.askPath("", "", "")
+		target, release, err := b.askPath("", "", "")
 		if err != nil {
 			return err
 		}
-		_, err = b.write(target, writeSaveAs)
+		if release != nil {
+			defer release()
+		}
+		_, err = b.writeClaimed(target, writeSaveAs, true)
 		return err
 	}
 	if !readOnly {
@@ -433,8 +328,10 @@ func (b *docBase) resolveConflict(path string) error {
 }
 
 // askPath asks where to save b, or to rename it (title and button
-// "Rename", nameLabel "Rename To:").
-func (b *docBase) askPath(title, button, nameLabel string) (string, error) {
+// "Rename", nameLabel "Rename To:"). It claims target before asking to
+// replace an existing file when adding an extension; callers must invoke
+// release when non-nil once they finish using target.
+func (b *docBase) askPath(title, button, nameLabel string) (string, func(), error) {
 	b.mu.Lock()
 	path, name := b.path, b.nameLocked()
 	b.mu.Unlock()
@@ -448,21 +345,29 @@ func (b *docBase) askPath(title, button, nameLabel string) (string, error) {
 	opts.NameFieldLabel = nameLabel
 	target, err := Dialog.Save(opts)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if target == "" {
-		return "", ErrCanceled
+		return "", nil, ErrCanceled
 	}
-	if filepath.Ext(target) == "" {
+	addedExt := filepath.Ext(target) == ""
+	if addedExt {
 		target += "." + ext // GTK's dialog adds none
+	}
+	release, err := b.claimPath(target)
+	if err != nil {
+		return "", nil, err
+	}
+	if addedExt && target != path {
 		// The dialog asked about the name without it.
-		if target != path {
-			if err := b.confirmReplace(target); err != nil {
-				return "", err
+		if err := b.confirmReplace(target); err != nil {
+			if release != nil {
+				release()
 			}
+			return "", nil, err
 		}
 	}
-	return target, nil
+	return target, release, nil
 }
 
 // confirmReplace asks whether to replace the file at target, if there is
@@ -505,10 +410,11 @@ func (b *docBase) rename(name string) error {
 		return b.saveInteractive(true)
 	}
 	var target string
+	var release func()
 	if name == "" {
 		var err error
 		tx := menuMessages()
-		if target, err = b.askPath(tx.Rename(), tx.Rename(), tx.RenameTo()); err != nil {
+		if target, release, err = b.askPath(tx.Rename(), tx.Rename(), tx.RenameTo()); err != nil {
 			return err
 		}
 	} else {
@@ -516,6 +422,16 @@ func (b *docBase) rename(name string) error {
 			return fmt.Errorf("mygo: invalid file name %q", name)
 		}
 		target = filepath.Join(filepath.Dir(path), name)
+		var err error
+		release, err = b.claimPath(target)
+		if err != nil {
+			return err
+		}
+	}
+	if release != nil {
+		defer release()
+	}
+	if name != "" {
 		if _, err := os.Lstat(target); err == nil {
 			return fmt.Errorf("mygo: %s already exists", target)
 		}
@@ -539,15 +455,29 @@ func (b *docBase) moveTo(dir string) error {
 	}
 	if path == "" {
 		target := filepath.Join(dir, b.Name()+"."+b.kind.types[0].Extensions[0])
+		release, err := b.claimPath(target)
+		if err != nil {
+			return err
+		}
+		if release != nil {
+			defer release()
+		}
 		if err := b.confirmReplace(target); err != nil {
 			return err
 		}
-		_, err := b.write(target, writeSaveAs)
+		_, err = b.writeClaimed(target, writeSaveAs, true)
 		return err
 	}
 	target := filepath.Join(dir, filepath.Base(path))
 	if target == path {
 		return nil
+	}
+	release, err := b.claimPath(target)
+	if err != nil {
+		return err
+	}
+	if release != nil {
+		defer release()
 	}
 	if err := b.confirmReplace(target); err != nil {
 		return err
@@ -555,7 +485,35 @@ func (b *docBase) moveTo(dir string) error {
 	return b.relocate(target)
 }
 
-// relocate moves b's file to target, which the document then is.
+// claimPath applies the app's path rules to target before a document
+// writes to it or moves its file there: PathChange refuses a document
+// whose app holds it back, then ReservePath refuses a file another
+// session already has, before anything touches the disk. It returns the
+// reservation's release, to run once the file operation ends.
+func (b *docBase) claimPath(target string) (func(), error) {
+	if target == "" {
+		return nil, nil
+	}
+	if target == b.Path() {
+		return nil, nil
+	}
+	k := b.kind
+	if k == nil {
+		return nil, nil
+	}
+	if k.pathChange != nil {
+		if err := k.pathChange(b); err != nil {
+			return nil, err
+		}
+	}
+	if k.reservePath != nil {
+		return k.reservePath(b, target)
+	}
+	return nil, nil
+}
+
+// relocate moves b's file to target, which the document then is. Its
+// caller has reserved target with claimPath.
 func (b *docBase) relocate(target string) error {
 	b.io.Lock()
 	path := b.Path()
@@ -702,8 +660,9 @@ func documentsQuitCanceled() {
 		return // still asking
 	}
 	for _, b := range allDocuments() {
+		groupClosing := b.isGroupClosing()
 		b.mu.Lock()
-		kept := b.discarded && !b.closing
+		kept := b.discarded && !b.closing && !b.closed && !groupClosing
 		if kept {
 			b.discarded = false
 		}

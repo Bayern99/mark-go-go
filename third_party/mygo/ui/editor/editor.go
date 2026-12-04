@@ -21,6 +21,7 @@ const (
 // options are a code editor's options for a frame, from a
 // State or a DiffState.
 type options struct {
+	projection *TextProjection
 	// diffSide is the side of a diff viewer the editor shows, which
 	// names it.
 	diffSide      int8
@@ -31,6 +32,8 @@ type options struct {
 	indent        IndentStyle
 	wrap          bool
 	wrapColumn    int
+	readingColumn ReadingColumn
+	textAlign     TextAlign
 	lineNumbers   LineNumbers
 	whitespace    Whitespace
 	wrapGuides    []int

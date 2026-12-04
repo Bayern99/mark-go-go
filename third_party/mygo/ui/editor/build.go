@@ -251,6 +251,13 @@ func (ed *editor) accessibility(n *platform.AccessNode) {
 		n.States |= platform.AccessReadOnly
 	}
 	r := &ed.view.text
+	if projection := ed.o.projection; projection != nil {
+		p := ed.primary()
+		n.Value = projection.Text(0, r.Len())
+		n.SelStart = utf8.RuneCountInString(projection.Text(0, p.start()))
+		n.SelEnd = n.SelStart + utf8.RuneCountInString(projection.Text(p.start(), p.end()))
+		return
+	}
 	if r.Len() > 4<<20 {
 		// Assistive technology gets the lines in view of a very large text.
 		last := min(r.LineCount()-1, ed.anchorLine+200)

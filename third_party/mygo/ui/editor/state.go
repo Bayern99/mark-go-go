@@ -16,6 +16,7 @@ const defaultScrollMargin = 3
 // its own, as its selections, folds and scroll position. Set the options
 // before building the editor; zero values are the defaults, those of Zed.
 type State struct {
+	Projection *TextProjection
 	// Buffer is the text the editor edits; one is made when nil.
 	Buffer *Buffer
 	// Font is the editor's font: the system's monospaced font of 13 DIPs
@@ -36,6 +37,9 @@ type State struct {
 	// columns when narrower.
 	SoftWrap   bool
 	WrapColumn int
+	// ReadingColumn centers wrapped prose within the horizontal margins.
+	ReadingColumn ReadingColumn
+	textAlign     TextAlign
 	// LineNumbers shows the numbers of lines in the gutter, absolute by
 	// default.
 	LineNumbers LineNumbers
@@ -251,9 +255,24 @@ type GutterMark struct {
 // LineBackground fills lines First to Last, from 0, with Color. The lines
 // are those of the text when it is set: an edit adding or removing lines
 // above them doesn't move them.
+//
+// Radius rounds the background's corners and Stroke draws a border of that
+// many DIPs in StrokeColor. A decorated background covers consecutive
+// visible lines as one rectangle, rather than rounding every row.
+// ReadingColumn limits its base rectangle to the reading column instead of
+// the editor's full text area. PaddingLeft and PaddingRight extend it
+// horizontally; PaddingTop and PaddingBottom extend its first and last
+// edges, as a block attached above a line may need. Zero values of all
+// these fields retain the original per-row, full-width fill.
 type LineBackground struct {
-	First, Last int
-	Color       ui.Color
+	First, Last               int
+	Color                     ui.Color
+	Radius                    float32
+	Stroke                    float32
+	StrokeColor               ui.Color
+	ReadingColumn             bool
+	PaddingLeft, PaddingRight float32
+	PaddingTop, PaddingBottom float32
 }
 
 // TextBackground fills bytes Start to End of the text with Color. Ranges
@@ -274,7 +293,7 @@ func (st *State) options() options {
 	}
 	return options{
 		readOnly: st.ReadOnly, font: st.Font, lineHeight: st.LineHeight, tabSize: st.TabSize, indent: st.Indent,
-		wrap: st.SoftWrap, wrapColumn: st.WrapColumn, lineNumbers: st.LineNumbers, whitespace: st.Whitespace,
+		wrap: st.SoftWrap, wrapColumn: st.WrapColumn, readingColumn: st.ReadingColumn, textAlign: st.textAlign, lineNumbers: st.LineNumbers, whitespace: st.Whitespace,
 		wrapGuides: st.WrapGuides, indentGuides: !st.NoIndentGuides,
 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
 		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, scrollbar: st.Scrollbar,
@@ -283,7 +302,7 @@ func (st *State) options() options {
 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
-		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits),
+		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, projection: st.Projection, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits),
 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
 		renderCompletions: st.RenderCompletions, renderHover: st.RenderHover,
 	}
@@ -427,6 +446,15 @@ func (st *State) Rect(off int) (ui.Rect, bool) {
 	r.Y -= float32(st.ed.scrollY)
 	return r, true
 }
+
+func (st *State) SetTextAlign(align TextAlign) {
+	st.textAlign = align
+	st.ensure()
+	st.ed.o.textAlign = align
+	st.ed.view.setTextAlign(align, st.ed.view.alignWidth)
+}
+
+func (st *State) TextAlign() TextAlign { return st.textAlign }
 
 // Find opens the find bar with query, and selects its first match after
 // the caret.
@@ -645,6 +673,8 @@ func (st *State) SetSuggestion(offset int, text string) {
 // frame.
 func (st *State) Focused() bool { return st.ed.focused }
 
+func (st *State) Composing() bool { return st.ed.markedActive }
+
 // VisibleLines returns the first and the last line, from 0, that the
 // last frame showed, those hidden by folds among them.
 func (st *State) VisibleLines() (first, last int) { return st.ed.shown[0], st.ed.shown[1] }
@@ -661,6 +691,19 @@ func (st *State) ensure() {
 	}
 	ed.sync()
 }
+
+// TextProjection supplies the accessible text and clipboard representations
+// of source that the app displays through replacements. Offsets into the
+// buffer count UTF-8 bytes, and accessibility selects runes in the result.
+type TextProjection struct {
+	Text         func(start, end int) string
+	SourceOffset func(displayRune int) int
+	Markdown     func(start, end int) string
+}
+
+// ReadingColumn limits the width of prose in DIPs. Blocks may request
+// more width, bounded by the viewport between Left and Right.
+type ReadingColumn struct{ Width, Left, Right float32 }
 
 // gutterDigits is the gutter's digits for State.GutterDigits: three when it
 // is not set.

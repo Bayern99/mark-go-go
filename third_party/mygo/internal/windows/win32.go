@@ -281,6 +281,7 @@ const (
 	wmMouseLeave        = 0x02A3
 	wmCommand           = 0x0111
 	wmSysCommand        = 0x0112
+	wmMenuSelect        = 0x011F
 	wmMenuChar          = 0x0120
 	wmEnterMenuLoop     = 0x0211
 	wmExitMenuLoop      = 0x0212

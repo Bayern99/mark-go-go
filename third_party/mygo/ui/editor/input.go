@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/internal/rope"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -66,6 +67,14 @@ func (ed *editor) dispatch(ev ui.InputEvent) bool {
 			return true
 		}
 		return false
+	case ui.InputSelect:
+		if p := ed.o.projection; p != nil {
+			ed.setSels([]sel{ed.newSel(p.SourceOffset(ev.Start), p.SourceOffset(ev.End))}, revealFit)
+			return true
+		}
+		root := ed.view.text.Root()
+		ed.setSels([]sel{ed.newSel(rope.ByteOfRune(root, ev.Start), rope.ByteOfRune(root, ev.End))}, revealFit)
+		return true
 	case ui.InputText:
 		if !ed.o.readOnly {
 			ed.insert(ev.Text)
@@ -650,7 +659,7 @@ func (ed *editor) foldPlaceholderAt(x float32, y float64) (int, bool) {
 	}
 	l := v.line(line)
 	last := &l.rows[len(l.rows)-1]
-	end := last.indent + last.width
+	end := last.startX() + last.width
 	g := v.heights.geometry(line)
 	rowTop := g.rows + float64(len(l.rows)-1)*float64(l.rowHeight)
 	if y >= rowTop && x >= end+4 && x <= end+4+v.charWidth*3+8 {

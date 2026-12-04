@@ -58,7 +58,14 @@ const (
 // anything: a document whose file another app changed is not written
 // (ErrDocumentChanged), but marked in conflict.
 func (b *docBase) write(target string, op writeOp) (bool, error) {
-	wrote, moved, err := b.writeHoldingIO(target, op)
+	return b.writeClaimed(target, op, false)
+}
+
+// writeClaimed is write when the caller may already hold the claimPath
+// reservation for target (claimed == true), avoiding a second claimPath
+// call even when the reservation's release function is nil.
+func (b *docBase) writeClaimed(target string, op writeOp, claimed bool) (bool, error) {
+	wrote, moved, err := b.writeHoldingIO(target, op, claimed)
 	if !wrote || err != nil {
 		return false, err
 	}
@@ -73,7 +80,7 @@ func (b *docBase) write(target string, op writeOp) (bool, error) {
 
 // writeHoldingIO is the part of write that takes and holds io; moved tells
 // that the document became the file at target.
-func (b *docBase) writeHoldingIO(target string, op writeOp) (wrote, moved bool, err error) {
+func (b *docBase) writeHoldingIO(target string, op writeOp, claimed bool) (wrote, moved bool, err error) {
 	snap := b.ops.capture()
 	b.io.Lock()
 	defer b.io.Unlock()
@@ -84,6 +91,15 @@ func (b *docBase) writeHoldingIO(target string, op writeOp) (wrote, moved bool, 
 	}
 	known, deleted := b.stamp, b.deleted
 	b.mu.Unlock()
+	if !claimed {
+		release, err := b.claimPath(target)
+		if err != nil {
+			return false, false, err
+		}
+		if release != nil {
+			defer release()
+		}
+	}
 	if op == writeSave || op == writeAutosave {
 		now, exists, err := statStamp(target)
 		if err != nil {
@@ -169,7 +185,7 @@ func (b *docBase) reloadLocked(path string, at *uint64) error {
 	}
 	postMain(func() {
 		fire(&b.onReload)
-		if w := b.parent(); w != nil {
+		if w := b.parent(); w != nil && documentFor(w) == b {
 			emitDocumentReload(w)
 		}
 	})

@@ -629,8 +629,18 @@ func (t *Tester) Image() *image.RGBA { return t.h.image() }
 // Find returns the box of the first element showing text s, or labeled s,
 // in the window's DIPs: zoomed (SetZoom), z times the content's.
 func (t *Tester) Find(s string) (Rect, bool) {
+	return t.find(s, false)
+}
+
+// FindText returns the box of the first text element showing s, ignoring
+// controls with the same label.
+func (t *Tester) FindText(s string) (Rect, bool) {
+	return t.find(s, true)
+}
+
+func (t *Tester) find(s string, textOnly bool) (Rect, bool) {
 	for _, n := range t.rt.labels {
-		if n.text == s {
+		if n.text == s && (!textOnly || n.isText) {
 			r, z := n.r, t.rt.zoomFactor()
 			return Rect{r.X * z, r.Y * z, r.W * z, r.H * z}, true
 		}

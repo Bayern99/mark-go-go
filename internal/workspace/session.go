@@ -241,7 +241,7 @@ func planSessionRestore(file sessionFileData, live restoreLive) restorePlan {
 			if tab.ID != "" {
 				if doc, ok := live.OpenByID[tab.ID]; ok && !usedID[doc.ID] {
 					pt.ReuseID = doc.ID
-					if pt.Path == "" {
+					if doc.Path != "" {
 						pt.Path = doc.Path
 					}
 					usedID[doc.ID] = true

@@ -272,7 +272,6 @@ func registerClasses() {
 	registerClipboardClass()
 	registerAccessClass()
 	registerMenuTarget()
-	registerSchemeHandler()
 	registerTrayTarget()
 	registerNotificationDelegate()
 }
@@ -321,7 +320,7 @@ func registerAppDelegate() {
 			}
 			b.h.Ready()
 		}),
-		// terminate: (Cmd+Q and the Quit menu item) ends up here. Rather
+		// AppKit termination requests end up here. Rather
 		// than letting AppKit exit the process, stop the run loop so Run
 		// returns and deferred cleanup in main runs.
 		method("applicationShouldTerminate:", func(self id, _ objc.SEL, app id) uint {
@@ -547,4 +546,7 @@ func (appController) SetJumpList(platform.JumpList) error { return nil }
 
 // WebViewAvailable reports whether a window showing a web page can have
 // one. WKWebView is part of macOS, so this holds wherever the app runs.
-func (b *Backend) WebViewAvailable() bool { return hasClass("WKWebView") }
+func (b *Backend) WebViewAvailable() bool {
+	loadWebKit()
+	return hasClass("WKWebView")
+}

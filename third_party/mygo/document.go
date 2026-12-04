@@ -95,6 +95,40 @@ type DocumentsOptions[T any] struct {
 	// documents to open, or (macOS) when its Dock icon is clicked while
 	// it has no windows.
 	NoUntitled bool
+	// Command, when set, runs a document menu role. If it returns true,
+	// MyGo skips the default Save/SaveAs/Duplicate/Rename/Move/Revert/Close
+	// and, for Undo/Redo, the web view's execCommand. The document is the
+	// one active at the moment of the click.
+	Command func(role MenuRole, doc *Document[T], win *Window) bool
+	// DocumentFocused, when set, runs after MyGo focuses an already-open
+	// document through Finder/LaunchServices or another direct Open call.
+	// It lets a document-group shell synchronize its selected tab.
+	DocumentFocused func(doc *Document[T])
+	DocumentOpened  func(doc *Document[T])
+	// BeforeWindowClose, when set and returning true, prevents the default
+	// group save-ask so the app can flush then CloseWorkspace.
+	BeforeWindowClose func(win *Window) bool
+	// PathChange, when set, tells MyGo whether doc may write to another
+	// file or move its file now: returning an error refuses that change
+	// with that error before any file is touched, and MyGo disables Save
+	// As, Rename and Move To for the document while it stands. Ordinary
+	// Save, editing and tab switches stay available. It may be called
+	// from any goroutine, so keep it short and free of dialogs.
+	PathChange func(doc *Document[T]) error
+	// ReservePath, when set, is called with the file a document is about
+	// to become, once a picker has returned that target and before MyGo
+	// writes to it or moves the document's file there. Returning an error
+	// refuses the operation before anything touches the disk, and MyGo
+	// skips its own overwrite question about a target refused this way. A
+	// platform save panel may confirm replacing an existing file while it
+	// picks the target, before this is called; that is the panel's
+	// question, not MyGo's. The returned release function, when non nil,
+	// runs once the file operation ends, successful or not. It may be
+	// called from any goroutine, so keep it short and free of dialogs.
+	ReservePath func(doc *Document[T], target string) (release func(), err error)
+	// AfterStart runs after recovery copies and launch files are opened,
+	// and before an untitled document would be created.
+	AfterStart func()
 }
 
 // Documents opens, creates and keeps track of the documents of one kind,
@@ -164,6 +198,36 @@ func NewDocuments[T any](opts DocumentsOptions[T]) *Documents[T] {
 			var zero T
 			return zero
 		},
+		command: func(role MenuRole, b *docBase, win *Window) bool {
+			if opts.Command == nil || b == nil {
+				return false
+			}
+			return opts.Command(role, b.ops.(*Document[T]), win)
+		},
+		focused: func(b *docBase) {
+			if opts.DocumentFocused != nil && b != nil {
+				opts.DocumentFocused(b.ops.(*Document[T]))
+			}
+		},
+		opened: func(b *docBase) {
+			if opts.DocumentOpened != nil {
+				opts.DocumentOpened(b.ops.(*Document[T]))
+			}
+		},
+		beforeClose: opts.BeforeWindowClose,
+		pathChange: func(b *docBase) error {
+			if opts.PathChange == nil {
+				return nil
+			}
+			return opts.PathChange(b.ops.(*Document[T]))
+		},
+		reservePath: func(b *docBase, target string) (func(), error) {
+			if opts.ReservePath == nil {
+				return nil, nil
+			}
+			return opts.ReservePath(b.ops.(*Document[T]), target)
+		},
+		afterStart: opts.AfterStart,
 	})
 	return ds
 }
@@ -294,11 +358,7 @@ func (d *Document[T]) SetEdited(edited bool) {
 }
 
 // Window returns the window that shows the document.
-func (d *Document[T]) Window() *Window {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.window
-}
+func (d *Document[T]) Window() *Window { return d.docBase.Window() }
 
 // capture takes what a write of the document writes, and the change it
 // is at: on the main thread with a Snapshot, else as it is now.
@@ -432,7 +492,7 @@ type docBase struct {
 	stamp                       fileStamp
 	readOnly, conflict, deleted bool
 	window                      *Window
-	closed                      bool
+	closing, closed             bool
 	// discarded tells that the user chose not to save the changes of the
 	// closing document; watched is the file watched for it.
 	discarded bool
@@ -446,12 +506,19 @@ type docBase struct {
 	io sync.Mutex
 
 	// Main thread only.
-	closing bool
 	// notifying tells that a state change waits for the main thread.
 	notifying bool
 
 	onState  listeners[func(DocumentState)]
 	onReload listeners[func()]
+	onClosed listeners[func()]
+}
+
+// Window returns the window that shows the document.
+func (b *docBase) Window() *Window {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.window
 }
 
 // Path returns the document's file, "" while it is untitled.
@@ -555,7 +622,7 @@ func (b *docBase) notify() {
 			b.mu.Lock()
 			w := b.window
 			b.mu.Unlock()
-			if w != nil && !w.IsDestroyed() {
+			if w != nil && !w.IsDestroyed() && documentFor(w) == b {
 				w.SetDocumentEdited(s.Edited)
 				w.SetRepresentedFile(s.Path)
 				w.SetTitle(documentTitle(s.Name))
@@ -625,15 +692,10 @@ func (b *docBase) MoveTo(dir string) error { return b.moveTo(dir) }
 // File > Duplicate does.
 func (d *Document[T]) Duplicate() *Document[T] { return d.duplicate().ops.(*Document[T]) }
 
-// Close closes the document's window, which asks to save the document
-// first when it must.
+// Close closes this document: it asks to save when it must, then
+// unregisters it without destroying a shared workspace window.
 func (b *docBase) Close() {
-	b.mu.Lock()
-	w := b.window
-	b.mu.Unlock()
-	if w != nil {
-		w.Close()
-	}
+	_ = b.closeDocument()
 }
 
 // IsReadOnly reports whether the document's file can't be written.
@@ -783,9 +845,16 @@ type docKindConfig struct {
 	noUntitled    bool
 	// create makes a document with content, untitled with name; read
 	// reads a content; empty is the content of a new document.
-	create func(content any, name string) (*docBase, error)
-	read   func(r io.Reader) (any, error)
-	empty  func() any
+	create      func(content any, name string) (*docBase, error)
+	read        func(r io.Reader) (any, error)
+	empty       func() any
+	command     func(MenuRole, *docBase, *Window) bool
+	focused     func(*docBase)
+	opened      func(*docBase)
+	beforeClose func(*Window) bool
+	pathChange  func(*docBase) error
+	reservePath func(*docBase, string) (func(), error)
+	afterStart  func()
 }
 
 func newDocKind(c docKindConfig) *docKind {
@@ -849,7 +918,7 @@ func (k *docKind) newUntitled() *docBase {
 	b.untitled = n
 	b.id = randomText()
 	k.show(b)
-	return b
+	return k.didOpen(b)
 }
 
 // open opens the document at path, or focuses it when it is open.
@@ -860,7 +929,7 @@ func (k *docKind) open(path string) (*docBase, error) {
 	}
 	if b := openDocument(abs); b != nil {
 		b.focus()
-		return b, nil
+		return k.didOpen(b), nil
 	}
 	v, stamp, err := k.readFile(abs)
 	if err != nil {
@@ -868,7 +937,7 @@ func (k *docKind) open(path string) (*docBase, error) {
 	}
 	if b := openDocument(abs); b != nil { // opened meanwhile
 		b.focus()
-		return b, nil
+		return k.didOpen(b), nil
 	}
 	b, err := k.create(v, "")
 	if err != nil {
@@ -878,7 +947,14 @@ func (k *docKind) open(path string) (*docBase, error) {
 	b.readOnly = !fileWritable(abs)
 	k.show(b)
 	addRecent(abs)
-	return b, nil
+	return k.didOpen(b), nil
+}
+
+func (k *docKind) didOpen(b *docBase) *docBase {
+	if k.opened != nil {
+		k.opened(b)
+	}
+	return b
 }
 
 // readFile reads the content of the file at path, off the main thread.

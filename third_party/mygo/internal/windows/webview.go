@@ -736,7 +736,7 @@ func (w *window) acceleratorKeyPressed(_, args uintptr) {
 		return
 	}
 	comCall(args, accelPutHandled, 1)
-	w.b.menuCommand(cmd, w)
+	w.b.menuCommandWithInput(cmd, w, true)
 }
 
 // pageAccelerator returns the menu command a key pressed in a page runs,

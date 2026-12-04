@@ -197,13 +197,15 @@ func (a *Application) IsReady() bool {
 // Quit closes all windows and then quits. OnBeforeQuit and OnWillQuit
 // listeners, as well as the OnClose listeners of every window, can cancel
 // it.
-func (a *Application) Quit() {
+func (a *Application) Quit() { a.quit(false) }
+
+func (a *Application) quit(keyboard bool) {
 	postMain(func() {
 		if a.stopping {
 			backend().Quit()
 			return
 		}
-		if a.prepareQuit() {
+		if a.prepareQuit(keyboard) {
 			a.stopLoop()
 		}
 	})
@@ -257,11 +259,11 @@ func (a *Application) Exit(code int) {
 
 // prepareQuit runs the quit sequence on the main thread and reports whether
 // the application may quit.
-func (a *Application) prepareQuit() bool {
+func (a *Application) prepareQuit(keyboard bool) bool {
 	if a.quitting {
 		return false
 	}
-	before := &QuitEvent{}
+	before := &QuitEvent{Keyboard: keyboard}
 	fire1(&a.onBeforeQuit, before)
 	if before.prevented {
 		fire(&a.onQuitCanceled)
@@ -275,7 +277,7 @@ func (a *Application) prepareQuit() bool {
 			return false
 		}
 	}
-	will := &QuitEvent{}
+	will := &QuitEvent{Keyboard: keyboard}
 	fire1(&a.onWillQuit, will)
 	if will.prevented {
 		a.quitting = false
@@ -789,7 +791,7 @@ func (appHandler) QuitRequested() bool {
 		// The loop goes on although asked to stop: ask again.
 		return true
 	}
-	if !App.prepareQuit() {
+	if !App.prepareQuit(false) {
 		return false
 	}
 	// The backend stops its loop itself.
@@ -818,7 +820,9 @@ func (appHandler) OpenFiles(paths []string) {
 		fire1(&App.onOpenFile, p)
 	}
 }
-func (appHandler) MenuItemClicked(id int) { menuItemClicked(id, FocusedWindow()) }
+func (appHandler) MenuItemClicked(id int) { menuItemClicked(id, FocusedWindow(), false) }
+
+func (appHandler) MenuItemKeyActivated(id int) { menuItemClicked(id, FocusedWindow(), true) }
 func (appHandler) ThemeChanged() {
 	updateBackgrounds()
 	contentThemeChanged()

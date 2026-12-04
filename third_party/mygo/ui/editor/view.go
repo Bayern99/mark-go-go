@@ -37,8 +37,13 @@ type view struct {
 	tabSize    int
 	wrap       bool
 	wrapWidth  float32
-	scale      float32
-	theme      *Theme
+	align      TextAlign
+	alignWidth float32
+	// leftInset and rightInset are a styled line's horizontal insets.
+	// leftInset is part of every row's indent; both reduce wrapWidth.
+	leftInset, rightInset float32
+	scale                 float32
+	theme                 *Theme
 	// sys is the text system of the window the editor draws in, which
 	// build sets of the context each frame: a Tester's window shapes
 	// apart from the others' shared system (#1722). A view styled before
@@ -101,7 +106,7 @@ type view struct {
 
 	// faceWidths measure the bold and italic faces, by face, as widths
 	// does the regular one (faceWidths[0] is unused).
-	faceWidths [4]charWidths
+	faceWidths map[uint8]*charWidths
 	// lineStyles are the app's styles of lines, sorted by line
 	// (State.SetLineStyles), laid out by the views of styleViews, one per
 	// font and line height, which styleGen marks in use; stylesDirty asks
@@ -175,6 +180,7 @@ const (
 type rowLayout struct {
 	from, to int
 	indent   float32
+	align    float32
 	pieces   []rowPiece
 	width    float32
 }
@@ -363,7 +369,14 @@ func (v *view) widthsOf(face uint8) *charWidths {
 	if face == 0 {
 		return &v.widths
 	}
-	w := &v.faceWidths[face&3]
+	if v.faceWidths == nil {
+		v.faceWidths = make(map[uint8]*charWidths)
+	}
+	w := v.faceWidths[face]
+	if w == nil {
+		w = &charWidths{}
+		v.faceWidths[face] = w
+	}
 	w.reset(v.faceStyle(face), v.sys)
 	return w
 }
@@ -371,6 +384,9 @@ func (v *view) widthsOf(face uint8) *charWidths {
 // faceStyle returns the style of the editor's font in a face.
 func (v *view) faceStyle(face uint8) text.Style {
 	s := v.style
+	if family := face >> 2; family > 0 {
+		s.Family = v.theme.Tokens[family-1].Family
+	}
 	if face&faceBold != 0 {
 		s.Weight = v.boldWeight()
 	}
@@ -450,7 +466,7 @@ func (v *view) setStyle(f ui.Font, lineHeight, scale float32, tabSize int) {
 	if v.textGen != gen {
 		v.textGen = gen
 		v.widths.other = nil
-		v.faceWidths = [4]charWidths{}
+		v.faceWidths = nil
 		v.shaped.prev, v.shaped.cur = nil, nil
 	}
 	v.font, v.style, v.lineHeight, v.tabSize, v.scale = f, style, lh, tabSize, scale
@@ -474,10 +490,19 @@ func (v *view) setStyle(f ui.Font, lineHeight, scale float32, tabSize int) {
 // setTheme sets the theme, laying out lines anew when the faces of
 // tokens change.
 func (v *view) setTheme(ct *Theme) {
+	familiesChanged := false
+	if v.theme != nil {
+		for k, ts := range ct.Tokens {
+			familiesChanged = familiesChanged || ts.Family != v.theme.Tokens[k].Family
+		}
+	}
 	v.theme = ct
 	var faces [tokenKinds]uint8
 	styled := false
 	for k, ts := range ct.Tokens {
+		if ts.Family != "" {
+			faces[k] = uint8(k+1) << 2
+		}
 		if ts.Bold {
 			faces[k] |= faceBold
 		}
@@ -486,7 +511,7 @@ func (v *view) setTheme(ct *Theme) {
 		}
 		styled = styled || faces[k] != 0
 	}
-	if faces != v.faces {
+	if faces != v.faces || familiesChanged {
 		v.faces, v.styled = faces, styled
 		v.lines.m = nil
 		v.measured.reset()
@@ -887,6 +912,9 @@ func (v *view) spansIn(s string, faces []faceRun, a, b int) string {
 		}
 		runes += utf8.RuneCountInString(s[from:to])
 		sp := text.Span{End: runes, Italic: r.face&faceItalic != 0}
+		if family := r.face >> 2; family > 0 {
+			sp.Family = v.theme.Tokens[family-1].Family
+		}
 		if r.face&faceBold != 0 {
 			sp.Weight = v.boldWeight()
 		}
@@ -1173,17 +1201,19 @@ func (v *view) layoutRows(l *lineLayout) {
 		if i < len(breaks) {
 			to = breaks[i]
 		}
-		row := rowLayout{from: from, to: to}
+		row := rowLayout{from: from, to: to, indent: v.leftInset}
 		if i > 0 {
-			row.indent = indent
+			row.indent += indent
 		}
 		// The rows of a wrapped line are shaped as they show, not all
 		// of a long line's at once, but those wrapBreaks shaped to fit.
 		v.shapeRow(l, &row, len(breaks) > 0, fit)
+		row.align = v.alignOffset((row.indent - v.leftInset) + row.width)
 		l.rows = append(l.rows, row)
 		l.width = max(l.width, row.indent+row.width)
 		from = to
 	}
+	l.width += v.rightInset
 	if v.wrap {
 		v.heights.wraps.set(l.n, len(l.rows))
 	}
@@ -1239,7 +1269,7 @@ func (v *view) piece(l *lineLayout, p *rowPiece) *text.Layout {
 		// their advances, which placed the pieces, add up to, as Core Text
 		// does between Han and Latin letters: an unwrapped line is as wide
 		// as its last piece ends, where a caret at its end shows.
-		if w := p.x + p.l.Width; !v.wrap && p.to == len(l.disp) && w > l.width {
+		if w := p.x + p.l.Width + v.leftInset + v.rightInset; !v.wrap && p.to == len(l.disp) && w > l.width {
 			l.width = w
 			v.measured.set(l.n, w)
 		}
@@ -1558,16 +1588,16 @@ func (v *view) xOf(l *lineLayout, r *rowLayout, d int) float32 {
 				idx = utf8.RuneCountInString(l.disp[p.from:d])
 			}
 			x, _, _ := lay.Caret(idx)
-			return r.indent + p.x + x
+			return r.startX() + p.x + x
 		}
 	}
-	return r.indent
+	return r.startX()
 }
 
 // dispAt returns the displayed byte in row r nearest to x, from the row's
 // start.
 func (v *view) dispAt(l *lineLayout, r *rowLayout, x float32) int {
-	x -= r.indent
+	x -= r.startX()
 	d := r.from
 	for i := range r.pieces {
 		p := &r.pieces[i]
@@ -1701,7 +1731,7 @@ func (v *view) paintRow(p *ui.Painter, l *lineLayout, r *rowLayout, x, y float32
 	def := v.theme.Text
 	for pi := range r.pieces {
 		pc := &r.pieces[pi]
-		px := x + r.indent + pc.x
+		px := x + r.startX() + pc.x
 		if px+pc.width < clip.X-64 || px > clip.X+clip.W+64 {
 			continue
 		}
@@ -1756,7 +1786,7 @@ func (v *view) rangeRects(l *lineLayout, r *rowLayout, a, b int, out []ui.Rect) 
 			rb = ra + utf8.RuneCountInString(l.disp[pa:pb])
 		}
 		for _, rc := range lay.SelectionVisual(ra, rb, false) {
-			out = append(out, ui.Rect{X: r.indent + pc.x + rc.X, Y: 0, W: rc.W, H: l.rowHeight})
+			out = append(out, ui.Rect{X: r.startX() + pc.x + rc.X, Y: 0, W: rc.W, H: l.rowHeight})
 		}
 	}
 	return out

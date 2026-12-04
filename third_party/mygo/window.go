@@ -2468,8 +2468,19 @@ func (h *windowHandler) Blurred() {
 
 func (h *windowHandler) MenuItemClicked(id int) {
 	if h.w.native != nil {
-		menuItemClicked(id, h.w)
+		menuItemClicked(id, h.w, false)
 	}
+}
+
+func (h *windowHandler) MenuItemKeyActivated(id int) {
+	if h.w.native != nil {
+		menuItemClicked(id, h.w, true)
+	}
+}
+
+func (h *windowHandler) HandlesDocumentHistory() bool {
+	b := documentFor(h.w)
+	return b != nil && b.kind != nil && b.kind.command != nil
 }
 
 // ThumbButtonClicked runs the Click of the thumbnail toolbar button at id,
@@ -2483,7 +2494,6 @@ func (h *windowHandler) ThumbButtonClicked(id int) {
 		}
 	}
 }
-
 func (h *windowHandler) Resized()           { h.w.stateChanged(); h.w.placeFlyouts(); fire(&h.w.onResize) }
 func (h *windowHandler) Moved()             { h.w.stateChanged(); h.w.placeFlyouts(); fire(&h.w.onMove) }
 func (h *windowHandler) Minimized()         { h.w.stateChanged(); fire(&h.w.onMinimize) }

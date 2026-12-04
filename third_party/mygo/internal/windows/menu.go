@@ -344,7 +344,7 @@ func (w *window) popupMenuBar(key uintptr) {
 	}
 	procDestroyMenu.Call(popup)
 	if cmd != 0 && !w.closed {
-		w.b.menuCommand(cmd, w)
+		w.b.menuCommandWithInput(cmd, w, w.menuInput.byKeyboard())
 	}
 }
 
@@ -417,6 +417,10 @@ func (b *Backend) UpdateMenuItem(it *platform.MenuItem) {
 
 // menuCommand runs the item behind a command id.
 func (b *Backend) menuCommand(cmd uint16, w *window) {
+	b.menuCommandWithInput(cmd, w, false)
+}
+
+func (b *Backend) menuCommandWithInput(cmd uint16, w *window, keyboard bool) {
 	e := b.menus.entries[cmd]
 	if e == nil {
 		return
@@ -424,13 +428,15 @@ func (b *Backend) menuCommand(cmd uint16, w *window) {
 	if w == nil {
 		w = b.focusedWindow()
 	}
-	if w != nil && editRole(w, e.role) {
+	// Undo/Redo of a document window are the app's editor history, not the
+	// web view's empty undo manager.
+	if w != nil && e.role != "undo" && e.role != "redo" && editRole(w, e.role) {
 		return
 	}
 	if w != nil {
-		w.h.MenuItemClicked(e.uid)
+		platform.DispatchMenuActivation(w.h, e.uid, keyboard)
 	} else {
-		b.h.MenuItemClicked(e.uid)
+		platform.DispatchMenuActivation(b.h, e.uid, keyboard)
 	}
 }
 

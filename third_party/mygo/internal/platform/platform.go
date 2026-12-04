@@ -1786,6 +1786,16 @@ type NavigationHandler interface {
 	Popped()
 }
 
+func DispatchMenuActivation(h interface{ MenuItemClicked(int) }, id int, keyboard bool) {
+	if keyboard {
+		if keys, ok := h.(interface{ MenuItemKeyActivated(int) }); ok {
+			keys.MenuItemKeyActivated(id)
+			return
+		}
+	}
+	h.MenuItemClicked(id)
+}
+
 // ThumbBarHandler is a WindowHandler told that the user clicked a button
 // of its window's thumbnail toolbar, by its ID (Windows).
 type ThumbBarHandler interface {

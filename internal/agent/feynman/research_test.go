@@ -2041,7 +2041,7 @@ func TestSteerAndFollowUpForwardNonImageSourceURIs(t *testing.T) {
 			t.Errorf("RPC message has no attachment section: %q", message)
 		}
 		for _, path := range paths {
-			uri := (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
+			uri := (&url.URL{Scheme: "file", Path: fileSourcePath(path)}).String()
 			if !strings.Contains(message, uri) {
 				t.Errorf("RPC message %q does not include %q", message, uri)
 			}

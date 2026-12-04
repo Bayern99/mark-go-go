@@ -172,6 +172,8 @@ func TestShellScenes(t *testing.T) {
 		scenes = wuxingScenes()
 	case "settings-audit", "settings-closeout":
 		scenes = settingsCloseoutScenes(sceneSet == "settings-audit")
+	case "settings":
+		scenes = settingsShellScenes()
 	case "settings-page":
 		scenes = settingsPageScenes()
 	case "material-rollout":

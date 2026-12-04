@@ -181,6 +181,41 @@ func genuiSettingsScenes() []shellScene {
 	}
 }
 
+func settingsShellScenes() []shellScene {
+	pages := []struct{ id, witness string }{
+		{"general", "Default view"},
+		{"appearance", "Wu Xing Space"},
+		{"editor", "Markdown source"},
+		{"shortcuts", "Keyboard shortcuts"},
+		{"plugins", "Configure GenUI"},
+		{"diagnostics", "Reset all settings"},
+	}
+	sizes := []struct {
+		suffix        string
+		width, height int
+	}{{"wide", 1280, 820}, {"narrow", 720, 820}}
+	var scenes []shellScene
+	for _, size := range sizes {
+		for _, page := range pages {
+			scenes = append(scenes, shellScene{
+				name: "settings_" + page.id + "_" + size.suffix, width: size.width, height: size.height,
+				mode: "preview", space: "JiaWood", settings: page.id,
+				witness: []string{"Settings navigation", "Close settings", page.witness},
+			})
+		}
+		scenes = append(scenes, shellScene{
+			name: "settings_navigation_" + size.suffix, width: size.width, height: size.height,
+			mode: "preview", space: "JiaWood", settings: "general",
+			witness: []string{"Settings navigation", "Close settings", "Default view"},
+			act: func(app *ui.Tester) {
+				app.SetTitleBar(ui.TitleBar{Left: 78})
+				app.Frame()
+			},
+		})
+	}
+	return scenes
+}
+
 func settingsPageScenes() []shellScene {
 	var scenes []shellScene
 	for _, look := range []struct {

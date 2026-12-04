@@ -6,24 +6,25 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
-func TestSettingsRailAlignsBackSearchAndCategories(t *testing.T) {
+func TestSettingsRailLetsOnlyItsTitleRowAvoidTheWindowControls(t *testing.T) {
 	for _, left := range []float32{0, 78} {
 		t.Run(fmt.Sprintf("inset-%v", left), func(t *testing.T) {
-			var shell nativeui.Shell
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
-			}, 1280, 820)
-			app.SetTitleBar(ui.TitleBar{Left: left})
-			shell.OpenSettings("general")
-			app.Frame()
+			app := openSettingsRail(t, left)
 			back := mustAccess(t, app, ui.RoleButton, "Close settings").Bounds
 			search := mustAccess(t, app, ui.RoleGroup, "Settings search field").Bounds
 			general := mustAccess(t, app, ui.RoleTab, "General").Bounds
-			if abs32(back.X-search.X) > 1 || abs32(search.X-general.X) > 1 {
-				t.Fatalf("settings alignment drifted: back %v search %v general %v", back, search, general)
+			if abs32(search.X-general.X) > 1 {
+				t.Fatalf("the search field %v and the categories %v left the rail's own inset", search, general)
+			}
+			if want := search.X + left; abs32(back.X-want) > 1 {
+				t.Fatalf("the back button %v leaves %v points for the %v window controls", back, back.X-left, left)
+			}
+			if left > 0 && back.X-left < portrait.Form.PadX-1 {
+				t.Fatalf("the back button starts %v points after the window controls", back.X-left)
 			}
 			nav := mustAccess(t, app, ui.RoleNavigation, "Settings navigation").Bounds
 			paper := mustAccess(t, app, ui.RoleMain, "Settings").Bounds
@@ -37,6 +38,37 @@ func TestSettingsRailAlignsBackSearchAndCategories(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSettingsRailItemsKeepTheirInsetUnderWindowControls(t *testing.T) {
+	search := uitest.StableLeftEdge(t, func(left float32) *ui.Tester {
+		return openSettingsRail(t, left)
+	}, func(app *ui.Tester) ui.AccessInfo {
+		return uitest.Access(t, app, ui.RoleGroup, "Settings search field")
+	})
+	categories := uitest.StableLeftEdge(t, func(left float32) *ui.Tester {
+		return openSettingsRail(t, left)
+	}, func(app *ui.Tester) ui.AccessInfo {
+		return uitest.Access(t, app, ui.RoleTab, "General")
+	})
+	if abs32(search-categories) > 1 {
+		t.Fatalf("the search field starts at %v and the categories at %v", search, categories)
+	}
+	if abs32(categories-portrait.Form.PadX) > 1 {
+		t.Fatalf("the categories start at %v, want the rail's own %v inset", categories, portrait.Form.PadX)
+	}
+}
+
+func openSettingsRail(t *testing.T, left float32) *ui.Tester {
+	t.Helper()
+	var shell nativeui.Shell
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+	}, 1280, 820)
+	app.SetTitleBar(ui.TitleBar{Left: left})
+	shell.OpenSettings("general")
+	app.Frame()
+	return app
 }
 
 func TestPluginSectionsCollapseBeforeSettingsRowsStack(t *testing.T) {

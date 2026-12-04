@@ -19,6 +19,7 @@ import (
 type windowDialog struct {
 	kind, id, root string
 	open, busy     bool
+	pointer        bool
 	keys           portrait.KeyTrigger
 	plan           workspace.ClosePlan
 	docs           []workspace.DocumentInfo
@@ -58,6 +59,7 @@ func (w *Window) cancelDialog() {
 }
 
 func (w *Window) showDialog(d *windowDialog, keyboard bool) {
+	d.pointer = !keyboard
 	d.keys = portrait.KeyTrigger{}
 	if keyboard {
 		d.keys.Flip()
@@ -469,7 +471,7 @@ func (w *Window) drawDialog(c *ui.Context) {
 	case "closeDocument", "closeWorkspace", "closeRoot":
 		if d.busy {
 			open := true
-			progress := portrait.DialogShell(c, "close progress", &open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: keyboard}, func() {
+			progress := portrait.DialogShell(c, "close progress", &open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: keyboard, Pointer: d.pointer}, func() {
 				portrait.Type.Title.Apply(ui.Text(c, d.title)).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
 				ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 					portrait.Spinner(c, "Saving changes")
@@ -489,9 +491,9 @@ func (w *Window) drawDialog(c *ui.Context) {
 		} else if len(d.docs) == 1 && d.docs[0].Path == "" {
 			save = "Save…"
 		}
-		portrait.Decision(c, &d.open, portrait.DecisionSpec{Title: d.title, Keyboard: keyboard, Body: d.body, Documents: docs, Selected: &d.selected, SaveLabel: save, DiscardLabel: discard, Return: &w.focusReturn, OnSave: func() { w.resolveClose(d, true, c.KeyboardInput()) }, OnDiscard: func() { w.resolveClose(d, false, c.KeyboardInput()) }, OnCancel: w.cancelDialog})
+		portrait.Decision(c, &d.open, portrait.DecisionSpec{Title: d.title, Keyboard: keyboard, Pointer: d.pointer, Body: d.body, Documents: docs, Selected: &d.selected, SaveLabel: save, DiscardLabel: discard, Return: &w.focusReturn, OnSave: func() { w.resolveClose(d, true, c.KeyboardInput()) }, OnDiscard: func() { w.resolveClose(d, false, c.KeyboardInput()) }, OnCancel: w.cancelDialog})
 	case "conflict":
-		portrait.Decision(c, &d.open, portrait.DecisionSpec{Title: d.title, Keyboard: keyboard, Body: d.body, SaveLabel: "Save Anyway", DiscardLabel: "Revert to Disk", Return: &w.focusReturn, OnSave: func() {
+		portrait.Decision(c, &d.open, portrait.DecisionSpec{Title: d.title, Keyboard: keyboard, Pointer: d.pointer, Body: d.body, SaveLabel: "Save Anyway", DiscardLabel: "Revert to Disk", Return: &w.focusReturn, OnSave: func() {
 			w.dialog = nil
 			go w.actionDialog("Could not save the document", c.KeyboardInput(), func() error { return w.host.SaveAnyway(w.ctx, d.id) }, portrait.ToastSpec{ID: "save:" + d.id, Tone: portrait.Tones.Success, Title: "Saved"})
 		}, OnDiscard: func() {
@@ -499,13 +501,13 @@ func (w *Window) drawDialog(c *ui.Context) {
 			w.showDialog(&windowDialog{kind: "revert", id: d.id, open: true, title: "Revert to disk?", body: "Replace your unsaved text with the version on disk? This cannot be undone."}, c.KeyboardInput())
 		}, OnCancel: w.cancelDialog})
 	case "readonly":
-		portrait.Decision(c, &d.open, portrait.DecisionSpec{Title: d.title, Keyboard: keyboard, Body: d.body, SaveLabel: "Save As…", HideDiscard: true, Return: &w.focusReturn, OnSave: func() {
+		portrait.Decision(c, &d.open, portrait.DecisionSpec{Title: d.title, Keyboard: keyboard, Pointer: d.pointer, Body: d.body, SaveLabel: "Save As…", HideDiscard: true, Return: &w.focusReturn, OnSave: func() {
 			w.dialog = nil
 			go w.actionDialog("Could not save the document", c.KeyboardInput(), func() error { return w.host.SaveAs(w.ctx, d.id) }, portrait.ToastSpec{ID: "save:" + d.id, Tone: portrait.Tones.Success, Title: "Saved"})
 		}, OnCancel: w.cancelDialog})
 	case "rename":
 		selectTo, _ := strconv.Atoi(d.dir)
-		portrait.Prompt(c, &d.open, portrait.PromptSpec{Title: d.title, Keyboard: keyboard, Label: "File name", Value: &d.value, SelectTo: selectTo, SubmitLabel: "Rename", Return: &w.focusReturn, Validate: func(name string) string {
+		portrait.Prompt(c, &d.open, portrait.PromptSpec{Title: d.title, Keyboard: keyboard, Pointer: d.pointer, Label: "File name", Value: &d.value, SelectTo: selectTo, SubmitLabel: "Rename", Return: &w.focusReturn, Validate: func(name string) string {
 			if err := workspace.ValidateDocumentName(name); err != nil {
 				return err.Error()
 			}
@@ -516,19 +518,19 @@ func (w *Window) drawDialog(c *ui.Context) {
 			go w.actionDialog("Could not rename the document", c.KeyboardInput(), func() error { return w.host.RenameTo(w.ctx, d.id, name) }, portrait.ToastSpec{})
 		}})
 	case "revert":
-		portrait.Confirm(c, &d.open, portrait.ConfirmSpec{Title: d.title, Keyboard: keyboard, Body: d.body, ConfirmLabel: "Revert", Return: &w.focusReturn, OnConfirm: func() {
+		portrait.Confirm(c, &d.open, portrait.ConfirmSpec{Title: d.title, Keyboard: keyboard, Pointer: d.pointer, Body: d.body, ConfirmLabel: "Revert", Return: &w.focusReturn, OnConfirm: func() {
 			w.dialog = nil
 			go w.actionDialog("Could not revert the document", c.KeyboardInput(), func() error { return w.host.Revert(w.ctx, d.id) }, portrait.ToastSpec{ID: "restore:" + d.id, Tone: portrait.Tones.Success, Title: "Restored"})
 		}})
 	case "moveReplace":
-		portrait.Confirm(c, &d.open, portrait.ConfirmSpec{Title: d.title, Keyboard: keyboard, Body: d.body, ConfirmLabel: "Replace", Return: &w.focusReturn, OnConfirm: func() {
+		portrait.Confirm(c, &d.open, portrait.ConfirmSpec{Title: d.title, Keyboard: keyboard, Pointer: d.pointer, Body: d.body, ConfirmLabel: "Replace", Return: &w.focusReturn, OnConfirm: func() {
 			w.dialog = nil
 			go w.actionDialog("Could not move the document", c.KeyboardInput(), func() error { return w.host.MoveToFolder(w.ctx, d.id, d.dir, true) }, portrait.ToastSpec{})
 		}})
 	case "move":
 		w.drawMove(c, d, keyboard)
 	case "pandoc":
-		panel := portrait.DialogShell(c, "pandoc required", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: keyboard}, func() {
+		panel := portrait.DialogShell(c, "pandoc required", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: keyboard, Pointer: d.pointer}, func() {
 			portrait.Type.Title.Apply(ui.Text(c, d.title)).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
 			portrait.Type.Small.Apply(ui.Text(c, d.body)).TextColor(portrait.Colors.Ink2).Wrap().Pretty()
 			portrait.Type.Code.Apply(ui.Text(c, pandoc.InstallCommand)).TextColor(portrait.Colors.Ink).Wrap()
@@ -547,7 +549,7 @@ func (w *Window) drawDialog(c *ui.Context) {
 		}).Padding(portrait.Form.DialogPad).Gap(portrait.Form.DialogGap)
 		portrait.Materials.Sheet.Apply(panel)
 	case "alert":
-		alert := portrait.DialogShell(c, "portrait alert", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: keyboard}, func() {
+		alert := portrait.DialogShell(c, "portrait alert", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: keyboard, Pointer: d.pointer}, func() {
 			portrait.Type.Title.Apply(ui.Text(c, d.title)).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
 			ui.Scroll(c).MaxHeight(portrait.Form.ListMax).FillWidth().Children(func() {
 				portrait.Type.Small.Apply(ui.Text(c, d.body)).TextColor(portrait.Colors.Ink2).Wrap()
@@ -567,7 +569,7 @@ func (w *Window) drawDialog(c *ui.Context) {
 
 func (w *Window) drawMove(c *ui.Context, d *windowDialog, keyboard bool) {
 	current := filepath.Dir(w.documentInfo(d.id).Path)
-	panel := portrait.DialogShell(c, "move document", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Glass: true, Keyboard: keyboard}, func() {
+	panel := portrait.DialogShell(c, "move document", &d.open, portrait.DialogSpec{Label: d.title, Width: portrait.Form.DialogWidth, Glass: true, Keyboard: keyboard, Pointer: d.pointer}, func() {
 		portrait.Type.Title.Apply(ui.Text(c, d.title)).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
 		portrait.Type.Small.Apply(ui.Text(c, d.body)).TextColor(portrait.Colors.Ink2).Wrap().Pretty()
 		portrait.RaisedCard(c).FillWidth().Children(func() {

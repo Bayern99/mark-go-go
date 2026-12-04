@@ -648,7 +648,7 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 			return 0, true
 		}
 	case wmMenuSelect:
-		w.menuInput.menuSelect(wp)
+		w.menuInput.menuSelect(wp, lp)
 	case wmEnterMenuLoop:
 		w.inMenu = true
 		w.menuInput.enter()

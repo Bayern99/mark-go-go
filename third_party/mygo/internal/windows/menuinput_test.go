@@ -5,16 +5,19 @@ package windows
 import "testing"
 
 const (
-	menuSelectKeyboard = 1
-	menuSelectMouse    = 1 | mfMouseSelect<<16
-	menuSelectClosed   = 0xFFFF | 0xFFFF<<16
+	menuSelectKeyboardMenu = 0x00900000
+	menuSelectMouseMenu    = 0x80900000
+	menuSelectKeyboard     = 0x0080002b
+	menuSelectMouse        = 0x8080002b
+	menuSelectClosed       = 0xFFFF0000
+	menuSelectHandle       = 0x360251
 )
 
 func TestMenuInputKeyboardMenuKeepsKeyboardSourcePastClose(t *testing.T) {
 	var m menuInput
 	m.keyMenu()
 	m.enter()
-	m.menuSelect(menuSelectKeyboard)
+	m.menuSelect(menuSelectKeyboard, menuSelectHandle)
 	if !m.byKeyboard() {
 		t.Fatal("an item selected by the keyboard in an open menu reads as pointer")
 	}
@@ -27,7 +30,7 @@ func TestMenuInputKeyboardMenuKeepsKeyboardSourcePastClose(t *testing.T) {
 func TestMenuInputMouseMenuKeepsPointerSourcePastClose(t *testing.T) {
 	var m menuInput
 	m.enter()
-	m.menuSelect(menuSelectMouse)
+	m.menuSelect(menuSelectMouse, menuSelectHandle)
 	if m.byKeyboard() {
 		t.Fatal("an item selected by the mouse reads as keyboard")
 	}
@@ -49,7 +52,7 @@ func TestMenuInputLastSelectionWinsWithinASession(t *testing.T) {
 		var m menuInput
 		m.enter()
 		for _, wp := range tc.in {
-			m.menuSelect(wp)
+			m.menuSelect(wp, menuSelectHandle)
 		}
 		if got := m.byKeyboard(); got != tc.want {
 			t.Errorf("%s reads keyboard=%v, want %v", tc.name, got, tc.want)
@@ -65,7 +68,7 @@ func TestMenuInputNextSessionStartsWithoutTheLastSource(t *testing.T) {
 	var m menuInput
 	m.keyMenu()
 	m.enter()
-	m.menuSelect(menuSelectKeyboard)
+	m.menuSelect(menuSelectKeyboard, menuSelectHandle)
 	m.leave()
 
 	m.enter()
@@ -95,7 +98,7 @@ func TestMenuInputAltDoesNotOpenALaterMenuAsKeyboard(t *testing.T) {
 	m.leave()
 
 	m.enter()
-	m.menuSelect(menuSelectMouse)
+	m.menuSelect(menuSelectMouse, menuSelectHandle)
 	m.leave()
 	if m.byKeyboard() {
 		t.Fatal("Alt kept a later menu opened and clicked with the mouse as keyboard")
@@ -105,7 +108,7 @@ func TestMenuInputAltDoesNotOpenALaterMenuAsKeyboard(t *testing.T) {
 func TestMenuInputNestedMenusKeepTheSelectionOfTheOuterMenu(t *testing.T) {
 	var m menuInput
 	m.enter()
-	m.menuSelect(menuSelectMouse)
+	m.menuSelect(menuSelectMouse, menuSelectHandle)
 	m.enter()
 	if m.byKeyboard() {
 		t.Fatal("a submenu opened over a mouse selection reads as keyboard")
@@ -123,8 +126,8 @@ func TestMenuInputNestedMenusKeepTheSelectionOfTheOuterMenu(t *testing.T) {
 func TestMenuInputClosingNotificationKeepsTheSelection(t *testing.T) {
 	var m menuInput
 	m.enter()
-	m.menuSelect(menuSelectKeyboard)
-	m.menuSelect(menuSelectClosed)
+	m.menuSelect(menuSelectKeyboard, menuSelectHandle)
+	m.menuSelect(menuSelectClosed, 0)
 	if !m.byKeyboard() {
 		t.Fatal("the menus closing wiped the keyboard selection they ended with")
 	}
@@ -147,11 +150,36 @@ func TestMenuInputLeaveWithoutASession(t *testing.T) {
 func TestMenuInputKeyMenuAfterTheSessionClosed(t *testing.T) {
 	var m menuInput
 	m.enter()
-	m.menuSelect(menuSelectMouse)
+	m.menuSelect(menuSelectMouse, menuSelectHandle)
 	m.leave()
 	m.keyMenu()
 	m.enter()
 	if !m.byKeyboard() {
 		t.Fatal("Alt and F10 after a mouse menu do not read as keyboard")
+	}
+}
+
+func TestMenuInputKeyboardSessionSurvivesTheRealCloseNotification(t *testing.T) {
+	var m menuInput
+	m.keyMenu()
+	m.enter()
+	m.menuSelect(menuSelectKeyboardMenu, menuSelectHandle)
+	m.menuSelect(menuSelectKeyboard, menuSelectHandle)
+	m.menuSelect(menuSelectClosed, 0)
+	m.leave()
+	if !m.byKeyboard() {
+		t.Fatal("the real menu close notification replaced the keyboard selection with pointer input")
+	}
+}
+
+func TestMenuInputMouseSessionSurvivesTheRealCloseNotification(t *testing.T) {
+	var m menuInput
+	m.enter()
+	m.menuSelect(menuSelectMouseMenu, menuSelectHandle)
+	m.menuSelect(menuSelectMouse, menuSelectHandle)
+	m.menuSelect(menuSelectClosed, 0)
+	m.leave()
+	if m.byKeyboard() {
+		t.Fatal("the real menu close notification replaced the pointer selection with keyboard input")
 	}
 }

@@ -204,3 +204,41 @@ func TestDisabledActionsShareTheNeutralFaceAndInk(t *testing.T) {
 		})
 	}
 }
+
+func TestButtonHintShowsOnceForPointerAndKeyboard(t *testing.T) {
+	const hint = "Save document · ⌘S"
+	for _, trigger := range []string{"focus", "hover"} {
+		t.Run(trigger, func(t *testing.T) {
+			tt := ui.NewTester(onChrome(func(c *ui.Context) {
+				portrait.ButtonWith(c, "Save", "Save document", portrait.ButtonSpec{Look: portrait.ActionPrimary, Hint: hint})
+			}), 360, 160)
+			tt.Frame()
+			button, ok := tt.AccessByRole(ui.RoleButton, "Save document")
+			if !ok {
+				t.Fatal("button missing from the accessibility tree")
+			}
+			switch trigger {
+			case "focus":
+				tt.Key(0, ui.KeyTab)
+			case "hover":
+				tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+			}
+			tt.Advance(time.Second)
+			shown := 0
+			for _, text := range tt.Texts() {
+				if text == hint {
+					shown++
+				}
+			}
+			if shown != 1 {
+				t.Fatalf("%d hints show for the %s button: %q", shown, trigger, tt.Texts())
+			}
+			if button.Description != hint {
+				t.Fatalf("description %q, want %q", button.Description, hint)
+			}
+			if r, found := tt.FindText(hint); !found || r.W <= 0 || r.H <= 0 {
+				t.Fatalf("hint is not painted: %+v, found %v", r, found)
+			}
+		})
+	}
+}

@@ -3,7 +3,6 @@ package diagnostics
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -112,19 +111,31 @@ func redactReadiness(home string, dependency readiness.Readiness) readiness.Read
 }
 
 func RedactHome(home, value string) string {
+	home = strings.TrimRight(home, `/\`)
 	if value == "" || home == "" {
 		return value
 	}
-	home = strings.TrimRight(home, string(filepath.Separator))
-	if home == "" || !strings.HasPrefix(value, home) {
-		return value
+	var out strings.Builder
+	for rest := value; ; {
+		at := strings.Index(rest, home)
+		if at < 0 {
+			out.WriteString(rest)
+			return out.String()
+		}
+		after := rest[at+len(home):]
+		out.WriteString(rest[:at])
+		if wholePath(rest[:at], after) {
+			out.WriteString("~")
+		} else {
+			out.WriteString(home)
+		}
+		rest = after
 	}
-	rest := strings.TrimPrefix(value, home)
-	if rest == "" {
-		return "~"
+}
+
+func wholePath(before, after string) bool {
+	if before != "" && !strings.ContainsRune(" \t\n\"'(=:,;", rune(before[len(before)-1])) {
+		return false
 	}
-	if rest[0] != '/' && rest[0] != filepath.Separator {
-		return value
-	}
-	return "~" + rest
+	return after == "" || strings.ContainsRune(`/\ "').,;:`+"\n\t", rune(after[0]))
 }

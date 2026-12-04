@@ -33,7 +33,7 @@ func findDependency(t *testing.T, report diagnostics.Report, name string) readin
 	return readiness.Readiness{}
 }
 
-func TestRedactHomeReplacesOnlyWholePathPrefixes(t *testing.T) {
+func TestRedactHomeReplacesEveryWholeHomePath(t *testing.T) {
 	cases := []struct{ home, value, want string }{
 		{"/Users/ada", "/Users/ada/.local/bin/pi", "~/.local/bin/pi"},
 		{"/Users/ada", "/Users/ada", "~"},
@@ -41,6 +41,10 @@ func TestRedactHomeReplacesOnlyWholePathPrefixes(t *testing.T) {
 		{"/Users/ada", "/opt/homebrew/bin/pandoc", "/opt/homebrew/bin/pandoc"},
 		{"", "/Users/ada/report.md", "/Users/ada/report.md"},
 		{"/Users/ada", "", ""},
+		{"/Users/ada", "Searched: /Users/ada/.local/bin, /opt/homebrew/bin, /Users/ada/.bun/bin", "Searched: ~/.local/bin, /opt/homebrew/bin, ~/.bun/bin"},
+		{"/Users/ada", "Feynman exited: open /Users/ada/.feynman/agent.json: denied", "Feynman exited: open ~/.feynman/agent.json: denied"},
+		{"/Users/ada", "copied from /Users/adam/notes and /Users/ada", "copied from /Users/adam/notes and ~"},
+		{"/Users/ada", "/srv/Users/ada/bin", "/srv/Users/ada/bin"},
 	}
 	for _, tt := range cases {
 		if got := diagnostics.RedactHome(tt.home, tt.value); got != tt.want {

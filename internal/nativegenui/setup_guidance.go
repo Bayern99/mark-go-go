@@ -35,6 +35,7 @@ func (operations backendOperations) reset() {
 }
 
 func (p *panel) drawSetupHead(c *ui.Context, _ nativeui.SettingsQuery) {
+	p.applyPending()
 	if p.setupRequired() {
 		p.setupStarted = true
 	}

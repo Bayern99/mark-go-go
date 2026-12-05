@@ -189,11 +189,17 @@ type windowHost struct {
 	// the GPU renderer or refresh, to be able to draw it (displayWaiter);
 	// wake and displayReady draw it then, at the time the display asked
 	// for it (waitedAt).
-	waiting      bool
-	waitingOn    displayWaiter
-	waitedAt     time.Time
-	wake         func()
-	displayReady func()
+	waiting       bool
+	waitingOn     displayWaiter
+	waitedAt      time.Time
+	waitedDur     time.Duration
+	waitedSrc     string
+	deferredDur   time.Duration
+	deferredSrc   string
+	deferredFrame bool
+	framePacing   time.Duration
+	wake          func()
+	displayReady  func()
 	// refresh paces the frames drawn in memory on a surface that shows
 	// them at once (platform.RefreshSurface); nil until one is.
 	refresh *refreshWaiter
@@ -390,13 +396,48 @@ func (h *windowHost) event(ev platform.SurfaceEvent) bool {
 		h.tellOccluded()
 	}
 	if ev.Kind == platform.SurfaceFrame {
-		if ev.Paced && h.waitDisplay(time.Now()) {
+		at := ev.PresentTime
+		if at.IsZero() {
+			at = time.Now()
+		}
+		if ev.Paced && h.waitDisplay(at, ev.FrameDuration, ev.FrameSource) {
 			return true
 		}
 		h.waiting, h.waitingOn = false, nil
 		h.frameAsked, h.unshown = false, false
 		h.framing = true
-		defer func() { h.framing = false }()
+		if h.deferredFrame {
+			h.deferredFrame = false
+			dur := h.deferredDur
+			src := ev.FrameSource
+			if src == "" {
+				src = h.deferredSrc
+			}
+			if !pacing.Uncapped {
+				h.framePacing = dur
+			} else {
+				h.framePacing = 0
+			}
+			if h.rt.stats != nil {
+				h.rt.stats.noteFrame(h.rt.frameAt, dur, src)
+			}
+		} else {
+			if !ev.PresentTime.IsZero() {
+				h.rt.frameAt = ev.PresentTime
+			}
+			if ev.Paced && !pacing.Uncapped {
+				h.framePacing = ev.FrameDuration
+			} else {
+				h.framePacing = 0
+			}
+			if h.rt.stats != nil {
+				h.rt.stats.noteFrame(ev.PresentTime, ev.FrameDuration, ev.FrameSource)
+			}
+		}
+		defer func() {
+			h.framing = false
+			h.framePacing = 0
+		}()
 	}
 	return h.rt.event(ev)
 }
@@ -407,14 +448,25 @@ func (h *windowHost) event(ev platform.SurfaceEvent) bool {
 // the main thread, as for a drawable the display holds most of a refresh,
 // the frame draws once it can, built with the input that came meanwhile,
 // at the time it was asked for, so that what moves keeps its pace.
-func (h *windowHost) waitDisplay(at time.Time) bool {
+func (h *windowHost) waitDisplay(at time.Time, dur time.Duration, src string) bool {
 	w := h.waiter()
 	p, paced := h.conn.Surface.(platform.PacedSurface)
 	if w == nil || !paced || h.conn.Post == nil {
 		return false
 	}
 	if h.waiting && h.waitingOn == w {
-		// Refreshes passing meanwhile ask for the same frame.
+		// Refreshes passing meanwhile ask for the same frame; advance the
+		// target scanout time so when the drawable frees up we animate to
+		// the latest refresh rather than a stale past tick.
+		if h.waitedAt.IsZero() || at.After(h.waitedAt) {
+			h.waitedAt = at
+		}
+		if dur > 0 {
+			h.waitedDur = dur
+		}
+		if src != "" {
+			h.waitedSrc = src
+		}
 		return true
 	}
 	if h.wake == nil {
@@ -424,6 +476,9 @@ func (h *windowHost) waitDisplay(at time.Time) bool {
 			}
 			h.waiting, h.waitingOn = false, nil
 			h.rt.frameAt = h.waitedAt
+			h.deferredDur = h.waitedDur
+			h.deferredSrc = h.waitedSrc
+			h.deferredFrame = true
 			p.FrameNow()
 		}
 		h.wake = func() { h.conn.Post(h.displayReady) }
@@ -431,7 +486,7 @@ func (h *windowHost) waitDisplay(at time.Time) bool {
 	if w.Ready(h.wake) {
 		return false
 	}
-	h.waiting, h.waitingOn, h.waitedAt = true, w, at
+	h.waiting, h.waitingOn, h.waitedAt, h.waitedDur, h.waitedSrc = true, w, at, dur, src
 	return true
 }
 
@@ -479,6 +534,10 @@ type wideRenderer interface {
 	// drawables of a wide gamut, or their nearest sRGB ones, and reports
 	// whether they do.
 	SetWide(on bool) bool
+}
+
+type pacedRenderer interface {
+	SetFramePacing(refresh time.Duration)
 }
 
 // A window whose screen shows more than sRGB, as a Mac's Display P3
@@ -662,6 +721,9 @@ func (h *windowHost) screenWide() bool {
 func (h *windowHost) render(s *scene.Scene) bool {
 	for try := 0; h.gpu != nil; try++ {
 		g := h.gpu
+		if p, ok := g.(pacedRenderer); ok {
+			p.SetFramePacing(h.framePacing)
+		}
 		err := g.Render(s)
 		if err == nil {
 			return true

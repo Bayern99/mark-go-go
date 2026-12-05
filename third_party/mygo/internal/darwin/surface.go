@@ -67,9 +67,10 @@ var (
 	caPassArmed bool
 	// caPassCallout is the observer's callback, made once (purego callbacks
 	// are never freed), and observerCreate and addObserver what arms it.
-	caPassCallout  uintptr
-	observerCreate func(alloc uintptr, activities uint, repeats bool, order int, callout, ctx uintptr) uintptr
-	addObserver    func(rl, observer, mode uintptr)
+	caPassCallout      uintptr
+	observerCreate     func(alloc uintptr, activities uint, repeats bool, order int, callout, ctx uintptr) uintptr
+	addObserver        func(rl, observer, mode uintptr)
+	caCurrentMediaTime func() float64
 )
 
 const (
@@ -103,6 +104,11 @@ func loadSurface() {
 			caPass++
 			caPassArmed = false
 		})
+		if libQC, err := purego.Dlopen("/System/Library/Frameworks/QuartzCore.framework/QuartzCore", purego.RTLD_GLOBAL|purego.RTLD_NOW); err == nil {
+			if _, err := purego.Dlsym(libQC, "CACurrentMediaTime"); err == nil {
+				purego.RegisterLibFunc(&caCurrentMediaTime, libQC, "CACurrentMediaTime")
+			}
+		}
 	})
 }
 
@@ -136,20 +142,13 @@ type surface struct {
 	view     id
 	tracking id
 	link     id // CADisplayLink (macOS 14), nil before
-	// The display link runs while frames follow each other (linkRunning),
-	// and due is whether its next tick draws one. Without a display link,
-	// a timer paces frames at the display's rate: timing is true while
-	// one is due. lastFrame is when the last frame began, and framePass
-	// the pass of the run loop that drew it (caPass); resized tells that
-	// the view changed size or scale since.
-	linkRunning bool
-	due         bool
-	// deferred tells that the content left the last paced frame to draw
-	// later (FrameNow): the link keeps running meanwhile. soon tells that
-	// a frame waits for the backend's queue (drawSoon), asked for after
-	// the frame that began at soonAfter, and drawn that the content's
-	// first frame reached the surface (FirstFrame).
-	deferred  bool
+	// linkHasRateRange reports whether s.link accepts setPreferredFrameRateRange:.
+	linkHasRateRange bool
+	// linkState tracks whether the display link runs, whether its next tick
+	// draws a frame, whether a paced frame is deferred awaiting a drawable,
+	// and the active ProMotion CAFrameRateRange.
+	linkState linkState
+	clock     presentClock
 	timing    bool
 	soon      bool
 	drawn     bool
@@ -230,6 +229,7 @@ func (w *window) createSurface(content NSRect) {
 	send(s.view, "addTrackingArea:", uintptr(s.tracking))
 	if respondsTo(s.view, "displayLinkWithTarget:selector:") {
 		s.link = retain(send(s.view, "displayLinkWithTarget:selector:", uintptr(s.view), uintptr(sel("mygoTick:"))))
+		s.linkHasRateRange = respondsTo(s.link, "setPreferredFrameRateRange:")
 		send(s.link, "setPaused:", 1)
 		send(s.link, "addToRunLoop:forMode:", uintptr(send(class("NSRunLoop"), "mainRunLoop")), kCFRunLoopCommonModes)
 	}
@@ -270,6 +270,7 @@ func (b *Backend) watchCommandKeyUps() {
 func (s *surface) destroy() {
 	s.CancelDataDrag()
 	if s.link != 0 {
+		s.linkState.reset()
 		send(s.link, "invalidate")
 		release(s.link)
 		s.link = 0
@@ -425,25 +426,17 @@ func (s *surface) RequestFrame() {
 	// a view that asks for one in each would keep the backend's queue from
 	// ever emptying, and the main thread in it.
 	if s.link != 0 && sendBool(s.w.win, "isVisible") {
-		switch {
-		case s.linkRunning:
-			s.due = true
-		case time.Since(s.lastFrame) > 2*s.refresh() && (s.visible() || !s.drawn):
-			// After a pause, the frame draws at once, in this pass of the
-			// run loop (drawSoon). A window out of sight waits for the
-			// link, which ticks once it shows: AppKit draws the views of
-			// hidden windows too. The first frame draws at once all the
-			// same: the link does not tick for a window made hidden, which
-			// that frame makes ready to show (OnReadyToShow).
+		if !s.drawn {
+			// The first frame draws at once: the link does not tick for a
+			// window made hidden, which that frame makes ready to show
+			// (OnReadyToShow).
 			s.drawSoon()
-		default:
-			// Frames that follow each other draw at the display's
-			// refreshes; the link keeps running while they come, rather
-			// than pausing after each, which costs a call to the window
-			// server.
-			s.due, s.linkRunning = true, true
-			send(s.link, "setPaused:", 0)
+			return
 		}
+		// Wake or keep the display link running with the target ProMotion
+		// rate range locked so Frame 0 and all subsequent frames are
+		// consistently VSync-paced on mygoTick: with targetTimestamp.
+		s.linkState.request(s.RefreshRate(), s.applyRateRange, s.setLinkPaused)
 		return
 	}
 	if s.timing {
@@ -527,8 +520,26 @@ func (s *surface) drawSoon() {
 			s.RequestFrame()
 			return
 		}
-		s.frameNow(false)
+		s.frameNow(false, s.clock.sampleImmediate(time.Now()), desiredFrameDuration(s.linkState.explicitFPS, s.RefreshRate()), "drawSoon")
 	})
+}
+
+func (s *surface) applyRateRange(r caFrameRateRange) {
+	if s.link != 0 && s.linkHasRateRange {
+		msgSetRateRange(s.link, sel("setPreferredFrameRateRange:"), r)
+	}
+}
+
+func (s *surface) setLinkPaused(paused bool) {
+	if s.link != 0 {
+		send(s.link, "setPaused:", boolArg(paused))
+	}
+}
+
+func (s *surface) pauseLink() {
+	if s.link != 0 {
+		s.linkState.pause(s.applyRateRange, s.setLinkPaused)
+	}
 }
 
 // SetFrameRate has the display link tick fps times a second, or at the
@@ -540,19 +551,14 @@ func (s *surface) SetFrameRate(fps float64) {
 	if s.link == 0 {
 		return
 	}
-	r := caFrameRateRange{} // CAFrameRateRangeDefault: the display's
-	if fps > 0 {
-		f := float32(fps)
-		r = caFrameRateRange{Minimum: f, Maximum: f, Preferred: f}
-	}
-	msgSetRateRange(s.link, sel("setPreferredFrameRateRange:"), r)
+	s.linkState.setExplicitFPS(fps, s.RefreshRate(), s.applyRateRange)
 }
 
 // FrameNow draws a frame at once, for one the display link's tick left to
 // draw until the renderer had a drawable.
 func (s *surface) FrameNow() {
 	if !s.w.closed {
-		s.frameNow(false)
+		s.frameNow(false, time.Time{}, 0, "deferred")
 	}
 }
 
@@ -567,12 +573,18 @@ func (s *surface) FrameNow() {
 // (deferred). Any frame it draws instead, paced or not, as a resize's,
 // draws what the one left would have, and the content draws that one no
 // more: deferred holds only while the last frame sent was left.
-func (s *surface) frameNow(paced bool) {
+func (s *surface) frameNow(paced bool, presentAt time.Time, frameDur time.Duration, src string) {
 	s.resized = false
 	s.framePass = caPass
 	armPass()
 	s.lastFrame = time.Now()
-	s.deferred = s.send(platform.SurfaceEvent{Kind: platform.SurfaceFrame, Paced: paced}) && paced
+	s.linkState.deferred = s.send(platform.SurfaceEvent{
+		Kind:          platform.SurfaceFrame,
+		Paced:         paced,
+		PresentTime:   presentAt,
+		FrameDuration: frameDur,
+		FrameSource:   src,
+	}) && paced
 }
 
 // presentsWithTransaction reports whether the GPU renderer's CAMetalLayer
@@ -1337,32 +1349,37 @@ func registerSurfaceClass() {
 			// live resize, as zooming animates it, displays the view for
 			// each of its sizes within one pass of the run loop,
 			// committing each: those frames draw at once too.
-			if send(self, "inLiveResize") == 0 && (s.resized && s.presentsWithTransaction() || !s.resized && s.framePass == caPass) {
+			if send(self, "inLiveResize") == 0 && (s.resized && s.presentsWithTransaction() || !s.resized && (s.framePass == caPass || (s.drawn && s.link != 0 && s.linkState.running))) {
 				s.lastFrame = time.Now()
 				s.RequestFrame()
 				return
 			}
-			s.frameNow(false)
+			s.frameNow(false, s.clock.sampleImmediate(time.Now()), desiredFrameDuration(s.linkState.explicitFPS, s.RefreshRate()), "updateLayer")
 		}),
 		method("mygoTick:", func(self id, _ objc.SEL, link id) {
 			s := b().surfaceOf(self)
-			if s == nil || !s.due && !s.deferred {
-				// No frame was asked for since the last refresh, nor
-				// does the content wait to draw the last one.
+			if s == nil {
 				send(link, "setPaused:", 1)
-				if s != nil {
-					s.linkRunning = false
-				}
 				return
 			}
-			s.due = false
-			if sendBool(send(self, "layer"), "needsDisplay") {
+			if !s.linkState.tick(s.applyRateRange, s.setLinkPaused) {
+				return
+			}
+			if sendBool(send(self, "layer"), "needsDisplay") && (s.resized || !s.drawn || send(self, "inLiveResize") != 0) {
 				// AppKit displays the view in this pass, as after a
 				// resize (the view's needsDisplay tells nothing): the
 				// frame shows with the window's changes then.
 				return
 			}
-			s.frameNow(true)
+			now := time.Now()
+			var caNow, targetTS float64
+			if caCurrentMediaTime != nil {
+				caNow = caCurrentMediaTime()
+				targetTS = msgFloat(link, sel("targetTimestamp"))
+			}
+			presentAt := s.clock.sampleFromLink(now, caNow, targetTS)
+			frameDur := desiredFrameDuration(s.linkState.explicitFPS, s.RefreshRate())
+			s.frameNow(true, presentAt, frameDur, "link")
 		}),
 		method("mygoTimer:", func(self id, _ objc.SEL, timer id) {
 			// A closed window's view lives until its timer fires.
@@ -1370,7 +1387,7 @@ func registerSurfaceClass() {
 				s.timing = false
 				// Uncapped, the content may leave the frame to draw
 				// once the renderer can (frameSoon).
-				s.frameNow(pacing.Uncapped)
+				s.frameNow(pacing.Uncapped, s.clock.sampleImmediate(time.Now()), desiredFrameDuration(s.linkState.explicitFPS, s.RefreshRate()), "timer")
 			}
 		}),
 		method("setFrameSize:", func(self id, cmd objc.SEL, size NSSize) {
@@ -1384,6 +1401,7 @@ func registerSurfaceClass() {
 		}),
 		method("viewDidChangeBackingProperties", func(self id, _ objc.SEL) {
 			if s := b().surfaceOf(self); s != nil {
+				s.linkState.syncMaxFPS(s.RefreshRate(), s.applyRateRange)
 				s.resized = true
 				s.send(platform.SurfaceEvent{Kind: platform.SurfaceResize})
 				send(self, "setNeedsDisplay:", 1)

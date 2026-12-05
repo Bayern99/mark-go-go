@@ -115,24 +115,25 @@ var (
 	loadOnce sync.Once
 	errLoad  error
 
-	msgSend           uintptr
-	poolPush, poolPop uintptr
-	createDevice      func() id
-	srgb              uintptr
-	extendedSRGB      uintptr
-	msgReplaceRegion  func(obj id, sel objc.SEL, r mtlRegion, level uint, bytes unsafe.Pointer, bytesPerRow uint)
-	msgGetBytes       func(obj id, sel objc.SEL, bytes unsafe.Pointer, bytesPerRow uint, r mtlRegion, level uint)
-	msgSetClearColor  func(obj id, sel objc.SEL, c mtlClearColor)
-	msgSetSize        func(obj id, sel objc.SEL, s cgSize)
-	msgSetRect        func(obj id, sel objc.SEL, r cgRect)
-	msgRect           func(obj id, sel objc.SEL) cgRect
-	msgSetFloat       func(obj id, sel objc.SEL, v float64)
-	selMu             sync.Mutex
-	selectors         = map[string]objc.SEL{}
-	renderPass        id // MTLRenderPassDescriptor
+	msgSend               uintptr
+	poolPush, poolPop     uintptr
+	createDevice          func() id
+	srgb                  uintptr
+	extendedSRGB          uintptr
+	msgReplaceRegion      func(obj id, sel objc.SEL, r mtlRegion, level uint, bytes unsafe.Pointer, bytesPerRow uint)
+	msgGetBytes           func(obj id, sel objc.SEL, bytes unsafe.Pointer, bytesPerRow uint, r mtlRegion, level uint)
+	msgSetClearColor      func(obj id, sel objc.SEL, c mtlClearColor)
+	msgSetSize            func(obj id, sel objc.SEL, s cgSize)
+	msgSetRect            func(obj id, sel objc.SEL, r cgRect)
+	msgRect               func(obj id, sel objc.SEL) cgRect
+	msgSetFloat           func(obj id, sel objc.SEL, v float64)
+	msgPresentAfterMinDur func(obj id, sel objc.SEL, drawable id, duration float64)
+	selMu                 sync.Mutex
+	selectors             = map[string]objc.SEL{}
+	renderPass            id // MTLRenderPassDescriptor
 
 	// The selectors sent for each batch, looked up once.
-	selSetPipeline, selSetFragmentTexture, selSetScissorRects, selDraw objc.SEL
+	selSetPipeline, selSetFragmentTexture, selSetScissorRects, selDraw, selPresentAfterMinDur objc.SEL
 
 	dispatchDataCreate, dispatchRelease uintptr
 
@@ -228,12 +229,14 @@ func load() error {
 		purego.RegisterFunc(&msgSetSize, msgSend)
 		purego.RegisterFunc(&msgSetRect, msgSend)
 		purego.RegisterFunc(&msgSetFloat, msgSend)
+		purego.RegisterFunc(&msgPresentAfterMinDur, msgSend)
 		purego.RegisterFunc(&msgRect, stret)
 		renderPass = class("MTLRenderPassDescriptor")
 		selSetPipeline = sel("setRenderPipelineState:")
 		selSetFragmentTexture = sel("setFragmentTexture:atIndex:")
 		selSetScissorRects = sel("setScissorRects:count:")
 		selDraw = sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:")
+		selPresentAfterMinDur = sel("presentDrawable:afterMinimumDuration:")
 		srgb, _, _ = purego.SyscallN(colorSpace, *(*uintptr)(ptr(name)))
 		extendedSRGB, _, _ = purego.SyscallN(colorSpace, *(*uintptr)(ptr(extendedName)))
 	})
@@ -456,9 +459,12 @@ type Renderer struct {
 	// transaction, and holes that the last frame had holes (web views
 	// under it). pre fetches the drawables of frames following each
 	// other, and pending is a frame waiting for its drawable (present.go).
-	synced, holes bool
-	pre           presenter
-	pending       pendingFrame
+	synced, holes         bool
+	pre                   presenter
+	pending               pendingFrame
+	pendingBackdrops      []image.Rectangle
+	frameDuration         time.Duration
+	hasPresentAfterMinDur bool
 	// post runs a function on the main thread (SetPost), fetched has the
 	// presenter's thread draw pending through it, and wake is what Ready
 	// was given while a frame was pending.
@@ -1216,6 +1222,7 @@ func (r *Renderer) prepare(s *scene.Scene) (cb id, built *scene.Scene, err error
 		if err := need(cb, "command buffer", "renderCommandEncoderWithDescriptor:", "commit", "presentDrawable:", "waitUntilScheduled", "waitUntilCompleted", "status", "blitCommandEncoder"); err != nil {
 			return 0, nil, err
 		}
+		r.hasPresentAfterMinDur = byte(send(cb, "respondsToSelector:", uintptr(selPresentAfterMinDur))) != 0
 	}
 	// Canvases first, into textures of their own, which the frame samples.
 	s.EachCanvas(func(c *scene.Image) {
@@ -1880,7 +1887,7 @@ func (r *Renderer) render(s *scene.Scene) error {
 		send(cb, "waitUntilScheduled")
 		send(drawable, "present")
 	} else {
-		send(cb, "presentDrawable:", drawable)
+		r.presentDrawable(cb, drawable, minPresentDuration(r.frameDuration, pacing.Uncapped))
 		send(cb, "commit")
 		// The next frame's drawable, while this one is shown.
 		r.pre.start(r.layer)

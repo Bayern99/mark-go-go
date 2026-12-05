@@ -158,6 +158,58 @@ func (d *Differ) Match(j int) (int, bool) {
 // draws, within the clips around it.
 func (d *Differ) Bounds() []image.Rectangle { return d.next }
 
+// BackdropAreas appends the combined backdrop and bounds rectangle of each
+// backdrop-reading effect in s (after Diff) to dst and returns it.
+func (d *Differ) BackdropAreas(s *Scene, dst []image.Rectangle) []image.Rectangle {
+	if len(s.Effects) == 0 {
+		return dst
+	}
+	for i := range s.Ops {
+		op := &s.Ops[i]
+		if op.Kind != OpEffect || int(op.Start) >= len(s.Effects) || d.next[i].Empty() {
+			continue
+		}
+		fx := &s.Effects[op.Start]
+		if fx.Effect == nil || !fx.Effect.Backdrop {
+			continue
+		}
+		need := s.BackdropOf(op.Transform.Bounds(op.Rect), fx.Blur, s.Width, s.Height).Area.Union(d.next[i])
+		dst = append(dst, need)
+	}
+	return dst
+}
+
+// GrowBackdrops expands damage to include every rectangle in areas that
+// overlaps it, merging overlapping rectangles until stable.
+func GrowBackdrops(areas, damage []image.Rectangle) []image.Rectangle {
+	if len(areas) == 0 || len(damage) == 0 {
+		return damage
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, need := range areas {
+			for _, r := range damage {
+				if r.Overlaps(need) && !need.In(r) {
+					damage = addRect(damage, need)
+					changed = true
+					break
+				}
+			}
+		}
+		for i := 0; i < len(damage); i++ {
+			for j := i + 1; j < len(damage); j++ {
+				if damage[i].Overlaps(damage[j]) {
+					damage[i] = damage[i].Union(damage[j])
+					damage = append(damage[:j], damage[j+1:]...)
+					changed = true
+					j = i
+				}
+			}
+		}
+	}
+	return damage
+}
+
 // AddBackdrops adds to damage, rectangles to redraw in s after Diff, the
 // effects of s that read their backdrops it meets, with those backdrops,
 // and returns it: an effect reads its backdrop after drawing the

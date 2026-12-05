@@ -1,8 +1,10 @@
 package platform
 
 import (
-	"github.com/egoist/mygo/transfer"
 	"image"
+	"time"
+
+	"github.com/egoist/mygo/transfer"
 )
 
 // Surface is the drawing area of a window created with
@@ -683,6 +685,16 @@ type SurfaceEvent struct {
 	// once the display can take it, which it tells by returning true from
 	// SurfaceEvent; the refreshes go on meanwhile.
 	Paced bool
+	// PresentTime is the target display scanout time for a SurfaceFrame
+	// mapped onto Go's monotonic clock, or zero when unavailable.
+	PresentTime time.Time
+	// FrameDuration is the target refresh period for a SurfaceFrame, or zero
+	// when unavailable.
+	FrameDuration time.Duration
+	// FrameSource names what triggered a SurfaceFrame (for diagnostics such
+	// as MYGO_FRAME_STATS), e.g. "link", "updateLayer", "drawSoon", "timer",
+	// or "deferred".
+	FrameSource string
 }
 
 // PointerKind is the kind of device of a pointer event.

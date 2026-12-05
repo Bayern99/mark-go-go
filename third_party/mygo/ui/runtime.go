@@ -1076,9 +1076,17 @@ func (rt *engine) now() time.Time {
 	return time.Now()
 }
 
+func (rt *engine) peekFrameTime() time.Time {
+	if !rt.frameAt.IsZero() {
+		return rt.frameAt
+	}
+	return rt.now()
+}
+
 // frameTime returns the time of a frame starting: when the display's
 // refresh asked for it, for a frame that waited for the display to be
-// able to show it, so that what moves keeps its pace; now otherwise.
+// able to show it or carried a presentation timestamp, so that what moves
+// keeps its pace; now otherwise.
 func (rt *engine) frameTime() time.Time {
 	if t := rt.frameAt; !t.IsZero() {
 		rt.frameAt = time.Time{}
@@ -1152,7 +1160,7 @@ func (rt *engine) paceSkips() bool {
 		return false
 	}
 	due := time.Duration((float32(rt.paceEvery) - 0.5) * float32(time.Second) / hz)
-	return rt.now().Sub(rt.pacedAt) < due
+	return rt.peekFrameTime().Sub(rt.pacedAt) < due
 }
 
 // repaintNow asks for the frame that Painter.After asked for, unless
@@ -1190,7 +1198,7 @@ func (rt *engine) surfaceFrame() {
 		rt.host.requestFrame()
 		return
 	}
-	rt.pacedAt = rt.now()
+	rt.pacedAt = rt.peekFrameTime()
 	if next := rt.pacedNext; !next.IsZero() {
 		// The frame the timer asked for keeps the pace's own times, as the
 		// timer fires a little late: frames would come later and later.

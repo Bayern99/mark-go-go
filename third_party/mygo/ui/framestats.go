@@ -78,6 +78,17 @@ type frameStats struct {
 	// rateFrames how many ended since, the last at rateLast.
 	rateFrom, rateLast time.Time
 	rateFrames         int
+	// Presentation-clock pacing diagnostics (only active when MYGO_FRAME_STATS is set).
+	prevStart   time.Time
+	wallDt      time.Duration
+	hasWallDt   bool
+	presentAt   time.Time
+	prevPresent time.Time
+	targetDt    time.Duration
+	hasTargetDt bool
+	refreshDur  time.Duration
+	frameSrc    string
+	hasFrame    bool
 }
 
 // rateGap is a pause between frames that starts the count of the frame
@@ -112,6 +123,16 @@ func (f *frameStats) read() (v [stats]float64) {
 	return v
 }
 
+func (f *frameStats) noteFrame(presentAt time.Time, refresh time.Duration, src string) {
+	if f == nil {
+		return
+	}
+	f.presentAt = presentAt
+	f.refreshDur = refresh
+	f.frameSrc = src
+	f.hasFrame = true
+}
+
 // begin starts measuring a frame. The methods of a nil frameStats do
 // nothing, as frames go while MYGO_FRAME_STATS is unset.
 func (f *frameStats) begin(rt *engine) {
@@ -122,6 +143,36 @@ func (f *frameStats) begin(rt *engine) {
 	f.laps, f.passes = [phases]time.Duration{}, 0
 	f.start = time.Now()
 	f.last = f.start
+	if !f.prevStart.IsZero() {
+		f.wallDt = f.start.Sub(f.prevStart)
+		f.hasWallDt = true
+	} else {
+		f.wallDt = 0
+		f.hasWallDt = false
+	}
+	f.prevStart = f.start
+	if !f.hasFrame {
+		f.presentAt, f.refreshDur, f.frameSrc = time.Time{}, 0, ""
+	}
+	f.hasFrame = false
+	if !f.presentAt.IsZero() {
+		if !f.prevPresent.IsZero() {
+			f.targetDt = f.presentAt.Sub(f.prevPresent)
+			f.hasTargetDt = true
+		} else {
+			f.targetDt = 0
+			f.hasTargetDt = false
+		}
+		f.prevPresent = f.presentAt
+	} else {
+		f.targetDt = 0
+		f.hasTargetDt = false
+	}
+	if f.refreshDur <= 0 {
+		if hz := rt.host.refreshRate(); hz > 0 {
+			f.refreshDur = time.Duration(float64(time.Second) / float64(hz))
+		}
+	}
 }
 
 // lap ends a part of the frame.
@@ -178,9 +229,20 @@ func (f *frameStats) end(rt *engine) {
 	if d[statCycles] > 0 || d[statAssist] > 0 {
 		gc = fmt.Sprintf("GC: %.0f cycles ended, %s ms of assists", d[statCycles], ms(time.Duration(d[statAssist]*float64(time.Second))))
 	}
-	frameLog(fmt.Sprintf("mygo: frame %d took %s ms: build %s%s, layout %s, paint %s, present %s (%s), other %s; meanwhile the process made about %.0f allocations, %.1f KB, %d text layouts; %s",
+	fmtDur := func(d time.Duration, ok bool) string {
+		if !ok {
+			return "-"
+		}
+		return ms(d) + "ms"
+	}
+	src := f.frameSrc
+	if src == "" {
+		src = "immediate"
+	}
+	frameLog(fmt.Sprintf("mygo: frame %d took %s ms: build %s%s, layout %s, paint %s, present %s (%s), other %s; meanwhile the process made about %.0f allocations, %.1f KB, %d text layouts; %s; pacing src=%s dt=%s targetDt=%s refresh=%s",
 		rt.frame, ms(total), ms(f.laps[phaseBuild]), passes, ms(f.laps[phaseLayout]), ms(f.laps[phasePaint]), ms(f.laps[phasePresent]), path, ms(other),
-		d[statObjects]+d[statTiny], d[statBytes]/1024, rt.text.LayoutsMade()-f.layouts, gc))
+		d[statObjects]+d[statTiny], d[statBytes]/1024, rt.text.LayoutsMade()-f.layouts, gc,
+		src, fmtDur(f.wallDt, f.hasWallDt), fmtDur(f.targetDt, f.hasTargetDt), fmtDur(f.refreshDur, f.refreshDur > 0)))
 }
 
 // rate counts a frame that ran from start to end while frames are uncapped

@@ -2769,6 +2769,9 @@ func registerWindowDelegate() {
 					kind := platform.SurfaceShown
 					if !w.surface.visible() {
 						kind = platform.SurfaceHidden
+						if !sendBool(w.win, "isVisible") {
+							w.surface.pauseLink()
+						}
 					}
 					w.surface.send(platform.SurfaceEvent{Kind: kind})
 				}

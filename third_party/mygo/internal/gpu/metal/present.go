@@ -10,6 +10,7 @@ import (
 
 	"github.com/ebitengine/purego"
 
+	"github.com/egoist/mygo/internal/pacing"
 	"github.com/egoist/mygo/internal/scene"
 )
 
@@ -169,11 +170,42 @@ func (p *presenter) stop() {
 // content may build anew meanwhile (a capture).
 type pendingFrame struct {
 	cb id
-	// size and clear are the scene's, and whole tells that its effects
-	// read their backdrops, which drawing in part would add to the area
-	// drawn: it is drawn whole.
-	size  scene.Scene
-	whole bool
+	// size holds the scene dimensions and clear color; backdrops holds the
+	// precomputed backdrop+effect areas so finishPending can preserve partial
+	// redraws safely without retaining the mutable *scene.Scene.
+	size      scene.Scene
+	backdrops []image.Rectangle
+	minDur    float64
+}
+
+// SetFramePacing sets the target refresh period for the next paced frame,
+// or zero for unpaced presentation.
+func (r *Renderer) SetFramePacing(refresh time.Duration) {
+	r.frameDuration = refresh
+}
+
+// minPresentDuration computes the safe afterMinimumDuration argument for
+// MTLCommandBuffer presentDrawable:afterMinimumDuration:, leaving a 15%
+// (clamped to [1ms, 3ms]) margin below refresh so sub-millisecond VSync jitter
+// cannot miss a scanout boundary and halve 120Hz ProMotion to 60Hz.
+func minPresentDuration(refresh time.Duration, uncapped bool) float64 {
+	if uncapped || refresh <= 0 {
+		return 0
+	}
+	margin := min(max(refresh*15/100, time.Millisecond), 3*time.Millisecond)
+	d := refresh - margin
+	if d <= 0 {
+		return 0
+	}
+	return d.Seconds()
+}
+
+func (r *Renderer) presentDrawable(cb, drawable id, minDur float64) {
+	if minDur > 0 && r.hasPresentAfterMinDur && !pacing.Uncapped {
+		msgPresentAfterMinDur(cb, selPresentAfterMinDur, drawable, minDur)
+		return
+	}
+	send(cb, "presentDrawable:", drawable)
 }
 
 // SetPost gives the renderer post, which runs a function on the main
@@ -217,7 +249,12 @@ func (r *Renderer) stash(s *scene.Scene, damage []image.Rectangle, known bool) e
 	}
 	damage = r.pipelineDamage(damage, known)
 	r.ages.Add(damage, !known)
-	r.pending = pendingFrame{cb: send(cb, "retain"), whole: len(s.Effects) > 0}
+	r.pendingBackdrops = r.diff.BackdropAreas(s, r.pendingBackdrops[:0])
+	r.pending = pendingFrame{
+		cb:        send(cb, "retain"),
+		backdrops: r.pendingBackdrops,
+		minDur:    minPresentDuration(r.frameDuration, pacing.Uncapped),
+	}
 	r.pending.size.Width, r.pending.size.Height, r.pending.size.Clear = s.Width, s.Height, s.Clear
 	r.diff.Remember(s)
 	r.pipelines.Remember()
@@ -246,15 +283,18 @@ func (r *Renderer) finishPending(prefetch bool) error {
 	}
 	tex := send(drawable, "texture")
 	backdrops := func(d []image.Rectangle) []image.Rectangle { return d }
-	if p.whole {
-		backdrops = nil
+	if len(p.backdrops) > 0 {
+		areas := p.backdrops
+		backdrops = func(d []image.Rectangle) []image.Rectangle {
+			return scene.GrowBackdrops(areas, d)
+		}
 	}
 	if err := r.drawBuilt(p.cb, &p.size, tex, &r.drawState, r.partIn(p.size.Width, p.size.Height, tex, backdrops)); err != nil {
 		r.forgetFrames()
 		release(&p.cb)
 		return err
 	}
-	send(p.cb, "presentDrawable:", drawable)
+	r.presentDrawable(p.cb, drawable, p.minDur)
 	send(p.cb, "commit")
 	if prefetch {
 		r.pre.start(r.layer)

@@ -80,7 +80,7 @@ func (p *panel) alphaXiv(c *ui.Context) {
 				}
 			})
 			if p.alphaAskResult != nil {
-				resultText(c, p.alphaAskResult.Command, p.alphaAskResult.RawOutput, p.alphaAskResult.Error)
+				resultText(c, "alphaXiv answer", p.alphaAskResult.Command, p.alphaAskResult.RawOutput, p.alphaAskResult.Error)
 			}
 			ui.Row(c).Wrap().Gap(portrait.Form.Gap).Children(func() {
 				input(c, "alpha-repo", "Repository URL", &p.alphaRepoURL, "https://github.com/…").Basis(150).Grow(1)
@@ -90,7 +90,7 @@ func (p *panel) alphaXiv(c *ui.Context) {
 				}
 			})
 			if p.alphaCodeResult != nil {
-				resultText(c, p.alphaCodeResult.Command, p.alphaCodeResult.RawOutput, p.alphaCodeResult.Error)
+				resultText(c, "alphaXiv code review", p.alphaCodeResult.Command, p.alphaCodeResult.RawOutput, p.alphaCodeResult.Error)
 			}
 		})
 		portrait.Disclosure(c.Key("alpha-annotations"), "Annotations", p.alphaSectionState("alpha-annotations-open"), portrait.DisclosureSpec{}, func() {
@@ -122,12 +122,12 @@ func (p *panel) alphaXiv(c *ui.Context) {
 						text(c, portrait.Type.Meta, p.alphaAnnotation.Note).TextColor(portrait.Colors.Ink).FillWidth().Wrap()
 					}
 				} else {
-					resultText(c, p.alphaAnnotation.Command, p.alphaAnnotation.RawOutput, p.alphaAnnotation.Error)
+					resultText(c, "alphaXiv annotation", p.alphaAnnotation.Command, p.alphaAnnotation.RawOutput, p.alphaAnnotation.Error)
 				}
 			}
 		})
 		if s.alphaOutput != "" {
-			resultText(c, "alphaXiv", s.alphaOutput, s.cliError)
+			resultText(c, "alphaXiv", "", s.alphaOutput, s.cliError)
 		}
 	})
 }
@@ -169,7 +169,7 @@ func firstAlphaPaper(result feynman.CLIAlphaSearchResult) *feynman.CLIAlphaPaper
 
 func (p *panel) alphaResults(c *ui.Context, result feynman.CLIAlphaSearchResult) {
 	if !result.Parsed {
-		resultText(c, result.Command, result.RawOutput, result.Error)
+		resultText(c, "alphaXiv search", result.Command, result.RawOutput, result.Error)
 		return
 	}
 	groups := result.Groups
@@ -233,7 +233,7 @@ func (p *panel) alphaInspect() {
 
 func (p *panel) alphaPaper(c *ui.Context, result feynman.CLIAlphaPaperResult) {
 	if !result.Parsed {
-		resultText(c, result.Command, result.RawOutput, result.Error)
+		resultText(c, "alphaXiv paper", result.Command, result.RawOutput, result.Error)
 		return
 	}
 	portrait.RaisedCard(c.Key("alpha-paper-result")).Gap(portrait.Form.HelpGap).Padding(portrait.GenUI.CardPadding).Children(func() {

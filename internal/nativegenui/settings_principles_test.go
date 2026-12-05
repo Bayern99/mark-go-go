@@ -1,6 +1,7 @@
 package nativegenui
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
@@ -172,6 +173,39 @@ func TestGenUISettingsKeepsFailureMessageOnceWhenSetupDismissed(t *testing.T) {
 	uitest.NoRepeatedActions(t, app, ui.Rect{})
 	uitest.NoRepeatedText(t, app, ui.Rect{})
 	uitest.NoRepeatedReasonGroups(t, app, ui.Rect{}, []string{failure})
+}
+
+func TestGenUISettingsKeepsTheRefreshFailureBehindDiagnostics(t *testing.T) {
+	const raw = "exit status 127: fixture agent stderr detail"
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = genui.BackendAntigravity
+	p, _ := settingsPanel(t, settings)
+	work := syncedUI(p)
+	p.probe = func(string) (genui.ProbeResult, error) {
+		return genui.ProbeResult{Status: genui.AgentUnknown}, nil
+	}
+	p.refresh = func(string) (genui.ModelCatalog, error) {
+		return genui.ModelCatalog{}, errors.New(raw)
+	}
+	app := pageTester(p, "")
+	clickButton(t, app, "Test & Refresh")
+	runUI(t, work)
+	app.Frame()
+
+	if p.settingsDetail != raw {
+		t.Fatalf("the failure detail is %q, want the agent's raw error", p.settingsDetail)
+	}
+	if p.settingsMessage == "" || p.settingsMessage == raw {
+		t.Fatalf("the foreground message is %q, want a conclusion", p.settingsMessage)
+	}
+	if !app.HasText(p.settingsMessage) {
+		t.Fatalf("the page hides its conclusion: %q", app.Texts())
+	}
+	uitest.NoVisibleStrings(t, app, ui.Rect{}, raw)
+	uitest.NoRepeatedActions(t, app, ui.Rect{})
+	uitest.NoRepeatedText(t, app, ui.Rect{})
+	uitest.NoRepeatedReasonGroups(t, app, ui.Rect{}, []string{"The agent did not answer"})
+	uitest.HiddenBehindDisclosure(t, app, ui.Rect{}, "Failure details", portrait.Motion.Expand, raw)
 }
 
 func backendNameForTest(id string) string {

@@ -140,13 +140,27 @@ func mutedText(c *ui.Context, value string) {
 	text(c, portrait.Type.Meta, value).TextColor(portrait.Colors.Ink3)
 }
 
-func resultText(c *ui.Context, title, value string, errText string) {
-	if errText != "" {
-		portrait.Alert(c, portrait.Tones.Danger, errText, "")
+func resultText(c *ui.Context, label, command, value string, errText string) {
+	if errText == "" {
+		if value != "" {
+			portrait.OutputBlock(c.Key("result-"+label), label, value)
+		}
+		return
 	}
-	if value != "" {
-		portrait.OutputBlock(c.Key("result-"+title), title, value)
-	}
+	box := ui.Column(c.Key("result-" + label))
+	open := ui.Local(box, "result-details", func() bool { return false })
+	box.FillWidth().Gap(portrait.Form.Gap).Children(func() {
+		portrait.Alert(c, portrait.Tones.Danger, label+" did not finish. Run it in Terminal to see what it says.", "")
+		portrait.Disclosure(c.Key("result-details-"+label), label+" details", open, portrait.DisclosureSpec{}, func() {
+			if command != "" {
+				portrait.OutputBlock(c, "Command", command)
+			}
+			if value != "" {
+				portrait.OutputBlock(c, "Output", value)
+			}
+			portrait.OutputBlock(c, "Error", errText)
+		})
+	})
 }
 
 func markdownOptions(c *ui.Context, o *markdown.Options) *markdown.Options {

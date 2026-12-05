@@ -21,11 +21,25 @@ var commandContext = exec.CommandContext
 var resolveExecutable = fsutil.ResolveExecutable
 var userHomeDir = os.UserHomeDir
 
+type Failure string
+
+const (
+	FailureNotAbsolute Failure = "not-absolute"
+	FailureUnavailable Failure = "unavailable"
+	FailureNotRegular  Failure = "not-regular"
+	FailureNotFound    Failure = "not-found"
+	FailureNotRunning  Failure = "not-running"
+	FailureUnparsable  Failure = "unparsable"
+	FailureOutdated    Failure = "outdated"
+)
+
 type Status struct {
 	Available   bool
 	Path        string
 	Version     string
 	Error       string
+	Failure     Failure
+	Detail      string
 	InstallHint string
 }
 
@@ -45,15 +59,19 @@ func Probe(ctx context.Context, configuredPath string, extraDirs ...[]string) St
 	if status.Path != "" {
 		if !filepath.IsAbs(status.Path) {
 			status.Error = "Configured Pandoc path must be an absolute path."
+			status.Failure = FailureNotAbsolute
 			return status
 		}
 		info, err := os.Stat(status.Path)
 		if err != nil {
 			status.Error = fmt.Sprintf("Configured Pandoc path is unavailable: %v", err)
+			status.Failure = FailureUnavailable
+			status.Detail = err.Error()
 			return status
 		}
 		if !info.Mode().IsRegular() {
 			status.Error = "Configured Pandoc path is not a regular file."
+			status.Failure = FailureNotRegular
 			return status
 		}
 	} else {
@@ -67,6 +85,7 @@ func Probe(ctx context.Context, configuredPath string, extraDirs ...[]string) St
 		path, ok := resolveExecutable("pandoc", nil, dirs)
 		if !ok {
 			status.Error = "Pandoc 2.15.0 or later was not found."
+			status.Failure = FailureNotFound
 			return status
 		}
 		status.Path = path
@@ -76,17 +95,21 @@ func Probe(ctx context.Context, configuredPath string, extraDirs ...[]string) St
 	output, err := commandContext(probeCtx, status.Path, "--version").Output()
 	if err != nil {
 		status.Error = fmt.Sprintf("Could not run pandoc --version: %v", err)
+		status.Failure = FailureNotRunning
+		status.Detail = err.Error()
 		return status
 	}
 	firstLine, _, _ := strings.Cut(strings.ReplaceAll(string(output), "\r\n", "\n"), "\n")
 	major, minor, _, version, ok := parseVersion(firstLine)
 	if !ok {
 		status.Error = "Could not parse the Pandoc version."
+		status.Failure = FailureUnparsable
 		return status
 	}
 	status.Version = version
 	if major < 2 || major == 2 && minor < 15 {
 		status.Error = fmt.Sprintf("Pandoc %s is too old; version 2.15.0 or later is required.", version)
+		status.Failure = FailureOutdated
 		return status
 	}
 	status.Available = true

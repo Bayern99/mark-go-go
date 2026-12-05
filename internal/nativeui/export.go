@@ -164,10 +164,36 @@ func PandocStatusText(status pandoc.Status, checking bool) string {
 	if status.Available {
 		return "Pandoc " + status.Version + " (" + status.Path + ")"
 	}
-	if status.Error != "" {
-		return status.Error
+	if failure := PandocFailureText(status); failure != "" {
+		return failure
 	}
 	return "Not found"
+}
+
+func PandocFailureText(status pandoc.Status) string {
+	switch status.Failure {
+	case pandoc.FailureUnavailable, pandoc.FailureNotRunning:
+		return "Pandoc at this path doesn't run. Check the path, then choose Test & Refresh."
+	case pandoc.FailureNotAbsolute:
+		return "The Pandoc path must be a full path. Choose the Pandoc executable."
+	case pandoc.FailureNotRegular:
+		return "The Pandoc path is not a file. Choose the Pandoc executable."
+	case pandoc.FailureUnparsable:
+		return "Pandoc's version could not be read. Check the path, then choose Test & Refresh."
+	default:
+		return status.Error
+	}
+}
+
+func PandocStatusDetail(status pandoc.Status, checking bool) string {
+	if checking || status.Available || status.Detail == "" {
+		return ""
+	}
+	command := "pandoc --version"
+	if status.Path != "" {
+		command = status.Path + " --version"
+	}
+	return command + "\n\n" + status.Detail
 }
 
 func (w *Window) IncludeReaderNotes() bool {
@@ -334,8 +360,8 @@ func exportPath(path, name, ext string) string {
 func (w *Window) showPandocDialogAsync(status pandoc.Status, keyboard bool) {
 	w.applyOnDraw(func() {
 		body := "Pandoc 2.15.0 or later is required for this export format."
-		if status.Error != "" {
-			body += "\n\n" + status.Error
+		if failure := PandocFailureText(status); failure != "" {
+			body += "\n\n" + failure
 		}
 		w.showDialog(&windowDialog{kind: "pandoc", open: true, title: "Pandoc is required", body: body}, keyboard)
 		if w.win != nil {

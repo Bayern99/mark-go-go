@@ -67,7 +67,7 @@ func (p *panel) modelSettings(c *ui.Context) {
 	if loadingModels {
 		portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconCube, Title: "Loading models…"}).Busy(true)
 	} else if s.cliModels != nil && !s.cliModels.Parsed {
-		resultText(c, s.cliModels.Command, s.cliModels.RawOutput, s.cliModels.Error)
+		resultText(c, "Model list", s.cliModels.Command, s.cliModels.RawOutput, s.cliModels.Error)
 	} else if len(groups) == 0 && !feynmanDependencyReadiness(p.readiness.State).setup {
 		settingsSection(c, "Models", "No models yet", "Sign in to a provider in Terminal.", func() {})
 	}

@@ -783,7 +783,7 @@ func TestARejectedModelChoiceDoesNotSaveTheRequestedModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	runUI(t, work)
-	if len(*saved) != 0 || p.settings.GenUI.For(genui.BackendAntigravity).Model != "model-a" || p.settingsMessage != "The agent rejected the model." {
+	if len(*saved) != 0 || p.settings.GenUI.For(genui.BackendAntigravity).Model != "model-a" || p.settingsDetail != "The agent rejected the model." {
 		t.Fatal("the requested model was saved without agent confirmation")
 	}
 }

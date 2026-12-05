@@ -83,7 +83,18 @@ func (p *panel) drawSettingsPage(c *ui.Context, q nativeui.SettingsQuery) {
 		return
 	}
 	if p.settingsMessage != "" {
-		portrait.Alert(c, portrait.Tones.Danger, "GenUI settings", p.settingsMessage)
+		ui.Column(c).FillWidth().Gap(portrait.Form.Gap).Children(func() {
+			portrait.Alert(c, portrait.Tones.Danger, "GenUI settings", p.settingsMessage)
+			if p.settingsDetail != "" {
+				details := ui.Column(c.Key("genui-settings-failure"))
+				open := ui.Local(details, "failure-details", func() bool { return false })
+				details.Children(func() {
+					portrait.Disclosure(c.Key("genui-settings-failure-details"), "Failure details", open, portrait.DisclosureSpec{}, func() {
+						portrait.OutputBlock(c, "Agent error", p.settingsDetail)
+					})
+				})
+			}
+		})
 	}
 	p.drawBackendCards(c, showBackend, id)
 	p.drawConnection(c, q, id, info, showRefresh, showLogin)
@@ -436,7 +447,7 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery, id string,
 								if save.Clicked() {
 									args, err := parseArguments(edit.arguments)
 									if err != nil {
-										p.settingsMessage = err.Error()
+										p.settingsMessage, p.settingsDetail = err.Error(), ""
 									} else {
 										p.saveBackend(id, workspace.GenUIBackendPatch{Args: &args})
 										edit.argumentsEdited = false

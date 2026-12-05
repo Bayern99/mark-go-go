@@ -62,6 +62,7 @@ type panel struct {
 	closed          bool
 	settings        workspace.Settings
 	settingsMessage string
+	settingsDetail  string
 
 	save             func(workspace.SettingsPatch) (workspace.Settings, error)
 	reloadSettings   func() workspace.Settings

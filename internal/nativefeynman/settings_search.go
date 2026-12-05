@@ -24,7 +24,7 @@ func (p *panel) alphaSettings(c *ui.Context) {
 				portrait.SettingsStatus(c, label, tone)
 			}
 		} else {
-			resultText(c, s.alphaStatus.Command, s.alphaStatus.RawOutput, s.alphaStatus.Error)
+			resultText(c, "alphaXiv status", s.alphaStatus.Command, s.alphaStatus.RawOutput, s.alphaStatus.Error)
 		}
 		ui.Row(c).Wrap().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 			if portrait.ButtonWith(c, "Sign in to alphaXiv in Terminal", "Sign in to alphaXiv using Terminal", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).Clicked() {
@@ -83,7 +83,7 @@ func (p *panel) searchSettings(c *ui.Context) {
 					})
 				}
 			} else {
-				resultText(c, s.searchStatus.Command, s.searchStatus.RawOutput, s.searchStatus.Error)
+				resultText(c, "Web search status", s.searchStatus.Command, s.searchStatus.RawOutput, s.searchStatus.Error)
 			}
 		}
 		portrait.FormRow(c, "Provider", "", func() {

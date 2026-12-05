@@ -59,6 +59,10 @@ func (p *panel) chat(c *ui.Context) {
 	if shouldScroll {
 		p.chatScroll.Y = math.MaxFloat32
 	}
+	latest := chatMarkOf(s.messages)
+	if follow {
+		p.chatSeen = latest
+	}
 	ui.Scroll(c.Key("feynman-chat-scroll")).Grow(1).FillWidth().MinHeight(0).Label("Feynman conversation").TrackScroll(&p.chatScroll).Children(func() {
 		if len(s.messages) == 0 && s.status == statusReady && p.readiness.State == readiness.Ready {
 			text(c, portrait.Type.UI, "Ask Feynman to research this workspace.").TextColor(portrait.Colors.Ink3).Padding(12, 8)
@@ -67,10 +71,33 @@ func (p *panel) chat(c *ui.Context) {
 			p.message(c, i, item, i == len(s.messages)-1 && s.status == statusWorking)
 		}
 	})
+	if !follow && latest != p.chatSeen {
+		ui.Row(c.Key("feynman-jump-latest")).FillWidth().Justify(ui.Center).Padding(4, 0).Children(func() {
+			if portrait.ButtonWith(c, "Jump to latest", "Jump to the latest message", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Leading: portrait.IconCaretDown}).Clicked() {
+				p.jumpToLatest()
+			}
+		})
+	}
 	if s.permission != nil {
 		p.question(c, *s.permission)
 	}
 	p.composer(c)
+}
+
+type chatMark struct {
+	count, tail int
+}
+
+func chatMarkOf(messages []message) chatMark {
+	if len(messages) == 0 {
+		return chatMark{}
+	}
+	return chatMark{count: len(messages), tail: len(messages[len(messages)-1].text)}
+}
+
+func (p *panel) jumpToLatest() {
+	p.chatFollow = true
+	p.chatScroll.Y = math.MaxFloat32
 }
 
 func (p *panel) message(c *ui.Context, index int, item message, streaming bool) {

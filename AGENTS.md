@@ -3,5 +3,6 @@
 以代码、测试和配置确认当前行为。
 
 - 本地验证：改动后运行 `scripts/verify.sh fast ./<改动包>`（检查格式、仓库不变量与注释棘轮、`go vet` 和改动包测试）；全量 `-race` 交给 GitHub CI。
-- 环境约束：本机不启动 VM/容器（Docker/Colima/Lima/QEMU）；不做 Windows 测试；Issues 用 `gh` 操作 `Bayern99/mark-go-go`。
+- 环境约束：本机不启动 VM/容器（Docker/Colima/Lima/QEMU）；不做 Windows 测试；Issues 用 `gh` 操作 `Bayern99/mark-go-go`，分诊见 [triage-labels.md](docs/agents/triage-labels.md)。
 - 界面改动：先读 [DESIGN.md](DESIGN.md) 的「信息呈现原则」，只在维护者明确要求时修改它。
+- 原生窗口、菜单或恢复验证：[原生 Automation](docs/agents/native-automation.md)。

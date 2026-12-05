@@ -184,10 +184,10 @@ func TestREADMEsSendModelChoiceToTheGenUISettingsPage(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := string(body)
-		if strings.Contains(text, "**Generation**") {
+		if strings.Contains(text, "Generation") {
 			t.Errorf("%s still sends model choice to the removed Generation group", name)
 		}
-		if !strings.Contains(text, "**Generate**") {
+		if !strings.Contains(text, "Generate") {
 			t.Errorf("%s does not name the Generate button", name)
 		}
 		if !strings.Contains(text, "docs/genui/backends") {

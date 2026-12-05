@@ -9,15 +9,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
-### 工程与可靠性 · Engineering and reliability
+## [0.7.0-rc.2] - 2026-12-05
 
-- **发布候选包检查改为脚本**：新增 `scripts/release-check.sh`，对应用包做严格验签、Mach-O arm64、Info.plist 与「无 HTML/CSS/JavaScript/WebAssembly 资源」检查，对 DMG 做 `hdiutil verify`、只读挂载后的 Applications 快捷方式与挂载包检查，并打印 DMG 大小与 SHA-256。 Release candidate checks run as `scripts/release-check.sh`.
+0.7.0 的第二个候选版：底层框架升级到 MyGo v0.11.1，依赖就绪状态与设置页按信息呈现原则重做。 The second 0.7.0 release candidate moves to MyGo v0.11.1 and reworks dependency readiness and the settings pages around the information principles.
+
+### 工作区与侧栏 · Workspace and sidebar
+
+- **可继续的 Home 页（#273、#275）**：Home 成为独立页面，有可继续的工作时 Resume 是唯一主按钮，恢复此前工作区与研究抽屉；从 Home 进入同一 Space 的工作区时，图版在底层淡出成目标布景，文档首帧即按最终位置落位。 Home becomes its own page with Resume as the single primary action, and entering a workspace from Home fades the plate into that Space's scenery.
+- **打开的文件夹留在工作区（#270）**：打开没有活动文档的文件夹时显示 Files、目录名与 New Document，不再退回摄影封面。 An opened folder with no active document stays on the workspace page.
+- **工作区与 Settings 各自的版面宽度（#272）**：普通设置表单最宽 880 点，Appearance 画廊最宽 720 点，与文档纸页互不影响。 Settings forms and the Appearance gallery get their own maximum widths.
+- **侧栏打开文档区固定视口（#271）**：上方 Open Documents 按窗口可用高度使用固定行数滚动视口，打开、关闭、切换和指针离开 Files 都不再改变与 Files 的分界；从 Files 选择时保留滚动位置，命令栏、Ctrl+Tab 与上区键盘导航只做最小 reveal。 The open-documents list keeps a stable viewport, and only command, Control-Tab, and in-list keyboard navigation scroll a hidden tab into view.
+- **侧栏打开文档 / Files 分界可调（#276）**：分界可拖动、可用键盘调整、双击复位到 #271 的默认容量，位置作为 `mgo.sidebarSplit` 应用级偏好保存；新窗口和重启沿用，已打开的其他窗口保留各自布局，窗口变矮只约束显示高度。 The open-documents / Files split is resizable, resets to the default viewport, and is remembered as an app preference.
+- **Feynman 对话「回到最新」（#176）**：离开对话底部且有新内容时出现 `Jump to latest`，点击或键盘触发后回到底部并恢复跟随。 Feynman chat shows Jump to latest when new content arrives while you read above the bottom.
+
+### 依赖就绪与设置 · Dependency readiness and settings
+
+- **统一的依赖就绪判断（#294，[ADR 0023](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0023-zero-dependency-and-readiness.md)）**：Feynman、GenUI 后端与 Pandoc 共用可执行文件查找和就绪状态；缺少依赖时不显示无法使用的输入框，只给出下一步。 Feynman, the GenUI backends and Pandoc share executable lookup and readiness, and a missing dependency shows the next step instead of an unusable composer.
+- **Setup 卡片（#296、#299、#325）**：Feynman 与 GenUI 缺依赖时，设置页页首按步骤给出安装、读取模型、登录与生成；每步是状态、标题、一行说明、同一行的操作与紧跟的结果，找过的目录与自检命令收进默认折叠的诊断。GenUI 后端改为 2×2 卡片，设置按 Backend、Connection、Generation、Advanced 分组。 Feynman and GenUI setup pages walk through install, models, sign-in and generation step by step, and GenUI backends are four cards.
+- **就绪状态与反馈（#289、#295、#297、#298、#319、#320、#321、#322、#326、#337、#341）**：没有后端时 GenUI 保持未设置；Feynman 按模型列表判断就绪并在 Check again 后重连；输入被阻止时说明原因；缺 CLI 时去掉无效的 Connect、Write a request 与 Add provider；切换后端时清除上一个后端的结果；Plugins 列表的卡片显示并朗读就绪状态。 Readiness is judged from what each dependency actually reports, dead actions are removed, and plugin cards show and announce their status.
+- **信息呈现原则（#323–#325）**：设置页与插件页按八条原则重排：前台只写结论和下一步，原始报错、搜索目录与自检命令收进折叠的诊断；同一屏不重复同一个操作或缺失原因；重试后结论不变时才显示时间。 Settings follow eight information principles: conclusions and next steps up front, raw errors and search paths behind collapsed diagnostics, no repeats on one screen, and a time only when a retry gives the same result.
+- **Pandoc 安装提示（#351）**：缺少 Pandoc 时按平台给出安装方式并附下载页。 A missing Pandoc comes with per-platform install guidance.
+- **`markgogo doctor` 与诊断复制（#304）**：命令行 `markgogo doctor [--only <依赖>]` 与 Settings / Diagnostics 的 Copy diagnostics 输出同一份就绪报告，路径中的用户目录已脱敏；报告附带最近一次崩溃日志的元数据（#355）。 `markgogo doctor` and Copy diagnostics produce the same redacted readiness report, now with crash log metadata.
+
+### 检查点 · Checkpoints
+
+- **差异统计与去重（#301、#302、#303）**：检查点列表显示与当前正文的增删行数，相同时写 `Same as current`；正文未变时复用最新检查点；比较相同内容时显示空状态。 Checkpoints show their difference from the current text, reuse the newest checkpoint when nothing changed, and an identical comparison shows an empty state.
 
 ### 界面与材质 · Interface and materials
 
-- **侧栏打开文档区固定视口（#271）**：上方 Open Documents 按窗口可用高度使用固定行数滚动视口，打开、关闭、切换和指针离开 Files 都不再改变与 Files 的分界；从 Files 选择时保留滚动位置，命令栏、Ctrl+Tab 与上区键盘导航只做最小 reveal。 The open-documents list keeps a stable viewport, and only command, Control-Tab, and in-list keyboard navigation scroll a hidden tab into view.
-- **侧栏打开文档 / Files 分界可调（#276）**：分界可拖动、可用键盘调整、双击复位到 #271 的默认容量，位置作为 `mgo.sidebarSplit` 应用级偏好保存；新窗口和重启沿用，已打开的其他窗口保留各自布局，窗口变矮只约束显示高度。 The open-documents / Files split is resizable, resets to the default viewport, and is remembered as an app preference.
 - **macOS 与 Windows 改用系统中文字体（#274，[ADR 0024](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0024-system-han-fonts.md)）**：两份包不再内嵌 IBM Plex Sans SC（24.13 MiB），汉字按苹方 PingFang SC（macOS）与微软雅黑 Microsoft YaHei UI（Windows）回退，Linux 仍随包携带并使用内嵌字体；字体栈三项统一为 Plex SC → 苹方 → 微软雅黑，HTML 导出同步。同一参数下 DMG 从 48.9 MB 降到 20.8 MB。 The macOS and Windows packages drop the bundled CJK typeface and fall back to PingFang SC and Microsoft YaHei UI, keeping IBM Plex Sans SC only on Linux and shrinking the DMG from 48.9 MB to 20.8 MB.
+- **按钮提示（#353）**：每个按钮的悬停提示只注册一次。 Button tooltips register once.
+
+### 工程与可靠性 · Engineering and reliability
+
+- **升级到 MyGo v0.11.1（#354、#355）**：整体替换 vendored 副本并重放本地补丁，文档控制器的写盘租约、取消退出恢复与改名后恢复路径对齐上游；文件监听增加轮询兜底。 The vendored MyGo moves to v0.11.1 with the local patches replayed, and file watching gains a polling fallback.
+- **MyGo 补丁守护**：每个本地补丁都有编译或行为测试，整包替换时丢失补丁会让测试失败。 Every local MyGo patch is guarded by a compile or behaviour test.
+- **不再测试 Windows**：去掉 Windows CI、交叉编译检查与实机验证；Windows 不是发布平台。 Windows is no longer tested or released.
+- **规则改为测试与脚本**：仓库不变量、包导入边界、信息呈现原则 1、2、5、6、7 与发布前检查改为测试或脚本（`scripts/verify.sh fast`、`scripts/verify.sh scenes`、`scripts/release-check.sh`）；面向 agent 的长文档随之删除。 Repository rules, package boundaries, the information principles and the release checklist become tests and scripts, and the long agent-facing documents are removed.
+- **测试稳定性（#254、#255）**：欢迎图版预取测试改用确定性同步；无窗口时 GenUI 的后台完成经绘制路径入队。 Welcome plate prefetch tests are deterministic, and GenUI background completions queue onto the draw path without a window.
 
 ## [0.7.0-rc.1] - 2026-11-30
 

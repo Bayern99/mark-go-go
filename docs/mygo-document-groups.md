@@ -30,4 +30,4 @@
 
 Windows 曾只识别加速键：使用 Alt 或 F10 打开菜单，再用方向键选择并按 Enter 激活菜单项时，仍按指针触发处理（[#247](https://github.com/Bayern99/mark-go-go/issues/247)）。现在 [Windows 菜单会话来源](../third_party/mygo/internal/windows/menuinput.go) 由 `WM_MENUSELECT` 记录：带 `MF_MOUSESELECT` 的选中记为指针，不带该标志的选中与打开菜单的 `SC_KEYMENU`（Alt、F10、Alt+字母）记为键盘；`WM_ENTERMENULOOP` 与 `WM_EXITMENULOOP` 计会话深度，菜单栏下拉与其中子菜单共用一个会话，会话中的最后一次选中决定来源。命令在循环结束后才到（`WM_COMMAND` 或 `TrackPopupMenuEx` 的返回），所以刚关闭会话的来源留给它激活的命令，下一次会话从指针重新开始，不沿用上次状态。`WM_COMMAND` 与 `popupMenuBar` 读取该来源；加速键、上下文菜单与托盘菜单保持原样。用例 [menuinput_test.go](../third_party/mygo/internal/windows/menuinput_test.go) 随 `scripts/verify.sh windows` 在 `windows-latest` 运行，本机只做交叉编译。Windows 实机的 Alt/F10、加速键与混合输入验收见 PR 交给 Devin 的 Windows 环境项。
 
-升级前对照 `SOURCE.txt` 指定的上游提交核对补丁，跑文档组用例与三平台编译，再做 [macOS 原生 smoke](agents/native-automation.md)。
+升级前对照 `SOURCE.txt` 指定的上游提交核对补丁，跑文档组用例与三平台编译，再做 [macOS 原生 smoke](../scripts/native-automation-smoke.sh)。

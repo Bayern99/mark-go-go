@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### 工程与可靠性 · Engineering and reliability
+
+- **发布候选包检查改为脚本**：新增 `scripts/release-check.sh`，对应用包做严格验签、Mach-O arm64、Info.plist 与「无 HTML/CSS/JavaScript/WebAssembly 资源」检查，对 DMG 做 `hdiutil verify`、只读挂载后的 Applications 快捷方式与挂载包检查，并打印 DMG 大小与 SHA-256。 Release candidate checks run as `scripts/release-check.sh`.
+
 ### 界面与材质 · Interface and materials
 
 - **侧栏打开文档区固定视口（#271）**：上方 Open Documents 按窗口可用高度使用固定行数滚动视口，打开、关闭、切换和指针离开 Files 都不再改变与 Files 的分界；从 Files 选择时保留滚动位置，命令栏、Ctrl+Tab 与上区键盘导航只做最小 reveal。 The open-documents list keeps a stable viewport, and only command, Control-Tab, and in-list keyboard navigation scroll a hidden tab into view.

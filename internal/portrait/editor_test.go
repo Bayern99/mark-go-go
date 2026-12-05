@@ -88,3 +88,20 @@ func TestEditorVerticalRhythmTokens(t *testing.T) {
 		"Editor.ThematicBreakHeight", "Editor.QuoteBarWidth",
 	)
 }
+
+func TestUseEditorMemoizesAndUpdatesOnChange(t *testing.T) {
+	t.Cleanup(func() { portrait.UseEditor(16, 13, 624) })
+	portrait.UseEditor(16, 13, 624)
+	portrait.UseEditor(16, 13, 624)
+	if portrait.Editor.Body.Size != 16 || portrait.Editor.Code.Size != 13 || portrait.Editor.Column != 624 {
+		t.Fatalf("default Editor = %+v", portrait.Editor)
+	}
+	portrait.UseEditor(18, 14, 720)
+	if portrait.Editor.Body.Size != 18 || portrait.Editor.Code.Size != 14 || portrait.Editor.Column != 720 {
+		t.Fatalf("updated Editor = %+v, want 18/14/720", portrait.Editor)
+	}
+	portrait.UseEditor(16, 13, 624)
+	if portrait.Editor.Body.Size != 16 || portrait.Editor.Code.Size != 13 || portrait.Editor.Column != 624 {
+		t.Fatalf("restored Editor = %+v, want 16/13/624", portrait.Editor)
+	}
+}

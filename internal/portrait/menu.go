@@ -31,7 +31,8 @@ func MenuWithSpec(c *ui.Context, open *bool, spec MenuSpec, build func(*MenuBuil
 			panel.Margin(spec.TopOffset, 0, 0, 0)
 		}
 		panel.MinWidth(Form.PopupMenuMin).MaxWidth(Form.MenuMax).Padding(Form.MenuPad).Gap(Form.PopoverGap).Radius(Radii.L)
-		Materials.GlassOverlay.Apply(panel)
+		Materials.Pop.Apply(panel)
+		panel.AttachedOrigin().Transition(Overlays.Popup.Transition(c, c.KeyboardInput()))
 		build(builder)
 	})
 	return parts.Trigger
@@ -42,7 +43,8 @@ func ContextMenu(c *ui.Context, target ui.Element, open *bool, build func(*MenuB
 	builder := &MenuBuilder{context: func() *ui.Context { return c }, parts: func() ui.MenuParts { return parts }}
 	parts.Popup(func(panel ui.Element) {
 		panel.MinWidth(Form.PopupMenuMin).MaxWidth(Form.MenuMax).Padding(Form.MenuPad).Gap(Form.PopoverGap).Radius(Radii.L)
-		Materials.GlassOverlay.Apply(panel)
+		Materials.Pop.Apply(panel)
+		panel.Transition(Overlays.Popup.Transition(c, c.KeyboardInput()))
 		build(builder)
 	})
 	return target

@@ -8,7 +8,21 @@ import (
 
 type CubicBezier struct{ X1, Y1, X2, Y2 float32 }
 
-func (b CubicBezier) Easing() ui.Easing { return ui.CubicBezier(b.X1, b.Y1, b.X2, b.Y2) }
+var (
+	easeOutFn   = ui.CubicBezier(0.23, 1, 0.32, 1)
+	easeInOutFn = ui.CubicBezier(0.32, 0.72, 0, 1)
+)
+
+func (b CubicBezier) Easing() ui.Easing {
+	switch b {
+	case CubicBezier{0.23, 1, 0.32, 1}:
+		return easeOutFn
+	case CubicBezier{0.32, 0.72, 0, 1}:
+		return easeInOutFn
+	default:
+		return ui.CubicBezier(b.X1, b.Y1, b.X2, b.Y2)
+	}
+}
 
 type MotionTokens struct {
 	Press, Switch, Expand, Enter, Menu, Jump, Morph, Scenery, Hover time.Duration
@@ -17,15 +31,15 @@ type MotionTokens struct {
 }
 
 var Motion = MotionTokens{
-	Press:       100 * time.Millisecond,
-	Switch:      160 * time.Millisecond,
-	Expand:      150 * time.Millisecond,
-	Enter:       200 * time.Millisecond,
-	Menu:        150 * time.Millisecond,
+	Press:       60 * time.Millisecond,
+	Switch:      90 * time.Millisecond,
+	Expand:      90 * time.Millisecond,
+	Enter:       120 * time.Millisecond,
+	Menu:        80 * time.Millisecond,
 	Jump:        420 * time.Millisecond,
-	Morph:       180 * time.Millisecond,
-	Scenery:     200 * time.Millisecond,
-	Hover:       140 * time.Millisecond,
+	Morph:       100 * time.Millisecond,
+	Scenery:     120 * time.Millisecond,
+	Hover:       0,
 	Celebration: 1600 * time.Millisecond,
 	EaseOut:     CubicBezier{0.23, 1, 0.32, 1},
 	EaseInOut:   CubicBezier{0.32, 0.72, 0, 1},
@@ -46,10 +60,11 @@ func Transition(c *ui.Context, keyboard bool, t ui.ElementTransition) ui.Element
 }
 
 type OverlayMotion struct {
-	Duration time.Duration
-	Ease     CubicBezier
-	From     ui.Motion
-	Exits    bool
+	Duration     time.Duration
+	ExitDuration time.Duration
+	Ease         CubicBezier
+	From         ui.Motion
+	Exits        bool
 }
 
 type OverlayMotions struct {
@@ -57,11 +72,11 @@ type OverlayMotions struct {
 }
 
 var Overlays = OverlayMotions{
-	DrawerLeft:  OverlayMotion{180 * time.Millisecond, Motion.EaseInOut, ui.Motion{X: -14, Scale: 0.985}, true},
-	DrawerRight: OverlayMotion{180 * time.Millisecond, Motion.EaseInOut, ui.Motion{X: 14, Scale: 0.985}, true},
-	Scrim:       OverlayMotion{160 * time.Millisecond, Motion.EaseOut, ui.Motion{}, true},
-	Popup:       OverlayMotion{Motion.Menu, Motion.EaseOut, ui.Motion{Scale: 0.96, Blur: 2}, true},
-	Tooltip:     OverlayMotion{125 * time.Millisecond, Motion.EaseOut, ui.Motion{Scale: 0.96}, false},
+	DrawerLeft:  OverlayMotion{Duration: 110 * time.Millisecond, Ease: Motion.EaseInOut, From: ui.Motion{X: -14, Scale: 0.99, Opacity: 1}, Exits: true},
+	DrawerRight: OverlayMotion{Duration: 110 * time.Millisecond, Ease: Motion.EaseInOut, From: ui.Motion{X: 14, Scale: 0.99, Opacity: 1}, Exits: true},
+	Scrim:       OverlayMotion{Duration: 100 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{}, Exits: true},
+	Popup:       OverlayMotion{Duration: Motion.Menu, ExitDuration: 60 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{Scale: 0.98, Opacity: 1}, Exits: true},
+	Tooltip:     OverlayMotion{Duration: 80 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{Scale: 0.98}, Exits: false},
 }
 
 func (o OverlayMotion) Transition(c *ui.Context, keyboard bool) ui.ElementTransition {
@@ -69,6 +84,9 @@ func (o OverlayMotion) Transition(c *ui.Context, keyboard bool) ui.ElementTransi
 	t := ui.ElementTransition{Duration: o.Duration, Ease: o.Ease.Easing(), Colors: true, Enter: &from}
 	if o.Exits {
 		t.Exit = &from
+		if o.ExitDuration > 0 {
+			t.ExitDuration = o.ExitDuration
+		}
 	}
 	return Transition(c, keyboard, t)
 }

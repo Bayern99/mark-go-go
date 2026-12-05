@@ -68,7 +68,6 @@ func TestGlassIsOpaquePaperWhenTransparencyIsReducedOrContrastIncreased(t *testi
 					name  string
 					apply func(ui.Element) ui.Element
 				}{
-					{"PaperCapsule", portrait.Materials.PaperCapsule.Apply},
 					{"Glass", portrait.Materials.Glass.Apply},
 					{"GlassOverlay", portrait.Materials.GlassOverlay.Apply},
 				}

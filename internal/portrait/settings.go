@@ -5,7 +5,9 @@ import "github.com/egoist/mygo/ui"
 type SettingsTokens struct {
 	TopBar, Column, FormColumn, FormMin               float32
 	ColumnPadX, ColumnPadTop, ColumnPadBottom         float32
-	RailSearchPad                                     float32
+	RailPadX, RailSearchPad, RailNavGap, RailGroupGap float32
+	SubRailWidth, SubRailPadX, SubRailPadY            float32
+	SubRailGap, SubRailBar                            float32
 	GroupGap, HeadingGap                              float32
 	NavRow, NavIconGap, Collapse                      float32
 	Row, RowCompact, RowPadX, RowPadY, RowGap         float32
@@ -16,7 +18,9 @@ type SettingsTokens struct {
 
 var Settings = SettingsTokens{
 	TopBar: 64, Column: 720, FormColumn: 880, FormMin: 560,
-	ColumnPadX: 32, ColumnPadTop: 34, ColumnPadBottom: 40, RailSearchPad: 4,
+	ColumnPadX: 32, ColumnPadTop: 34, ColumnPadBottom: 40,
+	RailPadX: 16, RailSearchPad: 14, RailNavGap: 6, RailGroupGap: 14,
+	SubRailWidth: 204, SubRailPadX: 20, SubRailPadY: 20, SubRailGap: 6, SubRailBar: 2.5,
 	GroupGap: 34, HeadingGap: 10,
 	NavRow: Sizes.Large, NavIconGap: 8, Collapse: 720,
 	Row: 56, RowCompact: 44, RowPadX: 16, RowPadY: 12, RowGap: 16,
@@ -32,7 +36,7 @@ func SettingsContentMax(gallery bool) float32 {
 }
 
 func SettingsShowPluginSections(paperWidth float32) bool {
-	return paperWidth-Form.MenuMin >= Settings.FormMin
+	return paperWidth-Settings.SubRailWidth >= Settings.FormMin
 }
 
 func SettingsCategoryWidth(c *ui.Context, labels []string, extra float32) float32 {
@@ -43,12 +47,12 @@ func SettingsCategoryWidth(c *ui.Context, labels []string, extra float32) float3
 	}
 	item := 2*Form.PadX + IconSizes.L + Settings.NavIconGap + widest
 	title, _ := c.MeasureText(0, ui.Span{Text: "Settings", Font: FontSans, Size: Type.UI.Size, Weight: 600})
-	heading := SettingsTitleInset(c) + Sizes.Regular + Form.Gap + title - Form.PadX
-	return Form.PadX + max(item, heading, Form.MenuMin) + Form.PadX + extra
+	heading := SettingsTitleInset(c) + Sizes.Regular + Form.Gap + title - Settings.RailPadX
+	return Settings.RailPadX + max(item, heading, Form.MenuMin) + Settings.RailPadX + extra
 }
 
 func SettingsTitleInset(c *ui.Context) float32 {
-	return max(Form.PadX, c.TitleBar().Left+Form.PadX)
+	return max(Settings.RailPadX, c.TitleBar().Left+Settings.RailPadX)
 }
 
 func SettingsRowNeedsStack(c *ui.Context, title string, controlWidth, innerWidth float32) bool {

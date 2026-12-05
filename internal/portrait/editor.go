@@ -19,7 +19,12 @@ type EditorTokens struct {
 	QuoteBarWidth, Hairline              float32
 }
 
-var Editor = EditorFor(16, 13, 624)
+var (
+	Editor            = EditorFor(16, 13, 624)
+	editorReadingSize = float32(16)
+	editorCodeSize    = float32(13)
+	editorWidth       = float32(624)
+)
 
 func EditorFor(readingSize, codeSize, width float32) EditorTokens {
 	if readingSize < 15 || readingSize > 18 {
@@ -56,5 +61,9 @@ func EditorFor(readingSize, codeSize, width float32) EditorTokens {
 }
 
 func UseEditor(readingSize, codeSize, width float32) {
+	if readingSize == editorReadingSize && codeSize == editorCodeSize && width == editorWidth {
+		return
+	}
 	Editor = EditorFor(readingSize, codeSize, width)
+	editorReadingSize, editorCodeSize, editorWidth = readingSize, codeSize, width
 }

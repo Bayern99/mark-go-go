@@ -221,11 +221,11 @@ func TestMaterialsMatchTheirLockedValues(t *testing.T) {
 		{"accent-raised-press", m.AccentRaisedPress, accent.Mix(ui.RGB(0, 0, 0), 0.1), accent.Mix(ui.RGB(0, 0, 0), 0.1), []portrait.Shadow{
 			lockedIn(0, 1, 2, 0, black(0.22)), lockedIn(0, 0, 0, 0.5, edge(0.55)), lockedOut(0, 0.5, 1, 0, glow(0.2)), lockedOut(0, 0, 0, 0, ui.Transparent)}},
 		{"card", m.Card, paper.Mix(accent, 0.018), paper.Mix(accent, 0.035), []portrait.Shadow{
-			lockedIn(0, 1, 0.5, 0, white(0.94)), lockedIn(0, 0, 0, 0.5, black(0.16)), lockedOut(0, 3, 7, -1, black(0.18))}},
-		{"paper-capsule", m.PaperCapsule, paper, paper, []portrait.Shadow{
-			lockedIn(0, 1, 0, 0, white(1)), lockedOut(0, 0, 0, 1, black(0.12)), lockedOut(0, 8, 24, 0, black(0.10))}},
+			lockedIn(0, 1, 0.5, 0, white(0.94)), lockedIn(0, 0, 0, 0.5, black(0.16)), lockedOut(0, 2, 6, -1, black(0.10))}},
+		{"paper-capsule", m.PaperCapsule, paper, paper.Mix(ink, 0.012), []portrait.Shadow{
+			lockedIn(0, 1, 0, 0, white(0.95)), lockedIn(0, 0, 0, 0.5, black(0.10)), lockedOut(0, 1.5, 4, -0.5, black(0.12))}},
 		{"glass-capsule", m.GlassCapsule, white(0.94), white(0.94), []portrait.Shadow{
-			lockedIn(0, 1, 0, 0, white(1)), lockedOut(0, 0, 0, 1, black(0.12)), lockedOut(0, 6, 18, 0, black(0.10))}},
+			lockedIn(0, 1, 0, 0, white(0.95)), lockedIn(0, 0, 0, 0.5, black(0.10)), lockedOut(0, 1.5, 4, -0.5, black(0.10))}},
 		{"row", m.Row, black(0.055), black(0.055), nil},
 		{"sunken", m.Sunken, black(0.05), black(0.05), []portrait.Shadow{lockedIn(0, 0, 0, 0.5, black(0.05))}},
 		{"track", m.Track, black(0.085), black(0.085), nil},
@@ -269,11 +269,11 @@ func TestDarkMaterialsMatchTheirLockedValues(t *testing.T) {
 		{"raised-press", m.RaisedPress, paper.Mix(ink, 0.045), paper.Mix(ink, 0.035), []portrait.Shadow{
 			lockedIn(0, 1, 0.5, 0, ui.Transparent), lockedIn(0, 0, 0, 0.5, white(0.12)), lockedOut(0, 0.5, 1, 0, black(0.20)), lockedOut(0, 0, 0, 0, ui.Transparent)}},
 		{"card", m.Card, paper.Mix(accent, 0.095), paper.Mix(accent, 0.055), []portrait.Shadow{
-			lockedIn(0, 1, 0.5, 0, white(0.12)), lockedIn(0, 0, 0, 0.5, white(0.05)), lockedOut(0, 3, 7, -1, black(0.64))}},
-		{"paper-capsule", m.PaperCapsule, paper, paper, []portrait.Shadow{
-			lockedOut(0, 2, 8, -2, black(0.45)), lockedOut(0, 6, 16, -4, black(0.30))}},
+			lockedIn(0, 1, 0.5, 0, white(0.12)), lockedIn(0, 0, 0, 0.5, white(0.05)), lockedOut(0, 2, 6, -1, black(0.40))}},
+		{"paper-capsule", m.PaperCapsule, paper.Mix(ink, 0.06), paper.Mix(ink, 0.03), []portrait.Shadow{
+			lockedIn(0, 1, 0, 0, white(0.14)), lockedIn(0, 0, 0, 0.5, white(0.08)), lockedOut(0, 1.5, 4, -0.5, black(0.42))}},
 		{"glass-capsule", m.GlassCapsule, white(0.10), white(0.065), []portrait.Shadow{
-			lockedIn(0, 1, 0.5, 0, white(0.18)), lockedIn(0, 0, 0, 0.5, white(0.05)), lockedOut(0, 2, 6, -2, black(0.32))}},
+			lockedIn(0, 1, 0.5, 0, white(0.18)), lockedIn(0, 0, 0, 0.5, white(0.05)), lockedOut(0, 1.5, 4, -0.5, black(0.32))}},
 		{"pop", m.Pop, paper.Mix(ink, 0.04), paper.Mix(ink, 0.04), []portrait.Shadow{
 			lockedIn(0, 1, 0.5, 0, white(0.12)), lockedIn(0, 0, 0, 0.5, white(0.06)), lockedOut(0, 4, 14, 0, black(0.30)), lockedOut(0, 18, 44, -10, black(0.50))}},
 		{"page", m.Page, paper, paper, []portrait.Shadow{
@@ -317,14 +317,15 @@ func TestMotionMatchesTheWebUIBaseline(t *testing.T) {
 		got  time.Duration
 		want time.Duration
 	}{
-		{"press", m.Press, 100 * time.Millisecond},
-		{"switch", m.Switch, 160 * time.Millisecond},
-		{"expand", m.Expand, 150 * time.Millisecond},
-		{"enter", m.Enter, 200 * time.Millisecond},
-		{"menu", m.Menu, 150 * time.Millisecond},
+		{"press", m.Press, 60 * time.Millisecond},
+		{"switch", m.Switch, 90 * time.Millisecond},
+		{"expand", m.Expand, 90 * time.Millisecond},
+		{"enter", m.Enter, 120 * time.Millisecond},
+		{"menu", m.Menu, 80 * time.Millisecond},
 		{"jump", m.Jump, 420 * time.Millisecond},
-		{"scenery", m.Scenery, 200 * time.Millisecond},
-		{"hover", m.Hover, 140 * time.Millisecond},
+		{"morph", m.Morph, 100 * time.Millisecond},
+		{"scenery", m.Scenery, 120 * time.Millisecond},
+		{"hover", m.Hover, 0},
 		{"celebration", m.Celebration, 1600 * time.Millisecond},
 	} {
 		if tc.got != tc.want {

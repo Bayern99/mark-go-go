@@ -49,24 +49,29 @@ func TestSurfaceMixPreservesMaterialsAtEndpointsAndChoosesBetweenThem(t *testing
 	}
 }
 
-func TestActionReliefOnlyAddsTopHighlightToPrimaryButtons(t *testing.T) {
+func TestActionReliefConsolidatesToThreeLayers(t *testing.T) {
 	base := feedback{
-		rest: flat(ui.Hex("#FFFFFF")), hover: flat(ui.Hex("#F5F5F5")), press: flat(ui.Hex("#E5E5E5")),
-		ink: ui.Hex("#1D1B1C"), hoverInk: ui.Hex("#1D1B1C"), sink: 0.98,
+		rest:  flat(ui.Hex("#FFFFFF"), in(0, 1, 0, 0, white(0.9)), in(0, 0, 0, 0.5, black(0.1)), out(0, 1, 2, 0, black(0.05)), out(0, 2, 6, -2, black(0.04))),
+		hover: flat(ui.Hex("#F5F5F5"), in(0, 1, 0, 0, white(0.9)), in(0, 0, 0, 0.5, black(0.1)), out(0, 1, 2, 0, black(0.05)), out(0, 2, 6, -2, black(0.04))),
+		press: flat(ui.Hex("#E5E5E5"), in(0, 1, 0, 0, white(0.9)), in(0, 0, 0, 0.5, black(0.1)), out(0, 1, 2, 0, black(0.05)), out(0, 2, 6, -2, black(0.04))),
+		ink:   ui.Hex("#1D1B1C"), hoverInk: ui.Hex("#1D1B1C"), sink: 0.98,
 	}
-	secondary := actionRelief(base, false, false)
-	for name, surface := range map[string]Surface{"rest": secondary.rest, "hover": secondary.hover, "press": secondary.press} {
-		if len(surface.Shadows) != 2 {
-			t.Fatalf("secondary %s has %d relief layers, want bottom edge and drop shadow only", name, len(surface.Shadows))
-		}
-		if !surface.Shadows[0].Inset || surface.Shadows[0].Y >= 0 || surface.Shadows[1].Inset {
-			t.Errorf("secondary %s relief = %+v, want bottom edge and drop shadow", name, surface.Shadows)
-		}
-	}
-	primary := actionRelief(base, true, false)
-	for name, surface := range map[string]Surface{"rest": primary.rest, "hover": primary.hover, "press": primary.press} {
-		if len(surface.Shadows) != 3 || !surface.Shadows[1].Inset || surface.Shadows[1].Y != 1 {
-			t.Errorf("primary %s relief = %+v, want its top highlight retained", name, surface.Shadows)
+	for _, tc := range []struct {
+		name    string
+		primary bool
+	}{{"secondary", false}, {"primary", true}} {
+		for _, dark := range []bool{false, true} {
+			got := actionRelief(base, tc.primary, dark)
+			for state, surface := range map[string]Surface{"rest": got.rest, "hover": got.hover, "press": got.press} {
+				if len(surface.Shadows) != 3 {
+					t.Fatalf("%s dark=%v %s has %d shadow layers, want 3", tc.name, dark, state, len(surface.Shadows))
+				}
+				if !surface.Shadows[0].Inset || surface.Shadows[0].Y != 1 ||
+					!surface.Shadows[1].Inset || surface.Shadows[1].Y >= 0 ||
+					surface.Shadows[2].Inset {
+					t.Errorf("%s dark=%v %s relief = %+v, want top highlight, bottom bevel lip, and drop shadow", tc.name, dark, state, surface.Shadows)
+				}
+			}
 		}
 	}
 }
@@ -80,19 +85,8 @@ func TestPromotedMaterialsUseTheExpectedBacking(t *testing.T) {
 				t.Errorf("%s dark=%v is not backed only by the Regular optical shader", name, dark)
 			}
 		}
-		capsule, ok := Materials.PaperCapsule.material.(Glass)
-		if !ok {
-			t.Fatalf("PaperCapsule dark=%v has material %T, want Portrait Glass", dark, Materials.PaperCapsule.material)
-		}
-		if dark {
-			if !capsule.optical || capsule.Tint != Colors.Paper.Alpha(0.15) {
-				t.Errorf("dark PaperCapsule = %+v, want Regular optical glass tinted Paper 0.15", capsule)
-			}
-		} else if capsule.optical || capsule.Blur != 20 || capsule.Tint != white(0.94) {
-			t.Errorf("light PaperCapsule = %+v, want Blur 20 with a 0.94 white tint", capsule)
-		}
-		if capsule.Fallback != Colors.Paper {
-			t.Errorf("PaperCapsule dark=%v fallback = %+v, want Paper %+v", dark, capsule.Fallback, Colors.Paper)
+		if Materials.PaperCapsule.material != nil {
+			t.Errorf("PaperCapsule dark=%v has offscreen material %T, want solid surface", dark, Materials.PaperCapsule.material)
 		}
 	}
 }

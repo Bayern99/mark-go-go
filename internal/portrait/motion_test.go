@@ -57,21 +57,22 @@ func TestTransitionSettlesInstantlyWhenItShouldNotAnimate(t *testing.T) {
 func TestOverlayMotionsMatchTheWebUIKeyframes(t *testing.T) {
 	m := portrait.Motion
 	for _, tc := range []struct {
-		name     string
-		got      portrait.OverlayMotion
-		duration time.Duration
-		ease     portrait.CubicBezier
-		from     ui.Motion
-		exits    bool
+		name         string
+		got          portrait.OverlayMotion
+		duration     time.Duration
+		exitDuration time.Duration
+		ease         portrait.CubicBezier
+		from         ui.Motion
+		exits        bool
 	}{
-		{"drawer-left", portrait.Overlays.DrawerLeft, 180 * time.Millisecond, m.EaseInOut, ui.Motion{X: -14, Scale: 0.985}, true},
-		{"drawer-right", portrait.Overlays.DrawerRight, 180 * time.Millisecond, m.EaseInOut, ui.Motion{X: 14, Scale: 0.985}, true},
-		{"scrim", portrait.Overlays.Scrim, 160 * time.Millisecond, m.EaseOut, ui.Motion{}, true},
-		{"popup", portrait.Overlays.Popup, m.Menu, m.EaseOut, ui.Motion{Scale: 0.96, Blur: 2}, true},
-		{"tooltip", portrait.Overlays.Tooltip, 125 * time.Millisecond, m.EaseOut, ui.Motion{Scale: 0.96}, false},
+		{"drawer-left", portrait.Overlays.DrawerLeft, 110 * time.Millisecond, 0, m.EaseInOut, ui.Motion{X: -14, Scale: 0.99, Opacity: 1}, true},
+		{"drawer-right", portrait.Overlays.DrawerRight, 110 * time.Millisecond, 0, m.EaseInOut, ui.Motion{X: 14, Scale: 0.99, Opacity: 1}, true},
+		{"scrim", portrait.Overlays.Scrim, 100 * time.Millisecond, 0, m.EaseOut, ui.Motion{}, true},
+		{"popup", portrait.Overlays.Popup, m.Menu, 60 * time.Millisecond, m.EaseOut, ui.Motion{Scale: 0.98, Opacity: 1}, true},
+		{"tooltip", portrait.Overlays.Tooltip, 80 * time.Millisecond, 0, m.EaseOut, ui.Motion{Scale: 0.98}, false},
 	} {
-		if tc.got.Duration != tc.duration || tc.got.Ease != tc.ease || tc.got.From != tc.from || tc.got.Exits != tc.exits {
-			t.Errorf("%s = %+v, want %v %+v from %+v exits %v", tc.name, tc.got, tc.duration, tc.ease, tc.from, tc.exits)
+		if tc.got.Duration != tc.duration || tc.got.ExitDuration != tc.exitDuration || tc.got.Ease != tc.ease || tc.got.From != tc.from || tc.got.Exits != tc.exits {
+			t.Errorf("%s = %+v, want %v/%v %+v from %+v exits %v", tc.name, tc.got, tc.duration, tc.exitDuration, tc.ease, tc.from, tc.exits)
 		}
 	}
 }
@@ -84,8 +85,12 @@ func TestOverlayTransitionEntersAndExitsUnlessItShouldNotAnimate(t *testing.T) {
 		return got
 	}
 	d := get(portrait.Overlays.DrawerLeft, false, false)
-	if d.Duration != 180*time.Millisecond || d.Enter == nil || *d.Enter != portrait.Overlays.DrawerLeft.From || d.Exit == nil || *d.Exit != *d.Enter {
+	if d.Duration != 110*time.Millisecond || d.Enter == nil || *d.Enter != portrait.Overlays.DrawerLeft.From || d.Exit == nil || *d.Exit != *d.Enter {
 		t.Fatalf("drawer transition %+v, want enter and reverse exit", d)
+	}
+	pop := get(portrait.Overlays.Popup, false, false)
+	if pop.Duration != portrait.Motion.Menu || pop.ExitDuration != 60*time.Millisecond || pop.Enter == nil || pop.Enter.Blur != 0 || pop.Enter.Opacity != 1 {
+		t.Fatalf("popup transition %+v, want crisp 80ms/60ms non-blurred opaque scale", pop)
 	}
 	if tip := get(portrait.Overlays.Tooltip, false, false); tip.Enter == nil || tip.Exit != nil {
 		t.Fatalf("tooltip transition %+v, want enter only", tip)
@@ -347,6 +352,62 @@ func TestTooltipBaseTipFadesInWithItsTransition(t *testing.T) {
 			app.Advance(400 * time.Millisecond)
 			if changedPixels(rest, app.Image()) != 0 {
 				t.Fatal("the tooltip kept animating after its enter")
+			}
+		})
+	}
+}
+
+func TestPopoverWithSpecEntersCrispWithoutGrayWash(t *testing.T) {
+	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
+	for _, dark := range []bool{false, true} {
+		t.Run(appearanceName(dark), func(t *testing.T) {
+			portrait.Use(portrait.DefaultSpace, dark)
+			open := false
+			app := ui.NewTesterWith(func(c *ui.Context) {
+				ui.Column(c).Fill().Background(portrait.Colors.Chrome).Padding(24).Children(func() {
+					anchor := portrait.SecondaryButton(c, "Open", "Open")
+					if anchor.Clicked() {
+						open = true
+					}
+					portrait.PopoverWithSpec(c, anchor, &open, portrait.PopoverSpec{Width: 220, Title: "Model"}, func() {
+						ui.Box(c).FillWidth().Height(120)
+					})
+				})
+			}, 360, 320, ui.TesterOptions{Dark: dark})
+			app.Frame()
+			if err := app.Click("Open"); err != nil {
+				t.Fatal(err)
+			}
+			want := portrait.Materials.Pop.From
+			check := func(at time.Duration) {
+				t.Helper()
+				var pop ui.AccessInfo
+				ok := false
+				for _, a := range app.AccessAll() {
+					if a.Role == ui.RolePopup {
+						pop, ok = a, true
+						break
+					}
+				}
+				if !ok {
+					t.Fatalf("at %v: popover missing from access tree", at)
+				}
+				x := int(pop.Bounds.X + pop.Bounds.W/2)
+				y := int(pop.Bounds.Y + pop.Bounds.H*0.65)
+				got := app.Image().RGBAAt(x, y)
+				closeEnough := func(a, b uint8) bool {
+					d := int(a) - int(b)
+					return d >= -2 && d <= 2
+				}
+				if !closeEnough(got.R, want.R) || !closeEnough(got.G, want.G) || !closeEnough(got.B, want.B) {
+					t.Errorf("at %v: popover interior rgb(%d,%d,%d) washed out, want crisp Pop fill rgb(%d,%d,%d)", at, got.R, got.G, got.B, want.R, want.G, want.B)
+				}
+			}
+			elapsed := time.Duration(0)
+			for _, target := range []time.Duration{8 * time.Millisecond, 24 * time.Millisecond, 48 * time.Millisecond, 200 * time.Millisecond} {
+				app.Advance(target - elapsed)
+				elapsed = target
+				check(elapsed)
 			}
 		})
 	}

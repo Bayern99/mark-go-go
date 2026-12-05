@@ -47,6 +47,12 @@ func controlLooks(dark bool) {
 type hoverKey struct{}
 type pressKey struct{}
 
+var (
+	hoverAnimKey  any = hoverKey{}
+	pressAnimKey  any = pressKey{}
+	revealAnimKey any = revealKey{}
+)
+
 func Press(b ui.Element, look Look) ui.Color {
 	f := looks[look]
 	if b.IsDisabled() {
@@ -54,13 +60,43 @@ func Press(b ui.Element, look Look) ui.Color {
 		b.TransformOrigin(0.5, 0.5).Translate(0, 0).Scale(1, 1)
 		return f.ink
 	}
-	ease := Motion.EaseOut.Easing()
 	hovered, pressed := b.Hovered(), b.Pressed()
-	h := b.AnimateTo(hoverKey{}, flag(hovered && !pressed), ui.Animation{Duration: Motion.Hover, Ease: ease})
-	p := b.AnimateTo(pressKey{}, flag(pressed), ui.Animation{Duration: Motion.Press, Ease: ease})
-	f.rest.Mix(f.hover, h).Mix(f.press, p).Apply(b)
-	scale := 1 - (1-f.sink)*p
-	b.TransformOrigin(0.5, 0.5).Translate(0, 0.5*p).Scale(scale, scale)
+	var h, p float32
+	if Motion.Hover == 0 {
+		h = flag(hovered && !pressed)
+	} else {
+		h = b.AnimateTo(hoverAnimKey, flag(hovered && !pressed), ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()})
+	}
+	if Motion.Press == 0 {
+		p = flag(pressed)
+	} else {
+		p = b.AnimateTo(pressAnimKey, flag(pressed), ui.Animation{Duration: Motion.Press, Ease: Motion.EaseOut.Easing()})
+	}
+	if p == 0 {
+		switch h {
+		case 0:
+			f.rest.Apply(b)
+		case 1:
+			f.hover.Apply(b)
+		default:
+			f.rest.Mix(f.hover, h).Apply(b)
+		}
+		b.TransformOrigin(0.5, 0.5).Translate(0, 0).Scale(1, 1)
+	} else {
+		if p == 1 {
+			f.press.Apply(b)
+		} else {
+			base := f.rest
+			if h == 1 {
+				base = f.hover
+			} else if h > 0 {
+				base = f.rest.Mix(f.hover, h)
+			}
+			base.Mix(f.press, p).Apply(b)
+		}
+		scale := 1 - (1-f.sink)*p
+		b.TransformOrigin(0.5, 0.5).Translate(0, 0.5*p).Scale(scale, scale)
+	}
 	if hovered || pressed {
 		return f.hoverInk
 	}
@@ -68,25 +104,56 @@ func Press(b ui.Element, look Look) ui.Color {
 }
 
 func RowHover(row ui.Element, on bool) {
-	ease := Motion.EaseOut.Easing()
-	h := row.AnimateTo(hoverKey{}, flag(on), ui.Animation{Duration: Motion.Hover, Ease: ease})
-	p := row.AnimateTo(pressKey{}, flag(row.Pressed()), ui.Animation{Duration: Motion.Press, Ease: ease})
-	if h > 0 || p > 0 {
-		flat(ui.Transparent).Mix(Materials.Row, h).Mix(Materials.RaisedPress, p).Apply(row)
+	var h, p float32
+	if Motion.Hover == 0 {
+		h = flag(on)
+	} else {
+		h = row.AnimateTo(hoverAnimKey, flag(on), ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()})
 	}
+	pressed := row.Pressed()
+	if Motion.Press == 0 {
+		p = flag(pressed)
+	} else {
+		p = row.AnimateTo(pressAnimKey, flag(pressed), ui.Animation{Duration: Motion.Press, Ease: Motion.EaseOut.Easing()})
+	}
+	if p == 0 {
+		if h == 0 {
+			return
+		}
+		if h == 1 {
+			Materials.Row.Apply(row)
+			return
+		}
+		flat(ui.Transparent).Mix(Materials.Row, h).Apply(row)
+		return
+	}
+	if p == 1 {
+		Materials.RaisedPress.Apply(row)
+		return
+	}
+	base := flat(ui.Transparent)
+	if h == 1 {
+		base = Materials.Row
+	} else if h > 0 {
+		base = base.Mix(Materials.Row, h)
+	}
+	base.Mix(Materials.RaisedPress, p).Apply(row)
 }
 
 func Reveal(e ui.Element, on bool) ui.Element {
-	return e.Opacity(e.AnimateTo(revealKey{}, flag(on), ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()}))
+	if Motion.Hover == 0 {
+		return e.Opacity(flag(on))
+	}
+	return e.Opacity(e.AnimateTo(revealAnimKey, flag(on), ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()}))
 }
 
 func RevealFor(c *ui.Context, e ui.Element, on bool) ui.Element {
 	visible := on || !c.Preferences().Hover()
 	duration := Motion.Hover
-	if c.Preferences().ReduceMotion {
-		duration = 0
+	if c.Preferences().ReduceMotion || duration == 0 {
+		return e.Opacity(flag(visible))
 	}
-	return e.Opacity(e.AnimateTo(revealKey{}, flag(visible), ui.Animation{Duration: duration, Ease: Motion.EaseOut.Easing()}))
+	return e.Opacity(e.AnimateTo(revealAnimKey, flag(visible), ui.Animation{Duration: duration, Ease: Motion.EaseOut.Easing()}))
 }
 
 type revealKey struct{}
@@ -221,11 +288,7 @@ func popover(c *ui.Context, anchor ui.Element, open *bool, spec PopoverSpec, bui
 		if spec.Width > 0 {
 			panel.Width(spec.Width)
 		}
-		if spec.Opaque {
-			Materials.Pop.Apply(panel)
-		} else {
-			Materials.GlassOverlay.Apply(panel)
-		}
+		Materials.Pop.Apply(panel)
 		panel.AttachedOrigin().Transition(Overlays.Popup.Transition(c, keyboard))
 		build()
 	})

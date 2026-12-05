@@ -194,7 +194,7 @@ func (p *panel) connectionRowDescription(id string, backend genui.Backend) strin
 	if state.busy {
 		return "Testing the command and asking the agent for its models…"
 	}
-	if p.setupCardShown() {
+	if p.setupCardShown() || (p.settingsMessage != "" && state.probe.Detail == p.settingsMessage) {
 		return refreshNote
 	}
 	return connectionDescription(state, backend)

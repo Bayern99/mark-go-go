@@ -197,3 +197,177 @@ func TestVerifyFastRunsRootInvariantsAndTargetedPackages(t *testing.T) {
 		}
 	})
 }
+
+func TestVerifyScenesPassesExpectedArgsAndEnvToGo(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not installed")
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runScenes := func(t *testing.T, extraEnv []string, args ...string) (map[string]string, string, error) {
+		t.Helper()
+		binDir := t.TempDir()
+		logPath := filepath.Join(binDir, "go.log")
+		goStub := `#!/bin/sh
+{
+  printf 'ARGS=%s\n' "$*"
+  printf 'MGG_SCENES_DIR=%s\n' "${MGG_SCENES_DIR-<unset>}"
+  printf 'MGG_SCENES_PREFIX=%s\n' "${MGG_SCENES_PREFIX-<unset>}"
+  printf 'MGG_SCENES_SET=%s\n' "${MGG_SCENES_SET-<unset>}"
+  printf 'MGG_MATERIAL_SCENES_DIR=%s\n' "${MGG_MATERIAL_SCENES_DIR-<unset>}"
+} > "$STUB_LOG"
+`
+		if err := os.WriteFile(filepath.Join(binDir, "go"), []byte(goStub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bash, append([]string{"scripts/verify.sh", "scenes"}, args...)...)
+		cmd.Env = append([]string{
+			"PATH=" + binDir + ":/usr/bin:/bin",
+			"STUB_LOG=" + logPath,
+		}, extraEnv...)
+		out, runErr := cmd.CombinedOutput()
+		if runErr != nil {
+			return nil, string(out), runErr
+		}
+		data, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatalf("read stub log: %v", err)
+		}
+		got := map[string]string{}
+		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+			if key, val, ok := strings.Cut(line, "="); ok {
+				got[key] = val
+			}
+		}
+		return got, string(out), nil
+	}
+
+	t.Run("default_wuxing", func(t *testing.T) {
+		got, out, err := runScenes(t, []string{"MGG_MATERIAL_SCENES_DIR=/stale"})
+		if err != nil {
+			t.Fatalf("scenes default failed: %v\n%s", err, out)
+		}
+		want := map[string]string{
+			"ARGS":                    "test ./internal/nativefeynman -run TestShellScenes -v",
+			"MGG_SCENES_DIR":          "/tmp/mgg",
+			"MGG_SCENES_PREFIX":       "v2_",
+			"MGG_SCENES_SET":          "wuxing",
+			"MGG_MATERIAL_SCENES_DIR": "<unset>",
+		}
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("%s = %q, want %q (all: %v)", k, got[k], v, got)
+			}
+		}
+	})
+
+	t.Run("wuxing_custom_dir_and_prefix", func(t *testing.T) {
+		outDir := filepath.Join(t.TempDir(), "custom-wuxing")
+		got, out, err := runScenes(t, nil, "wuxing", "--dir", outDir, "--prefix", "v3_")
+		if err != nil {
+			t.Fatalf("scenes wuxing custom failed: %v\n%s", err, out)
+		}
+		want := map[string]string{
+			"ARGS":                    "test ./internal/nativefeynman -run TestShellScenes -v",
+			"MGG_SCENES_DIR":          outDir,
+			"MGG_SCENES_PREFIX":       "v3_",
+			"MGG_SCENES_SET":          "wuxing",
+			"MGG_MATERIAL_SCENES_DIR": "<unset>",
+		}
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("%s = %q, want %q (all: %v)", k, got[k], v, got)
+			}
+		}
+	})
+
+	t.Run("readme_defaults", func(t *testing.T) {
+		got, out, err := runScenes(t, []string{"MGG_SCENES_PREFIX=stale_"}, "readme")
+		if err != nil {
+			t.Fatalf("scenes readme failed: %v\n%s", err, out)
+		}
+		want := map[string]string{
+			"ARGS":                    "test ./internal/nativefeynman -run TestShellScenes -count=1",
+			"MGG_SCENES_DIR":          filepath.Join(wd, "docs", "images", "readme"),
+			"MGG_SCENES_PREFIX":       "<unset>",
+			"MGG_SCENES_SET":          "readme",
+			"MGG_MATERIAL_SCENES_DIR": "<unset>",
+		}
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("%s = %q, want %q (all: %v)", k, got[k], v, got)
+			}
+		}
+	})
+
+	t.Run("readme_custom_dir", func(t *testing.T) {
+		outDir := filepath.Join(t.TempDir(), "readme-out")
+		got, out, err := runScenes(t, nil, "readme", "--dir="+outDir)
+		if err != nil {
+			t.Fatalf("scenes readme custom dir failed: %v\n%s", err, out)
+		}
+		if got["MGG_SCENES_DIR"] != outDir || got["MGG_SCENES_SET"] != "readme" || got["ARGS"] != "test ./internal/nativefeynman -run TestShellScenes -count=1" {
+			t.Fatalf("unexpected readme custom dir result: %v", got)
+		}
+	})
+
+	t.Run("material_defaults_and_custom_dir", func(t *testing.T) {
+		got, out, err := runScenes(t, []string{"MGG_SCENES_DIR=/stale", "MGG_SCENES_SET=wuxing"}, "material")
+		if err != nil {
+			t.Fatalf("scenes material failed: %v\n%s", err, out)
+		}
+		want := map[string]string{
+			"ARGS":                    "test ./internal/nativefeynman -run ^TestMaterialRoleScenes$ -count=1",
+			"MGG_SCENES_DIR":          "<unset>",
+			"MGG_SCENES_PREFIX":       "<unset>",
+			"MGG_SCENES_SET":          "<unset>",
+			"MGG_MATERIAL_SCENES_DIR": "/tmp/mgg",
+		}
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("%s = %q, want %q (all: %v)", k, got[k], v, got)
+			}
+		}
+
+		outDir := filepath.Join(t.TempDir(), "material-out")
+		got, out, err = runScenes(t, nil, "material", "--dir", outDir)
+		if err != nil {
+			t.Fatalf("scenes material custom dir failed: %v\n%s", err, out)
+		}
+		if got["MGG_MATERIAL_SCENES_DIR"] != outDir || got["ARGS"] != "test ./internal/nativefeynman -run ^TestMaterialRoleScenes$ -count=1" {
+			t.Fatalf("unexpected material custom dir result: %v", got)
+		}
+	})
+
+	t.Run("named_scene_set", func(t *testing.T) {
+		outDir := filepath.Join(t.TempDir(), "plugin-pages")
+		got, out, err := runScenes(t, nil, "plugin-pages", "--dir", outDir)
+		if err != nil {
+			t.Fatalf("scenes plugin-pages failed: %v\n%s", err, out)
+		}
+		want := map[string]string{
+			"ARGS":                    "test ./internal/nativefeynman -run TestShellScenes -v",
+			"MGG_SCENES_DIR":          outDir,
+			"MGG_SCENES_PREFIX":       "<unset>",
+			"MGG_SCENES_SET":          "plugin-pages",
+			"MGG_MATERIAL_SCENES_DIR": "<unset>",
+		}
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("%s = %q, want %q (all: %v)", k, got[k], v, got)
+			}
+		}
+	})
+
+	t.Run("rejects_unknown_flag_and_material_prefix", func(t *testing.T) {
+		if _, out, err := runScenes(t, nil, "--unknown"); err == nil || !strings.Contains(out, "scenes") {
+			t.Fatalf("expected usage error for unknown flag, err=%v out=%q", err, out)
+		}
+		if _, out, err := runScenes(t, nil, "material", "--prefix", "x_"); err == nil || !strings.Contains(out, "scenes") {
+			t.Fatalf("expected usage error for material --prefix, err=%v out=%q", err, out)
+		}
+	})
+}

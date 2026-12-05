@@ -10,7 +10,7 @@ func (p *panel) statusSettings(c *ui.Context) {
 	s := p.state
 	settingsSection(c, "Feynman CLI", "Status & diagnostics", "Feynman CLI status, doctor and setup output.", func() {
 		if blocked := feynmanDependencyReadiness(p.readiness.State); blocked.setup {
-			portrait.SettingsStatus(c, "Diagnostics run once the Setup card above is resolved: "+blocked.reason, portrait.Tones.Neutral)
+			portrait.SettingsStatus(c, "Diagnostics run once the Setup card above is resolved.", portrait.Tones.Neutral)
 			return
 		}
 		ui.Row(c).Wrap().Gap(4).Children(func() {

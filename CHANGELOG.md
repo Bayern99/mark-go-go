@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### 工程与可靠性 · Engineering and reliability
 
-- **发布候选包检查改为脚本**：新增 `scripts/release-check.sh`，对应用包做严格验签、Mach-O arm64、Info.plist 与「无 HTML/CSS/JavaScript/WebAssembly 资源」检查，对 DMG 做 `hdiutil verify`、只读挂载后的 Applications 快捷方式与挂载包检查，并打印 DMG 大小与 SHA-256；原「macOS 原生验证」文档删除，原生验证入口改为脚本，内容以[永久链接](https://github.com/Bayern99/mark-go-go/blob/906cfa5a413d96c99e74b73cc3265f3e9a3d9fae/docs/agents/native-automation.md)保留。 Release candidate checks move into `scripts/release-check.sh` and the native automation note is replaced by the scripts it ran.
+- **发布候选包检查改为脚本**：新增 `scripts/release-check.sh`，对应用包做严格验签、Mach-O arm64、Info.plist 与「无 HTML/CSS/JavaScript/WebAssembly 资源」检查，对 DMG 做 `hdiutil verify`、只读挂载后的 Applications 快捷方式与挂载包检查，并打印 DMG 大小与 SHA-256。 Release candidate checks run as `scripts/release-check.sh`.
 
 ### 界面与材质 · Interface and materials
 

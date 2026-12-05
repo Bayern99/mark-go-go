@@ -17,11 +17,11 @@ scripts/native-automation-smoke.sh
 
 2026 年 11 月 20 日在 macOS arm64 实机使用独立 app、数据目录和合成文档。原生窗口通过 Finder 打开第二份原文，在 Preview 和 Markdown 间切换，并通过文件菜单保存。混合换行、中文和 emoji 的磁盘字节比较通过。Undo、Redo 和重启后恢复活动标签及 Markdown 模式均通过。运行 `scripts/native-automation-smoke.sh` 可复跑这一组操作。
 
-使用与 [#60](https://github.com/Bayern99/mark-go-go/issues/60) 相同的 256 节长文，实机截图与可访问树覆盖 1280 × 820、1180 × 820、1179 × 820、641 × 500、640 × 500 和 480 × 360。实测 640 点及以下使用导航浮层、641 点起左栏停靠、1179 与 1280 点间切换研究栏，以及浮层按 Esc 返回入口焦点。通过截图发现选中胶囊曾覆盖文字，修正后复拍六档。最小窗 Preview 的标题顶距已按旧版位置调整。 [原生控件与像素回归](../../internal/nativeui/shell_test.go) · [同机截图流程](portrait-performance.md)
+使用与 [#60](https://github.com/Bayern99/mark-go-go/issues/60) 相同的 256 节长文，实机截图与可访问树覆盖 1280 × 820、1180 × 820、1179 × 820、641 × 500、640 × 500 和 480 × 360。实测 640 点及以下使用导航浮层、641 点起左栏停靠、1179 与 1280 点间切换研究栏，以及浮层按 Esc 返回入口焦点。通过截图发现选中胶囊曾覆盖文字，修正后复拍六档。最小窗 Preview 的标题顶距已按旧版位置调整。 [原生控件与像素回归](../../internal/nativeui/shell_test.go) · [同机截图流程](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/agents/portrait-performance.md)
 
 另一组迁移验收将旧版 WebKit LocalStorage 中的插件开关、研究栏宽度、视图模式、折叠与列宽数据导入原生偏好文件。它验证了 Markdown 恢复、研究开关与旧键值迁移。折叠与列宽的视觉恢复由对应编辑功能验证。大纲跳转、文件和标题搜索、打开结果及 Ctrl+Tab 返回原文通过。对合成文件制造外部冲突和删除后，告警及未保存草稿均保留。
 
-原生文件菜单和恢复流程见[系统输入、文件菜单和会话](#系统输入文件菜单和会话)。旧版实机结果见 [PR #41](https://github.com/Bayern99/mark-go-go/pull/41)、[PR #43](https://github.com/Bayern99/mark-go-go/pull/43) 和[既有验收记录](../acceptance.md)。多窗口退出和重试的服务回归见 [session_test.go](../../internal/workspace/session_test.go)。
+原生文件菜单和恢复流程见[系统输入、文件菜单和会话](#系统输入文件菜单和会话)。旧版实机结果见 [PR #41](https://github.com/Bayern99/mark-go-go/pull/41)、[PR #43](https://github.com/Bayern99/mark-go-go/pull/43) 和[既有验收记录](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/acceptance.md)。多窗口退出和重试的服务回归见 [session_test.go](../../internal/workspace/session_test.go)。
 
 ## Preview 复杂块
 
@@ -75,4 +75,4 @@ VoiceOver 系统字幕读出了 Preview 编辑区的名称、类型、插入位�
 
 ## 正式候选包
 
-发布前从最终提交导出干净源码，在 PATH 中无 Node 或 npm 的情况下运行 `go tool mygo build -skip-notarize`。正式标签为 `mygo_nodownload,mygo_noinspector`，包内二进制应为 Mach-O arm64。依次检查应用包严格验签、DMG 映像校验，只读挂载后核对二进制、Info.plist、Applications 快捷方式和挂载应用的验签，并检查包内没有 HTML、CSS、JavaScript 和 WebAssembly 资源。无 Developer ID 身份时包经 ad hoc 签名且未公证。每个发布的 DMG 大小和 SHA-256 写在对应 GitHub Release；不同提交的校验和不可复用。同一提交的 GitHub CI 需要全绿（含 Linux amd64 构建；不检查 Windows）；首装与缺依赖的场景由 Devin 云电脑在干净环境验收，见[本地验证与干净机器验证](clean-machine-verification.md)。
+发布前从最终提交导出干净源码，在 PATH 中无 Node 或 npm 的情况下运行 `go tool mygo build -skip-notarize`。正式标签为 `mygo_nodownload,mygo_noinspector`，包内二进制应为 Mach-O arm64。依次检查应用包严格验签、DMG 映像校验，只读挂载后核对二进制、Info.plist、Applications 快捷方式和挂载应用的验签，并检查包内没有 HTML、CSS、JavaScript 和 WebAssembly 资源。无 Developer ID 身份时包经 ad hoc 签名且未公证。每个发布的 DMG 大小和 SHA-256 写在对应 GitHub Release；不同提交的校验和不可复用。同一提交的 GitHub CI 需要全绿（含 Linux amd64 构建；不检查 Windows）；首装与缺依赖的场景由 Devin 云电脑在干净环境验收，见[本地验证与干净机器验证](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/agents/clean-machine-verification.md)。

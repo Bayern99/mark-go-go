@@ -1,11 +1,11 @@
 ---
 name: delete-comment
-description: Sweep code comments out of Mark Go Go. Classify every comment as Tautology, Stale, Excuse or Decision Record, delete it, file an issue for each Excuse, move each Decision Record into an ADR, and tighten the comment ratchet. Use when asked to delete, audit or clean up comments, or when the comment ratchet test asks for a sweep.
+description: Sweep code comments out of Mark Go Go. Classify every comment as Tautology, Stale, Excuse or Decision Record, delete it, file an issue for each Excuse, turn each Decision Record into a test, and tighten the comment ratchet. Use when asked to delete, audit or clean up comments, or when the comment ratchet test asks for a sweep.
 ---
 
 # Delete comments
 
-`AGENTS.md` keeps two kinds of comment in code: tool directives and licences. Everything else goes. Names, types and tests carry intent. Decisions live in `docs/adr/`. Hacks are tracked as issues.
+`AGENTS.md` keeps two kinds of comment in code: tool directives and licences. Everything else goes. Names, types and tests carry intent, including decisions. Hacks are tracked as issues.
 
 ## Scope
 
@@ -25,10 +25,10 @@ description: Sweep code comments out of Mark Go Go. Classify every comment as Ta
 3. Act.
    - Tautology, Stale: delete.
    - Excuse: delete, and file one issue per distinct hack with `gh issue create -R Bayern99/mark-go-go`. Title it as the fix ("Replace the polling wait in X with a completion event"). In the body, give the location, the removed comment verbatim and what a fix needs. Label it `needs-triage` (see `docs/agents/triage-labels.md`). Group several comments about the same hack into one issue.
-   - Decision Record: delete, and move the decision into the ADR that owns that subsystem. Add it as a short entry under a `## 代码层决定` section: what is decided, why, and the file it governs. Create a new numbered ADR only when no existing ADR covers the subsystem. Follow the language and style of the neighbouring ADRs. No em dashes.
+   - Decision Record: delete, and add or extend a test in the owning package that fails when the decision is undone. Name the test after the decision (`TestQuitReadsGroupClosingBeforeLock`). When no test can observe it, file an issue labelled `needs-triage` with the removed comment verbatim.
    - If deleting a comment leaves code that cannot be understood, rename or extract instead. Do not reword the comment.
 4. Tighten. Run `go test . -run TestCommentRatchet -args -update`. This lowers the baseline in `testdata/comment-baseline.txt`, and it refuses to raise any count. Then run `gofmt -l` on the touched files and the tests for each touched package.
-5. Report the counts per label, the issues filed, the ADR sections touched, and the comment lines removed (`git diff --numstat`).
+5. Report the counts per label, the issues filed, the tests added, and the comment lines removed (`git diff --numstat`).
 
 ## Never
 

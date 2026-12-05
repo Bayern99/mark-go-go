@@ -41,7 +41,7 @@ Interface references, fonts, icons, and everything else are listed in [Credits a
 - **No vendor lock-in.** Codex, Pi, Antigravity, or any ACP agent can be the backend, and the four are equals.
 - **An open format.** A view is a plain JSON file in a [documented format](docs/genui/view-format.md). Other agents can write one with `markgogo genui write`.
 
-The parser, the expression evaluator, the fifty-component catalog, and the native renderer for OpenUI Lang are all Go code: [language module](internal/openuilang/) · [component catalog](internal/genuikit/) · [native reader](internal/nativegenui/). The reasoning is in [ADR 0011](docs/adr/0011-openui-lang-statements-in-a2ui.md) and [ADR 0018](docs/adr/0018-genui-backends-and-orchestrator.md); installing and signing in to the four backends is covered in [GenUI backends](docs/genui/backends.en.md).
+The parser, the expression evaluator, the fifty-component catalog, and the native renderer for OpenUI Lang are all Go code: [language module](internal/openuilang/) · [component catalog](internal/genuikit/) · [native reader](internal/nativegenui/). The reasoning is in [ADR 0011](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0011-openui-lang-statements-in-a2ui.md) and [ADR 0018](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0018-genui-backends-and-orchestrator.md); installing and signing in to the four backends is covered in [GenUI backends](docs/genui/backends.en.md).
 
 ## Everything else
 
@@ -95,7 +95,7 @@ Open a folder of Markdown files to begin. GenUI is on by default, but it needs a
 - **AI**: the app provides no model, account, or subscription. AI features call CLIs you install and sign in to yourself, and each provider's terms govern usage and data handling.
 - **Where your documents go**: the app does not send documents to any service on its own. Document content goes to the local agent you configured only when you turn on GenUI, Feynman, or the external channel and actually use them. Remote images referenced in Markdown are downloaded over HTTPS for display.
 - **What is not here**: cloud sync, collaboration, an account system.
-- **Verification**: every commit runs formatting checks, `mygo vet`, and `-race` tests for every package in CI. Acceptance records from a real Mac are in [docs/acceptance.md](docs/acceptance.md).
+- **Verification**: every commit runs formatting checks, `mygo vet`, and `-race` tests for every package in CI. Historical acceptance records from a real Mac are in [docs/acceptance.md](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/acceptance.md).
 
 ## Run from source
 
@@ -109,10 +109,7 @@ scripts/verify.sh     # the same checks as CI: gofmt, repo invariants & comment 
 
 ## Documentation
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): code entry points and package boundaries.
-- [DESIGN.md](DESIGN.md): the interface specification (Portrait 2.0) and its test contracts.
-- [GLOSSARY.md](GLOSSARY.md): product terms.
-- [docs/adr/](docs/adr/): technical decision records.
+- [DESIGN.md](DESIGN.md): the interface information principles.
 - [docs/genui/view-format.md](docs/genui/view-format.md) · [docs/genui/backends.en.md](docs/genui/backends.en.md): the reading view format and backends.
 - [docs/external-agents.en.md](docs/external-agents.en.md) · [docs/feynman.en.md](docs/feynman.en.md): external agents and the Feynman plugin.
 - [CHANGELOG.md](CHANGELOG.md) · [LICENSE](LICENSE)

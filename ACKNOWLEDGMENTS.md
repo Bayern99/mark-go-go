@@ -7,18 +7,18 @@
 MyGo Native UI 提供窗口与控件基础，应用以纯 Go 代码绘制工作区、编辑器、GenUI 与 Feynman 面板。
 
 - [Portrait 设计系统](internal/portrait/) · [窗口外壳、设置中心、标签与导航](internal/nativeui/) · [Markdown Preview 与源码编辑](internal/nativeeditor/) · [GenUI 阅读视图](internal/nativegenui/) · [Feynman 研究面板](internal/nativefeynman/) · [提案审阅](internal/nativereview/)
-- Inter、Inter Display 与 IBM Plex Mono 字体，以及 Phosphor 图标随原生应用打包。IBM Plex Sans SC 只随 Linux 包分发；macOS 与 Windows 的汉字使用系统字体（苹方 PingFang SC / 微软雅黑 Microsoft YaHei UI）。[字体与随附许可证](internal/portrait/fonts/) · [Linux 中文字体](internal/portrait/hanfonts/) · [决定](docs/adr/0024-system-han-fonts.md)
+- Inter、Inter Display 与 IBM Plex Mono 字体，以及 Phosphor 图标随原生应用打包。IBM Plex Sans SC 只随 Linux 包分发；macOS 与 Windows 的汉字使用系统字体（苹方 PingFang SC / 微软雅黑 Microsoft YaHei UI）。[字体与随附许可证](internal/portrait/fonts/) · [Linux 中文字体](internal/portrait/hanfonts/) · [决定](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0024-system-han-fonts.md)
 
 ## 设计与风格参考
 
 以下开源项目与设计体系为 Mark Go Go 的视觉风格、空间结构与交互细节提供了直接参考：
 
-- **Arc Browser**：启发了彩色布景（Scenery）承载不透明纸页（Page）、侧栏竖排文档标签、按工作区区分的 Space、全局 `⌘K`/`⌘T` 命令栏、宽窗双纸页分屏以及 macOS 隐藏标题栏布局，同时参考了社区整理的 Arc 设计指南（`nexu-io/open-design`、`shadcn.io` 与 Blake Crosley 的设计解析）。[决策记录](docs/adr/0013-arc-experiment-scenery-page-command-bar.md)
-- **coss ui（`cosscom/ui`）**：采用 MIT 许可，为 Portrait 2.0 提供了组件语义、状态矩阵与桌面三档控件阶梯（22 / 28 / 32 pt）蓝图，由本项目以纯 Go 原生控件重新实现。[上游](https://github.com/cosscom/ui) · [决策记录](docs/adr/0012-portrait-2-coss-reference-and-contracts.md)
-- **中国传统色与五行色系**：八个五行 Space（浅色与深色共 16 套配色）的具名色值整理自五行 742 色表（源自 `nevertoday/zhongguo-traditional-colors` 的传统色名整理；未引入任何 GPL-3.0 源码或资源），全部经由 Oklab 渐变与 WCAG AA 对比度自动化验算。[决策记录](docs/adr/0014-wuxing-spaces-per-space-accent-and-dark-mode.md)
+- **Arc Browser**：启发了彩色布景（Scenery）承载不透明纸页（Page）、侧栏竖排文档标签、按工作区区分的 Space、全局 `⌘K`/`⌘T` 命令栏、宽窗双纸页分屏以及 macOS 隐藏标题栏布局，同时参考了社区整理的 Arc 设计指南（`nexu-io/open-design`、`shadcn.io` 与 Blake Crosley 的设计解析）。[决策记录](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0013-arc-experiment-scenery-page-command-bar.md)
+- **coss ui（`cosscom/ui`）**：采用 MIT 许可，为 Portrait 2.0 提供了组件语义、状态矩阵与桌面三档控件阶梯（22 / 28 / 32 pt）蓝图，由本项目以纯 Go 原生控件重新实现。[上游](https://github.com/cosscom/ui) · [决策记录](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0012-portrait-2-coss-reference-and-contracts.md)
+- **中国传统色与五行色系**：八个五行 Space（浅色与深色共 16 套配色）的具名色值整理自五行 742 色表（源自 `nevertoday/zhongguo-traditional-colors` 的传统色名整理；未引入任何 GPL-3.0 源码或资源），全部经由 Oklab 渐变与 WCAG AA 对比度自动化验算。[决策记录](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0014-wuxing-spaces-per-space-accent-and-dark-mode.md)
 - **Emil Kowalski、Radix Colors 与 Apple Human Interface Guidelines**：为动效克制、无障碍焦点环、发丝线层级、浅深色材质关系与 macOS 原生窗口习惯提供了参考。
-- **SoloMD**：为原地 Markdown 编辑以及将渲染展示与磁盘保存解耦提供了交互参考。[决策记录](docs/adr/0006-preserved-blocks-and-semantic-colors.md)
-- **OpenUI Lang（`thesysdev/openui`）**：采用 MIT 许可，为 GenUI v3 视图语句语法与一致性测试向量提供了基础。[上游](https://github.com/thesysdev/openui) · [决策记录](docs/adr/0011-openui-lang-statements-in-a2ui.md) · [用例来源](internal/openuilang/testdata/SOURCE.md)
+- **SoloMD**：为原地 Markdown 编辑以及将渲染展示与磁盘保存解耦提供了交互参考。[决策记录](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0006-preserved-blocks-and-semantic-colors.md)
+- **OpenUI Lang（`thesysdev/openui`）**：采用 MIT 许可，为 GenUI v3 视图语句语法与一致性测试向量提供了基础。[上游](https://github.com/thesysdev/openui) · [决策记录](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0011-openui-lang-statements-in-a2ui.md) · [用例来源](internal/openuilang/testdata/SOURCE.md)
 - **Onevra Chat**、**MyGo Markdown chat**、**Pi P2** 与 **GoRex**：为研究面板、输入编排器、工具详情展示、侧栏操作与终端交互提供了参考。[Onevra Chat](https://github.com/oneo-me/onevra/tree/main/source/components/chat) · [MyGo 示例](https://github.com/egoist/mygo/tree/v0.10.0/examples/markdown-chat) · [Pi 侧栏](https://github.com/earendil-works/pi/blob/main/apps/p2/src/web/SidePanel.tsx) · [GoRex](https://github.com/egoist/gorex)
 - **Awesome MyGo**：帮助我们了解和探索 MyGo 生态。[Awesome MyGo](https://github.com/yldm-tech/awesome-mygo)
 

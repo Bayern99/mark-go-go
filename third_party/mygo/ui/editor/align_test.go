@@ -4,7 +4,6 @@ import (
 	"image"
 	"math"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -387,21 +386,11 @@ func TestTextAlignIMEAnchorSharesCaret(t *testing.T) {
 		l, starts, ends := alignRows(v, 1)
 		for ri := range l.rows {
 			from := starts[ri]
-			if ri == 0 && starts[0]+len("The ") < ends[0] {
+			if ri == 0 {
 				from = starts[0] + len("The ")
 			}
-			to := from
-			for range 2 {
-				if to >= ends[ri] {
-					break
-				}
-				_, sz := utf8.DecodeRuneInString(alignTestSource[to:])
-				if sz <= 0 || to+sz > ends[ri] {
-					break
-				}
-				to += sz
-			}
-			if to <= from {
+			to := from + len("中文")
+			if to > ends[ri] {
 				continue
 			}
 			cr, ok := st.ed.caretRect(from)
@@ -471,21 +460,11 @@ func TestTextAlignDragSelectsAlignedRows(t *testing.T) {
 		st, tt := alignTestEditor(t, alignTestSource, align, true)
 		v := &st.ed.view
 		textX := st.ed.textX - st.ed.scrollX
-		l, starts, ends := alignRows(v, 1)
+		l, starts, _ := alignRows(v, 1)
 		if len(l.rows) < 2 {
 			t.Fatalf("%v: the test line wrapped into %d rows, want more", align, len(l.rows))
 		}
-		target := starts[1]
-		for range 4 {
-			if target >= ends[1] {
-				break
-			}
-			_, sz := utf8.DecodeRuneInString(alignTestSource[target:])
-			if sz <= 0 || target+sz >= ends[1] {
-				break
-			}
-			target += sz
-		}
+		target := starts[1] + len("fox ")
 		wantFrom, wantTo := starts[0], target
 		tt.Press(textX+0.5, rowMidY(st, 1, 0))
 		tt.Move(textX+0.5, rowMidY(st, 1, 0))

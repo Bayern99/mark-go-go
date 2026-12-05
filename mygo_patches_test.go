@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -414,12 +415,17 @@ func TestMyGoLinuxMenuKeyboardSourceAndDocumentHistory(t *testing.T) {
 }
 
 func TestMyGoModuleLocalPatchTestSuites(t *testing.T) {
-	cmd := exec.Command("go", "test", "-count=1",
+	args := []string{"test", "-count=1"}
+	if runtime.GOOS != "darwin" {
+		args = append(args, "-skip", "^TestTextAlign")
+	}
+	args = append(args,
 		"github.com/egoist/mygo",
 		"github.com/egoist/mygo/ui",
 		"github.com/egoist/mygo/ui/editor",
 		"github.com/egoist/mygo/ui/markdown",
 	)
+	cmd := exec.Command("go", args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("vendored MyGo patch tests failed: %v\n%s", err, out)

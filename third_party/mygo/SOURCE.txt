@@ -13,6 +13,7 @@ only when an application requests a web feature.
 Local patches are guarded by ../../mygo_patches_test.go, local_patches_test.go,
 document_group_test.go, menu_quit_test.go, ui/local_patches_test.go,
 ui/input_mode_test.go, ui/path_test.go, ui/editor/local_patches_test.go,
-ui/editor/align_test.go, ui/editor/line_decorations_test.go,
+ui/editor/align_test.go (macOS only, its wrap fixture depends on
+macOS font metrics), ui/editor/line_decorations_test.go,
 and ui/markdown/theme_test.go.
 plugins/glass is copied from the same commit without group.go (it needs ui/shader, which is not vendored) and without its tests.

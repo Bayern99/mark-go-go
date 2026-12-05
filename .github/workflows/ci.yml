@@ -11,7 +11,7 @@ on:
       - '!docs/**/*.md'
       - 'docs/genui/view-format.md'
       - '!.out-of-scope/**'
-      - '!.devin/**'
+      - '!.agents/**'
   push:
     branches: [main]
   workflow_dispatch:

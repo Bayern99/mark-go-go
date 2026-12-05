@@ -151,8 +151,13 @@ func TestPackageImportBoundaries(t *testing.T) {
 	}
 }
 
-func TestNoOrphanDevinSkills(t *testing.T) {
-	entries, err := os.ReadDir(filepath.Join(".devin", "skills"))
+func TestAgentSkillsLiveInDotAgents(t *testing.T) {
+	for _, legacy := range []string{".devin", ".claude", ".cursor"} {
+		if _, err := os.Stat(filepath.Join(legacy, "skills")); err == nil {
+			t.Errorf("%s/skills exists; skills belong in .agents/skills so every agent can read them", legacy)
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(".agents", "skills"))
 	if os.IsNotExist(err) {
 		return
 	}
@@ -163,9 +168,9 @@ func TestNoOrphanDevinSkills(t *testing.T) {
 		if !entry.IsDir() {
 			continue
 		}
-		skill := filepath.Join(".devin", "skills", entry.Name(), "SKILL.md")
+		skill := filepath.Join(".agents", "skills", entry.Name(), "SKILL.md")
 		if _, err := os.Stat(skill); err != nil {
-			t.Errorf(".devin/skills/%s has no SKILL.md; remove the orphan directory", entry.Name())
+			t.Errorf(".agents/skills/%s has no SKILL.md; remove the orphan directory", entry.Name())
 		}
 	}
 }

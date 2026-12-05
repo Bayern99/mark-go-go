@@ -237,8 +237,8 @@ func TestPopoverEntersThroughIntermediateStatesThenSettles(t *testing.T) {
 	}
 	app.Advance(time.Second)
 	settled := popup()
-	if !(samples[0].W < settled.W) {
-		t.Fatalf("popover opened at its settled width %v", settled.W)
+	if samples[0].Y == settled.Y || samples[0].W != settled.W {
+		t.Fatalf("popover opened at %v, want unscaled Y slide to %v", samples[0], settled)
 	}
 	distinct := map[ui.Rect]bool{}
 	for i := 1; i <= 20; i++ {

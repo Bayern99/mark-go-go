@@ -19,7 +19,6 @@ func TestAllPortraitSpringsAreCriticallyDampedWithZeroOvershoot(t *testing.T) {
 		{"drawerSpring", drawerSpring.Spring},
 		{"Overlays.DrawerLeft", Overlays.DrawerLeft.Spring},
 		{"Overlays.DrawerRight", Overlays.DrawerRight.Spring},
-		{"Overlays.Popup", Overlays.Popup.Spring},
 	}
 	for _, s := range springs {
 		t.Run(s.name, func(t *testing.T) {

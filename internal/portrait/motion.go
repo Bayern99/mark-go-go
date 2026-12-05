@@ -78,6 +78,7 @@ type OverlayMotion struct {
 	Spring       ui.SpringOptions
 	Ease         CubicBezier
 	From         ui.Motion
+	Exit         *ui.Motion
 	Exits        bool
 }
 
@@ -102,11 +103,11 @@ var Overlays = OverlayMotions{
 	},
 	Scrim: OverlayMotion{Duration: 100 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{}, Exits: true},
 	Popup: OverlayMotion{
-		Duration:     140 * time.Millisecond,
+		Duration:     110 * time.Millisecond,
 		ExitDuration: 80 * time.Millisecond,
-		Spring:       ui.SpringOptions{Duration: 140 * time.Millisecond, Bounce: 0, Precision: 0.001},
 		Ease:         Motion.EaseOut,
-		From:         ui.Motion{Scale: 0.97, Y: -3, Flip: true, Opacity: 1},
+		From:         ui.Motion{Y: -6, Flip: true, Opacity: 1},
+		Exit:         &ui.Motion{Y: -4, Flip: true, Opacity: 0},
 		Exits:        true,
 	},
 	Tooltip: OverlayMotion{Duration: 80 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{Scale: 0.98}, Exits: false},
@@ -120,7 +121,11 @@ func (o OverlayMotion) Transition(c *ui.Context, keyboard bool) ui.ElementTransi
 		t.Animation = &anim
 	}
 	if o.Exits {
-		t.Exit = &from
+		exit := from
+		if o.Exit != nil {
+			exit = *o.Exit
+		}
+		t.Exit = &exit
 		if o.ExitDuration > 0 {
 			t.ExitDuration = o.ExitDuration
 			t.ExitEase = o.Ease.Easing()

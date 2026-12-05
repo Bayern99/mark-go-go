@@ -41,7 +41,7 @@ Markdown 无处不在：笔记、文档，还有 Agent 写出来的计划和报�
 - **不绑定厂商。** Codex、Pi、Antigravity 或任何 ACP Agent 都可以做后端，四种地位相同。
 - **格式公开。** 视图是一个普通 JSON 文件，[格式有文档](docs/genui/view-format.md)。其他 Agent 也可以用 `markgogo genui write` 写入视图。
 
-实现上，OpenUI Lang 的语法解析、表达式求值、五十个组件的目录和原生渲染都是 Go 代码：[语言模块](internal/openuilang/) · [组件目录](internal/genuikit/) · [原生阅读器](internal/nativegenui/)。为什么这样做，见 [ADR 0011](docs/adr/0011-openui-lang-statements-in-a2ui.md) 与 [ADR 0018](docs/adr/0018-genui-backends-and-orchestrator.md)；四种后端的安装与登录见 [GenUI 后端](docs/genui/backends.md)。
+实现上，OpenUI Lang 的语法解析、表达式求值、五十个组件的目录和原生渲染都是 Go 代码：[语言模块](internal/openuilang/) · [组件目录](internal/genuikit/) · [原生阅读器](internal/nativegenui/)。为什么这样做，见 [ADR 0011](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0011-openui-lang-statements-in-a2ui.md) 与 [ADR 0018](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0018-genui-backends-and-orchestrator.md)；四种后端的安装与登录见 [GenUI 后端](docs/genui/backends.md)。
 
 ## 其余的部分
 
@@ -109,10 +109,7 @@ scripts/verify.sh     # 与 CI 相同的检查：gofmt、仓库不变量与注�
 
 ## 文档
 
-- [ARCHITECTURE.md](ARCHITECTURE.md)：代码入口与包边界。
-- [DESIGN.md](DESIGN.md)：界面规范（Portrait 2.0）与测试契约。
-- [GLOSSARY.md](GLOSSARY.md)：产品术语。
-- [docs/adr/](docs/adr/)：技术决策记录。
+- [DESIGN.md](DESIGN.md)：界面信息呈现原则。
 - [docs/genui/view-format.md](docs/genui/view-format.md) · [docs/genui/backends.md](docs/genui/backends.md)：阅读视图的格式与后端。
 - [docs/external-agents.md](docs/external-agents.md) · [docs/feynman.md](docs/feynman.md)：外部 Agent 与 Feynman 插件。
 - [CHANGELOG.md](CHANGELOG.md) · [LICENSE](LICENSE)

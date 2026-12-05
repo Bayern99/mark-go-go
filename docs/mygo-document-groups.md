@@ -1,6 +1,6 @@
 # MyGo 受控补丁
 
-应用通过 `go.mod` 的 `replace` 使用仓库内 MyGo。版本及上游提交见 [SOURCE.txt](../third_party/mygo/SOURCE.txt)。上游按一窗一文档管理原生文档。补丁让多个根目录共享窗口，同时让原生菜单命中实际活动文档。产品取舍见 [ADR 0005](adr/0005-workspace-document-window-model.md)。
+应用通过 `go.mod` 的 `replace` 使用仓库内 MyGo。版本及上游提交见 [SOURCE.txt](../third_party/mygo/SOURCE.txt)。上游按一窗一文档管理原生文档。补丁让多个根目录共享窗口，同时让原生菜单命中实际活动文档。产品取舍见 [ADR 0005](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0005-workspace-document-window-model.md)。
 
 | 升级时检查 | 入口 |
 |---|---|

@@ -47,7 +47,7 @@ func SettingsCategoryWidth(c *ui.Context, labels []string, extra float32) float3
 	}
 	item := 2*Form.PadX + IconSizes.L + Settings.NavIconGap + widest
 	title, _ := c.MeasureText(0, ui.Span{Text: "Settings", Font: FontSans, Size: Type.UI.Size, Weight: 600})
-	heading := SettingsTitleInset(c) + Sizes.Regular + Form.Gap + title - Settings.RailPadX
+	heading := Sizes.Regular + Form.Gap + title
 	return Settings.RailPadX + max(item, heading, Form.MenuMin) + Settings.RailPadX + extra
 }
 

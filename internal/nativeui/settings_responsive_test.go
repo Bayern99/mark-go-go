@@ -10,23 +10,26 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestSettingsRailLetsOnlyItsTitleRowAvoidTheWindowControls(t *testing.T) {
-	for _, left := range []float32{0, 78} {
+func TestSettingsRailLeftAlignsTitleBelowWindowControls(t *testing.T) {
+	var navWidths [2]float32
+	for i, left := range []float32{0, 78} {
 		t.Run(fmt.Sprintf("inset-%v", left), func(t *testing.T) {
 			app := openSettingsRail(t, left)
 			back := mustAccess(t, app, ui.RoleButton, "Close settings").Bounds
 			search := mustAccess(t, app, ui.RoleGroup, "Settings search field").Bounds
 			general := mustAccess(t, app, ui.RoleTab, "General").Bounds
-			if abs32(search.X-general.X) > 1 {
-				t.Fatalf("the search field %v and the categories %v left the rail's own inset", search, general)
+			if abs32(back.X-portrait.Settings.RailPadX) > 1 {
+				t.Fatalf("the back button %v did not left-align to RailPadX %v", back, portrait.Settings.RailPadX)
 			}
-			if want := search.X + left; abs32(back.X-want) > 1 {
-				t.Fatalf("the back button %v leaves %v points for the %v window controls", back, back.X-left, left)
+			if abs32(back.X-search.X) > 1 || abs32(search.X-general.X) > 1 {
+				t.Fatalf("rail left edges diverged: back %v search %v general %v", back, search, general)
 			}
-			if left > 0 && back.X-left < portrait.Settings.RailPadX-1 {
-				t.Fatalf("the back button starts %v points after the window controls", back.X-left)
+			trafficBandBottom := portrait.Shell.PageInset + portrait.Shell.PageBar
+			if back.Y < trafficBandBottom {
+				t.Fatalf("the back button %v intrudes into the traffic-light band ending at %v", back, trafficBandBottom)
 			}
 			nav := mustAccess(t, app, ui.RoleNavigation, "Settings navigation").Bounds
+			navWidths[i] = nav.W
 			paper := mustAccess(t, app, ui.RoleMain, "Settings").Bounds
 			if nav.X+nav.W > paper.X {
 				t.Fatalf("settings rail %v overlaps the paper %v", nav, paper)
@@ -38,9 +41,17 @@ func TestSettingsRailLetsOnlyItsTitleRowAvoidTheWindowControls(t *testing.T) {
 			}
 		})
 	}
+	if abs32(navWidths[0]-navWidths[1]) > 1 {
+		t.Fatalf("settings rail width changed under window controls: left=0 %.1f vs left=78 %.1f", navWidths[0], navWidths[1])
+	}
 }
 
 func TestSettingsRailItemsKeepTheirInsetUnderWindowControls(t *testing.T) {
+	back := uitest.StableLeftEdge(t, func(left float32) *ui.Tester {
+		return openSettingsRail(t, left)
+	}, func(app *ui.Tester) ui.AccessInfo {
+		return uitest.Access(t, app, ui.RoleButton, "Close settings")
+	})
 	search := uitest.StableLeftEdge(t, func(left float32) *ui.Tester {
 		return openSettingsRail(t, left)
 	}, func(app *ui.Tester) ui.AccessInfo {
@@ -51,8 +62,8 @@ func TestSettingsRailItemsKeepTheirInsetUnderWindowControls(t *testing.T) {
 	}, func(app *ui.Tester) ui.AccessInfo {
 		return uitest.Access(t, app, ui.RoleTab, "General")
 	})
-	if abs32(search-categories) > 1 {
-		t.Fatalf("the search field starts at %v and the categories at %v", search, categories)
+	if abs32(back-search) > 1 || abs32(search-categories) > 1 {
+		t.Fatalf("rail left edges diverged: back %v search %v categories %v", back, search, categories)
 	}
 	if abs32(categories-portrait.Settings.RailPadX) > 1 {
 		t.Fatalf("the categories start at %v, want the rail's own %v inset", categories, portrait.Settings.RailPadX)
@@ -68,13 +79,14 @@ func TestSettingsRailVerticalRhythmAndInset(t *testing.T) {
 	shortcuts := mustAccess(t, app, ui.RoleTab, "Shortcuts").Bounds
 	plugins := mustAccess(t, app, ui.RoleTab, "Plugins").Bounds
 
-	if abs32(search.X-portrait.Settings.RailPadX) > 1 || abs32(general.X-portrait.Settings.RailPadX) > 1 {
-		t.Fatalf("rail inset = search %.1f / general %.1f, want %.1f", search.X, general.X, portrait.Settings.RailPadX)
+	if abs32(back.X-portrait.Settings.RailPadX) > 1 || abs32(search.X-portrait.Settings.RailPadX) > 1 || abs32(general.X-portrait.Settings.RailPadX) > 1 {
+		t.Fatalf("rail inset = back %.1f / search %.1f / general %.1f, want %.1f", back.X, search.X, general.X, portrait.Settings.RailPadX)
 	}
-	if abs32((back.X-78)-portrait.Settings.RailPadX) > 1 {
-		t.Fatalf("title row back button X=%.1f did not clear 78pt controls by %.1f", back.X, portrait.Settings.RailPadX)
+	trafficBandBottom := portrait.Shell.PageInset + portrait.Shell.PageBar
+	if back.Y < trafficBandBottom {
+		t.Fatalf("title row back button Y=%.1f did not clear traffic-light band %.1f", back.Y, trafficBandBottom)
 	}
-	titleBottom := portrait.Shell.PageInset + portrait.Shell.PageBar
+	titleBottom := trafficBandBottom + portrait.Form.Gap + portrait.Shell.Row
 	if gap := search.Y - titleBottom; gap < 12 {
 		t.Fatalf("title-to-search gap = %.1f, want >= 12", gap)
 	}

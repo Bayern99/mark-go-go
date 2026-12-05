@@ -167,7 +167,8 @@ func (s *Shell) settingsRail(c *ui.Context, width float32, pages []SettingsPage)
 	pad := portrait.Settings.RailPadX
 	ui.Column(c).Width(width).FillHeight().Shrink(0).Padding(portrait.Shell.PageInset, 0).
 		Role(ui.RoleNavigation).Label("Settings navigation").Children(func() {
-		ui.Row(c).FillWidth().Height(portrait.Shell.PageBar).Padding(0, pad, 0, portrait.SettingsTitleInset(c)).
+		ui.Row(c).FillWidth().Height(portrait.Shell.PageBar).DragWindow()
+		ui.Row(c).FillWidth().Height(portrait.Shell.Row).Margin(portrait.Form.Gap, 0, 0, 0).Padding(0, pad).
 			AlignItems(ui.Center).Gap(portrait.Form.Gap).DragWindow().Children(func() {
 			s.settingsBack(c)
 			portrait.Label(c, "Settings").FontWeight(600)

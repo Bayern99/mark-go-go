@@ -1,19 +1,70 @@
 package nativefeynman
 
 import (
+	"context"
 	"errors"
 	"strings"
+	"sync"
+	"time"
 
+	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/egoist/mygo/ui"
 )
 
+const settingsCacheTTL = 30 * time.Second
+
+type settingsCLI interface {
+	CLIStatus(context.Context, string) (feynman.CLIStatusResult, error)
+	CLIDoctor(context.Context, string) (feynman.CLIDoctorResult, error)
+	CLIModelList(context.Context, string) (feynman.CLIModelListResult, error)
+	CLIAlphaStatus(context.Context, string) (feynman.CLIAlphaStatusResult, error)
+	CLISearchStatus(context.Context, string) (feynman.CLISearchStatusResult, error)
+	CLIMCPList(context.Context, string) (feynman.CLIMCPListResult, error)
+	CLIPackagesList(context.Context, string) (feynman.CLIPackageListResult, error)
+}
+
+func (p *panel) settingsHost() settingsCLI {
+	if p.settingsCLI != nil {
+		return p.settingsCLI
+	}
+	if p.host == nil {
+		return nil
+	}
+	return p.host
+}
+
+func (p *panel) currentTime() time.Time {
+	if p.now != nil {
+		return p.now()
+	}
+	return time.Now()
+}
+
+func (p *panel) invalidateSettingsCache() {
+	p.settingsLoadedRoot = ""
+	p.settingsLoadedAt = time.Time{}
+}
+
+func (p *panel) settingsFresh(root string) bool {
+	if root == "" || p.settingsLoadedRoot != root || p.settingsLoadedAt.IsZero() {
+		return false
+	}
+	if p.state == nil || p.state.cliError != "" {
+		return false
+	}
+	elapsed := p.currentTime().Sub(p.settingsLoadedAt)
+	return elapsed >= 0 && elapsed < settingsCacheTTL
+}
+
 func (p *panel) loadSettings(root string, done ...func(error)) {
 	if p.settingsRoot != root {
 		p.settingsRoot = root
+		p.invalidateSettingsCache()
 		p.refreshReadiness()
 	}
+	host := p.settingsHost()
 	switch {
 	case feynmanDependencyReadiness(p.readiness.State).missingCLI:
 		finishDone(done, errors.New(p.readiness.Detail))
@@ -24,21 +75,66 @@ func (p *panel) loadSettings(root string, done ...func(error)) {
 	case p.state.cliBusy:
 		finishDone(done, errFeynmanBusy)
 		return
-	case p.host == nil:
+	case host == nil:
 		finishDone(done, errFeynmanUnavailable)
+		return
+	}
+	if p.settingsFresh(root) {
+		finishDone(done, nil)
 		return
 	}
 	p.settingsRoot = root
 	p.state.cliBusy = true
 	p.state.cliError = ""
+	ctx := p.window.Context()
 	p.spawn(func() {
-		status, statusErr := p.host.CLIStatus(p.window.Context(), root)
-		doctor, doctorErr := p.host.CLIDoctor(p.window.Context(), root)
-		models, modelsErr := p.host.CLIModelList(p.window.Context(), root)
-		alpha, alphaErr := p.host.CLIAlphaStatus(p.window.Context(), root)
-		search, searchErr := p.host.CLISearchStatus(p.window.Context(), root)
-		mcp, mcpErr := p.host.CLIMCPList(p.window.Context(), root)
-		packages, packagesErr := p.host.CLIPackagesList(p.window.Context(), root)
+		var (
+			status      feynman.CLIStatusResult
+			statusErr   error
+			doctor      feynman.CLIDoctorResult
+			doctorErr   error
+			models      feynman.CLIModelListResult
+			modelsErr   error
+			alpha       feynman.CLIAlphaStatusResult
+			alphaErr    error
+			search      feynman.CLISearchStatusResult
+			searchErr   error
+			mcp         feynman.CLIMCPListResult
+			mcpErr      error
+			packages    feynman.CLIPackageListResult
+			packagesErr error
+		)
+		var wg sync.WaitGroup
+		wg.Add(7)
+		go func() {
+			defer wg.Done()
+			status, statusErr = host.CLIStatus(ctx, root)
+		}()
+		go func() {
+			defer wg.Done()
+			doctor, doctorErr = host.CLIDoctor(ctx, root)
+		}()
+		go func() {
+			defer wg.Done()
+			models, modelsErr = host.CLIModelList(ctx, root)
+		}()
+		go func() {
+			defer wg.Done()
+			alpha, alphaErr = host.CLIAlphaStatus(ctx, root)
+		}()
+		go func() {
+			defer wg.Done()
+			search, searchErr = host.CLISearchStatus(ctx, root)
+		}()
+		go func() {
+			defer wg.Done()
+			mcp, mcpErr = host.CLIMCPList(ctx, root)
+		}()
+		go func() {
+			defer wg.Done()
+			packages, packagesErr = host.CLIPackagesList(ctx, root)
+		}()
+		wg.Wait()
 		p.update(root, func() {
 			p.state.cliBusy = false
 			p.state.cliStatus = ptrIfOK(status, statusErr)
@@ -55,6 +151,12 @@ func (p *panel) loadSettings(root string, done ...func(error)) {
 					resultErr = err
 					break
 				}
+			}
+			if resultErr == nil {
+				p.settingsLoadedRoot = root
+				p.settingsLoadedAt = p.currentTime()
+			} else {
+				p.invalidateSettingsCache()
 			}
 			finishDone(done, resultErr)
 		})
@@ -80,6 +182,7 @@ func (p *panel) runSettingsUpdate(run func() (func(), error), done ...func(error
 		return
 	}
 	root := p.state.root
+	p.invalidateSettingsCache()
 	p.state.cliBusy = true
 	p.state.cliError = ""
 	if win := p.window.Native(); win != nil {

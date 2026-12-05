@@ -1,8 +1,10 @@
 package nativefeynman
 
 import (
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
@@ -187,5 +189,107 @@ func TestMCPFormCancelHasARaisedFace(t *testing.T) {
 	img := app.Image()
 	if face, behind := img.RGBAAt(x+5, y), img.RGBAAt(x-6, y); face == behind {
 		t.Errorf("Cancel has no face of its own: button and card are both %v", face)
+	}
+}
+
+func TestLoadSettingsRunsConcurrentlyAndPreservesErrorPriority(t *testing.T) {
+	const root = "/workspace/concurrent"
+	host := &mockSettingsHost{delay: 25 * time.Millisecond}
+	p := benchSettingsPanel(root, host)
+	start := time.Now()
+	var gotErr error
+	p.loadSettings(root, func(err error) { gotErr = err })
+	p.applyPending()
+	elapsed := time.Since(start)
+	if gotErr != nil {
+		t.Fatalf("loadSettings failed: %v", gotErr)
+	}
+	if calls := host.calls.Load(); calls != 7 {
+		t.Fatalf("CLI call count = %d, want 7", calls)
+	}
+	if elapsed >= 120*time.Millisecond {
+		t.Fatalf("loadSettings took %v, want concurrent execution well under 7x25ms", elapsed)
+	}
+	if p.state.cliStatus == nil || p.state.doctorResult == nil || p.state.cliModels == nil ||
+		p.state.alphaStatus == nil || p.state.searchStatus == nil || p.state.mcpServers == nil || p.state.packages == nil {
+		t.Fatal("concurrent loadSettings did not populate all 7 CLI results")
+	}
+
+	errDoctor := errors.New("doctor failed")
+	errPackages := errors.New("packages failed")
+	errHost := &mockSettingsHost{errs: [7]error{nil, errDoctor, nil, nil, nil, nil, errPackages}}
+	pErr := benchSettingsPanel(root, errHost)
+	var priorityErr error
+	pErr.loadSettings(root, func(err error) { priorityErr = err })
+	pErr.applyPending()
+	if !errors.Is(priorityErr, errDoctor) || pErr.state.cliError != errDoctor.Error() {
+		t.Fatalf("error priority = (%v, %q), want %q", priorityErr, pErr.state.cliError, errDoctor.Error())
+	}
+	if pErr.settingsFresh(root) {
+		t.Fatal("failed settings load was unexpectedly cached as fresh")
+	}
+}
+
+func TestLoadSettingsCacheHitsAndInvalidation(t *testing.T) {
+	const root = "/workspace/cached"
+	now := time.Date(2026, time.May, 1, 10, 0, 0, 0, time.UTC)
+	host := &mockSettingsHost{}
+	p := benchSettingsPanel(root, host)
+	p.now = func() time.Time { return now }
+
+	p.loadSettings(root, func(err error) {
+		if err != nil {
+			t.Fatalf("initial load failed: %v", err)
+		}
+	})
+	p.applyPending()
+	if got := host.calls.Load(); got != 7 {
+		t.Fatalf("initial load calls = %d, want 7", got)
+	}
+
+	now = now.Add(5 * time.Second)
+	warmCalled := false
+	p.loadSettings(root, func(err error) {
+		warmCalled = true
+		if err != nil {
+			t.Fatalf("warm load failed: %v", err)
+		}
+	})
+	if !warmCalled {
+		t.Fatal("warm cache hit did not invoke done callback")
+	}
+	if got := host.calls.Load(); got != 7 {
+		t.Fatalf("warm repeat calls = %d, want 7 (cache hit)", got)
+	}
+
+	p.runSettingsUpdate(func() (func(), error) { return nil, nil })
+	p.applyPending()
+	if p.settingsFresh(root) {
+		t.Fatal("runSettingsUpdate did not invalidate settings cache")
+	}
+	p.loadSettings(root, func(error) {})
+	p.applyPending()
+	if got := host.calls.Load(); got != 14 {
+		t.Fatalf("post-mutation calls = %d, want 14", got)
+	}
+
+	p.refreshDiagnostics()
+	p.applyPending()
+	if got := host.calls.Load(); got != 21 {
+		t.Fatalf("post-refresh calls = %d, want 21", got)
+	}
+
+	now = now.Add(settingsCacheTTL + time.Second)
+	p.loadSettings(root, func(error) {})
+	p.applyPending()
+	if got := host.calls.Load(); got != 28 {
+		t.Fatalf("post-TTL calls = %d, want 28", got)
+	}
+
+	p.switchRoot("/workspace/other")
+	p.loadSettings("/workspace/other", func(error) {})
+	p.applyPending()
+	if got := host.calls.Load(); got != 35 {
+		t.Fatalf("post-switchRoot calls = %d, want 35", got)
 	}
 }

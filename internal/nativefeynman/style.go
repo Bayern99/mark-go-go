@@ -163,13 +163,47 @@ func resultText(c *ui.Context, label, command, value string, errText string) {
 	})
 }
 
-func markdownOptions(c *ui.Context, o *markdown.Options) *markdown.Options {
-	base := portrait.Type.UI.Size
+type markdownCacheKey struct {
+	theme     *ui.Theme
+	dark      bool
+	ink       ui.Color
+	ink2      ui.Color
+	ink3      ui.Color
+	accent    ui.Color
+	fill      ui.Color
+	line      ui.Color
+	uiSize    float32
+	codeSize  float32
+	metaSize  float32
+	readSize  float32
+	smallSize float32
+}
+
+func currentMarkdownCacheKey(c *ui.Context) (markdownCacheKey, *ui.Theme) {
 	theme := ui.LightTheme()
 	if c != nil {
 		theme = c.Theme()
 	}
-	o.Theme = &markdown.Theme{
+	return markdownCacheKey{
+		theme:     theme,
+		dark:      theme != nil && theme.Dark,
+		ink:       portrait.Colors.Ink,
+		ink2:      portrait.Colors.Ink2,
+		ink3:      portrait.Colors.Ink3,
+		accent:    portrait.Colors.Accent,
+		fill:      portrait.Colors.Fill,
+		line:      portrait.Colors.Line,
+		uiSize:    portrait.Type.UI.Size,
+		codeSize:  portrait.Type.Code.Size,
+		metaSize:  portrait.Type.Meta.Size,
+		readSize:  portrait.Type.Reading.Size,
+		smallSize: portrait.Type.Small.Size,
+	}, theme
+}
+
+func buildMarkdownTheme(theme *ui.Theme) *markdown.Theme {
+	base := portrait.Type.UI.Size
+	return &markdown.Theme{
 		FontSize: base, Font: portrait.FontSans, CodeFont: portrait.FontMono, CodeSize: portrait.Type.Code.Size / base,
 		CodeLabelSize: portrait.Type.Meta.Size / base, ListNumberSize: portrait.Type.Meta.Size / base, ImagePlaceholderSize: portrait.Type.Meta.Size / base,
 		Text: portrait.Colors.Ink, Muted: portrait.Colors.Ink3, Link: portrait.Colors.Accent, Code: portrait.Colors.Ink, CodeBackground: portrait.Colors.Fill,
@@ -182,5 +216,32 @@ func markdownOptions(c *ui.Context, o *markdown.Options) *markdown.Options {
 			{Size: portrait.Type.Reading.Size / base}, {Size: portrait.Type.Small.Size / base}, {Size: portrait.Type.UI.Size / base}, {Size: portrait.Type.UI.Size / base}, {Size: portrait.Type.UI.Size / base}, {Size: portrait.Type.UI.Size / base, Color: portrait.Colors.Ink2},
 		},
 	}
+}
+
+func (p *panel) ensureMarkdownCache(c *ui.Context) {
+	key, theme := currentMarkdownCacheKey(c)
+	if p.assistantMDOptions != nil && p.mdCacheKey == key {
+		return
+	}
+	mdTheme := buildMarkdownTheme(theme)
+	p.mdCacheKey = key
+	p.assistantMDOptions = &markdown.Options{
+		WrapCode:  true,
+		Theme:     mdTheme,
+		LoadImage: p.loadMarkdownImage,
+		OnLink:    p.followLink,
+	}
+	p.thoughtMDOptions = &markdown.Options{
+		WrapCode: true,
+		Theme:    mdTheme,
+	}
+}
+
+func markdownOptions(c *ui.Context, o *markdown.Options) *markdown.Options {
+	theme := ui.LightTheme()
+	if c != nil {
+		theme = c.Theme()
+	}
+	o.Theme = buildMarkdownTheme(theme)
 	return o
 }

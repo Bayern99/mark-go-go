@@ -16,6 +16,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/review"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
 type Extension struct {
@@ -46,10 +47,13 @@ func (e Extension) Attach(window *nativeui.Window) nativeui.Panels {
 type panel struct {
 	window               *nativeui.Window
 	host                 *feynman.ResearchHost
+	settingsCLI          settingsCLI
 	review               *review.Service
 	state                *paneState
 	connected            string
 	settingsRoot         string
+	settingsLoadedRoot   string
+	settingsLoadedAt     time.Time
 	closed               bool
 	chatScroll           ui.ScrollState
 	chatFollow           bool
@@ -110,6 +114,9 @@ type panel struct {
 	alphaAskResult       *feynman.CLICommandResult
 	alphaCodeResult      *feynman.CLICommandResult
 	decodedImages        map[string]decodedDataImage
+	mdCacheKey           markdownCacheKey
+	assistantMDOptions   *markdown.Options
+	thoughtMDOptions     *markdown.Options
 	confirmationOpen     bool
 	confirmationSpec     portrait.ConfirmSpec
 	confirmationReturns  map[string]*ui.Handle
@@ -284,6 +291,7 @@ func (p *panel) resetSessionViews() {
 
 func (p *panel) switchRoot(root string) {
 	p.settingsRoot = ""
+	p.invalidateSettingsCache()
 	p.filesDone = nil
 	p.confirmationOpen = false
 	p.confirmationSpec = portrait.ConfirmSpec{}
@@ -499,7 +507,7 @@ func (p *panel) draw(c *ui.Context) {
 }
 
 func (p *panel) openSettings(tab string, keyboard bool) {
-	if p.state != nil && p.state.root != "" && p.settingsRoot != p.state.root {
+	if p.state != nil && p.state.root != "" && !p.settingsFresh(p.state.root) {
 		p.loadSettings(p.state.root)
 	}
 	if p.window != nil {

@@ -113,30 +113,78 @@ func (p *panel) rememberModel(model string) {
 	p.setModelList(recentModelsPreference, recent[:min(len(recent), recentModelLimit)])
 }
 
+func (p *panel) hiddenModelSet() map[string]struct{} {
+	raw := p.preference(hiddenModelsPreference)
+	if raw == "" {
+		return nil
+	}
+	var hidden map[string]struct{}
+	for value := range strings.SplitSeq(raw, "\n") {
+		if value == "" {
+			continue
+		}
+		if hidden == nil {
+			hidden = make(map[string]struct{})
+		}
+		hidden[value] = struct{}{}
+	}
+	return hidden
+}
+
+func itemShown(item researchPickerItem, hidden map[string]struct{}) bool {
+	if item.current || len(hidden) == 0 {
+		return true
+	}
+	_, isHidden := hidden[item.value]
+	return !isHidden
+}
+
 func (p *panel) pickerRows(picker researchPicker, state *researchPickerState) []pickerRow {
+	rows := state.rows[:0]
 	matches := matchingResearchPickerItems(picker.items, state.query)
 	if picker.key != "model" || !slices.ContainsFunc(picker.items, func(item researchPickerItem) bool { return item.detail != "" }) {
-		rows := make([]pickerRow, len(matches))
+		if cap(rows) < len(matches) {
+			rows = make([]pickerRow, len(matches))
+		} else {
+			rows = rows[:len(matches)]
+		}
 		for i, item := range matches {
 			rows[i] = pickerRow{item: item}
 		}
+		state.rows = rows
 		return rows
 	}
-	visible := slices.DeleteFunc(slices.Clone(matches), func(item researchPickerItem) bool { return !item.current && !p.modelShown(item.value) })
-	providers := map[string]int{}
-	for _, item := range picker.items {
-		if item.current || p.modelShown(item.value) {
-			providers[item.detail]++
+	hidden := p.hiddenModelSet()
+	visible := matches
+	if len(hidden) > 0 {
+		visible = make([]researchPickerItem, 0, len(matches))
+		for _, item := range matches {
+			if itemShown(item, hidden) {
+				visible = append(visible, item)
+			}
 		}
 	}
-	var rows []pickerRow
+	firstProvider := ""
+	multiProvider := false
+	for _, item := range picker.items {
+		if !itemShown(item, hidden) {
+			continue
+		}
+		if firstProvider == "" {
+			firstProvider = item.detail
+		} else if item.detail != firstProvider {
+			multiProvider = true
+			break
+		}
+	}
 	choice := func(section string, item researchPickerItem) {
-		rows = append(rows, pickerRow{section: section, item: item, showProvider: len(providers) > 1})
+		rows = append(rows, pickerRow{section: section, item: item, showProvider: multiProvider})
 	}
 	if strings.TrimSpace(state.query) != "" {
 		for _, item := range visible {
 			choice("", item)
 		}
+		state.rows = rows
 		return rows
 	}
 	if state.provider != "" {
@@ -146,6 +194,7 @@ func (p *panel) pickerRows(picker researchPicker, state *researchPickerState) []
 				rows = append(rows, pickerRow{item: item})
 			}
 		}
+		state.rows = rows
 		return rows
 	}
 	byValue := func(value string) (researchPickerItem, bool) {
@@ -155,38 +204,51 @@ func (p *panel) pickerRows(picker researchPicker, state *researchPickerState) []
 		}
 		return visible[i], true
 	}
-	pinned := p.modelList(pinnedModelsPreference)
-	section := "Pinned"
-	for _, value := range pinned {
-		if item, ok := byValue(value); ok {
-			choice(section, item)
-			section = ""
+	var pinned []string
+	if p.preference(pinnedModelsPreference) != "" {
+		pinned = p.modelList(pinnedModelsPreference)
+		section := "Pinned"
+		for _, value := range pinned {
+			if item, ok := byValue(value); ok {
+				choice(section, item)
+				section = ""
+			}
 		}
 	}
-	section = "Recent"
-	for _, value := range p.modelList(recentModelsPreference) {
-		if item, ok := byValue(value); ok && !slices.Contains(pinned, value) {
-			choice(section, item)
-			section = ""
+	if p.preference(recentModelsPreference) != "" {
+		section := "Recent"
+		for _, value := range p.modelList(recentModelsPreference) {
+			if item, ok := byValue(value); ok && !slices.Contains(pinned, value) {
+				choice(section, item)
+				section = ""
+			}
 		}
 	}
-	if len(providers) == 1 {
-		section = "Models"
+	if !multiProvider && firstProvider != "" {
+		section := "Models"
 		for _, item := range visible {
 			rows = append(rows, pickerRow{section: section, item: item})
 			section = ""
 		}
+		state.rows = rows
 		return rows
+	}
+	providers := map[string]int{}
+	for _, item := range picker.items {
+		if itemShown(item, hidden) {
+			providers[item.detail]++
+		}
 	}
 	names := make([]string, 0, len(providers))
 	for name := range providers {
 		names = append(names, name)
 	}
 	slices.SortFunc(names, func(a, b string) int { return strings.Compare(providerLabel(a), providerLabel(b)) })
-	section = "Providers"
+	section := "Providers"
 	for _, name := range names {
 		rows = append(rows, pickerRow{kind: pickerProvider, section: section, provider: name, count: providers[name]})
 		section = ""
 	}
+	state.rows = rows
 	return rows
 }

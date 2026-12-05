@@ -299,3 +299,41 @@ func TestHiddenModelsLeaveThePickerButNotTheCurrentOne(t *testing.T) {
 		t.Error("the current model disappeared because it was hidden")
 	}
 }
+
+func TestVirtualizedModelPickerKeyboardNavigationAndSelection(t *testing.T) {
+	selected := ""
+	p := &panel{collapsed: make(map[string]*bool)}
+	picker := benchModelPicker200()
+	picker.onSelect = func(value string) { selected = value }
+	app := newResearchPickerTester(p, picker)
+	app.Frame()
+	if err := app.Click("Model"); err != nil {
+		t.Fatalf("open Model picker: %v", err)
+	}
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleHeading, "Models"); !ok {
+		t.Fatal("virtualized model picker lost its Models heading")
+	}
+	if first, ok := app.AccessByRole(ui.RoleButton, "Use openrouter model model-0"); !ok || !first.Checked {
+		t.Fatalf("first virtualized model row = %+v, present=%t; want checked", first, ok)
+	}
+	if _, ok := app.AccessByRole(ui.RoleButton, "Use openrouter model model-199"); ok {
+		t.Fatal("offscreen model 199 was eagerly built instead of virtualized")
+	}
+
+	app.Key(0, ui.KeyUp)
+	app.Frame()
+	app.Frame()
+	state := p.pickerState("model")
+	if state.cursor != 199 {
+		t.Fatalf("cursor after Up wrap = %d, want 199", state.cursor)
+	}
+	if _, ok := app.AccessByRole(ui.RoleButton, "Use openrouter model model-199"); !ok {
+		t.Fatal("wrapping Up to row 199 did not scroll it into view")
+	}
+	app.Key(0, ui.KeyEnter)
+	app.Frame()
+	if selected != "openrouter/model-199" {
+		t.Fatalf("selected model = %q, want openrouter/model-199", selected)
+	}
+}

@@ -82,6 +82,7 @@ func (p *panel) refreshDiagnostics() {
 	}
 	done := func(err error) { p.finishAsync(asyncDiagnosticsRefresh, "Settings refreshed", err) }
 	p.settingsRoot = ""
+	p.invalidateSettingsCache()
 	p.loadSettings(p.state.root, done)
 }
 

@@ -133,6 +133,7 @@ func (p *panel) checkReadinessAgain() {
 	}
 	if p.host != nil && !p.state.cliBusy {
 		p.settingsRoot = p.state.root
+		p.invalidateSettingsCache()
 		p.loadSettings(p.state.root)
 	}
 	p.reconnect()

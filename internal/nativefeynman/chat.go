@@ -2,6 +2,7 @@ package nativefeynman
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -18,6 +19,31 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
+
+var errRemoteImagePreviewsUnavailable = errors.New("remote image previews are unavailable")
+
+func hasDataImagePrefix(value string) bool {
+	const prefix = "data:image/"
+	return len(value) >= len(prefix) && strings.EqualFold(value[:len(prefix)], prefix)
+}
+
+func formatResearchStatus(status string) string {
+	switch status {
+	case "in_progress":
+		return "in progress"
+	case "completed", "pending", "failed", "error", "cancelled", "canceled", "interrupted", "":
+		return status
+	default:
+		return strings.ReplaceAll(status, "_", " ")
+	}
+}
+
+func (p *panel) loadMarkdownImage(address string) (ui.ImageSource, error) {
+	if hasDataImagePrefix(address) {
+		return p.loadDataImage(address)
+	}
+	return nil, errRemoteImagePreviewsUnavailable
+}
 
 func (p *panel) chat(c *ui.Context) {
 	s := p.state
@@ -101,7 +127,7 @@ func (p *panel) jumpToLatest() {
 }
 
 func (p *panel) message(c *ui.Context, index int, item message, streaming bool) {
-	key := fmt.Sprintf("message-%d", index)
+	key := "message-" + itoa(index)
 	switch item.kind {
 	case "user":
 		ui.Column(c.Key(key)).FillWidth().AlignItems(ui.End).Padding(3, 6).Children(func() {
@@ -111,6 +137,7 @@ func (p *panel) message(c *ui.Context, index int, item message, streaming bool) 
 			p.image(c, item.image)
 		})
 	case "assistant":
+		p.ensureMarkdownCache(c)
 		reply := ui.Column(c.Key(key)).Gap(3).Padding(4, 8)
 		reveal := reply.Hovered() || reply.FocusWithin()
 		reply.Children(func() {
@@ -118,20 +145,10 @@ func (p *panel) message(c *ui.Context, index int, item message, streaming bool) 
 				portrait.Glyph(c, portrait.IconAtom, portrait.IconSizes.M, portrait.Colors.Accent)
 				text(c, portrait.Type.Meta, "Feynman").FontWeight(600).TextColor(portrait.Colors.Ink3)
 			})
-			options := markdownOptions(c, &markdown.Options{
-				WrapCode: true,
-				LoadImage: func(address string) (ui.ImageSource, error) {
-					if strings.HasPrefix(strings.ToLower(address), "data:image/") {
-						return p.loadDataImage(address)
-					}
-					return nil, fmt.Errorf("remote image previews are unavailable")
-				},
-				OnLink: p.followLink,
-			})
 			if streaming {
-				markdown.Stream(c.Key(key+"-markdown"), item.text, options).FillWidth()
+				markdown.Stream(c.Key(key+"-markdown"), item.text, p.assistantMDOptions).FillWidth()
 			} else {
-				markdown.View(c.Key(key+"-markdown"), item.text, options).FillWidth()
+				markdown.View(c.Key(key+"-markdown"), item.text, p.assistantMDOptions).FillWidth()
 			}
 			p.image(c, item.image)
 			if item.text != "" && portrait.RevealFor(c, toolButton(c, "Copy", "Copy Feynman response", true, false).AlignSelf(ui.Start), reveal).Clicked() {
@@ -151,7 +168,8 @@ func (p *panel) message(c *ui.Context, index int, item message, streaming bool) 
 			title = "Thinking…"
 		}
 		portrait.Disclosure(c.Key(thoughtKey+"-thought"), title, open, portrait.DisclosureSpec{}, func() {
-			markdown.View(c.Key(thoughtKey+"-body"), item.text, markdownOptions(c, &markdown.Options{WrapCode: true})).FillWidth()
+			p.ensureMarkdownCache(c)
+			markdown.View(c.Key(thoughtKey+"-body"), item.text, p.thoughtMDOptions).FillWidth()
 		})
 	case "notice":
 		tone := portrait.Tones.Neutral
@@ -173,7 +191,7 @@ func (p *panel) message(c *ui.Context, index int, item message, streaming bool) 
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					portrait.Glyph(c, icon, portrait.IconSizes.S, ink).Margin(1, 0, 0, 0)
 					text(c, portrait.Type.Meta, step.Content).TextColor(portrait.Colors.Ink2).Grow(1).MinWidth(0).Wrap()
-					portrait.Badge(c, strings.ReplaceAll(step.Status, "_", " "), tone)
+					portrait.Badge(c, formatResearchStatus(step.Status), tone)
 				})
 			}
 		})
@@ -198,7 +216,8 @@ func (p *panel) message(c *ui.Context, index int, item message, streaming bool) 
 		case "pending", "in_progress":
 			tone = portrait.Tones.Warning
 		}
-		portrait.Disclosure(c.Key(key+"-tool"), title, open, portrait.DisclosureSpec{Status: strings.ReplaceAll(item.tool.Status, "_", " "), Label: title + " · " + strings.ReplaceAll(item.tool.Status, "_", " "), Tone: tone}, func() {
+		status := formatResearchStatus(item.tool.Status)
+		portrait.Disclosure(c.Key(key+"-tool"), title, open, portrait.DisclosureSpec{Status: status, Label: title + " · " + status, Tone: tone}, func() {
 			p.toolBody(c, item.tool)
 		})
 	}
@@ -287,7 +306,7 @@ func (p *panel) loadDataImage(source string) (ui.ImageSource, error) {
 
 func decodeDataImage(source string) (ui.ImageSource, error) {
 	comma := strings.IndexByte(source, ',')
-	if comma < 0 || !strings.HasPrefix(strings.ToLower(source[:comma]), "data:image/") || !strings.Contains(source[:comma], ";base64") {
+	if comma < 0 || !hasDataImagePrefix(source[:comma]) || !strings.Contains(source[:comma], ";base64") {
 		return nil, fmt.Errorf("unsupported image data")
 	}
 	data, err := base64.StdEncoding.DecodeString(source[comma+1:])

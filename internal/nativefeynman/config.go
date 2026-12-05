@@ -28,11 +28,15 @@ type researchPicker struct {
 	onSelect func(value string)
 }
 
+const pickerVirtualThreshold = 16
+
 type researchPickerState struct {
 	query, provider string
 	cursor, focus   int
 	reset           bool
 	scrollCursor    bool
+	list            ui.ListState
+	rows            []pickerRow
 }
 
 func (p *panel) pickerState(key string) *researchPickerState {
@@ -311,15 +315,16 @@ func (p *panel) configPicker(c *ui.Context, picker researchPicker) {
 		if state.reset {
 			state.reset = false
 			state.cursor = max(0, slices.IndexFunc(rows, func(r pickerRow) bool { return r.kind == pickerChoice && r.item.current }))
+			state.scrollCursor = true
 		}
 		state.cursor = max(0, min(state.cursor, len(rows)-1))
 		activate := func(row pickerRow) {
 			switch row.kind {
 			case pickerProvider:
-				state.provider, state.cursor, state.focus = row.provider, 1, 1
+				state.provider, state.cursor, state.focus, state.scrollCursor = row.provider, 1, 1, true
 				p.pickerFocus = picker.key
 			case pickerBack:
-				state.provider, state.cursor, state.focus = "", 0, -1
+				state.provider, state.cursor, state.focus, state.scrollCursor = "", 0, -1, true
 				p.pickerFocus = picker.key
 			default:
 				chooseResearchPickerValue(picker, row.item.value, open, state, button, p)
@@ -328,6 +333,7 @@ func (p *panel) configPicker(c *ui.Context, picker researchPicker) {
 		filter := portrait.SearchField(c, &state.query, portrait.SearchSpec{Label: "Find " + picker.label, Placeholder: "Find " + strings.ToLower(picker.label) + "…", Size: portrait.Form.FieldCompact})
 		if filter.Input().Changed() {
 			state.cursor = 0
+			state.scrollCursor = true
 		}
 		if p.pickerFocus == picker.key && state.focus == -1 {
 			filter.Input().Focus()
@@ -336,31 +342,57 @@ func (p *panel) configPicker(c *ui.Context, picker researchPicker) {
 		if filter.Input().Submitted() && len(rows) > 0 {
 			activate(rows[state.cursor])
 		}
-		ui.Scroll(c.Key("research-picker-options-" + picker.key)).MaxHeight(portrait.Form.ListMax).FillWidth().Label(picker.label + " choices").Children(func() {
-			ui.Column(c).FillWidth().Children(func() {
-				if len(rows) == 0 {
-					portrait.Empty(c, portrait.EmptySpec{Title: "No matching " + strings.ToLower(picker.label)}).Padding(portrait.Form.DialogPad)
-					return
+		switch {
+		case len(rows) == 0:
+			ui.Scroll(c.Key("research-picker-options-" + picker.key)).MaxHeight(portrait.Form.ListMax).FillWidth().Label(picker.label + " choices").Children(func() {
+				portrait.Empty(c, portrait.EmptySpec{Title: "No matching " + strings.ToLower(picker.label)}).Padding(portrait.Form.DialogPad)
+			})
+			state.scrollCursor = false
+		case len(rows) > pickerVirtualThreshold:
+			if state.scrollCursor {
+				state.list.ScrollIntoView(state.cursor)
+				state.scrollCursor = false
+			}
+			if p.pickerFocus == picker.key && state.focus >= 0 && state.focus < len(rows) {
+				state.list.ScrollIntoView(state.focus)
+			}
+			ui.List(c.Key("research-picker-options-"+picker.key), &state.list, len(rows), func(i int) {
+				row := rows[i]
+				choice := p.pickerRowView(c, picker, row)
+				if i == state.cursor {
+					portrait.RowWash(c, choice, true, "research-picker-cursor-"+picker.key)
 				}
-				for i, row := range rows {
-					choice := p.pickerRowView(c, picker, row)
-					if i == state.cursor {
-						portrait.RowWash(c, choice, true, "research-picker-cursor-"+picker.key)
-						if state.scrollCursor {
-							choice.ScrollIntoView()
+				if p.pickerFocus == picker.key && state.focus == i {
+					choice.Focus()
+					p.pickerFocus = ""
+				}
+				if choice.Clicked() {
+					activate(row)
+				}
+			}).Height(portrait.Form.ListMax).FillWidth().Label(picker.label + " choices")
+		default:
+			ui.Scroll(c.Key("research-picker-options-" + picker.key)).MaxHeight(portrait.Form.ListMax).FillWidth().Label(picker.label + " choices").Children(func() {
+				ui.Column(c).FillWidth().Children(func() {
+					for i, row := range rows {
+						choice := p.pickerRowView(c, picker, row)
+						if i == state.cursor {
+							portrait.RowWash(c, choice, true, "research-picker-cursor-"+picker.key)
+							if state.scrollCursor {
+								choice.ScrollIntoView()
+							}
+						}
+						if p.pickerFocus == picker.key && state.focus == i {
+							choice.Focus().ScrollIntoView()
+							p.pickerFocus = ""
+						}
+						if choice.Clicked() {
+							activate(row)
 						}
 					}
-					if p.pickerFocus == picker.key && state.focus == i {
-						choice.Focus().ScrollIntoView()
-						p.pickerFocus = ""
-					}
-					if choice.Clicked() {
-						activate(row)
-					}
-				}
-				state.scrollCursor = false
+					state.scrollCursor = false
+				})
 			})
-		})
+		}
 		if picker.key == "model" {
 			manage := portrait.ButtonWith(c.Key("manage-models"), "Manage models & providers…", "Manage models and providers", portrait.ButtonSpec{Look: portrait.ActionSecondary, Trailing: portrait.IconCaretRight}).FillWidth()
 			if manage.Clicked() {

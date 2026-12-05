@@ -215,7 +215,12 @@ func (p *panel) drawCheckpointList(c *ui.Context, s *checkpointState, hash strin
 					selected := s.selected == item.ID
 					row := ui.ButtonBase(c.Key(item.ID)).Label(name+" · "+backend+" · "+detail).FillWidth().Height(portrait.Sizes.Regular).Padding(0, 8).Gap(6).Radius(portrait.Radii.M).AlignItems(ui.Center).Selected(selected).Disabled(s.busy)
 					portrait.Tooltip(c, row, item.Source)
-					portrait.RowHover(row, row.Hovered() && !selected)
+					if selected {
+						portrait.ClearHover(row)
+					} else {
+						portrait.RowHover(row, row.Hovered())
+						row.ZIndex(1)
+					}
 					row.Children(func() {
 						portrait.RowCapsule(c, row, selected, "checkpoints:"+s.id)
 						portrait.Type.UI.Apply(ui.Text(c, name)).FontWeight(500).TextColor(portrait.Colors.Ink).ZIndex(1).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)

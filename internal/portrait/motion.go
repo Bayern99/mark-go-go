@@ -39,18 +39,17 @@ var Motion = MotionTokens{
 	Jump:        420 * time.Millisecond,
 	Morph:       100 * time.Millisecond,
 	Scenery:     120 * time.Millisecond,
-	Hover:       100 * time.Millisecond,
+	Hover:       0,
 	Celebration: 1600 * time.Millisecond,
 	EaseOut:     CubicBezier{0.23, 1, 0.32, 1},
 	EaseInOut:   CubicBezier{0.32, 0.72, 0, 1},
 }
 
 var (
-	pressReboundSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 140 * time.Millisecond, Bounce: 0, Precision: 0.001}}
-	capsuleSpring      = ui.Animation{Spring: ui.SpringOptions{Duration: 170 * time.Millisecond, Bounce: 0, Precision: 0.001}, Oklab: true}
-	switchSpring       = ui.Animation{Spring: ui.SpringOptions{Duration: 160 * time.Millisecond, Bounce: 0, Precision: 0.001}, Oklab: true}
-	disclosureSpring   = ui.Animation{Spring: ui.SpringOptions{Duration: 170 * time.Millisecond, Bounce: 0, Precision: 0.001}}
-	drawerSpring       = ui.Animation{Spring: ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001}}
+	capsuleSpring    = ui.Animation{Spring: ui.SpringOptions{Duration: 170 * time.Millisecond, Bounce: 0, Precision: 0.001}, Oklab: true}
+	switchSpring     = ui.Animation{Spring: ui.SpringOptions{Duration: 160 * time.Millisecond, Bounce: 0, Precision: 0.001}, Oklab: true}
+	disclosureSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 170 * time.Millisecond, Bounce: 0, Precision: 0.001}}
+	drawerSpring     = ui.Animation{Spring: ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001}}
 )
 
 func DrawerSpring() ui.Animation { return drawerSpring }

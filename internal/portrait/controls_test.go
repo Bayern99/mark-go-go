@@ -389,32 +389,87 @@ func TestPopoverPanelFloatsOnARaisedShadow(t *testing.T) {
 	}
 }
 
-func TestVelvetHoverEntersInstantlyAndDecaysSmoothly(t *testing.T) {
-	tt := ui.NewTester(onChrome(func(c *ui.Context) { portrait.QuietIconButton(c, portrait.IconX, "Close") }), 240, 160)
-	tt.Frame()
-	info, _ := tt.AccessByRole(ui.RoleButton, "Close")
-	b := info.Bounds
-	probe := func() uint32 { return luma(tt, int(b.X+3), int(b.Y+3)) }
-	rest := probe()
+func TestHoverAndPressReleaseLeaveZeroGhostTrail(t *testing.T) {
+	t.Run("hover out settles immediately", func(t *testing.T) {
+		tt := ui.NewTester(onChrome(func(c *ui.Context) { portrait.QuietIconButton(c, portrait.IconX, "Close") }), 240, 160)
+		tt.Frame()
+		info, _ := tt.AccessByRole(ui.RoleButton, "Close")
+		b := info.Bounds
+		probe := func() uint32 { return luma(tt, int(b.X+3), int(b.Y+3)) }
+		rest := probe()
 
-	tt.Move(b.X+b.W/2, b.Y+b.H/2)
-	hoveredInstant := probe()
-	if hoveredInstant == rest {
-		t.Fatalf("hover IN did not paint immediately on frame 0: luma %d == rest %d", hoveredInstant, rest)
-	}
-	tt.Advance(200 * time.Millisecond)
-	if hoveredSettled := probe(); hoveredSettled != hoveredInstant {
-		t.Fatalf("hover IN changed after frame 0: %d -> %d", hoveredInstant, hoveredSettled)
-	}
+		tt.Move(b.X+b.W/2, b.Y+b.H/2)
+		if hovered := probe(); hovered == rest {
+			t.Fatalf("hover IN did not paint immediately: luma %d == rest %d", hovered, rest)
+		}
 
-	tt.Move(0, 0)
-	tt.Advance(20 * time.Millisecond)
-	mid := probe()
-	if mid == rest || mid == hoveredInstant {
-		t.Fatalf("hover OUT did not decay smoothly: hovered %d, mid %d, rest %d", hoveredInstant, mid, rest)
-	}
-	tt.Advance(portrait.Motion.Hover + 20*time.Millisecond)
-	if end := probe(); end != rest {
-		t.Fatalf("hover OUT did not settle back to rest: %d != %d", end, rest)
-	}
+		tt.Move(0, 0)
+		if afterLeave := probe(); afterLeave != rest {
+			t.Fatalf("hover OUT left ghost trail on frame 0: luma %d != rest %d", afterLeave, rest)
+		}
+		if tt.FramePending() {
+			t.Fatal("hover OUT left animation pending")
+		}
+	})
+
+	t.Run("button press release snaps cleanly to rest", func(t *testing.T) {
+		tt := ui.NewTester(onChrome(func(c *ui.Context) { portrait.SecondaryButton(c, "Checkpoints", "Checkpoints") }), 240, 160)
+		tt.Frame()
+		info, _ := tt.AccessByRole(ui.RoleButton, "Checkpoints")
+		b := info.Bounds
+		rest := region(tt.Image(), b)
+
+		tt.Press(b.X+b.W/2, b.Y+b.H/2)
+		tt.Advance(portrait.Motion.Press + 10*time.Millisecond)
+		if differs(rest, region(tt.Image(), b)) == 0 {
+			t.Fatal("held button did not depress")
+		}
+
+		tt.Release(b.X+b.W/2, b.Y+b.H/2)
+		tt.Move(0, 0)
+		if n := differs(rest, region(tt.Image(), b)); n != 0 {
+			t.Fatalf("released button left %d ghost pixels on frame 0", n)
+		}
+		if tt.FramePending() {
+			t.Fatal("released button left rebound animation pending")
+		}
+	})
+
+	t.Run("segment click leaves zero RaisedPress ghost and keeps unselected text above gliding capsule", func(t *testing.T) {
+		s := &segments{}
+		tt := ui.NewTester(s.view, 480, 160)
+		tt.Frame()
+		genui, _ := tt.AccessByRole(ui.RoleTab, "GenUI")
+		preview, _ := tt.AccessByRole(ui.RoleTab, "Preview")
+		restCorner := luma(tt, int(genui.Bounds.X+genui.Bounds.W-4), int(genui.Bounds.Y+4))
+
+		tt.Press(genui.Bounds.X+genui.Bounds.W/2, genui.Bounds.Y+genui.Bounds.H/2)
+		tt.Advance(portrait.Motion.Press + 10*time.Millisecond)
+		tt.Release(genui.Bounds.X+genui.Bounds.W/2, genui.Bounds.Y+genui.Bounds.H/2)
+		if s.selected != 2 {
+			t.Fatalf("selected = %d, want 2", s.selected)
+		}
+		if afterReleaseCorner := luma(tt, int(genui.Bounds.X+genui.Bounds.W-4), int(genui.Bounds.Y+4)); afterReleaseCorner != restCorner {
+			t.Fatalf("segment left RaisedPress ghost on release frame 0: luma %d != track rest %d", afterReleaseCorner, restCorner)
+		}
+
+		tt.Advance(16 * time.Millisecond)
+		img := tt.Image()
+		darkTextPixels := 0
+		for y := int(preview.Bounds.Y + 4); y < int(preview.Bounds.Y+preview.Bounds.H-4); y++ {
+			for x := int(preview.Bounds.X + 8); x < int(preview.Bounds.X+preview.Bounds.W-8); x++ {
+				r, g, b, _ := img.At(x, y).RGBA()
+				if r+g+b < 3*0x8000 {
+					darkTextPixels++
+				}
+			}
+		}
+		if darkTextPixels == 0 {
+			t.Fatal("gliding capsule occluded unselected Preview label text")
+		}
+		tt.Advance(time.Second)
+		if tt.FramePending() {
+			t.Fatal("segment transition did not settle")
+		}
+	})
 }

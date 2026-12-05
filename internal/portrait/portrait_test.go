@@ -325,7 +325,7 @@ func TestMotionMatchesTheWebUIBaseline(t *testing.T) {
 		{"jump", m.Jump, 420 * time.Millisecond},
 		{"morph", m.Morph, 100 * time.Millisecond},
 		{"scenery", m.Scenery, 120 * time.Millisecond},
-		{"hover", m.Hover, 100 * time.Millisecond},
+		{"hover", m.Hover, 0},
 		{"celebration", m.Celebration, 1600 * time.Millisecond},
 	} {
 		if tc.got != tc.want {

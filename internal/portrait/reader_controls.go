@@ -87,7 +87,12 @@ func SegmentedWithSpec(c *ui.Context, selected *int, options []string, label str
 	track.Children(func() {
 		for i, option := range options {
 			segment := parts.Segment(i).Height(Sizes.Regular-4).Padding(0, 10).Radius(Radii.Segment).AlignItems(ui.Center).Justify(ui.Center).MinWidth(0).FocusRing(true)
-			RowHover(segment, segment.Hovered() && i != *selected)
+			if i == *selected {
+				ClearHover(segment)
+			} else {
+				RowHover(segment, segment.Hovered())
+				segment.ZIndex(1)
+			}
 			ink := Colors.Ink2
 			if i == *selected || segment.Hovered() {
 				ink = Colors.Ink

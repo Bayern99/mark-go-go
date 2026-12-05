@@ -67,7 +67,7 @@ func pressProgress(e ui.Element, pressed bool) float32 {
 		}
 		return e.AnimateTo(pressAnimKey, 1, ui.Animation{Duration: Motion.Press, Ease: Motion.EaseOut.Easing()})
 	}
-	return e.AnimateTo(pressAnimKey, 0, pressReboundSpring)
+	return e.Jump(pressAnimKey, 0)
 }
 
 func Press(b ui.Element, look Look) ui.Color {
@@ -204,7 +204,12 @@ func (s *Segments) Segment(c *ui.Context, title, label string, selected bool) ui
 
 func (s *Segments) SegmentKey(c *ui.Context, key, title, label string, selected bool) ui.Element {
 	b := ui.ButtonBase(c.Key(BoxKey(key))).Label(label).Role(ui.RoleTab).AccessSelected(selected).Height(Sizes.Regular-4).Padding(0, 10).Radius(Radii.Segment).AlignItems(ui.Center).Justify(ui.Center).MinWidth(0)
-	RowHover(b, b.Hovered() && !selected)
+	if selected {
+		ClearHover(b)
+	} else {
+		RowHover(b, b.Hovered())
+		b.ZIndex(1)
+	}
 	ink := Colors.Ink2
 	if selected || b.Hovered() {
 		ink = Colors.Ink

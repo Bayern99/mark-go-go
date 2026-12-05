@@ -231,7 +231,12 @@ func (s *Shell) settingsNavItem(c *ui.Context, pages []SettingsPage, index int, 
 	button := ui.ButtonBase(c.Key(portrait.BoxKey(portrait.JoinKey("settings-page-", route)))).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
 		FillWidth().Height(portrait.Settings.NavRow).Padding(0, portrait.Form.PadX).Gap(portrait.Settings.NavIconGap).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Start).
 		Bind(settingsHandle(s.settingsNav, route))
-	portrait.RowHover(button, !selected && button.Hovered())
+	if selected {
+		portrait.ClearHover(button)
+	} else {
+		portrait.RowHover(button, button.Hovered())
+		button.ZIndex(1)
+	}
 	ink, iconInk := portrait.Colors.Ink2, portrait.Colors.Ink2
 	if selected {
 		ink, iconInk = portrait.Colors.Ink, portrait.Colors.Accent
@@ -265,7 +270,12 @@ func (s *Shell) settingsSubNavItem(c *ui.Context, pages []SettingsPage, index in
 	button := ui.ButtonBase(c.Key(portrait.BoxKey(portrait.JoinKey("settings-page-", route)))).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
 		FillWidth().Height(portrait.Settings.NavRow).Padding(0, portrait.Form.PadX).Gap(portrait.Settings.NavIconGap).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Start).
 		Bind(settingsHandle(s.settingsNav, route))
-	portrait.RowHover(button, !selected && button.Hovered())
+	if selected {
+		portrait.ClearHover(button)
+	} else {
+		portrait.RowHover(button, button.Hovered())
+		button.ZIndex(1)
+	}
 	ink, iconInk := portrait.Colors.Ink2, portrait.Colors.Ink2
 	if selected {
 		ink, iconInk = portrait.Colors.Ink, portrait.Colors.Accent

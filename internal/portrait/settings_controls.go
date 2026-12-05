@@ -225,6 +225,7 @@ func ListRow(c *ui.Context, spec ListRowSpec) ui.Element {
 		Radius(Radii.M).AlignItems(ui.Center).AccessSelected(spec.Selected).Disabled(spec.Disabled)
 	iconInk := Colors.Ink2
 	if spec.Selected {
+		ClearHover(row)
 		iconInk = Colors.Accent
 		switch {
 		case spec.Glass:
@@ -236,6 +237,9 @@ func ListRow(c *ui.Context, spec ListRowSpec) ui.Element {
 		}
 	} else {
 		RowHover(row, row.Hovered())
+		if spec.Group != "" {
+			row.ZIndex(1)
+		}
 	}
 	row.Children(func() {
 		switch {

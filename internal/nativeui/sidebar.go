@@ -843,7 +843,14 @@ func navRow(c *ui.Context, item navItem) ui.Element {
 	if item.current != ui.CurrentNone {
 		row.Current(item.current)
 	}
-	portrait.RowHover(row, !item.selected && row.Hovered())
+	if item.selected {
+		portrait.ClearHover(row)
+	} else {
+		portrait.RowHover(row, row.Hovered())
+		if item.group != "" {
+			row.ZIndex(1)
+		}
+	}
 	ink := item.ink
 	if ink == (ui.Color{}) {
 		ink = portrait.Colors.Ink2

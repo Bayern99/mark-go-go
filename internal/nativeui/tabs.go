@@ -133,7 +133,12 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions, viewport float32) {
 			status := stateLabel(d.Edited, d.Conflict, d.Deleted, d.ReadOnly, d.Generating)
 			row := ui.Row(c.Key(portrait.BoxKey(d.ID))).FillWidth().Height(portrait.Shell.Row).Radius(portrait.Radii.M).AlignItems(ui.Center).Padding(0, 5, 0, 0).Gap(4)
 			hovered := row.Hovered()
-			portrait.RowHover(row, hovered && !selected)
+			if selected {
+				portrait.ClearHover(row)
+			} else {
+				portrait.RowHover(row, hovered)
+				row.ZIndex(1)
+			}
 			if selected && s.tabScroll == d.ID {
 				row.ScrollIntoView()
 				s.tabScroll = ""

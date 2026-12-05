@@ -13,7 +13,6 @@ func TestAllPortraitSpringsAreCriticallyDampedWithZeroOvershoot(t *testing.T) {
 		name string
 		opt  ui.SpringOptions
 	}{
-		{"pressReboundSpring", pressReboundSpring.Spring},
 		{"capsuleSpring", capsuleSpring.Spring},
 		{"switchSpring", switchSpring.Spring},
 		{"disclosureSpring", disclosureSpring.Spring},

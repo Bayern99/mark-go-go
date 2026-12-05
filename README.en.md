@@ -2,114 +2,117 @@
 
 [中文](README.md) · [Credits and licenses](ACKNOWLEDGMENTS.en.md)
 
-**A native Markdown editor written in Go and built on [MyGo](https://github.com/egoist/mygo).** It lets an AI agent on your own machine turn a document into a reading view whose every item can be checked against its source.
+Mark Go Go is a native Markdown editor written in Go on [MyGo](https://github.com/egoist/mygo). A local AI agent turns a Markdown document into a GenUI reading view where every card links back to the document section it summarizes.
 
-[Download](#install) · [How GenUI works](#genui-a-reading-view-you-can-check-against-the-source) · [Run from source](#run-from-source) · [Changelog](CHANGELOG.md)
+[Download](#install) · [How GenUI works](#turn-a-document-into-a-genui-reading-view) · [Run from source](#run-from-source) · [Changelog](CHANGELOG.md)
 
-![Mark Go Go: the GenUI reading view of a Markdown document, made of a summary card, a table, and a chart](docs/images/readme/hero-genui.png)
+![Mark Go Go showing a GenUI reading view with a summary card, a table, and a chart](docs/images/readme/hero-genui.png)
 
-<sub>The actual macOS interface.</sub>
+<sub>This screenshot shows the macOS interface.</sub>
 
 ## Why this project exists
 
-Markdown is everywhere: notes, documentation, and the plans and reports that agents write. There are many tools for writing it, yet reading a long document still means scrolling from top to bottom.
+Many tools exist for writing Markdown, yet reading a long report or plan still means scrolling from top to bottom.
 
-Generative UI offers another way to read. [OpenUI](https://github.com/thesysdev/openui) defines a language in which a model outputs interface directly, so a long document can become cards, tables, and charts. Its official runtimes all live in the browser; Mark Go Go implements OpenUI Lang 1.0 in Go and renders it natively with MyGo, with no WebView.
+Generative UI offers another way to read. [OpenUI](https://github.com/thesysdev/openui) defines a language that lets a model output cards, tables, and charts. Its official runtimes and component libraries all run in a browser. Mark Go Go rewrites the OpenUI Lang 1.0 runtime and all 50 OpenUI components in Go on MyGo, without a WebView.
 
-Research, reading, and writing can therefore share one window: the document in the middle, the reading view and the [Feynman](https://feynman.is) research panel beside it, and the source always the same ordinary `.md` file on disk.
+Research, reading, and writing happen in one window. The document stays in the center, with the reading view and the [Feynman](https://feynman.is) research panel beside it. The file on disk stays an ordinary `.md` file.
 
 ## What it is built on
 
-- **[MyGo](https://github.com/egoist/mygo)**: the window and widget foundation. The whole interface is drawn directly by Go, without Electron, a WebView, or Node.js.
-- **[OpenUI Lang 1.0](https://github.com/thesysdev/openui) and [A2UI 1.0](https://github.com/google/A2UI)**: the language and file envelope of GenUI views. Parsing, evaluation, and rendering are reimplemented here in Go and pass the upstream 1.0 conformance fixtures.
-- **[Feynman](https://feynman.is), [Pi](https://github.com/earendil-works/pi), [Codex](https://github.com/openai/codex), Antigravity**: CLIs installed on your machine. The app ships no model and stores no third-party credentials.
+- **[MyGo](https://github.com/egoist/mygo).** Go draws the entire interface without Electron, a WebView, or Node.js.
+- **[OpenUI Lang 1.0](https://github.com/thesysdev/openui) and [A2UI 1.0](https://github.com/google/A2UI).** These standards define the reading view language and JSON wrapper format. Mark Go Go rewrites the parser, expression evaluator, and all 50 OpenUI components in Go, including cards, tables, charts, SVG, and form controls. The implementation passes the upstream 1.0 conformance fixtures.
+- **[Feynman](https://feynman.is), [Pi](https://github.com/earendil-works/pi), [Codex](https://github.com/openai/codex), and Antigravity.** These CLIs run locally. The app ships no model and stores no third-party credentials.
 
-Interface references, fonts, icons, and everything else are listed in [Credits and licenses](ACKNOWLEDGMENTS.en.md).
+See [Credits and licenses](ACKNOWLEDGMENTS.en.md) for interface references, fonts, and icons.
 
-## GenUI: a reading view you can check against the source
+## Turn a document into a GenUI reading view
 
-1. In the center of the document, switch from **Preview** to **GenUI** and choose **Generate**.
-2. The app hands this one document to the local agent you picked. Each generation runs in its own temporary directory, and the agent receives only this document.
-3. The agent writes cards, tables, and charts in OpenUI Lang, and the view appears card by card.
-4. The result is saved only after it passes format validation, as `.<filename>.genui.json` beside the document. Not one byte of the Markdown source changes.
-5. When the source changes, cards whose sections changed are marked out of date. You can regenerate just those cards, or go back to the previous view.
+1. Switch the center pane from Preview to GenUI, then choose Generate.
+2. The app passes only this document to the selected local agent. Each run uses its own temporary directory.
+3. The agent writes cards, tables, and charts in OpenUI Lang. The reading view appears card by card.
+4. The app validates the output before saving it as `.<filename>.genui.json` beside the document. The Markdown file does not change by a single byte.
+5. Editing the document marks cards tied to changed sections as out of date. Regenerate only those cards, or restore the previous reading view.
 
-![The source of a GenUI card: click the source to preview the excerpt, then Open in Markdown to jump back to the document](docs/images/readme/genui-source.png)
+![A GenUI card showing its source preview popover and the Open in Markdown action](docs/images/readme/genui-source.png)
 
-- **Read-only.** AI organizes the document; it does not rewrite it. Turn GenUI off and the document returns to Preview, with saved views left on disk.
-- **Sourced.** Every card points to the section it is based on. Hover or focus a card to show its source button; click the source to preview the excerpt, then Open in Markdown to jump back to the document.
-- **No vendor lock-in.** Codex, Pi, Antigravity, or any ACP agent can be the backend, and the four are equals.
-- **An open format.** A view is a plain JSON file in a [documented format](docs/genui/view-format.md). Other agents can write one with `markgogo genui write`.
+- **Read-only.** The agent organizes the document without editing it. Turning GenUI off returns the pane to Preview and leaves the saved reading view on disk.
+- **Verifiable.** Every card links back to the document section it summarizes. Hover or focus a card to reveal its source button. Click the source button to preview the excerpt, then click Open in Markdown to jump to that section.
+- **Vendor-neutral.** Codex, Pi, Antigravity, or any ACP agent works as a backend with equal support.
+- **Open file format.** Each reading view is a plain JSON file described in [the view format guide](docs/genui/view-format.md). External agents can also write one with `markgogo genui write`.
 
-The parser, the expression evaluator, the fifty-component catalog, and the native renderer for OpenUI Lang are all Go code: [language module](internal/openuilang/) · [component catalog](internal/genuikit/) · [native reader](internal/nativegenui/). The reasoning is in [ADR 0011](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0011-openui-lang-statements-in-a2ui.md) and [ADR 0018](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0018-genui-backends-and-orchestrator.md); installing and signing in to the four backends is covered in [GenUI backends](docs/genui/backends.en.md).
+Three Go packages contain this implementation: [language module](internal/openuilang/), [component catalog](internal/genuikit/), and [native reader](internal/nativegenui/). [ADR 0011](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0011-openui-lang-statements-in-a2ui.md) and [ADR 0018](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/adr/0018-genui-backends-and-orchestrator.md) record the design decisions. [GenUI backends](docs/genui/backends.en.md) explains how to install and sign in to the four backends.
 
 ## Everything else
 
 ### The editor
 
-Edit directly in the rendered **Preview**, or press `⌘E` for the raw **Markdown** source. Both views share one text buffer and one undo history. Saving rewrites only the blocks you edited and keeps the original bytes of everything else.
+Edit in the rendered Preview, or press `⌘E` to edit the Markdown source. Both views share one text buffer and one undo history. Saving rewrites only the edited blocks and preserves the original bytes of the rest of the file.
 
-Preview supports heading section folds, math, Mermaid diagrams, footnotes, and tables with resizable columns. Notes are written into the document as `<!-- note: … -->` comments, so any Markdown tool still shows them.
+Preview supports heading folds, math, Mermaid diagrams, footnotes, and resizable table columns. The editor stores inline notes as `<!-- note: ... -->` HTML comments inside the Markdown file so any Markdown editor can read them.
 
-### Research panel (Feynman, off by default)
+### Research panel
 
-Talk to your installed Feynman on a second page beside the document: literature search, review, writing, and citation checks. The conversation belongs to the folder workspace and carries on as you switch documents.
+This panel is off by default. It opens beside the document to run a local Feynman CLI for literature search, review, writing, and citation checks. Each conversation stays scoped to the workspace and remains open across document switches.
 
-Every change Feynman suggests to the text arrives as a proposal that you compare, accept, or reject, and an accepted change can be undone in one step. The app reuses the Feynman configuration you already have on the command line and shares sessions with it. Details are in [The Feynman plugin](docs/feynman.en.md).
+Every edit Feynman suggests appears as a proposal to compare, accept, or reject. One undo step reverts an accepted change. The app uses the existing Feynman CLI configuration and shares its sessions. Read [Feynman setup](docs/feynman.en.md) for configuration details.
 
-![The research panel and proposal review: Feynman's proposed edit shown in the document, waiting to be accepted or rejected](docs/images/readme/feynman-review.png)
+![The research panel beside a document showing a proposed edit from Feynman waiting for review](docs/images/readme/feynman-review.png)
 
-### Git checkpoints (off by default)
+### Git checkpoints
 
-Save local snapshots of a single document, compare them with the current text, or restore an earlier version. Inside a Git repository, snapshots are separate local refs that leave your branches and index alone.
+This feature is off by default. Save local snapshots of a single document, compare a snapshot with the current text, or restore an earlier version. Inside a Git repository, the app stores snapshots as separate local refs without modifying branches or the index.
 
-### External agents (off by default)
+### External agents
 
-Once the local channel is on, agents running in your terminal, such as Codex or Pi, can use the `markgogo` command to read the current workspace, propose edits, create documents, or write reading views. Proposed edits reach the document only after you accept them. The channel is a Unix socket in the user data directory, with no network port and no token. Commands and protocol are in [External agents and markgogo](docs/external-agents.en.md).
+This feature is off by default. Once the local channel is on, terminal agents such as Codex or Pi can run `markgogo` to read the current workspace, propose edits, create documents, or write a reading view. Proposed edits reach the Markdown file only after approval. The local channel uses a Unix socket in the user data directory, with no network port and no token. Read [External agents and markgogo](docs/external-agents.en.md) for commands and protocol details.
 
-### Workspaces and the sixteen Spaces
+### Workspaces and the 16 Spaces
 
-One window can hold several folder workspaces, with open documents listed vertically in the sidebar, and the `⌘K` Command Bar searches documents, files, headings, and commands. Each workspace can pick a Space. There are sixteen, drawn from traditional Chinese Wu Xing colours, each with a light and a dark scheme, to tell folders apart.
+One window can open multiple folder workspaces. The sidebar lists open documents vertically, and the `⌘K` Command Bar searches documents, files, headings, and commands.
 
-![Settings / Appearance: the gallery of sixteen Spaces](docs/images/readme/appearance-spaces.png)
+Each workspace can use one of 16 Spaces drawn from traditional Chinese Wu Xing colors. Every Space has a light scheme and a dark scheme to distinguish workspaces.
+
+![The Appearance pane in Settings showing the gallery of 16 Spaces](docs/images/readme/appearance-spaces.png)
 
 | Shortcut | Action |
 |---|---|
-| `⌘K` / `⌘T` | Command Bar |
+| `⌘K` or `⌘T` | Open the Command Bar |
 | `⌘E` | Switch between Preview and Markdown source |
-| `⌘0` / `⌥⌘0` | Hide or show the sidebar / the research panel |
-| `⌘,` | Settings |
-| `Ctrl+Tab` | Cycle recent documents |
+| `⌘0` | Hide or show the sidebar |
+| `⌥⌘0` | Hide or show the research panel |
+| `⌘,` | Open Settings |
+| `Ctrl+Tab` | Cycle through recent documents |
 
 ## Install
 
 Download `mark-go-go-<version>-arm64.dmg` from [Releases](https://github.com/Bayern99/mark-go-go/releases) and drag the app into Applications.
 
-The package is ad hoc signed and not notarized by Apple. macOS blocks the first launch; go to System Settings → Privacy & Security and choose Open Anyway.
+The package uses an ad hoc signature and Apple has not notarized it. macOS blocks the first launch. Open System Settings, go to Privacy & Security, and choose Open Anyway.
 
-Open a folder of Markdown files to begin. GenUI is on by default, but it needs at least one agent CLI installed and signed in on your machine; see [GenUI backends](docs/genui/backends.en.md).
+Open a folder of Markdown files to begin. GenUI is on by default. Running it requires at least one agent CLI installed and signed in locally. See [GenUI backends](docs/genui/backends.en.md).
 
-## Know before you start
+## Before starting
 
-- **Platforms**: releases are published for macOS on Apple silicon only. CI runs the full automated test suite on Linux, which has not been verified on real hardware; Windows is not supported.
-- **AI**: the app provides no model, account, or subscription. AI features call CLIs you install and sign in to yourself, and each provider's terms govern usage and data handling.
-- **Where your documents go**: the app does not send documents to any service on its own. Document content goes to the local agent you configured only when you turn on GenUI, Feynman, or the external channel and actually use them. Remote images referenced in Markdown are downloaded over HTTPS for display.
-- **What is not here**: cloud sync, collaboration, an account system.
-- **Verification**: every commit runs formatting checks, `mygo vet`, and `-race` tests for every package in CI. Historical acceptance records from a real Mac are in [docs/acceptance.md](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/acceptance.md).
+- **macOS on Apple silicon only.** Releases ship only for Apple silicon Macs. CI runs the full automated test suite on Linux, which has no real-hardware verification yet. Mark Go Go does not support Windows.
+- **Local AI CLIs only.** The app provides no model, account, or subscription. Its AI features call locally installed and signed-in CLIs, under each provider's terms for usage and data handling.
+- **Local-first document access.** The app does not send documents to any service on its own. Document content goes to the configured local agent only after enabling and invoking GenUI, the research panel, or the local channel. The app downloads remote images referenced in Markdown over HTTPS to display them.
+- **No cloud features.** Mark Go Go has no cloud sync, no real-time collaboration, and no account system.
+- **Automated checks.** CI runs formatting checks, `mygo vet`, and `-race` tests for every package on each commit. See [docs/acceptance.md](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/acceptance.md) for historical acceptance records from a real Mac.
 
 ## Run from source
 
-You need the Go version declared in [go.mod](go.mod). Node.js is not required.
+Building from source requires the Go version declared in [go.mod](go.mod) and does not require Node.js.
 
 ```sh
 go tool mygo dev      # run locally
-go tool mygo build    # package for the current platform
-scripts/verify.sh     # the same checks as CI: gofmt, repo invariants & comment ratchet, mygo vet, and every package's tests (-race, except the few CI runs without it)
+go tool mygo build    # build a package for the current platform
+scripts/verify.sh     # run the CI checks: gofmt, repo invariant and comment tests, mygo vet, and package tests with -race except 1 non-race test
 ```
 
 ## Documentation
 
-- [DESIGN.md](DESIGN.md): the interface information principles.
-- [docs/genui/view-format.md](docs/genui/view-format.md) · [docs/genui/backends.en.md](docs/genui/backends.en.md): the reading view format and backends.
-- [docs/external-agents.en.md](docs/external-agents.en.md) · [docs/feynman.en.md](docs/feynman.en.md): external agents and the Feynman plugin.
-- [CHANGELOG.md](CHANGELOG.md) · [LICENSE](LICENSE)
+- [DESIGN.md](DESIGN.md) states the interface information principles.
+- [docs/genui/view-format.md](docs/genui/view-format.md) and [docs/genui/backends.en.md](docs/genui/backends.en.md) document the reading view format and backends.
+- [docs/external-agents.en.md](docs/external-agents.en.md) and [docs/feynman.en.md](docs/feynman.en.md) cover external agents and the research panel.
+- [CHANGELOG.md](CHANGELOG.md) and [LICENSE](LICENSE) contain the release history and license.

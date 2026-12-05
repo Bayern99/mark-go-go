@@ -61,18 +61,19 @@ func TestOverlayMotionsMatchTheWebUIKeyframes(t *testing.T) {
 		got          portrait.OverlayMotion
 		duration     time.Duration
 		exitDuration time.Duration
+		spring       ui.SpringOptions
 		ease         portrait.CubicBezier
 		from         ui.Motion
 		exits        bool
 	}{
-		{"drawer-left", portrait.Overlays.DrawerLeft, 110 * time.Millisecond, 0, m.EaseInOut, ui.Motion{X: -14, Scale: 0.99, Opacity: 1}, true},
-		{"drawer-right", portrait.Overlays.DrawerRight, 110 * time.Millisecond, 0, m.EaseInOut, ui.Motion{X: 14, Scale: 0.99, Opacity: 1}, true},
-		{"scrim", portrait.Overlays.Scrim, 100 * time.Millisecond, 0, m.EaseOut, ui.Motion{}, true},
-		{"popup", portrait.Overlays.Popup, m.Menu, 60 * time.Millisecond, m.EaseOut, ui.Motion{Scale: 0.98, Opacity: 1}, true},
-		{"tooltip", portrait.Overlays.Tooltip, 80 * time.Millisecond, 0, m.EaseOut, ui.Motion{Scale: 0.98}, false},
+		{"drawer-left", portrait.Overlays.DrawerLeft, 240 * time.Millisecond, 0, ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0, Precision: 0.002}, m.EaseInOut, ui.Motion{X: -16, Scale: 0.99, Opacity: 1}, true},
+		{"drawer-right", portrait.Overlays.DrawerRight, 240 * time.Millisecond, 0, ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0, Precision: 0.002}, m.EaseInOut, ui.Motion{X: 16, Scale: 0.99, Opacity: 1}, true},
+		{"scrim", portrait.Overlays.Scrim, 100 * time.Millisecond, 0, ui.SpringOptions{}, m.EaseOut, ui.Motion{}, true},
+		{"popup", portrait.Overlays.Popup, m.Menu, 90 * time.Millisecond, ui.SpringOptions{Duration: m.Menu, Bounce: 0.08}, m.EaseOut, ui.Motion{Scale: 0.95, Y: -6, Flip: true, Opacity: 1}, true},
+		{"tooltip", portrait.Overlays.Tooltip, 80 * time.Millisecond, 0, ui.SpringOptions{}, m.EaseOut, ui.Motion{Scale: 0.98}, false},
 	} {
-		if tc.got.Duration != tc.duration || tc.got.ExitDuration != tc.exitDuration || tc.got.Ease != tc.ease || tc.got.From != tc.from || tc.got.Exits != tc.exits {
-			t.Errorf("%s = %+v, want %v/%v %+v from %+v exits %v", tc.name, tc.got, tc.duration, tc.exitDuration, tc.ease, tc.from, tc.exits)
+		if tc.got.Duration != tc.duration || tc.got.ExitDuration != tc.exitDuration || tc.got.Spring != tc.spring || tc.got.Ease != tc.ease || tc.got.From != tc.from || tc.got.Exits != tc.exits {
+			t.Errorf("%s = %+v, want %v/%v spring %+v %+v from %+v exits %v", tc.name, tc.got, tc.duration, tc.exitDuration, tc.spring, tc.ease, tc.from, tc.exits)
 		}
 	}
 }
@@ -85,19 +86,19 @@ func TestOverlayTransitionEntersAndExitsUnlessItShouldNotAnimate(t *testing.T) {
 		return got
 	}
 	d := get(portrait.Overlays.DrawerLeft, false, false)
-	if d.Duration != 110*time.Millisecond || d.Enter == nil || *d.Enter != portrait.Overlays.DrawerLeft.From || d.Exit == nil || *d.Exit != *d.Enter {
-		t.Fatalf("drawer transition %+v, want enter and reverse exit", d)
+	if d.Animation == nil || d.Animation.Spring.Duration != 240*time.Millisecond || d.Animation.Spring.Bounce != 0 || d.Enter == nil || *d.Enter != portrait.Overlays.DrawerLeft.From || d.Exit == nil || *d.Exit != *d.Enter {
+		t.Fatalf("drawer transition %+v, want critically-damped 240ms spring enter and reverse exit", d)
 	}
 	pop := get(portrait.Overlays.Popup, false, false)
-	if pop.Duration != portrait.Motion.Menu || pop.ExitDuration != 60*time.Millisecond || pop.Enter == nil || pop.Enter.Blur != 0 || pop.Enter.Opacity != 1 {
-		t.Fatalf("popup transition %+v, want crisp 80ms/60ms non-blurred opaque scale", pop)
+	if pop.Animation == nil || pop.Animation.Spring.Duration != 200*time.Millisecond || pop.Animation.Spring.Bounce != 0.08 || pop.ExitDuration != 90*time.Millisecond || pop.Enter == nil || pop.Enter.Blur != 0 || pop.Enter.Opacity != 1 || pop.Enter.Scale != 0.95 || pop.Enter.Y != -6 || !pop.Enter.Flip {
+		t.Fatalf("popup transition %+v, want 200ms spring enter / 90ms exit non-blurred opaque origin-anchored scale", pop)
 	}
 	if tip := get(portrait.Overlays.Tooltip, false, false); tip.Enter == nil || tip.Exit != nil {
 		t.Fatalf("tooltip transition %+v, want enter only", tip)
 	}
 	for _, got := range []ui.ElementTransition{get(portrait.Overlays.DrawerLeft, true, false), get(portrait.Overlays.Popup, false, true)} {
-		if got.Duration >= 0 || got.ExitDuration >= 0 {
-			t.Fatalf("instant overlay transition %+v, want negative durations", got)
+		if got.Duration >= 0 || got.ExitDuration >= 0 || got.Animation != nil {
+			t.Fatalf("instant overlay transition %+v, want negative durations and nil animation", got)
 		}
 	}
 }
@@ -124,7 +125,7 @@ func changingFrames(frames []*image.RGBA) int {
 
 func sampleFrames(app *ui.Tester) []*image.RGBA {
 	frames := []*image.RGBA{app.Image()}
-	for range 25 {
+	for range 60 {
 		app.Advance(8 * time.Millisecond)
 		frames = append(frames, app.Image())
 	}
@@ -138,7 +139,7 @@ func entering(t *testing.T, app *ui.Tester, bounds func() (ui.Rect, bool)) ui.Re
 		t.Fatal("the element is not showing")
 	}
 	samples := []ui.Rect{b}
-	for range 25 {
+	for range 60 {
 		app.Advance(8 * time.Millisecond)
 		b, ok = bounds()
 		if !ok {
@@ -163,8 +164,8 @@ func entering(t *testing.T, app *ui.Tester, bounds func() (ui.Rect, bool)) ui.Re
 	if len(distinct) < 3 {
 		t.Fatalf("only %d distinct intermediate bounds in the first 160ms, want at least 3", len(distinct))
 	}
-	if samples[25] != settled {
-		t.Fatalf("bounds at 200ms %v, settled %v", samples[25], settled)
+	if samples[60] != settled {
+		t.Fatalf("bounds at 480ms %v, settled %v", samples[60], settled)
 	}
 	return settled
 }

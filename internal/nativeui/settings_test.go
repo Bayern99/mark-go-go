@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
@@ -674,5 +675,54 @@ func TestPluginSectionRailAlignsWithTheFirstCard(t *testing.T) {
 	}
 	if _, ok := app.AccessByRole(ui.RoleHeading, "Research panel"); !ok {
 		t.Fatal("Feynman General is missing its first card heading")
+	}
+}
+
+func TestSettingsPrimaryAndSubRailActiveCapsulesGlideOnPointerClick(t *testing.T) {
+	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
+	var shell nativeui.Shell
+	model := libraryModel()
+	model.Feynman = true
+	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
+		ID: "models", Plugin: "feynman", Label: "Models & Providers", Order: 100,
+		Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
+			portrait.SettingsCardGroup(c, "Models", func(rows *portrait.Rows) {
+				rows.Row(portrait.RowSpec{Title: "Service tier"}, func() {})
+			})
+		},
+	}}}
+	shell.OpenSettings("general")
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, nativeui.Actions{}, slots)
+	}, 1280, 820)
+	app.Frame()
+
+	rail := mustAccess(t, app, ui.RoleTabList, "Settings categories").Bounds
+	before := pixels(app.Image(), rail)
+	if err := app.Click("Plugins"); err != nil {
+		t.Fatal(err)
+	}
+	app.Advance(48 * time.Millisecond)
+	mid := pixels(app.Image(), rail)
+	app.Advance(time.Second)
+	after := pixels(app.Image(), rail)
+	if changed(before, mid) == 0 || changed(mid, after) == 0 {
+		t.Fatalf("Settings primary rail capsule did not glide: before/mid=%d mid/after=%d", changed(before, mid), changed(mid, after))
+	}
+
+	shell.OpenSettings("plugins/feynman/general")
+	app.Frame()
+	app.Advance(time.Second)
+	subRail := mustAccess(t, app, ui.RoleTabList, "Feynman sections").Bounds
+	subBefore := pixels(app.Image(), subRail)
+	if err := app.Click("Models & Providers"); err != nil {
+		t.Fatal(err)
+	}
+	app.Advance(48 * time.Millisecond)
+	subMid := pixels(app.Image(), subRail)
+	app.Advance(time.Second)
+	subAfter := pixels(app.Image(), subRail)
+	if changed(subBefore, subMid) == 0 || changed(subMid, subAfter) == 0 {
+		t.Fatalf("Settings plugin sub-rail capsule did not glide: before/mid=%d mid/after=%d", changed(subBefore, subMid), changed(subMid, subAfter))
 	}
 }

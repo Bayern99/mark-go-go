@@ -126,13 +126,11 @@ func Disclosure(c *ui.Context, title string, open *bool, spec DisclosureSpec, bu
 			*open = !*open
 			trigger.Expanded(*open)
 		}
-		anim := ui.Animation{Duration: Motion.Expand, Ease: Motion.EaseInOut.Easing()}
+		var progress float32
 		if spec.Instant || !Animates(c, c.KeyboardInput()) {
-			anim.Duration = 0
-		}
-		progress := trigger.AnimateTo(disclosureKey{}, flag(*open), anim)
-		if anim.Duration == 0 {
-			progress = flag(*open)
+			progress = trigger.Jump(disclosureKey{}, flag(*open))
+		} else {
+			progress = trigger.AnimateTo(disclosureKey{}, flag(*open), disclosureSpring)
 		}
 		trigger.Children(func() {
 			caret := Glyph(c, IconCaretRight, IconSizes.XS, Colors.Ink3)

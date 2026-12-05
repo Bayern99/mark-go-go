@@ -317,15 +317,15 @@ func TestMotionMatchesTheWebUIBaseline(t *testing.T) {
 		got  time.Duration
 		want time.Duration
 	}{
-		{"press", m.Press, 60 * time.Millisecond},
-		{"switch", m.Switch, 90 * time.Millisecond},
-		{"expand", m.Expand, 90 * time.Millisecond},
+		{"press", m.Press, 45 * time.Millisecond},
+		{"switch", m.Switch, 210 * time.Millisecond},
+		{"expand", m.Expand, 210 * time.Millisecond},
 		{"enter", m.Enter, 120 * time.Millisecond},
-		{"menu", m.Menu, 80 * time.Millisecond},
+		{"menu", m.Menu, 200 * time.Millisecond},
 		{"jump", m.Jump, 420 * time.Millisecond},
 		{"morph", m.Morph, 100 * time.Millisecond},
 		{"scenery", m.Scenery, 120 * time.Millisecond},
-		{"hover", m.Hover, 0},
+		{"hover", m.Hover, 100 * time.Millisecond},
 		{"celebration", m.Celebration, 1600 * time.Millisecond},
 	} {
 		if tc.got != tc.want {

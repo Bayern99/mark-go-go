@@ -25,20 +25,19 @@ func ClickableCardFeedback(c *ui.Context, card, target ui.Element) {
 	animates := Animates(c, c.KeyboardInput())
 	hovered, pressed := target.Hovered(), target.Pressed()
 	var h, p float32
-	if !animates || Motion.Hover == 0 {
-		h = flag(hovered && !pressed)
+	if !animates {
+		h = target.Jump(hoverAnimKey, flag(hovered && !pressed))
+		p = target.Jump(pressAnimKey, flag(pressed))
 	} else {
-		h = target.AnimateTo(hoverAnimKey, flag(hovered && !pressed), ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()})
+		h = hoverProgress(target, hovered && !pressed)
+		p = pressProgress(target, pressed)
 	}
-	if !animates || Motion.Press == 0 {
-		p = flag(pressed)
-	} else {
-		p = target.AnimateTo(pressAnimKey, flag(pressed), ui.Animation{Duration: Motion.Press, Ease: Motion.EaseOut.Easing()})
-	}
-	if h == 0 && p == 0 {
+	if h <= 0 && p <= 0 {
 		Materials.Card.Apply(card)
 		return
 	}
+	h = max(0, min(h, 1))
+	p = max(0, min(p, 1))
 	surface := Materials.Card
 	if surface.material != nil {
 		card.Material(surface.material)

@@ -13,20 +13,17 @@ type switchThumbKey struct{}
 func Switch(c *ui.Context, on *bool) ui.Element {
 	control := ui.SwitchBase(c, on).Size(switchWidth, switchHeight).Radius(Radii.Pill).
 		FocusRing(false).Cursor(ui.CursorPointer)
-	duration := Motion.Switch
+	var position float32
 	if c.KeyboardInput() || c.Preferences().ReduceMotion {
-		c.DisableAnimations()
-		duration = 0
+		position = control.Jump(switchThumbKey{}, flag(*on))
+	} else {
+		position = control.AnimateTo(switchThumbKey{}, flag(*on), switchSpring)
 	}
-	position := control.AnimateTo(switchThumbKey{}, flag(*on), ui.Animation{
-		Duration: duration,
-		Ease:     Motion.EaseInOut.Easing(),
-	})
 	off := Colors.Ink3
 	if c.Preferences().HighContrast {
 		off = Colors.Ink2
 	}
-	control.Background(off.Mix(Tones.Accent.Solid, position))
+	control.Background(off.Mix(Tones.Accent.Solid, max(0, min(position, 1))))
 	at := position
 	if c.Direction() == ui.RightToLeft {
 		at = 1 - at

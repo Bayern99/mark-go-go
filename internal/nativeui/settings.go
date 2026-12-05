@@ -231,19 +231,19 @@ func (s *Shell) settingsNavItem(c *ui.Context, pages []SettingsPage, index int, 
 	button := ui.ButtonBase(c.Key("settings-page-"+route)).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
 		FillWidth().Height(portrait.Settings.NavRow).Padding(0, portrait.Form.PadX).Gap(portrait.Settings.NavIconGap).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Start).
 		Bind(settingsHandle(s.settingsNav, route))
+	portrait.RowHover(button, !selected && button.Hovered())
 	ink, iconInk := portrait.Colors.Ink2, portrait.Colors.Ink2
 	if selected {
-		portrait.Materials.PaperCapsule.Apply(button)
 		ink, iconInk = portrait.Colors.Ink, portrait.Colors.Accent
 	} else if button.Hovered() {
-		portrait.Materials.Row.Apply(button)
 		ink, iconInk = portrait.Colors.Ink, portrait.Colors.Ink
 	}
 	button.Children(func() {
+		portrait.RowCapsule(c, button, selected, "settings-nav")
 		if page.Plugin == "" {
-			portrait.TileGlyph(c, page.Icon, portrait.TileSpec{Color: iconInk, Selected: selected}).Shrink(0)
+			portrait.TileGlyph(c, page.Icon, portrait.TileSpec{Color: iconInk, Selected: selected}).Shrink(0).ZIndex(1)
 		}
-		text := portrait.Type.UI.Apply(ui.Text(c, page.Label)).TextColor(ink).MaxLines(1).Ellipsis("…")
+		text := portrait.Type.UI.Apply(ui.Text(c, page.Label)).TextColor(ink).ZIndex(1).MaxLines(1).Ellipsis("…")
 		if selected {
 			text.FontWeight(500)
 		}
@@ -265,24 +265,28 @@ func (s *Shell) settingsSubNavItem(c *ui.Context, pages []SettingsPage, index in
 	button := ui.ButtonBase(c.Key("settings-page-"+route)).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
 		FillWidth().Height(portrait.Settings.NavRow).Padding(0, portrait.Form.PadX).Gap(portrait.Settings.NavIconGap).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Start).
 		Bind(settingsHandle(s.settingsNav, route))
+	portrait.RowHover(button, !selected && button.Hovered())
 	ink, iconInk := portrait.Colors.Ink2, portrait.Colors.Ink2
 	if selected {
-		button.Background(portrait.Colors.AccentSoft)
 		ink, iconInk = portrait.Colors.Ink, portrait.Colors.Accent
 	} else if button.Hovered() {
-		portrait.Materials.Row.Apply(button)
 		ink, iconInk = portrait.Colors.Ink, portrait.Colors.Ink
 	}
 	button.Children(func() {
 		if selected {
-			ui.Box(c.Key("sub-active-bar")).Width(portrait.Settings.SubRailBar).Height(portrait.IconSizes.M).
-				Absolute().Left(0).Top((portrait.Settings.NavRow - portrait.IconSizes.M) / 2).
-				Radius(portrait.Radii.Pill).Background(portrait.Colors.Accent).AccessHidden(true)
+			pill := ui.Box(c.Key("sub-active-pill")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
+				Radius(portrait.Radii.M).Background(portrait.Colors.AccentSoft).AccessHidden(true).IgnoreInput(true)
+			pill.Transition(portrait.CapsuleTransition(c, "capsule:settings-sub-"+page.Plugin))
+			pill.Children(func() {
+				ui.Box(c.Key("sub-active-bar")).Width(portrait.Settings.SubRailBar).Height(portrait.IconSizes.M).
+					Absolute().Left(0).Top((portrait.Settings.NavRow - portrait.IconSizes.M) / 2).
+					Radius(portrait.Radii.Pill).Background(portrait.Colors.Accent).AccessHidden(true).IgnoreInput(true)
+			})
 		}
 		if page.Icon != portrait.IconNone {
-			portrait.Glyph(c, page.Icon, portrait.IconSizes.M, iconInk).Shrink(0)
+			portrait.Glyph(c, page.Icon, portrait.IconSizes.M, iconInk).Shrink(0).ZIndex(1)
 		}
-		text := portrait.Type.UI.Apply(ui.Text(c, page.Label)).TextColor(ink).MaxLines(1).Ellipsis("…")
+		text := portrait.Type.UI.Apply(ui.Text(c, page.Label)).TextColor(ink).ZIndex(1).MaxLines(1).Ellipsis("…")
 		if selected {
 			text.FontWeight(600)
 		}

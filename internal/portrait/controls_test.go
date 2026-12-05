@@ -388,3 +388,33 @@ func TestPopoverPanelFloatsOnARaisedShadow(t *testing.T) {
 		t.Fatalf("no shadow under the panel: %d vs %d", below, chrome)
 	}
 }
+
+func TestVelvetHoverEntersInstantlyAndDecaysSmoothly(t *testing.T) {
+	tt := ui.NewTester(onChrome(func(c *ui.Context) { portrait.QuietIconButton(c, portrait.IconX, "Close") }), 240, 160)
+	tt.Frame()
+	info, _ := tt.AccessByRole(ui.RoleButton, "Close")
+	b := info.Bounds
+	probe := func() uint32 { return luma(tt, int(b.X+3), int(b.Y+3)) }
+	rest := probe()
+
+	tt.Move(b.X+b.W/2, b.Y+b.H/2)
+	hoveredInstant := probe()
+	if hoveredInstant == rest {
+		t.Fatalf("hover IN did not paint immediately on frame 0: luma %d == rest %d", hoveredInstant, rest)
+	}
+	tt.Advance(200 * time.Millisecond)
+	if hoveredSettled := probe(); hoveredSettled != hoveredInstant {
+		t.Fatalf("hover IN changed after frame 0: %d -> %d", hoveredInstant, hoveredSettled)
+	}
+
+	tt.Move(0, 0)
+	tt.Advance(20 * time.Millisecond)
+	mid := probe()
+	if mid == rest || mid == hoveredInstant {
+		t.Fatalf("hover OUT did not decay smoothly: hovered %d, mid %d, rest %d", hoveredInstant, mid, rest)
+	}
+	tt.Advance(portrait.Motion.Hover + 20*time.Millisecond)
+	if end := probe(); end != rest {
+		t.Fatalf("hover OUT did not settle back to rest: %d != %d", end, rest)
+	}
+}

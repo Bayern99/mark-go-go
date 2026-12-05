@@ -423,10 +423,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 				progress = scenery.Jump(sidebarMotionKey{}, target)
 				s.sidebarInstant = false
 			} else {
-				progress = scenery.AnimateTo(sidebarMotionKey{}, target, ui.Animation{
-					Duration: portrait.Motion.Switch,
-					Ease:     portrait.Motion.EaseInOut.Easing(),
-				})
+				progress = scenery.AnimateTo(sidebarMotionKey{}, target, portrait.DrawerSpring())
 			}
 			settledHidden := !s.sidebarDocked && progress <= 0.001
 			settledDocked := s.sidebarDocked && progress >= 0.999

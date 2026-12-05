@@ -29,11 +29,11 @@ var (
 
 func controlLooks(dark bool) {
 	looks = [ActionSecondary + 1]feedback{
-		Raised: {Materials.Raised, Materials.RaisedHover, Materials.RaisedPress, Colors.Ink, Colors.Ink, 0.98},
-		Accent: {Materials.AccentRaised, Materials.AccentRaisedHover, Materials.AccentRaisedPress, Colors.OnAccent, Colors.OnAccent, 0.985},
+		Raised: {Materials.Raised, Materials.RaisedHover, Materials.RaisedPress, Colors.Ink, Colors.Ink, 0.975},
+		Accent: {Materials.AccentRaised, Materials.AccentRaisedHover, Materials.AccentRaisedPress, Colors.OnAccent, Colors.OnAccent, 0.975},
 		Quiet:  {flat(ui.Transparent), Materials.Row, Materials.RaisedPress, Colors.Ink2, Colors.Ink, 0.97},
-		Danger: {dangerRest, dangerHover, dangerPress, Tones.Danger.OnSolid, Tones.Danger.OnSolid, 0.985},
-		Link:   {flat(ui.Transparent), flat(ui.Transparent), flat(Colors.AccentSoft), Colors.Accent, Colors.Accent, 0.98},
+		Danger: {dangerRest, dangerHover, dangerPress, Tones.Danger.OnSolid, Tones.Danger.OnSolid, 0.975},
+		Link:   {flat(ui.Transparent), flat(ui.Transparent), flat(Colors.AccentSoft), Colors.Accent, Colors.Accent, 0.975},
 	}
 	looks[ActionPrimary] = actionRelief(looks[Accent], true, dark)
 	looks[ActionSecondary] = actionRelief(looks[Raised], false, dark)
@@ -53,6 +53,23 @@ var (
 	revealAnimKey any = revealKey{}
 )
 
+func hoverProgress(e ui.Element, on bool) float32 {
+	if on || Motion.Hover == 0 {
+		return e.Jump(hoverAnimKey, flag(on))
+	}
+	return e.AnimateTo(hoverAnimKey, 0, ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()})
+}
+
+func pressProgress(e ui.Element, pressed bool) float32 {
+	if pressed {
+		if Motion.Press == 0 {
+			return e.Jump(pressAnimKey, 1)
+		}
+		return e.AnimateTo(pressAnimKey, 1, ui.Animation{Duration: Motion.Press, Ease: Motion.EaseOut.Easing()})
+	}
+	return e.AnimateTo(pressAnimKey, 0, pressReboundSpring)
+}
+
 func Press(b ui.Element, look Look) ui.Color {
 	f := looks[look]
 	if b.IsDisabled() {
@@ -61,33 +78,29 @@ func Press(b ui.Element, look Look) ui.Color {
 		return f.ink
 	}
 	hovered, pressed := b.Hovered(), b.Pressed()
-	var h, p float32
-	if Motion.Hover == 0 {
-		h = flag(hovered && !pressed)
-	} else {
-		h = b.AnimateTo(hoverAnimKey, flag(hovered && !pressed), ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()})
-	}
-	if Motion.Press == 0 {
-		p = flag(pressed)
-	} else {
-		p = b.AnimateTo(pressAnimKey, flag(pressed), ui.Animation{Duration: Motion.Press, Ease: Motion.EaseOut.Easing()})
-	}
-	if p == 0 {
-		switch h {
-		case 0:
+	h := hoverProgress(b, hovered && !pressed)
+	p := pressProgress(b, pressed)
+	if p <= 0 {
+		switch {
+		case h <= 0:
 			f.rest.Apply(b)
-		case 1:
+		case h >= 1:
 			f.hover.Apply(b)
 		default:
 			f.rest.Mix(f.hover, h).Apply(b)
 		}
-		b.TransformOrigin(0.5, 0.5).Translate(0, 0).Scale(1, 1)
+		if p == 0 {
+			b.TransformOrigin(0.5, 0.5).Translate(0, 0).Scale(1, 1)
+		} else {
+			scale := 1 - (1-f.sink)*p
+			b.TransformOrigin(0.5, 0.5).Translate(0, 0.5*p).Scale(scale, scale)
+		}
 	} else {
-		if p == 1 {
+		if p >= 1 {
 			f.press.Apply(b)
 		} else {
 			base := f.rest
-			if h == 1 {
+			if h >= 1 {
 				base = f.hover
 			} else if h > 0 {
 				base = f.rest.Mix(f.hover, h)
@@ -104,35 +117,25 @@ func Press(b ui.Element, look Look) ui.Color {
 }
 
 func RowHover(row ui.Element, on bool) {
-	var h, p float32
-	if Motion.Hover == 0 {
-		h = flag(on)
-	} else {
-		h = row.AnimateTo(hoverAnimKey, flag(on), ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()})
-	}
-	pressed := row.Pressed()
-	if Motion.Press == 0 {
-		p = flag(pressed)
-	} else {
-		p = row.AnimateTo(pressAnimKey, flag(pressed), ui.Animation{Duration: Motion.Press, Ease: Motion.EaseOut.Easing()})
-	}
-	if p == 0 {
-		if h == 0 {
+	h := hoverProgress(row, on)
+	p := pressProgress(row, row.Pressed())
+	if p <= 0 {
+		if h <= 0 {
 			return
 		}
-		if h == 1 {
+		if h >= 1 {
 			Materials.Row.Apply(row)
 			return
 		}
 		flat(ui.Transparent).Mix(Materials.Row, h).Apply(row)
 		return
 	}
-	if p == 1 {
+	if p >= 1 {
 		Materials.RaisedPress.Apply(row)
 		return
 	}
 	base := flat(ui.Transparent)
-	if h == 1 {
+	if h >= 1 {
 		base = Materials.Row
 	} else if h > 0 {
 		base = base.Mix(Materials.Row, h)
@@ -140,20 +143,24 @@ func RowHover(row ui.Element, on bool) {
 	base.Mix(Materials.RaisedPress, p).Apply(row)
 }
 
+func ClearHover(e ui.Element) {
+	e.Jump(hoverAnimKey, 0)
+	e.Jump(pressAnimKey, 0)
+}
+
 func Reveal(e ui.Element, on bool) ui.Element {
-	if Motion.Hover == 0 {
-		return e.Opacity(flag(on))
+	if on || Motion.Hover == 0 {
+		return e.Opacity(e.Jump(revealAnimKey, flag(on)))
 	}
-	return e.Opacity(e.AnimateTo(revealAnimKey, flag(on), ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()}))
+	return e.Opacity(e.AnimateTo(revealAnimKey, 0, ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()}))
 }
 
 func RevealFor(c *ui.Context, e ui.Element, on bool) ui.Element {
 	visible := on || !c.Preferences().Hover()
-	duration := Motion.Hover
-	if c.Preferences().ReduceMotion || duration == 0 {
-		return e.Opacity(flag(visible))
+	if visible || c.Preferences().ReduceMotion || Motion.Hover == 0 {
+		return e.Opacity(e.Jump(revealAnimKey, flag(visible)))
 	}
-	return e.Opacity(e.AnimateTo(revealAnimKey, flag(visible), ui.Animation{Duration: duration, Ease: Motion.EaseOut.Easing()}))
+	return e.Opacity(e.AnimateTo(revealAnimKey, 0, ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()}))
 }
 
 type revealKey struct{}
@@ -222,7 +229,7 @@ func capsule(c *ui.Context, _ ui.Element, selected bool, group string, radius fl
 	capsule := ui.Row(c.Key("capsule")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(radius).AccessHidden(true).IgnoreInput(true)
 	surface.Apply(capsule)
 	if group != "" {
-		capsule.Transition(Transition(c, c.KeyboardInput(), ui.ElementTransition{Match: "capsule:" + group, Duration: Motion.Switch, Ease: Motion.EaseInOut.Easing()}))
+		capsule.Transition(CapsuleTransition(c, "capsule:"+group))
 	}
 }
 

@@ -490,3 +490,40 @@ func TestSidebarVirtualizesLargeFileAndOutlineLists(t *testing.T) {
 		t.Fatalf("clicking virtualized heading revealed %d, want 200", revealed)
 	}
 }
+
+func TestSidebarDrillCurrentFolderIconHasNoPaperSticker(t *testing.T) {
+	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
+	for _, appearance := range []portrait.Appearance{portrait.Light, portrait.Dark} {
+		t.Run(string(appearance), func(t *testing.T) {
+			var shell nativeui.Shell
+			model := libraryModel()
+			model.Appearance = appearance
+			model.Navigation = workspace.NavSnapshot{
+				Root: "/library",
+				Entries: []workspace.NavEntry{
+					{ID: "folder:control-center", Kind: "folder", Name: "control-center", Path: "/library/control-center", Depth: 0, MarkdownCount: 1, FolderState: workspace.FolderOpen},
+					{ID: "folder:control-center/src", Kind: "folder", Name: "src", Path: "/library/control-center/src", Depth: 1, MarkdownCount: 1},
+					{ID: "file:control-center/src/App.md", Kind: "file", Name: "App.md", Path: "/library/control-center/src/App.md", Depth: 2},
+				},
+			}
+			app := ui.NewTester(func(c *ui.Context) {
+				shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+			}, 1280, 820)
+			app.Frame()
+			if err := app.Click("control-center"); err != nil {
+				t.Fatal(err)
+			}
+			app.Frame()
+			title, ok := app.FindText("control-center")
+			if !ok {
+				t.Fatal("drilled current folder title missing")
+			}
+			img := app.Image()
+			paper := portrait.Colors.Paper
+			iconCorner := img.RGBAAt(int(title.X)-19, int(title.Y)-1)
+			if iconCorner.R == paper.R && iconCorner.G == paper.G && iconCorner.B == paper.B {
+				t.Fatalf("anc-current folder icon painted solid Paper sticker rgb(%d,%d,%d)", iconCorner.R, iconCorner.G, iconCorner.B)
+			}
+		})
+	}
+}

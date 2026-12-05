@@ -31,18 +31,32 @@ type MotionTokens struct {
 }
 
 var Motion = MotionTokens{
-	Press:       60 * time.Millisecond,
-	Switch:      90 * time.Millisecond,
-	Expand:      90 * time.Millisecond,
+	Press:       45 * time.Millisecond,
+	Switch:      210 * time.Millisecond,
+	Expand:      210 * time.Millisecond,
 	Enter:       120 * time.Millisecond,
-	Menu:        80 * time.Millisecond,
+	Menu:        200 * time.Millisecond,
 	Jump:        420 * time.Millisecond,
 	Morph:       100 * time.Millisecond,
 	Scenery:     120 * time.Millisecond,
-	Hover:       0,
+	Hover:       100 * time.Millisecond,
 	Celebration: 1600 * time.Millisecond,
 	EaseOut:     CubicBezier{0.23, 1, 0.32, 1},
 	EaseInOut:   CubicBezier{0.32, 0.72, 0, 1},
+}
+
+var (
+	pressReboundSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 200 * time.Millisecond, Bounce: 0.14}}
+	capsuleSpring      = ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.08}, Oklab: true}
+	switchSpring       = ui.Animation{Spring: ui.SpringOptions{Duration: 210 * time.Millisecond, Bounce: 0.14}, Oklab: true}
+	disclosureSpring   = ui.Animation{Spring: ui.SpringOptions{Duration: 210 * time.Millisecond, Bounce: 0}}
+	drawerSpring       = ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0}}
+)
+
+func DrawerSpring() ui.Animation { return drawerSpring }
+
+func CapsuleTransition(c *ui.Context, match string) ui.ElementTransition {
+	return Transition(c, c.KeyboardInput(), ui.ElementTransition{Match: match, Animation: &capsuleSpring})
 }
 
 func Animates(c *ui.Context, keyboard bool) bool {
@@ -62,6 +76,7 @@ func Transition(c *ui.Context, keyboard bool, t ui.ElementTransition) ui.Element
 type OverlayMotion struct {
 	Duration     time.Duration
 	ExitDuration time.Duration
+	Spring       ui.SpringOptions
 	Ease         CubicBezier
 	From         ui.Motion
 	Exits        bool
@@ -72,20 +87,44 @@ type OverlayMotions struct {
 }
 
 var Overlays = OverlayMotions{
-	DrawerLeft:  OverlayMotion{Duration: 110 * time.Millisecond, Ease: Motion.EaseInOut, From: ui.Motion{X: -14, Scale: 0.99, Opacity: 1}, Exits: true},
-	DrawerRight: OverlayMotion{Duration: 110 * time.Millisecond, Ease: Motion.EaseInOut, From: ui.Motion{X: 14, Scale: 0.99, Opacity: 1}, Exits: true},
-	Scrim:       OverlayMotion{Duration: 100 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{}, Exits: true},
-	Popup:       OverlayMotion{Duration: Motion.Menu, ExitDuration: 60 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{Scale: 0.98, Opacity: 1}, Exits: true},
-	Tooltip:     OverlayMotion{Duration: 80 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{Scale: 0.98}, Exits: false},
+	DrawerLeft: OverlayMotion{
+		Duration: 240 * time.Millisecond,
+		Spring:   ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0, Precision: 0.002},
+		Ease:     Motion.EaseInOut,
+		From:     ui.Motion{X: -16, Scale: 0.99, Opacity: 1},
+		Exits:    true,
+	},
+	DrawerRight: OverlayMotion{
+		Duration: 240 * time.Millisecond,
+		Spring:   ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0, Precision: 0.002},
+		Ease:     Motion.EaseInOut,
+		From:     ui.Motion{X: 16, Scale: 0.99, Opacity: 1},
+		Exits:    true,
+	},
+	Scrim: OverlayMotion{Duration: 100 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{}, Exits: true},
+	Popup: OverlayMotion{
+		Duration:     Motion.Menu,
+		ExitDuration: 90 * time.Millisecond,
+		Spring:       ui.SpringOptions{Duration: Motion.Menu, Bounce: 0.08},
+		Ease:         Motion.EaseOut,
+		From:         ui.Motion{Scale: 0.95, Y: -6, Flip: true, Opacity: 1},
+		Exits:        true,
+	},
+	Tooltip: OverlayMotion{Duration: 80 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{Scale: 0.98}, Exits: false},
 }
 
 func (o OverlayMotion) Transition(c *ui.Context, keyboard bool) ui.ElementTransition {
 	from := o.From
 	t := ui.ElementTransition{Duration: o.Duration, Ease: o.Ease.Easing(), Colors: true, Enter: &from}
+	if o.Spring.Duration > 0 {
+		anim := ui.Animation{Spring: o.Spring, Oklab: true}
+		t.Animation = &anim
+	}
 	if o.Exits {
 		t.Exit = &from
 		if o.ExitDuration > 0 {
 			t.ExitDuration = o.ExitDuration
+			t.ExitEase = o.Ease.Easing()
 		}
 	}
 	return Transition(c, keyboard, t)

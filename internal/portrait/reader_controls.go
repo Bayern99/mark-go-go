@@ -97,7 +97,7 @@ func SegmentedWithSpec(c *ui.Context, selected *int, options []string, label str
 					capsule := ui.Box(c.Key("selected")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(Radii.Segment).AccessHidden(true).IgnoreInput(true)
 					spec.Capsule.Apply(capsule)
 					if spec.Group != "" {
-						capsule.Transition(Transition(c, c.KeyboardInput(), ui.ElementTransition{Match: "capsule:" + spec.Group, Duration: Motion.Switch, Ease: Motion.EaseInOut.Easing()}))
+						capsule.Transition(CapsuleTransition(c, "capsule:"+spec.Group))
 					}
 				}
 				text := Type.UI.Apply(ui.Text(c, option)).TextColor(ink).ZIndex(1).MaxLines(1).Ellipsis("…")

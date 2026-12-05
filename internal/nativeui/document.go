@@ -251,7 +251,7 @@ func (s *Shell) welcomeStage(c *ui.Context, m Model, a Actions, plate *ui.Bitmap
 }
 
 func (s *Shell) welcomeChrome(c *ui.Context, a Actions, width float32) {
-	ui.Row(c).Absolute().Top(0).Left(0).Right(0).ZIndex(1).Height(portrait.Shell.WelcomeChrome).Padding(0, width*portrait.Shell.WelcomeGutterRatio, 0, 0).Gap(portrait.Form.Gap).AlignItems(ui.Center).DragWindow().Children(func() {
+	ui.Row(c).Absolute().Top(portrait.Shell.PageInset).Left(0).Right(0).ZIndex(1).Height(portrait.Shell.PageBar).Padding(0, portrait.Shell.PageInset*2, 0, 0).Gap(portrait.Form.Gap).AlignItems(ui.Center).DragWindow().Children(func() {
 		ui.Row(c).Grow(1)
 		search := welcomeIconButton(c, portrait.IconMagnifyingGlass, "Search or run a command").Bind(&s.command.trigger)
 		if search.Clicked() {
@@ -387,10 +387,10 @@ func (s *Shell) welcomeFootnote(c *ui.Context, m Model, a Actions, width float32
 }
 
 func welcomeIconButton(c *ui.Context, icon portrait.Icon, label string) ui.Element {
-	button := ui.ButtonBase(c.Key(label)).Label(label).Size(portrait.Shell.WelcomeChromeButton, portrait.Shell.WelcomeChromeButton).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Center)
+	button := ui.ButtonBase(c.Key(label)).Label(label).Size(portrait.Sizes.Regular, portrait.Sizes.Regular).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Center)
 	portrait.Press(button, portrait.Quiet)
 	button.Children(func() {
-		portrait.Glyph(c, icon, portrait.IconSizes.L, portrait.Colors.Ink.Alpha(0.55))
+		portrait.Glyph(c, icon, portrait.IconSizes.M, portrait.Colors.Ink.Alpha(0.55))
 	})
 	return button
 }

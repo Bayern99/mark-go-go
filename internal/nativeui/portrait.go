@@ -25,6 +25,13 @@ func paperPage(c *ui.Context) ui.Element {
 
 const scrollEdgeFade float32 = 0.02
 
+func applyScrollEdgeMask(el ui.Element, angle float32, scroll *ui.ScrollState) ui.Element {
+	if scroll != nil && (scroll.Y > 1 || scroll.MaxY-scroll.Y > 1) {
+		el.MaskLinearGradient(scrollEdgeMask(angle, scroll))
+	}
+	return el
+}
+
 func scrollEdgeMask(angle float32, scroll *ui.ScrollState) ui.LinearGradient {
 	top, bottom := float32(0), float32(1)
 	if scroll != nil {

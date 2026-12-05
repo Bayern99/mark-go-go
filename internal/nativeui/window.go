@@ -30,6 +30,8 @@ type openDocument struct {
 	source               *nativeeditor.Document
 	readingPreferenceKey string
 	scrollRestore        uint64
+	lastScrollY          float32
+	scrollYPublished     bool
 	published            uint64
 	reloadVersion        int
 	outlineVersion       uint64
@@ -37,33 +39,56 @@ type openDocument struct {
 }
 
 type Window struct {
-	host                          *workspace.Service
-	win                           *mygo.Window
-	ctx                           context.Context
-	cancel                        context.CancelFunc
-	snapshot                      workspace.WorkspaceSnapshot
-	documents                     map[string]*openDocument
-	focusSource                   bool
-	failure                       string
-	toasts                        []portrait.ToastSpec
-	notices                       []toastNotice
-	noticeMu                      sync.Mutex
-	onDraw                        []func()
-	drawMu                        sync.Mutex
-	shell                         Shell
-	slots                         Slots
-	navigation                    workspace.NavSnapshot
-	search                        workspace.NavSearchResult
-	recents                       []workspace.RecentWorkspace
-	changed                       []func()
-	preferences                   *preferenceStore
-	pendingReveal                 *workspace.DocReveal
-	menuKnown, menuUndo, menuRedo bool
-	dialog                        *windowDialog
-	alerts                        []*windowDialog
-	focusReturn                   ui.Handle
-	closing                       map[string]bool
-	sceneFolders                  []workspace.NavEntry
+	host             *workspace.Service
+	win              *mygo.Window
+	ctx              context.Context
+	cancel           context.CancelFunc
+	snapshot         workspace.WorkspaceSnapshot
+	documents        map[string]*openDocument
+	focusSource      bool
+	failure          string
+	toasts           []portrait.ToastSpec
+	notices          []toastNotice
+	noticeMu         sync.Mutex
+	onDraw           []func()
+	drawMu           sync.Mutex
+	shell            Shell
+	slots            Slots
+	navigation       workspace.NavSnapshot
+	search           workspace.NavSearchResult
+	recents          []workspace.RecentWorkspace
+	changed          []func()
+	preferences      *preferenceStore
+	pendingReveal    *workspace.DocReveal
+	menuKnown        bool
+	menuSig          menuSignature
+	prefCacheStore   *preferenceStore
+	prefCacheVer     uint64
+	prefCacheReady   bool
+	readingSize      float32
+	codeSize         float32
+	readingWidth     float32
+	lineNumbers      bool
+	appearance       portrait.Appearance
+	feynmanOn        bool
+	gitOn            bool
+	genuiOn          bool
+	pandocReady      bool
+	pandocDir        string
+	pandocVer        uint64
+	pandocText       string
+	pandocDetail     string
+	spaces           map[string]string
+	spacesStore      *preferenceStore
+	spacesPrefVer    uint64
+	spacesRoot       string
+	spacesWorkspaces []string
+	spacesRecents    []string
+	dialog           *windowDialog
+	alerts           []*windowDialog
+	focusReturn      ui.Handle
+	closing          map[string]bool
+	sceneFolders     []workspace.NavEntry
 }
 
 var (
@@ -353,6 +378,7 @@ func (w *Window) refresh() {
 		if !slices.ContainsFunc(next.Documents, func(info workspace.DocumentInfo) bool { return info.ID == id }) {
 			delete(w.documents, id)
 			delete(w.shell.scrolls, "outline:"+id)
+			delete(w.shell.lists, "outline:"+id)
 			delete(w.shell.openCheckpoints, id)
 			delete(w.shell.selectedOutline, id)
 		}
@@ -365,7 +391,14 @@ func (w *Window) refresh() {
 		}
 		d := nativeeditor.New(snap.Text)
 		d.SetScrollY(snap.ScrollY)
-		w.documents[id] = &openDocument{source: d, published: d.Version(), reloadVersion: snap.Version, scrollRestore: snap.State.ScrollRestore}
+		w.documents[id] = &openDocument{
+			source:           d,
+			published:        d.Version(),
+			reloadVersion:    snap.Version,
+			scrollRestore:    snap.State.ScrollRestore,
+			lastScrollY:      snap.ScrollY,
+			scrollYPublished: true,
+		}
 	}
 	for _, info := range next.Documents {
 		if d := w.documents[info.ID]; d != nil {
@@ -377,6 +410,8 @@ func (w *Window) refresh() {
 			if info.ScrollRestore != 0 && d.scrollRestore != info.ScrollRestore {
 				d.scrollRestore = info.ScrollRestore
 				d.source.SetScrollY(info.RestoredScrollY)
+				d.lastScrollY = info.RestoredScrollY
+				d.scrollYPublished = true
 			}
 		}
 	}
@@ -425,7 +460,12 @@ func (w *Window) publish(id string, attempt int) error {
 	if w.closing[id] {
 		return nil
 	}
-	w.host.SetDocumentScrollY(id, d.source.ScrollY())
+	scrollY := d.source.ScrollY()
+	if !d.scrollYPublished || scrollY != d.lastScrollY {
+		w.host.SetDocumentScrollY(id, scrollY)
+		d.lastScrollY = scrollY
+		d.scrollYPublished = true
+	}
 	if d.published == d.source.Version() {
 		return nil
 	}
@@ -605,6 +645,92 @@ func (w *Window) openPath(path string, offset int) {
 	})
 }
 
+func (w *Window) syncPreferenceCache(store *preferenceStore) {
+	if w.prefCacheReady && w.prefCacheStore == store && w.prefCacheVer == store.version {
+		return
+	}
+	rs, _ := strconv.ParseFloat(store.values[readingSizePreference], 32)
+	cs, _ := strconv.ParseFloat(store.values[codeSizePreference], 32)
+	rw, _ := strconv.ParseFloat(store.values[readingWidthPreference], 32)
+	if rs == 0 {
+		rs = 16
+	}
+	if cs == 0 {
+		cs = 13
+	}
+	if rw == 0 {
+		rw = float64(portrait.Editor.Column)
+	}
+	w.readingSize = float32(rs)
+	w.codeSize = float32(cs)
+	w.readingWidth = float32(rw)
+	w.lineNumbers = store.values[lineNumbersPreference] != "off"
+	w.appearance = portrait.AppearanceNamed(store.values[appearancePreference])
+	w.feynmanOn = pluginEnabled("feynman", store.values["mgo.plugin.feynman"])
+	w.gitOn = pluginEnabled("git", store.values["mgo.plugin.git"])
+	w.genuiOn = pluginEnabled("genui", store.values["mgo.plugin.genui"])
+	w.prefCacheStore = store
+	w.prefCacheVer = store.version
+	w.prefCacheReady = true
+}
+
+func (w *Window) pandocStrings(dir string) (string, string) {
+	ver := pandocCache.version.Load()
+	if w.pandocReady && w.pandocDir == dir && w.pandocVer == ver {
+		return w.pandocText, w.pandocDetail
+	}
+	status, checking, ver := profilePandocSnapshot(dir)
+	w.pandocText = PandocStatusText(status, checking)
+	w.pandocDetail = PandocStatusDetail(status, checking)
+	w.pandocDir = dir
+	w.pandocVer = ver
+	w.pandocReady = true
+	return w.pandocText, w.pandocDetail
+}
+
+func (w *Window) spacesMatchRoots() bool {
+	if len(w.spacesWorkspaces) != len(w.snapshot.Workspaces) || len(w.spacesRecents) != len(w.recents) {
+		return false
+	}
+	for i, root := range w.snapshot.Workspaces {
+		if w.spacesWorkspaces[i] != root.Root {
+			return false
+		}
+	}
+	for i, recent := range w.recents {
+		if w.spacesRecents[i] != recent.Root {
+			return false
+		}
+	}
+	return true
+}
+
+func (w *Window) spacesMap(store *preferenceStore) map[string]string {
+	if w.spaces != nil && w.spacesStore == store && w.spacesPrefVer == store.version && w.spacesRoot == w.snapshot.Root && w.spacesMatchRoots() {
+		return w.spaces
+	}
+	if w.spaces == nil {
+		w.spaces = make(map[string]string, len(w.snapshot.Workspaces)+len(w.recents)+1)
+	} else {
+		clear(w.spaces)
+	}
+	w.spacesWorkspaces = w.spacesWorkspaces[:0]
+	for _, root := range w.snapshot.Workspaces {
+		w.spacesWorkspaces = append(w.spacesWorkspaces, root.Root)
+		w.spaces[root.Root] = store.values[spacePreference+root.Root]
+	}
+	w.spacesRecents = w.spacesRecents[:0]
+	for _, recent := range w.recents {
+		w.spacesRecents = append(w.spacesRecents, recent.Root)
+		w.spaces[recent.Root] = store.values[spacePreference+recent.Root]
+	}
+	w.spaces[w.snapshot.Root] = store.values[spacePreference+w.snapshot.Root]
+	w.spacesStore = store
+	w.spacesPrefVer = store.version
+	w.spacesRoot = w.snapshot.Root
+	return w.spaces
+}
+
 func (w *Window) View(c *ui.Context) {
 	if w.ctx == nil {
 		return
@@ -615,23 +741,32 @@ func (w *Window) View(c *ui.Context) {
 		w.refresh()
 	}
 	w.syncEditorMode()
+	store := w.store()
+	w.syncPreferenceCache(store)
 	d := w.documents[w.snapshot.ActiveID]
 	if d != nil {
-		d.source.SetLineNumbers(w.Preference(lineNumbersPreference) != "off")
+		d.source.SetLineNumbers(w.lineNumbers)
 	}
-	pandocStatus := ProfilePandocStatus(w.store().dir)
-	pandocChecking := ProfilePandocChecking(w.store().dir)
-	model := Model{Workspace: w.snapshot, Navigation: w.navigation, Recents: w.recents, Search: w.search, Message: w.failure, Feynman: w.PluginEnabled("feynman"), Git: w.PluginEnabled("git"), GenUI: w.PluginEnabled("genui"), Spaces: map[string]string{}, Appearance: portrait.AppearanceNamed(w.Preference(appearancePreference)), Preferences: w.store().values, PreferenceFile: w.store().path(), PandocStatus: PandocStatusText(pandocStatus, pandocChecking), PandocDetail: PandocStatusDetail(pandocStatus, pandocChecking)}
+	pandocText, pandocDetail := w.pandocStrings(store.dir)
+	model := Model{
+		Workspace:      w.snapshot,
+		Navigation:     w.navigation,
+		Recents:        w.recents,
+		Search:         w.search,
+		Message:        w.failure,
+		Feynman:        w.feynmanOn,
+		Git:            w.gitOn,
+		GenUI:          w.genuiOn,
+		Spaces:         w.spacesMap(store),
+		Appearance:     w.appearance,
+		Preferences:    store.values,
+		PreferenceFile: store.path(),
+		PandocStatus:   pandocText,
+		PandocDetail:   pandocDetail,
+	}
 	if d != nil {
 		model.DocumentScrollY = d.source.ScrollY()
 	}
-	for _, root := range w.snapshot.Workspaces {
-		model.Spaces[root.Root] = w.Preference(spacePreference + root.Root)
-	}
-	for _, recent := range w.recents {
-		model.Spaces[recent.Root] = w.Preference(spacePreference + recent.Root)
-	}
-	model.Spaces[w.snapshot.Root] = w.Preference(spacePreference + w.snapshot.Root)
 	if d != nil {
 		doc := w.Active()
 		if d.crumbPath != doc.Path || d.crumbRoot != doc.WorkspaceRoot {
@@ -774,19 +909,7 @@ func (w *Window) View(c *ui.Context) {
 		}
 	}
 	oldLeft, oldRight, oldSplit := w.shell.leftWidth, w.shell.rightWidth, w.shell.docsSplit
-	readingSize, _ := strconv.ParseFloat(w.Preference(readingSizePreference), 32)
-	codeSize, _ := strconv.ParseFloat(w.Preference(codeSizePreference), 32)
-	readingWidth, _ := strconv.ParseFloat(w.Preference(readingWidthPreference), 32)
-	if readingSize == 0 {
-		readingSize = 16
-	}
-	if codeSize == 0 {
-		codeSize = 13
-	}
-	if readingWidth == 0 {
-		readingWidth = float64(portrait.Editor.Column)
-	}
-	portrait.UseEditor(float32(readingSize), float32(codeSize), float32(readingWidth))
+	portrait.UseEditor(w.readingSize, w.codeSize, w.readingWidth)
 	w.showNotices()
 	for _, spec := range w.toasts {
 		portrait.Notify(c, spec)
@@ -794,7 +917,6 @@ func (w *Window) View(c *ui.Context) {
 	w.toasts = nil
 	w.shell.Draw(c, model, actions, slots)
 	w.DrawDialog(c)
-	w.updateMenu()
 	if oldRight != 0 && oldRight != w.shell.rightWidth {
 		w.setPreference(researchWidthPreference, strconv.Itoa(int(w.shell.rightWidth)))
 	}

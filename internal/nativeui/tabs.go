@@ -94,7 +94,7 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions, viewport float32) {
 	}
 	labels := tabLabels(docs)
 	scroll := s.scrollState("documents")
-	ui.Scroll(c.Key("documents")).FillWidth().Height(viewport).Shrink(0).Role(ui.RoleTabList).Label("Documents").TrackScroll(scroll).MaskLinearGradient(scrollEdgeMask(180, scroll)).Children(func() {
+	applyScrollEdgeMask(ui.Scroll(c.Key("documents")).FillWidth().Height(viewport).Shrink(0).Role(ui.RoleTabList).Label("Documents").TrackScroll(scroll), 180, scroll).Children(func() {
 		for i, d := range docs {
 			selected := d.ID == s.activeID
 			states := documentStates(d.Edited, d.Conflict, d.Deleted, d.ReadOnly, d.Generating)

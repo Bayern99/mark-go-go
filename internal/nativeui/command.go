@@ -372,9 +372,9 @@ func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Acti
 		case len(items) > 0 && resultsScroll.MaxY > 0 && resultsScroll.Y >= resultsScroll.MaxY-1:
 			resultsScroll.Y = portrait.Shell.CommandResultsEndScrollY(len(items), top, height)
 		}
-		ui.Scroll(c.Key("command results")).FillWidth().MaxHeight(portrait.Shell.CommandResultsMaxHeight(top, height)).
+		applyScrollEdgeMask(ui.Scroll(c.Key("command results")).FillWidth().MaxHeight(portrait.Shell.CommandResultsMaxHeight(top, height)).
 			Padding(6, 6, 6, 6).Gap(1).BorderWidth(1, 0, 0, 0).BorderColor(portrait.Colors.Line).Role(ui.RoleListBox).Label("Results").
-			TrackScroll(resultsScroll).MaskLinearGradient(scrollEdgeMask(180, resultsScroll)).Children(func() {
+			TrackScroll(resultsScroll), 180, resultsScroll).Children(func() {
 			for i, item := range items {
 				selected := i == bar.selection.Index
 				row := ui.ButtonBase(c.Key(fmt.Sprintf("result:%d", i))).Role(ui.RoleOption).Label(item.title).Description(item.detail).AccessSelected(selected).TabStop(false).

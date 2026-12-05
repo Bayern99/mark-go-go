@@ -25,6 +25,7 @@ type preferenceStore struct {
 	values    map[string]string
 	windows   map[*Window]bool
 	loadError error
+	version   uint64
 }
 
 var preferenceStores = map[string]*preferenceStore{}
@@ -113,6 +114,7 @@ func (w *Window) resetPreferences(match func(string) bool) {
 		}
 		return
 	}
+	p.version++
 	w.failure = ""
 	if previous[genUIPluginPreference] != p.values[genUIPluginPreference] && AfterGenUIPluginChange != nil {
 		AfterGenUIPluginChange(w.PluginEnabled("genui"))
@@ -160,6 +162,7 @@ func (w *Window) setPreference(key, value string) {
 		}
 		return
 	}
+	p.version++
 	w.failure = ""
 	if key == genUIPluginPreference && AfterGenUIPluginChange != nil {
 		AfterGenUIPluginChange(w.PluginEnabled("genui"))
@@ -186,6 +189,7 @@ func (w *Window) setPlugin(name string, value bool) {
 	}
 	w.setPreference("mgo.plugin."+name, flag)
 	for window := range w.preferences.windows {
+		window.updateMenu()
 		for _, notify := range window.changed {
 			notify()
 		}

@@ -637,6 +637,39 @@ func TestWelcomeChromeHasCommandAndSettingsWithoutAppearance(t *testing.T) {
 	}
 }
 
+func TestWelcomeChromeSymmetricWindowAlignment(t *testing.T) {
+	for _, size := range [][2]int{{1280, 820}, {960, 700}} {
+		const windowID = "welcome-chrome-align"
+		store := welcomeFixtureStore(t, true, false)
+		if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
+			t.Fatal("failed to warm full plate")
+		}
+		shell := Shell{Plates: store, WindowID: windowID}
+		app := ui.NewTester(func(c *ui.Context) {
+			shell.Draw(c, homeModel(), Actions{}, Slots{})
+		}, size[0], size[1])
+		app.Frame()
+		search := mustWelcomeAccess(t, app, ui.RoleButton, "Search or run a command").Bounds
+		settings := mustWelcomeAccess(t, app, ui.RoleButton, "Settings").Bounds
+		wantRight := float32(size[0]) - portrait.Shell.PageInset*2
+		wantCenterY := portrait.Shell.PageInset + portrait.Shell.PageBar/2
+		if math.Abs(float64((settings.X+settings.W)-wantRight)) > 1 {
+			t.Fatalf("%dx%d: settings right edge = %.1f, want %.1f (16pt inset)", size[0], size[1], settings.X+settings.W, wantRight)
+		}
+		for name, box := range map[string]ui.Rect{"Search": search, "Settings": settings} {
+			if box.W != portrait.Sizes.Regular || box.H != portrait.Sizes.Regular {
+				t.Fatalf("%dx%d: %s size = %.1fx%.1f, want %.1fx%.1f", size[0], size[1], name, box.W, box.H, portrait.Sizes.Regular, portrait.Sizes.Regular)
+			}
+			if math.Abs(float64((box.Y+box.H/2)-wantCenterY)) > 1 {
+				t.Fatalf("%dx%d: %s vertical center = %.1f, want %.1f", size[0], size[1], name, box.Y+box.H/2, wantCenterY)
+			}
+		}
+		if gap := settings.X - (search.X + search.W); math.Abs(float64(gap-portrait.Form.Gap)) > 1 {
+			t.Fatalf("%dx%d: search-to-settings gap = %.1f, want %.1f", size[0], size[1], gap, portrait.Form.Gap)
+		}
+	}
+}
+
 func welcomeDarkQuietCover(t *testing.T) *ui.Tester {
 	t.Helper()
 	const windowID = "welcome-dark-quiet"

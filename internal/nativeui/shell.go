@@ -117,6 +117,9 @@ type Shell struct {
 	queries                                        map[string]string
 	drills                                         map[string]string
 	scrolls                                        map[string]*ui.ScrollState
+	lists                                          map[string]*ui.ListState
+	virtualFocus                                   map[string]string
+	navCache                                       navEntriesCache
 	openCheckpoints                                map[string]bool
 	selectedOutline                                map[string]int
 	sidebarDocked, researchDocked                  bool
@@ -512,7 +515,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 				return
 			}
 			actual := left
-			workspaceSplit(c, &t).Fill().Children(func() {
+			quietSplit(c, &t).Fill().Children(func() {
 				if ui.Split(c.Key("library-split"), &actual, func() { themed(c, &t).Fill().Children(func() { s.sidebar(c, m, a, true) }) }, stage).Fill().SplitReset(portrait.Shell.SidebarWidth).Changed() {
 					s.leftWidth = clamp(actual, portrait.Shell.SidebarMin, portrait.Shell.SidebarMax)
 				}
@@ -593,12 +596,6 @@ func quietSplit(c *ui.Context, t *ui.Theme) ui.Element {
 	quiet := *t
 	quiet.Border = portrait.Clear
 	return themed(c, &quiet)
-}
-
-func workspaceSplit(c *ui.Context, t *ui.Theme) ui.Element {
-	split := *t
-	split.Border = portrait.Colors.Line
-	return themed(c, &split)
 }
 
 func spaceOf(m Model) portrait.Space { return spaceNamed(m, m.Workspace.Root) }

@@ -1,6 +1,7 @@
 package nativeui_test
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -417,5 +418,75 @@ func TestSettingsCenterNavigatesCategories(t *testing.T) {
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); ok {
 		t.Fatal("Escape left Settings open")
+	}
+}
+
+func TestSidebarVirtualizesLargeFileAndOutlineLists(t *testing.T) {
+	var shell nativeui.Shell
+	model := libraryModel()
+	model.Navigation.Root = "/library"
+	model.Navigation.Total = 2000
+	model.Navigation.Entries = make([]workspace.NavEntry, 0, 2000)
+	for i := range 2000 {
+		name := fmt.Sprintf("File-%04d.md", i)
+		model.Navigation.Entries = append(model.Navigation.Entries, workspace.NavEntry{
+			ID:   "file:" + name,
+			Kind: "file",
+			Name: name,
+			Path: "/library/" + name,
+		})
+	}
+	model.Sections = make([]workspace.Section, 0, 200)
+	for i := range 200 {
+		model.Sections = append(model.Sections, workspace.Section{
+			Heading: fmt.Sprintf("Heading %03d", i),
+			Level:   2,
+			Start:   i * 100,
+		})
+	}
+	var opened string
+	var revealed int = -1
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, nativeui.Actions{
+			OpenPath: func(path string, _ int) { opened = path },
+			Reveal:   func(offset int) { revealed = offset },
+		}, nativeui.Slots{})
+	}, 1280, 820)
+	app.Frame()
+	app.Frame()
+	treeItems := 0
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleTreeItem {
+			treeItems++
+		}
+	}
+	if treeItems == 0 || treeItems > 64 {
+		t.Fatalf("virtualized 2000-file sidebar built %d tree items, want between 1 and 64", treeItems)
+	}
+	if err := app.Click("File-0002.md"); err != nil {
+		t.Fatal(err)
+	}
+	if opened != "/library/File-0002.md" {
+		t.Fatalf("clicking virtualized file opened %q, want /library/File-0002.md", opened)
+	}
+	if err := app.Click("Outline"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	app.Frame()
+	outlineRows := 0
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleRow {
+			outlineRows++
+		}
+	}
+	if outlineRows == 0 || outlineRows > 64 {
+		t.Fatalf("virtualized 200-heading outline built %d rows, want between 1 and 64", outlineRows)
+	}
+	if err := app.Click("Heading 002"); err != nil {
+		t.Fatal(err)
+	}
+	if revealed != 200 {
+		t.Fatalf("clicking virtualized heading revealed %d, want 200", revealed)
 	}
 }

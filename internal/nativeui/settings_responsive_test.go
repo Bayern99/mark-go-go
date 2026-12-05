@@ -181,30 +181,59 @@ func TestSidebarSplitterStaysVisibleAndResets(t *testing.T) {
 	}, 1280, 820)
 	app.Frame()
 	var divider ui.AccessInfo
+	var docsDivider ui.AccessInfo
 	for _, info := range app.AccessAll() {
-		if info.Role == ui.RoleSplitter && info.Bounds.H > info.Bounds.W {
+		if info.Role == ui.RoleSplitter && info.Bounds.H > info.Bounds.W && divider.Bounds.W == 0 {
 			divider = info
-			break
+		}
+		if info.Role == ui.RoleSplitter && info.Bounds.W > info.Bounds.H && docsDivider.Bounds.W == 0 {
+			docsDivider = info
 		}
 	}
 	if divider.Bounds.W == 0 {
 		t.Fatal("sidebar splitter is missing")
 	}
+	if docsDivider.Bounds.W == 0 {
+		t.Fatal("documents splitter is missing")
+	}
 	img := app.Image()
 	x, y := int(divider.Bounds.X+divider.Bounds.W/2), int(divider.Bounds.Y+divider.Bounds.H/2)
 	line := img.RGBAAt(x, y)
 	scenery := img.RGBAAt(x-12, y)
-	if line == scenery {
-		t.Fatalf("sidebar splitter is invisible against the scenery: %v", line)
+	if line != scenery {
+		t.Fatalf("sidebar splitter painted a resting line %v against scenery %v", line, scenery)
 	}
-	before := mustAccess(t, app, ui.RoleNavigation, "Workspace navigation").Bounds
+	side := mustAccess(t, app, ui.RoleNavigation, "Workspace navigation").Bounds
+	dx, dy := int(docsDivider.Bounds.X+docsDivider.Bounds.W/2), int(docsDivider.Bounds.Y+docsDivider.Bounds.H/2)
+	docsLine := img.RGBAAt(dx, dy)
+	docsAbove := img.RGBAAt(dx, dy-2)
+	if docsLine != docsAbove {
+		t.Fatalf("documents splitter painted a resting line %v against scenery %v", docsLine, docsAbove)
+	}
+	before := side
 	cx, cy := divider.Bounds.X+divider.Bounds.W/2, divider.Bounds.Y+divider.Bounds.H/2
-	app.ClickAt(cx, cy)
+	app.Press(cx, cy)
+	app.Move(cx+24, cy)
+	app.Release(cx+24, cy)
+	app.Frame()
+	dragged := mustAccess(t, app, ui.RoleNavigation, "Workspace navigation").Bounds
+	if dragged.W <= before.W {
+		t.Fatalf("drag did not widen the sidebar: before %v after %v", before, dragged)
+	}
+	var keyHandle ui.AccessInfo
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleSplitter && info.Bounds.H > info.Bounds.W {
+			keyHandle = info
+			break
+		}
+	}
+	kx, ky := keyHandle.Bounds.X+keyHandle.Bounds.W/2, keyHandle.Bounds.Y+keyHandle.Bounds.H/2
+	app.ClickAt(kx, ky)
 	app.Key(0, ui.KeyRight)
 	app.Frame()
 	moved := mustAccess(t, app, ui.RoleNavigation, "Workspace navigation").Bounds
-	if moved.W <= before.W {
-		t.Fatalf("keyboard did not widen the sidebar: before %v after %v", before, moved)
+	if moved.W <= dragged.W {
+		t.Fatalf("keyboard did not widen the sidebar: before %v after %v", dragged, moved)
 	}
 	var resetHandle ui.AccessInfo
 	for _, info := range app.AccessAll() {
@@ -220,6 +249,30 @@ func TestSidebarSplitterStaysVisibleAndResets(t *testing.T) {
 	reset := mustAccess(t, app, ui.RoleNavigation, "Workspace navigation").Bounds
 	if delta := reset.W - portrait.Shell.SidebarWidth; delta > 2 || delta < -2 {
 		t.Fatalf("double-click did not restore the default sidebar: %v want %v", reset, portrait.Shell.SidebarWidth)
+	}
+	docsBefore := mustAccess(t, app, ui.RoleTabList, "Documents").Bounds
+	app.Press(docsDivider.Bounds.X+docsDivider.Bounds.W/2, docsDivider.Bounds.Y+docsDivider.Bounds.H/2)
+	app.Move(docsDivider.Bounds.X+docsDivider.Bounds.W/2, docsDivider.Bounds.Y+docsDivider.Bounds.H/2-2*portrait.Shell.Row)
+	app.Release(docsDivider.Bounds.X+docsDivider.Bounds.W/2, docsDivider.Bounds.Y+docsDivider.Bounds.H/2-2*portrait.Shell.Row)
+	app.Frame()
+	docsAfter := mustAccess(t, app, ui.RoleTabList, "Documents").Bounds
+	if docsAfter.H >= docsBefore.H-portrait.Shell.Row/2 {
+		t.Fatalf("drag did not resize documents split: before %v after %v", docsBefore, docsAfter)
+	}
+	var docsReset ui.AccessInfo
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleSplitter && info.Bounds.W > info.Bounds.H {
+			docsReset = info
+			break
+		}
+	}
+	drx, dry := docsReset.Bounds.X+docsReset.Bounds.W/2, docsReset.Bounds.Y+docsReset.Bounds.H/2
+	app.ClickAt(drx, dry)
+	app.ClickAt(drx, dry)
+	app.Frame()
+	docsRestored := mustAccess(t, app, ui.RoleTabList, "Documents").Bounds
+	if abs32(docsRestored.H-docsBefore.H) > 2 {
+		t.Fatalf("double-click did not restore documents split: got %v want %v", docsRestored, docsBefore)
 	}
 }
 

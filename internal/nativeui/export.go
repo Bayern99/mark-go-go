@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Bayern99/mark-go-go/internal/export"
 	markdownexport "github.com/Bayern99/mark-go-go/internal/export/markdown"
@@ -50,7 +51,16 @@ type pandocCacheEntry struct {
 var pandocCache = struct {
 	sync.RWMutex
 	entries map[string]pandocCacheEntry
+	version atomic.Uint64
 }{entries: map[string]pandocCacheEntry{}}
+
+func profilePandocSnapshot(dir string) (pandoc.Status, bool, uint64) {
+	pandocCache.RLock()
+	entry := pandocCache.entries[dir]
+	ver := pandocCache.version.Load()
+	pandocCache.RUnlock()
+	return entry.status, entry.checking, ver
+}
 
 func ProfilePandocStatus(dir string) pandoc.Status {
 	pandocCache.RLock()
@@ -105,6 +115,7 @@ func beginPandocProbe(dir, configured string, parent context.Context) (uint64, c
 	entry.generation++
 	entry.cancel = cancel
 	pandocCache.entries[dir] = entry
+	pandocCache.version.Add(1)
 	return entry.generation, probeCtx
 }
 
@@ -118,6 +129,7 @@ func cancelPandocProbe(dir, configured string, generation uint64) bool {
 	entry.checking = false
 	entry.cancel = nil
 	pandocCache.entries[dir] = entry
+	pandocCache.version.Add(1)
 	return true
 }
 
@@ -132,6 +144,7 @@ func finishPandocProbe(dir, configured string, generation uint64, status pandoc.
 	entry.checking = false
 	entry.cancel = nil
 	pandocCache.entries[dir] = entry
+	pandocCache.version.Add(1)
 	return true
 }
 

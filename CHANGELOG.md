@@ -9,6 +9,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-05
+
+0.7.0 正式版，包含下方 [0.7.0-rc.2]、[0.7.0-rc.1] 与 [0.6.5-rc.1] 的全部内容；在 rc.2 之后完成拟物界面收尾、临界阻尼弹簧动效与多处渲染和交互性能优化。 The 0.7.0 stable release includes everything in 0.7.0-rc.2, 0.7.0-rc.1 and 0.6.5-rc.1 below, plus the post-rc.2 layout polish, critically damped spring motion, and rendering/interaction performance improvements.
+
+### 界面与动效 · Interface and motion
+
+- **Settings 导航、双侧栏与欢迎页收尾（#369）**：Settings 标题行左对齐置于独立红绿灯安全带下方，放宽导航行距与上下留白；移除侧栏图标贴纸、Files / Outline 上方横线与侧栏和编辑区之间的多余竖线；插件详情页建立三层层级并加宽二级侧栏（216 pt）避免 `Models & Providers` 截断；欢迎页右上角搜索与设置按钮对齐内容边界。 Settings gains dedicated traffic-light clearance and roomier rail rhythm, redundant sidebar dividers and icon stickers are removed, plugin detail pages gain a three-tier hierarchy with a wider 216 pt sub-rail, and the welcome toolbar aligns to the stage edge.
+- **临界阻尼弹簧与零抖动交互（#369）**：控件、侧栏与单树行连续性改用临界阻尼弹簧与柔和悬停；弹层改为无缩放清晰入场与平滑淡出，修复 Feynman 弹层打开中间态发灰、按键/分段控件按压与悬停残影、胶囊遮挡文字、`RowHover` 按下白闪以及列表整层蒙版；补齐遮罩点击、键盘门控、滚动揭示与彩带边界处理。 Controls and single-tree sidebar/row continuity adopt critically damped springs and softer hover; popovers enter crisply without scaling and fade out cleanly, fixing Feynman mid-transition greying, press-hover ghosting, capsule text occlusion, row press flashes, and overlay edge cases.
+
+### 性能与帧率 · Performance and frame pacing
+
+- **macOS 原生帧步调与 ProMotion**：vendored MyGo 改为由 `targetTimestamp` 驱动 macOS 帧步调，启用 ProMotion `CAFrameRateRange` 与 Metal `afterMinimumDuration`，并加入场景脏区追踪以降低静止和动画帧开销。 Vendored MyGo drives macOS frame pacing from `targetTimestamp`, enables ProMotion `CAFrameRateRange` and Metal `afterMinimumDuration`, and tracks scene damage.
+- **编辑器、列表与热路径减负**：Markdown 源码改为增量语法高亮并缓存 `SelectionUTF16`、去掉模糊过渡；文件树与 Feynman 模型选择器虚拟化，Feynman 设置页并行并缓存 CLI 查询与聊天 Markdown 选项；精简绘制热路径与静止帧分配，屏蔽隐藏视图的重复构建。 Incremental Markdown highlighting with cached `SelectionUTF16`, virtualized sidebar/model lists, parallelized cached Feynman settings CLI queries, view gating, and hot-path allocation cuts.
+
+### 文档与工程 · Documentation and engineering
+
+- **README 与 Agent Skills 整理（#368）**：中英文 README 改为更平实的说明；技能目录统一迁至 `.agents/skills`。 The Chinese and English READMEs are rewritten in plainer prose, and agent skills move under `.agents/skills`.
+
 ## [0.7.0-rc.2] - 2026-12-05
 
 0.7.0 的第二个候选版：底层框架升级到 MyGo v0.11.1，依赖就绪状态与设置页按信息呈现原则重做。 The second 0.7.0 release candidate moves to MyGo v0.11.1 and reworks dependency readiness and the settings pages around the information principles.

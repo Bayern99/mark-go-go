@@ -176,10 +176,24 @@ type Segments struct {
 	group string
 }
 
-func Track(c *ui.Context, group string, build func(s *Segments)) ui.Element {
-	t := ui.Row(c.Key("track:" + group)).Role(ui.RoleTabList).FocusGroup(ui.Horizontal).Padding(2).Gap(2).Radius(Radii.Track).AlignItems(ui.Center)
-	Materials.Track.Apply(t)
+var segmentTracks = map[string]*Segments{}
+
+func segmentsFor(group string) *Segments {
+	if s := segmentTracks[group]; s != nil {
+		return s
+	}
+	if len(segmentTracks) >= 256 {
+		clear(segmentTracks)
+	}
 	s := &Segments{group: group}
+	segmentTracks[group] = s
+	return s
+}
+
+func Track(c *ui.Context, group string, build func(s *Segments)) ui.Element {
+	t := ui.Row(c.Key(BoxKey(JoinKey("track:", group)))).Role(ui.RoleTabList).FocusGroup(ui.Horizontal).Padding(2).Gap(2).Radius(Radii.Track).AlignItems(ui.Center)
+	Materials.Track.Apply(t)
+	s := segmentsFor(group)
 	t.Children(func() { build(s) })
 	return t
 }
@@ -189,7 +203,7 @@ func (s *Segments) Segment(c *ui.Context, title, label string, selected bool) ui
 }
 
 func (s *Segments) SegmentKey(c *ui.Context, key, title, label string, selected bool) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Label(label).Role(ui.RoleTab).AccessSelected(selected).Height(Sizes.Regular-4).Padding(0, 10).Radius(Radii.Segment).AlignItems(ui.Center).Justify(ui.Center).MinWidth(0)
+	b := ui.ButtonBase(c.Key(BoxKey(key))).Label(label).Role(ui.RoleTab).AccessSelected(selected).Height(Sizes.Regular-4).Padding(0, 10).Radius(Radii.Segment).AlignItems(ui.Center).Justify(ui.Center).MinWidth(0)
 	RowHover(b, b.Hovered() && !selected)
 	ink := Colors.Ink2
 	if selected || b.Hovered() {
@@ -229,7 +243,7 @@ func capsule(c *ui.Context, _ ui.Element, selected bool, group string, radius fl
 	capsule := ui.Row(c.Key("capsule")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(radius).AccessHidden(true).IgnoreInput(true)
 	surface.Apply(capsule)
 	if group != "" {
-		capsule.Transition(CapsuleTransition(c, "capsule:"+group))
+		capsule.Transition(CapsuleTransition(c, JoinKey("capsule:", group)))
 	}
 }
 

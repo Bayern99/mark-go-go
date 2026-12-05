@@ -10,11 +10,57 @@ func SpaceCard(c *ui.Context, space Space, selected, dark bool) ui.Element {
 	return SpaceCardWithPlate(c, space, selected, dark, nil)
 }
 
+type spaceCardCacheKey struct {
+	name    string
+	label   string
+	element string
+	dark    bool
+	mark    ui.Color
+	accent  ui.Color
+}
+
+type spaceCardMeta struct {
+	key         any
+	label       string
+	description string
+}
+
+var (
+	spaceCardMetaCache    = map[spaceCardCacheKey]spaceCardMeta{}
+	spaceCardPressShadows = Shadows{out(0, 1, 2, -1, black(0.18))}
+	spaceCardHoverShadows = Shadows{out(0, 3, 7, -1, black(0.28))}
+)
+
+func cachedSpaceCardMeta(space Space, dark bool, scheme Scheme) spaceCardMeta {
+	k := spaceCardCacheKey{
+		name:    space.Name,
+		label:   space.Label,
+		element: space.Element,
+		dark:    dark,
+		mark:    scheme.Mark,
+		accent:  scheme.Accent,
+	}
+	if m, ok := spaceCardMetaCache[k]; ok {
+		return m
+	}
+	if len(spaceCardMetaCache) >= 256 {
+		clear(spaceCardMetaCache)
+	}
+	m := spaceCardMeta{
+		key:   BoxKey(JoinKey("settings-space-", space.Name)),
+		label: JoinKey("Space: ", space.Label),
+		description: fmt.Sprintf("%s. Mark #%02X%02X%02X. Accent #%02X%02X%02X.", space.Element,
+			scheme.Mark.R, scheme.Mark.G, scheme.Mark.B, scheme.Accent.R, scheme.Accent.G, scheme.Accent.B),
+	}
+	spaceCardMetaCache[k] = m
+	return m
+}
+
 func SpaceCardWithPlate(c *ui.Context, space Space, selected, dark bool, plate *ui.Bitmap) ui.Element {
 	scheme := space.In(dark)
-	card := ui.ButtonBase(c.Key("settings-space-" + space.Name)).Label("Space: " + space.Label).
-		Description(fmt.Sprintf("%s. Mark #%02X%02X%02X. Accent #%02X%02X%02X.", space.Element,
-			scheme.Mark.R, scheme.Mark.G, scheme.Mark.B, scheme.Accent.R, scheme.Accent.G, scheme.Accent.B)).
+	meta := cachedSpaceCardMeta(space, dark, scheme)
+	card := ui.ButtonBase(c.Key(meta.key)).Label(meta.label).
+		Description(meta.description).
 		AccessSelected(selected).Grow(1).MinWidth(0).Radius(Radii.M)
 	hovered, pressed := card.Hovered(), card.Pressed()
 	card.Children(func() {
@@ -27,9 +73,9 @@ func SpaceCardWithPlate(c *ui.Context, space Space, selected, dark bool, plate *
 			photo := ui.Box(c).FillWidth().MinWidth(0).AspectRatio(Settings.SpaceAspect).Radius(Radii.M).Clip()
 			switch {
 			case pressed:
-				Shadows{out(0, 1, 2, -1, black(0.18))}.Apply(photo)
+				spaceCardPressShadows.Apply(photo)
 			case hovered:
-				Shadows{out(0, 3, 7, -1, black(0.28))}.Apply(photo)
+				spaceCardHoverShadows.Apply(photo)
 			}
 			if plate == nil {
 				space.Preview(photo, dark)

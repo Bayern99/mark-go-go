@@ -9,8 +9,8 @@ type RowSpec struct {
 }
 
 type Rows struct {
-	context func() *ui.Context
-	first   bool
+	c     *ui.Context
+	first bool
 }
 
 func SettingsCardGroup(c *ui.Context, title string, build func(*Rows)) ui.Element {
@@ -19,8 +19,8 @@ func SettingsCardGroup(c *ui.Context, title string, build func(*Rows)) ui.Elemen
 			GroupHeading(c, title)
 		}
 		card := RaisedCard(c).FillWidth().Clip()
-		rows := &Rows{context: func() *ui.Context { return c }, first: true}
-		card.Children(func() { build(rows) })
+		rows := Rows{c: c, first: true}
+		card.Children(func() { build(&rows) })
 	})
 }
 
@@ -30,60 +30,63 @@ type rowStack struct {
 }
 
 func (r *Rows) Row(spec RowSpec, control func()) ui.Element {
+	c := r.c
 	if !r.first {
-		ui.Box(r.context()).FillWidth().Height(Editor.Hairline).Background(Colors.Line).AccessHidden(true)
+		ui.Box(c).FillWidth().Height(Editor.Hairline).Background(Colors.Line).AccessHidden(true)
 	}
 	r.first = false
 	minHeight := Settings.RowCompact
 	if spec.Description != "" {
 		minHeight = Settings.Row
 	}
-	row := ui.Column(r.context()).FillWidth().MinHeight(minHeight).Padding(Settings.RowPadY, Settings.RowPadX).
+	row := ui.Column(c).FillWidth().MinHeight(minHeight).Padding(Settings.RowPadY, Settings.RowPadX).
 		Justify(ui.Center).Role(ui.RoleGroup).Label(spec.Title)
 	state := ui.Local(row, "settings-row-stack", func() rowStack { return rowStack{} })
 	stacked := spec.Stacked || state.stacked
 	row.Children(func() {
-		content := ui.Row(r.context()).FillWidth().Gap(Settings.RowGap).AlignItems(ui.Center)
-		if stacked {
-			content = ui.Column(r.context()).FillWidth().Gap(Settings.RowPadY).AlignItems(ui.Start)
-		}
+		content := ui.Box(c.Key("row-content")).FillWidth()
 		content.Children(func() {
-			ui.Column(r.context()).Grow(1).MinWidth(0).Gap(Form.HelpGap).Children(func() {
-				ui.Row(r.context()).FillWidth().Gap(Form.Gap).AlignItems(ui.Center).Children(func() {
-					Label(r.context(), spec.Title).MaxLines(2).Ellipsis("…")
+			ui.Column(c.Key("row-label")).Grow(1).MinWidth(0).Gap(Form.HelpGap).Children(func() {
+				ui.Row(c).FillWidth().Gap(Form.Gap).AlignItems(ui.Center).Children(func() {
+					Label(c, spec.Title).MaxLines(2).Ellipsis("…")
 					if spec.Reset != nil {
-						reset := ButtonWith(r.context(), "", "Reset "+spec.Title, ButtonSpec{Look: Quiet, Size: Sizes.Compact, Leading: IconArrowCounterClockwise})
+						reset := ButtonWith(c, "", "Reset "+spec.Title, ButtonSpec{Look: Quiet, Size: Sizes.Compact, Leading: IconArrowCounterClockwise})
 						if reset.Clicked() {
 							spec.Reset()
 						}
 					}
 				})
 				if spec.Description != "" {
-					Caption(r.context(), spec.Description).MaxWidth(Settings.DescriptionMax).Wrap()
+					Caption(c, spec.Description).MaxWidth(Settings.DescriptionMax).Wrap()
 				}
 			})
 			if control != nil {
-				var holder ui.Element
-				if stacked {
-					holder = ui.Column(r.context()).FillWidth().Gap(Form.Gap).AlignItems(ui.Start)
-				} else {
-					holder = ui.Row(r.context()).Shrink(0).AlignItems(ui.Center).Justify(ui.End)
-				}
-				holder.Children(control)
-				if !spec.Stacked && !stacked {
+				holder := ui.Box(c.Key("row-holder"))
+				if !spec.Stacked && !state.stacked {
 					if w := holder.Bounds().W; w > 0 {
 						state.control = w
 					}
 				}
+				if !spec.Stacked {
+					inner := row.Bounds().W - 2*Settings.RowPadX
+					want := SettingsRowNeedsStack(c, spec.Title, state.control, inner)
+					if state.stacked != want {
+						state.stacked = want
+						stacked = want
+					}
+				}
+				if stacked {
+					holder.Column().FillWidth().Gap(Form.Gap).AlignItems(ui.Start)
+				} else {
+					holder.Row().Shrink(0).AlignItems(ui.Center).Justify(ui.End)
+				}
+				holder.Children(control)
 			}
 		})
-		if !spec.Stacked && control != nil {
-			inner := row.Bounds().W - 2*Settings.RowPadX
-			want := SettingsRowNeedsStack(r.context(), spec.Title, state.control, inner)
-			if state.stacked != want {
-				state.stacked = want
-				r.context().Invalidate()
-			}
+		if stacked {
+			content.Column().Gap(Settings.RowPadY).AlignItems(ui.Start)
+		} else {
+			content.Row().Gap(Settings.RowGap).AlignItems(ui.Center)
 		}
 	})
 	return row

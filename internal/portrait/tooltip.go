@@ -6,6 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+var tooltipShadows = Shadows{out(0, 2, 8, 0, black(0.2))}
+
 func Tooltip(c *ui.Context, anchor ui.Element, text string, keys ...string) ui.Element {
 	if text == "" {
 		return anchor
@@ -28,7 +30,7 @@ func Tooltip(c *ui.Context, anchor ui.Element, text string, keys ...string) ui.E
 		tip.MaxWidth(Form.MenuMax).Padding(Form.LabelGap, Form.PadX).Radius(Radii.S).
 			Background(fill).TextColor(ink)
 		Type.Meta.Apply(tip)
-		Shadows{out(0, 2, 8, 0, black(0.2))}.Apply(tip)
+		tooltipShadows.Apply(tip)
 		tip.Children(func() {
 			if len(keys) == 0 {
 				ui.Text(c, text)

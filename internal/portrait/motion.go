@@ -46,17 +46,17 @@ var Motion = MotionTokens{
 }
 
 var (
-	pressReboundSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 200 * time.Millisecond, Bounce: 0.14}}
-	capsuleSpring      = ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.08}, Oklab: true}
-	switchSpring       = ui.Animation{Spring: ui.SpringOptions{Duration: 210 * time.Millisecond, Bounce: 0.14}, Oklab: true}
-	disclosureSpring   = ui.Animation{Spring: ui.SpringOptions{Duration: 210 * time.Millisecond, Bounce: 0}}
-	drawerSpring       = ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0}}
+	pressReboundSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 140 * time.Millisecond, Bounce: 0, Precision: 0.001}}
+	capsuleSpring      = ui.Animation{Spring: ui.SpringOptions{Duration: 170 * time.Millisecond, Bounce: 0, Precision: 0.001}, Oklab: true}
+	switchSpring       = ui.Animation{Spring: ui.SpringOptions{Duration: 160 * time.Millisecond, Bounce: 0, Precision: 0.001}, Oklab: true}
+	disclosureSpring   = ui.Animation{Spring: ui.SpringOptions{Duration: 170 * time.Millisecond, Bounce: 0, Precision: 0.001}}
+	drawerSpring       = ui.Animation{Spring: ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001}}
 )
 
 func DrawerSpring() ui.Animation { return drawerSpring }
 
 func CapsuleTransition(c *ui.Context, match string) ui.ElementTransition {
-	return Transition(c, c.KeyboardInput(), ui.ElementTransition{Match: match, Animation: &capsuleSpring})
+	return Transition(c, c.KeyboardInput(), ui.ElementTransition{Match: BoxKey(match), Animation: &capsuleSpring})
 }
 
 func Animates(c *ui.Context, keyboard bool) bool {
@@ -88,26 +88,26 @@ type OverlayMotions struct {
 
 var Overlays = OverlayMotions{
 	DrawerLeft: OverlayMotion{
-		Duration: 240 * time.Millisecond,
-		Spring:   ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0, Precision: 0.002},
+		Duration: 190 * time.Millisecond,
+		Spring:   ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001},
 		Ease:     Motion.EaseInOut,
 		From:     ui.Motion{X: -16, Scale: 0.99, Opacity: 1},
 		Exits:    true,
 	},
 	DrawerRight: OverlayMotion{
-		Duration: 240 * time.Millisecond,
-		Spring:   ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0, Precision: 0.002},
+		Duration: 190 * time.Millisecond,
+		Spring:   ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001},
 		Ease:     Motion.EaseInOut,
 		From:     ui.Motion{X: 16, Scale: 0.99, Opacity: 1},
 		Exits:    true,
 	},
 	Scrim: OverlayMotion{Duration: 100 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{}, Exits: true},
 	Popup: OverlayMotion{
-		Duration:     Motion.Menu,
-		ExitDuration: 90 * time.Millisecond,
-		Spring:       ui.SpringOptions{Duration: Motion.Menu, Bounce: 0.08},
+		Duration:     140 * time.Millisecond,
+		ExitDuration: 80 * time.Millisecond,
+		Spring:       ui.SpringOptions{Duration: 140 * time.Millisecond, Bounce: 0, Precision: 0.001},
 		Ease:         Motion.EaseOut,
-		From:         ui.Motion{Scale: 0.95, Y: -6, Flip: true, Opacity: 1},
+		From:         ui.Motion{Scale: 0.97, Y: -3, Flip: true, Opacity: 1},
 		Exits:        true,
 	},
 	Tooltip: OverlayMotion{Duration: 80 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{Scale: 0.98}, Exits: false},

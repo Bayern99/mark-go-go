@@ -21,11 +21,13 @@ const genUIPluginPreference = "mgo.plugin.genui"
 var AfterGenUIPluginChange func(enabled bool)
 
 type preferenceStore struct {
-	dir       string
-	values    map[string]string
-	windows   map[*Window]bool
-	loadError error
-	version   uint64
+	dir        string
+	pathDir    string
+	cachedPath string
+	values     map[string]string
+	windows    map[*Window]bool
+	loadError  error
+	version    uint64
 }
 
 var preferenceStores = map[string]*preferenceStore{}
@@ -60,7 +62,13 @@ func preferencesFor(dir string) *preferenceStore {
 	return p
 }
 
-func (p *preferenceStore) path() string { return filepath.Join(p.dir, "portrait.json") }
+func (p *preferenceStore) path() string {
+	if p.cachedPath == "" || p.pathDir != p.dir {
+		p.pathDir = p.dir
+		p.cachedPath = filepath.Join(p.dir, "portrait.json")
+	}
+	return p.cachedPath
+}
 func (p *preferenceStore) save() error {
 	if p.dir == "" {
 		return nil

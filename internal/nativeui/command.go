@@ -327,15 +327,14 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 
 func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Actions, slots Slots) {
 	bar := &s.command
-	var items []commandItem
-	if bar.open {
-		items = s.commandItems(c, m, a, slots, width)
-		bar.selection.Clamp(len(items))
+	if !bar.open {
+		bar.toggled = false
+		return
 	}
+	items := s.commandItems(c, m, a, slots, width)
+	bar.selection.Clamp(len(items))
 	var selectedItem *commandItem
-	if bar.open {
-		s.captureCommandFocus(c, a)
-	}
+	s.captureCommandFocus(c, a)
 	resultsScroll := s.scrollState("command results")
 	top := portrait.Shell.CommandDialogTop(height)
 	panel := portrait.DialogShell(c, "command bar", &bar.open, portrait.DialogSpec{

@@ -608,3 +608,121 @@ func TestOutlineSelectionPersistsAndSlidesBetweenHeadings(t *testing.T) {
 		t.Fatalf("moving document cursor into Results gave selectable=%v selected=%v, want both true", res.Selectable, res.Selected)
 	}
 }
+
+func TestSidebarToggleMaintainsSingleTreeContinuityWithoutRemountingStage(t *testing.T) {
+	var shell nativeui.Shell
+	model := libraryModel()
+	stageMounts := 0
+	slots := nativeui.Slots{
+		Document: func(c *ui.Context) {
+			probe := ui.Box(c.Key("stage-continuity-probe")).Fill()
+			ui.Local(probe, "stage-mount-count", func() int {
+				stageMounts++
+				return stageMounts
+			})
+		},
+	}
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, nativeui.Actions{}, slots)
+	}, 1280, 820)
+	app.Frame()
+	dockedX := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
+	if stageMounts != 1 {
+		t.Fatalf("initial stage mounts = %d, want 1", stageMounts)
+	}
+
+	if err := app.Click("Hide sidebar"); err != nil {
+		t.Fatal(err)
+	}
+	prevX := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
+	for range 30 {
+		app.Advance(16 * time.Millisecond)
+		x := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
+		if x > prevX+0.01 {
+			t.Fatalf("collapse moved backward: %v -> %v", prevX, x)
+		}
+		if x < portrait.Shell.PageInset-0.01 {
+			t.Fatalf("collapse overshot PageInset: %v < %v", x, portrait.Shell.PageInset)
+		}
+		prevX = x
+	}
+	if stageMounts != 1 {
+		t.Fatalf("stage mounts after collapse = %d, want 1 (stage remounted)", stageMounts)
+	}
+
+	if err := app.Click("Show navigation"); err != nil {
+		t.Fatal(err)
+	}
+	prevX = mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
+	for range 30 {
+		app.Advance(16 * time.Millisecond)
+		x := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
+		if x < prevX-0.01 {
+			t.Fatalf("expand moved backward: %v -> %v", prevX, x)
+		}
+		if x > dockedX+0.01 {
+			t.Fatalf("expand overshot docked X: %v > %v", x, dockedX)
+		}
+		prevX = x
+	}
+	if stageMounts != 1 {
+		t.Fatalf("stage mounts after reopen = %d, want 1 (stage remounted)", stageMounts)
+	}
+
+	if err := app.Click("Hide sidebar"); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		app.Advance(16 * time.Millisecond)
+	}
+	app.Frame()
+	midX := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
+	if !(midX > portrait.Shell.PageInset+1 && midX < dockedX-1) {
+		t.Fatalf("expected mid-flight document X, got %v (range %v..%v)", midX, portrait.Shell.PageInset, dockedX)
+	}
+	if err := app.Click("Show navigation"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	reversedStart := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
+	if reversedStart <= portrait.Shell.PageInset+1 {
+		t.Fatalf("mid-flight reversal snapped to hidden %v instead of continuing from %v", reversedStart, midX)
+	}
+	for range 30 {
+		app.Advance(16 * time.Millisecond)
+	}
+	if endX := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X; endX != dockedX {
+		t.Fatalf("interrupted reopen settled at %v, want %v", endX, dockedX)
+	}
+	if stageMounts != 1 {
+		t.Fatalf("stage mounts after mid-flight interruption = %d, want 1", stageMounts)
+	}
+}
+
+func TestSettingsCategoryMidFlightInterruptionSmoothlyRetargets(t *testing.T) {
+	var shell nativeui.Shell
+	model := libraryModel()
+	app := ui.NewTester(func(c *ui.Context) {
+		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+	}, 1280, 820)
+	shell.OpenSettings("general")
+	app.Frame()
+	app.Frame()
+
+	for _, label := range []string{"Appearance", "Editor", "Shortcuts", "General"} {
+		if err := app.Click(label); err != nil {
+			t.Fatalf("click %s: %v", label, err)
+		}
+		app.Advance(32 * time.Millisecond)
+	}
+	app.Advance(400 * time.Millisecond)
+	general := mustAccess(t, app, ui.RoleTab, "General")
+	if !general.Selected {
+		t.Fatal("General tab not selected after rapid mid-flight switches")
+	}
+	rest := app.Image()
+	app.Advance(400 * time.Millisecond)
+	if changedPixels(rest, app.Image()) != 0 {
+		t.Fatal("settings rail kept animating after settling")
+	}
+}

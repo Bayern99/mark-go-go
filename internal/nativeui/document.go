@@ -60,6 +60,11 @@ func (s *Shell) page(c *ui.Context, doc workspace.DocumentInfo, m Model, a Actio
 	})
 }
 
+var (
+	viewModeTitles  = [3]string{"Preview", "Markdown", "GenUI"}
+	viewModeOptions = [3]string{"preview", "markdown", "genui"}
+)
+
 func (s *Shell) pageBar(c *ui.Context, doc workspace.DocumentInfo, m Model, a Actions, slots Slots) {
 	width, _ := c.Size()
 	bar := c.TitleBar()
@@ -109,7 +114,7 @@ func (s *Shell) pageBar(c *ui.Context, doc workspace.DocumentInfo, m Model, a Ac
 					}
 					continue
 				}
-				b := ui.ButtonBase(c.Key(crumb.Path)).Label("Reveal "+crumb.Name).Padding(2, 4).Radius(portrait.Radii.S).MinWidth(0).Shrink(1)
+				b := ui.ButtonBase(c.Key(portrait.BoxKey(crumb.Path))).Label(portrait.JoinKey("Reveal ", crumb.Name)).Padding(2, 4).Radius(portrait.Radii.S).MinWidth(0).Shrink(1)
 				ink := portrait.Press(b, portrait.Link)
 				if !b.Hovered() {
 					ink = portrait.Colors.Ink3
@@ -129,8 +134,8 @@ func (s *Shell) pageBar(c *ui.Context, doc workspace.DocumentInfo, m Model, a Ac
 			}
 			mode := fallbackMode(doc.ViewMode, m.GenUI)
 			portrait.Track(c, "view modes", func(t *portrait.Segments) {
-				for i, title := range []string{"Preview", "Markdown", "GenUI"} {
-					option := []string{"preview", "markdown", "genui"}[i]
+				for i, title := range viewModeTitles {
+					option := viewModeOptions[i]
 					if option == "genui" && (!m.GenUI || slots.GenUI == nil) {
 						continue
 					}

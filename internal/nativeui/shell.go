@@ -112,6 +112,7 @@ type Shell struct {
 	filterReturn                                   ui.Handle
 	history                                        []string
 	leftWidth, rightWidth, docsSplit               float32
+	sidebarDragOvershoot, docsSplitShown           float32
 	leftToggle, rightToggle                        ui.Handle
 	leftKeys, rightKeys                            portrait.KeyTrigger
 	queries                                        map[string]string
@@ -120,6 +121,15 @@ type Shell struct {
 	lists                                          map[string]*ui.ListState
 	virtualFocus                                   map[string]string
 	navCache                                       navEntriesCache
+	tabCacheDocs                                   []tabDocKey
+	tabCacheLabels                                 map[string]string
+	spaceMetaRoot                                  string
+	spaceMetaTotal                                 int
+	spaceMetaText                                  string
+	thumbWarmStore                                 *plates.Store
+	thumbWarmMask                                  uint8
+	drawModel                                      Model
+	drawActions                                    Actions
 	openCheckpoints                                map[string]bool
 	selectedOutline                                map[string]int
 	sidebarDocked, researchDocked                  bool
@@ -164,6 +174,12 @@ const (
 )
 
 func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
+	s.drawModel = m
+	s.drawActions = a
+	defer func() {
+		s.drawModel = Model{}
+		s.drawActions = Actions{}
+	}()
 	if !s.ready {
 		if s.WindowID == "" {
 			s.WindowID = "shell"
@@ -320,8 +336,8 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	}
 	s.wideReady, s.lastWide = true, wide
 	sidebarDocked, researchDocked := wide && !s.hideSidebar, m.Feynman && !s.hideResearch && width >= researchDocksAt
-	if sidebarDocked != s.sidebarDocked || researchDocked != s.researchDocked {
-		s.settle = 2
+	if researchDocked != s.researchDocked {
+		s.settle = 1
 	}
 	s.sidebarDocked, s.researchDocked = sidebarDocked, researchDocked
 	if s.settle > 0 {
@@ -340,12 +356,15 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		}
 	}
 	portrait.Use(spaceOf(m), s.dark)
-	t := portrait.Theme()
+	if s.settingsVisible && s.Plates != nil && s.settingsTab != "appearance" {
+		s.warmAppearanceThumbs(s.dark)
+	}
+	t := portrait.ThemePtr()
 	translucent := c.Vibrancy() && !portrait.Opaque(c) && s.dark == systemDark
 	if translucent {
 		c.Root().Background(ui.Transparent)
 	}
-	root := themed(c, &t).Fill()
+	root := themed(c, t).Fill()
 	if paths := root.DroppedFiles(); len(paths) > 0 && a.Drop != nil {
 		a.Drop(slices.Clone(paths))
 	}
@@ -397,7 +416,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 				return
 			}
 			if m.Workspace.Page == workspace.WindowPageHome {
-				themed(c, &t).Fill().Padding(portrait.Shell.PageInset).Children(func() {
+				themed(c, t).Fill().Padding(portrait.Shell.PageInset).Children(func() {
 					paperPage(c).Role(ui.RoleMain).Label("Document").Children(func() {
 						if m.Message != "" || m.Workspace.RestoreError != "" {
 							ui.Column(c).FillWidth().Padding(portrait.Shell.PageInset, portrait.Shell.PageInset, 0, portrait.Shell.PageInset).Gap(portrait.Shell.PageInset).Children(func() {
@@ -428,22 +447,19 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			settledHidden := !s.sidebarDocked && progress <= 0.001
 			settledDocked := s.sidebarDocked && progress >= 0.999
 			animating := !settledHidden && !settledDocked
-			if animating != s.sidebarAnimating {
-				s.sidebarAnimating = animating
-				if !animating {
-					s.settle = max(s.settle, 1)
-				}
-			}
+			s.sidebarAnimating = animating
 			if settledHidden {
 				progress = 0
 			} else if settledDocked {
 				progress = 1
 			}
 			room := width - 2*portrait.Shell.PageInset
-			left := clamp(s.leftWidth, portrait.Shell.SidebarMin, min(portrait.Shell.SidebarMax, room-portrait.Shell.PageMin))
+			maxLeft := min(portrait.Shell.SidebarMax, room-portrait.Shell.PageMin)
+			left := clamp(s.leftWidth, portrait.Shell.SidebarMin, maxLeft)
 			right := clamp(s.rightWidth, portrait.Shell.ResearchMin, min(portrait.Shell.ResearchMax, width*0.56))
 			if (s.sidebarDocked || progress > 0) && s.researchDocked {
-				left = min(left, max(portrait.Shell.SidebarMin, room-portrait.Shell.PageMin-right-16))
+				maxLeft = min(maxLeft, max(portrait.Shell.SidebarMin, room-portrait.Shell.PageMin-right-16))
+				left = min(left, maxLeft)
 				right = min(right, max(portrait.Shell.ResearchMin, room-portrait.Shell.PageMin-left-16))
 			}
 			shownWidth := (left + 1) * progress
@@ -465,7 +481,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 				pageRightInset = inset / 2
 			}
 			stage := func() {
-				themed(c, &t).Fill().MinWidth(0).Children(func() {
+				themed(c, t).Fill().MinWidth(0).Children(func() {
 					if m.Message != "" || m.Workspace.RestoreError != "" {
 						ui.Column(c).FillWidth().Padding(inset, inset, 0, edge).Gap(inset).Children(func() {
 							if m.Message != "" {
@@ -481,40 +497,102 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 						ui.Column(c).Grow(1).MinHeight(0).FillWidth().Padding(inset, inset, inset, edge).Children(page)
 						return
 					}
-					quietSplit(c, &t).Grow(1).MinHeight(0).FillWidth().Children(func() {
+					quietSplit(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 						if ui.Split(c.Key("research-split"), &first,
-							func() { themed(c, &t).Fill().Padding(inset, pageRightInset, inset, edge).Children(page) },
+							func() { themed(c, t).Fill().Padding(inset, pageRightInset, inset, edge).Children(page) },
 							func() {
-								themed(c, &t).Fill().Padding(inset, inset, inset, inset/2).Children(func() { s.research(c, slots, true) })
+								themed(c, t).Fill().Padding(inset, inset, inset, inset/2).Children(func() { s.research(c, slots, true) })
 							}).Fill().SplitReset(remaining - portrait.Shell.ResearchWidth - 1).Changed() {
 							s.rightWidth = clamp(remaining-first-1, portrait.Shell.ResearchMin, min(portrait.Shell.ResearchMax, width*0.56))
 						}
 					})
 				})
 			}
-			if settledHidden {
-				stage()
-				return
-			}
-			if animating {
-				ui.Row(c.Key("library-anim")).Fill().AlignItems(ui.Stretch).Children(func() {
-					slot := ui.Box(c.Key("sidebar-slot")).Width(shownWidth).FillHeight().Shrink(0).Clip()
-					if !s.sidebarDocked {
-						slot.AccessHidden(true).IgnoreInput(true)
-					}
+			sidebarSlotW := min(left, shownWidth)
+			dividerW := max(0, shownWidth-left)
+			ui.Row(c.Key("library-shell")).Fill().AlignItems(ui.Stretch).Children(func() {
+				slot := ui.Box(c.Key("sidebar-slot")).Width(sidebarSlotW).FillHeight().Shrink(0).Clip()
+				if !s.sidebarDocked {
+					slot.AccessHidden(true).IgnoreInput(true)
+				}
+				var sidebarPane ui.Element
+				if !settledHidden {
 					slot.Children(func() {
-						themed(c, &t).Width(left).FillHeight().Absolute().Top(0).Left(min(0, shownWidth-left)).Children(func() {
-							s.sidebar(c, m, a, true)
+						sidebarPane = themed(c, t).Width(left).FillHeight().Absolute().Top(0).Left(sidebarSlotW - left)
+						sidebarPane.Children(func() {
+							s.sidebar(c, &s.drawModel, &s.drawActions, true)
 						})
 					})
-					ui.Box(c.Key("stage-slot")).Grow(1).MinWidth(0).FillHeight().Clip().Children(stage)
-				})
-				return
-			}
-			actual := left
-			quietSplit(c, &t).Fill().Children(func() {
-				if ui.Split(c.Key("library-split"), &actual, func() { themed(c, &t).Fill().Children(func() { s.sidebar(c, m, a, true) }) }, stage).Fill().SplitReset(portrait.Shell.SidebarWidth).Changed() {
-					s.leftWidth = clamp(actual, portrait.Shell.SidebarMin, portrait.Shell.SidebarMax)
+				}
+				div := ui.Box(c.Key("library-divider")).Width(dividerW).FillHeight().Shrink(0)
+				if settledDocked {
+					div.Focusable().Role(ui.RoleSplitter).Label("Divider")
+				} else {
+					div.AccessHidden(true).IgnoreInput(true)
+				}
+				ui.Box(c.Key("stage-slot")).Grow(1).MinWidth(0).FillHeight().Clip().Children(stage)
+				if settledDocked {
+					grip := float32(6)
+					handle := ui.Box(c.Key("library-divider-handle")).Absolute().Top(0).Bottom(0).Left(left - (grip-1)/2).Width(grip).Cursor(ui.CursorResizeEW).ZIndex(1)
+					dx, _, held := handle.Dragged()
+					changed := false
+					if div.Focused() {
+						step := float32(10)
+						if div.Shortcut(0, ui.KeyLeft) {
+							if next := clamp(left-step, portrait.Shell.SidebarMin, maxLeft); next != s.leftWidth {
+								s.leftWidth = next
+								changed = true
+							}
+						}
+						if div.Shortcut(0, ui.KeyRight) {
+							if next := clamp(left+step, portrait.Shell.SidebarMin, maxLeft); next != s.leftWidth {
+								s.leftWidth = next
+								changed = true
+							}
+						}
+					}
+					if handle.DoubleClicked() {
+						div.Focus()
+						s.sidebarDragOvershoot = 0
+						if s.leftWidth != portrait.Shell.SidebarWidth {
+							s.leftWidth = portrait.Shell.SidebarWidth
+							changed = true
+						}
+					} else if held {
+						div.Focus()
+						if dx != 0 {
+							if c.Direction() == ui.RightToLeft {
+								dx = -dx
+							}
+							want := left + dx + s.sidebarDragOvershoot
+							clamped := clamp(want, portrait.Shell.SidebarMin, maxLeft)
+							s.sidebarDragOvershoot = want - clamped
+							if clamped != s.leftWidth {
+								s.leftWidth = clamped
+								changed = true
+							}
+						}
+					} else {
+						s.sidebarDragOvershoot = 0
+						if handle.Clicked() {
+							div.Focus()
+						}
+					}
+					if held || handle.Hovered() {
+						div.Background(portrait.Colors.Accent)
+					}
+					if changed {
+						newLeft := clamp(s.leftWidth, portrait.Shell.SidebarMin, maxLeft)
+						slot.Width(newLeft)
+						if sidebarPane.Valid() {
+							sidebarPane.Width(newLeft).Left(0)
+						}
+						handle.Left(newLeft - (grip-1)/2)
+						s.sidebarShown = newLeft + 1
+						c.Invalidate()
+					}
+				} else {
+					s.sidebarDragOvershoot = 0
 				}
 			})
 		})
@@ -589,10 +667,29 @@ func themed(c *ui.Context, t *ui.Theme) ui.Element {
 	return ui.Themed(c, t).Background(portrait.Clear)
 }
 
-func quietSplit(c *ui.Context, t *ui.Theme) ui.Element {
-	quiet := *t
-	quiet.Border = portrait.Clear
-	return themed(c, &quiet)
+func quietSplit(c *ui.Context) ui.Element {
+	return themed(c, portrait.QuietThemePtr())
+}
+
+func (s *Shell) warmAppearanceThumbs(dark bool) {
+	store := s.Plates
+	bit := uint8(1)
+	if dark {
+		bit = 2
+	}
+	if s.thumbWarmStore != store {
+		s.thumbWarmStore = store
+		s.thumbWarmMask = 0
+	}
+	if s.thumbWarmMask&bit != 0 {
+		return
+	}
+	s.thumbWarmMask |= bit
+	go func() {
+		for _, space := range portrait.Spaces {
+			store.Thumb(space, dark)
+		}
+	}()
 }
 
 func spaceOf(m Model) portrait.Space { return spaceNamed(m, m.Workspace.Root) }
@@ -716,6 +813,9 @@ func (s *Shell) drawer(c *ui.Context, left bool, width, height float32, m Model,
 		open, anchor, name, keys = &s.leftOpen, &s.leftToggle, "Navigation", &s.leftKeys
 	}
 	keyboard := keys.Live(c) || returning
+	if !*open {
+		return
+	}
 	slide, origin := portrait.Overlays.DrawerRight, float32(1)
 	if left {
 		slide, origin = portrait.Overlays.DrawerLeft, 0
@@ -747,7 +847,7 @@ func (s *Shell) drawer(c *ui.Context, left bool, width, height float32, m Model,
 			s.OpenSettings("")
 		}
 		if left {
-			s.sidebar(c, m, a, false)
+			s.sidebar(c, &s.drawModel, &s.drawActions, false)
 		} else {
 			s.research(c, slots, false)
 		}

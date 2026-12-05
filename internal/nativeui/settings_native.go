@@ -389,12 +389,21 @@ func pluginReadinessLook(state readiness.State, setUp bool) (string, portrait.To
 	}
 }
 
+var (
+	cachedWuXingKeywords string
+	appearanceOptions    = []string{string(portrait.System), string(portrait.Light), string(portrait.Dark)}
+)
+
 func wuXingSpaceSearchKeywords() string {
+	if cachedWuXingKeywords != "" {
+		return cachedWuXingKeywords
+	}
 	parts := make([]string, len(portrait.Spaces))
 	for i, space := range portrait.Spaces {
 		parts[i] = space.SearchKeywords()
 	}
-	return strings.Join(parts, " ")
+	cachedWuXingKeywords = strings.Join(parts, " ")
+	return cachedWuXingKeywords
 }
 
 func isSpaceCategoryQuery(query string) bool {
@@ -413,16 +422,15 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 		portrait.SettingsCardGroup(c, "Theme", func(rows *portrait.Rows) {
 			if q.Match("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
 				rows.Row(portrait.RowSpec{Title: "Appearance"}, func() {
-					options := make([]string, len(portrait.Appearances))
 					selected := 0
 					for i, option := range portrait.Appearances {
-						options[i] = string(option)
 						if option == m.Appearance || (option == portrait.System && m.Appearance == "") {
 							selected = i
+							break
 						}
 					}
 					before := selected
-					portrait.Segmented(c, &selected, options, "Appearance mode")
+					portrait.Segmented(c, &selected, appearanceOptions, "Appearance mode")
 					if selected != before && a.SetAppearance != nil {
 						a.SetAppearance(portrait.Appearances[selected])
 					}
@@ -490,7 +498,7 @@ func (s *Shell) spaceGallery(c *ui.Context, m Model, a Actions, groups [][]portr
 	}
 	grid.Children(func() {
 		for y, row := range rows {
-			ui.Row(c.Key("space-row-" + row[0].Name)).FillWidth().Gap(portrait.Settings.SpaceGap).Children(func() {
+			ui.Row(c.Key(portrait.BoxKey(portrait.JoinKey("space-row-", row[0].Name)))).FillWidth().Gap(portrait.Settings.SpaceGap).Children(func() {
 				for x, space := range row {
 					var thumbnail *ui.Bitmap
 					if s.Plates != nil {
@@ -645,33 +653,41 @@ type shortcutRow struct {
 	chords        []shortcutChord
 }
 
+var shortcutRowsData = []shortcutRow{
+	{"Command Bar", "Search files and run commands", []shortcutChord{{ui.Cmd, []string{"K"}}, {ui.Cmd, []string{"T"}}}},
+	{"Settings", "Open the Settings Center", []shortcutChord{{ui.Cmd, []string{","}}}},
+	{"Sidebar", "Show or hide navigation", []shortcutChord{{ui.Cmd, []string{"0"}}}},
+	{"Research", "Show or hide research", []shortcutChord{{ui.Cmd | ui.Alt, []string{"0"}}}},
+	{"Preview ↔ Markdown", "Switch the document mode", []shortcutChord{{ui.Cmd, []string{"E"}}}},
+	{"Previous document", "Return to the previous tab", []shortcutChord{{ui.Ctrl, []string{"Tab"}}}},
+	{"Close document", "Close the current document", []shortcutChord{{ui.Cmd, []string{"W"}}}},
+	{"Open document", "Open Markdown files", []shortcutChord{{ui.Cmd, []string{"O"}}}},
+	{"Open folder", "Open a workspace folder", []shortcutChord{{ui.Cmd | ui.Shift, []string{"O"}}}},
+	{"Save", "Save the current document", []shortcutChord{{ui.Cmd, []string{"S"}}}},
+	{"Find", "Find in the current document", []shortcutChord{{ui.Cmd, []string{"F"}}}},
+	{"Duplicate", "Duplicate the current document", []shortcutChord{{ui.Cmd, []string{"D"}}}},
+	{"Save note or block", "Commit the active draft", []shortcutChord{{ui.Cmd, []string{"↩"}}}},
+	{"Cancel", "Cancel the active decision", []shortcutChord{{ui.Cmd, []string{"."}}}},
+	{"Dismiss", "Close the active surface", []shortcutChord{{0, []string{"Esc"}}}},
+	{"Search settings", "Focus Settings search", []shortcutChord{{0, []string{"/"}}}},
+}
+
+var shortcutKeywordsCache = map[string][]string{}
+
 func shortcutRows() []shortcutRow {
-	return []shortcutRow{
-		{"Command Bar", "Search files and run commands", []shortcutChord{{ui.Cmd, []string{"K"}}, {ui.Cmd, []string{"T"}}}},
-		{"Settings", "Open the Settings Center", []shortcutChord{{ui.Cmd, []string{","}}}},
-		{"Sidebar", "Show or hide navigation", []shortcutChord{{ui.Cmd, []string{"0"}}}},
-		{"Research", "Show or hide research", []shortcutChord{{ui.Cmd | ui.Alt, []string{"0"}}}},
-		{"Preview ↔ Markdown", "Switch the document mode", []shortcutChord{{ui.Cmd, []string{"E"}}}},
-		{"Previous document", "Return to the previous tab", []shortcutChord{{ui.Ctrl, []string{"Tab"}}}},
-		{"Close document", "Close the current document", []shortcutChord{{ui.Cmd, []string{"W"}}}},
-		{"Open document", "Open Markdown files", []shortcutChord{{ui.Cmd, []string{"O"}}}},
-		{"Open folder", "Open a workspace folder", []shortcutChord{{ui.Cmd | ui.Shift, []string{"O"}}}},
-		{"Save", "Save the current document", []shortcutChord{{ui.Cmd, []string{"S"}}}},
-		{"Find", "Find in the current document", []shortcutChord{{ui.Cmd, []string{"F"}}}},
-		{"Duplicate", "Duplicate the current document", []shortcutChord{{ui.Cmd, []string{"D"}}}},
-		{"Save note or block", "Commit the active draft", []shortcutChord{{ui.Cmd, []string{"↩"}}}},
-		{"Cancel", "Cancel the active decision", []shortcutChord{{ui.Cmd, []string{"."}}}},
-		{"Dismiss", "Close the active surface", []shortcutChord{{0, []string{"Esc"}}}},
-		{"Search settings", "Focus Settings search", []shortcutChord{{0, []string{"/"}}}},
-	}
+	return shortcutRowsData
 }
 
 func shortcutSettingsKeywords() []string {
+	if cached, ok := shortcutKeywordsCache[shortcutPlatform]; ok {
+		return cached
+	}
 	keywords := []string{"shortcuts keyboard keys command bar settings sidebar research preview markdown previous document close open folder save cancel search"}
-	for _, shortcut := range shortcutRows() {
+	for _, shortcut := range shortcutRowsData {
 		keywords = append(keywords, shortcut.detail)
 		keywords = append(keywords, shortcutSearchKeys(shortcut)...)
 	}
+	shortcutKeywordsCache[shortcutPlatform] = keywords
 	return keywords
 }
 

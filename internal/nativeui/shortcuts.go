@@ -10,7 +10,33 @@ import (
 
 var shortcutPlatform = runtime.GOOS
 
+type shortcutCacheKey struct {
+	platform string
+	mods     ui.Modifiers
+	key      string
+}
+
+var (
+	shortcutKeysCache = map[shortcutCacheKey][]string{}
+	shortcutTextCache = map[shortcutCacheKey]string{}
+)
+
 func shortcutKeys(mods ui.Modifiers, keys ...string) []string {
+	if len(keys) == 1 {
+		ck := shortcutCacheKey{platform: shortcutPlatform, mods: mods, key: keys[0]}
+		if cached, ok := shortcutKeysCache[ck]; ok {
+			return cached
+		}
+		res := buildShortcutKeys(mods, keys)
+		if len(shortcutKeysCache) < 256 {
+			shortcutKeysCache[ck] = res
+		}
+		return res
+	}
+	return buildShortcutKeys(mods, keys)
+}
+
+func buildShortcutKeys(mods ui.Modifiers, keys []string) []string {
 	if shortcutPlatform == "darwin" {
 		parts := make([]string, 0, len(keys)+4)
 		if mods&ui.Ctrl != 0 {
@@ -42,6 +68,23 @@ func shortcutKeys(mods ui.Modifiers, keys ...string) []string {
 }
 
 func shortcutText(mods ui.Modifiers, keys ...string) string {
+	if len(keys) == 1 {
+		ck := shortcutCacheKey{platform: shortcutPlatform, mods: mods, key: keys[0]}
+		if cached, ok := shortcutTextCache[ck]; ok {
+			return cached
+		}
+		parts := shortcutKeys(mods, keys[0])
+		var text string
+		if shortcutPlatform == "darwin" {
+			text = strings.Join(parts, "")
+		} else {
+			text = strings.Join(parts, " ")
+		}
+		if len(shortcutTextCache) < 256 {
+			shortcutTextCache[ck] = text
+		}
+		return text
+	}
 	parts := shortcutKeys(mods, keys...)
 	if shortcutPlatform == "darwin" {
 		return strings.Join(parts, "")

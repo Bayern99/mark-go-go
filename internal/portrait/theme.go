@@ -3,8 +3,20 @@ package portrait
 import "github.com/egoist/mygo/ui"
 
 func Theme() ui.Theme {
+	return active.theme
+}
+
+func ThemePtr() *ui.Theme {
+	return &active.theme
+}
+
+func QuietThemePtr() *ui.Theme {
+	return &active.quietTheme
+}
+
+func buildTheme(dark bool) ui.Theme {
 	base, selection, scrollbar := ui.LightTheme(), Colors.Accent.Alpha(0.24), black(0.32)
-	if active.dark {
+	if dark {
 		base, selection, scrollbar = ui.DarkTheme(), Colors.Accent.Alpha(0.32), white(0.30)
 	}
 	t := *base

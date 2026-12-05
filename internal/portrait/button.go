@@ -41,7 +41,7 @@ func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element 
 		spec.Leading = IconWarning
 	}
 	size, radius, padding, textStyle := buttonSize(spec.Size)
-	b := ui.ButtonBase(c.Key(label)).Label(label).Height(size).Radius(radius).Gap(6).AlignItems(ui.Center).Justify(ui.Center)
+	b := ui.ButtonBase(c.Key(BoxKey(label))).Label(label).Height(size).Radius(radius).Gap(6).AlignItems(ui.Center).Justify(ui.Center)
 	if title == "" {
 		b.Size(size, size)
 	} else {

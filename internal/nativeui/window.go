@@ -89,6 +89,10 @@ type Window struct {
 	focusReturn      ui.Handle
 	closing          map[string]bool
 	sceneFolders     []workspace.NavEntry
+	viewKeyboard     bool
+	actionsReady     bool
+	cachedActions    Actions
+	cachedDocSlot    func(*ui.Context)
 }
 
 var (
@@ -786,114 +790,13 @@ func (w *Window) View(c *ui.Context) {
 		model.DocumentOffset = head
 		model.HasDocumentOffset = true
 	}
-	noteHomeEntry := func() {
-		if w.snapshot.Page == workspace.WindowPageHome {
-			w.shell.noteHomeWorkspaceTrigger(c.KeyboardInput())
-		}
+	w.viewKeyboard = c.KeyboardInput()
+	if !w.actionsReady {
+		w.initCachedActions()
 	}
 	slots := w.slots
-	slots.Document = func(c *ui.Context) {
-		if d == nil {
-			return
-		}
-		doc := w.Active()
-		field := d.source.View(c.Key(doc.ID), doc.ReadOnly).Grow(1).MinHeight(0).FillWidth().Bind(&w.focusReturn)
-		if w.focusSource {
-			if !w.shell.focusedTab {
-				field.Focus()
-			}
-			w.shell.focusedTab = false
-			w.focusSource = false
-		}
-		if err := w.publish(doc.ID, 0); err != nil {
-			w.failure = err.Error()
-		}
-	}
-	documentCommand := func(name string) func(string) {
-		return func(id string) {
-			w.command(workspace.NativeCommand{Command: name, ID: id, Keyboard: c.KeyboardInput()})
-		}
-	}
-	actions := Actions{
-		Drop: func(paths []string) {
-			noteHomeEntry()
-			go w.action(func() error { return w.openDropped(paths) })
-		},
-		RevealPath: func(path string) {
-			if err := w.host.RevealPath(w.ctx, path); err != nil {
-				w.failure = err.Error()
-			}
-			w.shell.outline = false
-			w.shell.drillTo(w.snapshot.Root, path)
-		},
-		Activate: func(id string) {
-			noteHomeEntry()
-			go w.action(func() error { return w.host.Activate(w.ctx, id) })
-		},
-		ActivateWorkspace: func(id string) {
-			noteHomeEntry()
-			go w.action(func() error { return w.host.ActivateWorkspace(w.ctx, id) })
-		},
-		ShowHome: w.ShowHome,
-		Resume: func() {
-			noteHomeEntry()
-			w.Resume()
-		},
-		CloseDocument:  documentCommand("close"),
-		CloseWorkspace: func(id string) { w.requestClose("closeRoot", id, nil, c.KeyboardInput()) },
-		OpenPath: func(path string, offset int) {
-			noteHomeEntry()
-			w.openPath(path, offset)
-		},
-		Reveal: w.Reveal, SetMode: w.SetMode,
-		OpenFolder: func() {
-			noteHomeEntry()
-			go w.action(func() error { _, err := w.host.PickFolder(w.ctx); return err })
-		},
-		NewDocument: func() {
-			noteHomeEntry()
-			go w.action(func() error { _, err := w.host.New(w.ctx); return err })
-		},
-		OpenFiles: func() {
-			noteHomeEntry()
-			w.OpenFiles(c.KeyboardInput())
-		},
-		Find: func() {
-			if w.snapshot.Page == workspace.WindowPageWorkspace {
-				w.win.EditContent("find")
-			}
-		},
-		Undo:           func() { w.command(workspace.NativeCommand{Command: "undo", ID: w.snapshot.ActiveID}) },
-		Save:           documentCommand("save"),
-		SaveAs:         documentCommand("saveAs"),
-		Rename:         documentCommand("rename"),
-		Move:           documentCommand("moveTo"),
-		Revert:         documentCommand("revert"),
-		ExportMarkdown: func(formatID string) { w.exportMarkdown(formatID, c.KeyboardInput()) },
-		RefreshPandoc:  w.RefreshPandoc,
-		CommandFocus:   func() *ui.Handle { return &w.focusReturn },
-		OpenRecent: func(path string) {
-			noteHomeEntry()
-			go w.action(func() error { return w.host.OpenWorkspace(w.ctx, path) })
-		},
-		ToggleFolder: func(rel string) {
-			if err := w.host.ToggleFolder(w.ctx, rel); err != nil {
-				w.failure = err.Error()
-			}
-		},
-		Filter:        func(query string) { w.search, _ = w.host.SetFilter(w.ctx, query) },
-		SetSpace:      func(name string) { w.setPreference(spacePreference+w.snapshot.Root, name) },
-		SetAppearance: func(a portrait.Appearance) { w.setPreference(appearancePreference, string(a)) },
-		SetPreference: w.setPreference, ResetPreferences: w.ResetPreferences, ResetPreferencePrefixes: w.ResetPreferencePrefixes,
-		RevealPreferences: func() {
-			if err := w.host.RevealPath(w.ctx, w.store().path()); err != nil {
-				w.failure = err.Error()
-			}
-		},
-		SetFeynman: func(value bool) { w.setPlugin("feynman", value) }, SetGit: func(value bool) { w.setPlugin("git", value) }, SetGenUI: func(value bool) { w.setPlugin("genui", value) },
-		SaveConflict:   func(id string) { w.saveConflict(id, c.KeyboardInput()) },
-		RevertConflict: func(id string) { w.openRevert(id, c.KeyboardInput()) },
-	}
+	slots.Document = w.cachedDocSlot
+	actions := w.cachedActions
 	if !w.shell.ready {
 		w.shell.hideSidebar = w.Preference(sidebarHiddenPreference) == "on"
 		w.shell.hideResearch = w.Preference(researchHiddenPreference) == "on"
@@ -926,4 +829,116 @@ func (w *Window) View(c *ui.Context) {
 	if oldSplit != w.shell.docsSplit {
 		w.setPreference(sidebarSplitPreference, strconv.Itoa(int(w.shell.docsSplit)))
 	}
+}
+
+func (w *Window) initCachedActions() {
+	noteHomeEntry := func() {
+		if w.snapshot.Page == workspace.WindowPageHome {
+			w.shell.noteHomeWorkspaceTrigger(w.viewKeyboard)
+		}
+	}
+	documentCommand := func(name string) func(string) {
+		return func(id string) {
+			w.command(workspace.NativeCommand{Command: name, ID: id, Keyboard: w.viewKeyboard})
+		}
+	}
+	w.cachedDocSlot = func(c *ui.Context) {
+		d := w.documents[w.snapshot.ActiveID]
+		if d == nil {
+			return
+		}
+		doc := w.Active()
+		field := d.source.View(c.Key(portrait.BoxKey(doc.ID)), doc.ReadOnly).Grow(1).MinHeight(0).FillWidth().Bind(&w.focusReturn)
+		if w.focusSource {
+			if !w.shell.focusedTab {
+				field.Focus()
+			}
+			w.shell.focusedTab = false
+			w.focusSource = false
+		}
+		if err := w.publish(doc.ID, 0); err != nil {
+			w.failure = err.Error()
+		}
+	}
+	w.cachedActions = Actions{
+		Drop: func(paths []string) {
+			noteHomeEntry()
+			go w.action(func() error { return w.openDropped(paths) })
+		},
+		RevealPath: func(path string) {
+			if err := w.host.RevealPath(w.ctx, path); err != nil {
+				w.failure = err.Error()
+			}
+			w.shell.outline = false
+			w.shell.drillTo(w.snapshot.Root, path)
+		},
+		Activate: func(id string) {
+			noteHomeEntry()
+			go w.action(func() error { return w.host.Activate(w.ctx, id) })
+		},
+		ActivateWorkspace: func(id string) {
+			noteHomeEntry()
+			go w.action(func() error { return w.host.ActivateWorkspace(w.ctx, id) })
+		},
+		ShowHome: w.ShowHome,
+		Resume: func() {
+			noteHomeEntry()
+			w.Resume()
+		},
+		CloseDocument:  documentCommand("close"),
+		CloseWorkspace: func(id string) { w.requestClose("closeRoot", id, nil, w.viewKeyboard) },
+		OpenPath: func(path string, offset int) {
+			noteHomeEntry()
+			w.openPath(path, offset)
+		},
+		Reveal: w.Reveal, SetMode: w.SetMode,
+		OpenFolder: func() {
+			noteHomeEntry()
+			go w.action(func() error { _, err := w.host.PickFolder(w.ctx); return err })
+		},
+		NewDocument: func() {
+			noteHomeEntry()
+			go w.action(func() error { _, err := w.host.New(w.ctx); return err })
+		},
+		OpenFiles: func() {
+			noteHomeEntry()
+			w.OpenFiles(w.viewKeyboard)
+		},
+		Find: func() {
+			if w.snapshot.Page == workspace.WindowPageWorkspace {
+				w.win.EditContent("find")
+			}
+		},
+		Undo:           func() { w.command(workspace.NativeCommand{Command: "undo", ID: w.snapshot.ActiveID}) },
+		Save:           documentCommand("save"),
+		SaveAs:         documentCommand("saveAs"),
+		Rename:         documentCommand("rename"),
+		Move:           documentCommand("moveTo"),
+		Revert:         documentCommand("revert"),
+		ExportMarkdown: func(formatID string) { w.exportMarkdown(formatID, w.viewKeyboard) },
+		RefreshPandoc:  w.RefreshPandoc,
+		CommandFocus:   func() *ui.Handle { return &w.focusReturn },
+		OpenRecent: func(path string) {
+			noteHomeEntry()
+			go w.action(func() error { return w.host.OpenWorkspace(w.ctx, path) })
+		},
+		ToggleFolder: func(rel string) {
+			if err := w.host.ToggleFolder(w.ctx, rel); err != nil {
+				w.failure = err.Error()
+			}
+		},
+		Filter:        func(query string) { w.search, _ = w.host.SetFilter(w.ctx, query) },
+		SetSpace:      func(name string) { w.setPreference(spacePreference+w.snapshot.Root, name) },
+		SetAppearance: func(a portrait.Appearance) { w.setPreference(appearancePreference, string(a)) },
+		SetPreference: w.setPreference, ResetPreferences: w.ResetPreferences, ResetPreferencePrefixes: w.ResetPreferencePrefixes,
+		RevealPreferences: func() {
+			if err := w.host.RevealPath(w.ctx, w.store().path()); err != nil {
+				w.failure = err.Error()
+			}
+		},
+		SetFeynman: func(value bool) { w.setPlugin("feynman", value) }, SetGit: func(value bool) { w.setPlugin("git", value) }, SetGenUI: func(value bool) { w.setPlugin("genui", value) },
+		SaveConflict:   func(id string) { w.saveConflict(id, w.viewKeyboard) },
+		RevertConflict: func(id string) { w.openRevert(id, w.viewKeyboard) },
+	}
+	w.actionsReady = true
 }

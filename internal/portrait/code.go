@@ -5,8 +5,24 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
+type codeThemeKey struct {
+	look      lookKey
+	selection ui.Color
+}
+
+var codeThemes = map[codeThemeKey]*editor.Theme{}
+
 func CodeTheme(t *ui.Theme) *editor.Theme {
-	return codeThemeFor(Colors, IsDark(), t.Selection)
+	k := codeThemeKey{look: active.key, selection: t.Selection}
+	if cached := codeThemes[k]; cached != nil {
+		return cached
+	}
+	if len(codeThemes) >= 64 {
+		clear(codeThemes)
+	}
+	th := codeThemeFor(Colors, IsDark(), t.Selection)
+	codeThemes[k] = th
+	return th
 }
 
 func codeThemeFor(colors Palette, dark bool, selection ui.Color) *editor.Theme {

@@ -228,7 +228,7 @@ func (s *Shell) settingsTopBar(c *ui.Context, space portrait.Space, current Sett
 func (s *Shell) settingsNavItem(c *ui.Context, pages []SettingsPage, index int, page SettingsPage) ui.Element {
 	route := page.route()
 	selected := (s.settingsTab == route || page.ID == "plugins" && strings.HasPrefix(s.settingsTab, "plugins/")) && s.settingsQuery == ""
-	button := ui.ButtonBase(c.Key("settings-page-"+route)).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
+	button := ui.ButtonBase(c.Key(portrait.BoxKey(portrait.JoinKey("settings-page-", route)))).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
 		FillWidth().Height(portrait.Settings.NavRow).Padding(0, portrait.Form.PadX).Gap(portrait.Settings.NavIconGap).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Start).
 		Bind(settingsHandle(s.settingsNav, route))
 	portrait.RowHover(button, !selected && button.Hovered())
@@ -262,7 +262,7 @@ func (s *Shell) settingsNavItem(c *ui.Context, pages []SettingsPage, index int, 
 func (s *Shell) settingsSubNavItem(c *ui.Context, pages []SettingsPage, index int, page SettingsPage) {
 	route := page.route()
 	selected := s.settingsTab == route && s.settingsQuery == ""
-	button := ui.ButtonBase(c.Key("settings-page-"+route)).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
+	button := ui.ButtonBase(c.Key(portrait.BoxKey(portrait.JoinKey("settings-page-", route)))).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
 		FillWidth().Height(portrait.Settings.NavRow).Padding(0, portrait.Form.PadX).Gap(portrait.Settings.NavIconGap).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Start).
 		Bind(settingsHandle(s.settingsNav, route))
 	portrait.RowHover(button, !selected && button.Hovered())
@@ -276,7 +276,7 @@ func (s *Shell) settingsSubNavItem(c *ui.Context, pages []SettingsPage, index in
 		if selected {
 			pill := ui.Box(c.Key("sub-active-pill")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
 				Radius(portrait.Radii.M).Background(portrait.Colors.AccentSoft).AccessHidden(true).IgnoreInput(true)
-			pill.Transition(portrait.CapsuleTransition(c, "capsule:settings-sub-"+page.Plugin))
+			pill.Transition(portrait.CapsuleTransition(c, portrait.JoinKey("capsule:settings-sub-", page.Plugin)))
 			pill.Children(func() {
 				ui.Box(c.Key("sub-active-bar")).Width(portrait.Settings.SubRailBar).Height(portrait.IconSizes.M).
 					Absolute().Left(0).Top((portrait.Settings.NavRow - portrait.IconSizes.M) / 2).
@@ -334,7 +334,7 @@ func settingsHandle(handles map[string]*ui.Handle, id string) *ui.Handle {
 func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settingsCatalog, query SettingsQuery, wide, withSections bool) {
 	pane := ui.Column(c).Grow(1).MinWidth(0).MinHeight(collapsible).FillWidth()
 	pane.Children(func() {
-		scroll := s.scrollState("settings:" + current.route())
+		scroll := s.scrollState(portrait.JoinKey("settings:", current.route()))
 		detail := current.Plugin != "" && !query.Active()
 		var sections []SettingsPage
 		if detail {
@@ -380,7 +380,7 @@ func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settin
 			if len(sections) > 1 {
 				if withSections {
 					ui.Row(c).FillWidth().Grow(1).MinHeight(collapsible).AlignItems(ui.Stretch).Children(func() {
-						ui.Scroll(c.Key("settings-sections-"+current.Plugin)).Width(portrait.Settings.SubRailWidth).Shrink(0).FillHeight().
+						ui.Scroll(c.Key(portrait.BoxKey(portrait.JoinKey("settings-sections-", current.Plugin)))).Width(portrait.Settings.SubRailWidth).Shrink(0).FillHeight().
 							Background(portrait.Colors.Fill).BorderWidth(0, portrait.Editor.Hairline, 0, 0).BorderColor(portrait.Colors.Line).Children(func() {
 							ui.Column(c).FillWidth().Padding(portrait.Settings.SubRailPadY, portrait.Settings.SubRailPadX, portrait.Settings.SubRailPadY, portrait.Settings.SubRailPadX).Gap(portrait.Settings.SubRailGap).
 								Role(ui.RoleTabList).Label(catalog.plugins[current.Plugin] + " sections").Children(func() {
@@ -421,7 +421,7 @@ func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settin
 
 func (s *Shell) settingsBody(c *ui.Context, current SettingsPage, catalog settingsCatalog, query SettingsQuery, scroll *ui.ScrollState, flushLeft bool) {
 	searchState := query.state
-	ui.Scroll(c.Key("settings-body-" + current.route())).Grow(1).MinWidth(0).MinHeight(collapsible).FillWidth().TrackScroll(scroll).
+	ui.Scroll(c.Key(portrait.BoxKey(portrait.JoinKey("settings-body-", current.route())))).Grow(1).MinWidth(0).MinHeight(collapsible).FillWidth().TrackScroll(scroll).
 		Label("Settings content").Bind(&s.settingsResults).Focusable().Children(func() {
 		align := ui.Center
 		padX := portrait.Settings.ColumnPadX

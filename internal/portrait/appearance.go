@@ -1,5 +1,7 @@
 package portrait
 
+import "github.com/egoist/mygo/ui"
+
 type Appearance string
 
 const (
@@ -45,13 +47,17 @@ type tokens struct {
 	danger     [3]Surface
 	looks      [ActionSecondary + 1]feedback
 	rings      struct{ Field, Editing, Invalid Shadows }
+	theme      ui.Theme
+	quietTheme ui.Theme
 }
 
 var (
 	active struct {
-		space Space
-		dark  bool
-		key   lookKey
+		space      Space
+		dark       bool
+		key        lookKey
+		theme      ui.Theme
+		quietTheme ui.Theme
 	}
 	resolved = map[lookKey]*tokens{}
 )
@@ -76,10 +82,14 @@ func Use(space Space, dark bool) {
 	Reader = readerFor(Colors, dark)
 	dangerSurfaces()
 	controlLooks(dark)
+	th := buildTheme(dark)
+	quiet := th
+	quiet.Border = Clear
 	t := &tokens{Colors, Materials, Tones, Highlights, Diff, DefaultSkeleton, GenUI, Reader,
-		[3]Surface{dangerRest, dangerHover, dangerPress}, looks, Rings}
+		[3]Surface{dangerRest, dangerHover, dangerPress}, looks, Rings, th, quiet}
 	resolved[key] = t
 	active.space, active.dark, active.key = space, dark, key
+	active.theme, active.quietTheme = th, quiet
 }
 
 func apply(space Space, dark bool, t *tokens) {
@@ -88,6 +98,7 @@ func apply(space Space, dark bool, t *tokens) {
 	dangerRest, dangerHover, dangerPress = t.danger[0], t.danger[1], t.danger[2]
 	looks, Rings = t.looks, t.rings
 	active.space, active.dark, active.key = space, dark, lookKey{space.Name, dark}
+	active.theme, active.quietTheme = t.theme, t.quietTheme
 }
 
 func ActiveSpace() (Space, bool) { return active.space, active.dark }

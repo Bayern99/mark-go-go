@@ -9,6 +9,32 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type tabDocKey struct {
+	id, name, path string
+}
+
+func (s *Shell) cachedTabLabels(docs []workspace.DocumentInfo) map[string]string {
+	if len(s.tabCacheDocs) == len(docs) && s.tabCacheLabels != nil {
+		match := true
+		for i, d := range docs {
+			k := s.tabCacheDocs[i]
+			if k.id != d.ID || k.name != d.Name || k.path != d.Path {
+				match = false
+				break
+			}
+		}
+		if match {
+			return s.tabCacheLabels
+		}
+	}
+	s.tabCacheDocs = s.tabCacheDocs[:0]
+	for _, d := range docs {
+		s.tabCacheDocs = append(s.tabCacheDocs, tabDocKey{id: d.ID, name: d.Name, path: d.Path})
+	}
+	s.tabCacheLabels = tabLabels(docs)
+	return s.tabCacheLabels
+}
+
 func tabLabels(docs []workspace.DocumentInfo) map[string]string {
 	groups := make(map[string][]workspace.DocumentInfo)
 	for _, d := range docs {
@@ -59,6 +85,9 @@ type documentState struct {
 }
 
 func documentStates(edited, conflict, deleted, readOnly, generating bool) []documentState {
+	if !edited && !conflict && !deleted && !readOnly && !generating {
+		return nil
+	}
 	var states []documentState
 	if edited {
 		states = append(states, documentState{"Unsaved", portrait.Tones.Warning})
@@ -79,6 +108,9 @@ func documentStates(edited, conflict, deleted, readOnly, generating bool) []docu
 }
 
 func stateLabel(edited, conflict, deleted, readOnly, generating bool) string {
+	if !edited && !conflict && !deleted && !readOnly && !generating {
+		return ""
+	}
 	states := documentStates(edited, conflict, deleted, readOnly, generating)
 	tags := make([]string, len(states))
 	for i, state := range states {
@@ -92,14 +124,14 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions, viewport float32) {
 	if len(docs) == 0 {
 		return
 	}
-	labels := tabLabels(docs)
+	labels := s.cachedTabLabels(docs)
 	scroll := s.scrollState("documents")
 	applyScrollEdgeMask(ui.Scroll(c.Key("documents")).FillWidth().Height(viewport).Shrink(0).Role(ui.RoleTabList).Label("Documents").TrackScroll(scroll), 180, scroll).Children(func() {
 		for i, d := range docs {
 			selected := d.ID == s.activeID
 			states := documentStates(d.Edited, d.Conflict, d.Deleted, d.ReadOnly, d.Generating)
 			status := stateLabel(d.Edited, d.Conflict, d.Deleted, d.ReadOnly, d.Generating)
-			row := ui.Row(c.Key(d.ID)).FillWidth().Height(portrait.Shell.Row).Radius(portrait.Radii.M).AlignItems(ui.Center).Padding(0, 5, 0, 0).Gap(4)
+			row := ui.Row(c.Key(portrait.BoxKey(d.ID))).FillWidth().Height(portrait.Shell.Row).Radius(portrait.Radii.M).AlignItems(ui.Center).Padding(0, 5, 0, 0).Gap(4)
 			hovered := row.Hovered()
 			portrait.RowHover(row, hovered && !selected)
 			if selected && s.tabScroll == d.ID {
@@ -175,7 +207,7 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions, viewport float32) {
 					}
 					portrait.Tooltip(c, dot, state.label)
 				}
-				closeTab := portrait.QuietIconButton(c, portrait.IconX, "Close "+labels[d.ID]).Size(portrait.Sizes.Compact, portrait.Sizes.Compact).Radius(portrait.Radii.S).ZIndex(1)
+				closeTab := portrait.QuietIconButton(c, portrait.IconX, portrait.JoinKey("Close ", labels[d.ID])).Size(portrait.Sizes.Compact, portrait.Sizes.Compact).Radius(portrait.Radii.S).ZIndex(1)
 				portrait.RevealFor(c, closeTab, hovered || selected || closeTab.Hovered() || closeTab.Focused())
 				if closeTab.Clicked() && a.CloseDocument != nil {
 					s.pendingActivation = activationIntent{}
@@ -184,17 +216,19 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions, viewport float32) {
 				}
 			})
 			contextOpen := ui.Local(row, "Portrait tab menu", func() bool { return false })
-			portrait.ContextMenu(c, row, contextOpen, func(menu *portrait.MenuBuilder) {
-				if menu.Item(portrait.MenuItemSpec{Label: "Activate", Icon: portrait.IconFileText}).Clicked() && a.Activate != nil {
-					s.recordActivation("documents", d.ID, d.Path)
-					a.Activate(d.ID)
-				}
-				if menu.Item(portrait.MenuItemSpec{Label: "Close Document", Icon: portrait.IconX}).Clicked() && a.CloseDocument != nil {
-					s.pendingActivation = activationIntent{}
-					s.documentCapsuleGroup = ""
-					a.CloseDocument(d.ID)
-				}
-			})
+			if menu, ok := portrait.OpenContextMenu(c, row, contextOpen); ok {
+				menu.Popup(func(menu *portrait.MenuBuilder) {
+					if menu.Item(portrait.MenuItemSpec{Label: "Activate", Icon: portrait.IconFileText}).Clicked() && a.Activate != nil {
+						s.recordActivation("documents", d.ID, d.Path)
+						a.Activate(d.ID)
+					}
+					if menu.Item(portrait.MenuItemSpec{Label: "Close Document", Icon: portrait.IconX}).Clicked() && a.CloseDocument != nil {
+						s.pendingActivation = activationIntent{}
+						s.documentCapsuleGroup = ""
+						a.CloseDocument(d.ID)
+					}
+				})
+			}
 		}
 	})
 }

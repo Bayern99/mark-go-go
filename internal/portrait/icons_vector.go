@@ -156,24 +156,52 @@ func drawVectorIcon(p *ui.Painter, v *vectorIcon, dark bool, size float32, spec 
 	}
 }
 
-func vectorGlyph(c *ui.Context, icon Icon, size float32, spec GlyphSpec) ui.Element {
-	v := icon.Vector
-	box := ui.Box(c).Size(size, size).Shrink(0).AccessHidden(true)
-	box.Draw(func(p *ui.Painter, r ui.Rect) {
+type vectorDrawKey struct {
+	v        *vectorIcon
+	mirror   bool
+	size     float32
+	color    ui.Color
+	disabled bool
+}
+
+var vectorDrawCache = map[vectorDrawKey]func(*ui.Painter, ui.Rect){}
+
+func vectorDrawFn(k vectorDrawKey) func(*ui.Painter, ui.Rect) {
+	if fn, ok := vectorDrawCache[k]; ok {
+		return fn
+	}
+	if len(vectorDrawCache) >= 1024 {
+		clear(vectorDrawCache)
+	}
+	spec := GlyphSpec{Color: k.color, Disabled: k.disabled}
+	fn := func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 {
 			return
 		}
 		_, dark := ActiveSpace()
 		scale := r.W / vectorViewBox
 		transform := ui.Scaling(scale, scale).Then(ui.Translation(r.X, r.Y))
-		if icon.Mirror {
+		if k.mirror {
 			transform = ui.Translation(vectorViewBox, 0).Then(ui.Scaling(-1, 1)).
 				Then(ui.Scaling(scale, scale)).Then(ui.Translation(r.X, r.Y))
 		}
 		p.Transform(transform, 0, 0, func() {
-			drawVectorIcon(p, v, dark, size, spec)
+			drawVectorIcon(p, k.v, dark, k.size, spec)
 		})
-	})
+	}
+	vectorDrawCache[k] = fn
+	return fn
+}
+
+func vectorGlyph(c *ui.Context, icon Icon, size float32, spec GlyphSpec) ui.Element {
+	box := ui.Box(c).Size(size, size).Shrink(0).AccessHidden(true)
+	box.Draw(vectorDrawFn(vectorDrawKey{
+		v:        icon.Vector,
+		mirror:   icon.Mirror,
+		size:     size,
+		color:    spec.Color,
+		disabled: spec.Disabled,
+	}))
 	return box
 }
 

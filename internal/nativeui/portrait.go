@@ -32,20 +32,38 @@ func applyScrollEdgeMask(el ui.Element, angle float32, scroll *ui.ScrollState) u
 	return el
 }
 
+type scrollMaskKey struct {
+	angle      float32
+	paper      ui.Color
+	topFade    bool
+	bottomFade bool
+}
+
+var scrollMaskCache = map[scrollMaskKey]ui.LinearGradient{}
+
 func scrollEdgeMask(angle float32, scroll *ui.ScrollState) ui.LinearGradient {
-	top, bottom := float32(0), float32(1)
-	if scroll != nil {
-		if scroll.Y > 1 {
-			top = scrollEdgeFade
-		}
-		if scroll.MaxY-scroll.Y > 1 {
-			bottom = 1 - scrollEdgeFade
-		}
+	topFade := scroll != nil && scroll.Y > 1
+	bottomFade := scroll != nil && scroll.MaxY-scroll.Y > 1
+	k := scrollMaskKey{angle: angle, paper: portrait.Colors.Paper, topFade: topFade, bottomFade: bottomFade}
+	if cached, ok := scrollMaskCache[k]; ok {
+		return cached
 	}
-	return ui.LinearGradient{Angle: angle, Stops: []ui.GradientStop{
+	if len(scrollMaskCache) >= 64 {
+		clear(scrollMaskCache)
+	}
+	top, bottom := float32(0), float32(1)
+	if topFade {
+		top = scrollEdgeFade
+	}
+	if bottomFade {
+		bottom = 1 - scrollEdgeFade
+	}
+	grad := ui.LinearGradient{Angle: angle, Stops: []ui.GradientStop{
 		{Color: ui.Transparent, At: 0},
 		{Color: portrait.Colors.Paper, At: top},
 		{Color: portrait.Colors.Paper, At: bottom},
 		{Color: ui.Transparent, At: 1},
 	}}
+	scrollMaskCache[k] = grad
+	return grad
 }

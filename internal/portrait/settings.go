@@ -67,7 +67,12 @@ func SpaceGalleryNet() float32 {
 	return Settings.Column - 2*Settings.ColumnPadX - 2*Editor.Hairline - 2*Settings.RowPadX
 }
 
+var cachedSpaceGalleryGroups [][]Space
+
 func SpaceGalleryGroups() [][]Space {
+	if cachedSpaceGalleryGroups != nil {
+		return cachedSpaceGalleryGroups
+	}
 	groups := [][]Space{{}, {}, {}, {}}
 	for _, space := range Spaces {
 		switch space.Polarity {
@@ -81,6 +86,7 @@ func SpaceGalleryGroups() [][]Space {
 			groups[3] = append(groups[3], space)
 		}
 	}
+	cachedSpaceGalleryGroups = groups
 	return groups
 }
 

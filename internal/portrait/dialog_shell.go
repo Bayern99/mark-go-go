@@ -23,6 +23,9 @@ type DialogSpec struct {
 }
 
 func DialogShell(c *ui.Context, key string, open *bool, spec DialogSpec, build func()) ui.Element {
+	if !*open {
+		return ui.Element{}
+	}
 	windowWidth, windowHeight := c.Size()
 	if spec.Width == 0 {
 		spec.Width = Form.DialogWidth

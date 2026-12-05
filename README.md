@@ -95,7 +95,7 @@ Feynman 对正文的修改都以提案出现，你逐条比较、接受或拒绝
 - **AI**：应用不提供模型、账户或订阅。AI 功能调用你自己安装和登录的 CLI，用量与数据处理遵循各提供商的条款。
 - **你的文档去哪里**：应用不会自行把文档发给任何服务。只有在你启用 GenUI、Feynman 或外部通道并主动使用时，文档内容才交给你配置的本机 Agent。Markdown 里引用的远程图片会通过 HTTPS 下载显示。
 - **没有的东西**：云同步、多人协作、账户系统。
-- **验证**：每次提交在 CI 上运行格式检查、`mygo vet` 和全部包的 `-race` 测试。macOS 真机上的验收记录见 [docs/acceptance.md](docs/acceptance.md)。
+- **验证**：每次提交在 CI 上运行格式检查、`mygo vet` 和全部包的 `-race` 测试。macOS 真机上的历史验收记录见 [docs/acceptance.md](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/acceptance.md)。
 
 ## 从源码运行
 

@@ -76,7 +76,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **侧栏点击、大纲定位与收放动效实机精修**：修复 Files 文件树鼠标按下即居中滚走导致首次点击失效的问题（仅键盘可见焦点自动滚入）；Outline 标题跳转改为顶部留白定位并等待冷开 Preview 文末表格测量收敛（残余位移 0 pt），同时提供持久化高亮、共享胶囊滑动与原生 macOS `AXSelected` / `AXSelectedRows` 语义；停靠侧栏指针收放加入 160 ms 平滑防挤压滑动并全程避让标题栏窗口控件，`⌘0` 保持单帧瞬切。 Fixed Files first-click scroll jump, added top-aligned Outline jumps with lazy EOF table convergence and native macOS `AXSelected`/`AXSelectedRows`, and animated docked sidebar pointer collapse/expand with titlebar clearance while keeping `⌘0` instant.
 - 修复 Preview 标题折叠时被折叠段的残影叠在后文上、展开时后文先跳位再被遮罩盖住的问题：折叠与展开改为直接到位（#96）。 Heading folds and expansions in Preview now land at once (#96).
 - **Preview 标题折叠标记（#202）**：折叠标记改为随标题字号缩放的圆角实心三角，展开朝下、收起朝右，点击行为与可访问名称不变。 The heading fold marker is now a rounded solid triangle that scales with the heading size.
-- **命令栏与 Feynman Actions 的键盘行为（#175）**：`⌘K` 命令栏与 Feynman `/` Actions 共用选择移动、越界与提交逻辑；Actions 按钮打开后可直接用方向键与 Enter 选择，补全后光标停在命令末尾；Esc 按打开入口归还焦点，点击外部时焦点留在被点控件；无匹配时保持空态，Esc 后 Enter 发送原文。差异表见 [docs/command-keyboard-contract.md](docs/command-keyboard-contract.md)。 The Command Bar and Feynman Actions share keyboard selection, return focus to where they were opened on Escape, and keep focus where the reader clicked.
+- **命令栏与 Feynman Actions 的键盘行为（#175）**：`⌘K` 命令栏与 Feynman `/` Actions 共用选择移动、越界与提交逻辑；Actions 按钮打开后可直接用方向键与 Enter 选择，补全后光标停在命令末尾；Esc 按打开入口归还焦点，点击外部时焦点留在被点控件；无匹配时保持空态，Esc 后 Enter 发送原文。差异表见 [docs/command-keyboard-contract.md](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/command-keyboard-contract.md)。 The Command Bar and Feynman Actions share keyboard selection, return focus to where they were opened on Escape, and keep focus where the reader clicked.
 - **GenUI 来源摘录预览（#177）**：悬停或键盘聚焦来源按钮时显示原文摘录（最多 600 字符），来源已改或缺失时显示状态而不显示旧内容；缺失来源可用 Tab 聚焦，窄窗内摘录可滚动；没有章节哈希的旧视图注明无法核验生成时的版本。 Hovering or focusing a GenUI source shows its excerpt, or its changed or missing state instead of stale text.
 
 ### GenUI 与 AI 集成 · GenUI and AI integration
@@ -91,7 +91,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### 测试与文档 · Tests and documentation
 
 - **测试与 CI（#205、#206）**：CI 把原生界面测试拆成四个分片并单独调度耗时最长的包，单次运行中位耗时从约 257 秒降到约 115 秒；Feynman 测试改为等待事件而不依赖墙钟期限，修复 CI 上偶发的失败。 CI wall time drops from about 257 s to about 115 s, and flaky Feynman tests now wait for events.
-- **文档（#209）**：README 改为先说明产品是什么、做什么、不做什么，致谢补充所用协议与外部工具，[docs/acceptance.md](docs/acceptance.md) 记录 0.6.0 的真机验收。 The READMEs describe the product plainly, and 0.6.0 machine acceptance is recorded.
+- **文档（#209）**：README 改为先说明产品是什么、做什么、不做什么，致谢补充所用协议与外部工具，[docs/acceptance.md](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/acceptance.md) 记录 0.6.0 的真机验收。 The READMEs describe the product plainly, and 0.6.0 machine acceptance is recorded.
 
 ## [0.5.0] - 2026-11-21
 

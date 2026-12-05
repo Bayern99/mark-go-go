@@ -95,7 +95,7 @@ Open a folder of Markdown files to begin. GenUI is on by default, but it needs a
 - **AI**: the app provides no model, account, or subscription. AI features call CLIs you install and sign in to yourself, and each provider's terms govern usage and data handling.
 - **Where your documents go**: the app does not send documents to any service on its own. Document content goes to the local agent you configured only when you turn on GenUI, Feynman, or the external channel and actually use them. Remote images referenced in Markdown are downloaded over HTTPS for display.
 - **What is not here**: cloud sync, collaboration, an account system.
-- **Verification**: every commit runs formatting checks, `mygo vet`, and `-race` tests for every package in CI. Acceptance records from a real Mac are in [docs/acceptance.md](docs/acceptance.md).
+- **Verification**: every commit runs formatting checks, `mygo vet`, and `-race` tests for every package in CI. Historical acceptance records from a real Mac are in [docs/acceptance.md](https://github.com/Bayern99/mark-go-go/blob/4a31cd76ab0947a700ef23084969350a6d0d6a25/docs/acceptance.md).
 
 ## Run from source
 

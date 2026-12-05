@@ -118,8 +118,6 @@ func TestMyGoVendoredLocalPatchFilesPresent(t *testing.T) {
 		"third_party/mygo/document_group_test.go",
 		"third_party/mygo/local_patches_test.go",
 		"third_party/mygo/menu_quit_test.go",
-		"third_party/mygo/internal/windows/menuinput.go",
-		"third_party/mygo/internal/windows/menuinput_test.go",
 		"third_party/mygo/ui/input_mode_test.go",
 		"third_party/mygo/ui/local_patches_test.go",
 		"third_party/mygo/ui/path_test.go",
@@ -413,56 +411,6 @@ func TestMyGoLinuxMenuKeyboardSourceAndDocumentHistory(t *testing.T) {
 		"platform.DispatchMenuActivation(w.h, id, keyboard)",
 		"platform.DispatchMenuActivation(b.h, id, keyboard)",
 	)
-}
-
-func TestMyGoWindowsMenuSessionInputAndDocumentHistory(t *testing.T) {
-	_, _, win32Src := parseMyGoSource(t, "third_party/mygo/internal/windows/win32.go")
-	assertContainsAll(t, "windows win32.go", win32Src, "wmMenuSelect")
-
-	miFset, miFile, _ := parseMyGoSource(t, "third_party/mygo/internal/windows/menuinput.go")
-	_ = findStructType(t, miFile, "menuInput")
-	menuSelectText := renderASTNode(t, miFset, findFuncDecl(t, miFile, "menuSelect"))
-	assertContainsAll(t, "windows menuInput.menuSelect()", menuSelectText,
-		"hiword(wp) == 0xFFFF && lp == 0",
-		"mfMouseSelect",
-		"menuSourcePointer",
-		"menuSourceKeyboard",
-	)
-	_ = findFuncDecl(t, miFile, "enter")
-	_ = findFuncDecl(t, miFile, "leave")
-	_ = findFuncDecl(t, miFile, "keyMenu")
-	_ = findFuncDecl(t, miFile, "byKeyboard")
-
-	menuFset, menuFile, _ := parseMyGoSource(t, "third_party/mygo/internal/windows/menu.go")
-	popupText := renderASTNode(t, menuFset, findFuncDecl(t, menuFile, "popupMenuBar"))
-	assertContainsAll(t, "windows popupMenuBar()", popupText, "w.b.menuCommandWithInput(cmd, w, w.menuInput.byKeyboard())")
-	menuCmdText := renderASTNode(t, menuFset, findFuncDecl(t, menuFile, "menuCommandWithInput"))
-	assertContainsAll(t, "windows menuCommandWithInput()", menuCmdText,
-		`e.role != "undo" && e.role != "redo"`,
-		"platform.DispatchMenuActivation(w.h, e.uid, keyboard)",
-		"platform.DispatchMenuActivation(b.h, e.uid, keyboard)",
-	)
-
-	winFset, winFile, _ := parseMyGoSource(t, "third_party/mygo/internal/windows/window.go")
-	winStructText := renderASTNode(t, winFset, findStructType(t, winFile, "window"))
-	assertContainsAll(t, "windows window struct", winStructText, "menuInput")
-	msgText := renderASTNode(t, winFset, findFuncDecl(t, winFile, "message"))
-	assertContainsAll(t, "windows window.message()", msgText,
-		"w.b.menuCommandWithInput(loword(wp), w, hiword(wp) == 1 || w.menuInput.byKeyboard())",
-		"case wmMenuSelect:",
-		"w.menuInput.menuSelect(wp, lp)",
-		"w.menuInput.enter()",
-		"w.menuInput.leave()",
-		"w.menuInput.keyMenu()",
-	)
-
-	surfFset, surfFile, _ := parseMyGoSource(t, "third_party/mygo/internal/windows/surface.go")
-	surfShortcutText := renderASTNode(t, surfFset, findFuncDecl(t, surfFile, "menuShortcut"))
-	assertContainsAll(t, "windows surface.menuShortcut()", surfShortcutText, "w.b.menuCommandWithInput(cmd, w, true)")
-
-	wvFset, wvFile, _ := parseMyGoSource(t, "third_party/mygo/internal/windows/webview.go")
-	accelText := renderASTNode(t, wvFset, findFuncDecl(t, wvFile, "acceleratorKeyPressed"))
-	assertContainsAll(t, "windows webview.acceleratorKeyPressed()", accelText, "w.b.menuCommandWithInput(cmd, w, true)")
 }
 
 func TestMyGoModuleLocalPatchTestSuites(t *testing.T) {

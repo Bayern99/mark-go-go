@@ -90,9 +90,11 @@ func TestSettingsRailVerticalRhythmAndInset(t *testing.T) {
 }
 
 func TestPluginDetailThreeTierHierarchy(t *testing.T) {
+	var modelsLabelWidth float32
 	page := nativeui.SettingsPage{
 		ID: "models", Plugin: "feynman", Label: "Models & Providers", Icon: portrait.IconSparkle, Order: 100,
 		Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
+			modelsLabelWidth, _ = c.MeasureText(0, ui.Span{Text: "Models & Providers", Font: portrait.FontSans, Size: portrait.Type.UI.Size, Weight: 600})
 			portrait.SettingsCardGroup(c, "Models", func(rows *portrait.Rows) {
 				rows.Row(portrait.RowSpec{Title: "Default model"}, func() {})
 			})
@@ -111,6 +113,10 @@ func TestPluginDetailThreeTierHierarchy(t *testing.T) {
 	}
 	if rightInset := (list.X + list.W) - (modelsTab.X + modelsTab.W); abs32(rightInset-portrait.Settings.SubRailPadX) > 2 {
 		t.Fatalf("sub-rail right inset = %.1f, want %.1f", rightInset, portrait.Settings.SubRailPadX)
+	}
+	textAvail := modelsTab.W - 2*portrait.Form.PadX - portrait.IconSizes.M - portrait.Settings.NavIconGap
+	if textAvail < modelsLabelWidth {
+		t.Fatalf("sub-rail text width = %.1f < measured %q width %.1f", textAvail, "Models & Providers", modelsLabelWidth)
 	}
 	img := wide.Image()
 	headerLineY := int(paper.Y + portrait.Shell.PageBar - 1)

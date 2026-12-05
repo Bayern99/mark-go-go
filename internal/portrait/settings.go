@@ -20,7 +20,7 @@ var Settings = SettingsTokens{
 	TopBar: 64, Column: 720, FormColumn: 880, FormMin: 560,
 	ColumnPadX: 32, ColumnPadTop: 34, ColumnPadBottom: 40,
 	RailPadX: 16, RailSearchPad: 14, RailNavGap: 6, RailGroupGap: 14,
-	SubRailWidth: 204, SubRailPadX: 20, SubRailPadY: 20, SubRailGap: 6, SubRailBar: 2.5,
+	SubRailWidth: 216, SubRailPadX: 20, SubRailPadY: 20, SubRailGap: 6, SubRailBar: 2.5,
 	GroupGap: 34, HeadingGap: 10,
 	NavRow: Sizes.Large, NavIconGap: 8, Collapse: 720,
 	Row: 56, RowCompact: 44, RowPadX: 16, RowPadY: 12, RowGap: 16,

@@ -81,8 +81,8 @@ func TestPopupMenuTokensStayOnTheClosedLadder(t *testing.T) {
 	if portrait.Settings.ColumnPadTop != 34 || portrait.Settings.RailPadX != 16 || portrait.Settings.RailSearchPad != 14 || portrait.Settings.RailNavGap != 6 || portrait.Settings.RailGroupGap != 14 {
 		t.Fatalf("Settings rail tokens = %+v, want ColumnPadTop 34 RailPadX 16 RailSearchPad 14 RailNavGap 6 RailGroupGap 14", portrait.Settings)
 	}
-	if portrait.Settings.SubRailWidth != 204 || portrait.Settings.SubRailPadX != 20 || portrait.Settings.SubRailPadY != 20 || portrait.Settings.SubRailGap != 6 || portrait.Settings.SubRailBar != 2.5 {
-		t.Fatalf("Settings sub-rail tokens = %+v, want SubRailWidth 204 SubRailPadX 20 SubRailPadY 20 SubRailGap 6 SubRailBar 2.5", portrait.Settings)
+	if portrait.Settings.SubRailWidth != 216 || portrait.Settings.SubRailPadX != 20 || portrait.Settings.SubRailPadY != 20 || portrait.Settings.SubRailGap != 6 || portrait.Settings.SubRailBar != 2.5 {
+		t.Fatalf("Settings sub-rail tokens = %+v, want SubRailWidth 216 SubRailPadX 20 SubRailPadY 20 SubRailGap 6 SubRailBar 2.5", portrait.Settings)
 	}
 	if portrait.Settings.FormColumn != 880 || portrait.Settings.FormMin != 560 || portrait.Settings.Column != 720 {
 		t.Fatalf("FormColumn %v FormMin %v Column %v, want 880, 560 and 720", portrait.Settings.FormColumn, portrait.Settings.FormMin, portrait.Settings.Column)

@@ -245,7 +245,7 @@ func copyButton(c *ui.Context, body string, owners ...ui.Element) {
 			portrait.Glyph(c, icon, portrait.IconSizes.S, ink)
 			return
 		}
-		from := ui.Motion{Opacity: 0.25, Scale: 0.76, Blur: 1.5}
+		from := ui.Motion{Opacity: 0.25, Scale: 0.76}
 		ui.Box(c.Key("check")).Transition(portrait.Transition(c, false, ui.ElementTransition{Duration: portrait.Motion.Morph, Ease: portrait.Motion.EaseOut.Easing(), Enter: &from})).Children(func() {
 			portrait.Glyph(c, icon, portrait.IconSizes.S, ink)
 		})
@@ -470,7 +470,7 @@ func preserveLines(raw, next string) string {
 }
 
 func (d *Document) drawDraft(c *ui.Context, draft *blockDraft) {
-	in := ui.Motion{Y: -3, Scale: 0.99, Blur: 1.5}
+	in := ui.Motion{Y: -3, Scale: 0.99}
 	ui.Column(c.Key("composer")).FillWidth().TransformOrigin(0.5, 0).Transition(portrait.Transition(c, draft.keyboard, ui.ElementTransition{Duration: portrait.Motion.Expand, Ease: portrait.Motion.EaseOut.Easing(), Enter: &in})).Children(func() {
 		d.composer(c, draft)
 	})

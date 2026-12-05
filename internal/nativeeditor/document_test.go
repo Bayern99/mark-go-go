@@ -124,3 +124,40 @@ func TestRawEditsSpliceBytesAcrossLineEndings(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectionUTF16CacheInvalidatesOnEditSelectionAndReload(t *testing.T) {
+	d := nativeeditor.New("abcd tail")
+	if err := d.SelectUTF16(5, 5); err != nil {
+		t.Fatal(err)
+	}
+	a1, z1 := d.SelectionUTF16()
+	a2, z2 := d.SelectionUTF16()
+	if a1 != 5 || z1 != 5 || a2 != 5 || z2 != 5 {
+		t.Fatalf("initial selection = (%d,%d), cached = (%d,%d); want (5,5)", a1, z1, a2, z2)
+	}
+	if err := d.SelectUTF16(2, 7); err != nil {
+		t.Fatal(err)
+	}
+	if a, z := d.SelectionUTF16(); a != 2 || z != 7 {
+		t.Fatalf("updated selection = (%d,%d); want (2,7)", a, z)
+	}
+	if err := d.SelectUTF16(5, 5); err != nil {
+		t.Fatal(err)
+	}
+	if a, z := d.SelectionUTF16(); a != 5 || z != 5 {
+		t.Fatalf("pre-edit selection = (%d,%d); want (5,5)", a, z)
+	}
+	if err := d.Apply(d.Version(), 0, 4, "abcd", "😀"); err != nil {
+		t.Fatal(err)
+	}
+	if a, z := d.SelectionUTF16(); a != 3 || z != 3 {
+		t.Fatalf("post-surrogate-edit selection = (%d,%d); want (3,3)", a, z)
+	}
+	d.Reload("😀xy")
+	if err := d.SelectUTF16(3, 4); err != nil {
+		t.Fatal(err)
+	}
+	if a, z := d.SelectionUTF16(); a != 3 || z != 4 {
+		t.Fatalf("post-reload selection = (%d,%d); want (3,4)", a, z)
+	}
+}

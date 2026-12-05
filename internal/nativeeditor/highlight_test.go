@@ -150,3 +150,156 @@ func TestBlockquoteProseTakesInk2RatherThanTheWarningTone(t *testing.T) {
 		t.Fatal("blockquote prose still takes the warning tone")
 	}
 }
+
+func TestMarkdownHighlighterIncrementalEditsMatchFullRebuild(t *testing.T) {
+	initial := strings.Join([]string{
+		"# Heading `alpha`",
+		"",
+		"Paragraph with `one` and ``two ` inner`` end.",
+		"Next line with escaped \\`tick` here.",
+		"",
+		"> Quoted prose line",
+		"> - [x] Checked inside quote",
+		"",
+		"- [x] Completed task with `code`",
+		"- [ ] Unchecked task with `code`",
+		"",
+		"```go",
+		"// > not quote, - [x] not task, `not inline`",
+		"x := 1",
+		"```",
+		"",
+		"Code `multi",
+		"line` span",
+		"",
+		"~~~txt",
+		"`inside tilde`",
+		"~~~",
+	}, "\n")
+
+	assertMatchesFresh := func(t *testing.T, label string, snap editor.Snapshot, inc editor.Highlighter) {
+		t.Helper()
+		inc.Highlight(snap.LineCount()-1, time.Second)
+		fresh := newMarkdownHighlighter(snap, nil)
+		fresh.Highlight(snap.LineCount()-1, time.Second)
+		var incDst, freshDst []editor.Token
+		for line := 0; line < snap.LineCount(); line++ {
+			text := snap.Line(line)
+			incDst, _ = inc.Tokens(line, text, incDst[:0])
+			freshDst, _ = fresh.Tokens(line, text, freshDst[:0])
+			if len(incDst) != len(freshDst) {
+				t.Fatalf("%s line %d (%q): incremental tokens %+v != fresh %+v", label, line, text, incDst, freshDst)
+			}
+			for i := range incDst {
+				if incDst[i] != freshDst[i] {
+					t.Fatalf("%s line %d (%q) token %d: incremental %+v != fresh %+v", label, line, text, i, incDst[i], freshDst[i])
+				}
+			}
+		}
+	}
+
+	buffer := editor.NewBuffer(initial)
+	h := newMarkdownHighlighter(buffer.Snapshot(), nil)
+	assertMatchesFresh(t, "initial", buffer.Snapshot(), h)
+
+	apply := func(label string, start, end int, text string) {
+		t.Helper()
+		old := buffer.Snapshot()
+		buffer.Edit(editor.Edit{Start: start, End: end, Text: text})
+		next := buffer.Snapshot()
+		h.Edit(old, next, []editor.Change{{
+			OldStart: start,
+			OldEnd:   end,
+			NewStart: start,
+			NewEnd:   start + len(text),
+		}})
+		assertMatchesFresh(t, label, next, h)
+	}
+
+	findOffset := func(sub string) int {
+		idx := strings.Index(buffer.String(), sub)
+		if idx < 0 {
+			t.Fatalf("substring %q not found", sub)
+		}
+		return idx
+	}
+
+	pos := findOffset("alpha")
+	apply("single-char-in-heading-code", pos, pos+1, "A")
+
+	pos = findOffset("Paragraph")
+	apply("open-fence-above-quotes-and-tasks", pos, pos, "```\n")
+
+	pos = findOffset("```\nParagraph")
+	apply("close-removed-fence", pos, pos+4, "")
+
+	pos = findOffset("- [ ] Unchecked")
+	apply("check-task", pos+3, pos+4, "x")
+
+	pos = findOffset("- [x] Unchecked")
+	apply("uncheck-task", pos+3, pos+4, " ")
+
+	pos = findOffset("> Quoted")
+	apply("remove-quote-prefix", pos, pos+2, "")
+
+	pos = findOffset("Quoted prose")
+	apply("restore-quote-prefix", pos, pos, "> ")
+
+	pos = findOffset("line` span")
+	apply("break-multiline-code-with-blank", pos, pos, "\n")
+
+	pos = findOffset("\nline` span")
+	apply("merge-multiline-code-back", pos, pos+1, "")
+
+	pos = findOffset("line` span")
+	apply("delete-closing-multiline-tick", pos+4, pos+5, "")
+
+	pos = findOffset("line span")
+	apply("restore-closing-multiline-tick", pos+4, pos+4, "`")
+
+	pos = findOffset("~~~txt")
+	apply("delete-tilde-fence-open", pos, pos+7, "")
+
+	pos = findOffset("# Heading")
+	apply("break-atx-heading", pos+1, pos+2, "")
+	apply("restore-atx-heading", pos+1, pos+1, " ")
+
+	pos = findOffset("Next line")
+	apply("multiline-paste", pos, pos, "Inserted `code`\n> New quote\n- [x] Done\n")
+
+	pos = findOffset("Inserted `code`")
+	apply("multiline-delete", pos, pos+len("Inserted `code`\n> New quote\n- [x] Done\n"), "")
+
+	pos = findOffset("Next line")
+	apply("open-html-comment", pos, pos, "<!-- ")
+
+	pos = findOffset("<!-- Next line")
+	apply("close-html-comment", pos, pos+5, "")
+
+	pos = findOffset("x := 1")
+	apply("open-go-block-comment-in-fence", pos, pos, "/* ")
+
+	pos = findOffset("/* x := 1")
+	apply("close-go-block-comment-in-fence", pos, pos+3, "")
+}
+
+func TestMarkdownHighlighterTokensZeroAllocsOnReusedDst(t *testing.T) {
+	src := "# Heading `code`\nParagraph with `one` and ``two ` three``.\n> Quoted line\n- [x] Done task\n"
+	buffer := editor.NewBuffer(src)
+	h := newMarkdownHighlighter(buffer.Snapshot(), nil)
+	h.Highlight(buffer.LineCount()-1, time.Second)
+	snap := buffer.Snapshot()
+	lines := make([]string, snap.LineCount())
+	for i := range lines {
+		lines[i] = snap.Line(i)
+	}
+	dst := make([]editor.Token, 0, 32)
+	allocs := testing.AllocsPerRun(50, func() {
+		for i, line := range lines {
+			dst, _ = h.Tokens(i, line, dst[:0])
+		}
+	})
+	if allocs > 2 {
+		t.Fatalf("unexpected allocations in Tokens with reused dst: got %.1f", allocs)
+	}
+}

@@ -43,6 +43,11 @@ type Document struct {
 	revealScroll     revealScroll
 	lineNumbers      bool
 	inlineOnly       bool
+	selectionValid   bool
+	selectionVer     uint64
+	selectionRaw     editor.Selection
+	selectionAnchor  int
+	selectionHead    int
 }
 
 func New(source string) *Document {
@@ -134,9 +139,19 @@ func (d *Document) SelectUTF16(anchor, head int) error {
 }
 
 func (d *Document) SelectionUTF16() (anchor, head int) {
+	ver := d.state.Buffer.Version()
 	s := d.state.Selection()
+	if d.selectionValid && d.selectionVer == ver && d.selectionRaw == s {
+		return d.selectionAnchor, d.selectionHead
+	}
 	idx := d.sourceIndex()
-	return idx.utf16AtEditor(s.Anchor), idx.utf16AtEditor(s.Head)
+	anchor, head = idx.utf16AtEditor(s.Anchor), idx.utf16AtEditor(s.Head)
+	d.selectionValid = true
+	d.selectionVer = idx.version
+	d.selectionRaw = s
+	d.selectionAnchor = anchor
+	d.selectionHead = head
+	return anchor, head
 }
 
 func (d *Document) Mode() Mode { return d.mode }
@@ -159,6 +174,7 @@ func (d *Document) SetMode(mode Mode) bool {
 func (d *Document) Reload(source string) {
 	d.revealScroll = revealScroll{}
 	d.tableHistory = nil
+	d.selectionValid = false
 	d.state.Buffer.Reset(source)
 	d.retryFailedInlineImages()
 }

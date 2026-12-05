@@ -10,7 +10,7 @@ description: Sweep code comments out of Mark Go Go. Classify every comment as Ta
 ## Scope
 
 - In scope: every file the ratchet test scans. That is Mark Go Go's own Go code, including tests, plus `scripts/`, `internal/pigenui/guard/*.js|*.mjs` and `.github/workflows/*.yml`.
-- Out of scope: `third_party/` (vendored MyGo, kept identical to upstream plus the patches in `docs/mygo-document-groups.md`), `testdata/`, `node_modules/`, `web/dist/`, `build/`, generated files (`// Code generated ... DO NOT EDIT.`).
+- Out of scope: `third_party/` (vendored MyGo, kept identical to upstream plus the local patches guarded by `mygo_patches_test.go` and `third_party/mygo/local_patches_test.go`), `testdata/`, `node_modules/`, `web/dist/`, `build/`, generated files (`// Code generated ... DO NOT EDIT.`).
 - Kept without asking: Go directives (`//go:`, `//line`, `//nolint`, `//lint:`, `// +build`, `//export`), shebangs, `# shellcheck` and other tool directives, licence and copyright headers.
 
 ## Steps

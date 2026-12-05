@@ -209,7 +209,11 @@ func (p *panel) drawAdvanced(c *ui.Context, q nativeui.SettingsQuery) {
 				})
 			}
 			if showSocket {
-				rows.Row(portrait.RowSpec{Title: socketTitle, Description: socket.description, Stacked: true}, func() {
+				description := socket.description
+				if p.settings.ExternalIPC && !p.listening() && (!q.Active() || q.Matches(externalTitle, p.externalNote(), externalKeywords)) {
+					description = "The folder and the socket belong to your user alone."
+				}
+				rows.Row(portrait.RowSpec{Title: socketTitle, Description: description, Stacked: true}, func() {
 					ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
 						portrait.SettingsStatus(c, socket.status, socket.tone)
 						portrait.Type.CodeSmall.Apply(ui.Text(c, shortPath(ipc.SocketPath(p.userData)))).TextColor(portrait.Colors.Ink2).Selectable()

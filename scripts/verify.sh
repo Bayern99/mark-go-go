@@ -17,7 +17,7 @@ RACE_PACKAGES=(
 
 usage() {
   cat >&2 <<'EOF'
-usage: scripts/verify.sh [fast [pkg...] | checks | race <group> | race-groups]
+usage: scripts/verify.sh [fast [pkg...] | checks | race <group> | race-groups | scenes [wuxing | readme | material | <set>] [--dir <dir>] [--prefix <prefix>]]
 
 Without arguments, runs checks and then every race test in one pass.
 EOF
@@ -150,6 +150,113 @@ race() {
   esac
 }
 
+scenes() {
+  local target="wuxing"
+  local dir=""
+  local prefix=""
+  local prefix_set=0
+
+  if [ "$#" -gt 0 ] && [[ "$1" != -* ]]; then
+    target="$1"
+    shift
+  fi
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --dir)
+        [ "$#" -ge 2 ] || usage
+        dir="$2"
+        shift 2
+        ;;
+      --dir=*)
+        dir="${1#--dir=}"
+        shift
+        ;;
+      --prefix)
+        [ "$#" -ge 2 ] || usage
+        prefix="$2"
+        prefix_set=1
+        shift 2
+        ;;
+      --prefix=*)
+        prefix="${1#--prefix=}"
+        prefix_set=1
+        shift
+        ;;
+      *)
+        usage
+        ;;
+    esac
+  done
+
+  if [ "$target" = "material" ]; then
+    if [ "$prefix_set" -eq 1 ]; then
+      usage
+    fi
+    if [ -z "$dir" ]; then
+      dir="/tmp/mgg"
+    fi
+    mkdir -p "$dir"
+    echo "==> Exporting material role scenes to ${dir}"
+    env -u MGG_SCENES_DIR -u MGG_SCENES_PREFIX -u MGG_SCENES_SET \
+      MGG_MATERIAL_SCENES_DIR="$dir" \
+      go test ./internal/nativefeynman -run '^TestMaterialRoleScenes$' -count=1
+    return
+  fi
+
+  case "$target" in
+    wuxing)
+      if [ -z "$dir" ]; then
+        dir="/tmp/mgg"
+      fi
+      if [ "$prefix_set" -eq 0 ]; then
+        prefix="v2_"
+      fi
+      ;;
+    readme)
+      if [ -z "$dir" ]; then
+        dir="$ROOT_DIR/docs/images/readme"
+      fi
+      ;;
+    *)
+      if [ -z "$dir" ]; then
+        dir="/tmp/mgg"
+      fi
+      ;;
+  esac
+
+  mkdir -p "$dir"
+  echo "==> Exporting ${target} scenes to ${dir}"
+  if [ "$target" = "readme" ]; then
+    if [ "$prefix_set" -eq 1 ]; then
+      env -u MGG_MATERIAL_SCENES_DIR \
+        MGG_SCENES_DIR="$dir" \
+        MGG_SCENES_PREFIX="$prefix" \
+        MGG_SCENES_SET="$target" \
+        go test ./internal/nativefeynman -run TestShellScenes -count=1
+    else
+      env -u MGG_MATERIAL_SCENES_DIR -u MGG_SCENES_PREFIX \
+        MGG_SCENES_DIR="$dir" \
+        MGG_SCENES_SET="$target" \
+        go test ./internal/nativefeynman -run TestShellScenes -count=1
+    fi
+    return
+  fi
+
+  if [ -n "$prefix" ]; then
+    env -u MGG_MATERIAL_SCENES_DIR \
+      MGG_SCENES_DIR="$dir" \
+      MGG_SCENES_PREFIX="$prefix" \
+      MGG_SCENES_SET="$target" \
+      go test ./internal/nativefeynman -run TestShellScenes -v
+  else
+    env -u MGG_MATERIAL_SCENES_DIR -u MGG_SCENES_PREFIX \
+      MGG_SCENES_DIR="$dir" \
+      MGG_SCENES_SET="$target" \
+      go test ./internal/nativefeynman -run TestShellScenes -v
+  fi
+}
+
 case "${1:-}" in
   "")
     checks
@@ -171,6 +278,10 @@ case "${1:-}" in
   race-groups)
     [ "$#" -eq 1 ] || usage
     race_groups
+    ;;
+  scenes)
+    shift
+    scenes "$@"
     ;;
   *)
     usage

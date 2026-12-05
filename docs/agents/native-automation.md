@@ -59,7 +59,7 @@ VoiceOver 系统字幕读出了 Preview 编辑区的名称、类型、插入位�
 
 在系统设置开启 Reduce Motion 后，用 480 × 360 原生窗口打开导航抽屉，按 Esc 关闭并将焦点还给入口。使用 ⌘/ 往返 Preview 与 Markdown。测试后恢复原来的 Reduce Motion 值。
 
-正式构建的性能校准在 AppKit 窗口层复现 Ctrl+Tab 未切换文稿。诊断包确认物理按键到达 NSWindow 后，没有进入原生内容视图。修正转发后，480 × 360 实测 Ctrl+Tab 与 Ctrl+Shift+Tab 在两篇文稿间切换，普通 Tab 仍可从 Preview 控件移至 Markdown。 [MyGo 补丁](../mygo-document-groups.md)
+正式构建的性能校准在 AppKit 窗口层复现 Ctrl+Tab 未切换文稿。诊断包确认物理按键到达 NSWindow 后，没有进入原生内容视图。修正转发后，480 × 360 实测 Ctrl+Tab 与 Ctrl+Shift+Tab 在两篇文稿间切换，普通 Tab 仍可从 Preview 控件移至 Markdown。 [MyGo 补丁](https://github.com/Bayern99/mark-go-go/blob/906cfa5a413d96c99e74b73cc3265f3e9a3d9fae/docs/mygo-document-groups.md)
 
 另存通过原生系统面板完成；改名与移动改用应用内的 Portrait 对话框，不再弹出系统面板。复制创建了独立带修改状态的标签，保存后逐字节对照。关闭未保存的草稿时，Cancel 保留草稿，Don't Save 只关闭该标签，磁盘字节保持不变。已保存文件的字节保持一致。
 

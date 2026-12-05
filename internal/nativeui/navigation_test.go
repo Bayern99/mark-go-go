@@ -44,6 +44,7 @@ func TestWorkspaceMenuUsesPopupMenuMetrics(t *testing.T) {
 	if err := app.Click("Switch workspace"); err != nil {
 		t.Fatal(err)
 	}
+	app.Advance(portrait.Motion.Menu + 20*time.Millisecond)
 	item, ok := app.Access("Open Folder…")
 	if !ok {
 		t.Fatalf("workspace menu did not open Open Folder…: %v", app.Texts())

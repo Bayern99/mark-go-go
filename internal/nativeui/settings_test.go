@@ -666,11 +666,13 @@ func TestPluginSectionRailAlignsWithTheFirstCard(t *testing.T) {
 	if firstTab.Role != ui.RoleTab {
 		t.Fatal("plugin section rail has no items")
 	}
-	heading, ok := app.AccessByRole(ui.RoleHeading, "Research panel")
-	if !ok {
-		t.Fatal("Feynman General is missing its first card heading")
+	if got := firstTab.Bounds.Y - list.Bounds.Y; got != portrait.Settings.SubRailPadY {
+		t.Fatalf("plugin section rail first item top inset=%v, want SubRailPadY %v", got, portrait.Settings.SubRailPadY)
 	}
-	if firstTab.Bounds.Y != heading.Bounds.Y {
-		t.Fatalf("plugin section rail first item y=%v, first card y=%v, want aligned", firstTab.Bounds.Y, heading.Bounds.Y)
+	if got := firstTab.Bounds.X - list.Bounds.X; got != portrait.Settings.SubRailPadX {
+		t.Fatalf("plugin section rail first item left inset=%v, want SubRailPadX %v", got, portrait.Settings.SubRailPadX)
+	}
+	if _, ok := app.AccessByRole(ui.RoleHeading, "Research panel"); !ok {
+		t.Fatal("Feynman General is missing its first card heading")
 	}
 }

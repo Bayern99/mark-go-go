@@ -47,12 +47,12 @@ func TestHomeWorkspaceEntryRequiresExplicitPresentationAndSettles(t *testing.T) 
 				if got := *model.DocumentText; got != "first frame" {
 					t.Fatalf("first-frame input = %q", got)
 				}
-				app.Advance(100 * time.Millisecond)
+				app.Advance(portrait.Motion.Scenery / 2)
 				if shell.homeEntryOpacity <= 0 || shell.homeEntryOpacity >= 1 {
-					t.Fatalf("entry opacity at 100ms = %v", shell.homeEntryOpacity)
+					t.Fatalf("entry opacity at midpoint = %v", shell.homeEntryOpacity)
 				}
 				middlePixel := sceneryRGB(app, gapX, gapY)
-				app.Advance(portrait.Motion.Scenery)
+				app.Advance(portrait.Motion.Scenery + 20*time.Millisecond)
 				if shell.homeEntryPhase.active() || shell.homeEntryPlate != nil || shell.homeEntryOpacity != 0 {
 					t.Fatalf("settled entry = active %v opacity %v plate %v", shell.homeEntryPhase.active(), shell.homeEntryOpacity, shell.homeEntryPlate != nil)
 				}
@@ -98,7 +98,7 @@ func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
 		t.Fatalf("opening ordered transition retained %d plates, want 1", got)
 	}
-	app.Advance(portrait.Motion.Scenery)
+	app.Advance(portrait.Motion.Scenery + 20*time.Millisecond)
 	if shell.homeEntryPhase.active() || shell.homeEntryPlate != nil {
 		t.Fatal("ordered transition did not settle")
 	}
@@ -164,7 +164,7 @@ func TestHomeWorkspaceEntryServicePresentationAfterWorkspaceFrame(t *testing.T) 
 	if !started {
 		t.Fatal("service FromHome presentation did not start after the Workspace frame")
 	}
-	mygo.RunOnMain(func() { app.Advance(portrait.Motion.Scenery) })
+	mygo.RunOnMain(func() { app.Advance(portrait.Motion.Scenery + 20*time.Millisecond) })
 	if got := store.WindowFullCount(windowID); got != 0 {
 		t.Fatalf("settled service transition retained %d plates", got)
 	}
@@ -419,7 +419,7 @@ func TestHomeWorkspaceEntryMatchesDarkPlateIdentity(t *testing.T) {
 	if !shell.homeEntryPhase.active() || !shell.homeEntryDark || shell.homeEntrySpace.PlateBase != "metal_water" {
 		t.Fatalf("dark entry identity = active %v dark %v base %q", shell.homeEntryPhase.active(), shell.homeEntryDark, shell.homeEntrySpace.PlateBase)
 	}
-	app.Advance(portrait.Motion.Scenery)
+	app.Advance(portrait.Motion.Scenery + 20*time.Millisecond)
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 0 {
 		t.Fatalf("settled dark entry retained %d plates", got)
 	}

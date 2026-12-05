@@ -23,7 +23,7 @@ func TestSettingsRailLetsOnlyItsTitleRowAvoidTheWindowControls(t *testing.T) {
 			if want := search.X + left; abs32(back.X-want) > 1 {
 				t.Fatalf("the back button %v leaves %v points for the %v window controls", back, back.X-left, left)
 			}
-			if left > 0 && back.X-left < portrait.Form.PadX-1 {
+			if left > 0 && back.X-left < portrait.Settings.RailPadX-1 {
 				t.Fatalf("the back button starts %v points after the window controls", back.X-left)
 			}
 			nav := mustAccess(t, app, ui.RoleNavigation, "Settings navigation").Bounds
@@ -54,8 +54,90 @@ func TestSettingsRailItemsKeepTheirInsetUnderWindowControls(t *testing.T) {
 	if abs32(search-categories) > 1 {
 		t.Fatalf("the search field starts at %v and the categories at %v", search, categories)
 	}
-	if abs32(categories-portrait.Form.PadX) > 1 {
-		t.Fatalf("the categories start at %v, want the rail's own %v inset", categories, portrait.Form.PadX)
+	if abs32(categories-portrait.Settings.RailPadX) > 1 {
+		t.Fatalf("the categories start at %v, want the rail's own %v inset", categories, portrait.Settings.RailPadX)
+	}
+}
+
+func TestSettingsRailVerticalRhythmAndInset(t *testing.T) {
+	app := openSettingsRail(t, 78)
+	back := mustAccess(t, app, ui.RoleButton, "Close settings").Bounds
+	search := mustAccess(t, app, ui.RoleGroup, "Settings search field").Bounds
+	general := mustAccess(t, app, ui.RoleTab, "General").Bounds
+	appearance := mustAccess(t, app, ui.RoleTab, "Appearance").Bounds
+	shortcuts := mustAccess(t, app, ui.RoleTab, "Shortcuts").Bounds
+	plugins := mustAccess(t, app, ui.RoleTab, "Plugins").Bounds
+
+	if abs32(search.X-portrait.Settings.RailPadX) > 1 || abs32(general.X-portrait.Settings.RailPadX) > 1 {
+		t.Fatalf("rail inset = search %.1f / general %.1f, want %.1f", search.X, general.X, portrait.Settings.RailPadX)
+	}
+	if abs32((back.X-78)-portrait.Settings.RailPadX) > 1 {
+		t.Fatalf("title row back button X=%.1f did not clear 78pt controls by %.1f", back.X, portrait.Settings.RailPadX)
+	}
+	titleBottom := portrait.Shell.PageInset + portrait.Shell.PageBar
+	if gap := search.Y - titleBottom; gap < 12 {
+		t.Fatalf("title-to-search gap = %.1f, want >= 12", gap)
+	}
+	if gap := general.Y - (search.Y + search.H); gap < 12 {
+		t.Fatalf("search-to-general gap = %.1f, want >= 12", gap)
+	}
+	if gap := appearance.Y - (general.Y + general.H); abs32(gap-portrait.Settings.RailNavGap) > 1 {
+		t.Fatalf("core item gap = %.1f, want RailNavGap %.1f", gap, portrait.Settings.RailNavGap)
+	}
+	if gap := plugins.Y - (shortcuts.Y + shortcuts.H); abs32(gap-portrait.Settings.RailGroupGap) > 1 {
+		t.Fatalf("core-to-plugins group gap = %.1f, want RailGroupGap %.1f", gap, portrait.Settings.RailGroupGap)
+	}
+}
+
+func TestPluginDetailThreeTierHierarchy(t *testing.T) {
+	page := nativeui.SettingsPage{
+		ID: "models", Plugin: "feynman", Label: "Models & Providers", Icon: portrait.IconSparkle, Order: 100,
+		Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
+			portrait.SettingsCardGroup(c, "Models", func(rows *portrait.Rows) {
+				rows.Row(portrait.RowSpec{Title: "Default model"}, func() {})
+			})
+		},
+	}
+	model := libraryModel()
+	model.Feynman = true
+	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{page}}
+
+	wide := openPluginLayout(t, model, slots, 1280)
+	list := mustAccess(t, wide, ui.RoleTabList, "Feynman sections").Bounds
+	paper := mustAccess(t, wide, ui.RoleMain, "Settings").Bounds
+	modelsTab := mustAccess(t, wide, ui.RoleTab, "Models & Providers").Bounds
+	if leftInset := modelsTab.X - list.X; leftInset < portrait.Settings.SubRailPadX-1 {
+		t.Fatalf("sub-rail left inset = %.1f, want >= %.1f", leftInset, portrait.Settings.SubRailPadX)
+	}
+	if rightInset := (list.X + list.W) - (modelsTab.X + modelsTab.W); abs32(rightInset-portrait.Settings.SubRailPadX) > 2 {
+		t.Fatalf("sub-rail right inset = %.1f, want %.1f", rightInset, portrait.Settings.SubRailPadX)
+	}
+	img := wide.Image()
+	headerLineY := int(paper.Y + portrait.Shell.PageBar - 1)
+	headerLine := img.RGBAAt(int(paper.X+paper.W/2), headerLineY)
+	paperBg := img.RGBAAt(int(paper.X+paper.W-24), int(paper.Y+portrait.Shell.PageBar+40))
+	if headerLine == paperBg {
+		t.Fatalf("plugin detail header is missing its bottom hairline: line %v == paper %v", headerLine, paperBg)
+	}
+	subBg := img.RGBAAt(int(list.X+6), int(list.Y+list.H-12))
+	if subBg == paperBg {
+		t.Fatalf("sub-rail background %v matches pure paper %v, want subtle subordinate fill", subBg, paperBg)
+	}
+	accentBar := img.RGBAAt(int(modelsTab.X+1), int(modelsTab.Y+modelsTab.H/2))
+	selectedFill := img.RGBAAt(int(modelsTab.X+modelsTab.W-8), int(modelsTab.Y+modelsTab.H/2))
+	if selectedFill == paperBg {
+		t.Fatalf("selected sub-rail item fill %v looks like white PaperCapsule %v, want subordinate tint", selectedFill, paperBg)
+	}
+	if accentBar == selectedFill {
+		t.Fatalf("selected sub-rail item is missing its left accent bar: edge %v == fill %v", accentBar, selectedFill)
+	}
+
+	narrow := openPluginLayout(t, model, slots, 784)
+	if _, ok := narrow.AccessByRole(ui.RoleTabList, "Feynman sections"); ok {
+		t.Fatal("narrow window kept the plugin section rail")
+	}
+	if _, ok := narrow.AccessByRole(ui.RoleMenuButton, "Feynman section"); !ok {
+		t.Fatal("narrow window did not collapse plugin sections to Select")
 	}
 }
 

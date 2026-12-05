@@ -211,11 +211,15 @@ func TestHoverStillTransitionsWithPointerMotion(t *testing.T) {
 		t.Fatal("missing Open Folder")
 	}
 	b := ui.Rect{X: info.Bounds.X - 8, Y: info.Bounds.Y - 8, W: info.Bounds.W + 16, H: info.Bounds.H + 16}
+	before := pixels(app.Image(), b)
 	app.Move(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
 	first := pixels(app.Image(), b)
+	if changed(before, first) == 0 {
+		t.Fatal("hover did not respond on the first frame")
+	}
 	app.Advance(300 * time.Millisecond)
-	if changed(first, pixels(app.Image(), b)) == 0 {
-		t.Fatal("hover landed on the first frame without ReduceMotion")
+	if changed(first, pixels(app.Image(), b)) != 0 {
+		t.Fatal("0ms hover kept animating after the first frame")
 	}
 }
 

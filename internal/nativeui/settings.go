@@ -61,7 +61,7 @@ func (s *Shell) settings(c *ui.Context, width float32, m Model, a Actions, slots
 			labels = append(labels, page.Label)
 		}
 		rail := portrait.SettingsCategoryWidth(c, labels, 2*scrollContentInset)
-		rail = clamp(rail, portrait.Form.PadX*2+portrait.IconSizes.L, min(portrait.Shell.SidebarMax, width-2*inset-portrait.Shell.PageMin))
+		rail = clamp(rail, portrait.Settings.RailPadX*2+portrait.IconSizes.L, min(portrait.Shell.SidebarMax, width-2*inset-portrait.Shell.PageMin))
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			s.settingsRail(c, rail, catalog.categories)
 			paper(width - rail - 2*inset)
@@ -164,7 +164,7 @@ func (s *Shell) settingsBack(c *ui.Context) {
 }
 
 func (s *Shell) settingsRail(c *ui.Context, width float32, pages []SettingsPage) {
-	pad := portrait.Form.PadX
+	pad := portrait.Settings.RailPadX
 	ui.Column(c).Width(width).FillHeight().Shrink(0).Padding(portrait.Shell.PageInset, 0).
 		Role(ui.RoleNavigation).Label("Settings navigation").Children(func() {
 		ui.Row(c).FillWidth().Height(portrait.Shell.PageBar).Padding(0, pad, 0, portrait.SettingsTitleInset(c)).
@@ -177,10 +177,22 @@ func (s *Shell) settingsRail(c *ui.Context, width float32, pages []SettingsPage)
 		})
 		ui.Column(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(0, pad, 0, pad).
 			Role(ui.RoleTabList).Label("Settings categories").Children(func() {
-			ui.Scroll(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(scrollContentInset, 0).Gap(portrait.Form.HelpGap).Children(func() {
+			ui.Scroll(c).FillWidth().Grow(1).MinHeight(collapsible).Padding(scrollContentInset, 0).Gap(portrait.Settings.RailNavGap).Children(func() {
+				hadCore, splitInserted := false, false
 				for i, page := range pages {
-					if page.Section != "Footer" {
-						s.settingsNavItem(c, pages, i, page)
+					if page.Section == "Footer" {
+						continue
+					}
+					var topMargin float32
+					if page.Order < 100 {
+						hadCore = true
+					} else if hadCore && !splitInserted {
+						topMargin = portrait.Settings.RailGroupGap - portrait.Settings.RailNavGap
+						splitInserted = true
+					}
+					item := s.settingsNavItem(c, pages, i, page)
+					if topMargin > 0 {
+						item.Margin(topMargin, 0, 0, 0)
 					}
 				}
 			})
@@ -212,7 +224,7 @@ func (s *Shell) settingsTopBar(c *ui.Context, space portrait.Space, current Sett
 	})
 }
 
-func (s *Shell) settingsNavItem(c *ui.Context, pages []SettingsPage, index int, page SettingsPage) {
+func (s *Shell) settingsNavItem(c *ui.Context, pages []SettingsPage, index int, page SettingsPage) ui.Element {
 	route := page.route()
 	selected := (s.settingsTab == route || page.ID == "plugins" && strings.HasPrefix(s.settingsTab, "plugins/")) && s.settingsQuery == ""
 	button := ui.ButtonBase(c.Key("settings-page-"+route)).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
@@ -242,23 +254,67 @@ func (s *Shell) settingsNavItem(c *ui.Context, pages []SettingsPage, index int, 
 		s.settingsSectionFocus = false
 		button.Focus()
 	}
-	if button.Focused() {
-		next := -1
-		switch {
-		case button.Shortcut(0, ui.KeyDown):
-			next = index + 1
-		case button.Shortcut(0, ui.KeyUp):
-			next = index - 1
-		case button.Shortcut(0, ui.KeyHome):
-			next = 0
-		case button.Shortcut(0, ui.KeyEnd):
-			next = len(pages) - 1
+	s.handleSettingsNavKeys(c, button, pages, index)
+	return button
+}
+
+func (s *Shell) settingsSubNavItem(c *ui.Context, pages []SettingsPage, index int, page SettingsPage) {
+	route := page.route()
+	selected := s.settingsTab == route && s.settingsQuery == ""
+	button := ui.ButtonBase(c.Key("settings-page-"+route)).Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
+		FillWidth().Height(portrait.Settings.NavRow).Padding(0, portrait.Form.PadX).Gap(portrait.Settings.NavIconGap).Radius(portrait.Radii.M).AlignItems(ui.Center).Justify(ui.Start).
+		Bind(settingsHandle(s.settingsNav, route))
+	ink, iconInk := portrait.Colors.Ink2, portrait.Colors.Ink2
+	if selected {
+		button.Background(portrait.Colors.AccentSoft)
+		ink, iconInk = portrait.Colors.Ink, portrait.Colors.Accent
+	} else if button.Hovered() {
+		portrait.Materials.Row.Apply(button)
+		ink, iconInk = portrait.Colors.Ink, portrait.Colors.Ink
+	}
+	button.Children(func() {
+		if selected {
+			ui.Box(c.Key("sub-active-bar")).Width(portrait.Settings.SubRailBar).Height(portrait.IconSizes.M).
+				Absolute().Left(0).Top((portrait.Settings.NavRow - portrait.IconSizes.M) / 2).
+				Radius(portrait.Radii.Pill).Background(portrait.Colors.Accent).AccessHidden(true)
 		}
-		if next >= 0 && next < len(pages) {
-			handle := s.settingsNav[pages[next].route()]
-			if handle != nil {
-				handle.Focus(c)
-			}
+		if page.Icon != portrait.IconNone {
+			portrait.Glyph(c, page.Icon, portrait.IconSizes.M, iconInk).Shrink(0)
+		}
+		text := portrait.Type.UI.Apply(ui.Text(c, page.Label)).TextColor(ink).MaxLines(1).Ellipsis("…")
+		if selected {
+			text.FontWeight(600)
+		}
+	})
+	if button.Clicked() {
+		s.selectSettingsPage(route)
+	}
+	if page.Plugin != "" && selected && s.settingsSectionFocus {
+		s.settingsSectionFocus = false
+		button.Focus()
+	}
+	s.handleSettingsNavKeys(c, button, pages, index)
+}
+
+func (s *Shell) handleSettingsNavKeys(c *ui.Context, button ui.Element, pages []SettingsPage, index int) {
+	if !button.Focused() {
+		return
+	}
+	next := -1
+	switch {
+	case button.Shortcut(0, ui.KeyDown):
+		next = index + 1
+	case button.Shortcut(0, ui.KeyUp):
+		next = index - 1
+	case button.Shortcut(0, ui.KeyHome):
+		next = 0
+	case button.Shortcut(0, ui.KeyEnd):
+		next = len(pages) - 1
+	}
+	if next >= 0 && next < len(pages) {
+		handle := s.settingsNav[pages[next].route()]
+		if handle != nil {
+			handle.Focus(c)
 		}
 	}
 }
@@ -275,13 +331,18 @@ func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settin
 	pane.Children(func() {
 		scroll := s.scrollState("settings:" + current.route())
 		detail := current.Plugin != "" && !query.Active()
+		var sections []SettingsPage
+		if detail {
+			sections = catalog.sections(current.Plugin)
+		}
+		showSubRail := detail && len(sections) > 1 && withSections
 		if wide || detail || query.Active() || current.Reset != nil && current.Dirty != nil && current.Dirty() {
 			pad := portrait.Settings.ColumnPadX / 2
 			if !wide {
 				pad = portrait.Settings.ColumnPadX
 			}
 			header := ui.Row(c).FillWidth().Height(portrait.Shell.PageBar).Padding(0, pad).Gap(portrait.Form.Gap).AlignItems(ui.Center).DragWindow()
-			if scroll.Y > 0 {
+			if scroll.Y > 0 || showSubRail {
 				header.BorderWidth(0, 0, portrait.Editor.Hairline, 0).BorderColor(portrait.Colors.Line)
 			}
 			header.Children(func() {
@@ -311,20 +372,20 @@ func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settin
 			})
 		}
 		if detail {
-			sections := catalog.sections(current.Plugin)
 			if len(sections) > 1 {
 				if withSections {
-					ui.Row(c).FillWidth().Grow(1).MinHeight(collapsible).AlignItems(ui.Start).Children(func() {
-						ui.Scroll(c.Key("settings-sections-" + current.Plugin)).Width(portrait.Form.MenuMin).Shrink(0).FillHeight().Children(func() {
-							ui.Column(c).FillWidth().Padding(portrait.Settings.ColumnPadTop, portrait.Settings.ColumnPadX, 0, 0).Gap(portrait.Form.PopoverGap).
+					ui.Row(c).FillWidth().Grow(1).MinHeight(collapsible).AlignItems(ui.Stretch).Children(func() {
+						ui.Scroll(c.Key("settings-sections-"+current.Plugin)).Width(portrait.Settings.SubRailWidth).Shrink(0).FillHeight().
+							Background(portrait.Colors.Fill).BorderWidth(0, portrait.Editor.Hairline, 0, 0).BorderColor(portrait.Colors.Line).Children(func() {
+							ui.Column(c).FillWidth().Padding(portrait.Settings.SubRailPadY, portrait.Settings.SubRailPadX, portrait.Settings.SubRailPadY, portrait.Settings.SubRailPadX).Gap(portrait.Settings.SubRailGap).
 								Role(ui.RoleTabList).Label(catalog.plugins[current.Plugin] + " sections").Children(func() {
 								for i, section := range sections {
-									s.settingsNavItem(c, sections, i, section)
+									s.settingsSubNavItem(c, sections, i, section)
 								}
 							})
 						})
 						ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
-							s.settingsBody(c, current, catalog, query, scroll)
+							s.settingsBody(c, current, catalog, query, scroll, true)
 						})
 					})
 					return
@@ -349,21 +410,26 @@ func (s *Shell) settingsPane(c *ui.Context, current SettingsPage, catalog settin
 				s.settingsSectionFocus = false
 			}
 		}
-		s.settingsBody(c, current, catalog, query, scroll)
+		s.settingsBody(c, current, catalog, query, scroll, false)
 	})
 }
 
-func (s *Shell) settingsBody(c *ui.Context, current SettingsPage, catalog settingsCatalog, query SettingsQuery, scroll *ui.ScrollState) {
+func (s *Shell) settingsBody(c *ui.Context, current SettingsPage, catalog settingsCatalog, query SettingsQuery, scroll *ui.ScrollState, flushLeft bool) {
 	searchState := query.state
 	ui.Scroll(c.Key("settings-body-" + current.route())).Grow(1).MinWidth(0).MinHeight(collapsible).FillWidth().TrackScroll(scroll).
 		Label("Settings content").Bind(&s.settingsResults).Focusable().Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
+		align := ui.Center
+		padX := portrait.Settings.ColumnPadX
+		if flushLeft {
+			align = ui.Start
+			padX = portrait.Settings.SubRailPadX
+		}
+		ui.Column(c).FillWidth().AlignItems(align).Children(func() {
 			gap := portrait.Settings.GroupGap
 			if query.Active() {
 				gap = collapsible
-
 			}
-			ui.Column(c).FillWidth().MaxWidth(portrait.SettingsContentMax(!query.Active() && current.Gallery)).Padding(portrait.Settings.ColumnPadTop, portrait.Settings.ColumnPadX, portrait.Settings.ColumnPadBottom, portrait.Settings.ColumnPadX).
+			ui.Column(c).FillWidth().MaxWidth(portrait.SettingsContentMax(!query.Active() && current.Gallery)).Padding(portrait.Settings.ColumnPadTop, padX, portrait.Settings.ColumnPadBottom, padX).
 				Gap(gap).Children(func() {
 				if !query.Active() {
 					s.settingsMatchedQuery, s.settingsMatchedPages = "", nil

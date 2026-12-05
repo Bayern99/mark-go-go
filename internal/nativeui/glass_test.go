@@ -103,8 +103,12 @@ func openCheckpointsOverStripes(t *testing.T, prefs ui.Preferences) [][3]uint8 {
 	return pixelRow(app, int(b.X+b.W/2), int(b.Y+b.H-2))
 }
 
-func TestCheckpointsPopoverBlursTheDocumentBehindIt(t *testing.T) {
-	assertBlurredStripes(t, openCheckpointsOverStripes(t, ui.Preferences{}))
+func TestCheckpointsPopoverUsesCrispOpaqueSurface(t *testing.T) {
+	for _, c := range openCheckpointsOverStripes(t, ui.Preferences{}) {
+		if c != [3]uint8{255, 255, 255} {
+			t.Fatalf("popover pixel %v, want crisp opaque paper without gray wash", c)
+		}
+	}
 }
 
 func TestCheckpointsPopoverIsOpaqueWhenTransparencyIsReducedOrContrastIncreased(t *testing.T) {

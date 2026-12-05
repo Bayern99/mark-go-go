@@ -207,6 +207,15 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 										a.RefreshPandoc()
 									}
 								})
+								if m.PandocDetail != "" {
+									diagnostics := ui.Column(c.Key("settings-pandoc-status"))
+									open := ui.Local(diagnostics, "pandoc-diagnostics", func() bool { return false })
+									diagnostics.Children(func() {
+										portrait.Disclosure(c.Key("settings-pandoc-diagnostics"), "Pandoc diagnostics", open, portrait.DisclosureSpec{}, func() {
+											portrait.OutputBlock(c, "Pandoc self-check", m.PandocDetail)
+										})
+									})
+								}
 							})
 						}
 					})

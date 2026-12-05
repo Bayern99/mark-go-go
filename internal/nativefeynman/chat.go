@@ -180,13 +180,13 @@ func (p *panel) message(c *ui.Context, index int, item message, streaming bool) 
 func (p *panel) toolBody(c *ui.Context, tool feynman.ResearchTool) {
 	ui.Column(c).Gap(3).Padding(5, 8).FillWidth().Children(func() {
 		if tool.Input != "" {
-			resultText(c, "Input", tool.Input, "")
+			resultText(c, "Input", "", tool.Input, "")
 		}
 		if tool.Output != "" {
-			resultText(c, "Result", tool.Output, "")
+			resultText(c, "Result", "", tool.Output, "")
 		}
 		if tool.TerminalDelta != "" {
-			resultText(c, "Command output", tool.TerminalDelta, "")
+			resultText(c, "Command output", "", tool.TerminalDelta, "")
 		}
 		if tool.ExitCode != nil {
 			text(c, portrait.Type.Meta, fmt.Sprintf("Exit %d · %d ms", *tool.ExitCode, tool.DurationMs)).FontFeatures("tnum").TextColor(portrait.Colors.Ink3)

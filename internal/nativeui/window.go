@@ -619,7 +619,9 @@ func (w *Window) View(c *ui.Context) {
 	if d != nil {
 		d.source.SetLineNumbers(w.Preference(lineNumbersPreference) != "off")
 	}
-	model := Model{Workspace: w.snapshot, Navigation: w.navigation, Recents: w.recents, Search: w.search, Message: w.failure, Feynman: w.PluginEnabled("feynman"), Git: w.PluginEnabled("git"), GenUI: w.PluginEnabled("genui"), Spaces: map[string]string{}, Appearance: portrait.AppearanceNamed(w.Preference(appearancePreference)), Preferences: w.store().values, PreferenceFile: w.store().path(), PandocStatus: PandocStatusText(ProfilePandocStatus(w.store().dir), ProfilePandocChecking(w.store().dir))}
+	pandocStatus := ProfilePandocStatus(w.store().dir)
+	pandocChecking := ProfilePandocChecking(w.store().dir)
+	model := Model{Workspace: w.snapshot, Navigation: w.navigation, Recents: w.recents, Search: w.search, Message: w.failure, Feynman: w.PluginEnabled("feynman"), Git: w.PluginEnabled("git"), GenUI: w.PluginEnabled("genui"), Spaces: map[string]string{}, Appearance: portrait.AppearanceNamed(w.Preference(appearancePreference)), Preferences: w.store().values, PreferenceFile: w.store().path(), PandocStatus: PandocStatusText(pandocStatus, pandocChecking), PandocDetail: PandocStatusDetail(pandocStatus, pandocChecking)}
 	if d != nil {
 		model.DocumentScrollY = d.source.ScrollY()
 	}

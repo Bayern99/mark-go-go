@@ -13,6 +13,8 @@ import (
 
 var nativeFixtureSearchDirs = []string{"/fixture/native-search-a", "/fixture/native-search-b"}
 
+const nativePandocFailureRaw = "exit status 127: cannot execute /fixture/bin/pandoc"
+
 func TestNativeSettingsPagesShowNoSearchDirsOrLeakedDiagnostics(t *testing.T) {
 	nativeui.DiagnosticsReport = func() string {
 		return `{"searchedDirs":["/fixture/native-search-a","/fixture/native-search-b"],"env":"CODEX_PATH=/fixture/codex","command":"feynman --version","error":"exit status 127: raw stderr"}`
@@ -85,7 +87,39 @@ func TestNativeSettingsPagesRepeatNoActionOrReasonOnOneScreen(t *testing.T) {
 	}
 }
 
+func TestNativeExportSettingsKeepsPandocRunFailureBehindDiagnostics(t *testing.T) {
+	status := pandoc.Status{
+		Path:    "/fixture/bin/pandoc",
+		Error:   "Could not run pandoc --version: " + nativePandocFailureRaw,
+		Failure: pandoc.FailureNotRunning,
+		Detail:  nativePandocFailureRaw,
+	}
+	app := renderNativeSettingsWithPandoc("export", status)
+	conclusion := nativeui.PandocStatusText(status, false)
+	if conclusion != "Pandoc at this path doesn't run. Check the path, then choose Test & Refresh." {
+		t.Fatalf("the foreground conclusion is %q", conclusion)
+	}
+	if !app.HasText(conclusion) {
+		t.Fatalf("the page hides its conclusion: %q", app.Texts())
+	}
+	uitest.NoVisibleStrings(t, app, ui.Rect{}, nativePandocFailureRaw, status.Error)
+	uitest.NoRepeatedActions(t, app, ui.Rect{})
+	content := uitest.Access(t, app, ui.RoleScroll, "Settings content")
+	uitest.NoRepeatedText(t, app, content.Bounds)
+	uitest.NoRepeatedReasonGroups(t, app, content.Bounds, []string{"Pandoc at this path doesn't run"})
+	uitest.HiddenBehindDisclosure(t, app, ui.Rect{}, "Pandoc diagnostics", portrait.Motion.Expand,
+		nativePandocFailureRaw, status.Path+" --version")
+}
+
 func renderNativeSettingsPage(page string, ready bool) *ui.Tester {
+	status := pandoc.Status{Available: false, Error: "Pandoc 2.15.0 or later was not found.", Failure: pandoc.FailureNotFound}
+	if ready {
+		status = pandoc.Status{Available: true, Version: "3.13", Path: "/opt/homebrew/bin/pandoc"}
+	}
+	return renderNativeSettingsWithPandoc(page, status)
+}
+
+func renderNativeSettingsWithPandoc(page string, status pandoc.Status) *ui.Tester {
 	var shell nativeui.Shell
 	model := libraryModel()
 	model.Preferences = map[string]string{}
@@ -93,18 +127,9 @@ func renderNativeSettingsPage(page string, ready bool) *ui.Tester {
 	model.GenUI = true
 	model.Git = true
 	model.PreferenceFile = "/Users/ada/Library/Application Support/Mark Go Go/portrait.json"
-	if ready {
-		model.PandocStatus = nativeui.PandocStatusText(pandoc.Status{
-			Available: true,
-			Version:   "3.13",
-			Path:      "/opt/homebrew/bin/pandoc",
-		}, false)
-	} else {
-		model.PandocStatus = nativeui.PandocStatusText(pandoc.Status{
-			Available: false,
-			Error:     "Pandoc 2.15.0 or later was not found.",
-		}, false)
-	}
+	model.PandocStatus = nativeui.PandocStatusText(status, false)
+	model.PandocDetail = nativeui.PandocStatusDetail(status, false)
+	ready := status.Available
 	feynmanState := readiness.Ready
 	genuiState := readiness.Ready
 	if !ready {

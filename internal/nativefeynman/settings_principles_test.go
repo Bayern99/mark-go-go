@@ -30,6 +30,15 @@ var (
 	settingsFixtureRawError   = "exit status 127: fixture stderr detail"
 )
 
+const (
+	settingsFixturePandocDetail = "exit status 127: cannot execute /fixture/bin/pandoc"
+	settingsFixtureCLIError     = "exit status 1: fixture feynman stderr: provider not configured"
+	settingsFixtureDoctorOutput = "fixture doctor raw output"
+	settingsFixtureGenUIError   = "exit status 127: fixture genui stderr detail"
+	settingsFixtureGenUINotice  = "The agent did not answer. Run the command in Terminal, then choose Test & Refresh."
+	settingsFixturePandocNotice = "Pandoc at this path doesn't run. Check the path, then choose Test & Refresh."
+)
+
 type settingsShellFixture struct {
 	route            string
 	ready            bool
@@ -53,6 +62,10 @@ type settingsShellFixture struct {
 	aiListening      bool
 	aiUnshipped      bool
 	pandocOutdated   bool
+	pandocBroken     bool
+	feynmanCLIError  string
+	doctorUnparsed   bool
+	genuiMessageRaw  string
 	width, height    int
 	expandDisclosure string
 }
@@ -84,22 +97,35 @@ func renderSettingsShell(t *testing.T, f settingsShellFixture) renderedSettingsS
 		model.Spaces = map[string]string{model.Workspace.Root: f.dirtySpace}
 	}
 	model.PreferenceFile = "/Users/ada/Library/Application Support/Mark Go Go/portrait.json"
-	if f.ready {
+	if f.pandocBroken {
+		status := pandoc.Status{
+			Path:    "/fixture/bin/pandoc",
+			Error:   "Could not run pandoc --version: " + settingsFixturePandocDetail,
+			Failure: pandoc.FailureNotRunning,
+			Detail:  settingsFixturePandocDetail,
+		}
+		model.PandocStatus = nativeui.PandocStatusText(status, false)
+		model.PandocDetail = nativeui.PandocStatusDetail(status, false)
+	} else if f.ready {
 		model.PandocStatus = nativeui.PandocStatusText(pandoc.Status{
 			Available: true,
 			Version:   "3.13",
 			Path:      "/opt/homebrew/bin/pandoc",
 		}, false)
 	} else if f.pandocOutdated {
-		model.PandocStatus = nativeui.PandocStatusText(pandoc.Status{
+		status := pandoc.Status{
 			Available: false,
 			Version:   "2.14.2",
 			Error:     "Pandoc 2.14.2 is too old; version 2.15.0 or later is required.",
-		}, false)
+			Failure:   pandoc.FailureOutdated,
+		}
+		model.PandocStatus = nativeui.PandocStatusText(status, false)
+		model.PandocDetail = nativeui.PandocStatusDetail(status, false)
 	} else {
 		model.PandocStatus = nativeui.PandocStatusText(pandoc.Status{
 			Available: false,
 			Error:     "Pandoc 2.15.0 or later was not found.",
+			Failure:   pandoc.FailureNotFound,
 		}, false)
 	}
 
@@ -164,6 +190,16 @@ func renderSettingsShell(t *testing.T, f settingsShellFixture) renderedSettingsS
 	if f.feynmanSearch != "" {
 		p.searchProvider = f.feynmanSearch
 	}
+	if f.feynmanCLIError != "" {
+		p.state.cliError = f.feynmanCLIError
+	}
+	if f.doctorUnparsed {
+		p.state.doctorResult = &feynman.CLIDoctorResult{
+			Command:   "feynman doctor --json",
+			RawOutput: settingsFixtureDoctorOutput,
+			Error:     settingsFixtureCLIError,
+		}
+	}
 
 	genuiSettings := workspace.DefaultSettings()
 	genuiBackend := f.genuiBackend
@@ -190,6 +226,7 @@ func renderSettingsShell(t *testing.T, f settingsShellFixture) renderedSettingsS
 		Unset:        f.genuiUnset,
 		SearchedDirs: append([]string(nil), settingsFixtureSearchDirs...),
 		Message:      f.genuiMessage,
+		Detail:       f.genuiMessageRaw,
 	}
 	if !f.genuiUnset {
 		genuiState.Status = genui.ProbeResult{Status: genuiStatus, Detail: f.genuiDetail}
@@ -504,6 +541,62 @@ func TestSettingsPagesHideDiagnosticsUntilExpanded(t *testing.T) {
 	}
 }
 
+func TestSettingsPagesKeepFailureDetailsBehindDiagnostics(t *testing.T) {
+	cases := []struct {
+		name       string
+		fixture    settingsShellFixture
+		disclosure string
+		notice     string
+		hidden     []string
+		allow      []uitest.RepeatAllow
+	}{
+		{
+			name:       "pandoc_run_failure",
+			fixture:    settingsShellFixture{route: "export", ready: true, pandocBroken: true},
+			disclosure: "Pandoc diagnostics",
+			notice:     settingsFixturePandocNotice,
+			hidden:     []string{settingsFixturePandocDetail, "/fixture/bin/pandoc --version"},
+		},
+		{
+			name:       "genui_refresh_failure",
+			fixture:    settingsShellFixture{route: "genui", ready: true, genuiBackend: genui.BackendAntigravity, genuiMessage: settingsFixtureGenUINotice, genuiMessageRaw: settingsFixtureGenUIError},
+			disclosure: "Failure details",
+			notice:     settingsFixtureGenUINotice,
+			hidden:     []string{settingsFixtureGenUIError},
+		},
+		{
+			name:       "feynman_cli_failure",
+			fixture:    settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true, feynmanCLIError: settingsFixtureCLIError},
+			disclosure: "Feynman CLI details",
+			notice:     feynmanCLIErrorNotice,
+			hidden:     []string{settingsFixtureCLIError},
+			allow:      feynmanWideShellTabAllow(),
+		},
+		{
+			name:       "feynman_doctor_failure",
+			fixture:    settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true, doctorUnparsed: true},
+			disclosure: "Doctor details",
+			notice:     "Doctor did not finish. Run it in Terminal to see what it says.",
+			hidden:     []string{settingsFixtureDoctorOutput, settingsFixtureCLIError, "feynman doctor --json"},
+			allow:      feynmanWideShellTabAllow(),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rendered := renderSettingsShell(t, tc.fixture)
+			if !rendered.app.HasText(tc.notice) {
+				t.Fatalf("the page hides its conclusion %q; texts: %q", tc.notice, rendered.app.Texts())
+			}
+			uitest.NoVisibleStrings(t, rendered.app, ui.Rect{}, tc.hidden...)
+			uitest.NoRepeatedActions(t, rendered.app, ui.Rect{}, tc.allow...)
+			content := uitest.Access(t, rendered.app, ui.RoleScroll, "Settings content")
+			uitest.NoRepeatedText(t, rendered.app, content.Bounds)
+			uitest.HiddenBehindDisclosure(t, rendered.app, ui.Rect{}, tc.disclosure, portrait.Motion.Expand, tc.hidden...)
+		})
+	}
+}
+
 func TestSettingsPagesRepeatNoActionOnOneScreen(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -546,9 +639,13 @@ func TestSettingsPagesRepeatNoActionOnOneScreen(t *testing.T) {
 		},
 		{name: "export_ready", fixture: settingsShellFixture{route: "export", ready: true}},
 		{name: "export_not_found", fixture: settingsShellFixture{route: "export", ready: false}},
+		{name: "export_pandoc_failure", fixture: settingsShellFixture{route: "export", ready: true, pandocBroken: true}},
 		{name: "diagnostics_ready", fixture: settingsShellFixture{route: "diagnostics", ready: true}},
 		{name: "genui_ready", fixture: settingsShellFixture{route: "genui", ready: true, genuiBackend: genui.BackendAntigravity}},
 		{name: "genui_unset", fixture: settingsShellFixture{route: "genui", ready: false, genuiUnset: true}},
+		{name: "genui_failure_details", fixture: settingsShellFixture{route: "genui", ready: true, genuiBackend: genui.BackendAntigravity, genuiMessage: settingsFixtureGenUINotice, genuiMessageRaw: settingsFixtureGenUIError}},
+		{name: "feynman_cli_failure", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true, feynmanCLIError: settingsFixtureCLIError}, allow: feynmanWideShellTabAllow()},
+		{name: "feynman_doctor_failure", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true, doctorUnparsed: true}, allow: feynmanWideShellTabAllow()},
 		{name: "genui_missing", fixture: settingsShellFixture{route: "genui", ready: false, genuiBackend: genui.BackendCodex, genuiStatus: genui.AgentMissing, genuiDetail: "codex-acp was not found."}},
 		{name: "genui_needs_login", fixture: settingsShellFixture{route: "genui", ready: false, genuiBackend: genui.BackendAntigravity, genuiStatus: genui.AgentLoginRequired}},
 		{name: "genui_pi_needs_login", fixture: settingsShellFixture{route: "genui", ready: false, genuiBackend: genui.BackendPi, genuiStatus: genui.AgentLoginRequired}},
@@ -624,6 +721,9 @@ func TestSettingsPagesRepeatNoReasonOrEmptyStateOnOneScreen(t *testing.T) {
 		{"codex-acp was not found"},
 		{"The agent did not answer"},
 		{"Pandoc 2.15.0 or later was not found", "Not found"},
+		{"Pandoc at this path doesn't run"},
+		{"Doctor did not finish"},
+		{"The Feynman CLI did not answer"},
 		{"Another copy of Mark Go Go may already be listening"},
 	}
 
@@ -650,7 +750,11 @@ func TestSettingsPagesRepeatNoReasonOrEmptyStateOnOneScreen(t *testing.T) {
 		{name: "external_agents_not_answering_expanded", fixture: settingsShellFixture{route: "ai-integration", ready: false, aiInstalled: true, aiExternalIPC: true, aiListening: false, expandDisclosure: "Advanced"}},
 		{name: "export_ready", fixture: settingsShellFixture{route: "export", ready: true}},
 		{name: "export_not_found", fixture: settingsShellFixture{route: "export", ready: false}},
+		{name: "export_pandoc_failure", fixture: settingsShellFixture{route: "export", ready: true, pandocBroken: true}},
 		{name: "diagnostics_ready", fixture: settingsShellFixture{route: "diagnostics", ready: true}},
+		{name: "feynman_cli_failure", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true, feynmanCLIError: settingsFixtureCLIError}, textAllow: feynmanWideShellTabAllow()},
+		{name: "feynman_doctor_failure", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true, doctorUnparsed: true}, textAllow: feynmanWideShellTabAllow()},
+		{name: "genui_failure_details", fixture: settingsShellFixture{route: "genui", ready: true, genuiBackend: genui.BackendAntigravity, genuiMessage: settingsFixtureGenUINotice, genuiMessageRaw: settingsFixtureGenUIError}},
 		{name: "genui_ready", fixture: settingsShellFixture{route: "genui", ready: true, genuiBackend: genui.BackendAntigravity}},
 		{name: "genui_unset", fixture: settingsShellFixture{route: "genui", ready: false, genuiUnset: true}},
 		{name: "genui_missing", fixture: settingsShellFixture{route: "genui", ready: false, genuiBackend: genui.BackendCodex, genuiStatus: genui.AgentMissing, genuiDetail: "codex-acp was not found."}},

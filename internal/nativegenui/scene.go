@@ -18,6 +18,7 @@ type SceneSettingsState struct {
 	Status       genui.ProbeResult
 	Catalog      genui.ModelCatalog
 	Message      string
+	Detail       string
 	SearchedDirs []string
 	Unset        bool
 }
@@ -33,7 +34,7 @@ func SceneSettings(state SceneSettingsState) nativeui.SettingsPage {
 	if settings.GenUI.Backend == "" && !state.Unset {
 		settings = sceneBackendSettings()
 	}
-	p := &panel{settings: settings, settingsMessage: state.Message}
+	p := &panel{settings: settings, settingsMessage: state.Message, settingsDetail: state.Detail}
 	id, _ := p.settings.GenUI.Active()
 	if state.Status.Status != "" || state.Catalog.Models != nil {
 		s := p.status(id)

@@ -9,6 +9,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -478,15 +479,16 @@ func TestFeynmanSettingsErrorRendersDuringSearchAndRejectsEmptyHostnameURL(t *te
 				})
 			}, 720, 1200)
 			app.Frame()
-			alerts := 0
+			notices := 0
 			for _, txt := range app.Texts() {
-				if txt == "MCP server failed to add" {
-					alerts++
+				if txt == feynmanCLIErrorNotice {
+					notices++
 				}
 			}
-			if alerts != 1 {
-				t.Fatalf("query %q rendered cliError %d times, want exactly 1; texts: %v", queryText, alerts, app.Texts())
+			if notices != 1 {
+				t.Fatalf("query %q rendered the CLI error notice %d times, want exactly 1; texts: %v", queryText, notices, app.Texts())
 			}
+			uitest.HiddenBehindDisclosure(t, app, ui.Rect{}, "Feynman CLI details", portrait.Motion.Expand, "MCP server failed to add")
 		})
 	}
 }

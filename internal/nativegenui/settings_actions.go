@@ -84,10 +84,10 @@ func (p *panel) selectBackend(id string) {
 	}
 	next, err := p.save(workspace.SettingsPatch{GenUI: &workspace.GenUIPatch{Backend: &id}})
 	if err != nil {
-		p.settingsMessage = err.Error()
+		p.fail("The backend could not be switched. Try again.", err)
 		return
 	}
-	p.settingsMessage = ""
+	p.clearFailure()
 	p.settings = next
 	p.setupChecks.reset()
 	p.setupLoads.reset()
@@ -102,10 +102,10 @@ func (p *panel) saveBackend(id string, patch workspace.GenUIBackendPatch) {
 		id: patch,
 	}}})
 	if err != nil {
-		p.settingsMessage = err.Error()
+		p.fail("The backend settings were not saved. Try again.", err)
 		return
 	}
-	p.settingsMessage = ""
+	p.clearFailure()
 	p.settings = next
 }
 
@@ -116,14 +116,14 @@ func (p *panel) selectBackendOption(id string, choice workspace.GenUIBackendPatc
 		return
 	}
 	state.busy = true
-	p.settingsMessage = ""
+	p.clearFailure()
 	go func() {
 		catalog, updated, err := confirm(id, choice)
 		p.after(func() {
 			state := p.status(id)
 			state.busy = false
 			if err != nil {
-				p.settingsMessage = err.Error()
+				p.fail("The agent did not accept the change. Choose a model it offers.", err)
 				return
 			}
 			p.settings = updated
@@ -288,7 +288,7 @@ func (p *panel) testConnectionDone(id string, refreshModels bool, done func(erro
 		return
 	}
 	state.busy = true
-	p.settingsMessage = ""
+	p.clearFailure()
 	probe, refresh := p.probe, p.refresh
 	go func() {
 		var result genui.ProbeResult
@@ -315,7 +315,11 @@ func (p *panel) testConnectionDone(id string, refreshModels bool, done func(erro
 			}
 			state.probe = genui.ModelProbeResult(id, state.probe, state.catalog, refreshErr)
 			err := firstError(probeErr, refreshErr)
-			p.settingsMessage = message(err)
+			if err != nil {
+				p.fail("The agent did not answer. Run the command in Terminal, then choose Test & Refresh.", err)
+			} else {
+				p.clearFailure()
+			}
 			if done != nil {
 				done(err)
 			}
@@ -330,7 +334,13 @@ func (p *panel) signInInTerminal(id string) {
 	}
 	go func() {
 		err := signIn(id)
-		p.after(func() { p.settingsMessage = message(err) })
+		p.after(func() {
+			if err != nil {
+				p.fail("Sign-in did not finish. Run the sign-in command in Terminal, then choose Test & Refresh.", err)
+				return
+			}
+			p.clearFailure()
+		})
 	}()
 }
 
@@ -341,6 +351,21 @@ func firstError(errs ...error) error {
 		}
 	}
 	return nil
+}
+
+func (p *panel) fail(notice string, err error) {
+	var typed *genui.GenError
+	if errors.As(err, &typed) {
+		p.settingsMessage = strings.TrimSpace(typed.Message + " " + typed.Hint)
+		p.settingsDetail = typed.Detail
+		return
+	}
+	p.settingsMessage = notice
+	p.settingsDetail = strings.TrimSpace(err.Error())
+}
+
+func (p *panel) clearFailure() {
+	p.settingsMessage, p.settingsDetail = "", ""
 }
 
 func (p *panel) after(fn func()) {

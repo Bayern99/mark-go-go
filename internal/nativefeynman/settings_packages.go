@@ -14,7 +14,7 @@ func (p *panel) packageSettings(c *ui.Context) {
 		if s.packages != nil {
 			if !s.packages.Parsed {
 				rows.Row(portrait.RowSpec{Title: s.packages.Command, Stacked: true}, func() {
-					resultText(c, "", s.packages.RawOutput, s.packages.Error)
+					resultText(c, "Package list", s.packages.Command, s.packages.RawOutput, s.packages.Error)
 				})
 			} else {
 				for _, item := range s.packages.Packages {

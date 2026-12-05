@@ -53,7 +53,7 @@ func (p *panel) statusSettings(c *ui.Context) {
 				})
 			}
 		} else {
-			resultText(c, s.cliStatus.Command, s.cliStatus.RawOutput, s.cliStatus.Error)
+			resultText(c, "Feynman CLI status", s.cliStatus.Command, s.cliStatus.RawOutput, s.cliStatus.Error)
 		}
 		if s.doctorResult != nil {
 			if s.doctorResult.Parsed {
@@ -66,11 +66,11 @@ func (p *panel) statusSettings(c *ui.Context) {
 					portrait.Alert(c, portrait.Tones.Warning, "Doctor issue", issue)
 				}
 			} else {
-				resultText(c, s.doctorResult.Command, s.doctorResult.RawOutput, s.doctorResult.Error)
+				resultText(c, "Doctor", s.doctorResult.Command, s.doctorResult.RawOutput, s.doctorResult.Error)
 			}
 		}
 		if s.setupPreview != nil {
-			resultText(c, s.setupPreview.Command, s.setupPreview.RawOutput, s.setupPreview.Error)
+			resultText(c, "Setup preview", s.setupPreview.Command, s.setupPreview.RawOutput, s.setupPreview.Error)
 		}
 	})
 }

@@ -167,6 +167,8 @@ func (p *panel) firstMatchingFeynmanSettingsTab(q nativeui.SettingsQuery) string
 	return ""
 }
 
+const feynmanCLIErrorNotice = "The Feynman CLI did not answer. Run it in Terminal, then choose Diagnostics to refresh."
+
 func (p *panel) drawSettingsPage(c *ui.Context, tab string, q nativeui.SettingsQuery) {
 	p.applyPending()
 	p.syncConnection()
@@ -199,7 +201,7 @@ func (p *panel) drawSettingsPage(c *ui.Context, tab string, q nativeui.SettingsQ
 		p.loadSettings(s.root)
 	}
 	if s.cliError != "" && !feynmanDependencyReadiness(p.readiness.State).setup && (!q.Active() || tab == p.firstMatchingFeynmanSettingsTab(q)) {
-		portrait.Alert(c, portrait.Tones.Danger, "Feynman CLI", s.cliError)
+		p.drawCLIError(c, s.cliError)
 	}
 	if s.cliResult != "" && !q.Active() {
 		portrait.OutputBlock(c, "Command result", s.cliResult)
@@ -225,6 +227,17 @@ func (p *panel) drawSettingsPage(c *ui.Context, tab string, q nativeui.SettingsQ
 	if !q.Active() || tab == p.firstMatchingFeynmanSettingsTab(q) {
 		p.drawConfirmation(c)
 	}
+}
+
+func (p *panel) drawCLIError(c *ui.Context, message string) {
+	box := ui.Column(c.Key("research-cli-error"))
+	open := p.collapsibleState("research-cli-error-details")
+	box.FillWidth().Gap(portrait.Form.Gap).Children(func() {
+		portrait.Alert(c, portrait.Tones.Danger, "Feynman CLI error", feynmanCLIErrorNotice)
+		portrait.Disclosure(c.Key("research-cli-error-details"), "Feynman CLI details", open, portrait.DisclosureSpec{}, func() {
+			portrait.OutputBlock(c, "Feynman CLI error", message)
+		})
+	})
 }
 
 func (p *panel) resetSearchSettings() {

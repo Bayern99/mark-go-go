@@ -29,6 +29,7 @@ type Model struct {
 	Preferences       map[string]string
 	PreferenceFile    string
 	PandocStatus      string
+	PandocDetail      string
 }
 
 type Actions struct {

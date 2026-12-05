@@ -20,7 +20,7 @@ func (p *panel) mcpSettings(c *ui.Context) {
 		if s.mcpServers != nil {
 			if !s.mcpServers.Parsed {
 				rows.Row(portrait.RowSpec{Title: s.mcpServers.Command, Stacked: true}, func() {
-					resultText(c, "", s.mcpServers.RawOutput, s.mcpServers.Error)
+					resultText(c, "MCP server list", s.mcpServers.Command, s.mcpServers.RawOutput, s.mcpServers.Error)
 				})
 			} else if len(s.mcpServers.Servers) == 0 {
 				rows.Row(portrait.RowSpec{Title: "No MCP servers configured."}, nil)

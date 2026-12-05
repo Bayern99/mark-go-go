@@ -168,8 +168,8 @@ func TestAWindowlessRejectedModelReportsOnTheNextDraw(t *testing.T) {
 	}
 
 	app.Frame()
-	if p.settingsMessage != rejection {
-		t.Fatalf("the message is %q after the draw, want the rejection", p.settingsMessage)
+	if p.settingsDetail != rejection {
+		t.Fatalf("the detail is %q after the draw, want the rejection", p.settingsDetail)
 	}
 	if p.status(genui.BackendAntigravity).busy {
 		t.Fatal("the next draw left the rejected confirmation running")
@@ -177,7 +177,7 @@ func TestAWindowlessRejectedModelReportsOnTheNextDraw(t *testing.T) {
 	if model := p.settings.GenUI.For(genui.BackendAntigravity).Model; model != "model-a" {
 		t.Fatalf("the rejected choice saved %q, want the previous model", model)
 	}
-	if !app.HasText(rejection) {
+	if !app.HasText(p.settingsMessage) {
 		t.Fatalf("the page hides the applied rejection: %q", app.Texts())
 	}
 }
@@ -211,10 +211,10 @@ func TestAWindowlessSignInFailureReportsOnTheNextDraw(t *testing.T) {
 	}
 
 	app.Frame()
-	if p.settingsMessage != failure {
-		t.Fatalf("the message is %q after the draw, want the sign-in failure", p.settingsMessage)
+	if p.settingsDetail != failure {
+		t.Fatalf("the detail is %q after the draw, want the sign-in failure", p.settingsDetail)
 	}
-	if !app.HasText(failure) {
+	if !app.HasText(p.settingsMessage) {
 		t.Fatalf("the page hides the applied sign-in failure: %q", app.Texts())
 	}
 }

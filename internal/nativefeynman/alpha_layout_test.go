@@ -8,6 +8,8 @@ import (
 
 const alphaAuthenticationMessage = "alphaXiv authentication is required. Run alphaxiv auth login, then return here and retry the request."
 
+const alphaFailureNotice = "alphaXiv did not finish. Run it in Terminal to see what it says."
+
 func fixtureAlphaPanel() *panel {
 	p := fixtureReadyPanel()
 	p.state.selectedTab = "alpha"
@@ -70,7 +72,7 @@ func TestAlphaXivControlsFitNarrowDrawerAndStandardWindow(t *testing.T) {
 				{ui.RoleButton, "alphaXiv annotation get"},
 				{ui.RoleButton, "alphaXiv annotation set"},
 				{ui.RoleButton, "alphaXiv annotation clear"},
-				{ui.RoleAlert, alphaAuthenticationMessage},
+				{ui.RoleAlert, alphaFailureNotice},
 			}
 			bounds := make(map[string]ui.Rect, len(targets))
 			for _, target := range targets {
@@ -106,8 +108,8 @@ func TestAlphaXivControlsFitNarrowDrawerAndStandardWindow(t *testing.T) {
 						t.Errorf("narrow drawer kept %q on the cramped input row: input bounds=%+v, control bounds=%+v", name, bounds[inputName], bounds[name])
 					}
 				}
-				if bounds[alphaAuthenticationMessage].H < standardHeights[alphaAuthenticationMessage] {
-					t.Errorf("narrow authentication message lost lines: bounds=%+v", bounds[alphaAuthenticationMessage])
+				if bounds[alphaFailureNotice].H < standardHeights[alphaFailureNotice] {
+					t.Errorf("narrow failure notice lost lines: bounds=%+v", bounds[alphaFailureNotice])
 				}
 			}
 

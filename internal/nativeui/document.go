@@ -150,7 +150,7 @@ func (s *Shell) pageBar(c *ui.Context, doc workspace.DocumentInfo, m Model, a Ac
 				if b.Clicked() {
 					s.checkpoints = !s.checkpoints
 				}
-				portrait.Popover(c, b, &s.checkpoints, func() { slots.Checkpoints(c) })
+				portrait.PopoverWithSpec(c, b, &s.checkpoints, portrait.PopoverSpec{Keyboard: s.checkpointsKeys.Live(c)}, func() { slots.Checkpoints(c) })
 			}
 		}
 		if m.Feynman {

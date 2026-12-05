@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/nativegenui"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -435,5 +436,38 @@ func TestSavedGhostButtonHasARaisedFaceAndStillActs(t *testing.T) {
 	}
 	if got := texts(app); !strings.Contains(got, "Count is 1") {
 		t.Errorf("the saved action did not run: %s", got)
+	}
+}
+
+func TestCelebrationAnimatesOnPainterFramesAndStopsCleanly(t *testing.T) {
+	view := statementView(t,
+		`$done = false`,
+		`root = Col([Button("Finish", @Set($done, true)), Celebration($done)])`)
+	var reader nativegenui.Reading
+	reader.Load(view)
+	tt := ui.NewTester(reader.View, 400, 320)
+	tt.Frame()
+	if err := tt.Click("Finish"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.FramePending() {
+		t.Fatal("celebration did not schedule painter animation frames")
+	}
+	tt.Advance(200 * time.Millisecond)
+	early := tt.Image()
+	tt.Advance(100 * time.Millisecond)
+	later := tt.Image()
+	diff := 0
+	for i := 0; i+3 < len(early.Pix); i += 4 {
+		if early.Pix[i] != later.Pix[i] || early.Pix[i+1] != later.Pix[i+1] || early.Pix[i+2] != later.Pix[i+2] {
+			diff++
+		}
+	}
+	if diff == 0 {
+		t.Fatal("celebration confetti did not advance between animation frames")
+	}
+	tt.Advance(portrait.Motion.Celebration)
+	if tt.FramePending() {
+		t.Fatal("celebration kept scheduling animation frames after its duration")
 	}
 }

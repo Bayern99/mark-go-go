@@ -114,7 +114,7 @@ type Shell struct {
 	leftWidth, rightWidth, docsSplit               float32
 	sidebarDragOvershoot, docsSplitShown           float32
 	leftToggle, rightToggle                        ui.Handle
-	leftKeys, rightKeys                            portrait.KeyTrigger
+	leftKeys, rightKeys, checkpointsKeys           portrait.KeyTrigger
 	queries                                        map[string]string
 	drills                                         map[string]string
 	scrolls                                        map[string]*ui.ScrollState

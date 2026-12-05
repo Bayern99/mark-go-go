@@ -577,3 +577,84 @@ func TestFeynmanSettingsErrorRendersDuringSearchAndRejectsEmptyHostnameURL(t *te
 		})
 	}
 }
+
+func TestSlashPopoverLandsAtOnceWhileButtonClickAnimates(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.state.draft = ""
+	p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Justify(ui.End).Children(func() { p.composer(c) })
+	}, 640, 600)
+	app.Frame()
+	if err := app.Click("Research prompt"); err != nil {
+		t.Fatal(err)
+	}
+	app.Type("/")
+	app.Frame()
+	first, ok := app.AccessByRole(ui.RolePopup, "Research actions")
+	if !ok {
+		t.Fatalf("typing / did not open Research actions: draft=%q open=%v origin=%v", p.state.draft, p.state.actionsOpen, p.state.actionsOrigin)
+	}
+	app.Advance(300 * time.Millisecond)
+	settled, ok := app.AccessByRole(ui.RolePopup, "Research actions")
+	if !ok {
+		t.Fatal("Research actions closed unexpectedly")
+	}
+	if first.Bounds != settled.Bounds {
+		t.Fatalf("slash-triggered popover animated from %v to %v, want instant settle", first.Bounds, settled.Bounds)
+	}
+	app.Key(0, ui.KeyBackspace)
+	app.Frame()
+	if app.FramePending() {
+		t.Fatal("backspacing / scheduled an exit transition instead of closing at once")
+	}
+	if err := app.Click("Browse workflows, skills and extensions"); err != nil {
+		t.Fatal(err)
+	}
+	btnFirst, ok := app.AccessByRole(ui.RolePopup, "Research actions")
+	if !ok {
+		t.Fatal("Actions button click did not open Research actions")
+	}
+	app.Advance(300 * time.Millisecond)
+	btnSettled, ok := app.AccessByRole(ui.RolePopup, "Research actions")
+	if !ok {
+		t.Fatal("Actions popover disappeared after settling")
+	}
+	if btnFirst.Bounds.Y == btnSettled.Bounds.Y || btnFirst.Bounds.W != btnSettled.Bounds.W {
+		t.Fatalf("pointer-opened Actions popover bounds start=%v settled=%v, want unscaled Y slide", btnFirst.Bounds, btnSettled.Bounds)
+	}
+}
+
+func TestConversationActionsMenuUsesCrispPopSurfaceWithPopupTransition(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.state.sessionsOpen = true
+	app := ui.NewTester(func(c *ui.Context) {
+		portrait.Use(portrait.DefaultSpace, false)
+		ui.Column(c).Fill().Background(portrait.Colors.Chrome).Padding(16).Children(func() { p.sessions(c) })
+	}, 420, 480)
+	app.Frame()
+	if err := app.Click("Conversation actions"); err != nil {
+		t.Fatal(err)
+	}
+	first, ok := app.AccessByRole(ui.RoleMenu, "")
+	if !ok {
+		t.Fatal("conversation actions menu did not open")
+	}
+	app.Advance(300 * time.Millisecond)
+	settled, ok := app.AccessByRole(ui.RoleMenu, "")
+	if !ok {
+		t.Fatal("conversation actions menu disappeared")
+	}
+	if first.Bounds.Y == settled.Bounds.Y || first.Bounds.W != settled.Bounds.W {
+		t.Fatalf("conversation actions menu bounds start=%v settled=%v, want unscaled Y slide", first.Bounds, settled.Bounds)
+	}
+	want := portrait.Materials.Pop.From
+	got := app.Image().RGBAAt(int(settled.Bounds.X+settled.Bounds.W-14), int(settled.Bounds.Y+settled.Bounds.H-14))
+	closeEnough := func(a, b uint8) bool {
+		d := int(a) - int(b)
+		return d >= -4 && d <= 4
+	}
+	if !closeEnough(got.R, want.R) || !closeEnough(got.G, want.G) || !closeEnough(got.B, want.B) {
+		t.Fatalf("conversation actions menu interior rgb(%d,%d,%d), want crisp Pop fill rgb(%d,%d,%d)", got.R, got.G, got.B, want.R, want.G, want.B)
+	}
+}

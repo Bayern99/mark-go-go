@@ -88,18 +88,22 @@ type OverlayMotions struct {
 
 var Overlays = OverlayMotions{
 	DrawerLeft: OverlayMotion{
-		Duration: 190 * time.Millisecond,
-		Spring:   ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001},
-		Ease:     Motion.EaseInOut,
-		From:     ui.Motion{X: -16, Scale: 0.99, Opacity: 1},
-		Exits:    true,
+		Duration:     190 * time.Millisecond,
+		ExitDuration: 120 * time.Millisecond,
+		Spring:       ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001},
+		Ease:         Motion.EaseInOut,
+		From:         ui.Motion{X: -16, Opacity: 1},
+		Exit:         &ui.Motion{X: -16, Opacity: 0},
+		Exits:        true,
 	},
 	DrawerRight: OverlayMotion{
-		Duration: 190 * time.Millisecond,
-		Spring:   ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001},
-		Ease:     Motion.EaseInOut,
-		From:     ui.Motion{X: 16, Scale: 0.99, Opacity: 1},
-		Exits:    true,
+		Duration:     190 * time.Millisecond,
+		ExitDuration: 120 * time.Millisecond,
+		Spring:       ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001},
+		Ease:         Motion.EaseInOut,
+		From:         ui.Motion{X: 16, Opacity: 1},
+		Exit:         &ui.Motion{X: 16, Opacity: 0},
+		Exits:        true,
 	},
 	Scrim: OverlayMotion{Duration: 100 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{}, Exits: true},
 	Popup: OverlayMotion{
@@ -110,7 +114,7 @@ var Overlays = OverlayMotions{
 		Exit:         &ui.Motion{Y: -4, Flip: true, Opacity: 0},
 		Exits:        true,
 	},
-	Tooltip: OverlayMotion{Duration: 80 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{Scale: 0.98}, Exits: false},
+	Tooltip: OverlayMotion{Duration: 80 * time.Millisecond, Ease: Motion.EaseOut, From: ui.Motion{}, Exits: false},
 }
 
 func (o OverlayMotion) Transition(c *ui.Context, keyboard bool) ui.ElementTransition {

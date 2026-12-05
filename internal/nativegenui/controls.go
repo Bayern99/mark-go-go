@@ -826,7 +826,7 @@ var confetti = portrait.Reader.Charts
 func (r *Reading) celebration(c *ui.Context, when bool, state *componentState) {
 	turned := when && !state.flipped && state.started
 	state.flipped, state.started = when, true
-	if c.Preferences().ReduceMotion {
+	if c.Preferences().ReduceMotion || !when {
 		state.running = false
 		return
 	}
@@ -836,15 +836,19 @@ func (r *Reading) celebration(c *ui.Context, when bool, state *componentState) {
 	if !state.running {
 		return
 	}
-	passed := c.Now().Sub(state.date)
 	duration := portrait.Motion.Celebration
-	if passed >= duration || !when {
+	if c.Now().Sub(state.date) >= duration {
 		state.running = false
 		return
 	}
-	c.After(16 * time.Millisecond)
-	progress := float32(passed) / float32(duration)
 	ui.Column(c).Height(0).AlignSelf(ui.Stretch).AccessHidden(true).Draw(func(painter *ui.Painter, box ui.Rect) {
+		passed := painter.Now().Sub(state.date)
+		if passed >= duration {
+			state.running = false
+			return
+		}
+		painter.AnimationFrame()
+		progress := float32(passed) / float32(duration)
 		for i := range 48 {
 			seed := float64(i)
 			spread := float32(math.Sin(seed*12.9898)*0.5 + 0.5)

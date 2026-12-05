@@ -237,17 +237,25 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		}
 	}
 	if doc.ID != "" && m.Git && slots.Checkpoints != nil {
-		add(commandItem{icon: portrait.IconClockCounterClockwise, title: "Checkpoints", detail: "Compare or restore local versions", run: func() { s.checkpoints = true }})
+		add(commandItem{icon: portrait.IconClockCounterClockwise, title: "Checkpoints", detail: "Compare or restore local versions", run: func() { s.checkpoints = true; s.checkpointsKeys.Flip() }})
 	}
 	sidebar := "Hide Sidebar"
 	if !s.sidebarDocked && !s.leftOpen {
 		sidebar = "Show Sidebar"
 	}
-	add(commandItem{icon: portrait.IconSidebar, title: sidebar, keywords: "navigation", keys: shortcutKeys(ui.Cmd, "0"), run: func() { s.toggleSidebar(width); s.sidebarInstant = true; s.persistSidebar(a) }})
+	add(commandItem{icon: portrait.IconSidebar, title: sidebar, keywords: "navigation", keys: shortcutKeys(ui.Cmd, "0"), run: func() {
+		s.toggleSidebar(width)
+		s.sidebarInstant = true
+		s.leftKeys.Flip()
+		s.rightKeys.Flip()
+		s.persistSidebar(a)
+	}})
 	show := func(outline bool) func() {
 		return func() {
 			s.outline = outline
 			s.sidebarInstant = true
+			s.leftKeys.Flip()
+			s.rightKeys.Flip()
 			if width < sidebarDocksAt {
 				s.leftOpen, s.rightOpen = true, false
 			} else {
@@ -258,7 +266,12 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 	add(commandItem{icon: portrait.IconHash, title: "Show Outline", keywords: "navigation", run: show(true)})
 	add(commandItem{icon: portrait.IconFolder, title: "Show Files", keywords: "navigation", run: show(false)})
 	if m.Feynman {
-		add(commandItem{icon: portrait.IconAtom, title: "Toggle Research Panel", keywords: "feynman", keys: shortcutKeys(ui.Cmd|ui.Alt, "0"), run: func() { s.toggleResearch(width); s.persistResearch(a) }})
+		add(commandItem{icon: portrait.IconAtom, title: "Toggle Research Panel", keywords: "feynman", keys: shortcutKeys(ui.Cmd|ui.Alt, "0"), run: func() {
+			s.toggleResearch(width)
+			s.leftKeys.Flip()
+			s.rightKeys.Flip()
+			s.persistResearch(a)
+		}})
 	}
 	for _, plugin := range pluginSettings(m, a) {
 		if plugin.set == nil {

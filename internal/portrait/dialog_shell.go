@@ -39,15 +39,29 @@ func DialogShell(c *ui.Context, key string, open *bool, spec DialogSpec, build f
 	if spec.Role == ui.RoleAuto {
 		spec.Role = ui.RoleDialog
 	}
-	return ui.DialogBase(c.Key(key), open, func(back, panel ui.Element) {
+	applyScrim := func(e ui.Element) {
 		if spec.Nested {
-			back.Background(Colors.Scrim)
+			e.Background(Colors.Scrim)
 		} else if spec.Glass {
-			Materials.Backdrop.Apply(back)
+			Materials.Backdrop.Apply(e)
 		} else if spec.PlainScrim {
-			back.Background(Colors.Scrim)
+			e.Background(Colors.Scrim)
 		} else {
-			back.Background(Colors.ModalScrim)
+			e.Background(Colors.ModalScrim)
+		}
+	}
+	if spec.Drawer {
+		ui.Overlay(c, func() {
+			scrim := ui.Box(c.Key(key + " scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true)
+			applyScrim(scrim)
+			if !spec.Instant {
+				scrim.Transition(Overlays.Scrim.Transition(c, spec.Keyboard))
+			}
+		})
+	}
+	return ui.DialogBase(c.Key(key), open, func(back, panel ui.Element) {
+		if !spec.Drawer {
+			applyScrim(back)
 		}
 		back.AlignItems(ui.Center).Justify(ui.Center)
 		if spec.Drawer {

@@ -272,6 +272,7 @@ type PopoverSpec struct {
 	Title            string
 	Placement        ui.Anchor
 	Opaque           bool
+	Keyboard         bool
 }
 
 func PopoverWithSpec(c *ui.Context, anchor ui.Element, open *bool, spec PopoverSpec, build func()) ui.Element {
@@ -298,7 +299,7 @@ func Popover(c *ui.Context, anchor ui.Element, open *bool, build func()) ui.Elem
 
 func popover(c *ui.Context, anchor ui.Element, open *bool, spec PopoverSpec, build func()) ui.Element {
 	keys := ui.Local(anchor, "popover keys", func() KeyTrigger { return KeyTrigger{} })
-	keyboard := keys != nil && keys.Live(c) || anchor.FocusVisible()
+	keyboard := spec.Keyboard || keys != nil && keys.Live(c) || anchor.FocusVisible()
 	return ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
 		panel.ObserveInput(func(ev ui.InputEvent) {
 			if keys != nil {

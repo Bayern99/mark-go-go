@@ -827,11 +827,7 @@ func (p *panel) drawSources(c *ui.Context, v *documentView, d workspace.Document
 		portrait.Materials.Pop.Apply(actions)
 		reveal := !owner.Valid() || owner.Hovered() || owner.FocusWithin() || corner.Hovered() || corner.FocusWithin() ||
 			v.noteTarget == n.ID || v.previewSource.open && v.previewSource.cardID == n.ID
-		opacity := flag(reveal)
-		if portrait.Animates(c, c.KeyboardInput()) {
-			opacity = actions.AnimateTo(sourceActionsReveal{}, opacity, ui.Animation{Duration: portrait.Motion.Press, Ease: portrait.Motion.EaseOut.Easing(), NonMotion: true})
-		}
-		actions.Opacity(opacity)
+		portrait.RevealFor(c, actions, reveal)
 		actions.Children(func() {
 			for i, id := range n.Sources {
 				ref, s, ok := v.source(id)
@@ -970,15 +966,6 @@ func (p *panel) drawSources(c *ui.Context, v *documentView, d workspace.Document
 	if panel.Dismissed() {
 		closeNote(!panel.PressedOutside())
 	}
-}
-
-type sourceActionsReveal struct{}
-
-func flag(on bool) float32 {
-	if on {
-		return 1
-	}
-	return 0
 }
 
 func highlightCard(reader *Reading, n Node) {

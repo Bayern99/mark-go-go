@@ -246,7 +246,7 @@ func copyButton(c *ui.Context, body string, owners ...ui.Element) {
 			return
 		}
 		from := ui.Motion{Opacity: 0.25, Scale: 0.76}
-		ui.Box(c.Key("check")).Transition(portrait.Transition(c, false, ui.ElementTransition{Duration: portrait.Motion.Morph, Ease: portrait.Motion.EaseOut.Easing(), Enter: &from})).Children(func() {
+		ui.Box(c.Key("check")).Transition(portrait.Transition(c, false, ui.ElementTransition{Duration: portrait.Motion.Morph, Ease: portrait.Motion.EaseOut.Easing(), Colors: true, Enter: &from})).Children(func() {
 			portrait.Glyph(c, icon, portrait.IconSizes.S, ink)
 		})
 	})
@@ -397,9 +397,7 @@ func (p *previewLayout) specialBlock(snap editor.Snapshot, start, end int, kind,
 }
 
 func (d *Document) blockActions(c *ui.Context, block ui.Element, snap editor.Snapshot, start, end int, kind, label string) {
-	row := ui.Row(c).Gap(4).AlignItems(ui.Center)
-	shown := block.Hovered() || block.FocusWithin() || !c.Preferences().Hover()
-	row.Opacity(row.AnimateTo(actionsKey{}, flag(shown), ui.Animation{Duration: portrait.Motion.Switch, Ease: portrait.Motion.EaseOut.Easing(), NonMotion: true}))
+	row := portrait.RevealFor(c, ui.Row(c).Gap(4).AlignItems(ui.Center), block.Hovered() || block.FocusWithin())
 	row.Children(func() {
 		if kind == "footnote" && smallButton(c, "Return to reference "+label, "Return to reference "+label).Clicked() {
 			d.preview.returnTo(label)
@@ -413,15 +411,6 @@ func (d *Document) blockActions(c *ui.Context, block ui.Element, snap editor.Sna
 			d.openDraft(start, end, kind, c.KeyboardInput())
 		}
 	})
-}
-
-type actionsKey struct{}
-
-func flag(b bool) float32 {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 func smallButton(c *ui.Context, title, label string) ui.Element {
@@ -470,8 +459,8 @@ func preserveLines(raw, next string) string {
 }
 
 func (d *Document) drawDraft(c *ui.Context, draft *blockDraft) {
-	in := ui.Motion{Y: -3, Scale: 0.99}
-	ui.Column(c.Key("composer")).FillWidth().TransformOrigin(0.5, 0).Transition(portrait.Transition(c, draft.keyboard, ui.ElementTransition{Duration: portrait.Motion.Expand, Ease: portrait.Motion.EaseOut.Easing(), Enter: &in})).Children(func() {
+	in := ui.Motion{Y: -3}
+	ui.Column(c.Key("composer")).FillWidth().Transition(portrait.Transition(c, draft.keyboard, ui.ElementTransition{Duration: portrait.Motion.Expand, Ease: portrait.Motion.EaseOut.Easing(), Colors: true, Enter: &in})).Children(func() {
 		d.composer(c, draft)
 	})
 }

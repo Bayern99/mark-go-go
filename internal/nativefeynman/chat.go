@@ -544,7 +544,7 @@ func (p *panel) composer(c *ui.Context) {
 					}
 					p.actionsFocusFilter = s.actionsOpen
 				}
-				actionsPopover := portrait.PopoverWithSpec(c, actionsBtn, &s.actionsOpen, portrait.PopoverSpec{Width: portrait.Form.SelectMax, Title: "Research actions", Placement: ui.AnchorTopStart}, func() {
+				actionsPopover := portrait.PopoverWithSpec(c, actionsBtn, &s.actionsOpen, portrait.PopoverSpec{Width: portrait.Form.SelectMax, Title: "Research actions", Placement: ui.AnchorTopStart, Keyboard: p.state.actionsOrigin == actionsFromSlash}, func() {
 					p.commandList(c)
 				})
 				actionsPopover.AttachTo(composer, ui.AnchorTopStart, ui.AnchorBottomStart).Label("Research actions")
@@ -939,7 +939,8 @@ func (p *panel) sessions(c *ui.Context) {
 				At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &p.sessionMenu,
 				Panel: func(panel ui.Element) {
 					panel.MinWidth(portrait.Form.PopupMenuMin).MaxWidth(portrait.Form.MenuMax).Padding(portrait.Form.MenuPad).Gap(portrait.Form.PopoverGap).Radius(portrait.Radii.L)
-					portrait.Materials.GlassOverlay.Apply(panel)
+					portrait.Materials.Pop.Apply(panel)
+					panel.AttachedOrigin().Transition(portrait.Overlays.Popup.Transition(c, c.KeyboardInput()))
 				},
 				Item: func(item ui.Element) {
 					item.Height(portrait.Form.MenuRow).Padding(0, portrait.Form.PadX).Gap(portrait.Form.Gap).Radius(portrait.Form.MenuRadius).AlignItems(ui.Center)

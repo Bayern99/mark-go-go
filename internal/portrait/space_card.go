@@ -118,5 +118,6 @@ func spaceCardTooltip(c *ui.Context, card ui.Element, scheme Scheme) {
 				Caption(c, item.name)
 			}
 		})
+		tip.AttachedOrigin().Transition(Overlays.Tooltip.Transition(c, card.FocusVisible()))
 	})
 }

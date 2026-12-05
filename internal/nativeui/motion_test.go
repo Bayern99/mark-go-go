@@ -726,3 +726,86 @@ func TestSettingsCategoryMidFlightInterruptionSmoothlyRetargets(t *testing.T) {
 		t.Fatal("settings rail kept animating after settling")
 	}
 }
+
+func TestDrawerScrimFadesFullBleedWhilePanelSlidesUnscaled(t *testing.T) {
+	app := narrowShell(ui.Preferences{}, nativeui.Model{Workspace: workspace.WorkspaceSnapshot{Kind: "folder", Name: "Library", Root: "/library"}})
+	app.Frame()
+	baseEdge := app.Image().RGBAAt(476, 180)
+	if err := app.Click("Show navigation"); err != nil {
+		t.Fatal(err)
+	}
+	start := dialogBounds(t, app, "Navigation")
+	edgeStart := app.Image().RGBAAt(476, 180)
+	app.Advance(48 * time.Millisecond)
+	mid := dialogBounds(t, app, "Navigation")
+	edgeMid := app.Image().RGBAAt(476, 180)
+	app.Advance(400 * time.Millisecond)
+	settled := dialogBounds(t, app, "Navigation")
+	edgeSettled := app.Image().RGBAAt(476, 180)
+	if start.H != settled.H || mid.H != settled.H {
+		t.Fatalf("drawer panel scaled during slide: start=%+v mid=%+v settled=%+v", start, mid, settled)
+	}
+	if !(start.X+start.W < mid.X+mid.W && mid.X+mid.W < settled.X+settled.W) {
+		t.Fatalf("drawer did not slide monotonically: start=%+v mid=%+v settled=%+v", start, mid, settled)
+	}
+	if !(edgeStart.R >= edgeMid.R && edgeMid.R > edgeSettled.R) {
+		t.Fatalf("opposite-edge scrim did not fade full-bleed across right margin: base=%v start=%v mid=%v settled=%v", baseEdge, edgeStart, edgeMid, edgeSettled)
+	}
+	if edgeSettled.R >= baseEdge.R-10 {
+		t.Fatalf("opposite edge not dimmed by scrim: base=%v settled=%v", baseEdge, edgeSettled)
+	}
+	app.ClickAt(470, 350)
+	app.Advance(400 * time.Millisecond)
+	if edgeAfter := app.Image().RGBAAt(476, 180); edgeAfter != baseEdge {
+		t.Fatalf("opposite edge did not return to base after drawer exit: got=%v want=%v", edgeAfter, baseEdge)
+	}
+}
+
+func TestCommandBarActionsLandAtOnceWithoutAnimating(t *testing.T) {
+	t.Run("narrow show outline drawer", func(t *testing.T) {
+		app := narrowShell(ui.Preferences{}, nativeui.Model{Workspace: workspace.WorkspaceSnapshot{Kind: "folder", Name: "Library", Root: "/library"}})
+		app.Key(ui.Cmd, ui.KeyK)
+		app.Type("Show Outline")
+		app.Key(0, ui.KeyEnter)
+		start := dialogBounds(t, app, "Navigation")
+		if start.X != 8 {
+			t.Fatalf("command-bar Show Outline drawer X at frame 0 = %v, want 8", start.X)
+		}
+		app.Advance(time.Second)
+		if settled := dialogBounds(t, app, "Navigation"); settled != start {
+			t.Fatalf("command-bar Show Outline drawer moved after frame 0: %v -> %v", start, settled)
+		}
+	})
+	t.Run("narrow toggle research drawer", func(t *testing.T) {
+		app := narrowShell(ui.Preferences{}, nativeui.Model{Feynman: true})
+		app.Key(ui.Cmd, ui.KeyK)
+		app.Type("Toggle Research Panel")
+		app.Key(0, ui.KeyEnter)
+		start := dialogBounds(t, app, "Research")
+		if start.X+start.W != 480-8 {
+			t.Fatalf("command-bar Toggle Research drawer right edge at frame 0 = %v, want %v", start.X+start.W, 480-8)
+		}
+		app.Advance(time.Second)
+		if settled := dialogBounds(t, app, "Research"); settled != start {
+			t.Fatalf("command-bar Toggle Research drawer moved after frame 0: %v -> %v", start, settled)
+		}
+	})
+	t.Run("checkpoints popover", func(t *testing.T) {
+		app := checkpointsShell(ui.Preferences{}, nil)
+		app.Key(ui.Cmd, ui.KeyK)
+		app.Type("Checkpoints")
+		app.Key(0, ui.KeyEnter)
+		first, ok := app.AccessByRole(ui.RolePopup, "")
+		if !ok {
+			t.Fatal("command-bar Checkpoints did not open popover")
+		}
+		app.Advance(time.Second)
+		settled, ok := app.AccessByRole(ui.RolePopup, "")
+		if !ok {
+			t.Fatal("checkpoints popover disappeared after settling")
+		}
+		if first.Bounds != settled.Bounds {
+			t.Fatalf("command-bar Checkpoints animated from %v to %v, want instant settle", first.Bounds, settled.Bounds)
+		}
+	})
+}

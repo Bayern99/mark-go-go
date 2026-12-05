@@ -66,11 +66,11 @@ func TestOverlayMotionsMatchTheWebUIKeyframes(t *testing.T) {
 		from         ui.Motion
 		exits        bool
 	}{
-		{"drawer-left", portrait.Overlays.DrawerLeft, 190 * time.Millisecond, 0, ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001}, m.EaseInOut, ui.Motion{X: -16, Scale: 0.99, Opacity: 1}, true},
-		{"drawer-right", portrait.Overlays.DrawerRight, 190 * time.Millisecond, 0, ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001}, m.EaseInOut, ui.Motion{X: 16, Scale: 0.99, Opacity: 1}, true},
+		{"drawer-left", portrait.Overlays.DrawerLeft, 190 * time.Millisecond, 120 * time.Millisecond, ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001}, m.EaseInOut, ui.Motion{X: -16, Opacity: 1}, true},
+		{"drawer-right", portrait.Overlays.DrawerRight, 190 * time.Millisecond, 120 * time.Millisecond, ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001}, m.EaseInOut, ui.Motion{X: 16, Opacity: 1}, true},
 		{"scrim", portrait.Overlays.Scrim, 100 * time.Millisecond, 0, ui.SpringOptions{}, m.EaseOut, ui.Motion{}, true},
 		{"popup", portrait.Overlays.Popup, 110 * time.Millisecond, 80 * time.Millisecond, ui.SpringOptions{}, m.EaseOut, ui.Motion{Y: -6, Flip: true, Opacity: 1}, true},
-		{"tooltip", portrait.Overlays.Tooltip, 80 * time.Millisecond, 0, ui.SpringOptions{}, m.EaseOut, ui.Motion{Scale: 0.98}, false},
+		{"tooltip", portrait.Overlays.Tooltip, 80 * time.Millisecond, 0, ui.SpringOptions{}, m.EaseOut, ui.Motion{}, false},
 	} {
 		if tc.got.Duration != tc.duration || tc.got.ExitDuration != tc.exitDuration || tc.got.Spring != tc.spring || tc.got.Ease != tc.ease || tc.got.From != tc.from || tc.got.Exits != tc.exits {
 			t.Errorf("%s = %+v, want %v/%v spring %+v %+v from %+v exits %v", tc.name, tc.got, tc.duration, tc.exitDuration, tc.spring, tc.ease, tc.from, tc.exits)
@@ -86,8 +86,8 @@ func TestOverlayTransitionEntersAndExitsUnlessItShouldNotAnimate(t *testing.T) {
 		return got
 	}
 	d := get(portrait.Overlays.DrawerLeft, false, false)
-	if d.Animation == nil || d.Animation.Spring.Duration != 190*time.Millisecond || d.Animation.Spring.Bounce != 0 || d.Animation.Spring.Precision != 0.001 || d.Enter == nil || *d.Enter != portrait.Overlays.DrawerLeft.From || d.Exit == nil || *d.Exit != *d.Enter {
-		t.Fatalf("drawer transition %+v, want critically-damped 190ms spring enter and reverse exit", d)
+	if d.Animation == nil || d.Animation.Spring.Duration != 190*time.Millisecond || d.Animation.Spring.Bounce != 0 || d.Animation.Spring.Precision != 0.001 || d.ExitDuration != 120*time.Millisecond || d.Enter == nil || *d.Enter != portrait.Overlays.DrawerLeft.From || d.Exit == nil || d.Exit.X != -16 || d.Exit.Scale != 0 || d.Exit.Opacity != 0 {
+		t.Fatalf("drawer transition %+v, want critically-damped 190ms unscaled spring enter and 120ms fade-out exit", d)
 	}
 	pop := get(portrait.Overlays.Popup, false, false)
 	if pop.Animation != nil || pop.Duration != 110*time.Millisecond || pop.ExitDuration != 80*time.Millisecond || pop.Enter == nil || pop.Enter.Blur != 0 || pop.Enter.Opacity != 1 || pop.Enter.Scale != 0 || pop.Enter.Y != -6 || !pop.Enter.Flip || pop.Exit == nil || pop.Exit.Scale != 0 || pop.Exit.Y != -4 || pop.Exit.Opacity != 0 || !pop.Exit.Flip {

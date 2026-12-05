@@ -9,8 +9,8 @@ type RowSpec struct {
 }
 
 type Rows struct {
-	c     *ui.Context
-	first bool
+	context func() *ui.Context
+	first   bool
 }
 
 func SettingsCardGroup(c *ui.Context, title string, build func(*Rows)) ui.Element {
@@ -19,7 +19,7 @@ func SettingsCardGroup(c *ui.Context, title string, build func(*Rows)) ui.Elemen
 			GroupHeading(c, title)
 		}
 		card := RaisedCard(c).FillWidth().Clip()
-		rows := Rows{c: c, first: true}
+		rows := Rows{context: func() *ui.Context { return c }, first: true}
 		card.Children(func() { build(&rows) })
 	})
 }
@@ -30,7 +30,7 @@ type rowStack struct {
 }
 
 func (r *Rows) Row(spec RowSpec, control func()) ui.Element {
-	c := r.c
+	c := r.context()
 	if !r.first {
 		ui.Box(c).FillWidth().Height(Editor.Hairline).Background(Colors.Line).AccessHidden(true)
 	}

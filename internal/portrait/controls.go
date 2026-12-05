@@ -28,10 +28,14 @@ var (
 )
 
 func controlLooks(dark bool) {
+	quietPress := flat(black(0.11))
+	if dark {
+		quietPress = flat(white(0.13))
+	}
 	looks = [ActionSecondary + 1]feedback{
 		Raised: {Materials.Raised, Materials.RaisedHover, Materials.RaisedPress, Colors.Ink, Colors.Ink, 0.975},
 		Accent: {Materials.AccentRaised, Materials.AccentRaisedHover, Materials.AccentRaisedPress, Colors.OnAccent, Colors.OnAccent, 0.975},
-		Quiet:  {flat(ui.Transparent), Materials.Row, Materials.RaisedPress, Colors.Ink2, Colors.Ink, 0.97},
+		Quiet:  {flat(ui.Transparent), Materials.Row, quietPress, Colors.Ink2, Colors.Ink, 0.97},
 		Danger: {dangerRest, dangerHover, dangerPress, Tones.Danger.OnSolid, Tones.Danger.OnSolid, 0.975},
 		Link:   {flat(ui.Transparent), flat(ui.Transparent), flat(Colors.AccentSoft), Colors.Accent, Colors.Accent, 0.975},
 	}
@@ -130,8 +134,9 @@ func RowHover(row ui.Element, on bool) {
 		flat(ui.Transparent).Mix(Materials.Row, h).Apply(row)
 		return
 	}
+	press := looks[Quiet].press
 	if p >= 1 {
-		Materials.RaisedPress.Apply(row)
+		press.Apply(row)
 		return
 	}
 	base := flat(ui.Transparent)
@@ -140,7 +145,7 @@ func RowHover(row ui.Element, on bool) {
 	} else if h > 0 {
 		base = base.Mix(Materials.Row, h)
 	}
-	base.Mix(Materials.RaisedPress, p).Apply(row)
+	base.Mix(press, p).Apply(row)
 }
 
 func ClearHover(e ui.Element) {

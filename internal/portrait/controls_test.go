@@ -472,4 +472,28 @@ func TestHoverAndPressReleaseLeaveZeroGhostTrail(t *testing.T) {
 			t.Fatal("segment transition did not settle")
 		}
 	})
+
+	t.Run("row press darkens subtly instead of flashing an opaque white capsule", func(t *testing.T) {
+		tt := ui.NewTester(onChrome(func(c *ui.Context) {
+			row := ui.ButtonBase(c.Key("nav-item")).Label("Plugins").Width(160).Height(32).Radius(portrait.Radii.M)
+			portrait.RowHover(row, row.Hovered())
+		}), 240, 140)
+		tt.Frame()
+		info, _ := tt.AccessByRole(ui.RoleButton, "Plugins")
+		b := info.Bounds
+		chrome := luma(tt, int(b.X+b.W/2), int(b.Y+b.H/2))
+
+		tt.Move(b.X+b.W/2, b.Y+b.H/2)
+		hovered := luma(tt, int(b.X+b.W/2), int(b.Y+b.H/2))
+		if hovered >= chrome {
+			t.Fatalf("hovered row luma %d >= chrome %d, want subtle darkening", hovered, chrome)
+		}
+
+		tt.Press(b.X+b.W/2, b.Y+b.H/2)
+		tt.Advance(portrait.Motion.Press + 10*time.Millisecond)
+		pressed := luma(tt, int(b.X+b.W/2), int(b.Y+b.H/2))
+		if pressed >= hovered {
+			t.Fatalf("pressed row luma %d >= hovered %d (flashed light instead of darkening)", pressed, hovered)
+		}
+	})
 }

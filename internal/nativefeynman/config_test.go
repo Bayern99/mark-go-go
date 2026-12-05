@@ -337,3 +337,43 @@ func TestVirtualizedModelPickerKeyboardNavigationAndSelection(t *testing.T) {
 		t.Fatalf("selected model = %q, want openrouter/model-199", selected)
 	}
 }
+
+func TestResearchPickerRowsStayCrispWithoutWholeListGrayVeil(t *testing.T) {
+	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
+	portrait.Use(portrait.DefaultSpace, false)
+	selected := ""
+	p := &panel{collapsed: make(map[string]*bool)}
+	app := newResearchPickerTester(p, fixtureResearchPicker(&selected))
+	app.Frame()
+	if err := app.Click("Model"); err != nil {
+		t.Fatalf("open Model picker: %v", err)
+	}
+	app.Advance(300 * time.Millisecond)
+
+	row, ok := app.AccessByRole(ui.RoleButton, "Show OpenAI models")
+	if !ok {
+		t.Fatal("missing unselected OpenAI provider row")
+	}
+	img := app.Image()
+	wantBg := portrait.Materials.Pop.From
+	bgPx := img.RGBAAt(int(row.Bounds.X+row.Bounds.W-24), int(row.Bounds.Y+row.Bounds.H/2))
+	closeEnough := func(a, b uint8) bool {
+		d := int(a) - int(b)
+		return d >= -2 && d <= 2
+	}
+	if !closeEnough(bgPx.R, wantBg.R) || !closeEnough(bgPx.G, wantBg.G) || !closeEnough(bgPx.B, wantBg.B) {
+		t.Fatalf("unselected picker row background rgb(%d,%d,%d) veiled, want crisp Pop rgb(%d,%d,%d)", bgPx.R, bgPx.G, bgPx.B, wantBg.R, wantBg.G, wantBg.B)
+	}
+	minLuma := uint32(255 * 3)
+	for y := int(row.Bounds.Y + 4); y < int(row.Bounds.Y+row.Bounds.H/2+4); y++ {
+		for x := int(row.Bounds.X + 8); x < int(row.Bounds.X+70); x++ {
+			px := img.RGBAAt(x, y)
+			if l := uint32(px.R) + uint32(px.G) + uint32(px.B); l < minLuma {
+				minLuma = l
+			}
+		}
+	}
+	if minLuma > 180 {
+		t.Fatalf("unselected picker row text darkest RGB sum = %d (washed out gray), want crisp dark ink <= 180", minLuma)
+	}
+}

@@ -358,10 +358,7 @@ func (p *panel) configPicker(c *ui.Context, picker researchPicker) {
 			}
 			ui.List(c.Key("research-picker-options-"+picker.key), &state.list, len(rows), func(i int) {
 				row := rows[i]
-				choice := p.pickerRowView(c, picker, row)
-				if i == state.cursor {
-					portrait.RowWash(c, choice, true, "research-picker-cursor-"+picker.key)
-				}
+				choice := p.pickerRowView(c, picker, row, i == state.cursor)
 				if p.pickerFocus == picker.key && state.focus == i {
 					choice.Focus()
 					p.pickerFocus = ""
@@ -374,12 +371,9 @@ func (p *panel) configPicker(c *ui.Context, picker researchPicker) {
 			ui.Scroll(c.Key("research-picker-options-" + picker.key)).MaxHeight(portrait.Form.ListMax).FillWidth().Label(picker.label + " choices").Children(func() {
 				ui.Column(c).FillWidth().Children(func() {
 					for i, row := range rows {
-						choice := p.pickerRowView(c, picker, row)
-						if i == state.cursor {
-							portrait.RowWash(c, choice, true, "research-picker-cursor-"+picker.key)
-							if state.scrollCursor {
-								choice.ScrollIntoView()
-							}
+						choice := p.pickerRowView(c, picker, row, i == state.cursor)
+						if i == state.cursor && state.scrollCursor {
+							choice.ScrollIntoView()
 						}
 						if p.pickerFocus == picker.key && state.focus == i {
 							choice.Focus().ScrollIntoView()
@@ -438,7 +432,7 @@ func chooseResearchPickerValue(picker researchPicker, value string, open *bool, 
 	button.Focus()
 }
 
-func (p *panel) pickerRowView(c *ui.Context, picker researchPicker, row pickerRow) ui.Element {
+func (p *panel) pickerRowView(c *ui.Context, picker researchPicker, row pickerRow, highlighted bool) ui.Element {
 	if row.section != "" {
 		portrait.SectionLabel(c, row.section).Padding(portrait.Form.Gap, portrait.Form.PadX, portrait.Form.PopoverGap, portrait.Form.PadX).Role(ui.RoleHeading)
 	}
@@ -446,7 +440,7 @@ func (p *panel) pickerRowView(c *ui.Context, picker researchPicker, row pickerRo
 	if row.kind != pickerChoice {
 		key = "research-picker-provider-" + picker.key + "-" + row.provider + "-" + strconv.Itoa(int(row.kind))
 	}
-	spec := portrait.ListRowSpec{Title: row.item.label, Detail: row.item.detail, Label: row.label(), Selected: row.item.current, Glass: true}
+	spec := portrait.ListRowSpec{Title: row.item.label, Detail: row.item.detail, Label: row.label(), Selected: row.item.current, Highlighted: highlighted && !row.item.current, Glass: true}
 	switch row.kind {
 	case pickerBack:
 		spec.Icon, spec.Title, spec.Detail = portrait.IconCaretLeft, "Back", providerLabel(row.provider)

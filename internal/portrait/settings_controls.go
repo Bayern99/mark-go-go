@@ -210,6 +210,7 @@ type ListRowSpec struct {
 	Title, Detail string
 	Trailing      func()
 	Selected      bool
+	Highlighted   bool
 	Disabled      bool
 	Glass         bool
 	Group, Label  string
@@ -236,7 +237,7 @@ func ListRow(c *ui.Context, spec ListRowSpec) ui.Element {
 			RowCapsule(c, row, true, spec.Group)
 		}
 	} else {
-		RowHover(row, row.Hovered())
+		RowHover(row, row.Hovered() || spec.Highlighted)
 		if spec.Group != "" {
 			row.ZIndex(1)
 		}
@@ -244,11 +245,11 @@ func ListRow(c *ui.Context, spec ListRowSpec) ui.Element {
 	row.Children(func() {
 		switch {
 		case spec.Icon.Glyph != "":
-			GlyphWith(c, spec.Icon, IconSizes.M, GlyphSpec{Color: iconInk, Disabled: spec.Disabled}).Shrink(0)
+			GlyphWith(c, spec.Icon, IconSizes.M, GlyphSpec{Color: iconInk, Disabled: spec.Disabled}).Shrink(0).ZIndex(1)
 		case spec.IconColumn:
-			ui.Box(c).Size(IconSizes.M, IconSizes.M).Shrink(0).AccessHidden(true)
+			ui.Box(c).Size(IconSizes.M, IconSizes.M).Shrink(0).AccessHidden(true).ZIndex(1)
 		}
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).ZIndex(1).Children(func() {
 			title := Label(c, spec.Title).MaxLines(1).Ellipsis("…")
 			if spec.Selected {
 				title.FontWeight(500)
@@ -258,7 +259,7 @@ func ListRow(c *ui.Context, spec ListRowSpec) ui.Element {
 			}
 		})
 		if spec.Trailing != nil {
-			spec.Trailing()
+			ui.Row(c).Shrink(0).AlignItems(ui.Center).ZIndex(1).Children(spec.Trailing)
 		}
 	})
 	return row

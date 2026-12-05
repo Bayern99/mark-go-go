@@ -56,6 +56,7 @@ type panel struct {
 	chatReady            bool
 	chatLastY            float32
 	chatLastMaxY         float32
+	chatSeen             chatMark
 	filesScroll          ui.ScrollState
 	alphaScroll          ui.ScrollState
 	commandQuery         string

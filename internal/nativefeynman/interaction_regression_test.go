@@ -172,6 +172,91 @@ func TestStreamingChatFollowsOnlyWhileReaderIsAtBottom(t *testing.T) {
 	}
 }
 
+func TestJumpToLatestAppearsOnlyForUnseenContentAndResumesFollow(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.state.draft = ""
+	p.state.status = statusWorking
+	p.state.messages = nil
+	app := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() { p.chat(c) })
+	}, 480, 360)
+	app.Frame()
+	paragraph := func(i int) string {
+		return fmt.Sprintf("Paragraph %d: streamed research content with enough words to occupy a full line.", i)
+	}
+	for i := 1; i <= 30; i++ {
+		p.state.messages = append(p.state.messages, message{kind: "assistant", messageID: fmt.Sprintf("jump-%d", i), text: paragraph(i)})
+	}
+	for range 30 {
+		app.Advance(time.Second)
+		app.Frame()
+	}
+	jump := func() (ui.AccessInfo, bool) { return app.AccessByRole(ui.RoleButton, "Jump to the latest message") }
+	if _, ok := jump(); ok {
+		t.Fatal("Jump to latest is shown while the conversation follows the bottom")
+	}
+	scroll, ok := app.AccessByRole(ui.RoleScroll, "Feynman conversation")
+	if !ok {
+		t.Fatal("conversation scroll is missing")
+	}
+	app.Wheel(scroll.Bounds.X+scroll.Bounds.W/2, scroll.Bounds.Y+scroll.Bounds.H/2, 0, -240)
+	app.Advance(time.Second)
+	app.Frame()
+	if p.chatFollow {
+		t.Fatal("wheel-up did not release follow")
+	}
+	if _, ok := jump(); ok {
+		t.Fatal("Jump to latest is shown after scrolling up with no new content")
+	}
+	p.state.messages = append(p.state.messages, message{kind: "assistant", messageID: "jump-31", text: paragraph(31)})
+	app.Frame()
+	button, ok := jump()
+	if !ok {
+		t.Fatal("Jump to latest is missing after new content arrived above the bottom")
+	}
+	if p.chatFollow {
+		t.Fatal("new content resumed follow before the reader asked")
+	}
+	app.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	for range 5 {
+		app.Advance(time.Second)
+		app.Frame()
+	}
+	if !p.chatFollow || p.chatScroll.Y < p.chatScroll.MaxY-portrait.Editor.Hairline {
+		t.Fatalf("Jump to latest did not return to the bottom: Y=%v MaxY=%v follow=%t", p.chatScroll.Y, p.chatScroll.MaxY, p.chatFollow)
+	}
+	if !app.HasText("Paragraph 31") {
+		t.Fatal("the latest paragraph is not visible after jumping")
+	}
+	if _, ok := jump(); ok {
+		t.Fatal("Jump to latest stays after returning to the bottom")
+	}
+	app.Wheel(scroll.Bounds.X+scroll.Bounds.W/2, scroll.Bounds.Y+scroll.Bounds.H/2, 0, -240)
+	app.Advance(time.Second)
+	app.Frame()
+	p.state.messages[len(p.state.messages)-1].text += " More streamed words."
+	app.Frame()
+	if _, ok := jump(); !ok {
+		t.Fatal("Jump to latest is missing after the streamed reply grew above the bottom")
+	}
+	for range 40 {
+		if app.Focused("Jump to the latest message") {
+			break
+		}
+		app.Key(0, ui.KeyTab)
+		app.Frame()
+	}
+	if !app.Focused("Jump to the latest message") {
+		t.Fatal("Tab never reaches Jump to latest")
+	}
+	app.Key(0, ui.KeyEnter)
+	app.Frame()
+	app.Frame()
+	if !p.chatFollow || p.chatScroll.Y < p.chatScroll.MaxY-portrait.Editor.Hairline {
+		t.Fatalf("Enter on Jump to latest did not return to the bottom: Y=%v MaxY=%v follow=%t", p.chatScroll.Y, p.chatScroll.MaxY, p.chatFollow)
+	}
+}
+
 func TestFilterableQuestionCannotConfirmInvisibleSelection(t *testing.T) {
 	p := fixtureReadyPanel()
 	question := feynman.ResearchUpdate{Kind: "select", RequestID: "filtered", Text: "Choose a source"}

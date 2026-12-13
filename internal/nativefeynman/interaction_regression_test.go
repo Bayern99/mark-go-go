@@ -365,17 +365,17 @@ func TestSlashPopoverStaysAboveComposerAndRemembersEscape(t *testing.T) {
 	}
 	app.Key(0, ui.KeyEscape)
 	app.Frame()
-	if p.state.actionsOpen || p.state.actionsOrigin != actionsSuppressed {
+	if p.state.actionsOpen() || p.state.actionsOrigin != actionsSuppressed {
 		t.Fatal("Escape did not dismiss and remember the slash popover")
 	}
 	app.Type("iew")
 	app.Frame()
-	if p.state.actionsOpen {
+	if p.state.actionsOpen() {
 		t.Fatal("continuing the dismissed slash draft reopened the popover")
 	}
 	app.Type("/x")
 	app.Frame()
-	if p.state.actionsOpen {
+	if p.state.actionsOpen() {
 		t.Fatal("a path-like slash draft reopened the popover")
 	}
 	app.Key(0, ui.KeyBackspace)
@@ -384,20 +384,23 @@ func TestSlashPopoverStaysAboveComposerAndRemembersEscape(t *testing.T) {
 	if p.state.draft != "/review" {
 		t.Fatalf("draft after editing back = %q, want /review", p.state.draft)
 	}
-	if p.state.actionsOpen || p.state.actionsOrigin != actionsSuppressed {
-		t.Fatalf("matching slash draft reopened or reset suppression: open %v origin %v", p.state.actionsOpen, p.state.actionsOrigin)
+	if p.state.actionsOpen() || p.state.actionsOrigin != actionsSuppressed {
+		t.Fatalf("matching slash draft reopened or reset suppression: open %v origin %v", p.state.actionsOpen(), p.state.actionsOrigin)
 	}
 	if err := app.Click("Browse workflows, skills and extensions"); err != nil {
 		t.Fatal(err)
 	}
 	app.Frame()
-	if !p.state.actionsOpen || p.state.actionsOrigin == actionsSuppressed {
+	if !p.state.actionsOpen() || p.state.actionsOrigin == actionsSuppressed {
 		t.Fatal("manual Actions click did not reopen the dismissed popover")
 	}
 	if err := app.Click("Filter research actions"); err != nil {
 		t.Fatal(err)
 	}
-	app.Type("iew")
+	if p.commandQuery != "" {
+		t.Fatalf("manual Actions retained the dismissed slash filter %q", p.commandQuery)
+	}
+	app.Type("review")
 	app.Frame()
 	p.state.draft = "/summarize"
 	app.Frame()
@@ -413,17 +416,27 @@ func TestSlashPopoverStaysAboveComposerAndRemembersEscape(t *testing.T) {
 }
 
 func TestSlashCommandsRejectPathsAndMissingCommands(t *testing.T) {
-	p := fixtureReadyPanel()
-	p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-	for _, draft := range []string{"/Users/ada/notes.md", "/tmp/input.md", "/unknown"} {
-		if p.slashCommandMatches(draft) {
-			t.Errorf("%q unexpectedly opens research actions", draft)
-		}
-	}
-	for _, draft := range []string{"/", "/rev"} {
-		if !p.slashCommandMatches(draft) {
-			t.Errorf("%q should open matching research actions", draft)
-		}
+	for _, tc := range []struct {
+		draft string
+		open  bool
+	}{
+		{draft: "/Users/ada/notes.md"}, {draft: "/tmp/input.md"}, {draft: "/unknown"},
+		{draft: "/", open: true}, {draft: "/rev", open: true},
+	} {
+		t.Run(tc.draft, func(t *testing.T) {
+			p := fixtureReadyPanel()
+			p.state.draft = ""
+			p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
+			app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+			if err := app.Click("Research prompt"); err != nil {
+				t.Fatal(err)
+			}
+			app.Type(tc.draft)
+			_, open := app.AccessByRole(ui.RolePopup, "Research actions")
+			if open != tc.open {
+				t.Fatalf("draft %q opened actions = %t, want %t", tc.draft, open, tc.open)
+			}
+		})
 	}
 }
 
@@ -440,12 +453,12 @@ func TestSlashPopoverShowsEmptyStateWhenDraftStopsMatching(t *testing.T) {
 	}
 	app.Type("rev")
 	app.Frame()
-	if !p.state.actionsOpen {
+	if !p.state.actionsOpen() {
 		t.Fatal("expected /rev to open Research actions")
 	}
 	app.Type("zzz")
 	app.Frame()
-	if !p.state.actionsOpen || !app.HasText("No matching workflows, skills or extensions.") {
+	if !p.state.actionsOpen() || !app.HasText("No matching workflows, skills or extensions.") {
 		t.Fatal("slash popover did not show its empty state after typing /revzzz")
 	}
 	if p.commandQuery != "revzzz" {
@@ -578,7 +591,7 @@ func TestFeynmanSettingsErrorRendersDuringSearchAndRejectsEmptyHostnameURL(t *te
 	}
 }
 
-func TestSlashPopoverLandsAtOnceWhileButtonClickAnimates(t *testing.T) {
+func TestSlashAndButtonActionsOpenInPlace(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.draft = ""
 	p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
@@ -593,7 +606,7 @@ func TestSlashPopoverLandsAtOnceWhileButtonClickAnimates(t *testing.T) {
 	app.Frame()
 	first, ok := app.AccessByRole(ui.RolePopup, "Research actions")
 	if !ok {
-		t.Fatalf("typing / did not open Research actions: draft=%q open=%v origin=%v", p.state.draft, p.state.actionsOpen, p.state.actionsOrigin)
+		t.Fatalf("typing / did not open Research actions: draft=%q open=%v origin=%v", p.state.draft, p.state.actionsOpen(), p.state.actionsOrigin)
 	}
 	app.Advance(300 * time.Millisecond)
 	settled, ok := app.AccessByRole(ui.RolePopup, "Research actions")
@@ -620,8 +633,8 @@ func TestSlashPopoverLandsAtOnceWhileButtonClickAnimates(t *testing.T) {
 	if !ok {
 		t.Fatal("Actions popover disappeared after settling")
 	}
-	if btnFirst.Bounds.Y == btnSettled.Bounds.Y || btnFirst.Bounds.W != btnSettled.Bounds.W {
-		t.Fatalf("pointer-opened Actions popover bounds start=%v settled=%v, want unscaled Y slide", btnFirst.Bounds, btnSettled.Bounds)
+	if btnFirst.Bounds != btnSettled.Bounds || btnFirst.Bounds != first.Bounds {
+		t.Fatalf("pointer-opened Actions popover bounds start=%v settled=%v, want the same stable position as slash input", btnFirst.Bounds, btnSettled.Bounds)
 	}
 }
 
@@ -646,7 +659,7 @@ func TestConversationActionsMenuUsesCrispPopSurfaceWithPopupTransition(t *testin
 		t.Fatal("conversation actions menu disappeared")
 	}
 	if first.Bounds.Y == settled.Bounds.Y || first.Bounds.W != settled.Bounds.W {
-		t.Fatalf("conversation actions menu bounds start=%v settled=%v, want unscaled Y slide", first.Bounds, settled.Bounds)
+		t.Fatalf("conversation actions menu bounds start=%v settled=%v, want movement at a fixed width", first.Bounds, settled.Bounds)
 	}
 	want := portrait.Materials.Pop.From
 	got := app.Image().RGBAAt(int(settled.Bounds.X+settled.Bounds.W-14), int(settled.Bounds.Y+settled.Bounds.H-14))

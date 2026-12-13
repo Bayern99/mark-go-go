@@ -13,10 +13,64 @@ type connectionStatus string
 
 const (
 	statusOffline    connectionStatus = "offline"
+	statusQueued     connectionStatus = "queued"
 	statusConnecting connectionStatus = "connecting"
 	statusReady      connectionStatus = "ready"
 	statusWorking    connectionStatus = "working"
 )
+
+type connectionEvent uint8
+
+const (
+	connectionRequested connectionEvent = iota
+	connectionStarted
+	connectionEstablished
+	conversationSelected
+	turnStarted
+	turnFinished
+	connectionLost
+)
+
+func (s *paneState) transition(event connectionEvent) {
+	switch event {
+	case connectionRequested:
+		if s.status == statusOffline {
+			s.status = statusQueued
+			s.error = ""
+		}
+	case connectionStarted:
+		if s.status == statusQueued {
+			s.status = statusConnecting
+		}
+	case connectionEstablished:
+		if s.status == statusConnecting {
+			s.status = statusReady
+		}
+	case conversationSelected:
+		if s.status == statusReady {
+			s.status = statusConnecting
+		}
+	case turnStarted:
+		if s.status == statusReady || s.status == statusConnecting {
+			s.status = statusWorking
+		}
+	case turnFinished:
+		if s.status == statusWorking {
+			s.status = statusReady
+			s.progress = ""
+		}
+	case connectionLost:
+		s.status = statusOffline
+		s.progress = ""
+		s.permission = nil
+	}
+}
+
+func (s connectionStatus) acceptsUpdates() bool {
+	return s == statusReady || s == statusWorking || s == statusConnecting
+}
+
+func (s connectionStatus) connecting() bool { return s == statusQueued || s == statusConnecting }
 
 type message struct {
 	kind      string
@@ -38,6 +92,7 @@ type paneState struct {
 	commands      []feynman.ResearchCommand
 	configs       []feynman.ResearchConfig
 	models        []feynman.ResearchModel
+	modelOptions  []researchPickerItem
 	thinking      []string
 	thinkingLevel string
 	session       feynman.ResearchSessionState
@@ -58,7 +113,6 @@ type paneState struct {
 	failedSources []string
 	includeDoc    bool
 	selectedTab   string
-	actionsOpen   bool
 	actionsOrigin actionsOrigin
 	sessionsOpen  bool
 	sessionRows   []feynman.ResearchConversation
@@ -114,6 +168,7 @@ func (s *paneState) resetConversation() {
 	s.commands = nil
 	s.configs = nil
 	s.models = nil
+	s.modelOptions = nil
 	s.thinking = nil
 	s.thinkingLevel = ""
 	s.session = feynman.ResearchSessionState{}
@@ -182,6 +237,7 @@ func (s *paneState) receive(update feynman.ResearchUpdate) {
 		}
 		if update.Models != nil {
 			s.models = append([]feynman.ResearchModel(nil), update.Models...)
+			s.modelOptions = nil
 		}
 		if update.ThinkingLevels != nil {
 			s.thinking = append([]string(nil), update.ThinkingLevels...)
@@ -206,7 +262,7 @@ func (s *paneState) receive(update feynman.ResearchUpdate) {
 	case "progress":
 		s.progress = text
 		if update.EventType == "agent_start" || update.EventType == "turn_start" {
-			s.status = statusWorking
+			s.transition(turnStarted)
 		}
 	case "compactionStart":
 		s.progress = text
@@ -242,7 +298,7 @@ func (s *paneState) receive(update feynman.ResearchUpdate) {
 		}
 	case "agentSettled":
 		s.progress = ""
-		s.status = statusReady
+		s.transition(turnFinished)
 		status := "interrupted"
 		if update.Aborted {
 			status = "cancelled"
@@ -295,9 +351,7 @@ func (s *paneState) receive(update feynman.ResearchUpdate) {
 			s.permission = nil
 		}
 	case "error":
-		s.status = statusOffline
-		s.progress = ""
-		s.permission = nil
+		s.transition(connectionLost)
 		s.statuses = make(map[string]string)
 		s.error = text
 		s.reconcilePendingSteps("interrupted")

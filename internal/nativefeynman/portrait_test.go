@@ -225,8 +225,9 @@ func TestResearchSendButtonSinksWhilePressed(t *testing.T) {
 	}
 }
 
-func TestResearchToolbarSeparatesTextActionsFromIconControls(t *testing.T) {
+func TestResearchToolbarHighlightsOnlyTheOpenMenu(t *testing.T) {
 	p := fixtureReadyPanel()
+	p.state.commands = []feynman.ResearchCommand{{Name: "summarize"}}
 	app := ui.NewTester(func(c *ui.Context) { drawWidePane(c, p) }, 1280, 820)
 	app.Frame()
 	edge := func(name string) (inside, outside uint32) {
@@ -241,23 +242,24 @@ func TestResearchToolbarSeparatesTextActionsFromIconControls(t *testing.T) {
 			return r + g + b
 		}
 		y := info.Bounds.Y + info.Bounds.H/2
+		if info.Bounds.X < 2 {
+			return at(info.Bounds.X+info.Bounds.W-3, y), at(info.Bounds.X+info.Bounds.W+2, y)
+		}
 		return at(info.Bounds.X+3, y), at(info.Bounds.X-2, y)
 	}
-	for _, name := range []string{"Workspace conversation history", "Attach source files"} {
+	for _, name := range []string{"Workspace conversation history", "Attach source files", actionsLabel, "Model", "Thinking level"} {
 		if inside, outside := edge(name); inside != outside {
 			t.Errorf("%s paints a raised fill at rest: %d vs surrounding %d", name, inside, outside)
 		}
 	}
-	actions, ok := app.AccessByRole(ui.RoleButton, "Browse workflows, skills and extensions")
-	if !ok {
-		t.Fatal("missing Actions")
+	if err := app.Click(actionsLabel); err != nil {
+		t.Fatal(err)
 	}
-	img := app.Image()
-	x := int(actions.Bounds.X + actions.Bounds.W/2)
-	y := int(actions.Bounds.Y+actions.Bounds.H) + 1
-	if shadow, ground := img.RGBAAt(x, y), img.RGBAAt(x, y+9); shadow.R >= ground.R {
-		t.Fatalf("Actions casts no shadow below its edge: %v on %v", shadow, ground)
+	inside, outside := edge(actionsLabel)
+	if inside == outside {
+		t.Error("opening Actions did not mark the active trigger")
 	}
+	app.Key(0, ui.KeyEscape)
 	p.state.sessionsOpen = true
 	app.Frame()
 	if inside, outside := edge("Workspace conversation history"); inside == outside {

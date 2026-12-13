@@ -10,10 +10,10 @@ import (
 )
 
 func (p *panel) run(run func() error) {
-	root := p.state.root
+	s := p.state
 	p.spawn(func() {
 		err := run()
-		p.update(root, func() {
+		p.update(s, func() {
 			if err != nil {
 				p.state.error = err.Error()
 			}
@@ -22,9 +22,10 @@ func (p *panel) run(run func() error) {
 }
 
 func (p *panel) loadSessions(root string) {
+	s := p.state
 	p.spawn(func() {
 		rows, err := p.host.Sessions(p.window.Context(), root)
-		p.update(root, func() {
+		p.update(s, func() {
 			if err != nil {
 				p.state.error = err.Error()
 				return
@@ -69,11 +70,13 @@ func (p *panel) send() bool {
 	s.draft = ""
 	s.sources = nil
 	s.submissionHint = ""
-	s.status, s.progress, s.error = statusWorking, "Working…", ""
+	s.transition(turnStarted)
+	s.progress, s.error = "Working…", ""
 	p.chatFollow = true
 	if win := p.window.Native(); win != nil {
 		win.Invalidate()
 	}
+	update := p.sessionUpdater()
 	p.spawn(func() {
 		var proposed string
 		var err error
@@ -91,15 +94,12 @@ func (p *panel) send() bool {
 				err = submitProposal(p.review, root, document, base, proposed)
 			}
 		}
-		p.updateSession(root, func() {
+		update(func() {
 			if err != nil {
 				p.state.error = err.Error()
 				p.state.restoreDraft(rawDraft, sources)
 			}
-			if p.state.status == statusWorking {
-				p.state.status = statusReady
-				p.state.progress = ""
-			}
+			p.state.transition(turnFinished)
 			p.refreshFiles(root)
 		})
 	})
@@ -128,6 +128,7 @@ func (p *panel) queueMessage(steer bool) bool {
 	if win := p.window.Native(); win != nil {
 		win.Invalidate()
 	}
+	update := p.sessionUpdater()
 	p.spawn(func() {
 		var err error
 		if steer {
@@ -135,7 +136,7 @@ func (p *panel) queueMessage(steer bool) bool {
 		} else {
 			err = p.host.FollowUp(p.window.Context(), root, text, sources)
 		}
-		p.updateSession(root, func() {
+		update(func() {
 			if err != nil {
 				p.state.error = err.Error()
 				p.state.restoreDraft(rawDraft, sources)
@@ -170,7 +171,7 @@ func mergeSources(first, second []string) []string {
 
 func (p *panel) attachSources() {
 	s := p.state
-	if s.root == "" || s.status == statusOffline || s.status == statusConnecting {
+	if s.root == "" || s.status == statusOffline || s.status.connecting() {
 		return
 	}
 	root := s.root
@@ -201,14 +202,14 @@ func (p *panel) runUpdate(run func() (func(), error), done ...func(error)) {
 	if p.state.cliBusy {
 		return
 	}
-	root := p.state.root
+	s := p.state
 	p.state.cliBusy = true
 	if win := p.window.Native(); win != nil {
 		win.Invalidate()
 	}
 	p.spawn(func() {
 		apply, err := run()
-		p.update(root, func() {
+		p.update(s, func() {
 			p.state.cliBusy = false
 			if err != nil {
 				p.state.error = err.Error()
@@ -225,7 +226,8 @@ func (p *panel) answerQuestion(value string, cancelled bool, useTool ...bool) {
 	if question == nil || question.RequestID == "" || p.questionPending {
 		return
 	}
-	root, requestID, kind := p.state.root, question.RequestID, question.Kind
+	s := p.state
+	root, requestID, kind := s.root, question.RequestID, question.Kind
 	toolPrompt := ""
 	if len(useTool) > 0 && useTool[0] {
 		for _, option := range question.Options {
@@ -239,6 +241,7 @@ func (p *panel) answerQuestion(value string, cancelled bool, useTool ...bool) {
 		}
 	}
 	p.questionPending = true
+	update := p.sessionUpdater()
 	p.spawn(func() {
 		var err error
 		switch kind {
@@ -252,7 +255,7 @@ func (p *panel) answerQuestion(value string, cancelled bool, useTool ...bool) {
 			}
 			err = p.host.Answer(p.window.Context(), root, requestID, value)
 		}
-		p.updateSession(root, func() {
+		update(func() {
 			p.questionPending = false
 			if err != nil {
 				p.state.error = err.Error()
@@ -341,7 +344,7 @@ func (p *panel) selectSession(id string) {
 		return
 	}
 	root := p.state.root
-	p.state.status = statusConnecting
+	p.state.transition(conversationSelected)
 	p.runUpdate(func() (func(), error) {
 		err := p.host.SelectSession(p.window.Context(), root, id)
 		if err != nil {
@@ -360,9 +363,7 @@ func (p *panel) selectSession(id string) {
 }
 
 func (p *panel) finishSessionSwitch(state feynman.ResearchSessionState, rows []feynman.ResearchConversation, err error) {
-	if p.state.status == statusConnecting {
-		p.state.status = statusReady
-	}
+	p.state.transition(connectionEstablished)
 	if err != nil {
 		p.state.error = err.Error()
 		return

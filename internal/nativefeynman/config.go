@@ -2,7 +2,6 @@ package nativefeynman
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
@@ -11,6 +10,7 @@ import (
 )
 
 type researchPickerItem struct {
+	provider    string
 	value       string
 	label       string
 	detail      string
@@ -31,12 +31,15 @@ type researchPicker struct {
 const pickerVirtualThreshold = 16
 
 type researchPickerState struct {
-	query, provider string
-	cursor, focus   int
-	reset           bool
-	scrollCursor    bool
-	list            ui.ListState
-	rows            []pickerRow
+	query        string
+	cursor       int
+	reset        bool
+	scrollCursor bool
+	focusCursor  bool
+	list         ui.ListState
+	rows         []pickerRow
+	modelCache   modelPickerCache
+	viewport     float32
 }
 
 func (p *panel) pickerState(key string) *researchPickerState {
@@ -44,7 +47,7 @@ func (p *panel) pickerState(key string) *researchPickerState {
 		p.pickerStates = make(map[string]*researchPickerState)
 	}
 	if p.pickerStates[key] == nil {
-		p.pickerStates[key] = &researchPickerState{focus: -1}
+		p.pickerStates[key] = &researchPickerState{}
 	}
 	return p.pickerStates[key]
 }
@@ -64,10 +67,14 @@ func researchModelLabel(model feynman.ResearchModel) string {
 }
 
 func researchLevelLabel(level string) string {
-	if level == "" {
+	switch level {
+	case "":
 		return ""
+	case "xhigh":
+		return "Extra high"
+	default:
+		return strings.ToUpper(level[:1]) + level[1:]
 	}
-	return strings.ToUpper(level[:1]) + level[1:]
 }
 
 func isModelConfig(config feynman.ResearchConfig) bool {
@@ -87,6 +94,22 @@ func configItems(config feynman.ResearchConfig, current string, description func
 		})
 	}
 	return items
+}
+
+func (s *paneState) modelChoices(current string) []researchPickerItem {
+	if len(s.modelOptions) != len(s.models) {
+		s.modelOptions = make([]researchPickerItem, len(s.models))
+		for i, model := range s.models {
+			s.modelOptions[i] = researchPickerItem{
+				value: researchModelKey(model), label: researchModelLabel(model), provider: model.Provider,
+				description: "Use " + model.Provider + " model " + model.ID,
+			}
+		}
+	}
+	for i := range s.modelOptions {
+		s.modelOptions[i].current = s.modelOptions[i].value == current
+	}
+	return s.modelOptions
 }
 
 func (p *panel) researchConfigPickers() []researchPicker {
@@ -109,15 +132,7 @@ func (p *panel) researchConfigPickers() []researchPicker {
 	}
 	var modelItems []researchPickerItem
 	if len(s.models) > 0 {
-		modelItems = make([]researchPickerItem, 0, len(s.models))
-		for _, model := range s.models {
-			value := researchModelKey(model)
-			modelItems = append(modelItems, researchPickerItem{
-				value: value, label: researchModelLabel(model), detail: model.Provider,
-				description: "Use " + model.Provider + " model " + model.ID,
-				current:     value == currentModel,
-			})
-		}
+		modelItems = s.modelChoices(currentModel)
 	} else if modelConfig != nil {
 		modelItems = configItems(*modelConfig, currentModel, func(option feynman.ResearchConfigValue) string {
 			return "Use " + option.Name + " as the research model"
@@ -269,195 +284,207 @@ func matchingResearchPickerItems(items []researchPickerItem, query string) []res
 }
 
 func (p *panel) closeResearchPickers() {
-	for key, open := range p.collapsed {
-		if strings.HasPrefix(key, "research-picker-") && open != nil {
-			*open = false
-		}
-	}
+	p.pickerKey = ""
 }
 
-func (p *panel) configControls(c *ui.Context) {
-	pickers := p.researchConfigPickers()
-	if len(pickers) == 0 {
-		return
+func (p *panel) pickerButton(c *ui.Context, picker researchPicker, available float32) ui.Element {
+	open := p.pickerKey == picker.key
+	label := currentResearchPickerLabel(picker)
+	icon := picker.icon
+	if available < researchComposerNarrow || picker.key == "thinking" && available < wideComposerTools {
+		icon = portrait.IconNone
 	}
-	ui.Row(c.Key("research-configs")).Wrap().Gap(portrait.Form.PopoverGap).AlignItems(ui.Center).Children(func() {
-		for _, picker := range pickers {
-			p.configPicker(c, picker)
+	b := menuTrigger(c.Key("research-config-"+picker.key), picker.label, label, picker.label+": "+label, icon, open, picker.disabled)
+	if menuActivated(b) {
+		if open {
+			p.closeResearchPickers()
+		} else {
+			if p.state != nil {
+				p.dismissActions()
+			}
+			state := p.pickerState(picker.key)
+			state.query, state.reset, state.focusCursor = "", true, false
+			p.pickerKey = picker.key
 		}
-	})
+	}
+	return b
 }
 
-func (p *panel) configPicker(c *ui.Context, picker researchPicker) {
+func (p *panel) pickerMenu(c *ui.Context, bar, button ui.Element, picker researchPicker) {
 	state := p.pickerState(picker.key)
-	open := p.collapsibleState("research-picker-" + picker.key)
-	width, height := c.Size()
-	currentLabel := currentResearchPickerLabel(picker)
-	description := picker.label + ": " + currentLabel
-	button := portrait.ButtonWith(c.Key("research-config-"+picker.key), currentLabel, picker.label, portrait.ButtonSpec{
-		Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Leading: picker.icon, Trailing: portrait.IconCaretDown, Hint: description,
-	}).Value(currentLabel).MinWidth(0).MaxWidth(max(float32(96), width*0.62)).Expanded(*open).Disabled(picker.disabled)
-	if button.Clicked() {
-		shouldOpen := !*open
-		p.closeResearchPickers()
-		*open = shouldOpen
-		if shouldOpen {
-			state.query, state.provider, state.reset = "", "", true
-			state.focus = -1
-			p.pickerFocus = picker.key
-		}
+	search := picker.key == "model" || len(picker.items) > 8
+	width, chrome := portrait.Form.MenuMax, float32(0)
+	if search {
+		chrome += portrait.Form.FieldCompact + portrait.Form.PopoverGap
+	} else if picker.key == "thinking" {
+		width = portrait.Form.MenuMin
+	} else {
+		width = portrait.Form.PopupMenuMin
 	}
-
-	popover := portrait.PopoverWithSpec(c, button, open, portrait.PopoverSpec{
-		Width: min(portrait.Form.MenuMax, max(portrait.Form.MenuMin, width-2*portrait.Shell.PageInset)), Title: picker.label, Placement: ui.AnchorTopStart,
-	}, func() {
+	if picker.key == "model" {
+		chrome += portrait.Sizes.Regular + portrait.Editor.Hairline + 2*portrait.Form.PopoverGap
+	}
+	menu := composerMenuLayout(c, bar, button, width, chrome)
+	popup := composerMenu(c, button, menu, picker.label+" options", func(panel ui.Element) {
+		var filter ui.Element
+		var queryChanged bool
+		if search {
+			panel.ObserveInput(func(event ui.InputEvent) {
+				if event.Kind == ui.InputKeyDown && event.Mods == 0 {
+					state.moveCursor(event.Key, false)
+				}
+			})
+			filter = portrait.SearchField(c, &state.query, portrait.SearchSpec{
+				Label: "Find " + picker.label, Placeholder: "Find " + strings.ToLower(picker.label) + "…", Size: portrait.Form.FieldCompact,
+			}).Input()
+			queryChanged = filter.Changed()
+			if queryChanged {
+				state.cursor, state.scrollCursor = 0, true
+			}
+			if state.reset {
+				filter.Focus()
+			}
+		}
+		var selectedValue string
+		keepSelection := !state.reset && !queryChanged && state.cursor < len(state.rows)
+		if keepSelection {
+			selectedValue = state.rows[state.cursor].item.value
+		}
 		rows := p.pickerRows(picker, state)
+		selectionRemoved := false
 		if state.reset {
 			state.reset = false
-			state.cursor = max(0, slices.IndexFunc(rows, func(r pickerRow) bool { return r.kind == pickerChoice && r.item.current }))
+			state.cursor = max(0, slices.IndexFunc(rows, func(r pickerRow) bool { return r.item.current }))
 			state.scrollCursor = true
+			state.focusCursor = !search
+		} else if keepSelection && (state.cursor >= len(rows) || rows[state.cursor].item.value != selectedValue) {
+			if position := slices.IndexFunc(rows, func(r pickerRow) bool { return r.item.value == selectedValue }); position >= 0 {
+				state.cursor, state.scrollCursor = position, true
+			} else {
+				selectionRemoved = true
+			}
+		}
+		if state.query == "" {
+			state.viewport = pickerContentHeight(rows)
 		}
 		state.cursor = max(0, min(state.cursor, len(rows)-1))
-		activate := func(row pickerRow) {
-			switch row.kind {
-			case pickerProvider:
-				state.provider, state.cursor, state.focus, state.scrollCursor = row.provider, 1, 1, true
-				p.pickerFocus = picker.key
-			case pickerBack:
-				state.provider, state.cursor, state.focus, state.scrollCursor = "", 0, -1, true
-				p.pickerFocus = picker.key
-			default:
-				chooseResearchPickerValue(picker, row.item.value, open, state, button, p)
+		choose := func(row pickerRow) {
+			p.closeResearchPickers()
+			if picker.key == "model" {
+				p.rememberModel(row.item.value)
+			}
+			picker.onSelect(row.item.value)
+			button.Focus(ui.FocusOptions{PreventScroll: true})
+		}
+		if filter.Valid() && filter.Submitted() && len(rows) > 0 && !selectionRemoved {
+			choose(rows[state.cursor])
+			return
+		}
+		height := min(menu.listHeight, state.viewport)
+		draw := func(i int) {
+			row := rows[i]
+			option := pickerRowView(c, picker, row, i == state.cursor)
+			if i == state.cursor && state.scrollCursor && len(rows) <= pickerVirtualThreshold {
+				option.ScrollIntoView()
+			}
+			if state.focusCursor && i == state.cursor {
+				option.Focus()
+				state.focusCursor = false
+			}
+			if option.Clicked() {
+				choose(row)
 			}
 		}
-		filter := portrait.SearchField(c, &state.query, portrait.SearchSpec{Label: "Find " + picker.label, Placeholder: "Find " + strings.ToLower(picker.label) + "…", Size: portrait.Form.FieldCompact})
-		if filter.Input().Changed() {
-			state.cursor = 0
-			state.scrollCursor = true
-		}
-		if p.pickerFocus == picker.key && state.focus == -1 {
-			filter.Input().Focus()
-			p.pickerFocus = ""
-		}
-		if filter.Input().Submitted() && len(rows) > 0 {
-			activate(rows[state.cursor])
-		}
-		switch {
-		case len(rows) == 0:
-			ui.Scroll(c.Key("research-picker-options-" + picker.key)).MaxHeight(portrait.Form.ListMax).FillWidth().Label(picker.label + " choices").Children(func() {
-				portrait.Empty(c, portrait.EmptySpec{Title: "No matching " + strings.ToLower(picker.label)}).Padding(portrait.Form.DialogPad)
-			})
-			state.scrollCursor = false
-		case len(rows) > pickerVirtualThreshold:
+		key := "research-picker-options-" + picker.key
+		if len(rows) > pickerVirtualThreshold {
 			if state.scrollCursor {
 				state.list.ScrollIntoView(state.cursor)
-				state.scrollCursor = false
 			}
-			if p.pickerFocus == picker.key && state.focus >= 0 && state.focus < len(rows) {
-				state.list.ScrollIntoView(state.focus)
-			}
-			ui.List(c.Key("research-picker-options-"+picker.key), &state.list, len(rows), func(i int) {
-				row := rows[i]
-				choice := p.pickerRowView(c, picker, row, i == state.cursor)
-				if p.pickerFocus == picker.key && state.focus == i {
-					choice.Focus()
-					p.pickerFocus = ""
+			ui.List(c.Key(key), &state.list, len(rows), draw).Height(height).FillWidth().Label(picker.label + " choices")
+		} else {
+			ui.Scroll(c.Key(key)).Height(height).FillWidth().Label(picker.label + " choices").Children(func() {
+				if len(rows) == 0 {
+					mutedText(c, "No matching "+strings.ToLower(picker.label))
 				}
-				if choice.Clicked() {
-					activate(row)
+				for i := range rows {
+					draw(i)
 				}
-			}).Height(portrait.Form.ListMax).FillWidth().Label(picker.label + " choices")
-		default:
-			ui.Scroll(c.Key("research-picker-options-" + picker.key)).MaxHeight(portrait.Form.ListMax).FillWidth().Label(picker.label + " choices").Children(func() {
-				ui.Column(c).FillWidth().Children(func() {
-					for i, row := range rows {
-						choice := p.pickerRowView(c, picker, row, i == state.cursor)
-						if i == state.cursor && state.scrollCursor {
-							choice.ScrollIntoView()
-						}
-						if p.pickerFocus == picker.key && state.focus == i {
-							choice.Focus().ScrollIntoView()
-							p.pickerFocus = ""
-						}
-						if choice.Clicked() {
-							activate(row)
-						}
-					}
-					state.scrollCursor = false
-				})
 			})
 		}
+		state.scrollCursor = false
 		if picker.key == "model" {
-			manage := portrait.ButtonWith(c.Key("manage-models"), "Manage models & providers…", "Manage models and providers", portrait.ButtonSpec{Look: portrait.ActionSecondary, Trailing: portrait.IconCaretRight}).FillWidth()
+			ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Background(portrait.Colors.Line).AccessHidden(true)
+			manage := portrait.ButtonWith(c.Key("manage-models"), "Manage models & providers…", "Manage models and providers", portrait.ButtonSpec{
+				Look: portrait.Quiet, Size: portrait.Sizes.Regular, Leading: portrait.IconGear,
+			}).FillWidth().Justify(ui.Start)
 			if manage.Clicked() {
-				*open = false
-				state.query, state.provider = "", ""
+				p.closeResearchPickers()
 				p.openSettings("models", c.KeyboardInput())
 			}
 		}
 	})
-	popoverHeight := max(portrait.Form.ListMax, height-2*portrait.Shell.PageInset)
-	popover.AttachTo(button, ui.AnchorTopStart, ui.AnchorBottomStart).MaxHeight(popoverHeight).Label(picker.label + " options")
-	popover.ObserveInput(func(event ui.InputEvent) {
-		rows := p.pickerRows(picker, state)
-		if event.Kind != ui.InputKeyDown || event.Mods != 0 || len(rows) == 0 {
-			return
+	if !search && popup.Valid() {
+		switch {
+		case popup.Shortcut(0, ui.KeyDown):
+			state.moveCursor(ui.KeyDown, true)
+		case popup.Shortcut(0, ui.KeyUp):
+			state.moveCursor(ui.KeyUp, true)
 		}
-		switch event.Key {
-		case ui.KeyDown:
-			state.cursor = (state.cursor + 1) % len(rows)
-		case ui.KeyUp:
-			state.cursor = (state.cursor + len(rows) - 1) % len(rows)
-		default:
-			return
+	}
+	if popup.Dismissed() {
+		p.closeResearchPickers()
+		if !popup.PressedOutside() && !popup.PressedInside() {
+			button.Focus(ui.FocusOptions{PreventScroll: true})
 		}
-		state.focus = -1
-		state.scrollCursor = true
-	})
-	if popover.Dismissed() {
-		state.query, state.provider = "", ""
-		p.pickerFocus = ""
-		button.Focus()
 	}
 }
 
-func chooseResearchPickerValue(picker researchPicker, value string, open *bool, state *researchPickerState, button ui.Element, p *panel) {
-	*open = false
-	state.query, state.provider = "", ""
-	if picker.key == "model" {
-		p.rememberModel(value)
+func pickerContentHeight(rows []pickerRow) float32 {
+	var height float32
+	for _, row := range rows {
+		if row.section != "" {
+			height += portrait.Sizes.Compact
+		}
+		height += optionHeight(row.item.detail)
+		if height >= portrait.Form.ListMax {
+			break
+		}
 	}
-	p.pickerFocus = ""
-	picker.onSelect(value)
-	button.Focus()
+	return max(portrait.Sizes.Regular, height)
 }
 
-func (p *panel) pickerRowView(c *ui.Context, picker researchPicker, row pickerRow, highlighted bool) ui.Element {
+func (state *researchPickerState) moveCursor(key ui.Key, focusRow bool) {
+	if key != ui.KeyDown && key != ui.KeyUp {
+		return
+	}
+	rows := state.rows
+	if len(rows) == 0 {
+		return
+	}
+	delta := 1
+	if key == ui.KeyUp {
+		delta = -1
+	}
+	state.cursor = (state.cursor + len(rows) + delta) % len(rows)
+	state.focusCursor = focusRow
+	state.scrollCursor = true
+}
+
+func pickerRowView(c *ui.Context, picker researchPicker, row pickerRow, highlighted bool) ui.Element {
 	if row.section != "" {
-		portrait.SectionLabel(c, row.section).Padding(portrait.Form.Gap, portrait.Form.PadX, portrait.Form.PopoverGap, portrait.Form.PadX).Role(ui.RoleHeading)
+		ui.Row(c).FillWidth().Height(portrait.Sizes.Compact).AlignItems(ui.Center).Padding(0, portrait.Form.PadX).Children(func() {
+			portrait.SectionLabel(c, row.section).SingleLine().Ellipsis("…").Role(ui.RoleHeading)
+		})
+	}
+	provider := ""
+	if row.showProvider {
+		provider = providerLabel(row.item.provider)
 	}
 	key := "research-picker-option-" + picker.key + "-" + row.item.value
-	if row.kind != pickerChoice {
-		key = "research-picker-provider-" + picker.key + "-" + row.provider + "-" + strconv.Itoa(int(row.kind))
+	option := menuOption(c.Key(key), row.label(), row.item.label, row.item.detail, provider, row.item.current, highlighted).
+		Checked(row.item.current).AccessSelected(row.item.current)
+	if provider != "" && !row.item.current {
+		option.Padding(0, portrait.Form.PadX+portrait.IconSizes.S+portrait.Form.Gap, 0, portrait.Form.PadX)
 	}
-	spec := portrait.ListRowSpec{Title: row.item.label, Detail: row.item.detail, Label: row.label(), Selected: row.item.current, Highlighted: highlighted && !row.item.current, Glass: true}
-	switch row.kind {
-	case pickerBack:
-		spec.Icon, spec.Title, spec.Detail = portrait.IconCaretLeft, "Back", providerLabel(row.provider)
-	case pickerProvider:
-		spec.Title, spec.Detail = providerLabel(row.provider), strconv.Itoa(row.count)+" models"
-		spec.Trailing = func() { portrait.Glyph(c, portrait.IconCaretRight, portrait.IconSizes.XS, portrait.Colors.Ink3) }
-	default:
-		if row.showProvider {
-			spec.Detail = providerLabel(row.item.detail)
-		}
-		if row.item.current {
-			spec.Trailing = func() { portrait.Glyph(c, portrait.IconCheck, portrait.IconSizes.S, portrait.Colors.Accent) }
-		}
-	}
-	b := portrait.ListRow(c.Key(key), spec)
-	if row.kind == pickerChoice {
-		b.Checked(row.item.current)
-	}
-	return b
+	return option
 }

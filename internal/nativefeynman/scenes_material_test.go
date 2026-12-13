@@ -16,19 +16,22 @@ import (
 
 func TestMaterialRoleScenes(t *testing.T) {
 	dir := os.Getenv("MGG_MATERIAL_SCENES_DIR")
-	if dir == "" {
-		t.Skip("set MGG_MATERIAL_SCENES_DIR to export the material role samples")
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
+	names := []string{"JiaWood"}
+	appearances := []portrait.Appearance{portrait.Light}
+	if dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, "BingFire", "WuEarth", "MetalWater")
+		appearances = append(appearances, portrait.Dark)
 	}
 	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
-	for _, name := range []string{"JiaWood", "BingFire", "WuEarth", "MetalWater"} {
+	for _, name := range names {
 		space, ok := portrait.SpaceNamed(name)
 		if !ok {
 			t.Fatalf("unknown Space %q", name)
 		}
-		for _, appearance := range []portrait.Appearance{portrait.Light, portrait.Dark} {
+		for _, appearance := range appearances {
 			prefix := name + "_" + strings.ToLower(string(appearance))
 			dark := appearance == portrait.Dark
 			t.Run(prefix+"_gallery", func(t *testing.T) {
@@ -48,7 +51,9 @@ func TestMaterialRoleScenes(t *testing.T) {
 						t.Fatalf("material gallery clips %q: %+v", name, button.Bounds)
 					}
 				}
-				writeScenePNG(t, filepath.Join(dir, prefix+"_gallery.png"), app.Image())
+				if dir != "" {
+					writeScenePNG(t, filepath.Join(dir, prefix+"_gallery.png"), app.Image())
+				}
 			})
 			for _, page := range []struct{ id, witness string }{{"general", "Default view"}, {"plugins", "Git Checkpoints"}} {
 				scene := prefix + "_" + page.id
@@ -57,7 +62,9 @@ func TestMaterialRoleScenes(t *testing.T) {
 					if !app.HasText(page.witness) {
 						t.Fatalf("%s settings did not show %q", page.id, page.witness)
 					}
-					writeScenePNG(t, filepath.Join(dir, scene+".png"), app.Image())
+					if dir != "" {
+						writeScenePNG(t, filepath.Join(dir, scene+".png"), app.Image())
+					}
 				})
 			}
 		}

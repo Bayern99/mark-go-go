@@ -46,8 +46,8 @@ func TestResearchActionsButtonSupportsImmediateKeyboardChoiceAndEscape(t *testin
 	app.Key(0, ui.KeyDown)
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
-	if p.state.draft != "/summarize " || p.state.actionsOpen {
-		t.Fatalf("immediate Down and Enter left draft %q and actions open = %v", p.state.draft, p.state.actionsOpen)
+	if p.state.draft != "/summarize " || p.state.actionsOpen() {
+		t.Fatalf("immediate Down and Enter left draft %q and actions open = %v", p.state.draft, p.state.actionsOpen())
 	}
 	app.Type("abc")
 	app.Frame()
@@ -58,8 +58,8 @@ func TestResearchActionsButtonSupportsImmediateKeyboardChoiceAndEscape(t *testin
 	openResearchActions(t, app, false)
 	app.Key(0, ui.KeyEscape)
 	app.Frame()
-	if p.state.actionsOpen || !app.Focused("Browse workflows, skills and extensions") {
-		t.Fatalf("Escape left actions open=%v without focus on the Actions button", p.state.actionsOpen)
+	if p.state.actionsOpen() || !app.Focused("Browse workflows, skills and extensions") {
+		t.Fatalf("Escape left actions open=%v without focus on the Actions button", p.state.actionsOpen())
 	}
 }
 
@@ -81,8 +81,8 @@ func TestResearchActionsButtonOutsideClickKeepsTheClickedFocus(t *testing.T) {
 		app.Frame()
 		app.Type("z")
 		app.Frame()
-		if p.state.actionsOpen || !app.Focused("Research prompt") || p.state.draft != "z" {
-			t.Fatalf("editFilter=%v: clicking the prompt left actions open=%v, draft=%q, or focus outside the prompt", editFilter, p.state.actionsOpen, p.state.draft)
+		if p.state.actionsOpen() || !app.Focused("Research prompt") || p.state.draft != "z" {
+			t.Fatalf("editFilter=%v: clicking the prompt left actions open=%v, draft=%q, or focus outside the prompt", editFilter, p.state.actionsOpen(), p.state.draft)
 		}
 	}
 }
@@ -98,13 +98,13 @@ func TestResearchActionsButtonEscapeAfterTabbingOutReturnsToTheButton(t *testing
 		app.Key(ui.Shift, ui.KeyTab)
 		app.Frame()
 	}
-	if !app.Focused("Research prompt") || !p.state.actionsOpen {
-		t.Fatalf("Shift+Tab did not reach the prompt with actions open (open=%v)", p.state.actionsOpen)
+	if !app.Focused("Research prompt") || !p.state.actionsOpen() {
+		t.Fatalf("Shift+Tab did not reach the prompt with actions open (open=%v)", p.state.actionsOpen())
 	}
 	app.Key(0, ui.KeyEscape)
 	app.Frame()
-	if p.state.actionsOpen || !app.Focused("Browse workflows, skills and extensions") {
-		t.Fatalf("Escape after tabbing out left actions open=%v without focus on the Actions button", p.state.actionsOpen)
+	if p.state.actionsOpen() || !app.Focused("Browse workflows, skills and extensions") {
+		t.Fatalf("Escape after tabbing out left actions open=%v without focus on the Actions button", p.state.actionsOpen())
 	}
 }
 
@@ -125,15 +125,15 @@ func TestSlashActionsEscapeAfterTabbingOutReturnsToThePrompt(t *testing.T) {
 	app.Frame()
 	app.Key(ui.Shift, ui.KeyTab)
 	app.Frame()
-	if app.Focused("Research prompt") || app.Focused("Filter research actions") || !p.state.actionsOpen {
-		t.Fatalf("Shift+Tab did not move focus out of the filter with actions open (open=%v)", p.state.actionsOpen)
+	if app.Focused("Research prompt") || app.Focused("Filter research actions") || !p.state.actionsOpen() {
+		t.Fatalf("Shift+Tab did not move focus out of the filter with actions open (open=%v)", p.state.actionsOpen())
 	}
-	for i := 0; i < 3 && p.state.actionsOpen; i++ {
+	for i := 0; i < 3 && p.state.actionsOpen(); i++ {
 		app.Key(0, ui.KeyEscape)
 		app.Frame()
 	}
-	if p.state.actionsOpen || !app.Focused("Research prompt") {
-		t.Fatalf("Escape after tabbing out left actions open=%v without focus on the prompt", p.state.actionsOpen)
+	if p.state.actionsOpen() || !app.Focused("Research prompt") {
+		t.Fatalf("Escape after tabbing out left actions open=%v without focus on the prompt", p.state.actionsOpen())
 	}
 }
 
@@ -155,13 +155,13 @@ func TestSlashUnknownTypedDraftSendsVerbatimAfterEscape(t *testing.T) {
 		app.Type(string(r))
 	}
 	app.Frame()
-	if !p.state.actionsOpen || !app.HasText("No matching workflows, skills or extensions.") {
+	if !p.state.actionsOpen() || !app.HasText("No matching workflows, skills or extensions.") {
 		t.Fatal("typing an unknown slash draft did not leave Actions open with its empty state")
 	}
 	app.Key(0, ui.KeyEscape)
 	app.Frame()
-	if p.state.actionsOpen || p.state.draft != "/tmp" || !app.Focused("Research prompt") {
-		t.Fatalf("Escape left actions open=%v, draft=%q, or focus outside the prompt", p.state.actionsOpen, p.state.draft)
+	if p.state.actionsOpen() || p.state.draft != "/tmp" || !app.Focused("Research prompt") {
+		t.Fatalf("Escape left actions open=%v, draft=%q, or focus outside the prompt", p.state.actionsOpen(), p.state.draft)
 	}
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
@@ -199,8 +199,8 @@ func TestResearchActionsEmptyResultStaysOpenAndEnterDoesNotSend(t *testing.T) {
 			if slash {
 				wantDraft = "/no-match"
 			}
-			if !p.state.actionsOpen || p.state.draft != wantDraft || p.state.error != "" || p.state.status != statusReady {
-				t.Fatalf("empty Enter left open=%v draft=%q error=%q status=%q", p.state.actionsOpen, p.state.draft, p.state.error, p.state.status)
+			if !p.state.actionsOpen() || p.state.draft != wantDraft || p.state.error != "" || p.state.status != statusReady {
+				t.Fatalf("empty Enter left open=%v draft=%q error=%q status=%q", p.state.actionsOpen(), p.state.draft, p.state.error, p.state.status)
 			}
 		})
 	}
@@ -253,8 +253,8 @@ func TestResearchActionsEscapeReturnsFocusToItsOrigin(t *testing.T) {
 			openResearchActions(t, app, slash)
 			app.Key(0, ui.KeyEscape)
 			app.Frame()
-			if p.state.actionsOpen || !app.Focused(origin) {
-				t.Fatalf("Escape left actions open=%v without focus on %q", p.state.actionsOpen, origin)
+			if p.state.actionsOpen() || !app.Focused(origin) {
+				t.Fatalf("Escape left actions open=%v without focus on %q", p.state.actionsOpen(), origin)
 			}
 		})
 	}
@@ -285,8 +285,8 @@ func TestResearchActionsEscapeReturnsFocusToItsOriginAfterFiltering(t *testing.T
 			}
 			app.Key(0, ui.KeyEscape)
 			app.Frame()
-			if p.state.actionsOpen || !app.Focused(origin) {
-				t.Fatalf("Escape after filtering left actions open=%v without focus on %q", p.state.actionsOpen, origin)
+			if p.state.actionsOpen() || !app.Focused(origin) {
+				t.Fatalf("Escape after filtering left actions open=%v without focus on %q", p.state.actionsOpen(), origin)
 			}
 		})
 	}
@@ -357,8 +357,8 @@ func TestResearchActionsChooseWithTheSameArrowsAndEnterAsCommandBar(t *testing.T
 			app.Key(0, ui.KeyDown)
 			app.Key(0, ui.KeyEnter)
 			app.Frame()
-			if p.state.draft != "/summarize " || p.state.actionsOpen {
-				t.Fatalf("Enter left draft %q and actions open = %v, want the selected action inserted and closed", p.state.draft, p.state.actionsOpen)
+			if p.state.draft != "/summarize " || p.state.actionsOpen() {
+				t.Fatalf("Enter left draft %q and actions open = %v, want the selected action inserted and closed", p.state.draft, p.state.actionsOpen())
 			}
 		})
 	}

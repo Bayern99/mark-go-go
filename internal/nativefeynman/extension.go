@@ -1,6 +1,7 @@
 package nativefeynman
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -39,10 +40,22 @@ func (e Extension) Attach(window *nativeui.Window) nativeui.Panels {
 		Research:        p.draw,
 		Settings:        p.settingsPages(),
 		PluginReadiness: map[string]func() (readiness.Readiness, bool){"feynman": p.pluginReadiness},
-		Changed:         p.syncConnection,
+		Changed:         p.workspaceChanged,
 		Closed:          p.close,
 	}
 }
+
+type researchConnection struct {
+	cancel context.CancelFunc
+}
+
+type panelPhase uint8
+
+const (
+	panelDisabled panelPhase = iota
+	panelEnabled
+	panelClosed
+)
 
 type panel struct {
 	window               *nativeui.Window
@@ -50,11 +63,12 @@ type panel struct {
 	settingsCLI          settingsCLI
 	review               *review.Service
 	state                *paneState
-	connected            string
+	phase                panelPhase
+	connection           *researchConnection
+	connectionDone       <-chan struct{}
 	settingsRoot         string
 	settingsLoadedRoot   string
 	settingsLoadedAt     time.Time
-	closed               bool
 	chatScroll           ui.ScrollState
 	chatFollow           bool
 	chatReady            bool
@@ -75,7 +89,7 @@ type panel struct {
 	questionPending      bool
 	collapsed            map[string]*bool
 	pickerStates         map[string]*researchPickerState
-	pickerFocus          string
+	pickerKey            string
 	localPrefs           map[string]string
 	searchKey            string
 	mcpAddOpen           bool
@@ -148,6 +162,33 @@ func (p *panel) syncConnection() {
 	p.connectRoot(false)
 }
 
+func (p *panel) workspaceChanged() {
+	if p.phase != panelClosed {
+		p.syncWorkspace(p.window.Workspace().Root, p.window.PluginEnabled("feynman"))
+	}
+}
+
+func (p *panel) syncWorkspace(root string, enabled bool) {
+	if p.phase == panelClosed {
+		return
+	}
+	root = fsutil.CanonicalPath(root)
+	if root != p.state.root {
+		p.disconnect()
+		p.switchRoot(root)
+	} else if !enabled && p.phase == panelEnabled {
+		old := p.state
+		p.disconnect()
+		p.switchRoot(root)
+		p.state.draft, p.state.sources, p.state.includeDoc = old.draft, old.sources, old.includeDoc
+		p.state.failedDraft, p.state.failedSources = old.failedDraft, old.failedSources
+	}
+	p.phase = panelDisabled
+	if enabled {
+		p.phase = panelEnabled
+	}
+}
+
 func (p *panel) reconnect() {
 	p.state.error = ""
 	p.state.submissionHint = ""
@@ -165,56 +206,58 @@ func (p *panel) reconnect() {
 }
 
 func (p *panel) connectRoot(force bool, done ...func(error)) {
-	if p.closed || p.host == nil || p.window.Native() == nil {
+	if p.phase == panelClosed || p.host == nil || p.window.Native() == nil {
 		finishDone(done, errFeynmanUnavailable)
 		return
 	}
-	root := p.window.Workspace().Root
-	if !p.window.PluginEnabled("feynman") || root == "" {
-		p.disconnect(root == "")
+	p.workspaceChanged()
+	s := p.state
+	root := s.root
+	if p.phase != panelEnabled || root == "" {
 		finishDone(done, errNoResearchFolder)
 		return
 	}
-	root = p.stateRoot(root)
 	if feynmanDependencyReadiness(p.readiness.State).missingCLI {
-		if p.connected != "" || p.state.root != root {
-			p.disconnect(false)
-		}
-		if p.state.root != root {
-			p.switchRoot(root)
-		}
-		p.state.status = statusOffline
+		p.disconnect()
 		finishDone(done, errors.New(p.readiness.Detail))
 		return
 	}
-	if root == p.connected && !force {
+	if p.connection != nil && !force {
 		finishDone(done, nil)
 		return
 	}
-	if force && p.state.status == statusConnecting {
+	if force && s.status.connecting() {
 		finishDone(done, errAlreadyConnecting)
 		return
 	}
-	previous := p.connected
-	p.connected = root
-	if previous != root && p.state.root != root {
-		p.switchRoot(root)
-	}
-	p.state.status = statusConnecting
-	p.state.error = ""
+	p.disconnect()
+	ctx, cancel := context.WithCancel(p.window.Context())
+	p.connection = &researchConnection{cancel: cancel}
+	s.transition(connectionRequested)
 	p.window.Native().Invalidate()
-	ctx := p.window.Context()
-	p.spawn(func() {
-		if previous != "" {
-			_ = p.host.Disconnect(ctx, previous)
+	deliver := p.sessionUpdater()
+	update := func(apply func()) {
+		deliver(func() {
+			if ctx.Err() == nil {
+				apply()
+			}
+		})
+	}
+	p.queueConnection(func() {
+		if ctx.Err() != nil {
+			return
 		}
+		update(func() { s.transition(connectionStarted) })
 		err := p.host.Connect(ctx, root)
 		if err != nil {
-			p.updateSession(root, func() {
-				p.state.status = statusOffline
-				p.state.error = err.Error()
+			update(func() {
+				s.transition(connectionLost)
+				s.error = err.Error()
 				finishDone(done, err)
 			})
+			return
+		}
+		if ctx.Err() != nil {
 			return
 		}
 		_ = p.host.WatchFocus(ctx, root)
@@ -223,10 +266,8 @@ func (p *panel) connectRoot(force bool, done ...func(error)) {
 		stats, statsErr := p.host.SessionStats(ctx, root)
 		files, filesErr := p.host.Artifacts(ctx, root)
 		commands, commandsErr := p.host.Commands(ctx, root)
-		p.updateSession(root, func() {
-			if p.state.status == statusConnecting {
-				p.state.status = statusReady
-			}
+		update(func() {
+			s.transition(connectionEstablished)
 			p.refreshReadiness()
 			if stateErr == nil {
 				p.state.session = state
@@ -251,23 +292,31 @@ func (p *panel) connectRoot(force bool, done ...func(error)) {
 	})
 }
 
-func (p *panel) stateRoot(root string) string {
-	return fsutil.CanonicalPath(root)
+func (p *panel) queueConnection(run func()) {
+	previous := p.connectionDone
+	done := make(chan struct{})
+	p.connectionDone = done
+	p.spawn(func() {
+		defer close(done)
+		if previous != nil {
+			<-previous
+		}
+		run()
+	})
 }
 
-func (p *panel) disconnect(clearRoot bool) {
-	if p.connected != "" {
-		previous := p.connected
-		p.connected = ""
-		if p.state != nil {
-			p.state.status = statusOffline
-		}
-		if p.host != nil && p.window != nil {
-			p.spawn(func() { _ = p.host.Disconnect(p.window.Context(), previous) })
-		}
+func (p *panel) disconnect() {
+	if p.state != nil {
+		p.state.transition(connectionLost)
 	}
-	if clearRoot && p.state != nil && p.state.root != "" {
-		p.switchRoot("")
+	if p.connection == nil {
+		return
+	}
+	p.connection.cancel()
+	p.connection = nil
+	if p.host != nil && p.window != nil {
+		ctx, root := p.window.Context(), p.state.root
+		p.queueConnection(func() { _ = p.host.Disconnect(ctx, root) })
 	}
 }
 
@@ -280,6 +329,11 @@ func (p *panel) resetQuestionState() {
 }
 
 func (p *panel) resetSessionViews() {
+	p.closeResearchPickers()
+	p.closeActions()
+	p.pickerStates = nil
+	p.commandCaret = 0
+	p.actionsFocusDraft = false
 	p.decodedImages = nil
 	p.sessionView = ""
 	p.forkMessages = nil
@@ -297,12 +351,19 @@ func (p *panel) switchRoot(root string) {
 	p.resetSessionViews()
 }
 
-func (p *panel) update(root string, change func()) {
-	p.onMain(func() { p.applyUpdate(root, change, false) })
+func (p *panel) update(state *paneState, change func()) {
+	p.onMain(func() { p.applyUpdate(state, change) })
 }
 
-func (p *panel) updateSession(root string, change func()) {
-	p.onMain(func() { p.applyUpdate(root, change, true) })
+func (p *panel) sessionUpdater() func(func()) {
+	s, connection := p.state, p.connection
+	return func(apply func()) {
+		p.update(s, func() {
+			if p.connection == connection {
+				apply()
+			}
+		})
+	}
 }
 
 func (p *panel) onMain(run func()) {
@@ -338,12 +399,12 @@ func (q *pendingUpdates) take() []func() {
 	return runs
 }
 
-func (p *panel) applyUpdate(root string, change func(), session bool) {
+func (p *panel) applyUpdate(state *paneState, change func()) {
 	win := p.window.Native()
 	if win != nil && win.IsDestroyed() {
 		return
 	}
-	if p.closed || p.state == nil || p.state.root != root || (session && p.connected != root) {
+	if p.phase == panelClosed || state == nil || p.state != state {
 		return
 	}
 	change()
@@ -361,7 +422,7 @@ func (p *panel) spawn(run func()) {
 }
 
 func (p *panel) researchUpdated(update feynman.ResearchUpdate) {
-	if p.state == nil || update.Root == "" || fsutil.CanonicalPath(update.Root) != p.state.root {
+	if p.phase == panelClosed || p.state == nil || !p.state.status.acceptsUpdates() || fsutil.CanonicalPath(update.Root) != p.state.root {
 		return
 	}
 	if update.Kind == "reset" {
@@ -398,16 +459,18 @@ func (p *panel) focusRequested(event feynman.ResearchFocusEvent) {
 		return
 	}
 	root := fsutil.CanonicalPath(event.Root)
-	if root != p.state.root {
+	s := p.state
+	if !s.status.acceptsUpdates() || root != s.root {
 		return
 	}
 	if p.host == nil {
 		return
 	}
 	if p.state.status == statusReady || p.state.status == statusWorking {
+		update := p.sessionUpdater()
 		p.spawn(func() {
 			if _, err := p.host.RefreshModels(p.window.Context(), root); err == nil {
-				p.updateSession(root, func() { p.refreshReadiness() })
+				update(func() { p.refreshReadiness() })
 			}
 		})
 	}
@@ -431,13 +494,14 @@ func (p *panel) refreshFiles(root string, done ...func([]review.ResearchArtifact
 		p.filesDone = done[0]
 	}
 	complete := p.filesDone
-	p.state.filesRequest++
-	request := p.state.filesRequest
-	p.state.filesLoading = true
-	p.state.filesError = ""
+	s := p.state
+	s.filesRequest++
+	request := s.filesRequest
+	s.filesLoading = true
+	s.filesError = ""
 	p.spawn(func() {
 		files, err := p.host.Artifacts(p.window.Context(), root)
-		p.update(root, func() {
+		p.update(s, func() {
 			if p.state.filesRequest != request {
 				return
 			}
@@ -469,13 +533,9 @@ func dedupeArtifacts(files []review.ResearchArtifact) []review.ResearchArtifact 
 }
 
 func (p *panel) close() {
-	p.closed = true
+	p.phase = panelClosed
 	p.decodedImages = nil
-	if root := p.connected; root != "" && p.host != nil {
-		p.connected = ""
-		ctx := p.window.Context()
-		p.spawn(func() { _ = p.host.Disconnect(ctx, root) })
-	}
+	p.disconnect()
 }
 
 func (p *panel) draw(c *ui.Context) {
@@ -545,7 +605,7 @@ func (p *panel) header(c *ui.Context) {
 	_, height := c.Size()
 	var heading ui.Element
 	connect := func() {
-		if p.connected == "" && s.root != "" && s.status == statusOffline && !p.composerReadiness().setup && toolButton(c, "Connect", "Connect Feynman to this workspace", true, false).Clicked() {
+		if p.connection == nil && s.root != "" && s.status == statusOffline && !p.composerReadiness().setup && toolButton(c, "Connect", "Connect Feynman to this workspace", true, false).Clicked() {
 			p.syncConnection()
 		}
 	}

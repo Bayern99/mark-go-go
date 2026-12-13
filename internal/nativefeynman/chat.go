@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -418,11 +420,10 @@ func (p *panel) composer(c *ui.Context) {
 	if compact {
 		paddingY, gap = 3, 3
 	}
-	ui.Column(c.Key("feynman-compose")).Children(func() {
-		composer := ui.Column(c.Key("feynman-composer")).Padding(paddingY, 7).Gap(gap).Radius(portrait.Radii.L).Background(portrait.Colors.Paper).Border(1, portrait.Colors.LineStrong)
-		if composer.FocusWithin() {
-			portrait.Rings.Editing.Apply(composer)
-		}
+	compose := ui.Column(c.Key("feynman-compose")).Gap(gap).OnUnmount(p.dismissComposerMenus)
+	compose.Children(func() {
+		actions, trigger, picker := p.composerToolbar(c, compose)
+		composer := ui.Column(c.Key("feynman-composer")).Padding(paddingY, researchComposerPadX).Gap(gap).Radius(portrait.Radii.L).Background(portrait.Colors.Paper).Border(1, portrait.Colors.LineStrong)
 		composer.Children(func() {
 			doc := p.activeResearchDocument()
 			documentEligible := researchDocumentEligible(doc, s.root)
@@ -455,7 +456,7 @@ func (p *panel) composer(c *ui.Context) {
 					if key.Mods != 0 {
 						return false
 					}
-					if s.actionsOpen && p.state.actionsOrigin == actionsFromSlash {
+					if s.actionsOrigin == actionsFromSlash {
 						commands := p.filteredCommands(p.commandQuery)
 						switch key.Key {
 						case ui.KeyDown, ui.KeyUp:
@@ -497,29 +498,7 @@ func (p *panel) composer(c *ui.Context) {
 			}
 			if draftEditor.Changed() {
 				s.submissionHint = ""
-				if !strings.HasPrefix(s.draft, "/") {
-					if p.state.actionsOrigin == actionsFromSlash {
-						p.commandQuery = ""
-					}
-					p.closeActions()
-				} else if p.state.actionsOrigin == actionsFromSlash && !strings.Contains(strings.TrimPrefix(s.draft, "/"), "/") {
-					p.commandQuery = strings.TrimSpace(strings.TrimPrefix(s.draft, "/"))
-					p.commandSelection.Reset()
-					s.actionsOpen = true
-				} else if p.state.actionsOrigin != actionsSuppressed && p.slashCommandMatches(s.draft) {
-					p.commandQuery = strings.TrimSpace(strings.TrimPrefix(s.draft, "/"))
-					p.commandSelection.Reset()
-					p.openActions(actionsFromSlash)
-				} else if p.state.actionsOrigin == actionsFromSlash || strings.Contains(strings.TrimPrefix(s.draft, "/"), "/") {
-					if p.state.actionsOrigin == actionsFromSlash {
-						p.commandQuery = ""
-					}
-					if p.state.actionsOrigin == actionsSuppressed {
-						s.actionsOpen = false
-					} else {
-						p.closeActions()
-					}
-				}
+				p.updateSlashActions(s.draft)
 			}
 			if s.submissionHint != "" && !strings.HasPrefix(s.submissionHint, availability.reason+" ") {
 				s.submissionHint = ""
@@ -527,44 +506,16 @@ func (p *panel) composer(c *ui.Context) {
 			if s.submissionHint != "" {
 				text(c.Key("research-submission-hint"), portrait.Type.Meta, s.submissionHint).Role(ui.RoleStatus).Label(s.submissionHint).TextColor(portrait.Colors.Ink2).FillWidth().Wrap()
 			}
-			ui.Row(c).Wrap().Gap(4).AlignItems(ui.Center).Children(func() {
-				if portrait.ButtonWith(c, "", "Attach source files", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Regular, Leading: portrait.IconPaperclip, Disabled: s.status == statusOffline || s.status == statusConnecting}).Clicked() {
+			narrow := composerContentWidth(c, composer) < researchComposerNarrow
+			ui.Row(c).Wrap().Gap(researchComposerGap).AlignItems(ui.Center).Children(func() {
+				if portrait.ButtonWith(c, "", "Attach source files", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Regular, Leading: portrait.IconPaperclip, Disabled: s.status == statusOffline || s.status.connecting()}).Clicked() {
 					p.attachSources()
 				}
-				actionsSpec := researchActionsButtonSpec(s.actionsOpen)
-				actionsSpec.Disabled = len(s.commands) == 0
-				actionsBtn := portrait.ButtonWith(c, "Actions", "Browse workflows, skills and extensions", actionsSpec).Expanded(s.actionsOpen)
-				if actionsBtn.Clicked() {
-					s.actionsOpen = !s.actionsOpen
-					p.commandSelection.Reset()
-					if s.actionsOpen {
-						p.openActions(actionsFromButton)
-					} else {
-						p.closeActions()
-					}
-					p.actionsFocusFilter = s.actionsOpen
-				}
-				actionsPopover := portrait.PopoverWithSpec(c, actionsBtn, &s.actionsOpen, portrait.PopoverSpec{Width: portrait.Form.SelectMax, Title: "Research actions", Placement: ui.AnchorTopStart, Keyboard: p.state.actionsOrigin == actionsFromSlash}, func() {
-					p.commandList(c)
-				})
-				actionsPopover.AttachTo(composer, ui.AnchorTopStart, ui.AnchorBottomStart).Label("Research actions")
-				if actionsPopover.Dismissed() {
-					p.actionsFocusFilter = false
-					escaped := !actionsPopover.PressedInside() && !actionsPopover.PressedOutside()
-					if p.state.actionsOrigin == actionsFromButton {
-						p.closeActions()
-						if escaped {
-							actionsBtn.Focus()
-						}
-					} else {
-						p.suppressActions()
-						if escaped {
-							draftEditor.Focus()
-						}
-					}
-				}
 				if documentEligible {
-					includeDocumentButton(c, &s.includeDoc)
+					documentButton := includeDocumentButton(c, &s.includeDoc)
+					if narrow {
+						documentButton.Padding(0, 7).Gap(4)
+					}
 				}
 				ui.Row(c).Grow(1).Justify(ui.End).Gap(4).Children(func() {
 					submitLook := portrait.ActionPrimary
@@ -586,6 +537,8 @@ func (p *panel) composer(c *ui.Context) {
 						title := "Send"
 						if availability.connecting {
 							title = "Connecting…"
+						} else if narrow {
+							title = ""
 						}
 						send := portrait.ButtonWith(c, title, "Send research prompt", portrait.ButtonSpec{Look: submitLook, Size: portrait.Sizes.Regular, Leading: portrait.IconPaperPlaneRight, Hint: availability.reason, Disabled: availability.reason != "" || strings.TrimSpace(s.draft) == ""})
 						if send.Clicked() {
@@ -594,7 +547,10 @@ func (p *panel) composer(c *ui.Context) {
 					}
 				})
 			})
-			p.configControls(c)
+			p.composerChooser(c, compose, actions, trigger, draftEditor, picker)
+			if draftEditor.Focused() {
+				portrait.Rings.Editing.Apply(composer)
+			}
 		})
 	})
 }
@@ -639,21 +595,22 @@ func sourceChipLabels(sources []string) map[string]string {
 	return labels
 }
 
-func (p *panel) slashCommandMatches(draft string) bool {
-	if !strings.HasPrefix(draft, "/") || strings.Contains(strings.TrimPrefix(draft, "/"), "/") {
-		return false
+func draftCommand(draft string) (name, body string, slash bool) {
+	command, slash := strings.CutPrefix(draft, "/")
+	if !slash {
+		return "", draft, false
 	}
-	query := strings.TrimSpace(strings.TrimPrefix(draft, "/"))
-	return p.matchingCommand(query) != nil
-}
-
-func researchActionsButtonSpec(open bool) portrait.ButtonSpec {
-	return portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Trailing: portrait.IconCaretUp, Selected: open}
+	command = strings.TrimLeftFunc(command, unicode.IsSpace)
+	if separator := strings.IndexFunc(command, unicode.IsSpace); separator >= 0 {
+		_, spaceWidth := utf8.DecodeRuneInString(command[separator:])
+		return command[:separator], command[separator+spaceWidth:], true
+	}
+	return command, "", true
 }
 
 func includeDocumentButton(c *ui.Context, include *bool) ui.Element {
 	button := portrait.ButtonWith(c.Key("research-include-document"), "Include doc", "Include doc", portrait.ButtonSpec{
-		Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Leading: portrait.IconFileText, Selected: *include,
+		Look: portrait.Quiet, Size: portrait.Sizes.Regular, Leading: portrait.IconFileText, Selected: *include,
 	}).Checked(*include)
 	if button.Clicked() {
 		*include = !*include
@@ -678,8 +635,7 @@ func without(items []string, target string) []string {
 	return result
 }
 
-func (p *panel) commandList(c *ui.Context) {
-	query := p.commandQuery
+func (p *panel) commandList(c *ui.Context, listHeight float32) {
 	var filterInputEditor ui.Element
 	filterInput(c, "research-actions-filter", "Filter research actions", &p.commandQuery, "Search workflows and skills…", func(editor ui.Element) {
 		filterInputEditor = editor
@@ -689,25 +645,25 @@ func (p *panel) commandList(c *ui.Context) {
 		p.actionsFocusFilter = false
 	}
 	if filterInputEditor.Changed() {
-		query = p.commandQuery
 		p.commandSelection.Reset()
 		p.filterActions()
 	}
-	commands := p.filteredCommands(query)
+	commands := p.filteredCommands(p.commandQuery)
 	if p.commandSelection.Shortcuts(filterInputEditor, len(commands)) {
 		p.chooseResearchCommand(commands[p.commandSelection.Index])
 	}
-	ui.Scroll(c.Key("research-actions-list")).MaxHeight(portrait.Form.ListMax).FillWidth().Role(ui.RoleListBox).Label("Research actions").Children(func() {
+	height := float32(0)
+	for _, command := range p.state.commands {
+		height += optionHeight(command.Description)
+		if height >= listHeight {
+			break
+		}
+	}
+	ui.Scroll(c.Key("research-actions-list")).Height(min(listHeight, max(height, portrait.Sizes.Regular))).FillWidth().Role(ui.RoleListBox).Label("Research actions").Children(func() {
 		for i, command := range commands {
 			selected := i == p.commandSelection.Index
-			spec := portrait.ListRowSpec{
-				Title: "/" + command.Name, Detail: command.Description, Label: "Choose research action " + command.Name, Selected: selected, Glass: true,
-			}
-			if command.Source != "" {
-				source := command.Source
-				spec.Trailing = func() { portrait.Caption(c, source).Shrink(0) }
-			}
-			row := portrait.ListRow(c.Key("research-action-"+command.Name), spec).Role(ui.RoleOption).TabStop(false)
+			row := menuOption(c.Key("research-action-"+command.Name), "Choose research action "+command.Name, "/"+command.Name, command.Description, command.Source, false, selected).
+				Role(ui.RoleOption).AccessSelected(selected).TabStop(false)
 			if selected && p.commandSelection.Moved {
 				row.ScrollIntoView()
 			}
@@ -735,23 +691,32 @@ func (p *panel) filteredCommands(query string) []feynman.ResearchCommand {
 }
 
 func (p *panel) chooseResearchCommand(command feynman.ResearchCommand) {
-	p.state.draft = "/" + command.Name + " "
+	draft := p.state.draft
+	name, body, slash := draftCommand(draft)
+	if known := p.matchingCommand(name); slash && known != nil && strings.EqualFold(known.Name, name) {
+		draft = body
+	} else if p.state.actionsOrigin != actionsFromButton {
+		draft = ""
+	}
+	p.state.draft = "/" + command.Name + " " + draft
 	p.commandCaret = len([]rune(p.state.draft))
 	p.actionsFocusDraft = true
-	p.state.actionsOpen = false
-	p.commandQuery = ""
-	p.commandSelection.Reset()
 	p.closeActions()
 }
 
 func (p *panel) matchingCommand(query string) *feynman.ResearchCommand {
+	var first *feynman.ResearchCommand
+	query = strings.ToLower(query)
 	for i := range p.state.commands {
 		command := &p.state.commands[i]
-		if strings.EqualFold(command.Name, query) || strings.HasPrefix(strings.ToLower(command.Name), strings.ToLower(query)) {
+		if strings.EqualFold(command.Name, query) {
 			return command
 		}
+		if first == nil && strings.HasPrefix(strings.ToLower(command.Name), query) {
+			first = command
+		}
 	}
-	return nil
+	return first
 }
 
 func (p *panel) messageLink(address string) {

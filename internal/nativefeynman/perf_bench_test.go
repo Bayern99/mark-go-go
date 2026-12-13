@@ -121,7 +121,7 @@ func benchModelPicker200() researchPicker {
 		items[i] = researchPickerItem{
 			value:       "openrouter/" + id,
 			label:       "Research Model " + strconv.Itoa(i),
-			detail:      "openrouter",
+			provider:    "openrouter",
 			description: "Use openrouter model " + id,
 			current:     i == 0,
 		}
@@ -149,10 +149,16 @@ func BenchmarkFeynmanModelPopoverOpen200Models(b *testing.B) {
 		b.Fatalf("open Model picker: %v", err)
 	}
 	app.Frame()
+	if _, ok := app.AccessByRole(ui.RolePopup, "Model options"); !ok {
+		b.Fatal("Model picker did not open")
+	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
 		app.Frame()
+	}
+	if _, ok := app.AccessByRole(ui.RoleButton, "Use openrouter model model-0"); !ok {
+		b.Fatal("opened Model picker lost its current option")
 	}
 }
 

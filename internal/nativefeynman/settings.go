@@ -84,8 +84,9 @@ func (p *panel) loadSettings(root string, done ...func(error)) {
 		return
 	}
 	p.settingsRoot = root
-	p.state.cliBusy = true
-	p.state.cliError = ""
+	s := p.state
+	s.cliBusy = true
+	s.cliError = ""
 	ctx := p.window.Context()
 	p.spawn(func() {
 		var (
@@ -135,7 +136,7 @@ func (p *panel) loadSettings(root string, done ...func(error)) {
 			packages, packagesErr = host.CLIPackagesList(ctx, root)
 		}()
 		wg.Wait()
-		p.update(root, func() {
+		p.update(s, func() {
 			p.state.cliBusy = false
 			p.state.cliStatus = ptrIfOK(status, statusErr)
 			p.state.doctorResult = ptrIfOK(doctor, doctorErr)
@@ -181,7 +182,7 @@ func (p *panel) runSettingsUpdate(run func() (func(), error), done ...func(error
 	if p.state.cliBusy {
 		return
 	}
-	root := p.state.root
+	s := p.state
 	p.invalidateSettingsCache()
 	p.state.cliBusy = true
 	p.state.cliError = ""
@@ -190,7 +191,7 @@ func (p *panel) runSettingsUpdate(run func() (func(), error), done ...func(error
 	}
 	p.spawn(func() {
 		apply, err := run()
-		p.update(root, func() {
+		p.update(s, func() {
 			p.state.cliBusy = false
 			if err != nil {
 				p.state.cliError = err.Error()

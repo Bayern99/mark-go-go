@@ -51,16 +51,24 @@ func activeAfterRestore(resolved []resolvedTab, want string) string {
 }
 
 func (h *Service) SetViewMode(ctx context.Context, documentID, mode string) error {
-	_ = ctx
-	s, err := h.docSession(documentID)
-	if err != nil {
-		return err
-	}
+	mode = normalizeViewMode(mode)
 	h.mu.Lock()
-	s.viewMode = normalizeViewMode(mode)
+	s := h.byID[documentID]
+	if s == nil || s.closed {
+		h.mu.Unlock()
+		return errNoDocument
+	}
+	if s.viewMode == mode {
+		if h.sessionWriteErr != nil {
+			h.queueSessionWriteLocked()
+		}
+		h.mu.Unlock()
+		return nil
+	}
+	s.viewMode = mode
 	w := s.ws
+	h.queueSessionWriteLocked()
 	h.mu.Unlock()
-	h.persistSession()
 	h.emitWorkspace(w)
 	return nil
 }

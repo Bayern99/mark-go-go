@@ -1,0 +1,183 @@
+package workspace
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Bayern99/mark-go-go/internal/desktop"
+	"github.com/egoist/mygo"
+)
+
+const indexedEditSource = "# Draft\n\nThis introduction supplies the navigation excerpt.\n\n## Chapter\n\nAn edited paragraph.\n"
+
+func editedIndexFixture(tb testing.TB, count int) (*Service, context.Context, *docSession) {
+	tb.Helper()
+	root := tb.TempDir()
+	for i := range count {
+		name := fmt.Sprintf("note-%04d.md", i)
+		if err := os.WriteFile(filepath.Join(root, name), []byte(indexedEditSource), 0o600); err != nil {
+			tb.Fatal(err)
+		}
+	}
+	win := &mygo.Window{}
+	w := &workspace{id: "workspace", root: root, win: win, tabs: []string{"draft"}, active: "draft"}
+	h := &Service{
+		byWindow:          map[*mygo.Window]*workspace{win: w},
+		byID:              map[string]*docSession{},
+		disableWatch:      true,
+		navigationChanged: func(*mygo.Window, NavSnapshot) error { return nil },
+		searchReady:       func(*mygo.Window, NavSearchResult) error { return nil },
+	}
+	path := filepath.Join(root, "note-0000.md")
+	s := &docSession{
+		host:   h,
+		id:     "draft",
+		ws:     w,
+		win:    win,
+		pathFn: func() string { return path },
+	}
+	h.byID[s.id] = s
+	ctx := desktop.WithWindow(tb.Context(), win)
+	idx := h.indexOf(w)
+	h.scanIndex(ctx, w, idx, idx.gen)
+	initial, err := h.NavSnapshot(ctx)
+	if err != nil || initial.Status != IndexReady || initial.Indexed != count || initial.Total != count {
+		tb.Fatalf("initial navigation status = %s, %d of %d indexed, err = %v", initial.Status, initial.Indexed, initial.Total, err)
+	}
+	return h, ctx, s
+}
+
+func TestDocumentIndexRefreshesVisibleChanges(t *testing.T) {
+	h, ctx, s := editedIndexFixture(t, 2)
+	var navEvents []NavSnapshot
+	var searchEvents []NavSearchResult
+	h.navigationChanged = func(_ *mygo.Window, snapshot NavSnapshot) error {
+		navEvents = append(navEvents, snapshot)
+		return nil
+	}
+	h.searchReady = func(_ *mygo.Window, result NavSearchResult) error {
+		searchEvents = append(searchEvents, result)
+		return nil
+	}
+
+	s.edited = true
+	source := indexedEditSource + "First unsaved edit.\n"
+	h.refreshOpenDocumentIndex(s, &source, true)
+	if len(navEvents) != 1 || !navEvents[0].Entries[0].Edited {
+		t.Fatalf("first unsaved navigation = %+v", navEvents)
+	}
+
+	source += "More body.\n"
+	h.refreshOpenDocumentIndex(s, &source, false)
+	if len(navEvents) != 1 || len(searchEvents) != 1 {
+		t.Fatalf("ordinary body edit emitted %d navigation and %d search events", len(navEvents)-1, len(searchEvents)-1)
+	}
+
+	initialFilter, err := h.SetFilter(ctx, "Chapter")
+	if err != nil || len(initialFilter.Hits) != 2 || initialFilter.Hits[0].DocumentID != s.id {
+		t.Fatalf("initial filter = %+v, err = %v", initialFilter, err)
+	}
+	originalOffset := strings.Index(source, "## Chapter")
+	source = strings.Replace(source, "## Chapter", "An inserted paragraph.\n\n## Chapter", 1)
+	h.refreshOpenDocumentIndex(s, &source, false)
+	if len(navEvents) != 1 || len(searchEvents) != 2 {
+		t.Fatalf("edit with active filter produced %d navigation and %d search events", len(navEvents)-1, len(searchEvents)-1)
+	}
+	active := searchEvents[1]
+	for _, hit := range active.Hits {
+		if hit.DocumentID != s.id {
+			continue
+		}
+		wantOffset := strings.Index(source, "## Chapter")
+		if wantOffset == originalOffset || len(hit.Headings) != 1 || hit.Headings[0].Offset != wantOffset {
+			t.Fatalf("active filter kept a stale heading: %+v, want offset %d", hit.Headings, wantOffset)
+		}
+	}
+	if len(active.Hits) != 2 || active.Hits[0].DocumentID != s.id {
+		t.Fatalf("active filter lost the open document: %+v", active.Hits)
+	}
+
+	source = "# Renamed\n\nA new excerpt.\n\n<!-- note: keep this -->\n"
+	h.refreshOpenDocumentIndex(s, &source, false)
+	if len(navEvents) != 2 {
+		t.Fatalf("title, excerpt and note change emitted %d navigation events", len(navEvents)-1)
+	}
+	nav, err := h.NavSnapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []NavEntry{navEvents[1].Entries[0], nav.Entries[0]} {
+		if entry.Title != "Renamed" || entry.Excerpt != "A new excerpt." || entry.Notes != 1 {
+			t.Fatalf("navigation metadata did not refresh: %+v", entry)
+		}
+	}
+
+	s.edited = false
+	source = indexedEditSource
+	h.refreshOpenDocumentIndex(s, &source, true)
+	if len(navEvents) != 3 || navEvents[2].Entries[0].Edited {
+		t.Fatalf("cleared unsaved state was not published: %+v", navEvents)
+	}
+	h.refreshOpenDocumentIndex(s, &source, true)
+	if len(navEvents) != 4 || len(searchEvents) != 5 {
+		t.Fatalf("forced refresh of unchanged content did not publish both events: navigation %d, search %d", len(navEvents), len(searchEvents))
+	}
+}
+
+func TestEmptyFilterReportsIndexProgress(t *testing.T) {
+	win := &mygo.Window{}
+	w := &workspace{root: t.TempDir(), win: win}
+	h := &Service{byWindow: map[*mygo.Window]*workspace{win: w}}
+	idx := newWorkspaceIndex(w.root, w)
+	w.index = idx
+	idx.status = IndexIndexing
+	idx.files = map[string]*indexedFile{
+		"ready.md":   {indexed: true},
+		"pending.md": {},
+		"missing.md": {missing: true},
+	}
+	result, err := h.SetFilter(desktop.WithWindow(t.Context(), win), "  ")
+	if err != nil || result.Root != w.root || result.Status != IndexIndexing || !result.Incomplete ||
+		result.Indexed != 1 || result.Total != 2 || result.Query != "" || result.Hits == nil || len(result.Hits) != 0 {
+		t.Fatalf("empty filter status = %+v, err = %v", result, err)
+	}
+}
+
+func BenchmarkIndexedDocumentEdit2000Files(b *testing.B) {
+	h, ctx, s := editedIndexFixture(b, 2000)
+	s.edited = true
+	initial := indexedEditSource
+	h.refreshOpenDocumentIndex(s, &initial, true)
+	sources := [2]string{indexedEditSource + "Changed body A.\n", indexedEditSource + "Changed body B.\n"}
+	for _, filter := range []struct {
+		name  string
+		query string
+	}{
+		{name: "NoFilter"},
+		{name: "ActiveFilter", query: "draft"},
+	} {
+		b.Run(filter.name, func(b *testing.B) {
+			if _, err := h.SetFilter(ctx, filter.query); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			i := 0
+			for b.Loop() {
+				h.refreshOpenDocumentIndex(s, &sources[i%len(sources)], false)
+				i++
+			}
+		})
+	}
+	b.Run("EmptySearchResult", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := h.SetFilter(ctx, ""); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}

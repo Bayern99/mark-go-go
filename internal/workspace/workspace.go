@@ -934,24 +934,25 @@ func (h *Service) forgetWindow(win *mygo.Window) {
 			h.dropSessionState(s, false)
 		}
 	}
-	h.sessionWG.Add(1)
-	go func() {
-		defer h.sessionWG.Done()
+	h.mu.Lock()
+	h.startSessionWriteLocked(func() {
 		h.persistSession()
 		if done {
 			h.completeQuitAttempt(attempt, file, win)
 		}
-	}()
+	})
+	h.mu.Unlock()
 }
 
 func (h *Service) WaitForSessionWrites(limit time.Duration) bool {
-	done := make(chan struct{})
-	go func() {
-		h.sessionWG.Wait()
-		close(done)
-	}()
+	h.mu.Lock()
+	batch := h.sessionWrites
+	h.mu.Unlock()
+	if batch == nil {
+		return true
+	}
 	select {
-	case <-done:
+	case <-batch.done:
 		return true
 	case <-time.After(limit):
 		return false

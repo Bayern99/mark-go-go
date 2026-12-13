@@ -357,25 +357,80 @@ func (h *Service) persistSession() {
 	if h == nil {
 		return
 	}
+	h.writeCurrentSession(false)
+}
+
+type sessionWriteBatch struct {
+	active int
+	queued bool
+	done   chan struct{}
+}
+
+func (h *Service) startSessionWriteLocked(write func()) {
+	if h.sessionWrites == nil {
+		h.sessionWrites = &sessionWriteBatch{done: make(chan struct{})}
+	}
+	batch := h.sessionWrites
+	batch.active++
+	go func() {
+		write()
+		h.mu.Lock()
+		batch.active--
+		if batch.active == 0 {
+			h.sessionWrites = nil
+			close(batch.done)
+		}
+		h.mu.Unlock()
+	}()
+}
+
+func (h *Service) queueSessionWriteLocked() {
+	if h.sessionWriteBlockedLocked() || h.sessionWrites != nil && h.sessionWrites.queued {
+		return
+	}
+	h.startSessionWriteLocked(func() { h.writeCurrentSession(true) })
+	h.sessionWrites.queued = true
+}
+
+func (h *Service) sessionWriteBlockedLocked() bool {
+	return h.quit.quitting() || h.restoring || h.quit.pending != nil
+}
+
+func (h *Service) writeCurrentSession(queued bool) {
 	h.sessionWriteMu.Lock()
 	defer h.sessionWriteMu.Unlock()
 	h.mu.Lock()
-	if h.quit.quitting() || h.restoring || h.quit.pending != nil {
+	if queued {
+		h.sessionWrites.queued = false
+	}
+	if h.sessionWriteBlockedLocked() {
 		h.mu.Unlock()
 		return
 	}
 	file := h.captureSessionLocked()
 	st := h.settings
 	h.mu.Unlock()
-	if st != nil {
-		_ = st.saveSession(file)
-	}
+	h.saveSession(st, file)
 }
 
 func (h *Service) saveQuitSession(file sessionFileData) error {
 	h.sessionWriteMu.Lock()
 	defer h.sessionWriteMu.Unlock()
-	return h.settings.saveSession(file)
+	return h.saveSession(h.settings, file)
+}
+
+func (h *Service) saveSession(st *settingsStore, file sessionFileData) error {
+	err := st.saveSession(file)
+	h.mu.Lock()
+	h.sessionWriteErr = err
+	h.mu.Unlock()
+	return err
+}
+
+func (h *Service) SessionWriteError() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.sessionWriteErr
 }
 
 func (h *Service) liveRestoreState(launch []string) restoreLive {

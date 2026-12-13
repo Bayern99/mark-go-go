@@ -181,7 +181,11 @@ func main() {
 	_ = mcpServer.Close()
 	_ = externalServer.Close()
 	host.WaitForGenerations(5 * time.Second)
-	host.WaitForSessionWrites(2 * time.Second)
+	if !host.WaitForSessionWrites(2 * time.Second) {
+		log.Print("markgogo: timed out saving the workspace session")
+	} else if err := host.SessionWriteError(); err != nil {
+		log.Printf("markgogo: could not save the workspace session: %v", err)
+	}
 	host.CloseAgentCache()
 	if err != nil {
 		log.Fatal(err)

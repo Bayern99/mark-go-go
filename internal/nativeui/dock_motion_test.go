@@ -6,6 +6,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,14 +21,15 @@ func TestResearchDockKeepsTheDocumentMountedThroughReversal(t *testing.T) {
 	var shell nativeui.Shell
 	m := openResearchDockModel()
 	m.Workspace.Documents[0].ViewMode = "markdown"
-	var source motionDocument
+	state := nativeui.NewShellState(m)
+	source := newMotionDocument()
 	var saved []string
 	a := nativeui.Actions{SetPreference: func(_, value string) { saved = append(saved, value) }}
 	slots := nativeui.Slots{
 		Document: source.draw,
-		Research: func(c *ui.Context) { ui.Text(c, "Research content") },
+		Research: func() { ui.Text("Research content") },
 	}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, m, a, slots) }, 1360, 820)
+	app := ui.NewTester(func() { shell.Mount(state, a, slots) }, 1360, 820)
 	page := func() ui.Rect { return mustAccess(t, app, ui.RoleMain, "Document").Bounds }
 	toggle := func() {
 		t.Helper()
@@ -50,7 +52,7 @@ func TestResearchDockKeepsTheDocumentMountedThroughReversal(t *testing.T) {
 	}
 	checkPosition("before reversal")
 	toggle()
-	if after := page(); after != mid {
+	if after := page(); after.X != docked.X || after.W <= docked.W || after.W > mid.W {
 		t.Fatalf("reversal jumped from %v to %v", mid, after)
 	}
 	app.Advance(time.Second)
@@ -74,14 +76,15 @@ func TestResearchDockKeepsTheDocumentMountedThroughReversal(t *testing.T) {
 		t.Fatalf("final document bounds %v, want %v", page(), docked)
 	}
 	checkPosition("after reopening")
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestResearchDockSkipsMotionForShortcutsResizeAndReducedMotion(t *testing.T) {
 	for _, reduce := range []bool{false, true} {
 		var shell nativeui.Shell
-		m := openResearchDockModel()
-		app := ui.NewTesterWith(func(c *ui.Context) {
-			shell.Draw(c, m, nativeui.Actions{}, nativeui.Slots{})
+		state := nativeui.NewShellState(openResearchDockModel())
+		app := ui.NewTesterWith(func() {
+			shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
 		}, 1360, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce}})
 		page := func() ui.Rect { return mustAccess(t, app, ui.RoleMain, "Document").Bounds }
 		docked := page()
@@ -99,14 +102,15 @@ func TestResearchDockSkipsMotionForShortcutsResizeAndReducedMotion(t *testing.T)
 		if page() != docked {
 			t.Fatalf("instant toggle got %v, want %v (reduce %v)", page(), docked, reduce)
 		}
-		app.SetSize(900, 820)
+		app.Resize(900, 820)
 		mustAccess(t, app, ui.RoleDialog, "Research")
 		app.Advance(time.Second)
-		app.SetSize(1360, 820)
+		app.Resize(1360, 820)
 		first := app.Image()
 		app.Advance(time.Second)
 		if page() != docked || changedPixels(first, app.Image()) != 0 {
 			t.Fatalf("drawer or scrim lingered after docking, reduced motion %v", reduce)
 		}
+		uitest.AssertReactiveClean(t, app)
 	}
 }

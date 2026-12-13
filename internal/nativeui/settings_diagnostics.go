@@ -9,7 +9,7 @@ import (
 
 var DiagnosticsReport func() string
 
-func copyDiagnostics(c *ui.Context) {
+func copyDiagnostics() {
 	if DiagnosticsReport == nil {
 		return
 	}
@@ -17,6 +17,7 @@ func copyDiagnostics(c *ui.Context) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
+	c := ui.Current()
 	c.WriteClipboard(text)
-	portrait.Notify(c, portrait.ToastSpec{ID: "settings-copy-diagnostics", Tone: portrait.Tones.Success, Title: "Copied diagnostics"})
+	portrait.Notify(portrait.ToastSpec{ID: "settings-copy-diagnostics", Tone: portrait.TokensOf(c).Tones.Success, Title: "Copied diagnostics"})
 }

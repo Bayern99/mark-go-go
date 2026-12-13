@@ -9,6 +9,8 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,8 +19,8 @@ func TestSettingsReplacesTheDocumentImmediately(t *testing.T) {
 		t.Run(entry, func(t *testing.T) {
 			var shell nativeui.Shell
 			model := libraryModel()
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+			app := ui.NewTester(func() {
+				shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{})
 			}, 1280, 820)
 			app.Frame()
 			page := mustAccess(t, app, ui.RoleMain, "Document").Bounds
@@ -59,6 +61,7 @@ func TestSettingsReplacesTheDocumentImmediately(t *testing.T) {
 			}
 			mustAccess(t, app, ui.RoleMain, "Document")
 			assertOverlaySettlesAtOnce(t, app, "leave Settings")
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -67,20 +70,20 @@ func TestSettingsRestoresDocumentScrollAndFocus(t *testing.T) {
 	for _, entry := range []string{"shortcut", "gear", "command", "deep link"} {
 		t.Run(entry, func(t *testing.T) {
 			var shell nativeui.Shell
-			var focus ui.Handle
+			var focus ui.Element
 			model := libraryModel()
 			model.Workspace.Documents[0].ViewMode = "markdown"
 			source := nativeeditor.New(strings.Repeat("A long document with many lines.\n", 160))
 			source.SetMode(nativeeditor.Markdown)
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, model, nativeui.Actions{CommandFocus: func() *ui.Handle { return &focus }}, nativeui.Slots{
-					Document: func(c *ui.Context) { source.View(c, false).Fill().Bind(&focus) },
+			app := ui.NewTester(func() {
+				shell.MountModel(model, nativeui.Actions{CommandFocus: func() *ui.Element { return &focus }}, nativeui.Slots{
+					Document: func() { source.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).Ref(&focus) },
 				})
 			}, 1280, 820)
 			app.Frame()
 			editor := mustAccess(t, app, ui.RoleTextField, "Markdown source").Bounds
-			app.ClickAt(editor.X+90, editor.Y+60)
-			app.Scroll(editor.X+90, editor.Y+60, 0, 650)
+			app.ClickAt(ui.Point{X: editor.X + 90, Y: editor.Y + 60})
+			app.Scroll(ui.Point{X: editor.X + 90, Y: editor.Y + 60}, 0, 650)
 			before := source.ScrollY()
 			if before < 100 || !app.Focused("Markdown source") {
 				t.Fatalf("document setup: scroll=%v, focused=%v", before, app.Focused("Markdown source"))
@@ -106,6 +109,7 @@ func TestSettingsRestoresDocumentScrollAndFocus(t *testing.T) {
 			if after := source.ScrollY(); after != before || !app.Focused("Markdown source") {
 				t.Fatalf("returned to scroll %v and focus %v, want scroll %v and editor focus", after, app.Focused("Markdown source"), before)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -118,13 +122,13 @@ func TestSettingsSearchClearCloseAndDeepLink(t *testing.T) {
 	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
 		ID: "mcp", Section: "Research", Label: "MCP Servers", Icon: portrait.IconPlugs, Order: 120,
 		Keywords: []string{"mcp server"},
-		Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
-			portrait.SettingsCardGroup(c, "Servers", func(rows *portrait.Rows) {
+		Draw: func(q nativeui.SettingsQuery) {
+			portrait.SettingsCardGroup("Servers", func(rows *portrait.Rows) {
 				rows.Row(portrait.RowSpec{Title: "MCP server", Description: "Research tools"}, func() {})
 			})
 		},
 	}}}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, slots) }, 1280, 820)
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyComma)
 	app.Frame()
@@ -156,6 +160,7 @@ func TestSettingsSearchClearCloseAndDeepLink(t *testing.T) {
 	if !app.HasText("MCP server") {
 		t.Fatal("OpenSettings(tools) did not land on MCP Servers")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsSearchKeepsRemovedDescriptionPhrases(t *testing.T) {
@@ -172,7 +177,7 @@ func TestSettingsSearchKeepsRemovedDescriptionPhrases(t *testing.T) {
 			var shell nativeui.Shell
 			model := libraryModel()
 			model.Preferences = map[string]string{}
-			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+			app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 			app.Frame()
 			app.Key(ui.Cmd, ui.KeyComma)
 			app.Frame()
@@ -182,6 +187,7 @@ func TestSettingsSearchKeepsRemovedDescriptionPhrases(t *testing.T) {
 			if !app.HasText(tc.control) {
 				t.Fatalf("query %q did not keep %q visible: %v", tc.query, tc.control, app.Texts())
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -189,7 +195,7 @@ func TestSettingsSearchKeepsRemovedDescriptionPhrases(t *testing.T) {
 func TestSettingsSearchFindsCommandBarByRemovedPhrase(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyComma)
 	app.Frame()
@@ -199,12 +205,14 @@ func TestSettingsSearchFindsCommandBarByRemovedPhrase(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleGroup, "Command Bar"); !ok {
 		t.Fatalf("search did not keep the Command Bar row: %v", app.Texts())
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSpaceRowDescriptionIsTheWorkspaceName(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	state := nativeui.NewShellState(model)
+	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("appearance")
 	app.Frame()
@@ -215,6 +223,7 @@ func TestSpaceRowDescriptionIsTheWorkspaceName(t *testing.T) {
 		t.Fatal("Space row still shows the removed scenery phrase")
 	}
 	model.Workspace.Name = ""
+	state.Apply(model)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleGroup, "Space for this workspace"); !ok {
 		t.Fatal("unnamed workspace hid the Space row")
@@ -222,12 +231,13 @@ func TestSpaceRowDescriptionIsTheWorkspaceName(t *testing.T) {
 	if app.HasText("each folder keeps its own pigment scenery and accent") {
 		t.Fatal("unnamed Space row still shows the removed scenery phrase")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestShortcutRowsDropRestatedDescriptionsAndShowCommandBarKeys(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("shortcuts")
 	app.Frame()
@@ -260,6 +270,7 @@ func TestShortcutRowsDropRestatedDescriptionsAndShowCommandBarKeys(t *testing.T)
 			t.Fatalf("shortcut row still shows %q", phrase)
 		}
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsPreferencesRoundTripThroughActions(t *testing.T) {
@@ -267,14 +278,18 @@ func TestSettingsPreferencesRoundTripThroughActions(t *testing.T) {
 	model := libraryModel()
 	model.Feynman = true
 	model.Preferences = map[string]string{}
-	actions := nativeui.Actions{SetPreference: func(key, value string) { model.Preferences[key] = value }}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1280, 820)
+	state := nativeui.NewShellState(model)
+	actions := nativeui.Actions{SetPreference: func(key, value string) {
+		model.Preferences[key] = value
+		state.Apply(model)
+	}}
+	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("editor")
 	app.Frame()
 	for _, info := range app.AccessAll() {
 		if info.Role == ui.RoleButton && info.Name == "Increase value" {
-			app.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			app.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 			break
 		}
 	}
@@ -286,7 +301,7 @@ func TestSettingsPreferencesRoundTripThroughActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if info, ok := app.AccessByRole(ui.RoleSwitch, "Line numbers"); ok {
-		app.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		app.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	}
 	app.Frame()
 	if got := model.Preferences["mgo.editor.readingWidth"]; got != "720" || model.Preferences["mgo.editor.lineNumbers"] != "off" {
@@ -300,14 +315,14 @@ func TestSettingsPreferencesRoundTripThroughActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if info, ok := app.AccessByRole(ui.RoleSwitch, "Show sidebar"); ok {
-		app.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		app.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	}
 	app.Frame()
 	if model.Preferences["mgo.viewMode.default"] != "markdown" || model.Preferences["mgo.sidebar.hidden"] != "on" {
 		t.Fatalf("general preferences = %v", model.Preferences)
 	}
 	if info, ok := app.AccessByRole(ui.RoleMenuButton, "Default navigation view"); ok {
-		app.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		app.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		if err := app.Click("Outline"); err != nil {
 			t.Fatal(err)
 		}
@@ -316,24 +331,27 @@ func TestSettingsPreferencesRoundTripThroughActions(t *testing.T) {
 	if got := model.Preferences["mgo.sidebar.view"]; got != "outline" {
 		t.Fatalf("sidebar view = %q", got)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsResetAndNarrowNavigation(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
 	model.Preferences = map[string]string{"mgo.editor.readingSize": "18"}
+	state := nativeui.NewShellState(model)
 	var reset []string
 	actions := nativeui.Actions{ResetPreferences: func(keys ...string) {
 		reset = append(reset, keys...)
 		for _, key := range keys {
 			delete(model.Preferences, key)
 		}
+		state.Apply(model)
 	}}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("editor")
 	app.Frame()
-	if _, ok := app.Access("Reset Editor to defaults"); !ok {
+	if _, ok := app.AccessNamed("Reset Editor to defaults"); !ok {
 		t.Fatal("dirty category hides its reset action")
 	}
 	if err := app.Click("Reset Editor to defaults"); err != nil {
@@ -348,18 +366,20 @@ func TestSettingsResetAndNarrowNavigation(t *testing.T) {
 		t.Fatalf("reset keys %v, preferences %v", reset, model.Preferences)
 	}
 	app.Frame()
-	if _, ok := app.Access("Reset Editor to defaults"); ok {
+	if _, ok := app.AccessNamed("Reset Editor to defaults"); ok {
 		t.Fatal("clean category still shows reset")
 	}
+	uitest.AssertReactiveClean(t, app)
 
 	narrowShell := new(nativeui.Shell)
-	narrow := ui.NewTester(func(c *ui.Context) { narrowShell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 600, 720)
+	narrow := ui.NewTester(func() { narrowShell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 600, 720)
 	narrow.Frame()
 	narrowShell.OpenSettings("general")
 	narrow.Frame()
 	if _, ok := narrow.AccessByRole(ui.RoleMenuButton, "Settings category"); !ok {
 		t.Fatal("narrow Settings did not collapse its rail to a Select")
 	}
+	uitest.AssertReactiveClean(t, narrow)
 }
 
 func TestSettingsSearchDropsAHeadingWithNoMatchingRows(t *testing.T) {
@@ -369,16 +389,16 @@ func TestSettingsSearchDropsAHeadingWithNoMatchingRows(t *testing.T) {
 	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
 		ID: "zephyr", Section: "System", Label: "Zephyr Deck", Icon: portrait.IconKeyboard, Order: 900,
 		Keywords: []string{"deck", "motion"},
-		Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
+		Draw: func(q nativeui.SettingsQuery) {
 			if !q.Match("Motion speed", "How fast the panel moves") {
 				return
 			}
-			portrait.SettingsCardGroup(c, "Deck", func(rows *portrait.Rows) {
+			portrait.SettingsCardGroup("Deck", func(rows *portrait.Rows) {
 				rows.Row(portrait.RowSpec{Title: "Motion speed", Description: "How fast the panel moves"}, func() {})
 			})
 		},
 	}}}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, slots) }, 1280, 820)
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyComma)
 	app.Frame()
@@ -386,7 +406,7 @@ func TestSettingsSearchDropsAHeadingWithNoMatchingRows(t *testing.T) {
 	app.Frame()
 	app.Type("deck")
 	app.Frame()
-	if _, ok := app.Access("Open Zephyr Deck"); ok {
+	if _, ok := app.AccessNamed("Open Zephyr Deck"); ok {
 		t.Fatal("search left a page heading over a page with no matching settings")
 	}
 	if !app.HasText("No settings match “deck”") {
@@ -396,12 +416,13 @@ func TestSettingsSearchDropsAHeadingWithNoMatchingRows(t *testing.T) {
 	app.Frame()
 	app.Type("motion")
 	app.Frame()
-	if _, ok := app.Access("Open Zephyr Deck"); !ok {
+	if _, ok := app.AccessNamed("Open Zephyr Deck"); !ok {
 		t.Fatal("search hid the heading of a page whose row matched")
 	}
 	if !app.HasText("How fast the panel moves") {
 		t.Fatal("search did not draw the matching setting")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsSearchEnterOpensFirstDisplayedMatchWithoutPhantomGap(t *testing.T) {
@@ -411,16 +432,16 @@ func TestSettingsSearchEnterOpensFirstDisplayedMatchWithoutPhantomGap(t *testing
 	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
 		ID: "search-papers", Section: "Research", Label: "Search & Papers", Icon: portrait.IconMagnifyingGlass, Order: 110,
 		Keywords: []string{"api key", "search"},
-		Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
+		Draw: func(q nativeui.SettingsQuery) {
 			if !q.Match("API key", "Saved provider authentication", "key") {
 				return
 			}
-			portrait.SettingsCardGroup(c, "Web search", func(rows *portrait.Rows) {
+			portrait.SettingsCardGroup("Web search", func(rows *portrait.Rows) {
 				rows.Row(portrait.RowSpec{Title: "API key", Description: "Saved provider authentication"}, func() {})
 			})
 		},
 	}}}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, slots) }, 1280, 820)
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyComma)
 	app.Frame()
@@ -428,14 +449,14 @@ func TestSettingsSearchEnterOpensFirstDisplayedMatchWithoutPhantomGap(t *testing
 	app.Frame()
 	app.Type("key")
 	app.Frame()
-	if _, ok := app.Access("Open Shortcuts"); ok {
+	if _, ok := app.AccessNamed("Open Shortcuts"); ok {
 		t.Fatal("search drew an orphan Shortcuts heading")
 	}
-	link, ok := app.Access("Open Search & Papers")
+	link, ok := app.AccessNamed("Open Search & Papers")
 	if !ok {
 		t.Fatal("search did not draw the matching Search & Papers heading")
 	}
-	content, _ := app.Access("Settings content")
+	content, _ := app.AccessNamed("Settings content")
 	if delta := link.Bounds.Y - content.Bounds.Y; delta > portrait.Settings.ColumnPadTop+4 {
 		t.Fatalf("first matched heading has a phantom gap above it: delta=%v want <= %v", delta, portrait.Settings.ColumnPadTop+4)
 	}
@@ -444,20 +465,25 @@ func TestSettingsSearchEnterOpensFirstDisplayedMatchWithoutPhantomGap(t *testing
 	if !app.HasText("API key") || app.HasText("Keyboard shortcuts") {
 		t.Fatal("pressing Enter opened a rowless page instead of Search & Papers")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestClosingSettingsWhilePluginSwitchAnimates(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
 	model.GenUI = true
-	actions := nativeui.Actions{SetGenUI: func(on bool) { model.GenUI = on }}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1280, 820)
+	state := nativeui.NewShellState(model)
+	actions := nativeui.Actions{SetGenUI: func(on bool) {
+		model.GenUI = on
+		state.Apply(model)
+	}}
+	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
 	shell.OpenSettings("plugins")
 	app.Frame()
 	if err := app.Click("Enable GenUI"); err != nil {
 		t.Fatal(err)
 	}
-	if model.GenUI || !app.FramePending() {
+	if model.GenUI || !app.FrameRequested() {
 		t.Fatal("switch did not start its off animation")
 	}
 	app.Advance(portrait.Motion.Switch / 4)
@@ -470,6 +496,7 @@ func TestClosingSettingsWhilePluginSwitchAnimates(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); ok {
 		t.Fatal("Settings did not close")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsSelectionLiftsAboveTheRail(t *testing.T) {
@@ -477,7 +504,7 @@ func TestSettingsSelectionLiftsAboveTheRail(t *testing.T) {
 	model := libraryModel()
 	model.Appearance = portrait.Light
 	shell.OpenSettings("general")
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	app.Advance(portrait.Motion.Enter)
 	general, ok := app.AccessByRole(ui.RoleTab, "General")
@@ -490,6 +517,7 @@ func TestSettingsSelectionLiftsAboveTheRail(t *testing.T) {
 	if shadow, rail := img.RGBAAt(x-36, y), img.RGBAAt(x+7, y); shadow.R >= rail.R {
 		t.Fatalf("selected category casts no shadow below its edge: %v on %v", shadow, rail)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsRestoresTheResearchPanel(t *testing.T) {
@@ -501,20 +529,20 @@ func TestSettingsRestoresTheResearchPanel(t *testing.T) {
 			var shell nativeui.Shell
 			model := libraryModel()
 			model.Feynman = true
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{
-					Research: func(c *ui.Context) { ui.Text(c, "Research content") },
+			app := ui.NewTester(func() {
+				shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{
+					Research: func() { ui.Text("Research content") },
 				})
-			}, probe.width, 820)
+			}, float32(probe.width), 820)
 			app.Frame()
 			app.Key(ui.Cmd|ui.Alt, ui.Key0)
 			if probe.name == "docked" {
 				for _, info := range app.AccessAll() {
 					if info.Role == ui.RoleSplitter && info.Bounds.X > 720 {
 						x, y := info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2
-						app.Press(x, y)
-						app.Move(x-90, y)
-						app.Release(x-90, y)
+						app.Press(ui.Point{X: x, Y: y}, 0)
+						app.MoveTo(ui.Point{X: x - 90, Y: y})
+						app.Release(ui.Point{X: x - 90, Y: y})
 						break
 					}
 				}
@@ -532,6 +560,7 @@ func TestSettingsRestoresTheResearchPanel(t *testing.T) {
 			if after := mustAccess(t, app, ui.RoleComplementary, "Feynman research").Bounds; after != before {
 				t.Fatalf("research bounds after returning %v, want %v", after, before)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -544,9 +573,9 @@ func TestDocumentDecisionsDismissAboveSettings(t *testing.T) {
 			var shell nativeui.Shell
 			model := libraryModel()
 			scene := nativeui.SceneWindow(model.Workspace, model.Navigation, nil, "# Notes", portrait.DefaultSpace, false)
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
-				scene.DrawDialog(c)
+			app := ui.NewTester(func() {
+				shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{})
+				scene.DrawDialog()
 			}, 1280, 820)
 			shell.OpenSettings("general")
 			app.Frame()
@@ -562,6 +591,7 @@ func TestDocumentDecisionsDismissAboveSettings(t *testing.T) {
 			mustAccess(t, app, ui.RoleMain, "Settings")
 			app.Key(0, ui.KeyEscape)
 			mustAccess(t, app, ui.RoleMain, "Document")
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -569,8 +599,8 @@ func TestDocumentDecisionsDismissAboveSettings(t *testing.T) {
 func TestNarrowSettingsSearchHasItsOwnSpaceInsideThePaper(t *testing.T) {
 	var shell nativeui.Shell
 	shell.OpenSettings("general")
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
 	}, 560, 720)
 	app.Frame()
 
@@ -588,15 +618,16 @@ func TestNarrowSettingsSearchHasItsOwnSpaceInsideThePaper(t *testing.T) {
 	if !app.Focused("Search settings") {
 		t.Fatal("slash did not focus search in the narrow paper")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsCategoriesAreAnUngroupedKeyboardList(t *testing.T) {
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Key(ui.Cmd, ui.KeyComma)
-	if _, ok := app.Access("Workspace"); ok {
+	if _, ok := app.AccessNamed("Workspace"); ok {
 		t.Fatal("Settings navigation still has a Workspace heading")
 	}
 	for range 4 {
@@ -618,13 +649,14 @@ func TestSettingsCategoriesAreAnUngroupedKeyboardList(t *testing.T) {
 	}
 	app.Key(0, ui.KeyEnter)
 	mustAccess(t, app, ui.RoleHeading, "Diagnostics")
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsGeneralFirstCardUsesColumnPadTop(t *testing.T) {
 	var shell nativeui.Shell
 	shell.OpenSettings("general")
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 	content := mustAccess(t, app, ui.RoleScroll, "Settings content")
@@ -635,6 +667,7 @@ func TestSettingsGeneralFirstCardUsesColumnPadTop(t *testing.T) {
 	if got, want := heading.Bounds.Y-content.Bounds.Y, portrait.Settings.ColumnPadTop; got != want {
 		t.Fatalf("General first card top offset %v, want ColumnPadTop %v", got, want)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestPluginSectionRailAlignsWithTheFirstCard(t *testing.T) {
@@ -643,15 +676,15 @@ func TestPluginSectionRailAlignsWithTheFirstCard(t *testing.T) {
 	model.Feynman = true
 	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
 		ID: "models", Plugin: "feynman", Label: "Models & Providers", Order: 100,
-		Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
-			portrait.SettingsCardGroup(c, "Models", func(rows *portrait.Rows) {
+		Draw: func(q nativeui.SettingsQuery) {
+			portrait.SettingsCardGroup("Models", func(rows *portrait.Rows) {
 				rows.Row(portrait.RowSpec{Title: "Service tier"}, func() {})
 			})
 		},
 	}}}
 	shell.OpenSettings("plugins/feynman/general")
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, slots)
+	app := ui.NewTester(func() {
+		shell.MountModel(model, nativeui.Actions{}, slots)
 	}, 1280, 820)
 	app.Frame()
 	list := mustAccess(t, app, ui.RoleTabList, "Feynman sections")
@@ -675,24 +708,24 @@ func TestPluginSectionRailAlignsWithTheFirstCard(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleHeading, "Research panel"); !ok {
 		t.Fatal("Feynman General is missing its first card heading")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsPrimaryAndSubRailActiveCapsulesGlideOnPointerClick(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	var shell nativeui.Shell
 	model := libraryModel()
 	model.Feynman = true
 	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
 		ID: "models", Plugin: "feynman", Label: "Models & Providers", Order: 100,
-		Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
-			portrait.SettingsCardGroup(c, "Models", func(rows *portrait.Rows) {
+		Draw: func(q nativeui.SettingsQuery) {
+			portrait.SettingsCardGroup("Models", func(rows *portrait.Rows) {
 				rows.Row(portrait.RowSpec{Title: "Service tier"}, func() {})
 			})
 		},
 	}}}
 	shell.OpenSettings("general")
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, slots)
+	app := ui.NewTester(func() {
+		shell.MountModel(model, nativeui.Actions{}, slots)
 	}, 1280, 820)
 	app.Frame()
 
@@ -724,4 +757,5 @@ func TestSettingsPrimaryAndSubRailActiveCapsulesGlideOnPointerClick(t *testing.T
 	if changed(subBefore, subMid) == 0 || changed(subMid, subAfter) == 0 {
 		t.Fatalf("Settings plugin sub-rail capsule did not glide: before/mid=%d mid/after=%d", changed(subBefore, subMid), changed(subMid, subAfter))
 	}
+	uitest.AssertReactiveClean(t, app)
 }

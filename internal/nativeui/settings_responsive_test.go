@@ -7,6 +7,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -39,6 +40,7 @@ func TestSettingsRailLeftAlignsTitleBelowWindowControls(t *testing.T) {
 					t.Fatal("Settings grew a splitter")
 				}
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 	if abs32(navWidths[0]-navWidths[1]) > 1 {
@@ -99,15 +101,16 @@ func TestSettingsRailVerticalRhythmAndInset(t *testing.T) {
 	if gap := plugins.Y - (shortcuts.Y + shortcuts.H); abs32(gap-portrait.Settings.RailGroupGap) > 1 {
 		t.Fatalf("core-to-plugins group gap = %.1f, want RailGroupGap %.1f", gap, portrait.Settings.RailGroupGap)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestPluginDetailThreeTierHierarchy(t *testing.T) {
 	var modelsLabelWidth float32
 	page := nativeui.SettingsPage{
 		ID: "models", Plugin: "feynman", Label: "Models & Providers", Icon: portrait.IconSparkle, Order: 100,
-		Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
-			modelsLabelWidth, _ = c.MeasureText(0, ui.Span{Text: "Models & Providers", Font: portrait.FontSans, Size: portrait.Type.UI.Size, Weight: 600})
-			portrait.SettingsCardGroup(c, "Models", func(rows *portrait.Rows) {
+		Draw: func(q nativeui.SettingsQuery) {
+			modelsLabelWidth = ui.ShapeText("Models & Providers", s.Of(s.Font(portrait.FontSans), s.FontSize(portrait.Type.UI.Size), s.FontWeight(600)), 0).Width
+			portrait.SettingsCardGroup("Models", func(rows *portrait.Rows) {
 				rows.Row(portrait.RowSpec{Title: "Default model"}, func() {})
 			})
 		},
@@ -149,6 +152,7 @@ func TestPluginDetailThreeTierHierarchy(t *testing.T) {
 	if accentBar == selectedFill {
 		t.Fatalf("selected sub-rail item is missing its left accent bar: edge %v == fill %v", accentBar, selectedFill)
 	}
+	uitest.AssertReactiveClean(t, wide)
 
 	narrow := openPluginLayout(t, model, slots, 784)
 	if _, ok := narrow.AccessByRole(ui.RoleTabList, "Feynman sections"); ok {
@@ -157,13 +161,14 @@ func TestPluginDetailThreeTierHierarchy(t *testing.T) {
 	if _, ok := narrow.AccessByRole(ui.RoleMenuButton, "Feynman section"); !ok {
 		t.Fatal("narrow window did not collapse plugin sections to Select")
 	}
+	uitest.AssertReactiveClean(t, narrow)
 }
 
 func openSettingsRail(t *testing.T, left float32) *ui.Tester {
 	t.Helper()
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
 	app.SetTitleBar(ui.TitleBar{Left: left})
 	shell.OpenSettings("general")
@@ -173,14 +178,14 @@ func openSettingsRail(t *testing.T, left float32) *ui.Tester {
 
 func TestPluginSectionsCollapseBeforeSettingsRowsStack(t *testing.T) {
 	const title = "A very long settings label that should yield its row before covering the control"
-	value := "wide-control-choice"
+	value := ui.NewSignal("wide-control-choice")
 	page := nativeui.SettingsPage{
 		ID: "models", Plugin: "feynman", Label: "Models & Providers", Order: 100,
-		Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
-			portrait.SettingsCardGroup(c, "Models", func(rows *portrait.Rows) {
+		Draw: func(q nativeui.SettingsQuery) {
+			portrait.SettingsCardGroup("Models", func(rows *portrait.Rows) {
 				rows.Row(portrait.RowSpec{Title: title}, func() {
-					portrait.Select(c, &value, []portrait.Option{
-						{Value: value, Label: "A deliberately wide control choice"},
+					portrait.Select(value, []portrait.Option{
+						{Value: "wide-control-choice", Label: "A deliberately wide control choice"},
 					}, portrait.SelectSpec{Label: "Wide control", Width: portrait.Form.SelectMax})
 				})
 			})
@@ -198,6 +203,7 @@ func TestPluginSectionsCollapseBeforeSettingsRowsStack(t *testing.T) {
 		t.Fatal("default window already collapsed plugin sections")
 	}
 	assertLabelBesideControl(t, wide, title, "Wide control")
+	uitest.AssertReactiveClean(t, wide)
 
 	narrow := openPluginLayout(t, model, slots, 784)
 	if _, ok := narrow.AccessByRole(ui.RoleTabList, "Feynman sections"); ok {
@@ -209,6 +215,7 @@ func TestPluginSectionsCollapseBeforeSettingsRowsStack(t *testing.T) {
 	narrow.Frame()
 	narrow.Frame()
 	assertLabelAboveControl(t, narrow, title, "Wide control")
+	uitest.AssertReactiveClean(t, narrow)
 }
 
 func assertLabelBesideControl(t *testing.T, app *ui.Tester, title, control string) {
@@ -238,9 +245,9 @@ func assertLabelAboveControl(t *testing.T, app *ui.Tester, title, control string
 func openPluginLayout(t *testing.T, model nativeui.Model, slots nativeui.Slots, width int) *ui.Tester {
 	t.Helper()
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, slots)
-	}, width, 820)
+	app := ui.NewTester(func() {
+		shell.MountModel(model, nativeui.Actions{}, slots)
+	}, float32(width), 820)
 	shell.OpenSettings("plugins/feynman/models")
 	app.Frame()
 	app.Frame()
@@ -254,7 +261,7 @@ func TestWorkspaceSwitcherKeepsTheDistinctEndOfLongNames(t *testing.T) {
 		model := libraryModel()
 		model.Workspace.Name = name
 		var shell nativeui.Shell
-		app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+		app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 		app.Frame()
 		info, ok := app.AccessByRole(ui.RoleMenuButton, "Switch workspace")
 		if !ok {
@@ -272,12 +279,14 @@ func TestWorkspaceSwitcherKeepsTheDistinctEndOfLongNames(t *testing.T) {
 	if changed(pixels(northApp.Image(), northBox), pixels(southApp.Image(), southBox)) == 0 {
 		t.Fatal("long workspace names with a shared prefix look identical; middle truncation hid the distinct end")
 	}
+	uitest.AssertReactiveClean(t, northApp)
+	uitest.AssertReactiveClean(t, southApp)
 }
 
 func TestSidebarSplitterStaysVisibleAndResets(t *testing.T) {
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 	var divider ui.AccessInfo
@@ -312,9 +321,9 @@ func TestSidebarSplitterStaysVisibleAndResets(t *testing.T) {
 	}
 	before := side
 	cx, cy := divider.Bounds.X+divider.Bounds.W/2, divider.Bounds.Y+divider.Bounds.H/2
-	app.Press(cx, cy)
-	app.Move(cx+24, cy)
-	app.Release(cx+24, cy)
+	app.Press(ui.Point{X: cx, Y: cy}, 0)
+	app.MoveTo(ui.Point{X: cx + 24, Y: cy})
+	app.Release(ui.Point{X: cx + 24, Y: cy})
 	app.Frame()
 	dragged := mustAccess(t, app, ui.RoleNavigation, "Workspace navigation").Bounds
 	if dragged.W <= before.W {
@@ -328,7 +337,7 @@ func TestSidebarSplitterStaysVisibleAndResets(t *testing.T) {
 		}
 	}
 	kx, ky := keyHandle.Bounds.X+keyHandle.Bounds.W/2, keyHandle.Bounds.Y+keyHandle.Bounds.H/2
-	app.ClickAt(kx, ky)
+	app.ClickAt(ui.Point{X: kx, Y: ky})
 	app.Key(0, ui.KeyRight)
 	app.Frame()
 	moved := mustAccess(t, app, ui.RoleNavigation, "Workspace navigation").Bounds
@@ -343,17 +352,17 @@ func TestSidebarSplitterStaysVisibleAndResets(t *testing.T) {
 		}
 	}
 	rx, ry := resetHandle.Bounds.X+resetHandle.Bounds.W/2, resetHandle.Bounds.Y+resetHandle.Bounds.H/2
-	app.ClickAt(rx, ry)
-	app.ClickAt(rx, ry)
+	app.ClickAt(ui.Point{X: rx, Y: ry})
+	app.ClickAt(ui.Point{X: rx, Y: ry})
 	app.Frame()
 	reset := mustAccess(t, app, ui.RoleNavigation, "Workspace navigation").Bounds
 	if delta := reset.W - portrait.Shell.SidebarWidth; delta > 2 || delta < -2 {
 		t.Fatalf("double-click did not restore the default sidebar: %v want %v", reset, portrait.Shell.SidebarWidth)
 	}
 	docsBefore := mustAccess(t, app, ui.RoleTabList, "Documents").Bounds
-	app.Press(docsDivider.Bounds.X+docsDivider.Bounds.W/2, docsDivider.Bounds.Y+docsDivider.Bounds.H/2)
-	app.Move(docsDivider.Bounds.X+docsDivider.Bounds.W/2, docsDivider.Bounds.Y+docsDivider.Bounds.H/2-2*portrait.Shell.Row)
-	app.Release(docsDivider.Bounds.X+docsDivider.Bounds.W/2, docsDivider.Bounds.Y+docsDivider.Bounds.H/2-2*portrait.Shell.Row)
+	app.Press(ui.Point{X: docsDivider.Bounds.X + docsDivider.Bounds.W/2, Y: docsDivider.Bounds.Y + docsDivider.Bounds.H/2}, 0)
+	app.MoveTo(ui.Point{X: docsDivider.Bounds.X + docsDivider.Bounds.W/2, Y: docsDivider.Bounds.Y + docsDivider.Bounds.H/2 - 2*portrait.Shell.Row})
+	app.Release(ui.Point{X: docsDivider.Bounds.X + docsDivider.Bounds.W/2, Y: docsDivider.Bounds.Y + docsDivider.Bounds.H/2 - 2*portrait.Shell.Row})
 	app.Frame()
 	docsAfter := mustAccess(t, app, ui.RoleTabList, "Documents").Bounds
 	if docsAfter.H >= docsBefore.H-portrait.Shell.Row/2 {
@@ -367,13 +376,14 @@ func TestSidebarSplitterStaysVisibleAndResets(t *testing.T) {
 		}
 	}
 	drx, dry := docsReset.Bounds.X+docsReset.Bounds.W/2, docsReset.Bounds.Y+docsReset.Bounds.H/2
-	app.ClickAt(drx, dry)
-	app.ClickAt(drx, dry)
+	app.ClickAt(ui.Point{X: drx, Y: dry})
+	app.ClickAt(ui.Point{X: drx, Y: dry})
 	app.Frame()
 	docsRestored := mustAccess(t, app, ui.RoleTabList, "Documents").Bounds
 	if abs32(docsRestored.H-docsBefore.H) > 2 {
 		t.Fatalf("double-click did not restore documents split: got %v want %v", docsRestored, docsBefore)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func abs32(v float32) float32 {

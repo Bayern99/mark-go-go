@@ -7,6 +7,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,12 +35,12 @@ func TestSplitterFeedbackStaysCenteredAlongItsBoundary(t *testing.T) {
 			if tc.dark {
 				m.Appearance = portrait.Dark
 			}
-			app := ui.NewTesterWith(func(c *ui.Context) { shell.Draw(c, m, nativeui.Actions{}, nativeui.Slots{}) }, width, 820, ui.TesterOptions{Preferences: tc.prefs})
+			app := ui.NewTesterWith(func() { shell.MountModel(m, nativeui.Actions{}, nativeui.Slots{}) }, float32(width), 820, ui.TesterOptions{Preferences: tc.prefs})
 			if tc.drawer {
 				if err := app.Click("Show navigation"); err != nil {
 					t.Fatal(err)
 				}
-				app.SetSize(510, 690)
+				app.Resize(510, 690)
 			} else {
 				app.Key(ui.Cmd|ui.Alt, ui.Key0)
 			}
@@ -60,7 +61,7 @@ func TestSplitterFeedbackStaysCenteredAlongItsBoundary(t *testing.T) {
 					awayX, awayY = centerX, centerY-32
 					strip = image.Rect(int(r.X)+3, int(centerY)-2, int(r.X+r.W)-3, int(centerY)+3)
 				}
-				app.Move(awayX, awayY)
+				app.MoveTo(ui.Point{X: awayX, Y: awayY})
 				app.Advance(time.Second)
 				rest := app.Image()
 				delta := func() image.Rectangle {
@@ -75,12 +76,12 @@ func TestSplitterFeedbackStaysCenteredAlongItsBoundary(t *testing.T) {
 					}
 					return area
 				}
-				app.Move(x1, y1)
+				app.MoveTo(ui.Point{X: x1, Y: y1})
 				app.Advance(100 * time.Millisecond)
 				if got := delta(); !got.Empty() {
 					t.Fatalf("passing over %v painted %v", r, got)
 				}
-				app.Move(awayX, awayY)
+				app.MoveTo(ui.Point{X: awayX, Y: awayY})
 				app.Advance(time.Second)
 				if got := delta(); !got.Empty() {
 					t.Fatalf("stale hover at %v", got)
@@ -95,10 +96,10 @@ func TestSplitterFeedbackStaysCenteredAlongItsBoundary(t *testing.T) {
 					}
 					return got
 				}
-				app.Move(x1, y1)
+				app.MoveTo(ui.Point{X: x1, Y: y1})
 				app.Advance(170 * time.Millisecond)
-				app.Move(x2, y2)
-				app.Advance(100 * time.Millisecond)
+				app.MoveTo(ui.Point{X: x2, Y: y2})
+				app.Advance(50 * time.Millisecond)
 				checkGrip("dwell after moving along the divider")
 				firstInk := app.Image().RGBAAt(int(centerX), int(centerY))
 				app.Advance(400 * time.Millisecond)
@@ -107,15 +108,15 @@ func TestSplitterFeedbackStaysCenteredAlongItsBoundary(t *testing.T) {
 				if (firstInk == center) != tc.prefs.ReduceMotion {
 					t.Fatalf("grip center went from %v to %v, reduced motion %v", firstInk, center, tc.prefs.ReduceMotion)
 				}
-				app.Move(x1, y1)
+				app.MoveTo(ui.Point{X: x1, Y: y1})
 				if got := checkGrip("after moving with the grip visible"); got != shown || app.Image().RGBAAt(int(centerX), int(centerY)) != center {
 					t.Fatalf("moving along the divider changed the settled grip at %v", shown)
 				}
-				app.Move(awayX, awayY)
-				app.Press(x2, y2)
+				app.MoveTo(ui.Point{X: awayX, Y: awayY})
+				app.Press(ui.Point{X: x2, Y: y2}, 0)
 				checkGrip("immediate press")
-				app.Release(x2, y2)
-				app.Move(awayX, awayY)
+				app.Release(ui.Point{X: x2, Y: y2})
+				app.MoveTo(ui.Point{X: awayX, Y: awayY})
 				app.Advance(time.Second)
 				if got := delta(); !got.Empty() {
 					t.Fatalf("divider retained %v after release", got)
@@ -124,6 +125,7 @@ func TestSplitterFeedbackStaysCenteredAlongItsBoundary(t *testing.T) {
 			if n != wantSplitters {
 				t.Fatalf("saw %d splitters, want %d", n, wantSplitters)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }

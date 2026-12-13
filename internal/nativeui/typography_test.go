@@ -7,17 +7,19 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const sampleRowTitle = "Quiet Software Notes.md"
 
-func inkArea(img *image.RGBA, area image.Rectangle, paper ui.Color) (width, height, count int) {
+func inkArea(img *image.RGBA, area image.Rectangle, paper s.Color) (width, height, count int) {
 	minX, minY, maxX, maxY := area.Max.X, area.Max.Y, area.Min.X-1, area.Min.Y-1
 	for y := area.Min.Y; y < area.Max.Y; y++ {
 		for x := area.Min.X; x < area.Max.X; x++ {
 			px := img.RGBAAt(x, y)
-			if near(ui.Color{R: px.R, G: px.G, B: px.B}, paper, 20) {
+			if near(s.RGB(px.R, px.G, px.B), paper, 20) {
 				continue
 			}
 			minX, minY = min(minX, x), min(minY, y)
@@ -31,30 +33,36 @@ func inkArea(img *image.RGBA, area image.Rectangle, paper ui.Color) (width, heig
 	return maxX - minX + 1, maxY - minY + 1, count
 }
 
-func paperBands(height int, build func(c *ui.Context)) (*ui.Tester, *image.RGBA) {
-	app := ui.NewTester(build, 400, height)
+func paperBands(t *testing.T, height int, build func()) (*ui.Tester, *image.RGBA) {
+	t.Helper()
+	app := ui.NewTester(func() {
+		applyTestTheme(portrait.DefaultSpace, portrait.Light)
+		build()
+	}, 400, float32(height))
 	app.SetScale(2)
 	app.Frame()
 	app.Frame()
+	t.Cleanup(func() { uitest.AssertReactiveClean(t, app) })
 	return app, app.Image()
 }
 
 func TestFileRowTitlesAreMetaSized(t *testing.T) {
 	const titleLeft = 30
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 
-	app, img := paperBands(84, func(c *ui.Context) {
-		textBand := func(style portrait.TypeStyle) {
-			ui.Row(c).Height(portrait.Sizes.Regular).Padding(0, 0, 0, titleLeft).AlignItems(ui.Center).Children(func() {
-				style.Apply(ui.Text(c, sampleRowTitle)).TextColor(portrait.Colors.Ink)
+	app, img := paperBands(t, 84, func() {
+		textBand := func(st portrait.TypeStyle) {
+			ui.Row().Style(s.Height(portrait.Sizes.Regular), s.Padding(0, 0, 0, titleLeft), s.Align(s.Center)).Children(func() {
+				st.Apply(ui.Text(sampleRowTitle)).Style(s.TextColor(tok.Colors.Ink))
 			})
 		}
-		ui.Column(c).Fill().Background(portrait.Colors.Paper).Children(func() {
-			navRow(c, navItem{key: "file", title: sampleRowTitle, icon: portrait.IconFileText})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tok.Colors.Paper)).Children(func() {
+			navRow(navItem{key: "file", title: sampleRowTitle, icon: portrait.IconFileText})
 			textBand(portrait.Type.Meta)
 			textBand(portrait.Type.UI)
 		})
 	})
-	paper := portrait.Colors.Paper
+	paper := tok.Colors.Paper
 	rowEnd := int(portrait.Sizes.Regular * 2)
 	row := image.Rect(titleLeft*2, 0, 400*2, rowEnd)
 	meta := image.Rect(titleLeft*2, rowEnd, 400*2, 2*rowEnd)
@@ -78,13 +86,15 @@ func TestFileRowTitlesAreMetaSized(t *testing.T) {
 }
 
 func TestSelectedFileRowIsHeavier(t *testing.T) {
-	_, img := paperBands(80, func(c *ui.Context) {
-		ui.Column(c).Fill().Background(portrait.Colors.Paper).Children(func() {
-			navRow(c, navItem{key: "plain", title: "Quiet Notes", icon: portrait.IconFileText, ink: portrait.Colors.Ink})
-			navRow(c, navItem{key: "selected", title: "Quiet Notes", icon: portrait.IconFileText, ink: portrait.Colors.Ink, selected: true})
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	_, img := paperBands(t, 80, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tok.Colors.Paper)).Children(func() {
+			inkFn := func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink }
+			navRow(navItem{key: "plain", title: "Quiet Notes", icon: portrait.IconFileText, inkFn: inkFn})
+			navRow(navItem{key: "selected", title: "Quiet Notes", icon: portrait.IconFileText, inkFn: inkFn, selected: func() bool { return true }})
 		})
 	})
-	paper := portrait.Colors.Paper
+	paper := tok.Colors.Paper
 	rowEnd := int(portrait.Sizes.Regular * 2)
 	const textInset = 6 * 2
 	_, _, plain := inkArea(img, image.Rect(30*2, textInset, 400*2, rowEnd-textInset), paper)
@@ -95,18 +105,20 @@ func TestSelectedFileRowIsHeavier(t *testing.T) {
 }
 
 func TestSelectedNavRowUsesAnEchoWash(t *testing.T) {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	under := func(kind string) (height, shadow, ground uint32) {
-		app := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(40).Children(func() {
+		app := ui.NewTester(func() {
+			applyTestTheme(portrait.DefaultSpace, portrait.Light)
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tok.Colors.Paper), s.Padding(40)).Children(func() {
 				switch kind {
 				case "nav":
-					navRow(c, navItem{key: "selected", title: "Quiet Notes", icon: portrait.IconFileText, selected: true, echo: true, group: "files"})
+					navRow(navItem{key: "selected", title: "Quiet Notes", icon: portrait.IconFileText, selected: func() bool { return true }, echo: true, group: "files"})
 				case "capsule":
-					row := ui.Row(c).FillWidth().MinHeight(portrait.Sizes.Regular).Radius(portrait.Radii.M)
-					row.Children(func() { portrait.RowCapsule(c, row, true, "files") })
+					row := ui.Row().Style(s.Width(s.Fill), s.MinHeight(portrait.Sizes.Regular), s.Radius(portrait.Radii.M))
+					row.Children(func() { portrait.RowCapsule(row, func() bool { return true }, "files") })
 				default:
-					row := ui.Row(c).FillWidth().MinHeight(portrait.Sizes.Regular).Radius(portrait.Radii.M)
-					row.Children(func() { portrait.RowWash(c, row, true, "files") })
+					row := ui.Row().Style(s.Width(s.Fill), s.MinHeight(portrait.Sizes.Regular), s.Radius(portrait.Radii.M))
+					row.Children(func() { portrait.RowWash(row, func() bool { return true }, "files") })
 				}
 			})
 		}, 280, 140)
@@ -126,6 +138,7 @@ func TestSelectedNavRowUsesAnEchoWash(t *testing.T) {
 			r, g, b, _ := app.Image().At(x, y).RGBA()
 			return r + g + b
 		}
+		uitest.AssertReactiveClean(t, app)
 		return uint32(bottom), luma(140, int(bottom)+2), luma(140, 120)
 	}
 	_, nav, ground := under("nav")
@@ -150,30 +163,31 @@ func TestOnlyTheSelectedTabIsHeavier(t *testing.T) {
 	}
 	at := strings.Index(code, "FontWeight(500)")
 	before := code[:at]
-	branch := strings.LastIndex(before, "if selected {")
+	branch := strings.LastIndex(before, "if selected() {")
 	if branch < 0 || strings.Contains(before[branch:], "}") {
 		t.Fatal("the tab weight must sit inside the selected tab's branch")
 	}
 }
 
 func TestScrollEdgeMaskOnlyFadesWhatItMust(t *testing.T) {
-	stops := func(scroll *ui.ScrollState) []float32 {
-		mask := scrollEdgeMask(180, scroll)
+	paper := portrait.Resolve(portrait.DefaultSpace, false).Colors.Paper
+	stops := func(top, bottom bool) []float32 {
+		mask := scrollEdgeMask(180, paper, top, bottom)
 		at := make([]float32, len(mask.Stops))
 		for i, stop := range mask.Stops {
 			at[i] = stop.At
 		}
 		return at
 	}
-	atRest := stops(&ui.ScrollState{})
+	atRest := stops(false, false)
 	if atRest[0] != 0 || atRest[1] != 0 || atRest[2] != 1 || atRest[3] != 1 {
 		t.Fatalf("a list at rest is masked at %v, want no fade at either edge", atRest)
 	}
-	scrolled := stops(&ui.ScrollState{Y: 200, MaxY: 900})
+	scrolled := stops(true, true)
 	if scrolled[1] != scrollEdgeFade || scrolled[2] != 1-scrollEdgeFade {
 		t.Fatalf("a scrolled list is masked at %v, want a fade at both edges", scrolled)
 	}
-	atEnd := stops(&ui.ScrollState{Y: 900, MaxY: 900})
+	atEnd := stops(true, false)
 	if atEnd[1] != scrollEdgeFade || atEnd[2] != 1 {
 		t.Fatalf("a list scrolled to its end is masked at %v, want the top fade only", atEnd)
 	}
@@ -183,17 +197,18 @@ func TestScrollEdgeMaskOnlyFadesWhatItMust(t *testing.T) {
 }
 
 func TestMarkdownExtensionIsMutedWithoutBreakingTruncation(t *testing.T) {
-	paper := portrait.Colors.Paper
-	_, short := paperBands(40, func(c *ui.Context) {
-		ui.Column(c).Fill().Background(paper).Children(func() {
-			navRow(c, navItem{key: "short", title: "Notes.md", icon: portrait.IconFileText})
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	paper := tok.Colors.Paper
+	_, short := paperBands(t, 40, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(paper)).Children(func() {
+			navRow(navItem{key: "short", title: "Notes.md", icon: portrait.IconFileText})
 		})
 	})
 	muted := 0
 	for y := 0; y < 40*2; y++ {
 		for x := 30 * 2; x < 400*2; x++ {
 			px := short.RGBAAt(x, y)
-			if near(ui.Color{R: px.R, G: px.G, B: px.B}, portrait.Colors.Ink3, 12) {
+			if near(s.RGB(px.R, px.G, px.B), tok.Colors.Ink3, 12) {
 				muted++
 			}
 		}
@@ -203,9 +218,9 @@ func TestMarkdownExtensionIsMutedWithoutBreakingTruncation(t *testing.T) {
 	}
 
 	long := "2024-11-03-a-very-long-analysis-document-name-that-keeps-going-and-going-and-going.md"
-	app, tall := paperBands(40, func(c *ui.Context) {
-		ui.Column(c).Fill().Background(paper).Children(func() {
-			navRow(c, navItem{key: "long", title: long, icon: portrait.IconFileText})
+	app, tall := paperBands(t, 40, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(paper)).Children(func() {
+			navRow(navItem{key: "long", title: long, icon: portrait.IconFileText})
 		})
 	})
 	_, height, _ := inkArea(tall, image.Rect(30*2, 0, 400*2, 40*2), paper)

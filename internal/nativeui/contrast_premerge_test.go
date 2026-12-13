@@ -11,7 +11,9 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -37,13 +39,14 @@ func TestHomeWorkspaceEntryRealPlateFileContrast(t *testing.T) {
 						ID: name, Kind: "file", Name: name, Path: model.Workspace.Root + "/" + name,
 					})
 				}
-				text := ""
-				model.DocumentText = &text
+				model.DocumentText = ui.NewSignal("")
+				model.state = NewShellState(model.Model)
 				shell := &Shell{Plates: store, WindowID: windowID}
 				slots := homeWorkspaceEntrySlots(model.DocumentText)
-				slots.Research = func(c *ui.Context) { ui.Text(c, "Research") }
-				app := ui.NewTester(func(c *ui.Context) {
-					shell.Draw(c, model.Model, Actions{}, slots)
+				slots.Research = func() { ui.Text("Research") }
+				tok := portrait.Resolve(space, dark)
+				app := ui.NewTester(func() {
+					shell.Mount(model.state, Actions{}, slots)
 				}, 1280, 820)
 				app.SetScale(2)
 				app.Frame()
@@ -53,15 +56,16 @@ func TestHomeWorkspaceEntryRealPlateFileContrast(t *testing.T) {
 				if !shell.homeEntryPhase.active() || shell.homeEntryPlate == nil {
 					t.Fatal("real plate did not start the pointer entry")
 				}
-				assertHomeEntryFileContrast(t, app, model.Navigation.Entries, "opening")
+				assertHomeEntryFileContrast(t, app, model.Navigation.Entries, tok.Colors.Ink2, "opening")
 				app.Advance(100 * time.Millisecond)
-				assertHomeEntryFileContrast(t, app, model.Navigation.Entries, "100ms")
+				assertHomeEntryFileContrast(t, app, model.Navigation.Entries, tok.Colors.Ink2, "100ms")
+				uitest.AssertReactiveClean(t, app)
 			})
 		}
 	}
 }
 
-func assertHomeEntryFileContrast(t *testing.T, app *ui.Tester, entries []workspace.NavEntry, phase string) {
+func assertHomeEntryFileContrast(t *testing.T, app *ui.Tester, entries []workspace.NavEntry, ink style.Color, phase string) {
 	t.Helper()
 	img := app.Image()
 	tree, ok := app.AccessByRole(ui.RoleTree, "Workspace files")
@@ -79,7 +83,7 @@ func assertHomeEntryFileContrast(t *testing.T, app *ui.Tester, entries []workspa
 		if !ok {
 			t.Fatalf("%s has no rendered text for %s", phase, entry.Name)
 		}
-		if err := settingsInkError(img, text, row.Bounds, text.X+text.W+2, ui.Rect{}, portrait.Colors.Ink2, 4.5); err != nil {
+		if err := settingsInkError(img, text, row.Bounds, text.X+text.W+2, ui.Rect{}, ink, 4.5); err != nil {
 			t.Errorf("%s %s: %v", phase, entry.Name, err)
 		}
 		checked++
@@ -90,47 +94,55 @@ func assertHomeEntryFileContrast(t *testing.T, app *ui.Tester, entries []workspa
 }
 
 func TestSettingsContrastOnPaintedSurfaces(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	for _, space := range portrait.Spaces {
 		for _, appearance := range []portrait.Appearance{portrait.Light, portrait.Dark} {
 			t.Run(space.Name+"/"+string(appearance), func(t *testing.T) {
+				dark := appearance == portrait.Dark
+				tok := portrait.Resolve(space, dark)
 				model := Model{Appearance: appearance, Spaces: map[string]string{"": space.Name}}
+				state := NewShellState(model)
 				var shell Shell
 				shell.OpenSettings("general")
-				app := ui.NewTester(func(c *ui.Context) {
-					shell.Draw(c, model, Actions{}, Slots{})
+				var gotTokens *portrait.Tokens
+				app := ui.NewTester(func() {
+					shell.Mount(state, Actions{}, Slots{})
+					c := ui.Current()
+					ui.Effect(func() {
+						gotTokens = portrait.TokensOf(c)
+					})
 				}, 1280, 820)
 				app.SetScale(settingsPixelScale)
 				rest := app.Image()
-				if active, dark := portrait.ActiveSpace(); active.Name != space.Name || dark != (appearance == portrait.Dark) {
-					t.Fatalf("drew Settings in %s dark=%v, want %s %s", active.Name, dark, space.Name, appearance)
+				if gotTokens == nil || gotTokens.Space.Name != space.Name || gotTokens.Dark != dark {
+					t.Fatalf("drew Settings in %+v, want %s %s", gotTokens, space.Name, appearance)
 				}
 				for _, category := range []string{"General", "Appearance", "Diagnostics"} {
 					tab := settingsAccess(t, app, ui.RoleTab, category)
-					ink, threshold := portrait.Colors.Ink2, 4.5
+					ink, threshold := tok.Colors.Ink2, 4.5
 					if tab.Selected != (category == "General") {
 						t.Fatalf("category %q has unexpected selection %v", category, tab.Selected)
 					}
 					if tab.Selected {
-						ink, threshold = portrait.Colors.Ink, 7
+						ink, threshold = tok.Colors.Ink, 7
 					}
 					assertSettingsNavInk(t, app, rest, tab, ink, threshold)
 				}
-				assertSettingsSearchInk(t, app, rest, "placeholder", portrait.Colors.Ink2, 4.5)
+				assertSettingsSearchInk(t, app, rest, "placeholder", tok.Colors.Paper, tok.Colors.Ink2, 4.5)
 
 				hover := settingsAccess(t, app, ui.RoleTab, "Appearance")
-				app.Move(hover.Bounds.X+hover.Bounds.W/2, hover.Bounds.Y+hover.Bounds.H/2)
-				assertSettingsNavInk(t, app, app.Image(), hover, portrait.Colors.Ink, 7)
+				app.MoveTo(ui.Point{X: hover.Bounds.X + hover.Bounds.W/2, Y: hover.Bounds.Y + hover.Bounds.H/2})
+				assertSettingsNavInk(t, app, app.Image(), hover, tok.Colors.Ink, 7)
 
 				app.Key(0, ui.KeySlash)
 				app.Type("Line numbers")
-				assertSettingsSearchInk(t, app, app.Image(), "query", portrait.Colors.Ink, 7)
+				assertSettingsSearchInk(t, app, app.Image(), "query", tok.Colors.Paper, tok.Colors.Ink, 7)
+				uitest.AssertReactiveClean(t, app)
 			})
 		}
 	}
 }
 
-func assertSettingsNavInk(t *testing.T, app *ui.Tester, img *image.RGBA, tab ui.AccessInfo, ink ui.Color, want float64) {
+func assertSettingsNavInk(t *testing.T, app *ui.Tester, img *image.RGBA, tab ui.AccessInfo, ink style.Color, want float64) {
 	t.Helper()
 	text := settingsTextBounds(t, app, tab.Name)
 	if err := settingsInkError(img, text, tab.Bounds, text.X+text.W+2, ui.Rect{}, ink, want); err != nil {
@@ -138,20 +150,20 @@ func assertSettingsNavInk(t *testing.T, app *ui.Tester, img *image.RGBA, tab ui.
 	}
 }
 
-func assertSettingsSearchInk(t *testing.T, app *ui.Tester, img *image.RGBA, state string, ink ui.Color, want float64) {
+func assertSettingsSearchInk(t *testing.T, app *ui.Tester, img *image.RGBA, state string, paper, ink style.Color, want float64) {
 	t.Helper()
 	surface := settingsAccess(t, app, ui.RoleGroup, "Settings search field").Bounds
 	text := settingsAccess(t, app, ui.RoleTextField, "Search settings").Bounds
 	caret, _ := app.TextCaret()
 	backdropX := text.X + text.W - 4
 	text.W -= 6
-	assertSettingsSurface(t, img, surface, backdropX, portrait.Colors.Paper)
+	assertSettingsSurface(t, img, surface, backdropX, paper)
 	if err := settingsInkError(img, text, surface, backdropX, caret, ink, want); err != nil {
 		t.Errorf("search %s: %v", state, err)
 	}
 }
 
-func assertSettingsSurface(t *testing.T, img *image.RGBA, face ui.Rect, x float32, want ui.Color) {
+func assertSettingsSurface(t *testing.T, img *image.RGBA, face ui.Rect, x float32, want style.Color) {
 	t.Helper()
 	got := settingsPixel(img, int(settingsPixelScale*x), int(settingsPixelScale*(face.Y+face.H/2)))
 	if !nearSettingsInk(got, want) {

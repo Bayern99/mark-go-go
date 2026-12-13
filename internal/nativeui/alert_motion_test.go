@@ -8,21 +8,25 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/export"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func assertAlertMotion(t *testing.T, w *Window, title string, instant bool) {
 	t.Helper()
-	mounted := false
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(portrait.Colors.Paper)
-		if mounted {
-			w.DrawDialog(c)
-		}
+	mounted := ui.NewSignal(false)
+	app := ui.NewTester(func() {
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill),
+			portrait.BackgroundStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Paper }),
+		)
+		ui.Show(mounted, func() {
+			w.DrawDialog()
+		})
 	}, 640, 480)
 	app.Frame()
-	mounted = true
+	mounted.Set(true)
 	app.Frame()
 	if !app.HasText(title) {
 		t.Fatalf("alert %q did not open: %v", title, app.Texts())
@@ -32,6 +36,7 @@ func assertAlertMotion(t *testing.T, w *Window, title string, instant bool) {
 	middle := app.Image()
 	app.Advance(portrait.Overlays.Scrim.Duration)
 	last := app.Image()
+	uitest.AssertReactiveClean(t, app)
 	if instant {
 		if !bytes.Equal(first.Pix, last.Pix) || !bytes.Equal(middle.Pix, last.Pix) {
 			t.Fatalf("instant alert changed across frames (scrim: %v → %v → %v)", first.RGBAAt(630, 470), middle.RGBAAt(630, 470), last.RGBAAt(630, 470))
@@ -48,14 +53,18 @@ func TestExportWarningDetailsAlertFollowsActionInput(t *testing.T) {
 	for name, keyboard := range map[string]bool{"keyboard": true, "pointer": false} {
 		t.Run(name, func(t *testing.T) {
 			w := &Window{}
+			w.ensureState()
 			w.exportDone(export.Result{Warnings: []string{"Remote image omitted"}}, filepath.Join(t.TempDir(), "Guide.docx"), nil, !keyboard)
-			app := ui.NewTester(func(c *ui.Context) {
-				w.showNotices()
-				for _, toast := range w.toasts {
-					portrait.Notify(c, toast)
-				}
-				w.toasts = nil
-				portrait.Toasts(c)
+			app := ui.NewTester(func() {
+				var rev uint64
+				ui.Watch(func() uint64 {
+					_ = w.toastTick.Get()
+					rev++
+					return rev
+				}, func(_, _ uint64) {
+					w.drainToasts()
+				})
+				portrait.Toasts()
 			}, 640, 480)
 			app.Frame()
 			app.Advance(portrait.Motion.Enter)
@@ -65,6 +74,7 @@ func TestExportWarningDetailsAlertFollowsActionInput(t *testing.T) {
 			} else if err := app.Click("Details"); err != nil {
 				t.Fatal(err)
 			}
+			uitest.AssertReactiveClean(t, app)
 			assertAlertMotion(t, w, "Export warnings", keyboard)
 		})
 	}

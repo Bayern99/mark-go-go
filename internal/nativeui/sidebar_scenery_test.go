@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,20 +32,28 @@ func TestSidebarSceneryReachesDockBottomAndClearsTheList(t *testing.T) {
 	for i := range 4 {
 		last = addFile(i)
 	}
+	state := NewShellState(model)
 	var shell Shell
 	var actions Actions
-	docked := true
+	docked := ui.NewSignal(true)
 	space := spaceOf(model)
 	store := plates.NewFromResources("../../resources/plates")
-	var found bool
-	shell.sidebarRelief, found = store.Relief(space, false)
+	relief, found := store.Relief(space, false)
 	if !found {
 		t.Fatal("missing relief")
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		portrait.Use(space, false)
-		ui.Column(c).Fill().Background(portrait.Colors.Paper).Children(func() {
-			shell.sidebar(c, &model, &actions, docked)
+	tok := portrait.Resolve(space, false)
+	shell.sidebarRelief = relief
+	app := ui.NewTester(func() {
+		applyTestTheme(space, portrait.Light)
+		shell.state = state
+		shell.ensureSignals()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tok.Colors.Paper)).Children(func() {
+			ui.Show(docked.Get, func() {
+				shell.sidebar(actions, true)
+			}, func() {
+				shell.sidebar(actions, false)
+			})
 		})
 	}, width, height)
 	app.Frame()
@@ -52,6 +63,7 @@ func TestSidebarSceneryReachesDockBottomAndClearsTheList(t *testing.T) {
 		t.Fatal("the last file is not visible without artwork")
 	}
 	shell.sidebarArtwork = true
+	shell.sidebarArtworkSig.Set(true)
 	app.Frame()
 	if painted, ok := app.AccessByRole(ui.RoleTreeItem, last); !ok || painted.Offscreen || painted.Bounds != row.Bounds {
 		t.Fatalf("enabling artwork moved or hid the last file: before %v, after %v", row.Bounds, painted.Bounds)
@@ -78,11 +90,13 @@ func TestSidebarSceneryReachesDockBottomAndClearsTheList(t *testing.T) {
 	for i := 4; i < 30; i++ {
 		addFile(i)
 	}
+	state.Apply(model)
 	app.Frame()
 	app.Frame()
 	dense, _ := app.AccessByRole(ui.RoleTree, "Workspace files")
 	full := app.Image()
 	shell.sidebarArtwork = false
+	shell.sidebarArtworkSig.Set(false)
 	app.Frame()
 	if !bytes.Equal(full.Pix, app.Image().Pix) {
 		t.Fatal("artwork remained visible with a full Files tree")
@@ -91,6 +105,7 @@ func TestSidebarSceneryReachesDockBottomAndClearsTheList(t *testing.T) {
 		t.Fatalf("a full Files tree lost room to artwork: with artwork %v, without %v", dense.Bounds, plain.Bounds)
 	}
 	model.Navigation.Entries = model.Navigation.Entries[:4]
+	state.Apply(model)
 	for _, scenario := range []struct {
 		name   string
 		docked bool
@@ -100,15 +115,18 @@ func TestSidebarSceneryReachesDockBottomAndClearsTheList(t *testing.T) {
 		{name: "high contrast", docked: true, prefs: ui.Preferences{HighContrast: true}},
 		{name: "reduce transparency", docked: true, prefs: ui.Preferences{ReduceTransparency: true}},
 	} {
-		docked = scenario.docked
+		docked.Set(scenario.docked)
 		app.SetPreferences(scenario.prefs)
-		app.Frame()
+		app.Advance(time.Second)
 		plain := app.Image()
 		shell.sidebarArtwork = true
+		shell.sidebarArtworkSig.Set(true)
 		app.Frame()
 		if !bytes.Equal(app.Image().Pix, plain.Pix) {
 			t.Errorf("artwork showed up in %s", scenario.name)
 		}
 		shell.sidebarArtwork = false
+		shell.sidebarArtworkSig.Set(false)
 	}
+	uitest.AssertReactiveClean(t, app)
 }

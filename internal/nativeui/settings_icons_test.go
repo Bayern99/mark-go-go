@@ -4,7 +4,8 @@ import "testing"
 
 func TestBuiltInSettingsCategoriesHaveBoldIcons(t *testing.T) {
 	var shell Shell
-	pages := shell.nativeSettingsPages(Model{}, Actions{}, Slots{})
+	shell.state = NewShellState(Model{})
+	pages := shell.nativeSettingsPages(Actions{}, Slots{})
 	want := map[string]bool{
 		"general": true, "appearance": true, "editor": true, "shortcuts": true,
 		"plugins": true, "export": true, "diagnostics": true,

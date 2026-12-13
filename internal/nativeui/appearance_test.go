@@ -6,6 +6,8 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,10 +17,9 @@ func pageFace(t *testing.T, app *ui.Tester) [3]int {
 	return sceneryAt(app, int(page.X+page.W/2), int(page.Y+page.H/2))
 }
 
-func rgb(c ui.Color) [3]int { return [3]int{int(c.R), int(c.G), int(c.B)} }
+func rgb(c s.Color) [3]int { return [3]int{int(c.R), int(c.G), int(c.B)} }
 
 func TestAppearanceFollowsTheSystemUnlessChosen(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	model := libraryModel()
 	model.Spaces = map[string]string{"/library": "Earth"}
 	earth, _ := portrait.SpaceNamed("Earth")
@@ -36,32 +37,49 @@ func TestAppearanceFollowsTheSystemUnlessChosen(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var shell nativeui.Shell
 			model.Appearance = tc.appearance
-			app := ui.NewTesterWith(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820, ui.TesterOptions{Dark: tc.systemDark})
+			state := nativeui.NewShellState(model)
+			var gotTokens *portrait.Tokens
+			app := ui.NewTesterWith(func() {
+				shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
+				c := ui.Current()
+				ui.Effect(func() {
+					gotTokens = portrait.TokensOf(c)
+				})
+			}, 1280, 820, ui.TesterOptions{Dark: tc.systemDark})
 			app.Frame()
 			if got := pageFace(t, app); got != rgb(tc.want.Paper) {
 				t.Fatalf("page is %v, want %v", got, rgb(tc.want.Paper))
 			}
-			if portrait.Colors.Accent != tc.want.Accent {
-				t.Fatalf("accent %+v, want Wu Earth's %+v", portrait.Colors.Accent, tc.want.Accent)
+			if gotTokens == nil || gotTokens.Colors.Accent != tc.want.Accent {
+				t.Fatalf("accent %+v, want Wu Earth's %+v", gotTokens, tc.want.Accent)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
 
 func TestEverySpaceTakesItsOwnAccent(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
-	seen := map[[2]ui.Color]string{}
+	seen := map[[2]s.Color]string{}
 	for _, space := range portrait.Spaces {
 		var shell nativeui.Shell
 		model := libraryModel()
 		model.Spaces = map[string]string{"/library": space.Name}
 		model.Appearance = portrait.Dark
-		app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+		state := nativeui.NewShellState(model)
+		var gotTokens *portrait.Tokens
+		app := ui.NewTester(func() {
+			shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
+			c := ui.Current()
+			ui.Effect(func() {
+				gotTokens = portrait.TokensOf(c)
+			})
+		}, 1280, 820)
 		app.Frame()
-		if portrait.Colors.Accent != space.Dark.Accent || pageFace(t, app) != rgb(space.Dark.Paper) {
-			t.Errorf("%s dark drew accent %+v on %v", space.Name, portrait.Colors.Accent, pageFace(t, app))
+		if gotTokens == nil || gotTokens.Colors.Accent != space.Dark.Accent || pageFace(t, app) != rgb(space.Dark.Paper) {
+			t.Errorf("%s dark drew accent %+v on %v", space.Name, gotTokens, pageFace(t, app))
 		}
-		pair := [2]ui.Color{space.Light.Accent, space.Dark.Accent}
+		uitest.AssertReactiveClean(t, app)
+		pair := [2]s.Color{space.Light.Accent, space.Dark.Accent}
 		if previous, exists := seen[pair]; exists {
 			t.Errorf("%s and %s share the accent pair %+v", previous, space.Name, pair)
 		}
@@ -73,12 +91,16 @@ func TestEverySpaceTakesItsOwnAccent(t *testing.T) {
 }
 
 func TestAppearanceSettingsAndCommandBarStoreTheChoice(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	var shell nativeui.Shell
 	model := libraryModel()
+	state := nativeui.NewShellState(model)
 	var chosen []portrait.Appearance
-	actions := nativeui.Actions{SetAppearance: func(a portrait.Appearance) { chosen = append(chosen, a); model.Appearance = a }}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1280, 820)
+	actions := nativeui.Actions{SetAppearance: func(a portrait.Appearance) {
+		chosen = append(chosen, a)
+		model.Appearance = a
+		state.Appearance.Set(a)
+	}}
+	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("appearance")
 	app.Frame()
@@ -100,4 +122,5 @@ func TestAppearanceSettingsAndCommandBarStoreTheChoice(t *testing.T) {
 	if want := []portrait.Appearance{portrait.Dark, portrait.Light, portrait.System}; !slices.Equal(chosen, want) {
 		t.Fatalf("appearance choices %v, want %v", chosen, want)
 	}
+	uitest.AssertReactiveClean(t, app)
 }

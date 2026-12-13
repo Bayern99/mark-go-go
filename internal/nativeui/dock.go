@@ -2,201 +2,342 @@ package nativeui
 
 import (
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-type sidebarMotionKey struct{}
-type researchMotionKey struct{}
-
-func dockProgress(host ui.Element, key any, open, animate bool) float32 {
-	var target float32
-	if open {
-		target = 1
+func snapProgress(v float32, open bool) float32 {
+	if open && v >= 0.999 {
+		return 1
 	}
-	if !animate {
-		return host.Jump(key, target)
-	}
-	v := host.AnimateTo(key, target, portrait.DrawerSpring())
-	if open && v >= 0.999 || !open && v <= 0.001 {
-		return target
+	if !open && v <= 0.001 {
+		return 0
 	}
 	return clamp(v, 0, 1)
 }
 
 func navigationToggleX(c *ui.Context) float32 {
-	return max(2*portrait.Shell.PageInset, c.TitleBar().Left+portrait.Shell.PageInset)
+	return max(2*portrait.Shell.PageInset, c.TitleBar().Get().Left+portrait.Shell.PageInset)
 }
 
 func navigationContentStart(c *ui.Context) float32 {
 	return navigationToggleX(c) + portrait.Sizes.Regular + portrait.Form.Gap
 }
 
-func (s *Shell) navigationToggle(c *ui.Context, width float32, a Actions) {
-	label, hint := "Show navigation", "Show navigation"
-	if s.sidebarDocked {
-		label = "Hide sidebar"
-		hint = portrait.JoinKey("Hide sidebar · ", shortcutText(ui.Cmd, "0"))
-	}
-	visible := s.sidebarDocked || s.openDrawer == drawerNavigation
+func (s *Shell) navigationToggle(a Actions) {
+	c := ui.Current()
+	winSize := c.Size()
 	top := portrait.Shell.PageInset + (portrait.Shell.PageBar-portrait.Sizes.Regular)/2
-	toggle := portrait.ButtonWith(c, "", "Toggle sidebar", portrait.ButtonSpec{
-		Look: portrait.Quiet, Leading: portrait.IconSidebar, Selected: visible, Hint: hint,
-	}).Label(label).Expanded(visible).KeyShortcuts(ui.Cmd, ui.Key0).Bind(&s.leftToggle).
-		Absolute().Left(navigationToggleX(c)).Top(top).ZIndex(2)
+	visible := func() bool {
+		return s.sidebarDockedSig.Get() || s.openDrawerSig.Get() == drawerNavigation
+	}
+	label := func() string {
+		if s.sidebarDockedSig.Get() {
+			return "Hide sidebar"
+		}
+		return "Show navigation"
+	}
+	hint := func() string {
+		if s.sidebarDockedSig.Get() {
+			return portrait.JoinKey("Hide sidebar · ", shortcutText(ui.Cmd, "0"))
+		}
+		return "Show navigation"
+	}
+	toggle := portrait.ButtonWith("", "", portrait.ButtonSpec{
+		Look: portrait.Quiet, Leading: portrait.IconSidebar, NoTooltip: true,
+	}).Key(portrait.BoxKey("Toggle sidebar")).Label(label).Expanded(visible).KeyShortcuts(ui.Cmd, ui.Key0).Ref(&s.leftToggle).
+		Style(
+			style.Position(style.Absolute),
+			style.Left(func() style.Length { return style.Px(navigationToggleX(c)) }),
+			style.Top(top),
+			style.ZIndex(2),
+			style.Dynamic(func() style.Attr {
+				if visible() {
+					return portrait.TokensOf(c).Materials.GlassCapsule.Attr()
+				}
+				return style.Attr{}
+			}),
+		)
+	dynamicTooltip(toggle, hint)
 	toggle.ObserveInput(func(ev ui.InputEvent) {
 		if ev.Kind == ui.InputKeyDown && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
 			s.leftKeys.Flip()
 			s.rightKeys.Flip()
 		}
 	})
-	if toggle.Clicked() {
+	toggle.OnClick(func() {
+		width := winSize.Peek().Width
 		s.toggleSidebar(width)
 		if width >= sidebarDocksAt {
 			s.sidebarInstant = c.KeyboardInput()
 			s.persistSidebar(a)
 		}
-		c.Invalidate()
-	}
+	})
 }
 
-func (s *Shell) workspacePanes(c *ui.Context, host ui.Element, width float32, doc workspace.DocumentInfo, slots Slots) {
-	left := dockProgress(host, sidebarMotionKey{}, s.sidebarDocked, !s.sidebarInstant && portrait.Animates(c, false))
-	right := dockProgress(host, researchMotionKey{}, s.researchDocked, s.researchMotion && portrait.Animates(c, false))
-	s.sidebarInstant = false
-	if s.researchDocked && right == 1 || !s.researchDocked && right == 0 {
-		s.researchMotion = false
-	}
+type dockMetrics struct {
+	maxLeft      float32
+	maxRight     float32
+	leftWidth    float32
+	leftShown    float32
+	sidebarShown float32
+	sidebarEdge  float32
+	rightWidth   float32
+	rightShown   float32
+	pageWidth    float32
+}
 
+func (s *Shell) computeDockMetrics(width float32, leftAnim, rightAnim *ui.Animated) dockMetrics {
+	leftOpen := s.sidebarDockedSig.Get()
+	rightOpen := s.researchDockedSig.Get()
+	left := snapProgress(leftAnim.Get(), leftOpen)
+	right := snapProgress(rightAnim.Get(), rightOpen)
 	inset := portrait.Shell.PageInset
 	room := width - 2*inset - portrait.Shell.PageMin
 	maxLeft := min(portrait.Shell.SidebarMax, room)
 	maxRight := min(portrait.Shell.ResearchMax, width*0.56)
+	prefLeft := s.leftWidthSig.Get()
+	prefRight := s.rightWidthSig.Get()
 	if right > 0 && left > 0 {
 		available := room - 2*inset
-		sharedLeft := min(maxLeft, max(portrait.Shell.SidebarMin, available-clamp(s.rightWidth, portrait.Shell.ResearchMin, maxRight)))
-		sharedRight := min(maxRight, max(portrait.Shell.ResearchMin, available-clamp(s.leftWidth, portrait.Shell.SidebarMin, sharedLeft)))
+		sharedLeft := min(maxLeft, max(portrait.Shell.SidebarMin, available-clamp(prefRight, portrait.Shell.ResearchMin, maxRight)))
+		sharedRight := min(maxRight, max(portrait.Shell.ResearchMin, available-clamp(prefLeft, portrait.Shell.SidebarMin, sharedLeft)))
 		maxLeft += (sharedLeft - maxLeft) * right
 		maxRight += (sharedRight - maxRight) * left
 	}
-	s.sidebarEdge = inset * (1 - left/2)
-	m, a := &s.drawModel, &s.drawActions
-	ui.Row(c.Key("library-shell")).Fill().AlignItems(ui.Stretch).Children(func() {
-		s.navigationToggle(c, width, *a)
-		s.dockPane(c, dockSpec{
-			open: s.sidebarDocked, progress: left, preferred: &s.leftWidth,
-			min: portrait.Shell.SidebarMin, max: maxLeft, reset: portrait.Shell.SidebarWidth,
-		}, func() { s.sidebar(c, m, a, true) })
-		themed(c.Key("stage-slot"), portrait.ThemePtr()).Grow(1).MinWidth(0).FillHeight().Clip().Children(func() {
-			if m.Message != "" || m.Workspace.RestoreError != "" {
-				lead := max(s.sidebarEdge, navigationContentStart(c)-s.sidebarShown)
-				ui.Column(c).FillWidth().Padding(inset, inset, 0, lead).Gap(inset).Children(func() {
-					if m.Message != "" {
-						portrait.Alert(c, portrait.Tones.Danger, m.Message, "")
-					}
-					if m.Workspace.RestoreError != "" {
-						portrait.Alert(c, portrait.Tones.Danger, m.Workspace.RestoreError, "")
-					}
+	leftWidth := clamp(prefLeft, portrait.Shell.SidebarMin, maxLeft)
+	rightWidth := clamp(prefRight, portrait.Shell.ResearchMin, maxRight)
+	leftShown := leftWidth * left
+	var sidebarShown float32
+	if leftOpen || left > 0 {
+		sidebarShown = leftShown + left
+	}
+	rightShown := (rightWidth + 1) * right
+	sidebarEdge := inset * (1 - left/2)
+	pageWidth := width - sidebarShown - sidebarEdge - rightShown - inset*(1-right/2)
+	s.sidebarShown = sidebarShown
+	s.sidebarEdge = sidebarEdge
+	return dockMetrics{
+		maxLeft:      maxLeft,
+		maxRight:     maxRight,
+		leftWidth:    leftWidth,
+		leftShown:    leftShown,
+		sidebarShown: sidebarShown,
+		sidebarEdge:  sidebarEdge,
+		rightWidth:   rightWidth,
+		rightShown:   rightShown,
+		pageWidth:    pageWidth,
+	}
+}
+
+func (s *Shell) workspacePanes(a Actions, slots Slots, leftAnim, rightAnim *ui.Animated) {
+	c := ui.Current()
+	winSize := c.Size()
+	inset := portrait.Shell.PageInset
+	metrics := ui.NewMemo(func() dockMetrics {
+		return s.computeDockMetrics(winSize.Get().Width, leftAnim, rightAnim)
+	})
+	ui.Row().Key("library-shell").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+		s.dockPane(dockSpec{
+			open:      s.sidebarDockedSig,
+			anim:      leftAnim,
+			preferred: s.leftWidthSig,
+			min:       portrait.Shell.SidebarMin,
+			max:       func() float32 { return metrics.Get().maxLeft },
+			reset:     portrait.Shell.SidebarWidth,
+			setPref: func(v float32) {
+				s.leftWidth = v
+				s.leftWidthSig.Set(v)
+			},
+		}, func() { s.sidebar(a, true) })
+		themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Key("stage-slot").Style(
+			style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Overflow(style.Clip),
+		).Children(func() {
+			ui.Show(func() bool {
+				return s.state.Message.Get() != "" || s.state.Workspace.Get().RestoreError != ""
+			}, func() {
+				ui.Column().Style(
+					style.Width(style.Fill),
+					style.Gap(inset),
+					style.Dynamic(func() style.Attr {
+						m := metrics.Get()
+						lead := max(m.sidebarEdge, navigationContentStart(c)-m.sidebarShown)
+						return style.Padding(inset, inset, 0, lead)
+					}),
+				).Children(func() {
+					ui.Show(func() bool { return s.state.Message.Get() != "" }, func() {
+						ui.Dynamic(func() {
+							msg := s.state.Message.Get()
+							if msg != "" {
+								portrait.Alert(portrait.TokensOf(c).Tones.Danger, msg, "")
+							}
+						})
+					})
+					ui.Show(func() bool { return s.state.Workspace.Get().RestoreError != "" }, func() {
+						ui.Dynamic(func() {
+							msg := s.state.Workspace.Get().RestoreError
+							if msg != "" {
+								portrait.Alert(portrait.TokensOf(c).Tones.Danger, msg, "")
+							}
+						})
+					})
 				})
-			}
-			ui.Row(c.Key("document-stage")).Grow(1).MinHeight(collapsible).FillWidth().AlignItems(ui.Stretch).Children(func() {
-				ui.Column(c.Key("document-pane")).Grow(1).MinWidth(0).FillHeight().Padding(inset, inset*(1-right/2), inset, s.sidebarEdge).Children(func() {
-					rightShown := (clamp(s.rightWidth, portrait.Shell.ResearchMin, maxRight) + 1) * right
-					pageWidth := width - s.sidebarShown - s.sidebarEdge - rightShown - inset*(1-right/2)
-					s.page(c, doc, *m, *a, slots, pageWidth)
+			})
+			ui.Row().Key("document-stage").Style(
+				style.Grow(1), style.MinHeight(collapsible), style.Width(style.Fill), style.Align(style.Stretch),
+			).Children(func() {
+				ui.Column().Key("document-pane").Style(
+					style.Grow(1), style.MinWidth(0), style.Height(style.Fill),
+					style.Dynamic(func() style.Attr {
+						m := metrics.Get()
+						right := snapProgress(rightAnim.Get(), s.researchDockedSig.Get())
+						return style.Padding(inset, inset*(1-right/2), inset, m.sidebarEdge)
+					}),
+				).Children(func() {
+					s.page(a, slots, func() float32 { return metrics.Get().pageWidth }, func() float32 { return metrics.Get().sidebarEdge }, func() float32 { return metrics.Get().sidebarShown })
 				})
-				s.dockPane(c, dockSpec{
-					trailing: true, open: s.researchDocked, progress: right, preferred: &s.rightWidth,
-					min: portrait.Shell.ResearchMin, max: maxRight, reset: portrait.Shell.ResearchWidth,
+				s.dockPane(dockSpec{
+					trailing:  true,
+					open:      s.researchDockedSig,
+					anim:      rightAnim,
+					preferred: s.rightWidthSig,
+					min:       portrait.Shell.ResearchMin,
+					max:       func() float32 { return metrics.Get().maxRight },
+					reset:     portrait.Shell.ResearchWidth,
+					setPref: func(v float32) {
+						s.rightWidth = v
+						s.rightWidthSig.Set(v)
+					},
+					sidebarShown: func() float32 { return metrics.Get().sidebarShown },
 				}, func() {
-					themed(c, portrait.ThemePtr()).Fill().Padding(inset, inset, inset, inset/2).Children(func() { s.research(c, slots, true) })
+					themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Style(
+						style.Width(style.Fill), style.Height(style.Fill), style.Padding(inset, inset, inset, inset/2),
+					).Children(func() { s.research(slots, true) })
 				})
 			})
 		})
+		s.navigationToggle(a)
 	})
 }
 
 type dockSpec struct {
-	trailing, open            bool
-	progress, min, max, reset float32
-	preferred                 *float32
+	trailing     bool
+	open         *ui.Signal[bool]
+	anim         *ui.Animated
+	preferred    *ui.Signal[float32]
+	min          float32
+	max          func() float32
+	reset        float32
+	setPref      func(float32)
+	sidebarShown func() float32
 }
 
-func (s *Shell) dockPane(c *ui.Context, d dockSpec, content func()) {
-	if !d.trailing {
-		s.sidebarShown = 0
+func (s *Shell) dockPane(d dockSpec, content func()) {
+	c := ui.Current()
+	winSize := c.Size()
+	visible := func() bool {
+		return d.open.Get() || snapProgress(d.anim.Get(), d.open.Get()) > 0
 	}
-	if d.progress == 0 && !d.open {
-		return
-	}
-	width := clamp(*d.preferred, d.min, d.max)
-	shown := width * d.progress
-	full := d.open && d.progress == 1
-	var divider ui.Element
-	makeDivider := func() {
-		divider = ui.Box(c.Key("dock-divider")).Width(d.progress).FillHeight().Shrink(0)
-		if full {
-			divider.Focusable().Role(ui.RoleSplitter).Label("Divider")
-		} else {
-			divider.AccessHidden(true).IgnoreInput(true)
+	ui.Show(visible, func() {
+		progress := func() float32 { return snapProgress(d.anim.Get(), d.open.Get()) }
+		widthFn := func() float32 { return clamp(d.preferred.Get(), d.min, d.max()) }
+		shownFn := func() float32 { return widthFn() * progress() }
+		fullFn := func() bool { return d.open.Get() && progress() == 1 }
+
+		var divider ui.Element
+		makeDivider := func() {
+			divider = ui.Box().Key("dock-divider").Style(
+				style.Width(func() style.Length { return style.Px(progress()) }),
+				style.Height(style.Fill),
+				style.NoShrink(true),
+			).Focusable().Role(ui.RoleSplitter).Label("Divider").Step(splitterStep).
+				AccessHidden(func() bool { return !fullFn() }).
+				IgnoreInput(func() bool { return !fullFn() })
+			ui.Effect(func() {
+				if !fullFn() {
+					return
+				}
+				w := widthFn()
+				lo, hi, pos := d.min, d.max(), w
+				if d.trailing {
+					stage := winSize.Get().Width
+					sb := float32(0)
+					if d.sidebarShown != nil {
+						sb = d.sidebarShown()
+					}
+					room := stage - sb - 1
+					lo, hi, pos = room-d.max(), room-d.min, room-w
+				}
+				divider.Range(float64(lo), float64(hi), float64(pos))
+			})
 		}
-	}
-	if d.trailing {
-		makeDivider()
-	}
-	slot := ui.Box(c.Key("dock-viewport")).Width(shown).FillHeight().Shrink(0).Clip()
-	if !d.open || shown == 0 {
-		slot.IgnoreInput(true).AccessHidden(true)
-	}
-	if !d.trailing {
-		makeDivider()
-	}
-	if full {
-		width = s.dockWidth(c, d, divider, width)
-		shown = width
-		slot.Width(width)
-	}
-	if !d.trailing {
-		s.sidebarShown = shown + d.progress
-	}
-	slot.Children(func() {
-		pane := themed(c, portrait.ThemePtr()).Width(width).FillHeight().Absolute().Top(0)
 		if d.trailing {
-			pane.Start(0)
-		} else {
-			pane.End(0)
+			makeDivider()
 		}
-		pane.Children(content)
+		slot := ui.Box().Key("dock-viewport").Style(
+			style.Width(func() style.Length { return style.Px(shownFn()) }),
+			style.Height(style.Fill),
+			style.NoShrink(true),
+			style.Overflow(style.Clip),
+		).IgnoreInput(func() bool {
+			return !d.open.Get() || shownFn() == 0
+		}).AccessHidden(func() bool {
+			return !d.open.Get()
+		})
+		if !d.trailing {
+			makeDivider()
+		}
+		ui.Show(fullFn, func() {
+			handle := ui.Box().Key("dock-handle").Style(
+				style.Position(style.Absolute), style.Top(0), style.Bottom(0),
+				style.Width(splitterGrip), style.Cursor(style.CursorResizeEW), style.ZIndex(1),
+				style.Dynamic(func() style.Attr {
+					x := widthFn() - (splitterGrip-1)/2.0
+					if d.trailing {
+						return style.InsetEnd(x)
+					}
+					return style.InsetStart(x)
+				}),
+			)
+			s.bindSplitter(divider, handle, splitterSpec{
+				preferred: d.preferred.Peek,
+				shown:     widthFn,
+				min:       func() float32 { return d.min },
+				max:       d.max,
+				reset:     d.reset,
+				direction: func() float32 {
+					sign := float32(1)
+					if d.trailing {
+						sign = -1
+					}
+					if c.Direction() == ui.RightToLeft {
+						sign = -sign
+					}
+					return sign
+				},
+				onChange: d.setPref,
+				onCommit: func(v float32) {
+					d.setPref(v)
+					if s.onSplitCommit != nil {
+						s.onSplitCommit()
+					}
+				},
+				onCancel: d.setPref,
+			})
+		})
+		slot.Children(func() {
+			pane := themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Style(
+				style.Width(func() style.Length { return style.Px(widthFn()) }),
+				style.Height(style.Fill),
+				style.Position(style.Absolute),
+				style.Top(0),
+			)
+			if d.trailing {
+				pane.Style(style.InsetStart(0))
+			} else {
+				pane.Style(style.InsetEnd(0))
+			}
+			pane.Children(content)
+		})
 	})
-}
-
-func (s *Shell) dockWidth(c *ui.Context, d dockSpec, divider ui.Element, width float32) float32 {
-	handle := ui.Box(c.Key("dock-handle")).Absolute().Top(0).Bottom(0).Width(splitterGrip).Cursor(ui.CursorResizeEW).ZIndex(1)
-	sign := float32(1)
-	if d.trailing {
-		sign = -1
-	}
-	if c.Direction() == ui.RightToLeft {
-		sign = -sign
-	}
-	next := s.splitterValue(c, divider, handle, splitterSpec{
-		preferred: *d.preferred, shown: width, min: d.min, max: d.max, reset: d.reset, direction: sign,
-	})
-	if next != *d.preferred {
-		*d.preferred = next
-		c.Invalidate()
-	}
-	width = clamp(next, d.min, d.max)
-	lo, hi, pos := d.min, d.max, width
-	x := width - (splitterGrip-1)/2.0
-	if d.trailing {
-		stage, _ := c.Size()
-		room := stage - s.sidebarShown - 1
-		lo, hi, pos = room-d.max, room-d.min, room-width
-		handle.End(x)
-	} else {
-		handle.Start(x)
-	}
-	divider.Range(float64(lo), float64(hi), float64(pos)).Step(splitterStep)
-	return width
 }

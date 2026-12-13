@@ -84,6 +84,7 @@ func (w *Window) RefreshPandoc() {
 		ctx = context.Background()
 	}
 	generation, probeCtx := beginPandocProbe(dir, configured, ctx)
+	w.syncSignals()
 	go func() {
 		status := ProbePandoc(probeCtx, configured)
 		if probeCtx.Err() != nil {
@@ -151,12 +152,10 @@ func (w *Window) pandocStatusChanged() {
 	update := func() {
 		if w.preferences != nil {
 			for window := range w.preferences.windows {
-				if window.win != nil {
-					window.win.Invalidate()
-				}
+				window.syncSignals()
 			}
-		} else if w.win != nil {
-			w.win.Invalidate()
+		} else {
+			w.syncSignals()
 		}
 		if AfterExportPreferenceChange != nil {
 			AfterExportPreferenceChange()
@@ -166,7 +165,13 @@ func (w *Window) pandocStatusChanged() {
 		w.Native().Update(update)
 		return
 	}
-	update()
+	if w.uiCtx != nil {
+		w.uiCtx.Post(update)
+		return
+	}
+	if AfterExportPreferenceChange != nil {
+		AfterExportPreferenceChange()
+	}
 }
 
 func PandocStatusText(status pandoc.Status, checking bool) string {
@@ -263,19 +268,20 @@ func (w *Window) exportMarkdown(formatID string, keyboard bool) <-chan struct{} 
 	if w == nil {
 		return nil
 	}
+	tones := w.defaultTones()
 	format, err := export.DefaultRegistry.Lookup(formatID)
 	if err != nil || format.Scope != export.ScopeMarkdown {
-		w.Notify(portrait.ToastSpec{ID: "export", Tone: portrait.Tones.Danger, Title: "Export format is unavailable"})
+		w.Notify(portrait.ToastSpec{ID: "export", Tone: tones.Danger, Title: "Export format is unavailable"})
 		return nil
 	}
 	if !format.Available {
-		w.Notify(portrait.ToastSpec{ID: "export", Tone: portrait.Tones.Warning, Title: format.UnavailableReason})
+		w.Notify(portrait.ToastSpec{ID: "export", Tone: tones.Warning, Title: format.UnavailableReason})
 		return nil
 	}
 	doc := w.Active()
 	source := w.Source()
 	if doc.ID == "" || source == nil {
-		w.Notify(portrait.ToastSpec{ID: "export", Tone: portrait.Tones.Warning, Title: "Open a Markdown document to export"})
+		w.Notify(portrait.ToastSpec{ID: "export", Tone: tones.Warning, Title: "Open a Markdown document to export"})
 		return nil
 	}
 	options := w.ExportOptions(doc.Name)
@@ -379,9 +385,6 @@ func (w *Window) showPandocDialogAsync(status pandoc.Status, keyboard bool) {
 			body += "\n\n" + failure
 		}
 		w.showDialog(&windowDialog{kind: "pandoc", open: true, title: "Pandoc is required", body: body}, keyboard)
-		if w.win != nil {
-			w.win.Invalidate()
-		}
 	})
 }
 
@@ -602,9 +605,10 @@ func (w *Window) exportDone(result export.Result, target string, err error, keyb
 		if err != nil || target == "" {
 			return portrait.ToastSpec{}, false
 		}
-		toast := portrait.ToastSpec{ID: "export", Tone: portrait.Tones.Success, Title: "Exported " + filepath.Base(target)}
+		tones := w.defaultTones()
+		toast := portrait.ToastSpec{ID: "export", Tone: tones.Success, Title: "Exported " + filepath.Base(target)}
 		if len(result.Warnings) > 0 {
-			toast.Tone = portrait.Tones.Warning
+			toast.Tone = tones.Warning
 			toast.Title = fmt.Sprintf("Exported %s with %d warnings", filepath.Base(target), len(result.Warnings))
 			toast.Action = "Details"
 			toast.OnAction = func(keyboard bool) { w.showAlert("Export warnings", formatExportWarnings(result.Warnings), keyboard) }

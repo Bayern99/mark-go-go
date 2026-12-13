@@ -8,6 +8,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativekit"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,19 +21,32 @@ const (
 )
 
 type commandBar struct {
-	phase       commandPhase
-	toggled     bool
-	query       string
-	filter      commandFilter
-	selected    commandTarget
-	selection   nativekit.CommandSelection
-	trigger     ui.Handle
-	returnFocus *ui.Handle
+	phase         commandPhase
+	open          *ui.Signal[bool]
+	query         *ui.Signal[string]
+	selectedIndex *ui.Signal[int]
+	filter        commandFilter
+	selected      commandTarget
+	selection     nativekit.CommandSelection
+	trigger       ui.Element
+	returnFocus   ui.Element
 }
 
 type commandFilter string
 
 const sidebarFilter commandFilter = ""
+
+func (bar *commandBar) ensureSignals() {
+	if bar.open == nil {
+		bar.open = ui.NewSignal(bar.phase != commandClosed)
+	}
+	if bar.query == nil {
+		bar.query = ui.NewSignal("")
+	}
+	if bar.selectedIndex == nil {
+		bar.selectedIndex = ui.NewSignal(0)
+	}
+}
 
 func (s *Shell) setCommandFilter(a Actions, next commandFilter) {
 	if s.command.filter == next || a.Filter == nil {
@@ -61,63 +75,83 @@ type commandItem struct {
 
 const commandSearchLimit = 24
 
-func (bar *commandBar) visible() bool { return bar.phase != commandClosed }
+func (bar *commandBar) visible() bool {
+	if bar.open != nil {
+		return bar.open.Peek()
+	}
+	return bar.phase != commandClosed
+}
+
+func (bar *commandBar) visibleReactive() bool {
+	if bar.open != nil {
+		return bar.open.Get()
+	}
+	return bar.phase != commandClosed
+}
 
 func (bar *commandBar) transition(next commandPhase) {
+	bar.ensureSignals()
 	switch next {
 	case commandOpening:
 		if bar.phase != commandClosed {
 			return
 		}
+		bar.phase = commandOpening
+		bar.open.Set(true)
 	case commandActive:
 		if bar.phase != commandOpening {
 			return
 		}
+		bar.phase = commandActive
 	case commandClosed:
-		*bar = commandBar{trigger: bar.trigger}
-		return
+		bar.phase = commandClosed
+		bar.filter = sidebarFilter
+		bar.selected = commandTarget{}
+		bar.selection.Reset()
+		bar.returnFocus = ui.Element{}
+		bar.query.Set("")
+		bar.selectedIndex.Set(0)
+		bar.open.Set(false)
 	}
-	bar.phase = next
 }
 
 func (s *Shell) toggleCommand(a Actions) {
-	if s.command.toggled {
-		return
-	}
+	s.command.ensureSignals()
 	if s.command.visible() {
 		s.closeCommand(a)
 	} else {
+		s.captureCommandFocus(a)
 		s.command.transition(commandOpening)
 	}
-	s.command.toggled = true
 }
 
-func (s *Shell) captureCommandFocus(c *ui.Context, a Actions) {
+func (s *Shell) captureCommandFocus(a Actions) {
 	bar := &s.command
-	if bar.phase != commandOpening {
+	if bar.returnFocus.Valid() {
 		return
 	}
-	capture := func(handle *ui.Handle) {
-		if bar.returnFocus != nil || handle == nil || !handle.Focused(c) {
+	capture := func(el ui.Element) {
+		if bar.returnFocus.Valid() || !el.Valid() || !el.Focused() {
 			return
 		}
-		saved := *handle
-		bar.returnFocus = &saved
+		bar.returnFocus = el
 	}
-	capture(&s.settingsSearchFocus)
+	capture(s.settingsSearchFocus)
 	if a.CommandFocus != nil {
-		capture(a.CommandFocus())
+		if el := a.CommandFocus(); el != nil {
+			capture(*el)
+		}
 	}
-	capture(&s.filterReturn)
-	capture(&s.workspaceSearch)
-	capture(&bar.trigger)
+	capture(s.filterReturn)
+	capture(s.workspaceSearch)
+	capture(bar.trigger)
 }
 
 func (s *Shell) closeCommand(a Actions) {
 	s.setCommandFilter(a, sidebarFilter)
 	returnFocus := s.command.returnFocus
 	s.command.transition(commandClosed)
-	if returnFocus != nil && s.settingsVisible == s.settingsOpen {
+	if returnFocus.Valid() && s.settingsVisible == s.isSettingsOpen() {
 		returnFocus.Focus()
 	}
 }
@@ -129,15 +163,20 @@ func (s *Shell) searchQuery(root string) string {
 	return s.queries[root]
 }
 
-func (s *Shell) wantsSections() bool { return s.outline || s.command.visible() }
+func (s *Shell) wantsSections() bool {
+	if s.outlineSig != nil && s.outlineSig.Peek() {
+		return true
+	}
+	return s.outline || s.command.visible()
+}
 
-func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, width float32) []commandItem {
+func (s *Shell) commandItems(m Model, a Actions, slots Slots, width float32) []commandItem {
 	w := m.Workspace
 	doc := activeDocument(w)
 	if w.Page == workspace.WindowPageHome {
 		doc = workspace.DocumentInfo{}
 	}
-	query := strings.TrimSpace(s.command.query)
+	query := strings.TrimSpace(s.command.query.Get())
 	needle := strings.ToLower(query)
 	var items []commandItem
 	add := func(item commandItem) {
@@ -162,6 +201,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 	}
 	slices.SortStableFunc(docs, func(a, b workspace.DocumentInfo) int { return rank(a.ID) - rank(b.ID) })
 	for _, d := range docs {
+		d := d
 		detail := "Open document"
 		if d.ID == s.activeID {
 			detail = "Current document"
@@ -190,6 +230,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		if w.Kind == "folder" && m.Search.Query == query && a.OpenPath != nil {
 			found := 0
 			for _, hit := range m.Search.Hits {
+				hit := hit
 				if found >= commandSearchLimit {
 					break
 				}
@@ -206,6 +247,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 					found++
 				}
 				for _, heading := range hit.Headings {
+					heading := heading
 					if found >= commandSearchLimit {
 						break
 					}
@@ -231,19 +273,20 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 	if a.OpenFolder != nil {
 		add(commandItem{icon: portrait.IconFolderPlus, title: "Open Folder…", detail: "Add a workspace to this window", keywords: "open folder workspace", keys: shortcutKeys(ui.Cmd|ui.Shift, "O"), run: a.OpenFolder})
 	}
-	if a.ShowHome != nil && (w.Page != workspace.WindowPageHome || s.settingsOpen) {
+	if a.ShowHome != nil && (w.Page != workspace.WindowPageHome || s.isSettingsOpen()) {
 		add(commandItem{icon: portrait.IconArrowLeft, title: "Show Home", detail: "Keep this workspace and its documents open", keywords: "welcome home resume", run: a.ShowHome})
 	}
 	if doc.ID != "" {
+		docID := doc.ID
 		if a.Save != nil {
-			add(commandItem{icon: portrait.IconFileText, title: "Save", detail: labels[doc.ID], keywords: "save document write", keys: shortcutKeys(ui.Cmd, "S"), run: func() { a.Save(doc.ID) }})
+			add(commandItem{icon: portrait.IconFileText, title: "Save", detail: labels[docID], keywords: "save document write", keys: shortcutKeys(ui.Cmd, "S"), run: func() { a.Save(docID) }})
 		}
 		if a.SaveAs != nil {
-			add(commandItem{icon: portrait.IconFileText, title: "Save As…", detail: labels[doc.ID], keywords: "save as document copy", run: func() { a.SaveAs(doc.ID) }})
+			add(commandItem{icon: portrait.IconFileText, title: "Save As…", detail: labels[docID], keywords: "save as document copy", run: func() { a.SaveAs(docID) }})
 		}
 		if a.ExportMarkdown != nil {
-			add(commandItem{icon: portrait.IconExport, title: "Export as HTML…", detail: labels[doc.ID], keywords: "export html markdown", run: func() { a.ExportMarkdown("markdown-html") }})
-			add(commandItem{icon: portrait.IconExport, title: "Export as PDF…", detail: labels[doc.ID], keywords: "export pdf print", run: func() { a.ExportMarkdown("markdown-pdf") }})
+			add(commandItem{icon: portrait.IconExport, title: "Export as HTML…", detail: labels[docID], keywords: "export html markdown", run: func() { a.ExportMarkdown("markdown-html") }})
+			add(commandItem{icon: portrait.IconExport, title: "Export as PDF…", detail: labels[docID], keywords: "export pdf print", run: func() { a.ExportMarkdown("markdown-pdf") }})
 			for _, format := range []struct{ id, title, keywords string }{
 				{"markdown-docx", "Export as DOCX…", "export docx word pandoc"},
 				{"markdown-pptx", "Export as PPTX…", "export pptx powerpoint pandoc"},
@@ -252,17 +295,17 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 				{"markdown-latex", "Export as LaTeX…", "export latex tex pandoc"},
 			} {
 				format := format
-				add(commandItem{icon: portrait.IconExport, title: format.title, detail: labels[doc.ID], keywords: format.keywords, run: func() { a.ExportMarkdown(format.id) }})
+				add(commandItem{icon: portrait.IconExport, title: format.title, detail: labels[docID], keywords: format.keywords, run: func() { a.ExportMarkdown(format.id) }})
 			}
 		}
 		if a.Rename != nil {
-			add(commandItem{icon: portrait.IconPencil, title: "Rename…", detail: labels[doc.ID], keywords: "rename title filename", run: func() { a.Rename(doc.ID) }})
+			add(commandItem{icon: portrait.IconPencil, title: "Rename…", detail: labels[docID], keywords: "rename title filename", run: func() { a.Rename(docID) }})
 		}
 		if a.Move != nil {
-			add(commandItem{icon: portrait.IconFolder, title: "Move…", detail: labels[doc.ID], keywords: "move folder relocate", run: func() { a.Move(doc.ID) }})
+			add(commandItem{icon: portrait.IconFolder, title: "Move…", detail: labels[docID], keywords: "move folder relocate", run: func() { a.Move(docID) }})
 		}
 		if a.Revert != nil {
-			add(commandItem{icon: portrait.IconArrowCounterClockwise, title: "Revert", detail: labels[doc.ID], keywords: "revert restore discard changes", run: func() { a.Revert(doc.ID) }})
+			add(commandItem{icon: portrait.IconArrowCounterClockwise, title: "Revert", detail: labels[docID], keywords: "revert restore discard changes", run: func() { a.Revert(docID) }})
 		}
 		if a.Find != nil {
 			add(commandItem{icon: portrait.IconMagnifyingGlass, title: "Find", keywords: "find search text Find in the current document", keys: shortcutKeys(ui.Cmd, "F"), run: a.Find})
@@ -282,6 +325,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 			{"markdown", "Show Markdown", portrait.IconCode, shortcutKeys(ui.Cmd, "E")},
 			{"genui", "Show GenUI", portrait.IconSparkle, nil},
 		} {
+			mode := mode
 			current := viewMode == mode.id || mode.id == "preview" && viewMode != "markdown" && viewMode != "genui"
 			if current || mode.id == "genui" && (!m.GenUI || slots.GenUI == nil) {
 				continue
@@ -290,10 +334,10 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		}
 	}
 	if doc.ID != "" && m.Git && slots.Checkpoints != nil {
-		add(commandItem{icon: portrait.IconClockCounterClockwise, title: "Checkpoints", detail: "Compare or restore local versions", run: func() { s.checkpoints = true; s.checkpointsKeys.Flip() }})
+		add(commandItem{icon: portrait.IconClockCounterClockwise, title: "Checkpoints", detail: "Compare or restore local versions", run: func() { s.setCheckpoints(true); s.checkpointsKeys.Flip() }})
 	}
 	sidebar := "Hide Sidebar"
-	if !s.sidebarDocked && s.openDrawer != drawerNavigation {
+	if !s.sidebarDockedSig.Get() && s.openDrawerSig.Get() != drawerNavigation {
 		sidebar = "Show Sidebar"
 	}
 	add(commandItem{icon: portrait.IconSidebar, title: sidebar, keywords: "navigation", keys: shortcutKeys(ui.Cmd, "0"), run: func() {
@@ -305,14 +349,14 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 	}})
 	show := func(outline bool) func() {
 		return func() {
-			s.outline = outline
+			s.setOutline(outline)
 			s.sidebarInstant = true
 			s.leftKeys.Flip()
 			s.rightKeys.Flip()
 			if width < sidebarDocksAt {
 				s.showDrawer(drawerNavigation)
 			} else {
-				s.hideSidebar = false
+				s.setHideSidebar(false)
 			}
 		}
 	}
@@ -326,6 +370,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		}})
 	}
 	for _, plugin := range pluginSettings(m, a) {
+		plugin := plugin
 		if plugin.set == nil {
 			continue
 		}
@@ -344,10 +389,12 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 	}
 	add(commandItem{icon: portrait.IconGear, title: "Open Settings…", keywords: "preferences settings keyboard shortcut color colour theme General, Appearance, Editor, Plugins", keys: shortcutKeys(ui.Cmd, ","), run: func() { s.OpenSettings("") }})
 	if doc.ID != "" && a.CloseDocument != nil {
-		add(commandItem{icon: portrait.IconX, title: "Close Document", detail: labels[doc.ID], keys: shortcutKeys(ui.Cmd, "W"), run: func() { a.CloseDocument(doc.ID) }})
+		docID := doc.ID
+		add(commandItem{icon: portrait.IconX, title: "Close Document", detail: labels[docID], keys: shortcutKeys(ui.Cmd, "W"), run: func() { a.CloseDocument(docID) }})
 	}
 	if a.ActivateWorkspace != nil {
 		for _, root := range w.Workspaces {
+			root := root
 			if root.Root != w.Root {
 				add(commandItem{target: commandTarget{"workspace", root.ID, 0}, icon: portrait.IconFolderOpen, title: "Switch to " + root.Name, detail: "Workspace", run: func() { a.ActivateWorkspace(root.ID) }})
 			}
@@ -362,7 +409,9 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 			}
 		}
 		for _, page := range catalog.pages {
-			item := commandItem{target: commandTarget{"settings", page.route(), 0}, icon: page.Icon, title: "Settings: " + catalog.path(page), keywords: "settings center", run: func() { s.OpenSettings(page.route()) }}
+			page := page
+			route := page.route()
+			item := commandItem{target: commandTarget{"settings", route, 0}, icon: page.Icon, title: "Settings: " + catalog.path(page), keywords: "settings center", run: func() { s.OpenSettings(route) }}
 			if page.Plugin != "" {
 				item.keywords = "Settings: " + page.Label + " settings center"
 			}
@@ -370,18 +419,21 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		}
 		if a.OpenRecent != nil {
 			for _, recent := range m.Recents {
+				recent := recent
 				add(commandItem{target: commandTarget{"recent", recent.Root, 0}, icon: portrait.IconFolder, title: "Open " + recent.Name, detail: recent.Root, run: func() { a.OpenRecent(recent.Root) }})
 			}
 		}
 		if a.SetAppearance != nil {
 			for _, appearance := range portrait.Appearances {
+				appearance := appearance
 				add(commandItem{icon: portrait.IconMoon, title: "Appearance: " + string(appearance), keywords: "light, dark or follow the system", run: func() { a.SetAppearance(appearance) }})
 			}
 		}
 		if a.SetSpace != nil {
 			for _, space := range portrait.Spaces {
+				space := space
 				add(commandItem{icon: portrait.IconPalette, title: "Space: " + space.Label, keywords: spaceKeywordsFor(space, query) + " Colours of this workspace", run: func() {
-					s.noteSpaceTrigger(c, false)
+					s.noteSpaceTrigger(false)
 					a.SetSpace(space.Name)
 				}})
 			}
@@ -390,124 +442,367 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 	return items
 }
 
-func (s *Shell) commandBar(c *ui.Context, width, height float32, m Model, a Actions, slots Slots) {
+var (
+	commandInputRowStyle = style.Of(
+		style.Height(portrait.Shell.CommandInput),
+		style.Padding(0, 14, 0, 18),
+		style.Gap(10),
+		style.Align(style.Center),
+	)
+	commandInputFieldStyle = style.Of(
+		portrait.Type.Reading.Attr(),
+		style.Grow(1),
+		style.MinWidth(0),
+	)
+	commandResultsBaseStyle = style.Of(
+		style.Width(style.Fill),
+		style.Padding(6),
+		style.Gap(1),
+		style.BorderWidth(1, 0, 0, 0),
+	)
+	commandRowBaseStyle = style.Of(
+		style.Width(style.Fill),
+		style.Height(portrait.Shell.CommandRow),
+		style.Padding(0, 10),
+		style.Gap(10),
+		style.Radius(portrait.Radii.M),
+		style.Align(style.Center),
+	)
+	commandTitleBaseStyle = style.Of(
+		portrait.Type.UI.Attr(),
+		style.MaxLines(1),
+		style.Ellipsis("…"),
+		style.MinWidth(0),
+		style.Shrink(1),
+	)
+	commandDetailBaseStyle = style.Of(
+		portrait.Type.Meta.Attr(),
+		style.MaxLines(1),
+		style.Ellipsis("…"),
+		style.Grow(1),
+		style.MinWidth(0),
+	)
+)
+
+func (s *Shell) mountCommandBar(a Actions, slots Slots) {
+	c := ui.Current()
+	winSize := c.Size()
 	bar := &s.command
-	if !bar.visible() {
-		bar.toggled = false
-		return
-	}
-	items := s.commandItems(c, m, a, slots, width)
-	if bar.selected.kind != "" {
-		index := slices.IndexFunc(items, func(item commandItem) bool { return item.target == bar.selected })
-		if index < 0 {
+	bar.ensureSignals()
+
+	ui.Watch(bar.open.Get, func(open, prev bool) {
+		if open && !prev {
+			s.scrollState("command results").ScrollTo(0, 0)
 			bar.selection.Reset()
 			bar.selected = commandTarget{}
-		} else if index != bar.selection.Index {
-			bar.selection.Index, bar.selection.Moved = index, true
+			bar.selectedIndex.Set(0)
 		}
-	}
-	bar.selection.Clamp(len(items))
-	var selectedItem *commandItem
-	s.captureCommandFocus(c, a)
-	resultsScroll := s.scrollState("command results")
-	top := portrait.Shell.CommandDialogTop(height)
-	open := true
-	panel := portrait.DialogShell(c, "command bar", &open, portrait.DialogSpec{
-		Label: "Command Bar", Width: portrait.Shell.CommandWidth, Margin: 2 * portrait.Shell.PageInset,
-		Radius: portrait.Radii.XL, Glass: true, Instant: true, Top: top,
-	}, func() {
-		ui.Row(c).Height(portrait.Shell.CommandInput).Padding(0, 14, 0, 18).Gap(10).AlignItems(ui.Center).Children(func() {
-			portrait.Glyph(c, portrait.IconMagnifyingGlass, portrait.IconSizes.L, portrait.Colors.Ink3)
-			input := portrait.Type.Reading.Apply(ui.TextInputBase(c.Key("command query"), &bar.query)).FocusRing(false).Grow(1).MinWidth(0).
-				Placeholder("Search documents, headings and commands").Label("Search documents, headings and commands")
-			if bar.phase == commandOpening {
-				resultsScroll.Y = 0
-				input.Focus()
-				bar.transition(commandActive)
+		if !open && prev && bar.phase != commandClosed {
+			s.closeCommand(a)
+		}
+	})
+
+	ui.Show(bar.open, func() {
+		resultsScroll := s.scrollState("command results")
+		scrollHint := ui.NewSignal(float32(-1))
+
+		itemsMemo := ui.NewMemoFunc(func() []commandItem {
+			m := s.state.Model()
+			return s.commandItems(m, a, slots, winSize.Get().Width)
+		}, equalCommandItems)
+
+		scrollToY := func(y float32) {
+			if y == resultsScroll.Y() {
+				scrollHint.Set(-1)
+				return
 			}
-			if input.Changed() {
-				bar.selection.Reset()
-				resultsScroll.Y = 0
-				bar.selected = commandTarget{}
-				if m.Workspace.Kind == "folder" {
-					s.setCommandFilter(a, commandFilter(strings.TrimSpace(bar.query)))
-				}
-			} else {
-				if bar.selection.Shortcuts(input, len(items)) {
-					selectedItem = &items[bar.selection.Index]
-				}
-				if len(items) > 0 && (bar.selection.Moved || bar.selected.kind == "") {
-					bar.selected = items[bar.selection.Index].target
-				}
+			scrollHint.Set(y)
+			resultsScroll.ScrollTo(0, y)
+		}
+
+		ui.Watch(resultsScroll.Y, func(y, prev float32) {
+			if y != prev && scrollHint.Peek() >= 0 {
+				scrollHint.Set(-1)
 			}
-			if input.Shortcut(ui.Cmd, ui.KeyK) || input.Shortcut(ui.Cmd, ui.KeyT) {
-				s.toggleCommand(a)
-			}
-			portrait.KbdTint(c, portrait.Colors.Ink2, portrait.Colors.Fill, "esc")
 		})
-		switch {
-		case bar.selection.Moved:
-			resultsScroll.Y = portrait.Shell.CommandResultsScrollY(resultsScroll.Y, bar.selection.Index, top, height)
-		case len(items) > 0 && resultsScroll.MaxY > 0 && resultsScroll.Y >= resultsScroll.MaxY-1:
-			resultsScroll.Y = portrait.Shell.CommandResultsEndScrollY(len(items), top, height)
-		}
-		bar.selection.Moved = false
-		first, end, above, below := portrait.Shell.CommandResultsWindow(resultsScroll.Y, len(items), top, height)
-		const gap = 1
-		applyScrollEdgeMask(ui.Scroll(c.Key("command results")).FillWidth().MaxHeight(portrait.Shell.CommandResultsMaxHeight(top, height)).
-			Padding(6).Gap(gap).BorderWidth(1, 0, 0, 0).BorderColor(portrait.Colors.Line).Role(ui.RoleListBox).Label("Results").
-			TrackScroll(resultsScroll), 180, resultsScroll).Children(func() {
-			if above > 0 {
-				ui.Box(c).Height(above - gap).Shrink(0).AccessHidden(true)
-			}
-			for i := first; i < end; i++ {
-				if commandResultRow(c, items[i], i, len(items), i == bar.selection.Index).Clicked() {
-					selectedItem = &items[i]
+
+		ui.WatchFunc(func() []commandItem { return itemsMemo.Get() }, func(items, _ []commandItem) {
+			if bar.selected.kind != "" {
+				index := slices.IndexFunc(items, func(item commandItem) bool { return item.target == bar.selected })
+				if index < 0 {
+					bar.selection.Reset()
+					bar.selected = commandTarget{}
+				} else if index != bar.selection.Index {
+					bar.selection.Index = index
+					h := winSize.Peek().Height
+					top := portrait.Shell.CommandDialogTop(h)
+					scrollToY(portrait.Shell.CommandResultsScrollY(resultsScroll.Y(), index, top, h))
 				}
 			}
-			if below > 0 {
-				ui.Box(c).Height(below - gap).Shrink(0).AccessHidden(true)
+			bar.selection.Clamp(len(items))
+			if len(items) > 0 && bar.selected.kind == "" {
+				bar.selected = items[bar.selection.Index].target
 			}
-			if len(items) == 0 {
-				portrait.Type.UI.Apply(ui.Text(c, "No matching documents or commands")).TextColor(portrait.Colors.Ink3).Padding(10, 10)
+			bar.selectedIndex.Set(bar.selection.Index)
+			if len(items) > 0 && resultsScroll.MaxY() > 0 && resultsScroll.Y() >= resultsScroll.MaxY()-1 {
+				h := winSize.Peek().Height
+				top := portrait.Shell.CommandDialogTop(h)
+				scrollToY(portrait.Shell.CommandResultsEndScrollY(len(items), top, h))
 			}
+		}, equalCommandItems)
+
+		h0 := winSize.Peek().Height
+		top0 := portrait.Shell.CommandDialogTop(h0)
+		portrait.DialogShell("command bar", bar.open, portrait.DialogSpec{
+			Label:   "Command Bar",
+			Width:   portrait.Shell.CommandWidth,
+			Margin:  2 * portrait.Shell.PageInset,
+			Radius:  portrait.Radii.XL,
+			Glass:   true,
+			Instant: true,
+			Top:     top0,
+			OnPanel: func(panel ui.Element) {
+				portrait.ApplyGlass(panel, func(tok *portrait.Tokens) portrait.Glass { return tok.Materials.GlassOverlay })
+				panel.Style(
+					style.Origin(0.5, 0),
+					style.Dynamic(func() style.Attr {
+						top := portrait.Shell.CommandDialogTop(winSize.Get().Height)
+						return style.Margin(top, 0, 0, 0)
+					}),
+				)
+			},
+		}, func() {
+			ui.Row().Style(commandInputRowStyle).Children(func() {
+				portrait.Glyph(portrait.IconMagnifyingGlass, portrait.IconSizes.L, style.Palette.TextMuted).Style(
+					portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }),
+				)
+				input := ui.TextInputBase(bar.query).Placeholder("Search documents, headings and commands")
+				input.Key("command query").FocusRing(false).AutoFocus().
+					Label("Search documents, headings and commands").
+					Style(commandInputFieldStyle)
+				bar.transition(commandActive)
+
+				input.OnChange(func() {
+					bar.selection.Reset()
+					bar.selectedIndex.Set(0)
+					bar.selected = commandTarget{}
+					scrollToY(0)
+					if s.state.Workspace.Peek().Kind == "folder" {
+						s.setCommandFilter(a, commandFilter(strings.TrimSpace(bar.query.Peek())))
+					}
+				})
+				bar.selection.Bind(input,
+					func() int { return len(itemsMemo.Peek()) },
+					func(index int) {
+						items := itemsMemo.Peek()
+						if index >= 0 && index < len(items) {
+							bar.selected = items[index].target
+							bar.selectedIndex.Set(index)
+							h := winSize.Peek().Height
+							top := portrait.Shell.CommandDialogTop(h)
+							curY := resultsScroll.Y()
+							if hint := scrollHint.Peek(); hint >= 0 {
+								curY = hint
+							}
+							scrollToY(portrait.Shell.CommandResultsScrollY(curY, index, top, h))
+						}
+					},
+					func(index int) {
+						items := itemsMemo.Peek()
+						if index >= 0 && index < len(items) {
+							run := items[index].run
+							s.closeCommand(a)
+							if run != nil {
+								run()
+							}
+						}
+					},
+				)
+				input.OnShortcut(ui.Cmd, ui.KeyK, func() {
+					if !s.commandOpenedAt.IsZero() && s.commandOpenedAt.Equal(c.Now()) {
+						return
+					}
+					s.toggleCommand(a)
+				})
+				input.OnShortcut(ui.Cmd, ui.KeyT, func() {
+					if !s.commandOpenedAt.IsZero() && s.commandOpenedAt.Equal(c.Now()) {
+						return
+					}
+					s.toggleCommand(a)
+				})
+				reactiveKbd(true, "esc")
+			})
+
+			const gap = 1
+			type commandWindow struct {
+				first, end   int
+				above, below float32
+			}
+			windowMemo := ui.NewMemo(func() commandWindow {
+				h := winSize.Get().Height
+				top := portrait.Shell.CommandDialogTop(h)
+				items := itemsMemo.Get()
+				y := resultsScroll.Y()
+				if hint := scrollHint.Get(); hint >= 0 {
+					y = hint
+				}
+				first, end, above, below := portrait.Shell.CommandResultsWindow(y, len(items), top, h)
+				return commandWindow{first: first, end: end, above: above, below: below}
+			})
+
+			sv := ui.ScrollView().Key("command results").Role(ui.RoleListBox).Label("Results").TrackScroll(resultsScroll).
+				Style(
+					commandResultsBaseStyle,
+					portrait.BorderColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Line }),
+					style.MaxHeight(func() style.Length {
+						h := winSize.Get().Height
+						top := portrait.Shell.CommandDialogTop(h)
+						return style.Px(portrait.Shell.CommandResultsMaxHeight(top, h))
+					}),
+				)
+			applyScrollEdgeMask(sv, 180, resultsScroll)
+			sv.OnScroll(func(ev ui.ScrollEvent) bool {
+				cur := resultsScroll.Y()
+				if hint := scrollHint.Peek(); hint >= 0 {
+					cur = hint
+				}
+				next := clamp(cur+ev.DY, 0, resultsScroll.MaxY())
+				if next == cur {
+					return false
+				}
+				scrollToY(next)
+				return true
+			})
+			sv.Children(func() {
+				ui.Show(func() bool { return windowMemo.Get().above > 0 }, func() {
+					ui.Box().Style(
+						style.Height(func() style.Length { return style.Px(max(0, windowMemo.Get().above-gap)) }),
+						style.NoShrink(true),
+					).AccessHidden(true)
+				})
+				type indexedCommand struct {
+					index int
+					item  commandItem
+					count int
+				}
+				visibleRows := ui.NewMemoFunc(func() []indexedCommand {
+					items := itemsMemo.Get()
+					win := windowMemo.Get()
+					if win.first >= win.end || len(items) == 0 {
+						return nil
+					}
+					first := max(0, min(win.first, len(items)))
+					end := max(first, min(win.end, len(items)))
+					out := make([]indexedCommand, 0, end-first)
+					for i := first; i < end; i++ {
+						out = append(out, indexedCommand{index: i, item: items[i], count: len(items)})
+					}
+					return out
+				}, func(a, b []indexedCommand) bool {
+					if len(a) != len(b) {
+						return false
+					}
+					for i := range a {
+						if a[i].index != b[i].index || a[i].count != b[i].count || a[i].item.target != b[i].item.target || a[i].item.title != b[i].item.title || a[i].item.detail != b[i].item.detail {
+							return false
+						}
+					}
+					return true
+				})
+				ui.For(visibleRows, func(r indexedCommand) commandTarget { return r.item.target }, func(r indexedCommand) {
+					selected := func() bool { return bar.selectedIndex.Get() == r.index }
+					row := commandResultRow(r.item, r.index, r.count, selected)
+					row.OnClick(func() {
+						run := r.item.run
+						s.closeCommand(a)
+						if run != nil {
+							run()
+						}
+					})
+				})
+				ui.Show(func() bool { return windowMemo.Get().below > 0 }, func() {
+					ui.Box().Style(
+						style.Height(func() style.Length { return style.Px(max(0, windowMemo.Get().below-gap)) }),
+						style.NoShrink(true),
+					).AccessHidden(true)
+				})
+				ui.Show(func() bool { return len(itemsMemo.Get()) == 0 }, func() {
+					ui.Text("No matching documents or commands").Style(
+						portrait.Type.UI.Attr(),
+						portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }),
+						style.Padding(10, 10),
+					)
+				})
+			})
 		})
 	})
-	if panel.Valid() {
-		portrait.Materials.GlassOverlay.Apply(panel).TransformOrigin(0.5, 0)
-	}
-	switch {
-	case selectedItem != nil:
-		s.closeCommand(a)
-		selectedItem.run()
-	case !open || panel.Dismissed():
-		s.closeCommand(a)
-	}
-	s.command.toggled = false
 }
 
-func commandResultRow(c *ui.Context, item commandItem, i, count int, selected bool) ui.Element {
-	row := ui.ButtonBase(c.Key(item.target)).Role(ui.RoleOption).Label(item.title).Description(item.detail).AccessSelected(selected).PositionInSet(i+1, count).TabStop(false).
-		FillWidth().Height(portrait.Shell.CommandRow).Padding(0, 10).Gap(10).Radius(portrait.Radii.M).AlignItems(ui.Center)
-	muted, iconInk := portrait.Colors.Ink3, portrait.Colors.Ink3
-	if selected {
-		portrait.Materials.GlassCapsule.Apply(row)
-		muted, iconInk = portrait.Colors.Ink2, portrait.Colors.Accent
-	} else {
-		portrait.RowHover(row, row.Hovered())
+func equalCommandItems(a, b []commandItem) bool {
+	if len(a) != len(b) {
+		return false
 	}
+	for i := range a {
+		if a[i].target != b[i].target || a[i].title != b[i].title || a[i].detail != b[i].detail || a[i].icon != b[i].icon || !slices.Equal(a[i].keys, b[i].keys) {
+			return false
+		}
+	}
+	return true
+}
+
+func commandResultRow(item commandItem, i, count int, selected func() bool) ui.Element {
+	c := ui.Current()
+	row := ui.ButtonBase().Key(item.target).Role(ui.RoleOption).Label(item.title).Description(item.detail).
+		AccessSelected(selected).PositionInSet(i+1, count).TabStop(false).
+		Style(
+			commandRowBaseStyle,
+			style.Dynamic(func() style.Attr {
+				tok := portrait.TokensOf(c)
+				if selected() {
+					return tok.Materials.GlassCapsule.Attr()
+				}
+				return style.Hover(tok.Materials.Row.Attr())
+			}),
+		)
 	row.Children(func() {
-		portrait.Glyph(c, item.icon, portrait.IconSizes.M, iconInk).Shrink(0)
-		title := portrait.Type.UI.Apply(ui.Text(c, item.title)).TextColor(portrait.Colors.Ink).MaxLines(1).Ellipsis("…").MinWidth(0).Shrink(1)
-		if selected {
-			title.FontWeight(500)
-		}
-		portrait.Type.Meta.Apply(ui.Text(c, item.detail)).TextColor(muted).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).AccessHidden(true)
-		if selected {
-			portrait.Glyph(c, portrait.IconArrowElbowDownLeft, portrait.IconSizes.S, muted).Shrink(0)
-		} else if len(item.keys) > 0 {
-			portrait.KbdTint(c, portrait.Colors.Ink2, portrait.Clear, item.keys...).Shrink(0).AccessHidden(true)
-		}
+		portrait.Glyph(item.icon, portrait.IconSizes.M, style.Palette.TextMuted).Style(
+			style.NoShrink(true),
+			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color {
+				if selected() {
+					return tok.Colors.Accent
+				}
+				return tok.Colors.Ink3
+			}),
+		)
+		ui.Text(item.title).Style(
+			commandTitleBaseStyle,
+			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink }),
+			style.FontWeight(func() style.Weight {
+				if selected() {
+					return style.Medium
+				}
+				return style.Regular
+			}),
+		)
+		ui.Text(item.detail).Style(
+			commandDetailBaseStyle,
+			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color {
+				if selected() {
+					return tok.Colors.Ink2
+				}
+				return tok.Colors.Ink3
+			}),
+		).AccessHidden(true)
+		ui.Show(selected, func() {
+			portrait.Glyph(portrait.IconArrowElbowDownLeft, portrait.IconSizes.S, style.Palette.TextMuted).Style(
+				style.NoShrink(true),
+				portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink2 }),
+			)
+		}, func() {
+			if len(item.keys) > 0 {
+				reactiveKbd(false, item.keys...).Style(style.NoShrink(true)).AccessHidden(true)
+			}
+		})
 	})
 	return row
 }

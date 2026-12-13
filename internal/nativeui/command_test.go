@@ -8,6 +8,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -30,9 +31,9 @@ func TestCommandBarOpensAndClosesWithoutMotion(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var shell nativeui.Shell
-			model := libraryModel()
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+			state := nativeui.NewShellState(libraryModel())
+			app := ui.NewTester(func() {
+				shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
 			}, 1280, 820)
 			app.Frame()
 			if tc.pointer {
@@ -47,7 +48,7 @@ func TestCommandBarOpensAndClosesWithoutMotion(t *testing.T) {
 			}
 			assertOverlaySettlesAtOnce(t, app, "open")
 			if tc.pointer {
-				app.ClickAt(1270, 810)
+				app.ClickAt(ui.Point{X: 1270, Y: 810})
 			} else {
 				app.Key(tc.closeMods, tc.closeKey)
 			}
@@ -55,6 +56,7 @@ func TestCommandBarOpensAndClosesWithoutMotion(t *testing.T) {
 				t.Fatal("command bar did not close")
 			}
 			assertOverlaySettlesAtOnce(t, app, "close")
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -74,8 +76,8 @@ func assertOverlaySettlesAtOnce(t *testing.T, app *ui.Tester, phase string) {
 
 func TestCommandFieldAndBothShortcutsOpenTheCommandBar(t *testing.T) {
 	var shell nativeui.Shell
-	model := libraryModel()
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	state := nativeui.NewShellState(libraryModel())
+	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	if err := app.Click("Search or run a command"); err != nil {
 		t.Fatal(err)
 	}
@@ -99,32 +101,33 @@ func TestCommandFieldAndBothShortcutsOpenTheCommandBar(t *testing.T) {
 			t.Fatalf("Command %v did not close the open command bar", key)
 		}
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCommandBarRunsTheResultChosenWithTheArrows(t *testing.T) {
 	var shell nativeui.Shell
-	model := libraryModel()
+	state := nativeui.NewShellState(libraryModel())
 	var modes []string
 	var created int
 	actions := nativeui.Actions{SetMode: func(mode string) { modes = append(modes, mode) }, NewDocument: func() { created++ }}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
 	app.Key(ui.Cmd, ui.KeyK)
-	if first := mustAccess(t, app, ui.RoleOption, "Two.md"); !first.Selected {
+	if first := mustAccess(t, app, ui.RoleListItem, "Two.md"); !first.Selected {
 		t.Fatal("an empty command bar does not start on the most recent other document")
 	}
-	if current := mustAccess(t, app, ui.RoleOption, "One.md"); current.Selected || current.Bounds.Y < mustAccess(t, app, ui.RoleOption, "Three.md").Bounds.Y {
+	if current := mustAccess(t, app, ui.RoleListItem, "One.md"); current.Selected || current.Bounds.Y < mustAccess(t, app, ui.RoleListItem, "Three.md").Bounds.Y {
 		t.Fatalf("the current document %+v should follow the other open documents", current.Bounds)
 	}
 	app.Type("show")
-	if _, ok := app.AccessByRole(ui.RoleOption, "New Document"); ok {
+	if _, ok := app.AccessByRole(ui.RoleListItem, "New Document"); ok {
 		t.Fatal("results that do not match the query stayed listed")
 	}
-	if !mustAccess(t, app, ui.RoleOption, "Show Markdown").Selected {
+	if !mustAccess(t, app, ui.RoleListItem, "Show Markdown").Selected {
 		t.Fatal("typing did not move the selection to the first match")
 	}
 	var options []ui.AccessInfo
 	for _, info := range app.AccessAll() {
-		if info.Role == ui.RoleOption {
+		if info.Role == ui.RoleListItem {
 			options = append(options, info)
 		}
 	}
@@ -132,15 +135,15 @@ func TestCommandBarRunsTheResultChosenWithTheArrows(t *testing.T) {
 		t.Fatalf("Show query returned %d options, want at least two", len(options))
 	}
 	app.Key(0, ui.KeyUp)
-	if !mustAccess(t, app, ui.RoleOption, options[len(options)-1].Name).Selected {
+	if !mustAccess(t, app, ui.RoleListItem, options[len(options)-1].Name).Selected {
 		t.Fatal("Up did not wrap the first result to the last")
 	}
 	app.Key(0, ui.KeyDown)
-	if !mustAccess(t, app, ui.RoleOption, "Show Markdown").Selected {
+	if !mustAccess(t, app, ui.RoleListItem, "Show Markdown").Selected {
 		t.Fatal("Down did not wrap the last result to the first")
 	}
 	app.Key(0, ui.KeyDown)
-	if !mustAccess(t, app, ui.RoleOption, "Show Outline").Selected {
+	if !mustAccess(t, app, ui.RoleListItem, "Show Outline").Selected {
 		t.Fatal("Down did not select the next result")
 	}
 	app.Key(0, ui.KeyUp)
@@ -158,14 +161,15 @@ func TestCommandBarRunsTheResultChosenWithTheArrows(t *testing.T) {
 	if created != 1 || commandBarOpen(app) {
 		t.Fatalf("clicking New Document created %d and left the bar open = %v", created, commandBarOpen(app))
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCommandBarExportsMarkdownAsHTML(t *testing.T) {
 	var shell nativeui.Shell
-	model := libraryModel()
+	state := nativeui.NewShellState(libraryModel())
 	var formats []string
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{ExportMarkdown: func(format string) { formats = append(formats, format) }}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{ExportMarkdown: func(format string) { formats = append(formats, format) }}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Key(ui.Cmd, ui.KeyK)
 	app.Type("export html markdown")
@@ -175,14 +179,15 @@ func TestCommandBarExportsMarkdownAsHTML(t *testing.T) {
 	if !slices.Equal(formats, []string{"markdown-html"}) {
 		t.Fatalf("export formats = %v", formats)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCommandBarExportsMarkdownAsPDF(t *testing.T) {
 	var shell nativeui.Shell
-	model := libraryModel()
+	state := nativeui.NewShellState(libraryModel())
 	var formats []string
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{ExportMarkdown: func(format string) { formats = append(formats, format) }}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{ExportMarkdown: func(format string) { formats = append(formats, format) }}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Key(ui.Cmd, ui.KeyK)
 	app.Type("export pdf print")
@@ -192,6 +197,7 @@ func TestCommandBarExportsMarkdownAsPDF(t *testing.T) {
 	if !slices.Equal(formats, []string{"markdown-pdf"}) {
 		t.Fatalf("export formats = %v", formats)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCommandBarExportsPandocFormats(t *testing.T) {
@@ -204,10 +210,10 @@ func TestCommandBarExportsPandocFormats(t *testing.T) {
 	} {
 		t.Run(tc.format, func(t *testing.T) {
 			var shell nativeui.Shell
-			model := libraryModel()
+			state := nativeui.NewShellState(libraryModel())
 			var formats []string
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, model, nativeui.Actions{ExportMarkdown: func(format string) { formats = append(formats, format) }}, nativeui.Slots{})
+			app := ui.NewTester(func() {
+				shell.Mount(state, nativeui.Actions{ExportMarkdown: func(format string) { formats = append(formats, format) }}, nativeui.Slots{})
 			}, 1280, 820)
 			app.Key(ui.Cmd, ui.KeyK)
 			app.Type(tc.query)
@@ -217,37 +223,39 @@ func TestCommandBarExportsPandocFormats(t *testing.T) {
 			if !slices.Equal(formats, []string{tc.format}) {
 				t.Fatalf("export formats = %v", formats)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
 
 func TestCommandBarFilterIsCaseInsensitiveAndIgnoresOuterSpace(t *testing.T) {
 	var shell nativeui.Shell
-	model := libraryModel()
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{SetMode: func(string) {}}, nativeui.Slots{})
+	state := nativeui.NewShellState(libraryModel())
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{SetMode: func(string) {}}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Key(ui.Cmd, ui.KeyK)
 	app.Key(0, ui.KeyDown)
 	app.Type(" SHOW ")
 	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleOption, "Show Markdown"); !ok {
+	if _, ok := app.AccessByRole(ui.RoleListItem, "Show Markdown"); !ok {
 		t.Fatalf("trimmed query has no Show Markdown result: %v", app.Texts())
 	}
-	if !mustAccess(t, app, ui.RoleOption, "Show Markdown").Selected {
+	if !mustAccess(t, app, ui.RoleListItem, "Show Markdown").Selected {
 		t.Fatal("case-insensitive, trimmed filtering did not select the first visible result")
 	}
-	if _, ok := app.AccessByRole(ui.RoleOption, "New Document"); ok {
+	if _, ok := app.AccessByRole(ui.RoleListItem, "New Document"); ok {
 		t.Fatal("a command that does not match the filter stayed listed")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCommandBarEmptyResultStaysOpenAndEnterDoesNothing(t *testing.T) {
 	var shell nativeui.Shell
-	model := libraryModel()
+	state := nativeui.NewShellState(libraryModel())
 	created := 0
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{NewDocument: func() { created++ }}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{NewDocument: func() { created++ }}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Key(ui.Cmd, ui.KeyK)
 	app.Type("no-such-document-or-command")
@@ -259,21 +267,23 @@ func TestCommandBarEmptyResultStaysOpenAndEnterDoesNothing(t *testing.T) {
 	if !commandBarOpen(app) || created != 0 {
 		t.Fatalf("empty Enter closed the bar = %v or ran %d commands", !commandBarOpen(app), created)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCommandBarNavigationResultsMoveTheSidebar(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
 	model.Sections = []workspace.Section{{Heading: "Principles", Level: 2, Start: 40}}
+	state := nativeui.NewShellState(model)
 	var revealed []int
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{Reveal: func(offset int) { revealed = append(revealed, offset) }}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{Reveal: func(offset int) { revealed = append(revealed, offset) }}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Key(ui.Cmd, ui.KeyK)
 	app.Type("hide sidebar")
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
-	if _, ok := app.Access("Workspace files"); ok {
+	if _, ok := app.AccessNamed("Workspace files"); ok {
 		t.Fatal("Hide Sidebar left the sidebar docked")
 	}
 	app.Key(ui.Cmd, ui.KeyK)
@@ -290,11 +300,13 @@ func TestCommandBarNavigationResultsMoveTheSidebar(t *testing.T) {
 	if !slices.Equal(revealed, []int{40}) {
 		t.Fatalf("choosing a heading revealed %v, want offset 40", revealed)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCommandBarSearchesTheWorkspaceAndGivesTheSidebarItsFilterBack(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
+	state := nativeui.NewShellState(model)
 	var filters []string
 	type opened struct {
 		path   string
@@ -308,10 +320,11 @@ func TestCommandBarSearchesTheWorkspaceAndGivesTheSidebarItsFilterBack(t *testin
 			if query == "road" {
 				model.Search.Hits = []workspace.NavSearchHit{{Path: "/library/Plans/Roadmap.md", Name: "Roadmap.md", Headings: []workspace.HeadingHit{{Text: "Road ahead", Offset: 12, Level: 2}}}}
 			}
+			state.Search.Set(model.Search)
 		},
 		OpenPath: func(path string, offset int) { opens = append(opens, opened{path, offset}) },
 	}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
 	if err := app.Click("Filter files"); err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +338,7 @@ func TestCommandBarSearchesTheWorkspaceAndGivesTheSidebarItsFilterBack(t *testin
 	if filters[len(filters)-1] != "road" {
 		t.Fatalf("the command bar searched %v, want road last", filters)
 	}
-	file := mustAccess(t, app, ui.RoleOption, "Roadmap.md")
+	file := mustAccess(t, app, ui.RoleListItem, "Roadmap.md")
 	if file.Description != "Plans" {
 		t.Errorf("file result says %q, want its folder Plans", file.Description)
 	}
@@ -350,6 +363,7 @@ func TestCommandBarSearchesTheWorkspaceAndGivesTheSidebarItsFilterBack(t *testin
 	if commandBarOpen(app) || filters[len(filters)-1] != "one" {
 		t.Fatalf("Escape left the bar open = %v with the filter at %q", commandBarOpen(app), filters[len(filters)-1])
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCommandSelectionSurvivesLateSearchResults(t *testing.T) {
@@ -364,6 +378,7 @@ func TestCommandSelectionSurvivesLateSearchResults(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var shell nativeui.Shell
 			model := libraryModel()
+			state := nativeui.NewShellState(model)
 			var opened string
 			actions := nativeui.Actions{
 				Filter: func(query string) {
@@ -371,10 +386,11 @@ func TestCommandSelectionSurvivesLateSearchResults(t *testing.T) {
 						{Path: "/library/first.md", Name: "needle first"},
 						{Path: "/library/second.md", Name: "needle second"},
 					}}
+					state.Search.Set(model.Search)
 				},
 				OpenPath: func(path string, _ int) { opened = path },
 			}
-			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1280, 820)
+			app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
 			app.Key(ui.Cmd, ui.KeyK)
 			app.Type("needle")
 			app.Frame()
@@ -382,12 +398,13 @@ func TestCommandSelectionSurvivesLateSearchResults(t *testing.T) {
 				app.Key(0, ui.KeyDown)
 			}
 			model.Search.Hits = slices.Insert(model.Search.Hits, 0, workspace.NavSearchHit{Path: "/library/early.md", Name: "needle earlier"})
+			state.Search.Set(model.Search)
 			app.Frame()
 			app.Key(0, ui.KeyEnter)
 			if opened != tc.want {
 				t.Fatalf("Enter opened %q after results changed", opened)
 			}
-
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -397,9 +414,10 @@ func TestPageBarCarriesPathStateAndViewsInOneRow(t *testing.T) {
 	model := libraryModel()
 	model.Workspace.Documents[0].Edited = true
 	model.Crumbs = []workspace.Crumb{{Name: "Library", Path: "/library"}, {Name: "One.md", Path: "/library/One.md", IsFile: true}}
+	state := nativeui.NewShellState(model)
 	var revealed []string
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{RevealPath: func(path string) { revealed = append(revealed, path) }}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{RevealPath: func(path string) { revealed = append(revealed, path) }}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 	page := mustAccess(t, app, ui.RoleMain, "Document").Bounds
@@ -407,7 +425,7 @@ func TestPageBarCarriesPathStateAndViewsInOneRow(t *testing.T) {
 		return info.Bounds.Y >= page.Y && info.Bounds.Y+info.Bounds.H <= page.Y+40
 	}
 	for _, target := range []struct {
-		role ui.Role
+		role ui.AccessRole
 		name string
 	}{{ui.RoleButton, "Reveal Library"}, {ui.RoleStatus, "Edited"}, {ui.RoleTab, "Preview"}, {ui.RoleTab, "Markdown"}} {
 		if info := mustAccess(t, app, target.role, target.name); !row(info) {
@@ -423,6 +441,7 @@ func TestPageBarCarriesPathStateAndViewsInOneRow(t *testing.T) {
 	if !slices.Equal(revealed, []string{"/library"}) {
 		t.Fatalf("the folder crumb revealed %v", revealed)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func commandOverflowModel() nativeui.Model {
@@ -441,52 +460,65 @@ func commandOverflowModel() nativeui.Model {
 func TestCommandBarResultsFitWholeRows(t *testing.T) {
 	t.Run("initial open", func(t *testing.T) {
 		model := commandOverflowModel()
-		app := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+		app, _ := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
 		assertCommandResultsAtTop(t, app)
 		assertCommandResultsWholeRows(t, app, 820)
+		uitest.AssertReactiveClean(t, app)
 	})
 	t.Run("query change folder", func(t *testing.T) {
 		model := commandOverflowModel()
-		app := openCommandBar(t, &model, nativeui.Actions{Filter: func(query string) { model.Search.Query = query }}, 1280, 820)
+		var state *nativeui.ShellState
+		app, st := openCommandBar(t, &model, nativeui.Actions{Filter: func(query string) {
+			model.Search.Query = query
+			if state != nil {
+				state.Search.Set(model.Search)
+			}
+		}}, 1280, 820)
+		state = st
 		scrollCommandResults(t, app)
 		app.Type("md")
 		app.Frame()
 		assertCommandResultsAtTop(t, app)
 		assertCommandResultsWholeRows(t, app, 820)
+		uitest.AssertReactiveClean(t, app)
 	})
 	t.Run("query change non-folder", func(t *testing.T) {
 		model := commandOverflowModel()
 		model.Workspace.Kind = "file"
-		app := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+		app, _ := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
 		scrollCommandResults(t, app)
 		app.Type("md")
 		app.Frame()
 		assertCommandResultsAtTop(t, app)
 		assertCommandResultsWholeRows(t, app, 820)
+		uitest.AssertReactiveClean(t, app)
 	})
 	t.Run("scrolled to bottom", func(t *testing.T) {
 		model := commandOverflowModel()
-		app := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+		app, _ := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
 		scrollCommandResults(t, app)
 		assertCommandResultsWholeRows(t, app, 820)
+		uitest.AssertReactiveClean(t, app)
 	})
 	t.Run("keyboard movement", func(t *testing.T) {
 		model := commandOverflowModel()
-		app := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+		app, _ := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
 		for range 20 {
 			app.Key(0, ui.KeyDown)
 		}
 		app.Frame()
 		assertCommandResultsWholeRows(t, app, 820)
 		assertSelectedCommandRowFullyVisible(t, app)
+		uitest.AssertReactiveClean(t, app)
 	})
 	t.Run("short-window resize", func(t *testing.T) {
 		model := commandOverflowModel()
-		app := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+		app, _ := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
 		assertCommandResultsWholeRows(t, app, 820)
-		app.SetSize(1280, 360)
+		app.Resize(1280, 360)
 		app.Frame()
 		assertCommandResultsWholeRows(t, app, 360)
+		uitest.AssertReactiveClean(t, app)
 	})
 }
 
@@ -496,13 +528,13 @@ func TestLongCommandResultsKeepTheirPlaceAndOpenTheRightHeading(t *testing.T) {
 		model.Sections = append(model.Sections, workspace.Section{Heading: fmt.Sprintf("试奏 %d", i), Level: 2, Start: 7 * i})
 	}
 	var revealed []int
-	app := openCommandBar(t, &model, nativeui.Actions{Reveal: func(offset int) {
+	app, _ := openCommandBar(t, &model, nativeui.Actions{Reveal: func(offset int) {
 		revealed = append(revealed, offset)
 	}}, 1280, 820)
 	app.Type("试奏")
 	check := func(n int) {
 		t.Helper()
-		item := mustAccess(t, app, ui.RoleOption, fmt.Sprintf("试奏 %d", n))
+		item := mustAccess(t, app, ui.RoleListItem, fmt.Sprintf("试奏 %d", n))
 		if !item.Selected || item.Offscreen || item.PosInSet != n || item.SetSize != 1000 {
 			t.Fatalf("selection at %d = %+v", n, item)
 		}
@@ -523,7 +555,7 @@ func TestLongCommandResultsKeepTheirPlaceAndOpenTheRightHeading(t *testing.T) {
 	app.Type("试奏")
 	check(1)
 	viewport := commandResultsViewport(t, app).Bounds
-	app.Scroll(viewport.X+100, viewport.Y+70, 0, 12000)
+	app.Scroll(ui.Point{X: viewport.X + 100, Y: viewport.Y + 70}, 0, 12000)
 	rows := visibleCommandRows(app, viewport)
 	if len(rows) == 0 || rows[0].PosInSet < 300 {
 		t.Fatalf("jump through the results left rows %v", rows)
@@ -536,31 +568,33 @@ func TestLongCommandResultsKeepTheirPlaceAndOpenTheRightHeading(t *testing.T) {
 	if !slices.Equal(revealed, []int{7000, 7 * 953}) || commandBarOpen(app) {
 		t.Fatalf("click after filtering revealed %v", revealed)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
-func openCommandBar(t *testing.T, model *nativeui.Model, actions nativeui.Actions, width, height int) *ui.Tester {
+func openCommandBar(t *testing.T, model *nativeui.Model, actions nativeui.Actions, width, height int) (*ui.Tester, *nativeui.ShellState) {
 	t.Helper()
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, *model, actions, nativeui.Slots{})
-	}, width, height)
+	state := nativeui.NewShellState(*model)
+	app := ui.NewTester(func() {
+		shell.Mount(state, actions, nativeui.Slots{})
+	}, float32(width), float32(height))
 	app.Key(ui.Cmd, ui.KeyK)
 	if !commandBarOpen(app) {
 		t.Fatal("command bar did not open")
 	}
-	return app
+	return app, state
 }
 
 func commandResultsViewport(t *testing.T, app *ui.Tester) ui.AccessInfo {
 	t.Helper()
-	return mustAccess(t, app, ui.RoleListBox, "Results")
+	return mustAccess(t, app, ui.RoleList, "Results")
 }
 
 func visibleCommandRows(app *ui.Tester, viewport ui.Rect) []ui.AccessInfo {
 	rowsTop := viewport.Y + 7
 	var rows []ui.AccessInfo
 	for _, info := range app.AccessAll() {
-		if info.Role != ui.RoleOption {
+		if info.Role != ui.RoleListItem {
 			continue
 		}
 		top, bottom := info.Bounds.Y, info.Bounds.Y+info.Bounds.H
@@ -578,7 +612,7 @@ func assertCommandResultsWholeRows(t *testing.T, app *ui.Tester, windowHeight in
 	viewport := commandResultsViewport(t, app)
 	var total int
 	for _, info := range app.AccessAll() {
-		if info.Role == ui.RoleOption {
+		if info.Role == ui.RoleListItem {
 			total++
 		}
 	}
@@ -625,12 +659,12 @@ func assertSelectedCommandRowFullyVisible(t *testing.T, app *ui.Tester) {
 	viewport := commandResultsViewport(t, app)
 	var selected ui.AccessInfo
 	for _, info := range app.AccessAll() {
-		if info.Role == ui.RoleOption && info.Selected {
+		if info.Role == ui.RoleListItem && info.Selected {
 			selected = info
 			break
 		}
 	}
-	if selected.Role != ui.RoleOption {
+	if selected.Role != ui.RoleListItem {
 		t.Fatal("no selected command row")
 	}
 	if selected.Bounds.Y < viewport.Bounds.Y-0.5 || selected.Bounds.Y+selected.Bounds.H > viewport.Bounds.Y+viewport.Bounds.H+0.5 {
@@ -641,13 +675,13 @@ func assertSelectedCommandRowFullyVisible(t *testing.T, app *ui.Tester) {
 func scrollCommandResults(t *testing.T, app *ui.Tester) {
 	t.Helper()
 	viewport := commandResultsViewport(t, app)
-	app.Scroll(viewport.Bounds.X+viewport.Bounds.W/2, viewport.Bounds.Y+viewport.Bounds.H/2, 0, 4000)
+	app.Scroll(ui.Point{X: viewport.Bounds.X + viewport.Bounds.W/2, Y: viewport.Bounds.Y + viewport.Bounds.H/2}, 0, 4000)
 	app.Frame()
 }
 
 func TestCommandBarKeyboardScrollsByWholeRowsOnlyWhenNeeded(t *testing.T) {
 	model := commandOverflowModel()
-	app := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+	app, _ := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
 	viewport := commandResultsViewport(t, app)
 	snapshot := func() map[string]float32 {
 		rows := map[string]float32{}
@@ -701,4 +735,5 @@ func TestCommandBarKeyboardScrollsByWholeRowsOnlyWhenNeeded(t *testing.T) {
 	}
 	assertCommandResultsWholeRows(t, app, 820)
 	assertSelectedCommandRowFullyVisible(t, app)
+	uitest.AssertReactiveClean(t, app)
 }

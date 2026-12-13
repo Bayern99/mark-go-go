@@ -6,21 +6,29 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const settingsPixelScale = 2
 
+func applyTestTheme(space portrait.Space, appearance portrait.Appearance) {
+	spaceSig, appearanceSig := ui.NewSignal(space), ui.NewSignal(appearance)
+	portrait.ApplyWindowTheme(spaceSig.Get, appearanceSig.Get)
+}
+
 func TestSettingsInkRejectsWrongTextBesideAnUnchangedIcon(t *testing.T) {
-	portrait.Use(portrait.DefaultSpace, false)
-	ink, wrong := portrait.Colors.Ink, portrait.Colors.Ink3
-	textInk := ink
-	app := ui.NewTester(func(c *ui.Context) {
-		row := ui.Row(c).Role(ui.RoleGroup).Label("Sample").Size(200, 32).AlignItems(ui.Center).Gap(portrait.Form.Gap)
-		portrait.Materials.PaperCapsule.Apply(row)
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	ink, wrong := tok.Colors.Ink, tok.Colors.Ink3
+	textInk := ui.NewSignal(ink)
+	app := ui.NewTester(func() {
+		applyTestTheme(portrait.DefaultSpace, portrait.Light)
+		row := ui.Row().Role(ui.RoleGroup).Label("Sample").Style(s.Width(200), s.Height(32), s.Align(s.Center), s.Gap(portrait.Form.Gap))
+		tok.Materials.PaperCapsule.Apply(row)
 		row.Children(func() {
-			portrait.Glyph(c, portrait.IconGear, portrait.IconSizes.M, ink)
-			portrait.Type.UI.Apply(ui.Text(c, "General")).TextColor(textInk)
+			portrait.Glyph(portrait.IconGear, portrait.IconSizes.M, ink)
+			portrait.Type.UI.Apply(ui.Text("General")).Style(s.TextColor(textInk.Get))
 		})
 	}, 220, 50)
 	app.SetScale(settingsPixelScale)
@@ -31,14 +39,15 @@ func TestSettingsInkRejectsWrongTextBesideAnUnchangedIcon(t *testing.T) {
 	if err := settingsInkError(app.Image(), text, surface, backdropX, ui.Rect{}, ink, 7); err != nil {
 		t.Fatalf("correct text was rejected: %v", err)
 	}
-	textInk = wrong
+	textInk.Set(wrong)
 	app.Frame()
 	if err := settingsInkError(app.Image(), text, surface, backdropX, ui.Rect{}, ink, 7); err == nil {
 		t.Fatal("the icon let incorrect text pass")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
-func settingsAccess(t *testing.T, app *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+func settingsAccess(t *testing.T, app *ui.Tester, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	node, ok := app.AccessByRole(role, name)
 	if !ok {
@@ -56,7 +65,7 @@ func settingsTextBounds(t *testing.T, app *ui.Tester, name string) ui.Rect {
 	return bounds
 }
 
-func settingsInkError(img *image.RGBA, text, face ui.Rect, backdropX float32, caret ui.Rect, ink ui.Color, want float64) error {
+func settingsInkError(img *image.RGBA, text, face ui.Rect, backdropX float32, caret ui.Rect, ink s.Color, want float64) error {
 	if text.W <= 0 || text.H <= 0 || text.X < face.X || text.X+text.W > face.X+face.W ||
 		text.Y < face.Y || text.Y+text.H > face.Y+face.H ||
 		backdropX < face.X+3 || backdropX >= face.X+face.W-3 {
@@ -91,12 +100,12 @@ func settingsInkError(img *image.RGBA, text, face ui.Rect, backdropX float32, ca
 	return nil
 }
 
-func settingsPixel(img *image.RGBA, x, y int) ui.Color {
+func settingsPixel(img *image.RGBA, x, y int) s.Color {
 	p := img.RGBAAt(x, y)
-	return ui.RGB(p.R, p.G, p.B)
+	return s.RGB(p.R, p.G, p.B)
 }
 
-func nearSettingsInk(a, b ui.Color) bool {
+func nearSettingsInk(a, b s.Color) bool {
 	near := func(a, b uint8) bool { return int(max(a, b))-int(min(a, b)) <= 5 }
 	return near(a.R, b.R) && near(a.G, b.G) && near(a.B, b.B)
 }

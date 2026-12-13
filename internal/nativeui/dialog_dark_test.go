@@ -6,11 +6,13 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func darkRenameWindow(t *testing.T) *Window {
+func darkRenameWindow(t *testing.T) (*Window, *portrait.Tokens) {
 	t.Helper()
 	snapshot := workspace.WorkspaceSnapshot{
 		ID: "w1", Root: "/Users/ada/Field Notes", Name: "Field Notes", Kind: "folder", ActiveID: "a",
@@ -24,12 +26,12 @@ func darkRenameWindow(t *testing.T) *Window {
 	if !w.SceneDialog("rename_prompt") {
 		t.Fatal("rename_prompt is not a production dialog")
 	}
-	return w
+	return w, portrait.Resolve(space, true)
 }
 
-func rgba(c ui.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A} }
+func rgba(c style.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A} }
 
-func near(a, b ui.Color, tolerance int) bool {
+func near(a, b style.Color, tolerance int) bool {
 	return abs(int(a.R)-int(b.R)) < tolerance && abs(int(a.G)-int(b.G)) < tolerance && abs(int(a.B)-int(b.B)) < tolerance
 }
 
@@ -60,8 +62,8 @@ func contrastRatio(a, b color.RGBA) float64 {
 }
 
 func TestDarkRenamePromptKeepsItsFieldReadable(t *testing.T) {
-	w := darkRenameWindow(t)
-	app := ui.NewTester(func(c *ui.Context) { w.DrawDialog(c) }, 620, 340)
+	w, tok := darkRenameWindow(t)
+	app := ui.NewTester(func() { w.DrawDialog() }, 620, 340)
 	app.SetScale(2)
 	app.Frame()
 	app.Frame()
@@ -77,7 +79,7 @@ func TestDarkRenamePromptKeepsItsFieldReadable(t *testing.T) {
 		for x := int(node.X * 2); x < int((node.X+node.W)*2); x++ {
 			px := img.RGBAAt(x, y)
 			counts[px]++
-			if ratio := contrastRatio(px, rgba(portrait.Colors.Paper)); ratio > bestRatio {
+			if ratio := contrastRatio(px, rgba(tok.Colors.Paper)); ratio > bestRatio {
 				best, bestRatio = px, ratio
 			}
 		}
@@ -85,21 +87,33 @@ func TestDarkRenamePromptKeepsItsFieldReadable(t *testing.T) {
 	if bestRatio < 4.5 {
 		t.Fatalf("field ink %v has contrast %.2f against the field background, want at least 4.5", best, bestRatio)
 	}
-	selection := portrait.Theme().Selection
+	selection := tok.Theme.Selection
+	ground, groundCount := color.RGBA{}, 0
+	for px, n := range counts {
+		if n > groundCount {
+			ground, groundCount = px, n
+		}
+	}
+	alpha := float64(selection.A) / 255
+	blend := func(over, under uint8) uint8 {
+		return uint8(float64(over)*alpha + float64(under)*(1-alpha) + 0.5)
+	}
+	tint := style.RGB(blend(selection.R, ground.R), blend(selection.G, ground.G), blend(selection.B, ground.B))
 	found := 0
 	for px, n := range counts {
-		if px.A == 255 && near(ui.Color{R: px.R, G: px.G, B: px.B}, selection, 26) {
+		if px.A == 255 && px != ground && near(style.RGB(px.R, px.G, px.B), tint, 26) {
 			found += n
 		}
 	}
 	if found < 20 {
 		t.Fatalf("the preselectd stem shows no selection tint: %d pixels of %v", found, selection)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestDarkRenamePromptTitleIsReadable(t *testing.T) {
-	w := darkRenameWindow(t)
-	app := ui.NewTester(func(c *ui.Context) { w.DrawDialog(c) }, 620, 340)
+	w, tok := darkRenameWindow(t)
+	app := ui.NewTester(func() { w.DrawDialog() }, 620, 340)
 	app.SetScale(2)
 	app.Frame()
 	app.Frame()
@@ -111,12 +125,13 @@ func TestDarkRenamePromptTitleIsReadable(t *testing.T) {
 	img := app.Image()
 	for y := int(title.Y * 2); y < int((title.Y+title.H)*2); y++ {
 		for x := int(title.X * 2); x < int((title.X+title.W)*2); x++ {
-			best = max(best, contrastRatio(img.RGBAAt(x, y), rgba(portrait.Colors.Paper)))
+			best = max(best, contrastRatio(img.RGBAAt(x, y), rgba(tok.Colors.Paper)))
 		}
 	}
 	if best < 4.5 {
 		t.Fatalf("title contrast %.2f is below 4.5 in dark mode", best)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func darkMoveWindow(t *testing.T) *Window {
@@ -141,7 +156,7 @@ func darkMoveWindow(t *testing.T) *Window {
 	return w
 }
 
-func dialogPanel(t *testing.T, app *ui.Tester, role ui.Role, label string) ui.Rect {
+func dialogPanel(t *testing.T, app *ui.Tester, role ui.AccessRole, label string) ui.Rect {
 	t.Helper()
 	info, ok := app.AccessByRole(role, label)
 	if !ok || info.Bounds.W < 200 || info.Bounds.H < 40 {
@@ -153,7 +168,7 @@ func dialogPanel(t *testing.T, app *ui.Tester, role ui.Role, label string) ui.Re
 func TestDarkDialogTextIsReadable(t *testing.T) {
 	for _, tc := range []struct {
 		name, kind string
-		role       ui.Role
+		role       ui.AccessRole
 		label      string
 	}{
 		{name: "move", kind: "move_picker", role: ui.RoleDialog, label: "Move “Quiet Software.md”"},
@@ -165,11 +180,11 @@ func TestDarkDialogTextIsReadable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := darkMoveWindow(t)
 			if tc.kind == "close_progress" {
-				w.dialog = &windowDialog{kind: "closeDocument", ids: []string{"a"}, open: true, busy: true, title: tc.label}
+				w.setDialog(&windowDialog{kind: "closeDocument", ids: []string{"a"}, open: true, busy: true, title: tc.label})
 			} else if !w.SceneDialog(tc.kind) {
 				t.Fatalf("%s is not a production dialog", tc.kind)
 			}
-			app := ui.NewTester(func(c *ui.Context) { w.DrawDialog(c) }, 620, 520)
+			app := ui.NewTester(func() { w.DrawDialog() }, 620, 520)
 			app.SetScale(2)
 			app.Frame()
 			app.Frame()
@@ -195,6 +210,7 @@ func TestDarkDialogTextIsReadable(t *testing.T) {
 					t.Errorf("%q contrast %.2f is below 4.5 in dark mode", label, best)
 				}
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }

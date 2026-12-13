@@ -8,6 +8,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,31 +26,87 @@ type navEntriesCache struct {
 	indices   []int
 }
 
-func (s *Shell) sidebar(c *ui.Context, m *Model, a *Actions, docked bool) {
-	side := ui.Column(c).Grow(1).MinHeight(collapsible).FillWidth().MinWidth(0).Role(ui.RoleNavigation).Label("Workspace navigation").Gap(6)
-	if s.homeEntryPhase.active() {
-		s.homeEntrySpace.Paint(side, false)
-	}
-	edge := portrait.Shell.PageInset
+var (
+	sidebarRootBaseStyle = style.Of(
+		style.Grow(1), style.MinHeight(collapsible), style.Width(style.Fill), style.MinWidth(0), style.Gap(6),
+	)
+	sidebarDockedPadStyle   = style.Padding(portrait.Shell.PageInset, portrait.Shell.PageInset/2, portrait.Shell.PageInset, portrait.Shell.PageInset)
+	sidebarUndockedPadStyle = style.Padding(portrait.Shell.PageInset/2, portrait.Shell.PageInset, portrait.Shell.PageInset, portrait.Shell.PageInset)
+	navRowBaseStyle         = style.Of(
+		style.Width(style.Fill),
+		style.MinHeight(portrait.Sizes.Regular),
+		style.Padding(4, 8),
+		style.Radius(portrait.Radii.M),
+		style.Align(style.Center),
+	)
+	navRowInnerStyle = style.Of(
+		style.Width(style.Fill),
+		style.Gap(7),
+		style.Align(style.Center),
+		style.ZIndex(1),
+	)
+	navTitleColStyle = style.Of(style.MinWidth(0), style.Grow(1), style.Align(style.Start))
+	navTitleBase     = style.Of(portrait.Type.Meta.Attr(), style.SingleLine(true), style.MinWidth(0), style.Ellipsis("…"))
+	navExcerptBase   = style.Of(portrait.Type.Meta.Attr(), style.MaxLines(2), style.Ellipsis("…"))
+	navTrailingBadge = style.Of(style.NoShrink(true), style.Radius(portrait.Radii.XS), style.Padding(0, portrait.Form.HelpGap))
+	navTrailingText  = style.Of(portrait.Type.Meta.Attr(), style.FontFeatures("tnum"))
+)
+
+func (s *Shell) sidebar(a Actions, docked bool) {
+	c := ui.Current()
+	side := ui.Column().Role(ui.RoleNavigation).Label("Workspace navigation").Style(
+		sidebarRootBaseStyle,
+		style.ZIndex(0),
+		style.Dynamic(func() style.Attr {
+			if s.homeEntryPhaseSig.Get().active() {
+				tok := portrait.Resolve(s.homeEntrySpace, portrait.TokensOf(c).Dark)
+				return tok.Space.Scenery(tok.Dark).Attr(false)
+			}
+			return ui.GradientFill(nil)
+		}),
+	)
 	if docked {
-		side.Padding(edge, edge/2, edge, edge)
+		side.Style(sidebarDockedPadStyle)
 	} else {
-		side.Padding(edge/2, edge, edge, edge)
+		side.Style(sidebarUndockedPadStyle)
 	}
 	side.Children(func() {
 		if docked {
-			ui.Row(c).Height(portrait.Shell.PageBar).DragWindow()
+			ui.Row().Style(style.Height(portrait.Shell.PageBar)).DragWindow()
 		}
-		s.space(c, *m, *a)
-		s.commandField(c, *a)
-		navStack := ui.Column(c.Key("nav-stack")).FillWidth().Grow(1).MinHeight(collapsible).Gap(0)
-		navStack.Children(func() {
-			s.docsFilesSplit(c, m, a, docked)
+		s.space(a)
+		s.commandField(a)
+		ui.Column().Key("nav-stack").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(collapsible), style.Gap(0)).Children(func() {
+			s.docsFilesSplit(a, docked)
 		})
-		if list := c.Resolve(s.sidebarArtList); list.Valid() {
-			portrait.SidebarScenery(c, spaceOf(*m), s.sidebarRelief, list)
+		type sceneryArtKey struct {
+			enabled bool
+			space   string
+			relief  *ui.Bitmap
+			listH   int
 		}
-		s.sidebarFooter(c, *m, *a)
+		ui.DynamicOn(func() sceneryArtKey {
+			if !s.hasSidebarScenery(c, docked) {
+				return sceneryArtKey{}
+			}
+			var listH int
+			if s.sidebarArtList.Valid() {
+				listH = int(s.sidebarArtList.Size().Get().Height)
+			}
+			return sceneryArtKey{
+				enabled: true,
+				space:   s.currentSpace().Name,
+				relief:  s.sidebarReliefSig.Get(),
+				listH:   listH,
+			}
+		}, func(k sceneryArtKey) {
+			if !k.enabled || k.relief == nil || !s.sidebarArtList.Valid() {
+				return
+			}
+			sp, _ := portrait.SpaceNamed(k.space)
+			portrait.SidebarScenery(sp, k.relief, s.sidebarArtList)
+		})
+		s.sidebarFooter(a)
 	})
 }
 
@@ -123,47 +180,87 @@ func documentsChosenHeight(windowHeight float32, docked bool, preferred float32)
 	return float32(rows) * portrait.Shell.Row
 }
 
-func (s *Shell) docsFilesSplit(c *ui.Context, m *Model, a *Actions, docked bool) {
-	_, height := c.Size()
+func (s *Shell) docsFilesSplit(a Actions, docked bool) {
+	c := ui.Current()
+	winSize := c.Size()
 	minHeight := portrait.Shell.Row
-	maxHeight := float32(documentsFitRows(height, docked)) * minHeight
-	shown := documentsScrollHeight(height, docked)
-	if s.docsSplit > 0 {
-		shown = clamp(s.docsSplit, minHeight, maxHeight)
+	maxHeightFn := func() float32 {
+		return float32(documentsFitRows(winSize.Get().Height, docked)) * minHeight
 	}
-	ui.Column(c.Key("docs-split")).Fill().MinHeight(collapsible).Children(func() {
-		t := portrait.ThemePtr()
-		paneMin := portrait.QuietThemePtr().Space(10)
-		documents := themed(c.Key("documents-pane"), t).FillWidth().Clip()
-		divider := ui.Box(c.Key("documents-divider")).FillWidth().Height(documentsDividerHeight()).Shrink(0).ZIndex(1).
-			Focusable().Role(ui.RoleSplitter).Label("Divider").Step(splitterStep)
-		files := themed(c.Key("files-pane"), t).FillWidth().Grow(1).MinHeight(paneMin).ClipY()
+	shownFn := func() float32 {
+		h := winSize.Get().Height
+		pref := s.docsSplitSig.Get()
+		if pref > 0 {
+			return clamp(pref, minHeight, maxHeightFn())
+		}
+		return documentsScrollHeight(h, docked)
+	}
+	chosenFn := func() float32 {
+		return documentsChosenHeight(winSize.Get().Height, docked, s.docsSplitSig.Get())
+	}
+
+	ui.Column().Key("docs-split").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(collapsible)).Children(func() {
+		paneMin := func() float32 { return portrait.TokensOf(c).QuietTheme.Space(10) }
+		documents := themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Key("documents-pane").Style(
+			style.Width(style.Fill),
+			style.Overflow(style.Clip),
+			style.Height(func() style.Length { return style.Px(shownFn()) }),
+			style.MinHeight(func() style.Length { return style.Px(min(shownFn(), paneMin())) }),
+		)
+		documents.Children(func() {
+			s.documents(a, chosenFn)
+		})
+
+		divider := ui.Box().Key("documents-divider").Style(
+			style.Width(style.Fill), style.Height(documentsDividerHeight()), style.NoShrink(true), style.ZIndex(1),
+		).Focusable().Role(ui.RoleSplitter).Label("Divider").Step(splitterStep)
+		ui.Effect(func() {
+			divider.Range(float64(minHeight), float64(maxHeightFn()), float64(shownFn()))
+		})
 		divider.Children(func() {
-			handle := ui.Box(c.Key("documents-divider-handle")).Fill().Cursor(ui.CursorResizeNS)
-			next := s.splitterValue(c, divider, handle, splitterSpec{
-				preferred: s.docsSplit, shown: shown, min: minHeight, max: maxHeight, direction: 1, vertical: true,
+			handle := ui.Box().Key("documents-divider-handle").Style(
+				style.Width(style.Fill), style.Height(style.Fill), style.Cursor(style.CursorResizeNS),
+			)
+			s.bindSplitter(divider, handle, splitterSpec{
+				preferred: s.docsSplitSig.Peek,
+				shown:     shownFn,
+				min:       func() float32 { return minHeight },
+				max:       maxHeightFn,
+				reset:     0,
+				direction: func() float32 { return 1 },
+				vertical:  true,
+				onChange: func(v float32) {
+					s.docsSplit = v
+					s.docsSplitSig.Set(v)
+				},
+				onCommit: func(v float32) {
+					s.docsSplit = v
+					s.docsSplitSig.Set(v)
+					if s.onSplitCommit != nil {
+						s.onSplitCommit()
+					}
+				},
+				onCancel: func(v float32) {
+					s.docsSplit = v
+					s.docsSplitSig.Set(v)
+				},
 			})
-			if next != s.docsSplit {
-				s.docsSplit = next
-				shown = documentsScrollHeight(height, docked)
-				if next > 0 {
-					shown = clamp(next, minHeight, maxHeight)
-				}
-				c.Invalidate()
-			}
-			divider.Range(float64(minHeight), float64(maxHeight), float64(shown))
 		})
-		documents.Height(shown).MinHeight(min(shown, paneMin)).Children(func() {
-			s.documents(c, *m, *a, documentsChosenHeight(height, docked, s.docsSplit))
-		})
+
+		files := themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Key("files-pane").Style(
+			style.Width(style.Fill),
+			style.Grow(1),
+			style.MinHeight(func() style.Length { return style.Px(paneMin()) }),
+			style.Overflow(style.ClipY),
+		)
 		files.Children(func() {
-			ui.Column(c.Key("files-area")).FillWidth().Grow(1).MinHeight(collapsible).Gap(6).Children(func() {
-				s.navHeader(c, *m, *a)
-				if s.outline {
-					s.outlineList(c, *m, *a, docked)
-				} else {
-					s.files(c, m, a, docked)
-				}
+			ui.Column().Key("files-area").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(collapsible), style.Gap(6)).Children(func() {
+				s.navHeader(a)
+				ui.Show(s.outlineSig, func() {
+					s.outlineList(a, docked)
+				}, func() {
+					s.files(a, docked)
+				})
 			})
 		})
 	})
@@ -174,96 +271,160 @@ func (s *Shell) recordActivation(source activationSource, documentID, path strin
 	if documentID != "" && documentID == s.activeID {
 		if s.pendingActivation.revealsTabs() {
 			s.tabScroll = documentID
+			if s.tabScrollSig != nil {
+				s.tabScrollSig.Set(documentID)
+			}
 		}
 		s.pendingActivation = nil
-		s.documentCapsuleGroup = ""
+		s.setDocumentCapsuleGroup("")
 	}
 }
 
 var navViewTitles = [2]string{"Files", "Outline"}
 
-func (s *Shell) navHeader(c *ui.Context, m Model, a Actions) {
-	w := m.Workspace
-	ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-		portrait.Track(c, "navigation", func(t *portrait.Segments) {
+func (s *Shell) navHeader(a Actions) {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
+		portrait.Track("navigation", func(t *portrait.Segments) {
 			for _, title := range navViewTitles {
 				outline := title == "Outline"
-				button := t.Segment(c, title, title, s.outline == outline).Grow(1).Role(ui.RoleTab).AccessSelected(s.outline == outline)
-				if button.Clicked() {
-					s.outline = outline
-				}
-				if button.Focused() && (button.Shortcut(0, ui.KeyLeft) || button.Shortcut(0, ui.KeyRight)) {
-					s.outline = !outline
-					s.navFocus = true
-				}
-				if s.navFocus && s.outline == outline {
-					button.Focus()
-					s.navFocus = false
-				}
+				selected := func() bool { return s.outlineSig.Get() == outline }
+				button := t.Segment(title, title, selected).Style(style.Grow(1))
+				button.OnClick(func() {
+					s.setOutline(outline)
+				})
+				button.OnKey(func(ev ui.KeyEvent) bool {
+					if ev.Mods != 0 {
+						return false
+					}
+					if ev.Key == ui.KeyLeft || ev.Key == ui.KeyRight {
+						s.setOutline(!outline)
+						s.navFocusSig.Set(true)
+						return true
+					}
+					return false
+				})
+				ui.Effect(func() {
+					if s.navFocusSig.Get() && selected() {
+						button.Focus()
+						ui.Current().Post(func() { s.navFocusSig.Set(false) })
+					}
+				})
 			}
-		}).Label("Navigation views").Grow(1)
-		if !s.outline && w.Kind == "folder" {
-			active := s.filterOpen || strings.TrimSpace(s.query) != ""
-			toggle := portrait.ButtonWith(c.Key("toggle-filter"), "", "Filter files", portrait.ButtonSpec{
-				Look:     portrait.Quiet,
-				Size:     portrait.Sizes.Regular,
-				Leading:  portrait.IconFunnel,
-				Selected: active,
-			}).Expanded(active)
-			if toggle.Clicked() {
-				if active {
-					s.filterOpen = false
+		}).Label("Navigation views").Style(style.Grow(1))
+
+		ui.Show(func() bool {
+			return !s.outlineSig.Get() && s.state.Workspace.Get().Kind == "folder"
+		}, func() {
+			c := ui.Current()
+			active := func() bool {
+				return s.filterOpenSig.Get() || strings.TrimSpace(s.querySig.Get()) != ""
+			}
+			toggle := portrait.ButtonWith("", "Filter files", portrait.ButtonSpec{
+				Look:    portrait.Quiet,
+				Size:    portrait.Sizes.Regular,
+				Leading: portrait.IconFunnel,
+			}).Key("toggle-filter").Expanded(active).Style(
+				style.Dynamic(func() style.Attr {
+					if active() {
+						return portrait.TokensOf(c).Materials.GlassCapsule.Attr()
+					}
+					return style.Attr{}
+				}),
+			)
+			toggle.OnClick(func() {
+				root := s.state.Workspace.Peek().Root
+				if active() {
+					s.setFilterOpen(false)
 					if s.query != "" {
-						s.query = ""
-						delete(s.queries, w.Root)
+						s.setQuery("")
+						delete(s.queries, root)
 						if a.Filter != nil {
 							a.Filter("")
 						}
 					}
 				} else {
-					s.filterOpen = true
-					s.filterFocus = true
+					s.setFilterOpen(true)
+					s.filterFocusSig.Set(true)
 				}
-			}
-		}
+			})
+		})
 	})
 }
 
-func (s *Shell) commandField(c *ui.Context, a Actions) {
-	field := ui.ButtonBase(c.Key("command field")).Label("Search or run a command").FillWidth().Height(portrait.Shell.Row).Padding(0, 10).Gap(8).Radius(portrait.Radii.M).AlignItems(ui.Center).Expanded(s.command.visible()).Bind(&s.command.trigger)
-	portrait.Materials.Sunken.Apply(field)
-	if s.command.visible() {
-		portrait.ClearHover(field)
-	} else {
-		portrait.RowHover(field, field.Hovered())
-	}
+var (
+	commandFieldBaseStyle = style.Of(
+		style.Width(style.Fill),
+		style.Height(portrait.Shell.Row),
+		style.Padding(0, 10),
+		style.Gap(8),
+		style.Radius(portrait.Radii.M),
+		style.Align(style.Center),
+	)
+	spaceSwitcherBaseStyle = style.Of(
+		style.Width(style.Fill),
+		style.Height(portrait.Shell.Row),
+		style.Padding(0, 8),
+		style.Gap(8),
+		style.Radius(portrait.Radii.M),
+		style.Align(style.Center),
+	)
+)
+
+func (s *Shell) commandField(a Actions) {
+	c := ui.Current()
+	s.command.ensureSignals()
+	visible := func() bool { return s.command.open.Get() }
+	field := ui.ButtonBase().Key("command field").Label("Search or run a command").Expanded(visible).Ref(&s.command.trigger).
+		Style(
+			commandFieldBaseStyle,
+			style.Dynamic(func() style.Attr {
+				tok := portrait.TokensOf(c)
+				base := tok.Materials.Sunken.Attr()
+				if visible() {
+					return base
+				}
+				return style.Of(base, style.Hover(tok.Materials.Row.Attr()))
+			}),
+		)
 	field.Children(func() {
-		portrait.Glyph(c, portrait.IconMagnifyingGlass, portrait.IconSizes.S, portrait.Colors.Ink2)
-		portrait.Type.UI.Apply(ui.Text(c, "Search or jump to…")).TextColor(portrait.Colors.Ink2).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-		shortcutKbd(c, ui.Cmd, "K").AccessHidden(true)
+		portrait.Glyph(portrait.IconMagnifyingGlass, portrait.IconSizes.S, style.Palette.TextMuted).Style(
+			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink2 }),
+		)
+		ui.Text("Search or jump to…").Style(
+			portrait.Type.UI.Attr(),
+			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink2 }),
+			style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.Ellipsis("…"),
+		)
+		shortcutKbd(ui.Cmd, "K").AccessHidden(true)
 	})
-	if field.Clicked() {
+	field.OnClick(func() {
 		s.toggleCommand(a)
-	}
+	})
 }
 
-func (s *Shell) space(c *ui.Context, m Model, a Actions) {
-	w := m.Workspace
-	name := w.Name
-	if name == "" {
-		name = "Untitled"
-	}
-	meta := "Untitled window"
-	if w.Kind == "folder" {
-		if s.spaceMetaText == "" || s.spaceMetaRoot != w.Root || s.spaceMetaTotal != m.Navigation.Total {
-			s.spaceMetaRoot = w.Root
-			s.spaceMetaTotal = m.Navigation.Total
-			s.spaceMetaText = fmt.Sprintf("%s · %d files", w.Root, m.Navigation.Total)
+func (s *Shell) space(a Actions) {
+	c := ui.Current()
+	nameFn := func() string {
+		if n := s.state.Workspace.Get().Name; n != "" {
+			return n
 		}
-		meta = s.spaceMetaText
+		return "Untitled"
 	}
-	space := spaceOf(m)
-	switcher := portrait.Menu(c, &s.workspaceMenu, func(menu *portrait.MenuBuilder) {
+	metaFn := func() string {
+		w := s.state.Workspace.Get()
+		if w.Kind != "folder" {
+			return "Untitled window"
+		}
+		total := s.state.Navigation.Get().Total
+		if s.spaceMetaText == "" || s.spaceMetaRoot != w.Root || s.spaceMetaTotal != total {
+			s.spaceMetaRoot = w.Root
+			s.spaceMetaTotal = total
+			s.spaceMetaText = fmt.Sprintf("%s · %d files", w.Root, total)
+		}
+		return s.spaceMetaText
+	}
+	switcher := portrait.Menu(s.workspaceMenuSig, func(menu *portrait.MenuBuilder) {
+		w := s.state.Workspace.Peek()
 		var current string
 		menu.Section("Workspaces")
 		for _, root := range w.Workspaces {
@@ -272,34 +433,69 @@ func (s *Shell) space(c *ui.Context, m Model, a Actions) {
 			if selected {
 				current = root.ID
 			}
-			if menu.Check(portrait.MenuItemSpec{Label: root.Name, Icon: portrait.IconFolder}, selected).Clicked() && a.ActivateWorkspace != nil {
-				a.ActivateWorkspace(root.ID)
+			menu.Check(portrait.MenuItemSpec{Label: root.Name, Icon: portrait.IconFolder}, selected).OnClick(func() {
+				if a.ActivateWorkspace != nil {
+					a.ActivateWorkspace(root.ID)
+				}
+			})
+		}
+		menu.Separator()
+		menu.Item(portrait.MenuItemSpec{Label: "Show Home", Icon: portrait.IconArrowLeft}).OnClick(func() {
+			if a.ShowHome != nil {
+				a.ShowHome()
 			}
+		})
+		menu.Item(portrait.MenuItemSpec{Label: "Open Folder…", Icon: portrait.IconFolderOpen, Shortcut: shortcutKeys(ui.Cmd|ui.Shift, "O")}).OnClick(func() {
+			if a.OpenFolder != nil {
+				a.OpenFolder()
+			}
+		})
+		if w.Kind == "folder" && current != "" {
+			curID := current
+			menu.Item(portrait.MenuItemSpec{Label: "Close Workspace", Icon: portrait.IconFolderMinus}).OnClick(func() {
+				if a.CloseWorkspace == nil {
+					return
+				}
+				cur := s.state.Workspace.Peek()
+				for _, root := range cur.Workspaces {
+					if root.Root == cur.Root && root.ID != "" {
+						a.CloseWorkspace(root.ID)
+						return
+					}
+				}
+				a.CloseWorkspace(curID)
+			})
 		}
 		menu.Separator()
-		if menu.Item(portrait.MenuItemSpec{Label: "Show Home", Icon: portrait.IconArrowLeft}).Clicked() && a.ShowHome != nil {
-			a.ShowHome()
-		}
-		if menu.Item(portrait.MenuItemSpec{Label: "Open Folder…", Icon: portrait.IconFolderOpen, Shortcut: shortcutKeys(ui.Cmd|ui.Shift, "O")}).Clicked() && a.OpenFolder != nil {
-			a.OpenFolder()
-		}
-		if w.Kind == "folder" && current != "" && menu.Item(portrait.MenuItemSpec{Label: "Close Workspace", Icon: portrait.IconFolderMinus}).Clicked() && a.CloseWorkspace != nil {
-			a.CloseWorkspace(current)
-		}
-		menu.Separator()
-		if menu.Item(portrait.MenuItemSpec{Label: "Settings…", Icon: portrait.IconGear, Shortcut: shortcutKeys(ui.Cmd, ",")}).Clicked() {
+		menu.Item(portrait.MenuItemSpec{Label: "Settings…", Icon: portrait.IconGear, Shortcut: shortcutKeys(ui.Cmd, ",")}).OnClick(func() {
 			s.OpenSettings("")
-		}
+		})
 	})
-	switcher = portrait.Tooltip(c, switcher.Label("Switch workspace").Value(name), meta).FillWidth().Height(portrait.Shell.Row).Padding(0, 8).Gap(8).Radius(portrait.Radii.M).AlignItems(ui.Center)
-	if switcher.Hovered() {
-		switcher.Background(portrait.Materials.GlassHover)
-	}
+	switcher.Label("Switch workspace").Value(nameFn).Style(
+		spaceSwitcherBaseStyle,
+		portrait.DynamicStyle(func(tok *portrait.Tokens) style.Attr {
+			return style.Hover(style.Background(tok.Materials.GlassHover))
+		}),
+	)
+	dynamicTooltip(switcher, metaFn)
 	switcher.Children(func() {
-		space.Swatch(ui.Box(c).Size(portrait.Shell.Swatch, portrait.Shell.Swatch).Radius(portrait.Radii.XS).Shrink(0).AccessHidden(true))
-		portrait.Shell.WorkspaceName.Apply(ui.Text(c, name)).FontWeight(600).TextColor(portrait.Colors.Ink).SingleLine().TruncateMiddle().Ellipsis("…").MinWidth(0).Shrink(1)
-		ui.Row(c).Grow(1)
-		portrait.Glyph(c, portrait.IconCaretDown, portrait.IconSizes.XS, portrait.Colors.Ink2)
+		ui.Box().Style(
+			style.Width(portrait.Shell.Swatch), style.Height(portrait.Shell.Swatch), style.Radius(portrait.Radii.XS), style.NoShrink(true),
+			style.Dynamic(func() style.Attr {
+				sp := s.currentSpace()
+				sc := sp.In(portrait.TokensOf(c).Dark)
+				return ui.GradientFill(ui.LinearGradient{From: sc.Mark.Mix(sc.Paper, 0.28), To: sc.Mark, Angle: 160})
+			}),
+		).AccessHidden(true)
+		ui.Text(nameFn).TruncateMiddle().Style(
+			portrait.Shell.WorkspaceName.Attr(), style.FontWeight(600),
+			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink }),
+			style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1),
+		)
+		ui.Row().Style(style.Grow(1))
+		portrait.Glyph(portrait.IconCaretDown, portrait.IconSizes.XS, style.Palette.TextMuted).Style(
+			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink2 }),
+		)
 	})
 }
 
@@ -315,128 +511,188 @@ func activeSectionStart(sections []workspace.Section, offset int) (int, bool) {
 	return active, found
 }
 
-func (s *Shell) drawOutlineRow(c *ui.Context, activeID, outlineGroup string, section workspace.Section, activeStart int, hasActive bool, a Actions) ui.Element {
-	selected := hasActive && section.Start == activeStart
+func (s *Shell) drawOutlineRow(section workspace.Section, outlineGroup string, activeStart func() (int, bool), a Actions) ui.Element {
+	selected := func() bool {
+		start, ok := activeStart()
+		return ok && section.Start == start
+	}
 	weight := 400
-	ink := portrait.Colors.Ink2
+	baseInk := func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink2 }
 	if section.Level <= 1 {
-		weight, ink = 600, portrait.Colors.Ink
+		weight = 600
+		baseInk = func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink }
 	} else if section.Level == 2 {
-		weight, ink = 500, portrait.Colors.Ink
-	}
-	if selected && weight < 500 {
 		weight = 500
+		baseInk = func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink }
 	}
-	current := ui.CurrentNone
-	if selected {
-		current = ui.CurrentLocation
-	}
-	row := navRow(c, navItem{
+	row := navRow(navItem{
 		key:      fmt.Sprintf("heading-%d", section.Start),
 		title:    section.Heading,
 		selected: selected,
 		icon:     portrait.IconHash,
 		group:    outlineGroup,
 		weight:   weight,
-		ink:      ink,
+		inkFn:    baseInk,
 		role:     ui.RoleRow,
-		current:  current,
+		currentFn: func() ui.AccessCurrent {
+			if selected() {
+				return ui.CurrentLocation
+			}
+			return ui.CurrentNone
+		},
 	})
-	if row.Clicked() {
+	row.OnClick(func() {
+		activeID := s.state.Workspace.Peek().ActiveID
 		if s.selectedOutline == nil {
 			s.selectedOutline = map[string]int{}
 		}
 		s.selectedOutline[activeID] = section.Start
+		s.selectedOutlineTick.Update(func(v uint64) uint64 { return v + 1 })
 		s.closeDrawer(drawerNavigation)
 		if a.Reveal != nil {
 			a.Reveal(section.Start)
 		}
-	}
+	})
 	return row
 }
 
-func (s *Shell) bindVirtualRowNav(c *ui.Context, listKey string, listState *ui.ListState, row ui.Element, index, total int, keyAt func(int) string) {
-	if s.virtualFocus != nil && s.virtualFocus[listKey] == keyAt(index) {
-		row.Focus()
-		delete(s.virtualFocus, listKey)
-	}
-	if !row.Focused() || total == 0 {
-		return
-	}
-	target := -1
-	switch {
-	case row.Shortcut(0, ui.KeyHome):
-		target = 0
-		listState.ScrollTo(0, ui.Start)
-	case row.Shortcut(0, ui.KeyEnd):
-		target = total - 1
-		listState.ScrollToEnd()
-	case row.Shortcut(0, ui.KeyDown) && index+1 < total:
-		target = index + 1
-		listState.ScrollIntoView(target)
-	case row.Shortcut(0, ui.KeyUp) && index > 0:
-		target = index - 1
-		listState.ScrollIntoView(target)
-	}
-	if target >= 0 {
-		if s.virtualFocus == nil {
-			s.virtualFocus = map[string]string{}
+func (s *Shell) bindVirtualRowNav(listKey string, scrollTo func(int), scrollToEnd func(), row ui.Element, indexFn func() int, total func() int, keyAt func(int) string) {
+	c := ui.Current()
+	ui.Effect(func() {
+		_ = s.virtualFocusTick.Get()
+		myKey := keyAt(indexFn())
+		if s.virtualFocus != nil && s.virtualFocus[listKey] == myKey {
+			row.Focus()
+			c.Post(func() {
+				if s.virtualFocus != nil && s.virtualFocus[listKey] == myKey {
+					delete(s.virtualFocus, listKey)
+				}
+			})
 		}
-		s.virtualFocus[listKey] = keyAt(target)
-		c.Invalidate()
-	}
+	})
+	row.OnKey(func(ev ui.KeyEvent) bool {
+		if ev.Mods != 0 {
+			return false
+		}
+		n := total()
+		if n == 0 {
+			return false
+		}
+		index := indexFn()
+		target := -1
+		switch ev.Key {
+		case ui.KeyHome:
+			target = 0
+			scrollTo(0)
+		case ui.KeyEnd:
+			target = n - 1
+			scrollToEnd()
+		case ui.KeyDown:
+			if index+1 < n {
+				target = index + 1
+				scrollTo(target)
+			}
+		case ui.KeyUp:
+			if index > 0 {
+				target = index - 1
+				scrollTo(target)
+			}
+		}
+		if target >= 0 {
+			if s.virtualFocus == nil {
+				s.virtualFocus = map[string]string{}
+			}
+			s.virtualFocus[listKey] = keyAt(target)
+			s.virtualFocusTick.Update(func(v uint64) uint64 { return v + 1 })
+			return true
+		}
+		return false
+	})
 }
 
-func (s *Shell) outlineList(c *ui.Context, m Model, a Actions, docked bool) {
-	w := m.Workspace
-	activeStart, hasActive := -1, false
-	if m.HasDocumentOffset {
-		activeStart, hasActive = activeSectionStart(m.Sections, m.DocumentOffset)
-	} else if s.selectedOutline != nil {
-		if start, ok := s.selectedOutline[w.ActiveID]; ok {
-			activeStart, hasActive = start, true
+func (s *Shell) outlineList(a Actions, docked bool) {
+	activeStart := func() (int, bool) {
+		_ = s.selectedOutlineTick.Get()
+		sections := s.state.Sections.Get()
+		if s.state.HasDocumentOffset.Get() {
+			return activeSectionStart(sections, s.state.DocumentOffset.Get())
 		}
+		activeID := s.state.Workspace.Get().ActiveID
+		if s.selectedOutline != nil {
+			if start, ok := s.selectedOutline[activeID]; ok {
+				return start, true
+			}
+		}
+		return -1, false
 	}
-	outlineGroup := "outline:" + w.ActiveID
-	scroll := s.scrollState(outlineGroup)
-	if len(m.Sections) > sidebarVirtualThreshold {
-		listState := s.listState(outlineGroup)
-		keyAt := func(i int) string { return fmt.Sprintf("heading-%d", m.Sections[i].Start) }
-		list := ui.List(c.Key(outlineGroup), listState, len(m.Sections)).
-			FillWidth().Grow(1).MinHeight(collapsible).Role(ui.RoleTree).TrackScroll(scroll).Label("Document outline").
-			ItemKey(func(i int) any { return m.Sections[i].Start }).
-			Rows(func(r ui.ListRow) {
-				row := s.drawOutlineRow(r.Context, w.ActiveID, outlineGroup, m.Sections[r.Index], activeStart, hasActive, a)
-				s.bindVirtualRowNav(r.Context, outlineGroup, listState, row, r.Index, len(m.Sections), keyAt)
+	type outlineModeKey struct {
+		activeID string
+		virtual  bool
+	}
+	ui.DynamicOn(func() outlineModeKey {
+		return outlineModeKey{
+			activeID: s.state.Workspace.Get().ActiveID,
+			virtual:  len(s.state.Sections.Get()) > sidebarVirtualThreshold,
+		}
+	}, func(k outlineModeKey) {
+		outlineGroup := "outline:" + k.activeID
+		scroll := s.scrollState(outlineGroup)
+		if k.virtual {
+			var list *ui.ListElement[workspace.Section, int]
+			list = ui.List(s.state.Sections, func(sec workspace.Section) int { return sec.Start }, func(sec workspace.Section, r ui.ListRow) {
+				row := s.drawOutlineRow(sec, outlineGroup, activeStart, a)
+				s.bindVirtualRowNav(
+					outlineGroup,
+					func(i int) { list.ScrollTo(i, style.Start) },
+					func() { list.ScrollToEnd() },
+					row, r.Index,
+					func() int { return len(s.state.Sections.Peek()) },
+					func(i int) string {
+						secs := s.state.Sections.Peek()
+						if i < 0 || i >= len(secs) {
+							return ""
+						}
+						return fmt.Sprintf("heading-%d", secs[i].Start)
+					},
+				)
+			}).Role(ui.RoleTree).Label("Document outline").RowHeight(portrait.Sizes.Regular).
+				Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(collapsible))
+			list.Key(outlineGroup).TrackScroll(scroll)
+			applyScrollEdgeMask(list.Element, 180, scroll)
+			return
+		}
+		s.sidebarList(docked, func() ui.Element {
+			sv := ui.ScrollView().Key(outlineGroup).Role(ui.RoleTree).FocusGroup(ui.Vertical).TrackScroll(scroll).Label("Document outline").
+				Style(style.Width(style.Fill), style.MinHeight(collapsible))
+			applyScrollEdgeMask(sv, 180, scroll)
+			sv.Children(func() {
+				ui.For(s.state.Sections, func(sec workspace.Section) int { return sec.Start }, func(sec workspace.Section) {
+					s.drawOutlineRow(sec, outlineGroup, activeStart, a)
+				})
+				ui.Show(func() bool { return len(s.state.Sections.Get()) == 0 }, func() {
+					sidebarNote("No headings")
+				})
 			})
-		applyScrollEdgeMask(list, 180, scroll)
-		return
-	}
-	s.sidebarList(c, docked, func() ui.Element {
-		return applyScrollEdgeMask(ui.Scroll(c.Key(outlineGroup)).FillWidth().MinHeight(collapsible).Role(ui.RoleTree).FocusGroup(ui.Vertical).TrackScroll(scroll).Label("Document outline"), 180, scroll).Children(func() {
-			for _, section := range m.Sections {
-				s.drawOutlineRow(c, w.ActiveID, outlineGroup, section, activeStart, hasActive, a)
-			}
-			if len(m.Sections) == 0 {
-				sidebarNote(c, "No headings")
-			}
+			return sv
 		})
 	})
 }
 
 func (s *Shell) hasSidebarScenery(c *ui.Context, docked bool) bool {
 	prefs := c.Preferences()
-	return docked && s.sidebarArtwork && s.sidebarRelief != nil && !prefs.HighContrast && !prefs.ReduceTransparency
+	return docked && s.sidebarArtworkSig.Get() && s.sidebarReliefSig.Get() != nil && !prefs.HighContrast && !prefs.ReduceTransparency
 }
 
-func (s *Shell) sidebarList(c *ui.Context, docked bool, list func() ui.Element) {
-	ui.Column(c.Key("sidebar-list")).FillWidth().Grow(1).MinHeight(collapsible).Children(func() {
+func (s *Shell) sidebarList(docked bool, list func() ui.Element) {
+	c := ui.Current()
+	ui.Column().Key("sidebar-list").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(collapsible)).Children(func() {
 		view := list()
-		if s.hasSidebarScenery(c, docked) {
-			view.Bind(&s.sidebarArtList)
-		} else {
-			view.Grow(1)
-		}
+		view.Ref(&s.sidebarArtList).Style(style.Dynamic(func() style.Attr {
+			if s.hasSidebarScenery(c, docked) {
+				return style.Grow(0)
+			}
+			return style.Grow(1)
+		}))
 	})
 }
 
@@ -491,69 +747,99 @@ func (s *Shell) visibleNavIndices(root, dir string, entries []workspace.NavEntry
 	return out
 }
 
-func (s *Shell) drawNavEntry(c *ui.Context, w *workspace.WorkspaceSnapshot, a *Actions, entry workspace.NavEntry) ui.Element {
-	folder := entry.Kind == "folder"
-	detail := entry.Parent
-	if detail == "" {
-		detail = entry.Path
+func (s *Shell) drawNavEntryByID(a Actions, visibleMemo *ui.Memo[[]workspace.NavEntry], id string) ui.Element {
+	lookup := func(track bool) workspace.NavEntry {
+		var entries []workspace.NavEntry
+		if track {
+			entries = visibleMemo.Get()
+		} else {
+			entries = visibleMemo.Peek()
+		}
+		for _, e := range entries {
+			if e.ID == id {
+				return e
+			}
+		}
+		return workspace.NavEntry{ID: id}
 	}
-	status := stateLabel(entry.Edited, entry.Conflict, entry.Deleted, false, false)
+	initial := lookup(false)
+	folder := initial.Kind == "folder"
+	detail := initial.Parent
+	if detail == "" {
+		detail = initial.Path
+	}
+	status := stateLabel(initial.Edited, initial.Conflict, initial.Deleted, false, false)
 	if status != "" {
 		detail = status
 	}
 	trailing := ""
-	var trailingColor ui.Color
+	var trailingColorFn func(*portrait.Tokens) style.Color
 	if folder {
-		detail = fmt.Sprintf("%d files", entry.MarkdownCount)
-		trailing = fmt.Sprint(entry.MarkdownCount)
+		detail = fmt.Sprintf("%d files", initial.MarkdownCount)
+		trailing = fmt.Sprint(initial.MarkdownCount)
 	} else if status != "" {
 		trailing = status
-		if entry.Conflict || entry.Deleted {
-			trailingColor = portrait.Colors.Danger
-		} else if entry.Edited {
-			trailingColor = portrait.Colors.Warn
+		if initial.Conflict || initial.Deleted {
+			trailingColorFn = func(tok *portrait.Tokens) style.Color { return tok.Colors.Danger }
+		} else if initial.Edited {
+			trailingColorFn = func(tok *portrait.Tokens) style.Color { return tok.Colors.Warn }
 		}
 	}
 	icon := portrait.IconFileText
 	if folder {
 		icon = portrait.IconFolder
 	}
-	button := navRow(c, navItem{
-		key:           entry.ID,
-		title:         entry.Name,
-		detail:        detail,
-		trailing:      trailing,
-		trailingColor: trailingColor,
-		chevron:       folder,
-		selected:      entry.DocumentID != "" && entry.DocumentID == w.ActiveID,
-		icon:          icon,
-		echo:          true,
+	selected := func() bool {
+		e := lookup(true)
+		return e.DocumentID != "" && e.DocumentID == s.activeIDSig.Get()
+	}
+	button := navRow(navItem{
+		key:             id,
+		title:           initial.Name,
+		detail:          detail,
+		trailing:        trailing,
+		trailingColorFn: trailingColorFn,
+		chevron:         folder,
+		selected:        selected,
+		icon:            icon,
+		echo:            true,
 	})
 	if folder {
-		button.Expanded(entry.FolderState == workspace.FolderOpen)
+		button.Expanded(func() bool { return lookup(true).FolderState == workspace.FolderOpen })
 	}
-	contextOpen := ui.Local(button, "Portrait context menu", func() bool { return false })
-	if menu, ok := portrait.OpenContextMenu(c, button, contextOpen); ok {
-		menu.Popup(func(menu *portrait.MenuBuilder) {
-			if menu.Item(portrait.MenuItemSpec{Label: "Open", Icon: icon}).Clicked() {
-				if folder {
-					s.drillTo(w.Root, entry.Path)
-				} else if entry.DocumentID != "" && a.Activate != nil {
-					s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
-					a.Activate(entry.DocumentID)
-				} else if a.OpenPath != nil {
-					s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
-					a.OpenPath(entry.Path, -1)
-				}
-			}
-			if entry.DocumentID != "" && menu.Item(portrait.MenuItemSpec{Label: "Close Document", Icon: portrait.IconX}).Clicked() && a.CloseDocument != nil {
-				s.pendingActivation = nil
-				s.documentCapsuleGroup = ""
-				a.CloseDocument(entry.DocumentID)
+	contextOpen := ui.NewSignal(false)
+	portrait.OpenContextMenu(button, contextOpen).Popup(func(menu *portrait.MenuBuilder) {
+		entry := lookup(false)
+		menu.Item(portrait.MenuItemSpec{Label: "Open", Icon: icon}).OnClick(func() {
+			w := s.state.Workspace.Peek()
+			e := lookup(false)
+			if folder {
+				s.drillTo(w.Root, e.Path)
+			} else if e.DocumentID != "" && a.Activate != nil {
+				s.recordActivation(fromFiles, e.DocumentID, e.Path)
+				a.Activate(e.DocumentID)
+			} else if a.OpenPath != nil {
+				s.recordActivation(fromFiles, e.DocumentID, e.Path)
+				a.OpenPath(e.Path, -1)
 			}
 		})
-	}
-	if button.Clicked() {
+		if entry.DocumentID != "" {
+			menu.Item(portrait.MenuItemSpec{Label: "Close Document", Icon: portrait.IconX}).OnClick(func() {
+				e := lookup(false)
+				if a.CloseDocument != nil && e.DocumentID != "" {
+					s.pendingActivation = nil
+					s.setDocumentCapsuleGroup("")
+					a.CloseDocument(e.DocumentID)
+				}
+			})
+		}
+	})
+	button.OnClick(func() {
+		w := s.state.Workspace.Peek()
+		entry := lookup(false)
+		if !folder {
+			button.Focus()
+		}
 		if folder {
 			s.drillTo(w.Root, entry.Path)
 			if entry.FolderState != workspace.FolderOpen {
@@ -572,11 +858,106 @@ func (s *Shell) drawNavEntry(c *ui.Context, w *workspace.WorkspaceSnapshot, a *A
 			s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
 			a.OpenPath(entry.Path, -1)
 		}
-	}
+	})
 	return button
 }
 
-func (s *Shell) drillAncestors(c *ui.Context, root, name, dir string) {
+func (s *Shell) drawNavEntry(a Actions, entry workspace.NavEntry) ui.Element {
+	folder := entry.Kind == "folder"
+	detail := entry.Parent
+	if detail == "" {
+		detail = entry.Path
+	}
+	status := stateLabel(entry.Edited, entry.Conflict, entry.Deleted, false, false)
+	if status != "" {
+		detail = status
+	}
+	trailing := ""
+	var trailingColorFn func(*portrait.Tokens) style.Color
+	if folder {
+		detail = fmt.Sprintf("%d files", entry.MarkdownCount)
+		trailing = fmt.Sprint(entry.MarkdownCount)
+	} else if status != "" {
+		trailing = status
+		if entry.Conflict || entry.Deleted {
+			trailingColorFn = func(tok *portrait.Tokens) style.Color { return tok.Colors.Danger }
+		} else if entry.Edited {
+			trailingColorFn = func(tok *portrait.Tokens) style.Color { return tok.Colors.Warn }
+		}
+	}
+	icon := portrait.IconFileText
+	if folder {
+		icon = portrait.IconFolder
+	}
+	selected := func() bool {
+		return entry.DocumentID != "" && entry.DocumentID == s.activeIDSig.Get()
+	}
+	button := navRow(navItem{
+		key:             entry.ID,
+		title:           entry.Name,
+		detail:          detail,
+		trailing:        trailing,
+		trailingColorFn: trailingColorFn,
+		chevron:         folder,
+		selected:        selected,
+		icon:            icon,
+		echo:            true,
+	})
+	if folder {
+		button.Expanded(entry.FolderState == workspace.FolderOpen)
+	}
+	contextOpen := ui.NewSignal(false)
+	portrait.OpenContextMenu(button, contextOpen).Popup(func(menu *portrait.MenuBuilder) {
+		menu.Item(portrait.MenuItemSpec{Label: "Open", Icon: icon}).OnClick(func() {
+			w := s.state.Workspace.Peek()
+			if folder {
+				s.drillTo(w.Root, entry.Path)
+			} else if entry.DocumentID != "" && a.Activate != nil {
+				s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
+				a.Activate(entry.DocumentID)
+			} else if a.OpenPath != nil {
+				s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
+				a.OpenPath(entry.Path, -1)
+			}
+		})
+		if entry.DocumentID != "" {
+			menu.Item(portrait.MenuItemSpec{Label: "Close Document", Icon: portrait.IconX}).OnClick(func() {
+				if a.CloseDocument != nil {
+					s.pendingActivation = nil
+					s.setDocumentCapsuleGroup("")
+					a.CloseDocument(entry.DocumentID)
+				}
+			})
+		}
+	})
+	button.OnClick(func() {
+		w := s.state.Workspace.Peek()
+		if !folder {
+			button.Focus()
+		}
+		if folder {
+			s.drillTo(w.Root, entry.Path)
+			if entry.FolderState != workspace.FolderOpen {
+				if rel, err := filepath.Rel(w.Root, entry.Path); err == nil && a.ToggleFolder != nil {
+					a.ToggleFolder(filepath.ToSlash(rel))
+				}
+			}
+		} else if entry.DocumentID != "" && a.Activate != nil && slices.ContainsFunc(w.Documents, func(doc workspace.DocumentInfo) bool {
+			return doc.ID == entry.DocumentID
+		}) {
+			s.closeDrawer(drawerNavigation)
+			s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
+			a.Activate(entry.DocumentID)
+		} else if a.OpenPath != nil {
+			s.closeDrawer(drawerNavigation)
+			s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
+			a.OpenPath(entry.Path, -1)
+		}
+	})
+	return button
+}
+
+func (s *Shell) drillAncestors(root, name, dir string) {
 	rel, err := filepath.Rel(root, dir)
 	if err != nil || rel == "." {
 		return
@@ -586,23 +967,29 @@ func (s *Shell) drillAncestors(c *ui.Context, root, name, dir string) {
 	if rootName == "" {
 		rootName = filepath.Base(root)
 	}
-	ui.Column(c.Key("drill-ancestors")).FillWidth().Gap(1).Padding(0, 0, 4, 0).BorderWidth(0, 0, 1, 0).BorderColor(portrait.Colors.Line).Children(func() {
+	ui.Column().Key("drill-ancestors").Style(
+		style.Width(style.Fill), style.Gap(1), style.Padding(0, 0, 4, 0),
+		style.BorderWidth(0, 0, 1, 0),
+		portrait.BorderColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Line }),
+	).Children(func() {
 		ancestorButton := func(key, label, target string) {
-			b := ui.ButtonBase(c.Key(key)).FillWidth().Height(portrait.Sizes.Compact).Padding(0, 8).Gap(4).Radius(portrait.Radii.S).AlignItems(ui.Center).Justify(ui.Start).Label("Go to " + label)
-			if b.Hovered() {
-				b.Background(portrait.Materials.GlassHover)
-			}
-			ink := portrait.Colors.Ink2
-			if b.Hovered() {
-				ink = portrait.Colors.Ink
-			}
-			b.Children(func() {
-				portrait.Glyph(c, portrait.IconCaretLeft, portrait.Type.Meta.Size, ink).Shrink(0)
-				portrait.Type.Meta.Apply(ui.Text(c, label)).TextColor(ink).SingleLine().TruncateMiddle().Ellipsis("…").MinWidth(0)
+			b := ui.ButtonBase().Key(key).Group().Label("Go to "+label).Style(
+				style.Width(style.Fill), style.Height(portrait.Sizes.Compact), style.Padding(0, 8), style.Gap(4),
+				style.Radius(portrait.Radii.S), style.Align(style.Center), style.Justify(style.Start),
+				portrait.DynamicStyle(func(tok *portrait.Tokens) style.Attr {
+					return style.Hover(style.Background(tok.Materials.GlassHover))
+				}),
+			)
+			inkStyle := portrait.DynamicStyle(func(tok *portrait.Tokens) style.Attr {
+				return style.Of(style.TextColor(tok.Colors.Ink2), style.GroupHover(style.TextColor(tok.Colors.Ink)))
 			})
-			if b.Clicked() {
+			b.Children(func() {
+				portrait.Glyph(portrait.IconCaretLeft, portrait.Type.Meta.Size, style.Palette.TextMuted).Style(style.NoShrink(true), inkStyle)
+				ui.Text(label).TruncateMiddle().Style(navTitleBase, inkStyle)
+			})
+			b.OnClick(func() {
 				s.drillTo(root, target)
-			}
+			})
 		}
 		ancestorButton("anc-root", rootName, "")
 		if len(parts) > 2 {
@@ -613,171 +1000,341 @@ func (s *Shell) drillAncestors(c *ui.Context, root, name, dir string) {
 			ancestorButton("anc-parent", parts[0], filepath.Join(root, parts[0]))
 		}
 		current := parts[len(parts)-1]
-		ui.Row(c.Key("anc-current")).FillWidth().Height(portrait.Sizes.Compact).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
-			portrait.Glyph(c, portrait.IconFolderOpen, portrait.Type.Small.Size, portrait.Colors.Ink).Shrink(0)
-			portrait.Type.Meta.Apply(ui.Text(c, current)).FontWeight(600).TextColor(portrait.Colors.Ink).SingleLine().TruncateMiddle().Ellipsis("…").MinWidth(0)
+		ui.Row().Key("anc-current").Style(
+			style.Width(style.Fill), style.Height(portrait.Sizes.Compact), style.Padding(0, 8), style.Gap(6), style.Align(style.Center),
+		).Children(func() {
+			portrait.Glyph(portrait.IconFolderOpen, portrait.Type.Small.Size, style.Palette.Text).Style(
+				style.NoShrink(true),
+				portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink }),
+			)
+			ui.Text(current).TruncateMiddle().Style(
+				navTitleBase, style.FontWeight(600),
+				portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink }),
+			)
 		})
 	})
 }
 
-func (s *Shell) files(c *ui.Context, m *Model, a *Actions, docked bool) {
-	w := &m.Workspace
-	if w.Kind == "folder" && (s.filterOpen || strings.TrimSpace(s.query) != "") {
-		field := portrait.SearchField(c.Key("filter-field:"+w.Root), &s.query, portrait.SearchSpec{Label: "Filter files and headings", Placeholder: "Filter files and headings", ClearLabel: "Clear filter", Size: portrait.Sizes.Regular, OnClear: func() {
-			delete(s.queries, w.Root)
-			if a.Filter != nil {
-				a.Filter("")
-			}
-		}})
-		filter := field.Input().Bind(&s.filterReturn)
-		if s.filterFocus {
-			filter.Focus()
-			s.filterFocus = false
-		}
-		if filter.Changed() && a.Filter != nil {
-			s.queries[w.Root] = s.query
-			a.Filter(s.query)
-		}
-		filter.OnTextKey(func(key ui.TextKey) bool {
-			if key.Key != ui.KeyEscape {
-				return false
-			}
-			s.filterOpen = false
-			if key.Text() != "" {
-				key.SetText("")
-				delete(s.queries, w.Root)
-				if a.Filter != nil {
-					a.Filter("")
+func (s *Shell) files(a Actions, docked bool) {
+	c := ui.Current()
+	showFilter := func() bool {
+		return s.state.Workspace.Get().Kind == "folder" && (s.filterOpenSig.Get() || strings.TrimSpace(s.querySig.Get()) != "")
+	}
+	ui.Show(showFilter, func() {
+		ui.DynamicOn(func() string { return s.state.Workspace.Get().Root }, func(root string) {
+			field := portrait.SearchField(s.querySig, portrait.SearchSpec{
+				Label: "Filter files and headings", Placeholder: "Filter files and headings",
+				ClearLabel: "Clear filter", Size: portrait.Sizes.Regular,
+				OnClear: func() {
+					s.query = ""
+					delete(s.queries, root)
+					if a.Filter != nil {
+						a.Filter("")
+					}
+				},
+			})
+			field.Frame().Key("filter-field:" + root)
+			filter := field.Input()
+			filter.Ref(&s.filterReturn)
+			ui.Effect(func() {
+				if s.filterFocusSig.Get() {
+					filter.Focus()
+					c.Post(func() { s.filterFocusSig.Set(false) })
 				}
-			}
-			return true
+			})
+			filter.OnChange(func() {
+				q := s.querySig.Peek()
+				s.query = q
+				s.queries[root] = q
+				if a.Filter != nil {
+					a.Filter(q)
+				}
+			})
+			filter.OnTextKey(func(key ui.TextKey) bool {
+				if key.Key != ui.KeyEscape {
+					return false
+				}
+				s.setFilterOpen(false)
+				if key.Text() != "" {
+					key.SetText("")
+					s.setQuery("")
+					delete(s.queries, root)
+					if a.Filter != nil {
+						a.Filter("")
+					}
+				}
+				return true
+			})
 		})
-	}
-	dir := s.currentDir(w.Root)
-	query := strings.TrimSpace(s.query)
-	scrollKey := portrait.JoinKey(portrait.JoinKey("workspace:", w.Root), portrait.JoinKey(":", dir))
-	if query != "" {
-		scrollKey = portrait.JoinKey("filter:", w.Root)
-	}
-	scroll := s.scrollState(scrollKey)
-	if query == "" && w.Kind == "folder" {
-		visible := s.visibleNavIndices(w.Root, dir, m.Navigation.Entries)
-		if dir != "" && len(visible) == 0 && len(m.Navigation.Entries) > 0 {
-			hasDir := slices.ContainsFunc(m.Navigation.Entries, func(e workspace.NavEntry) bool { return e.Kind == "folder" && filepath.Clean(e.Path) == dir })
+	})
+
+	visibleMemo := ui.NewMemoFunc(func() []workspace.NavEntry {
+		_ = s.drillTick.Get()
+		w := s.state.Workspace.Get()
+		nav := s.state.Navigation.Get()
+		if w.Kind != "folder" || strings.TrimSpace(s.querySig.Get()) != "" {
+			return nil
+		}
+		dir := s.currentDir(w.Root)
+		indices := s.visibleNavIndices(w.Root, dir, nav.Entries)
+		if dir != "" && len(indices) == 0 && len(nav.Entries) > 0 {
+			hasDir := slices.ContainsFunc(nav.Entries, func(e workspace.NavEntry) bool { return e.Kind == "folder" && filepath.Clean(e.Path) == dir })
 			if !hasDir {
-				s.drillTo(w.Root, "")
-				dir = ""
-				scrollKey = portrait.JoinKey(portrait.JoinKey("workspace:", w.Root), ":")
-				scroll = s.scrollState(scrollKey)
-				visible = s.visibleNavIndices(w.Root, "", m.Navigation.Entries)
+				indices = s.visibleNavIndices(w.Root, "", nav.Entries)
 			}
 		}
-		if len(visible) > sidebarVirtualThreshold {
-			if dir != "" {
-				s.drillAncestors(c, w.Root, w.Name, dir)
+		out := make([]workspace.NavEntry, len(indices))
+		for i, idx := range indices {
+			out[i] = nav.Entries[idx]
+		}
+		return out
+	}, slices.Equal)
+
+	ui.Watch(func() bool {
+		_ = s.drillTick.Get()
+		w := s.state.Workspace.Get()
+		nav := s.state.Navigation.Get()
+		if w.Kind != "folder" {
+			return false
+		}
+		dir := s.currentDir(w.Root)
+		if dir == "" || len(nav.Entries) == 0 {
+			return false
+		}
+		indices := s.visibleNavIndices(w.Root, dir, nav.Entries)
+		if len(indices) > 0 {
+			return false
+		}
+		return !slices.ContainsFunc(nav.Entries, func(e workspace.NavEntry) bool { return e.Kind == "folder" && filepath.Clean(e.Path) == dir })
+	}, func(stale, _ bool) {
+		if stale {
+			s.drillTo(s.state.Workspace.Peek().Root, "")
+		}
+	})
+
+	visibleIDs := ui.NewMemoFunc(func() []string {
+		entries := visibleMemo.Get()
+		ids := make([]string, len(entries))
+		for i, e := range entries {
+			ids[i] = e.ID
+		}
+		return ids
+	}, slices.Equal)
+
+	type filesModeKey struct {
+		kind    string
+		root    string
+		dir     string
+		hasQ    bool
+		virtual bool
+	}
+	ui.DynamicOn(func() filesModeKey {
+		_ = s.drillTick.Get()
+		w := s.state.Workspace.Get()
+		hasQ := strings.TrimSpace(s.querySig.Get()) != ""
+		dir := ""
+		virtual := false
+		if w.Kind == "folder" && !hasQ {
+			dir = s.currentDir(w.Root)
+			virtual = len(visibleMemo.Get()) > sidebarVirtualThreshold
+		}
+		return filesModeKey{kind: w.Kind, root: w.Root, dir: dir, hasQ: hasQ, virtual: virtual}
+	}, func(k filesModeKey) {
+		scrollKey := portrait.JoinKey(portrait.JoinKey("workspace:", k.root), portrait.JoinKey(":", k.dir))
+		if k.hasQ {
+			scrollKey = portrait.JoinKey("filter:", k.root)
+		}
+		scroll := s.scrollState(scrollKey)
+		if !k.hasQ && k.kind == "folder" {
+			if k.virtual {
+				if k.dir != "" {
+					s.drillAncestors(k.root, s.state.Workspace.Peek().Name, k.dir)
+				}
+				var list *ui.ListElement[workspace.NavEntry, string]
+				list = ui.List(visibleMemo, func(e workspace.NavEntry) string { return e.ID }, func(entry workspace.NavEntry, r ui.ListRow) {
+					row := s.drawNavEntry(a, entry)
+					s.bindVirtualRowNav(
+						scrollKey,
+						func(i int) { list.ScrollTo(i, style.Start) },
+						func() { list.ScrollToEnd() },
+						row, r.Index,
+						func() int { return len(visibleMemo.Peek()) },
+						func(i int) string {
+							entries := visibleMemo.Peek()
+							if i < 0 || i >= len(entries) {
+								return ""
+							}
+							return entries[i].ID
+						},
+					)
+				}).Role(ui.RoleTree).Label("Workspace files").RowHeight(portrait.Sizes.Regular).
+					Style(
+						style.Grow(1), style.MinHeight(collapsible), style.Width(style.Fill),
+						style.Padding(scrollContentInset, scrollContentInset, portrait.Sizes.Regular, scrollContentInset),
+					)
+				list.Key(portrait.BoxKey(scrollKey)).TrackScroll(scroll)
+				applyScrollEdgeMask(list.Element, 180, scroll)
+				s.navIndexStatus(false)
+				return
 			}
-			entries := m.Navigation.Entries
-			listState := s.listState(scrollKey)
-			keyAt := func(i int) string { return entries[visible[i]].ID }
-			list := ui.List(c.Key(portrait.BoxKey(scrollKey)), listState, len(visible)).
-				Grow(1).MinHeight(collapsible).FillWidth().
-				Padding(scrollContentInset, scrollContentInset, portrait.Sizes.Regular, scrollContentInset).
-				Role(ui.RoleTree).Label("Workspace files").TrackScroll(scroll).
-				ItemKey(func(i int) any { return portrait.BoxKey(entries[visible[i]].ID) }).
-				Rows(func(r ui.ListRow) {
-					row := s.drawNavEntry(r.Context, w, a, entries[visible[r.Index]])
-					s.bindVirtualRowNav(r.Context, scrollKey, listState, row, r.Index, len(visible), keyAt)
+			s.sidebarList(docked && !s.filterOpenSig.Peek(), func() ui.Element {
+				sv := ui.ScrollView().Key(portrait.BoxKey(scrollKey)).Role(ui.RoleTree).FocusGroup(ui.Vertical).Label("Workspace files").TrackScroll(scroll).
+					Style(
+						style.MinHeight(collapsible), style.Width(style.Fill),
+						style.Padding(scrollContentInset, scrollContentInset, portrait.Sizes.Regular, scrollContentInset),
+					)
+				applyScrollEdgeMask(sv, 180, scroll)
+				sv.Children(func() {
+					if k.dir != "" {
+						s.drillAncestors(k.root, s.state.Workspace.Peek().Name, k.dir)
+					}
+					ui.For(visibleIDs, func(id string) string { return id }, func(id string) {
+						s.drawNavEntryByID(a, visibleMemo, id)
+					})
+					s.navIndexStatus(true)
 				})
-			applyScrollEdgeMask(list, 180, scroll)
-			if m.Navigation.Error != "" {
-				portrait.Alert(c, portrait.Tones.Danger, m.Navigation.Error, "")
-			} else if m.Navigation.Status == workspace.IndexScanning || m.Navigation.Status == workspace.IndexIndexing {
-				sidebarNote(c, fmt.Sprintf("Indexing %d of %d files", m.Navigation.Indexed, m.Navigation.Total)).Role(ui.RoleStatus)
-			}
+				return sv
+			})
 			return
 		}
-		s.sidebarList(c, docked && !s.filterOpen, func() ui.Element {
-			return applyScrollEdgeMask(ui.Scroll(c.Key(portrait.BoxKey(scrollKey))).MinHeight(collapsible).FillWidth().Padding(scrollContentInset, scrollContentInset, portrait.Sizes.Regular, scrollContentInset).Role(ui.RoleTree).FocusGroup(ui.Vertical).Label("Workspace files").TrackScroll(scroll), 180, scroll).Children(func() {
-				if dir != "" {
-					s.drillAncestors(c, w.Root, w.Name, dir)
-				}
-				for _, idx := range visible {
-					s.drawNavEntry(c, w, a, m.Navigation.Entries[idx])
-				}
-				if m.Navigation.Error != "" {
-					portrait.Alert(c, portrait.Tones.Danger, m.Navigation.Error, "")
-				} else if m.Navigation.Status == workspace.IndexScanning || m.Navigation.Status == workspace.IndexIndexing {
-					sidebarNote(c, fmt.Sprintf("Indexing %d of %d files", m.Navigation.Indexed, m.Navigation.Total)).Role(ui.RoleStatus)
-				} else if len(visible) == 0 {
-					sidebarNote(c, "No Markdown files")
+		sv := ui.ScrollView().Key(scrollKey).Role(ui.RoleTree).FocusGroup(ui.Vertical).Label("Workspace files").TrackScroll(scroll).
+			Style(
+				style.Grow(1), style.MinHeight(collapsible), style.Width(style.Fill),
+				style.Padding(scrollContentInset, scrollContentInset, portrait.Sizes.Regular, scrollContentInset),
+			)
+		applyScrollEdgeMask(sv, 180, scroll)
+		sv.Children(func() {
+			if k.hasQ {
+				ui.Dynamic(func() {
+					query := strings.TrimSpace(s.querySig.Get())
+					search := s.state.Search.Get()
+					if query != search.Query {
+						return
+					}
+					for _, hit := range search.Hits {
+						hit := hit
+						selected := func() bool {
+							return hit.DocumentID != "" && hit.DocumentID == s.activeIDSig.Get()
+						}
+						row := navRow(navItem{
+							key: hit.Path, title: hit.Name, detail: hit.Excerpt, excerpt: hit.Excerpt,
+							selected: selected, icon: portrait.IconFileText, echo: true,
+						})
+						row.OnClick(func() {
+							if a.OpenPath != nil {
+								s.closeDrawer(drawerNavigation)
+								s.recordActivation(fromFiles, hit.DocumentID, hit.Path)
+								a.OpenPath(hit.Path, -1)
+							}
+						})
+						for _, heading := range hit.Headings {
+							heading := heading
+							hRow := navRow(navItem{
+								key: fmt.Sprintf("%s-%d", hit.Path, heading.Offset), title: heading.Text, icon: portrait.IconHash,
+							})
+							hRow.OnClick(func() {
+								if a.OpenPath != nil {
+									s.closeDrawer(drawerNavigation)
+									s.recordActivation(fromFiles, hit.DocumentID, hit.Path)
+									a.OpenPath(hit.Path, heading.Offset)
+								}
+							})
+						}
+					}
+					if len(search.Hits) == 0 {
+						sidebarNote("No matching files or headings")
+					}
+				})
+				return
+			}
+			sidebarNote("Open a folder to browse its Markdown files here.")
+			portrait.ButtonWith("Open Folder…", "Open a folder", portrait.ButtonSpec{
+				Look: portrait.ActionSecondary, Leading: portrait.IconFolderPlus,
+			}).Style(style.Margin(2, 8)).OnClick(func() {
+				if a.OpenFolder != nil {
+					a.OpenFolder()
 				}
 			})
 		})
-		return
-	}
-	applyScrollEdgeMask(ui.Scroll(c.Key(scrollKey)).Grow(1).MinHeight(collapsible).FillWidth().Padding(scrollContentInset, scrollContentInset, portrait.Sizes.Regular, scrollContentInset).Role(ui.RoleTree).FocusGroup(ui.Vertical).Label("Workspace files").TrackScroll(scroll), 180, scroll).Children(func() {
-		if query != "" {
-			if query != m.Search.Query {
-				return
-			}
-			for _, hit := range m.Search.Hits {
-				if navRow(c, navItem{key: hit.Path, title: hit.Name, detail: hit.Excerpt, excerpt: hit.Excerpt, selected: hit.DocumentID != "" && hit.DocumentID == w.ActiveID, icon: portrait.IconFileText, echo: true}).Clicked() && a.OpenPath != nil {
-					s.closeDrawer(drawerNavigation)
-					s.recordActivation(fromFiles, hit.DocumentID, hit.Path)
-					a.OpenPath(hit.Path, -1)
-				}
-				for _, heading := range hit.Headings {
-					if navRow(c, navItem{key: fmt.Sprintf("%s-%d", hit.Path, heading.Offset), title: heading.Text, icon: portrait.IconHash}).Clicked() && a.OpenPath != nil {
-						s.closeDrawer(drawerNavigation)
-						s.recordActivation(fromFiles, hit.DocumentID, hit.Path)
-						a.OpenPath(hit.Path, heading.Offset)
-					}
-				}
-			}
-			if len(m.Search.Hits) == 0 {
-				sidebarNote(c, "No matching files or headings")
-			}
-			return
-		}
-		sidebarNote(c, "Open a folder to browse its Markdown files here.")
-		if portrait.ButtonWith(c, "Open Folder…", "Open a folder", portrait.ButtonSpec{Look: portrait.ActionSecondary, Leading: portrait.IconFolderPlus}).Margin(2, 8).Clicked() && a.OpenFolder != nil {
-			a.OpenFolder()
+	})
+}
+
+func (s *Shell) navIndexStatus(showEmpty bool) {
+	c := ui.Current()
+	ui.Dynamic(func() {
+		nav := s.state.Navigation.Get()
+		if nav.Error != "" {
+			portrait.Alert(portrait.TokensOf(c).Tones.Danger, nav.Error, "")
+		} else if nav.Status == workspace.IndexScanning || nav.Status == workspace.IndexIndexing {
+			sidebarNote(fmt.Sprintf("Indexing %d of %d files", nav.Indexed, nav.Total)).Role(ui.RoleStatus)
+		} else if showEmpty && len(nav.Entries) == 0 {
+			sidebarNote("No Markdown files")
 		}
 	})
 }
 
-func (s *Shell) sidebarFooter(c *ui.Context, m Model, a Actions) {
-	w := m.Workspace
-	ui.Column(c).FillWidth().Shrink(0).Gap(4).Padding(6, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(portrait.Colors.Line).Children(func() {
-		ui.Row(c).FillWidth().Height(portrait.Sizes.Regular).Gap(2).AlignItems(ui.Center).Children(func() {
-			if len(w.Workspaces) > 1 {
-				ui.Row(c).Role(ui.RoleTabList).Label("Workspaces").Gap(2).AlignItems(ui.Center).MinWidth(0).Shrink(1).Clip().Children(func() {
-					for _, root := range w.Workspaces {
-						selected := root.Root == w.Root
-						dot := portrait.Tooltip(c, ui.ButtonBase(c.Key(portrait.BoxKey(portrait.JoinKey("space:", root.ID)))).Role(ui.RoleTab).Label(portrait.JoinKey("Show ", root.Name)), root.Root).Size(portrait.Sizes.Compact, portrait.Sizes.Compact).Radius(portrait.Radii.S).AlignItems(ui.Center).Justify(ui.Center).AccessSelected(selected).Shrink(0)
+func (s *Shell) sidebarFooter(a Actions) {
+	c := ui.Current()
+	workspacesMemo := ui.NewMemoFunc(func() []workspace.WorkspaceSummary {
+		return s.state.Workspace.Get().Workspaces
+	}, slices.Equal)
+	ui.Column().Style(
+		style.Width(style.Fill), style.NoShrink(true), style.Gap(4), style.Padding(6, 0, 0, 0),
+		style.BorderWidth(1, 0, 0, 0),
+		portrait.BorderColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Line }),
+	).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(portrait.Sizes.Regular), style.Gap(2), style.Align(style.Center)).Children(func() {
+			ui.Show(func() bool { return len(workspacesMemo.Get()) > 1 }, func() {
+				ui.Row().Role(ui.RoleTabList).Label("Workspaces").Style(
+					style.Gap(2), style.Align(style.Center), style.MinWidth(0), style.Shrink(1), style.Overflow(style.Clip),
+				).Children(func() {
+					ui.For(workspacesMemo, func(root workspace.WorkspaceSummary) string { return root.ID }, func(root workspace.WorkspaceSummary) {
+						selected := func() bool { return root.Root == s.state.Workspace.Get().Root }
+						dot := ui.ButtonBase().Key(portrait.BoxKey(portrait.JoinKey("space:", root.ID))).
+							Role(ui.RoleTab).Label(portrait.JoinKey("Show ", root.Name)).AccessSelected(selected).
+							Style(
+								style.Width(portrait.Sizes.Compact), style.Height(portrait.Sizes.Compact),
+								style.Radius(portrait.Radii.S), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true),
+							)
+						portrait.Tooltip(dot, root.Root)
 						portrait.Press(dot, portrait.Quiet)
-						if selected && !dot.Pressed() {
-							portrait.Materials.GlassCapsule.Apply(dot)
-						}
+						dot.Style(style.Dynamic(func() style.Attr {
+							if selected() {
+								return portrait.TokensOf(c).Materials.GlassCapsule.Attr()
+							}
+							return style.Attr{}
+						}))
 						dot.Children(func() {
-							mark := spaceNamed(m, root.Root).Swatch(ui.Box(c).Size(portrait.Type.Meta.Size, portrait.Type.Meta.Size).Radius(portrait.Radii.XS).AccessHidden(true))
-							if !selected {
-								mark.Opacity(0.72)
+							ui.Box().Style(
+								style.Width(portrait.Type.Meta.Size), style.Height(portrait.Type.Meta.Size), style.Radius(portrait.Radii.XS),
+								style.Dynamic(func() style.Attr {
+									sp := portrait.ResolveSpace(root.Root, s.state.Spaces.Get()[root.Root])
+									sc := sp.In(portrait.TokensOf(c).Dark)
+									grad := ui.GradientFill(ui.LinearGradient{From: sc.Mark.Mix(sc.Paper, 0.28), To: sc.Mark, Angle: 160})
+									if selected() {
+										return style.Of(grad, style.Opacity(1))
+									}
+									return style.Of(grad, style.Opacity(0.72))
+								}),
+							).AccessHidden(true)
+						})
+						dot.OnClick(func() {
+							if !selected() && a.ActivateWorkspace != nil {
+								a.ActivateWorkspace(root.ID)
 							}
 						})
-						if dot.Clicked() && !selected && a.ActivateWorkspace != nil {
-							a.ActivateWorkspace(root.ID)
-						}
-					}
+					})
 				})
-			}
-			ui.Row(c).Grow(1)
-			if portrait.QuietIconButton(c, portrait.IconGear, "Settings").KeepFocus().Bind(&s.sidebarSettings).Clicked() {
+			})
+			ui.Row().Style(style.Grow(1))
+			portrait.QuietIconButton(portrait.IconGear, "Settings").KeepFocus().Ref(&s.sidebarSettings).OnClick(func() {
 				s.OpenSettings("")
-			}
-			if portrait.QuietIconButton(c, portrait.IconPlus, "New document").Clicked() && a.NewDocument != nil {
-				a.NewDocument()
-			}
+			})
+			portrait.QuietIconButton(portrait.IconPlus, "New document").OnClick(func() {
+				if a.NewDocument != nil {
+					a.NewDocument()
+				}
+			})
 		})
 	})
 }
@@ -786,8 +1343,12 @@ func spaceNamed(m Model, root string) portrait.Space {
 	return portrait.ResolveSpace(root, m.Spaces[root])
 }
 
-func sidebarNote(c *ui.Context, text string) ui.Element {
-	return portrait.Type.UI.Apply(ui.Text(c, text)).TextColor(portrait.Colors.Ink2).Padding(6, 8).Wrap()
+func sidebarNote(text string) ui.Element {
+	return ui.Text(text).Style(
+		portrait.Type.UI.Attr(),
+		portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink2 }),
+		style.Padding(6, 8), style.Wrap(true),
+	)
 }
 
 func (s *Shell) scrollState(key string) *ui.ScrollState {
@@ -795,113 +1356,124 @@ func (s *Shell) scrollState(key string) *ui.ScrollState {
 		s.scrolls = map[string]*ui.ScrollState{}
 	}
 	if s.scrolls[key] == nil {
-		s.scrolls[key] = &ui.ScrollState{}
+		s.scrolls[key] = ui.NewScrollState()
 	}
 	return s.scrolls[key]
 }
 
-func (s *Shell) listState(key string) *ui.ListState {
-	if s.lists == nil {
-		s.lists = map[string]*ui.ListState{}
-	}
-	if s.lists[key] == nil {
-		s.lists[key] = &ui.ListState{}
-	}
-	return s.lists[key]
-}
-
 func (s *Shell) DocumentsScrollY() float32 {
-	return s.scrollState("documents").Y
+	return s.scrollState("documents").Y()
 }
 
 func (s *Shell) DocumentsSplit() float32 {
+	if s.docsSplitSig != nil {
+		return s.docsSplitSig.Peek()
+	}
 	return s.docsSplit
 }
 
 type navItem struct {
 	key, title, detail, trailing, excerpt string
-	trailingColor                         ui.Color
+	trailingColorFn                       func(*portrait.Tokens) style.Color
 	chevron                               bool
-	selected                              bool
+	selected                              func() bool
 	icon                                  portrait.Icon
 	group                                 string
 	weight                                int
-	ink                                   ui.Color
-	role                                  ui.Role
-	current                               ui.Current
+	inkFn                                 func(*portrait.Tokens) style.Color
+	role                                  ui.AccessRole
+	currentFn                             func() ui.AccessCurrent
 	echo                                  bool
 }
 
-func navRow(c *ui.Context, item navItem) ui.Element {
+func navRow(item navItem) ui.Element {
+	c := ui.Current()
 	role := item.role
 	if role == 0 {
 		role = ui.RoleTreeItem
 	}
-	row := ui.ButtonBase(c.Key(portrait.BoxKey(item.key))).FillWidth().Role(role).Label(item.title).Description(item.detail).AccessSelected(item.selected).MinHeight(portrait.Sizes.Regular).Padding(4, 8).Radius(portrait.Radii.M).AlignItems(ui.Center)
-	if item.current != ui.CurrentNone {
-		row.Current(item.current)
+	selected := item.selected
+	if selected == nil {
+		selected = func() bool { return false }
 	}
-	if item.selected {
-		portrait.ClearHover(row)
-	} else {
-		portrait.RowHover(row, row.Hovered())
-		if item.group != "" {
-			row.ZIndex(1)
-		}
-	}
-	ink := item.ink
-	if ink == (ui.Color{}) {
-		ink = portrait.Colors.Ink2
-	}
-	if item.selected || row.Hovered() {
-		ink = portrait.Colors.Ink
-	}
-	weight := item.weight
-	if weight == 0 && item.selected {
-		weight = 500
-	}
-	iconColor := portrait.Colors.Ink3
-	if item.icon == portrait.IconFolder {
-		iconColor = portrait.Colors.Ink2
-	}
-	if item.selected && !item.echo {
-		iconColor = portrait.Colors.Accent
+	row := ui.ButtonBase().Key(portrait.BoxKey(item.key)).Group().Role(role).Label(item.title).Description(item.detail).
+		AccessSelected(selected).
+		Style(
+			navRowBaseStyle,
+			style.Dynamic(func() style.Attr {
+				tok := portrait.TokensOf(c)
+				if selected() {
+					return style.Of(style.ZIndex(0), ui.GradientFill(nil), style.Background(style.Transparent))
+				}
+				base := style.Hover(tok.Materials.Row.Attr())
+				if item.group != "" {
+					return style.Of(base, style.ZIndex(1))
+				}
+				return base
+			}),
+		)
+	if item.currentFn != nil {
+		ui.Effect(func() {
+			row.Current(item.currentFn())
+		})
 	}
 	row.Children(func() {
 		if item.echo {
-			portrait.RowWash(c, row, item.selected, "")
+			portrait.RowWash(row, selected, "")
 		} else {
-			portrait.RowCapsule(c, row, item.selected, item.group)
+			portrait.RowCapsule(row, selected, item.group)
 		}
-		ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).ZIndex(1).Children(func() {
-			portrait.Glyph(c, item.icon, portrait.Type.Small.Size, iconColor).Shrink(0)
-			ui.Column(c).MinWidth(0).Grow(1).AlignItems(ui.Start).Children(func() {
-				navTitle(c, item.title, ink, weight, item.icon == portrait.IconFileText)
+		ui.Row().Style(navRowInnerStyle).Children(func() {
+			portrait.Glyph(item.icon, portrait.Type.Small.Size, style.Palette.TextMuted).Style(
+				style.NoShrink(true),
+				portrait.ColorStyle(func(tok *portrait.Tokens) style.Color {
+					if selected() && !item.echo {
+						return tok.Colors.Accent
+					}
+					if item.icon == portrait.IconFolder {
+						return tok.Colors.Ink2
+					}
+					return tok.Colors.Ink3
+				}),
+			)
+			ui.Column().Style(navTitleColStyle).Children(func() {
+				navTitle(item.title, item.inkFn, item.weight, selected, item.icon == portrait.IconFileText)
 				if item.excerpt != "" {
-					portrait.Type.Meta.Apply(ui.Text(c, item.excerpt)).MaxLines(2).Ellipsis("…").TextColor(portrait.Colors.Ink2)
+					ui.Text(item.excerpt).Style(
+						navExcerptBase,
+						portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink2 }),
+					)
 				}
 			})
 			if item.trailing != "" {
-				if item.trailingColor != (ui.Color{}) {
-					ui.Box(c).Shrink(0).Background(portrait.Colors.Paper).Radius(portrait.Radii.XS).Padding(0, portrait.Form.HelpGap).Children(func() {
-						portrait.Type.Meta.Apply(ui.Text(c, item.trailing)).TextColor(item.trailingColor).FontFeatures("tnum").AccessHidden(true)
+				if item.trailingColorFn != nil {
+					ui.Box().Style(
+						navTrailingBadge,
+						portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Paper }),
+					).Children(func() {
+						ui.Text(item.trailing).Style(navTrailingText, portrait.ColorStyle(item.trailingColorFn)).AccessHidden(true)
 					})
 				} else {
-					portrait.Type.Meta.Apply(ui.Text(c, item.trailing)).TextColor(portrait.Colors.Ink2).FontFeatures("tnum").Shrink(0).AccessHidden(true)
+					ui.Text(item.trailing).Style(
+						navTrailingText,
+						portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink2 }),
+						style.NoShrink(true),
+					).AccessHidden(true)
 				}
 			}
 			if item.chevron {
-				portrait.Glyph(c, portrait.IconCaretRight, portrait.IconSizes.XS, portrait.Colors.Ink3).Shrink(0)
+				portrait.Glyph(portrait.IconCaretRight, portrait.IconSizes.XS, style.Palette.TextMuted).Style(
+					style.NoShrink(true),
+					portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }),
+				)
 			}
 		})
 	})
-	focusReveal := ui.Local(row, "navigation focus reveal", func() bool { return false })
-	if row.FocusVisible() && c.KeyboardInput() && !*focusReveal {
-		row.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter})
-		*focusReveal = true
-	} else if !row.FocusVisible() {
-		*focusReveal = false
-	}
+	row.OnFocus(func(in bool) {
+		if in && row.FocusVisible() && c.KeyboardInput() {
+			row.ScrollIntoView(ui.ScrollIntoViewOptions{Align: style.Center})
+		}
+	})
 	return row
 }
 
@@ -912,7 +1484,8 @@ func hasSuffixFold(s, suffix string) bool {
 	return strings.EqualFold(s[len(s)-len(suffix):], suffix)
 }
 
-func navTitle(c *ui.Context, title string, ink ui.Color, weight int, file bool) {
+func navTitle(title string, inkFn func(*portrait.Tokens) style.Color, baseWeight int, selected func() bool, file bool) {
+	c := ui.Current()
 	stem, suffix := title, ""
 	if file {
 		switch {
@@ -922,14 +1495,38 @@ func navTitle(c *ui.Context, title string, ink ui.Color, weight int, file bool) 
 			stem, suffix = title[:len(title)-3], title[len(title)-3:]
 		}
 	}
-	text := portrait.Type.Meta.Apply(ui.Text(c, stem)).SingleLine().TruncateMiddle().MinWidth(0).Ellipsis("…").TextColor(ink)
-	if weight != 0 {
-		text.FontWeight(weight)
-	}
+	titleStyle := style.Dynamic(func() style.Attr {
+		tok := portrait.TokensOf(c)
+		sel := selected()
+		w := baseWeight
+		if w == 0 && sel {
+			w = 500
+		} else if sel && w < 500 {
+			w = 500
+		}
+		var ink style.Color
+		if sel {
+			ink = tok.Colors.Ink
+		} else if inkFn != nil {
+			ink = inkFn(tok)
+		} else {
+			ink = tok.Colors.Ink2
+		}
+		attrs := style.Of(style.TextColor(ink), style.GroupHover(style.TextColor(tok.Colors.Ink)))
+		if w != 0 {
+			return style.Of(attrs, style.FontWeight(style.Weight(w)))
+		}
+		return attrs
+	})
 	if suffix == "" {
+		ui.Text(stem).TruncateMiddle().Style(navTitleBase, titleStyle)
 		return
 	}
-	text.Children(func() {
-		portrait.Type.Meta.Apply(ui.Text(c, suffix)).TextColor(portrait.Colors.Ink2)
-	})
+	ui.RichText(func() {
+		ui.Text(stem)
+		ui.Text(suffix).Style(
+			portrait.Type.Meta.Attr(),
+			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }),
+		)
+	}).TruncateMiddle().Style(navTitleBase, titleStyle)
 }

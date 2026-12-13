@@ -1,13 +1,16 @@
 package nativeui_test
 
 import (
+	"maps"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,18 +19,19 @@ func TestCommandBarRestoresEditorFocusOnEscapeDismissAndRun(t *testing.T) {
 		t.Run(close, func(t *testing.T) {
 			model := libraryModel()
 			model.Workspace.Documents = model.Workspace.Documents[:1]
+			state := nativeui.NewShellState(model)
 			var shell nativeui.Shell
-			var editor ui.Handle
-			text := ""
+			var editor ui.Element
+			text := ui.NewSignal("")
 			created := 0
 			actions := nativeui.Actions{
-				CommandFocus: func() *ui.Handle { return &editor },
+				CommandFocus: func() *ui.Element { return &editor },
 				NewDocument:  func() { created++ },
 			}
-			slots := nativeui.Slots{Document: func(c *ui.Context) {
-				ui.TextInputBase(c.Key("editor"), &text).Label("Document source").Bind(&editor)
+			slots := nativeui.Slots{Document: func() {
+				ui.TextInputBase(text).Key("editor").Label("Document source").Ref(&editor)
 			}}
-			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, slots) }, 1000, 720)
+			app := ui.NewTester(func() { shell.Mount(state, actions, slots) }, 1000, 720)
 			app.Frame()
 			if err := app.Click("Document source"); err != nil {
 				t.Fatal(err)
@@ -40,7 +44,7 @@ func TestCommandBarRestoresEditorFocusOnEscapeDismissAndRun(t *testing.T) {
 			case "escape":
 				app.Key(0, ui.KeyEscape)
 			case "dismiss":
-				app.ClickAt(1, 1)
+				app.ClickAt(ui.Point{X: 1, Y: 1})
 			case "run":
 				app.Type("new doc")
 				app.Key(0, ui.KeyEnter)
@@ -52,15 +56,20 @@ func TestCommandBarRestoresEditorFocusOnEscapeDismissAndRun(t *testing.T) {
 			if close == "run" && created != 1 {
 				t.Fatalf("running a command created %d documents", created)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
 
 func TestCommandBarRestoresSidebarFilterFocus(t *testing.T) {
 	model := libraryModel()
+	state := nativeui.NewShellState(model)
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{Filter: func(query string) { model.Search.Query = query }}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{Filter: func(query string) {
+			model.Search.Query = query
+			state.Search.Set(model.Search)
+		}}, nativeui.Slots{})
 	}, 1000, 720)
 	app.Frame()
 	if err := app.Click("Filter files"); err != nil {
@@ -76,6 +85,7 @@ func TestCommandBarRestoresSidebarFilterFocus(t *testing.T) {
 	if !app.Focused("Filter files and headings") {
 		t.Fatal("closing Command Bar did not return focus to the sidebar filter")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCommandBarDocumentCommandsAndSynonymsUseWindowActions(t *testing.T) {
@@ -95,6 +105,7 @@ func TestCommandBarDocumentCommandsAndSynonymsUseWindowActions(t *testing.T) {
 		t.Run(tc.query, func(t *testing.T) {
 			model := libraryModel()
 			model.Workspace.Documents = model.Workspace.Documents[:1]
+			state := nativeui.NewShellState(model)
 			var events []string
 			actions := nativeui.Actions{
 				OpenFiles: func() { events = append(events, "openFiles") },
@@ -110,11 +121,11 @@ func TestCommandBarDocumentCommandsAndSynonymsUseWindowActions(t *testing.T) {
 				},
 			}
 			var shell nativeui.Shell
-			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1100, 720)
+			app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1100, 720)
 			app.Frame()
 			app.Key(ui.Cmd, ui.KeyK)
 			app.Type(tc.query)
-			if _, ok := app.AccessByRole(ui.RoleOption, tc.option); !ok {
+			if _, ok := app.AccessByRole(ui.RoleListItem, tc.option); !ok {
 				t.Fatalf("query %q has no %q option: %v", tc.query, tc.option, app.Texts())
 			}
 			app.Key(0, ui.KeyEnter)
@@ -122,6 +133,7 @@ func TestCommandBarDocumentCommandsAndSynonymsUseWindowActions(t *testing.T) {
 			if !slices.Contains(events, tc.want) {
 				t.Fatalf("query %q ran %v, want %q", tc.query, events, tc.want)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -149,6 +161,7 @@ func TestCommandBarQueriesRunTheSameCommandsAsBeforeDetailRemoval(t *testing.T) 
 			if tc.setup != nil {
 				tc.setup(&model)
 			}
+			state := nativeui.NewShellState(model)
 			var events []string
 			actions := nativeui.Actions{
 				SetMode: func(mode string) { events = append(events, "mode:"+mode) },
@@ -169,12 +182,12 @@ func TestCommandBarQueriesRunTheSameCommandsAsBeforeDetailRemoval(t *testing.T) 
 				SetSpace:      func(space string) { events = append(events, "space:"+space) },
 			}
 			var shell nativeui.Shell
-			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, genuiSlots()) }, 1100, 720)
+			app := ui.NewTester(func() { shell.Mount(state, actions, genuiSlots()) }, 1100, 720)
 			app.Frame()
 			app.Key(ui.Cmd, ui.KeyK)
 			app.Type(tc.query)
 			if tc.checkPlugin {
-				if _, ok := app.AccessByRole(ui.RoleOption, "Settings: GenUI"); !ok {
+				if _, ok := app.AccessByRole(ui.RoleListItem, "Settings: GenUI"); !ok {
 					t.Fatalf("settings center results omit the plugin page: %v", app.Texts())
 				}
 			}
@@ -184,19 +197,22 @@ func TestCommandBarQueriesRunTheSameCommandsAsBeforeDetailRemoval(t *testing.T) 
 				if !app.HasText("Show sidebar") {
 					t.Fatalf("settings center did not open General: %v", app.Texts())
 				}
+				uitest.AssertReactiveClean(t, app)
 				return
 			}
 			if !slices.Contains(events, tc.want) {
 				t.Fatalf("query %q ran %v, want %q", tc.query, events, tc.want)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
 
 func TestCommandBarSettingsKeywordOpensSettings(t *testing.T) {
 	model := libraryModel()
+	state := nativeui.NewShellState(model)
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1100, 720)
+	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1100, 720)
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyK)
 	app.Type("keyboard")
@@ -205,6 +221,7 @@ func TestCommandBarSettingsKeywordOpensSettings(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); !ok {
 		t.Fatal("keyboard synonym did not open Settings")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func darkestCategoryPixel(t *testing.T, app *ui.Tester, label string) uint32 {
@@ -226,8 +243,9 @@ func darkestCategoryPixel(t *testing.T, app *ui.Tester, label string) uint32 {
 
 func TestSettingsUnmatchedCategoriesStayReadableAndClickable(t *testing.T) {
 	model := libraryModel()
+	state := nativeui.NewShellState(model)
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("editor")
 	app.Frame()
@@ -246,13 +264,15 @@ func TestSettingsUnmatchedCategoriesStayReadableAndClickable(t *testing.T) {
 	if !app.HasText("Show sidebar") {
 		t.Fatal("clicking an unmatched category did not open General")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestPreferenceFailureAlertRemainsVisibleInsideSettings(t *testing.T) {
 	model := libraryModel()
 	model.Message = "Could not save preferences"
+	state := nativeui.NewShellState(model)
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("diagnostics")
 	app.Frame()
@@ -266,17 +286,19 @@ func TestPreferenceFailureAlertRemainsVisibleInsideSettings(t *testing.T) {
 	if !found {
 		t.Fatal("preference failure is missing from the Settings paper")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsResetAllCancelReturnsFocusToItsTrigger(t *testing.T) {
 	model := libraryModel()
+	state := nativeui.NewShellState(model)
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("diagnostics")
 	app.Frame()
 	reset := mustAccess(t, app, ui.RoleButton, "Reset all settings")
-	app.ClickAt(reset.Bounds.X+reset.Bounds.W/2, reset.Bounds.Y+reset.Bounds.H/2)
+	app.ClickAt(ui.Point{X: reset.Bounds.X + reset.Bounds.W/2, Y: reset.Bounds.Y + reset.Bounds.H/2})
 	app.Frame()
 	if err := app.Click("Cancel"); err != nil {
 		t.Fatalf("%v; visible text: %v", err, app.Texts())
@@ -285,17 +307,25 @@ func TestSettingsResetAllCancelReturnsFocusToItsTrigger(t *testing.T) {
 	if !app.Focused("Reset all settings") {
 		t.Fatal("canceling reset did not return focus to Reset all settings")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsValueChoicesAreRadioGroups(t *testing.T) {
 	model := libraryModel()
 	model.Preferences = map[string]string{}
+	state := nativeui.NewShellState(model)
 	actions := nativeui.Actions{
-		SetPreference: func(key, value string) { model.Preferences[key] = value },
-		SetAppearance: func(appearance portrait.Appearance) { model.Appearance = appearance },
+		SetPreference: func(key, value string) {
+			model.Preferences[key] = value
+			state.Preferences.Set(maps.Clone(model.Preferences))
+		},
+		SetAppearance: func(appearance portrait.Appearance) {
+			model.Appearance = appearance
+			state.Appearance.Set(appearance)
+		},
 	}
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("editor")
 	app.Frame()
@@ -315,6 +345,7 @@ func TestSettingsValueChoicesAreRadioGroups(t *testing.T) {
 	if dark := mustAccess(t, app, ui.RoleRadio, "Dark"); !dark.Checked {
 		t.Fatal("Appearance is not a selected radio")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestNavigationControlsHavePressedFeedback(t *testing.T) {
@@ -322,10 +353,11 @@ func TestNavigationControlsHavePressedFeedback(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			model := libraryModel()
 			model.Navigation.Entries = []workspace.NavEntry{{ID: "one", Kind: "file", Name: "One.md", Path: "/library/One.md", DocumentID: "a"}}
+			state := nativeui.NewShellState(model)
 			var shell nativeui.Shell
-			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+			app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 			app.Frame()
-			info, ok := app.Access(target)
+			info, ok := app.AccessNamed(target)
 			if target == "One.md" {
 				info, ok = app.AccessByRole(ui.RoleTreeItem, target)
 			}
@@ -333,11 +365,12 @@ func TestNavigationControlsHavePressedFeedback(t *testing.T) {
 				t.Fatalf("missing %q", target)
 			}
 			before := pixels(app.Image(), info.Bounds)
-			app.Press(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			app.Press(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2}, 0)
 			app.Advance(portrait.Motion.Press + 20*time.Millisecond)
 			if changed(before, pixels(app.Image(), info.Bounds)) == 0 {
 				t.Fatal("control has no visible pressed feedback")
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -345,14 +378,18 @@ func TestNavigationControlsHavePressedFeedback(t *testing.T) {
 func TestNarrowResearchDrawerHasOneVisibleTitleAndKeepsPanelTools(t *testing.T) {
 	model := libraryModel()
 	model.Feynman = true
+	state := nativeui.NewShellState(model)
 	var shell nativeui.Shell
-	slots := nativeui.Slots{Research: func(c *ui.Context) {
-		ui.Row(c).Height(portrait.Shell.PageBar).AlignItems(ui.Center).Children(func() {
-			portrait.Type.UI.Apply(ui.Text(c, "Research")).TextColor(portrait.Colors.Ink)
-			portrait.SecondaryButton(c, "Workspace conversation history", "Workspace conversation history")
+	slots := nativeui.Slots{Research: func() {
+		ui.Row().Style(s.Height(portrait.Shell.PageBar), s.Align(s.Center)).Children(func() {
+			ui.Text("Research").Style(
+				portrait.Type.UI.Attr(),
+				portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink }),
+			)
+			portrait.SecondaryButton("Workspace conversation history", "Workspace conversation history")
 		})
 	}}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 480, 720)
+	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, slots) }, 480, 720)
 	app.Frame()
 	app.Key(ui.Cmd|ui.Alt, ui.Key0)
 	app.Advance(time.Second)
@@ -365,12 +402,14 @@ func TestNarrowResearchDrawerHasOneVisibleTitleAndKeepsPanelTools(t *testing.T) 
 	if visibleTitles != 2 {
 		t.Fatalf("Research title/label count = %d, want 2: %v", visibleTitles, app.Texts())
 	}
-	if _, ok := app.Access("Workspace conversation history"); !ok {
+	if _, ok := app.AccessNamed("Workspace conversation history"); !ok {
 		t.Fatal("narrow drawer removed the research panel's tools")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestGeneratingStatusIsAHollowRingInEarthLightAndDark(t *testing.T) {
+	earth, _ := portrait.SpaceNamed("Earth")
 	for _, appearance := range []portrait.Appearance{portrait.Light, portrait.Dark} {
 		t.Run(string(appearance), func(t *testing.T) {
 			model := libraryModel()
@@ -379,16 +418,18 @@ func TestGeneratingStatusIsAHollowRingInEarthLightAndDark(t *testing.T) {
 			model.Workspace.Documents = model.Workspace.Documents[:1]
 			model.Workspace.Documents[0].Edited = true
 			model.Workspace.Documents[0].Generating = true
+			state := nativeui.NewShellState(model)
 			var shell nativeui.Shell
-			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+			app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 			app.Frame()
 			generating := documentStatusDot(t, app, "Generating").Bounds
 			x, y := int(generating.X+generating.W/2), int(generating.Y+generating.H/2)
 			r, g, b, _ := app.Image().At(x, y).RGBA()
-			accent := portrait.Tones.Accent.Solid
+			accent := portrait.Resolve(earth, appearance == portrait.Dark).Tones.Accent.Solid
 			if uint8(r>>8) == accent.R && uint8(g>>8) == accent.G && uint8(b>>8) == accent.B {
 				t.Fatal("Generating is still a solid accent circle")
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -398,44 +439,47 @@ func TestHoveringActiveTabAndFileRowSettlesWithoutPerpetualRedraw(t *testing.T) 
 	model.Navigation.Entries = []workspace.NavEntry{
 		{ID: "one", Kind: "file", Name: "One.md", Path: "/library/One.md", DocumentID: "a"},
 	}
+	state := nativeui.NewShellState(model)
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	for _, tc := range []struct {
 		kind string
 		name string
-		role ui.Role
+		role ui.AccessRole
 	}{
 		{"tab", "One.md", ui.RoleTab},
 		{"tree", "One.md", ui.RoleTreeItem},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			info := mustAccess(t, app, tc.role, tc.name)
-			app.Move(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			app.MoveTo(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 			app.Advance(2 * time.Second)
 			app.Frame()
-			if app.FramePending() {
-				t.Fatalf("hovering active %s keeps FramePending=true after settling", tc.kind)
+			if app.FrameRequested() {
+				t.Fatalf("hovering active %s keeps FrameRequested=true after settling", tc.kind)
 			}
 		})
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsSearchRapidTypeAndEnterOpensDisplayedMatch(t *testing.T) {
 	model := libraryModel()
+	state := nativeui.NewShellState(model)
 	var shell nativeui.Shell
 	slots := nativeui.Slots{
 		Settings: []nativeui.SettingsPage{{
 			ID: "search", Label: "Search & Papers", Section: "Research",
 			Keywords: []string{"web search api key"},
-			Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
+			Draw: func(q nativeui.SettingsQuery) {
 				if q.Match("API key", "Provider & API key", "web search api key") {
-					portrait.Label(c, "API key")
+					portrait.Label("API key")
 				}
 			},
 		}},
 	}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
+	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, slots) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("general")
 	app.Frame()
@@ -448,4 +492,5 @@ func TestSettingsSearchRapidTypeAndEnterOpensDisplayedMatch(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleHeading, "Search & Papers"); !ok {
 		t.Fatalf("rapid Enter did not open matched Search & Papers page; visible texts: %v", app.Texts())
 	}
+	uitest.AssertReactiveClean(t, app)
 }

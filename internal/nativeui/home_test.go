@@ -165,7 +165,7 @@ func showHomeFromCommand(t *testing.T, app *ui.Tester) {
 		app.Key(ui.Cmd, ui.KeyK)
 		app.Type("show home")
 		app.Frame()
-		if _, ok := app.AccessByRole(ui.RoleOption, "Show Home"); !ok {
+		if _, ok := app.AccessByRole(ui.RoleListItem, "Show Home"); !ok {
 			t.Error("Show Home is missing from the Command Bar")
 			app.Key(0, ui.KeyEscape)
 			return
@@ -298,7 +298,7 @@ func TestShowHomeCommandIsAvailableFromSettingsOpenedAtHome(t *testing.T) {
 		app.Key(ui.Cmd, ui.KeyK)
 		app.Type("Show Home")
 		app.Frame()
-		if _, ok := app.AccessByRole(ui.RoleOption, "Show Home"); !ok {
+		if _, ok := app.AccessByRole(ui.RoleListItem, "Show Home"); !ok {
 			t.Errorf("Show Home is missing with Settings = %v, page = %q: %v", w.shell.settingsOpen, w.snapshot.Page, app.Texts())
 			app.Key(0, ui.KeyEscape)
 			return

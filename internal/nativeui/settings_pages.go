@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-	"github.com/egoist/mygo/ui"
 )
 
 type SettingsPage struct {
@@ -18,8 +17,8 @@ type SettingsPage struct {
 	Order              int
 	Visible            func() bool
 	Keywords           []string
-	DrawHead           func(c *ui.Context, q SettingsQuery)
-	Draw               func(c *ui.Context, q SettingsQuery)
+	DrawHead           func(q SettingsQuery)
+	Draw               func(q SettingsQuery)
 	Reset              func()
 	Dirty              func() bool
 }
@@ -119,7 +118,7 @@ func (s *Shell) settingsCatalog(m Model, a Actions, slots Slots) settingsCatalog
 			catalog.plugins[plugin.id()] = plugin.name
 		}
 	}
-	for _, page := range mergeSettingsPages(append(s.nativeSettingsPages(m, a, slots), slots.Settings...)) {
+	for _, page := range mergeSettingsPages(append(s.nativeSettingsPages(a, slots), slots.Settings...)) {
 		if page.Visible != nil && !page.Visible() || page.Plugin != "" && catalog.plugins[page.Plugin] == "" {
 			continue
 		}
@@ -173,6 +172,9 @@ func (s settingsCatalog) resolve(route string) (SettingsPage, string) {
 		}
 		return settingsPageByID(s.categories, "plugins"), plugin
 	}
+	if len(s.categories) == 0 {
+		return SettingsPage{}, ""
+	}
 	return s.categories[0], ""
 }
 
@@ -206,17 +208,17 @@ func mergeSettingsPages(pages []SettingsPage) []SettingsPage {
 		}
 		previous := merged[found]
 		first, second := previous.Draw, page.Draw
-		previous.Draw = func(c *ui.Context, q SettingsQuery) {
-			first(c, q)
-			second(c, q)
+		previous.Draw = func(q SettingsQuery) {
+			first(q)
+			second(q)
 		}
 		if previous.DrawHead == nil {
 			previous.DrawHead = page.DrawHead
 		} else if page.DrawHead != nil {
 			firstHead, secondHead := previous.DrawHead, page.DrawHead
-			previous.DrawHead = func(c *ui.Context, q SettingsQuery) {
-				firstHead(c, q)
-				secondHead(c, q)
+			previous.DrawHead = func(q SettingsQuery) {
+				firstHead(q)
+				secondHead(q)
 			}
 		}
 		if previous.Reset == nil {

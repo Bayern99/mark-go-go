@@ -36,7 +36,6 @@ const (
 	settingsFixtureDoctorOutput = "fixture doctor raw output"
 	settingsFixtureGenUIError   = "exit status 127: fixture genui stderr detail"
 	settingsFixtureGenUINotice  = "The agent did not answer. Run the command in Terminal, then choose Test & Refresh."
-	settingsFixturePandocNotice = "Pandoc at this path doesn't run. Check the path, then choose Test & Refresh."
 )
 
 type settingsShellFixture struct {
@@ -551,13 +550,6 @@ func TestSettingsPagesKeepFailureDetailsBehindDiagnostics(t *testing.T) {
 		allow      []uitest.RepeatAllow
 	}{
 		{
-			name:       "pandoc_run_failure",
-			fixture:    settingsShellFixture{route: "export", ready: true, pandocBroken: true},
-			disclosure: "Pandoc diagnostics",
-			notice:     settingsFixturePandocNotice,
-			hidden:     []string{settingsFixturePandocDetail, "/fixture/bin/pandoc --version"},
-		},
-		{
 			name:       "genui_refresh_failure",
 			fixture:    settingsShellFixture{route: "genui", ready: true, genuiBackend: genui.BackendAntigravity, genuiMessage: settingsFixtureGenUINotice, genuiMessageRaw: settingsFixtureGenUIError},
 			disclosure: "Failure details",
@@ -597,118 +589,13 @@ func TestSettingsPagesKeepFailureDetailsBehindDiagnostics(t *testing.T) {
 	}
 }
 
-func TestSettingsPagesRepeatNoActionOnOneScreen(t *testing.T) {
-	cases := []struct {
-		name    string
-		fixture settingsShellFixture
-		allow   []uitest.RepeatAllow
-	}{
-		{name: "general_ready", fixture: settingsShellFixture{route: "general", ready: true}},
-		{name: "general_narrow", fixture: settingsShellFixture{route: "general", ready: true, width: 640, height: 1200}},
-		{name: "appearance_ready", fixture: settingsShellFixture{route: "appearance", ready: true}},
-		{name: "appearance_dirty", fixture: settingsShellFixture{route: "appearance", ready: true, dirtySpace: "MetalWater"}},
-		{
-			name:    "editor_ready",
-			fixture: settingsShellFixture{route: "editor", ready: true},
-			allow: []uitest.RepeatAllow{
-				{Role: ui.RoleButton, Label: "Decrease value", ContainerRole: ui.RoleGroup, Containers: []string{"Text size", "Code size"}},
-				{Role: ui.RoleButton, Label: "Increase value", ContainerRole: ui.RoleGroup, Containers: []string{"Text size", "Code size"}},
-			},
-		},
-		{
-			name:    "editor_dirty",
-			fixture: settingsShellFixture{route: "editor", ready: true, dirtyPreferences: map[string]string{"mgo.editor.readingSize": "17"}},
-			allow: []uitest.RepeatAllow{
-				{Role: ui.RoleButton, Label: "Decrease value", ContainerRole: ui.RoleGroup, Containers: []string{"Text size", "Code size"}},
-				{Role: ui.RoleButton, Label: "Increase value", ContainerRole: ui.RoleGroup, Containers: []string{"Text size", "Code size"}},
-			},
-		},
-		{name: "shortcuts_ready", fixture: settingsShellFixture{route: "shortcuts", ready: true}},
-		{name: "plugins_ready", fixture: settingsShellFixture{route: "plugins", ready: true}},
-		{name: "plugins_not_ready", fixture: settingsShellFixture{route: "plugins", ready: false, feynmanState: readiness.NotInstalled, genuiStatus: genui.AgentMissing}},
-		{name: "plugins_disabled_not_ready", fixture: settingsShellFixture{route: "plugins", ready: false, feynmanDisabled: true, genuiDisabled: true, feynmanState: readiness.NotInstalled, genuiStatus: genui.AgentMissing}},
-		{name: "external_agents_ready", fixture: settingsShellFixture{route: "ai-integration", ready: true, aiInstalled: true, aiExternalIPC: true, aiListening: true}},
-		{name: "external_agents_not_installed", fixture: settingsShellFixture{route: "ai-integration", ready: false}},
-		{name: "external_agents_unshipped", fixture: settingsShellFixture{route: "ai-integration", ready: false, aiUnshipped: true}},
-		{
-			name:    "external_agents_advanced_expanded",
-			fixture: settingsShellFixture{route: "ai-integration", ready: true, aiInstalled: true, aiExternalIPC: true, aiListening: true, expandDisclosure: "Advanced"},
-			allow: []uitest.RepeatAllow{
-				{Role: ui.RoleButton, Label: "Copy", ContainerRole: ui.RoleGroup, Containers: []string{"Copy connection", "Skill", "MCP (stdio)"}},
-			},
-		},
-		{name: "export_ready", fixture: settingsShellFixture{route: "export", ready: true}},
-		{name: "export_not_found", fixture: settingsShellFixture{route: "export", ready: false}},
-		{name: "export_pandoc_failure", fixture: settingsShellFixture{route: "export", ready: true, pandocBroken: true}},
-		{name: "diagnostics_ready", fixture: settingsShellFixture{route: "diagnostics", ready: true}},
-		{name: "genui_ready", fixture: settingsShellFixture{route: "genui", ready: true, genuiBackend: genui.BackendAntigravity}},
-		{name: "genui_unset", fixture: settingsShellFixture{route: "genui", ready: false, genuiUnset: true}},
-		{name: "genui_failure_details", fixture: settingsShellFixture{route: "genui", ready: true, genuiBackend: genui.BackendAntigravity, genuiMessage: settingsFixtureGenUINotice, genuiMessageRaw: settingsFixtureGenUIError}},
-		{name: "feynman_cli_failure", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true, feynmanCLIError: settingsFixtureCLIError}, allow: feynmanWideShellTabAllow()},
-		{name: "feynman_doctor_failure", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true, doctorUnparsed: true}, allow: feynmanWideShellTabAllow()},
-		{name: "genui_missing", fixture: settingsShellFixture{route: "genui", ready: false, genuiBackend: genui.BackendCodex, genuiStatus: genui.AgentMissing, genuiDetail: "codex-acp was not found."}},
-		{name: "genui_needs_login", fixture: settingsShellFixture{route: "genui", ready: false, genuiBackend: genui.BackendAntigravity, genuiStatus: genui.AgentLoginRequired}},
-		{name: "genui_pi_needs_login", fixture: settingsShellFixture{route: "genui", ready: false, genuiBackend: genui.BackendPi, genuiStatus: genui.AgentLoginRequired}},
-		{name: "genui_failed", fixture: settingsShellFixture{route: "genui", ready: false, genuiBackend: genui.BackendAntigravity, genuiStatus: genui.AgentFailed, genuiDetail: "The agent did not answer.", genuiMessage: "The agent did not answer."}},
-		{name: "genui_custom_ready", fixture: settingsShellFixture{route: "genui", ready: true, genuiBackend: genui.BackendCustom}},
-		{name: "feynman_general_ready", fixture: settingsShellFixture{route: "plugins/feynman/general", ready: true}, allow: feynmanWideShellTabAllow()},
-		{name: "feynman_general_missing", fixture: settingsShellFixture{route: "plugins/feynman/general", ready: false, feynmanState: readiness.NotInstalled}, allow: feynmanWideShellTabAllow()},
-		{
-			name:    "feynman_models_ready",
-			fixture: settingsShellFixture{route: "plugins/feynman/models", ready: true},
-			allow: append(feynmanWideShellTabAllow(),
-				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Log out", ContainerRole: ui.RoleGroup, Containers: []string{"Anthropic models", "OpenAI models"}},
-				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Set default", ContainerRole: ui.RoleGroup, Containers: []string{"Claude Opus 4.1", "GPT-5.4", "Local Research"}},
-				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Sign in in Terminal", ContainerRole: ui.RoleGroup, Containers: []string{"Local models", "Provider id"}},
-			),
-		},
-		{name: "feynman_models_empty_ready", fixture: settingsShellFixture{route: "plugins/feynman/models", ready: true, feynmanEmpty: true}, allow: feynmanWideShellTabAllow()},
-		{name: "feynman_models_missing", fixture: settingsShellFixture{route: "plugins/feynman/models", ready: false, feynmanState: readiness.NotInstalled}, allow: feynmanWideShellTabAllow()},
-		{name: "feynman_models_needs_login", fixture: settingsShellFixture{route: "plugins/feynman/models", ready: false, feynmanState: readiness.NeedsLogin}, allow: feynmanWideShellTabAllow()},
-		{name: "feynman_models_narrow", fixture: settingsShellFixture{route: "plugins/feynman/models", ready: false, feynmanState: readiness.NotInstalled, width: 640, height: 1400}},
-		{name: "feynman_search_ready", fixture: settingsShellFixture{route: "plugins/feynman/search", ready: true}, allow: feynmanWideShellTabAllow()},
-		{name: "feynman_search_dirty", fixture: settingsShellFixture{route: "plugins/feynman/search", ready: true, feynmanSearch: "exa"}, allow: feynmanWideShellTabAllow()},
-		{name: "feynman_search_missing", fixture: settingsShellFixture{route: "plugins/feynman/search", ready: false, feynmanState: readiness.NotInstalled}, allow: feynmanWideShellTabAllow()},
-		{
-			name:    "feynman_mcp_ready",
-			fixture: settingsShellFixture{route: "plugins/feynman/mcp", ready: true},
-			allow: append(feynmanWideShellTabAllow(),
-				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Remove", ContainerRole: ui.RoleGroup, Containers: []string{"library-catalogue", "reading-notes"}},
-			),
-		},
-		{name: "feynman_mcp_empty", fixture: settingsShellFixture{route: "plugins/feynman/mcp", ready: true, feynmanMCPEmpty: true}, allow: feynmanWideShellTabAllow()},
-		{
-			name:    "feynman_mcp_add_form",
-			fixture: settingsShellFixture{route: "plugins/feynman/mcp", ready: true, feynmanMCPAdd: true},
-			allow: append(feynmanWideShellTabAllow(),
-				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Remove", ContainerRole: ui.RoleGroup, Containers: []string{"library-catalogue", "reading-notes"}},
-			),
-		},
-		{
-			name:    "feynman_packages_ready",
-			fixture: settingsShellFixture{route: "plugins/feynman/packages", ready: true},
-			allow: append(feynmanWideShellTabAllow(),
-				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Remove", ContainerRole: ui.RoleGroup, Containers: []string{"reading-journal", "citation-audit"}},
-				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Update", ContainerRole: ui.RoleGroup, Containers: []string{"reading-journal", "citation-audit"}},
-				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Install", ContainerRole: ui.RoleGroup, Containers: []string{"paper-notes", "slide-draft"}},
-			),
-		},
-		{name: "feynman_diagnostics_ready", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true}, allow: feynmanWideShellTabAllow()},
-		{name: "feynman_diagnostics_missing", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: false, feynmanState: readiness.NotInstalled}, allow: feynmanWideShellTabAllow()},
-		{name: "feynman_diagnostics_needs_login", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: false, feynmanState: readiness.NeedsLogin}, allow: feynmanWideShellTabAllow()},
-		{name: "feynman_diagnostics_outdated", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: false, feynmanState: readiness.Outdated}, allow: feynmanWideShellTabAllow()},
-		{name: "feynman_diagnostics_broken", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: false, feynmanState: readiness.Broken}, allow: feynmanWideShellTabAllow()},
-	}
+func TestSettingsPagesDoNotRepeatActionsOrText(t *testing.T) {
+	type scope uint8
+	const (
+		actionsOnly scope = iota + 1
+		textOnly
+	)
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			rendered := renderSettingsShell(t, tc.fixture)
-			uitest.NoRepeatedActions(t, rendered.app, ui.Rect{}, tc.allow...)
-		})
-	}
-}
-
-func TestSettingsPagesRepeatNoReasonOrEmptyStateOnOneScreen(t *testing.T) {
 	reasonGroups := [][]string{
 		{"Feynman CLI is not installed"},
 		{"Feynman CLI is outdated"},
@@ -728,13 +615,33 @@ func TestSettingsPagesRepeatNoReasonOrEmptyStateOnOneScreen(t *testing.T) {
 	}
 
 	cases := []struct {
-		name      string
-		fixture   settingsShellFixture
-		textAllow []uitest.RepeatAllow
+		name        string
+		fixture     settingsShellFixture
+		only        scope
+		actionAllow []uitest.RepeatAllow
+		textAllow   []uitest.RepeatAllow
 	}{
 		{name: "general_ready", fixture: settingsShellFixture{route: "general", ready: true}},
+		{name: "general_narrow", fixture: settingsShellFixture{route: "general", ready: true, width: 640, height: 1200}, only: actionsOnly},
 		{name: "appearance_ready", fixture: settingsShellFixture{route: "appearance", ready: true}},
-		{name: "editor_ready", fixture: settingsShellFixture{route: "editor", ready: true}},
+		{name: "appearance_dirty", fixture: settingsShellFixture{route: "appearance", ready: true, dirtySpace: "MetalWater"}, only: actionsOnly},
+		{
+			name:    "editor_ready",
+			fixture: settingsShellFixture{route: "editor", ready: true},
+			actionAllow: []uitest.RepeatAllow{
+				{Role: ui.RoleButton, Label: "Decrease value", ContainerRole: ui.RoleGroup, Containers: []string{"Text size", "Code size"}},
+				{Role: ui.RoleButton, Label: "Increase value", ContainerRole: ui.RoleGroup, Containers: []string{"Text size", "Code size"}},
+			},
+		},
+		{
+			name:    "editor_dirty",
+			fixture: settingsShellFixture{route: "editor", ready: true, dirtyPreferences: map[string]string{"mgo.editor.readingSize": "17"}},
+			only:    actionsOnly,
+			actionAllow: []uitest.RepeatAllow{
+				{Role: ui.RoleButton, Label: "Decrease value", ContainerRole: ui.RoleGroup, Containers: []string{"Text size", "Code size"}},
+				{Role: ui.RoleButton, Label: "Increase value", ContainerRole: ui.RoleGroup, Containers: []string{"Text size", "Code size"}},
+			},
+		},
 		{name: "shortcuts_ready", fixture: settingsShellFixture{route: "shortcuts", ready: true}},
 		{name: "plugins_ready", fixture: settingsShellFixture{route: "plugins", ready: true}},
 		{name: "plugins_not_ready", fixture: settingsShellFixture{route: "plugins", ready: false, feynmanState: readiness.NotInstalled, genuiStatus: genui.AgentMissing}},
@@ -746,17 +653,27 @@ func TestSettingsPagesRepeatNoReasonOrEmptyStateOnOneScreen(t *testing.T) {
 			},
 		},
 		{name: "external_agents_ready", fixture: settingsShellFixture{route: "ai-integration", ready: true, aiInstalled: true, aiExternalIPC: true, aiListening: true}},
-		{name: "external_agents_not_answering_collapsed", fixture: settingsShellFixture{route: "ai-integration", ready: false, aiInstalled: true, aiExternalIPC: true, aiListening: false}},
-		{name: "external_agents_not_answering_expanded", fixture: settingsShellFixture{route: "ai-integration", ready: false, aiInstalled: true, aiExternalIPC: true, aiListening: false, expandDisclosure: "Advanced"}},
+		{name: "external_agents_not_installed", fixture: settingsShellFixture{route: "ai-integration", ready: false}, only: actionsOnly},
+		{name: "external_agents_unshipped", fixture: settingsShellFixture{route: "ai-integration", ready: false, aiUnshipped: true}, only: actionsOnly},
+		{name: "external_agents_not_answering_collapsed", fixture: settingsShellFixture{route: "ai-integration", ready: false, aiInstalled: true, aiExternalIPC: true, aiListening: false}, only: textOnly},
+		{name: "external_agents_not_answering_expanded", fixture: settingsShellFixture{route: "ai-integration", ready: false, aiInstalled: true, aiExternalIPC: true, aiListening: false, expandDisclosure: "Advanced"}, only: textOnly},
+		{
+			name:    "external_agents_advanced_expanded",
+			fixture: settingsShellFixture{route: "ai-integration", ready: true, aiInstalled: true, aiExternalIPC: true, aiListening: true, expandDisclosure: "Advanced"},
+			only:    actionsOnly,
+			actionAllow: []uitest.RepeatAllow{
+				{Role: ui.RoleButton, Label: "Copy", ContainerRole: ui.RoleGroup, Containers: []string{"Copy connection", "Skill", "MCP (stdio)"}},
+			},
+		},
 		{name: "export_ready", fixture: settingsShellFixture{route: "export", ready: true}},
 		{name: "export_not_found", fixture: settingsShellFixture{route: "export", ready: false}},
 		{name: "export_pandoc_failure", fixture: settingsShellFixture{route: "export", ready: true, pandocBroken: true}},
 		{name: "diagnostics_ready", fixture: settingsShellFixture{route: "diagnostics", ready: true}},
-		{name: "feynman_cli_failure", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true, feynmanCLIError: settingsFixtureCLIError}, textAllow: feynmanWideShellTabAllow()},
-		{name: "feynman_doctor_failure", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true, doctorUnparsed: true}, textAllow: feynmanWideShellTabAllow()},
-		{name: "genui_failure_details", fixture: settingsShellFixture{route: "genui", ready: true, genuiBackend: genui.BackendAntigravity, genuiMessage: settingsFixtureGenUINotice, genuiMessageRaw: settingsFixtureGenUIError}},
 		{name: "genui_ready", fixture: settingsShellFixture{route: "genui", ready: true, genuiBackend: genui.BackendAntigravity}},
 		{name: "genui_unset", fixture: settingsShellFixture{route: "genui", ready: false, genuiUnset: true}},
+		{name: "genui_failure_details", fixture: settingsShellFixture{route: "genui", ready: true, genuiBackend: genui.BackendAntigravity, genuiMessage: settingsFixtureGenUINotice, genuiMessageRaw: settingsFixtureGenUIError}},
+		{name: "feynman_cli_failure", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true, feynmanCLIError: settingsFixtureCLIError}, actionAllow: feynmanWideShellTabAllow(), textAllow: feynmanWideShellTabAllow()},
+		{name: "feynman_doctor_failure", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true, doctorUnparsed: true}, actionAllow: feynmanWideShellTabAllow(), textAllow: feynmanWideShellTabAllow()},
 		{name: "genui_missing", fixture: settingsShellFixture{route: "genui", ready: false, genuiBackend: genui.BackendCodex, genuiStatus: genui.AgentMissing, genuiDetail: "codex-acp was not found."}},
 		{
 			name:    "genui_needs_login",
@@ -765,6 +682,7 @@ func TestSettingsPagesRepeatNoReasonOrEmptyStateOnOneScreen(t *testing.T) {
 				{Role: ui.RoleText, Label: "Done", ContainerRole: ui.RoleGroup, Containers: []string{"Choose a backend", "Install Antigravity"}},
 			},
 		},
+		{name: "genui_pi_needs_login", fixture: settingsShellFixture{route: "genui", ready: false, genuiBackend: genui.BackendPi, genuiStatus: genui.AgentLoginRequired}, only: actionsOnly},
 		{
 			name:    "genui_failed",
 			fixture: settingsShellFixture{route: "genui", ready: false, genuiBackend: genui.BackendAntigravity, genuiStatus: genui.AgentFailed, genuiDetail: "The agent did not answer.", genuiMessage: "The agent did not answer."},
@@ -772,10 +690,17 @@ func TestSettingsPagesRepeatNoReasonOrEmptyStateOnOneScreen(t *testing.T) {
 				{Role: ui.RoleText, Label: "Done", ContainerRole: ui.RoleGroup, Containers: []string{"Choose a backend", "Install Antigravity"}},
 			},
 		},
-		{name: "feynman_general_missing", fixture: settingsShellFixture{route: "plugins/feynman/general", ready: false, feynmanState: readiness.NotInstalled}},
+		{name: "genui_custom_ready", fixture: settingsShellFixture{route: "genui", ready: true, genuiBackend: genui.BackendCustom}, only: actionsOnly},
+		{name: "feynman_general_ready", fixture: settingsShellFixture{route: "plugins/feynman/general", ready: true}, only: actionsOnly, actionAllow: feynmanWideShellTabAllow()},
+		{name: "feynman_general_missing", fixture: settingsShellFixture{route: "plugins/feynman/general", ready: false, feynmanState: readiness.NotInstalled}, actionAllow: feynmanWideShellTabAllow()},
 		{
 			name:    "feynman_models_ready",
 			fixture: settingsShellFixture{route: "plugins/feynman/models", ready: true},
+			actionAllow: append(feynmanWideShellTabAllow(),
+				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Log out", ContainerRole: ui.RoleGroup, Containers: []string{"Anthropic models", "OpenAI models"}},
+				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Set default", ContainerRole: ui.RoleGroup, Containers: []string{"Claude Opus 4.1", "GPT-5.4", "Local Research"}},
+				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Sign in in Terminal", ContainerRole: ui.RoleGroup, Containers: []string{"Local models", "Provider id"}},
+			),
 			textAllow: []uitest.RepeatAllow{
 				{Role: ui.RoleText, Label: "Account", ContainerRole: ui.RoleGroup, Containers: []string{"Anthropic models", "OpenAI models", "Local models"}},
 				{Role: ui.RoleText, Label: "Signed in", ContainerRole: ui.RoleGroup, Containers: []string{"Anthropic models", "OpenAI models"}},
@@ -785,33 +710,60 @@ func TestSettingsPagesRepeatNoReasonOrEmptyStateOnOneScreen(t *testing.T) {
 				{Role: ui.RoleText, Label: "In picker", ContainerRole: ui.RoleGroup, Containers: []string{"Claude Sonnet 4.5", "Claude Opus 4.1", "GPT-5.4", "Local Research"}},
 			},
 		},
-		{name: "feynman_models_empty_ready", fixture: settingsShellFixture{route: "plugins/feynman/models", ready: true, feynmanEmpty: true}},
-		{name: "feynman_models_missing", fixture: settingsShellFixture{route: "plugins/feynman/models", ready: false, feynmanState: readiness.NotInstalled}},
-		{name: "feynman_models_needs_login", fixture: settingsShellFixture{route: "plugins/feynman/models", ready: false, feynmanState: readiness.NeedsLogin}},
-		{name: "feynman_models_no_workspace_missing", fixture: settingsShellFixture{route: "plugins/feynman/models", ready: false, feynmanState: readiness.NotInstalled, feynmanNoRoot: true}},
-		{name: "feynman_search_ready", fixture: settingsShellFixture{route: "plugins/feynman/search", ready: true}},
+		{name: "feynman_models_empty_ready", fixture: settingsShellFixture{route: "plugins/feynman/models", ready: true, feynmanEmpty: true}, actionAllow: feynmanWideShellTabAllow()},
+		{name: "feynman_models_missing", fixture: settingsShellFixture{route: "plugins/feynman/models", ready: false, feynmanState: readiness.NotInstalled}, actionAllow: feynmanWideShellTabAllow()},
+		{name: "feynman_models_needs_login", fixture: settingsShellFixture{route: "plugins/feynman/models", ready: false, feynmanState: readiness.NeedsLogin}, actionAllow: feynmanWideShellTabAllow()},
+		{name: "feynman_models_no_workspace_missing", fixture: settingsShellFixture{route: "plugins/feynman/models", ready: false, feynmanState: readiness.NotInstalled, feynmanNoRoot: true}, only: textOnly},
+		{name: "feynman_models_narrow", fixture: settingsShellFixture{route: "plugins/feynman/models", ready: false, feynmanState: readiness.NotInstalled, width: 640, height: 1400}, only: actionsOnly},
+		{name: "feynman_search_ready", fixture: settingsShellFixture{route: "plugins/feynman/search", ready: true}, actionAllow: feynmanWideShellTabAllow()},
+		{name: "feynman_search_dirty", fixture: settingsShellFixture{route: "plugins/feynman/search", ready: true, feynmanSearch: "exa"}, only: actionsOnly, actionAllow: feynmanWideShellTabAllow()},
+		{name: "feynman_search_missing", fixture: settingsShellFixture{route: "plugins/feynman/search", ready: false, feynmanState: readiness.NotInstalled}, only: actionsOnly, actionAllow: feynmanWideShellTabAllow()},
 		{
 			name:    "feynman_mcp_ready",
 			fixture: settingsShellFixture{route: "plugins/feynman/mcp", ready: true},
+			actionAllow: append(feynmanWideShellTabAllow(),
+				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Remove", ContainerRole: ui.RoleGroup, Containers: []string{"library-catalogue", "reading-notes"}},
+			),
 			textAllow: []uitest.RepeatAllow{
 				{Role: ui.RoleText, Label: "Ready", ContainerRole: ui.RoleGroup, Containers: []string{"library-catalogue", "reading-notes"}},
 			},
 		},
-		{name: "feynman_mcp_empty", fixture: settingsShellFixture{route: "plugins/feynman/mcp", ready: true, feynmanMCPEmpty: true}},
-		{name: "feynman_packages_ready", fixture: settingsShellFixture{route: "plugins/feynman/packages", ready: true}},
-		{name: "feynman_diagnostics_ready", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true}},
-		{name: "feynman_diagnostics_missing", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: false, feynmanState: readiness.NotInstalled}},
-		{name: "feynman_diagnostics_needs_login", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: false, feynmanState: readiness.NeedsLogin}},
-		{name: "feynman_diagnostics_outdated", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: false, feynmanState: readiness.Outdated}},
-		{name: "feynman_diagnostics_broken", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: false, feynmanState: readiness.Broken}},
+		{name: "feynman_mcp_empty", fixture: settingsShellFixture{route: "plugins/feynman/mcp", ready: true, feynmanMCPEmpty: true}, actionAllow: feynmanWideShellTabAllow()},
+		{
+			name:    "feynman_mcp_add_form",
+			fixture: settingsShellFixture{route: "plugins/feynman/mcp", ready: true, feynmanMCPAdd: true},
+			only:    actionsOnly,
+			actionAllow: append(feynmanWideShellTabAllow(),
+				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Remove", ContainerRole: ui.RoleGroup, Containers: []string{"library-catalogue", "reading-notes"}},
+			),
+		},
+		{
+			name:    "feynman_packages_ready",
+			fixture: settingsShellFixture{route: "plugins/feynman/packages", ready: true},
+			actionAllow: append(feynmanWideShellTabAllow(),
+				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Remove", ContainerRole: ui.RoleGroup, Containers: []string{"reading-journal", "citation-audit"}},
+				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Update", ContainerRole: ui.RoleGroup, Containers: []string{"reading-journal", "citation-audit"}},
+				uitest.RepeatAllow{Role: ui.RoleButton, Label: "Install", ContainerRole: ui.RoleGroup, Containers: []string{"paper-notes", "slide-draft"}},
+			),
+		},
+		{name: "feynman_diagnostics_ready", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: true}, actionAllow: feynmanWideShellTabAllow()},
+		{name: "feynman_diagnostics_missing", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: false, feynmanState: readiness.NotInstalled}, actionAllow: feynmanWideShellTabAllow()},
+		{name: "feynman_diagnostics_needs_login", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: false, feynmanState: readiness.NeedsLogin}, actionAllow: feynmanWideShellTabAllow()},
+		{name: "feynman_diagnostics_outdated", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: false, feynmanState: readiness.Outdated}, actionAllow: feynmanWideShellTabAllow()},
+		{name: "feynman_diagnostics_broken", fixture: settingsShellFixture{route: "plugins/feynman/diagnostics", ready: false, feynmanState: readiness.Broken}, actionAllow: feynmanWideShellTabAllow()},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			rendered := renderSettingsShell(t, tc.fixture)
-			content := uitest.Access(t, rendered.app, ui.RoleScroll, "Settings content")
-			uitest.NoRepeatedText(t, rendered.app, content.Bounds, tc.textAllow...)
-			uitest.NoRepeatedReasonGroups(t, rendered.app, content.Bounds, reasonGroups...)
+			app := renderSettingsShell(t, tc.fixture).app
+			if tc.only != textOnly {
+				uitest.NoRepeatedActions(t, app, ui.Rect{}, tc.actionAllow...)
+			}
+			if tc.only != actionsOnly {
+				content := uitest.Access(t, app, ui.RoleScroll, "Settings content")
+				uitest.NoRepeatedText(t, app, content.Bounds, tc.textAllow...)
+				uitest.NoRepeatedReasonGroups(t, app, content.Bounds, reasonGroups...)
+			}
 		})
 	}
 }

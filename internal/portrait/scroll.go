@@ -1,19 +1,25 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-func ScrollEdgeMaskX(scroll *ui.ScrollState, left bool) (ui.LinearGradient, bool) {
+func ScrollEdgeMaskX(tok *Tokens, scroll *ui.ScrollState, left bool) (ui.LinearGradient, bool) {
 	if scroll == nil {
 		return ui.LinearGradient{}, false
 	}
-	visible := scroll.MaxX-scroll.X > Editor.Hairline
+	visible := scroll.MaxX()-scroll.X() > Hairline
 	if left {
-		visible = scroll.X > Editor.Hairline
+		visible = scroll.X() > Hairline
 	}
 	if !visible {
 		return ui.LinearGradient{}, false
 	}
-	mask := ui.LinearGradient{Angle: 90, From: ui.Transparent, To: Colors.Paper}
+	if tok == nil {
+		tok = defaultLightTokens
+	}
+	mask := ui.LinearGradient{Angle: 90, From: s.Transparent, To: tok.Colors.Paper}
 	if left {
 		mask.From, mask.To = mask.To, mask.From
 	}

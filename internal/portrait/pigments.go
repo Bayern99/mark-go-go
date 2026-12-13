@@ -3,10 +3,11 @@ package portrait
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func pigmentName(c ui.Color) string {
+func pigmentName(c s.Color) string {
 	if c.A != 255 {
 		return ""
 	}
@@ -145,18 +146,18 @@ func pigmentName(c ui.Color) string {
 	return ""
 }
 
-func (s Scheme) pigments() []ui.Color {
-	colors := []ui.Color{s.From, s.To, s.Accent, s.Mark}
-	if s.Mark == s.Accent {
+func (sc Scheme) pigments() []s.Color {
+	colors := []s.Color{sc.From, sc.To, sc.Accent, sc.Mark}
+	if sc.Mark == sc.Accent {
 		return colors[:3]
 	}
 	return colors
 }
 
-func (s Scheme) PigmentNames() string {
+func (sc Scheme) PigmentNames() string {
 	var names [4]string
 	count := 0
-	for _, color := range s.pigments() {
+	for _, color := range sc.pigments() {
 		if name := pigmentName(color); name != "" {
 			names[count] = name
 			count++
@@ -165,29 +166,47 @@ func (s Scheme) PigmentNames() string {
 	return strings.Join(names[:count], " ")
 }
 
-func SpacePigments(c *ui.Context, scheme Scheme) {
+var (
+	pigmentStripFull    = s.Of(s.Justify(s.SpaceBetween), s.Gap(0))
+	pigmentStripCompact = s.Of(s.Justify(s.Start), s.Gap(Form.Gap))
+	pigmentSwatchBase   = s.Of(s.Width(18), s.Height(12), s.Radius(3))
+	pigmentItemStyle    = s.Of(s.Gap(Form.Gap), s.Align(s.Center), s.NoShrink(true))
+)
+
+func SpacePigments(scheme Scheme) {
 	const fullWidth = 296
-	strip := ui.Row(c).Width(fullWidth).MaxWidthPercent(100).AlignItems(ui.Center).Justify(ui.SpaceBetween)
-	compact := strip.Bounds().W < fullWidth-1
-	if compact {
-		strip.Justify(ui.Start).Gap(Form.Gap)
+	strip := ui.Row().Style(s.Width(fullWidth), s.MaxWidth(s.Percent(100)), s.Align(s.Center))
+	size := strip.Size()
+	compact := func() bool {
+		w := size.Get().Width
+		return w > 0 && w < fullWidth-1
 	}
+	strip.Style(s.Dynamic(func() s.Attr {
+		if compact() {
+			return pigmentStripCompact
+		}
+		return pigmentStripFull
+	}))
+	c := ui.Current()
+	ink2 := ColorStyle(func(t *Tokens) s.Color { return t.Colors.Ink2 })
+	swatchRim := s.Shadow(func() s.BoxShadow {
+		return s.BoxShadow{Spread: 0.65, Color: TokensOf(c).Colors.Ink.Alpha(0.21), Inset: true}
+	})
 	strip.Children(func() {
 		for _, color := range scheme.pigments() {
 			name := pigmentName(color)
 			if name == "" {
 				continue
 			}
-			ui.Row(c).Gap(Form.Gap).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Box(c).Size(18, 12).Radius(3).Background(color).
-					InsetShadow(0, 0, 0, 0.65, Colors.Ink.Alpha(0.21)).AccessHidden(true)
-				if !compact {
-					Caption(c, name).TextColor(Colors.Ink2).SingleLine()
-				}
+			ui.Row().Style(pigmentItemStyle).Children(func() {
+				ui.Box().Style(pigmentSwatchBase, s.Background(color), swatchRim).AccessHidden(true)
+				ui.Show(func() bool { return !compact() }, func() {
+					Caption(name).Style(ink2, s.SingleLine(true))
+				})
 			})
 		}
-		if compact {
-			Caption(c, pigmentName(scheme.Accent)).TextColor(Colors.Ink2).SingleLine()
-		}
+		ui.Show(compact, func() {
+			Caption(pigmentName(scheme.Accent)).Style(ink2, s.SingleLine(true))
+		})
 	})
 }

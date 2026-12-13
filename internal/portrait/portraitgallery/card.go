@@ -2,6 +2,7 @@ package portraitgallery
 
 import (
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,11 +12,11 @@ func init() {
 	register(Definition{Name: Card, Role: ui.RoleGroup, Label: "Document summary", LongLabel: "文档内容摘要", build: cardCell})
 }
 
-func cardCell(c *ui.Context, cell Cell) ui.Element {
+func cardCell(cell Cell) ui.Element {
 	label := labelFor(cell)
-	card := portrait.Card(c, func() {
-		portrait.Type.UI.Apply(ui.Text(c, label)).TextColor(portrait.Colors.Ink).MaxLines(1).Ellipsis("…")
-	}).Size(112, 48).Padding(8).Role(ui.RoleGroup).Label(label)
+	card := portrait.Card(func() {
+		ui.Text(label).Style(portrait.Type.UI.Attr(), s.TextColor(s.Palette.Text), s.MaxLines(1), s.Ellipsis("…"))
+	}).Style(s.Width(112), s.Height(48), s.Padding(8)).Role(ui.RoleGroup).Label(label)
 	if cell.State == FocusVisible {
 		card.Focusable()
 	}

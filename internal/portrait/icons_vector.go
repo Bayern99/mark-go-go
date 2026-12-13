@@ -2,7 +2,9 @@ package portrait
 
 import (
 	"math"
+	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,9 +20,9 @@ const (
 
 type vectorFill struct {
 	kind  vectorFillKind
-	color ui.Color
-	from  ui.Color
-	to    ui.Color
+	color s.Color
+	from  s.Color
+	to    s.Color
 	angle float32
 	stops []ui.GradientStop
 }
@@ -71,7 +73,7 @@ func vrect(x, y, w, h, r float32) *ui.Path {
 
 const vectorViewBox = 256
 
-func vectorLuminance(c ui.Color) float64 {
+func vectorLuminance(c s.Color) float64 {
 	lin := func(v float64) float64 {
 		if v <= 0.04045 {
 			return v / 12.92
@@ -81,7 +83,7 @@ func vectorLuminance(c ui.Color) float64 {
 	return 0.2126*lin(float64(c.R)/255) + 0.7152*lin(float64(c.G)/255) + 0.0722*lin(float64(c.B)/255)
 }
 
-func vectorContrast(fg, bg ui.Color) float64 {
+func vectorContrast(fg, bg s.Color) float64 {
 	fg = fg.Over(bg)
 	l1, l2 := vectorLuminance(fg), vectorLuminance(bg)
 	if l1 < l2 {
@@ -90,18 +92,18 @@ func vectorContrast(fg, bg ui.Color) float64 {
 	return (l1 + 0.05) / (l2 + 0.05)
 }
 
-func (f vectorFill) resolve(dark bool, caller ui.Color) (ui.Color, *ui.LinearGradient) {
+func (f vectorFill) resolve(dark bool, caller s.Color) (s.Color, *ui.LinearGradient) {
 	switch f.kind {
 	case fillNone:
-		return ui.Color{}, nil
+		return s.Color{}, nil
 	case fillSolid:
 		return f.color, nil
 	case fillLinear:
 		if len(f.stops) > 0 {
 			stops := append([]ui.GradientStop(nil), f.stops...)
-			return ui.Color{}, &ui.LinearGradient{Angle: f.angle, Oklab: true, Stops: stops}
+			return s.Color{}, &ui.LinearGradient{Angle: f.angle, Oklab: true, Stops: stops}
 		}
-		return ui.Color{}, &ui.LinearGradient{From: f.from, To: f.to, Angle: f.angle, Oklab: true}
+		return s.Color{}, &ui.LinearGradient{From: f.from, To: f.to, Angle: f.angle, Oklab: true}
 	case fillCallerTint:
 		alpha := float32(0.16)
 		if dark {
@@ -111,7 +113,7 @@ func (f vectorFill) resolve(dark bool, caller ui.Color) (ui.Color, *ui.LinearGra
 	case fillCaller:
 		return caller, nil
 	}
-	return ui.Color{}, nil
+	return s.Color{}, nil
 }
 
 func drawVectorLayer(p *ui.Painter, l vectorLayer, dark bool, size float32, spec GlyphSpec) {
@@ -150,41 +152,64 @@ type vectorDrawKey struct {
 	v        *vectorIcon
 	mirror   bool
 	size     float32
-	color    ui.Color
+	color    s.Color
 	disabled bool
 }
 
-var vectorDrawCache = map[vectorDrawKey]func(*ui.Painter, ui.Rect){}
+var (
+	vectorDrawMu    sync.RWMutex
+	vectorDrawCache = map[vectorDrawKey]func(*ui.Painter, ui.Rect){}
+)
 
 func vectorDrawFn(k vectorDrawKey) func(*ui.Painter, ui.Rect) {
-	if fn, ok := vectorDrawCache[k]; ok {
+	vectorDrawMu.RLock()
+	fn, ok := vectorDrawCache[k]
+	vectorDrawMu.RUnlock()
+	if ok {
 		return fn
 	}
-	if len(vectorDrawCache) >= 1024 {
-		clear(vectorDrawCache)
-	}
-	spec := GlyphSpec{Color: k.color, Disabled: k.disabled}
-	fn := func(p *ui.Painter, r ui.Rect) {
-		if r.W <= 0 || r.H <= 0 {
+	fn = func(p *ui.Painter, r ui.Rect) {
+		if r.W <= 0 || r.H <= 0 || p.Preferences().HighContrast {
 			return
 		}
-		_, dark := ActiveSpace()
+		tok := TokensIn(p)
+		color := k.color
+		if color.IsSet() {
+			color = p.Theme().Resolve(color)
+		} else {
+			color = tok.Colors.Ink2
+		}
+		spec := GlyphSpec{Color: color, Disabled: k.disabled}
 		scale := r.W / vectorViewBox
 		transform := ui.Scaling(scale, scale).Then(ui.Translation(r.X, r.Y))
 		if k.mirror {
 			transform = ui.Translation(vectorViewBox, 0).Then(ui.Scaling(-1, 1)).
 				Then(ui.Scaling(scale, scale)).Then(ui.Translation(r.X, r.Y))
 		}
-		p.Transform(transform, 0, 0, func() {
-			drawVectorIcon(p, k.v, dark, k.size, spec)
+		p.Transform(transform.Around(0, 0), func() {
+			drawVectorIcon(p, k.v, tok.Dark, k.size, spec)
 		})
 	}
+	vectorDrawMu.Lock()
+	if len(vectorDrawCache) >= 1024 {
+		clear(vectorDrawCache)
+	}
 	vectorDrawCache[k] = fn
+	vectorDrawMu.Unlock()
 	return fn
 }
 
-func vectorGlyph(c *ui.Context, icon Icon, size float32, spec GlyphSpec) ui.Element {
-	box := ui.Box(c).Size(size, size).Shrink(0).AccessHidden(true)
+func vectorGlyph(icon Icon, size float32, spec GlyphSpec) ui.Element {
+	c := ui.Current()
+	box := ui.Box().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).AccessHidden(true)
+	box.Children(func() {
+		ui.Show(func() bool { return c.Preferences().HighContrast }, func() {
+			e := icon.Apply(ui.Text(icon.Glyph), size).AccessHidden(true)
+			if spec.Color.IsSet() {
+				e.Style(s.TextColor(spec.Color))
+			}
+		})
+	})
 	box.Draw(vectorDrawFn(vectorDrawKey{
 		v:        icon.Vector,
 		mirror:   icon.Mirror,

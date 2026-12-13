@@ -1,6 +1,9 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 const (
 	checkboxSize   = 16
@@ -8,65 +11,87 @@ const (
 	checkboxStroke = 1.5
 )
 
-func Checkbox(c *ui.Context, checked *bool, label string) ui.Element {
-	return checkboxWithLabel(c, checked, label, Type.Small, 500)
+var (
+	checkboxControlStyle = s.Of(s.Gap(checkboxGap), s.Align(s.Center))
+	checkboxBoxBaseStyle = s.Of(s.Width(checkboxSize), s.Height(checkboxSize), s.Radius(Radii.XS), s.NoShrink(true), s.BorderWidth(1))
+	checkboxLabelBase    = s.Of(s.TextColor(s.Palette.Text), s.MinWidth(0), s.Wrap(true))
+)
+
+func Checkbox(checked *ui.Signal[bool], label string) ui.Element {
+	return checkboxWithLabel(checked, label, Type.Small, 500)
 }
 
-func CompactCheckbox(c *ui.Context, checked *bool, label string) ui.Element {
-	return checkboxWithLabel(c, checked, label, Type.UI, 400)
+func CompactCheckbox(checked *ui.Signal[bool], label string) ui.Element {
+	return checkboxWithLabel(checked, label, Type.UI, 400)
 }
 
-func checkboxWithLabel(c *ui.Context, checked *bool, label string, style TypeStyle, weight int) ui.Element {
-	control := ui.CheckboxBase(c, checked).Gap(checkboxGap).AlignItems(ui.Center).FocusRing(false)
-	state := ui.CheckOff
-	if *checked {
-		state = ui.CheckOn
+func checkboxWithLabel(checked *ui.Signal[bool], label string, textStyle TypeStyle, weight int) ui.Element {
+	control := ui.CheckboxBase(checked).Style(checkboxControlStyle).FocusRing(false)
+	state := func() ui.CheckState {
+		if checked.Get() {
+			return ui.CheckOn
+		}
+		return ui.CheckOff
 	}
-	checkboxFace(c, control, state, label, style, weight)
+	checkboxFace(control, state, label, textStyle, weight)
 	return control
 }
 
-func CheckboxState(c *ui.Context, state *ui.CheckState, label string) ui.Element {
-	control := ui.CheckboxStateBase(c, state).Gap(checkboxGap).AlignItems(ui.Center).FocusRing(false)
-	CheckboxFace(c, control, *state, label)
+func CheckboxState(state *ui.Signal[ui.CheckState], label string) ui.Element {
+	control := ui.CheckboxStateBase(state).Style(checkboxControlStyle).FocusRing(false)
+	CheckboxFace(control, state.Get, label)
 	return control
 }
 
-func CheckboxFace(c *ui.Context, control ui.Element, state ui.CheckState, label string) {
-	checkboxFace(c, control, state, label, Type.Small, 500)
+func CheckboxFace(control ui.Element, state func() ui.CheckState, label string) {
+	checkboxFace(control, state, label, Type.Small, 500)
 }
 
-func checkboxFace(c *ui.Context, control ui.Element, state ui.CheckState, label string, style TypeStyle, weight int) {
+func checkboxFace(control ui.Element, state func() ui.CheckState, label string, textStyle TypeStyle, weight int) {
+	c := ui.Current()
+	control.Group()
 	control.Children(func() {
-		fill, border := Colors.Paper, Colors.Ink3
-		if state != ui.CheckOff {
-			fill, border = Tones.Accent.Solid, Tones.Accent.Solid
-		} else if control.Hovered() {
-			fill, border = Colors.AccentSoft, Tones.Accent.Solid
-		}
-		if c.Preferences().HighContrast && state == ui.CheckOff {
-			border = Colors.Ink2
-		}
-		focusVisible := control.FocusVisible()
-		box := ui.Box(c).Size(checkboxSize, checkboxSize).Radius(Radii.XS).Shrink(0).
-			Background(fill).Border(1, border).AccessHidden(true)
+		box := ui.Box().Style(checkboxBoxBaseStyle, s.Dynamic(func() s.Attr {
+			tok := TokensOf(c)
+			st := state()
+			if st != ui.CheckOff {
+				return s.Of(s.Background(tok.Tones.Accent.Solid), s.BorderColor(tok.Tones.Accent.Solid))
+			}
+			border := tok.Colors.Ink3
+			if c.Preferences().HighContrast {
+				border = tok.Colors.Ink2
+			}
+			return s.Of(
+				s.Background(tok.Colors.Paper),
+				s.BorderColor(border),
+				s.GroupHover(s.Background(tok.Colors.AccentSoft), s.BorderColor(tok.Tones.Accent.Solid)),
+			)
+		})).AccessHidden(true)
+		var curState ui.CheckState
+		var focusVisible bool
+		ui.Effect(func() {
+			curState = state()
+			focusVisible = control.FocusVisible()
+			box.Repaint()
+		})
 		box.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			switch state {
+			tok := TokensIn(p)
+			switch curState {
 			case ui.CheckOn:
 				var mark ui.Path
 				mark.MoveTo(r.X+r.W*0.22, r.Y+r.H*0.52).
 					LineTo(r.X+r.W*0.42, r.Y+r.H*0.71).
 					LineTo(r.X+r.W*0.78, r.Y+r.H*0.31)
-				p.StrokePath(&mark, checkboxStroke, Tones.Accent.OnSolid)
+				p.StrokePath(&mark, checkboxStroke, tok.Tones.Accent.OnSolid)
 			case ui.CheckMixed:
-				p.Line(r.X+r.W*0.25, r.Y+r.H*0.5, r.X+r.W*0.75, r.Y+r.H*0.5, checkboxStroke, Tones.Accent.OnSolid)
+				p.Line(r.X+r.W*0.25, r.Y+r.H*0.5, r.X+r.W*0.75, r.Y+r.H*0.5, checkboxStroke, tok.Tones.Accent.OnSolid)
 			}
 			if focusVisible {
-				p.FocusRing(r, [4]float32{Radii.XS, Radii.XS, Radii.XS, Radii.XS})
+				p.FocusRing(r, Radii.XS)
 			}
 		})
 		if label != "" {
-			style.Apply(ui.Text(c, label)).FontWeight(weight).TextColor(Colors.Ink).MinWidth(0).Wrap().AccessHidden(true)
+			ui.Text(label).Style(textStyle.Attr(), s.FontWeight(s.Weight(weight)), checkboxLabelBase).AccessHidden(true)
 		}
 	})
 	if label != "" {

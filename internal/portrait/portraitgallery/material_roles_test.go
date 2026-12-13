@@ -4,16 +4,18 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestGlassSelectionShowsReliefInBothAppearances(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	space, _ := portrait.SpaceNamed("JiaWood")
 	for _, appearance := range []portrait.Appearance{portrait.Light, portrait.Dark} {
 		t.Run(string(appearance), func(t *testing.T) {
-			portrait.Use(space, appearance == portrait.Dark)
-			app := ui.NewTester(func(c *ui.Context) { MaterialRoles(c) }, 1040, 640)
+			app := ui.NewTester(func() {
+				portrait.SetTheme(space, appearance == portrait.Dark)
+				MaterialRoles()
+			}, 1040, 640)
 			app.SetScale(2)
 			selection, ok := app.AccessByRole(ui.RoleGroup, "Glass selection")
 			if !ok {
@@ -37,17 +39,19 @@ func TestGlassSelectionShowsReliefInBothAppearances(t *testing.T) {
 			if near, far := luma(bottom+3), luma(bottom+20); near >= far-4 {
 				t.Errorf("no short shadow on the glass: near %d, far %d", near, far)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
 
 func TestTextActionSamplesHaveAVisibleLowerEdge(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	space, _ := portrait.SpaceNamed("BingFire")
 	for _, appearance := range []portrait.Appearance{portrait.Light, portrait.Dark} {
 		t.Run(string(appearance), func(t *testing.T) {
-			portrait.Use(space, appearance == portrait.Dark)
-			app := ui.NewTester(func(c *ui.Context) { MaterialRoles(c) }, 1040, 660)
+			app := ui.NewTester(func() {
+				portrait.SetTheme(space, appearance == portrait.Dark)
+				MaterialRoles()
+			}, 1040, 660)
 			app.SetScale(2)
 			img := app.Image()
 			for _, name := range []string{"Open Folder", "Cancel"} {
@@ -65,6 +69,7 @@ func TestTextActionSamplesHaveAVisibleLowerEdge(t *testing.T) {
 					t.Errorf("%q lower edge does not read as a bevel: edge %d vs face %d", name, edge, face)
 				}
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }

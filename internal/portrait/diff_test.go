@@ -4,11 +4,12 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestDiffTokensMatchTheirLockedValues(t *testing.T) {
-	d := portrait.Diff
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	d := tok.Diff
 	for _, tc := range []struct {
 		name          string
 		got           portrait.TypeStyle
@@ -23,10 +24,10 @@ func TestDiffTokensMatchTheirLockedValues(t *testing.T) {
 			t.Errorf("%s = %+v, want %v/%v in %q", tc.name, tc.got, tc.size, tc.leading, tc.family)
 		}
 	}
-	if !sameColor(d.Delete, ui.RGBA(171, 55, 47, 0.10)) {
+	if !sameColor(d.Delete, s.RGBA(171, 55, 47, 0.10)) {
 		t.Errorf("delete %+v", d.Delete)
 	}
-	if !sameColor(d.Insert, portrait.Colors.Success.Alpha(0.12)) {
+	if !sameColor(d.Insert, tok.Colors.Success.Alpha(0.12)) {
 		t.Errorf("insert %+v", d.Insert)
 	}
 	if !near(d.NumberWidth, 21.6) || !near(d.SigilWidth, 10.8) {

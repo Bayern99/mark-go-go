@@ -1,6 +1,7 @@
 package portrait
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,280 +19,329 @@ const (
 
 type feedback struct {
 	rest, hover, press Surface
-	ink, hoverInk      ui.Color
+	ink, hoverInk      s.Color
 	sink               float32
 }
 
-var (
-	looks [ActionSecondary + 1]feedback
-	Rings struct{ Field, Editing, Invalid Shadows }
-)
-
-func controlLooks(dark bool) {
+func controlLooksFor(colors Palette, materials MaterialSet, tones ToneScale, danger [3]Surface, dark bool) ([ActionSecondary + 1]feedback, RingSet) {
 	quietPress := flat(black(0.11))
 	if dark {
 		quietPress = flat(white(0.13))
 	}
-	looks = [ActionSecondary + 1]feedback{
-		Raised: {Materials.Raised, Materials.RaisedHover, Materials.RaisedPress, Colors.Ink, Colors.Ink, 0.975},
-		Accent: {Materials.AccentRaised, Materials.AccentRaisedHover, Materials.AccentRaisedPress, Colors.OnAccent, Colors.OnAccent, 0.975},
-		Quiet:  {flat(ui.Transparent), Materials.Row, quietPress, Colors.Ink2, Colors.Ink, 0.97},
-		Danger: {dangerRest, dangerHover, dangerPress, Tones.Danger.OnSolid, Tones.Danger.OnSolid, 0.975},
-		Link:   {flat(ui.Transparent), flat(ui.Transparent), flat(Colors.AccentSoft), Colors.Accent, Colors.Accent, 0.975},
+	l := [ActionSecondary + 1]feedback{
+		Raised: {materials.Raised, materials.RaisedHover, materials.RaisedPress, colors.Ink, colors.Ink, 0.975},
+		Accent: {materials.AccentRaised, materials.AccentRaisedHover, materials.AccentRaisedPress, colors.OnAccent, colors.OnAccent, 0.975},
+		Quiet:  {flat(s.Transparent), materials.Row, quietPress, colors.Ink2, colors.Ink, 0.97},
+		Danger: {danger[0], danger[1], danger[2], tones.Danger.OnSolid, tones.Danger.OnSolid, 0.975},
+		Link:   {flat(s.Transparent), flat(s.Transparent), flat(colors.AccentSoft), colors.Accent, colors.Accent, 0.975},
 	}
-	looks[ActionPrimary] = actionRelief(looks[Accent], true, dark)
-	looks[ActionSecondary] = actionRelief(looks[Raised], false, dark)
-	Rings = struct{ Field, Editing, Invalid Shadows }{
-		Field:   Shadows{out(0, 0, 0, 1, Colors.Accent), out(0, 0, 0, 3, Colors.Focus)},
-		Editing: Shadows{out(0, 0, 0, 1, Colors.Accent), out(0, 0, 0, 3, Colors.Focus)},
-		Invalid: Shadows{out(0, 0, 0, 1, Colors.Danger), out(0, 0, 0, 3, Tones.Danger.Soft)},
+	l[ActionPrimary] = actionRelief(l[Accent], true, dark)
+	l[ActionSecondary] = actionRelief(l[Raised], false, dark)
+	rings := RingSet{
+		Field:   Shadows{out(0, 0, 0, 1, colors.Accent), out(0, 0, 0, 3, colors.Focus)},
+		Editing: Shadows{out(0, 0, 0, 1, colors.Accent), out(0, 0, 0, 3, colors.Focus)},
+		Invalid: Shadows{out(0, 0, 0, 1, colors.Danger), out(0, 0, 0, 3, tones.Danger.Soft)},
+	}
+	return l, rings
+}
+
+func lookInkColor(look Look) s.Color {
+	switch look {
+	case Accent, ActionPrimary, Danger:
+		return s.Palette.AccentText
+	case Link:
+		return s.Palette.Accent
+	case Quiet:
+		return s.Color{}
+	default:
+		return s.Palette.Text
 	}
 }
 
-type hoverKey struct{}
-type pressKey struct{}
-
-var (
-	hoverAnimKey  any = hoverKey{}
-	pressAnimKey  any = pressKey{}
-	revealAnimKey any = revealKey{}
-)
-
-func hoverProgress(e ui.Element, on bool) float32 {
-	if on || Motion.Hover == 0 {
-		return e.Jump(hoverAnimKey, flag(on))
-	}
-	return e.AnimateTo(hoverAnimKey, 0, ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()})
+func Press(b ui.Element, look Look) s.Color {
+	return pressLook(b, look, false, false)
 }
 
-func pressProgress(e ui.Element, pressed bool) float32 {
-	if !pressed {
-		return e.Jump(pressAnimKey, 0)
+func pressLook(b ui.Element, look Look, selected, disabled bool) s.Color {
+	c := ui.Current()
+	if disabled {
+		b.Style(s.Dynamic(func() s.Attr {
+			return TokensOf(c).lookDisabledAttrs[look]
+		}))
+		return s.Color{}
 	}
-	if Motion.Press == 0 {
-		return e.Jump(pressAnimKey, 1)
+	press := ui.NewAnimated(0, ui.Animation{Duration: Motion.Press, Ease: easePress})
+	heldOutside := ui.NewSignal(false)
+	var held, over bool
+	syncPress := func() {
+		heldOutside.Set(held && !over)
+		if !held || !over {
+			press.Jump(0)
+			return
+		}
+		if Motion.Press == 0 {
+			press.Jump(1)
+			return
+		}
+		press.Jump(0.3)
+		press.Set(1)
 	}
-	const initial = 0.3
-	p := e.AnimateTo(pressAnimKey, 1, ui.Animation{Duration: Motion.Press, Ease: easePress})
-	return initial + (1-initial)*p
+	b.OnPointer(func(ev ui.PointerEvent) {
+		if !held || ev.Kind != ui.PointerMove {
+			return
+		}
+		r := b.Bounds()
+		in := ev.X >= 0 && ev.Y >= 0 && ev.X <= r.W && ev.Y <= r.H
+		if in != over {
+			over = in
+			syncPress()
+		}
+	})
+	b.OnPress(func(down bool) {
+		held = down
+		over = down
+		syncPress()
+	})
+	b.Style(s.Dynamic(func() s.Attr {
+		tok := TokensOf(c)
+		p := press.Get()
+		if heldOutside.Get() {
+			if selected {
+				return tok.lookSelectedAttrs[look]
+			}
+			return tok.lookRestAttrs[look]
+		}
+		if p <= 0 {
+			if selected {
+				return tok.lookSelectedAttrs[look]
+			}
+			return tok.lookAttrs[look]
+		}
+		if p >= 1 {
+			return tok.lookPressedAttrs[look]
+		}
+		f := tok.looks[look]
+		base := f.hover
+		if selected {
+			base = selectedButtonSurfaceFor(look, tok.looks, tok.Materials)
+		}
+		scale := 1 - (1-f.sink)*p
+		return s.Of(
+			base.Mix(f.press, p).Attr(),
+			s.TextColor(f.hoverInk),
+			s.Origin(0.5, 0.5),
+			s.Y(0.5*p),
+			s.Scale(scale),
+		)
+	}))
+	return lookInkColor(look)
 }
 
-func Press(b ui.Element, look Look) ui.Color {
-	ink, _, _ := pressLook(b, looks[look])
-	return ink
+func RowHoverAttr() s.Attr {
+	c := ui.Current()
+	return s.Dynamic(func() s.Attr {
+		return TokensOf(c).rowHoverAttr
+	})
 }
 
-func pressLook(b ui.Element, f feedback) (ink ui.Color, hovered, pressed bool) {
-	if b.IsDisabled() {
-		f.rest.Apply(b)
-		b.TransformOrigin(0.5, 0.5).Translate(0, 0).Scale(1, 1)
-		return f.ink, false, false
-	}
-	hovered, pressed = controlInteraction(b, b.Hovered())
-	h := hoverProgress(b, hovered)
-	p := pressProgress(b, pressed)
-	f.rest.Mix(f.hover, h).Mix(f.press, p).Apply(b)
-	scale := 1 - (1-f.sink)*p
-	b.TransformOrigin(0.5, 0.5).Translate(0, 0.5*p).Scale(scale, scale)
-	if hovered || pressed {
-		return f.hoverInk, hovered, pressed
-	}
-	return f.ink, hovered, pressed
+func RowHover(row ui.Element) ui.Element {
+	return row.Style(RowHoverAttr())
 }
 
-func controlInteraction(e ui.Element, hovered bool) (bool, bool) {
-	if button, captured := e.PressedButton(); captured && button == 0 {
-		_, _, inside := e.PointerPosition()
-		hovered = hovered && inside
-	}
-	return hovered, e.Pressed()
+func RowHoverWhen(row ui.Element, enabled func() bool) ui.Element {
+	c := ui.Current()
+	return row.Style(s.Dynamic(func() s.Attr {
+		if !enabled() {
+			return s.Of(ui.GradientFill(nil), s.Background(s.Transparent))
+		}
+		return TokensOf(c).rowHoverAttr
+	}))
 }
 
-func RowHover(row ui.Element, on bool) {
-	hovered, pressed := controlInteraction(row, on)
-	RowFeedback(row, hovered, pressed)
+func RowFeedback(row ui.Element, hovered, pressed func() bool) ui.Element {
+	c := ui.Current()
+	return row.Style(s.Dynamic(func() s.Attr {
+		tok := TokensOf(c)
+		if pressed != nil && pressed() {
+			return tok.rowPressAttr
+		}
+		if hovered != nil && hovered() {
+			return tok.Materials.Row.Attr()
+		}
+		return s.Of(ui.GradientFill(nil), s.Background(s.Transparent))
+	}))
 }
 
-func RowFeedback(row ui.Element, hovered, pressed bool) {
-	h := hoverProgress(row, hovered)
-	p := pressProgress(row, pressed)
-	if h == 0 && p == 0 {
-		return
-	}
-	flat(ui.Transparent).Mix(Materials.Row, h).Mix(looks[Quiet].press, p).Apply(row)
+func Reveal(e ui.Element, on func() bool) ui.Element {
+	return e.Style(s.Opacity(func() float32 {
+		if on() {
+			return 1
+		}
+		return 0
+	}))
 }
 
-func ClearHover(e ui.Element) {
-	e.Jump(hoverAnimKey, 0)
-	e.Jump(pressAnimKey, 0)
-}
-
-func Reveal(e ui.Element, on bool) ui.Element {
-	if on || Motion.Hover == 0 {
-		return e.Opacity(e.Jump(revealAnimKey, flag(on)))
-	}
-	return e.Opacity(e.AnimateTo(revealAnimKey, 0, ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()}))
-}
-
-func RevealFor(c *ui.Context, e ui.Element, on bool) ui.Element {
-	visible := on || !c.Preferences().Hover()
-	if visible || c.Preferences().ReduceMotion || Motion.Hover == 0 {
-		return e.Opacity(e.Jump(revealAnimKey, flag(visible)))
-	}
-	return e.Opacity(e.AnimateTo(revealAnimKey, 0, ui.Animation{Duration: Motion.Hover, Ease: Motion.EaseOut.Easing()}))
-}
-
-type revealKey struct{}
-
-func flag(b bool) float32 {
-	if b {
-		return 1
-	}
-	return 0
+func RevealFor(e ui.Element, on func() bool) ui.Element {
+	c := ui.Current()
+	return e.Style(s.Opacity(func() float32 {
+		if on() || !c.Preferences().Hover() {
+			return 1
+		}
+		return 0
+	}))
 }
 
 type Segments struct {
 	group string
 }
 
-var segmentTracks = map[string]*Segments{}
+var (
+	trackBaseStyle    = s.Of(s.Padding(2), s.Gap(2), s.Radius(Radii.Track), s.Align(s.Center))
+	segmentBaseStyle  = s.Of(s.Height(Sizes.Regular-4), s.Padding(0, 10), s.Radius(Radii.Segment), s.Align(s.Center), s.Justify(s.Center), s.MinWidth(0))
+	segmentTitleStyle = s.Of(Type.UI.Attr(), s.FontWeight(500), s.ZIndex(1), s.MaxLines(1), s.Ellipsis("…"))
+	capsuleBaseStyle  = s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
+	echoHoverStyle    = s.Of(capsuleBaseStyle, s.Radius(Radii.M))
+)
 
-func segmentsFor(group string) *Segments {
-	if s := segmentTracks[group]; s != nil {
-		return s
-	}
-	if len(segmentTracks) >= 256 {
-		clear(segmentTracks)
-	}
-	s := &Segments{group: group}
-	segmentTracks[group] = s
-	return s
-}
-
-func Track(c *ui.Context, group string, build func(s *Segments)) ui.Element {
-	t := ui.Row(c.Key(BoxKey(JoinKey("track:", group)))).Role(ui.RoleTabList).FocusGroup(ui.Horizontal).Padding(2).Gap(2).Radius(Radii.Track).AlignItems(ui.Center)
-	Materials.Track.Apply(t)
-	s := segmentsFor(group)
-	t.Children(func() { build(s) })
+func Track(group string, build func(seg *Segments)) ui.Element {
+	t := ui.Row().Key(BoxKey(JoinKey("track:", group))).Role(ui.RoleTabList).FocusGroup(ui.Horizontal).
+		Style(trackBaseStyle, DynamicStyle(func(tok *Tokens) s.Attr { return tok.trackAttr }))
+	seg := &Segments{group: group}
+	t.Children(func() { build(seg) })
 	return t
 }
 
-func (s *Segments) Segment(c *ui.Context, title, label string, selected bool) ui.Element {
-	return s.SegmentKey(c, label, title, label, selected)
+func (seg *Segments) Segment(title, label string, selected func() bool) ui.Element {
+	return seg.SegmentKey(label, title, label, selected)
 }
 
-func (s *Segments) SegmentKey(c *ui.Context, key, title, label string, selected bool) ui.Element {
-	b := ui.ButtonBase(c.Key(BoxKey(key))).Label(label).Role(ui.RoleTab).AccessSelected(selected).Height(Sizes.Regular-4).Padding(0, 10).Radius(Radii.Segment).AlignItems(ui.Center).Justify(ui.Center).MinWidth(0)
-	if selected {
-		ClearHover(b)
-	} else {
-		RowHover(b, b.Hovered())
-		b.ZIndex(1)
-	}
-	ink := Colors.Ink2
-	if selected || b.Hovered() {
-		ink = Colors.Ink
-	}
+func (seg *Segments) SegmentKey(key, title, label string, selected func() bool) ui.Element {
+	c := ui.Current()
+	b := ui.ButtonBase().Key(BoxKey(key)).Label(label).Role(ui.RoleTab).AccessSelected(selected).
+		Style(segmentBaseStyle, s.Dynamic(func() s.Attr {
+			tok := TokensOf(c)
+			if selected() {
+				return s.Of(s.TextColor(tok.Colors.Ink), s.ZIndex(0))
+			}
+			return s.Of(tok.rowHoverAttr, s.TextColor(tok.Colors.Ink2), s.Hover(s.TextColor(tok.Colors.Ink)), s.ZIndex(1))
+		}))
 	b.Children(func() {
-		s.Capsule(c, b, selected)
-		Type.UI.Apply(ui.Text(c, title)).FontWeight(500).TextColor(ink).ZIndex(1).MaxLines(1).Ellipsis("…")
+		seg.Capsule(b, selected)
+		ui.Text(title).Style(segmentTitleStyle)
 	})
 	return b
 }
 
-func (s *Segments) Capsule(c *ui.Context, owner ui.Element, selected bool) {
-	capsule(c, owner, selected, s.group, Radii.Segment, Materials.PaperCapsule)
+func (seg *Segments) Capsule(owner ui.Element, selected func() bool) {
+	capsule(owner, selected, seg.group, Radii.Segment, func(tok *Tokens) s.Attr { return tok.paperCapsuleAttr })
 }
 
-func RowCapsule(c *ui.Context, owner ui.Element, selected bool, group string) {
-	capsule(c, owner, selected, group, Radii.M, Materials.PaperCapsule)
+func RowCapsule(owner ui.Element, selected func() bool, group string) {
+	capsule(owner, selected, group, Radii.M, func(tok *Tokens) s.Attr { return tok.paperCapsuleAttr })
 }
 
-func RowWash(c *ui.Context, owner ui.Element, selected bool, group string) {
-	capsule(c, owner, selected, group, Radii.M, flat(Materials.Echo))
-	if !selected {
-		return
-	}
-	hover := ui.Row(c.Key("echo-hover")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(Radii.M).AccessHidden(true).IgnoreInput(true)
-	RowHover(hover, owner.Hovered())
+func RowWash(owner ui.Element, selected func() bool, group string) {
+	owner.Group()
+	capsule(owner, selected, group, Radii.M, func(tok *Tokens) s.Attr { return tok.echoAttr })
+	ui.Show(selected, func() {
+		ui.Row().Key("echo-hover").Style(echoHoverStyle, DynamicStyle(func(tok *Tokens) s.Attr {
+			return s.Of(
+				s.GroupHover(tok.Materials.Row.Attr()),
+				s.GroupPressed(tok.rowPressAttr),
+			)
+		})).AccessHidden(true).IgnoreInput(true)
+	})
 }
 
-func capsule(c *ui.Context, _ ui.Element, selected bool, group string, radius float32, surface Surface) {
-	if !selected {
-		return
-	}
-	capsule := ui.Row(c.Key("capsule")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(radius).AccessHidden(true).IgnoreInput(true)
-	surface.Apply(capsule)
+func capsule(_ ui.Element, selected func() bool, group string, radius float32, surface func(*Tokens) s.Attr) {
+	var trans s.Attr
 	if group != "" {
-		capsule.Transition(CapsuleTransition(c, JoinKey("capsule:", group)))
+		trans = CapsuleTransition(JoinKey("capsule:", group))
 	}
+	ui.Show(selected, func() {
+		cap := ui.Row().Key("capsule").Style(capsuleBaseStyle, s.Radius(radius), DynamicStyle(surface)).
+			AccessHidden(true).IgnoreInput(true)
+		if group != "" {
+			cap.Style(trans)
+		}
+	})
 }
 
-func InputFrame(c *ui.Context) ui.Element {
-	f := ui.Row(c).Height(Form.Field).Padding(0, Form.PopoverPad, 0, Form.PadX).Gap(Form.Gap).Radius(Radii.M).AlignItems(ui.Center)
-	if f.FocusWithin() {
-		Surface{From: Colors.Paper, To: Colors.Paper, Shadows: Rings.Field}.Apply(f)
-	} else {
-		Materials.Sunken.Apply(f)
-	}
-	return f
+var inputFrameBaseStyle = s.Of(s.Height(Form.Field), s.Padding(0, Form.PopoverPad, 0, Form.PadX), s.Gap(Form.Gap), s.Radius(Radii.M), s.Align(s.Center))
+
+func InputFrame() ui.Element {
+	return ui.Row().Style(inputFrameBaseStyle, DynamicStyle(func(tok *Tokens) s.Attr {
+		return s.Of(tok.sunkenAttr, s.FocusWithin(tok.fieldFocusAttr))
+	}))
 }
 
 type PopoverSpec struct {
 	Width, MaxHeight float32
 	Title            string
-	Placement        ui.Anchor
+	Placement        ui.Placement
 	Opaque           bool
 	Keyboard         bool
+	OnPanel          func(ui.Element)
 }
 
-func PopoverWithSpec(c *ui.Context, anchor ui.Element, open *bool, spec PopoverSpec, build func()) ui.Element {
-	return popover(c, anchor, open, spec, func() {
+var (
+	popoverPanelBaseStyle  = s.Of(s.Padding(Form.PopoverPad), s.Radius(Radii.L), s.Gap(Form.PopoverGap))
+	popoverHeaderBaseStyle = s.Of(s.Width(s.Fill), s.Height(Form.PopoverHeader), s.Padding(0, Form.PadX), s.Align(s.Center))
+)
+
+func popoverPopAttr() s.Attr {
+	c := ui.Current()
+	return s.Dynamic(func() s.Attr { return TokensOf(c).popAttr })
+}
+
+func PopoverWithSpec(anchor ui.Element, open *ui.Signal[bool], spec PopoverSpec, build func()) {
+	popover(anchor, open, spec, func() {
 		body := func() {
 			if spec.Title != "" {
-				ui.Row(c).FillWidth().Height(Form.PopoverHeader).Padding(0, Form.PadX).AlignItems(ui.Center).Children(func() {
-					PanelTitle(c, spec.Title)
+				ui.Row().Style(popoverHeaderBaseStyle).Children(func() {
+					PanelTitle(spec.Title)
 				})
 			}
 			build()
 		}
 		if spec.MaxHeight > 0 {
-			ui.Scroll(c).MaxHeight(spec.MaxHeight).Children(body)
+			ui.ScrollView().Style(s.MaxHeight(spec.MaxHeight)).Children(body)
 		} else {
 			body()
 		}
 	})
 }
 
-func Popover(c *ui.Context, anchor ui.Element, open *bool, build func()) ui.Element {
-	return popover(c, anchor, open, PopoverSpec{}, build)
+func Popover(anchor ui.Element, open *ui.Signal[bool], build func()) {
+	popover(anchor, open, PopoverSpec{}, build)
 }
 
-func popover(c *ui.Context, anchor ui.Element, open *bool, spec PopoverSpec, build func()) ui.Element {
-	keys := ui.Local(anchor, "popover keys", func() KeyTrigger { return KeyTrigger{} })
-	keyboard := spec.Keyboard || keys != nil && keys.Live(c) || anchor.FocusVisible()
-	return ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
-		panel.ObserveInput(func(ev ui.InputEvent) {
-			if keys != nil {
-				keys.Observe(ev)
-			}
+func popover(anchor ui.Element, open *ui.Signal[bool], spec PopoverSpec, build func()) {
+	place := spec.Placement
+	if place.Offset == 0 {
+		place.Offset = Form.PopoverPad
+	}
+	if spec.Width == 0 {
+		place.MatchWidth = true
+	}
+	widthStyle := s.Attr{}
+	if spec.Width > 0 {
+		widthStyle = s.Width(spec.Width)
+	}
+	ui.PopoverBase(anchor, open, func(panel ui.Element) {
+		c := ui.Current()
+		motion := Overlays.Popup.AttrFunc(func() bool {
+			return spec.Keyboard || c.KeyboardInput() || anchor.FocusVisible()
 		})
-		anchor.ObserveInput(func(ev ui.InputEvent) {
-			if keys != nil && ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape {
-				keys.dismiss = true
-			}
-		})
-		panel.MinWidth(anchor.Bounds().W).Padding(Form.PopoverPad).Radius(Radii.L).Gap(Form.PopoverGap)
-		if spec.Placement == ui.AnchorTopStart {
-			panel.Margin(0, 0, Form.PopoverPad, 0).AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart)
-		} else {
-			panel.Margin(Form.PopoverPad, 0, 0, 0)
-		}
+		popStyle := popoverPopAttr()
 		if spec.Width > 0 {
-			panel.Width(spec.Width)
+			panel.Style(popoverPanelBaseStyle, widthStyle, popStyle, motion)
+		} else {
+			panel.Style(popoverPanelBaseStyle, popStyle, motion)
 		}
-		Materials.Pop.Apply(panel)
-		panel.AttachedOrigin().Transition(Overlays.Popup.Transition(c, keyboard))
+		if spec.OnPanel != nil {
+			spec.OnPanel(panel)
+		}
 		build()
-	})
+	}, place)
 }

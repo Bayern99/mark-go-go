@@ -3,13 +3,14 @@ package portrait
 import (
 	"hash/fnv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type Scheme struct {
-	From, To, Paper, Code ui.Color
-	Accent, Mark          ui.Color
-	Success, Warn, Danger ui.Color
+	From, To, Paper, Code s.Color
+	Accent, Mark          s.Color
+	Success, Warn, Danger s.Color
 }
 
 type Space struct {
@@ -35,21 +36,21 @@ const (
 )
 
 var (
-	lightSuccess, lightWarn, lightDanger = ui.Hex("#1A6840"), ui.Hex("#815F25"), ui.Hex("#AB372F")
-	darkSuccess, darkWarn, darkDanger    = ui.Hex("#A4C2A8"), ui.Hex("#D8C37C"), ui.Hex("#F6AD8F")
+	lightSuccess, lightWarn, lightDanger = s.Hex("#1A6840"), s.Hex("#815F25"), s.Hex("#AB372F")
+	darkSuccess, darkWarn, darkDanger    = s.Hex("#A4C2A8"), s.Hex("#D8C37C"), s.Hex("#F6AD8F")
 )
 
 func light(from, to, paper, code, accent, mark string) Scheme {
-	return Scheme{ui.Hex(from), ui.Hex(to), ui.Hex(paper), ui.Hex(code), ui.Hex(accent), ui.Hex(mark), lightSuccess, lightWarn, lightDanger}
+	return Scheme{s.Hex(from), s.Hex(to), s.Hex(paper), s.Hex(code), s.Hex(accent), s.Hex(mark), lightSuccess, lightWarn, lightDanger}
 }
 
 func dark(from, to, paper, code, accent, mark string) Scheme {
-	return Scheme{ui.Hex(from), ui.Hex(to), ui.Hex(paper), ui.Hex(code), ui.Hex(accent), ui.Hex(mark), darkSuccess, darkWarn, darkDanger}
+	return Scheme{s.Hex(from), s.Hex(to), s.Hex(paper), s.Hex(code), s.Hex(accent), s.Hex(mark), darkSuccess, darkWarn, darkDanger}
 }
 
-func (s Scheme) elements(success, warn, danger ui.Color) Scheme {
-	s.Success, s.Warn, s.Danger = success, warn, danger
-	return s
+func (sc Scheme) elements(success, warn, danger s.Color) Scheme {
+	sc.Success, sc.Warn, sc.Danger = success, warn, danger
+	return sc
 }
 
 var Spaces = [...]Space{
@@ -90,8 +91,8 @@ var Spaces = [...]Space{
 		Light: light("#E8F4F8", "#C6E3E1", "#FFFFFF", "#F2F7F7", "#126E82", "#126E82"),
 		Dark:  dark("#0F1A20", "#223E36", "#141A1A", "#1C2524", "#A0D6B4", "#A0D6B4")},
 	{Name: "WoodFire", Label: "Wood–Fire", Element: "木生火 · 敷荣", Polarity: PolarityCycle, PlateBase: "wood_fire", FocalX: 0.64, FocalY: 0.65,
-		Light: light("#EEF7F2", "#F7CFBA", "#FFFFFF", "#FBF6EE", "#AB372F", "#AB372F").elements(lightSuccess, ui.Hex("#964D22"), lightDanger),
-		Dark:  dark("#141E1B", "#481E1C", "#1B1817", "#25201E", "#F6AD8F", "#F6AD8F").elements(ui.Hex("#A0D6B4"), ui.Hex("#E2C17C"), darkDanger)},
+		Light: light("#EEF7F2", "#F7CFBA", "#FFFFFF", "#FBF6EE", "#AB372F", "#AB372F").elements(lightSuccess, s.Hex("#964D22"), lightDanger),
+		Dark:  dark("#141E1B", "#481E1C", "#1B1817", "#25201E", "#F6AD8F", "#F6AD8F").elements(s.Hex("#A0D6B4"), s.Hex("#E2C17C"), darkDanger)},
 	{Name: "FireEarth", Label: "Fire–Earth", Element: "火生土 · 温煦", Polarity: PolarityCycle, PlateBase: "fire_earth", FocalX: 0.52, FocalY: 0.68,
 		Light: light("#E0E7EF", "#F2E6CE", "#FFFFFF", "#F9F5F0", "#964D22", "#964D22"),
 		Dark:  dark("#2B333E", "#503E2A", "#211D19", "#2C2620", "#F7DA94", "#F7DA94")},
@@ -99,8 +100,8 @@ var Spaces = [...]Space{
 		Light: light("#F2F0E6", "#D9CBB8", "#FFFFFF", "#F7F6F3", "#503E2A", "#503E2A"),
 		Dark:  dark("#0E100F", "#1F2623", "#171817", "#202221", "#F1F0ED", "#F1F0ED")},
 	{Name: "MetalWater", Label: "Metal–Water", Element: "金生水 · 淬清", Polarity: PolarityCycle, PlateBase: "metal_water", FocalX: 0.68, FocalY: 0.62,
-		Light: light("#E0E7EF", "#D0DFE6", "#FFFFFF", "#F3F5F7", "#15559A", "#15559A").elements(lightSuccess, ui.Hex("#685E48"), lightDanger),
-		Dark:  dark("#0F1A20", "#142334", "#15181C", "#1D2229", "#A8C9E4", "#A8C9E4").elements(ui.Hex("#A4C2A8"), ui.Hex("#B5AA90"), darkDanger)},
+		Light: light("#E0E7EF", "#D0DFE6", "#FFFFFF", "#F3F5F7", "#15559A", "#15559A").elements(lightSuccess, s.Hex("#685E48"), lightDanger),
+		Dark:  dark("#0F1A20", "#142334", "#15181C", "#1D2229", "#A8C9E4", "#A8C9E4").elements(s.Hex("#A4C2A8"), s.Hex("#B5AA90"), darkDanger)},
 }
 
 var DefaultSpace = Spaces[0]
@@ -112,9 +113,9 @@ var legacySpaceAliases = map[string]string{
 var legacySpaceSlots = [8]string{"FiveElements", "MetalWater", "WoodFire", "Earth", "Metal", "Wood", "Water", "Fire"}
 
 func SpaceNamed(name string) (Space, bool) {
-	for _, s := range Spaces {
-		if s.Name == name {
-			return s, true
+	for _, sp := range Spaces {
+		if sp.Name == name {
+			return sp, true
 		}
 	}
 	if canonical, ok := legacySpaceAliases[name]; ok {
@@ -146,89 +147,98 @@ func ResolveSpace(root, savedName string) Space {
 	return DefaultSpace
 }
 
-func (s Space) In(dark bool) Scheme {
+func (sp Space) In(dark bool) Scheme {
 	if dark {
-		return s.Dark
+		return sp.Dark
 	}
-	return s.Light
+	return sp.Light
 }
 
-func (s Space) Scheme() Scheme { return s.In(active.dark) }
-
-func (s Space) Paint(e ui.Element, translucent bool) ui.Element {
-	return s.Scenery().Paint(e, translucent)
+func (sp Space) Paint(e ui.Element, translucent bool) ui.Element {
+	c := ui.Current()
+	return e.Style(s.Dynamic(func() s.Attr {
+		tok := Resolve(sp, TokensOf(c).Dark)
+		if translucent {
+			return ui.GradientFill(tok.sceneryAlpha)
+		}
+		return ui.GradientFill(tok.sceneryOpaque)
+	}))
 }
 
-type Scenery [3]ui.Color
+type Scenery [3]s.Color
 
-func (s Space) Scenery() Scenery {
-	sc := s.Scheme()
-	colors := Scenery{sc.From.Mix(sc.To, 0.22), sc.From.Mix(sc.To, 0.64), sc.To}
-	if !active.dark {
-		for i := range colors {
-			colors[i] = colors[i].Mix(Colors.Ink, 0.06)
+func sceneryFor(space Space, colors Palette, dark bool) Scenery {
+	sc := space.In(dark)
+	out := Scenery{sc.From.Mix(sc.To, 0.22), sc.From.Mix(sc.To, 0.64), sc.To}
+	if !dark {
+		for i := range out {
+			out[i] = out[i].Mix(colors.Ink, 0.06)
 		}
 	}
-	return colors
+	return out
 }
 
-func (s Scenery) Mix(to Scenery, progress float32) Scenery {
+func (sp Space) Scenery(dark bool) Scenery {
+	return Resolve(sp, dark).scenery
+}
+
+func (sc Scenery) Mix(to Scenery, progress float32) Scenery {
 	if progress <= 0 {
-		return s
+		return sc
 	}
 	if progress >= 1 {
 		return to
 	}
-	for i := range s {
-		s[i] = s[i].MixOklab(to[i], progress)
+	for i := range sc {
+		sc[i] = sc[i].MixOklab(to[i], progress)
 	}
-	return s
+	return sc
 }
 
-type sceneryFill struct {
-	colors      Scenery
-	translucent bool
-	gradient    ui.LinearGradient
+func (sc Scenery) Attr(translucent bool) s.Attr {
+	return ui.GradientFill(sc.gradient(translucent))
 }
 
-func (s Scenery) Paint(e ui.Element, translucent bool) ui.Element {
-	fill := ui.Local(e, "scenery fill", func() sceneryFill { return sceneryFill{} })
-	if fill.colors != s || fill.translucent != translucent || fill.gradient.Stops == nil {
-		*fill = sceneryFill{colors: s, translucent: translucent, gradient: s.gradient(translucent)}
-	}
-	return e.LinearGradient(fill.gradient)
+func (sc Scenery) Paint(e ui.Element, translucent bool) ui.Element {
+	return e.Style(sc.Attr(translucent))
 }
 
-func (s Scenery) gradient(translucent bool) ui.LinearGradient {
+func (sc Scenery) gradient(translucent bool) ui.LinearGradient {
 	if translucent {
-		for i := range s {
-			s[i] = s[i].Alpha(sceneryTranslucent)
+		for i := range sc {
+			sc[i] = sc[i].Alpha(sceneryTranslucent)
 		}
 	}
 	return ui.LinearGradient{
 		Angle: sceneryAngle,
 		Oklab: true,
 		Stops: []ui.GradientStop{
-			{Color: s[0], At: 0},
-			{Color: s[1], At: 0.56},
-			{Color: s[2], At: 1},
+			{Color: sc[0], At: 0},
+			{Color: sc[1], At: 0.56},
+			{Color: sc[2], At: 1},
 		},
 	}
 }
 
-func (s Space) Preview(e ui.Element, dark bool) ui.Element {
-	sc := s.In(dark)
+func (sp Space) Preview(e ui.Element, dark bool) ui.Element {
+	sc := sp.In(dark)
 	return Scenery{sc.From.Mix(sc.To, 0.22), sc.From.Mix(sc.To, 0.64), sc.To}.Paint(e, false)
 }
 
-func (s Space) Swatch(e ui.Element) ui.Element {
-	sc := s.Scheme()
-	return e.Gradient(sc.Mark.Mix(sc.Paper, 0.28), sc.Mark, sceneryAngle)
+func (sp Space) Swatch(e ui.Element) ui.Element {
+	c := ui.Current()
+	return e.Style(s.Dynamic(func() s.Attr {
+		sc := sp.In(TokensOf(c).Dark)
+		return ui.GradientFill(ui.LinearGradient{From: sc.Mark.Mix(sc.Paper, 0.28), To: sc.Mark, Angle: sceneryAngle})
+	}))
 }
 
-func (s Space) Dot(e ui.Element) ui.Element {
-	sc := s.Scheme()
-	return e.LinearGradient(ui.LinearGradient{Angle: 135, Oklab: true, Stops: []ui.GradientStop{
-		{Color: sc.To}, {Color: sc.Mark, At: 1},
-	}})
+func (sp Space) Dot(e ui.Element) ui.Element {
+	c := ui.Current()
+	return e.Style(s.Dynamic(func() s.Attr {
+		sc := sp.In(TokensOf(c).Dark)
+		return ui.GradientFill(ui.LinearGradient{Angle: 135, Oklab: true, Stops: []ui.GradientStop{
+			{Color: sc.To}, {Color: sc.Mark, At: 1},
+		}})
+	}))
 }

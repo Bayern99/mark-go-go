@@ -3,12 +3,12 @@ package portrait
 import (
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 type TintFrame struct {
 	At      float32
-	Color   ui.Color
+	Color   s.Color
 	Opacity float32
 }
 
@@ -23,22 +23,20 @@ type HighlightSet struct {
 	Jump Highlight
 }
 
-var Highlights HighlightSet
-
 func highlightsFor(p Palette) HighlightSet {
 	return HighlightSet{
 		Jump: Highlight{Duration: Motion.Jump, Ease: Motion.EaseOut, Radius: 6, Frames: []TintFrame{
 			{At: 0, Color: p.Accent.Alpha(0.16), Opacity: 0.65},
 			{At: 0.35, Color: p.Accent.Alpha(0.12), Opacity: 1},
-			{At: 1, Color: ui.Transparent, Opacity: 1},
+			{At: 1, Color: s.Transparent, Opacity: 1},
 		}},
 	}
 }
 
-func (h Highlight) At(elapsed time.Duration) ui.Color {
+func (h Highlight) At(elapsed time.Duration) s.Color {
 	if len(h.Frames) == 0 || h.Duration <= 0 || elapsed >= h.Duration {
 		if len(h.Frames) == 0 {
-			return ui.Transparent
+			return s.Transparent
 		}
 		return h.Frames[len(h.Frames)-1].shown()
 	}
@@ -53,7 +51,7 @@ func (h Highlight) At(elapsed time.Duration) ui.Color {
 	return h.Frames[len(h.Frames)-1].shown()
 }
 
-func (f TintFrame) shown() ui.Color {
+func (f TintFrame) shown() s.Color {
 	c := f.Color
 	c.A = uint8(float32(c.A)*f.Opacity + 0.5)
 	return c

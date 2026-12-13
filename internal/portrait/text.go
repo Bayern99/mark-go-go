@@ -1,23 +1,34 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-func Label(c *ui.Context, value string) ui.Element {
-	return Type.UI.Apply(ui.Text(c, value)).FontWeight(500).TextColor(Colors.Ink)
+var (
+	labelTextStyle        = s.Of(Type.UI.Attr(), s.FontWeight(500), s.TextColor(s.Palette.Text))
+	captionTextStyle      = s.Of(Type.Meta.Attr(), s.TextColor(s.Palette.TextMuted))
+	sectionLabelTextStyle = s.Of(Shell.Section.Attr(), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
+	groupHeadingTextStyle = s.Of(Type.Small.Attr(), s.FontWeight(600), s.TextColor(s.Palette.Text))
+	panelTitleTextStyle   = s.Of(Type.UI.Attr(), s.FontWeight(600), s.TextColor(s.Palette.Text))
+)
+
+func Label(value string) ui.Element {
+	return ui.Text(value).Style(labelTextStyle)
 }
 
-func Caption(c *ui.Context, value string) ui.Element {
-	return Type.Meta.Apply(ui.Text(c, value)).TextColor(Colors.Ink3)
+func Caption(value string) ui.Element {
+	return ui.Text(value).Style(captionTextStyle)
 }
 
-func SectionLabel(c *ui.Context, value string) ui.Element {
-	return Shell.Section.Apply(ui.Text(c, value)).FontWeight(600).TextColor(Colors.Ink3)
+func SectionLabel(value string) ui.Element {
+	return ui.Text(value).Style(sectionLabelTextStyle)
 }
 
-func GroupHeading(c *ui.Context, value string) ui.Element {
-	return Type.Small.Apply(ui.Text(c, value)).FontWeight(600).TextColor(Colors.Ink).Role(ui.RoleHeading)
+func GroupHeading(value string) ui.Element {
+	return ui.Text(value).Style(groupHeadingTextStyle).Role(ui.RoleHeading)
 }
 
-func PanelTitle(c *ui.Context, value string) ui.Element {
-	return Type.UI.Apply(ui.Text(c, value)).FontWeight(600).TextColor(Colors.Ink).Role(ui.RoleHeading)
+func PanelTitle(value string) ui.Element {
+	return ui.Text(value).Style(panelTitleTextStyle).Role(ui.RoleHeading)
 }

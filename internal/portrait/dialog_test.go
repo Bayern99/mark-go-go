@@ -6,25 +6,30 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const confirmTriggerLabel = "Delete conversation"
 
 type confirmFixture struct {
-	open        bool
+	open        *ui.Signal[bool]
 	confirmed   int
-	returnFocus ui.Handle
+	returnFocus ui.Element
 }
 
-func (f *confirmFixture) view(c *ui.Context) {
-	ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(24).Children(func() {
-		trigger := portrait.SecondaryButton(c, confirmTriggerLabel, confirmTriggerLabel).Bind(&f.returnFocus)
-		if trigger.Clicked() {
-			f.open = true
-		}
+func newConfirmFixture() *confirmFixture {
+	return &confirmFixture{open: ui.NewSignal(false)}
+}
+
+func (f *confirmFixture) view() {
+	portrait.SetTheme(portrait.DefaultSpace, false)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background), s.Padding(24)).Children(func() {
+		trigger := portrait.SecondaryButton(confirmTriggerLabel, confirmTriggerLabel).Ref(&f.returnFocus)
+		trigger.OnClick(func() { f.open.Set(true) })
 	})
-	portrait.Confirm(c, &f.open, portrait.ConfirmSpec{
+	portrait.Confirm(f.open, portrait.ConfirmSpec{
 		Title:        "Delete this conversation?",
 		Body:         "This action cannot be undone.",
 		ConfirmLabel: "Delete",
@@ -46,7 +51,7 @@ func openConfirm(t *testing.T, tt *ui.Tester) {
 
 func assertConfirmClosed(t *testing.T, tt *ui.Tester, f *confirmFixture, confirmed int) {
 	t.Helper()
-	if f.open {
+	if f.open.Peek() {
 		t.Fatal("dialog is still open")
 	}
 	if f.confirmed != confirmed {
@@ -61,7 +66,7 @@ func assertConfirmClosed(t *testing.T, tt *ui.Tester, f *confirmFixture, confirm
 }
 
 func TestConfirmDefaultsToCancelAndEnterCancels(t *testing.T) {
-	f := &confirmFixture{}
+	f := newConfirmFixture()
 	tt := ui.NewTester(f.view, 600, 400)
 	tt.Frame()
 	openConfirm(t, tt)
@@ -72,21 +77,23 @@ func TestConfirmDefaultsToCancelAndEnterCancels(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	assertConfirmClosed(t, tt, f, 0)
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestConfirmEscapeAndBackdropAreCancel(t *testing.T) {
 	for _, close := range []string{"escape", "backdrop"} {
 		t.Run(close, func(t *testing.T) {
-			f := &confirmFixture{}
+			f := newConfirmFixture()
 			tt := ui.NewTester(f.view, 600, 400)
 			tt.Frame()
 			openConfirm(t, tt)
 			if close == "escape" {
 				tt.Key(0, ui.KeyEscape)
 			} else {
-				tt.ClickAt(5, 5)
+				tt.ClickAt(ui.Point{X: 5, Y: 5})
 			}
 			assertConfirmClosed(t, tt, f, 0)
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }
@@ -94,7 +101,7 @@ func TestConfirmEscapeAndBackdropAreCancel(t *testing.T) {
 func TestConfirmButtonsCloseAndOnlyConfirmRunsTheAction(t *testing.T) {
 	for _, button := range []string{"Cancel", "Delete"} {
 		t.Run(button, func(t *testing.T) {
-			f := &confirmFixture{}
+			f := newConfirmFixture()
 			tt := ui.NewTester(f.view, 600, 400)
 			tt.Frame()
 			openConfirm(t, tt)
@@ -106,18 +113,20 @@ func TestConfirmButtonsCloseAndOnlyConfirmRunsTheAction(t *testing.T) {
 				want = 1
 			}
 			assertConfirmClosed(t, tt, f, want)
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }
 
 func TestConfirmReturnsFocusWhenCallerClosesIt(t *testing.T) {
-	f := &confirmFixture{}
+	f := newConfirmFixture()
 	tt := ui.NewTester(f.view, 600, 400)
 	tt.Frame()
 	openConfirm(t, tt)
-	f.open = false
+	f.open.Set(false)
 	tt.Frame()
 	assertConfirmClosed(t, tt, f, 0)
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestConfirmAccessibilityGeometryAndScrim(t *testing.T) {
@@ -125,8 +134,8 @@ func TestConfirmAccessibilityGeometryAndScrim(t *testing.T) {
 		width     int
 		wantPanel float32
 	}{{600, 420}, {300, 252}} {
-		f := &confirmFixture{}
-		tt := ui.NewTester(f.view, tc.width, 400)
+		f := newConfirmFixture()
+		tt := ui.NewTester(f.view, float32(tc.width), 400)
 		tt.Frame()
 		before := tt.Image().RGBAAt(5, 5)
 		openConfirm(t, tt)
@@ -142,11 +151,13 @@ func TestConfirmAccessibilityGeometryAndScrim(t *testing.T) {
 		if before.R == after.R || after.R < 220 || after.R > 235 {
 			t.Fatalf("scrim changed the paper from %v to %v, want an unblurred 12%% dim", before, after)
 		}
+		uitest.AssertReactiveClean(t, tt)
 	}
 }
 
 func TestConfirmUsesRightAlignedCancelThenDangerButton(t *testing.T) {
-	f := &confirmFixture{}
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	f := newConfirmFixture()
 	tt := ui.NewTester(f.view, 600, 400)
 	tt.Frame()
 	openConfirm(t, tt)
@@ -165,10 +176,11 @@ func TestConfirmUsesRightAlignedCancelThenDangerButton(t *testing.T) {
 		t.Fatalf("Cancel has no visible relief below its edge: %d on %d", shadow, panel)
 	}
 	px := tt.Image().RGBAAt(int(confirm.Bounds.X+4), int(confirm.Bounds.Y+confirm.Bounds.H/2))
-	want := portrait.Tones.Danger.Solid
+	want := tok.Tones.Danger.Solid
 	if px.R != want.R || px.G != want.G || px.B != want.B {
 		t.Fatalf("Delete fill = #%02x%02x%02x, want Danger #%02x%02x%02x", px.R, px.G, px.B, want.R, want.G, want.B)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestDialogShellScrimMotionFollowsInputAndReduceMotion(t *testing.T) {
@@ -183,7 +195,7 @@ func TestDialogShellScrimMotionFollowsInputAndReduceMotion(t *testing.T) {
 		{name: "reduce motion", reduceMotion: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &confirmFixture{}
+			f := newConfirmFixture()
 			tt := ui.NewTesterWith(f.view, 600, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduceMotion}})
 			tt.Frame()
 			if tc.keyboard {
@@ -192,22 +204,25 @@ func TestDialogShellScrimMotionFollowsInputAndReduceMotion(t *testing.T) {
 			} else {
 				openConfirm(t, tt)
 			}
-			if !f.open || tt.FramePending() != tc.wantPending {
-				t.Fatalf("open=%v frame pending=%v, want %v", f.open, tt.FramePending(), tc.wantPending)
+			if !f.open.Peek() || tt.FrameRequested() != tc.wantPending {
+				t.Fatalf("open=%v frame requested=%v, want %v", f.open.Peek(), tt.FrameRequested(), tc.wantPending)
 			}
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }
 
 func TestNestedDialogUsesOnlySubtleScrim(t *testing.T) {
 	render := func(nested bool) color.RGBA {
-		open := true
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Background(portrait.Colors.Paper)
-			portrait.DialogShell(c, "nested", &open, portrait.DialogSpec{Label: "Confirm", Glass: true, Nested: nested}, func() {})
+		open := ui.NewSignal(true)
+		tt := ui.NewTester(func() {
+			portrait.SetTheme(portrait.DefaultSpace, false)
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
+			portrait.DialogShell("nested", open, portrait.DialogSpec{Label: "Confirm", Glass: true, Nested: nested}, func() {})
 		}, 600, 400)
 		tt.Frame()
 		tt.Advance(time.Second)
+		uitest.AssertReactiveClean(t, tt)
 		return tt.Image().RGBAAt(5, 5)
 	}
 	nested, ordinary := render(true), render(false)
@@ -217,7 +232,7 @@ func TestNestedDialogUsesOnlySubtleScrim(t *testing.T) {
 }
 
 func TestConfirmKeyboardOpeningSkipsPopupTransition(t *testing.T) {
-	f := &confirmFixture{}
+	f := newConfirmFixture()
 	tt := ui.NewTester(f.view, 600, 400)
 	tt.Frame()
 	tt.Key(0, ui.KeyTab)
@@ -225,27 +240,29 @@ func TestConfirmKeyboardOpeningSkipsPopupTransition(t *testing.T) {
 		t.Fatal("Tab did not focus the trigger")
 	}
 	tt.Key(0, ui.KeyEnter)
-	if !f.open || !tt.Focused("Cancel") {
+	if !f.open.Peek() || !tt.Focused("Cancel") {
 		t.Fatal("Enter did not open Confirm with Cancel focused")
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("keyboard-triggered Confirm scheduled a popup transition")
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestConfirmSharesDecisionButtonOrgan(t *testing.T) {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	for _, tc := range []struct {
 		name string
 		tone portrait.Tone
-		fill ui.Color
+		fill s.Color
 	}{
-		{"danger", portrait.Tones.Danger, portrait.Tones.Danger.Solid},
-		{"warning is not destructive", portrait.Tones.Warning, portrait.Colors.Accent},
+		{"danger", tok.Tones.Danger, tok.Tones.Danger.Solid},
+		{"warning is not destructive", tok.Tones.Warning, tok.Colors.Accent},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			open := true
-			tt := ui.NewTester(onChrome(func(c *ui.Context) {
-				portrait.Confirm(c, &open, portrait.ConfirmSpec{Title: "Discard draft?", Body: "It cannot be undone.", ConfirmLabel: "Discard", Tone: tc.tone})
+			open := ui.NewSignal(true)
+			tt := ui.NewTester(onChrome(func() {
+				portrait.Confirm(open, portrait.ConfirmSpec{Title: "Discard draft?", Body: "It cannot be undone.", ConfirmLabel: "Discard", Tone: tc.tone})
 			}), 600, 400)
 			tt.Frame()
 			tt.Advance(time.Second)
@@ -258,9 +275,10 @@ func TestConfirmSharesDecisionButtonOrgan(t *testing.T) {
 			if err := tt.Click("Discard"); err != nil {
 				t.Fatal(err)
 			}
-			if open {
+			if open.Peek() {
 				t.Fatal("Discard did not close the dialog")
 			}
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }

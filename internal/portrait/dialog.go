@@ -1,18 +1,28 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type ConfirmSpec struct {
 	Title, Body               string
 	ConfirmLabel, CancelLabel string
 	Tone                      Tone
-	Return                    *ui.Handle
+	Return                    *ui.Element
 	OnConfirm                 func()
 	Keyboard                  bool
 	Pointer                   bool
 }
 
-func Confirm(c *ui.Context, open *bool, spec ConfirmSpec) ui.Element {
+var (
+	dialogSheetBase   = s.Of(s.Padding(Form.DialogPad), s.Gap(Form.DialogGap))
+	dialogTitleStyle  = s.Of(Type.Title.Attr(), s.FontWeight(600), s.TextColor(s.Palette.Text), s.MinWidth(0), s.Wrap(true))
+	dialogBodyBase    = s.Of(Type.Small.Attr(), s.MinWidth(0), s.Wrap(true))
+	confirmActionsRow = s.Of(s.Justify(s.End), s.Align(s.Center), s.Gap(Form.DialogGap), s.Wrap(true))
+)
+
+func Confirm(open *ui.Signal[bool], spec ConfirmSpec) {
 	if spec.ConfirmLabel == "" {
 		spec.ConfirmLabel = "Confirm"
 	}
@@ -20,59 +30,42 @@ func Confirm(c *ui.Context, open *bool, spec ConfirmSpec) ui.Element {
 		spec.CancelLabel = "Cancel"
 	}
 	if spec.Tone == (Tone{}) {
-		spec.Tone = Tones.Danger
+		spec.Tone = defaultLightTokens.Tones.Danger
 	}
-	owner := ui.Box(c.Key("confirm:"+spec.Title)).Absolute().Size(0, 0)
-	wasOpen := ui.Local(owner, "was open", func() bool { return false })
-	returned := ui.Local(owner, "returned", func() bool { return false })
-	if *returned {
-		if spec.Return != nil {
-			spec.Return.CancelFocus(c)
+	ui.Watch(open.Get, func(now, was bool) {
+		if was && !now && spec.Return != nil && spec.Return.Valid() {
+			spec.Return.Focus()
 		}
-		*returned = false
-	}
-	var panel ui.Element
-	owner.Children(func() {
-		panel = DialogShell(c, "confirm dialog", open, DialogSpec{Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: spec.Keyboard, Pointer: spec.Pointer}, func() {
-			Type.Title.Apply(ui.Text(c, spec.Title)).FontWeight(600).TextColor(Colors.Ink).
-				MinWidth(0).Wrap().AccessHidden(true)
-			if spec.Body != "" {
-				Type.Small.Apply(ui.Text(c, spec.Body)).TextColor(Colors.Ink2).
-					MinWidth(0).Wrap().AccessHidden(true)
-			}
-			ui.Row(c).Justify(ui.End).AlignItems(ui.Center).Gap(Form.DialogGap).Wrap().Children(func() {
-				cancel := SecondaryButton(c, spec.CancelLabel, spec.CancelLabel).AutoFocus()
-				if cancel.Clicked() {
-					*open = false
-				}
-				confirm := ButtonWith(c, spec.ConfirmLabel, spec.ConfirmLabel, ButtonSpec{Look: confirmLook(spec.Tone)})
-				if confirm.Clicked() {
-					*open = false
-					if spec.OnConfirm != nil {
-						spec.OnConfirm()
-					}
+	})
+	DialogShell("confirm dialog", open, DialogSpec{
+		Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true,
+		Keyboard: spec.Keyboard, Pointer: spec.Pointer,
+		OnPanel: func(panel ui.Element) {
+			panel.Style(dialogSheetBase, SurfaceStyle(func(t *Tokens) Surface { return t.Materials.Sheet })).Description(spec.Body)
+		},
+	}, func() {
+		ui.Text(spec.Title).Style(dialogTitleStyle).AccessHidden(true)
+		if spec.Body != "" {
+			ui.Text(spec.Body).Style(dialogBodyBase, ColorStyle(func(t *Tokens) s.Color { return t.Colors.Ink2 })).AccessHidden(true)
+		}
+		ui.Row().Style(confirmActionsRow).Children(func() {
+			cancel := SecondaryButton(spec.CancelLabel, spec.CancelLabel).AutoFocus()
+			cancel.OnClick(func() {
+				open.Set(false)
+			})
+			confirm := ButtonWith(spec.ConfirmLabel, spec.ConfirmLabel, ButtonSpec{Look: confirmLook(spec.Tone)})
+			confirm.OnClick(func() {
+				open.Set(false)
+				if spec.OnConfirm != nil {
+					spec.OnConfirm()
 				}
 			})
 		})
-		if panel.Valid() {
-			panel.Padding(Form.DialogPad).Gap(Form.DialogGap).Description(spec.Body)
-			Materials.Sheet.Apply(panel)
-		}
 	})
-	if *wasOpen && !*open && spec.Return != nil {
-		if target := c.Resolve(*spec.Return); target.Valid() {
-			spec.Return.Focus(c)
-			*returned = true
-		} else {
-			spec.Return.CancelFocus(c)
-		}
-	}
-	*wasOpen = *open
-	return panel
 }
 
 func confirmLook(tone Tone) Look {
-	if tone == Tones.Danger {
+	if tone.kind == toneDanger {
 		return Danger
 	}
 	return ActionPrimary

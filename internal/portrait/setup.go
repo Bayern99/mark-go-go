@@ -1,6 +1,9 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type SetupAction struct {
 	Key, Title, Label string
@@ -29,21 +32,26 @@ type SetupCardSpec struct {
 	Build    func(*Setup)
 }
 
-type Setup struct {
-	context func() *ui.Context
-}
+type Setup struct{}
 
-func SetupCard(c *ui.Context, key string, spec SetupCardSpec) ui.Element {
-	card := RaisedCard(c.Key(key)).Role(ui.RoleGroup).Label(spec.Label).FillWidth().
-		Gap(Form.AreaPadY).Padding(Form.PadX).Radius(Radii.L)
-	setup := &Setup{context: func() *ui.Context { return c }}
+var (
+	setupCardStyle    = s.Of(s.Width(s.Fill), s.Gap(Form.AreaPadY), s.Padding(Form.PadX), s.Radius(Radii.L))
+	setupHeaderStyle  = s.Of(s.Width(s.Fill), s.Align(s.Center), s.Gap(Form.Gap))
+	setupStepStyle    = s.Of(s.Width(s.Fill), s.Gap(Form.HelpGap))
+	setupStepRowStyle = s.Of(s.Width(s.Fill), s.Gap(Form.Gap), s.Align(s.Center))
+	setupActionsRow   = s.Of(s.NoShrink(true), s.Gap(Form.Gap), s.Align(s.Center))
+)
+
+func SetupCard(key string, spec SetupCardSpec) ui.Element {
+	card := RaisedCard().Key(key).Role(ui.RoleGroup).Label(spec.Label).Style(setupCardStyle)
+	setup := &Setup{}
 	card.Children(func() {
 		if spec.Title != "" || spec.Trailing != nil {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Form.Gap).Children(func() {
+			ui.Row().Style(setupHeaderStyle).Children(func() {
 				if spec.Title != "" {
-					PanelTitle(c, spec.Title).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+					PanelTitle(spec.Title).Style(s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.Ellipsis("…"))
 				} else {
-					ui.Row(c).Grow(1)
+					ui.Row().Style(s.Grow(1))
 				}
 				if spec.Trailing != nil {
 					spec.Trailing()
@@ -57,43 +65,44 @@ func SetupCard(c *ui.Context, key string, spec SetupCardSpec) ui.Element {
 	return card
 }
 
-func (s *Setup) Step(spec SetupStep) ui.Element {
-	c := s.context()
-	step := ui.Column(c).FillWidth().Gap(Form.HelpGap).Role(ui.RoleGroup).Label(spec.Title)
+func (st *Setup) Step(spec SetupStep) ui.Element {
+	step := ui.Column().Style(setupStepStyle).Role(ui.RoleGroup).Label(spec.Title)
 	step.Children(func() {
-		ui.Row(c).FillWidth().Gap(Form.Gap).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(setupStepRowStyle).Children(func() {
 			if spec.Status != "" {
-				SettingsStatus(c, spec.Status, spec.Tone).Shrink(0)
+				SettingsStatus(spec.Status, spec.Tone).Style(s.NoShrink(true))
 			}
 			title := stepTitle(spec)
 			switch {
 			case title != "":
-				Label(c, title).FontWeight(600).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				Label(title).Style(s.FontWeight(600), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.Ellipsis("…"))
 			case spec.Detail != "":
-				Caption(c, spec.Detail).Grow(1).MinWidth(0).MaxLines(2).Ellipsis("…")
+				Caption(spec.Detail).Style(s.Grow(1), s.MinWidth(0), s.MaxLines(2), s.Ellipsis("…"))
 			default:
-				ui.Row(c).Grow(1)
+				ui.Row().Style(s.Grow(1))
 			}
-			if len(spec.Actions) > 0 || spec.Slot != nil || spec.Result.Shown() {
-				ui.Row(c).Shrink(0).Gap(Form.Gap).AlignItems(ui.Center).Children(func() {
+			if len(spec.Actions) > 0 || spec.Slot != nil || spec.Result != nil {
+				ui.Row().Style(setupActionsRow).Children(func() {
 					for _, action := range spec.Actions {
-						AsyncButton(c, action.Key, action.Title, action.Label, AsyncButtonSpec{
+						AsyncButton(action.Key, action.Title, action.Label, AsyncButtonSpec{
 							Button: action.Spec, PendingTitle: action.PendingTitle, State: action.State, OnPress: action.OnPress,
 						})
 					}
 					if spec.Slot != nil {
 						spec.Slot()
 					}
-					asyncResultInline(c, "setup-result-"+spec.Title, spec.Result)
+					if spec.Result != nil {
+						asyncResultInline("setup-result-"+spec.Title, spec.Result)
+					}
 				})
 			}
 		})
 		if spec.Detail != "" && stepTitle(spec) != "" {
-			Caption(c, spec.Detail).MaxWidth(Settings.DescriptionMax).MaxLines(2).Ellipsis("…")
+			Caption(spec.Detail).Style(s.MaxWidth(Settings.DescriptionMax), s.MaxLines(2), s.Ellipsis("…"))
 		}
 		if spec.Diagnosis != "" && spec.Details != nil {
-			open := ui.Local(step, "setup-diagnosis", func() bool { return false })
-			Disclosure(c, spec.Diagnosis, open, DisclosureSpec{Flush: true}, spec.Details)
+			open := ui.NewSignal(false)
+			Disclosure(spec.Diagnosis, open, DisclosureSpec{Flush: true}, spec.Details)
 		}
 	})
 	return step

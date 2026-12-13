@@ -4,17 +4,19 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestGroupConnectsActionButtonsWithoutSegmentedSemantics(t *testing.T) {
 	clicked := ""
-	tt := ui.NewTester(onChrome(func(c *ui.Context) {
-		portrait.Group(c, "Hunk actions", func(g *portrait.GroupBuilder) {
+	tt := ui.NewTester(onChrome(func() {
+		portrait.Group("Hunk actions", func(g *portrait.GroupBuilder) {
 			for _, action := range []string{"Accept", "Reject", "Clear"} {
-				if g.Add(portrait.SecondaryButton(c, action, action+" hunk")).Clicked() {
-					clicked = action
-				}
+				act := action
+				g.Add(portrait.SecondaryButton(act, act+" hunk")).OnClick(func() {
+					clicked = act
+				})
 			}
 		})
 	}), 320, 160)
@@ -50,12 +52,13 @@ func TestGroupConnectsActionButtonsWithoutSegmentedSemantics(t *testing.T) {
 	if clicked != "Reject" {
 		t.Fatalf("clicked %q, want Reject", clicked)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestGroupSupportsASingleAction(t *testing.T) {
-	tt := ui.NewTester(onChrome(func(c *ui.Context) {
-		portrait.Group(c, "Document actions", func(g *portrait.GroupBuilder) {
-			g.Add(portrait.SecondaryButton(c, "Save", "Save document"))
+	tt := ui.NewTester(onChrome(func() {
+		portrait.Group("Document actions", func(g *portrait.GroupBuilder) {
+			g.Add(portrait.SecondaryButton("Save", "Save document"))
 		})
 	}), 240, 160)
 	tt.Frame()
@@ -64,4 +67,5 @@ func TestGroupSupportsASingleAction(t *testing.T) {
 	if !groupOK || !buttonOK || button.Bounds.H != portrait.Sizes.Regular {
 		t.Fatalf("single-action group %+v, button %+v", group, button)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }

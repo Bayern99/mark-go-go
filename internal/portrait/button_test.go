@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -39,17 +40,13 @@ func TestButtonSpecLookSizeAndStateMatrix(t *testing.T) {
 						label = title
 					}
 					clicks := 0
-					tt := ui.NewTester(onChrome(func(c *ui.Context) {
-						b := portrait.ButtonWith(c, title, label, portrait.ButtonSpec{
+					tt := ui.NewTester(onChrome(func() {
+						b := portrait.ButtonWith(title, label, portrait.ButtonSpec{
 							Look: look.look, Size: size.size,
 							Loading: state == "loading", Selected: state == "selected",
+							Disabled: state == "disabled",
 						})
-						if state == "disabled" {
-							b.Disabled(true)
-						}
-						if b.Clicked() {
-							clicks++
-						}
+						b.OnClick(func() { clicks++ })
 					}), 360, 160)
 					tt.Frame()
 					info, ok := tt.AccessByRole(ui.RoleButton, label)
@@ -59,20 +56,20 @@ func TestButtonSpecLookSizeAndStateMatrix(t *testing.T) {
 					if info.Bounds.H != size.size {
 						t.Fatalf("height %v, want %v", info.Bounds.H, size.size)
 					}
-					x, y := info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2
+					pt := ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2}
 					switch state {
 					case "hover":
-						tt.Move(x, y)
+						tt.MoveTo(pt)
 						tt.Advance(300 * time.Millisecond)
 					case "pressed":
-						tt.Press(x, y)
+						tt.Press(pt, 0)
 						tt.Advance(300 * time.Millisecond)
 					case "focus-visible":
 						tt.Key(0, ui.KeyTab)
 						tt.Frame()
 					case "disabled", "loading":
-						tt.ClickAt(x, y)
-						tt.ClickAt(x, y)
+						tt.ClickAt(pt)
+						tt.ClickAt(pt)
 					}
 					info, _ = tt.AccessByRole(ui.RoleButton, label)
 					switch state {
@@ -92,6 +89,7 @@ func TestButtonSpecLookSizeAndStateMatrix(t *testing.T) {
 							t.Fatal("selected state is not exposed")
 						}
 					}
+					uitest.AssertReactiveClean(t, tt)
 				})
 			}
 		}
@@ -108,29 +106,31 @@ func TestDisabledButtonsDoNotPaintHoverFeedback(t *testing.T) {
 	}
 	for _, tc := range looks {
 		t.Run(tc.name, func(t *testing.T) {
-			tt := ui.NewTester(onChrome(func(c *ui.Context) {
-				portrait.ButtonWith(c, "Save", "Save", portrait.ButtonSpec{Look: tc.look, Disabled: true})
+			tt := ui.NewTester(onChrome(func() {
+				portrait.ButtonWith("Save", "Save", portrait.ButtonSpec{Look: tc.look, Disabled: true})
 			}), 240, 120)
 			tt.Frame()
 			info, _ := tt.AccessByRole(ui.RoleButton, "Save")
 			rest := region(tt.Image(), info.Bounds)
-			tt.Move(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			tt.MoveTo(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 			tt.Advance(300 * time.Millisecond)
 			if n := differs(rest, region(tt.Image(), info.Bounds)); n != 0 {
 				t.Fatalf("disabled hover changed %d pixels", n)
 			}
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }
 
 func TestDangerButtonsSeparateFromSimilarAccents(t *testing.T) {
-	eachLook(t, func(t *testing.T, _ portrait.Space, _ bool) {
-		wantWarning := tokenHueDistance(portrait.Colors.Accent, portrait.Colors.Danger) <= 35
+	eachLook(t, func(t *testing.T, tok *portrait.Tokens) {
+		wantWarning := tokenHueDistance(tok.Colors.Accent, tok.Colors.Danger) <= 35
 		for _, spec := range []portrait.ButtonSpec{{Look: portrait.Danger}, {Look: portrait.ActionSecondary, DangerText: true}} {
 			render := func(leading portrait.Icon) []uint32 {
-				tt := ui.NewTester(onChrome(func(c *ui.Context) {
-					spec.Leading = leading
-					portrait.ButtonWith(c, "Delete", "Delete", spec)
+				tt := ui.NewTester(onChromeLook(tok, func() {
+					s := spec
+					s.Leading = leading
+					portrait.ButtonWith("Delete", "Delete", s)
 				}), 240, 120)
 				tt.Frame()
 				info, _ := tt.AccessByRole(ui.RoleButton, "Delete")
@@ -139,15 +139,15 @@ func TestDangerButtonsSeparateFromSimilarAccents(t *testing.T) {
 			automatic, explicit := render(portrait.IconNone), render(portrait.IconWarning)
 			same := differs(automatic, explicit) == 0
 			if same != wantWarning {
-				t.Errorf("look %v: automatic warning = %v, want %v (hue distance %.1f)", spec.Look, same, wantWarning, tokenHueDistance(portrait.Colors.Accent, portrait.Colors.Danger))
+				t.Errorf("look %v: automatic warning = %v, want %v (hue distance %.1f)", spec.Look, same, wantWarning, tokenHueDistance(tok.Colors.Accent, tok.Colors.Danger))
 			}
 		}
 	})
 }
 
 func TestButtonSpecDefaultsToRegularAndSupportsBothIcons(t *testing.T) {
-	tt := ui.NewTester(onChrome(func(c *ui.Context) {
-		portrait.ButtonWith(c, "Synchronize", "Synchronize document", portrait.ButtonSpec{
+	tt := ui.NewTester(onChrome(func() {
+		portrait.ButtonWith("Synchronize", "Synchronize document", portrait.ButtonSpec{
 			Leading: portrait.IconArrowUpRight, Trailing: portrait.IconCheck,
 		})
 	}), 300, 160)
@@ -161,11 +161,12 @@ func TestButtonSpecDefaultsToRegularAndSupportsBothIcons(t *testing.T) {
 			t.Fatalf("decorative icon exposed to assistive technology: %+v", access)
 		}
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestDangerButtonUsesTheDangerTone(t *testing.T) {
-	tt := ui.NewTester(onChrome(func(c *ui.Context) {
-		portrait.ButtonWith(c, "Delete", "Delete", portrait.ButtonSpec{Look: portrait.Danger})
+	tt := ui.NewTester(onChrome(func() {
+		portrait.ButtonWith("Delete", "Delete", portrait.ButtonSpec{Look: portrait.Danger})
 	}), 240, 160)
 	tt.Frame()
 	info, _ := tt.AccessByRole(ui.RoleButton, "Delete")
@@ -173,17 +174,17 @@ func TestDangerButtonUsesTheDangerTone(t *testing.T) {
 	if r>>8 != 171 || g>>8 != 55 || b>>8 != 47 {
 		t.Fatalf("danger fill rgb(%d, %d, %d), want 鹅血石红 rgb(171, 55, 47)", r>>8, g>>8, b>>8)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestDisabledActionsShareTheNeutralFaceAndInk(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
 			space, _ := portrait.SpaceNamed("BingFire")
-			t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
+			tok := portrait.Resolve(space, dark)
 			render := func(spec portrait.ButtonSpec) []uint32 {
-				app := ui.NewTester(onChrome(func(c *ui.Context) {
-					portrait.Use(space, dark)
-					portrait.ButtonWith(c, "Apply", "Apply", spec)
+				app := ui.NewTester(onChromeLook(tok, func() {
+					portrait.ButtonWith("Apply", "Apply", spec)
 				}), 240, 120)
 				app.Frame()
 				info, ok := app.AccessByRole(ui.RoleButton, "Apply")
@@ -209,8 +210,8 @@ func TestButtonHintShowsOnceForPointerAndKeyboard(t *testing.T) {
 	const hint = "Save document · ⌘S"
 	for _, trigger := range []string{"focus", "hover"} {
 		t.Run(trigger, func(t *testing.T) {
-			tt := ui.NewTester(onChrome(func(c *ui.Context) {
-				portrait.ButtonWith(c, "Save", "Save document", portrait.ButtonSpec{Look: portrait.ActionPrimary, Hint: hint})
+			tt := ui.NewTester(onChrome(func() {
+				portrait.ButtonWith("Save", "Save document", portrait.ButtonSpec{Look: portrait.ActionPrimary, Hint: hint})
 			}), 360, 160)
 			tt.Frame()
 			button, ok := tt.AccessByRole(ui.RoleButton, "Save document")
@@ -221,7 +222,7 @@ func TestButtonHintShowsOnceForPointerAndKeyboard(t *testing.T) {
 			case "focus":
 				tt.Key(0, ui.KeyTab)
 			case "hover":
-				tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+				tt.MoveTo(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 			}
 			tt.Advance(time.Second)
 			shown := 0
@@ -239,6 +240,7 @@ func TestButtonHintShowsOnceForPointerAndKeyboard(t *testing.T) {
 			if r, found := tt.FindText(hint); !found || r.W <= 0 || r.H <= 0 {
 				t.Fatalf("hint is not painted: %+v, found %v", r, found)
 			}
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }

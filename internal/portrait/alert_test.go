@@ -4,23 +4,25 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestAlertTonesHaveAccessibleStructureAndDistinctPaint(t *testing.T) {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	for _, tc := range []struct {
 		name string
 		tone portrait.Tone
 	}{
-		{"neutral", portrait.Tones.Neutral},
-		{"accent", portrait.Tones.Accent},
-		{"info", portrait.Tones.Info},
-		{"warning", portrait.Tones.Warning},
-		{"danger", portrait.Tones.Danger},
+		{"neutral", tok.Tones.Neutral},
+		{"accent", tok.Tones.Accent},
+		{"info", tok.Tones.Info},
+		{"warning", tok.Tones.Warning},
+		{"danger", tok.Tones.Danger},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tt := ui.NewTester(onChrome(func(c *ui.Context) {
-				portrait.Alert(c, tc.tone, "File changed", "Choose which version to keep.")
+			tt := ui.NewTester(onChrome(func() {
+				portrait.Alert(tc.tone, "File changed", "Choose which version to keep.")
 			}), 420, 180)
 			tt.Frame()
 			alert, ok := tt.AccessByRole(ui.RoleAlert, "File changed")
@@ -41,14 +43,16 @@ func TestAlertTonesHaveAccessibleStructureAndDistinctPaint(t *testing.T) {
 			if border == chrome || border == wash {
 				t.Fatalf("alert border is not distinct: border %v, wash %v, chrome %v", border, wash, chrome)
 			}
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }
 
 func TestAlertAction(t *testing.T) {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	called := 0
-	tt := ui.NewTester(onChrome(func(c *ui.Context) {
-		portrait.Alert(c, portrait.Tones.Danger, "Save failed", "The disk is full.", portrait.AlertAction{
+	tt := ui.NewTester(onChrome(func() {
+		portrait.Alert(tok.Tones.Danger, "Save failed", "The disk is full.", portrait.AlertAction{
 			Label: "Retry",
 			OnAction: func() {
 				called++
@@ -64,11 +68,13 @@ func TestAlertAction(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleAlert, "Save failed"); !ok {
 		t.Fatal("adding an action removed the alert semantics")
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestAlertKeepsTitleAndBodyInProportion(t *testing.T) {
-	tt := ui.NewTester(onChrome(func(c *ui.Context) {
-		portrait.Alert(c, portrait.Tones.Neutral, "File changed", "Choose which version to keep.")
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	tt := ui.NewTester(onChrome(func() {
+		portrait.Alert(tok.Tones.Neutral, "File changed", "Choose which version to keep.")
 	}), 420, 180)
 	tt.Frame()
 	body, ok := tt.Find("Choose which version to keep.")
@@ -82,4 +88,5 @@ func TestAlertKeepsTitleAndBodyInProportion(t *testing.T) {
 	if body.Y <= alert.Bounds.Y+alert.Bounds.H/2 {
 		t.Fatalf("body at %v is not below the title inside %+v", body.Y, alert.Bounds)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }

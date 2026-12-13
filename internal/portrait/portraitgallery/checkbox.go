@@ -11,11 +11,11 @@ func init() {
 	register(Definition{Name: Checkbox, Role: ui.RoleCheckBox, Label: "Sync changes", LongLabel: "同步文档的全部更改", build: checkboxCell})
 }
 
-func checkboxCell(c *ui.Context, cell Cell) ui.Element {
-	state := ui.CheckOff
+func checkboxCell(cell Cell) ui.Element {
+	initial := ui.CheckOff
 	if cell.State == Selected {
-		state = ui.CheckOn
+		initial = ui.CheckOn
 	}
-	control := portrait.CheckboxState(c, &state, labelFor(cell)).Invalid(cell.State == Invalid)
+	control := portrait.CheckboxState(ui.NewSignal(initial), labelFor(cell)).Invalid(cell.State == Invalid)
 	return controlState(control, cell)
 }

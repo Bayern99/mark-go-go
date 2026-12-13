@@ -11,8 +11,7 @@ func init() {
 	register(Definition{Name: Switch, Role: ui.RoleSwitch, Label: "Live sync", LongLabel: "实时同步文档更改", build: switchCell})
 }
 
-func switchCell(c *ui.Context, cell Cell) ui.Element {
-	on := cell.State == Selected
-	control := portrait.Switch(c, &on).Label(labelFor(cell)).Invalid(cell.State == Invalid)
+func switchCell(cell Cell) ui.Element {
+	control := portrait.Switch(ui.NewSignal(cell.State == Selected)).Label(labelFor(cell)).Invalid(cell.State == Invalid)
 	return controlState(control, cell)
 }

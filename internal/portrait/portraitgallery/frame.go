@@ -2,6 +2,7 @@ package portraitgallery
 
 import (
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,13 +12,13 @@ func init() {
 	register(Definition{Name: Frame, Role: ui.RoleGroup, Label: "Preview frame", LongLabel: "文档预览框架", AllowedSurfaces: []Surface{Paper}, build: frameCell})
 }
 
-func frameCell(c *ui.Context, cell Cell) ui.Element {
+func frameCell(cell Cell) ui.Element {
 	label := labelFor(cell)
-	frame := portrait.Frame(c, func() {
-		ui.Column(c).FillWidth().Padding(8).Children(func() {
-			portrait.Type.UI.Apply(ui.Text(c, label)).TextColor(portrait.Colors.Ink).MaxLines(1).Ellipsis("…")
+	frame := portrait.Frame(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(8)).Children(func() {
+			ui.Text(label).Style(portrait.Type.UI.Attr(), s.TextColor(s.Palette.Text), s.MaxLines(1), s.Ellipsis("…"))
 		})
-	}).Size(112, 56).Role(ui.RoleGroup).Label(label)
+	}).Style(s.Width(112), s.Height(56)).Role(ui.RoleGroup).Label(label)
 	if cell.State == FocusVisible {
 		frame.Focusable()
 	}

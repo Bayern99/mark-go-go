@@ -1,31 +1,46 @@
 package portrait
 
 import (
+	"sync"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
 type codeThemeKey struct {
 	look      lookKey
-	selection ui.Color
+	selection s.Color
 }
 
-var codeThemes = map[codeThemeKey]*editor.Theme{}
+var (
+	codeThemesMu sync.RWMutex
+	codeThemes   = map[codeThemeKey]*editor.Theme{}
+)
 
 func CodeTheme(t *ui.Theme) *editor.Theme {
-	k := codeThemeKey{look: active.key, selection: t.Selection}
-	if cached := codeThemes[k]; cached != nil {
+	tok := TokensForTheme(t)
+	if t == nil || t.Selection == tok.Theme.Selection {
+		return tok.codeTheme
+	}
+	k := codeThemeKey{look: lookKey{tok.Space.Name, tok.Dark}, selection: t.Selection}
+	codeThemesMu.RLock()
+	cached := codeThemes[k]
+	codeThemesMu.RUnlock()
+	if cached != nil {
 		return cached
 	}
+	th := codeThemeFor(tok.Colors, tok.Dark, t.Selection)
+	codeThemesMu.Lock()
 	if len(codeThemes) >= 64 {
 		clear(codeThemes)
 	}
-	th := codeThemeFor(Colors, IsDark(), t.Selection)
 	codeThemes[k] = th
+	codeThemesMu.Unlock()
 	return th
 }
 
-func codeThemeFor(colors Palette, dark bool, selection ui.Color) *editor.Theme {
+func codeThemeFor(colors Palette, dark bool, selection s.Color) *editor.Theme {
 	match, currentMatch := float32(0.18), float32(0.45)
 	if dark {
 		match, currentMatch = 0.22, 0.62
@@ -43,7 +58,7 @@ func codeThemeFor(colors Palette, dark bool, selection ui.Color) *editor.Theme {
 	for i := range th.Tokens {
 		th.Tokens[i].Color = colors.Ink
 	}
-	set := func(color ui.Color, kinds ...editor.TokenKind) {
+	set := func(color s.Color, kinds ...editor.TokenKind) {
 		for _, kind := range kinds {
 			th.Tokens[kind].Color = color
 		}

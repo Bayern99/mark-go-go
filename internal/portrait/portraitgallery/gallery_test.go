@@ -13,6 +13,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/portrait/hanfonts"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -98,12 +99,15 @@ func TestGallery(t *testing.T) {
 			}
 		})
 	}
+	for _, pref := range Preferences {
+		uitest.AssertReactiveClean(t, sessions[pref].tester)
+	}
 }
 
 func assertCellStructure(t *testing.T, rendered cellRender) {
 	t.Helper()
 	tt, cell := rendered.tester, rendered.cell
-	root, ok := tt.Access(cellName(cell))
+	root, ok := tt.AccessNamed(cellName(cell))
 	if !ok {
 		t.Fatalf("%s: cell is missing from the accessibility tree", cellName(cell))
 	}
@@ -172,6 +176,7 @@ func TestCardIsOpaqueOnGlass(t *testing.T) {
 			t.Errorf("Card interior on %s = rgba(%d, %d, %d, %d), want opaque white", surface, r, g, b, a)
 		}
 	}
+	uitest.AssertReactiveClean(t, session.tester)
 }
 
 func TestGalleryRejectsFrameAwayFromPaper(t *testing.T) {
@@ -222,20 +227,23 @@ func TestGalleryButtonsChangeWhilePressedAndRecover(t *testing.T) {
 				}
 				bounds := rendered.target.Bounds
 				rest := region(rendered.image, bounds)
-				x, y := bounds.X+bounds.W/2, bounds.Y+bounds.H/2
-				rendered.tester.Press(x, y)
+				pt := ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}
+				rendered.tester.Press(pt, 0)
 				rendered.tester.Advance(300 * time.Millisecond)
 				if changed := differs(rest, region(rendered.tester.Image(), bounds)); changed < len(rest)/4 {
 					t.Fatalf("pressed look changes %d of %d pixels, want at least 25%%", changed, len(rest))
 				}
-				rendered.tester.Release(x, y)
-				rendered.tester.Move(0, 0)
+				rendered.tester.Release(pt)
+				rendered.tester.MoveTo(ui.Point{})
 				rendered.tester.Advance(300 * time.Millisecond)
 				if changed := differs(rest, region(rendered.tester.Image(), bounds)); changed != 0 {
 					t.Fatalf("released button did not return to rest: %d pixels differ", changed)
 				}
 			})
 		}
+	}
+	for _, pref := range Preferences {
+		uitest.AssertReactiveClean(t, sessions[pref].tester)
 	}
 }
 

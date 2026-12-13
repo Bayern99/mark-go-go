@@ -28,25 +28,29 @@ func init() {
 	}
 }
 
-func toastCell(c *ui.Context, cell Cell) ui.Element {
-	return controlState(portrait.Toast(c, portrait.ToastSpec{
+func toastCell(cell Cell) ui.Element {
+	el := portrait.Toast(portrait.ToastSpec{
 		ID:    "gallery:" + string(cell.Component),
-		Tone:  toastTone(cell.Component),
+		Tone:  toastTone(portrait.Resolve(portrait.DefaultSpace, false), cell.Component),
 		Title: labelFor(cell),
-	}), cell)
+	})
+	if cell.State == FocusVisible {
+		el.Focusable()
+	}
+	return controlState(el, cell)
 }
 
-func toastTone(component Component) portrait.Tone {
+func toastTone(tok *portrait.Tokens, component Component) portrait.Tone {
 	switch component {
 	case ToastSuccess:
-		return portrait.Tones.Success
+		return tok.Tones.Success
 	case ToastInfo:
-		return portrait.Tones.Info
+		return tok.Tones.Info
 	case ToastWarning:
-		return portrait.Tones.Warning
+		return tok.Tones.Warning
 	case ToastDanger:
-		return portrait.Tones.Danger
+		return tok.Tones.Danger
 	default:
-		return portrait.Tones.Neutral
+		return tok.Tones.Neutral
 	}
 }

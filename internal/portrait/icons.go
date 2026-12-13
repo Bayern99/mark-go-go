@@ -1,6 +1,9 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type Icon struct {
 	Glyph  string
@@ -28,28 +31,29 @@ var (
 )
 
 type GlyphSpec struct {
-	Color    ui.Color
+	Color    s.Color
 	Disabled bool
 }
 
-func Glyph(c *ui.Context, icon Icon, size float32, color ui.Color) ui.Element {
-	return GlyphWith(c, icon, size, GlyphSpec{Color: color})
+func Glyph(icon Icon, size float32, color s.Color) ui.Element {
+	return GlyphWith(icon, size, GlyphSpec{Color: color})
 }
 
-func GlyphWith(c *ui.Context, icon Icon, size float32, spec GlyphSpec) ui.Element {
-	if icon.Vector != nil && c.Preferences().HighContrast {
-		return icon.Apply(ui.Text(c, icon.Glyph), size).TextColor(spec.Color).AccessHidden(true)
-	}
+func GlyphWith(icon Icon, size float32, spec GlyphSpec) ui.Element {
 	if icon.Vector != nil {
-		return vectorGlyph(c, icon, size, spec)
+		return vectorGlyph(icon, size, spec)
 	}
-	return icon.Apply(ui.Text(c, icon.Glyph), size).TextColor(spec.Color).AccessHidden(true)
+	e := icon.Apply(ui.Text(icon.Glyph), size).AccessHidden(true)
+	if spec.Color.IsSet() {
+		e.Style(s.TextColor(spec.Color))
+	}
+	return e
 }
 
 func (i Icon) Apply(e ui.Element, size float32) ui.Element {
-	e.Font(FontIcons).FontSize(size).FixedLineHeight(size)
+	e.Style(s.Font(FontIcons), s.FontSize(size), s.FixedLineHeight(size))
 	if i.Mirror {
-		e.TransformOrigin(0.5, 0.5).Scale(-1, 1)
+		e.Style(s.Origin(0.5, 0.5), s.ScaleX(-1))
 	}
 	return e
 }

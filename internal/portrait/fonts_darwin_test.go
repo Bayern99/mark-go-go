@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,9 +16,9 @@ const glyphScale = 4
 
 func glyphInk(t *testing.T, family, glyph string) (image.Rectangle, int) {
 	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(ui.Hex("#ffffff")).Padding(20).Children(func() {
-			ui.Text(c, glyph).Font(family).FontSize(16).TextColor(ui.Hex("#1d1d1f"))
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#ffffff")), s.Padding(20)).Children(func() {
+			ui.Text(glyph).Style(s.Font(family), s.FontSize(16), s.TextColor(s.Hex("#1d1d1f")))
 		})
 	}, 200, 120)
 	tt.SetScale(glyphScale)

@@ -6,15 +6,18 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestAsyncResultTimesOnlyAnUnchangedConclusion(t *testing.T) {
 	var operation portrait.AsyncOperation
-	app := ui.NewTester(onChrome(func(c *ui.Context) {
-		portrait.AsyncResult(c, "refresh-result", &operation)
+	var now time.Time
+	app := ui.NewTester(onChrome(func() {
+		now = ui.Current().Now()
+		portrait.AsyncResult("refresh-result", &operation)
 	}), 480, 80)
-	now := app.Now()
 	operation.Start()
 	operation.Finish("", errors.New("Still not installed"), now)
 	app.Frame()
@@ -44,20 +47,21 @@ func TestAsyncResultTimesOnlyAnUnchangedConclusion(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleStatus, "Installation found"); !ok {
 		t.Fatalf("advanced result = %q, want the new state without a time", app.Texts())
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestAsyncButtonShowsImmediateFeedbackAndRefreshesRepeatedResults(t *testing.T) {
 	var operation portrait.AsyncOperation
 	presses := 0
-	app := ui.NewTester(onChrome(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			portrait.AsyncButton(c, "refresh", "Refresh", "Refresh research files", portrait.AsyncButtonSpec{
+	app := ui.NewTester(onChrome(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			portrait.AsyncButton("refresh", "Refresh", "Refresh research files", portrait.AsyncButtonSpec{
 				Button:       portrait.ButtonSpec{Look: portrait.ActionPrimary},
 				PendingTitle: "Refreshing…",
 				State:        &operation,
 				OnPress:      func() { presses++ },
 			})
-			portrait.AsyncResult(c, "refresh-result", &operation)
+			portrait.AsyncResult("refresh-result", &operation)
 		})
 	}), 640, 160)
 	app.Frame()
@@ -118,12 +122,13 @@ func TestAsyncButtonShowsImmediateFeedbackAndRefreshesRepeatedResults(t *testing
 	if differs(failurePixels, region(app.Image(), success.Bounds)) == 0 {
 		t.Fatal("failure and success result lines use the same semantic color")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestAsyncOperationResetDiscardsTheCompletedResult(t *testing.T) {
 	var operation portrait.AsyncOperation
-	app := ui.NewTester(onChrome(func(c *ui.Context) {
-		portrait.AsyncResult(c, "refresh-result", &operation)
+	app := ui.NewTester(onChrome(func() {
+		portrait.AsyncResult("refresh-result", &operation)
 	}), 480, 80)
 	now := time.Date(2026, time.March, 8, 12, 3, 41, 0, time.UTC)
 	operation.Start()
@@ -156,14 +161,16 @@ func TestAsyncOperationResetDiscardsTheCompletedResult(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleStatus, "Installation found · 12:05:41"); !ok {
 		t.Fatalf("retried result after Reset = %q, want its completion time", app.Texts())
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestAsyncResultSkipsTheHighlightUnderReduceMotion(t *testing.T) {
 	var operation portrait.AsyncOperation
-	app := ui.NewTesterWith(onChrome(func(c *ui.Context) {
-		portrait.AsyncResult(c, "refresh-result", &operation)
+	var now time.Time
+	app := ui.NewTesterWith(onChrome(func() {
+		now = ui.Current().Now()
+		portrait.AsyncResult("refresh-result", &operation)
 	}), 480, 80, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	now := app.Now()
 	operation.Start()
 	operation.Finish("Still not installed", nil, now)
 	app.Frame()
@@ -177,4 +184,5 @@ func TestAsyncResultSkipsTheHighlightUnderReduceMotion(t *testing.T) {
 	if differs(fresh, region(app.Image(), status.Bounds)) != 0 {
 		t.Fatal("result line changed after the highlight duration under Reduce Motion; it should land without the highlight")
 	}
+	uitest.AssertReactiveClean(t, app)
 }

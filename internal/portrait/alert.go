@@ -1,36 +1,50 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type AlertAction struct {
 	Label    string
 	OnAction func()
 }
 
-func Alert(c *ui.Context, tone Tone, title, body string, actions ...AlertAction) ui.Element {
+var (
+	alertRootStyle   = s.Of(s.Width(s.Fill), s.Gap(8), s.Padding(10, 12), s.Radius(Radii.M), s.BorderWidth(0.5), s.Align(s.Start))
+	alertIconStyle   = s.Of(s.Margin(1, 0, 0, 0), s.NoShrink(true))
+	alertColStyle    = s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))
+	alertTitleStyle  = s.Of(Type.UI.Attr(), s.FontWeight(600))
+	alertBodyStyle   = Type.UI.Attr()
+	alertActionStyle = s.Of(s.Height(Sizes.Regular), s.Padding(0, 8), s.Radius(Radii.M), s.Align(s.Center), s.NoShrink(true))
+	alertActionLabel = s.Of(Type.UI.Attr(), s.FontWeight(600), s.MaxLines(1))
+)
+
+func Alert(tone Tone, title, body string, actions ...AlertAction) ui.Element {
 	label := title
 	if label == "" {
 		label = body
 	}
-	e := ui.Row(c).FillWidth().Gap(8).Padding(10, 12).Radius(Radii.M).Border(0.5, tone.Border).Background(tone.Wash).
-		AlignItems(ui.Start).Role(ui.RoleAlert).Label(label)
+	e := ui.Row().Style(alertRootStyle, s.BorderColor(tone.Border), s.Background(tone.Wash)).Role(ui.RoleAlert).Label(label)
 	e.Children(func() {
-		Glyph(c, toneIcon(tone), IconSizes.M, tone.Ink).Margin(1, 0, 0, 0).Shrink(0)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+		Glyph(toneIcon(tone), IconSizes.M, tone.Ink).Style(alertIconStyle)
+		ui.Column().Style(alertColStyle).Children(func() {
 			if title != "" {
-				Type.UI.Apply(ui.Text(c, title)).FontWeight(600).TextColor(tone.Ink)
+				ui.Text(title).Style(alertTitleStyle, s.TextColor(tone.Ink))
 			}
 			if body != "" {
-				Type.UI.Apply(ui.Text(c, body)).TextColor(tone.Ink)
+				ui.Text(body).Style(alertBodyStyle, s.TextColor(tone.Ink))
 			}
 		})
 		if len(actions) > 0 && actions[0].Label != "" {
 			action := actions[0]
-			b := ui.ButtonBase(c.Key("alert action")).Label(action.Label).Height(Sizes.Regular).Padding(0, 8).Radius(Radii.M).AlignItems(ui.Center).Shrink(0)
+			b := ui.ButtonBase().Key("alert action").Label(action.Label).Style(alertActionStyle)
 			ink := Press(b, ActionSecondary)
-			b.Children(func() { Type.UI.Apply(ui.Text(c, action.Label)).FontWeight(600).TextColor(ink).MaxLines(1) })
-			if b.Clicked() && action.OnAction != nil {
-				action.OnAction()
+			b.Children(func() {
+				ui.Text(action.Label).Style(alertActionLabel, s.TextColor(ink))
+			})
+			if action.OnAction != nil {
+				b.OnClick(action.OnAction)
 			}
 		}
 	})
@@ -38,12 +52,12 @@ func Alert(c *ui.Context, tone Tone, title, body string, actions ...AlertAction)
 }
 
 func toneIcon(tone Tone) Icon {
-	switch tone {
-	case Tones.Success:
+	switch tone.kind {
+	case toneSuccess:
 		return IconCheckCircle
-	case Tones.Warning:
+	case toneWarning:
 		return IconWarning
-	case Tones.Danger:
+	case toneDanger:
 		return IconWarningCircle
 	default:
 		return IconInfo

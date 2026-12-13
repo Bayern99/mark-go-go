@@ -1,6 +1,9 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type WorkspacePlate struct {
 	space        Space
@@ -8,11 +11,11 @@ type WorkspacePlate struct {
 	veil, chrome ui.LinearGradient
 }
 
-func NewWorkspacePlate(space Space, full, thumb *ui.Bitmap) WorkspacePlate {
-	sc := space.Scheme()
+func NewWorkspacePlate(space Space, dark bool, full, thumb *ui.Bitmap) WorkspacePlate {
+	sc := space.In(dark)
 	base := sc.Paper.Mix(sc.From, 0.28)
 	strength := float32(0.62)
-	if IsDark() {
+	if dark {
 		strength = 0.74
 	}
 	return WorkspacePlate{
@@ -21,12 +24,12 @@ func NewWorkspacePlate(space Space, full, thumb *ui.Bitmap) WorkspacePlate {
 			{Color: base.Alpha(strength)},
 			{At: .30, Color: base.Alpha(strength * .74)},
 			{At: .56, Color: base.Alpha(strength * .33)},
-			{At: .83, Color: ui.Transparent},
+			{At: .83, Color: s.Transparent},
 		}},
 		chrome: ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
 			{Color: base.Alpha(.58)},
 			{At: .18, Color: base.Alpha(.13)},
-			{At: .62, Color: ui.Transparent},
+			{At: .62, Color: s.Transparent},
 		}},
 	}
 }

@@ -1,6 +1,9 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type SettingsTokens struct {
 	TopBar, Column, FormColumn, FormMin               float32
@@ -39,40 +42,41 @@ func SettingsShowPluginSections(paperWidth float32) bool {
 	return paperWidth-Settings.SubRailWidth >= Settings.FormMin
 }
 
-func SettingsCategoryWidth(c *ui.Context, labels []string, extra float32) float32 {
+var (
+	settingsLabelMeasureStyle = s.Of(s.Font(FontSans), s.FontSize(Type.UI.Size))
+	settingsTitleMeasureStyle = s.Of(s.Font(FontSans), s.FontSize(Type.UI.Size), s.FontWeight(600))
+	settingsRowMeasureStyle   = s.Of(s.Font(FontSans), s.FontSize(Type.UI.Size), s.FontWeight(500))
+)
+
+func SettingsCategoryWidth(labels []string, extra float32) float32 {
 	widest := float32(0)
 	for _, label := range labels {
-		w, _ := c.MeasureText(0, ui.Span{Text: label, Font: FontSans, Size: Type.UI.Size})
+		w := ui.ShapeText(label, settingsLabelMeasureStyle, 0).Width
 		widest = max(widest, w)
 	}
 	item := 2*Form.PadX + IconSizes.L + Settings.NavIconGap + widest
-	title, _ := c.MeasureText(0, ui.Span{Text: "Settings", Font: FontSans, Size: Type.UI.Size, Weight: 600})
+	title := ui.ShapeText("Settings", settingsTitleMeasureStyle, 0).Width
 	heading := Sizes.Regular + Form.Gap + title
 	return Settings.RailPadX + max(item, heading, Form.MenuMin) + Settings.RailPadX + extra
 }
 
-func SettingsTitleInset(c *ui.Context) float32 {
-	return max(Settings.RailPadX, c.TitleBar().Left+Settings.RailPadX)
+func SettingsTitleInset() float32 {
+	return max(Settings.RailPadX, ui.Current().TitleBar().Get().Left+Settings.RailPadX)
 }
 
-func SettingsRowNeedsStack(c *ui.Context, title string, controlWidth, innerWidth float32) bool {
+func SettingsRowNeedsStack(title string, controlWidth, innerWidth float32) bool {
 	if innerWidth <= 0 || controlWidth <= 0 {
 		return false
 	}
-	label, _ := c.MeasureText(0, ui.Span{Text: title, Font: FontSans, Size: Type.UI.Size, Weight: 500})
+	label := ui.ShapeText(title, settingsRowMeasureStyle, 0).Width
 	return label+Settings.RowGap+controlWidth > innerWidth
 }
 
 func SpaceGalleryNet() float32 {
-	return Settings.Column - 2*Settings.ColumnPadX - 2*Editor.Hairline - 2*Settings.RowPadX
+	return Settings.Column - 2*Settings.ColumnPadX - 2*Hairline - 2*Settings.RowPadX
 }
 
-var cachedSpaceGalleryGroups [][]Space
-
-func SpaceGalleryGroups() [][]Space {
-	if cachedSpaceGalleryGroups != nil {
-		return cachedSpaceGalleryGroups
-	}
+var cachedSpaceGalleryGroups = func() [][]Space {
 	groups := [][]Space{{}, {}, {}, {}}
 	for _, space := range Spaces {
 		switch space.Polarity {
@@ -86,8 +90,11 @@ func SpaceGalleryGroups() [][]Space {
 			groups[3] = append(groups[3], space)
 		}
 	}
-	cachedSpaceGalleryGroups = groups
 	return groups
+}()
+
+func SpaceGalleryGroups() [][]Space {
+	return cachedSpaceGalleryGroups
 }
 
 func SpaceGalleryColumns(width float32) int {

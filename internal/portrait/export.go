@@ -20,14 +20,12 @@ type ExportSnapshot struct {
 }
 
 func Snapshot(space Space, dark bool) ExportSnapshot {
-	colors := paletteFor(space.In(dark), dark)
-	materials := materialsFor(colors, dark)
-	shimmer := skeletonFor(colors, dark)
+	tok := Resolve(space, dark)
 	return ExportSnapshot{
-		Space: space, Dark: dark,
-		Colors: colors, Materials: materials, Tones: tonesFor(colors),
-		GenUI: genUIFor(colors, materials, shimmer), Reader: readerFor(colors, dark),
-		Code: *codeThemeFor(colors, dark, colors.Focus), Type: Type, Radii: Radii,
+		Space: tok.Space, Dark: tok.Dark,
+		Colors: tok.Colors, Materials: tok.Materials, Tones: tok.Tones,
+		GenUI: tok.GenUI, Reader: tok.Reader,
+		Code: *codeThemeFor(tok.Colors, tok.Dark, tok.Colors.Focus), Type: Type, Radii: Radii,
 	}
 }
 

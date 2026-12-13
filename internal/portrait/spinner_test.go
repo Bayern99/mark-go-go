@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,8 +15,7 @@ func TestSpinnerTurnsAndHoldsStillUnderReducedMotion(t *testing.T) {
 		reduced bool
 	}{{"motion", false}, {"reduced motion", true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			tt := ui.NewTester(onChrome(func(c *ui.Context) { portrait.Spinner(c, "Feynman is working") }), 160, 120)
-			tt.SetPreferences(ui.Preferences{ReduceMotion: tc.reduced})
+			tt := ui.NewTesterWith(onChrome(func() { portrait.Spinner("Feynman is working") }), 160, 120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduced}})
 			tt.Frame()
 			info, ok := tt.AccessByRole(ui.RoleProgress, "Feynman is working")
 			if !ok {
@@ -33,6 +33,7 @@ func TestSpinnerTurnsAndHoldsStillUnderReducedMotion(t *testing.T) {
 			if !tc.reduced && n == 0 {
 				t.Fatal("spinner did not turn")
 			}
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }

@@ -1,6 +1,6 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import s "github.com/egoist/mygo/style"
 
 const (
 	toneSoftAlpha   = 0.16
@@ -9,31 +9,40 @@ const (
 	toneRingAlpha   = 0.85
 )
 
+type toneKind uint8
+
+const (
+	toneNeutral toneKind = iota + 1
+	toneAccent
+	toneSuccess
+	toneWarning
+	toneDanger
+)
+
 type Tone struct {
-	Solid, OnSolid, Ink, Soft, Wash, Border, Ring ui.Color
+	Solid, OnSolid, Ink, Soft, Wash, Border, Ring s.Color
+	kind                                          toneKind
 }
 
 type ToneScale struct {
 	Neutral, Accent, Success, Info, Warning, Danger Tone
 }
 
-var Tones ToneScale
-
 func tonesFor(p Palette) ToneScale {
-	accent := newTone(p, p.Accent, p.Accent)
-	neutral := newTone(p, p.Ink, p.Ink2)
+	accent := newTone(p, p.Accent, p.Accent, toneAccent)
+	neutral := newTone(p, p.Ink, p.Ink2, toneNeutral)
 	neutral.Border = p.Line
 	return ToneScale{
 		Neutral: neutral,
 		Accent:  accent,
-		Success: newTone(p, p.Success, p.Success),
+		Success: newTone(p, p.Success, p.Success, toneSuccess),
 		Info:    accent,
-		Warning: newTone(p, p.Warn, p.Warn),
-		Danger:  newTone(p, p.Danger, p.Danger),
+		Warning: newTone(p, p.Warn, p.Warn, toneWarning),
+		Danger:  newTone(p, p.Danger, p.Danger, toneDanger),
 	}
 }
 
-func newTone(p Palette, solid, ink ui.Color) Tone {
+func newTone(p Palette, solid, ink s.Color, kind toneKind) Tone {
 	return Tone{
 		Solid:   solid,
 		OnSolid: p.OnAccent,
@@ -42,9 +51,10 @@ func newTone(p Palette, solid, ink ui.Color) Tone {
 		Wash:    colorWithAlpha(solid, toneWashAlpha),
 		Border:  colorWithAlpha(ink, toneBorderAlpha),
 		Ring:    colorWithAlpha(ink, toneRingAlpha),
+		kind:    kind,
 	}
 }
 
-func colorWithAlpha(c ui.Color, alpha float32) ui.Color {
-	return ui.RGBA(c.R, c.G, c.B, alpha)
+func colorWithAlpha(c s.Color, alpha float32) s.Color {
+	return s.RGBA(c.R, c.G, c.B, alpha)
 }

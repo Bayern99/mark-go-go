@@ -28,21 +28,25 @@ func init() {
 	}
 }
 
-func alertCell(c *ui.Context, cell Cell) ui.Element {
-	return controlState(portrait.Alert(c, alertTone(cell.Component), labelFor(cell), ""), cell)
+func alertCell(cell Cell) ui.Element {
+	el := portrait.Alert(alertTone(portrait.Resolve(portrait.DefaultSpace, false), cell.Component), labelFor(cell), "")
+	if cell.State == FocusVisible {
+		el.Focusable()
+	}
+	return controlState(el, cell)
 }
 
-func alertTone(component Component) portrait.Tone {
+func alertTone(tok *portrait.Tokens, component Component) portrait.Tone {
 	switch component {
 	case AlertSuccess:
-		return portrait.Tones.Success
+		return tok.Tones.Success
 	case AlertInfo:
-		return portrait.Tones.Info
+		return tok.Tones.Info
 	case AlertWarning:
-		return portrait.Tones.Warning
+		return tok.Tones.Warning
 	case AlertDanger:
-		return portrait.Tones.Danger
+		return tok.Tones.Danger
 	default:
-		return portrait.Tones.Neutral
+		return tok.Tones.Neutral
 	}
 }

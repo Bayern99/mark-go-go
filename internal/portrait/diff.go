@@ -1,18 +1,16 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import s "github.com/egoist/mygo/style"
 
 type DiffTokens struct {
 	Range, Lines, Conflict  TypeStyle
-	Insert, Delete          ui.Color
+	Insert, Delete          s.Color
 	NumberWidth, SigilWidth float32
 	PanelMax, PanelMin      float32
 	Radius                  float32
 }
 
 const MonoAdvance = 0.6
-
-var Diff DiffTokens
 
 func diffFor(p Palette, dark bool) DiffTokens {
 	insert, remove := float32(0.12), float32(0.10)

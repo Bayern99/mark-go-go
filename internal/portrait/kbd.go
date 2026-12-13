@@ -3,26 +3,55 @@ package portrait
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func Kbd(c *ui.Context, keys ...string) ui.Element {
-	return KbdTint(c, Colors.Ink3, Colors.Fill, keys...)
-}
+var (
+	kbdGroupStyle = s.Of(s.Gap(3), s.Align(s.Center), s.MinWidth(0))
+	kbdCapBase    = s.Of(s.Height(Sizes.Compact), s.MinWidth(Sizes.Compact), s.Padding(0, 4), s.Radius(Radii.S), s.BorderWidth(0.5), s.Align(s.Center), s.Justify(s.Center))
+	kbdTextBase   = s.Of(Type.Meta.Attr(), s.MaxLines(1))
+)
 
-func KbdTint(c *ui.Context, ink, fill ui.Color, keys ...string) ui.Element {
-	group := ui.Row(c).Gap(3).AlignItems(ui.Center).MinWidth(0).
-		Role(ui.RoleText).Label(strings.Join(keys, " "))
+func Kbd(keys ...string) ui.Element {
+	c := ui.Current()
+	group := ui.Row().Style(kbdGroupStyle).Role(ui.RoleText).Label(strings.Join(keys, " "))
+	capStyle := s.Dynamic(func() s.Attr {
+		tok := TokensOf(c)
+		ink, fill := tok.Colors.Ink3, tok.Colors.Fill
+		base := s.Of(s.Background(fill), s.BorderColor(ink.Alpha(0.35)))
+		if fill.A != 0 && !c.Preferences().HighContrast {
+			return s.Of(base, s.Shadow(s.BoxShadow{Y: -1, Color: ink.Alpha(0.15), Inset: true}))
+		}
+		return base
+	})
 	group.Children(func() {
 		for _, key := range keys {
-			cap := ui.Row(c).Height(Sizes.Compact).MinWidth(Sizes.Compact).Padding(0, 4).
-				Radius(Radii.S).Background(fill).Border(0.5, ink.Alpha(0.35)).
-				AlignItems(ui.Center).Justify(ui.Center).Role(ui.RoleNone)
-			if fill.A != 0 && !c.Preferences().HighContrast {
-				cap.InsetShadow(0, -1, 0, 0, ink.Alpha(0.15))
-			}
+			cap := ui.Row().Style(kbdCapBase, capStyle).Role(ui.RoleNone)
 			cap.Children(func() {
-				Type.Meta.Apply(ui.Text(c, key)).TextColor(ink).MaxLines(1)
+				ui.Text(key).Style(kbdTextBase, s.TextColor(s.Palette.TextMuted))
+			})
+		}
+	})
+	return group
+}
+
+func KbdTint(ink, fill s.Color, keys ...string) ui.Element {
+	c := ui.Current()
+	group := ui.Row().Style(kbdGroupStyle).Role(ui.RoleText).Label(strings.Join(keys, " "))
+	base := s.Of(s.Background(fill), s.BorderColor(ink.Alpha(0.35)))
+	withShadow := s.Of(base, s.Shadow(s.BoxShadow{Y: -1, Color: ink.Alpha(0.15), Inset: true}))
+	capStyle := s.Dynamic(func() s.Attr {
+		if fill.A != 0 && !c.Preferences().HighContrast {
+			return withShadow
+		}
+		return base
+	})
+	group.Children(func() {
+		for _, key := range keys {
+			cap := ui.Row().Style(kbdCapBase, capStyle).Role(ui.RoleNone)
+			cap.Children(func() {
+				ui.Text(key).Style(kbdTextBase, s.TextColor(ink))
 			})
 		}
 	})

@@ -3,6 +3,7 @@ package portrait
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,12 +17,22 @@ type DecisionSpec struct {
 	Documents                            []DecisionDocument
 	Selected                             *[]bool
 	SaveLabel, DiscardLabel, CancelLabel string
-	Return                               *ui.Handle
+	Return                               *ui.Element
 	OnSave, OnDiscard, OnCancel          func()
 	HideDiscard, Keyboard, Pointer       bool
 }
 
-func Decision(c *ui.Context, open *bool, spec DecisionSpec) ui.Element {
+var (
+	decisionListScroll   = s.Of(s.MaxHeight(Form.ListMax), s.Width(s.Fill))
+	decisionDividerStyle = s.Of(s.Width(s.Fill), s.Height(Hairline))
+	decisionCheckboxPad  = s.Padding(Form.HelpGap, Form.PadX)
+	decisionWarnStyle    = s.Of(Type.Meta.Attr(), s.Wrap(true))
+	decisionRowStyle     = s.Of(s.Width(s.Fill), s.Align(s.Center), s.Gap(Form.DialogGap))
+	promptErrorStyle     = s.Of(Type.Meta.Attr(), s.TextColor(s.Palette.Danger), s.Wrap(true))
+	promptActionsStyle   = s.Of(s.Justify(s.End), s.Gap(Form.DialogGap))
+)
+
+func Decision(open *ui.Signal[bool], spec DecisionSpec) {
 	if spec.SaveLabel == "" {
 		spec.SaveLabel = "Save"
 	}
@@ -31,229 +42,243 @@ func Decision(c *ui.Context, open *bool, spec DecisionSpec) ui.Element {
 	if spec.CancelLabel == "" {
 		spec.CancelLabel = "Cancel"
 	}
-	owner := ui.Box(c.Key("decision:"+spec.Title)).Absolute().Size(0, 0)
-	wasOpen := ui.Local(owner, "was open", func() bool { return false })
-	returned := ui.Local(owner, "returned", func() bool { return false })
-	if *returned {
-		if spec.Return != nil {
-			spec.Return.CancelFocus(c)
-		}
-		*returned = false
-	}
-	var panel ui.Element
-	owner.Children(func() {
-		panel = DialogShell(c, "decision dialog", open, DialogSpec{Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true, Keyboard: spec.Keyboard, Pointer: spec.Pointer}, func() {
-			hasSelection := len(spec.Documents) > 0 && spec.Selected != nil
-			checkedCount, uncheckedCount := 0, 0
-			if hasSelection {
-				if len(*spec.Selected) != len(spec.Documents) {
-					*spec.Selected = make([]bool, len(spec.Documents))
-					for i := range *spec.Selected {
-						(*spec.Selected)[i] = true
-					}
-				}
-				for _, checked := range *spec.Selected {
-					if checked {
-						checkedCount++
-					} else {
-						uncheckedCount++
-					}
-				}
-			}
-			saveDisabled := hasSelection && checkedCount == 0
-			if hasSelection && checkedCount > 0 && uncheckedCount > 0 {
-				spec.SaveLabel = fmt.Sprintf("Save %d, Discard %d", checkedCount, uncheckedCount)
-			}
-			Type.Title.Apply(ui.Text(c, spec.Title)).FontWeight(600).TextColor(Colors.Ink).MinWidth(0).Wrap().AccessHidden(true)
-			if spec.Body != "" {
-				Type.Small.Apply(ui.Text(c, spec.Body)).TextColor(Colors.Ink2).MinWidth(0).Wrap().AccessHidden(true)
-			}
-			if len(spec.Documents) > 1 && spec.Selected != nil {
-				RaisedCard(c).FillWidth().Children(func() {
-					ui.Scroll(c).MaxHeight(Form.ListMax).FillWidth().Role(ui.RoleGroup).Label("Documents to save").Children(func() {
-						ui.Column(c).FillWidth().Children(func() {
-							for i, document := range spec.Documents {
-								if i > 0 {
-									ui.Box(c).FillWidth().Height(Editor.Hairline).Background(Colors.Line).AccessHidden(true)
-								}
-								Checkbox(c.Key(document.ID), &(*spec.Selected)[i], document.Name).Padding(Form.HelpGap, Form.PadX)
-							}
-						})
-					})
-				})
-			}
-			if hasSelection && checkedCount > 0 && uncheckedCount > 0 {
-				Type.Meta.Apply(ui.Text(c, "Unchecked documents will be discarded.")).TextColor(Colors.Ink2).Wrap()
-			}
-			row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Form.DialogGap).FocusGroup(ui.Horizontal)
-			row.Children(func() {
-				if !spec.HideDiscard {
-					discard := ButtonWith(c, spec.DiscardLabel, spec.DiscardLabel, ButtonSpec{Look: ActionSecondary, DangerText: true})
-					if c.Shortcut(ui.Cmd, ui.KeyD) {
-						*open = false
-						if spec.OnDiscard != nil {
-							spec.OnDiscard()
-						}
-					}
-					if discard.Clicked() {
-						*open = false
-						if spec.OnDiscard != nil {
-							spec.OnDiscard()
-						}
-					}
-				}
-				ui.Spacer(c)
-				cancel := SecondaryButton(c, spec.CancelLabel, spec.CancelLabel)
-				if c.Shortcut(ui.Cmd, ui.KeyPeriod) {
-					*open = false
-					if spec.OnCancel != nil {
-						spec.OnCancel()
-					}
-				}
-				if cancel.Clicked() {
-					*open = false
-					if spec.OnCancel != nil {
-						spec.OnCancel()
-					}
-				}
-				save := PrimaryButton(c, spec.SaveLabel, spec.SaveLabel).Disabled(saveDisabled).AutoFocus()
-				commitSave := func() {
-					if saveDisabled {
-						return
-					}
-					*open = false
-					if spec.OnSave != nil {
-						spec.OnSave()
-					}
-				}
-				if c.Shortcut(ui.Cmd, ui.KeyS) {
-					commitSave()
-				}
-				if save.Clicked() {
-					commitSave()
-				}
-			})
-		})
-		if panel.Valid() {
-			panel.Padding(Form.DialogPad).Gap(Form.DialogGap).Description(spec.Body)
-			Materials.Sheet.Apply(panel)
+	ui.Watch(open.Get, func(now, was bool) {
+		if was && !now && spec.Return != nil && spec.Return.Valid() {
+			spec.Return.Focus()
 		}
 	})
-	if *wasOpen && !*open && spec.Return != nil {
-		if target := c.Resolve(*spec.Return); target.Valid() {
-			spec.Return.Focus(c)
-			*returned = true
-		} else {
-			spec.Return.CancelFocus(c)
+	DialogShell("decision dialog", open, DialogSpec{
+		Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleAlertDialog, Glass: true,
+		Keyboard: spec.Keyboard, Pointer: spec.Pointer,
+		OnPanel: func(panel ui.Element) {
+			panel.Style(dialogSheetBase, SurfaceStyle(func(t *Tokens) Surface { return t.Materials.Sheet })).Description(spec.Body)
+		},
+	}, func() {
+		hasSelection := len(spec.Documents) > 0 && spec.Selected != nil
+		var checks []*ui.Signal[bool]
+		if hasSelection {
+			if len(*spec.Selected) != len(spec.Documents) {
+				*spec.Selected = make([]bool, len(spec.Documents))
+				for i := range *spec.Selected {
+					(*spec.Selected)[i] = true
+				}
+			}
+			checks = make([]*ui.Signal[bool], len(spec.Documents))
+			for i := range spec.Documents {
+				idx := i
+				sig := ui.NewSignal((*spec.Selected)[idx])
+				ui.Watch(sig.Get, func(v, _ bool) {
+					(*spec.Selected)[idx] = v
+				})
+				checks[idx] = sig
+			}
 		}
-	}
-	*wasOpen = *open
-	return panel
+		counts := func() (checked, unchecked int) {
+			for _, sig := range checks {
+				if sig.Get() {
+					checked++
+				} else {
+					unchecked++
+				}
+			}
+			return checked, unchecked
+		}
+		saveDisabled := func() bool {
+			if !hasSelection {
+				return false
+			}
+			c, _ := counts()
+			return c == 0
+		}
+		saveLabel := func() string {
+			if hasSelection {
+				c, u := counts()
+				if c > 0 && u > 0 {
+					return fmt.Sprintf("Save %d, Discard %d", c, u)
+				}
+			}
+			return spec.SaveLabel
+		}
+		showWarn := func() bool {
+			if !hasSelection {
+				return false
+			}
+			c, u := counts()
+			return c > 0 && u > 0
+		}
+		ui.Text(spec.Title).Style(dialogTitleStyle).AccessHidden(true)
+		if spec.Body != "" {
+			ui.Text(spec.Body).Style(dialogBodyBase, ColorStyle(func(t *Tokens) s.Color { return t.Colors.Ink2 })).AccessHidden(true)
+		}
+		if len(spec.Documents) > 1 && spec.Selected != nil {
+			RaisedCard().Style(s.Width(s.Fill)).Children(func() {
+				ui.ScrollView().Style(decisionListScroll).Role(ui.RoleGroup).Label("Documents to save").Children(func() {
+					ui.Column().Style(s.Width(s.Fill)).Children(func() {
+						for i, document := range spec.Documents {
+							if i > 0 {
+								ui.Box().Style(decisionDividerStyle, BackgroundStyle(func(t *Tokens) s.Color { return t.Colors.Line })).AccessHidden(true)
+							}
+							Checkbox(checks[i], document.Name).Key(document.ID).Style(decisionCheckboxPad)
+						}
+					})
+				})
+			})
+		}
+		ui.Show(showWarn, func() {
+			ui.Text("Unchecked documents will be discarded.").Style(decisionWarnStyle, ColorStyle(func(t *Tokens) s.Color { return t.Colors.Ink2 }))
+		})
+		row := ui.Row().Style(decisionRowStyle).FocusGroup(ui.Horizontal)
+		row.Children(func() {
+			if !spec.HideDiscard {
+				discard := ButtonWith(spec.DiscardLabel, spec.DiscardLabel, ButtonSpec{Look: ActionSecondary, DangerText: true})
+				runDiscard := func() {
+					open.Set(false)
+					if spec.OnDiscard != nil {
+						spec.OnDiscard()
+					}
+				}
+				ui.Shortcut(ui.Cmd, ui.KeyD, runDiscard)
+				discard.OnClick(runDiscard)
+			}
+			ui.Spacer()
+			cancel := SecondaryButton(spec.CancelLabel, spec.CancelLabel)
+			runCancel := func() {
+				open.Set(false)
+				if spec.OnCancel != nil {
+					spec.OnCancel()
+				}
+			}
+			ui.Shortcut(ui.Cmd, ui.KeyPeriod, runCancel)
+			cancel.OnClick(runCancel)
+			commitSave := func() {
+				if hasSelection {
+					c := 0
+					for _, sig := range checks {
+						if sig.Peek() {
+							c++
+						}
+					}
+					if c == 0 {
+						return
+					}
+				}
+				open.Set(false)
+				if spec.OnSave != nil {
+					spec.OnSave()
+				}
+			}
+			save := ui.ButtonBase().Key("decision-save").Label(saveLabel).Disabled(saveDisabled).AutoFocus().Style(buttonRegularTextPad)
+			pressLook(save, ActionPrimary, false, false)
+			save.Children(func() {
+				ui.Text(saveLabel).Style(buttonTitleUIStyle)
+			})
+			ui.Shortcut(ui.Cmd, ui.KeyS, commitSave)
+			save.OnClick(commitSave)
+		})
+	})
 }
 
 type PromptSpec struct {
 	Title, Label, Placeholder string
-	Value                     *string
+	Value                     *ui.Signal[string]
 	SelectTo                  int
 	SubmitLabel, CancelLabel  string
 	Validate                  func(string) string
-	Return                    *ui.Handle
+	Return                    *ui.Element
 	OnSubmit                  func()
 	Keyboard                  bool
 	Pointer                   bool
 }
 
-func Prompt(c *ui.Context, open *bool, spec PromptSpec) ui.Element {
+func Prompt(open *ui.Signal[bool], spec PromptSpec) {
 	if spec.SubmitLabel == "" {
 		spec.SubmitLabel = "OK"
 	}
 	if spec.CancelLabel == "" {
 		spec.CancelLabel = "Cancel"
 	}
-	owner := ui.Box(c.Key("prompt:"+spec.Title)).Absolute().Size(0, 0)
-	initialized := ui.Local(owner, "initialized", func() bool { return false })
-	touched := ui.Local(owner, "touched", func() bool { return false })
-	submitAttempted := ui.Local(owner, "submit attempted", func() bool { return false })
-	wasFocused := ui.Local(owner, "was focused", func() bool { return false })
-	lastValue := ui.Local(owner, "last value", func() string { return *spec.Value })
-	wasOpen := ui.Local(owner, "was open", func() bool { return false })
-	returned := ui.Local(owner, "returned", func() bool { return false })
-	if *returned {
-		if spec.Return != nil {
-			spec.Return.CancelFocus(c)
-		}
-		*returned = false
-	}
-	if !*open {
-		*initialized = false
-		*touched = false
-		*submitAttempted = false
-		*wasFocused = false
-		*lastValue = *spec.Value
-	}
-	var panel ui.Element
-	owner.Children(func() {
-		panel = DialogShell(c, "prompt dialog", open, DialogSpec{Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleDialog, Glass: true, Keyboard: spec.Keyboard, Pointer: spec.Pointer}, func() {
-			Type.Title.Apply(ui.Text(c, spec.Title)).FontWeight(600).TextColor(Colors.Ink).Wrap().AccessHidden(true)
-			problem := ""
-			if spec.Validate != nil {
-				problem = spec.Validate(*spec.Value)
-			}
-			showProblem := problem != "" && (*touched || *submitAttempted)
-			field := TextField(c, spec.Value, FieldSpec{Label: spec.Label, Placeholder: spec.Placeholder, Invalid: showProblem})
-			field.Frame().FillWidth()
-			field.Input().TextColor(Colors.Ink)
-			focused := field.Frame().FocusWithin()
-			if *wasFocused && !focused {
-				*touched = true
-			}
-			*wasFocused = focused
-			changed := field.Input().Changed()
-			if changed {
-				*touched = false
-				*submitAttempted = false
-			} else if *spec.Value != *lastValue {
-				*touched = true
-			}
-			*lastValue = *spec.Value
-			showProblem = problem != "" && (*touched || *submitAttempted)
-			if !*initialized {
-				field.Input().Focus().SetTextSelection(0, max(0, min(spec.SelectTo, len([]rune(*spec.Value)))))
-				*initialized = true
-			}
-			if showProblem {
-				message := Type.Meta.Apply(ui.Text(c, problem)).TextColor(Colors.Danger).Role(ui.RoleAlert).Wrap()
-				field.Input().ErrorMessage(message)
-			}
-			ui.Row(c).Justify(ui.End).Gap(Form.DialogGap).Children(func() {
-				if SecondaryButton(c, spec.CancelLabel, spec.CancelLabel).Clicked() || c.Shortcut(ui.Cmd, ui.KeyPeriod) {
-					*open = false
-				}
-				submitted := field.Input().Submitted()
-				if submitted {
-					*submitAttempted = true
-				}
-				if PrimaryButton(c, spec.SubmitLabel, spec.SubmitLabel).Disabled(problem != "").Clicked() || submitted && problem == "" {
-					*open = false
-					if spec.OnSubmit != nil {
-						spec.OnSubmit()
-					}
-				}
-			})
-		})
-		if panel.Valid() {
-			panel.Padding(Form.DialogPad).Gap(Form.DialogGap)
-			Materials.Sheet.Apply(panel)
+	ui.Watch(open.Get, func(now, was bool) {
+		if was && !now && spec.Return != nil && spec.Return.Valid() {
+			spec.Return.Focus()
 		}
 	})
-	if *wasOpen && !*open && spec.Return != nil {
-		if target := c.Resolve(*spec.Return); target.Valid() {
-			spec.Return.Focus(c)
-			*returned = true
-		} else {
-			spec.Return.CancelFocus(c)
+	DialogShell("prompt dialog", open, DialogSpec{
+		Label: spec.Title, Width: Form.DialogWidth, Role: ui.RoleDialog, Glass: true,
+		Keyboard: spec.Keyboard, Pointer: spec.Pointer,
+		OnPanel: func(panel ui.Element) {
+			panel.Style(dialogSheetBase, SurfaceStyle(func(t *Tokens) Surface { return t.Materials.Sheet }))
+		},
+	}, func() {
+		touched := ui.NewSignal(false)
+		submitAttempted := ui.NewSignal(false)
+		userEdit := false
+		problem := func() string {
+			if spec.Validate == nil {
+				return ""
+			}
+			return spec.Validate(spec.Value.Get())
 		}
-	}
-	*wasOpen = *open
-	return panel
+		problemPeek := func() string {
+			if spec.Validate == nil {
+				return ""
+			}
+			return spec.Validate(spec.Value.Peek())
+		}
+		showProblem := func() bool {
+			return problem() != "" && (touched.Get() || submitAttempted.Get())
+		}
+		ui.Watch(spec.Value.Get, func(now, prev string) {
+			if userEdit {
+				userEdit = false
+				return
+			}
+			if now != prev {
+				touched.Set(true)
+			}
+		})
+		ui.Text(spec.Title).Style(dialogTitleStyle).AccessHidden(true)
+		field := TextField(spec.Value, FieldSpec{
+			Label:       spec.Label,
+			Placeholder: spec.Placeholder,
+			InvalidFunc: showProblem,
+		})
+		field.Frame().Style(s.Width(s.Fill))
+		input := field.Input()
+		input.Style(s.TextColor(s.Palette.Text))
+		input.OnChange(func() {
+			userEdit = true
+			touched.Set(false)
+			submitAttempted.Set(false)
+		})
+		input.OnFocus(func(in bool) {
+			if !in {
+				touched.Set(true)
+			}
+		})
+		commitSubmit := func() {
+			submitAttempted.Set(true)
+			if problemPeek() != "" {
+				return
+			}
+			open.Set(false)
+			if spec.OnSubmit != nil {
+				spec.OnSubmit()
+			}
+		}
+		input.OnSubmit(commitSubmit)
+		input.AutoFocus()
+		input.SetTextSelection(0, max(0, min(spec.SelectTo, len([]rune(spec.Value.Peek())))))
+		ui.Show(showProblem, func() {
+			message := ui.Text(problem).Style(promptErrorStyle).Role(ui.RoleAlert)
+			input.ErrorMessage(message)
+		})
+		ui.Row().Style(promptActionsStyle).Children(func() {
+			cancel := SecondaryButton(spec.CancelLabel, spec.CancelLabel)
+			cancelFn := func() { open.Set(false) }
+			cancel.OnClick(cancelFn)
+			ui.Shortcut(ui.Cmd, ui.KeyPeriod, cancelFn)
+			submit := PrimaryButton(spec.SubmitLabel, spec.SubmitLabel).Disabled(func() bool { return problem() != "" })
+			submit.OnClick(commitSubmit)
+		})
+	})
 }

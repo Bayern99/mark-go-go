@@ -1,24 +1,31 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-func Badge(c *ui.Context, text string, tone Tone) ui.Element {
-	return badge(c, Icon{}, text, tone)
+var (
+	badgeBaseStyle = s.Of(s.Height(Sizes.Compact), s.Padding(0, 7), s.Gap(4), s.Radius(Radii.Pill), s.BorderWidth(0.5), s.Align(s.Center), s.MinWidth(0))
+	badgeTextStyle = s.Of(Type.Meta.Attr(), s.MinWidth(0), s.MaxLines(1), s.Ellipsis("…"))
+)
+
+func Badge(text string, tone Tone) ui.Element {
+	return badge(Icon{}, text, tone)
 }
 
-func BadgeLeadingIcon(c *ui.Context, icon Icon, text string, tone Tone) ui.Element {
-	return badge(c, icon, text, tone)
+func BadgeLeadingIcon(icon Icon, text string, tone Tone) ui.Element {
+	return badge(icon, text, tone)
 }
 
-func badge(c *ui.Context, icon Icon, text string, tone Tone) ui.Element {
-	b := ui.Row(c).Height(Sizes.Compact).Padding(0, 7).Gap(4).Radius(Radii.Pill).
-		Background(tone.Soft).Border(0.5, tone.Border).AlignItems(ui.Center).MinWidth(0).
+func badge(icon Icon, text string, tone Tone) ui.Element {
+	b := ui.Row().Style(badgeBaseStyle, s.Background(tone.Soft), s.BorderColor(tone.Border)).
 		Role(ui.RoleText).Label(text)
 	b.Children(func() {
 		if icon.Glyph != "" {
-			Glyph(c, icon, Type.Meta.Size, tone.Ink).Shrink(0)
+			Glyph(icon, Type.Meta.Size, tone.Ink).Style(s.NoShrink(true))
 		}
-		Type.Meta.Apply(ui.Text(c, text)).TextColor(tone.Ink).MinWidth(0).MaxLines(1).Ellipsis("…")
+		ui.Text(text).Style(badgeTextStyle, s.TextColor(tone.Ink))
 	})
 	return b
 }

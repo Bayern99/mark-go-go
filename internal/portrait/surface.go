@@ -1,6 +1,6 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import "github.com/egoist/mygo/style"
 
 func (s Surface) Mix(o Surface, t float32) Surface {
 	if t <= 0 {
@@ -23,10 +23,10 @@ func (s Shadows) Mix(o Shadows, t float32) Shadows {
 		switch {
 		case i >= len(s):
 			b = o[i]
-			a = Shadow{Inset: b.Inset, Color: ui.Transparent}
+			a = Shadow{Inset: b.Inset, Color: style.Transparent}
 		case i >= len(o):
 			a = s[i]
-			b = Shadow{Inset: a.Inset, Color: ui.Transparent}
+			b = Shadow{Inset: a.Inset, Color: style.Transparent}
 		default:
 			a, b = s[i], o[i]
 		}
@@ -43,7 +43,7 @@ func (s Shadows) Mix(o Shadows, t float32) Shadows {
 	return out
 }
 
-func mix(a, b ui.Color, t float32) ui.Color {
+func mix(a, b style.Color, t float32) style.Color {
 	if a.A == 0 {
 		a.R, a.G, a.B = b.R, b.G, b.B
 	}

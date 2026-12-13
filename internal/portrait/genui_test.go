@@ -5,19 +5,21 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestGenUICardIsASheetOnTheCardRadius(t *testing.T) {
-	g := portrait.GenUI
-	if g.Card.From != portrait.Colors.Paper || g.Card.To != portrait.Colors.Paper {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	g := tok.GenUI
+	if g.Card.From != tok.Colors.Paper || g.Card.To != tok.Colors.Paper {
 		t.Fatalf("card fill %+v, want paper", g.Card)
 	}
-	want := portrait.Materials.Sheet.Shadows
+	want := tok.Materials.Sheet.Shadows
 	if len(g.Card.Shadows) != len(want) || g.Card.Shadows[0] != want[0] || g.Card.Shadows[1] != want[1] {
 		t.Fatalf("card shadows %+v, want the sheet's hairline and drop", g.Card.Shadows)
 	}
-	if g.CardRadius != portrait.Radii.L || g.CardPadding != 12 || g.CardGap != 14 || g.Replacing != portrait.Colors.Code {
+	if g.CardRadius != portrait.Radii.L || g.CardPadding != 12 || g.CardGap != 14 || g.Replacing != tok.Colors.Code {
 		t.Fatalf("card radius %v padding %v gap %v replacing %v", g.CardRadius, g.CardPadding, g.CardGap, g.Replacing)
 	}
 	if g.SkeletonRadius != 8 {
@@ -26,7 +28,7 @@ func TestGenUICardIsASheetOnTheCardRadius(t *testing.T) {
 	if g.StatusDot != 6 || g.BackendCardHeight != 56 {
 		t.Fatalf("status dot %v backend card height %v, want 6 and 56", g.StatusDot, g.BackendCardHeight)
 	}
-	if g.BackendCardBorder != portrait.Editor.Hairline || g.SelectionBorder != 1.5 || g.BackendCardSelectedInset != g.SelectionBorder-g.BackendCardBorder {
+	if g.BackendCardBorder != portrait.Hairline || g.SelectionBorder != 1.5 || g.BackendCardSelectedInset != g.SelectionBorder-g.BackendCardBorder {
 		t.Fatalf("backend borders %v/%v with selected inset %v do not preserve card geometry", g.BackendCardBorder, g.SelectionBorder, g.BackendCardSelectedInset)
 	}
 	if g.CommandWidth != 540 || g.CommandMenuWidth != 240 || g.ReadingBottom != 96 || g.NoteRule != 2 {
@@ -38,7 +40,8 @@ func TestGenUICardIsASheetOnTheCardRadius(t *testing.T) {
 }
 
 func TestGenUICardsEnterStaggeredUpToTheSeventh(t *testing.T) {
-	e := portrait.GenUI.Enter
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	e := tok.GenUI.Enter
 	if e.Duration != 220*time.Millisecond || e.Ease != portrait.Motion.EaseOut || e.Rise != 5 || e.Blur != 2 {
 		t.Fatalf("card entry %+v, want 220ms ease-out from 5px down, blurred 2px", e)
 	}
@@ -50,16 +53,17 @@ func TestGenUICardsEnterStaggeredUpToTheSeventh(t *testing.T) {
 }
 
 func TestGenUIHaloFollowsItsKeyframes(t *testing.T) {
-	h := portrait.GenUI.Halo
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	h := tok.GenUI.Halo
 	if h.Duration != 950*time.Millisecond || h.Ease != portrait.Motion.EaseOut || h.From != 0.32 || h.To != 2.15 || h.Center != (ui.Point{X: 0.86, Y: 0.24}) || h.Inset != 24 {
 		t.Fatalf("halo %+v", h)
 	}
 	wantHaloStops := []ui.GradientStop{
-		{Color: ui.Transparent, At: 0},
-		{Color: ui.Transparent, At: 0.24},
-		{Color: portrait.Colors.Accent.Alpha(0.11), At: 0.38},
-		{Color: portrait.Colors.Accent.Mix(portrait.Colors.Paper, 0.45).Alpha(0.19), At: 0.50},
-		{Color: ui.Transparent, At: 0.68},
+		{Color: style.Transparent, At: 0},
+		{Color: style.Transparent, At: 0.24},
+		{Color: tok.Colors.Accent.Alpha(0.11), At: 0.38},
+		{Color: tok.Colors.Accent.Mix(tok.Colors.Paper, 0.45).Alpha(0.19), At: 0.50},
+		{Color: style.Transparent, At: 0.68},
 	}
 	if h.Fill.Center != h.Center || len(h.Fill.Stops) != len(wantHaloStops) {
 		t.Fatalf("halo fill %+v", h.Fill)
@@ -82,8 +86,9 @@ func TestGenUIHaloFollowsItsKeyframes(t *testing.T) {
 }
 
 func TestShimmerGlintSweepsAcrossOnceAPeriod(t *testing.T) {
-	s := portrait.GenUI.Shimmer
-	if s.Period != 1300*time.Millisecond || s.Base != portrait.Colors.Fill {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	s := tok.GenUI.Shimmer
+	if s.Period != 1300*time.Millisecond || s.Base != tok.Colors.Fill {
 		t.Fatalf("shimmer %+v, want 1.3s over fill", s)
 	}
 	if s.Glint.A < 209 || s.Glint.A > 214 || s.Glint.R < 250 {
@@ -112,14 +117,15 @@ func TestShimmerGlintSweepsAcrossOnceAPeriod(t *testing.T) {
 }
 
 func TestGenUISourceButtonsRestOnPaperAndWashOnHover(t *testing.T) {
-	g := portrait.GenUI
-	if g.Source.From != portrait.Colors.Paper || len(g.Source.Shadows) != 1 || g.Source.Shadows[0].Spread != 0.5 || g.Source.Shadows[0].Color != portrait.Colors.LineStrong {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	g := tok.GenUI
+	if g.Source.From != tok.Colors.Paper || len(g.Source.Shadows) != 1 || g.Source.Shadows[0].Spread != 0.5 || g.Source.Shadows[0].Color != tok.Colors.LineStrong {
 		t.Fatalf("source button %+v, want paper with a 0.5px line-strong ring", g.Source)
 	}
-	if g.SourceHover.From != portrait.Colors.Code || g.SourceHover.To != portrait.Colors.Code || len(g.SourceHover.Shadows) != 1 || g.SourceHover.Shadows[0] != g.Source.Shadows[0] {
+	if g.SourceHover.From != tok.Colors.Code || g.SourceHover.To != tok.Colors.Code || len(g.SourceHover.Shadows) != 1 || g.SourceHover.Shadows[0] != g.Source.Shadows[0] {
 		t.Fatalf("hovered source button %+v, want the code wash inside the same ring", g.SourceHover)
 	}
-	if g.SourcePress.From != portrait.Materials.RaisedPress.From || g.SourcePress.To != portrait.Materials.RaisedPress.To {
+	if g.SourcePress.From != tok.Materials.RaisedPress.From || g.SourcePress.To != tok.Materials.RaisedPress.To {
 		t.Fatalf("pressed source button %+v, want raised-press", g.SourcePress)
 	}
 }

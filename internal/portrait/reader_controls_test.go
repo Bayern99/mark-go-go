@@ -5,27 +5,29 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestUncheckedRadioBoundaryMeetsNonTextContrast(t *testing.T) {
-	eachLook(t, func(t *testing.T, _ portrait.Space, _ bool) {
+	eachLook(t, func(t *testing.T, tok *portrait.Tokens) {
 		for _, highContrast := range []bool{false, true} {
-			pick := "other"
-			tt := ui.NewTesterWith(onChrome(func(c *ui.Context) {
-				portrait.Radio(c, &pick, "paper", "Published paper")
-			}), 260, 120, ui.TesterOptions{Preferences: ui.Preferences{HighContrast: highContrast}})
+			pick := ui.NewSignal("other")
+			tt := ui.NewTesterWith(onChromeLook(tok, func() {
+				portrait.Radio(pick, "paper", "Published paper")
+			}), 260, 120, ui.TesterOptions{Dark: tok.Dark, Preferences: ui.Preferences{HighContrast: highContrast}})
 			tt.Frame()
 			info, _ := tt.AccessByRole(ui.RoleRadio, "Published paper")
-			border := portrait.Colors.Ink3
+			border := tok.Colors.Ink3
 			if highContrast {
-				border = portrait.Colors.Ink2
+				border = tok.Colors.Ink2
 			}
-			if ratio := wcagContrast(wcagColor(border), wcagColor(portrait.Colors.Paper)); ratio < 3 {
+			if ratio := wcagContrast(wcagColor(border), wcagColor(tok.Colors.Paper)); ratio < 3 {
 				t.Errorf("high contrast %v: boundary token contrast %.3f, want >= 3", highContrast, ratio)
 			}
 			px := tt.Image().RGBAAt(int(info.Bounds.X), int(info.Bounds.Y+info.Bounds.H/2))
-			ratio := wcagContrast(wcagColor(ui.RGB(px.R, px.G, px.B)), wcagColor(portrait.Colors.Paper))
+			ratio := wcagContrast(wcagColor(s.RGB(px.R, px.G, px.B)), wcagColor(tok.Colors.Paper))
 			if ratio < 3 {
 				t.Errorf("high contrast %v: rendered boundary #%02x%02x%02x has contrast %.3f, want >= 3", highContrast, px.R, px.G, px.B, ratio)
 			}
@@ -34,13 +36,13 @@ func TestUncheckedRadioBoundaryMeetsNonTextContrast(t *testing.T) {
 }
 
 func TestCompactRadioSetsItsLabelAtUIscale(t *testing.T) {
-	pick := "paper"
-	tt := ui.NewTester(onChrome(func(c *ui.Context) {
-		ui.RadioGroup(c, func() {
+	pick := ui.NewSignal("paper")
+	tt := ui.NewTester(onChrome(func() {
+		ui.RadioGroup(func() {
 			for _, option := range []struct{ value, label string }{{"paper", "Published paper"}, {"notes", "Local notes"}} {
-				portrait.CompactRadio(c, &pick, option.value, option.label)
+				portrait.CompactRadio(pick, option.value, option.label)
 			}
-		}).Label("Source").Gap(2)
+		}).Label("Source").Style(s.Gap(2))
 	}), 260, 160)
 	tt.Frame()
 	info, ok := tt.AccessByRole(ui.RoleRadio, "Local notes")
@@ -57,18 +59,19 @@ func TestCompactRadioSetsItsLabelAtUIscale(t *testing.T) {
 	if err := tt.Click("Local notes"); err != nil {
 		t.Fatal(err)
 	}
-	if pick != "notes" {
-		t.Fatalf("clicking chose %q, want notes", pick)
+	if pick.Peek() != "notes" {
+		t.Fatalf("clicking chose %q, want notes", pick.Peek())
 	}
 	if chosen, _ := tt.AccessByRole(ui.RoleRadio, "Local notes"); !chosen.Checked {
 		t.Fatalf("compact radio does not expose its checked state: %+v", chosen)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestSegmentedHasVisibleFocusAndPressedFeedback(t *testing.T) {
-	selected := 0
-	tt := ui.NewTester(onChrome(func(c *ui.Context) {
-		portrait.Segmented(c, &selected, []string{"Preview", "Markdown"}, "Document view")
+	selected := ui.NewSignal(0)
+	tt := ui.NewTester(onChrome(func() {
+		portrait.Segmented(selected, []string{"Preview", "Markdown"}, "Document view")
 	}), 320, 160)
 	tt.Frame()
 	track, _ := tt.AccessByRole(ui.RoleRadioGroup, "Document view")
@@ -82,21 +85,23 @@ func TestSegmentedHasVisibleFocusAndPressedFeedback(t *testing.T) {
 	}
 	segment, _ := tt.AccessByRole(ui.RoleRadio, "Markdown")
 	beforePress := region(tt.Image(), segment.Bounds)
-	tt.Press(segment.Bounds.X+segment.Bounds.W/2, segment.Bounds.Y+segment.Bounds.H/2)
+	tt.Press(ui.Point{X: segment.Bounds.X + segment.Bounds.W/2, Y: segment.Bounds.Y + segment.Bounds.H/2}, 0)
 	tt.Advance(portrait.Motion.Press + 20*time.Millisecond)
 	if differs(beforePress, region(tt.Image(), segment.Bounds)) == 0 {
 		t.Fatal("pressed segment changed no pixels")
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestRadioKeepsTheReaderSize(t *testing.T) {
-	pick := "paper"
-	tt := ui.NewTester(onChrome(func(c *ui.Context) {
-		portrait.Radio(c, &pick, "paper", "Published paper")
+	pick := ui.NewSignal("paper")
+	tt := ui.NewTester(onChrome(func() {
+		portrait.Radio(pick, "paper", "Published paper")
 	}), 260, 160)
 	tt.Frame()
 	info, ok := tt.AccessByRole(ui.RoleRadio, "Published paper")
 	if !ok || info.Bounds.H != portrait.Type.Small.Leading {
 		t.Fatalf("radio = %+v, want the 14/22 reader line %v", info.Bounds, portrait.Type.Small.Leading)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }

@@ -6,43 +6,47 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type setupSample struct {
 	check, load portrait.AsyncOperation
-	provider    string
+	provider    *ui.Signal[string]
+	now         time.Time
 }
 
-func (s *setupSample) draw(c *ui.Context) {
-	portrait.SetupCard(c, "setup-sample", portrait.SetupCardSpec{
+func (sample *setupSample) draw() {
+	sample.now = ui.Current().Now()
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	portrait.SetupCard("setup-sample", portrait.SetupCardSpec{
 		Title: "Set up GenUI",
 		Label: "GenUI setup",
 		Trailing: func() {
-			portrait.QuietIconButton(c, portrait.IconX, "Dismiss GenUI setup")
+			portrait.QuietIconButton(portrait.IconX, "Dismiss GenUI setup")
 		},
 		Build: func(setup *portrait.Setup) {
 			setup.Step(portrait.SetupStep{
-				Status: "Ready", Tone: portrait.Tones.Success,
+				Status: "Ready", Tone: tok.Tones.Success,
 				Title:  "Install Codex",
 				Detail: "Reads only the Codex command; nothing is sent.",
 				Actions: []portrait.SetupAction{
 					{Key: "guide", Title: "Open guide", Label: "Open the Codex guide", Spec: portrait.ButtonSpec{Look: portrait.ActionSecondary}},
-					{Key: "check", Title: "Check again", Label: "Check again", Spec: portrait.ButtonSpec{Look: portrait.ActionPrimary}, State: &s.check},
+					{Key: "check", Title: "Check again", Label: "Check again", Spec: portrait.ButtonSpec{Look: portrait.ActionPrimary}, State: &sample.check},
 				},
-				Result:    &s.check,
+				Result:    &sample.check,
 				Diagnosis: "Searched folders",
-				Details:   func() { portrait.Caption(c, "Searched: /usr/local/bin, /opt/homebrew/bin") },
+				Details:   func() { portrait.Caption("Searched: /usr/local/bin, /opt/homebrew/bin") },
 			})
 			setup.Step(portrait.SetupStep{
-				Status: "Next", Tone: portrait.Tones.Neutral,
+				Status: "Next", Tone: tok.Tones.Neutral,
 				Title:   "Load models",
-				Actions: []portrait.SetupAction{{Key: "load", Title: "Load models", Label: "Load models", Spec: portrait.ButtonSpec{Look: portrait.ActionSecondary}, State: &s.load}},
+				Actions: []portrait.SetupAction{{Key: "load", Title: "Load models", Label: "Load models", Spec: portrait.ButtonSpec{Look: portrait.ActionSecondary}, State: &sample.load}},
 				Slot: func() {
-					field := portrait.TextField(c.Key("provider"), &s.provider, portrait.FieldSpec{Label: "Pi provider", Placeholder: "provider", Size: portrait.Form.FieldCompact})
-					field.Frame().MaxWidth(portrait.Form.MenuMin)
+					field := portrait.TextField(sample.provider, portrait.FieldSpec{Label: "Pi provider", Placeholder: "provider", Size: portrait.Form.FieldCompact})
+					field.Frame().Key("provider").Style(s.MaxWidth(portrait.Form.MenuMin))
 				},
-				Result: &s.load,
+				Result: &sample.load,
 			})
 		},
 	})
@@ -50,9 +54,10 @@ func (s *setupSample) draw(c *ui.Context) {
 
 func setupScreen(t *testing.T, width int) (*ui.Tester, *setupSample) {
 	t.Helper()
-	sample := &setupSample{}
-	app := ui.NewTester(onChrome(sample.draw), width, 620)
+	sample := &setupSample{provider: ui.NewSignal("")}
+	app := ui.NewTester(onChrome(sample.draw), float32(width), 620)
 	app.Frame()
+	t.Cleanup(func() { uitest.AssertReactiveClean(t, app) })
 	return app, sample
 }
 
@@ -94,7 +99,7 @@ func TestSetupStepShowsOnlyAStepsActionWhenItsTitleRepeats(t *testing.T) {
 
 func TestSetupStepPutsItsResultRightAfterItsAction(t *testing.T) {
 	app, sample := setupScreen(t, 1280)
-	now := app.Now()
+	now := sample.now
 	sample.check.Start()
 	sample.check.Finish("Installation found", nil, now)
 	app.Frame()

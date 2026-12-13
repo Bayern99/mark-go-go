@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -60,11 +61,11 @@ type Cell struct {
 
 type Definition struct {
 	Name             Component
-	Role             ui.Role
+	Role             ui.AccessRole
 	Label, LongLabel string
 	AllowedSurfaces  []Surface
 
-	build func(*ui.Context, Cell) ui.Element
+	build func(Cell) ui.Element
 }
 
 var registry = struct {
@@ -137,13 +138,13 @@ func Validate(cell Cell) error {
 	return d.ValidateSurface(cell.Surface)
 }
 
-func Build(c *ui.Context, cell Cell) ui.Element {
+func Build(cell Cell) ui.Element {
 	cell = normalize(cell)
 	if err := Validate(cell); err != nil {
 		panic(err)
 	}
 	d, _ := Lookup(cell.Component)
-	return d.build(c, cell).MaxWidth(cellWidth - 24)
+	return d.build(cell).Style(s.MaxWidth(cellWidth - 24))
 }
 
 func labelFor(cell Cell) string {
@@ -158,9 +159,6 @@ func controlState(e ui.Element, cell Cell) ui.Element {
 	if cell.State == Disabled {
 		e.Disabled(true)
 	}
-	if cell.State == FocusVisible && cell.drive {
-		e.Focus()
-	}
 	return e
 }
 
@@ -174,54 +172,64 @@ func cellName(cell Cell) string {
 	return fmt.Sprintf("%s / %s / %s / %s", cell.Component, cell.State, cell.Preference, cell.Surface)
 }
 
-func sheetHeader(c *ui.Context, component Component, preference Preference, surface Surface) ui.Element {
-	theme := portrait.Theme()
-	e := ui.Themed(c, &theme).Size(float32(cellWidth*len(States)), headerHeight).Background(portrait.Colors.Chrome).Padding(5, 10)
+func sheetHeader(component Component, preference Preference, surface Surface) ui.Element {
+	e := ui.Box().Style(
+		s.Width(float32(cellWidth*len(States))),
+		s.Height(headerHeight),
+		portrait.BackgroundStyle(func(t *portrait.Tokens) s.Color { return t.Colors.Chrome }),
+		s.Padding(5, 10),
+	)
 	e.Children(func() {
-		portrait.Type.Meta.Apply(ui.Text(c, fmt.Sprintf("%s · %s · %s", component, preference, surface))).TextColor(portrait.Colors.Ink2)
+		ui.Text(fmt.Sprintf("%s · %s · %s", component, preference, surface)).
+			Style(portrait.Type.Meta.Attr(), portrait.ColorStyle(func(t *portrait.Tokens) s.Color { return t.Colors.Ink2 }))
 	})
 	return e
 }
 
-func cellView(c *ui.Context, cell Cell) ui.Element {
+func cellView(cell Cell) ui.Element {
 	cell = normalize(cell)
-	theme := portrait.Theme()
-	root := ui.Themed(c, &theme).Size(cellWidth, cellHeight).Role(ui.RoleGroup).Label(cellName(cell))
+	root := ui.Box().Style(s.Width(cellWidth), s.Height(cellHeight)).Role(ui.RoleGroup).Label(cellName(cell))
 	root.Children(func() {
 		if cell.Surface == Glass {
-			root.Background(portrait.Colors.Chrome)
-			ui.Box(c).Absolute().Left(12).Top(32).Size(58, 60).Background(portrait.Tones.Accent.Soft).IgnoreInput(true).AccessHidden(true)
-			ui.Box(c).Absolute().Right(8).Top(24).Size(48, 68).Background(portrait.Tones.Info.Wash).IgnoreInput(true).AccessHidden(true)
+			root.Style(portrait.BackgroundStyle(func(t *portrait.Tokens) s.Color { return t.Colors.Chrome }))
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Left(12), s.Top(32), s.Width(58), s.Height(60),
+				portrait.BackgroundStyle(func(t *portrait.Tokens) s.Color { return t.Tones.Accent.Soft }),
+			).IgnoreInput(true).AccessHidden(true)
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Right(8), s.Top(24), s.Width(48), s.Height(68),
+				portrait.BackgroundStyle(func(t *portrait.Tokens) s.Color { return t.Tones.Info.Wash }),
+			).IgnoreInput(true).AccessHidden(true)
 		}
-		panel := ui.Column(c).Fill().Padding(7, 9).Gap(5)
+		panel := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(7, 9), s.Gap(5))
 		switch cell.Surface {
 		case Paper:
-			panel.Background(portrait.Colors.Paper)
+			panel.Style(s.Background(s.Palette.Background))
 		case Chrome:
-			panel.Background(portrait.Colors.Chrome)
+			panel.Style(portrait.BackgroundStyle(func(t *portrait.Tokens) s.Color { return t.Colors.Chrome }))
 		case Glass:
-			portrait.Materials.Glass.Apply(panel)
+			portrait.ApplyGlass(panel, func(t *portrait.Tokens) portrait.Glass { return t.Materials.Glass })
 		}
 		panel.Children(func() {
-			portrait.Type.Meta.Apply(ui.Text(c, string(cell.State))).TextColor(portrait.Colors.Ink3).MaxLines(1)
-			ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				Build(c, cell)
+			ui.Text(string(cell.State)).Style(portrait.Type.Meta.Attr(), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				Build(cell)
 			})
 		})
 	})
 	return root
 }
 
-func Sheet(c *ui.Context, component Component, preference Preference, surface Surface) ui.Element {
+func Sheet(component Component, preference Preference, surface Surface) ui.Element {
 	cell := normalize(Cell{Component: component, Preference: preference, Surface: surface})
 	if err := Validate(cell); err != nil {
 		panic(err)
 	}
-	return ui.Column(c.Key("sheet:" + string(component) + ":" + string(preference) + ":" + string(surface))).AlignItems(ui.Start).Children(func() {
-		sheetHeader(c, component, cell.Preference, cell.Surface)
-		ui.Row(c).Children(func() {
+	return ui.Column().Key("sheet:" + string(component) + ":" + string(preference) + ":" + string(surface)).Style(s.Align(s.Start)).Children(func() {
+		sheetHeader(component, cell.Preference, cell.Surface)
+		ui.Row().Children(func() {
 			for _, state := range States {
-				cellView(c, Cell{Component: component, State: state, Preference: cell.Preference, Surface: cell.Surface})
+				cellView(Cell{Component: component, State: state, Preference: cell.Preference, Surface: cell.Surface})
 			}
 		})
 	})
@@ -242,37 +250,50 @@ func preferences(p Preference) ui.Preferences {
 type cellSession struct {
 	preference Preference
 	tester     *ui.Tester
-	cell       Cell
-	seq        int
+	cellSig    *ui.Signal[Cell]
+	seqSig     *ui.Signal[int]
 	pressed    bool
 	px, py     float32
 }
 
 func newCellSession(pref Preference) *cellSession {
-	s := &cellSession{preference: pref}
-	s.tester = ui.NewTesterWith(func(c *ui.Context) {
-		if s.cell.Component == "" {
-			return
-		}
-		cellView(c.Key(fmt.Sprintf("s%d:%s", s.seq, cellName(s.cell))), s.cell)
+	sess := &cellSession{
+		preference: pref,
+		cellSig:    ui.NewSignal(Cell{}),
+		seqSig:     ui.NewSignal(0),
+	}
+	sess.tester = ui.NewTesterWith(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		ui.Dynamic(func() {
+			seq := sess.seqSig.Get()
+			cell := sess.cellSig.Get()
+			if cell.Component == "" {
+				return
+			}
+			ui.Box().Key(fmt.Sprintf("s%d:%s", seq, cellName(cell))).Children(func() {
+				cellView(cell)
+			})
+		})
 	}, cellWidth, cellHeight, ui.TesterOptions{Preferences: preferences(pref)})
-	return s
+	return sess
 }
 
-func (s *cellSession) render(cell Cell, needImage bool) (cellRender, error) {
+func (sess *cellSession) render(cell Cell, needImage bool) (cellRender, error) {
 	cell = normalize(cell)
 	cell.drive = true
 	if err := Validate(cell); err != nil {
 		return cellRender{}, err
 	}
-	tt := s.tester
-	if s.pressed {
-		tt.Release(s.px, s.py)
-		s.pressed = false
+	tt := sess.tester
+	if sess.pressed {
+		tt.Release(ui.Point{X: sess.px, Y: sess.py})
+		sess.pressed = false
 	}
-	s.seq++
-	s.cell = cell
-	tt.Move(0, 0)
+	sess.cellSig.Set(Cell{})
+	tt.Frame()
+	sess.cellSig.Set(cell)
+	sess.seqSig.Set(sess.seqSig.Peek() + 1)
+	tt.MoveTo(ui.Point{})
 	tt.Frame()
 	d, _ := Lookup(cell.Component)
 	target, ok := tt.AccessByRole(d.Role, labelFor(cell))
@@ -282,13 +303,13 @@ func (s *cellSession) render(cell Cell, needImage bool) (cellRender, error) {
 	cx, cy := target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2
 	switch cell.State {
 	case Hover:
-		tt.Move(cx, cy)
+		tt.MoveTo(ui.Point{X: cx, Y: cy})
 		tt.Advance(time.Second)
 	case Pressed:
-		tt.Move(cx, cy)
-		tt.Press(cx, cy)
+		tt.MoveTo(ui.Point{X: cx, Y: cy})
+		tt.Press(ui.Point{X: cx, Y: cy}, 0)
 		tt.Advance(300 * time.Millisecond)
-		s.pressed, s.px, s.py = true, cx, cy
+		sess.pressed, sess.px, sess.py = true, cx, cy
 	case FocusVisible:
 		tt.Key(0, ui.KeyTab)
 		tt.Frame()
@@ -313,7 +334,10 @@ func renderSheetWith(session *cellSession, component Component, preference Prefe
 	width := cellWidth * len(States)
 	var sheet *image.RGBA
 	if needImage {
-		header := ui.NewTesterWith(func(c *ui.Context) { sheetHeader(c, component, cell.Preference, cell.Surface) }, width, headerHeight, ui.TesterOptions{Preferences: preferences(cell.Preference)})
+		header := ui.NewTesterWith(func() {
+			portrait.SetTheme(portrait.DefaultSpace, false)
+			sheetHeader(component, cell.Preference, cell.Surface)
+		}, float32(width), headerHeight, ui.TesterOptions{Preferences: preferences(cell.Preference)})
 		sheet = image.NewRGBA(image.Rect(0, 0, width, headerHeight+cellHeight))
 		draw.Draw(sheet, image.Rect(0, 0, width, headerHeight), header.Image(), image.Point{}, draw.Src)
 	}

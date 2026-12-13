@@ -4,39 +4,37 @@ import (
 	"math"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestLookSurfacesMeetWCAGAA(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
 	for _, space := range Spaces {
 		for _, dark := range []bool{false, true} {
-			Use(space, dark)
-			t.Run(space.Name, func(t *testing.T) { lookSurfacesMeetWCAGAA(t) })
+			tok := Resolve(space, dark)
+			t.Run(space.Name, func(t *testing.T) { lookSurfacesMeetWCAGAA(t, tok) })
 		}
 	}
 }
 
 func TestSettingsControlsMeetWCAGAA(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
 	for _, space := range Spaces {
 		for _, dark := range []bool{false, true} {
-			Use(space, dark)
+			tok := Resolve(space, dark)
 			t.Run(space.Name, func(t *testing.T) {
-				paper := lookRGBA(Colors.Paper)
-				card := lookOver(lookRGBA(Colors.Fill), paper)
+				paper := lookRGBA(tok.Colors.Paper)
+				card := lookOver(lookRGBA(tok.Colors.Fill), paper)
 				for _, check := range []struct {
 					name string
-					fg   ui.Color
+					fg   s.Color
 					bg   [4]float64
 				}{
-					{"SettingsRow title", Colors.Ink, card},
-					{"SettingsRow description", Colors.Ink3, card},
-					{"Select text", Colors.Ink, lookOver(lookRGBA(Materials.Raised.From), paper)},
-					{"Menu item", Colors.Ink, lookOver(lookRGBA(Materials.GlassOverlay.Tint), paper)},
-					{"TextField text", Colors.Ink, paper},
-					{"Stepper value", Colors.Ink, paper},
-					{"AccentSoft pill", Colors.Accent, lookOver(lookRGBA(Colors.AccentSoft), paper)},
+					{"SettingsRow title", tok.Colors.Ink, card},
+					{"SettingsRow description", tok.Colors.Ink3, card},
+					{"Select text", tok.Colors.Ink, lookOver(lookRGBA(tok.Materials.Raised.From), paper)},
+					{"Menu item", tok.Colors.Ink, lookOver(lookRGBA(tok.Materials.GlassOverlay.Tint), paper)},
+					{"TextField text", tok.Colors.Ink, paper},
+					{"Stepper value", tok.Colors.Ink, paper},
+					{"AccentSoft pill", tok.Colors.Accent, lookOver(lookRGBA(tok.Colors.AccentSoft), paper)},
 				} {
 					if ratio := lookContrast(lookRGBA(check.fg), check.bg); ratio < 4.5 {
 						t.Errorf("%s contrast %.4f, want >= 4.5", check.name, ratio)
@@ -47,8 +45,8 @@ func TestSettingsControlsMeetWCAGAA(t *testing.T) {
 	}
 }
 
-func lookSurfacesMeetWCAGAA(t *testing.T) {
-	paper := lookRGBA(Colors.Paper)
+func lookSurfacesMeetWCAGAA(t *testing.T, tok *Tokens) {
+	paper := lookRGBA(tok.Colors.Paper)
 	for _, tc := range []struct {
 		name string
 		look Look
@@ -61,11 +59,11 @@ func lookSurfacesMeetWCAGAA(t *testing.T) {
 		{"Link", Link},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := looks[tc.look]
+			f := tok.looks[tc.look]
 			for _, state := range []struct {
 				name string
 				surf Surface
-				ink  ui.Color
+				ink  s.Color
 			}{
 				{"rest", f.rest, f.ink},
 				{"hover", f.hover, f.hoverInk},
@@ -73,7 +71,7 @@ func lookSurfacesMeetWCAGAA(t *testing.T) {
 			} {
 				for _, edge := range []struct {
 					name  string
-					color ui.Color
+					color s.Color
 				}{
 					{"from", state.surf.From},
 					{"to", state.surf.To},
@@ -90,7 +88,6 @@ func lookSurfacesMeetWCAGAA(t *testing.T) {
 }
 
 func TestSampleActionTextReachesSevenToOne(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
 	for _, name := range []string{"JiaWood", "BingFire", "WuEarth", "MetalWater"} {
 		space, ok := SpaceNamed(name)
 		if !ok {
@@ -98,18 +95,18 @@ func TestSampleActionTextReachesSevenToOne(t *testing.T) {
 		}
 		for _, appearance := range []Appearance{Light, Dark} {
 			t.Run(name+"/"+string(appearance), func(t *testing.T) {
-				Use(space, appearance == Dark)
+				tok := Resolve(space, appearance == Dark)
 				for _, action := range []struct {
 					name string
 					look Look
 				}{{"primary", ActionPrimary}, {"secondary", ActionSecondary}} {
-					f := looks[action.look]
+					f := tok.looks[action.look]
 					for _, state := range []struct {
 						name string
 						face Surface
-						ink  ui.Color
+						ink  s.Color
 					}{{"rest", f.rest, f.ink}, {"hover", f.hover, f.hoverInk}, {"press", f.press, f.hoverInk}} {
-						for _, color := range []ui.Color{state.face.From, state.face.To} {
+						for _, color := range []s.Color{state.face.From, state.face.To} {
 							if got := lookContrast(lookRGBA(state.ink), lookRGBA(color)); got < 7 {
 								t.Errorf("%s %s contrast %.2f, want at least 7", action.name, state.name, got)
 							}
@@ -121,7 +118,7 @@ func TestSampleActionTextReachesSevenToOne(t *testing.T) {
 	}
 }
 
-func lookRGBA(c ui.Color) [4]float64 {
+func lookRGBA(c s.Color) [4]float64 {
 	return [4]float64{float64(c.R) / 255, float64(c.G) / 255, float64(c.B) / 255, float64(c.A) / 255}
 }
 

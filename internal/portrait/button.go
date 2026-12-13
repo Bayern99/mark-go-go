@@ -3,33 +3,33 @@ package portrait
 import (
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-var dangerRest, dangerHover, dangerPress Surface
-
-func dangerSurfaces() {
-	dangerRest = Surface{From: Tones.Danger.Solid, To: Tones.Danger.Solid, Shadows: Shadows{
+func dangerSurfacesFor(colors Palette, tones ToneScale) [3]Surface {
+	rest := Surface{From: tones.Danger.Solid, To: tones.Danger.Solid, Shadows: Shadows{
 		in(0, 1, 0, 0, white(0.16)),
 		in(0, -1, 0, 0, black(0.12)),
-		out(0, 1, 2, 0, colorWithAlpha(Tones.Danger.Solid, 0.24)),
+		out(0, 1, 2, 0, colorWithAlpha(tones.Danger.Solid, 0.24)),
 	}}
-	dangerHover = Surface{From: Tones.Danger.Solid.Mix(Colors.OnAccent, 0.08), To: Tones.Danger.Solid.Mix(Colors.OnAccent, 0.08), Shadows: Shadows{
+	hover := Surface{From: tones.Danger.Solid.Mix(colors.OnAccent, 0.08), To: tones.Danger.Solid.Mix(colors.OnAccent, 0.08), Shadows: Shadows{
 		in(0, 1, 0, 0, white(0.2)),
 		in(0, -1, 0, 0, black(0.14)),
-		out(0, 2, 4, 0, colorWithAlpha(Tones.Danger.Solid, 0.3)),
+		out(0, 2, 4, 0, colorWithAlpha(tones.Danger.Solid, 0.3)),
 	}}
-	dangerPress = Surface{From: Tones.Danger.Solid.Mix(black(1), 0.08), To: Tones.Danger.Solid.Mix(black(1), 0.08), Shadows: Shadows{
+	press := Surface{From: tones.Danger.Solid.Mix(black(1), 0.08), To: tones.Danger.Solid.Mix(black(1), 0.08), Shadows: Shadows{
 		in(0, 1, 2, 0, black(0.2)),
-		out(0, 0.5, 1, 0, colorWithAlpha(Tones.Danger.Solid, 0.2)),
+		out(0, 0.5, 1, 0, colorWithAlpha(tones.Danger.Solid, 0.2)),
 	}}
+	return [3]Surface{rest, hover, press}
 }
 
 type ButtonSpec struct {
 	Look              Look
 	Size              float32
 	Leading, Trailing Icon
-	Ink               ui.Color
+	Ink               s.Color
 	DangerText        bool
 	Loading, Selected bool
 	Disabled          bool
@@ -37,17 +37,26 @@ type ButtonSpec struct {
 	NoTooltip         bool
 }
 
-func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element {
-	if !spec.Disabled && (spec.Look == Danger || spec.DangerText) && spec.Leading == IconNone && colorHueDistance(Colors.Accent, Colors.Danger) <= 35 {
-		spec.Leading = IconWarning
-	}
-	size, radius, padding, textStyle := buttonSize(spec.Size)
-	b := ui.ButtonBase(c.Key(BoxKey(label))).Label(label).Height(size).Radius(radius).Gap(6).AlignItems(ui.Center).Justify(ui.Center)
-	if title == "" {
-		b.Size(size, size)
-	} else {
-		b.Padding(0, padding)
-	}
+var (
+	buttonBaseStyle        = s.Of(s.Gap(6), s.Align(s.Center), s.Justify(s.Center))
+	buttonCompactStyle     = s.Of(buttonBaseStyle, s.Height(Sizes.Compact), s.Radius(Radii.S))
+	buttonRegularStyle     = s.Of(buttonBaseStyle, s.Height(Sizes.Regular), s.Radius(Radii.M))
+	buttonLargeStyle       = s.Of(buttonBaseStyle, s.Height(Sizes.Large), s.Radius(Radii.M))
+	buttonCompactIconStyle = s.Of(buttonCompactStyle, s.Width(Sizes.Compact))
+	buttonRegularIconStyle = s.Of(buttonRegularStyle, s.Width(Sizes.Regular))
+	buttonLargeIconStyle   = s.Of(buttonLargeStyle, s.Width(Sizes.Large))
+	buttonCompactTextPad   = s.Of(buttonCompactStyle, s.Padding(0, 8))
+	buttonRegularTextPad   = s.Of(buttonRegularStyle, s.Padding(0, 11))
+	buttonLargeTextPad     = s.Of(buttonLargeStyle, s.Padding(0, 12))
+	buttonTitleUIStyle     = s.Of(Type.UI.Attr(), s.FontWeight(500), s.MaxLines(1), s.Ellipsis("…"))
+	buttonTitleMetaStyle   = s.Of(Type.Meta.Attr(), s.FontWeight(500), s.MaxLines(1), s.Ellipsis("…"))
+	linkUnderlineStyle     = s.Of(s.Underline(true), s.UnderlineOffset(2))
+	linkHoverUnderline     = s.Of(s.GroupHover(linkUnderlineStyle), s.GroupPressed(linkUnderlineStyle))
+)
+
+func ButtonWith(title, label string, spec ButtonSpec) ui.Element {
+	sizeAttr, textAttr := buttonLayoutAttrs(spec.Size, title == "")
+	b := ui.ButtonBase().Key(BoxKey(label)).Label(label).Style(sizeAttr)
 	hint := spec.Hint
 	if hint == "" {
 		hint = label
@@ -56,10 +65,10 @@ func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element 
 		if spec.NoTooltip {
 			b.Description(hint)
 		} else {
-			Tooltip(c, b, hint)
+			Tooltip(b, hint)
 		}
 	}
-	b.Selected(spec.Selected).Disabled(spec.Disabled || spec.Loading).Busy(spec.Loading)
+	b.Checked(spec.Selected).Disabled(spec.Disabled || spec.Loading).Busy(spec.Loading)
 	look := spec.Look
 	if spec.Disabled {
 		b.DimDisabled(false)
@@ -68,58 +77,82 @@ func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element 
 			look = ActionSecondary
 		}
 	}
-	feedback := looks[look]
-	if spec.Selected && !spec.Disabled {
-		feedback.rest = selectedButtonSurface(look)
-		feedback.hover = feedback.rest
+	if look == Link && !spec.Disabled {
+		b.Group()
 	}
-	ink, hovered, pressed := pressLook(b, feedback)
-	if spec.Disabled {
-		ink = Colors.Ink2
-	} else {
-		if spec.Ink.A > 0 && !hovered && !pressed && !b.FocusVisible() {
-			ink = spec.Ink
-		}
+	ink := pressLook(b, look, spec.Selected, spec.Disabled)
+	if !spec.Disabled {
 		if spec.DangerText {
-			ink = Tones.Danger.Ink
+			b.Style(s.TextColor(s.Palette.Danger))
+			ink = s.Palette.Danger
+		} else if spec.Ink.IsSet() {
+			c := ui.Current()
+			customInk := spec.Ink
+			b.Style(s.TextColor(customInk), s.Dynamic(func() s.Attr {
+				hi := TokensOf(c).looks[look].hoverInk
+				return s.Of(s.Hover(s.TextColor(hi)), s.Pressed(s.TextColor(hi)), s.FocusVisible(s.TextColor(hi)))
+			}))
+			ink = customInk
 		}
 	}
+	autoWarn := !spec.Disabled && (spec.Look == Danger || spec.DangerText) && spec.Leading == IconNone
 	b.Children(func() {
 		if spec.Loading {
-			Spinner(c, "Loading "+label)
+			Spinner("Loading " + label)
 		} else if spec.Leading.Glyph != "" {
-			GlyphWith(c, spec.Leading, IconSizes.S, GlyphSpec{Color: ink, Disabled: spec.Disabled || spec.Loading}).Shrink(0)
+			GlyphWith(spec.Leading, IconSizes.S, GlyphSpec{Color: ink, Disabled: spec.Disabled || spec.Loading}).Style(s.NoShrink(true))
+		} else if autoWarn {
+			c := ui.Current()
+			ui.Show(func() bool {
+				tok := TokensOf(c)
+				return colorHueDistance(tok.Colors.Accent, tok.Colors.Danger) <= 35
+			}, func() {
+				GlyphWith(IconWarning, IconSizes.S, GlyphSpec{Color: ink, Disabled: spec.Disabled || spec.Loading}).Style(s.NoShrink(true))
+			})
 		}
 		if title != "" {
-			text := textStyle.Apply(ui.Text(c, title)).FontWeight(500).TextColor(ink).MaxLines(1).Ellipsis("…")
-			if !spec.Disabled && look == Link && (hovered || pressed || spec.Selected) {
-				text.Underline().UnderlineOffset(2)
+			text := ui.Text(title).Style(textAttr)
+			if !spec.Disabled && look == Link {
+				if spec.Selected {
+					text.Style(linkUnderlineStyle)
+				} else {
+					text.Style(linkHoverUnderline)
+				}
 			}
 		}
 		if spec.Trailing.Glyph != "" {
-			GlyphWith(c, spec.Trailing, IconSizes.S, GlyphSpec{Color: ink, Disabled: spec.Disabled || spec.Loading}).Shrink(0)
+			GlyphWith(spec.Trailing, IconSizes.S, GlyphSpec{Color: ink, Disabled: spec.Disabled || spec.Loading}).Style(s.NoShrink(true))
 		}
 	})
 	return b
 }
 
-func buttonSize(size float32) (height, radius, padding float32, text TypeStyle) {
+func buttonLayoutAttrs(size float32, iconOnly bool) (s.Attr, s.Attr) {
 	switch size {
 	case Sizes.Compact:
-		return size, Radii.S, 8, Type.Meta
+		if iconOnly {
+			return buttonCompactIconStyle, buttonTitleMetaStyle
+		}
+		return buttonCompactTextPad, buttonTitleMetaStyle
 	case Sizes.Large:
-		return size, Radii.M, 12, Type.UI
+		if iconOnly {
+			return buttonLargeIconStyle, buttonTitleUIStyle
+		}
+		return buttonLargeTextPad, buttonTitleUIStyle
 	default:
-		return Sizes.Regular, Radii.M, 11, Type.UI
+		if iconOnly {
+			return buttonRegularIconStyle, buttonTitleUIStyle
+		}
+		return buttonRegularTextPad, buttonTitleUIStyle
 	}
 }
 
-func colorHueDistance(a, b ui.Color) float64 {
+func colorHueDistance(a, b s.Color) float64 {
 	difference := math.Abs(colorHue(a) - colorHue(b))
 	return math.Min(difference, 360-difference)
 }
 
-func colorHue(c ui.Color) float64 {
+func colorHue(c s.Color) float64 {
 	r, g, b := float64(c.R)/255, float64(c.G)/255, float64(c.B)/255
 	maximum := math.Max(r, math.Max(g, b))
 	minimum := math.Min(r, math.Min(g, b))
@@ -142,23 +175,23 @@ func colorHue(c ui.Color) float64 {
 	return hue * 60
 }
 
-func selectedButtonSurface(look Look) Surface {
+func selectedButtonSurfaceFor(look Look, looks [ActionSecondary + 1]feedback, materials MaterialSet) Surface {
 	switch look {
 	case ActionPrimary, ActionSecondary, Accent, Danger:
 		return looks[look].press
 	default:
-		return Materials.Row
+		return materials.Row
 	}
 }
 
-func PrimaryButton(c *ui.Context, title, label string) ui.Element {
-	return ButtonWith(c, title, label, ButtonSpec{Look: ActionPrimary})
+func PrimaryButton(title, label string) ui.Element {
+	return ButtonWith(title, label, ButtonSpec{Look: ActionPrimary})
 }
 
-func SecondaryButton(c *ui.Context, title, label string) ui.Element {
-	return ButtonWith(c, title, label, ButtonSpec{Look: ActionSecondary})
+func SecondaryButton(title, label string) ui.Element {
+	return ButtonWith(title, label, ButtonSpec{Look: ActionSecondary})
 }
 
-func QuietIconButton(c *ui.Context, icon Icon, label string) ui.Element {
-	return ButtonWith(c, "", label, ButtonSpec{Look: Quiet, Leading: icon})
+func QuietIconButton(icon Icon, label string) ui.Element {
+	return ButtonWith("", label, ButtonSpec{Look: Quiet, Leading: icon})
 }

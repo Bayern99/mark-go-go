@@ -4,20 +4,19 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type Skeleton struct {
 	Period      time.Duration
-	Base, Glint ui.Color
+	Base, Glint s.Color
 }
 
 type Shimmer = Skeleton
 
-var DefaultSkeleton Skeleton
-
 func skeletonFor(p Palette, dark bool) Skeleton {
-	glint := ui.RGBA(253, 253, 253, 0.828)
+	glint := s.RGBA(253, 253, 253, 0.828)
 	if dark {
 		glint = white(0.07)
 	}
@@ -31,21 +30,19 @@ const (
 	shimmerEndPosition   = -1.4
 )
 
-type skeletonLoopKey struct{}
-
-func premultipliedMix(a, b ui.Color, t float32) ui.Color {
+func premultipliedMix(a, b s.Color, t float32) s.Color {
 	aa, ba := float32(a.A)/255, float32(b.A)/255
 	alpha := aa*(1-t) + ba*t
 	if alpha == 0 {
-		return ui.Transparent
+		return s.Transparent
 	}
 	ch := func(x, y uint8) uint8 {
 		return uint8((float32(x)*aa*(1-t)+float32(y)*ba*t)/alpha + 0.5)
 	}
-	return ui.Color{R: ch(a.R, b.R), G: ch(a.G, b.G), B: ch(a.B, b.B), A: uint8(alpha*255 + 0.5)}
+	return s.RGBA(ch(a.R, b.R), ch(a.G, b.G), ch(a.B, b.B), alpha)
 }
 
-func (s Skeleton) Gradient(progress float32) ui.LinearGradient {
+func (sk Skeleton) Gradient(progress float32) ui.LinearGradient {
 	pos := shimmerStartPosition + (shimmerEndPosition-shimmerStartPosition)*progress
 	left := -(shimmerTile - 1) * pos
 	var centers []float32
@@ -55,13 +52,13 @@ func (s Skeleton) Gradient(progress float32) ui.LinearGradient {
 			centers = append(centers, c)
 		}
 	}
-	at := func(x float32) ui.Color {
+	at := func(x float32) s.Color {
 		for _, c := range centers {
 			if d := float32(math.Abs(float64(x - c))); d < shimmerPeak {
-				return premultipliedMix(s.Glint, s.Base, d/shimmerPeak)
+				return premultipliedMix(sk.Glint, sk.Base, d/shimmerPeak)
 			}
 		}
-		return s.Base
+		return sk.Base
 	}
 	stops := []ui.GradientStop{{Color: at(0), At: 0}}
 	for _, c := range centers {
@@ -75,15 +72,33 @@ func (s Skeleton) Gradient(progress float32) ui.LinearGradient {
 	return ui.LinearGradient{Angle: 90, Stops: stops}
 }
 
-func (s Skeleton) Apply(c *ui.Context, e ui.Element) ui.Element {
-	if !Loops(c) {
-		return e.Background(s.Base)
-	}
-	return e.LinearGradient(s.Gradient(e.Loop(skeletonLoopKey{}, s.Period, ui.Linear)))
+func (sk Skeleton) Apply(e ui.Element) ui.Element {
+	c := ui.Current()
+	loop := ui.Loop(sk.Period, ui.Linear)
+	return e.Style(s.Dynamic(func() s.Attr {
+		if !loopsFor(c) {
+			return s.Of(ui.GradientFill(nil), s.Background(sk.Base))
+		}
+		return ui.GradientFill(sk.Gradient(loop.Get()))
+	}))
 }
 
-func (s Skeleton) View(c *ui.Context, label string) ui.Element {
-	e := ui.Box(c.Key("skeleton:" + label)).Height(Sizes.Regular).Radius(Radii.M).
+func (sk Skeleton) View(label string) ui.Element {
+	e := ui.Box().Key("skeleton:"+label).Style(s.Height(Sizes.Regular), s.Radius(Radii.M)).
 		Role(ui.RoleProgress).Label(label)
-	return s.Apply(c, e)
+	return sk.Apply(e)
+}
+
+func SkeletonView(label string) ui.Element {
+	c := ui.Current()
+	loop := ui.Loop(defaultLightTokens.Skeleton.Period, ui.Linear)
+	return ui.Box().Key("skeleton:"+label).
+		Style(s.Height(Sizes.Regular), s.Radius(Radii.M), s.Dynamic(func() s.Attr {
+			sk := TokensOf(c).Skeleton
+			if !loopsFor(c) {
+				return s.Of(ui.GradientFill(nil), s.Background(sk.Base))
+			}
+			return ui.GradientFill(sk.Gradient(loop.Get()))
+		})).
+		Role(ui.RoleProgress).Label(label)
 }

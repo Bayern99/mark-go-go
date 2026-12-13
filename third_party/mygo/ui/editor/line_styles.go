@@ -3,8 +3,6 @@ package editor
 import (
 	"slices"
 	"sort"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // LineStyle draws a line's text in another font, as a heading's in a
@@ -14,16 +12,10 @@ type LineStyle struct {
 	// Line is the line it styles, from 0.
 	Line int
 	// Font is the line's font. Its zero fields take the editor's.
-	Font ui.Font
+	Font Font
 	// LineHeight is the height of the line's rows as a multiple of its
 	// font's size, as State.LineHeight; 0 takes the editor's.
 	LineHeight float32
-	// Left and Right inset the line's text from the editor's text column,
-	// in DIPs. They reduce the width at which the line wraps without
-	// changing its source offsets. Carets, selections and pointer hits use
-	// the inset geometry too.
-	Left, Right      float32
-	RegularWeightFor TokenKind
 }
 
 // appLineStyle is a style the app gave, with where its line starts, which
@@ -36,10 +28,8 @@ type appLineStyle struct {
 // lineStyleKey tells apart the views that lay out styled lines: one for
 // each font and line height.
 type lineStyleKey struct {
-	font             ui.Font
-	height           float32
-	left, right      float32
-	regularWeightFor TokenKind
+	font   Font
+	height float32
 }
 
 // setLineStyles styles the lines of styles, the last given for a line
@@ -118,24 +108,17 @@ func (v *view) styledView(s LineStyle) *view {
 	if f.Features == "" {
 		f.Features = v.font.Features
 	}
-	if f.Lang == "" {
-		f.Lang = v.font.Lang
-	}
-	if !f.Thicken {
-		f.Thicken = v.font.Thicken
-	}
 	height := s.LineHeight
 	if height <= 0 {
 		height = v.lineHeight / v.font.Size
 	}
-	left, right := max(0, s.Left), max(0, s.Right)
-	key := lineStyleKey{f, height, left, right, s.RegularWeightFor}
+	key := lineStyleKey{f, height}
 	if v.styleViews == nil {
 		v.styleViews = map[lineStyleKey]*view{}
 	}
 	child := v.styleViews[key]
 	if child == nil {
-		child = &view{regularWeightFor: s.RegularWeightFor}
+		child = &view{}
 		v.styleViews[key] = child
 	}
 	child.styleGen = v.styleGen
@@ -146,9 +129,7 @@ func (v *view) styledView(s LineStyle) *view {
 	child.repls, child.inlays = v.repls, v.inlays
 	child.setStyle(f, height, v.scale, v.tabSize)
 	child.setTheme(v.theme)
-	child.leftInset, child.rightInset = left, right
-	child.setWrap(v.wrap, max(0, v.wrapWidth-left-right))
-	child.setTextAlign(v.align, max(0, v.alignWidth-left-right))
+	child.setWrap(v.wrap, v.wrapWidth)
 	return child
 }
 

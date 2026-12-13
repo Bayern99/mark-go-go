@@ -4,11 +4,14 @@ import "testing"
 
 func TestContextKeyboardInputTracksInputModality(t *testing.T) {
 	keyboard := true
-	tt := NewTester(func(c *Context) {
-		keyboard = c.KeyboardInput()
-		Row(c).Children(func() {
-			ButtonBase(c.Key("first")).Children(func() { Text(c, "First") })
-			ButtonBase(c.Key("second")).Children(func() { Text(c, "Second") })
+	tt := NewTester(func() {
+		c := Current()
+		Effect(func() {
+			keyboard = c.KeyboardInput()
+		})
+		Row().Children(func() {
+			ButtonBase().Children(func() { Text("First") })
+			ButtonBase().Children(func() { Text("Second") })
 		})
 	}, 240, 100)
 	if keyboard {

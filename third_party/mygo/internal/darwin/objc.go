@@ -101,10 +101,6 @@ var (
 	loadOnce                                                              sync.Once
 )
 
-var loadWebKit = sync.OnceFunc(func() {
-	libWebKit = mustDlopen("/System/Library/Frameworks/WebKit.framework/WebKit")
-})
-
 // load opens the frameworks and prepares the typed message functions.
 func load() {
 	loadOnce.Do(func() {
@@ -217,6 +213,9 @@ func class(name string) id {
 	if ok {
 		return c
 	}
+	if webKitClass(name) {
+		openWebKit()
+	}
 	c = id(objc.GetClass(name))
 	if c == 0 {
 		panic("mygo: Objective-C class " + name + " not found")
@@ -228,7 +227,15 @@ func class(name string) id {
 }
 
 // hasClass reports whether a class exists (for APIs of newer macOS versions).
-func hasClass(name string) bool { return objc.GetClass(name) != 0 }
+func hasClass(name string) bool {
+	if webKitClass(name) {
+		if !webViewBuilt {
+			return false
+		}
+		openWebKit()
+	}
+	return objc.GetClass(name) != 0
+}
 
 // send sends a message whose arguments are integers or pointers. Go
 // pointers converted in the call, as in uintptr(unsafe.Pointer(&x)), are

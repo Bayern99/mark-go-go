@@ -3,7 +3,6 @@ package editor
 import (
 	"slices"
 	"sort"
-	"strconv"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -23,13 +22,10 @@ type Block struct {
 	// what Content puts in it. Style and fill it as the editor's parts
 	// (RenderFindBar). b is the block as edits since it was set moved it.
 	// A press on it goes to the text, unless Interactive.
-	Content func(c *ui.Context, e ui.Element, b Block)
+	Content func(e ui.Element, b Block)
 	// Height is how high it is taken to be until it has shown, as only
 	// those in view are laid out: a row when 0. Its element then says.
 	Height float32
-	// Width, when greater than the reading column, lets a wide block use
-	// the space between the viewport margins.
-	Width float32
 	// Interactive keeps the presses on Content's element for what is in
 	// it, as a button's, rather than the text's, the wheel still
 	// scrolling. Give a button KeepFocus to keep the typing in the editor.
@@ -66,13 +62,6 @@ func (b *appBlock) rowHeight(lineHeight float32) float32 {
 		return b.Height
 	}
 	return lineHeight
-}
-
-// builtBlock is the element the last build made of view.blocks[i], whose
-// layout says how high the block is.
-type builtBlock struct {
-	i, id int
-	e     ui.Element
 }
 
 func compareBlocks(a, b *appBlock) int {
@@ -332,60 +321,8 @@ func (ed *editor) placeBlocks(y0, y1 float64, dst []placed) []placed {
 	}
 	ed.eachBlock(h.lineAt(y0), min(h.lineAt(y1), h.n-1), func(b *block, top float64) {
 		if b.kind == blockApp {
-			w := ed.textWidth()
-			width := w
-			if column := ed.o.readingColumn; column.Width > 0 && ed.view.blocks[b.to].Width > w {
-				width = max(w, min(ed.view.blocks[b.to].Width, ed.laidW-column.Left-column.Right))
-			}
-			dst = append(dst, placed{blockIndex: b.to, block: true, rect: ui.Rect{X: (w - width) / 2, Y: float32(top - ed.scrollY), W: width, H: b.height}})
+			dst = append(dst, placed{blockIndex: b.to, block: true, rect: ui.Rect{Y: float32(top - ed.scrollY), W: ed.textWidth(), H: b.height}})
 		}
 	})
 	return dst
-}
-
-// buildBlock builds the element of the block p placed, which its layout
-// measures.
-func (ed *editor) buildBlock(c *ui.Context, p placed) {
-	v := &ed.view
-	if p.blockIndex >= len(v.blocks) {
-		return
-	}
-	b := &v.blocks[p.blockIndex]
-	e := ui.Box(c).Key("block " + strconv.Itoa(b.id)).Absolute().
-		Left(ed.textX - ed.gutterW + p.rect.X).Top(p.rect.Y).
-		Width(p.rect.W)
-	ed.describeElement(e, b.Label, b.Interactive)
-	built := builtBlock{p.blockIndex, b.id, e}
-	// What the last frame laid out, for a frame that paints none, as of
-	// an editor as high as its content out of view.
-	ed.measureBlock(built)
-	ed.built = append(ed.built, built)
-	b.Content(c, e, b.Block)
-}
-
-// measureBlock has a block as high as its element was laid out, in the
-// frame the element belongs to.
-func (ed *editor) measureBlock(built builtBlock) {
-	v := &ed.view
-	if built.i >= len(v.blocks) || v.blocks[built.i].id != built.id || !built.e.Valid() {
-		return
-	}
-	r := built.e.LayoutBounds()
-	if r.W <= 0 {
-		return
-	}
-	b := &v.blocks[built.i]
-	if b.rowHeight(v.lineHeight) != r.H {
-		v.blocksStale = true
-		ed.services.Invalidate()
-	}
-	b.height, b.measured = r.H, true
-}
-
-// measureBlocks has the blocks built as high as this frame laid them
-// out, before their lines are placed around them.
-func (ed *editor) measureBlocks() {
-	for _, b := range ed.built {
-		ed.measureBlock(b)
-	}
 }

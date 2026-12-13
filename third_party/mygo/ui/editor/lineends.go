@@ -77,14 +77,6 @@ func readEnds(s string) (text, codes string) {
 	return t.String(), c.String()
 }
 
-func exactEnds(raw string) (string, string) {
-	text, codes := readEnds(raw)
-	if codes == "" {
-		codes = strings.Repeat(string(endLF), strings.Count(text, "\n"))
-	}
-	return text, codes
-}
-
 // lf returns s with each line break \n, as the buffer keeps it.
 func lf(s string) string {
 	t, _ := readEnds(s)
@@ -93,14 +85,20 @@ func lf(s string) string {
 
 // newLineEnds returns text as the buffer keeps it, and its line endings.
 func newLineEnds(text string) (string, lineEnds) {
-	t, codes := readEnds(text)
-	if codes == "" {
-		codes = strings.Repeat(string(endLF), strings.Count(t, "\n"))
-	}
+	t, codes := readAllEnds(text)
 	var e lineEnds
 	e.codes = rope.New(codes)
 	e.count(codes, 1)
 	return t, e
+}
+
+// readAllEnds is readEnds with an explicit code for every break.
+func readAllEnds(text string) (string, string) {
+	t, codes := readEnds(text)
+	if codes == "" {
+		codes = strings.Repeat(string(endLF), strings.Count(t, "\n"))
+	}
+	return t, codes
 }
 
 // count adds codes to the counts, or takes them off with sign -1.
@@ -181,48 +179,6 @@ func fixCR(text rope.Text, ends lineEnds, from, to int) lineEnds {
 	return ends
 }
 
-// joinSourceCRLF combines CR and LF that an edit brought together. Include
-// both breaks in the change so inverse can restore their distinct endings.
-func joinSourceCRLF(before, text rope.Text, ends lineEnds, changes []change) (rope.Text, lineEnds, []change, []byte) {
-	var joins []span
-	last := -1
-	for _, c := range changes {
-		for line := max(0, c.newLine-1, last+1); line <= c.newEndLine && line+1 < ends.codes.Len(); line++ {
-			if ends.at(line) == endCR && ends.at(line+1) == endLF && text.LineStart(line+1) == text.LineEnd(line+1) {
-				start := text.LineEnd(line)
-				joins = append(joins, span{start, start + 2, 1})
-				last = line
-			}
-		}
-	}
-	if len(joins) == 0 {
-		return text, ends, changes, nil
-	}
-	for i := len(joins) - 1; i >= 0; i-- {
-		j := joins[i]
-		line := text.LineOf(j.start)
-		text = text.Replace(j.start, j.end, "\n")
-		ends = ends.replace(line, line+2, string(endCRLF))
-	}
-	spans := make([]span, len(changes))
-	for i, c := range changes {
-		spans[i] = span{c.oldStart, c.oldEnd, c.newEnd - c.newStart}
-	}
-	changes = nil
-	delta := 0
-	for _, s := range composeSpans(spans, joins) {
-		start := s.start + delta
-		end := start + s.n
-		changes = append(changes, change{
-			oldStart: s.start, oldEnd: s.end, newStart: start, newEnd: end,
-			oldLine: before.LineOf(s.start), oldEndLine: before.LineOf(s.end),
-			newLine: text.LineOf(start), newEndLine: text.LineOf(end),
-		})
-		delta += s.n - (s.end - s.start)
-	}
-	return text, ends, changes, nil
-}
-
 // dominant returns the ending most lines have, the first line's on a tie
 // with it, and \n for a text of one line.
 func (e lineEnds) dominant() string {
@@ -278,20 +234,14 @@ func writeText(t rope.Text, e lineEnds, w io.Writer) (int64, error) {
 	case lf == 0 && e.crlf == 0:
 		only = "\r"
 	}
+	var codes string // each line's ending, when they differ
+	if only == "" {
+		codes = e.codes.String()
+	}
 	var n int64
 	var err error
-	if only != "" {
-		t.Chunks(0, t.Len(), func(s string) bool {
-			var k int
-			k, err = io.WriteString(w, strings.ReplaceAll(s, "\n", only))
-			n += int64(k)
-			return err == nil
-		})
-		return n, err
-	}
-	codes := e.codes.String()
 	line := 0
-	var buf []byte
+	var buf []byte // a chunk with its endings, reused for each
 	t.Chunks(0, t.Len(), func(s string) bool {
 		buf = buf[:0]
 		for {
@@ -301,17 +251,24 @@ func writeText(t rope.Text, e lineEnds, w io.Writer) (int64, error) {
 				break
 			}
 			buf = append(buf, s[:i]...)
-			c := endLF
-			if line < len(codes) {
-				c = codes[line]
+			end := only
+			if end == "" {
+				c := endLF
+				if line < len(codes) {
+					c = codes[line]
+				}
+				end = ending(c)
+				line++
 			}
-			buf = append(buf, ending(c)...)
-			line++
+			buf = append(buf, end...)
 			s = s[i+1:]
 		}
 		var k int
 		k, err = w.Write(buf)
 		n += int64(k)
+		if err == nil && k != len(buf) {
+			err = io.ErrShortWrite
+		}
 		return err == nil
 	})
 	return n, err

@@ -2,6 +2,7 @@ package plates
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"image"
 	"image/color"
@@ -100,6 +101,31 @@ func assertJPEG(t *testing.T, fsys fs.FS, name string, width, height int) {
 	bitmap.ReleasePixels()
 }
 
+func TestSidebarArtIsDistinctAcrossSpacesAndAppearances(t *testing.T) {
+	store := NewFromResources(filepath.Join("..", "..", "resources", "plates"))
+	seen := make(map[[32]byte]Key)
+	var current Key
+	store.decode = func(data []byte) (*ui.Bitmap, error) {
+		hash := sha256.Sum256(data)
+		if previous, ok := seen[hash]; ok {
+			t.Errorf("%v and %v both load the same sidebar art", previous, current)
+		}
+		seen[hash] = current
+		return ui.DecodeBitmap(data)
+	}
+	for _, space := range portrait.Spaces {
+		for _, dark := range []bool{false, true} {
+			current = keyFor(space, dark)
+			if _, ok := store.Relief(space, dark); !ok {
+				t.Errorf("missing or undecodable sidebar art for %v", current)
+			}
+		}
+	}
+	if len(seen) != 2*len(portrait.Spaces) {
+		t.Errorf("loaded %d distinct sidebar images across %d spaces", len(seen), len(portrait.Spaces))
+	}
+}
+
 func TestMissingAndCorruptPlatesFailSafely(t *testing.T) {
 	space := portrait.Spaces[0]
 	base := space.PlateBase
@@ -142,24 +168,36 @@ func TestMissingAndCorruptPlatesFailSafely(t *testing.T) {
 
 func TestThumbnailLRUBudget(t *testing.T) {
 	store := newFixtureStore(t)
+	const totalLimit = 2 * thumbLimit
 	for _, space := range portrait.Spaces {
 		for _, dark := range []bool{false, true} {
 			if bitmap, ok := store.Thumb(space, dark); !ok || bitmap == nil {
 				t.Fatalf("Thumb(%s, dark=%v) failed", space.Name, dark)
 			}
-			if count := store.ThumbCount(); count > thumbLimit {
-				t.Fatalf("ThumbCount=%d after %s dark=%v, limit=%d", count, space.Name, dark, thumbLimit)
+			if count := store.ThumbCount(); count > totalLimit {
+				t.Fatalf("ThumbCount=%d after %s dark=%v, limit=%d", count, space.Name, dark, totalLimit)
 			}
 		}
 	}
-	if count := store.ThumbCount(); count != thumbLimit {
-		t.Fatalf("ThumbCount=%d after requesting all appearances, want %d", count, thumbLimit)
+	if count := store.ThumbCount(); count != totalLimit {
+		t.Fatalf("ThumbCount=%d after requesting all appearances, want %d", count, totalLimit)
 	}
-	for _, space := range portrait.Spaces {
-		store.Thumb(space, true)
-		if count := store.ThumbCount(); count > thumbLimit {
-			t.Fatalf("ThumbCount=%d after repeated requests, limit=%d", count, thumbLimit)
-		}
+	oldest := portrait.Spaces[0]
+	extra := oldest
+	extra.PlateBase = "extra"
+	fixtures := store.fsys.(fstest.MapFS)
+	fixtures["extra_light_thumb.jpg"] = fixtures[oldest.PlateBase+"_light_thumb.jpg"]
+	if _, ok := store.Thumb(extra, false); !ok {
+		t.Fatal("loading an extra Light thumbnail failed")
+	}
+	if _, ok := store.CachedThumb(oldest, false); ok {
+		t.Fatal("the extra Light thumbnail did not evict the oldest Light entry")
+	}
+	if _, ok := store.CachedThumb(oldest, true); !ok {
+		t.Fatal("evicting a Light entry affected the Dark cache")
+	}
+	if count := store.ThumbCount(); count != totalLimit {
+		t.Fatalf("ThumbCount=%d after eviction, want %d", count, totalLimit)
 	}
 }
 

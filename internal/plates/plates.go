@@ -2,8 +2,11 @@ package plates
 
 import (
 	"container/list"
+	"fmt"
 	"io/fs"
+	"maps"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -37,108 +40,61 @@ type fullEntry struct {
 	pinned bool
 }
 
+type slotWaiter struct {
+	ready func()
+}
+
 type Store struct {
-	fsys   fs.FS
-	decode func([]byte) (*ui.Bitmap, error)
+	fsys     fs.FS
+	reliefFS fs.FS
+	decode   func([]byte) (*ui.Bitmap, error)
 
 	mu          sync.Mutex
-	notifyLocks map[string]*sync.Mutex
-	thumbs      map[Key]*list.Element
-	thumbLRU    list.List
+	thumbs      [2]thumbnailCache
+	reliefs     thumbnailCache
 	fulls       map[fullKey]*list.Element
 	fullLRU     list.List
 	windows     map[string]map[Key]*list.Element
 	reserved    int
 	winReserved map[string]int
-	waiters     map[string]func()
+	waiters     map[string]*slotWaiter
 	wake        wakeState
 
 	generation uint64
 	latest     map[string]uint64
 	loading    sync.WaitGroup
+
+	thumbDecodeMu     sync.Mutex
+	thumbRequests     map[string]*thumbnailRequest
+	workspaceRequests map[string]*workspaceRequest
+	thumbWorker       bool
+	smallRequestOrder uint64
 }
 
 func New(fsys fs.FS) *Store {
 	return &Store{
 		fsys:        fsys,
 		decode:      ui.DecodeBitmap,
-		notifyLocks: make(map[string]*sync.Mutex),
-		thumbs:      make(map[Key]*list.Element),
 		fulls:       make(map[fullKey]*list.Element),
 		windows:     make(map[string]map[Key]*list.Element),
 		winReserved: make(map[string]int),
-		waiters:     make(map[string]func()),
+		waiters:     make(map[string]*slotWaiter),
 		latest:      make(map[string]uint64),
 	}
 }
 
 func NewFromResources(dir string) *Store {
-	return New(os.DirFS(dir))
-}
-
-func (s *Store) windowNotifyMu(windowID string) *sync.Mutex {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.notifyLocks == nil {
-		s.notifyLocks = make(map[string]*sync.Mutex)
-	}
-	lock := s.notifyLocks[windowID]
-	if lock == nil {
-		lock = &sync.Mutex{}
-		s.notifyLocks[windowID] = lock
-	}
-	return lock
-}
-
-func (s *Store) Thumb(space portrait.Space, dark bool) (*ui.Bitmap, bool) {
-	key := keyFor(space, dark)
-	if key.Base == "" {
-		return nil, false
-	}
-
-	s.mu.Lock()
-	if element := s.thumbs[key]; element != nil {
-		s.thumbLRU.MoveToFront(element)
-		bitmap := element.Value.(*thumbEntry).bitmap
-		s.mu.Unlock()
-		return bitmap, true
-	}
-	s.mu.Unlock()
-
-	bitmap, ok := s.load(key, true)
-	if !ok {
-		return nil, false
-	}
-
-	var evicted []*ui.Bitmap
-	s.mu.Lock()
-	if element := s.thumbs[key]; element != nil {
-		s.thumbLRU.MoveToFront(element)
-		published := element.Value.(*thumbEntry).bitmap
-		s.mu.Unlock()
-		return published, true
-	}
-	element := s.thumbLRU.PushFront(&thumbEntry{key: key, bitmap: bitmap})
-	s.thumbs[key] = element
-	for len(s.thumbs) > thumbLimit {
-		if dropped := s.evictThumbLocked(); dropped != nil {
-			evicted = append(evicted, dropped)
-		}
-	}
-	s.mu.Unlock()
-	releaseBitmaps(evicted)
-	return bitmap, true
+	store := New(os.DirFS(dir))
+	store.reliefFS = os.DirFS(filepath.Join(filepath.Dir(filepath.Clean(dir)), "scenery"))
+	return store
 }
 
 func (s *Store) CachedFull(windowID string, space portrait.Space, dark bool) (*ui.Bitmap, bool) {
 	key := keyFor(space, dark)
-	wm := s.windowNotifyMu(windowID)
-	wm.Lock()
 	s.mu.Lock()
 	element := s.fulls[fullKey{windowID: windowID, key: key}]
 	if element == nil {
 		s.mu.Unlock()
-		wm.Unlock()
 		return nil, false
 	}
 	entry := element.Value.(*fullEntry)
@@ -148,7 +104,6 @@ func (s *Store) CachedFull(windowID string, space portrait.Space, dark bool) (*u
 	s.fullLRU.MoveToFront(element)
 	bitmap := entry.bitmap
 	s.mu.Unlock()
-	wm.Unlock()
 	return bitmap, true
 }
 
@@ -180,8 +135,6 @@ func (s *Store) SetWindowActive(windowID string, keys ...Key) {
 
 func (s *Store) Full(windowID string, space portrait.Space, dark bool) (*ui.Bitmap, bool) {
 	key := keyFor(space, dark)
-	wm := s.windowNotifyMu(windowID)
-	wm.Lock()
 	s.mu.Lock()
 	generation := s.beginRequestLocked(windowID)
 	delete(s.waiters, windowID)
@@ -190,36 +143,30 @@ func (s *Store) Full(windowID string, space portrait.Space, dark bool) (*ui.Bitm
 		s.fullLRU.MoveToFront(element)
 		bitmap := element.Value.(*fullEntry).bitmap
 		s.mu.Unlock()
-		wm.Unlock()
 		return bitmap, true
 	}
 	if key.Base == "" {
 		s.mu.Unlock()
-		wm.Unlock()
 		return nil, false
 	}
 	evicted, ok := s.reserveSlotLocked(windowID)
 	s.mu.Unlock()
-	wm.Unlock()
 	if !ok {
 		return nil, false
 	}
 	releaseBitmaps(evicted)
 
-	bitmap, loaded := s.load(key, false)
+	bitmap, loaded := s.load(key, fullPlate)
 
-	wm.Lock()
 	s.mu.Lock()
 	s.releaseReservationLocked(windowID)
 	if !loaded || s.latest[windowID] != generation {
 		s.mu.Unlock()
-		wm.Unlock()
 		s.wakeWaiters()
 		return nil, false
 	}
 	published := s.commitReservedLocked(id, bitmap)
 	s.mu.Unlock()
-	wm.Unlock()
 	s.wakeWaiters()
 	return published, true
 }
@@ -227,18 +174,15 @@ func (s *Store) Full(windowID string, space portrait.Space, dark bool) (*ui.Bitm
 func (s *Store) Prefetch(windowID string, space portrait.Space, dark bool, done func(*ui.Bitmap, bool)) uint64 {
 	generation, busy := s.TryPrefetch(windowID, space, dark, done, nil)
 	if busy && done != nil {
-		wm := s.windowNotifyMu(windowID)
 		s.loading.Add(1)
 		go func() {
 			defer s.loading.Done()
-			wm.Lock()
 			s.mu.Lock()
 			current := s.latest[windowID] == generation
 			s.mu.Unlock()
 			if current {
 				done(nil, false)
 			}
-			wm.Unlock()
 		}()
 	}
 	return generation
@@ -247,9 +191,7 @@ func (s *Store) Prefetch(windowID string, space portrait.Space, dark bool, done 
 func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, done func(*ui.Bitmap, bool), onSlotFree func()) (uint64, bool) {
 	key := keyFor(space, dark)
 	id := fullKey{windowID: windowID, key: key}
-	wm := s.windowNotifyMu(windowID)
 
-	wm.Lock()
 	s.mu.Lock()
 	generation := s.beginRequestLocked(windowID)
 	delete(s.waiters, windowID)
@@ -262,7 +204,6 @@ func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, do
 		if done != nil {
 			done(bitmap, true)
 		}
-		wm.Unlock()
 		return generation, false
 	}
 	if key.Base == "" {
@@ -270,34 +211,29 @@ func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, do
 		if done != nil {
 			done(nil, false)
 		}
-		wm.Unlock()
 		return generation, false
 	}
 	evicted, ok := s.reserveSlotLocked(windowID)
 	if !ok {
 		if onSlotFree != nil {
-			s.waiters[windowID] = onSlotFree
+			s.waiters[windowID] = &slotWaiter{ready: onSlotFree}
 		}
 		s.mu.Unlock()
-		wm.Unlock()
 		return generation, true
 	}
 	s.mu.Unlock()
-	wm.Unlock()
 
 	releaseBitmaps(evicted)
 
 	s.loading.Add(1)
 	go func() {
 		defer s.loading.Done()
-		bitmap, loaded := s.load(key, false)
+		bitmap, loaded := s.load(key, fullPlate)
 
-		wm.Lock()
 		s.mu.Lock()
 		s.releaseReservationLocked(windowID)
 		if s.latest[windowID] != generation {
 			s.mu.Unlock()
-			wm.Unlock()
 			s.wakeWaiters()
 			return
 		}
@@ -306,7 +242,6 @@ func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, do
 			if done != nil {
 				done(nil, false)
 			}
-			wm.Unlock()
 			s.wakeWaiters()
 			return
 		}
@@ -315,7 +250,6 @@ func (s *Store) TryPrefetch(windowID string, space portrait.Space, dark bool, do
 		if done != nil {
 			done(published, true)
 		}
-		wm.Unlock()
 		s.wakeWaiters()
 	}()
 	return generation, false
@@ -334,12 +268,22 @@ func (s *Store) ReleaseDisplayed(windowID string, key Key) {
 }
 
 func (s *Store) ReleaseWindow(windowID string) {
+	s.releaseWindow(windowID, true)
+}
+
+func (s *Store) ReleaseWelcome(windowID string) {
+	s.releaseWindow(windowID, false)
+}
+
+func (s *Store) releaseWindow(windowID string, closing bool) {
 	var evicted []*ui.Bitmap
-	wm := s.windowNotifyMu(windowID)
-	wm.Lock()
 	s.mu.Lock()
 	delete(s.latest, windowID)
 	delete(s.waiters, windowID)
+	if closing {
+		s.cancelThumbnailsLocked(windowID)
+		s.cancelWorkspaceLocked(windowID)
+	}
 	for key := range s.windows[windowID] {
 		if bitmap := s.removeFullLocked(s.windows[windowID][key]); bitmap != nil {
 			evicted = append(evicted, bitmap)
@@ -347,17 +291,10 @@ func (s *Store) ReleaseWindow(windowID string) {
 	}
 	delete(s.windows, windowID)
 	s.mu.Unlock()
-	wm.Unlock()
 	releaseBitmaps(evicted)
 	if len(evicted) > 0 {
 		s.wakeWaiters()
 	}
-}
-
-func (s *Store) ThumbCount() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.thumbs)
 }
 
 func (s *Store) FullCount() int {
@@ -479,28 +416,24 @@ func (s *Store) wakeWaiters() {
 	for {
 		s.mu.Lock()
 		s.wake.consumeRerun()
-		windowIDs := make([]string, 0, len(s.waiters))
-		for windowID := range s.waiters {
-			windowIDs = append(windowIDs, windowID)
-		}
-		if len(windowIDs) == 0 {
+		pending := maps.Clone(s.waiters)
+		if len(pending) == 0 {
 			s.wake.finish()
 			s.mu.Unlock()
 			return
 		}
 		s.mu.Unlock()
 
-		for _, windowID := range windowIDs {
-			wm := s.windowNotifyMu(windowID)
-			wm.Lock()
+		for windowID, waiter := range pending {
 			s.mu.Lock()
-			wake := s.waiters[windowID]
-			delete(s.waiters, windowID)
-			s.mu.Unlock()
-			if wake != nil {
-				wake()
+			current := s.waiters[windowID] == waiter
+			if current {
+				delete(s.waiters, windowID)
 			}
-			wm.Unlock()
+			s.mu.Unlock()
+			if current {
+				waiter.ready()
+			}
 		}
 
 		s.mu.Lock()
@@ -521,42 +454,52 @@ func releaseBitmaps(bitmaps []*ui.Bitmap) {
 	}
 }
 
-func (s *Store) load(key Key, thumb bool) (*ui.Bitmap, bool) {
-	if s.fsys == nil {
-		return nil, false
+type imageKind uint8
+
+const (
+	fullPlate imageKind = iota
+	thumbnail
+	relief
+)
+
+func (s *Store) load(key Key, kind imageKind) (*ui.Bitmap, bool) {
+	bitmap, err := s.decodeImage(key, kind)
+	return bitmap, err == nil
+}
+
+func (s *Store) decodeImage(key Key, kind imageKind) (*ui.Bitmap, error) {
+	files := s.fsys
+	if kind == relief {
+		files = s.reliefFS
 	}
 	appearance := "light"
 	if key.Dark {
 		appearance = "dark"
 	}
 	name := key.Base + "_" + appearance
-	if thumb {
+	if kind == thumbnail {
 		name += "_thumb"
 	}
-	data, err := fs.ReadFile(s.fsys, name+".jpg")
+	name += ".jpg"
+	if files == nil {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+	data, err := fs.ReadFile(files, name)
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 	decode := s.decode
 	if decode == nil {
 		decode = ui.DecodeBitmap
 	}
 	bitmap, err := decode(data)
-	if err != nil || bitmap == nil {
-		return nil, false
+	if err != nil {
+		return nil, fmt.Errorf("decode %s: %w", name, err)
 	}
-	return bitmap, true
-}
-
-func (s *Store) evictThumbLocked() *ui.Bitmap {
-	element := s.thumbLRU.Back()
-	if element == nil {
-		return nil
+	if bitmap == nil {
+		return nil, fmt.Errorf("decode %s: empty bitmap", name)
 	}
-	entry := element.Value.(*thumbEntry)
-	delete(s.thumbs, entry.key)
-	s.thumbLRU.Remove(element)
-	return entry.bitmap
+	return bitmap, nil
 }
 
 func (s *Store) removeFullLocked(element *list.Element) *ui.Bitmap {

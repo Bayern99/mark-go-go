@@ -94,7 +94,7 @@ var Spaces = [...]Space{
 		Dark:  dark("#141E1B", "#481E1C", "#1B1817", "#25201E", "#F6AD8F", "#F6AD8F").elements(ui.Hex("#A0D6B4"), ui.Hex("#E2C17C"), darkDanger)},
 	{Name: "FireEarth", Label: "Fire–Earth", Element: "火生土 · 温煦", Polarity: PolarityCycle, PlateBase: "fire_earth", FocalX: 0.52, FocalY: 0.68,
 		Light: light("#E0E7EF", "#F2E6CE", "#FFFFFF", "#F9F5F0", "#964D22", "#964D22"),
-		Dark:  dark("#131824", "#2E2014", "#1A1715", "#24201C", "#F7DA94", "#F7DA94")},
+		Dark:  dark("#2B333E", "#503E2A", "#211D19", "#2C2620", "#F7DA94", "#F7DA94")},
 	{Name: "EarthMetal", Label: "Earth–Metal", Element: "土生金 · 润莹", Polarity: PolarityCycle, PlateBase: "earth_metal", FocalX: 0.70, FocalY: 0.72,
 		Light: light("#F2F0E6", "#D9CBB8", "#FFFFFF", "#F7F6F3", "#503E2A", "#503E2A"),
 		Dark:  dark("#0E100F", "#1F2623", "#171817", "#202221", "#F1F0ED", "#F1F0ED")},
@@ -155,67 +155,70 @@ func (s Space) In(dark bool) Scheme {
 
 func (s Space) Scheme() Scheme { return s.In(active.dark) }
 
-type spacePaintKey struct {
-	name        string
-	dark        bool
-	translucent bool
-	ink         ui.Color
+func (s Space) Paint(e ui.Element, translucent bool) ui.Element {
+	return s.Scenery().Paint(e, translucent)
 }
 
-var (
-	spacePaintCache   = map[spacePaintKey]ui.LinearGradient{}
-	spacePreviewCache = map[lookKey]ui.LinearGradient{}
-	spaceDotCache     = map[lookKey]ui.LinearGradient{}
-)
+type Scenery [3]ui.Color
 
-func (s Space) Paint(e ui.Element, translucent bool) ui.Element {
-	k := spacePaintKey{name: s.Name, dark: active.dark, translucent: translucent, ink: Colors.Ink}
-	if grad, ok := spacePaintCache[k]; ok {
-		return e.LinearGradient(grad)
-	}
+func (s Space) Scenery() Scenery {
 	sc := s.Scheme()
-	top := sc.From.Mix(sc.To, 0.22)
-	mid := sc.From.Mix(sc.To, 0.64)
-	bot := sc.To
+	colors := Scenery{sc.From.Mix(sc.To, 0.22), sc.From.Mix(sc.To, 0.64), sc.To}
 	if !active.dark {
-		top, mid, bot = top.Mix(Colors.Ink, 0.06), mid.Mix(Colors.Ink, 0.06), bot.Mix(Colors.Ink, 0.06)
+		for i := range colors {
+			colors[i] = colors[i].Mix(Colors.Ink, 0.06)
+		}
 	}
+	return colors
+}
+
+func (s Scenery) Mix(to Scenery, progress float32) Scenery {
+	if progress <= 0 {
+		return s
+	}
+	if progress >= 1 {
+		return to
+	}
+	for i := range s {
+		s[i] = s[i].MixOklab(to[i], progress)
+	}
+	return s
+}
+
+type sceneryFill struct {
+	colors      Scenery
+	translucent bool
+	gradient    ui.LinearGradient
+}
+
+func (s Scenery) Paint(e ui.Element, translucent bool) ui.Element {
+	fill := ui.Local(e, "scenery fill", func() sceneryFill { return sceneryFill{} })
+	if fill.colors != s || fill.translucent != translucent || fill.gradient.Stops == nil {
+		*fill = sceneryFill{colors: s, translucent: translucent, gradient: s.gradient(translucent)}
+	}
+	return e.LinearGradient(fill.gradient)
+}
+
+func (s Scenery) gradient(translucent bool) ui.LinearGradient {
 	if translucent {
-		top, mid, bot = top.Alpha(sceneryTranslucent), mid.Alpha(sceneryTranslucent), bot.Alpha(sceneryTranslucent)
+		for i := range s {
+			s[i] = s[i].Alpha(sceneryTranslucent)
+		}
 	}
-	grad := ui.LinearGradient{
+	return ui.LinearGradient{
 		Angle: sceneryAngle,
 		Oklab: true,
 		Stops: []ui.GradientStop{
-			{Color: top, At: 0},
-			{Color: mid, At: 0.56},
-			{Color: bot, At: 1},
+			{Color: s[0], At: 0},
+			{Color: s[1], At: 0.56},
+			{Color: s[2], At: 1},
 		},
 	}
-	if len(spacePaintCache) >= 256 {
-		clear(spacePaintCache)
-	}
-	spacePaintCache[k] = grad
-	return e.LinearGradient(grad)
 }
 
 func (s Space) Preview(e ui.Element, dark bool) ui.Element {
-	k := lookKey{space: s.Name, dark: dark}
-	if grad, ok := spacePreviewCache[k]; ok {
-		return e.LinearGradient(grad)
-	}
 	sc := s.In(dark)
-	grad := ui.LinearGradient{
-		Angle: sceneryAngle,
-		Oklab: true,
-		Stops: []ui.GradientStop{
-			{Color: sc.From.Mix(sc.To, 0.22), At: 0},
-			{Color: sc.From.Mix(sc.To, 0.64), At: 0.56},
-			{Color: sc.To, At: 1},
-		},
-	}
-	spacePreviewCache[k] = grad
-	return e.LinearGradient(grad)
+	return Scenery{sc.From.Mix(sc.To, 0.22), sc.From.Mix(sc.To, 0.64), sc.To}.Paint(e, false)
 }
 
 func (s Space) Swatch(e ui.Element) ui.Element {
@@ -224,19 +227,8 @@ func (s Space) Swatch(e ui.Element) ui.Element {
 }
 
 func (s Space) Dot(e ui.Element) ui.Element {
-	k := lookKey{space: s.Name, dark: active.dark}
-	if grad, ok := spaceDotCache[k]; ok {
-		return e.LinearGradient(grad)
-	}
 	sc := s.Scheme()
-	grad := ui.LinearGradient{
-		Angle: 135,
-		Oklab: true,
-		Stops: []ui.GradientStop{
-			{Color: sc.To, At: 0},
-			{Color: sc.Mark, At: 1},
-		},
-	}
-	spaceDotCache[k] = grad
-	return e.LinearGradient(grad)
+	return e.LinearGradient(ui.LinearGradient{Angle: 135, Oklab: true, Stops: []ui.GradientStop{
+		{Color: sc.To}, {Color: sc.Mark, At: 1},
+	}})
 }

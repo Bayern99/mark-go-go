@@ -398,22 +398,18 @@ func TestInlineImageLoadsFromItsDocumentFolderAndKeepsFollowingTextEditable(t *t
 	d := nativeeditor.New(src)
 	d.SetImageDirectory(dir)
 	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 680, 320)
-	tt.Frame()
-
-	loaded := false
-	for range 100 {
+	inlinePixel := func() color.RGBA {
 		tt.Frame()
-		if r, ok := tt.Find("Chart alt"); ok && r.W > 0 && r.H > 0 {
-			pixel := tt.Image().RGBAAt(int(r.X+8), int(r.Y+8))
-			if pixel.R > 200 && pixel.G < 80 && pixel.B < 160 {
-				loaded = true
-				break
-			}
+		nativeeditor.WaitForPreviewImages(t, d)
+		tt.Frame()
+		r, ok := tt.Find("Chart alt")
+		if !ok || r.W < 8 || r.H < 8 {
+			t.Fatalf("missing inline image: %v", r)
 		}
-		time.Sleep(time.Millisecond)
+		return tt.Image().RGBAAt(int(r.X+8), int(r.Y+8))
 	}
-	if !loaded {
-		t.Fatal("local image did not render")
+	if px := inlinePixel(); px.R <= 200 || px.G >= 80 || px.B >= 160 {
+		t.Fatalf("local image rendered with pixel %v, want red", px)
 	}
 	pos := utf8.RuneCountInString(src[:strings.Index(src, "after")])
 	r, ok := d.RectUTF16(pos)
@@ -433,20 +429,8 @@ func TestInlineImageLoadsFromItsDocumentFolderAndKeepsFollowingTextEditable(t *t
 		t.Fatal(err)
 	}
 	d.SetImageDirectory(otherDir)
-	loadedBlue := false
-	for range 100 {
-		tt.Frame()
-		if r, ok := tt.Find("Chart alt"); ok && r.W > 0 && r.H > 0 {
-			pixel := tt.Image().RGBAAt(int(r.X+8), int(r.Y+8))
-			if pixel.B > 200 && pixel.R < 100 {
-				loadedBlue = true
-				break
-			}
-		}
-		time.Sleep(time.Millisecond)
-	}
-	if !loadedBlue {
-		t.Fatal("changing the document folder did not reload its relative image")
+	if px := inlinePixel(); px.B <= 200 || px.R >= 100 {
+		t.Fatalf("changing the image directory drew pixel %v, want blue", px)
 	}
 }
 
@@ -461,7 +445,7 @@ func TestStandaloneImagesUseReadingWidthAndKeepSourceCopyAndCaret(t *testing.T) 
 	d.SetImageDirectory(dir)
 	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 820, 560)
 	tt.Frame()
-	figure := waitForImage(t, tt, "Chart alt", func(px color.RGBA) bool {
+	figure := waitForImage(t, d, tt, "Chart alt", func(px color.RGBA) bool {
 		return px.R > 200 && px.G < 80 && px.B < 160
 	})
 	if figure.W < 300 || figure.H < 170 || figure.W > 624 {
@@ -519,13 +503,13 @@ func TestRemoteAndDataImagesLoadWithinLimits(t *testing.T) {
 	d := nativeeditor.New(src)
 	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 820, 700)
 	tt.Frame()
-	blue := waitForImage(t, tt, "Remote figure", func(px color.RGBA) bool {
+	blue := waitForImage(t, d, tt, "Remote figure", func(px color.RGBA) bool {
 		return px.B > 200 && px.R < 100
 	})
 	if blue.W < 150 || blue.W > 624 {
 		t.Fatalf("remote figure bounds %v", blue)
 	}
-	green := waitForImage(t, tt, "Data figure", func(px color.RGBA) bool {
+	green := waitForImage(t, d, tt, "Data figure", func(px color.RGBA) bool {
 		return px.G > 150 && px.R < 80
 	})
 	if green.W < 110 || green.W > 624 {
@@ -957,7 +941,7 @@ func TestStandaloneImageTakesTheRoomOfItsOwnLines(t *testing.T) {
 	d.SetImageDirectory(dir)
 	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 820, 560)
 	tt.Frame()
-	figure := waitForImage(t, tt, "Chart alt", func(px color.RGBA) bool {
+	figure := waitForImage(t, d, tt, "Chart alt", func(px color.RGBA) bool {
 		return px.R > 200 && px.G < 80 && px.B < 160
 	})
 	after, ok := d.RectUTF16(utf8.RuneCountInString(src[:strings.Index(src, "After")]))
@@ -1026,19 +1010,18 @@ func paperRuleY(t *testing.T, tt *ui.Tester, top, bottom float32) float32 {
 	return 0
 }
 
-func waitForImage(t *testing.T, tt *ui.Tester, label string, matches func(color.RGBA) bool) ui.Rect {
+func waitForImage(t *testing.T, d *nativeeditor.Document, tt *ui.Tester, label string, matches func(color.RGBA) bool) ui.Rect {
 	t.Helper()
-	for range 300 {
-		tt.Frame()
-		if r, ok := tt.Find(label); ok && r.W > 0 && r.H > 0 {
-			pixel := tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))
-			if matches(pixel) {
-				return r
-			}
-		}
-		time.Sleep(time.Millisecond)
-	}
+	tt.Frame()
+	nativeeditor.WaitForPreviewImages(t, d)
+	tt.Frame()
 	r, ok := tt.Find(label)
+	if ok && r.W > 0 && r.H > 0 {
+		pixel := tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))
+		if matches(pixel) {
+			return r
+		}
+	}
 	t.Fatalf("image %q did not render: %v %v", label, r, ok)
 	return ui.Rect{}
 }

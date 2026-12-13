@@ -61,17 +61,32 @@ type Slots struct {
 	PluginReadiness                                map[string]func() (readiness.Readiness, bool)
 }
 
+type activationSource uint8
+
+const (
+	fromFiles activationSource = iota
+	fromDocuments
+	fromCommand
+	fromCycle
+)
+
 type activationIntent struct {
-	source, documentID, path string
+	source           activationSource
+	documentID, path string
 }
 
-func (a activationIntent) revealsTabs() bool {
-	switch a.source {
-	case "documents", "command", "cycle":
-		return true
-	default:
+func (a *activationIntent) revealsTabs() bool {
+	return a != nil && a.source != fromFiles
+}
+
+func (a *activationIntent) matches(w workspace.WorkspaceSnapshot) bool {
+	if a == nil {
 		return false
 	}
+	if a.documentID != "" {
+		return a.documentID == w.ActiveID
+	}
+	return a.path != "" && activeDocument(w).Path == a.path
 }
 
 type Shell struct {
@@ -107,7 +122,7 @@ type Shell struct {
 	commandShortcut                                bool
 	workspaceID, activeID, query, tabFocus         string
 	tabScroll                                      string
-	pendingActivation                              activationIntent
+	pendingActivation                              *activationIntent
 	documentCapsuleGroup                           string
 	filterReturn                                   ui.Handle
 	history                                        []string
@@ -208,7 +223,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			s.workspaceMenu, s.checkpoints = false, false
 			s.closeSettings()
 			s.settingsReturnFocus = nil
-			if s.command.open {
+			if s.command.visible() {
 				s.closeCommand(a)
 			}
 		} else {
@@ -219,29 +234,29 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	workspaceChanged := s.workspaceID != m.Workspace.Root
 	if workspaceChanged {
 		s.workspaceID, s.query = m.Workspace.Root, s.queries[m.Workspace.Root]
+		if s.command.visible() {
+			s.closeCommand(a)
+		}
 		s.filterOpen = s.query != ""
 		if !s.pendingActivation.revealsTabs() {
-			s.pendingActivation = activationIntent{}
+			s.pendingActivation = nil
 		}
 		s.documentCapsuleGroup = ""
 	}
 	if s.activeID != m.Workspace.ActiveID {
 		intent := s.pendingActivation
-		matches := intent.documentID != "" && intent.documentID == m.Workspace.ActiveID
-		if active := activeDocument(m.Workspace); intent.path != "" && active.Path == intent.path {
-			matches = true
-		}
+		matches := intent.matches(m.Workspace)
 		s.documentCapsuleGroup = ""
-		if intent.source == "documents" && matches && !c.KeyboardInput() {
+		if matches && intent.source == fromDocuments && !c.KeyboardInput() {
 			s.documentCapsuleGroup = "documents"
 		}
-		s.pendingActivation = activationIntent{}
+		s.pendingActivation = nil
 		if s.activeID != "" {
 			s.openCheckpoints[s.activeID] = s.checkpoints
 		}
 		previous := s.activeID
 		s.activeID = m.Workspace.ActiveID
-		if previous == "" || intent.revealsTabs() {
+		if previous == "" || matches && intent.revealsTabs() {
 			s.tabScroll = s.activeID
 		}
 		s.leftOpen, s.checkpoints = false, s.openCheckpoints[s.activeID]
@@ -269,7 +284,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	if c.Shortcut(ui.Ctrl, ui.KeyTab) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
 		if len(s.history) > 1 && a.Activate != nil {
 			id := s.history[1]
-			s.recordActivation("cycle", id, "")
+			s.recordActivation(fromCycle, id, "")
 			a.Activate(id)
 		}
 	}
@@ -299,7 +314,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	}
 	if s.commandShortcut || c.Shortcut(ui.Cmd, ui.KeyK) || c.Shortcut(ui.Cmd, ui.KeyT) {
 		s.commandShortcut = false
-		s.toggleCommand(c, a)
+		s.toggleCommand(a)
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {
 		if s.settingsOpen {
@@ -629,7 +644,7 @@ func (s *Shell) closeSettings() {
 
 func (s *Shell) captureSettingsFocus(c *ui.Context, a Actions) {
 	s.settingsReturnDocument = s.activeID
-	handles := []*ui.Handle{&s.sidebarSettings, &s.welcomeSettings, &s.filterReturn, &s.rightToggle, &s.leftToggle}
+	handles := []*ui.Handle{&s.sidebarSettings, &s.welcomeSettings, &s.command.trigger, &s.filterReturn, &s.rightToggle, &s.leftToggle}
 	if a.CommandFocus != nil {
 		handles = append(handles, a.CommandFocus())
 	}

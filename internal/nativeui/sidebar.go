@@ -182,22 +182,13 @@ func (s *Shell) docsFilesSplit(c *ui.Context, m *Model, a *Actions, docked bool)
 	})
 }
 
-func (s *Shell) primeDocumentActivation(c *ui.Context, documentID, path string) {
-	if documentID == s.activeID || s.documentCapsuleGroup == "documents" && s.pendingActivation.source == "documents" && s.pendingActivation.documentID == documentID {
-		return
-	}
-	s.pendingActivation = activationIntent{source: "documents", documentID: documentID, path: path}
-	s.documentCapsuleGroup = "documents"
-	c.Invalidate()
-}
-
-func (s *Shell) recordActivation(source, documentID, path string) {
-	s.pendingActivation = activationIntent{source: source, documentID: documentID, path: path}
+func (s *Shell) recordActivation(source activationSource, documentID, path string) {
+	s.pendingActivation = &activationIntent{source: source, documentID: documentID, path: path}
 	if documentID != "" && documentID == s.activeID {
 		if s.pendingActivation.revealsTabs() {
 			s.tabScroll = documentID
 		}
-		s.pendingActivation = activationIntent{}
+		s.pendingActivation = nil
 		s.documentCapsuleGroup = ""
 	}
 }
@@ -252,9 +243,9 @@ func (s *Shell) navHeader(c *ui.Context, m Model, a Actions) {
 }
 
 func (s *Shell) commandField(c *ui.Context, a Actions) {
-	field := ui.ButtonBase(c.Key("command field")).Label("Search or run a command").FillWidth().Height(portrait.Shell.Row).Padding(0, 10).Gap(8).Radius(portrait.Radii.M).AlignItems(ui.Center).Expanded(s.command.open).Bind(&s.command.trigger)
+	field := ui.ButtonBase(c.Key("command field")).Label("Search or run a command").FillWidth().Height(portrait.Shell.Row).Padding(0, 10).Gap(8).Radius(portrait.Radii.M).AlignItems(ui.Center).Expanded(s.command.visible()).Bind(&s.command.trigger)
 	portrait.Materials.Sunken.Apply(field)
-	if s.command.open {
+	if s.command.visible() {
 		portrait.ClearHover(field)
 	} else {
 		portrait.RowHover(field, field.Hovered())
@@ -265,7 +256,7 @@ func (s *Shell) commandField(c *ui.Context, a Actions) {
 		shortcutKbd(c, ui.Cmd, "K").AccessHidden(true)
 	})
 	if field.Clicked() {
-		s.toggleCommand(c, a)
+		s.toggleCommand(a)
 	}
 }
 
@@ -543,15 +534,15 @@ func (s *Shell) drawNavEntry(c *ui.Context, w *workspace.WorkspaceSnapshot, a *A
 				if folder {
 					s.drillTo(w.Root, entry.Path)
 				} else if entry.DocumentID != "" && a.Activate != nil {
-					s.recordActivation("files", entry.DocumentID, entry.Path)
+					s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
 					a.Activate(entry.DocumentID)
 				} else if a.OpenPath != nil {
-					s.recordActivation("files", entry.DocumentID, entry.Path)
+					s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
 					a.OpenPath(entry.Path, -1)
 				}
 			}
 			if entry.DocumentID != "" && menu.Item(portrait.MenuItemSpec{Label: "Close Document", Icon: portrait.IconX}).Clicked() && a.CloseDocument != nil {
-				s.pendingActivation = activationIntent{}
+				s.pendingActivation = nil
 				s.documentCapsuleGroup = ""
 				a.CloseDocument(entry.DocumentID)
 			}
@@ -569,11 +560,11 @@ func (s *Shell) drawNavEntry(c *ui.Context, w *workspace.WorkspaceSnapshot, a *A
 			return doc.ID == entry.DocumentID
 		}) {
 			s.leftOpen = false
-			s.recordActivation("files", entry.DocumentID, entry.Path)
+			s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
 			a.Activate(entry.DocumentID)
 		} else if a.OpenPath != nil {
 			s.leftOpen = false
-			s.recordActivation("files", entry.DocumentID, entry.Path)
+			s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
 			a.OpenPath(entry.Path, -1)
 		}
 	}
@@ -725,13 +716,13 @@ func (s *Shell) files(c *ui.Context, m *Model, a *Actions) {
 			for _, hit := range m.Search.Hits {
 				if navRow(c, navItem{key: hit.Path, title: hit.Name, detail: hit.Excerpt, excerpt: hit.Excerpt, selected: hit.DocumentID != "" && hit.DocumentID == w.ActiveID, icon: portrait.IconFileText, echo: true}).Clicked() && a.OpenPath != nil {
 					s.leftOpen = false
-					s.recordActivation("files", hit.DocumentID, hit.Path)
+					s.recordActivation(fromFiles, hit.DocumentID, hit.Path)
 					a.OpenPath(hit.Path, -1)
 				}
 				for _, heading := range hit.Headings {
 					if navRow(c, navItem{key: fmt.Sprintf("%s-%d", hit.Path, heading.Offset), title: heading.Text, icon: portrait.IconHash}).Clicked() && a.OpenPath != nil {
 						s.leftOpen = false
-						s.recordActivation("files", hit.DocumentID, hit.Path)
+						s.recordActivation(fromFiles, hit.DocumentID, hit.Path)
 						a.OpenPath(hit.Path, heading.Offset)
 					}
 				}

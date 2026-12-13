@@ -1,6 +1,7 @@
 package nativeui_test
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -340,9 +341,54 @@ func TestCommandBarSearchesTheWorkspaceAndGivesTheSidebarItsFilterBack(t *testin
 	}
 	app.Key(ui.Cmd, ui.KeyK)
 	app.Type("road")
+	app.Key(ui.Cmd, ui.KeyA)
+	app.Key(0, ui.KeyBackspace)
+	if filters[len(filters)-1] != "one" {
+		t.Errorf("clearing the command query left filter %q", filters[len(filters)-1])
+	}
 	app.Key(0, ui.KeyEscape)
 	if commandBarOpen(app) || filters[len(filters)-1] != "one" {
 		t.Fatalf("Escape left the bar open = %v with the filter at %q", commandBarOpen(app), filters[len(filters)-1])
+	}
+}
+
+func TestCommandSelectionSurvivesLateSearchResults(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		move bool
+		want string
+	}{
+		{"first", false, "/library/first.md"},
+		{"moved", true, "/library/second.md"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var shell nativeui.Shell
+			model := libraryModel()
+			var opened string
+			actions := nativeui.Actions{
+				Filter: func(query string) {
+					model.Search = workspace.NavSearchResult{Root: "/library", Query: query, Hits: []workspace.NavSearchHit{
+						{Path: "/library/first.md", Name: "needle first"},
+						{Path: "/library/second.md", Name: "needle second"},
+					}}
+				},
+				OpenPath: func(path string, _ int) { opened = path },
+			}
+			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1280, 820)
+			app.Key(ui.Cmd, ui.KeyK)
+			app.Type("needle")
+			app.Frame()
+			if tc.move {
+				app.Key(0, ui.KeyDown)
+			}
+			model.Search.Hits = slices.Insert(model.Search.Hits, 0, workspace.NavSearchHit{Path: "/library/early.md", Name: "needle earlier"})
+			app.Frame()
+			app.Key(0, ui.KeyEnter)
+			if opened != tc.want {
+				t.Fatalf("Enter opened %q after results changed", opened)
+			}
+
+		})
 	}
 }
 
@@ -442,6 +488,54 @@ func TestCommandBarResultsFitWholeRows(t *testing.T) {
 		app.Frame()
 		assertCommandResultsWholeRows(t, app, 360)
 	})
+}
+
+func TestLongCommandResultsKeepTheirPlaceAndOpenTheRightHeading(t *testing.T) {
+	model := libraryModel()
+	for i := 1; i <= 1000; i++ {
+		model.Sections = append(model.Sections, workspace.Section{Heading: fmt.Sprintf("试奏 %d", i), Level: 2, Start: 7 * i})
+	}
+	var revealed []int
+	app := openCommandBar(t, &model, nativeui.Actions{Reveal: func(offset int) {
+		revealed = append(revealed, offset)
+	}}, 1280, 820)
+	app.Type("试奏")
+	check := func(n int) {
+		t.Helper()
+		item := mustAccess(t, app, ui.RoleOption, fmt.Sprintf("试奏 %d", n))
+		if !item.Selected || item.Offscreen || item.PosInSet != n || item.SetSize != 1000 {
+			t.Fatalf("selection at %d = %+v", n, item)
+		}
+		assertSelectedCommandRowFullyVisible(t, app)
+		assertCommandResultsWholeRows(t, app, 820)
+	}
+	check(1)
+	app.Key(0, ui.KeyUp)
+	check(1000)
+	app.Key(0, ui.KeyDown)
+	check(1)
+	app.Key(0, ui.KeyUp)
+	app.Key(0, ui.KeyEnter)
+	if !slices.Equal(revealed, []int{7000}) || commandBarOpen(app) {
+		t.Fatalf("Enter at the last heading revealed %v", revealed)
+	}
+	app.Key(ui.Cmd, ui.KeyK)
+	app.Type("试奏")
+	check(1)
+	viewport := commandResultsViewport(t, app).Bounds
+	app.Scroll(viewport.X+100, viewport.Y+70, 0, 12000)
+	rows := visibleCommandRows(app, viewport)
+	if len(rows) == 0 || rows[0].PosInSet < 300 {
+		t.Fatalf("jump through the results left rows %v", rows)
+	}
+	app.Type(" 95")
+	assertCommandResultsAtTop(t, app)
+	if err := app.Click("试奏 953"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(revealed, []int{7000, 7 * 953}) || commandBarOpen(app) {
+		t.Fatalf("click after filtering revealed %v", revealed)
+	}
 }
 
 func openCommandBar(t *testing.T, model *nativeui.Model, actions nativeui.Actions, width, height int) *ui.Tester {

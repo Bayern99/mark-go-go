@@ -177,9 +177,8 @@ func (w *Window) OpenCommandBar(keyboard bool) {
 	}
 	if keyboard {
 		w.shell.commandShortcut = true
-	} else if !w.shell.command.open {
-		trigger := w.shell.command.trigger
-		w.shell.command = commandBar{open: true, focus: true, capture: true, trigger: trigger}
+	} else {
+		w.shell.command.transition(commandOpening)
 	}
 	if w.win != nil {
 		w.win.Invalidate()
@@ -585,8 +584,20 @@ func (w *Window) showNotices() {
 }
 
 func (w *Window) actionToast(run func() error, success portrait.ToastSpec) {
+	w.runAction(run, success, nil)
+}
+
+func (w *Window) activateAsync(run func() error) {
+	go w.runAction(run, portrait.ToastSpec{}, w.shell.pendingActivation)
+}
+
+func (w *Window) runAction(run func() error, success portrait.ToastSpec, intent *activationIntent) {
 	err := run()
 	w.win.Update(func() {
+		if err != nil && intent != nil && w.shell.pendingActivation == intent {
+			w.shell.pendingActivation = nil
+			w.shell.tabFocus, w.shell.documentCapsuleGroup = "", ""
+		}
 		w.failure = ""
 		if err != nil && !errors.Is(err, mygo.ErrCanceled) {
 			w.failure = err.Error()
@@ -637,7 +648,7 @@ func (w *Window) openDropped(paths []string) error {
 }
 
 func (w *Window) openPath(path string, offset int) {
-	go w.action(func() error {
+	w.activateAsync(func() error {
 		doc, err := w.host.Open(w.ctx, path)
 		if err != nil {
 			return err
@@ -874,7 +885,7 @@ func (w *Window) initCachedActions() {
 		},
 		Activate: func(id string) {
 			noteHomeEntry()
-			go w.action(func() error { return w.host.Activate(w.ctx, id) })
+			w.activateAsync(func() error { return w.host.Activate(w.ctx, id) })
 		},
 		ActivateWorkspace: func(id string) {
 			noteHomeEntry()

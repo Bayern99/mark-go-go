@@ -114,6 +114,13 @@ func (s ShellTokens) CommandResultsMaxHeight(top, height float32) float32 {
 	return commandResultsChrome + commandResultsStride*float32(s.CommandResultsVisibleRows(top, height))
 }
 
+func (s ShellTokens) CommandResultsWindow(y float32, count int, top, height float32) (first, end int, above, below float32) {
+	visible := s.CommandResultsVisibleRows(top, height)
+	start := min(max(0, int(y/commandResultsStride)), max(0, count-visible))
+	first, end = max(0, start-visible), min(count, start+2*visible)
+	return first, end, float32(first) * commandResultsStride, float32(count-end) * commandResultsStride
+}
+
 func (s ShellTokens) CommandResultsScrollY(currentY float32, index int, top, height float32) float32 {
 	visible := s.CommandResultsVisibleRows(top, height)
 	rowTop := commandResultsPad + float32(index)*commandResultsStride

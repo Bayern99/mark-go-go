@@ -260,7 +260,7 @@ func (s *Shell) welcomeChrome(c *ui.Context, a Actions, width float32) {
 		ui.Row(c).Grow(1)
 		search := welcomeIconButton(c, portrait.IconMagnifyingGlass, "Search or run a command").Bind(&s.command.trigger)
 		if search.Clicked() {
-			s.toggleCommand(c, a)
+			s.toggleCommand(a)
 		}
 		if width >= sidebarDocksAt {
 			if welcomeIconButton(c, portrait.IconGear, "Settings").KeepFocus().Bind(&s.welcomeSettings).Clicked() {
@@ -507,7 +507,7 @@ func (s *Shell) welcomeContent(c *ui.Context, m Model, a Actions, title, lede po
 				shortcutKbd(c, ui.Cmd, "K")
 			})
 			if hint.Clicked() {
-				s.toggleCommand(c, a)
+				s.toggleCommand(a)
 			}
 		})
 		if !home && m.Workspace.Kind == "folder" {

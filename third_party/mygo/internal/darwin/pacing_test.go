@@ -86,6 +86,75 @@ func TestDesiredFrameRateRangeAndDuration(t *testing.T) {
 	}
 }
 
+func TestQueuedRedrawUsesTheLatestRequest(t *testing.T) {
+	now := time.Unix(100, 0)
+	resized := now.Add(time.Millisecond)
+	for _, tc := range []struct {
+		name            string
+		first, second   frameRequest
+		next, delivered time.Time
+		want            frameRequest
+	}{
+		{"hidden before dispatch", framePaced, frameImmediate, now, now, frameImmediate},
+		{"visible before dispatch", frameImmediate, framePaced, now, now, framePaced},
+		{"resize consumes both requests", framePaced, framePaced, now, resized, frameNone},
+		{"new request after resize", framePaced, frameImmediate, resized, resized, frameImmediate},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var queue pendingFrame
+			if !queue.request(tc.first, now) || queue.request(tc.second, tc.next) {
+				t.Fatal("expected one posted callback")
+			}
+			if got := queue.take(tc.delivered); got != tc.want {
+				t.Fatalf("callback mode = %d, want %d", got, tc.want)
+			}
+			if queue.take(tc.delivered) != frameNone || !queue.request(framePaced, tc.delivered) {
+				t.Fatal("stale frame survived dispatch")
+			}
+		})
+	}
+}
+
+func TestLinkStateFirstRedrawAfterPause(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		maxFPS, rate    float64
+		displayInterval time.Duration
+	}{
+		{"60 Hz display", 60, 0, time.Second / 60},
+		{"120 Hz display", 120, 0, time.Second / 120},
+		{"120 Hz display with 30 fps animation", 120, 30, time.Second / 30},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var link linkState
+			link.setExplicitFPS(tc.rate, tc.maxFPS, nil)
+			link.request(tc.maxFPS, nil, nil)
+			idleAfter := 2 * tc.displayInterval
+			if link.canDrawAfterPause(idleAfter+time.Millisecond, tc.maxFPS) {
+				t.Fatal("late running link must handle its own request")
+			}
+			if !link.tick(nil, nil) {
+				t.Fatal("requested tick must draw")
+			}
+			link.deferred = true
+			link.pause(nil, nil)
+			if link.canDrawAfterPause(idleAfter+time.Millisecond, tc.maxFPS) {
+				t.Fatal("a deferred redraw must finish before taking the idle path")
+			}
+			link.deferred = false
+			if link.canDrawAfterPause(idleAfter, tc.maxFPS) {
+				t.Fatal("a recent redraw must remain paced")
+			}
+			if !link.canDrawAfterPause(idleAfter+time.Nanosecond, tc.maxFPS) {
+				t.Fatal("the first request after idle must draw without waking the link")
+			}
+			if link.canDrawAfterPause(0, tc.maxFPS) {
+				t.Fatal("the follow-up redraw must use the link")
+			}
+		})
+	}
+}
+
 func TestLinkStateActiveIdleTransitions(t *testing.T) {
 	var l linkState
 	var events []string

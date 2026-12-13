@@ -22,7 +22,8 @@ type LineStyle struct {
 	// in DIPs. They reduce the width at which the line wraps without
 	// changing its source offsets. Carets, selections and pointer hits use
 	// the inset geometry too.
-	Left, Right float32
+	Left, Right      float32
+	RegularWeightFor TokenKind
 }
 
 // appLineStyle is a style the app gave, with where its line starts, which
@@ -35,9 +36,10 @@ type appLineStyle struct {
 // lineStyleKey tells apart the views that lay out styled lines: one for
 // each font and line height.
 type lineStyleKey struct {
-	font        ui.Font
-	height      float32
-	left, right float32
+	font             ui.Font
+	height           float32
+	left, right      float32
+	regularWeightFor TokenKind
 }
 
 // setLineStyles styles the lines of styles, the last given for a line
@@ -127,13 +129,13 @@ func (v *view) styledView(s LineStyle) *view {
 		height = v.lineHeight / v.font.Size
 	}
 	left, right := max(0, s.Left), max(0, s.Right)
-	key := lineStyleKey{f, height, left, right}
+	key := lineStyleKey{f, height, left, right, s.RegularWeightFor}
 	if v.styleViews == nil {
 		v.styleViews = map[lineStyleKey]*view{}
 	}
 	child := v.styleViews[key]
 	if child == nil {
-		child = &view{}
+		child = &view{regularWeightFor: s.RegularWeightFor}
 		v.styleViews[key] = child
 	}
 	child.styleGen = v.styleGen

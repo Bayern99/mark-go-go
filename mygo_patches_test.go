@@ -95,6 +95,7 @@ func TestMyGoExportedLocalPatchAPIs(t *testing.T) {
 	var ls editor.LineStyle
 	_ = ls.Left
 	_ = ls.Right
+	var _ editor.TokenKind = ls.RegularWeightFor
 
 	var ts editor.TokenStyle
 	_ = ts.Family
@@ -102,6 +103,7 @@ func TestMyGoExportedLocalPatchAPIs(t *testing.T) {
 	var st editor.State
 	st.Projection = &proj
 	st.ReadingColumn = col
+	var _ func(*ui.Painter, ui.Rect, float64) = st.PaintContentBackground
 	var _ func(*editor.State, editor.TextAlign) = (*editor.State).SetTextAlign
 	var _ func(*editor.State) editor.TextAlign = (*editor.State).TextAlign
 	var _ func(*editor.State) bool = (*editor.State).Composing
@@ -416,15 +418,15 @@ func TestMyGoLinuxMenuKeyboardSourceAndDocumentHistory(t *testing.T) {
 
 func TestMyGoModuleLocalPatchTestSuites(t *testing.T) {
 	args := []string{"test", "-count=1"}
-	if runtime.GOOS != "darwin" {
-		args = append(args, "-skip", "^TestTextAlign")
-	}
 	args = append(args,
 		"github.com/egoist/mygo",
 		"github.com/egoist/mygo/ui",
 		"github.com/egoist/mygo/ui/editor",
 		"github.com/egoist/mygo/ui/markdown",
 	)
+	if runtime.GOOS == "darwin" {
+		args = append(args, "github.com/egoist/mygo/internal/darwin")
+	}
 	cmd := exec.Command("go", args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {

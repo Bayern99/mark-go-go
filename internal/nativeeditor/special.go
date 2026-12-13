@@ -70,7 +70,7 @@ func (p *previewLayout) inlineMath(in parser.Inline) {
 	}})
 }
 
-func (p *previewLayout) special(snap editor.Snapshot, i int) bool {
+func (p *previewLayout) special(snap previewText, i int) bool {
 	b := p.document.Block(i)
 	kind, body, detail := "", "", ""
 	switch b.Kind {
@@ -127,7 +127,7 @@ func (p *previewLayout) special(snap editor.Snapshot, i int) bool {
 	return true
 }
 
-func (p *previewLayout) codeBlock(snap editor.Snapshot, i int) {
+func (p *previewLayout) codeBlock(snap previewText, i int) {
 	b := p.document.Block(i)
 	body := strings.TrimSuffix(p.document.Lines(i), "\n")
 	firstLine := snap.LineOf(b.Start)
@@ -180,7 +180,7 @@ func (p *previewLayout) codeBlock(snap editor.Snapshot, i int) {
 	})
 }
 
-func (p *previewLayout) hideFenceLine(snap editor.Snapshot, line int) {
+func (p *previewLayout) hideFenceLine(snap previewText, line int) {
 	start, end := snap.LineStart(line), snap.LineEnd(line)
 	if end < snap.Len() && snap.Slice(end, end+1) == "\n" {
 		end++
@@ -316,7 +316,7 @@ func (l blockLook) paint(e ui.Element) ui.Element {
 	return e
 }
 
-func (p *previewLayout) specialBlock(snap editor.Snapshot, start, end int, kind, label, detail, body string) {
+func (p *previewLayout) specialBlock(snap previewText, start, end int, kind, label, detail, body string) {
 	d := p.owner
 	if d.draft != nil && d.draft.anchor == start && d.draft.kind == kind {
 		p.draftAnchored = true
@@ -352,7 +352,7 @@ func (p *previewLayout) specialBlock(snap editor.Snapshot, start, end int, kind,
 							portrait.Type.Meta.In(portrait.FontMono).Apply(ui.Text(c, detail)).TextColor(portrait.Colors.Ink3)
 						}
 						ui.Spacer(c)
-						d.blockActions(c, e, snap, start, end, kind, label)
+						d.blockActions(c, e, snap.Snapshot, start, end, kind, label)
 					})
 				}
 				switch {
@@ -385,7 +385,7 @@ func (p *previewLayout) specialBlock(snap editor.Snapshot, start, end int, kind,
 							portrait.Type.Meta.Apply(ui.Text(c, label)).FontFeatures("tnum").TextColor(look.kickerInk).Margin(3, 0, 0, 0)
 						}
 						look.text.Apply(ui.Text(c, body)).TextColor(look.ink).Wrap().Selectable().Grow(1).Shrink(1).MinWidth(0)
-						d.blockActions(c, e, snap, start, end, kind, label)
+						d.blockActions(c, e, snap.Snapshot, start, end, kind, label)
 					})
 				default:
 					heading()

@@ -13,28 +13,28 @@ import (
 )
 
 type previewLayout struct {
-	document      *parser.Document
-	owner         *Document
-	dirty         bool
-	draftAnchored bool
-	foldUntil     int
-	hiddenRanges  [][2]int
-	sections      []foldSection
-	headings      map[string]int
-	refs          map[string][]int
-	frontEnd      int
-	version       uint64
-	space         string
-	dark          bool
-	applied       bool
-	shift         int
-	replacements  []editor.Replacement
-	readable      map[int]string
-	styles        []editor.LineStyle
-	backgrounds   []editor.LineBackground
-	blocks        []editor.Block
-	display       string
-	segments      []displaySegment
+	document                  *parser.Document
+	owner                     *Document
+	dirty                     bool
+	draftAnchored             bool
+	foldUntil                 int
+	hiddenRanges              [][2]int
+	sections, visibleSections []foldSection
+	refs                      map[string][]int
+	frontEnd                  int
+	version                   uint64
+	space                     string
+	dark                      bool
+	openingBlock              int
+	applied                   bool
+	shift                     int
+	replacements              []editor.Replacement
+	readable                  map[int]string
+	styles                    []editor.LineStyle
+	backgrounds               []editor.LineBackground
+	blocks                    []editor.Block
+	display                   string
+	segments                  []displaySegment
 }
 
 type displaySegment struct {
@@ -84,25 +84,30 @@ func (p *previewLayout) build(buffer *editor.Buffer) {
 		p.document = parser.New(parser.Default | parser.ExtDollarMath)
 	}
 	p.shift = 0
-	p.version = buffer.Version()
+	snapshot := buffer.Snapshot()
+	p.version = snapshot.Version()
 	p.dirty = false
 	p.draftAnchored = false
 	p.foldUntil = 0
 	p.hiddenRanges = p.hiddenRanges[:0]
-	p.sections = p.sections[:0]
-	p.headings = map[string]int{}
 	p.refs = map[string][]int{}
-	snap := buffer.Snapshot()
-	src := snap.String()
+	src := snapshot.String()
+	snap := indexPreviewText(snapshot, src)
 	p.document.Set(src)
 	p.owner.pruneInlineImages(previewImageURLs(p.document))
-	p.restoreFolds()
 	p.readable = make(map[int]string)
 	p.replacements = p.replacements[:0]
 	p.styles = p.styles[:0]
 	p.backgrounds = p.backgrounds[:0]
 	p.blocks = append(p.blocks[:0], pageMargin(0, true, 44), pageMargin(snap.LineCount()-1, false, 120))
 	p.frontEnd = p.frontmatter(snap)
+	p.indexFolds(snap)
+	p.restoreFolds()
+	p.openingBlock = p.openingHeading(snap)
+	if p.openingBlock > 0 {
+		line := snap.LineOf(p.document.Block(p.openingBlock).Start)
+		p.blocks[0] = verticalSpace(line, portrait.OpeningTitleTop, true)
+	}
 	frontEnd := p.frontEnd
 	p.verticalRhythm(snap, frontEnd)
 	for i := 1; i < p.document.Len(); i++ {
@@ -126,18 +131,23 @@ func (p *previewLayout) build(buffer *editor.Buffer) {
 			p.thematicBreak(snap, b.Start, b.End)
 		case parser.Heading:
 			line := snap.LineOf(b.Start)
-			p.styles = append(p.styles, headingStyle(line, b.Level))
+			last := snap.LineOf(b.End)
+			style := headingStyle(line, b.Level)
+			if i == p.openingBlock {
+				style = openingTitleStyle(line)
+				for continuation := line + 1; continuation <= last; continuation++ {
+					p.styles = append(p.styles, openingTitleStyle(continuation))
+				}
+				p.blocks = append(p.blocks, verticalSpace(last, portrait.OpeningTitleAfter, false))
+			}
+			p.styles = append(p.styles, style)
 			if p.document.LineCount(i) > 0 {
 				_, start := p.document.Line(i, 0)
-				p.heading(snap, i, start)
+				p.heading(snap, i, start, style)
 			}
-			last := snap.LineOf(b.End)
 			p.replace(b.End, snap.LineEnd(last), "")
-			if last+1 < snap.LineCount() {
-				underline := strings.TrimSpace(snap.Line(last + 1))
-				if underline != "" && (strings.Trim(underline, "=") == "" || strings.Trim(underline, "-") == "") && !strings.HasPrefix(src[b.Start:], "#") {
-					p.replace(snap.LineEnd(last), snap.LineEnd(last+1), "")
-				}
+			if body, underline := headingBody(snap, b); underline >= 0 {
+				p.replace(underline, body, "")
 			}
 		case parser.Item:
 			parent := p.document.Block(b.Parent)
@@ -231,14 +241,7 @@ func (p *previewLayout) build(buffer *editor.Buffer) {
 		if t.seen == p.version {
 			continue
 		}
-		hidden := false
-		for _, limits := range p.hiddenRanges {
-			if offset >= limits[0] && offset < limits[1] {
-				hidden = true
-				break
-			}
-		}
-		if !hidden {
+		if !p.foldHidesOffset(offset) {
 			delete(p.owner.tables, offset)
 		}
 	}
@@ -262,6 +265,11 @@ func (p *previewLayout) build(buffer *editor.Buffer) {
 	}
 	slices.SortStableFunc(p.replacements, func(a, b editor.Replacement) int { return a.Start - b.Start })
 	p.indexDisplay(src)
+}
+
+func (p *previewLayout) foldHidesOffset(offset int) bool {
+	i := sort.Search(len(p.hiddenRanges), func(i int) bool { return p.hiddenRanges[i][1] > offset })
+	return i < len(p.hiddenRanges) && p.hiddenRanges[i][0] <= offset
 }
 
 const quoteBarInset = 14
@@ -418,7 +426,7 @@ func quoteBar(c *ui.Context, e ui.Element, _ editor.Replacement) {
 	})
 }
 
-func (p *previewLayout) thematicBreak(snap editor.Snapshot, start, end int) {
+func (p *previewLayout) thematicBreak(snap previewText, start, end int) {
 	height := portrait.Editor.ThematicBreakHeight
 	block := editor.Block{Line: snap.LineOf(start), Height: height, Width: portrait.Editor.Column, Label: "Thematic break", Content: func(c *ui.Context, e ui.Element, _ editor.Block) {
 		e.Height(height).Justify(ui.Center).Children(func() {
@@ -438,7 +446,7 @@ func draftLabel(draft *blockDraft) string {
 	return "Block editor"
 }
 
-func (p *previewLayout) hideLines(snap editor.Snapshot, start, end int, visible string, block editor.Block) {
+func (p *previewLayout) hideLines(snap previewText, start, end int, visible string, block editor.Block) {
 	first := snap.LineStart(snap.LineOf(start))
 	last := snap.LineEnd(snap.LineOf(max(start, end-1)))
 	if last < snap.Len() {
@@ -488,7 +496,7 @@ func imageOnlyParagraph(inlines []parser.Inline) bool {
 	return count > 0
 }
 
-func (p *previewLayout) standaloneImages(snap editor.Snapshot, blockIndex int, inlines []parser.Inline) {
+func (p *previewLayout) standaloneImages(snap previewText, blockIndex int, inlines []parser.Inline) {
 	images := make([]previewImage, 0, len(inlines))
 	labels := make([]string, 0, len(inlines))
 	for i := 0; i < len(inlines); {
@@ -558,7 +566,7 @@ func headingStyle(line, level int) editor.LineStyle {
 	return editor.LineStyle{Line: line, Font: style.Font(600), LineHeight: style.LineHeight()}
 }
 
-func (p *previewLayout) verticalRhythm(snap editor.Snapshot, frontEnd int) {
+func (p *previewLayout) verticalRhythm(snap previewText, frontEnd int) {
 	var walk func(int)
 	walk = func(parent int) {
 		previous := -1
@@ -611,7 +619,7 @@ func semanticBlockGap(previous, current *parser.Block) float32 {
 	return max(after, before)
 }
 
-func (p *previewLayout) applyBlockGap(snap editor.Snapshot, previous, current *parser.Block, gap float32) {
+func (p *previewLayout) applyBlockGap(snap previewText, previous, current *parser.Block, gap float32) {
 	if gap <= 0 {
 		return
 	}
@@ -798,7 +806,11 @@ func (d *Document) prepareView(c *ui.Context) {
 		st.Font = portrait.Type.Small.Font(400)
 		st.LineHeight = portrait.Type.Small.LineHeight()
 		st.ReadingColumn = editor.ReadingColumn{}
-		if !p.applied || p.dirty || p.version != d.Version() {
+		version := d.Version()
+		if p.applied && !p.dirty && p.version == version {
+			return
+		}
+		if p.dirty || p.document == nil || p.version != version {
 			d.buildPreview(st.Buffer)
 		}
 		st.SetBlocks(nil)
@@ -824,6 +836,7 @@ func (d *Document) prepareView(c *ui.Context) {
 }
 
 func (d *Document) buildPreview(buffer *editor.Buffer) {
+	d.preview.owner = d
 	if d.inlineOnly {
 		d.preview.buildInline(buffer)
 		return
@@ -840,7 +853,7 @@ func (d *Document) project(p *previewLayout) {
 }
 
 func (d *Document) refreshProjection() {
-	if d.preview.version != d.Version() {
+	if d.preview.document == nil || d.preview.dirty || d.preview.version != d.Version() {
 		d.buildPreview(d.state.Buffer)
 		d.preview.applied = false
 	}

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -43,6 +44,9 @@ type Document struct {
 	revealScroll     revealScroll
 	lineNumbers      bool
 	inlineOnly       bool
+	openingEnabled   bool
+	openingImage     *ui.Bitmap
+	openingArt       portrait.OpeningImage
 	selectionValid   bool
 	selectionVer     uint64
 	selectionRaw     editor.Selection
@@ -127,14 +131,23 @@ func (d *Document) SelectUTF16(anchor, head int) error {
 	if err != nil {
 		return err
 	}
-	if d.mode == Preview {
+	start, end := idx.editorAtRaw(a), idx.editorAtRaw(z)
+	if d.mode == Preview && !d.inlineOnly {
+		d.refreshProjection()
+		changed := false
+		documentEnd := d.state.Buffer.Len()
 		for _, section := range d.preview.sections {
-			if d.folded[section.key] && ((idx.editorAtRaw(a) >= section.body && idx.editorAtRaw(a) < section.end) || (idx.editorAtRaw(z) >= section.body && idx.editorAtRaw(z) < section.end)) {
-				d.preview.toggleFold(section.key)
+			if d.folded[section.key] && (section.hides(start, documentEnd) || section.hides(end, documentEnd)) {
+				delete(d.folded, section.key)
+				changed = true
 			}
 		}
+		if changed {
+			d.preview.dirty = true
+			d.preview.saveFolds()
+		}
 	}
-	d.state.Select(idx.editorAtRaw(a), idx.editorAtRaw(z))
+	d.state.Select(start, end)
 	return nil
 }
 
@@ -167,12 +180,13 @@ func (d *Document) SetMode(mode Mode) bool {
 		clear(table.composing)
 	}
 	d.state.Buffer.EndTyping()
+	d.cancelReveal()
 	d.mode = mode
 	return true
 }
 
 func (d *Document) Reload(source string) {
-	d.revealScroll = revealScroll{}
+	d.cancelReveal()
 	d.tableHistory = nil
 	d.selectionValid = false
 	d.state.Buffer.Reset(source)
@@ -194,7 +208,7 @@ func (d *Document) ScrollY() float32 {
 }
 
 func (d *Document) SetScrollY(y float32) {
-	d.revealScroll = revealScroll{}
+	d.cancelReveal()
 	if y < 0 {
 		y = 0
 	}
@@ -219,8 +233,18 @@ func (d *Document) View(c *ui.Context, readOnly bool) ui.Element {
 		d.state.SetScrollY(float64(d.pendingScrollY))
 	}
 	d.state.Theme.Background = c.Theme().Background
+	d.state.PaintContentBackground = nil
+	d.openingArt = portrait.OpeningImage{}
+	if d.mode == Preview && d.preview.openingBlock > 0 && d.openingImage != nil {
+		d.openingArt = portrait.NewOpeningImage(d.openingImage)
+		d.state.PaintContentBackground = d.paintOpening
+	}
 	d.decorate(c)
-	field := editor.View(c, &d.state)
+	field := editor.View(c, &d.state).ObserveInput(func(ev ui.InputEvent) {
+		if ev.Kind == ui.InputScroll && ev.DY != 0 {
+			d.cancelReveal()
+		}
+	})
 	d.applyRevealScroll(c)
 	if d.mode == Markdown {
 		field.FontFeatures("liga=0", "clig=0", "calt=0")

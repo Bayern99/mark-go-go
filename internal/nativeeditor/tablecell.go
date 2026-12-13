@@ -45,7 +45,7 @@ func (p *previewLayout) buildInline(buffer *editor.Buffer) {
 	p.foldUntil = 0
 	p.hiddenRanges = p.hiddenRanges[:0]
 	p.sections = p.sections[:0]
-	p.headings = map[string]int{}
+	p.visibleSections = p.visibleSections[:0]
 	p.refs = map[string][]int{}
 	p.readable = make(map[int]string)
 	p.replacements = p.replacements[:0]

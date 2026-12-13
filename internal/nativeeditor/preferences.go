@@ -53,20 +53,12 @@ func inlineText(d *parser.Document, i int) string {
 
 func (p *previewLayout) foldEntries() map[string]foldEntry {
 	result := map[string]foldEntry{}
-	headings := map[string]int{}
-	for i := range p.document.Children(0) {
-		b := p.document.Block(i)
-		if b.Kind != parser.Heading {
-			continue
-		}
-		title := strings.TrimSpace(p.document.Lines(i))
-		label := inlineText(p.document, i)
+	for _, section := range p.sections {
+		b := p.document.Block(section.block)
+		label := inlineText(p.document, section.block)
 		var body []string
-		for j := b.Next; j < p.document.Len(); j++ {
+		for j := b.Next; j < section.next; j++ {
 			n := p.document.Block(j)
-			if n.Kind == parser.Heading && n.Parent == 0 && n.Level <= b.Level {
-				break
-			}
 			switch n.Kind {
 			case parser.Heading, parser.Paragraph, parser.TableCell:
 				body = append(body, inlineText(p.document, j))
@@ -87,9 +79,7 @@ func (p *previewLayout) foldEntries() map[string]foldEntry {
 		for _, u := range utf16.Encode([]rune("heading|" + level + "|" + label + "|" + strings.Join(body, " "))) {
 			h = h*33 + uint32(u)
 		}
-		key := headingKey(b.Level, title, headings[title])
-		result[key] = foldEntry{Base: "h" + level + ":" + strings.ToLower(strings.Join(strings.Fields(label), " ")), Index: headings[title], Signature: strconv.FormatUint(uint64(h), 10)}
-		headings[title]++
+		result[section.key] = foldEntry{Base: "h" + level + ":" + strings.ToLower(strings.Join(strings.Fields(label), " ")), Index: section.order, Signature: strconv.FormatUint(uint64(h), 10)}
 	}
 	return result
 }
@@ -104,13 +94,21 @@ func (p *previewLayout) restoreFolds() {
 		return
 	}
 	bySig := map[string][]string{}
-	for key, entry := range p.foldEntries() {
+	entries := p.foldEntries()
+	for key, entry := range entries {
 		bySig[entry.Signature] = append(bySig[entry.Signature], key)
 	}
 	p.owner.folded = map[string]bool{}
 	for _, entry := range prefs.pending {
-		if keys := bySig[entry.Signature]; len(keys) == 1 {
+		keys := bySig[entry.Signature]
+		if len(keys) == 1 {
 			p.owner.folded[keys[0]] = true
+			continue
+		}
+		for _, key := range keys {
+			if entries[key] == entry {
+				p.owner.folded[key] = true
+			}
 		}
 	}
 	prefs.pending = nil

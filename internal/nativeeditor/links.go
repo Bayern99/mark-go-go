@@ -36,7 +36,7 @@ func (d *Document) linkAt(offset int) (previewLink, bool) {
 			found.destinationStart, found.destinationEnd, found.canEdit = inlineDestinationRange(source, in)
 			if !found.canEdit {
 				if label, ok := referenceLinkLabel(source, in); ok {
-					found.destinationStart, found.destinationEnd, found.canEdit = d.preview.referenceDestination(snapshot, label)
+					found.destinationStart, found.destinationEnd, found.canEdit = d.preview.referenceDestination(indexPreviewText(snapshot, source), label)
 				}
 			}
 			return found, true

@@ -84,6 +84,67 @@ func TestOutlineJumpHighlightDoesNotPlayWithReducedMotion(t *testing.T) {
 	}
 }
 
+func TestQuoteBackgroundStaysInPreview(t *testing.T) {
+	const source = "Intro paragraph.\n\n> A quoted line.\n\nBody text.\n"
+	d := nativeeditor.New(source)
+	app := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 400)
+	offset := utf16At(t, source, "quoted")
+	quoteTint := func(doc *nativeeditor.Document, tester *ui.Tester) int {
+		r, ok := doc.RectUTF16(offset)
+		if !ok {
+			t.Fatal("quote line was not laid out")
+		}
+		return tint(tester.Image(), r.X+200, r.Y+r.H/2)
+	}
+	previewTint := quoteTint(d, app)
+
+	d.SetMode(nativeeditor.Markdown)
+	app.Frame()
+	switchedTint := quoteTint(d, app)
+
+	direct := nativeeditor.New(source)
+	direct.SetMode(nativeeditor.Markdown)
+	markdown := ui.NewTester(func(c *ui.Context) { direct.View(c, false).Fill() }, 800, 400)
+	sourceTint := quoteTint(direct, markdown)
+	if previewTint <= sourceTint {
+		t.Fatalf("preview quote used tint %d, want a visible fill above source tint %d", previewTint, sourceTint)
+	}
+	if switchedTint != sourceTint {
+		t.Fatalf("switching to Markdown left a quote tint of %d, want %d", switchedTint, sourceTint)
+	}
+
+	d.SetMode(nativeeditor.Preview)
+	app.Frame()
+	if got := quoteTint(d, app); got != previewTint {
+		t.Fatalf("returning to Preview used tint %d, want %d", got, previewTint)
+	}
+}
+
+func TestInterruptedRevealDoesNotKeepItsHighlight(t *testing.T) {
+	for _, stop := range []string{"mode switch", "scroll"} {
+		t.Run(stop, func(t *testing.T) {
+			d := nativeeditor.New(jumpSource)
+			app := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 400)
+			at := utf16At(t, jumpSource, "Target")
+			if err := d.Reveal(at); err != nil {
+				t.Fatal(err)
+			}
+			switch stop {
+			case "mode switch":
+				d.SetMode(nativeeditor.Markdown)
+				d.SetMode(nativeeditor.Preview)
+			case "scroll":
+				d.SetScrollY(0)
+			}
+			app.Frame()
+			r, ok := d.RectUTF16(at)
+			if !ok || tint(app.Image(), r.X-4, r.Y+r.H/2) != 0 {
+				t.Fatalf("interrupted reveal painted a stale highlight: %v, %v", r, ok)
+			}
+		})
+	}
+}
+
 const foldSource = "# One\n\nFirst body paragraph.\n\nSecond body paragraph.\n\nThird body paragraph.\n\n# Two\n\nLast.\n"
 
 func headingY(t *testing.T, d *nativeeditor.Document) float32 {

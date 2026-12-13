@@ -2,6 +2,7 @@ package nativeeditor
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -33,9 +34,16 @@ func (d *Document) Reveal(offset int) error {
 		return err
 	}
 	head := d.state.Selection().Head
-	d.landing = jumpHighlight{active: true, at: head, version: d.Version()}
+	if d.mode == Preview {
+		d.landing = jumpHighlight{active: true, at: head, version: d.Version()}
+	}
 	d.revealScroll = revealScroll{active: true, at: head, version: d.Version(), budget: 24}
 	return nil
+}
+
+func (d *Document) cancelReveal() {
+	d.revealScroll = revealScroll{}
+	d.landing = jumpHighlight{}
 }
 
 func (d *Document) applyRevealScroll(c *ui.Context) {
@@ -44,18 +52,17 @@ func (d *Document) applyRevealScroll(c *ui.Context) {
 		return
 	}
 	if r.version != d.Version() || d.state.Selection().Head != r.at {
-		r.active = false
+		d.cancelReveal()
 		return
 	}
 	vh := d.state.ViewportHeight()
 	if vh <= 0 {
-		c.Invalidate()
 		return
 	}
 	snap := d.state.Buffer.Snapshot()
 	total := d.state.LineTop(snap.LineCount())
 	if r.applied && math.Abs(total-r.lastTotal) <= 0.5 && math.Abs(d.state.ScrollY()-r.appliedScrollY) > 1.0 {
-		r.active = false
+		d.cancelReveal()
 		return
 	}
 	rect, ok := d.state.Rect(r.at)
@@ -101,10 +108,11 @@ func (d *Document) applyRevealScroll(c *ui.Context) {
 }
 
 func (d *Document) decorate(c *ui.Context) {
-	d.state.LineBackgrounds = append([]editor.LineBackground(nil), d.preview.backgrounds...)
-	if d.mode == Preview {
-		d.jumpFill(c)
+	if d.mode != Preview {
+		return
 	}
+	d.state.LineBackgrounds = d.preview.backgrounds
+	d.jumpFill(c)
 }
 
 func (d *Document) jumpFill(c *ui.Context) {
@@ -128,7 +136,8 @@ func (d *Document) jumpFill(c *ui.Context) {
 	c.AnimationFrame()
 	snap := d.state.Buffer.Snapshot()
 	line := snap.LineOf(min(j.at, snap.Len()))
-	d.state.LineBackgrounds = append(d.state.LineBackgrounds, editor.LineBackground{
+	d.preview.backgrounds = slices.Grow(d.preview.backgrounds, 1)
+	d.state.LineBackgrounds = append(d.preview.backgrounds, editor.LineBackground{
 		First: line, Last: line,
 		Color: h.At(elapsed), Radius: h.Radius,
 		ReadingColumn: true, PaddingLeft: 8, PaddingRight: 8,

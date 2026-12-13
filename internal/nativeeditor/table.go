@@ -58,12 +58,12 @@ func tableTextAlign(align parser.Align) editor.TextAlign {
 	}
 }
 
-func (p *previewLayout) standIn(snap editor.Snapshot, start, end int, visible string, block editor.Block) {
+func (p *previewLayout) standIn(snap previewText, start, end int, visible string, block editor.Block) {
 	block.Interactive = true
 	p.hideLines(snap, start, end, visible, block)
 }
 
-func (p *previewLayout) table(snap editor.Snapshot, idx int) {
+func (p *previewLayout) table(snap previewText, idx int) {
 	doc := p.owner
 	if doc.tables == nil {
 		doc.tables = map[int]*readingTable{}

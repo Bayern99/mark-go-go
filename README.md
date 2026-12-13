@@ -94,7 +94,7 @@ Feynman 提出的每处修改都以提案出现，可逐条比较、接受或拒
 
 ## 开始之前要知道的
 
-- **仅发布 Apple 芯片的 macOS 安装包。** CI 在 Linux 上运行全部自动化测试，但我们未在 Linux 真机上验证过。应用不支持 Windows。
+- **仅发布 Apple 芯片的 macOS 安装包。** CI 在 Linux 上运行全仓测试，并在 macOS 上验证原生窗口和平台相关功能。我们尚未在 Linux 真机上验证应用。应用不支持 Windows。
 - **自带本机 AI CLI。** 应用不提供模型、账户或订阅。AI 功能调用本机自行安装和登录的 CLI，用量与数据处理遵循各提供商的条款。
 - **文档默认留在本地。** 应用不会自行把文档发给任何服务。只有主动启用并调用 GenUI、研究面板或本机通道时，文档内容才会传给配置的本机 Agent。应用会通过 HTTPS 下载 Markdown 中引用的远程图片以供显示。
 - **不包含云端功能。** Mark Go Go 没有云同步、多人协作和账户系统。
@@ -107,6 +107,7 @@ Feynman 提出的每处修改都以提案出现，可逐条比较、接受或拒
 ```sh
 go tool mygo dev      # 本地运行
 go tool mygo build    # 构建当前平台的安装包
+scripts/verify.sh fast ./...  # 日常检查，运行格式检查、go vet 和快速测试
 scripts/verify.sh     # 检查格式和依赖，运行仓库测试、go vet、Staticcheck、mygo vet、构建及全量竞态测试
 ```
 

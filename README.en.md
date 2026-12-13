@@ -94,7 +94,7 @@ Open a folder of Markdown files to begin. GenUI is on by default. Running it req
 
 ## Before starting
 
-- **macOS on Apple silicon only.** Releases ship only for Apple silicon Macs. CI runs the full automated test suite on Linux, which has no real-hardware verification yet. Mark Go Go does not support Windows.
+- **macOS on Apple silicon only.** Releases ship only for Apple silicon Macs. CI tests the repository on Linux and runs native window and platform checks on macOS. We have not verified the app on physical Linux hardware. Mark Go Go does not support Windows.
 - **Local AI CLIs only.** The app provides no model, account, or subscription. Its AI features call locally installed and signed-in CLIs, under each provider's terms for usage and data handling.
 - **Local-first document access.** The app does not send documents to any service on its own. Document content goes to the configured local agent only after enabling and invoking GenUI, the research panel, or the local channel. The app downloads remote images referenced in Markdown over HTTPS to display them.
 - **No cloud features.** Mark Go Go has no cloud sync, no real-time collaboration, and no account system.
@@ -107,6 +107,7 @@ Building from source requires the Go version declared in [go.mod](go.mod) and do
 ```sh
 go tool mygo dev      # run locally
 go tool mygo build    # build a package for the current platform
+scripts/verify.sh fast ./...  # run formatting, go vet, and everyday tests
 scripts/verify.sh     # check formatting and modules, run repository tests, go vet, Staticcheck, mygo vet, build, and the full race suite
 ```
 

@@ -16,13 +16,13 @@ import (
 )
 
 func TestHomeWorkspaceEntryRealPlateFileContrast(t *testing.T) {
-	for _, space := range portrait.Spaces {
+	for i, space := range portrait.Spaces {
 		for _, dark := range []bool{false, true} {
 			appearance := "light"
 			if dark {
 				appearance = "dark"
 			}
-			t.Run(space.Name+"/"+appearance, func(t *testing.T) {
+			t.Run(fmt.Sprintf("%d/%s/%s", i%4+1, space.Name, appearance), func(t *testing.T) {
 				windowID := "entry-contrast-" + space.Name + "-" + appearance
 				store := plates.NewFromResources(filepath.Join("..", "..", "resources", "plates"))
 				t.Cleanup(func() { store.ReleaseWindow(windowID) })

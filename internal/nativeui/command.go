@@ -573,9 +573,9 @@ func (s *Shell) mountCommandBar(a Actions, slots Slots) {
 			},
 		}, func() {
 			ui.Row().Style(commandInputRowStyle).Children(func() {
-				portrait.Glyph(portrait.IconMagnifyingGlass, portrait.IconSizes.L, style.Palette.TextMuted).Style(
-					portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }),
-				)
+				portrait.GlyphDynamic(portrait.IconMagnifyingGlass, portrait.IconSizes.L, func(tok *portrait.Tokens) style.Color {
+					return tok.Colors.Ink3
+				})
 				input := ui.TextInputBase(bar.query).Placeholder("Search documents, headings and commands")
 				input.Key("command query").FocusRing(false).AutoFocus().
 					Label("Search documents, headings and commands").
@@ -767,15 +767,12 @@ func commandResultRow(item commandItem, i, count int, selected func() bool) ui.E
 			}),
 		)
 	row.Children(func() {
-		portrait.Glyph(item.icon, portrait.IconSizes.M, style.Palette.TextMuted).Style(
-			style.NoShrink(true),
-			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color {
-				if selected() {
-					return tok.Colors.Accent
-				}
-				return tok.Colors.Ink3
-			}),
-		)
+		portrait.GlyphDynamic(item.icon, portrait.IconSizes.M, func(tok *portrait.Tokens) style.Color {
+			if selected() {
+				return tok.Colors.Accent
+			}
+			return tok.Colors.Ink3
+		}).Style(style.NoShrink(true))
 		ui.Text(item.title).Style(
 			commandTitleBaseStyle,
 			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink }),

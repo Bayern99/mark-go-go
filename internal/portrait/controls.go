@@ -137,6 +137,84 @@ func pressLook(b ui.Element, look Look, selected, disabled bool) s.Color {
 	return lookInkColor(look)
 }
 
+func pressLookReactive(b ui.Element, look Look, selected, disabled func() bool) s.Color {
+	c := ui.Current()
+	press := ui.NewAnimated(0, ui.Animation{Duration: Motion.Press, Ease: easePress})
+	heldOutside := ui.NewSignal(false)
+	var held, over bool
+	syncPress := func() {
+		heldOutside.Set(held && !over)
+		if !held || !over {
+			press.Jump(0)
+			return
+		}
+		if Motion.Press == 0 {
+			press.Jump(1)
+			return
+		}
+		press.Jump(0.3)
+		press.Set(1)
+	}
+	b.OnPointer(func(ev ui.PointerEvent) {
+		if !held || ev.Kind != ui.PointerMove {
+			return
+		}
+		r := b.Bounds()
+		in := ev.X >= 0 && ev.Y >= 0 && ev.X <= r.W && ev.Y <= r.H
+		if in != over {
+			over = in
+			syncPress()
+		}
+	})
+	b.OnPress(func(down bool) {
+		held = down
+		over = down
+		syncPress()
+	})
+	b.Style(s.Dynamic(func() s.Attr {
+		tok := TokensOf(c)
+		if disabled != nil && disabled() {
+			eff := look
+			switch eff {
+			case ActionPrimary, Accent, Danger:
+				eff = ActionSecondary
+			}
+			return tok.lookDisabledAttrs[eff]
+		}
+		sel := selected != nil && selected()
+		p := press.Get()
+		if heldOutside.Get() {
+			if sel {
+				return tok.lookSelectedAttrs[look]
+			}
+			return tok.lookRestAttrs[look]
+		}
+		if p <= 0 {
+			if sel {
+				return tok.lookSelectedAttrs[look]
+			}
+			return tok.lookAttrs[look]
+		}
+		if p >= 1 {
+			return tok.lookPressedAttrs[look]
+		}
+		f := tok.looks[look]
+		base := f.hover
+		if sel {
+			base = selectedButtonSurfaceFor(look, tok.looks, tok.Materials)
+		}
+		scale := 1 - (1-f.sink)*p
+		return s.Of(
+			base.Mix(f.press, p).Attr(),
+			s.TextColor(f.hoverInk),
+			s.Origin(0.5, 0.5),
+			s.Y(0.5*p),
+			s.Scale(scale),
+		)
+	}))
+	return lookInkColor(look)
+}
+
 func RowHoverAttr() s.Attr {
 	c := ui.Current()
 	return s.Dynamic(func() s.Attr {

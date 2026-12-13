@@ -118,7 +118,7 @@ func menuTrigger(key, label string, title func() string, hint func() string, ico
 			})
 		})
 		ui.Show(func() bool { return title() != "" }, func() {
-			ui.Text(title).Style(portrait.Type.UI.Attr(), s.MaxLines(1), s.Ellipsis("…"), s.MinWidth(0))
+			ui.Text(title).Style(portrait.Type.UI.Attr(), s.FontWeight(500), s.MaxLines(1), s.Ellipsis("…"), s.MinWidth(0))
 			portrait.Glyph(portrait.IconCaretUp, portrait.IconSizes.XS, s.Color{}).Style(s.NoShrink(true))
 		})
 	})

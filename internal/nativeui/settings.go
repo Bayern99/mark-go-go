@@ -460,16 +460,12 @@ func (s *Shell) settingsSubNavItem(pages []SettingsPage, index int, page Setting
 			})
 		})
 		if page.Icon != portrait.IconNone {
-			portrait.Glyph(page.Icon, portrait.IconSizes.M, style.Palette.TextMuted).Style(
-				style.NoShrink(true), style.ZIndex(1),
-				style.Dynamic(func() style.Attr {
-					tok := portrait.TokensOf(c)
-					if selected() {
-						return style.TextColor(tok.Colors.Accent)
-					}
-					return style.Of(style.TextColor(tok.Colors.Ink2), style.GroupHover(style.TextColor(tok.Colors.Ink)))
-				}),
-			)
+			portrait.GlyphDynamic(page.Icon, portrait.IconSizes.M, func(tok *portrait.Tokens) style.Color {
+				if selected() {
+					return tok.Colors.Accent
+				}
+				return tok.Colors.Ink2
+			}).Style(style.NoShrink(true), style.ZIndex(1))
 		}
 		ui.Text(page.Label).Style(
 			portrait.Type.UI.Attr(), style.ZIndex(1), style.MaxLines(1), style.Ellipsis("…"),

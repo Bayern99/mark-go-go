@@ -278,8 +278,7 @@ func (p *panel) drawCheckpoints() {
 					restore := portrait.ButtonWith("Restore shown version", "Restore shown version", portrait.ButtonSpec{
 						Look:       portrait.ActionSecondary,
 						DangerText: true,
-						Disabled:   s.busySig.Get() || !valid || p.win.Active().ReadOnly || s.comparison.Identical,
-					}).Style(style.AlignSelf(style.Start)).Ref(&s.restoreReturn)
+					}).Disabled(s.busySig.Get() || !valid || p.win.Active().ReadOnly || s.comparison.Identical).Style(style.AlignSelf(style.Start)).Ref(&s.restoreReturn)
 					if s.comparison.Identical && valid {
 						restore = portrait.Tooltip(restore, "This checkpoint matches the current text. Nothing to restore.")
 					}

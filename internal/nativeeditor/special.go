@@ -613,7 +613,7 @@ func (d *Document) composer(draft *blockDraft) {
 	var isComposing func() bool
 	if draft.kind == "link" {
 		field := portrait.TextField(draft.textSig, portrait.FieldSpec{Label: name, Placeholder: "Link destination"})
-		field.Frame().Style(style.Width(style.Fill))
+		field.Frame().Style(style.Width(style.Fill), style.MinWidth(portrait.Form.PopupMenuMin))
 		in := field.Input()
 		entry = in.Element
 		isComposing = in.Composing

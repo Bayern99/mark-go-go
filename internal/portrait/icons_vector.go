@@ -205,11 +205,45 @@ func vectorGlyph(icon Icon, size float32, spec GlyphSpec) ui.Element {
 	box.Children(func() {
 		ui.Show(func() bool { return c.Preferences().HighContrast }, func() {
 			e := icon.Apply(ui.Text(icon.Glyph), size).AccessHidden(true)
-			if spec.Color.IsSet() {
+			if spec.ColorFunc != nil {
+				e.Style(ColorStyle(spec.ColorFunc))
+			} else if spec.Color.IsSet() {
 				e.Style(s.TextColor(spec.Color))
 			}
 		})
 	})
+	if spec.ColorFunc != nil {
+		var curColor s.Color
+		colorFn := spec.ColorFunc
+		ui.Effect(func() {
+			curColor = colorFn(TokensOf(c))
+			box.Repaint()
+		})
+		v, mirror, disabled := icon.Vector, icon.Mirror, spec.Disabled
+		box.Draw(func(p *ui.Painter, r ui.Rect) {
+			if r.W <= 0 || r.H <= 0 || p.Preferences().HighContrast {
+				return
+			}
+			tok := TokensIn(p)
+			color := curColor
+			if color.IsSet() {
+				color = p.Theme().Resolve(color)
+			} else {
+				color = tok.Colors.Ink2
+			}
+			gs := GlyphSpec{Color: color, Disabled: disabled}
+			scale := r.W / vectorViewBox
+			transform := ui.Scaling(scale, scale).Then(ui.Translation(r.X, r.Y))
+			if mirror {
+				transform = ui.Translation(vectorViewBox, 0).Then(ui.Scaling(-1, 1)).
+					Then(ui.Scaling(scale, scale)).Then(ui.Translation(r.X, r.Y))
+			}
+			p.Transform(transform.Around(0, 0), func() {
+				drawVectorIcon(p, v, tok.Dark, size, gs)
+			})
+		})
+		return box
+	}
 	box.Draw(vectorDrawFn(vectorDrawKey{
 		v:        icon.Vector,
 		mirror:   icon.Mirror,

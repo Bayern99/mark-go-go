@@ -315,22 +315,15 @@ func (s *Shell) navHeader(a Actions) {
 		ui.Show(func() bool {
 			return !s.outlineSig.Get() && s.state.Workspace.Get().Kind == "folder"
 		}, func() {
-			c := ui.Current()
 			active := func() bool {
 				return s.filterOpenSig.Get() || strings.TrimSpace(s.querySig.Get()) != ""
 			}
 			toggle := portrait.ButtonWith("", "Filter files", portrait.ButtonSpec{
-				Look:    portrait.Quiet,
-				Size:    portrait.Sizes.Regular,
-				Leading: portrait.IconFunnel,
-			}).Key("toggle-filter").Expanded(active).Style(
-				style.Dynamic(func() style.Attr {
-					if active() {
-						return portrait.TokensOf(c).Materials.GlassCapsule.Attr()
-					}
-					return style.Attr{}
-				}),
-			)
+				Look:         portrait.Quiet,
+				Size:         portrait.Sizes.Regular,
+				Leading:      portrait.IconFunnel,
+				SelectedFunc: active,
+			}).Key("toggle-filter").Expanded(active)
 			toggle.OnClick(func() {
 				root := s.state.Workspace.Peek().Root
 				if active() {
@@ -387,9 +380,9 @@ func (s *Shell) commandField(a Actions) {
 			}),
 		)
 	field.Children(func() {
-		portrait.Glyph(portrait.IconMagnifyingGlass, portrait.IconSizes.S, style.Palette.TextMuted).Style(
-			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink2 }),
-		)
+		portrait.GlyphDynamic(portrait.IconMagnifyingGlass, portrait.IconSizes.S, func(tok *portrait.Tokens) style.Color {
+			return tok.Colors.Ink2
+		})
 		ui.Text("Search or jump to…").Style(
 			portrait.Type.UI.Attr(),
 			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink2 }),
@@ -1003,10 +996,9 @@ func (s *Shell) drillAncestors(root, name, dir string) {
 		ui.Row().Key("anc-current").Style(
 			style.Width(style.Fill), style.Height(portrait.Sizes.Compact), style.Padding(0, 8), style.Gap(6), style.Align(style.Center),
 		).Children(func() {
-			portrait.Glyph(portrait.IconFolderOpen, portrait.Type.Small.Size, style.Palette.Text).Style(
-				style.NoShrink(true),
-				portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink }),
-			)
+			portrait.GlyphDynamic(portrait.IconFolderOpen, portrait.Type.Small.Size, func(tok *portrait.Tokens) style.Color {
+				return tok.Colors.Ink
+			}).Style(style.NoShrink(true))
 			ui.Text(current).TruncateMiddle().Style(
 				navTitleBase, style.FontWeight(600),
 				portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink }),
@@ -1424,18 +1416,15 @@ func navRow(item navItem) ui.Element {
 			portrait.RowCapsule(row, selected, item.group)
 		}
 		ui.Row().Style(navRowInnerStyle).Children(func() {
-			portrait.Glyph(item.icon, portrait.Type.Small.Size, style.Palette.TextMuted).Style(
-				style.NoShrink(true),
-				portrait.ColorStyle(func(tok *portrait.Tokens) style.Color {
-					if selected() && !item.echo {
-						return tok.Colors.Accent
-					}
-					if item.icon == portrait.IconFolder {
-						return tok.Colors.Ink2
-					}
-					return tok.Colors.Ink3
-				}),
-			)
+			portrait.GlyphDynamic(item.icon, portrait.Type.Small.Size, func(tok *portrait.Tokens) style.Color {
+				if selected() && !item.echo {
+					return tok.Colors.Accent
+				}
+				if item.icon == portrait.IconFolder {
+					return tok.Colors.Ink2
+				}
+				return tok.Colors.Ink3
+			}).Style(style.NoShrink(true))
 			ui.Column().Style(navTitleColStyle).Children(func() {
 				navTitle(item.title, item.inkFn, item.weight, selected, item.icon == portrait.IconFileText)
 				if item.excerpt != "" {

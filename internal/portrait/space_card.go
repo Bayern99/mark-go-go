@@ -103,7 +103,7 @@ func SpaceCardReactive(space Space, selected func() bool, dark bool, plate *ui.B
 							if selected() {
 								return s.Of(s.FontWeight(600), s.TextColor(s.Palette.Accent))
 							}
-							return s.Of(s.FontWeight(400), s.TextColor(s.Palette.Text))
+							return s.Of(s.FontWeight(500), s.TextColor(s.Palette.Text))
 						}),
 					)
 				})

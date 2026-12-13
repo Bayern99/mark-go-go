@@ -115,7 +115,9 @@ func toastBody(kind, title, desc, action string, makeAction, makeClose func() ui
 	toneInk := s.TextColor(func() s.Color {
 		return toneFromType(TokensOf(c), kind).Ink
 	})
-	Glyph(toneIcon(iconTone), IconSizes.M, s.Color{}).Style(s.NoShrink(true), toneInk)
+	GlyphDynamic(toneIcon(iconTone), IconSizes.M, func(tok *Tokens) s.Color {
+		return toneFromType(tok, kind).Ink
+	}).Style(s.NoShrink(true))
 	ui.Column().Style(toastColStyle).Children(func() {
 		ui.Text(title).Style(toastTitleStyle, toneInk)
 		if desc != "" {

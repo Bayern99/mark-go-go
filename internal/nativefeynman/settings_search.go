@@ -133,9 +133,10 @@ func (p *panel) searchSettings() {
 			})
 			portrait.ButtonWith("Save", "Set the selected web search provider and API key", portrait.ButtonSpec{
 				Look: portrait.ActionPrimary, Size: portrait.Sizes.Regular,
-			}).Disabled(func() bool {
-				_ = cliRev.Get()
-				return s.cliBusy || strings.TrimSpace(providerSig.Get()) == ""
+				DisabledFunc: func() bool {
+					_ = cliRev.Get()
+					return s.cliBusy || strings.TrimSpace(providerSig.Get()) == ""
+				},
 			}).OnClick(func() {
 				p.runSettingsUpdate(func() (func(), error) {
 					result, err := p.host.CLISearchAction(p.window.Context(), s.root, "set", strings.TrimSpace(providerSig.Peek()), strings.TrimSpace(keySig.Peek()))

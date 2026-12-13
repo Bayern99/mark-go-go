@@ -378,14 +378,12 @@ func (s *Shell) documents(a Actions, viewport func() float32) {
 								portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Accent }),
 							).AccessHidden(true)
 						})
-						portrait.Glyph(portrait.IconFileText, portrait.Type.Small.Size, style.Palette.TextMuted).Style(
-							portrait.ColorStyle(func(tok *portrait.Tokens) style.Color {
-								if selected() {
-									return tok.Colors.Accent
-								}
-								return tok.Colors.Ink2
-							}),
-						)
+						portrait.GlyphDynamic(portrait.IconFileText, portrait.Type.Small.Size, func(tok *portrait.Tokens) style.Color {
+							if selected() {
+								return tok.Colors.Accent
+							}
+							return tok.Colors.Ink2
+						})
 						ui.Text(label).TruncateMiddle().Style(
 							tabTitleBaseStyle,
 							style.Dynamic(func() style.Attr {

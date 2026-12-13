@@ -31,12 +31,17 @@ var (
 )
 
 type GlyphSpec struct {
-	Color    s.Color
-	Disabled bool
+	Color     s.Color
+	ColorFunc func(*Tokens) s.Color
+	Disabled  bool
 }
 
 func Glyph(icon Icon, size float32, color s.Color) ui.Element {
 	return GlyphWith(icon, size, GlyphSpec{Color: color})
+}
+
+func GlyphDynamic(icon Icon, size float32, color func(*Tokens) s.Color) ui.Element {
+	return GlyphWith(icon, size, GlyphSpec{ColorFunc: color})
 }
 
 func GlyphWith(icon Icon, size float32, spec GlyphSpec) ui.Element {
@@ -44,7 +49,9 @@ func GlyphWith(icon Icon, size float32, spec GlyphSpec) ui.Element {
 		return vectorGlyph(icon, size, spec)
 	}
 	e := icon.Apply(ui.Text(icon.Glyph), size).AccessHidden(true)
-	if spec.Color.IsSet() {
+	if spec.ColorFunc != nil {
+		e.Style(ColorStyle(spec.ColorFunc))
+	} else if spec.Color.IsSet() {
 		e.Style(s.TextColor(spec.Color))
 	}
 	return e

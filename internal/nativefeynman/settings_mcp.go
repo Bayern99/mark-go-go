@@ -182,9 +182,10 @@ func (p *panel) mcpSettings() {
 					})
 					portrait.ButtonWith("Add server", "Add MCP server to Feynman", portrait.ButtonSpec{
 						Look: portrait.ActionPrimary, Size: portrait.Sizes.Regular,
-					}).Disabled(func() bool {
-						_ = cliRev.Get()
-						return s.cliBusy || mcpServerValidation(nameSig.Get(), transportErrorFn()) != ""
+						DisabledFunc: func() bool {
+							_ = cliRev.Get()
+							return s.cliBusy || mcpServerValidation(nameSig.Get(), transportErrorFn()) != ""
+						},
 					}).OnClick(func() {
 						p.addMCPServer()
 					})

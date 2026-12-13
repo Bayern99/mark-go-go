@@ -75,9 +75,9 @@ func WorkspaceFolder(space Space, owner ui.Element) {
 		}
 	})
 	ui.Show(func() bool { return opaqueFor(c) }, func() {
-		Glyph(IconFolder, IconSizes.L, s.Color{}).Style(s.NoShrink(true), ColorStyle(func(t *Tokens) s.Color {
+		GlyphDynamic(IconFolder, IconSizes.L, func(t *Tokens) s.Color {
 			return space.In(t.Dark).Mark
-		}))
+		}).Style(s.NoShrink(true))
 	}, func() {
 		box := ui.Box().Style(folderBoxStyle).AccessHidden(true).IgnoreInput(true)
 		var curPressed bool

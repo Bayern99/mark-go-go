@@ -53,12 +53,13 @@ func (p *panel) packageSettings() {
 		})
 		rows.Row(portrait.RowSpec{Stacked: true}, func() {
 			ui.Row().Style(style.Gap(portrait.Form.Gap), style.Align(style.Center)).Children(func() {
-				input("feynman-package-name", "Package name", targetSig, "Optional target")
+				input("feynman-package-name", "Package name", targetSig, "Optional target").Style(style.MinWidth(portrait.Form.PopupMenuMin))
 				portrait.ButtonWith("Update all", "Update all installed Feynman packages", portrait.ButtonSpec{
 					Look: portrait.ActionPrimary,
-				}).Disabled(func() bool {
-					_ = cliRev.Get()
-					return s.cliBusy
+					DisabledFunc: func() bool {
+						_ = cliRev.Get()
+						return s.cliBusy
+					},
 				}).OnClick(func() {
 					p.packageAction("update", strings.TrimSpace(targetSig.Peek()))
 				})

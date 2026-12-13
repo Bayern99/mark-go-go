@@ -32,7 +32,9 @@ type ButtonSpec struct {
 	Ink               s.Color
 	DangerText        bool
 	Loading, Selected bool
+	SelectedFunc      func() bool
 	Disabled          bool
+	DisabledFunc      func() bool
 	Hint              string
 	NoTooltip         bool
 }
@@ -68,19 +70,41 @@ func ButtonWith(title, label string, spec ButtonSpec) ui.Element {
 			Tooltip(b, hint)
 		}
 	}
-	b.Checked(spec.Selected).Disabled(spec.Disabled || spec.Loading).Busy(spec.Loading)
+	var ink s.Color
 	look := spec.Look
-	if spec.Disabled {
-		b.DimDisabled(false)
-		switch look {
-		case ActionPrimary, Accent, Danger:
-			look = ActionSecondary
+	if spec.SelectedFunc != nil || spec.DisabledFunc != nil {
+		selectedFn := spec.SelectedFunc
+		if selectedFn == nil {
+			sel := spec.Selected
+			selectedFn = func() bool { return sel }
 		}
+		disabledFn := spec.DisabledFunc
+		if disabledFn == nil {
+			dis := spec.Disabled
+			disabledFn = func() bool { return dis }
+		}
+		b.Checked(selectedFn).Disabled(func() bool { return disabledFn() || spec.Loading }).Busy(spec.Loading)
+		if spec.DisabledFunc != nil || spec.Disabled {
+			b.DimDisabled(false)
+		}
+		if look == Link && !spec.Disabled {
+			b.Group()
+		}
+		ink = pressLookReactive(b, look, selectedFn, disabledFn)
+	} else {
+		b.Checked(spec.Selected).Disabled(spec.Disabled || spec.Loading).Busy(spec.Loading)
+		if spec.Disabled {
+			b.DimDisabled(false)
+			switch look {
+			case ActionPrimary, Accent, Danger:
+				look = ActionSecondary
+			}
+		}
+		if look == Link && !spec.Disabled {
+			b.Group()
+		}
+		ink = pressLook(b, look, spec.Selected, spec.Disabled)
 	}
-	if look == Link && !spec.Disabled {
-		b.Group()
-	}
-	ink := pressLook(b, look, spec.Selected, spec.Disabled)
 	if !spec.Disabled {
 		if spec.DangerText {
 			c := ui.Current()

@@ -251,7 +251,6 @@ func (s *Shell) pageBar(docMemo *ui.Memo[workspace.DocumentInfo], a Actions, slo
 					s.setCheckpoints(!s.checkpointsSig.Peek())
 				})
 				portrait.PopoverWithSpec(b, s.checkpointsSig, portrait.PopoverSpec{
-					Width:    232,
 					Keyboard: s.checkpointsKeys.Live(),
 				}, func() {
 					if slots.Checkpoints != nil {
@@ -266,15 +265,8 @@ func (s *Shell) pageBar(docMemo *ui.Memo[workspace.DocumentInfo], a Actions, slo
 				return s.openDrawerSig.Get() == drawerResearch || s.researchDockedSig.Get()
 			}
 			toggle := portrait.ButtonWith("", "Toggle research", portrait.ButtonSpec{
-				Look: portrait.Quiet, Leading: portrait.IconSidebar.Mirrored(),
-			}).Expanded(visible).KeyShortcuts(ui.Cmd|ui.Alt, ui.Key0).Ref(&s.rightToggle).Style(
-				style.Dynamic(func() style.Attr {
-					if visible() {
-						return portrait.TokensOf(c).Materials.GlassCapsule.Attr()
-					}
-					return style.Attr{}
-				}),
-			)
+				Look: portrait.Quiet, Leading: portrait.IconSidebar.Mirrored(), SelectedFunc: visible,
+			}).Expanded(visible).KeyShortcuts(ui.Cmd|ui.Alt, ui.Key0).Ref(&s.rightToggle)
 			toggle.ObserveInput(func(ev ui.InputEvent) {
 				if ev.Kind == ui.InputKeyDown && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
 					s.leftKeys.Flip()

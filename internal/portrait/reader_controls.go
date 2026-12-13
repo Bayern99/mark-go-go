@@ -12,7 +12,7 @@ var (
 	radioRowStyle      = s.Of(s.Gap(8), s.MinHeight(Sizes.Compact), s.Align(s.Center))
 	radioBoxStyle      = s.Of(s.Width(16), s.Height(16), s.NoShrink(true))
 	radioLabelBase     = s.Of(s.TextColor(s.Palette.Text), s.MinWidth(0), s.Wrap(true))
-	dateFieldBase      = s.Of(s.BorderWidth(0), s.BorderColor(s.Transparent), s.Height(Form.Field), s.Padding(0, Form.PadX), s.Radius(Form.Radius))
+	dateFieldBase      = s.Of(s.Width(s.Fill), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Height(Form.Field), s.Padding(0, Form.PadX), s.Radius(Form.Radius))
 	segmentedTrackBase = s.Of(s.Padding(2), s.Gap(2), s.Radius(Radii.Track), s.Align(s.Center), s.AlignSelf(s.Start), s.NoShrink(true))
 	segmentedItemBase  = s.Of(s.Height(Sizes.Regular-4), s.Padding(0, 10), s.Radius(Radii.Segment), s.Align(s.Center), s.Justify(s.Center), s.MinWidth(0))
 	segmentedCapBase   = s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Radius(Radii.Segment))

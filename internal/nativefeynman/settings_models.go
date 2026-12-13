@@ -68,11 +68,12 @@ func (p *panel) modelSettings() {
 				}).Key("feynman-service-tier")
 				portrait.ButtonWith("Apply", "Set the Feynman service tier", portrait.ButtonSpec{
 					Look: portrait.ActionPrimary,
-				}).Disabled(func() bool {
-					_ = cliRev.Get()
-					tier := strings.TrimSpace(tierSig.Get())
-					unchanged := tier == firstNonEmpty(tierOf(s.cliModels), serviceTierOf(s.cliStatus))
-					return s.cliBusy || tier == "" || unchanged
+					DisabledFunc: func() bool {
+						_ = cliRev.Get()
+						tier := strings.TrimSpace(tierSig.Get())
+						unchanged := tier == firstNonEmpty(tierOf(s.cliModels), serviceTierOf(s.cliStatus))
+						return s.cliBusy || tier == "" || unchanged
+					},
 				}).OnClick(func() {
 					p.modelAction("tier", strings.TrimSpace(tierSig.Peek()))
 				})

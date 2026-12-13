@@ -569,26 +569,21 @@ func (s *Shell) appearanceSettingsPage(a Actions, q SettingsQuery) {
 		}
 		ui.DynamicOn(func() string {
 			w := s.state.Workspace.Get()
-			return w.Name + "\x00" + w.Root
+			return w.Name + "\x00" + w.Root + "\x00" + strconv.FormatBool(s.state.Spaces.Get()[w.Root] != "")
 		}, func(_ string) {
 			w := s.state.Workspace.Peek()
 			root := w.Root
 			spec := portrait.RowSpec{Title: "Space for this workspace", Description: w.Name, Stacked: true}
 			spec.TitleAccessory = func() {
-				ui.Row().Style(style.Gap(portrait.Form.Gap), style.Align(style.Center)).Children(func() {
-					ui.Show(func() bool { return s.state.Spaces.Get()[root] != "" }, func() {
-						reset := portrait.ButtonWith("", "Reset Space for this workspace", portrait.ButtonSpec{
-							Look: portrait.Quiet, Size: portrait.Sizes.Compact, Leading: portrait.IconArrowCounterClockwise,
-						})
-						reset.OnClick(func() {
-							s.noteSpaceTrigger(false)
-							setPreference(a, spacePreference+root, "")
-						})
-					})
-					ui.Dynamic(func() {
-						portrait.SpacePigments(s.currentSpace().In(portrait.TokensOf(c).Dark))
-					})
+				ui.Dynamic(func() {
+					portrait.SpacePigments(s.currentSpace().In(portrait.TokensOf(c).Dark))
 				})
+			}
+			if s.state.Spaces.Peek()[root] != "" {
+				spec.Reset = func() {
+					s.noteSpaceTrigger(false)
+					setPreference(a, spacePreference+root, "")
+				}
 			}
 			rows.Row(spec, func() { s.spaceGallery(a, groups) })
 		})

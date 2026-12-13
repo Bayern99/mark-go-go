@@ -177,7 +177,7 @@ func Disclosure(title string, open *ui.Signal[bool], spec DisclosureSpec, build 
 				return 90 * progress.Get()
 			}))
 			if spec.Leading.Glyph != "" {
-				Glyph(spec.Leading, IconSizes.M, s.Color{}).Style(ColorStyle(func(t *Tokens) s.Color { return t.Colors.Ink2 }))
+				GlyphDynamic(spec.Leading, IconSizes.M, func(t *Tokens) s.Color { return t.Colors.Ink2 })
 			}
 			Label(title).Style(s.Grow(1), s.MaxLines(1), s.Ellipsis("…"))
 			if spec.Status != "" {
@@ -292,7 +292,7 @@ func ListRow(spec ListRowSpec) ui.Element {
 			if spec.Selected {
 				GlyphWith(spec.Icon, IconSizes.M, GlyphSpec{Color: s.Palette.Accent, Disabled: spec.Disabled}).Style(s.NoShrink(true), s.ZIndex(1))
 			} else {
-				GlyphWith(spec.Icon, IconSizes.M, GlyphSpec{Disabled: spec.Disabled}).Style(s.NoShrink(true), s.ZIndex(1), ColorStyle(func(t *Tokens) s.Color { return t.Colors.Ink2 }))
+				GlyphWith(spec.Icon, IconSizes.M, GlyphSpec{ColorFunc: func(t *Tokens) s.Color { return t.Colors.Ink2 }, Disabled: spec.Disabled}).Style(s.NoShrink(true), s.ZIndex(1))
 			}
 		case spec.IconColumn:
 			ui.Box().Style(s.Width(IconSizes.M), s.Height(IconSizes.M), s.NoShrink(true), s.ZIndex(1)).AccessHidden(true)

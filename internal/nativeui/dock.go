@@ -44,19 +44,13 @@ func (s *Shell) navigationToggle(a Actions) {
 		return "Show navigation"
 	}
 	toggle := portrait.ButtonWith("", "", portrait.ButtonSpec{
-		Look: portrait.Quiet, Leading: portrait.IconSidebar, NoTooltip: true,
+		Look: portrait.Quiet, Leading: portrait.IconSidebar, SelectedFunc: visible, NoTooltip: true,
 	}).Key(portrait.BoxKey("Toggle sidebar")).Label(label).Expanded(visible).KeyShortcuts(ui.Cmd, ui.Key0).Ref(&s.leftToggle).
 		Style(
 			style.Position(style.Absolute),
 			style.Left(func() style.Length { return style.Px(navigationToggleX(c)) }),
 			style.Top(top),
 			style.ZIndex(2),
-			style.Dynamic(func() style.Attr {
-				if visible() {
-					return portrait.TokensOf(c).Materials.GlassCapsule.Attr()
-				}
-				return style.Attr{}
-			}),
 		)
 	dynamicTooltip(toggle, hint)
 	toggle.ObserveInput(func(ev ui.InputEvent) {

@@ -29,7 +29,7 @@ func renderFindBar(bar ui.Element, find *editor.FindBar) {
 					InvalidFunc: find.Invalid().Get,
 					Size:        portrait.Form.FieldCompact,
 				})
-				field.Frame().Style(s.MinWidth(portrait.Form.MenuMin), s.MaxWidth(portrait.Form.SelectMax), s.Grow(1))
+				field.Frame().Style(s.Width(portrait.Form.PopupMenuMin), s.MinWidth(portrait.Form.MenuMin), s.MaxWidth(portrait.Form.SelectMax), s.Grow(1))
 				find.QueryInput(field.Input())
 				matchCounter(find)
 				portrait.QuietIconButton(portrait.IconCaretUp, "Previous match").KeepFocus().OnClick(find.Previous)

@@ -673,7 +673,7 @@ func (r *Reading) node(id string, parents map[string]bool) {
 						)
 						if done {
 							box.Children(func() {
-								portrait.Glyph(portrait.IconCheck, portrait.IconSizes.XS, style.Palette.Text).Style(portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.OnAccent }))
+								portrait.GlyphDynamic(portrait.IconCheck, portrait.IconSizes.XS, func(tok *portrait.Tokens) style.Color { return tok.Colors.OnAccent })
 							})
 						}
 						portrait.Type.Reading.Apply(ui.Text(itemText)).Style(

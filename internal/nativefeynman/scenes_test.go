@@ -227,6 +227,10 @@ func TestShellScenes(t *testing.T) {
 			if sc.dark {
 				model.Appearance = portrait.Dark
 			}
+			if sc.settings == "appearance" && plateStore != nil {
+				load := plateStore.PrefetchThumbnails(shell.WindowID, sc.dark, nil)
+				<-load.Done()
+			}
 			if sc.empty {
 				spaces := map[string]string{}
 				if sc.space != "" {

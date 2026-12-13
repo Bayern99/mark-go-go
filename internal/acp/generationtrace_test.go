@@ -107,7 +107,7 @@ func TestGenerationTraceProvesSessionConfigAndCommittedView(t *testing.T) {
 		ThoughtCurrent: "high",
 		ConfigUpdate:   true,
 	}
-	err, job, log := driveGeneration(t, spec, nil, func(job *GenerationJob) {
+	job, log, err := driveGeneration(t, spec, nil, func(job *GenerationJob) {
 		job.Observe = tr.observe
 		job.ThoughtLevel = "low"
 	})
@@ -274,7 +274,7 @@ func TestGenerationTraceProvesSessionConfigAndCommittedView(t *testing.T) {
 func TestGenerationTraceFailureIsNeverSuccess(t *testing.T) {
 	t.Run("invalid input", func(t *testing.T) {
 		tr := &traceRecorder{}
-		err, _, _ := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
+		_, _, err := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
 			job.Observe = tr.observe
 			job.Req.Mode = "no-such-mode"
 		})
@@ -301,7 +301,7 @@ func TestGenerationTraceFailureIsNeverSuccess(t *testing.T) {
 		spec := fakeSpec{Errors: map[string]fakeRPCError{
 			"session/new": {Code: -32000, Message: "Authentication required"},
 		}}
-		err, _, _ := driveGeneration(t, spec, nil, func(job *GenerationJob) { job.Observe = tr.observe })
+		_, _, err := driveGeneration(t, spec, nil, func(job *GenerationJob) { job.Observe = tr.observe })
 		if err == nil {
 			t.Fatal("RunGeneration succeeded, want the auth failure")
 		}
@@ -323,7 +323,7 @@ func TestGenerationTraceFailureIsNeverSuccess(t *testing.T) {
 		spec := fakeSpec{Out: minimalOut, Errors: map[string]fakeRPCError{
 			"session/set_config_option": {Code: -32602, Message: "Unknown model ID: gemini-3.8-flash"},
 		}}
-		err, _, _ := driveGeneration(t, spec, nil, func(job *GenerationJob) { job.Observe = tr.observe })
+		_, _, err := driveGeneration(t, spec, nil, func(job *GenerationJob) { job.Observe = tr.observe })
 		if err == nil {
 			t.Fatal("RunGeneration succeeded, want the model failure")
 		}
@@ -344,7 +344,7 @@ func TestGenerationTraceFailureIsNeverSuccess(t *testing.T) {
 	t.Run("thought level not offered", func(t *testing.T) {
 		tr := &traceRecorder{}
 		spec := fakeSpec{Out: minimalOut}
-		err, _, log := driveGeneration(t, spec, nil, func(job *GenerationJob) {
+		_, log, err := driveGeneration(t, spec, nil, func(job *GenerationJob) {
 			job.Observe = tr.observe
 			job.ThoughtLevel = "low"
 		})
@@ -384,7 +384,7 @@ func TestTheValidationResultListsThePropertiesTheReaderDrawsWithTheirDefaults(t 
 		},
 	} {
 		tr := &traceRecorder{}
-		err, _, _ := driveGeneration(t, fakeSpec{Out: statementsFull(test.statements...)}, nil, statementsWithDefaultValidator(func(job *GenerationJob) {
+		_, _, err := driveGeneration(t, fakeSpec{Out: statementsFull(test.statements...)}, nil, statementsWithDefaultValidator(func(job *GenerationJob) {
 			job.Observe = tr.observe
 		}))
 		if err != nil {

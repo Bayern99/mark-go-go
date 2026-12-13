@@ -108,6 +108,18 @@ func TestCountScriptComments(t *testing.T) {
 	}
 }
 
+func repositoryDir(path string, entry fs.DirEntry) error {
+	switch entry.Name() {
+	case ".git", ".mygo", "build", "third_party", "testdata", "node_modules":
+		return filepath.SkipDir
+	}
+	switch filepath.ToSlash(path) {
+	case "docs/research", "web/dist", "web/.vitest":
+		return filepath.SkipDir
+	}
+	return nil
+}
+
 func scanCommentCounts(root string) (map[string]commentCount, error) {
 	counts := map[string]commentCount{}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -115,14 +127,7 @@ func scanCommentCounts(root string) (map[string]commentCount, error) {
 			return err
 		}
 		if entry.IsDir() {
-			switch entry.Name() {
-			case "third_party", "testdata", "node_modules", "build", ".git", ".mygo":
-				return filepath.SkipDir
-			}
-			if path == filepath.Join("web", "dist") {
-				return filepath.SkipDir
-			}
-			return nil
+			return repositoryDir(path, entry)
 		}
 		name := entry.Name()
 		if !strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, ".sh") && !strings.HasSuffix(name, ".py") && !strings.HasSuffix(name, ".yml") && !strings.HasSuffix(name, ".yaml") && !strings.HasSuffix(name, ".js") && !strings.HasSuffix(name, ".mjs") {

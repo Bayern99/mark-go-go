@@ -107,7 +107,7 @@ Feynman 提出的每处修改都以提案出现，可逐条比较、接受或拒
 ```sh
 go tool mygo dev      # 本地运行
 go tool mygo build    # 构建当前平台的安装包
-scripts/verify.sh     # 运行与 CI 相同的检查：gofmt、仓库不变量与注释规则测试、mygo vet，以及全部包的 -race 测试，仅 1 个测试按 CI 不开 race
+scripts/verify.sh     # 检查格式和依赖，运行仓库测试、go vet、Staticcheck、mygo vet、构建及全量竞态测试
 ```
 
 ## 文档

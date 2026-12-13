@@ -25,7 +25,7 @@ func TestGenerateValidationRejectsFullCandidateAndKeepsViewAndUndo(t *testing.T)
 		t.Fatal(err)
 	}
 
-	err, _, _ := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
+	_, _, err := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
 		job.ViewPath = viewPath
 		job.Validate = rejectedValidation
 	})
@@ -41,7 +41,7 @@ func TestGenerateValidationRejectsFullCandidateAndKeepsViewAndUndo(t *testing.T)
 func TestGenerateValidationMissingValidatorKeepsViewAndUndo(t *testing.T) {
 	const earlier = "the earlier view"
 	viewPath := writeBase(t, earlier)
-	err, _, _ := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
+	_, _, err := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
 		job.ViewPath = viewPath
 		job.Validate = nil
 	})
@@ -58,7 +58,7 @@ func TestGenerateValidationRejectsUpdatedCandidateAndKeepsViewAndUndo(t *testing
 	earlier := "the earlier view"
 	viewPath := writeBase(t, earlier)
 
-	err, _, _ := driveGeneration(t, fakeSpec{Out: updateOut}, nil, func(job *GenerationJob) {
+	_, _, err := driveGeneration(t, fakeSpec{Out: updateOut}, nil, func(job *GenerationJob) {
 		updateJob(viewPath, "b")(job)
 		job.Validate = rejectedValidation
 	})
@@ -74,7 +74,7 @@ func TestGenerateValidationRejectsUpdatedCandidateAndKeepsViewAndUndo(t *testing
 func TestGenerateValidationCommitsExactMergedCandidate(t *testing.T) {
 	viewPath := writeBase(t, "")
 	var candidate []byte
-	err, _, _ := driveGeneration(t, fakeSpec{Out: updateOut}, nil, func(job *GenerationJob) {
+	_, _, err := driveGeneration(t, fakeSpec{Out: updateOut}, nil, func(job *GenerationJob) {
 		updateJob(viewPath, "b")(job)
 		job.Validate = func(_ context.Context, full []byte) error {
 			candidate = append([]byte(nil), full...)
@@ -164,7 +164,7 @@ func TestGenerateHeadlessPureGoValidatorEndToEnd(t *testing.T) {
 	invalidUpdateOut := `{"sources":{"s2":{"heading":"Überblick 概要 🚀","occurrence":2}},"a2ui":[{"version":"1.0","updateComponents":{"surfaceId":"view","components":[{"id":"b","component":"Card","child":"tabs"},{"id":"tabs","component":"Tabs","tabs":[{"title":"A","child":"c"}]},{"id":"c","component":"KeyPoints","items":["New C"],"sources":["s2"]}]}}]}`
 
 	t.Run("accepts valid full view headlessly", func(t *testing.T) {
-		err, job, _ := driveGeneration(t, fakeSpec{Out: validFullOut}, nil, func(job *GenerationJob) {
+		job, _, err := driveGeneration(t, fakeSpec{Out: validFullOut}, nil, func(job *GenerationJob) {
 			job.Validate = genui.ValidateCandidate
 		})
 		if err != nil {
@@ -185,7 +185,7 @@ func TestGenerateHeadlessPureGoValidatorEndToEnd(t *testing.T) {
 		if err := os.WriteFile(genui.PrevViewPath(viewPath), earlier, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		err, _, _ := driveGeneration(t, fakeSpec{Out: invalidNestedOut}, nil, func(job *GenerationJob) {
+		_, _, err := driveGeneration(t, fakeSpec{Out: invalidNestedOut}, nil, func(job *GenerationJob) {
 			job.ViewPath = viewPath
 			job.Validate = genui.ValidateCandidate
 		})
@@ -200,7 +200,7 @@ func TestGenerateHeadlessPureGoValidatorEndToEnd(t *testing.T) {
 
 	t.Run("accepts valid update view headlessly", func(t *testing.T) {
 		viewPath := writeBase(t, "")
-		err, _, _ := driveGeneration(t, fakeSpec{Out: updateOut}, nil, func(job *GenerationJob) {
+		_, _, err := driveGeneration(t, fakeSpec{Out: updateOut}, nil, func(job *GenerationJob) {
 			updateJob(viewPath, "b")(job)
 			job.Validate = genui.ValidateCandidate
 		})
@@ -219,7 +219,7 @@ func TestGenerateHeadlessPureGoValidatorEndToEnd(t *testing.T) {
 	t.Run("rejects invalid update view headlessly and keeps previous view", func(t *testing.T) {
 		earlier := "the earlier view"
 		viewPath := writeBase(t, earlier)
-		err, _, _ := driveGeneration(t, fakeSpec{Out: invalidUpdateOut}, nil, func(job *GenerationJob) {
+		_, _, err := driveGeneration(t, fakeSpec{Out: invalidUpdateOut}, nil, func(job *GenerationJob) {
 			updateJob(viewPath, "b")(job)
 			job.Validate = genui.ValidateCandidate
 		})

@@ -327,7 +327,7 @@ func TestTableNavigationWaitsForCompositionToCommit(t *testing.T) {
 }
 
 func TestTableSelectionsClearCellsInOneStep(t *testing.T) {
-	const src = "| A | B | C |\n| --- | --- | --- |\n| x | y | z |\n| p | q | r |\n"
+	const defaultSource = "| A | B | C |\n| --- | --- | --- |\n| x | y | z |\n| p | q | r |\n"
 	cases := []struct {
 		name   string
 		src    string
@@ -375,7 +375,7 @@ func TestTableSelectionsClearCellsInOneStep(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			src := tc.src
 			if src == "" {
-				src = "| A | B | C |\n| --- | --- | --- |\n| x | y | z |\n| p | q | r |\n"
+				src = defaultSource
 			}
 			d := New(src)
 			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 320)

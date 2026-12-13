@@ -198,7 +198,7 @@ func TestMCPRootBindingDoesNotReviveWhenAWorkspaceReopens(t *testing.T) {
 		t.Fatal("closed workspace retained its binding")
 	}
 	svc.settings = &settingsStore{dir: t.TempDir()}
-	svc.addWorkspaceToWindow("ws-0", root, "", nil)
+	svc.addWorkspaceToWindow("ws-0", root, nil)
 	t.Cleanup(func() {
 		svc.forgetWindow(nil)
 		svc.sessionWG.Wait()

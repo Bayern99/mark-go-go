@@ -424,7 +424,7 @@ func (h *Service) OpenWorkspace(ctx context.Context, root string) error {
 		opened = h.byWindow[win]
 		h.mu.Unlock()
 	} else {
-		opened = h.addWorkspaceToWindow("", abs, filepath.Base(abs), win)
+		opened = h.addWorkspaceToWindow("", abs, win)
 		fromHome = h.activateWorkspace(opened, true)
 	}
 	h.presentWorkspace(opened, fromHome)
@@ -710,7 +710,7 @@ func (h *Service) removeWorkspaceRoot(w *workspace) {
 		return
 	}
 	if next == nil {
-		next = h.addWorkspaceToWindow("", "", "Welcome", w.win)
+		next = h.addWorkspaceToWindow("", "", w.win)
 		h.mu.Lock()
 		next.windowID = windowID
 		h.mu.Unlock()
@@ -858,7 +858,7 @@ func (h *Service) openWorkspaceWindow(id, root, title string) *mygo.Window {
 		MinWidth:  minWindowWidth,
 		MinHeight: minWindowHeight,
 	})
-	h.addWorkspaceToWindow(id, root, title, win)
+	h.addWorkspaceToWindow(id, root, win)
 	win.OnClosed(func() { h.forgetWindow(win) })
 	if h.docs != nil {
 		h.docs.ClearActive(win, title)
@@ -866,16 +866,9 @@ func (h *Service) openWorkspaceWindow(id, root, title string) *mygo.Window {
 	return win
 }
 
-func (h *Service) addWorkspaceToWindow(id, root, title string, win *mygo.Window) *workspace {
+func (h *Service) addWorkspaceToWindow(id, root string, win *mygo.Window) *workspace {
 	if root != "" {
 		root = fsutil.CanonicalPath(root)
-	}
-	if title == "" {
-		if root == "" {
-			title = "Untitled"
-		} else {
-			title = filepath.Base(root)
-		}
 	}
 	if id == "" {
 		id = newWorkspaceID()

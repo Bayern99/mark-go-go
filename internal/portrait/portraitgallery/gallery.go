@@ -302,10 +302,6 @@ func (s *cellSession) render(cell Cell, needImage bool) (cellRender, error) {
 	return cellRender{image: img, tester: tt, cell: cell, def: d, target: target}, nil
 }
 
-func renderCell(cell Cell, needImage bool) (cellRender, error) {
-	return newCellSession(normalize(cell).Preference).render(cell, needImage)
-}
-
 func renderSheetWith(session *cellSession, component Component, preference Preference, surface Surface, needImage bool, inspect func(cellRender)) (*image.RGBA, error) {
 	cell := normalize(Cell{Component: component, Preference: preference, Surface: surface})
 	if err := Validate(cell); err != nil {

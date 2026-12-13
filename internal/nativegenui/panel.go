@@ -19,6 +19,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -1008,13 +1009,10 @@ func loading(c *ui.Context, title, detail string) {
 	})
 }
 
-func activeDefaults(settings workspace.Settings) workspace.GenUIBackend {
-	defaults := workspace.DefaultSettings()
-	id, _ := settings.GenUI.Active()
-	return defaults.GenUI.For(id)
-}
-
 func message(err error) string {
+	if msg, ok := errors.AsType[*usererror.Message](err); ok {
+		return msg.Error()
+	}
 	if err != nil {
 		return err.Error()
 	}
@@ -1042,7 +1040,7 @@ var noteClose = regexp.MustCompile(`--(\\*)(!?)>`)
 func (p *panel) addNote(s workspace.Section, note string) error {
 	d := p.win.Source()
 	if d == nil {
-		return errors.New("Document closed")
+		return usererror.New("Document closed")
 	}
 	raw := d.Source()
 	at := byteAt(raw, s.End)

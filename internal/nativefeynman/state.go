@@ -64,8 +64,6 @@ type paneState struct {
 	sessionRows   []feynman.ResearchConversation
 	sessionFilter string
 	renameDraft   string
-	selectedPaper string
-	searchQuery   string
 	searchMode    string
 	searchResult  *feynman.CLIAlphaSearchResult
 	paperResult   *feynman.CLIAlphaPaperResult
@@ -77,16 +75,10 @@ type paneState struct {
 	setupPreview  *feynman.CLICommandResult
 	alphaStatus   *feynman.CLIAlphaStatusResult
 	searchStatus  *feynman.CLISearchStatusResult
-	modelRows     []feynman.ResearchModel
 	cliModels     *feynman.CLIModelListResult
 	packages      *feynman.CLIPackageListResult
 	mcpServers    *feynman.CLIMCPListResult
 	inputValues   map[string]string
-	alphaAsk      string
-	alphaNote     string
-	alphaRepo     string
-	alphaPath     string
-	alphaFullText bool
 	alphaOutput   string
 	operations    map[string]*portrait.AsyncOperation
 

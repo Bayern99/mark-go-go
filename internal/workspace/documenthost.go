@@ -7,6 +7,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/desktop"
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"os"
 	"path/filepath"
 	"strings"
@@ -289,7 +290,7 @@ func (h *Service) OpenWindow(doc *mygo.Document[string]) *mygo.Window {
 		root = fsutil.CanonicalPath(filepath.Dir(p))
 	}
 	if win := h.preferredWindow(); win != nil {
-		h.addWorkspaceToWindow("", root, filepath.Base(root), win)
+		h.addWorkspaceToWindow("", root, win)
 		h.adopt(doc, win)
 		return win
 	}
@@ -633,9 +634,9 @@ func (h *Service) migrateIfNeeded(s *docSession) {
 			win = h.preferredWindow()
 		}
 		if win == nil {
-			win = h.newWorkspaceWindow(parent, filepath.Base(parent))
+			h.newWorkspaceWindow(parent, filepath.Base(parent))
 		} else {
-			h.addWorkspaceToWindow("", parent, filepath.Base(parent), win)
+			h.addWorkspaceToWindow("", parent, win)
 		}
 		dest = h.workspaceForPath(path)
 		h.moveTab(s, dest)
@@ -715,7 +716,7 @@ func (h *Service) lockedPathChange(id string) error {
 	busy := s != nil && s.generating()
 	h.mu.Unlock()
 	if busy {
-		return errors.New(errGenBusy)
+		return usererror.New(errGenBusy)
 	}
 	return nil
 }
@@ -743,7 +744,7 @@ func (h *Service) reserveTarget(id, path, target string) (func(), error) {
 		}
 		if s.generating() && !fsutil.SameFile(target, path) {
 			h.mu.Unlock()
-			return nil, errors.New(errGenBusy)
+			return nil, usererror.New(errGenBusy)
 		}
 		if owner := h.claims[canon]; owner != "" && owner != id {
 			h.mu.Unlock()

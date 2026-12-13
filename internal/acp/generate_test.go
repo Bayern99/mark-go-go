@@ -705,12 +705,12 @@ func (pc *progressCollector) got() []genui.GenerateProgress {
 	return append([]genui.GenerateProgress(nil), pc.steps...)
 }
 
-func driveGeneration(t *testing.T, spec fakeSpec, progress func(genui.GenerateProgress) error, mutate func(*GenerationJob)) (error, GenerationJob, []map[string]any) {
+func driveGeneration(t *testing.T, spec fakeSpec, progress func(genui.GenerateProgress) error, mutate func(*GenerationJob)) (GenerationJob, []map[string]any, error) {
 	t.Helper()
 	return driveGenerationContext(context.Background(), t, spec, progress, mutate)
 }
 
-func driveGenerationContext(ctx context.Context, t *testing.T, spec fakeSpec, progress func(genui.GenerateProgress) error, mutate func(*GenerationJob)) (error, GenerationJob, []map[string]any) {
+func driveGenerationContext(ctx context.Context, t *testing.T, spec fakeSpec, progress func(genui.GenerateProgress) error, mutate func(*GenerationJob)) (GenerationJob, []map[string]any, error) {
 	t.Helper()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "fake.log")
@@ -746,7 +746,7 @@ func driveGenerationContext(ctx context.Context, t *testing.T, spec fakeSpec, pr
 		progress = func(genui.GenerateProgress) error { return nil }
 	}
 	err = RunGeneration(ctx, job, progress)
-	return err, job, readFakeLog(t, logPath)
+	return job, readFakeLog(t, logPath), err
 }
 
 type savedView struct {
@@ -964,7 +964,7 @@ func TestGenerateHappyPath(t *testing.T) {
 		Out: happyOut,
 	}
 	progress := &progressCollector{}
-	err, job, log := driveGeneration(t, spec, progress.collect, nil)
+	job, log, err := driveGeneration(t, spec, progress.collect, nil)
 	if err != nil {
 		t.Fatalf("RunGeneration: %v", err)
 	}
@@ -1071,7 +1071,7 @@ func TestBlankAtTheEndOfTheDocumentLeavesTheLastSectionsSavedHashAlone(t *testin
 	body := strings.TrimRight(vectors.Document, "\n")
 	out := fmt.Sprintf(`{"sources":{"s1":{"heading":%q,"occurrence":%d}},"a2ui":[{"type":"Text"}]}`, last.Heading, last.Occurrence)
 	for _, blank := range []string{"", "\n", "\n\n\n", " \t\n"} {
-		err, job, _ := driveGeneration(t, fakeSpec{Out: out}, nil, func(job *GenerationJob) {
+		job, _, err := driveGeneration(t, fakeSpec{Out: out}, nil, func(job *GenerationJob) {
 			job.Req.Text = body + blank
 			job.Req.Sections = sectionsOf(vectors)
 			job.Req.Sections[len(job.Req.Sections)-1].End = utf16Len(job.Req.Text)
@@ -1095,7 +1095,7 @@ func TestProgressSaysEachStepInWordsWithoutTheAgentsFolder(t *testing.T) {
 		Out: minimalOut,
 	}
 	progress := &progressCollector{}
-	err, _, log := driveGeneration(t, spec, progress.collect, nil)
+	_, log, err := driveGeneration(t, spec, progress.collect, nil)
 	if err != nil {
 		t.Fatalf("RunGeneration: %v", err)
 	}
@@ -1125,7 +1125,7 @@ func TestStatementGenerationStreamsItsTemporaryOutputBeforeWritingTheSidecar(t *
 	}
 	var viewPath string
 	progress := &progressCollector{}
-	err, job, _ := driveGeneration(t, spec, func(step genui.GenerateProgress) error {
+	job, _, err := driveGeneration(t, spec, func(step genui.GenerateProgress) error {
 		if step.Preview != nil {
 			if _, err := os.Stat(viewPath); !errors.Is(err, fs.ErrNotExist) {
 				t.Errorf("sidecar exists while a preview is being sent: %v", err)
@@ -1168,7 +1168,7 @@ func TestAStatementPreviewThatLaterFailsLeavesThePreviousSidecarUntouched(t *tes
 	}
 	const previous = "previous sidecar\n"
 	progress := &progressCollector{}
-	err, job, _ := driveGeneration(t, spec, progress.collect, func(job *GenerationJob) {
+	job, _, err := driveGeneration(t, spec, progress.collect, func(job *GenerationJob) {
 		job.Req.Language = genui.StatementLanguage
 		if err := os.WriteFile(job.ViewPath, []byte(previous), 0o644); err != nil {
 			t.Fatal(err)
@@ -1201,7 +1201,7 @@ func TestCancellingAStatementPreviewLeavesThePreviousSidecarUntouched(t *testing
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	progress := &progressCollector{}
-	err, job, _ := driveGenerationContext(ctx, t, spec, func(step genui.GenerateProgress) error {
+	job, _, err := driveGenerationContext(ctx, t, spec, func(step genui.GenerateProgress) error {
 		if step.Preview != nil {
 			cancel()
 		}
@@ -1238,7 +1238,7 @@ func TestGeneratePermissionPolicy(t *testing.T) {
 		},
 		Out: minimalOut,
 	}
-	err, _, log := driveGeneration(t, spec, nil, nil)
+	_, log, err := driveGeneration(t, spec, nil, nil)
 	if err != nil {
 		t.Fatalf("RunGeneration: %v", err)
 	}
@@ -1272,7 +1272,7 @@ func TestGenerateAbortsOutsideToolCall(t *testing.T) {
 		},
 		Out: happyOut,
 	}
-	err, _, log := driveGeneration(t, spec, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
+	_, log, err := driveGeneration(t, spec, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
 	if err == nil || !strings.Contains(err.Error(), `The agent tried to use "Run ls" outside its folder`) {
 		t.Fatalf("error = %v, want the outside-folder abort", err)
 	}
@@ -1284,7 +1284,7 @@ func TestGenerateAbortsOutsideToolCall(t *testing.T) {
 }
 
 func TestGenerateModel(t *testing.T) {
-	err, _, log := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, nil)
+	_, log, err := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, nil)
 	if err != nil {
 		t.Fatalf("RunGeneration: %v", err)
 	}
@@ -1293,7 +1293,7 @@ func TestGenerateModel(t *testing.T) {
 		t.Errorf("set_config_option = %v, want one with the model", sets)
 	}
 
-	err, _, log = driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) { job.Model = "" })
+	_, log, err = driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) { job.Model = "" })
 	if err != nil {
 		t.Fatalf("RunGeneration: %v", err)
 	}
@@ -1301,7 +1301,7 @@ func TestGenerateModel(t *testing.T) {
 		t.Errorf("set_config_option = %v, want none", sets)
 	}
 
-	err, _, _ = driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) { job.Model = "no-such-model" })
+	_, _, err = driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) { job.Model = "no-such-model" })
 	f := failureFrom(t, err)
 	wantModels := []string{"gemini-4-argon", "gemini-3.8-flash", "claude-opus-5-5"}
 	if f.Kind != genui.FailModelInvalid || f.Message != `The agent does not know the model "no-such-model".` || f.Hint != genui.HintModelInvalid || strings.Join(f.Models, ",") != strings.Join(wantModels, ",") {
@@ -1311,7 +1311,7 @@ func TestGenerateModel(t *testing.T) {
 
 func TestGenerateModelMustBeConfirmed(t *testing.T) {
 	viewPath, sentinel := writeSentinelView(t)
-	err, _, log := driveGeneration(t, fakeSpec{Out: minimalOut, ModelMismatch: true}, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
+	_, log, err := driveGeneration(t, fakeSpec{Out: minimalOut, ModelMismatch: true}, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
 	f := failureFrom(t, err)
 	if f.Kind != genui.FailAgentError || !strings.Contains(f.Message, "not the requested") || f.Hint != genui.HintAgentError {
 		t.Errorf("failure = %+v, want the model mismatch", f)
@@ -1321,7 +1321,7 @@ func TestGenerateModelMustBeConfirmed(t *testing.T) {
 	}
 	sentinelKept(t, viewPath, sentinel)
 
-	err, job, _ := driveGeneration(t, fakeSpec{Out: minimalOut, BareConfigResponse: true}, nil, nil)
+	job, _, err := driveGeneration(t, fakeSpec{Out: minimalOut, BareConfigResponse: true}, nil, nil)
 	if err != nil {
 		t.Fatalf("RunGeneration: %v", err)
 	}
@@ -1333,7 +1333,7 @@ func TestGenerateModelMustBeConfirmed(t *testing.T) {
 		t.Errorf("view = %s, want no unconfirmed model", view)
 	}
 
-	err, job, _ = driveGeneration(t, fakeSpec{Out: minimalOut, BareConfigResponse: true, ConfigUpdate: true}, nil, nil)
+	job, _, err = driveGeneration(t, fakeSpec{Out: minimalOut, BareConfigResponse: true, ConfigUpdate: true}, nil, nil)
 	if err != nil {
 		t.Fatalf("RunGeneration with a confirmed update: %v", err)
 	}
@@ -1346,7 +1346,7 @@ func TestGenerateModelMustBeConfirmed(t *testing.T) {
 	}
 
 	viewPath, sentinel = writeSentinelView(t)
-	err, _, _ = driveGeneration(t, fakeSpec{Out: minimalOut, ConfigUpdate: true, ConfigUpdateModel: "claude-opus-5-5"}, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
+	_, _, err = driveGeneration(t, fakeSpec{Out: minimalOut, ConfigUpdate: true, ConfigUpdateModel: "claude-opus-5-5"}, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
 	f = failureFrom(t, err)
 	if f.Kind != genui.FailAgentError || !strings.Contains(f.Message, "not the requested") {
 		t.Errorf("failure = %+v, want the update's model mismatch", f)
@@ -1403,7 +1403,7 @@ func TestGenerateAgentWords(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			viewPath, sentinel := writeSentinelView(t)
-			err, _, log := driveGeneration(t, tc.spec, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
+			_, log, err := driveGeneration(t, tc.spec, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
 			f := failureFrom(t, err)
 			if f.Kind != tc.kind || f.Message != tc.message || f.Detail != tc.detail || f.Hint != tc.hint {
 				t.Errorf("failure = %+v, want %s %q, detail %q, hint %q", f, tc.kind, tc.message, tc.detail, tc.hint)
@@ -1429,7 +1429,7 @@ func TestGenerateToolCallUpdate(t *testing.T) {
 		},
 		Out: minimalOut,
 	}
-	if err, _, _ := driveGeneration(t, spec, nil, nil); err != nil {
+	if _, _, err := driveGeneration(t, spec, nil, nil); err != nil {
 		t.Fatalf("RunGeneration: %v", err)
 	}
 
@@ -1445,7 +1445,7 @@ func TestGenerateToolCallUpdate(t *testing.T) {
 		},
 		Out: minimalOut,
 	}
-	err, _, _ := driveGeneration(t, badPath, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
+	_, _, err := driveGeneration(t, badPath, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
 	if err == nil || !strings.Contains(err.Error(), `The agent tried to use "Outside write" outside its folder`) {
 		t.Fatalf("error = %v, want the outside-folder abort", err)
 	}
@@ -1458,7 +1458,7 @@ func TestGenerateToolCallUpdate(t *testing.T) {
 		ToolCalls: []fakeToolCallSpec{{Name: "run", Kind: "execute", Title: "Run a command"}},
 		Out:       minimalOut,
 	}
-	err, _, _ = driveGeneration(t, badKind, nil, nil)
+	_, _, err = driveGeneration(t, badKind, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), `The agent tried to use "Run a command" outside its folder`) {
 		t.Fatalf("error = %v, want the outside-folder abort for the operation", err)
 	}
@@ -1469,7 +1469,7 @@ func TestGenerateToolCallUpdate(t *testing.T) {
 		},
 		Out: minimalOut,
 	}
-	err, _, _ = driveGeneration(t, badNoKind, nil, nil)
+	_, _, err = driveGeneration(t, badNoKind, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), `The agent tried to use "Outside unknown" outside its folder`) {
 		t.Fatalf("error = %v, want the outside-folder abort for the path", err)
 	}
@@ -1494,7 +1494,7 @@ func TestGenerateInvalidOutputs(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			viewPath, sentinel := writeSentinelView(t)
-			err, _, log := driveGeneration(t, tc.spec, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
+			_, log, err := driveGeneration(t, tc.spec, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
 			f := failureFrom(t, err)
 			if f.Kind != genui.FailInvalidOutput || !strings.Contains(f.Message, tc.want) || f.Hint != genui.HintInvalidOutput {
 				t.Fatalf("failure = %+v, want invalid-output containing %q", f, tc.want)
@@ -1504,13 +1504,13 @@ func TestGenerateInvalidOutputs(t *testing.T) {
 		})
 	}
 
-	err, _, _ := driveGeneration(t, fakeSpec{Out: "not json", Messages: []string{"Done."}}, nil, nil)
+	_, _, err := driveGeneration(t, fakeSpec{Out: "not json", Messages: []string{"Done."}}, nil, nil)
 	if f := failureFrom(t, err); f.Kind != genui.FailInvalidOutput || f.Detail != "Done." {
 		t.Errorf("failure = %+v, want invalid-output with the reply as detail", f)
 	}
 }
 
-func hangingRun(t *testing.T, timeout time.Duration, interrupt func(cancel context.CancelFunc)) (error, []map[string]any) {
+func hangingRun(t *testing.T, timeout time.Duration, interrupt func(cancel context.CancelFunc)) error {
 	t.Helper()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "fake.log")
@@ -1554,11 +1554,11 @@ func hangingRun(t *testing.T, timeout time.Duration, interrupt func(cancel conte
 	}
 	tempDirGone(t, log)
 	sentinelKept(t, viewPath, sentinel)
-	return err, log
+	return err
 }
 
 func TestGenerateCancel(t *testing.T) {
-	err, _ := hangingRun(t, 0, func(cancel context.CancelFunc) { cancel() })
+	err := hangingRun(t, 0, func(cancel context.CancelFunc) { cancel() })
 	if f := failureFrom(t, err); f.Kind != genui.FailCancelled || f.Message != "Generation was cancelled." {
 		t.Errorf("failure = %+v, want the cancellation", f)
 	}
@@ -1740,7 +1740,7 @@ func TestACPCallKeepsResponseWhenAgentExits(t *testing.T) {
 }
 
 func TestGenerateTimeout(t *testing.T) {
-	err, _ := hangingRun(t, 300*time.Millisecond, func(context.CancelFunc) {})
+	err := hangingRun(t, 300*time.Millisecond, func(context.CancelFunc) {})
 	f := failureFrom(t, err)
 	if f.Kind != genui.FailTimeout || f.Message != "Generation timed out after 300ms." || f.Hint != genui.HintTimeout {
 		t.Errorf("failure = %+v, want the timeout", f)
@@ -1783,7 +1783,7 @@ func (f *fakeModelUpdater) SetModels(backend string, models []string) error {
 
 func TestGenerateCachesModelsFromHandshake(t *testing.T) {
 	up := &fakeModelUpdater{}
-	err, _, _ := driveGeneration(t, fakeSpec{
+	_, _, err := driveGeneration(t, fakeSpec{
 		Models: []string{"model-alpha", "model-beta"},
 		Out:    happyOut,
 	}, nil, func(job *GenerationJob) {
@@ -1803,7 +1803,7 @@ func TestGenerateCachesModelsFromHandshake(t *testing.T) {
 }
 
 func TestGenerateCommandNotFound(t *testing.T) {
-	err, _, _ := driveGeneration(t, fakeSpec{}, nil, func(job *GenerationJob) {
+	_, _, err := driveGeneration(t, fakeSpec{}, nil, func(job *GenerationJob) {
 		job.AgentCommand = "definitely-not-an-agent-cmd"
 	})
 	if f := failureFrom(t, err); f.Kind != genui.FailAgentNotFound || f.Message != `Could not find the agent command "definitely-not-an-agent-cmd".` || f.Hint != genui.HintAgentNotFound {
@@ -1811,21 +1811,21 @@ func TestGenerateCommandNotFound(t *testing.T) {
 	}
 
 	missing := filepath.Join(t.TempDir(), "agy")
-	err, _, _ = driveGeneration(t, fakeSpec{}, nil, func(job *GenerationJob) { job.AgentCommand = missing })
+	_, _, err = driveGeneration(t, fakeSpec{}, nil, func(job *GenerationJob) { job.AgentCommand = missing })
 	if f := failureFrom(t, err); f.Kind != genui.FailAgentNotFound || f.Message != fmt.Sprintf("Could not find the agent command %q.", missing) || f.Hint != genui.HintAgentNotFound {
 		t.Errorf("failure = %+v, want not-found for the missing full path", f)
 	}
 }
 
 func TestGenerateBadMode(t *testing.T) {
-	err, _, _ := driveGeneration(t, fakeSpec{}, nil, func(job *GenerationJob) { job.Req.Mode = "sections" })
+	_, _, err := driveGeneration(t, fakeSpec{}, nil, func(job *GenerationJob) { job.Req.Mode = "sections" })
 	if f := failureFrom(t, err); f.Kind != genui.FailAgentError || !strings.Contains(f.Message, `only "full" and "update" are supported`) {
 		t.Errorf("failure = %+v, want the mode error", f)
 	}
 }
 
 func TestGenerateAgentCrash(t *testing.T) {
-	err, _, _ := driveGeneration(t, fakeSpec{Crash: "exploded on start"}, nil, nil)
+	_, _, err := driveGeneration(t, fakeSpec{Crash: "exploded on start"}, nil, nil)
 	f := failureFrom(t, err)
 	if f.Kind != genui.FailAgentError || !strings.Contains(f.Message, "The agent exited before answering initialize.") || !strings.Contains(f.Message, "exploded on start") || f.Hint != genui.HintAgentError {
 		t.Errorf("failure = %+v, want agent-error with the agent's stderr", f)
@@ -1833,7 +1833,7 @@ func TestGenerateAgentCrash(t *testing.T) {
 }
 
 func TestGenerateCapturesModelWhenSettingsChange(t *testing.T) {
-	err, _, log := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
+	_, log, err := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
 		job.Model = "gemini-3.8-flash"
 	})
 	if err != nil {
@@ -1860,7 +1860,7 @@ func TestGenerateConcurrentJobsKeepSeparateSourceAndOutput(t *testing.T) {
 		log []map[string]any
 	}
 	run := func(text, viewPath, model string) result {
-		err, _, log := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
+		_, log, err := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
 			job.Req.Text = text
 			job.Req.Request = text
 			job.ViewPath = viewPath
@@ -1924,7 +1924,7 @@ func TestGenerateConcurrentJobsKeepSeparateSourceAndOutput(t *testing.T) {
 
 func TestGenerateBeforeWriteRefusesStalePathAndAbandonedClose(t *testing.T) {
 	viewPath, sentinel := writeSentinelView(t)
-	err, _, log := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
+	_, log, err := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
 		job.ViewPath = viewPath
 		job.BeforeWrite = func() error {
 			return genui.NewFailure(genui.FailAgentError, "The document's path changed while the agent worked, so the view was not written.", "Generate again.")
@@ -1938,7 +1938,7 @@ func TestGenerateBeforeWriteRefusesStalePathAndAbandonedClose(t *testing.T) {
 	tempDirGone(t, log)
 
 	viewPath, sentinel = writeSentinelView(t)
-	err, _, log = driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
+	_, log, err = driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
 		job.ViewPath = viewPath
 		job.BeforeWrite = func() error { return genui.NewFailure(genui.FailCancelled, "Generation was cancelled.", "") }
 	})

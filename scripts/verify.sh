@@ -27,7 +27,12 @@ EOF
 check_gofmt() {
   echo "==> Checking Go formatting"
   local unformatted
-  unformatted="$(find . -name '*.go' -not -path './third_party/*' -not -path './.git/*' -print0 | xargs -0 gofmt -l)"
+  unformatted="$(
+    find . third_party/mygo/internal/{rope,darwin} third_party/mygo/ui/editor \
+      \( -name .git -o -name .mygo -o -name build -o -name node_modules -o -name third_party \
+         -o -path ./docs/research -o -path ./web/dist -o -path ./web/.vitest \) -prune \
+      -o -name '*.go' -print0 | xargs -0 gofmt -l
+  )"
   if [ -n "$unformatted" ]; then
     printf 'Go files need gofmt:\n%s\n' "$unformatted" >&2
     exit 1
@@ -55,8 +60,24 @@ checks() {
   echo "==> Checking root invariants and comment ratchet"
   go test . -count=1
 
-  echo "==> Running tests kept out of the race detector"
-  go test ./internal/nativeui -run "^(${NON_RACE_TESTS})\$" -count=1
+  local staticcheck=honnef.co/go/tools/cmd/staticcheck@v0.8.2
+  echo "==> Checking modules, vet, staticcheck and build"
+  go mod tidy -diff
+  go vet ./...
+  go run -mod=readonly "$staticcheck" ./...
+  go build ./...
+
+  (
+    cd third_party/mygo
+    local packages=(./internal/rope ./ui/editor)
+    if [ "$(go env GOOS)" = darwin ]; then
+      packages+=(./internal/darwin)
+    fi
+    go vet "${packages[@]}"
+    go run -mod=readonly "$staticcheck" "${packages[@]}"
+    go build "${packages[@]}"
+    go test -race -count=1 "${packages[@]}"
+  )
 
   echo "==> Running go tool mygo vet"
   go tool mygo vet
@@ -77,8 +98,8 @@ race_groups() {
 }
 
 race_all() {
-  echo "==> Running go test -race ./... (without ${NON_RACE_TESTS})"
-  go test -race -count=1 -timeout "$LOCAL_RACE_TIMEOUT" -skip "^(${NON_RACE_TESTS})\$" ./...
+  echo "==> Running go test -race ./..."
+  go test -race -count=1 -timeout "$LOCAL_RACE_TIMEOUT" ./...
 }
 
 race_remaining() {
@@ -270,6 +291,7 @@ case "${1:-}" in
   checks)
     [ "$#" -eq 1 ] || usage
     checks
+    go test ./internal/nativeui -run "^(${NON_RACE_TESTS})\$" -count=1
     ;;
   race)
     [ "$#" -eq 2 ] || usage

@@ -327,7 +327,6 @@ func (w *window) top() *window {
 	return w
 }
 
-
 // handleWebViewEditCommand reports a native Undo/Redo to Go when the
 // command is for the page. Native fields (textarea, input, contenteditable)
 // keep AppKit's undo manager: the first responder is not the web view.

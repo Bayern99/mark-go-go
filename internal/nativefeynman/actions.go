@@ -1,11 +1,11 @@
 package nativefeynman
 
 import (
-	"errors"
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/review"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 )
 
@@ -17,23 +17,6 @@ func (p *panel) run(run func() error) {
 			if err != nil {
 				p.state.error = err.Error()
 			}
-		})
-	})
-}
-
-func (p *panel) runCLI(run func() (string, error)) {
-	root := p.state.root
-	p.state.cliBusy = true
-	p.state.cliError, p.state.cliResult = "", ""
-	p.spawn(func() {
-		result, err := run()
-		p.update(root, func() {
-			p.state.cliBusy = false
-			if err != nil {
-				p.state.cliError = err.Error()
-				return
-			}
-			p.state.cliResult = result
 		})
 	})
 }
@@ -103,7 +86,7 @@ func (p *panel) send() bool {
 		}
 		if err == nil && documentID != "" && proposed != base.Text {
 			if p.review == nil {
-				err = errors.New("Document review is unavailable.")
+				err = usererror.New("Document review is unavailable.")
 			} else {
 				err = submitProposal(p.review, root, document, base, proposed)
 			}
@@ -286,8 +269,6 @@ func (p *panel) answerQuestion(value string, cancelled bool, useTool ...bool) {
 	})
 }
 
-func (p *panel) dismissError() { p.state.error = "" }
-
 func (p *panel) openArtifact(file review.ResearchArtifact) {
 	if file.Error != "" {
 		p.state.error = file.Error
@@ -321,7 +302,7 @@ func (p *panel) openArtifact(file review.ResearchArtifact) {
 			return nil, err
 		}
 		if p.review == nil {
-			return nil, errors.New("Document review is unavailable.")
+			return nil, usererror.New("Document review is unavailable.")
 		}
 		return func() { p.openDocumentPath(file.Target, true, proposed) }, nil
 	})
@@ -434,7 +415,7 @@ func (p *panel) cloneSession() {
 		cloned, err := p.host.Clone(p.window.Context(), root)
 		if err != nil || !cloned {
 			if err == nil {
-				err = errors.New("Feynman could not clone this conversation.")
+				err = usererror.New("Feynman could not clone this conversation.")
 			}
 			return nil, err
 		}

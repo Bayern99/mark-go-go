@@ -2,12 +2,13 @@ package feynman
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 var searchConfigMu sync.Mutex
@@ -54,13 +55,13 @@ func (h *ResearchManager) CLIModelAction(ctx context.Context, root, action, valu
 	action = strings.TrimSpace(action)
 	value = strings.TrimSpace(value)
 	if strings.HasPrefix(value, "-") {
-		return CLICommandResult{}, errors.New("Invalid model or provider value.")
+		return CLICommandResult{}, usererror.New("Invalid model or provider value.")
 	}
 	var args []string
 	switch action {
 	case "set":
 		if value == "" {
-			return CLICommandResult{}, errors.New("Model ID is required.")
+			return CLICommandResult{}, usererror.New("Model ID is required.")
 		}
 		args = []string{"model", "set", value}
 	case "tier":
@@ -70,11 +71,11 @@ func (h *ResearchManager) CLIModelAction(ctx context.Context, root, action, valu
 		}
 	case "logout":
 		if value == "" {
-			return CLICommandResult{}, errors.New("Provider ID is required.")
+			return CLICommandResult{}, usererror.New("Provider ID is required.")
 		}
 		args = []string{"model", "logout", value}
 	default:
-		return CLICommandResult{}, fmt.Errorf("Unsupported model action %q.", action)
+		return CLICommandResult{}, usererror.Errorf("Unsupported model action %q.", action)
 	}
 	return h.runCLICommand(ctx, root, defaultCLITimeout, args...)
 }
@@ -94,7 +95,7 @@ func (h *ResearchManager) CLISearchAction(ctx context.Context, root, action, pro
 	provider = strings.TrimSpace(provider)
 	apiKey = strings.TrimSpace(apiKey)
 	if strings.HasPrefix(provider, "-") {
-		return CLICommandResult{}, errors.New("Invalid web search provider.")
+		return CLICommandResult{}, usererror.New("Invalid web search provider.")
 	}
 	searchConfigMu.Lock()
 	defer searchConfigMu.Unlock()
@@ -102,7 +103,7 @@ func (h *ResearchManager) CLISearchAction(ctx context.Context, root, action, pro
 	switch action {
 	case "set":
 		if provider == "" {
-			return CLICommandResult{}, errors.New("Web search provider is required.")
+			return CLICommandResult{}, usererror.New("Web search provider is required.")
 		}
 		args = []string{"search", "set", provider}
 		if apiKey != "" {
@@ -113,7 +114,7 @@ func (h *ResearchManager) CLISearchAction(ctx context.Context, root, action, pro
 	case "clear-key":
 		return h.clearSearchKey(ctx, root, provider)
 	default:
-		return CLICommandResult{}, fmt.Errorf("Unsupported search action %q.", action)
+		return CLICommandResult{}, usererror.Errorf("Unsupported search action %q.", action)
 	}
 	raw, exitCode, err := h.runCLI(ctx, root, defaultCLITimeout, args...)
 	if err != nil {
@@ -133,13 +134,13 @@ func (h *ResearchManager) clearSearchKey(ctx context.Context, root, provider str
 	}
 	path := filepath.Join(h.profileHome(), ".feynman", "agent", "web-search.json")
 	if !status.Parsed || !strings.EqualFold(status.ManagedBy, "pi-web-access") || filepath.Clean(status.ConfigPath) != path {
-		return CLICommandResult{}, errors.New("Could not verify the app's Web Search settings file.")
+		return CLICommandResult{}, usererror.New("Could not verify the app's Web Search settings file.")
 	}
 	keys := strings.Split(status.SavedAPIKeys, ",")
 	if provider == "" || provider == "none" || !slices.ContainsFunc(keys, func(key string) bool {
 		return strings.TrimSpace(key) == provider
 	}) {
-		return CLICommandResult{}, errors.New("No saved API key for that Web Search provider.")
+		return CLICommandResult{}, usererror.New("No saved API key for that Web Search provider.")
 	}
 	if ctx != nil && ctx.Err() != nil {
 		return CLICommandResult{}, ctx.Err()
@@ -163,7 +164,7 @@ func (h *ResearchManager) CLIMCPList(ctx context.Context, root string) (CLIMCPLi
 func (h *ResearchManager) CLIMCPAdd(ctx context.Context, root string, input CLIMCPAddInput) (CLICommandResult, error) {
 	name := strings.TrimSpace(input.Name)
 	if name == "" || strings.HasPrefix(name, "-") {
-		return CLICommandResult{}, errors.New("MCP server name is required.")
+		return CLICommandResult{}, usererror.New("MCP server name is required.")
 	}
 	args := []string{"mcp", "add", name}
 	if input.Local {
@@ -187,7 +188,7 @@ func (h *ResearchManager) CLIMCPAdd(ctx context.Context, root string, input CLIM
 	case "http":
 		urlStr := strings.TrimSpace(input.URL)
 		if urlStr == "" {
-			return CLICommandResult{}, errors.New("Server URL is required for HTTP MCP servers.")
+			return CLICommandResult{}, usererror.New("Server URL is required for HTTP MCP servers.")
 		}
 		args = append(args, "--url", urlStr)
 		for _, hdr := range input.Headers {
@@ -201,7 +202,7 @@ func (h *ResearchManager) CLIMCPAdd(ctx context.Context, root string, input CLIM
 	case "stdio":
 		cmdName := strings.TrimSpace(input.Command)
 		if cmdName == "" {
-			return CLICommandResult{}, errors.New("Command is required for stdio MCP servers.")
+			return CLICommandResult{}, usererror.New("Command is required for stdio MCP servers.")
 		}
 		if cwd := strings.TrimSpace(input.Cwd); cwd != "" {
 			args = append(args, "--cwd", cwd)
@@ -218,7 +219,7 @@ func (h *ResearchManager) CLIMCPAdd(ctx context.Context, root string, input CLIM
 			}
 		}
 	default:
-		return CLICommandResult{}, fmt.Errorf("Unsupported MCP transport %q.", transport)
+		return CLICommandResult{}, usererror.Errorf("Unsupported MCP transport %q.", transport)
 	}
 	return h.runCLICommand(ctx, root, defaultCLITimeout, args...)
 }
@@ -226,7 +227,7 @@ func (h *ResearchManager) CLIMCPAdd(ctx context.Context, root string, input CLIM
 func (h *ResearchManager) CLIMCPRemove(ctx context.Context, root, name string, local bool) (CLICommandResult, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || strings.HasPrefix(name, "-") {
-		return CLICommandResult{}, errors.New("MCP server name is required.")
+		return CLICommandResult{}, usererror.New("MCP server name is required.")
 	}
 	args := []string{"mcp", "remove", name}
 	if local {
@@ -249,13 +250,13 @@ func (h *ResearchManager) CLIPackageAction(ctx context.Context, root, action, ta
 	action = strings.TrimSpace(action)
 	target = strings.TrimSpace(target)
 	if strings.HasPrefix(target, "-") {
-		return CLICommandResult{}, errors.New("Invalid package name.")
+		return CLICommandResult{}, usererror.New("Invalid package name.")
 	}
 	var args []string
 	switch action {
 	case "install", "remove":
 		if target == "" {
-			return CLICommandResult{}, errors.New("Package preset name is required.")
+			return CLICommandResult{}, usererror.New("Package preset name is required.")
 		}
 		args = []string{"packages", action, target}
 	case "update":
@@ -264,7 +265,7 @@ func (h *ResearchManager) CLIPackageAction(ctx context.Context, root, action, ta
 			args = append(args, target)
 		}
 	default:
-		return CLICommandResult{}, fmt.Errorf("Unsupported package action %q.", action)
+		return CLICommandResult{}, usererror.Errorf("Unsupported package action %q.", action)
 	}
 	return h.runCLICommand(ctx, root, longCLITimeout, args...)
 }
@@ -286,7 +287,7 @@ func (h *ResearchManager) CLIAlphaLogout(ctx context.Context, root string) (CLIC
 func (h *ResearchManager) CLIAlphaSearch(ctx context.Context, root, query, mode string) (CLIAlphaSearchResult, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
-		return CLIAlphaSearchResult{}, errors.New("Search query is required.")
+		return CLIAlphaSearchResult{}, usererror.New("Search query is required.")
 	}
 	mode = strings.TrimSpace(strings.ToLower(mode))
 	if mode == "" {
@@ -295,7 +296,7 @@ func (h *ResearchManager) CLIAlphaSearch(ctx context.Context, root, query, mode 
 	switch mode {
 	case "semantic", "keyword", "both", "agentic", "all":
 	default:
-		return CLIAlphaSearchResult{}, fmt.Errorf("Unsupported alphaXiv search mode %q.", mode)
+		return CLIAlphaSearchResult{}, usererror.Errorf("Unsupported alphaXiv search mode %q.", mode)
 	}
 	args := []string{"alpha", "search", "--json", "--mode", mode, "--", query}
 	raw, exitCode, err := h.runCLI(ctx, root, longCLITimeout, args...)
@@ -310,7 +311,7 @@ func (h *ResearchManager) CLIAlphaSearch(ctx context.Context, root, query, mode 
 func (h *ResearchManager) CLIAlphaGet(ctx context.Context, root, paperID string, fullText bool) (CLIAlphaPaperResult, error) {
 	paperID = strings.TrimSpace(paperID)
 	if paperID == "" || strings.HasPrefix(paperID, "-") {
-		return CLIAlphaPaperResult{}, errors.New("Paper ID or URL is required.")
+		return CLIAlphaPaperResult{}, usererror.New("Paper ID or URL is required.")
 	}
 	args := []string{"alpha", "get"}
 	if fullText {
@@ -330,10 +331,10 @@ func (h *ResearchManager) CLIAlphaAsk(ctx context.Context, root, paperID, questi
 	paperID = strings.TrimSpace(paperID)
 	question = strings.TrimSpace(question)
 	if paperID == "" || strings.HasPrefix(paperID, "-") {
-		return CLICommandResult{}, errors.New("Paper ID or URL is required.")
+		return CLICommandResult{}, usererror.New("Paper ID or URL is required.")
 	}
 	if question == "" {
-		return CLICommandResult{}, errors.New("Question is required.")
+		return CLICommandResult{}, usererror.New("Question is required.")
 	}
 	args := []string{"alpha", "ask", paperID, question}
 	return h.runCLICommand(ctx, root, longCLITimeout, args...)
@@ -343,10 +344,10 @@ func (h *ResearchManager) CLIAlphaCode(ctx context.Context, root, repoURL, fileP
 	repoURL = strings.TrimSpace(repoURL)
 	filePath = strings.TrimSpace(filePath)
 	if repoURL == "" || strings.HasPrefix(repoURL, "-") {
-		return CLICommandResult{}, errors.New("GitHub repository URL is required.")
+		return CLICommandResult{}, usererror.New("GitHub repository URL is required.")
 	}
 	if strings.HasPrefix(filePath, "-") {
-		return CLICommandResult{}, errors.New("Invalid repository file path.")
+		return CLICommandResult{}, usererror.New("Invalid repository file path.")
 	}
 	args := []string{"alpha", "code", repoURL}
 	if filePath != "" {
@@ -360,7 +361,7 @@ func (h *ResearchManager) CLIAlphaAnnotate(ctx context.Context, root, action, pa
 	paperID = strings.TrimSpace(paperID)
 	note = strings.TrimSpace(note)
 	if strings.HasPrefix(paperID, "-") {
-		return CLIAlphaAnnotateResult{}, errors.New("Invalid paper ID.")
+		return CLIAlphaAnnotateResult{}, usererror.New("Invalid paper ID.")
 	}
 	var args []string
 	switch action {
@@ -368,21 +369,21 @@ func (h *ResearchManager) CLIAlphaAnnotate(ctx context.Context, root, action, pa
 		args = []string{"alpha", "annotate", "--list"}
 	case "get":
 		if paperID == "" {
-			return CLIAlphaAnnotateResult{}, errors.New("Paper ID is required.")
+			return CLIAlphaAnnotateResult{}, usererror.New("Paper ID is required.")
 		}
 		args = []string{"alpha", "annotate", paperID}
 	case "set":
 		if paperID == "" || note == "" {
-			return CLIAlphaAnnotateResult{}, errors.New("Paper ID and annotation note are required.")
+			return CLIAlphaAnnotateResult{}, usererror.New("Paper ID and annotation note are required.")
 		}
 		args = []string{"alpha", "annotate", paperID, note}
 	case "clear":
 		if paperID == "" {
-			return CLIAlphaAnnotateResult{}, errors.New("Paper ID is required.")
+			return CLIAlphaAnnotateResult{}, usererror.New("Paper ID is required.")
 		}
 		args = []string{"alpha", "annotate", "--clear", paperID}
 	default:
-		return CLIAlphaAnnotateResult{}, fmt.Errorf("Unsupported annotate action %q.", action)
+		return CLIAlphaAnnotateResult{}, usererror.Errorf("Unsupported annotate action %q.", action)
 	}
 	raw, exitCode, err := h.runCLI(ctx, root, defaultCLITimeout, args...)
 	if err != nil {

@@ -146,7 +146,6 @@ type workspaceIndex struct {
 	errText   string
 	files     map[string]*indexedFile
 	folders   map[string]*indexedFolder
-	order     []string
 	collapsed map[string]bool
 	query     string
 	stop      context.CancelFunc
@@ -1053,7 +1052,7 @@ func (h *Service) searchLockedResult(w *workspace, idx *workspaceIndex, query st
 		for _, hd := range headings {
 			if containsFold(hd.Text, needle) {
 				matched = true
-				headingHits = append(headingHits, HeadingHit{Text: hd.Text, Offset: hd.Offset, Level: hd.Level})
+				headingHits = append(headingHits, HeadingHit(hd))
 			}
 		}
 		if !matched {

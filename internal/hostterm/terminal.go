@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 type Command func(ctx context.Context, name string, args ...string) *exec.Cmd
@@ -71,7 +72,7 @@ func open(ctx context.Context, goos string, getenv func(string) string, commandL
 				return start(command(ctx, path, candidate.args...))
 			}
 		}
-		return fmt.Errorf("No terminal found. Run this in your terminal: %s", commandLine)
+		return usererror.Errorf("No terminal found. Run this in your terminal: %s", commandLine)
 	}
 }
 

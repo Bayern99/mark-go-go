@@ -63,7 +63,7 @@ func TestGenerateUpdate(t *testing.T) {
 		},
 		Out: updateOut,
 	}
-	err, _, log := driveGeneration(t, spec, nil, updateJob(viewPath, "b"))
+	_, log, err := driveGeneration(t, spec, nil, updateJob(viewPath, "b"))
 	if err != nil {
 		t.Fatalf("RunGeneration: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestGenerateUpdateRejected(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			viewPath := writeBase(t, kept)
-			err, _, log := driveGeneration(t, fakeSpec{Out: tc.out}, nil, updateJob(viewPath, "b"))
+			_, log, err := driveGeneration(t, fakeSpec{Out: tc.out}, nil, updateJob(viewPath, "b"))
 			f := failureFrom(t, err)
 			if f.Kind != genui.FailInvalidOutput || !strings.Contains(f.Message, tc.want) {
 				t.Fatalf("failure = %+v, want invalid-output containing %q", f, tc.want)
@@ -170,7 +170,7 @@ func TestGenerateUpdateNeedsItsView(t *testing.T) {
 		"no view":    updateJob(filepath.Join(t.TempDir(), ".x.md.genui.json"), "b"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			err, _, log := driveGeneration(t, fakeSpec{Out: updateOut}, nil, mutate)
+			_, log, err := driveGeneration(t, fakeSpec{Out: updateOut}, nil, mutate)
 			if f := failureFrom(t, err); f.Kind != genui.FailAgentError || !strings.HasPrefix(f.Message, "The current view cannot be updated: ") {
 				t.Errorf("failure = %+v, want the update refused", f)
 			}
@@ -185,7 +185,7 @@ func TestGenerateUpdateNeedsItsView(t *testing.T) {
 func TestGenerateUpdateViewChangedMeanwhile(t *testing.T) {
 	viewPath := writeBase(t, "")
 	spec := fakeSpec{Out: updateOut, Messages: []string{"done"}}
-	err, _, _ := driveGeneration(t, spec, func(p genui.GenerateProgress) error {
+	_, _, err := driveGeneration(t, spec, func(p genui.GenerateProgress) error {
 		if p.Phase == "checking" {
 			return os.WriteFile(viewPath, []byte("rewritten"), 0o644)
 		}
@@ -202,13 +202,13 @@ func TestGenerateUpdateViewChangedMeanwhile(t *testing.T) {
 
 func TestFullGenerationKeepsTheViewItReplaces(t *testing.T) {
 	viewPath := writeBase(t, "older")
-	if err, _, _ := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) { job.ViewPath = viewPath }); err != nil {
+	if _, _, err := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) { job.ViewPath = viewPath }); err != nil {
 		t.Fatalf("RunGeneration: %v", err)
 	}
 	sentinelKept(t, genui.PrevViewPath(viewPath), []byte(baseViewText))
 
 	now, _ := os.ReadFile(viewPath)
-	err, _, _ := driveGeneration(t, fakeSpec{Out: "not json"}, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
+	_, _, err := driveGeneration(t, fakeSpec{Out: "not json"}, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
 	if err == nil {
 		t.Fatal("the run with a bad out.json succeeded")
 	}
@@ -224,14 +224,14 @@ func TestUpdateKeepsTheModelThatGeneratedTheView(t *testing.T) {
 			job.Model = "gemini-4-argon"
 		}
 	}
-	if err, _, _ := driveGeneration(t, fakeSpec{Out: updateOut}, nil, withArgon(updateJob(viewPath, "b"))); err != nil {
+	if _, _, err := driveGeneration(t, fakeSpec{Out: updateOut}, nil, withArgon(updateJob(viewPath, "b"))); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	if got := writtenView(t, viewPath).Model; got != "gemini-3.8-flash" {
 		t.Errorf("model after an update by gemini-4-argon = %q, want the view's own gemini-3.8-flash", got)
 	}
 
-	if err, _, _ := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, withArgon(func(job *GenerationJob) { job.ViewPath = viewPath })); err != nil {
+	if _, _, err := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, withArgon(func(job *GenerationJob) { job.ViewPath = viewPath })); err != nil {
 		t.Fatalf("full generation: %v", err)
 	}
 	if got := writtenView(t, viewPath).Model; got != "gemini-4-argon" {

@@ -25,16 +25,6 @@ type vectorFill struct {
 	stops []ui.GradientStop
 }
 
-func solidFill(c ui.Color) vectorFill { return vectorFill{kind: fillSolid, color: c} }
-
-func linearFill(from, to ui.Color, angle float32) vectorFill {
-	return vectorFill{kind: fillLinear, from: from, to: to, angle: angle}
-}
-
-func linearStopsFill(stops []ui.GradientStop, angle float32) vectorFill {
-	return vectorFill{kind: fillLinear, stops: stops, angle: angle}
-}
-
 func callerTintFill() vectorFill { return vectorFill{kind: fillCallerTint} }
 func callerFill() vectorFill     { return vectorFill{kind: fillCaller} }
 

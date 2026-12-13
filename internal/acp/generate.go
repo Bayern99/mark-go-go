@@ -34,8 +34,6 @@ const acpPromptCancelAckTimeout = time.Second
 
 const acpSessionCloseTimeout = time.Second
 
-const statementPreviewInterval = 25 * time.Millisecond
-
 var thoughtOptionIDs = []string{traceThoughtID, "thoughtLevel", "reasoning_effort"}
 
 var thoughtOptionCategories = []string{traceThoughtID, "thoughtLevel", "reasoning_effort", "reasoning"}
@@ -667,19 +665,6 @@ func (r *turnRunner) closeSessionBounded(sessionID string) bool {
 	case <-timer.C:
 		return false
 	}
-}
-
-func (r *turnRunner) stopAfterCancel() {
-	if r.agent == nil {
-		return
-	}
-	if r.sessionClosed {
-		return
-	}
-	if r.turnWasAcknowledged() && r.settleSession() {
-		return
-	}
-	r.agent.Kill()
 }
 
 func (r *turnRunner) abort(msg string) {

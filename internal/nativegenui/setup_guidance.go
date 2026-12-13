@@ -1,13 +1,13 @@
 package nativegenui
 
 import (
-	"errors"
 	"strings"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -377,7 +377,7 @@ func (p *panel) checkSetupReadiness() {
 	result := p.setupChecks.operation(started)
 	check := p.checkReadiness
 	if check == nil {
-		result.Finish("", errors.New("Readiness checks are unavailable."), p.setupNow())
+		result.Finish("", usererror.New("Readiness checks are unavailable."), p.setupNow())
 		return
 	}
 	settings, reload := p.settings, p.reloadSettings
@@ -403,7 +403,7 @@ func (p *panel) checkSetupReadiness() {
 				result = p.setupChecks.operation(active)
 			}
 			if active == "" || p.status(active).probe.Status == genui.AgentMissing {
-				result.Finish("", errors.New("No installed GenUI backend was found."), p.setupNow())
+				result.Finish("", usererror.New("No installed GenUI backend was found."), p.setupNow())
 				return
 			}
 			result.Finish("Installation found", nil, p.setupNow())

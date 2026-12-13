@@ -12,6 +12,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/desktop"
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 const settingsSchemaVersion = 2
@@ -254,7 +255,7 @@ func (st *settingsStore) apply(p SettingsPatch) (Settings, error) {
 	st.mu.Lock()
 	if st.dir == "" {
 		st.mu.Unlock()
-		return Settings{}, errors.New("The settings folder is not available.")
+		return Settings{}, usererror.New("The settings folder is not available.")
 	}
 	s := st.getLocked()
 	if p.ExternalIPC != nil {
@@ -282,7 +283,7 @@ func applyGenUIPatch(g *GenUISettings, p GenUIPatch) error {
 		id := genui.NormalizeBackendID(*p.Backend)
 		b, ok := genui.BackendByID(id)
 		if !ok {
-			return errors.New("Unknown GenUI backend.")
+			return usererror.New("Unknown GenUI backend.")
 		}
 		if !b.Ready {
 			return errors.New(b.Name + " is not available in this release.")
@@ -293,7 +294,7 @@ func applyGenUIPatch(g *GenUISettings, p GenUIPatch) error {
 	for id, patch := range p.Backends {
 		id = genui.NormalizeBackendID(id)
 		if _, ok := genui.BackendByID(id); !ok {
-			return errors.New("Unknown GenUI backend.")
+			return usererror.New("Unknown GenUI backend.")
 		}
 		backend := g.For(id)
 		if patch.Command != nil {

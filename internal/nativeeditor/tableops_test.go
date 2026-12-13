@@ -451,7 +451,7 @@ func TestTableStructureEditsUndoInOneStep(t *testing.T) {
 			if !document.Redo() || document.Source() != tc.want {
 				t.Fatalf("one redo = %q, want %q", document.Source(), tc.want)
 			}
-			if document.Undo() && document.Undo() {
+			if !document.Undo() || document.CanUndo() {
 				t.Fatalf("the edit took more than one step of undo")
 			}
 			if got := document.Source(); got != src {
@@ -1395,8 +1395,10 @@ func TestTableOpsCodexRoundTwoEdgeCases(t *testing.T) {
 
 		document.SetMode(Markdown)
 		tester.Frame()
-		if !document.Undo() || !document.Undo() {
-			t.Fatal("2x Undo in Markdown failed")
+		for step := 1; step <= 2; step++ {
+			if !document.Undo() {
+				t.Fatalf("Undo step %d in Markdown failed", step)
+			}
 		}
 		document.SetMode(Preview)
 		tester.Frame()

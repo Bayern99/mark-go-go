@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Bayern99/mark-go-go/internal/desktop"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"io"
 	"io/fs"
 	"os"
@@ -103,7 +104,7 @@ func readArtifactHistory(work string) (artifactHistory, error) {
 		return nil, err
 	}
 	if history == nil {
-		return nil, errors.New("Invalid research artifact history.")
+		return nil, usererror.New("Invalid research artifact history.")
 	}
 	return history, nil
 }
@@ -167,7 +168,7 @@ func artifactParent(root *os.Root, rel string, create bool) (*os.Root, error) {
 			if err != nil {
 				return nil, err
 			}
-			return nil, fmt.Errorf("Research path %q crosses a link or a non-directory.", rel)
+			return nil, usererror.Errorf("Research path %q crosses a link or a non-directory.", rel)
 		}
 		next, err := parent.OpenRoot(name)
 		parent.Close()
@@ -177,7 +178,7 @@ func artifactParent(root *os.Root, rel string, create bool) (*os.Root, error) {
 		opened, err := next.Stat(".")
 		if err != nil || !os.SameFile(stat, opened) {
 			next.Close()
-			return nil, fmt.Errorf("Research directory changed while opening %q.", rel)
+			return nil, usererror.Errorf("Research directory changed while opening %q.", rel)
 		}
 		parent = next
 	}
@@ -190,10 +191,10 @@ func readResearchFile(parent *os.Root, name string) ([]byte, error) {
 		return nil, err
 	}
 	if !stat.Mode().IsRegular() {
-		return nil, fmt.Errorf("Research file %q is not a regular file.", name)
+		return nil, usererror.Errorf("Research file %q is not a regular file.", name)
 	}
 	if stat.Size() > MaxResearchArtifactBytes {
-		return nil, fmt.Errorf("Research file %q exceeds 8 MiB.", name)
+		return nil, usererror.Errorf("Research file %q exceeds 8 MiB.", name)
 	}
 	f, err := parent.Open(name)
 	if err != nil {
@@ -202,14 +203,14 @@ func readResearchFile(parent *os.Root, name string) ([]byte, error) {
 	defer f.Close()
 	opened, err := f.Stat()
 	if err != nil || !os.SameFile(stat, opened) {
-		return nil, fmt.Errorf("Research file %q changed while opening.", name)
+		return nil, usererror.Errorf("Research file %q changed while opening.", name)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxResearchArtifactBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(data) > MaxResearchArtifactBytes || !utf8.Valid(data) {
-		return nil, fmt.Errorf("Research file %q exceeds 8 MiB or is not UTF-8 Markdown.", name)
+		return nil, usererror.Errorf("Research file %q exceeds 8 MiB or is not UTF-8 Markdown.", name)
 	}
 	return data, nil
 }
@@ -275,7 +276,7 @@ func mcpArtifactCopyDir(work string) string {
 
 func CreateDocumentArtifact(work, workspace, rel string, data []byte) error {
 	if !AllowedPath(rel) || len(data) > MaxResearchArtifactBytes || !utf8.Valid(data) {
-		return errors.New("Choose a workspace Markdown path and valid UTF-8 content within 8 MiB.")
+		return usererror.New("Choose a workspace Markdown path and valid UTF-8 content within 8 MiB.")
 	}
 	artifactsMu.Lock()
 	err := createDocumentArtifactLocked(work, workspace, rel, data)
@@ -376,7 +377,7 @@ func FinishArtifacts(work, workspace string, before Baseline) error {
 
 func (r artifactRecord) completedBytes(work, rel string) ([]byte, error) {
 	if r.File.Error != "" || r.Digest == "" {
-		return nil, errors.New("There is no completed research copy for this file.")
+		return nil, usererror.New("There is no completed research copy for this file.")
 	}
 	var data []byte
 	var err error
@@ -387,17 +388,17 @@ func (r artifactRecord) completedBytes(work, rel string) ([]byte, error) {
 		}
 		defer dir.Close()
 		if len(r.Digest) != 64 || strings.ContainsAny(r.Digest, `/\`) {
-			return nil, errors.New("The completed research copy has an invalid digest.")
+			return nil, usererror.New("The completed research copy has an invalid digest.")
 		}
 		data, err = readResearchFile(dir, r.Digest)
 	} else {
 		data, err = ReadWorkingFile(work, rel)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("The completed research copy is unavailable: %w", err)
+		return nil, usererror.Errorf("The completed research copy is unavailable: %w", err)
 	}
 	if fmt.Sprintf("%x", sha256.Sum256(data)) != r.Digest {
-		return nil, errors.New("The working copy has changed since the completed research turn.")
+		return nil, usererror.New("The working copy has changed since the completed research turn.")
 	}
 	return data, nil
 }
@@ -412,7 +413,7 @@ func inspectResearchArtifact(work string, root *os.Root, rel string, record arti
 		var st fs.FileInfo
 		st, err = parent.Lstat(name)
 		if err == nil && !st.Mode().IsRegular() {
-			err = fmt.Errorf("Research target %q is not a regular file.", rel)
+			err = usererror.Errorf("Research target %q is not a regular file.", rel)
 		}
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -489,7 +490,7 @@ func collectArtifactsLocked(work, workspace string) ([]ResearchArtifact, error) 
 
 func ReadArtifactProposal(work, relative string) (string, error) {
 	if !AllowedPath(relative) {
-		return "", errors.New("Choose a research Markdown file.")
+		return "", usererror.New("Choose a research Markdown file.")
 	}
 	artifactsMu.Lock()
 	defer artifactsMu.Unlock()
@@ -499,7 +500,7 @@ func ReadArtifactProposal(work, relative string) (string, error) {
 	}
 	result, ok := history[relative]
 	if !ok || !result.File.Proposal || result.File.Error != "" {
-		return "", errors.New("This file has no completed research proposal.")
+		return "", usererror.New("This file has no completed research proposal.")
 	}
 	data, err := result.completedBytes(work, relative)
 	return string(data), err
@@ -507,7 +508,7 @@ func ReadArtifactProposal(work, relative string) (string, error) {
 
 func RecoverArtifact(work, workspace, rel string) (string, error) {
 	if !AllowedPath(rel) {
-		return "", errors.New("Choose a research Markdown file.")
+		return "", usererror.New("Choose a research Markdown file.")
 	}
 	artifactsMu.Lock()
 	defer artifactsMu.Unlock()
@@ -532,7 +533,7 @@ func RecoverArtifact(work, workspace, rel string) (string, error) {
 	defer parent.Close()
 	if err := publishResearchFile(parent, path.Base(rel), data, 0600); err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			return "", errors.New("A workspace file already exists at this path.")
+			return "", usererror.New("A workspace file already exists at this path.")
 		}
 		return "", err
 	}
@@ -541,7 +542,7 @@ func RecoverArtifact(work, workspace, rel string) (string, error) {
 		record.File = ResearchArtifact{Path: rel, Target: target}
 		history[rel] = record
 		if err := history.save(work); err != nil {
-			return "", fmt.Errorf("File restored, but its research record could not be updated: %w", err)
+			return "", usererror.Errorf("File restored, but its research record could not be updated: %w", err)
 		}
 	}
 	return target, nil
@@ -549,7 +550,7 @@ func RecoverArtifact(work, workspace, rel string) (string, error) {
 
 func StageDocument(work, buffer string) error {
 	if len(buffer) > MaxResearchArtifactBytes {
-		return errors.New("The selected document exceeds 8 MiB.")
+		return usererror.New("The selected document exceeds 8 MiB.")
 	}
 	return fsutil.WriteFileAtomicMode(filepath.Join(work, ResearchDocumentCopy), []byte(buffer), 0600)
 }
@@ -604,7 +605,7 @@ func collectResearchFile(work string, dest *os.Root, rel string, known bool) (Re
 		return none, "", err
 	}
 	if !stat.Mode().IsRegular() {
-		return none, "", fmt.Errorf("Research target %q is not a regular file.", rel)
+		return none, "", usererror.Errorf("Research target %q is not a regular file.", rel)
 	}
 	current, err := readResearchFile(parent, name)
 	if err != nil {

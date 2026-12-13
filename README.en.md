@@ -107,7 +107,7 @@ Building from source requires the Go version declared in [go.mod](go.mod) and do
 ```sh
 go tool mygo dev      # run locally
 go tool mygo build    # build a package for the current platform
-scripts/verify.sh     # run the CI checks: gofmt, repo invariant and comment tests, mygo vet, and package tests with -race except 1 non-race test
+scripts/verify.sh     # check formatting and modules, run repository tests, go vet, Staticcheck, mygo vet, build, and the full race suite
 ```
 
 ## Documentation

@@ -1,7 +1,6 @@
 package nativegenui
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -15,6 +14,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genuikit"
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -54,7 +54,7 @@ func newStatementSurface(program *openuilang.Program, text string, sources map[s
 	}
 	s.refresh()
 	if requireRoot && s.tree == nil {
-		return nil, errors.New("The view has no root component.")
+		return nil, usererror.New("The view has no root component.")
 	}
 	return s, nil
 }

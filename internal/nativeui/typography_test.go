@@ -139,13 +139,6 @@ func TestSelectedNavRowUsesAnEchoWash(t *testing.T) {
 	}
 }
 
-func absU32(a, b uint32) uint32 {
-	if a > b {
-		return a - b
-	}
-	return b - a
-}
-
 func TestOnlyTheSelectedTabIsHeavier(t *testing.T) {
 	src, err := os.ReadFile("tabs.go")
 	if err != nil {

@@ -433,7 +433,7 @@ func (h *Service) workspaceForPlan(pw plannedWorkspace, preferred *mygo.Window) 
 			}
 		}
 		if preferred != nil && !preferred.IsDestroyed() {
-			return h.addWorkspaceToWindow(pw.ID, pw.Root, filepath.Base(pw.Root), preferred)
+			return h.addWorkspaceToWindow(pw.ID, pw.Root, preferred)
 		}
 		win := h.openWorkspaceWindow(pw.ID, pw.Root, filepath.Base(pw.Root))
 		h.mu.Lock()
@@ -450,7 +450,7 @@ func (h *Service) workspaceForPlan(pw plannedWorkspace, preferred *mygo.Window) 
 			}
 		}
 		h.mu.Unlock()
-		return h.addWorkspaceToWindow(pw.ID, "", "Untitled", preferred)
+		return h.addWorkspaceToWindow(pw.ID, "", preferred)
 	}
 	h.mu.Lock()
 	for _, tab := range pw.Tabs {

@@ -16,18 +16,17 @@ const fakeCandidate = `{"a2ui":[{"type":"Text"}],"sources":{}}`
 const fakeStatementCandidate = `{"sources":{},"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"view","components":["root = Text(\"hi\")"]}}]}`
 
 type fakeRunner struct {
-	mu       sync.Mutex
-	out      string
-	write    bool
-	hold     chan struct{}
-	wrote    chan struct{}
-	turn     Turn
-	dirs     []string
-	source   string
-	base     string
-	err      error
-	result   TurnResult
-	previews int
+	mu     sync.Mutex
+	out    string
+	write  bool
+	hold   chan struct{}
+	wrote  chan struct{}
+	turn   Turn
+	dirs   []string
+	source string
+	base   string
+	err    error
+	result TurnResult
 }
 
 func (f *fakeRunner) Probe(context.Context) (ProbeResult, error) { return ProbeResult{}, nil }

@@ -14,8 +14,8 @@ import (
 )
 
 var typesetter = sync.OnceValues(func() (*mathtex.Renderer, error) { return mathtex.New(mathtex.DefaultFont()) })
-var mermaidDirective = regexp.MustCompile("(?s)%%\\{.*?\\}%%")
-var diagramHeader = regexp.MustCompile("(?s)^\\s*---\\n.*?\\n---\\s*\\n")
+var mermaidDirective = regexp.MustCompile(`(?s)%%\{.*?\}%%`)
+var diagramHeader = regexp.MustCompile(`(?s)^\s*---\n.*?\n---\s*\n`)
 var externalDiagram = regexp.MustCompile(`(?i)<img\b|!\[[^\]]*\]\(|@\{[^}]*\b(?:img|icon)\s*:|\b(?:href|src)\s*=|url\(\s*['"]?[^#'"]`)
 var mermaidClickDirective = regexp.MustCompile(`(?im)(?:^|[;\n])[ \t]*click[ \t]+\S+`)
 

@@ -128,7 +128,7 @@ type transaction struct {
 	selBefore any
 	selAfter  any
 	kind      editKind
-	id uint64
+	id        uint64
 	// before and beforeEnds are the text and line ending codes a
 	// composition's step found, which a cancelled one leaves as it
 	// found them (dropCompose), kept while it composes: the step lets

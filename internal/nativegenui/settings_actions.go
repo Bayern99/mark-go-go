@@ -9,6 +9,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 )
 
@@ -64,7 +65,7 @@ func (p *panel) editFor(id string) *backendEdit {
 
 func parseArguments(text string) ([]string, error) {
 	var values []*string
-	invalid := errors.New(`Enter a JSON array of strings, for example ["--profile","My Profile"].`)
+	invalid := usererror.New(`Enter a JSON array of strings, for example ["--profile","My Profile"].`)
 	if err := json.Unmarshal([]byte(text), &values); err != nil || values == nil {
 		return nil, invalid
 	}
@@ -279,9 +280,9 @@ func (p *panel) testConnectionDone(id string, refreshModels bool, done func(erro
 	state := p.status(id)
 	if state.busy || !p.backendSetUp(id) {
 		if done != nil {
-			err := errors.New("Another backend check is already running.")
+			err := usererror.New("Another backend check is already running.")
 			if !p.backendSetUp(id) {
-				err = errors.New("Choose and install a backend first.")
+				err = usererror.New("Choose and install a backend first.")
 			}
 			done(err)
 		}

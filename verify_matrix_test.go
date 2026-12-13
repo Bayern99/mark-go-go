@@ -28,7 +28,7 @@ func TestCIRunsEveryTestThroughVerifyScript(t *testing.T) {
 func TestCIRaceMatrixCoversEveryVerifyGroup(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
-		t.Skip("bash is not installed")
+		t.Fatal(err)
 	}
 	out, err := exec.Command(bash, "scripts/verify.sh", "race-groups").Output()
 	if err != nil {
@@ -94,7 +94,7 @@ func TestVerifyAndCISkipWindows(t *testing.T) {
 func TestVerifyFastRunsRootInvariantsAndTargetedPackages(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
-		t.Skip("bash is not installed")
+		t.Fatal(err)
 	}
 	runWithStubs := func(t *testing.T, failGofmt, failRoot bool, args ...string) ([]string, error) {
 		t.Helper()
@@ -201,7 +201,7 @@ func TestVerifyFastRunsRootInvariantsAndTargetedPackages(t *testing.T) {
 func TestVerifyScenesPassesExpectedArgsAndEnvToGo(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
-		t.Skip("bash is not installed")
+		t.Fatal(err)
 	}
 	wd, err := os.Getwd()
 	if err != nil {

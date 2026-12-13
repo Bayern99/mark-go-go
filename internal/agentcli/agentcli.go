@@ -2,13 +2,13 @@ package agentcli
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/egoist/mygo"
 )
 
@@ -103,10 +103,10 @@ func (i Installer) current() bool {
 
 func (i Installer) Install() error {
 	if i.Path() == "" {
-		return errors.New("There is no folder to install the markgogo command in.")
+		return usererror.New("There is no folder to install the markgogo command in.")
 	}
 	if !i.Shipped() {
-		return errors.New("This build of Mark Go Go does not carry the markgogo command.")
+		return usererror.New("This build of Mark Go Go does not carry the markgogo command.")
 	}
 	state := i.State()
 	switch state {
@@ -115,7 +115,7 @@ func (i Installer) Install() error {
 			return nil
 		}
 	case StateForeign:
-		return fmt.Errorf("%s already holds another program. Remove it, then install again.", i.Path())
+		return usererror.Errorf("%s already holds another program. Remove it, then install again.", i.Path())
 	}
 	if err := os.MkdirAll(i.Dir, 0o755); err != nil {
 		return err
@@ -137,7 +137,7 @@ func (i Installer) Install() error {
 		return err
 	}
 	if i.State() != StateInstalled {
-		return fmt.Errorf("%s changed during installation.", i.Path())
+		return usererror.Errorf("%s changed during installation.", i.Path())
 	}
 	return os.Rename(temp, i.Path())
 }
@@ -153,7 +153,7 @@ func (i Installer) Uninstall() error {
 	case StateInstalled:
 		return os.Remove(path)
 	default:
-		return fmt.Errorf("%s is not a link Mark Go Go made, so it is left alone.", path)
+		return usererror.Errorf("%s is not a link Mark Go Go made, so it is left alone.", path)
 	}
 }
 

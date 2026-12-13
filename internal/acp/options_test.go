@@ -17,7 +17,7 @@ func setModelCalls(log []map[string]any) []map[string]any {
 }
 
 func TestCodexStyleBackendLaunchesWithoutArguments(t *testing.T) {
-	err, _, log := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
+	_, log, err := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
 		job.Args = nil
 	})
 	if err != nil {
@@ -30,7 +30,7 @@ func TestCodexStyleBackendLaunchesWithoutArguments(t *testing.T) {
 }
 
 func TestDeclaredModelOptionWinsOverTheLegacyList(t *testing.T) {
-	err, _, log := driveGeneration(t, fakeSpec{Out: minimalOut, BothModelPaths: true}, nil, func(job *GenerationJob) {
+	_, log, err := driveGeneration(t, fakeSpec{Out: minimalOut, BothModelPaths: true}, nil, func(job *GenerationJob) {
 		job.Model = "claude-opus-5-5"
 	})
 	if err != nil {
@@ -46,7 +46,7 @@ func TestDeclaredModelOptionWinsOverTheLegacyList(t *testing.T) {
 }
 
 func TestLegacyModelListIsUsedOnlyWithoutAModelOption(t *testing.T) {
-	err, job, log := driveGeneration(t, fakeSpec{Out: minimalOut, LegacyModels: true}, nil, func(job *GenerationJob) {
+	job, log, err := driveGeneration(t, fakeSpec{Out: minimalOut, LegacyModels: true}, nil, func(job *GenerationJob) {
 		job.Model = "claude-opus-5-5"
 	})
 	if err != nil {
@@ -65,7 +65,7 @@ func TestLegacyModelListIsUsedOnlyWithoutAModelOption(t *testing.T) {
 }
 
 func TestLegacyPathKeepsACompoundModelID(t *testing.T) {
-	err, job, log := driveGeneration(t, fakeSpec{Out: minimalOut, LegacyModels: true, Models: []string{"gpt-6-sol[high]", "gpt-6-sol[low]"}}, nil, func(job *GenerationJob) {
+	job, log, err := driveGeneration(t, fakeSpec{Out: minimalOut, LegacyModels: true, Models: []string{"gpt-6-sol[high]", "gpt-6-sol[low]"}}, nil, func(job *GenerationJob) {
 		job.Model = "gpt-6-sol[high]"
 	})
 	if err != nil {
@@ -81,7 +81,7 @@ func TestLegacyPathKeepsACompoundModelID(t *testing.T) {
 }
 
 func TestStandardPathSplitsACompoundModelID(t *testing.T) {
-	err, _, log := driveGeneration(t, fakeSpec{
+	_, log, err := driveGeneration(t, fakeSpec{
 		Out:           minimalOut,
 		Models:        []string{"gpt-6-sol", "gpt-6-luna"},
 		ThoughtValues: []string{"low", "high"},
@@ -118,7 +118,7 @@ func TestThoughtLevelOptionIDVariants(t *testing.T) {
 		{name: "category only", id: "effort", category: "reasoning_effort"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			err, _, log := driveGeneration(t, fakeSpec{
+			_, log, err := driveGeneration(t, fakeSpec{
 				Out:             minimalOut,
 				ThoughtValues:   []string{"low", "high"},
 				ThoughtID:       tt.id,
@@ -135,7 +135,7 @@ func TestThoughtLevelOptionIDVariants(t *testing.T) {
 }
 
 func TestOptionsComeFromEachResponseNotTheFirstOne(t *testing.T) {
-	err, _, log := driveGeneration(t, fakeSpec{
+	_, log, err := driveGeneration(t, fakeSpec{
 		Out:           minimalOut,
 		Models:        []string{"gpt-6-sol"},
 		InitialModel:  "gpt-6-astra",
@@ -162,7 +162,7 @@ func TestOptionsComeFromEachResponseNotTheFirstOne(t *testing.T) {
 }
 
 func TestAThoughtLevelTheCurrentModelDoesNotOfferIsSkipped(t *testing.T) {
-	err, _, log := driveGeneration(t, fakeSpec{
+	_, log, err := driveGeneration(t, fakeSpec{
 		Out:           minimalOut,
 		Models:        []string{"gpt-6-sol"},
 		InitialModel:  "gpt-6-astra",
@@ -194,7 +194,7 @@ func (f *fakeSelection) SetSelection(backend, model, thought string) error {
 
 func TestConfirmedSelectionReachesTheSettings(t *testing.T) {
 	selection := &fakeSelection{}
-	err, _, _ := driveGeneration(t, fakeSpec{
+	_, _, err := driveGeneration(t, fakeSpec{
 		Out:           minimalOut,
 		ThoughtValues: []string{"low", "high"},
 	}, nil, func(job *GenerationJob) {
@@ -231,7 +231,7 @@ func selectedThought(t *testing.T, log []map[string]any) thoughtWrite {
 }
 
 func TestLaunchKeepsArgumentsOutOfTheExecutable(t *testing.T) {
-	_, _, log := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, nil)
+	_, log, _ := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, nil)
 	args, _ := logEntries(log, "args")[0]["args"].([]any)
 	if len(args) != 2 {
 		t.Fatalf("argv = %v, want the executable and acp", args)
@@ -246,7 +246,7 @@ func TestLaunchKeepsArgumentsOutOfTheExecutable(t *testing.T) {
 
 func TestAnEffortTheAgentDoesNotApplyIsNotRecorded(t *testing.T) {
 	selection := &fakeSelection{}
-	err, _, _ := driveGeneration(t, fakeSpec{
+	_, _, err := driveGeneration(t, fakeSpec{
 		Out:            minimalOut,
 		ThoughtValues:  []string{"low", "high"},
 		ThoughtCurrent: "low",
@@ -266,7 +266,7 @@ func TestAnEffortTheAgentDoesNotApplyIsNotRecorded(t *testing.T) {
 }
 
 func TestAnAuthFailureNamesTheBackendsOwnSignIn(t *testing.T) {
-	err, _, _ := driveGeneration(t, fakeSpec{
+	_, _, err := driveGeneration(t, fakeSpec{
 		Out:    minimalOut,
 		Errors: map[string]fakeRPCError{"session/prompt": {Code: -32000, Message: "Authentication required"}},
 	}, nil, func(job *GenerationJob) { job.Backend = genui.BackendCodex })

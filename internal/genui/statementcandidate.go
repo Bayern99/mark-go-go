@@ -2,7 +2,6 @@ package genui
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/genuikit"
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 const (
@@ -175,24 +175,24 @@ func (b *BaseView) checkStatements(update json.RawMessage) error {
 		Components []any  `json:"components"`
 	}
 	if err := json.Unmarshal(update, &batch); err != nil || len(batch.Components) == 0 {
-		return errors.New(`The agent's message is not an updateComponents with components.`)
+		return usererror.New(`The agent's message is not an updateComponents with components.`)
 	}
 	if batch.SurfaceID != b.surfaceID {
-		return fmt.Errorf("The agent's update is for the surface %q; the view's surface is %q.", batch.SurfaceID, b.surfaceID)
+		return usererror.Errorf("The agent's update is for the surface %q; the view's surface is %q.", batch.SurfaceID, b.surfaceID)
 	}
 	seen := map[string]bool{}
 	for _, component := range batch.Components {
 		statement, ok := component.(string)
 		names := openuilang.Names(statement)
 		if !ok || len(names) != 1 {
-			return errors.New("The agent's update has a component that is not one statement, such as name = Text(\"...\").")
+			return usererror.New("The agent's update has a component that is not one statement, such as name = Text(\"...\").")
 		}
 		name := names[0]
 		switch {
 		case seen[name]:
-			return fmt.Errorf("The agent's update names the statement %q twice.", name)
+			return usererror.Errorf("The agent's update names the statement %q twice.", name)
 		case b.existing[name] && !b.replace[name]:
-			return fmt.Errorf("The agent's update changes the statement %q, which it was not asked to replace.", name)
+			return usererror.Errorf("The agent's update changes the statement %q, which it was not asked to replace.", name)
 		}
 		seen[name] = true
 	}

@@ -72,13 +72,6 @@ func arrayOf(items map[string]any, description string) map[string]any {
 	return map[string]any{"type": "array", "description": description, "items": items}
 }
 
-func documentTargetProps() map[string]any {
-	return map[string]any{
-		"documentId": stringProp("Open document id from the workspace resource"),
-		"path":       stringProp("Workspace-relative or absolute path of a Markdown document"),
-	}
-}
-
 func documentOutputSchema() map[string]any {
 	return objectSchema(map[string]any{
 		"documentId": stringProp("Open document id, empty for a document that is only on disk"),

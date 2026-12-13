@@ -450,10 +450,6 @@ func BuildHunks(before, after string, contextLines int) []DiffHunk {
 		return nil
 	}
 
-	type segment struct {
-		equals  []editOp
-		cluster *changeCluster
-	}
 	var equalRuns [][]editOp
 	var curEquals []editOp
 	for _, op := range ops {

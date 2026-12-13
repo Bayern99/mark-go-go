@@ -13,6 +13,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/pirpc"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/review"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 func (h *ResearchManager) profileHome() string {
@@ -25,20 +26,20 @@ func (h *ResearchManager) profileSessionsDir() string {
 
 func (h *ResearchManager) checkPrivateWorkspace(root, work string) error {
 	if h.dataDir == "" {
-		return errors.New("The research data folder is unavailable.")
+		return usererror.New("The research data folder is unavailable.")
 	}
 	dataDir := fsutil.CanonicalPath(h.dataDir)
 	if fsutil.FolderContains(root, dataDir) || fsutil.FolderContains(dataDir, root) {
-		return errors.New("Choose a project folder separate from the application data folder.")
+		return usererror.New("Choose a project folder separate from the application data folder.")
 	}
 	expectedWork := review.WorkDir(dataDir, root)
 	for _, dir := range []string{expectedWork, filepath.Join(filepath.Dir(expectedWork), "tmp"), filepath.Join(h.profileHome(), ".feynman", "agent")} {
 		if fsutil.CanonicalPath(dir) != dir {
-			return errors.New("The research data folder contains a redirected path.")
+			return usererror.New("The research data folder contains a redirected path.")
 		}
 	}
 	if fsutil.CanonicalPath(work) != expectedWork {
-		return errors.New("Research must run in the application's managed project directory.")
+		return usererror.New("Research must run in the application's managed project directory.")
 	}
 	return nil
 }

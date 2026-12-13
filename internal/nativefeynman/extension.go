@@ -77,7 +77,6 @@ type panel struct {
 	pickerStates         map[string]*researchPickerState
 	pickerFocus          string
 	localPrefs           map[string]string
-	cliPassword          string
 	searchKey            string
 	mcpAddOpen           bool
 	sessionMenu          bool
@@ -101,7 +100,6 @@ type panel struct {
 	tierLoaded           bool
 	searchProvider       string
 	packageTarget        string
-	modelTarget          string
 	alphaQuery           string
 	alphaMode            string
 	alphaPaperID         string

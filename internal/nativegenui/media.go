@@ -2,7 +2,6 @@ package nativegenui
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -15,6 +14,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genuikit"
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 	"github.com/egoist/mygo/ui/markdown"
@@ -103,10 +103,10 @@ func DocumentImages(source, directory string) func(src string) (ui.ImageSource, 
 	load := markdown.FileImages(directory)
 	return func(src string) (ui.ImageSource, error) {
 		if !known[src] {
-			return nil, errors.New("The original document does not contain this image.")
+			return nil, usererror.New("The original document does not contain this image.")
 		}
 		if parsed, err := url.Parse(src); err != nil || parsed.Scheme != "" || directory == "" {
-			return nil, errors.New("Only image files beside the original document are shown.")
+			return nil, usererror.New("Only image files beside the original document are shown.")
 		}
 		return load(src)
 	}

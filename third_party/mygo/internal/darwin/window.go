@@ -48,7 +48,6 @@ const (
 
 var (
 	errInvalidImage = errors.New("mygo: invalid image data")
-	errClosed       = errors.New("mygo: window has been closed")
 )
 
 type window struct {
@@ -1234,16 +1233,8 @@ func (w *window) hideFlyout() {
 	send(w.win, "orderOut:", 0)
 }
 
-// outsideClicks is the monitor of clicks outside the app, in other apps or
-// the menu bar, which close focusable flyouts as AppKit's transient
-// popovers close: their panels may take the keyboard without the app
-// being activated, and a click in the menu bar activates no other app, so
-// they would not resign the key window. It is made once, as the first
-// focusable flyout shows.
-var outsideClicks id
-
 func (b *Backend) watchOutsideClicks() {
-	if outsideClicks != 0 {
+	if b.outsideClicks != 0 && b.anchorPresses != 0 {
 		return
 	}
 	const mask = 1<<1 | 1<<3 | 1<<25 // left, right and other mouse down
@@ -1267,24 +1258,12 @@ func (b *Backend) watchOutsideClicks() {
 		}
 		b.closeHeldPopovers(0)
 	})
-	outsideClicks = retain(send(class("NSEvent"), "addGlobalMonitorForEventsMatchingMask:handler:", mask, uintptr(blk)))
+	b.outsideClicks = retain(send(class("NSEvent"), "addGlobalMonitorForEventsMatchingMask:handler:", mask, uintptr(blk)))
 	b.watchAnchorPresses()
 }
 
-// anchorPresses is the monitor of presses in the app that eats a press on
-// the anchor of a focusable flyout, which only closes the flyout, as
-// AppKit's transient popovers eat a press on their positioning rect: the
-// press would make the parent key, which closes the flyout before the
-// release clicks what opened it, which would open it again. The press's
-// drags and release are eaten too. Presses elsewhere go on to what is
-// under the pointer. It is made once, with outsideClicks.
-var anchorPresses id
-
-// eatingPress is the type of the release that ends a press anchorPresses
-// ate, or 0. Main thread only.
-var eatingPress int
-
 func (b *Backend) watchAnchorPresses() {
+	var eatingPress int
 	// left, right and other mouse down, up and dragged
 	const mask = 1<<1 | 1<<3 | 1<<25 | 1<<2 | 1<<4 | 1<<26 | 1<<6 | 1<<7 | 1<<27
 	blk := newBlock(func(_ objc.Block, ev id) id {
@@ -1311,7 +1290,7 @@ func (b *Backend) watchAnchorPresses() {
 		}
 		return ev
 	})
-	anchorPresses = retain(send(class("NSEvent"), "addLocalMonitorForEventsMatchingMask:handler:", mask, uintptr(blk)))
+	b.anchorPresses = retain(send(class("NSEvent"), "addLocalMonitorForEventsMatchingMask:handler:", mask, uintptr(blk)))
 }
 
 // flyoutAnchoredAt returns the focusable flyout that shows in a panel

@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 var profileMu sync.Mutex
@@ -28,10 +29,10 @@ func (h *ResearchManager) prepareProfile(work string) error {
 	profileMu.Lock()
 	defer profileMu.Unlock()
 	if fsutil.FolderContains(source, profile) || fsutil.FolderContains(profile, source) {
-		return errors.New("The private Feynman profile overlaps the user profile.")
+		return usererror.New("The private Feynman profile overlaps the user profile.")
 	}
 	if fsutil.CanonicalPath(agent) != agent {
-		return errors.New("The private Feynman agent directory is redirected.")
+		return usererror.New("The private Feynman agent directory is redirected.")
 	}
 	if err := os.MkdirAll(agent, 0700); err != nil {
 		return err
@@ -91,14 +92,14 @@ func linkProfileEntries(source, dest string, exclusions ...string) error {
 func (h *ResearchManager) writeProfileTrust(agent, home, work string) error {
 	path := filepath.Join(agent, "trust.json")
 	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
-		return errors.New("The private Feynman trust file is redirected.")
+		return usererror.New("The private Feynman trust file is redirected.")
 	}
 	research := filepath.Join(fsutil.CanonicalPath(h.dataDir), "research")
 	prior := map[string]bool{}
 	before, err := os.ReadFile(path)
 	if err == nil {
 		if json.Unmarshal(before, &prior) != nil || prior == nil {
-			return errors.New("The private Feynman trust file is invalid.")
+			return usererror.New("The private Feynman trust file is invalid.")
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err

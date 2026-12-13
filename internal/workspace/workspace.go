@@ -29,9 +29,17 @@ const (
 	WindowPageWorkspace WindowPage = "workspace"
 )
 
+type PresentationOrigin uint8
+
+const (
+	PresentInWorkspace PresentationOrigin = iota
+	PresentFromHome
+	SwitchFromHome
+)
+
 type WorkspacePresentation struct {
-	Root     string
-	FromHome bool
+	Root   string
+	Origin PresentationOrigin
 }
 
 type WorkspaceSnapshot struct {
@@ -474,11 +482,17 @@ func (h *Service) ActivateWorkspace(ctx context.Context, workspaceID string) err
 	if w == nil {
 		return errNoWorkspace
 	}
-	h.activateWorkspace(w)
+	fromHome := h.activateWorkspace(w, true)
 	h.presentWorkspaceDocument(w)
 	if w.win != nil {
 		w.win.Show()
 		w.win.Focus()
+	}
+	if fromHome {
+		if h.settings != nil {
+			h.rememberRoot(w.root)
+		}
+		h.emitPresentation(w, SwitchFromHome)
 	}
 	return nil
 }
@@ -566,11 +580,19 @@ func (h *Service) presentWorkspaceDocument(w *workspace) {
 }
 
 func (h *Service) presentWorkspace(w *workspace, fromHome bool) {
+	origin := PresentInWorkspace
+	if fromHome {
+		origin = PresentFromHome
+	}
+	h.emitPresentation(w, origin)
+}
+
+func (h *Service) emitPresentation(w *workspace, origin PresentationOrigin) {
 	if w != nil && w.win != nil {
 		h.mu.Lock()
 		w.homePresentationPending = false
 		h.mu.Unlock()
-		_ = WorkspacePresented.Emit(w.win, WorkspacePresentation{Root: w.root, FromHome: fromHome})
+		_ = WorkspacePresented.Emit(w.win, WorkspacePresentation{Root: w.root, Origin: origin})
 	}
 }
 

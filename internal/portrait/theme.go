@@ -80,7 +80,7 @@ var Shell = ShellTokens{
 	WelcomeRecentName:      TypeStyle{FontSans, 13, 22, 0},
 	WelcomeChrome:          72, WelcomeChromeButton: 40, WelcomeRecentRow: 22,
 	WelcomeGutterRatio: 0.065, WelcomeSubtitleWidth: 0.4,
-	WelcomeKickerGap: 12, WelcomeSubtitleGap: 14, WelcomeActionsGap: 30, WelcomeActionLinkGap: 28, WelcomeFootnoteBottom: 40, WelcomeClusterLift: 24,
+	WelcomeKickerGap: 12, WelcomeSubtitleGap: 14, WelcomeActionsGap: 30, WelcomeActionLinkGap: 12, WelcomeFootnoteBottom: 40, WelcomeClusterLift: 24,
 }
 
 const (

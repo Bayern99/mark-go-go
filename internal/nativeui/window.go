@@ -278,11 +278,15 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 			}
 		})
 		workspace.WorkspacePresented.Listen(w.win, func(presented workspace.WorkspacePresentation) {
-			if presented.FromHome {
-				w.shell.queueHomeWorkspaceEntry()
-			}
 			w.refresh()
 			if w.snapshot.Page == workspace.WindowPageWorkspace && fsutil.SameRoot(w.snapshot.Root, presented.Root) {
+				if presented.Origin == workspace.SwitchFromHome && w.shell.settingsOpen && w.snapshot.ActiveID == "" {
+					w.shell.clearHomeWorkspaceEntry()
+					return
+				}
+				if presented.Origin != workspace.PresentInWorkspace {
+					w.shell.queueHomeWorkspaceEntry()
+				}
 				w.shell.hideSidebar = false
 				w.shell.outline = false
 				if width, _ := w.win.ContentSize(); width < sidebarDocksAt {

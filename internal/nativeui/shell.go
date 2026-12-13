@@ -109,13 +109,14 @@ type Shell struct {
 	Plates   *plates.Store
 	WindowID string
 
-	artRequest     workspaceArtRequest
-	artLoad        *plates.WorkspaceLoad
-	openingEnabled bool
-	openingPlate   *ui.Bitmap
-	sidebarArtwork bool
-	sidebarRelief  *ui.Bitmap
-	sidebarArtList ui.Handle
+	artRequest      workspaceArtRequest
+	artLoad         *plates.WorkspaceLoad
+	openingEnabled  bool
+	openingPlate    *ui.Bitmap
+	sidebarArtwork  bool
+	sidebarRelief   *ui.Bitmap
+	sidebarArtList  ui.Handle
+	workspaceSearch ui.Handle
 
 	ready, outline, navFocus                bool
 	openDrawer                              drawerKind
@@ -179,17 +180,18 @@ type Shell struct {
 	splitter                                splitPhase
 	researchMotion                          bool
 	plate                                   plateState
-	plateSlotHeld                           bool
+	plateStore                              *plates.Store
 	plateAwaiting                           bool
 	platePainted, plateReleased, shownPlate *ui.Bitmap
-	homeEntryPending, homeEntryKeyboard     bool
-	homeEntryHold                           bool
-
-	homeEntryPhase   sceneryPhase
-	homeEntryOpacity float32
-	homeEntrySpace   portrait.Space
-	homeEntryDark    bool
-	homeEntryPlate   *ui.Bitmap
+	workspaceCoverEnabled                   bool
+	workspaceCover                          *ui.Bitmap
+	workspaceThumbLimit                     ui.Point
+	homeEntryKeyboard                       bool
+	homeEntryPhase                          entryPhase
+	homeEntryOpacity                        float32
+	homeEntrySpace                          portrait.Space
+	homeEntryDark                           bool
+	homeEntryPlate                          *ui.Bitmap
 
 	spaceKeyboard                     bool
 	spaceKeys                         portrait.KeyTrigger
@@ -197,6 +199,7 @@ type Shell struct {
 	sceneryShownDark, sceneryFromDark bool
 	sceneryOpacity                    float32
 	sceneryShown, sceneryFrom         portrait.Space
+	sceneryFromColors                 portrait.Scenery
 	sceneryFromPlate                  *ui.Bitmap
 }
 
@@ -307,7 +310,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.checkpoints = false
 	}
 	doc := activeDocument(m.Workspace)
-	if m.Workspace.Page != workspace.WindowPageHome && !s.homeEntryPending && !s.homeEntryHold && !s.homeEntryPhase.active() && (s.plateSlotHeld || s.plate.phase == plateLoading) {
+	if s.plateStore != nil && s.plateStore != s.Plates {
 		s.releasePlates()
 	}
 	if c.Shortcut(ui.Ctrl, ui.KeyTab) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
@@ -356,17 +359,19 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		c.Invalidate()
 		s.captureSettingsFocus(c, a)
 		s.workspaceMenu = false
-		s.clearSceneryFade()
+		if s.shownPlate != nil || s.sceneryFromPlate != nil {
+			s.clearSceneryFade()
+		}
 		s.shownPlate = nil
 		s.plateAwaiting = false
 	}
 	if returning {
 		c.Invalidate()
 		s.sidebarInstant = true
-		if s.windowPage == workspace.WindowPageHome {
-			s.homeFocus = true
-		} else if s.settingsReturnFocus != nil && s.activeID == s.settingsReturnDocument {
+		if s.settingsReturnFocus != nil && s.activeID == s.settingsReturnDocument {
 			s.settingsReturnFocus.Focus(c)
+		} else if s.windowPage == workspace.WindowPageHome {
+			s.homeFocus = true
 		}
 		s.settingsReturnFocus = nil
 	}
@@ -389,14 +394,21 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 	s.sidebarDocked, s.researchDocked = sidebarDocked, researchDocked
 	systemDark := c.Theme().Dark
 	s.dark = m.Appearance.IsDark(systemDark)
+	s.workspaceCoverEnabled = s.wantsWorkspaceCover(c, m, doc)
+	s.workspaceCover = nil
+	if !s.workspaceCoverEnabled || s.artRequest.store != s.Plates || s.artRequest.space != spaceOf(m).Name || s.artRequest.dark != s.dark {
+		s.workspaceThumbLimit = ui.Point{}
+	}
 	if m.Workspace.Page == workspace.WindowPageWorkspace {
 		s.prepareHomeWorkspaceEntry(c, m)
-	} else {
-		s.homeEntryPending = false
-		s.homeEntryHold = false
-		if s.homeEntryPhase.active() {
+	} else if s.homeEntryPlate != nil {
+		if m.Workspace.Page == workspace.WindowPageHome {
+			s.clearHomeWorkspaceEntry()
+		} else {
 			s.releasePlates()
 		}
+	} else if s.homeEntryPhase != entryIdle {
+		s.clearHomeWorkspaceEntry()
 	}
 	portrait.Use(spaceOf(m), s.dark)
 	t := portrait.ThemePtr()
@@ -409,17 +421,30 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		a.Drop(slices.Clone(paths))
 	}
 	var coverPlate *ui.Bitmap
-	if !s.settingsVisible {
-		if m.Workspace.Page == workspace.WindowPageHome && m.Message == "" && m.Workspace.RestoreError == "" {
-			coverPlate = s.welcomePlate(c, m, width, height)
-		} else if !s.homeEntryPhase.active() && !s.homeEntryHold {
-			s.releasePlates()
+	showCover := false
+	s.plateAwaiting = false
+	switch {
+	case m.Workspace.Page == workspace.WindowPageHome && !s.settingsVisible && m.Message == "" && m.Workspace.RestoreError == "":
+		coverPlate = s.welcomePlate(c, m, width, height)
+		showCover = coverPlate != nil || s.plateAwaiting
+	case s.workspaceCoverEnabled:
+		if s.workspaceThumbLimit.X == 0 {
+			s.workspaceCover = s.loadFullPlate(c, spaceOf(m))
 		}
+	case m.Workspace.Page == workspace.WindowPageHome && s.settingsVisible:
+		if s.plateStore != nil {
+			s.plateStore.SetWindowActive(s.WindowID)
+		}
+	case s.homeEntryPhase == entryIdle:
+		s.releasePlates()
 	}
-	if coverPlate != nil && !s.homeCover {
+	if showCover && !s.homeCover && !returning {
 		s.homeFocus = true
 	}
-	s.homeCover = coverPlate != nil
+	s.homeCover = showCover
+	if m.Workspace.Page != workspace.WindowPageHome && s.homeEntryPhase == entryIdle {
+		s.shownPlate, s.sceneryFromPlate = nil, nil
+	}
 	s.syncWorkspaceArt(c, m, doc)
 	root.Children(func() {
 		scenery := ui.Column(c).Fill().TextColor(portrait.Colors.Ink).Font(portrait.FontSans)
@@ -431,26 +456,27 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			}
 		}
 		scenery.Children(func() {
-			if coverPlate != nil {
-				s.syncScenery(c, spaceOf(m), coverPlate)
+			if showCover {
+				space := spaceOf(m)
+				if coverPlate == nil {
+					s.shownPlate = nil
+					s.clearSceneryFade()
+				} else {
+					space.Paint(scenery, false)
+				}
+				s.syncScenery(c, space, coverPlate)
 				s.stepSceneryFade(scenery)
-				s.syncWindowActivePlates(spaceOf(m), coverPlate)
-				spaceOf(m).Paint(scenery, false)
+				s.syncWindowActivePlates(space, coverPlate)
 				s.welcomeStage(c, m, a, coverPlate, width, height)
 				return
 			}
 			s.syncScenery(c, spaceOf(m), nil)
-			sceneryOpacity := s.stepSceneryFade(scenery)
+			s.stepSceneryFade(scenery)
 			homeEntryOpacity := s.stepHomeWorkspaceEntry(scenery)
 			if !s.settingsVisible {
-				s.syncWindowActivePlates(spaceOf(m), nil)
+				s.syncWindowActivePlates(spaceOf(m), s.workspaceCover)
 			}
-			spaceOf(m).Paint(scenery, translucent)
-			if sceneryOpacity > 0 {
-				veil := ui.Box(c.Key("scenery-fade")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(-1).IgnoreInput(true).AccessHidden(true)
-				s.sceneryFrom.Paint(veil, translucent && s.sceneryFromPlate == nil)
-				veil.Opacity(sceneryOpacity)
-			}
+			s.paintScenery(c, scenery, translucent)
 			s.drawHomeWorkspaceEntry(c, homeEntryOpacity)
 			if s.settingsVisible {
 				s.settings(c, width, m, a, slots)
@@ -600,15 +626,19 @@ func (s *Shell) syncScenery(c *ui.Context, space portrait.Space, plate *ui.Bitma
 	}
 	if !s.sceneryPhase.active() {
 		s.sceneryFrom, s.sceneryFromDark, s.sceneryFromPlate = s.sceneryShown, s.sceneryShownDark, s.shownPlate
+		s.sceneryFromColors = s.sceneryShown.Scenery()
+	} else if plate == nil && s.shownPlate == nil && s.sceneryFromPlate == nil {
+		s.sceneryFromColors = s.sceneryColors()
+		s.sceneryPhase = sceneryFadeStart
 	}
 	s.sceneryPhase = s.sceneryPhase.beginFade()
 	s.sceneryShown, s.sceneryShownDark, s.shownPlate = space, s.dark, plate
 }
 
-func (s *Shell) stepSceneryFade(host ui.Element) float32 {
+func (s *Shell) stepSceneryFade(host ui.Element) {
 	if !s.sceneryPhase.active() {
 		s.sceneryOpacity = 0
-		return 0
+		return
 	}
 	if s.sceneryPhase == sceneryFadeStart {
 		host.Jump(sceneryFadeKey{}, 1)
@@ -620,10 +650,25 @@ func (s *Shell) stepSceneryFade(host ui.Element) float32 {
 	})
 	if opacity <= 0 {
 		s.clearSceneryFade()
-		return 0
+		return
 	}
 	s.sceneryOpacity = opacity
-	return opacity
+}
+
+func (s *Shell) sceneryColors() portrait.Scenery {
+	return s.sceneryFromColors.Mix(s.sceneryShown.Scenery(), 1-s.sceneryOpacity)
+}
+
+func (s *Shell) paintScenery(c *ui.Context, host ui.Element, translucent bool) {
+	if s.sceneryOpacity > 0 && s.sceneryFromPlate == nil {
+		s.sceneryColors().Paint(host, translucent)
+		return
+	}
+	s.sceneryShown.Paint(host, translucent)
+	if s.sceneryOpacity > 0 {
+		veil := ui.Box(c.Key("scenery-fade")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(-1).IgnoreInput(true).AccessHidden(true)
+		s.sceneryFrom.Paint(veil, false).Opacity(s.sceneryOpacity)
+	}
 }
 
 func (s *Shell) clearSceneryFade() {
@@ -631,6 +676,7 @@ func (s *Shell) clearSceneryFade() {
 	s.sceneryOpacity = 0
 	s.sceneryFrom = portrait.Space{}
 	s.sceneryFromDark = false
+	s.sceneryFromColors = portrait.Scenery{}
 	s.sceneryFromPlate = nil
 }
 

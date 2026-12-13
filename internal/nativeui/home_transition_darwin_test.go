@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +13,21 @@ import (
 )
 
 func TestHomeWorkspaceEntryServicePresentationAfterWorkspaceFrame(t *testing.T) {
+	checkPresentedWorkspace(t, (*workspace.Service).Resume)
+}
+
+func TestHomeWorkspaceEntryByWorkspaceID(t *testing.T) {
+	checkPresentedWorkspace(t, func(host *workspace.Service, ctx context.Context) error {
+		snapshot, err := host.Snapshot(ctx)
+		if err != nil {
+			return err
+		}
+		return host.ActivateWorkspace(ctx, selectedWorkspaceID(t, snapshot))
+	})
+}
+
+func checkPresentedWorkspace(t *testing.T, present func(*workspace.Service, context.Context) error) {
+	t.Helper()
 	if !feedbackApp(t) {
 		return
 	}
@@ -49,7 +65,7 @@ func TestHomeWorkspaceEntryServicePresentationAfterWorkspaceFrame(t *testing.T) 
 		})
 	}
 	t.Cleanup(func() { AfterWorkspaceChange = previousAfterWorkspaceChange })
-	if err := host.Resume(w.ctx); err != nil {
+	if err := present(host, w.ctx); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -136,21 +152,21 @@ func checkHomeWorkspaceEntryInput(t *testing.T, keyboard bool) {
 		if w.snapshot.Page != workspace.WindowPageWorkspace {
 			return false
 		}
-		if w.shell.homeEntryPending {
+		if w.shell.homeEntryPhase == entryQueued {
 			if !keyboard && w.shell.shownPlate == nil {
 				t.Error("pointer presentation lost the shown plate before drawing")
 			}
 			app.Frame()
 		}
 		started = started || w.shell.homeEntryPhase.active() || w.shell.homeEntryPlate != nil
-		return !w.shell.homeEntryPending && !w.shell.homeEntryHold
+		return w.shell.homeEntryPhase != entryQueued && w.shell.homeEntryPhase != entryWaiting
 	})
 	if keyboard && started {
 		t.Error("keyboard Return played the photographic entry fade")
 	}
 	if !keyboard && !started {
 		mygo.RunOnMain(func() {
-			t.Errorf("pointer click did not play the photographic entry fade: active %v plate %v pending %v hold %v keyboard %v opacity %v", w.shell.homeEntryPhase.active(), w.shell.homeEntryPlate != nil, w.shell.homeEntryPending, w.shell.homeEntryHold, w.shell.homeEntryKeyboard, w.shell.homeEntryOpacity)
+			t.Errorf("pointer click did not play the photographic entry fade: active %v plate %v pending %v hold %v keyboard %v opacity %v", w.shell.homeEntryPhase.active(), w.shell.homeEntryPlate != nil, w.shell.homeEntryPhase == entryQueued, w.shell.homeEntryPhase == entryWaiting, w.shell.homeEntryKeyboard, w.shell.homeEntryOpacity)
 		})
 	}
 }

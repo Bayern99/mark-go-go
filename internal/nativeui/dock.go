@@ -101,7 +101,9 @@ func (s *Shell) workspacePanes(c *ui.Context, host ui.Element, width float32, do
 			}
 			ui.Row(c.Key("document-stage")).Grow(1).MinHeight(collapsible).FillWidth().AlignItems(ui.Stretch).Children(func() {
 				ui.Column(c.Key("document-pane")).Grow(1).MinWidth(0).FillHeight().Padding(inset, inset*(1-right/2), inset, s.sidebarEdge).Children(func() {
-					s.page(c, doc, *m, *a, slots)
+					rightShown := (clamp(s.rightWidth, portrait.Shell.ResearchMin, maxRight) + 1) * right
+					pageWidth := width - s.sidebarShown - s.sidebarEdge - rightShown - inset*(1-right/2)
+					s.page(c, doc, *m, *a, slots, pageWidth)
 				})
 				s.dockPane(c, dockSpec{
 					trailing: true, open: s.researchDocked, progress: right, preferred: &s.rightWidth,

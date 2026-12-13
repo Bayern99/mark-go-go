@@ -87,6 +87,8 @@ func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
 		t.Fatalf("Workspace frame released the source plate before presentation: slots = %d", got)
 	}
+	gapX, gapY := sceneryGap(t, app)
+	heldPixel := sceneryRGB(app, gapX, gapY)
 	model.Workspace.HomePresentationPending = false
 	shell.queueHomeWorkspaceEntry()
 	app.Frame()
@@ -96,12 +98,61 @@ func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
 		t.Fatalf("opening ordered transition retained %d plates, want 1", got)
 	}
+	if openingPixel := sceneryRGB(app, gapX, gapY); openingPixel != heldPixel {
+		t.Fatalf("starting the fade changed the background from %v to %v", heldPixel, openingPixel)
+	}
 	app.Advance(portrait.Motion.Scenery + 20*time.Millisecond)
 	if shell.homeEntryPhase.active() || shell.homeEntryPlate != nil {
 		t.Fatal("ordered transition did not settle")
 	}
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 0 {
 		t.Fatalf("settled ordered transition retained %d plates", got)
+	}
+	if settledPixel := sceneryRGB(app, gapX, gapY); settledPixel == heldPixel {
+		t.Fatalf("the fade never left the held background %v", heldPixel)
+	}
+}
+
+func TestHomeWorkspaceEntryRapidReturnKeepsTheWelcomePlate(t *testing.T) {
+	shell, model, app := newHomeWorkspaceEntryApp(t, "rapid-home-return", "MetalWater", false, ui.Preferences{}, true)
+	plate := shell.shownPlate
+	shell.queueHomeWorkspaceEntry()
+	showHomeWorkspaceEntryTarget(model)
+	app.Frame()
+	app.Advance(portrait.Motion.Scenery / 2)
+	if !shell.homeEntryPhase.active() {
+		t.Fatal("the return needs to interrupt a running fade")
+	}
+	model.Workspace.Page = workspace.WindowPageHome
+	app.Frame()
+	mustWelcomeAccess(t, app, ui.RoleImage, mustSpace(t, "MetalWater").Label+" welcome plate")
+	if shell.shownPlate != plate || shell.homeEntryPhase.active() || shell.homeEntryPlate != nil {
+		t.Fatal("returning Home replaced the live plate or kept the interrupted fade")
+	}
+	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
+		t.Fatalf("returned Home kept %d plate slots, want 1", got)
+	}
+}
+
+func TestHomeSettingsReturnsFocusToItsKeyboardOpener(t *testing.T) {
+	_, _, app := newHomeWorkspaceEntryApp(t, "home-settings-return", "MetalWater", false, ui.Preferences{}, true)
+	for range 12 {
+		if app.Focused("Settings") {
+			break
+		}
+		app.Key(0, ui.KeyTab)
+	}
+	if !app.Focused("Settings") {
+		t.Fatal("Tab did not reach the Home settings button")
+	}
+	for range 2 {
+		app.Key(0, ui.KeyEnter)
+		mustWelcomeAccess(t, app, ui.RoleMain, "Settings")
+		app.Key(0, ui.KeyEscape)
+		mustWelcomeAccess(t, app, ui.RoleMain, "Document")
+		if !app.Focused("Settings") {
+			t.Fatal("closing Settings did not return focus to its Home opener")
+		}
 	}
 }
 

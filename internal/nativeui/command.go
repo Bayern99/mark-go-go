@@ -109,6 +109,7 @@ func (s *Shell) captureCommandFocus(c *ui.Context, a Actions) {
 		capture(a.CommandFocus())
 	}
 	capture(&s.filterReturn)
+	capture(&s.workspaceSearch)
 	capture(&bar.trigger)
 }
 

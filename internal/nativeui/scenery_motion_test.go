@@ -51,6 +51,11 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 	})
 	t.Run("command enter", func(t *testing.T) {
 		shell, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
+		chooseSpace(t, shell, app, "Bing Fire")
+		app.Advance(50 * time.Millisecond)
+		if !shell.sceneryPhase.active() {
+			t.Fatal("pointer Space selection did not begin a fade")
+		}
 		app.Key(ui.Cmd, ui.KeyK)
 		app.Type("Space: Jia Wood")
 		app.Key(0, ui.KeyEnter)
@@ -59,9 +64,17 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 		}
 	})
 	t.Run("reduce motion", func(t *testing.T) {
-		shell, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{ReduceMotion: true})
+		shell, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
 		chooseSpace(t, shell, app, "Jia Wood")
-		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "JiaWood" {
+		if !shell.sceneryPhase.active() {
+			t.Fatal("pointer Space selection did not begin a fade")
+		}
+		app.SetPreferences(ui.Preferences{ReduceMotion: true})
+		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 {
+			t.Fatal("reducing motion did not finish the running fade")
+		}
+		chooseSpace(t, shell, app, "Bing Fire")
+		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "BingFire" {
 			t.Fatalf("reduced motion faded: fading %v opacity %v space %s", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryShown.Name)
 		}
 	})
@@ -91,6 +104,9 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 	t.Run("light to dark", func(t *testing.T) {
 		shell, model, app := newSceneryApp(t, "WuEarth", ui.Preferences{})
 		openAppearanceSettings(t, shell, app)
+		if err := app.Click("Space: Jia Wood"); err != nil {
+			t.Fatal(err)
+		}
 		if err := app.Click("Dark"); err != nil {
 			t.Fatal(err)
 		}
@@ -255,33 +271,56 @@ func TestTwoShellsFadeIndependently(t *testing.T) {
 }
 
 func TestRapidSpaceChangesSettleOnTheLatest(t *testing.T) {
+	for _, screen := range []string{"Workspace", "Settings"} {
+		t.Run(screen, func(t *testing.T) {
+			shell, model, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
+			x, y := sceneryGap(t, app)
+			selectSpace := func(name, _ string) {
+				model.Spaces[model.Workspace.Root] = name
+				app.Frame()
+			}
+			if screen == "Settings" {
+				openAppearanceSettings(t, shell, app)
+				x, y = 24, 700
+				selectSpace = func(_, label string) {
+					if err := app.Click("Space: " + label); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			pixel := func() [3]uint8 { return sceneryRGB(app, x, y) }
+			selectSpace("JiaWood", "Jia Wood")
+			for _, change := range []struct{ name, label string }{
+				{"BingFire", "Bing Fire"}, {"WuEarth", "Wu Earth"},
+			} {
+				app.Advance(50 * time.Millisecond)
+				before := pixel()
+				selectSpace(change.name, change.label)
+				if got := pixel(); got != before {
+					t.Fatalf("selecting %s jumped from %v to %v on the input frame", change.label, before, got)
+				}
+				if !shell.sceneryPhase.active() {
+					t.Fatalf("selecting %s stopped the running transition", change.label)
+				}
+			}
+			app.Advance(portrait.Motion.Scenery + 20*time.Millisecond)
+			if shell.sceneryPhase.active() || shell.sceneryShown.Name != "WuEarth" || shell.sceneryFromPlate != nil || !pixelWithin(pixel(), mustSpace(t, "WuEarth")) {
+				t.Fatalf("rapid selection settled at %v with a running fade = %v", pixel(), shell.sceneryPhase.active())
+			}
+		})
+	}
+}
+
+func TestSettingsKeepsTheRunningSpaceTransition(t *testing.T) {
 	shell, model, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
-	root := model.Workspace.Root
-	model.Spaces[root] = "JiaWood"
+	model.Spaces[model.Workspace.Root] = "BingFire"
 	app.Frame()
-	app.Advance(100 * time.Millisecond)
-	mid := shell.sceneryOpacity
-	if mid <= 0 || mid >= 1 {
-		t.Fatalf("mid opacity = %v", mid)
-	}
-	model.Spaces[root] = "BingFire"
-	app.Frame()
-	if shell.sceneryOpacity <= 0 || shell.sceneryOpacity >= 1 || shell.sceneryOpacity > mid+0.02 {
-		t.Fatalf("retarget opacity = %v, want it to continue from %v", shell.sceneryOpacity, mid)
-	}
-	if shell.sceneryFrom.Name != "FiveElements" || shell.sceneryShown.Name != "BingFire" {
-		t.Fatalf("retarget from %s toward %s", shell.sceneryFrom.Name, shell.sceneryShown.Name)
-	}
-	model.Spaces[root] = "WuEarth"
-	app.Frame()
-	app.Advance(portrait.Motion.Scenery)
-	wu, _ := portrait.SpaceNamed("WuEarth")
-	if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || shell.sceneryFromPlate != nil || shell.sceneryShown.Name != "WuEarth" {
-		t.Fatalf("rapid switch settled fading %v opacity %v plate %v space %s", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryFromPlate != nil, shell.sceneryShown.Name)
-	}
-	gapX, gapY := sceneryGap(t, app)
-	if pixel := sceneryRGB(app, gapX, gapY); !pixelWithin(pixel, wu) {
-		t.Fatalf("settled field %v is not Wu Earth", pixel)
+	app.Advance(50 * time.Millisecond)
+	const x, y = 24, 700
+	before := sceneryRGB(app, x, y)
+	openAppearanceSettings(t, shell, app)
+	if got := sceneryRGB(app, x, y); got != before || !shell.sceneryPhase.active() {
+		t.Fatalf("opening Settings changed the running scenery from %v to %v", before, got)
 	}
 }
 

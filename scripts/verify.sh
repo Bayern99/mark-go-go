@@ -65,8 +65,8 @@ checks() {
   local staticcheck=honnef.co/go/tools/cmd/staticcheck@v0.8.2
   echo "==> Checking modules, vet, staticcheck and build"
   go mod tidy -diff
-  go vet ./...
-  go run -mod=readonly "$staticcheck" ./...
+  go vet -tags=premerge ./...
+  go run -mod=readonly "$staticcheck" -tags=premerge ./...
   go build ./...
 
   (
@@ -293,7 +293,7 @@ case "${1:-}" in
   checks)
     [ "$#" -eq 1 ] || usage
     checks
-    go test ./internal/nativeui -run "^(${NON_RACE_TESTS})\$" -count=1
+    go test -tags=premerge ./internal/nativeui -run "^(${NON_RACE_TESTS})\$" -count=1
     ;;
   race)
     [ "$#" -eq 2 ] || usage

@@ -1,8 +1,6 @@
 package nativeui
 
 import (
-	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -240,80 +238,6 @@ func TestHomeWorkspaceEntryMissingPlateAndBusySlotsLandDirectly(t *testing.T) {
 		}
 		mustWelcomeAccess(t, app, ui.RoleMain, "Document")
 	})
-}
-
-func TestHomeWorkspaceEntryRealPlateFileContrast(t *testing.T) {
-	for _, space := range portrait.Spaces {
-		for _, dark := range []bool{false, true} {
-			appearance := "light"
-			if dark {
-				appearance = "dark"
-			}
-			t.Run(space.Name+"/"+appearance, func(t *testing.T) {
-				windowID := "entry-contrast-" + space.Name + "-" + appearance
-				store := plates.NewFromResources(filepath.Join("..", "..", "resources", "plates"))
-				t.Cleanup(func() { store.ReleaseWindow(windowID) })
-				if _, ok := store.Full(windowID, space, dark); !ok {
-					t.Fatal("failed to decode the real Home plate")
-				}
-				model := homeWorkspaceEntryModel(space.Name, dark)
-				model.Feynman = true
-				for i := 1; i <= 16; i++ {
-					name := fmt.Sprintf("File %02d.md", i)
-					model.Navigation.Entries = append(model.Navigation.Entries, workspace.NavEntry{
-						ID: name, Kind: "file", Name: name, Path: model.Workspace.Root + "/" + name,
-					})
-				}
-				text := ""
-				model.DocumentText = &text
-				shell := &Shell{Plates: store, WindowID: windowID}
-				slots := homeWorkspaceEntrySlots(model.DocumentText)
-				slots.Research = func(c *ui.Context) { ui.Text(c, "Research") }
-				app := ui.NewTester(func(c *ui.Context) {
-					shell.Draw(c, model.Model, Actions{}, slots)
-				}, 1280, 820)
-				app.SetScale(2)
-				app.Frame()
-				shell.queueHomeWorkspaceEntry()
-				showHomeWorkspaceEntryTarget(&model)
-				app.Frame()
-				if !shell.homeEntryPhase.active() || shell.homeEntryPlate == nil {
-					t.Fatal("real plate did not start the pointer entry")
-				}
-				assertHomeEntryFileContrast(t, app, model.Navigation.Entries, "opening")
-				app.Advance(100 * time.Millisecond)
-				assertHomeEntryFileContrast(t, app, model.Navigation.Entries, "100ms")
-			})
-		}
-	}
-}
-
-func assertHomeEntryFileContrast(t *testing.T, app *ui.Tester, entries []workspace.NavEntry, phase string) {
-	t.Helper()
-	img := app.Image()
-	tree, ok := app.AccessByRole(ui.RoleTree, "Workspace files")
-	if !ok {
-		t.Fatalf("%s has no Files tree", phase)
-	}
-	clear := ui.Rect{X: tree.Bounds.X, Y: tree.Bounds.Y + tree.Bounds.H*scrollEdgeFade, W: tree.Bounds.W, H: tree.Bounds.H * (1 - 2*scrollEdgeFade)}
-	checked := 0
-	for _, entry := range entries {
-		row, ok := app.AccessByRole(ui.RoleTreeItem, entry.Name)
-		if !ok || row.Offscreen || row.Bounds.Y < clear.Y || row.Bounds.Y+row.Bounds.H > clear.Y+clear.H {
-			continue
-		}
-		text, ok := app.FindText(entry.Name)
-		if !ok {
-			t.Fatalf("%s has no rendered text for %s", phase, entry.Name)
-		}
-		if err := settingsInkError(img, text, row.Bounds, text.X+text.W+2, ui.Rect{}, portrait.Colors.Ink2, 4.5); err != nil {
-			t.Errorf("%s %s: %v", phase, entry.Name, err)
-		}
-		checked++
-	}
-	if checked < 8 {
-		t.Fatalf("%s checked %d real file rows, want at least 8", phase, checked)
-	}
 }
 
 func TestHomeWorkspaceEntryMatchesDarkPlateIdentity(t *testing.T) {

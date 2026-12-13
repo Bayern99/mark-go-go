@@ -6,7 +6,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/export"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestCSSFreezesEverySpaceAndPrintsLight(t *testing.T) {
@@ -58,10 +58,10 @@ func TestCSSResolvesLegacySpaceAliases(t *testing.T) {
 }
 
 func TestColorSerialization(t *testing.T) {
-	if got := Color(ui.Hex("#A1B2C3")); got != "#a1b2c3" {
+	if got := Color(s.Hex("#A1B2C3")); got != "#a1b2c3" {
 		t.Fatalf("opaque color = %q", got)
 	}
-	if got := Color(ui.RGBA(1, 2, 3, 0.5)); got != "rgba(1, 2, 3, 0.502)" {
+	if got := Color(s.RGBA(1, 2, 3, 0.5)); got != "rgba(1, 2, 3, 0.502)" {
 		t.Fatalf("translucent color = %q", got)
 	}
 	if got := NamedColor("chart4"); got != "var(--chart-4)" {

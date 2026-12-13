@@ -5,12 +5,12 @@ import (
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/export/theme"
-	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/syntax"
 )
 
 func CodeHTML(source, language string) string {
 	var b strings.Builder
-	lang := editor.LanguageNamed(language)
+	lang := syntax.LanguageNamed(language)
 	lines := strings.Split(strings.TrimSuffix(source, "\n"), "\n")
 	if lang == nil || lang.Tokenizer == nil {
 		for i, line := range lines {

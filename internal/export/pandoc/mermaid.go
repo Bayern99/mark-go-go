@@ -14,6 +14,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/export"
 	"github.com/Bayern99/mark-go-go/internal/markdown/svgfigure"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	mermaid "github.com/zkrebbekx/go-mermaid"
 )
@@ -21,7 +22,7 @@ import (
 var renderMermaidSVG = svgfigure.RenderMermaidSVG
 var parseSVG = ui.ParseSVG
 
-func opaqueHex(fg, bg ui.Color) string {
+func opaqueHex(fg, bg s.Color) string {
 	alpha := float64(fg.A) / 255
 	blend := func(a, b uint8) uint8 {
 		return uint8(math.Round(float64(a)*alpha + float64(b)*(1-alpha)))
@@ -55,7 +56,7 @@ func portraitMermaidPalette(options export.Options) mermaid.Palette {
 	if !ok {
 		space = portrait.DefaultSpace
 	}
-	colors := portrait.Snapshot(space, false).Colors
+	colors := portrait.Resolve(space, false).Colors
 	paper := colors.Paper
 	return mermaid.Palette{
 		Background: opaqueHex(paper, paper),

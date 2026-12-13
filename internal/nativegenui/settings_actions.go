@@ -374,12 +374,6 @@ func (p *panel) after(fn func()) {
 		p.runOnUI(fn)
 		return
 	}
-	if p.win != nil {
-		if native := p.win.Native(); native != nil {
-			native.Update(fn)
-			return
-		}
-	}
 	p.pending.add(fn)
 }
 

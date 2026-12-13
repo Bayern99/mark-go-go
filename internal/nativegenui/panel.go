@@ -102,6 +102,7 @@ func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
 		p.refresh = host.RefreshGenUIModels
 		p.confirmSelection = host.ConfirmGenUISelection
 		p.signIn = host.OpenGenUILogin
+		p.runOnUI = win.Native().Update
 		p.openSettings = win.OpenSettings
 		p.startGeneration = p.generate
 		p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) {
@@ -631,7 +632,17 @@ func (v *documentView) reader() *Reading {
 }
 
 func (v *documentView) discardPreview() {
-	v.preview, v.stream = nil, nil
+	if v.preview != nil {
+		v.clearPreviewSources()
+		v.preview = nil
+	}
+	v.stream = nil
+}
+
+func (v *documentView) clearPreviewSources() {
+	v.previewSource = sourcePreviewState{}
+	v.previewAnchors = nil
+	v.previewTargets = nil
 }
 
 func (v *documentView) progressed(step genui.GenerateProgress) {
@@ -646,14 +657,25 @@ func (v *documentView) progressed(step genui.GenerateProgress) {
 		}
 		v.stream = stream
 	}
-	surface, err := v.stream.Push(*step.Preview)
-	if err != nil || surface.tree == nil {
+	surface := v.stream.Push(*step.Preview)
+	if v.preview != nil && v.preview.session != surface.Session {
+		v.clearPreviewSources()
+		v.preview = nil
+	}
+	if surface.tree == nil {
+		if v.preview != nil && v.preview.surface != nil {
+			v.clearPreviewSources()
+			v.preview.surface = nil
+		}
 		return
 	}
 	if v.preview == nil {
+		v.clearPreviewSources()
 		v.preview = &Reading{}
+		v.preview.Load(surface)
+		return
 	}
-	v.preview.Load(surface)
+	v.preview.surface = surface
 }
 
 func statementSource(surface *Surface, sections map[headingKey]workspace.Section, id string) (Reference, workspace.Section, bool) {
@@ -979,7 +1001,8 @@ func highlightCard(reader *Reading, n Node) {
 
 func (v *documentView) drawReading(c *ui.Context) {
 	v.previewTargets = v.previewTargets[:0]
-	v.reader().View(c)
+	reader := v.reader()
+	reader.View(c.Key(reader))
 	v.drawSourcePreview(c, v.previewTargets)
 }
 

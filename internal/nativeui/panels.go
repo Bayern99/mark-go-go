@@ -30,50 +30,67 @@ func (w *Window) Source() *nativeeditor.Document {
 }
 func (w *Window) Publish() error { return w.publish(w.snapshot.ActiveID, 0) }
 func (w *Window) Reveal(offset int) {
-	d := w.Source()
-	if d == nil {
+	doc := w.Active()
+	open := w.documents[doc.ID]
+	if open == nil || open.source == nil {
 		return
 	}
-	if err := d.Reveal(offset); err != nil {
+	returnToGenUI := w.viewMode(doc) == "genui"
+	if returnToGenUI && !w.setMode("preview") {
+		return
+	}
+	if err := open.source.Reveal(offset); err != nil {
 		w.failure = err.Error()
 		return
 	}
 	w.presentWorkspace()
-	if w.viewMode(w.Active()) == "genui" {
-		w.SetMode("preview")
-		w.documents[w.snapshot.ActiveID].returnToGenUI = true
+	if returnToGenUI {
+		open.returnToGenUI = true
 	}
-	w.focusSource = true
 	w.win.Invalidate()
 }
 func (w *Window) SetMode(mode string) {
+	w.setMode(mode)
+}
+
+func (w *Window) setMode(mode string) bool {
 	if w.snapshot.Page == workspace.WindowPageHome {
-		return
+		return false
 	}
-	id := w.snapshot.ActiveID
-	if d := w.documents[id]; d != nil {
-		d.returnToGenUI = false
+	doc := w.Active()
+	id := doc.ID
+	open := w.documents[id]
+	if id == "" || open == nil || open.source == nil {
+		return false
 	}
-	if id == "" || w.Source() == nil || w.viewMode(w.Active()) == mode {
-		return
+	open.returnToGenUI = false
+	if w.viewMode(doc) == mode {
+		return true
 	}
 	if mode != "genui" && mode != "preview" && mode != "markdown" {
-		return
+		return false
 	}
 	if mode == "genui" && !w.PluginEnabled("genui") {
-		return
+		return false
 	}
 	if err := w.host.SetViewMode(w.ctx, id, mode); err != nil {
 		w.failure = err.Error()
-		return
+		return false
+	}
+	for i := range w.snapshot.Documents {
+		if w.snapshot.Documents[i].ID == id {
+			w.snapshot.Documents[i].ViewMode = mode
+			break
+		}
 	}
 	if mode != "genui" {
-		w.Source().SetMode(nativeeditor.Mode(mode))
+		open.source.SetMode(nativeeditor.Mode(mode))
 		w.focusSource = true
 	}
-	if path := w.Active().Path; path != "" {
-		w.setPreference("mgo.viewMode:"+path, mode)
+	if doc.Path != "" {
+		w.setPreference("mgo.viewMode:"+doc.Path, mode)
 	}
+	return true
 }
 
 func (w *Window) ToggleMode() {

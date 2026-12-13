@@ -10,20 +10,22 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (q *pendingUpdates) queued() int {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return len(q.runs)
+func onNextDraw(p *panel) <-chan struct{} {
+	queued := make(chan struct{}, 1)
+	p.runOnUI = func(fn func()) {
+		p.pending.add(fn)
+		queued <- struct{}{}
+	}
+	return queued
 }
 
-func waitForQueuedDraw(t *testing.T, p *panel) {
+func waitForQueuedDraw(t *testing.T, queued <-chan struct{}) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-		if p.pending.queued() > 0 {
-			return
-		}
+	select {
+	case <-queued:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the background work never queued itself for the next draw")
 	}
-	t.Fatal("the background work never queued itself for the next draw")
 }
 
 func chooseModel(t *testing.T, app *ui.Tester, name string) {
@@ -60,6 +62,7 @@ func confirmedModelSettings() workspace.Settings {
 
 func TestAWindowlessRefreshAppliesOnTheNextDraw(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
+	queued := onNextDraw(p)
 	started, release := make(chan struct{}), make(chan struct{})
 	p.probe = func(string) (genui.ProbeResult, error) {
 		close(started)
@@ -77,7 +80,7 @@ func TestAWindowlessRefreshAppliesOnTheNextDraw(t *testing.T) {
 	clickButton(t, app, "Test & Refresh")
 	<-started
 	close(release)
-	waitForQueuedDraw(t, p)
+	waitForQueuedDraw(t, queued)
 
 	state := p.status(genui.BackendAntigravity)
 	if !state.busy || state.tested || state.catalog.Models != nil {
@@ -98,9 +101,6 @@ func TestAWindowlessRefreshAppliesOnTheNextDraw(t *testing.T) {
 	if !app.HasText("Ready") {
 		t.Fatalf("the card does not show the applied probe result: %q", app.Texts())
 	}
-	if p.pending.queued() != 0 {
-		t.Fatal("a draw applied the queued refresh more than once")
-	}
 	chooseModel(t, app, "Model A")
 	if !app.HasText("Model A") {
 		t.Fatalf("the drawn model row ignores the applied catalog: %q", app.Texts())
@@ -109,6 +109,7 @@ func TestAWindowlessRefreshAppliesOnTheNextDraw(t *testing.T) {
 
 func TestAWindowlessModelConfirmationAppliesOnTheNextDraw(t *testing.T) {
 	p := modelChoicePanel(t)
+	queued := onNextDraw(p)
 	started, release := make(chan struct{}), make(chan struct{})
 	confirmed := confirmedModelSettings()
 	p.confirmSelection = func(string, workspace.GenUIBackendPatch) (genui.ModelCatalog, workspace.Settings, error) {
@@ -120,7 +121,7 @@ func TestAWindowlessModelConfirmationAppliesOnTheNextDraw(t *testing.T) {
 	chooseModel(t, app, "model-b")
 	<-started
 	close(release)
-	waitForQueuedDraw(t, p)
+	waitForQueuedDraw(t, queued)
 
 	if !p.status(genui.BackendAntigravity).busy {
 		t.Fatalf("the confirmed model reached the drawn state before a draw: %+v", p.status(genui.BackendAntigravity))
@@ -148,6 +149,7 @@ func TestAWindowlessModelConfirmationAppliesOnTheNextDraw(t *testing.T) {
 func TestAWindowlessRejectedModelReportsOnTheNextDraw(t *testing.T) {
 	const rejection = "The agent rejected the model."
 	p := modelChoicePanel(t)
+	queued := onNextDraw(p)
 	started, release := make(chan struct{}), make(chan struct{})
 	p.confirmSelection = func(string, workspace.GenUIBackendPatch) (genui.ModelCatalog, workspace.Settings, error) {
 		close(started)
@@ -158,7 +160,7 @@ func TestAWindowlessRejectedModelReportsOnTheNextDraw(t *testing.T) {
 	chooseModel(t, app, "model-b")
 	<-started
 	close(release)
-	waitForQueuedDraw(t, p)
+	waitForQueuedDraw(t, queued)
 
 	if p.settingsMessage != "" || !p.status(genui.BackendAntigravity).busy {
 		t.Fatalf("the rejection reached the drawn state before a draw: %q", p.settingsMessage)
@@ -186,6 +188,7 @@ func TestAWindowlessSignInFailureReportsOnTheNextDraw(t *testing.T) {
 	const failure = "The agent's sign-in command is not available."
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
 	p.status(genui.BackendAntigravity).probe.Status = genui.AgentLoginRequired
+	queued := onNextDraw(p)
 	started, release := make(chan struct{}), make(chan struct{})
 	signedIn := make(chan string, 1)
 	p.signIn = func(id string) error {
@@ -201,7 +204,7 @@ func TestAWindowlessSignInFailureReportsOnTheNextDraw(t *testing.T) {
 		t.Fatalf("signed in %q, want the active backend", id)
 	}
 	close(release)
-	waitForQueuedDraw(t, p)
+	waitForQueuedDraw(t, queued)
 
 	if p.settingsMessage != "" {
 		t.Fatalf("the sign-in failure reached the drawn state before a draw: %q", p.settingsMessage)

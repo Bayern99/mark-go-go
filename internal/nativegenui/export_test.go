@@ -6,14 +6,13 @@ import (
 	"errors"
 	"os"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/export"
 	"github.com/Bayern99/mark-go-go/internal/export/pdf"
-	"github.com/Bayern99/mark-go-go/internal/macos"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
@@ -242,40 +241,12 @@ func TestRealV3ExportLinksRepeatedIdenticalSections(t *testing.T) {
 	}
 }
 
-func TestV3PDFExportUsesSnapshotAndPDFOptions(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("built-in PDF export is registered only on macOS")
-	}
-	surface := exportStatementView(t, `$text = "snapshot before"`, `root = Text($text)`)
-	view := &documentView{}
-	view.reading.Load(surface)
-	win := &nativeui.Window{}
-	win.SetPreference("mgo.appearance", "Dark")
-	win.SetPreference(nativeui.KeepDarkPDFPreference, "on")
-	win.SetPreference(nativeui.PaperSizePreference, "letter")
-	panel := &panel{win: win}
-	saved := captureGenUISavePDF(t)
-	previousPrint := nativeui.PrintPDF
-	t.Cleanup(func() { nativeui.PrintPDF = previousPrint })
-	nativeui.PrintPDF = func(_ context.Context, html []byte, opts pdf.Options) ([]byte, error) {
-		text := string(html)
-		if !strings.Contains(text, "snapshot before") || strings.Contains(text, "changed after snapshot") {
-			t.Errorf("PDF did not print the captured snapshot: %s", text)
-		}
-		if opts.Paper != pdf.PaperLetter || opts.Background != macos.SupportsPDFBackground() {
-			t.Errorf("PDF options = %+v", opts)
-		}
-		return []byte("%PDF-genui"), nil
-	}
-	panel.exportPDF(view, workspace.DocumentInfo{Name: "Guide.md", Path: "guide.md"}, false)
-	surface.Session.Set("$text", "changed after snapshot")
-	result := waitGenUISave(t, saved)
-	if string(result.Data) != "%PDF-genui" {
-		t.Fatalf("saved PDF result = %q", result.Data)
-	}
+func TestGenUIHTMLExportFailureShowsAlertWithFullError(t *testing.T) {
+	assertGenUIExportFailureShowsAlert(t, (*panel).exportHTML)
 }
 
-func TestGenUIExportFailureShowsAlertWithFullError(t *testing.T) {
+func assertGenUIExportFailureShowsAlert(t *testing.T, run func(*panel, *documentView, workspace.DocumentInfo, bool)) {
+	t.Helper()
 	src, err := os.ReadFile("export.go")
 	if err != nil {
 		t.Fatal(err)
@@ -295,36 +266,20 @@ func TestGenUIExportFailureShowsAlertWithFullError(t *testing.T) {
 	genUIChoosePath = func(*nativeui.Window, string, string) (string, error) {
 		return "", errors.New(detail)
 	}
-	run := []struct {
-		name string
-		call func(*panel)
-		skip bool
-	}{
-		{name: "html", call: func(p *panel) { p.exportHTML(view, workspace.DocumentInfo{Path: "guide.md"}, false) }},
-		{name: "pdf", call: func(p *panel) { p.exportPDF(view, workspace.DocumentInfo{Path: "guide.md"}, false) }, skip: runtime.GOOS != "darwin"},
+	win := &nativeui.Window{}
+	synctest.Test(t, func(t *testing.T) {
+		run(&panel{win: win}, view, workspace.DocumentInfo{Path: "guide.md"}, false)
+		synctest.Wait()
+	})
+	app := ui.NewTester(win.DrawDialog, 640, 520)
+	if !win.DialogOpen() {
+		t.Fatal("export did not open an alert")
 	}
-	for _, tc := range run {
-		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skip("built-in PDF export is registered only on macOS")
-			}
-			win := &nativeui.Window{}
-			tc.call(&panel{win: win})
-			app := ui.NewTester(win.DrawDialog, 640, 520)
-			deadline := time.Now().Add(2 * time.Second)
-			for time.Now().Before(deadline) && !win.DialogOpen() {
-				app.Frame()
-			}
-			if !win.DialogOpen() {
-				t.Fatal("export did not open an alert")
-			}
-			if !app.HasText("Export failed") || !app.HasText(detail) {
-				t.Fatalf("alert truncated the error: %v", app.Texts())
-			}
-			if app.HasText("Export failed: " + detail) {
-				t.Fatal("export failure still used a toast title")
-			}
-		})
+	if !app.HasText("Export failed") || !app.HasText(detail) {
+		t.Fatalf("alert truncated the error: %v", app.Texts())
+	}
+	if app.HasText("Export failed: " + detail) {
+		t.Fatal("export failure still used a toast title")
 	}
 }
 

@@ -26,42 +26,46 @@ const (
 type options struct {
 	// diffSide is the side of a diff viewer the editor shows, which
 	// names it.
-	diffSide            int8
-	readOnly            bool
-	font                Font
-	lineHeight          float32
-	tabSize             int
-	indent              IndentStyle
-	wrap                bool
-	wrapColumn          int
-	lineNumbers         LineNumbers
-	whitespace          Whitespace
-	wrapGuides          []int
-	indentGuides        bool
-	scrollPastEnd       bool
-	scrollMargin        int
-	autoClose           bool
-	noCommentAtEnd      bool
-	folding             bool
-	activeLine          bool
-	cursorShape         CursorShape
-	fitContent          bool
-	placeholder         string
-	label               string
-	theme               *Theme
-	bindings            []Binding
-	multiCursorModifier ui.Modifiers
-	gutterMarks         []GutterMark
-	backgrounds         []LineBackground
-	textBgs             []TextBackground
-	diffBase            *Buffer
-	onCompletion        func(CompletionRequest)
-	onHover             func(HoverRequest)
-	onDefinition        func(int)
-	onGutterClick       func(int)
-	contextMenu         func(m *ui.Menu)
-	onInput             func(InputEvent) bool
-	noInputMethod       bool
+	diffSide               int8
+	readOnly               bool
+	font                   Font
+	lineHeight             float32
+	tabSize                int
+	indent                 IndentStyle
+	wrap                   bool
+	wrapColumn             int
+	readingColumn          ReadingColumn
+	textAlign              TextAlign
+	lineNumbers            LineNumbers
+	whitespace             Whitespace
+	wrapGuides             []int
+	indentGuides           bool
+	scrollPastEnd          bool
+	scrollMargin           int
+	autoClose              bool
+	noCommentAtEnd         bool
+	folding                bool
+	activeLine             bool
+	cursorShape            CursorShape
+	fitContent             bool
+	placeholder            string
+	label                  string
+	theme                  *Theme
+	bindings               []Binding
+	multiCursorModifier    ui.Modifiers
+	gutterMarks            []GutterMark
+	paintContentBackground func(*ui.Painter, ui.Rect, float64)
+	backgrounds            []LineBackground
+	textBgs                []TextBackground
+	diffBase               *Buffer
+	onCompletion           func(CompletionRequest)
+	onHover                func(HoverRequest)
+	onDefinition           func(int)
+	onGutterClick          func(int)
+	contextMenu            func(m *ui.Menu)
+	onInput                func(InputEvent) bool
+	projection             *TextProjection
+	noInputMethod          bool
 	// The parts' render functions, nil for the editor's own.
 	renderFindBar     func(ui.Element, *FindBar)
 	renderGoToLine    func(ui.Element, *GoToLineBar)
@@ -235,10 +239,6 @@ type editor struct {
 	gutterW float32
 	textX   float32
 	viewH   float32
-	// builtViewH is the viewH the view was last built with, which a
-	// frame laying the editor out at another height builds it again for
-	// (ViewportHeight).
-	builtViewH float32
 	// hbarY is the top of the horizontal scroll bar, at the bottom of the
 	// part of the editor the window showed last frame.
 	hbarY float32
@@ -978,24 +978,6 @@ func (ed *editor) viewRange() (y0, y1 float64) {
 		return ed.shownY[0], ed.shownY[1]
 	}
 	return ed.scrollY, ed.scrollY + float64(ed.viewH)
-}
-
-func (ed *editor) clampScrollX() {
-	ed.unclampedX = 0
-	if ed.r.W <= 0 || ed.scrollX <= ed.maxScrollX() {
-		return
-	}
-	first, last := ed.visibleLines(ed.viewRange())
-	for line := first; line <= last; line++ {
-		if !ed.view.heights.isHidden(line) {
-			ed.view.line(line)
-		}
-	}
-	ed.paintedW = ed.view.measured.widest()
-	if clamped := min(ed.scrollX, ed.maxScrollX()); clamped < ed.scrollX {
-		ed.unclampedX = ed.scrollX
-		ed.scrollX = clamped
-	}
 }
 
 // doReveal scrolls the newest caret into view.

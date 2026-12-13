@@ -23,7 +23,6 @@ type frame struct {
 	occurrence  string
 	brackets    [2]Range
 	bracketsOK  bool
-	caretsOn    bool
 	activeLines map[int]bool
 	activeGuide struct{ level, from, to int }
 	colors      runColors
@@ -46,8 +45,15 @@ func (ed *editor) layout(w, h, scale float32) {
 		ed.textX += 2 * v.charWidth
 	}
 	ed.viewH, ed.laidW = h, w
+	if column := ed.o.readingColumn; column.Width > 0 {
+		left := max(ed.textX, column.Left)
+		available := max(0, w-left-max(ed.trackWidth()+4, column.Right))
+		ed.textX = left + max(0, (available-column.Width)/2)
+	}
 	wrap := ed.o.wrap != ed.toggledWrap
-	v.setWrap(wrap, ed.textWidth())
+	width := ed.textWidth()
+	v.setWrap(wrap, width)
+	v.setTextAlign(ed.o.textAlign, width)
 	if wrap {
 		// Wrapped lines fit: nothing is sideways.
 		ed.scrollX, ed.unclampedX = 0, 0
@@ -69,6 +75,9 @@ func (ed *editor) layout(w, h, scale float32) {
 func (ed *editor) textWidth() float32 {
 	v := &ed.view
 	w := ed.laidW - ed.textX - ed.trackWidth() - 4
+	if column := ed.o.readingColumn; column.Width > 0 {
+		w = min(column.Width, ed.laidW-ed.textX-max(ed.trackWidth()+4, column.Right))
+	}
 	if ed.o.wrapColumn > 0 {
 		w = min(w, float32(ed.o.wrapColumn)*v.charWidth)
 	}
@@ -95,6 +104,12 @@ func (ed *editor) paintBackground(p *ui.Painter, r ui.Rect) {
 	if ed.theme.Background.A > 0 {
 		p.Fill(r, ed.theme.Background, 0)
 	}
+	if paint := ed.o.paintContentBackground; paint != nil {
+		p.Clip(r, 0, func() { paint(p, r, ed.scrollY) })
+	}
+	// Joined backgrounds sit under both text and app blocks, such as a
+	// code block's header. Plain backgrounds retain their per-row order.
+	p.Clip(r, 0, func() { ed.paintDecoratedBackgrounds(p, r, &ed.frame) })
 }
 
 // followTheme follows the window's theme and scale, which change
@@ -145,6 +160,7 @@ func (ed *editor) paintRow(p *ui.Painter, box ui.Rect, line int) {
 			y := box.Y + float32(g.rows-g.top)
 			l := v.shaped.get(ed.o.placeholder, v.style)
 			row := rowLayout{pieces: []rowPiece{{to: len(ed.o.placeholder), l: l, ascii: isASCII(ed.o.placeholder), width: l.Width}}, to: len(ed.o.placeholder)}
+			row.align = v.alignOffset(row.width)
 			cl := &lineLayout{disp: ed.o.placeholder}
 			var cc runColors
 			muted := ed.theme.LineNumber
@@ -332,15 +348,6 @@ func (ed *editor) lineIndent(line int) int {
 	return max(before, after)
 }
 
-// paintBlocks paints the blocks of the lines in view, across the gutter
-// and the text.
-func (ed *editor) paintBlocks(p *ui.Painter, r ui.Rect, f *frame) {
-	if ed.o.decor == nil || len(ed.view.heights.blocks) == 0 {
-		return
-	}
-	ed.eachBlock(f.first, f.last, func(b *block, top float64) { ed.paintBlock(p, r, b, top) })
-}
-
 // eachBlock calls fn with the blocks of lines first to last, and their
 // tops in the content.
 func (ed *editor) eachBlock(first, last int, fn func(b *block, top float64)) {
@@ -361,17 +368,6 @@ func (ed *editor) eachBlock(first, last int, fn func(b *block, top float64)) {
 	}
 }
 
-// blocksInView calls fn with the blocks of the lines in view, as the
-// last frame laid them out, and their tops in the content.
-func (ed *editor) blocksInView(fn func(b *block, top float64)) {
-	h := &ed.view.heights
-	if len(h.blocks) == 0 || h.n == 0 {
-		return
-	}
-	y0, y1 := ed.buildRange()
-	ed.eachBlock(h.lineAt(y0), min(h.lineAt(y1), h.n-1), fn)
-}
-
 // fitWidth is the width an editor as high as its content lays out at as
 // it builds: the one it was laid out at last, else its box's, else a
 // guess until it shows.
@@ -383,16 +379,6 @@ func (ed *editor) fitWidth() float32 {
 		return ed.r.W
 	}
 	return 600
-}
-
-// buildRange is the part of the content whose blocks make elements: the
-// view's, or for an editor as high as its content what the window shows
-// of it, and a view's height to either side.
-func (ed *editor) buildRange() (y0, y1 float64) {
-	if !ed.o.fitContent {
-		return ed.scrollY, ed.scrollY + float64(ed.viewH)
-	}
-	return ed.shownY[0] - ed.pad, ed.shownY[1] + ed.pad
 }
 
 func (ed *editor) paintBlock(p *ui.Painter, r ui.Rect, b *block, top float64) {
@@ -443,7 +429,7 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 		}
 		paintEdges(p, &st, textRect.X, textRect.W, y, lh, ri == 0, ri == len(l.rows)-1)
 		for _, b := range ed.o.backgrounds {
-			if line >= b.First && line <= b.Last && b.Color.A > 0 {
+			if !b.decorated() && line >= b.First && line <= b.Last && b.Color.A > 0 {
 				p.Fill(ui.Rect{X: textRect.X, Y: y, W: textRect.W, H: lh}, b.Color, 0)
 			}
 		}
@@ -575,14 +561,14 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 			a, b := max(d.Start-l.start, 0), min(max(d.End, d.Start+1)-l.start, len(l.text))
 			f.rects = v.rangeRects(l, row, l.toDisp(a, false), l.toDisp(max(b, a), false), f.rects[:0])
 			if a == b && len(l.text) == 0 {
-				f.rects = append(f.rects, ui.Rect{X: row.indent, W: v.charWidth})
+				f.rects = append(f.rects, ui.Rect{X: row.startX(), W: v.charWidth})
 			}
 			for _, rc := range f.rects {
 				squiggle(p, ox+rc.X, y+lh-2.5, rc.W, ct.SeverityColor(d.Severity))
 			}
 		}
 		if ri == len(l.rows)-1 && ed.isFolded(line) {
-			x := ox + row.indent + row.width + 4
+			x := ox + row.startX() + row.width + 4
 			w := v.charWidth*3 + 8
 			p.Fill(ui.Rect{X: x, Y: y + 3, W: w, H: lh - 6}, ct.Occurrence, 4)
 			ph := v.shaped.get("⋯", v.style)
@@ -591,6 +577,68 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 			var cc runColors
 			ed.paintText(p, &lineLayout{disp: "⋯"}, &pc, x+(w-ph.Width)/2, y, &cc, func(int, style.Color) style.Color { return muted })
 		}
+	}
+}
+
+// decorated reports whether a line background uses the joined-rectangle
+// geometry. Plain backgrounds retain their original per-row painting.
+func (b LineBackground) decorated() bool {
+	return b.Radius != 0 || b.Stroke > 0 || b.ReadingColumn || b.PaddingLeft != 0 || b.PaddingRight != 0 || b.PaddingTop != 0 || b.PaddingBottom != 0
+}
+
+// paintDecoratedBackgrounds paints each run of consecutive visible lines
+// of a decorated background as one rectangle. Hidden lines split a run,
+// just as they split the text the background belongs to.
+func (ed *editor) paintDecoratedBackgrounds(p *ui.Painter, r ui.Rect, f *frame) {
+	h := &ed.view.heights
+	for _, b := range ed.o.backgrounds {
+		if !b.decorated() || b.First > b.Last || b.Last < f.first || b.First > f.last {
+			continue
+		}
+		x, w := r.X+ed.gutterW, r.W-ed.gutterW
+		if b.ReadingColumn {
+			x, w = r.X+ed.textX, ed.textWidth()
+		}
+		x -= b.PaddingLeft
+		w += b.PaddingLeft + b.PaddingRight
+		top, bottom := 0.0, 0.0
+		open := false
+		flush := func() {
+			if !open {
+				return
+			}
+			rc := ui.Rect{X: x, Y: r.Y + float32(top-ed.scrollY), W: w, H: float32(bottom - top)}
+			if rc.H > 0 && rc.W > 0 {
+				radius := max(0, b.Radius)
+				if b.Color.A > 0 {
+					p.Fill(rc, b.Color, radius)
+				}
+				if b.Stroke > 0 && b.StrokeColor.A > 0 {
+					p.Border(rc, b.StrokeColor, b.Stroke, radius)
+				}
+			}
+			open = false
+		}
+		for line := max(b.First, f.first); line <= min(b.Last, f.last); line++ {
+			g := h.geometry(line)
+			if g.hidden {
+				flush()
+				continue
+			}
+			lineTop, lineBottom := g.rows, g.below
+			if line == b.First {
+				lineTop -= float64(b.PaddingTop)
+			}
+			if line == b.Last {
+				lineBottom += float64(b.PaddingBottom)
+			}
+			if !open {
+				top = lineTop
+				open = true
+			}
+			bottom = lineBottom
+		}
+		flush()
 	}
 }
 
@@ -675,7 +723,7 @@ func (ed *editor) selectionRects(l *lineLayout, ri int, s sel, scratch []ui.Rect
 	out := ed.view.rangeRects(l, row, da, db, scratch[:0])
 	// Past the end of the line, the newline, on its last row.
 	if s.end() > l.start+len(l.text) && ri == len(l.rows)-1 {
-		out = append(out, ui.Rect{X: row.indent + row.width, W: ed.view.charWidth * 0.6, H: l.rowHeight})
+		out = append(out, ui.Rect{X: row.startX() + row.width, W: ed.view.charWidth * 0.6, H: l.rowHeight})
 	}
 	return mergeRects(out)
 }

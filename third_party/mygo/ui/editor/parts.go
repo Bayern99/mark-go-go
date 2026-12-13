@@ -1,7 +1,6 @@
 package editor
 
 import (
-	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/l10n"
@@ -43,7 +42,6 @@ type parts struct {
 	goIn                                  ui.Element
 	caretAnchor, hoverAnchor, popupAnchor ui.Element
 	popupPanel                            ui.Element
-	focusGoTo                             bool
 	hoverWait, hoverHide                  func()
 	hoverAsked                            int
 }
@@ -999,14 +997,6 @@ func (ed *editor) closePopup() {
 		ed.refocus = true
 	}
 	ed.popup = popup{}
-}
-
-// hoverDelayOr returns the hover's delay.
-func hoverDelayOr(d time.Duration) time.Duration {
-	if d <= 0 {
-		return defaultHoverDelay
-	}
-	return d
 }
 
 var _ = l10n.In

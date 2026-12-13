@@ -49,6 +49,7 @@ type Theme struct {
 // TokenStyle is how a kind of token shows.
 type TokenStyle struct {
 	Color  style.Color
+	Family string
 	Italic bool
 	Bold   bool
 }

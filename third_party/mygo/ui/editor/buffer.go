@@ -36,6 +36,7 @@ import (
 // Methods are safe from any goroutine; schedule changes with
 // Window.Update so the window shows them.
 type Buffer struct {
+	exactSource bool
 	// tracked is the version the bindings reading it follow, on the main
 	// thread, made as one does (track): editors set it as they show the
 	// buffer's edits.
@@ -51,6 +52,8 @@ type Buffer struct {
 	saved    rope.Text
 	undo     []transaction
 	redo     []transaction
+	nextTxID uint64
+	baseTxID uint64
 	// open counts the Transact calls running, which group edits into
 	// openTx.
 	open     int
@@ -132,6 +135,7 @@ type transaction struct {
 	selBefore any
 	selAfter  any
 	kind      editKind
+	id        uint64
 	// before and beforeEnds are the text and line ending codes a
 	// composition's step found, which a cancelled one leaves as it
 	// found them (dropCompose), kept while it composes: the step lets
@@ -172,6 +176,67 @@ func NewBuffer(text string) *Buffer {
 	b.saved, b.savedEnds = b.text, b.ends
 	return b
 }
+
+// NewSourceBuffer keeps the raw bytes of untouched line endings, including
+// when removing text brings a lone CR and LF together into a single CRLF.
+func NewSourceBuffer(text string) *Buffer {
+	b := NewBuffer(text)
+	b.exactSource = true
+	return b
+}
+
+// ReplaceAtVersion applies exact replacement bytes at normalized byte
+// offsets only while the caller's revision is current.
+func (b *Buffer) ReplaceAtVersion(version uint64, start, end int, replacement string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.version != version || start < 0 || end < start || end > b.text.Len() {
+		return false
+	}
+	b.exactEdit(start, end, replacement)
+	return true
+}
+
+func (b *Buffer) ReplaceCompositionAtVersion(version uint64, start, end int, replacement string, owner any) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.version != version || start < 0 || end < start || end > b.text.Len() {
+		return false
+	}
+	text, codes := readAllEnds(replacement)
+	b.editEnds([]Edit{{Start: start, End: end, Text: text}}, []string{codes}, editCompose, owner, nil)
+	return true
+}
+
+func (b *Buffer) EndComposition(owner any) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if n := len(b.undo); n > 0 && b.open == 0 && !b.lastEdit.IsZero() {
+		tx := &b.undo[n-1]
+		if tx.kind == editCompose && tx.owner == owner {
+			before := Buffer{text: b.text, ends: b.ends, exactSource: b.exactSource}
+			for i := len(tx.edits) - 1; i >= 0; i-- {
+				text, ends, _, _ := before.replace(tx.edits[i], tx.ends[i])
+				before.text, before.ends = text, ends
+			}
+			if sameText(before.text, b.text) && sameText(before.ends.codes, b.ends.codes) {
+				b.undo = b.undo[:n-1]
+			}
+		}
+	}
+	if n := len(b.undo); n > 0 {
+		b.undo[n-1].settle()
+	}
+	b.lastEdit = time.Time{}
+}
+
+func (b *Buffer) exactEdit(start, end int, replacement string) {
+	text, codes := readAllEnds(replacement)
+	b.editEnds([]Edit{{Start: start, End: end, Text: text}}, []string{codes}, editOther, nil, nil)
+}
+
+// EndTyping commits the current typing group before a change of editing mode.
+func (b *Buffer) EndTyping() { b.endGroup() }
 
 // LineEnding returns the line ending most of the text's lines have, \r\n,
 // \r or \n, the first line's on a tie, and \n for a text of one line.
@@ -343,6 +408,7 @@ func (b *Buffer) Reset(text string) {
 	b.text, b.ends = rope.New(t), ends
 	b.saved, b.savedEnds = b.text, b.ends
 	b.undo, b.redo, b.openTx = nil, nil, nil
+	b.baseTxID = 0
 	b.sets++
 	var cs []change
 	if c, ok := reloadChange(old, t); ok {
@@ -358,6 +424,10 @@ func (b *Buffer) Set(text string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.sets++
+	if b.exactSource {
+		b.exactEdit(0, b.text.Len(), text)
+		return
+	}
 	b.edit([]Edit{{Start: 0, End: b.text.Len(), Text: text}}, editOther, nil, nil)
 }
 
@@ -426,6 +496,15 @@ func (b *Buffer) CanRedo() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return len(b.redo) > 0
+}
+
+func (b *Buffer) UndoStateID() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.undo) == 0 {
+		return b.baseTxID
+	}
+	return b.undo[len(b.undo)-1].id
 }
 
 // Undo takes back the last step of edits, and reports whether there was
@@ -595,13 +674,16 @@ func (b *Buffer) editEnds(edits []Edit, codes []string, kind editKind, owner, se
 		if n := len(b.undo); n > 0 {
 			b.undo[n-1].settle()
 		}
-		tx := transaction{edits: [][]Edit{back}, ends: [][]string{backEnds}, owner: owner, selBefore: selBefore, kind: kind}
+		b.nextTxID++
+		tx := transaction{edits: [][]Edit{back}, ends: [][]string{backEnds}, owner: owner, selBefore: selBefore, kind: kind, id: b.nextTxID}
 		if kind == editCompose {
 			tx.before, tx.beforeEnds, tx.composing = before, beforeEnds.codes, true
 		}
 		b.undo = append(b.undo, tx)
 		if len(b.undo) > undoMax {
-			b.undo = slices.Delete(b.undo, 0, len(b.undo)-undoMax)
+			drop := len(b.undo) - undoMax
+			b.baseTxID = b.undo[drop-1].id
+			b.undo = slices.Delete(b.undo, 0, drop)
 		}
 		if b.open > 0 {
 			b.openTx = &b.undo[len(b.undo)-1]
@@ -720,8 +802,14 @@ func (b *Buffer) replace(edits []Edit, codes []string) (_ rope.Text, _ lineEnds,
 			ends = ends.replace(c.newEndLine, c.newEndLine+1, string(after[i]))
 		}
 	}
-	for _, c := range changes {
-		ends = fixCR(text, ends, c.newLine-1, c.newEndLine)
+	if b.exactSource {
+		if ends.cr > 0 {
+			text, ends, changes = joinSourceCRLF(before, text, ends, changes)
+		}
+	} else {
+		for _, c := range changes {
+			ends = fixCR(text, ends, c.newLine-1, c.newEndLine)
+		}
 	}
 	changed := !text.Same(before)
 	for i, c := range changes {
@@ -1294,6 +1382,29 @@ func (s Snapshot) Offset(p Pos) int   { return offsetOf(s.t, p) }
 
 // Slice returns bytes start to end.
 func (s Snapshot) Slice(start, end int) string { return s.t.Slice(start, end) }
+
+// RawSlice returns a normalized byte range using the saved spelling of
+// each line ending, for source clipboard transfers.
+func (s Snapshot) RawSlice(start, end int) string {
+	part := s.t.Slice(start, end)
+	if s.ends.cr+s.ends.crlf == 0 || !strings.Contains(part, "\n") {
+		return part
+	}
+	line := s.t.LineOf(start)
+	var out strings.Builder
+	for {
+		i := strings.IndexByte(part, '\n')
+		if i < 0 {
+			out.WriteString(part)
+			break
+		}
+		out.WriteString(part[:i])
+		out.WriteString(ending(s.ends.at(line)))
+		part = part[i+1:]
+		line++
+	}
+	return out.String()
+}
 
 // Chunks calls fn with bytes start to end, a piece at a time, until fn
 // returns false: what a parser reads text with.

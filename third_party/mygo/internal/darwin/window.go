@@ -49,7 +49,6 @@ const (
 
 var (
 	errInvalidImage = errors.New("mygo: invalid image data")
-	errClosed       = errors.New("mygo: window has been closed")
 )
 
 type window struct {
@@ -1322,6 +1321,9 @@ var anchorPresses id
 var eatingPress int
 
 func (b *Backend) watchAnchorPresses() {
+	if anchorPresses != 0 {
+		return
+	}
 	// left, right and other mouse down, up and dragged
 	const mask = 1<<1 | 1<<3 | 1<<25 | 1<<2 | 1<<4 | 1<<26 | 1<<6 | 1<<7 | 1<<27
 	blk := newBlock(func(_ objc.Block, ev id) id {
@@ -1956,7 +1958,7 @@ func (w *window) TitleBar() platform.TitleBar {
 			Height:       int(math.Round(c.Size.Height + 2*float64(p.Y))),
 			Left:         int(math.Ceil(right)),
 			Bottom:       int(math.Ceil(float64(p.Y) + c.Size.Height)),
-			ControlsLeft: int(math.Floor(float64(p.X))),
+			ControlsLeft: p.X,
 		}
 	}
 	frame := msgRect(w.win, sel("frame"))

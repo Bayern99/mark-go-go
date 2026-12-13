@@ -42,7 +42,6 @@ type finder struct {
 	lower     string // the text lowered, for searching without case
 	lowerVer  uint64
 	scrollTo  bool
-	builtW    float32 // the editor's width the bar was built for
 	// A split diff has one find for both sides: the new side's finder (the
 	// one with the bar) has the old side's as peer, and the old side's has
 	// the new side's as master; peerEd is the editor of the other. They search the same query, the

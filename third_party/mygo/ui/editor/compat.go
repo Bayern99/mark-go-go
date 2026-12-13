@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -102,4 +103,15 @@ func (ed *editor) writeClipboard(s string) {
 		return
 	}
 	fallbackClip = s
+}
+
+// writeClipboardData puts multi-format data on the system clipboard.
+func (ed *editor) writeClipboardData(data transfer.Data) {
+	if ed.c != nil {
+		ed.c.Clipboard().SetData(data)
+		return
+	}
+	if b, err := data.Read(transfer.Text); err == nil {
+		fallbackClip = string(b)
+	}
 }

@@ -68,7 +68,7 @@ func (ed *editor) placeElements(w, h float32) {
 				}
 				b := &v.blocks[p.blockIndex]
 				n := ed.elem(elemKey{true, b.id}, b.Label, b.Interactive, func(e ui.Element) { b.Content(e, b.Block) })
-				x := ed.textX - ed.gutterW
+				x := ed.textX - ed.gutterW + p.rect.X
 				_, bh := n.el.MeasureWithin(p.rect.W, 1e30)
 				if bh > 0 && b.rowHeight(v.lineHeight) != bh {
 					b.height, b.measured = bh, true

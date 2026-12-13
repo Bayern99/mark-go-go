@@ -26,6 +26,9 @@ type Block struct {
 	// Height is how high it is taken to be until it has shown, as only
 	// those in view are laid out: a row when 0. Its element then says.
 	Height float32
+	// Width, when greater than the reading column, lets a wide block use
+	// the space between the viewport margins.
+	Width float32
 	// Interactive keeps the presses on Content's element for what is in
 	// it, as a button's, rather than the text's, the wheel still
 	// scrolling. Give a button KeepFocus to keep the typing in the editor.
@@ -275,43 +278,6 @@ func (ed *editor) standInCaretRect(r Replacement) ui.Rect {
 	return ui.Rect{X: ed.scrollX - 1 - width, Y: float32(top), W: width, H: float32(bottom - top)}
 }
 
-// paintStandIns paints what shows of the selections on the blocks
-// standing in for lines in view: as selected behind those a selection
-// covers, and the caret of those it stands at, tall as the block, in the
-// margin before it.
-func (ed *editor) paintStandIns(p *ui.Painter, r ui.Rect, f *frame) {
-	v := &ed.view
-	if len(v.blocks) == 0 || len(v.repls) == 0 {
-		return
-	}
-	ct := ed.theme
-	selColor := ct.Selection
-	if !ed.focused {
-		selColor = ct.InactiveSelection
-	}
-	reps := v.replsIn(v.text.LineStart(f.first), v.text.LineEnd(f.last))
-	for i := range reps {
-		rep := reps[i]
-		if _, ok := ed.standIn(v.text.LineOf(rep.Start)); !ok {
-			continue
-		}
-		top, bottom := ed.standInBox(rep)
-		y := r.Y + float32(top-ed.scrollY)
-		h := float32(bottom - top)
-		for _, s := range ed.sels {
-			if !s.empty() && s.start() <= rep.Start && s.end() >= rep.End {
-				p.Fill(ui.Rect{X: r.X + ed.gutterW, Y: y, W: r.W - ed.gutterW, H: h}, selColor, 0)
-			}
-			if f.caretsOn && s.head == rep.Start {
-				cr := ed.standInCaretRect(rep)
-				cr.X += r.X + ed.textX - ed.scrollX
-				cr.Y = r.Y + float32(float64(cr.Y)-ed.scrollY)
-				ed.paintCaret(p, cr)
-			}
-		}
-	}
-}
-
 // placeBlocks appends to dst the blocks of the lines from y0 to y1 of the
 // content, with where they are in the view.
 func (ed *editor) placeBlocks(y0, y1 float64, dst []placed) []placed {
@@ -321,7 +287,12 @@ func (ed *editor) placeBlocks(y0, y1 float64, dst []placed) []placed {
 	}
 	ed.eachBlock(h.lineAt(y0), min(h.lineAt(y1), h.n-1), func(b *block, top float64) {
 		if b.kind == blockApp {
-			dst = append(dst, placed{blockIndex: b.to, block: true, rect: ui.Rect{Y: float32(top - ed.scrollY), W: ed.textWidth(), H: b.height}})
+			w := ed.textWidth()
+			width := w
+			if column := ed.o.readingColumn; column.Width > 0 && ed.view.blocks[b.to].Width > w {
+				width = max(w, min(ed.view.blocks[b.to].Width, ed.laidW-column.Left-column.Right))
+			}
+			dst = append(dst, placed{blockIndex: b.to, block: true, rect: ui.Rect{X: (w - width) / 2, Y: float32(top - ed.scrollY), W: width, H: b.height}})
 		}
 	})
 	return dst

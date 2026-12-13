@@ -693,7 +693,7 @@ func (ed *editor) foldPlaceholderAt(x float32, y float64) (int, bool) {
 	}
 	l := v.line(line)
 	last := &l.rows[len(l.rows)-1]
-	end := last.indent + last.width
+	end := last.startX() + last.width
 	g := v.heights.geometry(line)
 	rowTop := g.rows + float64(len(l.rows)-1)*float64(l.rowHeight)
 	if y >= rowTop && x >= end+4 && x <= end+4+v.charWidth*3+8 {
@@ -895,10 +895,17 @@ func (ed *editor) UnmarkText() {
 // does (ui.TextInputSelectionSetter): to one selection, leaving what was
 // composed in as it is.
 func (ed *editor) SetTextSelection(r ui.TextInputRange) {
+	ed.followOptions()
 	ed.sync()
 	ed.UnmarkText()
+	if p := ed.o.projection; p != nil {
+		ed.setSels([]sel{ed.newSel(p.SourceOffset(r.Start), p.SourceOffset(r.End))}, revealFit)
+		ed.afterInput()
+		return
+	}
 	t := &ed.view.text
 	ed.setSels([]sel{ed.newSel(t.FromUTF16(r.Start), t.FromUTF16(r.End))}, revealFit)
+	ed.afterInput()
 }
 
 func (ed *editor) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextInputRange, bool) {

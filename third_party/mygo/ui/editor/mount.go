@@ -579,6 +579,10 @@ func (ed *editor) optionsKey() uint64 {
 	h.int(int(o.indent))
 	h.bool(o.wrap)
 	h.int(o.wrapColumn)
+	h.f32(o.readingColumn.Width)
+	h.f32(o.readingColumn.Left)
+	h.f32(o.readingColumn.Right)
+	h.int(int(o.textAlign))
 	h.int(int(o.lineNumbers))
 	h.int(int(o.whitespace))
 	h.int(len(o.wrapGuides))
@@ -595,11 +599,20 @@ func (ed *editor) optionsKey() uint64 {
 		h.int(m.Line)
 		h.color(m.Color)
 	}
+	h.bool(o.paintContentBackground != nil)
 	h.int(len(o.backgrounds))
 	for _, b := range o.backgrounds {
 		h.int(b.First)
 		h.int(b.Last)
 		h.color(b.Color)
+		h.f32(b.Radius)
+		h.f32(b.Stroke)
+		h.color(b.StrokeColor)
+		h.bool(b.ReadingColumn)
+		h.f32(b.PaddingLeft)
+		h.f32(b.PaddingRight)
+		h.f32(b.PaddingTop)
+		h.f32(b.PaddingBottom)
 	}
 	h.int(len(o.textBgs))
 	for _, b := range o.textBgs {
@@ -695,6 +708,7 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 		h.int(r.from)
 		h.int(r.to)
 		h.f32(r.indent)
+		h.f32(r.align)
 	}
 	for _, t := range l.toks {
 		h.int(t.End)
@@ -871,6 +885,63 @@ func (ed *editor) backgroundKey(w, h float32) uint64 {
 	hs.f32(h)
 	hs.f32(ed.gutterW)
 	hs.color(ed.theme.Background)
+	hasDecorated := false
+	for _, b := range ed.o.backgrounds {
+		if b.decorated() {
+			hasDecorated = true
+			break
+		}
+	}
+	if ed.o.paintContentBackground != nil || hasDecorated {
+		hs.f64(ed.scrollY)
+		hs.f32(ed.textX)
+		hs.f32(ed.textWidth())
+		hs.int(ed.shown[0])
+		hs.int(ed.shown[1])
+		if ed.o.paintContentBackground != nil {
+			hs.int(int(ed.view.version))
+			hs.f64(ed.view.heights.total())
+		}
+		if hasDecorated {
+			ht := &ed.view.heights
+			f := &ed.frame
+			for _, b := range ed.o.backgrounds {
+				if !b.decorated() || b.First > b.Last || b.Last < f.first || b.First > f.last {
+					continue
+				}
+				top, bottom := 0.0, 0.0
+				open := false
+				flush := func() {
+					if !open {
+						return
+					}
+					hs.f64(top)
+					hs.f64(bottom)
+					open = false
+				}
+				for line := max(b.First, f.first); line <= min(b.Last, f.last); line++ {
+					g := ht.geometry(line)
+					if g.hidden {
+						flush()
+						continue
+					}
+					lineTop, lineBottom := g.rows, g.below
+					if line == b.First {
+						lineTop -= float64(b.PaddingTop)
+					}
+					if line == b.Last {
+						lineBottom += float64(b.PaddingBottom)
+					}
+					if !open {
+						top = lineTop
+						open = true
+					}
+					bottom = lineBottom
+				}
+				flush()
+			}
+		}
+	}
 	return hs.sum()
 }
 

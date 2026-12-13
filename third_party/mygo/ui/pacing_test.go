@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/internal/pacing"
 	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/internal/surface"
@@ -61,9 +62,17 @@ func (g *stubPacedGPU) Ready(wake func()) bool {
 
 func TestPresentationTimestampDrivesSpringAndMetalPacing(t *testing.T) {
 	origNewGPU := newGPU
+	origPrepareGPU := prepareGPU
+	origUncapped := pacing.Uncapped
 	defer func() {
 		newGPU = origNewGPU
+		prepareGPU = origPrepareGPU
+		pacing.Uncapped = origUncapped
 	}()
+
+	t.Setenv("MYGO_GPU", "")
+	pacing.Uncapped = false
+	prepareGPU = nil
 
 	gpuStub := &stubPacedGPU{ready: true}
 	newGPU = func(platform.SurfaceNative) (gpuRenderer, error) { return gpuStub, nil }
@@ -79,7 +88,7 @@ func TestPresentationTimestampDrivesSpringAndMetalPacing(t *testing.T) {
 	}
 
 	refresh := time.Second / 120
-	t0 := time.Now().Add(refresh)
+	t0 := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	target := NewSignal[float32](0)
 	var samples []float32
 	var seenTimes []time.Time
@@ -97,6 +106,7 @@ func TestPresentationTimestampDrivesSpringAndMetalPacing(t *testing.T) {
 		})
 	})
 	v.AttachContent(conn)
+	defer conn.Detach()
 
 	// Frame 1: initialize at t0.
 	conn.Event(platform.SurfaceEvent{

@@ -47,3 +47,38 @@ func TestLargeCoordinatesTranslatedIntoViewportStillDraw(t *testing.T) {
 		t.Fatalf("the translated large path's viewport center is %v, want %v", got, want)
 	}
 }
+
+func TestTransformedPathFlattensAtScaledDeviceResolution(t *testing.T) {
+	ink := style.RGBA(0x02, 0x85, 0xff, 1)
+	want := color.RGBA{R: 0x02, G: 0x85, B: 0xff, A: 0xff}
+	line := new(Path).MoveTo(10, 40).LineTo(40, 10)
+	tt := NewTester(func() {
+		Box().Style(style.Size(500, 250)).Draw(func(p *Painter, r Rect) {
+			p.Transform(Scaling(5, 5).Then(Translation(r.X, r.Y)).Around(0, 0), func() {
+				p.StrokePath(line, 1, ink)
+			})
+		})
+	}, 500, 250)
+	tt.SetScale(2)
+	img := tt.Image()
+	bg := img.RGBAAt(0, 0)
+	x := 250
+	transition, hitBg, hitInk := 0, false, false
+	for y := 200; y <= 300; y++ {
+		c := img.RGBAAt(x, y)
+		switch c {
+		case bg:
+			hitBg = true
+		case want:
+			hitInk = true
+		default:
+			transition++
+		}
+	}
+	if !hitBg || !hitInk {
+		t.Fatalf("scan line hit bg=%t ink=%t, want both", hitBg, hitInk)
+	}
+	if transition > 4 {
+		t.Fatalf("scaled stroke edge spans %d partial pixels, want at most 4", transition)
+	}
+}

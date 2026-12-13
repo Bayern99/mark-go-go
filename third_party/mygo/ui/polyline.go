@@ -48,7 +48,7 @@ func (p *Painter) StrokePolyline(points [][2]float32, width float32, c style.Col
 		return
 	}
 	if !gpuLines(p.e) || (c.A != 255 || p.opacity != 1) && len(f.pts) != 2 {
-		p.drawPath(f, w, c)
+		p.drawPath(f, w, p.scale, c)
 		return
 	}
 	hw := w / 2

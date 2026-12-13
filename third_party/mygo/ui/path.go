@@ -616,7 +616,7 @@ type pathCrossing struct {
 // drawPath paints a flattened path in c, from a mask cached by its shape:
 // filled by its rule, or with width > 0 stroked that many pixels wide
 // with its caps, joins and dashes.
-func (p *Painter) drawPath(f *flatPath, width float32, c style.Color) {
+func (p *Painter) drawPath(f *flatPath, width, scale float32, c style.Color) {
 	if f.polys() == 0 {
 		return
 	}
@@ -763,7 +763,7 @@ func (p *Painter) drawPath(f *flatPath, width float32, c style.Color) {
 			tiled = large && got == maskMissed
 		}
 	}
-	if tiled && !p.pathTiles(sum, f, hw, x0, y0, w, h, tint) {
+	if tiled && !p.pathTiles(sum, f, hw, scale, x0, y0, w, h, tint) {
 		if w <= pathMaskMax && h <= pathMaskMax {
 			// Too many tiles of it show to hold, which one mask may not be.
 			if p.pathMask(sum, f, hw, x0, y0, w, h, false, tint) == maskDrawn {
@@ -854,7 +854,7 @@ func (p *Painter) pathMask(key uint64, f *flatPath, hw, x0, y0 float32, w, h int
 // pixel grid, renderers smooth each mask's edges, so a faint line shows
 // where tiles meet. It reports false, drawing nothing, when more than
 // pathTilesMax tiles of it show.
-func (p *Painter) pathTiles(key uint64, f *flatPath, hw, x0, y0 float32, w, h int, tint scene.Glyph) bool {
+func (p *Painter) pathTiles(key uint64, f *flatPath, hw, scale, x0, y0 float32, w, h int, tint scene.Glyph) bool {
 	t := pathTile
 	ps := p.e.pathState()
 	if ps.cur.into && !p.xf.Set {
@@ -864,7 +864,7 @@ func (p *Painter) pathTiles(key uint64, f *flatPath, hw, x0, y0 float32, w, h in
 		t = min(t, spillTile)
 	}
 	// The columns and rows of tiles that show.
-	v, s := p.Visible(), float64(p.scale)
+	v, s := p.Visible(), float64(scale)
 	span := func(from, to float32, origin float32, n int) (int, int) {
 		a := math.Floor((float64(from)*s - float64(origin) - 1) / float64(t))
 		b := math.Ceil((float64(to)*s - float64(origin) + 1) / float64(t))
@@ -1058,11 +1058,150 @@ func fillMask(z *vec.Rasterizer, f *flatPath, dst []byte, stride int) {
 	}
 }
 
+type flatPathBounds struct {
+	minX, minY, maxX, maxY float32
+}
+
+func finitePathNumber[T float32 | float64](v T) bool {
+	return !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0)
+}
+
+func (f *flatPath) bounds() (b flatPathBounds, ok bool) {
+	if f.polys() == 0 {
+		return b, false
+	}
+	b.minX, b.minY = float32(math.MaxFloat32), float32(math.MaxFloat32)
+	b.maxX, b.maxY = float32(-math.MaxFloat32), float32(-math.MaxFloat32)
+	for _, pt := range f.pts {
+		if !finitePathNumber(pt[0]) || !finitePathNumber(pt[1]) {
+			return b, false
+		}
+		b.minX, b.maxX = min(b.minX, pt[0]), max(b.maxX, pt[0])
+		b.minY, b.maxY = min(b.minY, pt[1]), max(b.maxY, pt[1])
+	}
+	return b, true
+}
+
+func drawPathMaskBounds(b flatPathBounds, reach float32, limit int) (x0, y0 float32, w, h int, ok bool) {
+	if !finitePathNumber(reach) {
+		return x0, y0, w, h, false
+	}
+	x0, y0 = float32(math.Floor(float64(b.minX-reach))), float32(math.Floor(float64(b.minY-reach)))
+	wf, hf := math.Ceil(float64(b.maxX+reach-x0))+1, math.Ceil(float64(b.maxY+reach-y0))+1
+	if !finitePathNumber(x0) || !finitePathNumber(y0) || !finitePathNumber(wf) || !finitePathNumber(hf) ||
+		wf <= 0 || hf <= 0 || wf > float64(limit) || hf > float64(limit) {
+		return x0, y0, w, h, false
+	}
+	return x0, y0, int(wf), int(hf), true
+}
+
+func clipPathMaskBounds(b flatPathBounds) (x0, y0, x1, y1 float64, ok bool) {
+	gx, gy := float32(math.Floor(float64(b.minX))), float32(math.Floor(float64(b.minY)))
+	x0, y0 = float64(gx-1), float64(gy-1)
+	x1, y1 = math.Ceil(float64(b.maxX))+1, math.Ceil(float64(b.maxY))+1
+	ok = finitePathNumber(x0) && finitePathNumber(y0) && finitePathNumber(x1) && finitePathNumber(y1) && x1 > x0 && y1 > y0
+	return
+}
+
+func drawPathRasterFits(f *flatPath, width float32, limit int) bool {
+	b, ok := f.bounds()
+	if !ok {
+		return false
+	}
+	hw := max(width, 0) / 2
+	if _, _, _, _, ok := drawPathMaskBounds(b, hw, limit); !ok {
+		return false
+	}
+	_, _, _, _, ok = drawPathMaskBounds(b, f.reach(hw), limit)
+	return ok
+}
+
+func clipPathRasterFits(f *flatPath, limit int) bool {
+	b, ok := f.bounds()
+	if !ok {
+		return false
+	}
+	x0, y0, x1, y1, ok := clipPathMaskBounds(b)
+	return ok && x1-x0 <= float64(limit) && y1-y0 <= float64(limit)
+}
+
+func pathRasterScale(path *Path, width, scale, q float32, limit int) (float32, float32) {
+	if !(q > 1) || !finitePathNumber(scale) || scale <= 0 {
+		return scale, 1
+	}
+	b := path.Bounds()
+	reach := float64(max(width, 0)) / 2
+	k := 1.0
+	if path.cap == SquareCap {
+		k = math.Sqrt2
+	}
+	if path.join == MiterJoin {
+		miter := path.miter
+		if miter == 0 {
+			miter = 4
+		}
+		k = max(k, float64(miter)*1.002)
+	}
+	reach *= k
+	const coordinateHeadroom = 16
+	maxCoordinate := float64(math.MaxFloat32) / coordinateHeadroom
+	maxQ := maxCoordinate / float64(scale)
+	for _, coordinate := range []float64{
+		math.Abs(float64(b.X)), math.Abs(float64(b.X + b.W)),
+		math.Abs(float64(b.Y)), math.Abs(float64(b.Y + b.H)),
+	} {
+		if !finitePathNumber(coordinate) {
+			return scale, 1
+		}
+		if coordinate > 0 {
+			maxQ = min(maxQ, maxCoordinate/(float64(scale)*coordinate))
+		}
+	}
+	const slack = 8
+	for _, span := range []float64{float64(b.W) + 2*reach, float64(b.H) + 2*reach} {
+		if span > 0 {
+			maxQ = min(maxQ, float64(limit-slack)/(float64(scale)*span))
+		}
+	}
+	if maxQ <= 1 {
+		return scale, 1
+	}
+	q = float32(min(float64(q), maxQ))
+	if q <= 1 {
+		return scale, 1
+	}
+	return scale * q, q
+}
+
+func (p *Painter) flattenPath(path *Path, width float32, limit int, clip bool) (f *flatPath, scale float32, saved scene.Affine) {
+	f, scale, saved = &p.e.pathState().flat, p.scale, p.xf
+	if saved.Set {
+		b := path.Bounds()
+		q := transformScale(saved, b.X+b.W/2, b.Y+b.H/2)
+		scale, q = pathRasterScale(path, width, scale, q, limit)
+		if q > 1 {
+			p.xf = saved.Mul(scene.Scaling(1/q, 1/q))
+			path.flatten(f, scale)
+			fits := drawPathRasterFits(f, width*scale, limit)
+			if clip {
+				fits = clipPathRasterFits(f, limit)
+			}
+			if fits {
+				return
+			}
+			scale = p.scale
+			p.xf = saved
+		}
+	}
+	path.flatten(f, scale)
+	return
+}
+
 // FillPath fills a path, by its FillRule.
 func (p *Painter) FillPath(path *Path, c style.Color) {
-	f := &p.e.pathState().flat
-	path.flatten(f, p.scale)
-	p.drawPath(f, 0, c)
+	f, scale, saved := p.flattenPath(path, 0, pathSpanMax, false)
+	p.drawPath(f, 0, scale, c)
+	p.xf = saved
 }
 
 // StrokePath draws the outline of a path, width DIPs wide, with the
@@ -1073,9 +1212,9 @@ func (p *Painter) FillPath(path *Path, c style.Color) {
 // atlas the frame shares: it suits icons, charts and shapes. Opaque lines
 // of StrokePolyline draw without masks on a GPU.
 func (p *Painter) StrokePath(path *Path, width float32, c style.Color) {
-	f := &p.e.pathState().flat
-	path.flatten(f, p.scale)
-	p.drawPath(f, width*p.scale, c.Alpha(f.capFade(width*p.scale)))
+	f, scale, saved := p.flattenPath(path, width, pathSpanMax, false)
+	p.drawPath(f, width*scale, scale, c.Alpha(f.capFade(width*scale)))
+	p.xf = saved
 }
 
 // finitePath panics on a value of a path that is NaN or infinite, which

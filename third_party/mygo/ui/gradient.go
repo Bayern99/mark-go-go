@@ -246,15 +246,15 @@ func (p *Painter) FillPathRadialGradient(path *Path, g RadialGradient) {
 
 // fillPathWith fills a path, or with width > 0 strokes it, with g.
 func (p *Painter) fillPathWith(path *Path, width float32, g Gradient) {
-	f := &p.e.pathState().flat
-	path.flatten(f, p.scale)
+	f, scale, saved := p.flattenPath(path, width, pathSpanMax, false)
 	p.pathPaint = g
 	c := style.RGB(255, 255, 255)
 	if width > 0 {
-		c = c.Alpha(f.capFade(width * p.scale))
+		c = c.Alpha(f.capFade(width * scale))
 	}
-	p.drawPath(f, width*p.scale, c)
+	p.drawPath(f, width*scale, scale, c)
 	p.pathPaint = nil
+	p.xf = saved
 }
 
 // linear sets the paint of op to g, along a line across its rectangle.

@@ -330,9 +330,9 @@ func drawMaskLayers(s *scene.Scene, layers []Mask) *scene.Image {
 // size it is drawn at.
 func (p *Painter) ClipPath(path *Path, fn func()) {
 	saved := p.clip
-	f := &p.e.pathState().flat
-	path.flatten(f, p.scale)
-	p.pushPathClip(f)
+	f, scale, savedTransform := p.flattenPath(path, 0, pathClipMax, true)
+	p.pushPathClip(f, scale)
+	p.xf = savedTransform
 	fn()
 	p.popClip()
 	p.clip = saved
@@ -344,7 +344,7 @@ const pathClipMax = 8192
 
 // pushPathClip pushes a clip to the inside of the flattened path f, with
 // a mask of its coverage, cached by its shape (engine.clipMask).
-func (p *Painter) pushPathClip(f *flatPath) {
+func (p *Painter) pushPathClip(f *flatPath, scale float32) {
 	if f.polys() == 0 {
 		p.clip = Rect{}
 		p.add(scene.Op{Kind: scene.OpPushClip})
@@ -367,7 +367,7 @@ func (p *Painter) pushPathClip(f *flatPath) {
 	// mask between its pixels reaches; within what may show.
 	x0, y0 := float64(gx-1), float64(gy-1)
 	x1, y1 := math.Ceil(float64(maxX))+1, math.Ceil(float64(maxY))+1
-	s := float64(p.scale)
+	s := float64(scale)
 	if v := p.clip; v != unbounded {
 		// What shows, in the space the path is in, as the painter's clip
 		// is, posed or not.
@@ -383,7 +383,7 @@ func (p *Painter) pushPathClip(f *flatPath) {
 	ox, oy := float32(x0), float32(y0)
 	img := p.e.clipMask(f, ox, oy, w, h)
 	r := scene.Rect{X: ox, Y: oy, W: float32(w), H: float32(h)}
-	p.clip = p.clip.Intersect(Rect{ox / p.scale, oy / p.scale, float32(w) / p.scale, float32(h) / p.scale})
+	p.clip = p.clip.Intersect(Rect{ox / scale, oy / scale, float32(w) / scale, float32(h) / scale})
 	p.add(scene.Op{Kind: scene.OpPushClip, Rect: r, Image: img, Src: scene.Rect{W: float32(w), H: float32(h)}})
 }
 

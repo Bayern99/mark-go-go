@@ -8,7 +8,6 @@ verbatim.
 Superseded local patches pruned in 1.0:
 - macOS lazy WebKit loading (upstreamed in v1.0.0-beta.11 #3245 via internal/darwin/webkit.go)
 - 0.11 scene partial-frame damage & framestats patch (superseded by 1.0 retained dirtying)
-- ui/path.go and ui/mask.go scaled-clip/mask patches (verified against stock 1.0 via ui/path_test.go)
 - ui/editor/lineends.go exactEnds & unchanged-text check (superseded by upstream #2836 readAllEnds & endingsOnly)
 Rebased local changes support document groups, workspace lifecycle
 (adapted to upstream Save As I/O locking, overwrite confirmation with path claims,
@@ -17,6 +16,8 @@ document history routing on macOS & Linux GTK 4, QuitEvent.Keyboard, Ctrl+Tab
 forwarding, MyGoWebView undo/redo validation, Window.CanEditContent/EditContent,
 macOS ProMotion & Metal frame pacing (preserving upstream #3405 display-link
 recreation and #2847 async glass present), Context.KeyboardInput, Tester.FindText,
+ui/{path,mask,gradient}.go transformed device-scale path flattening (flattenPath /
+pathRasterScale for crisp HiDPI SVG rendering),
 markdown.Theme.{CodeLabelSize,ListNumberSize,ImagePlaceholderSize},
 internal/rope Text.LineOf fast leaf walk, and ui/editor exact-source buffers
 (NewSourceBuffer, joinSourceCRLF, ReplaceAtVersion, ReplaceCompositionAtVersion,

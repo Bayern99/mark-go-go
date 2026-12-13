@@ -11,7 +11,9 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/review"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -55,6 +57,7 @@ func TestCheckpointCompareOfTheShownVersionShowsNoDifferences(t *testing.T) {
 	if !strings.Contains(restore.Description, "matches the current text") {
 		t.Fatalf("disabled Restore description = %q, want the reason", restore.Description)
 	}
+	uitest.AssertReactiveClean(t, f.app)
 }
 
 func TestCheckpointCompareOfAnotherVersionShowsItsDiff(t *testing.T) {
@@ -79,6 +82,7 @@ func TestCheckpointCompareOfAnotherVersionShowsItsDiff(t *testing.T) {
 	if !ok || restore.Disabled {
 		t.Fatalf("Restore = %+v, present=%t; want it available for a differing checkpoint", restore, ok)
 	}
+	uitest.AssertReactiveClean(t, f.app)
 }
 
 func TestCheckpointCompareThatCannotReadEndsWithTheReason(t *testing.T) {
@@ -99,6 +103,7 @@ func TestCheckpointCompareThatCannotReadEndsWithTheReason(t *testing.T) {
 	if _, ok := f.app.AccessByRole(ui.RoleGroup, "No differences from the current text"); ok {
 		t.Fatal("a failed read claimed there were no differences")
 	}
+	uitest.AssertReactiveClean(t, f.app)
 }
 
 type fixtureCheckpoints struct {
@@ -168,7 +173,10 @@ func newCheckpointCompareFixture(t *testing.T, checkpointText string, checkpoint
 		update:         func(change func()) { change(); close(f.finished) },
 		now:            func() time.Time { return time.Date(2026, time.March, 8, 12, 3, 41, 0, time.UTC) },
 	}
-	f.app = ui.NewTester(func(c *ui.Context) { p.drawCheckpoints(c) }, 520, 720)
+	f.app = ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		p.drawCheckpoints()
+	}, 520, 720)
 	f.app.Frame()
 	return f
 }
@@ -187,7 +195,10 @@ func checkpointLayoutTester(t *testing.T, withError bool) *ui.Tester {
 	if withError {
 		scene.p.checkpointDocs["a"].errorText = "Could not refresh checkpoints"
 	}
-	app := ui.NewTester(func(c *ui.Context) { scene.Checkpoints(c) }, 520, 720)
+	app := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		scene.Checkpoints()
+	}, 520, 720)
 	app.Frame()
 	return app
 }
@@ -214,6 +225,7 @@ func TestCheckpointComposerAndActionsUseCompactAlignedLayout(t *testing.T) {
 			t.Errorf("%s starts at %v, want shared leading edge %v", name, info.Bounds.X, compare.Bounds.X)
 		}
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCheckpointEmptyUsesPortraitEmpty(t *testing.T) {
@@ -222,8 +234,9 @@ func TestCheckpointEmptyUsesPortraitEmpty(t *testing.T) {
 		description = "创建检查点后，可以在这里比较或恢复先前保存的版本。"
 	)
 	for _, preference := range []ui.Preferences{{}, {HighContrast: true}, {ReduceTransparency: true}} {
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			checkpointEmpty(c, title, description).Width(220)
+		tt := ui.NewTesterWith(func() {
+			portrait.SetTheme(portrait.DefaultSpace, false)
+			checkpointEmpty(title, description).Style(s.Width(220))
 		}, 260, 180, ui.TesterOptions{Preferences: preference})
 		tt.Frame()
 		info, ok := tt.AccessByRole(ui.RoleGroup, title)
@@ -233,12 +246,13 @@ func TestCheckpointEmptyUsesPortraitEmpty(t *testing.T) {
 		if bounds, found := tt.Find(description); !found || bounds.W > 220 || bounds.H <= 16 {
 			t.Fatalf("checkpoint empty description did not wrap with %+v: %+v, found %v", preference, bounds, found)
 		}
+		uitest.AssertReactiveClean(t, tt)
 	}
 }
 
 func TestCheckpointRowsKeepTheirFocusRingInsideTheList(t *testing.T) {
 	app := checkpointLayoutTester(t, false)
-	list, ok := app.Access("Saved checkpoints")
+	list, ok := app.AccessNamed("Saved checkpoints")
 	if !ok {
 		t.Fatalf("the checkpoint list has no accessible name: %q", app.Texts())
 	}
@@ -249,6 +263,7 @@ func TestCheckpointRowsKeepTheirFocusRingInsideTheList(t *testing.T) {
 	if inset := name.Y - list.Bounds.Y; inset < 2.5 {
 		t.Fatalf("the first checkpoint row starts %.1f from the list top %v; a focused row's ring would clip", inset, list.Bounds)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSavingUnchangedTextReusesAndSelectsTheNewestCheckpoint(t *testing.T) {
@@ -283,6 +298,7 @@ func TestSavingUnchangedTextReusesAndSelectsTheNewestCheckpoint(t *testing.T) {
 	if rows := checkpointRows(f.app); rows != 2 {
 		t.Fatalf("the list shows %d snapshot rows; want the two it started with", rows)
 	}
+	uitest.AssertReactiveClean(t, f.app)
 }
 
 func TestRepeatedReusedSaveShowsTheCompletionTime(t *testing.T) {
@@ -307,6 +323,7 @@ func TestRepeatedReusedSaveShowsTheCompletionTime(t *testing.T) {
 	if _, ok := f.app.AccessByRole(ui.RoleStatus, "Already saved as “Before edits” · 12:03:43"); !ok {
 		t.Fatalf("the repeated reused save = %q, want one completion time", f.app.Texts())
 	}
+	uitest.AssertReactiveClean(t, f.app)
 }
 
 func TestCheckpointRowsShowHowTheyDifferFromTheCurrentText(t *testing.T) {
@@ -339,7 +356,10 @@ func TestCheckpointRowsShowHowTheyDifferFromTheCurrentText(t *testing.T) {
 		checkpointDocs: map[string]*checkpointState{"a": state},
 		update:         func(change func()) { change(); once.Do(func() { close(applied) }) },
 	}
-	app := ui.NewTester(func(c *ui.Context) { p.drawCheckpoints(c) }, 520, 720)
+	app := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		p.drawCheckpoints()
+	}, 520, 720)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleButton, "Before edits · Git ref · Same as current · 2026-01-14 09:30"); !ok {
 		t.Fatalf("the snapshot matching the current text = %q; want it marked as the same", app.Texts())
@@ -368,6 +388,7 @@ func TestCheckpointRowsShowHowTheyDifferFromTheCurrentText(t *testing.T) {
 	if app.HasText(review.ContentHash(text)) {
 		t.Fatal("a row shows the content hash")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func checkpointRows(app *ui.Tester) int {
@@ -411,6 +432,7 @@ func TestSavingChangedTextRecordsANewCheckpoint(t *testing.T) {
 	if rows := checkpointRows(f.app); rows != 3 {
 		t.Fatalf("the list shows %d snapshot rows; want the three the save returned", rows)
 	}
+	uitest.AssertReactiveClean(t, f.app)
 }
 
 type checkpointSaveFixture struct {
@@ -451,7 +473,10 @@ func newCheckpointSaveFixture(t *testing.T, creation review.CheckpointCreation) 
 		update:         func(change func()) { change(); close(f.finished) },
 		now:            func() time.Time { return f.now },
 	}
-	f.app = ui.NewTester(func(c *ui.Context) { p.drawCheckpoints(c) }, 520, 720)
+	f.app = ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		p.drawCheckpoints()
+	}, 520, 720)
 	f.app.Frame()
 	return f
 }

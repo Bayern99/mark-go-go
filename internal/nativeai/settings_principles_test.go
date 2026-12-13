@@ -69,6 +69,7 @@ func TestExternalAgentsHidesPathsAndConfigUntilAdvancedExpands(t *testing.T) {
 			if tc.installed {
 				uitest.NoVisibleStrings(t, app, ui.Rect{}, buildCommand)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -161,6 +162,7 @@ func TestExternalAgentsRepeatsNoActionOrFailureReason(t *testing.T) {
 				[]string{"Another program's markgogo is at this path"},
 				[]string{"No external agent has used the socket"},
 			)
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }

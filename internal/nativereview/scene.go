@@ -6,7 +6,6 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/review"
-	"github.com/egoist/mygo/ui"
 )
 
 type SceneState struct {
@@ -58,16 +57,16 @@ func NewScene(win *nativeui.Window, state SceneState) *Scene {
 	return &Scene{p: p}
 }
 
-func (s *Scene) OpenProposals() { s.p.open = true }
+func (s *Scene) OpenProposals() { s.p.setOpen(true) }
 
-func (s *Scene) Proposals(c *ui.Context) { s.p.drawProposals(c) }
+func (s *Scene) Proposals() { s.p.drawProposals() }
 
-func (s *Scene) Checkpoints(c *ui.Context) { s.p.drawCheckpoints(c) }
+func (s *Scene) Checkpoints() { s.p.drawCheckpoints() }
 
 func (s *Scene) ShowCheckpointList() {
 	for _, state := range s.p.checkpointDocs {
-		state.comparing = false
+		state.setComparing(false)
 	}
 }
 
-func Hunks(c *ui.Context, hunks []review.DiffHunk) { drawDiff(c, hunks, nil) }
+func Hunks(hunks []review.DiffHunk) { drawDiff(hunks, nil) }

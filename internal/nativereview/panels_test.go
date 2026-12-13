@@ -11,13 +11,17 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/review"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestProposalControlsKeepAccessibilityNames(t *testing.T) {
 	p := &panel{win: &nativeui.Window{}, latest: review.ReviewUpdateEvent{Proposals: []review.ChangeProposal{{ID: "p1", Path: "Quiet.md", Summary: "Tighten the introduction"}}}}
-	app := ui.NewTester(func(c *ui.Context) { p.drawProposals(c) }, 800, 600)
+	app := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		p.drawProposals()
+	}, 800, 600)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleButton, "Change proposals"); !ok {
 		t.Fatal("proposal trigger lost its accessible name")
@@ -27,7 +31,7 @@ func TestProposalControlsKeepAccessibilityNames(t *testing.T) {
 	}
 	app.Frame()
 	for _, name := range []string{"Quiet.md", "Open Quiet.md"} {
-		if _, ok := app.Access(name); !ok {
+		if _, ok := app.AccessNamed(name); !ok {
 			t.Errorf("missing proposal control %q", name)
 		}
 	}
@@ -39,9 +43,10 @@ func TestProposalControlsKeepAccessibilityNames(t *testing.T) {
 	if got, want := open.Bounds.X, popup.Bounds.X+portrait.Form.PopoverPad+portrait.Form.PadX; !near(got, want) {
 		t.Fatalf("Open action starts at %v, want content start %v", got, want)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
-func proposalTester(t *testing.T, width, height int, compared bool, summary string) *ui.Tester {
+func proposalTester(t *testing.T, width, height float32, compared bool, summary string) *ui.Tester {
 	t.Helper()
 	const root = "/workspace"
 	path := root + "/Quiet Software.md"
@@ -61,7 +66,10 @@ func proposalTester(t *testing.T, width, height int, compared bool, summary stri
 	}
 	scene := NewScene(win, state)
 	scene.OpenProposals()
-	app := ui.NewTester(func(c *ui.Context) { scene.Proposals(c) }, width, height)
+	app := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		scene.Proposals()
+	}, width, height)
 	app.Frame()
 	return app
 }
@@ -72,37 +80,39 @@ func near(a, b float32) bool {
 }
 
 func TestProposalPopoverUsesResponsiveWidthAndMaxHeight(t *testing.T) {
-	for _, width := range []int{400, 800} {
+	for _, width := range []float32{400, 800} {
 		app := proposalTester(t, width, 640, false, "Tighten the introduction")
 		popup, ok := app.AccessByRole(ui.RolePopup, "")
 		if !ok {
 			t.Fatal("proposal popover missing")
 		}
-		want := min(portrait.Form.PopoverWide, max(portrait.Form.MenuMin, float32(width)-2*portrait.Form.DialogPad))
+		want := min(portrait.Form.PopoverWide, max(portrait.Form.MenuMin, width-2*portrait.Form.DialogPad))
 		if !near(popup.Bounds.W, want) {
-			t.Errorf("window %d: popover width = %v, want %v", width, popup.Bounds.W, want)
+			t.Errorf("window %.0f: popover width = %v, want %v", width, popup.Bounds.W, want)
 		}
 		trigger, _ := app.AccessByRole(ui.RoleButton, "Change proposals")
 		if popup.Bounds.Y < trigger.Bounds.Y+trigger.Bounds.H {
 			t.Errorf("popover %v covers its trigger %v", popup.Bounds, trigger.Bounds)
 		}
+		uitest.AssertReactiveClean(t, app)
 	}
 
-	const height = 220
+	const height float32 = 220
 	app := proposalTester(t, 800, height, true, strings.Repeat("A detailed proposal summary that needs scrolling. ", 20))
 	popup, _ := app.AccessByRole(ui.RolePopup, "")
-	maxHeight := max(portrait.Form.MenuMin, float32(height)-2*portrait.Form.DialogPad)
+	maxHeight := max(portrait.Form.MenuMin, height-2*portrait.Form.DialogPad)
 	if popup.Bounds.H <= 0 || popup.Bounds.H > maxHeight+2*portrait.Form.PopoverPad+0.5 {
 		t.Fatalf("long proposal popover height = %v, want at most %v", popup.Bounds.H, maxHeight+2*portrait.Form.PopoverPad)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestProposalSegmentsShareWidthAndFooterUsesDecisionLayout(t *testing.T) {
 	app := proposalTester(t, 800, 640, true, "Tighten the introduction")
-	first, _ := app.AccessByRole(ui.RoleButton, "Quiet Software.md")
-	second, _ := app.AccessByRole(ui.RoleButton, "Reading List.md")
-	if !near(first.Bounds.W, second.Bounds.W) {
-		t.Fatalf("file segments have widths %v and %v, want equal flexible tracks", first.Bounds.W, second.Bounds.W)
+	first, okFirst := app.AccessByRole(ui.RoleTab, "Quiet Software.md")
+	second, okSecond := app.AccessByRole(ui.RoleTab, "Reading List.md")
+	if !okFirst || !okSecond || !near(first.Bounds.W, second.Bounds.W) {
+		t.Fatalf("file segments have widths %v (%t) and %v (%t), want equal flexible tracks", first.Bounds.W, okFirst, second.Bounds.W, okSecond)
 	}
 	if _, ok := app.Find("Reading List.md"); !ok {
 		t.Fatal("Reading List.md is clipped instead of fitting its flexible segment")
@@ -121,6 +131,7 @@ func TestProposalSegmentsShareWidthAndFooterUsesDecisionLayout(t *testing.T) {
 	if got, want := apply.Bounds.X+apply.Bounds.W, popup.Bounds.X+popup.Bounds.W-portrait.Form.PopoverPad-portrait.Form.PadX; !near(got, want) {
 		t.Fatalf("Apply decisions ends at %v, want footer trailing edge %v", got, want)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestProposalCompareActionUsesIntrinsicWidth(t *testing.T) {
@@ -133,6 +144,7 @@ func TestProposalCompareActionUsesIntrinsicWidth(t *testing.T) {
 	if got, want := compare.Bounds.X, popup.Bounds.X+portrait.Form.PopoverPad+portrait.Form.PadX; !near(got, want) {
 		t.Fatalf("Compare action starts at %v, want content start %v", got, want)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func duplicateBasenamePanel(proposals []review.ChangeProposal) *panel {
@@ -149,7 +161,10 @@ func TestDuplicateBasenamesKeepDistinctTabsAndSelectTheirOwnProposal(t *testing.
 	first := review.ChangeProposal{ID: "p-a", WorkspaceRoot: root, Path: root + "/a/README.md", RelPath: "a/README.md"}
 	second := review.ChangeProposal{ID: "p-b", WorkspaceRoot: root, Path: root + "/b/README.md", RelPath: "b/README.md"}
 	p := duplicateBasenamePanel([]review.ChangeProposal{first, second})
-	app := ui.NewTester(func(c *ui.Context) { p.drawProposals(c) }, 900, 640)
+	app := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		p.drawProposals()
+	}, 900, 640)
 	app.Frame()
 
 	if p.selected != first.ID {
@@ -176,6 +191,7 @@ func TestDuplicateBasenamesKeepDistinctTabsAndSelectTheirOwnProposal(t *testing.
 	if b, _ := app.AccessByRole(ui.RoleTab, "b/README.md"); !b.Selected {
 		t.Fatalf("the clicked tab is not shown selected: %+v", b)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestManyProposalsMoveFromTabsToAReadableSelector(t *testing.T) {
@@ -189,7 +205,10 @@ func TestManyProposalsMoveFromTabsToAReadableSelector(t *testing.T) {
 		}
 	}
 	p := duplicateBasenamePanel(proposals)
-	app := ui.NewTester(func(c *ui.Context) { p.drawProposals(c) }, 900, 720)
+	app := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		p.drawProposals()
+	}, 900, 720)
 	app.Frame()
 
 	for _, info := range app.AccessAll() {
@@ -197,7 +216,7 @@ func TestManyProposalsMoveFromTabsToAReadableSelector(t *testing.T) {
 			t.Fatalf("eight documents still squeeze into a tab %q %.0f wide", info.Name, info.Bounds.W)
 		}
 	}
-	trigger, ok := app.Access("Change proposal documents")
+	trigger, ok := app.AccessNamed("Change proposal documents")
 	if !ok {
 		t.Fatalf("no document selector for eight proposals: %q", app.Texts())
 	}
@@ -209,7 +228,7 @@ func TestManyProposalsMoveFromTabsToAReadableSelector(t *testing.T) {
 	}
 	app.Frame()
 	last := "design-notes-8.md"
-	if _, ok := app.Access(last); !ok {
+	if _, ok := app.AccessNamed(last); !ok {
 		t.Fatalf("the selector does not list %q: %q", last, app.Texts())
 	}
 	if err := app.Click(last); err != nil {
@@ -219,9 +238,10 @@ func TestManyProposalsMoveFromTabsToAReadableSelector(t *testing.T) {
 	if p.selected != "p-8" {
 		t.Fatalf("choosing %q selects %q, want p-8", last, p.selected)
 	}
-	if trigger, _ := app.Access("Change proposal documents"); !strings.HasSuffix(trigger.Description, "/design/"+last) {
+	if trigger, _ := app.AccessNamed("Change proposal documents"); !strings.HasSuffix(trigger.Description, "/design/"+last) {
 		t.Fatalf("the selector describes %q, want the chosen document's full path", trigger.Description)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestDismissedProposalComesBackFromItsUndoToast(t *testing.T) {
@@ -247,9 +267,10 @@ func TestDismissedProposalComesBackFromItsUndoToast(t *testing.T) {
 		decisions: map[string]review.HunkDecision{}, checkpointDocs: map[string]*checkpointState{},
 		base: reading{document: win.Source(), id: "a", path: path, text: base, revision: win.Source().Version()},
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawProposals(c)
-		portrait.Toasts(c)
+	app := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		p.drawProposals()
+		portrait.Toasts()
 	}, 900, 720)
 	app.Frame()
 
@@ -278,6 +299,7 @@ func TestDismissedProposalComesBackFromItsUndoToast(t *testing.T) {
 	if p.selected != proposal.ID {
 		t.Fatalf("Undo selects %q, want the restored proposal %q", p.selected, proposal.ID)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestUndoOfADismissedProposalReplaysItsHunkDecisions(t *testing.T) {
@@ -306,9 +328,10 @@ func TestUndoOfADismissedProposalReplaysItsHunkDecisions(t *testing.T) {
 		decisions: map[string]review.HunkDecision{}, checkpointDocs: map[string]*checkpointState{},
 		base: reading{document: win.Source(), id: "a", path: path, text: base, revision: win.Source().Version()},
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawProposals(c)
-		portrait.Toasts(c)
+	app := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		p.drawProposals()
+		portrait.Toasts()
 	}, 900, 720)
 	app.Frame()
 	if err := app.Click("Accept hunk"); err != nil {
@@ -331,6 +354,7 @@ func TestUndoOfADismissedProposalReplaysItsHunkDecisions(t *testing.T) {
 	if got := restored[0].Hunks[0].Decision; got != review.HunkAccepted {
 		t.Fatalf("Undo restored hunk decision %q, want %q", got, review.HunkAccepted)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestUndoOfADismissedProposalDoesNotOverwriteANewerProposalForTheSameDocument(t *testing.T) {
@@ -356,9 +380,10 @@ func TestUndoOfADismissedProposalDoesNotOverwriteANewerProposalForTheSameDocumen
 		decisions: map[string]review.HunkDecision{}, checkpointDocs: map[string]*checkpointState{},
 		base: reading{document: win.Source(), id: "a", path: path, text: base, revision: win.Source().Version()},
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawProposals(c)
-		portrait.Toasts(c)
+	app := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		p.drawProposals()
+		portrait.Toasts()
 	}, 900, 720)
 	app.Frame()
 	if err := app.Click("Dismiss proposal"); err != nil {
@@ -372,7 +397,7 @@ func TestUndoOfADismissedProposalDoesNotOverwriteANewerProposalForTheSameDocumen
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.latest = service.Snapshot(root)
+	p.setLatest(service.Snapshot(root))
 	app.Advance(portrait.Motion.Enter + 20*time.Millisecond)
 	app.Frame()
 	if err := app.Click("Undo"); err != nil {
@@ -386,4 +411,5 @@ func TestUndoOfADismissedProposalDoesNotOverwriteANewerProposalForTheSameDocumen
 	if !strings.Contains(p.proposalError, "newer proposal") {
 		t.Fatalf("expected conflict notice, got %q", p.proposalError)
 	}
+	uitest.AssertReactiveClean(t, app)
 }

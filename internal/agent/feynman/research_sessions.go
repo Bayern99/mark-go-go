@@ -15,6 +15,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/review"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 func (h *ResearchManager) sessionsDirFor(s *researchSession) string {
@@ -307,7 +308,7 @@ func (h *ResearchManager) beginConversationChange(ctx context.Context, root stri
 			return nil, "", nil, s.startErr
 		}
 	default:
-		return nil, "", nil, errors.New("Feynman is connecting.")
+		return nil, "", nil, usererror.New("Feynman is connecting.")
 	}
 	if s.activity != activityIdle {
 		return nil, "", nil, s.activity.refusal()
@@ -369,7 +370,7 @@ func (h *ResearchManager) SwitchSession(ctx context.Context, root, target string
 	}
 	if !ok || conv.SessionFile == "" {
 		release()
-		return errors.New("Choose a conversation from this workspace.")
+		return usererror.New("Choose a conversation from this workspace.")
 	}
 	err = h.switchConversationFile(s, work, conv.SessionFile, conv.ID, "")
 	if err != nil {
@@ -396,7 +397,7 @@ func (h *ResearchManager) openNewConversation(s *researchSession, work, parentSe
 		return err
 	}
 	if res.Cancelled {
-		return errors.New("Feynman cancelled starting a new conversation.")
+		return usererror.New("Feynman cancelled starting a new conversation.")
 	}
 	return h.syncConversationState(s, work, "", notice)
 }
@@ -409,7 +410,7 @@ func (h *ResearchManager) switchConversationFile(s *researchSession, work, sessi
 		return err
 	}
 	if res.Cancelled {
-		return errors.New("Feynman cancelled switching conversations.")
+		return usererror.New("Feynman cancelled switching conversations.")
 	}
 	return h.syncConversationState(s, work, expectedID, notice)
 }
@@ -424,7 +425,7 @@ func (h *ResearchManager) syncConversationState(s *researchSession, work, fallba
 		id = fallbackID
 	}
 	if id == "" {
-		return errors.New("Feynman returned an empty session ID.")
+		return usererror.New("Feynman returned an empty session ID.")
 	}
 	if err := h.rememberConversation(s, work, id, state.SessionFile, state.SessionName); err != nil {
 		return err
@@ -496,7 +497,7 @@ func (h *ResearchManager) rememberConversation(s *researchSession, work, id, ses
 	select {
 	case <-s.stopped:
 		h.mu.Unlock()
-		return errors.New("Feynman disconnected.")
+		return usererror.New("Feynman disconnected.")
 	default:
 	}
 	h.mu.Unlock()
@@ -516,7 +517,7 @@ func (h *ResearchManager) rememberConversation(s *researchSession, work, id, ses
 	defer h.mu.Unlock()
 	select {
 	case <-s.stopped:
-		return errors.New("Feynman disconnected.")
+		return usererror.New("Feynman disconnected.")
 	default:
 	}
 	s.id = id
@@ -534,7 +535,7 @@ func (h *ResearchManager) DeleteSession(ctx context.Context, root, id string) er
 	}
 	defer release()
 	if id == "" || id == currentID {
-		return errors.New("Switch to another conversation before deleting this one.")
+		return usererror.New("Switch to another conversation before deleting this one.")
 	}
 	work := review.WorkDir(h.dataDir, root)
 	sessionsDir := h.sessionsDirFor(s)
@@ -543,14 +544,14 @@ func (h *ResearchManager) DeleteSession(ctx context.Context, root, id string) er
 		return err
 	}
 	if !ok || conv.SessionFile == "" {
-		return errors.New("Choose a conversation from this workspace.")
+		return usererror.New("Choose a conversation from this workspace.")
 	}
 	if err := os.Remove(conv.SessionFile); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	remaining, err := workspaceConversations(sessionsDir, work, "", "")
 	if err == nil && slices.ContainsFunc(remaining, func(c ResearchConversation) bool { return c.ID == id }) {
-		return errors.New("Feynman could not delete this conversation.")
+		return usererror.New("Feynman could not delete this conversation.")
 	}
 	return err
 }
@@ -558,7 +559,7 @@ func (h *ResearchManager) DeleteSession(ctx context.Context, root, id string) er
 func (h *ResearchManager) SetSessionName(ctx context.Context, root, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return errors.New("Enter a conversation name.")
+		return usererror.New("Enter a conversation name.")
 	}
 	s, _, release, err := h.beginConversationChange(ctx, root)
 	if err != nil {
@@ -593,7 +594,7 @@ func (h *ResearchManager) ForkMessages(ctx context.Context, root string) ([]Rese
 func (h *ResearchManager) Fork(ctx context.Context, root, entryID string) (ResearchForkResult, error) {
 	entryID = strings.TrimSpace(entryID)
 	if entryID == "" {
-		return ResearchForkResult{}, errors.New("Choose a message entry to fork from.")
+		return ResearchForkResult{}, usererror.New("Choose a message entry to fork from.")
 	}
 	s, _, release, err := h.beginConversationChange(ctx, root)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -117,4 +118,129 @@ func BenchmarkSelectionUTF16Idle(b *testing.B) {
 		a, z := doc.SelectionUTF16()
 		benchmarkSink = a + z
 	}
+}
+
+func BenchmarkPreviewBackgroundsIdle(b *testing.B) {
+	doc := New(strings.Repeat("> Quoted text\n\n", 1000))
+	doc.prepareView(nil)
+
+	b.ReportAllocs()
+	for b.Loop() {
+		doc.decorate(nil)
+	}
+}
+
+func BenchmarkPreviewTableFrame(b *testing.B) {
+	source := "| First | Second | Third | Fourth |\n| --- | --- | --- | --- |\n" +
+		strings.Repeat("| **Bold text** | *Italic text* | `some code` | [A link](https://example.com) |\n", 20)
+	doc := New(source)
+	app := ui.NewTester(func(c *ui.Context) { doc.View(c, false).Fill() }, 960, 800)
+
+	b.ReportAllocs()
+	for b.Loop() {
+		app.Frame()
+	}
+}
+
+func BenchmarkPreviewInputDispatchAmongHeadings(b *testing.B) {
+	var source strings.Builder
+	for i := range 1000 {
+		fmt.Fprintf(&source, "## Section %d\n\nA paragraph of text.\n\n", i)
+	}
+	doc := New(source.String())
+	doc.prepareView(nil)
+	doc.state.Select(source.Len()/2, source.Len()/2)
+	event := ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyA}
+
+	b.ReportAllocs()
+	for b.Loop() {
+		doc.previewInput(event)
+	}
+}
+
+func BenchmarkPreviewEditAmongTables(b *testing.B) {
+	for _, count := range []int{50, 250} {
+		b.Run(fmt.Sprintf("%d", count), func(b *testing.B) {
+			var source strings.Builder
+			for i := range count {
+				fmt.Fprintf(&source, "## Results %d\n\n| Name | Value | Units |\n| --- | --- | --- |\n| Alpha | 4 | kg |\n| Beta | 9 | kg |\n\n", i)
+			}
+			doc := New(source.String())
+			doc.prepareView(nil)
+			offset := source.Len() - len("9 | kg |\n\n")
+			next := "8"
+
+			b.ReportAllocs()
+			for b.Loop() {
+				doc.state.Buffer.Edit(editor.Edit{Start: offset, End: offset + 1, Text: next})
+				doc.prepareView(nil)
+				if next == "8" {
+					next = "9"
+				} else {
+					next = "8"
+				}
+			}
+		})
+	}
+}
+
+func mixedDocumentSample() string {
+	var source strings.Builder
+	for i := range 160 {
+		fmt.Fprintf(&source, "## 第 %d 节研究记录\n\n", i+1)
+		source.WriteString("这是一次用于研究方法课的样本记录。学生将对照前后两次测量，对**排练速度**和主观节奏做区分。\n")
+		source.WriteString("The analysis keeps source language and revised readings side by side, with `frameTime` recorded independently.\n\n")
+		source.WriteString("> 记录现场发生的变化，并把已有观察与待验证的解释分开。\n\n")
+		source.WriteString("| 组别 | 调查说明 | 次数 |\n| --- | --- | ---: |\n| 第一组 | **齐奏**与慢速重听 | 3 |\n| 第二组 | *独奏*与节奏调整 | 5 |\n\n")
+		source.WriteString("用 $t_i-t_0$ 表示偏移，计算每段的平均速度。\n\n$$\n\\bar{v} = \\frac{1}{n} \\sum_{i=1}^{n} v_i\n$$\n\n")
+		source.WriteString("```go\nfunc mean(seconds float64, beats int) float64 {\n    return float64(beats) / seconds\n}\n```\n\n")
+	}
+	return source.String()
+}
+
+func BenchmarkMixedDocumentInteraction(b *testing.B) {
+	source := mixedDocumentSample()
+	target := strings.Index(source, "样本记录")
+	for _, mode := range []Mode{Preview, Markdown} {
+		b.Run(string(mode)+"/Type", func(b *testing.B) {
+			doc := New(source)
+			doc.SetMode(mode)
+			app := ui.NewTester(func(c *ui.Context) { doc.View(c, false).Fill().AutoFocus() }, 960, 800)
+			doc.state.Select(target, target+len("样"))
+			app.Type("様")
+			if got := doc.Source()[target : target+len("样")]; got != "様" {
+				b.Fatalf("typed text did not reach the source: %q", got)
+			}
+			replacement := "样"
+
+			b.ReportAllocs()
+			for b.Loop() {
+				doc.state.Select(target, target+len("样"))
+				app.Type(replacement)
+				if replacement == "様" {
+					replacement = "样"
+				} else {
+					replacement = "様"
+				}
+			}
+			if got := doc.Source()[target : target+len("样")]; got == replacement {
+				b.Fatal("typed text did not reach the source")
+			}
+		})
+	}
+	b.Run("Preview/Scroll", func(b *testing.B) {
+		doc := New(source)
+		app := ui.NewTester(func(c *ui.Context) { doc.View(c, false).Fill() }, 960, 800)
+		app.Scroll(480, 220, 0, 160)
+		if doc.ScrollY() <= 0 {
+			b.Fatal("scroll did not reach the preview")
+		}
+		delta := float32(-100)
+
+		b.ReportAllocs()
+		for b.Loop() {
+			app.Scroll(480, 220, 0, delta)
+			delta = -delta
+		}
+	})
 }

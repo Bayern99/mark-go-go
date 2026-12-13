@@ -13,6 +13,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/review"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 const terminalLaunchTimeout = 15 * time.Second
@@ -30,7 +31,7 @@ func (h *ResearchManager) LaunchTerminalWizard(ctx context.Context, root, wizard
 	wizard = strings.TrimSpace(wizard)
 	target = strings.TrimSpace(target)
 	if strings.HasPrefix(target, "-") {
-		return CLITerminalLaunchResult{}, errors.New("Invalid provider or target identifier.")
+		return CLITerminalLaunchResult{}, usererror.New("Invalid provider or target identifier.")
 	}
 
 	var args []string
@@ -45,7 +46,7 @@ func (h *ResearchManager) LaunchTerminalWizard(ctx context.Context, root, wizard
 	case "setup":
 		args = []string{"setup"}
 	default:
-		return CLITerminalLaunchResult{}, fmt.Errorf("Unsupported interactive wizard %q.", wizard)
+		return CLITerminalLaunchResult{}, usererror.Errorf("Unsupported interactive wizard %q.", wizard)
 	}
 
 	if err := h.prepareProfile(""); err != nil {

@@ -47,10 +47,6 @@ func toolButton(c *ui.Context, label, description string, small, selected bool) 
 	return option(c, "research-tool-"+label, label, description, portrait.ActionSecondary, small, selected)
 }
 
-func choiceButton(c *ui.Context, key, label, description string, selected, small bool) ui.Element {
-	return option(c, key, label, description, portrait.ActionSecondary, small, selected).Checked(selected)
-}
-
 func discreteButton(c *ui.Context, label, description string, mark portrait.Icon, selected bool) ui.Element {
 	return portrait.Tooltip(c, portrait.ListRow(c.Key("research-option-"+label), portrait.ListRowSpec{Icon: mark, Title: label, Label: description, IconColumn: true, Glass: true, Selected: selected}), description)
 }
@@ -64,17 +60,6 @@ func chip(c *ui.Context, key string, icon portrait.Icon, label, description stri
 		chip.Height(portrait.Sizes.Compact)
 	}
 	return portrait.Tooltip(c, chip, description)
-}
-
-func field(c *ui.Context, key string, size float32, build func() ui.Element, configure ...func(ui.Element)) ui.Element {
-	frame := portrait.InputFrame(c.Key(key)).Height(size).FillWidth().MinWidth(0)
-	frame.Children(func() {
-		entry := portrait.Type.UI.Apply(build()).FocusRing(false).Grow(1).MinWidth(0)
-		for _, fn := range configure {
-			fn(entry)
-		}
-	})
-	return frame
 }
 
 func input(c *ui.Context, key, label string, value *string, placeholder string, configure ...func(ui.Element)) ui.Element {

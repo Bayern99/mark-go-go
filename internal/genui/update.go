@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 type AgentSource struct {
@@ -153,7 +154,7 @@ func ParseSources(raw json.RawMessage) (map[string]AgentSource, error) {
 	}
 	var entries map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &entries); err != nil || entries == nil {
-		return nil, errors.New(`The agent's out.json does not have "sources" as an object.`)
+		return nil, usererror.New(`The agent's out.json does not have "sources" as an object.`)
 	}
 	for key, v := range entries {
 		var e struct {
@@ -161,12 +162,12 @@ func ParseSources(raw json.RawMessage) (map[string]AgentSource, error) {
 			Occurrence *int   `json:"occurrence"`
 		}
 		if err := json.Unmarshal(v, &e); err != nil || e.Heading == "" {
-			return nil, errors.New(`The agent's "sources" entries need a heading, and an occurrence of at least one.`)
+			return nil, usererror.New(`The agent's "sources" entries need a heading, and an occurrence of at least one.`)
 		}
 		occurrence := 1
 		if e.Occurrence != nil {
 			if *e.Occurrence < 1 {
-				return nil, errors.New(`The agent's "sources" entries need a heading, and an occurrence of at least one.`)
+				return nil, usererror.New(`The agent's "sources" entries need a heading, and an occurrence of at least one.`)
 			}
 			occurrence = *e.Occurrence
 		}
@@ -178,15 +179,15 @@ func ParseSources(raw json.RawMessage) (map[string]AgentSource, error) {
 func (b *BaseView) Merge(a2ui json.RawMessage, added map[string]AgentSource) (map[string]AgentSource, json.RawMessage, error) {
 	var messages []json.RawMessage
 	if err := json.Unmarshal(a2ui, &messages); err != nil || len(messages) != 1 {
-		return nil, nil, errors.New(`The agent's "a2ui" must hold exactly one updateComponents message.`)
+		return nil, nil, usererror.New(`The agent's "a2ui" must hold exactly one updateComponents message.`)
 	}
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(messages[0], &envelope); err != nil || envelope == nil {
-		return nil, nil, errors.New(`The agent's "a2ui" message is not an object.`)
+		return nil, nil, usererror.New(`The agent's "a2ui" message is not an object.`)
 	}
 	for key := range envelope {
 		if key != "version" && key != "updateComponents" {
-			return nil, nil, fmt.Errorf(`The agent's message has %q; an update may only have "version" and "updateComponents".`, key)
+			return nil, nil, usererror.Errorf(`The agent's message has %q; an update may only have "version" and "updateComponents".`, key)
 		}
 	}
 	if b.statements {
@@ -197,21 +198,21 @@ func (b *BaseView) Merge(a2ui json.RawMessage, added map[string]AgentSource) (ma
 	var body a2uiComponents
 	if !b.statements {
 		if err := json.Unmarshal(envelope["updateComponents"], &body); err != nil || len(body.Components) == 0 {
-			return nil, nil, errors.New(`The agent's message is not an updateComponents with components.`)
+			return nil, nil, usererror.New(`The agent's message is not an updateComponents with components.`)
 		}
 		if body.SurfaceID != b.surfaceID {
-			return nil, nil, fmt.Errorf("The agent's update is for the surface %q; the view's surface is %q.", body.SurfaceID, b.surfaceID)
+			return nil, nil, usererror.Errorf("The agent's update is for the surface %q; the view's surface is %q.", body.SurfaceID, b.surfaceID)
 		}
 	}
 	seen := map[string]bool{}
 	for _, c := range body.Components {
 		switch {
 		case c.ID == "":
-			return nil, nil, errors.New("The agent's update has a component without an id.")
+			return nil, nil, usererror.New("The agent's update has a component without an id.")
 		case seen[c.ID]:
-			return nil, nil, fmt.Errorf("The agent's update names the component %q twice.", c.ID)
+			return nil, nil, usererror.Errorf("The agent's update names the component %q twice.", c.ID)
 		case b.existing[c.ID] && !b.replace[c.ID]:
-			return nil, nil, fmt.Errorf("The agent's update changes the component %q, which it was not asked to replace.", c.ID)
+			return nil, nil, usererror.Errorf("The agent's update changes the component %q, which it was not asked to replace.", c.ID)
 		}
 		seen[c.ID] = true
 	}
@@ -223,7 +224,7 @@ func (b *BaseView) Merge(a2ui json.RawMessage, added map[string]AgentSource) (ma
 	for key, src := range added {
 		if have, ok := b.sources[key]; ok {
 			if have != src {
-				return nil, nil, fmt.Errorf(`The agent's source %q differs from the view's; an update may only add sources.`, key)
+				return nil, nil, usererror.Errorf(`The agent's source %q differs from the view's; an update may only add sources.`, key)
 			}
 			continue
 		}
@@ -236,7 +237,7 @@ func (b *BaseView) Merge(a2ui json.RawMessage, added map[string]AgentSource) (ma
 	}
 	merged, err := json.Marshal(append(append([]json.RawMessage(nil), b.messages...), update))
 	if err != nil {
-		return nil, nil, errors.New("The agent's update could not be added to the view.")
+		return nil, nil, usererror.New("The agent's update could not be added to the view.")
 	}
 	return sources, merged, nil
 }
@@ -294,10 +295,10 @@ func UndoView(path string) error {
 	defer lockViewPublication(path)()
 	prev := PrevViewPath(path)
 	if fi, err := os.Lstat(prev); err != nil || !fi.Mode().IsRegular() {
-		return errors.New("There is no earlier view to go back to.")
+		return usererror.New("There is no earlier view to go back to.")
 	}
 	if err := os.Rename(prev, path); err != nil {
-		return fmt.Errorf("Could not go back to the earlier view: %v.", err)
+		return usererror.Errorf("Could not go back to the earlier view: %v.", err)
 	}
 	return nil
 }

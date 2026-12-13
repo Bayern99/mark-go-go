@@ -13,18 +13,32 @@ import (
 
 func TestIconSheets(t *testing.T) {
 	dir := os.Getenv("MGG_ICON_SHEET_DIR")
-	if dir == "" {
-		t.Skip("MGG_ICON_SHEET_DIR not set; sheets are only written on demand")
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() { Use(DefaultSpace, false) })
 	icons := duotoneIcons
 	names := []string{"Folder", "Document", "Search", "Settings", "Delete", "Bookmark", "General", "Appearance", "Keyboard", "Plugins", "External Agents", "Diagnostics", "GenUI", "Feynman", "FolderOpen", "FolderPlus", "FolderMinus", "Copy", "Paperclip", "Pencil", "PushPin", "Lightbulb", "Eye", "PaperPlane", "Cube", "Export", "Note", "Clock", "Code", "Shortcuts"}
 	tiles := []Icon{IconSlidersHorizontal, IconPalette, IconFileText, IconCommand, IconPuzzlePiece, IconExport, IconWrench, IconPlugs}
 	tileNames := []string{"General", "Appearance", "Editor", "Shortcuts", "Plugins", "Export", "Diagnostics", "External Agents"}
 	sizes := []float32{12, 14, 16, 20, 32}
+	if len(icons) != len(names) || len(tiles) != len(tileNames) {
+		t.Fatal("every icon sheet column needs a label")
+	}
+	small := renderSmallSheet(t, icons)
+	Use(DefaultSpace, false)
+	const firstIconX, firstIconY, iconSize = 178, 28, 64
+	for row := range 2 {
+		for i, name := range names {
+			x, y := firstIconX+i*(iconSize+8), firstIconY+row*iconSize
+			if coverage := contrastCoverage(small, x, y, iconSize, iconSize, Colors.Paper); coverage < .02 {
+				t.Errorf("row %d, %s icon painted %.1f%% of its cell", row+1, name, coverage*100)
+			}
+		}
+	}
+	if dir == "" {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, dark := range []bool{false, true} {
 		name := "duotone-light.png"
@@ -33,7 +47,7 @@ func TestIconSheets(t *testing.T) {
 		}
 		writeSheetPNG(t, dir, name, renderSpacesTable(t, icons, names, sizes, dark))
 	}
-	writeSheetPNG(t, dir, "duotone-small.png", renderSmallSheet(t, icons))
+	writeSheetPNG(t, dir, "duotone-small.png", small)
 	for _, dark := range []bool{false, true} {
 		name := "tiles-light.png"
 		if dark {

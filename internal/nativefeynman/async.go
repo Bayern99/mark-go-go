@@ -1,11 +1,11 @@
 package nativefeynman
 
 import (
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 const (
@@ -28,10 +28,10 @@ func (p *panel) asyncOperation(id string) *portrait.AsyncOperation {
 }
 
 var (
-	errFeynmanBusy        = errors.New("Feynman is busy with another action")
-	errFeynmanUnavailable = errors.New("Feynman is not available in this window")
-	errNoResearchFolder   = errors.New("Open a folder to use Feynman")
-	errAlreadyConnecting  = errors.New("Feynman is already connecting")
+	errFeynmanBusy        = usererror.New("Feynman is busy with another action")
+	errFeynmanUnavailable = usererror.New("Feynman is not available in this window")
+	errNoResearchFolder   = usererror.New("Open a folder to use Feynman")
+	errAlreadyConnecting  = usererror.New("Feynman is already connecting")
 )
 
 func finishDone(done []func(error), err error) {

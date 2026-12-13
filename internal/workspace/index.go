@@ -146,7 +146,6 @@ type workspaceIndex struct {
 	errText   string
 	files     map[string]*indexedFile
 	folders   map[string]*indexedFolder
-	order     []string
 	collapsed map[string]bool
 	query     string
 	stop      context.CancelFunc
@@ -494,28 +493,23 @@ func (h *Service) openTexts(w *workspace) map[string]string {
 }
 
 func readIndexedFile(rel, path string, open map[string]string) indexedFileUpdate {
-	upd := indexedFileUpdate{rel: rel}
-	text, ok := open[fsutil.CanonicalPath(path)]
-	if !ok {
-		data, err := readCapped(path, maxIndexBytes)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				upd.missing = true
-			}
-			return upd
-		}
-		text = string(data)
-		if info, err := os.Stat(path); err == nil {
-			upd.modTime = info.ModTime().UnixMilli()
-		}
+	if text, ok := open[fsutil.CanonicalPath(path)]; ok {
+		return indexMarkdown(rel, text)
 	}
-	meta := parseMarkdownMeta(text)
-	upd.title = meta.Title
-	upd.excerpt = meta.Excerpt
-	upd.notes = meta.Notes
-	upd.headings = meta.Headings
-	upd.ok = true
+	data, err := readCapped(path, maxIndexBytes)
+	if err != nil {
+		return indexedFileUpdate{rel: rel, missing: errors.Is(err, os.ErrNotExist)}
+	}
+	upd := indexMarkdown(rel, string(data))
+	if info, err := os.Stat(path); err == nil {
+		upd.modTime = info.ModTime().UnixMilli()
+	}
 	return upd
+}
+
+func indexMarkdown(rel, text string) indexedFileUpdate {
+	meta := parseMarkdownMeta(text)
+	return indexedFileUpdate{rel: rel, title: meta.Title, excerpt: meta.Excerpt, notes: meta.Notes, headings: meta.Headings, ok: true}
 }
 
 func (h *Service) indexOne(file *indexedFile, open map[string]string) {
@@ -978,6 +972,47 @@ func compareFold(a, b string) int {
 }
 
 func (h *Service) searchLockedResult(w *workspace, idx *workspaceIndex, query string) NavSearchResult {
+	q := strings.TrimSpace(query)
+	idx.mu.Lock()
+	indexed, total := 0, 0
+	type searchFile struct {
+		rel  string
+		file indexedFile
+	}
+	var files []searchFile
+	if q != "" {
+		files = make([]searchFile, 0, len(idx.files))
+	}
+	for rel, file := range idx.files {
+		if file.missing {
+			continue
+		}
+		total++
+		if file.indexed {
+			indexed++
+		}
+		if q != "" {
+			copy := *file
+			copy.headings = append([]NavHeading(nil), file.headings...)
+			files = append(files, searchFile{rel: rel, file: copy})
+		}
+	}
+	status := idx.status
+	idx.mu.Unlock()
+
+	incomplete := status == IndexScanning || status == IndexIndexing || indexed < total
+	result := NavSearchResult{
+		Root:       w.root,
+		Query:      q,
+		Status:     status,
+		Indexed:    indexed,
+		Total:      total,
+		Incomplete: incomplete,
+		Hits:       []NavSearchHit{},
+	}
+	if q == "" {
+		return result
+	}
 	openByRel := map[string]string{}
 	for p, text := range h.openTexts(w) {
 		if rel := relSlash(idx.root, p); rel != "" {
@@ -1002,43 +1037,6 @@ func (h *Service) searchLockedResult(w *workspace, idx *workspaceIndex, query st
 			openIDsByRel[rel] = sp.id
 		}
 	}
-
-	idx.mu.Lock()
-	indexed, total := 0, 0
-	type searchFile struct {
-		rel  string
-		file indexedFile
-	}
-	files := make([]searchFile, 0)
-	for rel, file := range idx.files {
-		if file.missing {
-			continue
-		}
-		total++
-		if file.indexed {
-			indexed++
-		}
-		copy := *file
-		copy.headings = append([]NavHeading(nil), file.headings...)
-		files = append(files, searchFile{rel: rel, file: copy})
-	}
-	status := idx.status
-	idx.mu.Unlock()
-
-	incomplete := status == IndexScanning || status == IndexIndexing || indexed < total
-	q := strings.TrimSpace(query)
-	result := NavSearchResult{
-		Root:       w.root,
-		Query:      q,
-		Status:     status,
-		Indexed:    indexed,
-		Total:      total,
-		Incomplete: incomplete,
-		Hits:       []NavSearchHit{},
-	}
-	if q == "" {
-		return result
-	}
 	needle := strings.ToLower(q)
 	sort.Slice(files, func(i, j int) bool { return files[i].file.path < files[j].file.path })
 	for _, sf := range files {
@@ -1053,7 +1051,7 @@ func (h *Service) searchLockedResult(w *workspace, idx *workspaceIndex, query st
 		for _, hd := range headings {
 			if containsFold(hd.Text, needle) {
 				matched = true
-				headingHits = append(headingHits, HeadingHit{Text: hd.Text, Offset: hd.Offset, Level: hd.Level})
+				headingHits = append(headingHits, HeadingHit(hd))
 			}
 		}
 		if !matched {
@@ -1231,6 +1229,15 @@ func (h *Service) forgetIndex(w *workspace) {
 }
 
 func (h *Service) reindexOpenDocument(s *docSession) {
+	if s == nil || s.doc == nil {
+		h.refreshOpenDocumentIndex(s, nil, true)
+		return
+	}
+	text := s.doc.Content()
+	h.refreshOpenDocumentIndex(s, &text, true)
+}
+
+func (h *Service) refreshOpenDocumentIndex(s *docSession, text *string, forceNavigation bool) {
 	if s == nil {
 		return
 	}
@@ -1245,22 +1252,44 @@ func (h *Service) reindexOpenDocument(s *docSession) {
 		return
 	}
 	path := s.currentPath()
+	if path == "" {
+		if forceNavigation {
+			h.emitNav(w)
+			h.emitSearch(w, idx)
+		}
+		return
+	}
 	rel := relSlash(idx.root, path)
-	open := h.openTexts(w)
-	upd := readIndexedFile(rel, path, open)
-	inFolder := path != "" && fsutil.FolderContains(idx.root, path)
+	var upd indexedFileUpdate
+	if text != nil {
+		upd = indexMarkdown(rel, *text)
+	} else {
+		upd = readIndexedFile(rel, path, nil)
+	}
+	inFolder := fsutil.FolderContains(idx.root, path)
 	idx.mu.Lock()
+	notifyNav := forceNavigation || idx.status != IndexReady
 	file := idx.files[rel]
 	if file == nil && inFolder {
 		file = &indexedFile{path: path, name: filepath.Base(path), parent: parentSlash(rel)}
 		idx.files[rel] = file
+		notifyNav = true
 	}
 	if file != nil {
+		before := *file
 		applyIndexedFileUpdate(file, upd)
+		notifyNav = notifyNav || before.modTime != file.modTime || before.title != file.title ||
+			before.excerpt != file.excerpt || before.notes != file.notes ||
+			before.indexed != file.indexed || before.missing != file.missing
 	}
+	notifySearch := notifyNav || idx.query != ""
 	idx.mu.Unlock()
-	h.emitNav(w)
-	h.emitSearch(w, idx)
+	if notifyNav {
+		h.emitNav(w)
+	}
+	if notifySearch {
+		h.emitSearch(w, idx)
+	}
 }
 
 func (h *Service) showWelcomeIfEmpty() {

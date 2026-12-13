@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Bayern99/mark-go-go/internal/desktop"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"maps"
 	"os"
 	"os/exec"
@@ -175,7 +176,7 @@ func (h *ResearchManager) connect(w WorkspaceRef, emit func(ResearchUpdate)) err
 		h.mu.Lock()
 		if h.closed {
 			h.mu.Unlock()
-			return errors.New("Research is closing.")
+			return usererror.New("Research is closing.")
 		}
 		if live := h.sessions[root]; live != nil {
 			select {
@@ -188,7 +189,7 @@ func (h *ResearchManager) connect(w WorkspaceRef, emit func(ResearchUpdate)) err
 			}
 			h.mu.Unlock()
 			if live.win != w.Window {
-				return errors.New("This workspace is connected in another window.")
+				return usererror.New("This workspace is connected in another window.")
 			}
 			<-live.ready
 			h.mu.Lock()
@@ -198,7 +199,7 @@ func (h *ResearchManager) connect(w WorkspaceRef, emit func(ResearchUpdate)) err
 			}
 			select {
 			case <-live.stopped:
-				return errors.New("Feynman disconnected.")
+				return usererror.New("Feynman disconnected.")
 			default:
 				return nil
 			}
@@ -260,7 +261,7 @@ func (h *ResearchManager) connect(w WorkspaceRef, emit func(ResearchUpdate)) err
 		}
 	}
 	if startCancelled() {
-		return failSetup(errors.New("Research disconnected."))
+		return failSetup(usererror.New("Research disconnected."))
 	}
 
 	if err := os.MkdirAll(work, 0700); err != nil {
@@ -287,7 +288,7 @@ func (h *ResearchManager) connect(w WorkspaceRef, emit func(ResearchUpdate)) err
 		}
 	}
 	if startCancelled() {
-		return failSetup(errors.New("Research disconnected."))
+		return failSetup(usererror.New("Research disconnected."))
 	}
 	rpc, err := newRPCClient(cmd)
 	if err != nil {
@@ -304,7 +305,7 @@ func (h *ResearchManager) connect(w WorkspaceRef, emit func(ResearchUpdate)) err
 		rpc.Start()
 		pirpc.Stop(cmd)
 		rpc.Kill()
-		abortErr := errors.New("Research disconnected.")
+		abortErr := usererror.New("Research disconnected.")
 		h.mu.Lock()
 		s.startErr = abortErr
 		close(s.ready)
@@ -328,7 +329,7 @@ func (h *ResearchManager) connect(w WorkspaceRef, emit func(ResearchUpdate)) err
 	select {
 	case <-s.stopped:
 		if err == nil {
-			err = errors.New("Research disconnected.")
+			err = usererror.New("Research disconnected.")
 		}
 	default:
 	}
@@ -352,7 +353,7 @@ func (h *ResearchManager) initialize(s *researchSession, work string) error {
 	if err == nil {
 		savedID := strings.TrimSpace(string(savedBytes))
 		if savedID == "" {
-			return errors.New("Feynman cannot restore this research session.")
+			return usererror.New("Feynman cannot restore this research session.")
 		}
 		var initial ResearchSessionState
 		if err := s.rpc.Call("get_state", nil, &initial); err != nil {
@@ -377,7 +378,7 @@ func (h *ResearchManager) initialize(s *researchSession, work string) error {
 
 func (h *ResearchManager) activeLocked(ctx context.Context, root string) (*researchSession, error) {
 	if h.closed {
-		return nil, errors.New("Research is closing.")
+		return nil, usererror.New("Research is closing.")
 	}
 	s := h.sessions[root]
 	if s != nil && s.win == desktop.Window(ctx) {
@@ -387,7 +388,7 @@ func (h *ResearchManager) activeLocked(ctx context.Context, root string) (*resea
 			return s, nil
 		}
 	}
-	return nil, errors.New("Connect Feynman to this workspace first.")
+	return nil, usererror.New("Connect Feynman to this workspace first.")
 }
 
 func (h *ResearchManager) readySession(ctx context.Context, root string) (*researchSession, error) {
@@ -404,7 +405,7 @@ func (h *ResearchManager) readySession(ctx context.Context, root string) (*resea
 			err = s.startErr
 		}
 	default:
-		err = errors.New("Feynman is connecting.")
+		err = usererror.New("Feynman is connecting.")
 	}
 	h.mu.Unlock()
 	if err != nil {
@@ -505,7 +506,7 @@ func (h *ResearchManager) Compact(ctx context.Context, root, customInstructions 
 		}
 	default:
 		h.mu.Unlock()
-		return ResearchCompactionResult{}, errors.New("Feynman is connecting.")
+		return ResearchCompactionResult{}, usererror.New("Feynman is connecting.")
 	}
 	if s.activity != activityIdle {
 		activity := s.activity
@@ -557,7 +558,7 @@ func (h *ResearchManager) SetModel(ctx context.Context, root, provider, modelID 
 		}
 	default:
 		h.mu.Unlock()
-		return ResearchModel{}, errors.New("Feynman is connecting.")
+		return ResearchModel{}, usererror.New("Feynman is connecting.")
 	}
 	if s.activity != activityIdle {
 		activity := s.activity
@@ -619,7 +620,7 @@ func (h *ResearchManager) SetThinkingLevel(ctx context.Context, root, level stri
 	root = fsutil.CanonicalPath(root)
 	level = strings.TrimSpace(level)
 	if level == "" {
-		return errors.New("Choose an available thinking level.")
+		return usererror.New("Choose an available thinking level.")
 	}
 	h.mu.Lock()
 	s, err := h.activeLocked(ctx, root)
@@ -635,7 +636,7 @@ func (h *ResearchManager) SetThinkingLevel(ctx context.Context, root, level stri
 		}
 	default:
 		h.mu.Unlock()
-		return errors.New("Feynman is connecting.")
+		return usererror.New("Feynman is connecting.")
 	}
 	if s.activity != activityIdle {
 		activity := s.activity
@@ -702,7 +703,7 @@ func (h *ResearchManager) SetConfig(ctx context.Context, root, id, value string)
 		}
 		return s.rpc.Call("set_auto_compaction", map[string]any{"enabled": value == "on" || value == "true"}, nil)
 	default:
-		return errors.New("Choose an available Feynman setting.")
+		return usererror.New("Choose an available Feynman setting.")
 	}
 }
 
@@ -714,13 +715,13 @@ func (h *ResearchManager) PromptWithSources(ctx context.Context, root, text, doc
 	root = fsutil.CanonicalPath(root)
 	parts := strings.Fields(text)
 	if len(parts) == 0 {
-		return "", errors.New("Enter a research question or command.")
+		return "", usererror.New("Enter a research question or command.")
 	}
 	switch parts[0] {
 	case "/new":
-		return "", errors.New("Open Conversation history and choose New to start a workspace conversation.")
+		return "", usererror.New("Open Conversation history and choose New to start a workspace conversation.")
 	case "/exit", "/quit":
-		return "", errors.New("Use the sidebar button to hide Feynman, or turn it off in Plugins.")
+		return "", usererror.New("Use the sidebar button to hide Feynman, or turn it off in Plugins.")
 	}
 	h.mu.Lock()
 	s, err := h.activeLocked(ctx, root)
@@ -736,7 +737,7 @@ func (h *ResearchManager) PromptWithSources(ctx context.Context, root, text, doc
 		}
 	default:
 		h.mu.Unlock()
-		return "", errors.New("Feynman is connecting.")
+		return "", usererror.New("Feynman is connecting.")
 	}
 	if s.activity != activityIdle {
 		activity := s.activity
@@ -816,7 +817,7 @@ func (h *ResearchManager) PromptWithSources(ctx context.Context, root, text, doc
 	cancelled := s.cancelled
 	h.mu.Unlock()
 	if cancelled {
-		return "", errors.New("Research cancelled.")
+		return "", usererror.New("Research cancelled.")
 	}
 
 	displayMessage := text
@@ -854,9 +855,9 @@ func (h *ResearchManager) PromptWithSources(ctx context.Context, root, text, doc
 	case aborted = <-settled:
 	case <-legacyEnded:
 	case <-s.stopped:
-		return "", errors.New("Feynman disconnected.")
+		return "", usererror.New("Feynman disconnected.")
 	case <-s.rpc.Exited():
-		return "", errors.New("Feynman disconnected.")
+		return "", usererror.New("Feynman disconnected.")
 	}
 
 	h.mu.Lock()
@@ -864,7 +865,7 @@ func (h *ResearchManager) PromptWithSources(ctx context.Context, root, text, doc
 	turnErr := s.turnErr
 	h.mu.Unlock()
 	if cancelled || aborted {
-		return "", errors.New("Research cancelled.")
+		return "", usererror.New("Research cancelled.")
 	}
 	if turnErr != nil {
 		return "", turnErr
@@ -885,7 +886,7 @@ func (h *ResearchManager) PromptWithSources(ctx context.Context, root, text, doc
 func (h *ResearchManager) Steer(ctx context.Context, root, text string, sources []string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return errors.New("Enter a steering instruction.")
+		return usererror.New("Enter a steering instruction.")
 	}
 	s, err := h.readySession(ctx, root)
 	if err != nil {
@@ -909,7 +910,7 @@ func (h *ResearchManager) Steer(ctx context.Context, root, text string, sources 
 func (h *ResearchManager) FollowUp(ctx context.Context, root, text string, sources []string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return errors.New("Enter a follow-up instruction.")
+		return usererror.New("Enter a follow-up instruction.")
 	}
 	s, err := h.readySession(ctx, root)
 	if err != nil {
@@ -1932,7 +1933,7 @@ func (h *ResearchManager) Answer(ctx context.Context, root, requestID, optionID 
 	}
 	q := s.pending
 	if q == nil || q.id != requestID || s.cancelled || (q.method != "select" && q.method != "confirm") {
-		return errors.New("This research permission or choice is no longer available.")
+		return usererror.New("This research permission or choice is no longer available.")
 	}
 	if optionID == "" {
 		s.pending = nil
@@ -1950,7 +1951,7 @@ func (h *ResearchManager) Answer(ctx context.Context, root, requestID, optionID 
 			q.answer <- uiDialogAnswer{payload: map[string]any{"confirmed": false}}
 			return nil
 		default:
-			return errors.New("This research permission or choice is no longer available.")
+			return usererror.New("This research permission or choice is no longer available.")
 		}
 	}
 	for i, opt := range q.options {
@@ -1960,7 +1961,7 @@ func (h *ResearchManager) Answer(ctx context.Context, root, requestID, optionID 
 			return nil
 		}
 	}
-	return errors.New("This research permission or choice is no longer available.")
+	return usererror.New("This research permission or choice is no longer available.")
 }
 
 func (h *ResearchManager) AnswerConfirm(ctx context.Context, root, requestID string, confirmed, cancelled bool) error {
@@ -1973,7 +1974,7 @@ func (h *ResearchManager) AnswerConfirm(ctx context.Context, root, requestID str
 	}
 	q := s.pending
 	if q == nil || q.id != requestID || s.cancelled || q.method != "confirm" {
-		return errors.New("This research confirmation is no longer available.")
+		return usererror.New("This research confirmation is no longer available.")
 	}
 	s.pending = nil
 	if cancelled {
@@ -1994,10 +1995,10 @@ func (h *ResearchManager) AnswerText(ctx context.Context, root, requestID, text 
 	}
 	q := s.pending
 	if q == nil || q.id != requestID || s.cancelled || (q.method != "input" && q.method != "editor") {
-		return errors.New("This Feynman input request is no longer available.")
+		return usererror.New("This Feynman input request is no longer available.")
 	}
 	if !cancelled && len(text) > maxResearchUIBytes {
-		return errors.New("The response exceeds the 1 MiB limit.")
+		return usererror.New("The response exceeds the 1 MiB limit.")
 	}
 	s.pending = nil
 	if cancelled {

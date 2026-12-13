@@ -101,11 +101,11 @@ func normalize(id, appearance, sourcePath string) (*image.NRGBA, error) {
 	w, h := b.Dx(), b.Dy()
 
 	if id == "ding_fire" {
-		if w != 1536 || h != 1024 {
-			return nil, fmt.Errorf("%s %s is %dx%d, want 1536x1024", id, appearance, w, h)
+		if w != 1536 || (h != 1024 && h != 864) {
+			return nil, fmt.Errorf("%s %s is %dx%d, want 1536x1024 or 1536x864", id, appearance, w, h)
 		}
 		dst := image.NewNRGBA(image.Rect(0, 0, 1536, 864))
-		draw.Draw(dst, dst.Bounds(), src, b.Min.Add(image.Pt(0, 80)), draw.Src)
+		draw.Draw(dst, dst.Bounds(), src, b.Min.Add(image.Pt(0, (h-dst.Bounds().Dy())/2)), draw.Src)
 		return dst, nil
 	}
 	if id == "wood_fire" && appearance == "dark" {

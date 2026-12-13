@@ -42,9 +42,8 @@ var remoteImageClient = &http.Client{
 type inlineImages struct{ entries sync.Map }
 
 type inlineImageEntry struct {
-	mu   sync.Mutex
-	src  ui.ImageSource
-	done bool
+	ready chan struct{}
+	src   ui.ImageSource
 }
 
 func (d *Document) SetImageDirectory(dir string) {
@@ -68,23 +67,26 @@ func (d *Document) loadInlineImage(c *ui.Context, url string) ui.ImageSource {
 		d.images = &inlineImages{}
 	}
 	images := d.images
-	value, loaded := images.entries.LoadOrStore(url, &inlineImageEntry{})
-	entry := value.(*inlineImageEntry)
+	value, loaded := images.entries.Load(url)
 	if !loaded {
+		entry := &inlineImageEntry{ready: make(chan struct{})}
+		images.entries.Store(url, entry)
 		directory := d.imageDir
 		services := c.Services()
 		go func() {
-			src, _ := loadPreviewImage(directory, url)
-			entry.mu.Lock()
-			entry.src = src
-			entry.done = true
-			entry.mu.Unlock()
+			entry.src, _ = loadPreviewImage(directory, url)
+			close(entry.ready)
 			services.Invalidate()
 		}()
+		value = entry
 	}
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
-	return entry.src
+	entry := value.(*inlineImageEntry)
+	select {
+	case <-entry.ready:
+		return entry.src
+	default:
+		return nil
+	}
 }
 
 func (d *Document) pruneInlineImages(used map[string]struct{}) {
@@ -113,11 +115,12 @@ func (d *Document) retryFailedInlineImages() {
 		if !ok || !validEntry {
 			return true
 		}
-		entry.mu.Lock()
-		failed := entry.done && entry.src == nil
-		entry.mu.Unlock()
-		if failed {
-			d.images.entries.CompareAndDelete(url, entry)
+		select {
+		case <-entry.ready:
+			if entry.src == nil {
+				d.images.entries.CompareAndDelete(url, entry)
+			}
+		default:
 		}
 		return true
 	})

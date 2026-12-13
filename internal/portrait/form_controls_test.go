@@ -1,6 +1,7 @@
 package portrait_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -80,6 +81,70 @@ func TestPortraitSelectStepperAndSettingsRows(t *testing.T) {
 	}
 	if _, ok := app.AccessByRole(ui.RoleGroup, "Text size"); !ok {
 		t.Fatal("settings row lacks its accessible group")
+	}
+}
+
+func TestStepperKeepsTheReadoutAndClickTargetsBetweenTwoDividers(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		dark  bool
+		prefs ui.Preferences
+	}{
+		{name: "light"},
+		{name: "dark", dark: true},
+		{name: "high contrast", prefs: ui.Preferences{HighContrast: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
+			value := float32(18)
+			view := onChrome(func(c *ui.Context) {
+				portrait.Stepper(c, &value, 15, 18, 1, func(v float32) string { return fmt.Sprintf("%.0f pt", v) })
+			})
+			app := ui.NewTesterWith(func(c *ui.Context) {
+				portrait.Use(portrait.DefaultSpace, tc.dark)
+				view(c)
+			}, 260, 140, ui.TesterOptions{Dark: tc.dark, Preferences: tc.prefs})
+			button := func(label string) ui.AccessInfo {
+				t.Helper()
+				info, ok := app.AccessByRole(ui.RoleButton, label)
+				if !ok {
+					t.Fatalf("missing %q button", label)
+				}
+				return info
+			}
+			minus, plus := button("Decrease value"), button("Increase value")
+			if minus.Bounds.W != plus.Bounds.W || minus.Bounds.H != plus.Bounds.H || !plus.Disabled {
+				t.Fatalf("uneven or incorrectly enabled buttons: %v and %v, plus disabled = %v", minus.Bounds, plus.Bounds, plus.Disabled)
+			}
+			left, right := minus.Bounds.X+minus.Bounds.W, plus.Bounds.X-1
+			text, ok := app.FindText("18 pt")
+			if !ok || text.X-left < 6 || right-text.X-text.W < 6 {
+				t.Fatalf("readout %v has insufficient room between dividers at %.1f and %.1f", text, left, right)
+			}
+			y := minus.Bounds.Y + minus.Bounds.H/2
+			for _, x := range []float32{left, right} {
+				rule := luma(app, int(x), int(y))
+				base := luma(app, int(x-2), int(y))
+				other := luma(app, int(x+2), int(y))
+				if tc.dark && rule <= max(base, other) || !tc.dark && rule >= min(base, other) {
+					t.Fatalf("divider %.1f is missing against its adjacent fills: %d, %d, %d", x, base, rule, other)
+				}
+				app.ClickAt(x+0.5, y)
+				if value != 18 {
+					t.Fatal("clicking a divider changed the value")
+				}
+			}
+			app.ClickAt(left-2, y)
+			newText, rendered := app.FindText("17 pt")
+			moved := button("Increase value")
+			if value != 17 || !rendered || newText != text || moved.Disabled || moved.Bounds != plus.Bounds {
+				t.Fatalf("size change moved the readout or button: %v, %v, %+v", value, newText, moved)
+			}
+			app.ClickAt(plus.Bounds.X+2, y)
+			if value != 18 || !button("Increase value").Disabled {
+				t.Fatal("clicking the inner edge of the plus key did not reach and stop at the maximum")
+			}
+		})
 	}
 }
 

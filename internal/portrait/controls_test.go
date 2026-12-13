@@ -98,6 +98,40 @@ func TestPressedLookEasesInOverThePressDuration(t *testing.T) {
 	}
 }
 
+func TestHeldButtonRecoversWhenThePointerLeavesAndReturns(t *testing.T) {
+	clicked := 0
+	tt := ui.NewTester(onChrome(func(c *ui.Context) {
+		if portrait.SecondaryButton(c, "Checkpoints", "Checkpoints").Clicked() {
+			clicked++
+		}
+	}), 240, 160)
+	info, ok := tt.AccessByRole(ui.RoleButton, "Checkpoints")
+	if !ok {
+		t.Fatal("button missing from the accessibility tree")
+	}
+	b := info.Bounds
+	x, y := b.X+b.W/2, b.Y+b.H/2
+	rest := region(tt.Image(), b)
+	tt.Press(x, y)
+	tt.Advance(portrait.Motion.Press + 10*time.Millisecond)
+	if differs(rest, region(tt.Image(), b)) == 0 {
+		t.Fatal("button did not show its pressed state")
+	}
+	tt.Move(0, 0)
+	if n := differs(rest, region(tt.Image(), b)); n != 0 {
+		t.Fatalf("the button kept %d changed pixels after the held pointer left", n)
+	}
+	tt.Move(x, y)
+	if differs(rest, region(tt.Image(), b)) == 0 {
+		t.Fatal("the returning pointer did not depress the button before release")
+	}
+	tt.Move(0, 0)
+	tt.Release(0, 0)
+	if clicked != 0 {
+		t.Fatalf("releasing outside activated the button %d times", clicked)
+	}
+}
+
 func TestHoverDeepensTheRaisedShadow(t *testing.T) {
 	tt := ui.NewTester(onChrome(func(c *ui.Context) { portrait.SecondaryButton(c, "Checkpoints", "Checkpoints") }), 240, 160)
 	tt.Frame()
@@ -148,6 +182,38 @@ func TestQuietIconButtonIsFlatUntilHovered(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	if corner := luma(tt, int(b.X+3), int(b.Y+3)); corner == chrome {
 		t.Fatal("hovered quiet button stays flat")
+	}
+}
+
+func TestQuietIconButtonPressContinuesFromHover(t *testing.T) {
+	for _, selected := range []bool{false, true} {
+		name := "ordinary"
+		if selected {
+			name = "selected"
+		}
+		t.Run(name, func(t *testing.T) {
+			tt := ui.NewTester(onChrome(func(c *ui.Context) {
+				portrait.ButtonWith(c, "", "Close", portrait.ButtonSpec{Look: portrait.Quiet, Leading: portrait.IconX, Selected: selected})
+			}), 240, 160)
+			tt.Frame()
+			info, _ := tt.AccessByRole(ui.RoleButton, "Close")
+			b := info.Bounds
+			probe := func() uint32 { return luma(tt, int(b.X+4), int(b.Y+b.H/2)) }
+
+			tt.Move(b.X+b.W/2, b.Y+b.H/2)
+			hover := probe()
+			tt.Press(b.X+b.W/2, b.Y+b.H/2)
+			first := probe()
+			tt.Advance(portrait.Motion.Press)
+			held := probe()
+			if !(held < first && first < hover) {
+				t.Fatalf("press fill hover %d, first %d, held %d: want immediate, continuous darkening", hover, first, held)
+			}
+			tt.Release(b.X+b.W/2, b.Y+b.H/2)
+			if probe() != hover {
+				t.Fatal("release did not restore the hover fill")
+			}
+		})
 	}
 }
 

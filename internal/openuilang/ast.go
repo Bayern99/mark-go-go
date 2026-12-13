@@ -43,14 +43,6 @@ type node struct {
 	a, b, c   *node
 }
 
-func isRuntimeExpr(n *node) bool {
-	switch n.k {
-	case kStateRef, kRuntimeRef, kBinOp, kUnaryOp, kTernary, kMember, kIndex, kAssign:
-		return true
-	}
-	return false
-}
-
 func walkAST(root *node, visit func(*node)) {
 	seen := map[*node]bool{}
 	var walk func(*node)

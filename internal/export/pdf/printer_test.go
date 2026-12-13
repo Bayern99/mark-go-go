@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -51,43 +52,48 @@ func TestSerializedPrinterPreservesExplicitOptions(t *testing.T) {
 }
 
 func TestSerializedPrinterRunsOnePrintAtATime(t *testing.T) {
-	var active, peak atomic.Int32
-	printer := &serializedPrinter{inner: printerFunc(func(context.Context, []byte, Options) ([]byte, error) {
-		current := active.Add(1)
-		for old := peak.Load(); current > old && !peak.CompareAndSwap(old, current); old = peak.Load() {
-		}
-		time.Sleep(2 * time.Millisecond)
-		active.Add(-1)
-		return nil, nil
-	})}
-	const count = 24
-	var wg sync.WaitGroup
-	wg.Add(count)
-	for range count {
-		go func() {
-			defer wg.Done()
-			if _, err := printer.Print(context.Background(), []byte("html"), Options{}); err != nil {
-				t.Error(err)
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		var active, peak atomic.Int32
+		printer := &serializedPrinter{inner: printerFunc(func(context.Context, []byte, Options) ([]byte, error) {
+			current := active.Add(1)
+			for old := peak.Load(); current > old && !peak.CompareAndSwap(old, current); old = peak.Load() {
 			}
-		}()
-	}
-	wg.Wait()
-	if got := peak.Load(); got != 1 {
-		t.Fatalf("maximum concurrent printers = %d, want 1", got)
-	}
+			<-release
+			active.Add(-1)
+			return nil, nil
+		})}
+		const count = 24
+		var wg sync.WaitGroup
+		wg.Add(count)
+		for range count {
+			go func() {
+				defer wg.Done()
+				if _, err := printer.Print(context.Background(), []byte("html"), Options{}); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+		if got := peak.Load(); got != 1 {
+			t.Fatalf("maximum concurrent printers = %d, want 1", got)
+		}
+	})
 }
 
-type asyncPrinterFunc func(context.Context, []byte, Options) ([]byte, error, <-chan struct{})
+type asyncPrinterFunc func(context.Context, []byte, Options) ([]byte, <-chan struct{}, error)
 
 func (f asyncPrinterFunc) Print(ctx context.Context, html []byte, opts Options) ([]byte, error) {
-	data, err, finished := f(ctx, html, opts)
+	data, finished, err := f(ctx, html, opts)
 	if finished != nil {
 		<-finished
 	}
 	return data, err
 }
 
-func (f asyncPrinterFunc) printAsync(ctx context.Context, html []byte, opts Options) ([]byte, error, <-chan struct{}) {
+func (f asyncPrinterFunc) printAsync(ctx context.Context, html []byte, opts Options) ([]byte, <-chan struct{}, error) {
 	return f(ctx, html, opts)
 }
 
@@ -131,34 +137,36 @@ func TestSerializedPrinterRejectsCanceledContextAndQueuedWaiters(t *testing.T) {
 }
 
 func TestSerializedPrinterHoldsSlotUntilAsyncPrintFinishes(t *testing.T) {
-	finished := make(chan struct{})
-	var secondStarted atomic.Bool
-	printer := &serializedPrinter{inner: asyncPrinterFunc(func(ctx context.Context, html []byte, _ Options) ([]byte, error, <-chan struct{}) {
-		if string(html) == "first" {
-			return nil, context.DeadlineExceeded, finished
+	synctest.Test(t, func(t *testing.T) {
+		finished := make(chan struct{})
+		var secondStarted atomic.Bool
+		printer := &serializedPrinter{inner: asyncPrinterFunc(func(ctx context.Context, html []byte, _ Options) ([]byte, <-chan struct{}, error) {
+			if string(html) == "first" {
+				return nil, finished, context.DeadlineExceeded
+			}
+			secondStarted.Store(true)
+			return []byte("%PDF-second"), nil, nil
+		})}
+		if _, err := printer.Print(context.Background(), []byte("first"), Options{}); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("first print error = %v", err)
 		}
-		secondStarted.Store(true)
-		return []byte("%PDF-second"), nil, nil
-	})}
-	if _, err := printer.Print(context.Background(), []byte("first"), Options{}); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("first print error = %v", err)
-	}
-	secondDone := make(chan []byte, 1)
-	go func() {
-		data, err := printer.Print(context.Background(), []byte("second"), Options{})
-		if err != nil {
-			t.Error(err)
+		secondDone := make(chan []byte, 1)
+		go func() {
+			data, err := printer.Print(context.Background(), []byte("second"), Options{})
+			if err != nil {
+				t.Error(err)
+			}
+			secondDone <- data
+		}()
+		synctest.Wait()
+		if secondStarted.Load() {
+			t.Fatal("second print overlapped an unfinished async print")
 		}
-		secondDone <- data
-	}()
-	time.Sleep(15 * time.Millisecond)
-	if secondStarted.Load() {
-		t.Fatal("second print overlapped an unfinished async print")
-	}
-	close(finished)
-	if got := string(<-secondDone); got != "%PDF-second" {
-		t.Fatalf("second print = %q", got)
-	}
+		close(finished)
+		if got := string(<-secondDone); got != "%PDF-second" {
+			t.Fatalf("second print = %q", got)
+		}
+	})
 }
 
 func TestPaperMapping(t *testing.T) {

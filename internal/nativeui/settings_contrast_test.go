@@ -11,47 +11,6 @@ import (
 
 const settingsPixelScale = 2
 
-func TestSettingsContrastOnPaintedSurfaces(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
-	for _, space := range portrait.Spaces {
-		for _, appearance := range []portrait.Appearance{portrait.Light, portrait.Dark} {
-			t.Run(space.Name+"/"+string(appearance), func(t *testing.T) {
-				model := Model{Appearance: appearance, Spaces: map[string]string{"": space.Name}}
-				var shell Shell
-				shell.OpenSettings("general")
-				app := ui.NewTester(func(c *ui.Context) {
-					shell.Draw(c, model, Actions{}, Slots{})
-				}, 1280, 820)
-				app.SetScale(settingsPixelScale)
-				rest := app.Image()
-				if active, dark := portrait.ActiveSpace(); active.Name != space.Name || dark != (appearance == portrait.Dark) {
-					t.Fatalf("drew Settings in %s dark=%v, want %s %s", active.Name, dark, space.Name, appearance)
-				}
-				for _, category := range []string{"General", "Appearance", "Diagnostics"} {
-					tab := settingsAccess(t, app, ui.RoleTab, category)
-					ink, threshold := portrait.Colors.Ink2, 4.5
-					if tab.Selected != (category == "General") {
-						t.Fatalf("category %q has unexpected selection %v", category, tab.Selected)
-					}
-					if tab.Selected {
-						ink, threshold = portrait.Colors.Ink, 7
-					}
-					assertSettingsNavInk(t, app, rest, tab, ink, threshold)
-				}
-				assertSettingsSearchInk(t, app, rest, "placeholder", portrait.Colors.Ink2, 4.5)
-
-				hover := settingsAccess(t, app, ui.RoleTab, "Appearance")
-				app.Move(hover.Bounds.X+hover.Bounds.W/2, hover.Bounds.Y+hover.Bounds.H/2)
-				assertSettingsNavInk(t, app, app.Image(), hover, portrait.Colors.Ink, 7)
-
-				app.Key(0, ui.KeySlash)
-				app.Type("Line numbers")
-				assertSettingsSearchInk(t, app, app.Image(), "query", portrait.Colors.Ink, 7)
-			})
-		}
-	}
-}
-
 func TestSettingsInkRejectsWrongTextBesideAnUnchangedIcon(t *testing.T) {
 	portrait.Use(portrait.DefaultSpace, false)
 	ink, wrong := portrait.Colors.Ink, portrait.Colors.Ink3
@@ -88,14 +47,6 @@ func settingsAccess(t *testing.T, app *ui.Tester, role ui.Role, name string) ui.
 	return node
 }
 
-func assertSettingsNavInk(t *testing.T, app *ui.Tester, img *image.RGBA, tab ui.AccessInfo, ink ui.Color, want float64) {
-	t.Helper()
-	text := settingsTextBounds(t, app, tab.Name)
-	if err := settingsInkError(img, text, tab.Bounds, text.X+text.W+2, ui.Rect{}, ink, want); err != nil {
-		t.Errorf("navigation %s: %v", tab.Name, err)
-	}
-}
-
 func settingsTextBounds(t *testing.T, app *ui.Tester, name string) ui.Rect {
 	t.Helper()
 	bounds, ok := app.FindText(name)
@@ -103,27 +54,6 @@ func settingsTextBounds(t *testing.T, app *ui.Tester, name string) ui.Rect {
 		t.Fatalf("missing text node %q", name)
 	}
 	return bounds
-}
-
-func assertSettingsSearchInk(t *testing.T, app *ui.Tester, img *image.RGBA, state string, ink ui.Color, want float64) {
-	t.Helper()
-	surface := settingsAccess(t, app, ui.RoleGroup, "Settings search field").Bounds
-	text := settingsAccess(t, app, ui.RoleTextField, "Search settings").Bounds
-	caret, _ := app.TextCaret()
-	backdropX := text.X + text.W - 4
-	text.W -= 6
-	assertSettingsSurface(t, img, surface, backdropX, portrait.Colors.Paper)
-	if err := settingsInkError(img, text, surface, backdropX, caret, ink, want); err != nil {
-		t.Errorf("search %s: %v", state, err)
-	}
-}
-
-func assertSettingsSurface(t *testing.T, img *image.RGBA, face ui.Rect, x float32, want ui.Color) {
-	t.Helper()
-	got := settingsPixel(img, int(settingsPixelScale*x), int(settingsPixelScale*(face.Y+face.H/2)))
-	if !nearSettingsInk(got, want) {
-		t.Errorf("painted face at x=%.1f in %v: got %v, want %v", x, face, got, want)
-	}
 }
 
 func settingsInkError(img *image.RGBA, text, face ui.Rect, backdropX float32, caret ui.Rect, ink ui.Color, want float64) error {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 const (
@@ -141,7 +142,7 @@ func SkillPath(userDataDir string) string {
 
 func InstallSkill(userDataDir string) (string, error) {
 	if strings.TrimSpace(userDataDir) == "" {
-		return "", fmt.Errorf("Mark Go Go has no user data folder for the skill")
+		return "", usererror.Errorf("Mark Go Go has no user data folder for the skill")
 	}
 	path := SkillPath(userDataDir)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

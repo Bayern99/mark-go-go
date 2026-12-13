@@ -1,6 +1,7 @@
 package portrait_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -79,7 +80,7 @@ func TestSpacesMatchTheirLockedValues(t *testing.T) {
 			dark:  lockedScheme{"#141E1B", "#481E1C", "#1B1817", "#25201E", "#F6AD8F", "#F6AD8F", "#A0D6B4", "#E2C17C", darkDanger}},
 		{name: "FireEarth", label: "Fire–Earth", element: "火生土 · 温煦", polarity: portrait.PolarityCycle, plate: "fire_earth", focalX: 0.52, focalY: 0.68,
 			light: lockedScheme{"#E0E7EF", "#F2E6CE", "#FFFFFF", "#F9F5F0", "#964D22", "#964D22", lightSuccess, lightWarn, lightDanger},
-			dark:  lockedScheme{"#131824", "#2E2014", "#1A1715", "#24201C", "#F7DA94", "#F7DA94", darkSuccess, darkWarn, darkDanger}},
+			dark:  lockedScheme{"#2B333E", "#503E2A", "#211D19", "#2C2620", "#F7DA94", "#F7DA94", darkSuccess, darkWarn, darkDanger}},
 		{name: "EarthMetal", label: "Earth–Metal", element: "土生金 · 润莹", polarity: portrait.PolarityCycle, plate: "earth_metal", focalX: 0.70, focalY: 0.72,
 			light: lockedScheme{"#F2F0E6", "#D9CBB8", "#FFFFFF", "#F7F6F3", "#503E2A", "#503E2A", lightSuccess, lightWarn, lightDanger},
 			dark:  lockedScheme{"#0E100F", "#1F2623", "#171817", "#202221", "#F1F0ED", "#F1F0ED", darkSuccess, darkWarn, darkDanger}},
@@ -331,4 +332,38 @@ func TestCalloutTonesStayDistinct(t *testing.T) {
 		}
 	}
 	portrait.Use(portrait.DefaultSpace, false)
+}
+
+func TestSpaceCardDescribesAndPaintsSameNameWithNewPigments(t *testing.T) {
+	space, ok := portrait.SpaceNamed("JiaWood")
+	if !ok {
+		t.Fatal("missing Jia Wood fixture")
+	}
+	label := "Space: " + space.Label
+	app := ui.NewTester(func(c *ui.Context) {
+		portrait.SpaceCard(c, space, false, false)
+	}, 230, 190)
+	previous := app.Image().RGBAAt(86, 65)
+	for _, change := range []struct {
+		name    string
+		recolor func(*portrait.Scheme)
+		want    string
+	}{
+		{"from", func(s *portrait.Scheme) { s.From = ui.Hex("#F0ADA0") }, "桃红"},
+		{"to", func(s *portrait.Scheme) { s.To = ui.Hex("#B0D8E8") }, "雪青"},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			change.recolor(&space.Light)
+			app.Frame()
+			info, found := app.AccessByRole(ui.RoleButton, label)
+			if !found || !strings.Contains(info.Description, space.Light.PigmentNames()) || !strings.Contains(info.Description, change.want) {
+				t.Fatalf("card description = %q, want refreshed pigment %s", info.Description, change.want)
+			}
+			current := app.Image().RGBAAt(86, 65)
+			if current == previous {
+				t.Fatalf("card preview stayed at %v after changing its %s color", previous, change.name)
+			}
+			previous = current
+		})
+	}
 }

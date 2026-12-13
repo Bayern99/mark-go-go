@@ -28,7 +28,7 @@ func TestCIRunsEveryTestThroughVerifyScript(t *testing.T) {
 func TestCIRaceMatrixCoversEveryVerifyGroup(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
-		t.Skip("bash is not installed")
+		t.Fatal(err)
 	}
 	out, err := exec.Command(bash, "scripts/verify.sh", "race-groups").Output()
 	if err != nil {
@@ -94,7 +94,7 @@ func TestVerifyAndCISkipWindows(t *testing.T) {
 func TestVerifyFastRunsRootInvariantsAndTargetedPackages(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
-		t.Skip("bash is not installed")
+		t.Fatal(err)
 	}
 	runWithStubs := func(t *testing.T, failGofmt, failRoot bool, args ...string) ([]string, error) {
 		t.Helper()
@@ -158,6 +158,22 @@ func TestVerifyFastRunsRootInvariantsAndTargetedPackages(t *testing.T) {
 		}
 	})
 
+	t.Run("whole_repository", func(t *testing.T) {
+		got, err := runWithStubs(t, false, false, "./...")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tests []string
+		for _, call := range got {
+			if strings.HasPrefix(call, "go test ") {
+				tests = append(tests, call)
+			}
+		}
+		if len(tests) != 1 || !strings.Contains(tests[0], "./...") || !slices.Contains(got, "go vet ./...") {
+			t.Fatalf("expected vet and one test run covering the root and all packages, got %v", got)
+		}
+	})
+
 	t.Run("without_packages", func(t *testing.T) {
 		got, err := runWithStubs(t, false, false)
 		if err != nil {
@@ -201,7 +217,7 @@ func TestVerifyFastRunsRootInvariantsAndTargetedPackages(t *testing.T) {
 func TestVerifyScenesPassesExpectedArgsAndEnvToGo(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
-		t.Skip("bash is not installed")
+		t.Fatal(err)
 	}
 	wd, err := os.Getwd()
 	if err != nil {

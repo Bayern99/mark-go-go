@@ -14,11 +14,12 @@ import (
 
 // Backend is the macOS implementation of platform.Backend.
 type Backend struct {
-	h        platform.AppHandler
-	app      id
-	delegate id
-	source   uintptr
-	mainLoop uintptr
+	outsideClicks, anchorPresses id
+	h                            platform.AppHandler
+	app                          id
+	delegate                     id
+	source                       uintptr
+	mainLoop                     uintptr
 
 	// background is AppOptions.Background: the app does not come to the
 	// front as it finishes launching, and while it is not the active app
@@ -34,7 +35,6 @@ type Backend struct {
 
 	menuTarget id
 	menuItems  map[int][]id
-	appMenu    []int
 
 	trays       map[id]*tray
 	hotkeys     map[int]uintptr

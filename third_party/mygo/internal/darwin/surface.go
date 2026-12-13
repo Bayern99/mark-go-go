@@ -150,11 +150,10 @@ type surface struct {
 	linkState linkState
 	clock     presentClock
 	timing    bool
-	soon      bool
+	soon      pendingFrame
 	drawn     bool
 	resized   bool
 	lastFrame time.Time
-	soonAfter time.Time
 	framePass uint64
 	cursor    platform.Cursor
 	inside    bool
@@ -430,13 +429,15 @@ func (s *surface) RequestFrame() {
 			// The first frame draws at once: the link does not tick for a
 			// window made hidden, which that frame makes ready to show
 			// (OnReadyToShow).
-			s.drawSoon()
+			s.drawSoon(frameImmediate)
 			return
 		}
-		// Wake or keep the display link running with the target ProMotion
-		// rate range locked so Frame 0 and all subsequent frames are
-		// consistently VSync-paced on mygoTick: with targetTimestamp.
-		s.linkState.request(s.RefreshRate(), s.applyRateRange, s.setLinkPaused)
+		fps := s.RefreshRate()
+		if s.linkState.canDrawAfterPause(time.Since(s.lastFrame), fps) && s.visible() {
+			s.drawSoon(framePaced)
+			return
+		}
+		s.linkState.request(fps, s.applyRateRange, s.setLinkPaused)
 		return
 	}
 	if s.timing {
@@ -445,7 +446,7 @@ func (s *surface) RequestFrame() {
 	// One refresh after the last frame, or at once after a pause.
 	delay := s.refresh() - time.Since(s.lastFrame)
 	if delay <= 0 {
-		s.drawSoon()
+		s.drawSoon(frameImmediate)
 		return
 	}
 	s.timing = true
@@ -482,45 +483,24 @@ func (s *surface) FirstFrame() { s.drawn = true }
 
 var _ platform.FirstFrameSurface = (*surface)(nil)
 
-// drawSoon draws a frame in this pass of the run loop, from the backend's
-// queue, before Core Animation commits the pass's transaction, rather than
-// when AppKit displays the view: AppKit displays views in a run loop
-// observer, committing the transaction, and a frame drawn there runs the
-// app's code, as a button's Clicked, inside it. CFRunLoop runs no observer
-// again while it is in it, so a modal panel or sheet the code shows, and
-// waits for (Dialog.Open), runs a run loop of its own in which AppKit
-// displays nothing and Core Animation commits nothing: the panel never
-// shows, and runModal gives up, or the sheet never ends (#883). Only
-// frames AppKit asks for, as a resize's, which must draw with the
-// window's change, draw there (updateLayer).
-//
-// A frame drawn while one waits, as AppKit's display of the view draws
-// the first frame of a window ordered in, drew what that one would, which
-// then draws nothing; one asked for after it, as once the window shows
-// (SurfaceShown), still draws: the frame waiting draws it, rather than
-// none, which would stop what moves for good.
-func (s *surface) drawSoon() {
-	s.soonAfter = s.lastFrame
-	if s.soon {
+// AppKit cannot present a modal sheet from inside a display transaction (#883).
+func (s *surface) drawSoon(mode frameRequest) {
+	if !s.soon.request(mode, s.lastFrame) {
 		return
 	}
-	s.soon = true
 	s.w.b.post(func() {
-		s.soon = false
-		// A frame drawn since the last ask, as a resize's, drew what
-		// this one would.
-		if s.w.b.surfaceOf(s.view) != s || s.lastFrame != s.soonAfter {
+		mode := s.soon.take(s.lastFrame)
+		if mode == frameNone || s.w.b.surfaceOf(s.view) != s {
 			return
 		}
 		if s.link != 0 && s.resized && s.presentsWithTransaction() {
-			// A frame for a new size after one presented with the
-			// transaction, drawn in a pass of its own, does not show
-			// (updateLayer): the link's next tick draws it.
+			// The first resize after a transaction must be presented on the next display tick.
 			s.lastFrame = time.Now()
 			s.RequestFrame()
 			return
 		}
-		s.frameNow(false, s.clock.sampleImmediate(time.Now()), desiredFrameDuration(s.linkState.explicitFPS, s.RefreshRate()), "drawSoon")
+		paced := mode == framePaced && s.link != 0 && s.visible()
+		s.frameNow(paced, s.clock.sampleImmediate(time.Now()), desiredFrameDuration(s.linkState.explicitFPS, s.RefreshRate()), "drawSoon")
 	})
 }
 

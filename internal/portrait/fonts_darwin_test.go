@@ -4,6 +4,7 @@ package portrait_test
 
 import (
 	"image"
+	"strings"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -39,24 +40,21 @@ func glyphInk(t *testing.T, family, glyph string) (image.Rectangle, int) {
 	return box.Sub(box.Min), ink
 }
 
-func TestMacOSDrawsHanInPingFangSC(t *testing.T) {
-	for _, name := range ui.FontFamilies() {
-		if name.Name == "IBM Plex Sans SC" {
-			t.Skip("the system has IBM Plex Sans SC installed, so it wins the stack before PingFang SC")
-		}
+func TestMacOSDrawsHanInTheFirstAvailableFamily(t *testing.T) {
+	installed := map[string]bool{}
+	for _, family := range ui.FontFamilies() {
+		installed[strings.ToLower(family.Name)] = true
 	}
-	pingfang := false
-	for _, name := range ui.FontFamilies() {
-		if name.Name == "PingFang SC" {
-			pingfang = true
+	expected := ui.LightTheme().Font
+	for _, family := range strings.Split(portrait.FontHan, ", ") {
+		if installed[strings.ToLower(family)] {
+			expected = family
+			break
 		}
-	}
-	if !pingfang {
-		t.Skip("PingFang SC is not installed")
 	}
 	got, gotInk := glyphInk(t, portrait.FontSans, "写")
-	want, wantInk := glyphInk(t, "PingFang SC", "写")
-	if got.Dx() != want.Dx() || got.Dy() != want.Dy() || gotInk < wantInk*9/10 || gotInk > wantInk*11/10 {
-		t.Fatalf("汉 in the sans stack has ink box %v (%d), want PingFang SC %v (%d)", got, gotInk, want, wantInk)
+	want, wantInk := glyphInk(t, expected, "写")
+	if got.Empty() || want.Empty() || got.Dx() != want.Dx() || got.Dy() != want.Dy() || gotInk < wantInk*9/10 || gotInk > wantInk*11/10 {
+		t.Fatalf("写 in the sans stack has ink box %v (%d), want %q %v (%d)", got, gotInk, expected, want, wantInk)
 	}
 }

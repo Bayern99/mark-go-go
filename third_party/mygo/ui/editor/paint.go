@@ -172,6 +172,9 @@ func (ed *editor) paint(p *ui.Painter, r ui.Rect) {
 	if ct.Background.A > 0 {
 		p.Fill(r, ct.Background, 0)
 	}
+	if paint := ed.o.paintContentBackground; paint != nil {
+		p.Clip(r, 0, func() { paint(p, r, ed.scrollY) })
+	}
 	ed.prepare(&f)
 	if ed.o.cursorShape != CursorNone {
 		if ed.focused {

@@ -136,7 +136,6 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions, viewport float32) {
 			if selected {
 				portrait.ClearHover(row)
 			} else {
-				portrait.RowHover(row, hovered)
 				row.ZIndex(1)
 			}
 			if selected && s.tabScroll == d.ID {
@@ -146,6 +145,13 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions, viewport float32) {
 			row.Children(func() {
 				portrait.RowCapsule(c, row, selected, s.documentCapsuleGroup)
 				tab := ui.ButtonBase(c.Key("tab")).Label(labels[d.ID]).Height(portrait.Shell.Row).Padding(0, 2, 0, 8).Gap(8).AlignItems(ui.Center).Justify(ui.Start).MinWidth(0).Grow(1).Shrink(1).ZIndex(1).Role(ui.RoleTab).TabStop(selected).AccessSelected(selected)
+				pressed := tab.Pressed()
+				if selected {
+					wash := ui.Box(c.Key("press")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(portrait.Radii.M).AccessHidden(true).IgnoreInput(true)
+					portrait.RowFeedback(wash, false, pressed)
+				} else {
+					portrait.RowFeedback(row, hovered, pressed)
+				}
 				if status != "" {
 					tab.Description(status)
 				}
@@ -171,12 +177,13 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions, viewport float32) {
 					s.tabFocus = ""
 					s.focusedTab = true
 				}
-				if tab.Pressed() {
-					s.primeDocumentActivation(c, d.ID, d.Path)
+				if pressed && !selected && s.documentCapsuleGroup == "" {
+					s.documentCapsuleGroup = "documents"
+					c.Invalidate()
 				}
 				if tab.Clicked() && a.Activate != nil {
-					s.leftOpen = false
-					s.recordActivation("documents", d.ID, d.Path)
+					s.closeDrawer(drawerNavigation)
+					s.recordActivation(fromDocuments, d.ID, d.Path)
 					a.Activate(d.ID)
 				}
 				if tab.Focused() && len(docs) > 1 && a.Activate != nil {
@@ -184,21 +191,21 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions, viewport float32) {
 					case tab.Shortcut(0, ui.KeyDown), tab.Shortcut(0, ui.KeyRight):
 						next := docs[(i+1)%len(docs)]
 						s.tabFocus = next.ID
-						s.recordActivation("documents", next.ID, next.Path)
+						s.recordActivation(fromDocuments, next.ID, next.Path)
 						a.Activate(s.tabFocus)
 					case tab.Shortcut(0, ui.KeyUp), tab.Shortcut(0, ui.KeyLeft):
 						next := docs[(i+len(docs)-1)%len(docs)]
 						s.tabFocus = next.ID
-						s.recordActivation("documents", next.ID, next.Path)
+						s.recordActivation(fromDocuments, next.ID, next.Path)
 						a.Activate(s.tabFocus)
 					case tab.Shortcut(0, ui.KeyHome):
 						s.tabFocus = docs[0].ID
-						s.recordActivation("documents", docs[0].ID, docs[0].Path)
+						s.recordActivation(fromDocuments, docs[0].ID, docs[0].Path)
 						a.Activate(s.tabFocus)
 					case tab.Shortcut(0, ui.KeyEnd):
 						last := docs[len(docs)-1]
 						s.tabFocus = last.ID
-						s.recordActivation("documents", last.ID, last.Path)
+						s.recordActivation(fromDocuments, last.ID, last.Path)
 						a.Activate(s.tabFocus)
 					}
 				}
@@ -215,7 +222,7 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions, viewport float32) {
 				closeTab := portrait.QuietIconButton(c, portrait.IconX, portrait.JoinKey("Close ", labels[d.ID])).Size(portrait.Sizes.Compact, portrait.Sizes.Compact).Radius(portrait.Radii.S).ZIndex(1)
 				portrait.RevealFor(c, closeTab, hovered || selected || closeTab.Hovered() || closeTab.Focused())
 				if closeTab.Clicked() && a.CloseDocument != nil {
-					s.pendingActivation = activationIntent{}
+					s.pendingActivation = nil
 					s.documentCapsuleGroup = ""
 					a.CloseDocument(d.ID)
 				}
@@ -224,11 +231,11 @@ func (s *Shell) documents(c *ui.Context, m Model, a Actions, viewport float32) {
 			if menu, ok := portrait.OpenContextMenu(c, row, contextOpen); ok {
 				menu.Popup(func(menu *portrait.MenuBuilder) {
 					if menu.Item(portrait.MenuItemSpec{Label: "Activate", Icon: portrait.IconFileText}).Clicked() && a.Activate != nil {
-						s.recordActivation("documents", d.ID, d.Path)
+						s.recordActivation(fromDocuments, d.ID, d.Path)
 						a.Activate(d.ID)
 					}
 					if menu.Item(portrait.MenuItemSpec{Label: "Close Document", Icon: portrait.IconX}).Clicked() && a.CloseDocument != nil {
-						s.pendingActivation = activationIntent{}
+						s.pendingActivation = nil
 						s.documentCapsuleGroup = ""
 						a.CloseDocument(d.ID)
 					}

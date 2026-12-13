@@ -12,6 +12,91 @@ import (
 
 const navigationFoldSource = "# Heading\n\nBody text.\n"
 
+func TestSetextFoldHidesTheBodyAndLeavesTheNextHeadingVisible(t *testing.T) {
+	for _, tail := range []string{"", "\n", "\n\n# Next\n\nLater."} {
+		source := "Title\n=====\n\nBody." + tail
+		d := nativeeditor.New(source)
+		app := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 420)
+		if err := app.Click("Fold Title"); err != nil {
+			t.Fatal(err)
+		}
+		preview, ok := app.Access("Markdown Preview")
+		if !ok || strings.Contains(preview.Value, "Body.") || strings.Contains(preview.Value, "=====") {
+			t.Fatalf("folded Setext reading contains the hidden source: %q", preview.Value)
+		}
+		if strings.Contains(tail, "Next") && !strings.Contains(preview.Value, "Later.") {
+			t.Fatalf("fold hid the following section: %q", preview.Value)
+		}
+		if err := app.Click("Expand Title"); err != nil {
+			t.Fatal(err)
+		}
+		preview, _ = app.Access("Markdown Preview")
+		if !strings.Contains(preview.Value, "Body.") || strings.Contains(preview.Value, "=====") || d.Source() != source {
+			t.Fatalf("expanding did not restore the body with source intact: %q / %q", preview.Value, d.Source())
+		}
+	}
+}
+
+func TestFoldedHeadingIdentityAndRevealSurviveHiddenAncestors(t *testing.T) {
+	const source = "# A\n\n## Repeat\n\nAlpha body.\n\n# B\n\n## Repeat\n\nBeta body.\n"
+	var saved string
+	open := func() (*nativeeditor.Document, *ui.Tester) {
+		d := nativeeditor.New(source)
+		d.SetReadingPreferences(saved, "", func(key, value string) {
+			if key == "folds" {
+				saved = value
+			}
+		})
+		return d, ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 760, 560)
+	}
+	d, app := open()
+	alpha, beta := strings.Index(source, "Alpha body."), strings.Index(source, "Beta body.")
+	for _, body := range []int{alpha, beta} {
+		if err := d.SelectUTF16(body, body); err != nil {
+			t.Fatal(err)
+		}
+		app.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
+	}
+	if err := app.Click("Fold A"); err != nil {
+		t.Fatal(err)
+	}
+	for _, stage := range []string{"folded", "reopened"} {
+		if stage == "reopened" {
+			d, app = open()
+		}
+		if _, visible := d.RectUTF16(beta); visible {
+			t.Fatalf("%s document showed the wrong Repeat body", stage)
+		}
+	}
+	if err := d.Reveal(alpha); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if r, visible := d.RectUTF16(alpha); !visible || r.Y < 0 || r.Y >= 560 {
+		t.Fatalf("one Reveal did not land inside both folded ancestors: %v, %v", r, visible)
+	}
+	if _, visible := d.RectUTF16(beta); visible {
+		t.Fatal("Reveal expanded the unrelated section with the same title")
+	}
+}
+
+func TestBackspaceKeepsASelectionAtAFoldBoundary(t *testing.T) {
+	const source = "# First\n\nHidden.\n\n# Next\n\nBody.\n"
+	d := nativeeditor.New(source)
+	app := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 760, 420)
+	if err := app.Click("Fold First"); err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(source, "# Next")
+	if err := d.SelectUTF16(start+len("# Next"), start); err != nil {
+		t.Fatal(err)
+	}
+	app.Key(0, ui.KeyBackspace)
+	if want := strings.Replace(source, "# Next", "", 1); d.Source() != want {
+		t.Fatalf("Backspace at the boundary did not delete the selected text: %q", d.Source())
+	}
+}
+
 func navigationFoldPreview(preferences ui.Preferences, autoFocus bool) (*nativeeditor.Document, *ui.Tester) {
 	return navigationFoldPreviewMode(preferences, autoFocus, false)
 }

@@ -2,6 +2,8 @@ package portrait
 
 import "math"
 
+const DefaultReadingWidth = 624
+
 type EditorTokens struct {
 	Body, Code                           TypeStyle
 	Column, GutterLeft, GutterRight      float32
@@ -20,10 +22,10 @@ type EditorTokens struct {
 }
 
 var (
-	Editor            = EditorFor(16, 13, 624)
+	Editor            = EditorFor(16, 13, DefaultReadingWidth)
 	editorReadingSize = float32(16)
 	editorCodeSize    = float32(13)
-	editorWidth       = float32(624)
+	editorWidth       = float32(DefaultReadingWidth)
 )
 
 func EditorFor(readingSize, codeSize, width float32) EditorTokens {
@@ -36,7 +38,7 @@ func EditorFor(readingSize, codeSize, width float32) EditorTokens {
 	switch width {
 	case 560, 720:
 	default:
-		width = 624
+		width = DefaultReadingWidth
 	}
 	body := TypeStyle{Family: FontSans, Size: readingSize, Leading: float32(math.Round(float64(readingSize * 1.75)))}
 	tablePadX, tablePadY := float32(8), float32(4)

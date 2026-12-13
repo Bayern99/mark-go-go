@@ -141,53 +141,6 @@ func darkMoveWindow(t *testing.T) *Window {
 	return w
 }
 
-func labelContrast(t *testing.T, app *ui.Tester, label string) float64 {
-	t.Helper()
-	node, ok := app.Find(label)
-	if !ok || node.W < 20 || node.H < 8 {
-		t.Fatalf("%q bounds = %+v, %v", label, node, ok)
-	}
-	best := 0.0
-	img := app.Image()
-	for y := int(node.Y * 2); y < int((node.Y+node.H)*2); y++ {
-		for x := int(node.X * 2); x < int((node.X+node.W)*2); x++ {
-			best = max(best, contrastRatio(img.RGBAAt(x, y), rgba(portrait.Colors.Paper)))
-		}
-	}
-	return best
-}
-
-func darkDialog(t *testing.T, kind string) *ui.Tester {
-	t.Helper()
-	w := darkMoveWindow(t)
-	if kind != "move_picker" && !w.SceneDialog(kind) {
-		t.Fatalf("%s is not a production dialog", kind)
-	}
-	app := ui.NewTester(func(c *ui.Context) { w.DrawDialog(c) }, 620, 480)
-	app.SetScale(2)
-	app.Frame()
-	app.Frame()
-	return app
-}
-
-func TestDarkMovePickerTextIsReadable(t *testing.T) {
-	app := darkDialog(t, "move_picker")
-	for _, label := range []string{"Move “Quiet Software.md”", "Drafts", "Research"} {
-		if got := labelContrast(t, app, label); got < 4.5 {
-			t.Errorf("%q contrast %.2f is below 4.5 in dark mode", label, got)
-		}
-	}
-}
-
-func TestDarkAlertTextIsReadable(t *testing.T) {
-	app := darkDialog(t, "quit_failed")
-	for _, label := range []string{"Could not quit Mark Go Go"} {
-		if got := labelContrast(t, app, label); got < 4.5 {
-			t.Errorf("%q contrast %.2f is below 4.5 in dark mode", label, got)
-		}
-	}
-}
-
 func dialogPanel(t *testing.T, app *ui.Tester, role ui.Role, label string) ui.Rect {
 	t.Helper()
 	info, ok := app.AccessByRole(role, label)
@@ -197,11 +150,11 @@ func dialogPanel(t *testing.T, app *ui.Tester, role ui.Role, label string) ui.Re
 	return info.Bounds
 }
 
-func TestDialogsPaintTheSharedSheetMaterial(t *testing.T) {
+func TestDarkDialogTextIsReadable(t *testing.T) {
 	for _, tc := range []struct {
-		name, kind      string
-		role            ui.Role
-		label, progress string
+		name, kind string
+		role       ui.Role
+		label      string
 	}{
 		{name: "move", kind: "move_picker", role: ui.RoleDialog, label: "Move “Quiet Software.md”"},
 		{name: "alert", kind: "quit_failed", role: ui.RoleAlertDialog, label: "Could not quit Mark Go Go"},
@@ -221,11 +174,26 @@ func TestDialogsPaintTheSharedSheetMaterial(t *testing.T) {
 			app.Frame()
 			app.Frame()
 			panel := dialogPanel(t, app, tc.role, tc.label)
-			paper := rgba(portrait.Colors.Paper)
 			img := app.Image()
-			px := img.RGBAAt(int((panel.X+8)*2), int((panel.Y+8)*2))
-			if !near(ui.Color{R: px.R, G: px.G, B: px.B}, ui.Color{R: paper.R, G: paper.G, B: paper.B}, 4) {
-				t.Fatalf("the sheet behind the dialog is %v, want the sheet's paper %v", px, paper)
+			background := img.RGBAAt(int((panel.X+8)*2), int((panel.Y+8)*2))
+			labels := []string{tc.label}
+			if tc.kind == "move_picker" {
+				labels = append(labels, "Drafts", "Research")
+			}
+			for _, label := range labels {
+				node, ok := app.FindText(label)
+				if !ok || node.W < 20 || node.H < 8 {
+					t.Fatalf("%q bounds = %+v, %v", label, node, ok)
+				}
+				best := 0.0
+				for y := int(node.Y * 2); y < int((node.Y+node.H)*2); y++ {
+					for x := int(node.X * 2); x < int((node.X+node.W)*2); x++ {
+						best = max(best, contrastRatio(img.RGBAAt(x, y), background))
+					}
+				}
+				if best < 4.5 {
+					t.Errorf("%q contrast %.2f is below 4.5 in dark mode", label, best)
+				}
 			}
 		})
 	}

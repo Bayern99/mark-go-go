@@ -7,6 +7,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/desktop"
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,12 +44,13 @@ type Service struct {
 	docs     *mygo.Documents[string]
 	autosave mygo.Autosave
 
-	settings     *settingsStore
-	runs         sync.WaitGroup
-	sessionWG    sync.WaitGroup
-	disableWatch bool
-	restoring    bool
-	quit         quitState
+	settings        *settingsStore
+	runs            sync.WaitGroup
+	sessionWrites   *sessionWriteBatch
+	sessionWriteErr error
+	disableWatch    bool
+	restoring       bool
+	quit            quitState
 
 	agentCache *acp.ProcessCache
 
@@ -289,7 +291,7 @@ func (h *Service) OpenWindow(doc *mygo.Document[string]) *mygo.Window {
 		root = fsutil.CanonicalPath(filepath.Dir(p))
 	}
 	if win := h.preferredWindow(); win != nil {
-		h.addWorkspaceToWindow("", root, filepath.Base(root), win)
+		h.addWorkspaceToWindow("", root, win)
 		h.adopt(doc, win)
 		return win
 	}
@@ -633,9 +635,9 @@ func (h *Service) migrateIfNeeded(s *docSession) {
 			win = h.preferredWindow()
 		}
 		if win == nil {
-			win = h.newWorkspaceWindow(parent, filepath.Base(parent))
+			h.newWorkspaceWindow(parent, filepath.Base(parent))
 		} else {
-			h.addWorkspaceToWindow("", parent, filepath.Base(parent), win)
+			h.addWorkspaceToWindow("", parent, win)
 		}
 		dest = h.workspaceForPath(path)
 		h.moveTab(s, dest)
@@ -715,7 +717,7 @@ func (h *Service) lockedPathChange(id string) error {
 	busy := s != nil && s.generating()
 	h.mu.Unlock()
 	if busy {
-		return errors.New(errGenBusy)
+		return usererror.New(errGenBusy)
 	}
 	return nil
 }
@@ -743,7 +745,7 @@ func (h *Service) reserveTarget(id, path, target string) (func(), error) {
 		}
 		if s.generating() && !fsutil.SameFile(target, path) {
 			h.mu.Unlock()
-			return nil, errors.New(errGenBusy)
+			return nil, usererror.New(errGenBusy)
 		}
 		if owner := h.claims[canon]; owner != "" && owner != id {
 			h.mu.Unlock()
@@ -842,17 +844,24 @@ func (h *Service) SetDocumentScrollY(documentID string, scrollY float32) {
 }
 
 func (h *Service) Update(ctx context.Context, documentID, text string) error {
+	return h.updateDocument(documentID, text, false)
+}
+
+func (h *Service) Flush(ctx context.Context, documentID, text string) error {
+	return h.updateDocument(documentID, text, true)
+}
+
+func (h *Service) updateDocument(documentID, text string, forceNavigation bool) error {
 	s, err := h.docSession(documentID)
 	if err != nil {
 		return err
 	}
+	before := s.doc.State()
 	s.doc.Set(text)
-	h.reindexOpenDocument(s)
+	after := s.doc.State()
+	text = s.doc.Content()
+	h.refreshOpenDocumentIndex(s, &text, forceNavigation || before != after || !after.Edited)
 	return nil
-}
-
-func (h *Service) Flush(ctx context.Context, documentID, text string) error {
-	return h.Update(ctx, documentID, text)
 }
 
 func (h *Service) Save(ctx context.Context, documentID string) error {

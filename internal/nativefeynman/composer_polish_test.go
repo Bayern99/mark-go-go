@@ -10,22 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestResearchActionsButtonSpecUsesOnlyAnUpCaret(t *testing.T) {
-	spec := researchActionsButtonSpec(false)
-	if spec.Leading == portrait.IconDotsThree || spec.Trailing == portrait.IconDotsThree {
-		t.Fatal("Actions still carries the dots glyph")
-	}
-	if spec.Leading != (portrait.Icon{}) {
-		t.Fatalf("Actions leading icon = %+v, want none", spec.Leading)
-	}
-	if spec.Trailing != portrait.IconCaretUp {
-		t.Fatalf("Actions trailing icon = %+v, want the upward caret", spec.Trailing)
-	}
-	if spec.Size != portrait.Sizes.Regular {
-		t.Fatalf("Actions height = %v, want Regular %v", spec.Size, portrait.Sizes.Regular)
-	}
-}
-
 func TestIncludeDocumentButtonTogglesAtRegularHeight(t *testing.T) {
 	included := false
 	app := ui.NewTester(func(c *ui.Context) {
@@ -211,6 +195,10 @@ func TestConfigPickerKeepsFocusWhenSelectedModelChanges(t *testing.T) {
 		})
 	}, 420, 500)
 	app.Frame()
+	before, ok := app.AccessByRole(ui.RoleButton, "Model")
+	if !ok {
+		t.Fatal("Model trigger missing before selection")
+	}
 	if err := app.Click("Model"); err != nil {
 		t.Fatal(err)
 	}
@@ -231,6 +219,9 @@ func TestConfigPickerKeepsFocusWhenSelectedModelChanges(t *testing.T) {
 	}
 	if trigger.Value != "GPT Terra" {
 		t.Fatalf("Model trigger value = %q, want GPT Terra", trigger.Value)
+	}
+	if trigger.Bounds != before.Bounds {
+		t.Fatalf("changing the selected model moved the trigger from %v to %v", before.Bounds, trigger.Bounds)
 	}
 	if !trigger.Focused {
 		t.Fatalf("Model trigger lost focus after value changed to %q", trigger.Value)

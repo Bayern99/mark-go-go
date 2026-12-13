@@ -1,7 +1,6 @@
 package nativegenui
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -15,6 +14,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genuikit"
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -33,16 +33,10 @@ func openStatements(data string) (*Surface, error) {
 		text = openuilang.Overlay(text, strings.Join(batch, "\n"))
 	}
 	program := library.Parse(text)
-	return newStatementSurface(program, text, view.Sources, view.Request, view.Statements[0], true)
-}
-
-func newStatementSurface(program *openuilang.Program, text string, sources map[string]genui.StatementSource, request string, created []string, requireRoot bool) (*Surface, error) {
-	s := &Surface{Nodes: map[string]Node{}, Sources: map[string]Reference{}, Request: request, Session: openuilang.NewSession(), created: created}
-	for id, source := range sources {
-		s.Sources[id] = Reference{Heading: source.Heading, Occurrence: source.Occurrence, Hash: source.Hash}
+	s := newStatementSurface(program, view.Sources, view.Request, view.Statements[0], openuilang.NewSession())
+	if s.tree == nil {
+		return nil, usererror.New("The view has no root component.")
 	}
-	s.Session.Load(program)
-	s.program = program
 	orphans := map[string]bool{}
 	for _, name := range program.Orphans {
 		orphans[name] = true
@@ -52,11 +46,16 @@ func newStatementSurface(program *openuilang.Program, text string, sources map[s
 			s.sourceUses = append(s.sourceUses, use)
 		}
 	}
-	s.refresh()
-	if requireRoot && s.tree == nil {
-		return nil, errors.New("The view has no root component.")
-	}
 	return s, nil
+}
+
+func newStatementSurface(program *openuilang.Program, sources map[string]genui.StatementSource, request string, created []string, session *openuilang.Session) *Surface {
+	s := &Surface{Sources: make(map[string]Reference, len(sources)), Request: request, program: program, created: created}
+	for id, source := range sources {
+		s.Sources[id] = Reference{Heading: source.Heading, Occurrence: source.Occurrence, Hash: source.Hash}
+	}
+	s.resume(session)
+	return s
 }
 
 func (s *Surface) resume(session *openuilang.Session) {

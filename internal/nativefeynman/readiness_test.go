@@ -542,7 +542,6 @@ func TestFeynmanNeedsLoginDiagnosticsOffersNoSecondSetupAction(t *testing.T) {
 func TestCheckAgainReconnectsAFailedWorkspace(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.status = statusOffline
-	p.connected = p.state.root
 	p.window.SetPreference("mgo.plugin.feynman", "on")
 	missing := readiness.Readiness{Dependency: "Feynman CLI", State: readiness.NotInstalled, Detail: "The Feynman CLI executable feynman was not found.", CheckedAt: time.Now()}
 	found := readiness.Readiness{Dependency: "Feynman CLI", State: readiness.Unverified, Detail: "The Feynman CLI executable was found; its runtime has not been checked.", CheckedAt: time.Now(), Action: &readiness.Action{Label: "Check again"}}
@@ -661,8 +660,8 @@ func TestWindowFocusChecksCLIWithoutStartingAProcess(t *testing.T) {
 	if attempts != 0 {
 		t.Fatalf("window focus started %d connection attempts, want none", attempts)
 	}
-	if p.connected != "" {
-		t.Fatalf("window focus connected to %q", p.connected)
+	if p.connection != nil {
+		t.Fatal("window focus started an agent")
 	}
 	if p.state.cliBusy || p.state.cliStatus != nil || p.state.filesLoading {
 		t.Fatalf("window focus started another action: busy=%t status=%+v files=%t", p.state.cliBusy, p.state.cliStatus, p.state.filesLoading)

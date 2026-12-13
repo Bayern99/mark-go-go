@@ -2,10 +2,10 @@ package feynman
 
 import (
 	"context"
-	"errors"
 
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/review"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 func (h *ResearchManager) Artifacts(ctx context.Context, root string) ([]review.ResearchArtifact, error) {
@@ -19,7 +19,7 @@ func (h *ResearchManager) Artifacts(ctx context.Context, root string) ([]review.
 	busy := session != nil && session.activity == activityPrompting
 	h.mu.Unlock()
 	if busy {
-		return nil, errors.New("Feynman is still writing research files.")
+		return nil, usererror.New("Feynman is still writing research files.")
 	}
 	return review.CollectArtifacts(review.WorkDir(h.dataDir, w.Root), w.Root)
 }
@@ -49,7 +49,7 @@ func (h *ResearchManager) ensureEditableDocument(ctx context.Context, root, docu
 		return err
 	}
 	if h.workspaces == nil {
-		return errors.New("The selected document is no longer editable in this workspace.")
+		return usererror.New("The selected document is no longer editable in this workspace.")
 	}
 	if err := h.workspaces.EditableDocument(ctx, root, documentID); err != nil {
 		return err

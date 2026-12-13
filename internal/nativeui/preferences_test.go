@@ -1,10 +1,13 @@
 package nativeui
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo"
 )
 
 func failingPreferenceStore(t *testing.T, values map[string]string) (*Window, string) {
@@ -26,19 +29,19 @@ func failingPreferenceStore(t *testing.T, values map[string]string) (*Window, st
 
 func TestSetPreferenceRollsBackFailedWriteAndAllowsRetry(t *testing.T) {
 	w, valid := failingPreferenceStore(t, map[string]string{"key": "old"})
-	w.setPreference("key", "new")
+	w.SetPreference("key", "new")
 	if got := w.preferences.values["key"]; got != "old" {
 		t.Fatalf("failed write left in-memory value %q, want old", got)
 	}
 	if w.failure == "" {
 		t.Fatal("failed preference write did not surface an error")
 	}
-	w.setPreference("key", "new")
+	w.SetPreference("key", "new")
 	if got := w.preferences.values["key"]; got != "old" || w.failure == "" {
 		t.Fatalf("same-value retry left value %q and failure %q", got, w.failure)
 	}
 	w.preferences.dir = valid
-	w.setPreference("key", "new")
+	w.SetPreference("key", "new")
 	if w.failure != "" || w.preferences.values["key"] != "new" {
 		t.Fatalf("successful retry left value %q and failure %q", w.preferences.values["key"], w.failure)
 	}
@@ -61,5 +64,57 @@ func TestResetPreferencesRollsBackFailedWrite(t *testing.T) {
 	w.ResetPreferences("a")
 	if _, ok := w.preferences.values["a"]; ok || w.preferences.values["b"] != "2" || w.failure != "" {
 		t.Fatalf("successful reset left values %v and failure %q", w.preferences.values, w.failure)
+	}
+}
+
+func TestVisualPreferencesKeepTheLatestSnapshotAcrossWritesAndResets(t *testing.T) {
+	dir := t.TempDir()
+	p := &preferenceStore{dir: dir, values: map[string]string{"other": "kept"}}
+	w := &Window{preferences: p, win: &mygo.Window{}}
+	mode := "mgo.viewMode:/library/notes.md"
+	w.SetPreference(mode, "markdown")
+	w.SetPreference(sidebarWidthPreference, "324")
+	w.SetPreference(mode, "preview")
+	w.SetPreference("other", "kept")
+	w.SetPreference("editor", "saved")
+	read := func() map[string]string {
+		t.Helper()
+		data, err := os.ReadFile(p.path())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var values map[string]string
+		if err := json.Unmarshal(data, &values); err != nil {
+			t.Fatal(err)
+		}
+		return values
+	}
+	if got := read(); got[mode] != "preview" || got[sidebarWidthPreference] != "324" || got["editor"] != "saved" || got["other"] != "kept" {
+		t.Fatalf("later preferences overwritten: %v", got)
+	}
+	w.SetPreference(mode, "markdown")
+	w.SetPreference(researchWidthPreference, "405")
+	w.ResetPreferences(mode)
+	if got := read(); got[mode] != "" || got[researchWidthPreference] != "405" || got[sidebarWidthPreference] != "324" {
+		t.Fatalf("reset raced a previous save: %v", got)
+	}
+}
+
+func TestFailedVisualSaveKeepsLiveLayoutAndSupportsRetry(t *testing.T) {
+	w, valid := failingPreferenceStore(t, map[string]string{sidebarWidthPreference: "220"})
+	w.win = &mygo.Window{}
+	w.SetPreference(sidebarWidthPreference, "312")
+	w.SetPreference(researchHiddenPreference, "on")
+	if err := w.FlushPreferences(); err == nil || w.Preference(sidebarWidthPreference) != "312" || w.Preference(researchHiddenPreference) != "on" {
+		t.Fatalf("failed write lost live settings or warning: %v, failure %v", w.preferences.values, err)
+	}
+	w.preferences.dir = valid
+	w.SetPreference(sidebarWidthPreference, "312")
+	if err := w.FlushPreferences(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(valid, "portrait.json"))
+	if err != nil || !strings.Contains(string(data), `"mgo.sidebarWidth":"312"`) || !strings.Contains(string(data), `"mgo.research.hidden":"on"`) {
+		t.Fatalf("retry did not save latest display settings: %s %v", data, err)
 	}
 }

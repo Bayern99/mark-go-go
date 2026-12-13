@@ -58,12 +58,12 @@ func tableTextAlign(align parser.Align) editor.TextAlign {
 	}
 }
 
-func (p *previewLayout) standIn(snap editor.Snapshot, start, end int, visible string, block editor.Block) {
+func (p *previewLayout) standIn(snap previewText, start, end int, visible string, block editor.Block) {
 	block.Interactive = true
 	p.hideLines(snap, start, end, visible, block)
 }
 
-func (p *previewLayout) table(snap editor.Snapshot, idx int) {
+func (p *previewLayout) table(snap previewText, idx, ordinal int) {
 	doc := p.owner
 	if doc.tables == nil {
 		doc.tables = map[int]*readingTable{}
@@ -101,7 +101,7 @@ func (p *previewLayout) table(snap editor.Snapshot, idx int) {
 		visible = append(visible, strings.Join(text, "\t"))
 	}
 	sig := tableSignature(ncols, labels)
-	preferenceKey := tablePreferenceKey(p.tableOrdinal(idx), ncols, firstTableRow(labels))
+	preferenceKey := tablePreferenceKey(ordinal, ncols, firstTableRow(labels))
 	model := doc.tables[b.Start]
 	if model == nil {
 		for old, t := range doc.tables {
@@ -187,6 +187,8 @@ func (p *previewLayout) table(snap editor.Snapshot, idx int) {
 		if avail > 0 && avail+gutter < viewWidth {
 			viewWidth = avail + gutter
 		}
+		cellTheme := documentTheme(c.Theme(), Preview)
+		cellTheme.Background = portrait.Clear
 		e.Children(func() {
 			viewport := ui.Column(c).Width(viewWidth).Margin(0, 0, 0, -gutter)
 			handles := model.showingHandles(c, e.Hovered() || viewport.Hovered())
@@ -258,16 +260,11 @@ func (p *previewLayout) table(snap editor.Snapshot, idx int) {
 									box.Children(func() {
 										child.state.ReadOnly = doc.state.ReadOnly
 										child.prepareView(c)
-										child.state.SetBlocks(nil)
-										child.state.ReadingColumn = editor.ReadingColumn{}
 										child.state.Label = fmt.Sprintf("Table row %d column %d", r+1, k+1)
-										child.state.Theme = documentTheme(c.Theme(), Preview)
-										child.state.Font = portrait.Type.Small.Font(400)
+										child.state.Theme = cellTheme
 										if r == 0 {
 											child.state.Font.Weight = 600
 										}
-										child.state.LineHeight = portrait.Type.Small.LineHeight()
-										child.state.Theme.Background = portrait.Clear
 										child.state.FitContent = true
 										child.state.SetTextAlign(tableTextAlign(b.Align[k]))
 										child.state.OnInput = model.cellInput(child, pos, doc, c.Services())

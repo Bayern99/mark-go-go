@@ -3,6 +3,7 @@ package nativeui_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -354,5 +355,41 @@ func TestAppearanceGalleryHomeAndEndStayInTheVisibleRow(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSpacePreviewStaysInItsOwnCardAndDoesNotChangeSelection(t *testing.T) {
+	model := libraryModel()
+	root := model.Workspace.Root
+	model.Spaces = map[string]string{root: "FiveElements"}
+	var shell nativeui.Shell
+	shell.OpenSettings("appearance")
+	actions := nativeui.Actions{SetSpace: func(name string) { model.Spaces[root] = name }}
+	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1280, 820)
+	app.Frame()
+	space, _ := portrait.SpaceNamed("DingFire")
+	box := spaceCardBounds(t, app, space)
+	middleX, middleY := box.X+box.W/2, box.Y+box.W/portrait.Settings.SpaceAspect/2
+	app.Move(middleX, middleY)
+	app.Advance(100 * time.Millisecond)
+	area := ui.Rect{X: middleX - 25, Y: middleY - 14, W: 50, H: 28}
+	before := pixels(app.Image(), area)
+	app.Advance(500 * time.Millisecond)
+	if changed(before, pixels(app.Image(), area)) == 0 {
+		t.Fatal("a sustained hover did not reveal the material preview")
+	}
+	if model.Spaces[root] != "FiveElements" || spaceCardBounds(t, app, space) != box {
+		t.Fatal("preview moved the card or applied the theme")
+	}
+	app.Move(20, 20)
+	app.Advance(time.Second)
+	if changed(before, pixels(app.Image(), area)) != 0 {
+		t.Fatal("moving away did not restore the photo")
+	}
+	app.Move(middleX, middleY)
+	app.Advance(500 * time.Millisecond)
+	app.ClickAt(middleX, middleY)
+	if model.Spaces[root] != "DingFire" {
+		t.Fatal("the preview blocked the choice underneath it")
 	}
 }

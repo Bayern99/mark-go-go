@@ -507,9 +507,8 @@ func TestSettingsRestoresTheResearchPanel(t *testing.T) {
 				})
 			}, probe.width, 820)
 			app.Frame()
-			if probe.name == "drawer" {
-				app.Key(ui.Cmd|ui.Alt, ui.Key0)
-			} else {
+			app.Key(ui.Cmd|ui.Alt, ui.Key0)
+			if probe.name == "docked" {
 				for _, info := range app.AccessAll() {
 					if info.Role == ui.RoleSplitter && info.Bounds.X > 720 {
 						x, y := info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2

@@ -88,10 +88,7 @@ func TestPreviewSetsHanInTheStackHanFamilyBesideLatin(t *testing.T) {
 	got, gotInk := inkBox(tt.Image(), ui.Rect{X: a.X, Y: a.Y, W: b.X - a.X, H: a.H})
 	want, wantInk := referenceGlyph(t, "IBM Plex Sans SC", "写", 16)
 	system, _ := referenceGlyph(t, "sans-serif", "写", 16)
-	if want == system {
-		t.Skip("system fallback draws 写 like the stack's IBM Plex Sans SC; the test cannot tell them apart")
-	}
-	if !similar(got, want) || similar(got, system) || gotInk < wantInk*9/10 || gotInk > wantInk*11/10 {
+	if !similar(got, want) || (!similar(want, system) && similar(got, system)) || gotInk < wantInk*9/10 || gotInk > wantInk*11/10 {
 		t.Fatalf("写 in Preview has ink box %v (%d), want the stack's IBM Plex Sans SC %v (%d); system fallback %v", got, gotInk, want, wantInk, system)
 	}
 }

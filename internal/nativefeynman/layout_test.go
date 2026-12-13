@@ -100,7 +100,7 @@ func TestResearchDrawerAt480By360KeepsComposerVisibleAndFocusable(t *testing.T) 
 		t.Fatalf("open compact model picker: %v", err)
 	}
 	app.Frame()
-	for _, name := range []string{"Show Local models", "Show OpenAI models"} {
+	for _, name := range []string{"Use local model hold", "Use openai model gpt-5.4"} {
 		info, ok := app.AccessByRole(ui.RoleButton, name)
 		if !ok {
 			t.Errorf("compact model popover has no accessible %q control", name)
@@ -233,8 +233,8 @@ func TestResearchLayoutUsesComposerPickersAtStandardWindow(t *testing.T) {
 	}
 	prompt, _ := app.AccessByRole(ui.RoleTextField, "Research prompt")
 	model, _ := app.AccessByRole(ui.RoleButton, "Model")
-	if model.Bounds.Y < prompt.Bounds.Y+prompt.Bounds.H {
-		t.Errorf("configuration controls are not below the prompt: prompt=%+v model=%+v", prompt.Bounds, model.Bounds)
+	if model.Bounds.Y+model.Bounds.H > prompt.Bounds.Y {
+		t.Errorf("configuration controls overlap the prompt: prompt=%+v model=%+v", prompt.Bounds, model.Bounds)
 	}
 	if err := app.Click("Thinking level"); err != nil {
 		t.Fatalf("open Thinking level picker: %v", err)

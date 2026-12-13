@@ -51,8 +51,9 @@ type view struct {
 	sys *text.System
 	// faces are the faces of the kinds of tokens, by the theme; styled
 	// tells whether any is not the regular one.
-	faces  [tokenKinds]uint8
-	styled bool
+	faces            [tokenKinds]uint8
+	styled           bool
+	regularWeightFor TokenKind
 
 	heights heights
 	// inlays are texts shown in lines that are not part of them, sorted
@@ -503,7 +504,7 @@ func (v *view) setTheme(ct *Theme) {
 		if ts.Family != "" {
 			faces[k] = uint8(k+1) << 2
 		}
-		if ts.Bold {
+		if ts.Bold && (v.regularWeightFor == TokenText || v.regularWeightFor != TokenKind(k)) {
 			faces[k] |= faceBold
 		}
 		if ts.Italic {

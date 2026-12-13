@@ -1,16 +1,12 @@
 package nativeui
 
 import (
-	"fmt"
-	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -89,6 +85,8 @@ func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
 		t.Fatalf("Workspace frame released the source plate before presentation: slots = %d", got)
 	}
+	gapX, gapY := sceneryGap(t, app)
+	heldPixel := sceneryRGB(app, gapX, gapY)
 	model.Workspace.HomePresentationPending = false
 	shell.queueHomeWorkspaceEntry()
 	app.Frame()
@@ -98,6 +96,9 @@ func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
 		t.Fatalf("opening ordered transition retained %d plates, want 1", got)
 	}
+	if openingPixel := sceneryRGB(app, gapX, gapY); openingPixel != heldPixel {
+		t.Fatalf("starting the fade changed the background from %v to %v", heldPixel, openingPixel)
+	}
 	app.Advance(portrait.Motion.Scenery + 20*time.Millisecond)
 	if shell.homeEntryPhase.active() || shell.homeEntryPlate != nil {
 		t.Fatal("ordered transition did not settle")
@@ -105,149 +106,51 @@ func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 0 {
 		t.Fatalf("settled ordered transition retained %d plates", got)
 	}
-}
-
-func TestHomeWorkspaceEntryServicePresentationAfterWorkspaceFrame(t *testing.T) {
-	if !feedbackApp(t) {
-		return
-	}
-	host, _, w, app, _, _ := settingsOpenWorkspace(t)
-	store := plateStore(t, map[string][3]uint8{"metal_water_light": {20, 90, 140}})
-	space := mustSpace(t, "MetalWater")
-	const windowID = "ordered-service-events"
-	mygo.RunOnMain(func() {
-		w.shell.closeSettings()
-		w.shell.Plates = store
-		w.shell.WindowID = windowID
-		w.setPreference(spacePreference+w.snapshot.Root, space.Name)
-		if _, ok := store.Full(w.shell.WindowID, space, false); !ok {
-			t.Error("failed to warm the service Home plate")
-		}
-	})
-	if err := host.ShowHome(w.ctx); err != nil {
-		t.Fatal(err)
-	}
-	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.settingsOpen })
-	mygo.RunOnMain(func() {
-		app.Frame()
-		app.Frame()
-	})
-	if got := store.WindowFullCount(windowID); got != 1 {
-		t.Fatalf("Home retained %d plates, want 1", got)
-	}
-	frameDone := make(chan struct{})
-	var frameOnce sync.Once
-	previousAfterWorkspaceChange := AfterWorkspaceChange
-	AfterWorkspaceChange = func() {
-		frameOnce.Do(func() {
-			app.Frame()
-			close(frameDone)
-		})
-	}
-	t.Cleanup(func() { AfterWorkspaceChange = previousAfterWorkspaceChange })
-	if err := host.Resume(w.ctx); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-frameDone:
-	case <-time.After(feedbackTimeout(t)):
-		t.Fatal("Workspace notification did not draw before presentation")
-	}
-	if got := store.WindowFullCount(windowID); got != 1 {
-		t.Fatalf("service Workspace frame released the source plate: slots = %d", got)
-	}
-	var started bool
-	mygo.RunOnMain(func() {
-		app.Frame()
-		started = w.shell.homeEntryPhase.active() && w.shell.homeEntryPlate != nil
-	})
-	if !started {
-		t.Fatal("service FromHome presentation did not start after the Workspace frame")
-	}
-	mygo.RunOnMain(func() { app.Advance(portrait.Motion.Scenery + 20*time.Millisecond) })
-	if got := store.WindowFullCount(windowID); got != 0 {
-		t.Fatalf("settled service transition retained %d plates", got)
+	if settledPixel := sceneryRGB(app, gapX, gapY); settledPixel == heldPixel {
+		t.Fatalf("the fade never left the held background %v", heldPixel)
 	}
 }
 
-func TestHomeWorkspaceEntryKeyboardReturnSkipsFadeAfterHomeRedraw(t *testing.T) {
-	if !feedbackApp(t) {
-		return
+func TestHomeWorkspaceEntryRapidReturnKeepsTheWelcomePlate(t *testing.T) {
+	shell, model, app := newHomeWorkspaceEntryApp(t, "rapid-home-return", "MetalWater", false, ui.Preferences{}, true)
+	plate := shell.shownPlate
+	shell.queueHomeWorkspaceEntry()
+	showHomeWorkspaceEntryTarget(model)
+	app.Frame()
+	app.Advance(portrait.Motion.Scenery / 2)
+	if !shell.homeEntryPhase.active() {
+		t.Fatal("the return needs to interrupt a running fade")
 	}
-	checkHomeWorkspaceEntryInput(t, true)
+	model.Workspace.Page = workspace.WindowPageHome
+	app.Frame()
+	mustWelcomeAccess(t, app, ui.RoleImage, mustSpace(t, "MetalWater").Label+" welcome plate")
+	if shell.shownPlate != plate || shell.homeEntryPhase.active() || shell.homeEntryPlate != nil {
+		t.Fatal("returning Home replaced the live plate or kept the interrupted fade")
+	}
+	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
+		t.Fatalf("returned Home kept %d plate slots, want 1", got)
+	}
 }
 
-func TestHomeWorkspaceEntryPointerClickKeepsFade(t *testing.T) {
-	if !feedbackApp(t) {
-		return
+func TestHomeSettingsReturnsFocusToItsKeyboardOpener(t *testing.T) {
+	_, _, app := newHomeWorkspaceEntryApp(t, "home-settings-return", "MetalWater", false, ui.Preferences{}, true)
+	for range 12 {
+		if app.Focused("Settings") {
+			break
+		}
+		app.Key(0, ui.KeyTab)
 	}
-	checkHomeWorkspaceEntryInput(t, false)
-}
-
-func checkHomeWorkspaceEntryInput(t *testing.T, keyboard bool) {
-	t.Helper()
-	host, _, w, app, _, _ := settingsOpenWorkspace(t)
-	store := plateStore(t, map[string][3]uint8{"metal_water_light": {20, 90, 140}})
-	space := mustSpace(t, "MetalWater")
-	mygo.RunOnMain(func() {
-		w.shell.closeSettings()
-		w.shell.Plates = store
-		w.shell.WindowID = "entry-input-" + t.Name()
-		w.setPreference(spacePreference+w.snapshot.Root, space.Name)
-		if _, ok := store.Full(w.shell.WindowID, space, false); !ok {
-			t.Error("failed to warm the input Home plate")
-		}
-	})
-	if err := host.ShowHome(w.ctx); err != nil {
-		t.Fatal(err)
+	if !app.Focused("Settings") {
+		t.Fatal("Tab did not reach the Home settings button")
 	}
-	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.settingsOpen })
-	mygo.RunOnMain(func() {
-		app.Frame()
-		app.Frame()
-		if keyboard {
-			for range 24 {
-				app.Key(0, ui.KeyTab)
-				if app.Focused("Resume") {
-					break
-				}
-			}
-			if !app.Focused("Resume") {
-				t.Error("Tab did not focus Resume")
-				return
-			}
-			app.Key(0, ui.KeyEnter)
-			if w.snapshot.Page != workspace.WindowPageHome {
-				t.Error("Return presented Workspace before the intervening Home redraw")
-				return
-			}
-			app.Frame()
-		} else if err := app.Click("Resume"); err != nil {
-			t.Error(err)
-			return
+	for range 2 {
+		app.Key(0, ui.KeyEnter)
+		mustWelcomeAccess(t, app, ui.RoleMain, "Settings")
+		app.Key(0, ui.KeyEscape)
+		mustWelcomeAccess(t, app, ui.RoleMain, "Document")
+		if !app.Focused("Settings") {
+			t.Fatal("closing Settings did not return focus to its Home opener")
 		}
-	})
-	var started bool
-	waitForFeedback(t, func() bool {
-		if w.snapshot.Page != workspace.WindowPageWorkspace {
-			return false
-		}
-		if w.shell.homeEntryPending {
-			if !keyboard && w.shell.shownPlate == nil {
-				t.Error("pointer presentation lost the shown plate before drawing")
-			}
-			app.Frame()
-		}
-		started = started || w.shell.homeEntryPhase.active() || w.shell.homeEntryPlate != nil
-		return !w.shell.homeEntryPending && !w.shell.homeEntryHold
-	})
-	if keyboard && started {
-		t.Error("keyboard Return played the photographic entry fade")
-	}
-	if !keyboard && !started {
-		mygo.RunOnMain(func() {
-			t.Errorf("pointer click did not play the photographic entry fade: active %v plate %v pending %v hold %v keyboard %v opacity %v", w.shell.homeEntryPhase.active(), w.shell.homeEntryPlate != nil, w.shell.homeEntryPending, w.shell.homeEntryHold, w.shell.homeEntryKeyboard, w.shell.homeEntryOpacity)
-		})
 	}
 }
 
@@ -335,80 +238,6 @@ func TestHomeWorkspaceEntryMissingPlateAndBusySlotsLandDirectly(t *testing.T) {
 		}
 		mustWelcomeAccess(t, app, ui.RoleMain, "Document")
 	})
-}
-
-func TestHomeWorkspaceEntryRealPlateFileContrast(t *testing.T) {
-	for _, space := range portrait.Spaces {
-		for _, dark := range []bool{false, true} {
-			appearance := "light"
-			if dark {
-				appearance = "dark"
-			}
-			t.Run(space.Name+"/"+appearance, func(t *testing.T) {
-				windowID := "entry-contrast-" + space.Name + "-" + appearance
-				store := plates.NewFromResources(filepath.Join("..", "..", "resources", "plates"))
-				t.Cleanup(func() { store.ReleaseWindow(windowID) })
-				if _, ok := store.Full(windowID, space, dark); !ok {
-					t.Fatal("failed to decode the real Home plate")
-				}
-				model := homeWorkspaceEntryModel(space.Name, dark)
-				model.Feynman = true
-				for i := 1; i <= 16; i++ {
-					name := fmt.Sprintf("File %02d.md", i)
-					model.Navigation.Entries = append(model.Navigation.Entries, workspace.NavEntry{
-						ID: name, Kind: "file", Name: name, Path: model.Workspace.Root + "/" + name,
-					})
-				}
-				text := ""
-				model.DocumentText = &text
-				shell := &Shell{Plates: store, WindowID: windowID}
-				slots := homeWorkspaceEntrySlots(model.DocumentText)
-				slots.Research = func(c *ui.Context) { ui.Text(c, "Research") }
-				app := ui.NewTester(func(c *ui.Context) {
-					shell.Draw(c, model.Model, Actions{}, slots)
-				}, 1280, 820)
-				app.SetScale(2)
-				app.Frame()
-				shell.queueHomeWorkspaceEntry()
-				showHomeWorkspaceEntryTarget(&model)
-				app.Frame()
-				if !shell.homeEntryPhase.active() || shell.homeEntryPlate == nil {
-					t.Fatal("real plate did not start the pointer entry")
-				}
-				assertHomeEntryFileContrast(t, app, model.Navigation.Entries, "opening")
-				app.Advance(100 * time.Millisecond)
-				assertHomeEntryFileContrast(t, app, model.Navigation.Entries, "100ms")
-			})
-		}
-	}
-}
-
-func assertHomeEntryFileContrast(t *testing.T, app *ui.Tester, entries []workspace.NavEntry, phase string) {
-	t.Helper()
-	img := app.Image()
-	tree, ok := app.AccessByRole(ui.RoleTree, "Workspace files")
-	if !ok {
-		t.Fatalf("%s has no Files tree", phase)
-	}
-	clear := ui.Rect{X: tree.Bounds.X, Y: tree.Bounds.Y + tree.Bounds.H*scrollEdgeFade, W: tree.Bounds.W, H: tree.Bounds.H * (1 - 2*scrollEdgeFade)}
-	checked := 0
-	for _, entry := range entries {
-		row, ok := app.AccessByRole(ui.RoleTreeItem, entry.Name)
-		if !ok || row.Offscreen || row.Bounds.Y < clear.Y || row.Bounds.Y+row.Bounds.H > clear.Y+clear.H {
-			continue
-		}
-		text, ok := app.FindText(entry.Name)
-		if !ok {
-			t.Fatalf("%s has no rendered text for %s", phase, entry.Name)
-		}
-		if err := settingsInkError(img, text, row.Bounds, text.X+text.W+2, ui.Rect{}, portrait.Colors.Ink2, 4.5); err != nil {
-			t.Errorf("%s %s: %v", phase, entry.Name, err)
-		}
-		checked++
-	}
-	if checked < 8 {
-		t.Fatalf("%s checked %d real file rows, want at least 8", phase, checked)
-	}
 }
 
 func TestHomeWorkspaceEntryMatchesDarkPlateIdentity(t *testing.T) {

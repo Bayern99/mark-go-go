@@ -3,6 +3,8 @@ package nativeui
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -109,6 +111,53 @@ func TestSidebarSplitPreferenceIsReadByNewWindowsOnly(t *testing.T) {
 	got := docsListBounds(t, appC)
 	if got.H < afterA.H-1 || got.H > afterA.H+1 {
 		t.Fatalf("new window documents viewport %v, want saved %v", got.H, afterA.H)
+	}
+}
+
+func TestResearchWidthResetCommitsOnlyAfterSaving(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "portrait.json")
+	w := researchTestWindow(&preferenceStore{dir: dir, values: map[string]string{
+		"mgo.plugin.feynman": "on", researchHiddenPreference: "off", researchWidthPreference: "438",
+	}})
+	w.install(Panels{Research: func(c *ui.Context) { ui.Text(c, "Research content") }})
+	app := ui.NewTester(w.View, 1500, 860)
+	width := func() float32 {
+		t.Helper()
+		app.Frame()
+		got, ok := app.AccessByRole(ui.RoleComplementary, "Feynman research")
+		if !ok {
+			t.Fatal("missing Research panel")
+		}
+		return got.Bounds.W
+	}
+	before := width()
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	w.ResetPreferences(researchWidthPreference)
+	if got := width(); got != before || w.Preference(researchWidthPreference) != "438" {
+		t.Fatalf("failed reset changed panel from %v to %v, saved %q", before, got, w.Preference(researchWidthPreference))
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	w.ResetPreferences(researchWidthPreference)
+	if got := width(); before-got != 438-portrait.Shell.ResearchWidth || w.Preference(researchWidthPreference) != "" {
+		t.Fatalf("successful reset changed panel from %v to %v, saved %q", before, got, w.Preference(researchWidthPreference))
+	}
+}
+
+func TestReadingWidthResetIsIndependentOfPreviousWindow(t *testing.T) {
+	t.Cleanup(func() { portrait.UseEditor(16, 13, 624) })
+	for _, width := range []string{"560", "720"} {
+		w, app := sidebarSplitWindow(t, &preferenceStore{values: map[string]string{readingWidthPreference: width}}, 1280, 820)
+		app.Frame()
+		w.ResetPreferences(readingWidthPreference)
+		app.Frame()
+		if got := portrait.Editor.Column; got != 624 {
+			t.Errorf("reset from %s produced column %v", width, got)
+		}
 	}
 }
 

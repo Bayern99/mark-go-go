@@ -6,8 +6,33 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 )
 
+func TestConnectionTransitions(t *testing.T) {
+	for _, tc := range []struct {
+		from connectionStatus
+		want [7]connectionStatus
+	}{
+		{statusOffline, [7]connectionStatus{statusQueued, statusOffline, statusOffline, statusOffline, statusOffline, statusOffline, statusOffline}},
+		{statusQueued, [7]connectionStatus{statusQueued, statusConnecting, statusQueued, statusQueued, statusQueued, statusQueued, statusOffline}},
+		{statusConnecting, [7]connectionStatus{statusConnecting, statusConnecting, statusReady, statusConnecting, statusWorking, statusConnecting, statusOffline}},
+		{statusReady, [7]connectionStatus{statusReady, statusReady, statusReady, statusConnecting, statusWorking, statusReady, statusOffline}},
+		{statusWorking, [7]connectionStatus{statusWorking, statusWorking, statusWorking, statusWorking, statusWorking, statusReady, statusOffline}},
+	} {
+		t.Run(string(tc.from), func(t *testing.T) {
+			for column, event := range []connectionEvent{connectionRequested, connectionStarted, connectionEstablished, conversationSelected, turnStarted, turnFinished, connectionLost} {
+				pane := newPaneState("/workspace")
+				pane.status = tc.from
+				pane.transition(event)
+				if got := pane.status; got != tc.want[column] {
+					t.Errorf("event %d produced %s, want %s", event, got, tc.want[column])
+				}
+			}
+		})
+	}
+}
+
 func TestAssistantUpdatesStreamIntoOneMessageAndSettleTheTurn(t *testing.T) {
 	state := newPaneState("/workspace")
+	state.status = statusReady
 	state.receive(feynman.ResearchUpdate{Root: "/workspace", Kind: "progress", EventType: "agent_start", Text: "Working…"})
 	state.receive(feynman.ResearchUpdate{Root: "/workspace", Kind: "assistant", MessageID: "response-1", Text: "A stream "})
 	state.receive(feynman.ResearchUpdate{Root: "/workspace", Kind: "assistant", MessageID: "response-1", Text: "continues."})

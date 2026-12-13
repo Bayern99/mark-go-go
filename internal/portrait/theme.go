@@ -80,7 +80,7 @@ var Shell = ShellTokens{
 	WelcomeRecentName:      TypeStyle{FontSans, 13, 22, 0},
 	WelcomeChrome:          72, WelcomeChromeButton: 40, WelcomeRecentRow: 22,
 	WelcomeGutterRatio: 0.065, WelcomeSubtitleWidth: 0.4,
-	WelcomeKickerGap: 12, WelcomeSubtitleGap: 14, WelcomeActionsGap: 30, WelcomeActionLinkGap: 28, WelcomeFootnoteBottom: 40, WelcomeClusterLift: 24,
+	WelcomeKickerGap: 12, WelcomeSubtitleGap: 14, WelcomeActionsGap: 30, WelcomeActionLinkGap: 12, WelcomeFootnoteBottom: 40, WelcomeClusterLift: 24,
 }
 
 const (
@@ -112,6 +112,13 @@ func (s ShellTokens) CommandResultsVisibleRows(top, height float32) int {
 
 func (s ShellTokens) CommandResultsMaxHeight(top, height float32) float32 {
 	return commandResultsChrome + commandResultsStride*float32(s.CommandResultsVisibleRows(top, height))
+}
+
+func (s ShellTokens) CommandResultsWindow(y float32, count int, top, height float32) (first, end int, above, below float32) {
+	visible := s.CommandResultsVisibleRows(top, height)
+	start := min(max(0, int(y/commandResultsStride)), max(0, count-visible))
+	first, end = max(0, start-visible), min(count, start+2*visible)
+	return first, end, float32(first) * commandResultsStride, float32(count-end) * commandResultsStride
 }
 
 func (s ShellTokens) CommandResultsScrollY(currentY float32, index int, top, height float32) float32 {

@@ -57,9 +57,6 @@ var nativeLiteralAllowlist = map[string]map[string]int{
 	"../nativeui/document.go": {
 		"MinHeight(0)": 1,
 	},
-	"../nativeui/shell.go": {
-		"MinHeight(0)": 2,
-	},
 	"../nativeui/window.go": {
 		"MinHeight(0)": 1,
 	},

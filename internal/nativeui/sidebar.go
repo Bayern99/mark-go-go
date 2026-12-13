@@ -38,19 +38,7 @@ func (s *Shell) sidebar(c *ui.Context, m *Model, a *Actions, docked bool) {
 	}
 	side.Children(func() {
 		if docked {
-			ui.Row(c).Height(portrait.Shell.PageBar).Padding(0, 0, 0, c.TitleBar().Left).AlignItems(ui.Center).DragWindow().Children(func() {
-				ui.Row(c).Grow(1)
-				showHide := s.sidebarDocked && (!s.sidebarAnimating || s.sidebarShown >= c.TitleBar().Left+portrait.Sizes.Regular+portrait.Shell.PageInset)
-				if showHide {
-					hide := portrait.ButtonWith(c, "", "Hide sidebar", portrait.ButtonSpec{Look: portrait.Quiet, Leading: portrait.IconSidebar, Hint: portrait.JoinKey("Hide sidebar · ", shortcutText(ui.Cmd, "0"))}).KeyShortcuts(ui.Cmd, ui.Key0)
-					if hide.Clicked() {
-						s.hideSidebar = true
-						s.sidebarInstant = c.KeyboardInput()
-						s.persistSidebar(*a)
-						c.Invalidate()
-					}
-				}
-			})
+			ui.Row(c).Height(portrait.Shell.PageBar).DragWindow()
 		}
 		s.space(c, *m, *a)
 		s.commandField(c, *a)
@@ -58,6 +46,9 @@ func (s *Shell) sidebar(c *ui.Context, m *Model, a *Actions, docked bool) {
 		navStack.Children(func() {
 			s.docsFilesSplit(c, m, a, docked)
 		})
+		if list := c.Resolve(s.sidebarArtList); list.Valid() {
+			portrait.SidebarScenery(c, spaceOf(*m), s.sidebarRelief, list)
+		}
 		s.sidebarFooter(c, *m, *a)
 	})
 }
@@ -67,7 +58,7 @@ func documentsMaxRows() int {
 }
 
 func documentsDividerHeight() float32 {
-	return hairlineHeight
+	return portrait.Shell.PageInset + hairlineHeight
 }
 
 func documentsFilesMin() float32 {
@@ -132,72 +123,59 @@ func documentsChosenHeight(windowHeight float32, docked bool, preferred float32)
 	return float32(rows) * portrait.Shell.Row
 }
 
-const documentsSplitResetOffset = 0.25
-
-func documentsClampSplit(h, windowHeight float32, docked bool) float32 {
-	minH := portrait.Shell.Row
-	maxH := float32(documentsFitRows(windowHeight, docked)) * portrait.Shell.Row
-	if h < minH {
-		return minH
-	}
-	if h > maxH {
-		return maxH
-	}
-	return h
-}
-
 func (s *Shell) docsFilesSplit(c *ui.Context, m *Model, a *Actions, docked bool) {
 	_, height := c.Size()
-	defaultH := documentsScrollHeight(height, docked)
-	viewport := documentsChosenHeight(height, docked, s.docsSplit)
-	s.docsSplitShown = defaultH
+	minHeight := portrait.Shell.Row
+	maxHeight := float32(documentsFitRows(height, docked)) * minHeight
+	shown := documentsScrollHeight(height, docked)
 	if s.docsSplit > 0 {
-		s.docsSplitShown = documentsClampSplit(s.docsSplit, height, docked)
+		shown = clamp(s.docsSplit, minHeight, maxHeight)
 	}
-	resetMark := defaultH + documentsSplitResetOffset
-	t := portrait.ThemePtr()
-	quietSplit(c).Fill().MinHeight(collapsible).Children(func() {
-		if ui.SplitVertical(c.Key("docs-split"), &s.docsSplitShown, func() {
-			themed(c, t).Fill().Children(func() {
-				s.documents(c, *m, *a, viewport)
+	ui.Column(c.Key("docs-split")).Fill().MinHeight(collapsible).Children(func() {
+		t := portrait.ThemePtr()
+		paneMin := portrait.QuietThemePtr().Space(10)
+		documents := themed(c.Key("documents-pane"), t).FillWidth().Clip()
+		divider := ui.Box(c.Key("documents-divider")).FillWidth().Height(documentsDividerHeight()).Shrink(0).ZIndex(1).
+			Focusable().Role(ui.RoleSplitter).Label("Divider").Step(splitterStep)
+		files := themed(c.Key("files-pane"), t).FillWidth().Grow(1).MinHeight(paneMin).ClipY()
+		divider.Children(func() {
+			handle := ui.Box(c.Key("documents-divider-handle")).Fill().Cursor(ui.CursorResizeNS)
+			next := s.splitterValue(c, divider, handle, splitterSpec{
+				preferred: s.docsSplit, shown: shown, min: minHeight, max: maxHeight, direction: 1, vertical: true,
 			})
-		}, func() {
-			themed(c, t).Fill().MinHeight(collapsible).Children(func() {
-				filesArea := ui.Column(c.Key("files-area")).FillWidth().Grow(1).MinHeight(collapsible).Gap(6)
-				filesArea.Children(func() {
-					s.navHeader(c, *m, *a)
-					if s.outline {
-						s.outlineList(c, *m, *a)
-					} else {
-						s.files(c, m, a)
-					}
-				})
-			})
-		}).Fill().SplitReset(resetMark).Changed() {
-			s.docsSplit = documentsClampSplit(s.docsSplitShown, height, docked)
-			if s.docsSplitShown == resetMark {
-				s.docsSplit = 0
+			if next != s.docsSplit {
+				s.docsSplit = next
+				shown = documentsScrollHeight(height, docked)
+				if next > 0 {
+					shown = clamp(next, minHeight, maxHeight)
+				}
+				c.Invalidate()
 			}
-		}
+			divider.Range(float64(minHeight), float64(maxHeight), float64(shown))
+		})
+		documents.Height(shown).MinHeight(min(shown, paneMin)).Children(func() {
+			s.documents(c, *m, *a, documentsChosenHeight(height, docked, s.docsSplit))
+		})
+		files.Children(func() {
+			ui.Column(c.Key("files-area")).FillWidth().Grow(1).MinHeight(collapsible).Gap(6).Children(func() {
+				s.navHeader(c, *m, *a)
+				if s.outline {
+					s.outlineList(c, *m, *a, docked)
+				} else {
+					s.files(c, m, a, docked)
+				}
+			})
+		})
 	})
 }
 
-func (s *Shell) primeDocumentActivation(c *ui.Context, documentID, path string) {
-	if documentID == s.activeID || s.documentCapsuleGroup == "documents" && s.pendingActivation.source == "documents" && s.pendingActivation.documentID == documentID {
-		return
-	}
-	s.pendingActivation = activationIntent{source: "documents", documentID: documentID, path: path}
-	s.documentCapsuleGroup = "documents"
-	c.Invalidate()
-}
-
-func (s *Shell) recordActivation(source, documentID, path string) {
-	s.pendingActivation = activationIntent{source: source, documentID: documentID, path: path}
+func (s *Shell) recordActivation(source activationSource, documentID, path string) {
+	s.pendingActivation = &activationIntent{source: source, documentID: documentID, path: path}
 	if documentID != "" && documentID == s.activeID {
 		if s.pendingActivation.revealsTabs() {
 			s.tabScroll = documentID
 		}
-		s.pendingActivation = activationIntent{}
+		s.pendingActivation = nil
 		s.documentCapsuleGroup = ""
 	}
 }
@@ -252,9 +230,9 @@ func (s *Shell) navHeader(c *ui.Context, m Model, a Actions) {
 }
 
 func (s *Shell) commandField(c *ui.Context, a Actions) {
-	field := ui.ButtonBase(c.Key("command field")).Label("Search or run a command").FillWidth().Height(portrait.Shell.Row).Padding(0, 10).Gap(8).Radius(portrait.Radii.M).AlignItems(ui.Center).Expanded(s.command.open).Bind(&s.command.trigger)
+	field := ui.ButtonBase(c.Key("command field")).Label("Search or run a command").FillWidth().Height(portrait.Shell.Row).Padding(0, 10).Gap(8).Radius(portrait.Radii.M).AlignItems(ui.Center).Expanded(s.command.visible()).Bind(&s.command.trigger)
 	portrait.Materials.Sunken.Apply(field)
-	if s.command.open {
+	if s.command.visible() {
 		portrait.ClearHover(field)
 	} else {
 		portrait.RowHover(field, field.Hovered())
@@ -265,7 +243,7 @@ func (s *Shell) commandField(c *ui.Context, a Actions) {
 		shortcutKbd(c, ui.Cmd, "K").AccessHidden(true)
 	})
 	if field.Clicked() {
-		s.toggleCommand(c, a)
+		s.toggleCommand(a)
 	}
 }
 
@@ -369,7 +347,7 @@ func (s *Shell) drawOutlineRow(c *ui.Context, activeID, outlineGroup string, sec
 			s.selectedOutline = map[string]int{}
 		}
 		s.selectedOutline[activeID] = section.Start
-		s.leftOpen = false
+		s.closeDrawer(drawerNavigation)
 		if a.Reveal != nil {
 			a.Reveal(section.Start)
 		}
@@ -409,7 +387,7 @@ func (s *Shell) bindVirtualRowNav(c *ui.Context, listKey string, listState *ui.L
 	}
 }
 
-func (s *Shell) outlineList(c *ui.Context, m Model, a Actions) {
+func (s *Shell) outlineList(c *ui.Context, m Model, a Actions, docked bool) {
 	w := m.Workspace
 	activeStart, hasActive := -1, false
 	if m.HasDocumentOffset {
@@ -434,12 +412,30 @@ func (s *Shell) outlineList(c *ui.Context, m Model, a Actions) {
 		applyScrollEdgeMask(list, 180, scroll)
 		return
 	}
-	applyScrollEdgeMask(ui.Scroll(c.Key(outlineGroup)).FillWidth().Grow(1).MinHeight(collapsible).Role(ui.RoleTree).FocusGroup(ui.Vertical).TrackScroll(scroll).Label("Document outline"), 180, scroll).Children(func() {
-		for _, section := range m.Sections {
-			s.drawOutlineRow(c, w.ActiveID, outlineGroup, section, activeStart, hasActive, a)
-		}
-		if len(m.Sections) == 0 {
-			sidebarNote(c, "No headings")
+	s.sidebarList(c, docked, func() ui.Element {
+		return applyScrollEdgeMask(ui.Scroll(c.Key(outlineGroup)).FillWidth().MinHeight(collapsible).Role(ui.RoleTree).FocusGroup(ui.Vertical).TrackScroll(scroll).Label("Document outline"), 180, scroll).Children(func() {
+			for _, section := range m.Sections {
+				s.drawOutlineRow(c, w.ActiveID, outlineGroup, section, activeStart, hasActive, a)
+			}
+			if len(m.Sections) == 0 {
+				sidebarNote(c, "No headings")
+			}
+		})
+	})
+}
+
+func (s *Shell) hasSidebarScenery(c *ui.Context, docked bool) bool {
+	prefs := c.Preferences()
+	return docked && s.sidebarArtwork && s.sidebarRelief != nil && !prefs.HighContrast && !prefs.ReduceTransparency
+}
+
+func (s *Shell) sidebarList(c *ui.Context, docked bool, list func() ui.Element) {
+	ui.Column(c.Key("sidebar-list")).FillWidth().Grow(1).MinHeight(collapsible).Children(func() {
+		view := list()
+		if s.hasSidebarScenery(c, docked) {
+			view.Bind(&s.sidebarArtList)
+		} else {
+			view.Grow(1)
 		}
 	})
 }
@@ -543,15 +539,15 @@ func (s *Shell) drawNavEntry(c *ui.Context, w *workspace.WorkspaceSnapshot, a *A
 				if folder {
 					s.drillTo(w.Root, entry.Path)
 				} else if entry.DocumentID != "" && a.Activate != nil {
-					s.recordActivation("files", entry.DocumentID, entry.Path)
+					s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
 					a.Activate(entry.DocumentID)
 				} else if a.OpenPath != nil {
-					s.recordActivation("files", entry.DocumentID, entry.Path)
+					s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
 					a.OpenPath(entry.Path, -1)
 				}
 			}
 			if entry.DocumentID != "" && menu.Item(portrait.MenuItemSpec{Label: "Close Document", Icon: portrait.IconX}).Clicked() && a.CloseDocument != nil {
-				s.pendingActivation = activationIntent{}
+				s.pendingActivation = nil
 				s.documentCapsuleGroup = ""
 				a.CloseDocument(entry.DocumentID)
 			}
@@ -568,12 +564,12 @@ func (s *Shell) drawNavEntry(c *ui.Context, w *workspace.WorkspaceSnapshot, a *A
 		} else if entry.DocumentID != "" && a.Activate != nil && slices.ContainsFunc(w.Documents, func(doc workspace.DocumentInfo) bool {
 			return doc.ID == entry.DocumentID
 		}) {
-			s.leftOpen = false
-			s.recordActivation("files", entry.DocumentID, entry.Path)
+			s.closeDrawer(drawerNavigation)
+			s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
 			a.Activate(entry.DocumentID)
 		} else if a.OpenPath != nil {
-			s.leftOpen = false
-			s.recordActivation("files", entry.DocumentID, entry.Path)
+			s.closeDrawer(drawerNavigation)
+			s.recordActivation(fromFiles, entry.DocumentID, entry.Path)
 			a.OpenPath(entry.Path, -1)
 		}
 	}
@@ -624,7 +620,7 @@ func (s *Shell) drillAncestors(c *ui.Context, root, name, dir string) {
 	})
 }
 
-func (s *Shell) files(c *ui.Context, m *Model, a *Actions) {
+func (s *Shell) files(c *ui.Context, m *Model, a *Actions, docked bool) {
 	w := &m.Workspace
 	if w.Kind == "folder" && (s.filterOpen || strings.TrimSpace(s.query) != "") {
 		field := portrait.SearchField(c.Key("filter-field:"+w.Root), &s.query, portrait.SearchSpec{Label: "Filter files and headings", Placeholder: "Filter files and headings", ClearLabel: "Clear filter", Size: portrait.Sizes.Regular, OnClear: func() {
@@ -700,20 +696,22 @@ func (s *Shell) files(c *ui.Context, m *Model, a *Actions) {
 			}
 			return
 		}
-		applyScrollEdgeMask(ui.Scroll(c.Key(portrait.BoxKey(scrollKey))).Grow(1).MinHeight(collapsible).FillWidth().Padding(scrollContentInset, scrollContentInset, portrait.Sizes.Regular, scrollContentInset).Role(ui.RoleTree).FocusGroup(ui.Vertical).Label("Workspace files").TrackScroll(scroll), 180, scroll).Children(func() {
-			if dir != "" {
-				s.drillAncestors(c, w.Root, w.Name, dir)
-			}
-			for _, idx := range visible {
-				s.drawNavEntry(c, w, a, m.Navigation.Entries[idx])
-			}
-			if m.Navigation.Error != "" {
-				portrait.Alert(c, portrait.Tones.Danger, m.Navigation.Error, "")
-			} else if m.Navigation.Status == workspace.IndexScanning || m.Navigation.Status == workspace.IndexIndexing {
-				sidebarNote(c, fmt.Sprintf("Indexing %d of %d files", m.Navigation.Indexed, m.Navigation.Total)).Role(ui.RoleStatus)
-			} else if len(visible) == 0 {
-				sidebarNote(c, "No Markdown files")
-			}
+		s.sidebarList(c, docked && !s.filterOpen, func() ui.Element {
+			return applyScrollEdgeMask(ui.Scroll(c.Key(portrait.BoxKey(scrollKey))).MinHeight(collapsible).FillWidth().Padding(scrollContentInset, scrollContentInset, portrait.Sizes.Regular, scrollContentInset).Role(ui.RoleTree).FocusGroup(ui.Vertical).Label("Workspace files").TrackScroll(scroll), 180, scroll).Children(func() {
+				if dir != "" {
+					s.drillAncestors(c, w.Root, w.Name, dir)
+				}
+				for _, idx := range visible {
+					s.drawNavEntry(c, w, a, m.Navigation.Entries[idx])
+				}
+				if m.Navigation.Error != "" {
+					portrait.Alert(c, portrait.Tones.Danger, m.Navigation.Error, "")
+				} else if m.Navigation.Status == workspace.IndexScanning || m.Navigation.Status == workspace.IndexIndexing {
+					sidebarNote(c, fmt.Sprintf("Indexing %d of %d files", m.Navigation.Indexed, m.Navigation.Total)).Role(ui.RoleStatus)
+				} else if len(visible) == 0 {
+					sidebarNote(c, "No Markdown files")
+				}
+			})
 		})
 		return
 	}
@@ -724,14 +722,14 @@ func (s *Shell) files(c *ui.Context, m *Model, a *Actions) {
 			}
 			for _, hit := range m.Search.Hits {
 				if navRow(c, navItem{key: hit.Path, title: hit.Name, detail: hit.Excerpt, excerpt: hit.Excerpt, selected: hit.DocumentID != "" && hit.DocumentID == w.ActiveID, icon: portrait.IconFileText, echo: true}).Clicked() && a.OpenPath != nil {
-					s.leftOpen = false
-					s.recordActivation("files", hit.DocumentID, hit.Path)
+					s.closeDrawer(drawerNavigation)
+					s.recordActivation(fromFiles, hit.DocumentID, hit.Path)
 					a.OpenPath(hit.Path, -1)
 				}
 				for _, heading := range hit.Headings {
 					if navRow(c, navItem{key: fmt.Sprintf("%s-%d", hit.Path, heading.Offset), title: heading.Text, icon: portrait.IconHash}).Clicked() && a.OpenPath != nil {
-						s.leftOpen = false
-						s.recordActivation("files", hit.DocumentID, hit.Path)
+						s.closeDrawer(drawerNavigation)
+						s.recordActivation(fromFiles, hit.DocumentID, hit.Path)
 						a.OpenPath(hit.Path, heading.Offset)
 					}
 				}

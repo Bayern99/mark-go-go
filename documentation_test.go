@@ -17,11 +17,7 @@ func TestAcceptanceDocumentationLinks(t *testing.T) {
 			return err
 		}
 		if entry.IsDir() {
-			switch entry.Name() {
-			case ".git", "third_party", "testdata", "node_modules", "build", ".mygo":
-				return filepath.SkipDir
-			}
-			return nil
+			return repositoryDir(path, entry)
 		}
 		if filepath.Ext(path) != ".md" || path == "CHANGELOG.md" {
 			return nil

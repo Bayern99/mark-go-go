@@ -2,9 +2,9 @@ package review
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"github.com/Bayern99/mark-go-go/internal/desktop"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -141,7 +141,7 @@ func resolveProposedText(base string, input ProposeInput) (string, error) {
 	if input.OldText != "" {
 		idx := strings.Index(base, input.OldText)
 		if idx < 0 {
-			return "", errors.New("Target text to replace was not found in the document.")
+			return "", usererror.New("Target text to replace was not found in the document.")
 		}
 		return base[:idx] + input.NewText + base[idx+len(input.OldText):], nil
 	}
@@ -169,7 +169,7 @@ func (s *Service) ReviseProposal(input ProposeInput, expectedText, liveText stri
 
 func (s *Service) submitProposal(input ProposeInput, expectedText *string, liveText string, requireVacant bool) (ChangeProposal, error) {
 	if strings.TrimSpace(input.Path) == "" && strings.TrimSpace(input.DocumentID) == "" {
-		return ChangeProposal{}, errors.New("A target document path or ID is required.")
+		return ChangeProposal{}, usererror.New("A target document path or ID is required.")
 	}
 	rootKey := canonicalRootKey(input.WorkspaceRoot)
 	relPath := relativeProposalPath(input.WorkspaceRoot, input.Path)
@@ -188,11 +188,11 @@ func (s *Service) submitProposal(input ProposeInput, expectedText *string, liveT
 	}
 	if requireVacant && existingMatch != nil {
 		s.mu.Unlock()
-		return ChangeProposal{}, errors.New("Cannot undo dismiss: a newer proposal already exists for this document.")
+		return ChangeProposal{}, usererror.New("Cannot undo dismiss: a newer proposal already exists for this document.")
 	}
 	if expectedText != nil && (existingMatch == nil || existingMatch.proposal.ProposedText != *expectedText) {
 		s.mu.Unlock()
-		return ChangeProposal{}, errors.New("The proposal changed during review.")
+		return ChangeProposal{}, usererror.New("The proposal changed during review.")
 	}
 
 	if existingMatch != nil && existingMatch.proposal.BaseText == input.BaseText && input.ProposedText == "" && input.OldText != "" {
@@ -212,12 +212,12 @@ func (s *Service) submitProposal(input ProposeInput, expectedText *string, liveT
 	}
 	if proposed == input.BaseText {
 		s.mu.Unlock()
-		return ChangeProposal{}, errors.New("The proposed edit makes no changes to the document.")
+		return ChangeProposal{}, usererror.New("The proposed edit makes no changes to the document.")
 	}
 	_, _, _, clusters := extractClusters(input.BaseText, proposed)
 	if len(clusters) == 0 {
 		s.mu.Unlock()
-		return ChangeProposal{}, errors.New("The proposed edit makes no changes to the document.")
+		return ChangeProposal{}, usererror.New("The proposed edit makes no changes to the document.")
 	}
 
 	id := input.ID
@@ -288,7 +288,7 @@ func (s *Service) GetProposal(workspaceRoot, proposalID string) (ChangeProposal,
 	defer s.mu.Unlock()
 	sp := s.findLocked(rootKey, proposalID)
 	if sp == nil {
-		return ChangeProposal{}, errors.New("Change proposal not found.")
+		return ChangeProposal{}, usererror.New("Change proposal not found.")
 	}
 	return cloneProposal(sp.proposal), nil
 }
@@ -299,7 +299,7 @@ func (s *Service) SyncProposal(workspaceRoot, proposalID, liveText string) (Chan
 	sp := s.findLocked(rootKey, proposalID)
 	if sp == nil {
 		s.mu.Unlock()
-		return ChangeProposal{}, errors.New("Change proposal not found.")
+		return ChangeProposal{}, usererror.New("Change proposal not found.")
 	}
 	recomputeProposalLocked(sp, liveText)
 	sp.proposal.Revision = s.revision + 1
@@ -321,7 +321,7 @@ func (s *Service) DecideHunk(workspaceRoot, proposalID, hunkID string, decision 
 	sp := s.findLocked(rootKey, proposalID)
 	if sp == nil {
 		s.mu.Unlock()
-		return ChangeProposal{}, errors.New("Change proposal not found.")
+		return ChangeProposal{}, usererror.New("Change proposal not found.")
 	}
 	if liveText != "" {
 		recomputeProposalLocked(sp, liveText)
@@ -339,7 +339,7 @@ func (s *Service) DecideHunk(workspaceRoot, proposalID, hunkID string, decision 
 	}
 	if decision == HunkAccepted && target.Conflict {
 		s.mu.Unlock()
-		return ChangeProposal{}, errors.New("Cannot accept a hunk that conflicts with concurrent document edits.")
+		return ChangeProposal{}, usererror.New("Cannot accept a hunk that conflicts with concurrent document edits.")
 	}
 	sp.decisions[hunkID] = decision
 	recomputeProposalLocked(sp, sp.proposal.LiveText)
@@ -359,7 +359,7 @@ func (s *Service) AcceptAllHunks(workspaceRoot, proposalID, liveText string) (Ch
 	sp := s.findLocked(rootKey, proposalID)
 	if sp == nil {
 		s.mu.Unlock()
-		return ChangeProposal{}, errors.New("Change proposal not found.")
+		return ChangeProposal{}, usererror.New("Change proposal not found.")
 	}
 	if liveText != "" {
 		recomputeProposalLocked(sp, liveText)
@@ -380,7 +380,7 @@ func (s *Service) AcceptAllHunks(workspaceRoot, proposalID, liveText string) (Ch
 	return result, nil
 }
 
-var ErrStaleComparison = errors.New("The text or proposal changed. Compare again before applying.")
+var ErrStaleComparison = usererror.New("The text or proposal changed. Compare again before applying.")
 
 func (s *Service) ApplyReviewed(root, id string, revision int64, live string, decisions map[string]HunkDecision, apply func(string) error) error {
 	key := canonicalRootKey(root)
@@ -421,7 +421,7 @@ func applyDecision(entry *storedProposal, revision int64, live string, decisions
 		switch decisions[hunk.ID] {
 		case HunkAccepted:
 			if hunk.Conflict {
-				return nil, errors.New("An accepted hunk conflicts with the current text.")
+				return nil, usererror.New("An accepted hunk conflicts with the current text.")
 			}
 			hasAccepted = true
 		case HunkRejected:
@@ -430,7 +430,7 @@ func applyDecision(entry *storedProposal, revision int64, live string, decisions
 		}
 	}
 	if len(remaining.baseClusters) == len(entry.baseClusters) {
-		return nil, errors.New("Accept or reject at least one hunk.")
+		return nil, usererror.New("Accept or reject at least one hunk.")
 	}
 
 	next := live
@@ -473,7 +473,7 @@ func (s *Service) removeProposal(workspaceRoot, proposalID string) ([]ChangeProp
 	}
 	if idx < 0 {
 		s.mu.Unlock()
-		return nil, errors.New("Change proposal not found.")
+		return nil, usererror.New("Change proposal not found.")
 	}
 	queue = append(queue[:idx], queue[idx+1:]...)
 	s.byRoot[rootKey] = queue

@@ -22,14 +22,14 @@ type printResult struct {
 type mygoPrinter struct{}
 
 func (p mygoPrinter) Print(ctx context.Context, html []byte, opts Options) ([]byte, error) {
-	data, err, finished := p.printAsync(ctx, html, opts)
+	data, finished, err := p.printAsync(ctx, html, opts)
 	if finished != nil {
 		<-finished
 	}
 	return data, err
 }
 
-func (mygoPrinter) printAsync(ctx context.Context, html []byte, opts Options) ([]byte, error, <-chan struct{}) {
+func (mygoPrinter) printAsync(ctx context.Context, html []byte, opts Options) ([]byte, <-chan struct{}, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -40,7 +40,7 @@ func (mygoPrinter) printAsync(ctx context.Context, html []byte, opts Options) ([
 		defer cancel()
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err, nil
+		return nil, nil, err
 	}
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title: "Mark Go Go Export", Hidden: true,
@@ -71,7 +71,7 @@ func (mygoPrinter) printAsync(ctx context.Context, html []byte, opts Options) ([
 	select {
 	case err := <-loaded:
 		if err != nil {
-			return nil, err, nil
+			return nil, nil, err
 		}
 	case <-ctx.Done():
 		handedOff = true
@@ -80,7 +80,7 @@ func (mygoPrinter) printAsync(ctx context.Context, html []byte, opts Options) ([
 			defer close(finished)
 			closeWin()
 		}()
-		return nil, ctx.Err(), finished
+		return nil, finished, ctx.Err()
 	}
 	if _, err := page.EvalContext(ctx, resourcesReady); err != nil {
 		if ctx.Err() != nil {
@@ -90,12 +90,12 @@ func (mygoPrinter) printAsync(ctx context.Context, html []byte, opts Options) ([
 				defer close(finished)
 				closeWin()
 			}()
-			return nil, ctx.Err(), finished
+			return nil, finished, ctx.Err()
 		}
-		return nil, fmt.Errorf("PDF resources are not ready: %w", err), nil
+		return nil, nil, fmt.Errorf("PDF resources are not ready: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err, nil
+		return nil, nil, err
 	}
 	printed := make(chan printResult, 1)
 	go func() {
@@ -106,7 +106,7 @@ func (mygoPrinter) printAsync(ctx context.Context, html []byte, opts Options) ([
 	}()
 	select {
 	case result := <-printed:
-		return result.data, result.err, nil
+		return result.data, nil, result.err
 	case <-ctx.Done():
 		handedOff = true
 		finished := make(chan struct{})
@@ -115,6 +115,6 @@ func (mygoPrinter) printAsync(ctx context.Context, html []byte, opts Options) ([
 			<-printed
 			closeWin()
 		}()
-		return nil, ctx.Err(), finished
+		return nil, finished, ctx.Err()
 	}
 }

@@ -240,10 +240,14 @@ func TestViewModeCapsuleSlidesForThePointer(t *testing.T) {
 	}, 1280, 820)
 	app.Frame()
 	box := viewTrack(t, app)
+	markdown := mustAccess(t, app, ui.RoleTab, "Markdown").Bounds
 	if err := app.Click("Markdown"); err != nil {
 		t.Fatal(err)
 	}
 	app.Advance(50 * time.Millisecond)
+	if got := mustAccess(t, app, ui.RoleTab, "Markdown").Bounds; got != markdown {
+		t.Fatalf("changing view shifted the hit target from %v to %v", markdown, got)
+	}
 	mid := pixels(app.Image(), box)
 	app.Advance(time.Second)
 	if changed(mid, pixels(app.Image(), box)) == 0 {
@@ -263,6 +267,59 @@ func TestTabCloseStaysVisibleWithoutHoverCapability(t *testing.T) {
 	noHover, visible := render(ui.Preferences{NoHover: true})
 	if changed(pixels(hoverApp.Image(), hidden), pixels(noHover.Image(), visible)) == 0 {
 		t.Fatal("close button is still hidden on a device without hover")
+	}
+}
+
+func TestDocumentTabsRespondToPressWithoutWashingTheRowOnClose(t *testing.T) {
+	for _, tc := range []struct {
+		name, tab string
+		visual    portrait.Appearance
+		reduce    bool
+	}{
+		{name: "active", tab: "One.md", visual: portrait.Light},
+		{name: "inactive", tab: "Two.md", visual: portrait.Light},
+		{name: "dark with reduced motion", tab: "One.md", visual: portrait.Dark, reduce: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var shell nativeui.Shell
+			model := libraryModel()
+			model.Appearance = tc.visual
+			app := ui.NewTesterWith(func(c *ui.Context) {
+				shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+			}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduce}})
+			app.Frame()
+			tab := mustAccess(t, app, ui.RoleTab, tc.tab).Bounds
+			closeButton := mustAccess(t, app, ui.RoleButton, "Close "+tc.tab).Bounds
+			x, y := tab.X+tab.W/2, tab.Y+tab.H/2
+			sample := ui.Rect{X: x - 4, Y: y - 4, W: 8, H: 8}
+			probe := func() []uint32 { return pixels(app.Image(), sample) }
+
+			app.Move(x, y)
+			hover := probe()
+			app.Press(x, y)
+			first := probe()
+			app.Advance(portrait.Motion.Press)
+			held := probe()
+			if changed(hover, first) == 0 {
+				t.Fatal("holding the document tab did not paint a press on the input frame")
+			}
+			if moving := changed(first, held) != 0; moving == tc.reduce {
+				t.Fatalf("press changed after the input frame = %v with reduced motion = %v", moving, tc.reduce)
+			}
+			app.Release(x, y)
+			if changed(hover, probe()) != 0 {
+				t.Fatal("releasing the document tab did not restore its hover")
+			}
+
+			x, y = closeButton.X+closeButton.W/2, closeButton.Y+closeButton.H/2
+			app.Move(x, y)
+			beforeClose := probe()
+			app.Press(x, y)
+			app.Advance(portrait.Motion.Press)
+			if changed(beforeClose, probe()) != 0 {
+				t.Fatal("pressing the close button also painted a press on the document row")
+			}
+		})
 	}
 }
 
@@ -289,6 +346,16 @@ func TestDocumentTabCapsuleLandsAtOnceForTheKeyboard(t *testing.T) {
 	}
 	if !tabFocused() {
 		t.Fatal("Tab never reached the active document tab")
+	}
+	active := mustAccess(t, app, ui.RoleTab, "One.md").Bounds
+	rest := pixels(app.Image(), active)
+	app.KeyDown(ui.KeySpace)
+	if changed(rest, pixels(app.Image(), active)) == 0 {
+		t.Fatal("holding Space did not paint a press on the focused tab")
+	}
+	app.KeyUp(ui.KeySpace)
+	if changed(rest, pixels(app.Image(), active)) != 0 {
+		t.Fatal("releasing Space did not clear the pressed look on the focused tab")
 	}
 	app.Key(0, ui.KeyRight)
 	app.Frame()

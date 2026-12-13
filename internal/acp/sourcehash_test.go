@@ -202,7 +202,7 @@ func TestAnUpdateRehashesOnlyTheSourcesWhoseCardsItReplaced(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			viewPath := staleView(t, test.view)
-			if err, _, _ := driveGeneration(t, fakeSpec{Out: test.out}, nil, updateJob(viewPath, test.replace...)); err != nil {
+			if _, _, err := driveGeneration(t, fakeSpec{Out: test.out}, nil, updateJob(viewPath, test.replace...)); err != nil {
 				t.Fatalf("RunGeneration: %v", err)
 			}
 			assertHashes(t, writtenView(t, viewPath).Hashes, test.want)
@@ -224,7 +224,7 @@ func TestAFullGenerationRehashesEverySource(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			viewPath := staleView(t, test.view)
-			if err, _, _ := driveGeneration(t, fakeSpec{Out: test.out}, nil, func(job *GenerationJob) { job.ViewPath = viewPath }); err != nil {
+			if _, _, err := driveGeneration(t, fakeSpec{Out: test.out}, nil, func(job *GenerationJob) { job.ViewPath = viewPath }); err != nil {
 				t.Fatalf("RunGeneration: %v", err)
 			}
 			assertHashes(t, writtenView(t, viewPath).Hashes, map[string]string{"report": currentHash["Report"], "detail": currentHash["Detail"], "appendix": currentHash["Appendix"]})
@@ -247,11 +247,11 @@ func TestALaterUpdateCountsWhatEarlierUpdatesWrote(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			viewPath := staleView(t, test.view)
-			if err, _, _ := driveGeneration(t, fakeSpec{Out: test.unsourced}, nil, updateJob(viewPath, "shared")); err != nil {
+			if _, _, err := driveGeneration(t, fakeSpec{Out: test.unsourced}, nil, updateJob(viewPath, "shared")); err != nil {
 				t.Fatalf("first update: %v", err)
 			}
 			assertHashes(t, writtenView(t, viewPath).Hashes, map[string]string{"report": staleHash, "detail": staleHash, "appendix": staleHash})
-			if err, _, _ := driveGeneration(t, fakeSpec{Out: test.renewed}, nil, updateJob(viewPath, "alsoShared")); err != nil {
+			if _, _, err := driveGeneration(t, fakeSpec{Out: test.renewed}, nil, updateJob(viewPath, "alsoShared")); err != nil {
 				t.Fatalf("second update: %v", err)
 			}
 			assertHashes(t, writtenView(t, viewPath).Hashes, map[string]string{"report": staleHash, "detail": staleHash, "appendix": currentHash["Appendix"]})

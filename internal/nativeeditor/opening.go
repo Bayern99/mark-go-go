@@ -1,0 +1,61 @@
+package nativeeditor
+
+import (
+	"strings"
+
+	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown/parser"
+)
+
+func (d *Document) SetOpeningImage(enabled bool, plate *ui.Bitmap) {
+	if d.openingEnabled != enabled {
+		d.openingEnabled = enabled
+		d.preview.dirty = true
+	}
+	d.openingImage = plate
+}
+
+func (p *previewLayout) openingHeading(snap previewText) int {
+	if !p.owner.openingEnabled || p.frontEnd > 0 {
+		return -1
+	}
+	for child := range p.document.Children(0) {
+		b := p.document.Block(child)
+		if b.Kind == parser.Heading && b.Level == 1 && b.End > b.Start &&
+			p.document.LineCount(child) > 0 && strings.TrimSpace(p.document.Lines(child)) != "" &&
+			strings.TrimSpace(snap.Slice(0, b.Start)) == "" {
+			return child
+		}
+		break
+	}
+	return -1
+}
+
+func openingTitleStyle(line int) editor.LineStyle {
+	style := portrait.OpeningTitle()
+	return editor.LineStyle{Line: line, Font: style.Font(400), LineHeight: style.LineHeight(), RegularWeightFor: editor.TokenHeading}
+}
+
+func (d *Document) paintOpening(p *ui.Painter, viewport ui.Rect, scrollY float64) {
+	if d.preview.openingBlock <= 0 {
+		return
+	}
+	heading := d.preview.document.Block(d.preview.openingBlock)
+	top := float32(d.state.LineTop(d.state.Buffer.Pos(heading.Start).Line) - scrollY)
+	if top >= viewport.H || top+portrait.OpeningImageHeight <= 0 {
+		return
+	}
+	first, ok := d.state.Rect(heading.Start)
+	if !ok {
+		return
+	}
+	column := d.state.ReadingColumn
+	right := min(viewport.W-column.Right, d.state.TextX()+column.Width)
+	if last, ok := d.state.Rect(heading.End); ok && last.Y == first.Y {
+		right = max(first.X, last.X)
+	}
+	box := ui.Rect{X: viewport.X, Y: viewport.Y + top, W: viewport.W, H: portrait.OpeningImageHeight}
+	d.openingArt.Paint(p, box, right)
+}

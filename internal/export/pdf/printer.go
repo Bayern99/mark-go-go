@@ -28,7 +28,7 @@ type Printer interface {
 }
 
 type asyncPrinter interface {
-	printAsync(ctx context.Context, html []byte, opts Options) ([]byte, error, <-chan struct{})
+	printAsync(ctx context.Context, html []byte, opts Options) ([]byte, <-chan struct{}, error)
 }
 
 type serializedPrinter struct {
@@ -69,7 +69,7 @@ func (p *serializedPrinter) Print(ctx context.Context, html []byte, opts Options
 		return nil, err
 	}
 	if async, ok := p.inner.(asyncPrinter); ok {
-		data, err, finished := async.printAsync(ctx, html, opts)
+		data, finished, err := async.printAsync(ctx, html, opts)
 		if finished == nil {
 			<-sem
 		} else {

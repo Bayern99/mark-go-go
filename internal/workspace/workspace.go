@@ -29,9 +29,17 @@ const (
 	WindowPageWorkspace WindowPage = "workspace"
 )
 
+type PresentationOrigin uint8
+
+const (
+	PresentInWorkspace PresentationOrigin = iota
+	PresentFromHome
+	SwitchFromHome
+)
+
 type WorkspacePresentation struct {
-	Root     string
-	FromHome bool
+	Root   string
+	Origin PresentationOrigin
 }
 
 type WorkspaceSnapshot struct {
@@ -424,7 +432,7 @@ func (h *Service) OpenWorkspace(ctx context.Context, root string) error {
 		opened = h.byWindow[win]
 		h.mu.Unlock()
 	} else {
-		opened = h.addWorkspaceToWindow("", abs, filepath.Base(abs), win)
+		opened = h.addWorkspaceToWindow("", abs, win)
 		fromHome = h.activateWorkspace(opened, true)
 	}
 	h.presentWorkspace(opened, fromHome)
@@ -474,11 +482,17 @@ func (h *Service) ActivateWorkspace(ctx context.Context, workspaceID string) err
 	if w == nil {
 		return errNoWorkspace
 	}
-	h.activateWorkspace(w)
+	fromHome := h.activateWorkspace(w, true)
 	h.presentWorkspaceDocument(w)
 	if w.win != nil {
 		w.win.Show()
 		w.win.Focus()
+	}
+	if fromHome {
+		if h.settings != nil {
+			h.rememberRoot(w.root)
+		}
+		h.emitPresentation(w, SwitchFromHome)
 	}
 	return nil
 }
@@ -566,11 +580,19 @@ func (h *Service) presentWorkspaceDocument(w *workspace) {
 }
 
 func (h *Service) presentWorkspace(w *workspace, fromHome bool) {
+	origin := PresentInWorkspace
+	if fromHome {
+		origin = PresentFromHome
+	}
+	h.emitPresentation(w, origin)
+}
+
+func (h *Service) emitPresentation(w *workspace, origin PresentationOrigin) {
 	if w != nil && w.win != nil {
 		h.mu.Lock()
 		w.homePresentationPending = false
 		h.mu.Unlock()
-		_ = WorkspacePresented.Emit(w.win, WorkspacePresentation{Root: w.root, FromHome: fromHome})
+		_ = WorkspacePresented.Emit(w.win, WorkspacePresentation{Root: w.root, Origin: origin})
 	}
 }
 
@@ -710,7 +732,7 @@ func (h *Service) removeWorkspaceRoot(w *workspace) {
 		return
 	}
 	if next == nil {
-		next = h.addWorkspaceToWindow("", "", "Welcome", w.win)
+		next = h.addWorkspaceToWindow("", "", w.win)
 		h.mu.Lock()
 		next.windowID = windowID
 		h.mu.Unlock()
@@ -858,7 +880,7 @@ func (h *Service) openWorkspaceWindow(id, root, title string) *mygo.Window {
 		MinWidth:  minWindowWidth,
 		MinHeight: minWindowHeight,
 	})
-	h.addWorkspaceToWindow(id, root, title, win)
+	h.addWorkspaceToWindow(id, root, win)
 	win.OnClosed(func() { h.forgetWindow(win) })
 	if h.docs != nil {
 		h.docs.ClearActive(win, title)
@@ -866,16 +888,9 @@ func (h *Service) openWorkspaceWindow(id, root, title string) *mygo.Window {
 	return win
 }
 
-func (h *Service) addWorkspaceToWindow(id, root, title string, win *mygo.Window) *workspace {
+func (h *Service) addWorkspaceToWindow(id, root string, win *mygo.Window) *workspace {
 	if root != "" {
 		root = fsutil.CanonicalPath(root)
-	}
-	if title == "" {
-		if root == "" {
-			title = "Untitled"
-		} else {
-			title = filepath.Base(root)
-		}
 	}
 	if id == "" {
 		id = newWorkspaceID()
@@ -941,24 +956,25 @@ func (h *Service) forgetWindow(win *mygo.Window) {
 			h.dropSessionState(s, false)
 		}
 	}
-	h.sessionWG.Add(1)
-	go func() {
-		defer h.sessionWG.Done()
+	h.mu.Lock()
+	h.startSessionWriteLocked(func() {
 		h.persistSession()
 		if done {
 			h.completeQuitAttempt(attempt, file, win)
 		}
-	}()
+	})
+	h.mu.Unlock()
 }
 
 func (h *Service) WaitForSessionWrites(limit time.Duration) bool {
-	done := make(chan struct{})
-	go func() {
-		h.sessionWG.Wait()
-		close(done)
-	}()
+	h.mu.Lock()
+	batch := h.sessionWrites
+	h.mu.Unlock()
+	if batch == nil {
+		return true
+	}
 	select {
-	case <-done:
+	case <-batch.done:
 		return true
 	case <-time.After(limit):
 		return false

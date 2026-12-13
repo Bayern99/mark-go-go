@@ -2,9 +2,11 @@ package nativeui_test
 
 import (
 	"image"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
@@ -125,6 +127,30 @@ func TestDrawerKeyboardCloseLandsAtOnce(t *testing.T) {
 	app.Advance(400 * time.Millisecond)
 	if changedPixels(closed, app.Image()) != 0 {
 		t.Fatal("Esc-close played an exit; keyboard close should land at once")
+	}
+}
+
+func TestDrawerClosesOnFirstEscapeWithPointerOverCloseButton(t *testing.T) {
+	for _, tc := range []struct{ drawer, opener string }{
+		{"Navigation", "Show navigation"},
+		{"Research", "Toggle research"},
+	} {
+		t.Run(tc.drawer, func(t *testing.T) {
+			model := libraryModel()
+			model.Feynman = true
+			app := narrowShell(ui.Preferences{}, model)
+			if err := app.Click(tc.opener); err != nil {
+				t.Fatal(err)
+			}
+			app.Advance(time.Second)
+			r := mustAccess(t, app, ui.RoleButton, "Close "+tc.drawer).Bounds
+			app.Move(r.X+r.W/2, r.Y+r.H/2)
+			app.Advance(time.Second)
+			app.Key(0, ui.KeyEscape)
+			if _, open := app.AccessByRole(ui.RoleDialog, tc.drawer); open || !app.Focused(tc.opener) {
+				t.Fatalf("Escape left %s open or failed to return focus", tc.drawer)
+			}
+		})
 	}
 }
 
@@ -430,19 +456,66 @@ func TestKeyboardFocusShowsTooltipAtOnce(t *testing.T) {
 	}
 }
 
+type motionDocument struct {
+	*nativeeditor.Document
+}
+
+func (d *motionDocument) draw(c *ui.Context) {
+	stage := ui.Box(c).Fill()
+	d.Document = *ui.Local(stage, "source", func() *nativeeditor.Document {
+		source := nativeeditor.New(strings.Repeat("A line in the document.\n", 100))
+		source.SetMode(nativeeditor.Markdown)
+		return source
+	})
+	stage.Children(func() { d.View(c, false).Fill() })
+}
+
+func (source *motionDocument) positionCheck(t *testing.T, app *ui.Tester) func(string) {
+	t.Helper()
+	field := mustAccess(t, app, ui.RoleTextField, "Markdown source").Bounds
+	x, y := field.X+90, field.Y+60
+	app.ClickAt(x, y)
+	app.Scroll(x, y, 0, 650)
+	app.ClickAt(x, y)
+	app.Key(ui.Shift, ui.KeyRight)
+	scroll := source.ScrollY()
+	anchor, head := source.SelectionUTF16()
+	if !app.Focused("Markdown source") || scroll <= 0 || anchor == head {
+		t.Fatalf("could not set document position: scroll %v, selection %d→%d", scroll, anchor, head)
+	}
+	return func(phase string) {
+		t.Helper()
+		mustAccess(t, app, ui.RoleTextField, "Markdown source")
+		if a, h := source.SelectionUTF16(); a != anchor || h != head || source.ScrollY() != scroll {
+			t.Fatalf("%s changed the document position: scroll %v→%v, selection %d→%d became %d→%d",
+				phase, scroll, source.ScrollY(), anchor, head, a, h)
+		}
+	}
+}
+
 func TestDockedSidebarAnimatesOnPointerToggleAndLandsAtOnceForKeyboardAndReducedMotion(t *testing.T) {
 	t.Run("pointer collapse and expand", func(t *testing.T) {
 		var shell nativeui.Shell
 		model := libraryModel()
-		app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+		model.Workspace.Documents[0].ViewMode = "markdown"
+		var source motionDocument
+		app := ui.NewTester(func(c *ui.Context) {
+			shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{Document: source.draw})
+		}, 1280, 820)
 		bar := ui.TitleBar{Height: 56, Left: 78, Bottom: 35}
 		app.SetTitleBar(bar)
 		app.Frame()
-		docked := mustAccess(t, app, ui.RoleMain, "Document").Bounds
+		documentX := func() float32 { return mustAccess(t, app, ui.RoleMain, "Document").Bounds.X }
+		docked, hidden := documentX(), portrait.Shell.PageInset
+		checkPosition := source.positionCheck(t, app)
 
+		anchor := mustAccess(t, app, ui.RoleButton, "Hide sidebar").Bounds
 		checkHeaderClear := func(phase string) {
 			for _, name := range []string{"Hide sidebar", "Show navigation"} {
 				if info, ok := app.AccessByRole(ui.RoleButton, name); ok && !info.Offscreen && info.Bounds.W > 0 {
+					if info.Bounds != anchor {
+						t.Fatalf("%s: sidebar toggle moved from %v to %v during the slide", phase, anchor, info.Bounds)
+					}
 					if info.Bounds.X < bar.Left {
 						t.Fatalf("%s: %s at %v overlapped window controls ending at %v", phase, name, info.Bounds, bar.Left)
 					}
@@ -450,62 +523,52 @@ func TestDockedSidebarAnimatesOnPointerToggleAndLandsAtOnceForKeyboardAndReduced
 			}
 		}
 
-		if err := app.Click("Hide sidebar"); err != nil {
-			t.Fatal(err)
+		click := func(label string) {
+			t.Helper()
+			if err := app.Click(label); err != nil {
+				t.Fatal(err)
+			}
+			app.Frame()
 		}
-		app.Frame()
+		checkSlide := func(phase string, from, target float32) {
+			t.Helper()
+			previous := documentX()
+			checkHeaderClear(phase)
+			checkPosition(phase)
+			positions := map[int]bool{}
+			for range 30 {
+				app.Advance(16 * time.Millisecond)
+				x := documentX()
+				if x < hidden-0.01 || x > docked+0.01 {
+					t.Fatalf("%s overshot the endpoint at X=%v, docked=%v hidden=%v", phase, x, docked, hidden)
+				}
+				if (target < from && x > previous+0.01) || (target > from && x < previous-0.01) {
+					t.Fatalf("%s moved backward: %v → %v", phase, previous, x)
+				}
+				if x > hidden+1 && x < docked-1 {
+					positions[int(x)] = true
+				}
+				checkHeaderClear(phase)
+				previous = x
+			}
+			app.Advance(time.Second)
+			if x := documentX(); x != target {
+				t.Fatalf("%s settled at X=%v, want %v", phase, x, target)
+			}
+			if len(positions) < 3 {
+				t.Fatalf("%s painted only %d intermediate positions, want a smooth transition", phase, len(positions))
+			}
+			checkPosition(phase)
+		}
+
+		click("Hide sidebar")
 		if _, ok := app.Access("Workspace files"); ok {
 			t.Fatal("Hide sidebar kept Workspace files exposed in accessibility while collapsing")
 		}
-		var hideXs []float32
-		hideXs = append(hideXs, mustAccess(t, app, ui.RoleMain, "Document").Bounds.X)
-		checkHeaderClear("collapse frame 0")
-		for range 16 {
-			app.Advance(16 * time.Millisecond)
-			hideXs = append(hideXs, mustAccess(t, app, ui.RoleMain, "Document").Bounds.X)
-			checkHeaderClear("collapse")
-		}
-		app.Advance(time.Second)
-		hidden := mustAccess(t, app, ui.RoleMain, "Document").Bounds
-		if hidden.X != portrait.Shell.PageInset {
-			t.Fatalf("settled hidden document X = %v, want %v", hidden.X, portrait.Shell.PageInset)
-		}
-		hideDistinct := map[int]bool{}
-		for _, x := range hideXs {
-			if x > hidden.X+1 && x < docked.X-1 {
-				hideDistinct[int(x)] = true
-			}
-		}
-		if len(hideDistinct) < 3 {
-			t.Fatalf("collapse painted only %d intermediate document X positions (%v), want smooth transition", len(hideDistinct), hideXs)
-		}
+		checkSlide("collapse", docked, hidden)
+		click("Show navigation")
+		checkSlide("expand", hidden, docked)
 
-		if err := app.Click("Show navigation"); err != nil {
-			t.Fatal(err)
-		}
-		app.Frame()
-		var showXs []float32
-		showXs = append(showXs, mustAccess(t, app, ui.RoleMain, "Document").Bounds.X)
-		checkHeaderClear("expand frame 0")
-		for range 16 {
-			app.Advance(16 * time.Millisecond)
-			showXs = append(showXs, mustAccess(t, app, ui.RoleMain, "Document").Bounds.X)
-			checkHeaderClear("expand")
-		}
-		app.Advance(time.Second)
-		reopened := mustAccess(t, app, ui.RoleMain, "Document").Bounds
-		if reopened.X != docked.X {
-			t.Fatalf("settled reopened document X = %v, want %v", reopened.X, docked.X)
-		}
-		showDistinct := map[int]bool{}
-		for _, x := range showXs {
-			if x > hidden.X+1 && x < docked.X-1 {
-				showDistinct[int(x)] = true
-			}
-		}
-		if len(showDistinct) < 3 {
-			t.Fatalf("expand painted only %d intermediate document X positions (%v), want smooth transition", len(showDistinct), showXs)
-		}
 		hasSplitter := false
 		for _, info := range app.AccessAll() {
 			if info.Role == ui.RoleSplitter {
@@ -516,6 +579,24 @@ func TestDockedSidebarAnimatesOnPointerToggleAndLandsAtOnceForKeyboardAndReduced
 		if !hasSplitter {
 			t.Fatal("settled docked sidebar did not restore its resizable splitter")
 		}
+
+		click("Hide sidebar")
+		app.Advance(48 * time.Millisecond)
+		mid := documentX()
+		if mid <= hidden+1 || mid >= docked-1 {
+			t.Fatalf("expected mid-flight document X, got %v (range %v–%v)", mid, hidden, docked)
+		}
+		checkPosition("before reversal")
+		click("Show navigation")
+		if x := documentX(); x <= hidden+1 {
+			t.Fatalf("mid-flight reversal snapped to hidden X=%v rather than continuing from %v", x, mid)
+		}
+		checkHeaderClear("reversal")
+		app.Advance(time.Second)
+		if x := documentX(); x != docked {
+			t.Fatalf("interrupted reopen settled at X=%v, want %v", x, docked)
+		}
+		checkPosition("after reversal")
 	})
 
 	t.Run("reduced motion lands at once", func(t *testing.T) {
@@ -606,96 +687,6 @@ func TestOutlineSelectionPersistsAndSlidesBetweenHeadings(t *testing.T) {
 	app.Frame()
 	if res := mustAccess(t, app, ui.RoleRow, "Results"); !res.Selectable || !res.Selected {
 		t.Fatalf("moving document cursor into Results gave selectable=%v selected=%v, want both true", res.Selectable, res.Selected)
-	}
-}
-
-func TestSidebarToggleMaintainsSingleTreeContinuityWithoutRemountingStage(t *testing.T) {
-	var shell nativeui.Shell
-	model := libraryModel()
-	stageMounts := 0
-	slots := nativeui.Slots{
-		Document: func(c *ui.Context) {
-			probe := ui.Box(c.Key("stage-continuity-probe")).Fill()
-			ui.Local(probe, "stage-mount-count", func() int {
-				stageMounts++
-				return stageMounts
-			})
-		},
-	}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, slots)
-	}, 1280, 820)
-	app.Frame()
-	dockedX := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
-	if stageMounts != 1 {
-		t.Fatalf("initial stage mounts = %d, want 1", stageMounts)
-	}
-
-	if err := app.Click("Hide sidebar"); err != nil {
-		t.Fatal(err)
-	}
-	prevX := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
-	for range 30 {
-		app.Advance(16 * time.Millisecond)
-		x := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
-		if x > prevX+0.01 {
-			t.Fatalf("collapse moved backward: %v -> %v", prevX, x)
-		}
-		if x < portrait.Shell.PageInset-0.01 {
-			t.Fatalf("collapse overshot PageInset: %v < %v", x, portrait.Shell.PageInset)
-		}
-		prevX = x
-	}
-	if stageMounts != 1 {
-		t.Fatalf("stage mounts after collapse = %d, want 1 (stage remounted)", stageMounts)
-	}
-
-	if err := app.Click("Show navigation"); err != nil {
-		t.Fatal(err)
-	}
-	prevX = mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
-	for range 30 {
-		app.Advance(16 * time.Millisecond)
-		x := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
-		if x < prevX-0.01 {
-			t.Fatalf("expand moved backward: %v -> %v", prevX, x)
-		}
-		if x > dockedX+0.01 {
-			t.Fatalf("expand overshot docked X: %v > %v", x, dockedX)
-		}
-		prevX = x
-	}
-	if stageMounts != 1 {
-		t.Fatalf("stage mounts after reopen = %d, want 1 (stage remounted)", stageMounts)
-	}
-
-	if err := app.Click("Hide sidebar"); err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
-		app.Advance(16 * time.Millisecond)
-	}
-	app.Frame()
-	midX := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
-	if !(midX > portrait.Shell.PageInset+1 && midX < dockedX-1) {
-		t.Fatalf("expected mid-flight document X, got %v (range %v..%v)", midX, portrait.Shell.PageInset, dockedX)
-	}
-	if err := app.Click("Show navigation"); err != nil {
-		t.Fatal(err)
-	}
-	app.Frame()
-	reversedStart := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X
-	if reversedStart <= portrait.Shell.PageInset+1 {
-		t.Fatalf("mid-flight reversal snapped to hidden %v instead of continuing from %v", reversedStart, midX)
-	}
-	for range 30 {
-		app.Advance(16 * time.Millisecond)
-	}
-	if endX := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X; endX != dockedX {
-		t.Fatalf("interrupted reopen settled at %v, want %v", endX, dockedX)
-	}
-	if stageMounts != 1 {
-		t.Fatalf("stage mounts after mid-flight interruption = %d, want 1", stageMounts)
 	}
 }
 

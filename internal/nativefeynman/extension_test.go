@@ -1,10 +1,69 @@
 package nativefeynman
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 )
+
+func TestResearchWorkspaceChangesDetachEvenWithNoComposer(t *testing.T) {
+	p := fixtureReadyPanel()
+	firstRoot := p.state.root
+	p.syncWorkspace(firstRoot, true)
+	p.connection = &researchConnection{cancel: func() {}}
+	p.syncWorkspace("/workspace/other", true)
+	p.researchUpdated(feynman.ResearchUpdate{Kind: "assistant", Root: firstRoot, Text: "late conversation"})
+	if p.state.root != "/workspace/other" || p.connection != nil || len(p.state.messages) != 0 {
+		t.Fatalf("switching workspaces left a connection %v or messages %v", p.connection, p.state.messages)
+	}
+	p.syncWorkspace(firstRoot, true)
+	p.state.transition(connectionRequested)
+	p.researchUpdated(feynman.ResearchUpdate{Kind: "assistant", Root: firstRoot, Text: "late conversation"})
+	if len(p.state.messages) != 0 {
+		t.Fatalf("the previous agent supplied messages before the new connection started: %v", p.state.messages)
+	}
+}
+
+func TestDisablingResearchRetiresOutstandingActionsAndKeepsTheDraft(t *testing.T) {
+	p := fixtureReadyPanel()
+	root, draft := p.state.root, p.state.draft
+	p.syncWorkspace(root, true)
+	p.connection = &researchConnection{cancel: func() {}}
+	var complete func()
+	p.spawnFn = func(run func()) { complete = run }
+	p.runSettingsUpdate(func() (func(), error) { return nil, errors.New("late connection result") })
+	p.syncWorkspace(root, false)
+	p.syncWorkspace(root, true)
+	complete()
+	p.applyPending()
+	if p.state.draft != draft || p.connection != nil || p.state.cliBusy || p.state.cliError != "" {
+		t.Fatalf("re-enabling left draft %q, connection %v, busy %t, error %q", p.state.draft, p.connection, p.state.cliBusy, p.state.cliError)
+	}
+}
+
+func TestResearchIgnoresPreviousConnectionAfterRetryInSameFolder(t *testing.T) {
+	p := fixtureReadyPanel()
+	p.connection = &researchConnection{cancel: func() {}}
+	previous := p.sessionUpdater()
+	p.disconnect()
+	p.connection = &researchConnection{cancel: func() {}}
+	s := p.state
+	s.transition(connectionRequested)
+	s.transition(connectionStarted)
+	s.transition(connectionEstablished)
+	s.draft = "my new draft"
+	previous(func() { s.draft = "previous result" })
+	p.applyPending()
+	if s.draft != "my new draft" {
+		t.Fatalf("old connection replaced the draft with %q", s.draft)
+	}
+	p.researchUpdated(feynman.ResearchUpdate{Kind: "error", Root: s.root, Text: "lost connection"})
+	p.researchUpdated(feynman.ResearchUpdate{Kind: "agentSettled", Root: s.root})
+	if s.status != statusOffline || s.error != "lost connection" {
+		t.Fatalf("stale completion restored disconnected session: %s %q", s.status, s.error)
+	}
+}
 
 func TestSwitchingWorkspaceClearsPreviousRootViews(t *testing.T) {
 	state := newPaneState("/workspace/old")
@@ -56,12 +115,12 @@ func TestSwitchingWorkspaceClearsPreviousRootViews(t *testing.T) {
 
 func TestResetUpdateClearsForkTreeAndQuestionStateWhileKeepingDraft(t *testing.T) {
 	state := newPaneState("/workspace")
+	state.status = statusReady
 	state.draft = "keep this draft"
 	state.sources = []string{"/workspace/revoked.md"}
 	state.messages = []message{{kind: "user", messageID: "u1", text: "hello"}}
 	p := &panel{
 		state:           state,
-		connected:       state.root,
 		sessionView:     "tree",
 		forkMessages:    []feynman.ResearchForkMessage{{EntryID: "e1", Text: "branch"}},
 		researchTree:    &feynman.ResearchTree{LeafID: "leaf-1"},
@@ -97,24 +156,24 @@ func TestEmptyRootDisconnectSwitchesToEmptyRoot(t *testing.T) {
 	oldState.messages = []message{{kind: "assistant", messageID: "m1", text: "stale"}}
 	p := &panel{
 		state:           oldState,
-		connected:       oldState.root,
+		connection:      &researchConnection{cancel: func() {}},
 		sessionView:     "fork",
 		forkMessages:    []feynman.ResearchForkMessage{{EntryID: "e1"}},
 		researchTree:    &feynman.ResearchTree{LeafID: "leaf-1"},
 		questionPending: true,
 	}
 
-	p.disconnect(false)
-	if p.connected != "" || p.state.status != statusOffline || p.state.root != oldState.root {
-		t.Fatalf("disconnect(false): connected=%q status=%q root=%q", p.connected, p.state.status, p.state.root)
+	p.disconnect()
+	if p.connection != nil || p.state.status != statusOffline || p.state.root != oldState.root {
+		t.Fatalf("disconnect: connection=%v status=%q root=%q", p.connection, p.state.status, p.state.root)
 	}
 
-	p.disconnect(true)
+	p.syncWorkspace("", true)
 	if p.state.root != "" || p.state.status != statusOffline {
-		t.Fatalf("disconnect(true): root=%q status=%q", p.state.root, p.state.status)
+		t.Fatalf("closing the workspace left root=%q status=%q", p.state.root, p.state.status)
 	}
 	if len(p.state.messages) != 0 || p.sessionView != "" || p.forkMessages != nil || p.researchTree != nil || p.questionPending {
-		t.Fatalf("disconnect(true) retained previous workspace state: msgs=%#v view=%q pending=%v",
+		t.Fatalf("closing the workspace kept previous state: msgs=%#v view=%q pending=%v",
 			p.state.messages, p.sessionView, p.questionPending)
 	}
 }

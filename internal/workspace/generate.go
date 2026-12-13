@@ -2,8 +2,8 @@ package workspace
 
 import (
 	"context"
-	"errors"
 	"github.com/Bayern99/mark-go-go/internal/desktop"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"strings"
 	"time"
 
@@ -78,7 +78,7 @@ func (s *Service) EditableDocument(ctx context.Context, root, documentID string)
 
 func (s *Service) editableDocument(win *mygo.Window, root, documentID string) error {
 	if win == nil || root == "" || documentID == "" {
-		return errors.New("The selected document is no longer editable in this workspace.")
+		return usererror.New("The selected document is no longer editable in this workspace.")
 	}
 	root = fsutil.CanonicalPath(root)
 	s.mu.Lock()
@@ -98,7 +98,7 @@ func (s *Service) editableDocument(win *mygo.Window, root, documentID string) er
 	}
 	s.mu.Unlock()
 	if !valid {
-		return errors.New("The selected document is no longer editable in this workspace.")
+		return usererror.New("The selected document is no longer editable in this workspace.")
 	}
 	return nil
 }
@@ -118,7 +118,7 @@ func (s *Service) checkpointDocument(win *mygo.Window, documentID, path string) 
 	root := w.root
 	s.mu.Unlock()
 	if path == "" || sess.currentPath() != path {
-		return CheckpointDoc{}, errors.New("Select the saved document again.")
+		return CheckpointDoc{}, usererror.New("Select the saved document again.")
 	}
 	st := sess.documentState()
 	return CheckpointDoc{
@@ -204,7 +204,7 @@ func (h *Service) UndoView(ctx context.Context, documentID string) error {
 	}
 	path := genui.ViewPath(s.currentPath())
 	if path == "" {
-		return errors.New("There is no earlier view to go back to.")
+		return usererror.New("There is no earlier view to go back to.")
 	}
 	return genui.UndoView(path)
 }
@@ -363,7 +363,7 @@ func (h *Service) rejectPathChange(s *docSession) error {
 	busy := s.generating()
 	h.mu.Unlock()
 	if busy {
-		return errors.New(errGenBusy)
+		return usererror.New(errGenBusy)
 	}
 	return nil
 }

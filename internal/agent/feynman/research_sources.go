@@ -3,10 +3,9 @@ package feynman
 import (
 	"context"
 	"encoding/base64"
-	"errors"
-	"fmt"
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/review"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"io"
 	"maps"
 	"net/url"
@@ -47,7 +46,7 @@ func (h *ResearchManager) PickSources(ctx context.Context, root string) ([]strin
 	defer h.mu.Unlock()
 	current, err := h.activeLocked(ctx, root)
 	if err != nil || current != session {
-		return nil, errors.New("The research connection changed. Reattach your sources.")
+		return nil, usererror.New("The research connection changed. Reattach your sources.")
 	}
 	if session.sources == nil {
 		session.sources = make(map[string]os.FileInfo)
@@ -63,7 +62,7 @@ func selectedResearchFiles(paths []string) (map[string]os.FileInfo, error) {
 	for _, path := range paths {
 		info, err := os.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() {
-			return nil, errors.New("Choose a regular file as a research source.")
+			return nil, usererror.New("Choose a regular file as a research source.")
 		}
 		files[path] = info
 	}
@@ -85,11 +84,11 @@ func researchSourceBlocks(approved map[string]os.FileInfo, paths []string, image
 	for _, path := range paths {
 		picked := approved[path]
 		if picked == nil {
-			return nil, nil, errors.New("Reattach this research source using the file picker.")
+			return nil, nil, usererror.New("Reattach this research source using the file picker.")
 		}
 		info, err := os.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() || !os.SameFile(picked, info) {
-			return nil, nil, fmt.Errorf("Research source %q changed. Please reattach it.", picked.Name())
+			return nil, nil, usererror.Errorf("Research source %q changed. Please reattach it.", picked.Name())
 		}
 		ref := &url.URL{Scheme: "file", Path: fileSourcePath(path)}
 		blocks = append(blocks, map[string]string{"type": "resource_link", "uri": ref.String(), "name": info.Name()})
@@ -120,7 +119,7 @@ func readResearchImage(path string, expected os.FileInfo, remaining int) ([]byte
 	defer file.Close()
 	current, err := file.Stat()
 	if err != nil || !os.SameFile(expected, current) || !current.Mode().IsRegular() {
-		return nil, "", fmt.Errorf("Research source %q changed. Please reattach it.", expected.Name())
+		return nil, "", usererror.Errorf("Research source %q changed. Please reattach it.", expected.Name())
 	}
 	limit := min(maxResearchImageBytes, remaining)
 	data, err := io.ReadAll(io.LimitReader(file, int64(limit+1)))
@@ -129,7 +128,7 @@ func readResearchImage(path string, expected os.FileInfo, remaining int) ([]byte
 	}
 	after, err := file.Stat()
 	if err != nil || current.Size() != after.Size() || !current.ModTime().Equal(after.ModTime()) {
-		return nil, "", fmt.Errorf("Research source %q changed while attaching it. Please retry.", expected.Name())
+		return nil, "", usererror.Errorf("Research source %q changed while attaching it. Please retry.", expected.Name())
 	}
 	if len(data) > limit {
 		return nil, "", nil
@@ -143,7 +142,7 @@ func (h *ResearchManager) OpenCitation(ctx context.Context, root, address string
 	}
 	u, err := url.Parse(address)
 	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
-		return errors.New("Choose an HTTP or HTTPS source link.")
+		return usererror.New("Choose an HTTP or HTTPS source link.")
 	}
 	return mygo.Shell.OpenExternal(u.String())
 }
@@ -155,7 +154,7 @@ func (h *ResearchManager) RevealOutputs(ctx context.Context, root string) error 
 	}
 	folder := review.WorkDir(h.dataDir, w.Root)
 	if _, err := os.Stat(folder); err != nil {
-		return errors.New("Start a research session to create its output folder.")
+		return usererror.New("Start a research session to create its output folder.")
 	}
 	return mygo.Shell.OpenPath(folder)
 }

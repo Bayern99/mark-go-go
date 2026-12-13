@@ -391,11 +391,6 @@ func (w *Window) moveFolders() []workspace.NavEntry {
 	return folders
 }
 
-func (w *Window) moveCurrent(d *windowDialog, directory string) bool {
-	doc := w.documentInfo(d.id)
-	return directory != "" && filepath.Clean(directory) == filepath.Clean(filepath.Dir(doc.Path))
-}
-
 func (w *Window) chooseMove(d *windowDialog, directory string, keyboard bool) {
 	if directory == "" || isCloseDialog(w.dialog) {
 		return

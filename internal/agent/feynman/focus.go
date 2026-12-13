@@ -2,8 +2,8 @@ package feynman
 
 import (
 	"context"
-	"errors"
 	"github.com/Bayern99/mark-go-go/internal/desktop"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"slices"
 
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
@@ -96,7 +96,7 @@ func (h *ResearchManager) RefreshModels(ctx context.Context, root string) ([]Res
 		}
 	default:
 		h.mu.Unlock()
-		return nil, errors.New("Feynman is connecting.")
+		return nil, usererror.New("Feynman is connecting.")
 	}
 	for s.activity == activityPrompting {
 		turn := s.turn
@@ -104,7 +104,7 @@ func (h *ResearchManager) RefreshModels(ctx context.Context, root string) ([]Res
 		select {
 		case <-turn:
 		case <-s.stopped:
-			return nil, errors.New("Feynman disconnected before the model refresh.")
+			return nil, usererror.New("Feynman disconnected before the model refresh.")
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
@@ -112,7 +112,7 @@ func (h *ResearchManager) RefreshModels(ctx context.Context, root string) ([]Res
 		active, err := h.activeLocked(ctx, root)
 		if err != nil || active != s {
 			h.mu.Unlock()
-			return nil, errors.New("Feynman session changed before the model refresh.")
+			return nil, usererror.New("Feynman session changed before the model refresh.")
 		}
 	}
 	if s.activity == activityConfiguring || s.activity == activitySwitching {

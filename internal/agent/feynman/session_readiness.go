@@ -2,13 +2,13 @@ package feynman
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 func readAvailableModels(s *researchSession) ([]ResearchModel, error) {
@@ -20,7 +20,7 @@ func readAvailableModels(s *researchSession) ([]ResearchModel, error) {
 		Models []ResearchModel `json:"models"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &resp) != nil || resp.Models == nil {
-		return nil, errors.New("Feynman returned no model list.")
+		return nil, usererror.New("Feynman returned no model list.")
 	}
 	return resp.Models, nil
 }

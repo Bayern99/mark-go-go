@@ -8,11 +8,10 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 )
 
-var streamingSurface = []string{"streaming"}
-
 type statementStream struct {
 	library *openuilang.Library
 	stream  *openuilang.Stream
+	session *openuilang.Session
 	text    string
 }
 
@@ -21,20 +20,20 @@ func newStatementStream() (*statementStream, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &statementStream{library: library, stream: library.NewStream()}, nil
+	return &statementStream{library: library, stream: library.NewStream(), session: openuilang.NewSession()}, nil
 }
 
-func (s *statementStream) Push(preview genui.StatementPreview) (*Surface, error) {
+func (s *statementStream) Push(preview genui.StatementPreview) *Surface {
 	text := strings.Join(preview.Statements, "\n")
 	if text != "" {
 		text += "\n"
 	}
-	if !strings.HasPrefix(text, s.text) {
+	chunk, appendOnly := strings.CutPrefix(text, s.text)
+	if !appendOnly {
 		s.stream = s.library.NewStream()
-		s.text = ""
+		s.session = openuilang.NewSession()
 	}
-	chunk := strings.TrimPrefix(text, s.text)
 	program := s.stream.Push(chunk)
 	s.text = text
-	return newStatementSurface(program, text, preview.Sources, "", streamingSurface, false)
+	return newStatementSurface(program, preview.Sources, "", nil, s.session)
 }

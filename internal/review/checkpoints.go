@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 const (
@@ -178,11 +179,11 @@ func hasGitSegment(rel string) bool {
 
 func openCheckpointFile(ctx context.Context, workspace, path, userDataDir string) (checkpointFile, error) {
 	if !fsutil.MarkdownName(path) || !fsutil.FolderContains(workspace, path) {
-		return checkpointFile{}, errors.New("Open a saved Markdown document in its workspace.")
+		return checkpointFile{}, usererror.New("Open a saved Markdown document in its workspace.")
 	}
 	file, err := os.Lstat(path)
 	if err != nil || !file.Mode().IsRegular() {
-		return checkpointFile{}, errors.New("Checkpoints require a regular Markdown file.")
+		return checkpointFile{}, usererror.New("Checkpoints require a regular Markdown file.")
 	}
 	canonWorkspace := fsutil.CanonicalPath(workspace)
 	canonPath := fsutil.CanonicalPath(path)
@@ -203,15 +204,15 @@ func openCheckpointFile(ctx context.Context, workspace, path, userDataDir string
 			if relErr == nil && filepath.IsLocal(rel) {
 				rel = filepath.ToSlash(rel)
 				if hasGitSegment(rel) {
-					return checkpointFile{}, errors.New("Git metadata cannot be checkpointed.")
+					return checkpointFile{}, usererror.New("Git metadata cannot be checkpointed.")
 				}
 				_, err = checkpointGit(ctx, repo, "", "check-ignore", "--quiet", "--no-index", "--", "./"+rel)
 				var exitErr *exec.ExitError
 				if err == nil {
-					return checkpointFile{}, errors.New("This document is ignored by Git.")
+					return checkpointFile{}, usererror.New("This document is ignored by Git.")
 				}
 				if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
-					return checkpointFile{}, errors.New("Git could not check the document's ignore rules.")
+					return checkpointFile{}, usererror.New("Git could not check the document's ignore rules.")
 				}
 				return checkpointFile{
 					backend:     "git",
@@ -225,11 +226,11 @@ func openCheckpointFile(ctx context.Context, workspace, path, userDataDir string
 	}
 	rel, err := filepath.Rel(canonWorkspace, canonPath)
 	if err != nil || !filepath.IsLocal(rel) {
-		return checkpointFile{}, errors.New("Open a saved Markdown document in its workspace.")
+		return checkpointFile{}, usererror.New("Open a saved Markdown document in its workspace.")
 	}
 	relSlash := filepath.ToSlash(rel)
 	if hasGitSegment(relSlash) {
-		return checkpointFile{}, errors.New("Git metadata cannot be checkpointed.")
+		return checkpointFile{}, usererror.New("Git metadata cannot be checkpointed.")
 	}
 	return checkpointFile{
 		backend:     "local",
@@ -247,7 +248,7 @@ func (d checkpointFile) verifySavedText(text string) error {
 	defer root.Close()
 	info, err := root.Lstat(d.path)
 	if err != nil || !info.Mode().IsRegular() {
-		return errors.New("The document was moved or replaced.")
+		return usererror.New("The document was moved or replaced.")
 	}
 	f, err := root.Open(d.path)
 	if err != nil {
@@ -256,14 +257,14 @@ func (d checkpointFile) verifySavedText(text string) error {
 	defer f.Close()
 	current, err := f.Stat()
 	if err != nil || !os.SameFile(info, current) {
-		return errors.New("The document was moved or replaced.")
+		return usererror.New("The document was moved or replaced.")
 	}
 	saved, err := io.ReadAll(io.LimitReader(f, int64(len(text))+1))
 	if err != nil {
 		return err
 	}
 	if string(saved) != text {
-		return errors.New("The document changed. Save or resolve it before creating a checkpoint.")
+		return usererror.New("The document changed. Save or resolve it before creating a checkpoint.")
 	}
 	return nil
 }
@@ -445,7 +446,7 @@ func validCheckpointID(id string) bool {
 
 func (d checkpointFile) read(ctx context.Context, id string) (string, error) {
 	if !validCheckpointID(id) {
-		return "", errors.New("Select a checkpoint of this document.")
+		return "", usererror.New("Select a checkpoint of this document.")
 	}
 	if d.backend == "git" {
 		raw, err := checkpointGit(ctx, d.repo, "", "cat-file", "blob", d.prefix+id)
@@ -462,7 +463,7 @@ func (d checkpointFile) read(ctx context.Context, id string) (string, error) {
 			return string(data), nil
 		}
 	}
-	return "", errors.New("This checkpoint is no longer available.")
+	return "", usererror.New("This checkpoint is no longer available.")
 }
 
 func (d checkpointFile) diffStats(ctx context.Context, against string) (map[string]CheckpointDiff, error) {
@@ -530,7 +531,7 @@ func (h *CheckpointHost) userDataDir() string {
 
 func (h *CheckpointHost) document(ctx context.Context, id, path string) (CheckpointDoc, checkpointFile, error) {
 	if h.docs == nil {
-		return CheckpointDoc{}, checkpointFile{}, errors.New("Document lookup is unavailable.")
+		return CheckpointDoc{}, checkpointFile{}, usererror.New("Document lookup is unavailable.")
 	}
 	doc, err := h.docs.CheckpointDocument(ctx, id, path)
 	if err != nil {
@@ -554,7 +555,7 @@ func (h *CheckpointHost) Create(ctx context.Context, documentID, path, expectedT
 		return CheckpointCreation{}, err
 	}
 	if doc.Path != path || doc.Edited || doc.Conflict || doc.Deleted || doc.Content != expectedText {
-		return CheckpointCreation{}, errors.New("Save the current document and resolve any conflicts before creating a checkpoint.")
+		return CheckpointCreation{}, usererror.New("Save the current document and resolve any conflicts before creating a checkpoint.")
 	}
 	return file.createAndList(ctx, expectedText, label, source)
 }

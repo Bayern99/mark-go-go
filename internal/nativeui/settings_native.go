@@ -65,7 +65,6 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 			Keywords: []string{"sidebar navigation files outline documents default preview markdown", "Keep the workspace navigation visible.", "Choose Files or Outline for a new window."},
 			Dirty:    dirtyKeys(generalKeys...), Reset: func() {
 				resetPreferences(a, generalKeys...)
-				s.hideSidebar, s.outline = false, false
 			},
 			Draw: func(c *ui.Context, q SettingsQuery) {
 				if !q.Active() || q.Matches("Show sidebar", "Keep the workspace navigation visible.", "sidebar navigation") || q.Matches("Default navigation view", "Choose Files or Outline for a new window.", "files outline navigation") {
@@ -118,10 +117,12 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 		},
 		{
 			ID: "appearance", Label: "Appearance", Icon: portrait.IconPalette, Order: 20, Gallery: true,
-			Keywords: []string{"appearance theme system light dark wu xing wuxing space spaces 五行 五行境 pigment scenery accent workspace", wuXingSpaceSearchKeywords(), "Choose Light, Dark, or follow macOS automatically.", spaceFolderKeyword},
-			Dirty:    func() bool { return m.Appearance != portrait.System || m.Spaces[m.Workspace.Root] != "" },
-			Reset:    func() { resetPreferences(a, appearancePreference, spacePreference+m.Workspace.Root) },
-			Draw:     func(c *ui.Context, q SettingsQuery) { s.appearanceSettingsPage(c, m, a, q) },
+			Keywords: []string{"appearance theme system light dark wu xing wuxing space spaces 五行 五行境 pigment scenery accent workspace", allSpaceKeywords, artKeywords, "Choose Light, Dark, or follow macOS automatically.", spaceFolderKeyword},
+			Dirty: func() bool {
+				return m.Appearance != portrait.System || m.Spaces[m.Workspace.Root] != "" || artworkChoice(m) != artworkTitleAndSidebar
+			},
+			Reset: func() { resetPreferences(a, appearancePreference, spacePreference+m.Workspace.Root, artPreference) },
+			Draw:  func(c *ui.Context, q SettingsQuery) { s.appearanceSettingsPage(c, m, a, q) },
 		},
 		{
 			ID: "editor", Label: "Editor", Icon: portrait.IconFileText, Order: 30,
@@ -264,29 +265,22 @@ func (s *Shell) nativeSettingsPages(m Model, a Actions, slots Slots) []SettingsP
 			Dirty:    dirtyKeys(keys...),
 			Reset: func() {
 				resetPreferences(a, keys...)
-				s.hideResearch = false
-				s.rightWidth = portrait.Shell.ResearchWidth
 			},
 			Draw: func(c *ui.Context, q SettingsQuery) {
 				if !q.Active() || q.Matches("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") || q.Matches("Panel width", "Drag the divider to resize. The default is 376 points.", "research width") {
 					portrait.SettingsCardGroup(c, "Research panel", func(rows *portrait.Rows) {
 						if q.Match("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") {
 							rows.Row(portrait.RowSpec{Title: "Show research panel"}, func() {
-								visible := preference(m, researchHiddenPreference, "") != "on"
+								visible := s.researchRequested
 								if portrait.Switch(c.Key("settings-show-research"), &visible).Label("Show research panel").Changed() {
-									s.hideResearch = !visible
-									if visible {
-										setPreference(a, researchHiddenPreference, "")
-									} else {
-										setPreference(a, researchHiddenPreference, "on")
-									}
+									s.setResearchRequested(a, visible)
 								}
 							})
 						}
 						if q.Match("Panel width", "Drag the divider to resize. The default is 376 points.", "research width") {
 							spec := portrait.RowSpec{Title: "Panel width", Description: "Drag the divider to resize. The default is 376 points."}
 							if m.Preferences[researchWidthPreference] != "" {
-								spec.Reset = func() { resetPreferences(a, researchWidthPreference); s.rightWidth = portrait.Shell.ResearchWidth }
+								spec.Reset = func() { resetPreferences(a, researchWidthPreference) }
 							}
 							rows.Row(spec, func() {
 								width := preference(m, researchWidthPreference, strconv.Itoa(int(portrait.Shell.ResearchWidth)))
@@ -390,20 +384,26 @@ func pluginReadinessLook(state readiness.State, setUp bool) (string, portrait.To
 }
 
 var (
-	cachedWuXingKeywords string
-	appearanceOptions    = []string{string(portrait.System), string(portrait.Light), string(portrait.Dark)}
+	spaceSearchIndex, allSpaceKeywords = buildSpaceSearchIndex()
+	appearanceOptions                  = []string{string(portrait.System), string(portrait.Light), string(portrait.Dark)}
 )
 
-func wuXingSpaceSearchKeywords() string {
-	if cachedWuXingKeywords != "" {
-		return cachedWuXingKeywords
-	}
+func buildSpaceSearchIndex() (map[string]string, string) {
+	index := make(map[string]string, len(portrait.Spaces))
 	parts := make([]string, len(portrait.Spaces))
 	for i, space := range portrait.Spaces {
-		parts[i] = space.SearchKeywords()
+		parts[i] = space.SearchKeywords() + " " + space.Light.PigmentNames() + " " + space.Dark.PigmentNames()
+		index[space.Name] = parts[i]
 	}
-	cachedWuXingKeywords = strings.Join(parts, " ")
-	return cachedWuXingKeywords
+	return index, strings.Join(parts, " ")
+}
+
+func spaceKeywordsFor(space portrait.Space, query string) string {
+	switch strings.TrimSpace(query) {
+	case "阳", "阴":
+		return space.SearchKeywords()
+	}
+	return spaceSearchIndex[space.Name]
 }
 
 func isSpaceCategoryQuery(query string) bool {
@@ -417,8 +417,7 @@ func isSpaceCategoryQuery(query string) bool {
 }
 
 func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q SettingsQuery) {
-	spaceKeywords := wuXingSpaceSearchKeywords()
-	if !q.Active() || q.Matches("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
+	if !q.Active() || q.Matches("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") || q.Matches("Page artwork", "", artKeywords) {
 		portrait.SettingsCardGroup(c, "Theme", func(rows *portrait.Rows) {
 			if q.Match("Appearance", "Choose Light, Dark, or follow macOS automatically.", "appearance theme dark light system") {
 				rows.Row(portrait.RowSpec{Title: "Appearance"}, func() {
@@ -436,16 +435,20 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 					}
 				})
 			}
+			if q.Match("Page artwork", "", artKeywords) {
+				artworkSetting(c, rows, m, a)
+			}
 		})
 	}
-	if q.Active() && !q.Matches("Space for this workspace", m.Workspace.Name, spaceFolderKeyword, "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
+	if q.Active() && !q.Matches("Space for this workspace", m.Workspace.Name, spaceFolderKeyword, "space spaces wu xing wuxing 五行 五行境", allSpaceKeywords) {
 		return
 	}
 	portrait.SettingsCardGroup(c, "Wu Xing Space", func(rows *portrait.Rows) {
-		if !q.Match("Space for this workspace", m.Workspace.Name, spaceFolderKeyword, "space spaces wu xing wuxing 五行 五行境", spaceKeywords) {
+		if !q.Match("Space for this workspace", m.Workspace.Name, spaceFolderKeyword, "space spaces wu xing wuxing 五行 五行境", allSpaceKeywords) {
 			return
 		}
 		spec := portrait.RowSpec{Title: "Space for this workspace", Description: m.Workspace.Name, Stacked: true}
+		spec.TitleAccessory = func() { portrait.SpacePigments(c, spaceOf(m).In(s.dark)) }
 		if m.Spaces[m.Workspace.Root] != "" {
 			spec.Reset = func() {
 				s.noteSpaceTrigger(c, false)
@@ -458,7 +461,7 @@ func (s *Shell) appearanceSettingsPage(c *ui.Context, m Model, a Actions, q Sett
 			for _, group := range groups {
 				var matched []portrait.Space
 				for _, space := range group {
-					if q.Matches(space.Label, space.Element, space.SearchKeywords()) {
+					if q.Matches(space.Label, space.Element, spaceKeywordsFor(space, q.Text)) {
 						matched = append(matched, space)
 					}
 				}
@@ -481,6 +484,7 @@ type galleryFocus struct {
 
 func (s *Shell) spaceGallery(c *ui.Context, m Model, a Actions, groups [][]portrait.Space) {
 	active := spaceOf(m)
+	thumbnails := s.appearanceThumbnails(c)
 	grid := ui.Column(c.Key("space gallery")).FillWidth().Gap(portrait.Settings.SpaceGap)
 	focus := ui.Local(grid, "keyboard position", func() galleryFocus { return galleryFocus{} })
 	width := grid.Bounds().W
@@ -501,8 +505,8 @@ func (s *Shell) spaceGallery(c *ui.Context, m Model, a Actions, groups [][]portr
 			ui.Row(c.Key(portrait.BoxKey(portrait.JoinKey("space-row-", row[0].Name)))).FillWidth().Gap(portrait.Settings.SpaceGap).Children(func() {
 				for x, space := range row {
 					var thumbnail *ui.Bitmap
-					if s.Plates != nil {
-						thumbnail, _ = s.Plates.Thumb(space, s.dark)
+					if thumbnails != nil {
+						thumbnail, _ = thumbnails.CachedThumb(space, s.dark)
 					}
 					tile := portrait.SpaceCardWithPlate(c, space, space.Name == active.Name, s.dark, thumbnail)
 					if tile.Clicked() && a.SetSpace != nil {
@@ -572,8 +576,8 @@ func (s *Shell) editorSettingsPage(c *ui.Context, m Model, a Actions, q Settings
 			}
 			if q.Match("Line width", "Maximum reading column width.", "line width narrow default wide") {
 				rows.Row(portrait.RowSpec{Title: "Line width"}, func() {
-					width := preferenceInt(m, readingWidthPreference, 624)
-					widths := []int{560, 624, 720}
+					width := preferenceInt(m, readingWidthPreference, portrait.DefaultReadingWidth)
+					widths := []int{560, portrait.DefaultReadingWidth, 720}
 					selected := 1
 					for i, option := range widths {
 						if width == option {

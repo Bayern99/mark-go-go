@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -161,12 +162,17 @@ func denseSidebarSceneModel() nativeui.Model {
 
 func TestShellScenes(t *testing.T) {
 	dir := os.Getenv("MGG_SCENES_DIR")
-	if dir == "" {
-		t.Skip("set MGG_SCENES_DIR to export shell scenes as PNG")
-	}
 	prefix := os.Getenv("MGG_SCENES_PREFIX")
 	scenes := sceneList()
-	sceneSet := os.Getenv("MGG_SCENES_SET")
+	var sceneSet string
+	if dir == "" {
+		scenes = slices.DeleteFunc(scenes, func(sc shellScene) bool { return sc.name != "agent" })
+		if len(scenes) != 1 {
+			t.Fatal("missing Research workspace scene")
+		}
+	} else {
+		sceneSet = os.Getenv("MGG_SCENES_SET")
+	}
 	switch sceneSet {
 	case "wuxing":
 		scenes = wuxingScenes()
@@ -193,7 +199,7 @@ func TestShellScenes(t *testing.T) {
 	case "readme":
 		scenes = readmeScenes()
 	}
-	t.Logf("exporting %d scenes", len(scenes))
+	t.Logf("rendering %d scenes", len(scenes))
 	plateStore := scenePlateStore()
 	for _, sc := range scenes {
 		t.Run(sc.name, func(t *testing.T) {
@@ -338,6 +344,8 @@ func TestShellScenes(t *testing.T) {
 			app.SetScale(2)
 			if sc.settings != "" {
 				shell.OpenSettings(sc.settings)
+			} else if model.Feynman {
+				app.Key(ui.Cmd|ui.Alt, ui.Key0)
 			}
 			app.Frame()
 			if sc.act != nil {
@@ -355,9 +363,9 @@ func TestShellScenes(t *testing.T) {
 				}
 			}
 			if strings.HasPrefix(sc.name, "feynman_picker_") {
-				row, ok := app.AccessByRole(ui.RoleButton, "Show Anthropic models")
+				row, ok := app.AccessByRole(ui.RoleButton, "Use anthropic model claude-sonnet-4-5")
 				if !ok {
-					t.Fatal("model picker has no Anthropic provider row")
+					t.Fatal("model picker has no Claude Sonnet row")
 				}
 				ink := 0
 				img := app.Image()
@@ -371,7 +379,7 @@ func TestShellScenes(t *testing.T) {
 					}
 				}
 				if ink < 10 {
-					t.Fatalf("model provider row is blank: bounds=%+v contrasting pixels=%d", row.Bounds, ink)
+					t.Fatalf("model choice row is blank: bounds=%+v contrasting pixels=%d", row.Bounds, ink)
 				}
 			}
 			if strings.HasPrefix(sc.name, "checkpoints_reused_") && !app.HasText("Already saved as “Before review”") {
@@ -387,7 +395,9 @@ func TestShellScenes(t *testing.T) {
 					t.Fatalf("scene %s does not show its production control %q: %q", sc.name, want, app.Texts())
 				}
 			}
-			writeScenePNG(t, filepath.Join(dir, prefix+sc.name+".png"), app.Image())
+			if dir != "" {
+				writeScenePNG(t, filepath.Join(dir, prefix+sc.name+".png"), app.Image())
+			}
 		})
 	}
 }
@@ -420,6 +430,8 @@ func writeScenePNG(t *testing.T, path string, img image.Image) {
 
 func sceneWitnesses(sc shellScene) []string {
 	switch {
+	case sc.name == "agent":
+		return []string{"Markdown Preview", "Feynman conversation", "Research prompt"}
 	case strings.HasPrefix(sc.name, "material_main_"):
 		return []string{"Switch workspace", "Markdown Preview"}
 	case strings.HasPrefix(sc.name, "material_command_"):

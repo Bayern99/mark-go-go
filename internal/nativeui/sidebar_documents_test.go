@@ -477,6 +477,24 @@ func TestDocumentsKeyboardNavigationRevealsTheTargetTab(t *testing.T) {
 	}
 }
 
+func TestCancelledTabPressDoesNotRevealTheNextExternalActivation(t *testing.T) {
+	f := newSidebarDocumentsFixture(t, 10, 12)
+	before := f.shell.DocumentsScrollY()
+	tab := mustAccess(t, f.app, ui.RoleTab, "File 08.md").Bounds
+	f.app.Press(tab.X+tab.W/2, tab.Y+tab.H/2)
+	f.app.CancelPress()
+	f.app.Frame()
+	if f.model.Workspace.ActiveID != "doc-09" {
+		t.Fatal("cancelled tab press activated a document")
+	}
+	f.model.Workspace.ActiveID = "doc-00"
+	f.app.Frame()
+	f.app.Frame()
+	if got := f.shell.DocumentsScrollY(); got != before {
+		t.Fatalf("cancelled tab press scrolled the document list from %v to %v", before, got)
+	}
+}
+
 func TestExternalActivationKeepsDocumentsScrollY(t *testing.T) {
 	f := newSidebarDocumentsFixture(t, 10, 12)
 	scrollBefore := f.shell.DocumentsScrollY()

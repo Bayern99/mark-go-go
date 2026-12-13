@@ -5,13 +5,12 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 var referenceStart = regexp.MustCompile(`^ {0,3}\[(?:\\.|[^\]\\])+\]:\s*\S`)
 
-func (p *previewLayout) frontmatter(snap editor.Snapshot) int {
+func (p *previewLayout) frontmatter(snap previewText) int {
 	opener := strings.TrimSpace(snap.Line(0))
 	if opener != "---" && opener != "+++" && opener != "---toml" {
 		return 0
@@ -49,23 +48,16 @@ func frontmatterRows(c *ui.Context, src string) {
 		ui.Row(c).Gap(12).Children(func() { ui.Text(c, pair[0]).FontWeight(600); ui.Text(c, pair[1]).Wrap() })
 	}
 }
-func (p *previewLayout) referenceDefinitions(snap editor.Snapshot, frontEnd int) {
+func (p *previewLayout) referenceDefinitions(snap previewText, frontEnd int) {
 	p.scanReferenceDefinitions(snap, frontEnd, func(a, end int) bool {
-		folded := false
-		for _, h := range p.hiddenRanges {
-			if h[0] <= a && a < h[1] {
-				folded = true
-				break
-			}
-		}
-		if !folded {
+		if !p.foldHidesOffset(a) {
 			p.specialBlock(snap, a, end, "reference definition", "Reference definition", "", snap.Slice(a, end))
 		}
 		return false
 	})
 }
 
-func (p *previewLayout) referenceDestination(snap editor.Snapshot, target string) (start, end int, ok bool) {
+func (p *previewLayout) referenceDestination(snap previewText, target string) (start, end int, ok bool) {
 	p.scanReferenceDefinitions(snap, p.frontEnd, func(a, z int) bool {
 		label, destStart, destEnd, found := referenceDefinitionRange(snap.Slice(a, z))
 		if !found || parser.NormalizeLabel(label) != target {
@@ -77,7 +69,7 @@ func (p *previewLayout) referenceDestination(snap editor.Snapshot, target string
 	return start, end, ok
 }
 
-func (p *previewLayout) scanReferenceDefinitions(snap editor.Snapshot, frontEnd int, visit func(start, end int) bool) bool {
+func (p *previewLayout) scanReferenceDefinitions(snap previewText, frontEnd int, visit func(start, end int) bool) bool {
 	scan := func(a, z int) bool {
 		for a < z {
 			line := snap.LineOf(a)

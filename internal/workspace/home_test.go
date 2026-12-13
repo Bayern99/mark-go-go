@@ -29,7 +29,7 @@ func TestWorkspaceActivationReportsOnlyHomePresentation(t *testing.T) {
 				settings:     &settingsStore{dir: t.TempDir()},
 				disableWatch: true,
 			}
-			opened := host.addWorkspaceToWindow("opened", t.TempDir(), "Opened", win)
+			opened := host.addWorkspaceToWindow("opened", t.TempDir(), win)
 			if got := host.activateWorkspace(opened); got != tc.want {
 				t.Fatalf("Home presentation = %v, want %v", got, tc.want)
 			}

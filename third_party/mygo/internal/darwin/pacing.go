@@ -69,6 +69,34 @@ func desiredFrameDuration(explicitFPS, maxFPS float64) time.Duration {
 	return time.Duration(float64(time.Second) / fps)
 }
 
+type frameRequest uint8
+
+const (
+	frameNone frameRequest = iota
+	frameImmediate
+	framePaced
+)
+
+type pendingFrame struct {
+	mode  frameRequest
+	after time.Time
+}
+
+func (p *pendingFrame) request(mode frameRequest, last time.Time) bool {
+	post := p.mode == frameNone
+	*p = pendingFrame{mode, last}
+	return post
+}
+
+func (p *pendingFrame) take(last time.Time) frameRequest {
+	request := *p
+	*p = pendingFrame{}
+	if request.after != last {
+		return frameNone
+	}
+	return request.mode
+}
+
 // linkState tracks CADisplayLink scheduling and ProMotion rate-range transitions.
 type linkState struct {
 	running     bool
@@ -76,6 +104,10 @@ type linkState struct {
 	deferred    bool
 	explicitFPS float64
 	rateRange   caFrameRateRange
+}
+
+func (l *linkState) canDrawAfterPause(elapsed time.Duration, maxFPS float64) bool {
+	return !l.running && !l.due && !l.deferred && elapsed > 2*desiredFrameDuration(l.explicitFPS, maxFPS)
 }
 
 func (l *linkState) applyRange(want caFrameRateRange, setRange func(caFrameRateRange)) {

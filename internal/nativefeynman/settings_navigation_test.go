@@ -171,8 +171,8 @@ func TestFeynmanSettingsGeneralOwnsOnlyResearchPanelPreferences(t *testing.T) {
 	}
 	app.ClickAt(toggle.Bounds.X+toggle.Bounds.W/2, toggle.Bounds.Y+toggle.Bounds.H/2)
 	app.Frame()
-	if model.Preferences["mgo.research.hidden"] != "on" {
-		t.Fatalf("the research switch did not write its existing preference: bounds %+v", toggle.Bounds)
+	if model.Preferences["mgo.research.hidden"] != "off" {
+		t.Fatalf("the research switch did not opt in to the panel: bounds %+v", toggle.Bounds)
 	}
 	for _, name := range []string{"Reset General to defaults", "Reset to defaults"} {
 		if err := app.Click(name); err != nil {

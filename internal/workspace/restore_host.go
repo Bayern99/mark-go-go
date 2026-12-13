@@ -51,16 +51,24 @@ func activeAfterRestore(resolved []resolvedTab, want string) string {
 }
 
 func (h *Service) SetViewMode(ctx context.Context, documentID, mode string) error {
-	_ = ctx
-	s, err := h.docSession(documentID)
-	if err != nil {
-		return err
-	}
+	mode = normalizeViewMode(mode)
 	h.mu.Lock()
-	s.viewMode = normalizeViewMode(mode)
+	s := h.byID[documentID]
+	if s == nil || s.closed {
+		h.mu.Unlock()
+		return errNoDocument
+	}
+	if s.viewMode == mode {
+		if h.sessionWriteErr != nil {
+			h.queueSessionWriteLocked()
+		}
+		h.mu.Unlock()
+		return nil
+	}
+	s.viewMode = mode
 	w := s.ws
+	h.queueSessionWriteLocked()
 	h.mu.Unlock()
-	h.persistSession()
 	h.emitWorkspace(w)
 	return nil
 }
@@ -433,7 +441,7 @@ func (h *Service) workspaceForPlan(pw plannedWorkspace, preferred *mygo.Window) 
 			}
 		}
 		if preferred != nil && !preferred.IsDestroyed() {
-			return h.addWorkspaceToWindow(pw.ID, pw.Root, filepath.Base(pw.Root), preferred)
+			return h.addWorkspaceToWindow(pw.ID, pw.Root, preferred)
 		}
 		win := h.openWorkspaceWindow(pw.ID, pw.Root, filepath.Base(pw.Root))
 		h.mu.Lock()
@@ -450,7 +458,7 @@ func (h *Service) workspaceForPlan(pw plannedWorkspace, preferred *mygo.Window) 
 			}
 		}
 		h.mu.Unlock()
-		return h.addWorkspaceToWindow(pw.ID, "", "Untitled", preferred)
+		return h.addWorkspaceToWindow(pw.ID, "", preferred)
 	}
 	h.mu.Lock()
 	for _, tab := range pw.Tabs {

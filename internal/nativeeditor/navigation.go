@@ -2,6 +2,7 @@ package nativeeditor
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -12,62 +13,110 @@ import (
 
 type foldSection struct {
 	start, body, end int
-	key              string
+	block, next      int
+	order            int
+	key, title       string
 }
 
 func (s foldSection) contains(off, end int) bool {
 	return off >= s.start && (off < s.end || (off == s.end && off == end))
 }
 
-func (p *previewLayout) heading(snap editor.Snapshot, i, firstText int) {
-	b := p.document.Block(i)
-	if b.Parent != 0 {
-		p.replace(b.Start, firstText, "")
-		return
-	}
-	title := strings.TrimSpace(p.document.Lines(i))
-	key := headingKey(b.Level, title, p.headings[title])
-	p.headings[title]++
-	end := snap.Len()
-	for j := b.Next; j < p.document.Len(); j++ {
-		next := p.document.Block(j)
-		if next.Parent == 0 && next.Kind == parser.Heading && next.Level <= b.Level {
-			end = snap.LineStart(snap.LineOf(next.Start))
-			break
+func (s foldSection) hides(off, documentEnd int) bool {
+	return off >= s.body && s.contains(off, documentEnd)
+}
+
+func headingBody(snap previewText, b *parser.Block) (body, underline int) {
+	last := snap.LineOf(b.End)
+	underline = -1
+	firstEnd := snap.LineEnd(snap.LineOf(b.Start))
+	if last+1 < snap.LineCount() && atxHeadingMarkerEnd(snap.Slice(b.Start, firstEnd)) == 0 {
+		marker := "="
+		if b.Level == 2 {
+			marker = "-"
+		}
+		mark := strings.TrimSpace(snap.Line(last + 1))
+		if mark != "" && strings.Trim(mark, marker) == "" {
+			last++
+			underline = snap.LineStart(last)
 		}
 	}
-	from := snap.LineEnd(snap.LineOf(b.End))
-	if from < end && snap.Slice(from, from+1) == "\n" {
-		from++
+	return snap.LineStart(last + 1), underline
+}
+
+func (p *previewLayout) indexFolds(snap previewText) {
+	p.sections = p.sections[:0]
+	p.visibleSections = p.visibleSections[:0]
+	orders := map[string]int{}
+	var open []int
+	for i := range p.document.Children(0) {
+		b := p.document.Block(i)
+		if b.Kind != parser.Heading {
+			continue
+		}
+		title := strings.TrimSpace(p.document.Lines(i))
+		order := orders[title]
+		orders[title]++
+		if b.Start < p.frontEnd {
+			continue
+		}
+		for len(open) > 0 {
+			previous := &p.sections[open[len(open)-1]]
+			if p.document.Block(previous.block).Level < b.Level {
+				break
+			}
+			previous.end = snap.LineStart(snap.LineOf(b.Start))
+			previous.next = i
+			open = open[:len(open)-1]
+		}
+		body, _ := headingBody(snap, b)
+		open = append(open, len(p.sections))
+		p.sections = append(p.sections, foldSection{
+			start: b.Start, body: body, end: snap.Len(), block: i, next: p.document.Len(),
+			order: order, key: headingKey(b.Level, title, order), title: title,
+		})
 	}
-	if from >= end || strings.TrimSpace(snap.Slice(from, end)) == "" {
-		p.replace(b.Start, firstText, "")
+	sections := p.sections[:0]
+	for _, section := range p.sections {
+		if section.body < section.end && strings.TrimSpace(snap.Slice(section.body, section.end)) != "" {
+			sections = append(sections, section)
+		}
+	}
+	p.sections = sections
+}
+
+func (p *previewLayout) heading(snap previewText, i, firstText int, style editor.LineStyle) {
+	b := p.document.Block(i)
+	p.replace(b.Start, firstText, "")
+	n := sort.Search(len(p.sections), func(j int) bool { return p.sections[j].block >= i })
+	if n == len(p.sections) || p.sections[n].block != i {
 		return
 	}
-	p.sections = append(p.sections, foldSection{b.Start, from, end, key})
-	folded := p.owner.folded[key]
+	section := p.sections[n]
+	p.visibleSections = append(p.visibleSections, section)
+	folded := p.owner.folded[section.key]
 	action := "Fold "
 	if folded {
 		action = "Expand "
-		p.foldUntil = end
-		p.replace(from, end, "")
-		p.hiddenRanges = append(p.hiddenRanges, [2]int{from, end})
+		p.foldUntil = section.end
+		p.replace(section.body, section.end, "")
+		p.hiddenRanges = append(p.hiddenRanges, [2]int{section.body, section.end})
 	}
-	p.replace(b.Start, firstText, "")
-	style := headingStyle(0, b.Level)
 	headingLine := snap.LineOf(b.Start)
+	lineStart, lineEnd := snap.LineStart(headingLine), snap.LineEnd(headingLine)
+	label := action + section.title
 	leading := style.LineHeight * style.Font.Size
 	mark := foldMarkSize(style.Font.Size)
-	p.blocks = append(p.blocks, editor.Block{Line: snap.LineOf(b.Start), Above: true, Height: portrait.Editor.Hairline, Interactive: true, Content: func(c *ui.Context, e ui.Element, _ editor.Block) {
+	p.blocks = append(p.blocks, editor.Block{Line: headingLine, Above: true, Height: portrait.Editor.Hairline, Interactive: true, Content: func(c *ui.Context, e ui.Element, _ editor.Block) {
 		e.Height(portrait.Editor.Hairline).Children(func() {
-			btn := ui.ButtonBase(c).Absolute().Left(-foldToggleSize-foldToggleGap).Top((leading-foldToggleSize)/2).Label(action+title).Size(foldToggleSize, foldToggleSize).Radius(portrait.Radii.S).KeepFocus().AlignItems(ui.Center).Justify(ui.Center)
-			portrait.Tooltip(c, btn, action+title)
+			btn := ui.ButtonBase(c).Absolute().Left(-foldToggleSize-foldToggleGap).Top((leading-foldToggleSize)/2).Label(label).Size(foldToggleSize, foldToggleSize).Radius(portrait.Radii.S).KeepFocus().AlignItems(ui.Center).Justify(ui.Center)
+			portrait.Tooltip(c, btn, label)
 			ink := portrait.Press(btn, portrait.Quiet)
 			if !btn.Hovered() && !btn.Pressed() {
 				ink = portrait.Colors.Ink3
 			}
 			selection := p.owner.state.Selection()
-			selectionOnHeading := selection.Start() <= snap.LineEnd(headingLine) && selection.End() >= snap.LineStart(headingLine)
+			selectionOnHeading := selection.Start() <= lineEnd && selection.End() >= lineStart
 			showMark := folded || btn.Hovered() || btn.Pressed() || btn.FocusVisible() || !c.Preferences().Hover() || selectionOnHeading
 			btn.Children(func() {
 				ui.Box(c).Size(mark, mark).Shrink(0).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
@@ -77,7 +126,7 @@ func (p *previewLayout) heading(snap editor.Snapshot, i, firstText int) {
 				})
 			})
 			if btn.Clicked() {
-				p.toggleFold(key)
+				p.toggleFold(section)
 				c.Invalidate()
 			}
 		})
@@ -104,50 +153,60 @@ func drawFoldMark(p *ui.Painter, r ui.Rect, folded bool, ink ui.Color) {
 	p.StrokePath(&mark, r.W*0.16, ink)
 }
 
-func (p *previewLayout) toggleFold(key string) {
-	if p.owner.folded == nil {
-		p.owner.folded = map[string]bool{}
-	}
-	folded := !p.owner.folded[key]
-	p.owner.folded[key] = folded
+func (p *previewLayout) toggleFold(section foldSection) {
+	d := p.owner
+	folded := !d.folded[section.key]
 	if folded {
-		sel := p.owner.state.Selection()
-		end := p.owner.state.Buffer.Len()
-		for _, section := range p.sections {
-			if section.key != key {
-				continue
-			}
-			if section.contains(sel.Anchor, end) || section.contains(sel.Head, end) || (min(sel.Anchor, sel.Head) < section.start && max(sel.Anchor, sel.Head) >= section.end) {
-				p.owner.state.Select(section.start, section.start)
-			}
-			break
+		if d.folded == nil {
+			d.folded = make(map[string]bool)
 		}
+		d.folded[section.key] = true
+		end := d.state.Buffer.Len()
+		selections := d.state.Selections()
+		moved := false
+		for i, sel := range selections {
+			if section.contains(sel.Anchor, end) || section.contains(sel.Head, end) || (sel.Start() < section.start && sel.End() >= section.end) {
+				landed := editor.Selection{Anchor: section.start, Head: section.start}
+				moved = moved || landed != sel
+				selections[i] = landed
+			}
+		}
+		if moved {
+			d.state.SetSelections(selections...)
+		}
+	} else {
+		delete(d.folded, section.key)
 	}
-	p.saveFolds()
 	p.dirty = true
+	p.saveFolds()
 }
 
 func (d *Document) previewInput(ev ui.InputEvent) bool {
 	if ev.Kind != ui.InputKeyDown {
 		return false
 	}
-	off := d.state.Cursor()
-	for i := len(d.preview.sections) - 1; i >= 0; i-- {
-		section := d.preview.sections[i]
+	erase := ev.Mods == 0 && (ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete)
+	foldShortcut := ev.Mods == ui.Cmd|ui.Alt && (ev.Key == ui.KeyLeft || ev.Key == ui.KeyRight)
+	if !erase && !foldShortcut {
+		return false
+	}
+	d.refreshProjection()
+	selection := d.state.Selection()
+	if erase && (!selection.Empty() || len(d.state.Selections()) != 1) {
+		return false
+	}
+	off := selection.Head
+	end := d.state.Buffer.Len()
+	for i := len(d.preview.visibleSections) - 1; i >= 0; i-- {
+		section := d.preview.visibleSections[i]
 		folded := d.folded[section.key]
-		boundary := ev.Mods == 0 && ((ev.Key == ui.KeyBackspace && off == section.end) || (ev.Key == ui.KeyDelete && off == section.body))
-		if folded && boundary {
-			d.preview.toggleFold(section.key)
+		if folded && erase && ((ev.Key == ui.KeyBackspace && off == section.end) || (ev.Key == ui.KeyDelete && off == section.body)) {
+			d.preview.toggleFold(section)
 			return true
 		}
-		if ev.Mods == ui.Cmd|ui.Alt && section.contains(off, d.state.Buffer.Len()) {
-			if ev.Key == ui.KeyLeft || (ev.Key == ui.KeyRight && folded) {
-				d.preview.toggleFold(section.key)
-				if !folded {
-					d.state.Select(section.start, section.start)
-				}
-				return true
-			}
+		if foldShortcut && (ev.Key == ui.KeyLeft || folded) && section.contains(off, end) {
+			d.preview.toggleFold(section)
+			return true
 		}
 	}
 	return false

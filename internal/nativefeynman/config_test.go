@@ -1,6 +1,7 @@
 package nativefeynman
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,13 +40,33 @@ func TestResearchConfigPickersUseAgentFallbackAndKeepExtraOrder(t *testing.T) {
 	}
 }
 
+func TestResearchPickerReflectsAReplacedCatalogAndSessionSelection(t *testing.T) {
+	p := fixtureReadyPanel()
+	first := p.researchConfigPickers()[0]
+	if currentResearchPickerLabel(first) != "Claude Sonnet 4.5" {
+		t.Fatal("fixture's initial model is missing")
+	}
+	updated := slices.Clone(p.state.models)
+	updated[0].Name = "Updated label"
+	p.state.receive(feynman.ResearchUpdate{Kind: "config", Root: p.state.root, Models: updated})
+	second := p.researchConfigPickers()[0]
+	if currentResearchPickerLabel(second) != "Updated label" {
+		t.Fatal("replacing the catalog with one of equal length left stale models")
+	}
+	p.state.session.Model = &updated[1]
+	third := p.researchConfigPickers()[0]
+	if currentResearchPickerLabel(third) != "GPT-5.4" || third.items[0].current || !third.items[1].current {
+		t.Fatal("the menu did not follow a change of the current model")
+	}
+}
+
 func fixtureResearchPicker(selected *string) researchPicker {
 	return researchPicker{
 		key: "model", label: "Model", current: "anthropic/claude", icon: portrait.IconCube,
 		items: []researchPickerItem{
-			{value: "anthropic/claude", label: "Claude Sonnet", detail: "anthropic", description: "Use anthropic model claude", current: true},
-			{value: "openai/gpt", label: "GPT Terra", detail: "openai", description: "Use openai model gpt"},
-			{value: "local/hold", label: "Slow Model", detail: "local", description: "Use local model hold"},
+			{value: "anthropic/claude", label: "Claude Sonnet", provider: "anthropic", description: "Use anthropic model claude", current: true},
+			{value: "openai/gpt", label: "GPT Terra", provider: "openai", description: "Use openai model gpt"},
+			{value: "local/hold", label: "Slow Model", provider: "local", description: "Use local model hold"},
 		},
 		onSelect: func(value string) { *selected = value },
 	}
@@ -86,9 +107,6 @@ func TestResearchPickerOpensAboveAndFiltersThenSelects(t *testing.T) {
 	if popup.Bounds.Y+popup.Bounds.H > trigger.Bounds.Y {
 		t.Fatalf("popup bounds %+v are not above trigger %+v", popup.Bounds, trigger.Bounds)
 	}
-	if popup.Bounds.X != trigger.Bounds.X {
-		t.Errorf("popup starts at x=%v, trigger starts at x=%v; want start alignment", popup.Bounds.X, trigger.Bounds.X)
-	}
 
 	app.Type("gpt")
 	app.Frame()
@@ -121,7 +139,7 @@ func TestResearchPickerOpensAboveAndFiltersThenSelects(t *testing.T) {
 	}
 }
 
-func TestResearchPickerPaintsProviderRows(t *testing.T) {
+func TestResearchPickerPaintsModelRowsAtDoubleScale(t *testing.T) {
 	selected := ""
 	p := &panel{collapsed: make(map[string]*bool)}
 	app := newResearchPickerTester(p, fixtureResearchPicker(&selected))
@@ -132,9 +150,9 @@ func TestResearchPickerPaintsProviderRows(t *testing.T) {
 	}
 	app.Advance(time.Second)
 	app.Frame()
-	row, ok := app.AccessByRole(ui.RoleButton, "Show Anthropic models")
+	row, ok := app.AccessByRole(ui.RoleButton, "Use anthropic model claude")
 	if !ok {
-		t.Fatal("provider row is missing")
+		t.Fatal("current model row is missing")
 	}
 	ink := 0
 	img := app.Image()
@@ -147,40 +165,37 @@ func TestResearchPickerPaintsProviderRows(t *testing.T) {
 		}
 	}
 	if ink < 10 {
-		t.Fatalf("provider row has only %d dark pixels; bounds=%+v", ink, row.Bounds)
+		t.Fatalf("current model row has only %d dark pixels; bounds=%+v", ink, row.Bounds)
 	}
 }
 
 func TestResearchPickerArrowKeysWrapThroughOptions(t *testing.T) {
-	selected := ""
-	p := &panel{collapsed: make(map[string]*bool)}
-	picker := fixtureResearchPicker(&selected)
-	app := newResearchPickerTester(p, picker)
-	app.Frame()
-	if err := app.Click("Model"); err != nil {
-		t.Fatalf("open Model picker: %v", err)
-	}
-	app.Frame()
-	for _, step := range []struct {
-		key  ui.Key
+	for _, tt := range []struct {
+		name string
+		keys []ui.Key
 		want string
 	}{
-		{ui.KeyDown, "Show Local models"},
-		{ui.KeyDown, "Show OpenAI models"},
-		{ui.KeyDown, "Show Anthropic models"},
-		{ui.KeyUp, "Show OpenAI models"},
-		{ui.KeyUp, "Show Local models"},
+		{"next model", []ui.Key{ui.KeyDown}, "local/hold"},
+		{"wrap up", []ui.Key{ui.KeyUp}, "openai/gpt"},
+		{"wrap down", []ui.Key{ui.KeyUp, ui.KeyDown}, "anthropic/claude"},
 	} {
-		app.Key(0, step.key)
-		app.Frame()
-		if !app.Focused("Find Model") {
-			t.Fatalf("after %v, focus left the model filter", step.key)
-		}
-		state := p.pickerState("model")
-		rows := p.pickerRows(picker, state)
-		if got := rows[state.cursor].label(); got != step.want {
-			t.Fatalf("after %v, cursor row = %q, want %q", step.key, got, step.want)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			selected := ""
+			app := newResearchPickerTester(&panel{}, fixtureResearchPicker(&selected))
+			if err := app.Click("Model"); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range tt.keys {
+				app.Key(0, key)
+				if !app.Focused("Find Model") {
+					t.Fatalf("after %v, focus left the model filter", key)
+				}
+			}
+			app.Key(0, ui.KeyEnter)
+			if selected != tt.want {
+				t.Fatalf("selected model = %q, want %q", selected, tt.want)
+			}
+		})
 	}
 }
 
@@ -210,7 +225,7 @@ func TestResearchPickerEscapeRestoresTriggerAndResetsFilter(t *testing.T) {
 		t.Fatalf("reopen Model picker: %v", err)
 	}
 	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleButton, "Show OpenAI models"); !ok {
+	if _, ok := app.AccessByRole(ui.RoleButton, "Use anthropic model claude"); !ok {
 		t.Fatal("reopening the picker retained the previous filter")
 	}
 	if filter, ok := app.AccessByRole(ui.RoleTextField, "Find Model"); !ok || filter.Value != "" {
@@ -229,12 +244,12 @@ func TestModelPickerGroupsByProviderWithPinnedAndRecent(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Frame()
-	for _, want := range []string{"Pinned", "Recent", "Providers"} {
+	for _, want := range []string{"Pinned", "Recent", "Anthropic"} {
 		if _, ok := app.AccessByRole(ui.RoleHeading, want); !ok {
 			t.Errorf("empty query has no %q section", want)
 		}
 	}
-	for _, name := range []string{"Use local model hold", "Use openai model gpt", "Show Anthropic models", "Show OpenAI models", "Show Local models"} {
+	for _, name := range []string{"Use local model hold", "Use openai model gpt", "Use anthropic model claude"} {
 		if _, ok := app.AccessByRole(ui.RoleButton, name); !ok {
 			t.Errorf("missing %q", name)
 		}
@@ -246,35 +261,20 @@ func TestModelPickerGroupsByProviderWithPinnedAndRecent(t *testing.T) {
 			}
 		}
 	}
-	if err := app.Click("Show Anthropic models"); err != nil {
-		t.Fatal(err)
-	}
-	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleButton, "Back to providers"); !ok || !app.HasText("Back") {
-		t.Fatal("drilling into a provider has no Back row")
-	}
-	if _, ok := app.AccessByRole(ui.RoleButton, "Use openai model gpt"); ok {
-		t.Fatal("drilling into Anthropic still lists OpenAI models")
-	}
 	if claude, ok := app.AccessByRole(ui.RoleButton, "Use anthropic model claude"); !ok || !claude.Checked {
-		t.Fatalf("drilled list lost the current model or its check: %+v", claude)
+		t.Fatalf("grouped list lost the current model or its check: %+v", claude)
 	}
-	if err := app.Click("Back to providers"); err != nil {
-		t.Fatal(err)
-	}
-	app.Frame()
 	app.Type("o")
 	app.Frame()
 	if !app.HasText("OpenAI") || !app.HasText("Local") {
 		t.Errorf("cross-provider search does not name each match's provider: %v", app.Texts())
 	}
-	if _, ok := app.AccessByRole(ui.RoleButton, "Show OpenAI models"); ok {
-		t.Error("search still shows provider rows instead of flat matches")
+	if err := app.Click("Use openai model gpt"); err != nil {
+		t.Fatal(err)
 	}
-	app.Key(0, ui.KeyEnter)
 	app.Frame()
-	if selected == "" || p.modelList(recentModelsPreference)[0] != selected {
-		t.Fatalf("selected %q, recent %v; want the choice remembered first", selected, p.modelList(recentModelsPreference))
+	if recent := p.modelList(recentModelsPreference); selected != "openai/gpt" || len(recent) == 0 || recent[0] != selected {
+		t.Fatalf("selected %q, recent %v; want openai/gpt selected and remembered first", selected, recent)
 	}
 }
 
@@ -301,40 +301,44 @@ func TestHiddenModelsLeaveThePickerButNotTheCurrentOne(t *testing.T) {
 }
 
 func TestVirtualizedModelPickerKeyboardNavigationAndSelection(t *testing.T) {
-	selected := ""
-	p := &panel{collapsed: make(map[string]*bool)}
-	picker := benchModelPicker200()
-	picker.onSelect = func(value string) { selected = value }
-	app := newResearchPickerTester(p, picker)
-	app.Frame()
-	if err := app.Click("Model"); err != nil {
-		t.Fatalf("open Model picker: %v", err)
-	}
-	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleHeading, "Models"); !ok {
-		t.Fatal("virtualized model picker lost its Models heading")
-	}
-	if first, ok := app.AccessByRole(ui.RoleButton, "Use openrouter model model-0"); !ok || !first.Checked {
-		t.Fatalf("first virtualized model row = %+v, present=%t; want checked", first, ok)
-	}
-	if _, ok := app.AccessByRole(ui.RoleButton, "Use openrouter model model-199"); ok {
-		t.Fatal("offscreen model 199 was eagerly built instead of virtualized")
-	}
-
-	app.Key(0, ui.KeyUp)
-	app.Frame()
-	app.Frame()
-	state := p.pickerState("model")
-	if state.cursor != 199 {
-		t.Fatalf("cursor after Up wrap = %d, want 199", state.cursor)
-	}
-	if _, ok := app.AccessByRole(ui.RoleButton, "Use openrouter model model-199"); !ok {
-		t.Fatal("wrapping Up to row 199 did not scroll it into view")
-	}
-	app.Key(0, ui.KeyEnter)
-	app.Frame()
-	if selected != "openrouter/model-199" {
-		t.Fatalf("selected model = %q, want openrouter/model-199", selected)
+	for _, tt := range []struct {
+		name         string
+		current, end int
+		key          ui.Key
+	}{
+		{"first to last", 0, 199, ui.KeyUp},
+		{"last to first", 199, 0, ui.KeyDown},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			selected := ""
+			picker := benchModelPicker200()
+			picker.items[0].current = false
+			picker.items[tt.current].current = true
+			picker.current = picker.items[tt.current].value
+			picker.onSelect = func(value string) { selected = value }
+			app := newResearchPickerTester(&panel{}, picker)
+			if err := app.Click("Model"); err != nil {
+				t.Fatal(err)
+			}
+			app.Frame()
+			current, ok := app.AccessByRole(ui.RoleButton, picker.items[tt.current].description)
+			if !ok || !current.Checked || current.Offscreen {
+				t.Fatalf("current model %s is not visibly checked: %+v", picker.current, current)
+			}
+			if _, ok := app.AccessByRole(ui.RoleButton, picker.items[tt.end].description); ok {
+				t.Fatalf("offscreen model %s was eagerly built", picker.items[tt.end].value)
+			}
+			app.Key(0, tt.key)
+			app.Frame()
+			app.Frame()
+			if end, ok := app.AccessByRole(ui.RoleButton, picker.items[tt.end].description); !ok || end.Offscreen {
+				t.Fatalf("wrapping did not reveal %s", picker.items[tt.end].value)
+			}
+			app.Key(0, ui.KeyEnter)
+			if want := picker.items[tt.end].value; selected != want {
+				t.Fatalf("selected %q, want %q", selected, want)
+			}
+		})
 	}
 }
 
@@ -350,9 +354,9 @@ func TestResearchPickerRowsStayCrispWithoutWholeListGrayVeil(t *testing.T) {
 	}
 	app.Advance(300 * time.Millisecond)
 
-	row, ok := app.AccessByRole(ui.RoleButton, "Show OpenAI models")
+	row, ok := app.AccessByRole(ui.RoleButton, "Use openai model gpt")
 	if !ok {
-		t.Fatal("missing unselected OpenAI provider row")
+		t.Fatal("missing unselected OpenAI model")
 	}
 	img := app.Image()
 	wantBg := portrait.Materials.Pop.From

@@ -130,7 +130,7 @@ func TestWelcomeStageHidesDockedResearch(t *testing.T) {
 	if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
 		t.Fatal("failed to warm full plate")
 	}
-	model := Model{Feynman: true, Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageHome}}
+	model := Model{Feynman: true, Preferences: map[string]string{researchHiddenPreference: "off"}, Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageHome}}
 	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
 	app := ui.NewTester(func(c *ui.Context) {
 		shell.Draw(c, model, Actions{}, Slots{})
@@ -148,12 +148,13 @@ func TestWelcomeStageMissingPlatesFallsBackWithoutCrashing(t *testing.T) {
 	app := ui.NewTester(func(c *ui.Context) {
 		shell.Draw(c, homeModel(), Actions{}, Slots{})
 	}, 736, 576)
+	awaitWelcomePlateResult(t, &shell)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
 		t.Fatal("missing assets produced a photographic stage")
 	}
-	if !app.HasText("Welcome") || store.FullCount() != 0 {
-		t.Fatalf("missing assets did not retain the safe paper welcome; full count = %d", store.FullCount())
+	if !app.HasText("A Place for Your Markdown") || store.FullCount() != 0 || shell.plate.phase != plateFailed {
+		t.Fatalf("missing assets did not retain the safe paper welcome; full count = %d, phase = %v", store.FullCount(), shell.plate.phase)
 	}
 	store.ReleaseWindow(shell.WindowID)
 }
@@ -267,7 +268,15 @@ func TestAppearanceGalleryDecodesOnlyThumbnailPlates(t *testing.T) {
 	app := ui.NewTester(func(c *ui.Context) {
 		shell.Draw(c, model, Actions{}, slots)
 	}, 1280, 820)
-	app.Frame()
+	load := store.PrefetchThumbnails(windowID, shell.dark, nil)
+	select {
+	case <-load.Done():
+		if status := load.Status(); status.Phase != plates.ArtworkReady {
+			t.Fatalf("thumbnail batch = %+v", status)
+		}
+	case <-time.After(feedbackTimeout(t)):
+		t.Fatal("thumbnail batch did not finish")
+	}
 	app.Frame()
 	if got := store.ThumbCount(); got != len(portrait.Spaces) || got > 16 {
 		t.Fatalf("thumbnail count = %d, want one for each of %d Spaces and never more than 16", got, len(portrait.Spaces))
@@ -362,7 +371,7 @@ func TestWelcomeStageBannerDropsActivePlateAndReleasesWindowSlots(t *testing.T) 
 	}
 }
 
-func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
+func TestWelcomeStageFifthWindowRecoversWhenAnotherWindowEntersSettings(t *testing.T) {
 	store := welcomeFixtureStore(t, true, false)
 	for i, win := range []string{"w1", "w2", "w3", "w4"} {
 		space := portrait.Spaces[i]
@@ -371,6 +380,12 @@ func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
 		}
 		store.SetWindowActive(win, plates.Key{Base: space.PlateBase, Dark: false})
 	}
+	firstShell := Shell{Plates: store, WindowID: "w1", hideSidebar: true}
+	first := ui.NewTester(func(c *ui.Context) {
+		firstShell.Draw(c, homeModel(), Actions{}, Slots{})
+	}, 736, 576)
+	coverLabel := portrait.DefaultSpace.Label + " welcome plate"
+	mustWelcomeAccess(t, first, ui.RoleImage, coverLabel)
 	shell := Shell{Plates: store, WindowID: "w5", hideSidebar: true}
 	loadingPass := false
 	app := ui.NewTester(func(c *ui.Context) {
@@ -384,14 +399,15 @@ func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
 	if shell.plate.phase != plateSlotsBusy {
 		t.Fatalf("5th window under full budget: phase=%v, want slots busy", shell.plate.phase)
 	}
-	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
+	if _, ok := app.AccessByRole(ui.RoleImage, coverLabel); ok {
 		t.Fatal("5th window rendered a plate while 4 other windows were pinned")
 	}
 
-	store.ReleaseWindow("w1")
+	first.Key(ui.Cmd, ui.KeyComma)
+	mustWelcomeAccess(t, first, ui.RoleMain, "Settings")
 	app.Frame()
 	if !loadingPass {
-		t.Fatal("5th window never loaded its plate without displaying it after w1 freed a slot")
+		t.Fatal("5th window did not start loading when w1 hid its plate in Settings")
 	}
 	awaitWelcomePlateResult(t, &shell)
 	app.Frame()
@@ -403,9 +419,13 @@ func TestWelcomeStageFifthWindowRecoversWhenSlotFrees(t *testing.T) {
 	}
 	awaitWelcomePlateResult(t, &shell)
 	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); !ok {
-		t.Fatal("5th window did not recover its welcome plate after capacity returned")
-	}
+	mustWelcomeAccess(t, app, ui.RoleImage, coverLabel)
+	first.Key(0, ui.KeyEscape)
+	store.ReleaseWindow("w2")
+	first.Frame()
+	awaitWelcomePlateResult(t, &firstShell)
+	first.Frame()
+	mustWelcomeAccess(t, first, ui.RoleImage, coverLabel)
 }
 
 func TestWelcomeCoverUsesPortraitPrimaryAndSecondaryActions(t *testing.T) {
@@ -824,4 +844,57 @@ func welcomeChangedPixels(before, after *image.RGBA, r ui.Rect) (changed, total 
 		}
 	}
 	return changed, total
+}
+
+func TestHomeLinksRemainDistinctAndUsableAcrossWindowSizes(t *testing.T) {
+	const id = "home-workspaces"
+	store := welcomeFixtureStore(t, true, false)
+	if _, ok := store.Full(id, portrait.DefaultSpace, false); !ok {
+		t.Fatal("could not load plate")
+	}
+	model := homeModel()
+	model.Workspace.Workspaces = []workspace.WorkspaceSummary{{ID: "active", Root: "/notes", Name: "Field Notes"}}
+	model.Recents = []workspace.RecentWorkspace{
+		{Name: "Field Notes", Root: "/notes"},
+		{Name: "Studies in orchestration and musical acoustics", Root: "/music"},
+		{Name: "跨学科文献研读与课堂教学备忘录", Root: "/research"},
+		{Name: "Archive", Root: "/archive"},
+	}
+	shell := Shell{WindowID: id, Plates: store}
+	var opened []string
+	record := func(target string) { opened = append(opened, target) }
+	actions := Actions{ActivateWorkspace: record, OpenRecent: record}
+	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, Slots{}) }, 720, 520)
+	for _, width := range []int{720, 420} {
+		app.SetSize(width, 600)
+		app.Frame()
+		for _, recent := range model.Recents {
+			label := recent.Name
+			if width == 720 {
+				label += " — " + recent.Root
+			}
+			row := mustWelcomeAccess(t, app, ui.RoleButton, label)
+			if row.Offscreen || row.Bounds.X < 0 || row.Bounds.X+row.Bounds.W > float32(width) || row.Bounds.W < 44 {
+				t.Fatalf("%d: %s is unreachable at %v", width, label, row.Bounds)
+			}
+			if err := app.Click(label); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(opened, []string{"active", "/music", "/research", "/archive"}) {
+			t.Fatalf("width %d opened %v", width, opened)
+		}
+		opened = nil
+		if width == 420 {
+			count := 0
+			for _, item := range app.AccessAll() {
+				if item.Role == ui.RoleButton && item.Name == "Field Notes" {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("found %d links to the open workspace", count)
+			}
+		}
+	}
 }

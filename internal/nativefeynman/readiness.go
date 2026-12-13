@@ -31,7 +31,7 @@ func researchComposerReadiness(state readiness.State, status connectionStatus, r
 	case readiness.Broken:
 		return composerReadiness{setup: true, reason: "Feynman CLI cannot run."}
 	}
-	if status == statusConnecting || reconnecting {
+	if status.connecting() || reconnecting {
 		return composerReadiness{connecting: true, reconnect: reconnecting, reason: "Feynman is connecting."}
 	}
 	if status != statusReady && status != statusWorking {
@@ -46,6 +46,8 @@ func feynmanDependencyReadiness(state readiness.State) composerReadiness {
 
 func researchStatusLook(state readiness.State, status connectionStatus) (string, portrait.Tone) {
 	switch status {
+	case statusQueued:
+		return string(statusConnecting), portrait.Tones.Warning
 	case statusConnecting, statusWorking:
 		return string(status), portrait.Tones.Warning
 	}
@@ -99,7 +101,7 @@ func (p *panel) refreshReadiness() readiness.Readiness {
 		}
 	}
 	if feynmanDependencyReadiness(p.readiness.State).missingCLI && p.state != nil {
-		p.state.status = statusOffline
+		p.disconnect()
 	}
 	if p.window != nil && p.window.Native() != nil {
 		p.window.Native().Invalidate()

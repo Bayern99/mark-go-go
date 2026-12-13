@@ -34,6 +34,7 @@ type ButtonSpec struct {
 	Loading, Selected bool
 	Disabled          bool
 	Hint              string
+	NoTooltip         bool
 }
 
 func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element {
@@ -52,7 +53,11 @@ func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element 
 		hint = label
 	}
 	if hint != title {
-		Tooltip(c, b, hint)
+		if spec.NoTooltip {
+			b.Description(hint)
+		} else {
+			Tooltip(c, b, hint)
+		}
 	}
 	b.Selected(spec.Selected).Disabled(spec.Disabled || spec.Loading).Busy(spec.Loading)
 	look := spec.Look
@@ -63,18 +68,20 @@ func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element 
 			look = ActionSecondary
 		}
 	}
-	ink := Press(b, look)
+	feedback := looks[look]
+	if spec.Selected && !spec.Disabled {
+		feedback.rest = selectedButtonSurface(look)
+		feedback.hover = feedback.rest
+	}
+	ink, hovered, pressed := pressLook(b, feedback)
 	if spec.Disabled {
 		ink = Colors.Ink2
 	} else {
-		if spec.Ink.A > 0 && !b.Hovered() && !b.Pressed() && !b.FocusVisible() {
+		if spec.Ink.A > 0 && !hovered && !pressed && !b.FocusVisible() {
 			ink = spec.Ink
 		}
 		if spec.DangerText {
 			ink = Tones.Danger.Ink
-		}
-		if spec.Selected && !b.Pressed() {
-			ink = selectedButtonLook(b, look, ink)
 		}
 	}
 	b.Children(func() {
@@ -85,7 +92,7 @@ func ButtonWith(c *ui.Context, title, label string, spec ButtonSpec) ui.Element 
 		}
 		if title != "" {
 			text := textStyle.Apply(ui.Text(c, title)).FontWeight(500).TextColor(ink).MaxLines(1).Ellipsis("…")
-			if !spec.Disabled && look == Link && (b.Hovered() || b.Pressed() || spec.Selected) {
+			if !spec.Disabled && look == Link && (hovered || pressed || spec.Selected) {
 				text.Underline().UnderlineOffset(2)
 			}
 		}
@@ -135,18 +142,13 @@ func colorHue(c ui.Color) float64 {
 	return hue * 60
 }
 
-func selectedButtonLook(b ui.Element, look Look, ink ui.Color) ui.Color {
+func selectedButtonSurface(look Look) Surface {
 	switch look {
-	case ActionPrimary, ActionSecondary:
-		looks[look].press.Apply(b)
-	case Accent:
-		Materials.AccentRaisedPress.Apply(b)
-	case Danger:
-		dangerPress.Apply(b)
+	case ActionPrimary, ActionSecondary, Accent, Danger:
+		return looks[look].press
 	default:
-		Materials.Row.Apply(b)
+		return Materials.Row
 	}
-	return ink
 }
 
 func PrimaryButton(c *ui.Context, title, label string) ui.Element {

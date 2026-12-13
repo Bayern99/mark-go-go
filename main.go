@@ -181,7 +181,11 @@ func main() {
 	_ = mcpServer.Close()
 	_ = externalServer.Close()
 	host.WaitForGenerations(5 * time.Second)
-	host.WaitForSessionWrites(2 * time.Second)
+	if !host.WaitForSessionWrites(2 * time.Second) {
+		log.Print("markgogo: timed out saving the workspace session")
+	} else if err := host.SessionWriteError(); err != nil {
+		log.Printf("markgogo: could not save the workspace session: %v", err)
+	}
 	host.CloseAgentCache()
 	if err != nil {
 		log.Fatal(err)
@@ -413,7 +417,7 @@ func buildMenu(host *workspace.Service, genuiEnabled bool) *mygo.Menu {
 			{ID: genUIMenuID, Label: "GenUI", Disabled: !genuiEnabled, Type: mygo.MenuItemRadio, Click: withWindow(func(w *nativeui.Window) { w.SetMode("genui") })},
 			mygo.Separator(),
 			{Label: "Toggle Sidebar", Accelerator: "CmdOrCtrl+0", Click: withWindow(func(w *nativeui.Window) { w.ToggleSidebar() })},
-			{Label: "Toggle Research", Accelerator: "CmdOrCtrl+Alt+0", Click: withWindow(func(w *nativeui.Window) { w.ToggleResearch() })},
+			{ID: nativeui.ResearchMenuID, Label: "Toggle Research", Disabled: true, Accelerator: "CmdOrCtrl+Alt+0", Click: withWindow(func(w *nativeui.Window) { w.ToggleResearch() })},
 			mygo.Separator(),
 			{Label: "Appearance…", Click: withWindow(func(w *nativeui.Window) { w.OpenSettings("appearance", mygo.MenuActivationByKeyboard()) })},
 			{Label: "Checkpoints…", Click: withWindow(func(w *nativeui.Window) { w.OpenCheckpoints() })},

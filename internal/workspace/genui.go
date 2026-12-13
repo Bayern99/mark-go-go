@@ -3,7 +3,6 @@ package workspace
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/hostterm"
 	"github.com/Bayern99/mark-go-go/internal/pigenui"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 )
 
 const genuiProbeTimeout = 30 * time.Second
@@ -48,7 +48,7 @@ func (s *Service) genUISettings() Settings {
 func (s *Service) genUIProbeConfig(backendID string) (acp.ProbeConfig, error) {
 	b, ok := genui.BackendByID(backendID)
 	if !ok {
-		return acp.ProbeConfig{}, errors.New("Unknown GenUI backend.")
+		return acp.ProbeConfig{}, usererror.New("Unknown GenUI backend.")
 	}
 	settings := s.genUISettings().GenUI.For(b.ID)
 	command := strings.TrimSpace(settings.Command)
@@ -155,10 +155,10 @@ func (s *Service) ConfirmGenUISelection(id string, choice GenUIBackendPatch) (ge
 		return catalog, Settings{}, err
 	}
 	if model != "" && (catalog.CurrentModel != model || id == genui.BackendPi && catalog.CurrentProvider != provider) {
-		return catalog, Settings{}, fmt.Errorf("The backend did not confirm the selected model %q.", model)
+		return catalog, Settings{}, usererror.Errorf("The backend did not confirm the selected model %q.", model)
 	}
 	if effort != "" && catalog.ThoughtLevel != effort {
-		return catalog, Settings{}, fmt.Errorf("The backend did not confirm the selected reasoning effort %q.", effort)
+		return catalog, Settings{}, usererror.Errorf("The backend did not confirm the selected reasoning effort %q.", effort)
 	}
 	if choice.Model != nil {
 		choice.Model = &catalog.CurrentModel
@@ -181,7 +181,7 @@ func (s *Service) ConfirmGenUISelection(id string, choice GenUIBackendPatch) (ge
 	current := s.genUISettings().GenUI.For(id)
 	if before.Command != current.Command || !slices.Equal(before.Args, current.Args) ||
 		before.Model != current.Model || before.Provider != current.Provider || before.ThoughtLevel != current.ThoughtLevel {
-		return catalog, Settings{}, errors.New("These backend settings changed while the selection was being checked. Try it again.")
+		return catalog, Settings{}, usererror.New("These backend settings changed while the selection was being checked. Try it again.")
 	}
 	updated, err := s.SetSettings(SettingsPatch{GenUI: &GenUIPatch{Backends: map[string]GenUIBackendPatch{id: choice}}})
 	return catalog, updated, err
@@ -190,7 +190,7 @@ func (s *Service) ConfirmGenUISelection(id string, choice GenUIBackendPatch) (ge
 func (s *Service) OpenGenUILogin(backendID string) error {
 	b, ok := genui.BackendByID(backendID)
 	if !ok {
-		return errors.New("Unknown GenUI backend.")
+		return usererror.New("Unknown GenUI backend.")
 	}
 	if b.LoginCommand == "" {
 		return errors.New(b.LoginHint)

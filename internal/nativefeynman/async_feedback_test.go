@@ -215,7 +215,6 @@ func TestDiagnosticsActionsEndWithAPlaceholderCLI(t *testing.T) {
 func TestReconnectShowsPendingAndTimesOnlyARepeatedFailure(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.status = statusOffline
-	p.connected = p.state.root
 	now := time.Date(2026, time.March, 8, 12, 3, 41, 0, time.UTC)
 	p.now = func() time.Time { return now }
 	var complete func(error)

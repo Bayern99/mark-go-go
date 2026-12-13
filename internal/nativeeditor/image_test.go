@@ -1,6 +1,7 @@
 package nativeeditor
 
 import (
+	"context"
 	"image/color"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,20 @@ import (
 
 	"github.com/egoist/mygo/ui"
 )
+
+func WaitForPreviewImages(t *testing.T, d *Document) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	d.images.entries.Range(func(url, value any) bool {
+		select {
+		case <-value.(*inlineImageEntry).ready:
+		case <-ctx.Done():
+			t.Fatalf("image %q did not finish loading: %v", url, ctx.Err())
+		}
+		return true
+	})
+}
 
 func TestPreviewLoadsHTTPSImagesFromLocalTestServer(t *testing.T) {
 	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80"><rect width="120" height="80" fill="#2563eb"/></svg>`
@@ -27,16 +42,12 @@ func TestPreviewLoadsHTTPSImagesFromLocalTestServer(t *testing.T) {
 	d := New("![Secure figure](" + server.URL + "/image.svg)")
 	d.SetImageDirectory(t.TempDir())
 	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 820, 420)
+	WaitForPreviewImages(t, d)
 	tt.Frame()
-	for range 300 {
-		tt.Frame()
-		if r, ok := tt.Find("Secure figure"); ok && r.W > 0 && r.H > 0 {
-			pixel := tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))
-			if imageIsBlue(pixel) {
-				return
-			}
+	if r, ok := tt.Find("Secure figure"); ok && r.W > 0 && r.H > 0 {
+		if imageIsBlue(tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))) {
+			return
 		}
-		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("HTTPS image from the local test server did not render")
 }
@@ -50,16 +61,13 @@ func TestAbsoluteLocalImageLoadsWithoutDocumentFolder(t *testing.T) {
 	}
 	d := New("![Local figure](" + filepath.ToSlash(path) + ")")
 	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 820, 420)
+	WaitForPreviewImages(t, d)
 	tt.Frame()
-	for range 300 {
-		tt.Frame()
-		if r, ok := tt.Find("Local figure"); ok && r.W > 0 && r.H > 0 {
-			pixel := tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))
-			if pixel.G > 150 && pixel.R < 80 {
-				return
-			}
+	if r, ok := tt.Find("Local figure"); ok && r.W > 0 && r.H > 0 {
+		pixel := tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))
+		if pixel.G > 150 && pixel.R < 80 {
+			return
 		}
-		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("absolute local image without a document folder did not render")
 }
@@ -98,38 +106,21 @@ func TestFailedImageLoadRetriesAfterDocumentReload(t *testing.T) {
 	source := "![Retry](" + server.URL + "/image.svg)"
 	d := New(source)
 	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 680, 360)
-	tt.Frame()
-	failed := false
-	for range 300 {
-		tt.Frame()
-		if value, ok := d.images.entries.Load(server.URL + "/image.svg"); ok {
-			entry := value.(*inlineImageEntry)
-			entry.mu.Lock()
-			failed = entry.done && entry.src == nil
-			entry.mu.Unlock()
-			if failed {
-				break
-			}
-		}
-		time.Sleep(time.Millisecond)
-	}
+	WaitForPreviewImages(t, d)
+	value, ok := d.images.entries.Load(server.URL + "/image.svg")
+	failed := ok && value.(*inlineImageEntry).src == nil
 	if !failed || requests.Load() != 1 {
 		t.Fatalf("first request did not settle as a cached failure: requests=%d failed=%v", requests.Load(), failed)
 	}
 
 	d.Reload(source)
 	tt.Frame()
+	WaitForPreviewImages(t, d)
+	tt.Frame()
 	loaded := false
-	for range 300 {
-		tt.Frame()
-		if r, ok := tt.Find("Retry"); ok && r.W > 0 && r.H > 0 {
-			pixel := tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))
-			if pixel.G > 150 && pixel.R < 80 {
-				loaded = true
-				break
-			}
-		}
-		time.Sleep(time.Millisecond)
+	if r, ok := tt.Find("Retry"); ok && r.W > 0 && r.H > 0 {
+		pixel := tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))
+		loaded = pixel.G > 150 && pixel.R < 80
 	}
 	if !loaded || requests.Load() != 2 {
 		t.Fatalf("reload did not retry and render the image: requests=%d visible=%v source=%q", requests.Load(), loaded, d.Source())

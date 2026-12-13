@@ -639,6 +639,42 @@ func TestAFullStatementGenerationAppearsProgressivelyAndMatchesTheReopenedSideca
 	}
 }
 
+func TestAProgressiveSourceCanOpenItsMarkdownExcerpt(t *testing.T) {
+	const raw = "# Overview\n\nThe first depot opened in June.\n\n# Findings\n\nThe second depot added weekend service.\n"
+	start := genui.StatementPreview{
+		Statements: []string{
+			`root = Col([Title("Depot report", "xl"), evidence])`,
+			`evidence = Source(["overview"], [Text("Opening date")])`,
+		},
+		Sources: map[string]genui.StatementSource{
+			"overview": {Heading: "Overview"},
+			"findings": {Heading: "Findings"},
+		},
+	}
+	v := &documentView{loaded: true}
+	v.index(raw)
+	v.progressed(genui.GenerateProgress{Preview: &start})
+	p := &panel{}
+	app := ui.NewTesterWith(func(c *ui.Context) {
+		p.drawView(c, v, workspace.DocumentInfo{Path: "report.md"}, raw, true)
+	}, 620, 540, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	openSourcePreview(t, app, "Overview")
+	if !strings.Contains(strings.Join(app.Texts(), "\n"), "The first depot opened in June.") {
+		t.Fatalf("overview source text is missing: %v", app.Texts())
+	}
+	app.Key(0, ui.KeyEscape)
+
+	next := start
+	next.Statements = append(append([]string(nil), start.Statements...),
+		`evidence = Source(["findings"], [Text("Weekend service")])`)
+	v.progressed(genui.GenerateProgress{Preview: &next})
+	app.Frame()
+	openSourcePreview(t, app, "Findings")
+	if !strings.Contains(strings.Join(app.Texts(), "\n"), "The second depot added weekend service.") {
+		t.Fatalf("updated source text is missing: %v", app.Texts())
+	}
+}
+
 func TestAFailedOrCancelledFullStatementPreviewRestoresTheOriginalReader(t *testing.T) {
 	for _, test := range []struct {
 		name string
@@ -729,5 +765,67 @@ func TestGenerationProgressSaysEachStepOnce(t *testing.T) {
 		if v.message != step.Text {
 			t.Errorf("status during %q = %q, want %q", step.Phase, v.message, step.Text)
 		}
+	}
+}
+
+func TestProgressivePreviewAppendEmptyAndRewrite(t *testing.T) {
+	view := &documentView{loaded: true}
+	view.reading.Load(exportStatementView(t, `root = Text("Saved document view")`))
+	panel := &panel{}
+	doc := workspace.DocumentInfo{Path: "report.md"}
+	app := ui.NewTesterWith(func(c *ui.Context) {
+		panel.drawView(c, view, doc, "", true)
+	}, 620, 540, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	preview := func(statements []string) {
+		view.progressed(genui.GenerateProgress{Preview: &genui.StatementPreview{Statements: statements}})
+		app.Frame()
+	}
+	start := []string{
+		`$booked = false`,
+		`root = Col([status, controls])`,
+		`status = Text("First preview")`,
+		`controls = Col([Checkbox($booked, "Booked"), Checkbox(false, "Reviewed")])`,
+	}
+	rewrite := slices.Clone(start)
+	rewrite[2] = `status = Text("Rewritten preview")`
+	for _, step := range []struct {
+		name     string
+		lines    []string
+		text     string
+		hidden   string
+		present  bool
+		selected bool
+		click    bool
+	}{
+		{name: "start", lines: start, text: "First preview", present: true, click: true},
+		{name: "append", lines: slices.Concat(start, []string{`status = Text("Appended preview")`}), text: "Appended preview", hidden: "First preview", present: true, selected: true},
+		{name: "rewrite", lines: rewrite, text: "Rewritten preview", hidden: "Appended preview", present: true, click: true},
+		{name: "empty", text: "Saved document view", hidden: "Rewritten preview"},
+		{name: "restart", lines: start, text: "First preview", hidden: "Saved document view", present: true, click: true},
+		{name: "replace with no root", lines: []string{`$booked = false`}, text: "Saved document view", hidden: "First preview"},
+		{name: "append a root", lines: start, text: "First preview", hidden: "Saved document view", present: true},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			preview(step.lines)
+			if !app.HasText(step.text) || step.hidden != "" && app.HasText(step.hidden) {
+				t.Fatalf("view text = %v, want %q without %q", app.Texts(), step.text, step.hidden)
+			}
+			for _, name := range []string{"Booked", "Reviewed"} {
+				box, exists := app.AccessByRole(ui.RoleCheckBox, name)
+				if exists != step.present || exists && box.Checked != step.selected {
+					t.Fatalf("%s checkbox found = %t, checked = %t, want found = %t, checked = %t",
+						name, exists, box.Checked, step.present, step.selected)
+				}
+				if step.click {
+					if err := app.Click(name); err != nil {
+						t.Fatal(err)
+					}
+					updated, _ := app.AccessByRole(ui.RoleCheckBox, name)
+					if !updated.Checked {
+						t.Fatalf("%s checkbox did not respond", name)
+					}
+				}
+			}
+		})
 	}
 }

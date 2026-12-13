@@ -280,6 +280,67 @@ func TestNestedTablesWithSameHeaderGetDistinctPreferenceKeys(t *testing.T) {
 	}
 }
 
+func TestFoldedTableKeepsLaterTableWidthsWhenReopened(t *testing.T) {
+	const source = "## First\n\n| Name | Value |\n| --- | --- |\n| Alpha | 1 |\n\n" +
+		"## Second\n\n| Name | Value |\n| --- | --- |\n| Beta | 2 |\n"
+	saved := map[string]string{}
+	open := func() *ui.Tester {
+		doc := New(source)
+		doc.SetReadingPreferences(saved["folds"], saved["table-widths"], func(key, value string) { saved[key] = value })
+		return ui.NewTester(func(c *ui.Context) { doc.View(c, false).Fill() }, 840, 720)
+	}
+	cell := func(tt *ui.Tester, value string) ui.Rect {
+		for _, item := range tt.AccessAll() {
+			if item.Name == "Table row 2 column 1" && item.Value == value {
+				return item.Bounds
+			}
+		}
+		return ui.Rect{}
+	}
+	resize := func(tt *ui.Tester, value string, delta float32) float32 {
+		t.Helper()
+		before := cell(tt, value)
+		if before.W <= 0 {
+			t.Fatalf("missing %q cell before resizing", value)
+		}
+		y := before.Y + before.H/2
+		for _, item := range tt.AccessAll() {
+			r := item.Bounds
+			if item.Name == "Resize table column 1" && y >= r.Y && y < r.Y+r.H {
+				x := r.X + r.W/2
+				tt.Press(x, y)
+				tt.Move(x+delta, y)
+				tt.Release(x+delta, y)
+				after := cell(tt, value).W
+				if after != before.W+delta {
+					t.Fatalf("resizing %s changed width from %v to %v, want %v", value, before.W, after, before.W+delta)
+				}
+				return after
+			}
+		}
+		t.Fatalf("missing resize handle for %q", value)
+		return 0
+	}
+	app := open()
+	alpha := resize(app, "Alpha", 28)
+	beta := resize(app, "Beta", -32)
+	if err := app.Click("Fold First"); err != nil {
+		t.Fatal(err)
+	}
+	app = open()
+	if a, b := cell(app, "Alpha").W, cell(app, "Beta").W; a != 0 || b != beta {
+		t.Fatalf("reopened folded document has cell widths %v, %v, want hidden, %v", a, b, beta)
+	}
+	beta = resize(app, "Beta", 12)
+	app = open()
+	if err := app.Click("Expand First"); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := cell(app, "Alpha").W, cell(app, "Beta").W; a != alpha || b != beta {
+		t.Fatalf("saving visible widths lost one of the tables' settings: got %v, %v, want %v, %v", a, b, alpha, beta)
+	}
+}
+
 func TestMarkdownViewDoesNotInheritTableComposition(t *testing.T) {
 	const src = "| Name | Tag |\n| --- | --- |\n| cat | x |"
 	d := New(src)

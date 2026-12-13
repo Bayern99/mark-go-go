@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -698,6 +699,115 @@ func TestPersistSkippedWhenQuittingRestoringOrSessionReady(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, sessionFile)); !os.IsNotExist(err) {
 		t.Fatalf("OS session end without a quit attempt must not write session, err=%v", err)
 	}
+}
+
+func TestViewModeRetriesAnUnwrittenSession(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, sessionFile)
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	win := &mygo.Window{}
+	w := &workspace{id: "workspace", win: win, tabs: []string{"doc"}, active: "doc"}
+	h := &Service{byWindow: map[*mygo.Window]*workspace{win: w}, byID: map[string]*docSession{"doc": {id: "doc", win: win, ws: w}}, settings: &settingsStore{dir: dir}}
+	for _, tc := range []struct {
+		name  string
+		saved bool
+	}{{"blocked", false}, {"retry", true}, {"unchanged", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "retry" {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := h.SetViewMode(t.Context(), "doc", "markdown"); err != nil {
+				t.Fatal(err)
+			}
+			if !h.WaitForSessionWrites(5 * time.Second) {
+				t.Fatal("session write did not finish")
+			}
+			if err := h.SessionWriteError(); (err == nil) != tc.saved {
+				t.Errorf("session write error = %v, want saved = %t", err, tc.saved)
+			}
+			if tc.saved {
+				saved := h.settings.loadSession()
+				if len(saved.Workspaces) != 1 || len(saved.Workspaces[0].Tabs) != 1 || saved.Workspaces[0].Tabs[0].ViewMode != "markdown" {
+					t.Errorf("saved session = %+v", saved)
+				}
+			}
+		})
+	}
+}
+
+func TestViewModePersistsInBackgroundAndQuitOwnsItsFinalWrite(t *testing.T) {
+	win := &mygo.Window{}
+	w := &workspace{id: "workspace", win: win, tabs: []string{"doc"}, active: "doc"}
+	h := &Service{
+		byWindow: map[*mygo.Window]*workspace{win: w},
+		byID:     map[string]*docSession{"doc": {id: "doc", win: win, ws: w}},
+		settings: &settingsStore{dir: t.TempDir()},
+	}
+	updateWhileWritingBlocked := func(modes ...string) {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() {
+			for _, mode := range modes {
+				if err := h.SetViewMode(context.Background(), "doc", mode); err != nil {
+					done <- err
+					return
+				}
+			}
+			done <- nil
+		}()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("changing the view mode waited for the session writer")
+		}
+		snap, err := h.snapshotWorkspace(win)
+		if want := modes[len(modes)-1]; err != nil || len(snap.Documents) != 1 || snap.Documents[0].ViewMode != want {
+			t.Fatalf("live mode did not change to %q while the writer was blocked: %+v, %v", want, snap.Documents, err)
+		}
+	}
+	assertSavedMode := func(want string) {
+		t.Helper()
+		if !h.WaitForSessionWrites(time.Second) {
+			t.Fatal("session writes did not finish")
+		}
+		saved := h.settings.loadSession()
+		if len(saved.Workspaces) != 1 || len(saved.Workspaces[0].Tabs) != 1 || saved.Workspaces[0].Tabs[0].ViewMode != want {
+			t.Fatalf("saved session = %+v, want view mode %q", saved, want)
+		}
+	}
+	func() {
+		h.sessionWriteMu.Lock()
+		defer h.sessionWriteMu.Unlock()
+		updateWhileWritingBlocked("markdown", "preview", "genui")
+	}()
+	assertSavedMode("genui")
+
+	attempt, final := func() (int, sessionFileData) {
+		h.sessionWriteMu.Lock()
+		defer h.sessionWriteMu.Unlock()
+		updateWhileWritingBlocked("preview", "markdown")
+		attempt, _, started := h.beginQuitAttempt(false)
+		if !started {
+			t.Fatal("could not begin quit")
+		}
+		done, file := h.ackQuitWindow(win, attempt)
+		if !done {
+			t.Fatal("could not capture the final session")
+		}
+		return attempt, file
+	}()
+	assertSavedMode("genui")
+	if committed, _, err := h.saveQuitAttempt(attempt, final, h.saveQuitSession); err != nil || !committed {
+		t.Fatalf("quit committed = %v, err = %v", committed, err)
+	}
+	assertSavedMode("markdown")
 }
 
 func TestLaunchPathsFromArgsOnlyMarkdown(t *testing.T) {

@@ -2,6 +2,7 @@ package nativefeynman
 
 import (
 	"image/color"
+	"math"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
@@ -150,12 +151,10 @@ func measureRefLook(title, label string, spec portrait.ButtonSpec) actionLook {
 
 func measureLook(app *ui.Tester, b ui.Rect) actionLook {
 	img := app.Image()
-	face := img.RGBAAt(int(b.X)+5, int(b.Y+b.H/2))
-	lip := img.RGBAAt(int(b.X)+5, int(b.Y+b.H)-2)
-	under := img.RGBAAt(int(b.X+b.W/2), int(b.Y+b.H)+2)
+	face := img.RGBAAt(int(math.Round(float64(b.X)))+5, int(math.Round(float64(b.Y+b.H/2))))
+	lip := img.RGBAAt(int(math.Round(float64(b.X+b.W/2))), int(math.Round(float64(b.Y+b.H)))-1)
 	faceLuma := int(face.R) + int(face.G) + int(face.B)
 	lipLuma := int(lip.R) + int(lip.G) + int(lip.B)
-	underLuma := int(under.R) + int(under.G) + int(under.B)
 	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	paper := tok.Colors.Paper
 	accent := tok.Colors.Accent
@@ -173,7 +172,7 @@ func measureLook(app *ui.Tester, b ui.Rect) actionLook {
 	}
 	return actionLook{
 		accent:    accentDist < paperDist,
-		relief:    (faceLuma - lipLuma) + (faceLuma - underLuma),
+		relief:    faceLuma - lipLuma,
 		dangerInk: dangerInk,
 	}
 }

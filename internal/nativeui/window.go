@@ -427,11 +427,11 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 			delete(windowRegistry, w.win)
 			windowOrder = slices.DeleteFunc(windowOrder, func(native *mygo.Window) bool { return native == w.win })
 		})
+		w.RefreshPandoc()
 	})
 	if w.win == nil {
 		w.win = mygo.NewWindow(opts)
 	}
-	w.RefreshPandoc()
 	return w.win
 }
 

@@ -292,7 +292,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		add(commandItem{icon: portrait.IconClockCounterClockwise, title: "Checkpoints", detail: "Compare or restore local versions", run: func() { s.checkpoints = true; s.checkpointsKeys.Flip() }})
 	}
 	sidebar := "Hide Sidebar"
-	if !s.sidebarDocked && !s.leftOpen {
+	if !s.sidebarDocked && s.openDrawer != drawerNavigation {
 		sidebar = "Show Sidebar"
 	}
 	add(commandItem{icon: portrait.IconSidebar, title: sidebar, keywords: "navigation", keys: shortcutKeys(ui.Cmd, "0"), run: func() {
@@ -309,7 +309,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 			s.leftKeys.Flip()
 			s.rightKeys.Flip()
 			if width < sidebarDocksAt {
-				s.leftOpen, s.rightOpen = true, false
+				s.showDrawer(drawerNavigation)
 			} else {
 				s.hideSidebar = false
 			}
@@ -317,12 +317,11 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 	}
 	add(commandItem{icon: portrait.IconHash, title: "Show Outline", keywords: "navigation", run: show(true)})
 	add(commandItem{icon: portrait.IconFolder, title: "Show Files", keywords: "navigation", run: show(false)})
-	if m.Feynman {
+	if s.canToggleResearch(m.Feynman, w.Page) {
 		add(commandItem{icon: portrait.IconAtom, title: "Toggle Research Panel", keywords: "feynman", keys: shortcutKeys(ui.Cmd|ui.Alt, "0"), run: func() {
-			s.toggleResearch(width)
+			s.toggleResearch(width, a)
 			s.leftKeys.Flip()
 			s.rightKeys.Flip()
-			s.persistResearch(a)
 		}})
 	}
 	for _, plugin := range pluginSettings(m, a) {
@@ -380,7 +379,7 @@ func (s *Shell) commandItems(c *ui.Context, m Model, a Actions, slots Slots, wid
 		}
 		if a.SetSpace != nil {
 			for _, space := range portrait.Spaces {
-				add(commandItem{icon: portrait.IconPalette, title: "Space: " + space.Label, keywords: space.SearchKeywords() + " Colours of this workspace", run: func() {
+				add(commandItem{icon: portrait.IconPalette, title: "Space: " + space.Label, keywords: spaceKeywordsFor(space, query) + " Colours of this workspace", run: func() {
 					s.noteSpaceTrigger(c, false)
 					a.SetSpace(space.Name)
 				}})

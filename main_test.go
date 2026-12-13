@@ -10,6 +10,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/appversion"
 	"github.com/Bayern99/mark-go-go/internal/diagnostics"
+	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo"
 )
@@ -234,5 +235,12 @@ func TestViewMenuGenUIItemTracksThePluginPreference(t *testing.T) {
 	updateGenUIMenu(menu, false)
 	if item.IsEnabled() {
 		t.Fatal("GenUI remained available after the plugin was disabled")
+	}
+}
+
+func TestViewMenuResearchWaitsForAnEligibleWindow(t *testing.T) {
+	item := buildMenu(nil, false).ItemByID(nativeui.ResearchMenuID)
+	if item == nil || item.IsEnabled() || item.Accelerator != "CmdOrCtrl+Alt+0" || item.Click == nil {
+		t.Fatalf("View menu research item = %+v", item)
 	}
 }

@@ -130,7 +130,7 @@ func TestWelcomeStageHidesDockedResearch(t *testing.T) {
 	if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
 		t.Fatal("failed to warm full plate")
 	}
-	model := Model{Feynman: true, Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageHome}}
+	model := Model{Feynman: true, Preferences: map[string]string{researchHiddenPreference: "off"}, Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageHome}}
 	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
 	app := ui.NewTester(func(c *ui.Context) {
 		shell.Draw(c, model, Actions{}, Slots{})
@@ -267,7 +267,15 @@ func TestAppearanceGalleryDecodesOnlyThumbnailPlates(t *testing.T) {
 	app := ui.NewTester(func(c *ui.Context) {
 		shell.Draw(c, model, Actions{}, slots)
 	}, 1280, 820)
-	app.Frame()
+	load := store.PrefetchThumbnails(windowID, shell.dark, nil)
+	select {
+	case <-load.Done():
+		if status := load.Status(); status.Phase != plates.ArtworkReady {
+			t.Fatalf("thumbnail batch = %+v", status)
+		}
+	case <-time.After(feedbackTimeout(t)):
+		t.Fatal("thumbnail batch did not finish")
+	}
 	app.Frame()
 	if got := store.ThumbCount(); got != len(portrait.Spaces) || got > 16 {
 		t.Fatalf("thumbnail count = %d, want one for each of %d Spaces and never more than 16", got, len(portrait.Spaces))

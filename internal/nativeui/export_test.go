@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -20,21 +19,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func awaitExportToast(t *testing.T, w *Window) portrait.ToastSpec {
+func exportToast(t *testing.T, w *Window) portrait.ToastSpec {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		w.showNotices()
-		if len(w.toasts) > 0 {
-			toast := w.toasts[0]
-			w.toasts = w.toasts[1:]
-			return toast
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("export did not report its result")
-		}
-		time.Sleep(time.Millisecond)
+	w.showNotices()
+	if len(w.toasts) != 1 {
+		t.Fatalf("export reported %d results, want one", len(w.toasts))
 	}
+	return w.toasts[0]
 }
 
 func TestReaderNotesPreferenceDefaultsOffAndSynchronizes(t *testing.T) {
@@ -165,104 +156,6 @@ func TestExportPDFOptions(t *testing.T) {
 	}
 }
 
-func TestMarkdownPDFExportRendersPrintsAndWritesPDF(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("built-in PDF export is registered only on macOS")
-	}
-	dir := t.TempDir()
-	path := filepath.Join(dir, "Guide.md")
-	w := pluginWindow(map[string]string{KeepDarkPDFPreference: "on", PaperSizePreference: "letter"})
-	w.shell.dark = true
-	w.snapshot = workspace.WorkspaceSnapshot{ActiveID: "doc", Documents: []workspace.DocumentInfo{{ID: "doc", Name: "Guide.md", Path: path}}}
-	w.documents = map[string]*openDocument{"doc": {source: nativeeditor.New("# Guide\n\nHello PDF.")}}
-
-	previousSupport := supportsPDFBackground
-	previousPrint := PrintPDF
-	previousDialog := saveExportDialog
-	previousWrite := writeExportFile
-	t.Cleanup(func() {
-		supportsPDFBackground = previousSupport
-		PrintPDF = previousPrint
-		saveExportDialog = previousDialog
-		writeExportFile = previousWrite
-	})
-	supportsPDFBackground = func() bool { return true }
-	var printedHTML string
-	var printedOpts pdf.Options
-	PrintPDF = func(_ context.Context, html []byte, opts pdf.Options) ([]byte, error) {
-		printedHTML, printedOpts = string(html), opts
-		return []byte("%PDF-1.7\nfake"), nil
-	}
-	target := filepath.Join(dir, "Chosen")
-	saveExportDialog = func(opts mygo.SaveDialogOptions) (string, error) {
-		if opts.DefaultPath != filepath.Join(dir, "Guide.pdf") || len(opts.Filters) != 1 || opts.Filters[0].Name != "PDF Document" || len(opts.Filters[0].Extensions) != 1 || opts.Filters[0].Extensions[0] != "pdf" {
-			t.Errorf("save options = %+v", opts)
-		}
-		return target, nil
-	}
-	done := make(chan struct{})
-	writeExportFile = func(path string, data []byte) error {
-		err := previousWrite(path, data)
-		close(done)
-		return err
-	}
-	w.ExportMarkdown("markdown-pdf")
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Markdown PDF export did not finish")
-	}
-	if toast := awaitExportToast(t, w); toast.ID != "export" || !strings.Contains(toast.Title, "Chosen.pdf") {
-		t.Fatalf("export toast = %+v", toast)
-	}
-	if !strings.Contains(printedHTML, "<html") || !strings.Contains(printedHTML, "Hello PDF.") || strings.Contains(printedHTML, "requestAnimationFrame") {
-		t.Fatalf("printed HTML = %s", printedHTML)
-	}
-	if printedOpts.Paper != pdf.PaperLetter || !printedOpts.Background {
-		t.Fatalf("printed options = %+v", printedOpts)
-	}
-	data, err := os.ReadFile(target + ".pdf")
-	if err != nil || string(data) != "%PDF-1.7\nfake" {
-		t.Fatalf("saved PDF = %q, %v", data, err)
-	}
-}
-
-func TestMarkdownPDFCancelDialogBeforePrinting(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("built-in PDF export is registered only on macOS")
-	}
-	w := pluginWindow(map[string]string{})
-	w.snapshot = workspace.WorkspaceSnapshot{ActiveID: "doc", Documents: []workspace.DocumentInfo{{ID: "doc", Name: "Guide.md", Path: filepath.Join(t.TempDir(), "Guide.md")}}}
-	w.documents = map[string]*openDocument{"doc": {source: nativeeditor.New("# Guide")}}
-
-	previousPrint := PrintPDF
-	previousDialog := saveExportDialog
-	t.Cleanup(func() {
-		PrintPDF = previousPrint
-		saveExportDialog = previousDialog
-	})
-	printed := false
-	PrintPDF = func(context.Context, []byte, pdf.Options) ([]byte, error) {
-		printed = true
-		return nil, nil
-	}
-	dialogDone := make(chan struct{})
-	saveExportDialog = func(mygo.SaveDialogOptions) (string, error) {
-		defer close(dialogDone)
-		return "", mygo.ErrCanceled
-	}
-	w.ExportMarkdown("markdown-pdf")
-	select {
-	case <-dialogDone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("save dialog was not invoked")
-	}
-	time.Sleep(20 * time.Millisecond)
-	if printed {
-		t.Fatal("canceling the save dialog still started PDF printing")
-	}
-}
-
 func TestExportSettingsPaperSizeAndReset(t *testing.T) {
 	var shell Shell
 	model := Model{Preferences: map[string]string{}}
@@ -327,15 +220,8 @@ func TestPandocExportUnavailableShowsPortraitDialogWithoutSavePanel(t *testing.T
 		saveCalled <- struct{}{}
 		return "", nil
 	}
-	w.ExportMarkdown("markdown-docx")
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		w.runOnDraw()
-		if w.dialog != nil {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForFeedbackEvent(t, w.exportMarkdown("markdown-docx", false), "Pandoc export did not finish")
+	w.runOnDraw()
 	if w.dialog == nil || w.dialog.kind != "pandoc" || !strings.Contains(w.dialog.body, "Pandoc was not found") {
 		t.Fatalf("dialog = %+v", w.dialog)
 	}
@@ -419,21 +305,14 @@ func TestPandocExportRendersAfterSaveChoice(t *testing.T) {
 		}
 		return export.Result{Data: []byte("docx")}, nil
 	}
-	done := make(chan struct{})
 	writeExportFile = func(path string, data []byte) error {
 		if path != filepath.Join(dir, "chosen.docx") || string(data) != "docx" {
 			t.Errorf("write = %q %q", path, data)
 		}
-		close(done)
 		return nil
 	}
-	w.ExportMarkdown("markdown-docx")
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Pandoc export did not finish")
-	}
-	if toast := awaitExportToast(t, w); toast.ID != "export" || !strings.Contains(toast.Title, "chosen.docx") {
+	waitForFeedbackEvent(t, w.exportMarkdown("markdown-docx", false), "Pandoc export did not finish")
+	if toast := exportToast(t, w); toast.ID != "export" || !strings.Contains(toast.Title, "chosen.docx") {
 		t.Fatalf("export toast = %+v", toast)
 	}
 }

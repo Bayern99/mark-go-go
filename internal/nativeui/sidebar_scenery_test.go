@@ -1,0 +1,114 @@
+package nativeui
+
+import (
+	"bytes"
+	"fmt"
+	"testing"
+
+	"github.com/Bayern99/mark-go-go/internal/plates"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestSidebarSceneryReachesDockBottomAndClearsTheList(t *testing.T) {
+	const (
+		width  = 248
+		height = 900
+		root   = "/library"
+	)
+	model := Model{Workspace: workspace.WorkspaceSnapshot{Kind: "folder", Name: "Library", Root: root}}
+	addFile := func(i int) string {
+		name := fmt.Sprintf("File %02d.md", i)
+		model.Navigation.Entries = append(model.Navigation.Entries, workspace.NavEntry{
+			ID: name, Kind: "file", Name: name, Path: root + "/" + name,
+		})
+		return name
+	}
+	last := ""
+	for i := range 4 {
+		last = addFile(i)
+	}
+	var shell Shell
+	var actions Actions
+	docked := true
+	space := spaceOf(model)
+	store := plates.NewFromResources("../../resources/plates")
+	var found bool
+	shell.sidebarRelief, found = store.Relief(space, false)
+	if !found {
+		t.Fatal("missing relief")
+	}
+	app := ui.NewTester(func(c *ui.Context) {
+		portrait.Use(space, false)
+		ui.Column(c).Fill().Background(portrait.Colors.Paper).Children(func() {
+			shell.sidebar(c, &model, &actions, docked)
+		})
+	}, width, height)
+	app.Frame()
+	baseline := app.Image()
+	row, ok := app.AccessByRole(ui.RoleTreeItem, last)
+	if !ok || row.Offscreen {
+		t.Fatal("the last file is not visible without artwork")
+	}
+	shell.sidebarArtwork = true
+	app.Frame()
+	if painted, ok := app.AccessByRole(ui.RoleTreeItem, last); !ok || painted.Offscreen || painted.Bounds != row.Bounds {
+		t.Fatalf("enabling artwork moved or hid the last file: before %v, after %v", row.Bounds, painted.Bounds)
+	}
+	painted := app.Image()
+	left, right := false, false
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			if painted.At(x, y) == baseline.At(x, y) {
+				continue
+			}
+			if y == height-1 {
+				left = left || x < width/6
+				right = right || x > 5*width/6
+			}
+			if y < max(height-230, int(row.Bounds.Y+row.Bounds.H)) {
+				t.Fatalf("artwork extends into the list at (%d, %d)", x, y)
+			}
+		}
+	}
+	if !left || !right {
+		t.Fatal("the relief did not reach both ends of the bottom edge")
+	}
+	for i := 4; i < 30; i++ {
+		addFile(i)
+	}
+	app.Frame()
+	app.Frame()
+	dense, _ := app.AccessByRole(ui.RoleTree, "Workspace files")
+	full := app.Image()
+	shell.sidebarArtwork = false
+	app.Frame()
+	if !bytes.Equal(full.Pix, app.Image().Pix) {
+		t.Fatal("artwork remained visible with a full Files tree")
+	}
+	if plain, ok := app.AccessByRole(ui.RoleTree, "Workspace files"); !ok || plain.Bounds != dense.Bounds {
+		t.Fatalf("a full Files tree lost room to artwork: with artwork %v, without %v", dense.Bounds, plain.Bounds)
+	}
+	model.Navigation.Entries = model.Navigation.Entries[:4]
+	for _, scenario := range []struct {
+		name   string
+		docked bool
+		prefs  ui.Preferences
+	}{
+		{name: "drawer"},
+		{name: "high contrast", docked: true, prefs: ui.Preferences{HighContrast: true}},
+		{name: "reduce transparency", docked: true, prefs: ui.Preferences{ReduceTransparency: true}},
+	} {
+		docked = scenario.docked
+		app.SetPreferences(scenario.prefs)
+		app.Frame()
+		plain := app.Image()
+		shell.sidebarArtwork = true
+		app.Frame()
+		if !bytes.Equal(app.Image().Pix, plain.Pix) {
+			t.Errorf("artwork showed up in %s", scenario.name)
+		}
+		shell.sidebarArtwork = false
+	}
+}

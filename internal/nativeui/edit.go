@@ -2,7 +2,10 @@ package nativeui
 
 import (
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo"
 )
+
+const ResearchMenuID = "view.research"
 
 type menuSignature struct {
 	page     workspace.WindowPage
@@ -10,9 +13,13 @@ type menuSignature struct {
 	canUndo  bool
 	canRedo  bool
 	viewMode string
-	feynman  bool
+	research bool
 	git      bool
 	genui    bool
+}
+
+func (w *Window) canToggleResearch() bool {
+	return w.snapshot.Page == workspace.WindowPageWorkspace && w.shell.canToggleResearch(w.PluginEnabled("feynman"), w.snapshot.Page)
 }
 
 func (w *Window) updateMenu() {
@@ -37,7 +44,7 @@ func (w *Window) updateMenu() {
 		canUndo:  undo,
 		canRedo:  redo,
 		viewMode: viewMode,
-		feynman:  w.PluginEnabled("feynman"),
+		research: w.canToggleResearch(),
 		git:      w.PluginEnabled("git"),
 		genui:    w.PluginEnabled("genui"),
 	}
@@ -45,6 +52,11 @@ func (w *Window) updateMenu() {
 		return
 	}
 	workspace.ApplyNativeEditMenu(undo, redo)
+	if menu := mygo.App.Menu(); menu != nil {
+		if item := menu.ItemByID(ResearchMenuID); item != nil && item.IsEnabled() != sig.research {
+			item.SetEnabled(sig.research)
+		}
+	}
 	w.menuKnown = true
 	w.menuSig = sig
 }

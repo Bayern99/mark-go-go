@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,9 +15,13 @@ import (
 	"unicode/utf16"
 
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/egoist/mygo"
 )
 
 const genUIPluginPreference = "mgo.plugin.genui"
+
+func researchPanelRequested(hidden string) bool { return hidden == "off" }
 
 var AfterGenUIPluginChange func(enabled bool)
 
@@ -28,6 +33,7 @@ type preferenceStore struct {
 	windows    map[*Window]bool
 	loadError  error
 	version    uint64
+	visual     visualSave
 }
 
 var preferenceStores = map[string]*preferenceStore{}
@@ -73,12 +79,119 @@ func (p *preferenceStore) save() error {
 	if p.dir == "" {
 		return nil
 	}
-	data, err := json.Marshal(p.values)
+	err := savePreferences(p.path(), p.values)
+	if err == nil {
+		p.visual = nil
+	}
+	return err
+}
+
+func savePreferences(path string, values map[string]string) error {
+	data, err := json.Marshal(values)
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(p.path(), append(data, '\n'))
+	return fsutil.WriteFileAtomic(path, append(data, '\n'))
 }
+
+type visualPhase uint8
+
+const (
+	visualSaved visualPhase = iota
+	visualWriting
+	visualDirty
+	visualFailed
+)
+
+type visualSave interface {
+	phase(version uint64) visualPhase
+}
+
+type visualFailure struct{ error }
+
+func (visualFailure) phase(uint64) visualPhase { return visualFailed }
+
+type visualWrite struct {
+	version uint64
+	done    chan error
+}
+
+func (w *visualWrite) phase(version uint64) visualPhase {
+	if version != w.version {
+		return visualDirty
+	}
+	return visualWriting
+}
+
+func (p *preferenceStore) visualPhase() visualPhase {
+	if p.visual == nil {
+		return visualSaved
+	}
+	return p.visual.phase(p.version)
+}
+
+func visualPreference(key string) bool {
+	switch key {
+	case sidebarHiddenPreference, researchHiddenPreference, sidebarWidthPreference,
+		researchWidthPreference, sidebarSplitPreference, appearancePreference, artPreference,
+		readingSizePreference, readingWidthPreference, codeSizePreference, lineNumbersPreference:
+		return true
+	}
+	return strings.HasPrefix(key, "mgo.viewMode:") || strings.HasPrefix(key, spacePreference)
+}
+
+func (p *preferenceStore) setVisual(key, value string) {
+	p.values[key] = value
+	p.version++
+	p.advanceVisualWrite(nil)
+}
+
+func (p *preferenceStore) advanceVisualWrite(completed *visualWrite) {
+	current, _ := p.visual.(*visualWrite)
+	if current != completed {
+		return
+	}
+	if completed != nil {
+		err := <-completed.done
+		if p.visualPhase() != visualDirty {
+			p.visual = nil
+			if err != nil {
+				p.visual = visualFailure{err}
+				for w := range p.windows {
+					if w.win != nil {
+						w.win.Invalidate()
+					}
+				}
+			}
+			return
+		}
+	}
+	job := &visualWrite{version: p.version, done: make(chan error, 1)}
+	p.visual = job
+	path, snapshot := p.path(), maps.Clone(p.values)
+	notify := len(p.windows) > 0
+	go func() {
+		job.done <- savePreferences(path, snapshot)
+		if notify {
+			mygo.RunOnMain(func() { p.advanceVisualWrite(job) })
+		}
+	}()
+}
+
+func (w *Window) FlushPreferences() error {
+	p := w.store()
+	for {
+		switch state := p.visual.(type) {
+		case *visualWrite:
+			p.advanceVisualWrite(state)
+		case visualFailure:
+			return state.error
+		default:
+			return nil
+		}
+	}
+}
+
 func (w *Window) SetPreference(key, value string) { w.setPreference(key, value) }
 func (w *Window) ResetPreferences(keys ...string) {
 	w.resetPreferences(func(key string) bool {
@@ -102,16 +215,17 @@ func (w *Window) ResetPreferencePrefixes(prefixes ...string) {
 }
 func (w *Window) resetPreferences(match func(string) bool) {
 	p := w.store()
-	previous := make(map[string]string, len(p.values))
-	changed := false
-	for key, value := range p.values {
-		previous[key] = value
+	var previous map[string]string
+	for key := range p.values {
 		if match(key) {
+			if previous == nil {
+				_ = w.FlushPreferences()
+				previous = maps.Clone(p.values)
+			}
 			delete(p.values, key)
-			changed = true
 		}
 	}
-	if !changed {
+	if previous == nil {
 		return
 	}
 	if err := p.save(); err != nil {
@@ -124,6 +238,24 @@ func (w *Window) resetPreferences(match func(string) bool) {
 	}
 	p.version++
 	w.failure = ""
+	if match(researchWidthPreference) {
+		w.shell.rightWidth = portrait.Shell.ResearchWidth
+	}
+	if match(researchHiddenPreference) {
+		w.shell.syncResearchPreference("")
+	}
+	if match(sidebarWidthPreference) {
+		w.shell.leftWidth = portrait.Shell.SidebarWidth
+	}
+	if match(sidebarSplitPreference) {
+		w.shell.docsSplit = 0
+	}
+	if match(sidebarHiddenPreference) {
+		w.shell.hideSidebar = false
+	}
+	if match(sidebarViewPreference) {
+		w.shell.outline = false
+	}
 	if previous[genUIPluginPreference] != p.values[genUIPluginPreference] && AfterGenUIPluginChange != nil {
 		AfterGenUIPluginChange(w.PluginEnabled("genui"))
 	}
@@ -153,24 +285,30 @@ func (w *Window) store() *preferenceStore {
 }
 func (w *Window) setPreference(key, value string) {
 	p := w.store()
-	if p.values[key] == value {
+	visual := visualPreference(key)
+	if p.values[key] == value && !(visual && p.visualPhase() == visualFailed) {
 		return
 	}
-	previous, existed := p.values[key]
-	p.values[key] = value
-	if err := p.save(); err != nil {
-		if existed {
-			p.values[key] = previous
-		} else {
-			delete(p.values, key)
+	if visual && w.win != nil && p.dir != "" {
+		p.setVisual(key, value)
+	} else {
+		_ = w.FlushPreferences()
+		previous, existed := p.values[key]
+		p.values[key] = value
+		if err := p.save(); err != nil {
+			if existed {
+				p.values[key] = previous
+			} else {
+				delete(p.values, key)
+			}
+			w.failure = err.Error()
+			if w.win != nil {
+				w.win.Invalidate()
+			}
+			return
 		}
-		w.failure = err.Error()
-		if w.win != nil {
-			w.win.Invalidate()
-		}
-		return
+		p.version++
 	}
-	p.version++
 	w.failure = ""
 	if key == genUIPluginPreference && AfterGenUIPluginChange != nil {
 		AfterGenUIPluginChange(w.PluginEnabled("genui"))

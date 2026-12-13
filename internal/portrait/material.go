@@ -201,15 +201,21 @@ func actionRelief(base feedback, primary, dark bool) feedback {
 		lip, highlight = 0.30, 0.16
 		if dark {
 			lip, highlight = 0.42, 0.22
+			base.hover.From = base.hover.From.Mix(white(1), 0.18)
+			base.press.To = base.press.To.Mix(white(1), 0.07)
 		} else {
 			hoverFace := base.rest.From.Mix(base.ink, 0.012)
-			base.hover.From, base.hover.To = hoverFace, hoverFace
+			base.hover.From, base.hover.To = hoverFace, base.rest.From
+			base.press.From = base.press.From.Mix(black(1), 0.08)
 		}
+	} else {
+		base.rest.To = base.rest.To.Mix(black(1), 0.022)
+		base.press.From = base.press.From.Mix(black(1), 0.035)
 	}
 	shape := func(s Surface, thickness, rise, blur, opacity, topAlpha float32) Surface {
 		top := white(topAlpha)
 		if topAlpha == 0 {
-			top = ui.Transparent
+			top = black(lip * 0.55)
 		}
 		s.Shadows = Shadows{
 			in(0, 1, 0, 0, top),

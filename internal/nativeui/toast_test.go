@@ -24,7 +24,7 @@ func TestToastActionIsAboveDrawerAndPopover(t *testing.T) {
 			ui.Text(c, "Checkpoint history").Padding(8)
 		}})
 	}, 480, 360)
-	shell.leftOpen = true
+	shell.showDrawer(drawerNavigation)
 	shell.checkpoints = true
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleDialog, "Navigation"); !ok {

@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
@@ -102,4 +103,87 @@ func mustLayoutNav(t *testing.T, app *ui.Tester) ui.Rect {
 		t.Fatal("missing workspace navigation")
 	}
 	return info.Bounds
+}
+
+func TestDividerDragsSaveOnlyTheFinalSize(t *testing.T) {
+	for _, split := range []struct {
+		name, key string
+		dx, dy    float32
+	}{
+		{"sidebar", sidebarWidthPreference, 10, 0},
+		{"research", researchWidthPreference, -10, 0},
+		{"documents", sidebarSplitPreference, 0, -10},
+	} {
+		for _, end := range []string{"release", "outside", "cancel", "blur", "removed"} {
+			t.Run(split.name+"/"+end, func(t *testing.T) {
+				store := &preferenceStore{dir: t.TempDir(), values: map[string]string{"mgo.plugin.feynman": "on", researchHiddenPreference: "off"}, windows: map[*Window]bool{}}
+				w, app := sidebarSplitWindow(t, store, 1440, 820)
+				divider := func(app *ui.Tester) ui.Rect {
+					t.Helper()
+					for _, info := range app.AccessAll() {
+						if info.Role != ui.RoleSplitter {
+							continue
+						}
+						r := info.Bounds
+						if split.dy != 0 && r.W > r.H || split.dx > 0 && r.H > r.W && r.X < 720 || split.dx < 0 && r.H > r.W && r.X > 720 {
+							return r
+						}
+					}
+					t.Fatal("missing divider")
+					return ui.Rect{}
+				}
+				div := divider(app)
+				x, y := div.X+div.W/2, div.Y+div.H/2
+				app.Press(x, y)
+				for range 8 {
+					x, y = x+split.dx, y+split.dy
+					app.Move(x, y)
+				}
+				if divider(app) == div {
+					t.Fatal("holding the divider did not update the layout")
+				}
+				if end == "release" {
+					app.Advance(time.Second)
+				}
+				if saved := w.Preference(split.key); saved != "" {
+					t.Fatalf("saved %s before release", saved)
+				}
+				switch end {
+				case "release":
+					app.Release(x+split.dx, y+split.dy)
+				case "outside":
+					if split.dy != 0 {
+						app.Release(-20, y+split.dy)
+					} else {
+						app.Release(x+split.dx, -20)
+					}
+				case "cancel":
+					app.CancelPress()
+				case "blur":
+					app.SetFocused(false)
+				case "removed":
+					app.SetSize(600, 820)
+				}
+				if end == "removed" {
+					app.SetSize(1440, 820)
+				}
+				app.Frame()
+				after := divider(app)
+				saved := w.Preference(split.key)
+				if end == "cancel" || end == "blur" || end == "removed" {
+					if saved != "" || after != div {
+						t.Fatalf("interrupted drag moved divider %v to %v and saved %q", div, after, saved)
+					}
+					return
+				}
+				if saved == "" || after == div {
+					t.Fatalf("released drag moved divider %v to %v and saved %q", div, after, saved)
+				}
+				_, reopened := sidebarSplitWindow(t, &preferenceStore{values: map[string]string{"mgo.plugin.feynman": "on", researchHiddenPreference: "off", split.key: saved}}, 1440, 820)
+				if restored := divider(reopened); restored != after {
+					t.Fatalf("reopened divider is %v, want %v", restored, after)
+				}
+			})
+		}
+	}
 }

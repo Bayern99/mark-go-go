@@ -65,87 +65,60 @@ func hoverProgress(e ui.Element, on bool) float32 {
 }
 
 func pressProgress(e ui.Element, pressed bool) float32 {
-	if pressed {
-		if Motion.Press == 0 {
-			return e.Jump(pressAnimKey, 1)
-		}
-		return e.AnimateTo(pressAnimKey, 1, ui.Animation{Duration: Motion.Press, Ease: Motion.EaseOut.Easing()})
+	if !pressed {
+		return e.Jump(pressAnimKey, 0)
 	}
-	return e.Jump(pressAnimKey, 0)
+	if Motion.Press == 0 {
+		return e.Jump(pressAnimKey, 1)
+	}
+	const initial = 0.3
+	p := e.AnimateTo(pressAnimKey, 1, ui.Animation{Duration: Motion.Press, Ease: easePress})
+	return initial + (1-initial)*p
 }
 
 func Press(b ui.Element, look Look) ui.Color {
-	f := looks[look]
+	ink, _, _ := pressLook(b, looks[look])
+	return ink
+}
+
+func pressLook(b ui.Element, f feedback) (ink ui.Color, hovered, pressed bool) {
 	if b.IsDisabled() {
 		f.rest.Apply(b)
 		b.TransformOrigin(0.5, 0.5).Translate(0, 0).Scale(1, 1)
-		return f.ink
+		return f.ink, false, false
 	}
-	hovered, pressed := b.Hovered(), b.Pressed()
-	h := hoverProgress(b, hovered && !pressed)
+	hovered, pressed = controlInteraction(b, b.Hovered())
+	h := hoverProgress(b, hovered)
 	p := pressProgress(b, pressed)
-	if p <= 0 {
-		switch {
-		case h <= 0:
-			f.rest.Apply(b)
-		case h >= 1:
-			f.hover.Apply(b)
-		default:
-			f.rest.Mix(f.hover, h).Apply(b)
-		}
-		if p == 0 {
-			b.TransformOrigin(0.5, 0.5).Translate(0, 0).Scale(1, 1)
-		} else {
-			scale := 1 - (1-f.sink)*p
-			b.TransformOrigin(0.5, 0.5).Translate(0, 0.5*p).Scale(scale, scale)
-		}
-	} else {
-		if p >= 1 {
-			f.press.Apply(b)
-		} else {
-			base := f.rest
-			if h >= 1 {
-				base = f.hover
-			} else if h > 0 {
-				base = f.rest.Mix(f.hover, h)
-			}
-			base.Mix(f.press, p).Apply(b)
-		}
-		scale := 1 - (1-f.sink)*p
-		b.TransformOrigin(0.5, 0.5).Translate(0, 0.5*p).Scale(scale, scale)
-	}
+	f.rest.Mix(f.hover, h).Mix(f.press, p).Apply(b)
+	scale := 1 - (1-f.sink)*p
+	b.TransformOrigin(0.5, 0.5).Translate(0, 0.5*p).Scale(scale, scale)
 	if hovered || pressed {
-		return f.hoverInk
+		return f.hoverInk, hovered, pressed
 	}
-	return f.ink
+	return f.ink, hovered, pressed
+}
+
+func controlInteraction(e ui.Element, hovered bool) (bool, bool) {
+	if button, captured := e.PressedButton(); captured && button == 0 {
+		_, _, inside := e.PointerPosition()
+		hovered = hovered && inside
+	}
+	return hovered, e.Pressed()
 }
 
 func RowHover(row ui.Element, on bool) {
-	h := hoverProgress(row, on)
-	p := pressProgress(row, row.Pressed())
-	if p <= 0 {
-		if h <= 0 {
-			return
-		}
-		if h >= 1 {
-			Materials.Row.Apply(row)
-			return
-		}
-		flat(ui.Transparent).Mix(Materials.Row, h).Apply(row)
+	hovered, pressed := controlInteraction(row, on)
+	RowFeedback(row, hovered, pressed)
+}
+
+func RowFeedback(row ui.Element, hovered, pressed bool) {
+	h := hoverProgress(row, hovered)
+	p := pressProgress(row, pressed)
+	if h == 0 && p == 0 {
 		return
 	}
-	press := looks[Quiet].press
-	if p >= 1 {
-		press.Apply(row)
-		return
-	}
-	base := flat(ui.Transparent)
-	if h >= 1 {
-		base = Materials.Row
-	} else if h > 0 {
-		base = base.Mix(Materials.Row, h)
-	}
-	base.Mix(press, p).Apply(row)
+	flat(ui.Transparent).Mix(Materials.Row, h).Mix(looks[Quiet].press, p).Apply(row)
 }
 
 func ClearHover(e ui.Element) {
@@ -221,10 +194,7 @@ func (s *Segments) SegmentKey(c *ui.Context, key, title, label string, selected 
 	}
 	b.Children(func() {
 		s.Capsule(c, b, selected)
-		text := Type.UI.Apply(ui.Text(c, title)).TextColor(ink).ZIndex(1).MaxLines(1).Ellipsis("…")
-		if selected {
-			text.FontWeight(500)
-		}
+		Type.UI.Apply(ui.Text(c, title)).FontWeight(500).TextColor(ink).ZIndex(1).MaxLines(1).Ellipsis("…")
 	})
 	return b
 }

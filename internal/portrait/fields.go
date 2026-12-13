@@ -224,17 +224,60 @@ func Stepper(c *ui.Context, value *float32, lo, hi, step float32, format func(fl
 	if format == nil {
 		format = func(v float32) string { return fmt.Sprintf("%g", v) }
 	}
-	return Group(c, "Value", func(group *GroupBuilder) {
-		minus := group.Add(ButtonWith(c, "", "Decrease value", ButtonSpec{Look: Raised, Size: Form.FieldCompact, Leading: IconMinus}).Disabled(*value <= lo))
+	group := ui.Row(c).Role(ui.RoleGroup).Label("Value").Height(Form.FieldCompact).
+		AlignItems(ui.Center).Shrink(0).Radius(Radii.M).Clip()
+	Materials.Raised.Apply(group)
+	line := Colors.LineStrong
+	if c.Preferences().HighContrast {
+		line = Colors.Ink2
+		group.InsetShadow(0, 0, 0, 1, line)
+	}
+	divider := func() {
+		ui.Box(c).Size(1, Form.FieldCompact-10).Background(line).Shrink(0).IgnoreInput(true).AccessHidden(true)
+	}
+	group.Children(func() {
+		minus := stepperButton(c, "Decrease value", IconMinus, *value <= lo)
+		divider()
+		readout := ui.Row(c).FillHeight().MinWidth(54).Padding(0, 10).Shrink(0).Justify(ui.Center).AlignItems(ui.Center)
+		Materials.Sunken.Apply(readout)
+		readout.Children(func() {
+			Type.UI.Apply(ui.Text(c, format(*value))).TextColor(Colors.Ink).FontWeight(500).FontFeatures("tnum").SingleLine()
+		})
+		divider()
+		plus := stepperButton(c, "Increase value", IconPlus, *value >= hi)
 		if minus.Clicked() {
 			*value = max(lo, *value-step)
 		}
-		ui.Row(c).Height(Form.FieldCompact).MinWidth(44).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			Type.UI.Apply(ui.Text(c, format(*value))).TextColor(Colors.Ink).FontFeatures("tnum")
-		})
-		plus := group.Add(ButtonWith(c, "", "Increase value", ButtonSpec{Look: Raised, Size: Form.FieldCompact, Leading: IconPlus}).Disabled(*value >= hi))
 		if plus.Clicked() {
 			*value = min(hi, *value+step)
 		}
 	})
+	return group
+}
+
+func stepperButton(c *ui.Context, label string, icon Icon, disabled bool) ui.Element {
+	b := ui.ButtonBase(c.Key(label)).Label(label).Size(Form.FieldCompact, Form.FieldCompact).Shrink(0).
+		AlignItems(ui.Center).Justify(ui.Center).Disabled(disabled).DimDisabled(false).FocusRingOffset(-3)
+	ink := Colors.Ink2
+	var depth float32
+	if b.IsDisabled() {
+		ink = Colors.Ink4
+		if c.Preferences().HighContrast {
+			ink = Colors.Ink3
+		}
+	} else {
+		hover, pressed := b.Hovered(), b.Pressed()
+		h := hoverProgress(b, hover)
+		depth = pressProgress(b, pressed)
+		press := looks[Quiet].press
+		press.Shadows = Materials.Sunken.Shadows
+		flat(ui.Transparent).Mix(Materials.Row, h).Mix(press, depth).Apply(b)
+		if hover || pressed || c.Preferences().HighContrast {
+			ink = Colors.Ink
+		}
+	}
+	b.Children(func() {
+		Glyph(c, icon, IconSizes.S, ink).Translate(0, 0.5*depth)
+	})
+	return b
 }

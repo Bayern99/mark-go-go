@@ -67,33 +67,19 @@ var (
 
 func (s *Shell) pageBar(c *ui.Context, doc workspace.DocumentInfo, m Model, a Actions, slots Slots) {
 	width, _ := c.Size()
-	bar := c.TitleBar()
-	lead := float32(8)
-	if bar.Left > 0 {
-		lead = max(lead, bar.Left+portrait.Shell.PageInset*3/4-s.sidebarEdge-s.sidebarShown)
+	lead := portrait.Shell.PageInset
+	if m.Message == "" && m.Workspace.RestoreError == "" {
+		lead = max(lead, navigationContentStart(c)-s.sidebarEdge-s.sidebarShown)
 	}
 	barRow := ui.Row(c).Height(portrait.Shell.PageBar).Padding(0, 8, 0, lead).Gap(6).AlignItems(ui.Center).DragWindow()
-	if m.DocumentScrollY > 0 {
-		barRow.BorderWidth(0, 0, portrait.Editor.Hairline, 0).BorderColor(portrait.Colors.Line)
+	if m.DocumentScrollY > 0 && fallbackMode(doc.ViewMode, m.GenUI) != "genui" {
+		line := portrait.Colors.Line.Alpha(min(1, m.DocumentScrollY/portrait.Type.UI.Leading))
+		if c.Preferences().HighContrast {
+			line = portrait.Colors.LineStrong
+		}
+		barRow.InsetShadow(0, -portrait.Editor.Hairline, 0, 0, line)
 	}
 	barRow.Children(func() {
-		if !s.sidebarDocked {
-			toggle := portrait.QuietIconButton(c, portrait.IconSidebar, "Show navigation").Expanded(s.leftOpen).Bind(&s.leftToggle)
-			toggle.ObserveInput(func(ev ui.InputEvent) {
-				if ev.Kind == ui.InputKeyDown && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
-					s.leftKeys.Flip()
-					s.rightKeys.Flip()
-				}
-			})
-			if toggle.Clicked() {
-				s.toggleSidebar(width)
-				if width >= sidebarDocksAt {
-					s.sidebarInstant = c.KeyboardInput()
-					s.persistSidebar(a)
-				}
-				c.Invalidate()
-			}
-		}
 		ui.Row(c).Grow(1).MinWidth(0).Clip().AlignItems(ui.Center).Gap(2).Padding(0, 0, 0, 4).Children(func() {
 			if doc.ID == "" {
 				return
@@ -154,8 +140,10 @@ func (s *Shell) pageBar(c *ui.Context, doc workspace.DocumentInfo, m Model, a Ac
 			}
 		}
 		if m.Feynman {
-			visible := s.rightOpen || s.researchDocked
-			toggle := portrait.QuietIconButton(c, portrait.IconSidebar.Mirrored(), "Toggle research").Expanded(visible).KeyShortcuts(ui.Cmd|ui.Alt, ui.Key0).Bind(&s.rightToggle)
+			visible := s.openDrawer == drawerResearch || s.researchDocked
+			toggle := portrait.ButtonWith(c, "", "Toggle research", portrait.ButtonSpec{
+				Look: portrait.Quiet, Leading: portrait.IconSidebar.Mirrored(), Selected: visible,
+			}).Expanded(visible).KeyShortcuts(ui.Cmd|ui.Alt, ui.Key0).Bind(&s.rightToggle)
 			toggle.ObserveInput(func(ev ui.InputEvent) {
 				if ev.Kind == ui.InputKeyDown && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
 					s.leftKeys.Flip()
@@ -163,7 +151,11 @@ func (s *Shell) pageBar(c *ui.Context, doc workspace.DocumentInfo, m Model, a Ac
 				}
 			})
 			if toggle.Clicked() {
-				s.toggleResearch(width)
+				s.toggleResearch(width, a)
+				if width >= researchDocksAt {
+					s.researchMotion = portrait.Animates(c, c.KeyboardInput())
+				}
+				c.Invalidate()
 			}
 		}
 	})

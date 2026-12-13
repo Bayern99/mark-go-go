@@ -93,6 +93,7 @@ type Window struct {
 	actionsReady     bool
 	cachedActions    Actions
 	cachedDocSlot    func(*ui.Context)
+	splitterStart    *windowSplitSizes
 }
 
 var (
@@ -207,23 +208,15 @@ func (w *Window) ToggleSidebar() {
 }
 
 func (w *Window) ToggleResearch() {
-	if w == nil || !w.PluginEnabled("feynman") {
+	if w == nil || w.win == nil || !w.canToggleResearch() {
 		return
 	}
 	width, _ := w.win.ContentSize()
-	w.shell.toggleResearch(float32(width))
+	w.shell.syncResearchPreference(w.Preference(researchHiddenPreference))
+	w.shell.toggleResearch(float32(width), Actions{SetPreference: w.setPreference})
 	w.shell.leftKeys.Flip()
 	w.shell.rightKeys.Flip()
-	if float32(width) >= researchDocksAt {
-		if w.shell.hideResearch {
-			w.setPreference(researchHiddenPreference, "on")
-		} else {
-			w.setPreference(researchHiddenPreference, "")
-		}
-	}
-	if w.win != nil {
-		w.win.Invalidate()
-	}
+	w.win.Invalidate()
 }
 
 func (w *Window) SetSpace(name string) {
@@ -293,8 +286,7 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 				w.shell.hideSidebar = false
 				w.shell.outline = false
 				if width, _ := w.win.ContentSize(); width < sidebarDocksAt {
-					w.shell.leftOpen = true
-					w.shell.rightOpen = false
+					w.shell.showDrawer(drawerNavigation)
 				}
 				w.presentWorkspace()
 			}
@@ -325,7 +317,16 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 		w.preferences.windows[w] = true
 		windowRegistry[w.win] = w
 		windowOrder = append(windowOrder, w.win)
+		stopFlush := mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+			if e.SessionEnding {
+				_ = w.FlushPreferences()
+			}
+		})
 		w.win.OnClosed(func() {
+			stopFlush()
+			if len(w.preferences.windows) == 1 {
+				_ = w.FlushPreferences()
+			}
 			w.shell.releasePlates()
 			w.shell.clearSceneryFade()
 			if w.shell.Plates != nil {
@@ -335,6 +336,9 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 				w.cancel()
 			}
 			delete(w.preferences.windows, w)
+			if p := w.preferences; len(p.windows) == 0 && preferenceStores[p.dir] == p {
+				delete(preferenceStores, p.dir)
+			}
 			delete(windowRegistry, w.win)
 			windowOrder = slices.DeleteFunc(windowOrder, func(native *mygo.Window) bool { return native == w.win })
 		})
@@ -674,7 +678,7 @@ func (w *Window) syncPreferenceCache(store *preferenceStore) {
 		cs = 13
 	}
 	if rw == 0 {
-		rw = float64(portrait.Editor.Column)
+		rw = portrait.DefaultReadingWidth
 	}
 	w.readingSize = float32(rs)
 	w.codeSize = float32(cs)
@@ -779,6 +783,9 @@ func (w *Window) View(c *ui.Context) {
 		PandocStatus:   pandocText,
 		PandocDetail:   pandocDetail,
 	}
+	if store.visualPhase() == visualFailed && model.Message == "" {
+		model.Message = "Display preferences couldn’t be saved. Your choices still apply in this session."
+	}
 	if d != nil {
 		model.DocumentScrollY = d.source.ScrollY()
 	}
@@ -810,7 +817,6 @@ func (w *Window) View(c *ui.Context) {
 	actions := w.cachedActions
 	if !w.shell.ready {
 		w.shell.hideSidebar = w.Preference(sidebarHiddenPreference) == "on"
-		w.shell.hideResearch = w.Preference(researchHiddenPreference) == "on"
 		w.shell.outline = w.Preference(sidebarViewPreference) == "outline"
 		if v, err := strconv.ParseFloat(w.Preference(researchWidthPreference), 32); err == nil && v >= float64(portrait.Shell.ResearchMin) && v <= float64(portrait.Shell.ResearchMax) {
 			w.shell.rightWidth = float32(v)
@@ -822,23 +828,57 @@ func (w *Window) View(c *ui.Context) {
 			w.shell.docsSplit = float32(v)
 		}
 	}
-	oldLeft, oldRight, oldSplit := w.shell.leftWidth, w.shell.rightWidth, w.shell.docsSplit
+	oldSizes := w.windowSplitSizes()
 	portrait.UseEditor(w.readingSize, w.codeSize, w.readingWidth)
 	w.showNotices()
 	for _, spec := range w.toasts {
 		portrait.Notify(c, spec)
 	}
 	w.toasts = nil
+	settingsVisible := w.shell.settingsVisible
 	w.shell.Draw(c, model, actions, slots)
+	if settingsVisible != w.shell.settingsVisible {
+		w.updateMenu()
+	}
 	w.DrawDialog(c)
-	if oldRight != 0 && oldRight != w.shell.rightWidth {
-		w.setPreference(researchWidthPreference, strconv.Itoa(int(w.shell.rightWidth)))
+	w.saveSplitSizes(c, oldSizes)
+}
+
+type windowSplitSizes struct {
+	sidebar, research, documents float32
+}
+
+func (w *Window) windowSplitSizes() windowSplitSizes {
+	return windowSplitSizes{sidebar: w.shell.leftWidth, research: w.shell.rightWidth, documents: w.shell.docsSplit}
+}
+
+func (w *Window) saveSplitSizes(c *ui.Context, before windowSplitSizes) {
+	if w.shell.splitter == splitDragging {
+		if w.splitterStart == nil {
+			w.splitterStart = &before
+		}
+		return
 	}
-	if oldLeft != 0 && oldLeft != w.shell.leftWidth {
-		w.setPreference(sidebarWidthPreference, strconv.Itoa(int(w.shell.leftWidth)))
+	if w.splitterStart != nil {
+		before, w.splitterStart = *w.splitterStart, nil
+		if w.shell.splitter != splitCommit {
+			w.shell.leftWidth, w.shell.rightWidth, w.shell.docsSplit = before.sidebar, before.research, before.documents
+			c.Invalidate()
+			return
+		}
 	}
-	if oldSplit != w.shell.docsSplit {
-		w.setPreference(sidebarSplitPreference, strconv.Itoa(int(w.shell.docsSplit)))
+	if w.shell.splitter != splitCommit {
+		return
+	}
+	after := w.windowSplitSizes()
+	if before.research != 0 && before.research != after.research {
+		w.setPreference(researchWidthPreference, strconv.Itoa(int(after.research)))
+	}
+	if before.sidebar != 0 && before.sidebar != after.sidebar {
+		w.setPreference(sidebarWidthPreference, strconv.Itoa(int(after.sidebar)))
+	}
+	if before.documents != after.documents {
+		w.setPreference(sidebarSplitPreference, strconv.Itoa(int(after.documents)))
 	}
 }
 
@@ -859,6 +899,7 @@ func (w *Window) initCachedActions() {
 			return
 		}
 		doc := w.Active()
+		d.source.SetOpeningImage(w.shell.openingEnabled, w.shell.openingPlate)
 		field := d.source.View(c.Key(portrait.BoxKey(doc.ID)), doc.ReadOnly).Grow(1).MinHeight(0).FillWidth().Bind(&w.focusReturn)
 		if w.focusSource {
 			if !w.shell.focusedTab {

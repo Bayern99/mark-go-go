@@ -60,6 +60,7 @@ func TestCommandBarSearchesSpacesByChinesePinyinAndPolarity(t *testing.T) {
 		{query: "清莹", submit: "XinMetal", hits: []string{spaceCommandTitle("XinMetal")}},
 		{query: "zhaorong", submit: "DingFire", hits: []string{spaceCommandTitle("DingFire")}},
 		{query: "淬清", submit: "MetalWater", hits: []string{spaceCommandTitle("MetalWater")}},
+		{query: "香水玫瑰黄", submit: "FireEarth", hits: []string{spaceCommandTitle("FireEarth")}},
 		{query: "阳", submit: "JiaWood", hits: yang},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
@@ -107,6 +108,7 @@ func TestSettingsSearchReachesWuXingSpaceByChinesePinyinAndPolarity(t *testing.T
 		{query: "清莹", want: []string{spaceCommandTitle("XinMetal")}, selectName: spaceCommandTitle("XinMetal"), wantSpace: "XinMetal"},
 		{query: "zhaorong", want: []string{spaceCommandTitle("DingFire")}, selectName: spaceCommandTitle("DingFire"), wantSpace: "DingFire"},
 		{query: "阳", want: yang, selectName: spaceCommandTitle("WuEarth"), wantSpace: "WuEarth"},
+		{query: "莱阳梨黄", want: []string{spaceCommandTitle("JiEarth")}, selectName: spaceCommandTitle("JiEarth"), wantSpace: "JiEarth"},
 		{query: "wu xing", want: allSpaces, selectName: spaceCommandTitle("JiaWood"), wantSpace: "JiaWood"},
 		{query: "space", want: allSpaces, selectName: spaceCommandTitle("DingFire"), wantSpace: "DingFire"},
 		{query: "spaces", want: allSpaces, selectName: spaceCommandTitle("RenWater"), wantSpace: "RenWater"},

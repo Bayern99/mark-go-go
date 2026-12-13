@@ -8,6 +8,8 @@ import (
 
 type CubicBezier struct{ X1, Y1, X2, Y2 float32 }
 
+func easePress(t float32) float32 { return t * (2 - t) }
+
 var (
 	easeOutFn   = ui.CubicBezier(0.23, 1, 0.32, 1)
 	easeInOutFn = ui.CubicBezier(0.32, 0.72, 0, 1)

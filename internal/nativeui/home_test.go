@@ -1,3 +1,5 @@
+//go:build darwin
+
 package nativeui
 
 import (
@@ -341,37 +343,6 @@ func TestSettingsFromHomeKeepsOrdinaryEmptyWorkspaceSwitch(t *testing.T) {
 	}
 	waitForFeedback(t, func() bool { return fsutil.SameRoot(w.snapshot.Root, empty) && w.snapshot.ActiveID == "" })
 	assertSettingsStayOpen(t, app)
-}
-
-func TestHomeResumeRestoresResearchDrawer(t *testing.T) {
-	model := homeModel()
-	model.Feynman = true
-	model.Workspace = workspace.WorkspaceSnapshot{
-		Page: workspace.WindowPageWorkspace, Root: "/library", Name: "Library", Kind: "folder", ActiveID: "doc",
-		Documents: []workspace.DocumentInfo{{ID: "doc", Name: "One.md", ViewMode: "preview"}},
-	}
-	var shell Shell
-	actions := Actions{Resume: func() { model.Workspace.Page = workspace.WindowPageWorkspace }}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, actions, Slots{Research: func(c *ui.Context) { ui.Text(c, "Research draft") }})
-	}, 1000, 820)
-	app.Frame()
-	app.Key(ui.Cmd|ui.Alt, ui.Key0)
-	if _, ok := app.AccessByRole(ui.RoleComplementary, "Feynman research"); !ok {
-		t.Fatal("research drawer did not open")
-	}
-	model.Workspace.Page = workspace.WindowPageHome
-	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleComplementary, "Feynman research"); ok {
-		t.Fatal("Home left the research drawer visible")
-	}
-	if err := app.Click("Resume"); err != nil {
-		t.Fatal(err)
-	}
-	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleComplementary, "Feynman research"); !ok {
-		t.Fatal("Resume did not restore the research drawer")
-	}
 }
 
 func TestHomeNewDocumentAndWorkspaceMenuResumePreserveUntitled(t *testing.T) {

@@ -6,6 +6,7 @@ type RowSpec struct {
 	Title, Description string
 	Reset              func()
 	Stacked            bool
+	TitleAccessory     func()
 }
 
 type Rows struct {
@@ -46,8 +47,12 @@ func (r *Rows) Row(spec RowSpec, control func()) ui.Element {
 	row.Children(func() {
 		content := ui.Box(c.Key("row-content")).FillWidth()
 		content.Children(func() {
-			ui.Column(c.Key("row-label")).Grow(1).MinWidth(0).Gap(Form.HelpGap).Children(func() {
-				ui.Row(c).FillWidth().Gap(Form.Gap).AlignItems(ui.Center).Children(func() {
+			label := ui.Column(c.Key("row-label")).Grow(1).MinWidth(0).Gap(Form.HelpGap)
+			if stacked && spec.TitleAccessory != nil {
+				label.FillWidth()
+			}
+			label.Children(func() {
+				title := func() {
 					Label(c, spec.Title).MaxLines(2).Ellipsis("…")
 					if spec.Reset != nil {
 						reset := ButtonWith(c, "", "Reset "+spec.Title, ButtonSpec{Look: Quiet, Size: Sizes.Compact, Leading: IconArrowCounterClockwise})
@@ -55,7 +60,16 @@ func (r *Rows) Row(spec RowSpec, control func()) ui.Element {
 							spec.Reset()
 						}
 					}
-				})
+				}
+				line := ui.Row(c).FillWidth().Gap(Form.Gap).AlignItems(ui.Center)
+				if spec.TitleAccessory == nil {
+					line.Children(title)
+				} else {
+					line.Wrap().Justify(ui.SpaceBetween).Children(func() {
+						ui.Row(c).Gap(Form.Gap).AlignItems(ui.Center).Children(title)
+						spec.TitleAccessory()
+					})
+				}
 				if spec.Description != "" {
 					Caption(c, spec.Description).MaxWidth(Settings.DescriptionMax).Wrap()
 				}

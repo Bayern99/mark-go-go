@@ -89,75 +89,101 @@ func (a *activationIntent) matches(w workspace.WorkspaceSnapshot) bool {
 	return a.path != "" && activeDocument(w).Path == a.path
 }
 
+type drawerKind uint8
+
+const (
+	drawerClosed drawerKind = iota
+	drawerNavigation
+	drawerResearch
+)
+
+func (s *Shell) showDrawer(next drawerKind) { s.openDrawer = next }
+
+func (s *Shell) closeDrawer(current drawerKind) {
+	if s.openDrawer == current {
+		s.showDrawer(drawerClosed)
+	}
+}
+
 type Shell struct {
 	Plates   *plates.Store
 	WindowID string
 
-	ready, outline, navFocus                       bool
-	leftOpen, rightOpen, hideResearch, hideSidebar bool
-	filterOpen, filterFocus                        bool
-	focusedTab, dark                               bool
-	checkpoints                                    bool
-	settingsOpen, workspaceMenu                    bool
-	windowPage                                     workspace.WindowPage
-	homeFocus, homeRightOpen, homeCover            bool
-	settingsResetKeys                              portrait.KeyTrigger
-	settingsVisible, settingsEntering              bool
-	settingsReturnFocus                            *ui.Handle
-	settingsReturnDocument                         string
-	settingsSearchFocus                            ui.Handle
-	sidebarSettings, welcomeSettings               ui.Handle
-	settingsTab, settingsQuery                     string
-	settingsPluginRow                              string
-	settingsSectionFocus                           bool
-	settingsMatchedQuery                           string
-	settingsMatchedPages                           []string
-	settingsSubmitQuery                            string
-	settingsFocus, settingsEditing                 bool
-	settingsResetOpen                              bool
-	settingsResetID                                string
-	settingsReset, settingsResults                 ui.Handle
-	settingsNav                                    map[string]*ui.Handle
-	command                                        commandBar
-	commandShortcut                                bool
-	workspaceID, activeID, query, tabFocus         string
-	tabScroll                                      string
-	pendingActivation                              *activationIntent
-	documentCapsuleGroup                           string
-	filterReturn                                   ui.Handle
-	history                                        []string
-	leftWidth, rightWidth, docsSplit               float32
-	sidebarDragOvershoot, docsSplitShown           float32
-	leftToggle, rightToggle                        ui.Handle
-	leftKeys, rightKeys, checkpointsKeys           portrait.KeyTrigger
-	queries                                        map[string]string
-	drills                                         map[string]string
-	scrolls                                        map[string]*ui.ScrollState
-	lists                                          map[string]*ui.ListState
-	virtualFocus                                   map[string]string
-	navCache                                       navEntriesCache
-	tabCacheDocs                                   []tabDocKey
-	tabCacheLabels                                 map[string]string
-	spaceMetaRoot                                  string
-	spaceMetaTotal                                 int
-	spaceMetaText                                  string
-	thumbWarmStore                                 *plates.Store
-	thumbWarmMask                                  uint8
-	drawModel                                      Model
-	drawActions                                    Actions
-	openCheckpoints                                map[string]bool
-	selectedOutline                                map[string]int
-	sidebarDocked, researchDocked                  bool
-	sidebarShown, sidebarEdge                      float32
-	sidebarInstant, wideReady, lastWide            bool
-	sidebarAnimating                               bool
-	settle                                         int
-	plate                                          plateState
-	plateSlotHeld                                  bool
-	plateAwaiting                                  bool
-	platePainted, plateReleased, shownPlate        *ui.Bitmap
-	homeEntryPending, homeEntryKeyboard            bool
-	homeEntryHold                                  bool
+	artRequest     workspaceArtRequest
+	artLoad        *plates.WorkspaceLoad
+	openingEnabled bool
+	openingPlate   *ui.Bitmap
+	sidebarArtwork bool
+	sidebarRelief  *ui.Bitmap
+	sidebarArtList ui.Handle
+
+	ready, outline, navFocus                bool
+	openDrawer                              drawerKind
+	hideSidebar                             bool
+	researchRequested                       bool
+	researchPreference                      string
+	filterOpen, filterFocus                 bool
+	focusedTab, dark                        bool
+	checkpoints                             bool
+	settingsOpen, workspaceMenu             bool
+	windowPage                              workspace.WindowPage
+	homeFocus, homeCover                    bool
+	settingsResetKeys                       portrait.KeyTrigger
+	settingsVisible, settingsEntering       bool
+	settingsReturnFocus                     *ui.Handle
+	settingsReturnDocument                  string
+	settingsSearchFocus                     ui.Handle
+	sidebarSettings, welcomeSettings        ui.Handle
+	settingsTab, settingsQuery              string
+	settingsPluginRow                       string
+	settingsSectionFocus                    bool
+	settingsMatchedQuery                    string
+	settingsMatchedPages                    []string
+	settingsSubmitQuery                     string
+	settingsFocus, settingsEditing          bool
+	settingsResetOpen                       bool
+	settingsResetID                         string
+	settingsReset, settingsResults          ui.Handle
+	settingsNav                             map[string]*ui.Handle
+	command                                 commandBar
+	commandShortcut                         bool
+	workspaceID, activeID, query, tabFocus  string
+	tabScroll                               string
+	pendingActivation                       *activationIntent
+	documentCapsuleGroup                    string
+	filterReturn                            ui.Handle
+	history                                 []string
+	leftWidth, rightWidth, docsSplit        float32
+	leftToggle, rightToggle                 ui.Handle
+	leftKeys, rightKeys, checkpointsKeys    portrait.KeyTrigger
+	queries                                 map[string]string
+	drills                                  map[string]string
+	scrolls                                 map[string]*ui.ScrollState
+	lists                                   map[string]*ui.ListState
+	virtualFocus                            map[string]string
+	navCache                                navEntriesCache
+	tabCacheDocs                            []tabDocKey
+	tabCacheLabels                          map[string]string
+	spaceMetaRoot                           string
+	spaceMetaTotal                          int
+	spaceMetaText                           string
+	thumbStore                              *plates.Store
+	thumbDark, thumbDrawn                   bool
+	drawModel                               Model
+	drawActions                             Actions
+	openCheckpoints                         map[string]bool
+	selectedOutline                         map[string]int
+	sidebarDocked, researchDocked           bool
+	sidebarShown, sidebarEdge               float32
+	sidebarInstant, wideReady, lastWide     bool
+	splitter                                splitPhase
+	researchMotion                          bool
+	plate                                   plateState
+	plateSlotHeld                           bool
+	plateAwaiting                           bool
+	platePainted, plateReleased, shownPlate *ui.Bitmap
+	homeEntryPending, homeEntryKeyboard     bool
+	homeEntryHold                           bool
 
 	homeEntryPhase   sceneryPhase
 	homeEntryOpacity float32
@@ -179,8 +205,6 @@ type welcomePlateResult struct {
 	ok  bool
 }
 
-type sidebarMotionKey struct{}
-
 type sceneryFadeKey struct{}
 
 const (
@@ -189,11 +213,18 @@ const (
 )
 
 func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
+	s.splitter = splitIdle
+	s.thumbDrawn = false
 	s.drawModel = m
 	s.drawActions = a
+	s.syncResearchPreference(m.Preferences[researchHiddenPreference])
 	defer func() {
 		s.drawModel = Model{}
 		s.drawActions = Actions{}
+		if !s.thumbDrawn && s.thumbStore != nil {
+			s.thumbStore.CancelThumbnails(s.WindowID)
+			s.thumbStore = nil
+		}
 	}()
 	if !s.ready {
 		if s.WindowID == "" {
@@ -218,17 +249,13 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.windowPage = m.Workspace.Page
 		if s.windowPage == workspace.WindowPageHome {
 			s.homeFocus = true
-			s.homeRightOpen = s.rightOpen
-			s.leftOpen, s.rightOpen = false, false
+			s.showDrawer(drawerClosed)
 			s.workspaceMenu, s.checkpoints = false, false
 			s.closeSettings()
 			s.settingsReturnFocus = nil
 			if s.command.visible() {
 				s.closeCommand(a)
 			}
-		} else {
-			s.rightOpen = s.homeRightOpen
-			s.homeRightOpen = false
 		}
 	}
 	workspaceChanged := s.workspaceID != m.Workspace.Root
@@ -259,7 +286,8 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		if previous == "" || matches && intent.revealsTabs() {
 			s.tabScroll = s.activeID
 		}
-		s.leftOpen, s.checkpoints = false, s.openCheckpoints[s.activeID]
+		s.closeDrawer(drawerNavigation)
+		s.checkpoints = s.openCheckpoints[s.activeID]
 	}
 	s.history = slices.DeleteFunc(s.history, func(id string) bool {
 		return !slices.ContainsFunc(m.Workspace.Documents, func(d workspace.DocumentInfo) bool { return d.ID == id })
@@ -268,11 +296,12 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.history = append([]string{s.activeID}, slices.DeleteFunc(s.history, func(id string) bool { return id == s.activeID })...)
 	}
 	width, height := c.Size()
-	if width >= sidebarDocksAt {
-		s.leftOpen = false
+	if width >= sidebarDocksAt && s.openDrawer == drawerNavigation || width >= researchDocksAt && s.openDrawer == drawerResearch {
+		s.showDrawer(drawerClosed)
+		c.DisableAnimations()
 	}
-	if width >= researchDocksAt || !m.Feynman {
-		s.rightOpen = false
+	if width < researchDocksAt || !m.Feynman || s.settingsOpen || m.Workspace.Page == workspace.WindowPageHome {
+		s.researchMotion = false
 	}
 	if !m.Git {
 		s.checkpoints = false
@@ -295,11 +324,8 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 			a.SetMode("markdown")
 		}
 	}
-	if !s.settingsOpen && c.Shortcut(ui.Cmd|ui.Alt, ui.Key0) && m.Feynman {
-		s.toggleResearch(width)
-		if width >= researchDocksAt {
-			s.persistResearch(a)
-		}
+	if s.canToggleResearch(m.Feynman, m.Workspace.Page) && c.Shortcut(ui.Cmd|ui.Alt, ui.Key0) {
+		s.toggleResearch(width, a)
 		s.leftKeys.Flip()
 		s.rightKeys.Flip()
 	}
@@ -350,15 +376,17 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.sidebarInstant = true
 	}
 	s.wideReady, s.lastWide = true, wide
-	sidebarDocked, researchDocked := wide && !s.hideSidebar, m.Feynman && !s.hideResearch && width >= researchDocksAt
-	if researchDocked != s.researchDocked {
-		s.settle = 1
+	research := m.Feynman && m.Workspace.Page != workspace.WindowPageHome && s.researchRequested
+	if research && width < researchDocksAt && s.openDrawer != drawerNavigation {
+		s.showDrawer(drawerResearch)
+	} else {
+		s.closeDrawer(drawerResearch)
 	}
-	s.sidebarDocked, s.researchDocked = sidebarDocked, researchDocked
-	if s.settle > 0 {
-		s.settle--
+	sidebarDocked, researchDocked := wide && !s.hideSidebar, research && width >= researchDocksAt
+	if researchDocked != s.researchDocked {
 		c.Invalidate()
 	}
+	s.sidebarDocked, s.researchDocked = sidebarDocked, researchDocked
 	systemDark := c.Theme().Dark
 	s.dark = m.Appearance.IsDark(systemDark)
 	if m.Workspace.Page == workspace.WindowPageWorkspace {
@@ -371,9 +399,6 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		}
 	}
 	portrait.Use(spaceOf(m), s.dark)
-	if s.settingsVisible && s.Plates != nil && s.settingsTab != "appearance" {
-		s.warmAppearanceThumbs(s.dark)
-	}
 	t := portrait.ThemePtr()
 	translucent := c.Vibrancy() && !portrait.Opaque(c) && s.dark == systemDark
 	if translucent {
@@ -395,6 +420,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 		s.homeFocus = true
 	}
 	s.homeCover = coverPlate != nil
+	s.syncWorkspaceArt(c, m, doc)
 	root.Children(func() {
 		scenery := ui.Column(c).Fill().TextColor(portrait.Colors.Ink).Font(portrait.FontSans)
 		if s.settingsOpen && (scenery.Shortcut(0, ui.KeyEscape) || c.Shortcut(0, ui.KeyEscape)) {
@@ -448,168 +474,7 @@ func (s *Shell) Draw(c *ui.Context, m Model, a Actions, slots Slots) {
 				})
 				return
 			}
-			target := float32(0)
-			if s.sidebarDocked {
-				target = 1
-			}
-			var progress float32
-			if s.sidebarInstant || !portrait.Animates(c, false) {
-				progress = scenery.Jump(sidebarMotionKey{}, target)
-				s.sidebarInstant = false
-			} else {
-				progress = scenery.AnimateTo(sidebarMotionKey{}, target, portrait.DrawerSpring())
-			}
-			settledHidden := !s.sidebarDocked && progress <= 0.001
-			settledDocked := s.sidebarDocked && progress >= 0.999
-			animating := !settledHidden && !settledDocked
-			s.sidebarAnimating = animating
-			if settledHidden {
-				progress = 0
-			} else if settledDocked {
-				progress = 1
-			}
-			room := width - 2*portrait.Shell.PageInset
-			maxLeft := min(portrait.Shell.SidebarMax, room-portrait.Shell.PageMin)
-			left := clamp(s.leftWidth, portrait.Shell.SidebarMin, maxLeft)
-			right := clamp(s.rightWidth, portrait.Shell.ResearchMin, min(portrait.Shell.ResearchMax, width*0.56))
-			if (s.sidebarDocked || progress > 0) && s.researchDocked {
-				maxLeft = min(maxLeft, max(portrait.Shell.SidebarMin, room-portrait.Shell.PageMin-right-16))
-				left = min(left, maxLeft)
-				right = min(right, max(portrait.Shell.ResearchMin, room-portrait.Shell.PageMin-left-16))
-			}
-			shownWidth := (left + 1) * progress
-			if settledHidden {
-				shownWidth = 0
-			} else if settledDocked {
-				shownWidth = left + 1
-			}
-			s.sidebarShown = shownWidth
-			inset := portrait.Shell.PageInset
-			edge := inset - (inset/2)*progress
-			s.sidebarEdge = edge
-
-			remaining := max(0, width-shownWidth)
-			first := remaining
-			pageRightInset := inset
-			if s.researchDocked {
-				first = remaining - right - 1
-				pageRightInset = inset / 2
-			}
-			stage := func() {
-				themed(c, t).Fill().MinWidth(0).Children(func() {
-					if m.Message != "" || m.Workspace.RestoreError != "" {
-						ui.Column(c).FillWidth().Padding(inset, inset, 0, edge).Gap(inset).Children(func() {
-							if m.Message != "" {
-								portrait.Alert(c, portrait.Tones.Danger, m.Message, "")
-							}
-							if m.Workspace.RestoreError != "" {
-								portrait.Alert(c, portrait.Tones.Danger, m.Workspace.RestoreError, "")
-							}
-						})
-					}
-					page := func() { s.page(c, doc, m, a, slots) }
-					if !s.researchDocked {
-						ui.Column(c).Grow(1).MinHeight(0).FillWidth().Padding(inset, inset, inset, edge).Children(page)
-						return
-					}
-					quietSplit(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-						if ui.Split(c.Key("research-split"), &first,
-							func() { themed(c, t).Fill().Padding(inset, pageRightInset, inset, edge).Children(page) },
-							func() {
-								themed(c, t).Fill().Padding(inset, inset, inset, inset/2).Children(func() { s.research(c, slots, true) })
-							}).Fill().SplitReset(remaining - portrait.Shell.ResearchWidth - 1).Changed() {
-							s.rightWidth = clamp(remaining-first-1, portrait.Shell.ResearchMin, min(portrait.Shell.ResearchMax, width*0.56))
-						}
-					})
-				})
-			}
-			sidebarSlotW := min(left, shownWidth)
-			dividerW := max(0, shownWidth-left)
-			ui.Row(c.Key("library-shell")).Fill().AlignItems(ui.Stretch).Children(func() {
-				slot := ui.Box(c.Key("sidebar-slot")).Width(sidebarSlotW).FillHeight().Shrink(0).Clip()
-				if !s.sidebarDocked {
-					slot.AccessHidden(true).IgnoreInput(true)
-				}
-				var sidebarPane ui.Element
-				if !settledHidden {
-					slot.Children(func() {
-						sidebarPane = themed(c, t).Width(left).FillHeight().Absolute().Top(0).Left(sidebarSlotW - left)
-						sidebarPane.Children(func() {
-							s.sidebar(c, &s.drawModel, &s.drawActions, true)
-						})
-					})
-				}
-				div := ui.Box(c.Key("library-divider")).Width(dividerW).FillHeight().Shrink(0)
-				if settledDocked {
-					div.Focusable().Role(ui.RoleSplitter).Label("Divider")
-				} else {
-					div.AccessHidden(true).IgnoreInput(true)
-				}
-				ui.Box(c.Key("stage-slot")).Grow(1).MinWidth(0).FillHeight().Clip().Children(stage)
-				if settledDocked {
-					grip := float32(6)
-					handle := ui.Box(c.Key("library-divider-handle")).Absolute().Top(0).Bottom(0).Left(left - (grip-1)/2).Width(grip).Cursor(ui.CursorResizeEW).ZIndex(1)
-					dx, _, held := handle.Dragged()
-					changed := false
-					if div.Focused() {
-						step := float32(10)
-						if div.Shortcut(0, ui.KeyLeft) {
-							if next := clamp(left-step, portrait.Shell.SidebarMin, maxLeft); next != s.leftWidth {
-								s.leftWidth = next
-								changed = true
-							}
-						}
-						if div.Shortcut(0, ui.KeyRight) {
-							if next := clamp(left+step, portrait.Shell.SidebarMin, maxLeft); next != s.leftWidth {
-								s.leftWidth = next
-								changed = true
-							}
-						}
-					}
-					if handle.DoubleClicked() {
-						div.Focus()
-						s.sidebarDragOvershoot = 0
-						if s.leftWidth != portrait.Shell.SidebarWidth {
-							s.leftWidth = portrait.Shell.SidebarWidth
-							changed = true
-						}
-					} else if held {
-						div.Focus()
-						if dx != 0 {
-							if c.Direction() == ui.RightToLeft {
-								dx = -dx
-							}
-							want := left + dx + s.sidebarDragOvershoot
-							clamped := clamp(want, portrait.Shell.SidebarMin, maxLeft)
-							s.sidebarDragOvershoot = want - clamped
-							if clamped != s.leftWidth {
-								s.leftWidth = clamped
-								changed = true
-							}
-						}
-					} else {
-						s.sidebarDragOvershoot = 0
-						if handle.Clicked() {
-							div.Focus()
-						}
-					}
-					if held || handle.Hovered() {
-						div.Background(portrait.Colors.Accent)
-					}
-					if changed {
-						newLeft := clamp(s.leftWidth, portrait.Shell.SidebarMin, maxLeft)
-						slot.Width(newLeft)
-						if sidebarPane.Valid() {
-							sidebarPane.Width(newLeft).Left(0)
-						}
-						handle.Left(newLeft - (grip-1)/2)
-						s.sidebarShown = newLeft + 1
-						c.Invalidate()
-					}
-				} else {
-					s.sidebarDragOvershoot = 0
-				}
-			})
+			s.workspacePanes(c, scenery, width, doc, slots)
 		})
 		if !s.settingsVisible {
 			s.drawer(c, true, width, height, m, a, slots, returning)
@@ -682,29 +547,21 @@ func themed(c *ui.Context, t *ui.Theme) ui.Element {
 	return ui.Themed(c, t).Background(portrait.Clear)
 }
 
-func quietSplit(c *ui.Context) ui.Element {
-	return themed(c, portrait.QuietThemePtr())
-}
-
-func (s *Shell) warmAppearanceThumbs(dark bool) {
+func (s *Shell) appearanceThumbnails(c *ui.Context) *plates.Store {
 	store := s.Plates
-	bit := uint8(1)
-	if dark {
-		bit = 2
+	if store == nil {
+		return nil
 	}
-	if s.thumbWarmStore != store {
-		s.thumbWarmStore = store
-		s.thumbWarmMask = 0
+	s.thumbDrawn = true
+	if s.thumbStore == store && s.thumbDark == s.dark {
+		return store
 	}
-	if s.thumbWarmMask&bit != 0 {
-		return
+	if s.thumbStore != nil && s.thumbStore != store {
+		s.thumbStore.CancelThumbnails(s.WindowID)
 	}
-	s.thumbWarmMask |= bit
-	go func() {
-		for _, space := range portrait.Spaces {
-			store.Thumb(space, dark)
-		}
-	}()
+	s.thumbStore, s.thumbDark = store, s.dark
+	store.PrefetchThumbnails(s.WindowID, s.dark, c.Services().Invalidate)
+	return store
 }
 
 func spaceOf(m Model) portrait.Space { return spaceNamed(m, m.Workspace.Root) }
@@ -796,41 +653,61 @@ func (s *Shell) persistSidebar(a Actions) {
 	setPreference(a, sidebarHiddenPreference, value)
 }
 
-func (s *Shell) persistResearch(a Actions) {
-	value := ""
-	if s.hideResearch {
-		value = "on"
+func (s *Shell) syncResearchPreference(value string) {
+	if s.researchPreference != value {
+		s.researchPreference = value
+		s.researchRequested = researchPanelRequested(value)
+	}
+}
+
+func (s *Shell) setResearchRequested(a Actions, show bool) {
+	s.researchRequested = show
+	value := "on"
+	if show {
+		value = "off"
 	}
 	setPreference(a, researchHiddenPreference, value)
 }
 
-func (s *Shell) toggleResearch(width float32) {
+func (s *Shell) canToggleResearch(pluginEnabled bool, page workspace.WindowPage) bool {
+	return pluginEnabled && page != workspace.WindowPageHome && !s.settingsOpen
+}
+
+func (s *Shell) toggleResearch(width float32, a Actions) {
+	s.researchMotion = false
+	show := !s.researchRequested || width < researchDocksAt && s.openDrawer == drawerNavigation
+	s.setResearchRequested(a, show)
 	if width < researchDocksAt {
-		s.rightOpen = !s.rightOpen
-		s.leftOpen = false
-	} else {
-		s.hideResearch = !s.hideResearch
+		if show {
+			s.showDrawer(drawerResearch)
+		} else {
+			s.showDrawer(drawerClosed)
+		}
 	}
 }
 
 func (s *Shell) toggleSidebar(width float32) {
 	if width < sidebarDocksAt {
-		s.leftOpen = !s.leftOpen
-		s.rightOpen = false
+		if s.openDrawer == drawerNavigation {
+			s.showDrawer(drawerClosed)
+		} else {
+			s.showDrawer(drawerNavigation)
+		}
 	} else {
 		s.hideSidebar = !s.hideSidebar
 	}
 }
 
 func (s *Shell) drawer(c *ui.Context, left bool, width, height float32, m Model, a Actions, slots Slots, returning bool) {
-	open, anchor, name, keys := &s.rightOpen, &s.rightToggle, "Research", &s.rightKeys
+	kind, anchor, name, keys := drawerResearch, &s.rightToggle, "Research", &s.rightKeys
 	if left {
-		open, anchor, name, keys = &s.leftOpen, &s.leftToggle, "Navigation", &s.leftKeys
+		kind, anchor, name, keys = drawerNavigation, &s.leftToggle, "Navigation", &s.leftKeys
 	}
 	keyboard := keys.Live(c) || returning
-	if !*open {
+	if s.openDrawer != kind {
 		return
 	}
+	open := true
 	slide, origin := portrait.Overlays.DrawerRight, float32(1)
 	if left {
 		slide, origin = portrait.Overlays.DrawerLeft, 0
@@ -841,7 +718,7 @@ func (s *Shell) drawer(c *ui.Context, left bool, width, height float32, m Model,
 		w = min(width-3*edge, s.leftWidth)
 	}
 	tall := max(10*edge, height-2*edge)
-	panel := portrait.DialogShell(c, name+" drawer", open, portrait.DialogSpec{
+	panel := portrait.DialogShell(c, name+" drawer", &open, portrait.DialogSpec{
 		Label: name, Width: w, Height: tall, Margin: edge, Top: edge, Radius: portrait.Radii.XL,
 		PlainScrim: true, Drawer: true, DrawerRight: !left, DrawerMotion: slide, Keyboard: keyboard, OriginX: origin,
 	}, func() {
@@ -851,15 +728,25 @@ func (s *Shell) drawer(c *ui.Context, left bool, width, height float32, m Model,
 			} else {
 				ui.Row(c).Grow(1)
 			}
-			close := portrait.QuietIconButton(c, portrait.IconX, "Close "+name)
+			close := portrait.ButtonWith(c, "", "Close "+name, portrait.ButtonSpec{Look: portrait.Quiet, Leading: portrait.IconX, NoTooltip: true})
 			close.AutoFocus()
 			if close.Clicked() {
-				*open = false
+				open = false
 				anchor.Focus(c)
 			}
 		})
 		if c.Shortcut(ui.Cmd, ui.KeyComma) {
 			s.OpenSettings("")
+		}
+		if m.Feynman && c.Shortcut(ui.Cmd|ui.Alt, ui.Key0) {
+			s.leftKeys.Flip()
+			s.rightKeys.Flip()
+			if left {
+				s.toggleResearch(width, a)
+			} else {
+				open = false
+				anchor.Focus(c)
+			}
 		}
 		if left {
 			s.sidebar(c, &s.drawModel, &s.drawActions, false)
@@ -873,6 +760,12 @@ func (s *Shell) drawer(c *ui.Context, left bool, width, height float32, m Model,
 	}
 	if panel.Dismissed() {
 		anchor.Focus(c)
+	}
+	if !open && s.openDrawer == kind {
+		s.closeDrawer(kind)
+		if !left {
+			s.setResearchRequested(a, false)
+		}
 	}
 }
 

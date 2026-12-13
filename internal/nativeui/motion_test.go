@@ -128,6 +128,30 @@ func TestDrawerKeyboardCloseLandsAtOnce(t *testing.T) {
 	}
 }
 
+func TestDrawerClosesOnFirstEscapeWithPointerOverCloseButton(t *testing.T) {
+	for _, tc := range []struct{ drawer, opener string }{
+		{"Navigation", "Show navigation"},
+		{"Research", "Toggle research"},
+	} {
+		t.Run(tc.drawer, func(t *testing.T) {
+			model := libraryModel()
+			model.Feynman = true
+			app := narrowShell(ui.Preferences{}, model)
+			if err := app.Click(tc.opener); err != nil {
+				t.Fatal(err)
+			}
+			app.Advance(time.Second)
+			r := mustAccess(t, app, ui.RoleButton, "Close "+tc.drawer).Bounds
+			app.Move(r.X+r.W/2, r.Y+r.H/2)
+			app.Advance(time.Second)
+			app.Key(0, ui.KeyEscape)
+			if _, open := app.AccessByRole(ui.RoleDialog, tc.drawer); open || !app.Focused(tc.opener) {
+				t.Fatalf("Escape left %s open or failed to return focus", tc.drawer)
+			}
+		})
+	}
+}
+
 func TestDrawerPointerCloseLeavesThroughAnExit(t *testing.T) {
 	app := narrowShell(ui.Preferences{}, nativeui.Model{Workspace: workspace.WorkspaceSnapshot{Kind: "folder", Name: "Library", Root: "/library"}})
 	if err := app.Click("Show navigation"); err != nil {
@@ -440,9 +464,13 @@ func TestDockedSidebarAnimatesOnPointerToggleAndLandsAtOnceForKeyboardAndReduced
 		app.Frame()
 		docked := mustAccess(t, app, ui.RoleMain, "Document").Bounds
 
+		anchor := mustAccess(t, app, ui.RoleButton, "Hide sidebar").Bounds
 		checkHeaderClear := func(phase string) {
 			for _, name := range []string{"Hide sidebar", "Show navigation"} {
 				if info, ok := app.AccessByRole(ui.RoleButton, name); ok && !info.Offscreen && info.Bounds.W > 0 {
+					if info.Bounds != anchor {
+						t.Fatalf("%s: sidebar toggle moved from %v to %v during the slide", phase, anchor, info.Bounds)
+					}
 					if info.Bounds.X < bar.Left {
 						t.Fatalf("%s: %s at %v overlapped window controls ending at %v", phase, name, info.Bounds, bar.Left)
 					}

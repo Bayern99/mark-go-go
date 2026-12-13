@@ -38,7 +38,6 @@ var RenderPandoc = pandoc.Render
 var saveExportDialog = func(opts mygo.SaveDialogOptions) (string, error) { return mygo.Dialog.Save(opts) }
 var writeExportFile = fsutil.WriteFileAtomic
 var supportsPDFBackground = macos.SupportsPDFBackground
-var pandocDialogShown func()
 
 type pandocCacheEntry struct {
 	configured string
@@ -260,24 +259,24 @@ func (w *Window) ExportMarkdown(formatID string) {
 	w.exportMarkdown(formatID, mygo.MenuActivationByKeyboard())
 }
 
-func (w *Window) exportMarkdown(formatID string, keyboard bool) {
+func (w *Window) exportMarkdown(formatID string, keyboard bool) <-chan struct{} {
 	if w == nil {
-		return
+		return nil
 	}
 	format, err := export.DefaultRegistry.Lookup(formatID)
 	if err != nil || format.Scope != export.ScopeMarkdown {
 		w.Notify(portrait.ToastSpec{ID: "export", Tone: portrait.Tones.Danger, Title: "Export format is unavailable"})
-		return
+		return nil
 	}
 	if !format.Available {
 		w.Notify(portrait.ToastSpec{ID: "export", Tone: portrait.Tones.Warning, Title: format.UnavailableReason})
-		return
+		return nil
 	}
 	doc := w.Active()
 	source := w.Source()
 	if doc.ID == "" || source == nil {
 		w.Notify(portrait.ToastSpec{ID: "export", Tone: portrait.Tones.Warning, Title: "Open a Markdown document to export"})
-		return
+		return nil
 	}
 	options := w.ExportOptions(doc.Name)
 	pdfOpts := pdf.Options{}
@@ -300,7 +299,9 @@ func (w *Window) exportMarkdown(formatID string, keyboard bool) {
 		pandocConfigured = w.Preference(PandocPathPreference)
 		pandocGen, _ = beginPandocProbe(pandocDir, pandocConfigured, nil)
 	}
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		var pandocStatus pandoc.Status
 		if format.Engine == export.EnginePandoc {
 			pandocStatus = ProbePandoc(ctx, pandocConfigured)
@@ -359,6 +360,7 @@ func (w *Window) exportMarkdown(formatID string, keyboard bool) {
 		}
 		w.WriteExport(target, result, keyboard)
 	}()
+	return done
 }
 
 func exportPath(path, name, ext string) string {
@@ -379,9 +381,6 @@ func (w *Window) showPandocDialogAsync(status pandoc.Status, keyboard bool) {
 		w.showDialog(&windowDialog{kind: "pandoc", open: true, title: "Pandoc is required", body: body}, keyboard)
 		if w.win != nil {
 			w.win.Invalidate()
-		}
-		if pandocDialogShown != nil {
-			pandocDialogShown()
 		}
 	})
 }

@@ -110,6 +110,7 @@ func (p *previewLayout) build(buffer *editor.Buffer) {
 	}
 	frontEnd := p.frontEnd
 	p.verticalRhythm(snap, frontEnd)
+	tableOrdinal, countedUntil := 0, 1
 	for i := 1; i < p.document.Len(); i++ {
 		b := p.document.Block(i)
 		if b.Start < frontEnd || b.Start < p.foldUntil {
@@ -120,7 +121,12 @@ func (p *previewLayout) build(buffer *editor.Buffer) {
 			continue
 		}
 		if b.Kind == parser.Table {
-			p.table(snap, i)
+			for ; countedUntil < i; countedUntil++ {
+				if p.document.Block(countedUntil).Kind == parser.Table {
+					tableOrdinal++
+				}
+			}
+			p.table(snap, i, tableOrdinal)
 			i = b.Next - 1
 			continue
 		}

@@ -153,19 +153,6 @@ func firstTableRow(rows [][]string) []string {
 	return rows[0]
 }
 
-func (p *previewLayout) tableOrdinal(idx int) int {
-	ordinal := 0
-	for block := 1; block < p.document.Len(); block++ {
-		if block == idx {
-			break
-		}
-		if p.document.Block(block).Kind == parser.Table {
-			ordinal++
-		}
-	}
-	return ordinal
-}
-
 func tablePreferenceKey(ordinal, columns int, header []string) string {
 	return "v2:" + strconv.Itoa(ordinal) + ":" + tableSignature(columns, [][]string{header})
 }
@@ -288,9 +275,40 @@ func (d *Document) saveTables() {
 			if key == "" {
 				key = strconv.Itoa(at) + ":" + t.signature
 			}
-			widths[key] = t.widths
+			widths[key] = append([]float32(nil), t.widths...)
 		}
 	}
+	p := &d.preview
+	if p.document != nil && len(p.hiddenRanges) > 0 && len(d.preferences.widths) > 0 {
+		ordinal := 0
+		for i := 1; i < p.document.Len(); i++ {
+			block := p.document.Block(i)
+			if block.Kind != parser.Table {
+				continue
+			}
+			if p.foldHidesOffset(block.Start) {
+				var labels [][]string
+				for row := range p.document.Children(i) {
+					var cells []string
+					for cell := range p.document.Children(row) {
+						cells = append(cells, inlineText(p.document, cell))
+					}
+					labels = append(labels, cells)
+				}
+				columns := len(block.Align)
+				key := tablePreferenceKey(ordinal, columns, firstTableRow(labels))
+				if _, ok := widths[key]; !ok {
+					table := readingTable{preferenceKey: key, signature: tableSignature(columns, labels), widths: make([]float32, columns)}
+					d.preferences.restoreTable(&table)
+					if table.manual {
+						widths[key] = table.widths
+					}
+				}
+			}
+			ordinal++
+		}
+	}
+	d.preferences.widths = widths
 	data, _ := json.Marshal(widths)
 	d.preferences.save("table-widths", string(data))
 }

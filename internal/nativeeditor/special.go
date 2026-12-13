@@ -487,14 +487,16 @@ func (d *Document) composer(c *ui.Context, draft *blockDraft) {
 		draft.focus = false
 	}
 	composing := entry.Composing()
-	save, cancel := entry.Shortcut(ui.Cmd, ui.KeyEnter) && !composing, entry.Shortcut(0, ui.KeyEscape) && !composing
+	empty := strings.TrimSpace(draft.text) == ""
+	requiresText := draft.kind == "link" || draft.kind == "note" || draft.kind == "new note"
+	canSave := !d.state.ReadOnly && !composing && !(empty && requiresText)
+	save := entry.Shortcut(ui.Cmd, ui.KeyEnter) && canSave
+	cancel := entry.Shortcut(0, ui.KeyEscape) && !composing
 	ui.Row(c).Gap(6).Margin(8, 0, 0, 0).Justify(ui.End).Children(func() {
-		emptyLink := draft.kind == "link" && strings.TrimSpace(draft.text) == ""
-		emptyNote := (draft.kind == "note" || draft.kind == "new note") && strings.TrimSpace(draft.text) == ""
 		if portrait.SecondaryButton(c, "Cancel", "Cancel").Clicked() {
 			cancel = true
 		}
-		if portrait.PrimaryButton(c, "Save", "Save").Disabled(d.state.ReadOnly || emptyLink || emptyNote).Clicked() {
+		if portrait.PrimaryButton(c, "Save", "Save").Disabled(!canSave).Clicked() {
 			save = true
 		}
 	})
@@ -508,9 +510,6 @@ func (d *Document) composer(c *ui.Context, draft *blockDraft) {
 	if save {
 		next := preserveLines(draft.original, draft.text)
 		if draft.kind == "note" || draft.kind == "new note" {
-			if strings.TrimSpace(draft.text) == "" {
-				return
-			}
 			head, _, ok := readNote(draft.original)
 			if !ok {
 				head = "<!-- note:"

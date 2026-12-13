@@ -27,7 +27,7 @@ func (d *Document) linkAt(offset int) (previewLink, bool) {
 			continue
 		}
 		for _, in := range d.preview.document.Inlines(i) {
-			if in.Kind != parser.Link || offset < in.Start || offset > in.End {
+			if in.Kind != parser.Link || offset < in.Start || offset > in.End || (offset == in.End && offset != snapshot.Len()) {
 				continue
 			}
 			found := previewLink{link: in, destination: in.Dest, canOpen: ui.SafeToOpen(in.Dest)}

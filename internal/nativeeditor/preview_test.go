@@ -761,6 +761,34 @@ func TestReferenceLinkDestinationCanBeEditedAtItsDefinition(t *testing.T) {
 	}
 }
 
+func TestLinkEditRejectsAnEmptyDestinationFromTheKeyboard(t *testing.T) {
+	const source = "Read [a guide](https://example.com)."
+	d := nativeeditor.New(source)
+	app := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 700, 360)
+	at := strings.Index(source, "guide")
+	if err := d.SelectUTF16(at, at); err != nil {
+		t.Fatal(err)
+	}
+	app.Key(0, ui.KeyContextMenu)
+	if err := app.ChooseMenuItem("Edit link"); err != nil {
+		t.Fatal(err)
+	}
+	app.Command("selectAll")
+	app.Key(0, ui.KeyBackspace)
+	if draft, ok := app.Access("Link destination"); !ok || draft.Value != "" {
+		t.Fatalf("the link draft was not cleared: %q, %v", draft.Value, ok)
+	}
+	app.Key(ui.Cmd, ui.KeyEnter)
+	if d.Source() != source {
+		t.Fatalf("the keyboard submitted an empty destination: %q", d.Source())
+	}
+	app.Type("https://example.org")
+	app.Key(ui.Cmd, ui.KeyEnter)
+	if want := strings.Replace(source, "https://example.com", "https://example.org", 1); d.Source() != want {
+		t.Fatalf("the draft did not stay open for a valid edit: %q", d.Source())
+	}
+}
+
 func TestInlineHTMLRemainsLiteralInPreview(t *testing.T) {
 	const src = `Paragraph with <span class="hl">inline HTML</span> and <br> break.`
 	d := nativeeditor.New(src)

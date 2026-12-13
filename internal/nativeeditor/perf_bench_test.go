@@ -130,6 +130,18 @@ func BenchmarkPreviewBackgroundsIdle(b *testing.B) {
 	}
 }
 
+func BenchmarkPreviewTableFrame(b *testing.B) {
+	source := "| First | Second | Third | Fourth |\n| --- | --- | --- | --- |\n" +
+		strings.Repeat("| **Bold text** | *Italic text* | `some code` | [A link](https://example.com) |\n", 20)
+	doc := New(source)
+	app := ui.NewTester(func(c *ui.Context) { doc.View(c, false).Fill() }, 960, 800)
+
+	b.ReportAllocs()
+	for b.Loop() {
+		app.Frame()
+	}
+}
+
 func BenchmarkPreviewInputDispatchAmongHeadings(b *testing.B) {
 	var source strings.Builder
 	for i := range 1000 {
@@ -143,6 +155,32 @@ func BenchmarkPreviewInputDispatchAmongHeadings(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		doc.previewInput(event)
+	}
+}
+
+func BenchmarkPreviewEditAmongTables(b *testing.B) {
+	for _, count := range []int{50, 250} {
+		b.Run(fmt.Sprintf("%d", count), func(b *testing.B) {
+			var source strings.Builder
+			for i := range count {
+				fmt.Fprintf(&source, "## Results %d\n\n| Name | Value | Units |\n| --- | --- | --- |\n| Alpha | 4 | kg |\n| Beta | 9 | kg |\n\n", i)
+			}
+			doc := New(source.String())
+			doc.prepareView(nil)
+			offset := source.Len() - len("9 | kg |\n\n")
+			next := "8"
+
+			b.ReportAllocs()
+			for b.Loop() {
+				doc.state.Buffer.Edit(editor.Edit{Start: offset, End: offset + 1, Text: next})
+				doc.prepareView(nil)
+				if next == "8" {
+					next = "9"
+				} else {
+					next = "8"
+				}
+			}
+		})
 	}
 }
 

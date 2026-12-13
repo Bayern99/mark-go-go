@@ -734,7 +734,7 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 		s.mountDrawer(true, a, slots)
 		s.mountDrawer(false, a, slots)
 		s.mountCommandBar(a, slots)
-		mountShellToasts()
+		portrait.Toasts()
 	})
 }
 
@@ -1310,9 +1310,11 @@ func (s *Shell) mountDrawer(left bool, a Actions, slots Slots) {
 					if left {
 						prefW = s.leftWidthSig.Get()
 					}
+					w := min(sz.Width-3*edge, prefW)
+					tall := max(10*edge, sz.Height-2*edge)
 					return style.Of(
-						style.Width(min(sz.Width-3*edge, prefW)),
-						style.Height(max(10*edge, sz.Height-2*edge)),
+						style.Width(w),
+						style.Height(tall),
 					)
 				}))
 				panel.ObserveInput(func(ev ui.InputEvent) {

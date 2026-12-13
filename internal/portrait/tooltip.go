@@ -28,7 +28,7 @@ func Tooltip(anchor ui.Element, text string, keys ...string) ui.Element {
 		description += " (" + strings.Join(keys, " ") + ")"
 	}
 	ui.TooltipBase(anchor, description, func(tip ui.Element) {
-		tip.Style(tooltipBaseStyle, DynamicStyle(func(tok *Tokens) s.Attr {
+		tip.Label(text).Style(tooltipBaseStyle, DynamicStyle(func(tok *Tokens) s.Attr {
 			fill, ink := tok.Theme.Inverse, tok.Theme.InverseText
 			if !fill.IsSet() || fill == s.Transparent {
 				fill = tok.Colors.Ink

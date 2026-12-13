@@ -29,6 +29,7 @@ type openDocument struct {
 	crumbPath, crumbRoot string
 	crumbs               []workspace.Crumb
 	source               *nativeeditor.Document
+	tokensBound          bool
 	readingPreferenceKey string
 	scrollRestore        uint64
 	lastScrollY          float32
@@ -488,6 +489,7 @@ func (w *Window) refresh() {
 		d.SetScrollY(snap.ScrollY)
 		w.documents[id] = &openDocument{
 			source:           d,
+			tokensBound:      true,
 			published:        d.Version(),
 			reloadVersion:    snap.Version,
 			scrollRestore:    snap.State.ScrollRestore,
@@ -889,7 +891,10 @@ func (w *Window) syncSignals() {
 	w.editorTokens.Set(portrait.EditorFor(w.readingSize, w.codeSize, w.readingWidth))
 	d := w.documents[w.snapshot.ActiveID]
 	if d != nil {
-		d.source.SetEditorTokens(w.editorTokens.Get)
+		if !d.tokensBound {
+			d.source.SetEditorTokens(w.editorTokens.Get)
+			d.tokensBound = true
+		}
 		d.source.SetLineNumbers(w.lineNumbers)
 	}
 	pandocText, pandocDetail := w.pandocStrings(store.dir)
@@ -1095,7 +1100,6 @@ func (w *Window) initCachedActions() {
 			if d == nil {
 				return
 			}
-			d.source.SetEditorTokens(w.editorTokens.Get)
 			readOnly := func() bool {
 				for _, doc := range w.state.Workspace.Get().Documents {
 					if doc.ID == k.id {

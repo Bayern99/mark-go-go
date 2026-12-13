@@ -25,6 +25,10 @@ var (
 )
 
 func SpaceCardWithPlate(space Space, selected, dark bool, plate *ui.Bitmap) ui.Element {
+	return SpaceCardReactive(space, func() bool { return selected }, dark, plate)
+}
+
+func SpaceCardReactive(space Space, selected func() bool, dark bool, plate *ui.Bitmap) ui.Element {
 	c := ui.Current()
 	scheme := space.In(dark)
 	description := fmt.Sprintf("%s. %s. Mark #%02X%02X%02X. Accent #%02X%02X%02X.", space.Element, scheme.PigmentNames(),
@@ -38,14 +42,14 @@ func SpaceCardWithPlate(space Space, selected, dark bool, plate *ui.Bitmap) ui.E
 	banner := space.Polarity == PolarityHarmony
 	isHovered := func() bool { return hovered.Get() && c.Preferences().Hover() }
 	previewAt := ui.NewSignal(time.Time{})
-	ui.Watch(func() [3]bool {
-		return [3]bool{card.FocusVisible(), isHovered(), pressed.Get()}
-	}, func(st, _ [3]bool) {
-		focusVis, hov, prs := st[0], st[1], st[2]
+	ui.Watch(func() [4]bool {
+		return [4]bool{card.FocusVisible(), isHovered(), pressed.Get(), selected()}
+	}, func(st, _ [4]bool) {
+		focusVis, hov, prs, sel := st[0], st[1], st[2], st[3]
 		switch {
 		case focusVis && !prs:
 			previewAt.Set(c.Now().Add(-Motion.Morph))
-		case !hov || prs || selected || c.KeyboardInput():
+		case !hov || prs || sel || c.KeyboardInput():
 			previewAt.Set(time.Time{})
 		case previewAt.Peek().IsZero():
 			previewAt.Set(c.Now().Add(320 * time.Millisecond))
@@ -86,17 +90,22 @@ func SpaceCardWithPlate(space Space, selected, dark bool, plate *ui.Bitmap) ui.E
 						}
 					})
 				})
-				ui.Show(func() bool { return selected || isHovered() || pressed.Get() }, func() {
+				ui.Show(func() bool { return selected() || isHovered() || pressed.Get() }, func() {
 					spaceCardRim(pressed.Get, selected)
 				})
 			})
 			if !banner {
 				ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(Form.Gap), s.Align(s.Center)).Children(func() {
 					ui.Box().Style(spaceDotStyle, s.Background(scheme.Accent)).AccessHidden(true)
-					name := Label(space.Label).Style(s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.Ellipsis("…"))
-					if selected {
-						name.Style(s.FontWeight(600), s.TextColor(s.Palette.Accent))
-					}
+					Label(space.Label).Style(
+						s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.Ellipsis("…"),
+						s.Dynamic(func() s.Attr {
+							if selected() {
+								return s.Of(s.FontWeight(600), s.TextColor(s.Palette.Accent))
+							}
+							return s.Of(s.FontWeight(400), s.TextColor(s.Palette.Text))
+						}),
+					)
 				})
 				Caption(space.Element).Style(s.Width(s.Fill), s.MaxLines(1), s.Ellipsis("…"))
 			}
@@ -120,12 +129,12 @@ func spaceBanner(space Space, scheme Scheme, dark bool) {
 	})
 }
 
-func spaceCardRim(pressed func() bool, selected bool) {
+func spaceCardRim(pressed, selected func() bool) {
 	c := ui.Current()
-	rim := ui.Box().Style(spaceRimBase, s.Dynamic(func() s.Attr {
+	ui.Box().Style(spaceRimBase, s.Dynamic(func() s.Attr {
 		tok := TokensOf(c)
 		var base s.Attr
-		if selected {
+		if selected() {
 			base = s.Of(s.BorderWidth(Settings.SpaceSelectionRing), s.BorderColor(tok.Colors.Accent), s.Shadow(s.BoxShadow{Spread: 1, Color: tok.Colors.Paper, Inset: true}))
 		} else {
 			base = s.Of(s.BorderWidth(1), s.BorderColor(tok.Colors.Accent.Alpha(0.78)))
@@ -135,11 +144,10 @@ func spaceCardRim(pressed func() bool, selected bool) {
 		}
 		return base
 	})).IgnoreInput(true).AccessHidden(true)
-	_ = rim
-	if selected {
+	ui.Show(selected, func() {
 		ui.Box().Style(spaceCheckBadgeBase).IgnoreInput(true).AccessHidden(true).
 			Children(func() { Glyph(IconCheck, IconSizes.XS, s.Palette.AccentText) })
-	}
+	})
 }
 
 func paintSpacePreview(p *ui.Painter, r ui.Rect, scheme Scheme, dark, banner bool, show time.Time) {

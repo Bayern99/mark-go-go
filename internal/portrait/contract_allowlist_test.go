@@ -1,9 +1,6 @@
 package portrait_test
 
 var nativeLiteralAllowlist = map[string]map[string]int{
-	"../nativeeditor/preview.go": {
-		"Height(12)": 1,
-	},
 	"../nativefeynman/alpha.go": {
 		"MinHeight(0)": 1,
 	},

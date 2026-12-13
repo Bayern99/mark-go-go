@@ -376,16 +376,18 @@ func (p *panel) draw() {
 		raw := p.win.Source().Source()
 		v.index(raw)
 		busy := v.busy(d)
-		ui.Column().Key(d.ID).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Children(func() {
-			p.drawReader(v, d, raw, busy)
-		})
+		p.drawReader(v, d, raw, busy)
 	})
 }
 
 func (p *panel) drawReader(v *documentView, d workspace.DocumentInfo, raw string, busy bool) {
 	c := ui.Current()
 	p.bindPending(c)
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Ref(&v.pane).Children(func() {
+	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Ref(&v.pane)
+	if d.ID != "" {
+		pane.Key(d.ID)
+	}
+	pane.Children(func() {
 		p.drawView(v, d, raw, busy)
 		p.drawCommandDock(v, d, busy)
 	})

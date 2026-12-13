@@ -675,8 +675,9 @@ func (s *Shell) mountCommandBar(a Actions, slots Slots) {
 			})
 			sv.Children(func() {
 				ui.Show(func() bool { return windowMemo.Get().above > 0 }, func() {
+					aboveHeight := func() style.Length { return style.Px(max(0, windowMemo.Get().above-gap)) }
 					ui.Box().Style(
-						style.Height(func() style.Length { return style.Px(max(0, windowMemo.Get().above-gap)) }),
+						style.Height(aboveHeight),
 						style.NoShrink(true),
 					).AccessHidden(true)
 				})
@@ -721,8 +722,9 @@ func (s *Shell) mountCommandBar(a Actions, slots Slots) {
 					})
 				})
 				ui.Show(func() bool { return windowMemo.Get().below > 0 }, func() {
+					belowHeight := func() style.Length { return style.Px(max(0, windowMemo.Get().below-gap)) }
 					ui.Box().Style(
-						style.Height(func() style.Length { return style.Px(max(0, windowMemo.Get().below-gap)) }),
+						style.Height(belowHeight),
 						style.NoShrink(true),
 					).AccessHidden(true)
 				})

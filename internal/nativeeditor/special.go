@@ -68,12 +68,13 @@ func (p *previewLayout) inlineMath(in parser.Inline) {
 	}
 	w, h := img.svg.Size()
 	width := min(w, 280) * min(float32(1), 25/max(1, h))
+	height := min(25, h)
 	p.reading(in.Start, in.Text)
 	p.replacements = append(p.replacements, editor.Replacement{
 		Start: p.at(in.Start), End: p.at(in.End), Width: width, Label: in.Text,
 		Content: func(e ui.Element, _ editor.Replacement) {
 			e.Children(func() {
-				ui.Image(img.svg).Style(style.Width(width), style.Height(min(25, h))).Label(in.Text)
+				ui.Image(img.svg).Style(style.Width(width), style.Height(height)).Label(in.Text)
 			})
 		},
 	})
@@ -452,12 +453,13 @@ func (p *previewLayout) specialBlock(snap previewText, start, end int, kind, lab
 							heading()
 							w, h := art.svg.Size()
 							scale := min(float32(1), 600/max(1, w), 360/max(1, h))
+							imgW, imgH := max(1, w*scale), max(1, h*scale)
 							name := "Typeset equation"
 							if kind == "Mermaid" {
 								name = "Mermaid diagram"
 							}
 							ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(4, 2)).Children(func() {
-								ui.Image(art.svg).Style(style.Width(max(1, w*scale)), style.Height(max(1, h*scale))).Label(name).Tooltip(body)
+								ui.Image(art.svg).Style(style.Width(imgW), style.Height(imgH)).Label(name).Tooltip(body)
 							})
 						case kind == "frontmatter":
 							heading()

@@ -795,19 +795,20 @@ func (r *Reading) spanSlots(parentSlot *slotState, depth int, at place, gapFn fu
 			childAs.subtitleFn = subtitleFn
 			spacer := ui.Column().Key(k.path + "#sp").AccessHidden(true)
 			spacerSize = spacer.Size()
+			spacerHeight := func() mygostyle.Length {
+				gap := gapFn()
+				if !flowsFn() {
+					return mygostyle.Px(gap)
+				}
+				if subtitleFn() {
+					return mygostyle.Px(2)
+				}
+				return mygostyle.Px(flowGap(childSlot.prevVal.Get(), childSlot.val.Get(), gap))
+			}
 			spacer.Style(
 				mygostyle.NoShrink(true),
 				mygostyle.AlignSelf(mygostyle.Stretch),
-				mygostyle.Height(func() mygostyle.Length {
-					gap := gapFn()
-					if !flowsFn() {
-						return mygostyle.Px(gap)
-					}
-					if subtitleFn() {
-						return mygostyle.Px(2)
-					}
-					return mygostyle.Px(flowGap(childSlot.prevVal.Get(), childSlot.val.Get(), gap))
-				}),
+				mygostyle.Height(spacerHeight),
 			)
 		}
 		r.pieceSlot(k, depth, childAt, childAs)
@@ -1835,36 +1836,34 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 	}
 }
 
-func widthAttr(value any) (mygostyle.Attr, bool) {
+func parseLength(value any) (mygostyle.Length, bool) {
 	switch v := value.(type) {
 	case float64:
 		if v >= 0 {
-			return mygostyle.Width(mygostyle.Px(float32(min(v, 4096)))), true
+			return mygostyle.Px(float32(min(v, 4096))), true
 		}
 	case string:
 		v = strings.TrimSpace(v)
 		if share, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 32); err == nil && share >= 0 && strings.HasSuffix(v, "%") {
-			return mygostyle.Width(mygostyle.Percent(float32(min(share, 100)))), true
+			return mygostyle.Percent(float32(min(share, 100))), true
 		} else if size, err := strconv.ParseFloat(strings.TrimSuffix(v, "px"), 32); err == nil && size >= 0 {
-			return mygostyle.Width(mygostyle.Px(float32(min(size, 4096)))), true
+			return mygostyle.Px(float32(min(size, 4096))), true
 		}
+	}
+	var zero mygostyle.Length
+	return zero, false
+}
+
+func widthAttr(value any) (mygostyle.Attr, bool) {
+	if l, ok := parseLength(value); ok {
+		return mygostyle.Width(l), true
 	}
 	return mygostyle.Attr{}, false
 }
 
 func heightAttr(value any) (mygostyle.Attr, bool) {
-	switch v := value.(type) {
-	case float64:
-		if v >= 0 {
-			return mygostyle.Height(mygostyle.Px(float32(min(v, 4096)))), true
-		}
-	case string:
-		v = strings.TrimSpace(v)
-		if share, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 32); err == nil && share >= 0 && strings.HasSuffix(v, "%") {
-			return mygostyle.Height(mygostyle.Percent(float32(min(share, 100)))), true
-		} else if size, err := strconv.ParseFloat(strings.TrimSuffix(v, "px"), 32); err == nil && size >= 0 {
-			return mygostyle.Height(mygostyle.Px(float32(min(size, 4096)))), true
-		}
+	if l, ok := parseLength(value); ok {
+		return mygostyle.Height(l), true
 	}
 	return mygostyle.Attr{}, false
 }

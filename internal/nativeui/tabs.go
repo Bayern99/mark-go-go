@@ -457,6 +457,7 @@ func (s *Shell) documents(a Actions, viewport func() float32) {
 
 					closeLabel := func() string { return portrait.JoinKey("Close ", label()) }
 					closeTab := portrait.QuietIconButton(portrait.IconX, "").
+						Key(portrait.BoxKey(ui.Untrack(closeLabel))).
 						Label(closeLabel).
 						Style(
 							tabCloseBtnStyle,

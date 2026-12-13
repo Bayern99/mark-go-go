@@ -28,7 +28,7 @@ func SceneWindow(snapshot workspace.WorkspaceSnapshot, navigation workspace.NavS
 	if snapshot.ActiveID != "" {
 		doc := nativeeditor.New(source)
 		doc.SetEditorTokens(w.editorTokens.Get)
-		w.documents[snapshot.ActiveID] = &openDocument{source: doc, published: doc.Version()}
+		w.documents[snapshot.ActiveID] = &openDocument{source: doc, published: doc.Version(), tokensBound: true}
 	}
 	return w
 }
@@ -85,7 +85,6 @@ func (w *Window) DrawDialog() {
 	} else if w.sceneThemeSet && w.win == nil && !w.shell.ready {
 		portrait.SetTheme(w.sceneSpace, w.sceneDark)
 	}
-	w.runOnDraw()
 	ui.Watch(w.onDrawTick.Get, func(_, _ uint64) {
 		w.runOnDraw()
 	})
@@ -94,7 +93,7 @@ func (w *Window) DrawDialog() {
 		tick uint64
 	}
 	themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Style(
-		s.Position(s.Absolute), s.Width(0), s.Height(0),
+		s.Position(s.Absolute), s.Width(collapsible), s.Height(collapsible),
 	).Children(func() {
 		ui.DynamicOn(func() dialogKey {
 			return dialogKey{d: w.dialogSig.Get(), tick: w.dialogTick.Get()}

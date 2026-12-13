@@ -17,7 +17,7 @@ type ToastSpec struct {
 }
 
 var (
-	toastViewportStyle = s.Of(s.Padding(16), s.Align(s.End), s.Gap(8))
+	toastViewportStyle = s.Of(s.Position(s.Absolute), s.Bottom(16), s.Right(16), s.Align(s.End), s.Gap(8))
 	toastRootBase      = s.Of(s.Direction(s.Horizontal), s.Gap(10), s.Padding(10, 12), s.Radius(Radii.L), s.MaxWidth(380), s.Align(s.Center), s.BorderWidth(0.5))
 	toastColStyle      = s.Of(s.Grow(1), s.MinWidth(0))
 	toastTitleStyle    = s.Of(Type.UI.Attr(), s.FontWeight(600), s.MaxLines(2), s.Ellipsis("…"))

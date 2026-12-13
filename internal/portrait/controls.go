@@ -321,9 +321,6 @@ func popover(anchor ui.Element, open *ui.Signal[bool], spec PopoverSpec, build f
 	if place.Offset == 0 {
 		place.Offset = Form.PopoverPad
 	}
-	if spec.Width == 0 {
-		place.MatchWidth = true
-	}
 	widthStyle := s.Attr{}
 	if spec.Width > 0 {
 		widthStyle = s.Width(spec.Width)
@@ -336,6 +333,12 @@ func popover(anchor ui.Element, open *ui.Signal[bool], spec PopoverSpec, build f
 		popStyle := popoverPopAttr()
 		if spec.Width > 0 {
 			panel.Style(popoverPanelBaseStyle, widthStyle, popStyle, motion)
+		} else if !place.MatchWidth {
+			if w := anchor.Bounds().W; w > 0 {
+				panel.Style(popoverPanelBaseStyle, s.MinWidth(w), popStyle, motion)
+			} else {
+				panel.Style(popoverPanelBaseStyle, popStyle, motion)
+			}
 		} else {
 			panel.Style(popoverPanelBaseStyle, popStyle, motion)
 		}

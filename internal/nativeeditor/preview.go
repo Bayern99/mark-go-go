@@ -401,7 +401,8 @@ func (p *previewLayout) inlineContent(src string, b *parser.Block, inlines []par
 							}
 							w, h := ui.ImageSize(img)
 							scale := min(float32(1), 68/max(1, w), 24/max(1, h))
-							view := ui.Image(func() ui.ImageSource { return img }).Style(s.Width(max(1, w*scale)), s.Height(max(1, h*scale))).Label(label)
+							imgW, imgH := max(1, w*scale), max(1, h*scale)
+							view := ui.Image(func() ui.ImageSource { return img }).Style(s.Width(imgW), s.Height(imgH)).Label(label)
 							if title != "" {
 								view.Tooltip(title)
 							}
@@ -634,9 +635,10 @@ func (p *previewLayout) standaloneImages(snap previewText, blockIndex int, inlin
 							}
 							w, h := ui.ImageSize(src)
 							scale := min(float32(1), maxWidth/max(1, w), float32(420)/max(1, h))
+							imgW, imgH := max(1, w*scale), max(1, h*scale)
 							img := ui.Image(func() ui.ImageSource { return src }).Style(
-								s.Width(max(1, w*scale)),
-								s.Height(max(1, h*scale)),
+								s.Width(imgW),
+								s.Height(imgH),
 								s.AlignSelf(s.Center),
 								s.Radius(portrait.Radii.M),
 								s.Overflow(s.Clip),
@@ -654,16 +656,22 @@ func (p *previewLayout) standaloneImages(snap previewText, blockIndex int, inlin
 	})
 }
 
+const (
+	compactPageBreakpoint float32 = 640
+	compactPageTopMargin  float32 = 12
+)
+
 func pageMargin(line int, above bool, height float32) editor.Block {
 	return editor.Block{Line: line, Above: above, Height: height, Content: func(e ui.Element, _ editor.Block) {
 		c := ui.Current()
 		size := c.Size()
-		e.Style(s.Height(func() float32 {
-			if above && size.Get().Width <= 640 {
-				return 12
+		marginHeight := func() float32 {
+			if above && size.Get().Width <= compactPageBreakpoint {
+				return compactPageTopMargin
 			}
 			return height
-		}))
+		}
+		e.Style(s.Height(marginHeight))
 	}}
 }
 

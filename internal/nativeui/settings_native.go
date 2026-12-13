@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/export/pdf"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -651,7 +650,7 @@ func (s *Shell) spaceGallery(a Actions, groups [][]portrait.Space) {
 							thumbnail, _ = thumbnails.CachedThumb(space, k.dark)
 						}
 						selected := func() bool { return s.currentSpace().Name == space.Name }
-						tile := spaceGalleryCard(space, selected, k.dark, thumbnail)
+						tile := portrait.SpaceCardReactive(space, selected, k.dark, thumbnail)
 						tile.OnClick(func() {
 							if a.SetSpace != nil {
 								s.noteSpaceTrigger(false)
@@ -667,173 +666,6 @@ func (s *Shell) spaceGallery(a Actions, groups [][]portrait.Space) {
 			}
 		})
 	})
-}
-
-func spaceGalleryCard(space portrait.Space, selected func() bool, dark bool, plate *ui.Bitmap) ui.Element {
-	c := ui.Current()
-	scheme := space.In(dark)
-	description := fmt.Sprintf("%s. %s. Mark #%02X%02X%02X. Accent #%02X%02X%02X.", space.Element, scheme.PigmentNames(),
-		scheme.Mark.R, scheme.Mark.G, scheme.Mark.B, scheme.Accent.R, scheme.Accent.G, scheme.Accent.B)
-	card := ui.ButtonBase().Key(portrait.BoxKey(portrait.JoinKey("settings-space-", space.Name))).
-		Label(portrait.JoinKey("Space: ", space.Label)).Description(description).AccessSelected(selected).
-		Style(style.Grow(1), style.MinWidth(0), style.Radius(portrait.Radii.M))
-	hovered := ui.NewSignal(false)
-	pressed := ui.NewSignal(false)
-	card.OnHover(hovered.Set)
-	card.OnPress(pressed.Set)
-	banner := space.Polarity == portrait.PolarityHarmony
-	isHovered := func() bool { return hovered.Get() && c.Preferences().Hover() }
-	previewAt := ui.NewSignal(time.Time{})
-	ui.Watch(func() [4]bool {
-		return [4]bool{card.FocusVisible(), isHovered(), pressed.Get(), selected()}
-	}, func(st, _ [4]bool) {
-		focusVis, hov, prs, sel := st[0], st[1], st[2], st[3]
-		switch {
-		case focusVis && !prs:
-			previewAt.Set(c.Now().Add(-portrait.Motion.Morph))
-		case !hov || prs || sel || c.KeyboardInput():
-			previewAt.Set(time.Time{})
-		case previewAt.Peek().IsZero():
-			previewAt.Set(c.Now().Add(320 * time.Millisecond))
-		}
-	})
-	card.Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(portrait.Form.HelpGap)).Children(func() {
-			photo := ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.Radius(portrait.Radii.M), style.Overflow(style.Clip))
-			if banner {
-				photo.Style(style.Height(portrait.Settings.SpaceBannerWidth / portrait.Settings.SpaceAspect))
-			} else {
-				photo.Style(style.AspectRatio(portrait.Settings.SpaceAspect))
-			}
-			if plate == nil {
-				space.Preview(photo, dark)
-			}
-			photo.Children(func() {
-				if plate != nil {
-					focalY := space.FocalY
-					if banner {
-						focalY = 0.72
-					}
-					ui.Image(plate).Fit(ui.Cover).ObjectPosition(space.FocalX, focalY).Style(style.Width(style.Fill), style.Height(style.Fill)).IgnoreInput(true).AccessHidden(true)
-				}
-				if banner {
-					veil := scheme.From.Mix(scheme.Paper, 0.3)
-					ui.Column().Style(
-						style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
-						style.Justify(style.Center), style.Align(style.Start), style.Padding(0, portrait.Settings.RowPadX), style.Gap(portrait.Form.HelpGap),
-						ui.GradientFill(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-							{Color: veil.Alpha(0.98)}, {Color: veil.Alpha(0.84), At: 0.22}, {Color: veil.Alpha(0), At: 0.72},
-						}}),
-					).Children(func() {
-						ui.Text(space.Label).Style(portrait.Type.H4.Attr(), style.FixedLineHeight(portrait.Type.UI.Leading+2), style.FontWeight(600), style.TextColor(style.Palette.Text), style.SingleLine(true))
-						portrait.Caption(space.Element).Style(portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Ink2 }), style.SingleLine(true))
-						ui.Row().Style(style.Gap(3), style.Padding(portrait.Form.HelpGap, 0, 0, 0)).AccessHidden(true).Children(func() {
-							for _, item := range portrait.SpaceGalleryGroups()[1] {
-								ui.Box().Style(style.Width(15), style.Height(4), style.Radius(2), style.Background(item.In(dark).Accent))
-							}
-						})
-					})
-				}
-				ui.Show(func() bool { return !previewAt.Get().IsZero() }, func() {
-					box := ui.Box().Style(
-						style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
-					).IgnoreInput(true).AccessHidden(true)
-					var showAt time.Time
-					ui.Effect(func() {
-						showAt = previewAt.Get()
-						box.Repaint()
-					})
-					box.Draw(func(p *ui.Painter, r ui.Rect) {
-						if !showAt.IsZero() {
-							paintSpaceGalleryPreview(p, r, scheme, dark, banner, showAt)
-						}
-					})
-				})
-				ui.Show(func() bool { return selected() || isHovered() || pressed.Get() }, func() {
-					ui.Box().Style(
-						style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Radius(portrait.Radii.M),
-						style.Dynamic(func() style.Attr {
-							tok := portrait.TokensOf(c)
-							var base style.Attr
-							if selected() {
-								base = style.Of(style.BorderWidth(portrait.Settings.SpaceSelectionRing), style.BorderColor(tok.Colors.Accent), style.Shadow(style.BoxShadow{Spread: 1, Color: tok.Colors.Paper, Inset: true}))
-							} else {
-								base = style.Of(style.BorderWidth(1), style.BorderColor(tok.Colors.Accent.Alpha(0.78)))
-							}
-							if pressed.Get() {
-								return style.Of(base, style.Background(tok.Colors.Ink.Alpha(0.1)))
-							}
-							return base
-						}),
-					).IgnoreInput(true).AccessHidden(true)
-					ui.Show(selected, func() {
-						ui.Box().Style(
-							style.Position(style.Absolute), style.Top(portrait.Form.Gap), style.Right(portrait.Form.Gap),
-							style.Radius(portrait.Radii.Pill), style.Width(portrait.IconSizes.L), style.Height(portrait.IconSizes.L),
-							style.Background(style.Palette.Accent), style.Align(style.Center), style.Justify(style.Center),
-						).IgnoreInput(true).AccessHidden(true).
-							Children(func() { portrait.Glyph(portrait.IconCheck, portrait.IconSizes.XS, style.Palette.AccentText) })
-					})
-				})
-			})
-			if !banner {
-				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(portrait.Form.Gap), style.Align(style.Center)).Children(func() {
-					ui.Box().Style(style.Width(8), style.Height(8), style.Radius(portrait.Radii.Pill), style.NoShrink(true), style.Background(scheme.Accent)).AccessHidden(true)
-					portrait.Label(space.Label).Style(
-						style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.Ellipsis("…"),
-						style.Dynamic(func() style.Attr {
-							if selected() {
-								return style.Of(style.FontWeight(600), style.TextColor(style.Palette.Accent))
-							}
-							return style.Of(style.FontWeight(400), style.TextColor(style.Palette.Text))
-						}),
-					)
-				})
-				portrait.Caption(space.Element).Style(style.Width(style.Fill), style.MaxLines(1), style.Ellipsis("…"))
-			}
-		})
-	})
-	return card
-}
-
-func paintSpaceGalleryPreview(p *ui.Painter, r ui.Rect, scheme portrait.Scheme, dark, banner bool, show time.Time) {
-	elapsed := p.Now().Sub(show)
-	if elapsed < 0 {
-		p.RepaintAfter(-elapsed)
-		return
-	}
-	w := min(float32(124), r.W*0.76, r.H*1.4)
-	if banner && r.W < 310 {
-		return
-	}
-	x := r.X + (r.W-w)/2
-	if banner {
-		x = r.X + r.W - w - 36
-	}
-	h := w * 0.56
-	y := r.Y + (r.H-h)/2
-	alpha := float32(1)
-	if elapsed < portrait.Motion.Morph && !p.Preferences().ReduceMotion {
-		alpha = portrait.Motion.EaseOut.Easing()(float32(elapsed) / float32(portrait.Motion.Morph))
-		y += 3 * (1 - alpha)
-		p.RepaintNext()
-	}
-	ink := portrait.Resolve(portrait.DefaultSpace, dark).Colors.Ink
-	box := ui.Rect{X: x, Y: y, W: w, H: h}
-	p.Shadow(box, 5, 0, 2, 5, 0, style.RGBA(0, 0, 0, 0.26*alpha))
-	p.FillGradient(box, ui.LinearGradient{From: scheme.From.Alpha(alpha), To: scheme.To.Alpha(alpha), Angle: 158}, 5)
-	p.Border(box, ink.Alpha(0.14*alpha), 0.7, 5)
-	part := func(left, top, width, height, radius float32, color style.Color) {
-		p.Fill(ui.Rect{X: x + left*w, Y: y + top*h, W: width * w, H: height * h}, color.Alpha(alpha), radius)
-	}
-	part(.28, .06, .68, .88, 3, scheme.Paper)
-	part(.04, .2, .20, .13, 2, scheme.Accent)
-	part(.06, .43, .15, .046, 1, ink.Alpha(.52))
-	part(.06, .56, .11, .046, 1, ink.Alpha(.52))
-	part(.36, .22, .29, .078, 1, ink)
-	part(.36, .41, .51, .046, 1, ink.Alpha(.48))
-	part(.36, .53, .42, .046, 1, ink.Alpha(.48))
-	part(.36, .71, .23, .045, 1, scheme.Accent)
 }
 
 func (f *galleryFocus) bind(tile ui.Element, rows [][]portrait.Space, x, y int) {

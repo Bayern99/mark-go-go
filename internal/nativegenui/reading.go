@@ -661,7 +661,7 @@ func (r *Reading) node(id string, parents map[string]bool) {
 					itemQuote := item.Quote
 					b.Children(func() {
 						box := ui.Row().Style(
-							style.Width(16), style.Height(16), style.NoShrink(true),
+							style.Width(portrait.IconSizes.M), style.Height(portrait.IconSizes.M), style.NoShrink(true),
 							style.Margin(6, 0, 0, 0), style.Radius(4), style.BorderWidth(1),
 							style.Align(style.Center), style.Justify(style.Center),
 							portrait.DynamicStyle(func(tok *portrait.Tokens) style.Attr {

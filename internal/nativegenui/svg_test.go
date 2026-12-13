@@ -64,7 +64,7 @@ func TestSvgPixelRegressionScalesViewBoxToAvailableWidth(t *testing.T) {
 		if strings.Contains(text, "was left out") || strings.Contains(text, "not a component") {
 			t.Fatalf("width %d:\n%s", width, text)
 		}
-		drawingBox, ok := tt.Access("Two shapes")
+		drawingBox, ok := tt.AccessNamed("Two shapes")
 		if !ok || drawingBox.Role != ui.RoleImage {
 			t.Fatalf("width %d: no accessible drawing in %v", width, tt.AccessAll())
 		}
@@ -139,7 +139,7 @@ func TestSvgRasterizesAtViewBoxAndDeviceScale(t *testing.T) {
 			if got, want := img.Bounds().Dx(), width*deviceScale; got != want {
 				t.Fatalf("the frame is %d pixels wide, want %d at %dx scale", got, want, deviceScale)
 			}
-			box, ok := tt.Access("HiDPI drawing")
+			box, ok := tt.AccessNamed("HiDPI drawing")
 			if !ok {
 				t.Fatal("no accessible drawing")
 			}
@@ -174,7 +174,7 @@ func TestSvgLargePathsStayWithinPathSpanLimit(t *testing.T) {
 				t.Fatalf("the large path was dropped:\n%s", text)
 			}
 			tt.SetScale(deviceScale)
-			box, ok := tt.Access("Large drawing")
+			box, ok := tt.AccessNamed("Large drawing")
 			if !ok {
 				t.Fatal("no accessible drawing")
 			}

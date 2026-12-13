@@ -91,17 +91,17 @@ func TestOpenExpandsReadOnlyChildListTemplates(t *testing.T) {
 	}
 	renderedSources := []string{}
 	var reader Reading
-	reader.Sources = func(_ *ui.Context, node Node) {
+	reader.Sources = func(node Node) {
 		if len(node.Sources) > 0 && !slices.Contains(renderedSources, node.ID) {
 			renderedSources = append(renderedSources, node.ID)
 		}
 	}
 	reader.Load(first)
 	tt := ui.NewTester(reader.View, 600, 400)
-	if _, ok := tt.Access("Alpha"); !ok {
+	if _, ok := tt.AccessNamed("Alpha"); !ok {
 		t.Fatal("first generated row was not visible in the native reader")
 	}
-	if _, ok := tt.Access("Beta"); !ok {
+	if _, ok := tt.AccessNamed("Beta"); !ok {
 		t.Fatal("second generated row was not visible in the native reader")
 	}
 	if len(renderedSources) != 2 || renderedSources[0] == renderedSources[1] {
@@ -185,7 +185,7 @@ func TestOpenResolvesPureBasicFunctionCallsAndReadingShowsTheResult(t *testing.T
 	var reader Reading
 	reader.Load(surface)
 	tt := ui.NewTester(reader.View, 600, 360)
-	if _, ok := tt.Access("Hello Mira! Ada ${literal}"); !ok {
+	if _, ok := tt.AccessNamed("Hello Mira! Ada ${literal}"); !ok {
 		t.Fatal("formatted text was not visible in the native reader")
 	}
 }
@@ -211,7 +211,7 @@ func TestOpenResolvesBasicNumberDateAndPluralFunctions(t *testing.T) {
 	var reader Reading
 	reader.Load(surface)
 	tt := ui.NewTester(reader.View, 600, 360)
-	if _, ok := tt.Access("1,234.57"); !ok {
+	if _, ok := tt.AccessNamed("1,234.57"); !ok {
 		t.Fatal("formatted number was not visible in the native reader")
 	}
 }

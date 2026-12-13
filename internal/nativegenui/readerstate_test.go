@@ -38,14 +38,14 @@ func opened(t *testing.T, file string) *nativegenui.Surface {
 func drag(t *testing.T, tt *ui.Tester, name string, from, to float32) {
 	t.Helper()
 	tt.Frame()
-	slider, ok := tt.Access(name)
+	slider, ok := tt.AccessNamed(name)
 	if !ok {
 		t.Fatalf("no slider named %s", name)
 	}
 	box := slider.Bounds
-	tt.Press(box.X+box.W*from, box.Y+box.H/2)
-	tt.Move(box.X+box.W*to, box.Y+box.H/2)
-	tt.Release(box.X+box.W*to, box.Y+box.H/2)
+	tt.Press(ui.Point{X: box.X + box.W*from, Y: box.Y + box.H/2}, 0)
+	tt.MoveTo(ui.Point{X: box.X + box.W*to, Y: box.Y + box.H/2})
+	tt.Release(ui.Point{X: box.X + box.W*to, Y: box.Y + box.H/2})
 }
 
 var budgetPlan = []string{
@@ -73,10 +73,10 @@ func TestAnUpdateOfOneStatementKeepsWhatTheReaderChangedInTheOthers(t *testing.T
 	if !strings.Contains(got, "New risks") || strings.Contains(got, "Old risks") {
 		t.Fatalf("the update is not shown:\n%s", got)
 	}
-	if slider, _ := tt.Access("Months"); slider.Now != 8 || !strings.Contains(got, "Total $1,200") {
+	if slider, _ := tt.AccessNamed("Months"); slider.Now != 8 || !strings.Contains(got, "Total $1,200") {
 		t.Errorf("the update reset the months the reader chose: the slider reads %v in\n%s", slider.Now, got)
 	}
-	if box, _ := tt.Access("Reviewed"); !box.Checked {
+	if box, _ := tt.AccessNamed("Reviewed"); !box.Checked {
 		t.Error("the update cleared the box the reader ticked")
 	}
 
@@ -101,7 +101,7 @@ func TestGoingBackToTheEarlierViewKeepsWhatTheReaderChangedInWhatItStillDeclares
 	if !strings.Contains(got, "Old risks") || strings.Contains(got, "Rate") || strings.Contains(got, "never defined") {
 		t.Fatalf("the earlier view is not shown as it was written:\n%s", got)
 	}
-	if slider, _ := tt.Access("Months"); slider.Now != 8 || !strings.Contains(got, "Total $1,200") {
+	if slider, _ := tt.AccessNamed("Months"); slider.Now != 8 || !strings.Contains(got, "Total $1,200") {
 		t.Errorf("going back reset the months the reader chose: the slider reads %v in\n%s", slider.Now, got)
 	}
 }
@@ -114,10 +114,10 @@ func TestAWholeNewViewStartsFromItsOwnDefaultsWhoeverWroteIt(t *testing.T) {
 	chosen := func(view string, months float64, total string, reviewed bool) {
 		t.Helper()
 		got := texts(tt)
-		if slider, _ := tt.Access("Months"); slider.Now != months || !strings.Contains(got, total) {
+		if slider, _ := tt.AccessNamed("Months"); slider.Now != months || !strings.Contains(got, total) {
 			t.Errorf("%s: the slider reads %v, want %v and %s in\n%s", view, slider.Now, months, total, got)
 		}
-		if box, _ := tt.Access("Reviewed"); box.Checked != reviewed {
+		if box, _ := tt.AccessNamed("Reviewed"); box.Checked != reviewed {
 			t.Errorf("%s: the box is ticked: %t, want %t", view, box.Checked, reviewed)
 		}
 	}
@@ -165,12 +165,12 @@ func TestTheCardBeingUpdatedShowsAPlaceholderInItsPlaceWhileTheOthersStayReadabl
 		`risks = Source(["s"], [Card([Title("Risks", "md"), Text("Lead costs may rise."), Text("The venue may slip."), Text("The budget lapses in December.")])])`,
 		`after = Card([Text("Next quarter")])`,
 	})))
-	reader.Sources = func(c *ui.Context, n nativegenui.Node) {
-		portrait.SecondaryButton(c, "Update "+n.ComponentID, "Update "+n.ComponentID)
+	reader.Sources = func(n nativegenui.Node) {
+		portrait.SecondaryButton("Update "+n.ComponentID, "Update "+n.ComponentID)
 	}
 	for _, width := range []int{760, 360} {
-		reader.Replacing = nil
-		tt := ui.NewTester(reader.View, width, 900)
+		reader.SetReplacing(nil)
+		tt := ui.NewTester(reader.View, float32(width), 900)
 		before := texts(tt)
 		risk, _ := tt.Find("The venue may slip.")
 		next, _ := tt.Find("Next quarter")
@@ -178,7 +178,7 @@ func TestTheCardBeingUpdatedShowsAPlaceholderInItsPlaceWhileTheOthersStayReadabl
 			t.Fatalf("width %v: before the update %v is busy, in\n%s", width, busy(tt), before)
 		}
 
-		reader.Replacing = []string{"risks"}
+		reader.SetReplacing([]string{"risks"})
 		during := texts(tt)
 		if !strings.Contains(during, "Updating card…") || strings.Contains(during, "The venue may slip.") || strings.Contains(during, "Update risks") {
 			t.Errorf("width %v: the card being updated does not show a placeholder in its place:\n%s", width, during)
@@ -201,7 +201,7 @@ func TestTheCardBeingUpdatedShowsAPlaceholderInItsPlaceWhileTheOthersStayReadabl
 			t.Errorf("width %v: the card below drifted from %+v to %+v as the update went on", width, next, still)
 		}
 
-		reader.Replacing = nil
+		reader.SetReplacing(nil)
 		drag(t, tt, "Months", 0.8, 0.2)
 		after := texts(tt)
 		back, _ := tt.Find("The venue may slip.")
@@ -222,8 +222,8 @@ func TestAConditionalSourceBelongsToItsOwnStatementDuringAnUpdate(t *testing.T) 
 		`qdrant_details = Source(["s"], [Text("Qdrant details")])`,
 		`milvus_details = Source(["s"], [Text("Milvus details")])`,
 	})))
-	reader.Sources = func(c *ui.Context, n nativegenui.Node) {
-		portrait.SecondaryButton(c, "Update "+n.ComponentID, "Update "+n.ComponentID)
+	reader.Sources = func(n nativegenui.Node) {
+		portrait.SecondaryButton("Update "+n.ComponentID, "Update "+n.ComponentID)
 	}
 	tt := ui.NewTester(reader.View, 640, 600)
 	before := texts(tt)
@@ -231,7 +231,7 @@ func TestAConditionalSourceBelongsToItsOwnStatementDuringAnUpdate(t *testing.T) 
 		t.Fatalf("the visible source offers the wrong statement for Update card:\n%s", before)
 	}
 
-	reader.Replacing = []string{"qdrant_details"}
+	reader.SetReplacing([]string{"qdrant_details"})
 	during := texts(tt)
 	if !strings.Contains(during, "Updating card…") || strings.Contains(during, "Qdrant details") {
 		t.Errorf("the conditional statement has no update placeholder:\n%s", during)
@@ -251,7 +251,7 @@ func TestAPlaceholderInARowLeavesItsNeighboursWhereTheyWere(t *testing.T) {
 		`first = Card([Source(["s"], [Text("First")])])`,
 		`second = Card([Text("Second")])`,
 	})))
-	reader.Sources = func(c *ui.Context, n nativegenui.Node) { ui.Text(c, "From "+n.ComponentID) }
+	reader.Sources = func(n nativegenui.Node) { ui.Text("From " + n.ComponentID) }
 	tt := ui.NewTester(reader.View, 760, 600)
 	texts(tt)
 	for _, replaced := range []string{"left", "first"} {
@@ -259,7 +259,7 @@ func TestAPlaceholderInARowLeavesItsNeighboursWhereTheyWere(t *testing.T) {
 		for _, name := range []string{"Left", "Right", "Wide", "First", "Second"} {
 			before[name], _ = tt.Find(name)
 		}
-		reader.Replacing = []string{replaced}
+		reader.SetReplacing([]string{replaced})
 		texts(tt)
 		texts(tt)
 		for name, was := range before {
@@ -274,7 +274,7 @@ func TestAPlaceholderInARowLeavesItsNeighboursWhereTheyWere(t *testing.T) {
 				t.Errorf("while %s is updated, %s moved from %+v to %+v", replaced, name, was, now)
 			}
 		}
-		reader.Replacing = nil
+		reader.SetReplacing(nil)
 		texts(tt)
 	}
 }

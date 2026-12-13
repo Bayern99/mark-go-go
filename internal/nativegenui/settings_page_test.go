@@ -12,6 +12,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -66,9 +67,9 @@ func applyTestSettings(settings *workspace.Settings, patch workspace.SettingsPat
 
 func pageTester(p *panel, query string) *ui.Tester {
 	page := p.settingsPage()
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			page.Draw(c, nativeui.SettingsQuery{Text: query})
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+			page.Draw(nativeui.SettingsQuery{Text: query})
 		})
 	}, 640, 900)
 	app.Frame()
@@ -81,7 +82,7 @@ func chooseBackend(t *testing.T, app *ui.Tester, name string) {
 	if !ok {
 		t.Fatalf("no %s backend card; texts: %q", name, app.Texts())
 	}
-	app.ClickAt(card.Bounds.X+card.Bounds.W/2, card.Bounds.Y+card.Bounds.H/2)
+	app.ClickAt(ui.Point{X: card.Bounds.X + card.Bounds.W/2, Y: card.Bounds.Y + card.Bounds.H/2})
 	app.Frame()
 }
 
@@ -185,10 +186,12 @@ func TestBackendCardsShowEachBackendsStatus(t *testing.T) {
 	}
 
 	p.status(genui.BackendPi).busy = true
+	p.bump()
 	app.Frame()
 	if card, ok := app.AccessByRole(ui.RoleRadio, "Pi backend"); !ok || card.Description != "Status: Testing…" {
 		t.Fatalf("busy Pi card = %+v, present=%t", card, ok)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestPiReadyConnectionExplainsTheSandboxWithoutInstallCopy(t *testing.T) {
@@ -252,7 +255,7 @@ func TestTestAndRefreshReportsTheBackendAndLoadsItsModels(t *testing.T) {
 	if !ok {
 		t.Fatalf("the model row has no menu: %q", app.Texts())
 	}
-	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	app.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	app.Frame()
 	if !app.HasText("6 Sol") || !app.HasText("6 Luna") {
 		t.Fatalf("the refreshed models are not on offer: %q", app.Texts())
@@ -397,19 +400,19 @@ func TestThePanelOptionsShowTheReadOnlyBackendSummaryAndConfigure(t *testing.T) 
 	settings := workspace.DefaultSettings()
 	p, _ := settingsPanel(t, settings)
 	v := &documentView{options: true}
-	app := ui.NewTester(func(c *ui.Context) { p.drawCommandDock(c, v, workspace.DocumentInfo{}, false) }, 520, 120)
+	app := ui.NewTester(func() { p.drawCommandDock(v, workspace.DocumentInfo{}, false) }, 520, 120)
 	app.Frame()
 	if !app.HasText("Antigravity · Agent default") {
 		t.Fatalf("the panel does not summarise the backend and model: %q", app.Texts())
 	}
-	if _, ok := app.Access("Configure GenUI"); !ok {
+	if _, ok := app.AccessNamed("Configure GenUI"); !ok {
 		t.Fatalf("the panel offers no way into the settings: %q", app.Texts())
 	}
 
 	settings.GenUI.Backends[genui.BackendAntigravity] = workspace.GenUIBackend{Command: "agy", Args: []string{"acp"}}
 	p, _ = settingsPanel(t, settings)
 	v = &documentView{options: true}
-	app = ui.NewTester(func(c *ui.Context) { p.drawCommandDock(c, v, workspace.DocumentInfo{}, false) }, 520, 120)
+	app = ui.NewTester(func() { p.drawCommandDock(v, workspace.DocumentInfo{}, false) }, 520, 120)
 	app.Frame()
 	if !app.HasText("Antigravity · Agent default") {
 		t.Fatalf("an empty model is not reported as the agent's own: %q", app.Texts())
@@ -467,7 +470,7 @@ func clickButton(t *testing.T, app *ui.Tester, name string) {
 	if !ok {
 		t.Fatalf("no button %q; texts: %q", name, app.Texts())
 	}
-	app.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	app.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	app.Frame()
 }
 
@@ -477,7 +480,7 @@ func clickField(t *testing.T, app *ui.Tester, name string) {
 		if info.Name != name || !info.Focusable {
 			continue
 		}
-		app.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		app.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		app.Frame()
 		return
 	}
@@ -635,8 +638,8 @@ func TestUnsetPanelOffersSetupInsteadOfGeneration(t *testing.T) {
 	p.openSettings = func(id string, _ bool) { opened = id }
 	p.startGeneration = func(*documentView, []string) { t.Fatal("setup started generation") }
 	v := &documentView{}
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawCommandDock(c, v, workspace.DocumentInfo{Path: "document.md"}, false)
+	app := ui.NewTester(func() {
+		p.drawCommandDock(v, workspace.DocumentInfo{Path: "document.md"}, false)
 	}, 520, 120)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleButton, "Generate"); ok {
@@ -744,7 +747,7 @@ func TestPiModelMenuCanChooseBetweenProvidersWithTheSameModelID(t *testing.T) {
 	if !ok {
 		t.Fatal("model selector is missing")
 	}
-	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	app.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	app.Frame()
 	for _, provider := range []string{"alpha", "beta"} {
 		if !app.HasText("Shared Model · " + provider) {
@@ -777,7 +780,7 @@ func TestARejectedModelChoiceDoesNotSaveTheRequestedModel(t *testing.T) {
 	if !ok {
 		t.Fatal("model selector is missing")
 	}
-	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	app.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	app.Frame()
 	if err := app.Click("model-b"); err != nil {
 		t.Fatal(err)
@@ -799,10 +802,10 @@ func TestSearchFindsAgentCommandByBackendRuns(t *testing.T) {
 func TestSearchOpensAdvancedWithoutPlayingTheExpandMotion(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
 	page := p.settingsPage()
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).FillWidth().Padding(12).Gap(8).Children(func() {
-			page.Draw(c, nativeui.SettingsQuery{Text: "agent command"})
-			portrait.SecondaryButton(c, "Following action", "Following action")
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
+			page.Draw(nativeui.SettingsQuery{Text: "agent command"})
+			portrait.SecondaryButton("Following action", "Following action")
 		})
 	}, 640, 900)
 	app.Frame()
@@ -835,8 +838,8 @@ func TestSelectedBackendWhoseCommandIsGoneOffersSetup(t *testing.T) {
 	p.openSettings = func(string, bool) {}
 	p.startGeneration = func(*documentView, []string) { t.Fatal("a missing backend started generation") }
 	v := &documentView{}
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawCommandDock(c, v, workspace.DocumentInfo{Path: "document.md"}, false)
+	app := ui.NewTester(func() {
+		p.drawCommandDock(v, workspace.DocumentInfo{Path: "document.md"}, false)
 	}, 520, 120)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleButton, "Generate"); ok {

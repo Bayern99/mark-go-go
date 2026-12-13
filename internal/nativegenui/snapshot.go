@@ -78,7 +78,11 @@ func (r *Reading) snapshotControlValue(element *openuilang.Element, path, form s
 	case "Timer":
 		seconds := math.Max(0, amount(value))
 		if state.running && seconds > 0 {
-			elapsed := max(0, math.Floor(time.Since(state.date).Seconds()))
+			now := time.Now
+			if state.now != nil {
+				now = state.now
+			}
+			elapsed := max(0, math.Floor(now().Sub(state.date).Seconds()))
 			seconds = math.Max(0, seconds-elapsed)
 		}
 		return seconds

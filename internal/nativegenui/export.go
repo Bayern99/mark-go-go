@@ -29,7 +29,7 @@ func (p *panel) exportPDF(v *documentView, d workspace.DocumentInfo, keyboard bo
 	reader := v.reader()
 	surface := reader.surface
 	if surface == nil || surface.Session == nil {
-		genUINotify(p.win, portrait.ToastSpec{ID: "genui-export", Tone: portrait.Tones.Warning, Title: "Export currently supports GenUI v3 only. Regenerate the view to export."})
+		genUINotify(p.win, portrait.ToastSpec{ID: "genui-export", Tone: defaultTokens.Tones.Warning, Title: "Export currently supports GenUI v3 only. Regenerate the view to export."})
 		return
 	}
 	format, err := export.DefaultRegistry.Lookup("genui-pdf")
@@ -38,7 +38,7 @@ func (p *panel) exportPDF(v *documentView, d workspace.DocumentInfo, keyboard bo
 		if err == nil {
 			title = format.UnavailableReason
 		}
-		genUINotify(p.win, portrait.ToastSpec{ID: "genui-export", Tone: portrait.Tones.Warning, Title: title})
+		genUINotify(p.win, portrait.ToastSpec{ID: "genui-export", Tone: defaultTokens.Tones.Warning, Title: title})
 		return
 	}
 	root, problems := reader.exportSnapshot()
@@ -88,7 +88,7 @@ func (p *panel) exportPDF(v *documentView, d workspace.DocumentInfo, keyboard bo
 func (p *panel) exportHTML(v *documentView, d workspace.DocumentInfo, keyboard bool) {
 	surface := v.reading.surface
 	if surface == nil || surface.Session == nil {
-		genUINotify(p.win, portrait.ToastSpec{ID: "genui-export", Tone: portrait.Tones.Warning, Title: "Export currently supports GenUI v3 only. Regenerate the view to export."})
+		genUINotify(p.win, portrait.ToastSpec{ID: "genui-export", Tone: defaultTokens.Tones.Warning, Title: "Export currently supports GenUI v3 only. Regenerate the view to export."})
 		return
 	}
 	root, problems := v.reading.exportSnapshot()

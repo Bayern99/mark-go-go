@@ -11,17 +11,18 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func setupPageTester(p *panel) *ui.Tester {
 	page := p.settingsPage()
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() {
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
 			if page.DrawHead != nil {
-				page.DrawHead(c, nativeui.SettingsQuery{})
+				page.DrawHead(nativeui.SettingsQuery{})
 			}
-			page.Draw(c, nativeui.SettingsQuery{})
+			page.Draw(nativeui.SettingsQuery{})
 		})
 	}, 900, 1200)
 	app.Frame()
@@ -39,8 +40,8 @@ func TestAnEmptyGenUIDocumentKeepsTheSourceAndOneSetupLink(t *testing.T) {
 	opened := ""
 	p.openSettings = func(id string, _ bool) { opened = id }
 	p.startGeneration = func(*documentView, []string) { t.Fatal("setup generated a view") }
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawReader(c, v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, "# Document", false)
+	app := ui.NewTester(func() {
+		p.drawReader(v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, "# Document", false)
 	}, 700, 600)
 	app.Frame()
 	if !app.HasText("No view yet") {
@@ -91,6 +92,8 @@ func TestAnEmptyGenUIDocumentKeepsTheSourceAndOneSetupLink(t *testing.T) {
 	if !app.HasText("Set up GenUI…") {
 		t.Fatalf("the generation area lost its setup action beside the existing view: %q", app.Texts())
 	}
+	uitest.AssertReactiveClean(t, app)
+	uitest.AssertReactiveClean(t, settingsPage)
 }
 
 func TestGenUISetupGuideOffersPiProviderAndCustomACPLoginGuidance(t *testing.T) {
@@ -454,8 +457,8 @@ func TestReadyBackendKeepsGenerationForADocumentWithoutAView(t *testing.T) {
 		return v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, true
 	}
 	p.startGeneration = func(*documentView, []string) {}
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawCommandDock(c, v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, false)
+	app := ui.NewTester(func() {
+		p.drawCommandDock(v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, false)
 	}, 520, 160)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleButton, "Set up GenUI…"); ok {

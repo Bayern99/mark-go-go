@@ -9,6 +9,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,7 +23,7 @@ func (operations *backendOperations) operation(id string) *portrait.AsyncOperati
 	}
 	operation := (*operations)[id]
 	if operation == nil {
-		operation = &portrait.AsyncOperation{}
+		operation = portrait.NewAsyncOperation()
 		(*operations)[id] = operation
 	}
 	return operation
@@ -34,14 +35,20 @@ func (operations backendOperations) reset() {
 	}
 }
 
-func (p *panel) drawSetupHead(c *ui.Context, _ nativeui.SettingsQuery) {
-	p.applyPending()
-	if p.setupRequired() {
-		p.setupStarted = true
-	}
-	if p.setupCardShown() {
-		p.drawSetupCard(c)
-	}
+func (p *panel) drawSetupHead(_ nativeui.SettingsQuery) {
+	c := ui.Current()
+	p.bindPending(c)
+	rev := p.revision()
+	ui.Dynamic(func() {
+		_ = rev.Get()
+		tok := portrait.TokensOf(c)
+		if p.setupRequired() {
+			p.setupStarted = true
+		}
+		if p.setupCardShown() {
+			p.drawSetupCard(tok)
+		}
+	})
 }
 
 func (p *panel) setupCardShown() bool {
@@ -65,7 +72,7 @@ func documentHasView(v *documentView) bool {
 	return v != nil && (v.snapshot.Exists || v.reading.surface != nil)
 }
 
-func (p *panel) drawSetupCard(c *ui.Context) ui.Element {
+func (p *panel) drawSetupCard(tok *portrait.Tokens) ui.Element {
 	active, _ := p.settings.GenUI.Active()
 	state := p.status(active)
 	info, _ := genui.BackendByID(active)
@@ -86,18 +93,19 @@ func (p *panel) drawSetupCard(c *ui.Context) ui.Element {
 	if !setUp {
 		chooseResult = check
 	}
-	return portrait.SetupCard(c, "genui-setup", portrait.SetupCardSpec{
+	return portrait.SetupCard("genui-setup", portrait.SetupCardSpec{
 		Title: "Set up GenUI",
 		Label: "GenUI setup",
 		Trailing: func() {
-			if portrait.QuietIconButton(c, portrait.IconX, "Dismiss GenUI setup").Clicked() {
+			portrait.QuietIconButton(portrait.IconX, "Dismiss GenUI setup").OnClick(func() {
 				p.setupDismissed = true
-			}
+				p.bump()
+			})
 		},
 		Build: func(setup *portrait.Setup) {
 			setup.Step(portrait.SetupStep{
 				Status:  setupStatus(setUp, stepChoose, next),
-				Tone:    setupTone(setUp),
+				Tone:    setupTone(tok, setUp),
 				Title:   "Choose a backend",
 				Detail:  chooseBackendDetail(active, setUp),
 				Actions: p.chooseBackendActions(setUp, pending, check),
@@ -108,17 +116,17 @@ func (p *panel) drawSetupCard(c *ui.Context) ui.Element {
 			}
 			setup.Step(portrait.SetupStep{
 				Status:    setupStatus(installed, stepInstall, next),
-				Tone:      setupTone(installed),
+				Tone:      setupTone(tok, installed),
 				Title:     "Install " + info.Name,
 				Detail:    installDetail(state, info),
-				Actions:   p.installActions(c, active, info, installed, next, pending, check),
+				Actions:   p.installActions(active, info, installed, next, pending, check),
 				Result:    check,
 				Diagnosis: "Searched folders and the self-check",
-				Details:   func() { p.drawDiagnosis(c, active, state, info) },
+				Details:   func() { p.drawDiagnosis(active, state, info) },
 			})
 			setup.Step(portrait.SetupStep{
 				Status: setupStatus(modelsLoaded, stepLoadModels, next),
-				Tone:   setupTone(modelsLoaded),
+				Tone:   setupTone(tok, modelsLoaded),
 				Title:  "Load models",
 				Detail: setupLoadNote,
 				Actions: []portrait.SetupAction{{
@@ -130,10 +138,10 @@ func (p *panel) drawSetupCard(c *ui.Context) ui.Element {
 				}},
 				Result: load,
 			})
-			setup.Step(p.signInStep(c, active, info, loggedIn, installed && modelsLoaded, next, pending))
+			p.drawSignInStep(tok, setup, active, info, loggedIn, installed && modelsLoaded, next, pending)
 			setup.Step(portrait.SetupStep{
 				Status: setupStatus(documentHasView(v), stepGenerate, next),
-				Tone:   setupTone(documentHasView(v)),
+				Tone:   setupTone(tok, documentHasView(v)),
 				Title:  "Generate reading view",
 				Detail: "The reading view is saved beside the document; the Markdown stays the source.",
 				Actions: []portrait.SetupAction{{
@@ -189,11 +197,11 @@ func setupStatus(done bool, stage, next setupStage) string {
 	}
 }
 
-func setupTone(done bool) portrait.Tone {
+func setupTone(tok *portrait.Tokens, done bool) portrait.Tone {
 	if done {
-		return portrait.Tones.Success
+		return tok.Tones.Success
 	}
-	return portrait.Tones.Neutral
+	return tok.Tones.Neutral
 }
 
 func setupPrimary(primary bool) portrait.Look {
@@ -239,7 +247,8 @@ func (p *panel) chooseBackendActions(setUp, pending bool, check *portrait.AsyncO
 	}}
 }
 
-func (p *panel) installActions(c *ui.Context, id string, info genui.Backend, installed bool, next setupStage, pending bool, check *portrait.AsyncOperation) []portrait.SetupAction {
+func (p *panel) installActions(id string, info genui.Backend, installed bool, next setupStage, pending bool, check *portrait.AsyncOperation) []portrait.SetupAction {
+	c := ui.Current()
 	actions := make([]portrait.SetupAction, 0, 2)
 	if url := setupGuideURL(id); url != "" {
 		address := url
@@ -263,38 +272,78 @@ func (p *panel) installActions(c *ui.Context, id string, info genui.Backend, ins
 	return actions
 }
 
-func (p *panel) drawDiagnosis(c *ui.Context, id string, state *backendStatus, info genui.Backend) {
+func (p *panel) drawDiagnosis(id string, state *backendStatus, info genui.Backend) {
 	if len(state.searchedDirs) > 0 && !backendInstalled(state.probe.Status) {
-		portrait.Caption(c, "Searched: "+strings.Join(state.searchedDirs, ", ")).Wrap()
+		portrait.Caption("Searched: " + strings.Join(state.searchedDirs, ", ")).Style(s.Wrap(true))
 	}
-	portrait.OutputBlock(c, info.Name+" self-check", setupSelfCheck(id, p.settings.GenUI.For(id)))
+	portrait.OutputBlock(info.Name+" self-check", setupSelfCheck(id, p.settings.GenUI.For(id)))
 }
 
-func (p *panel) signInStep(c *ui.Context, id string, info genui.Backend, loggedIn, confirmed bool, next setupStage, pending bool) portrait.SetupStep {
+func (p *panel) drawSignInStep(tok *portrait.Tokens, setup *portrait.Setup, id string, info genui.Backend, loggedIn, confirmed bool, next setupStage, pending bool) {
+	c := ui.Current()
 	if loggedIn {
-		return portrait.SetupStep{Status: setupStatus(confirmed, stepSignIn, next), Tone: setupTone(confirmed), Title: "Sign in if needed"}
+		setup.Step(portrait.SetupStep{Status: setupStatus(confirmed, stepSignIn, next), Tone: setupTone(tok, confirmed), Title: "Sign in if needed"})
+		return
 	}
 	if id == genui.BackendPi {
 		if p.setupProvider == "" {
 			p.setupProvider = p.settings.GenUI.For(id).Provider
 		}
-		provider := strings.TrimSpace(p.setupProvider)
-		command := strings.Join(append(append([]string{info.LoginCommand}, info.LoginArgs...), providerOr(provider)), " ")
-		return portrait.SetupStep{
-			Status:  "Needs sign-in",
-			Tone:    portrait.Tones.Warning,
-			Title:   "Sign in to " + info.Name,
-			Detail:  "Run `" + command + "` in Terminal, then choose Load models again.",
-			Actions: p.piSignInActions(c, id, command, provider, next, pending),
-			Slot: func() {
-				field := portrait.TextField(c.Key("genui-pi-provider"), &p.setupProvider, portrait.FieldSpec{Label: "Pi provider", Placeholder: "provider", Size: portrait.Form.FieldCompact})
-				field.Frame().MaxWidth(portrait.Form.ListMax)
-			},
+		if p.setupProviderSig == nil {
+			p.setupProviderSig = ui.NewSignal(p.setupProvider)
 		}
+		providerSig := p.setupProviderSig
+		piCommand := func(raw string) string {
+			provider := strings.TrimSpace(raw)
+			return strings.Join(append(append([]string{info.LoginCommand}, info.LoginArgs...), providerOr(provider)), " ")
+		}
+		step := setup.Step(portrait.SetupStep{
+			Status: "Needs sign-in",
+			Tone:   tok.Tones.Warning,
+			Title:  "Sign in to " + info.Name,
+			Slot: func() {
+				signInBtn := portrait.ButtonWith("Sign in in Terminal", "Sign in in Terminal", portrait.ButtonSpec{
+					Look: setupPrimary(next == stepSignIn),
+				}).Key("genui-setup-sign-in").Disabled(func() bool {
+					return pending || strings.TrimSpace(providerSig.Get()) == ""
+				})
+				signInBtn.OnClick(func() {
+					provider := strings.TrimSpace(providerSig.Peek())
+					if pending || provider == "" {
+						return
+					}
+					p.saveBackend(id, workspace.GenUIBackendPatch{Provider: &provider})
+					if p.settingsMessage == "" {
+						p.signInInTerminal(id)
+					}
+				})
+				copyBtn := portrait.ButtonWith("Copy", "Copy Pi sign-in command", portrait.ButtonSpec{
+					Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Leading: portrait.IconCopy,
+				}).Key("genui-setup-copy-sign-in")
+				copyBtn.OnClick(func() {
+					c.WriteClipboard(piCommand(providerSig.Peek()))
+				})
+				field := portrait.TextField(providerSig, portrait.FieldSpec{Label: "Pi provider", Placeholder: "provider", Size: portrait.Form.FieldCompact})
+				field.Frame().Key("genui-pi-provider").Style(s.MaxWidth(portrait.Form.ListMax))
+				field.Input().OnChange(func() {
+					p.setupProvider = providerSig.Peek()
+				})
+			},
+		})
+		step.Children(func() {
+			ui.Text(func() string {
+				return "Run `" + piCommand(providerSig.Get()) + "` in Terminal, then choose Load models again."
+			}).Style(
+				portrait.Type.Meta.Attr(),
+				portrait.ColorStyle(func(t *portrait.Tokens) s.Color { return t.Colors.Ink2 }),
+				s.MaxWidth(portrait.Settings.DescriptionMax), s.MaxLines(2), s.Ellipsis("…"),
+			)
+		})
+		return
 	}
 	step := portrait.SetupStep{
 		Status: "Needs sign-in",
-		Tone:   portrait.Tones.Warning,
+		Tone:   tok.Tones.Warning,
 		Title:  "Sign in to " + info.Name,
 		Detail: loginHint(info),
 	}
@@ -305,27 +354,7 @@ func (p *panel) signInStep(c *ui.Context, id string, info genui.Backend, loggedI
 			OnPress: func() { p.signInInTerminal(id) },
 		}}
 	}
-	return step
-}
-
-func (p *panel) piSignInActions(c *ui.Context, id, command, provider string, next setupStage, pending bool) []portrait.SetupAction {
-	return []portrait.SetupAction{
-		{
-			Key: "genui-setup-sign-in", Title: "Sign in in Terminal", Label: "Sign in in Terminal",
-			Spec: portrait.ButtonSpec{Look: setupPrimary(next == stepSignIn), Disabled: pending || provider == ""},
-			OnPress: func() {
-				p.saveBackend(id, workspace.GenUIBackendPatch{Provider: &provider})
-				if p.settingsMessage == "" {
-					p.signInInTerminal(id)
-				}
-			},
-		},
-		{
-			Key: "genui-setup-copy-sign-in", Title: "Copy", Label: "Copy Pi sign-in command",
-			Spec:    portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular, Leading: portrait.IconCopy},
-			OnPress: func() { c.WriteClipboard(command) },
-		},
-	}
+	setup.Step(step)
 }
 
 func providerOr(provider string) string {
@@ -378,8 +407,10 @@ func (p *panel) checkSetupReadiness() {
 	check := p.checkReadiness
 	if check == nil {
 		result.Finish("", usererror.New("Readiness checks are unavailable."), p.setupNow())
+		p.bump()
 		return
 	}
+	p.bump()
 	settings, reload := p.settings, p.reloadSettings
 	go func() {
 		if reload != nil {
@@ -404,20 +435,24 @@ func (p *panel) checkSetupReadiness() {
 			}
 			if active == "" || p.status(active).probe.Status == genui.AgentMissing {
 				result.Finish("", usererror.New("No installed GenUI backend was found."), p.setupNow())
+				p.bump()
 				return
 			}
 			result.Finish("Installation found", nil, p.setupNow())
+			p.bump()
 		})
 	}()
 }
 
 func (p *panel) loadSetupModels(id string) {
 	load := p.setupLoads.operation(id)
+	p.bump()
 	p.testConnectionDone(id, true, func(err error) {
 		result := "Models loaded"
 		if p.status(id).probe.Status == genui.AgentLoginRequired {
 			result = "Sign in required"
 		}
 		load.Finish(result, err, p.setupNow())
+		p.bump()
 	})
 }

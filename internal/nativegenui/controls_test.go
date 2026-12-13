@@ -32,14 +32,14 @@ func TestDraggingASliderUpdatesTheTextAndChartThatDependOnIt(t *testing.T) {
 	if !strings.Contains(before, "Total $300") {
 		t.Fatalf("the starting total is missing in\n%s", before)
 	}
-	slider, ok := tt.Access("Months")
+	slider, ok := tt.AccessNamed("Months")
 	if !ok {
 		t.Fatalf("no slider named Months in\n%s", before)
 	}
 	box := slider.Bounds
-	tt.Press(box.X+box.W*0.2, box.Y+box.H/2)
-	tt.Move(box.X+box.W*0.8, box.Y+box.H/2)
-	tt.Release(box.X+box.W*0.8, box.Y+box.H/2)
+	tt.Press(ui.Point{X: box.X + box.W*0.2, Y: box.Y + box.H/2}, 0)
+	tt.MoveTo(ui.Point{X: box.X + box.W*0.8, Y: box.Y + box.H/2})
+	tt.Release(ui.Point{X: box.X + box.W*0.8, Y: box.Y + box.H/2})
 	after := texts(tt)
 	if !strings.Contains(after, "Total $1,200") || !strings.Contains(after, "M7") {
 		t.Errorf("dragging to 8 months did not update the total and the chart:\n%s", after)
@@ -154,7 +154,7 @@ func TestATimerCountsItsSecondsDownAndACelebrationStaysStillUnderReducedMotion(t
 	if got := texts(tt); !strings.Contains(got, "Time is up") || !strings.Contains(got, "00:00") {
 		t.Errorf("the timer did not reach zero:\n%s", got)
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("a frame is still pending under reduced motion")
 	}
 	tt.Click("Bonjour")
@@ -172,8 +172,8 @@ func TestPressingTheTextInsideAPressableOrAFlashcardCounts(t *testing.T) {
 		if !ok {
 			t.Fatalf("%q is not shown", name)
 		}
-		tt.Press(box.X+box.W/2, box.Y+box.H/2)
-		tt.Release(box.X+box.W/2, box.Y+box.H/2)
+		tt.Press(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}, 0)
+		tt.Release(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 		tt.Frame()
 	}
 	if got := texts(tt); !strings.Contains(got, "Taps 1") || !strings.Contains(got, "back side") {
@@ -214,7 +214,7 @@ const termSlider = `Slider($months, 1, 24, 1, "Term", "mo", [{value: 1, label: "
 func TestASlidersMarkLabelsSitWhereTheirValuesAreOnTheTrack(t *testing.T) {
 	for _, width := range []int{760, 340} {
 		tt, _ := shown(t, statementView(t, `$months = 8`, `root = Col([`+termSlider+`])`), width, nil)
-		slider, ok := tt.Access("Term")
+		slider, ok := tt.AccessNamed("Term")
 		if !ok {
 			t.Fatalf("width %d: no slider named Term", width)
 		}
@@ -282,13 +282,13 @@ func TestClickingASlidersTrackSetsTheValueThere(t *testing.T) {
 	if !strings.Contains(before, "Pay for 8 months") {
 		t.Fatalf("the starting text is missing in\n%s", before)
 	}
-	slider, _ := tt.Access("Term")
+	slider, _ := tt.AccessNamed("Term")
 	for _, mark := range []struct{ label, want string }{{"12 mo", "Pay for 12 months"}, {"6 mo", "Pay for 6 months"}, {"24 mo", "Pay for 24 months"}, {"1 mo", "Pay for 1 months"}} {
 		label, ok := tt.Find(mark.label)
 		if !ok {
 			t.Fatalf("%q is not shown", mark.label)
 		}
-		tt.ClickAt(label.X+label.W/2, slider.Bounds.Y+slider.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: label.X + label.W/2, Y: slider.Bounds.Y + slider.Bounds.H/2})
 		if got := texts(tt); !strings.Contains(got, mark.want) {
 			t.Errorf("a click on the track above %q did not give %q:\n%s", mark.label, mark.want, got)
 		}
@@ -300,13 +300,13 @@ func TestPressingSpaceOrEnterOnASliderLeavesItsValueWhereItWas(t *testing.T) {
 	if !strings.Contains(before, "Pay for 8 months") {
 		t.Fatalf("the starting text is missing in\n%s", before)
 	}
-	slider, _ := tt.Access("Term")
+	slider, _ := tt.AccessNamed("Term")
 	track := slider.Bounds
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("Term") {
 		t.Fatal("Tab did not focus the slider")
 	}
-	tt.Move(track.X+track.W*0.9, track.Y+track.H/2)
+	tt.MoveTo(ui.Point{X: track.X + track.W*0.9, Y: track.Y + track.H/2})
 	for name, key := range map[string]ui.Key{"Space": ui.KeySpace, "Enter": ui.KeyEnter} {
 		tt.Key(0, key)
 		if got := texts(tt); !strings.Contains(got, "Pay for 8 months") {
@@ -321,7 +321,7 @@ func TestPressingSpaceOrEnterOnASliderLeavesItsValueWhereItWas(t *testing.T) {
 	if !ok {
 		t.Fatal("the last mark is not shown")
 	}
-	tt.ClickAt(last.X+last.W/2, track.Y+track.H/2)
+	tt.ClickAt(ui.Point{X: last.X + last.W/2, Y: track.Y + track.H/2})
 	if got := texts(tt); !strings.Contains(got, "Pay for 24 months") {
 		t.Errorf("a click on the track of the focused slider did not set the value there:\n%s", got)
 	}
@@ -396,7 +396,7 @@ func TestChoosingASegmentMovesTheChoiceAtOnceUnderReducedMotion(t *testing.T) {
 	if err := tt.Click("Team"); err != nil {
 		t.Fatal(err)
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("a transition is playing under reduced motion")
 	}
 	if got := chosen(tt); got != "Team" || !tt.HasText("Plan c") {
@@ -407,11 +407,11 @@ func TestChoosingASegmentMovesTheChoiceAtOnceUnderReducedMotion(t *testing.T) {
 	tt = ui.NewTester(moving.View, 520, 300)
 	tt.Frame()
 	tt.Click("Team")
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Error("the choice does not slide to the new segment when motion is allowed")
 	}
 	tt.Advance(time.Second)
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("the transition never ends")
 	}
 	if got := chosen(tt); got != "Team" {
@@ -450,7 +450,7 @@ func TestCelebrationAnimatesOnPainterFramesAndStopsCleanly(t *testing.T) {
 	if err := tt.Click("Finish"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Fatal("celebration did not schedule painter animation frames")
 	}
 	tt.Advance(200 * time.Millisecond)
@@ -467,7 +467,7 @@ func TestCelebrationAnimatesOnPainterFramesAndStopsCleanly(t *testing.T) {
 		t.Fatal("celebration confetti did not advance between animation frames")
 	}
 	tt.Advance(portrait.Motion.Celebration)
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("celebration kept scheduling animation frames after its duration")
 	}
 }

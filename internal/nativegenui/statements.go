@@ -1,6 +1,7 @@
 package nativegenui
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/usererror"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -126,6 +128,106 @@ func (s *Surface) own(value any, owner string) {
 	}
 }
 
+func collectSVGProblems(tree *openuilang.Element) map[string]string {
+	out := map[string]string{}
+	record := func(path, component string, err error) {
+		out[path] = fmt.Sprintf("%s was left out: %v", component, err)
+	}
+	var walkSVG func(children any, path string)
+	walkSVG = func(children any, path string) {
+		for i, child := range flatten(children, nil) {
+			e, ok := child.(*openuilang.Element)
+			if !ok || e == nil {
+				continue
+			}
+			at := path + "/" + strconv.Itoa(i)
+			p := props{e.Props}
+			switch e.Type {
+			case "G":
+				if _, err := parseSVGTransforms(p.text("transform")); err != nil {
+					record(at, "G", err)
+					continue
+				}
+				walkSVG(p.value("children"), at)
+			case "Path":
+				if _, err := ui.ParsePath(p.text("d")); err != nil {
+					record(at, "Path", err)
+				}
+			case "Polyline":
+				if _, err := svgPoints(p.text("points"), false); err != nil {
+					record(at, "Polyline", err)
+				}
+			case "Polygon":
+				if _, err := svgPoints(p.text("points"), true); err != nil {
+					record(at, "Polygon", err)
+				}
+			}
+		}
+	}
+	var walk func(value any, path string, depth int)
+	walk = func(value any, path string, depth int) {
+		if depth > maxStatementDepth {
+			return
+		}
+		switch v := value.(type) {
+		case []any:
+			for i, item := range flatten(v, nil) {
+				walk(item, path+"/"+strconv.Itoa(i), depth+1)
+			}
+		case *openuilang.Element:
+			if v == nil {
+				return
+			}
+			p := props{v.Props}
+			switch v.Type {
+			case "Svg":
+				values, err := svgNumbers(p.text("viewBox"))
+				if err == nil && (len(values) != 4 || values[2] <= 0 || values[3] <= 0) {
+					err = errors.New("viewBox must be min-x, min-y and a positive width and height")
+				}
+				if err != nil {
+					record(path, "Svg", err)
+				} else {
+					ratio := float32(values[2]) / float32(values[3])
+					if float32(values[2]) <= 0 || float32(values[3]) <= 0 || ratio <= 0 || math.IsInf(float64(ratio), 0) || math.IsNaN(float64(ratio)) {
+						record(path, "Svg", errors.New("viewBox is outside the supported coordinate range"))
+					}
+				}
+				walkSVG(p.value("children"), path)
+			case "Flashcard":
+				walk(p.value("front"), path+"/front", depth+1)
+				walk(p.value("back"), path+"/back", depth+1)
+			case "Popover":
+				walk(p.value("trigger"), path+"/trigger", depth+1)
+				walk(p.value("content"), path+"/content", depth+1)
+			case "List":
+				for i, item := range flatten(p.value("items"), nil) {
+					walk(item, path+"/"+strconv.Itoa(i), depth+1)
+				}
+			case "Table":
+				list, _ := p.value("rows").([]any)
+				for rowIdx, row := range list {
+					if cells, ok := row.([]any); ok {
+						for colIdx, cell := range cells {
+							walk(cell, path+"/"+strconv.Itoa(rowIdx)+"/"+strconv.Itoa(colIdx), depth+1)
+						}
+					}
+				}
+			default:
+				if children := p.value("children"); children != nil {
+					for i, item := range flatten(children, nil) {
+						walk(item, path+"/"+strconv.Itoa(i), depth+1)
+					}
+				}
+			}
+		}
+	}
+	if tree != nil {
+		walk(tree, "root", 0)
+	}
+	return out
+}
+
 const (
 	maxStatementDepth   = 64
 	spaceStep           = 4
@@ -142,11 +244,268 @@ const (
 
 type place struct {
 	compact, nested, row, card bool
+	form                       string
+	pressable                  int
 }
 
 type treatment struct {
-	subtitle, fill bool
-	footer         func()
+	subtitle   bool
+	subtitleFn func() bool
+	fill       bool
+	footer     func()
+}
+
+type slotKey struct {
+	path      string
+	kind      string
+	replacing bool
+}
+
+type slotState struct {
+	val       *ui.Signal[any]
+	childKeys *ui.Signal[[]slotKey]
+	leading   *ui.Signal[int]
+	index     int
+	hasPrev   bool
+	prevVal   *ui.Signal[any]
+	firstVal  *ui.Signal[any]
+}
+
+func slotKindOf(value any) string {
+	switch v := value.(type) {
+	case nil:
+		return "nil"
+	case []any:
+		return "slice"
+	case *openuilang.Element:
+		if v == nil {
+			return "nil"
+		}
+		p := props{v.Props}
+		switch v.Type {
+		case "Box":
+			if p.text("direction") == "row" {
+				return "Box:row"
+			}
+			return "Box:col"
+		case "RadioGroup":
+			return "RadioGroup:" + p.text("variant")
+		case "Chart":
+			return "Chart:" + chartKindOf(p.text("type"))
+		}
+		return v.Type
+	case string:
+		return "string"
+	default:
+		return "other"
+	}
+}
+
+func chartKindOf(kind string) string {
+	switch kind {
+	case "bar", "line", "area", "pie", "donut", "scatter":
+		return kind
+	default:
+		return "bar"
+	}
+}
+
+func (r *Reading) slotKeyFor(value any, path string) slotKey {
+	rep := false
+	if e, ok := value.(*openuilang.Element); ok && e != nil && e.StatementID != "" && slices.Contains(r.Replacing, e.StatementID) {
+		rep = true
+	}
+	return slotKey{path: path, kind: slotKindOf(value), replacing: rep}
+}
+
+func (r *Reading) initSlots() {
+	r.slots = map[string]*slotState{}
+	r.syncTree(true)
+}
+
+func (r *Reading) syncSlots() {
+	if r.slots == nil || r.surface == nil {
+		return
+	}
+	r.syncTree(false)
+}
+
+func (r *Reading) syncTree(initial bool) {
+	if r.surface == nil {
+		return
+	}
+	r.drawingProblems = collectSVGProblems(r.surface.tree)
+	budget := max(4096, len(r.surface.Nodes)*2)
+	var visit func(value any, path string, depth int, index int, hasPrev bool, prev, first any)
+	visit = func(value any, path string, depth int, index int, hasPrev bool, prev, first any) {
+		if budget <= 0 || depth > maxStatementDepth {
+			return
+		}
+		budget--
+		slot := r.slots[path]
+		created := false
+		if slot == nil {
+			created = true
+			slot = &slotState{
+				val:       ui.NewSignalFunc[any](value, nil),
+				childKeys: ui.NewSignalFunc([]slotKey(nil), slices.Equal),
+				leading:   ui.NewSignal(0),
+				index:     index,
+				hasPrev:   hasPrev,
+				prevVal:   ui.NewSignalFunc[any](prev, nil),
+				firstVal:  ui.NewSignalFunc[any](first, nil),
+			}
+			r.slots[path] = slot
+		} else {
+			slot.index = index
+			slot.hasPrev = hasPrev
+			if !initial {
+				slot.val.Set(value)
+				slot.prevVal.Set(prev)
+				slot.firstVal.Set(first)
+			}
+		}
+
+		syncChildren := func(items []any, prefix string) {
+			keys := make([]slotKey, len(items))
+			var firstItem any
+			if len(items) > 0 {
+				firstItem = items[0]
+			}
+			for i, item := range items {
+				cp := prefix + "/" + strconv.Itoa(i)
+				keys[i] = r.slotKeyFor(item, cp)
+				var prevItem any
+				if i > 0 {
+					prevItem = items[i-1]
+				}
+				visit(item, cp, depth+1, i, i > 0, prevItem, firstItem)
+			}
+			if initial || created {
+				slot.childKeys = ui.NewSignalFunc(keys, slices.Equal)
+			} else if !slices.Equal(slot.childKeys.Peek(), keys) {
+				slot.childKeys.Set(keys)
+			}
+		}
+
+		switch v := value.(type) {
+		case []any:
+			syncChildren(flatten(v, nil), path)
+		case *openuilang.Element:
+			if v == nil {
+				return
+			}
+			if v.StatementID != "" && slices.Contains(r.Replacing, v.StatementID) {
+				return
+			}
+			p := props{v.Props}
+			switch v.Type {
+			case "Col", "Grid", "Card", "Form", "Pressable", "Carousel", "Source":
+				syncChildren(flatten(p.value("children"), nil), path)
+			case "Row":
+				items := flatten(p.value("children"), nil)
+				lead := openingLength(items)
+				if initial || created {
+					slot.leading = ui.NewSignal(lead)
+				} else if slot.leading.Peek() != lead {
+					slot.leading.Set(lead)
+				}
+				syncChildren(items, path)
+			case "Box":
+				items := flatten(p.value("children"), nil)
+				if p.text("direction") == "row" {
+					lead := openingLength(items)
+					if initial || created {
+						slot.leading = ui.NewSignal(lead)
+					} else if slot.leading.Peek() != lead {
+						slot.leading.Set(lead)
+					}
+				}
+				syncChildren(items, path)
+			case "List":
+				syncChildren(flatten(p.value("items"), nil), path)
+			case "ListItem":
+				syncChildren(flatten(p.value("children"), nil), path)
+			case "Flashcard":
+				for _, side := range []string{"front", "back"} {
+					if _, isStr := p.value(side).(string); !isStr {
+						sidePath := path + "/" + side
+						sideSlot := r.slots[sidePath]
+						sideItems := flatten(p.value(side), nil)
+						sideKeys := make([]slotKey, len(sideItems))
+						var firstItem any
+						if len(sideItems) > 0 {
+							firstItem = sideItems[0]
+						}
+						for i, item := range sideItems {
+							cp := sidePath + "/" + strconv.Itoa(i)
+							sideKeys[i] = r.slotKeyFor(item, cp)
+							var prevItem any
+							if i > 0 {
+								prevItem = sideItems[i-1]
+							}
+							visit(item, cp, depth+1, i, i > 0, prevItem, firstItem)
+						}
+						if sideSlot == nil {
+							r.slots[sidePath] = &slotState{
+								val:       ui.NewSignalFunc[any](p.value(side), nil),
+								childKeys: ui.NewSignalFunc(sideKeys, slices.Equal),
+								leading:   ui.NewSignal(0),
+								prevVal:   ui.NewSignalFunc[any](nil, nil),
+								firstVal:  ui.NewSignalFunc[any](nil, nil),
+							}
+						} else if !initial {
+							sideSlot.val.Set(p.value(side))
+							if !slices.Equal(sideSlot.childKeys.Peek(), sideKeys) {
+								sideSlot.childKeys.Set(sideKeys)
+							}
+						}
+					}
+				}
+			case "Popover":
+				for _, part := range []string{"trigger", "content"} {
+					partPath := path + "/" + part
+					partSlot := r.slots[partPath]
+					partItems := flatten(p.value(part), nil)
+					partKeys := make([]slotKey, len(partItems))
+					var firstItem any
+					if len(partItems) > 0 {
+						firstItem = partItems[0]
+					}
+					for i, item := range partItems {
+						cp := partPath + "/" + strconv.Itoa(i)
+						partKeys[i] = r.slotKeyFor(item, cp)
+						var prevItem any
+						if i > 0 {
+							prevItem = partItems[i-1]
+						}
+						visit(item, cp, depth+1, i, i > 0, prevItem, firstItem)
+					}
+					if partSlot == nil {
+						r.slots[partPath] = &slotState{
+							val:       ui.NewSignalFunc[any](p.value(part), nil),
+							childKeys: ui.NewSignalFunc(partKeys, slices.Equal),
+							leading:   ui.NewSignal(0),
+							prevVal:   ui.NewSignalFunc[any](nil, nil),
+							firstVal:  ui.NewSignalFunc[any](nil, nil),
+						}
+					} else if !initial {
+						partSlot.val.Set(p.value(part))
+						if !slices.Equal(partSlot.childKeys.Peek(), partKeys) {
+							partSlot.childKeys.Set(partKeys)
+						}
+					}
+				}
+			}
+		}
+	}
+	visit(r.surface.tree, "root", 0, 0, false, nil, nil)
+	rootKeys := []slotKey{r.slotKeyFor(r.surface.tree, "root")}
+	if initial || r.rootKeys == nil {
+		r.rootKeys = ui.NewSignalFunc(rootKeys, slices.Equal)
+	} else if !slices.Equal(r.rootKeys.Peek(), rootKeys) {
+		r.rootKeys.Set(rootKeys)
+	}
 }
 
 func (s *Surface) jumpTarget(id string) *openuilang.Element {
@@ -219,22 +578,31 @@ func firstStatementCard(value any, seen map[*openuilang.Element]bool) *openuilan
 	return nil
 }
 
-func (r *Reading) statements(c *ui.Context) {
-	ui.Row(c).Justify(ui.Center).MinWidth(0).Children(func() {
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).MaxWidth(readingWidth).Children(func() {
-			r.drawingProblems = map[string]string{}
-			r.piece(c, r.surface.tree, "root", 0, place{}, treatment{})
-			for i, notice := range r.surface.notices {
-				ui.Text(c.Key("notice"+strconv.Itoa(i)), notice).Role(ui.RoleAlert).Margin(groupGap, 0, 0, 0)
-			}
-			paths := make([]string, 0, len(r.drawingProblems))
-			for path := range r.drawingProblems {
-				paths = append(paths, path)
-			}
-			slices.Sort(paths)
-			for i, path := range paths {
-				ui.Text(c.Key("drawing-notice"+strconv.Itoa(i)), r.drawingProblems[path]).Role(ui.RoleAlert).Margin(groupGap, 0, 0, 0)
-			}
+func (r *Reading) statements() {
+	r.initSlots()
+	noticeRev := r.noticeRevision()
+	ui.Row().Style(mygostyle.Justify(mygostyle.Center), mygostyle.MinWidth(0)).Children(func() {
+		ui.Column().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.MaxWidth(readingWidth)).Children(func() {
+			ui.For(r.rootKeys, func(k slotKey) slotKey { return k }, func(k slotKey) {
+				r.pieceSlot(k, 0, place{}, treatment{})
+			})
+			ui.Dynamic(func() {
+				_ = noticeRev.Get()
+				if r.surface == nil {
+					return
+				}
+				for i, notice := range r.surface.notices {
+					ui.Text(notice).Key("notice" + strconv.Itoa(i)).Role(ui.RoleAlert).Style(mygostyle.Margin(groupGap, 0, 0, 0))
+				}
+				paths := make([]string, 0, len(r.drawingProblems))
+				for path := range r.drawingProblems {
+					paths = append(paths, path)
+				}
+				slices.Sort(paths)
+				for i, path := range paths {
+					ui.Text(r.drawingProblems[path]).Key("drawing-notice" + strconv.Itoa(i)).Role(ui.RoleAlert).Style(mygostyle.Margin(groupGap, 0, 0, 0))
+				}
+			})
 		})
 	})
 }
@@ -291,26 +659,6 @@ func isPlainText(value any) bool {
 	}
 	_, plain := (props{value.(*openuilang.Element).Props}).value("text").(string)
 	return plain
-}
-
-type spannedWidth struct {
-	frame         ui.Handle
-	window, width float32
-}
-
-func (spanned *spannedWidth) lastDrawn(c *ui.Context) float32 {
-	window, _ := c.Size()
-	width := spanned.frame.Bounds(c).W
-	if window != spanned.window || width != spanned.width {
-		spanned.window, spanned.width = window, width
-		c.Invalidate()
-	}
-	return width
-}
-
-func (spanned *spannedWidth) fitsOnOneLine(c *ui.Context, text textFit) bool {
-	width := spanned.lastDrawn(c)
-	return text.lines == 1 && (width == 0 || text.natural <= width+1)
 }
 
 func wide(children any) bool {
@@ -409,67 +757,151 @@ func flowGap(before, after any, tier float32) float32 {
 	return tier
 }
 
-func (r *Reading) stack(c *ui.Context, value any, path string, depth int, at place, gap float32, flows bool) {
-	items := flatten(value, nil)
-	r.span(c, items, 0, len(items), path, depth, at, gap, flows, treatment{})
-}
-
-func (r *Reading) span(c *ui.Context, items []any, from, to int, path string, depth int, at place, gap float32, flows bool, as treatment) {
-	for i := from; i < to; i++ {
-		item, at, as := items[i], at, as
-		at.card = at.card && kind(item) != "Card"
-		if i > 0 {
-			space := gap
-			var spanned *spannedWidth
-			if flows {
-				space = flowGap(items[i-1], item, gap)
-				if at.card && i == 1 && kind(items[0]) == "Title" && opens(items[0]) {
-					switch {
-					case kind(item) == "Caption":
-						as.subtitle = true
-					case isPlainText(item):
-						p := props{item.(*openuilang.Element).Props}
-						spanned = &r.state(path + "/" + strconv.Itoa(i)).spanned
-						as.subtitle = spanned.fitsOnOneLine(c, r.fitted(p.text("text"), at.textStyle(c, p, true)))
-					}
-					if as.subtitle {
-						space = 2
-					}
-				}
-			}
-			if space > 0 {
-				spacer := ui.Column(c.Key(path + "#" + strconv.Itoa(i))).Height(space).Shrink(0).AccessHidden(true)
-				if spanned != nil {
-					spacer.AlignSelf(ui.Stretch).Bind(&spanned.frame)
-				}
-			}
+func (r *Reading) spanSlots(parentSlot *slotState, depth int, at place, gapFn func() float32, flowsFn func() bool, as treatment) {
+	ui.For(parentSlot.childKeys, func(k slotKey) slotKey { return k }, func(k slotKey) {
+		childSlot := r.slots[k.path]
+		if childSlot == nil {
+			return
 		}
-		r.piece(c, item, path+"/"+strconv.Itoa(i), depth, at, as)
-	}
-}
+		childAt := at
+		childAt.card = at.card && k.kind != "Card"
+		childAs := as
 
-func (r *Reading) rowChildren(c *ui.Context, row ui.Element, p props, gap float32, path string, depth int, at place) {
-	items := flatten(p.value("children"), nil)
-	if slices.ContainsFunc(items, isTitleBlock) {
-		row.Wrap()
-	}
-	row.Children(func() {
-		leading := openingLength(items)
-		if leading > 0 {
-			head := ui.Row(c.Key(path + "#opening")).Gap(gap).MaxWidthPercent(100)
-			if a, ok := crossAlign[p.text("align")]; ok {
-				head.AlignItems(a)
+		if childSlot.hasPrev {
+			var spacerSize ui.Reader[ui.Size]
+			subtitleFn := func() bool {
+				if !flowsFn() || !childAt.card || childSlot.index != 1 {
+					return false
+				}
+				first := childSlot.firstVal.Get()
+				cur := childSlot.val.Get()
+				if kind(first) != "Title" || !opens(first) {
+					return false
+				}
+				switch {
+				case kind(cur) == "Caption":
+					return true
+				case isPlainText(cur):
+					p := props{cur.(*openuilang.Element).Props}
+					fit := r.fitted(p.text("text"), childAt.textStyle(p, true))
+					w := float32(0)
+					if spacerSize != nil {
+						w = spacerSize.Get().Width
+					}
+					return fit.lines == 1 && (w == 0 || fit.natural <= w+1)
+				}
+				return false
 			}
-			head.Children(func() { r.span(c, items, 0, leading, path, depth, at, 0, false, treatment{}) })
+			childAs.subtitleFn = subtitleFn
+			spacer := ui.Column().Key(k.path + "#sp").AccessHidden(true)
+			spacerSize = spacer.Size()
+			spacer.Style(
+				mygostyle.NoShrink(true),
+				mygostyle.AlignSelf(mygostyle.Stretch),
+				mygostyle.Height(func() mygostyle.Length {
+					gap := gapFn()
+					if !flowsFn() {
+						return mygostyle.Px(gap)
+					}
+					if subtitleFn() {
+						return mygostyle.Px(2)
+					}
+					return mygostyle.Px(flowGap(childSlot.prevVal.Get(), childSlot.val.Get(), gap))
+				}),
+			)
 		}
-		r.span(c, items, leading, len(items), path, depth, at, 0, false, treatment{})
+		r.pieceSlot(k, depth, childAt, childAs)
 	})
 }
 
-func (r *Reading) piece(c *ui.Context, value any, path string, depth int, at place, as treatment) {
+func (r *Reading) rowChildrenSlots(row ui.Element, slot *slotState, gapFn func() float32, alignFn func() string, path string, depth int, at place) {
+	headKeys := ui.NewMemoFunc(func() []slotKey {
+		keys := slot.childKeys.Get()
+		lead := min(slot.leading.Get(), len(keys))
+		if lead <= 0 {
+			return nil
+		}
+		return keys[:lead]
+	}, slices.Equal)
+	tailKeys := ui.NewMemoFunc(func() []slotKey {
+		keys := slot.childKeys.Get()
+		lead := min(slot.leading.Get(), len(keys))
+		if lead <= 0 {
+			return keys
+		}
+		return keys[lead:]
+	}, slices.Equal)
+	row.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		val := slot.val.Get()
+		if e, ok := val.(*openuilang.Element); ok && e != nil {
+			items := flatten((props{e.Props}).value("children"), nil)
+			if slices.ContainsFunc(items, isTitleBlock) {
+				return mygostyle.Wrap(true)
+			}
+		}
+		return mygostyle.Attr{}
+	}))
+	row.Children(func() {
+		ui.Show(func() bool { return len(headKeys.Get()) > 0 }, func() {
+			head := ui.Row().Key(path+"#opening").Style(
+				mygostyle.MaxWidth(mygostyle.Percent(100)),
+				mygostyle.Dynamic(func() mygostyle.Attr {
+					attrs := mygostyle.Gap(gapFn())
+					if a, ok := crossAlign[alignFn()]; ok {
+						attrs = mygostyle.Of(attrs, mygostyle.Align(a))
+					}
+					return attrs
+				}),
+			)
+			head.Children(func() {
+				ui.For(headKeys, func(k slotKey) slotKey { return k }, func(k slotKey) {
+					r.pieceSlot(k, depth, at, treatment{})
+				})
+			})
+		})
+		ui.For(tailKeys, func(k slotKey) slotKey { return k }, func(k slotKey) {
+			r.pieceSlot(k, depth, at, treatment{})
+		})
+	})
+}
+
+func (r *Reading) pieceSlot(k slotKey, depth int, at place, as treatment) {
+	if depth > maxStatementDepth {
+		return
+	}
+	slot := r.slots[k.path]
+	if slot == nil {
+		return
+	}
+	if k.replacing {
+		r.updating(k.path, at)
+		return
+	}
+	switch k.kind {
+	case "nil":
+		return
+	case "slice":
+		ui.Column().Key(k.path).Style(mygostyle.MinWidth(0)).Children(func() {
+			r.spanSlots(slot, depth+1, at, func() float32 { return groupGap }, func() bool { return false }, treatment{})
+		})
+	case "string", "other":
+		ui.Dynamic(func() {
+			val := slot.val.Get()
+			text, ok := val.(string)
+			if !ok {
+				text = fmt.Sprint(val)
+			}
+			r.prose(text, textStyle{size: at.bodySize(), color: mygostyle.Palette.Text, line: 1.55}, at.pressable)
+		})
+	default:
+		r.elementSlot(k, slot, depth+1, at, as)
+	}
+}
+
+func (r *Reading) piece(value any, path string, depth int, at place, as treatment) {
 	if r.remaining <= 0 || depth > maxStatementDepth {
 		if r.remaining == 0 {
-			ui.Text(c.Key(path), "This layout repeats too many components to display.").Role(ui.RoleAlert)
+			ui.Text("This layout repeats too many components to display.").Key(path).Role(ui.RoleAlert)
 			r.remaining--
 		}
 		return
@@ -478,44 +910,79 @@ func (r *Reading) piece(c *ui.Context, value any, path string, depth int, at pla
 	switch v := value.(type) {
 	case nil:
 	case []any:
-		ui.Column(c.Key(path)).MinWidth(0).Children(func() { r.stack(c, v, path, depth+1, at, groupGap, false) })
+		ui.Column().Key(path).Style(mygostyle.MinWidth(0)).Children(func() { r.stack(v, path, depth+1, at, groupGap, false) })
 	case *openuilang.Element:
 		if v.StatementID != "" && slices.Contains(r.Replacing, v.StatementID) {
-			r.updating(c.Key(path), at)
+			r.updating(path, at)
 			return
 		}
-		r.element(c.Key(path), v, path, depth+1, at, as)
+		r.elementStatic(v, path, depth+1, at, as)
 	case string:
-		r.prose(c.Key(path), v, textStyle{size: at.bodySize(), color: c.Theme().Text, line: 1.55})
+		r.prose(v, textStyle{size: at.bodySize(), color: mygostyle.Palette.Text, line: 1.55}, at.pressable)
 	default:
-		r.prose(c.Key(path), fmt.Sprint(v), textStyle{size: at.bodySize(), color: c.Theme().Text, line: 1.55})
+		r.prose(fmt.Sprint(v), textStyle{size: at.bodySize(), color: mygostyle.Palette.Text, line: 1.55}, at.pressable)
 	}
 }
 
-func (r *Reading) updating(c *ui.Context, at place) {
+func (r *Reading) stack(value any, path string, depth int, at place, gap float32, flows bool) {
+	items := flatten(value, nil)
+	r.span(items, 0, len(items), path, depth, at, gap, flows, treatment{})
+}
+
+func (r *Reading) span(items []any, from, to int, path string, depth int, at place, gap float32, flows bool, as treatment) {
+	for i := from; i < to; i++ {
+		item, itemAt, itemAs := items[i], at, as
+		itemAt.card = itemAt.card && kind(item) != "Card"
+		if i > 0 {
+			space := gap
+			if flows {
+				space = flowGap(items[i-1], item, gap)
+				if itemAt.card && i == 1 && kind(items[0]) == "Title" && opens(items[0]) {
+					if kind(item) == "Caption" {
+						itemAs.subtitle = true
+						space = 2
+					}
+				}
+			}
+			if space > 0 {
+				ui.Column().Key(path+"#"+strconv.Itoa(i)).Style(mygostyle.Height(space), mygostyle.NoShrink(true)).AccessHidden(true)
+			}
+		}
+		r.piece(item, path+"/"+strconv.Itoa(i), depth, itemAt, itemAs)
+	}
+}
+
+func (r *Reading) updating(path string, at place) {
 	const statusHeight, bar = 18, 7
-	theme := c.Theme()
-	g := portrait.GenUI
+
+	g := defaultTokens.GenUI
 	padding := g.CardPadding
 	bars := 3
-	frame := ui.Column(c).MinWidth(0).Gap(innerGap).Radius(g.CardRadius).Clip().Busy(true)
-	g.Card.Apply(frame)
-	was, inset := frame.LayoutBounds(), padding
+	state := r.state(path)
+	was := ui.Rect{}
+	if state.frame.Valid() {
+		was = state.frame.LayoutBounds()
+	}
+	inset := padding
+	frame := ui.Column().Key(path).Style(
+		mygostyle.MinWidth(0), mygostyle.Gap(innerGap), mygostyle.Radius(g.CardRadius), mygostyle.Overflow(mygostyle.Clip),
+		portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.GenUI.Card }),
+	).Busy(true)
 	if was.H > 0 {
 		inset = min(padding, max(0, (was.H-statusHeight)/2))
 		bars = min(bars, max(0, int((was.H-2*inset-statusHeight)/(bar+innerGap))))
-		frame.Height(was.H)
+		frame.Style(mygostyle.Height(was.H))
 	}
 	switch {
 	case !at.row:
 	case was.W > 0:
-		frame.Basis(was.W)
+		frame.Style(mygostyle.Basis(was.W))
 	default:
-		frame.Grow(1).Basis(rowShare)
+		frame.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare))
 	}
-	frame.Padding(inset, padding).Children(func() {
-		updatingStatus(c).Font(portrait.FontSans).FontSize(portrait.Reader.Label).FixedLineHeight(statusHeight).TextColor(theme.TextMuted)
-		skeleton(c, bars)
+	frame.Style(mygostyle.Padding(inset, padding)).Children(func() {
+		updatingStatus().Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(defaultTokens.Reader.Label), mygostyle.FixedLineHeight(statusHeight), mygostyle.TextColor(mygostyle.Palette.TextMuted))
+		skeleton(bars)
 	})
 }
 
@@ -526,38 +993,38 @@ func (at place) bodySize() float32 {
 	return 16
 }
 
-func (at place) textStyle(c *ui.Context, p props, subtitle bool) textStyle {
-	theme := c.Theme()
-	style := textStyle{size: at.bodySize(), line: 1.6, color: theme.Text, weight: 400}
+func (at place) textStyle(p props, subtitle bool) textStyle {
+	st := textStyle{size: at.bodySize(), line: 1.6, color: mygostyle.Palette.Text, weight: 400}
 	if face, ok := textType[p.text("size")]; ok {
-		style.size, style.line = face.size, face.line
+		st.size, st.line = face.size, face.line
 		if at.compact && p.text("size") == "md" {
-			style.size, style.line = 15, 22.0/15
+			st.size, st.line = 15, 22.0/15
 		}
 	}
 	if subtitle {
-		style.color = theme.TextMuted
-		if style.size > subtitleSize {
-			style.size, style.line = subtitleSize, 18.0/subtitleSize
+		st.color = mygostyle.Palette.TextMuted
+		if st.size > subtitleSize {
+			st.size, st.line = subtitleSize, 18.0/subtitleSize
 		}
 	}
-	if named, ok := ink(c, p.text("color")); ok {
-		style.color = named
+	if named, ok := inkIn(defaultTokens, p.text("color")); ok {
+		st.color = named
+		st.colorName = strings.TrimSpace(p.text("color"))
 	}
 	switch p.text("weight") {
 	case "medium":
-		style.weight = 500
+		st.weight = 500
 	case "semibold":
-		style.weight = 600
+		st.weight = 600
 	}
-	style.italic, style.struck = p.on("italic"), p.on("lineThrough")
+	st.italic, st.struck = p.on("italic"), p.on("lineThrough")
 	if lines, ok := p.number("maxLines"); ok {
-		style.lines = int(lines + 0.5)
+		st.lines = int(lines + 0.5)
 	}
 	if p.on("tabularNums") {
-		style.features = "tnum"
+		st.features = "tnum"
 	}
-	return style
+	return st
 }
 
 type props struct{ values *openuilang.Object }
@@ -603,41 +1070,46 @@ func (p props) on(name string) bool {
 }
 
 var (
-	crossAlign = map[string]ui.Align{"start": ui.Start, "center": ui.Center, "end": ui.End, "stretch": ui.Stretch}
-	mainAlign  = map[string]ui.Align{"start": ui.Start, "center": ui.Center, "end": ui.End, "between": ui.SpaceBetween}
+	crossAlign = map[string]mygostyle.Alignment{"start": mygostyle.Start, "center": mygostyle.Center, "end": mygostyle.End, "stretch": mygostyle.Stretch}
+	mainAlign  = map[string]mygostyle.Alignment{"start": mygostyle.Start, "center": mygostyle.Center, "end": mygostyle.End, "between": mygostyle.SpaceBetween}
 	titleType  = map[string]struct{ size, line, tracking float32 }{
 		"sm": {15, 1.5, 0}, "md": {17, 1.4, -0.2}, "lg": {21, 1.3, -0.55}, "xl": {25, 1.2, -0.8}, "2xl": {32, 1.15, -1}, "3xl": {40, 1.1, -1.4},
 	}
 	textType = map[string]struct{ size, line float32 }{"xs": {12, 1.6}, "sm": {14, 1.55}, "md": {16, 1.6}, "lg": {18, 1.55}}
 	radii    = map[string]float32{"sm": 6, "md": 10, "lg": 12, "xl": 14, "full": 999}
-	charts   = map[string]ui.Color{"chart1": portrait.Reader.Charts[0], "chart2": portrait.Reader.Charts[1], "chart3": portrait.Reader.Charts[2], "chart4": portrait.Reader.Charts[3], "chart5": portrait.Reader.Charts[4], "chart6": portrait.Reader.Charts[5]}
+	charts   = map[string]mygostyle.Color{
+		"chart1": defaultTokens.Reader.Charts[0], "chart2": defaultTokens.Reader.Charts[1], "chart3": defaultTokens.Reader.Charts[2],
+		"chart4": defaultTokens.Reader.Charts[3], "chart5": defaultTokens.Reader.Charts[4], "chart6": defaultTokens.Reader.Charts[5],
+	}
 	hexColor = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 )
 
-func ink(c *ui.Context, name string) (ui.Color, bool) {
-	t := c.Theme()
+func inkIn(tok *portrait.Tokens, name string) (mygostyle.Color, bool) {
+	if tok == nil {
+		tok = defaultTokens
+	}
 	name = strings.TrimSpace(name)
 	switch name {
 	case "":
-		return ui.Color{}, false
+		return mygostyle.Color{}, false
 	case "ink", "info":
-		return t.Text, true
+		return mygostyle.Palette.Text, true
 	case "muted", "faint":
-		return t.TextMuted, true
+		return mygostyle.Palette.TextMuted, true
 	case "canvas":
-		return t.Background, true
+		return mygostyle.Palette.Background, true
 	case "surface":
-		return t.Text.Alpha(0.04), true
+		return mygostyle.Palette.Text.Alpha(0.04), true
 	case "success":
-		return t.Success.Mix(t.Text, 0.35), true
+		return tok.Theme.Success.Mix(tok.Theme.Text, 0.35), true
 	case "warning":
-		return t.Warning, true
+		return mygostyle.Palette.Warning, true
 	case "danger":
-		return t.Danger, true
+		return mygostyle.Palette.Danger, true
 	case "purple":
-		return portrait.Reader.Purple, true
+		return tok.Reader.Purple, true
 	case "pink":
-		return portrait.Reader.Pink, true
+		return tok.Reader.Pink, true
 	}
 	if color, ok := charts[name]; ok {
 		return color, true
@@ -645,38 +1117,38 @@ func ink(c *ui.Context, name string) (ui.Color, bool) {
 	if hexColor.MatchString(name) {
 		return portrait.ViewColor(name), true
 	}
-	return ui.Color{}, false
+	return mygostyle.Color{}, false
 }
 
-func fill(c *ui.Context, name string) (ui.Color, bool) {
-	t := c.Theme()
+func fillIn(tok *portrait.Tokens, name string) (mygostyle.Color, bool) {
 	switch strings.TrimSpace(name) {
 	case "surface", "info":
-		return t.Text.Alpha(0.04), true
+		return mygostyle.Palette.Text.Alpha(0.04), true
 	case "surface-strong", "border":
-		return t.Text.Alpha(0.08), true
+		return mygostyle.Palette.Text.Alpha(0.08), true
 	case "success", "warning", "danger", "purple", "pink":
-		color, _ := ink(c, name)
+		color, _ := inkIn(tok, name)
 		return color.Alpha(0.12), true
 	}
-	return ink(c, name)
+	return inkIn(tok, name)
 }
 
-func flex(box ui.Element, p props) ui.Element {
-	return arrange(box.MinWidth(0), p)
-}
-
-func arrange(box ui.Element, p props) ui.Element {
+func arrangeAttr(p props) mygostyle.Attr {
+	var attrs []mygostyle.Attr
 	if a, ok := crossAlign[p.text("align")]; ok {
-		box.AlignItems(a)
+		attrs = append(attrs, mygostyle.Align(a))
 	}
 	if a, ok := mainAlign[p.text("justify")]; ok {
-		box.Justify(a)
+		attrs = append(attrs, mygostyle.Justify(a))
 	}
 	if p.on("wrap") {
-		box.Wrap()
+		attrs = append(attrs, mygostyle.Wrap(true))
 	}
-	return box
+	return mygostyle.Of(attrs...)
+}
+
+func flexAttr(p props) mygostyle.Attr {
+	return mygostyle.Of(mygostyle.MinWidth(0), arrangeAttr(p))
 }
 
 func (r *Reading) state(path string) *componentState {
@@ -688,11 +1160,22 @@ func (r *Reading) state(path string) *componentState {
 	return state
 }
 
-func (r *Reading) element(c *ui.Context, e *openuilang.Element, path string, depth int, at place, as treatment) {
-	p := props{e.Props}
-	theme := c.Theme()
-	_, gapped := p.number("gap")
-	switch e.Type {
+func elemProps(v any) (*openuilang.Element, props) {
+	e, _ := v.(*openuilang.Element)
+	if e == nil {
+		return nil, props{}
+	}
+	return e, props{e.Props}
+}
+
+func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, as treatment) {
+	c := ui.Current()
+	path := k.path
+	initEl, initP := elemProps(slot.val.Peek())
+	if initEl == nil {
+		return
+	}
+	switch initEl.Type {
 	case "Col":
 		inner := at
 		inner.row, inner.nested = false, true
@@ -700,135 +1183,391 @@ func (r *Reading) element(c *ui.Context, e *openuilang.Element, path string, dep
 		if at.nested || at.compact {
 			tier = groupGap
 		}
-		col := ui.Column(c)
-		if at.row && isTitleBlock(e) {
-			arrange(col.MaxWidthPercent(100), p)
-		} else {
-			flex(col, p)
-		}
-		if at.row && wide(p.value("children")) {
-			col.Grow(1).Basis(rowShare)
-		}
+		col := ui.Column().Key(path).Ref(&r.state(path).frame).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return mygostyle.Attr{}
+			}
+			var attrs []mygostyle.Attr
+			if at.row && isTitleBlock(e) {
+				attrs = append(attrs, mygostyle.MaxWidth(mygostyle.Percent(100)), arrangeAttr(p))
+			} else {
+				attrs = append(attrs, flexAttr(p))
+			}
+			if at.row && wide(p.value("children")) {
+				attrs = append(attrs, mygostyle.Grow(1), mygostyle.Basis(rowShare))
+			}
+			return mygostyle.Of(attrs...)
+		}))
 		col.Children(func() {
-			r.stack(c, p.value("children"), path, depth, inner, p.space("gap", tier), !gapped)
+			r.spanSlots(slot, depth, inner,
+				func() float32 {
+					_, p := elemProps(slot.val.Get())
+					return p.space("gap", tier)
+				},
+				func() bool {
+					_, p := elemProps(slot.val.Get())
+					_, gapped := p.number("gap")
+					return !gapped
+				},
+				treatment{},
+			)
 		})
 	case "Row":
 		inner := at
 		inner.row = true
-		gap := p.space("gap", innerGap)
-		row := flex(ui.Row(c), p).Gap(gap)
-		if p.text("align") == "" {
-			row.AlignItems(ui.Center)
-		}
-		if _, set := p.value("wrap").(bool); !set && (rigid(p.value("children")) || wide(p.value("children")) || holds(p.value("children"), "Col", wide) || holds(p.value("children"), "Source", wide)) {
-			row.Wrap()
-		}
-		r.rowChildren(c, row, p, gap, path, depth, inner)
+		row := ui.Row().Key(path).Ref(&r.state(path).frame).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			_, p := elemProps(slot.val.Get())
+			gap := p.space("gap", innerGap)
+			attrs := []mygostyle.Attr{flexAttr(p), mygostyle.Gap(gap)}
+			if p.text("align") == "" {
+				attrs = append(attrs, mygostyle.Align(mygostyle.Center))
+			}
+			if _, set := p.value("wrap").(bool); !set && (rigid(p.value("children")) || wide(p.value("children")) || holds(p.value("children"), "Col", wide) || holds(p.value("children"), "Source", wide)) {
+				attrs = append(attrs, mygostyle.Wrap(true))
+			}
+			return mygostyle.Of(attrs...)
+		}))
+		r.rowChildrenSlots(row, slot,
+			func() float32 { _, p := elemProps(slot.val.Get()); return p.space("gap", innerGap) },
+			func() string { _, p := elemProps(slot.val.Get()); return p.text("align") },
+			path, depth, inner,
+		)
 	case "Box":
 		inner := at
-		box := ui.Column(c)
-		inner.row = p.text("direction") == "row"
-		if inner.row {
-			box = ui.Row(c)
+		isRow := initP.text("direction") == "row"
+		inner.row = isRow
+		box := ui.Column()
+		if isRow {
+			box = ui.Row()
 		}
-		flex(box, p).Padding(p.space("padding", 0))
-		if !inner.row {
-			box.AlignItems(ui.Stretch)
-			if a, ok := crossAlign[p.text("align")]; ok {
-				box.AlignItems(a)
+		box.Key(path).Ref(&r.state(path).frame).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			tok := portrait.TokensOf(c)
+			_, p := elemProps(slot.val.Get())
+			attrs := []mygostyle.Attr{flexAttr(p), mygostyle.Padding(p.space("padding", 0))}
+			if !isRow {
+				attrs = append(attrs, mygostyle.Align(mygostyle.Stretch))
+				if a, ok := crossAlign[p.text("align")]; ok {
+					attrs = append(attrs, mygostyle.Align(a))
+				}
 			}
-		}
-		if color, ok := fill(c, p.text("background")); ok {
-			box.Background(color)
-		}
-		if name, ok := p.value("radius").(string); ok {
-			box.Radius(radii[name]).Clip()
-		} else if radius, ok := p.number("radius"); ok {
-			box.Radius(radius).Clip()
-		}
-		if p.on("border") {
-			box.Border(1, theme.Text.Alpha(0.08))
-		}
-		length(box.Width, box.WidthPercent, p.value("width"))
-		length(box.Height, box.HeightPercent, p.value("height"))
-		if grow, ok := p.number("flex"); ok && grow > 0 {
-			box.Grow(grow).Basis(0)
-		}
-		if items := flatten(p.value("children"), nil); at.row && len(items) == 1 && kind(items[0]) == "Image" {
-			box.WidthPercent(33).MinWidth(120).MaxWidth(200).Shrink(0)
+			if color, ok := fillIn(tok, p.text("background")); ok {
+				attrs = append(attrs, mygostyle.Background(color))
+			}
+			if name, ok := p.value("radius").(string); ok {
+				attrs = append(attrs, mygostyle.Radius(radii[name]), mygostyle.Overflow(mygostyle.Clip))
+			} else if radius, ok := p.number("radius"); ok {
+				attrs = append(attrs, mygostyle.Radius(radius), mygostyle.Overflow(mygostyle.Clip))
+			}
+			if p.on("border") {
+				attrs = append(attrs, mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Text.Alpha(0.08)))
+			}
+			if w, ok := widthAttr(p.value("width")); ok {
+				attrs = append(attrs, w)
+			}
+			if h, ok := heightAttr(p.value("height")); ok {
+				attrs = append(attrs, h)
+			}
+			if grow, ok := p.number("flex"); ok && grow > 0 {
+				attrs = append(attrs, mygostyle.Grow(grow), mygostyle.Basis(0))
+			}
+			if items := flatten(p.value("children"), nil); at.row && len(items) == 1 && kind(items[0]) == "Image" {
+				attrs = append(attrs, mygostyle.Width(mygostyle.Percent(33)), mygostyle.MinWidth(120), mygostyle.MaxWidth(200), mygostyle.NoShrink(true))
+			}
+			if isRow {
+				attrs = append(attrs, mygostyle.Gap(p.space("gap", 0)))
+			}
+			return mygostyle.Of(attrs...)
+		}))
+		if items := flatten(initP.value("children"), nil); at.row && len(items) == 1 && kind(items[0]) == "Image" {
 			inner.row = false
 		}
-		gap := p.space("gap", 0)
-		if inner.row {
-			r.rowChildren(c, box.Gap(gap), p, gap, path, depth, inner)
+		if isRow {
+			r.rowChildrenSlots(box, slot,
+				func() float32 { _, p := elemProps(slot.val.Get()); return p.space("gap", 0) },
+				func() string { _, p := elemProps(slot.val.Get()); return p.text("align") },
+				path, depth, inner,
+			)
 		} else {
-			box.Children(func() { r.stack(c, p.value("children"), path, depth, inner, gap, false) })
+			box.Children(func() {
+				r.spanSlots(slot, depth, inner,
+					func() float32 { _, p := elemProps(slot.val.Get()); return p.space("gap", 0) },
+					func() bool { return false },
+					treatment{},
+				)
+			})
 		}
 	case "Grid":
-		state := r.state(path)
-		gap := p.space("gap", groupGap)
-		columns := 2
-		if n, ok := p.number("columns"); ok {
-			columns = min(12, max(1, int(n+0.5)))
-		}
-		least, _ := p.number("minChildWidth")
-		least = max(least, 132)
-		if width := state.frame.Bounds(c).W; width > 0 {
-			columns = max(1, min(columns, int((width+gap)/(least+gap))))
-		}
-		tracks := make([]ui.Track, columns)
-		for i := range tracks {
-			tracks[i] = ui.Fr(1)
-		}
 		inner := at
 		inner.row, inner.compact, inner.nested = false, true, true
-		grid := ui.Grid(c).Bind(&state.frame).MinWidth(0).ColumnTracks(tracks...).Gap(gap)
-		if at.row {
-			grid.Grow(1).Basis(rowShare)
-		}
-		items := flatten(p.value("children"), nil)
-		inCells := len(items)
-		if columns > 1 && inCells%columns == 1 && grouping(items[inCells-1]) {
-			inCells--
-		}
-		grid.Children(func() {
-			r.span(c, items, 0, inCells, path, depth, inner, 0, false, treatment{fill: true})
-			if inCells < len(items) {
-				ui.Column(c.Key(path + "#alone")).ColumnSpan(-1).MinWidth(0).Children(func() {
-					r.span(c, items, inCells, len(items), path, depth, inner, 0, false, treatment{})
-				})
+		grid := ui.Box().Key(path).Ref(&r.state(path).frame)
+		gridSize := grid.Size()
+		colsMemo := ui.NewMemo(func() int {
+			_, p := elemProps(slot.val.Get())
+			gap := p.space("gap", groupGap)
+			columns := 2
+			if n, ok := p.number("columns"); ok {
+				columns = min(12, max(1, int(n+0.5)))
 			}
+			least, _ := p.number("minChildWidth")
+			least = max(least, 132)
+			if width := gridSize.Get().Width; width > 0 {
+				columns = max(1, min(columns, int((width+gap)/(least+gap))))
+			}
+			return columns
+		})
+		grid.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			_, p := elemProps(slot.val.Get())
+			gap := p.space("gap", groupGap)
+			columns := colsMemo.Get()
+			attrs := []mygostyle.Attr{mygostyle.MinWidth(0), mygostyle.Gap(gap), mygostyle.Columns(mygostyle.Repeat(columns, mygostyle.Fr(1)))}
+			if at.row {
+				attrs = append(attrs, mygostyle.Grow(1), mygostyle.Basis(rowShare))
+			}
+			return mygostyle.Of(attrs...)
+		}))
+		grid.Children(func() {
+			ui.For(slot.childKeys, func(ck slotKey) slotKey { return ck }, func(ck slotKey) {
+				childSlot := r.slots[ck.path]
+				if childSlot == nil {
+					return
+				}
+				isOrphan := func() bool {
+					keys := slot.childKeys.Get()
+					columns := colsMemo.Get()
+					return columns > 1 && len(keys)%columns == 1 && childSlot.index == len(keys)-1 && grouping(childSlot.val.Get())
+				}
+				ui.Show(isOrphan, func() {
+					ui.Column().Key(path+"#alone").Style(mygostyle.ColumnSpan(-1), mygostyle.MinWidth(0)).Children(func() {
+						r.pieceSlot(ck, depth, inner, treatment{})
+					})
+				}, func() {
+					r.pieceSlot(ck, depth, inner, treatment{fill: true})
+				})
+			})
 		})
 	case "Card":
-		g := portrait.GenUI
-		inner := place{compact: true, nested: true, card: true}
-		card := flex(ui.Column(c), p).Padding(p.space("padding", g.CardPadding)).Radius(g.CardRadius)
-		if at.row {
-			card.Grow(1).Basis(rowShare).AlignSelf(ui.Stretch)
-		}
-		if as.fill {
-			card.Grow(1)
-		}
-		base := g.Card.From
-		if p.text("variant") == "soft" {
-			base = portrait.Colors.Paper
-			card.Background(base).Border(portrait.Editor.Hairline, portrait.Colors.Line)
-		} else {
-			g.Card.Apply(card)
-		}
-		r.jump(c, card, base, r.jumpElement == e).Children(func() {
+		inner := place{compact: true, nested: true, card: true, form: at.form, pressable: at.pressable}
+		g := defaultTokens.GenUI
+		card := ui.Column().Key(path).Ref(&r.state(path).frame).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			tok := portrait.TokensOf(c)
+			_, p := elemProps(slot.val.Get())
+			attrs := []mygostyle.Attr{
+				flexAttr(p),
+				mygostyle.Padding(p.space("padding", g.CardPadding)),
+				mygostyle.Radius(g.CardRadius),
+			}
+			if at.row {
+				attrs = append(attrs, mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.AlignSelf(mygostyle.Stretch))
+			}
+			if as.fill {
+				attrs = append(attrs, mygostyle.Grow(1))
+			}
+			if p.text("variant") == "soft" {
+				attrs = append(attrs, mygostyle.Background(tok.Colors.Paper), mygostyle.BorderWidth(portrait.Hairline), mygostyle.BorderColor(tok.Colors.Line))
+			} else {
+				attrs = append(attrs, tok.GenUI.Card.Attr())
+			}
+			return mygostyle.Of(attrs...)
+		}))
+		framed := initP.text("variant") != "soft"
+		r.jump(card, framed, func() bool {
+			return r.surface != nil && r.jumpID != "" && r.surface.jumpTarget(r.jumpID) == slot.val.Peek()
+		}).Children(func() {
 			r.owners.enter(card)
-			r.stack(c, p.value("children"), path, depth, inner, p.space("gap", groupGap), !gapped)
+			r.spanSlots(slot, depth, inner,
+				func() float32 { _, p := elemProps(slot.val.Get()); return p.space("gap", groupGap) },
+				func() bool { _, p := elemProps(slot.val.Get()); _, gapped := p.number("gap"); return !gapped },
+				treatment{},
+			)
 			if as.footer != nil {
-				ui.Column(c.Key("footer-space")).Grow(1).AccessHidden(true)
+				ui.Column().Key("footer-space").Style(mygostyle.Grow(1)).AccessHidden(true)
 				as.footer()
 			}
 			r.owners.leave()
 		})
+	case "Source":
+		r.sourceSlot(k, slot, depth, at, as)
+	case "Form", "Input", "TextArea", "Select", "SegmentedControl", "Slider", "Checkbox", "RadioGroup", "DatePicker", "Timer", "Flashcard", "Celebration", "Button", "IconButton", "Pressable":
+		r.controlSlot(k, slot, depth, at)
+	case "Popover", "Carousel", "Table", "Chart", "Image", "Icon", "Svg":
+		r.mediaSlot(k, slot, depth, at)
+	case "List":
+		ui.Dynamic(func() {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return
+			}
+			r.list(p, flatten(p.value("items"), nil), path, depth, at)
+		})
+	case "ListItem":
+		ui.Dynamic(func() {
+			e, _ := elemProps(slot.val.Get())
+			if e == nil {
+				return
+			}
+			r.list(props{}, []any{e}, path, depth, at)
+		})
+	case "Text":
+		isSimpleText := ui.NewMemo(func() bool {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return false
+			}
+			text, plain := p.value("text").(string)
+			return plain && !inlineMark.MatchString(text)
+		})
+		ui.Show(isSimpleText.Get, func() {
+			textEl := ui.Text(func() string {
+				_, p := elemProps(slot.val.Get())
+				return p.text("text")
+			}).Key(path).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+				tok := portrait.TokensOf(c)
+				_, p := elemProps(slot.val.Get())
+				sub := as.subtitle
+				if as.subtitleFn != nil {
+					sub = as.subtitleFn()
+				}
+				st := at.textStyle(p, sub)
+				if st.colorName != "" {
+					if named, ok := inkIn(tok, st.colorName); ok {
+						st.color = named
+					}
+				}
+				attrs := []mygostyle.Attr{st.attr(), mygostyle.LineHeight(st.line)}
+				if st.whole {
+					attrs = append(attrs, mygostyle.NoWrap(true))
+				} else {
+					attrs = append(attrs, mygostyle.MinWidth(0), mygostyle.Wrap(true))
+				}
+				if st.lines > 0 {
+					attrs = append(attrs, mygostyle.MaxLines(st.lines))
+				}
+				return mygostyle.Of(attrs...)
+			}))
+			r.selectable(textEl, at.pressable)
+		}, func() {
+			ui.Dynamic(func() {
+				e, p := elemProps(slot.val.Get())
+				if e == nil {
+					return
+				}
+				r.leafElement(e, p, path, depth, at, as)
+			})
+		})
+	default:
+		ui.Dynamic(func() {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return
+			}
+			r.leafElement(e, p, path, depth, at, as)
+		})
+	}
+}
+
+func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as treatment) {
+	c := ui.Current()
+	path := k.path
+	initEl, initP := elemProps(slot.val.Peek())
+	if initEl == nil {
+		return
+	}
+	nodeFor := func(e *openuilang.Element, p props) Node {
+		n := Node{ID: path}
+		if e != nil && r.surface != nil {
+			n.ComponentID = r.surface.owners[e]
+		}
+		for _, id := range flatten(p.value("sources"), nil) {
+			if text, ok := id.(string); ok {
+				n.Sources = append(n.Sources, text)
+			}
+		}
+		return n
+	}
+	nodeEq := func(a, b Node) bool {
+		return a.ID == b.ID && a.ComponentID == b.ComponentID && slices.Equal(a.Sources, b.Sources)
+	}
+	nodeMemo := ui.NewMemoFunc(func() Node {
+		e, p := elemProps(slot.val.Get())
+		return nodeFor(e, p)
+	}, nodeEq)
+	items := flatten(initP.value("children"), nil)
+	n := nodeFor(initEl, initP)
+	hasFooter := r.Sources != nil && len(n.Sources) > 0
+	directCard := !at.card && len(items) == 1 && kind(items[0]) == "Card"
+	container := ui.Column().Key(path).Ref(&r.state(path).frame).Style(mygostyle.MinWidth(0))
+	framed := false
+	if hasFooter && !at.card && !directCard {
+		framed = true
+		g := defaultTokens.GenUI
+		container.Style(
+			mygostyle.Padding(g.CardPadding), mygostyle.Radius(g.CardRadius),
+			portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.GenUI.Card }),
+		)
+	}
+	frame := r.jump(container, framed, func() bool {
+		return r.surface != nil && r.jumpID != "" && r.surface.jumpTarget(r.jumpID) == slot.val.Peek()
+	})
+	fill := as.fill
+	if at.row && wide(initP.value("children")) {
+		frame.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.AlignSelf(mygostyle.Stretch))
+		fill = true
+	}
+	_ = c
+	frame.Children(func() {
+		footer := func() {
+			if !hasFooter {
+				return
+			}
+			owner := r.owners.owner()
+			if !owner.Valid() {
+				owner = frame
+			}
+			ui.Dynamic(func() {
+				cur := nodeMemo.Get()
+				if r.Sources == nil || len(cur.Sources) == 0 {
+					return
+				}
+				r.owners.enter(owner)
+				defer r.owners.leave()
+				r.Sources(cur)
+			})
+		}
+		if directCard && hasFooter {
+			inner := at
+			inner.row = false
+			ui.For(slot.childKeys, func(ck slotKey) slotKey { return ck }, func(ck slotKey) {
+				r.pieceSlot(ck, depth, inner, treatment{fill: fill, footer: footer})
+			})
+			return
+		}
+		tier := float32(sectionGap)
+		if at.nested || at.compact {
+			tier = groupGap
+		}
+		inner := at
+		inner.row = false
+		r.spanSlots(slot, depth, inner, func() float32 { return tier }, func() bool { return true }, treatment{fill: fill})
+		if hasFooter {
+			ui.Column().Key("footer-space").Style(mygostyle.Grow(1)).AccessHidden(true)
+		}
+		footer()
+	})
+}
+
+func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth int, at place, as treatment) {
+	c := ui.Current()
+	tok := portrait.TokensOf(c)
+	sub := as.subtitle
+	if as.subtitleFn != nil {
+		sub = as.subtitleFn()
+	}
+	switch e.Type {
 	case "Divider":
-		ui.Column(c).Height(1).Shrink(0).Background(theme.Text.Alpha(0.08)).Role(ui.RoleSeparator)
+		ui.Column().Key(path).Style(mygostyle.Height(1), mygostyle.NoShrink(true), mygostyle.Background(mygostyle.Palette.Text.Alpha(0.08))).Role(ui.RoleSeparator)
 	case "Spacer":
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).AccessHidden(true)
+		ui.Column().Key(path).Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0)).AccessHidden(true)
 	case "Title":
 		face, ok := titleType[p.text("size")]
 		if !ok {
@@ -837,29 +1576,38 @@ func (r *Reading) element(c *ui.Context, e *openuilang.Element, path string, dep
 		if largest := titleType[largestCompactTitle]; at.compact && face.size > largest.size {
 			face = largest
 		}
-		color := theme.Text
-		if named, ok := ink(c, p.text("color")); ok {
+		color := mygostyle.Palette.Text
+		if named, ok := inkIn(tok, p.text("color")); ok {
 			color = named
 		}
-		title := ui.Text(c, p.text("text")).Font(portrait.FontSans).FontSize(face.size).FontWeight(600).LineHeight(face.line).LetterSpacing(face.tracking).TextColor(color).Role(ui.RoleHeading).Wrap().Balance()
+		title := ui.Text(p.text("text")).Key(path).Style(
+			mygostyle.Font(portrait.FontSans), mygostyle.FontSize(face.size), mygostyle.FontWeight(600),
+			mygostyle.LineHeight(face.line), mygostyle.LetterSpacing(face.tracking),
+			mygostyle.TextColor(color), mygostyle.Balance(true),
+		).Role(ui.RoleHeading)
 		if at.row {
-			title.MaxWidthPercent(100)
+			title.Style(mygostyle.MaxWidth(mygostyle.Percent(100)))
 		} else {
-			title.MinWidth(0)
+			title.Style(mygostyle.MinWidth(0))
 		}
-		r.selectable(title)
+		r.selectable(title, at.pressable)
 	case "Text":
-		style := at.textStyle(c, p, as.subtitle)
+		st := at.textStyle(p, sub)
+		if st.colorName != "" {
+			if named, ok := inkIn(tok, st.colorName); ok {
+				st.color = named
+			}
+		}
 		run, inline := p.value("text").([]any)
 		if !inline {
-			r.prose(c, p.text("text"), style)
+			r.prose(p.text("text"), st, at.pressable)
 			return
 		}
-		ui.Row(c).Wrap().GapX(3).AlignItems(ui.Center).MinWidth(0).Children(func() {
+		ui.Row().Key(path).Style(mygostyle.Wrap(true), mygostyle.GapX(3), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0)).Children(func() {
 			for i, part := range flatten(run, nil) {
-				at := path + "/" + strconv.Itoa(i)
+				partPath := path + "/" + strconv.Itoa(i)
 				if _, ok := part.(*openuilang.Element); ok {
-					r.piece(c, part, at, depth, place{compact: true, row: true}, treatment{})
+					r.piece(part, partPath, depth, place{compact: true, row: true, form: at.form, pressable: at.pressable}, treatment{})
 					continue
 				}
 				text, ok := part.(string)
@@ -867,55 +1615,60 @@ func (r *Reading) element(c *ui.Context, e *openuilang.Element, path string, dep
 					text = fmt.Sprint(part)
 				}
 				if text = strings.TrimSpace(text); text != "" {
-					r.prose(c.Key(at), text, style)
+					r.prose(text, st, at.pressable)
 				}
 			}
 		})
 	case "Caption":
-		style := textStyle{size: 12, line: 1.6, color: theme.TextMuted, weight: 400}
-		if as.subtitle {
-			style.size, style.line = subtitleSize, 18.0/subtitleSize
+		st := textStyle{size: 12, line: 1.6, color: mygostyle.Palette.TextMuted, weight: 400}
+		if sub {
+			st.size, st.line = subtitleSize, 18.0/subtitleSize
 		}
-		if named, ok := ink(c, p.text("color")); ok {
-			style.color = named
+		if named, ok := inkIn(tok, p.text("color")); ok {
+			st.color = named
 		}
-		r.prose(c, p.text("text"), style)
+		r.prose(p.text("text"), st, at.pressable)
 	case "Label":
-		r.prose(c, p.text("text"), textStyle{size: 13, line: 1.4, color: theme.Text, weight: 500})
+		r.prose(p.text("text"), textStyle{size: 13, line: 1.4, color: mygostyle.Palette.Text, weight: 500}, at.pressable)
 	case "Badge":
-		color, tint := theme.Text, theme.Text.Alpha(0.06)
+		color, tint := mygostyle.Palette.Text, mygostyle.Palette.Text.Alpha(0.06)
 		if name := p.text("color"); name != "" && name != "neutral" && name != "info" {
-			color, _ = ink(c, name)
-			tint, _ = fill(c, name)
+			color, _ = inkIn(tok, name)
+			tint, _ = fillIn(tok, name)
 		}
-		pill := ui.Row(c).Gap(5).Padding(3, 10).MinHeight(26).Radius(999).Background(tint).AlignItems(ui.Center).Shrink(0)
+		pill := ui.Row().Key(path).Style(
+			mygostyle.Gap(5), mygostyle.Padding(3, 10), mygostyle.MinHeight(26),
+			mygostyle.Radius(999), mygostyle.Background(tint), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true),
+		)
 		if !at.row {
-			pill.AlignSelf(ui.Start)
+			pill.Style(mygostyle.AlignSelf(mygostyle.Start))
 		}
 		pill.Children(func() {
-			r.glyph(c, p.text("icon"), 14, color)
-			ui.Text(c, p.text("text")).Font(portrait.FontSans).FontSize(portrait.Reader.Label).FontWeight(500).FixedLineHeight(18).TextColor(color)
+			r.glyph(p.text("icon"), 14, color)
+			ui.Text(p.text("text")).Style(
+				mygostyle.Font(portrait.FontSans), mygostyle.FontSize(defaultTokens.Reader.Label),
+				mygostyle.FontWeight(500), mygostyle.FixedLineHeight(18), mygostyle.TextColor(color),
+			)
 		})
 	case "Link":
 		address := p.text("url")
 		if parsed, err := url.Parse(address); err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https" || parsed.Scheme == "mailto") {
-			ui.Link(c, p.text("text"), address).FontSize(at.bodySize())
+			ui.Link(p.text("text"), address).Key(path).Style(mygostyle.FontSize(at.bodySize()))
 		} else {
-			r.prose(c, p.text("text"), textStyle{size: at.bodySize(), line: 1.55, color: theme.Text})
+			r.prose(p.text("text"), textStyle{size: at.bodySize(), line: 1.55, color: mygostyle.Palette.Text}, at.pressable)
 		}
-	case "List":
-		r.list(c, p, flatten(p.value("items"), nil), path, depth)
-	case "ListItem":
-		r.list(c, props{}, []any{e}, path, depth)
 	case "Markdown":
-		ui.Column(c).MinWidth(0).Children(func() { markdown.View(c, p.text("text"), &readOnlyMarkdown) })
+		ui.Column().Key(path).Style(mygostyle.MinWidth(0)).Children(func() { markdown.View(p.text("text"), &readOnlyMarkdown) })
 	case "Quote":
-		ui.Row(c).MinWidth(0).AlignItems(ui.Stretch).Radius(0, 12, 12, 0).Clip().Background(theme.Text.Alpha(0.04)).Children(func() {
-			ui.Column(c).Width(3).Shrink(0).Background(theme.Text).AccessHidden(true)
-			ui.Column(c).Gap(4).Padding(14, 16).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				r.prose(c.Key("text"), p.text("text"), textStyle{size: 16, line: 1.6, color: theme.Text})
+		ui.Row().Key(path).Style(
+			mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Stretch), mygostyle.Overflow(mygostyle.Clip),
+			mygostyle.Background(mygostyle.Palette.Text.Alpha(0.04)), mygostyle.Radius(0, 12, 12, 0),
+		).Children(func() {
+			ui.Column().Style(mygostyle.Width(3), mygostyle.NoShrink(true), mygostyle.Background(mygostyle.Palette.Text)).AccessHidden(true)
+			ui.Column().Style(mygostyle.Gap(4), mygostyle.Padding(14, 16), mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0)).Children(func() {
+				r.prose(p.text("text"), textStyle{size: 16, line: 1.6, color: mygostyle.Palette.Text}, at.pressable)
 				if cite := p.text("cite"); cite != "" {
-					r.prose(c.Key("cite"), cite, textStyle{size: 13, line: 1.5, color: theme.TextMuted})
+					r.prose(cite, textStyle{size: 13, line: 1.5, color: mygostyle.Palette.TextMuted}, at.pressable)
 				}
 			})
 		})
@@ -924,98 +1677,202 @@ func (r *Reading) element(c *ui.Context, e *openuilang.Element, path string, dep
 		if language := p.text("language"); language != "" {
 			name = language + " code"
 		}
-		ui.Column(c).Radius(12).Clip().Border(1, theme.Text.Alpha(0.08)).Background(theme.Text.Alpha(0.04)).MinWidth(0).Role(ui.RoleGroup).Label(name).Children(func() {
+		ui.Column().Key(path).Style(
+			mygostyle.Radius(12), mygostyle.Overflow(mygostyle.Clip),
+			mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Text.Alpha(0.08)),
+			mygostyle.Background(mygostyle.Palette.Text.Alpha(0.04)), mygostyle.MinWidth(0),
+		).Role(ui.RoleGroup).Label(name).Children(func() {
 			if language := p.text("language"); language != "" {
-				ui.Row(c).Padding(6, 14).Children(func() {
-					ui.Text(c, language).FontSize(portrait.Reader.Caption).TextColor(theme.TextMuted).AccessHidden(true)
+				ui.Row().Style(mygostyle.Padding(6, 14)).Children(func() {
+					ui.Text(language).Style(mygostyle.FontSize(defaultTokens.Reader.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted)).AccessHidden(true)
 				})
-				ui.Column(c).Height(1).Shrink(0).Background(theme.Text.Alpha(0.08)).AccessHidden(true)
+				ui.Column().Style(mygostyle.Height(1), mygostyle.NoShrink(true), mygostyle.Background(mygostyle.Palette.Text.Alpha(0.08))).AccessHidden(true)
 			}
-			ui.Column(c).Padding(14, 16).MinWidth(0).Children(func() {
-				ui.Text(c, p.text("code")).Font(portrait.FontMono).FontSize(portrait.Type.Code.Size).LineHeight(1.6).MinWidth(0).Wrap().Selectable()
+			ui.Column().Style(mygostyle.Padding(14, 16), mygostyle.MinWidth(0)).Children(func() {
+				ui.Text(p.text("code")).Style(mygostyle.Font(portrait.FontMono), mygostyle.FontSize(portrait.Type.Code.Size), mygostyle.LineHeight(1.6), mygostyle.MinWidth(0)).Selectable()
 			})
 		})
-	case "Source":
-		items := flatten(p.value("children"), nil)
-		n := Node{ID: path, ComponentID: r.surface.owners[e]}
-		for _, id := range flatten(p.value("sources"), nil) {
-			if text, ok := id.(string); ok {
-				n.Sources = append(n.Sources, text)
-			}
-		}
-		hasFooter := r.Sources != nil && len(n.Sources) > 0
-		directCard := !at.card && len(items) == 1 && kind(items[0]) == "Card"
-		base := ui.Transparent
-		container := ui.Column(c).MinWidth(0)
-		if hasFooter && !at.card && !directCard {
-			g := portrait.GenUI
-			container.Padding(g.CardPadding).Radius(g.CardRadius)
-			g.Card.Apply(container)
-			base = g.Card.From
-		}
-		frame := r.jump(c, container, base, r.jumpElement == e)
-		fill := as.fill
-		if at.row && wide(p.value("children")) {
-			frame.Grow(1).Basis(rowShare).AlignSelf(ui.Stretch)
-			fill = true
-		}
-		frame.Children(func() {
-			footer := func() {
-				if !hasFooter {
-					return
-				}
-				ui.Column(c.Key("sources")).FillWidth().MinWidth(0).Children(func() {
-					if !r.owners.owner(c).Valid() {
-						r.owners.enter(frame)
-						defer r.owners.leave()
-					}
-					r.Sources(c, n)
-				})
-			}
-			if directCard && hasFooter {
-				inner := at
-				inner.row = false
-				r.piece(c, items[0], path+"/0", depth, inner, treatment{fill: fill, footer: footer})
-				return
-			}
-			tier := float32(sectionGap)
-			if at.nested || at.compact {
-				tier = groupGap
-			}
-			inner := at
-			inner.row = false
-			r.span(c, items, 0, len(items), path, depth, inner, tier, true, treatment{fill: fill})
-			if hasFooter {
-				ui.Column(c.Key("footer-space")).Grow(1).AccessHidden(true)
-			}
-			footer()
-		})
 	default:
-		if !r.media(c, e, p, path, depth, at) && !r.control(c, e, p, path, depth, at) {
-			ui.Text(c, fmt.Sprintf("“%s” is not a component this app can show.", e.Type)).Role(ui.RoleAlert)
-		}
+		ui.Textf("“%s” is not a component this app can show.", e.Type).Key(path).Role(ui.RoleAlert)
 	}
 }
 
-func length(fixed, percent func(float32) ui.Element, value any) {
+func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, at place, as treatment) {
+	p := props{e.Props}
+	switch e.Type {
+	case "Col":
+		inner := at
+		inner.row, inner.nested = false, true
+		tier := float32(sectionGap)
+		if at.nested || at.compact {
+			tier = groupGap
+		}
+		_, gapped := p.number("gap")
+		col := ui.Column().Key(path)
+		if at.row && isTitleBlock(e) {
+			col.Style(mygostyle.MaxWidth(mygostyle.Percent(100)), arrangeAttr(p))
+		} else {
+			col.Style(flexAttr(p))
+		}
+		if at.row && wide(p.value("children")) {
+			col.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare))
+		}
+		col.Children(func() { r.stack(p.value("children"), path, depth, inner, p.space("gap", tier), !gapped) })
+	case "Row":
+		inner := at
+		inner.row = true
+		gap := p.space("gap", innerGap)
+		row := ui.Row().Key(path).Style(flexAttr(p), mygostyle.Gap(gap))
+		if p.text("align") == "" {
+			row.Style(mygostyle.Align(mygostyle.Center))
+		}
+		items := flatten(p.value("children"), nil)
+		if _, set := p.value("wrap").(bool); !set && (rigid(items) || wide(items) || holds(items, "Col", wide) || holds(items, "Source", wide)) {
+			row.Style(mygostyle.Wrap(true))
+		}
+		if slices.ContainsFunc(items, isTitleBlock) {
+			row.Style(mygostyle.Wrap(true))
+		}
+		row.Children(func() {
+			leading := openingLength(items)
+			if leading > 0 {
+				head := ui.Row().Key(path+"#opening").Style(mygostyle.Gap(gap), mygostyle.MaxWidth(mygostyle.Percent(100)))
+				if a, ok := crossAlign[p.text("align")]; ok {
+					head.Style(mygostyle.Align(a))
+				}
+				head.Children(func() { r.span(items, 0, leading, path, depth, inner, 0, false, treatment{}) })
+			}
+			r.span(items, leading, len(items), path, depth, inner, 0, false, treatment{})
+		})
+	case "Box":
+		c := ui.Current()
+		tok := portrait.TokensOf(c)
+		inner := at
+		isRow := p.text("direction") == "row"
+		inner.row = isRow
+		box := ui.Column()
+		if isRow {
+			box = ui.Row()
+		}
+		box.Key(path).Style(flexAttr(p), mygostyle.Padding(p.space("padding", 0)))
+		if !isRow {
+			box.Style(mygostyle.Align(mygostyle.Stretch))
+			if a, ok := crossAlign[p.text("align")]; ok {
+				box.Style(mygostyle.Align(a))
+			}
+		}
+		if color, ok := fillIn(tok, p.text("background")); ok {
+			box.Style(mygostyle.Background(color))
+		}
+		if name, ok := p.value("radius").(string); ok {
+			box.Style(mygostyle.Radius(radii[name]), mygostyle.Overflow(mygostyle.Clip))
+		} else if radius, ok := p.number("radius"); ok {
+			box.Style(mygostyle.Radius(radius), mygostyle.Overflow(mygostyle.Clip))
+		}
+		if p.on("border") {
+			box.Style(mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Text.Alpha(0.08)))
+		}
+		if w, ok := widthAttr(p.value("width")); ok {
+			box.Style(w)
+		}
+		if h, ok := heightAttr(p.value("height")); ok {
+			box.Style(h)
+		}
+		if grow, ok := p.number("flex"); ok && grow > 0 {
+			box.Style(mygostyle.Grow(grow), mygostyle.Basis(0))
+		}
+		items := flatten(p.value("children"), nil)
+		if at.row && len(items) == 1 && kind(items[0]) == "Image" {
+			box.Style(mygostyle.Width(mygostyle.Percent(33)), mygostyle.MinWidth(120), mygostyle.MaxWidth(200), mygostyle.NoShrink(true))
+			inner.row = false
+		}
+		gap := p.space("gap", 0)
+		if isRow {
+			box.Style(mygostyle.Gap(gap)).Children(func() {
+				r.span(items, 0, len(items), path, depth, inner, 0, false, treatment{})
+			})
+		} else {
+			box.Children(func() { r.stack(items, path, depth, inner, gap, false) })
+		}
+	case "Card":
+		g := defaultTokens.GenUI
+		inner := place{compact: true, nested: true, card: true, form: at.form, pressable: at.pressable}
+		_, gapped := p.number("gap")
+		card := ui.Column().Key(path).Style(flexAttr(p), mygostyle.Padding(p.space("padding", g.CardPadding)), mygostyle.Radius(g.CardRadius))
+		if at.row {
+			card.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.AlignSelf(mygostyle.Stretch))
+		}
+		if as.fill {
+			card.Style(mygostyle.Grow(1))
+		}
+		if p.text("variant") == "soft" {
+			card.Style(
+				portrait.BackgroundStyle(func(tok *portrait.Tokens) mygostyle.Color { return tok.Colors.Paper }),
+				mygostyle.BorderWidth(portrait.Hairline),
+				portrait.BorderColorStyle(func(tok *portrait.Tokens) mygostyle.Color { return tok.Colors.Line }),
+			)
+		} else {
+			card.Style(portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.GenUI.Card }))
+		}
+		card.Children(func() {
+			r.owners.enter(card)
+			r.stack(p.value("children"), path, depth, inner, p.space("gap", groupGap), !gapped)
+			if as.footer != nil {
+				ui.Column().Key("footer-space").Style(mygostyle.Grow(1)).AccessHidden(true)
+				as.footer()
+			}
+			r.owners.leave()
+		})
+	case "List":
+		r.list(p, flatten(p.value("items"), nil), path, depth, at)
+	case "ListItem":
+		r.list(props{}, []any{e}, path, depth, at)
+	default:
+		if r.mediaStatic(e, p, path, depth, at) || r.controlStatic(e, p, path, depth, at) {
+			return
+		}
+		r.leafElement(e, p, path, depth, at, as)
+	}
+}
+
+func widthAttr(value any) (mygostyle.Attr, bool) {
 	switch v := value.(type) {
 	case float64:
 		if v >= 0 {
-			fixed(float32(min(v, 4096)))
+			return mygostyle.Width(mygostyle.Px(float32(min(v, 4096)))), true
 		}
 	case string:
 		v = strings.TrimSpace(v)
 		if share, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 32); err == nil && share >= 0 && strings.HasSuffix(v, "%") {
-			percent(float32(min(share, 100)))
+			return mygostyle.Width(mygostyle.Percent(float32(min(share, 100)))), true
 		} else if size, err := strconv.ParseFloat(strings.TrimSuffix(v, "px"), 32); err == nil && size >= 0 {
-			fixed(float32(min(size, 4096)))
+			return mygostyle.Width(mygostyle.Px(float32(min(size, 4096)))), true
 		}
 	}
+	return mygostyle.Attr{}, false
+}
+
+func heightAttr(value any) (mygostyle.Attr, bool) {
+	switch v := value.(type) {
+	case float64:
+		if v >= 0 {
+			return mygostyle.Height(mygostyle.Px(float32(min(v, 4096)))), true
+		}
+	case string:
+		v = strings.TrimSpace(v)
+		if share, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 32); err == nil && share >= 0 && strings.HasSuffix(v, "%") {
+			return mygostyle.Height(mygostyle.Percent(float32(min(share, 100)))), true
+		} else if size, err := strconv.ParseFloat(strings.TrimSuffix(v, "px"), 32); err == nil && size >= 0 {
+			return mygostyle.Height(mygostyle.Px(float32(min(size, 4096)))), true
+		}
+	}
+	return mygostyle.Attr{}, false
 }
 
 type textStyle struct {
 	size, line     float32
-	color          ui.Color
+	color          mygostyle.Color
+	colorName      string
 	weight, lines  int
 	italic, struck bool
 	whole          bool
@@ -1024,46 +1881,57 @@ type textStyle struct {
 
 var inlineMark = regexp.MustCompile("\\*\\*([^*\n]+)\\*\\*|__([^_\n]+)__|\\*([^*\n]+)\\*|`([^`\n]+)`|~~([^~\n]+)~~|\\[([^\\]\n]+)\\]\\(((?:[^()\\s]|\\([^()\\s]*\\))+)\\)")
 
-func (s textStyle) apply(text ui.Element, content string) ui.Element {
-	text.Font(portrait.FontSans).FontSize(s.size).TextColor(s.color)
+func (s textStyle) attr() mygostyle.Attr {
+	attrs := []mygostyle.Attr{
+		mygostyle.Font(portrait.FontSans),
+		mygostyle.FontSize(s.size),
+		mygostyle.TextColor(s.color),
+	}
 	if s.weight > 0 {
-		text.FontWeight(s.weight)
+		attrs = append(attrs, mygostyle.FontWeight(mygostyle.Weight(s.weight)))
 	}
 	if s.italic {
-		text.Italic()
+		attrs = append(attrs, mygostyle.Italic(true))
 	}
 	if s.struck {
-		text.Strikethrough()
+		attrs = append(attrs, mygostyle.Strikethrough(true))
 	}
 	if s.features != "" {
-		text.FontFeatures(s.features)
+		attrs = append(attrs, mygostyle.FontFeatures(s.features))
 	}
-	return text
+	return mygostyle.Of(attrs...)
 }
 
-func (r *Reading) prose(c *ui.Context, content string, style textStyle) {
+func (s textStyle) apply(text ui.Element) ui.Element {
+	return text.Style(s.attr())
+}
+
+func (r *Reading) prose(content string, st textStyle, pressable int) {
 	marks := inlineMark.FindAllStringSubmatchIndex(content, -1)
 	block := func(text ui.Element) {
-		if r.selectable(text.LineHeight(style.line)); style.whole {
-			text.NoWrap()
+		attrs := []mygostyle.Attr{mygostyle.LineHeight(st.line)}
+		if st.whole {
+			attrs = append(attrs, mygostyle.NoWrap(true))
 		} else {
-			text.MinWidth(0).Wrap()
+			attrs = append(attrs, mygostyle.MinWidth(0), mygostyle.Wrap(true))
 		}
-		if style.lines > 0 {
-			text.MaxLines(style.lines)
+		if st.lines > 0 {
+			attrs = append(attrs, mygostyle.MaxLines(st.lines))
 		}
+		text.Style(attrs...)
+		r.selectable(text, pressable)
 	}
 	if len(marks) == 0 {
-		block(style.apply(ui.Text(c, content), content))
+		block(st.apply(ui.Text(content)))
 		return
 	}
-	paragraph := style.apply(ui.RichText(c), content)
+	paragraph := st.apply(ui.RichText(func() {}))
 	block(paragraph)
 	paragraph.Children(func() {
 		at := 0
 		for i, m := range marks {
 			if m[0] > at {
-				style.apply(ui.Text(c.Key("t"+strconv.Itoa(i)), content[at:m[0]]), content)
+				st.apply(ui.Text(content[at:m[0]]).Key("t" + strconv.Itoa(i)))
 			}
 			at = m[1]
 			part := func(group int) (string, bool) {
@@ -1072,28 +1940,28 @@ func (r *Reading) prose(c *ui.Context, content string, style textStyle) {
 				}
 				return content[m[2*group]:m[2*group+1]], true
 			}
-			key := c.Key("m" + strconv.Itoa(i))
+			key := "m" + strconv.Itoa(i)
 			if text, ok := part(1); ok {
-				style.apply(ui.Text(key, text), content).FontWeight(600)
+				st.apply(ui.Text(text).Key(key)).Style(mygostyle.FontWeight(600))
 			} else if text, ok := part(2); ok {
-				style.apply(ui.Text(key, text), content).FontWeight(600)
+				st.apply(ui.Text(text).Key(key)).Style(mygostyle.FontWeight(600))
 			} else if text, ok := part(3); ok {
-				style.apply(ui.Text(key, text), content).Italic()
+				st.apply(ui.Text(text).Key(key)).Style(mygostyle.Italic(true))
 			} else if text, ok := part(4); ok {
-				style.apply(ui.Text(key, text), content).Font(portrait.FontMono).FontSize(style.size - 1).TextBackground(c.Theme().Text.Alpha(0.06))
+				st.apply(ui.Text(text).Key(key)).Style(mygostyle.Font(portrait.FontMono), mygostyle.FontSize(st.size-1), mygostyle.TextBackground(mygostyle.Palette.Text.Alpha(0.06)))
 			} else if text, ok := part(5); ok {
-				style.apply(ui.Text(key, text), content).Strikethrough()
+				st.apply(ui.Text(text).Key(key)).Style(mygostyle.Strikethrough(true))
 			} else if text, ok := part(6); ok {
 				address, _ := part(7)
 				if parsed, err := url.Parse(address); err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https" || parsed.Scheme == "mailto") {
-					ui.Link(key, text, address).FontSize(style.size)
+					ui.Link(text, address).Key(key).Style(mygostyle.FontSize(st.size))
 				} else {
-					style.apply(ui.Text(key, text), content)
+					st.apply(ui.Text(text).Key(key))
 				}
 			}
 		}
 		if at < len(content) {
-			style.apply(ui.Text(c.Key("tail"), content[at:]), content)
+			st.apply(ui.Text(content[at:]).Key("tail"))
 		}
 	})
 }
@@ -1112,8 +1980,9 @@ func breaksLine(r rune) bool {
 	return unicode.IsSpace(r)
 }
 
-func (r *Reading) list(c *ui.Context, p props, items []any, path string, depth int) {
-	theme := c.Theme()
+var markerMeasureStyle = mygostyle.Of(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(markerSize), mygostyle.FontFeatures(markerFeatures))
+
+func (r *Reading) list(p props, items []any, path string, depth int, at place) {
 	timeline, numbered, bare := p.on("timeline"), p.text("marker") == "number", p.text("marker") == "none"
 	widestMarker, longestMarkerWord := float32(0), float32(0)
 	for _, item := range items {
@@ -1125,7 +1994,7 @@ func (r *Reading) list(c *ui.Context, p props, items []any, path string, depth i
 			continue
 		}
 		measured := func(text string) float32 {
-			width, _ := c.MeasureText(0, ui.Span{Text: text, Font: portrait.FontSans, Size: markerSize, Features: markerFeatures})
+			width := ui.ShapeText(text, markerMeasureStyle, 0).Width
 			return float32(math.Ceil(float64(width)))
 		}
 		whole := measured(label)
@@ -1143,74 +2012,74 @@ func (r *Reading) list(c *ui.Context, p props, items []any, path string, depth i
 	if timeline {
 		gap = 0
 	}
-	ui.Column(c).Gap(gap).MinWidth(0).Role(ui.RoleList).Children(func() {
+	ui.Column().Key(path).Style(mygostyle.Gap(gap), mygostyle.MinWidth(0)).Role(ui.RoleList).Children(func() {
 		for i, item := range items {
 			last := i == len(items)-1
-			at := path + "/" + strconv.Itoa(i)
+			itemPath := path + "/" + strconv.Itoa(i)
 			label := ""
 			if kind(item) == "ListItem" {
 				label = (props{item.(*openuilang.Element).Props}).text("marker")
 			}
-			ui.Row(c.Key(at + "#row")).MinWidth(0).AlignItems(ui.Stretch).Role(ui.RoleListItem).Children(func() {
+			ui.Row().Key(itemPath+"#row").Style(mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Stretch)).Role(ui.RoleListItem).Children(func() {
 				if labelled {
-					ui.Column(c.Key("label")).Width(markerColumn).Shrink(0).Children(func() {
-						ui.Text(c, label).Font(portrait.FontSans).FontSize(markerSize).FixedLineHeight(24).TextColor(theme.TextMuted).Wrap().FontFeatures(markerFeatures)
+					ui.Column().Key("label").Style(mygostyle.Width(markerColumn), mygostyle.NoShrink(true)).Children(func() {
+						ui.Text(label).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(markerSize), mygostyle.FixedLineHeight(24), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontFeatures(markerFeatures))
 					})
-					ui.Column(c.Key("labelgap")).Width(12).Shrink(0)
+					ui.Column().Key("labelgap").Style(mygostyle.Width(12), mygostyle.NoShrink(true))
 				}
 				switch {
 				case timeline:
-					ui.Column(c.Key("rail")).Width(9).Shrink(0).AlignItems(ui.Center).AccessHidden(true).Children(func() {
-						ui.Column(c.Key("lead")).Height(8).Shrink(0)
-						ui.Column(c.Key("dot")).Width(9).Height(9).Shrink(0).Radius(5).Border(2, theme.Text)
+					ui.Column().Key("rail").Style(mygostyle.Width(9), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center)).AccessHidden(true).Children(func() {
+						ui.Column().Key("lead").Style(mygostyle.Height(8), mygostyle.NoShrink(true))
+						ui.Column().Key("dot").Style(mygostyle.Width(9), mygostyle.Height(9), mygostyle.NoShrink(true), mygostyle.Radius(5), mygostyle.BorderWidth(2), mygostyle.BorderColor(mygostyle.Palette.Text))
 						if !last {
-							ui.Column(c.Key("line")).Width(1).Grow(1).Margin(4, 0, 2, 0).Background(theme.Text.Alpha(0.10))
+							ui.Column().Key("line").Style(mygostyle.Width(1), mygostyle.Grow(1), mygostyle.Margin(4, 0, 2, 0), mygostyle.Background(mygostyle.Palette.Text.Alpha(0.10)))
 						}
 					})
-					ui.Column(c.Key("gap")).Width(14).Shrink(0)
+					ui.Column().Key("gap").Style(mygostyle.Width(14), mygostyle.NoShrink(true))
 				case numbered:
-					ui.Column(c.Key("number")).Width(24).Height(24).Shrink(0).Radius(12).Background(theme.Text).AlignItems(ui.Center).Justify(ui.Center).AccessHidden(true).Children(func() {
-						ui.Text(c, strconv.Itoa(i+1)).FontSize(portrait.Reader.Label).FontWeight(500).TextColor(theme.Background).FontFeatures("tnum")
+					ui.Column().Key("number").Style(mygostyle.Width(24), mygostyle.Height(24), mygostyle.NoShrink(true), mygostyle.Radius(12), mygostyle.Background(mygostyle.Palette.Text), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).Children(func() {
+						ui.Text(strconv.Itoa(i+1)).Style(mygostyle.FontSize(defaultTokens.Reader.Label), mygostyle.FontWeight(500), mygostyle.TextColor(mygostyle.Palette.Background), mygostyle.FontFeatures("tnum"))
 					})
-					ui.Column(c.Key("gap")).Width(12).Shrink(0)
+					ui.Column().Key("gap").Style(mygostyle.Width(12), mygostyle.NoShrink(true))
 				case !bare && !labelled:
-					ui.Column(c.Key("bullet")).Width(14).Height(24).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).AccessHidden(true).Children(func() {
-						ui.Column(c).Width(5).Height(5).Radius(3).Background(theme.TextMuted)
+					ui.Column().Key("bullet").Style(mygostyle.Width(14), mygostyle.Height(24), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).Children(func() {
+						ui.Column().Style(mygostyle.Width(5), mygostyle.Height(5), mygostyle.Radius(3), mygostyle.Background(mygostyle.Palette.TextMuted))
 					})
-					ui.Column(c.Key("gap")).Width(8).Shrink(0)
+					ui.Column().Key("gap").Style(mygostyle.Width(8), mygostyle.NoShrink(true))
 				}
-				body := ui.Column(c.Key("body")).Grow(1).Basis(0).MinWidth(0)
+				body := ui.Column().Key("body").Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0))
 				if timeline && !last {
-					body.Padding(0, 0, 18, 0)
+					body.Style(mygostyle.Padding(0, 0, 18, 0))
 				}
 				body.Children(func() {
+					inner := place{compact: true, nested: true, form: at.form, pressable: at.pressable}
 					if kind(item) == "ListItem" {
-						r.listItem(c.Key(at), item.(*openuilang.Element), at, depth, place{compact: true, nested: true})
+						r.listItem(item.(*openuilang.Element), itemPath, depth, inner)
 						return
 					}
-					r.piece(c, item, at, depth, place{compact: true, nested: true}, treatment{})
+					r.piece(item, itemPath, depth, inner, treatment{})
 				})
 			})
 		}
 	})
 }
 
-func (r *Reading) listItem(c *ui.Context, e *openuilang.Element, path string, depth int, at place) {
+func (r *Reading) listItem(e *openuilang.Element, path string, depth int, at place) {
 	p := props{e.Props}
-	theme := c.Theme()
 	description, children := p.text("description"), flatten(p.value("children"), nil)
 	weight := 400
 	if description != "" || len(children) > 0 {
 		weight = 500
 	}
-	ui.Column(c).Gap(2).MinWidth(0).Children(func() {
-		r.prose(c.Key("title"), p.text("title"), textStyle{size: 15, line: 1.6, color: theme.Text, weight: weight})
+	ui.Column().Key(path).Style(mygostyle.Gap(2), mygostyle.MinWidth(0)).Children(func() {
+		r.prose(p.text("title"), textStyle{size: 15, line: 1.6, color: mygostyle.Palette.Text, weight: weight}, at.pressable)
 		if description != "" {
-			r.prose(c.Key("description"), description, textStyle{size: 14, line: 1.55, color: theme.TextMuted})
+			r.prose(description, textStyle{size: 14, line: 1.55, color: mygostyle.Palette.TextMuted}, at.pressable)
 		}
 		if len(children) > 0 {
-			ui.Column(c.Key("children")).Padding(6, 0, 0, 0).MinWidth(0).Children(func() {
-				r.stack(c, children, path, depth, place{compact: true, nested: true}, innerGap, false)
+			ui.Column().Key("children").Style(mygostyle.Padding(6, 0, 0, 0), mygostyle.MinWidth(0)).Children(func() {
+				r.stack(children, path, depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, innerGap, false)
 			})
 		}
 	})

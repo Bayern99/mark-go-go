@@ -6,7 +6,6 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
-	"github.com/egoist/mygo/ui"
 )
 
 func SceneSettingsPage(settings workspace.Settings) nativeui.SettingsPage {
@@ -46,26 +45,26 @@ func SceneSettings(state SceneSettingsState) nativeui.SettingsPage {
 	return p.settingsPage()
 }
 
-func SceneRequest(c *ui.Context, request string) {
+func SceneRequest(request string) {
 	v := &documentView{request: request, loaded: true}
 	p := &panel{settings: sceneBackendSettings()}
 	d := workspace.DocumentInfo{Path: "Field Notes.md"}
-	p.drawReader(c, v, d, "", false)
+	p.drawReader(v, d, "", false)
 }
 
-func SceneUnsetReader(c *ui.Context) {
+func SceneUnsetReader() {
 	v := &documentView{loaded: true}
 	p := &panel{settings: workspace.DefaultSettings()}
 	d := workspace.DocumentInfo{Path: "Field Notes.md", Name: "Field Notes.md"}
-	p.drawReader(c, v, d, "# Field notes\n\nReview the findings from the first visit.\n", false)
+	p.drawReader(v, d, "# Field notes\n\nReview the findings from the first visit.\n", false)
 }
 
-func SceneFailure(c *ui.Context, message, hint, detail string) {
+func SceneFailure(message, hint, detail string) {
 	v := &documentView{loaded: true}
 	v.run = generationRun{phase: runFailed, failure: &genui.GenerateFailure{Message: message, Hint: hint, Detail: detail}}
 	p := &panel{settings: sceneBackendSettings()}
 	d := workspace.DocumentInfo{Path: "ch05-s05-jade-hybrid-ceramics.md"}
-	p.drawReader(c, v, d, "", false)
+	p.drawReader(v, d, "", false)
 }
 
 func SceneReading(data string) (*Reading, error) {
@@ -78,11 +77,11 @@ func SceneReading(data string) (*Reading, error) {
 	return r, nil
 }
 
-func SceneReaderPanel(data, raw string, failure *genui.GenerateFailure) (func(*ui.Context), error) {
+func SceneReaderPanel(data, raw string, failure *genui.GenerateFailure) (func(), error) {
 	return SceneReaderPanelNamed(data, raw, "Field Notes.md", failure)
 }
 
-func SceneReaderPanelNamed(data, raw, path string, failure *genui.GenerateFailure) (func(*ui.Context), error) {
+func SceneReaderPanelNamed(data, raw, path string, failure *genui.GenerateFailure) (func(), error) {
 	surface, err := Open(data)
 	if err != nil {
 		return nil, err
@@ -95,5 +94,5 @@ func SceneReaderPanelNamed(data, raw, path string, failure *genui.GenerateFailur
 	v.index(raw)
 	p := &panel{settings: sceneBackendSettings()}
 	d := workspace.DocumentInfo{Path: path, Name: filepath.Base(path)}
-	return func(c *ui.Context) { p.drawReader(c, v, d, raw, false) }, nil
+	return func() { p.drawReader(v, d, raw, false) }, nil
 }

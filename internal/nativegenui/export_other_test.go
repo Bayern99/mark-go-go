@@ -32,7 +32,7 @@ func TestGenUIPDFExportReportsAnUnavailableFormat(t *testing.T) {
 	}
 
 	(&panel{win: window}).exportPDF(view, workspace.DocumentInfo{Path: "guide.md"}, false)
-	if notice.Tone != portrait.Tones.Warning || notice.Title != "Built-in PDF export is currently available on macOS." {
+	if notice.Tone != portrait.Resolve(portrait.DefaultSpace, false).Tones.Warning || notice.Title != "Built-in PDF export is currently available on macOS." {
 		t.Fatalf("unavailable format notice = %+v", notice)
 	}
 }

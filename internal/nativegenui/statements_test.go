@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/nativegenui"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,7 +30,8 @@ func shown(t *testing.T, view *nativegenui.Surface, width int, prepare func(*nat
 	if prepare != nil {
 		prepare(&reader)
 	}
-	tt := ui.NewTester(reader.View, width, 600)
+	tt := ui.NewTester(reader.View, float32(width), 600)
+	t.Cleanup(func() { uitest.AssertReactiveClean(t, tt) })
 	tt.Frame()
 	tt.Frame()
 	var names []string
@@ -85,9 +87,9 @@ func TestStatementSourceWrapperOffersItsSources(t *testing.T) {
 	view := statementView(t, `root = Col([Source(["s"], [Text("Figures")])])`)
 	var offered []string
 	_, text := shown(t, view, 520, func(r *nativegenui.Reading) {
-		r.Sources = func(c *ui.Context, n nativegenui.Node) {
+		r.Sources = func(n nativegenui.Node) {
 			offered = n.Sources
-			ui.Text(c, "From Report")
+			ui.Text("From Report")
 		}
 	})
 	if len(offered) != 1 || offered[0] != "s" || !strings.Contains(text, "Figures") || !strings.Contains(text, "From Report") {
@@ -200,7 +202,7 @@ func TestStatementViewOpensWithoutTheStatementsAnUpdateDeleted(t *testing.T) {
 	}
 	owners := map[string]bool{}
 	_, text := shown(t, view, 520, func(r *nativegenui.Reading) {
-		r.Sources = func(c *ui.Context, n nativegenui.Node) { owners[n.ComponentID] = true }
+		r.Sources = func(n nativegenui.Node) { owners[n.ComponentID] = true }
 	})
 	if !strings.Contains(text, "Rehearsal") || !strings.Contains(text, "11 hours") || strings.Contains(text, "9 hours") || strings.Contains(text, "never defined") {
 		t.Errorf("shown:\n%s", text)
@@ -382,7 +384,7 @@ func TestTimelineWithoutMarkersHasNoMarkerColumn(t *testing.T) {
 	}
 }
 
-func named(tt *ui.Tester, role ui.Role, name string) []ui.Rect {
+func named(tt *ui.Tester, role ui.AccessRole, name string) []ui.Rect {
 	var boxes []ui.Rect
 	for _, el := range tt.AccessAll() {
 		if el.Role == role && el.Name == name {
@@ -439,6 +441,16 @@ func TestParagraphAfterACardTitleIsSetAsBodyText(t *testing.T) {
 	}
 }
 
+func resizeAndSettle(tt *ui.Tester, width, height float32) {
+	tt.Resize(width, height)
+	for range 2 {
+		if !tt.FrameRequested() {
+			break
+		}
+		tt.Frame()
+	}
+}
+
 func TestOneLineAfterACardTitleIsItsSubtitleUntilItWraps(t *testing.T) {
 	const phrase = "Three phases, finished by the middle of March"
 	for _, size := range []string{``, `, "sm"`} {
@@ -449,7 +461,7 @@ func TestOneLineAfterACardTitleIsItsSubtitleUntilItWraps(t *testing.T) {
 			width    int
 			subtitle bool
 		}{{700, true}, {220, false}, {700, true}} {
-			tt.SetSize(step.width, 600)
+			resizeAndSettle(tt, float32(step.width), 600)
 			afterTitle, body := afterTitleAndAsBody(t, tt, phrase)
 			if smaller := afterTitle.H < body.H; smaller != step.subtitle {
 				t.Errorf("Text(…%s) at width %d: the phrase is %v high after the card's title and %v high as body text", size, step.width, afterTitle.H, body.H)
@@ -474,13 +486,13 @@ func TestTextAfterACardTitleIsStyledByItsWidthAloneNotByHowTheWindowGotThere(t *
 			subtitleBesideWrappedBody++
 		}
 		for from, resized := range map[string]*ui.Tester{"wider": wide, "narrower": narrow} {
-			resized.SetSize(width, 600)
+			resizeAndSettle(resized, float32(width), 600)
 			if got, _ := afterTitleAndAsBody(t, resized, phrase); !sameSize(got, want) {
 				t.Errorf("width %d: the phrase takes %vx%v after the window came from %s, %vx%v on a fresh load", width, got.W, got.H, from, want.W, want.H)
 			}
 		}
-		wide.SetSize(700, 600)
-		narrow.SetSize(220, 600)
+		resizeAndSettle(wide, 700, 600)
+		resizeAndSettle(narrow, 220, 600)
 	}
 	if subtitleBesideWrappedBody == 0 {
 		t.Error("no width shows the phrase on one line as a subtitle while it takes two lines as body text")

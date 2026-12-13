@@ -21,11 +21,14 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 //go:embed catalog.txt
 var catalog string
+
+var defaultTokens = portrait.Resolve(portrait.DefaultSpace, false)
 
 type documentView struct {
 	reading                                                        Reading
@@ -36,7 +39,7 @@ type documentView struct {
 	options, failureOpen                                           bool
 	focusCancel, focusRequest                                      bool
 	request, message, note, noteTarget, noteError, focusNoteTarget string
-	pane, requestInput                                             ui.Handle
+	pane, requestInput                                             ui.Element
 	sourceText, imagesFor                                          string
 	excerptSource                                                  func(string, workspace.Section) string
 	openSource                                                     func(workspace.Section)
@@ -47,9 +50,149 @@ type documentView struct {
 	run                                                            generationRun
 	previewSource                                                  sourcePreviewState
 	previewTargets                                                 []sourcePreviewTarget
-	previewAnchors                                                 map[string]*ui.Handle
+	previewAnchors                                                 map[string]*ui.Element
 	loadWait                                                       portrait.Pending
+
+	rev              *ui.Signal[uint64]
+	sourceRev        *ui.Signal[uint64]
+	requestSig       *ui.Signal[string]
+	optionsSig       *ui.Signal[bool]
+	failureOpenSig   *ui.Signal[bool]
+	noteTargetSig    *ui.Signal[string]
+	noteSig          *ui.Signal[string]
+	noteErrorSig     *ui.Signal[string]
+	previewSourceSig *ui.Signal[sourcePreviewState]
+	focusRequestSig  *ui.Signal[uint64]
 }
+
+func (v *documentView) revision() *ui.Signal[uint64] {
+	if v.rev == nil {
+		v.rev = ui.NewSignal(uint64(0))
+	}
+	return v.rev
+}
+
+func (v *documentView) bump() {
+	if v.rev != nil {
+		v.rev.Set(v.rev.Peek() + 1)
+	}
+}
+
+func (v *documentView) sourceRevision() *ui.Signal[uint64] {
+	if v.sourceRev == nil {
+		v.sourceRev = ui.NewSignal(uint64(0))
+	}
+	return v.sourceRev
+}
+
+func (v *documentView) bumpSource() {
+	if v.sourceRev != nil {
+		v.sourceRev.Set(v.sourceRev.Peek() + 1)
+	}
+}
+
+func (v *documentView) readerRevision() *ui.Signal[uint64] {
+	return v.reader().revision()
+}
+
+func (v *documentView) requestSignal() *ui.Signal[string] {
+	if v.requestSig == nil {
+		v.requestSig = ui.NewSignal(v.request)
+	}
+	return v.requestSig
+}
+
+func (v *documentView) setRequest(text string) {
+	v.request = text
+	if v.requestSig != nil {
+		v.requestSig.Set(text)
+	}
+}
+
+func (v *documentView) optionsSignal() *ui.Signal[bool] {
+	if v.optionsSig == nil {
+		v.optionsSig = ui.NewSignal(v.options)
+	}
+	return v.optionsSig
+}
+
+func (v *documentView) setOptions(open bool) {
+	v.options = open
+	if v.optionsSig != nil {
+		v.optionsSig.Set(open)
+	}
+}
+
+func (v *documentView) failureOpenSignal() *ui.Signal[bool] {
+	if v.failureOpenSig == nil {
+		v.failureOpenSig = ui.NewSignal(v.failureOpen)
+	}
+	return v.failureOpenSig
+}
+
+func (v *documentView) setFailureOpen(open bool) {
+	v.failureOpen = open
+	if v.failureOpenSig != nil {
+		v.failureOpenSig.Set(open)
+	}
+}
+
+func (v *documentView) noteTargetSignal() *ui.Signal[string] {
+	if v.noteTargetSig == nil {
+		v.noteTargetSig = ui.NewSignal(v.noteTarget)
+	}
+	return v.noteTargetSig
+}
+
+func (v *documentView) setNoteTarget(target string) {
+	v.noteTarget = target
+	if v.noteTargetSig != nil {
+		v.noteTargetSig.Set(target)
+	}
+}
+
+func (v *documentView) noteSignal() *ui.Signal[string] {
+	if v.noteSig == nil {
+		v.noteSig = ui.NewSignal(v.note)
+	}
+	return v.noteSig
+}
+
+func (v *documentView) setNote(text string) {
+	v.note = text
+	if v.noteSig != nil {
+		v.noteSig.Set(text)
+	}
+}
+
+func (v *documentView) noteErrorSignal() *ui.Signal[string] {
+	if v.noteErrorSig == nil {
+		v.noteErrorSig = ui.NewSignal(v.noteError)
+	}
+	return v.noteErrorSig
+}
+
+func (v *documentView) setNoteError(text string) {
+	v.noteError = text
+	if v.noteErrorSig != nil {
+		v.noteErrorSig.Set(text)
+	}
+}
+
+func (v *documentView) focusRequestSignal() *ui.Signal[uint64] {
+	if v.focusRequestSig == nil {
+		v.focusRequestSig = ui.NewSignal(uint64(0))
+	}
+	return v.focusRequestSig
+}
+
+func (v *documentView) requestFocus() {
+	v.focusRequest = true
+	if v.focusRequestSig != nil {
+		v.focusRequestSig.Set(v.focusRequestSig.Peek() + 1)
+	}
+}
+
 type headingKey struct {
 	name       string
 	occurrence int
@@ -78,14 +221,16 @@ type panel struct {
 	currentDocument  func() (*documentView, workspace.DocumentInfo, bool)
 	now              func() time.Time
 
-	edits          map[string]*backendEdit
-	backends       map[string]*backendStatus
-	pending        pendingUpdates
-	setupDismissed bool
-	setupStarted   bool
-	setupProvider  string
-	setupChecks    backendOperations
-	setupLoads     backendOperations
+	edits            map[string]*backendEdit
+	backends         map[string]*backendStatus
+	pending          pendingUpdates
+	setupDismissed   bool
+	setupStarted     bool
+	setupProvider    string
+	setupProviderSig *ui.Signal[string]
+	setupChecks      backendOperations
+	setupLoads       backendOperations
+	rev              *ui.Signal[uint64]
 }
 
 func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
@@ -115,6 +260,7 @@ func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
 		p.refreshLightReadiness()
 		workspace.SettingsChanged.Listen(win.Native(), func(next workspace.Settings) {
 			p.settings = next
+			p.bump()
 		})
 		win.Native().OnFocus(p.probeOnFocus)
 		genui.ViewChanged.Listen(win.Native(), p.updated)
@@ -127,6 +273,7 @@ func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
 		}
 	}
 }
+
 func (p *panel) close() {
 	p.closed = true
 	for _, v := range p.views {
@@ -135,9 +282,11 @@ func (p *panel) close() {
 		}
 	}
 }
+
 func (p *panel) changed() {
 	if !p.win.PluginEnabled("genui") {
 		p.suspend()
+		p.bump()
 		return
 	}
 	open := map[string]bool{}
@@ -152,6 +301,7 @@ func (p *panel) changed() {
 			delete(p.views, id)
 		}
 	}
+	p.bump()
 }
 
 func (p *panel) suspend() {
@@ -193,7 +343,7 @@ func (p *panel) updated(ev genui.ViewEvent) {
 	v.discardPreview()
 	v.reading.Load(nil)
 	if !ev.Exists && !v.requestEdited {
-		v.request = ""
+		v.setRequest("")
 	}
 	if ev.Exists && ev.Error == "" {
 		s, err := Open(ev.Text)
@@ -202,184 +352,268 @@ func (p *panel) updated(ev genui.ViewEvent) {
 		} else {
 			v.reading.Load(s)
 			if !v.requestEdited {
-				v.request = s.Request
+				v.setRequest(s.Request)
 			}
 		}
 	}
-}
-func (p *panel) draw(c *ui.Context) {
-	d := p.win.Active()
-	v := p.viewFor(d)
-	if v == nil {
-		return
-	}
-	if p.win.Source() == nil {
-		portrait.Empty(c, portrait.EmptySpec{Title: "Loading document…"})
-		return
-	}
-	c = c.Key(d.ID)
-	raw := p.win.Source().Source()
-	v.index(raw)
-	busy := v.busy(d)
-	p.drawReader(c, v, d, raw, busy)
+	v.bump()
+	p.bump()
 }
 
-func (p *panel) drawReader(c *ui.Context, v *documentView, d workspace.DocumentInfo, raw string, busy bool) {
-	p.applyPending()
-	ui.Column(c).Fill().MinHeight(0).Bind(&v.pane).Children(func() {
-		p.drawView(c, v, d, raw, busy)
-		p.drawCommandDock(c, v, d, busy)
-	})
-}
-
-func (p *panel) drawCommandDock(c *ui.Context, v *documentView, d workspace.DocumentInfo, busy bool) {
-	ui.Row(c).Absolute().Left(portrait.Shell.PageInset).Right(portrait.Shell.PageInset).Bottom(portrait.Shell.PageInset).
-		Justify(ui.Center).MinWidth(0).Children(func() {
-		pill := ui.Row(c).FillWidth().MaxWidth(portrait.GenUI.CommandWidth).MinWidth(0).Gap(portrait.Form.Gap).
-			Padding(portrait.Form.PopoverPad, portrait.Form.PadX).Radius(portrait.Radii.Pill).AlignItems(ui.End)
-		portrait.Materials.Pop.Apply(pill)
-		pill.Children(func() {
-			if busy || v.run.active() {
-				p.drawBusyPill(c, v, busy)
-				return
-			}
-			if v.run.failed() {
-				p.drawFailurePill(c, v, d, pill)
-			} else {
-				p.drawComposePill(c, v, d)
-				p.drawCommandOptions(c, v, d, pill, false)
-			}
+func (p *panel) draw() {
+	rev := p.revision()
+	ui.Dynamic(func() {
+		_ = rev.Get()
+		d := p.win.Active()
+		v := p.viewFor(d)
+		if v == nil {
+			return
+		}
+		if p.win.Source() == nil {
+			portrait.Empty(portrait.EmptySpec{Title: "Loading document…"})
+			return
+		}
+		raw := p.win.Source().Source()
+		v.index(raw)
+		busy := v.busy(d)
+		ui.Column().Key(d.ID).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Children(func() {
+			p.drawReader(v, d, raw, busy)
 		})
 	})
 }
 
-func (p *panel) drawComposePill(c *ui.Context, v *documentView, d workspace.DocumentInfo) {
-	width := v.requestInput.Bounds(c).W
-	lines := generationRequestLines(c, v.request, width)
-	height := float32(lines) * portrait.Type.UI.Leading
-	generateShortcut := false
-	ui.Row(c).Grow(1).Basis(0).MinWidth(0).Height(max(portrait.Sizes.Compact, height)).AlignItems(ui.Center).Children(func() {
-		request := portrait.Type.UI.Apply(ui.TextAreaBase(c.Key("request"), &v.request)).
-			FocusRing(false).Grow(1).Basis(0).MinWidth(0).Height(height).Bind(&v.requestInput).
-			TextColor(portrait.Colors.Ink).Label("Generation request").Placeholder("Ask or reshape this view…")
-		request.OnChange(func() { v.requestEdited = true })
+func (p *panel) drawReader(v *documentView, d workspace.DocumentInfo, raw string, busy bool) {
+	c := ui.Current()
+	p.bindPending(c)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Ref(&v.pane).Children(func() {
+		p.drawView(v, d, raw, busy)
+		p.drawCommandDock(v, d, busy)
+	})
+}
+
+func (p *panel) drawCommandDock(v *documentView, d workspace.DocumentInfo, busy bool) {
+	c := ui.Current()
+	pRev := p.revision()
+	vRev := v.revision()
+	ui.Row().Style(style.Position(style.Absolute), style.Left(portrait.Shell.PageInset), style.Right(portrait.Shell.PageInset), style.Bottom(portrait.Shell.PageInset), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
+		pill := ui.Row().Style(
+			style.Width(style.Fill), style.MaxWidth(defaultTokens.GenUI.CommandWidth), style.MinWidth(0),
+			style.Gap(portrait.Form.Gap), style.Padding(portrait.Form.PopoverPad, portrait.Form.PadX),
+			style.Radius(portrait.Radii.Pill), style.Align(style.End),
+			portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.Materials.Pop }),
+		)
+		pill.Children(func() {
+			ui.Dynamic(func() {
+				_ = pRev.Get()
+				_ = vRev.Get()
+				tok := portrait.TokensOf(c)
+				if busy || v.run.active() {
+					p.drawBusyPill(tok, v, busy)
+					return
+				}
+				if v.run.failed() {
+					p.drawFailurePill(tok, v, d, pill)
+				} else {
+					p.drawComposePill(v, d)
+					p.drawCommandOptions(v, d, pill, false)
+				}
+			})
+		})
+	})
+}
+
+func (p *panel) drawComposePill(v *documentView, d workspace.DocumentInfo) {
+	c := ui.Current()
+	reqSig := v.requestSignal()
+	focusSig := v.focusRequestSignal()
+	noteTargetSig := v.noteTargetSignal()
+	canGenerate := d.Path != ""
+
+	var inputSize ui.Reader[ui.Size]
+	rowHeight := func() style.Length {
+		w := float32(0)
+		if inputSize != nil {
+			w = inputSize.Get().Width
+		}
+		lines := generationRequestLines(reqSig.Get(), w)
+		height := float32(lines) * portrait.Type.UI.Leading
+		return style.Px(max(portrait.Sizes.Compact, height))
+	}
+	inputHeight := func() style.Length {
+		w := float32(0)
+		if inputSize != nil {
+			w = inputSize.Get().Width
+		}
+		lines := generationRequestLines(reqSig.Get(), w)
+		return style.Px(float32(lines) * portrait.Type.UI.Leading)
+	}
+
+	row := ui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Align(style.Center))
+	row.Children(func() {
+		request := ui.TextAreaBase(reqSig).Placeholder("Ask or reshape this view…")
+		inputSize = request.Size()
+		request.Key("request").FocusRing(false).Label("Generation request").
+			Style(
+				portrait.Type.UI.Attr(), style.Grow(1), style.Basis(0), style.MinWidth(0),
+				style.Height(inputHeight),
+				portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink }),
+			).Ref(&v.requestInput)
+		request.OnChange(func() {
+			v.request = reqSig.Peek()
+			v.requestEdited = true
+		})
+		request.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
+			if !request.Composing() && canGenerate {
+				v.focusCancel = true
+				p.generate(v, nil)
+			}
+		})
 		if v.focusRequest {
-			request.Focus()
+			request.AutoFocus()
 			v.focusRequest = false
 		}
-		generateShortcut = request.Shortcut(ui.Cmd, ui.KeyEnter) && !request.Composing()
+		mounted := false
+		ui.Watch(focusSig.Get, func(_, _ uint64) {
+			if !mounted {
+				mounted = true
+				return
+			}
+			request.Focus()
+			v.focusRequest = false
+		})
 	})
+	row.Style(style.Height(rowHeight))
+
 	activeID, _ := p.settings.GenUI.Active()
 	if p.backendBlocked(activeID) {
-		setup := portrait.ButtonWith(c, "Set up GenUI…", "Set up GenUI…", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact})
-		if setup.Clicked() {
+		setup := portrait.ButtonWith("Set up GenUI…", "Set up GenUI…", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact})
+		setup.OnClick(func() {
 			p.openGenUISettings(c.KeyboardInput())
-		}
+		})
 		return
 	}
-	canGenerate := d.Path != ""
-	generateLook := portrait.ActionPrimary
-	if v.noteTarget != "" {
-		generateLook = portrait.ActionSecondary
-	}
-	generate := portrait.ButtonWith(c, "Generate", "Generate", portrait.ButtonSpec{Look: generateLook, Size: portrait.Sizes.Compact}).Disabled(!canGenerate)
-	portrait.Tooltip(c, generate, "Generate", "⌘↩")
-	if (generate.Clicked() || generateShortcut) && canGenerate {
-		v.focusCancel = true
-		p.generate(v, nil)
-	}
+
+	ui.Show(func() bool { return noteTargetSig.Get() != "" }, func() {
+		generate := portrait.ButtonWith("Generate", "Generate", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact}).Disabled(!canGenerate)
+		portrait.Tooltip(generate, "Generate", "⌘↩")
+		generate.OnClick(func() {
+			if canGenerate {
+				v.focusCancel = true
+				p.generate(v, nil)
+			}
+		})
+	}, func() {
+		generate := portrait.ButtonWith("Generate", "Generate", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact}).Disabled(!canGenerate)
+		portrait.Tooltip(generate, "Generate", "⌘↩")
+		generate.OnClick(func() {
+			if canGenerate {
+				v.focusCancel = true
+				p.generate(v, nil)
+			}
+		})
+	})
 }
 
-func generationRequestLines(c *ui.Context, request string, width float32) int {
+func generationRequestLines(request string, width float32) int {
 	lines := strings.Count(request, "\n") + 1
 	if width > 0 {
-		_, measured := c.MeasureText(width, ui.Span{
-			Text: request, Font: portrait.Type.UI.Family, Size: portrait.Type.UI.RenderedSize(),
-		})
-		lines = max(lines, int(math.Round(float64(measured/portrait.Type.UI.Leading))))
+		layout := ui.ShapeText(request, style.Of(style.Font(portrait.Type.UI.Family), style.FontSize(portrait.Type.UI.RenderedSize())), width)
+		lines = max(lines, int(math.Round(float64(layout.Height/portrait.Type.UI.Leading))))
 	}
 	return min(3, max(1, lines))
 }
 
-func (p *panel) drawBusyPill(c *ui.Context, v *documentView, busy bool) {
+func (p *panel) drawBusyPill(tok *portrait.Tokens, v *documentView, busy bool) {
 	message := v.message
 	if message == "" {
 		message = "Generating…"
 	}
-	ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(portrait.Form.Gap).AlignItems(ui.Center).Role(ui.RoleStatus).Label(message).Busy(true).Children(func() {
-		portrait.Spinner(c, message).Shrink(0)
-		portrait.Type.Small.Apply(ui.Text(c, message)).TextColor(portrait.Colors.Ink2).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+	ui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(portrait.Form.Gap), style.Align(style.Center)).Role(ui.RoleStatus).Label(message).Busy(true).Children(func() {
+		portrait.Spinner(message).Style(style.NoShrink(true))
+		portrait.Type.Small.Apply(ui.Text(message)).Style(style.TextColor(tok.Colors.Ink2), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.Ellipsis("…"))
 	})
-	cancel := portrait.ButtonWith(c, "Cancel", "Cancel generation", portrait.ButtonSpec{
+	cancel := portrait.ButtonWith("Cancel", "Cancel generation", portrait.ButtonSpec{
 		Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Disabled: busy && !v.run.active(),
 	})
-	if cancel.Clicked() && v.run.active() {
-		v.run.cancelActive()
-	}
+	cancel.OnClick(func() {
+		if v.run.active() {
+			v.run.cancelActive()
+		}
+	})
 	if v.focusCancel {
-		cancel.Focus()
+		cancel.AutoFocus()
 		v.focusCancel = false
 	}
 }
 
-func (p *panel) drawFailurePill(c *ui.Context, v *documentView, d workspace.DocumentInfo, pill ui.Element) {
+func (p *panel) drawFailurePill(tok *portrait.Tokens, v *documentView, d workspace.DocumentInfo, pill ui.Element) {
 	status := "Generation failed"
 	if message := strings.TrimSpace(v.run.failure.Message); message != "" {
 		status += " · " + message
 	}
-	ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(portrait.Form.Gap).AlignItems(ui.Center).Role(ui.RoleStatus).Label(status).Children(func() {
-		portrait.Tooltip(c, ui.Box(c).Size(portrait.GenUI.StatusDot, portrait.GenUI.StatusDot).Radius(portrait.Radii.Pill).
-			Background(portrait.Tones.Danger.Solid).AccessHidden(true), status)
-		portrait.Type.Small.Apply(ui.Text(c, "Generation failed")).TextColor(portrait.Tones.Danger.Ink).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+	ui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(portrait.Form.Gap), style.Align(style.Center)).Role(ui.RoleStatus).Label(status).Children(func() {
+		dot := ui.Box().Style(style.Width(tok.GenUI.StatusDot), style.Height(tok.GenUI.StatusDot), style.Radius(portrait.Radii.Pill), style.Background(tok.Tones.Danger.Solid)).AccessHidden(true)
+		portrait.Tooltip(dot, status)
+		portrait.Type.Small.Apply(ui.Text("Generation failed")).Style(style.TextColor(tok.Tones.Danger.Ink), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.Ellipsis("…"))
 	})
 	if v.reader().surface != nil {
-		p.drawFailureDetails(c, v, &pill, true)
-		p.drawFailureRecovery(c, v, d, false)
+		p.drawFailureDetails(tok, v, &pill, true)
+		p.drawFailureRecovery(v, d, false)
 	}
-	p.drawCommandOptions(c, v, d, pill, false)
+	p.drawCommandOptions(v, d, pill, false)
 }
 
-func (p *panel) drawFailureDetails(c *ui.Context, v *documentView, roomAnchor *ui.Element, above bool) {
-	details := portrait.ButtonWith(c, "Details", "Generation failure details", portrait.ButtonSpec{
-		Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Ink: portrait.Tones.Danger.Ink,
-	}).Expanded(v.failureOpen)
-	if details.Clicked() {
-		v.failureOpen = !v.failureOpen
-		v.options = false
-	}
-	pane := v.paneBounds(c)
-	width := min(portrait.Form.PopoverWide, max(0, pane.W-2*portrait.Shell.PageInset))
-	maxHeight := max(0, pane.H-2*portrait.Shell.PageInset)
-	placement := ui.AnchorBottomStart
-	if above {
-		width, maxHeight = upwardPopoverRoom(pane, *roomAnchor)
-		placement = ui.AnchorTopStart
-	} else if bounds := details.Bounds(); bounds.H > 0 {
-		maxHeight = max(0, pane.Y+pane.H-(bounds.Y+bounds.H)-portrait.Shell.PageInset-portrait.Form.PopoverPad)
-	}
-	panel := portrait.PopoverWithSpec(c, details, &v.failureOpen, portrait.PopoverSpec{
-		Width: width, MaxHeight: maxHeight, Title: "Generation failure details", Opaque: true, Placement: placement,
-	}, func() {
-		p.drawGenerationStatus(c, v)
+func (p *panel) drawFailureDetails(tok *portrait.Tokens, v *documentView, roomAnchor *ui.Element, above bool) {
+	openSig := v.failureOpenSignal()
+	details := portrait.ButtonWith("Details", "Generation failure details", portrait.ButtonSpec{
+		Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Ink: tok.Tones.Danger.Ink,
+	}).Expanded(openSig.Get)
+	details.OnClick(func() {
+		next := !openSig.Peek()
+		v.setFailureOpen(next)
+		if next {
+			v.setOptions(false)
+		}
 	})
-	if above {
-		placePopoverAbove(panel, details, pane, width, maxHeight)
-	} else {
-		placePopoverBelow(panel, details, pane, width, maxHeight)
-	}
-	if panel.Dismissed() && c.KeyboardInput() {
-		details.Focus()
-	}
+	ui.Watch(openSig.Get, func(open, _ bool) {
+		v.failureOpen = open
+	})
+	ui.Show(openSig.Get, func() {
+		pane := v.paneBoundsPeek()
+		width := min(portrait.Form.PopoverWide, max(0, pane.W-2*portrait.Shell.PageInset))
+		maxHeightFn := func(pane ui.Rect) float32 {
+			if above && roomAnchor != nil {
+				_, h := upwardPopoverRoom(pane, *roomAnchor)
+				return h
+			}
+			if bounds := details.Bounds(); bounds.H > 0 {
+				return max(0, pane.Y+pane.H-(bounds.Y+bounds.H)-portrait.Shell.PageInset-portrait.Form.PopoverPad)
+			}
+			return max(0, pane.H-2*portrait.Shell.PageInset)
+		}
+		maxHeight := maxHeightFn(pane)
+		portrait.PopoverWithSpec(details, openSig, portrait.PopoverSpec{
+			Width: width, MaxHeight: maxHeight, Title: "Generation failure details", Opaque: true, Placement: popoverPlacement(above),
+			OnPanel: func(panel ui.Element) {
+				constrainPopoverInPane(panel, details, v, portrait.Form.PopoverWide, maxHeightFn)
+			},
+		}, func() {
+			p.drawGenerationStatus(tok, v)
+		})
+	})
 }
 
-func (p *panel) drawFailureRecovery(c *ui.Context, v *documentView, d workspace.DocumentInfo, busy bool) {
-	label, action := p.failureRecovery(v, d, busy, c.KeyboardInput())
+func (p *panel) drawFailureRecovery(v *documentView, d workspace.DocumentInfo, busy bool) {
+	c := ui.Current()
+	label, action := p.failureRecovery(v, d, busy, false)
 	if action == nil {
 		return
 	}
-	if portrait.ButtonWith(c, label, label, portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact}).Clicked() {
-		action()
-	}
+	portrait.ButtonWith(label, label, portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact}).OnClick(func() {
+		if _, run := p.failureRecovery(v, d, busy, c.KeyboardInput()); run != nil {
+			run()
+		}
+	})
 }
 
 func (p *panel) failureRecovery(v *documentView, d workspace.DocumentInfo, busy, keyboard bool) (string, func()) {
@@ -409,6 +643,7 @@ func (p *panel) failureRecovery(v *documentView, d workspace.DocumentInfo, busy,
 
 func (p *panel) openGenUISettings(keyboard bool) {
 	p.setupDismissed = false
+	p.bump()
 	if p.openSettings != nil {
 		p.openSettings("genui", keyboard)
 		return
@@ -424,37 +659,69 @@ func (p *panel) retryGeneration(v *documentView) {
 	p.generate(v, v.lastIDs)
 }
 
-func (p *panel) drawCommandOptions(c *ui.Context, v *documentView, d workspace.DocumentInfo, pill ui.Element, busy bool) {
-	options := portrait.ButtonWith(c, "", "GenUI options", portrait.ButtonSpec{
+func (p *panel) drawCommandOptions(v *documentView, d workspace.DocumentInfo, pill ui.Element, busy bool) {
+	openSig := v.optionsSignal()
+	options := portrait.ButtonWith("", "GenUI options", portrait.ButtonSpec{
 		Look: portrait.Quiet, Size: portrait.Sizes.Compact, Leading: portrait.IconDotsThree,
-	}).Expanded(v.options)
-	if options.Clicked() {
-		v.options = !v.options
-		v.failureOpen = false
-	}
-	pane := v.paneBounds(c)
-	_, maxHeight := upwardPopoverRoom(pane, pill)
-	width := min(portrait.GenUI.CommandMenuWidth, max(0, pane.W-2*portrait.Shell.PageInset))
-	panel := portrait.PopoverWithSpec(c, options, &v.options, portrait.PopoverSpec{
-		Width: width, MaxHeight: maxHeight, Placement: ui.AnchorTopStart,
-	}, func() {
-		p.drawOptions(c, v, d, busy)
+	}).Expanded(openSig.Get)
+	options.OnClick(func() {
+		next := !openSig.Peek()
+		v.setOptions(next)
+		if next {
+			v.setFailureOpen(false)
+		}
 	})
-	portrait.Materials.GlassOverlay.Apply(panel)
-	panel.Radius(portrait.Radii.L)
-	placePopoverAbove(panel, pill, pane, width, maxHeight)
-	panel.Bottom(portrait.Form.Gap)
-	if panel.Dismissed() && c.KeyboardInput() {
-		options.Focus()
-	}
+	ui.Watch(openSig.Get, func(open, _ bool) {
+		v.options = open
+	})
+	ui.Show(openSig.Get, func() {
+		pane := v.paneBoundsPeek()
+		maxHeightFn := func(pane ui.Rect) float32 {
+			_, h := upwardPopoverRoom(pane, pill)
+			return h
+		}
+		maxHeight := maxHeightFn(pane)
+		width := min(defaultTokens.GenUI.CommandMenuWidth, max(0, pane.W-2*portrait.Shell.PageInset))
+		placement := ui.Placement{
+			Side:       ui.SideTop,
+			Align:      style.End,
+			Offset:     portrait.Form.Gap,
+			EdgeMargin: portrait.Shell.PageInset,
+		}
+		portrait.PopoverWithSpec(pill, openSig, portrait.PopoverSpec{
+			Width: width, MaxHeight: maxHeight, Placement: placement,
+			OnPanel: func(panel ui.Element) {
+				portrait.ApplyGlass(panel, func(tok *portrait.Tokens) portrait.Glass { return tok.Materials.GlassOverlay })
+				panel.Style(style.Radius(portrait.Radii.L))
+				constrainPopoverInPane(panel, pill, v, defaultTokens.GenUI.CommandMenuWidth, maxHeightFn)
+			},
+		}, func() {
+			p.drawOptions(v, d, busy)
+		})
+	})
 }
 
-func (v *documentView) paneBounds(c *ui.Context) ui.Rect {
-	if bounds := v.pane.Bounds(c); bounds.W > 0 && bounds.H > 0 {
-		return bounds
+func (v *documentView) paneBoundsPeek() ui.Rect {
+	c := ui.Current()
+	if v.pane.Valid() {
+		if bounds := v.pane.Bounds(); bounds.W > 0 && bounds.H > 0 {
+			return bounds
+		}
 	}
-	width, height := c.Size()
-	return ui.Rect{W: width, H: height}
+	sz := c.Size().Peek()
+	return ui.Rect{W: sz.Width, H: sz.Height}
+}
+
+func (v *documentView) paneBounds() ui.Rect {
+	c := ui.Current()
+	if v.pane.Valid() {
+		_ = v.pane.Size().Get()
+		if bounds := v.pane.Bounds(); bounds.W > 0 && bounds.H > 0 {
+			return bounds
+		}
+	}
+	sz := c.Size().Get()
+	return ui.Rect{W: sz.Width, H: sz.Height}
 }
 
 func upwardPopoverRoom(pane ui.Rect, anchor ui.Element) (width, maxHeight float32) {
@@ -469,24 +736,46 @@ func upwardPopoverRoom(pane ui.Rect, anchor ui.Element) (width, maxHeight float3
 	return width, maxHeight
 }
 
-func placePopoverAbove(panel, anchor ui.Element, pane ui.Rect, width, maxHeight float32) {
-	panel.AttachTo(anchor, ui.AnchorTopEnd, ui.AnchorBottomEnd).AttachEdgeMargin(portrait.Shell.PageInset).MaxHeight(maxHeight)
-	placePopoverHorizontal(panel, anchor, pane, width)
-}
-
-func placePopoverBelow(panel, anchor ui.Element, pane ui.Rect, width, maxHeight float32) {
-	panel.AttachTo(anchor, ui.AnchorBottomEnd, ui.AnchorTopEnd).AttachEdgeMargin(portrait.Shell.PageInset).MaxHeight(maxHeight)
-	placePopoverHorizontal(panel, anchor, pane, width)
-}
-
-func placePopoverHorizontal(panel, anchor ui.Element, pane ui.Rect, width float32) {
-	bounds := anchor.Bounds()
-	offset := min(0, pane.X+pane.W-portrait.Shell.PageInset-(bounds.X+bounds.W))
-	left := bounds.X + bounds.W - width + offset
-	if left < pane.X+portrait.Shell.PageInset && left >= portrait.Shell.PageInset {
-		offset += pane.X + portrait.Shell.PageInset - left
+func popoverPlacement(above bool) ui.Placement {
+	side := ui.SideBottom
+	if above {
+		side = ui.SideTop
 	}
-	panel.Left(offset)
+	return ui.Placement{
+		Side:       side,
+		Align:      style.End,
+		Offset:     portrait.Form.PopoverPad,
+		EdgeMargin: portrait.Shell.PageInset,
+	}
+}
+
+func constrainPopoverInPane(panel, anchor ui.Element, v *documentView, maxWidth float32, maxHeightFn func(ui.Rect) float32) {
+	c := ui.Current()
+	panel.Style(style.Dynamic(func() style.Attr {
+		pane := v.paneBounds()
+		if anchor.Valid() {
+			_ = anchor.Size().Get()
+		}
+		winW := c.Size().Get().Width
+		w := min(maxWidth, max(0, pane.W-2*portrait.Shell.PageInset))
+		attrs := []style.Attr{style.Width(w)}
+		if maxHeightFn != nil {
+			if maxH := maxHeightFn(pane); maxH > 0 {
+				attrs = append(attrs, style.MaxHeight(maxH))
+			}
+		}
+		bounds := anchor.Bounds()
+		if bounds.W > 0 {
+			placedX := max(min(bounds.X+bounds.W-w, winW-portrait.Shell.PageInset-w), portrait.Shell.PageInset)
+			minX := pane.X + portrait.Shell.PageInset
+			maxX := max(minX, pane.X+pane.W-portrait.Shell.PageInset-w)
+			wantX := max(minX, min(placedX, maxX))
+			if offset := wantX - placedX; offset != 0 {
+				attrs = append(attrs, style.X(offset))
+			}
+		}
+		return style.Of(attrs...)
+	}))
 }
 
 func notePopoverRoom(pane ui.Rect, anchor ui.Element) (above bool, maxHeight float32) {
@@ -518,17 +807,20 @@ func (p *panel) backendSummary() string {
 	return name + " · " + model
 }
 
-func (p *panel) drawGenerationStatus(c *ui.Context, v *documentView) {
+func (p *panel) drawGenerationStatus(tok *portrait.Tokens, v *documentView) {
 	if !v.run.failed() {
 		return
 	}
-	portrait.Alert(c, portrait.Tones.Danger, "Generation failed", strings.TrimSpace(v.run.failure.Message+" "+v.run.failure.Hint))
+	portrait.Alert(tok.Tones.Danger, "Generation failed", strings.TrimSpace(v.run.failure.Message+" "+v.run.failure.Hint))
 	if v.run.failure.Detail != "" {
-		portrait.OutputBlock(c, "Generation details", v.run.failure.Detail)
+		portrait.OutputBlock("Generation details", v.run.failure.Detail)
 	}
 }
 
-func (p *panel) drawView(c *ui.Context, v *documentView, d workspace.DocumentInfo, raw string, busy bool) {
+func (p *panel) drawView(v *documentView, d workspace.DocumentInfo, raw string, busy bool) {
+	c := ui.Current()
+	pRev := p.revision()
+	vRev := v.revision()
 	v.openSource = func(section workspace.Section) {
 		p.win.SetMode("markdown")
 		p.win.Reveal(section.Start)
@@ -536,78 +828,118 @@ func (p *panel) drawView(c *ui.Context, v *documentView, d workspace.DocumentInf
 			_ = source.SelectUTF16(section.Start, section.End)
 		}
 	}
-	if v.loadWait.Visible(c, !v.loaded) {
-		loading(c, "Loading the GenUI view", "Reading the view file for this document.")
-		return
+	loadVisible := v.loadWait.Track(func() bool {
+		_ = vRev.Get()
+		return !v.loaded
+	})
+	type viewState struct {
+		kind    int
+		reader  *Reading
+		errText string
+		blocked bool
+		failKey string
 	}
-	if !v.loaded {
-		return
-	}
-	switch {
-	case v.snapshot.Error != "":
-		portrait.Alert(c, portrait.Tones.Danger, "GenUI view", v.snapshot.Error)
-	case v.run.active() && v.reader().surface == nil:
-		loading(c, "Generating view…", "Your agent is laying out this document.")
-	case v.run.failed() && v.reader().surface == nil:
-		ui.Column(c).FillWidth().Gap(portrait.Form.Gap).Children(func() {
-			p.drawGenerationStatus(c, v)
-			ui.Row(c).FillWidth().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-				p.drawFailureRecovery(c, v, d, busy)
-				p.drawFailureDetails(c, v, nil, false)
-			})
-		})
-	case v.reader().surface == nil:
-		ui.Column(c).FillWidth().Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			spec := portrait.EmptySpec{
-				Icon:        portrait.IconSparkle,
-				Title:       "No view yet",
-				Description: "Generate a reading view from this document. The Markdown stays the source.",
-			}
-			if active, _ := p.settings.GenUI.Active(); !p.backendBlocked(active) {
-				spec.Action = func(c *ui.Context) ui.Element {
-					b := portrait.SecondaryButton(c, "Write a request", "Write a request").Margin(6, 0, 0, 0)
-					if b.Clicked() {
-						v.focusRequest = true
-					}
-					return b
-				}
-			}
-			portrait.Empty(c, spec).MaxWidth(portrait.Shell.SidebarWidth + portrait.Shell.Documents/4)
-		})
-	default:
+	readRev := v.reading.revision()
+	mode := ui.NewMemo(func() viewState {
+		_ = pRev.Get()
+		_ = vRev.Get()
+		_ = readRev.Get()
+		if loadVisible.Get() {
+			return viewState{kind: 1}
+		}
+		if !v.loaded {
+			return viewState{kind: 2}
+		}
+		if v.snapshot.Error != "" {
+			return viewState{kind: 3, errText: v.snapshot.Error}
+		}
 		reader := v.reader()
-		reader.CanSelect = func(n Node) bool { return len(v.matches(n)) > 0 }
-		if v.imagesFor != d.Path || reader.LoadImage == nil {
-			directory := ""
-			if d.Path != "" {
-				directory = filepath.Dir(d.Path)
+		if reader.surface == nil {
+			if v.run.active() {
+				return viewState{kind: 4}
 			}
-			v.imagesFor, reader.LoadImage = d.Path, DocumentImages(raw, directory)
-			reader.images.Clear()
+			if v.run.failed() {
+				f := v.run.failure
+				return viewState{kind: 5, failKey: fmt.Sprintf("%s|%s|%s|%s", f.Kind, f.Message, f.Hint, f.Detail)}
+			}
+			active, _ := p.settings.GenUI.Active()
+			return viewState{kind: 6, blocked: p.backendBlocked(active)}
 		}
-		reader.SelectItem = func(n Node, text string) {
-			ss := v.matches(n)
-			if len(ss) == 0 {
-				return
-			}
-			start, end := ss[0].Start, ss[0].End
-			if needle := strings.TrimSpace(text); needle != "" {
-				for _, s := range ss {
-					a, b := byteAt(raw, s.Start), byteAt(raw, s.End)
-					if i := strings.Index(raw[a:b], needle); i >= 0 {
-						start = s.Start + utf16Length(raw[a:a+i])
-						end = start + utf16Length(needle)
-						break
+		return viewState{kind: 7, reader: reader}
+	})
+	ui.Dynamic(func() {
+		st := mode.Get()
+		tok := portrait.TokensOf(c)
+		switch st.kind {
+		case 1:
+			loading("Loading the GenUI view", "Reading the view file for this document.")
+		case 2:
+			return
+		case 3:
+			portrait.Alert(tok.Tones.Danger, "GenUI view", st.errText)
+		case 4:
+			loading("Generating view…", "Your agent is laying out this document.")
+		case 5:
+			ui.Column().Style(style.Width(style.Fill), style.Gap(portrait.Form.Gap)).Children(func() {
+				p.drawGenerationStatus(tok, v)
+				ui.Row().Style(style.Width(style.Fill), style.Gap(portrait.Form.Gap), style.Align(style.Center)).Children(func() {
+					p.drawFailureRecovery(v, d, busy)
+					p.drawFailureDetails(tok, v, nil, false)
+				})
+			})
+		case 6:
+			ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				spec := portrait.EmptySpec{
+					Icon:        portrait.IconSparkle,
+					Title:       "No view yet",
+					Description: "Generate a reading view from this document. The Markdown stays the source.",
+				}
+				if !st.blocked {
+					spec.Action = func() ui.Element {
+						b := portrait.SecondaryButton("Write a request", "Write a request").Style(style.Margin(6, 0, 0, 0))
+						b.OnClick(func() {
+							v.requestFocus()
+						})
+						return b
 					}
 				}
+				portrait.Empty(spec).Style(style.MaxWidth(portrait.Shell.SidebarWidth + portrait.Shell.Documents/4))
+			})
+		case 7:
+			reader := st.reader
+			reader.CanSelect = func(n Node) bool { return len(v.matches(n)) > 0 }
+			if v.imagesFor != d.Path || reader.LoadImage == nil {
+				directory := ""
+				if d.Path != "" {
+					directory = filepath.Dir(d.Path)
+				}
+				v.imagesFor, reader.LoadImage = d.Path, DocumentImages(raw, directory)
+				reader.images.Clear()
 			}
-			highlightCard(reader, n)
-			p.win.Reveal(start)
-			_ = p.win.Source().SelectUTF16(start, end)
+			reader.SelectItem = func(n Node, text string) {
+				ss := v.matches(n)
+				if len(ss) == 0 {
+					return
+				}
+				start, end := ss[0].Start, ss[0].End
+				if needle := strings.TrimSpace(text); needle != "" {
+					for _, s := range ss {
+						a, b := byteAt(raw, s.Start), byteAt(raw, s.End)
+						if i := strings.Index(raw[a:b], needle); i >= 0 {
+							start = s.Start + utf16Length(raw[a:a+i])
+							end = start + utf16Length(needle)
+							break
+						}
+					}
+				}
+				highlightCard(reader, n)
+				p.win.Reveal(start)
+				_ = p.win.Source().SelectUTF16(start, end)
+			}
+			reader.Sources = func(n Node) { p.drawSources(v, d, n, busy) }
+			v.drawReading()
 		}
-		reader.Sources = func(c *ui.Context, n Node) { p.drawSources(c, v, d, n, busy) }
-		v.drawReading(c)
-	}
+	})
 }
 
 func (v *documentView) index(raw string) {
@@ -622,6 +954,7 @@ func (v *documentView) index(raw string) {
 	}
 	v.notes = workspace.ExtractNotes(raw)
 	v.imagesFor = ""
+	v.bumpSource()
 }
 
 func (v *documentView) reader() *Reading {
@@ -640,7 +973,7 @@ func (v *documentView) discardPreview() {
 }
 
 func (v *documentView) clearPreviewSources() {
-	v.previewSource = sourcePreviewState{}
+	v.setPreviewSource(sourcePreviewState{})
 	v.previewAnchors = nil
 	v.previewTargets = nil
 }
@@ -648,11 +981,13 @@ func (v *documentView) clearPreviewSources() {
 func (v *documentView) progressed(step genui.GenerateProgress) {
 	v.message = step.Text
 	if step.Preview == nil || len(v.lastIDs) != 0 {
+		v.bump()
 		return
 	}
 	if v.stream == nil {
 		stream, err := newStatementStream()
 		if err != nil {
+			v.bump()
 			return
 		}
 		v.stream = stream
@@ -665,17 +1000,20 @@ func (v *documentView) progressed(step genui.GenerateProgress) {
 	if surface.tree == nil {
 		if v.preview != nil && v.preview.surface != nil {
 			v.clearPreviewSources()
-			v.preview.surface = nil
+			v.preview.setSurface(nil)
 		}
+		v.bump()
 		return
 	}
 	if v.preview == nil {
 		v.clearPreviewSources()
 		v.preview = &Reading{}
 		v.preview.Load(surface)
+		v.bump()
 		return
 	}
-	v.preview.surface = surface
+	v.preview.setSurface(surface)
+	v.bump()
 }
 
 func statementSource(surface *Surface, sections map[headingKey]workspace.Section, id string) (Reference, workspace.Section, bool) {
@@ -691,6 +1029,7 @@ func (v *documentView) source(id string) (Reference, workspace.Section, bool) {
 func (v *documentView) storedSource(id string) (Reference, workspace.Section, bool) {
 	return statementSource(v.reading.surface, v.sections, id)
 }
+
 func (v *documentView) matches(n Node) []workspace.Section {
 	var matches []workspace.Section
 	for _, id := range n.Sources {
@@ -700,6 +1039,7 @@ func (v *documentView) matches(n Node) []workspace.Section {
 	}
 	return matches
 }
+
 func (v *documentView) changedIDs() []string {
 	var ids []string
 	if v.reading.surface != nil {
@@ -735,260 +1075,414 @@ func (v *documentView) changedIDs() []string {
 	return ids
 }
 
-func (p *panel) drawOptions(c *ui.Context, v *documentView, d workspace.DocumentInfo, busy bool) {
+func (p *panel) drawOptions(v *documentView, d workspace.DocumentInfo, busy bool) {
+	c := ui.Current()
+	pRev := p.revision()
+	vRev := v.revision()
+	srcRev := v.sourceRevision()
 	inset := portrait.Form.PadX - 2
-	ui.Column(c).FillWidth().Padding(portrait.GenUI.MenuPad).Gap(portrait.Form.PopoverGap).Children(func() {
-		ui.Row(c).FillWidth().Padding(portrait.GenUI.MenuPad, inset).AlignItems(ui.Center).Children(func() {
-			portrait.Type.Meta.Apply(ui.Text(c, p.backendSummary())).TextColor(portrait.Colors.Ink3).
-				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+	ui.Column().Style(style.Width(style.Fill), style.Padding(defaultTokens.GenUI.MenuPad), style.Gap(portrait.Form.PopoverGap)).Children(func() {
+		ui.Dynamic(func() {
+			_ = pRev.Get()
+			_ = vRev.Get()
+			_ = srcRev.Get()
+			ui.Row().Style(style.Width(style.Fill), style.Padding(defaultTokens.GenUI.MenuPad, inset), style.Align(style.Center)).Children(func() {
+				portrait.Type.Meta.Apply(ui.Text(p.backendSummary())).Style(
+					portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }),
+					style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.Ellipsis("…"),
+				)
+			})
+			ui.Box().Style(
+				style.Width(style.Fill), style.Height(portrait.Hairline), style.Margin(portrait.Form.PopoverGap, inset),
+				portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Line }),
+			).AccessHidden(true)
+			activeID, _ := p.settings.GenUI.Active()
+			canGenerate := !busy && d.Path != "" && !p.backendBlocked(activeID)
+			if ids := v.changedIDs(); len(ids) > 0 {
+				label := fmt.Sprintf("Regenerate changed (%d)", len(ids))
+				optionMenuRow(label, label, portrait.IconSparkle, !canGenerate).OnClick(func() {
+					v.setOptions(false)
+					p.generate(v, ids)
+				})
+			}
+			if v.snapshot.CanUndo {
+				optionMenuRow("Restore previous view", "Restore previous view", portrait.IconClockCounterClockwise, busy).OnClick(func() {
+					if busy {
+						return
+					}
+					v.setOptions(false)
+					v.message = message(p.host.UndoView(p.win.Context(), d.ID))
+					if v.message == "" {
+						v.requestEdited = false
+					}
+					v.bump()
+				})
+			}
+			ui.Box().Style(
+				style.Width(style.Fill), style.Height(portrait.Hairline), style.Margin(portrait.Form.PopoverGap, inset),
+				portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Line }),
+			).AccessHidden(true)
+			optionMenuRow("Export HTML…", "Export HTML", portrait.IconExport, false).OnClick(func() {
+				v.setOptions(false)
+				p.exportHTML(v, d, c.KeyboardInput())
+			})
+			optionMenuRow("Export PDF…", "Export PDF", portrait.IconExport, false).OnClick(func() {
+				v.setOptions(false)
+				p.exportPDF(v, d, c.KeyboardInput())
+			})
+			includeNotesSig := ui.NewSignal(p.win.IncludeReaderNotes())
+			ui.Row().Style(style.Width(style.Fill), style.Padding(0, inset), style.MinHeight(defaultTokens.GenUI.MenuRow), style.Align(style.Center)).Children(func() {
+				cb := portrait.CompactCheckbox(includeNotesSig, "Include reader notes")
+				cb.OnChange(func() {
+					value := "off"
+					if includeNotesSig.Peek() {
+						value = "on"
+					}
+					p.win.SetPreference(nativeui.ReaderNotesPreference, value)
+				})
+			})
+			optionMenuRow("Configure…", "Configure GenUI", portrait.IconSlidersHorizontal, false).OnClick(func() {
+				v.setOptions(false)
+				p.openGenUISettings(c.KeyboardInput())
+			})
 		})
-		ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Margin(portrait.Form.PopoverGap, inset).Background(portrait.Colors.Line).AccessHidden(true)
-		activeID, _ := p.settings.GenUI.Active()
-		canGenerate := !busy && d.Path != "" && !p.backendBlocked(activeID)
-		if ids := v.changedIDs(); len(ids) > 0 {
-			label := fmt.Sprintf("Regenerate changed (%d)", len(ids))
-			if optionMenuRow(c, label, label, portrait.IconSparkle, !canGenerate).Clicked() {
-				v.options = false
-				p.generate(v, ids)
-			}
-		}
-		if v.snapshot.CanUndo && optionMenuRow(c, "Restore previous view", "Restore previous view", portrait.IconClockCounterClockwise, busy).Clicked() {
-			v.options = false
-			v.message = message(p.host.UndoView(p.win.Context(), d.ID))
-			if v.message == "" {
-				v.requestEdited = false
-			}
-		}
-		ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Margin(portrait.Form.PopoverGap, inset).Background(portrait.Colors.Line).AccessHidden(true)
-		if optionMenuRow(c, "Export HTML…", "Export HTML", portrait.IconExport, false).Clicked() {
-			v.options = false
-			p.exportHTML(v, d, c.KeyboardInput())
-		}
-		if optionMenuRow(c, "Export PDF…", "Export PDF", portrait.IconExport, false).Clicked() {
-			v.options = false
-			p.exportPDF(v, d, c.KeyboardInput())
-		}
-		includeNotes := p.win.IncludeReaderNotes()
-		ui.Row(c).FillWidth().Padding(0, inset).MinHeight(portrait.GenUI.MenuRow).AlignItems(ui.Center).Children(func() {
-			if portrait.CompactCheckbox(c, &includeNotes, "Include reader notes").Clicked() {
-				value := "off"
-				if includeNotes {
-					value = "on"
-				}
-				p.win.SetPreference(nativeui.ReaderNotesPreference, value)
-			}
-		})
-		if optionMenuRow(c, "Configure…", "Configure GenUI", portrait.IconSlidersHorizontal, false).Clicked() {
-			v.options = false
-			p.openGenUISettings(c.KeyboardInput())
-		}
 	})
 }
 
-func optionMenuRow(c *ui.Context, title, label string, icon portrait.Icon, disabled bool) ui.Element {
+func optionMenuRow(title, label string, icon portrait.Icon, disabled bool) ui.Element {
 	inset := portrait.Form.PadX - 2
-	row := ui.ButtonBase(c.Key(label)).Label(label).FillWidth().Height(portrait.GenUI.MenuRow).
-		Padding(0, inset).Gap(portrait.Form.Gap).Radius(portrait.Form.MenuRadius).
-		AlignItems(ui.Center).Justify(ui.Start).Disabled(disabled)
-	if row.Hovered() && !disabled {
-		portrait.Materials.GlassCapsule.Apply(row)
-	}
-	ink := portrait.Colors.Ink
-	iconInk := portrait.Colors.Ink2
-	if disabled {
-		ink = portrait.Colors.Ink3
-		iconInk = portrait.Colors.Ink3
-	}
+	row := ui.ButtonBase().Key(label).Label(label).Style(
+		style.Width(style.Fill), style.Height(defaultTokens.GenUI.MenuRow),
+		style.Padding(0, inset), style.Gap(portrait.Form.Gap),
+		style.Radius(portrait.Form.MenuRadius), style.Align(style.Center), style.Justify(style.Start),
+		portrait.DynamicStyle(func(tok *portrait.Tokens) style.Attr {
+			if disabled {
+				return style.Attr{}
+			}
+			return style.Hover(tok.Materials.GlassCapsule.Attr())
+		}),
+	).Disabled(disabled)
 	row.Children(func() {
-		portrait.Glyph(c, icon, portrait.IconSizes.M, iconInk).Shrink(0)
-		portrait.Type.UI.Apply(ui.Text(c, title)).TextColor(ink).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		portrait.Glyph(icon, portrait.IconSizes.M, style.Palette.Text).Style(
+			style.NoShrink(true),
+			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color {
+				if disabled {
+					return tok.Colors.Ink3
+				}
+				return tok.Colors.Ink2
+			}),
+		)
+		portrait.Type.UI.Apply(ui.Text(title)).Style(
+			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color {
+				if disabled {
+					return tok.Colors.Ink3
+				}
+				return tok.Colors.Ink
+			}),
+			style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.Ellipsis("…"),
+		)
 	})
 	return row
 }
 
-func (p *panel) drawSources(c *ui.Context, v *documentView, d workspace.DocumentInfo, n Node, busy bool) {
-	ss := v.matches(n)
-	var notes []string
-	for _, note := range v.notes {
-		if slices.ContainsFunc(ss, func(s workspace.Section) bool { return note.Start >= s.Start && note.End <= s.End }) {
-			notes = append(notes, note.Text)
-		}
-	}
-	owner := v.reader().owners.owner(c)
-	if v.noteTarget == n.ID && owner.Valid() {
-		owner.InsetShadow(portrait.GenUI.SelectionBorder, 0, 0, 0, portrait.Colors.Accent)
-	}
-	if len(notes) > 0 {
-		ui.Column(c).Gap(portrait.Form.Gap).Margin(portrait.Form.HelpGap/2, 0, 0, 0).Role(ui.RoleList).Label("Notes").Children(func() {
-			for i, note := range notes {
-				ui.Row(c.Key(i)).AlignItems(ui.Stretch).Children(func() {
-					ui.Column(c).Width(portrait.GenUI.NoteRule).Shrink(0).Background(portrait.Tones.Warning.Border).AccessHidden(true)
-					portrait.Type.Meta.Apply(ui.Text(c, note)).TextColor(portrait.Colors.Ink2).Padding(0, 0, 0, portrait.Form.PadX).Selectable()
-				})
+func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, busy bool) {
+	srcRev := v.sourceRevision()
+	noteTargetSig := v.noteTargetSignal()
+	previewSig := v.previewSourceSignal()
+
+	owner := v.reader().owners.owner()
+	ownerHovered := ui.NewSignal(false)
+	if owner.Valid() {
+		owner.OnHover(ownerHovered.Set)
+		owner.Style(portrait.DynamicStyle(func(tok *portrait.Tokens) style.Attr {
+			if noteTargetSig.Get() == n.ID {
+				shadows := append(tok.GenUI.Card.Shadows.BoxShadows(), style.BoxShadow{X: tok.GenUI.SelectionBorder, Color: tok.Colors.Accent, Inset: true})
+				return style.Shadow(shadows[0], shadows[1:]...)
 			}
+			return style.Attr{}
+		}))
+	}
+
+	ui.Dynamic(func() {
+		_ = srcRev.Get()
+		ss := v.matches(n)
+		var notes []string
+		for _, note := range v.notes {
+			if slices.ContainsFunc(ss, func(s workspace.Section) bool { return note.Start >= s.Start && note.End <= s.End }) {
+				notes = append(notes, note.Text)
+			}
+		}
+		if len(notes) > 0 {
+			ui.Column().Style(style.Gap(portrait.Form.Gap), style.Margin(portrait.Form.HelpGap/2, 0, 0, 0)).Role(ui.RoleList).Label("Notes").Children(func() {
+				for i, note := range notes {
+					ui.Row().Key(i).Style(style.Align(style.Stretch)).Children(func() {
+						ui.Column().Style(
+							style.Width(defaultTokens.GenUI.NoteRule), style.NoShrink(true),
+							portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Tones.Warning.Border }),
+						).AccessHidden(true)
+						portrait.Type.Meta.Apply(ui.Text(note)).Style(
+							portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink2 }),
+							style.Padding(0, 0, 0, portrait.Form.PadX),
+						).Selectable()
+					})
+				}
+			})
+		}
+	})
+
+	cornerHovered := ui.NewSignal(false)
+	var corner ui.Element
+	var addNote ui.Element
+
+	buildCorner := func() {
+		corner = ui.Row().Key("source-corner-"+n.ID).Style(style.Gap(portrait.Form.PopoverGap), style.Align(style.Center))
+		corner.OnHover(cornerHovered.Set)
+		var ownerSize ui.Reader[ui.Size]
+		if owner.Valid() {
+			ownerSize = owner.Size()
+			corner.Style(
+				style.Position(style.Absolute), style.Top(-14), style.Right(innerGap), style.ZIndex(1),
+				style.Dynamic(func() style.Attr {
+					if w := ownerSize.Get().Width; w > 0 {
+						return style.MaxWidth(max(0, w-innerGap))
+					}
+					return style.Attr{}
+				}),
+			)
+		} else {
+			corner.Style(style.AlignSelf(style.End))
+		}
+
+		corner.Children(func() {
+			actions := ui.Row().Style(
+				style.Gap(portrait.Form.PopoverGap), style.Align(style.Center), style.MinWidth(0),
+				style.Padding(portrait.Form.PopoverGap), style.Radius(portrait.Radii.Pill),
+				portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.Materials.Pop }),
+				style.Dynamic(func() style.Attr {
+					if ownerSize != nil {
+						if w := ownerSize.Get().Width; w > 0 {
+							return style.MaxWidth(max(0, w-innerGap))
+						}
+					}
+					return style.Attr{}
+				}),
+			)
+			reveal := func() bool {
+				ps := previewSig.Get()
+				return !owner.Valid() || ownerHovered.Get() || owner.FocusWithin() || cornerHovered.Get() || corner.FocusWithin() ||
+					noteTargetSig.Get() == n.ID || (ps.open && ps.cardID == n.ID)
+			}
+			portrait.RevealFor(actions, reveal)
+
+			actions.Children(func() {
+				ui.Dynamic(func() {
+					_ = srcRev.Get()
+					ss := v.matches(n)
+					for i, id := range n.Sources {
+						ref, sec, ok := v.source(id)
+						label := ref.Heading
+						if label == "" {
+							label = id
+						}
+						if ref.Occurrence > 1 {
+							label = fmt.Sprintf("%s (%d)", label, ref.Occurrence)
+						}
+						var heading ui.Element
+						anchor := ui.Box().Key(i).Style(style.MinWidth(0), style.Shrink(1)).Children(func() {
+							heading = sourceHeading(label, !ok).Style(style.MinWidth(0))
+						})
+						if !ok {
+							anchor.Focusable().Role(ui.RoleStatus).Label(label + ", source missing").Style(style.Radius(portrait.Radii.S))
+						}
+						key := fmt.Sprintf("%s/%d/%s", n.ID, i, id)
+						if v.previewAnchors == nil {
+							v.previewAnchors = map[string]*ui.Element{}
+						}
+						handle := v.previewAnchors[key]
+						if handle == nil {
+							handle = new(ui.Element)
+							v.previewAnchors[key] = handle
+						}
+						if ok {
+							heading.Ref(handle)
+						} else {
+							anchor.Ref(handle)
+						}
+						target := sourcePreviewTarget{
+							anchor: handle, key: key, label: label, cardID: n.ID,
+							ref: ref, section: sec, node: n, found: ok,
+						}
+						if existing := sourcePreviewTargetForKey(v.previewTargets, key); existing != nil {
+							*existing = target
+						} else {
+							v.previewTargets = append(v.previewTargets, target)
+						}
+						clickKey := key
+						cardID := n.ID
+						heading.OnClick(func() {
+							v.toggleSourcePreview(clickKey, cardID)
+						})
+					}
+					addNote = sourceButton("Add note", d.ReadOnly || len(ss) == 0).Style(style.NoShrink(true))
+					addNote.OnClick(func() {
+						v.setNote("")
+						v.setNoteError("")
+						v.setNoteTarget(n.ID)
+					})
+					if v.focusNoteTarget == n.ID {
+						addNote.AutoFocus()
+						v.focusNoteTarget = ""
+					}
+					update := sourceButton("Update card", busy || d.Path == "" || n.ComponentID == "" && v.reader().surface.Session != nil).Style(style.NoShrink(true))
+					update.OnClick(func() {
+						componentID := n.ComponentID
+						if componentID == "" {
+							componentID = n.ID
+						}
+						if p.startGeneration != nil {
+							p.startGeneration(v, []string{componentID})
+							v.bump()
+						} else {
+							p.generate(v, []string{componentID})
+						}
+					})
+				})
+			})
+			ui.Dynamic(func() {
+				_ = srcRev.Get()
+				status, missing := "", false
+				for _, id := range n.Sources {
+					ref, sec, ok := v.source(id)
+					if !ok {
+						status, missing = "Source missing", true
+					} else if ref.Hash != "" && !sec.UnchangedSince(ref.Hash) && status == "" {
+						status = "Source changed"
+					}
+				}
+				if status != "" {
+					isMissing := missing
+					dot := ui.Box().Style(
+						style.Width(defaultTokens.GenUI.StatusDot), style.Height(defaultTokens.GenUI.StatusDot),
+						style.Radius(portrait.Radii.Pill), style.NoShrink(true),
+						portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color {
+							if isMissing {
+								return tok.Tones.Danger.Solid
+							}
+							return tok.Tones.Warning.Solid
+						}),
+					).Role(ui.RoleStatus).Label(status)
+					portrait.Tooltip(dot, status)
+				}
+			})
 		})
 	}
 
-	corner := ui.Row(c.Key("source-corner-" + n.ID)).Gap(portrait.Form.PopoverGap).AlignItems(ui.Center)
-	var cornerMaxWidth float32
-	if owner.Valid() {
-		corner.AttachTo(owner, ui.AnchorTopRight, ui.AnchorTopRight).Top(-14).Right(innerGap).ZIndex(1)
-		if w := owner.Bounds().W; w > 0 {
-			cornerMaxWidth = max(0, w-innerGap)
-			corner.MaxWidth(cornerMaxWidth)
-		}
-	} else {
-		corner.AlignSelf(ui.End)
-	}
-	var addNote ui.Element
-	status, missing := "", false
-	corner.Children(func() {
-		actions := ui.Row(c).Gap(portrait.Form.PopoverGap).AlignItems(ui.Center).MinWidth(0).Padding(portrait.Form.PopoverGap).Radius(portrait.Radii.Pill)
-		if cornerMaxWidth > 0 {
-			actions.MaxWidth(cornerMaxWidth)
-		}
-		portrait.Materials.Pop.Apply(actions)
-		reveal := !owner.Valid() || owner.Hovered() || owner.FocusWithin() || corner.Hovered() || corner.FocusWithin() ||
-			v.noteTarget == n.ID || v.previewSource.open && v.previewSource.cardID == n.ID
-		portrait.RevealFor(c, actions, reveal)
-		actions.Children(func() {
-			for i, id := range n.Sources {
-				ref, s, ok := v.source(id)
-				label := ref.Heading
-				if label == "" {
-					label = id
-				}
-				if ref.Occurrence > 1 {
-					label = fmt.Sprintf("%s (%d)", label, ref.Occurrence)
-				}
-				var heading ui.Element
-				anchor := ui.Box(c.Key(i)).MinWidth(0).Shrink(1).Children(func() {
-					heading = sourceHeading(c, label, !ok).MinWidth(0)
-				})
-				if !ok {
-					anchor.Focusable().Role(ui.RoleStatus).Label(label + ", source missing").Radius(portrait.Radii.S)
-				}
-				key := fmt.Sprintf("%s/%d/%s", n.ID, i, id)
-				if v.previewAnchors == nil {
-					v.previewAnchors = map[string]*ui.Handle{}
-				}
-				handle := v.previewAnchors[key]
-				if handle == nil {
-					handle = new(ui.Handle)
-					v.previewAnchors[key] = handle
-				}
-				if ok {
-					heading.Bind(handle)
-				} else {
-					anchor.Bind(handle)
-				}
-				v.previewTargets = append(v.previewTargets, sourcePreviewTarget{
-					anchor: handle, key: key, label: label, cardID: n.ID,
-					ref: ref, section: s, node: n, found: ok,
-				})
-				if heading.Clicked() {
-					v.toggleSourcePreview(key, n.ID)
-				}
-				if !ok {
-					status, missing = "Source missing", true
-				} else if ref.Hash != "" && !s.UnchangedSince(ref.Hash) && status == "" {
-					status = "Source changed"
-				}
-			}
-			addNote = sourceButton(c, "Add note", d.ReadOnly || len(ss) == 0).Shrink(0)
-			if addNote.Clicked() {
-				v.noteTarget = n.ID
-				v.note = ""
-				v.noteError = ""
-			}
-			if v.focusNoteTarget == n.ID {
+	buildCorner()
+
+	ui.Show(func() bool { return noteTargetSig.Get() == n.ID }, func() {
+		noteSig := v.noteSignal()
+		noteErrSig := v.noteErrorSignal()
+		openSig := ui.NewSignal(true)
+		closedManually := false
+		closeNote := func(restoreFocus bool) {
+			closedManually = true
+			openSig.Set(false)
+			v.setNoteTarget("")
+			v.setNote("")
+			v.setNoteError("")
+			if restoreFocus && addNote.Valid() {
 				addNote.Focus()
-				v.focusNoteTarget = ""
+				v.focusNoteTarget = n.ID
 			}
-			update := sourceButton(c, "Update card", busy || d.Path == "" || n.ComponentID == "" && v.reader().surface.Session != nil).Shrink(0)
-			if update.Clicked() {
-				componentID := n.ComponentID
-				if componentID == "" {
-					componentID = n.ID
+		}
+		var noteEl *ui.TextAreaElement
+		ui.Watch(openSig.Get, func(open, prev bool) {
+			if prev && !open && !closedManually {
+				if noteEl != nil && noteEl.Composing() {
+					openSig.Set(true)
+					return
 				}
-				if p.startGeneration != nil {
-					p.startGeneration(v, []string{componentID})
-				} else {
-					p.generate(v, []string{componentID})
-				}
+				v.setNoteTarget("")
+				v.setNote("")
+				v.setNoteError("")
 			}
 		})
-		if status != "" {
-			tone := portrait.Tones.Warning
-			if missing {
-				tone = portrait.Tones.Danger
-			}
-			dot := ui.Box(c).Size(portrait.GenUI.StatusDot, portrait.GenUI.StatusDot).Radius(portrait.Radii.Pill).
-				Background(tone.Solid).Role(ui.RoleStatus).Label(status).Shrink(0)
-			portrait.Tooltip(c, dot, status)
-		}
-	})
-	if v.noteTarget != n.ID {
-		return
-	}
-	closeNote := func(restoreFocus bool) {
-		v.noteTarget = ""
-		v.note = ""
-		v.noteError = ""
-		if restoreFocus {
-			addNote.Focus()
-			v.focusNoteTarget = n.ID
-		}
-	}
-	noteOpen := true
-	pane := v.paneBounds(c)
-	width := min(portrait.Form.PopoverWide, max(0, pane.W-2*portrait.Shell.PageInset))
-	above, maxHeight := notePopoverRoom(pane, addNote)
-	placement := ui.AnchorBottomStart
-	if above {
-		placement = ui.AnchorTopStart
-	}
-	panel := portrait.PopoverWithSpec(c, addNote, &noteOpen, portrait.PopoverSpec{
-		Width: width, MaxHeight: maxHeight, Opaque: true, Placement: placement,
-	}, func() {
-		portrait.RaisedCard(c).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Gap(portrait.Form.Gap).Padding(portrait.Form.PadX).Children(func() {
-				portrait.Type.Meta.Apply(ui.Text(c, "Reader note")).FontWeight(500).TextColor(portrait.Colors.Ink2).AccessHidden(true).IgnoreInput(true)
-				note := portrait.TextArea(c, &v.note, portrait.AreaSpec{Label: "Reader note", Placeholder: "Reader note", Rows: 3, Bare: true}).AutoFocus()
-				note.OnChange(func() { v.noteError = "" })
-				if v.noteError != "" {
-					portrait.Type.Meta.Apply(ui.Text(c, v.noteError)).TextColor(portrait.Tones.Danger.Ink).Role(ui.RoleAlert).Wrap()
-				}
-				composing := note.Composing()
-				saveShortcut := note.Shortcut(ui.Cmd, ui.KeyEnter) && !composing
-				cancelShortcut := note.Shortcut(0, ui.KeyEscape) && !composing
-				enabled := len(ss) > 0 && !d.ReadOnly && strings.TrimSpace(v.note) != ""
-				ui.Row(c).FillWidth().Justify(ui.End).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-					portrait.Type.Meta.Apply(ui.Text(c, "⌘↩")).TextColor(portrait.Colors.Ink3).Grow(1).MinWidth(0)
-					cancel := portrait.ButtonWith(c, "Cancel note", "Cancel note", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact})
-					if cancel.Clicked() || cancelShortcut {
-						closeNote(true)
-					}
-					save := portrait.ButtonWith(c, "Save note", "Save note", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact}).Disabled(!enabled)
-					if (save.Clicked() || saveShortcut) && enabled {
-						v.noteError = message(p.addNote(ss[0], v.note))
-						v.message = v.noteError
-						if v.noteError == "" {
+		pane := v.paneBoundsPeek()
+		width := min(portrait.Form.PopoverWide, max(0, pane.W-2*portrait.Shell.PageInset))
+		above, maxHeight := notePopoverRoom(pane, addNote)
+		portrait.PopoverWithSpec(addNote, openSig, portrait.PopoverSpec{
+			Width: width, MaxHeight: maxHeight, Opaque: true, Placement: popoverPlacement(above),
+			OnPanel: func(panel ui.Element) {
+				constrainPopoverInPane(panel, addNote, v, portrait.Form.PopoverWide, func(pane ui.Rect) float32 {
+					_, h := notePopoverRoom(pane, addNote)
+					return h
+				})
+			},
+		}, func() {
+			portrait.RaisedCard().Style(style.Width(style.Fill)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(portrait.Form.Gap), style.Padding(portrait.Form.PadX)).Children(func() {
+					portrait.Type.Meta.Apply(ui.Text("Reader note")).Style(
+						style.FontWeight(500),
+						portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink2 }),
+					).AccessHidden(true).IgnoreInput(true)
+					saveNote := func() {
+						ss := v.matches(n)
+						text := noteSig.Peek()
+						if len(ss) == 0 || d.ReadOnly || strings.TrimSpace(text) == "" {
+							return
+						}
+						errText := message(p.addNote(ss[0], text))
+						v.setNoteError(errText)
+						v.message = errText
+						if errText == "" {
 							closeNote(true)
 						}
 					}
+					note := portrait.TextArea(noteSig, portrait.AreaSpec{Label: "Reader note", Placeholder: "Reader note", Rows: 3, Bare: true})
+					noteEl = note
+					note.AutoFocus()
+					note.OnChange(func() {
+						v.note = noteSig.Peek()
+						v.setNoteError("")
+					})
+					note.OnKey(func(ev ui.KeyEvent) bool {
+						if note.Composing() {
+							return ev.Key == ui.KeyEscape || (ev.Key == ui.KeyEnter && ev.Mods == ui.Cmd)
+						}
+						if ev.Key == ui.KeyEscape && ev.Mods == 0 {
+							closeNote(true)
+							return true
+						}
+						if ev.Key == ui.KeyEnter && ev.Mods == ui.Cmd {
+							saveNote()
+							return true
+						}
+						return false
+					})
+					ui.Show(func() bool { return noteErrSig.Get() != "" }, func() {
+						portrait.Type.Meta.Apply(ui.Text(noteErrSig.Get)).Style(
+							portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Tones.Danger.Ink }),
+							style.Wrap(true),
+						).Role(ui.RoleAlert)
+					})
+					ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(portrait.Form.Gap), style.Align(style.Center)).Children(func() {
+						portrait.Type.Meta.Apply(ui.Text("⌘↩")).Style(
+							portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }),
+							style.Grow(1), style.MinWidth(0),
+						)
+						portrait.ButtonWith("Cancel note", "Cancel note", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact}).OnClick(func() {
+							closeNote(true)
+						})
+						save := portrait.ButtonWith("Save note", "Save note", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact}).Disabled(func() bool {
+							_ = srcRev.Get()
+							return len(v.matches(n)) == 0 || d.ReadOnly || strings.TrimSpace(noteSig.Get()) == ""
+						})
+						save.OnClick(saveNote)
+					})
 				})
 			})
 		})
 	})
-	if above {
-		placePopoverAbove(panel, addNote, pane, width, maxHeight)
-	} else {
-		placePopoverBelow(panel, addNote, pane, width, maxHeight)
-	}
-	if panel.Dismissed() {
-		closeNote(!panel.PressedOutside())
-	}
 }
 
 func highlightCard(reader *Reading, n Node) {
@@ -999,36 +1493,53 @@ func highlightCard(reader *Reading, n Node) {
 	reader.Highlight(id)
 }
 
-func (v *documentView) drawReading(c *ui.Context) {
-	v.previewTargets = v.previewTargets[:0]
-	reader := v.reader()
-	reader.View(c.Key(reader))
-	v.drawSourcePreview(c, v.previewTargets)
-}
-
-func sourceHeading(c *ui.Context, label string, disabled bool) ui.Element {
-	ink := portrait.Colors.Accent
-	if disabled {
-		ink = portrait.Colors.Ink3
-	}
-	return portrait.ButtonWith(c, "§ "+label, label, portrait.ButtonSpec{
-		Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Ink: ink, Disabled: disabled,
+func (v *documentView) drawReading() {
+	vRev := v.revision()
+	activeReader := ui.NewMemo(func() *Reading {
+		_ = vRev.Get()
+		return v.reader()
+	})
+	ui.Dynamic(func() {
+		v.previewTargets = v.previewTargets[:0]
+		reader := activeReader.Get()
+		reader.View()
+		v.drawSourcePreview()
 	})
 }
 
-func sourceButton(c *ui.Context, label string, disabled bool) ui.Element {
-	return portrait.ButtonWith(c, label, label, portrait.ButtonSpec{
-		Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Ink: portrait.Colors.Ink3, Disabled: disabled,
+func sourceHeading(label string, disabled bool) ui.Element {
+	btn := portrait.ButtonWith("§ "+label, label, portrait.ButtonSpec{
+		Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Disabled: disabled,
 	})
+	btn.Style(portrait.ColorStyle(func(tok *portrait.Tokens) style.Color {
+		if disabled {
+			return tok.Colors.Ink3
+		}
+		return tok.Colors.Accent
+	}))
+	return btn
 }
 
-func loading(c *ui.Context, title, detail string) {
-	ui.Column(c.Key("loading")).Gap(12).Padding(72, 0, 24, 0).FillWidth().MaxWidth(520).AlignSelf(ui.Center).Busy(true).Role(ui.RoleStatus).Label(title).Children(func() {
-		ui.Column(c).Gap(4).Children(func() {
-			portrait.Type.Title.In(portrait.FontDisplay).Apply(ui.Text(c, title)).FontWeight(600).TextColor(portrait.Colors.Ink)
-			portrait.Type.Small.Apply(ui.Text(c, detail)).TextColor(portrait.Colors.Ink2)
+func sourceButton(label string, disabled bool) ui.Element {
+	btn := portrait.ButtonWith(label, label, portrait.ButtonSpec{
+		Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Disabled: disabled,
+	})
+	btn.Style(portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }))
+	return btn
+}
+
+func loading(title, detail string) {
+	ui.Column().Key("loading").Style(style.Gap(12), style.Padding(72, 0, 24, 0), style.Width(style.Fill), style.MaxWidth(520), style.AlignSelf(style.Center)).Busy(true).Role(ui.RoleStatus).Label(title).Children(func() {
+		ui.Column().Style(style.Gap(4)).Children(func() {
+			portrait.Type.Title.In(portrait.FontDisplay).Apply(ui.Text(title)).Style(
+				style.FontWeight(600),
+				portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink }),
+			)
+			portrait.Type.Small.Apply(ui.Text(detail)).Style(
+				portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink2 }),
+			)
 		})
-		viewSkeleton(c)
+		viewSkeleton()
 	})
 }
 
@@ -1041,6 +1552,7 @@ func message(err error) string {
 	}
 	return ""
 }
+
 func utf16Length(s string) int {
 	length := 0
 	for _, r := range s {
@@ -1048,6 +1560,7 @@ func utf16Length(s string) int {
 	}
 	return length
 }
+
 func byteAt(s string, offset int) int {
 	for i, r := range s {
 		if offset <= 0 {
@@ -1078,6 +1591,7 @@ func (p *panel) addNote(s workspace.Section, note string) error {
 	}
 	return p.win.Publish()
 }
+
 func (v *documentView) generationRequest(text string, ids []string) genui.GenerateRequest {
 	mode := "full"
 	if len(ids) > 0 {
@@ -1102,14 +1616,15 @@ func (p *panel) generate(v *documentView, ids []string) {
 		return
 	}
 	backend, _ := p.settings.GenUI.Active()
-	v.options = false
-	v.failureOpen = false
+	v.setOptions(false)
+	v.setFailureOpen(false)
 	v.lastIDs = slices.Clone(ids)
 	v.discardPreview()
-	v.reading.Replacing = v.lastIDs
+	v.reading.setReplacing(v.lastIDs)
 	v.message = "Starting generation…"
 	req := v.generationRequest(text, ids)
-	p.win.Notify(portrait.ToastSpec{ID: "generation:" + d.ID, Tone: portrait.Tones.Info, Title: "Generating…", Timeout: -1})
+	v.bump()
+	p.win.Notify(portrait.ToastSpec{ID: "generation:" + d.ID, Tone: defaultTokens.Tones.Info, Title: "Generating…", Timeout: -1})
 	done := p.host.StartGeneration(ctx, d.ID, req, func(progress genui.GenerateProgress) error {
 		p.win.Native().Update(func() {
 			if !p.closed && p.views[d.ID] == v {
@@ -1135,16 +1650,18 @@ func (p *panel) generate(v *documentView, ids []string) {
 }
 
 func generationOutcomeToast(docID string, err error) portrait.ToastSpec {
+	tones := defaultTokens.Tones
 	id := "generation:" + docID
 	switch {
 	case err == nil:
-		return portrait.ToastSpec{ID: id, Tone: portrait.Tones.Success, Title: "Generated"}
+		return portrait.ToastSpec{ID: id, Tone: tones.Success, Title: "Generated"}
 	case generationCancelled(err):
-		return portrait.ToastSpec{ID: id, Tone: portrait.Tones.Neutral, Title: "Generation canceled"}
+		return portrait.ToastSpec{ID: id, Tone: tones.Neutral, Title: "Generation canceled"}
 	default:
-		return portrait.ToastSpec{ID: id, Tone: portrait.Tones.Danger, Title: "Generation failed"}
+		return portrait.ToastSpec{ID: id, Tone: tones.Danger, Title: "Generation failed"}
 	}
 }
+
 func generationCancelled(err error) bool {
 	return err != nil && (errors.Is(err, context.Canceled) || genui.FailureOf(err).Kind == genui.FailCancelled)
 }
@@ -1158,21 +1675,24 @@ func (v *documentView) finished(err error) {
 }
 
 func (v *documentView) finishedWithBackend(err error, backend string) {
-	v.reading.Replacing = nil
+	v.reading.setReplacing(nil)
 	v.message = ""
 	if err != nil {
 		v.discardPreview()
 		if generationCancelled(err) {
 			v.run.finish()
+			v.bump()
 			return
 		}
 		f := genui.FailureOf(err)
 		if v.run.fail(&f, backend) {
-			v.failureOpen = false
+			v.setFailureOpen(false)
 		}
+		v.bump()
 		return
 	}
 	v.run.finish()
 	v.requestEdited = false
 	v.reader().Halo()
+	v.bump()
 }

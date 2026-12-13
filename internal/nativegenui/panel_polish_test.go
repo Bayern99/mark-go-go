@@ -9,7 +9,9 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,12 +27,12 @@ func polishPanel() (*panel, *documentView, workspace.DocumentInfo) {
 	return p, v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}
 }
 
-func drawPolishedPanel(c *ui.Context, p *panel, v *documentView, d workspace.DocumentInfo, busy bool) {
-	p.drawReader(c, v, d, "", busy)
+func drawPolishedPanel(p *panel, v *documentView, d workspace.DocumentInfo, busy bool) {
+	p.drawReader(v, d, "", busy)
 }
 
-func polishTester(draw func(*ui.Context), width, height int) *ui.Tester {
-	return ui.NewTesterWith(draw, width, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+func polishTester(draw func(), width, height int) *ui.Tester {
+	return ui.NewTesterWith(draw, float32(width), float32(height), ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 }
 
 func polishStatements(t *testing.T, p *panel, v *documentView, statements ...string) {
@@ -45,37 +47,38 @@ func TestCommandDockLeavesTheReadingCanvasAtTheTop(t *testing.T) {
 		`root = Col([first])`,
 		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
 	)
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 480)
 	app.Frame()
 
 	title, ok := app.Find("First card")
 	if !ok {
 		t.Fatalf("the reading view is missing: %v", app.Texts())
 	}
-	if want := float32(readingPadding) + portrait.GenUI.CardPadding; title.Y != want {
+	if want := float32(readingPadding) + defaultTokens.GenUI.CardPadding; title.Y != want {
 		t.Fatalf("the first title starts at y %v, want the reading canvas at y %v with no request bar", title.Y, want)
 	}
-	composer, ok := app.Access("Generation request")
+	composer, ok := app.AccessNamed("Generation request")
 	if !ok || composer.Bounds.Y <= title.Y || composer.Bounds.Y+composer.Bounds.H > 480-portrait.Shell.PageInset {
 		t.Fatalf("floating composer bounds = %+v, want a dock at the bottom inside the pane", composer.Bounds)
 	}
 	if app.HasText("From") || app.HasText("Antigravity · gemini-4-hydrogen") {
 		t.Errorf("persistent request metadata broke the reading flow: %v", app.Texts())
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCommandDockAndOptionsStayInsideANarrowPane(t *testing.T) {
 	const paneX, paneWidth, paneHeight = 600, 240, 480
 	p, v, d := polishPanel()
-	app := polishTester(func(c *ui.Context) {
-		ui.Column(c).Absolute().Left(paneX).Top(0).Width(paneWidth).Height(paneHeight).Children(func() {
-			drawPolishedPanel(c, p, v, d, false)
+	app := polishTester(func() {
+		ui.Column().Style(s.Position(s.Absolute), s.Left(paneX), s.Top(0), s.Width(paneWidth), s.Height(paneHeight)).Children(func() {
+			drawPolishedPanel(p, v, d, false)
 		})
 	}, 900, paneHeight)
 	app.Frame()
 
 	for _, name := range []string{"Generation request", "Generate", "GenUI options"} {
-		control, ok := app.Access(name)
+		control, ok := app.AccessNamed(name)
 		if !ok || control.Bounds.X < paneX || control.Bounds.X+control.Bounds.W > paneX+paneWidth {
 			t.Errorf("%s bounds %+v escape the GenUI pane [%d, %d]", name, control.Bounds, paneX, paneX+paneWidth)
 		}
@@ -88,6 +91,7 @@ func TestCommandDockAndOptionsStayInsideANarrowPane(t *testing.T) {
 		t.Fatalf("options omit the backend summary: %v", app.Texts())
 	}
 	assertPopoversInside(t, app, ui.Rect{X: paneX, Y: 0, W: paneWidth, H: paneHeight})
+	uitest.AssertReactiveClean(t, app)
 }
 
 func assertPopoversInside(t *testing.T, app *ui.Tester, pane ui.Rect) {
@@ -117,20 +121,20 @@ func TestCommandOptionsMenuIsCompactRightAlignedAndTextAligned(t *testing.T) {
 	ref.Hash = "stale"
 	v.reading.surface.Sources["overview"] = ref
 	v.snapshot.CanUndo = true
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 480)
 	app.Frame()
 	if err := app.Click("GenUI options"); err != nil {
 		t.Fatal(err)
 	}
 	app.Frame()
 
-	trigger, _ := app.Access("GenUI options")
+	trigger, _ := app.AccessNamed("GenUI options")
 	popup, ok := app.AccessByRole(ui.RolePopup, "")
 	if !ok {
 		t.Fatal("the options popover is missing")
 	}
-	if popup.Bounds.W != portrait.GenUI.CommandMenuWidth {
-		t.Errorf("options width = %v, want compact %v", popup.Bounds.W, portrait.GenUI.CommandMenuWidth)
+	if popup.Bounds.W != defaultTokens.GenUI.CommandMenuWidth {
+		t.Errorf("options width = %v, want compact %v", popup.Bounds.W, defaultTokens.GenUI.CommandMenuWidth)
 	}
 	if right, want := popup.Bounds.X+popup.Bounds.W, trigger.Bounds.X+trigger.Bounds.W+portrait.Form.PadX; right < want-0.5 || right > want+0.5 {
 		t.Errorf("options right edge = %v, want pill right edge %v", right, want)
@@ -147,9 +151,9 @@ func TestCommandOptionsMenuIsCompactRightAlignedAndTextAligned(t *testing.T) {
 	if !ok {
 		t.Fatal("Configure text is missing")
 	}
-	configure, _ := app.Access("Configure GenUI")
-	restore, _ := app.Access("Restore previous view")
-	regenerate, _ := app.Access("Regenerate changed (1)")
+	configure, _ := app.AccessNamed("Configure GenUI")
+	restore, _ := app.AccessNamed("Restore previous view")
+	regenerate, _ := app.AccessNamed("Regenerate changed (1)")
 	inset := portrait.Form.PadX - 2
 	if wantTextX := configure.Bounds.X + inset + portrait.IconSizes.M + portrait.Form.Gap; configureText.X != wantTextX {
 		t.Errorf("Configure text x = %v, want icon+gap aligned %v", configureText.X, wantTextX)
@@ -167,16 +171,16 @@ func TestCommandOptionsMenuIsCompactRightAlignedAndTextAligned(t *testing.T) {
 
 func TestComposerGrowsFromOneToThreeLinesWithoutClipping(t *testing.T) {
 	p, v, d := polishPanel()
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 480)
 	app.Frame()
 	app.Frame()
 
-	request, ok := app.Access("Generation request")
+	request, ok := app.AccessNamed("Generation request")
 	if !ok || !request.Multiline {
 		t.Fatalf("composer is not a multiline text area: %+v", request)
 	}
-	generate, _ := app.Access("Generate")
-	options, _ := app.Access("GenUI options")
+	generate, _ := app.AccessNamed("Generate")
+	options, _ := app.AccessNamed("GenUI options")
 	if request.Bounds.H != portrait.Type.UI.Leading {
 		t.Fatalf("empty composer height = %v, want one %vpt line", request.Bounds.H, portrait.Type.UI.Leading)
 	}
@@ -190,12 +194,12 @@ func TestComposerGrowsFromOneToThreeLinesWithoutClipping(t *testing.T) {
 		2: "First line\nSecond line",
 		3: "First line\nSecond line\nThird line\nFourth line scrolls",
 	} {
-		v.request = text
+		v.setRequest(text)
 		app.Frame()
 		app.Frame()
-		request, _ = app.Access("Generation request")
-		generate, _ = app.Access("Generate")
-		options, _ = app.Access("GenUI options")
+		request, _ = app.AccessNamed("Generation request")
+		generate, _ = app.AccessNamed("Generate")
+		options, _ = app.AccessNamed("GenUI options")
 		wantHeight := float32(lines) * portrait.Type.UI.Leading
 		if request.Bounds.H != wantHeight {
 			t.Errorf("composer with %d visible lines has height %v, want %v", lines, request.Bounds.H, wantHeight)
@@ -209,10 +213,10 @@ func TestComposerGrowsFromOneToThreeLinesWithoutClipping(t *testing.T) {
 		}
 	}
 
-	v.request = strings.Repeat("wrapped request words ", 40)
+	v.setRequest(strings.Repeat("wrapped request words ", 40))
 	app.Frame()
 	app.Frame()
-	request, _ = app.Access("Generation request")
+	request, _ = app.AccessNamed("Generation request")
 	if request.Bounds.H <= portrait.Type.UI.Leading || request.Bounds.H > 3*portrait.Type.UI.Leading {
 		t.Errorf("wrapped composer height = %v, want measured growth capped at three lines", request.Bounds.H)
 	}
@@ -221,7 +225,7 @@ func TestComposerGrowsFromOneToThreeLinesWithoutClipping(t *testing.T) {
 func TestFirstGenerationFailureKeepsOneCanvasRecoveryAndNoPillRetry(t *testing.T) {
 	p, v, d := polishPanel()
 	v.run = generationRun{phase: runFailed, failure: &genui.GenerateFailure{Message: "The agent exited", Hint: "Check the agent command.", Detail: "stderr: unknown flag"}}
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 480)
 	app.Frame()
 
 	status, ok := app.AccessByRole(ui.RoleStatus, "Generation failed · The agent exited")
@@ -269,7 +273,7 @@ func TestRegenerationFailureKeepsOldViewAndOnePillRecovery(t *testing.T) {
 		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
 	)
 	v.run = generationRun{phase: runFailed, failure: &genui.GenerateFailure{Kind: genui.FailTimeout, Message: "Timed out", Detail: "deadline exceeded"}}
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 480)
 	app.Frame()
 
 	title, ok := app.Find("First card")
@@ -326,7 +330,7 @@ func TestFailureRecoveryDispatchesByKind(t *testing.T) {
 			p.signIn = func(id string) error { signed <- id; return nil }
 			var retried []string
 			p.startGeneration = func(_ *documentView, ids []string) { retried = slices.Clone(ids) }
-			app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+			app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 480)
 			app.Frame()
 
 			if got := accessButtonCount(app, test.action); got != 1 {
@@ -369,7 +373,7 @@ func TestGenUIAuthFailureTargetsFailedBackendAfterActiveSwitch(t *testing.T) {
 	p.settings.GenUI.Backend = "antigravity"
 	signed := make(chan string, 1)
 	p.signIn = func(id string) error { signed <- id; return nil }
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 480)
 	app.Frame()
 	if err := app.Click("Sign in in Terminal"); err != nil {
 		t.Fatal(err)
@@ -397,11 +401,11 @@ func accessButtonCount(app *ui.Tester, name string) int {
 func TestUpwardPopoverPointerDismissalDoesNotStealFocus(t *testing.T) {
 	p, v, d := polishPanel()
 	v.options = true
-	outside := ""
-	app := polishTester(func(c *ui.Context) {
-		drawPolishedPanel(c, p, v, d, false)
-		ui.Column(c).Absolute().Left(20).Top(300).Width(300).Children(func() {
-			portrait.TextField(c, &outside, portrait.FieldSpec{Label: "Outside field"})
+	outside := ui.NewSignal("")
+	app := polishTester(func() {
+		drawPolishedPanel(p, v, d, false)
+		ui.Column().Style(s.Position(s.Absolute), s.Left(20), s.Top(300), s.Width(300)).Children(func() {
+			portrait.TextField(outside, portrait.FieldSpec{Label: "Outside field"})
 		})
 	}, polishSize, 480)
 	app.Frame()
@@ -440,20 +444,20 @@ func TestLocalRunDisablesGenerationActions(t *testing.T) {
 	if !busy {
 		t.Fatal("a local active run is not busy")
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			p.drawSources(c, v, d, v.reading.surface.Nodes["card"], busy)
-			p.drawOptions(c, v, d, busy)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			p.drawSources(v, d, v.reading.surface.Nodes["card"], busy)
+			p.drawOptions(v, d, busy)
 		})
 	}, 640, 600)
 	app.Frame()
-	if update, ok := app.Access("Update card"); !ok || !update.Disabled {
+	if update, ok := app.AccessNamed("Update card"); !ok || !update.Disabled {
 		t.Fatalf("Update card access = %+v present %v, want disabled", update, ok)
 	}
-	if regenerate, ok := app.Access("Regenerate changed (1)"); !ok || !regenerate.Disabled {
+	if regenerate, ok := app.AccessNamed("Regenerate changed (1)"); !ok || !regenerate.Disabled {
 		t.Fatalf("Regenerate access = %+v present %v, want disabled", regenerate, ok)
 	}
-	if restore, ok := app.Access("Restore previous view"); !ok || !restore.Disabled {
+	if restore, ok := app.AccessNamed("Restore previous view"); !ok || !restore.Disabled {
 		t.Fatalf("Restore access = %+v present %v, want disabled", restore, ok)
 	}
 }
@@ -475,13 +479,13 @@ func TestUpdateCardStartsBusyDockInTheSamePass(t *testing.T) {
 		}
 		view.message = "Thinking"
 	}
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 480)
 	app.Frame()
 	card, ok := app.Find("First card")
 	if !ok {
 		t.Fatalf("the reading view is missing: %v", app.Texts())
 	}
-	app.Move(card.X+card.W/2, card.Y+card.H/2)
+	app.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	app.Frame()
 	if err := app.Click("Update card"); err != nil {
 		t.Fatal(err)
@@ -489,17 +493,17 @@ func TestUpdateCardStartsBusyDockInTheSamePass(t *testing.T) {
 	if !started || !v.run.active() {
 		t.Fatalf("Update card started = %v with run phase %s", started, v.run.phase)
 	}
-	if _, ok := app.Access("Cancel generation"); !ok {
+	if _, ok := app.AccessNamed("Cancel generation"); !ok {
 		t.Fatalf("the same pass did not draw the busy pill: %v", app.Texts())
 	}
-	if _, ok := app.Access("Generation request"); ok {
+	if _, ok := app.AccessNamed("Generation request"); ok {
 		t.Fatal("the same pass still drew the compose pill")
 	}
 }
 
 func TestGenerationStartHandsComposerFocusToCancel(t *testing.T) {
 	p, v, d := polishPanel()
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, v.busy(d)) }, polishSize, 480)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, v.busy(d)) }, polishSize, 480)
 	app.Frame()
 	clickField(t, app, "Generation request")
 
@@ -507,6 +511,7 @@ func TestGenerationStartHandsComposerFocusToCancel(t *testing.T) {
 	v.run.start(func() { cancelled = true })
 	v.focusCancel = true
 	v.message = "Thinking"
+	v.bump()
 	app.Frame()
 	if !app.Focused("Cancel generation") {
 		t.Fatalf("starting generation left focus nowhere: %+v", app.AccessAll())
@@ -524,7 +529,7 @@ func TestGenerationStartHandsComposerFocusToCancel(t *testing.T) {
 
 func TestTheEmptyStateFocusesTheFloatingComposer(t *testing.T) {
 	p, v, d := polishPanel()
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 480)
 	app.Frame()
 	if err := app.Click("Write a request"); err != nil {
 		t.Fatalf("the empty state offers no request action: %v", app.Texts())
@@ -553,18 +558,18 @@ func TestTheEmptyStateOffersARequestOnlyWithAUsableBackend(t *testing.T) {
 			if tc.backend != "" {
 				p.status(tc.backend).probe = genui.ProbeResult{Status: tc.status}
 			}
-			app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+			app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 480)
 			app.Frame()
 			if !app.HasText("No view yet") {
 				t.Fatalf("the empty state is missing: %v", app.Texts())
 			}
-			if _, ok := app.Access("Write a request"); ok != tc.want {
+			if _, ok := app.AccessNamed("Write a request"); ok != tc.want {
 				t.Fatalf("Write a request present = %t, want %t: %v", ok, tc.want, app.Texts())
 			}
 			if tc.want {
 				return
 			}
-			if _, ok := app.Access("Set up GenUI…"); !ok {
+			if _, ok := app.AccessNamed("Set up GenUI…"); !ok {
 				t.Fatalf("the empty state lost its setup action: %v", app.Texts())
 			}
 		})
@@ -578,18 +583,18 @@ func TestNotePopoverDoesNotMoveCardsAndRestoresFocus(t *testing.T) {
 		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
 		`second = Source(["overview"], [Card([Title("Second card", "md"), Text("Beta")])])`,
 	)
-	outside := ""
-	app := polishTester(func(c *ui.Context) {
-		drawPolishedPanel(c, p, v, d, false)
-		ui.Column(c).Absolute().Left(20).Top(410).Width(220).Children(func() {
-			portrait.TextField(c, &outside, portrait.FieldSpec{Label: "Outside field"})
+	outside := ui.NewSignal("")
+	app := polishTester(func() {
+		drawPolishedPanel(p, v, d, false)
+		ui.Column().Style(s.Position(s.Absolute), s.Left(20), s.Top(410), s.Width(220)).Children(func() {
+			portrait.TextField(outside, portrait.FieldSpec{Label: "Outside field"})
 		})
 	}, polishSize, 520)
 	app.Frame()
 	firstBefore, _ := app.Find("First card")
 	secondBefore, _ := app.Find("Second card")
 	add := firstAccess(t, app, "Add note")
-	app.ClickAt(add.Bounds.X+add.Bounds.W/2, add.Bounds.Y+add.Bounds.H/2)
+	app.ClickAt(ui.Point{X: add.Bounds.X + add.Bounds.W/2, Y: add.Bounds.Y + add.Bounds.H/2})
 	app.Frame()
 
 	if v.noteTarget == "" || !app.Focused("Reader note") {
@@ -609,7 +614,7 @@ func TestNotePopoverDoesNotMoveCardsAndRestoresFocus(t *testing.T) {
 	}
 
 	add = firstAccess(t, app, "Add note")
-	app.ClickAt(add.Bounds.X+add.Bounds.W/2, add.Bounds.Y+add.Bounds.H/2)
+	app.ClickAt(ui.Point{X: add.Bounds.X + add.Bounds.W/2, Y: add.Bounds.Y + add.Bounds.H/2})
 	app.Frame()
 	clickField(t, app, "Outside field")
 	if v.noteTarget != "" || !app.Focused("Outside field") {
@@ -625,9 +630,9 @@ func TestNotePopoverStaysInsideANarrowPane(t *testing.T) {
 		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
 	)
 	v.noteTarget = "root/0"
-	app := polishTester(func(c *ui.Context) {
-		ui.Column(c).Absolute().Left(paneX).Top(0).Width(paneWidth).Height(paneHeight).Children(func() {
-			drawPolishedPanel(c, p, v, d, false)
+	app := polishTester(func() {
+		ui.Column().Style(s.Position(s.Absolute), s.Left(paneX), s.Top(0), s.Width(paneWidth), s.Height(paneHeight)).Children(func() {
+			drawPolishedPanel(p, v, d, false)
 		})
 	}, 900, paneHeight)
 	app.Frame()
@@ -635,6 +640,7 @@ func TestNotePopoverStaysInsideANarrowPane(t *testing.T) {
 		t.Fatal("the narrow-pane note popover did not focus its editor")
 	}
 	assertPopoversInside(t, app, ui.Rect{X: paneX, Y: 0, W: paneWidth, H: paneHeight})
+	uitest.AssertReactiveClean(t, app)
 }
 
 func firstAccess(t *testing.T, app *ui.Tester, name string) ui.AccessInfo {
@@ -657,7 +663,7 @@ func TestCornerActionsRevealOnHoverAndKeyboardFocusWithoutReflow(t *testing.T) {
 				`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
 				`second = Source(["overview"], [Card([Title("Second card", "md"), Text("Beta")])])`,
 			)
-			app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 520)
+			app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 520)
 			app.Frame()
 			firstBefore, _ := app.Find("First card")
 			secondBefore, _ := app.Find("Second card")
@@ -675,7 +681,7 @@ func TestCornerActionsRevealOnHoverAndKeyboardFocusWithoutReflow(t *testing.T) {
 					t.Fatal("keyboard navigation did not reach the hidden-at-rest Add note action")
 				}
 			} else {
-				app.Move(firstBefore.X+firstBefore.W/2, firstBefore.Y+firstBefore.H/2)
+				app.MoveTo(ui.Point{X: firstBefore.X + firstBefore.W/2, Y: firstBefore.Y + firstBefore.H/2})
 				app.Frame()
 			}
 			if changedPixels(rest, app.Image()) == 0 {
@@ -701,14 +707,14 @@ func TestSavedNotesAreFramelessLeftRuleAnnotations(t *testing.T) {
 		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
 	)
 	v.index("# Overview\n\nAn overview.\n\n<!-- note: Remember this -->\n")
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 480)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 480)
 	app.Frame()
 	note, ok := app.Find("Remember this")
 	if !ok {
 		t.Fatalf("saved note is not shown: %v", app.Texts())
 	}
 	pixel := app.Image().RGBAAt(int(note.X+1), int(note.Y+1))
-	paper := portrait.Colors.Paper
+	paper := defaultTokens.Colors.Paper
 	if pixel.R != paper.R || pixel.G != paper.G || pixel.B != paper.B {
 		t.Errorf("saved note padding is %+v, want frameless paper %+v", pixel, paper)
 	}
@@ -724,14 +730,14 @@ func TestReaderNoteActionsRunCancelThenSaveFromTheRight(t *testing.T) {
 		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
 	)
 	v.noteTarget, v.note = "root/0", "Draft note"
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 420)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 420)
 	app.Frame()
 
-	save, ok := app.Access("Save note")
+	save, ok := app.AccessNamed("Save note")
 	if !ok {
 		t.Fatalf("the note composer offers no save: %v", app.Texts())
 	}
-	cancel, ok := app.Access("Cancel note")
+	cancel, ok := app.AccessNamed("Cancel note")
 	if !ok {
 		t.Fatalf("the note composer offers no cancel: %v", app.Texts())
 	}
@@ -753,13 +759,14 @@ func TestGenerateYieldsThePrimaryLookWhileANoteDraftIsOpen(t *testing.T) {
 		`root = Col([first])`,
 		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
 	)
-	app := polishTester(func(c *ui.Context) { drawPolishedPanel(c, p, v, d, false) }, polishSize, 420)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 420)
 	app.Frame()
 	if !buttonHasAccentFace(t, app, "Generate") {
 		t.Fatal("Generate is not the primary action before a note draft opens")
 	}
 
-	v.noteTarget, v.note = "root/0", "Draft note"
+	v.setNoteTarget("root/0")
+	v.setNote("Draft note")
 	app.Frame()
 	if !buttonHasAccentFace(t, app, "Save note") {
 		t.Fatal("Save note is not the primary action while the draft is open")
@@ -768,7 +775,8 @@ func TestGenerateYieldsThePrimaryLookWhileANoteDraftIsOpen(t *testing.T) {
 		t.Fatal("Generate stayed primary while the note draft is open")
 	}
 
-	v.noteTarget, v.note = "", ""
+	v.setNoteTarget("")
+	v.setNote("")
 	app.Frame()
 	if !buttonHasAccentFace(t, app, "Generate") {
 		t.Fatal("Generate did not become primary again after the draft closed")
@@ -777,13 +785,13 @@ func TestGenerateYieldsThePrimaryLookWhileANoteDraftIsOpen(t *testing.T) {
 
 func buttonHasAccentFace(t *testing.T, app *ui.Tester, label string) bool {
 	t.Helper()
-	info, ok := app.Access(label)
+	info, ok := app.AccessNamed(label)
 	if !ok {
 		t.Fatalf("missing %q: %v", label, app.Texts())
 	}
 	px := app.Image().RGBAAt(int(info.Bounds.X)+5, int(info.Bounds.Y+info.Bounds.H/2))
-	accent := portrait.Colors.Accent
-	paper := portrait.Colors.Paper
+	accent := defaultTokens.Colors.Accent
+	paper := defaultTokens.Colors.Paper
 	accentDist := absInt(int(px.R)-int(accent.R)) + absInt(int(px.G)-int(accent.G)) + absInt(int(px.B)-int(accent.B))
 	paperDist := absInt(int(px.R)-int(paper.R)) + absInt(int(px.G)-int(paper.G)) + absInt(int(px.B)-int(paper.B))
 	return accentDist < paperDist
@@ -806,7 +814,7 @@ func TestShowAllKeepsItsOwnWidthInsideTheCard(t *testing.T) {
 	app := ui.NewTester(reader.View, polishSize, 480)
 	app.Frame()
 
-	show, ok := app.Access("Show all 6")
+	show, ok := app.AccessNamed("Show all 6")
 	if !ok {
 		t.Fatalf("a long list offers no way to show every point: %v", app.Texts())
 	}

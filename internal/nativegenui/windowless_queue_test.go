@@ -34,7 +34,7 @@ func chooseModel(t *testing.T, app *ui.Tester, name string) {
 	if !ok {
 		t.Fatalf("the model row has no menu: %q", app.Texts())
 	}
-	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	app.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	app.Frame()
 	if err := app.Click(name); err != nil {
 		t.Fatalf("choosing %q: %v", name, err)

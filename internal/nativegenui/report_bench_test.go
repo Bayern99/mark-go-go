@@ -45,12 +45,14 @@ func BenchmarkGenUILongReport(b *testing.B) {
 		if v.preview == nil {
 			b.Fatal("the report did not load")
 		}
-		portrait.Use(portrait.DefaultSpace, false)
-		app := ui.NewTesterWith(v.preview.View, 896, 640, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-		app.Scroll(460, 400, 0, 1200)
-		before := v.preview.scroll.Y
-		app.Scroll(460, 400, 0, 160)
-		if before <= 0 || v.preview.scroll.Y == before {
+		app := ui.NewTesterWith(func() {
+			portrait.SetTheme(portrait.DefaultSpace, false)
+			v.preview.View()
+		}, 896, 640, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		app.Scroll(ui.Point{X: 460, Y: 400}, 0, 1200)
+		before := v.preview.scrollState().Y()
+		app.Scroll(ui.Point{X: 460, Y: 400}, 0, 160)
+		if before <= 0 || v.preview.scrollState().Y() == before {
 			b.Fatal("the report did not scroll")
 		}
 		b.ReportAllocs()
@@ -60,7 +62,7 @@ func BenchmarkGenUILongReport(b *testing.B) {
 			if i%2 != 0 {
 				delta = -delta
 			}
-			app.Scroll(460, 400, 0, delta)
+			app.Scroll(ui.Point{X: 460, Y: 400}, 0, delta)
 		}
 	})
 	b.Run("PreviewUpdate", func(b *testing.B) {

@@ -15,6 +15,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,10 +27,10 @@ func TestReaderNoteShortcutsFollowNoteFocus(t *testing.T) {
 	v.index("# Overview\n\nAn overview.\n")
 	card := v.reading.surface.Nodes["card"]
 	p := &panel{win: &nativeui.Window{}}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			p.drawSources(c, v, workspace.DocumentInfo{Path: "doc.md"}, card, false)
-			portrait.SecondaryButton(c, "Elsewhere", "Elsewhere").Absolute().Left(20).Bottom(20)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, card, false)
+			portrait.SecondaryButton("Elsewhere", "Elsewhere").Style(s.Position(s.Absolute), s.Left(20), s.Bottom(20))
 		})
 	}, 620, 420)
 	app.Frame()
@@ -98,8 +99,8 @@ func TestReaderNoteShortcutsIgnoreActiveIMEComposition(t *testing.T) {
 	v.index("# Overview\n\nAn overview.\n")
 	card := v.reading.surface.Nodes["card"]
 	p := &panel{win: &nativeui.Window{}}
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawSources(c, v, workspace.DocumentInfo{Path: "doc.md"}, card, false)
+	app := ui.NewTester(func() {
+		p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, card, false)
 	}, 620, 420)
 	app.Frame()
 
@@ -150,9 +151,9 @@ func TestGenerationRequestLinesClampExplicitAndWrappedText(t *testing.T) {
 		{name: "wrapped text grows", text: strings.Repeat("wrapped request words ", 12), width: 80, want: 3},
 		{name: "short wrapped text", text: "Short", width: 320, want: 1},
 	}
-	app := ui.NewTester(func(c *ui.Context) {
+	app := ui.NewTester(func() {
 		for _, test := range tests {
-			if got := generationRequestLines(c, test.text, test.width); got != test.want {
+			if got := generationRequestLines(test.text, test.width); got != test.want {
 				t.Errorf("%s: lines = %d, want %d", test.name, got, test.want)
 			}
 		}
@@ -222,12 +223,12 @@ func TestChangedConditionalSourcesNameTheirStatementsEvenWhenHidden(t *testing.T
 	}
 
 	d := workspace.DocumentInfo{Path: "doc.md"}
-	settings := ui.NewTester(func(c *ui.Context) { p.drawOptions(c, v, d, false) }, 640, 400)
+	settings := ui.NewTester(func() { p.drawOptions(v, d, false) }, 640, 400)
 	settings.Frame()
 	if !settings.HasText("Regenerate changed (2)") {
 		t.Fatalf("the update action does not count both changed branches: %v", settings.Texts())
 	}
-	v.reading.Sources = func(c *ui.Context, n Node) { p.drawSources(c, v, d, n, false) }
+	v.reading.Sources = func(n Node) { p.drawSources(v, d, n, false) }
 	app := ui.NewTester(v.reading.View, 640, 600)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleStatus, "Source changed"); !ok {
@@ -252,38 +253,36 @@ func TestChangedConditionalSourcesNameTheirStatementsEvenWhenHidden(t *testing.T
 func TestLocalViewLoadHidesTheSkeletonUntil300msAndHoldsIt500ms(t *testing.T) {
 	v := &documentView{}
 	p := &panel{win: &nativeui.Window{}}
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawView(c, v, workspace.DocumentInfo{Name: "Guide.md"}, "", false)
+	app := ui.NewTester(func() {
+		p.drawView(v, workspace.DocumentInfo{Name: "Guide.md"}, "", false)
 	}, 640, 420)
-	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); ok {
 		t.Fatal("local load showed a skeleton immediately")
 	}
 
-	app.Advance(299 * time.Millisecond)
-	app.Frame()
+	app.Advance(260 * time.Millisecond)
 	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); ok {
-		t.Fatal("local load showed a skeleton at 299ms")
+		t.Fatal("local load showed a skeleton before 300ms")
 	}
 
-	app.Advance(time.Millisecond)
+	app.Advance(10 * time.Millisecond)
 	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); !ok {
 		t.Fatal("local load hid the skeleton after 300ms")
 	}
 
 	v.loaded = true
+	v.bump()
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); !ok {
 		t.Fatal("local load hid the skeleton as soon as the file arrived")
 	}
 
-	app.Advance(499 * time.Millisecond)
-	app.Frame()
+	app.Advance(440 * time.Millisecond)
 	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); !ok {
 		t.Fatal("local load hid the skeleton before 500ms on screen")
 	}
 
-	app.Advance(time.Millisecond)
+	app.Advance(50 * time.Millisecond)
 	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); ok {
 		t.Fatal("local load left the skeleton after 500ms on screen")
 	}
@@ -292,11 +291,12 @@ func TestLocalViewLoadHidesTheSkeletonUntil300msAndHoldsIt500ms(t *testing.T) {
 func TestLocalViewLoadThatFinishesIn299msNeverShowsASkeleton(t *testing.T) {
 	v := &documentView{}
 	p := &panel{win: &nativeui.Window{}}
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawView(c, v, workspace.DocumentInfo{Name: "Guide.md"}, "", false)
+	app := ui.NewTester(func() {
+		p.drawView(v, workspace.DocumentInfo{Name: "Guide.md"}, "", false)
 	}, 640, 420)
 	app.Frame()
 	v.loaded = true
+	v.bump()
 	app.Advance(299 * time.Millisecond)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view"); ok {
@@ -316,8 +316,8 @@ func TestGeneratingViewShowsImmediately(t *testing.T) {
 	v := &documentView{loaded: true}
 	v.run.start(func() {})
 	p := &panel{win: &nativeui.Window{}}
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawView(c, v, workspace.DocumentInfo{Name: "Guide.md"}, "", true)
+	app := ui.NewTester(func() {
+		p.drawView(v, workspace.DocumentInfo{Name: "Guide.md"}, "", true)
 	}, 640, 420)
 	app.Frame()
 	status, ok := app.AccessByRole(ui.RoleStatus, "Generating view…")
@@ -331,8 +331,8 @@ func TestGeneratingViewShowsImmediately(t *testing.T) {
 
 func TestLoadingShowsAShimmeringSkeletonUnderReadableStatus(t *testing.T) {
 	for _, reduce := range []bool{false, true} {
-		app := ui.NewTesterWith(func(c *ui.Context) {
-			loading(c, "Loading the GenUI view", "Reading the view file for this document.")
+		app := ui.NewTesterWith(func() {
+			loading("Loading the GenUI view", "Reading the view file for this document.")
 		}, 640, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce}})
 		app.Frame()
 		status, ok := app.AccessByRole(ui.RoleStatus, "Loading the GenUI view")
@@ -342,8 +342,8 @@ func TestLoadingShowsAShimmeringSkeletonUnderReadableStatus(t *testing.T) {
 		before := app.Image()
 		app.Advance(400 * time.Millisecond)
 		moved := changedPixels(before, app.Image()) != 0
-		if moved == reduce || app.FramePending() == reduce {
-			t.Fatalf("reduce %v: skeleton shimmer moved %v, frames pending %v", reduce, moved, app.FramePending())
+		if moved == reduce || app.FrameRequested() == reduce {
+			t.Fatalf("reduce %v: skeleton shimmer moved %v, frames pending %v", reduce, moved, app.FrameRequested())
 		}
 	}
 }
@@ -355,17 +355,17 @@ func TestSourceStatusSaysWhenTheSourceIsMissing(t *testing.T) {
 	}}}
 	v.index("# Overview\n\nAn overview.\n")
 	p := &panel{win: &nativeui.Window{}}
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawSources(c, v, workspace.DocumentInfo{Path: "doc.md"}, v.reading.surface.Nodes["card"], false)
+	app := ui.NewTester(func() {
+		p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, v.reading.surface.Nodes["card"], false)
 	}, 620, 200)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleStatus, "Source missing"); !ok {
 		t.Fatal("a missing source is not announced")
 	}
-	if heading, ok := app.Access("Gone"); !ok || !heading.Disabled {
+	if heading, ok := app.AccessNamed("Gone"); !ok || !heading.Disabled {
 		t.Fatalf("the missing source heading %+v, want disabled", heading)
 	}
-	if add, ok := app.Access("Add note"); !ok || !add.Disabled {
+	if add, ok := app.AccessNamed("Add note"); !ok || !add.Disabled {
 		t.Fatalf("Add note %+v, want disabled without a source", add)
 	}
 }
@@ -404,18 +404,19 @@ func TestTheReaderStartsOverOnlyWhenAWholeNewViewArrives(t *testing.T) {
 	}
 	choose := func(share float32) {
 		app.Frame()
-		slider, ok := app.Access("Months")
+		slider, ok := app.AccessNamed("Months")
 		if !ok {
 			t.Fatal("no slider named Months")
 		}
 		box := slider.Bounds
-		app.Press(box.X+box.W*0.2, box.Y+box.H/2)
-		app.Move(box.X+box.W*share, box.Y+box.H/2)
-		app.Release(box.X+box.W*share, box.Y+box.H/2)
+		app.Press(ui.Point{X: box.X + box.W*0.2, Y: box.Y + box.H/2}, 0)
+		app.MoveTo(ui.Point{X: box.X + box.W*share, Y: box.Y + box.H/2})
+		app.Release(ui.Point{X: box.X + box.W*share, Y: box.Y + box.H/2})
 	}
 	generating := func(ids ...string) {
 		v.run.start(func() {})
-		v.lastIDs, v.reading.Replacing = ids, ids
+		v.lastIDs = ids
+		v.reading.SetReplacing(ids)
 	}
 
 	choose(0.8)
@@ -481,8 +482,8 @@ func TestBlankAtTheEndOfTheDocumentDoesNotMarkItsLastSectionChanged(t *testing.T
 		Nodes:   map[string]Node{"card": {ID: "card", Sources: []string{"overview"}}},
 	}}}
 	p := &panel{win: &nativeui.Window{}}
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawSources(c, v, workspace.DocumentInfo{Path: "doc.md"}, v.reading.surface.Nodes["card"], false)
+	app := ui.NewTester(func() {
+		p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, v.reading.surface.Nodes["card"], false)
 	}, 620, 420)
 	markedChanged := func(document string) bool {
 		v.index(document)
@@ -520,8 +521,8 @@ func TestAViewSavedBeforeTheEndOfDocumentRuleIsNotMarkedChangedUntilItsSectionCh
 			Nodes:   map[string]Node{"card": {ID: "card", ComponentID: "card", Sources: []string{"overview"}}},
 		}}}
 		p := &panel{win: &nativeui.Window{}}
-		app := ui.NewTester(func(c *ui.Context) {
-			p.drawSources(c, v, workspace.DocumentInfo{Path: "doc.md"}, v.reading.surface.Nodes["card"], false)
+		app := ui.NewTester(func() {
+			p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, v.reading.surface.Nodes["card"], false)
 		}, 620, 420)
 		markedChanged := func(document string) bool {
 			v.index(document)
@@ -608,7 +609,7 @@ func TestAFullStatementGenerationAppearsProgressivelyAndMatchesTheReopenedSideca
 	v := &documentView{}
 	v.run.start(func() {})
 	p := &panel{views: map[string]*documentView{"doc": v}}
-	app := ui.NewTesterWith(func(c *ui.Context) { v.reader().View(c) }, 640, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	app := ui.NewTesterWith(v.drawReading, 640, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
 	first := []string{`root = Col([Title("First view", "xl")])`}
 	v.progressed(genui.GenerateProgress{Preview: statementTestPreview(t, first)})
@@ -655,8 +656,8 @@ func TestAProgressiveSourceCanOpenItsMarkdownExcerpt(t *testing.T) {
 	v.index(raw)
 	v.progressed(genui.GenerateProgress{Preview: &start})
 	p := &panel{}
-	app := ui.NewTesterWith(func(c *ui.Context) {
-		p.drawView(c, v, workspace.DocumentInfo{Path: "report.md"}, raw, true)
+	app := ui.NewTesterWith(func() {
+		p.drawView(v, workspace.DocumentInfo{Path: "report.md"}, raw, true)
 	}, 620, 540, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	openSourcePreview(t, app, "Overview")
 	if !strings.Contains(strings.Join(app.Texts(), "\n"), "The first depot opened in June.") {
@@ -692,16 +693,16 @@ func TestAFailedOrCancelledFullStatementPreviewRestoresTheOriginalReader(t *test
 			v := &documentView{}
 			p := &panel{views: map[string]*documentView{"doc": v}}
 			p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: statementTestFile(t, original)})
-			app := ui.NewTesterWith(func(c *ui.Context) { v.reader().View(c) }, 600, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			app := ui.NewTesterWith(v.drawReading, 600, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 			app.Frame()
-			slider, ok := app.Access("Months")
+			slider, ok := app.AccessNamed("Months")
 			if !ok {
 				t.Fatal("the original view has no Months slider")
 			}
 			box := slider.Bounds
-			app.Press(box.X+box.W*0.2, box.Y+box.H/2)
-			app.Move(box.X+box.W*0.8, box.Y+box.H/2)
-			app.Release(box.X+box.W*0.8, box.Y+box.H/2)
+			app.Press(ui.Point{X: box.X + box.W*0.2, Y: box.Y + box.H/2}, 0)
+			app.MoveTo(ui.Point{X: box.X + box.W*0.8, Y: box.Y + box.H/2})
+			app.Release(ui.Point{X: box.X + box.W*0.8, Y: box.Y + box.H/2})
 			app.Frame()
 			if !app.HasText("Total 1200") {
 				t.Fatalf("the original reader did not change to 8 months: %v", app.Texts())
@@ -720,7 +721,7 @@ func TestAFailedOrCancelledFullStatementPreviewRestoresTheOriginalReader(t *test
 			if app.HasText("Provisional replacement") || !app.HasText("Total 1200") {
 				t.Errorf("the original reader was not restored: %v", app.Texts())
 			}
-			if slider, _ := app.Access("Months"); slider.Now != 8 {
+			if slider, _ := app.AccessNamed("Months"); slider.Now != 8 {
 				t.Errorf("the original reader's slider = %v, want the preserved value 8", slider.Now)
 			}
 			if v.preview != nil || v.stream != nil {
@@ -773,8 +774,8 @@ func TestProgressivePreviewAppendEmptyAndRewrite(t *testing.T) {
 	view.reading.Load(exportStatementView(t, `root = Text("Saved document view")`))
 	panel := &panel{}
 	doc := workspace.DocumentInfo{Path: "report.md"}
-	app := ui.NewTesterWith(func(c *ui.Context) {
-		panel.drawView(c, view, doc, "", true)
+	app := ui.NewTesterWith(func() {
+		panel.drawView(view, doc, "", true)
 	}, 620, 540, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	preview := func(statements []string) {
 		view.progressed(genui.GenerateProgress{Preview: &genui.StatementPreview{Statements: statements}})

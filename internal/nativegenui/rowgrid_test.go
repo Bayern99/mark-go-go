@@ -125,7 +125,7 @@ func TestCardsSideBySideAreEquallyHighAndTheirSourcesLineUp(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			tt, _ := shown(t, statementView(t, `root = Col([`+statement+`])`), 800, func(r *nativegenui.Reading) {
-				r.Sources = func(c *ui.Context, n nativegenui.Node) { ui.Text(c, "From "+n.ID) }
+				r.Sources = func(n nativegenui.Node) { ui.Text("From " + n.ID) }
 			})
 			var entries []ui.Rect
 			for _, text := range tt.Texts() {

@@ -38,7 +38,7 @@ func TestGenUIPluginListReadsTheDetailAndPanelSnapshot(t *testing.T) {
 				PluginReadiness: map[string]func() (readiness.Readiness, bool){"genui": p.pluginReadiness},
 			}
 			model := nativeui.Model{GenUI: true, Preferences: map[string]string{}}
-			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
+			app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, slots) }, 1280, 820)
 			shell.OpenSettings("plugins")
 			app.Frame()
 			if !app.HasText(fixture.want) {
@@ -50,8 +50,8 @@ func TestGenUIPluginListReadsTheDetailAndPanelSnapshot(t *testing.T) {
 				t.Fatalf("GenUI detail = %v, want the list state %q", app.Texts(), fixture.want)
 			}
 			view := &documentView{loaded: true}
-			panelApp := ui.NewTester(func(c *ui.Context) {
-				p.drawReader(c, view, workspace.DocumentInfo{}, "", false)
+			panelApp := ui.NewTester(func() {
+				p.drawReader(view, workspace.DocumentInfo{}, "", false)
 			}, 800, 600)
 			panelApp.Frame()
 			for _, text := range panelApp.Texts() {
@@ -87,7 +87,7 @@ func TestGenUIPluginListReportsNotSetUp(t *testing.T) {
 	}
 	slots := nativeui.Slots{PluginReadiness: map[string]func() (readiness.Readiness, bool){"genui": p.pluginReadiness}}
 	model := nativeui.Model{GenUI: true, Preferences: map[string]string{}}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, slots) }, 1280, 820)
 	shell.OpenSettings("plugins")
 	app.Frame()
 	if !app.HasText("Not set up") {

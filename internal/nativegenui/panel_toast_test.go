@@ -24,17 +24,18 @@ func TestCancelledGenerationFinishesWithoutFailureRecoveryUI(t *testing.T) {
 }
 
 func TestGenerationOutcomeToast(t *testing.T) {
-	if got := generationOutcomeToast("doc1", nil); got.ID != "generation:doc1" || got.Tone != portrait.Tones.Success || got.Title != "Generated" {
+	tones := portrait.Resolve(portrait.DefaultSpace, false).Tones
+	if got := generationOutcomeToast("doc1", nil); got.ID != "generation:doc1" || got.Tone != tones.Success || got.Title != "Generated" {
 		t.Fatalf("success toast = %+v", got)
 	}
 	cancelled := genui.NewFailure(genui.FailCancelled, "cancelled", "")
-	if got := generationOutcomeToast("doc1", cancelled); got.ID != "generation:doc1" || got.Tone != portrait.Tones.Neutral || got.Title != "Generation canceled" {
+	if got := generationOutcomeToast("doc1", cancelled); got.ID != "generation:doc1" || got.Tone != tones.Neutral || got.Title != "Generation canceled" {
 		t.Fatalf("FailCancelled toast = %+v", got)
 	}
-	if got := generationOutcomeToast("doc1", context.Canceled); got.ID != "generation:doc1" || got.Tone != portrait.Tones.Neutral || got.Title != "Generation canceled" {
+	if got := generationOutcomeToast("doc1", context.Canceled); got.ID != "generation:doc1" || got.Tone != tones.Neutral || got.Title != "Generation canceled" {
 		t.Fatalf("context.Canceled toast = %+v", got)
 	}
-	if got := generationOutcomeToast("doc1", errors.New("boom")); got.ID != "generation:doc1" || got.Tone != portrait.Tones.Danger || got.Title != "Generation failed" {
+	if got := generationOutcomeToast("doc1", errors.New("boom")); got.ID != "generation:doc1" || got.Tone != tones.Danger || got.Title != "Generation failed" {
 		t.Fatalf("failure toast = %+v", got)
 	}
 }

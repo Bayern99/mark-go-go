@@ -12,13 +12,15 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	controlHeight = 40
-	controlRadius = 10
-	dateLayout    = "2006-01-02"
+	controlHeight    = 40
+	controlRadius    = 10
+	dateLayout       = "2006-01-02"
+	sliderThumbInset = 8
 )
 
 type press struct {
@@ -39,8 +41,8 @@ type bound struct {
 	literal          any
 }
 
-func (r *Reading) bind(e *openuilang.Element, p props, prop, path string) bound {
-	b := bound{r: r, form: r.form, kind: e.Type, name: e.StatementID}
+func (r *Reading) bind(e *openuilang.Element, p props, prop, path, form string) bound {
+	b := bound{r: r, form: form, kind: e.Type, name: e.StatementID}
 	if b.name == "" {
 		b.name = p.text("label")
 	}
@@ -79,14 +81,25 @@ func (b bound) set(value any) {
 	b.r.changed = true
 }
 
-func (b bound) check(rules, value any) (required bool, problem string) {
+func (b bound) required(rules any) bool {
 	spec, ok := rules.(*openuilang.Object)
 	if !ok || b.form == "" || len(spec.Keys) == 0 {
-		return false, ""
+		return false
 	}
-	b.r.fields[b.form] = append(b.r.fields[b.form], checkedField{b.name, rules, value})
 	on, _ := spec.Values["required"].(bool)
-	return on, b.r.problems[b.form+"\x00"+b.name]
+	return on
+}
+
+func (b bound) problemFn() func() string {
+	key := b.form + "\x00" + b.name
+	rev := b.r.problemRevision()
+	return func() string {
+		_ = rev.Get()
+		if b.form == "" {
+			return ""
+		}
+		return b.r.problems[key]
+	}
 }
 
 func (b bound) left(rules, value any) {
@@ -101,15 +114,16 @@ func (b bound) left(rules, value any) {
 	}
 }
 
-func (r *Reading) selectable(text ui.Element) ui.Element {
-	if r.pressable > 0 {
+func (r *Reading) selectable(text ui.Element, pressable int) ui.Element {
+	if pressable > 0 {
 		return text
 	}
 	return text.Selectable()
 }
 
-func (r *Reading) press(label string, action any) {
-	r.presses = append(r.presses, press{label, r.form, action})
+func (r *Reading) press(label, form string, action any) {
+	r.presses = append(r.presses, press{label, form, action})
+	r.settle()
 }
 
 func sends(action any) bool {
@@ -125,9 +139,84 @@ func sends(action any) bool {
 	return false
 }
 
+func (r *Reading) collectFormFields(targetForm string) []checkedField {
+	if r.surface == nil || r.surface.tree == nil || targetForm == "" {
+		return nil
+	}
+	var out []checkedField
+	var walk func(value any, path, form string, depth int)
+	walk = func(value any, path, form string, depth int) {
+		if depth > maxStatementDepth {
+			return
+		}
+		switch v := value.(type) {
+		case []any:
+			for i, item := range flatten(v, nil) {
+				walk(item, path+"/"+strconv.Itoa(i), form, depth+1)
+			}
+		case *openuilang.Element:
+			if v == nil {
+				return
+			}
+			p := props{v.Props}
+			nextForm := form
+			if v.Type == "Form" {
+				nextForm = v.StatementID
+				if nextForm == "" {
+					nextForm = path
+				}
+			}
+			if form == targetForm {
+				switch v.Type {
+				case "Input", "TextArea", "Select", "RadioGroup", "DatePicker":
+					rules := p.value("rules")
+					if spec, ok := rules.(*openuilang.Object); ok && len(spec.Keys) > 0 {
+						b := r.bind(v, p, "value", path, form)
+						val := b.get()
+						if v.Type == "Select" || v.Type == "RadioGroup" || v.Type == "DatePicker" {
+							val = words(val)
+						}
+						out = append(out, checkedField{name: b.name, rules: rules, value: val})
+					}
+				case "Checkbox":
+					rules := p.value("rules")
+					if spec, ok := rules.(*openuilang.Object); ok && len(spec.Keys) > 0 {
+						b := r.bind(v, p, "checked", path, form)
+						var held any = ""
+						if b.get() == true {
+							held = true
+						}
+						out = append(out, checkedField{name: b.name, rules: rules, value: held})
+					}
+				}
+			}
+			switch v.Type {
+			case "Flashcard":
+				walk(p.value("front"), path+"/front", nextForm, depth+1)
+				walk(p.value("back"), path+"/back", nextForm, depth+1)
+			case "Popover":
+				walk(p.value("trigger"), path+"/trigger", nextForm, depth+1)
+				walk(p.value("content"), path+"/content", nextForm, depth+1)
+			case "List":
+				for i, item := range flatten(p.value("items"), nil) {
+					walk(item, path+"/"+strconv.Itoa(i), nextForm, depth+1)
+				}
+			default:
+				if children := p.value("children"); children != nil {
+					for i, item := range flatten(children, nil) {
+						walk(item, path+"/"+strconv.Itoa(i), nextForm, depth+1)
+					}
+				}
+			}
+		}
+	}
+	walk(r.surface.tree, "root", "", 0)
+	return out
+}
+
 func (r *Reading) valid(form string) bool {
 	ok := true
-	for _, field := range r.fields[form] {
+	for _, field := range r.collectFormFields(form) {
 		key := form + "\x00" + field.name
 		if problem := openuilang.ValidateField(field.value, field.rules); problem != "" {
 			r.problems[key], ok = problem, false
@@ -152,7 +241,8 @@ func webAddress(address string) bool {
 	return false
 }
 
-func (r *Reading) settle(c *ui.Context) {
+func (r *Reading) settle() {
+	c := ui.Current()
 	presses := r.presses
 	r.presses = nil
 	for _, press := range presses {
@@ -165,7 +255,7 @@ func (r *Reading) settle(c *ui.Context) {
 			continue
 		}
 		for _, event := range r.surface.Session.Trigger(press.label, press.form, plan) {
-			if address, _ := event.Params.Values["url"].(string); event.Type == "open_url" && webAddress(address) {
+			if address, _ := event.Params.Values["url"].(string); event.Type == "open_url" && webAddress(address) && c != nil {
 				c.OpenURL(address)
 			}
 		}
@@ -174,7 +264,9 @@ func (r *Reading) settle(c *ui.Context) {
 	if r.changed {
 		r.changed = false
 		r.surface.refresh()
-		c.Services().Invalidate()
+		r.syncSlots()
+		r.bumpProblems()
+		r.bumpNotices()
 	}
 }
 
@@ -233,21 +325,20 @@ func choices(value any) []choice {
 	return out
 }
 
-func (r *Reading) labelled(c *ui.Context, label string, required bool, problem string, control func()) {
-	theme := c.Theme()
-	ui.Column(c).MinWidth(0).Gap(6).AlignItems(ui.Stretch).Children(func() {
+func (r *Reading) labelled(label string, required bool, problemFn func() string, control func()) {
+	ui.Column().Style(s.MinWidth(0), s.Gap(6), s.Align(s.Stretch)).Children(func() {
 		if label != "" {
-			ui.Row(c.Key("label")).Gap(4).MinWidth(0).AccessHidden(true).Children(func() {
-				ui.Text(c, label).FontSize(portrait.Reader.Field).FontWeight(500).TextColor(theme.Text).MinWidth(0).Wrap()
+			ui.Row().Key("label").Style(s.Gap(4), s.MinWidth(0)).AccessHidden(true).Children(func() {
+				ui.Text(label).Style(s.FontSize(defaultTokens.Reader.Field), s.FontWeight(500), s.TextColor(s.Palette.Text), s.MinWidth(0))
 				if required {
-					ui.Text(c, "*").FontSize(portrait.Reader.Field).TextColor(theme.Danger)
+					ui.Text("*").Style(s.FontSize(defaultTokens.Reader.Field), s.TextColor(s.Palette.Danger))
 				}
 			})
 		}
 		control()
-		if problem != "" {
-			ui.Text(c.Key("problem"), problem).FontSize(portrait.Reader.Label).TextColor(theme.Danger).Role(ui.RoleAlert).MinWidth(0).Wrap()
-		}
+		ui.Show(func() bool { return problemFn() != "" }, func() {
+			ui.Text(problemFn).Key("problem").Style(s.FontSize(defaultTokens.Reader.Label), s.TextColor(s.Palette.Danger), s.MinWidth(0)).Role(ui.RoleAlert)
+		})
 	})
 }
 
@@ -265,7 +356,9 @@ func named(el ui.Element, label, fallback string, required bool) ui.Element {
 	return el
 }
 
-func (r *Reading) button(c *ui.Context, p props, at place) {
+func (r *Reading) button(p props, at place) {
+	c := ui.Current()
+	tok := portrait.TokensOf(c)
 	size := portrait.Sizes.Regular
 	switch p.text("size") {
 	case "sm":
@@ -277,175 +370,328 @@ func (r *Reading) button(c *ui.Context, p props, at place) {
 	color := p.text("color")
 	spec := portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: size, DangerText: color == "danger"}
 	if color == "success" {
-		spec.Ink = portrait.Tones.Success.Ink
+		spec.Ink = tok.Tones.Success.Ink
 	}
-	button := portrait.ButtonWith(c, label, label, spec).Disabled(disabled).Shrink(0)
+	button := portrait.ButtonWith(label, label, spec).Disabled(disabled).Style(s.NoShrink(true))
 	if p.on("block") {
-		button.AlignSelf(ui.Stretch)
+		button.Style(s.AlignSelf(s.Stretch))
 		if at.row {
-			button.Grow(1)
+			button.Style(s.Grow(1))
 		}
 	} else if !at.row {
-		button.AlignSelf(ui.Start)
+		button.Style(s.AlignSelf(s.Start))
 	}
 	if name := p.text("icon"); name != "" {
-		iconInk := portrait.Colors.Ink
+		iconInk := tok.Colors.Ink
 		if spec.DangerText {
-			iconInk = portrait.Tones.Danger.Ink
+			iconInk = tok.Tones.Danger.Ink
 		} else if color == "success" {
-			iconInk = portrait.Tones.Success.Ink
+			iconInk = tok.Tones.Success.Ink
 		}
-		button.Children(func() { r.glyph(c, name, portrait.IconSizes.M, iconInk) })
+		button.Children(func() { r.glyph(name, portrait.IconSizes.M, iconInk) })
 	}
-	if button.Clicked() && !disabled {
-		r.press(label, p.value("action"))
-	}
+	action := p.value("action")
+	button.OnClick(func() {
+		if !disabled {
+			r.press(label, at.form, action)
+		}
+	})
 }
 
-func (r *Reading) control(c *ui.Context, e *openuilang.Element, p props, path string, depth int, at place) bool {
-	theme := c.Theme()
+func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
+	c := ui.Current()
+	path := k.path
+	initEl, initP := elemProps(slot.val.Peek())
+	if initEl == nil {
+		return
+	}
 	state := r.state(path)
-	switch e.Type {
+	switch initEl.Type {
 	case "Button":
-		r.button(c, p, at)
+		ui.Dynamic(func() {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return
+			}
+			r.button(p, at)
+		})
 	case "IconButton":
-		label := p.text("label")
-		if label == "" {
-			label = p.text("icon")
-		}
-		look := portrait.ActionSecondary
-		if p.text("variant") == "ghost" {
-			look = portrait.Quiet
-		}
-		button := portrait.ButtonWith(c, "", label, portrait.ButtonSpec{Look: look, Size: portrait.Sizes.Regular, Hint: p.text("label")}).Radius(portrait.Radii.Pill).Shrink(0).AlignSelf(ui.Start)
-		iconInk := portrait.Colors.Ink
-		if look == portrait.Quiet {
-			iconInk = portrait.Colors.Ink2
-		}
-		button.Children(func() { r.glyph(c, p.text("icon"), portrait.IconSizes.L, iconInk) })
-		if button.Clicked() {
-			r.press(label, p.value("action"))
-		}
+		ui.Dynamic(func() {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return
+			}
+			tok := portrait.TokensOf(c)
+			label := p.text("label")
+			if label == "" {
+				label = p.text("icon")
+			}
+			look := portrait.ActionSecondary
+			if p.text("variant") == "ghost" {
+				look = portrait.Quiet
+			}
+			button := portrait.ButtonWith("", label, portrait.ButtonSpec{Look: look, Size: portrait.Sizes.Regular, Hint: p.text("label")}).Style(s.Radius(portrait.Radii.Pill), s.NoShrink(true), s.AlignSelf(s.Start))
+			iconInk := tok.Colors.Ink
+			if look == portrait.Quiet {
+				iconInk = tok.Colors.Ink2
+			}
+			button.Children(func() { r.glyph(p.text("icon"), portrait.IconSizes.L, iconInk) })
+			action := p.value("action")
+			button.OnClick(func() {
+				r.press(label, at.form, action)
+			})
+		})
 	case "Pressable":
-		_, acts := p.value("action").(*openuilang.ActionPlan)
-		tile := ui.Column(c).MinWidth(0).Padding(p.space("padding", 0)).AlignItems(ui.Stretch)
-		if color, ok := fill(c, p.text("background")); ok {
-			tile.Background(color)
-		}
-		if name, ok := p.value("radius").(string); ok {
-			tile.Radius(radii[name]).Clip()
-		} else if radius, ok := p.number("radius"); ok {
-			tile.Radius(radius).Clip()
-		}
-		if at.row && wide(p.value("children")) {
-			tile.Grow(1).Basis(rowShare)
-		}
-		if p.on("selected") {
-			tile.Border(2, theme.Accent)
-		}
+		_, acts := initP.value("action").(*openuilang.ActionPlan)
+		tile := ui.Column().Key(path).Style(s.Dynamic(func() s.Attr {
+			tok := portrait.TokensOf(c)
+			_, p := elemProps(slot.val.Get())
+			attrs := []s.Attr{s.MinWidth(0), s.Padding(p.space("padding", 0)), s.Align(s.Stretch)}
+			if color, ok := fillIn(tok, p.text("background")); ok {
+				attrs = append(attrs, s.Background(color))
+			}
+			if name, ok := p.value("radius").(string); ok {
+				attrs = append(attrs, s.Radius(radii[name]), s.Overflow(s.Clip))
+			} else if radius, ok := p.number("radius"); ok {
+				attrs = append(attrs, s.Radius(radius), s.Overflow(s.Clip))
+			}
+			if at.row && wide(p.value("children")) {
+				attrs = append(attrs, s.Grow(1), s.Basis(rowShare))
+			}
+			if p.on("selected") {
+				attrs = append(attrs, s.BorderWidth(2), s.BorderColor(s.Palette.Accent))
+			}
+			if _, hasAct := p.value("action").(*openuilang.ActionPlan); hasAct {
+				attrs = append(attrs, s.Cursor(s.CursorPointer))
+			}
+			return s.Of(attrs...)
+		}))
 		if acts {
-			tile.Focusable().Role(ui.RoleButton).Cursor(ui.CursorPointer).Selected(p.on("selected"))
+			tile.Focusable().Role(ui.RoleButton).Selected(func() bool {
+				_, p := elemProps(slot.val.Get())
+				return p.on("selected")
+			})
+			tile.OnClick(func() {
+				_, p := elemProps(slot.val.Peek())
+				if act, ok := p.value("action").(*openuilang.ActionPlan); ok {
+					r.press("", at.form, act)
+				}
+			})
 		}
 		inner := at
 		inner.row = false
 		if acts {
-			r.pressable++
+			inner.pressable++
 		}
-		tile.Children(func() { r.stack(c, p.value("children"), path, depth, inner, groupGap, true) })
-		if acts {
-			r.pressable--
-		}
-		if acts && tile.Clicked() {
-			r.press("", p.value("action"))
-		}
+		tile.Children(func() {
+			r.spanSlots(slot, depth, inner, func() float32 { return groupGap }, func() bool { return true }, treatment{})
+		})
 	case "Form":
-		outer := r.form
-		r.form = e.StatementID
-		if r.form == "" {
-			r.form = path
+		formID := initEl.StatementID
+		if formID == "" {
+			formID = path
 		}
 		inner := at
-		inner.row, inner.nested = false, true
-		ui.Column(c).MinWidth(0).AlignItems(ui.Stretch).Role(ui.RoleGroup).Children(func() {
-			r.stack(c, p.value("children"), path, depth, inner, 16, false)
+		inner.row, inner.nested, inner.form = false, true, formID
+		ui.Column().Key(path).Style(s.MinWidth(0), s.Align(s.Stretch)).Role(ui.RoleGroup).Children(func() {
+			r.spanSlots(slot, depth, inner, func() float32 { return 16 }, func() bool { return false }, treatment{})
 		})
-		r.form = outer
 	case "Input":
-		field := r.bind(e, p, "value", path)
-		value := field.get()
-		numeric := p.text("type") == "number"
-		required, problem := field.check(p.value("rules"), value)
-		if shown := words(value); shown != state.shown && !(numeric && state.editing) {
-			state.text, state.shown = shown, shown
+		field := r.bind(initEl, initP, "value", path, at.form)
+		numeric := initP.text("type") == "number"
+		required := field.required(initP.value("rules"))
+		problemFn := field.problemFn()
+		initialText := words(field.get())
+		if state.textSig == nil {
+			state.text, state.shown = initialText, initialText
+			state.textSig = ui.NewSignal(initialText)
 		}
-		r.labelled(c, p.text("label"), required, problem, func() {
-			portraitField := portrait.TextField(c, &state.text, portrait.FieldSpec{Label: p.text("label"), Placeholder: p.text("placeholder"), Invalid: problem != ""})
-			input := named(portraitField.Input(), p.text("label"), p.text("placeholder"), required).MinWidth(0)
-			portraitField.Frame().MinWidth(0)
-			state.editing = input.Focused()
-			if state.text != state.shown {
-				state.shown = state.text
-				switch parsed, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(state.text), ",", ""), 64); {
-				case !numeric:
-					field.set(state.text)
-				case strings.TrimSpace(state.text) == "":
-					field.set(nil)
-				case err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0):
-					field.set(parsed)
+		textSig := state.textSig
+		r.labelled(initP.text("label"), required, problemFn, func() {
+			portraitField := portrait.TextField(textSig, portrait.FieldSpec{
+				Label:       initP.text("label"),
+				Placeholder: initP.text("placeholder"),
+				InvalidFunc: func() bool { return problemFn() != "" },
+			})
+			input := named(portraitField.Input().Element, initP.text("label"), initP.text("placeholder"), required).Style(s.MinWidth(0))
+			portraitField.Frame().Style(s.MinWidth(0))
+			input.OnFocus(func(focused bool) {
+				state.editing = focused
+			})
+			input.OnChange(func() {
+				cur := textSig.Peek()
+				state.text, state.shown = cur, cur
+				e, p := elemProps(slot.val.Peek())
+				if e == nil {
+					return
 				}
+				f := r.bind(e, p, "value", path, at.form)
+				switch parsed, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(cur), ",", ""), 64); {
+				case !numeric:
+					f.set(cur)
+					r.settle()
+				case strings.TrimSpace(cur) == "":
+					f.set(nil)
+					r.settle()
+				case err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0):
+					f.set(parsed)
+					r.settle()
+				}
+			})
+			input.OnFocusLeave(func() {
+				state.editing = false
+				e, p := elemProps(slot.val.Peek())
+				if e == nil {
+					return
+				}
+				f := r.bind(e, p, "value", path, at.form)
+				shown := words(f.get())
+				state.text, state.shown = shown, shown
+				if textSig.Peek() != shown {
+					textSig.Set(shown)
+				}
+				f.left(p.value("rules"), f.get())
+				r.bumpProblems()
+			})
+		})
+		ui.Watch(func() string {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return ""
 			}
-			if input.FocusLeft() {
-				state.shown = "\x00"
-				field.left(p.value("rules"), field.get())
-				r.changed = true
+			return words(r.bind(e, p, "value", path, at.form).get())
+		}, func(shown, _ string) {
+			if numeric && state.editing {
+				return
+			}
+			if shown != state.shown {
+				state.text, state.shown = shown, shown
+				if textSig.Peek() != shown {
+					textSig.Set(shown)
+				}
 			}
 		})
 	case "TextArea":
-		field := r.bind(e, p, "value", path)
-		value := field.get()
-		required, problem := field.check(p.value("rules"), value)
-		if shown := words(value); shown != state.shown {
-			state.text, state.shown = shown, shown
+		field := r.bind(initEl, initP, "value", path, at.form)
+		required := field.required(initP.value("rules"))
+		problemFn := field.problemFn()
+		initialText := words(field.get())
+		if state.textSig == nil {
+			state.text, state.shown = initialText, initialText
+			state.textSig = ui.NewSignal(initialText)
 		}
-		rows, ok := p.number("rows")
+		textSig := state.textSig
+		rows, ok := initP.number("rows")
 		if !ok || rows < 2 {
 			rows = 4
 		}
-		r.labelled(c, p.text("label"), required, problem, func() {
-			area := named(portrait.TextArea(c, &state.text, portrait.AreaSpec{Label: p.text("label"), Placeholder: p.text("placeholder"), Rows: min(int(rows), 20), Invalid: problem != ""}), p.text("label"), p.text("placeholder"), required).MinWidth(0)
-			if state.text != state.shown {
-				state.shown = state.text
-				field.set(state.text)
+		r.labelled(initP.text("label"), required, problemFn, func() {
+			area := portrait.TextArea(textSig, portrait.AreaSpec{
+				Label:       initP.text("label"),
+				Placeholder: initP.text("placeholder"),
+				Rows:        min(int(rows), 20),
+				InvalidFunc: func() bool { return problemFn() != "" },
+			})
+			named(area.Element, initP.text("label"), initP.text("placeholder"), required).Style(s.MinWidth(0))
+			area.OnFocus(func(focused bool) {
+				state.editing = focused
+			})
+			area.OnChange(func() {
+				cur := textSig.Peek()
+				state.text, state.shown = cur, cur
+				e, p := elemProps(slot.val.Peek())
+				if e == nil {
+					return
+				}
+				r.bind(e, p, "value", path, at.form).set(cur)
+				r.settle()
+			})
+			area.OnFocusLeave(func() {
+				state.editing = false
+				e, p := elemProps(slot.val.Peek())
+				if e == nil {
+					return
+				}
+				f := r.bind(e, p, "value", path, at.form)
+				f.left(p.value("rules"), f.get())
+				r.bumpProblems()
+			})
+		})
+		ui.Watch(func() string {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return ""
 			}
-			if area.FocusLeft() {
-				field.left(p.value("rules"), field.get())
-				r.changed = true
+			return words(r.bind(e, p, "value", path, at.form).get())
+		}, func(shown, _ string) {
+			if shown != state.shown {
+				state.text, state.shown = shown, shown
+				if textSig.Peek() != shown {
+					textSig.Set(shown)
+				}
 			}
 		})
 	case "Select":
-		field := r.bind(e, p, "value", path)
+		field := r.bind(initEl, initP, "value", path, at.form)
 		value := words(field.get())
-		required, problem := field.check(p.value("rules"), value)
-		options := choices(p.value("options"))
-		r.labelled(c, p.text("label"), required, problem, func() {
-			placeholder := p.text("placeholder")
+		required := field.required(initP.value("rules"))
+		problemFn := field.problemFn()
+		options := choices(initP.value("options"))
+		if state.textSig == nil {
+			state.text = value
+			state.textSig = ui.NewSignal(value)
+		}
+		selSig := state.textSig
+		r.labelled(initP.text("label"), required, problemFn, func() {
+			placeholder := initP.text("placeholder")
 			if placeholder == "" {
 				placeholder = "Choose…"
 			}
-			selected := value
 			portraitOptions := make([]portrait.Option, len(options))
 			for i, option := range options {
 				portraitOptions[i] = portrait.Option{Value: option.value, Label: option.label}
 			}
-			named(portrait.Select(c, &selected, portraitOptions, portrait.SelectSpec{Label: p.text("label"), Placeholder: placeholder}), p.text("label"), placeholder, required).MinWidth(0).Invalid(problem != "")
-			if selected != value {
-				field.set(selected)
+			named(portrait.Select(selSig, portraitOptions, portrait.SelectSpec{Label: initP.text("label"), Placeholder: placeholder}), initP.text("label"), placeholder, required).Style(s.MinWidth(0)).Invalid(func() bool { return problemFn() != "" })
+		})
+		mounted := false
+		ui.Watch(selSig.Get, func(next, prev string) {
+			if !mounted {
+				mounted = true
+				return
+			}
+			if next == prev {
+				return
+			}
+			e, p := elemProps(slot.val.Peek())
+			if e == nil {
+				return
+			}
+			f := r.bind(e, p, "value", path, at.form)
+			if words(f.get()) != next {
+				state.text = next
+				f.set(next)
+				r.settle()
+			}
+		})
+		ui.Watch(func() string {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return ""
+			}
+			return words(r.bind(e, p, "value", path, at.form).get())
+		}, func(v, _ string) {
+			if selSig.Peek() != v {
+				state.text = v
+				selSig.Set(v)
 			}
 		})
 	case "SegmentedControl":
-		field := r.bind(e, p, "value", path)
+		field := r.bind(initEl, initP, "value", path, at.form)
 		value := words(field.get())
-		options := choices(p.value("options"))
+		options := choices(initP.value("options"))
+		if len(options) == 0 {
+			return
+		}
 		labels := make([]string, len(options))
 		current := -1
 		for i, option := range options {
@@ -454,80 +700,130 @@ func (r *Reading) control(c *ui.Context, e *openuilang.Element, p props, path st
 				current = i
 			}
 		}
-		if len(options) == 0 {
-			return true
+		if state.tabSig == nil {
+			state.tab = current
+			state.tabSig = ui.NewSignal(current)
 		}
-		state.tab = current
-		segments(c, &state.tab, labels, p.on("block"), chosenSegment(path))
-		if state.tab != current && state.tab >= 0 && state.tab < len(options) {
-			field.set(options[state.tab].value)
-		}
-	case "Slider":
-		r.slider(c, r.bind(e, p, "value", path), p, state)
-	case "Checkbox":
-		field := r.bind(e, p, "checked", path)
-		checked := field.get() == true
-		var held any = ""
-		if checked {
-			held = true
-		}
-		required, problem := field.check(p.value("rules"), held)
-		state.expanded = checked
-		label := p.text("label")
-		ui.Column(c).MinWidth(0).Gap(4).Children(func() {
-			box := named(portrait.Checkbox(c, &state.expanded, ""), label, "", required).MinWidth(0).Invalid(problem != "")
-			box.Children(func() {
-				text := ui.Text(c, label).FontSize(portrait.Reader.Body).TextColor(theme.Text).MinWidth(0).Wrap().AccessHidden(true)
-				if checked && p.on("lineThrough") {
-					text.Strikethrough().TextColor(theme.TextMuted)
+		tabSig := state.tabSig
+		segments(tabSig, labels, initP.on("block"), chosenSegment(path))
+		mounted := false
+		ui.Watch(tabSig.Get, func(next, prev int) {
+			if !mounted {
+				mounted = true
+				return
+			}
+			if next == prev || next < 0 || next >= len(options) {
+				return
+			}
+			e, p := elemProps(slot.val.Peek())
+			if e == nil {
+				return
+			}
+			f := r.bind(e, p, "value", path, at.form)
+			if words(f.get()) != options[next].value {
+				state.tab = next
+				f.set(options[next].value)
+				r.settle()
+			}
+		})
+		ui.Watch(func() int {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return -1
+			}
+			v := words(r.bind(e, p, "value", path, at.form).get())
+			for i, option := range options {
+				if option.value == v {
+					return i
 				}
+			}
+			return -1
+		}, func(idx, _ int) {
+			if tabSig.Peek() != idx {
+				state.tab = idx
+				tabSig.Set(idx)
+			}
+		})
+	case "Slider":
+		r.sliderSlot(slot, path, at.form, state)
+	case "Checkbox":
+		field := r.bind(initEl, initP, "checked", path, at.form)
+		checked := field.get() == true
+		required := field.required(initP.value("rules"))
+		problemFn := field.problemFn()
+		if state.boolSig == nil {
+			state.expanded = checked
+			state.boolSig = ui.NewSignal(checked)
+		}
+		boolSig := state.boolSig
+		label := initP.text("label")
+		lineThrough := initP.on("lineThrough")
+		ui.Column().Key(path).Style(s.MinWidth(0), s.Gap(4)).Children(func() {
+			box := named(portrait.Checkbox(boolSig, ""), label, "", required).Style(s.MinWidth(0)).Invalid(func() bool { return problemFn() != "" })
+			box.Children(func() {
+				ui.Text(label).Style(
+					s.FontSize(defaultTokens.Reader.Body), s.MinWidth(0),
+					s.Dynamic(func() s.Attr {
+						if boolSig.Get() && lineThrough {
+							return s.Of(s.Strikethrough(true), s.TextColor(s.Palette.TextMuted))
+						}
+						return s.TextColor(s.Palette.Text)
+					}),
+				).AccessHidden(true)
 			})
-			if problem != "" {
-				ui.Text(c.Key("problem"), problem).FontSize(portrait.Reader.Label).TextColor(theme.Danger).Role(ui.RoleAlert)
+			box.OnChange(func() {
+				next := boolSig.Peek()
+				state.expanded = next
+				e, p := elemProps(slot.val.Peek())
+				if e == nil {
+					return
+				}
+				r.bind(e, p, "checked", path, at.form).set(next)
+				r.settle()
+			})
+			ui.Show(func() bool { return problemFn() != "" }, func() {
+				ui.Text(problemFn).Key("problem").Style(s.FontSize(defaultTokens.Reader.Label), s.TextColor(s.Palette.Danger)).Role(ui.RoleAlert)
+			})
+		})
+		ui.Watch(func() bool {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return false
+			}
+			return r.bind(e, p, "checked", path, at.form).get() == true
+		}, func(v, _ bool) {
+			if boolSig.Peek() != v {
+				state.expanded = v
+				boolSig.Set(v)
 			}
 		})
-		if state.expanded != checked {
-			field.set(state.expanded)
-		}
 	case "RadioGroup":
-		r.radios(c, r.bind(e, p, "value", path), p, state)
+		r.radiosSlot(slot, path, at.form, state)
 	case "DatePicker":
-		r.date(c, r.bind(e, p, "value", path), p, state)
+		r.dateSlot(slot, path, at.form, state)
 	case "Timer":
-		r.timer(c, r.bind(e, p, "seconds", path), p, state)
+		r.timerSlot(slot, path, at.form, state)
 	case "Flashcard":
-		side, other := "front", "back"
-		if state.flipped {
-			side, other = other, side
-		}
-		card := ui.Column(c).MinWidth(0).MinHeight(160).Padding(20).Gap(8).Radius(portrait.Radii.L).Border(1, theme.Text.Alpha(0.08)).Background(theme.Surface).AlignItems(ui.Center).Justify(ui.Center).Focusable().Role(ui.RoleButton).Cursor(ui.CursorPointer).Label(strings.TrimSpace(p.text(side) + " Flashcard, " + side + " side. Press to show the " + other + "."))
-		if at.row {
-			card.Grow(1).Basis(rowShare)
-		}
-		r.pressable++
-		card.Children(func() {
-			if text, ok := p.value(side).(string); ok {
-				ui.Text(c.Key(side), text).Font(portrait.FontSans).FontSize(portrait.Reader.Flip).FontWeight(600).TextColor(theme.Text).TextAlign(ui.Center).MinWidth(0).Wrap()
-			} else {
-				ui.Column(c.Key(side)).MinWidth(0).AlignSelf(ui.Stretch).Children(func() {
-					r.stack(c, p.value(side), path+"/"+side, depth, place{compact: true, nested: true}, groupGap, true)
-				})
-			}
-			if hint := p.text("hint"); hint != "" && !state.flipped {
-				ui.Text(c.Key("hint"), hint).FontSize(portrait.Reader.Label).TextColor(theme.TextMuted).TextAlign(ui.Center).MinWidth(0).Wrap()
-			}
-		})
-		r.pressable--
-		if card.Clicked() {
-			state.flipped = !state.flipped
-			c.Services().Invalidate()
-		}
+		r.flashcardSlot(slot, path, depth, at, state)
 	case "Celebration":
-		r.celebration(c, p.on("when"), state)
-	default:
-		return false
+		r.celebrationSlot(slot, state)
 	}
-	return true
+}
+
+func (r *Reading) controlStatic(e *openuilang.Element, p props, path string, depth int, at place) bool {
+	switch e.Type {
+	case "Button", "IconButton", "Pressable", "Form", "Input", "TextArea", "Select", "SegmentedControl", "Slider", "Checkbox", "RadioGroup", "DatePicker", "Timer", "Flashcard", "Celebration":
+		slot := &slotState{
+			val:       ui.NewSignalFunc[any](e, nil),
+			childKeys: ui.NewSignalFunc([]slotKey(nil), slices.Equal),
+			leading:   ui.NewSignal(0),
+			prevVal:   ui.NewSignalFunc[any](nil, nil),
+			firstVal:  ui.NewSignalFunc[any](nil, nil),
+		}
+		r.controlSlot(r.slotKeyFor(e, path), slot, depth, at)
+		return true
+	}
+	return false
 }
 
 func measure(value float64, unit string) string {
@@ -543,22 +839,39 @@ func measure(value float64, unit string) string {
 	return text + " " + unit
 }
 
-func (r *Reading) slider(c *ui.Context, field bound, p props, state *componentState) {
-	theme := c.Theme()
-	lo, hi := amount(p.value("min")), amount(p.value("max"))
+func (r *Reading) sliderSlot(slot *slotState, path, form string, state *componentState) {
+	initEl, initP := elemProps(slot.val.Peek())
+	if initEl == nil {
+		return
+	}
+	field := r.bind(initEl, initP, "value", path, form)
+	lo, hi := amount(initP.value("min")), amount(initP.value("max"))
 	if hi <= lo {
 		hi = lo + 1
 	}
-	step := amount(p.value("step"))
+	step := amount(initP.value("step"))
 	current := min(max(amount(field.get()), lo), hi)
-	state.number = current
-	label := p.text("label")
-	ui.Column(c).MinWidth(0).Gap(8).AlignItems(ui.Stretch).Children(func() {
-		ui.Row(c).Gap(12).MinWidth(0).Justify(ui.SpaceBetween).AlignItems(ui.Center).AccessHidden(true).Children(func() {
-			ui.Text(c, label).FontSize(portrait.Reader.Field).FontWeight(500).TextColor(theme.Text).MinWidth(0).Wrap()
-			ui.Text(c, measure(current, p.text("unit"))).FontSize(portrait.Reader.Field).FontWeight(600).FontFeatures("tnum").TextColor(theme.Text).Shrink(0)
+	if state.numSig == nil {
+		state.number = current
+		state.numSig = ui.NewSignal(current)
+	}
+	numSig := state.numSig
+	label := initP.text("label")
+	unit := initP.text("unit")
+	snapVal := func(v float64) float64 {
+		if step > 0 {
+			v = lo + math.Round((v-lo)/step)*step
+			v, _ = strconv.ParseFloat(strconv.FormatFloat(v, 'g', 12, 64), 64)
+		}
+		return min(max(v, lo), hi)
+	}
+
+	ui.Column().Key(path).Style(s.MinWidth(0), s.Gap(8), s.Align(s.Stretch)).Children(func() {
+		ui.Row().Style(s.Gap(12), s.MinWidth(0), s.Justify(s.SpaceBetween), s.Align(s.Center)).AccessHidden(true).Children(func() {
+			ui.Text(label).Style(s.FontSize(defaultTokens.Reader.Field), s.FontWeight(500), s.TextColor(s.Palette.Text), s.MinWidth(0))
+			ui.Text(func() string { return measure(snapVal(numSig.Get()), unit) }).Style(s.FontSize(defaultTokens.Reader.Field), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(s.Palette.Text), s.NoShrink(true))
 		})
-		slider := portrait.Slider(c, &state.number, lo, hi).MinWidth(0)
+		slider := portrait.Slider(numSig, lo, hi).Style(s.MinWidth(0))
 		if label != "" {
 			slider.Label(label)
 		} else {
@@ -566,50 +879,87 @@ func (r *Reading) slider(c *ui.Context, field bound, p props, state *componentSt
 		}
 		if step > 0 {
 			slider.Step(step)
+			slider.OnKey(func(ev ui.KeyEvent) bool {
+				cur := snapVal(numSig.Peek())
+				var next float64
+				switch ev.Key {
+				case ui.KeyLeft, ui.KeyDown:
+					next = snapVal(cur - step)
+				case ui.KeyRight, ui.KeyUp:
+					next = snapVal(cur + step)
+				case ui.KeyPageDown:
+					next = snapVal(cur - step*10)
+				case ui.KeyPageUp:
+					next = snapVal(cur + step*10)
+				case ui.KeyHome:
+					next = lo
+				case ui.KeyEnd:
+					next = hi
+				default:
+					return false
+				}
+				if next != numSig.Peek() {
+					numSig.Set(next)
+				}
+				state.number = next
+				e, p := elemProps(slot.val.Peek())
+				if e != nil {
+					f := r.bind(e, p, "value", path, form)
+					if min(max(amount(f.get()), lo), hi) != next {
+						f.set(next)
+						r.settle()
+					}
+				}
+				return true
+			})
 		}
-		slider.ObserveInput(func(ev ui.InputEvent) {
-			if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
-				state.pointerPressed = true
+		slider.OnChange(func() {
+			next := snapVal(numSig.Peek())
+			if next != numSig.Peek() {
+				numSig.Set(next)
+			}
+			state.number = next
+			e, p := elemProps(slot.val.Peek())
+			if e == nil {
+				return
+			}
+			f := r.bind(e, p, "value", path, form)
+			if min(max(amount(f.get()), lo), hi) != next {
+				f.set(next)
+				r.settle()
 			}
 		})
-		thumb := sliderThumbWidth(theme)
-		if slider.Clicked() && state.pointerPressed {
-			if x, _, over := slider.PointerPosition(); over && slider.Bounds().W > thumb {
-				state.number = lo + float64(min(max((x-thumb/2)/(slider.Bounds().W-thumb), 0), 1))*(hi-lo)
-			}
-		}
-		if _, held := slider.PressedButton(); !held {
-			state.pointerPressed = false
-		}
-		r.marks(c, p.value("marks"), lo, hi, thumb/2, &state.spanned)
+		r.marks(initP.value("marks"), lo, hi, sliderThumbInset)
 	})
-	next := state.number
-	if step > 0 {
-		next = lo + math.Round((next-lo)/step)*step
-		next, _ = strconv.ParseFloat(strconv.FormatFloat(next, 'g', 12, 64), 64)
-	}
-	if next = min(max(next, lo), hi); next != current {
-		field.set(next)
-	}
+
+	ui.Watch(func() float64 {
+		e, p := elemProps(slot.val.Get())
+		if e == nil {
+			return lo
+		}
+		return min(max(amount(r.bind(e, p, "value", path, form).get()), lo), hi)
+	}, func(v, _ float64) {
+		if numSig.Peek() != v {
+			state.number = v
+			numSig.Set(v)
+		}
+	})
 }
 
 type chosenSegment string
 
-func segments(c *ui.Context, chosen *int, labels []string, block bool, group chosenSegment) {
-	theme := c.Theme()
-	track := portrait.SegmentedWithSpec(c, chosen, labels, "Choice", portrait.SegmentedSpec{
+func segments(chosen *ui.Signal[int], labels []string, block bool, group chosenSegment) {
+	track := portrait.SegmentedWithSpec(chosen, labels, "Choice", portrait.SegmentedSpec{
 		Group:   string(group),
-		Track:   portrait.Surface{From: theme.Text.Alpha(0.08), To: theme.Text.Alpha(0.08), Shadows: portrait.Shadows{{Inset: true, Y: 1, Blur: 2, Color: portrait.Reader.TrackShade}}},
-		Capsule: portrait.Surface{From: theme.Background, To: theme.Background, Shadows: portrait.Shadows{{Y: 1, Blur: 2, Color: portrait.Reader.RaisedShade}, {Spread: 0.5, Color: theme.Text.Alpha(0.10)}}},
-	}).MinWidth(0).AlignItems(ui.Stretch)
+		Track:   portrait.Surface{From: s.Palette.Text.Alpha(0.08), To: s.Palette.Text.Alpha(0.08), Shadows: portrait.Shadows{{Inset: true, Y: 1, Blur: 2, Color: defaultTokens.Reader.TrackShade}}},
+		Capsule: portrait.Surface{From: s.Palette.Background, To: s.Palette.Background, Shadows: portrait.Shadows{{Y: 1, Blur: 2, Color: defaultTokens.Reader.RaisedShade}, {Spread: 0.5, Color: s.Palette.Text.Alpha(0.10)}}},
+	}).Style(s.MinWidth(0), s.Align(s.Stretch))
 	if block {
-		track.FillEqually()
+		track.Style(s.Width(s.Fill), s.AlignSelf(s.Stretch), s.Columns(s.Repeat(len(labels), s.Fr(1))))
 	} else {
-		track.AlignSelf(ui.Start)
+		track.Style(s.AlignSelf(s.Start))
 	}
 }
-
-func sliderThumbWidth(theme *ui.Theme) float32 { return theme.Space(5) }
 
 const (
 	markLabelSize = 12
@@ -623,9 +973,8 @@ type sliderMark struct {
 	drawn       bool
 }
 
-func (r *Reading) marks(c *ui.Context, listed any, lo, hi float64, thumbInset float32, track *spannedWidth) {
-	theme := c.Theme()
-	var marks []sliderMark
+func (r *Reading) marks(listed any, lo, hi float64, thumbInset float32) {
+	var rawMarks []sliderMark
 	for _, item := range flatten(listed, nil) {
 		object, ok := item.(*openuilang.Object)
 		if !ok || object == nil {
@@ -633,104 +982,150 @@ func (r *Reading) marks(c *ui.Context, listed any, lo, hi float64, thumbInset fl
 		}
 		value, ok := object.Values["value"].(float64)
 		if label := words(object.Values["label"]); ok && value >= lo && value <= hi && label != "" {
-			marks = append(marks, sliderMark{at: float32((value - lo) / (hi - lo)), label: label})
+			rawMarks = append(rawMarks, sliderMark{at: float32((value - lo) / (hi - lo)), label: label})
 		}
 	}
-	if len(marks) == 0 {
+	if len(rawMarks) == 0 {
 		return
 	}
-	slices.SortStableFunc(marks, func(a, b sliderMark) int { return cmp.Compare(a.at, b.at) })
-	first, last := &marks[0], &marks[len(marks)-1]
-	first.drawn, last.drawn = true, true
-	if width := track.lastDrawn(c); width > 0 {
-		for i := range marks {
-			mark := &marks[i]
-			labelWidth, _ := c.MeasureText(0, ui.Span{Text: mark.label, Size: markLabelSize})
-			switch mark.at {
-			case 0:
-				mark.left = -thumbInset
-			case 1:
-				mark.left = width + thumbInset - labelWidth
-			default:
-				mark.left = mark.at*width - labelWidth/2
+	slices.SortStableFunc(rawMarks, func(a, b sliderMark) int { return cmp.Compare(a.at, b.at) })
+	box := ui.Column().Style(s.MinWidth(0), s.Height(16), s.Margin(0, thumbInset, 0, thumbInset)).AccessHidden(true)
+	boxSize := box.Size()
+	box.Children(func() {
+		ui.Dynamic(func() {
+			width := boxSize.Get().Width
+			marks := slices.Clone(rawMarks)
+			first, last := &marks[0], &marks[len(marks)-1]
+			first.drawn, last.drawn = true, true
+			if width > 0 {
+				for i := range marks {
+					mark := &marks[i]
+					labelWidth := ui.ShapeText(mark.label, s.FontSize(markLabelSize), 0).Width
+					switch mark.at {
+					case 0:
+						mark.left = -thumbInset
+					case 1:
+						mark.left = width + thumbInset - labelWidth
+					default:
+						mark.left = mark.at*width - labelWidth/2
+					}
+					mark.right = mark.left + labelWidth
+				}
+				before := first
+				for i := 1; i < len(marks)-1; i++ {
+					if mark := &marks[i]; mark.left >= before.right+markLabelGap && mark.right+markLabelGap <= last.left {
+						mark.drawn, before = true, mark
+					}
+				}
 			}
-			mark.right = mark.left + labelWidth
-		}
-		before := first
-		for i := 1; i < len(marks)-1; i++ {
-			if mark := &marks[i]; mark.left >= before.right+markLabelGap && mark.right+markLabelGap <= last.left {
-				mark.drawn, before = true, mark
+			for i, mark := range marks {
+				if !mark.drawn {
+					continue
+				}
+				label := ui.Text(mark.label).Key("mark"+strconv.Itoa(i)).Style(s.FontSize(markLabelSize), s.TextColor(s.Palette.TextMuted), s.NoWrap(true), s.Position(s.Absolute))
+				switch mark.at {
+				case 0:
+					label.Style(s.Left(-thumbInset))
+				case 1:
+					label.Style(s.Right(-thumbInset))
+				default:
+					label.Style(s.Left(s.Percent(mark.at*100)), s.TranslatePercent(-50, 0))
+				}
 			}
-		}
-	}
-	ui.Column(c).MinWidth(0).Height(16).MarginX(thumbInset).AccessHidden(true).Bind(&track.frame).Children(func() {
-		for i, mark := range marks {
-			if !mark.drawn {
-				continue
-			}
-			label := ui.Text(c.Key("mark"+strconv.Itoa(i)), mark.label).FontSize(markLabelSize).TextColor(theme.TextMuted).NoWrap().Absolute()
-			switch mark.at {
-			case 0:
-				label.Left(-thumbInset)
-			case 1:
-				label.Right(-thumbInset)
-			default:
-				label.LeftPercent(mark.at*100).TranslatePercent(-50, 0)
-			}
-		}
+		})
 	})
 }
 
-func (r *Reading) radios(c *ui.Context, field bound, p props, state *componentState) {
-	theme := c.Theme()
+func (r *Reading) radiosSlot(slot *slotState, path, form string, state *componentState) {
+	initEl, initP := elemProps(slot.val.Peek())
+	if initEl == nil {
+		return
+	}
+	field := r.bind(initEl, initP, "value", path, form)
 	value := words(field.get())
-	required, problem := field.check(p.value("rules"), value)
-	options := choices(p.value("options"))
-	variant := p.text("variant")
-	state.text = value
-	r.labelled(c, p.text("label"), required, problem, func() {
-		group := named(ui.RadioGroup(c, func() {
+	required := field.required(initP.value("rules"))
+	problemFn := field.problemFn()
+	options := choices(initP.value("options"))
+	variant := initP.text("variant")
+	if state.textSig == nil {
+		state.text = value
+		state.textSig = ui.NewSignal(value)
+	}
+	selSig := state.textSig
+	r.labelled(initP.text("label"), required, problemFn, func() {
+		group := named(ui.RadioGroup(func() {
 			for i, option := range options {
-				key := c.Key("option" + strconv.Itoa(i))
+				opt := option
+				key := "option" + strconv.Itoa(i)
 				if variant != "pills" && variant != "cards" {
-					portrait.Radio(key, &state.text, option.value, option.label)
+					portrait.Radio(selSig, opt.value, opt.label).Key(key)
 					continue
 				}
-				chosen := option.value == value
-				border, back := theme.Text.Alpha(0.14), ui.Color{}
-				if chosen {
-					border, back = theme.Accent, theme.Accent.Alpha(0.10)
+				name := opt.label
+				if opt.description != "" {
+					name += ", " + opt.description
 				}
-				name := option.label
-				if option.description != "" {
-					name += ", " + option.description
-				}
-				item := ui.Column(key).Focusable().Role(ui.RoleRadio).Checked(chosen).Label(name).Cursor(ui.CursorPointer).Border(1, border).Background(back).MinWidth(0)
+				item := ui.RadioBase(selSig, opt.value).Key(key).Label(name).
+					Style(
+						s.Direction(s.Vertical), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.MinWidth(0),
+						s.Dynamic(func() s.Attr {
+							if selSig.Get() == opt.value {
+								return s.Of(s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(0.10)))
+							}
+							return s.Of(s.BorderColor(s.Palette.Text.Alpha(0.14)), s.Background(s.Transparent))
+						}),
+					)
 				if variant == "pills" {
-					item.Radius(999).Padding(6, 14)
+					item.Style(s.Radius(999), s.Padding(6, 14))
 				} else {
-					item.Radius(12).Padding(12, 14).Gap(2).AlignSelf(ui.Stretch)
+					item.Style(s.Radius(12), s.Padding(12, 14), s.Gap(2), s.AlignSelf(s.Stretch))
 				}
 				item.Children(func() {
-					ui.Text(c, option.label).FontSize(portrait.Reader.Field).FontWeight(500).TextColor(theme.Text).MinWidth(0).Wrap().AccessHidden(true)
-					if option.description != "" && variant == "cards" {
-						ui.Text(c, option.description).FontSize(portrait.Reader.Label).TextColor(theme.TextMuted).MinWidth(0).Wrap().AccessHidden(true)
+					ui.Text(opt.label).Style(s.FontSize(defaultTokens.Reader.Field), s.FontWeight(500), s.TextColor(s.Palette.Text), s.MinWidth(0)).AccessHidden(true)
+					if opt.description != "" && variant == "cards" {
+						ui.Text(opt.description).Style(s.FontSize(defaultTokens.Reader.Label), s.TextColor(s.Palette.TextMuted), s.MinWidth(0)).AccessHidden(true)
 					}
 				})
-				if item.Clicked() {
-					state.text = option.value
-				}
 			}
-		}), p.text("label"), "Choice", required).MinWidth(0)
+		}), initP.text("label"), "Choice", required).Style(s.MinWidth(0))
 		if variant == "pills" {
-			group.Row().Wrap().Gap(8)
+			group.Style(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(8))
 		} else {
-			group.Gap(8)
+			group.Style(s.Gap(8))
 		}
 	})
-	if state.text != value {
-		field.set(state.text)
-	}
+	mounted := false
+	ui.Watch(selSig.Get, func(next, prev string) {
+		if !mounted {
+			mounted = true
+			return
+		}
+		if next == prev {
+			return
+		}
+		e, p := elemProps(slot.val.Peek())
+		if e == nil {
+			return
+		}
+		f := r.bind(e, p, "value", path, form)
+		if words(f.get()) != next {
+			state.text = next
+			f.set(next)
+			r.settle()
+		}
+	})
+	ui.Watch(func() string {
+		e, p := elemProps(slot.val.Get())
+		if e == nil {
+			return ""
+		}
+		return words(r.bind(e, p, "value", path, form).get())
+	}, func(v, _ string) {
+		if selSig.Peek() != v {
+			state.text = v
+			selSig.Set(v)
+		}
+	})
 }
 
 func spoken(day string) string {
@@ -740,44 +1135,90 @@ func spoken(day string) string {
 	return day
 }
 
-func (r *Reading) date(c *ui.Context, field bound, p props, state *componentState) {
-	value := words(field.get())
-	required, problem := field.check(p.value("rules"), value)
-	now := c.Now()
-	shown := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	if parsed, err := time.ParseInLocation(dateLayout, value, now.Location()); err == nil {
-		shown = parsed
-	}
-	state.date = shown
-	if state.note != "" {
-		problem = state.note
-	}
-	picked := false
-	r.labelled(c, p.text("label"), required, problem, func() {
-		picked = named(portrait.DateField(c, &state.date, p.text("label")), p.text("label"), "Date", required).MinWidth(0).Invalid(problem != "").Changed()
-	})
-	if !picked {
+func (r *Reading) dateSlot(slot *slotState, path, form string, state *componentState) {
+	c := ui.Current()
+	initEl, initP := elemProps(slot.val.Peek())
+	if initEl == nil {
 		return
 	}
-	day := state.date.Format(dateLayout)
-	low, high := p.text("min"), p.text("max")
-	_, lowErr := time.Parse(dateLayout, low)
-	_, highErr := time.Parse(dateLayout, high)
-	switch {
-	case lowErr == nil && day < low:
-		state.note = "Choose " + spoken(low) + " or later"
-		r.changed = true
-	case highErr == nil && day > high:
-		state.note = "Choose " + spoken(high) + " or earlier"
-		r.changed = true
-	default:
-		state.note = ""
-		field.set(day)
+	field := r.bind(initEl, initP, "value", path, form)
+	value := words(field.get())
+	required := field.required(initP.value("rules"))
+	baseProblem := field.problemFn()
+	now := c.Now()
+	parseShown := func(v string) time.Time {
+		if parsed, err := time.ParseInLocation(dateLayout, v, now.Location()); err == nil {
+			return parsed
+		}
+		return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	}
+	shown := parseShown(value)
+	if state.dateSig == nil {
+		state.date = shown
+		state.dateSig = ui.NewSignal(shown)
+	}
+	if state.noteSig == nil {
+		state.noteSig = ui.NewSignal(state.note)
+	}
+	dateSig := state.dateSig
+	noteSig := state.noteSig
+	problemFn := func() string {
+		if note := noteSig.Get(); note != "" {
+			return note
+		}
+		return baseProblem()
+	}
+	r.labelled(initP.text("label"), required, problemFn, func() {
+		df := named(portrait.DateField(dateSig, initP.text("label")), initP.text("label"), "Date", required).
+			Style(s.MinWidth(0)).Invalid(func() bool { return problemFn() != "" })
+		df.OnChange(func() {
+			picked := dateSig.Peek()
+			state.date = picked
+			day := picked.Format(dateLayout)
+			e, p := elemProps(slot.val.Peek())
+			if e == nil {
+				return
+			}
+			low, high := p.text("min"), p.text("max")
+			_, lowErr := time.Parse(dateLayout, low)
+			_, highErr := time.Parse(dateLayout, high)
+			switch {
+			case lowErr == nil && day < low:
+				state.note = "Choose " + spoken(low) + " or later"
+				noteSig.Set(state.note)
+			case highErr == nil && day > high:
+				state.note = "Choose " + spoken(high) + " or earlier"
+				noteSig.Set(state.note)
+			default:
+				state.note = ""
+				noteSig.Set("")
+				r.bind(e, p, "value", path, form).set(day)
+				r.settle()
+			}
+		})
+	})
+	ui.Watch(func() string {
+		e, p := elemProps(slot.val.Get())
+		if e == nil {
+			return ""
+		}
+		return words(r.bind(e, p, "value", path, form).get())
+	}, func(v, _ string) {
+		target := parseShown(v)
+		if !dateSig.Peek().Equal(target) {
+			state.date = target
+			dateSig.Set(target)
+		}
+	})
 }
 
-func (r *Reading) timer(c *ui.Context, field bound, p props, state *componentState) {
-	theme := c.Theme()
+func (r *Reading) timerSlot(slot *slotState, path, form string, state *componentState) {
+	c := ui.Current()
+	initEl, initP := elemProps(slot.val.Peek())
+	if initEl == nil {
+		return
+	}
+	field := r.bind(initEl, initP, "seconds", path, form)
 	left := math.Max(0, math.Round(amount(field.get())))
 	if !state.started {
 		state.started, state.number = true, left
@@ -785,78 +1226,239 @@ func (r *Reading) timer(c *ui.Context, field bound, p props, state *componentSta
 	if left > state.number {
 		state.number = left
 	}
-	if state.running && left > 0 {
-		if passed := math.Floor(c.Now().Sub(state.date).Seconds()); passed >= 1 {
-			left = math.Max(0, left-passed)
-			state.date = state.date.Add(time.Duration(passed) * time.Second)
-			field.set(left)
-		}
-		c.After(time.Second - c.Now().Sub(state.date))
+	if state.runningSig == nil {
+		state.runningSig = ui.NewSignal(state.running)
 	}
-	if left == 0 {
-		state.running = false
+	if state.numSig == nil {
+		state.numSig = ui.NewSignal(left)
 	}
-	label := p.text("label")
-	clock := fmt.Sprintf("%02d:%02d", int(left)/60, int(left)%60)
-	ui.Column(c).MinWidth(0).Gap(8).Role(ui.RoleGroup).Label(strings.TrimSpace(label + " timer")).Children(func() {
-		if label != "" {
-			ui.Text(c, label).FontSize(portrait.Reader.Field).FontWeight(500).TextColor(theme.TextMuted).MinWidth(0).Wrap()
+	runningSig := state.runningSig
+	leftSig := state.numSig
+	var cancel func()
+	stopTimer := func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
 		}
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Wrap().MinWidth(0).Children(func() {
-			ui.Text(c, clock).Font(portrait.FontMono).FontSize(portrait.Reader.Clock).FontWeight(600).TextColor(theme.Text).Shrink(0)
-			toggle := "Start"
-			if state.running {
-				toggle = "Pause"
+	}
+	ui.OnCleanup(stopTimer)
+	var scheduleTick func()
+	scheduleTick = func() {
+		stopTimer()
+		if !state.running {
+			return
+		}
+		cur := leftSig.Peek()
+		if cur <= 0 {
+			state.running = false
+			runningSig.Set(false)
+			return
+		}
+		delay := max(time.Millisecond, time.Second-c.Now().Sub(state.date))
+		cancel = c.After(delay, func() {
+			cancel = nil
+			if !state.running {
+				return
 			}
-			if portrait.ButtonWith(c.Key("toggle"), toggle, toggle, portrait.ButtonSpec{Look: portrait.ActionSecondary}).Disabled(left == 0).Clicked() && left > 0 {
-				state.running = !state.running
-				state.date = c.Now()
-				c.Services().Invalidate()
+			now := c.Now()
+			passed := math.Floor(now.Sub(state.date).Seconds())
+			if passed >= 1 {
+				next := math.Max(0, leftSig.Peek()-passed)
+				state.date = state.date.Add(time.Duration(passed) * time.Second)
+				leftSig.Set(next)
+				if next == 0 {
+					state.running = false
+					runningSig.Set(false)
+				}
+				e, p := elemProps(slot.val.Peek())
+				if e != nil {
+					r.bind(e, p, "seconds", path, form).set(next)
+					r.settle()
+				}
 			}
-			if portrait.ButtonWith(c.Key("reset"), "Reset", "Reset timer", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Disabled(left == state.number && !state.running).Clicked() {
-				state.running = false
-				field.set(state.number)
+			if state.running && leftSig.Peek() > 0 {
+				scheduleTick()
 			}
 		})
+	}
+
+	label := initP.text("label")
+	ui.Column().Key(path).Style(s.MinWidth(0), s.Gap(8)).Role(ui.RoleGroup).Label(strings.TrimSpace(label + " timer")).Children(func() {
+		if label != "" {
+			ui.Text(label).Style(s.FontSize(defaultTokens.Reader.Field), s.FontWeight(500), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
+		}
+		ui.Row().Style(s.Gap(12), s.Align(s.Center), s.Wrap(true), s.MinWidth(0)).Children(func() {
+			ui.Text(func() string {
+				sec := int(leftSig.Get())
+				return fmt.Sprintf("%02d:%02d", sec/60, sec%60)
+			}).Style(s.Font(portrait.FontMono), s.FontSize(defaultTokens.Reader.Clock), s.FontWeight(600), s.TextColor(s.Palette.Text), s.NoShrink(true))
+			ui.Show(runningSig.Get, func() {
+				portrait.ButtonWith("Pause", "Pause", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Key("toggle").
+					Disabled(func() bool { return leftSig.Get() == 0 }).
+					OnClick(func() {
+						state.running = false
+						stopTimer()
+						runningSig.Set(false)
+					})
+			}, func() {
+				portrait.ButtonWith("Start", "Start", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Key("toggle").
+					Disabled(func() bool { return leftSig.Get() == 0 }).
+					OnClick(func() {
+						if leftSig.Peek() <= 0 {
+							return
+						}
+						state.running = true
+						state.date = c.Now()
+						state.now = c.Now
+						runningSig.Set(true)
+						scheduleTick()
+					})
+			})
+			portrait.ButtonWith("Reset", "Reset timer", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Key("reset").
+				Disabled(func() bool { return leftSig.Get() == state.number && !runningSig.Get() }).
+				OnClick(func() {
+					state.running = false
+					stopTimer()
+					runningSig.Set(false)
+					leftSig.Set(state.number)
+					e, p := elemProps(slot.val.Peek())
+					if e != nil {
+						r.bind(e, p, "seconds", path, form).set(state.number)
+						r.settle()
+					}
+				})
+		})
+	})
+
+	ui.Watch(func() float64 {
+		e, p := elemProps(slot.val.Get())
+		if e == nil {
+			return 0
+		}
+		return math.Max(0, math.Round(amount(r.bind(e, p, "seconds", path, form).get())))
+	}, func(v, _ float64) {
+		if v > state.number {
+			state.number = v
+		}
+		if leftSig.Peek() != v {
+			leftSig.Set(v)
+		}
+		if v == 0 && state.running {
+			state.running = false
+			stopTimer()
+			runningSig.Set(false)
+		}
 	})
 }
 
-var confetti = portrait.Reader.Charts
+func (r *Reading) flashcardSlot(slot *slotState, path string, depth int, at place, state *componentState) {
+	if state.flippedSig == nil {
+		state.flippedSig = ui.NewSignal(state.flipped)
+	}
+	flippedSig := state.flippedSig
+	card := ui.Column().Key(path).Style(
+		s.MinWidth(0), s.MinHeight(160), s.Padding(20), s.Gap(8),
+		s.Radius(portrait.Radii.L), s.BorderWidth(1), s.BorderColor(s.Palette.Text.Alpha(0.08)),
+		s.Background(s.Palette.Surface), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+	).Focusable().Role(ui.RoleButton).Label(func() string {
+		_, p := elemProps(slot.val.Get())
+		side, other := "front", "back"
+		if flippedSig.Get() {
+			side, other = other, side
+		}
+		return strings.TrimSpace(p.text(side) + " Flashcard, " + side + " side. Press to show the " + other + ".")
+	})
+	if at.row {
+		card.Style(s.Grow(1), s.Basis(rowShare))
+	}
+	inner := place{compact: true, nested: true, form: at.form, pressable: at.pressable + 1}
+	renderSide := func(side string) {
+		ui.Dynamic(func() {
+			_, p := elemProps(slot.val.Get())
+			if text, ok := p.value(side).(string); ok {
+				ui.Text(text).Key(side).Style(s.Font(portrait.FontSans), s.FontSize(defaultTokens.Reader.Flip), s.FontWeight(600), s.TextColor(s.Palette.Text), s.TextAlign(s.Center), s.MinWidth(0))
+			} else {
+				sideSlot := r.slots[path+"/"+side]
+				ui.Column().Key(side).Style(s.MinWidth(0), s.AlignSelf(s.Stretch)).Children(func() {
+					if sideSlot != nil {
+						r.spanSlots(sideSlot, depth, inner, func() float32 { return groupGap }, func() bool { return true }, treatment{})
+					} else {
+						r.stack(p.value(side), path+"/"+side, depth, inner, groupGap, true)
+					}
+				})
+			}
+			if side == "front" {
+				if hint := p.text("hint"); hint != "" {
+					ui.Text(hint).Key("hint").Style(s.FontSize(defaultTokens.Reader.Label), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center), s.MinWidth(0))
+				}
+			}
+		})
+	}
+	card.Children(func() {
+		ui.Show(flippedSig.Get, func() {
+			renderSide("back")
+		}, func() {
+			renderSide("front")
+		})
+	})
+	card.OnClick(func() {
+		next := !flippedSig.Peek()
+		state.flipped = next
+		flippedSig.Set(next)
+	})
+}
 
-func (r *Reading) celebration(c *ui.Context, when bool, state *componentState) {
-	turned := when && !state.flipped && state.started
-	state.flipped, state.started = when, true
-	if c.Preferences().ReduceMotion || !when {
-		state.running = false
-		return
+var confetti = defaultTokens.Reader.Charts
+
+func (r *Reading) celebrationSlot(slot *slotState, state *componentState) {
+	c := ui.Current()
+	if state.runningSig == nil {
+		state.runningSig = ui.NewSignal(false)
 	}
-	if turned {
-		state.running, state.date = true, c.Now()
-	}
-	if !state.running {
-		return
-	}
+	runningSig := state.runningSig
 	duration := portrait.Motion.Celebration
-	if c.Now().Sub(state.date) >= duration {
-		state.running = false
-		return
-	}
-	ui.Column(c).Height(0).AlignSelf(ui.Stretch).AccessHidden(true).Draw(func(painter *ui.Painter, box ui.Rect) {
-		passed := painter.Now().Sub(state.date)
-		if passed >= duration {
+
+	ui.Watch(func() bool {
+		_, p := elemProps(slot.val.Get())
+		return p.on("when")
+	}, func(when, _ bool) {
+		turned := when && !state.flipped && state.started
+		state.flipped, state.started = when, true
+		if c.Preferences().ReduceMotion || !when {
 			state.running = false
+			if runningSig.Peek() {
+				runningSig.Set(false)
+			}
 			return
 		}
-		painter.AnimationFrame()
-		progress := float32(passed) / float32(duration)
-		for i := range 48 {
-			seed := float64(i)
-			spread := float32(math.Sin(seed*12.9898)*0.5 + 0.5)
-			speed := float32(math.Sin(seed*78.233)*0.5+0.5)*0.6 + 0.4
-			sway := float32(math.Sin(seed+float64(progress)*8)) * 10
-			x := box.X + box.W*spread + sway
-			y := box.Y + progress*speed*260 - 20
-			painter.Fill(ui.Rect{X: x, Y: y, W: 6, H: 10}, confetti[i%len(confetti)].Alpha(1-progress), 2)
+		if turned {
+			state.running, state.date = true, c.Now()
+			runningSig.Set(true)
 		}
+	})
+
+	ui.Show(runningSig.Get, func() {
+		ui.Column().Style(s.Height(0), s.AlignSelf(s.Stretch)).AccessHidden(true).Draw(func(painter *ui.Painter, box ui.Rect) {
+			if !state.running || painter.ReduceMotion() {
+				state.running = false
+				return
+			}
+			passed := painter.Now().Sub(state.date)
+			if passed >= duration {
+				state.running = false
+				return
+			}
+			painter.RepaintNext()
+			progress := float32(passed) / float32(duration)
+			for i := range 48 {
+				seed := float64(i)
+				spread := float32(math.Sin(seed*12.9898)*0.5 + 0.5)
+				speed := float32(math.Sin(seed*78.233)*0.5+0.5)*0.6 + 0.4
+				sway := float32(math.Sin(seed+float64(progress)*8)) * 10
+				x := box.X + box.W*spread + sway
+				y := box.Y + progress*speed*260 - 20
+				painter.Fill(ui.Rect{X: x, Y: y, W: 6, H: 10}, confetti[i%len(confetti)].Alpha(1-progress), 2)
+			}
+		})
 	})
 }

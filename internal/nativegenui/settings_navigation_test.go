@@ -27,25 +27,26 @@ func genuiSettingsModel(on bool) nativeui.Model {
 	}
 }
 
-func openGenUISettingsFixture(t *testing.T, width int, on bool) (*ui.Tester, *nativeui.Shell, *nativeui.Model) {
+func openGenUISettingsFixture(t *testing.T, width int, on bool) (*ui.Tester, *nativeui.Shell, *nativeui.ShellState) {
 	t.Helper()
 	shell := new(nativeui.Shell)
 	model := genuiSettingsModel(on)
 	settings := workspace.DefaultSettings()
 	settings.GenUI.Backend = genui.BackendAntigravity
 	page := SceneSettingsPage(settings)
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{Settings: []nativeui.SettingsPage{page}})
-	}, width, 820)
+	var state *nativeui.ShellState
+	app := ui.NewTester(func() {
+		state = shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{Settings: []nativeui.SettingsPage{page}})
+	}, float32(width), 820)
 	app.Frame()
-	return app, shell, &model
+	return app, shell, state
 }
 
 func TestPluginsBreadcrumbIsAnInlineLink(t *testing.T) {
 	app, shell, _ := openGenUISettingsFixture(t, 1280, true)
 	shell.OpenSettings("genui")
 	app.Frame()
-	crumb, ok := app.Access("Back to Plugins")
+	crumb, ok := app.AccessNamed("Back to Plugins")
 	if !ok {
 		t.Fatal("the Plugins breadcrumb is missing")
 	}
@@ -70,7 +71,7 @@ func TestGenUISettingsConfigureOpensPluginDetailWithoutASectionList(t *testing.T
 		t.Fatal(err)
 	}
 	app.Frame()
-	if _, ok := app.Access("Back to Plugins"); !ok {
+	if _, ok := app.AccessNamed("Back to Plugins"); !ok {
 		t.Fatal("Configure did not open the GenUI plugin detail")
 	}
 	if _, ok := app.AccessByRole(ui.RoleTabList, "GenUI sections"); ok {
@@ -79,7 +80,7 @@ func TestGenUISettingsConfigureOpensPluginDetailWithoutASectionList(t *testing.T
 	if _, ok := app.AccessByRole(ui.RoleMenuButton, "GenUI section"); ok {
 		t.Fatal("GenUI still shows a section Select")
 	}
-	if _, ok := app.Access("Test & Refresh"); !ok {
+	if _, ok := app.AccessNamed("Test & Refresh"); !ok {
 		t.Fatal("Configure did not open the GenUI backend settings")
 	}
 	if _, ok := app.AccessByRole(ui.RoleTab, "GenUI"); ok {
@@ -98,22 +99,22 @@ func TestGenUISettingsLegacyLinkRespectsThePluginSwitch(t *testing.T) {
 	app, shell, model := openGenUISettingsFixture(t, 1280, true)
 	shell.OpenSettings("genui")
 	app.Frame()
-	if _, ok := app.Access("Test & Refresh"); !ok {
+	if _, ok := app.AccessNamed("Test & Refresh"); !ok {
 		t.Fatal("the old genui link did not open the plugin detail")
 	}
-	if _, ok := app.Access("Back to Plugins"); !ok {
+	if _, ok := app.AccessNamed("Back to Plugins"); !ok {
 		t.Fatal("the old genui link did not nest GenUI under Plugins")
 	}
-	model.GenUI = false
+	model.GenUI.Set(false)
 	shell.OpenSettings("genui")
 	app.Frame()
 	if !app.Focused("Enable GenUI") {
 		t.Fatal("the disabled link did not locate the GenUI switch")
 	}
-	if _, ok := app.Access("Configure GenUI"); ok {
+	if _, ok := app.AccessNamed("Configure GenUI"); ok {
 		t.Fatal("the disabled plugin still offered a Configure link")
 	}
-	if _, ok := app.Access("Test & Refresh"); ok {
+	if _, ok := app.AccessNamed("Test & Refresh"); ok {
 		t.Fatal("the disabled link opened GenUI settings")
 	}
 }
@@ -126,20 +127,20 @@ func TestGenUISettingsSearchResultsOpenThePluginDetail(t *testing.T) {
 	app.Frame()
 	app.Type("backend")
 	app.Frame()
-	if link, ok := app.Access("Open GenUI"); !ok || !link.Focusable {
+	if link, ok := app.AccessNamed("Open GenUI"); !ok || !link.Focusable {
 		t.Fatalf("the result did not identify the GenUI plugin: %v", app.Texts())
 	}
-	if _, ok := app.Access("Open GenUI / GenUI"); ok {
+	if _, ok := app.AccessNamed("Open GenUI / GenUI"); ok {
 		t.Fatal("a single-section plugin still repeats its section in the path")
 	}
-	if _, ok := app.Access("Test & Refresh"); !ok && !app.HasText("Agent backend") && !app.HasText("Backend") {
+	if _, ok := app.AccessNamed("Test & Refresh"); !ok && !app.HasText("Agent backend") && !app.HasText("Backend") {
 		t.Fatal("search did not show the real backend controls")
 	}
 	if err := app.Click("Open GenUI"); err != nil {
 		t.Fatal(err)
 	}
 	app.Frame()
-	if _, ok := app.Access("Back to Plugins"); !ok {
+	if _, ok := app.AccessNamed("Back to Plugins"); !ok {
 		t.Fatal("opening the result did not enter the plugin detail")
 	}
 	if _, ok := app.AccessByRole(ui.RoleTabList, "GenUI sections"); ok {
@@ -160,12 +161,12 @@ func TestGenUISettingsCommandOpensThePluginDetail(t *testing.T) {
 	}
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
-	if _, ok := app.Access("Test & Refresh"); !ok {
+	if _, ok := app.AccessNamed("Test & Refresh"); !ok {
 		t.Fatal("the command did not reach the GenUI plugin detail")
 	}
 	app.Key(0, ui.KeyEscape)
 	app.Frame()
-	model.GenUI = false
+	model.GenUI.Set(false)
 	app.Key(ui.Cmd, ui.KeyK)
 	app.Type("settings: genui")
 	app.Frame()
@@ -252,10 +253,10 @@ func TestGenUISettingsNarrowWindowHasNoSectionSelect(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleMenuButton, "GenUI section"); ok {
 		t.Fatal("narrow GenUI detail still has a section Select")
 	}
-	if _, ok := app.Access("Back to Plugins"); !ok {
+	if _, ok := app.AccessNamed("Back to Plugins"); !ok {
 		t.Fatal("narrow GenUI detail lost the Plugins breadcrumb")
 	}
-	if _, ok := app.Access("Test & Refresh"); !ok {
+	if _, ok := app.AccessNamed("Test & Refresh"); !ok {
 		t.Fatal("narrow GenUI detail did not show backend settings")
 	}
 }

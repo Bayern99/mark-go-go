@@ -42,7 +42,16 @@ func TestInlineSaveAnywayWritesAndConfirmsSaved(t *testing.T) {
 	doc := mainActive(w)
 	editFeedbackDocument(t, host, w, "keep my version")
 	feedbackFile(t, filepath.Dir(doc.Path), filepath.Base(doc.Path), "external change")
-	mygo.RunOnMain(func() { w.saveConflict(doc.ID, false) })
+	var clickErr error
+	mygo.RunOnMain(func() {
+		w.snapshot.Documents[0].Conflict = true
+		app := ui.NewTester(w.View, 1100, 720)
+		app.Frame()
+		clickErr = app.Click("Save Anyway")
+	})
+	if clickErr != nil {
+		t.Fatal(clickErr)
+	}
 	assertSavedFeedback(t, host, w, doc.Path, "keep my version", true)
 }
 

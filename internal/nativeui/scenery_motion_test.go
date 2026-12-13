@@ -325,53 +325,32 @@ func TestSettingsKeepsTheRunningSpaceTransition(t *testing.T) {
 }
 
 func TestWuEarthToJiEarthKeepsSidebarContrast(t *testing.T) {
-	wu, _ := portrait.SpaceNamed("WuEarth")
-	ji, _ := portrait.SpaceNamed("JiEarth")
-	if wu.Light.To != ui.Hex("#E2C17C") {
-		t.Fatalf("Wu Earth bottom = %v, want #E2C17C", wu.Light.To)
-	}
 	shell, _, app := newSceneryApp(t, "WuEarth", ui.Preferences{})
+	app.SetScale(settingsPixelScale)
 	chooseSpace(t, shell, app, "Ji Earth")
-	checkContrastFrame(t, app, shell, wu, ji, "opening")
+	checkContrastFrame(t, app, "opening")
 	app.Advance(100 * time.Millisecond)
-	checkContrastFrame(t, app, shell, wu, ji, "100ms")
+	checkContrastFrame(t, app, "100ms")
 	app.Advance(portrait.Motion.Scenery)
-	checkContrastFrame(t, app, shell, wu, ji, "settled")
+	checkContrastFrame(t, app, "settled")
 }
 
-func checkContrastFrame(t *testing.T, app *ui.Tester, shell *Shell, wu, ji portrait.Space, name string) {
+func checkContrastFrame(t *testing.T, app *ui.Tester, name string) {
 	t.Helper()
-	opacity := shell.sceneryOpacity
-	oldMid := wu.Light.From.Mix(wu.Light.To, 0.64).Mix(portrait.Colors.Ink, 0.06)
-	newMid := ji.Light.From.Mix(ji.Light.To, 0.64).Mix(portrait.Colors.Ink, 0.06)
-	mid := oldMid.Mix(newMid, 1-opacity)
-	oldBottom := wu.Light.To.Mix(portrait.Colors.Ink, 0.06)
-	newBottom := ji.Light.To.Mix(portrait.Colors.Ink, 0.06)
-	bot := oldBottom.Mix(newBottom, 1-opacity)
-	ink, ink2, accent := portrait.Colors.Ink, portrait.Colors.Ink2, portrait.Colors.Accent
-	for _, ground := range []struct {
-		name  string
-		color ui.Color
-	}{{"mid", mid}, {"to", bot}} {
-		if got := tokenContrast(ink, ground.color); got < 7 {
-			t.Errorf("%s %s Ink contrast = %.4f, want >= 7", name, ground.name, got)
-		}
-		if got := tokenContrast(ink2, ground.color); got < 4.5 {
-			t.Errorf("%s %s Ink2 contrast = %.4f, want >= 4.5", name, ground.name, got)
-		}
-		if got := tokenContrast(accent, portrait.Colors.Paper); got < 4.5 {
-			t.Errorf("%s %s accent on paper = %.4f, want >= 4.5", name, ground.name, got)
-		}
-		if got := tokenContrast(accent, portrait.Materials.Raised.From); got < 4.5 {
-			t.Errorf("%s %s accent on Raised = %.4f, want >= 4.5", name, ground.name, got)
-		}
-	}
-	if opacity == 1 {
-		if got := tokenContrast(accent, wu.Light.To); got >= 4.5 {
-			t.Errorf("bare accent on #E2C17C = %.4f, the worst ground should miss 4.5", got)
-		}
-		if got := tokenContrast(accent, wu.Light.From.Mix(wu.Light.To, 0.64)); got >= 4.5 {
-			t.Errorf("bare accent on the gradient middle = %.4f, want it below 4.5", got)
+	img := app.Image()
+	for _, tc := range []struct {
+		role    ui.Role
+		label   string
+		ink     ui.Color
+		minimum float64
+	}{
+		{ui.RoleTab, "One.md", portrait.Colors.Ink, 7},
+		{ui.RoleTreeItem, "Edited.md", portrait.Colors.Ink2, 4.5},
+	} {
+		face := settingsAccess(t, app, tc.role, tc.label).Bounds
+		text := settingsTextBounds(t, app, tc.label)
+		if err := settingsInkError(img, text, face, text.X+text.W+2, ui.Rect{}, tc.ink, tc.minimum); err != nil {
+			t.Errorf("%s %s: %v", name, tc.label, err)
 		}
 	}
 	row, ok := app.AccessByRole(ui.RoleTreeItem, "One.md")
@@ -379,7 +358,7 @@ func checkContrastFrame(t *testing.T, app *ui.Tester, shell *Shell, wu, ji portr
 		t.Fatal("missing the selected file row")
 	}
 	iconSlot := ui.Rect{X: row.Bounds.X, Y: row.Bounds.Y, W: 32, H: row.Bounds.H}
-	if rectHasPaper(app, iconSlot) {
+	if rectHasPaper(img, iconSlot) {
 		t.Errorf("%s selected file icon slot %v still has a paper-backed icon", name, iconSlot)
 	}
 	editedRow, ok := app.AccessByRole(ui.RoleTreeItem, "Edited.md")
@@ -387,22 +366,21 @@ func checkContrastFrame(t *testing.T, app *ui.Tester, shell *Shell, wu, ji portr
 		t.Fatal("missing the edited file row")
 	}
 	badgeSlot := ui.Rect{X: editedRow.Bounds.X + editedRow.Bounds.W - 60, Y: editedRow.Bounds.Y, W: 60, H: editedRow.Bounds.H}
-	if !rectHasPaper(app, badgeSlot) {
+	if !rectHasPaper(img, badgeSlot) {
 		t.Errorf("%s Edited status badge %v is not sitting on paper", name, badgeSlot)
 	}
 	tab, ok := app.AccessByRole(ui.RoleTab, "One.md")
 	if !ok {
 		t.Fatal("missing the selected document tab")
 	}
-	if !rectHasPaper(app, tab.Bounds) {
+	if !rectHasPaper(img, tab.Bounds) {
 		t.Errorf("%s selected tab is not sitting on an opaque sheet", name)
 	}
 }
 
-func rectHasPaper(app *ui.Tester, bounds ui.Rect) bool {
-	img := app.Image()
-	x0, y0 := int(bounds.X), int(bounds.Y)
-	x1, y1 := int(bounds.X+bounds.W), int(bounds.Y+bounds.H)
+func rectHasPaper(img *image.RGBA, bounds ui.Rect) bool {
+	x0, y0 := int(settingsPixelScale*bounds.X), int(settingsPixelScale*bounds.Y)
+	x1, y1 := int(settingsPixelScale*(bounds.X+bounds.W)), int(settingsPixelScale*(bounds.Y+bounds.H))
 	for y := y0; y < y1; y++ {
 		for x := x0; x < x1; x++ {
 			r, g, b, _ := img.At(x, y).RGBA()

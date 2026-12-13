@@ -19,13 +19,12 @@ func openResearchDockModel() nativeui.Model {
 func TestResearchDockKeepsTheDocumentMountedThroughReversal(t *testing.T) {
 	var shell nativeui.Shell
 	m := openResearchDockModel()
-	mounts := 0
+	m.Workspace.Documents[0].ViewMode = "markdown"
+	var source motionDocument
 	var saved []string
 	a := nativeui.Actions{SetPreference: func(_, value string) { saved = append(saved, value) }}
 	slots := nativeui.Slots{
-		Document: func(c *ui.Context) {
-			ui.Local(ui.Box(c).Fill(), "document", func() int { mounts++; return mounts })
-		},
+		Document: source.draw,
 		Research: func(c *ui.Context) { ui.Text(c, "Research content") },
 	}
 	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, m, a, slots) }, 1360, 820)
@@ -37,6 +36,7 @@ func TestResearchDockKeepsTheDocumentMountedThroughReversal(t *testing.T) {
 		}
 	}
 	docked := page()
+	checkPosition := source.positionCheck(t, app)
 	panel := mustAccess(t, app, ui.RoleComplementary, "Feynman research").Bounds
 	toggle()
 	if _, ok := app.AccessByRole(ui.RoleComplementary, "Feynman research"); ok {
@@ -48,6 +48,7 @@ func TestResearchDockKeepsTheDocumentMountedThroughReversal(t *testing.T) {
 	if mid.X != docked.X || mid.W <= docked.W || mid.W >= docked.W+panel.W {
 		t.Fatalf("document jumped while closing: docked %v mid %v", docked, mid)
 	}
+	checkPosition("before reversal")
 	toggle()
 	if after := page(); after != mid {
 		t.Fatalf("reversal jumped from %v to %v", mid, after)
@@ -56,6 +57,7 @@ func TestResearchDockKeepsTheDocumentMountedThroughReversal(t *testing.T) {
 	if page() != docked || len(saved) != 2 || saved[0] != "on" || saved[1] != "off" {
 		t.Fatalf("reopened bounds %v, saved preferences %q", page(), saved)
 	}
+	checkPosition("after reversal")
 	toggle()
 	app.Advance(time.Second)
 	wide := page()
@@ -68,9 +70,10 @@ func TestResearchDockKeepsTheDocumentMountedThroughReversal(t *testing.T) {
 		t.Fatalf("opening skipped intermediate widths: %v", got)
 	}
 	app.Advance(time.Second)
-	if mounts != 1 || page() != docked {
-		t.Fatalf("document mounted %d times; final bounds %v, want %v", mounts, page(), docked)
+	if page() != docked {
+		t.Fatalf("final document bounds %v, want %v", page(), docked)
 	}
+	checkPosition("after reopening")
 }
 
 func TestResearchDockSkipsMotionForShortcutsResizeAndReducedMotion(t *testing.T) {

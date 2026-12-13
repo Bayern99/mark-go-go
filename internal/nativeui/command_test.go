@@ -661,10 +661,15 @@ func TestCommandBarKeyboardScrollsByWholeRowsOnlyWhenNeeded(t *testing.T) {
 	}
 	app.Frame()
 	assertCommandResultsWholeRows(t, app, 820)
-	before := snapshot()
-	if len(before) == 0 {
-		t.Fatal("no visible rows before KeyUp")
+	rows := visibleCommandRows(app, viewport.Bounds)
+	if len(rows) < 2 || rows[1].PosInSet != rows[0].PosInSet+1 {
+		t.Fatal("need two consecutive visible rows before KeyUp")
 	}
+	stride := rows[1].Bounds.Y - rows[0].Bounds.Y
+	if stride <= 0 {
+		t.Fatalf("consecutive rows have invalid stride %v", stride)
+	}
+	before := snapshot()
 	app.Key(0, ui.KeyUp)
 	app.Frame()
 	after := snapshot()
@@ -686,8 +691,8 @@ func TestCommandBarKeyboardScrollsByWholeRowsOnlyWhenNeeded(t *testing.T) {
 	for name, y := range scrolled {
 		if _, ok := before[name]; ok {
 			shared++
-			if d := y - before[name]; d < 36.5 || d > 37.5 {
-				t.Errorf("row %q shifted by %v scrolling up, want one whole row stride 37", name, d)
+			if shift := y - before[name]; shift < stride-0.5 || shift > stride+0.5 {
+				t.Errorf("row %q shifted by %v scrolling up, want one whole row stride %v", name, shift, stride)
 			}
 		}
 	}

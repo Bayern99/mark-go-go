@@ -158,6 +158,22 @@ func TestVerifyFastRunsRootInvariantsAndTargetedPackages(t *testing.T) {
 		}
 	})
 
+	t.Run("whole_repository", func(t *testing.T) {
+		got, err := runWithStubs(t, false, false, "./...")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tests []string
+		for _, call := range got {
+			if strings.HasPrefix(call, "go test ") {
+				tests = append(tests, call)
+			}
+		}
+		if len(tests) != 1 || !strings.Contains(tests[0], "./...") || !slices.Contains(got, "go vet ./...") {
+			t.Fatalf("expected vet and one test run covering the root and all packages, got %v", got)
+		}
+	})
+
 	t.Run("without_packages", func(t *testing.T) {
 		got, err := runWithStubs(t, false, false)
 		if err != nil {

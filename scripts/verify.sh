@@ -42,8 +42,10 @@ check_gofmt() {
 fast() {
   check_gofmt
 
-  echo "==> Checking root invariants and comment ratchet"
-  go test . -count=1
+  if [[ "$#" != 1 || "$1" != ./... ]]; then
+    echo "==> Checking root invariants and comment ratchet"
+    go test . -count=1
+  fi
 
   if [ "$#" -gt 0 ]; then
     echo "==> Running go vet on target packages"

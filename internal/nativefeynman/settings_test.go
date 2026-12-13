@@ -8,6 +8,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -52,7 +53,7 @@ func TestMCPServerValidationRequiresURLHostOrStdioCommand(t *testing.T) {
 func TestMCPFormUsesValidatedSegmentedTransportAndCheckbox(t *testing.T) {
 	p := fixtureSettingsPanel()
 	p.mcpAddOpen = true
-	app := ui.NewTester(func(c *ui.Context) { p.mcpSettings(c) }, 800, 1000)
+	app := ui.NewTester(func() { p.mcpSettings() }, 800, 1000)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleRadioGroup, "MCP transport"); !ok {
 		t.Fatal("MCP transport is not an accessible segmented radio group")
@@ -66,7 +67,7 @@ func TestMCPFormUsesValidatedSegmentedTransportAndCheckbox(t *testing.T) {
 	if app.HasText("Enter a valid http:// or https:// URL with a host.") {
 		t.Fatal("untouched blank MCP URL showed a premature validation message")
 	}
-	p.serverURL = "notaurl"
+	p.serverURLSignal().Set("notaurl")
 	app.Frame()
 	if !app.HasText("Enter a valid http:// or https:// URL with a host.") {
 		t.Fatal("invalid MCP URL has no inline validation message")
@@ -78,7 +79,7 @@ func TestSettingsLoadingAndProviderControls(t *testing.T) {
 	p.state.cliBusy = true
 	p.state.cliModels = nil
 	p.state.models = nil
-	models := ui.NewTester(func(c *ui.Context) { p.modelSettings(c) }, 800, 1000)
+	models := ui.NewTester(func() { p.modelSettings() }, 800, 1000)
 	models.Frame()
 	loading, ok := models.AccessByRole(ui.RoleGroup, "Loading models…")
 	if !ok || !loading.Busy || models.HasText("No models yet") {
@@ -87,7 +88,7 @@ func TestSettingsLoadingAndProviderControls(t *testing.T) {
 
 	p = fixtureSettingsPanel()
 	p.searchProvider = "auto"
-	search := ui.NewTester(func(c *ui.Context) { p.searchSettings(c) }, 800, 1000)
+	search := ui.NewTester(func() { p.searchSettings() }, 800, 1000)
 	search.Frame()
 	if _, ok := search.AccessByRole(ui.RoleMenuButton, "Search provider"); !ok {
 		t.Fatal("search provider is not an enumerable select")
@@ -99,8 +100,8 @@ func TestSettingsLoadingAndProviderControls(t *testing.T) {
 
 func TestSettingsGroupModelsByProviderWithOneSignOut(t *testing.T) {
 	p := fixtureSettingsPanel()
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() { p.modelSettings(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() { p.modelSettings() })
 	}, 1280, 1600)
 	app.Frame()
 	for _, group := range []string{"Anthropic models", "OpenAI models", "Local models"} {
@@ -127,7 +128,7 @@ func TestSettingsGroupModelsByProviderWithOneSignOut(t *testing.T) {
 		t.Error("other models offer no Set default")
 	}
 	for _, name := range []string{"Pin Claude Opus 4.1", "Show GPT-5.4 in Picker"} {
-		if _, ok := app.Access(name); !ok {
+		if _, ok := app.AccessNamed(name); !ok {
 			t.Errorf("missing %q", name)
 		}
 	}
@@ -148,16 +149,16 @@ func TestSettingsGroupModelsByProviderWithOneSignOut(t *testing.T) {
 
 func TestSettingsPrefillServiceTierAndCollapseStatusSections(t *testing.T) {
 	p := fixtureSettingsPanel()
-	models := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() { p.modelSettings(c) })
+	models := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() { p.modelSettings() })
 	}, 1280, 1600)
 	models.Frame()
 	if tier, ok := models.AccessByRole(ui.RoleMenuButton, "Service tier"); !ok || !models.HasText("Priority") {
 		t.Fatalf("service tier control = %+v, want the CLI's priority", tier)
 	}
 	p = fixtureSettingsPanel()
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() { p.statusSettings(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() { p.statusSettings() })
 	}, 1280, 1600)
 	app.Frame()
 	if app.HasText("Pi runtime") {
@@ -179,7 +180,7 @@ func TestSettingsPrefillServiceTierAndCollapseStatusSections(t *testing.T) {
 func TestMCPFormCancelHasARaisedFace(t *testing.T) {
 	p := fixtureSettingsPanel()
 	p.mcpAddOpen = true
-	app := ui.NewTester(func(c *ui.Context) { p.mcpSettings(c) }, 800, 1000)
+	app := ui.NewTester(func() { p.mcpSettings() }, 800, 1000)
 	app.Frame()
 	cancel, ok := app.AccessByRole(ui.RoleButton, "Cancel adding MCP server")
 	if !ok {

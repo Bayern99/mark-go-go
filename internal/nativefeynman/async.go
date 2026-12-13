@@ -60,4 +60,5 @@ func (p *panel) finishAsync(id, result string, err error) {
 		now = p.now
 	}
 	p.asyncOperation(id).Finish(result, err, now())
+	p.state.bumpAsync()
 }

@@ -158,14 +158,18 @@ func AsyncButton(key, title, label string, spec AsyncButtonSpec) ui.Element {
 	}
 	ink := pressLook(b, look, spec.Button.Selected, spec.Button.Disabled)
 	if !spec.Button.Disabled && spec.Button.DangerText {
-		b.Style(s.TextColor(s.Palette.Danger))
+		c := ui.Current()
+		b.Style(s.Dynamic(func() s.Attr {
+			danger := TokensOf(c).Tones.Danger.Ink
+			return s.Of(s.TextColor(danger), s.Hover(s.TextColor(danger)), s.Pressed(s.TextColor(danger)))
+		}))
 		ink = s.Palette.Danger
 	} else if !spec.Button.Disabled && spec.Button.Ink.IsSet() {
 		c := ui.Current()
 		customInk := spec.Button.Ink
-		b.Style(s.TextColor(customInk), s.Dynamic(func() s.Attr {
+		b.Style(s.Dynamic(func() s.Attr {
 			hi := TokensOf(c).looks[look].hoverInk
-			return s.Of(s.Hover(s.TextColor(hi)), s.Pressed(s.TextColor(hi)), s.FocusVisible(s.TextColor(hi)))
+			return s.Of(s.TextColor(customInk), s.Hover(s.TextColor(hi)), s.Pressed(s.TextColor(hi)), s.FocusVisible(s.TextColor(hi)))
 		}))
 		ink = customInk
 	}

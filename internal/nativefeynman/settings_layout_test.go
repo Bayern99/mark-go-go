@@ -8,6 +8,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,12 +16,12 @@ func settingsSurface(t *testing.T, p *panel, width int) *ui.Tester {
 	t.Helper()
 	state := p.readiness
 	p.readinessFn = func() readiness.Readiness { return state }
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			p.drawSettingsHead(c, nativeui.SettingsQuery{})
-			p.drawSettingsPage(c, "models", nativeui.SettingsQuery{})
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			p.drawSettingsHead(nativeui.SettingsQuery{})
+			p.drawSettingsPage("models", nativeui.SettingsQuery{})
 		})
-	}, width, 900)
+	}, float32(width), 900)
 	app.Frame()
 	return app
 }
@@ -141,7 +142,7 @@ func TestTheFeynmanModelsKeepOneMissingReason(t *testing.T) {
 	}
 }
 
-func insideAccess(t *testing.T, app *ui.Tester, within ui.Rect, role ui.Role, name string) ui.AccessInfo {
+func insideAccess(t *testing.T, app *ui.Tester, within ui.Rect, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	for _, info := range app.AccessAll() {
 		if info.Role == role && info.Name == name && uitest.Inside(info.Bounds, within) {

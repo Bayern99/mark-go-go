@@ -11,6 +11,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -47,7 +48,7 @@ func TestComposerEnterClearsDraftOnlyAfterAcceptedSubmission(t *testing.T) {
 			if tc.prepare != nil {
 				tc.prepare(p)
 			}
-			app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+			app := ui.NewTester(func() { p.composer() }, 640, 600)
 			app.Frame()
 			if err := app.Click("Research prompt"); err != nil {
 				t.Fatal(err)
@@ -97,10 +98,10 @@ func TestManyAttachmentChipsStayBoundedAndHideIneligibleDocument(t *testing.T) {
 	for i := 0; i < 18; i++ {
 		p.state.sources = append(p.state.sources, fmt.Sprintf("/workspace/sources/source-%02d.pdf", i))
 	}
-	app := ui.NewTester(func(c *ui.Context) { drawFixturePane(c, p, 376, 272) }, 480, 360)
+	app := ui.NewTester(func() { drawFixturePane(p, 376, 272) }, 480, 360)
 	app.Frame()
 	for _, target := range []struct {
-		role ui.Role
+		role ui.AccessRole
 		name string
 	}{{ui.RoleTextField, "Research prompt"}, {ui.RoleButton, "Send research prompt"}} {
 		info, ok := app.AccessByRole(target.role, target.name)
@@ -109,7 +110,7 @@ func TestManyAttachmentChipsStayBoundedAndHideIneligibleDocument(t *testing.T) {
 		}
 	}
 	attachments, ok := app.AccessByRole(ui.RoleScroll, "Attached research sources")
-	if !ok || attachments.Bounds.H > 2*portrait.Sizes.Regular+portrait.Editor.Hairline {
+	if !ok || attachments.Bounds.H > 2*portrait.Sizes.Regular+portrait.Hairline {
 		t.Fatalf("attachment area = %+v, present=%t; want at most two rows", attachments, ok)
 	}
 	if _, ok := app.AccessByRole(ui.RoleButton, "Remove active document from the research prompt"); ok {
@@ -125,51 +126,52 @@ func TestStreamingChatFollowsOnlyWhileReaderIsAtBottom(t *testing.T) {
 	p.state.draft = ""
 	p.state.status = statusWorking
 	p.state.messages = nil
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { p.chat(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.chat() })
 	}, 480, 360)
 	app.Frame()
 	paragraph := func(i int) string {
 		return fmt.Sprintf("Paragraph %d: streamed research content with enough words to occupy a full line.", i)
 	}
 	for i := 1; i <= 30; i++ {
-		p.state.messages = append(p.state.messages, message{kind: "assistant", messageID: fmt.Sprintf("stream-%d", i), text: paragraph(i)})
+		p.state.appendMessage(message{kind: "assistant", messageID: fmt.Sprintf("stream-%d", i), text: paragraph(i)})
 	}
 	for range 30 {
 		app.Advance(time.Second)
 		app.Frame()
 	}
 	app.Frame()
-	if !p.chatFollow || p.chatScroll.Y < p.chatScroll.MaxY-portrait.Editor.Hairline {
-		t.Fatalf("stream did not follow the bottom: Y=%v MaxY=%v follow=%t", p.chatScroll.Y, p.chatScroll.MaxY, p.chatFollow)
+	if !p.chatFollow || p.chatScrollState().Y() < p.chatScrollState().MaxY()-portrait.Hairline {
+		t.Fatalf("stream did not follow the bottom: Y=%v MaxY=%v follow=%t", p.chatScrollState().Y(), p.chatScrollState().MaxY(), p.chatFollow)
 	}
 	if !app.HasText("Paragraph 30") {
-		t.Fatalf("last streamed paragraph was not rendered at the followed bottom (Y=%v MaxY=%v): %v", p.chatScroll.Y, p.chatScroll.MaxY, app.Texts())
+		t.Fatalf("last streamed paragraph was not rendered at the followed bottom (Y=%v MaxY=%v): %v", p.chatScrollState().Y(), p.chatScrollState().MaxY(), app.Texts())
 	}
 	scroll, ok := app.AccessByRole(ui.RoleScroll, "Feynman conversation")
 	if !ok {
 		t.Fatal("conversation scroll is missing")
 	}
-	app.Wheel(scroll.Bounds.X+scroll.Bounds.W/2, scroll.Bounds.Y+scroll.Bounds.H/2, 0, -240)
+	app.Scroll(ui.Point{X: scroll.Bounds.X + scroll.Bounds.W/2, Y: scroll.Bounds.Y + scroll.Bounds.H/2}, 0, -240)
 	app.Advance(time.Second)
 	app.Frame()
 	if p.chatFollow {
-		t.Fatalf("wheel-up did not release streaming auto-follow: Y=%v lastY=%v MaxY=%v", p.chatScroll.Y, p.chatLastY, p.chatScroll.MaxY)
+		t.Fatalf("wheel-up did not release streaming auto-follow: Y=%v lastY=%v MaxY=%v", p.chatScrollState().Y(), p.chatLastY, p.chatScrollState().MaxY())
 	}
 	for i := 31; i <= 35; i++ {
-		p.state.messages = append(p.state.messages, message{kind: "assistant", messageID: fmt.Sprintf("stream-%d", i), text: paragraph(i)})
+		p.state.appendMessage(message{kind: "assistant", messageID: fmt.Sprintf("stream-%d", i), text: paragraph(i)})
 	}
 	app.Frame()
 	if p.chatFollow {
 		t.Fatal("new content resumed follow while the reader was above the bottom")
 	}
-	app.Wheel(scroll.Bounds.X+scroll.Bounds.W/2, scroll.Bounds.Y+scroll.Bounds.H/2, 0, 4000)
+	app.Scroll(ui.Point{X: scroll.Bounds.X + scroll.Bounds.W/2, Y: scroll.Bounds.Y + scroll.Bounds.H/2}, 0, 4000)
 	app.Advance(time.Second)
 	app.Frame()
 	app.Frame()
-	if !p.chatFollow || p.chatScroll.Y < p.chatScroll.MaxY-portrait.Editor.Hairline {
-		t.Fatalf("scrolling back to the bottom did not resume follow: Y=%v MaxY=%v", p.chatScroll.Y, p.chatScroll.MaxY)
+	if !p.chatFollow || p.chatScrollState().Y() < p.chatScrollState().MaxY()-portrait.Hairline {
+		t.Fatalf("scrolling back to the bottom did not resume follow: Y=%v MaxY=%v", p.chatScrollState().Y(), p.chatScrollState().MaxY())
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestJumpToLatestAppearsOnlyForUnseenContentAndResumesFollow(t *testing.T) {
@@ -177,15 +179,15 @@ func TestJumpToLatestAppearsOnlyForUnseenContentAndResumesFollow(t *testing.T) {
 	p.state.draft = ""
 	p.state.status = statusWorking
 	p.state.messages = nil
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { p.chat(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.chat() })
 	}, 480, 360)
 	app.Frame()
 	paragraph := func(i int) string {
 		return fmt.Sprintf("Paragraph %d: streamed research content with enough words to occupy a full line.", i)
 	}
 	for i := 1; i <= 30; i++ {
-		p.state.messages = append(p.state.messages, message{kind: "assistant", messageID: fmt.Sprintf("jump-%d", i), text: paragraph(i)})
+		p.state.appendMessage(message{kind: "assistant", messageID: fmt.Sprintf("jump-%d", i), text: paragraph(i)})
 	}
 	for range 30 {
 		app.Advance(time.Second)
@@ -199,7 +201,7 @@ func TestJumpToLatestAppearsOnlyForUnseenContentAndResumesFollow(t *testing.T) {
 	if !ok {
 		t.Fatal("conversation scroll is missing")
 	}
-	app.Wheel(scroll.Bounds.X+scroll.Bounds.W/2, scroll.Bounds.Y+scroll.Bounds.H/2, 0, -240)
+	app.Scroll(ui.Point{X: scroll.Bounds.X + scroll.Bounds.W/2, Y: scroll.Bounds.Y + scroll.Bounds.H/2}, 0, -240)
 	app.Advance(time.Second)
 	app.Frame()
 	if p.chatFollow {
@@ -208,7 +210,7 @@ func TestJumpToLatestAppearsOnlyForUnseenContentAndResumesFollow(t *testing.T) {
 	if _, ok := jump(); ok {
 		t.Fatal("Jump to latest is shown after scrolling up with no new content")
 	}
-	p.state.messages = append(p.state.messages, message{kind: "assistant", messageID: "jump-31", text: paragraph(31)})
+	p.state.appendMessage(message{kind: "assistant", messageID: "jump-31", text: paragraph(31)})
 	app.Frame()
 	button, ok := jump()
 	if !ok {
@@ -217,13 +219,13 @@ func TestJumpToLatestAppearsOnlyForUnseenContentAndResumesFollow(t *testing.T) {
 	if p.chatFollow {
 		t.Fatal("new content resumed follow before the reader asked")
 	}
-	app.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	app.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	for range 5 {
 		app.Advance(time.Second)
 		app.Frame()
 	}
-	if !p.chatFollow || p.chatScroll.Y < p.chatScroll.MaxY-portrait.Editor.Hairline {
-		t.Fatalf("Jump to latest did not return to the bottom: Y=%v MaxY=%v follow=%t", p.chatScroll.Y, p.chatScroll.MaxY, p.chatFollow)
+	if !p.chatFollow || p.chatScrollState().Y() < p.chatScrollState().MaxY()-portrait.Hairline {
+		t.Fatalf("Jump to latest did not return to the bottom: Y=%v MaxY=%v follow=%t", p.chatScrollState().Y(), p.chatScrollState().MaxY(), p.chatFollow)
 	}
 	if !app.HasText("Paragraph 31") {
 		t.Fatal("the latest paragraph is not visible after jumping")
@@ -231,10 +233,10 @@ func TestJumpToLatestAppearsOnlyForUnseenContentAndResumesFollow(t *testing.T) {
 	if _, ok := jump(); ok {
 		t.Fatal("Jump to latest stays after returning to the bottom")
 	}
-	app.Wheel(scroll.Bounds.X+scroll.Bounds.W/2, scroll.Bounds.Y+scroll.Bounds.H/2, 0, -240)
+	app.Scroll(ui.Point{X: scroll.Bounds.X + scroll.Bounds.W/2, Y: scroll.Bounds.Y + scroll.Bounds.H/2}, 0, -240)
 	app.Advance(time.Second)
 	app.Frame()
-	p.state.messages[len(p.state.messages)-1].text += " More streamed words."
+	p.state.appendToLastText(" More streamed words.")
 	app.Frame()
 	if _, ok := jump(); !ok {
 		t.Fatal("Jump to latest is missing after the streamed reply grew above the bottom")
@@ -252,9 +254,10 @@ func TestJumpToLatestAppearsOnlyForUnseenContentAndResumesFollow(t *testing.T) {
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
 	app.Frame()
-	if !p.chatFollow || p.chatScroll.Y < p.chatScroll.MaxY-portrait.Editor.Hairline {
-		t.Fatalf("Enter on Jump to latest did not return to the bottom: Y=%v MaxY=%v follow=%t", p.chatScroll.Y, p.chatScroll.MaxY, p.chatFollow)
+	if !p.chatFollow || p.chatScrollState().Y() < p.chatScrollState().MaxY()-portrait.Hairline {
+		t.Fatalf("Enter on Jump to latest did not return to the bottom: Y=%v MaxY=%v follow=%t", p.chatScrollState().Y(), p.chatScrollState().MaxY(), p.chatFollow)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestFilterableQuestionCannotConfirmInvisibleSelection(t *testing.T) {
@@ -266,7 +269,7 @@ func TestFilterableQuestionCannotConfirmInvisibleSelection(t *testing.T) {
 	p.permissionID = question.RequestID
 	p.questionPick = "option-0"
 	p.questionFind = "does-not-match"
-	app := ui.NewTester(func(c *ui.Context) { p.question(c, question) }, 420, 500)
+	app := ui.NewTester(func() { p.question(question) }, 420, 500)
 	app.Frame()
 	confirm, ok := app.AccessByRole(ui.RoleButton, "Confirm selected choice")
 	if !ok || !confirm.Disabled {
@@ -283,7 +286,7 @@ func TestHostConfirmationHasTwoDistinctActionsAndNoDuplicateMessage(t *testing.T
 		Kind: "confirm", RequestID: "host-confirm", Title: "Apply changes?", Text: "Apply changes?", Message: "Apply changes?",
 		Options: []feynman.ResearchOption{{ID: "yes", Name: "Confirm", Kind: "confirm"}, {ID: "no", Name: "Cancel", Kind: "cancel"}},
 	}
-	app := ui.NewTester(func(c *ui.Context) { p.question(c, question) }, 420, 360)
+	app := ui.NewTester(func() { p.question(question) }, 420, 360)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleButton, "Answer Confirm"); !ok {
 		t.Fatal("host confirmation has no affirmative action")
@@ -309,7 +312,7 @@ func TestSuggestedPromptPreservesExistingDraftWhitespace(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.draft = "  indented  \ntrailing spaces  "
 	p.state.suggested = "Next prompt"
-	app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+	app := ui.NewTester(func() { p.composer() }, 640, 600)
 	app.Frame()
 	if err := app.Click("Insert suggested prompt"); err != nil {
 		t.Fatal(err)
@@ -322,8 +325,8 @@ func TestSuggestedPromptPreservesExistingDraftWhitespace(t *testing.T) {
 
 func TestThoughtDisclosureUsesStableMessageIdentity(t *testing.T) {
 	p := fixtureReadyPanel()
-	app := ui.NewTester(func(c *ui.Context) {
-		p.message(c, 0, message{kind: "thought", messageID: "stable-message", text: "reasoning"}, true)
+	app := ui.NewTester(func() {
+		p.message(p.state.newChatMsg(0, message{kind: "thought", messageID: "stable-message", text: "reasoning"}, true))
 	}, 420, 200)
 	app.Frame()
 	if !app.HasText("Thinking…") {
@@ -333,8 +336,8 @@ func TestThoughtDisclosureUsesStableMessageIdentity(t *testing.T) {
 		t.Fatalf("thought keys = %v, want stable message ID", p.collapsed)
 	}
 	p.state.status = statusReady
-	app = ui.NewTester(func(c *ui.Context) {
-		p.message(c, 0, message{kind: "thought", messageID: "stable-message", text: "reasoning"}, false)
+	app = ui.NewTester(func() {
+		p.message(p.state.newChatMsg(0, message{kind: "thought", messageID: "stable-message", text: "reasoning"}, false))
 	}, 420, 200)
 	app.Frame()
 	if !app.HasText("Thought") || app.HasText("Thinking…") {
@@ -346,8 +349,8 @@ func TestSlashPopoverStaysAboveComposerAndRemembersEscape(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.draft = "/"
 	p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { p.composer(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() { p.composer() })
 	}, 640, 600)
 	app.Frame()
 	if err := app.Click("Research prompt"); err != nil {
@@ -407,12 +410,13 @@ func TestSlashPopoverStaysAboveComposerAndRemembersEscape(t *testing.T) {
 	if p.commandQuery != "review" {
 		t.Fatalf("explicit action filter = %q, want review", p.commandQuery)
 	}
-	if _, ok := app.AccessByRole(ui.RoleOption, "Choose research action review"); !ok {
+	if _, ok := app.AccessByRole(ui.RoleListItem, "Choose research action review"); !ok {
 		t.Fatal("redraw discarded the explicitly filtered review action")
 	}
-	if _, ok := app.AccessByRole(ui.RoleOption, "Choose research action summarize"); ok {
+	if _, ok := app.AccessByRole(ui.RoleListItem, "Choose research action summarize"); ok {
 		t.Fatal("redraw replaced the explicit action filter with the draft")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSlashCommandsRejectPathsAndMissingCommands(t *testing.T) {
@@ -427,7 +431,7 @@ func TestSlashCommandsRejectPathsAndMissingCommands(t *testing.T) {
 			p := fixtureReadyPanel()
 			p.state.draft = ""
 			p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-			app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+			app := ui.NewTester(func() { p.composer() }, 640, 600)
 			if err := app.Click("Research prompt"); err != nil {
 				t.Fatal(err)
 			}
@@ -444,8 +448,8 @@ func TestSlashPopoverShowsEmptyStateWhenDraftStopsMatching(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.draft = "/"
 	p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { p.composer(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() { p.composer() })
 	}, 640, 600)
 	app.Frame()
 	if err := app.Click("Research prompt"); err != nil {
@@ -498,8 +502,8 @@ func TestAsyncSendFailurePreservesRawIndentationAndSeparatesInterveningDraft(t *
 	if p2.state.failedDraft != "    old failed prompt\n" || len(p2.state.failedSources) != 1 {
 		t.Fatalf("failed submission not preserved: %q %v", p2.state.failedDraft, p2.state.failedSources)
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { p2.composer(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p2.composer() })
 	}, 520, 480)
 	app.Frame()
 	if err := app.Click("Restore unsent prompt and sources"); err != nil {
@@ -529,8 +533,8 @@ func TestAsyncSendFailurePreservesRawIndentationAndSeparatesInterveningDraft(t *
 	pSrcOnly.state.draft = ""
 	pSrcOnly.state.sources = []string{"/workspace/notes/B.md"}
 	pSrcOnly.state.restoreDraft("failed A", []string{"/workspace/notes/A.md"})
-	appSrc := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { pSrcOnly.composer(c) })
+	appSrc := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { pSrcOnly.composer() })
 	}, 520, 480)
 	appSrc.Frame()
 	if err := appSrc.Click("Restore unsent prompt and sources"); err != nil {
@@ -562,16 +566,16 @@ func TestFeynmanSettingsErrorRendersDuringSearchAndRejectsEmptyHostnameURL(t *te
 			p.settingsRoot = p.state.root
 			p.state.cliError = "MCP server failed to add"
 			pages := p.settingsPages()
-			app := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).Fill().Children(func() {
+			app := ui.NewTester(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 					q := nativeui.SettingsQuery{Text: queryText}
 					for _, page := range pages {
 						if !q.PageMatch(page) {
 							continue
 						}
 						pg := page
-						ui.Column(c.Key("search-page-" + pg.ID)).FillWidth().Children(func() {
-							pg.Draw(c, q)
+						ui.Column().Key("search-page-" + pg.ID).Style(s.Width(s.Fill)).Children(func() {
+							pg.Draw(q)
 						})
 					}
 				})
@@ -595,8 +599,8 @@ func TestSlashAndButtonActionsOpenInPlace(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.draft = ""
 	p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { p.composer(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() { p.composer() })
 	}, 640, 600)
 	app.Frame()
 	if err := app.Click("Research prompt"); err != nil {
@@ -618,7 +622,7 @@ func TestSlashAndButtonActionsOpenInPlace(t *testing.T) {
 	}
 	app.Key(0, ui.KeyBackspace)
 	app.Frame()
-	if app.FramePending() {
+	if app.Animating() {
 		t.Fatal("backspacing / scheduled an exit transition instead of closing at once")
 	}
 	if err := app.Click("Browse workflows, skills and extensions"); err != nil {
@@ -641,9 +645,9 @@ func TestSlashAndButtonActionsOpenInPlace(t *testing.T) {
 func TestConversationActionsMenuUsesCrispPopSurfaceWithPopupTransition(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.sessionsOpen = true
-	app := ui.NewTester(func(c *ui.Context) {
-		portrait.Use(portrait.DefaultSpace, false)
-		ui.Column(c).Fill().Background(portrait.Colors.Chrome).Padding(16).Children(func() { p.sessions(c) })
+	app := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), portrait.BackgroundStyle(func(t *portrait.Tokens) s.Color { return t.Colors.Chrome }), s.Padding(16)).Children(func() { p.sessions() })
 	}, 420, 480)
 	app.Frame()
 	if err := app.Click("Conversation actions"); err != nil {
@@ -661,7 +665,7 @@ func TestConversationActionsMenuUsesCrispPopSurfaceWithPopupTransition(t *testin
 	if first.Bounds.Y == settled.Bounds.Y || first.Bounds.W != settled.Bounds.W {
 		t.Fatalf("conversation actions menu bounds start=%v settled=%v, want movement at a fixed width", first.Bounds, settled.Bounds)
 	}
-	want := portrait.Materials.Pop.From
+	want := portrait.Resolve(portrait.DefaultSpace, false).Materials.Pop.From
 	got := app.Image().RGBAAt(int(settled.Bounds.X+settled.Bounds.W-14), int(settled.Bounds.Y+settled.Bounds.H-14))
 	closeEnough := func(a, b uint8) bool {
 		d := int(a) - int(b)

@@ -10,7 +10,7 @@ import (
 
 func researchActionOption(t *testing.T, app *ui.Tester, name string) ui.AccessInfo {
 	t.Helper()
-	option, ok := app.AccessByRole(ui.RoleOption, "Choose research action "+name)
+	option, ok := app.AccessByRole(ui.RoleListItem, "Choose research action "+name)
 	if !ok {
 		t.Fatalf("research action %q is not an option; visible text: %v", name, app.Texts())
 	}
@@ -39,7 +39,7 @@ func TestResearchActionsButtonSupportsImmediateKeyboardChoiceAndEscape(t *testin
 	p := fixtureReadyPanel()
 	p.state.draft = ""
 	p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-	app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+	app := ui.NewTester(func() { p.composer() }, 640, 600)
 	app.Frame()
 	openResearchActions(t, app, false)
 
@@ -68,7 +68,7 @@ func TestResearchActionsButtonOutsideClickKeepsTheClickedFocus(t *testing.T) {
 		p := fixtureReadyPanel()
 		p.state.draft = ""
 		p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-		app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+		app := ui.NewTester(func() { p.composer() }, 640, 600)
 		app.Frame()
 		openResearchActions(t, app, false)
 		if editFilter {
@@ -91,7 +91,7 @@ func TestResearchActionsButtonEscapeAfterTabbingOutReturnsToTheButton(t *testing
 	p := fixtureReadyPanel()
 	p.state.draft = ""
 	p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-	app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+	app := ui.NewTester(func() { p.composer() }, 640, 600)
 	app.Frame()
 	openResearchActions(t, app, false)
 	for i := 0; i < 20 && !app.Focused("Research prompt"); i++ {
@@ -112,7 +112,7 @@ func TestSlashActionsEscapeAfterTabbingOutReturnsToThePrompt(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.draft = ""
 	p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-	app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+	app := ui.NewTester(func() { p.composer() }, 640, 600)
 	app.Frame()
 	if err := app.Click("Research prompt"); err != nil {
 		t.Fatal(err)
@@ -146,7 +146,7 @@ func TestSlashUnknownTypedDraftSendsVerbatimAfterEscape(t *testing.T) {
 		sent <- prompt
 		return "", nil
 	}
-	app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+	app := ui.NewTester(func() { p.composer() }, 640, 600)
 	app.Frame()
 	if err := app.Click("Research prompt"); err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestResearchActionsEmptyResultStaysOpenAndEnterDoesNotSend(t *testing.T) {
 			p := fixtureReadyPanel()
 			p.state.draft = ""
 			p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-			app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+			app := ui.NewTester(func() { p.composer() }, 640, 600)
 			app.Frame()
 			openResearchActions(t, app, slash)
 			app.Type("no-match")
@@ -220,7 +220,7 @@ func TestResearchActionsFilterIsCaseInsensitiveAndIgnoresOuterSpace(t *testing.T
 				{Name: "revise", Source: "Workflow"},
 				{Name: "summarize", Source: "Skill"},
 			}
-			app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+			app := ui.NewTester(func() { p.composer() }, 640, 600)
 			app.Frame()
 			openResearchActions(t, app, slash)
 			app.Key(0, ui.KeyDown)
@@ -229,7 +229,7 @@ func TestResearchActionsFilterIsCaseInsensitiveAndIgnoresOuterSpace(t *testing.T
 			if !researchActionOption(t, app, "review").Selected {
 				t.Fatal("filtering did not select the first visible research action")
 			}
-			if _, ok := app.AccessByRole(ui.RoleOption, "Choose research action summarize"); ok {
+			if _, ok := app.AccessByRole(ui.RoleListItem, "Choose research action summarize"); ok {
 				t.Fatal("a research action that does not match the filter stayed listed")
 			}
 		})
@@ -248,7 +248,7 @@ func TestResearchActionsEscapeReturnsFocusToItsOrigin(t *testing.T) {
 			p := fixtureReadyPanel()
 			p.state.draft = ""
 			p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-			app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+			app := ui.NewTester(func() { p.composer() }, 640, 600)
 			app.Frame()
 			openResearchActions(t, app, slash)
 			app.Key(0, ui.KeyEscape)
@@ -272,7 +272,7 @@ func TestResearchActionsEscapeReturnsFocusToItsOriginAfterFiltering(t *testing.T
 			p := fixtureReadyPanel()
 			p.state.draft = ""
 			p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-			app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+			app := ui.NewTester(func() { p.composer() }, 640, 600)
 			app.Frame()
 			openResearchActions(t, app, slash)
 			if err := app.Click("Filter research actions"); err != nil {
@@ -280,7 +280,7 @@ func TestResearchActionsEscapeReturnsFocusToItsOriginAfterFiltering(t *testing.T
 			}
 			app.Type("rev")
 			app.Frame()
-			if _, ok := app.AccessByRole(ui.RoleOption, "Choose research action summarize"); ok {
+			if _, ok := app.AccessByRole(ui.RoleListItem, "Choose research action summarize"); ok {
 				t.Fatal("the filter edit did not narrow the research actions")
 			}
 			app.Key(0, ui.KeyEscape)
@@ -304,7 +304,7 @@ func TestResearchActionsCompletionPlacesCaretAfterCommand(t *testing.T) {
 			p := fixtureReadyPanel()
 			p.state.draft = ""
 			p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-			app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+			app := ui.NewTester(func() { p.composer() }, 640, 600)
 			app.Frame()
 			openResearchActions(t, app, true)
 			if moveDown {
@@ -331,7 +331,7 @@ func TestResearchActionsChooseWithTheSameArrowsAndEnterAsCommandBar(t *testing.T
 			p := fixtureReadyPanel()
 			p.state.draft = ""
 			p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-			app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+			app := ui.NewTester(func() { p.composer() }, 640, 600)
 			app.Frame()
 			openResearchActions(t, app, slash)
 

@@ -4,14 +4,15 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestFilesPanelWithoutArtifactsDrawsNoEmptyCard(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.artifacts = nil
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() { p.files(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() { p.files() })
 	}, 640, 480)
 	app.Frame()
 	if !app.HasText("No research files yet") {
@@ -21,7 +22,7 @@ func TestFilesPanelWithoutArtifactsDrawsNoEmptyCard(t *testing.T) {
 	if !ok {
 		t.Fatal("the empty Files panel shows no description")
 	}
-	blank := ui.NewTester(func(c *ui.Context) {}, 640, 480)
+	blank := ui.NewTester(func() {}, 640, 480)
 	blank.Frame()
 	top := int(description.Y + description.H)
 	background := blank.Image().RGBAAt(int(description.X+description.W/2), top+10)
@@ -39,8 +40,8 @@ func TestFilesErrorReplacesEmptyState(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.artifacts = nil
 	p.state.filesError = "Could not load research files"
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() { p.files(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() { p.files() })
 	}, 640, 480)
 	app.Frame()
 	if !app.HasText("Could not load research files") {
@@ -53,8 +54,8 @@ func TestFilesErrorReplacesEmptyState(t *testing.T) {
 
 func TestAlphaXivFullTextCheckboxKeepsCompactHeight(t *testing.T) {
 	p := fixtureAlphaPanel()
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { p.alphaXiv(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.alphaXiv() })
 	}, 720, 820)
 	app.Frame()
 	info, ok := app.AccessByRole(ui.RoleCheckBox, "Full text")
@@ -75,8 +76,8 @@ func TestAlphaXivFullTextCheckboxKeepsCompactHeight(t *testing.T) {
 
 func TestMCPSettingsHidesAddTriggerWhileItsFormIsOpen(t *testing.T) {
 	p := fixtureSettingsPanel()
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() { p.mcpSettings(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() { p.mcpSettings() })
 	}, 1000, 1400)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleButton, "Open the add MCP server form"); !ok {
@@ -107,20 +108,20 @@ func TestMCPSettingsHidesAddTriggerWhileItsFormIsOpen(t *testing.T) {
 func TestSettingsActionButtonsUseRegularHeight(t *testing.T) {
 	for _, test := range []struct {
 		page  string
-		draw  func(*panel) func(*ui.Context)
+		draw  func(*panel) func()
 		names []string
 	}{
-		{page: "models", draw: func(p *panel) func(*ui.Context) { return p.modelSettings }, names: []string{"Set the Feynman service tier"}},
-		{page: "search", draw: func(p *panel) func(*ui.Context) { return p.searchSettings }, names: []string{"Set the selected web search provider and API key", "Reset search routing to automatic"}},
-		{page: "packages", draw: func(p *panel) func(*ui.Context) { return p.packageSettings }, names: []string{"Update all installed Feynman packages"}},
-		{page: "diagnostics", draw: func(p *panel) func(*ui.Context) { return p.statusSettings }, names: []string{"Run feynman doctor", "Run feynman setup preview", "Launch the Feynman setup wizard in Terminal", "Refresh Feynman CLI settings"}},
+		{page: "models", draw: func(p *panel) func() { return p.modelSettings }, names: []string{"Set the Feynman service tier"}},
+		{page: "search", draw: func(p *panel) func() { return p.searchSettings }, names: []string{"Set the selected web search provider and API key", "Reset search routing to automatic"}},
+		{page: "packages", draw: func(p *panel) func() { return p.packageSettings }, names: []string{"Update all installed Feynman packages"}},
+		{page: "diagnostics", draw: func(p *panel) func() { return p.statusSettings }, names: []string{"Run feynman doctor", "Run feynman setup preview", "Launch the Feynman setup wizard in Terminal", "Refresh Feynman CLI settings"}},
 	} {
 		t.Run(test.page, func(t *testing.T) {
 			p := fixtureSettingsPanel()
 			p.searchProvider = "auto"
 			draw := test.draw(p)
-			app := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).Fill().Padding(12).Children(func() { draw(c) })
+			app := ui.NewTester(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() { draw() })
 			}, 1000, 1600)
 			app.Frame()
 			for _, name := range test.names {
@@ -139,12 +140,12 @@ func TestSettingsActionButtonsUseRegularHeight(t *testing.T) {
 
 func TestModelRowLabelsPinAndPickerAffordances(t *testing.T) {
 	p := fixtureSettingsPanel()
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() { p.modelSettings(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() { p.modelSettings() })
 	}, 1280, 1600)
 	app.Frame()
 	for _, name := range []string{"Pin Claude Sonnet 4.5", "Pin Claude Opus 4.1", "Show Claude Opus 4.1 in Picker"} {
-		info, ok := app.Access(name)
+		info, ok := app.AccessNamed(name)
 		if !ok {
 			t.Errorf("missing %q", name)
 			continue

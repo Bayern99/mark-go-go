@@ -10,17 +10,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func openFeynmanSettingsFixture(t *testing.T, width int) (*ui.Tester, *nativeui.Shell, *nativeui.Model) {
+func openFeynmanSettingsFixture(t *testing.T, width int) (*ui.Tester, *nativeui.Shell, *nativeui.ShellState) {
 	t.Helper()
 	shell := new(nativeui.Shell)
 	model := sceneModel(true, "preview")
+	state := nativeui.NewShellState(model)
 	panel := fixtureSettingsPanel()
 	panel.state.root = model.Workspace.Root
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{Settings: panel.settingsPages()})
-	}, width, 820)
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{Settings: panel.settingsPages()})
+	}, float32(width), 820)
 	app.Frame()
-	return app, shell, &model
+	return app, shell, state
 }
 
 func TestFeynmanSettingsConfigureOpensModelsUnderPlugins(t *testing.T) {
@@ -34,7 +35,7 @@ func TestFeynmanSettingsConfigureOpensModelsUnderPlugins(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleTabList, "Feynman sections"); !ok {
 		t.Fatal("Configure did not open the Feynman detail")
 	}
-	breadcrumb, _ := app.Access("Back to Plugins")
+	breadcrumb, _ := app.AccessNamed("Back to Plugins")
 	list, _ := app.AccessByRole(ui.RoleTabList, "Feynman sections")
 	tier, ok := app.AccessByRole(ui.RoleMenuButton, "Service tier")
 	if !ok {
@@ -66,10 +67,10 @@ func TestSettingsShortcutReopensFeynmanDetailInOneFrame(t *testing.T) {
 		t.Fatal("Escape did not close Settings")
 	}
 
-	app.ClickAt(1270, 810)
+	app.ClickAt(ui.Point{X: 1270, Y: 810})
 	app.Key(ui.Cmd, ui.KeyComma)
 	app.Advance(0)
-	if _, ok := app.Access("Open the add MCP server form"); !ok {
+	if _, ok := app.AccessNamed("Open the add MCP server form"); !ok {
 		t.Fatal("the Settings shortcut did not return to the Feynman MCP detail")
 	}
 	first := app.Image()
@@ -91,22 +92,22 @@ func TestFeynmanSettingsLegacyLinksRespectPluginSwitch(t *testing.T) {
 		{"tools", "Open the add MCP server form"},
 	} {
 		t.Run(tc.route, func(t *testing.T) {
-			app, shell, model := openFeynmanSettingsFixture(t, 1280)
+			app, shell, state := openFeynmanSettingsFixture(t, 1280)
 			shell.OpenSettings(tc.route)
 			app.Frame()
-			if _, ok := app.Access(tc.control); !ok {
+			if _, ok := app.AccessNamed(tc.control); !ok {
 				t.Fatalf("legacy link did not reach %q", tc.control)
 			}
-			model.Feynman = false
+			state.Feynman.Set(false)
 			shell.OpenSettings(tc.route)
 			app.Frame()
 			if !app.Focused("Enable Feynman") {
 				t.Fatal("the disabled link did not locate the Feynman switch")
 			}
-			if _, ok := app.Access("Configure Feynman Research"); ok {
+			if _, ok := app.AccessNamed("Configure Feynman Research"); ok {
 				t.Fatal("the disabled plugin still offered a Configure link")
 			}
-			if _, ok := app.Access(tc.control); ok {
+			if _, ok := app.AccessNamed(tc.control); ok {
 				t.Fatal("the disabled link opened Feynman settings")
 			}
 		})
@@ -121,20 +122,25 @@ func TestFeynmanSettingsGeneralOwnsOnlyResearchPanelPreferences(t *testing.T) {
 		"mgo.researchWidth":     "420",
 		"feynman.models.pinned": "saved-model",
 	}
+	state := nativeui.NewShellState(model)
 	panel := fixtureSettingsPanel()
 	actions := nativeui.Actions{
-		SetPreference: func(key, value string) { model.Preferences[key] = value },
+		SetPreference: func(key, value string) {
+			model.Preferences[key] = value
+			state.Apply(model)
+		},
 		ResetPreferences: func(keys ...string) {
 			for _, key := range keys {
 				delete(model.Preferences, key)
 			}
+			state.Apply(model)
 		},
 	}
 	slots := nativeui.Slots{Settings: panel.settingsPages()}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, slots) }, 1280, 820)
+	app := ui.NewTester(func() { shell.Mount(state, actions, slots) }, 1280, 820)
 	shell.OpenSettings("general")
 	app.Frame()
-	if _, ok := app.Access("Show research panel"); ok {
+	if _, ok := app.AccessNamed("Show research panel"); ok {
 		t.Fatal("core General still edits Feynman")
 	}
 	shell.OpenSettings("diagnostics")
@@ -146,7 +152,7 @@ func TestFeynmanSettingsGeneralOwnsOnlyResearchPanelPreferences(t *testing.T) {
 	app.Frame()
 	app.Type("resize")
 	app.Frame()
-	if _, ok := app.Access("Open Feynman / General"); !ok {
+	if _, ok := app.AccessNamed("Open Feynman / General"); !ok {
 		t.Fatal("Panel width is missing from the search results")
 	}
 	if err := app.Click("Reset Panel width"); err != nil {
@@ -157,6 +163,7 @@ func TestFeynmanSettingsGeneralOwnsOnlyResearchPanelPreferences(t *testing.T) {
 		t.Fatal("Reset Panel width did not work in search results")
 	}
 	model.Preferences["mgo.researchWidth"] = "420"
+	state.Apply(model)
 	shell.OpenSettings("plugins/feynman/general")
 	app.Frame()
 	if !app.HasText("420 pt") {
@@ -169,7 +176,7 @@ func TestFeynmanSettingsGeneralOwnsOnlyResearchPanelPreferences(t *testing.T) {
 	if !ok {
 		t.Fatal("missing research switch")
 	}
-	app.ClickAt(toggle.Bounds.X+toggle.Bounds.W/2, toggle.Bounds.Y+toggle.Bounds.H/2)
+	app.ClickAt(ui.Point{X: toggle.Bounds.X + toggle.Bounds.W/2, Y: toggle.Bounds.Y + toggle.Bounds.H/2})
 	app.Frame()
 	if model.Preferences["mgo.research.hidden"] != "off" {
 		t.Fatalf("the research switch did not opt in to the panel: bounds %+v", toggle.Bounds)
@@ -194,11 +201,11 @@ func TestSettingsCanOpenTwoPluginDetailsWithTheSameSectionID(t *testing.T) {
 	panel := fixtureSettingsPanel()
 	slots := nativeui.Slots{Settings: append(panel.settingsPages(), nativeui.SettingsPage{
 		ID: "general", Plugin: "git", Label: "General",
-		Draw: func(c *ui.Context, _ nativeui.SettingsQuery) {
-			ui.Text(c, "Snapshot policy")
+		Draw: func(_ nativeui.SettingsQuery) {
+			ui.Text("Snapshot policy")
 		},
 	})}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, slots) }, 1280, 820)
 	shell.OpenSettings("plugins")
 	app.Frame()
 	if err := app.Click("Configure Git Checkpoints"); err != nil {
@@ -233,7 +240,7 @@ func TestFeynmanSettingsNarrowSelectWorksWithKeyboard(t *testing.T) {
 				t.Fatal(err)
 			}
 			app.Frame()
-			if _, ok := app.Access("Search provider"); !ok {
+			if _, ok := app.AccessNamed("Search provider"); !ok {
 				t.Fatal("choosing Search & Papers did not replace the section contents")
 			}
 			if !app.Focused("Feynman section") {
@@ -273,18 +280,18 @@ func TestFeynmanSettingsCommandsOpenTheirDestination(t *testing.T) {
 		{"settings: feynman / diagnostics", "Run feynman doctor"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			app, _, model := openFeynmanSettingsFixture(t, 1280)
+			app, _, state := openFeynmanSettingsFixture(t, 1280)
 			app.Key(ui.Cmd, ui.KeyK)
 			app.Type(tc.query)
 			app.Frame()
 			app.Key(0, ui.KeyEnter)
 			app.Frame()
-			if _, ok := app.Access(tc.control); !ok {
+			if _, ok := app.AccessNamed(tc.control); !ok {
 				t.Fatalf("the command did not reach %q", tc.control)
 			}
 			app.Key(0, ui.KeyEscape)
 			app.Frame()
-			model.Feynman = false
+			state.Feynman.Set(false)
 			app.Key(ui.Cmd, ui.KeyK)
 			app.Type(tc.query)
 			app.Frame()
@@ -309,7 +316,7 @@ func TestFeynmanSettingsSearchResultsOpenTheMatchingSection(t *testing.T) {
 		}
 		app.Type("alphaxiv")
 		app.Frame()
-		if link, ok := app.Access("Open Feynman / Search & Papers"); !ok || !link.Focusable {
+		if link, ok := app.AccessNamed("Open Feynman / Search & Papers"); !ok || !link.Focusable {
 			t.Fatalf("the result did not identify its Feynman section: %v", app.Texts())
 		}
 		if _, ok := app.AccessByRole(ui.RoleButton, "Open alphaXiv search and paper tools"); !ok {
@@ -324,7 +331,7 @@ func TestFeynmanSettingsSearchResultsOpenTheMatchingSection(t *testing.T) {
 		if !app.Focused("Search & Papers") {
 			t.Fatal("opening a result did not focus its section")
 		}
-		if _, ok := app.Access("Search provider"); !ok {
+		if _, ok := app.AccessNamed("Search provider"); !ok {
 			t.Fatal("opening the result did not reveal the whole section")
 		}
 	}
@@ -347,7 +354,7 @@ func TestFeynmanSettingsSectionsAndBreadcrumbPreserveKeyboardFocus(t *testing.T)
 	}
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
-	if _, ok := app.Access("Search provider"); !ok {
+	if _, ok := app.AccessNamed("Search provider"); !ok {
 		t.Fatal("Enter did not open the focused section")
 	}
 	if err := app.Click("Back to Plugins"); err != nil {

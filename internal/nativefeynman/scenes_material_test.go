@@ -11,6 +11,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/portrait/portraitgallery"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,7 +26,6 @@ func TestMaterialRoleScenes(t *testing.T) {
 		names = append(names, "BingFire", "WuEarth", "MetalWater")
 		appearances = append(appearances, portrait.Dark)
 	}
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	for _, name := range names {
 		space, ok := portrait.SpaceNamed(name)
 		if !ok {
@@ -35,9 +35,9 @@ func TestMaterialRoleScenes(t *testing.T) {
 			prefix := name + "_" + strings.ToLower(string(appearance))
 			dark := appearance == portrait.Dark
 			t.Run(prefix+"_gallery", func(t *testing.T) {
-				app := ui.NewTesterWith(func(c *ui.Context) {
-					portrait.Use(space, dark)
-					portraitgallery.MaterialRoles(c).Fill()
+				app := ui.NewTesterWith(func() {
+					portrait.SetTheme(space, dark)
+					portraitgallery.MaterialRoles().Style(s.Width(s.Fill), s.Height(s.Fill))
 				}, 1040, 660, ui.TesterOptions{Dark: dark})
 				app.SetScale(2)
 				for _, want := range []string{"Card", "Raised reference", "Selected on paper", "Selected on glass", "Open Folder", "Cancel"} {
@@ -81,11 +81,12 @@ func materialSettingsScene(space portrait.Space, appearance portrait.Appearance,
 	source := nativeeditor.New(sceneDocument)
 	p := scenePanel()
 	slots := nativeui.Slots{
-		Document: func(c *ui.Context) { source.View(c, false).Fill() },
+		Document: func() { source.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) },
 		Settings: p.settingsPages(),
 	}
-	app := ui.NewTesterWith(func(c *ui.Context) {
-		shell.Draw(c, model, sceneActions(&model), slots)
+	state := nativeui.NewShellState(model)
+	app := ui.NewTesterWith(func() {
+		shell.Mount(state, sceneActions(state), slots)
 	}, 1280, 820, ui.TesterOptions{Dark: appearance == portrait.Dark})
 	app.SetScale(2)
 	app.Advance(time.Second)

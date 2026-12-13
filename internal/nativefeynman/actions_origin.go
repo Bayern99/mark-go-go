@@ -36,32 +36,48 @@ func (s *paneState) actionsOpen() bool {
 	}
 }
 
+func actionsOriginOpen(o actionsOrigin) bool {
+	switch o {
+	case actionsFromButton, actionsFromSlash, actionsFiltered:
+		return true
+	default:
+		return false
+	}
+}
+
 func (p *panel) openActions(origin actionsOrigin, query string) {
 	if origin != actionsFromButton && origin != actionsFromSlash {
 		return
 	}
 	p.closeResearchPickers()
-	p.state.actionsOrigin = origin
-	p.commandQuery = query
+	p.state.setActionsOrigin(origin)
+	p.setCommandQuery(query)
 	p.commandSelection.Reset()
+	p.syncCommandIndex()
 	p.actionsFocusFilter = origin == actionsFromButton
 }
 
 func (p *panel) dismissActions() {
+	if p.state == nil {
+		return
+	}
 	switch p.state.actionsOrigin {
 	case actionsFromButton:
 		p.closeActions()
 	case actionsFromSlash, actionsFiltered:
 		p.closeActions()
-		p.state.actionsOrigin = actionsSuppressed
+		p.state.setActionsOrigin(actionsSuppressed)
 	}
 }
 
 func (p *panel) closeActions() {
 	p.commandSelection.Reset()
-	p.commandQuery = ""
+	p.syncCommandIndex()
+	p.setCommandQuery("")
 	p.actionsFocusFilter = false
-	p.state.actionsOrigin = actionsIdle
+	if p.state != nil {
+		p.state.setActionsOrigin(actionsIdle)
+	}
 }
 
 func (p *panel) dismissComposerMenus() {
@@ -73,7 +89,7 @@ func (p *panel) dismissComposerMenus() {
 
 func (p *panel) filterActions() {
 	if p.state.actionsOrigin == actionsFromSlash {
-		p.state.actionsOrigin = actionsFiltered
+		p.state.setActionsOrigin(actionsFiltered)
 	}
 }
 

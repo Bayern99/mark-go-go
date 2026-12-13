@@ -248,7 +248,7 @@ func (s *Shell) settingsBack() {
 		}
 		return false
 	})
-	if s.settingsEntering {
+	if s.settingsEntering && !s.settingsSectionFocus {
 		back.AutoFocus()
 	}
 }

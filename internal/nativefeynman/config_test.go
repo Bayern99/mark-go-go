@@ -8,6 +8,8 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -73,16 +75,16 @@ func fixtureResearchPicker(selected *string) researchPicker {
 }
 
 func newResearchPickerTester(p *panel, picker researchPicker) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Justify(ui.End).Padding(20).Children(func() {
-			p.configPicker(c, picker)
+	return ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End), s.Padding(20)).Children(func() {
+			p.configPicker(picker)
 		})
 	}, 420, 500)
 }
 
 func TestResearchPickerOpensAboveAndFiltersThenSelects(t *testing.T) {
 	selected := ""
-	p := &panel{collapsed: make(map[string]*bool)}
+	p := &panel{collapsed: make(map[string]*ui.Signal[bool])}
 	app := newResearchPickerTester(p, fixtureResearchPicker(&selected))
 	app.Frame()
 	trigger, ok := app.AccessByRole(ui.RoleButton, "Model")
@@ -137,11 +139,12 @@ func TestResearchPickerOpensAboveAndFiltersThenSelects(t *testing.T) {
 	if !app.Focused("Model") {
 		t.Fatal("selecting a model did not restore focus to its trigger")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestResearchPickerPaintsModelRowsAtDoubleScale(t *testing.T) {
 	selected := ""
-	p := &panel{collapsed: make(map[string]*bool)}
+	p := &panel{collapsed: make(map[string]*ui.Signal[bool])}
 	app := newResearchPickerTester(p, fixtureResearchPicker(&selected))
 	app.SetScale(2)
 	app.Frame()
@@ -201,7 +204,7 @@ func TestResearchPickerArrowKeysWrapThroughOptions(t *testing.T) {
 
 func TestResearchPickerEscapeRestoresTriggerAndResetsFilter(t *testing.T) {
 	selected := ""
-	p := &panel{collapsed: make(map[string]*bool)}
+	p := &panel{collapsed: make(map[string]*ui.Signal[bool])}
 	app := newResearchPickerTester(p, fixtureResearchPicker(&selected))
 	app.Frame()
 	if err := app.Click("Model"); err != nil {
@@ -235,7 +238,7 @@ func TestResearchPickerEscapeRestoresTriggerAndResetsFilter(t *testing.T) {
 
 func TestModelPickerGroupsByProviderWithPinnedAndRecent(t *testing.T) {
 	selected := ""
-	p := &panel{collapsed: make(map[string]*bool)}
+	p := &panel{collapsed: make(map[string]*ui.Signal[bool])}
 	p.toggleModelPinned("local/hold")
 	p.rememberModel("openai/gpt")
 	app := newResearchPickerTester(p, fixtureResearchPicker(&selected))
@@ -280,7 +283,7 @@ func TestModelPickerGroupsByProviderWithPinnedAndRecent(t *testing.T) {
 
 func TestHiddenModelsLeaveThePickerButNotTheCurrentOne(t *testing.T) {
 	selected := ""
-	p := &panel{collapsed: make(map[string]*bool)}
+	p := &panel{collapsed: make(map[string]*ui.Signal[bool])}
 	p.setModelShown("openai/gpt", false)
 	p.setModelShown("anthropic/claude", false)
 	app := newResearchPickerTester(p, fixtureResearchPicker(&selected))
@@ -338,15 +341,14 @@ func TestVirtualizedModelPickerKeyboardNavigationAndSelection(t *testing.T) {
 			if want := picker.items[tt.end].value; selected != want {
 				t.Fatalf("selected %q, want %q", selected, want)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
 
 func TestResearchPickerRowsStayCrispWithoutWholeListGrayVeil(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
-	portrait.Use(portrait.DefaultSpace, false)
 	selected := ""
-	p := &panel{collapsed: make(map[string]*bool)}
+	p := &panel{collapsed: make(map[string]*ui.Signal[bool])}
 	app := newResearchPickerTester(p, fixtureResearchPicker(&selected))
 	app.Frame()
 	if err := app.Click("Model"); err != nil {
@@ -359,7 +361,7 @@ func TestResearchPickerRowsStayCrispWithoutWholeListGrayVeil(t *testing.T) {
 		t.Fatal("missing unselected OpenAI model")
 	}
 	img := app.Image()
-	wantBg := portrait.Materials.Pop.From
+	wantBg := portrait.Resolve(portrait.DefaultSpace, false).Materials.Pop.From
 	bgPx := img.RGBAAt(int(row.Bounds.X+row.Bounds.W-24), int(row.Bounds.Y+row.Bounds.H/2))
 	closeEnough := func(a, b uint8) bool {
 		d := int(a) - int(b)

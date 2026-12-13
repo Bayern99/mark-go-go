@@ -6,6 +6,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,14 +33,36 @@ const pickerVirtualThreshold = 16
 
 type researchPickerState struct {
 	query        string
+	querySig     *ui.Signal[string]
 	cursor       int
+	cursorSig    *ui.Signal[int]
 	reset        bool
 	scrollCursor bool
 	focusCursor  bool
-	list         ui.ListState
 	rows         []pickerRow
 	modelCache   modelPickerCache
 	viewport     float32
+}
+
+func (state *researchPickerState) querySignal() *ui.Signal[string] {
+	if state.querySig == nil {
+		state.querySig = ui.NewSignal(state.query)
+	}
+	return state.querySig
+}
+
+func (state *researchPickerState) setQuery(q string) {
+	state.query = q
+	if state.querySig != nil {
+		state.querySig.Set(q)
+	}
+}
+
+func (state *researchPickerState) setCursor(i int) {
+	state.cursor = i
+	if state.cursorSig != nil {
+		state.cursorSig.Set(i)
+	}
 }
 
 func (p *panel) pickerState(key string) *researchPickerState {
@@ -217,14 +240,20 @@ func (p *panel) setResearchModel(value string) {
 		}
 		p.runUpdate(func() (func(), error) {
 			got, err := p.host.SetModel(p.window.Context(), s.root, model.Provider, model.ID)
-			return func() { s.session.Model = &got }, err
+			return func() {
+				s.session.Model = &got
+				s.bumpConfig()
+			}, err
 		})
 		return
 	}
 	if provider, modelID, ok := strings.Cut(value, "/"); ok && provider != "" && modelID != "" {
 		p.runUpdate(func() (func(), error) {
 			got, err := p.host.SetModel(p.window.Context(), s.root, provider, modelID)
-			return func() { s.session.Model = &got }, err
+			return func() {
+				s.session.Model = &got
+				s.bumpConfig()
+			}, err
 		})
 		return
 	}
@@ -235,7 +264,10 @@ func (p *panel) setResearchThinking(level string) {
 	s := p.state
 	p.runUpdate(func() (func(), error) {
 		err := p.host.SetThinkingLevel(p.window.Context(), s.root, level)
-		return func() { s.thinkingLevel = level }, err
+		return func() {
+			s.thinkingLevel = level
+			s.bumpConfig()
+		}, err
 	})
 }
 
@@ -252,6 +284,7 @@ func (p *panel) setResearchConfig(id, value string) {
 			if isThinkingConfig(feynman.ResearchConfig{ID: id}) {
 				s.thinkingLevel = value
 			}
+			s.bumpConfig()
 		}, err
 	})
 }
@@ -284,34 +317,53 @@ func matchingResearchPickerItems(items []researchPickerItem, query string) []res
 }
 
 func (p *panel) closeResearchPickers() {
-	p.pickerKey = ""
+	p.setPickerKey("")
 }
 
-func (p *panel) pickerButton(c *ui.Context, picker researchPicker, available float32) ui.Element {
-	open := p.pickerKey == picker.key
+func (p *panel) pickerButton(picker researchPicker, available func() float32) ui.Element {
+	pickerKeySig := p.pickerKeySignal()
 	label := currentResearchPickerLabel(picker)
-	icon := picker.icon
-	if available < researchComposerNarrow || picker.key == "thinking" && available < wideComposerTools {
-		icon = portrait.IconNone
+	iconFn := func() portrait.Icon {
+		w := available()
+		if w < researchComposerNarrow || picker.key == "thinking" && w < wideComposerTools {
+			return portrait.IconNone
+		}
+		return picker.icon
 	}
-	b := menuTrigger(c.Key("research-config-"+picker.key), picker.label, label, picker.label+": "+label, icon, open, picker.disabled)
-	if menuActivated(b) {
-		if open {
+	b := menuTrigger(
+		"research-picker-"+picker.key,
+		picker.label,
+		func() string { return label },
+		func() string { return picker.label + ": " + label },
+		iconFn,
+		func() bool { return pickerKeySig.Get() == picker.key },
+		func() bool { return picker.disabled },
+	)
+	bindMenuActivate(b, func() {
+		if picker.disabled {
+			return
+		}
+		if p.pickerKey == picker.key {
 			p.closeResearchPickers()
 		} else {
 			if p.state != nil {
 				p.dismissActions()
 			}
 			state := p.pickerState(picker.key)
-			state.query, state.reset, state.focusCursor = "", true, false
-			p.pickerKey = picker.key
+			state.setQuery("")
+			state.reset = true
+			state.focusCursor = false
+			p.setPickerKey(picker.key)
 		}
-	}
+	})
 	return b
 }
 
-func (p *panel) pickerMenu(c *ui.Context, bar, button ui.Element, picker researchPicker) {
+func (p *panel) pickerMenu(bar, button ui.Element, picker researchPicker) {
+	c := ui.Current()
 	state := p.pickerState(picker.key)
+	querySig := state.querySignal()
+	prefsRev := p.prefsRevSignal()
 	search := picker.key == "model" || len(picker.items) > 8
 	width, chrome := portrait.Form.MenuMax, float32(0)
 	if search {
@@ -322,121 +374,214 @@ func (p *panel) pickerMenu(c *ui.Context, bar, button ui.Element, picker researc
 		width = portrait.Form.PopupMenuMin
 	}
 	if picker.key == "model" {
-		chrome += portrait.Sizes.Regular + portrait.Editor.Hairline + 2*portrait.Form.PopoverGap
+		chrome += portrait.Sizes.Regular + portrait.Hairline + 2*portrait.Form.PopoverGap
 	}
-	menu := composerMenuLayout(c, bar, button, width, chrome)
-	popup := composerMenu(c, button, menu, picker.label+" options", func(panel ui.Element) {
-		var filter ui.Element
-		var queryChanged bool
-		if search {
-			panel.ObserveInput(func(event ui.InputEvent) {
-				if event.Kind == ui.InputKeyDown && event.Mods == 0 {
-					state.moveCursor(event.Key, false)
-				}
-			})
-			filter = portrait.SearchField(c, &state.query, portrait.SearchSpec{
-				Label: "Find " + picker.label, Placeholder: "Find " + strings.ToLower(picker.label) + "…", Size: portrait.Form.FieldCompact,
-			}).Input()
-			queryChanged = filter.Changed()
-			if queryChanged {
-				state.cursor, state.scrollCursor = 0, true
-			}
-			if state.reset {
-				filter.Focus()
-			}
+	geometry, place := composerMenuPlacement(bar, button, width, chrome)
+
+	initialRows := p.pickerRows(picker, state)
+	if state.reset {
+		state.reset = false
+		state.cursor = max(0, slices.IndexFunc(initialRows, func(r pickerRow) bool { return r.item.current }))
+		state.scrollCursor = true
+		state.focusCursor = !search
+	}
+	if state.query == "" {
+		state.viewport = pickerContentHeight(initialRows)
+	}
+	state.cursor = max(0, min(state.cursor, len(initialRows)-1))
+	cursorSig := ui.NewSignal(state.cursor)
+	state.cursorSig = cursorSig
+
+	rowsSig := ui.NewSignalFunc(slices.Clone(initialRows), nil)
+	height := min(geometry.listHeight, state.viewport)
+	openSig := ui.NewSignal(true)
+	selectionRemoved := false
+	var pressedOut bool
+	var listEl *ui.ListElement[pickerRow, string]
+	rowEls := make(map[int]ui.Element)
+
+	choose := func(row pickerRow) {
+		p.closeResearchPickers()
+		if picker.key == "model" {
+			p.rememberModel(row.item.value)
 		}
+		if picker.onSelect != nil {
+			picker.onSelect(row.item.value)
+		}
+		if button.Valid() {
+			button.Focus(ui.FocusOptions{PreventScroll: true})
+		}
+	}
+
+	recomputeRows := func(queryChanged bool) {
+		prevRows := state.rows
+		curIdx := state.cursor
 		var selectedValue string
-		keepSelection := !state.reset && !queryChanged && state.cursor < len(state.rows)
+		keepSelection := !queryChanged && curIdx >= 0 && curIdx < len(prevRows)
 		if keepSelection {
-			selectedValue = state.rows[state.cursor].item.value
+			selectedValue = prevRows[curIdx].item.value
 		}
 		rows := p.pickerRows(picker, state)
-		selectionRemoved := false
-		if state.reset {
-			state.reset = false
-			state.cursor = max(0, slices.IndexFunc(rows, func(r pickerRow) bool { return r.item.current }))
-			state.scrollCursor = true
-			state.focusCursor = !search
-		} else if keepSelection && (state.cursor >= len(rows) || rows[state.cursor].item.value != selectedValue) {
+		selectionRemoved = false
+		nextCursor := curIdx
+		if queryChanged {
+			nextCursor = 0
+		} else if keepSelection && (nextCursor >= len(rows) || rows[nextCursor].item.value != selectedValue) {
 			if position := slices.IndexFunc(rows, func(r pickerRow) bool { return r.item.value == selectedValue }); position >= 0 {
-				state.cursor, state.scrollCursor = position, true
+				nextCursor = position
 			} else {
 				selectionRemoved = true
 			}
 		}
-		if state.query == "" {
-			state.viewport = pickerContentHeight(rows)
+		nextCursor = max(0, min(nextCursor, len(rows)-1))
+		state.setCursor(nextCursor)
+		rowsSig.Set(slices.Clone(rows))
+		if listEl != nil && listEl.Valid() && len(rows) > 0 {
+			listEl.ScrollTo(nextCursor, 0)
 		}
-		state.cursor = max(0, min(state.cursor, len(rows)-1))
-		choose := func(row pickerRow) {
-			p.closeResearchPickers()
-			if picker.key == "model" {
-				p.rememberModel(row.item.value)
-			}
-			picker.onSelect(row.item.value)
-			button.Focus(ui.FocusOptions{PreventScroll: true})
-		}
-		if filter.Valid() && filter.Submitted() && len(rows) > 0 && !selectionRemoved {
-			choose(rows[state.cursor])
+	}
+
+	lastQuery := state.query
+	ui.Watch(querySig.Get, func(q, _ string) {
+		if q == lastQuery {
 			return
 		}
-		height := min(menu.listHeight, state.viewport)
-		draw := func(i int) {
-			row := rows[i]
-			option := pickerRowView(c, picker, row, i == state.cursor)
-			if i == state.cursor && state.scrollCursor && len(rows) <= pickerVirtualThreshold {
-				option.ScrollIntoView()
+		lastQuery = q
+		state.query = q
+		recomputeRows(true)
+	})
+	lastPrefs := prefsRev.Peek()
+	ui.Watch(prefsRev.Get, func(rev, _ uint64) {
+		if rev == lastPrefs {
+			return
+		}
+		lastPrefs = rev
+		recomputeRows(false)
+	})
+
+	composerMenu(button, openSig, geometry, place, picker.label+" options", func(panel ui.Element) {
+		panel.OnPressOutside(func() {
+			pressedOut = true
+		})
+		moveCursor := func(key ui.Key, focusRow bool) {
+			rows := state.rows
+			if len(rows) == 0 {
+				return
 			}
-			if state.focusCursor && i == state.cursor {
-				option.Focus()
-				state.focusCursor = false
+			delta := 1
+			if key == ui.KeyUp {
+				delta = -1
 			}
-			if option.Clicked() {
-				choose(row)
+			next := (state.cursor + len(rows) + delta) % len(rows)
+			state.setCursor(next)
+			if listEl != nil && listEl.Valid() {
+				listEl.ScrollTo(next, 0)
+			} else if el, ok := rowEls[next]; ok && el.Valid() {
+				el.ScrollIntoView(ui.ScrollIntoViewOptions{})
+			}
+			if focusRow {
+				if el, ok := rowEls[next]; ok && el.Valid() {
+					el.Focus()
+				}
 			}
 		}
-		key := "research-picker-options-" + picker.key
-		if len(rows) > pickerVirtualThreshold {
-			if state.scrollCursor {
-				state.list.ScrollIntoView(state.cursor)
-			}
-			ui.List(c.Key(key), &state.list, len(rows), draw).Height(height).FillWidth().Label(picker.label + " choices")
-		} else {
-			ui.Scroll(c.Key(key)).Height(height).FillWidth().Label(picker.label + " choices").Children(func() {
-				if len(rows) == 0 {
-					mutedText(c, "No matching "+strings.ToLower(picker.label))
-				}
-				for i := range rows {
-					draw(i)
+		if search {
+			panel.ObserveInput(func(event ui.InputEvent) {
+				if event.Kind == ui.InputKeyDown && event.Mods == 0 && (event.Key == ui.KeyDown || event.Key == ui.KeyUp) {
+					moveCursor(event.Key, false)
 				}
 			})
+			filter := portrait.SearchField(querySig, portrait.SearchSpec{
+				Label: "Find " + picker.label, Placeholder: "Find " + strings.ToLower(picker.label) + "…", Size: portrait.Form.FieldCompact,
+			}).Input()
+			filter.AutoFocus()
+			filter.OnSubmit(func() {
+				rows := state.rows
+				if len(rows) > 0 && !selectionRemoved {
+					idx := max(0, min(state.cursor, len(rows)-1))
+					choose(rows[idx])
+				}
+			})
+		} else {
+			panel.OnKey(func(ev ui.KeyEvent) bool {
+				if ev.Mods != 0 {
+					return false
+				}
+				if ev.Key == ui.KeyDown || ev.Key == ui.KeyUp {
+					moveCursor(ev.Key, true)
+					return true
+				}
+				return false
+			})
 		}
-		state.scrollCursor = false
+
+		key := "research-picker-options-" + picker.key
+		ui.Show(func() bool { return len(rowsSig.Get()) > pickerVirtualThreshold }, func() {
+			listEl = ui.List(rowsSig, func(r pickerRow) string {
+				return r.section + "\x00" + r.item.value
+			}, func(row pickerRow, r ui.ListRow) {
+				option := pickerRowView(picker, row, func() bool { return r.Index() == cursorSig.Get() })
+				option.OnClick(func() {
+					choose(row)
+				})
+			}).RowStyle(style.Padding(0)).EstimatedRowHeight(portrait.Sizes.Regular)
+			listEl.Key(key).Style(style.Height(height), style.Width(style.Fill)).Label(picker.label + " choices")
+			if state.scrollCursor && len(state.rows) > 0 {
+				target := state.cursor
+				state.scrollCursor = false
+				listEl.ScrollTo(target, style.Center)
+			}
+		}, func() {
+			listEl = nil
+			ui.ScrollView().Key(key).Style(style.Height(height), style.Width(style.Fill)).Label(picker.label + " choices").Children(func() {
+				ui.Show(func() bool { return len(rowsSig.Get()) == 0 }, func() {
+					mutedText("No matching " + strings.ToLower(picker.label))
+				})
+				ui.Dynamic(func() {
+					rows := rowsSig.Get()
+					clear(rowEls)
+					for i, row := range rows {
+						i, row := i, row
+						option := pickerRowView(picker, row, func() bool { return i == cursorSig.Get() })
+						rowEls[i] = option
+						if state.focusCursor && i == state.cursor {
+							option.AutoFocus()
+							option.Focus(ui.FocusOptions{PreventScroll: true})
+							state.focusCursor = false
+						}
+						option.OnClick(func() {
+							choose(row)
+						})
+					}
+				})
+			})
+		})
 		if picker.key == "model" {
-			ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Background(portrait.Colors.Line).AccessHidden(true)
-			manage := portrait.ButtonWith(c.Key("manage-models"), "Manage models & providers…", "Manage models and providers", portrait.ButtonSpec{
+			ui.Box().Style(
+				style.Width(style.Fill),
+				style.Height(portrait.Hairline),
+				portrait.BackgroundStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Line }),
+			).AccessHidden(true)
+			portrait.ButtonWith("Manage models & providers…", "Manage models and providers", portrait.ButtonSpec{
 				Look: portrait.Quiet, Size: portrait.Sizes.Regular, Leading: portrait.IconGear,
-			}).FillWidth().Justify(ui.Start)
-			if manage.Clicked() {
+			}).Key("manage-models").Style(style.Width(style.Fill), style.Justify(style.Start)).OnClick(func() {
 				p.closeResearchPickers()
 				p.openSettings("models", c.KeyboardInput())
-			}
+			})
 		}
 	})
-	if !search && popup.Valid() {
-		switch {
-		case popup.Shortcut(0, ui.KeyDown):
-			state.moveCursor(ui.KeyDown, true)
-		case popup.Shortcut(0, ui.KeyUp):
-			state.moveCursor(ui.KeyUp, true)
+
+	ui.Watch(openSig.Get, func(now, was bool) {
+		if was && !now {
+			if p.pickerKey == picker.key {
+				p.closeResearchPickers()
+			}
+			if !pressedOut && button.Valid() {
+				button.Focus(ui.FocusOptions{PreventScroll: true})
+			}
+			pressedOut = false
 		}
-	}
-	if popup.Dismissed() {
-		p.closeResearchPickers()
-		if !popup.PressedOutside() && !popup.PressedInside() {
-			button.Focus(ui.FocusOptions{PreventScroll: true})
-		}
-	}
+	})
 }
 
 func pickerContentHeight(rows []pickerRow) float32 {
@@ -453,27 +598,10 @@ func pickerContentHeight(rows []pickerRow) float32 {
 	return max(portrait.Sizes.Regular, height)
 }
 
-func (state *researchPickerState) moveCursor(key ui.Key, focusRow bool) {
-	if key != ui.KeyDown && key != ui.KeyUp {
-		return
-	}
-	rows := state.rows
-	if len(rows) == 0 {
-		return
-	}
-	delta := 1
-	if key == ui.KeyUp {
-		delta = -1
-	}
-	state.cursor = (state.cursor + len(rows) + delta) % len(rows)
-	state.focusCursor = focusRow
-	state.scrollCursor = true
-}
-
-func pickerRowView(c *ui.Context, picker researchPicker, row pickerRow, highlighted bool) ui.Element {
+func pickerRowView(picker researchPicker, row pickerRow, highlighted func() bool) ui.Element {
 	if row.section != "" {
-		ui.Row(c).FillWidth().Height(portrait.Sizes.Compact).AlignItems(ui.Center).Padding(0, portrait.Form.PadX).Children(func() {
-			portrait.SectionLabel(c, row.section).SingleLine().Ellipsis("…").Role(ui.RoleHeading)
+		ui.Row().Style(style.Width(style.Fill), style.Height(portrait.Sizes.Compact), style.Align(style.Center), style.Padding(0, portrait.Form.PadX)).Children(func() {
+			portrait.SectionLabel(row.section).Style(style.SingleLine(true), style.Ellipsis("…")).Role(ui.RoleHeading)
 		})
 	}
 	provider := ""
@@ -481,10 +609,10 @@ func pickerRowView(c *ui.Context, picker researchPicker, row pickerRow, highligh
 		provider = providerLabel(row.item.provider)
 	}
 	key := "research-picker-option-" + picker.key + "-" + row.item.value
-	option := menuOption(c.Key(key), row.label(), row.item.label, row.item.detail, provider, row.item.current, highlighted).
+	option := menuOption(key, row.label(), row.item.label, row.item.detail, provider, row.item.current, highlighted).
 		Checked(row.item.current).AccessSelected(row.item.current)
 	if provider != "" && !row.item.current {
-		option.Padding(0, portrait.Form.PadX+portrait.IconSizes.S+portrait.Form.Gap, 0, portrait.Form.PadX)
+		option.Style(style.Padding(0, portrait.Form.PadX+portrait.IconSizes.S+portrait.Form.Gap, 0, portrait.Form.PadX))
 	}
 	return option
 }

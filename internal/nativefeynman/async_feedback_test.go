@@ -13,6 +13,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -66,7 +67,7 @@ func fixtureResearchPanel(t *testing.T, cli bool, failure string) *researchFixtu
 		window:    &nativeui.Window{},
 		host:      manager.Host(),
 		state:     newPaneState(root),
-		collapsed: make(map[string]*bool),
+		collapsed: make(map[string]*ui.Signal[bool]),
 		readiness: feynman.CheckReadiness(),
 	}
 	f.panel.spawnFn = func(run func()) {
@@ -91,8 +92,8 @@ func (f *researchFixture) settled(t *testing.T, app *ui.Tester, label, pending s
 func TestFilesRefreshEndsWithoutFeynmanCLI(t *testing.T) {
 	f := fixtureResearchPanel(t, false, "")
 	f.at(time.Date(2026, time.March, 8, 12, 4, 5, 0, time.UTC))
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { f.panel.applyPending(); f.panel.files(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { f.panel.applyPending(); f.panel.files() })
 	}, 640, 480)
 	app.Frame()
 	if err := app.Click("Refresh research artifacts"); err != nil {
@@ -115,8 +116,8 @@ func TestFilesRefreshEndsWithoutFeynmanCLI(t *testing.T) {
 func TestFilesRefreshEndsWithTheHostFailure(t *testing.T) {
 	f := fixtureResearchPanel(t, false, "The research folder is unavailable.")
 	f.at(time.Date(2026, time.March, 8, 12, 4, 5, 0, time.UTC))
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { f.panel.applyPending(); f.panel.files(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { f.panel.applyPending(); f.panel.files() })
 	}, 640, 480)
 	app.Frame()
 	if err := app.Click("Refresh research artifacts"); err != nil {
@@ -137,8 +138,8 @@ func TestFilesRefreshEndsWithTheHostFailure(t *testing.T) {
 func TestFilesRefreshFromAnotherWorkspaceIsDropped(t *testing.T) {
 	f := fixtureResearchPanel(t, false, "")
 	f.at(time.Date(2026, time.March, 8, 12, 4, 5, 0, time.UTC))
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { f.panel.applyPending(); f.panel.files(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { f.panel.applyPending(); f.panel.files() })
 	}, 640, 480)
 	app.Frame()
 	if err := app.Click("Refresh research artifacts"); err != nil {
@@ -157,8 +158,8 @@ func TestFilesRefreshFromAnotherWorkspaceIsDropped(t *testing.T) {
 func TestAlphaXivListEndsWithoutFeynmanCLI(t *testing.T) {
 	f := fixtureResearchPanel(t, false, "")
 	f.at(time.Date(2026, time.March, 8, 12, 6, 12, 0, time.UTC))
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { f.panel.applyPending(); f.panel.alphaXiv(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { f.panel.applyPending(); f.panel.alphaXiv() })
 	}, 800, 700)
 	app.Frame()
 	if err := app.Click("alphaXiv annotation list"); err != nil {
@@ -189,8 +190,8 @@ func TestDiagnosticsActionsEndWithAPlaceholderCLI(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			f := fixtureResearchPanel(t, true, "")
 			f.at(time.Date(2026, time.March, 8, 12, 5, 9, 0, time.UTC))
-			app := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).Fill().Children(func() { f.panel.applyPending(); f.panel.statusSettings(c) })
+			app := ui.NewTester(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { f.panel.applyPending(); f.panel.statusSettings() })
 			}, 900, 700)
 			app.Frame()
 			if err := app.Click(test.label); err != nil {
@@ -219,8 +220,8 @@ func TestReconnectShowsPendingAndTimesOnlyARepeatedFailure(t *testing.T) {
 	p.now = func() time.Time { return now }
 	var complete func(error)
 	p.connectFn = func(done func(error)) { complete = done }
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { p.applyPending(); p.chat(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.applyPending(); p.chat() })
 	}, 640, 600)
 	app.Frame()
 	if err := app.Click("Reconnect to Feynman"); err != nil {
@@ -271,8 +272,8 @@ func TestDiagnosticsRefreshThatCannotStartEndsWithAReason(t *testing.T) {
 		return readiness.Readiness{Dependency: "Feynman CLI", State: readiness.Unverified}
 	}
 	p.now = func() time.Time { return time.Date(2026, time.March, 8, 12, 6, 0, 0, time.UTC) }
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { p.applyPending(); p.statusSettings(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.applyPending(); p.statusSettings() })
 	}, 640, 480)
 	app.Frame()
 	if err := app.Click("Refresh Feynman CLI settings"); err != nil {

@@ -6,55 +6,78 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/review"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (p *panel) files(c *ui.Context) {
-	s := p.state
-	ui.Row(c.Key("research-files-heading")).Gap(portrait.Form.Gap).Margin(0, 0, portrait.Form.Gap, 0).AlignItems(ui.Center).Children(func() {
-		sectionTitle(c, "Research files")
-		ui.Row(c).Grow(1)
-		portrait.AsyncButton(c, "research-files-Refresh", "Refresh", "Refresh research artifacts", portrait.AsyncButtonSpec{
-			Button:       portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: s.filesLoading || s.status == statusWorking},
-			PendingTitle: "Refreshing…",
-			State:        p.asyncOperation(asyncFilesRefresh),
-			OnPress:      p.refreshFilesFeedback,
+func (p *panel) files() {
+	c := ui.Current()
+	p.bindContext(c)
+	stateSig := p.stateSignal()
+	ui.Dynamic(func() {
+		s := stateSig.Get()
+		loadingSig := s.filesLoadingSignal()
+		errorSig := s.filesErrorSignal()
+		artifactsSig := s.artifactsSignal()
+		statusSig := s.statusSignal()
+
+		ui.Row().Key("research-files-heading").Style(style.Gap(portrait.Form.Gap), style.Margin(0, 0, portrait.Form.Gap, 0), style.Align(style.Center)).Children(func() {
+			sectionTitle("Research files")
+			ui.Row().Style(style.Grow(1))
+			filesOp := p.asyncOperation(asyncFilesRefresh)
+			portrait.AsyncButton("research-files-Refresh", "Refresh", "Refresh research artifacts", portrait.AsyncButtonSpec{
+				Button:       portrait.ButtonSpec{Look: portrait.ActionPrimary},
+				PendingTitle: "Refreshing…",
+				State:        filesOp,
+				OnPress:      p.refreshFilesFeedback,
+			}).Disabled(func() bool {
+				return (loadingSig.Get() || statusSig.Get() == statusWorking) && !filesOp.Running()
+			})
+			panelButton("Open folder", "Reveal the research output folder").OnClick(func() {
+				p.run(func() error { return p.host.RevealOutputs(p.window.Context(), s.root) })
+			})
 		})
-		if panelButton(c, "Open folder", "Reveal the research output folder").Clicked() {
-			p.run(func() error { return p.host.RevealOutputs(p.window.Context(), s.root) })
-		}
-	})
-	portrait.AsyncResult(c, "research-files-refresh-result", p.asyncOperation(asyncFilesRefresh))
-	if s.filesError != "" {
-		portrait.Alert(c, portrait.Tones.Danger, "Research files", s.filesError)
-	}
-	ui.Scroll(c.Key("research-artifacts")).Grow(1).MinHeight(0).FillWidth().TrackScroll(&p.filesScroll).Label("Research files and recovery").Children(func() {
-		if s.filesLoading && len(s.artifacts) == 0 {
-			ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Padding(portrait.Form.DialogPad).Children(func() {
-				portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconFolderOpen, Title: "Loading research files…"})
+		portrait.AsyncResult("research-files-refresh-result", p.asyncOperation(asyncFilesRefresh))
+		ui.Show(func() bool { return errorSig.Get() != "" }, func() {
+			ui.Dynamic(func() {
+				portrait.Alert(portrait.TokensOf(c).Tones.Danger, "Research files", errorSig.Get())
 			})
-		}
-		if len(s.artifacts) == 0 && !s.filesLoading && s.filesError == "" {
-			ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Padding(portrait.Form.DialogPad).Children(func() {
-				portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconFileText, Title: "No research files yet", Description: "Completed research files appear here."})
+		})
+		ui.ScrollView().Key("research-artifacts").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).TrackScroll(p.filesScrollState()).Label("Research files and recovery").Children(func() {
+			ui.Show(func() bool { return loadingSig.Get() && len(artifactsSig.Get()) == 0 }, func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(portrait.Form.DialogPad)).Children(func() {
+					portrait.Empty(portrait.EmptySpec{Icon: portrait.IconFolderOpen, Title: "Loading research files…"})
+				})
 			})
-		}
-		if len(s.artifacts) == 0 {
-			return
-		}
-		list := portrait.RaisedCard(c).FillWidth().Padding(0).Radius(portrait.Radii.L).Clip()
-		list.Children(func() {
-			for i, file := range s.artifacts {
-				if i > 0 {
-					ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Background(portrait.Colors.Line)
-				}
-				p.fileRow(c, file)
-			}
+			ui.Show(func() bool { return len(artifactsSig.Get()) == 0 && !loadingSig.Get() && errorSig.Get() == "" }, func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(portrait.Form.DialogPad)).Children(func() {
+					portrait.Empty(portrait.EmptySpec{Icon: portrait.IconFileText, Title: "No research files yet", Description: "Completed research files appear here."})
+				})
+			})
+			ui.Show(func() bool { return len(artifactsSig.Get()) > 0 }, func() {
+				list := portrait.RaisedCard().Style(style.Width(style.Fill), style.Padding(0), style.Radius(portrait.Radii.L), style.Overflow(style.Clip))
+				list.Children(func() {
+					ui.Dynamic(func() {
+						for i, file := range artifactsSig.Get() {
+							if i > 0 {
+								ui.Box().Style(
+									style.Width(style.Fill),
+									style.Height(portrait.Hairline),
+									portrait.BackgroundStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Line }),
+								)
+							}
+							p.fileRow(file)
+						}
+					})
+				})
+			})
 		})
 	})
 }
 
-func (p *panel) fileRow(c *ui.Context, file review.ResearchArtifact) {
+func (p *panel) fileRow(file review.ResearchArtifact) {
+	c := ui.Current()
+	statusSig := p.state.statusSignal()
 	action, hint := "Open", "Open the published research file."
 	icon := portrait.IconFileText
 	if file.Missing {
@@ -62,14 +85,14 @@ func (p *panel) fileRow(c *ui.Context, file review.ResearchArtifact) {
 	} else if file.Proposal {
 		action, hint, icon = "Review", "A Feynman edit is available. Review submits it to the shared document review panel.", portrait.IconSparkle
 	}
-	row := ui.Column(c.Key("research-file-"+file.Path)).FillWidth().Gap(portrait.Form.HelpGap).Padding(portrait.Form.AreaPadY, portrait.Form.PadX)
+	row := ui.Column().Key("research-file-"+file.Path).Style(style.Width(style.Fill), style.Gap(portrait.Form.HelpGap), style.Padding(portrait.Form.AreaPadY, portrait.Form.PadX))
 	row.Children(func() {
-		ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-			portrait.Glyph(c, icon, portrait.IconSizes.M, portrait.Colors.Accent).Shrink(0)
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				portrait.Tooltip(c, text(c, portrait.Type.UI, filepath.Base(file.Path)).FontWeight(500).TextColor(portrait.Colors.Ink).MaxLines(1).Ellipsis("…"), file.Path+" · "+hint)
+		ui.Row().Style(style.Gap(portrait.Form.Gap), style.Align(style.Center)).Children(func() {
+			portrait.Glyph(icon, portrait.IconSizes.M, style.Palette.Accent).Style(style.NoShrink(true))
+			ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+				portrait.Tooltip(text(portrait.Type.UI, filepath.Base(file.Path)).Style(style.FontWeight(500), style.TextColor(style.Palette.Text), style.MaxLines(1), style.Ellipsis("…")), file.Path+" · "+hint)
 				if strings.Contains(file.Path, "/") {
-					portrait.Caption(c, file.Path[:strings.LastIndex(file.Path, "/")]).MaxLines(1).Ellipsis("…")
+					portrait.Caption(file.Path[:strings.LastIndex(file.Path, "/")]).Style(style.MaxLines(1), style.Ellipsis("…"))
 				}
 			})
 			if file.Error == "" && (file.Missing || file.Target != "") {
@@ -77,15 +100,15 @@ func (p *panel) fileRow(c *ui.Context, file review.ResearchArtifact) {
 				if file.Missing {
 					description = "Restore the deleted research artifact"
 				}
-				button := portrait.ButtonWith(c, action, description, portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular})
-				button.Disabled(p.state.status == statusWorking && (file.Proposal || file.Missing))
-				if button.Clicked() {
-					p.openArtifact(file)
-				}
+				portrait.ButtonWith(action, description, portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Regular}).
+					Disabled(func() bool { return statusSig.Get() == statusWorking && (file.Proposal || file.Missing) }).
+					OnClick(func() { p.openArtifact(file) })
 			}
 		})
 		if file.Error != "" {
-			portrait.Alert(c, portrait.Tones.Danger, file.Path, file.Error)
+			ui.Dynamic(func() {
+				portrait.Alert(portrait.TokensOf(c).Tones.Danger, file.Path, file.Error)
+			})
 		}
 	})
 }

@@ -8,7 +8,9 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/review"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,7 +34,7 @@ func fixtureBusyPanel() *panel {
 			Locations: []feynman.ResearchToolLocation{{Path: "/workspace/notes/a.md", Line: 3}},
 			Diffs:     []feynman.ResearchToolDiff{{Path: "a.md", OldText: "old", NewText: "new"}}}},
 	}
-	p.collapsed["tool-t1"] = ptr(true)
+	p.collapsed["tool-t1"] = ui.NewSignal(true)
 	s.queue = feynman.ResearchQueueState{Steering: []string{"Focus on costs"}, FollowUp: []string{"Then cite"}}
 	s.suggested = "Summarize the differences"
 	s.sources = []string{"/workspace/notes/Attachment.md"}
@@ -41,7 +43,7 @@ func fixtureBusyPanel() *panel {
 	s.sessionRows = []feynman.ResearchConversation{{ID: "one", Title: "Current study", Current: true}, {ID: "two", Title: "Older study"}}
 	s.artifacts = []review.ResearchArtifact{{Path: "research/summary.md", Target: "summary.md", Proposal: true}, {Path: "research/gone.md", Missing: true}}
 	s.cliStatus = &feynman.CLIStatusResult{Parsed: true, Sections: []feynman.CLISection{{Title: "Runtime", Entries: []feynman.CLIKeyValue{{Key: "version", Value: "1.0"}}}}}
-	p.collapsed["cli-status-Runtime"] = ptr(true)
+	p.collapsed["cli-status-Runtime"] = ui.NewSignal(true)
 	s.doctorResult = &feynman.CLIDoctorResult{Parsed: true, Issues: []string{"No search key"}}
 	s.cliModels = &feynman.CLIModelListResult{Parsed: true, Models: []feynman.CLIModelEntry{{ID: "m", Name: "Model M", Provider: "local", Current: true}}}
 	s.cliResult = "done"
@@ -49,11 +51,9 @@ func fixtureBusyPanel() *panel {
 	return p
 }
 
-func ptr[T any](v T) *T { return &v }
-
-func drawWidePane(c *ui.Context, p *panel) {
-	ui.Column(c).Fill().Children(func() {
-		ui.Column(c.Key("fixture-research-pane")).Width(420).Fill().Children(func() { p.draw(c) })
+func drawWidePane(p *panel) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Key("fixture-research-pane").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { p.draw() })
 	})
 }
 
@@ -64,28 +64,29 @@ func forEachTab(t *testing.T, prefs ui.Preferences, check func(t *testing.T, app
 		t.Run(tab, func(t *testing.T) {
 			p := fixtureBusyPanel()
 			p.state.selectedTab = tab
-			app := ui.NewTester(func(c *ui.Context) { drawWidePane(c, p) }, 1280, 2400)
+			app := ui.NewTester(func() { drawWidePane(p) }, 1280, 2400)
 			app.SetPreferences(prefs)
 			app.Frame()
 			app.Advance(time.Second)
 			check(t, app)
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
 
 func TestSettingsPagesUsePortraitTextAndIcons(t *testing.T) {
-	draws := map[string]func(*panel, *ui.Context){
-		"models":      func(p *panel, c *ui.Context) { p.modelSettings(c) },
-		"search":      func(p *panel, c *ui.Context) { p.searchSettings(c); p.alphaSettings(c) },
-		"mcp":         func(p *panel, c *ui.Context) { p.mcpSettings(c) },
-		"packages":    func(p *panel, c *ui.Context) { p.packageSettings(c) },
-		"diagnostics": func(p *panel, c *ui.Context) { p.statusSettings(c) },
+	draws := map[string]func(*panel){
+		"models":      func(p *panel) { p.modelSettings() },
+		"search":      func(p *panel) { p.searchSettings(); p.alphaSettings() },
+		"mcp":         func(p *panel) { p.mcpSettings() },
+		"packages":    func(p *panel) { p.packageSettings() },
+		"diagnostics": func(p *panel) { p.statusSettings() },
 	}
 	for name, draw := range draws {
 		t.Run(name, func(t *testing.T) {
 			p := fixtureBusyPanel()
-			app := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).Fill().Padding(12).Children(func() { draw(p, c) })
+			app := ui.NewTester(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() { draw(p) })
 			}, 1280, 2400)
 			app.Frame()
 			for _, info := range app.AccessAll() {
@@ -93,6 +94,7 @@ func TestSettingsPagesUsePortraitTextAndIcons(t *testing.T) {
 					t.Errorf("text %q is only %v tall", info.Name, info.Bounds.H)
 				}
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -154,7 +156,7 @@ func TestResearchWorkingShowsASpinnerThatStopsUnderReducedMotion(t *testing.T) {
 	for _, reduced := range []bool{false, true} {
 		p := fixtureBusyPanel()
 		p.state.sessionsOpen = false
-		app := ui.NewTester(func(c *ui.Context) { drawWidePane(c, p) }, 1280, 820)
+		app := ui.NewTester(func() { drawWidePane(p) }, 1280, 820)
 		app.SetPreferences(ui.Preferences{ReduceMotion: reduced})
 		app.Frame()
 		spinner, ok := app.AccessByRole(ui.RoleProgress, "Feynman is working")
@@ -183,7 +185,7 @@ func TestResearchWorkingShowsASpinnerThatStopsUnderReducedMotion(t *testing.T) {
 		}
 	}
 	p := fixtureReadyPanel()
-	app := ui.NewTester(func(c *ui.Context) { drawWidePane(c, p) }, 1280, 820)
+	app := ui.NewTester(func() { drawWidePane(p) }, 1280, 820)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleProgress, "Feynman is working"); ok {
 		t.Error("ready panel shows a spinner")
@@ -192,7 +194,7 @@ func TestResearchWorkingShowsASpinnerThatStopsUnderReducedMotion(t *testing.T) {
 
 func TestResearchSendButtonSinksWhilePressed(t *testing.T) {
 	p := fixtureReadyPanel()
-	app := ui.NewTester(func(c *ui.Context) { drawWidePane(c, p) }, 1280, 820)
+	app := ui.NewTester(func() { drawWidePane(p) }, 1280, 820)
 	app.Frame()
 	info, ok := app.AccessByRole(ui.RoleButton, "Send research prompt")
 	if !ok {
@@ -211,7 +213,7 @@ func TestResearchSendButtonSinksWhilePressed(t *testing.T) {
 		return px
 	}
 	rest := region()
-	app.Press(b.X+b.W/2, b.Y+b.H/2)
+	app.Press(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}, 0)
 	app.Advance(300 * time.Millisecond)
 	pressed := region()
 	changed := 0
@@ -228,7 +230,7 @@ func TestResearchSendButtonSinksWhilePressed(t *testing.T) {
 func TestResearchToolbarHighlightsOnlyTheOpenMenu(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.commands = []feynman.ResearchCommand{{Name: "summarize"}}
-	app := ui.NewTester(func(c *ui.Context) { drawWidePane(c, p) }, 1280, 820)
+	app := ui.NewTester(func() { drawWidePane(p) }, 1280, 820)
 	app.Frame()
 	edge := func(name string) (inside, outside uint32) {
 		t.Helper()
@@ -260,16 +262,17 @@ func TestResearchToolbarHighlightsOnlyTheOpenMenu(t *testing.T) {
 		t.Error("opening Actions did not mark the active trigger")
 	}
 	app.Key(0, ui.KeyEscape)
-	p.state.sessionsOpen = true
+	p.state.setSessionsOpen(true)
 	app.Frame()
 	if inside, outside := edge("Workspace conversation history"); inside == outside {
 		t.Error("History looks the same while the conversation list is open")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestResponseCopyShowsOnHoverOrFocus(t *testing.T) {
 	p := fixtureReadyPanel()
-	app := ui.NewTester(func(c *ui.Context) { drawWidePane(c, p) }, 1280, 820)
+	app := ui.NewTester(func() { drawWidePane(p) }, 1280, 820)
 	app.Frame()
 	copyButton, ok := app.AccessByRole(ui.RoleButton, "Copy Feynman response")
 	if !ok {
@@ -291,10 +294,11 @@ func TestResponseCopyShowsOnHoverOrFocus(t *testing.T) {
 	if n := ink(); n != 0 {
 		t.Fatalf("Copy shows %d ink pixels at rest, want it hidden until hover", n)
 	}
-	app.Move(copyButton.Bounds.X+copyButton.Bounds.W/2, copyButton.Bounds.Y-20)
+	app.MoveTo(ui.Point{X: copyButton.Bounds.X + copyButton.Bounds.W/2, Y: copyButton.Bounds.Y - 20})
 	app.Advance(time.Second)
 	app.Frame()
 	if ink() == 0 {
 		t.Fatal("hovering the response did not reveal Copy")
 	}
+	uitest.AssertReactiveClean(t, app)
 }

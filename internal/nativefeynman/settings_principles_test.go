@@ -19,6 +19,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -269,7 +270,9 @@ func renderSettingsShell(t *testing.T, f settingsShellFixture) renderedSettingsS
 
 	source := nativeeditor.New(sceneDocument)
 	slots := nativeui.Slots{
-		Document: func(c *ui.Context) { source.View(c.Key("principles-doc"), false).Fill() },
+		Document: func() {
+			source.View(false).Key("principles-doc").Style(s.Width(s.Fill), s.Height(s.Fill))
+		},
 		Settings: append(p.settingsPages(), nativegenui.SceneSettings(genuiState), aiPage),
 		PluginReadiness: map[string]func() (readiness.Readiness, bool){
 			"feynman": p.pluginReadiness,
@@ -284,13 +287,14 @@ func renderSettingsShell(t *testing.T, f settingsShellFixture) renderedSettingsS
 
 	shell := nativeui.Shell{}
 	shell.OpenSettings(f.route)
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, sceneActions(&model), slots)
-	}, width, height)
+	state := nativeui.NewShellState(model)
+	app := ui.NewTester(func() {
+		shell.Mount(state, sceneActions(state), slots)
+	}, float32(width), float32(height))
 	app.Frame()
 	if f.expandDisclosure != "" {
 		trigger := uitest.Access(t, app, ui.RoleDisclosure, f.expandDisclosure)
-		app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+		app.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 		app.Advance(portrait.Motion.Expand)
 		app.Frame()
 	}

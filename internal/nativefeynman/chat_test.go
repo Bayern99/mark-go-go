@@ -5,11 +5,12 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestNativeResearchMessagesRenderMarkdownToolOutputAndQuestions(t *testing.T) {
-	p := &panel{state: newPaneState("/workspace"), collapsed: make(map[string]*bool)}
+	p := &panel{state: newPaneState("/workspace"), collapsed: make(map[string]*ui.Signal[bool])}
 	assistant := message{kind: "assistant", messageID: "response", text: "## Research summary\n\nA **grounded** result."}
 	tool := message{kind: "tool", tool: feynman.ResearchTool{
 		ToolCallID:    "tool-1",
@@ -24,11 +25,11 @@ func TestNativeResearchMessagesRenderMarkdownToolOutputAndQuestions(t *testing.T
 		Text:      "Choose a source",
 		Options:   []feynman.ResearchOption{{ID: "one", Name: "Source one"}},
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			p.message(c, 0, assistant, true)
-			p.message(c, 1, tool, false)
-			p.question(c, question)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			p.message(p.state.newChatMsg(0, assistant, true))
+			p.message(p.state.newChatMsg(1, tool, false))
+			p.question(question)
 		})
 	}, 420, 500)
 	app.Frame()
@@ -59,7 +60,7 @@ func TestNativeResearchQuestionSelectsAnAccessibleOption(t *testing.T) {
 			{ID: "remote", Name: "Published paper"},
 		},
 	}
-	app := ui.NewTester(func(c *ui.Context) { p.question(c, question) }, 420, 360)
+	app := ui.NewTester(func() { p.question(question) }, 420, 360)
 	app.Frame()
 	if err := app.Click("Published paper"); err != nil {
 		t.Fatalf("select research question option: %v", err)
@@ -84,7 +85,7 @@ func TestNativeResearchConfirmationShowsAnswerAndCancel(t *testing.T) {
 			{ID: "no", Name: "Stop"},
 		},
 	}
-	app := ui.NewTester(func(c *ui.Context) { p.question(c, question) }, 420, 360)
+	app := ui.NewTester(func() { p.question(question) }, 420, 360)
 	app.Frame()
 	for _, name := range []string{"Answer Continue", "Answer Stop", "Cancel confirmation"} {
 		if _, ok := app.AccessByRole(ui.RoleButton, name); !ok {

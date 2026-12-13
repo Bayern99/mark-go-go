@@ -7,13 +7,17 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestIncludeDocumentButtonTogglesAtRegularHeight(t *testing.T) {
-	included := false
-	app := ui.NewTester(func(c *ui.Context) {
-		includeDocumentButton(c, &included)
+	st := newPaneState("/workspace")
+	included := st.includeDocSignal()
+	app := ui.NewTester(func() {
+		ui.Dynamic(func() {
+			includeDocumentButton(st, included)
+		})
 	}, 240, 100)
 	app.Frame()
 	button, ok := app.AccessByRole(ui.RoleButton, "Include doc")
@@ -30,7 +34,7 @@ func TestIncludeDocumentButtonTogglesAtRegularHeight(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Frame()
-	if !included {
+	if !st.includeDoc {
 		t.Fatal("Include doc did not toggle the attachment state")
 	}
 	button, _ = app.AccessByRole(ui.RoleButton, "Include doc")
@@ -41,12 +45,13 @@ func TestIncludeDocumentButtonTogglesAtRegularHeight(t *testing.T) {
 
 func TestSessionUnavailableNoticeUsesAlertBodyStyling(t *testing.T) {
 	const notice = "The Feynman session is unavailable. Reconnect to continue this research conversation."
-	actual := ui.NewTester(func(c *ui.Context) {
-		p := &panel{}
-		p.message(c, 0, message{kind: "notice", notify: "warning", text: notice}, false)
+	actual := ui.NewTester(func() {
+		p := &panel{state: newPaneState("/workspace")}
+		p.message(p.state.newChatMsg(0, message{kind: "notice", notify: "warning", text: notice}, false))
 	}, 420, 120)
-	expected := ui.NewTester(func(c *ui.Context) {
-		portrait.Alert(c.Key("message-0"), portrait.Tones.Warning, "", notice)
+	expected := ui.NewTester(func() {
+		tok := portrait.Resolve(portrait.DefaultSpace, false)
+		portrait.Alert(tok.Tones.Warning, "", notice).Key("message-0")
 	}, 420, 120)
 	actual.Frame()
 	expected.Frame()
@@ -69,7 +74,7 @@ func TestQuestionCardUsesCompactRadiosAndCancelFirstRegularActions(t *testing.T)
 		Kind: "select", RequestID: "request-polish", Text: "Choose a source",
 		Options: []feynman.ResearchOption{{ID: "local", Name: "Local notes"}, {ID: "remote", Name: "Published paper"}},
 	}
-	app := ui.NewTester(func(c *ui.Context) { p.question(c, question) }, 420, 360)
+	app := ui.NewTester(func() { p.question(question) }, 420, 360)
 	app.Frame()
 	radio, ok := app.AccessByRole(ui.RoleRadio, "Published paper")
 	if !ok {
@@ -107,7 +112,7 @@ func TestQuestionCardUsesCompactRadiosAndCancelFirstRegularActions(t *testing.T)
 func TestComposerFooterControlsShareRegularHeight(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.status = statusWorking
-	app := ui.NewTester(func(c *ui.Context) { drawWidePane(c, p) }, 1280, 820)
+	app := ui.NewTester(func() { drawWidePane(p) }, 1280, 820)
 	app.Frame()
 	for _, name := range []string{"Send a steering message", "Queue a follow-up message", "Stop the current research action", "Model", "Thinking level"} {
 		button, ok := app.AccessByRole(ui.RoleButton, name)
@@ -123,9 +128,9 @@ func TestComposerFooterControlsShareRegularHeight(t *testing.T) {
 
 func TestConversationActionsUseARegularQuietMenuButton(t *testing.T) {
 	p := fixtureReadyPanel()
-	app := ui.NewTester(func(c *ui.Context) { drawWidePane(c, p) }, 1280, 820)
+	app := ui.NewTester(func() { drawWidePane(p) }, 1280, 820)
 	app.Frame()
-	p.state.sessionsOpen = true
+	p.state.setSessionsOpen(true)
 	app.Frame()
 	trigger, ok := app.AccessByRole(ui.RoleMenuButton, "Conversation actions")
 	if !ok {
@@ -138,8 +143,14 @@ func TestConversationActionsUseARegularQuietMenuButton(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Frame()
-	if got := len(app.Menu()); got != 6 {
-		t.Fatalf("conversation action count = %d, want 6: %v", got, app.Menu())
+	var items []string
+	for _, info := range app.AccessAll() {
+		if info.Role == ui.RoleMenuItem {
+			items = append(items, info.Name)
+		}
+	}
+	if len(items) != 6 {
+		t.Fatalf("conversation action count = %d, want 6: %v", len(items), items)
 	}
 }
 
@@ -147,9 +158,9 @@ func TestHistoryPopoverClearsTabsAndPanelEdgeWithOneListScroller(t *testing.T) {
 	for _, width := range []float32{376, 240, 220} {
 		t.Run(strconv.Itoa(int(width)), func(t *testing.T) {
 			p := fixtureReadyPanel()
-			p.state.sessionsOpen = true
+			p.state.setSessionsOpen(true)
 			p.state.sessionRows = []feynman.ResearchConversation{{ID: "fixture", Title: "Fixture session", Current: true}}
-			app := ui.NewTester(func(c *ui.Context) { drawFixturePane(c, p, width, 500) }, 480, 640)
+			app := ui.NewTester(func() { drawFixturePane(p, width, 500) }, 480, 640)
 			app.Frame()
 			popover, ok := app.AccessByRole(ui.RolePopup, "Workspace conversation history")
 			if !ok {
@@ -182,16 +193,24 @@ func TestHistoryPopoverClearsTabsAndPanelEdgeWithOneListScroller(t *testing.T) {
 }
 
 func TestConfigPickerKeepsFocusWhenSelectedModelChanges(t *testing.T) {
+	selectedSig := ui.NewSignal("anthropic/claude")
 	selected := "anthropic/claude"
-	p := &panel{collapsed: make(map[string]*bool)}
-	app := ui.NewTester(func(c *ui.Context) {
-		picker := fixtureResearchPicker(&selected)
-		picker.current = selected
-		for i := range picker.items {
-			picker.items[i].current = picker.items[i].value == selected
-		}
-		ui.Column(c).Fill().Justify(ui.End).Padding(20).Children(func() {
-			p.configPicker(c, picker)
+	p := &panel{collapsed: make(map[string]*ui.Signal[bool])}
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End), s.Padding(20)).Children(func() {
+			p.configPickerDynamic(func() researchPicker {
+				cur := selectedSig.Get()
+				picker := fixtureResearchPicker(&selected)
+				picker.current = cur
+				picker.onSelect = func(value string) {
+					selected = value
+					selectedSig.Set(value)
+				}
+				for i := range picker.items {
+					picker.items[i].current = picker.items[i].value == cur
+				}
+				return picker
+			})
 		})
 	}, 420, 500)
 	app.Frame()

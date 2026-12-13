@@ -7,6 +7,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,26 +33,26 @@ func fixtureReadyPanel() *panel {
 	state.stats.Cost = 0.0125
 	state.stats.ContextUsage = &feynman.ResearchContextUsage{Tokens: 1500, ContextWindow: 200000, Percent: 0.0075}
 	state.messages = []message{{kind: "assistant", messageID: "fixture-reply", text: "Created first"}}
-	return &panel{window: &nativeui.Window{}, state: state, readiness: readiness.Readiness{State: readiness.Ready}, collapsed: make(map[string]*bool)}
+	return &panel{window: &nativeui.Window{}, state: state, readiness: readiness.Readiness{State: readiness.Ready}, collapsed: make(map[string]*ui.Signal[bool])}
 }
 
-func drawFixturePane(c *ui.Context, p *panel, width, height float32) {
-	ui.Column(c).Fill().Children(func() {
-		ui.Column(c.Key("fixture-research-drawer")).Absolute().Left(96).Top(48).Width(width).Height(height).Children(func() {
-			p.header(c)
-			p.tabs(c)
-			p.chat(c)
+func drawFixturePane(p *panel, width, height float32) {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Column().Key("fixture-research-drawer").Style(s.Position(s.Absolute), s.Left(96), s.Top(48), s.Width(width), s.Height(height)).Children(func() {
+			p.header()
+			p.tabs()
+			p.chat()
 		})
 	})
 }
 
 func TestResearchDrawerAt480By360KeepsComposerVisibleAndFocusable(t *testing.T) {
 	p := fixtureReadyPanel()
-	app := ui.NewTester(func(c *ui.Context) { drawFixturePane(c, p, 376, 272) }, 480, 360)
+	app := ui.NewTester(func() { drawFixturePane(p, 376, 272) }, 480, 360)
 	app.Frame()
 
 	for _, target := range []struct {
-		role ui.Role
+		role ui.AccessRole
 		name string
 	}{
 		{ui.RoleTextField, "Research prompt"},
@@ -80,7 +81,7 @@ func TestResearchDrawerAt480By360KeepsComposerVisibleAndFocusable(t *testing.T) 
 	if bounds, ok := app.Find("Feynman conversation"); !ok || bounds.H < 40 {
 		t.Fatalf("conversation scroll bounds = %+v, present=%t; want at least 40 DIP", bounds, ok)
 	}
-	transcript, ok := app.Access("Created first")
+	transcript, ok := app.AccessNamed("Created first")
 	if !ok || transcript.Offscreen {
 		t.Fatalf("the ready transcript is not visible: %+v, present=%t", transcript, ok)
 	}
@@ -124,11 +125,11 @@ func TestResearchDrawerAt480By360KeepsComposerVisibleAndFocusable(t *testing.T) 
 func TestResearchComposerWithAttachedSourceFitsNarrowDrawer(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.sources = []string{"/workspace/Attachment.md"}
-	app := ui.NewTester(func(c *ui.Context) { drawFixturePane(c, p, 376, 272) }, 480, 360)
+	app := ui.NewTester(func() { drawFixturePane(p, 376, 272) }, 480, 360)
 	app.Frame()
 
 	for _, target := range []struct {
-		role ui.Role
+		role ui.AccessRole
 		name string
 	}{
 		{ui.RoleTextField, "Research prompt"},
@@ -148,7 +149,7 @@ func TestResearchComposerWithAttachedSourceFitsNarrowDrawer(t *testing.T) {
 	if !present || bounds.H <= 0 {
 		t.Fatalf("attached source left no conversation scroll: bounds=%+v, present=%t", bounds, present)
 	}
-	if transcript, ok := app.Access("Created first"); !ok || transcript.Offscreen {
+	if transcript, ok := app.AccessNamed("Created first"); !ok || transcript.Offscreen {
 		t.Fatalf("the attached-source transcript is not visible: %+v, present=%t", transcript, ok)
 	}
 }
@@ -157,7 +158,7 @@ func TestResearchHistoryPopoverFitsNarrowWindowWithoutDisplacingComposer(t *test
 	p := fixtureReadyPanel()
 	p.state.sessionsOpen = true
 	p.state.sessionRows = []feynman.ResearchConversation{{ID: "fixture", Title: "Fixture session", Current: true}}
-	app := ui.NewTester(func(c *ui.Context) { drawFixturePane(c, p, 376, 272) }, 480, 360)
+	app := ui.NewTester(func() { drawFixturePane(p, 376, 272) }, 480, 360)
 	app.Frame()
 
 	actions, ok := app.AccessByRole(ui.RoleMenuButton, "Conversation actions")
@@ -191,7 +192,7 @@ func TestResearchComposerConfigRowWrapsWithoutShrinkingPrompt(t *testing.T) {
 		ID: "steering_mode", Name: "Steering mode", CurrentValue: "queue",
 		Options: []feynman.ResearchConfigValue{{Value: "queue", Name: "Queue for later"}, {Value: "interrupt", Name: "Interrupt"}},
 	}}
-	app := ui.NewTester(func(c *ui.Context) { drawFixturePane(c, p, 220, 500) }, 480, 640)
+	app := ui.NewTester(func() { drawFixturePane(p, 220, 500) }, 480, 640)
 	app.Frame()
 
 	model, modelOK := app.AccessByRole(ui.RoleButton, "Model")
@@ -219,7 +220,7 @@ func TestResearchComposerConfigRowWrapsWithoutShrinkingPrompt(t *testing.T) {
 
 func TestResearchLayoutUsesComposerPickersAtStandardWindow(t *testing.T) {
 	p := fixtureReadyPanel()
-	app := ui.NewTester(func(c *ui.Context) { drawFixturePane(c, p, 320, 772) }, 1280, 820)
+	app := ui.NewTester(func() { drawFixturePane(p, 320, 772) }, 1280, 820)
 	app.Frame()
 	for _, name := range []string{"Model", "Thinking level"} {
 		if _, ok := app.AccessByRole(ui.RoleButton, name); !ok {

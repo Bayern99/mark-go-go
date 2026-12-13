@@ -30,18 +30,18 @@ func TestFeynmanPluginListReadsTheDetailAndPanelSnapshot(t *testing.T) {
 			}
 			slots := nativeui.Slots{
 				Settings:        p.settingsPages(),
-				Research:        func(c *ui.Context) { p.setupCard(c, true) },
+				Research:        func() { p.setupCard(true) },
 				PluginReadiness: map[string]func() (readiness.Readiness, bool){"feynman": p.pluginReadiness},
 			}
-			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
+			app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, slots) }, 1280, 820)
 			shell.OpenSettings("plugins")
 			app.Frame()
 			if !app.HasText(fixture.want) {
 				t.Fatalf("Plugins list = %v, want %q", app.Texts(), fixture.want)
 			}
-			surfaces := ui.NewTester(func(c *ui.Context) {
-				p.drawSettingsHead(c, nativeui.SettingsQuery{})
-				p.setupCard(c, true)
+			surfaces := ui.NewTester(func() {
+				p.drawSettingsHead(nativeui.SettingsQuery{})
+				p.setupCard(true)
 			}, 1000, 900)
 			surfaces.Frame()
 			setupLabel := ""

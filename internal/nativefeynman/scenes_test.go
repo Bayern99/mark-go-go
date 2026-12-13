@@ -19,6 +19,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -269,14 +270,14 @@ func TestShellScenes(t *testing.T) {
 			}
 			reviewScene := nativereview.NewScene(sceneWindow, sceneReview(strings.HasPrefix(sc.name, "checkpoints_same_"), strings.HasPrefix(sc.name, "checkpoints_reused_")))
 			slots := nativeui.Slots{
-				Document: func(c *ui.Context) {
-					field := source.View(c.Key("scene-doc"), false).Grow(1).MinHeight(0).FillWidth()
+				Document: func() {
+					field := source.View(false).Key("scene-doc").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 					if strings.HasPrefix(sc.name, "link_") {
 						field.AutoFocus()
 					}
 				},
-				Research: func(c *ui.Context) {
-					ui.Column(c.Key("scene-research")).Fill().MinWidth(0).Children(func() { p.draw(c) })
+				Research: func() {
+					ui.Column().Key("scene-research").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() { p.draw() })
 				},
 				Settings: p.settingsPages(),
 			}
@@ -320,13 +321,13 @@ func TestShellScenes(t *testing.T) {
 				}
 				reading.SelectItem = func(nativegenui.Node, string) {}
 				reading.CanSelect = func(nativegenui.Node) bool { return true }
-				slots.GenUI = func(c *ui.Context) { reading.View(c) }
+				slots.GenUI = func() { reading.View() }
 			case sc.name == "genui_request_light":
 				request := "Create a calm reading view with a summary and key principles."
-				slots.GenUI = func(c *ui.Context) { nativegenui.SceneRequest(c, request) }
+				slots.GenUI = func() { nativegenui.SceneRequest(request) }
 			case sc.name == "dense_sidebar_genui_failure_light":
-				slots.GenUI = func(c *ui.Context) {
-					nativegenui.SceneFailure(c, "The agent is not signed in.", "Run `agy acp --login` in Terminal, then retry.", "Authentication required")
+				slots.GenUI = func() {
+					nativegenui.SceneFailure("The agent is not signed in.", "Run `agy acp --login` in Terminal, then retry.", "Authentication required")
 				}
 			case strings.HasPrefix(sc.name, "settings_genui_") || sc.settings == "plugins":
 				slots.Settings = append(slots.Settings, sceneGenUISettingsPage(sc.name))
@@ -336,11 +337,13 @@ func TestShellScenes(t *testing.T) {
 			if sceneSet == "settings-page" {
 				slots.Settings = append(slots.Settings, nativeai.SceneSettingsPage())
 			}
-			app := ui.NewTester(func(c *ui.Context) {
+			state := nativeui.NewShellState(model)
+			app := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetMenuPresentation(ui.PopoverMenus)
-				shell.Draw(c, model, sceneActions(&model), slots)
-				sceneWindow.DrawDialog(c)
-			}, sc.width, sc.height)
+				shell.Mount(state, sceneActions(state), slots)
+				sceneWindow.DrawDialog()
+			}, float32(sc.width), float32(sc.height))
 			app.SetScale(2)
 			if sc.settings != "" {
 				shell.OpenSettings(sc.settings)

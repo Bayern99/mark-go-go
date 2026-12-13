@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -47,7 +48,7 @@ func TestActionsClosedOriginInvariantAfterEscape(t *testing.T) {
 			p := fixtureReadyPanel()
 			p.state.draft = ""
 			p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-			app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+			app := ui.NewTester(func() { p.composer() }, 640, 600)
 			app.Frame()
 			openResearchActions(t, app, tc.slash)
 			if tc.filter {
@@ -76,8 +77,8 @@ func TestSwitchRootResetsSlashActionsOrigin(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.draft = ""
 	p.state.commands = []feynman.ResearchCommand{{Name: "review"}, {Name: "summarize"}}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { p.composer(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() { p.composer() })
 	}, 640, 600)
 	app.Frame()
 	if err := app.Click("Research prompt"); err != nil {

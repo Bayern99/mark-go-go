@@ -5,9 +5,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func compactResearchLayout(c *ui.Context) bool {
-	_, height := c.Size()
-	return height < 6*portrait.Form.AreaMin
+func compactResearchLayout() bool {
+	c := ui.Current()
+	return c.Size().Get().Height < 6*portrait.Form.AreaMin
 }
 
 const (
@@ -17,11 +17,17 @@ const (
 	wideComposerTools      = 398
 )
 
-func composerContentWidth(c *ui.Context, composer ui.Element) float32 {
-	if width := composer.Bounds().W; width > 0 {
-		return max(1, width-2*(researchComposerPadX+1))
+func composerContentWidth(composer ui.Element) float32 {
+	c := ui.Current()
+	if composer.Valid() {
+		if width := composer.Size().Get().Width; width > 0 {
+			return max(1, width-2*(researchComposerPadX+1))
+		}
+		if width := composer.Bounds().W; width > 0 {
+			return max(1, width-2*(researchComposerPadX+1))
+		}
 	}
-	width, _ := c.Size()
+	width := c.Size().Get().Width
 	return max(1, width-2*portrait.Shell.PageInset)
 }
 
@@ -30,8 +36,10 @@ type composerMenuGeometry struct {
 	below                           bool
 }
 
-func composerMenuLayout(c *ui.Context, container, trigger ui.Element, width, chrome float32) composerMenuGeometry {
-	windowWidth, height := c.Size()
+func composerMenuLayout(container, trigger ui.Element, width, chrome float32) composerMenuGeometry {
+	c := ui.Current()
+	size := c.Size().Peek()
+	windowWidth, height := size.Width, size.Height
 	margin := portrait.Shell.PageInset
 	anchor, bounds := trigger.Bounds(), container.Bounds()
 	if bounds.W <= 0 {
@@ -39,7 +47,7 @@ func composerMenuLayout(c *ui.Context, container, trigger ui.Element, width, chr
 	}
 	width = min(width, bounds.W)
 	x := anchor.X
-	if c.Direction() == ui.RightToLeft {
+	if ui.Untrack(c.Direction) == ui.RightToLeft {
 		x += anchor.W - width
 	}
 	offset := max(bounds.X, min(x, bounds.X+bounds.W-width)) - x

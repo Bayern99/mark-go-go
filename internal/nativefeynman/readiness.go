@@ -7,6 +7,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,47 +45,53 @@ func feynmanDependencyReadiness(state readiness.State) composerReadiness {
 	return researchComposerReadiness(state, statusReady, false)
 }
 
-func researchStatusLook(state readiness.State, status connectionStatus) (string, portrait.Tone) {
+func researchStatusLook(state readiness.State, status connectionStatus, tok *portrait.Tokens) (string, portrait.Tone) {
 	switch status {
 	case statusQueued:
-		return string(statusConnecting), portrait.Tones.Warning
+		return string(statusConnecting), tok.Tones.Warning
 	case statusConnecting, statusWorking:
-		return string(status), portrait.Tones.Warning
+		return string(status), tok.Tones.Warning
 	}
 	switch state {
 	case readiness.Ready:
-		return string(status), statusTone(status)
+		return string(status), statusTone(tok, status)
 	case readiness.NotInstalled:
-		return "not installed", portrait.Tones.Danger
+		return "not installed", tok.Tones.Danger
 	case readiness.NeedsLogin:
-		return "needs sign-in", portrait.Tones.Warning
+		return "needs sign-in", tok.Tones.Warning
 	case readiness.Outdated:
-		return "outdated", portrait.Tones.Danger
+		return "outdated", tok.Tones.Danger
 	case readiness.Broken:
-		return "broken", portrait.Tones.Danger
+		return "broken", tok.Tones.Danger
 	case readiness.Unverified:
-		return "unverified", portrait.Tones.Neutral
+		return "unverified", tok.Tones.Neutral
 	case readiness.Checking:
-		return "checking", portrait.Tones.Neutral
+		return "checking", tok.Tones.Neutral
 	default:
-		return "not checked", portrait.Tones.Neutral
+		return "not checked", tok.Tones.Neutral
 	}
-}
-
-func (p *panel) statusLook() (string, portrait.Tone) {
-	status := p.state.status
-	if status == "" {
-		status = statusOffline
-	}
-	return researchStatusLook(p.readiness.State, status)
 }
 
 func (p *panel) composerReadiness() composerReadiness {
 	return researchComposerReadiness(p.readiness.State, p.state.status, p.asyncOperation(asyncReconnect).Running())
 }
 
+func (p *panel) composerReadinessReactive() composerReadiness {
+	r := p.readinessSignal().Get()
+	status := p.state.statusSignal().Get()
+	_ = p.state.asyncRevSignal().Get()
+	return researchComposerReadiness(r.State, status, p.asyncOperation(asyncReconnect).Running())
+}
+
 func (p *panel) pluginReadiness() (readiness.Readiness, bool) {
 	return p.readiness, true
+}
+
+func (p *panel) setReadiness(r readiness.Readiness) {
+	p.readiness = r
+	if p.readinessSig != nil {
+		p.readinessSig.Set(r)
+	}
 }
 
 func (p *panel) refreshReadiness() readiness.Readiness {
@@ -92,19 +99,17 @@ func (p *panel) refreshReadiness() readiness.Readiness {
 	if check == nil {
 		check = feynman.CheckReadiness
 	}
-	p.readiness = check()
-	if p.readiness.State != readiness.NotInstalled {
+	next := check()
+	if next.State != readiness.NotInstalled {
 		if connection := p.connectionReadiness(); connection.State != "" {
-			p.readiness.State = connection.State
-			p.readiness.Detail = connection.Detail
-			p.readiness.Action = connection.Action
+			next.State = connection.State
+			next.Detail = connection.Detail
+			next.Action = connection.Action
 		}
 	}
+	p.setReadiness(next)
 	if feynmanDependencyReadiness(p.readiness.State).missingCLI && p.state != nil {
 		p.disconnect()
-	}
-	if p.window != nil && p.window.Native() != nil {
-		p.window.Native().Invalidate()
 	}
 	return p.readiness
 }
@@ -141,48 +146,74 @@ func (p *panel) checkReadinessAgain() {
 	p.reconnect()
 }
 
-func (p *panel) setupCard(c *ui.Context, compact bool) {
-	state := p.readiness.State
-	if !feynmanDependencyReadiness(state).setup {
-		return
-	}
-	key, label, title := feynmanSetupLook(state)
-	if compact {
-		key += "-compact"
-	}
-	if compact {
-		card := portrait.RaisedCard(c.Key(key)).Role(ui.RoleGroup).Label(label).FillWidth().Gap(portrait.Form.Gap).Padding(portrait.Form.PadX).Radius(portrait.Radii.L)
-		card.Children(func() {
-			text(c, portrait.Type.UI, title).FontWeight(600).TextColor(portrait.Colors.Ink).Wrap()
-			if draft := strings.TrimSpace(p.state.draft); draft != "" {
-				text(c, portrait.Type.Meta, "Draft kept · “"+draft+"”").TextColor(portrait.Colors.Ink2).MaxLines(2).Ellipsis("…").Wrap()
-			}
-			if portrait.ButtonWith(c.Key("feynman-open-settings"), "Open Feynman settings", "Open Feynman settings", portrait.ButtonSpec{Look: portrait.Link, Size: portrait.Sizes.Compact}).AlignSelf(ui.Start).Clicked() {
-				p.openSettings("models", c.KeyboardInput())
-			}
-		})
-		return
-	}
-	portrait.SetupCard(c, key, portrait.SetupCardSpec{
-		Title: title,
-		Label: label,
-		Build: func(setup *portrait.Setup) {
-			step := portrait.SetupStep{
-				Status:  feynmanSetupStatus(state),
-				Tone:    feynmanSetupTone(state),
-				Title:   feynmanSetupStep(state),
-				Detail:  p.setupDetail(state),
-				Actions: p.setupActions(c, state),
-				Result:  p.asyncOperation(asyncCheckReadiness),
-			}
-			if state == readiness.NotInstalled && len(p.readiness.SearchedDirs) > 0 {
-				step.Diagnosis = "Searched folders"
-				step.Details = func() {
-					portrait.Caption(c, "Searched: "+strings.Join(p.readiness.SearchedDirs, ", ")).Wrap()
+func (p *panel) setupCard(compact bool) {
+	c := ui.Current()
+	readinessSig := p.readinessSignal()
+	ui.Dynamic(func() {
+		r := readinessSig.Get()
+		state := r.State
+		if !feynmanDependencyReadiness(state).setup {
+			return
+		}
+		tok := portrait.TokensOf(c)
+		key, label, title := feynmanSetupLook(state)
+		if compact {
+			key += "-compact"
+		}
+		if compact {
+			draftSig := p.state.draftSignal()
+			card := portrait.RaisedCard().Key(key).Role(ui.RoleGroup).Label(label).Style(
+				s.Width(s.Fill),
+				s.Gap(portrait.Form.Gap),
+				s.Padding(portrait.Form.PadX),
+				s.Radius(portrait.Radii.L),
+			)
+			card.Children(func() {
+				text(portrait.Type.UI, title).Style(s.FontWeight(600), s.TextColor(s.Palette.Text), s.Wrap(true))
+				ui.Show(func() bool { return strings.TrimSpace(draftSig.Get()) != "" }, func() {
+					ui.Text(func() string {
+						return "Draft kept · “" + strings.TrimSpace(draftSig.Get()) + "”"
+					}).Style(
+						portrait.Type.Meta.Attr(),
+						portrait.ColorStyle(func(t *portrait.Tokens) s.Color { return t.Colors.Ink2 }),
+						s.MaxLines(2),
+						s.Ellipsis("…"),
+						s.Wrap(true),
+					)
+				})
+				portrait.ButtonWith("Open Feynman settings", "Open Feynman settings", portrait.ButtonSpec{
+					Look: portrait.Link, Size: portrait.Sizes.Compact,
+				}).Key("feynman-open-settings").Style(s.AlignSelf(s.Start)).OnClick(func() {
+					p.openSettings("models", c.KeyboardInput())
+				})
+			})
+			return
+		}
+		if p.state != nil {
+			_ = p.state.cliRevSignal().Get()
+		}
+		portrait.SetupCard(key, portrait.SetupCardSpec{
+			Title: title,
+			Label: label,
+			Build: func(setup *portrait.Setup) {
+				step := portrait.SetupStep{
+					Status:  feynmanSetupStatus(state),
+					Tone:    feynmanSetupTone(tok, state),
+					Title:   feynmanSetupStep(state),
+					Detail:  p.setupDetail(state),
+					Actions: p.setupActions(state),
+					Result:  p.asyncOperation(asyncCheckReadiness),
 				}
-			}
-			setup.Step(step)
-		},
+				if state == readiness.NotInstalled && len(r.SearchedDirs) > 0 {
+					step.Diagnosis = "Searched folders"
+					dirs := r.SearchedDirs
+					step.Details = func() {
+						portrait.Caption("Searched: " + strings.Join(dirs, ", ")).Style(s.Wrap(true))
+					}
+				}
+				setup.Step(step)
+			},
+		})
 	})
 }
 
@@ -212,11 +243,11 @@ func feynmanSetupStatus(state readiness.State) string {
 	}
 }
 
-func feynmanSetupTone(state readiness.State) portrait.Tone {
+func feynmanSetupTone(tok *portrait.Tokens, state readiness.State) portrait.Tone {
 	if state == readiness.NeedsLogin {
-		return portrait.Tones.Warning
+		return tok.Tones.Warning
 	}
-	return portrait.Tones.Danger
+	return tok.Tones.Danger
 }
 
 func feynmanSetupStep(state readiness.State) string {
@@ -240,11 +271,13 @@ func (p *panel) setupDetail(state readiness.State) string {
 	}
 }
 
-func (p *panel) setupActions(c *ui.Context, state readiness.State) []portrait.SetupAction {
+func (p *panel) setupActions(state readiness.State) []portrait.SetupAction {
+	c := ui.Current()
 	if state == readiness.NeedsLogin {
+		busy := p.state != nil && p.state.cliBusy
 		return []portrait.SetupAction{{
 			Key: "research-control-Run Setup in Terminal", Title: "Run Setup in Terminal", Label: "Launch the Feynman setup wizard in Terminal",
-			Spec:    portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: p.state.cliBusy},
+			Spec:    portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: busy},
 			OnPress: func() { p.launchWizard("setup", "") },
 		}}
 	}

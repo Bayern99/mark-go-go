@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,21 +30,19 @@ func (s *spyTB) Fatal(args ...any) {
 }
 
 func TestNoSearchDirsWhenReadyCatchesVisibleAndDisclosedLeaks(t *testing.T) {
-	open := false
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Gap(8).Children(func() {
-			ui.Text(c, "Ready")
-			trigger := ui.ButtonBase(c.Key("disc")).Role(ui.RoleDisclosure).Expanded(open).Label("Details").Height(28)
-			if trigger.Clicked() {
-				open = !open
-				trigger.Expanded(open)
-			}
-			trigger.Children(func() { ui.Text(c, "Details") })
-			if open {
-				ui.Text(c, "Searched: /fixture/search-dir-a")
-			}
+	open := ui.NewSignal(false)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Size(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
+			ui.Text("Ready")
+			ui.ButtonBase().Key("disc").Role(ui.RoleDisclosure).Expanded(open).Label("Details").Style(s.Height(28)).OnClick(func() {
+				open.Set(!open.Get())
+			}).Children(func() { ui.Text("Details") })
+			ui.Show(open, func() {
+				ui.Text("Searched: /fixture/search-dir-a")
+			})
 		})
 	}, 600, 400)
+	defer app.Close()
 	app.Frame()
 
 	spy := &spyTB{TB: t}
@@ -51,25 +50,24 @@ func TestNoSearchDirsWhenReadyCatchesVisibleAndDisclosedLeaks(t *testing.T) {
 	if len(spy.errors) == 0 {
 		t.Fatal("expected NoSearchDirsWhenReady to catch search dirs revealed inside a disclosure when ready")
 	}
+	AssertReactiveClean(t, app)
 }
 
 func TestHiddenBehindDisclosureVerifiesCollapsedThenExpanded(t *testing.T) {
-	open := false
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Gap(8).Children(func() {
-			ui.Text(c, "Dependency missing")
-			trigger := ui.ButtonBase(c.Key("disc")).Role(ui.RoleDisclosure).Expanded(open).Label("Searched folders").Height(28)
-			if trigger.Clicked() {
-				open = !open
-				trigger.Expanded(open)
-			}
-			trigger.Children(func() { ui.Text(c, "Searched folders") })
-			if open {
-				ui.Text(c, "Searched: /fixture/search-dir-a")
-				ui.Text(c, "tool --version")
-			}
+	open := ui.NewSignal(false)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Size(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
+			ui.Text("Dependency missing")
+			ui.ButtonBase().Key("disc").Role(ui.RoleDisclosure).Expanded(open).Label("Searched folders").Style(s.Height(28)).OnClick(func() {
+				open.Set(!open.Get())
+			}).Children(func() { ui.Text("Searched folders") })
+			ui.Show(open, func() {
+				ui.Text("Searched: /fixture/search-dir-a")
+				ui.Text("tool --version")
+			})
 		})
 	}, 600, 400)
+	defer app.Close()
 	app.Frame()
 
 	HiddenBehindDisclosure(t, app, ui.Rect{}, "Searched folders", 0, "/fixture/search-dir-a", "tool --version")
@@ -79,21 +77,23 @@ func TestHiddenBehindDisclosureVerifiesCollapsedThenExpanded(t *testing.T) {
 	if len(spy.errors) == 0 || !strings.Contains(spy.errors[0], "starts expanded") {
 		t.Fatalf("expected failure when disclosure starts expanded, got %v", spy.errors)
 	}
+	AssertReactiveClean(t, app)
 }
 
 func TestNoRepeatedActionsRequiresContainerScopedAllowlist(t *testing.T) {
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Gap(8).Children(func() {
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Size(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
 			for _, name := range []string{"alpha", "beta"} {
-				row := ui.Row(c).Role(ui.RoleGroup).Label(name).Height(32).Gap(8)
-				row.Children(func() {
-					ui.Text(c, name)
-					b := ui.ButtonBase(c.Key("rm-"+name)).Label("Remove "+name).Height(28).Padding(0, 8)
-					b.Children(func() { ui.Text(c, "Remove") })
+				ui.Row().Role(ui.RoleGroup).Label(name).Style(s.Height(32), s.Gap(8)).Children(func() {
+					ui.Text(name)
+					ui.ButtonBase().Key("rm-"+name).Label("Remove "+name).Style(s.Height(28), s.Padding(0, 8)).Children(func() {
+						ui.Text("Remove")
+					})
 				})
 			}
 		})
 	}, 600, 400)
+	defer app.Close()
 	app.Frame()
 
 	spy := &spyTB{TB: t}
@@ -108,22 +108,35 @@ func TestNoRepeatedActionsRequiresContainerScopedAllowlist(t *testing.T) {
 		t.Fatal("expected containerless global RepeatAllow to be rejected")
 	}
 
+	missingRoleSpy := &spyTB{TB: t}
+	NoRepeatedActions(missingRoleSpy, app, ui.Rect{}, RepeatAllow{
+		Label:         "Remove",
+		ContainerRole: ui.RoleGroup,
+		Containers:    []string{"alpha", "beta"},
+	})
+	if len(missingRoleSpy.errors) == 0 {
+		t.Fatal("expected RepeatAllow without explicit control Role to be rejected")
+	}
+
 	NoRepeatedActions(t, app, ui.Rect{}, RepeatAllow{
 		Role:          ui.RoleButton,
 		Label:         "Remove",
 		ContainerRole: ui.RoleGroup,
 		Containers:    []string{"alpha", "beta"},
 	})
+	AssertReactiveClean(t, app)
 
-	dupInSameRow := ui.NewTester(func(c *ui.Context) {
-		row := ui.Row(c).Role(ui.RoleGroup).Label("alpha").Height(32).Gap(8)
-		row.Children(func() {
-			b1 := ui.ButtonBase(c.Key("rm-1")).Label("Remove first").Height(28).Padding(0, 8)
-			b1.Children(func() { ui.Text(c, "Remove") })
-			b2 := ui.ButtonBase(c.Key("rm-2")).Label("Remove second").Height(28).Padding(0, 8)
-			b2.Children(func() { ui.Text(c, "Remove") })
+	dupInSameRow := ui.NewTester(func() {
+		ui.Row().Role(ui.RoleGroup).Label("alpha").Style(s.Height(32), s.Gap(8)).Children(func() {
+			ui.ButtonBase().Key("rm-1").Label("Remove first").Style(s.Height(28), s.Padding(0, 8)).Children(func() {
+				ui.Text("Remove")
+			})
+			ui.ButtonBase().Key("rm-2").Label("Remove second").Style(s.Height(28), s.Padding(0, 8)).Children(func() {
+				ui.Text("Remove")
+			})
 		})
 	}, 600, 400)
+	defer dupInSameRow.Close()
 	dupInSameRow.Frame()
 
 	sameRowSpy := &spyTB{TB: t}
@@ -136,15 +149,17 @@ func TestNoRepeatedActionsRequiresContainerScopedAllowlist(t *testing.T) {
 	if len(sameRowSpy.errors) == 0 || !strings.Contains(sameRowSpy.errors[0], `within container "alpha"`) {
 		t.Fatalf("expected duplicate within same container to fail, got %v", sameRowSpy.errors)
 	}
+	AssertReactiveClean(t, dupInSameRow)
 }
 
 func TestNoRepeatedReasonGroupsCatchesEmbeddedAndSynonymReasons(t *testing.T) {
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Gap(8).Children(func() {
-			ui.Text(c, "Feynman CLI is not installed").Role(ui.RoleHeading)
-			ui.Text(c, "Diagnostics run once resolved: Feynman CLI is not installed.")
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Size(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
+			ui.Text("Feynman CLI is not installed").Role(ui.RoleHeading)
+			ui.Text("Diagnostics run once resolved: Feynman CLI is not installed.")
 		})
 	}, 600, 400)
+	defer app.Close()
 	app.Frame()
 
 	spy := &spyTB{TB: t}
@@ -152,13 +167,15 @@ func TestNoRepeatedReasonGroupsCatchesEmbeddedAndSynonymReasons(t *testing.T) {
 	if len(spy.errors) == 0 {
 		t.Fatal("expected embedded repeated missing reason to fail")
 	}
+	AssertReactiveClean(t, app)
 
-	synonymApp := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Gap(8).Children(func() {
-			ui.Text(c, "No models available").Role(ui.RoleHeading)
-			ui.Text(c, "No models yet")
+	synonymApp := ui.NewTester(func() {
+		ui.Column().Style(s.Size(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
+			ui.Text("No models available").Role(ui.RoleHeading)
+			ui.Text("No models yet")
 		})
 	}, 600, 400)
+	defer synonymApp.Close()
 	synonymApp.Frame()
 
 	synSpy := &spyTB{TB: t}
@@ -166,25 +183,26 @@ func TestNoRepeatedReasonGroupsCatchesEmbeddedAndSynonymReasons(t *testing.T) {
 	if len(synSpy.errors) == 0 {
 		t.Fatal("expected synonym empty state + missing reason pair to fail")
 	}
+	AssertReactiveClean(t, synonymApp)
 }
 
 func TestNoRepeatedActionsIgnoresPrivateUseGlyphsAndChecksIconTextButtons(t *testing.T) {
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Gap(8).Children(func() {
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Size(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
 			for _, name := range []string{"Row A", "Row B"} {
-				row := ui.Row(c).Role(ui.RoleGroup).Label(name).Height(32).Gap(8)
-				row.Children(func() {
-					iconOnly := ui.ButtonBase(c.Key("icon-"+name)).Label("Pin "+name).Size(28, 28)
-					iconOnly.Children(func() { ui.Text(c, "\ue3d4") })
-					withText := ui.ButtonBase(c.Key("copy-"+name)).Label("Copy "+name).Height(28).Padding(0, 8)
-					withText.Children(func() {
-						ui.Text(c, "\ue1aa")
-						ui.Text(c, "Copy")
+				ui.Row().Role(ui.RoleGroup).Label(name).Style(s.Height(32), s.Gap(8)).Children(func() {
+					ui.ButtonBase().Key("icon-" + name).Label("Pin " + name).Style(s.Size(28, 28)).Children(func() {
+						ui.Text("\ue3d4")
+					})
+					ui.ButtonBase().Key("copy-"+name).Label("Copy "+name).Style(s.Height(28), s.Padding(0, 8)).Children(func() {
+						ui.Text("\ue1aa")
+						ui.Text("Copy")
 					})
 				})
 			}
 		})
 	}, 600, 400)
+	defer app.Close()
 	app.Frame()
 
 	spy := &spyTB{TB: t}
@@ -199,4 +217,60 @@ func TestNoRepeatedActionsIgnoresPrivateUseGlyphsAndChecksIconTextButtons(t *tes
 		ContainerRole: ui.RoleGroup,
 		Containers:    []string{"Row A", "Row B"},
 	})
+	AssertReactiveClean(t, app)
+}
+
+func TestAccessNamedAndAssertReactiveClean(t *testing.T) {
+	label := ui.NewSignal("Save")
+	clean := ui.NewTester(func() {
+		ui.Button(label).Style(s.Height(28))
+	}, 400, 200)
+	defer clean.Close()
+	clean.Frame()
+
+	info := AccessNamed(t, clean, "Save")
+	if info.Role != ui.RoleButton {
+		t.Fatalf("AccessNamed role = %d, want RoleButton", info.Role)
+	}
+	AssertReactiveClean(t, clean)
+
+	untrackedSig := ui.NewSignal("Initial")
+	untrackedApp := ui.NewTester(func() {
+		ui.Text(untrackedSig.Get())
+	}, 400, 200)
+	defer untrackedApp.Close()
+	untrackedApp.Frame()
+
+	untrackedSpy := &spyTB{TB: t}
+	AssertReactiveClean(untrackedSpy, untrackedApp)
+	if len(untrackedSpy.errors) == 0 || !strings.Contains(untrackedSpy.errors[0], "untracked signal reads") {
+		t.Fatalf("expected untracked read error, got %v", untrackedSpy.errors)
+	}
+
+	staticApp := ui.NewTester(func() {
+		ui.Effect(func() {})
+		ui.Text("Static")
+	}, 400, 200)
+	defer staticApp.Close()
+	staticApp.Frame()
+
+	staticSpy := &spyTB{TB: t}
+	AssertReactiveClean(staticSpy, staticApp)
+	if len(staticSpy.errors) == 0 || !strings.Contains(staticSpy.errors[0], "static effects") {
+		t.Fatalf("expected static effect error, got %v", staticSpy.errors)
+	}
+
+	ownedSig := ui.NewSignal(0)
+	ownedApp := ui.NewTester(func() {
+		ownedSig.Set(1)
+		ui.Text("Owned")
+	}, 400, 200)
+	defer ownedApp.Close()
+	ownedApp.Frame()
+
+	ownedSpy := &spyTB{TB: t}
+	AssertReactiveClean(ownedSpy, ownedApp)
+	if len(ownedSpy.errors) == 0 || !strings.Contains(ownedSpy.errors[0], "owned signal writes") {
+		t.Fatalf("expected owned write error, got %v", ownedSpy.errors)
+	}
 }

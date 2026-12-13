@@ -1,6 +1,7 @@
 package uitest
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -13,12 +14,12 @@ const (
 
 var TitleBarInsets = []float32{0, 78}
 
-var actionRoles = []ui.Role{
+var actionRoles = []ui.AccessRole{
 	ui.RoleButton, ui.RoleLink, ui.RoleTab, ui.RoleMenuButton, ui.RolePopUpButton,
 	ui.RoleDisclosure, ui.RoleCheckBox, ui.RoleSwitch, ui.RoleToggleButton, ui.RoleStepper,
 }
 
-func Access(t *testing.T, app *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+func Access(t *testing.T, app *ui.Tester, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	info, ok := app.AccessByRole(role, name)
 	if !ok {
@@ -28,6 +29,35 @@ func Access(t *testing.T, app *ui.Tester, role ui.Role, name string) ui.AccessIn
 		t.Fatalf("role %d %q is clipped: %+v", role, name, info)
 	}
 	return info
+}
+
+func AccessNamed(t testing.TB, app *ui.Tester, name string) ui.AccessInfo {
+	t.Helper()
+	info, ok := app.AccessNamed(name)
+	if !ok {
+		t.Fatalf("%q is missing; the tree names %v", name, Names(app))
+	}
+	if info.Offscreen || info.Bounds.W <= 0 || info.Bounds.H <= 0 {
+		t.Fatalf("%q is clipped: %+v", name, info)
+	}
+	return info
+}
+
+func AssertReactiveClean(t testing.TB, app *ui.Tester) {
+	t.Helper()
+	if app == nil {
+		t.Fatal("AssertReactiveClean requires a non-nil *ui.Tester")
+		return
+	}
+	if untracked := app.Untracked(); len(untracked) > 0 {
+		t.Errorf("untracked signal reads (%d):\n%s", len(untracked), strings.Join(untracked, "\n"))
+	}
+	if static := app.StaticEffects(); len(static) > 0 {
+		t.Errorf("static effects (%d):\n%s", len(static), strings.Join(static, "\n"))
+	}
+	if owned := app.OwnedWrites(); len(owned) > 0 {
+		t.Errorf("owned signal writes (%d):\n%s", len(owned), strings.Join(owned, "\n"))
+	}
 }
 
 func Names(app *ui.Tester) []string {
@@ -128,7 +158,7 @@ func withinRect(inner, outer ui.Rect) bool {
 		inner.X+inner.W <= outer.X+outer.W+tolerance && inner.Y+inner.H <= outer.Y+outer.H+tolerance
 }
 
-func isAction(role ui.Role) bool {
+func isAction(role ui.AccessRole) bool {
 	for _, candidate := range actionRoles {
 		if role == candidate {
 			return true

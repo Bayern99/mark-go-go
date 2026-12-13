@@ -6,6 +6,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/markdown/svgfigure"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -15,13 +16,16 @@ type blockImage struct {
 	svg    *ui.SVG
 	reason string
 }
+
 type blockDraft struct {
-	rev                  uint64
-	start, end, anchor   int
-	original, text, kind string
-	focus, keyboard      bool
-	err                  error
-	prefix, suffix       string
+	rev                      uint64
+	start, end, anchor       int
+	original, text, kind     string
+	textSig                  *ui.Signal[string]
+	errSig                   *ui.Signal[error]
+	focus, focused, keyboard bool
+	err                      error
+	prefix, suffix           string
 }
 
 func (d *Document) renderImage(kind, body string) blockImage {
@@ -65,9 +69,14 @@ func (p *previewLayout) inlineMath(in parser.Inline) {
 	w, h := img.svg.Size()
 	width := min(w, 280) * min(float32(1), 25/max(1, h))
 	p.reading(in.Start, in.Text)
-	p.replacements = append(p.replacements, editor.Replacement{Start: p.at(in.Start), End: p.at(in.End), Width: width, Label: in.Text, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-		e.Children(func() { ui.Image(c, img.svg).Size(width, min(25, h)).Label(in.Text) })
-	}})
+	p.replacements = append(p.replacements, editor.Replacement{
+		Start: p.at(in.Start), End: p.at(in.End), Width: width, Label: in.Text,
+		Content: func(e ui.Element, _ editor.Replacement) {
+			e.Children(func() {
+				ui.Image(img.svg).Style(style.Width(width), style.Height(min(25, h))).Label(in.Text)
+			})
+		},
+	})
 }
 
 func (p *previewLayout) special(snap previewText, i int) bool {
@@ -128,6 +137,8 @@ func (p *previewLayout) special(snap previewText, i int) bool {
 }
 
 func (p *previewLayout) codeBlock(snap previewText, i int) {
+	tok := p.activeTokens()
+	edTok := p.activeEditorTokens()
 	b := p.document.Block(i)
 	body := strings.TrimSuffix(p.document.Lines(i), "\n")
 	firstLine := snap.LineOf(b.Start)
@@ -163,12 +174,12 @@ func (p *previewLayout) codeBlock(snap previewText, i int) {
 		lastCodeLine := snap.LineOf(last)
 		p.backgrounds = append(p.backgrounds, editor.LineBackground{
 			First: headerLine, Last: lastCodeLine,
-			Color: portrait.Colors.Code, Radius: portrait.Radii.M,
-			Stroke: 0.5, StrokeColor: portrait.Colors.Line,
+			Color: tok.Colors.Code, Radius: portrait.Radii.M,
+			Stroke: 0.5, StrokeColor: tok.Colors.Line,
 			ReadingColumn: true,
-			PaddingTop:    codeHeaderHeight, PaddingBottom: portrait.Editor.CodeBlockBottom,
+			PaddingTop:    codeHeaderHeight, PaddingBottom: edTok.CodeBlockBottom,
 		})
-		p.blocks = append(p.blocks, verticalSpace(lastCodeLine, portrait.Editor.CodeBlockBottom, false))
+		p.blocks = append(p.blocks, verticalSpace(lastCodeLine, edTok.CodeBlockBottom, false))
 	}
 	p.blocks = append(p.blocks, editor.Block{
 		Line:        headerLine,
@@ -193,107 +204,147 @@ const (
 	codePanelInset   = 16
 )
 
-func codeHeader(label, body string) func(*ui.Context, ui.Element, editor.Block) {
-	return func(c *ui.Context, e ui.Element, _ editor.Block) {
-		e.Height(codeHeaderHeight).Padding(0, codePanelInset).Children(func() {
-			ui.Row(c).Height(codeHeaderHeight).AlignItems(ui.Center).Gap(8).Children(func() {
-				codeKicker(c, label, portrait.Colors.Ink3)
-				ui.Spacer(c)
-				copyButton(c, body, e)
+func codeHeader(label, body string) func(ui.Element, editor.Block) {
+	return func(e ui.Element, _ editor.Block) {
+		hovered := ui.NewSignal(false)
+		e.OnHover(func(in bool) { hovered.Set(in) })
+		e.Style(style.Height(codeHeaderHeight), style.Padding(0, codePanelInset)).Children(func() {
+			ui.Row().Style(style.Height(codeHeaderHeight), style.Align(style.Center), style.Gap(8)).Children(func() {
+				codeKicker(label, portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }))
+				ui.Spacer()
+				copyButton(body, e, hovered)
 			})
 		})
 	}
 }
 
-type copiedKey struct{}
-
-type copiedState struct {
-	at     time.Time
-	notify bool
-}
-
-func copyButton(c *ui.Context, body string, owners ...ui.Element) {
-	b := ui.ButtonBase(c.Key("copy")).Label("Copy code").KeepFocus().Size(portrait.Sizes.Compact, portrait.Sizes.Compact).Radius(portrait.Radii.S).AlignItems(ui.Center).Justify(ui.Center)
-	if len(owners) > 0 {
-		owner := owners[0]
-		portrait.Reveal(b, owner.Hovered() || owner.FocusWithin() || b.FocusVisible() || !c.Preferences().Hover())
-	}
-	portrait.Tooltip(c, b, "Copy code")
-	ink := portrait.Press(b, portrait.Quiet)
-	copied := ui.Local(b, copiedKey{}, func() copiedState { return copiedState{} })
-	if copied.notify {
-		copied.notify = false
-		portrait.Notify(c, portrait.ToastSpec{ID: "copy", Tone: portrait.Tones.Success, Title: "Copied"})
-	}
-	if b.Clicked() && body != "" {
-		now := c.Now()
-		c.WriteClipboardThen(body, func(err error) {
-			if err == nil {
-				copied.at = now
-				copied.notify = true
-			}
+func copyButton(body string, owner ui.Element, ownerHovered *ui.Signal[bool]) {
+	c := ui.Current()
+	focused := ui.NewSignal(false)
+	b := ui.ButtonBase().Key("copy").Label("Copy code").KeepFocus().Style(
+		style.Width(portrait.Sizes.Compact),
+		style.Height(portrait.Sizes.Compact),
+		style.Radius(portrait.Radii.S),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+	)
+	b.OnFocus(func(in bool) { focused.Set(in) })
+	if owner.Valid() {
+		portrait.Reveal(b, func() bool {
+			return (ownerHovered != nil && ownerHovered.Get()) || owner.FocusWithin() || (focused.Get() && b.FocusVisible()) || !c.Preferences().Hover()
 		})
 	}
-	icon := portrait.IconCopy
-	morphing := false
-	if !copied.at.IsZero() && c.Now().Sub(copied.at) < copiedFor {
-		icon, ink, morphing = portrait.IconCheck, portrait.Colors.Success, true
-		c.After(copiedFor - c.Now().Sub(copied.at))
-	}
-	b.Children(func() {
-		if !morphing {
-			portrait.Glyph(c, icon, portrait.IconSizes.S, ink)
+	portrait.Tooltip(b, "Copy code")
+	ink := portrait.Press(b, portrait.Quiet)
+	copied := ui.NewSignal(false)
+	var cancelTimer func()
+	ui.OnCleanup(func() {
+		if cancelTimer != nil {
+			cancelTimer()
+		}
+	})
+	b.OnClick(func() {
+		if body == "" {
 			return
 		}
-		from := ui.Motion{Opacity: 0.25, Scale: 0.76}
-		ui.Box(c.Key("check")).Transition(portrait.Transition(c, false, ui.ElementTransition{Duration: portrait.Motion.Morph, Ease: portrait.Motion.EaseOut.Easing(), Colors: true, Enter: &from})).Children(func() {
-			portrait.Glyph(c, icon, portrait.IconSizes.S, ink)
+		c.WriteClipboardThen(body, func(err error) {
+			if err != nil {
+				return
+			}
+			copied.Set(true)
+			tok := ui.Untrack(func() *portrait.Tokens { return portrait.TokensOf(c) })
+			portrait.Notify(portrait.ToastSpec{ID: "copy", Tone: tok.Tones.Success, Title: "Copied"})
+			if cancelTimer != nil {
+				cancelTimer()
+			}
+			cancelTimer = c.After(copiedFor, func() {
+				copied.Set(false)
+			})
+		})
+	})
+	b.Children(func() {
+		ui.Show(copied, func() {
+			ui.Box().Key("check").Style(
+				style.Enter(style.Opacity(0.25), style.Scale(0.76)),
+				style.Dynamic(func() style.Attr {
+					tr := portrait.Transition(false, ui.Transition{
+						Animation: ui.Animation{Duration: portrait.Motion.Morph, Ease: portrait.Motion.EaseOut.Easing()},
+						Colors:    true,
+						Opacity:   true,
+						Pose:      true,
+					})
+					return ui.Animate(&tr)
+				}),
+			).Children(func() {
+				portrait.Glyph(portrait.IconCheck, portrait.IconSizes.S, style.Palette.Success)
+			})
+		})
+		ui.Show(func() bool { return !copied.Get() }, func() {
+			portrait.Glyph(portrait.IconCopy, portrait.IconSizes.S, ink)
 		})
 	})
 }
 
 const copiedFor = 1200 * time.Millisecond
 
-func kicker(c *ui.Context, label string, ink ui.Color) ui.Element {
-	return codeKicker(c, strings.ToUpper(label), ink)
+func kicker(label string, ink style.Attr) ui.Element {
+	return codeKicker(strings.ToUpper(label), ink)
 }
 
-func codeKicker(c *ui.Context, label string, ink ui.Color) ui.Element {
-	return portrait.Type.Meta.Apply(ui.Text(c, label)).FontWeight(500).LetterSpacing(0.04 * portrait.Type.Meta.Size).TextColor(ink).MaxLines(1).Ellipsis("…")
+func codeKicker(label string, ink style.Attr) ui.Element {
+	return portrait.Type.Meta.Apply(ui.Text(label)).Style(
+		style.FontWeight(500),
+		style.LetterSpacing(0.04*portrait.Type.Meta.Size),
+		ink,
+		style.MaxLines(1),
+		style.Ellipsis("…"),
+	)
 }
 
 type blockLook struct {
-	fill, ink, kickerInk ui.Color
+	fill, ink, kickerInk style.Color
 	icon                 portrait.Icon
 	rim, stripes         bool
 	padY, padX           float32
 	text                 portrait.TypeStyle
 }
 
-func lookOf(kind string) blockLook {
-	paper := blockLook{fill: portrait.Colors.Code, ink: portrait.Colors.Ink, kickerInk: portrait.Colors.Ink3, rim: true, padY: portrait.Editor.BlockPadY, padX: portrait.Editor.BlockPadX, text: portrait.Editor.Code}
+func lookOf(tok *portrait.Tokens, edTok portrait.EditorTokens, kind string) blockLook {
+	paper := blockLook{
+		fill: tok.Colors.Code, ink: tok.Colors.Ink, kickerInk: tok.Colors.Ink3,
+		rim: true, padY: edTok.BlockPadY, padX: edTok.BlockPadX, text: edTok.Code,
+	}
 	switch kind = strings.ToLower(kind); kind {
 	case "note alert", "tip alert", "important alert", "warning alert", "caution alert":
-		l := blockLook{fill: portrait.Colors.NoteSoft, ink: portrait.Colors.Ink, kickerInk: portrait.Colors.Note, padY: portrait.Editor.BlockPadY, padX: portrait.Editor.BlockPadX, text: portrait.Editor.Body}
+		l := blockLook{
+			fill: tok.Colors.NoteSoft, ink: tok.Colors.Ink, kickerInk: tok.Colors.Note,
+			padY: edTok.BlockPadY, padX: edTok.BlockPadX, text: edTok.Body,
+		}
 		switch kind {
 		case "note alert":
 			l.icon = portrait.IconNote
 		case "tip alert":
-			l.icon, l.fill, l.kickerInk = portrait.IconLightbulb, portrait.Colors.TipSoft, portrait.Colors.Tip
+			l.icon, l.fill, l.kickerInk = portrait.IconLightbulb, tok.Colors.TipSoft, tok.Colors.Tip
 		case "important alert":
-			l.icon, l.fill, l.kickerInk = portrait.IconInfo, portrait.Colors.ImportantSoft, portrait.Colors.Important
+			l.icon, l.fill, l.kickerInk = portrait.IconInfo, tok.Colors.ImportantSoft, tok.Colors.Important
 		case "warning alert":
-			l.icon, l.fill, l.kickerInk = portrait.IconWarning, portrait.Colors.WarningSoft, portrait.Colors.Warning
+			l.icon, l.fill, l.kickerInk = portrait.IconWarning, tok.Colors.WarningSoft, tok.Colors.Warning
 		case "caution alert":
-			l.icon, l.fill, l.kickerInk = portrait.IconWarningOctagon, portrait.Colors.CautionSoft, portrait.Colors.Caution
+			l.icon, l.fill, l.kickerInk = portrait.IconWarningOctagon, tok.Colors.CautionSoft, tok.Colors.Caution
 		}
 		return l
 	case "note":
-		return blockLook{fill: portrait.Colors.Fill, ink: portrait.Colors.Ink2, kickerInk: portrait.Colors.Accent, icon: portrait.IconNote, padY: portrait.Editor.BlockPadY, padX: portrait.Editor.BlockPadX, text: portrait.Type.Small}
+		return blockLook{
+			fill: tok.Colors.Fill, ink: tok.Colors.Ink2, kickerInk: tok.Colors.Accent,
+			icon: portrait.IconNote, padY: edTok.BlockPadY, padX: edTok.BlockPadX, text: portrait.Type.Small,
+		}
 	case "footnote":
-		return blockLook{fill: portrait.Colors.Fill, ink: portrait.Colors.Ink2, kickerInk: portrait.Colors.Accent, padY: portrait.Editor.BlockPadY, padX: portrait.Editor.BlockPadX, text: portrait.Type.Small}
+		return blockLook{
+			fill: tok.Colors.Fill, ink: tok.Colors.Ink2, kickerInk: tok.Colors.Accent,
+			padY: edTok.BlockPadY, padX: edTok.BlockPadX, text: portrait.Type.Small,
+		}
 	case "html", "frontmatter", "reference definition":
-		paper.fill, paper.stripes, paper.ink = ui.Transparent, true, portrait.Colors.Ink2
+		paper.fill, paper.stripes, paper.ink = style.Transparent, true, tok.Colors.Ink2
 		if kind == "frontmatter" {
 			paper.stripes, paper.text = false, portrait.Type.Control
 		}
@@ -302,18 +353,23 @@ func lookOf(kind string) blockLook {
 	return paper
 }
 
-func (l blockLook) paint(e ui.Element) ui.Element {
-	e.Radius(portrait.Editor.BlockRadius).Padding(l.padY, l.padX).Gap(4).Clip()
+func (l blockLook) attr(tok *portrait.Tokens, edTok portrait.EditorTokens) style.Attr {
+	attrs := []style.Attr{
+		style.Radius(edTok.BlockRadius),
+		style.Padding(l.padY, l.padX),
+		style.Gap(4),
+		style.Overflow(style.Clip),
+	}
 	if l.fill.A > 0 {
-		e.Background(l.fill)
+		attrs = append(attrs, style.Background(l.fill))
 	}
 	if l.stripes {
-		e.Stripes(portrait.Colors.Fill, 1, 6, 135)
+		attrs = append(attrs, ui.GradientFill(ui.Stripes{Color: tok.Colors.Fill, Width: 1, Gap: 6, Angle: 135}))
 	}
 	if l.rim {
-		e.InsetShadow(0, 0, 0, 0.5, portrait.Colors.Line)
+		attrs = append(attrs, style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 0.5, Color: tok.Colors.Line, Inset: true}))
 	}
-	return e
+	return style.Of(attrs...)
 }
 
 func (p *previewLayout) specialBlock(snap previewText, start, end int, kind, label, detail, body string) {
@@ -321,109 +377,172 @@ func (p *previewLayout) specialBlock(snap previewText, start, end int, kind, lab
 	if d.draft != nil && d.draft.anchor == start && d.draft.kind == kind {
 		p.draftAnchored = true
 	}
-	look := lookOf(kind)
-	p.standIn(snap, start, end, body, editor.Block{Label: label + " block", Height: 80, Content: func(c *ui.Context, e ui.Element, _ editor.Block) {
-		e.Children(func() {
-			frame := look.paint(ui.Column(c).FillWidth())
-			frame.Children(func() {
-				if draft := d.draft; draft != nil && draft.anchor == start && draft.kind == kind {
-					d.drawDraft(c, draft)
-					return
-				}
-				var art blockImage
-				if kind == "math" || kind == "Mermaid" {
-					art = d.renderImage(kind, body)
-				}
-				heading := func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-						if look.icon.Glyph != "" {
-							portrait.Glyph(c, look.icon, portrait.IconSizes.S, look.kickerInk)
+	edTok := p.activeEditorTokens()
+	rawSlice := snap.Slice(start, end)
+	startLine := snap.LineOf(start)
+	endLine := snap.LineOf(max(start, end-1))
+	startCol := start - snap.LineStart(startLine)
+	endTail := snap.LineEnd(endLine) - end
+	resolveRange := func() (editor.Snapshot, int, int, bool) {
+		curSnap := d.state.Buffer.Snapshot()
+		if endLine >= curSnap.LineCount() {
+			return curSnap, 0, 0, false
+		}
+		curStart := curSnap.LineStart(startLine) + startCol
+		curEnd := curSnap.LineEnd(endLine) - endTail
+		if curStart < 0 || curEnd < curStart || curEnd > curSnap.Len() || curSnap.Slice(curStart, curEnd) != rawSlice {
+			return curSnap, 0, 0, false
+		}
+		return curSnap, curStart, curEnd, true
+	}
+	p.standIn(snap, start, end, body, editor.Block{
+		Label: label + " block", Height: 80,
+		Content: func(e ui.Element, _ editor.Block) {
+			hovered := ui.NewSignal(false)
+			e.OnHover(func(in bool) { hovered.Set(in) })
+			e.Children(func() {
+				frame := ui.Column().Style(
+					style.Width(style.Fill),
+					portrait.DynamicStyle(func(tok *portrait.Tokens) style.Attr {
+						return lookOf(tok, edTok, kind).attr(tok, edTok)
+					}),
+				)
+				frame.Children(func() {
+					ui.Dynamic(func() {
+						_ = d.draftSig.Get()
+						if draft := d.draft; draft != nil && draft.kind == kind {
+							if _, curStart, _, ok := resolveRange(); (ok && draft.anchor == curStart) || draft.anchor == start {
+								d.drawDraft(draft)
+								return
+							}
 						}
-						name := strings.TrimSuffix(label, " alert")
-						kickerForKind := kicker
-						if kind == "code" {
-							kickerForKind = codeKicker
+						tok := portrait.CurrentTokens()
+						look := lookOf(tok, edTok, kind)
+						var art blockImage
+						if kind == "math" || kind == "Mermaid" {
+							art = d.renderImage(kind, body)
 						}
-						k := kickerForKind(c, name, look.kickerInk)
-						if look.icon.Glyph != "" {
-							k.FontWeight(600).LetterSpacing(0.07 * portrait.Type.Meta.Size)
+						heading := func() {
+							ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+								if look.icon.Glyph != "" {
+									portrait.Glyph(look.icon, portrait.IconSizes.S, look.kickerInk)
+								}
+								name := strings.TrimSuffix(label, " alert")
+								kickerForKind := kicker
+								if kind == "code" {
+									kickerForKind = codeKicker
+								}
+								k := kickerForKind(name, style.TextColor(look.kickerInk))
+								if look.icon.Glyph != "" {
+									k.Style(style.FontWeight(600), style.LetterSpacing(0.07*portrait.Type.Meta.Size))
+								}
+								if detail != "" {
+									portrait.Type.Meta.In(portrait.FontMono).Apply(ui.Text(detail)).Style(style.TextColor(tok.Colors.Ink3))
+								}
+								ui.Spacer()
+								d.blockActions(e, hovered, resolveRange, kind, label)
+							})
 						}
-						if detail != "" {
-							portrait.Type.Meta.In(portrait.FontMono).Apply(ui.Text(c, detail)).TextColor(portrait.Colors.Ink3)
+						switch {
+						case art.reason != "":
+							heading()
+							portrait.Type.Meta.Apply(ui.Text(label+" could not render: "+art.reason)).Role(ui.RoleAlert).Style(style.TextColor(tok.Colors.Danger), style.Wrap(true))
+							portrait.Type.Code.Apply(ui.Text(rawSlice)).Style(style.TextColor(tok.Colors.Ink), style.Wrap(true))
+						case art.svg != nil:
+							heading()
+							w, h := art.svg.Size()
+							scale := min(float32(1), 600/max(1, w), 360/max(1, h))
+							name := "Typeset equation"
+							if kind == "Mermaid" {
+								name = "Mermaid diagram"
+							}
+							ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(4, 2)).Children(func() {
+								ui.Image(art.svg).Style(style.Width(max(1, w*scale)), style.Height(max(1, h*scale))).Label(name).Tooltip(body)
+							})
+						case kind == "frontmatter":
+							heading()
+							frontmatterRows(body)
+						case kind == "code":
+							heading()
+							look.text.Apply(ui.Text(body)).Style(style.TextColor(look.ink), style.Wrap(true)).PreserveSpaces().Selectable()
+						case kind == "footnote" || kind == "note":
+							ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Start)).Children(func() {
+								if kind == "note" {
+									portrait.Glyph(look.icon, portrait.IconSizes.M, look.kickerInk).Style(style.Margin(3, 0, 0, 0))
+								} else {
+									portrait.Type.Meta.Apply(ui.Text(label)).Style(style.FontFeatures("tnum"), style.TextColor(look.kickerInk), style.Margin(3, 0, 0, 0))
+								}
+								look.text.Apply(ui.Text(body)).Style(style.TextColor(look.ink), style.Wrap(true), style.Grow(1), style.Shrink(1), style.MinWidth(0)).Selectable()
+								d.blockActions(e, hovered, resolveRange, kind, label)
+							})
+						default:
+							heading()
+							look.text.Apply(ui.Text(body)).Style(style.TextColor(look.ink), style.Wrap(true)).Selectable()
 						}
-						ui.Spacer(c)
-						d.blockActions(c, e, snap.Snapshot, start, end, kind, label)
 					})
-				}
-				switch {
-				case art.reason != "":
-					heading()
-					portrait.Type.Meta.Apply(ui.Text(c, label+" could not render: "+art.reason)).Role(ui.RoleAlert).TextColor(portrait.Colors.Danger).Wrap()
-					portrait.Type.Code.Apply(ui.Text(c, snap.Slice(start, end))).TextColor(portrait.Colors.Ink).Wrap()
-				case art.svg != nil:
-					heading()
-					w, h := art.svg.Size()
-					scale := min(float32(1), 600/max(1, w), 360/max(1, h))
-					name := "Typeset equation"
-					if kind == "Mermaid" {
-						name = "Mermaid diagram"
-					}
-					ui.Row(c).FillWidth().Justify(ui.Center).Padding(4, 2).Children(func() {
-						ui.Image(c, art.svg).Size(max(1, w*scale), max(1, h*scale)).Label(name).Tooltip(body)
-					})
-				case kind == "frontmatter":
-					heading()
-					frontmatterRows(c, body)
-				case kind == "code":
-					heading()
-					look.text.Apply(ui.Text(c, body)).TextColor(look.ink).Wrap().PreserveSpaces().Selectable()
-				case kind == "footnote" || kind == "note":
-					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-						if kind == "note" {
-							portrait.Glyph(c, look.icon, portrait.IconSizes.M, look.kickerInk).Margin(3, 0, 0, 0)
-						} else {
-							portrait.Type.Meta.Apply(ui.Text(c, label)).FontFeatures("tnum").TextColor(look.kickerInk).Margin(3, 0, 0, 0)
-						}
-						look.text.Apply(ui.Text(c, body)).TextColor(look.ink).Wrap().Selectable().Grow(1).Shrink(1).MinWidth(0)
-						d.blockActions(c, e, snap.Snapshot, start, end, kind, label)
-					})
-				default:
-					heading()
-					look.text.Apply(ui.Text(c, body)).TextColor(look.ink).Wrap().Selectable()
-				}
+				})
 			})
-		})
-	}})
+		},
+	})
 }
 
-func (d *Document) blockActions(c *ui.Context, block ui.Element, snap editor.Snapshot, start, end int, kind, label string) {
-	row := portrait.RevealFor(c, ui.Row(c).Gap(4).AlignItems(ui.Center), block.Hovered() || block.FocusWithin())
+func (d *Document) blockActions(block ui.Element, hovered *ui.Signal[bool], resolveRange func() (editor.Snapshot, int, int, bool), kind, label string) {
+	c := ui.Current()
+	row := portrait.RevealFor(ui.Row().Style(style.Gap(4), style.Align(style.Center)), func() bool {
+		return hovered.Get() || block.FocusWithin()
+	})
 	row.Children(func() {
-		if kind == "footnote" && smallButton(c, "Return to reference "+label, "Return to reference "+label).Clicked() {
-			d.preview.returnTo(label)
-			c.Invalidate()
+		if kind == "footnote" {
+			smallButton("Return to reference "+label, "Return to reference "+label).OnClick(func() {
+				d.preview.returnTo(label)
+				d.bump()
+			})
 		}
-		if kind == "note" && !d.state.ReadOnly && portrait.ButtonWith(c, "Delete note", "Delete note", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, DangerText: true}).Clicked() {
-			d.deleteNote(snap, start, end)
-			c.Invalidate()
+		if kind == "note" && !d.state.ReadOnly {
+			portrait.ButtonWith("Delete note", "Delete note", portrait.ButtonSpec{
+				Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, DangerText: true,
+			}).OnClick(func() {
+				if curSnap, curStart, curEnd, ok := resolveRange(); ok {
+					d.deleteNote(curSnap, curStart, curEnd)
+					d.bump()
+				}
+			})
 		}
-		if !d.state.ReadOnly && smallButton(c, "Edit", "Edit "+kind).Clicked() && d.Version() == snap.Version() {
-			d.openDraft(start, end, kind, c.KeyboardInput())
+		if !d.state.ReadOnly {
+			smallButton("Edit", "Edit "+kind).OnClick(func() {
+				if _, curStart, curEnd, ok := resolveRange(); ok {
+					d.openDraft(curStart, curEnd, kind, c.KeyboardInput())
+					d.bumpDraft()
+				}
+			})
 		}
 	})
 }
 
-func smallButton(c *ui.Context, title, label string) ui.Element {
-	return portrait.ButtonWith(c, title, label, portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact})
+func smallButton(title, label string) ui.Element {
+	return portrait.ButtonWith(title, label, portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact})
 }
 
 func (d *Document) openDraft(start, end int, kind string, keyboard bool) {
 	idx := d.sourceIndex()
 	a, z := idx.rawAtEditor(start), idx.rawAtEditor(end)
 	src := idx.raw[a:z]
-	d.draft = &blockDraft{rev: d.Version(), anchor: start, start: a, end: z, original: src, text: normalizeLines(src), kind: kind, focus: true, keyboard: keyboard}
+	text := normalizeLines(src)
 	if kind == "note" {
-		_, d.draft.text, _ = readNote(src)
+		_, text, _ = readNote(src)
+	}
+	d.draft = &blockDraft{
+		rev:      d.Version(),
+		anchor:   start,
+		start:    a,
+		end:      z,
+		original: src,
+		text:     text,
+		textSig:  ui.NewSignal(text),
+		errSig:   ui.NewSignal[error](nil),
+		kind:     kind,
+		focus:    true,
+		keyboard: keyboard,
 	}
 }
 
@@ -458,14 +577,30 @@ func preserveLines(raw, next string) string {
 	return out.String()
 }
 
-func (d *Document) drawDraft(c *ui.Context, draft *blockDraft) {
-	in := ui.Motion{Y: -3}
-	ui.Column(c.Key("composer")).FillWidth().Transition(portrait.Transition(c, draft.keyboard, ui.ElementTransition{Duration: portrait.Motion.Expand, Ease: portrait.Motion.EaseOut.Easing(), Colors: true, Enter: &in})).Children(func() {
-		d.composer(c, draft)
+func (d *Document) drawDraft(draft *blockDraft) {
+	tr := portrait.Transition(draft.keyboard, ui.Transition{
+		Animation: ui.Animation{Duration: portrait.Motion.Expand, Ease: portrait.Motion.EaseOut.Easing()},
+		Colors:    true,
+		Opacity:   true,
+		Pose:      true,
+	})
+	ui.Column().Key("composer").Style(
+		style.Width(style.Fill),
+		style.Enter(style.Y(-3), style.Opacity(0)),
+		ui.Animate(&tr),
+	).Children(func() {
+		d.composer(draft)
 	})
 }
 
-func (d *Document) composer(c *ui.Context, draft *blockDraft) {
+func (d *Document) composer(draft *blockDraft) {
+	c := ui.Current()
+	if draft.textSig == nil {
+		draft.textSig = ui.NewSignal(draft.text)
+	}
+	if draft.errSig == nil {
+		draft.errSig = ui.NewSignal(draft.err)
+	}
 	name := "Markdown block editor"
 	if draft.kind == "link" {
 		name = "Link destination"
@@ -473,41 +608,61 @@ func (d *Document) composer(c *ui.Context, draft *blockDraft) {
 		name = "Note"
 	}
 	var entry ui.Element
+	var isComposing func() bool
 	if draft.kind == "link" {
-		field := portrait.TextField(c, &draft.text, portrait.FieldSpec{Label: name, Placeholder: "Link destination"})
-		field.Frame().FillWidth()
-		entry = field.Input()
+		field := portrait.TextField(draft.textSig, portrait.FieldSpec{Label: name, Placeholder: "Link destination"})
+		field.Frame().Style(style.Width(style.Fill))
+		in := field.Input()
+		entry = in.Element
+		isComposing = in.Composing
 	} else {
 		kind := strings.ToLower(draft.kind)
 		mono := kind == "code" || kind == "html" || kind == "frontmatter"
-		entry = portrait.TextArea(c, &draft.text, portrait.AreaSpec{Label: name, Placeholder: name, Rows: 4, Mono: mono})
+		area := portrait.TextArea(draft.textSig, portrait.AreaSpec{Label: name, Placeholder: name, Rows: 4, Mono: mono})
+		entry = area.Element
+		isComposing = area.Composing
 	}
-	if draft.focus {
-		entry.Focus()
+	if draft.focus || draft.focused {
+		entry.AutoFocus()
 		draft.focus = false
 	}
-	composing := entry.Composing()
-	empty := strings.TrimSpace(draft.text) == ""
-	requiresText := draft.kind == "link" || draft.kind == "note" || draft.kind == "new note"
-	canSave := !d.state.ReadOnly && !composing && !(empty && requiresText)
-	save := entry.Shortcut(ui.Cmd, ui.KeyEnter) && canSave
-	cancel := entry.Shortcut(0, ui.KeyEscape) && !composing
-	ui.Row(c).Gap(6).Margin(8, 0, 0, 0).Justify(ui.End).Children(func() {
-		if portrait.SecondaryButton(c, "Cancel", "Cancel").Clicked() {
-			cancel = true
-		}
-		if portrait.PrimaryButton(c, "Save", "Save").Disabled(!canSave).Clicked() {
-			save = true
-		}
+	entry.OnFocus(func(in bool) {
+		draft.focused = in
 	})
-	if cancel {
+	requiresText := draft.kind == "link" || draft.kind == "note" || draft.kind == "new note"
+	canSave := func() bool {
+		if d.state.ReadOnly || isComposing() {
+			return false
+		}
+		if requiresText && strings.TrimSpace(draft.textSig.Get()) == "" {
+			return false
+		}
+		return true
+	}
+	canSavePeek := func() bool {
+		if d.state.ReadOnly || isComposing() {
+			return false
+		}
+		if requiresText && strings.TrimSpace(draft.textSig.Peek()) == "" {
+			return false
+		}
+		return true
+	}
+	doCancel := func() {
+		if isComposing() {
+			return
+		}
 		d.draft = nil
 		d.preview.dirty = true
 		d.refocus = true
-		c.Invalidate()
-		return
+		d.bumpDraft()
+		d.bump()
 	}
-	if save {
+	doSave := func() {
+		if !canSavePeek() {
+			return
+		}
+		draft.text = draft.textSig.Peek()
 		next := preserveLines(draft.original, draft.text)
 		if draft.kind == "note" || draft.kind == "new note" {
 			head, _, ok := readNote(draft.original)
@@ -519,14 +674,29 @@ func (d *Document) composer(c *ui.Context, draft *blockDraft) {
 				next = draft.prefix + next + draft.suffix
 			}
 		}
-		draft.err = d.Apply(draft.rev, draft.start, draft.end, draft.original, next)
-		if draft.err == nil {
+		err := d.Apply(draft.rev, draft.start, draft.end, draft.original, next)
+		draft.err = err
+		draft.errSig.Set(err)
+		if err == nil {
 			d.draft = nil
 			d.refocus = true
+			d.bumpDraft()
+			d.bump()
+		} else {
+			d.state.Refresh()
 		}
-		c.Invalidate()
 	}
-	if draft.err != nil {
-		portrait.Alert(c, portrait.Tones.Danger, "Unable to save block", draft.err.Error())
-	}
+	entry.OnShortcut(ui.Cmd, ui.KeyEnter, doSave).OnShortcut(0, ui.KeyEscape, doCancel)
+	ui.Row().Style(style.Gap(6), style.Margin(8, 0, 0, 0), style.Justify(style.End)).Children(func() {
+		portrait.SecondaryButton("Cancel", "Cancel").OnClick(doCancel)
+		portrait.PrimaryButton("Save", "Save").Disabled(func() bool { return !canSave() }).OnClick(doSave)
+	})
+	ui.Show(func() bool { return draft.errSig.Get() != nil }, func() {
+		ui.Dynamic(func() {
+			err := draft.errSig.Get()
+			if err != nil {
+				portrait.Alert(portrait.TokensOf(c).Tones.Danger, "Unable to save block", err.Error())
+			}
+		})
+	})
 }

@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
@@ -25,7 +26,7 @@ func (p *previewLayout) frontmatter(snap previewText) int {
 	}
 	return 0
 }
-func frontmatterRows(c *ui.Context, src string) {
+func frontmatterRows(src string) {
 	var pairs [][2]string
 	for _, line := range strings.Split(src, "\n") {
 		if strings.TrimSpace(line) == "" {
@@ -45,7 +46,7 @@ func frontmatterRows(c *ui.Context, src string) {
 		}
 	}
 	for _, pair := range pairs {
-		ui.Row(c).Gap(12).Children(func() { ui.Text(c, pair[0]).FontWeight(600); ui.Text(c, pair[1]).Wrap() })
+		ui.Row().Style(s.Gap(12)).Children(func() { ui.Text(pair[0]).Style(s.FontWeight(600)); ui.Text(pair[1]) })
 	}
 }
 func (p *previewLayout) referenceDefinitions(snap previewText, frontEnd int) {

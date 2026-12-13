@@ -23,12 +23,12 @@ func textAdvance(s string, size float32) float32 {
 	return w
 }
 
-func tableContentWidth(columnWidth float32) float32 {
-	return max(1, columnWidth-2*portrait.Editor.TableCellPadX)
+func tableContentWidth(columnWidth, padX float32) float32 {
+	return max(1, columnWidth-2*padX)
 }
 
-func cellLines(text string, columnWidth float32) int {
-	room := tableContentWidth(columnWidth)
+func cellLines(text string, columnWidth, padX float32) int {
+	room := tableContentWidth(columnWidth, padX)
 	lines := 0
 	for _, line := range strings.Split(text, "\n") {
 		lines += max(1, int(math.Ceil(float64(textAdvance(line, portrait.Type.Small.Size)/room))))
@@ -36,21 +36,21 @@ func cellLines(text string, columnWidth float32) int {
 	return max(1, lines)
 }
 
-func (m *readingTable) rowHeight(cells []string) float32 {
+func (m *readingTable) rowHeight(cells []string, edTok portrait.EditorTokens) float32 {
 	lines := 1
 	for k, text := range cells {
 		if k < len(m.widths) {
-			lines = max(lines, cellLines(text, m.widths[k]))
+			lines = max(lines, cellLines(text, m.widths[k], edTok.TableCellPadX))
 		}
 	}
-	content := float32(lines)*portrait.Type.Small.Leading + 2*portrait.Editor.TableCellPadY
-	return max(portrait.Editor.TableRowMin, content)
+	content := float32(lines)*portrait.Type.Small.Leading + 2*edTok.TableCellPadY
+	return max(edTok.TableRowMin, content)
 }
 
-func (m *readingTable) height(rows [][]string) float32 {
+func (m *readingTable) height(rows [][]string, edTok portrait.EditorTokens) float32 {
 	h := float32(0)
 	for _, cells := range rows {
-		h += m.rowHeight(cells)
+		h += m.rowHeight(cells, edTok)
 	}
 	return h
 }

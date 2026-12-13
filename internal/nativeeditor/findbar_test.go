@@ -5,13 +5,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestFindBarUsesPortraitControls(t *testing.T) {
 	doc := New("one two one")
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { doc.View(c, false).Grow(1).FillWidth() })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { doc.View(false).Style(s.Grow(1), s.Width(s.Fill)) })
 	}, 720, 420)
 	app.Frame()
 	if err := app.Click("Markdown Preview"); err != nil {
@@ -23,7 +25,7 @@ func TestFindBarUsesPortraitControls(t *testing.T) {
 		t.Fatal("find toolbar is missing")
 	}
 	for _, name := range []string{"Find", "Previous match", "Next match", "Show replacement", "Close find"} {
-		if _, ok := app.Access(name); !ok {
+		if _, ok := app.AccessNamed(name); !ok {
 			t.Errorf("missing find control %q", name)
 		}
 	}
@@ -41,12 +43,13 @@ func TestFindBarUsesPortraitControls(t *testing.T) {
 			t.Errorf("missing replacement control %q", name)
 		}
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestFindBarCounterKeepsTheQueryFieldInPlace(t *testing.T) {
 	doc := New(strings.Repeat("one\n", 100))
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { doc.View(c, false).Grow(1).FillWidth().AutoFocus() })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { doc.View(false).Style(s.Grow(1), s.Width(s.Fill)).AutoFocus() })
 	}, 900, 700)
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyF)
@@ -64,7 +67,7 @@ func TestFindBarCounterKeepsTheQueryFieldInPlace(t *testing.T) {
 		if !found {
 			t.Fatalf("the counter does not show %d of 100: %v", index, app.Texts())
 		}
-		field, ok := app.Access("Find")
+		field, ok := app.AccessNamed("Find")
 		if !ok {
 			t.Fatal("the query field is missing")
 		}
@@ -81,4 +84,5 @@ func TestFindBarCounterKeepsTheQueryFieldInPlace(t *testing.T) {
 			t.Errorf("the query field sits at %v for match %d and at %v for match 9; the counter must not move it", at[index], index, at[9])
 		}
 	}
+	uitest.AssertReactiveClean(t, app)
 }

@@ -369,3 +369,148 @@ func TestMarkdownFencedUnwrapsTokenHighlighterAndContinuesEnter(t *testing.T) {
 		})
 	}
 }
+
+func TestBlockControlsReceiveRightClickScrollAndKeyboardActivation(t *testing.T) {
+	menuOpen := ui.NewSignal(false)
+	scroll := ui.NewScrollState()
+	clicked := 0
+	st := &State{Buffer: NewBuffer("head\nbody\n"), LineNumbers: LineNumbersOff, NoFolding: true}
+	st.SetBlocks([]Block{{
+		Line:        0,
+		Height:      120,
+		Interactive: true,
+		Label:       "Interactive block",
+		Content: func(e ui.Element, _ Block) {
+			e.Style(style.Width(style.Fill)).Children(func() {
+				btn := ui.ButtonBase().Label("Block action").Style(style.Width(100), style.Height(30)).OnClick(func() {
+					clicked++
+				})
+				parts := ui.ContextMenuBase(btn, menuOpen)
+				parts.Popup(func(panel ui.Element) {
+					parts.Item().Label("Block menu item")
+				})
+				ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(120), style.Height(40)).TrackScroll(scroll).Children(func() {
+					ui.Box().Label("Wide inner").Style(style.Width(600), style.Height(30), style.NoShrink(true))
+				})
+			})
+		},
+	}})
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 400, 300)
+	tt.Frame()
+
+	btn, ok := tt.Find("Block action")
+	if !ok {
+		t.Fatal("missing Block action button")
+	}
+	tt.RightClickAt(ui.Point{X: btn.X + btn.W/2, Y: btn.Y + btn.H/2})
+	tt.Frame()
+	if !menuOpen.Peek() {
+		t.Fatal("right-clicking control inside editor.Block did not open its context menu")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	inner, ok := tt.Find("Wide inner")
+	if !ok {
+		t.Fatal("missing Wide inner scroll content")
+	}
+	tt.Scroll(ui.Point{X: inner.X + 20, Y: inner.Y + 10}, 150, 0)
+	tt.Frame()
+	if scroll.X() <= 0 {
+		t.Fatalf("horizontal wheel over block ScrollView did not scroll: x=%v maxX=%v", scroll.X(), scroll.MaxX())
+	}
+
+	tt.Key(ui.Shift, ui.KeyTab)
+	tt.Frame()
+	if !tt.Focused("Block action") {
+		t.Fatal("Shift+Tab did not focus Block action")
+	}
+	tt.Key(0, ui.KeySpace)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if clicked != 2 {
+		t.Fatalf("Space/Enter on focused block button activated %d times, want 2", clicked)
+	}
+}
+
+func TestFitContentRelayoutsHeightWhenWidthNarrows(t *testing.T) {
+	width := ui.NewSignal[float32](320)
+	st := &State{
+		Buffer:      NewBuffer(strings.Repeat("word ", 24)),
+		SoftWrap:    true,
+		FitContent:  true,
+		LineNumbers: LineNumbersOff,
+		NoFolding:   true,
+	}
+	var view ui.Element
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Size(style.Fill, style.Fill)).Children(func() {
+			view = View(st).Style(style.Width(width.Get))
+		})
+	}, 400, 400)
+	tt.Frame()
+	wideH := view.Bounds().H
+	width.Set(120)
+	tt.Frame()
+	tt.Frame()
+	narrowH := view.Bounds().H
+	if narrowH <= wideH {
+		t.Fatalf("FitContent editor height did not grow after narrowing: wide=%v narrow=%v", wideH, narrowH)
+	}
+}
+
+func TestSameLineEditPreservesLineStylesAndReMeasuresOnlyEditedWrap(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("plain line zero\n")
+	for i := 1; i <= 40; i++ {
+		b.WriteString("styled heading line\n")
+	}
+	buf := NewBuffer(b.String())
+	st := &State{
+		Buffer:      buf,
+		SoftWrap:    true,
+		LineNumbers: LineNumbersOff,
+		NoFolding:   true,
+	}
+	styles := make([]LineStyle, 0, 40)
+	for i := 1; i <= 40; i++ {
+		styles = append(styles, LineStyle{Line: i, Font: Font{Size: 24}, LineHeight: 1.4})
+	}
+	st.SetLineStyles(styles)
+
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 220, 400)
+	tt.Frame()
+
+	v := &st.ed.view
+	v.refreshLineHeights()
+	if v.stylesDirty {
+		t.Fatal("stylesDirty remained true after refreshLineHeights")
+	}
+	genBefore := v.styleGen
+	line1TopBefore := st.LineTop(1)
+
+	buf.Edit(Edit{Start: 5, End: 5, Text: " extra"})
+	tt.Frame()
+	if v.styleGen != genBefore {
+		t.Fatalf("same-line edit rebuilt styled line heights: styleGen %d -> %d", genBefore, v.styleGen)
+	}
+	if got := st.LineTop(1); got != line1TopBefore {
+		t.Fatalf("line 1 top changed on short same-line edit: got %v, want %v", got, line1TopBefore)
+	}
+
+	buf.Edit(Edit{Start: 0, End: 0, Text: strings.Repeat("wrappingword ", 12)})
+	tt.Frame()
+	if got := st.LineTop(1); got <= line1TopBefore {
+		t.Fatalf("line 1 top did not grow after line 0 wrapped: before=%v after=%v", line1TopBefore, got)
+	}
+
+	buf.Edit(Edit{Start: 0, End: 0, Text: "new first line\n"})
+	tt.Frame()
+	if v.styleGen == genBefore {
+		t.Fatal("newline insertion above styled lines did not refresh line style heights")
+	}
+	if v.lineStyle(2) == nil || v.lineStyle(2).Font.Size != 24 {
+		t.Fatalf("styled line did not shift to line 2 after newline insert: %+v", v.lineStyle(2))
+	}
+}

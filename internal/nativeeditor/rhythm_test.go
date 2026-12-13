@@ -8,13 +8,18 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+var defaultTestEditor = portrait.EditorFor(16, 13, portrait.DefaultReadingWidth)
 
 func previewRhythmDocument(t *testing.T, src string) (*nativeeditor.Document, *ui.Tester) {
 	t.Helper()
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 900, 600)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 900, 600)
+	t.Cleanup(func() { uitest.AssertReactiveClean(t, tt) })
 	tt.Frame()
 	return d, tt
 }
@@ -70,29 +75,29 @@ func TestPreviewLineBreaksAndBlockGaps(t *testing.T) {
 	t.Run("paragraph", func(t *testing.T) {
 		const src = "First\n\nSecond\n"
 		d, _ := previewRhythmDocument(t, src)
-		assertPreviewGap(t, d, src, "First", "Second", portrait.Editor.ParagraphGap)
+		assertPreviewGap(t, d, src, "First", "Second", defaultTestEditor.ParagraphGap)
 	})
 	t.Run("additional blank stays full height", func(t *testing.T) {
 		const src = "First\n\n\nSecond\n"
 		d, _ := previewRhythmDocument(t, src)
-		assertPreviewGap(t, d, src, "First", "Second", portrait.Editor.ParagraphGap+portrait.Editor.Body.Leading)
+		assertPreviewGap(t, d, src, "First", "Second", defaultTestEditor.ParagraphGap+defaultTestEditor.Body.Leading)
 	})
 	t.Run("tight list", func(t *testing.T) {
 		const src = "- one\n- two\n"
 		d, _ := previewRhythmDocument(t, src)
-		assertPreviewGap(t, d, src, "one", "two", portrait.Editor.ListGap)
+		assertPreviewGap(t, d, src, "one", "two", defaultTestEditor.ListGap)
 	})
 	t.Run("loose list", func(t *testing.T) {
 		const src = "- one\n\n- two\n"
 		d, _ := previewRhythmDocument(t, src)
-		assertPreviewGap(t, d, src, "one", "two", portrait.Editor.ParagraphGap)
+		assertPreviewGap(t, d, src, "one", "two", defaultTestEditor.ParagraphGap)
 	})
 	t.Run("nested list", func(t *testing.T) {
 		const src = "- parent\n  - child\n  - next\n- sibling\n"
 		d, _ := previewRhythmDocument(t, src)
-		assertPreviewGap(t, d, src, "parent", "child", portrait.Editor.NestedListGap)
-		assertPreviewGap(t, d, src, "child", "next", portrait.Editor.ListGap)
-		assertPreviewGap(t, d, src, "next", "sibling", portrait.Editor.ListGap)
+		assertPreviewGap(t, d, src, "parent", "child", defaultTestEditor.NestedListGap)
+		assertPreviewGap(t, d, src, "child", "next", defaultTestEditor.ListGap)
+		assertPreviewGap(t, d, src, "next", "sibling", defaultTestEditor.ListGap)
 	})
 }
 
@@ -112,17 +117,17 @@ func TestPreviewHeadingRhythmAndFoldAlignment(t *testing.T) {
 	if first.Y != 45 {
 		t.Errorf("document's first heading starts at y %v, want the page margin at 45 without heading-before", first.Y)
 	}
-	assertPreviewGap(t, d, src, "First", "Body", portrait.Editor.ParagraphGap)
-	assertPreviewGapNear(t, d, src, "Body", "Second", portrait.Editor.HeadingBefore[1])
+	assertPreviewGap(t, d, src, "First", "Body", defaultTestEditor.ParagraphGap)
+	assertPreviewGapNear(t, d, src, "Body", "Second", defaultTestEditor.HeadingBefore[1])
 	blankAt := strings.Index(src, "\n\n## Second") + 1
 	blankRect, ok := d.RectUTF16(blankAt)
 	if !ok {
 		t.Fatal("missing caret rect on structural blank line before heading")
 	}
-	if math.Abs(float64(blankRect.H-portrait.Editor.ParagraphGap)) > 0.5 {
-		t.Errorf("blank line before heading caret height = %v, want ParagraphGap %v", blankRect.H, portrait.Editor.ParagraphGap)
+	if math.Abs(float64(blankRect.H-defaultTestEditor.ParagraphGap)) > 0.5 {
+		t.Errorf("blank line before heading caret height = %v, want ParagraphGap %v", blankRect.H, defaultTestEditor.ParagraphGap)
 	}
-	wantAdjacent := max(portrait.Editor.HeadingAfter[1], portrait.Editor.HeadingBefore[2]/2)
+	wantAdjacent := max(defaultTestEditor.HeadingAfter[1], defaultTestEditor.HeadingBefore[2]/2)
 	assertPreviewGap(t, d, src, "Second", "Third", wantAdjacent)
 
 	const spacedHeadings = "##### Five\n\n###### Six\n"
@@ -132,15 +137,15 @@ func TestPreviewHeadingRhythmAndFoldAlignment(t *testing.T) {
 	if !ok {
 		t.Fatal("missing caret rect on blank line between headings")
 	}
-	if math.Abs(float64(shRect.H-portrait.Editor.ParagraphGap)) > 0.5 {
-		t.Errorf("blank line between headings caret height = %v, want ParagraphGap %v", shRect.H, portrait.Editor.ParagraphGap)
+	if math.Abs(float64(shRect.H-defaultTestEditor.ParagraphGap)) > 0.5 {
+		t.Errorf("blank line between headings caret height = %v, want ParagraphGap %v", shRect.H, defaultTestEditor.ParagraphGap)
 	}
 
 	const unspaced = "Body\n# Heading\n\nText\n"
 	d, tt := previewRhythmDocument(t, unspaced)
-	assertPreviewGapNear(t, d, unspaced, "Body", "Heading", portrait.Editor.HeadingBefore[0])
+	assertPreviewGapNear(t, d, unspaced, "Body", "Heading", defaultTestEditor.HeadingBefore[0])
 	heading := previewRectBefore(t, d, unspaced, "Heading")
-	fold, ok := tt.Access("Fold Heading")
+	fold, ok := tt.AccessNamed("Fold Heading")
 	if !ok {
 		t.Fatal("heading fold control is missing")
 	}
@@ -155,15 +160,15 @@ func TestPreviewTableAndCodeOuterPaperGaps(t *testing.T) {
 		d, tt := previewRhythmDocument(t, src)
 		before := previewRectBefore(t, d, src, "Before")
 		after := previewRectBefore(t, d, src, "After")
-		table, ok := tt.Access("Markdown table")
+		table, ok := tt.AccessNamed("Markdown table")
 		if !ok {
 			t.Fatal("Markdown table is missing")
 		}
-		if got := table.Bounds.Y - (before.Y + before.H); got != portrait.Editor.ParagraphGap {
-			t.Errorf("gap above table = %v, want %v", got, portrait.Editor.ParagraphGap)
+		if got := table.Bounds.Y - (before.Y + before.H); got != defaultTestEditor.ParagraphGap {
+			t.Errorf("gap above table = %v, want %v", got, defaultTestEditor.ParagraphGap)
 		}
-		if got := after.Y - (table.Bounds.Y + table.Bounds.H); got != portrait.Editor.ParagraphGap {
-			t.Errorf("gap below table = %v, want %v", got, portrait.Editor.ParagraphGap)
+		if got := after.Y - (table.Bounds.Y + table.Bounds.H); got != defaultTestEditor.ParagraphGap {
+			t.Errorf("gap below table = %v, want %v", got, defaultTestEditor.ParagraphGap)
 		}
 	})
 	t.Run("code", func(t *testing.T) {
@@ -172,24 +177,24 @@ func TestPreviewTableAndCodeOuterPaperGaps(t *testing.T) {
 		before := previewRectBefore(t, d, src, "Before")
 		code := previewRectBefore(t, d, src, "alpha")
 		after := previewRectBefore(t, d, src, "After")
-		header, ok := tt.Access("Code block: go")
+		header, ok := tt.AccessNamed("Code block: go")
 		if !ok {
 			t.Fatal("code header is missing")
 		}
-		if got := header.Bounds.Y - (before.Y + before.H); got != portrait.Editor.ParagraphGap {
-			t.Errorf("paper gap above code = %v, want %v", got, portrait.Editor.ParagraphGap)
+		if got := header.Bounds.Y - (before.Y + before.H); got != defaultTestEditor.ParagraphGap {
+			t.Errorf("paper gap above code = %v, want %v", got, defaultTestEditor.ParagraphGap)
 		}
-		panelBottom := code.Y + code.H + portrait.Editor.CodeBlockBottom
-		if got := after.Y - panelBottom; got != portrait.Editor.ParagraphGap {
-			t.Errorf("paper gap below code = %v, want %v (code %v, after %v)", got, portrait.Editor.ParagraphGap, code, after)
+		panelBottom := code.Y + code.H + defaultTestEditor.CodeBlockBottom
+		if got := after.Y - panelBottom; got != defaultTestEditor.ParagraphGap {
+			t.Errorf("paper gap below code = %v, want %v (code %v, after %v)", got, defaultTestEditor.ParagraphGap, code, after)
 		}
 		x := int(before.X + 4)
-		footer := tt.Image().RGBAAt(x, int(code.Y+code.H+portrait.Editor.CodeBlockBottom/2))
-		wantSurface := color.RGBA{R: portrait.Colors.Code.R, G: portrait.Colors.Code.G, B: portrait.Colors.Code.B, A: 255}
+		footer := tt.Image().RGBAAt(x, int(code.Y+code.H+defaultTestEditor.CodeBlockBottom/2))
+		wantSurface := color.RGBA{R: portrait.Resolve(portrait.DefaultSpace, false).Colors.Code.R, G: portrait.Resolve(portrait.DefaultSpace, false).Colors.Code.G, B: portrait.Resolve(portrait.DefaultSpace, false).Colors.Code.B, A: 255}
 		if footer != wantSurface {
 			t.Errorf("code footer = %v, want code surface %v", footer, wantSurface)
 		}
-		paper := tt.Image().RGBAAt(x, int(panelBottom+portrait.Editor.ParagraphGap/2))
+		paper := tt.Image().RGBAAt(x, int(panelBottom+defaultTestEditor.ParagraphGap/2))
 		if paper != (color.RGBA{R: 255, G: 255, B: 255, A: 255}) {
 			t.Errorf("paper below code = %v, want white", paper)
 		}
@@ -203,40 +208,47 @@ func TestPreviewTableAndCodeOuterPaperGaps(t *testing.T) {
 
 func TestThematicBreakAndQuoteWidthsUseEditorTokens(t *testing.T) {
 	t.Run("thematic break", func(t *testing.T) {
-		defer portrait.UseEditor(16, 13, 624)
 		for _, size := range []float32{15, 16, 17, 18} {
-			portrait.UseEditor(size, 13, 624)
-			_, tt := previewRhythmDocument(t, "---\n")
-			rule, ok := tt.Access("Thematic break")
+			edTok := portrait.EditorFor(size, 13, 624)
+			d := nativeeditor.New("---\n")
+			d.SetEditorTokens(func() portrait.EditorTokens { return edTok })
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 900, 600)
+			tt.Frame()
+			rule, ok := tt.AccessNamed("Thematic break")
 			if !ok {
 				t.Fatalf("reading size %v has no thematic break", size)
 			}
-			if got := rule.Bounds.H; got != portrait.Editor.ThematicBreakHeight {
-				t.Errorf("reading size %v gives rule height %v, want %v", size, got, portrait.Editor.ThematicBreakHeight)
+			if got := rule.Bounds.H; got != edTok.ThematicBreakHeight {
+				t.Errorf("reading size %v gives rule height %v, want %v", size, got, edTok.ThematicBreakHeight)
 			}
 		}
 	})
 	t.Run("quote", func(t *testing.T) {
 		const src = ">> Quoted\n"
 		d, tt := previewRhythmDocument(t, src)
+		if err := d.SelectUTF16(len(src), len(src)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
 		bar := previewRectBefore(t, d, src, ">")
 		secondBar, ok := d.RectUTF16(1)
-		if !ok || secondBar.X-bar.X != portrait.Editor.QuoteBarWidth {
-			t.Errorf("adjacent quote declarations are %v apart, want %v (%v, %v)", secondBar.X-bar.X, portrait.Editor.QuoteBarWidth, bar, secondBar)
+		if !ok || secondBar.X-bar.X != defaultTestEditor.QuoteBarWidth {
+			t.Errorf("adjacent quote declarations are %v apart, want %v (%v, %v)", secondBar.X-bar.X, defaultTestEditor.QuoteBarWidth, bar, secondBar)
 		}
 		text := previewRectBefore(t, d, src, "Quoted")
-		if text.X < secondBar.X+portrait.Editor.QuoteBarWidth {
+		if text.X < secondBar.X+defaultTestEditor.QuoteBarWidth {
 			t.Errorf("quote text %v overlaps its bar %v", text, secondBar)
 		}
 		y := int(bar.Y + bar.H/2)
 		accent := 0
-		for x := int(bar.X) - 1; x <= int(secondBar.X+portrait.Editor.QuoteBarWidth)+1; x++ {
+		for x := int(bar.X) - 1; x <= int(secondBar.X+defaultTestEditor.QuoteBarWidth)+1; x++ {
 			px := tt.Image().RGBAAt(x, y)
-			if px.R == portrait.Colors.Accent.R && px.G == portrait.Colors.Accent.G && px.B == portrait.Colors.Accent.B {
+			accentCol := portrait.Resolve(portrait.DefaultSpace, false).Colors.Accent
+			if px.R == accentCol.R && px.G == accentCol.G && px.B == accentCol.B {
 				accent++
 			}
 		}
-		if want := int(2 * portrait.Editor.QuoteBarWidth); accent != want {
+		if want := int(2 * defaultTestEditor.QuoteBarWidth); accent != want {
 			t.Errorf("painted nested quote bars = %d pixels, want %d", accent, want)
 		}
 	})
@@ -257,8 +269,8 @@ func TestCompressedBlankLinesRetainEditingAndHistory(t *testing.T) {
 	}
 	_, firstAt := d.SelectionUTF16()
 	firstCaret, ok := d.RectUTF16(firstAt)
-	if !ok || firstCaret.H != portrait.Editor.ParagraphGap {
-		t.Fatalf("first structural blank caret = %v, %v; want visible height %v", firstCaret, ok, portrait.Editor.ParagraphGap)
+	if !ok || firstCaret.H != defaultTestEditor.ParagraphGap {
+		t.Fatalf("first structural blank caret = %v, %v; want visible height %v", firstCaret, ok, defaultTestEditor.ParagraphGap)
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
@@ -267,7 +279,7 @@ func TestCompressedBlankLinesRetainEditingAndHistory(t *testing.T) {
 	}
 	_, secondAt := d.SelectionUTF16()
 	secondCaret, ok := d.RectUTF16(secondAt)
-	if !ok || secondCaret.H != portrait.Editor.Body.Leading || secondCaret.Y-firstCaret.Y != portrait.Editor.ParagraphGap {
+	if !ok || secondCaret.H != defaultTestEditor.Body.Leading || secondCaret.Y-firstCaret.Y != defaultTestEditor.ParagraphGap {
 		t.Fatalf("second blank caret = %v, %v after first %v; want a full-height visible line", secondCaret, ok, firstCaret)
 	}
 	tt.Key(0, ui.KeyDown)
@@ -275,7 +287,7 @@ func TestCompressedBlankLinesRetainEditingAndHistory(t *testing.T) {
 	if downAt != strings.Index(twoReturns, "Second") {
 		t.Fatalf("Down skipped to source offset %d, want Second at %d", downAt, strings.Index(twoReturns, "Second"))
 	}
-	tt.ClickAt(firstCaret.X+.1, firstCaret.Y+firstCaret.H/2)
+	tt.ClickAt(ui.Point{X: firstCaret.X + .1, Y: firstCaret.Y + firstCaret.H/2})
 	_, clickAt := d.SelectionUTF16()
 	if clickAt != firstAt {
 		t.Fatalf("click in compressed gap selected %d, want its source line at %d", clickAt, firstAt)

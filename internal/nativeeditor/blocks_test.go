@@ -7,18 +7,21 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestSpecialBlocksCarryTheirPortraitSurfaces(t *testing.T) {
 	const src = "> [!NOTE]\n> Remember this.\n\n> [!CAUTION]\n> Careful here.\n\n$$\nx^2\n$$\n\nText[^a].\n\n[^a]: A footnote.\n"
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 900)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 900)
 	tt.Frame()
 	img := tt.Image()
 	sample := func(name string) (r, g, b int) {
 		t.Helper()
-		info, ok := tt.Access(name)
+		info, ok := tt.AccessNamed(name)
 		if !ok {
 			t.Fatalf("missing %q", name)
 		}
@@ -31,18 +34,20 @@ func TestSpecialBlocksCarryTheirPortraitSurfaces(t *testing.T) {
 	if r, g, b := sample("Caution alert block"); !(r > g+4 && g < 255) {
 		t.Errorf("caution alert fill %d,%d,%d, want the soft caution red", r, g, b)
 	}
-	if r, g, b := sample("math block"); [3]int{r, g, b} != [3]int{int(portrait.Colors.Code.R), int(portrait.Colors.Code.G), int(portrait.Colors.Code.B)} {
+	if r, g, b := sample("math block"); [3]int{r, g, b} != [3]int{int(tok.Colors.Code.R), int(tok.Colors.Code.G), int(tok.Colors.Code.B)} {
 		t.Errorf("math block fill %d,%d,%d, want the code surface", r, g, b)
 	}
 	if r, g, b := sample("a block"); !(r == g && g == b && r < 255) {
 		t.Errorf("footnote fill %d,%d,%d, want the neutral fill", r, g, b)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestFencedCodeSitsOnTheCodeSurface(t *testing.T) {
 	const src = "Before\n\n```go\nalpha()\nbeta()\n```\n\nAfter\n"
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 400)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 400)
 	tt.Frame()
 	code, _ := d.RectUTF16(utf16At(t, src, "beta"))
 	plain, _ := d.RectUTF16(utf16At(t, src, "After"))
@@ -50,20 +55,22 @@ func TestFencedCodeSitsOnTheCodeSurface(t *testing.T) {
 		c := tt.Image().RGBAAt(int(r.X-6), int(r.Y+r.H/2))
 		return [3]uint8{c.R, c.G, c.B}
 	}
-	if got, want := at(code), [3]uint8{portrait.Colors.Code.R, portrait.Colors.Code.G, portrait.Colors.Code.B}; got != want {
+	if got, want := at(code), [3]uint8{tok.Colors.Code.R, tok.Colors.Code.G, tok.Colors.Code.B}; got != want {
 		t.Errorf("beside code %v, want the code surface %v", got, want)
 	}
 	if got := at(plain); got != [3]uint8{0xff, 0xff, 0xff} {
 		t.Errorf("beside prose %v, want paper", got)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestCodePanelInsetsTextAndStaysInsideReadingColumn(t *testing.T) {
 	const src = "Before\n\n```go\nalpha()\nbeta()\n```\n\nAfter\n"
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	for _, width := range []int{800, 480} {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
 			d := nativeeditor.New(src)
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, width, 400)
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, float32(width), 400)
 			tt.Frame()
 			code, _ := d.RectUTF16(utf16At(t, src, "alpha"))
 			beta, _ := d.RectUTF16(utf16At(t, src, "beta"))
@@ -78,7 +85,7 @@ func TestCodePanelInsetsTextAndStaysInsideReadingColumn(t *testing.T) {
 				c := tt.Image().RGBAAt(int(x), int(y))
 				return [3]uint8{c.R, c.G, c.B}
 			}
-			paper, surface := [3]uint8{0xff, 0xff, 0xff}, [3]uint8{portrait.Colors.Code.R, portrait.Colors.Code.G, portrait.Colors.Code.B}
+			paper, surface := [3]uint8{0xff, 0xff, 0xff}, [3]uint8{tok.Colors.Code.R, tok.Colors.Code.G, tok.Colors.Code.B}
 			for name, at := range map[string]struct {
 				x, y float32
 			}{
@@ -100,7 +107,7 @@ func TestCodePanelInsetsTextAndStaysInsideReadingColumn(t *testing.T) {
 					t.Errorf("%s = %v, want paper %v", name, got, paper)
 				}
 			}
-			header, ok := tt.Access("Code block: go")
+			header, ok := tt.AccessNamed("Code block: go")
 			if !ok {
 				t.Fatal("code header is missing")
 			}
@@ -111,6 +118,7 @@ func TestCodePanelInsetsTextAndStaysInsideReadingColumn(t *testing.T) {
 			if !ok || ink(tt.Image(), label) == 0 {
 				t.Error("code panel background covered the language label")
 			}
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }
@@ -118,7 +126,7 @@ func TestCodePanelInsetsTextAndStaysInsideReadingColumn(t *testing.T) {
 func TestCodePanelRightInsetWrapsAtTheInsetFirstColumn(t *testing.T) {
 	src := "```text\n" + strings.Repeat("x", 140) + "\n```\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 480, 400)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 480, 400)
 	tt.Frame()
 	firstAt := utf16At(t, src, "xxx")
 	first, _ := d.RectUTF16(firstAt)
@@ -137,14 +145,14 @@ func TestCodePanelRightInsetWrapsAtTheInsetFirstColumn(t *testing.T) {
 func TestCodePanelInsetPreservesUTF16ClickAndSelection(t *testing.T) {
 	const src = "```go\r\n甲🎵乙\r\n```\r\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 560, 300)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 560, 300)
 	tt.Frame()
 	at := utf16At(t, src, "🎵")
 	r, ok := d.RectUTF16(at)
 	if !ok {
 		t.Fatal("missing code glyph")
 	}
-	tt.ClickAt(r.X+.1, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + .1, Y: r.Y + r.H/2})
 	if anchor, head := d.SelectionUTF16(); anchor != at || head != at {
 		t.Fatalf("click selected UTF-16 %d..%d, want %d", anchor, head, at)
 	}
@@ -162,7 +170,7 @@ func TestQuoteBarUsesLineInsetAtWideAndNarrowWidths(t *testing.T) {
 	const src = "> Quoted line\n\nPlain\n"
 	for _, width := range []int{800, 480} {
 		d := nativeeditor.New(src)
-		tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, width, 300)
+		tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, float32(width), 300)
 		tt.Frame()
 		bar, _ := d.RectUTF16(0)
 		text, _ := d.RectUTF16(utf16At(t, src, "Quoted"))
@@ -179,9 +187,9 @@ func TestQuoteBarUsesLineInsetAtWideAndNarrowWidths(t *testing.T) {
 func TestHTMLBlockUsesTheStripeLook(t *testing.T) {
 	const src = "Before.\n\n<div>Example</div>\n\nAfter.\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 400)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 400)
 	tt.Frame()
-	info, ok := tt.Access("HTML block")
+	info, ok := tt.AccessNamed("HTML block")
 	if !ok {
 		t.Fatal("missing HTML block")
 	}

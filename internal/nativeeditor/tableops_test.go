@@ -2,11 +2,13 @@ package nativeeditor
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
@@ -379,16 +381,29 @@ func mustTableWith(t *testing.T, raw string, op tableOp) string {
 	return got
 }
 
-func laidOutTable(t *testing.T, src string, width, height int) (*Document, *ui.Tester, *readingTable) {
+func clickWithMods(t *testing.T, tt *ui.Tester, mods ui.Modifiers, name string) error {
+	t.Helper()
+	r, ok := tt.Find(name)
+	if !ok {
+		return fmt.Errorf("missing %q", name)
+	}
+	p := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	tt.Press(p, mods)
+	tt.Release(p)
+	return nil
+}
+
+func laidOutTable(t *testing.T, src string, width, height float32) (*Document, *ui.Tester, *readingTable) {
 	t.Helper()
 	return laidOutTableWith(t, src, width, height, func(*Document) {})
 }
 
-func laidOutTableWith(t *testing.T, src string, width, height int, prepare func(*Document)) (*Document, *ui.Tester, *readingTable) {
+func laidOutTableWith(t *testing.T, src string, width, height float32, prepare func(*Document)) (*Document, *ui.Tester, *readingTable) {
 	t.Helper()
 	document := New(src)
 	prepare(document)
-	tester := ui.NewTester(func(c *ui.Context) { document.View(c, false).Fill() }, width, height)
+	tester := ui.NewTester(func() { document.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, width, height)
+	t.Cleanup(func() { uitest.AssertReactiveClean(t, tester) })
 	tester.Frame()
 	return document, tester, firstTable(t, document)
 }
@@ -489,7 +504,7 @@ func TestTableStructureEditsRefuseReadOnlyStaleAndComposing(t *testing.T) {
 	const src = "| A | B |\n| --- | --- |\n| x | y |\n"
 	t.Run("read only", func(t *testing.T) {
 		document := New(src)
-		tester := ui.NewTester(func(c *ui.Context) { document.View(c, true).Fill() }, 760, 320)
+		tester := ui.NewTester(func() { document.View(true).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 320)
 		tester.Frame()
 		table := firstTable(t, document)
 		if table.editTable(document, tableOp{kind: tableInsertRowBelow, row: 1}) {
@@ -542,7 +557,7 @@ func TestTableStructureEditsMigrateColumnWidths(t *testing.T) {
 		t.Fatal("the table refused a column")
 	}
 	tester.Frame()
-	want := []float32{260, portrait.Editor.TableColumnMin, 180, 220}
+	want := []float32{260, defaultEditorTokens.TableColumnMin, 180, 220}
 	if len(table.widths) != len(want) {
 		t.Fatalf("widths = %v, want %v", table.widths, want)
 	}
@@ -563,7 +578,7 @@ func TestTableStructureEditsMigrateColumnWidths(t *testing.T) {
 	}
 	found := false
 	for _, widths := range records {
-		if len(widths) == len(want) && widths[0] == 260 && widths[1] == portrait.Editor.TableColumnMin && widths[3] == 220 {
+		if len(widths) == len(want) && widths[0] == 260 && widths[1] == defaultEditorTokens.TableColumnMin && widths[3] == 220 {
 			found = true
 		}
 	}
@@ -599,7 +614,7 @@ func TestTableStructureEditsKeepWidthsAcrossReopen(t *testing.T) {
 
 	reopened := New(document.Source())
 	reopened.SetReadingPreferences("", savedWidths, nil)
-	again := ui.NewTester(func(c *ui.Context) { reopened.View(c, false).Fill() }, 760, 320)
+	again := ui.NewTester(func() { reopened.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 320)
 	again.Frame()
 	restored := firstTable(t, reopened)
 	if len(restored.widths) != 3 {
@@ -650,7 +665,7 @@ func TestTableHandlesSelectRowsAndColumns(t *testing.T) {
 	if !ok {
 		t.Fatal("missing the body cell")
 	}
-	tester.Move(cell.X+cell.W/2, cell.Y+cell.H/2)
+	tester.MoveTo(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 	tester.Frame()
 
 	if err := tester.Click("Select table row 2"); err != nil {
@@ -664,7 +679,7 @@ func TestTableHandlesSelectRowsAndColumns(t *testing.T) {
 		t.Fatal("a row handle chose the row below it")
 	}
 
-	tester.ClickWith(ui.Shift, "Select table row 3")
+	_ = clickWithMods(t, tester, ui.Shift, "Select table row 3")
 	tester.Frame()
 	if !table.chosen(cellPosition{2, 1}) {
 		t.Fatalf("Shift-click on a second row handle chose %v..%v", table.anchor, table.head)
@@ -677,7 +692,7 @@ func TestTableHandlesSelectRowsAndColumns(t *testing.T) {
 	if table.kind != tableCols || !table.chosen(cellPosition{0, 1}) || !table.chosen(cellPosition{2, 1}) {
 		t.Fatalf("a column handle chose %v..%v", table.anchor, table.head)
 	}
-	tester.ClickWith(ui.Shift, "Select table column 1")
+	_ = clickWithMods(t, tester, ui.Shift, "Select table column 1")
 	tester.Frame()
 	if !table.chosen(cellPosition{0, 0}) {
 		t.Fatalf("Shift-click on a second column handle chose %v..%v", table.anchor, table.head)
@@ -694,7 +709,7 @@ func TestTableInsertPinsAddRowsAndColumns(t *testing.T) {
 	if !ok {
 		t.Fatal("missing the body cell")
 	}
-	tester.Move(cell.X+cell.W/2, cell.Y+cell.H/2)
+	tester.MoveTo(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 	tester.Frame()
 
 	if err := tester.Click("Insert table row below row 2"); err != nil {
@@ -772,7 +787,7 @@ func TestTableMenuInsertsAlignsAndDeletes(t *testing.T) {
 			if !ok {
 				t.Fatalf("missing %q", label)
 			}
-			tester.RightClickAt(cell.X+cell.W/2, cell.Y+cell.H/2)
+			tester.RightClickAt(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 			tester.Frame()
 			if err := tester.Click(tc.item); err != nil {
 				t.Fatalf("%s: %v", tc.item, err)
@@ -795,7 +810,7 @@ func TestTableMenuClearsChosenCells(t *testing.T) {
 	if !ok {
 		t.Fatal("missing the body cell")
 	}
-	tester.RightClickAt(cell.X+cell.W/2, cell.Y+cell.H/2)
+	tester.RightClickAt(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 	tester.Frame()
 	table.selectCells(cellPosition{1, 0}, cellPosition{2, 1})
 	tester.Frame()
@@ -818,7 +833,7 @@ func TestTableMenuGivesTheKeyboardBackToItsCell(t *testing.T) {
 	if !ok {
 		t.Fatal("missing the body cell")
 	}
-	tester.RightClickAt(cell.X+cell.W/2, cell.Y+cell.H/2)
+	tester.RightClickAt(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 	tester.Frame()
 	if _, ok := tester.Find("Insert Row Below"); !ok {
 		t.Fatal("the cell menu did not open")
@@ -829,7 +844,7 @@ func TestTableMenuGivesTheKeyboardBackToItsCell(t *testing.T) {
 	if !tester.Focused("Table row 2 column 2") {
 		t.Fatal("Escape left the keyboard outside the cell whose menu closed")
 	}
-	tester.RightClickAt(cell.X+cell.W/2, cell.Y+cell.H/2)
+	tester.RightClickAt(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 	tester.Frame()
 	if err := tester.Click("Insert Row Below"); err != nil {
 		t.Fatal(err)
@@ -844,13 +859,13 @@ func TestTableMenuGivesTheKeyboardBackToItsCell(t *testing.T) {
 func TestTableMenuMasksItsEditsInReadOnlyDocuments(t *testing.T) {
 	const src = "| A | B |\n| --- | --- |\n| x | y |\n"
 	document := New(src)
-	tester := ui.NewTester(func(c *ui.Context) { document.View(c, true).Fill() }, 760, 560)
+	tester := ui.NewTester(func() { document.View(true).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 560)
 	tester.Frame()
 	cell, ok := tester.Find("Table row 2 column 1")
 	if !ok {
 		t.Fatal("missing the body cell")
 	}
-	tester.RightClickAt(cell.X+cell.W/2, cell.Y+cell.H/2)
+	tester.RightClickAt(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 	tester.Frame()
 	if _, ok := tester.Find("Insert Row Below"); !ok {
 		t.Fatal("a read-only cell has no menu")
@@ -860,7 +875,7 @@ func TestTableMenuMasksItsEditsInReadOnlyDocuments(t *testing.T) {
 			t.Fatalf("%s: %v", item, err)
 		}
 		tester.Frame()
-		tester.RightClickAt(cell.X+cell.W/2, cell.Y+cell.H/2)
+		tester.RightClickAt(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 		tester.Frame()
 	}
 	if document.Source() != src {
@@ -884,7 +899,7 @@ func TestTableMenuLeavesComposingTablesAlone(t *testing.T) {
 	if !ok {
 		t.Fatal("missing the body cell")
 	}
-	tester.RightClickAt(cell.X+cell.W/2, cell.Y+cell.H/2)
+	tester.RightClickAt(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 	tester.Frame()
 	if _, ok := tester.Find("Insert Row Below"); ok {
 		t.Fatal("a composing cell opened the table's structural menu")
@@ -915,7 +930,7 @@ func TestTableHandlesWorkInANarrowWindow(t *testing.T) {
 	if !ok {
 		t.Fatal("missing the body cell")
 	}
-	tester.Move(cell.X+cell.W/2, cell.Y+cell.H/2)
+	tester.MoveTo(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 	tester.Frame()
 	for _, label := range []string{"Select table row 2", "Select table column 2", "Insert table row below row 2", "Insert table column right of column 2"} {
 		if _, ok := tester.Find(label); !ok {
@@ -934,16 +949,16 @@ func TestTableRowHandlesStayPinnedWhileColumnsScroll(t *testing.T) {
 	if !ok {
 		t.Fatal("missing the body cell")
 	}
-	tester.Move(cell.X+4, cell.Y+cell.H/2)
+	tester.MoveTo(ui.Point{X: cell.X + 4, Y: cell.Y + cell.H/2})
 	tester.Frame()
 	pinned, ok := tester.Find("Select table row 2")
 	if !ok {
 		t.Fatal("the scrolled table shows no row handle")
 	}
-	if table.scroll.MaxX <= 0 {
+	if table.scroll.MaxX() <= 0 {
 		t.Fatal("the wide table does not scroll sideways")
 	}
-	table.scroll.X = table.scroll.MaxX
+	table.scroll.ScrollTo(table.scroll.MaxX(), 0)
 	tester.Frame()
 	tester.Frame()
 	scrolled, ok := tester.Find("Select table row 2")
@@ -985,7 +1000,7 @@ func TestTableTabInTheLastCellAddsOneRowPerTab(t *testing.T) {
 func TestTableTabInTheLastCellLeavesReadOnlyTablesAlone(t *testing.T) {
 	const src = "| A | B |\n| --- | --- |\n| x | y |\n"
 	document := New(src)
-	tester := ui.NewTester(func(c *ui.Context) { document.View(c, true).Fill() }, 760, 420)
+	tester := ui.NewTester(func() { document.View(true).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 	tester.Frame()
 	if err := tester.Click("Table row 2 column 2"); err != nil {
 		t.Fatal(err)
@@ -1105,7 +1120,7 @@ func TestTableUndoInsertColumnRestoresManualWidths(t *testing.T) {
 			saved = value
 		}
 	})
-	tester := ui.NewTester(func(c *ui.Context) { document.View(c, false).Fill() }, 760, 420)
+	tester := ui.NewTester(func() { document.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 	tester.Frame()
 	table := firstTable(t, document)
 	table.widths[0], table.widths[1], table.manual = 260, 180, true
@@ -1135,13 +1150,13 @@ func TestTableHandleAccessibilityReverseShiftClearAndMenus(t *testing.T) {
 	if !ok {
 		t.Fatal("missing cell")
 	}
-	tester.Move(cell.X+cell.W/2, cell.Y+cell.H/2)
+	tester.MoveTo(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 	tester.Frame()
 
-	if _, ok := tester.Access("Select table row 2"); !ok {
+	if _, ok := tester.AccessNamed("Select table row 2"); !ok {
 		t.Fatal("row handle missing from accessibility tree")
 	}
-	if _, ok := tester.Access("Insert table row below row 2"); !ok {
+	if _, ok := tester.AccessNamed("Insert table row below row 2"); !ok {
 		t.Fatal("row insert pin missing from accessibility tree")
 	}
 
@@ -1149,7 +1164,7 @@ func TestTableHandleAccessibilityReverseShiftClearAndMenus(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	tester.RightClickAt(cell.X+cell.W/2, cell.Y+cell.H/2)
+	tester.RightClickAt(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 	tester.Frame()
 	if !table.selected {
 		t.Fatal("right-clicking selected row cleared selection")
@@ -1168,7 +1183,7 @@ func TestTableHandleAccessibilityReverseShiftClearAndMenus(t *testing.T) {
 
 	fresh, freshTester, _ := laidOutTable(t, src, 760, 560)
 	freshCell, _ := freshTester.Find("Table row 2 column 1")
-	freshTester.Move(freshCell.X+freshCell.W/2, freshCell.Y+freshCell.H/2)
+	freshTester.MoveTo(ui.Point{X: freshCell.X + freshCell.W/2, Y: freshCell.Y + freshCell.H/2})
 	freshTester.Frame()
 	if err := freshTester.Click("Select table row 2"); err != nil {
 		t.Fatal(err)
@@ -1182,17 +1197,17 @@ func TestTableHandleAccessibilityReverseShiftClearAndMenus(t *testing.T) {
 
 	_, shiftTester, shiftTable := laidOutTable(t, src, 760, 560)
 	shiftCell, _ := shiftTester.Find("Table row 3 column 1")
-	shiftTester.Move(shiftCell.X+shiftCell.W/2, shiftCell.Y+shiftCell.H/2)
+	shiftTester.MoveTo(ui.Point{X: shiftCell.X + shiftCell.W/2, Y: shiftCell.Y + shiftCell.H/2})
 	shiftTester.Frame()
 	if err := shiftTester.Click("Select table row 3"); err != nil {
 		t.Fatal(err)
 	}
 	shiftTester.Frame()
-	if err := shiftTester.ClickWith(ui.Shift, "Select table row 1"); err != nil {
+	if err := clickWithMods(t, shiftTester, ui.Shift, "Select table row 1"); err != nil {
 		t.Fatal(err)
 	}
 	shiftTester.Frame()
-	if err := shiftTester.ClickWith(ui.Shift, "Select table row 2"); err != nil {
+	if err := clickWithMods(t, shiftTester, ui.Shift, "Select table row 2"); err != nil {
 		t.Fatal(err)
 	}
 	shiftTester.Frame()
@@ -1205,7 +1220,7 @@ func TestTableHandleAccessibilityReverseShiftClearAndMenus(t *testing.T) {
 	if !ok {
 		t.Fatal("missing row 2 insert pin")
 	}
-	shiftTester.RightClickAt(pin.X+pin.W/2, pin.Y+pin.H/2)
+	shiftTester.RightClickAt(ui.Point{X: pin.X + pin.W/2, Y: pin.Y + pin.H/2})
 	shiftTester.Frame()
 	if _, ok := shiftTester.Find("Insert Column Left"); !ok {
 		t.Fatal("right-clicking insert pin did not open shared table menu")
@@ -1222,7 +1237,7 @@ func TestTableHandleAccessibilityReverseShiftClearAndMenus(t *testing.T) {
 	if !ok {
 		t.Fatal("missing row grip during composition")
 	}
-	imeTester.RightClickAt(grip.X+grip.W/2, grip.Y+grip.H/2)
+	imeTester.RightClickAt(ui.Point{X: grip.X + grip.W/2, Y: grip.Y + grip.H/2})
 	imeTester.Frame()
 	if _, ok := imeTester.Find("Insert Row Below"); ok {
 		t.Fatal("right-clicking row grip opened structural menu during IME composition")
@@ -1273,7 +1288,7 @@ func TestTableOpsCodexRoundTwoEdgeCases(t *testing.T) {
 		for _, grip := range []string{"Select table column 1", "Select table row 1"} {
 			document, tester, _ := laidOutTable(t, src, 760, 420)
 			cell, _ := tester.Find("Table row 2 column 1")
-			tester.Move(cell.X+cell.W/2, cell.Y+cell.H/2)
+			tester.MoveTo(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 			tester.Frame()
 			if err := tester.Click(grip); err != nil {
 				t.Fatal(err)
@@ -1346,7 +1361,7 @@ func TestTableOpsCodexRoundTwoEdgeCases(t *testing.T) {
 		const src = "| A | B\n| --- | ---\n| x | y\n"
 		document, tester, _ := laidOutTable(t, src, 760, 420)
 		cell, _ := tester.Find("Table row 2 column 1")
-		tester.Move(cell.X+cell.W/2, cell.Y+cell.H/2)
+		tester.MoveTo(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 		tester.Frame()
 		if err := tester.Click("Select table column 2"); err != nil {
 			t.Fatal(err)
@@ -1450,7 +1465,7 @@ func TestTableOpsCodexRoundTwoEdgeCases(t *testing.T) {
 		const src = "A    | B\n--- | ---\nx | y\n"
 		document, tester, _ := laidOutTable(t, src, 760, 420)
 		cell, _ := tester.Find("Table row 2 column 1")
-		tester.Move(cell.X+cell.W/2, cell.Y+cell.H/2)
+		tester.MoveTo(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 		tester.Frame()
 		if err := tester.Click("Select table column 1"); err != nil {
 			t.Fatal(err)
@@ -1494,7 +1509,7 @@ func TestTableOpsCodexRoundTwoEdgeCases(t *testing.T) {
 				saved = value
 			}
 		})
-		tester := ui.NewTester(func(c *ui.Context) { document.View(c, false).Fill() }, 760, 620)
+		tester := ui.NewTester(func() { document.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 620)
 		tester.Frame()
 		if len(document.tables) != 2 {
 			t.Fatalf("expected 2 tables, got %d", len(document.tables))

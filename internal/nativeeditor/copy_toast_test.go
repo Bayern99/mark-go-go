@@ -5,16 +5,20 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestCopyCodeButtonSkipsEmptyAndFailedWrites(t *testing.T) {
-	body := ""
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			copyButton(c, body)
+	body := ui.NewSignal("")
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Dynamic(func() {
+				copyButton(body.Get(), ui.Element{}, nil)
+			})
 		})
-		portrait.Toasts(c)
+		portrait.Toasts()
 	}, 400, 200)
 
 	app.Frame()
@@ -30,8 +34,8 @@ func TestCopyCodeButtonSkipsEmptyAndFailedWrites(t *testing.T) {
 		t.Fatal("empty code block showed Copied toast")
 	}
 
-	body = "fmt.Println(1)"
-	app.SetClipboard(body)
+	body.Set("fmt.Println(1)")
+	app.SetClipboard(body.Peek())
 	app.FailClipboard(errors.New("denied"))
 	app.Frame()
 	if err := app.Click("Copy code"); err != nil {
@@ -51,10 +55,11 @@ func TestCopyCodeButtonSkipsEmptyAndFailedWrites(t *testing.T) {
 	}
 	app.Frame()
 	app.Frame()
-	if got := app.Clipboard(); got != body {
-		t.Fatalf("clipboard = %q, want %q", got, body)
+	if got := app.Clipboard(); got != body.Peek() {
+		t.Fatalf("clipboard = %q, want %q", got, body.Peek())
 	}
 	if !app.HasText("Copied") {
 		t.Fatal("successful code block copy did not show Copied toast")
 	}
+	uitest.AssertReactiveClean(t, app)
 }

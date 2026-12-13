@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -107,39 +108,83 @@ func (p *previewLayout) heading(snap previewText, i, firstText int, style editor
 	label := action + section.title
 	leading := style.LineHeight * style.Font.Size
 	mark := foldMarkSize(style.Font.Size)
-	p.blocks = append(p.blocks, editor.Block{Line: headingLine, Above: true, Height: portrait.Editor.Hairline, Interactive: true, Content: func(c *ui.Context, e ui.Element, _ editor.Block) {
-		e.Height(portrait.Editor.Hairline).Children(func() {
-			btn := ui.ButtonBase(c).Absolute().Left(-foldToggleSize-foldToggleGap).Top((leading-foldToggleSize)/2).Label(label).Size(foldToggleSize, foldToggleSize).Radius(portrait.Radii.S).KeepFocus().AlignItems(ui.Center).Justify(ui.Center)
-			portrait.Tooltip(c, btn, label)
-			ink := portrait.Press(btn, portrait.Quiet)
-			if !btn.Hovered() && !btn.Pressed() {
-				ink = portrait.Colors.Ink3
-			}
-			selection := p.owner.state.Selection()
-			selectionOnHeading := selection.Start() <= lineEnd && selection.End() >= lineStart
-			showMark := folded || btn.Hovered() || btn.Pressed() || btn.FocusVisible() || !c.Preferences().Hover() || selectionOnHeading
-			btn.Children(func() {
-				ui.Box(c).Size(mark, mark).Shrink(0).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
-					if showMark {
+	owner := p.owner
+	p.blocks = append(p.blocks, editor.Block{
+		Line: headingLine, Above: true, Height: portrait.Hairline, Interactive: true,
+		Content: func(e ui.Element, _ editor.Block) {
+			c := ui.Current()
+			e.Style(mygostyle.Height(portrait.Hairline)).Children(func() {
+				hovered := ui.NewSignal(false)
+				pressed := ui.NewSignal(false)
+				focused := ui.NewSignal(false)
+				btn := ui.ButtonBase().Style(
+					mygostyle.Position(mygostyle.Absolute),
+					mygostyle.Left(-foldToggleSize-foldToggleGap),
+					mygostyle.Top((leading-foldToggleSize)/2),
+					mygostyle.Width(foldToggleSize),
+					mygostyle.Height(foldToggleSize),
+					mygostyle.Radius(portrait.Radii.S),
+					mygostyle.Align(mygostyle.Center),
+					mygostyle.Justify(mygostyle.Center),
+				).Label(label).KeepFocus()
+				btn.OnHover(func(in bool) { hovered.Set(in) }).
+					OnPress(func(down bool) { pressed.Set(down) }).
+					OnFocus(func(in bool) { focused.Set(in) })
+				if p.foldFocusKey == section.key {
+					p.foldFocusKey = ""
+					btn.AutoFocus()
+				}
+				portrait.Tooltip(btn, label)
+				portrait.Press(btn, portrait.Quiet)
+				var markBox ui.Element
+				btn.Children(func() {
+					markBox = ui.Box().Style(
+						mygostyle.Width(mark),
+						mygostyle.Height(mark),
+						mygostyle.NoShrink(true),
+						mygostyle.Opacity(func() float32 {
+							selection := owner.state.Selection()
+							onHeading := selection.Start() <= lineEnd && selection.End() >= lineStart
+							if folded || hovered.Get() || pressed.Get() || (focused.Get() && btn.FocusVisible()) || !c.Preferences().Hover() || onHeading {
+								return 1
+							}
+							return 0
+						}),
+					).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+						tok := portrait.TokensIn(p)
+						ink := tok.Colors.Ink3
+						if hovered.Peek() || pressed.Peek() {
+							ink = tok.Colors.Ink
+						}
 						drawFoldMark(p, r, folded, ink)
+					})
+				})
+				ui.Watch(func() bool {
+					return hovered.Get() || pressed.Get()
+				}, func(_, _ bool) {
+					if markBox.Valid() {
+						markBox.Repaint()
 					}
 				})
+				btn.OnClick(func() {
+					if focused.Peek() {
+						p.foldFocusKey = section.key
+					}
+					p.toggleFold(section)
+					owner.bump()
+				})
 			})
-			if btn.Clicked() {
-				p.toggleFold(section)
-				c.Invalidate()
-			}
-		})
-	}})
+		},
+	})
 }
 
-var foldToggleSize, foldToggleGap = portrait.Sizes.Compact, portrait.Editor.Hairline * 4
+var foldToggleSize, foldToggleGap = portrait.Sizes.Compact, portrait.Hairline * 4
 
 func foldMarkSize(fontSize float32) float32 {
 	return 4.5 + fontSize*0.2
 }
 
-func drawFoldMark(p *ui.Painter, r ui.Rect, folded bool, ink ui.Color) {
+func drawFoldMark(p *ui.Painter, r ui.Rect, folded bool, ink mygostyle.Color) {
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	long, short := r.W*0.86, r.W*0.62
 	var mark ui.Path
@@ -181,8 +226,8 @@ func (p *previewLayout) toggleFold(section foldSection) {
 	p.saveFolds()
 }
 
-func (d *Document) previewInput(ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputKeyDown {
+func (d *Document) previewInput(ev editor.InputEvent) bool {
+	if ev.Kind != editor.InputKeyDown {
 		return false
 	}
 	erase := ev.Mods == 0 && (ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete)
@@ -202,10 +247,12 @@ func (d *Document) previewInput(ev ui.InputEvent) bool {
 		folded := d.folded[section.key]
 		if folded && erase && ((ev.Key == ui.KeyBackspace && off == section.end) || (ev.Key == ui.KeyDelete && off == section.body)) {
 			d.preview.toggleFold(section)
+			d.bump()
 			return true
 		}
 		if foldShortcut && (ev.Key == ui.KeyLeft || folded) && section.contains(off, end) {
 			d.preview.toggleFold(section)
+			d.bump()
 			return true
 		}
 	}
@@ -223,30 +270,38 @@ func (p *previewLayout) footnote(in parser.Inline) {
 	shown := "[" + in.Text + "]"
 	p.reading(in.Start, shown)
 	target := p.document.Block(at).Start
-	p.replacements = append(p.replacements, editor.Replacement{Start: p.at(in.Start), End: p.at(in.End), Width: max(18, float32(len(shown))*7), Interactive: true, Label: label, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-		e.Children(func() {
-			ref := ui.ButtonBase(c).Label(label).KeepFocus().Padding(0, 2).AlignItems(ui.Center)
-			ref.Children(func() {
-				portrait.Type.Meta.Apply(ui.Text(c, shown)).FontFeatures("tnum").TextColor(portrait.Colors.Accent)
+	owner := p.owner
+	p.replacements = append(p.replacements, editor.Replacement{
+		Start: p.at(in.Start), End: p.at(in.End), Width: max(18, float32(len(shown))*7), Interactive: true, Label: label,
+		Content: func(e ui.Element, _ editor.Replacement) {
+			e.Children(func() {
+				ref := ui.ButtonBase().Label(label).KeepFocus().Style(mygostyle.Padding(0, 2), mygostyle.Align(mygostyle.Center))
+				ref.Children(func() {
+					portrait.Type.Meta.Apply(ui.Text(shown)).Style(
+						mygostyle.FontFeatures("tnum"),
+						portrait.ColorStyle(func(tok *portrait.Tokens) mygostyle.Color { return tok.Colors.Accent }),
+					)
+				})
+				ref.OnClick(func() {
+					if owner.returns == nil {
+						owner.returns = map[string]int{}
+					}
+					owner.returns[in.Text] = r
+					owner.jump(target)
+					owner.bump()
+				})
 			})
-			if ref.Clicked() {
-				d := p.owner
-				if d.returns == nil {
-					d.returns = map[string]int{}
-				}
-				d.returns[in.Text] = r
-				d.jump(target)
-				c.Invalidate()
-			}
-		})
-	}})
+		},
+	})
 }
+
 func (p *previewLayout) returnTo(label string) {
 	refs := p.refs[label]
 	if len(refs) > 0 {
 		p.owner.jump(refs[min(len(refs)-1, p.owner.returns[label])])
 	}
 }
+
 func (d *Document) jump(off int) {
 	d.state.Select(off, off)
 	d.state.ScrollTo(d.state.Buffer.Pos(off).Line)

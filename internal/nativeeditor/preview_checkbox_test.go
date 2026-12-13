@@ -6,13 +6,15 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestPreviewTaskCheckboxKeyboardToggleAndFocusRing(t *testing.T) {
-	checked := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		previewTaskCheckbox(c, &checked).Label("Task")
+	checked := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		previewTaskCheckbox(checked).Label("Task")
 	}, 100, 80)
 	tt.Frame()
 	tt.Key(0, ui.KeyTab)
@@ -39,25 +41,26 @@ func TestPreviewTaskCheckboxKeyboardToggleAndFocusRing(t *testing.T) {
 		t.Fatal("keyboard focus did not draw the task checkbox focus ring")
 	}
 	tt.Key(0, ui.KeySpace)
-	if checked {
+	if checked.Peek() {
 		t.Fatal("Space did not uncheck the focused task checkbox")
 	}
 	if node, _ := tt.AccessByRole(ui.RoleCheckBox, "Task"); node.Checked {
 		t.Fatal("assistive technology still sees the task checked after Space")
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestPreviewAndPortraitCheckboxPixelsMatch(t *testing.T) {
-	previewChecked, portraitChecked := true, true
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Gap(20).Children(func() {
-			previewTaskCheckbox(c.Key("preview"), &previewChecked).Label("Preview task")
-			portrait.Checkbox(c.Key("portrait"), &portraitChecked, "").Label("Portrait task")
+	previewChecked, portraitChecked := ui.NewSignal(true), ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Gap(20)).Children(func() {
+			previewTaskCheckbox(previewChecked).Key("preview").Label("Preview task")
+			portrait.Checkbox(portraitChecked, "").Key("portrait").Label("Portrait task")
 		})
 	}, 120, 60)
 	tt.Frame()
-	preview, previewOK := tt.Access("Preview task")
-	standard, standardOK := tt.Access("Portrait task")
+	preview, previewOK := tt.AccessNamed("Preview task")
+	standard, standardOK := tt.AccessNamed("Portrait task")
 	if !previewOK || !standardOK || preview.Bounds.W != standard.Bounds.W || preview.Bounds.H != standard.Bounds.H {
 		t.Fatalf("checkbox bounds differ: preview=%+v portrait=%+v", preview.Bounds, standard.Bounds)
 	}
@@ -70,6 +73,7 @@ func TestPreviewAndPortraitCheckboxPixelsMatch(t *testing.T) {
 			}
 		}
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func abs(n int) int {
@@ -82,7 +86,7 @@ func abs(n int) int {
 func TestPreviewBulletAndTaskTextShareOneColumn(t *testing.T) {
 	const src = "- Alpha\n- [ ] Beta\n- [x] Gamma\n"
 	d := New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 480, 240)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 480, 240)
 	tt.Frame()
 	x := func(source string) float32 {
 		t.Helper()
@@ -103,4 +107,5 @@ func TestPreviewBulletAndTaskTextShareOneColumn(t *testing.T) {
 	if done := x("Gamma"); done != bullet {
 		t.Fatalf("completed task text starts at x=%.2f, bullet text at x=%.2f", done, bullet)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }

@@ -7,6 +7,8 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,11 +18,11 @@ func TestSetextFoldHidesTheBodyAndLeavesTheNextHeadingVisible(t *testing.T) {
 	for _, tail := range []string{"", "\n", "\n\n# Next\n\nLater."} {
 		source := "Title\n=====\n\nBody." + tail
 		d := nativeeditor.New(source)
-		app := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 420)
+		app := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 		if err := app.Click("Fold Title"); err != nil {
 			t.Fatal(err)
 		}
-		preview, ok := app.Access("Markdown Preview")
+		preview, ok := app.AccessNamed("Markdown Preview")
 		if !ok || strings.Contains(preview.Value, "Body.") || strings.Contains(preview.Value, "=====") {
 			t.Fatalf("folded Setext reading contains the hidden source: %q", preview.Value)
 		}
@@ -30,10 +32,11 @@ func TestSetextFoldHidesTheBodyAndLeavesTheNextHeadingVisible(t *testing.T) {
 		if err := app.Click("Expand Title"); err != nil {
 			t.Fatal(err)
 		}
-		preview, _ = app.Access("Markdown Preview")
+		preview, _ = app.AccessNamed("Markdown Preview")
 		if !strings.Contains(preview.Value, "Body.") || strings.Contains(preview.Value, "=====") || d.Source() != source {
 			t.Fatalf("expanding did not restore the body with source intact: %q / %q", preview.Value, d.Source())
 		}
+		uitest.AssertReactiveClean(t, app)
 	}
 }
 
@@ -47,7 +50,7 @@ func TestFoldedHeadingIdentityAndRevealSurviveHiddenAncestors(t *testing.T) {
 				saved = value
 			}
 		})
-		return d, ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 760, 560)
+		return d, ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 760, 560)
 	}
 	d, app := open()
 	alpha, beta := strings.Index(source, "Alpha body."), strings.Index(source, "Beta body.")
@@ -78,12 +81,13 @@ func TestFoldedHeadingIdentityAndRevealSurviveHiddenAncestors(t *testing.T) {
 	if _, visible := d.RectUTF16(beta); visible {
 		t.Fatal("Reveal expanded the unrelated section with the same title")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestBackspaceKeepsASelectionAtAFoldBoundary(t *testing.T) {
 	const source = "# First\n\nHidden.\n\n# Next\n\nBody.\n"
 	d := nativeeditor.New(source)
-	app := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 760, 420)
+	app := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 760, 420)
 	if err := app.Click("Fold First"); err != nil {
 		t.Fatal(err)
 	}
@@ -107,8 +111,8 @@ func navigationFoldPreviewMode(preferences ui.Preferences, autoFocus, readOnly b
 	if err := d.SelectUTF16(body, body); err != nil {
 		panic(err)
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		view := d.View(c, readOnly).Fill()
+	tt := ui.NewTesterWith(func() {
+		view := d.View(readOnly).Style(s.Width(s.Fill), s.Height(s.Fill))
 		if autoFocus {
 			view.AutoFocus()
 		}
@@ -119,12 +123,13 @@ func navigationFoldPreviewMode(preferences ui.Preferences, autoFocus, readOnly b
 
 func navigationFoldMarkVisible(t *testing.T, tt *ui.Tester, label string) bool {
 	t.Helper()
-	button, ok := tt.Access(label)
+	button, ok := tt.AccessNamed(label)
 	if !ok {
 		t.Fatalf("missing fold control %q", label)
 	}
-	ink := color.RGBA{R: portrait.Colors.Ink.R, G: portrait.Colors.Ink.G, B: portrait.Colors.Ink.B, A: 255}
-	ink3 := color.RGBA{R: portrait.Colors.Ink3.R, G: portrait.Colors.Ink3.G, B: portrait.Colors.Ink3.B, A: 255}
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	ink := color.RGBA{R: tok.Colors.Ink.R, G: tok.Colors.Ink.G, B: tok.Colors.Ink.B, A: 255}
+	ink3 := color.RGBA{R: tok.Colors.Ink3.R, G: tok.Colors.Ink3.G, B: tok.Colors.Ink3.B, A: 255}
 	cx, cy := button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2
 	for y := int(cy - 6); y <= int(cy+6); y++ {
 		for x := int(cx - 6); x <= int(cx+6); x++ {
@@ -139,7 +144,7 @@ func navigationFoldMarkVisible(t *testing.T, tt *ui.Tester, label string) bool {
 
 func navigationFoldButtonCenter(t *testing.T, tt *ui.Tester, label string) (float32, float32) {
 	t.Helper()
-	button, ok := tt.Access(label)
+	button, ok := tt.AccessNamed(label)
 	if !ok {
 		t.Fatalf("missing fold control %q", label)
 	}
@@ -152,7 +157,7 @@ func TestFoldMarkRestingVisibilityPreservesGeometryAndHitTarget(t *testing.T) {
 	if !ok {
 		t.Fatal("missing heading rectangle")
 	}
-	buttonBefore, ok := tt.Access("Fold Heading")
+	buttonBefore, ok := tt.AccessNamed("Fold Heading")
 	if !ok {
 		t.Fatal("missing expanded fold control")
 	}
@@ -161,29 +166,29 @@ func TestFoldMarkRestingVisibilityPreservesGeometryAndHitTarget(t *testing.T) {
 	}
 
 	x, y := navigationFoldButtonCenter(t, tt, "Fold Heading")
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if !navigationFoldMarkVisible(t, tt, "Fold Heading") {
 		t.Fatal("hovering the fold hit target did not reveal its mark")
 	}
 	headingHovered, _ := d.RectUTF16(2)
-	buttonHovered, _ := tt.Access("Fold Heading")
+	buttonHovered, _ := tt.AccessNamed("Fold Heading")
 	if headingHovered != headingBefore || buttonHovered.Bounds != buttonBefore.Bounds {
 		t.Fatalf("revealing the mark moved the heading or hit target: heading %v -> %v, button %v -> %v", headingBefore, headingHovered, buttonBefore.Bounds, buttonHovered.Bounds)
 	}
 
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	if !navigationFoldMarkVisible(t, tt, "Fold Heading") {
 		t.Fatal("pressing the fold hit target did not reveal its mark")
 	}
-	tt.Release(x, y)
-	tt.Move(0, 0)
+	tt.Release(ui.Point{X: x, Y: y})
+	tt.MoveTo(ui.Point{X: 0, Y: 0})
 	tt.Frame()
 	if !navigationFoldMarkVisible(t, tt, "Expand Heading") {
 		t.Fatal("collapsed fold mark is not permanently visible")
 	}
 	headingFolded, _ := d.RectUTF16(2)
-	buttonFolded, ok := tt.Access("Expand Heading")
+	buttonFolded, ok := tt.AccessNamed("Expand Heading")
 	if !ok {
 		t.Fatal("clicking the hidden-at-rest control did not fold the section")
 	}
@@ -205,7 +210,7 @@ func TestFoldMarkAppearsForKeyboardFocusAndActivates(t *testing.T) {
 	}
 	focused := false
 	for range 8 {
-		button, _ := tt.Access("Fold Heading")
+		button, _ := tt.AccessNamed("Fold Heading")
 		focused = button.Focused
 		if focused {
 			break
@@ -216,7 +221,7 @@ func TestFoldMarkAppearsForKeyboardFocusAndActivates(t *testing.T) {
 		t.Fatal("Tab never focused the fold control")
 	}
 	if !navigationFoldMarkVisible(t, tt, "Fold Heading") {
-		button, _ := tt.Access("Fold Heading")
+		button, _ := tt.AccessNamed("Fold Heading")
 		t.Fatalf("keyboard-focused fold control did not reveal its mark: %+v", button)
 	}
 	tt.Key(0, ui.KeySpace)

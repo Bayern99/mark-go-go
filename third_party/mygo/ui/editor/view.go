@@ -1595,16 +1595,25 @@ func (v *view) measureWraps(near int, budget time.Duration) bool {
 	}
 	// Those around near first, so what shows is right at once.
 	a := v.text.LineStart(near)
-	lo := max(near-200, v.text.LineOf(a-64<<10))
-	hi := min(near+200, v.text.LineOf(a+64<<10)+1)
-	v.text.EachLine(lo, hi, func(i, at int, s string) bool {
-		if !v.heights.isHidden(i) {
-			measure(i, at, s)
+	lo := max(0, max(near-200, v.text.LineOf(a-64<<10)))
+	hi := min(len(w.extra), min(near+200, v.text.LineOf(a+64<<10)+1))
+	for i := lo; i < hi; {
+		for i < hi && (w.extra[i] != wrapUnknown || v.heights.isHidden(i)) {
+			i++
 		}
-		return true
-	})
+		if i >= hi {
+			break
+		}
+		j := i + 1
+		for j < hi && w.extra[j] == wrapUnknown && !v.heights.isHidden(j) {
+			j++
+		}
+		v.text.EachLine(i, j, measure)
+		i = j
+	}
 	count, bytes := 0, 0
-	for v.wrapAt < n {
+	limit := min(n, len(w.extra))
+	for v.wrapAt < limit {
 		from := v.wrapAt
 		// Past the hidden lines from here, up to the next.
 		k := sort.Search(len(hidden), func(k int) bool { return hidden[k].to >= from })
@@ -1612,12 +1621,23 @@ func (v *view) measureWraps(near int, budget time.Duration) bool {
 			v.wrapAt = hidden[k].to + 1
 			continue
 		}
-		to := n
+		to := limit
 		if k < len(hidden) {
-			to = min(n, hidden[k].from)
+			to = min(limit, hidden[k].from)
+		}
+		for from < to && w.extra[from] != wrapUnknown {
+			from++
+		}
+		if from >= to {
+			v.wrapAt = to
+			continue
+		}
+		end := from + 1
+		for end < to && w.extra[end] == wrapUnknown {
+			end++
 		}
 		stopped := false
-		v.text.EachLine(from, to, func(i, at int, s string) bool {
+		v.text.EachLine(from, end, func(i, at int, s string) bool {
 			measure(i, at, s)
 			v.wrapAt = i + 1
 			count++
@@ -1632,9 +1652,9 @@ func (v *view) measureWraps(near int, budget time.Duration) bool {
 		if stopped {
 			break
 		}
-		v.wrapAt = max(v.wrapAt, to)
+		v.wrapAt = max(v.wrapAt, end)
 	}
-	return v.wrapAt >= n
+	return v.wrapAt >= limit
 }
 
 // rowOf returns the row of l holding displayed byte d, the row it ends

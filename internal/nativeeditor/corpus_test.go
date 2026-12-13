@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,7 +27,7 @@ func TestMarkdownCorpusSourceAndPreview(t *testing.T) {
 			}
 			source := string(data)
 			d := nativeeditor.New(source)
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 600, 360)
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 600, 360)
 			tt.Frame()
 			d.SetMode(nativeeditor.Markdown)
 			tt.Frame()
@@ -63,17 +65,18 @@ func TestMarkdownCorpusSourceAndPreview(t *testing.T) {
 			if d.Modified() || !d.Undo() || d.Source() != source || !d.Modified() {
 				t.Fatal("Undo after save failed to track disk baseline")
 			}
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }
 
 func TestMenuUndoFollowsFocusedDraft(t *testing.T) {
 	d := nativeeditor.New("body")
-	draft := ""
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			d.View(c, false).Grow(1).FillWidth().AutoFocus()
-			ui.TextInputBase(c, &draft).Label("Note draft").Height(40)
+	draft := ui.NewSignal("")
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			d.View(false).Style(s.Grow(1), s.Width(s.Fill)).AutoFocus()
+			ui.TextInputBase(draft).Label("Note draft").Style(s.Height(40))
 		})
 	}, 500, 280)
 	tt.Frame()
@@ -86,11 +89,12 @@ func TestMenuUndoFollowsFocusedDraft(t *testing.T) {
 	}
 	tt.Type("draft")
 	tt.Command("undo")
-	if draft != "" || d.Source() != "文body" {
-		t.Fatalf("draft undo changed source %q draft %q", d.Source(), draft)
+	if draft.Peek() != "" || d.Source() != "文body" {
+		t.Fatalf("draft undo changed source %q draft %q", d.Source(), draft.Peek())
 	}
 	tt.Command("redo")
-	if draft != "draft" || d.Source() != "文body" {
-		t.Fatalf("draft redo changed source %q draft %q", d.Source(), draft)
+	if draft.Peek() != "draft" || d.Source() != "文body" {
+		t.Fatalf("draft redo changed source %q draft %q", d.Source(), draft.Peek())
 	}
+	uitest.AssertReactiveClean(t, tt)
 }

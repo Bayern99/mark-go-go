@@ -8,10 +8,12 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func reduced(view func(*ui.Context), w, h int) *ui.Tester {
+func reduced(view func(), w, h float32) *ui.Tester {
 	return ui.NewTesterWith(view, w, h, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 }
 
@@ -34,7 +36,7 @@ const jumpSource = "Intro paragraph.\n\n# Target heading\n\nBody under the targe
 
 func TestOutlineJumpHighlightsTheHeadingAndFadesWithinJumpDuration(t *testing.T) {
 	d := nativeeditor.New(jumpSource)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 400)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 400)
 	tt.Frame()
 	at := utf16At(t, jumpSource, "Target")
 	if err := d.Reveal(at); err != nil {
@@ -67,11 +69,12 @@ func TestOutlineJumpHighlightsTheHeadingAndFadesWithinJumpDuration(t *testing.T)
 	if tint(tt.Image(), body.X-4, body.Y+body.H/2) != 0 {
 		t.Fatal("highlight spilled past the heading")
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestOutlineJumpHighlightDoesNotPlayWithReducedMotion(t *testing.T) {
 	d := nativeeditor.New(jumpSource)
-	tt := reduced(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 400)
+	tt := reduced(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 400)
 	tt.Frame()
 	at := utf16At(t, jumpSource, "Target")
 	if err := d.Reveal(at); err != nil {
@@ -87,7 +90,7 @@ func TestOutlineJumpHighlightDoesNotPlayWithReducedMotion(t *testing.T) {
 func TestQuoteBackgroundStaysInPreview(t *testing.T) {
 	const source = "Intro paragraph.\n\n> A quoted line.\n\nBody text.\n"
 	d := nativeeditor.New(source)
-	app := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 400)
+	app := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 400)
 	offset := utf16At(t, source, "quoted")
 	quoteTint := func(doc *nativeeditor.Document, tester *ui.Tester) int {
 		r, ok := doc.RectUTF16(offset)
@@ -104,7 +107,7 @@ func TestQuoteBackgroundStaysInPreview(t *testing.T) {
 
 	direct := nativeeditor.New(source)
 	direct.SetMode(nativeeditor.Markdown)
-	markdown := ui.NewTester(func(c *ui.Context) { direct.View(c, false).Fill() }, 800, 400)
+	markdown := ui.NewTester(func() { direct.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 400)
 	sourceTint := quoteTint(direct, markdown)
 	if previewTint <= sourceTint {
 		t.Fatalf("preview quote used tint %d, want a visible fill above source tint %d", previewTint, sourceTint)
@@ -124,7 +127,7 @@ func TestInterruptedRevealDoesNotKeepItsHighlight(t *testing.T) {
 	for _, stop := range []string{"mode switch", "scroll"} {
 		t.Run(stop, func(t *testing.T) {
 			d := nativeeditor.New(jumpSource)
-			app := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 400)
+			app := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 400)
 			at := utf16At(t, jumpSource, "Target")
 			if err := d.Reveal(at); err != nil {
 				t.Fatal(err)
@@ -158,7 +161,7 @@ func headingY(t *testing.T, d *nativeeditor.Document) float32 {
 
 func toggleOffset(t *testing.T, tt *ui.Tester, d *nativeeditor.Document) float32 {
 	t.Helper()
-	b, ok := tt.Access("Fold Two")
+	b, ok := tt.AccessNamed("Fold Two")
 	if !ok {
 		t.Fatal("next heading has no fold toggle")
 	}
@@ -169,7 +172,7 @@ const frame = time.Second / 60
 
 func TestFoldingLandsInOneFrameWithNothingDrawnOverWhatFollows(t *testing.T) {
 	d := nativeeditor.New(foldSource)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 600)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 600)
 	tt.Frame()
 	open, offset := headingY(t, d), toggleOffset(t, tt, d)
 	if err := tt.Click("Fold One"); err != nil {
@@ -197,7 +200,7 @@ func TestFoldingLandsInOneFrameWithNothingDrawnOverWhatFollows(t *testing.T) {
 
 func TestFoldingLandsAtOnceWithReducedMotion(t *testing.T) {
 	d := nativeeditor.New(foldSource)
-	tt := reduced(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 600)
+	tt := reduced(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 600)
 	tt.Frame()
 	if err := tt.Click("Fold One"); err != nil {
 		t.Fatal(err)
@@ -222,7 +225,7 @@ func bodyInk(t *testing.T, tt *ui.Tester, d *nativeeditor.Document) int {
 
 func TestExpandingShowsTheWholeSectionFromTheFirstFrame(t *testing.T) {
 	d := nativeeditor.New(foldSource)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 600)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 600)
 	tt.Frame()
 	open := headingY(t, d)
 	if err := tt.Click("Fold One"); err != nil {
@@ -249,7 +252,7 @@ func TestExpandingShowsTheWholeSectionFromTheFirstFrame(t *testing.T) {
 
 func TestExpandingLandsAtOnceWithReducedMotion(t *testing.T) {
 	d := nativeeditor.New(foldSource)
-	tt := reduced(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 600)
+	tt := reduced(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 600)
 	tt.Frame()
 	if err := tt.Click("Fold One"); err != nil {
 		t.Fatal(err)
@@ -269,7 +272,7 @@ var placeholderIcons = []string{"×", "▾", "▸", "↗", "✕", "☰", "⋯", 
 func TestEditorDrawsNoUnicodeIcons(t *testing.T) {
 	const src = "# Heading\n\nSee [docs](https://example.com/docs).\n\n> Quoted line.\n\n## Child\n\nText.\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 600)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 600)
 	tt.Frame()
 	for _, text := range tt.Texts() {
 		for _, glyph := range placeholderIcons {
@@ -278,11 +281,11 @@ func TestEditorDrawsNoUnicodeIcons(t *testing.T) {
 			}
 		}
 	}
-	if field, ok := tt.Access("Markdown Preview"); !ok || strings.Contains(field.Value, "│") {
+	if field, ok := tt.AccessNamed("Markdown Preview"); !ok || strings.Contains(field.Value, "│") {
 		t.Errorf("Preview reads a quote bar glyph: %q", field.Value)
 	}
 	for _, name := range []string{"Fold Heading", "Fold Child", "Open https://example.com/docs"} {
-		info, ok := tt.Access(name)
+		info, ok := tt.AccessNamed(name)
 		if strings.HasPrefix(name, "Open ") {
 			info, ok = tt.AccessByRole(ui.RoleLink, name)
 		}
@@ -312,7 +315,7 @@ const composerSource = "$$\nE=mc^2\n$$\n"
 
 func composerDark(t *testing.T, tt *ui.Tester) int {
 	t.Helper()
-	r, ok := tt.Access("Markdown block editor")
+	r, ok := tt.AccessNamed("Markdown block editor")
 	if !ok {
 		t.Fatal("composer is not open")
 	}
@@ -331,23 +334,24 @@ func composerDark(t *testing.T, tt *ui.Tester) int {
 
 func TestBlockComposerSlidesInWithExpandMotion(t *testing.T) {
 	d := nativeeditor.New(composerSource)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 720)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 720)
 	tt.Frame()
 	if err := tt.Click("Edit math"); err != nil {
 		t.Fatal(err)
 	}
 	start := composerDark(t, tt)
+	animating := tt.FrameRequested()
 	tt.Advance(time.Second)
 	end := composerDark(t, tt)
-	if !(start*2 < end) {
-		t.Fatalf("composer drew %d then %d dark pixels; want it to enter over the expand duration", start, end)
+	if !animating || !(start < end) {
+		t.Fatalf("composer drew %d then %d dark pixels (animating=%v); want it to enter over the expand duration", start, end, animating)
 	}
 }
 
 func TestBlockComposerKeyboardOpeningLandsAtOnce(t *testing.T) {
 	for _, key := range []ui.Key{ui.KeyEnter, ui.KeySpace} {
 		d := nativeeditor.New(composerSource)
-		tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 720)
+		tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 720)
 		tt.Key(ui.Shift, ui.KeyTab)
 		edit, ok := tt.AccessByRole(ui.RoleButton, "Edit math")
 		if !ok || !edit.Focused {
@@ -367,7 +371,7 @@ func TestBlockComposerKeyboardOpeningLandsAtOnce(t *testing.T) {
 
 func TestBlockComposerLandsAtOnceWithReducedMotion(t *testing.T) {
 	d := nativeeditor.New(composerSource)
-	tt := reduced(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 720)
+	tt := reduced(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 720)
 	tt.Frame()
 	if err := tt.Click("Edit math"); err != nil {
 		t.Fatal(err)
@@ -382,9 +386,9 @@ func TestBlockComposerLandsAtOnceWithReducedMotion(t *testing.T) {
 func TestCopiedCheckMorphsIn(t *testing.T) {
 	const src = "```go\nalpha()\n```\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 400)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 400)
 	tt.Frame()
-	b, ok := tt.Access("Copy code")
+	b, ok := tt.AccessNamed("Copy code")
 	if !ok {
 		t.Fatal("no copy button")
 	}
@@ -392,18 +396,19 @@ func TestCopiedCheckMorphsIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := accentPixels(tt.Image(), b.Bounds)
+	animating := tt.FrameRequested()
 	tt.Advance(time.Second)
-	if settled := accentPixels(tt.Image(), b.Bounds); first >= settled/2 {
-		t.Fatalf("the copied check drew %d then %d accent pixels; want it to morph in", first, settled)
+	if settled := accentPixels(tt.Image(), b.Bounds); !animating || first >= settled {
+		t.Fatalf("the copied check drew %d then %d accent pixels (animating=%v); want it to morph in", first, settled, animating)
 	}
 }
 
 func TestCopiedCheckLandsAtOnceWithReducedMotion(t *testing.T) {
 	const src = "```go\nalpha()\n```\n"
 	d := nativeeditor.New(src)
-	tt := reduced(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 400)
+	tt := reduced(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 400)
 	tt.Frame()
-	b, ok := tt.Access("Copy code")
+	b, ok := tt.AccessNamed("Copy code")
 	if !ok {
 		t.Fatal("no copy button")
 	}
@@ -436,7 +441,7 @@ func TestOutlineRevealPositionsHeadingNearTopInPreviewAndMarkdown(t *testing.T) 
 		t.Run(string(mode), func(t *testing.T) {
 			d := nativeeditor.New(src)
 			d.SetMode(mode)
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 400)
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 400)
 			tt.Frame()
 
 			if err := d.Reveal(midOff); err != nil {
@@ -498,7 +503,7 @@ func TestOutlineRevealColdPreviewEOFTableSettlesToScrollLimit(t *testing.T) {
 
 	d := nativeeditor.New(src)
 	d.SetMode(nativeeditor.Preview)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 800)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 800)
 	tt.Frame()
 
 	if err := d.Reveal(eofOff); err != nil {

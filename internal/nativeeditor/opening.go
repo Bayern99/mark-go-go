@@ -10,11 +10,19 @@ import (
 )
 
 func (d *Document) SetOpeningImage(enabled bool, plate *ui.Bitmap) {
+	changed := false
 	if d.openingEnabled != enabled {
 		d.openingEnabled = enabled
 		d.preview.dirty = true
+		changed = true
 	}
-	d.openingImage = plate
+	if d.openingImage != plate {
+		d.openingImage = plate
+		changed = true
+	}
+	if changed {
+		d.bump()
+	}
 }
 
 func (p *previewLayout) openingHeading(snap previewText) int {
@@ -39,9 +47,10 @@ func openingTitleStyle(line int) editor.LineStyle {
 }
 
 func (d *Document) paintOpening(p *ui.Painter, viewport ui.Rect, scrollY float64) {
-	if d.preview.openingBlock <= 0 {
+	if d.preview.openingBlock <= 0 || d.openingImage == nil {
 		return
 	}
+	d.preview.ensureDocument()
 	heading := d.preview.document.Block(d.preview.openingBlock)
 	top := float32(d.state.LineTop(d.state.Buffer.Pos(heading.Start).Line) - scrollY)
 	if top >= viewport.H || top+portrait.OpeningImageHeight <= 0 {
@@ -57,5 +66,6 @@ func (d *Document) paintOpening(p *ui.Painter, viewport ui.Rect, scrollY float64
 		right = max(first.X, last.X)
 	}
 	box := ui.Rect{X: viewport.X, Y: viewport.Y + top, W: viewport.W, H: portrait.OpeningImageHeight}
-	d.openingArt.Paint(p, box, right)
+	tok := portrait.TokensIn(p)
+	portrait.NewOpeningImage(tok, d.openingImage).Paint(p, box, right)
 }

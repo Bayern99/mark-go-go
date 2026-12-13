@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 type tableSelectionKind uint8
@@ -30,7 +31,7 @@ type pendingCellMove struct {
 	step  cellStep
 }
 
-func cellStepForKey(ev ui.InputEvent) (cellStep, bool) {
+func cellStepForKey(ev editor.InputEvent) (cellStep, bool) {
 	switch ev.Key {
 	case ui.KeyTab:
 		switch ev.Mods {
@@ -54,6 +55,7 @@ func cellStepForKey(ev ui.InputEvent) (cellStep, bool) {
 func (m *readingTable) selectCells(from, to cellPosition) {
 	m.kind, m.anchor, m.head = tableRange, from, to
 	m.selected = from != to
+	m.bump()
 }
 
 func (m *readingTable) selectRows(from, to int) {
@@ -61,6 +63,7 @@ func (m *readingTable) selectRows(from, to int) {
 	m.anchor = cellPosition{row: from, col: 0}
 	m.head = cellPosition{row: to, col: max(0, m.columns()-1)}
 	m.selected = true
+	m.bump()
 }
 
 func (m *readingTable) selectColumns(from, to int) {
@@ -68,6 +71,7 @@ func (m *readingTable) selectColumns(from, to int) {
 	m.anchor = cellPosition{row: 0, col: from}
 	m.head = cellPosition{row: max(0, len(m.cells)-1), col: to}
 	m.selected = true
+	m.bump()
 }
 
 func (m *readingTable) columns() int { return len(m.widths) }
@@ -175,11 +179,13 @@ func (m *readingTable) focusCell(pos cellPosition) {
 	m.anchor, m.head = pos, pos
 	m.selected, m.dragging = false, false
 	m.focus = child
+	m.bump()
 }
 
 func (m *readingTable) focusSelectionAnchor(pos cellPosition) {
 	if child := m.cellAt(pos); child != nil {
 		m.focus = child
+		m.bump()
 		return
 	}
 	top, bottom, left, right, ok := m.selectedBounds()
@@ -190,6 +196,7 @@ func (m *readingTable) focusSelectionAnchor(pos cellPosition) {
 		for k := left; k <= right; k++ {
 			if child := m.cellAt(cellPosition{r, k}); child != nil {
 				m.focus = child
+				m.bump()
 				return
 			}
 		}
@@ -338,9 +345,14 @@ func (m *readingTable) resize(doc *Document, rows, columns int) {
 	}
 	clear(m.cells[rows:])
 	m.cells = m.cells[:rows]
-	for pos := range m.bounds {
+	for pos := range m.cellEls {
 		if pos.row >= rows || pos.col >= columns {
-			delete(m.bounds, pos)
+			delete(m.cellEls, pos)
+		}
+	}
+	for pos := range m.cellMenus {
+		if pos.row >= rows || pos.col >= columns {
+			delete(m.cellMenus, pos)
 		}
 	}
 	if rows <= 0 || columns <= 0 {

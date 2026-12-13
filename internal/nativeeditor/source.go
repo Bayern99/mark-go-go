@@ -23,6 +23,8 @@ var (
 	ErrReadOnly = errors.New("the document is read only")
 )
 
+var defaultEditorTokens = portrait.EditorFor(16, 13, portrait.DefaultReadingWidth)
+
 type Document struct {
 	preferences      readingPreferences
 	state            editor.State
@@ -46,26 +48,98 @@ type Document struct {
 	inlineOnly       bool
 	openingEnabled   bool
 	openingImage     *ui.Bitmap
-	openingArt       portrait.OpeningImage
 	selectionValid   bool
 	selectionVer     uint64
 	selectionRaw     editor.Selection
 	selectionAnchor  int
 	selectionHead    int
+	editorTokensFn   func() portrait.EditorTokens
+	revSig           *ui.Signal[uint64]
+	draftSig         *ui.Signal[uint64]
+	readOnlySet      *ui.Signal[bool]
+	readOnlySig      *ui.Signal[bool]
+	field            ui.Element
+	frameLoop        *ui.FrameLoop
+	lastTheme        *ui.Theme
+	lastMode         Mode
+	lastReadOnly     bool
+	lastLineNumbers  bool
+	lastOpening      bool
+	lastEditorTokens portrait.EditorTokens
+	viewSynced       bool
 }
 
 func New(source string) *Document {
 	buffer := editor.NewSourceBuffer(source)
 	language := *editor.LanguageNamed("Markdown")
-	language.Highlighter = newMarkdownHighlighter
+	language.Tokenizer = editor.HighlighterFunc(newMarkdownHighlighter)
 	buffer.SetLanguage(&language)
-	return &Document{mode: Preview, images: &inlineImages{}, lineNumbers: true, state: editor.State{
-		Buffer: buffer, Label: "Markdown Preview", SoftWrap: true,
-		NoAutoClose: true, NoIndentGuides: true, NoScrollPastEnd: true,
-	}}
+	return &Document{
+		mode:        Preview,
+		images:      &inlineImages{},
+		lineNumbers: true,
+		revSig:      ui.NewSignal(uint64(0)),
+		draftSig:    ui.NewSignal(uint64(0)),
+		readOnlySet: ui.NewSignal(false),
+		readOnlySig: ui.NewSignal(false),
+		state: editor.State{
+			Buffer: buffer, Label: "Markdown Preview", SoftWrap: true,
+			NoAutoClose: true, NoIndentGuides: true, NoScrollPastEnd: true,
+		},
+	}
 }
 
-func (d *Document) SetLineNumbers(on bool) { d.lineNumbers = on }
+func (d *Document) bump() {
+	if d.revSig != nil {
+		d.revSig.Set(d.revSig.Peek() + 1)
+	}
+}
+
+func (d *Document) bumpDraft() {
+	if d.draftSig != nil {
+		d.draftSig.Set(d.draftSig.Peek() + 1)
+	}
+	d.state.Refresh()
+}
+
+func (d *Document) editorTokens() portrait.EditorTokens {
+	if d.editorTokensFn != nil {
+		return d.editorTokensFn()
+	}
+	return defaultEditorTokens
+}
+
+func (d *Document) editorTokensPeek() portrait.EditorTokens {
+	if d.editorTokensFn == nil {
+		return defaultEditorTokens
+	}
+	return ui.Untrack(d.editorTokensFn)
+}
+
+func (d *Document) SetEditorTokens(read func() portrait.EditorTokens) {
+	d.editorTokensFn = read
+	d.preview.dirty = true
+	d.bump()
+}
+
+func (d *Document) SetReadOnly(readOnly bool) {
+	d.state.ReadOnly = readOnly
+	if d.readOnlySet != nil {
+		d.readOnlySet.Set(true)
+	}
+	if d.readOnlySig != nil {
+		d.readOnlySig.Set(readOnly)
+	}
+	d.bump()
+}
+
+func (d *Document) SetLineNumbers(on bool) {
+	if d.lineNumbers == on {
+		return
+	}
+	d.lineNumbers = on
+	d.bump()
+}
 
 func (d *Document) sourceIndex() *sourceIndex {
 	snap := d.state.Buffer.Snapshot()
@@ -145,9 +219,11 @@ func (d *Document) SelectUTF16(anchor, head int) error {
 		if changed {
 			d.preview.dirty = true
 			d.preview.saveFolds()
+			d.bump()
 		}
 	}
 	d.state.Select(start, end)
+	d.state.Refresh()
 	return nil
 }
 
@@ -168,11 +244,13 @@ func (d *Document) SelectionUTF16() (anchor, head int) {
 }
 
 func (d *Document) Mode() Mode { return d.mode }
+
 func (d *Document) SetMode(mode Mode) bool {
 	if (mode != Preview && mode != Markdown) || mode == d.mode {
 		return false
 	}
 	d.draft = nil
+	d.bumpDraft()
 	for _, table := range d.tables {
 		for child := range table.composing {
 			d.state.Buffer.EndComposition(&child.state)
@@ -182,6 +260,7 @@ func (d *Document) SetMode(mode Mode) bool {
 	d.state.Buffer.EndTyping()
 	d.cancelReveal()
 	d.mode = mode
+	d.bump()
 	return true
 }
 
@@ -189,17 +268,35 @@ func (d *Document) Reload(source string) {
 	d.cancelReveal()
 	d.tableHistory = nil
 	d.selectionValid = false
+	d.preview.dirty = true
+	d.preview.applied = false
 	d.state.Buffer.Reset(source)
 	d.retryFailedInlineImages()
+	d.bump()
 }
+
 func (d *Document) Version() uint64 { return d.state.Buffer.Version() }
 func (d *Document) CanUndo() bool   { return !d.state.ReadOnly && d.state.Buffer.CanUndo() }
 func (d *Document) CanRedo() bool   { return !d.state.ReadOnly && d.state.Buffer.CanRedo() }
-func (d *Document) Undo() bool      { return d.CanUndo() && d.state.Run(editor.Undo) }
-func (d *Document) Redo() bool      { return d.CanRedo() && d.state.Run(editor.Redo) }
-func (d *Document) Modified() bool  { return d.state.Buffer.Modified() }
-func (d *Document) MarkSaved()      { d.state.Buffer.MarkSaved() }
-func (d *Document) Focused() bool   { return d.state.Focused() }
+func (d *Document) Undo() bool {
+	if !d.CanUndo() || !d.state.Run(editor.Undo) {
+		return false
+	}
+	d.bump()
+	return true
+}
+
+func (d *Document) Redo() bool {
+	if !d.CanRedo() || !d.state.Run(editor.Redo) {
+		return false
+	}
+	d.bump()
+	return true
+}
+func (d *Document) Modified() bool { return d.state.Buffer.Modified() }
+func (d *Document) MarkSaved()     { d.state.Buffer.MarkSaved() }
+func (d *Document) Focused() bool  { return d.state.Focused() }
+
 func (d *Document) ScrollY() float32 {
 	if d.hasPendingScroll {
 		return d.pendingScrollY
@@ -218,45 +315,124 @@ func (d *Document) SetScrollY(y float32) {
 		}
 		d.pendingScrollY = y
 		d.hasPendingScroll = y > 0
+		d.bump()
 		return
 	}
 	d.hasPendingScroll = false
 	d.state.SetScrollY(float64(y))
 }
 
-func (d *Document) View(c *ui.Context, readOnly bool) ui.Element {
-	d.state.ReadOnly = readOnly
-	d.prepareView(c)
-	d.state.Theme = documentTheme(c.Theme(), d.mode)
+type docSyncKey struct {
+	version      uint64
+	rev          uint64
+	readOnly     bool
+	theme        *ui.Theme
+	editorTokens portrait.EditorTokens
+}
+
+func (d *Document) View(readOnly bool) ui.Element {
+	return d.ViewReadOnly(func() bool {
+		if d.readOnlySet.Get() {
+			return d.readOnlySig.Get()
+		}
+		return readOnly
+	})
+}
+
+func (d *Document) ViewReadOnly(readOnly func() bool) ui.Element {
+	c := ui.Current()
+	if d.mode == Markdown {
+		d.state.Label = "Markdown source"
+	} else if d.inlineOnly {
+		d.state.Label = "Table cell"
+	} else {
+		d.state.Label = "Markdown Preview"
+	}
+	field := editor.View(&d.state)
+	d.field = field
+	d.frameLoop = nil
+	d.viewSynced = false
+	if d.refocus {
+		field.AutoFocus()
+		d.refocus = false
+	}
+	ui.OnCleanup(func() {
+		if d.field == field {
+			d.field = ui.Element{}
+			d.frameLoop = nil
+		}
+	})
+	ui.Watch(func() docSyncKey {
+		return docSyncKey{
+			version:      d.state.Version(),
+			rev:          d.revSig.Get(),
+			readOnly:     readOnly(),
+			theme:        c.Theme(),
+			editorTokens: d.editorTokens(),
+		}
+	}, func(cur, _ docSyncKey) {
+		d.syncView(c, cur)
+	})
+	return field
+}
+
+func (d *Document) syncView(c *ui.Context, cur docSyncKey) {
+	tok := portrait.TokensForTheme(cur.theme)
+	edTok := cur.editorTokens
+	d.state.ReadOnly = cur.readOnly
+	changed := !d.viewSynced ||
+		d.lastTheme != cur.theme ||
+		d.lastMode != d.mode ||
+		d.lastReadOnly != cur.readOnly ||
+		d.lastLineNumbers != d.lineNumbers ||
+		d.lastEditorTokens != edTok
+	previewChanged := d.prepareViewFor(c, tok, edTok)
+	if changed || d.state.Theme == nil {
+		d.state.Theme = documentTheme(cur.theme, d.mode)
+	}
 	if d.hasPendingScroll && d.state.ViewportHeight() > 0 {
 		d.hasPendingScroll = false
 		d.state.SetScrollY(float64(d.pendingScrollY))
 	}
-	d.state.Theme.Background = c.Theme().Background
-	d.state.PaintContentBackground = nil
-	d.openingArt = portrait.OpeningImage{}
-	if d.mode == Preview && d.preview.openingBlock > 0 && d.openingImage != nil {
-		d.openingArt = portrait.NewOpeningImage(d.openingImage)
+	wantOpening := d.mode == Preview && d.preview.openingBlock > 0 && d.openingImage != nil
+	if wantOpening {
 		d.state.PaintContentBackground = d.paintOpening
+	} else {
+		d.state.PaintContentBackground = nil
 	}
-	d.decorate(c)
-	field := editor.View(c, &d.state).ObserveInput(func(ev ui.InputEvent) {
-		if ev.Kind == ui.InputScroll && ev.DY != 0 {
-			d.cancelReveal()
-		}
-	})
-	d.applyRevealScroll(c)
-	if d.mode == Markdown {
-		field.FontFeatures("liga=0", "clig=0", "calt=0")
+	if wantOpening != d.lastOpening {
+		changed = true
 	}
-	if d.hasPendingScroll {
-		c.Invalidate()
+	jumpChanged := d.decorate(c, tok)
+	d.applyRevealScroll()
+	if d.field.Valid() && d.lastMode != d.mode {
+		d.field.Label(d.state.Label)
 	}
-	if d.refocus {
-		field.Focus()
+	d.lastTheme = cur.theme
+	d.lastMode = d.mode
+	d.lastReadOnly = cur.readOnly
+	d.lastLineNumbers = d.lineNumbers
+	d.lastOpening = wantOpening
+	d.lastEditorTokens = edTok
+	d.viewSynced = true
+	if changed || previewChanged || jumpChanged {
+		d.state.Refresh()
+	}
+	if d.refocus && d.field.Valid() {
+		d.field.Focus(ui.FocusOptions{PreventScroll: true})
 		d.refocus = false
 	}
-	return field
+	d.ensureFrameLoop(c)
+}
+
+func (d *Document) onEditorInput(ev editor.InputEvent) bool {
+	if ev.Kind == editor.InputScroll && ev.DY != 0 {
+		d.cancelReveal()
+	}
+	if d.mode == Preview && !d.inlineOnly {
+		return d.previewInput(ev)
+	}
+	return false
 }
 
 func (d *Document) RectUTF16(pos int) (ui.Rect, bool) {

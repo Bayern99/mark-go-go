@@ -8,13 +8,15 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestTableCellEditsPreserveOtherCellsAndUndo(t *testing.T) {
 	const src = "before\r\n\r\n| Name  | Tag |\r\n| --- | --- |\n| 猫 | a\\|b |\r\n\r\nafter"
 	d := nativeeditor.New(src)
-	testr := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 760, 420)
+	testr := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 760, 420)
 	testr.Frame()
 	if err := testr.Click("Table row 2 column 1"); err != nil {
 		t.Fatal(err)
@@ -28,12 +30,13 @@ func TestTableCellEditsPreserveOtherCellsAndUndo(t *testing.T) {
 	if !d.Undo() || d.Source() != src {
 		t.Fatalf("Undo produced %q", d.Source())
 	}
+	uitest.AssertReactiveClean(t, testr)
 }
 
 func TestTableCellEditsKeepLineBreaksAndEscapedPipeCaret(t *testing.T) {
 	const multiline = "| Name | Tag |\n| --- | --- |\n| cat | x |\n\nafter"
 	d := nativeeditor.New(multiline)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 	tt.Frame()
 	if err := tt.Click("Table row 2 column 1"); err != nil {
 		t.Fatal(err)
@@ -51,7 +54,7 @@ func TestTableCellEditsKeepLineBreaksAndEscapedPipeCaret(t *testing.T) {
 
 	const piped = "| Name | Tag |\n| --- | --- |\n| ab | x |\n\nafter"
 	d = nativeeditor.New(piped)
-	tt = ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 420)
+	tt = ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 	tt.Frame()
 	if err := tt.Click("Table row 2 column 1"); err != nil {
 		t.Fatal(err)
@@ -78,7 +81,7 @@ func TestTableCellEditsKeepLineBreaksAndEscapedPipeCaret(t *testing.T) {
 
 func TestTableSelectionAndPairedColumnResize(t *testing.T) {
 	d := nativeeditor.New("| A | B | C |\n|---|---|---|\n| x | y | z |\n\nafter")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 780, 300)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 780, 300)
 	tt.Frame()
 	bounds := func(label string) ui.Rect {
 		r, ok := tt.Find(label)
@@ -90,16 +93,16 @@ func TestTableSelectionAndPairedColumnResize(t *testing.T) {
 	first, second, third := bounds("Table row 1 column 1"), bounds("Table row 1 column 2"), bounds("Table row 1 column 3")
 	handle := bounds("Resize table column 1")
 	x, y := handle.X+handle.W/2, handle.Y+handle.H/2
-	tt.Press(x, y)
-	tt.Move(x+32, y)
-	tt.Release(x+32, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 32, Y: y})
+	tt.Release(ui.Point{X: x + 32, Y: y})
 	if a, b, c := bounds("Table row 1 column 1"), bounds("Table row 1 column 2"), bounds("Table row 1 column 3"); a.W != first.W+32 || b.W != second.W-32 || c != third {
 		t.Fatalf("column sizes after drag: %v %v %v", a, b, c)
 	}
 	a, b := bounds("Table row 1 column 1"), bounds("Table row 2 column 2")
-	tt.Press(a.X+10, a.Y+10)
-	tt.Move(b.X+10, b.Y+10)
-	tt.Release(b.X+10, b.Y+10)
+	tt.Press(ui.Point{X: a.X + 10, Y: a.Y + 10}, 0)
+	tt.MoveTo(ui.Point{X: b.X + 10, Y: b.Y + 10})
+	tt.Release(ui.Point{X: b.X + 10, Y: b.Y + 10})
 	tt.Command("copy")
 	if tt.Clipboard() != "A\tB\nx\ty" {
 		t.Fatalf("copied table cells %q", tt.Clipboard())
@@ -109,7 +112,7 @@ func TestTableSelectionAndPairedColumnResize(t *testing.T) {
 func TestTableColumnResizeFromBodyCellBoundary(t *testing.T) {
 	const src = "| A | B | C |\n|---|---|---|\n| x | y | z |\n\nafter"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 780, 300)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 780, 300)
 	tt.Frame()
 	bounds := func(label string) ui.Rect {
 		r, ok := tt.Find(label)
@@ -124,17 +127,17 @@ func TestTableColumnResizeFromBodyCellBoundary(t *testing.T) {
 	body := bounds("Table row 2 column 1")
 	y := body.Y + body.H/2
 
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	img := tt.Image()
 	r, g, b, _ := img.At(int(x), int(y)).RGBA()
-	accentInk := portrait.Colors.Accent
+	accentInk := portrait.Resolve(portrait.DefaultSpace, false).Colors.Accent
 	if dr, dg, db := int(r>>8)-int(accentInk.R), int(g>>8)-int(accentInk.G), int(b>>8)-int(accentInk.B); dr*dr+dg*dg+db*db > 3*8*8 {
 		t.Fatalf("no accent guide at the boundary: pixel %x %x %x", r, g, b)
 	}
 
-	tt.Press(x, y)
-	tt.Move(x+32, y)
-	tt.Release(x+32, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 32, Y: y})
+	tt.Release(ui.Point{X: x + 32, Y: y})
 	if a, b, c := bounds("Table row 1 column 1"), bounds("Table row 1 column 2"), bounds("Table row 1 column 3"); a.W != first.W+32 || b.W != second.W-32 || c != third {
 		t.Fatalf("column sizes after body drag: %v %v %v", a, b, c)
 	}
@@ -151,7 +154,7 @@ func TestTableBoundaryClicksAndCanceledDragKeepAutomaticWidths(t *testing.T) {
 			saved = value
 		}
 	})
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 490, 300)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 490, 300)
 	tt.Frame()
 	const cell = "Table row 2 column 2"
 	before, ok := tt.Find(cell)
@@ -163,19 +166,22 @@ func TestTableBoundaryClicksAndCanceledDragKeepAutomaticWidths(t *testing.T) {
 		t.Fatal("missing column boundary")
 	}
 	x, y := handle.X+handle.W/2, before.Y+before.H/2
-	tt.Press(x, y)
-	tt.Release(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.Release(ui.Point{X: x, Y: y})
 
-	tt.RightClickAt(before.X+1, y)
+	tt.RightClickAt(ui.Point{X: before.X + 1, Y: y})
 	tt.Frame()
-	if _, ok := tt.Find("Insert Row Below"); !ok || !tt.Focused(cell) {
+	if _, ok := tt.Find("Insert Row Below"); !ok {
 		t.Fatalf("right click near the column boundary missed the cell: menu %v, texts %v", tt.Menu(), tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
+	if !tt.Focused(cell) {
+		t.Fatalf("closing the cell menu did not focus %q", cell)
+	}
 
-	tt.Press(x, y)
-	tt.Move(x+32, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 32, Y: y})
 	if during, _ := tt.Find(cell); during.W != before.W-32 {
 		t.Fatalf("column did not resize during drag: %v", during)
 	}
@@ -184,7 +190,7 @@ func TestTableBoundaryClicksAndCanceledDragKeepAutomaticWidths(t *testing.T) {
 		t.Fatalf("clicks or canceled drag committed widths: %v, saved %q", after, saved)
 	}
 
-	tt.SetSize(750, 300)
+	tt.Resize(750, 300)
 	if wider, _ := tt.Find(cell); wider.W <= before.W {
 		t.Fatalf("column did not grow with the viewport: %v, before %v", wider, before)
 	}
@@ -193,7 +199,7 @@ func TestTableBoundaryClicksAndCanceledDragKeepAutomaticWidths(t *testing.T) {
 func TestTableColumnResizeCoversWrappedRows(t *testing.T) {
 	const src = "| A | B |\n|---|---|\n| a body cell whose text wraps inside the column instead of fitting on one line | z |\n| p | q |\n\nafter"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 780, 300)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 780, 300)
 	tt.Frame()
 	bounds := func(label string) ui.Rect {
 		r, ok := tt.Find(label)
@@ -211,11 +217,11 @@ func TestTableColumnResizeCoversWrappedRows(t *testing.T) {
 	}
 	wrapped := bounds("Table row 2 column 1")
 	y := wrapped.Y + wrapped.H - 2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	img := tt.Image()
 	accent := func(x, y float32) bool {
 		r, g, b, _ := img.At(int(x), int(y)).RGBA()
-		ink := portrait.Colors.Accent
+		ink := portrait.Resolve(portrait.DefaultSpace, false).Colors.Accent
 		dr, dg, db := int(r>>8)-int(ink.R), int(g>>8)-int(ink.G), int(b>>8)-int(ink.B)
 		return dr*dr+dg*dg+db*db <= 3*8*8
 	}
@@ -227,9 +233,9 @@ func TestTableColumnResizeCoversWrappedRows(t *testing.T) {
 			t.Fatalf("guide stops short of the measured table extent at y %v", gy)
 		}
 	}
-	tt.Press(x, y)
-	tt.Move(x+32, y)
-	tt.Release(x+32, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 32, Y: y})
+	tt.Release(ui.Point{X: x + 32, Y: y})
 	if a, b := bounds("Table row 1 column 1"), bounds("Table row 1 column 2"); a.W != first.W+32 || b.W != second.W-32 {
 		t.Fatalf("column sizes after wrapped-row drag: %v %v", a, b)
 	}
@@ -241,7 +247,7 @@ func TestTableColumnResizeCoversWrappedRows(t *testing.T) {
 func TestTableColumnResizeInScrolledWideTable(t *testing.T) {
 	const src = "Intro\n\n| A | B | C | D | E | F | G | H |\n|---|---|---|---|---|---|---|---|\n| a | b | c | d | e | f | g | h |\n\nAfter.\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 480, 400)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 480, 400)
 	tt.Frame()
 	bounds := func(label string) ui.Rect {
 		r, ok := tt.Find(label)
@@ -251,7 +257,7 @@ func TestTableColumnResizeInScrolledWideTable(t *testing.T) {
 		return r
 	}
 	cell := bounds("Table row 2 column 1")
-	tt.Wheel(cell.X+30, cell.Y+10, 380, 0)
+	tt.Scroll(ui.Point{X: cell.X + 30, Y: cell.Y + 10}, 380, 0)
 	tt.Advance(time.Second)
 	tt.Frame()
 	fifth, sixth := bounds("Table row 1 column 5"), bounds("Table row 1 column 6")
@@ -259,9 +265,9 @@ func TestTableColumnResizeInScrolledWideTable(t *testing.T) {
 	x := handle.X + handle.W/2
 	body := bounds("Table row 2 column 5")
 	y := body.Y + body.H/2
-	tt.Press(x, y)
-	tt.Move(x+32, y)
-	tt.Release(x+32, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 32, Y: y})
+	tt.Release(ui.Point{X: x + 32, Y: y})
 	b, c := bounds("Table row 1 column 5"), bounds("Table row 1 column 6")
 	after4, after6 := bounds("Resize table column 4"), bounds("Resize table column 6")
 	if b.W != fifth.W+32 || c.W != sixth.W-32 || after4.X != before4.X || after6.X != before6.X {
@@ -275,7 +281,7 @@ func TestTableColumnResizeInScrolledWideTable(t *testing.T) {
 func TestSpecialBlockRenderingAndInPlaceEdit(t *testing.T) {
 	src := "# Intro\r\n\r\n$$\r\nE=mc^2\r\n$$\n\n```mermaid\ngraph TD\n A[Start] --> B[Done]\n```\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 720)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 720)
 	tt.Frame()
 	for _, label := range []string{"Typeset equation", "Mermaid diagram"} {
 		if area, ok := tt.Find(label); !ok || area.W < 20 || area.H < 12 {
@@ -311,7 +317,7 @@ func TestSpecialBlockRenderingAndInPlaceEdit(t *testing.T) {
 func TestFootnotesReturnToTheChosenReferenceAndFoldHeading(t *testing.T) {
 	const src = "# First\n\ntext[^one] again[^one]\n\n[^one]: footnote body\n\n# Next\n\nlast\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 640)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 640)
 	tt.Frame()
 	if err := tt.Click("Read footnote one, reference 2"); err != nil {
 		t.Fatal(err)
@@ -342,7 +348,7 @@ func TestFootnotesReturnToTheChosenReferenceAndFoldHeading(t *testing.T) {
 func TestNotesKeepAttributesAndRefuseStaleDraft(t *testing.T) {
 	const src = "Read.\r\n\r\n<!-- note id=\"7\": Old -->\n\nEnd."
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 740, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 740, 420)
 	tt.Frame()
 	if err := tt.Click("Edit note"); err != nil {
 		t.Fatal(err)
@@ -380,7 +386,7 @@ func TestNotesKeepAttributesAndRefuseStaleDraft(t *testing.T) {
 func TestKeptBlocksAndInvalidGraphicsHaveVisibleSource(t *testing.T) {
 	const src = "---\ntitle: \"研究\"\ntags:\n  - α\n---\n\n[paper]: https://example.com \"Reading\"\n\n<div>keep me</div>\n\n$$\n\\frac{1}{\n$$\n\n```mermaid\nflowchart TD\n A@{ img: \"https://example.com/a.png\" }\n```\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 890, 1080)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 890, 1080)
 	tt.Frame()
 	for _, label := range []string{"FRONTMATTER", "研究", "Edit reference definition", "<div>keep me</div>", "$$\n\\frac{1}{\n$$", "Mermaid could not render: diagram references an external resource"} {
 		if _, ok := tt.Find(label); !ok {
@@ -395,14 +401,14 @@ func TestKeptBlocksAndInvalidGraphicsHaveVisibleSource(t *testing.T) {
 func TestAddNoteFromContextMenuAndKeyboardFolding(t *testing.T) {
 	const src = "# Heading\r\n\r\nRead here.\n\nAfter.\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 740, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 740, 420)
 	tt.Frame()
 	r, ok := d.RectUTF16(13)
 	if !ok {
 		t.Fatal("missing body caret")
 	}
-	tt.ClickAt(r.X, r.Y+5)
-	tt.RightClickAt(r.X, r.Y+5)
+	tt.ClickAt(ui.Point{X: r.X, Y: r.Y + 5})
+	tt.RightClickAt(ui.Point{X: r.X, Y: r.Y + 5})
 	if err := tt.ChooseMenuItem("Add note"); err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +438,7 @@ func TestAddNoteFromContextMenuAndKeyboardFolding(t *testing.T) {
 func TestChevronFoldMovesCaretOutOfHiddenSection(t *testing.T) {
 	const src = "# One\n\nBody text.\n\n# Two\n\nLast.\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 740, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 740, 420)
 	tt.Frame()
 	if err := d.SelectUTF16(8, 8); err != nil {
 		t.Fatal(err)
@@ -489,7 +495,7 @@ func TestChevronFoldMovesEOFCaretToLastVisibleHeading(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := nativeeditor.New(tc.src)
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 740, 420)
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 740, 420)
 			tt.Frame()
 			twoStart := strings.Index(tc.src, "# Two")
 			eof := len(tc.src)
@@ -514,7 +520,7 @@ func TestChevronFoldMovesEOFCaretToLastVisibleHeading(t *testing.T) {
 
 	const src = "# One\n\nBody.\n\n# Two\n\nLast."
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 740, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 740, 420)
 	tt.Frame()
 	twoStart := strings.Index(src, "# Two")
 	if err := d.SelectUTF16(twoStart+len("# Two\n\n"), len(src)); err != nil {
@@ -530,7 +536,7 @@ func TestChevronFoldMovesEOFCaretToLastVisibleHeading(t *testing.T) {
 	}
 
 	d2 := nativeeditor.New(src)
-	tt2 := ui.NewTester(func(c *ui.Context) { d2.View(c, false).Fill().AutoFocus() }, 740, 420)
+	tt2 := ui.NewTester(func() { d2.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 740, 420)
 	tt2.Frame()
 	if err := d2.SelectUTF16(twoStart, twoStart); err != nil {
 		t.Fatal(err)
@@ -546,7 +552,7 @@ func TestChevronFoldMovesEOFCaretToLastVisibleHeading(t *testing.T) {
 
 	const emptyLast = "# One\n\nBody.\n\n# Empty"
 	d3 := nativeeditor.New(emptyLast)
-	tt3 := ui.NewTester(func(c *ui.Context) { d3.View(c, false).Fill().AutoFocus() }, 740, 420)
+	tt3 := ui.NewTester(func() { d3.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 740, 420)
 	tt3.Frame()
 	if err := d3.SelectUTF16(len(emptyLast), len(emptyLast)); err != nil {
 		t.Fatal(err)
@@ -564,7 +570,7 @@ func TestNestedHeadingsDoNotCreateFoldsOrShiftHeadingKeys(t *testing.T) {
 	d := nativeeditor.New(src)
 	written := map[string]string{}
 	d.SetReadingPreferences("", "", func(key, value string) { written[key] = value })
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 740, 720)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 740, 720)
 	tt.Frame()
 	for _, label := range []string{"Fold Quoted", "Fold Listed"} {
 		if _, ok := tt.Find(label); ok {
@@ -586,7 +592,7 @@ func TestNestedHeadingsDoNotCreateFoldsOrShiftHeadingKeys(t *testing.T) {
 	}
 	restored := nativeeditor.New(src)
 	restored.SetReadingPreferences(written["folds"], written["widths"], nil)
-	tt2 := ui.NewTester(func(c *ui.Context) { restored.View(c, false).Fill() }, 740, 720)
+	tt2 := ui.NewTester(func() { restored.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 740, 720)
 	tt2.Frame()
 	if _, ok := tt2.Find("Expand Same"); !ok {
 		t.Fatalf("fold preference for top-level Same did not restore (saved %s)", written["folds"])
@@ -596,7 +602,7 @@ func TestNestedHeadingsDoNotCreateFoldsOrShiftHeadingKeys(t *testing.T) {
 func TestFoldStopsAtTopLevelHeadingPastQuotedHeading(t *testing.T) {
 	const src = "# Top\n\nIntro.\n\n> # Quoted\n\nInside quote.\n\n## Child\n\nStill top.\n\n# Next\n\nDone.\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 740, 720)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 740, 720)
 	tt.Frame()
 	if err := tt.Click("Fold Top"); err != nil {
 		t.Fatal(err)
@@ -626,7 +632,7 @@ func TestFoldStopsAtTopLevelHeadingPastQuotedHeading(t *testing.T) {
 func TestAddNoteAtDefaultCaretStaysOutOfFrontmatter(t *testing.T) {
 	const src = "---\ntitle: \"Read\"\ntags:\n  - one\n---\n\n# Heading\n\nBody.\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 740, 520)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 740, 520)
 	tt.Frame()
 	if err := d.SelectUTF16(0, 0); err != nil {
 		t.Fatal(err)
@@ -636,7 +642,7 @@ func TestAddNoteAtDefaultCaretStaysOutOfFrontmatter(t *testing.T) {
 	if !ok {
 		t.Fatal("missing frontmatter block")
 	}
-	tt.RightClickAt(r.X+8, r.Y+8)
+	tt.RightClickAt(ui.Point{X: r.X + 8, Y: r.Y + 8})
 	if err := tt.ChooseMenuItem("Add note"); err != nil {
 		t.Fatal(err)
 	}
@@ -652,11 +658,11 @@ func TestAddNoteAtDefaultCaretStaysOutOfFrontmatter(t *testing.T) {
 func TestWideTableScrollsInsideTheReadingColumn(t *testing.T) {
 	const src = "Intro\n\n| A | B | C | D | E | F | G | H |\n|---|---|---|---|---|---|---|---|\n| a | b | c | d | e | f | g | h |\n\nAfter.\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 480, 400)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 480, 400)
 	tt.Frame()
 	cell, _ := tt.Find("Table row 2 column 1")
 	before, _ := d.RectUTF16(0)
-	tt.Wheel(cell.X+30, cell.Y+10, 380, 0)
+	tt.Scroll(ui.Point{X: cell.X + 30, Y: cell.Y + 10}, 380, 0)
 	tt.Advance(time.Second)
 	tt.Frame()
 	scrolled, _ := tt.Find("Table row 2 column 1")
@@ -665,7 +671,7 @@ func TestWideTableScrollsInsideTheReadingColumn(t *testing.T) {
 		t.Fatalf("horizontal scroll moved cell %v to %v and prose %v to %v", cell, scrolled, before, after)
 	}
 	d2 := nativeeditor.New("| A | B |\n|---|---|\n| x | y |\n")
-	narrow := ui.NewTester(func(c *ui.Context) { d2.View(c, false).Fill() }, 480, 300)
+	narrow := ui.NewTester(func() { d2.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 480, 300)
 	narrow.Frame()
 	first, _ := narrow.Find("Table row 1 column 1")
 	last, _ := narrow.Find("Table row 1 column 2")
@@ -676,7 +682,7 @@ func TestWideTableScrollsInsideTheReadingColumn(t *testing.T) {
 
 func TestCellSelectionReturnsToItsSourceAfterAModeSwitch(t *testing.T) {
 	d := nativeeditor.New("Top\r\n\r\n| A | B |\n|---|---|\n| cat | 中文 |\n\nEnd")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 700, 370)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 700, 370)
 	tt.Frame()
 	if err := tt.Click("Table row 2 column 2"); err != nil {
 		t.Fatal(err)
@@ -694,7 +700,7 @@ func TestCellSelectionReturnsToItsSourceAfterAModeSwitch(t *testing.T) {
 func TestInitialNativeLayoutKeepsTallDiagramsAboveFollowingTables(t *testing.T) {
 	const src = "# Reading\n\n$$\nx^2\n$$\n\n```mermaid\ngraph TD\n A[Start] --> B[Done]\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 1000, 820)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 1000, 820)
 	diagram, _ := tt.Find("Mermaid block")
 	table, _ := tt.Find("Markdown table")
 	if diagram.H < 150 || table.Y < diagram.Y+diagram.H {
@@ -706,14 +712,14 @@ func TestLegacyReadingPreferencesRestoreByContent(t *testing.T) {
 	d := nativeeditor.New("# Read\n\nBody\n\n# More\n\n| A | B |\n|---|---|\n| x | y |\n")
 	written := map[string]string{}
 	d.SetReadingPreferences(`{"entries":[{"base":"h1:read","idx":0,"sig":"2517378916"}]}`, `{"4:2:emrdlh":[410,214]}`, func(key, value string) { written[key] = value })
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 900, 540)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 900, 540)
 	tt.Frame()
 	if _, ok := tt.Find("Expand Read"); !ok {
 		t.Error("legacy fold did not restore")
 	}
 	a, _ := tt.Find("Table row 1 column 1")
 	b, _ := tt.Find("Table row 1 column 2")
-	padding := 2 * portrait.Editor.TableCellPadX
+	padding := 2 * defaultTestEditor.TableCellPadX
 	if a.W+padding != 410 || b.W+padding != 214 {
 		t.Errorf("legacy outer column widths %v %v, want 410 and 214", a.W+padding, b.W+padding)
 	}
@@ -736,7 +742,7 @@ func TestSetScrollYBeforeFirstLayoutAppliesAfterLayout(t *testing.T) {
 	if got := d.ScrollY(); got != 900 {
 		t.Fatalf("pending ScrollY() before first frame = %v, want 900", got)
 	}
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 820, 640)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 820, 640)
 	tt.Frame()
 	if got := d.ScrollY(); got != 900 {
 		t.Fatalf("ScrollY() after frame 1 before pending apply = %v, want 900", got)

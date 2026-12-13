@@ -8,7 +8,6 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
@@ -34,6 +33,7 @@ func (d *Document) SetReadingPreferences(folds, widths string, save func(string,
 	d.folded = nil
 	d.tables = nil
 	d.preview.dirty = true
+	d.bump()
 }
 
 func inlineText(d *parser.Document, i int) string {
@@ -52,6 +52,7 @@ func inlineText(d *parser.Document, i int) string {
 }
 
 func (p *previewLayout) foldEntries() map[string]foldEntry {
+	p.ensureDocument()
 	result := map[string]foldEntry{}
 	for _, section := range p.sections {
 		b := p.document.Block(section.block)
@@ -165,8 +166,8 @@ func tablePlacePrefix(key string) string {
 	return strings.Join(parts[:3], ":") + ":"
 }
 
-func (p *readingPreferences) restoreTable(m *readingTable) {
-	if saved, ok := p.widths[m.preferenceKey]; ok && m.restoreWidths(saved) {
+func (p *readingPreferences) restoreTable(m *readingTable, minWidth float32) {
+	if saved, ok := p.widths[m.preferenceKey]; ok && m.restoreWidths(saved, minWidth) {
 		return
 	} else if !ok {
 		prefix := tablePlacePrefix(m.preferenceKey)
@@ -178,7 +179,7 @@ func (p *readingPreferences) restoreTable(m *readingTable) {
 				matches++
 			}
 		}
-		if matches == 1 && m.restoreWidths(candidate) {
+		if matches == 1 && m.restoreWidths(candidate, minWidth) {
 			return
 		}
 	}
@@ -192,16 +193,16 @@ func (p *readingPreferences) restoreTable(m *readingTable) {
 		}
 	}
 	if count == 1 {
-		m.restoreWidths(saved)
+		m.restoreWidths(saved, minWidth)
 	}
 }
 
-func (m *readingTable) restoreWidths(saved []float32) bool {
+func (m *readingTable) restoreWidths(saved []float32, minWidth float32) bool {
 	if len(saved) != len(m.widths) {
 		return false
 	}
 	for _, w := range saved {
-		if w < portrait.Editor.TableColumnResizeMin {
+		if w < minWidth {
 			return false
 		}
 	}
@@ -230,11 +231,11 @@ func (d *Document) recordTableWidths(stateID uint64, key string, widths []float3
 	d.tableHistory = append(d.tableHistory, tableWidthSnapshot{stateID: stateID, key: key, widths: copied})
 }
 
-func (d *Document) restoreTableHistoryExact(stateID uint64, m *readingTable) bool {
+func (d *Document) restoreTableHistoryExact(stateID uint64, m *readingTable, minWidth float32) bool {
 	for i := len(d.tableHistory) - 1; i >= 0; i-- {
 		entry := d.tableHistory[i]
 		if entry.stateID == stateID && entry.key == m.preferenceKey && len(entry.widths) == len(m.widths) {
-			if m.restoreWidths(entry.widths) {
+			if m.restoreWidths(entry.widths, minWidth) {
 				m.resave = true
 				return true
 			}
@@ -243,8 +244,8 @@ func (d *Document) restoreTableHistoryExact(stateID uint64, m *readingTable) boo
 	return false
 }
 
-func (d *Document) restoreTableHistory(stateID uint64, m *readingTable) bool {
-	if d.restoreTableHistoryExact(stateID, m) {
+func (d *Document) restoreTableHistory(stateID uint64, m *readingTable, minWidth float32) bool {
+	if d.restoreTableHistoryExact(stateID, m, minWidth) {
 		return true
 	}
 	bestIdx := -1
@@ -257,7 +258,7 @@ func (d *Document) restoreTableHistory(stateID uint64, m *readingTable) bool {
 			}
 		}
 	}
-	if bestIdx >= 0 && m.restoreWidths(d.tableHistory[bestIdx].widths) {
+	if bestIdx >= 0 && m.restoreWidths(d.tableHistory[bestIdx].widths, minWidth) {
 		m.resave = true
 		return true
 	}
@@ -280,6 +281,7 @@ func (d *Document) saveTables() {
 	}
 	p := &d.preview
 	if p.document != nil && len(p.hiddenRanges) > 0 && len(d.preferences.widths) > 0 {
+		p.ensureDocument()
 		ordinal := 0
 		for i := 1; i < p.document.Len(); i++ {
 			block := p.document.Block(i)
@@ -299,7 +301,7 @@ func (d *Document) saveTables() {
 				key := tablePreferenceKey(ordinal, columns, firstTableRow(labels))
 				if _, ok := widths[key]; !ok {
 					table := readingTable{preferenceKey: key, signature: tableSignature(columns, labels), widths: make([]float32, columns)}
-					d.preferences.restoreTable(&table)
+					d.preferences.restoreTable(&table, d.editorTokensPeek().TableColumnResizeMin)
 					if table.manual {
 						widths[key] = table.widths
 					}

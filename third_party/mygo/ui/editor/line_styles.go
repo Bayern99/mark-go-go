@@ -137,7 +137,9 @@ func (v *view) styledView(s LineStyle) *view {
 	child.buf, child.text, child.version, child.hl = v.buf, v.text, v.version, v.hl
 	child.repls, child.inlays = v.repls, v.inlays
 	child.setStyle(f, height, v.scale, v.tabSize)
-	child.setTheme(v.theme)
+	if child.theme != v.theme {
+		child.setTheme(v.theme)
+	}
 	child.leftInset, child.rightInset = left, right
 	child.setWrap(v.wrap, max(0, v.wrapWidth-left-right))
 	child.setTextAlign(v.align, max(0, v.alignWidth-left-right))
@@ -177,20 +179,26 @@ func (v *view) moveLineStyles(cs []change) {
 	for i := range v.lineStyles {
 		v.lineStyles[i].at = mapOffset(v.lineStyles[i].at, cs, biasRight)
 	}
-	if len(v.lineStyles) > 0 {
-		v.stylesDirty = true
-	}
 }
 
 // settleLineStyles finds the lines of the styles after edits moved them,
 // keeping the first of those that came to one line.
 func (v *view) settleLineStyles() {
+	changed := false
 	for i := range v.lineStyles {
 		s := &v.lineStyles[i]
-		s.Line = v.text.LineOf(s.at)
+		line := v.text.LineOf(s.at)
+		if line != s.Line {
+			s.Line = line
+			changed = true
+		}
 		s.at = v.text.LineStart(s.Line)
 	}
+	prev := len(v.lineStyles)
 	v.lineStyles = slices.CompactFunc(v.lineStyles, func(a, b appLineStyle) bool { return a.Line == b.Line })
+	if changed || len(v.lineStyles) != prev {
+		v.stylesDirty = true
+	}
 }
 
 // rowHeight returns the height of line's rows.

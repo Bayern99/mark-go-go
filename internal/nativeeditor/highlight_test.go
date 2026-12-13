@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -81,7 +82,7 @@ func TestPreviewInlineCodeUsesPortraitFontAndPreservesBytes(t *testing.T) {
 	}
 	const source = "# Heading `iW`\r\n\r\nHello **world** with `iW`.\n\n- List `iW`\r\n\r\n| Cell |\n| --- |\n| `iW` |\n"
 	d := New(source)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 900, 700)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 900, 700)
 	assertMono := func(doc *Document, offset int) {
 		t.Helper()
 		a, okA := doc.state.Rect(offset)
@@ -130,7 +131,8 @@ func TestBlockquoteProseTakesInk2RatherThanTheWarningTone(t *testing.T) {
 	h := newMarkdownHighlighter(buffer.Snapshot(), nil)
 	h.Highlight(0, time.Second)
 	tokens, _ := h.Tokens(0, line, nil)
-	theme := documentTheme(&ui.Theme{}, Preview)
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	theme := documentTheme(tok.Theme, Preview)
 	seen, pos := 0, 0
 	for _, token := range tokens {
 		part := line[pos:token.End]
@@ -139,14 +141,14 @@ func TestBlockquoteProseTakesInk2RatherThanTheWarningTone(t *testing.T) {
 			continue
 		}
 		seen++
-		if got := theme.Tokens[token.Kind].Color; got != portrait.Colors.Ink2 {
-			t.Errorf("blockquote %q is painted %v; want Ink2 %v", part, got, portrait.Colors.Ink2)
+		if got := theme.Tokens[token.Kind].Color; got != tok.Colors.Ink2 {
+			t.Errorf("blockquote %q is painted %v; want Ink2 %v", part, got, tok.Colors.Ink2)
 		}
 	}
 	if seen == 0 {
 		t.Fatalf("the quoted line has no tokens: %+v", tokens)
 	}
-	if theme.Tokens[quoteInk].Color == portrait.Colors.Warn {
+	if theme.Tokens[quoteInk].Color == tok.Colors.Warn {
 		t.Fatal("blockquote prose still takes the warning tone")
 	}
 }

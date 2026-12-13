@@ -646,7 +646,7 @@ type tableEdit struct {
 	focus cellPosition
 }
 
-func (m *readingTable) settle(doc *Document) {
+func (m *readingTable) settle(doc *Document, edTok portrait.EditorTokens) {
 	edit := m.pendingEdit
 	if edit == nil {
 		return
@@ -656,20 +656,20 @@ func (m *readingTable) settle(doc *Document) {
 	switch op.kind {
 	case tableInsertColumnLeft, tableInsertColumnRight:
 		at := clamp(focus.col, 0, len(m.widths))
-		m.widths = slices.Insert(m.widths, at, portrait.Editor.TableColumnMin)
-		m.minimum = slices.Insert(m.minimum, at, portrait.Editor.TableColumnMin)
+		m.widths = slices.Insert(m.widths, at, edTok.TableColumnMin)
+		m.minimum = slices.Insert(m.minimum, at, edTok.TableColumnMin)
 	case tableDeleteColumn:
 		if op.col >= 0 && op.col < len(m.widths) {
 			m.widths = slices.Delete(m.widths, op.col, op.col+1)
 			m.minimum = slices.Delete(m.minimum, op.col, op.col+1)
 		}
 	}
-	m.bounds = map[cellPosition]ui.Rect{}
+	m.cellEls = map[cellPosition]ui.Element{}
+	m.cellMenus = map[cellPosition]*ui.Signal[bool]{}
 	m.hoverCol, m.dragCol = -1, -1
 	m.selected, m.dragging = false, false
 	m.anchor, m.head = focus, focus
 	m.focus, m.pending = nil, nil
-	m.menuOpen, m.menuWas = false, false
 	m.target, m.hasTarget = focus, true
 	m.resave = m.manual
 }

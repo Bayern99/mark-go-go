@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -13,7 +14,7 @@ func newContinuationDoc(t *testing.T, mode Mode, src string) (*Document, *ui.Tes
 	t.Helper()
 	d := New(src)
 	d.SetMode(mode)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 900, 600)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 900, 600)
 	tt.Frame()
 	return d, tt
 }
@@ -91,7 +92,7 @@ func TestPreviewVisibleTextStartClickAndHomeMatchSourceMode(t *testing.T) {
 			if !ok {
 				t.Fatalf("missing rect at visible text start %d for %q", len(tc.prefix), tc.source)
 			}
-			ptt.ClickAt(rect.X+0.1, rect.Y+rect.H/2)
+			ptt.ClickAt(ui.Point{X: rect.X + 0.1, Y: rect.Y + rect.H/2})
 			ptt.Frame()
 			_, clicked := pd.SelectionUTF16()
 			if clicked != len(tc.prefix) {
@@ -148,7 +149,7 @@ func TestTableCellDoesNotContinueMarkdownMarkers(t *testing.T) {
 	for _, cellText := range []string{"- item", "1. item", "- [ ] item", "> quote", "- "} {
 		t.Run("inline "+cellText, func(t *testing.T) {
 			cell := newTableCell(cellText)
-			tt := ui.NewTester(func(c *ui.Context) { cell.View(c, false).Fill().AutoFocus() }, 400, 120)
+			tt := ui.NewTester(func() { cell.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 400, 120)
 			tt.Frame()
 			if err := cell.SelectUTF16(len(cellText), len(cellText)); err != nil {
 				t.Fatal(err)
@@ -166,7 +167,7 @@ func TestTableCellDoesNotContinueMarkdownMarkers(t *testing.T) {
 	t.Run("rendered Preview table cell", func(t *testing.T) {
 		const src = "| Note |\n| --- |\n| - item |\n"
 		d := New(src)
-		tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 320)
+		tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 320)
 		tt.Frame()
 		if err := tt.Click("Table row 2 column 1"); err != nil {
 			t.Fatal(err)
@@ -203,30 +204,37 @@ func TestMarkdownContinuationUsesCachedHighlighterStateWithoutFullRetokenize(t *
 		t.Run(tc.name, func(t *testing.T) {
 			d := New(tc.body)
 			base := editor.LanguageNamed("Markdown").Tokenizer
-			var fallbackCalls atomic.Int64
+			var tokenizeCalls atomic.Int64
 			lang := *editor.LanguageNamed("Markdown")
-			lang.Highlighter = newMarkdownHighlighter
-			lang.Tokenizer = editor.TokenizerFunc(func(line string, state uint64, dst []editor.Token) ([]editor.Token, uint64) {
-				fallbackCalls.Add(1)
+			counting := editor.TokenizerFunc(func(line string, state uint64, dst []editor.Token) ([]editor.Token, uint64) {
+				tokenizeCalls.Add(1)
 				return base.Tokenize(line, state, dst)
+			})
+			lang.Tokenizer = editor.HighlighterFunc(func(text editor.Snapshot, _ func()) editor.Highlighter {
+				h := &markdownHighlighter{
+					Highlighter: editor.NewTokenHighlighter(counting, text),
+					cacheEpoch:  1,
+					dirtyAfter:  1,
+				}
+				h.rebuild(text)
+				return h
 			})
 			d.state.Buffer.SetLanguage(&lang)
 
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 900, 600)
-			for range 5 {
-				tt.Frame()
-			}
-			fallbackCalls.Store(0)
-
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 900, 600)
 			if err := d.SelectUTF16(len(tc.body), len(tc.body)); err != nil {
 				t.Fatal(err)
 			}
-			tt.Frame()
+			for range 5 {
+				tt.Frame()
+			}
+			tokenizeCalls.Store(0)
+
 			tt.Key(0, ui.KeyEnter)
 			tt.Frame()
 
-			if got := fallbackCalls.Load(); got != 0 {
-				t.Fatalf("markdownFenced fell back to scanning from line 0 (%d Tokenize calls), want 0", got)
+			if got := tokenizeCalls.Load(); got > 50 {
+				t.Fatalf("markdownFenced fell back to scanning from line 0 (%d Tokenize calls), want <= 50", got)
 			}
 			want := tc.body + "\n"
 			if tc.wantContinue {

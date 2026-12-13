@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -22,25 +24,27 @@ func TestTableGridAssignsEachSharedEdgeOnce(t *testing.T) {
 
 func TestTableCellPaddingAndMetricsUseOuterColumnWidth(t *testing.T) {
 	d := New("| A | B |\n|---|---|\n| x | y |\n")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 300)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 300)
 	tt.Frame()
 	for _, table := range d.tables {
-		field, ok := table.bounds[cellPosition{0, 0}]
-		if !ok {
+		el, ok := table.cellEls[cellPosition{0, 0}]
+		if !ok || !el.Valid() {
 			t.Fatal("missing table field")
 		}
-		want := table.widths[0] - 2*portrait.Editor.TableCellPadX
+		field := el.Bounds()
+		want := table.widths[0] - 2*defaultEditorTokens.TableCellPadX
 		if field.W != want {
 			t.Errorf("field width = %v, want outer column %v less horizontal padding = %v", field.W, table.widths[0], want)
 		}
 		text := "abcd"
-		outer := textAdvance(text, portrait.Type.Small.Size) + 2*portrait.Editor.TableCellPadX
-		if got := cellLines(text, outer); got != 1 {
+		outer := textAdvance(text, portrait.Type.Small.Size) + 2*defaultEditorTokens.TableCellPadX
+		if got := cellLines(text, outer, defaultEditorTokens.TableCellPadX); got != 1 {
 			t.Errorf("text exactly filling the padded content width wraps to %d lines", got)
 		}
-		if got, want := table.rowHeight([]string{"A", "B"}), portrait.Editor.TableRowMin; got != want {
+		if got, want := table.rowHeight([]string{"A", "B"}, defaultEditorTokens), defaultEditorTokens.TableRowMin; got != want {
 			t.Errorf("one-line row height = %v, want %v", got, want)
 		}
+		uitest.AssertReactiveClean(t, tt)
 		return
 	}
 	t.Fatal("no table was laid out")
@@ -48,16 +52,17 @@ func TestTableCellPaddingAndMetricsUseOuterColumnWidth(t *testing.T) {
 
 func TestTableHeaderAndOuterCornersPaintPortraitTokens(t *testing.T) {
 	d := New("| A | B |\n|---|---|\n| x | y |\n")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 300)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 300)
 	tt.Frame()
 	tt.Frame()
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	for _, table := range d.tables {
-		field := table.bounds[cellPosition{0, 0}]
-		x, y := field.X-portrait.Editor.TableCellPadX, field.Y-portrait.Editor.TableCellPadY
-		topRight := table.bounds[cellPosition{0, 1}]
-		rightEdge := topRight.X + topRight.W + portrait.Editor.TableCellPadX - 1
+		field := table.cellEls[cellPosition{0, 0}].Bounds()
+		x, y := field.X-defaultEditorTokens.TableCellPadX, field.Y-defaultEditorTokens.TableCellPadY
+		topRight := table.cellEls[cellPosition{0, 1}].Bounds()
+		rightEdge := topRight.X + topRight.W + defaultEditorTokens.TableCellPadX - 1
 		img := tt.Image()
-		assert := func(name string, x, y float32, want ui.Color) {
+		assert := func(name string, x, y float32, want s.Color) {
 			t.Helper()
 			r, g, b, _ := img.At(int(x), int(y)).RGBA()
 			got := []int{int(r >> 8), int(g >> 8), int(b >> 8)}
@@ -69,17 +74,18 @@ func TestTableHeaderAndOuterCornersPaintPortraitTokens(t *testing.T) {
 				}
 			}
 		}
-		assert("rounded top-left corner", x, y, portrait.Colors.Paper)
-		assert("rounded top-right corner", rightEdge, y, portrait.Colors.Paper)
-		fill, paper := portrait.Colors.AccentSoft, portrait.Colors.Paper
+		assert("rounded top-left corner", x, y, tok.Colors.Paper)
+		assert("rounded top-right corner", rightEdge, y, tok.Colors.Paper)
+		fill, paper := tok.Colors.AccentSoft, tok.Colors.Paper
 		alpha := float32(fill.A) / 255
-		header := ui.RGBA(
+		header := s.RGBA(
 			uint8(float32(fill.R)*alpha+float32(paper.R)*(1-alpha)+0.5),
 			uint8(float32(fill.G)*alpha+float32(paper.G)*(1-alpha)+0.5),
 			uint8(float32(fill.B)*alpha+float32(paper.B)*(1-alpha)+0.5),
 			1,
 		)
-		assert("table header", x+portrait.Editor.TableRadius+2, field.Y+field.H/2, header)
+		assert("table header", x+defaultEditorTokens.TableRadius+2, field.Y+field.H/2, header)
+		uitest.AssertReactiveClean(t, tt)
 		return
 	}
 	t.Fatal("no table was laid out")
@@ -89,13 +95,14 @@ func TestTableAlignmentReachesSingleAndWrappedCJKCells(t *testing.T) {
 	body := "中文 alignment 混合内容 " + strings.Repeat("五行", 12)
 	src := "| 同 | 同 | 同 |\n| :--- | :---: | ---: |\n| " + body + " | " + body + " | " + body + " |\n"
 	d := New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 	tt.Frame()
 	for _, table := range d.tables {
 		for col := range table.widths {
 			table.widths[col] = 208
 		}
 		table.manual = true
+		table.bump()
 	}
 	tt.Frame()
 	tt.Frame()
@@ -117,18 +124,18 @@ func TestTableAlignmentReachesSingleAndWrappedCJKCells(t *testing.T) {
 			t.Errorf("last wrapped-row left / center / right ends = %v / %v / %v", last[0].X, last[1].X, last[2].X)
 		}
 
-		field := table.bounds[cellPosition{1, 2}]
-		tt.ClickAt(field.X+last[2].X+0.1, field.Y+last[2].Y+last[2].H/2)
+		field := table.cellEls[cellPosition{1, 2}].Bounds()
+		tt.ClickAt(ui.Point{X: field.X + last[2].X + 0.1, Y: field.Y + last[2].Y + last[2].H/2})
 		if got := table.cells[1][2].state.Selection().Head; got != len(body) {
 			t.Errorf("click at the aligned last row selected byte %d, want %d (field %v, caret %v, click %v,%v)", got, len(body), field, last[2], field.X+last[2].X+0.1, field.Y+last[2].Y+last[2].H/2)
 		}
 
 		center := table.cells[1][1]
 		start, _ := center.state.Rect(0)
-		field = table.bounds[cellPosition{1, 1}]
-		tt.Press(field.X+start.X+0.1, field.Y+start.Y+start.H/2)
-		tt.Move(field.X+last[1].X+0.1, field.Y+last[1].Y+last[1].H/2)
-		tt.Release(field.X+last[1].X+0.1, field.Y+last[1].Y+last[1].H/2)
+		field = table.cellEls[cellPosition{1, 1}].Bounds()
+		tt.Press(ui.Point{X: field.X + start.X + 0.1, Y: field.Y + start.Y + start.H/2}, 0)
+		tt.MoveTo(ui.Point{X: field.X + last[1].X + 0.1, Y: field.Y + last[1].Y + last[1].H/2})
+		tt.Release(ui.Point{X: field.X + last[1].X + 0.1, Y: field.Y + last[1].Y + last[1].H/2})
 		if sel := center.state.Selection(); sel.Anchor != 0 || sel.Head != len(body) {
 			t.Errorf("drag across aligned wrapped rows selected %d..%d, want 0..%d", sel.Anchor, sel.Head, len(body))
 		}
@@ -147,30 +154,31 @@ func TestTableEdgeFadesFollowActualHorizontalOverflow(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := New(tc.src)
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 480, 300)
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 480, 300)
 			tt.Frame()
 			tt.Frame()
+			tok := portrait.Resolve(portrait.DefaultSpace, false)
 			for _, table := range d.tables {
-				if overflow := table.scroll.MaxX > 0; overflow != tc.wide {
-					t.Fatalf("horizontal overflow = %v (MaxX %v), want %v", overflow, table.scroll.MaxX, tc.wide)
+				if overflow := table.scroll.MaxX() > 0; overflow != tc.wide {
+					t.Fatalf("horizontal overflow = %v (MaxX %v), want %v", overflow, table.scroll.MaxX(), tc.wide)
 				}
-				_, left := portrait.ScrollEdgeMaskX(&table.scroll, true)
-				_, right := portrait.ScrollEdgeMaskX(&table.scroll, false)
+				_, left := portrait.ScrollEdgeMaskX(tok, table.scroll, true)
+				_, right := portrait.ScrollEdgeMaskX(tok, table.scroll, false)
 				if left || right != tc.wide {
 					t.Fatalf("at start left / right fades = %v / %v", left, right)
 				}
 				if tc.wide {
-					table.scroll.X = table.scroll.MaxX / 2
+					table.scroll.ScrollTo(table.scroll.MaxX()/2, 0)
 					tt.Frame()
-					_, left = portrait.ScrollEdgeMaskX(&table.scroll, true)
-					_, right = portrait.ScrollEdgeMaskX(&table.scroll, false)
+					_, left = portrait.ScrollEdgeMaskX(tok, table.scroll, true)
+					_, right = portrait.ScrollEdgeMaskX(tok, table.scroll, false)
 					if !left || !right {
 						t.Fatalf("mid-scroll left / right fades = %v / %v", left, right)
 					}
-					table.scroll.X = table.scroll.MaxX
+					table.scroll.ScrollTo(table.scroll.MaxX(), 0)
 					tt.Frame()
-					_, left = portrait.ScrollEdgeMaskX(&table.scroll, true)
-					_, right = portrait.ScrollEdgeMaskX(&table.scroll, false)
+					_, left = portrait.ScrollEdgeMaskX(tok, table.scroll, true)
+					_, right = portrait.ScrollEdgeMaskX(tok, table.scroll, false)
 					if !left || right {
 						t.Fatalf("at end left / right fades = %v / %v", left, right)
 					}
@@ -196,7 +204,7 @@ func TestTableWidthsSurviveCellEditsAcrossReopen(t *testing.T) {
 					saved = value
 				}
 			})
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 300)
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 300)
 			tt.Frame()
 			for _, table := range d.tables {
 				table.widths[0], table.widths[1] = 260, 180
@@ -209,7 +217,7 @@ func TestTableWidthsSurviveCellEditsAcrossReopen(t *testing.T) {
 
 			reopened := New(strings.Replace(src, tc.from, tc.to, 1))
 			reopened.SetReadingPreferences("", saved, nil)
-			reopenedTester := ui.NewTester(func(c *ui.Context) { reopened.View(c, false).Fill() }, 760, 300)
+			reopenedTester := ui.NewTester(func() { reopened.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 300)
 			reopenedTester.Frame()
 			for _, table := range reopened.tables {
 				if table.widths[0] != 260 || table.widths[1] != 180 || !table.manual {
@@ -228,7 +236,7 @@ func TestLegacyTableWidthFallbackRequiresAUniqueContentSignature(t *testing.T) {
 		"4:2:shared": {260, 180},
 		"8:2:shared": {300, 200},
 	}}
-	preferences.restoreTable(&model)
+	preferences.restoreTable(&model, defaultEditorTokens.TableColumnResizeMin)
 	if model.manual || model.widths[0] != 112 || model.widths[1] != 112 {
 		t.Fatalf("ambiguous duplicate legacy tables restored widths %v", model.widths)
 	}
@@ -243,7 +251,7 @@ func TestNestedTablesWithSameHeaderGetDistinctPreferenceKeys(t *testing.T) {
 			saved = value
 		}
 	})
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 480)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 480)
 	tt.Frame()
 	if len(d.tables) != 2 {
 		t.Fatalf("laid out %d tables, want 2", len(d.tables))
@@ -270,7 +278,7 @@ func TestNestedTablesWithSameHeaderGetDistinctPreferenceKeys(t *testing.T) {
 
 	reopened := New(src)
 	reopened.SetReadingPreferences("", saved, nil)
-	reopenedTester := ui.NewTester(func(c *ui.Context) { reopened.View(c, false).Fill() }, 760, 480)
+	reopenedTester := ui.NewTester(func() { reopened.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 480)
 	reopenedTester.Frame()
 	if got := reopened.tables[firstStart].widths; got[0] != 260 || got[1] != 180 {
 		t.Fatalf("first nested table widths = %v, want [260 180]", got)
@@ -287,7 +295,7 @@ func TestFoldedTableKeepsLaterTableWidthsWhenReopened(t *testing.T) {
 	open := func() *ui.Tester {
 		doc := New(source)
 		doc.SetReadingPreferences(saved["folds"], saved["table-widths"], func(key, value string) { saved[key] = value })
-		return ui.NewTester(func(c *ui.Context) { doc.View(c, false).Fill() }, 840, 720)
+		return ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 840, 720)
 	}
 	cell := func(tt *ui.Tester, value string) ui.Rect {
 		for _, item := range tt.AccessAll() {
@@ -308,9 +316,9 @@ func TestFoldedTableKeepsLaterTableWidthsWhenReopened(t *testing.T) {
 			r := item.Bounds
 			if item.Name == "Resize table column 1" && y >= r.Y && y < r.Y+r.H {
 				x := r.X + r.W/2
-				tt.Press(x, y)
-				tt.Move(x+delta, y)
-				tt.Release(x+delta, y)
+				tt.Press(ui.Point{X: x, Y: y}, 0)
+				tt.MoveTo(ui.Point{X: x + delta, Y: y})
+				tt.Release(ui.Point{X: x + delta, Y: y})
 				after := cell(tt, value).W
 				if after != before.W+delta {
 					t.Fatalf("resizing %s changed width from %v to %v, want %v", value, before.W, after, before.W+delta)
@@ -344,7 +352,7 @@ func TestFoldedTableKeepsLaterTableWidthsWhenReopened(t *testing.T) {
 func TestMarkdownViewDoesNotInheritTableComposition(t *testing.T) {
 	const src = "| Name | Tag |\n| --- | --- |\n| cat | x |"
 	d := New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 	tt.Frame()
 	if err := tt.Click("Table row 2 column 1"); err != nil {
 		t.Fatal(err)
@@ -403,7 +411,7 @@ func TestWideRunesMeasureAFullEm(t *testing.T) {
 
 func TestCJKColumnsAreWiderThanLatinColumnsOfTheSameLength(t *testing.T) {
 	d := New("| 名称 | Name |\n| --- | --- |\n| 素白与霜华适合阅读 | abcdefghi |\n")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 900, 400)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 900, 400)
 	tt.Frame()
 	for _, table := range d.tables {
 		if table.minimum[0] <= table.minimum[1] {
@@ -418,14 +426,14 @@ func TestCJKTableRowsGrowToTheirWrappedLines(t *testing.T) {
 	long := strings.Repeat("中文长句应自动换行而不被裁切", 4)
 	src := "| 五行 | 说明 |\n| --- | --- |\n| 木 | " + long + " |\n| 火 | 短 |\n"
 	d := New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 720, 600)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 720, 600)
 	tt.Frame()
 	tt.Frame()
-	cell, ok := tt.Access("Table row 2 column 2")
+	cell, ok := tt.AccessNamed("Table row 2 column 2")
 	if !ok {
 		t.Fatal("missing the wrapped cell")
 	}
-	next, ok := tt.Access("Table row 3 column 2")
+	next, ok := tt.AccessNamed("Table row 3 column 2")
 	if !ok {
 		t.Fatal("missing the row below")
 	}
@@ -435,13 +443,13 @@ func TestCJKTableRowsGrowToTheirWrappedLines(t *testing.T) {
 	if cell.Bounds.Y+cell.Bounds.H > next.Bounds.Y {
 		t.Fatalf("wrapped cell %v runs into the row below at %v", cell.Bounds, next.Bounds)
 	}
-	short, _ := tt.Access("Table row 3 column 1")
+	short, _ := tt.AccessNamed("Table row 3 column 1")
 	if short.Bounds.H > 2*portrait.Type.Small.Leading {
 		t.Errorf("a one-line cell is %v tall, want one line", short.Bounds.H)
 	}
 	for _, table := range d.tables {
 		labels := [][]string{{"五行", "说明"}, {"木", long}, {"火", "短"}}
-		if est := table.height(labels); est < 3*portrait.Editor.TableRowMin {
+		if est := table.height(labels, defaultEditorTokens); est < 3*defaultEditorTokens.TableRowMin {
 			t.Errorf("block height estimate %v, want room for the wrapped row", est)
 		}
 	}

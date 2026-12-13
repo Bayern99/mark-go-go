@@ -4,7 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func firstTable(t *testing.T, d *Document) *readingTable {
@@ -29,7 +32,7 @@ func TestTableCellKeepsBlockSyntaxLiteral(t *testing.T) {
 	for _, content := range []string{"# x", "- x", "> x", "1. x", "---"} {
 		t.Run(content, func(t *testing.T) {
 			d := New("| A | B |\n| --- | --- |\n| " + content + " | y |\n")
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 320)
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 320)
 			tt.Frame()
 			child := tableCellDocument(t, d, 1, 0)
 			if got := child.preview.display; got != content {
@@ -41,10 +44,11 @@ func TestTableCellKeepsBlockSyntaxLiteral(t *testing.T) {
 			if blocks := child.state.Blocks(); len(blocks) != 0 {
 				t.Errorf("cell took %d blocks", len(blocks))
 			}
-			info, ok := tt.Access("Table row 2 column 1")
+			info, ok := tt.AccessNamed("Table row 2 column 1")
 			if !ok || info.Value != content {
 				t.Errorf("cell reads %q, want the literal %q", info.Value, content)
 			}
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }
@@ -52,7 +56,7 @@ func TestTableCellKeepsBlockSyntaxLiteral(t *testing.T) {
 func TestTableCellKeepsInlineFormatting(t *testing.T) {
 	const content = "**bold** *it* `code` [label](https://example.com)"
 	d := New("| A | B |\n| --- | --- |\n| " + content + " | y |\n")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 320)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 320)
 	tt.Frame()
 	child := tableCellDocument(t, d, 1, 0)
 	if got, want := child.preview.display, "bold it code label"; got != want {
@@ -63,7 +67,7 @@ func TestTableCellKeepsInlineFormatting(t *testing.T) {
 			t.Errorf("cell shows %q, not the word %q", child.preview.display, text)
 		}
 	}
-	info, ok := tt.Access("Table row 2 column 1")
+	info, ok := tt.AccessNamed("Table row 2 column 1")
 	if !ok || info.Value != "bold it code label" {
 		t.Errorf("cell reads %q, want its inline text alone", info.Value)
 	}
@@ -71,7 +75,7 @@ func TestTableCellKeepsInlineFormatting(t *testing.T) {
 
 func TestTableCellKeepsLiteralBlocksOnTypedLines(t *testing.T) {
 	d := New("| A | B |\n| --- | --- |\n| x | y |\n")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 320)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 320)
 	tt.Frame()
 	if err := tt.Click("Table row 2 column 1"); err != nil {
 		t.Fatal(err)
@@ -93,13 +97,13 @@ func TestTableCellKeepsLiteralBlocksOnTypedLines(t *testing.T) {
 
 func TestTableCellContextMenuLeavesDocumentNotesOut(t *testing.T) {
 	d := New("| A | B |\n| --- | --- |\n| x | y |\n\nafter\n")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 	tt.Frame()
 	cell, ok := tt.Find("Table row 2 column 1")
 	if !ok {
 		t.Fatal("missing the body cell")
 	}
-	tt.RightClickAt(cell.X+cell.W/2, cell.Y+cell.H/2)
+	tt.RightClickAt(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
 	tt.Frame()
 	if _, ok := tt.Find("Insert Row Below"); !ok {
 		t.Fatalf("the cell has no table menu: %v", tt.Texts())
@@ -118,7 +122,7 @@ func TestTableCellContextMenuLeavesDocumentNotesOut(t *testing.T) {
 	if !ok {
 		t.Fatal("missing the body caret")
 	}
-	tt.RightClickAt(r.X, r.Y+r.H/2)
+	tt.RightClickAt(ui.Point{X: r.X, Y: r.Y + r.H/2})
 	added := false
 	for _, item := range tt.Menu() {
 		added = added || item == "Add note"
@@ -131,7 +135,7 @@ func TestTableCellContextMenuLeavesDocumentNotesOut(t *testing.T) {
 func TestTableTabWalksCellsInReadingOrder(t *testing.T) {
 	const src = "| A | B |\n| --- | --- |\n| x | y |\n"
 	d := New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 320)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 320)
 	tt.Frame()
 	if err := tt.Click("Table row 1 column 1"); err != nil {
 		t.Fatal(err)
@@ -179,11 +183,12 @@ func TestTableArrowsCrossRowsAtWrappedCellEdges(t *testing.T) {
 	wrapped := strings.Repeat("五行", 20)
 	src := "| A | B |\n| --- | --- |\n| p | q |\n| mid | " + wrapped + " |\n| tail | r |\n"
 	d := New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 700, 460)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 700, 460)
 	tt.Frame()
 	table := firstTable(t, d)
 	table.widths[0], table.widths[1] = 220, 150
 	table.manual = true
+	table.bump()
 	tt.Frame()
 	tt.Frame()
 	child := tableCellDocument(t, d, 2, 1)
@@ -247,7 +252,7 @@ func TestTableArrowsCrossRowsAtWrappedCellEdges(t *testing.T) {
 func TestTableCompositionKeepsKeysAndCrossCellUndo(t *testing.T) {
 	const src = "| Name | Tag |\n| --- | --- |\n| cat | x |\n"
 	d := New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 320)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 320)
 	tt.Frame()
 	if err := tt.Click("Table row 2 column 1"); err != nil {
 		t.Fatal(err)
@@ -286,7 +291,7 @@ func TestTableCompositionKeepsKeysAndCrossCellUndo(t *testing.T) {
 func TestTableNavigationWaitsForCompositionToCommit(t *testing.T) {
 	const src = "| Name | Tag |\n| --- | --- |\n| cat | x |\n"
 	d := New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 320)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 320)
 	tt.Frame()
 	if err := tt.Click("Table row 2 column 1"); err != nil {
 		t.Fatal(err)
@@ -300,7 +305,7 @@ func TestTableNavigationWaitsForCompositionToCommit(t *testing.T) {
 	if !child.state.Composing() {
 		t.Fatal("the cell is not composing")
 	}
-	if table.cellInput(child, from, d, ui.Services{})(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyTab}) != true {
+	if table.cellInput(child, from, d, nil)(editor.InputEvent{Kind: editor.InputKeyDown, Key: ui.KeyTab}) != true {
 		t.Fatal("Tab during a composition was left to the editor")
 	}
 	if table.pending == nil || table.pending.from != from || table.pending.step != stepForward {
@@ -378,7 +383,7 @@ func TestTableSelectionsClearCellsInOneStep(t *testing.T) {
 				src = defaultSource
 			}
 			d := New(src)
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 320)
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 320)
 			tt.Frame()
 			if err := tt.Click("Table row 2 column 1"); err != nil {
 				t.Fatal(err)
@@ -411,7 +416,7 @@ func TestTableSelectionsClearCellsInOneStep(t *testing.T) {
 
 func TestTableSelectionCopiesWholeRowsAndColumns(t *testing.T) {
 	d := New("| A | B |\n| --- | --- |\n| x | y |\n| p | q |\n")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 320)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 320)
 	tt.Frame()
 	if err := tt.Click("Table row 2 column 1"); err != nil {
 		t.Fatal(err)
@@ -435,7 +440,7 @@ func TestTableSelectionCopiesWholeRowsAndColumns(t *testing.T) {
 func TestTableClearSelectionLeavesReadOnlyDocumentsAlone(t *testing.T) {
 	const src = "| A | B |\n| --- | --- |\n| x | y |\n"
 	d := New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, true).Fill() }, 760, 320)
+	tt := ui.NewTester(func() { d.View(true).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 320)
 	tt.Frame()
 	if err := tt.Click("Table row 2 column 1"); err != nil {
 		t.Fatal(err)
@@ -454,7 +459,7 @@ func TestTableClearSelectionLeavesReadOnlyDocumentsAlone(t *testing.T) {
 func TestTableRetiresRemovedCellEditors(t *testing.T) {
 	const src = "| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 |\n"
 	d := New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 	tt.Frame()
 	table := firstTable(t, d)
 	if len(table.cells) != 4 {
@@ -465,7 +470,7 @@ func TestTableRetiresRemovedCellEditors(t *testing.T) {
 	}
 	tt.Frame()
 	last := cellPosition{3, 0}
-	if _, ok := table.bounds[last]; !ok {
+	if _, ok := table.cellEls[last]; !ok {
 		t.Fatal("missing the bounds of the last row")
 	}
 	table.selectCells(last, cellPosition{3, 1})
@@ -486,7 +491,7 @@ func TestTableRetiresRemovedCellEditors(t *testing.T) {
 	if table.focus != nil {
 		t.Error("the removed row kept the keyboard focus")
 	}
-	if _, ok := table.bounds[last]; ok {
+	if _, ok := table.cellEls[last]; ok {
 		t.Error("the removed row kept its bounds")
 	}
 	if table.selected {
@@ -502,7 +507,7 @@ func TestTableRetiresRemovedCellEditors(t *testing.T) {
 
 func TestTableCellHeadingSyntaxKeepsBodyWeight(t *testing.T) {
 	d := New("| A | B |\n| --- | --- |\n| # WWWWWW | WWWWWW |\n")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 320)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 320)
 	tt.Frame()
 	table := firstTable(t, d)
 	left := table.cells[1][0]
@@ -524,7 +529,7 @@ func TestTableCellHeadingSyntaxKeepsBodyWeight(t *testing.T) {
 func TestTableCompositionSurvivesAppendedRowWithoutLockingTable(t *testing.T) {
 	const src = "| A | B |\n| --- | --- |\n| x | y |\n"
 	d := New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 	tt.Frame()
 	if err := tt.Click("Table row 2 column 1"); err != nil {
 		t.Fatal(err)

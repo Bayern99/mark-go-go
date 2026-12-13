@@ -104,7 +104,7 @@ func (ed *editor) mount(c *ui.Context, st *State, buf *Buffer, opts func() optio
 			ed.lines = ui.Box().Placer(placedByEditor{})
 			ed.elemBox = ui.Box().Placer(placedByEditor{})
 		})
-		ed.overlay = ui.Box().Draw(ed.paintOverlay)
+		ed.overlay = ui.Box().Draw(ed.paintOverlay).IgnoreInput(true)
 		ed.mountParts(c)
 	})
 	root.Placer(ed)
@@ -266,12 +266,19 @@ func (ed *editor) Place(w, h float32) {
 	// Where the editor is in the window, as tests and a diff read it.
 	ed.r = ed.root.Bounds()
 	ed.r.W, ed.r.H = w, h
+	prevW := ed.laidW
 	ed.layout(w, h, ed.scaleOr1())
 	if ed.beforePlace != nil {
 		// A diff's side: the diff lays itself out around it.
 		ed.beforePlace(w, h)
 	}
 	more := !v.measureWraps(ed.anchorLine, 4*time.Millisecond)
+	if ed.o.fitContent && w != prevW {
+		v.measureWraps(0, time.Second)
+		if math.Abs(v.heights.total()-float64(h)) > 0.5 {
+			more = true
+		}
+	}
 	if ed.goTo.open {
 		ed.previewGoTo()
 	}
@@ -948,6 +955,9 @@ func (ed *editor) backgroundKey(w, h float32) uint64 {
 // The editor's handlers of the element's input, as InputEvents.
 
 func (ed *editor) onKey(k ui.KeyEvent) bool {
+	if !ed.root.Focused() {
+		return false
+	}
 	ed.followOptions()
 	if ed.markedActive && k.Mods&^ui.Shift == 0 && k.Key != ui.KeyUnknown {
 		// What an input method composes takes its keys, as Enter

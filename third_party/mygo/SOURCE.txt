@@ -23,7 +23,11 @@ internal/rope Text.LineOf fast leaf walk, and ui/editor exact-source buffers
 EndComposition, EndTyping, UndoStateID, RawSlice), TextProjection accessibility/
 clipboard/SetTextSelection, ReadingColumn & wide Block.Width, decorated joined
 LineBackground, PaintContentBackground, LineStyle insets & RegularWeightFor,
-TokenStyle.Family, TextAlign, and markdownFenced highlighter unwrapping.
+TokenStyle.Family, TextAlign, markdownFenced highlighter unwrapping, ui/editor/mount.go
+fixes (overlay IgnoreInput for block context menus/scroll, onKey focus guard for
+block controls, FitContent relayout on width change), and ui/editor/{line_styles.go,view.go}
+same-line edit guards (skip redundant child setTheme, only mark stylesDirty when styled
+line numbers move or compact, skip already-measured lines in measureWraps).
 Local patches are guarded by local_patches_test.go,
 document_group_test.go, menu_quit_test.go, internal/rope/text_test.go,
 ui/local_patches_test.go, ui/input_mode_test.go, ui/path_test.go,

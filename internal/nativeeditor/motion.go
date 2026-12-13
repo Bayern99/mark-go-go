@@ -38,15 +38,21 @@ func (d *Document) Reveal(offset int) error {
 		d.landing = jumpHighlight{active: true, at: head, version: d.Version()}
 	}
 	d.revealScroll = revealScroll{active: true, at: head, version: d.Version(), budget: 24}
+	d.bump()
 	return nil
 }
 
 func (d *Document) cancelReveal() {
+	hadLanding := d.landing.active
 	d.revealScroll = revealScroll{}
 	d.landing = jumpHighlight{}
+	if hadLanding && d.mode == Preview {
+		d.state.LineBackgrounds = d.preview.backgrounds
+		d.state.Refresh()
+	}
 }
 
-func (d *Document) applyRevealScroll(c *ui.Context) {
+func (d *Document) applyRevealScroll() {
 	r := &d.revealScroll
 	if !r.active {
 		return
@@ -70,8 +76,6 @@ func (d *Document) applyRevealScroll(c *ui.Context) {
 		r.budget--
 		if r.budget <= 0 {
 			r.active = false
-		} else {
-			c.Invalidate()
 		}
 		return
 	}
@@ -102,38 +106,37 @@ func (d *Document) applyRevealScroll(c *ui.Context) {
 	r.budget--
 	if r.stable >= 3 || r.budget <= 0 {
 		r.active = false
-		return
 	}
-	c.Invalidate()
 }
 
-func (d *Document) decorate(c *ui.Context) {
+func (d *Document) decorate(c *ui.Context, tok *portrait.Tokens) bool {
 	if d.mode != Preview {
-		return
+		return false
 	}
 	d.state.LineBackgrounds = d.preview.backgrounds
-	d.jumpFill(c)
+	return d.jumpFill(c, tok)
 }
 
-func (d *Document) jumpFill(c *ui.Context) {
+func (d *Document) jumpFill(c *ui.Context, tok *portrait.Tokens) bool {
 	j := &d.landing
 	if !j.active {
-		return
+		return false
 	}
-	if j.version != d.Version() || !portrait.Animates(c, false) {
+	if j.version != d.Version() || !portrait.Animates(false) {
 		j.active = false
-		return
+		d.state.LineBackgrounds = d.preview.backgrounds
+		return true
 	}
 	if j.start.IsZero() {
 		j.start = c.Now()
 	}
-	h := portrait.Highlights.Jump
+	h := tok.Highlights.Jump
 	elapsed := c.Now().Sub(j.start)
 	if elapsed >= h.Duration {
 		j.active = false
-		return
+		d.state.LineBackgrounds = d.preview.backgrounds
+		return true
 	}
-	c.AnimationFrame()
 	snap := d.state.Buffer.Snapshot()
 	line := snap.LineOf(min(j.at, snap.Len()))
 	d.preview.backgrounds = slices.Grow(d.preview.backgrounds, 1)
@@ -142,4 +145,35 @@ func (d *Document) jumpFill(c *ui.Context) {
 		Color: h.At(elapsed), Radius: h.Radius,
 		ReadingColumn: true, PaddingLeft: 8, PaddingRight: 8,
 	})
+	return true
+}
+
+func (d *Document) ensureFrameLoop(c *ui.Context) {
+	if !d.hasPendingScroll && !d.revealScroll.active && !d.landing.active {
+		return
+	}
+	if d.frameLoop == nil {
+		d.frameLoop = ui.OnFrame(func(_ ui.Frame) bool {
+			return d.stepFrame(c)
+		})
+		return
+	}
+	d.frameLoop.Start()
+}
+
+func (d *Document) stepFrame(c *ui.Context) bool {
+	if d.hasPendingScroll && d.state.ViewportHeight() > 0 {
+		d.hasPendingScroll = false
+		d.state.SetScrollY(float64(d.pendingScrollY))
+	}
+	if d.revealScroll.active {
+		d.applyRevealScroll()
+	}
+	if d.landing.active {
+		tok := ui.Untrack(func() *portrait.Tokens { return portrait.TokensOf(c) })
+		if d.decorate(c, tok) {
+			d.state.Refresh()
+		}
+	}
+	return d.hasPendingScroll || d.revealScroll.active || d.landing.active
 }

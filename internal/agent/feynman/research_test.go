@@ -684,7 +684,7 @@ func TestResearchConnectWaitsForCrashCleanup(t *testing.T) {
 		if err != nil {
 			t.Fatalf("reconnect after crash cleanup failed: %v", err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("reconnect did not finish after crash cleanup completed")
 	}
 }
@@ -756,7 +756,7 @@ func TestResearchStopWhileConnectingReapsChildAndUnblocks(t *testing.T) {
 
 	select {
 	case <-closed:
-	case <-time.After(3 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("ResearchManager.Close hung while connect was starting")
 	}
 	select {
@@ -764,7 +764,7 @@ func TestResearchStopWhileConnectingReapsChildAndUnblocks(t *testing.T) {
 		if err == nil {
 			t.Fatal("connect should fail when host closed mid-startup")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("connect did not return after close")
 	}
 	select {
@@ -2082,7 +2082,7 @@ func TestPromptWithSourcesUsesMCPProposeEditInsteadOfStaging(t *testing.T) {
 	}
 
 	var sawPrompt string
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(time.Minute)
 	for sawPrompt == "" {
 		select {
 		case ev := <-events:

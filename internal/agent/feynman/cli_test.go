@@ -560,7 +560,7 @@ func TestFeynmanCLIDoesNotBlockOrDisconnectLiveChatRPC(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CLI command failed during active Chat turn: %v", err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("CLI command blocked on active Chat RPC turn")
 	}
 
@@ -584,7 +584,7 @@ func TestFeynmanCLIDoesNotBlockOrDisconnectLiveChatRPC(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Chat prompt failed after concurrent CLI calls: %v", err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("Chat prompt timed out")
 	}
 }

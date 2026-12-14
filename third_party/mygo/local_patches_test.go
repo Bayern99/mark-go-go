@@ -813,3 +813,133 @@ func TestWindowCanEditContentAndEditContentDispatchSurfaceCommands(t *testing.T)
 		t.Fatalf("events[2] = %+v", events[2])
 	}
 }
+
+func TestDocumentsQuitCanceledRespectsClosingStatesAndLockOrder(t *testing.T) {
+	tb := useTestDocBackend(t)
+	w, _ := newTestGroupWindow(t)
+	ds := newTestDocsController(t, DocumentsOptions[string]{
+		Window: func(*Document[string]) *Window { return w },
+	})
+
+	// 1. Single-document close in flight: documentsQuitCanceled must not clear
+	// discarded while closeDocument holds b.closing=true, nor race on b.closing.
+	docClosing := ds.New()
+	docClosing.Set("dirty-closing")
+	dialogEntered := make(chan struct{}, 1)
+	dialogRelease := make(chan struct{})
+	tb.mu.Lock()
+	tb.onMessageBox = func(opts *platform.MessageBoxOptions) (platform.MessageBoxResult, error) {
+		dialogEntered <- struct{}{}
+		<-dialogRelease
+		return platform.MessageBoxResult{Response: opts.CancelID}, nil
+	}
+	tb.mu.Unlock()
+
+	closeDone := make(chan error, 1)
+	go func() {
+		closeDone <- docClosing.CloseDocument()
+	}()
+	<-dialogEntered
+
+	docClosing.mu.Lock()
+	if !docClosing.closing {
+		docClosing.mu.Unlock()
+		t.Fatal("docClosing.closing = false while CloseDocument awaits confirmation")
+	}
+	docClosing.discarded = true
+	docClosing.mu.Unlock()
+
+	documentsQuitCanceled()
+
+	docClosing.mu.Lock()
+	keptDiscarded := docClosing.discarded
+	docClosing.mu.Unlock()
+	if !keptDiscarded {
+		t.Fatal("documentsQuitCanceled cleared discarded while single document was closing")
+	}
+	close(dialogRelease)
+	if err := <-closeDone; !errors.Is(err, ErrCanceled) {
+		t.Fatalf("CloseDocument after cancel = %v, want ErrCanceled", err)
+	}
+	docClosing.mu.Lock()
+	stillClosing := docClosing.closing
+	docClosing.mu.Unlock()
+	if stillClosing {
+		t.Fatal("docClosing.closing remained true after CloseDocument returned")
+	}
+
+	// 2. Idle discarded document: documentsQuitCanceled clears discarded so a
+	// later close asks to save again.
+	documentsQuitCanceled()
+	docClosing.mu.Lock()
+	clearedAfterIdle := !docClosing.discarded
+	docClosing.mu.Unlock()
+	if !clearedAfterIdle {
+		t.Fatal("documentsQuitCanceled did not clear discarded for an idle document")
+	}
+
+	// 3. Group close in flight: documentsQuitCanceled reads group closing before
+	// locking b.mu, so concurrent b.mu/docRegistry access never deadlocks and
+	// discarded stays intact while the group is closing.
+	docGroup := ds.New()
+	docGroup.Set("dirty-group")
+	groupEntered := make(chan struct{}, 1)
+	groupRelease := make(chan struct{})
+	tb.mu.Lock()
+	tb.onMessageBox = func(opts *platform.MessageBoxOptions) (platform.MessageBoxResult, error) {
+		groupEntered <- struct{}{}
+		<-groupRelease
+		return platform.MessageBoxResult{Response: opts.CancelID}, nil
+	}
+	tb.mu.Unlock()
+
+	groupDone := make(chan error, 1)
+	go func() {
+		groupDone <- ds.CloseDocumentGroup(w)
+	}()
+	<-groupEntered
+
+	docGroup.mu.Lock()
+	docGroup.discarded = true
+	docGroup.mu.Unlock()
+
+	stressDone := make(chan struct{})
+	go func() {
+		defer close(stressDone)
+		for range 64 {
+			docGroup.mu.Lock()
+			_ = docGroup.discarded
+			docGroup.mu.Unlock()
+			documentsQuitCanceled()
+		}
+	}()
+	for range 64 {
+		documentsQuitCanceled()
+	}
+	<-stressDone
+
+	docGroup.mu.Lock()
+	groupDiscarded := docGroup.discarded
+	docGroup.mu.Unlock()
+	if !groupDiscarded {
+		t.Fatal("documentsQuitCanceled cleared discarded while document group was closing")
+	}
+	close(groupRelease)
+	if err := <-groupDone; !errors.Is(err, ErrCanceled) {
+		t.Fatalf("CloseDocumentGroup after cancel = %v, want ErrCanceled", err)
+	}
+
+	// 4. Closed document: documentsQuitCanceled leaves discarded untouched.
+	docClosed := ds.New()
+	docClosed.mu.Lock()
+	docClosed.closed = true
+	docClosed.discarded = true
+	docClosed.mu.Unlock()
+	documentsQuitCanceled()
+	docClosed.mu.Lock()
+	closedDiscarded := docClosed.discarded
+	docClosed.mu.Unlock()
+	if !closedDiscarded {
+		t.Fatal("documentsQuitCanceled cleared discarded on an already closed document")
+	}
+}

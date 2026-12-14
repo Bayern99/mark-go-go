@@ -377,13 +377,13 @@ func (e *engine) event(ev platform.SurfaceEvent) bool {
 	switch ev.Kind {
 	case platform.PointerDown:
 		e.byFinger = ev.Touch
-		e.setFocusVisible(false)
+		e.setKeyboardInput(false)
 	case platform.WebViewPress:
-		e.setFocusVisible(false)
+		e.setKeyboardInput(false)
 	case platform.KeyPressed:
 		e.byFinger = false
 		if Modifiers(ev.Mods)&(Ctrl|Alt|Super) == 0 {
-			e.setFocusVisible(true)
+			e.setKeyboardInput(true)
 		}
 		fallthrough
 	case platform.TextInput, platform.SurfaceCommand:
@@ -1149,20 +1149,13 @@ func (e *engine) moveWithin(id nodeID) {
 	}
 }
 
-// setFocusVisible updates the keyboard input modality behind FocusVisible
-// and KeyboardInput, notifying any reactive bindings observing it.
-func (e *engine) setFocusVisible(on bool) {
-	if on == e.focusVisible {
+// setKeyboardInput notes whether the last key or pointer press came from
+// the keyboard (Context.KeyboardInput), apart from the focus ring.
+func (e *engine) setKeyboardInput(on bool) {
+	if on == e.keyboardInput {
 		return
 	}
-	e.focusVisible = on
-	if e.focused != 0 && e.n(e.focused).flags&flagRemoved == 0 {
-		e.setState(e.focused, stateFocusVisible, on)
-		e.mark(e.focused, dirtyPaint)
-		if e.wakeFocus != nil {
-			e.wakeFocus(e.focused, e.focused)
-		}
-	}
+	e.keyboardInput = on
 	e.changed(e.keyboardInputSig)
 }
 
@@ -1179,16 +1172,18 @@ func (e *engine) setFocus(id nodeID, keyboard bool) {
 		e.focusAfter = nil
 	}
 	if id == e.focused {
-		if id != 0 {
-			e.setFocusVisible(keyboard)
+		if keyboard != e.focusVisible && id != 0 {
+			e.focusVisible = keyboard
+			e.setState(id, stateFocusVisible, keyboard)
+			e.mark(id, dirtyPaint)
+			if e.wakeFocus != nil {
+				e.wakeFocus(id, id)
+			}
 		}
 		return
 	}
-	old, prevVisible := e.focused, e.focusVisible
+	old := e.focused
 	e.focused, e.focusVisible = id, keyboard
-	if keyboard != prevVisible {
-		e.changed(e.keyboardInputSig)
-	}
 	// The button Space holds down clicks no more as it goes up, though
 	// the focus may come back before it does.
 	e.spaceUp(false)

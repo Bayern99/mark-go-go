@@ -552,15 +552,15 @@ func (c *Context) Modifiers() Modifiers {
 	return c.e.mods
 }
 
-// KeyboardInput reports whether the last keyboard or pointer input came
-// from the keyboard. It is the input modality behind Element.FocusVisible:
-// a key press without application-shortcut modifiers sets it and a pointer
-// press clears it, including when the control keeps the focus. Widgets can
-// use it for behavior that follows how a change was made rather than which
-// element has the focus.
+// KeyboardInput reports whether the last key or pointer press came from
+// the keyboard: a key press without application-shortcut modifiers sets
+// it and a pointer press clears it, including when the control keeps the
+// focus. It leaves Element.FocusVisible as it is. Widgets can use it for
+// behavior that follows how a change was made rather than which element
+// has the focus.
 func (c *Context) KeyboardInput() bool {
 	readWindowValue(&c.e.keyboardInputSig)
-	return c.e.focusVisible
+	return c.e.keyboardInput
 }
 
 // setMods notes the modifier keys an input event says are held.

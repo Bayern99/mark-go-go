@@ -300,6 +300,9 @@ type engine struct {
 	// keyTypes says the key down being handled was taken by an element
 	// taking text itself, and types still (key).
 	keyTypes bool
+	// keyboardInput says the last key or pointer press was a key's
+	// (Context.KeyboardInput).
+	keyboardInput bool
 	// wheel is the scroll event being handled, as the platform told it,
 	// for OnScroll.
 	wheel ScrollEvent

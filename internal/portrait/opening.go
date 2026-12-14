@@ -63,7 +63,7 @@ type OpeningImage struct {
 
 func NewOpeningImage(tok *Tokens, plate *ui.Bitmap) OpeningImage {
 	if tok == nil {
-		tok = defaultLightTokens
+		tok = defaultTokens(false)
 	}
 	return OpeningImage{plate, tok.Opening}
 }

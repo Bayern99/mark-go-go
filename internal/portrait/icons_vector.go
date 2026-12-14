@@ -2,7 +2,6 @@ package portrait
 
 import (
 	"math"
-	"sync"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -148,55 +147,26 @@ func drawVectorIcon(p *ui.Painter, v *vectorIcon, dark bool, size float32, spec 
 	}
 }
 
-type vectorDrawKey struct {
-	v        *vectorIcon
-	mirror   bool
-	size     float32
-	color    s.Color
-	disabled bool
-}
-
-var (
-	vectorDrawMu    sync.RWMutex
-	vectorDrawCache = map[vectorDrawKey]func(*ui.Painter, ui.Rect){}
-)
-
-func vectorDrawFn(k vectorDrawKey) func(*ui.Painter, ui.Rect) {
-	vectorDrawMu.RLock()
-	fn, ok := vectorDrawCache[k]
-	vectorDrawMu.RUnlock()
-	if ok {
-		return fn
+func paintVectorIcon(p *ui.Painter, r ui.Rect, v *vectorIcon, mirror bool, size float32, color s.Color, disabled bool) {
+	if r.W <= 0 || r.H <= 0 || p.Preferences().HighContrast {
+		return
 	}
-	fn = func(p *ui.Painter, r ui.Rect) {
-		if r.W <= 0 || r.H <= 0 || p.Preferences().HighContrast {
-			return
-		}
-		tok := TokensIn(p)
-		color := k.color
-		if color.IsSet() {
-			color = p.Theme().Resolve(color)
-		} else {
-			color = tok.Colors.Ink2
-		}
-		spec := GlyphSpec{Color: color, Disabled: k.disabled}
-		scale := r.W / vectorViewBox
-		transform := ui.Scaling(scale, scale).Then(ui.Translation(r.X, r.Y))
-		if k.mirror {
-			transform = ui.Translation(vectorViewBox, 0).Then(ui.Scaling(-1, 1)).
-				Then(ui.Scaling(scale, scale)).Then(ui.Translation(r.X, r.Y))
-		}
-		p.Transform(transform.Around(0, 0), func() {
-			drawVectorIcon(p, k.v, tok.Dark, k.size, spec)
-		})
+	tok := TokensIn(p)
+	if color.IsSet() {
+		color = p.Theme().Resolve(color)
+	} else {
+		color = tok.Colors.Ink2
 	}
-	vectorDrawMu.Lock()
-	if len(vectorDrawCache) >= 1024 {
-		clear(vectorDrawCache)
+	spec := GlyphSpec{Color: color, Disabled: disabled}
+	scale := r.W / vectorViewBox
+	transform := ui.Scaling(scale, scale).Then(ui.Translation(r.X, r.Y))
+	if mirror {
+		transform = ui.Translation(vectorViewBox, 0).Then(ui.Scaling(-1, 1)).
+			Then(ui.Scaling(scale, scale)).Then(ui.Translation(r.X, r.Y))
 	}
-	vectorDrawCache[k] = fn
-	vectorDrawMu.Unlock()
-	return fn
+	p.Transform(transform.Around(0, 0), func() {
+		drawVectorIcon(p, v, tok.Dark, size, spec)
+	})
 }
 
 func vectorGlyph(icon Icon, size float32, spec GlyphSpec) ui.Element {
@@ -212,6 +182,7 @@ func vectorGlyph(icon Icon, size float32, spec GlyphSpec) ui.Element {
 			}
 		})
 	})
+	v, mirror, disabled := icon.Vector, icon.Mirror, spec.Disabled
 	if spec.ColorFunc != nil {
 		var curColor s.Color
 		colorFn := spec.ColorFunc
@@ -219,38 +190,15 @@ func vectorGlyph(icon Icon, size float32, spec GlyphSpec) ui.Element {
 			curColor = colorFn(TokensOf(c))
 			box.Repaint()
 		})
-		v, mirror, disabled := icon.Vector, icon.Mirror, spec.Disabled
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
-			if r.W <= 0 || r.H <= 0 || p.Preferences().HighContrast {
-				return
-			}
-			tok := TokensIn(p)
-			color := curColor
-			if color.IsSet() {
-				color = p.Theme().Resolve(color)
-			} else {
-				color = tok.Colors.Ink2
-			}
-			gs := GlyphSpec{Color: color, Disabled: disabled}
-			scale := r.W / vectorViewBox
-			transform := ui.Scaling(scale, scale).Then(ui.Translation(r.X, r.Y))
-			if mirror {
-				transform = ui.Translation(vectorViewBox, 0).Then(ui.Scaling(-1, 1)).
-					Then(ui.Scaling(scale, scale)).Then(ui.Translation(r.X, r.Y))
-			}
-			p.Transform(transform.Around(0, 0), func() {
-				drawVectorIcon(p, v, tok.Dark, size, gs)
-			})
+			paintVectorIcon(p, r, v, mirror, size, curColor, disabled)
 		})
 		return box
 	}
-	box.Draw(vectorDrawFn(vectorDrawKey{
-		v:        icon.Vector,
-		mirror:   icon.Mirror,
-		size:     size,
-		color:    spec.Color,
-		disabled: spec.Disabled,
-	}))
+	color := spec.Color
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		paintVectorIcon(p, r, v, mirror, size, color, disabled)
+	})
 	return box
 }
 

@@ -111,11 +111,11 @@ func styleToastRoot(root ui.Element, title, kind string) {
 
 func toastBody(kind, title, desc, action string, makeAction, makeClose func() ui.Element) {
 	c := ui.Current()
-	iconTone := toneFromType(defaultLightTokens, kind)
+	icon := toneIcon(Tone{kind: toneKindFromType(kind)})
 	toneInk := s.TextColor(func() s.Color {
 		return toneFromType(TokensOf(c), kind).Ink
 	})
-	GlyphDynamic(toneIcon(iconTone), IconSizes.M, func(tok *Tokens) s.Color {
+	GlyphDynamic(icon, IconSizes.M, func(tok *Tokens) s.Color {
 		return toneFromType(tok, kind).Ink
 	}).Style(s.NoShrink(true))
 	ui.Column().Style(toastColStyle).Children(func() {
@@ -148,6 +148,21 @@ func toneType(tone Tone) string {
 		return "danger"
 	default:
 		return "neutral"
+	}
+}
+
+func toneKindFromType(kind string) toneKind {
+	switch kind {
+	case "success":
+		return toneSuccess
+	case "accent", "info":
+		return toneAccent
+	case "warning":
+		return toneWarning
+	case "danger", "error":
+		return toneDanger
+	default:
+		return toneNeutral
 	}
 }
 

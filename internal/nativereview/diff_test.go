@@ -437,3 +437,59 @@ func TestDiffLineNumbersMeetWCAGAAInTheLightDiff(t *testing.T) {
 	}
 	uitest.AssertReactiveClean(t, tt)
 }
+
+func TestDiffRendersInDarkModeAndNonDefaultSpace(t *testing.T) {
+	jia, ok := portrait.SpaceNamed("JiaWood")
+	if !ok {
+		t.Fatal("missing JiaWood space")
+	}
+	spaceSig := ui.NewSignal(portrait.DefaultSpace)
+	darkSig := ui.NewSignal(false)
+	hunks := fixtureHunks()
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		ui.Effect(func() {
+			c.SetTheme(portrait.Resolve(spaceSig.Get(), darkSig.Get()).Theme)
+		})
+		ui.Column().Style(
+			style.Width(style.Fill),
+			style.Height(style.Fill),
+			portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Paper }),
+			style.Padding(8),
+		).Children(func() {
+			drawDiff(hunks, nil)
+		})
+	}, 640, 600)
+	tt.Frame()
+	lightInsert := find(t, tt, "inserted line")
+	lightPx := pixel(tt.Image(), 1, lightInsert.X+lightInsert.W-4, lightInsert.Y+lightInsert.H/2)
+
+	spaceSig.Set(jia)
+	darkSig.Set(true)
+	tt.Frame()
+	tok := portrait.Resolve(jia, true)
+	img := tt.Image()
+	bg := pixel(img, 1, 2, 2)
+	wantPaper := [3]int{int(tok.Colors.Paper.R), int(tok.Colors.Paper.G), int(tok.Colors.Paper.B)}
+	if !close3(bg, wantPaper) {
+		t.Fatalf("dark JiaWood background = %v, want %v", bg, wantPaper)
+	}
+	insertBox := find(t, tt, "inserted line")
+	deleteBox := find(t, tt, "removed line")
+	insertPx := pixel(img, 1, insertBox.X+insertBox.W-4, insertBox.Y+insertBox.H/2)
+	deletePx := pixel(img, 1, deleteBox.X+deleteBox.W-4, deleteBox.Y+deleteBox.H/2)
+	wantInsertC := tok.Diff.Insert.Over(tok.Colors.Paper)
+	wantDeleteC := tok.Diff.Delete.Over(tok.Colors.Paper)
+	wantInsert := [3]int{int(wantInsertC.R), int(wantInsertC.G), int(wantInsertC.B)}
+	wantDelete := [3]int{int(wantDeleteC.R), int(wantDeleteC.G), int(wantDeleteC.B)}
+	if !close3(insertPx, wantInsert) {
+		t.Fatalf("dark JiaWood insert tint = %v, want %v (light was %v)", insertPx, wantInsert, lightPx)
+	}
+	if !close3(deletePx, wantDelete) {
+		t.Fatalf("dark JiaWood delete tint = %v, want %v", deletePx, wantDelete)
+	}
+	if close3(insertPx, lightPx) {
+		t.Fatalf("dark JiaWood insert tint %v matched light default %v", insertPx, lightPx)
+	}
+	uitest.AssertReactiveClean(t, tt)
+}

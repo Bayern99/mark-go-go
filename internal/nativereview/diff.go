@@ -11,8 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var diffLayout = portrait.Resolve(portrait.DefaultSpace, false).Diff
-
 type diffSides struct{ before, after string }
 
 func (s diffSides) known() bool { return s.before != "" || s.after != "" }
@@ -53,7 +51,7 @@ func drawDiffSidesWithVer(hunks []review.DiffHunk, decisions map[string]review.H
 	if decisions != nil && ver == nil {
 		ver = ui.NewSignal(uint64(0))
 	}
-	ui.ScrollView().Style(style.MaxHeight(diffLayout.PanelMax), style.MinHeight(diffLayout.PanelMin)).Label("Document diff").Children(func() {
+	ui.ScrollView().Style(style.MaxHeight(portrait.Diff.PanelMax), style.MinHeight(portrait.Diff.PanelMin)).Label("Document diff").Children(func() {
 		ui.Column().Style(style.Gap(8)).Children(func() {
 			for i, h := range hunks {
 				drawHunk(i, h, decisions, ver, sides)
@@ -77,7 +75,7 @@ func drawHunk(index int, h review.DiffHunk, decisions map[string]review.HunkDeci
 	ui.Column().Key(key).Style(
 		style.BorderWidth(0.5),
 		borderColor,
-		style.Radius(diffLayout.Radius),
+		style.Radius(portrait.Diff.Radius),
 		style.Overflow(style.Clip),
 		portrait.BackgroundStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Paper }),
 	).Children(func() {
@@ -91,7 +89,7 @@ func drawHunk(index int, h review.DiffHunk, decisions map[string]review.HunkDeci
 			style.BorderWidth(0, 0, 1, 0),
 		).Children(func() {
 			ui.Text(h.Header).Style(
-				diffLayout.Range.Attr(),
+				portrait.Diff.Range.Attr(),
 				portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Ink3 }),
 				style.FontFeatures("tnum"),
 			)
@@ -101,7 +99,7 @@ func drawHunk(index int, h review.DiffHunk, decisions map[string]review.HunkDeci
 					conflict += ": " + h.ConflictReason
 				}
 				ui.Text(conflict).Style(
-					diffLayout.Conflict.Attr(),
+					portrait.Diff.Conflict.Attr(),
 					style.Wrap(true),
 					style.FontWeight(500),
 					portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Danger }),
@@ -141,8 +139,8 @@ func diffLine(index int, line review.DiffLine, marks diffMarks) {
 			label = strconv.Itoa(n)
 		}
 		ui.Text(label).Style(
-			diffLayout.Lines.Attr(),
-			style.Width(diffLayout.NumberWidth),
+			portrait.Diff.Lines.Attr(),
+			style.Width(portrait.Diff.NumberWidth),
 			style.TextAlign(style.End),
 			style.FontFeatures("tnum"),
 			portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Ink2 }),
@@ -160,13 +158,13 @@ func diffLine(index int, line review.DiffLine, marks diffMarks) {
 		number(line.OldLine)
 		number(line.NewLine)
 		ui.Text(sigil).Style(
-			diffLayout.Lines.Attr(),
-			style.Width(diffLayout.SigilWidth),
+			portrait.Diff.Lines.Attr(),
+			style.Width(portrait.Diff.SigilWidth),
 			style.TextAlign(style.Center),
 			sigilColor,
 		).AccessHidden(true)
 		content := ui.Text(line.Text).Style(
-			diffLayout.Lines.Attr(),
+			portrait.Diff.Lines.Attr(),
 			style.Wrap(true),
 			style.Grow(1),
 			style.Shrink(1),
@@ -180,14 +178,14 @@ func diffLine(index int, line review.DiffLine, marks diffMarks) {
 		}
 		if marks.glyphs != "" {
 			ui.Text(marks.glyphs).Style(
-				diffLayout.Lines.Attr(),
+				portrait.Diff.Lines.Attr(),
 				style.NoShrink(true),
 				portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Ink3 }),
 			).AccessHidden(true)
 		}
 		if marks.eof {
 			ui.Text("no newline at end").Style(
-				diffLayout.Lines.Attr(),
+				portrait.Diff.Lines.Attr(),
 				style.NoShrink(true),
 				portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Ink3 }),
 			).AccessHidden(true)

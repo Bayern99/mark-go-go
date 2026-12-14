@@ -326,22 +326,36 @@ func backendPrompt(backend genui.Backend) string {
 	}
 }
 
-func statusLook(tok *portrait.Tokens, status genui.ProbeResult) (string, portrait.Tone) {
+func statusLabel(status genui.ProbeResult) string {
 	switch status.Status {
 	case genui.AgentReady:
-		return "Ready", tok.Tones.Success
+		return "Ready"
 	case genui.AgentLoginRequired:
-		return "Needs sign-in", tok.Tones.Warning
+		return "Needs sign-in"
 	case genui.AgentUnknown:
-		return "Unverified", tok.Tones.Neutral
+		return "Unverified"
 	case genui.AgentOutdated:
-		return "Update needed", tok.Tones.Danger
+		return "Update needed"
 	case genui.AgentMissing:
-		return "Not installed", tok.Tones.Danger
+		return "Not installed"
 	case genui.AgentFailed:
-		return "Not working", tok.Tones.Danger
+		return "Not working"
 	default:
-		return "Not checked", tok.Tones.Neutral
+		return "Not checked"
+	}
+}
+
+func statusLook(tok *portrait.Tokens, status genui.ProbeResult) (string, portrait.Tone) {
+	label := statusLabel(status)
+	switch status.Status {
+	case genui.AgentReady:
+		return label, tok.Tones.Success
+	case genui.AgentLoginRequired:
+		return label, tok.Tones.Warning
+	case genui.AgentOutdated, genui.AgentMissing, genui.AgentFailed:
+		return label, tok.Tones.Danger
+	default:
+		return label, tok.Tones.Neutral
 	}
 }
 
@@ -353,8 +367,7 @@ func (p *panel) backendStatusLabel(id string) string {
 	if state.busy {
 		return "Testing…"
 	}
-	label, _ := statusLook(defaultTokens, state.probe)
-	return label
+	return statusLabel(state.probe)
 }
 
 func (p *panel) drawBackendStatus(tok *portrait.Tokens, id string) ui.Element {

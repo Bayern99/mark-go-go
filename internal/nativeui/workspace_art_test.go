@@ -37,6 +37,7 @@ func TestPageArtworkCanBeChangedAndAdaptsToTheReader(t *testing.T) {
 	w.documents = map[string]*openDocument{"a": {
 		source: source, published: source.Version(), scrollYPublished: true,
 	}}
+	w.syncSignals()
 	t.Cleanup(func() { store.ReleaseWindow(w.shell.WindowID) })
 	app := ui.NewTester(w.View, 1280, 820)
 	selectArtwork := func(label string) {

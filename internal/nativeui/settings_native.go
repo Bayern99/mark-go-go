@@ -604,19 +604,16 @@ func (s *Shell) spaceGallery(a Actions, groups [][]portrait.Space) {
 
 	grid.Children(func() {
 		type galleryKey struct {
-			cols   int
-			dark   bool
-			thumbs uint64
+			cols int
+			dark bool
 		}
 		ui.DynamicOn(func() galleryKey {
-			dark := portrait.TokensOf(c).Dark
 			return galleryKey{
-				cols:   portrait.SpaceGalleryColumns(gridSize.Get().Width),
-				dark:   dark,
-				thumbs: s.thumbTick.Get(),
+				cols: portrait.SpaceGalleryColumns(gridSize.Get().Width),
+				dark: portrait.TokensOf(c).Dark,
 			}
 		}, func(k galleryKey) {
-			thumbnails := s.appearanceThumbnails(c)
+			s.appearanceThumbnails(c, k.dark)
 			var rows [][]portrait.Space
 			var spans []int
 			for _, group := range groups {
@@ -639,19 +636,19 @@ func (s *Shell) spaceGallery(a Actions, groups [][]portrait.Space) {
 				).Children(func() {
 					for x, space := range row {
 						x, space := x, space
-						var thumbnail *ui.Bitmap
-						if thumbnails != nil {
-							thumbnail, _ = thumbnails.CachedThumb(space, k.dark)
-						}
 						selected := func() bool { return s.currentSpace().Name == space.Name }
-						tile := portrait.SpaceCardReactive(space, selected, k.dark, thumbnail)
-						tile.OnClick(func() {
-							if a.SetSpace != nil {
-								s.noteSpaceTrigger(false)
-								a.SetSpace(space.Name)
-							}
+						ui.DynamicOn(func() *ui.Bitmap {
+							return s.cachedThumb(space, k.dark)
+						}, func(thumbnail *ui.Bitmap) {
+							tile := portrait.SpaceCardReactive(space, selected, k.dark, thumbnail)
+							tile.OnClick(func() {
+								if a.SetSpace != nil {
+									s.noteSpaceTrigger(false)
+									a.SetSpace(space.Name)
+								}
+							})
+							focus.bind(tile, rows, x, y)
 						})
-						focus.bind(tile, rows, x, y)
 					}
 					for extra := len(row); extra < spans[y]; extra++ {
 						ui.Box().Style(style.Grow(1), style.MinWidth(0)).AccessHidden(true)

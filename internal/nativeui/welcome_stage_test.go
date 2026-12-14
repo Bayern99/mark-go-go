@@ -341,9 +341,7 @@ func TestWelcomePlateReleasesPixelsOnlyAfterPaintAndAcrossReload(t *testing.T) {
 	if !ok || second == nil || second == first {
 		t.Fatalf("reloaded bitmap = %p (first %p), want a distinct bitmap", second, first)
 	}
-	if shell.plateTick != nil {
-		shell.plateTick.Update(func(v uint64) uint64 { return v + 1 })
-	}
+	shell.syncPlates(shell.mountedCtx, false)
 	app.Frame()
 	if shell.platePainted != second || shell.plateReleased != second {
 		t.Fatalf("after reload paint: painted=%p released=%p, want %p", shell.platePainted, shell.plateReleased, second)

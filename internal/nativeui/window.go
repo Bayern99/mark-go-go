@@ -40,6 +40,16 @@ type openDocument struct {
 	sections             []workspace.Section
 }
 
+type activeDocEntry struct {
+	id  string
+	doc *openDocument
+}
+
+type dialogView struct {
+	dialog *windowDialog
+	busy   bool
+}
+
 type Window struct {
 	host             *workspace.Service
 	win              *mygo.Window
@@ -48,15 +58,12 @@ type Window struct {
 	cancel           context.CancelFunc
 	snapshot         workspace.WorkspaceSnapshot
 	documents        map[string]*openDocument
-	focusSource      bool
-	focusSourceTick  *ui.Signal[uint64]
+	sourceFocus      *ui.Signal[bool]
 	toasts           []portrait.ToastSpec
 	notices          []toastNotice
 	noticeMu         sync.Mutex
-	toastTick        *ui.Signal[uint64]
 	onDraw           []func()
 	drawMu           sync.Mutex
-	onDrawTick       *ui.Signal[uint64]
 	shell            Shell
 	state            *ShellState
 	editorTokens     *ui.Signal[portrait.EditorTokens]
@@ -91,8 +98,7 @@ type Window struct {
 	spacesRoot       string
 	spacesWorkspaces []string
 	spacesRecents    []string
-	dialog           *ui.Signal[*windowDialog]
-	dialogTick       *ui.Signal[uint64]
+	dialog           *ui.Signal[dialogView]
 	alerts           []*windowDialog
 	focusReturn      ui.Element
 	closing          map[string]bool
@@ -103,7 +109,7 @@ type Window struct {
 	actionsReady     bool
 	cachedActions    Actions
 	cachedDocSlot    func()
-	activeDocTick    *ui.Signal[uint64]
+	activeDoc        *ui.Signal[activeDocEntry]
 	savedSplits      windowSplitSizes
 }
 
@@ -151,16 +157,13 @@ const visualSaveFailureMessage = "Display preferences couldn’t be saved. Your 
 
 func newWindow(host *workspace.Service) *Window {
 	w := &Window{
-		host:            host,
-		documents:       make(map[string]*openDocument),
-		state:           NewShellState(Model{}),
-		editorTokens:    ui.NewSignal(portrait.EditorFor(16, 13, portrait.DefaultReadingWidth)),
-		dialog:          ui.NewSignal[*windowDialog](nil),
-		dialogTick:      ui.NewSignal(uint64(0)),
-		toastTick:       ui.NewSignal(uint64(0)),
-		onDrawTick:      ui.NewSignal(uint64(0)),
-		activeDocTick:   ui.NewSignal(uint64(0)),
-		focusSourceTick: ui.NewSignal(uint64(0)),
+		host:         host,
+		documents:    make(map[string]*openDocument),
+		state:        NewShellState(Model{}),
+		editorTokens: ui.NewSignal(portrait.EditorFor(16, 13, portrait.DefaultReadingWidth)),
+		dialog:       ui.NewSignal(dialogView{}),
+		activeDoc:    ui.NewSignal(activeDocEntry{}),
+		sourceFocus:  ui.NewSignal(false),
 	}
 	initShell(&w.shell)
 	return w
@@ -420,6 +423,8 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 			windowOrder = slices.DeleteFunc(windowOrder, func(native *mygo.Window) bool { return native == w.win })
 		})
 		w.RefreshPandoc()
+		w.refresh()
+		w.syncSignals()
 	})
 	if w.win == nil {
 		w.win = mygo.NewWindow(opts)
@@ -466,7 +471,7 @@ func (w *Window) refresh() {
 			delete(w.documents, id)
 			delete(w.shell.scrolls, "outline:"+id)
 			delete(w.shell.openCheckpoints, id)
-			delete(w.shell.selectedOutline, id)
+			w.shell.deleteSelectedOutline(id)
 		}
 	}
 	if id := next.ActiveID; id != "" && w.documents[id] == nil {
@@ -487,7 +492,6 @@ func (w *Window) refresh() {
 			lastScrollY:      snap.ScrollY,
 			scrollYPublished: true,
 		}
-		w.activeDocTick.Update(func(v uint64) uint64 { return v + 1 })
 	}
 	for _, info := range next.Documents {
 		if d := w.documents[info.ID]; d != nil {
@@ -534,8 +538,7 @@ func (w *Window) refresh() {
 }
 
 func (w *Window) requestSourceFocus() {
-	w.focusSource = true
-	w.focusSourceTick.Update(func(v uint64) uint64 { return v + 1 })
+	w.sourceFocus.Set(true)
 }
 
 func (w *Window) reload(s workspace.Snapshot) {
@@ -649,7 +652,9 @@ func (w *Window) Notify(spec portrait.ToastSpec) {
 		return
 	}
 	w.toasts = append(w.toasts, spec)
-	w.toastTick.Update(func(v uint64) uint64 { return v + 1 })
+	if w.uiCtx != nil {
+		w.uiCtx.Post(w.drainToasts)
+	}
 }
 
 type toastNotice func() (portrait.ToastSpec, bool)
@@ -873,6 +878,7 @@ func (w *Window) syncSignals() {
 	w.syncPreferenceCache(store)
 	w.editorTokens.Set(portrait.EditorFor(w.readingSize, w.codeSize, w.readingWidth))
 	d := w.documents[w.snapshot.ActiveID]
+	w.activeDoc.Set(activeDocEntry{id: w.snapshot.ActiveID, doc: d})
 	if d != nil {
 		if !d.tokensBound {
 			d.source.SetEditorTokens(w.editorTokens.Get)
@@ -976,18 +982,14 @@ func (w *Window) View() {
 	c := ui.Current()
 	w.uiCtx = c
 	c.SetMenuPresentation(ui.PopoverMenus)
-	var onDrawRev uint64
-	ui.Watch(func() uint64 {
-		_ = w.onDrawTick.Get()
-		onDrawRev++
-		return onDrawRev
-	}, func(_, prev uint64) {
-		w.runOnDraw()
-		if prev == 0 {
+	c.Post(func() {
+		if w.uiCtx == c {
+			w.runOnDraw()
 			if w.snapshot.ID == "" && w.host != nil {
 				w.refresh()
 			}
 			w.syncSignals()
+			w.drainToasts()
 		}
 	})
 	w.savedSplits = w.windowSplitSizes()
@@ -998,18 +1000,6 @@ func (w *Window) View() {
 		w.initCachedActions()
 	}
 
-	var toastRev uint64
-	ui.Watch(func() uint64 {
-		_ = w.toastTick.Get()
-		toastRev++
-		return toastRev
-	}, func(_, _ uint64) {
-		c.Post(func() {
-			if w.uiCtx == c {
-				w.drainToasts()
-			}
-		})
-	})
 	ui.Watch(func() bool {
 		return w.shell.outline.Get() || w.shell.command.visibleReactive()
 	}, func(want, _ bool) {
@@ -1067,20 +1057,14 @@ func (w *Window) initCachedActions() {
 	}
 	w.cachedDocSlot = func() {
 		c := ui.Current()
-		type activeDocKey struct {
-			id   string
-			tick uint64
-		}
-		ui.DynamicOn(func() activeDocKey {
-			return activeDocKey{id: w.state.Workspace.Get().ActiveID, tick: w.activeDocTick.Get()}
-		}, func(k activeDocKey) {
-			d := w.documents[k.id]
+		ui.DynamicOn(w.activeDoc.Get, func(entry activeDocEntry) {
+			d := entry.doc
 			if d == nil {
 				return
 			}
 			readOnly := func() bool {
 				for _, doc := range w.state.Workspace.Get().Documents {
-					if doc.ID == k.id {
+					if doc.ID == entry.id {
 						return doc.ReadOnly
 					}
 				}
@@ -1095,26 +1079,25 @@ func (w *Window) initCachedActions() {
 			}, func(ok, _ openingKey) {
 				d.source.SetOpeningImage(ok.enabled, ok.plate)
 			})
-			field := d.source.ViewReadOnly(readOnly).Key(portrait.BoxKey(k.id)).Ref(&w.focusReturn).
+			field := d.source.ViewReadOnly(readOnly).Key(portrait.BoxKey(entry.id)).Ref(&w.focusReturn).
 				Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
-			ui.Effect(func() {
-				_ = w.focusSourceTick.Get()
-				if w.focusSource {
+			ui.Watch(w.sourceFocus.Get, func(want, _ bool) {
+				if want {
 					if !w.shell.focusedTab {
 						field.Focus()
 					}
 					w.shell.focusedTab = false
-					w.focusSource = false
+					w.sourceFocus.Set(false)
 				}
 			})
 			ui.Watch(func() int {
 				_, head := d.source.SelectionUTF16()
 				return head
 			}, func(_, _ int) {
-				w.syncActiveDocumentState(k.id)
+				w.syncActiveDocumentState(entry.id)
 			})
 			field.ObserveInput(func(_ ui.InputEvent) {
-				c.Post(func() { w.syncActiveDocumentState(k.id) })
+				c.Post(func() { w.syncActiveDocumentState(entry.id) })
 			})
 			field.OnFocus(func(bool) {
 				w.updateMenu()

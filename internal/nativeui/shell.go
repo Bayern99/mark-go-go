@@ -1,7 +1,10 @@
 package nativeui
 
 import (
+	"maps"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/plates"
@@ -125,7 +128,6 @@ type Shell struct {
 	openingPlate    *ui.Signal[*ui.Bitmap]
 	sidebarArtwork  *ui.Signal[bool]
 	sidebarRelief   *ui.Signal[*ui.Bitmap]
-	artTick         *ui.Signal[uint64]
 	sidebarArtList  ui.Element
 	workspaceSearch ui.Element
 
@@ -171,11 +173,9 @@ type Shell struct {
 	leftToggle, rightToggle                 ui.Element
 	leftKeys, rightKeys, checkpointsKeys    portrait.KeyTrigger
 	queries                                 map[string]string
-	drills                                  map[string]string
-	drillTick                               *ui.Signal[uint64]
+	drills                                  *ui.Signal[map[string]string]
 	scrolls                                 map[string]*ui.ScrollState
-	virtualFocus                            map[string]string
-	virtualFocusTick                        *ui.Signal[uint64]
+	virtualFocus                            *ui.Signal[virtualFocusTarget]
 	navCache                                navEntriesCache
 	tabCacheDocs                            []tabDocKey
 	tabCacheLabels                          map[string]string
@@ -184,10 +184,9 @@ type Shell struct {
 	spaceMetaText                           string
 	thumbStore                              *plates.Store
 	thumbDark, thumbDrawn                   bool
-	thumbTick                               *ui.Signal[uint64]
+	thumbs                                  *ui.Signal[map[plates.Key]*ui.Bitmap]
 	openCheckpoints                         map[string]bool
-	selectedOutline                         map[string]int
-	selectedOutlineTick                     *ui.Signal[uint64]
+	selectedOutline                         *ui.Signal[map[string]int]
 	sidebarDocked, researchDocked           *ui.Signal[bool]
 	leftAnimCmd, rightAnimCmd               *ui.Signal[animCmd]
 	mountedCtx                              *ui.Context
@@ -203,10 +202,9 @@ type Shell struct {
 	plateAwaiting                           *ui.Signal[bool]
 	platePainted, plateReleased, shownPlate *ui.Bitmap
 	coverPlate                              *ui.Signal[*ui.Bitmap]
-	plateTick                               *ui.Signal[uint64]
 	workspaceCoverEnabled                   *ui.Signal[bool]
 	workspaceCover                          *ui.Signal[*ui.Bitmap]
-	workspaceThumbLimit                     ui.Point
+	workspaceThumbLimit                     *ui.Signal[ui.Point]
 	homeEntryKeyboard                       bool
 	homeEntryPhase                          *ui.Signal[entryPhase]
 	homeEntryOpacity                        float32
@@ -215,17 +213,27 @@ type Shell struct {
 	homeEntryPlate                          *ui.Signal[*ui.Bitmap]
 	homeEntryAnimCmd                        *ui.Signal[animCmd]
 
-	spaceKeyboard                     bool
-	spaceKeys                         portrait.KeyTrigger
-	sceneryPhase                      sceneryPhase
-	sceneryShownDark, sceneryFromDark bool
-	sceneryOpacity                    float32
-	sceneryShown, sceneryFrom         portrait.Space
-	sceneryFromColors                 portrait.Scenery
-	sceneryFromPlate                  *ui.Bitmap
-	sceneryFadeActive                 *ui.Signal[bool]
-	sceneryAnimCmd                    *ui.Signal[animCmd]
-	sceneryTick                       *ui.Signal[uint64]
+	spaceKeyboard  bool
+	spaceKeys      portrait.KeyTrigger
+	sceneryPhase   sceneryPhase
+	sceneryOpacity float32
+	sceneryFade    *ui.Signal[sceneryFadeState]
+	sceneryAnimCmd *ui.Signal[animCmd]
+}
+
+type virtualFocusTarget struct {
+	listKey string
+	itemKey string
+}
+
+type sceneryFadeState struct {
+	active     bool
+	from       portrait.Space
+	fromDark   bool
+	fromColors portrait.Scenery
+	fromPlate  *ui.Bitmap
+	shown      portrait.Space
+	shownDark  bool
 }
 
 type animCmd struct {
@@ -273,9 +281,11 @@ func initShell(s *Shell) {
 		s.WindowID = "shell"
 	}
 	s.queries = map[string]string{}
-	s.drills = map[string]string{}
+	s.drills = ui.NewSignalFunc(map[string]string{}, maps.Equal)
 	s.openCheckpoints = map[string]bool{}
-	s.selectedOutline = map[string]int{}
+	s.selectedOutline = ui.NewSignalFunc(map[string]int{}, maps.Equal)
+	s.virtualFocus = ui.NewSignal(virtualFocusTarget{})
+	s.thumbs = ui.NewSignalFunc(map[plates.Key]*ui.Bitmap{}, maps.Equal)
 	s.outline = ui.NewSignal(false)
 	s.navFocus = ui.NewSignal(false)
 	s.openDrawer = ui.NewSignal(drawerClosed)
@@ -302,26 +312,20 @@ func initShell(s *Shell) {
 	s.leftWidth = ui.NewSignal(portrait.Shell.SidebarWidth)
 	s.rightWidth = ui.NewSignal(portrait.Shell.ResearchWidth)
 	s.docsSplit = ui.NewSignal(float32(0))
-	s.drillTick = ui.NewSignal(uint64(0))
-	s.virtualFocusTick = ui.NewSignal(uint64(0))
-	s.selectedOutlineTick = ui.NewSignal(uint64(0))
 	s.sidebarDocked = ui.NewSignal(false)
 	s.researchDocked = ui.NewSignal(false)
 	s.openingEnabled = ui.NewSignal(false)
 	s.openingPlate = ui.NewSignal[*ui.Bitmap](nil)
 	s.sidebarArtwork = ui.NewSignal(false)
 	s.sidebarRelief = ui.NewSignal[*ui.Bitmap](nil)
-	s.artTick = ui.NewSignal(uint64(0))
-	s.thumbTick = ui.NewSignal(uint64(0))
 	s.plateAwaiting = ui.NewSignal(false)
 	s.coverPlate = ui.NewSignal[*ui.Bitmap](nil)
-	s.plateTick = ui.NewSignal(uint64(0))
 	s.workspaceCoverEnabled = ui.NewSignal(false)
 	s.workspaceCover = ui.NewSignal[*ui.Bitmap](nil)
+	s.workspaceThumbLimit = ui.NewSignal(ui.Point{})
 	s.homeEntryPhase = ui.NewSignal(entryIdle)
 	s.homeEntryPlate = ui.NewSignal[*ui.Bitmap](nil)
-	s.sceneryFadeActive = ui.NewSignal(false)
-	s.sceneryTick = ui.NewSignal(uint64(0))
+	s.sceneryFade = ui.NewSignal(sceneryFadeState{})
 	s.leftAnimCmd = ui.NewSignal(animCmd{})
 	s.rightAnimCmd = ui.NewSignal(animCmd{})
 	s.sceneryAnimCmd = ui.NewSignal(animCmd{})
@@ -358,8 +362,32 @@ func (s *Shell) setDocumentCapsuleGroup(v string) {
 	s.documentCapsuleGroup.Set(v)
 }
 
-func (s *Shell) bumpPlateTick() {
-	s.plateTick.Update(func(v uint64) uint64 { return v + 1 })
+func (s *Shell) setSelectedOutline(docID string, start int) {
+	next := maps.Clone(s.selectedOutline.Peek())
+	if next == nil {
+		next = map[string]int{}
+	}
+	next[docID] = start
+	s.selectedOutline.Set(next)
+}
+
+func (s *Shell) deleteSelectedOutline(docID string) {
+	cur := s.selectedOutline.Peek()
+	if _, ok := cur[docID]; !ok {
+		return
+	}
+	next := maps.Clone(cur)
+	delete(next, docID)
+	s.selectedOutline.Set(next)
+}
+
+func (s *Shell) clearSceneryFromPlate() {
+	fade := s.sceneryFade.Peek()
+	if fade.fromPlate == nil {
+		return
+	}
+	fade.fromPlate = nil
+	s.sceneryFade.Set(fade)
 }
 
 func (s *Shell) currentSpace() portrait.Space {
@@ -405,8 +433,8 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 	winSize := c.Size()
 	vibrancy := c.Vibrancy()
 
-	var syncRev uint64
-	ui.Watch(func() uint64 {
+	firstSync := true
+	ui.WatchFunc(func() struct{} {
 		_ = state.Page.Get()
 		_ = state.Workspace.Get()
 		_ = state.Preferences.Get()
@@ -422,18 +450,18 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 		_ = s.hideSidebar.Get()
 		_ = s.researchRequested.Get()
 		_ = s.openDrawer.Get()
-		_ = s.plateTick.Get()
-		_ = s.artTick.Get()
+		_ = s.workspaceThumbLimit.Get()
 		_ = s.homeEntryPhase.Get()
 		_ = winSize.Get()
-		syncRev++
-		return syncRev
-	}, func(_, prev uint64) {
+		return struct{}{}
+	}, func(_, _ struct{}) {
 		if s.mountedCtx != c {
 			return
 		}
-		s.syncShellState(c, state, a, winSize.Peek(), prev == 0)
-	})
+		initial := firstSync
+		firstSync = false
+		s.syncShellState(c, state, a, winSize.Peek(), initial)
+	}, nil)
 
 	ui.Watch(sceneryAnim.Get, func(op, _ float32) {
 		if s.mountedCtx != c || !s.sceneryPhase.active() {
@@ -563,7 +591,7 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 			portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink }),
 			style.Font(portrait.FontSans),
 			style.Dynamic(func() style.Attr {
-				_ = s.sceneryTick.Get()
+				fade := s.sceneryFade.Get()
 				translucent := translucentFn()
 				if s.showCover.Get() {
 					if s.coverPlate.Get() != nil {
@@ -573,10 +601,10 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 					}
 					return ui.GradientFill(nil)
 				}
-				if s.sceneryFadeActive.Get() && s.sceneryFromPlate == nil {
+				if fade.active && fade.fromPlate == nil {
 					op := sceneryAnim.Get()
 					if op > 0 {
-						return s.sceneryFromColors.Mix(s.sceneryShown.Scenery(s.dark), 1-op).Attr(translucent)
+						return fade.fromColors.Mix(fade.shown.Scenery(s.dark), 1-op).Attr(translucent)
 					}
 				}
 				sp := s.currentSpace()
@@ -586,14 +614,14 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 		)
 		scenery.Children(func() {
 			ui.Show(func() bool {
-				return !s.showCover.Get() && s.sceneryFadeActive.Get() && s.sceneryFromPlate != nil && sceneryAnim.Get() > 0
+				fade := s.sceneryFade.Get()
+				return !s.showCover.Get() && fade.active && fade.fromPlate != nil && sceneryAnim.Get() > 0
 			}, func() {
-				from := s.sceneryFrom
-				fromDark := s.sceneryFromDark
+				fade := s.sceneryFade.Peek()
 				ui.Box().Key("scenery-fade").Style(
 					style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
 					style.ZIndex(-1),
-					from.Scenery(fromDark).Attr(false),
+					fade.from.Scenery(fade.fromDark).Attr(false),
 					ui.LiveOpacity(sceneryAnim),
 				).IgnoreInput(true).AccessHidden(true)
 			})
@@ -683,8 +711,6 @@ func (s *Shell) syncShellState(c *ui.Context, state *ShellState, a Actions, sz u
 	prefs := state.Preferences.Peek()
 	feynman := state.Feynman.Peek()
 	gitOn := state.Git.Peek()
-	genui := state.GenUI.Peek()
-	msg := state.Message.Peek()
 	space := s.currentSpacePeek()
 	s.dark = portrait.TokensOf(c).Dark
 
@@ -751,7 +777,7 @@ func (s *Shell) syncShellState(c *ui.Context, state *ShellState, a Actions, sz u
 		s.history = append([]string{curActiveID}, slices.DeleteFunc(s.history, func(id string) bool { return id == curActiveID })...)
 	}
 
-	width, height := sz.Width, sz.Height
+	width := sz.Width
 	if width >= sidebarDocksAt && s.openDrawer.Peek() == drawerNavigation || width >= researchDocksAt && s.openDrawer.Peek() == drawerResearch {
 		s.showDrawer(drawerClosed)
 		c.DisableAnimations()
@@ -776,7 +802,7 @@ func (s *Shell) syncShellState(c *ui.Context, state *ShellState, a Actions, sz u
 	if s.settingsEntering {
 		s.captureSettingsFocus(a)
 		s.workspaceMenu.Set(false)
-		if s.shownPlate != nil || s.sceneryFromPlate != nil {
+		if s.shownPlate != nil || s.sceneryFade.Peek().fromPlate != nil {
 			s.clearSceneryFade()
 		}
 		s.shownPlate = nil
@@ -844,13 +870,6 @@ func (s *Shell) syncShellState(c *ui.Context, state *ShellState, a Actions, sz u
 		sendAnimCmd(s.rightAnimCmd, target, initial || !s.researchMotion || !portrait.Animates(false))
 	}
 
-	doc := activeDocument(w)
-	workspaceCoverEnabled := s.wantsWorkspaceCover(w, prefs, doc)
-	s.workspaceCoverEnabled.Set(workspaceCoverEnabled)
-	var workspaceCover *ui.Bitmap
-	if !workspaceCoverEnabled || s.artRequest.store != s.Plates || s.artRequest.space != space.Name || s.artRequest.dark != s.dark {
-		s.workspaceThumbLimit = ui.Point{}
-	}
 	if page == workspace.WindowPageWorkspace {
 		s.prepareHomeWorkspaceEntry(c, space)
 	} else if s.homeEntryPlate.Peek() != nil {
@@ -863,6 +882,29 @@ func (s *Shell) syncShellState(c *ui.Context, state *ShellState, a Actions, sz u
 		s.clearHomeWorkspaceEntry()
 	}
 
+	s.syncPlates(c, returning)
+}
+
+func (s *Shell) syncPlates(c *ui.Context, returning bool) {
+	if s.state == nil || c == nil {
+		return
+	}
+	w := s.state.Workspace.Peek()
+	page := s.state.Page.Peek()
+	prefs := s.state.Preferences.Peek()
+	msg := s.state.Message.Peek()
+	genui := s.state.GenUI.Peek()
+	size := c.Size().Peek()
+	width, height := size.Width, size.Height
+	s.dark = portrait.TokensOf(c).Dark
+	space := s.currentSpacePeek()
+	doc := activeDocument(w)
+	workspaceCoverEnabled := s.wantsWorkspaceCover(w, prefs, doc)
+	s.workspaceCoverEnabled.Set(workspaceCoverEnabled)
+	var workspaceCover *ui.Bitmap
+	if !workspaceCoverEnabled || s.artRequest.store != s.Plates || s.artRequest.space != space.Name || s.artRequest.dark != s.dark {
+		s.workspaceThumbLimit.Set(ui.Point{})
+	}
 	var coverPlate *ui.Bitmap
 	showCover := false
 	plateAwaiting := false
@@ -872,7 +914,7 @@ func (s *Shell) syncShellState(c *ui.Context, state *ShellState, a Actions, sz u
 		plateAwaiting = s.plateAwaiting.Peek()
 		showCover = coverPlate != nil || plateAwaiting
 	case workspaceCoverEnabled:
-		if s.workspaceThumbLimit.X == 0 {
+		if s.workspaceThumbLimit.Peek().X == 0 {
 			workspaceCover = s.loadFullPlate(c, space)
 		}
 	case page == workspace.WindowPageHome && s.settingsVisible:
@@ -890,7 +932,8 @@ func (s *Shell) syncShellState(c *ui.Context, state *ShellState, a Actions, sz u
 	}
 	s.showCover.Set(showCover)
 	if page != workspace.WindowPageHome && s.homeEntryPhase.Peek() == entryIdle {
-		s.shownPlate, s.sceneryFromPlate = nil, nil
+		s.shownPlate = nil
+		s.clearSceneryFromPlate()
 	}
 	s.syncWorkspaceArt(c, page, space, doc, genui, prefs)
 
@@ -964,37 +1007,63 @@ func (s *Shell) selectSettingsPage(route string) {
 }
 
 func (s *Shell) drillTo(root, dir string) {
-	if root == "" || dir == "" || dir == root {
-		delete(s.drills, root)
-	} else {
-		s.drills[root] = dir
+	next := maps.Clone(s.drills.Peek())
+	if next == nil {
+		next = map[string]string{}
 	}
-	s.drillTick.Update(func(v uint64) uint64 { return v + 1 })
+	if root == "" || dir == "" || dir == root {
+		delete(next, root)
+	} else if rel, err := filepath.Rel(root, dir); err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		delete(next, root)
+	} else {
+		next[root] = filepath.Clean(dir)
+	}
+	s.drills.Set(next)
 }
 
 func themed(t func() *ui.Theme) ui.Element {
 	return ui.Themed(t).Style(style.Background(portrait.Clear))
 }
 
-func (s *Shell) appearanceThumbnails(c *ui.Context) *plates.Store {
+func (s *Shell) cachedThumb(space portrait.Space, dark bool) *ui.Bitmap {
+	key := plates.Key{Base: space.PlateBase, Dark: dark}
+	if bmp := s.thumbs.Get()[key]; bmp != nil {
+		return bmp
+	}
+	if s.Plates != nil {
+		bmp, _ := s.Plates.CachedThumb(space, dark)
+		return bmp
+	}
+	return nil
+}
+
+func (s *Shell) appearanceThumbnails(c *ui.Context, dark bool) {
 	store := s.Plates
 	if store == nil {
-		return nil
+		return
 	}
 	s.thumbDrawn = true
-	if s.thumbStore == store && s.thumbDark == s.dark {
-		return store
+	if s.thumbStore == store && s.thumbDark == dark {
+		return
 	}
 	if s.thumbStore != nil && s.thumbStore != store {
 		s.thumbStore.CancelThumbnails(s.WindowID)
 	}
-	s.thumbStore, s.thumbDark = store, s.dark
-	store.PrefetchThumbnails(s.WindowID, s.dark, func() {
+	s.thumbStore, s.thumbDark = store, dark
+	store.PrefetchThumbnails(s.WindowID, dark, func() {
 		c.Post(func() {
-			s.thumbTick.Update(func(v uint64) uint64 { return v + 1 })
+			next := maps.Clone(s.thumbs.Peek())
+			if next == nil {
+				next = map[plates.Key]*ui.Bitmap{}
+			}
+			for _, sp := range portrait.Spaces {
+				if bmp, ok := store.CachedThumb(sp, dark); ok && bmp != nil {
+					next[plates.Key{Base: sp.PlateBase, Dark: dark}] = bmp
+				}
+			}
+			s.thumbs.Set(next)
 		})
 	})
-	return store
 }
 
 func spaceOf(m Model) portrait.Space { return spaceNamed(m, m.Workspace.Root) }
@@ -1010,12 +1079,15 @@ func (s *Shell) noteSpaceTrigger(keyboard bool) {
 }
 
 func (s *Shell) syncScenery(c *ui.Context, space portrait.Space, plate *ui.Bitmap) {
+	fade := s.sceneryFade.Peek()
 	if s.sceneryPhase == sceneryUnset {
 		s.sceneryPhase = sceneryStill
-		s.sceneryShown, s.sceneryShownDark, s.shownPlate = space, s.dark, plate
+		s.shownPlate = plate
+		fade.shown, fade.shownDark = space, s.dark
+		s.sceneryFade.Set(fade)
 		return
 	}
-	if space == s.sceneryShown && s.dark == s.sceneryShownDark {
+	if space == fade.shown && s.dark == fade.shownDark {
 		if plate != nil {
 			s.shownPlate = plate
 		}
@@ -1026,46 +1098,47 @@ func (s *Shell) syncScenery(c *ui.Context, space portrait.Space, plate *ui.Bitma
 	if s.spaceKeys.Live() || s.leftKeys.Live() || s.rightKeys.Live() {
 		keyboard = true
 	}
-	if !portrait.Animates(keyboard) || s.dark != s.sceneryShownDark || s.plateAwaiting.Peek() {
+	if !portrait.Animates(keyboard) || s.dark != fade.shownDark || s.plateAwaiting.Peek() {
 		s.clearSceneryFade()
-		s.sceneryShown, s.sceneryShownDark, s.shownPlate = space, s.dark, plate
+		s.shownPlate = plate
+		fade = s.sceneryFade.Peek()
+		fade.shown, fade.shownDark = space, s.dark
+		s.sceneryFade.Set(fade)
 		return
 	}
 	if !s.sceneryPhase.active() {
-		s.sceneryFrom, s.sceneryFromDark, s.sceneryFromPlate = s.sceneryShown, s.sceneryShownDark, s.shownPlate
-		s.sceneryFromColors = s.sceneryShown.Scenery(s.sceneryShownDark)
-	} else if plate == nil && s.shownPlate == nil && s.sceneryFromPlate == nil {
-		s.sceneryFromColors = s.sceneryColors()
+		fade.from, fade.fromDark, fade.fromPlate = fade.shown, fade.shownDark, s.shownPlate
+		fade.fromColors = fade.shown.Scenery(fade.shownDark)
+	} else if plate == nil && s.shownPlate == nil && fade.fromPlate == nil {
+		fade.fromColors = s.sceneryColors()
 		s.sceneryPhase = sceneryFadeStart
 	}
 	s.sceneryPhase = s.sceneryPhase.beginFade()
-	s.sceneryShown, s.sceneryShownDark, s.shownPlate = space, s.dark, plate
+	s.shownPlate = plate
+	fade.shown, fade.shownDark = space, s.dark
+	fade.active = true
 	sendAnimCmd(s.sceneryAnimCmd, 1, true)
 	s.sceneryOpacity = 1
-	s.sceneryFadeActive.Set(true)
+	s.sceneryFade.Set(fade)
 	c.After(0, func() {
 		if s.sceneryPhase == sceneryFadeStart {
 			s.sceneryPhase = s.sceneryPhase.step()
 			sendAnimCmd(s.sceneryAnimCmd, 0, false)
 		}
 	})
-	s.sceneryTick.Update(func(v uint64) uint64 { return v + 1 })
 }
 
 func (s *Shell) sceneryColors() portrait.Scenery {
-	return s.sceneryFromColors.Mix(s.sceneryShown.Scenery(s.dark), 1-s.sceneryOpacity)
+	fade := s.sceneryFade.Peek()
+	return fade.fromColors.Mix(fade.shown.Scenery(s.dark), 1-s.sceneryOpacity)
 }
 
 func (s *Shell) clearSceneryFade() {
 	s.sceneryPhase = s.sceneryPhase.clear()
 	s.sceneryOpacity = 0
-	s.sceneryFrom = portrait.Space{}
-	s.sceneryFromDark = false
-	s.sceneryFromColors = portrait.Scenery{}
-	s.sceneryFromPlate = nil
 	sendAnimCmd(s.sceneryAnimCmd, 0, true)
-	s.sceneryFadeActive.Set(false)
-	s.sceneryTick.Update(func(v uint64) uint64 { return v + 1 })
+	fade := s.sceneryFade.Peek()
+	s.sceneryFade.Set(sceneryFadeState{shown: fade.shown, shownDark: fade.shownDark})
 }
 
 func clamp(value, low, high float32) float32 { return max(low, min(value, high)) }

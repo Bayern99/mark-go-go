@@ -61,7 +61,6 @@ func (s *Shell) syncWorkspaceArt(c *ui.Context, page workspace.WindowPage, space
 					openingPlate, sidebarRelief := s.artLoad.Images()
 					s.openingPlate.Set(openingPlate)
 					s.sidebarRelief.Set(sidebarRelief)
-					s.artTick.Update(func(v uint64) uint64 { return v + 1 })
 				})
 			})
 		}

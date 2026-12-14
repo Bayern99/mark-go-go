@@ -50,12 +50,11 @@ func isCloseDialog(d *windowDialog) bool {
 }
 
 func (w *Window) activeDialog() *windowDialog {
-	return w.dialog.Peek()
+	return w.dialog.Peek().dialog
 }
 
 func (w *Window) setDialog(d *windowDialog) {
-	w.dialog.Set(d)
-	w.dialogTick.Update(func(v uint64) uint64 { return v + 1 })
+	w.dialog.Set(dialogView{dialog: d, busy: d != nil && d.busy})
 }
 
 func (w *Window) setClosing(ids []string, closing bool) {
@@ -332,9 +331,6 @@ func (w *Window) applyOnDraw(fn func()) {
 	w.drawMu.Lock()
 	w.onDraw = append(w.onDraw, fn)
 	w.drawMu.Unlock()
-	if w.onDrawTick != nil {
-		w.onDrawTick.Update(func(v uint64) uint64 { return v + 1 })
-	}
 }
 
 func (w *Window) runOnDraw() {

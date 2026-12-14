@@ -27,6 +27,7 @@ func SceneWindow(snapshot workspace.WorkspaceSnapshot, navigation workspace.NavS
 		doc.SetEditorTokens(w.editorTokens.Get)
 		w.documents[snapshot.ActiveID] = &openDocument{source: doc, published: doc.Version(), tokensBound: true}
 	}
+	w.syncSignals()
 	return w
 }
 
@@ -79,20 +80,12 @@ func (w *Window) DrawDialog() {
 	if w.sceneThemeSet && w.win == nil && w.shell.state == nil {
 		portrait.SetTheme(w.sceneSpace, w.sceneDark)
 	}
-	ui.Watch(w.onDrawTick.Get, func(_, _ uint64) {
-		w.runOnDraw()
-	})
-	type dialogKey struct {
-		d    *windowDialog
-		tick uint64
-	}
+	c.Post(w.runOnDraw)
 	themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Style(
 		s.Position(s.Absolute), s.Width(collapsible), s.Height(collapsible),
 	).Children(func() {
-		ui.DynamicOn(func() dialogKey {
-			return dialogKey{d: w.dialog.Get(), tick: w.dialogTick.Get()}
-		}, func(k dialogKey) {
-			w.mountActiveDialog(k.d)
+		ui.DynamicOn(w.dialog.Get, func(view dialogView) {
+			w.mountActiveDialog(view.dialog)
 		})
 	})
 }

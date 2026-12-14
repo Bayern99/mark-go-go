@@ -525,11 +525,7 @@ func (s *Shell) drawOutlineRow(section workspace.Section, outlineGroup string, a
 	})
 	row.OnClick(func() {
 		activeID := s.state.Workspace.Peek().ActiveID
-		if s.selectedOutline == nil {
-			s.selectedOutline = map[string]int{}
-		}
-		s.selectedOutline[activeID] = section.Start
-		s.selectedOutlineTick.Update(func(v uint64) uint64 { return v + 1 })
+		s.setSelectedOutline(activeID, section.Start)
 		s.closeDrawer(drawerNavigation)
 		if a.Reveal != nil {
 			a.Reveal(section.Start)
@@ -541,13 +537,13 @@ func (s *Shell) drawOutlineRow(section workspace.Section, outlineGroup string, a
 func (s *Shell) bindVirtualRowNav(listKey string, scrollTo func(int), scrollToEnd func(), row ui.Element, indexFn func() int, total func() int, keyAt func(int) string) {
 	c := ui.Current()
 	ui.Effect(func() {
-		_ = s.virtualFocusTick.Get()
+		target := s.virtualFocus.Get()
 		myKey := keyAt(indexFn())
-		if s.virtualFocus != nil && s.virtualFocus[listKey] == myKey {
+		if target.listKey == listKey && target.itemKey == myKey {
 			row.Focus()
 			c.Post(func() {
-				if s.virtualFocus != nil && s.virtualFocus[listKey] == myKey {
-					delete(s.virtualFocus, listKey)
+				if s.virtualFocus.Peek() == target {
+					s.virtualFocus.Set(virtualFocusTarget{})
 				}
 			})
 		}
@@ -581,11 +577,7 @@ func (s *Shell) bindVirtualRowNav(listKey string, scrollTo func(int), scrollToEn
 			}
 		}
 		if target >= 0 {
-			if s.virtualFocus == nil {
-				s.virtualFocus = map[string]string{}
-			}
-			s.virtualFocus[listKey] = keyAt(target)
-			s.virtualFocusTick.Update(func(v uint64) uint64 { return v + 1 })
+			s.virtualFocus.Set(virtualFocusTarget{listKey: listKey, itemKey: keyAt(target)})
 			return true
 		}
 		return false
@@ -594,16 +586,13 @@ func (s *Shell) bindVirtualRowNav(listKey string, scrollTo func(int), scrollToEn
 
 func (s *Shell) outlineList(a Actions, docked bool) {
 	activeStart := func() (int, bool) {
-		_ = s.selectedOutlineTick.Get()
 		sections := s.state.Sections.Get()
 		if s.state.HasDocumentOffset.Get() {
 			return activeSectionStart(sections, s.state.DocumentOffset.Get())
 		}
 		activeID := s.state.Workspace.Get().ActiveID
-		if s.selectedOutline != nil {
-			if start, ok := s.selectedOutline[activeID]; ok {
-				return start, true
-			}
+		if start, ok := s.selectedOutline.Get()[activeID]; ok {
+			return start, true
 		}
 		return -1, false
 	}
@@ -679,16 +668,15 @@ func (s *Shell) sidebarList(docked bool, list func() ui.Element) {
 }
 
 func (s *Shell) currentDir(root string) string {
-	if root == "" || s.drills == nil {
+	if root == "" {
 		return ""
 	}
-	dir := s.drills[root]
+	dir := s.drills.Get()[root]
 	if dir == "" {
 		return ""
 	}
 	rel, err := filepath.Rel(root, dir)
 	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-		delete(s.drills, root)
 		return ""
 	}
 	return filepath.Clean(dir)
@@ -1048,7 +1036,6 @@ func (s *Shell) files(a Actions, docked bool) {
 	})
 
 	visibleMemo := ui.NewMemoFunc(func() []workspace.NavEntry {
-		_ = s.drillTick.Get()
 		w := s.state.Workspace.Get()
 		nav := s.state.Navigation.Get()
 		if w.Kind != "folder" || strings.TrimSpace(s.query.Get()) != "" {
@@ -1070,7 +1057,6 @@ func (s *Shell) files(a Actions, docked bool) {
 	}, slices.Equal)
 
 	ui.Watch(func() bool {
-		_ = s.drillTick.Get()
 		w := s.state.Workspace.Get()
 		nav := s.state.Navigation.Get()
 		if w.Kind != "folder" {
@@ -1108,7 +1094,6 @@ func (s *Shell) files(a Actions, docked bool) {
 		virtual bool
 	}
 	ui.DynamicOn(func() filesModeKey {
-		_ = s.drillTick.Get()
 		w := s.state.Workspace.Get()
 		hasQ := strings.TrimSpace(s.query.Get()) != ""
 		dir := ""

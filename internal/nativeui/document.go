@@ -334,9 +334,17 @@ func (s *Shell) loadFullPlate(c *ui.Context, space portrait.Space) *ui.Bitmap {
 	store.SetWindowActive(s.WindowID)
 	_, busy := store.TryPrefetch(s.WindowID, space, s.dark, func(_ *ui.Bitmap, ok bool) {
 		done <- welcomePlateResult{key: key, ok: ok}
-		c.Post(s.bumpPlateTick)
+		c.Post(func() {
+			if s.mountedCtx == c {
+				s.syncPlates(c, false)
+			}
+		})
 	}, func() {
-		c.Post(s.bumpPlateTick)
+		c.Post(func() {
+			if s.mountedCtx == c {
+				s.syncPlates(c, false)
+			}
+		})
 	})
 	if busy {
 		s.plate.slotsBusy(key)
@@ -381,14 +389,14 @@ func (s *Shell) welcomeStage(a Actions, sceneryAnim *ui.Animated) {
 				}
 			})
 			ui.Show(func() bool {
-				return s.sceneryFadeActive.Get() && s.sceneryFromPlate != nil && sceneryAnim.Get() > 0
+				fade := s.sceneryFade.Get()
+				return fade.active && fade.fromPlate != nil && sceneryAnim.Get() > 0
 			}, func() {
-				from := s.sceneryFrom
-				fromPlate := s.sceneryFromPlate
-				if fromPlate == nil {
+				fade := s.sceneryFade.Peek()
+				if fade.fromPlate == nil {
 					return
 				}
-				fImg := ui.Image(fromPlate).Fit(ui.Cover).ObjectPosition(from.WelcomeFocalX(), from.FocalY)
+				fImg := ui.Image(fade.fromPlate).Fit(ui.Cover).ObjectPosition(fade.from.WelcomeFocalX(), fade.from.FocalY)
 				fImg.Style(
 					style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
 					ui.LiveOpacity(sceneryAnim),
@@ -714,8 +722,9 @@ func (s *Shell) syncWindowActivePlates(space portrait.Space, plate *ui.Bitmap) {
 		active[count] = plates.Key{Base: space.PlateBase, Dark: s.dark}
 		count++
 	}
-	if s.sceneryOpacity > 0 && s.sceneryFromPlate != nil {
-		active[count] = plates.Key{Base: s.sceneryFrom.PlateBase, Dark: s.sceneryFromDark}
+	fade := s.sceneryFade.Peek()
+	if s.sceneryOpacity > 0 && fade.fromPlate != nil {
+		active[count] = plates.Key{Base: fade.from.PlateBase, Dark: fade.fromDark}
 		count++
 	}
 	if s.homeEntryOpacity > 0 && s.homeEntryPlate.Peek() != nil && count < len(active) {
@@ -727,7 +736,7 @@ func (s *Shell) syncWindowActivePlates(space portrait.Space, plate *ui.Bitmap) {
 
 func (s *Shell) releasePlates() {
 	s.shownPlate = nil
-	s.sceneryFromPlate = nil
+	s.clearSceneryFromPlate()
 	s.platePainted = nil
 	s.plateReleased = nil
 	s.coverPlate.Set(nil)

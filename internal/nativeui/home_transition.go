@@ -71,9 +71,10 @@ func (s *Shell) prepareHomeWorkspaceEntry(c *ui.Context, space portrait.Space) {
 		return
 	}
 	if s.homeEntryPlate.Peek() == nil {
+		fade := s.sceneryFade.Peek()
 		s.homeEntryPlate.Set(s.shownPlate)
-		s.homeEntrySpace = s.sceneryShown
-		s.homeEntryDark = s.sceneryShownDark
+		s.homeEntrySpace = fade.shown
+		s.homeEntryDark = fade.shownDark
 	}
 	if !s.homeWorkspaceEntryAllowed(space, s.homeEntryKeyboard) {
 		if s.homeEntrySpace.PlateBase != "" && s.homeEntrySpace.PlateBase != space.PlateBase {
@@ -105,7 +106,8 @@ func (s *Shell) homeWorkspaceEntryAllowed(space portrait.Space, keyboard bool) b
 
 func (s *Shell) finishHomeWorkspaceEntry() {
 	if s.workspaceCoverEnabled.Peek() {
-		s.shownPlate, s.sceneryFromPlate = nil, nil
+		s.shownPlate = nil
+		s.clearSceneryFromPlate()
 		s.clearHomeWorkspaceEntry()
 		return
 	}

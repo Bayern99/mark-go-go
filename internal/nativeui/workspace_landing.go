@@ -13,7 +13,6 @@ func (s *Shell) workspaceBackdrop() {
 			style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(0), style.Right(0),
 			style.ZIndex(-1),
 			style.Dynamic(func() style.Attr {
-				_ = s.artTick.Get()
 				full := s.workspaceCover.Get()
 				opening := s.openingPlate.Get()
 				if full != nil || opening != nil {
@@ -29,7 +28,6 @@ func (s *Shell) workspaceBackdrop() {
 			}),
 		).IgnoreInput(true).AccessHidden(true)
 		ui.Effect(func() {
-			_ = s.artTick.Get()
 			_ = s.workspaceCover.Get()
 			_ = s.openingPlate.Get()
 			_ = s.currentSpace()
@@ -56,25 +54,20 @@ func (s *Shell) workspaceBackdrop() {
 			switch {
 			case full != nil && painted == full && s.platePainted != full:
 				s.platePainted = full
-				c.Post(func() {
-					s.releaseWorkspaceCover()
-					s.bumpPlateTick()
-				})
+				c.Post(s.releaseWorkspaceCover)
 			case full != nil && painted != nil && painted != full && s.homeEntryPhase.Peek() == entryIdle:
 				w, h := full.Size()
 				limit := ui.Point{X: float32(w) / 2, Y: float32(h) / 2}
 				c.Post(func() {
-					s.workspaceThumbLimit = limit
+					s.workspaceThumbLimit.Set(limit)
 					s.workspaceCover.Set(nil)
 					if store != nil {
 						store.SetWindowActive(s.WindowID)
 					}
-					s.bumpPlateTick()
 				})
-			case full == nil && s.workspaceThumbLimit.X > 0 && (r.W*p.Scale() > s.workspaceThumbLimit.X || r.H*p.Scale() > s.workspaceThumbLimit.Y):
+			case full == nil && s.workspaceThumbLimit.Peek().X > 0 && (r.W*p.Scale() > s.workspaceThumbLimit.Peek().X || r.H*p.Scale() > s.workspaceThumbLimit.Peek().Y):
 				c.Post(func() {
-					s.workspaceThumbLimit = ui.Point{}
-					s.bumpPlateTick()
+					s.workspaceThumbLimit.Set(ui.Point{})
 				})
 			}
 		})

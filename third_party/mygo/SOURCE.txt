@@ -15,7 +15,10 @@ and canceled quit recovery), native menu keyboard activation source and
 document history routing on macOS & Linux GTK 4, QuitEvent.Keyboard, Ctrl+Tab
 forwarding, MyGoWebView undo/redo validation, Window.CanEditContent/EditContent,
 macOS ProMotion & Metal frame pacing (preserving upstream #3405 display-link
-recreation and #2847 async glass present), Context.KeyboardInput, Tester.FindText,
+recreation and #2847 async glass present; ui/displaywait.go intentionally
+advances a waiting frame's scanout time/duration to the latest refresh so
+ProMotion PresentTime animations advance to the upcoming scanout instead of a
+stale past tick, differing from upstream TestPacedFrameWaitsForTheDisplay), Context.KeyboardInput, Tester.FindText,
 ui/{path,mask,gradient}.go transformed device-scale path flattening (flattenPath /
 pathRasterScale for crisp HiDPI SVG rendering),
 markdown.Theme.{CodeLabelSize,ListNumberSize,ImagePlaceholderSize},
@@ -33,7 +36,7 @@ line numbers move or compact, skip already-measured lines in measureWraps).
 Local patches are guarded by local_patches_test.go,
 document_group_test.go, menu_quit_test.go, internal/rope/text_local_test.go,
 ui/local_patches_test.go, ui/input_mode_test.go, ui/path_local_test.go,
-ui/pacing_test.go, internal/darwin/pacing_test.go,
+ui/display_wait_local_test.go, ui/pacing_test.go, internal/darwin/pacing_test.go,
 internal/gpu/metal/pacing_test.go, ui/markdown/theme_test.go,
 ui/editor/align_test.go, ui/editor/line_decorations_test.go,
 and ui/editor/local_patches_test.go. Upstream ui/path_test.go, ui/race_{on,off}_test.go

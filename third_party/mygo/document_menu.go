@@ -10,6 +10,7 @@ import (
 // which the File menu then has commands for.
 func hasDocuments() bool { return defaultDocKind() != nil }
 
+// documentRole performs a document's menu role, from the menu of win.
 func documentRole(role MenuRole, win *Window) {
 	k := defaultDocKind()
 	if k == nil {

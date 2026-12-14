@@ -119,6 +119,7 @@ func TestMyGoVendoredLocalPatchFilesPresent(t *testing.T) {
 		"third_party/mygo/document_group_test.go",
 		"third_party/mygo/local_patches_test.go",
 		"third_party/mygo/menu_quit_test.go",
+		"third_party/mygo/ui/display_wait_local_test.go",
 		"third_party/mygo/ui/input_mode_test.go",
 		"third_party/mygo/ui/local_patches_test.go",
 		"third_party/mygo/ui/path_local_test.go",

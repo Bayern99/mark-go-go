@@ -416,22 +416,6 @@ func (e *engine) layoutLayer(l *layer) {
 	}
 	switch side {
 	case SideBottom, SideTop:
-		below := e.height - margin - (a.Y + a.H + gap)
-		above := a.Y - gap - margin
-		if side == SideBottom && h > below && above > below {
-			side = SideTop
-		} else if side == SideTop && h > above && below > above {
-			side = SideBottom
-		}
-		room := below
-		if side == SideTop {
-			room = above
-		}
-		h = min(h, max(room, 0))
-		y = a.Y + a.H + gap
-		if side == SideTop {
-			y = a.Y - gap - h
-		}
 		x = along(a.X, a.W, w, e.layerWidth(l), rtl)
 		if l.anchor == 0 && a.W == 0 {
 			// At a point, as a context menu: after it, or before it
@@ -448,6 +432,27 @@ func (e *engine) layoutLayer(l *layer) {
 			}
 			x = max(min(x, room-w), margin)
 		}
+		top := e.layerTop(l, x, w, margin)
+		belowY := a.Y + a.H + gap
+		if top > margin && belowY < top {
+			belowY = top
+		}
+		below := e.height - margin - belowY
+		above := a.Y - gap - top
+		if side == SideBottom && h > below && above > below {
+			side = SideTop
+		} else if side == SideTop && h > above && below > above {
+			side = SideBottom
+		}
+		room := below
+		if side == SideTop {
+			room = above
+		}
+		h = min(h, max(room, 0))
+		y = belowY
+		if side == SideTop {
+			y = a.Y - gap - h
+		}
 	default:
 		right := e.layerWidth(l) - margin - (a.X + a.W + gap)
 		left := a.X - gap - margin
@@ -456,11 +461,15 @@ func (e *engine) layoutLayer(l *layer) {
 		} else if side == SideLeft && w > left && right > left {
 			side = SideRight
 		}
-		y = along(a.Y, a.H, h, e.height, false)
-		h = min(h, max(e.height-2*margin, 0))
 		x = a.X + a.W + gap
 		if side == SideLeft {
 			x = a.X - gap - w
+		}
+		top := e.layerTop(l, x, w, margin)
+		h = min(h, max(e.height-margin-top, 0))
+		y = along(a.Y, a.H, h, e.height, false)
+		if top > margin && y < top {
+			y = top
 		}
 	}
 	if l.side != side {
@@ -494,6 +503,37 @@ func (l *layer) flipped() (across, down bool) {
 		return false, false
 	}
 	return asked >= SideRight, asked <= SideTop
+}
+
+// layerTop returns the highest y at which an anchored layer spanning
+// [x, x+w] may sit, keeping clear of window controls in a hidden title bar
+// (TitleBar) as well as the window's top edge.
+func (e *engine) layerTop(l *layer, x, w, margin float32) float32 {
+	bar := e.currentTitleBar()
+	if bar.Left <= 0 && bar.Right <= 0 {
+		return margin
+	}
+	bottom := bar.Bottom
+	if bottom <= 0 {
+		bottom = bar.Height
+	}
+	if bottom <= 0 {
+		return margin
+	}
+	if bar.Left > 0 && x < bar.Left+margin || bar.Right > 0 && x+w > e.layerWidth(l)-bar.Right-margin {
+		return max(margin, bottom+margin)
+	}
+	return margin
+}
+
+func (e *engine) currentTitleBar() TitleBar {
+	if bar, ok := e.bar.(*reactive.Signal[TitleBar]); ok {
+		return bar.Peek()
+	}
+	if h, ok := e.host.(titleBarHost); ok {
+		return e.titleBar(h)
+	}
+	return TitleBar{}
 }
 
 // layerWidth returns the width l is laid out in: the window's, less the

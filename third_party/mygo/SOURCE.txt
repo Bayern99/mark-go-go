@@ -21,7 +21,8 @@ advances a waiting frame's scanout time/duration to the latest refresh so
 ProMotion PresentTime animations advance to the upcoming scanout instead of a
 stale past tick, differing from upstream TestPacedFrameWaitsForTheDisplay), Context.KeyboardInput, Tester.FindText,
 ui/{path,mask,gradient}.go transformed device-scale path flattening (flattenPath /
-pathRasterScale for crisp HiDPI SVG rendering),
+pathRasterScale for crisp HiDPI SVG rendering), ui/layer.go anchored layer placement
+avoiding hidden TitleBar window controls,
 markdown.Theme.{CodeLabelSize,ListNumberSize,ImagePlaceholderSize},
 internal/rope Text.LineOf fast leaf walk, and ui/editor exact-source buffers
 (NewSourceBuffer, joinSourceCRLF, ReplaceAtVersion, ReplaceCompositionAtVersion,

@@ -30,9 +30,10 @@ func TestPreviewTaskCheckboxKeyboardToggleAndFocusRing(t *testing.T) {
 	ringColor := color.RGBA{R: blend(focus.R, theme.Background.R), G: blend(focus.G, theme.Background.G), B: blend(focus.B, theme.Background.B), A: 255}
 	foundRing := false
 	r := node.Bounds
+	img := tt.Image()
 	for y := max(0, int(r.Y)-5); y < int(r.Y+r.H)+5; y++ {
 		for x := max(0, int(r.X)-5); x < int(r.X+r.W)+5; x++ {
-			px := tt.Image().RGBAAt(x, y)
+			px := img.RGBAAt(x, y)
 			distance := abs(int(px.R)-int(ringColor.R)) + abs(int(px.G)-int(ringColor.G)) + abs(int(px.B)-int(ringColor.B))
 			foundRing = foundRing || distance < 12
 		}
@@ -64,10 +65,11 @@ func TestPreviewAndPortraitCheckboxPixelsMatch(t *testing.T) {
 	if !previewOK || !standardOK || preview.Bounds.W != standard.Bounds.W || preview.Bounds.H != standard.Bounds.H {
 		t.Fatalf("checkbox bounds differ: preview=%+v portrait=%+v", preview.Bounds, standard.Bounds)
 	}
+	img := tt.Image()
 	for y := 0; y < int(preview.Bounds.H); y++ {
 		for x := 0; x < int(preview.Bounds.W); x++ {
-			a := tt.Image().RGBAAt(int(preview.Bounds.X)+x, int(preview.Bounds.Y)+y)
-			b := tt.Image().RGBAAt(int(standard.Bounds.X)+x, int(standard.Bounds.Y)+y)
+			a := img.RGBAAt(int(preview.Bounds.X)+x, int(preview.Bounds.Y)+y)
+			b := img.RGBAAt(int(standard.Bounds.X)+x, int(standard.Bounds.Y)+y)
 			if a != b {
 				t.Fatalf("checkbox pixel (%d,%d) differs: preview=%v portrait=%v", x, y, a, b)
 			}

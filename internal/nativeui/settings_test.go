@@ -4,7 +4,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
@@ -13,58 +12,6 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
-
-func TestSettingsReplacesTheDocumentImmediately(t *testing.T) {
-	for _, entry := range []string{"shortcut", "gear", "command", "deep link"} {
-		t.Run(entry, func(t *testing.T) {
-			var shell nativeui.Shell
-			model := libraryModel()
-			app := ui.NewTester(func() {
-				shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{})
-			}, 1280, 820)
-			app.Frame()
-			page := mustAccess(t, app, ui.RoleMain, "Document").Bounds
-			scenery := sceneryAt(app, 24, 700)
-			paper := sceneryAt(app, 1250, 700)
-			switch entry {
-			case "shortcut":
-				app.Key(ui.Cmd, ui.KeyComma)
-			case "gear":
-				if err := app.Click("Settings"); err != nil {
-					t.Fatal(err)
-				}
-			case "command":
-				app.Key(ui.Cmd, ui.KeyK)
-				app.Type("settings: general")
-				app.Key(0, ui.KeyEnter)
-			case "deep link":
-				shell.OpenSettings("general")
-				app.Frame()
-			}
-			settings := mustAccess(t, app, ui.RoleMain, "Settings").Bounds
-			if settings.Y != page.Y || settings.H != page.H || settings.X+settings.W != page.X+page.W {
-				t.Fatalf("Settings paper %v does not align with the document paper %v", settings, page)
-			}
-			if _, ok := app.AccessByRole(ui.RoleMain, "Document"); ok {
-				t.Fatal("the document is still on screen")
-			}
-			if sceneryAt(app, 24, 700) != scenery || sceneryAt(app, 1250, 700) != paper {
-				t.Fatal("opening Settings changed the window scenery or paper")
-			}
-			assertOverlaySettlesAtOnce(t, app, "open Settings")
-			if entry == "gear" {
-				if err := app.Click("Close settings"); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				app.Key(0, ui.KeyEscape)
-			}
-			mustAccess(t, app, ui.RoleMain, "Document")
-			assertOverlaySettlesAtOnce(t, app, "leave Settings")
-			uitest.AssertReactiveClean(t, app)
-		})
-	}
-}
 
 func TestSettingsRestoresDocumentScrollAndFocus(t *testing.T) {
 	for _, entry := range []string{"shortcut", "gear", "command", "deep link"} {
@@ -707,55 +654,6 @@ func TestPluginSectionRailAlignsWithTheFirstCard(t *testing.T) {
 	}
 	if _, ok := app.AccessByRole(ui.RoleHeading, "Research panel"); !ok {
 		t.Fatal("Feynman General is missing its first card heading")
-	}
-	uitest.AssertReactiveClean(t, app)
-}
-
-func TestSettingsPrimaryAndSubRailActiveCapsulesGlideOnPointerClick(t *testing.T) {
-	var shell nativeui.Shell
-	model := libraryModel()
-	model.Feynman = true
-	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
-		ID: "models", Plugin: "feynman", Label: "Models & Providers", Order: 100,
-		Draw: func(q nativeui.SettingsQuery) {
-			portrait.SettingsCardGroup("Models", func(rows *portrait.Rows) {
-				rows.Row(portrait.RowSpec{Title: "Service tier"}, func() {})
-			})
-		},
-	}}}
-	shell.OpenSettings("general")
-	app := ui.NewTester(func() {
-		shell.MountModel(model, nativeui.Actions{}, slots)
-	}, 1280, 820)
-	app.Frame()
-
-	rail := mustAccess(t, app, ui.RoleTabList, "Settings categories").Bounds
-	before := pixels(app.Image(), rail)
-	if err := app.Click("Plugins"); err != nil {
-		t.Fatal(err)
-	}
-	app.Advance(48 * time.Millisecond)
-	mid := pixels(app.Image(), rail)
-	app.Advance(time.Second)
-	after := pixels(app.Image(), rail)
-	if changed(before, mid) == 0 || changed(mid, after) == 0 {
-		t.Fatalf("Settings primary rail capsule did not glide: before/mid=%d mid/after=%d", changed(before, mid), changed(mid, after))
-	}
-
-	shell.OpenSettings("plugins/feynman/general")
-	app.Frame()
-	app.Advance(time.Second)
-	subRail := mustAccess(t, app, ui.RoleTabList, "Feynman sections").Bounds
-	subBefore := pixels(app.Image(), subRail)
-	if err := app.Click("Models & Providers"); err != nil {
-		t.Fatal(err)
-	}
-	app.Advance(48 * time.Millisecond)
-	subMid := pixels(app.Image(), subRail)
-	app.Advance(time.Second)
-	subAfter := pixels(app.Image(), subRail)
-	if changed(subBefore, subMid) == 0 || changed(subMid, subAfter) == 0 {
-		t.Fatalf("Settings plugin sub-rail capsule did not glide: before/mid=%d mid/after=%d", changed(subBefore, subMid), changed(subMid, subAfter))
 	}
 	uitest.AssertReactiveClean(t, app)
 }

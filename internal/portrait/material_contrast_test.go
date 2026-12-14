@@ -1,3 +1,5 @@
+//go:build premerge && !race
+
 package portrait_test
 
 import (
@@ -79,11 +81,12 @@ func TestCompositedDarkCapsulesMeetContrastAcrossSpaces(t *testing.T) {
 				}, 340, 160, ui.TesterOptions{Dark: true})
 				app.SetScale(2)
 				app.Frame()
+				img := app.Image()
 				for _, sample := range []struct {
 					name string
 					x, y int
 				}{{"GlassOverlay + GlassCapsule", 90, 80}, {"PaperCapsule", 250, 80}} {
-					pixel := app.Image().RGBAAt(2*sample.x, 2*sample.y)
+					pixel := img.RGBAAt(2*sample.x, 2*sample.y)
 					face := wcagColor(s.RGB(pixel.R, pixel.G, pixel.B))
 					for _, check := range []struct {
 						name  string
@@ -131,9 +134,10 @@ func TestEchoStatesAreDistinguishableAcrossSpaces(t *testing.T) {
 				}, 250, 80, ui.TesterOptions{Dark: dark})
 				app.MoveTo(ui.Point{X: 210, Y: 36})
 				app.Advance(time.Second)
+				img := app.Image()
 				colors := make([][4]float64, 4)
 				for i, x := range []int{30, 90, 150, 210} {
-					pixel := app.Image().RGBAAt(x, 36)
+					pixel := img.RGBAAt(x, 36)
 					colors[i] = wcagColor(s.RGB(pixel.R, pixel.G, pixel.B))
 				}
 				for _, check := range []struct {
@@ -165,13 +169,14 @@ func TestDarkenedLightSceneryAndOpaquePageAcrossSpaces(t *testing.T) {
 				})
 			}, 300, 220)
 			app.Frame()
+			img := app.Image()
 			for _, point := range [][2]int{{30, 30}, {150, 30}, {270, 30}, {30, 110}, {270, 110}, {30, 190}, {150, 190}, {270, 190}} {
-				pixel := app.Image().RGBAAt(point[0], point[1])
+				pixel := img.RGBAAt(point[0], point[1])
 				face := wcagColor(s.RGB(pixel.R, pixel.G, pixel.B))
 				assertWCAGContrast(t, "scenery Ink2", wcagContrast(wcagColor(tok.Colors.Ink2), face), 4.5)
 				assertWCAGContrast(t, "scenery Accent", wcagContrast(wcagColor(tok.Colors.Accent), face), 3)
 			}
-			pixel := app.Image().RGBAAt(150, 110)
+			pixel := img.RGBAAt(150, 110)
 			if got, want := s.RGB(pixel.R, pixel.G, pixel.B), tok.Colors.Paper; got != want {
 				t.Fatalf("Page center = %+v, want opaque Paper %+v", got, want)
 			}

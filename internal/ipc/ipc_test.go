@@ -247,6 +247,11 @@ func (l *logSink) String() string {
 
 func runShim(t *testing.T, socketPath, cwd string) *shimPipe {
 	t.Helper()
+	return runShimWithTimeout(t, socketPath, cwd, 5*time.Second)
+}
+
+func runShimWithTimeout(t *testing.T, socketPath, cwd string, dialTimeout time.Duration) *shimPipe {
+	t.Helper()
 	stdinR, stdinW := io.Pipe()
 	stdoutR, stdoutW := io.Pipe()
 	logs := &logSink{}
@@ -260,7 +265,7 @@ func runShim(t *testing.T, socketPath, cwd string) *shimPipe {
 			StdIn:       stdinR,
 			StdOut:      stdoutW,
 			StdErr:      logs,
-			DialTimeout: 5 * time.Second,
+			DialTimeout: dialTimeout,
 		})
 		_ = stdinR.CloseWithError(io.EOF)
 		stdoutW.Close()
@@ -433,7 +438,7 @@ func TestShimRenegotiatesALegacySessionAfterReconnect(t *testing.T) {
 			_ = ipc.WriteMessage(conn, map[string]any{"jsonrpc": "2.0", "id": msg["id"], "result": map[string]any{"protocolVersion": ipc.LegacyProtocolVersion, "ok": true}})
 		}
 	})
-	pipe := runShim(t, app.path, t.TempDir())
+	pipe := runShimWithTimeout(t, app.path, t.TempDir(), 150*time.Millisecond)
 	pipe.write(t, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"old","version":"1"}}}`)
 	if line := string(pipe.read(t)); !strings.Contains(line, `"protocolVersion":"2025-11-25"`) {
 		t.Fatalf("shim wrote %s, want the legacy handshake", line)
@@ -470,7 +475,7 @@ func TestShimGivesUpOnALegacyRenegotiationTheAppNeverAnswers(t *testing.T) {
 		}
 		_, _ = ipc.ReadMessage(in)
 	})
-	pipe := runShim(t, app.path, t.TempDir())
+	pipe := runShimWithTimeout(t, app.path, t.TempDir(), 150*time.Millisecond)
 	pipe.write(t, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"old","version":"1"}}}`)
 	pipe.read(t)
 	pipe.waitForStderr(t, "connection closed")

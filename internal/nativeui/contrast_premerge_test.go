@@ -1,4 +1,4 @@
-//go:build premerge || race
+//go:build premerge && !race
 
 package nativeui
 
@@ -169,4 +169,74 @@ func assertSettingsSurface(t *testing.T, img *image.RGBA, face ui.Rect, x float3
 	if !nearSettingsInk(got, want) {
 		t.Errorf("painted face at x=%.1f in %v: got %v, want %v", x, face, got, want)
 	}
+}
+
+func TestWuEarthToJiEarthKeepsSidebarContrast(t *testing.T) {
+	shell, _, _, app := newSceneryApp(t, "WuEarth", ui.Preferences{})
+	app.SetScale(settingsPixelScale)
+	chooseSpace(t, shell, app, "Ji Earth")
+	checkContrastFrame(t, app, "opening")
+	app.Advance(100 * time.Millisecond)
+	checkContrastFrame(t, app, "100ms")
+	app.Advance(portrait.Motion.Scenery)
+	checkContrastFrame(t, app, "settled")
+	uitest.AssertReactiveClean(t, app)
+}
+
+func checkContrastFrame(t *testing.T, app *ui.Tester, name string) {
+	t.Helper()
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	img := app.Image()
+	for _, tc := range []struct {
+		role    ui.AccessRole
+		label   string
+		ink     style.Color
+		minimum float64
+	}{
+		{ui.RoleTab, "One.md", tok.Colors.Ink, 7},
+		{ui.RoleTreeItem, "Edited.md", tok.Colors.Ink2, 4.5},
+	} {
+		face := settingsAccess(t, app, tc.role, tc.label).Bounds
+		text := settingsTextBounds(t, app, tc.label)
+		if err := settingsInkError(img, text, face, text.X+text.W+2, ui.Rect{}, tc.ink, tc.minimum); err != nil {
+			t.Errorf("%s %s: %v", name, tc.label, err)
+		}
+	}
+	row, ok := app.AccessByRole(ui.RoleTreeItem, "One.md")
+	if !ok {
+		t.Fatal("missing the selected file row")
+	}
+	iconSlot := ui.Rect{X: row.Bounds.X, Y: row.Bounds.Y, W: 32, H: row.Bounds.H}
+	if rectHasPaper(img, iconSlot) {
+		t.Errorf("%s selected file icon slot %v still has a paper-backed icon", name, iconSlot)
+	}
+	editedRow, ok := app.AccessByRole(ui.RoleTreeItem, "Edited.md")
+	if !ok {
+		t.Fatal("missing the edited file row")
+	}
+	badgeSlot := ui.Rect{X: editedRow.Bounds.X + editedRow.Bounds.W - 60, Y: editedRow.Bounds.Y, W: 60, H: editedRow.Bounds.H}
+	if !rectHasPaper(img, badgeSlot) {
+		t.Errorf("%s Edited status badge %v is not sitting on paper", name, badgeSlot)
+	}
+	tab, ok := app.AccessByRole(ui.RoleTab, "One.md")
+	if !ok {
+		t.Fatal("missing the selected document tab")
+	}
+	if !rectHasPaper(img, tab.Bounds) {
+		t.Errorf("%s selected tab is not sitting on an opaque sheet", name)
+	}
+}
+
+func rectHasPaper(img *image.RGBA, bounds ui.Rect) bool {
+	x0, y0 := int(settingsPixelScale*bounds.X), int(settingsPixelScale*bounds.Y)
+	x1, y1 := int(settingsPixelScale*(bounds.X+bounds.W)), int(settingsPixelScale*(bounds.Y+bounds.H))
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if uint8(r>>8) >= 252 && uint8(g>>8) >= 252 && uint8(b>>8) >= 252 {
+				return true
+			}
+		}
+	}
+	return false
 }

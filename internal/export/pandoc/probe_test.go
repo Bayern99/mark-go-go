@@ -85,53 +85,43 @@ func TestProbeExplicitInvalidPathDoesNotFallBack(t *testing.T) {
 
 func installFakeCommand(t *testing.T) {
 	t.Helper()
+	scriptPath := filepath.Join(t.TempDir(), "fake-pandoc.sh")
+	script := `#!/bin/sh
+if [ "$#" -eq 1 ] && [ "$1" = "--version" ]; then
+  printf 'pandoc 2.14.2\n'
+  exit 0
+fi
+if [ -n "${MGG_PANDOC_RECORD:-}" ]; then
+  printf '%s\n' "$@" > "$MGG_PANDOC_RECORD"
+fi
+if [ "${MGG_PANDOC_FAIL:-}" = "1" ]; then
+  printf '[WARNING] fake warning\nError producing PDF.\nfake exit 99\n' >&2
+  exit 99
+fi
+last=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-H" ] && [ -n "${MGG_PANDOC_HEADER:-}" ]; then
+    cp "$arg" "$MGG_PANDOC_HEADER"
+  fi
+  if [ "$prev" = "-o" ]; then
+    printf 'fake Pandoc output' > "$arg"
+  fi
+  prev="$arg"
+  last="$arg"
+done
+if [ -n "${MGG_PANDOC_INPUT:-}" ] && [ -n "$last" ]; then
+  cp "$last" "$MGG_PANDOC_INPUT"
+fi
+printf '[WARNING] collected warning\n' >&2
+exit 0
+`
+	if err := os.WriteFile(scriptPath, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	previous := commandContext
 	t.Cleanup(func() { commandContext = previous })
-	commandContext = func(ctx context.Context, path string, args ...string) *exec.Cmd {
-		helperArgs := append([]string{"-test.run=^TestPandocHelperProcess$", "--", path}, args...)
-		command := exec.CommandContext(ctx, os.Args[0], helperArgs...)
-		command.Env = append(os.Environ(), "MGG_PANDOC_HELPER=1")
-		return command
+	commandContext = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		return exec.CommandContext(ctx, scriptPath, args...)
 	}
-}
-
-func TestPandocHelperProcess(t *testing.T) {
-	if os.Getenv("MGG_PANDOC_HELPER") != "1" {
-		return
-	}
-	separator := 0
-	for i, arg := range os.Args {
-		if arg == "--" {
-			separator = i
-			break
-		}
-	}
-	args := os.Args[separator+2:]
-	if len(args) == 1 && args[0] == "--version" {
-		_, _ = os.Stdout.WriteString("pandoc 2.14.2\n")
-		os.Exit(0)
-	}
-	if record := os.Getenv("MGG_PANDOC_RECORD"); record != "" {
-		_ = os.WriteFile(record, []byte(strings.Join(args, "\n")), 0o600)
-	}
-	if os.Getenv("MGG_PANDOC_FAIL") == "1" {
-		_, _ = os.Stderr.WriteString("[WARNING] fake warning\nError producing PDF.\nfake exit 99\n")
-		os.Exit(99)
-	}
-	input := args[len(args)-1]
-	data, _ := os.ReadFile(input)
-	if inputRecord := os.Getenv("MGG_PANDOC_INPUT"); inputRecord != "" {
-		_ = os.WriteFile(inputRecord, data, 0o600)
-	}
-	for i, arg := range args {
-		if arg == "-H" && i+1 < len(args) && os.Getenv("MGG_PANDOC_HEADER") != "" {
-			header, _ := os.ReadFile(args[i+1])
-			_ = os.WriteFile(os.Getenv("MGG_PANDOC_HEADER"), header, 0o600)
-		}
-		if arg == "-o" && i+1 < len(args) {
-			_ = os.WriteFile(args[i+1], []byte("fake Pandoc output"), 0o600)
-		}
-	}
-	_, _ = os.Stderr.WriteString("[WARNING] collected warning\n")
-	os.Exit(0)
 }

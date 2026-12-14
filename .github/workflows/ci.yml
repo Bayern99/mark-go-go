@@ -36,6 +36,25 @@ jobs:
           cache-dependency-path: go.sum
       - run: scripts/verify.sh checks
 
+  premerge:
+    name: Pre-merge tests (non-race, ${{ matrix.label }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: Linux, runner: ubuntu-24.04 }
+          - { label: macOS, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - run: scripts/verify.sh premerge
+
   race:
     name: Race tests (${{ matrix.label }})
     runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
@@ -49,16 +68,10 @@ jobs:
           - { label: feynman, group: feynman }
           - { label: nativeeditor, group: nativeeditor }
           - { label: remaining, group: remaining }
-          - { label: nativeui contrast Light, group: nativeui-contrast-light }
-          - { label: nativeui contrast Dark, group: nativeui-contrast-dark }
           - { label: nativeui 1/4, group: nativeui-1-of-4 }
           - { label: nativeui 2/4, group: nativeui-2-of-4 }
           - { label: nativeui 3/4, group: nativeui-3-of-4 }
           - { label: nativeui 4/4, group: nativeui-4-of-4 }
-          - { label: Home contrast 1/4, group: nativeui-home-1 }
-          - { label: Home contrast 2/4, group: nativeui-home-2 }
-          - { label: Home contrast 3/4, group: nativeui-home-3 }
-          - { label: Home contrast 4/4, group: nativeui-home-4 }
           - { label: macOS nativeui 1/4, runner: macos-15, group: darwin-nativeui-1-of-4 }
           - { label: macOS nativeui 2/4, runner: macos-15, group: darwin-nativeui-2-of-4 }
           - { label: macOS nativeui 3/4, runner: macos-15, group: darwin-nativeui-3-of-4 }

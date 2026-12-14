@@ -61,7 +61,7 @@ func dismissSettingsOpenAlert(t *testing.T, w *Window, app *ui.Tester, title str
 			t.Error(err)
 		}
 	})
-	waitForFeedback(t, func() bool { return w.dialog == nil })
+	waitForFeedback(t, func() bool { return w.activeDialog() == nil })
 	assertSettingsStayOpen(t, app)
 }
 

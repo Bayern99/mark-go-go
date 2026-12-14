@@ -29,7 +29,6 @@ const (
 )
 
 var AfterReaderNotesChange func(bool)
-var AfterExportPreferenceChange func()
 var PrintPDF = func(ctx context.Context, html []byte, opts pdf.Options) ([]byte, error) {
 	return pdf.Print(ctx, html, opts)
 }
@@ -157,9 +156,7 @@ func (w *Window) pandocStatusChanged() {
 		} else {
 			w.syncSignals()
 		}
-		if AfterExportPreferenceChange != nil {
-			AfterExportPreferenceChange()
-		}
+		w.notifyExportPreferenceChange()
 	}
 	if w.Native() != nil {
 		w.Native().Update(update)
@@ -169,9 +166,7 @@ func (w *Window) pandocStatusChanged() {
 		w.uiCtx.Post(update)
 		return
 	}
-	if AfterExportPreferenceChange != nil {
-		AfterExportPreferenceChange()
-	}
+	w.notifyExportPreferenceChange()
 }
 
 func PandocStatusText(status pandoc.Status, checking bool) string {

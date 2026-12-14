@@ -40,15 +40,15 @@ func TestReaderNotesPreferenceDefaultsOffAndSynchronizes(t *testing.T) {
 		t.Fatal("Reader Notes default to enabled")
 	}
 	previous := AfterReaderNotesChange
-	previousExport := AfterExportPreferenceChange
 	t.Cleanup(func() {
 		AfterReaderNotesChange = previous
-		AfterExportPreferenceChange = previousExport
 	})
 	changes := 0
 	exportChanges := 0
 	AfterReaderNotesChange = func(bool) { changes++ }
-	AfterExportPreferenceChange = func() { exportChanges++ }
+	notifyExport := func() { exportChanges++ }
+	first.OnExportPreferenceChange(notifyExport)
+	second.OnExportPreferenceChange(notifyExport)
 	first.SetPreference(ReaderNotesPreference, "on")
 	if !second.IncludeReaderNotes() || changes != 1 || exportChanges != 1 {
 		t.Fatalf("shared preference = %v, changes = %d, export changes = %d", second.IncludeReaderNotes(), changes, exportChanges)
@@ -75,16 +75,14 @@ func TestPandocPathPreferenceTriggersAsyncProbeAndMenuRefresh(t *testing.T) {
 	w := pluginWindow(map[string]string{})
 	w.preferences.windows[w] = true
 	previousProbe := ProbePandoc
-	previousChange := AfterExportPreferenceChange
 	t.Cleanup(func() {
 		ProbePandoc = previousProbe
-		AfterExportPreferenceChange = previousChange
 	})
 	ProbePandoc = func(_ context.Context, path string, _ ...[]string) pandoc.Status {
 		return pandoc.Status{Available: true, Path: path, Version: "3.13"}
 	}
 	refreshed := make(chan struct{}, 2)
-	AfterExportPreferenceChange = func() { refreshed <- struct{}{} }
+	w.OnExportPreferenceChange(func() { refreshed <- struct{}{} })
 	w.SetPreference(PandocPathPreference, "/custom/pandoc")
 	for i := 0; i < 2; i++ {
 		select {

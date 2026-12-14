@@ -142,7 +142,10 @@ func main() {
 	diagnosticsSvc.external = externalServer
 	nativeui.DiagnosticsReport = diagnosticsSvc.reportText
 	host.CreateWindow = func(opts mygo.WindowOptions) *mygo.Window {
-		return nativeui.NewWindowWithPlates(host, opts, plateStore, nativegenui.Install(host), nativereview.Install(host, reviewSvc, review.NewCheckpointHost(adapter)), nativefeynman.NewExtension(research.Host(), reviewSvc), nativeai.Install(host, nativeai.Channel{
+		return nativeui.NewWindowWithPlates(host, opts, plateStore, func(w *nativeui.Window) nativeui.Panels {
+			w.OnExportPreferenceChange(func() { rebuildExportMenu(host) })
+			return nativeui.Panels{}
+		}, nativegenui.Install(host), nativereview.Install(host, reviewSvc, review.NewCheckpointHost(adapter)), nativefeynman.NewExtension(research.Host(), reviewSvc), nativeai.Install(host, nativeai.Channel{
 			Listening: externalServer.Listening,
 			LastCall:  externalServer.LastCall,
 		}))
@@ -152,7 +155,6 @@ func main() {
 	research.SetAfterStop(mcpServer.AfterResearchStop)
 	nativeui.AfterWorkspaceChange = func() { refreshMenu(host) }
 	nativeui.AfterGenUIPluginChange = func(enabled bool) { updateGenUIMenu(mygo.App.Menu(), enabled) }
-	nativeui.AfterExportPreferenceChange = func() { rebuildExportMenu(host) }
 
 	applyExternalIPC := func(s workspace.Settings) {
 		if !s.ExternalIPC {

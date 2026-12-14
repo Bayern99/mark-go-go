@@ -26,7 +26,8 @@ clipboard/SetTextSelection, ReadingColumn & wide Block.Width, decorated joined
 LineBackground, PaintContentBackground, LineStyle insets & RegularWeightFor,
 TokenStyle.Family, TextAlign, markdownFenced highlighter unwrapping, ui/editor/mount.go
 fixes (overlay IgnoreInput for block context menus/scroll, onKey focus guard for
-block controls, FitContent relayout on width change), and ui/editor/{line_styles.go,view.go}
+block controls, FitContent relayout on width change, detach clearing elems/elemBox
+for remounting across views), and ui/editor/{line_styles.go,view.go}
 same-line edit guards (skip redundant child setTheme, only mark stylesDirty when styled
 line numbers move or compact, skip already-measured lines in measureWraps).
 Local patches are guarded by local_patches_test.go,

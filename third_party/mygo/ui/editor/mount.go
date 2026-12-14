@@ -145,8 +145,9 @@ func (ed *editor) detach() {
 		ed.unwatch = nil
 	}
 	ed.stopBlink()
-	ed.root, ed.content, ed.overlay, ed.c = ui.Element{}, ui.Element{}, ui.Element{}, nil
+	ed.root, ed.content, ed.elemBox, ed.overlay, ed.c = ui.Element{}, ui.Element{}, ui.Element{}, ui.Element{}, nil
 	ed.rows = nil
+	ed.elems = nil
 }
 
 // watchBuffer hears of the buffer's edits, from any goroutine, and of

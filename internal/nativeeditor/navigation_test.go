@@ -131,9 +131,10 @@ func navigationFoldMarkVisible(t *testing.T, tt *ui.Tester, label string) bool {
 	ink := color.RGBA{R: tok.Colors.Ink.R, G: tok.Colors.Ink.G, B: tok.Colors.Ink.B, A: 255}
 	ink3 := color.RGBA{R: tok.Colors.Ink3.R, G: tok.Colors.Ink3.G, B: tok.Colors.Ink3.B, A: 255}
 	cx, cy := button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2
+	img := tt.Image()
 	for y := int(cy - 6); y <= int(cy+6); y++ {
 		for x := int(cx - 6); x <= int(cx+6); x++ {
-			pixel := tt.Image().RGBAAt(x, y)
+			pixel := img.RGBAAt(x, y)
 			if pixel == ink || pixel == ink3 {
 				return true
 			}

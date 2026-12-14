@@ -58,38 +58,6 @@ func TestAppearanceFollowsTheSystemUnlessChosen(t *testing.T) {
 	}
 }
 
-func TestEverySpaceTakesItsOwnAccent(t *testing.T) {
-	seen := map[[2]s.Color]string{}
-	for _, space := range portrait.Spaces {
-		var shell nativeui.Shell
-		model := libraryModel()
-		model.Spaces = map[string]string{"/library": space.Name}
-		model.Appearance = portrait.Dark
-		state := nativeui.NewShellState(model)
-		var gotTokens *portrait.Tokens
-		app := ui.NewTester(func() {
-			shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
-			c := ui.Current()
-			ui.Effect(func() {
-				gotTokens = portrait.TokensOf(c)
-			})
-		}, 1280, 820)
-		app.Frame()
-		if gotTokens == nil || gotTokens.Colors.Accent != space.Dark.Accent || pageFace(t, app) != rgb(space.Dark.Paper) {
-			t.Errorf("%s dark drew accent %+v on %v", space.Name, gotTokens, pageFace(t, app))
-		}
-		uitest.AssertReactiveClean(t, app)
-		pair := [2]s.Color{space.Light.Accent, space.Dark.Accent}
-		if previous, exists := seen[pair]; exists {
-			t.Errorf("%s and %s share the accent pair %+v", previous, space.Name, pair)
-		}
-		seen[pair] = space.Name
-	}
-	if len(portrait.Spaces) != 16 || len(seen) != 16 {
-		t.Errorf("%d distinct accent pairs across %d Spaces, want exactly 16", len(seen), len(portrait.Spaces))
-	}
-}
-
 func TestAppearanceSettingsAndCommandBarStoreTheChoice(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()

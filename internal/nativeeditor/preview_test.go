@@ -163,8 +163,9 @@ func TestPreviewTaskCheckboxUsesAccentCheckedColors(t *testing.T) {
 		}
 		return color.RGBA{R: blend(front.R, back.R), G: blend(front.G, back.G), B: blend(front.B, back.B), A: 255}
 	}
+	img := tt.Image()
 	pixel := func(r ui.Rect, x, y float32) color.RGBA {
-		return tt.Image().RGBAAt(int(r.X+x), int(r.Y+y))
+		return img.RGBAAt(int(r.X+x), int(r.Y+y))
 	}
 	if got, want := pixel(checked.Bounds, checked.Bounds.W/2, 3), rgba(tok.Tones.Accent.Solid); got != want {
 		t.Errorf("checked task fill = %v; want accent color %v", got, want)
@@ -176,7 +177,7 @@ func TestPreviewTaskCheckboxUsesAccentCheckedColors(t *testing.T) {
 	foundMark := false
 	for y := int(checked.Bounds.Y); y < int(checked.Bounds.Y+checked.Bounds.H); y++ {
 		for x := int(checked.Bounds.X); x < int(checked.Bounds.X+checked.Bounds.W); x++ {
-			px := tt.Image().RGBAAt(x, y)
+			px := img.RGBAAt(x, y)
 			if x < int(checked.Bounds.X+ui.LightTheme().Space(4)) {
 				foundMark = foundMark || px == mark
 			}
@@ -194,6 +195,7 @@ func TestPreviewTaskCheckboxUsesAccentCheckedColors(t *testing.T) {
 	}
 	tt.MoveTo(ui.Point{X: unchecked.Bounds.X + unchecked.Bounds.W/2, Y: unchecked.Bounds.Y + unchecked.Bounds.H/2})
 	tt.Frame()
+	img = tt.Image()
 	if got, want := pixel(unchecked.Bounds, 0, unchecked.Bounds.H/2), rgba(tok.Theme.Accent); got != want {
 		t.Errorf("hovered unchecked task border = %v; want %v", got, want)
 	}
@@ -671,9 +673,10 @@ func TestLinkHoverAndEditorUsePortraitActionLayout(t *testing.T) {
 		t.Fatalf("Edit link row = %+v, %v", editRow, ok)
 	}
 	midY := int(editRow.Y + editRow.H/2)
-	background := tt.Image().RGBAAt(int(editRow.X+editRow.W-6), midY)
+	img := tt.Image()
+	background := img.RGBAAt(int(editRow.X+editRow.W-6), midY)
 	differs := func(x, y int) bool {
-		px := tt.Image().RGBAAt(x, y)
+		px := img.RGBAAt(x, y)
 		delta := func(a, b uint8) int {
 			if a > b {
 				return int(a) - int(b)

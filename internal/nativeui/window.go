@@ -59,7 +59,6 @@ type Window struct {
 	cancel           context.CancelFunc
 	snapshot         workspace.WorkspaceSnapshot
 	documents        map[string]*openDocument
-	sourceFocus      *ui.Signal[bool]
 	toasts           []portrait.ToastSpec
 	notices          []toastNotice
 	noticeMu         sync.Mutex
@@ -163,7 +162,6 @@ func newWindow(host *workspace.Service) *Window {
 		editorTokens: ui.NewSignal(portrait.EditorFor(16, 13, portrait.DefaultReadingWidth)),
 		dialog:       ui.NewSignal(dialogView{}),
 		activeDoc:    ui.NewSignal(activeDocEntry{}),
-		sourceFocus:  ui.NewSignal(false),
 	}
 	initShell(&w.shell)
 	return w
@@ -536,7 +534,7 @@ func (w *Window) refresh() {
 }
 
 func (w *Window) requestSourceFocus() {
-	w.sourceFocus.Set(true)
+	w.shell.applySourceFocus(sourceFocusEventRequest)
 }
 
 func (w *Window) reload(s workspace.Snapshot) {
@@ -1078,13 +1076,9 @@ func (w *Window) initCachedActions() {
 			})
 			field := d.source.ViewReadOnly(readOnly).Key(portrait.BoxKey(entry.id)).Ref(&w.focusReturn).
 				Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
-			ui.Watch(w.sourceFocus.Get, func(want, _ bool) {
-				if want {
-					if !w.shell.focusedTab {
-						field.Focus()
-					}
-					w.shell.focusedTab = false
-					w.sourceFocus.Set(false)
+			ui.Watch(w.shell.sourceFocus.Get, func(st, _ sourceFocusState) {
+				if st == sourceFocusPending && w.shell.applySourceFocus(sourceFocusEventApply) {
+					field.Focus()
 				}
 			})
 			ui.Watch(func() int {

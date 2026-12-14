@@ -137,7 +137,8 @@ type Shell struct {
 	researchRequested                       *ui.Signal[bool]
 	researchPreference                      string
 	filterOpen, filterFocus                 *ui.Signal[bool]
-	focusedTab, dark                        bool
+	dark                                    bool
+	sourceFocus                             *ui.Signal[sourceFocusState]
 	checkpoints                             *ui.Signal[bool]
 	settingsPanel                           *ui.Signal[settingsState]
 	workspaceMenu                           *ui.Signal[bool]
@@ -285,6 +286,7 @@ func initShell(s *Shell) {
 	s.researchRequested = ui.NewSignal(false)
 	s.filterOpen = ui.NewSignal(false)
 	s.filterFocus = ui.NewSignal(false)
+	s.sourceFocus = ui.NewSignal(sourceFocusIdle)
 	s.checkpoints = ui.NewSignal(false)
 	s.settingsPanel = ui.NewSignal(settingsState{})
 	s.workspaceMenu = ui.NewSignal(false)

@@ -290,7 +290,7 @@ func (s *Shell) documents(a Actions, viewport func() float32) {
 							c.Post(func() {
 								if s.tabFocus.Peek() == id {
 									s.tabFocus.Set("")
-									s.focusedTab = true
+									s.applySourceFocus(sourceFocusEventTabFocused)
 								}
 							})
 						}

@@ -65,7 +65,9 @@ func feedbackWorkspace(t *testing.T, mode os.FileMode) (*workspace.Service, *Win
 		opts.Hidden = true
 		opts.Content = ui.View(func() {})
 		win := mygo.NewWindow(opts)
-		w = &Window{host: host, win: win, ctx: desktop.WithWindow(context.Background(), win)}
+		w = newWindow(host)
+		w.win = win
+		w.ctx = desktop.WithWindow(context.Background(), win)
 		return win
 	}
 	path := feedbackFile(t, t.TempDir(), "Original.md", "original")

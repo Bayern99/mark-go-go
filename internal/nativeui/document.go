@@ -246,11 +246,11 @@ func (s *Shell) pageBar(docMemo *ui.Memo[workspace.DocumentInfo], a Actions, slo
 			}).Label("Document views").Style(style.NoShrink(true))
 
 			ui.Show(func() bool { return s.state.Git.Get() && slots.Checkpoints != nil }, func() {
-				b := portrait.QuietIconButton(portrait.IconClockCounterClockwise, "Checkpoints").Expanded(s.checkpointsSig)
+				b := portrait.QuietIconButton(portrait.IconClockCounterClockwise, "Checkpoints").Expanded(s.checkpoints)
 				b.OnClick(func() {
-					s.setCheckpoints(!s.checkpointsSig.Peek())
+					s.setCheckpoints(!s.checkpoints.Peek())
 				})
-				portrait.PopoverWithSpec(b, s.checkpointsSig, portrait.PopoverSpec{
+				portrait.PopoverWithSpec(b, s.checkpoints, portrait.PopoverSpec{
 					Keyboard: s.checkpointsKeys.Live(),
 				}, func() {
 					if slots.Checkpoints != nil {
@@ -262,7 +262,7 @@ func (s *Shell) pageBar(docMemo *ui.Memo[workspace.DocumentInfo], a Actions, slo
 
 		ui.Show(s.state.Feynman, func() {
 			visible := func() bool {
-				return s.openDrawerSig.Get() == drawerResearch || s.researchDockedSig.Get()
+				return s.openDrawer.Get() == drawerResearch || s.researchDocked.Get()
 			}
 			toggle := portrait.ButtonWith("", "Toggle research", portrait.ButtonSpec{
 				Look: portrait.Quiet, Leading: portrait.IconSidebar.Mirrored(), SelectedFunc: visible,
@@ -307,7 +307,7 @@ func (s *Shell) welcomePlate(c *ui.Context, space portrait.Space, availW, availH
 		return nil
 	}
 	bitmap := s.loadFullPlate(c, space)
-	s.plateAwaiting = bitmap == nil
+	s.plateAwaiting.Set(bitmap == nil)
 	return bitmap
 }
 
@@ -352,16 +352,16 @@ func (s *Shell) welcomeStage(a Actions, sceneryAnim *ui.Animated) {
 	stage := ui.Column().Role(ui.RoleMain).Label("Document").Style(
 		style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip),
 		style.Dynamic(func() style.Attr {
-			if s.coverPlateSig.Get() == nil {
+			if s.coverPlate.Get() == nil {
 				return style.Background(portrait.TokensOf(c).Colors.Paper)
 			}
 			return style.Background(style.Transparent)
 		}),
 	)
 	stage.Children(func() {
-		ui.Show(func() bool { return s.coverPlateSig.Get() != nil }, func() {
+		ui.Show(func() bool { return s.coverPlate.Get() != nil }, func() {
 			img := ui.Image(func() ui.ImageSource {
-				p := s.coverPlateSig.Get()
+				p := s.coverPlate.Get()
 				if p == nil {
 					return nil
 				}
@@ -373,7 +373,7 @@ func (s *Shell) welcomeStage(a Actions, sceneryAnim *ui.Animated) {
 				img.ObjectPosition(sp.WelcomeFocalX(), sp.FocalY)
 			})
 			img.Style(style.Width(style.Fill), style.Height(style.Fill)).DrawOver(func(_ *ui.Painter, _ ui.Rect) {
-				plate := s.coverPlateSig.Peek()
+				plate := s.coverPlate.Peek()
 				if plate != nil && s.platePainted != plate {
 					s.platePainted = plate
 					sp := s.currentSpacePeek()
@@ -432,11 +432,11 @@ func (s *Shell) welcomeChrome(a Actions, cover bool) {
 			})
 			c := ui.Current()
 			ui.Effect(func() {
-				if s.welcomeSettingsFocusSig.Get() {
+				if s.welcomeSettingsFocus.Get() {
 					settingsBtn.Focus()
 					c.Post(func() {
-						if s.welcomeSettingsFocusSig.Peek() {
-							s.welcomeSettingsFocusSig.Set(false)
+						if s.welcomeSettingsFocus.Peek() {
+							s.welcomeSettingsFocus.Set(false)
 						}
 					})
 				}
@@ -518,11 +518,10 @@ func homeResumeTarget(w workspace.WorkspaceSnapshot) string {
 func (s *Shell) focusHomeAction(button ui.Element) {
 	c := ui.Current()
 	ui.Effect(func() {
-		if s.homeFocusSig.Get() {
+		if s.homeFocus.Get() {
 			button.Focus()
 			c.Post(func() {
-				s.homeFocus = false
-				s.homeFocusSig.Set(false)
+				s.homeFocus.Set(false)
 			})
 		}
 	})
@@ -719,7 +718,7 @@ func (s *Shell) syncWindowActivePlates(space portrait.Space, plate *ui.Bitmap) {
 		active[count] = plates.Key{Base: s.sceneryFrom.PlateBase, Dark: s.sceneryFromDark}
 		count++
 	}
-	if s.homeEntryOpacity > 0 && s.homeEntryPlate != nil && count < len(active) {
+	if s.homeEntryOpacity > 0 && s.homeEntryPlate.Peek() != nil && count < len(active) {
 		active[count] = plates.Key{Base: s.homeEntrySpace.PlateBase, Dark: s.homeEntryDark}
 		count++
 	}
@@ -729,19 +728,11 @@ func (s *Shell) syncWindowActivePlates(space portrait.Space, plate *ui.Bitmap) {
 func (s *Shell) releasePlates() {
 	s.shownPlate = nil
 	s.sceneryFromPlate = nil
-	s.workspaceCover = nil
 	s.platePainted = nil
 	s.plateReleased = nil
-	s.plateAwaiting = false
-	if s.coverPlateSig != nil {
-		s.coverPlateSig.Set(nil)
-	}
-	if s.workspaceCoverSig != nil {
-		s.workspaceCoverSig.Set(nil)
-	}
-	if s.plateAwaitingSig != nil {
-		s.plateAwaitingSig.Set(false)
-	}
+	s.coverPlate.Set(nil)
+	s.workspaceCover.Set(nil)
+	s.plateAwaiting.Set(false)
 	s.clearHomeWorkspaceEntry()
 	if s.plateStore != nil {
 		s.plateStore.ReleaseWelcome(s.WindowID)

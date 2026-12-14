@@ -30,7 +30,7 @@ func TestCommandBarOpensAndClosesWithoutMotion(t *testing.T) {
 		{name: "pointer then outside click", pointer: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			state := nativeui.NewShellState(libraryModel())
 			app := ui.NewTester(func() {
 				shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
@@ -75,7 +75,7 @@ func assertOverlaySettlesAtOnce(t *testing.T, app *ui.Tester, phase string) {
 }
 
 func TestCommandFieldAndBothShortcutsOpenTheCommandBar(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	state := nativeui.NewShellState(libraryModel())
 	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	if err := app.Click("Search or run a command"); err != nil {
@@ -105,7 +105,7 @@ func TestCommandFieldAndBothShortcutsOpenTheCommandBar(t *testing.T) {
 }
 
 func TestCommandBarRunsTheResultChosenWithTheArrows(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	state := nativeui.NewShellState(libraryModel())
 	var modes []string
 	var created int
@@ -165,7 +165,7 @@ func TestCommandBarRunsTheResultChosenWithTheArrows(t *testing.T) {
 }
 
 func TestCommandBarExportsMarkdownAsHTML(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	state := nativeui.NewShellState(libraryModel())
 	var formats []string
 	app := ui.NewTester(func() {
@@ -183,7 +183,7 @@ func TestCommandBarExportsMarkdownAsHTML(t *testing.T) {
 }
 
 func TestCommandBarExportsMarkdownAsPDF(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	state := nativeui.NewShellState(libraryModel())
 	var formats []string
 	app := ui.NewTester(func() {
@@ -209,7 +209,7 @@ func TestCommandBarExportsPandocFormats(t *testing.T) {
 		{"export latex tex", "Export as LaTeX…", "markdown-latex"},
 	} {
 		t.Run(tc.format, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			state := nativeui.NewShellState(libraryModel())
 			var formats []string
 			app := ui.NewTester(func() {
@@ -229,7 +229,7 @@ func TestCommandBarExportsPandocFormats(t *testing.T) {
 }
 
 func TestCommandBarFilterIsCaseInsensitiveAndIgnoresOuterSpace(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	state := nativeui.NewShellState(libraryModel())
 	app := ui.NewTester(func() {
 		shell.Mount(state, nativeui.Actions{SetMode: func(string) {}}, nativeui.Slots{})
@@ -251,7 +251,7 @@ func TestCommandBarFilterIsCaseInsensitiveAndIgnoresOuterSpace(t *testing.T) {
 }
 
 func TestCommandBarEmptyResultStaysOpenAndEnterDoesNothing(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	state := nativeui.NewShellState(libraryModel())
 	created := 0
 	app := ui.NewTester(func() {
@@ -271,7 +271,7 @@ func TestCommandBarEmptyResultStaysOpenAndEnterDoesNothing(t *testing.T) {
 }
 
 func TestCommandBarNavigationResultsMoveTheSidebar(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Sections = []workspace.Section{{Heading: "Principles", Level: 2, Start: 40}}
 	state := nativeui.NewShellState(model)
@@ -304,7 +304,7 @@ func TestCommandBarNavigationResultsMoveTheSidebar(t *testing.T) {
 }
 
 func TestCommandBarSearchesTheWorkspaceAndGivesTheSidebarItsFilterBack(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	state := nativeui.NewShellState(model)
 	var filters []string
@@ -376,7 +376,7 @@ func TestCommandSelectionSurvivesLateSearchResults(t *testing.T) {
 		{"moved", true, "/library/second.md"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			model := libraryModel()
 			state := nativeui.NewShellState(model)
 			var opened string
@@ -410,7 +410,7 @@ func TestCommandSelectionSurvivesLateSearchResults(t *testing.T) {
 }
 
 func TestPageBarCarriesPathStateAndViewsInOneRow(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Workspace.Documents[0].Edited = true
 	model.Crumbs = []workspace.Crumb{{Name: "Library", Path: "/library"}, {Name: "One.md", Path: "/library/One.md", IsFile: true}}
@@ -573,7 +573,7 @@ func TestLongCommandResultsKeepTheirPlaceAndOpenTheRightHeading(t *testing.T) {
 
 func openCommandBar(t *testing.T, model *nativeui.Model, actions nativeui.Actions, width, height int) (*ui.Tester, *nativeui.ShellState) {
 	t.Helper()
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	state := nativeui.NewShellState(*model)
 	app := ui.NewTester(func() {
 		shell.Mount(state, actions, nativeui.Slots{})

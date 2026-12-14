@@ -20,7 +20,7 @@ func TestFeynmanPluginListReadsTheDetailAndPanelSnapshot(t *testing.T) {
 	}
 	for _, fixture := range fixtures {
 		t.Run(string(fixture.state), func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			model := sceneModel(true, "preview")
 			p := fixtureSettingsPanel()
 			p.readiness = readiness.Readiness{Dependency: "Feynman CLI", State: fixture.state}

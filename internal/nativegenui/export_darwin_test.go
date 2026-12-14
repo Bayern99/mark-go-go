@@ -15,7 +15,7 @@ func TestV3PDFExportUsesSnapshotAndPDFOptions(t *testing.T) {
 	surface := exportStatementView(t, `$text = "snapshot before"`, `root = Text($text)`)
 	view := &documentView{}
 	view.reading.Load(surface)
-	win := &nativeui.Window{}
+	win := testWindow()
 	win.SetPreference("mgo.appearance", "Dark")
 	win.SetPreference(nativeui.KeepDarkPDFPreference, "on")
 	win.SetPreference(nativeui.PaperSizePreference, "letter")

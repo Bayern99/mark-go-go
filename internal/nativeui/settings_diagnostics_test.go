@@ -10,7 +10,7 @@ import (
 )
 
 func TestDiagnosticsCopiesTheReportForABugReport(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	shell.OpenSettings("diagnostics")
 	reads := 0
 	nativeui.DiagnosticsReport = func() string {
@@ -41,7 +41,7 @@ func TestDiagnosticsCopiesTheReportForABugReport(t *testing.T) {
 }
 
 func TestDiagnosticsCopyDoesNothingWithoutAProvider(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	shell.OpenSettings("diagnostics")
 	nativeui.DiagnosticsReport = nil
 	app := ui.NewTester(func() {

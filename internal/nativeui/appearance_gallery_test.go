@@ -58,7 +58,7 @@ func TestAppearanceGalleryFitsTheDefaultWindow(t *testing.T) {
 }
 
 func TestAppearanceGalleryMovesFocusByRowAndColumn(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Spaces = map[string]string{model.Workspace.Root: "FiveElements"}
 	state := nativeui.NewShellState(model)
@@ -111,7 +111,7 @@ func TestAppearanceGalleryWrapsAndSelectsInNarrowWindows(t *testing.T) {
 			model := libraryModel()
 			model.Spaces = map[string]string{}
 			state := nativeui.NewShellState(model)
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			actions := nativeui.Actions{SetSpace: func(name string) {
 				model.Spaces[model.Workspace.Root] = name
 				state.Spaces.Set(maps.Clone(model.Spaces))
@@ -168,7 +168,7 @@ func TestAppearanceGalleryWrapsAndSelectsInNarrowWindows(t *testing.T) {
 
 func openAppearance(t *testing.T, width, height int) *ui.Tester {
 	t.Helper()
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	state := nativeui.NewShellState(libraryModel())
 	app := ui.NewTester(func() {
 		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
@@ -377,7 +377,7 @@ func TestSpacePreviewStaysInItsOwnCardAndDoesNotChangeSelection(t *testing.T) {
 	root := model.Workspace.Root
 	model.Spaces = map[string]string{root: "FiveElements"}
 	state := nativeui.NewShellState(model)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	shell.OpenSettings("appearance")
 	actions := nativeui.Actions{SetSpace: func(name string) {
 		model.Spaces[root] = name

@@ -145,7 +145,7 @@ func TestOpenFolderPickerOutcomesFromHome(t *testing.T) {
 
 	queueSettingsOpenReply(t, openReplies, settingsOpenReply{paths: []string{filepath.Join(t.TempDir(), "Missing")}})
 	runHomeCommand(app, "open folder")
-	waitForFeedback(t, func() bool { return w.failure != "" })
+	waitForFeedback(t, func() bool { return w.state.Message.Peek() != "" })
 	assertHomePage(t, w, app)
 
 	root := t.TempDir()

@@ -43,9 +43,9 @@ func (s *Shell) syncWorkspaceArt(c *ui.Context, page workspace.WindowPage, space
 	mode := fallbackMode(doc.ViewMode, genui)
 	choice := artworkChoiceFromPrefs(prefs)
 	visible := choice != artworkOff && s.Plates != nil && !s.settingsVisible && page != workspace.WindowPageHome && !portrait.Opaque()
-	s.openingEnabled = visible && doc.ID != "" && mode != "markdown" && mode != "genui"
-	s.sidebarArtwork = visible && s.sidebarDocked && choice == artworkTitleAndSidebar
-	images := plates.WorkspaceImages{Title: s.openingEnabled || s.workspaceCoverEnabled, Relief: s.sidebarArtwork}
+	openingEnabled := visible && doc.ID != "" && mode != "markdown" && mode != "genui"
+	sidebarArtwork := visible && s.sidebarDocked.Peek() && choice == artworkTitleAndSidebar
+	images := plates.WorkspaceImages{Title: openingEnabled || s.workspaceCoverEnabled.Peek(), Relief: sidebarArtwork}
 	if images.Title || images.Relief {
 		want = workspaceArtRequest{store: s.Plates, space: space.Name, dark: s.dark, images: images}
 	}
@@ -58,33 +58,19 @@ func (s *Shell) syncWorkspaceArt(c *ui.Context, page workspace.WindowPage, space
 		if want.store != nil {
 			s.artLoad = want.store.PrefetchWorkspace(s.WindowID, space, s.dark, images, func() {
 				c.Post(func() {
-					s.openingPlate, s.sidebarRelief = s.artLoad.Images()
-					if s.openingPlateSig != nil {
-						s.openingPlateSig.Set(s.openingPlate)
-					}
-					if s.sidebarReliefSig != nil {
-						s.sidebarReliefSig.Set(s.sidebarRelief)
-					}
-					if s.artTick != nil {
-						s.artTick.Update(func(v uint64) uint64 { return v + 1 })
-					}
+					openingPlate, sidebarRelief := s.artLoad.Images()
+					s.openingPlate.Set(openingPlate)
+					s.sidebarRelief.Set(sidebarRelief)
+					s.artTick.Update(func(v uint64) uint64 { return v + 1 })
 				})
 			})
 		}
 	}
-	s.openingPlate, s.sidebarRelief = s.artLoad.Images()
-	if s.openingEnabledSig != nil {
-		s.openingEnabledSig.Set(s.openingEnabled)
-	}
-	if s.openingPlateSig != nil {
-		s.openingPlateSig.Set(s.openingPlate)
-	}
-	if s.sidebarArtworkSig != nil {
-		s.sidebarArtworkSig.Set(s.sidebarArtwork)
-	}
-	if s.sidebarReliefSig != nil {
-		s.sidebarReliefSig.Set(s.sidebarRelief)
-	}
+	openingPlate, sidebarRelief := s.artLoad.Images()
+	s.openingEnabled.Set(openingEnabled)
+	s.openingPlate.Set(openingPlate)
+	s.sidebarArtwork.Set(sidebarArtwork)
+	s.sidebarRelief.Set(sidebarRelief)
 }
 
 func (s *Shell) artworkSetting(rows *portrait.Rows, a Actions) {

@@ -220,7 +220,7 @@ func (s *Shell) documents(a Actions, viewport func() float32) {
 					}
 					return workspace.DocumentInfo{ID: id}
 				}
-				selected := func() bool { return s.activeIDSig.Get() == id }
+				selected := func() bool { return s.activeID.Get() == id }
 				label := func() string {
 					if l := labelsMemo.Get()[id]; l != "" {
 						return l
@@ -245,12 +245,11 @@ func (s *Shell) documents(a Actions, viewport func() float32) {
 				portrait.RowHoverWhen(row, func() bool { return !selected() })
 
 				ui.Effect(func() {
-					if selected() && s.tabScrollSig.Get() == id {
+					if selected() && s.tabScroll.Get() == id {
 						row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 						c.Post(func() {
-							if s.tabScroll == id {
-								s.tabScroll = ""
-								s.tabScrollSig.Set("")
+							if s.tabScroll.Peek() == id {
+								s.tabScroll.Set("")
 							}
 						})
 					}
@@ -268,7 +267,7 @@ func (s *Shell) documents(a Actions, viewport func() float32) {
 							style.Radius(portrait.Radii.M),
 							portrait.DynamicStyle(func(tok *portrait.Tokens) style.Attr { return tok.Materials.PaperCapsule.Attr() }),
 							style.Dynamic(func() style.Attr {
-								if s.documentCapsuleGroupSig.Get() == "documents" {
+								if s.documentCapsuleGroup.Get() == "documents" {
 									return capsuleTrans
 								}
 								return style.Attr{}
@@ -286,12 +285,11 @@ func (s *Shell) documents(a Actions, viewport func() float32) {
 						tab.TabStop(selected())
 					})
 					ui.Effect(func() {
-						if s.tabFocusSig.Get() == id && selected() {
+						if s.tabFocus.Get() == id && selected() {
 							tab.Focus()
 							c.Post(func() {
-								if s.tabFocus == id {
-									s.tabFocus = ""
-									s.tabFocusSig.Set("")
+								if s.tabFocus.Peek() == id {
+									s.tabFocus.Set("")
 									s.focusedTab = true
 								}
 							})
@@ -327,7 +325,7 @@ func (s *Shell) documents(a Actions, viewport func() float32) {
 
 					tab.OnPress(func(down bool) {
 						pressedSig.Set(down)
-						if down && !selected() && s.documentCapsuleGroup == "" {
+						if down && !selected() && s.documentCapsuleGroup.Peek() == "" {
 							s.setDocumentCapsuleGroup("documents")
 						}
 					})
@@ -364,8 +362,7 @@ func (s *Shell) documents(a Actions, viewport func() float32) {
 						default:
 							return false
 						}
-						s.tabFocus = target.ID
-						s.tabFocusSig.Set(target.ID)
+						s.tabFocus.Set(target.ID)
 						s.recordActivation(fromDocuments, target.ID, target.Path)
 						a.Activate(target.ID)
 						return true

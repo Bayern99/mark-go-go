@@ -12,7 +12,7 @@ import (
 
 func openFeynmanSettingsFixture(t *testing.T, width int) (*ui.Tester, *nativeui.Shell, *nativeui.ShellState) {
 	t.Helper()
-	shell := new(nativeui.Shell)
+	shell := nativeui.NewShell()
 	model := sceneModel(true, "preview")
 	state := nativeui.NewShellState(model)
 	panel := fixtureSettingsPanel()
@@ -115,7 +115,7 @@ func TestFeynmanSettingsLegacyLinksRespectPluginSwitch(t *testing.T) {
 }
 
 func TestFeynmanSettingsGeneralOwnsOnlyResearchPanelPreferences(t *testing.T) {
-	shell := new(nativeui.Shell)
+	shell := nativeui.NewShell()
 	model := sceneModel(true, "preview")
 	model.Preferences = map[string]string{
 		"mgo.viewMode.default":  "markdown",
@@ -196,7 +196,7 @@ func TestFeynmanSettingsGeneralOwnsOnlyResearchPanelPreferences(t *testing.T) {
 }
 
 func TestSettingsCanOpenTwoPluginDetailsWithTheSameSectionID(t *testing.T) {
-	shell := new(nativeui.Shell)
+	shell := nativeui.NewShell()
 	model := sceneModel(true, "preview")
 	panel := fixtureSettingsPanel()
 	slots := nativeui.Slots{Settings: append(panel.settingsPages(), nativeui.SettingsPage{

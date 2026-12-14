@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"bytes"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -13,8 +14,17 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func assertAlertMotion(t *testing.T, w *Window, title string, instant bool) {
+func assertAlertMotion(t *testing.T, dialog *windowDialog, title string, instant bool) {
 	t.Helper()
+	if err := checkAlertMotion(t, dialog, title, instant); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkAlertMotion(t *testing.T, dialog *windowDialog, title string, instant bool) error {
+	t.Helper()
+	w := newWindow(nil)
+	w.setDialog(dialog)
 	mounted := ui.NewSignal(false)
 	app := ui.NewTester(func() {
 		ui.Column().Style(
@@ -29,7 +39,7 @@ func assertAlertMotion(t *testing.T, w *Window, title string, instant bool) {
 	mounted.Set(true)
 	app.Frame()
 	if !app.HasText(title) {
-		t.Fatalf("alert %q did not open: %v", title, app.Texts())
+		return fmt.Errorf("alert %q did not open: %v", title, app.Texts())
 	}
 	first := app.Image()
 	app.Advance(32 * time.Millisecond)
@@ -39,21 +49,21 @@ func assertAlertMotion(t *testing.T, w *Window, title string, instant bool) {
 	uitest.AssertReactiveClean(t, app)
 	if instant {
 		if !bytes.Equal(first.Pix, last.Pix) || !bytes.Equal(middle.Pix, last.Pix) {
-			t.Fatalf("instant alert changed across frames (scrim: %v → %v → %v)", first.RGBAAt(630, 470), middle.RGBAAt(630, 470), last.RGBAAt(630, 470))
+			return fmt.Errorf("instant alert changed across frames (scrim: %v → %v → %v)", first.RGBAAt(630, 470), middle.RGBAAt(630, 470), last.RGBAAt(630, 470))
 		}
-		return
+		return nil
 	}
 	a, b, c := first.RGBAAt(630, 470), middle.RGBAAt(630, 470), last.RGBAAt(630, 470)
 	if a == b || b == c || a == c {
-		t.Fatalf("pointer alert scrim skipped its transition: %v → %v → %v", a, b, c)
+		return fmt.Errorf("pointer alert scrim skipped its transition: %v → %v → %v", a, b, c)
 	}
+	return nil
 }
 
 func TestExportWarningDetailsAlertFollowsActionInput(t *testing.T) {
 	for name, keyboard := range map[string]bool{"keyboard": true, "pointer": false} {
 		t.Run(name, func(t *testing.T) {
-			w := &Window{}
-			w.ensureState()
+			w := newWindow(nil)
 			w.exportDone(export.Result{Warnings: []string{"Remote image omitted"}}, filepath.Join(t.TempDir(), "Guide.docx"), nil, !keyboard)
 			app := ui.NewTester(func() {
 				var rev uint64
@@ -75,7 +85,7 @@ func TestExportWarningDetailsAlertFollowsActionInput(t *testing.T) {
 				t.Fatal(err)
 			}
 			uitest.AssertReactiveClean(t, app)
-			assertAlertMotion(t, w, "Export warnings", keyboard)
+			assertAlertMotion(t, w.activeDialog(), "Export warnings", keyboard)
 		})
 	}
 }

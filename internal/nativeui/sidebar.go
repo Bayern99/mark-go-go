@@ -58,7 +58,7 @@ func (s *Shell) sidebar(a Actions, docked bool) {
 		sidebarRootBaseStyle,
 		style.ZIndex(0),
 		style.Dynamic(func() style.Attr {
-			if s.homeEntryPhaseSig.Get().active() {
+			if s.homeEntryPhase.Get().active() {
 				tok := portrait.Resolve(s.homeEntrySpace, portrait.TokensOf(c).Dark)
 				return tok.Space.Scenery(tok.Dark).Attr(false)
 			}
@@ -96,7 +96,7 @@ func (s *Shell) sidebar(a Actions, docked bool) {
 			return sceneryArtKey{
 				enabled: true,
 				space:   s.currentSpace().Name,
-				relief:  s.sidebarReliefSig.Get(),
+				relief:  s.sidebarRelief.Get(),
 				listH:   listH,
 			}
 		}, func(k sceneryArtKey) {
@@ -189,14 +189,14 @@ func (s *Shell) docsFilesSplit(a Actions, docked bool) {
 	}
 	shownFn := func() float32 {
 		h := winSize.Get().Height
-		pref := s.docsSplitSig.Get()
+		pref := s.docsSplit.Get()
 		if pref > 0 {
 			return clamp(pref, minHeight, maxHeightFn())
 		}
 		return documentsScrollHeight(h, docked)
 	}
 	chosenFn := func() float32 {
-		return documentsChosenHeight(winSize.Get().Height, docked, s.docsSplitSig.Get())
+		return documentsChosenHeight(winSize.Get().Height, docked, s.docsSplit.Get())
 	}
 
 	ui.Column().Key("docs-split").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(collapsible)).Children(func() {
@@ -222,28 +222,21 @@ func (s *Shell) docsFilesSplit(a Actions, docked bool) {
 				style.Width(style.Fill), style.Height(style.Fill), style.Cursor(style.CursorResizeNS),
 			)
 			s.bindSplitter(divider, handle, splitterSpec{
-				preferred: s.docsSplitSig.Peek,
+				preferred: s.docsSplit.Peek,
 				shown:     shownFn,
 				min:       func() float32 { return minHeight },
 				max:       maxHeightFn,
 				reset:     0,
 				direction: func() float32 { return 1 },
 				vertical:  true,
-				onChange: func(v float32) {
-					s.docsSplit = v
-					s.docsSplitSig.Set(v)
-				},
+				onChange:  s.docsSplit.Set,
 				onCommit: func(v float32) {
-					s.docsSplit = v
-					s.docsSplitSig.Set(v)
+					s.docsSplit.Set(v)
 					if s.onSplitCommit != nil {
 						s.onSplitCommit()
 					}
 				},
-				onCancel: func(v float32) {
-					s.docsSplit = v
-					s.docsSplitSig.Set(v)
-				},
+				onCancel: s.docsSplit.Set,
 			})
 		})
 
@@ -256,7 +249,7 @@ func (s *Shell) docsFilesSplit(a Actions, docked bool) {
 		files.Children(func() {
 			ui.Column().Key("files-area").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(collapsible), style.Gap(6)).Children(func() {
 				s.navHeader(a)
-				ui.Show(s.outlineSig, func() {
+				ui.Show(s.outline, func() {
 					s.outlineList(a, docked)
 				}, func() {
 					s.files(a, docked)
@@ -268,12 +261,9 @@ func (s *Shell) docsFilesSplit(a Actions, docked bool) {
 
 func (s *Shell) recordActivation(source activationSource, documentID, path string) {
 	s.pendingActivation = &activationIntent{source: source, documentID: documentID, path: path}
-	if documentID != "" && documentID == s.activeID {
+	if documentID != "" && documentID == s.activeID.Peek() {
 		if s.pendingActivation.revealsTabs() {
-			s.tabScroll = documentID
-			if s.tabScrollSig != nil {
-				s.tabScrollSig.Set(documentID)
-			}
+			s.tabScroll.Set(documentID)
 		}
 		s.pendingActivation = nil
 		s.setDocumentCapsuleGroup("")
@@ -287,7 +277,7 @@ func (s *Shell) navHeader(a Actions) {
 		portrait.Track("navigation", func(t *portrait.Segments) {
 			for _, title := range navViewTitles {
 				outline := title == "Outline"
-				selected := func() bool { return s.outlineSig.Get() == outline }
+				selected := func() bool { return s.outline.Get() == outline }
 				button := t.Segment(title, title, selected).Style(style.Grow(1))
 				button.OnClick(func() {
 					s.setOutline(outline)
@@ -298,25 +288,25 @@ func (s *Shell) navHeader(a Actions) {
 					}
 					if ev.Key == ui.KeyLeft || ev.Key == ui.KeyRight {
 						s.setOutline(!outline)
-						s.navFocusSig.Set(true)
+						s.navFocus.Set(true)
 						return true
 					}
 					return false
 				})
 				ui.Effect(func() {
-					if s.navFocusSig.Get() && selected() {
+					if s.navFocus.Get() && selected() {
 						button.Focus()
-						ui.Current().Post(func() { s.navFocusSig.Set(false) })
+						ui.Current().Post(func() { s.navFocus.Set(false) })
 					}
 				})
 			}
 		}).Label("Navigation views").Style(style.Grow(1))
 
 		ui.Show(func() bool {
-			return !s.outlineSig.Get() && s.state.Workspace.Get().Kind == "folder"
+			return !s.outline.Get() && s.state.Workspace.Get().Kind == "folder"
 		}, func() {
 			active := func() bool {
-				return s.filterOpenSig.Get() || strings.TrimSpace(s.querySig.Get()) != ""
+				return s.filterOpen.Get() || strings.TrimSpace(s.query.Get()) != ""
 			}
 			toggle := portrait.ButtonWith("", "Filter files", portrait.ButtonSpec{
 				Look:         portrait.Quiet,
@@ -328,7 +318,7 @@ func (s *Shell) navHeader(a Actions) {
 				root := s.state.Workspace.Peek().Root
 				if active() {
 					s.setFilterOpen(false)
-					if s.query != "" {
+					if s.query.Peek() != "" {
 						s.setQuery("")
 						delete(s.queries, root)
 						if a.Filter != nil {
@@ -337,7 +327,7 @@ func (s *Shell) navHeader(a Actions) {
 					}
 				} else {
 					s.setFilterOpen(true)
-					s.filterFocusSig.Set(true)
+					s.filterFocus.Set(true)
 				}
 			})
 		})
@@ -365,7 +355,6 @@ var (
 
 func (s *Shell) commandField(a Actions) {
 	c := ui.Current()
-	s.command.ensureSignals()
 	visible := func() bool { return s.command.open.Get() }
 	field := ui.ButtonBase().Key("command field").Label("Search or run a command").Expanded(visible).Ref(&s.command.trigger).
 		Style(
@@ -416,7 +405,7 @@ func (s *Shell) space(a Actions) {
 		}
 		return s.spaceMetaText
 	}
-	switcher := portrait.Menu(s.workspaceMenuSig, func(menu *portrait.MenuBuilder) {
+	switcher := portrait.Menu(s.workspaceMenu, func(menu *portrait.MenuBuilder) {
 		w := s.state.Workspace.Peek()
 		var current string
 		menu.Section("Workspaces")
@@ -673,7 +662,7 @@ func (s *Shell) outlineList(a Actions, docked bool) {
 
 func (s *Shell) hasSidebarScenery(c *ui.Context, docked bool) bool {
 	prefs := c.Preferences()
-	return docked && s.sidebarArtworkSig.Get() && s.sidebarReliefSig.Get() != nil && !prefs.HighContrast && !prefs.ReduceTransparency
+	return docked && s.sidebarArtwork.Get() && s.sidebarRelief.Get() != nil && !prefs.HighContrast && !prefs.ReduceTransparency
 }
 
 func (s *Shell) sidebarList(docked bool, list func() ui.Element) {
@@ -784,7 +773,7 @@ func (s *Shell) drawNavEntryByID(a Actions, visibleMemo *ui.Memo[[]workspace.Nav
 	}
 	selected := func() bool {
 		e := lookup(true)
-		return e.DocumentID != "" && e.DocumentID == s.activeIDSig.Get()
+		return e.DocumentID != "" && e.DocumentID == s.activeID.Get()
 	}
 	button := navRow(navItem{
 		key:             id,
@@ -883,7 +872,7 @@ func (s *Shell) drawNavEntry(a Actions, entry workspace.NavEntry) ui.Element {
 		icon = portrait.IconFolder
 	}
 	selected := func() bool {
-		return entry.DocumentID != "" && entry.DocumentID == s.activeIDSig.Get()
+		return entry.DocumentID != "" && entry.DocumentID == s.activeID.Get()
 	}
 	button := navRow(navItem{
 		key:             entry.ID,
@@ -1010,15 +999,14 @@ func (s *Shell) drillAncestors(root, name, dir string) {
 func (s *Shell) files(a Actions, docked bool) {
 	c := ui.Current()
 	showFilter := func() bool {
-		return s.state.Workspace.Get().Kind == "folder" && (s.filterOpenSig.Get() || strings.TrimSpace(s.querySig.Get()) != "")
+		return s.state.Workspace.Get().Kind == "folder" && (s.filterOpen.Get() || strings.TrimSpace(s.query.Get()) != "")
 	}
 	ui.Show(showFilter, func() {
 		ui.DynamicOn(func() string { return s.state.Workspace.Get().Root }, func(root string) {
-			field := portrait.SearchField(s.querySig, portrait.SearchSpec{
+			field := portrait.SearchField(s.query, portrait.SearchSpec{
 				Label: "Filter files and headings", Placeholder: "Filter files and headings",
 				ClearLabel: "Clear filter", Size: portrait.Sizes.Regular,
 				OnClear: func() {
-					s.query = ""
 					delete(s.queries, root)
 					if a.Filter != nil {
 						a.Filter("")
@@ -1029,14 +1017,13 @@ func (s *Shell) files(a Actions, docked bool) {
 			filter := field.Input()
 			filter.Ref(&s.filterReturn)
 			ui.Effect(func() {
-				if s.filterFocusSig.Get() {
+				if s.filterFocus.Get() {
 					filter.Focus()
-					c.Post(func() { s.filterFocusSig.Set(false) })
+					c.Post(func() { s.filterFocus.Set(false) })
 				}
 			})
 			filter.OnChange(func() {
-				q := s.querySig.Peek()
-				s.query = q
+				q := s.query.Peek()
 				s.queries[root] = q
 				if a.Filter != nil {
 					a.Filter(q)
@@ -1064,7 +1051,7 @@ func (s *Shell) files(a Actions, docked bool) {
 		_ = s.drillTick.Get()
 		w := s.state.Workspace.Get()
 		nav := s.state.Navigation.Get()
-		if w.Kind != "folder" || strings.TrimSpace(s.querySig.Get()) != "" {
+		if w.Kind != "folder" || strings.TrimSpace(s.query.Get()) != "" {
 			return nil
 		}
 		dir := s.currentDir(w.Root)
@@ -1123,7 +1110,7 @@ func (s *Shell) files(a Actions, docked bool) {
 	ui.DynamicOn(func() filesModeKey {
 		_ = s.drillTick.Get()
 		w := s.state.Workspace.Get()
-		hasQ := strings.TrimSpace(s.querySig.Get()) != ""
+		hasQ := strings.TrimSpace(s.query.Get()) != ""
 		dir := ""
 		virtual := false
 		if w.Kind == "folder" && !hasQ {
@@ -1169,7 +1156,7 @@ func (s *Shell) files(a Actions, docked bool) {
 				s.navIndexStatus(false)
 				return
 			}
-			s.sidebarList(docked && !s.filterOpenSig.Peek(), func() ui.Element {
+			s.sidebarList(docked && !s.filterOpen.Peek(), func() ui.Element {
 				sv := ui.ScrollView().Key(portrait.BoxKey(scrollKey)).Role(ui.RoleTree).FocusGroup(ui.Vertical).Label("Workspace files").TrackScroll(scroll).
 					Style(
 						style.MinHeight(collapsible), style.Width(style.Fill),
@@ -1198,7 +1185,7 @@ func (s *Shell) files(a Actions, docked bool) {
 		sv.Children(func() {
 			if k.hasQ {
 				ui.Dynamic(func() {
-					query := strings.TrimSpace(s.querySig.Get())
+					query := strings.TrimSpace(s.query.Get())
 					search := s.state.Search.Get()
 					if query != search.Query {
 						return
@@ -1206,7 +1193,7 @@ func (s *Shell) files(a Actions, docked bool) {
 					for _, hit := range search.Hits {
 						hit := hit
 						selected := func() bool {
-							return hit.DocumentID != "" && hit.DocumentID == s.activeIDSig.Get()
+							return hit.DocumentID != "" && hit.DocumentID == s.activeID.Get()
 						}
 						row := navRow(navItem{
 							key: hit.Path, title: hit.Name, detail: hit.Excerpt, excerpt: hit.Excerpt,
@@ -1358,10 +1345,7 @@ func (s *Shell) DocumentsScrollY() float32 {
 }
 
 func (s *Shell) DocumentsSplit() float32 {
-	if s.docsSplitSig != nil {
-		return s.docsSplitSig.Peek()
-	}
-	return s.docsSplit
+	return s.docsSplit.Peek()
 }
 
 type navItem struct {

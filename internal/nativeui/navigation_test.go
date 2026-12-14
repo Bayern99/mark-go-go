@@ -19,7 +19,7 @@ func TestWorkspaceMenuClosesTheCurrentlySelectedWorkspace(t *testing.T) {
 		Root: b.Root, Name: b.Name, Kind: b.Kind, Workspaces: []workspace.WorkspaceSummary{a, b},
 	}}
 	state := nativeui.NewShellState(model)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	var closed []string
 	app := ui.NewTester(func() {
 		shell.Mount(state, nativeui.Actions{CloseWorkspace: func(id string) { closed = append(closed, id) }}, nativeui.Slots{})
@@ -41,7 +41,7 @@ func TestWorkspaceMenuClosesTheCurrentlySelectedWorkspace(t *testing.T) {
 
 func TestWorkspaceMenuUsesPopupMenuMetrics(t *testing.T) {
 	model := libraryModel()
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() {
 		shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
@@ -71,7 +71,7 @@ func TestWorkspaceMenuKeepsSwitchTargetWhenEarlierRootDisappears(t *testing.T) {
 		Workspaces: []workspace.WorkspaceSummary{projects, firstNotes, secondNotes},
 	}}
 	state := nativeui.NewShellState(model)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	var activated []string
 	app := ui.NewTester(func() {
 		shell.Mount(state, nativeui.Actions{ActivateWorkspace: func(id string) { activated = append(activated, id) }}, nativeui.Slots{})
@@ -106,7 +106,7 @@ func fileTreeMotionShell(prefs ui.Preferences) (*ui.Tester, *nativeui.Model) {
 		{ID: "file:Two.md", Kind: "file", Name: "Two.md", Path: "/notes/Two.md", DocumentID: "two"},
 	}}}
 	state := nativeui.NewShellState(*m)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTesterWith(func() {
 		shell.Mount(state, nativeui.Actions{Activate: func(id string) {
 			m.Workspace.ActiveID = id
@@ -215,7 +215,7 @@ func TestFileTreeReopensPathAfterDocumentCloses(t *testing.T) {
 		{ID: "file:Welcome.md", Kind: "file", Name: "Welcome.md", Path: "/notes/Welcome.md", DocumentID: "welcome"},
 	}}}
 	var activated, opened string
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() {
 		shell.MountModel(model, nativeui.Actions{
 			Activate: func(id string) { activated = id },
@@ -248,7 +248,7 @@ func TestFileTreeActivatesOpenDocumentDeletedFromDisk(t *testing.T) {
 		{ID: "file:Deleted.md", Kind: "file", Name: "Deleted.md", Path: "/notes/Deleted.md", DocumentID: "deleted", Deleted: true},
 	}}}
 	var activated, opened string
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() {
 		shell.MountModel(model, nativeui.Actions{
 			Activate: func(id string) { activated = id },

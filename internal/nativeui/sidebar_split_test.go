@@ -15,13 +15,13 @@ import (
 
 func sidebarSplitWindow(t *testing.T, prefs *preferenceStore, width, height int) (*Window, *ui.Tester) {
 	t.Helper()
-	w := &Window{
-		ctx:         context.Background(),
-		preferences: prefs,
-		snapshot: workspace.WorkspaceSnapshot{
-			ID: "library", Kind: "folder", Name: "Library", Root: "/library", ActiveID: "doc-09",
-			Workspaces: []workspace.WorkspaceSummary{{ID: "library", Root: "/library", Name: "Library", Kind: "folder"}},
-		},
+	w := newWindow(nil)
+	w.ctx = context.Background()
+	w.preferences = prefs
+	w.applyShellPreferences()
+	w.snapshot = workspace.WorkspaceSnapshot{
+		ID: "library", Kind: "folder", Name: "Library", Root: "/library", ActiveID: "doc-09",
+		Workspaces: []workspace.WorkspaceSummary{{ID: "library", Root: "/library", Name: "Library", Kind: "folder"}},
 	}
 	for i := range 10 {
 		name := fmt.Sprintf("File %02d.md", i)
@@ -105,8 +105,8 @@ func TestSidebarSplitPreferenceIsReadByNewWindowsOnly(t *testing.T) {
 	if afterB != beforeB {
 		t.Fatalf("open second window moved from %v to %v", beforeB, afterB)
 	}
-	if first.shell.docsSplit == 0 || first.shell.docsSplit == second.shell.docsSplit {
-		t.Fatalf("windows share a split: first=%v second=%v", first.shell.docsSplit, second.shell.docsSplit)
+	if first.shell.docsSplit.Peek() == 0 || first.shell.docsSplit.Peek() == second.shell.docsSplit.Peek() {
+		t.Fatalf("windows share a split: first=%v second=%v", first.shell.docsSplit.Peek(), second.shell.docsSplit.Peek())
 	}
 
 	_, appC := sidebarSplitWindow(t, store, 1280, 820)

@@ -47,7 +47,7 @@ func assertBlurredStripes(t *testing.T, row [][3]uint8) {
 
 func openDrawerOverStripes(t *testing.T, prefs ui.Preferences) [][3]uint8 {
 	t.Helper()
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := nativeui.Model{Feynman: true, Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "preview"}}}}
 	app := ui.NewTesterWith(func() {
 		shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{Document: stripes})
@@ -85,7 +85,7 @@ func TestResearchDrawerIsOpaqueWhenTransparencyIsReducedOrContrastIncreased(t *t
 }
 
 func stripedShell(prefs ui.Preferences) *ui.Tester {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := nativeui.Model{Git: true, Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "preview"}}}}
 	return ui.NewTesterWith(func() {
 		shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{Document: stripes, Checkpoints: func() { ui.Box().Style(s.Width(220), s.Height(120)) }})

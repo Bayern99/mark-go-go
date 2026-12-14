@@ -21,39 +21,34 @@ const (
 func (p entryPhase) active() bool { return p == entryStart || p == entryFading }
 
 func (s *Shell) transitionEntry(next entryPhase) {
+	cur := s.homeEntryPhase.Peek()
 	switch next {
 	case entryIdle:
 		s.homeEntryKeyboard = false
 		s.homeEntryOpacity = 0
 		s.homeEntrySpace = portrait.Space{}
 		s.homeEntryDark = false
-		s.homeEntryPlate = nil
+		s.homeEntryPlate.Set(nil)
 		sendAnimCmd(s.homeEntryAnimCmd, 0, true)
 	case entryWaiting:
-		if s.windowPage != workspace.WindowPageHome || s.homeEntryPhase != entryIdle {
+		if s.windowPage != workspace.WindowPageHome || cur != entryIdle {
 			return
 		}
 	case entryQueued:
-		if s.homeEntryPhase != entryWaiting && (s.homeEntryPhase != entryIdle || s.windowPage != workspace.WindowPageHome) {
+		if cur != entryWaiting && (cur != entryIdle || s.windowPage != workspace.WindowPageHome) {
 			return
 		}
 	case entryStart:
-		if s.homeEntryPhase != entryQueued {
+		if cur != entryQueued {
 			return
 		}
 		s.homeEntryKeyboard = false
 	case entryFading:
-		if s.homeEntryPhase != entryStart {
+		if cur != entryStart {
 			return
 		}
 	}
-	s.homeEntryPhase = next
-	if s.homeEntryPhaseSig != nil {
-		s.homeEntryPhaseSig.Set(next)
-	}
-	if s.homeEntryPlateSig != nil {
-		s.homeEntryPlateSig.Set(s.homeEntryPlate)
-	}
+	s.homeEntryPhase.Set(next)
 }
 
 func (s *Shell) noteHomeWorkspaceTrigger(keyboard bool) {
@@ -65,22 +60,20 @@ func (s *Shell) holdHomeWorkspaceEntry() { s.transitionEntry(entryWaiting) }
 func (s *Shell) queueHomeWorkspaceEntry() { s.transitionEntry(entryQueued) }
 
 func (s *Shell) prepareHomeWorkspaceEntry(c *ui.Context, space portrait.Space) {
-	if s.homeEntryPhase.active() {
+	phase := s.homeEntryPhase.Peek()
+	if phase.active() {
 		if !s.homeWorkspaceEntryAllowed(space, false) {
 			s.finishHomeWorkspaceEntry()
 		}
 		return
 	}
-	if s.homeEntryPhase == entryIdle {
+	if phase == entryIdle {
 		return
 	}
-	if s.homeEntryPlate == nil {
-		s.homeEntryPlate = s.shownPlate
+	if s.homeEntryPlate.Peek() == nil {
+		s.homeEntryPlate.Set(s.shownPlate)
 		s.homeEntrySpace = s.sceneryShown
 		s.homeEntryDark = s.sceneryShownDark
-		if s.homeEntryPlateSig != nil {
-			s.homeEntryPlateSig.Set(s.homeEntryPlate)
-		}
 	}
 	if !s.homeWorkspaceEntryAllowed(space, s.homeEntryKeyboard) {
 		if s.homeEntrySpace.PlateBase != "" && s.homeEntrySpace.PlateBase != space.PlateBase {
@@ -92,28 +85,26 @@ func (s *Shell) prepareHomeWorkspaceEntry(c *ui.Context, space portrait.Space) {
 	}
 	s.homeEntryOpacity = 1
 	sendAnimCmd(s.homeEntryAnimCmd, 1, true)
-	if s.homeEntryPhase == entryQueued {
+	if phase == entryQueued {
 		s.transitionEntry(entryStart)
-		if s.homeEntryAnimCmd != nil {
-			sendAnimCmd(s.homeEntryAnimCmd, 1, true)
-			c.After(0, func() {
-				if s.homeEntryPhase == entryStart {
-					s.transitionEntry(entryFading)
-					sendAnimCmd(s.homeEntryAnimCmd, 0, false)
-				}
-			})
-		}
+		sendAnimCmd(s.homeEntryAnimCmd, 1, true)
+		c.After(0, func() {
+			if s.homeEntryPhase.Peek() == entryStart {
+				s.transitionEntry(entryFading)
+				sendAnimCmd(s.homeEntryAnimCmd, 0, false)
+			}
+		})
 	}
 }
 
 func (s *Shell) homeWorkspaceEntryAllowed(space portrait.Space, keyboard bool) bool {
 	base := s.homeEntrySpace.PlateBase
-	return s.homeEntryPlate != nil && base != "" && base == space.PlateBase && s.homeEntryDark == s.dark &&
+	return s.homeEntryPlate.Peek() != nil && base != "" && base == space.PlateBase && s.homeEntryDark == s.dark &&
 		!s.isSettingsOpen() && portrait.Animates(keyboard) && !portrait.Opaque()
 }
 
 func (s *Shell) finishHomeWorkspaceEntry() {
-	if s.workspaceCoverEnabled {
+	if s.workspaceCoverEnabled.Peek() {
 		s.shownPlate, s.sceneryFromPlate = nil, nil
 		s.clearHomeWorkspaceEntry()
 		return
@@ -125,8 +116,8 @@ func (s *Shell) clearHomeWorkspaceEntry() { s.transitionEntry(entryIdle) }
 
 func (s *Shell) mountHomeWorkspaceEntry(homeEntryAnim *ui.Animated) {
 	ui.Show(func() bool {
-		phase := s.homeEntryPhaseSig.Get()
-		plate := s.homeEntryPlateSig.Get()
+		phase := s.homeEntryPhase.Get()
+		plate := s.homeEntryPlate.Get()
 		if plate == nil {
 			return false
 		}
@@ -135,7 +126,7 @@ func (s *Shell) mountHomeWorkspaceEntry(homeEntryAnim *ui.Animated) {
 		}
 		return phase.active() && homeEntryAnim.Get() > 0
 	}, func() {
-		plate := s.homeEntryPlate
+		plate := s.homeEntryPlate.Peek()
 		space := s.homeEntrySpace
 		dark := s.homeEntryDark
 		if plate == nil {

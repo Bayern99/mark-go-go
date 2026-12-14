@@ -319,7 +319,7 @@ func (s *Shell) nativeSettingsPages(a Actions, slots Slots) []SettingsPage {
 						if q.Match("Show research panel", "Keep Feynman beside the document when there is room.", "research feynman") {
 							rows.Row(portrait.RowSpec{Title: "Show research panel"}, func() {
 								visible := bindPrefSignal(
-									func() bool { return s.researchRequestedSig.Get() },
+									func() bool { return s.researchRequested.Get() },
 									func(v bool) { s.setResearchRequested(a, v) },
 								)
 								portrait.Switch(visible).Key("settings-show-research").Label("Show research panel")
@@ -432,12 +432,11 @@ func (s *Shell) settingsPluginCard(setting pluginSetting, slots Slots) {
 			focus = target
 		}
 		ui.Effect(func() {
-			if s.settingsPluginRowSig.Get() == id {
+			if s.settingsPluginRow.Get() == id {
 				focus.Focus(ui.FocusOptions{PreventScroll: true})
 				card.ScrollIntoView(ui.ScrollIntoViewOptions{})
 				c.Post(func() {
-					s.settingsPluginRow = ""
-					s.settingsPluginRowSig.Set("")
+					s.settingsPluginRow.Set("")
 				})
 			}
 		})

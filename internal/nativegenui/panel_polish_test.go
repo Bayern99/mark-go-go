@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
-	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
@@ -23,7 +22,7 @@ func polishPanel() (*panel, *documentView, workspace.DocumentInfo) {
 	v := &documentView{loaded: true}
 	settings := workspace.DefaultSettings()
 	settings.GenUI.Backend = genui.BackendAntigravity
-	p := &panel{win: &nativeui.Window{}, views: map[string]*documentView{"doc": v}, settings: settings}
+	p := &panel{win: testWindow(), views: map[string]*documentView{"doc": v}, settings: settings}
 	return p, v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}
 }
 

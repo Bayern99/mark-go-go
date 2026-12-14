@@ -20,7 +20,7 @@ func TestCommandBarRestoresEditorFocusOnEscapeDismissAndRun(t *testing.T) {
 			model := libraryModel()
 			model.Workspace.Documents = model.Workspace.Documents[:1]
 			state := nativeui.NewShellState(model)
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			var editor ui.Element
 			text := ui.NewSignal("")
 			created := 0
@@ -64,7 +64,7 @@ func TestCommandBarRestoresEditorFocusOnEscapeDismissAndRun(t *testing.T) {
 func TestCommandBarRestoresSidebarFilterFocus(t *testing.T) {
 	model := libraryModel()
 	state := nativeui.NewShellState(model)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() {
 		shell.Mount(state, nativeui.Actions{Filter: func(query string) {
 			model.Search.Query = query
@@ -120,7 +120,7 @@ func TestCommandBarDocumentCommandsAndSynonymsUseWindowActions(t *testing.T) {
 					events = append(events, "appearance")
 				},
 			}
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1100, 720)
 			app.Frame()
 			app.Key(ui.Cmd, ui.KeyK)
@@ -181,7 +181,7 @@ func TestCommandBarQueriesRunTheSameCommandsAsBeforeDetailRemoval(t *testing.T) 
 				SetAppearance: func(appearance portrait.Appearance) { events = append(events, "appearance:"+string(appearance)) },
 				SetSpace:      func(space string) { events = append(events, "space:"+space) },
 			}
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			app := ui.NewTester(func() { shell.Mount(state, actions, genuiSlots()) }, 1100, 720)
 			app.Frame()
 			app.Key(ui.Cmd, ui.KeyK)
@@ -211,7 +211,7 @@ func TestCommandBarQueriesRunTheSameCommandsAsBeforeDetailRemoval(t *testing.T) 
 func TestCommandBarSettingsKeywordOpensSettings(t *testing.T) {
 	model := libraryModel()
 	state := nativeui.NewShellState(model)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1100, 720)
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyK)
@@ -244,7 +244,7 @@ func darkestCategoryPixel(t *testing.T, app *ui.Tester, label string) uint32 {
 func TestSettingsUnmatchedCategoriesStayReadableAndClickable(t *testing.T) {
 	model := libraryModel()
 	state := nativeui.NewShellState(model)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("editor")
@@ -271,7 +271,7 @@ func TestPreferenceFailureAlertRemainsVisibleInsideSettings(t *testing.T) {
 	model := libraryModel()
 	model.Message = "Could not save preferences"
 	state := nativeui.NewShellState(model)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("diagnostics")
@@ -292,7 +292,7 @@ func TestPreferenceFailureAlertRemainsVisibleInsideSettings(t *testing.T) {
 func TestSettingsResetAllCancelReturnsFocusToItsTrigger(t *testing.T) {
 	model := libraryModel()
 	state := nativeui.NewShellState(model)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("diagnostics")
@@ -324,7 +324,7 @@ func TestSettingsValueChoicesAreRadioGroups(t *testing.T) {
 			state.Appearance.Set(appearance)
 		},
 	}
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("editor")
@@ -354,7 +354,7 @@ func TestNavigationControlsHavePressedFeedback(t *testing.T) {
 			model := libraryModel()
 			model.Navigation.Entries = []workspace.NavEntry{{ID: "one", Kind: "file", Name: "One.md", Path: "/library/One.md", DocumentID: "a"}}
 			state := nativeui.NewShellState(model)
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 			app.Frame()
 			info, ok := app.AccessNamed(target)
@@ -379,7 +379,7 @@ func TestNarrowResearchDrawerHasOneVisibleTitleAndKeepsPanelTools(t *testing.T) 
 	model := libraryModel()
 	model.Feynman = true
 	state := nativeui.NewShellState(model)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	slots := nativeui.Slots{Research: func() {
 		ui.Row().Style(s.Height(portrait.Shell.PageBar), s.Align(s.Center)).Children(func() {
 			ui.Text("Research").Style(
@@ -419,7 +419,7 @@ func TestGeneratingStatusIsAHollowRingInEarthLightAndDark(t *testing.T) {
 			model.Workspace.Documents[0].Edited = true
 			model.Workspace.Documents[0].Generating = true
 			state := nativeui.NewShellState(model)
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 			app.Frame()
 			generating := documentStatusDot(t, app, "Generating").Bounds
@@ -440,7 +440,7 @@ func TestHoveringActiveTabAndFileRowSettlesWithoutPerpetualRedraw(t *testing.T) 
 		{ID: "one", Kind: "file", Name: "One.md", Path: "/library/One.md", DocumentID: "a"},
 	}
 	state := nativeui.NewShellState(model)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	for _, tc := range []struct {
@@ -467,7 +467,7 @@ func TestHoveringActiveTabAndFileRowSettlesWithoutPerpetualRedraw(t *testing.T) 
 func TestSettingsSearchRapidTypeAndEnterOpensDisplayedMatch(t *testing.T) {
 	model := libraryModel()
 	state := nativeui.NewShellState(model)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	slots := nativeui.Slots{
 		Settings: []nativeui.SettingsPage{{
 			ID: "search", Label: "Search & Papers", Section: "Research",

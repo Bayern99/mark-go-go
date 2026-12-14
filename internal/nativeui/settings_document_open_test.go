@@ -25,7 +25,7 @@ func TestDroppingADocumentReplacesSettings(t *testing.T) {
 	_, _, w, app, root, _ := settingsOpenWorkspace(t)
 	path := feedbackFile(t, root, "Dropped.md", "# Dropped document\n")
 	mygo.RunOnMain(func() { app.DropFiles(ui.Point{X: 640, Y: 300}, filepath.Join(filepath.Dir(path), "Missing.md")) })
-	waitForFeedback(t, func() bool { return w.failure != "" })
+	waitForFeedback(t, func() bool { return w.state.Message.Peek() != "" })
 	assertSettingsStayOpen(t, app)
 	mygo.RunOnMain(func() {
 		if !app.DropFiles(ui.Point{X: 640, Y: 300}, path) {
@@ -118,7 +118,7 @@ func queueSettingsOpenReply(t *testing.T, replies chan<- settingsOpenReply, repl
 
 func assertSettingsPresentedDocument(t *testing.T, w *Window, app *ui.Tester, name string) {
 	t.Helper()
-	waitForFeedback(t, func() bool { return w.Active().Name == name && !w.shell.settingsOpen })
+	waitForFeedback(t, func() bool { return w.Active().Name == name && !w.shell.settingsOpen.Peek() })
 	mygo.RunOnMain(func() {
 		app.Frame()
 		if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); ok {
@@ -247,7 +247,7 @@ func TestOpenFolderPickerOutcomesFromSettings(t *testing.T) {
 
 	queueSettingsOpenReply(t, openReplies, settingsOpenReply{paths: []string{filepath.Join(root, "Missing")}})
 	runSettingsCommand(app, "open folder")
-	waitForFeedback(t, func() bool { return w.failure != "" })
+	waitForFeedback(t, func() bool { return w.state.Message.Peek() != "" })
 	assertSettingsStayOpen(t, app)
 	if !fsutil.SameRoot(mainSnapshot(w).Root, root) {
 		t.Fatal("failed Open Folder changed the workspace")
@@ -273,7 +273,7 @@ func selectedWorkspaceID(t *testing.T, snapshot workspace.WorkspaceSnapshot) str
 func assertWorkspacePage(t *testing.T, w *Window, app *ui.Tester, root string) {
 	t.Helper()
 	waitForFeedback(t, func() bool {
-		return w.snapshot.Page == workspace.WindowPageWorkspace && fsutil.SameRoot(w.snapshot.Root, root) && !w.shell.settingsOpen
+		return w.snapshot.Page == workspace.WindowPageWorkspace && fsutil.SameRoot(w.snapshot.Root, root) && !w.shell.settingsOpen.Peek()
 	})
 	mygo.RunOnMain(func() {
 		app.Frame()
@@ -299,8 +299,8 @@ func assertHomePage(t *testing.T, w *Window, app *ui.Tester) {
 	t.Helper()
 	mygo.RunOnMain(func() {
 		app.Frame()
-		if w.snapshot.Page != workspace.WindowPageHome || w.shell.settingsOpen {
-			t.Errorf("page = %q settings = %v, want Home", w.snapshot.Page, w.shell.settingsOpen)
+		if w.snapshot.Page != workspace.WindowPageHome || w.shell.settingsOpen.Peek() {
+			t.Errorf("page = %q settings = %v, want Home", w.snapshot.Page, w.shell.settingsOpen.Peek())
 		}
 		if !app.HasText("Welcome") {
 			t.Error("Home fallback content is not visible")

@@ -17,7 +17,7 @@ import (
 func TestSettingsReplacesTheDocumentImmediately(t *testing.T) {
 	for _, entry := range []string{"shortcut", "gear", "command", "deep link"} {
 		t.Run(entry, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			model := libraryModel()
 			app := ui.NewTester(func() {
 				shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{})
@@ -69,7 +69,7 @@ func TestSettingsReplacesTheDocumentImmediately(t *testing.T) {
 func TestSettingsRestoresDocumentScrollAndFocus(t *testing.T) {
 	for _, entry := range []string{"shortcut", "gear", "command", "deep link"} {
 		t.Run(entry, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			var focus ui.Element
 			model := libraryModel()
 			model.Workspace.Documents[0].ViewMode = "markdown"
@@ -115,7 +115,7 @@ func TestSettingsRestoresDocumentScrollAndFocus(t *testing.T) {
 }
 
 func TestSettingsSearchClearCloseAndDeepLink(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Feynman = true
 	model.Preferences = map[string]string{}
@@ -174,7 +174,7 @@ func TestSettingsSearchKeepsRemovedDescriptionPhrases(t *testing.T) {
 		{"each folder keeps its own pigment scenery", "Space for this workspace"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			model := libraryModel()
 			model.Preferences = map[string]string{}
 			app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
@@ -193,7 +193,7 @@ func TestSettingsSearchKeepsRemovedDescriptionPhrases(t *testing.T) {
 }
 
 func TestSettingsSearchFindsCommandBarByRemovedPhrase(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
@@ -209,7 +209,7 @@ func TestSettingsSearchFindsCommandBarByRemovedPhrase(t *testing.T) {
 }
 
 func TestSpaceRowDescriptionIsTheWorkspaceName(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	state := nativeui.NewShellState(model)
 	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
@@ -235,7 +235,7 @@ func TestSpaceRowDescriptionIsTheWorkspaceName(t *testing.T) {
 }
 
 func TestShortcutRowsDropRestatedDescriptionsAndShowCommandBarKeys(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
@@ -274,7 +274,7 @@ func TestShortcutRowsDropRestatedDescriptionsAndShowCommandBarKeys(t *testing.T)
 }
 
 func TestSettingsPreferencesRoundTripThroughActions(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Feynman = true
 	model.Preferences = map[string]string{}
@@ -335,7 +335,7 @@ func TestSettingsPreferencesRoundTripThroughActions(t *testing.T) {
 }
 
 func TestSettingsResetAndNarrowNavigation(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Preferences = map[string]string{"mgo.editor.readingSize": "18"}
 	state := nativeui.NewShellState(model)
@@ -371,7 +371,7 @@ func TestSettingsResetAndNarrowNavigation(t *testing.T) {
 	}
 	uitest.AssertReactiveClean(t, app)
 
-	narrowShell := new(nativeui.Shell)
+	narrowShell := nativeui.NewShell()
 	narrow := ui.NewTester(func() { narrowShell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 600, 720)
 	narrow.Frame()
 	narrowShell.OpenSettings("general")
@@ -383,7 +383,7 @@ func TestSettingsResetAndNarrowNavigation(t *testing.T) {
 }
 
 func TestSettingsSearchDropsAHeadingWithNoMatchingRows(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Preferences = map[string]string{}
 	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
@@ -426,7 +426,7 @@ func TestSettingsSearchDropsAHeadingWithNoMatchingRows(t *testing.T) {
 }
 
 func TestSettingsSearchEnterOpensFirstDisplayedMatchWithoutPhantomGap(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Preferences = map[string]string{}
 	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
@@ -469,7 +469,7 @@ func TestSettingsSearchEnterOpensFirstDisplayedMatchWithoutPhantomGap(t *testing
 }
 
 func TestClosingSettingsWhilePluginSwitchAnimates(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.GenUI = true
 	state := nativeui.NewShellState(model)
@@ -500,7 +500,7 @@ func TestClosingSettingsWhilePluginSwitchAnimates(t *testing.T) {
 }
 
 func TestSettingsSelectionLiftsAboveTheRail(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Appearance = portrait.Light
 	shell.OpenSettings("general")
@@ -526,7 +526,7 @@ func TestSettingsRestoresTheResearchPanel(t *testing.T) {
 		width int
 	}{{"docked", 1440}, {"drawer", 920}} {
 		t.Run(probe.name, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			model := libraryModel()
 			model.Feynman = true
 			app := ui.NewTester(func() {
@@ -570,7 +570,7 @@ func TestDocumentDecisionsDismissAboveSettings(t *testing.T) {
 		kind, title string
 	}{{"unsaved_single", "Save changes to “One.md”?"}, {"conflict_decision", "“One.md” changed on disk"}} {
 		t.Run(decision.kind, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			model := libraryModel()
 			scene := nativeui.SceneWindow(model.Workspace, model.Navigation, nil, "# Notes", portrait.DefaultSpace, false)
 			app := ui.NewTester(func() {
@@ -597,7 +597,7 @@ func TestDocumentDecisionsDismissAboveSettings(t *testing.T) {
 }
 
 func TestNarrowSettingsSearchHasItsOwnSpaceInsideThePaper(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	shell.OpenSettings("general")
 	app := ui.NewTester(func() {
 		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
@@ -622,7 +622,7 @@ func TestNarrowSettingsSearchHasItsOwnSpaceInsideThePaper(t *testing.T) {
 }
 
 func TestSettingsCategoriesAreAnUngroupedKeyboardList(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() {
 		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
@@ -653,7 +653,7 @@ func TestSettingsCategoriesAreAnUngroupedKeyboardList(t *testing.T) {
 }
 
 func TestSettingsGeneralFirstCardUsesColumnPadTop(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	shell.OpenSettings("general")
 	app := ui.NewTester(func() {
 		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
@@ -671,7 +671,7 @@ func TestSettingsGeneralFirstCardUsesColumnPadTop(t *testing.T) {
 }
 
 func TestPluginSectionRailAlignsWithTheFirstCard(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Feynman = true
 	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
@@ -712,7 +712,7 @@ func TestPluginSectionRailAlignsWithTheFirstCard(t *testing.T) {
 }
 
 func TestSettingsPrimaryAndSubRailActiveCapsulesGlideOnPointerClick(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Feynman = true
 	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{

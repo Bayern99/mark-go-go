@@ -50,7 +50,6 @@ type Window struct {
 	documents        map[string]*openDocument
 	focusSource      bool
 	focusSourceTick  *ui.Signal[uint64]
-	failure          string
 	toasts           []portrait.ToastSpec
 	notices          []toastNotice
 	noticeMu         sync.Mutex
@@ -92,8 +91,7 @@ type Window struct {
 	spacesRoot       string
 	spacesWorkspaces []string
 	spacesRecents    []string
-	dialog           *windowDialog
-	dialogSig        *ui.Signal[*windowDialog]
+	dialog           *ui.Signal[*windowDialog]
 	dialogTick       *ui.Signal[uint64]
 	alerts           []*windowDialog
 	focusReturn      ui.Element
@@ -149,51 +147,49 @@ func (w *Window) defaultTones() portrait.ToneScale {
 	return portrait.Resolve(portrait.DefaultSpace, false).Tones
 }
 
-func (w *Window) ensureState() {
-	if w.editorTokens == nil {
-		w.editorTokens = ui.NewSignal(portrait.EditorFor(16, 13, portrait.DefaultReadingWidth))
+const visualSaveFailureMessage = "Display preferences couldn’t be saved. Your choices still apply in this session."
+
+func newWindow(host *workspace.Service) *Window {
+	w := &Window{
+		host:            host,
+		documents:       make(map[string]*openDocument),
+		state:           NewShellState(Model{}),
+		editorTokens:    ui.NewSignal(portrait.EditorFor(16, 13, portrait.DefaultReadingWidth)),
+		dialog:          ui.NewSignal[*windowDialog](nil),
+		dialogTick:      ui.NewSignal(uint64(0)),
+		toastTick:       ui.NewSignal(uint64(0)),
+		onDrawTick:      ui.NewSignal(uint64(0)),
+		activeDocTick:   ui.NewSignal(uint64(0)),
+		focusSourceTick: ui.NewSignal(uint64(0)),
 	}
-	if w.dialogSig == nil {
-		w.dialogSig = ui.NewSignal(w.dialog)
-	}
-	if w.dialogTick == nil {
-		w.dialogTick = ui.NewSignal(uint64(0))
-	}
-	if w.toastTick == nil {
-		w.toastTick = ui.NewSignal(uint64(0))
-	}
-	if w.onDrawTick == nil {
-		w.onDrawTick = ui.NewSignal(uint64(0))
-	}
-	if w.activeDocTick == nil {
-		w.activeDocTick = ui.NewSignal(uint64(0))
-	}
-	if w.focusSourceTick == nil {
-		w.focusSourceTick = ui.NewSignal(uint64(0))
-	}
-	if w.state == nil {
-		w.state = NewShellState(Model{})
-	}
+	initShell(&w.shell)
+	return w
 }
 
 func (w *Window) EditorTokens() ui.Reader[portrait.EditorTokens] {
-	w.ensureState()
 	return w.editorTokens
 }
 
 func (w *Window) setFailure(msg string) {
-	w.failure = msg
-	if w.state != nil {
-		w.state.Message.Set(w.effectiveMessage())
+	if msg == "" && w.store().visualPhase() == visualFailed {
+		msg = visualSaveFailureMessage
 	}
+	w.state.Message.Set(msg)
 }
 
 func (w *Window) effectiveMessage() string {
-	if w.failure != "" {
-		return w.failure
+	msg := w.state.Message.Peek()
+	if msg == visualSaveFailureMessage {
+		if w.store().visualPhase() == visualFailed {
+			return visualSaveFailureMessage
+		}
+		return ""
+	}
+	if msg != "" {
+		return msg
 	}
 	if w.store().visualPhase() == visualFailed {
-		return "Display preferences couldn’t be saved. Your choices still apply in this session."
+		return visualSaveFailureMessage
 	}
 	return ""
 }
@@ -266,7 +262,7 @@ func (w *Window) ToggleSidebar() {
 	w.shell.leftKeys.Flip()
 	w.shell.rightKeys.Flip()
 	if width >= sidebarDocksAt {
-		if w.shell.hideSidebar {
+		if w.shell.hideSidebar.Peek() {
 			w.setPreference(sidebarHiddenPreference, "on")
 		} else {
 			w.setPreference(sidebarHiddenPreference, "")
@@ -317,8 +313,7 @@ func NewWindow(host *workspace.Service, opts mygo.WindowOptions, extensions ...f
 }
 
 func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plateStore *plates.Store, extensions ...func(*Window) Panels) *mygo.Window {
-	w := &Window{host: host, documents: make(map[string]*openDocument)}
-	w.ensureState()
+	w := newWindow(host)
 	w.shell.Plates = plateStore
 	w.shell.WindowID = "window-" + strconv.FormatUint(windowSequence.Add(1), 10)
 	opts.Content = ui.View(w.View)
@@ -331,6 +326,7 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 			w.setFailure(err.Error())
 		}
 		w.preferences = preferencesFor(host.UserDataDir())
+		w.applyShellPreferences()
 		if w.preferences.loadError != nil {
 			w.setFailure(w.preferences.loadError.Error())
 		}
@@ -382,17 +378,13 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 		workspace.NavigationChanged.Listen(w.win, func(n workspace.NavSnapshot) {
 			if n.Root == w.snapshot.Root {
 				w.navigation = n
-				if w.state != nil {
-					w.state.Navigation.Set(cloneNavSnapshot(n))
-				}
+				w.state.Navigation.Set(cloneNavSnapshot(n))
 			}
 		})
 		workspace.SearchReady.Listen(w.win, func(r workspace.NavSearchResult) {
 			if r.Root == w.snapshot.Root && r.Query == strings.TrimSpace(w.shell.searchQuery(r.Root)) {
 				w.search = r
-				if w.state != nil {
-					w.state.Search.Set(cloneSearchResult(r))
-				}
+				w.state.Search.Set(cloneSearchResult(r))
 			}
 		})
 		workspace.DocumentRevealed.Listen(w.win, func(r workspace.DocReveal) { w.pendingReveal = &r; w.applyReveal() })
@@ -477,7 +469,6 @@ func (w *Window) refresh() {
 			delete(w.shell.selectedOutline, id)
 		}
 	}
-	w.ensureState()
 	if id := next.ActiveID; id != "" && w.documents[id] == nil {
 		snap, err := w.host.Load(w.ctx, id)
 		if err != nil {
@@ -544,9 +535,7 @@ func (w *Window) refresh() {
 
 func (w *Window) requestSourceFocus() {
 	w.focusSource = true
-	if w.focusSourceTick != nil {
-		w.focusSourceTick.Update(func(v uint64) uint64 { return v + 1 })
-	}
+	w.focusSourceTick.Update(func(v uint64) uint64 { return v + 1 })
 }
 
 func (w *Window) reload(s workspace.Snapshot) {
@@ -627,7 +616,7 @@ func (w *Window) command(cmd workspace.NativeCommand) {
 	case "undo", "redo":
 		w.updateMenu()
 	case "save", "saveAs", "rename", "moveTo", "revert", "duplicate", "close", "closeWorkspace":
-		if isCloseDialog(w.dialog) {
+		if isCloseDialog(w.activeDialog()) {
 			return
 		}
 		switch cmd.Command {
@@ -660,9 +649,7 @@ func (w *Window) Notify(spec portrait.ToastSpec) {
 		return
 	}
 	w.toasts = append(w.toasts, spec)
-	if w.toastTick != nil {
-		w.toastTick.Update(func(v uint64) uint64 { return v + 1 })
-	}
+	w.toastTick.Update(func(v uint64) uint64 { return v + 1 })
 }
 
 type toastNotice func() (portrait.ToastSpec, bool)
@@ -725,10 +712,7 @@ func (w *Window) runAction(run func() error, success portrait.ToastSpec, intent 
 	w.applyOnDraw(func() {
 		if err != nil && intent != nil && w.shell.pendingActivation == intent {
 			w.shell.pendingActivation = nil
-			w.shell.tabFocus = ""
-			if w.shell.tabFocusSig != nil {
-				w.shell.tabFocusSig.Set("")
-			}
+			w.shell.tabFocus.Set("")
 			w.shell.setDocumentCapsuleGroup("")
 		}
 		if err != nil && !errors.Is(err, mygo.ErrCanceled) {
@@ -884,7 +868,6 @@ func (w *Window) syncSignals() {
 	if w == nil {
 		return
 	}
-	w.ensureState()
 	w.syncEditorMode()
 	store := w.store()
 	w.syncPreferenceCache(store)
@@ -949,7 +932,7 @@ func (w *Window) syncSignals() {
 }
 
 func (w *Window) syncActiveDocumentState(docID string) {
-	if w == nil || w.state == nil {
+	if w == nil {
 		return
 	}
 	d := w.documents[docID]
@@ -972,13 +955,26 @@ func (w *Window) syncActiveDocumentState(docID string) {
 	}
 }
 
+func (w *Window) applyShellPreferences() {
+	w.shell.hideSidebar.Set(w.Preference(sidebarHiddenPreference) == "on")
+	w.shell.outline.Set(w.Preference(sidebarViewPreference) == "outline")
+	if v, err := strconv.ParseFloat(w.Preference(researchWidthPreference), 32); err == nil && v >= float64(portrait.Shell.ResearchMin) && v <= float64(portrait.Shell.ResearchMax) {
+		w.shell.rightWidth.Set(float32(v))
+	}
+	if v, err := strconv.ParseFloat(w.Preference(sidebarWidthPreference), 32); err == nil && v >= float64(portrait.Shell.SidebarMin) && v <= float64(portrait.Shell.SidebarMax) {
+		w.shell.leftWidth.Set(float32(v))
+	}
+	if v, err := strconv.ParseFloat(w.Preference(sidebarSplitPreference), 32); err == nil && v >= float64(portrait.Shell.Row) {
+		w.shell.docsSplit.Set(float32(v))
+	}
+}
+
 func (w *Window) View() {
 	if w.ctx == nil {
 		return
 	}
 	c := ui.Current()
 	w.uiCtx = c
-	w.ensureState()
 	c.SetMenuPresentation(ui.PopoverMenus)
 	var onDrawRev uint64
 	ui.Watch(func() uint64 {
@@ -994,20 +990,6 @@ func (w *Window) View() {
 			w.syncSignals()
 		}
 	})
-	if !w.shell.ready {
-		w.shell.hideSidebar = w.Preference(sidebarHiddenPreference) == "on"
-		w.shell.outline = w.Preference(sidebarViewPreference) == "outline"
-		if v, err := strconv.ParseFloat(w.Preference(researchWidthPreference), 32); err == nil && v >= float64(portrait.Shell.ResearchMin) && v <= float64(portrait.Shell.ResearchMax) {
-			w.shell.rightWidth = float32(v)
-		}
-		if v, err := strconv.ParseFloat(w.Preference(sidebarWidthPreference), 32); err == nil && v >= float64(portrait.Shell.SidebarMin) && v <= float64(portrait.Shell.SidebarMax) {
-			w.shell.leftWidth = float32(v)
-		}
-		if v, err := strconv.ParseFloat(w.Preference(sidebarSplitPreference), 32); err == nil && v >= float64(portrait.Shell.Row) {
-			w.shell.docsSplit = float32(v)
-		}
-	}
-	w.shell.ensureSignals()
 	w.savedSplits = w.windowSplitSizes()
 	w.shell.onSplitCommit = w.commitSplitSizes
 	w.shell.onSettingsChange = func(bool) { w.updateMenu() }
@@ -1029,7 +1011,7 @@ func (w *Window) View() {
 		})
 	})
 	ui.Watch(func() bool {
-		return w.shell.outlineSig.Get() || w.shell.command.visibleReactive()
+		return w.shell.outline.Get() || w.shell.command.visibleReactive()
 	}, func(want, _ bool) {
 		if want {
 			w.syncActiveDocumentState(w.snapshot.ActiveID)
@@ -1047,7 +1029,7 @@ type windowSplitSizes struct {
 }
 
 func (w *Window) windowSplitSizes() windowSplitSizes {
-	return windowSplitSizes{sidebar: w.shell.leftWidth, research: w.shell.rightWidth, documents: w.shell.docsSplit}
+	return windowSplitSizes{sidebar: w.shell.leftWidth.Peek(), research: w.shell.rightWidth.Peek(), documents: w.shell.docsSplit.Peek()}
 }
 
 func (w *Window) commitSplitSizes() {
@@ -1109,7 +1091,7 @@ func (w *Window) initCachedActions() {
 				plate   *ui.Bitmap
 			}
 			ui.Watch(func() openingKey {
-				return openingKey{enabled: w.shell.openingEnabledSig.Get(), plate: w.shell.openingPlateSig.Get()}
+				return openingKey{enabled: w.shell.openingEnabled.Get(), plate: w.shell.openingPlate.Get()}
 			}, func(ok, _ openingKey) {
 				d.source.SetOpeningImage(ok.enabled, ok.plate)
 			})
@@ -1219,9 +1201,7 @@ func (w *Window) initCachedActions() {
 				return
 			}
 			w.search, _ = w.host.SetFilter(w.ctx, query)
-			if w.state != nil {
-				w.state.Search.Set(cloneSearchResult(w.search))
-			}
+			w.state.Search.Set(cloneSearchResult(w.search))
 		},
 		SetSpace:      func(name string) { w.setPreference(spacePreference+w.snapshot.Root, name) },
 		SetAppearance: func(a portrait.Appearance) { w.setPreference(appearancePreference, string(a)) },

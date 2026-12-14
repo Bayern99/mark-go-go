@@ -24,7 +24,7 @@ func TestSplitterFeedbackStaysCenteredAlongItsBoundary(t *testing.T) {
 		{name: "drawer", drawer: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			m := libraryModel()
 			width, wantSplitters := 1360, 3
 			if tc.drawer {

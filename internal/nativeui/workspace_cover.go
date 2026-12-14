@@ -11,5 +11,5 @@ func (s *Shell) wantsWorkspaceCover(w workspace.WorkspaceSnapshot, prefs map[str
 }
 
 func (s *Shell) releaseWorkspaceCover() {
-	s.releaseDisplayedPlate(s.plate.key, s.workspaceCover)
+	s.releaseDisplayedPlate(s.plate.key, s.workspaceCover.Peek())
 }

@@ -16,8 +16,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func testWindow() *nativeui.Window {
+	return nativeui.SceneWindow(workspace.WorkspaceSnapshot{}, workspace.NavSnapshot{}, nil, "", portrait.DefaultSpace, false)
+}
+
 func TestProposalControlsKeepAccessibilityNames(t *testing.T) {
-	p := &panel{win: &nativeui.Window{}, latest: review.ReviewUpdateEvent{Proposals: []review.ChangeProposal{{ID: "p1", Path: "Quiet.md", Summary: "Tighten the introduction"}}}}
+	p := &panel{win: testWindow(), latest: review.ReviewUpdateEvent{Proposals: []review.ChangeProposal{{ID: "p1", Path: "Quiet.md", Summary: "Tighten the introduction"}}}}
 	app := ui.NewTester(func() {
 		portrait.SetTheme(portrait.DefaultSpace, false)
 		p.drawProposals()
@@ -149,7 +153,7 @@ func TestProposalCompareActionUsesIntrinsicWidth(t *testing.T) {
 
 func duplicateBasenamePanel(proposals []review.ChangeProposal) *panel {
 	return &panel{
-		win:       &nativeui.Window{},
+		win:       testWindow(),
 		latest:    review.ReviewUpdateEvent{Proposals: proposals},
 		open:      true,
 		decisions: map[string]review.HunkDecision{},

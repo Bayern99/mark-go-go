@@ -10,7 +10,7 @@ import (
 )
 
 func TestNarrowNavigationReturnsKeyboardFocus(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{Kind: "folder", Name: "Library", Root: "/library"}}
 	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 480, 360)
 	if err := app.Click("Show navigation"); err != nil {
@@ -31,7 +31,7 @@ func TestNarrowNavigationReturnsKeyboardFocus(t *testing.T) {
 }
 
 func TestResearchDrawerReturnsKeyboardFocusAfterResize(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() {
 		shell.MountModel(nativeui.Model{Feynman: true}, nativeui.Actions{}, nativeui.Slots{})
 	}, 480, 360)
@@ -54,7 +54,7 @@ func TestResearchDrawerReturnsKeyboardFocusAfterResize(t *testing.T) {
 }
 
 func TestCommandBarOpensADocumentBySearchAndControlTabReturns(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "One.md"}, {ID: "b", Name: "Two.md"}, {ID: "c", Name: "Three.md"}, {ID: "d", Name: "Four.md"}, {ID: "e", Name: "Five.md"}}}}
 	state := nativeui.NewShellState(model)
 	app := ui.NewTester(func() {
@@ -85,7 +85,7 @@ func TestCommandBarOpensADocumentBySearchAndControlTabReturns(t *testing.T) {
 }
 
 func TestSelectedViewLabelIsPaintedAboveItsCapsule(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	m := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "preview"}}}}
 	app := ui.NewTester(func() { shell.MountModel(m, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	tab, ok := app.AccessByRole(ui.RoleTab, "Preview")
@@ -110,7 +110,7 @@ func TestSelectedViewLabelIsPaintedAboveItsCapsule(t *testing.T) {
 }
 
 func TestDraggedPathsReachTheWorkspaceInOrder(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	var paths []string
 	app := ui.NewTester(func() {
 		shell.MountModel(nativeui.Model{}, nativeui.Actions{Drop: func(files []string) { paths = append(paths, files...) }}, nativeui.Slots{})
@@ -122,7 +122,7 @@ func TestDraggedPathsReachTheWorkspaceInOrder(t *testing.T) {
 }
 
 func TestRecentWorkspacesWithSameNameOpenOnlySelectedRoot(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	var opened []string
 	model := nativeui.Model{Recents: []workspace.RecentWorkspace{
 		{Name: "notes", Root: "/work/notes"},

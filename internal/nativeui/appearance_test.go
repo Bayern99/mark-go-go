@@ -35,7 +35,7 @@ func TestAppearanceFollowsTheSystemUnlessChosen(t *testing.T) {
 		{"forced light over a dark system", portrait.Light, true, earth.Light},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			model.Appearance = tc.appearance
 			state := nativeui.NewShellState(model)
 			var gotTokens *portrait.Tokens
@@ -61,7 +61,7 @@ func TestAppearanceFollowsTheSystemUnlessChosen(t *testing.T) {
 func TestEverySpaceTakesItsOwnAccent(t *testing.T) {
 	seen := map[[2]s.Color]string{}
 	for _, space := range portrait.Spaces {
-		var shell nativeui.Shell
+		shell := nativeui.NewShell()
 		model := libraryModel()
 		model.Spaces = map[string]string{"/library": space.Name}
 		model.Appearance = portrait.Dark
@@ -91,7 +91,7 @@ func TestEverySpaceTakesItsOwnAccent(t *testing.T) {
 }
 
 func TestAppearanceSettingsAndCommandBarStoreTheChoice(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	state := nativeui.NewShellState(model)
 	var chosen []portrait.Appearance

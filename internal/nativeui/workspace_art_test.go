@@ -22,20 +22,21 @@ func TestPageArtworkCanBeChangedAndAdaptsToTheReader(t *testing.T) {
 		t.Fatal("missing sidebar artwork fixture")
 	}
 	source := nativeeditor.New("# Notes\n\nFirst paragraph.\n")
-	w := &Window{
-		ctx:   context.Background(),
-		shell: Shell{WindowID: "page-art", Plates: store},
-		preferences: &preferenceStore{values: map[string]string{
-			artPreference: "off", appearancePreference: string(portrait.Light),
-		}},
-		snapshot: workspace.WorkspaceSnapshot{
-			ID: "library", Page: workspace.WindowPageWorkspace, Kind: "folder", Root: "/library", Name: "Library",
-			ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Notes.md", ViewMode: "preview"}},
-		},
-		documents: map[string]*openDocument{"a": {
-			source: source, published: source.Version(), scrollYPublished: true,
-		}},
+	w := newWindow(nil)
+	w.ctx = context.Background()
+	w.shell.WindowID = "page-art"
+	w.shell.Plates = store
+	w.preferences = &preferenceStore{values: map[string]string{
+		artPreference: "off", appearancePreference: string(portrait.Light),
+	}}
+	w.applyShellPreferences()
+	w.snapshot = workspace.WorkspaceSnapshot{
+		ID: "library", Page: workspace.WindowPageWorkspace, Kind: "folder", Root: "/library", Name: "Library",
+		ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Notes.md", ViewMode: "preview"}},
 	}
+	w.documents = map[string]*openDocument{"a": {
+		source: source, published: source.Version(), scrollYPublished: true,
+	}}
 	t.Cleanup(func() { store.ReleaseWindow(w.shell.WindowID) })
 	app := ui.NewTester(w.View, 1280, 820)
 	selectArtwork := func(label string) {

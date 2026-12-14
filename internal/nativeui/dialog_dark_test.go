@@ -180,7 +180,7 @@ func TestDarkDialogTextIsReadable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := darkMoveWindow(t)
 			if tc.kind == "close_progress" {
-				w.setDialog(&windowDialog{kind: "closeDocument", ids: []string{"a"}, open: true, busy: true, title: tc.label})
+				w.setDialog(newWindowDialog(windowDialog{kind: "closeDocument", ids: []string{"a"}, busy: true, title: tc.label}))
 			} else if !w.SceneDialog(tc.kind) {
 				t.Fatalf("%s is not a production dialog", tc.kind)
 			}

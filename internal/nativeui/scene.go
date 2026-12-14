@@ -14,17 +14,14 @@ func SceneWindow(snapshot workspace.WorkspaceSnapshot, navigation workspace.NavS
 	if space.Name == "" {
 		space = portrait.DefaultSpace
 	}
-	w := &Window{
-		snapshot:      snapshot,
-		navigation:    navigation,
-		documents:     map[string]*openDocument{},
-		sceneFolders:  folders,
-		ctx:           context.Background(),
-		sceneSpace:    space,
-		sceneDark:     dark,
-		sceneThemeSet: true,
-	}
-	w.ensureState()
+	w := newWindow(nil)
+	w.snapshot = snapshot
+	w.navigation = navigation
+	w.sceneFolders = folders
+	w.ctx = context.Background()
+	w.sceneSpace = space
+	w.sceneDark = dark
+	w.sceneThemeSet = true
 	if snapshot.ActiveID != "" {
 		doc := nativeeditor.New(source)
 		doc.SetEditorTokens(w.editorTokens.Get)
@@ -71,18 +68,15 @@ func (w *Window) SceneDialog(kind string) bool {
 	default:
 		return false
 	}
-	return w.dialog != nil
+	return w.activeDialog() != nil
 }
 
 func (w *Window) DrawDialog() {
 	c := ui.Current()
-	w.ensureState()
 	if w.uiCtx == nil {
 		w.uiCtx = c
 	}
-	if w.sceneThemeSet && w.state == nil {
-		portrait.SetTheme(w.sceneSpace, w.sceneDark)
-	} else if w.sceneThemeSet && w.win == nil && !w.shell.ready {
+	if w.sceneThemeSet && w.win == nil && w.shell.state == nil {
 		portrait.SetTheme(w.sceneSpace, w.sceneDark)
 	}
 	ui.Watch(w.onDrawTick.Get, func(_, _ uint64) {
@@ -96,11 +90,11 @@ func (w *Window) DrawDialog() {
 		s.Position(s.Absolute), s.Width(collapsible), s.Height(collapsible),
 	).Children(func() {
 		ui.DynamicOn(func() dialogKey {
-			return dialogKey{d: w.dialogSig.Get(), tick: w.dialogTick.Get()}
+			return dialogKey{d: w.dialog.Get(), tick: w.dialogTick.Get()}
 		}, func(k dialogKey) {
 			w.mountActiveDialog(k.d)
 		})
 	})
 }
 
-func (w *Window) DialogOpen() bool { return w.dialog != nil }
+func (w *Window) DialogOpen() bool { return w.activeDialog() != nil }

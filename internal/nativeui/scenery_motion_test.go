@@ -442,7 +442,7 @@ func newSceneryApp(t *testing.T, space string, prefs ui.Preferences) (*Shell, *M
 		}},
 	}
 	state := NewShellState(*model)
-	var shell Shell
+	shell := NewShell()
 	app := ui.NewTesterWith(func() {
 		shell.Mount(state, Actions{
 			SetSpace: func(name string) {
@@ -462,7 +462,7 @@ func newSceneryApp(t *testing.T, space string, prefs ui.Preferences) (*Shell, *M
 		}, Slots{})
 	}, 1280, 820, ui.TesterOptions{Preferences: prefs})
 	app.Frame()
-	return &shell, model, state, app
+	return shell, model, state, app
 }
 
 func newWelcomeApp(t *testing.T, store *plates.Store, windowID, space string) (*Shell, *Model, *ShellState, *ui.Tester) {
@@ -477,7 +477,7 @@ func newWelcomeApp(t *testing.T, store *plates.Store, windowID, space string) (*
 		Spaces:    map[string]string{root: space},
 	}
 	state := NewShellState(*model)
-	shell := &Shell{Plates: store, WindowID: windowID}
+	shell := newPlateShell(store, windowID)
 	app := ui.NewTester(func() {
 		shell.Mount(state, Actions{SetSpace: func(name string) {
 			model.Spaces[root] = name

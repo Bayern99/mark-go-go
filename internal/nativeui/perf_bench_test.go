@@ -21,39 +21,38 @@ func benchmarkWindow(fileCount int) (*Window, *ui.Tester) {
 	doc := nativeeditor.New(text.String())
 	doc.SetMode(nativeeditor.Mode("preview"))
 
-	w := &Window{
-		host: workspace.NewService(),
-		ctx:  context.Background(),
-		preferences: &preferenceStore{
-			values: map[string]string{
-				readingSizePreference:  "16",
-				codeSizePreference:     "13",
-				readingWidthPreference: "700",
-			},
-			windows: map[*Window]bool{},
+	w := newWindow(workspace.NewService())
+	w.ctx = context.Background()
+	w.preferences = &preferenceStore{
+		values: map[string]string{
+			readingSizePreference:  "16",
+			codeSizePreference:     "13",
+			readingWidthPreference: "700",
 		},
-		documents: map[string]*openDocument{
-			"doc-0000": {
-				source:    doc,
-				published: doc.Version(),
-			},
+		windows: map[*Window]bool{},
+	}
+	w.applyShellPreferences()
+	w.documents = map[string]*openDocument{
+		"doc-0000": {
+			source:    doc,
+			published: doc.Version(),
 		},
-		snapshot: workspace.WorkspaceSnapshot{
-			ID:       "library",
-			Page:     workspace.WindowPageWorkspace,
-			Kind:     "folder",
-			Name:     "Library",
-			Root:     root,
-			ActiveID: "doc-0000",
-			Workspaces: []workspace.WorkspaceSummary{
-				{ID: "library", Root: root, Name: "Library", Kind: "folder"},
-				{ID: "notes", Root: "/notes", Name: "Notes", Kind: "folder"},
-			},
+	}
+	w.snapshot = workspace.WorkspaceSnapshot{
+		ID:       "library",
+		Page:     workspace.WindowPageWorkspace,
+		Kind:     "folder",
+		Name:     "Library",
+		Root:     root,
+		ActiveID: "doc-0000",
+		Workspaces: []workspace.WorkspaceSummary{
+			{ID: "library", Root: root, Name: "Library", Kind: "folder"},
+			{ID: "notes", Root: "/notes", Name: "Notes", Kind: "folder"},
 		},
-		recents: []workspace.RecentWorkspace{
-			{Name: "Archive", Root: "/archive"},
-			{Name: "Drafts", Root: "/drafts"},
-		},
+	}
+	w.recents = []workspace.RecentWorkspace{
+		{Name: "Archive", Root: "/archive"},
+		{Name: "Drafts", Root: "/drafts"},
 	}
 
 	openCount := min(fileCount, 6)

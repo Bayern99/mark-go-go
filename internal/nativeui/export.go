@@ -384,7 +384,7 @@ func (w *Window) showPandocDialogAsync(status pandoc.Status, keyboard bool) {
 		if failure := PandocFailureText(status); failure != "" {
 			body += "\n\n" + failure
 		}
-		w.showDialog(&windowDialog{kind: "pandoc", open: true, title: "Pandoc is required", body: body}, keyboard)
+		w.showDialog(newWindowDialog(windowDialog{kind: "pandoc", title: "Pandoc is required", body: body}), keyboard)
 	})
 }
 

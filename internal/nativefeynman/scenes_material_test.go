@@ -76,7 +76,7 @@ func materialSettingsScene(space portrait.Space, appearance portrait.Appearance,
 	model.Appearance = appearance
 	model.Spaces = map[string]string{model.Workspace.Root: space.Name}
 	model.GenUI = true
-	shell := nativeui.Shell{}
+	shell := nativeui.NewShell()
 	shell.OpenSettings(page)
 	source := nativeeditor.New(sceneDocument)
 	p := scenePanel()

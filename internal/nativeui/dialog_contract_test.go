@@ -51,13 +51,13 @@ func TestPortraitDialogAndMenuSourceContract(t *testing.T) {
 }
 
 func TestCloseDialogOwnsItsDocumentsUntilItResolves(t *testing.T) {
-	w := &Window{}
+	w := newWindow(nil)
 	w.setClosing([]string{"a", "b"}, true)
-	w.dialog = &windowDialog{kind: "closeWorkspace", ids: []string{"a", "b"}, open: true}
+	w.setDialog(newWindowDialog(windowDialog{kind: "closeWorkspace", ids: []string{"a", "b"}}))
 
 	w.ShowAlert("Could not quit", "The document is still open.")
-	if w.dialog == nil || w.dialog.kind != "closeWorkspace" {
-		t.Fatalf("the alert replaced the close sheet: %+v", w.dialog)
+	if d := w.activeDialog(); d == nil || d.kind != "closeWorkspace" {
+		t.Fatalf("the alert replaced the close sheet: %+v", d)
 	}
 	if len(w.alerts) != 1 {
 		t.Fatalf("queued alerts = %d, want 1", len(w.alerts))
@@ -67,26 +67,26 @@ func TestCloseDialogOwnsItsDocumentsUntilItResolves(t *testing.T) {
 	}
 
 	w.openRename("a", false)
-	if w.dialog.kind != "closeWorkspace" {
-		t.Fatalf("a rename replaced the close sheet: %+v", w.dialog)
+	if w.activeDialog().kind != "closeWorkspace" {
+		t.Fatalf("a rename replaced the close sheet: %+v", w.activeDialog())
 	}
 
 	w.cancelDialog()
 	if w.closing["a"] || w.closing["b"] {
 		t.Fatal("cancel left documents marked closing")
 	}
-	if w.dialog == nil || w.dialog.kind != "alert" {
-		t.Fatalf("queued alert not shown after the sheet: %+v", w.dialog)
+	if d := w.activeDialog(); d == nil || d.kind != "alert" {
+		t.Fatalf("queued alert not shown after the sheet: %+v", d)
 	}
 }
 
 func TestReplacingAPromptNeverClearsCloseFlags(t *testing.T) {
-	w := &Window{}
+	w := newWindow(nil)
 	w.setClosing([]string{"a"}, true)
-	w.dialog = &windowDialog{kind: "rename", id: "a", open: true}
-	w.showDialog(&windowDialog{kind: "move", id: "a", open: true}, false)
-	if w.dialog == nil || w.dialog.kind != "move" {
-		t.Fatalf("dialog = %+v, want the move prompt", w.dialog)
+	w.setDialog(newWindowDialog(windowDialog{kind: "rename", id: "a"}))
+	w.showDialog(newWindowDialog(windowDialog{kind: "move", id: "a"}), false)
+	if d := w.activeDialog(); d == nil || d.kind != "move" {
+		t.Fatalf("dialog = %+v, want the move prompt", d)
 	}
 	if !w.closing["a"] {
 		t.Fatal("replacing a non-close dialog dropped a close's protection")

@@ -29,16 +29,16 @@ func (s *Shell) navigationToggle(a Actions) {
 	winSize := c.Size()
 	top := portrait.Shell.PageInset + (portrait.Shell.PageBar-portrait.Sizes.Regular)/2
 	visible := func() bool {
-		return s.sidebarDockedSig.Get() || s.openDrawerSig.Get() == drawerNavigation
+		return s.sidebarDocked.Get() || s.openDrawer.Get() == drawerNavigation
 	}
 	label := func() string {
-		if s.sidebarDockedSig.Get() {
+		if s.sidebarDocked.Get() {
 			return "Hide sidebar"
 		}
 		return "Show navigation"
 	}
 	hint := func() string {
-		if s.sidebarDockedSig.Get() {
+		if s.sidebarDocked.Get() {
 			return portrait.JoinKey("Hide sidebar · ", shortcutText(ui.Cmd, "0"))
 		}
 		return "Show navigation"
@@ -82,16 +82,16 @@ type dockMetrics struct {
 }
 
 func (s *Shell) computeDockMetrics(width float32, leftAnim, rightAnim *ui.Animated) dockMetrics {
-	leftOpen := s.sidebarDockedSig.Get()
-	rightOpen := s.researchDockedSig.Get()
+	leftOpen := s.sidebarDocked.Get()
+	rightOpen := s.researchDocked.Get()
 	left := snapProgress(leftAnim.Get(), leftOpen)
 	right := snapProgress(rightAnim.Get(), rightOpen)
 	inset := portrait.Shell.PageInset
 	room := width - 2*inset - portrait.Shell.PageMin
 	maxLeft := min(portrait.Shell.SidebarMax, room)
 	maxRight := min(portrait.Shell.ResearchMax, width*0.56)
-	prefLeft := s.leftWidthSig.Get()
-	prefRight := s.rightWidthSig.Get()
+	prefLeft := s.leftWidth.Get()
+	prefRight := s.rightWidth.Get()
 	if right > 0 && left > 0 {
 		available := room - 2*inset
 		sharedLeft := min(maxLeft, max(portrait.Shell.SidebarMin, available-clamp(prefRight, portrait.Shell.ResearchMin, maxRight)))
@@ -133,16 +133,13 @@ func (s *Shell) workspacePanes(a Actions, slots Slots, leftAnim, rightAnim *ui.A
 	})
 	ui.Row().Key("library-shell").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		s.dockPane(dockSpec{
-			open:      s.sidebarDockedSig,
+			open:      s.sidebarDocked,
 			anim:      leftAnim,
-			preferred: s.leftWidthSig,
+			preferred: s.leftWidth,
 			min:       portrait.Shell.SidebarMin,
 			max:       func() float32 { return metrics.Get().maxLeft },
 			reset:     portrait.Shell.SidebarWidth,
-			setPref: func(v float32) {
-				s.leftWidth = v
-				s.leftWidthSig.Set(v)
-			},
+			setPref:   s.leftWidth.Set,
 		}, func() { s.sidebar(a, true) })
 		themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Key("stage-slot").Style(
 			style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Overflow(style.Clip),
@@ -184,24 +181,21 @@ func (s *Shell) workspacePanes(a Actions, slots Slots, leftAnim, rightAnim *ui.A
 					style.Grow(1), style.MinWidth(0), style.Height(style.Fill),
 					style.Dynamic(func() style.Attr {
 						m := metrics.Get()
-						right := snapProgress(rightAnim.Get(), s.researchDockedSig.Get())
+						right := snapProgress(rightAnim.Get(), s.researchDocked.Get())
 						return style.Padding(inset, inset*(1-right/2), inset, m.sidebarEdge)
 					}),
 				).Children(func() {
 					s.page(a, slots, func() float32 { return metrics.Get().pageWidth }, func() float32 { return metrics.Get().sidebarEdge }, func() float32 { return metrics.Get().sidebarShown })
 				})
 				s.dockPane(dockSpec{
-					trailing:  true,
-					open:      s.researchDockedSig,
-					anim:      rightAnim,
-					preferred: s.rightWidthSig,
-					min:       portrait.Shell.ResearchMin,
-					max:       func() float32 { return metrics.Get().maxRight },
-					reset:     portrait.Shell.ResearchWidth,
-					setPref: func(v float32) {
-						s.rightWidth = v
-						s.rightWidthSig.Set(v)
-					},
+					trailing:     true,
+					open:         s.researchDocked,
+					anim:         rightAnim,
+					preferred:    s.rightWidth,
+					min:          portrait.Shell.ResearchMin,
+					max:          func() float32 { return metrics.Get().maxRight },
+					reset:        portrait.Shell.ResearchWidth,
+					setPref:      s.rightWidth.Set,
 					sidebarShown: func() float32 { return metrics.Get().sidebarShown },
 				}, func() {
 					themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Style(

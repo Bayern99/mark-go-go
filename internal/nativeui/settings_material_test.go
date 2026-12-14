@@ -19,7 +19,7 @@ func TestSettingsMaterialSampleGroupsCastAShortShadow(t *testing.T) {
 			t.Run(string(appearance)+"/"+page.name, func(t *testing.T) {
 				model := libraryModel()
 				model.Appearance = appearance
-				shell := nativeui.Shell{}
+				shell := nativeui.NewShell()
 				shell.OpenSettings(page.name)
 				app := ui.NewTester(func() {
 					shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{})
@@ -47,7 +47,7 @@ func TestSettingsMaterialSampleGroupsCastAShortShadow(t *testing.T) {
 }
 
 func TestPluginCardsHaveRoomToReadAsSeparateGroups(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	shell.OpenSettings("plugins")
 	app := ui.NewTester(func() {
 		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})

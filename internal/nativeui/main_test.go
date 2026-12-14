@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/portrait/hanfonts"
 	"github.com/egoist/mygo"
@@ -35,4 +36,11 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Exit(<-result)
+}
+
+func newPlateShell(store *plates.Store, windowID string) *Shell {
+	s := NewShell()
+	s.Plates = store
+	s.WindowID = windowID
+	return s
 }

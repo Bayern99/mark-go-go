@@ -8,14 +8,14 @@ import (
 
 func (s *Shell) workspaceBackdrop() {
 	c := ui.Current()
-	ui.Show(s.workspaceCoverEnabledSig, func() {
+	ui.Show(s.workspaceCoverEnabled, func() {
 		bg := ui.Box().Key("workspace-backdrop").Style(
 			style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(0), style.Right(0),
 			style.ZIndex(-1),
 			style.Dynamic(func() style.Attr {
 				_ = s.artTick.Get()
-				full := s.workspaceCoverSig.Get()
-				opening := s.openingPlateSig.Get()
+				full := s.workspaceCover.Get()
+				opening := s.openingPlate.Get()
 				if full != nil || opening != nil {
 					return ui.GradientFill(nil)
 				}
@@ -30,25 +30,25 @@ func (s *Shell) workspaceBackdrop() {
 		).IgnoreInput(true).AccessHidden(true)
 		ui.Effect(func() {
 			_ = s.artTick.Get()
-			_ = s.workspaceCoverSig.Get()
-			_ = s.openingPlateSig.Get()
+			_ = s.workspaceCover.Get()
+			_ = s.openingPlate.Get()
 			_ = s.currentSpace()
 			_ = portrait.TokensOf(c).Dark
 			bg.Repaint()
 		})
 		bg.Draw(func(p *ui.Painter, r ui.Rect) {
-			if !s.workspaceCoverEnabled {
+			if !s.workspaceCoverEnabled.Peek() {
 				return
 			}
-			full := s.workspaceCover
-			opening := s.openingPlate
+			full := s.workspaceCover.Peek()
+			opening := s.openingPlate.Peek()
 			if full == nil && opening == nil {
 				return
 			}
 			tok := portrait.TokensIn(p)
 			art := portrait.NewWorkspacePlate(tok.Space, tok.Dark, full, opening)
 			load, store, key := s.artLoad, s.plateStore, s.plate.key
-			if s.artLoad != load || s.workspaceCover != full ||
+			if s.artLoad != load || s.workspaceCover.Peek() != full ||
 				full != nil && (store == nil || s.plateStore != store || s.plate.key != key) {
 				return
 			}
@@ -60,15 +60,12 @@ func (s *Shell) workspaceBackdrop() {
 					s.releaseWorkspaceCover()
 					s.bumpPlateTick()
 				})
-			case full != nil && painted != nil && painted != full && s.homeEntryPhase == entryIdle:
+			case full != nil && painted != nil && painted != full && s.homeEntryPhase.Peek() == entryIdle:
 				w, h := full.Size()
 				limit := ui.Point{X: float32(w) / 2, Y: float32(h) / 2}
 				c.Post(func() {
 					s.workspaceThumbLimit = limit
-					s.workspaceCover = nil
-					if s.workspaceCoverSig != nil {
-						s.workspaceCoverSig.Set(nil)
-					}
+					s.workspaceCover.Set(nil)
 					if store != nil {
 						store.SetWindowActive(s.WindowID)
 					}

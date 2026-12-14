@@ -17,9 +17,10 @@ func failingPreferenceStore(t *testing.T, values map[string]string) (*Window, st
 	if err := os.WriteFile(blocked, []byte("file"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	w := &Window{preferences: &preferenceStore{
+	w := newWindow(nil)
+	w.preferences = &preferenceStore{
 		dir: blocked, values: values, windows: map[*Window]bool{},
-	}}
+	}
 	valid := filepath.Join(dir, "valid")
 	if err := os.Mkdir(valid, 0o700); err != nil {
 		t.Fatal(err)
@@ -33,17 +34,17 @@ func TestSetPreferenceRollsBackFailedWriteAndAllowsRetry(t *testing.T) {
 	if got := w.preferences.values["key"]; got != "old" {
 		t.Fatalf("failed write left in-memory value %q, want old", got)
 	}
-	if w.failure == "" {
+	if w.state.Message.Peek() == "" {
 		t.Fatal("failed preference write did not surface an error")
 	}
 	w.SetPreference("key", "new")
-	if got := w.preferences.values["key"]; got != "old" || w.failure == "" {
-		t.Fatalf("same-value retry left value %q and failure %q", got, w.failure)
+	if got := w.preferences.values["key"]; got != "old" || w.state.Message.Peek() == "" {
+		t.Fatalf("same-value retry left value %q and failure %q", got, w.state.Message.Peek())
 	}
 	w.preferences.dir = valid
 	w.SetPreference("key", "new")
-	if w.failure != "" || w.preferences.values["key"] != "new" {
-		t.Fatalf("successful retry left value %q and failure %q", w.preferences.values["key"], w.failure)
+	if w.state.Message.Peek() != "" || w.preferences.values["key"] != "new" {
+		t.Fatalf("successful retry left value %q and failure %q", w.preferences.values["key"], w.state.Message.Peek())
 	}
 	data, err := os.ReadFile(w.preferences.path())
 	if err != nil {
@@ -57,20 +58,22 @@ func TestSetPreferenceRollsBackFailedWriteAndAllowsRetry(t *testing.T) {
 func TestResetPreferencesRollsBackFailedWrite(t *testing.T) {
 	w, valid := failingPreferenceStore(t, map[string]string{"a": "1", "b": "2"})
 	w.ResetPreferences("a")
-	if w.preferences.values["a"] != "1" || w.preferences.values["b"] != "2" || w.failure == "" {
-		t.Fatalf("failed reset left values %v and failure %q", w.preferences.values, w.failure)
+	if w.preferences.values["a"] != "1" || w.preferences.values["b"] != "2" || w.state.Message.Peek() == "" {
+		t.Fatalf("failed reset left values %v and failure %q", w.preferences.values, w.state.Message.Peek())
 	}
 	w.preferences.dir = valid
 	w.ResetPreferences("a")
-	if _, ok := w.preferences.values["a"]; ok || w.preferences.values["b"] != "2" || w.failure != "" {
-		t.Fatalf("successful reset left values %v and failure %q", w.preferences.values, w.failure)
+	if _, ok := w.preferences.values["a"]; ok || w.preferences.values["b"] != "2" || w.state.Message.Peek() != "" {
+		t.Fatalf("successful reset left values %v and failure %q", w.preferences.values, w.state.Message.Peek())
 	}
 }
 
 func TestVisualPreferencesKeepTheLatestSnapshotAcrossWritesAndResets(t *testing.T) {
 	dir := t.TempDir()
 	p := &preferenceStore{dir: dir, values: map[string]string{"other": "kept"}}
-	w := &Window{preferences: p, win: &mygo.Window{}}
+	w := newWindow(nil)
+	w.preferences = p
+	w.win = &mygo.Window{}
 	mode := "mgo.viewMode:/library/notes.md"
 	w.SetPreference(mode, "markdown")
 	w.SetPreference(sidebarWidthPreference, "324")

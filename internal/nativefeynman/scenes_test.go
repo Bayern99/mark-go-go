@@ -204,7 +204,9 @@ func TestShellScenes(t *testing.T) {
 	plateStore := scenePlateStore()
 	for _, sc := range scenes {
 		t.Run(sc.name, func(t *testing.T) {
-			shell := nativeui.Shell{Plates: plateStore, WindowID: "scene-" + sc.name}
+			shell := nativeui.NewShell()
+			shell.Plates = plateStore
+			shell.WindowID = "scene-" + sc.name
 			if plateStore != nil {
 				defer plateStore.ReleaseWindow(shell.WindowID)
 			}

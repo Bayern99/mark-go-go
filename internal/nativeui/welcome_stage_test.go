@@ -36,7 +36,7 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 			if bitmap, ok := store.Full(windowID, space, false); !ok || bitmap == nil {
 				t.Fatal("failed to warm the deterministic full-plate fixture")
 			}
-			shell := Shell{Plates: store, WindowID: windowID}
+			shell := newPlateShell(store, windowID)
 			width, height := int(tc.availW), int(tc.availH)
 			app := ui.NewTester(func() {
 				shell.MountModel(homeModel(), Actions{}, Slots{})
@@ -111,7 +111,8 @@ func TestWelcomeStageFallsBackForHighContrastAndBanners(t *testing.T) {
 				t.Fatal("failed to warm full plate")
 			}
 			tc.model.Workspace.Page = workspace.WindowPageHome
-			shell := Shell{Plates: store, WindowID: windowID, hideSidebar: tc.hideSide}
+			shell := newPlateShell(store, windowID)
+			shell.setHideSidebar(tc.hideSide)
 			width, height := 736, 576
 			app := ui.NewTesterWith(func() {
 				shell.MountModel(tc.model, Actions{}, Slots{})
@@ -136,7 +137,8 @@ func TestWelcomeStageHidesDockedResearch(t *testing.T) {
 		t.Fatal("failed to warm full plate")
 	}
 	model := Model{Feynman: true, Preferences: map[string]string{researchHiddenPreference: "off"}, Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageHome}}
-	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
+	shell := newPlateShell(store, windowID)
+	shell.setHideSidebar(true)
 	app := ui.NewTester(func() {
 		shell.MountModel(model, Actions{}, Slots{})
 	}, 1600, 900)
@@ -150,11 +152,12 @@ func TestWelcomeStageHidesDockedResearch(t *testing.T) {
 
 func TestWelcomeStageMissingPlatesFallsBackWithoutCrashing(t *testing.T) {
 	store := plates.New(fstest.MapFS{})
-	shell := Shell{Plates: store, WindowID: "missing-plates", hideSidebar: true}
+	shell := newPlateShell(store, "missing-plates")
+	shell.setHideSidebar(true)
 	app := ui.NewTester(func() {
 		shell.MountModel(homeModel(), Actions{}, Slots{})
 	}, 736, 576)
-	awaitWelcomePlateResult(t, &shell)
+	awaitWelcomePlateResult(t, shell)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
 		t.Fatal("missing assets produced a photographic stage")
@@ -172,7 +175,8 @@ func TestLeavingWelcomeReleasesWindowFullPlates(t *testing.T) {
 	if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
 		t.Fatal("failed to warm full plate")
 	}
-	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
+	shell := newPlateShell(store, windowID)
+	shell.setHideSidebar(true)
 	model := homeModel()
 	state := NewShellState(model)
 	slots := Slots{Document: func() {
@@ -220,7 +224,7 @@ func TestHomeResumeKeepsKeyboardFocusWhenCoverArrives(t *testing.T) {
 		},
 		Resume: func() { resumed++ },
 	}
-	shell := Shell{Plates: store, WindowID: windowID}
+	shell := newPlateShell(store, windowID)
 	app := ui.NewTester(func() {
 		shell.Mount(state, actions, Slots{})
 	}, 1280, 820)
@@ -248,7 +252,7 @@ func TestHomeResumeKeepsKeyboardFocusWhenCoverArrives(t *testing.T) {
 func TestWorkspacePageIgnoresLateWelcomePlate(t *testing.T) {
 	const windowID = "workspace-late-plate"
 	store := welcomeFixtureStore(t, true, false)
-	shell := Shell{Plates: store, WindowID: windowID}
+	shell := newPlateShell(store, windowID)
 	model := homeModel()
 	state := NewShellState(model)
 	app := ui.NewTester(func() {
@@ -279,7 +283,8 @@ func TestWorkspacePageIgnoresLateWelcomePlate(t *testing.T) {
 func TestAppearanceGalleryDecodesOnlyThumbnailPlates(t *testing.T) {
 	const windowID = "appearance-thumbnails"
 	store := welcomeFixtureStore(t, false, true)
-	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
+	shell := newPlateShell(store, windowID)
+	shell.setHideSidebar(true)
 	model := Model{Workspace: workspace.WorkspaceSnapshot{
 		ID: "workspace", Root: "/library", Name: "Library", Kind: "folder", ActiveID: "doc",
 		Documents: []workspace.DocumentInfo{{ID: "doc", Name: "One.md", ViewMode: "preview"}},
@@ -320,7 +325,8 @@ func TestWelcomePlateReleasesPixelsOnlyAfterPaintAndAcrossReload(t *testing.T) {
 	if !ok || first == nil {
 		t.Fatal("failed to warm first full plate")
 	}
-	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
+	shell := newPlateShell(store, windowID)
+	shell.setHideSidebar(true)
 	app := ui.NewTester(func() {
 		shell.MountModel(homeModel(), Actions{}, Slots{})
 	}, 736, 576)
@@ -359,7 +365,8 @@ func TestWelcomeStageBannerDropsActivePlateAndReleasesWindowSlots(t *testing.T) 
 			if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
 				t.Fatal("failed to warm full plate")
 			}
-			shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
+			shell := newPlateShell(store, windowID)
+			shell.setHideSidebar(true)
 			model := homeModel()
 			state := NewShellState(model)
 			app := ui.NewTester(func() {
@@ -400,13 +407,15 @@ func TestWelcomeStageFifthWindowRecoversWhenAnotherWindowEntersSettings(t *testi
 		}
 		store.SetWindowActive(win, plates.Key{Base: space.PlateBase, Dark: false})
 	}
-	firstShell := Shell{Plates: store, WindowID: "w1", hideSidebar: true}
+	firstShell := newPlateShell(store, "w1")
+	firstShell.setHideSidebar(true)
 	first := ui.NewTester(func() {
 		firstShell.MountModel(homeModel(), Actions{}, Slots{})
 	}, 736, 576)
 	coverLabel := portrait.DefaultSpace.Label + " welcome plate"
 	mustWelcomeAccess(t, first, ui.RoleImage, coverLabel)
-	shell := Shell{Plates: store, WindowID: "w5", hideSidebar: true}
+	shell := newPlateShell(store, "w5")
+	shell.setHideSidebar(true)
 	app := ui.NewTester(func() {
 		shell.MountModel(homeModel(), Actions{}, Slots{})
 	}, 736, 576)
@@ -424,7 +433,7 @@ func TestWelcomeStageFifthWindowRecoversWhenAnotherWindowEntersSettings(t *testi
 	if shell.plate.phase != plateLoading && shell.plate.phase != plateReady {
 		t.Fatalf("5th window did not start loading when w1 hid its plate in Settings: phase=%v", shell.plate.phase)
 	}
-	awaitWelcomePlateResult(t, &shell)
+	awaitWelcomePlateResult(t, shell)
 	app.Frame()
 	if shell.plate.phase != plateReady {
 		t.Fatalf("5th window after its prefetch completed: phase=%v, want ready", shell.plate.phase)
@@ -432,13 +441,13 @@ func TestWelcomeStageFifthWindowRecoversWhenAnotherWindowEntersSettings(t *testi
 	if shell.plate.done != nil {
 		t.Fatal("5th window kept its prefetch result after a frame consumed it")
 	}
-	awaitWelcomePlateResult(t, &shell)
+	awaitWelcomePlateResult(t, shell)
 	app.Frame()
 	mustWelcomeAccess(t, app, ui.RoleImage, coverLabel)
 	first.Key(0, ui.KeyEscape)
 	store.ReleaseWindow("w2")
 	first.Frame()
-	awaitWelcomePlateResult(t, &firstShell)
+	awaitWelcomePlateResult(t, firstShell)
 	first.Frame()
 	mustWelcomeAccess(t, first, ui.RoleImage, coverLabel)
 	uitest.AssertReactiveClean(t, first)
@@ -623,7 +632,7 @@ func TestWelcomeCoverActions(t *testing.T) {
 			}
 			calls := 0
 			count := func() { calls++ }
-			shell := Shell{Plates: store, WindowID: windowID}
+			shell := newPlateShell(store, windowID)
 			app := ui.NewTester(func() {
 				shell.MountModel(model, Actions{OpenFolder: count, OpenFiles: count, NewDocument: count, OpenRecent: func(string) { count() }}, Slots{})
 			}, 1280, 820)
@@ -654,7 +663,7 @@ func TestWelcomeChromeHasCommandAndSettingsWithoutAppearance(t *testing.T) {
 		t.Fatal("failed to warm full plate")
 	}
 	var appearances []portrait.Appearance
-	shell := Shell{Plates: store, WindowID: windowID}
+	shell := newPlateShell(store, windowID)
 	model := homeModel()
 	state := NewShellState(model)
 	app := ui.NewTester(func() {
@@ -693,7 +702,7 @@ func TestWelcomeChromeSymmetricWindowAlignment(t *testing.T) {
 		if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
 			t.Fatal("failed to warm full plate")
 		}
-		shell := Shell{Plates: store, WindowID: windowID}
+		shell := newPlateShell(store, windowID)
 		app := ui.NewTester(func() {
 			shell.MountModel(homeModel(), Actions{}, Slots{})
 		}, float32(size[0]), float32(size[1]))
@@ -731,7 +740,7 @@ func welcomeDarkQuietCover(t *testing.T) *ui.Tester {
 	if _, ok := store.Full(windowID, space, true); !ok {
 		t.Fatal("failed to warm GengMetal dark plate")
 	}
-	shell := &Shell{Plates: store, WindowID: windowID}
+	shell := newPlateShell(store, windowID)
 	model := Model{Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageHome}, Appearance: portrait.Dark, Spaces: map[string]string{"": space.Name}}
 	app := ui.NewTester(func() {
 		shell.MountModel(model, Actions{}, Slots{})
@@ -823,7 +832,7 @@ func welcomeCoverApp(t *testing.T, model Model) (*ui.Tester, *Shell) {
 	if model.Spaces == nil {
 		model.Spaces = map[string]string{"": "JiaWood"}
 	}
-	shell := &Shell{Plates: store, WindowID: windowID}
+	shell := newPlateShell(store, windowID)
 	app := ui.NewTester(func() {
 		shell.MountModel(model, Actions{}, Slots{})
 	}, 1280, 820)
@@ -890,7 +899,7 @@ func TestHomeLinksRemainDistinctAndUsableAcrossWindowSizes(t *testing.T) {
 		{Name: "跨学科文献研读与课堂教学备忘录", Root: "/research"},
 		{Name: "Archive", Root: "/archive"},
 	}
-	shell := Shell{WindowID: id, Plates: store}
+	shell := newPlateShell(store, id)
 	var opened []string
 	record := func(target string) { opened = append(opened, target) }
 	actions := Actions{ActivateWorkspace: record, OpenRecent: record}

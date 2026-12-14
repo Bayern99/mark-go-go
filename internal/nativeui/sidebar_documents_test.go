@@ -25,7 +25,7 @@ func newSidebarDocumentsFixture(t *testing.T, open, files int) *sidebarDocuments
 
 func newSidebarDocumentsFixtureAt(t *testing.T, open, files, width, height int, prefs ui.Preferences) *sidebarDocumentsFixture {
 	t.Helper()
-	f := &sidebarDocumentsFixture{shell: &nativeui.Shell{}}
+	f := &sidebarDocumentsFixture{shell: nativeui.NewShell()}
 	f.model = fileModel(nil)
 	f.model.Workspace.Workspaces = []workspace.WorkspaceSummary{
 		{ID: "library", Root: "/library", Name: "Library", Kind: "folder"},
@@ -314,7 +314,7 @@ func TestNarrowDrawerOpeningAFileKeepsTheDocumentsViewport(t *testing.T) {
 
 func TestMultiWorkspaceMidListInsertionKeepsTheDocumentsViewport(t *testing.T) {
 	f := newSidebarDocumentsFixture(t, 2, 4)
-	f.shell = &nativeui.Shell{}
+	f.shell = nativeui.NewShell()
 	f.state = nativeui.NewShellState(f.model)
 	f.app = ui.NewTester(func() {
 		f.shell.Mount(f.state, nativeui.Actions{OpenPath: func(path string, _ int) {
@@ -602,7 +602,7 @@ func TestDocumentCapsuleSlidesOnlyForDocumentPointerActivation(t *testing.T) {
 			}},
 		}
 		state := nativeui.NewShellState(*m)
-		var shell nativeui.Shell
+		shell := nativeui.NewShell()
 		app := ui.NewTester(func() {
 			shell.Mount(state, nativeui.Actions{Activate: func(id string) {
 				m.Workspace.ActiveID = id
@@ -737,7 +737,7 @@ func TestCrossWorkspaceCommandAndCycleRevealTheTargetTab(t *testing.T) {
 		}
 		f.state.Apply(f.model)
 	}
-	f.shell = &nativeui.Shell{}
+	f.shell = nativeui.NewShell()
 	f.app = ui.NewTester(func() {
 		f.shell.Mount(f.state, nativeui.Actions{Activate: activate}, nativeui.Slots{})
 	}, 1280, 820)

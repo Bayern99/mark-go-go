@@ -41,7 +41,7 @@ func TestHomeWorkspaceEntryRealPlateFileContrast(t *testing.T) {
 				}
 				model.DocumentText = ui.NewSignal("")
 				model.state = NewShellState(model.Model)
-				shell := &Shell{Plates: store, WindowID: windowID}
+				shell := newPlateShell(store, windowID)
 				slots := homeWorkspaceEntrySlots(model.DocumentText)
 				slots.Research = func() { ui.Text("Research") }
 				tok := portrait.Resolve(space, dark)
@@ -53,7 +53,7 @@ func TestHomeWorkspaceEntryRealPlateFileContrast(t *testing.T) {
 				shell.queueHomeWorkspaceEntry()
 				showHomeWorkspaceEntryTarget(&model)
 				app.Frame()
-				if !shell.homeEntryPhase.active() || shell.homeEntryPlate == nil {
+				if !shell.homeEntryPhase.Peek().active() || shell.homeEntryPlate.Peek() == nil {
 					t.Fatal("real plate did not start the pointer entry")
 				}
 				assertHomeEntryFileContrast(t, app, model.Navigation.Entries, tok.Colors.Ink2, "opening")
@@ -101,7 +101,7 @@ func TestSettingsContrastOnPaintedSurfaces(t *testing.T) {
 				tok := portrait.Resolve(space, dark)
 				model := Model{Appearance: appearance, Spaces: map[string]string{"": space.Name}}
 				state := NewShellState(model)
-				var shell Shell
+				shell := NewShell()
 				shell.OpenSettings("general")
 				var gotTokens *portrait.Tokens
 				app := ui.NewTester(func() {

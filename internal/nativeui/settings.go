@@ -10,6 +10,13 @@ import (
 
 func (s *Shell) settings(a Actions, slots Slots) {
 	c := ui.Current()
+	if s.settingsPanel.Peek().phase == settingsEntering {
+		c.Post(func() {
+			if s.mountedCtx == c {
+				s.applySettingsEvent(settingsEventEntered)
+			}
+		})
+	}
 	winSize := c.Size()
 	if s.settingsNav == nil {
 		s.settingsNav = map[string]*ui.Element{}
@@ -234,7 +241,7 @@ func (s *Shell) settingsBack() {
 		}
 		return false
 	})
-	if s.settingsEntering && !s.settingsSectionFocus.Peek() {
+	if s.settingsPanel.Peek().phase == settingsEntering && !s.settingsSectionFocus.Peek() {
 		back.AutoFocus()
 	}
 }

@@ -118,7 +118,7 @@ func queueSettingsOpenReply(t *testing.T, replies chan<- settingsOpenReply, repl
 
 func assertSettingsPresentedDocument(t *testing.T, w *Window, app *ui.Tester, name string) {
 	t.Helper()
-	waitForFeedback(t, func() bool { return w.Active().Name == name && !w.shell.settingsOpen.Peek() })
+	waitForFeedback(t, func() bool { return w.Active().Name == name && !w.shell.isSettingsOpen() })
 	mygo.RunOnMain(func() {
 		app.Frame()
 		if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); ok {
@@ -273,7 +273,7 @@ func selectedWorkspaceID(t *testing.T, snapshot workspace.WorkspaceSnapshot) str
 func assertWorkspacePage(t *testing.T, w *Window, app *ui.Tester, root string) {
 	t.Helper()
 	waitForFeedback(t, func() bool {
-		return w.snapshot.Page == workspace.WindowPageWorkspace && fsutil.SameRoot(w.snapshot.Root, root) && !w.shell.settingsOpen.Peek()
+		return w.snapshot.Page == workspace.WindowPageWorkspace && fsutil.SameRoot(w.snapshot.Root, root) && !w.shell.isSettingsOpen()
 	})
 	mygo.RunOnMain(func() {
 		app.Frame()
@@ -299,8 +299,8 @@ func assertHomePage(t *testing.T, w *Window, app *ui.Tester) {
 	t.Helper()
 	mygo.RunOnMain(func() {
 		app.Frame()
-		if w.snapshot.Page != workspace.WindowPageHome || w.shell.settingsOpen.Peek() {
-			t.Errorf("page = %q settings = %v, want Home", w.snapshot.Page, w.shell.settingsOpen.Peek())
+		if w.snapshot.Page != workspace.WindowPageHome || w.shell.isSettingsOpen() {
+			t.Errorf("page = %q settings = %v, want Home", w.snapshot.Page, w.shell.isSettingsOpen())
 		}
 		if !app.HasText("Welcome") {
 			t.Error("Home fallback content is not visible")

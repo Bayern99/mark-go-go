@@ -139,13 +139,11 @@ type Shell struct {
 	filterOpen, filterFocus                 *ui.Signal[bool]
 	focusedTab, dark                        bool
 	checkpoints                             *ui.Signal[bool]
-	settingsOpen, workspaceMenu             *ui.Signal[bool]
+	settingsPanel                           *ui.Signal[settingsState]
+	workspaceMenu                           *ui.Signal[bool]
 	windowPage                              workspace.WindowPage
 	homeFocus, showCover                    *ui.Signal[bool]
 	settingsResetKeys                       portrait.KeyTrigger
-	settingsVisible, settingsEntering       bool
-	settingsReturnFocus                     ui.Element
-	settingsReturnDocument                  string
 	settingsSearchFocus                     ui.Element
 	sidebarSettings, welcomeSettings        ui.Element
 	settingsTab, settingsQuery              *ui.Signal[string]
@@ -190,8 +188,6 @@ type Shell struct {
 	sidebarDocked, researchDocked           ui.Reader[bool]
 	leftAnimCmd, rightAnimCmd               *ui.Signal[animCmd]
 	mountedCtx                              *ui.Context
-	settingsReturnHomeSettings              bool
-	settingsReturnEditor                    bool
 	suppressHomeFocus                       bool
 	welcomeSettingsFocus                    *ui.Signal[bool]
 	sidebarShown, sidebarEdge               float32
@@ -295,7 +291,7 @@ func initShell(s *Shell) {
 	s.filterOpen = ui.NewSignal(false)
 	s.filterFocus = ui.NewSignal(false)
 	s.checkpoints = ui.NewSignal(false)
-	s.settingsOpen = ui.NewSignal(false)
+	s.settingsPanel = ui.NewSignal(settingsState{})
 	s.workspaceMenu = ui.NewSignal(false)
 	s.homeFocus = ui.NewSignal(false)
 	s.showCover = ui.NewSignal(false)
@@ -336,7 +332,7 @@ func initShell(s *Shell) {
 }
 
 func (s *Shell) isSettingsOpen() bool {
-	return s.settingsOpen.Peek()
+	return s.settingsPanel.Peek().phase.open()
 }
 
 func (s *Shell) setOutline(v bool) {
@@ -445,7 +441,7 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 	s.workspaceCoverEnabled = ui.NewMemo(func() bool {
 		w := state.Workspace.Get()
 		w.Page = state.Page.Get()
-		return s.wantsWorkspaceCover(w, state.Preferences.Get(), activeDocument(w), s.settingsOpen.Get(), c.Preferences())
+		return s.wantsWorkspaceCover(w, state.Preferences.Get(), activeDocument(w), s.settingsPanel.Get().phase.open(), c.Preferences())
 	})
 
 	ui.Watch(func() bool { return portrait.TokensOf(c).Dark }, func(dark, _ bool) {
@@ -510,13 +506,6 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 		})
 	}
 
-	ui.Watch(s.settingsOpen.Get, func(openNow, _ bool) {
-		if s.mountedCtx != c {
-			return
-		}
-		s.syncSettingsLifecycle(c, a, openNow)
-	})
-
 	ui.Watch(wide.Get, func(isWide, _ bool) {
 		if s.mountedCtx != c {
 			return
@@ -545,7 +534,7 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 			canDock:  winSize.Get().Width >= researchDocksAt,
 			navOpen:  s.openDrawer.Get() == drawerNavigation,
 			feynman:  state.Feynman.Get(),
-			settings: s.settingsOpen.Get(),
+			settings: s.settingsPanel.Get().phase.open(),
 			inHome:   state.Page.Get() == workspace.WindowPageHome,
 		}
 	}, func(k, _ researchDrawerKey) {
@@ -628,7 +617,7 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 			page:         state.Page.Get(),
 			spaceName:    s.currentSpace().Name,
 			dark:         portrait.TokensOf(c).Dark,
-			settingsOpen: s.settingsOpen.Get(),
+			settingsOpen: s.settingsPanel.Get().phase.open(),
 			sysPrefs:     c.Preferences(),
 			phase:        s.homeEntryPhase.Get(),
 		}
@@ -674,7 +663,7 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 			spaceName:             s.currentSpace().Name,
 			dark:                  portrait.TokensOf(c).Dark,
 			sysPrefs:              c.Preferences(),
-			settingsOpen:          s.settingsOpen.Get(),
+			settingsOpen:          s.settingsPanel.Get().phase.open(),
 			sidebarDocked:         s.sidebarDocked.Get(),
 			workspaceCoverEnabled: s.workspaceCoverEnabled.Get(),
 			thumbLimit:            s.workspaceThumbLimit.Get(),
@@ -863,7 +852,7 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 				if s.showCover.Get() {
 					return bodyCover
 				}
-				if s.settingsOpen.Get() {
+				if s.settingsPanel.Get().phase.open() {
 					return bodySettings
 				}
 				if state.Page.Get() == workspace.WindowPageHome {
@@ -940,8 +929,7 @@ func (s *Shell) syncWindowPage(page workspace.WindowPage, a Actions) {
 		s.showDrawer(drawerClosed)
 		s.workspaceMenu.Set(false)
 		s.setCheckpoints(false)
-		s.closeSettings()
-		s.settingsReturnFocus = ui.Element{}
+		s.closeSettingsWithoutFocus()
 		if s.command.visible() {
 			s.closeCommand(a)
 		}
@@ -997,12 +985,18 @@ func (s *Shell) syncActiveDocument(c *ui.Context, w workspace.WorkspaceSnapshot)
 	}
 }
 
-func (s *Shell) syncSettingsLifecycle(c *ui.Context, a Actions, openNow bool) {
-	returning := s.settingsVisible && !openNow
-	s.settingsEntering = !s.settingsVisible && openNow
-	curActiveID := s.activeID.Peek()
-	if s.settingsEntering {
-		s.captureSettingsFocus(a)
+func (s *Shell) applySettingsEvent(ev settingsEvent) {
+	cur := s.settingsPanel.Peek()
+	var captured settingsReturnTarget
+	if ev == settingsEventOpen && !cur.phase.open() && s.mountedCtx != nil {
+		captured = s.captureSettingsFocus(s.actions)
+	}
+	tr := transitionSettings(cur, ev, captured)
+	if !tr.changed {
+		return
+	}
+	s.settingsPanel.Set(tr.next)
+	if tr.enter {
 		s.workspaceMenu.Set(false)
 		if s.shownPlate != nil || s.sceneryFade.Peek().fromPlate != nil {
 			s.clearSceneryFade()
@@ -1010,37 +1004,59 @@ func (s *Shell) syncSettingsLifecycle(c *ui.Context, a Actions, openNow bool) {
 		s.shownPlate = nil
 		s.plateAwaiting.Set(false)
 	}
-	if returning {
+	if tr.restore {
 		s.sidebarInstant = true
 		s.suppressHomeFocus = true
-		if s.settingsReturnHomeSettings && s.windowPage == workspace.WindowPageHome {
+		s.restoreSettingsFocus(tr.restoreTarget)
+		if s.thumbStore != nil {
+			s.thumbStore.CancelThumbnails(s.WindowID)
+			s.thumbStore = nil
+		}
+		if s.mountedCtx != nil {
+			ctx := s.mountedCtx
+			ctx.Post(func() {
+				if s.mountedCtx == ctx {
+					s.applySettingsEvent(settingsEventReturned)
+				}
+			})
+		} else {
+			s.settingsPanel.Set(settingsState{phase: settingsClosed})
+		}
+	}
+	if tr.visibilitySet && s.onSettingsChange != nil {
+		s.onSettingsChange(tr.visible)
+	}
+}
+
+func (s *Shell) restoreSettingsFocus(target settingsReturnTarget) {
+	curActiveID := s.activeID.Peek()
+	switch target.kind {
+	case settingsReturnHomeSettings:
+		if s.windowPage == workspace.WindowPageHome {
 			s.welcomeSettingsFocus.Set(true)
-		} else if s.settingsReturnEditor && curActiveID == s.settingsReturnDocument {
-			c.Post(func() {
-				if a.CommandFocus != nil {
+			return
+		}
+	case settingsReturnEditor:
+		if curActiveID == target.documentID && s.mountedCtx != nil {
+			ctx := s.mountedCtx
+			a := s.actions
+			ctx.Post(func() {
+				if s.mountedCtx == ctx && a.CommandFocus != nil {
 					if el := a.CommandFocus(); el != nil && el.Valid() {
 						el.Focus()
 					}
 				}
 			})
-		} else if s.settingsReturnFocus.Valid() && curActiveID == s.settingsReturnDocument {
-			s.settingsReturnFocus.Focus()
-		} else if s.windowPage == workspace.WindowPageHome {
-			s.homeFocus.Set(true)
+			return
 		}
-		s.settingsReturnHomeSettings = false
-		s.settingsReturnEditor = false
-		s.settingsReturnFocus = ui.Element{}
-	}
-	if s.settingsVisible != openNow {
-		s.settingsVisible = openNow
-		if s.onSettingsChange != nil {
-			s.onSettingsChange(openNow)
+	case settingsReturnElement:
+		if target.element.Valid() && curActiveID == target.documentID {
+			target.element.Focus()
+			return
 		}
 	}
-	if !openNow && s.thumbStore != nil {
-		s.thumbStore.CancelThumbnails(s.WindowID)
-		s.thumbStore = nil
+	if s.windowPage == workspace.WindowPageHome {
+		s.homeFocus.Set(true)
 	}
 }
 
@@ -1080,8 +1096,9 @@ func (s *Shell) syncPlates(c *ui.Context) {
 	var coverPlate *ui.Bitmap
 	showCover := false
 	plateAwaiting := false
+	settingsOpen := s.isSettingsOpen()
 	switch {
-	case page == workspace.WindowPageHome && !s.settingsVisible && msg == "" && w.RestoreError == "":
+	case page == workspace.WindowPageHome && !settingsOpen && msg == "" && w.RestoreError == "":
 		coverPlate = s.welcomePlate(c, space, width, height)
 		plateAwaiting = s.plateAwaiting.Peek()
 		showCover = coverPlate != nil || plateAwaiting
@@ -1089,7 +1106,7 @@ func (s *Shell) syncPlates(c *ui.Context) {
 		if s.workspaceThumbLimit.Peek().X == 0 {
 			workspaceCover = s.loadFullPlate(c, space)
 		}
-	case page == workspace.WindowPageHome && s.settingsVisible:
+	case page == workspace.WindowPageHome && settingsOpen:
 		if s.plateStore != nil {
 			s.plateStore.SetWindowActive(s.WindowID)
 		}
@@ -1120,7 +1137,7 @@ func (s *Shell) syncPlates(c *ui.Context) {
 		s.syncWindowActivePlates(space, coverPlate)
 	} else {
 		s.syncScenery(c, space, nil)
-		if !s.settingsVisible {
+		if !settingsOpen {
 			s.syncWindowActivePlates(space, workspaceCover)
 		}
 	}
@@ -1137,40 +1154,45 @@ func (s *Shell) OpenSettings(tab string) {
 		}
 	}
 	s.selectSettingsPage(tab)
-	s.settingsOpen.Set(true)
+	s.applySettingsEvent(settingsEventOpen)
 }
 
 func (s *Shell) closeSettings() {
-	s.settingsOpen.Set(false)
 	s.settingsResetOpen.Set(false)
 	s.settingsEditing = false
 	s.settingsFocus.Set(false)
+	s.applySettingsEvent(settingsEventClose)
 }
 
-func (s *Shell) captureSettingsFocus(a Actions) {
-	s.settingsReturnDocument = s.activeID.Peek()
-	s.settingsReturnHomeSettings = s.welcomeSettings.Valid() && s.welcomeSettings.Focused()
-	s.settingsReturnEditor = false
+func (s *Shell) closeSettingsWithoutFocus() {
+	s.settingsResetOpen.Set(false)
+	s.settingsEditing = false
+	s.settingsFocus.Set(false)
+	s.applySettingsEvent(settingsEventCloseDiscardFocus)
+}
+
+func (s *Shell) captureSettingsFocus(a Actions) settingsReturnTarget {
+	docID := s.activeID.Peek()
+	if s.welcomeSettings.Valid() && s.welcomeSettings.Focused() {
+		return returnHomeSettings()
+	}
 	if a.CommandFocus != nil {
 		if el := a.CommandFocus(); el != nil && el.Valid() && el.Focused() {
-			s.settingsReturnEditor = true
-			s.settingsReturnFocus = *el
-			return
+			return returnEditor(docID)
 		}
 	}
 	elements := []ui.Element{s.sidebarSettings, s.welcomeSettings, s.command.trigger, s.filterReturn, s.rightToggle, s.leftToggle}
 	for _, el := range elements {
 		if el.Valid() && el.Focused() {
-			s.settingsReturnFocus = el
-			return
+			return returnElement(docID, el)
 		}
 	}
 	if a.CommandFocus != nil && s.windowPage != workspace.WindowPageHome {
-		if el := a.CommandFocus(); el != nil && el.Valid() && s.activeID.Peek() != "" {
-			s.settingsReturnEditor = true
-			s.settingsReturnFocus = *el
+		if el := a.CommandFocus(); el != nil && el.Valid() && docID != "" {
+			return returnEditor(docID)
 		}
 	}
+	return settingsReturnTarget{}
 }
 
 func (s *Shell) selectSettingsPage(route string) {
@@ -1392,7 +1414,7 @@ func (s *Shell) mountDrawer(left bool, a Actions, slots Slots) {
 	drawerKeyboard := ui.NewSignal(false)
 
 	ui.Watch(func() bool {
-		return !s.settingsOpen.Get() && s.openDrawer.Get() == kind
+		return !s.settingsPanel.Get().phase.open() && s.openDrawer.Get() == kind
 	}, func(want, prev bool) {
 		if want && !prev {
 			drawerKeyboard.Set(keys.Live() || c.KeyboardInput())
@@ -1401,7 +1423,7 @@ func (s *Shell) mountDrawer(left bool, a Actions, slots Slots) {
 	})
 
 	ui.Watch(drawerOpen.Get, func(open, prev bool) {
-		if !open && prev && !s.settingsOpen.Peek() {
+		if !open && prev && !s.isSettingsOpen() {
 			anchor := s.rightToggle
 			if left {
 				anchor = s.leftToggle

@@ -207,8 +207,7 @@ func (w *Window) ShowHome() {
 	}
 	w.menuKnown = false
 	if w.snapshot.Page == workspace.WindowPageHome && w.shell.isSettingsOpen() {
-		w.shell.closeSettings()
-		w.shell.settingsReturnFocus = ui.Element{}
+		w.shell.closeSettingsWithoutFocus()
 	}
 	go w.action(func() error { return w.host.ShowHome(w.ctx) })
 }
@@ -445,8 +444,7 @@ func (w *Window) refresh() {
 	}
 	rootChanged := w.snapshot.ID == "" || next.Root != w.snapshot.Root
 	if next.Page == workspace.WindowPageHome && w.snapshot.Page != workspace.WindowPageHome && w.shell.isSettingsOpen() {
-		w.shell.closeSettings()
-		w.shell.settingsReturnFocus = ui.Element{}
+		w.shell.closeSettingsWithoutFocus()
 	}
 	w.snapshot = next
 	if rootChanged {
@@ -741,8 +739,7 @@ func (w *Window) applyReveal() {
 
 func (w *Window) presentWorkspace() {
 	if w.shell.isSettingsOpen() {
-		w.shell.closeSettings()
-		w.shell.settingsReturnFocus = ui.Element{}
+		w.shell.closeSettingsWithoutFocus()
 		w.shell.clearSceneryFade()
 		w.shell.sceneryPhase = sceneryUnset
 	}

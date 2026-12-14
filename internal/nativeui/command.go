@@ -137,7 +137,7 @@ func (s *Shell) closeCommand(a Actions) {
 	s.setCommandFilter(a, sidebarFilter)
 	returnFocus := s.command.returnFocus
 	s.command.transition(commandClosed)
-	if returnFocus.Valid() && s.settingsVisible == s.isSettingsOpen() {
+	if returnFocus.Valid() && !s.settingsPanel.Peek().phase.transitioning() {
 		returnFocus.Focus()
 	}
 }

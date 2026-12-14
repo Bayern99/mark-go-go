@@ -42,7 +42,7 @@ func (s *Shell) syncWorkspaceArt(c *ui.Context, page workspace.WindowPage, space
 	var want workspaceArtRequest
 	mode := fallbackMode(doc.ViewMode, genui)
 	choice := artworkChoiceFromPrefs(prefs)
-	visible := choice != artworkOff && s.Plates != nil && !s.settingsVisible && page != workspace.WindowPageHome && !portrait.Opaque()
+	visible := choice != artworkOff && s.Plates != nil && !s.isSettingsOpen() && page != workspace.WindowPageHome && !portrait.Opaque()
 	openingEnabled := visible && doc.ID != "" && mode != "markdown" && mode != "genui"
 	sidebarArtwork := visible && s.sidebarDocked.Peek() && choice == artworkTitleAndSidebar
 	images := plates.WorkspaceImages{Title: openingEnabled || s.workspaceCoverEnabled.Peek(), Relief: sidebarArtwork}

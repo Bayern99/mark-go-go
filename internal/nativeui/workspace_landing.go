@@ -8,7 +8,7 @@ import (
 
 func (s *Shell) workspaceBackdrop() {
 	c := ui.Current()
-	ui.Show(s.workspaceCoverEnabled, func() {
+	ui.Show(s.workspaceCoverEnabled.Get, func() {
 		bg := ui.Box().Key("workspace-backdrop").Style(
 			style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(0), style.Right(0),
 			style.ZIndex(-1),

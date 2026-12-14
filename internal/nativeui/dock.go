@@ -210,7 +210,7 @@ func (s *Shell) workspacePanes(a Actions, slots Slots, leftAnim, rightAnim *ui.A
 
 type dockSpec struct {
 	trailing     bool
-	open         *ui.Signal[bool]
+	open         ui.Reader[bool]
 	anim         *ui.Animated
 	preferred    *ui.Signal[float32]
 	min          float32

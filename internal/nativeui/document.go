@@ -336,13 +336,13 @@ func (s *Shell) loadFullPlate(c *ui.Context, space portrait.Space) *ui.Bitmap {
 		done <- welcomePlateResult{key: key, ok: ok}
 		c.Post(func() {
 			if s.mountedCtx == c {
-				s.syncPlates(c, false)
+				s.syncPlates(c)
 			}
 		})
 	}, func() {
 		c.Post(func() {
 			if s.mountedCtx == c {
-				s.syncPlates(c, false)
+				s.syncPlates(c)
 			}
 		})
 	})

@@ -187,11 +187,12 @@ type Shell struct {
 	thumbs                                  *ui.Signal[map[plates.Key]*ui.Bitmap]
 	openCheckpoints                         map[string]bool
 	selectedOutline                         *ui.Signal[map[string]int]
-	sidebarDocked, researchDocked           *ui.Signal[bool]
+	sidebarDocked, researchDocked           ui.Reader[bool]
 	leftAnimCmd, rightAnimCmd               *ui.Signal[animCmd]
 	mountedCtx                              *ui.Context
 	settingsReturnHomeSettings              bool
 	settingsReturnEditor                    bool
+	suppressHomeFocus                       bool
 	welcomeSettingsFocus                    *ui.Signal[bool]
 	sidebarShown, sidebarEdge               float32
 	sidebarInstant, wideReady, lastWide     bool
@@ -202,7 +203,7 @@ type Shell struct {
 	plateAwaiting                           *ui.Signal[bool]
 	platePainted, plateReleased, shownPlate *ui.Bitmap
 	coverPlate                              *ui.Signal[*ui.Bitmap]
-	workspaceCoverEnabled                   *ui.Signal[bool]
+	workspaceCoverEnabled                   ui.Reader[bool]
 	workspaceCover                          *ui.Signal[*ui.Bitmap]
 	workspaceThumbLimit                     *ui.Signal[ui.Point]
 	homeEntryKeyboard                       bool
@@ -433,35 +434,259 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 	winSize := c.Size()
 	vibrancy := c.Vibrancy()
 
-	firstSync := true
-	ui.WatchFunc(func() struct{} {
-		_ = state.Page.Get()
-		_ = state.Workspace.Get()
-		_ = state.Preferences.Get()
-		_ = state.Feynman.Get()
-		_ = state.Git.Get()
-		_ = state.GenUI.Get()
-		_ = state.Message.Get()
-		_ = state.Spaces.Get()
-		_ = state.Appearance.Get()
-		_ = portrait.TokensOf(c).Dark
-		_ = c.Preferences()
-		_ = s.settingsOpen.Get()
-		_ = s.hideSidebar.Get()
-		_ = s.researchRequested.Get()
-		_ = s.openDrawer.Get()
-		_ = s.workspaceThumbLimit.Get()
-		_ = s.homeEntryPhase.Get()
-		_ = winSize.Get()
-		return struct{}{}
-	}, func(_, _ struct{}) {
+	wide := ui.NewMemo(func() bool { return winSize.Get().Width >= sidebarDocksAt })
+	s.sidebarDocked = ui.NewMemo(func() bool { return wide.Get() && !s.hideSidebar.Get() })
+	researchWanted := ui.NewMemo(func() bool {
+		return state.Feynman.Get() && state.Page.Get() != workspace.WindowPageHome && s.researchRequested.Get()
+	})
+	s.researchDocked = ui.NewMemo(func() bool {
+		return researchWanted.Get() && winSize.Get().Width >= researchDocksAt
+	})
+	s.workspaceCoverEnabled = ui.NewMemo(func() bool {
+		w := state.Workspace.Get()
+		w.Page = state.Page.Get()
+		return s.wantsWorkspaceCover(w, state.Preferences.Get(), activeDocument(w), s.settingsOpen.Get(), c.Preferences())
+	})
+
+	ui.Watch(func() bool { return portrait.TokensOf(c).Dark }, func(dark, _ bool) {
 		if s.mountedCtx != c {
 			return
 		}
-		initial := firstSync
-		firstSync = false
-		s.syncShellState(c, state, a, winSize.Peek(), initial)
+		s.dark = dark
+	})
+
+	ui.Watch(func() string { return state.Preferences.Get()[researchHiddenPreference] }, func(pref, _ string) {
+		if s.mountedCtx != c {
+			return
+		}
+		s.syncResearchPreference(pref)
+	})
+
+	ui.Watch(func() bool { return state.Workspace.Get().HomePresentationPending }, func(pending, _ bool) {
+		if s.mountedCtx != c {
+			return
+		}
+		if pending {
+			s.holdHomeWorkspaceEntry()
+		}
+	})
+
+	ui.Watch(state.Page.Get, func(page, _ workspace.WindowPage) {
+		if s.mountedCtx != c {
+			return
+		}
+		s.syncWindowPage(page, a)
+	})
+
+	ui.Watch(func() string { return state.Workspace.Get().Root }, func(root, _ string) {
+		if s.mountedCtx != c {
+			return
+		}
+		s.syncWorkspaceRoot(root, a)
+	})
+
+	ui.WatchFunc(state.Workspace.Get, func(w, _ workspace.WorkspaceSnapshot) {
+		if s.mountedCtx != c {
+			return
+		}
+		s.syncActiveDocument(c, w)
 	}, nil)
+
+	ui.Watch(state.Git.Get, func(gitOn, _ bool) {
+		if s.mountedCtx != c {
+			return
+		}
+		if !gitOn {
+			s.setCheckpoints(false)
+		}
+	})
+
+	if s.commandShortcut {
+		s.commandShortcut = false
+		c.Post(func() {
+			if s.mountedCtx == c {
+				s.toggleCommand(a)
+			}
+		})
+	}
+
+	ui.Watch(s.settingsOpen.Get, func(openNow, _ bool) {
+		if s.mountedCtx != c {
+			return
+		}
+		s.syncSettingsLifecycle(c, a, openNow)
+	})
+
+	ui.Watch(wide.Get, func(isWide, _ bool) {
+		if s.mountedCtx != c {
+			return
+		}
+		if s.wideReady && isWide != s.lastWide {
+			s.sidebarInstant = true
+		}
+		s.wideReady, s.lastWide = true, isWide
+		if isWide && s.openDrawer.Peek() == drawerNavigation {
+			s.showDrawer(drawerClosed)
+			c.DisableAnimations()
+		}
+	})
+
+	type researchDrawerKey struct {
+		wanted   bool
+		canDock  bool
+		navOpen  bool
+		feynman  bool
+		settings bool
+		inHome   bool
+	}
+	ui.Watch(func() researchDrawerKey {
+		return researchDrawerKey{
+			wanted:   researchWanted.Get(),
+			canDock:  winSize.Get().Width >= researchDocksAt,
+			navOpen:  s.openDrawer.Get() == drawerNavigation,
+			feynman:  state.Feynman.Get(),
+			settings: s.settingsOpen.Get(),
+			inHome:   state.Page.Get() == workspace.WindowPageHome,
+		}
+	}, func(k, _ researchDrawerKey) {
+		if s.mountedCtx != c {
+			return
+		}
+		if k.canDock && s.openDrawer.Peek() == drawerResearch {
+			s.showDrawer(drawerClosed)
+			c.DisableAnimations()
+		}
+		if !k.canDock || !k.feynman || k.settings || k.inHome {
+			s.researchMotion = false
+		}
+		if k.wanted && !k.canDock && !k.navOpen {
+			s.showDrawer(drawerResearch)
+		} else {
+			s.closeDrawer(drawerResearch)
+		}
+	})
+
+	firstLeft := true
+	ui.Watch(s.sidebarDocked.Get, func(docked, _ bool) {
+		if s.mountedCtx != c {
+			return
+		}
+		initial := firstLeft
+		firstLeft = false
+		target := float32(0)
+		if docked {
+			target = 1
+		}
+		sendAnimCmd(s.leftAnimCmd, target, initial || s.sidebarInstant || !portrait.Animates(false))
+		s.sidebarInstant = false
+	})
+
+	firstRight := true
+	ui.Watch(s.researchDocked.Get, func(docked, _ bool) {
+		if s.mountedCtx != c {
+			return
+		}
+		initial := firstRight
+		firstRight = false
+		target := float32(0)
+		if docked {
+			target = 1
+		}
+		sendAnimCmd(s.rightAnimCmd, target, initial || !s.researchMotion || !portrait.Animates(false))
+	})
+
+	type thumbResetKey struct {
+		coverEnabled bool
+		spaceName    string
+		dark         bool
+	}
+	ui.Watch(func() thumbResetKey {
+		return thumbResetKey{
+			coverEnabled: s.workspaceCoverEnabled.Get(),
+			spaceName:    s.currentSpace().Name,
+			dark:         portrait.TokensOf(c).Dark,
+		}
+	}, func(k, _ thumbResetKey) {
+		if s.mountedCtx != c {
+			return
+		}
+		if !k.coverEnabled || s.artRequest.store != s.Plates || s.artRequest.space != k.spaceName || s.artRequest.dark != k.dark {
+			s.workspaceThumbLimit.Set(ui.Point{})
+		}
+	})
+
+	type homeEntryKey struct {
+		page         workspace.WindowPage
+		spaceName    string
+		dark         bool
+		settingsOpen bool
+		sysPrefs     ui.Preferences
+		phase        entryPhase
+	}
+	ui.Watch(func() homeEntryKey {
+		return homeEntryKey{
+			page:         state.Page.Get(),
+			spaceName:    s.currentSpace().Name,
+			dark:         portrait.TokensOf(c).Dark,
+			settingsOpen: s.settingsOpen.Get(),
+			sysPrefs:     c.Preferences(),
+			phase:        s.homeEntryPhase.Get(),
+		}
+	}, func(k, _ homeEntryKey) {
+		if s.mountedCtx != c {
+			return
+		}
+		s.dark = k.dark
+		s.syncHomeEntry(c, k.page, s.currentSpacePeek())
+	})
+
+	type plateSyncKey struct {
+		page                  workspace.WindowPage
+		kind, root, activeID  string
+		docMode               string
+		restoreErr, msg       string
+		genui                 bool
+		artPref               string
+		spaceName             string
+		dark                  bool
+		sysPrefs              ui.Preferences
+		settingsOpen          bool
+		sidebarDocked         bool
+		workspaceCoverEnabled bool
+		thumbLimit            ui.Point
+		welcomeFits           bool
+		entryIdle             bool
+	}
+	ui.Watch(func() plateSyncKey {
+		w := state.Workspace.Get()
+		doc := activeDocument(w)
+		sz := winSize.Get()
+		return plateSyncKey{
+			page:                  state.Page.Get(),
+			kind:                  w.Kind,
+			root:                  w.Root,
+			activeID:              w.ActiveID,
+			docMode:               doc.ViewMode,
+			restoreErr:            w.RestoreError,
+			msg:                   state.Message.Get(),
+			genui:                 state.GenUI.Get(),
+			artPref:               state.Preferences.Get()[artPreference],
+			spaceName:             s.currentSpace().Name,
+			dark:                  portrait.TokensOf(c).Dark,
+			sysPrefs:              c.Preferences(),
+			settingsOpen:          s.settingsOpen.Get(),
+			sidebarDocked:         s.sidebarDocked.Get(),
+			workspaceCoverEnabled: s.workspaceCoverEnabled.Get(),
+			thumbLimit:            s.workspaceThumbLimit.Get(),
+			welcomeFits:           sz.Width >= portrait.Shell.WelcomeMinWidth && sz.Height >= portrait.Shell.WelcomeMinHeight,
+			entryIdle:             s.homeEntryPhase.Get() == entryIdle,
+		}
+	}, func(_, _ plateSyncKey) {
+		if s.mountedCtx != c {
+			return
+		}
+		s.syncPlates(c)
+	})
 
 	ui.Watch(sceneryAnim.Get, func(op, _ float32) {
 		if s.mountedCtx != c || !s.sceneryPhase.active() {
@@ -704,50 +929,44 @@ func (s *Shell) cyclePreviousDocument(a Actions) {
 	}
 }
 
-func (s *Shell) syncShellState(c *ui.Context, state *ShellState, a Actions, sz ui.Size, initial bool) {
-	w := state.Workspace.Peek()
-	page := state.Page.Peek()
-	w.Page = page
-	prefs := state.Preferences.Peek()
-	feynman := state.Feynman.Peek()
-	gitOn := state.Git.Peek()
-	space := s.currentSpacePeek()
-	s.dark = portrait.TokensOf(c).Dark
-
-	s.syncResearchPreference(prefs[researchHiddenPreference])
-
-	if w.HomePresentationPending {
-		s.holdHomeWorkspaceEntry()
+func (s *Shell) syncWindowPage(page workspace.WindowPage, a Actions) {
+	if s.windowPage == page {
+		return
 	}
-	if s.windowPage != page {
-		prevPage := s.windowPage
-		s.windowPage = page
-		if s.windowPage == workspace.WindowPageHome {
-			s.homeFocus.Set(true)
-			s.showDrawer(drawerClosed)
-			s.workspaceMenu.Set(false)
-			s.setCheckpoints(false)
-			s.closeSettings()
-			s.settingsReturnFocus = ui.Element{}
-			if s.command.visible() {
-				s.closeCommand(a)
-			}
-		} else if prevPage == workspace.WindowPageHome {
-			s.sidebarInstant = true
-		}
-	}
-	if s.workspaceID != w.Root {
-		s.workspaceID = w.Root
-		s.setQuery(s.queries[w.Root])
+	prevPage := s.windowPage
+	s.windowPage = page
+	if s.windowPage == workspace.WindowPageHome {
+		s.homeFocus.Set(true)
+		s.showDrawer(drawerClosed)
+		s.workspaceMenu.Set(false)
+		s.setCheckpoints(false)
+		s.closeSettings()
+		s.settingsReturnFocus = ui.Element{}
 		if s.command.visible() {
 			s.closeCommand(a)
 		}
-		s.setFilterOpen(s.query.Peek() != "")
-		if !s.pendingActivation.revealsTabs() {
-			s.pendingActivation = nil
-		}
-		s.setDocumentCapsuleGroup("")
+	} else if prevPage == workspace.WindowPageHome {
+		s.sidebarInstant = true
 	}
+}
+
+func (s *Shell) syncWorkspaceRoot(root string, a Actions) {
+	if s.workspaceID == root {
+		return
+	}
+	s.workspaceID = root
+	s.setQuery(s.queries[root])
+	if s.command.visible() {
+		s.closeCommand(a)
+	}
+	s.setFilterOpen(s.query.Peek() != "")
+	if !s.pendingActivation.revealsTabs() {
+		s.pendingActivation = nil
+	}
+	s.setDocumentCapsuleGroup("")
+}
+
+func (s *Shell) syncActiveDocument(c *ui.Context, w workspace.WorkspaceSnapshot) {
 	curActiveID := s.activeID.Peek()
 	if curActiveID != w.ActiveID {
 		intent := s.pendingActivation
@@ -776,29 +995,12 @@ func (s *Shell) syncShellState(c *ui.Context, state *ShellState, a Actions, sz u
 	if curActiveID != "" && (len(s.history) == 0 || s.history[0] != curActiveID) {
 		s.history = append([]string{curActiveID}, slices.DeleteFunc(s.history, func(id string) bool { return id == curActiveID })...)
 	}
+}
 
-	width := sz.Width
-	if width >= sidebarDocksAt && s.openDrawer.Peek() == drawerNavigation || width >= researchDocksAt && s.openDrawer.Peek() == drawerResearch {
-		s.showDrawer(drawerClosed)
-		c.DisableAnimations()
-	}
-	if width < researchDocksAt || !feynman || s.isSettingsOpen() || page == workspace.WindowPageHome {
-		s.researchMotion = false
-	}
-	if !gitOn {
-		s.setCheckpoints(false)
-	}
-	if s.plateStore != nil && s.plateStore != s.Plates {
-		s.releasePlates()
-	}
-	if s.commandShortcut {
-		s.commandShortcut = false
-		s.toggleCommand(a)
-	}
-
-	openNow := s.isSettingsOpen()
+func (s *Shell) syncSettingsLifecycle(c *ui.Context, a Actions, openNow bool) {
 	returning := s.settingsVisible && !openNow
 	s.settingsEntering = !s.settingsVisible && openNow
+	curActiveID := s.activeID.Peek()
 	if s.settingsEntering {
 		s.captureSettingsFocus(a)
 		s.workspaceMenu.Set(false)
@@ -810,6 +1012,7 @@ func (s *Shell) syncShellState(c *ui.Context, state *ShellState, a Actions, sz u
 	}
 	if returning {
 		s.sidebarInstant = true
+		s.suppressHomeFocus = true
 		if s.settingsReturnHomeSettings && s.windowPage == workspace.WindowPageHome {
 			s.welcomeSettingsFocus.Set(true)
 		} else if s.settingsReturnEditor && curActiveID == s.settingsReturnDocument {
@@ -839,37 +1042,9 @@ func (s *Shell) syncShellState(c *ui.Context, state *ShellState, a Actions, sz u
 		s.thumbStore.CancelThumbnails(s.WindowID)
 		s.thumbStore = nil
 	}
+}
 
-	wide := width >= sidebarDocksAt
-	if s.wideReady && wide != s.lastWide {
-		s.sidebarInstant = true
-	}
-	s.wideReady, s.lastWide = true, wide
-	research := feynman && page != workspace.WindowPageHome && s.researchRequested.Peek()
-	if research && width < researchDocksAt && s.openDrawer.Peek() != drawerNavigation {
-		s.showDrawer(drawerResearch)
-	} else {
-		s.closeDrawer(drawerResearch)
-	}
-	sidebarDocked, researchDocked := wide && !s.hideSidebar.Peek(), research && width >= researchDocksAt
-	if initial || sidebarDocked != s.sidebarDocked.Peek() {
-		s.sidebarDocked.Set(sidebarDocked)
-		target := float32(0)
-		if sidebarDocked {
-			target = 1
-		}
-		sendAnimCmd(s.leftAnimCmd, target, initial || s.sidebarInstant || !portrait.Animates(false))
-		s.sidebarInstant = false
-	}
-	if initial || researchDocked != s.researchDocked.Peek() {
-		s.researchDocked.Set(researchDocked)
-		target := float32(0)
-		if researchDocked {
-			target = 1
-		}
-		sendAnimCmd(s.rightAnimCmd, target, initial || !s.researchMotion || !portrait.Animates(false))
-	}
-
+func (s *Shell) syncHomeEntry(c *ui.Context, page workspace.WindowPage, space portrait.Space) {
 	if page == workspace.WindowPageWorkspace {
 		s.prepareHomeWorkspaceEntry(c, space)
 	} else if s.homeEntryPlate.Peek() != nil {
@@ -881,13 +1056,14 @@ func (s *Shell) syncShellState(c *ui.Context, state *ShellState, a Actions, sz u
 	} else if phase := s.homeEntryPhase.Peek(); phase != entryIdle && (page != workspace.WindowPageHome || phase.active()) {
 		s.clearHomeWorkspaceEntry()
 	}
-
-	s.syncPlates(c, returning)
 }
 
-func (s *Shell) syncPlates(c *ui.Context, returning bool) {
+func (s *Shell) syncPlates(c *ui.Context) {
 	if s.state == nil || c == nil {
 		return
+	}
+	if s.plateStore != nil && s.plateStore != s.Plates {
+		s.releasePlates()
 	}
 	w := s.state.Workspace.Peek()
 	page := s.state.Page.Peek()
@@ -899,12 +1075,8 @@ func (s *Shell) syncPlates(c *ui.Context, returning bool) {
 	s.dark = portrait.TokensOf(c).Dark
 	space := s.currentSpacePeek()
 	doc := activeDocument(w)
-	workspaceCoverEnabled := s.wantsWorkspaceCover(w, prefs, doc)
-	s.workspaceCoverEnabled.Set(workspaceCoverEnabled)
+	workspaceCoverEnabled := s.workspaceCoverEnabled.Peek()
 	var workspaceCover *ui.Bitmap
-	if !workspaceCoverEnabled || s.artRequest.store != s.Plates || s.artRequest.space != space.Name || s.artRequest.dark != s.dark {
-		s.workspaceThumbLimit.Set(ui.Point{})
-	}
 	var coverPlate *ui.Bitmap
 	showCover := false
 	plateAwaiting := false
@@ -927,6 +1099,8 @@ func (s *Shell) syncPlates(c *ui.Context, returning bool) {
 	s.plateAwaiting.Set(plateAwaiting)
 	s.coverPlate.Set(coverPlate)
 	s.workspaceCover.Set(workspaceCover)
+	returning := s.suppressHomeFocus
+	s.suppressHomeFocus = false
 	if showCover && !s.showCover.Peek() && !returning {
 		s.homeFocus.Set(true)
 	}

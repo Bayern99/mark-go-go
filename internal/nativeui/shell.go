@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -159,7 +158,6 @@ type Shell struct {
 	settingsReset, settingsResults          ui.Element
 	settingsNav                             map[string]*ui.Element
 	command                                 commandBar
-	commandOpenedAt                         time.Time
 	commandShortcut                         bool
 	workspaceID                             string
 	activeID, query, tabFocus               *ui.Signal[string]
@@ -742,15 +740,9 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 		s.rightKeys.Flip()
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
-		if !s.commandOpenedAt.IsZero() && s.commandOpenedAt.Equal(c.Now()) {
-			return
-		}
 		s.toggleCommand(a)
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyT, func() {
-		if !s.commandOpenedAt.IsZero() && s.commandOpenedAt.Equal(c.Now()) {
-			return
-		}
 		s.toggleCommand(a)
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
@@ -783,12 +775,6 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 	})
 
 	root := themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Style(style.Width(style.Fill), style.Height(style.Fill))
-	root.ObserveInput(func(ev ui.InputEvent) {
-		if ev.Kind == ui.InputKeyDown && ev.Mods == ui.Cmd && (ev.Key == ui.KeyK || ev.Key == ui.KeyT) && !s.command.visible() {
-			s.commandOpenedAt = c.Now()
-			s.toggleCommand(a)
-		}
-	})
 	if a.Drop != nil {
 		root.OnFileDrop(func(paths []string) {
 			if len(paths) > 0 {

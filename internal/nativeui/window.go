@@ -242,7 +242,7 @@ func (w *Window) OpenCommandBar(keyboard bool) {
 			w.shell.commandShortcut = false
 		}
 	} else {
-		w.shell.command.transition(commandOpening)
+		w.shell.openCommand(w.shell.actions)
 	}
 }
 

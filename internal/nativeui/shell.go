@@ -187,6 +187,7 @@ type Shell struct {
 	sidebarDocked, researchDocked           ui.Reader[bool]
 	leftAnimCmd, rightAnimCmd               *ui.Signal[animCmd]
 	mountedCtx                              *ui.Context
+	unmount                                 func()
 	suppressHomeFocus                       bool
 	welcomeSettingsFocus                    *ui.Signal[bool]
 	sidebarShown, sidebarEdge               float32
@@ -399,11 +400,33 @@ func (s *Shell) MountModel(m Model, a Actions, slots Slots) *ShellState {
 
 func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 	c := ui.Current()
+	if s.unmount != nil {
+		s.unmount()
+	}
+	active := ui.NewSignal(true).OwnedWrite()
+	s.unmount = func() {
+		active.Set(false)
+		if s.mountedCtx == c {
+			s.mountedCtx = nil
+		}
+	}
+	s.mountedCtx = c
+	ui.OnCleanup(func() {
+		if s.mountedCtx == c {
+			s.mountedCtx = nil
+			s.unmount = nil
+		}
+	})
+	ui.Show(active, func() {
+		s.mountBody(c, state, a, slots)
+	})
+}
+
+func (s *Shell) mountBody(c *ui.Context, state *ShellState, a Actions, slots Slots) {
 	s.state = state
 	s.actions = a
 	s.slots = slots
 
-	s.mountedCtx = c
 	leftAnim := ui.NewAnimated(s.leftAnimCmd.Peek().value, portrait.DrawerSpring())
 	rightAnim := ui.NewAnimated(s.rightAnimCmd.Peek().value, portrait.DrawerSpring())
 	sceneryAnim := ui.NewAnimated(s.sceneryAnimCmd.Peek().value, ui.Animation{
@@ -439,53 +462,32 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 	})
 
 	ui.Watch(func() bool { return portrait.TokensOf(c).Dark }, func(dark, _ bool) {
-		if s.mountedCtx != c {
-			return
-		}
 		s.dark = dark
 	})
 
 	ui.Watch(func() string { return state.Preferences.Get()[researchHiddenPreference] }, func(pref, _ string) {
-		if s.mountedCtx != c {
-			return
-		}
 		s.syncResearchPreference(pref)
 	})
 
 	ui.Watch(func() bool { return state.Workspace.Get().HomePresentationPending }, func(pending, _ bool) {
-		if s.mountedCtx != c {
-			return
-		}
 		if pending {
 			s.holdHomeWorkspaceEntry()
 		}
 	})
 
 	ui.Watch(state.Page.Get, func(page, _ workspace.WindowPage) {
-		if s.mountedCtx != c {
-			return
-		}
 		s.syncWindowPage(page, a)
 	})
 
 	ui.Watch(func() string { return state.Workspace.Get().Root }, func(root, _ string) {
-		if s.mountedCtx != c {
-			return
-		}
 		s.syncWorkspaceRoot(root, a)
 	})
 
 	ui.WatchFunc(state.Workspace.Get, func(w, _ workspace.WorkspaceSnapshot) {
-		if s.mountedCtx != c {
-			return
-		}
 		s.syncActiveDocument(c, w)
 	}, nil)
 
 	ui.Watch(state.Git.Get, func(gitOn, _ bool) {
-		if s.mountedCtx != c {
-			return
-		}
 		if !gitOn {
 			s.setCheckpoints(false)
 		}
@@ -501,9 +503,6 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 	}
 
 	ui.Watch(wide.Get, func(isWide, _ bool) {
-		if s.mountedCtx != c {
-			return
-		}
 		if s.wideReady && isWide != s.lastWide {
 			s.sidebarInstant = true
 		}
@@ -532,9 +531,6 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 			inHome:   state.Page.Get() == workspace.WindowPageHome,
 		}
 	}, func(k, _ researchDrawerKey) {
-		if s.mountedCtx != c {
-			return
-		}
 		if k.canDock && s.openDrawer.Peek() == drawerResearch {
 			s.showDrawer(drawerClosed)
 			c.DisableAnimations()
@@ -551,9 +547,6 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 
 	firstLeft := true
 	ui.Watch(s.sidebarDocked.Get, func(docked, _ bool) {
-		if s.mountedCtx != c {
-			return
-		}
 		initial := firstLeft
 		firstLeft = false
 		target := float32(0)
@@ -566,9 +559,6 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 
 	firstRight := true
 	ui.Watch(s.researchDocked.Get, func(docked, _ bool) {
-		if s.mountedCtx != c {
-			return
-		}
 		initial := firstRight
 		firstRight = false
 		target := float32(0)
@@ -590,9 +580,6 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 			dark:         portrait.TokensOf(c).Dark,
 		}
 	}, func(k, _ thumbResetKey) {
-		if s.mountedCtx != c {
-			return
-		}
 		if !k.coverEnabled || s.artRequest.store != s.Plates || s.artRequest.space != k.spaceName || s.artRequest.dark != k.dark {
 			s.workspaceThumbLimit.Set(ui.Point{})
 		}
@@ -616,9 +603,6 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 			phase:        s.homeEntry.Get().phase,
 		}
 	}, func(k, _ homeEntryKey) {
-		if s.mountedCtx != c {
-			return
-		}
 		s.dark = k.dark
 		s.syncHomeEntry(c, k.page, s.currentSpacePeek())
 	})
@@ -665,14 +649,11 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 			entryIdle:             s.homeEntry.Get().phase == entryIdle,
 		}
 	}, func(_, _ plateSyncKey) {
-		if s.mountedCtx != c {
-			return
-		}
 		s.syncPlates(c)
 	})
 
 	ui.Watch(sceneryAnim.Get, func(op, _ float32) {
-		if s.mountedCtx != c || !s.sceneryPhase.active() {
+		if !s.sceneryPhase.active() {
 			return
 		}
 		s.sceneryOpacity = op
@@ -682,7 +663,7 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 	})
 
 	ui.Watch(homeEntryAnim.Get, func(op, _ float32) {
-		if s.mountedCtx != c || !s.homeEntry.Peek().phase.active() {
+		if !s.homeEntry.Peek().phase.active() {
 			return
 		}
 		s.applyHomeEntry(homeEntryEvent{
@@ -693,9 +674,6 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 	})
 
 	ui.Watch(rightAnim.Get, func(v, _ float32) {
-		if s.mountedCtx != c {
-			return
-		}
 		docked := s.researchDocked.Peek()
 		if docked && v >= 0.999 || !docked && v <= 0.001 {
 			s.researchMotion = false

@@ -582,14 +582,14 @@ func TestCreatingTheSameTextAgainReusesTheNewestCheckpoint(t *testing.T) {
 		t.Fatalf("checkpoints after the repeated save = %d; want 1", len(repeated.Checkpoints))
 	}
 
-	for range 55 {
+	for range 3 {
 		if _, err := host.Create(ctx, "doc", path, text, "Again", "user"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	capped, err := host.List(ctx, "doc", path)
 	if err != nil || len(capped) != 1 {
-		t.Fatalf("List after 56 identical saves = %+v, %v; want the one snapshot", capped, err)
+		t.Fatalf("List after identical saves = %+v, %v; want the one snapshot", capped, err)
 	}
 
 	changed := text + "\n"

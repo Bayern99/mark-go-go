@@ -209,45 +209,57 @@ func TestFeynmanCLIStructuredCommandsAndMutations(t *testing.T) {
 	data := t.TempDir()
 
 	h := NewResearchManager(fakeWorkspaceLookup{dataDir: data})
-	defer h.Close()
+	t.Cleanup(func() { h.Close() })
 	h.cliCommand = cliFixtureCommand(home, "structured")
 
 	ctx := context.Background()
 
-	status, err := h.CLIStatus(ctx, root)
-	if err != nil {
-		t.Fatalf("CLIStatus failed: %v", err)
-	}
-	if !status.Parsed || status.Model != "openai-codex/gpt-6.1-terra" || status.AlphaStatus != "logged in (researcher@example.edu)" {
-		t.Fatalf("unexpected CLIStatus: %+v", status)
-	}
-	if len(status.Sections) < 3 {
-		t.Fatalf("expected 3 status sections, got %+v", status.Sections)
-	}
+	t.Run("status", func(t *testing.T) {
+		t.Parallel()
+		status, err := h.CLIStatus(ctx, root)
+		if err != nil {
+			t.Fatalf("CLIStatus failed: %v", err)
+		}
+		if !status.Parsed || status.Model != "openai-codex/gpt-6.1-terra" || status.AlphaStatus != "logged in (researcher@example.edu)" {
+			t.Fatalf("unexpected CLIStatus: %+v", status)
+		}
+		if len(status.Sections) < 3 {
+			t.Fatalf("expected 3 status sections, got %+v", status.Sections)
+		}
+	})
 
-	doctor, err := h.CLIDoctor(ctx, root)
-	if err != nil {
-		t.Fatalf("CLIDoctor failed: %v", err)
-	}
-	if !doctor.Parsed || !doctor.Healthy || len(doctor.Entries) < 4 {
-		t.Fatalf("unexpected CLIDoctor: %+v", doctor)
-	}
+	t.Run("doctor", func(t *testing.T) {
+		t.Parallel()
+		doctor, err := h.CLIDoctor(ctx, root)
+		if err != nil {
+			t.Fatalf("CLIDoctor failed: %v", err)
+		}
+		if !doctor.Parsed || !doctor.Healthy || len(doctor.Entries) < 4 {
+			t.Fatalf("unexpected CLIDoctor: %+v", doctor)
+		}
+	})
 
-	preview, err := h.CLISetupPreview(ctx, root)
-	if err != nil {
-		t.Fatalf("CLISetupPreview failed: %v", err)
-	}
-	if !preview.Parsed || !strings.Contains(preview.RawOutput, "Preview ready") {
-		t.Fatalf("unexpected CLISetupPreview: %+v", preview)
-	}
+	t.Run("preview", func(t *testing.T) {
+		t.Parallel()
+		preview, err := h.CLISetupPreview(ctx, root)
+		if err != nil {
+			t.Fatalf("CLISetupPreview failed: %v", err)
+		}
+		if !preview.Parsed || !strings.Contains(preview.RawOutput, "Preview ready") {
+			t.Fatalf("unexpected CLISetupPreview: %+v", preview)
+		}
+	})
 
-	models, err := h.CLIModelList(ctx, root)
-	if err != nil {
-		t.Fatalf("CLIModelList failed: %v", err)
-	}
-	if !models.Parsed || len(models.Models) != 3 || models.CurrentModel != "openai-codex/gpt-6.1-terra" || models.Tier != "priority" {
-		t.Fatalf("unexpected CLIModelList: %+v", models)
-	}
+	t.Run("model_list", func(t *testing.T) {
+		t.Parallel()
+		models, err := h.CLIModelList(ctx, root)
+		if err != nil {
+			t.Fatalf("CLIModelList failed: %v", err)
+		}
+		if !models.Parsed || len(models.Models) != 3 || models.CurrentModel != "openai-codex/gpt-6.1-terra" || models.Tier != "priority" {
+			t.Fatalf("unexpected CLIModelList: %+v", models)
+		}
+	})
 
 	for _, tc := range []struct {
 		action string
@@ -258,64 +270,91 @@ func TestFeynmanCLIStructuredCommandsAndMutations(t *testing.T) {
 		{"tier", "flex", "Service tier set to flex"},
 		{"logout", "openai-codex", "Cleared auth for openai-codex"},
 	} {
-		res, err := h.CLIModelAction(ctx, root, tc.action, tc.value)
+		t.Run("model_"+tc.action, func(t *testing.T) {
+			t.Parallel()
+			res, err := h.CLIModelAction(ctx, root, tc.action, tc.value)
+			if err != nil {
+				t.Fatalf("CLIModelAction(%s) failed: %v", tc.action, err)
+			}
+			if !strings.Contains(res.RawOutput, tc.want) {
+				t.Fatalf("CLIModelAction(%s) output = %q, want %q", tc.action, res.RawOutput, tc.want)
+			}
+		})
+	}
+
+	t.Run("search_status", func(t *testing.T) {
+		t.Parallel()
+		searchSt, err := h.CLISearchStatus(ctx, root)
 		if err != nil {
-			t.Fatalf("CLIModelAction(%s) failed: %v", tc.action, err)
+			t.Fatalf("CLISearchStatus failed: %v", err)
 		}
-		if !strings.Contains(res.RawOutput, tc.want) {
-			t.Fatalf("CLIModelAction(%s) output = %q, want %q", tc.action, res.RawOutput, tc.want)
+		if !searchSt.Parsed || !searchSt.Configured || searchSt.SearchRoute != "Exa" {
+			t.Fatalf("unexpected CLISearchStatus: %+v", searchSt)
 		}
-	}
-
-	searchSt, err := h.CLISearchStatus(ctx, root)
-	if err != nil {
-		t.Fatalf("CLISearchStatus failed: %v", err)
-	}
-	if !searchSt.Parsed || !searchSt.Configured || searchSt.SearchRoute != "Exa" {
-		t.Fatalf("unexpected CLISearchStatus: %+v", searchSt)
-	}
-
-	searchSet, err := h.CLISearchAction(ctx, root, "set", "exa", "exa-secret-123")
-	if err != nil || !strings.Contains(searchSet.RawOutput, "exa") {
-		t.Fatalf("CLISearchAction(set) failed: %+v, err=%v", searchSet, err)
-	}
-	searchClear, err := h.CLISearchAction(ctx, root, "clear", "", "")
-	if err != nil || !strings.Contains(searchClear.RawOutput, "auto") {
-		t.Fatalf("CLISearchAction(clear) failed: %+v, err=%v", searchClear, err)
-	}
-
-	mcpList, err := h.CLIMCPList(ctx, root)
-	if err != nil {
-		t.Fatalf("CLIMCPList failed: %v", err)
-	}
-	if !mcpList.Parsed || len(mcpList.Servers) != 1 || mcpList.Servers[0].Name != "zotero" {
-		t.Fatalf("unexpected CLIMCPList: %+v", mcpList)
-	}
-
-	mcpAdd, err := h.CLIMCPAdd(ctx, root, CLIMCPAddInput{
-		Name:              "arxiv-mcp",
-		Transport:         "http",
-		URL:               "http://127.0.0.1:8123/mcp",
-		Headers:           []string{"X-Api-Key=abc"},
-		BearerTokenEnvVar: "ARXIV_TOKEN",
-		Exposure:          "direct",
-		Description:       "Paper index",
 	})
-	if err != nil || !strings.Contains(mcpAdd.RawOutput, "Added arxiv-mcp") {
-		t.Fatalf("CLIMCPAdd failed: %+v, err=%v", mcpAdd, err)
-	}
-	mcpRemove, err := h.CLIMCPRemove(ctx, root, "arxiv-mcp", false)
-	if err != nil || !strings.Contains(mcpRemove.RawOutput, "Removed arxiv-mcp") {
-		t.Fatalf("CLIMCPRemove failed: %+v, err=%v", mcpRemove, err)
-	}
 
-	pkgs, err := h.CLIPackagesList(ctx, root)
-	if err != nil {
-		t.Fatalf("CLIPackagesList failed: %v", err)
-	}
-	if !pkgs.Parsed || len(pkgs.Packages) != 4 {
-		t.Fatalf("unexpected CLIPackagesList: %+v", pkgs)
-	}
+	t.Run("search_set", func(t *testing.T) {
+		t.Parallel()
+		searchSet, err := h.CLISearchAction(ctx, root, "set", "exa", "exa-secret-123")
+		if err != nil || !strings.Contains(searchSet.RawOutput, "exa") {
+			t.Fatalf("CLISearchAction(set) failed: %+v, err=%v", searchSet, err)
+		}
+	})
+
+	t.Run("search_clear", func(t *testing.T) {
+		t.Parallel()
+		searchClear, err := h.CLISearchAction(ctx, root, "clear", "", "")
+		if err != nil || !strings.Contains(searchClear.RawOutput, "auto") {
+			t.Fatalf("CLISearchAction(clear) failed: %+v, err=%v", searchClear, err)
+		}
+	})
+
+	t.Run("mcp_list", func(t *testing.T) {
+		t.Parallel()
+		mcpList, err := h.CLIMCPList(ctx, root)
+		if err != nil {
+			t.Fatalf("CLIMCPList failed: %v", err)
+		}
+		if !mcpList.Parsed || len(mcpList.Servers) != 1 || mcpList.Servers[0].Name != "zotero" {
+			t.Fatalf("unexpected CLIMCPList: %+v", mcpList)
+		}
+	})
+
+	t.Run("mcp_add", func(t *testing.T) {
+		t.Parallel()
+		mcpAdd, err := h.CLIMCPAdd(ctx, root, CLIMCPAddInput{
+			Name:              "arxiv-mcp",
+			Transport:         "http",
+			URL:               "http://127.0.0.1:8123/mcp",
+			Headers:           []string{"X-Api-Key=abc"},
+			BearerTokenEnvVar: "ARXIV_TOKEN",
+			Exposure:          "direct",
+			Description:       "Paper index",
+		})
+		if err != nil || !strings.Contains(mcpAdd.RawOutput, "Added arxiv-mcp") {
+			t.Fatalf("CLIMCPAdd failed: %+v, err=%v", mcpAdd, err)
+		}
+	})
+
+	t.Run("mcp_remove", func(t *testing.T) {
+		t.Parallel()
+		mcpRemove, err := h.CLIMCPRemove(ctx, root, "arxiv-mcp", false)
+		if err != nil || !strings.Contains(mcpRemove.RawOutput, "Removed arxiv-mcp") {
+			t.Fatalf("CLIMCPRemove failed: %+v, err=%v", mcpRemove, err)
+		}
+	})
+
+	t.Run("packages_list", func(t *testing.T) {
+		t.Parallel()
+		pkgs, err := h.CLIPackagesList(ctx, root)
+		if err != nil {
+			t.Fatalf("CLIPackagesList failed: %v", err)
+		}
+		if !pkgs.Parsed || len(pkgs.Packages) != 4 {
+			t.Fatalf("unexpected CLIPackagesList: %+v", pkgs)
+		}
+	})
+
 	for _, tc := range []struct {
 		action string
 		target string
@@ -325,48 +364,86 @@ func TestFeynmanCLIStructuredCommandsAndMutations(t *testing.T) {
 		{"remove", "memory", "Removed memory"},
 		{"update", "", "Updated optional packages"},
 	} {
-		res, err := h.CLIPackageAction(ctx, root, tc.action, tc.target)
-		if err != nil || !strings.Contains(res.RawOutput, tc.want) {
-			t.Fatalf("CLIPackageAction(%s) failed: %+v, err=%v", tc.action, res, err)
-		}
+		t.Run("package_"+tc.action, func(t *testing.T) {
+			t.Parallel()
+			res, err := h.CLIPackageAction(ctx, root, tc.action, tc.target)
+			if err != nil || !strings.Contains(res.RawOutput, tc.want) {
+				t.Fatalf("CLIPackageAction(%s) failed: %+v, err=%v", tc.action, res, err)
+			}
+		})
 	}
 
-	alphaSt, err := h.CLIAlphaStatus(ctx, root)
-	if err != nil || !alphaSt.Parsed || !alphaSt.LoggedIn {
-		t.Fatalf("CLIAlphaStatus failed: %+v, err=%v", alphaSt, err)
-	}
-	alphaSearch, err := h.CLIAlphaSearch(ctx, root, "sparse attention", "semantic")
-	if err != nil || !alphaSearch.Parsed || len(alphaSearch.Papers) != 2 || alphaSearch.Papers[0].ID != "2501.01234" {
-		t.Fatalf("CLIAlphaSearch failed: %+v, err=%v", alphaSearch, err)
-	}
-	alphaGet, err := h.CLIAlphaGet(ctx, root, "2501.01234", true)
-	if err != nil || !alphaGet.Parsed || !strings.Contains(alphaGet.Content, "Sparse Attention") {
-		t.Fatalf("CLIAlphaGet failed: %+v, err=%v", alphaGet, err)
-	}
-	alphaAsk, err := h.CLIAlphaAsk(ctx, root, "2501.01234", "What is the complexity?")
-	if err != nil || !strings.Contains(alphaAsk.RawOutput, "O(n log n)") {
-		t.Fatalf("CLIAlphaAsk failed: %+v, err=%v", alphaAsk, err)
-	}
-	alphaCode, err := h.CLIAlphaCode(ctx, root, "https://github.com/example/sparse-attn", "src/attn.py")
-	if err != nil || !strings.Contains(alphaCode.RawOutput, "def sparse_attention") {
-		t.Fatalf("CLIAlphaCode failed: %+v, err=%v", alphaCode, err)
-	}
-	annWrite, err := h.CLIAlphaAnnotate(ctx, root, "set", "2501.01234", "Verify theorem 2")
-	if err != nil || !annWrite.Parsed || annWrite.Note != "Verify theorem 2" {
-		t.Fatalf("CLIAlphaAnnotate(set) failed: %+v, err=%v", annWrite, err)
-	}
-	annList, err := h.CLIAlphaAnnotate(ctx, root, "list", "", "")
-	if err != nil || !annList.Parsed || len(annList.Annotations) != 1 {
-		t.Fatalf("CLIAlphaAnnotate(list) failed: %+v, err=%v", annList, err)
-	}
-	annClear, err := h.CLIAlphaAnnotate(ctx, root, "clear", "2501.01234", "")
-	if err != nil || !strings.Contains(annClear.RawOutput, "Cleared") {
-		t.Fatalf("CLIAlphaAnnotate(clear) failed: %+v, err=%v", annClear, err)
-	}
-	alphaOut, err := h.CLIAlphaLogout(ctx, root)
-	if err != nil || !strings.Contains(alphaOut.RawOutput, "Logged out") {
-		t.Fatalf("CLIAlphaLogout failed: %+v, err=%v", alphaOut, err)
-	}
+	t.Run("alpha_status", func(t *testing.T) {
+		t.Parallel()
+		alphaSt, err := h.CLIAlphaStatus(ctx, root)
+		if err != nil || !alphaSt.Parsed || !alphaSt.LoggedIn {
+			t.Fatalf("CLIAlphaStatus failed: %+v, err=%v", alphaSt, err)
+		}
+	})
+
+	t.Run("alpha_search", func(t *testing.T) {
+		t.Parallel()
+		alphaSearch, err := h.CLIAlphaSearch(ctx, root, "sparse attention", "semantic")
+		if err != nil || !alphaSearch.Parsed || len(alphaSearch.Papers) != 2 || alphaSearch.Papers[0].ID != "2501.01234" {
+			t.Fatalf("CLIAlphaSearch failed: %+v, err=%v", alphaSearch, err)
+		}
+	})
+
+	t.Run("alpha_get", func(t *testing.T) {
+		t.Parallel()
+		alphaGet, err := h.CLIAlphaGet(ctx, root, "2501.01234", true)
+		if err != nil || !alphaGet.Parsed || !strings.Contains(alphaGet.Content, "Sparse Attention") {
+			t.Fatalf("CLIAlphaGet failed: %+v, err=%v", alphaGet, err)
+		}
+	})
+
+	t.Run("alpha_ask", func(t *testing.T) {
+		t.Parallel()
+		alphaAsk, err := h.CLIAlphaAsk(ctx, root, "2501.01234", "What is the complexity?")
+		if err != nil || !strings.Contains(alphaAsk.RawOutput, "O(n log n)") {
+			t.Fatalf("CLIAlphaAsk failed: %+v, err=%v", alphaAsk, err)
+		}
+	})
+
+	t.Run("alpha_code", func(t *testing.T) {
+		t.Parallel()
+		alphaCode, err := h.CLIAlphaCode(ctx, root, "https://github.com/example/sparse-attn", "src/attn.py")
+		if err != nil || !strings.Contains(alphaCode.RawOutput, "def sparse_attention") {
+			t.Fatalf("CLIAlphaCode failed: %+v, err=%v", alphaCode, err)
+		}
+	})
+
+	t.Run("alpha_annotate_set", func(t *testing.T) {
+		t.Parallel()
+		annWrite, err := h.CLIAlphaAnnotate(ctx, root, "set", "2501.01234", "Verify theorem 2")
+		if err != nil || !annWrite.Parsed || annWrite.Note != "Verify theorem 2" {
+			t.Fatalf("CLIAlphaAnnotate(set) failed: %+v, err=%v", annWrite, err)
+		}
+	})
+
+	t.Run("alpha_annotate_list", func(t *testing.T) {
+		t.Parallel()
+		annList, err := h.CLIAlphaAnnotate(ctx, root, "list", "", "")
+		if err != nil || !annList.Parsed || len(annList.Annotations) != 1 {
+			t.Fatalf("CLIAlphaAnnotate(list) failed: %+v, err=%v", annList, err)
+		}
+	})
+
+	t.Run("alpha_annotate_clear", func(t *testing.T) {
+		t.Parallel()
+		annClear, err := h.CLIAlphaAnnotate(ctx, root, "clear", "2501.01234", "")
+		if err != nil || !strings.Contains(annClear.RawOutput, "Cleared") {
+			t.Fatalf("CLIAlphaAnnotate(clear) failed: %+v, err=%v", annClear, err)
+		}
+	})
+
+	t.Run("alpha_logout", func(t *testing.T) {
+		t.Parallel()
+		alphaOut, err := h.CLIAlphaLogout(ctx, root)
+		if err != nil || !strings.Contains(alphaOut.RawOutput, "Logged out") {
+			t.Fatalf("CLIAlphaLogout failed: %+v, err=%v", alphaOut, err)
+		}
+	})
 }
 
 func TestFeynmanCLIMalformedOutputGracefulFallback(t *testing.T) {
@@ -375,50 +452,65 @@ func TestFeynmanCLIMalformedOutputGracefulFallback(t *testing.T) {
 	data := t.TempDir()
 
 	h := NewResearchManager(fakeWorkspaceLookup{dataDir: data})
-	defer h.Close()
+	t.Cleanup(func() { h.Close() })
 	h.cliCommand = cliFixtureCommand(home, "malformed")
 
 	ctx := context.Background()
 
-	status, err := h.CLIStatus(ctx, root)
-	if err != nil {
-		t.Fatalf("CLIStatus should degrade gracefully, got error: %v", err)
-	}
-	if status.Parsed || !strings.Contains(status.RawOutput, "UNEXPECTED STATUS FORMAT") {
-		t.Fatalf("expected Parsed=false with raw output, got %+v", status)
-	}
+	t.Run("status", func(t *testing.T) {
+		t.Parallel()
+		status, err := h.CLIStatus(ctx, root)
+		if err != nil {
+			t.Fatalf("CLIStatus should degrade gracefully, got error: %v", err)
+		}
+		if status.Parsed || !strings.Contains(status.RawOutput, "UNEXPECTED STATUS FORMAT") {
+			t.Fatalf("expected Parsed=false with raw output, got %+v", status)
+		}
+	})
 
-	doctor, err := h.CLIDoctor(ctx, root)
-	if err != nil {
-		t.Fatalf("CLIDoctor should degrade gracefully, got error: %v", err)
-	}
-	if doctor.Parsed || !strings.Contains(doctor.RawOutput, "UNEXPECTED DOCTOR BLOB") {
-		t.Fatalf("expected Parsed=false with raw output, got %+v", doctor)
-	}
+	t.Run("doctor", func(t *testing.T) {
+		t.Parallel()
+		doctor, err := h.CLIDoctor(ctx, root)
+		if err != nil {
+			t.Fatalf("CLIDoctor should degrade gracefully, got error: %v", err)
+		}
+		if doctor.Parsed || !strings.Contains(doctor.RawOutput, "UNEXPECTED DOCTOR BLOB") {
+			t.Fatalf("expected Parsed=false with raw output, got %+v", doctor)
+		}
+	})
 
-	models, err := h.CLIModelList(ctx, root)
-	if err != nil {
-		t.Fatalf("CLIModelList should degrade gracefully, got error: %v", err)
-	}
-	if models.Parsed || !strings.Contains(models.RawOutput, "UNEXPECTED MODEL TABLE") {
-		t.Fatalf("expected Parsed=false with raw output, got %+v", models)
-	}
+	t.Run("models", func(t *testing.T) {
+		t.Parallel()
+		models, err := h.CLIModelList(ctx, root)
+		if err != nil {
+			t.Fatalf("CLIModelList should degrade gracefully, got error: %v", err)
+		}
+		if models.Parsed || !strings.Contains(models.RawOutput, "UNEXPECTED MODEL TABLE") {
+			t.Fatalf("expected Parsed=false with raw output, got %+v", models)
+		}
+	})
 
-	mcp, err := h.CLIMCPList(ctx, root)
-	if err != nil {
-		t.Fatalf("CLIMCPList should degrade gracefully on invalid JSON, got error: %v", err)
-	}
-	if mcp.Parsed || !strings.Contains(mcp.RawOutput, "{not-valid-json") {
-		t.Fatalf("expected Parsed=false with raw output, got %+v", mcp)
-	}
+	t.Run("mcp", func(t *testing.T) {
+		t.Parallel()
+		mcp, err := h.CLIMCPList(ctx, root)
+		if err != nil {
+			t.Fatalf("CLIMCPList should degrade gracefully on invalid JSON, got error: %v", err)
+		}
+		if mcp.Parsed || !strings.Contains(mcp.RawOutput, "{not-valid-json") {
+			t.Fatalf("expected Parsed=false with raw output, got %+v", mcp)
+		}
+	})
 
-	search, err := h.CLIAlphaSearch(ctx, root, "test", "semantic")
-	if err != nil {
-		t.Fatalf("CLIAlphaSearch should degrade gracefully, got error: %v", err)
-	}
-	if search.Parsed || !strings.Contains(search.RawOutput, "weird upstream search output") {
-		t.Fatalf("expected Parsed=false with raw output, got %+v", search)
-	}
+	t.Run("alpha_search", func(t *testing.T) {
+		t.Parallel()
+		search, err := h.CLIAlphaSearch(ctx, root, "test", "semantic")
+		if err != nil {
+			t.Fatalf("CLIAlphaSearch should degrade gracefully, got error: %v", err)
+		}
+		if search.Parsed || !strings.Contains(search.RawOutput, "weird upstream search output") {
+			t.Fatalf("expected Parsed=false with raw output, got %+v", search)
+		}
+	})
 }
 
 func TestFeynmanCLIDoesNotBlockOrDisconnectLiveChatRPC(t *testing.T) {

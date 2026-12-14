@@ -38,11 +38,6 @@ func (a Appearance) IsDark(systemDark bool) bool {
 	return systemDark
 }
 
-type lookKey struct {
-	space string
-	dark  bool
-}
-
 type themeFingerprint struct {
 	Dark         bool
 	Background   s.Color

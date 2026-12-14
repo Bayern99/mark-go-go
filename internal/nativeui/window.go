@@ -41,73 +41,73 @@ type openDocument struct {
 }
 
 type Window struct {
-	host                     *workspace.Service
-	win                      *mygo.Window
-	uiCtx                    *ui.Context
-	ctx                      context.Context
-	cancel                   context.CancelFunc
-	snapshot                 workspace.WorkspaceSnapshot
-	documents                map[string]*openDocument
-	focusSource              bool
-	focusSourceTick          *ui.Signal[uint64]
-	failure                  string
-	toasts                   []portrait.ToastSpec
-	notices                  []toastNotice
-	noticeMu                 sync.Mutex
-	toastTick                *ui.Signal[uint64]
-	onDraw                   []func()
-	drawMu                   sync.Mutex
-	onDrawTick               *ui.Signal[uint64]
-	shell                    Shell
-	state                    *ShellState
-	editorTokens             *ui.Signal[portrait.EditorTokens]
-	slots                    Slots
-	navigation               workspace.NavSnapshot
-	search                   workspace.NavSearchResult
-	recents                  []workspace.RecentWorkspace
-	changed                  []func()
-	onExportPreferenceChange []func()
-	preferences              *preferenceStore
-	pendingReveal            *workspace.DocReveal
-	menuKnown                bool
-	menuSig                  menuSignature
-	prefCacheStore           *preferenceStore
-	prefCacheVer             uint64
-	prefCacheReady           bool
-	readingSize              float32
-	codeSize                 float32
-	readingWidth             float32
-	lineNumbers              bool
-	appearance               portrait.Appearance
-	feynmanOn                bool
-	gitOn                    bool
-	genuiOn                  bool
-	pandocReady              bool
-	pandocDir                string
-	pandocVer                uint64
-	pandocText               string
-	pandocDetail             string
-	spaces                   map[string]string
-	spacesStore              *preferenceStore
-	spacesPrefVer            uint64
-	spacesRoot               string
-	spacesWorkspaces         []string
-	spacesRecents            []string
-	dialog                   *windowDialog
-	dialogSig                *ui.Signal[*windowDialog]
-	dialogTick               *ui.Signal[uint64]
-	alerts                   []*windowDialog
-	focusReturn              ui.Element
-	closing                  map[string]bool
-	sceneFolders             []workspace.NavEntry
-	sceneSpace               portrait.Space
-	sceneDark                bool
-	sceneThemeSet            bool
-	actionsReady             bool
-	cachedActions            Actions
-	cachedDocSlot            func()
-	activeDocTick            *ui.Signal[uint64]
-	savedSplits              windowSplitSizes
+	host             *workspace.Service
+	win              *mygo.Window
+	uiCtx            *ui.Context
+	ctx              context.Context
+	cancel           context.CancelFunc
+	snapshot         workspace.WorkspaceSnapshot
+	documents        map[string]*openDocument
+	focusSource      bool
+	focusSourceTick  *ui.Signal[uint64]
+	failure          string
+	toasts           []portrait.ToastSpec
+	notices          []toastNotice
+	noticeMu         sync.Mutex
+	toastTick        *ui.Signal[uint64]
+	onDraw           []func()
+	drawMu           sync.Mutex
+	onDrawTick       *ui.Signal[uint64]
+	shell            Shell
+	state            *ShellState
+	editorTokens     *ui.Signal[portrait.EditorTokens]
+	slots            Slots
+	navigation       workspace.NavSnapshot
+	search           workspace.NavSearchResult
+	recents          []workspace.RecentWorkspace
+	changed          []func()
+	exportPrefHooks  []func()
+	preferences      *preferenceStore
+	pendingReveal    *workspace.DocReveal
+	menuKnown        bool
+	menuSig          menuSignature
+	prefCacheStore   *preferenceStore
+	prefCacheVer     uint64
+	prefCacheReady   bool
+	readingSize      float32
+	codeSize         float32
+	readingWidth     float32
+	lineNumbers      bool
+	appearance       portrait.Appearance
+	feynmanOn        bool
+	gitOn            bool
+	genuiOn          bool
+	pandocReady      bool
+	pandocDir        string
+	pandocVer        uint64
+	pandocText       string
+	pandocDetail     string
+	spaces           map[string]string
+	spacesStore      *preferenceStore
+	spacesPrefVer    uint64
+	spacesRoot       string
+	spacesWorkspaces []string
+	spacesRecents    []string
+	dialog           *windowDialog
+	dialogSig        *ui.Signal[*windowDialog]
+	dialogTick       *ui.Signal[uint64]
+	alerts           []*windowDialog
+	focusReturn      ui.Element
+	closing          map[string]bool
+	sceneFolders     []workspace.NavEntry
+	sceneSpace       portrait.Space
+	sceneDark        bool
+	sceneThemeSet    bool
+	actionsReady     bool
+	cachedActions    Actions
+	cachedDocSlot    func()
+	activeDocTick    *ui.Signal[uint64]
+	savedSplits      windowSplitSizes
 }
 
 var (
@@ -147,14 +147,14 @@ func (w *Window) OnExportPreferenceChange(fn func()) {
 	if w == nil || fn == nil {
 		return
 	}
-	w.onExportPreferenceChange = append(w.onExportPreferenceChange, fn)
+	w.exportPrefHooks = append(w.exportPrefHooks, fn)
 }
 
 func (w *Window) notifyExportPreferenceChange() {
 	if w == nil {
 		return
 	}
-	for _, fn := range w.onExportPreferenceChange {
+	for _, fn := range w.exportPrefHooks {
 		fn()
 	}
 }

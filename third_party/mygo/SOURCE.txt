@@ -11,11 +11,15 @@ Superseded local patches pruned in 1.0:
 - ui/editor/lineends.go exactEnds & unchanged-text check (superseded by upstream #2836 readAllEnds & endingsOnly)
 Rebased local changes support document groups, workspace lifecycle
 (adapted to upstream Save As I/O locking, overwrite confirmation with path claims,
-and canceled quit recovery), native menu keyboard activation source and
-document history routing on macOS & Linux GTK 4, QuitEvent.Keyboard, Ctrl+Tab
+and canceled quit recovery), native menu keyboard activation callbacks
+(MenuItem.ClickWithKeyboard, DocumentsOptions.Command, DocumentsOptions.BeforeWindowClose,
+CloseEvent.Keyboard, QuitEvent.Keyboard) and document history routing on macOS & Linux GTK 4, Ctrl+Tab
 forwarding, MyGoWebView undo/redo validation, Window.CanEditContent/EditContent,
 macOS ProMotion & Metal frame pacing (preserving upstream #3405 display-link
-recreation and #2847 async glass present), Context.KeyboardInput, Tester.FindText,
+recreation and #2847 async glass present; ui/displaywait.go intentionally
+advances a waiting frame's scanout time/duration to the latest refresh so
+ProMotion PresentTime animations advance to the upcoming scanout instead of a
+stale past tick, differing from upstream TestPacedFrameWaitsForTheDisplay), Context.KeyboardInput, Tester.FindText,
 ui/{path,mask,gradient}.go transformed device-scale path flattening (flattenPath /
 pathRasterScale for crisp HiDPI SVG rendering),
 markdown.Theme.{CodeLabelSize,ListNumberSize,ImagePlaceholderSize},
@@ -26,13 +30,15 @@ clipboard/SetTextSelection, ReadingColumn & wide Block.Width, decorated joined
 LineBackground, PaintContentBackground, LineStyle insets & RegularWeightFor,
 TokenStyle.Family, TextAlign, markdownFenced highlighter unwrapping, ui/editor/mount.go
 fixes (overlay IgnoreInput for block context menus/scroll, onKey focus guard for
-block controls, FitContent relayout on width change), and ui/editor/{line_styles.go,view.go}
+block controls, FitContent relayout on width change, detach clearing elems/elemBox
+for remounting across views), and ui/editor/{line_styles.go,view.go}
 same-line edit guards (skip redundant child setTheme, only mark stylesDirty when styled
 line numbers move or compact, skip already-measured lines in measureWraps).
 Local patches are guarded by local_patches_test.go,
 document_group_test.go, menu_quit_test.go, internal/rope/text_local_test.go,
 ui/local_patches_test.go, ui/input_mode_test.go, ui/path_local_test.go,
-ui/pacing_test.go, internal/darwin/pacing_test.go,
+ui/display_wait_local_test.go, ui/pacing_test.go, internal/darwin/menu_local_test.go,
+internal/darwin/pacing_test.go, internal/linux/menu_local_test.go,
 internal/gpu/metal/pacing_test.go, ui/markdown/theme_test.go,
 ui/editor/align_test.go, ui/editor/line_decorations_test.go,
 and ui/editor/local_patches_test.go. Upstream ui/path_test.go, ui/race_{on,off}_test.go

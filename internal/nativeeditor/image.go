@@ -41,10 +41,72 @@ var remoteImageClient = &http.Client{
 
 type inlineImages struct{ entries sync.Map }
 
+type inlineImageWaiter struct {
+	mu     sync.Mutex
+	active bool
+	ctx    *ui.Context
+	sig    *ui.Signal[ui.ImageSource]
+}
+
+func (w *inlineImageWaiter) cancel() {
+	w.mu.Lock()
+	w.active = false
+	w.ctx = nil
+	w.mu.Unlock()
+}
+
+func (w *inlineImageWaiter) deliver(d *Document, images *inlineImages, url string, entry *inlineImageEntry, src ui.ImageSource) {
+	w.mu.Lock()
+	ctx := w.ctx
+	active := w.active
+	w.mu.Unlock()
+	if !active || ctx == nil {
+		return
+	}
+	ctx.Post(func() {
+		w.mu.Lock()
+		stillActive := w.active
+		w.mu.Unlock()
+		if !stillActive {
+			return
+		}
+		w.sig.Set(src)
+		if d.images == images {
+			if cur, ok := images.entries.Load(url); ok && cur == entry {
+				d.state.Refresh()
+			}
+		}
+	})
+}
+
 type inlineImageEntry struct {
-	ready chan struct{}
-	src   ui.ImageSource
-	sig   *ui.Signal[ui.ImageSource]
+	ready   chan struct{}
+	src     ui.ImageSource
+	mu      sync.Mutex
+	done    bool
+	waiters []*inlineImageWaiter
+}
+
+func (e *inlineImageEntry) cancelWaiters() {
+	e.mu.Lock()
+	waiters := e.waiters
+	e.waiters = nil
+	e.mu.Unlock()
+	for _, w := range waiters {
+		w.cancel()
+	}
+}
+
+func (images *inlineImages) cancelAll() {
+	if images == nil {
+		return
+	}
+	images.entries.Range(func(_, value any) bool {
+		if entry, ok := value.(*inlineImageEntry); ok && entry != nil {
+			entry.cancelWaiters()
+		}
+		return true
+	})
 }
 
 func (d *Document) SetImageDirectory(dir string) {
@@ -55,6 +117,7 @@ func (d *Document) SetImageDirectory(dir string) {
 		return
 	}
 	d.imageDir = dir
+	d.images.cancelAll()
 	d.images = &inlineImages{}
 	d.preview.dirty = true
 	d.preview.applied = false
@@ -71,21 +134,20 @@ func (d *Document) inlineImageSignal(c *ui.Context, url string) *ui.Signal[ui.Im
 	images := d.images
 	value, loaded := images.entries.Load(url)
 	if !loaded {
-		entry := &inlineImageEntry{
-			ready: make(chan struct{}),
-			sig:   ui.NewSignal[ui.ImageSource](nil),
-		}
+		entry := &inlineImageEntry{ready: make(chan struct{})}
 		actual, existed := images.entries.LoadOrStore(url, entry)
 		if !existed {
 			directory := d.imageDir
 			go func() {
 				src, _ := loadPreviewImage(directory, url)
+				entry.mu.Lock()
 				entry.src = src
-				if c != nil {
-					c.Post(func() {
-						entry.sig.Set(src)
-						d.state.Refresh()
-					})
+				entry.done = true
+				waiters := entry.waiters
+				entry.waiters = nil
+				entry.mu.Unlock()
+				for _, w := range waiters {
+					w.deliver(d, images, url, entry, src)
 				}
 				close(entry.ready)
 			}()
@@ -93,30 +155,37 @@ func (d *Document) inlineImageSignal(c *ui.Context, url string) *ui.Signal[ui.Im
 		value = actual
 	}
 	entry := value.(*inlineImageEntry)
-	if entry.sig == nil {
-		var src ui.ImageSource
-		if entry.ready != nil {
-			select {
-			case <-entry.ready:
-				src = entry.src
-			default:
-			}
-		}
+	entry.mu.Lock()
+	if entry.done || entry.ready == nil {
+		src := entry.src
+		entry.mu.Unlock()
 		return ui.NewSignal(src)
 	}
-	return entry.sig
+	sig := ui.NewSignal[ui.ImageSource](nil)
+	if c == nil {
+		entry.mu.Unlock()
+		return sig
+	}
+	w := &inlineImageWaiter{active: true, ctx: c, sig: sig}
+	entry.waiters = append(entry.waiters, w)
+	entry.mu.Unlock()
+	ui.OnCleanup(w.cancel)
+	return sig
 }
 
 func (d *Document) pruneInlineImages(used map[string]struct{}) {
 	if d.images == nil {
 		return
 	}
-	d.images.entries.Range(func(key, _ any) bool {
+	d.images.entries.Range(func(key, value any) bool {
 		url, ok := key.(string)
 		if !ok {
 			return true
 		}
 		if _, ok := used[url]; !ok {
+			if entry, ok := value.(*inlineImageEntry); ok && entry != nil {
+				entry.cancelWaiters()
+			}
 			d.images.entries.Delete(url)
 		}
 		return true

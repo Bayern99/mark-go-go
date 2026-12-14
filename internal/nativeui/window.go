@@ -66,6 +66,7 @@ type Window struct {
 	search           workspace.NavSearchResult
 	recents          []workspace.RecentWorkspace
 	changed          []func()
+	exportPrefHooks  []func()
 	preferences      *preferenceStore
 	pendingReveal    *workspace.DocReveal
 	menuKnown        bool
@@ -139,6 +140,22 @@ func ResetAllMenuStates() {
 			w.menuKnown = false
 			w.updateMenu()
 		}
+	}
+}
+
+func (w *Window) OnExportPreferenceChange(fn func()) {
+	if w == nil || fn == nil {
+		return
+	}
+	w.exportPrefHooks = append(w.exportPrefHooks, fn)
+}
+
+func (w *Window) notifyExportPreferenceChange() {
+	if w == nil {
+		return
+	}
+	for _, fn := range w.exportPrefHooks {
+		fn()
 	}
 }
 

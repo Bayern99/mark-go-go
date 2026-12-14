@@ -28,8 +28,6 @@ import (
 //go:embed catalog.txt
 var catalog string
 
-var defaultTokens = portrait.Resolve(portrait.DefaultSpace, false)
-
 type documentView struct {
 	reading                                                        Reading
 	preview                                                        *Reading
@@ -399,7 +397,7 @@ func (p *panel) drawCommandDock(v *documentView, d workspace.DocumentInfo, busy 
 	vRev := v.revision()
 	ui.Row().Style(style.Position(style.Absolute), style.Left(portrait.Shell.PageInset), style.Right(portrait.Shell.PageInset), style.Bottom(portrait.Shell.PageInset), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
 		pill := ui.Row().Style(
-			style.Width(style.Fill), style.MaxWidth(defaultTokens.GenUI.CommandWidth), style.MinWidth(0),
+			style.Width(style.Fill), style.MaxWidth(portrait.GenUI.CommandWidth), style.MinWidth(0),
 			style.Gap(portrait.Form.Gap), style.Padding(portrait.Form.PopoverPad, portrait.Form.PadX),
 			style.Radius(portrait.Radii.Pill), style.Align(style.End),
 			portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.Materials.Pop }),
@@ -683,7 +681,7 @@ func (p *panel) drawCommandOptions(v *documentView, d workspace.DocumentInfo, pi
 			return h
 		}
 		maxHeight := maxHeightFn(pane)
-		width := min(defaultTokens.GenUI.CommandMenuWidth, max(0, pane.W-2*portrait.Shell.PageInset))
+		width := min(portrait.GenUI.CommandMenuWidth, max(0, pane.W-2*portrait.Shell.PageInset))
 		placement := ui.Placement{
 			Side:       ui.SideTop,
 			Align:      style.End,
@@ -695,7 +693,7 @@ func (p *panel) drawCommandOptions(v *documentView, d workspace.DocumentInfo, pi
 			OnPanel: func(panel ui.Element) {
 				portrait.ApplyGlass(panel, func(tok *portrait.Tokens) portrait.Glass { return tok.Materials.GlassOverlay })
 				panel.Style(style.Radius(portrait.Radii.L))
-				constrainPopoverInPane(panel, pill, v, defaultTokens.GenUI.CommandMenuWidth, maxHeightFn)
+				constrainPopoverInPane(panel, pill, v, portrait.GenUI.CommandMenuWidth, maxHeightFn)
 			},
 		}, func() {
 			p.drawOptions(v, d, busy)
@@ -1083,12 +1081,12 @@ func (p *panel) drawOptions(v *documentView, d workspace.DocumentInfo, busy bool
 	vRev := v.revision()
 	srcRev := v.sourceRevision()
 	inset := portrait.Form.PadX - 2
-	ui.Column().Style(style.Width(style.Fill), style.Padding(defaultTokens.GenUI.MenuPad), style.Gap(portrait.Form.PopoverGap)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Padding(portrait.GenUI.MenuPad), style.Gap(portrait.Form.PopoverGap)).Children(func() {
 		ui.Dynamic(func() {
 			_ = pRev.Get()
 			_ = vRev.Get()
 			_ = srcRev.Get()
-			ui.Row().Style(style.Width(style.Fill), style.Padding(defaultTokens.GenUI.MenuPad, inset), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Padding(portrait.GenUI.MenuPad, inset), style.Align(style.Center)).Children(func() {
 				portrait.Type.Meta.Apply(ui.Text(p.backendSummary())).Style(
 					portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }),
 					style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.Ellipsis("…"),
@@ -1133,7 +1131,7 @@ func (p *panel) drawOptions(v *documentView, d workspace.DocumentInfo, busy bool
 				p.exportPDF(v, d, c.KeyboardInput())
 			})
 			includeNotesSig := ui.NewSignal(p.win.IncludeReaderNotes())
-			ui.Row().Style(style.Width(style.Fill), style.Padding(0, inset), style.MinHeight(defaultTokens.GenUI.MenuRow), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Padding(0, inset), style.MinHeight(portrait.GenUI.MenuRow), style.Align(style.Center)).Children(func() {
 				cb := portrait.CompactCheckbox(includeNotesSig, "Include reader notes")
 				cb.OnChange(func() {
 					value := "off"
@@ -1154,7 +1152,7 @@ func (p *panel) drawOptions(v *documentView, d workspace.DocumentInfo, busy bool
 func optionMenuRow(title, label string, icon portrait.Icon, disabled bool) ui.Element {
 	inset := portrait.Form.PadX - 2
 	row := ui.ButtonBase().Key(label).Label(label).Style(
-		style.Width(style.Fill), style.Height(defaultTokens.GenUI.MenuRow),
+		style.Width(style.Fill), style.Height(portrait.GenUI.MenuRow),
 		style.Padding(0, inset), style.Gap(portrait.Form.Gap),
 		style.Radius(portrait.Form.MenuRadius), style.Align(style.Center), style.Justify(style.Start),
 		portrait.DynamicStyle(func(tok *portrait.Tokens) style.Attr {
@@ -1219,7 +1217,7 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 				for i, note := range notes {
 					ui.Row().Key(i).Style(style.Align(style.Stretch)).Children(func() {
 						ui.Column().Style(
-							style.Width(defaultTokens.GenUI.NoteRule), style.NoShrink(true),
+							style.Width(portrait.GenUI.NoteRule), style.NoShrink(true),
 							portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Tones.Warning.Border }),
 						).AccessHidden(true)
 						portrait.Type.Meta.Apply(ui.Text(note)).Style(
@@ -1364,7 +1362,7 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 				if status != "" {
 					isMissing := missing
 					dot := ui.Box().Style(
-						style.Width(defaultTokens.GenUI.StatusDot), style.Height(defaultTokens.GenUI.StatusDot),
+						style.Width(portrait.GenUI.StatusDot), style.Height(portrait.GenUI.StatusDot),
 						style.Radius(portrait.Radii.Pill), style.NoShrink(true),
 						portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color {
 							if isMissing {
@@ -1626,7 +1624,7 @@ func (p *panel) generate(v *documentView, ids []string) {
 	v.message = "Starting generation…"
 	req := v.generationRequest(text, ids)
 	v.bump()
-	p.win.Notify(portrait.ToastSpec{ID: "generation:" + d.ID, Tone: defaultTokens.Tones.Info, Title: "Generating…", Timeout: -1})
+	p.win.Notify(portrait.ToastSpec{ID: "generation:" + d.ID, Tone: portrait.Resolve(portrait.DefaultSpace, false).Tones.Info, Title: "Generating…", Timeout: -1})
 	done := p.host.StartGeneration(ctx, d.ID, req, func(progress genui.GenerateProgress) error {
 		p.win.Native().Update(func() {
 			if !p.closed && p.views[d.ID] == v {
@@ -1652,7 +1650,7 @@ func (p *panel) generate(v *documentView, ids []string) {
 }
 
 func generationOutcomeToast(docID string, err error) portrait.ToastSpec {
-	tones := defaultTokens.Tones
+	tones := portrait.Resolve(portrait.DefaultSpace, false).Tones
 	id := "generation:" + docID
 	switch {
 	case err == nil:

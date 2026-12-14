@@ -34,7 +34,7 @@ var docRegistry struct {
 	// role and open are what menus reach documents through, set with the
 	// first kind, so that apps that make no documents link none of their
 	// code.
-	role func(MenuRole, *Window)
+	role func(MenuRole, *Window, bool)
 	open func(path string)
 	// extensions are those of the kinds' types, lower case, which
 	// command lines open (fileArgs).
@@ -151,7 +151,7 @@ func openFileOfKind(path string) {
 
 // linkedDocuments returns what menus reach documents through, nil
 // functions while the app has no kinds of documents.
-func linkedDocuments() (role func(MenuRole, *Window), open func(path string)) {
+func linkedDocuments() (role func(MenuRole, *Window, bool), open func(path string)) {
 	docRegistry.Lock()
 	defer docRegistry.Unlock()
 	if len(docRegistry.kinds) == 0 {

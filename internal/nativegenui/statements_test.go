@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/nativegenui"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -534,5 +536,85 @@ func TestTitleSizesKeepTheirOrderInCompactPlaces(t *testing.T) {
 				t.Errorf("%s: a %q title is %vx%v, an \"xl\" title %vx%v", name, size, at.W, at.H, drawn[3].W, drawn[3].H)
 			}
 		}
+	}
+}
+
+func TestGenUIViewFollowsDarkModeAndNonDefaultSpace(t *testing.T) {
+	jia, ok := portrait.SpaceNamed("JiaWood")
+	if !ok {
+		t.Fatal("missing JiaWood space")
+	}
+	view := statementView(t,
+		`root = Col([card, chart])`,
+		`card = Card([Title("Theme check"), Text("Purple ink", "md", "purple"), Text("Pink ink", "md", "pink"), Badge("Live", null, "purple")])`,
+		`chart = Chart("bar", [{label: "A", value: 10}, {label: "B", value: 20}], "label", ["value"])`,
+	)
+	var reader nativegenui.Reading
+	reader.Load(view)
+	spaceSig := ui.NewSignal(portrait.DefaultSpace)
+	darkSig := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		ui.Effect(func() {
+			c.SetTheme(portrait.Resolve(spaceSig.Get(), darkSig.Get()).Theme)
+		})
+		ui.Column().Style(
+			s.Width(s.Fill),
+			s.Height(s.Fill),
+			portrait.BackgroundStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Paper }),
+		).Children(reader.View)
+	}, 640, 600)
+	t.Cleanup(func() { uitest.AssertReactiveClean(t, tt) })
+	tt.Frame()
+	tt.Frame()
+	lightImg := tt.Image()
+	lightBg := lightImg.RGBAAt(2, 2)
+	purpleRect, ok := tt.Find("Purple ink")
+	if !ok {
+		t.Fatal("missing Purple ink in light mode")
+	}
+	maxChannelDiff := func(a, b uint8) int {
+		if a > b {
+			return int(a - b)
+		}
+		return int(b - a)
+	}
+	peakInk := func(img *ui.Tester, r ui.Rect, bg s.Color) (bestR, bestG, bestB uint8) {
+		rgba := img.Image()
+		best := -1
+		for y := int(r.Y); y < int(r.Y+r.H); y++ {
+			for x := int(r.X); x < int(r.X+r.W); x++ {
+				px := rgba.RGBAAt(x, y)
+				d := maxChannelDiff(px.R, bg.R) + maxChannelDiff(px.G, bg.G) + maxChannelDiff(px.B, bg.B)
+				if d > best {
+					best = d
+					bestR, bestG, bestB = px.R, px.G, px.B
+				}
+			}
+		}
+		return bestR, bestG, bestB
+	}
+	lightTok := portrait.Resolve(portrait.DefaultSpace, false)
+	lr, lg, lb := peakInk(tt, purpleRect, lightTok.Colors.Paper)
+
+	spaceSig.Set(jia)
+	darkSig.Set(true)
+	tt.Frame()
+	tt.Frame()
+	darkTok := portrait.Resolve(jia, true)
+	darkBg := tt.Image().RGBAAt(2, 2)
+	if maxChannelDiff(darkBg.R, darkTok.Colors.Paper.R) > 3 || maxChannelDiff(darkBg.G, darkTok.Colors.Paper.G) > 3 || maxChannelDiff(darkBg.B, darkTok.Colors.Paper.B) > 3 {
+		t.Fatalf("dark JiaWood background = %v, want %v", darkBg, darkTok.Colors.Paper)
+	}
+	if maxChannelDiff(darkBg.R, lightBg.R)+maxChannelDiff(darkBg.G, lightBg.G)+maxChannelDiff(darkBg.B, lightBg.B) < 100 {
+		t.Fatalf("background did not switch from light %v to dark %v", lightBg, darkBg)
+	}
+	purpleRectDark, ok := tt.Find("Purple ink")
+	if !ok {
+		t.Fatal("missing Purple ink in dark mode")
+	}
+	dr, dg, db := peakInk(tt, purpleRectDark, darkTok.Colors.Paper)
+	if int(dr)+int(dg)+int(db) <= int(lr)+int(lg)+int(lb)+60 {
+		t.Fatalf("purple ink did not brighten for dark mode: light=(%d,%d,%d) dark=(%d,%d,%d)", lr, lg, lb, dr, dg, db)
 	}
 }

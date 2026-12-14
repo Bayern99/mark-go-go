@@ -392,7 +392,7 @@ func (g *docGroup) windowClosing(e *CloseEvent) {
 		}
 	}
 	for _, k := range kinds {
-		if k.beforeClose != nil && k.beforeClose(g.win) {
+		if k.beforeClose != nil && k.beforeClose(g.win, e.Keyboard) {
 			e.PreventDefault()
 			return
 		}

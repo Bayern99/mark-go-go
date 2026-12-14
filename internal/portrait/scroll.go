@@ -17,7 +17,7 @@ func ScrollEdgeMaskX(tok *Tokens, scroll *ui.ScrollState, left bool) (ui.LinearG
 		return ui.LinearGradient{}, false
 	}
 	if tok == nil {
-		tok = defaultLightTokens
+		tok = defaultTokens(false)
 	}
 	mask := ui.LinearGradient{Angle: 90, From: s.Transparent, To: tok.Colors.Paper}
 	if left {

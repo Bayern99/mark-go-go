@@ -99,7 +99,7 @@ type DocumentsOptions[T any] struct {
 	// MyGo skips the default Save/SaveAs/Duplicate/Rename/Move/Revert/Close
 	// and, for Undo/Redo, the web view's execCommand. The document is the
 	// one active at the moment of the click.
-	Command func(role MenuRole, doc *Document[T], win *Window) bool
+	Command func(role MenuRole, doc *Document[T], win *Window, keyboard bool) bool
 	// DocumentFocused, when set, runs after MyGo focuses an already-open
 	// document through Finder/LaunchServices or another direct Open call.
 	// It lets a document-group shell synchronize its selected tab.
@@ -107,7 +107,7 @@ type DocumentsOptions[T any] struct {
 	DocumentOpened  func(doc *Document[T])
 	// BeforeWindowClose, when set and returning true, prevents the default
 	// group save-ask so the app can flush then CloseWorkspace.
-	BeforeWindowClose func(win *Window) bool
+	BeforeWindowClose func(win *Window, keyboard bool) bool
 	// PathChange, when set, tells MyGo whether doc may write to another
 	// file or move its file now: returning an error refuses that change
 	// with that error before any file is touched, and MyGo disables Save
@@ -198,11 +198,11 @@ func NewDocuments[T any](opts DocumentsOptions[T]) *Documents[T] {
 			var zero T
 			return zero
 		},
-		command: func(role MenuRole, b *docBase, win *Window) bool {
+		command: func(role MenuRole, b *docBase, win *Window, keyboard bool) bool {
 			if opts.Command == nil || b == nil {
 				return false
 			}
-			return opts.Command(role, b.ops.(*Document[T]), win)
+			return opts.Command(role, b.ops.(*Document[T]), win, keyboard)
 		},
 		focused: func(b *docBase) {
 			if opts.DocumentFocused != nil && b != nil {
@@ -847,10 +847,10 @@ type docKindConfig struct {
 	create      func(content any, name string) (*docBase, error)
 	read        func(r io.Reader) (any, error)
 	empty       func() any
-	command     func(MenuRole, *docBase, *Window) bool
+	command     func(MenuRole, *docBase, *Window, bool) bool
 	focused     func(*docBase)
 	opened      func(*docBase)
-	beforeClose func(*Window) bool
+	beforeClose func(*Window, bool) bool
 	pathChange  func(*docBase) error
 	reservePath func(*docBase, string) (func(), error)
 	afterStart  func()

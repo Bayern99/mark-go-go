@@ -15,12 +15,14 @@ type Skeleton struct {
 
 type Shimmer = Skeleton
 
+const SkeletonPeriod = 1300 * time.Millisecond
+
 func skeletonFor(p Palette, dark bool) Skeleton {
 	glint := s.RGBA(253, 253, 253, 0.828)
 	if dark {
 		glint = white(0.07)
 	}
-	return Skeleton{Period: 1300 * time.Millisecond, Base: p.Fill, Glint: glint}
+	return Skeleton{Period: SkeletonPeriod, Base: p.Fill, Glint: glint}
 }
 
 const (
@@ -91,7 +93,7 @@ func (sk Skeleton) View(label string) ui.Element {
 
 func SkeletonView(label string) ui.Element {
 	c := ui.Current()
-	loop := ui.Loop(defaultLightTokens.Skeleton.Period, ui.Linear)
+	loop := ui.Loop(SkeletonPeriod, ui.Linear)
 	return ui.Box().Key("skeleton:"+label).
 		Style(s.Height(Sizes.Regular), s.Radius(Radii.M), s.Dynamic(func() s.Attr {
 			sk := TokensOf(c).Skeleton

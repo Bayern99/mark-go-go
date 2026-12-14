@@ -20,7 +20,8 @@ func (p *Preventable) DefaultPrevented() bool { return p.prevented }
 // window open.
 type CloseEvent struct {
 	Preventable
-	Window *Window
+	Window   *Window
+	Keyboard bool
 }
 
 // QuitEvent is passed to Application.OnBeforeQuit and OnWillQuit listeners.

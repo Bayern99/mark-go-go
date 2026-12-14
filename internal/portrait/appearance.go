@@ -1,6 +1,10 @@
 package portrait
 
 import (
+	"maps"
+	"sync"
+	"sync/atomic"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -32,11 +36,6 @@ func (a Appearance) IsDark(systemDark bool) bool {
 		return true
 	}
 	return systemDark
-}
-
-type lookKey struct {
-	space string
-	dark  bool
 }
 
 type themeFingerprint struct {
@@ -95,28 +94,98 @@ type Tokens struct {
 	sceneryOpaque     ui.LinearGradient
 	sceneryAlpha      ui.LinearGradient
 	codeTheme         *editor.Theme
+	codeThemeMu       sync.Mutex
+	extraCodeThemes   []selectionCodeTheme
+}
+
+type tokenSlot struct {
+	once sync.Once
+	tok  *Tokens
+}
+
+type themeIndex struct {
+	byPtr         map[*ui.Theme]*Tokens
+	byFingerprint map[themeFingerprint]*Tokens
+}
+
+type tokenCache struct {
+	slots        [len(Spaces)][2]tokenSlot
+	themeIndexMu sync.Mutex
+	themeIndex   atomic.Pointer[themeIndex]
 }
 
 var (
-	resolvedTokens      = map[lookKey]*Tokens{}
-	tokensByThemePtr    = map[*ui.Theme]*Tokens{}
-	tokensByFingerprint = map[themeFingerprint]*Tokens{}
-	defaultLightTokens  *Tokens
-	defaultDarkTokens   *Tokens
+	defaultCache    tokenCache
+	spaceIndexByKey = buildSpaceIndex()
 )
 
-func init() {
-	for _, space := range Spaces {
-		for _, dark := range []bool{false, true} {
-			tok := buildTokens(space, dark)
-			resolvedTokens[lookKey{space.Name, dark}] = tok
-			tokensByThemePtr[tok.Theme] = tok
-			tokensByThemePtr[tok.QuietTheme] = tok
-			tokensByFingerprint[themeKey(tok.Theme)] = tok
+func buildSpaceIndex() map[string]int {
+	m := make(map[string]int, len(Spaces))
+	for i, space := range Spaces {
+		m[space.Name] = i
+	}
+	return m
+}
+
+func (tc *tokenCache) register(tok *Tokens) {
+	tc.themeIndexMu.Lock()
+	defer tc.themeIndexMu.Unlock()
+	prev := tc.themeIndex.Load()
+	ptrCap := 2
+	fpCap := 1
+	if prev != nil {
+		ptrCap = len(prev.byPtr) + 2
+		fpCap = len(prev.byFingerprint) + 1
+	}
+	next := &themeIndex{
+		byPtr:         make(map[*ui.Theme]*Tokens, ptrCap),
+		byFingerprint: make(map[themeFingerprint]*Tokens, fpCap),
+	}
+	if prev != nil {
+		maps.Copy(next.byPtr, prev.byPtr)
+		maps.Copy(next.byFingerprint, prev.byFingerprint)
+	}
+	next.byPtr[tok.Theme] = tok
+	next.byPtr[tok.QuietTheme] = tok
+	next.byFingerprint[themeKey(tok.Theme)] = tok
+	tc.themeIndex.Store(next)
+}
+
+func (tc *tokenCache) resolve(space Space, dark bool) *Tokens {
+	idx, ok := spaceIndexByKey[space.Name]
+	if !ok || Spaces[idx] != space {
+		return buildTokens(space, dark)
+	}
+	di := 0
+	if dark {
+		di = 1
+	}
+	slot := &tc.slots[idx][di]
+	slot.once.Do(func() {
+		tok := buildTokens(space, dark)
+		tc.register(tok)
+		slot.tok = tok
+	})
+	return slot.tok
+}
+
+func (tc *tokenCache) lookup(t *ui.Theme) (*Tokens, bool) {
+	if t == nil {
+		return nil, false
+	}
+	if idx := tc.themeIndex.Load(); idx != nil {
+		if tok := idx.byPtr[t]; tok != nil {
+			return tok, true
+		}
+		if tok := idx.byFingerprint[themeKey(t)]; tok != nil {
+			return tok, true
 		}
 	}
-	defaultLightTokens = resolvedTokens[lookKey{DefaultSpace.Name, false}]
-	defaultDarkTokens = resolvedTokens[lookKey{DefaultSpace.Name, true}]
+	return nil, false
+}
+
+func defaultTokens(dark bool) *Tokens {
+	return defaultCache.resolve(DefaultSpace, dark)
 }
 
 func buildTokens(space Space, dark bool) *Tokens {
@@ -219,31 +288,23 @@ func buildTokens(space Space, dark bool) *Tokens {
 }
 
 func Resolve(space Space, dark bool) *Tokens {
-	if tok := resolvedTokens[lookKey{space.Name, dark}]; tok != nil && tok.Space == space {
-		return tok
-	}
-	return buildTokens(space, dark)
+	return defaultCache.resolve(space, dark)
+}
+
+func LookupTokensForTheme(t *ui.Theme) (*Tokens, bool) {
+	return defaultCache.lookup(t)
 }
 
 func TokensForTheme(t *ui.Theme) *Tokens {
-	if t == nil {
-		return defaultLightTokens
-	}
-	if tok := tokensByThemePtr[t]; tok != nil {
+	if tok, ok := LookupTokensForTheme(t); ok {
 		return tok
 	}
-	if tok := tokensByFingerprint[themeKey(t)]; tok != nil {
-		return tok
-	}
-	if t.Dark {
-		return defaultDarkTokens
-	}
-	return defaultLightTokens
+	return defaultTokens(t != nil && t.Dark)
 }
 
 func TokensOf(c *ui.Context) *Tokens {
 	if c == nil {
-		return defaultLightTokens
+		return defaultTokens(false)
 	}
 	return TokensForTheme(c.Theme())
 }

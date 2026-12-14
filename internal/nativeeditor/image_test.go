@@ -129,3 +129,113 @@ func TestFailedImageLoadRetriesAfterDocumentReload(t *testing.T) {
 }
 
 func imageIsBlue(px color.RGBA) bool { return px.B > 200 && px.R < 100 }
+
+func TestInlineImageStartedWithNilContextStillRendersWhenMounted(t *testing.T) {
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80"><rect width="120" height="80" fill="#2563eb"/></svg>`
+	release := make(chan struct{})
+	started := make(chan struct{}, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow.svg" {
+			started <- struct{}{}
+			<-release
+		}
+		w.Header().Set("Content-Type", "image/svg+xml")
+		_, _ = w.Write([]byte(svg))
+	}))
+	defer server.Close()
+	previousTransport := remoteImageClient.Transport
+	remoteImageClient.Transport = server.Client().Transport
+	defer func() { remoteImageClient.Transport = previousTransport }()
+
+	t.Run("finished before mount", func(t *testing.T) {
+		imgURL := server.URL + "/fast.svg"
+		d := New("![Fast figure](" + imgURL + ")")
+		_ = d.inlineImageSignal(nil, imgURL)
+		WaitForPreviewImages(t, d)
+		tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 820, 420)
+		tt.Frame()
+		r, ok := tt.Find("Fast figure")
+		if !ok || r.W <= 0 || r.H <= 0 || !imageIsBlue(tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))) {
+			t.Fatal("image preloaded with nil context did not render after mount")
+		}
+	})
+
+	t.Run("finished after mount", func(t *testing.T) {
+		imgURL := server.URL + "/slow.svg"
+		d := New("![Slow figure](" + imgURL + ")")
+		_ = d.inlineImageSignal(nil, imgURL)
+		<-started
+		tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 820, 420)
+		tt.Frame()
+		close(release)
+		WaitForPreviewImages(t, d)
+		tt.Frame()
+		r, ok := tt.Find("Slow figure")
+		if !ok || r.W <= 0 || r.H <= 0 || !imageIsBlue(tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))) {
+			t.Fatal("image started with nil context did not render when load completed after mount")
+		}
+	})
+}
+
+func TestInlineImageCancelsUnmountedContextAndDeliversToNewView(t *testing.T) {
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80"><rect width="120" height="80" fill="#2563eb"/></svg>`
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		started <- struct{}{}
+		<-release
+		w.Header().Set("Content-Type", "image/svg+xml")
+		_, _ = w.Write([]byte(svg))
+	}))
+	defer server.Close()
+	previousTransport := remoteImageClient.Transport
+	remoteImageClient.Transport = server.Client().Transport
+	defer func() { remoteImageClient.Transport = previousTransport }()
+
+	imgURL := server.URL + "/handoff.svg"
+	d := New("![Handoff figure](" + imgURL + ")")
+	showFirst := ui.NewSignal(true)
+	first := ui.NewTester(func() {
+		ui.Show(showFirst.Get, func() {
+			d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill))
+		})
+	}, 820, 420)
+	first.Frame()
+	<-started
+
+	showFirst.Set(false)
+	first.Frame()
+
+	rawEntry, ok := d.images.entries.Load(imgURL)
+	if !ok {
+		t.Fatal("missing image entry after first mount")
+	}
+	entry := rawEntry.(*inlineImageEntry)
+	entry.mu.Lock()
+	activeCount := 0
+	for _, w := range entry.waiters {
+		w.mu.Lock()
+		if w.active {
+			activeCount++
+		}
+		w.mu.Unlock()
+	}
+	entry.mu.Unlock()
+	if activeCount != 0 {
+		t.Fatalf("unmounted view still had %d active image waiters", activeCount)
+	}
+
+	second := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 820, 420)
+	second.Frame()
+	close(release)
+	WaitForPreviewImages(t, d)
+	second.Frame()
+	r, ok := second.Find("Handoff figure")
+	var px color.RGBA
+	if ok {
+		px = second.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))
+	}
+	if !ok || r.W <= 0 || r.H <= 0 || !imageIsBlue(px) {
+		t.Fatalf("second view did not receive image after first view unmounted: ok=%v rect=%+v px=%+v texts=%v", ok, r, px, second.Texts())
+	}
+}

@@ -135,11 +135,11 @@ func newTestDocsController(t *testing.T, opts DocumentsOptions[string]) *Documen
 				}
 				return ""
 			},
-			command: func(role MenuRole, b *docBase, win *Window) bool {
+			command: func(role MenuRole, b *docBase, win *Window, keyboard bool) bool {
 				if opts.Command == nil || b == nil {
 					return false
 				}
-				return opts.Command(role, b.ops.(*Document[string]), win)
+				return opts.Command(role, b.ops.(*Document[string]), win, keyboard)
 			},
 			focused: func(b *docBase) {
 				if opts.DocumentFocused != nil && b != nil {
@@ -391,7 +391,7 @@ func TestCloseDocumentsClosesSubsetAndBeforeWindowCloseIntercepts(t *testing.T) 
 	intercepted := 0
 	ds := newTestDocsController(t, DocumentsOptions[string]{
 		Window: func(*Document[string]) *Window { return w },
-		BeforeWindowClose: func(win *Window) bool {
+		BeforeWindowClose: func(win *Window, _ bool) bool {
 			if win == w {
 				intercepted++
 				return true
@@ -609,16 +609,18 @@ func TestDocumentMenuRoutingSnapshotAndPathChangeDisabling(t *testing.T) {
 
 	var lockPathChange bool
 	var handled []struct {
-		role MenuRole
-		id   string
+		role     MenuRole
+		id       string
+		keyboard bool
 	}
 	ds := newTestDocsController(t, DocumentsOptions[string]{
 		Window: func(*Document[string]) *Window { return w },
-		Command: func(role MenuRole, doc *Document[string], _ *Window) bool {
+		Command: func(role MenuRole, doc *Document[string], _ *Window, keyboard bool) bool {
 			handled = append(handled, struct {
-				role MenuRole
-				id   string
-			}{role: role, id: doc.ID()})
+				role     MenuRole
+				id       string
+				keyboard bool
+			}{role: role, id: doc.ID(), keyboard: keyboard})
 			return true
 		},
 		PathChange: func(*Document[string]) error {
@@ -638,15 +640,15 @@ func TestDocumentMenuRoutingSnapshotAndPathChangeDisabling(t *testing.T) {
 	docB := ds.New()
 	ds.SetActive(docA)
 
-	for _, role := range []MenuRole{RoleClose, RoleUndo, RoleRedo} {
-		performRole(role, w)
+	for i, role := range []MenuRole{RoleClose, RoleUndo, RoleRedo} {
+		performRole(role, w, i%2 == 0)
 	}
 	if len(handled) != 3 {
 		t.Fatalf("handled roles = %v, want 3", handled)
 	}
 	for i, want := range []MenuRole{RoleClose, RoleUndo, RoleRedo} {
-		if handled[i].role != want || handled[i].id != docA.ID() {
-			t.Fatalf("handled[%d] = %+v, want role=%q docA=%q (docB=%q)", i, handled[i], want, docA.ID(), docB.ID())
+		if handled[i].role != want || handled[i].id != docA.ID() || handled[i].keyboard != (i%2 == 0) {
+			t.Fatalf("handled[%d] = %+v, want role=%q docA=%q keyboard=%v (docB=%q)", i, handled[i], want, docA.ID(), i%2 == 0, docB.ID())
 		}
 	}
 
@@ -657,7 +659,7 @@ func TestDocumentMenuRoutingSnapshotAndPathChangeDisabling(t *testing.T) {
 		t.Fatal("HandlesDocumentHistory() = true for window with no document, want false")
 	}
 
-	documentRole(RoleClose, emptyWin)
+	documentRole(RoleClose, emptyWin, true)
 	onMain(func() {})
 	if _, _, _, _, _, closes := emptyNative.snapshot(); closes != 1 {
 		t.Fatalf("RoleClose on window without document closed %d times, want 1", closes)
@@ -707,33 +709,30 @@ func TestDocumentMenuRoutingSnapshotAndPathChangeDisabling(t *testing.T) {
 	}
 }
 
-func TestMenuActivationByKeyboardAndDispatchMenuActivation(t *testing.T) {
+func TestMenuActivationKeyboardCallbacksAndDispatchMenuActivation(t *testing.T) {
 	_ = useTestDocBackend(t)
 	w, _ := newTestGroupWindow(t)
 
 	var seen []bool
 	inner := &MenuItem{
 		Label: "Inner",
-		Click: func(*MenuItem, *Window) {
-			seen = append(seen, MenuActivationByKeyboard())
+		ClickWithKeyboard: func(_ *MenuItem, _ *Window, keyboard bool) {
+			seen = append(seen, keyboard)
 		},
 	}
 	outer := &MenuItem{
 		Label: "Outer",
-		Click: func(*MenuItem, *Window) {
-			seen = append(seen, MenuActivationByKeyboard())
+		ClickWithKeyboard: func(_ *MenuItem, _ *Window, keyboard bool) {
+			seen = append(seen, keyboard)
 			menuItemClicked(inner.uid, w, false)
-			seen = append(seen, MenuActivationByKeyboard())
+			seen = append(seen, keyboard)
 		},
 	}
 	_ = NewMenu([]*MenuItem{outer, inner})
 
 	platform.DispatchMenuActivation(&windowHandler{w: w}, outer.uid, true)
-	if MenuActivationByKeyboard() {
-		t.Fatal("MenuActivationByKeyboard leaked outside callback")
-	}
 	if !slices.Equal(seen, []bool{true, false, true}) {
-		t.Fatalf("nested MenuActivationByKeyboard sequence = %v, want [true false true]", seen)
+		t.Fatalf("nested ClickWithKeyboard sequence = %v, want [true false true]", seen)
 	}
 
 	seen = nil
@@ -741,6 +740,29 @@ func TestMenuActivationByKeyboardAndDispatchMenuActivation(t *testing.T) {
 	platform.DispatchMenuActivation(appHandler{}, inner.uid, false)
 	if !slices.Equal(seen, []bool{true, false}) {
 		t.Fatalf("appHandler DispatchMenuActivation sequence = %v, want [true false]", seen)
+	}
+
+	var closeKeyboards []bool
+	w2, _ := newTestGroupWindow(t)
+	ds2 := newTestDocsController(t, DocumentsOptions[string]{
+		Window: func(*Document[string]) *Window { return w2 },
+		BeforeWindowClose: func(win *Window, keyboard bool) bool {
+			if win == w2 {
+				closeKeyboards = append(closeKeyboards, keyboard)
+				return true
+			}
+			return false
+		},
+	})
+	doc := ds2.New()
+	ds2.Detach(doc)
+	closeMenu := NewMenu([]*MenuItem{{Role: RoleClose}})
+	for _, kb := range []bool{true, false} {
+		platform.DispatchMenuActivation(&windowHandler{w: w2}, closeMenu.Items()[0].uid, kb)
+		onMain(func() {})
+	}
+	if !slices.Equal(closeKeyboards, []bool{true, false}) {
+		t.Fatalf("BeforeWindowClose Keyboard = %v, want [true false]", closeKeyboards)
 	}
 
 	var willQuitKeyboard []bool
@@ -789,5 +811,135 @@ func TestWindowCanEditContentAndEditContentDispatchSurfaceCommands(t *testing.T)
 	}
 	if events[2].Kind != platform.SurfaceCommand || events[2].Text != "undo" {
 		t.Fatalf("events[2] = %+v", events[2])
+	}
+}
+
+func TestDocumentsQuitCanceledRespectsClosingStatesAndLockOrder(t *testing.T) {
+	tb := useTestDocBackend(t)
+	w, _ := newTestGroupWindow(t)
+	ds := newTestDocsController(t, DocumentsOptions[string]{
+		Window: func(*Document[string]) *Window { return w },
+	})
+
+	// 1. Single-document close in flight: documentsQuitCanceled must not clear
+	// discarded while closeDocument holds b.closing=true, nor race on b.closing.
+	docClosing := ds.New()
+	docClosing.Set("dirty-closing")
+	dialogEntered := make(chan struct{}, 1)
+	dialogRelease := make(chan struct{})
+	tb.mu.Lock()
+	tb.onMessageBox = func(opts *platform.MessageBoxOptions) (platform.MessageBoxResult, error) {
+		dialogEntered <- struct{}{}
+		<-dialogRelease
+		return platform.MessageBoxResult{Response: opts.CancelID}, nil
+	}
+	tb.mu.Unlock()
+
+	closeDone := make(chan error, 1)
+	go func() {
+		closeDone <- docClosing.CloseDocument()
+	}()
+	<-dialogEntered
+
+	docClosing.mu.Lock()
+	if !docClosing.closing {
+		docClosing.mu.Unlock()
+		t.Fatal("docClosing.closing = false while CloseDocument awaits confirmation")
+	}
+	docClosing.discarded = true
+	docClosing.mu.Unlock()
+
+	documentsQuitCanceled()
+
+	docClosing.mu.Lock()
+	keptDiscarded := docClosing.discarded
+	docClosing.mu.Unlock()
+	if !keptDiscarded {
+		t.Fatal("documentsQuitCanceled cleared discarded while single document was closing")
+	}
+	close(dialogRelease)
+	if err := <-closeDone; !errors.Is(err, ErrCanceled) {
+		t.Fatalf("CloseDocument after cancel = %v, want ErrCanceled", err)
+	}
+	docClosing.mu.Lock()
+	stillClosing := docClosing.closing
+	docClosing.mu.Unlock()
+	if stillClosing {
+		t.Fatal("docClosing.closing remained true after CloseDocument returned")
+	}
+
+	// 2. Idle discarded document: documentsQuitCanceled clears discarded so a
+	// later close asks to save again.
+	documentsQuitCanceled()
+	docClosing.mu.Lock()
+	clearedAfterIdle := !docClosing.discarded
+	docClosing.mu.Unlock()
+	if !clearedAfterIdle {
+		t.Fatal("documentsQuitCanceled did not clear discarded for an idle document")
+	}
+
+	// 3. Group close in flight: documentsQuitCanceled reads group closing before
+	// locking b.mu, so concurrent b.mu/docRegistry access never deadlocks and
+	// discarded stays intact while the group is closing.
+	docGroup := ds.New()
+	docGroup.Set("dirty-group")
+	groupEntered := make(chan struct{}, 1)
+	groupRelease := make(chan struct{})
+	tb.mu.Lock()
+	tb.onMessageBox = func(opts *platform.MessageBoxOptions) (platform.MessageBoxResult, error) {
+		groupEntered <- struct{}{}
+		<-groupRelease
+		return platform.MessageBoxResult{Response: opts.CancelID}, nil
+	}
+	tb.mu.Unlock()
+
+	groupDone := make(chan error, 1)
+	go func() {
+		groupDone <- ds.CloseDocumentGroup(w)
+	}()
+	<-groupEntered
+
+	docGroup.mu.Lock()
+	docGroup.discarded = true
+	docGroup.mu.Unlock()
+
+	stressDone := make(chan struct{})
+	go func() {
+		defer close(stressDone)
+		for range 64 {
+			docGroup.mu.Lock()
+			_ = docGroup.discarded
+			docGroup.mu.Unlock()
+			documentsQuitCanceled()
+		}
+	}()
+	for range 64 {
+		documentsQuitCanceled()
+	}
+	<-stressDone
+
+	docGroup.mu.Lock()
+	groupDiscarded := docGroup.discarded
+	docGroup.mu.Unlock()
+	if !groupDiscarded {
+		t.Fatal("documentsQuitCanceled cleared discarded while document group was closing")
+	}
+	close(groupRelease)
+	if err := <-groupDone; !errors.Is(err, ErrCanceled) {
+		t.Fatalf("CloseDocumentGroup after cancel = %v, want ErrCanceled", err)
+	}
+
+	// 4. Closed document: documentsQuitCanceled leaves discarded untouched.
+	docClosed := ds.New()
+	docClosed.mu.Lock()
+	docClosed.closed = true
+	docClosed.discarded = true
+	docClosed.mu.Unlock()
+	documentsQuitCanceled()
+	docClosed.mu.Lock()
+	closedDiscarded := docClosed.discarded
+	docClosed.mu.Unlock()
+	if !closedDiscarded {
+		t.Fatal("documentsQuitCanceled cleared discarded on an already closed document")
 	}
 }

@@ -42,13 +42,13 @@ func TestRapidSpaceChangesSettleOnTheLatest(t *testing.T) {
 				if got := pixel(); got != before {
 					t.Fatalf("selecting %s jumped from %v to %v on the input frame", change.label, before, got)
 				}
-				if !shell.sceneryPhase.active() {
+				if !shell.sceneryFade.Peek().phase.active() {
 					t.Fatalf("selecting %s stopped the running transition", change.label)
 				}
 			}
 			app.Advance(portrait.Motion.Scenery + 20*time.Millisecond)
-			if shell.sceneryPhase.active() || shell.sceneryShown.Name != "WuEarth" || shell.sceneryFromPlate != nil || !pixelWithin(pixel(), mustSpace(t, "WuEarth")) {
-				t.Fatalf("rapid selection settled at %v with a running fade = %v", pixel(), shell.sceneryPhase.active())
+			if fade := shell.sceneryFade.Peek(); fade.phase.active() || fade.shown.Name != "WuEarth" || fade.fromPlate != nil || !pixelWithin(pixel(), mustSpace(t, "WuEarth")) {
+				t.Fatalf("rapid selection settled at %v with a running fade = %v", pixel(), fade.phase.active())
 			}
 			uitest.AssertReactiveClean(t, app)
 		})
@@ -73,19 +73,19 @@ func TestWelcomePlateCrossfadesAndDropsAMissingPlate(t *testing.T) {
 	model.Spaces[model.Workspace.Root] = "JiaWood"
 	state.Apply(*model)
 	app.Frame()
-	if !shell.sceneryPhase.active() || shell.sceneryOpacity != 1 || shell.sceneryFromPlate == nil {
-		t.Fatalf("plate fade opening = fading %v opacity %v retained %v", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryFromPlate != nil)
+	if fade := shell.sceneryFade.Peek(); !fade.phase.active() || fade.opacity != 1 || fade.fromPlate == nil {
+		t.Fatalf("plate fade opening = fading %v opacity %v retained %v", fade.phase.active(), fade.opacity, fade.fromPlate != nil)
 	}
 	if got := sceneryRGB(app, probeX, probeY); got != before {
 		t.Fatalf("opening plate pixel %v, want the outgoing plate %v", got, before)
 	}
 	app.Advance(100 * time.Millisecond)
-	if shell.sceneryOpacity <= 0 || shell.sceneryOpacity >= 1 || shell.sceneryFromPlate == nil {
-		t.Fatalf("plate fade at 100ms = opacity %v retained %v", shell.sceneryOpacity, shell.sceneryFromPlate != nil)
+	if fade := shell.sceneryFade.Peek(); fade.opacity <= 0 || fade.opacity >= 1 || fade.fromPlate == nil {
+		t.Fatalf("plate fade at 100ms = opacity %v retained %v", fade.opacity, fade.fromPlate != nil)
 	}
 	app.Advance(portrait.Motion.Scenery)
-	if shell.sceneryPhase.active() || shell.sceneryFromPlate != nil {
-		t.Fatalf("settled plate fade leaked fading %v plate %v", shell.sceneryPhase.active(), shell.sceneryFromPlate != nil)
+	if fade := shell.sceneryFade.Peek(); fade.phase.active() || fade.fromPlate != nil {
+		t.Fatalf("settled plate fade leaked fading %v plate %v", fade.phase.active(), fade.fromPlate != nil)
 	}
 	if _, ok := app.AccessByRole(ui.RoleImage, "Jia Wood welcome plate"); !ok {
 		t.Fatal("settled welcome is missing Jia Wood's plate")
@@ -97,8 +97,8 @@ func TestWelcomePlateCrossfadesAndDropsAMissingPlate(t *testing.T) {
 	model.Spaces[model.Workspace.Root] = "WuEarth"
 	state.Apply(*model)
 	app.Frame()
-	if shell.sceneryPhase.active() || shell.sceneryFromPlate != nil {
-		t.Fatalf("missing plate faded: fading %v retained %v", shell.sceneryPhase.active(), shell.sceneryFromPlate != nil)
+	if fade := shell.sceneryFade.Peek(); fade.phase.active() || fade.fromPlate != nil {
+		t.Fatalf("missing plate faded: fading %v retained %v", fade.phase.active(), fade.fromPlate != nil)
 	}
 	if _, ok := app.AccessByRole(ui.RoleImage, "Wu Earth welcome plate"); ok {
 		t.Fatal("an unready plate left a photographic frame")
@@ -116,7 +116,7 @@ func TestWelcomePlateCrossfadesAndDropsAMissingPlate(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleImage, "Bing Fire welcome plate"); !ok {
 		t.Fatal("a stale load replaced the latest plate")
 	}
-	if shell.sceneryFromPlate != nil {
+	if shell.sceneryFade.Peek().fromPlate != nil {
 		t.Fatal("the latest plate kept the outgoing reference")
 	}
 	uitest.AssertReactiveClean(t, app)
@@ -199,8 +199,8 @@ func TestHomeWorkspaceEntryRequiresExplicitPresentationAndSettles(t *testing.T) 
 			showHomeWorkspaceEntryTarget(model)
 			app.Frame()
 			if tc.explicit {
-				if !shell.homeEntryPhase.active() || shell.homeEntryOpacity != 1 || shell.homeEntryPlate == nil {
-					t.Fatalf("opening entry = active %v opacity %v plate %v", shell.homeEntryPhase.active(), shell.homeEntryOpacity, shell.homeEntryPlate != nil)
+				if st := shell.homeEntry.Peek(); !st.phase.active() || st.opacity != 1 || st.plate == nil {
+					t.Fatalf("opening entry = active %v opacity %v plate %v", st.phase.active(), st.opacity, st.plate != nil)
 				}
 				if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
 					t.Fatalf("opening full plates = %d, want the existing cover slot", got)
@@ -216,13 +216,13 @@ func TestHomeWorkspaceEntryRequiresExplicitPresentationAndSettles(t *testing.T) 
 				if got := model.DocumentText.Peek(); got != "first frame" {
 					t.Fatalf("first-frame input = %q", got)
 				}
-				if shell.homeEntryOpacity <= 0 || shell.homeEntryOpacity >= 1 {
-					t.Fatalf("entry opacity at midpoint = %v", shell.homeEntryOpacity)
+				if op := shell.homeEntry.Peek().opacity; op <= 0 || op >= 1 {
+					t.Fatalf("entry opacity at midpoint = %v", op)
 				}
 				middlePixel := sceneryRGB(app, gapX, gapY)
 				app.Advance(portrait.Motion.Scenery + 20*time.Millisecond)
-				if shell.homeEntryPhase.active() || shell.homeEntryPlate != nil || shell.homeEntryOpacity != 0 {
-					t.Fatalf("settled entry = active %v opacity %v plate %v", shell.homeEntryPhase.active(), shell.homeEntryOpacity, shell.homeEntryPlate != nil)
+				if st := shell.homeEntry.Peek(); st.phase.active() || st.plate != nil || st.opacity != 0 {
+					t.Fatalf("settled entry = active %v opacity %v plate %v", st.phase.active(), st.opacity, st.plate != nil)
 				}
 				if got := shell.Plates.WindowFullCount(shell.WindowID); got != 0 {
 					t.Fatalf("settled full plates = %d, want 0", got)
@@ -237,7 +237,7 @@ func TestHomeWorkspaceEntryRequiresExplicitPresentationAndSettles(t *testing.T) 
 				uitest.AssertReactiveClean(t, app)
 				return
 			}
-			if shell.homeEntryPhase.active() || shell.homeEntryPlate != nil {
+			if st := shell.homeEntry.Peek(); st.phase.active() || st.plate != nil {
 				t.Fatal("an ordinary page update started the entry transition")
 			}
 			if got := shell.Plates.WindowFullCount(shell.WindowID); got != 0 {

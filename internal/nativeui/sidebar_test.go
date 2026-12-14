@@ -37,7 +37,7 @@ func mustAccess(t *testing.T, app *ui.Tester, role ui.AccessRole, name string) u
 }
 
 func TestOpenDocumentsAreVerticalTabsInTheSidebar(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	state := nativeui.NewShellState(model)
 	app := ui.NewTester(func() {
@@ -89,7 +89,7 @@ func TestOpenDocumentsAreVerticalTabsInTheSidebar(t *testing.T) {
 }
 
 func TestCommandZeroHidesTheDockedSidebarAndTheToggleBringsItBack(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
@@ -128,7 +128,7 @@ func TestCommandZeroHidesTheDockedSidebarAndTheToggleBringsItBack(t *testing.T) 
 }
 
 func TestSidebarKeepsClearOfTheWindowControls(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	bar := ui.TitleBar{Height: 56, Left: 78, Bottom: 35}
@@ -154,7 +154,7 @@ func TestSidebarKeepsClearOfTheWindowControls(t *testing.T) {
 }
 
 func TestWorkspaceMarksSwitchWorkspaces(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	var activated []string
 	app := ui.NewTester(func() {
@@ -177,7 +177,7 @@ func TestWorkspaceMarksSwitchWorkspaces(t *testing.T) {
 }
 
 func TestScenerySettingsStoreTheChosenSpace(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	var chosen []string
 	app := ui.NewTester(func() {
@@ -220,7 +220,7 @@ func within(pixel [3]int, space portrait.Space) bool {
 }
 
 func TestWindowFieldIsTheWorkspaceSceneryAndThePageIsPaper(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	state := nativeui.NewShellState(model)
 	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
@@ -263,7 +263,7 @@ func TestWindowFieldIsTheWorkspaceSceneryAndThePageIsPaper(t *testing.T) {
 
 func TestSceneryLetsTheWindowMaterialThroughUnlessTransparencyIsReduced(t *testing.T) {
 	render := func(vibrancy bool, prefs ui.Preferences) [3]int {
-		var shell nativeui.Shell
+		shell := nativeui.NewShell()
 		model := libraryModel()
 		app := ui.NewTesterWith(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820, ui.TesterOptions{Preferences: prefs})
 		app.SetVibrancy(vibrancy)
@@ -282,7 +282,7 @@ func TestSceneryLetsTheWindowMaterialThroughUnlessTransparencyIsReduced(t *testi
 }
 
 func TestZeroIndentDrillDownAndAncestors(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Navigation = workspace.NavSnapshot{
 		Root: "/library",
@@ -321,7 +321,7 @@ func TestZeroIndentDrillDownAndAncestors(t *testing.T) {
 }
 
 func TestSidebarFooterKeepsWorkspaceMarksWithoutSpaceOrAppearance(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Workspace.Workspaces = append(model.Workspace.Workspaces, workspace.WorkspaceSummary{
 		ID: "w3", Root: "/field", Name: "Field", Kind: "folder",
@@ -406,7 +406,7 @@ func footerContentNames(t *testing.T, app *ui.Tester) []string {
 }
 
 func TestSettingsCenterNavigatesCategories(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
 		ID: "fake", Section: "Research", Label: "Registered Page", Icon: portrait.IconCube, Order: 100,
@@ -445,7 +445,7 @@ func TestSettingsCenterNavigatesCategories(t *testing.T) {
 }
 
 func TestSidebarVirtualizesLargeFileAndOutlineLists(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Navigation.Root = "/library"
 	model.Navigation.Total = 2000
@@ -518,7 +518,7 @@ func TestSidebarVirtualizesLargeFileAndOutlineLists(t *testing.T) {
 func TestSidebarDrillCurrentFolderIconHasNoPaperSticker(t *testing.T) {
 	for _, appearance := range []portrait.Appearance{portrait.Light, portrait.Dark} {
 		t.Run(string(appearance), func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			model := libraryModel()
 			model.Appearance = appearance
 			model.Navigation = workspace.NavSnapshot{

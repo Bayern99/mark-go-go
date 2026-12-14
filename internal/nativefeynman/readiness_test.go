@@ -22,7 +22,7 @@ func writeExecutable(dir, name string) error {
 }
 
 func TestFeynmanSettingsShowOneSetupCardWithoutWorkspace(t *testing.T) {
-	shell := new(nativeui.Shell)
+	shell := nativeui.NewShell()
 	model := sceneModel(true, "preview")
 	model.Workspace.Root = ""
 	panel := fixtureSettingsPanel()
@@ -288,7 +288,7 @@ func TestFeynmanMissingCLIHidesConnectAndKeepsTheTypedDraft(t *testing.T) {
 }
 
 func TestFeynmanSettingsSearchShowsOneSetupCard(t *testing.T) {
-	shell := new(nativeui.Shell)
+	shell := nativeui.NewShell()
 	model := sceneModel(true, "preview")
 	panel := fixtureSettingsPanel()
 	panel.readiness = readiness.Readiness{Dependency: "Feynman CLI", State: readiness.NotInstalled, Detail: "The Feynman CLI executable feynman was not found.", CheckedAt: time.Now()}

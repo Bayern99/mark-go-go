@@ -31,7 +31,7 @@ func TestWorkspaceCoverReusesHomePlateAndReleasesItWhenADocumentOpens(t *testing
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := welcomeFixtureStore(t, true, true)
-			shell := Shell{Plates: store, WindowID: "workspace-reuse"}
+			shell := newPlateShell(store, "workspace-reuse")
 			model := coverWorkspaceModel()
 			model.Workspace.Page = workspace.WindowPageHome
 			plate, ok := store.Full(shell.WindowID, portrait.DefaultSpace, false)
@@ -47,22 +47,22 @@ func TestWorkspaceCoverReusesHomePlateAndReleasesItWhenADocumentOpens(t *testing
 			model.Workspace.Page = workspace.WindowPageWorkspace
 			state.Apply(model)
 			app.Frame()
-			if !shell.workspaceCoverEnabled || shell.workspaceCover != plate || store.ReservedFullCount() != 0 {
+			if !shell.workspaceCoverEnabled.Peek() || shell.workspaceCover.Peek() != plate || store.ReservedFullCount() != 0 {
 				t.Fatal("the first workspace frame did not reuse the Home plate")
 			}
-			if shell.homeEntryPhase.active() == tc.prefs.ReduceMotion {
+			if shell.homeEntry.Peek().phase.active() == tc.prefs.ReduceMotion {
 				t.Fatal("Home transition did not respect Reduce Motion")
 			}
 			app.Advance(portrait.Motion.Scenery + 20*time.Millisecond)
-			if shell.homeEntryPhase.active() || shell.workspaceCover != plate || store.WindowFullCount(shell.WindowID) != 1 {
+			if shell.homeEntry.Peek().phase.active() || shell.workspaceCover.Peek() != plate || store.WindowFullCount(shell.WindowID) != 1 {
 				t.Fatalf("after the transition: active=%t, reused=%t, cached=%d",
-					shell.homeEntryPhase.active(), shell.workspaceCover == plate, store.WindowFullCount(shell.WindowID))
+					shell.homeEntry.Peek().phase.active(), shell.workspaceCover.Peek() == plate, store.WindowFullCount(shell.WindowID))
 			}
 			model.Workspace.ActiveID = "notes"
 			model.Workspace.Documents = []workspace.DocumentInfo{{ID: "notes", Name: "Notes.md", ViewMode: "preview"}}
 			state.Apply(model)
 			app.Frame()
-			if shell.workspaceCoverEnabled || shell.workspaceCover != nil || store.WindowFullCount(shell.WindowID) != 0 {
+			if shell.workspaceCoverEnabled.Peek() || shell.workspaceCover.Peek() != nil || store.WindowFullCount(shell.WindowID) != 0 {
 				t.Fatal("opening a document kept the workspace cover or its full-size slot")
 			}
 			uitest.AssertReactiveClean(t, app)
@@ -81,19 +81,19 @@ func TestWorkspaceCoverFollowsTheCurrentAppearanceAndDiscardsAnAbandonedLoad(t *
 	unblock := sync.OnceFunc(func() { close(ready) })
 	t.Cleanup(unblock)
 	store := plates.New(delayedWelcomePlate{FS: files, name: lightName, ready: ready})
-	shell := Shell{Plates: store, WindowID: "workspace-change-appearance"}
+	shell := newPlateShell(store, "workspace-change-appearance")
 	model := coverWorkspaceModel()
 	state := NewShellState(model)
 	app := ui.NewTester(func() { shell.Mount(state, Actions{}, Slots{}) }, 560, 550)
-	if !shell.workspaceCoverEnabled || shell.workspaceCover != nil || shell.plate.phase != plateLoading {
+	if !shell.workspaceCoverEnabled.Peek() || shell.workspaceCover.Peek() != nil || shell.plate.phase != plateLoading {
 		t.Fatalf("narrow workspace did not reserve the artwork while loading: phase=%v", shell.plate.phase)
 	}
 	model.Appearance = portrait.Dark
 	state.Apply(model)
 	app.Frame()
-	awaitWelcomePlateResult(t, &shell)
+	awaitWelcomePlateResult(t, shell)
 	app.Frame()
-	dark := shell.workspaceCover
+	dark := shell.workspaceCover.Peek()
 	if dark == nil || !shell.plate.key.Dark {
 		t.Fatal("the dark workspace did not get its own plate")
 	}
@@ -101,17 +101,17 @@ func TestWorkspaceCoverFollowsTheCurrentAppearanceAndDiscardsAnAbandonedLoad(t *
 	unblock()
 	awaitRelease()
 	app.Frame()
-	if shell.workspaceCover != dark || store.WindowFullCount(shell.WindowID) != 1 {
+	if shell.workspaceCover.Peek() != dark || store.WindowFullCount(shell.WindowID) != 1 {
 		t.Fatal("the late light result replaced the active dark plate or occupied a cache slot")
 	}
 	shell.OpenSettings("general")
 	app.Frame()
-	if shell.workspaceCoverEnabled || shell.workspaceCover != nil || store.WindowFullCount(shell.WindowID) != 0 {
+	if shell.workspaceCoverEnabled.Peek() || shell.workspaceCover.Peek() != nil || store.WindowFullCount(shell.WindowID) != 0 {
 		t.Fatal("Settings kept the workspace plate visible or pinned")
 	}
 	app.SetPreferences(ui.Preferences{ReduceTransparency: true})
 	app.Key(0, ui.KeyEscape)
-	if shell.workspaceCoverEnabled || shell.workspaceCover != nil || store.ReservedFullCount() != 0 {
+	if shell.workspaceCoverEnabled.Peek() || shell.workspaceCover.Peek() != nil || store.ReservedFullCount() != 0 {
 		t.Fatal("Reduce Transparency launched a workspace cover load")
 	}
 	uitest.AssertReactiveClean(t, app)
@@ -127,7 +127,7 @@ func TestWorkspaceCoverWaitsForTheLastDocumentToClose(t *testing.T) {
 	unblock := sync.OnceFunc(func() { close(ready) })
 	t.Cleanup(unblock)
 	store := plates.New(delayedWelcomePlate{FS: files, name: name, ready: ready})
-	shell := Shell{Plates: store, WindowID: "workspace-open-document"}
+	shell := newPlateShell(store, "workspace-open-document")
 	model := coverWorkspaceModel()
 	state := NewShellState(model)
 	app := ui.NewTester(func() { shell.Mount(state, Actions{}, Slots{}) }, 960, 720)
@@ -142,15 +142,15 @@ func TestWorkspaceCoverWaitsForTheLastDocumentToClose(t *testing.T) {
 	unblock()
 	awaitRelease()
 	app.Frame()
-	if shell.workspaceCoverEnabled || shell.workspaceCover != nil || store.WindowFullCount(shell.WindowID) != 0 {
+	if shell.workspaceCoverEnabled.Peek() || shell.workspaceCover.Peek() != nil || store.WindowFullCount(shell.WindowID) != 0 {
 		t.Fatal("an abandoned cover decode occupied a full-size slot after opening a document")
 	}
 	model.Workspace.ActiveID, model.Workspace.Documents = "", nil
 	state.Apply(model)
 	app.Frame()
-	awaitWelcomePlateResult(t, &shell)
+	awaitWelcomePlateResult(t, shell)
 	app.Frame()
-	if !shell.workspaceCoverEnabled || shell.workspaceCover == nil || store.WindowFullCount(shell.WindowID) != 1 {
+	if !shell.workspaceCoverEnabled.Peek() || shell.workspaceCover.Peek() == nil || store.WindowFullCount(shell.WindowID) != 1 {
 		t.Fatal("closing the last document did not restore the workspace cover")
 	}
 	uitest.AssertReactiveClean(t, app)
@@ -188,7 +188,7 @@ func watchWorkspaceCoverReservation(t *testing.T, store *plates.Store) func() {
 
 func TestWorkspaceCoverLeavesTheFolderAndCommandsVisible(t *testing.T) {
 	store := plateStore(t, map[string][3]uint8{"five_elements_light": {240, 242, 247}})
-	shell := Shell{Plates: store, WindowID: "workspace-heading"}
+	shell := newPlateShell(store, "workspace-heading")
 	t.Cleanup(func() { store.ReleaseWindow(shell.WindowID) })
 	model := coverWorkspaceModel()
 	model.Appearance = portrait.Light
@@ -251,7 +251,7 @@ func TestSmallWorkspaceCoversDoNotBlockAnotherWindow(t *testing.T) {
 	var first *ui.Tester
 	var firstShell *Shell
 	for i := range 4 {
-		shell := &Shell{Plates: store, WindowID: fmt.Sprintf("narrow-%d", i)}
+		shell := newPlateShell(store, fmt.Sprintf("narrow-%d", i))
 		t.Cleanup(func() { store.ReleaseWindow(shell.WindowID) })
 		if _, ok := store.Full(shell.WindowID, space, false); !ok {
 			t.Fatal("missing test cover")
@@ -271,7 +271,7 @@ func TestSmallWorkspaceCoversDoNotBlockAnotherWindow(t *testing.T) {
 	first.Frame()
 	awaitWelcomePlateResult(t, firstShell)
 	first.Frame()
-	if firstShell.workspaceCover == nil || firstShell.platePainted != firstShell.workspaceCover {
+	if cover := firstShell.workspaceCover.Peek(); cover == nil || firstShell.platePainted != cover {
 		t.Fatal("expanding the small workspace did not restore the full-sized image")
 	}
 }

@@ -115,7 +115,7 @@ func TestThePageShowsEveryWayAnAgentReachesTheWindow(t *testing.T) {
 
 func TestExternalAgentsDefaultTasksFitInTheSettingsPaper(t *testing.T) {
 	p, _ := testPanel(t)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	shell.OpenSettings("ai-integration")
 	app := ui.NewTester(func() {
 		shell.MountModel(nativeui.Model{}, nativeui.Actions{}, nativeui.Slots{Settings: []nativeui.SettingsPage{p.settingsPage()}})

@@ -21,19 +21,19 @@ import (
 func TestPointerSceneryCrossfadeThenClears(t *testing.T) {
 	shell, _, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
 	commitSpaceFromSettings(t, shell, app, "Jia Wood", false)
-	if !shell.sceneryPhase.active() || shell.sceneryOpacity != 1 || shell.sceneryFrom.Name != "FiveElements" || shell.sceneryFromPlate != nil {
-		t.Fatalf("pointer switch opening frame = fading %v opacity %v from %s plate %v", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryFrom.Name, shell.sceneryFromPlate != nil)
+	if fade := shell.sceneryFade.Peek(); !fade.phase.active() || fade.opacity != 1 || fade.from.Name != "FiveElements" || fade.fromPlate != nil {
+		t.Fatalf("pointer switch opening frame = fading %v opacity %v from %s plate %v", fade.phase.active(), fade.opacity, fade.from.Name, fade.fromPlate != nil)
 	}
 	if err := app.Click("Close settings"); err != nil {
 		t.Fatal(err)
 	}
 	app.Advance(25 * time.Millisecond)
-	if shell.sceneryOpacity <= 0 || shell.sceneryOpacity >= 1 {
-		t.Fatalf("opacity mid-transition = %v, want it strictly between 0 and 1", shell.sceneryOpacity)
+	if fade := shell.sceneryFade.Peek(); fade.opacity <= 0 || fade.opacity >= 1 {
+		t.Fatalf("opacity mid-transition = %v, want it strictly between 0 and 1", fade.opacity)
 	}
 	app.Advance(portrait.Motion.Scenery)
-	if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || shell.sceneryFromPlate != nil || shell.sceneryShown.Name != "JiaWood" {
-		t.Fatalf("settled switch = fading %v opacity %v plate %v space %s", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryFromPlate != nil, shell.sceneryShown.Name)
+	if fade := shell.sceneryFade.Peek(); fade.phase.active() || fade.opacity != 0 || fade.fromPlate != nil || fade.shown.Name != "JiaWood" {
+		t.Fatalf("settled switch = fading %v opacity %v plate %v space %s", fade.phase.active(), fade.opacity, fade.fromPlate != nil, fade.shown.Name)
 	}
 	gapX, gapY := sceneryGap(t, app)
 	if pixel := sceneryRGB(app, gapX, gapY); !pixelWithin(pixel, portrait.Spaces[1]) {
@@ -46,8 +46,8 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 	t.Run("settings gallery enter", func(t *testing.T) {
 		shell, _, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
 		commitSpaceFromSettings(t, shell, app, "Jia Wood", true)
-		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "JiaWood" {
-			t.Fatalf("settings gallery Enter faded: fading %v opacity %v space %s", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryShown.Name)
+		if fade := shell.sceneryFade.Peek(); fade.phase.active() || fade.opacity != 0 || fade.shown.Name != "JiaWood" {
+			t.Fatalf("settings gallery Enter faded: fading %v opacity %v space %s", fade.phase.active(), fade.opacity, fade.shown.Name)
 		}
 		first := sceneryRGB(app, 24, 700)
 		app.Advance(100 * time.Millisecond)
@@ -60,30 +60,30 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 		shell, _, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
 		chooseSpace(t, shell, app, "Bing Fire")
 		app.Advance(50 * time.Millisecond)
-		if !shell.sceneryPhase.active() {
+		if !shell.sceneryFade.Peek().phase.active() {
 			t.Fatal("pointer Space selection did not begin a fade")
 		}
 		app.Key(ui.Cmd, ui.KeyK)
 		app.Type("Space: Jia Wood")
 		app.Key(0, ui.KeyEnter)
-		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "JiaWood" {
-			t.Fatalf("command Enter faded: fading %v opacity %v space %s", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryShown.Name)
+		if fade := shell.sceneryFade.Peek(); fade.phase.active() || fade.opacity != 0 || fade.shown.Name != "JiaWood" {
+			t.Fatalf("command Enter faded: fading %v opacity %v space %s", fade.phase.active(), fade.opacity, fade.shown.Name)
 		}
 		uitest.AssertReactiveClean(t, app)
 	})
 	t.Run("reduce motion", func(t *testing.T) {
 		shell, _, _, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
 		chooseSpace(t, shell, app, "Jia Wood")
-		if !shell.sceneryPhase.active() {
+		if !shell.sceneryFade.Peek().phase.active() {
 			t.Fatal("pointer Space selection did not begin a fade")
 		}
 		app.SetPreferences(ui.Preferences{ReduceMotion: true})
-		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 {
+		if fade := shell.sceneryFade.Peek(); fade.phase.active() || fade.opacity != 0 {
 			t.Fatal("reducing motion did not finish the running fade")
 		}
 		chooseSpace(t, shell, app, "Bing Fire")
-		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || shell.sceneryShown.Name != "BingFire" {
-			t.Fatalf("reduced motion faded: fading %v opacity %v space %s", shell.sceneryPhase.active(), shell.sceneryOpacity, shell.sceneryShown.Name)
+		if fade := shell.sceneryFade.Peek(); fade.phase.active() || fade.opacity != 0 || fade.shown.Name != "BingFire" {
+			t.Fatalf("reduced motion faded: fading %v opacity %v space %s", fade.phase.active(), fade.opacity, fade.shown.Name)
 		}
 		uitest.AssertReactiveClean(t, app)
 	})
@@ -106,8 +106,8 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 			t.Fatalf("Tab did not reach %s", target)
 		}
 		app.Key(0, ui.KeyEnter)
-		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || model.Spaces[model.Workspace.Root] != "" {
-			t.Fatalf("keyboard Space reset faded: fading %v opacity %v saved %q", shell.sceneryPhase.active(), shell.sceneryOpacity, model.Spaces[model.Workspace.Root])
+		if fade := shell.sceneryFade.Peek(); fade.phase.active() || fade.opacity != 0 || model.Spaces[model.Workspace.Root] != "" {
+			t.Fatalf("keyboard Space reset faded: fading %v opacity %v saved %q", fade.phase.active(), fade.opacity, model.Spaces[model.Workspace.Root])
 		}
 		uitest.AssertReactiveClean(t, app)
 	})
@@ -120,8 +120,8 @@ func TestKeyboardReduceMotionAndAppearanceJump(t *testing.T) {
 		if err := app.Click("Dark"); err != nil {
 			t.Fatal(err)
 		}
-		if shell.sceneryPhase.active() || shell.sceneryOpacity != 0 || !model.Appearance.IsDark(false) {
-			t.Fatalf("appearance switch faded: fading %v opacity %v appearance %s", shell.sceneryPhase.active(), shell.sceneryOpacity, model.Appearance)
+		if fade := shell.sceneryFade.Peek(); fade.phase.active() || fade.opacity != 0 || !model.Appearance.IsDark(false) {
+			t.Fatalf("appearance switch faded: fading %v opacity %v appearance %s", fade.phase.active(), fade.opacity, model.Appearance)
 		}
 		uitest.AssertReactiveClean(t, app)
 	})
@@ -182,12 +182,12 @@ func TestWelcomePlateCloseDropsTheFadeReference(t *testing.T) {
 	model.Spaces[model.Workspace.Root] = "JiaWood"
 	state.Apply(*model)
 	app.Frame()
-	if shell.sceneryFromPlate == nil {
+	if shell.sceneryFade.Peek().fromPlate == nil {
 		t.Fatal("the fade did not retain the outgoing plate")
 	}
 	shell.releasePlates()
 	shell.clearSceneryFade()
-	if shell.sceneryFromPlate != nil || shell.shownPlate != nil || shell.sceneryPhase.active() {
+	if fade := shell.sceneryFade.Peek(); fade.fromPlate != nil || shell.shownPlate != nil || fade.phase.active() {
 		t.Fatal("closing the window kept a plate or fade")
 	}
 	uitest.AssertReactiveClean(t, app)
@@ -202,18 +202,18 @@ func TestTwoShellsFadeIndependently(t *testing.T) {
 	rightState.Apply(*rightModel)
 	leftApp.Frame()
 	rightApp.Frame()
-	if left.sceneryFrom.Name != "FiveElements" || right.sceneryFrom.Name != "FiveElements" {
-		t.Fatalf("opening from = %s and %s", left.sceneryFrom.Name, right.sceneryFrom.Name)
+	if left.sceneryFade.Peek().from.Name != "FiveElements" || right.sceneryFade.Peek().from.Name != "FiveElements" {
+		t.Fatalf("opening from = %s and %s", left.sceneryFade.Peek().from.Name, right.sceneryFade.Peek().from.Name)
 	}
-	if left.sceneryShown.Name != "JiaWood" || right.sceneryShown.Name != "BingFire" {
-		t.Fatalf("targets = %s and %s", left.sceneryShown.Name, right.sceneryShown.Name)
+	if left.sceneryFade.Peek().shown.Name != "JiaWood" || right.sceneryFade.Peek().shown.Name != "BingFire" {
+		t.Fatalf("targets = %s and %s", left.sceneryFade.Peek().shown.Name, right.sceneryFade.Peek().shown.Name)
 	}
 	leftApp.Advance(100 * time.Millisecond)
-	if left.sceneryOpacity <= 0 || left.sceneryOpacity >= 1 {
-		t.Fatalf("left opacity = %v", left.sceneryOpacity)
+	if fade := left.sceneryFade.Peek(); fade.opacity <= 0 || fade.opacity >= 1 {
+		t.Fatalf("left opacity = %v", fade.opacity)
 	}
-	if right.sceneryOpacity != 1 || right.sceneryShown.Name != "BingFire" || right.sceneryFrom.Name != "FiveElements" {
-		t.Fatalf("right shell followed the left fade: opacity %v shown %s from %s", right.sceneryOpacity, right.sceneryShown.Name, right.sceneryFrom.Name)
+	if fade := right.sceneryFade.Peek(); fade.opacity != 1 || fade.shown.Name != "BingFire" || fade.from.Name != "FiveElements" {
+		t.Fatalf("right shell followed the left fade: opacity %v shown %s from %s", fade.opacity, fade.shown.Name, fade.from.Name)
 	}
 	leftX, leftY := sceneryGap(t, leftApp)
 	rightX, rightY := sceneryGap(t, rightApp)
@@ -236,8 +236,8 @@ func TestSettingsKeepsTheRunningSpaceTransition(t *testing.T) {
 	app.Advance(10 * time.Millisecond)
 	openAppearanceSettings(t, shell, app)
 	mid := sceneryRGB(app, x, y)
-	if !shell.sceneryPhase.active() || mid == start {
-		t.Fatalf("opening Settings interrupted the running scenery: active=%v start=%v mid=%v", shell.sceneryPhase.active(), start, mid)
+	if fade := shell.sceneryFade.Peek(); !fade.phase.active() || mid == start {
+		t.Fatalf("opening Settings interrupted the running scenery: active=%v start=%v mid=%v", fade.phase.active(), start, mid)
 	}
 	app.Advance(portrait.Motion.Scenery)
 	settled := sceneryRGB(app, x, y)
@@ -262,7 +262,7 @@ func newSceneryApp(t *testing.T, space string, prefs ui.Preferences) (*Shell, *M
 		}},
 	}
 	state := NewShellState(*model)
-	var shell Shell
+	shell := NewShell()
 	app := ui.NewTesterWith(func() {
 		shell.Mount(state, Actions{
 			SetSpace: func(name string) {
@@ -282,7 +282,7 @@ func newSceneryApp(t *testing.T, space string, prefs ui.Preferences) (*Shell, *M
 		}, Slots{})
 	}, 1280, 820, ui.TesterOptions{Preferences: prefs})
 	app.Frame()
-	return &shell, model, state, app
+	return shell, model, state, app
 }
 
 func newWelcomeApp(t *testing.T, store *plates.Store, windowID, space string) (*Shell, *Model, *ShellState, *ui.Tester) {
@@ -297,7 +297,7 @@ func newWelcomeApp(t *testing.T, store *plates.Store, windowID, space string) (*
 		Spaces:    map[string]string{root: space},
 	}
 	state := NewShellState(*model)
-	shell := &Shell{Plates: store, WindowID: windowID}
+	shell := newPlateShell(store, windowID)
 	app := ui.NewTester(func() {
 		shell.Mount(state, Actions{SetSpace: func(name string) {
 			model.Spaces[root] = name

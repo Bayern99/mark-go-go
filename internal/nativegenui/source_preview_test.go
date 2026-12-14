@@ -7,7 +7,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
@@ -27,7 +26,7 @@ func newSourcePreviewView(t *testing.T) *documentView {
 }
 
 func sourcePreviewTesterWith(v *documentView, preferences ui.Preferences) *ui.Tester {
-	p := &panel{win: &nativeui.Window{}}
+	p := &panel{win: testWindow()}
 	v.reading.Sources = func(n Node) {
 		p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, n, false)
 	}
@@ -123,7 +122,7 @@ func TestSourcePreviewSameLinkEscapeAndCloseControlDismiss(t *testing.T) {
 func TestSourcePreviewOutsideDismissalPreservesClickedFocus(t *testing.T) {
 	v := newSourcePreviewView(t)
 	v.index("# Overview\n\nAn overview.\n")
-	p := &panel{win: &nativeui.Window{}}
+	p := &panel{win: testWindow()}
 	v.reading.Sources = func(n Node) {
 		p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, n, false)
 	}

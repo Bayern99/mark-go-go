@@ -238,25 +238,16 @@ func (w *Window) resetPreferences(match func(string) bool) {
 	p.version++
 	w.setFailure("")
 	if match(researchWidthPreference) {
-		w.shell.rightWidth = portrait.Shell.ResearchWidth
-		if w.shell.rightWidthSig != nil {
-			w.shell.rightWidthSig.Set(portrait.Shell.ResearchWidth)
-		}
+		w.shell.rightWidth.Set(portrait.Shell.ResearchWidth)
 	}
 	if match(researchHiddenPreference) {
 		w.shell.syncResearchPreference("")
 	}
 	if match(sidebarWidthPreference) {
-		w.shell.leftWidth = portrait.Shell.SidebarWidth
-		if w.shell.leftWidthSig != nil {
-			w.shell.leftWidthSig.Set(portrait.Shell.SidebarWidth)
-		}
+		w.shell.leftWidth.Set(portrait.Shell.SidebarWidth)
 	}
 	if match(sidebarSplitPreference) {
-		w.shell.docsSplit = 0
-		if w.shell.docsSplitSig != nil {
-			w.shell.docsSplitSig.Set(0)
-		}
+		w.shell.docsSplit.Set(0)
 	}
 	if match(sidebarHiddenPreference) {
 		w.shell.setHideSidebar(false)
@@ -300,7 +291,7 @@ func (w *Window) setPreference(key, value string) {
 	if p.values[key] == value && !(visual && p.visualPhase() == visualFailed) {
 		return
 	}
-	if visual && w.win != nil && p.dir != "" {
+	if visual && w.surface.persistVisualPrefs() && p.dir != "" {
 		p.setVisual(key, value)
 	} else {
 		_ = w.FlushPreferences()

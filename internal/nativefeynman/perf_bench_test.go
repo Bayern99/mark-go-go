@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
-	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	s "github.com/egoist/mygo/style"
@@ -70,7 +69,7 @@ func (m *mockSettingsHost) CLIPackagesList(context.Context, string) (feynman.CLI
 func benchSettingsPanel(root string, host settingsCLI) *panel {
 	ready := readiness.Readiness{Dependency: "Feynman CLI", State: readiness.Ready}
 	return &panel{
-		window:      &nativeui.Window{},
+		window:      testWindow(),
 		settingsCLI: host,
 		state:       newPaneState(root),
 		collapsed:   make(map[string]*ui.Signal[bool]),

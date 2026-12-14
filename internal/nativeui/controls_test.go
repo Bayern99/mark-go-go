@@ -38,7 +38,7 @@ func changed(a, b []uint32) int {
 var placeholderIcons = []string{"×", "▾", "▸", "✕", "☰", "⋯", "…", "←", "→", "↑", "↓", "↗", "↖", "↘", "↙", "↩", "↪", "⟵", "⟶"}
 
 func TestShellIconsArePhosphorGlyphsWithNamesAndTooltips(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := nativeui.Model{Feynman: true, GenUI: true, ReturnToGenUI: true, Workspace: workspace.WorkspaceSnapshot{Kind: "folder", Name: "Library", Root: "/library", ActiveID: "a",
 		Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md"}}}}
 	state := nativeui.NewShellState(model)
@@ -102,7 +102,7 @@ func documentStatusDot(t *testing.T, app *ui.Tester, label string) ui.AccessInfo
 }
 
 func TestDocumentTabStatesAreCompactToneDots(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{
 		ID: "a", Name: "Paper.md", Edited: true, Conflict: true, Deleted: true, ReadOnly: true, Generating: true,
 	}}}}
@@ -132,7 +132,7 @@ func TestDocumentTabStatesAreCompactToneDots(t *testing.T) {
 
 func TestNarrowUnsavedDocumentTabExposesStatusWithoutATextBadge(t *testing.T) {
 	const name = "Untitled document with a long name.md"
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{
 		ID: "a", Name: name, Edited: true,
 	}}}}
@@ -170,7 +170,7 @@ func TestNarrowUnsavedDocumentTabExposesStatusWithoutATextBadge(t *testing.T) {
 }
 
 func TestTabBarButtonSinksWhilePressed(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	state := nativeui.NewShellState(nativeui.Model{Feynman: true})
 	app := ui.NewTester(func() {
 		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
@@ -191,7 +191,7 @@ func TestTabBarButtonSinksWhilePressed(t *testing.T) {
 }
 
 func TestHoverLandsAtOnceUnderReducedMotion(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	state := nativeui.NewShellState(nativeui.Model{})
 	app := ui.NewTesterWith(func() {
 		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
@@ -212,7 +212,7 @@ func TestHoverLandsAtOnceUnderReducedMotion(t *testing.T) {
 }
 
 func TestHoverStillTransitionsWithPointerMotion(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	state := nativeui.NewShellState(nativeui.Model{})
 	app := ui.NewTester(func() {
 		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
@@ -246,7 +246,7 @@ func viewTrack(t *testing.T, app *ui.Tester) ui.Rect {
 }
 
 func TestViewModeCapsuleSlidesForThePointer(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	m := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "preview"}}}}
 	state := nativeui.NewShellState(m)
 	app := ui.NewTester(func() {
@@ -275,7 +275,7 @@ func TestViewModeCapsuleSlidesForThePointer(t *testing.T) {
 
 func TestTabCloseStaysVisibleWithoutHoverCapability(t *testing.T) {
 	render := func(prefs ui.Preferences) (*ui.Tester, ui.Rect) {
-		var shell nativeui.Shell
+		shell := nativeui.NewShell()
 		m := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "One.md"}, {ID: "b", Name: "Two.md"}}}}
 		state := nativeui.NewShellState(m)
 		app := ui.NewTesterWith(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820, ui.TesterOptions{Preferences: prefs})
@@ -291,7 +291,7 @@ func TestTabCloseStaysVisibleWithoutHoverCapability(t *testing.T) {
 }
 
 func TestDocumentTabCapsuleLandsAtOnceForTheKeyboard(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	m := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "One.md"}, {ID: "b", Name: "Two.md"}}}}
 	state := nativeui.NewShellState(m)
 	app := ui.NewTester(func() {

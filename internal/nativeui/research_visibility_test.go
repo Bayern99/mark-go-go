@@ -11,10 +11,15 @@ import (
 )
 
 func researchTestWindow(store *preferenceStore) *Window {
-	return &Window{ctx: context.Background(), preferences: store, snapshot: workspace.WorkspaceSnapshot{
+	w := newTestWindow()
+	w.ctx = context.Background()
+	w.preferences = store
+	w.applyShellPreferences()
+	w.snapshot = workspace.WorkspaceSnapshot{
 		ID: "test", Page: workspace.WindowPageWorkspace, Name: "Field Notes", Root: "/field-notes", ActiveID: "notes",
 		Documents: []workspace.DocumentInfo{{ID: "notes", Name: "Notes.md", ViewMode: "preview"}},
-	}}
+	}
+	return w
 }
 
 func TestResearchVisibilityStartsClosedWithoutAnExplicitOpenPreference(t *testing.T) {
@@ -154,7 +159,7 @@ func TestHomeResumeRestoresResearchDrawer(t *testing.T) {
 		Documents: []workspace.DocumentInfo{{ID: "doc", Name: "One.md", ViewMode: "preview"}},
 	}
 	state := NewShellState(model)
-	var shell Shell
+	shell := NewShell()
 	actions := Actions{Resume: func() {
 		model.Workspace.Page = workspace.WindowPageWorkspace
 		state.Apply(model)

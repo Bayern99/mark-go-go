@@ -3,7 +3,7 @@ package nativeui
 import "testing"
 
 func TestBuiltInSettingsCategoriesHaveBoldIcons(t *testing.T) {
-	var shell Shell
+	shell := NewShell()
 	shell.state = NewShellState(Model{})
 	pages := shell.nativeSettingsPages(Actions{}, Slots{})
 	want := map[string]bool{

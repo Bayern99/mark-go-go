@@ -25,7 +25,7 @@ func TestRequestSaveWritesSilentlyAndRoutesDiskConflict(t *testing.T) {
 	feedbackFile(t, filepath.Dir(doc.Path), filepath.Base(doc.Path), "someone else's edit")
 	mygo.RunOnMain(func() { w.requestSave(doc.ID, true) })
 	decision := awaitDialog(t, w)
-	if decision.kind != "conflict" || decision.id != doc.ID {
+	if decision.kind != dialogConflict || decision.id != doc.ID {
 		t.Fatalf("conflicting save opened %+v, want a decision for %s", decision, doc.ID)
 	}
 	assertFileText(t, doc.Path, "someone else's edit")
@@ -94,14 +94,14 @@ func editFeedbackDocument(t *testing.T, host *workspace.Service, w *Window, text
 	if err := host.Update(w.ctx, mainActive(w).ID, text); err != nil {
 		t.Fatal(err)
 	}
-	mygo.RunOnMain(func() { w.failure = "Previous save error" })
+	mygo.RunOnMain(func() { w.setFailure("Previous save error") })
 }
 
 func clickSaveDecision(t *testing.T, w *Window, label string) {
 	t.Helper()
 	var err error
 	mygo.RunOnMain(func() {
-		w.failure = "Previous save error"
+		w.setFailure("Previous save error")
 		app := ui.NewTester(w.DrawDialog, 640, 480)
 		app.Frame()
 		err = app.Click(label)
@@ -115,7 +115,7 @@ func assertSavedFeedback(t *testing.T, host *workspace.Service, w *Window, path,
 	t.Helper()
 	var notices []portrait.ToastSpec
 	waitForFeedback(t, func() bool {
-		if w.failure != "" {
+		if w.state.Message.Peek() != "" {
 			return false
 		}
 		notices = append(notices[:0], w.toasts...)

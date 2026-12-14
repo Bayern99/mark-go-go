@@ -123,7 +123,7 @@ func renderNativeSettingsPage(page string, ready bool) *ui.Tester {
 }
 
 func renderNativeSettingsWithPandoc(page string, status pandoc.Status) *ui.Tester {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Preferences = map[string]string{}
 	model.Feynman = true

@@ -7,9 +7,14 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	"github.com/Bayern99/mark-go-go/internal/workspace"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func testWindow() *nativeui.Window {
+	return nativeui.SceneWindow(workspace.WorkspaceSnapshot{}, workspace.NavSnapshot{}, nil, "", portrait.DefaultSpace, false)
+}
 
 func fixtureReadyPanel() *panel {
 	state := newPaneState("/workspace/notes")
@@ -33,7 +38,7 @@ func fixtureReadyPanel() *panel {
 	state.stats.Cost = 0.0125
 	state.stats.ContextUsage = &feynman.ResearchContextUsage{Tokens: 1500, ContextWindow: 200000, Percent: 0.0075}
 	state.messages = []message{{kind: "assistant", messageID: "fixture-reply", text: "Created first"}}
-	return &panel{window: &nativeui.Window{}, state: state, readiness: readiness.Readiness{State: readiness.Ready}, collapsed: make(map[string]*ui.Signal[bool])}
+	return &panel{window: testWindow(), state: state, readiness: readiness.Readiness{State: readiness.Ready}, collapsed: make(map[string]*ui.Signal[bool])}
 }
 
 func drawFixturePane(p *panel, width, height float32) {

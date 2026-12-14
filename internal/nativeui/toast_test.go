@@ -11,7 +11,7 @@ import (
 )
 
 func TestToastActionIsAboveDrawerAndPopover(t *testing.T) {
-	var shell Shell
+	shell := NewShell()
 	model := Model{Git: true, Workspace: workspace.WorkspaceSnapshot{
 		ActiveID:  "a",
 		Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "preview"}},
@@ -56,7 +56,7 @@ func TestToastActionIsAboveDrawerAndPopover(t *testing.T) {
 func TestAllSevenAlertsUseWarningForDiskState(t *testing.T) {
 	const conflict = "The file changed on disk."
 	const deleted = "The file was deleted on disk. Edits are still available in this window."
-	var shell Shell
+	shell := NewShell()
 	model := Model{
 		Message: "Window action failed",
 		Workspace: workspace.WorkspaceSnapshot{
@@ -100,7 +100,7 @@ func TestAllSevenAlertsUseWarningForDiskState(t *testing.T) {
 }
 
 func TestGenerationAndCopyFeedback(t *testing.T) {
-	var shell Shell
+	shell := NewShell()
 	model := Model{Workspace: workspace.WorkspaceSnapshot{
 		ActiveID:  "a",
 		Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "preview", Generating: true}},

@@ -62,7 +62,7 @@ func TestShowHomeFromSettingsAndResumePreservesDocument(t *testing.T) {
 		workspace.ApplyNativeEditMenu(true, true)
 	})
 	showHomeFromCommand(t, app)
-	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.settingsOpen })
+	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.isSettingsOpen() })
 	mygo.RunOnMain(func() {
 		app.Frame()
 		if resume, ok := app.AccessByRole(ui.RoleButton, "Resume"); !ok {
@@ -120,7 +120,7 @@ func TestShowHomeFromSettingsAndResumePreservesDocument(t *testing.T) {
 	mygo.RunOnMain(func() {
 		app.Key(0, ui.KeyEscape)
 		app.Frame()
-		if w.snapshot.Page != workspace.WindowPageHome || w.shell.settingsOpen {
+		if w.snapshot.Page != workspace.WindowPageHome || w.shell.isSettingsOpen() {
 			t.Error("Settings did not return to Home")
 		}
 		if !app.Focused("Resume") || app.Focused("Markdown source") {
@@ -131,7 +131,7 @@ func TestShowHomeFromSettingsAndResumePreservesDocument(t *testing.T) {
 		}
 	})
 	waitForFeedback(t, func() bool {
-		return w.snapshot.Page == workspace.WindowPageWorkspace && w.snapshot.ActiveID == documentID && !w.shell.settingsOpen
+		return w.snapshot.Page == workspace.WindowPageWorkspace && w.snapshot.ActiveID == documentID && !w.shell.isSettingsOpen()
 	})
 	mygo.RunOnMain(func() {
 		app.Frame()
@@ -231,8 +231,8 @@ func TestHomeAllowsWindowCloseButNotDocumentCommands(t *testing.T) {
 		w.command(workspace.NativeCommand{ID: documentID, Command: "undo", Keyboard: true})
 		w.command(workspace.NativeCommand{Command: "closeWorkspace", Keyboard: true})
 		app.Frame()
-		if w.dialog == nil || w.dialog.kind != "closeWorkspace" {
-			t.Errorf("Home window close did not open the close workflow: %+v", w.dialog)
+		if d := w.activeDialog(); d == nil || d.kind != dialogCloseWorkspace {
+			t.Errorf("Home window close did not open the close workflow: %+v", d)
 			return
 		}
 		if err := app.Click("Cancel"); err != nil {
@@ -273,7 +273,7 @@ func TestSystemOpenExistingDocumentLeavesHomeButFocusDoesNot(t *testing.T) {
 		t.Fatalf("explicit system open left service snapshot at %+v", snapshot)
 	}
 	waitForFeedback(t, func() bool {
-		return w.snapshot.Page == workspace.WindowPageWorkspace && w.snapshot.ActiveID == nativeDoc.ID() && !w.shell.settingsOpen
+		return w.snapshot.Page == workspace.WindowPageWorkspace && w.snapshot.ActiveID == nativeDoc.ID() && !w.shell.isSettingsOpen()
 	})
 	mygo.RunOnMain(func() {
 		app.Frame()
@@ -291,7 +291,7 @@ func TestShowHomeCommandIsAvailableFromSettingsOpenedAtHome(t *testing.T) {
 	if err := host.ShowHome(w.ctx); err != nil {
 		t.Fatal(err)
 	}
-	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.settingsOpen })
+	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.isSettingsOpen() })
 	assertHomePage(t, w, app)
 	reopenSettings(w, app)
 	mygo.RunOnMain(func() {
@@ -299,13 +299,13 @@ func TestShowHomeCommandIsAvailableFromSettingsOpenedAtHome(t *testing.T) {
 		app.Type("Show Home")
 		app.Frame()
 		if _, ok := app.AccessByRole(ui.RoleListItem, "Show Home"); !ok {
-			t.Errorf("Show Home is missing with Settings = %v, page = %q: %v", w.shell.settingsOpen, w.snapshot.Page, app.Texts())
+			t.Errorf("Show Home is missing with Settings = %v, page = %q: %v", w.shell.isSettingsOpen(), w.snapshot.Page, app.Texts())
 			app.Key(0, ui.KeyEscape)
 			return
 		}
 		app.Key(0, ui.KeyEnter)
 	})
-	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.settingsOpen })
+	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.isSettingsOpen() })
 }
 
 func TestSettingsFromHomeKeepsOrdinaryEmptyWorkspaceSwitch(t *testing.T) {
@@ -351,7 +351,7 @@ func TestHomeNewDocumentAndWorkspaceMenuResumePreserveUntitled(t *testing.T) {
 	}
 	_, _, w, app, _, _ := settingsOpenWorkspace(t)
 	showHomeFromCommand(t, app)
-	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.settingsOpen })
+	waitForFeedback(t, func() bool { return w.snapshot.Page == workspace.WindowPageHome && !w.shell.isSettingsOpen() })
 	mygo.RunOnMain(func() {
 		app.Frame()
 		if err := app.Click("New Document"); err != nil {

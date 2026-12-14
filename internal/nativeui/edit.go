@@ -23,7 +23,7 @@ func (w *Window) canToggleResearch() bool {
 }
 
 func (w *Window) updateMenu() {
-	if w.win == nil || !w.win.IsFocused() {
+	if !w.surface.isFocused() {
 		return
 	}
 	var undo, redo bool
@@ -35,7 +35,7 @@ func (w *Window) updateMenu() {
 		if d != nil && viewMode != "genui" && d.source.Focused() {
 			undo, redo = d.source.CanUndo(), d.source.CanRedo()
 		} else {
-			undo, redo = w.win.CanEditContent("undo"), w.win.CanEditContent("redo")
+			undo, redo = w.surface.canEditContent("undo"), w.surface.canEditContent("redo")
 		}
 	}
 	sig := menuSignature{
@@ -63,8 +63,8 @@ func (w *Window) updateMenu() {
 
 func (w *Window) editCommand(cmd string, d *openDocument) {
 	if d == nil || w.viewMode(w.Active()) == "genui" || !d.source.Focused() {
-		if w.win.CanEditContent(cmd) {
-			w.win.EditContent(cmd)
+		if w.surface.canEditContent(cmd) {
+			w.surface.editContent(cmd)
 		}
 		return
 	}

@@ -19,6 +19,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func testWindow() *nativeui.Window {
+	return nativeui.SceneWindow(workspace.WorkspaceSnapshot{}, workspace.NavSnapshot{}, nil, "", portrait.DefaultSpace, false)
+}
+
 func TestReaderNoteShortcutsFollowNoteFocus(t *testing.T) {
 	v := &documentView{reading: Reading{surface: &Surface{
 		Sources: map[string]Reference{"overview": {Heading: "Overview"}},
@@ -26,7 +30,7 @@ func TestReaderNoteShortcutsFollowNoteFocus(t *testing.T) {
 	}}}
 	v.index("# Overview\n\nAn overview.\n")
 	card := v.reading.surface.Nodes["card"]
-	p := &panel{win: &nativeui.Window{}}
+	p := &panel{win: testWindow()}
 	app := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, card, false)
@@ -98,7 +102,7 @@ func TestReaderNoteShortcutsIgnoreActiveIMEComposition(t *testing.T) {
 	}}}
 	v.index("# Overview\n\nAn overview.\n")
 	card := v.reading.surface.Nodes["card"]
-	p := &panel{win: &nativeui.Window{}}
+	p := &panel{win: testWindow()}
 	app := ui.NewTester(func() {
 		p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, card, false)
 	}, 620, 420)
@@ -214,7 +218,7 @@ func conditionalSourceView(t *testing.T, qdrantHash string) string {
 
 func TestChangedConditionalSourcesNameTheirStatementsEvenWhenHidden(t *testing.T) {
 	v := &documentView{}
-	p := &panel{win: &nativeui.Window{}, views: map[string]*documentView{"doc": v}}
+	p := &panel{win: testWindow(), views: map[string]*documentView{"doc": v}}
 	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: conditionalSourceView(t, "old")})
 	document := "# pgvector\n\nCurrent.\n\n# Qdrant 1.12\n\nChanged.\n\n# Milvus\n\nAlso changed.\n"
 	v.index(document)
@@ -252,7 +256,7 @@ func TestChangedConditionalSourcesNameTheirStatementsEvenWhenHidden(t *testing.T
 
 func TestLocalViewLoadHidesTheSkeletonUntil300msAndHoldsIt500ms(t *testing.T) {
 	v := &documentView{}
-	p := &panel{win: &nativeui.Window{}}
+	p := &panel{win: testWindow()}
 	app := ui.NewTester(func() {
 		p.drawView(v, workspace.DocumentInfo{Name: "Guide.md"}, "", false)
 	}, 640, 420)
@@ -290,7 +294,7 @@ func TestLocalViewLoadHidesTheSkeletonUntil300msAndHoldsIt500ms(t *testing.T) {
 
 func TestLocalViewLoadThatFinishesIn299msNeverShowsASkeleton(t *testing.T) {
 	v := &documentView{}
-	p := &panel{win: &nativeui.Window{}}
+	p := &panel{win: testWindow()}
 	app := ui.NewTester(func() {
 		p.drawView(v, workspace.DocumentInfo{Name: "Guide.md"}, "", false)
 	}, 640, 420)
@@ -315,7 +319,7 @@ func TestLocalViewLoadThatFinishesIn299msNeverShowsASkeleton(t *testing.T) {
 func TestGeneratingViewShowsImmediately(t *testing.T) {
 	v := &documentView{loaded: true}
 	v.run.start(func() {})
-	p := &panel{win: &nativeui.Window{}}
+	p := &panel{win: testWindow()}
 	app := ui.NewTester(func() {
 		p.drawView(v, workspace.DocumentInfo{Name: "Guide.md"}, "", true)
 	}, 640, 420)
@@ -354,7 +358,7 @@ func TestSourceStatusSaysWhenTheSourceIsMissing(t *testing.T) {
 		Nodes:   map[string]Node{"card": {ID: "card", Sources: []string{"gone"}}},
 	}}}
 	v.index("# Overview\n\nAn overview.\n")
-	p := &panel{win: &nativeui.Window{}}
+	p := &panel{win: testWindow()}
 	app := ui.NewTester(func() {
 		p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, v.reading.surface.Nodes["card"], false)
 	}, 620, 200)
@@ -481,7 +485,7 @@ func TestBlankAtTheEndOfTheDocumentDoesNotMarkItsLastSectionChanged(t *testing.T
 		Sources: map[string]Reference{"overview": {Heading: "Overview", Hash: "fnv1a32:57945685"}},
 		Nodes:   map[string]Node{"card": {ID: "card", Sources: []string{"overview"}}},
 	}}}
-	p := &panel{win: &nativeui.Window{}}
+	p := &panel{win: testWindow()}
 	app := ui.NewTester(func() {
 		p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, v.reading.surface.Nodes["card"], false)
 	}, 620, 420)
@@ -520,7 +524,7 @@ func TestAViewSavedBeforeTheEndOfDocumentRuleIsNotMarkedChangedUntilItsSectionCh
 			Sources: map[string]Reference{"overview": {Heading: "Overview", Hash: savedHash}},
 			Nodes:   map[string]Node{"card": {ID: "card", ComponentID: "card", Sources: []string{"overview"}}},
 		}}}
-		p := &panel{win: &nativeui.Window{}}
+		p := &panel{win: testWindow()}
 		app := ui.NewTester(func() {
 			p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, v.reading.surface.Nodes["card"], false)
 		}, 620, 420)

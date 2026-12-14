@@ -15,7 +15,7 @@ import (
 func TestGenUIPDFExportReportsAnUnavailableFormat(t *testing.T) {
 	view := &documentView{}
 	view.reading.Load(exportStatementView(t, `root = Text("Guide")`))
-	window := &nativeui.Window{}
+	window := testWindow()
 	previousNotify, previousChoose, previousPrint := genUINotify, genUIChoosePath, nativeui.PrintPDF
 	t.Cleanup(func() {
 		genUINotify, genUIChoosePath, nativeui.PrintPDF = previousNotify, previousChoose, previousPrint

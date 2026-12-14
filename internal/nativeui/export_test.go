@@ -34,8 +34,10 @@ func exportToast(t *testing.T, w *Window) portrait.ToastSpec {
 func TestReaderNotesPreferenceDefaultsOffAndSynchronizes(t *testing.T) {
 	dir := t.TempDir()
 	t.Cleanup(func() { delete(preferenceStores, dir) })
-	first := &Window{preferences: preferencesFor(dir)}
-	second := &Window{preferences: preferencesFor(dir)}
+	first := newTestWindow()
+	first.preferences = preferencesFor(dir)
+	second := newTestWindow()
+	second.preferences = preferencesFor(dir)
 	if first.IncludeReaderNotes() || second.IncludeReaderNotes() {
 		t.Fatal("Reader Notes default to enabled")
 	}
@@ -158,7 +160,7 @@ func TestExportPDFOptions(t *testing.T) {
 }
 
 func TestExportSettingsPaperSizeAndReset(t *testing.T) {
-	var shell Shell
+	shell := NewShell()
 	model := Model{Preferences: map[string]string{}}
 	state := NewShellState(model)
 	shell.state = state
@@ -234,8 +236,8 @@ func TestPandocExportUnavailableShowsPortraitDialogWithoutSavePanel(t *testing.T
 	}
 	waitForFeedbackEvent(t, w.exportMarkdown("markdown-docx", false), "Pandoc export did not finish")
 	w.runOnDraw()
-	if w.dialog == nil || w.dialog.kind != "pandoc" || !strings.Contains(w.dialog.body, "Pandoc was not found") {
-		t.Fatalf("dialog = %+v", w.dialog)
+	if d := w.activeDialog(); d == nil || d.kind != dialogPandoc || !strings.Contains(d.body, "Pandoc was not found") {
+		t.Fatalf("dialog = %+v", d)
 	}
 	select {
 	case <-saveCalled:
@@ -245,9 +247,8 @@ func TestPandocExportUnavailableShowsPortraitDialogWithoutSavePanel(t *testing.T
 }
 
 func TestPandocGuidanceCopiesCommandAndOpensExportSettings(t *testing.T) {
-	w := &Window{}
-	w.ensureState()
-	w.setDialog(&windowDialog{kind: "pandoc", open: true, title: "Pandoc is required", body: "Pandoc was not found"})
+	w := newTestWindow()
+	w.showDialog(newWindowDialog(windowDialog{kind: dialogPandoc, title: "Pandoc is required", body: "Pandoc was not found"}), false)
 	app := ui.NewTester(func() { w.DrawDialog() }, 640, 400)
 	app.Frame()
 	for _, text := range []string{"Pandoc is required", "Pandoc was not found", "Download page", "Open Settings", "Close"} {
@@ -280,8 +281,8 @@ func TestPandocGuidanceCopiesCommandAndOpensExportSettings(t *testing.T) {
 	if err := app.Click("Open Settings"); err != nil {
 		t.Fatal(err)
 	}
-	if !w.shell.settingsOpen || w.shell.settingsTab != "export" || w.dialog != nil {
-		t.Fatalf("Open Settings state = open %v, tab %q, dialog %+v", w.shell.settingsOpen, w.shell.settingsTab, w.dialog)
+	if !w.shell.isSettingsOpen() || w.shell.settingsTab.Peek() != "export" || w.activeDialog() != nil {
+		t.Fatalf("Open Settings state = open %v, tab %q, dialog %+v", w.shell.isSettingsOpen(), w.shell.settingsTab.Peek(), w.activeDialog())
 	}
 	uitest.AssertReactiveClean(t, app)
 }
@@ -341,7 +342,7 @@ func TestWriteExportWritesLaTeXAttachments(t *testing.T) {
 		writes = append(writes, path)
 		return previousWrite(path, data)
 	}
-	w := &Window{}
+	w := newTestWindow()
 	w.WriteExport(target, export.Result{Data: []byte("\\includegraphics{guide-assets/image-1.png}"), Attachments: []export.Attachment{{Name: "guide-assets/image-1.png", Data: []byte("png")}}}, false)
 	if len(writes) != 1 || writes[0] != target {
 		t.Fatalf("writes = %v, want only %s", writes, target)
@@ -422,7 +423,7 @@ func TestCanceledPandocProbeClearsCheckingAndPreservesStatus(t *testing.T) {
 }
 
 func TestExportNoticeWaitsForTheDrawThread(t *testing.T) {
-	w := &Window{}
+	w := newTestWindow()
 	w.exportDone(export.Result{Warnings: []string{"Mermaid diagram 1 failed"}}, filepath.Join(t.TempDir(), "Guide.docx"), nil, false)
 	if len(w.toasts) != 0 {
 		t.Fatalf("export built its toast off the draw thread: %+v", w.toasts)
@@ -434,20 +435,20 @@ func TestExportNoticeWaitsForTheDrawThread(t *testing.T) {
 }
 
 func TestExportWarningsDetailsOpensPortraitAlert(t *testing.T) {
-	w := &Window{}
+	w := newTestWindow()
 	w.exportDone(export.Result{Warnings: []string{"Mermaid diagram 1 failed", "Remote image omitted"}}, filepath.Join(t.TempDir(), "Guide.docx"), nil, false)
 	w.showNotices()
 	if len(w.toasts) != 1 || w.toasts[0].Action != "Details" || w.toasts[0].OnAction == nil || !strings.Contains(w.toasts[0].Title, "2 warnings") {
 		t.Fatalf("warning toast = %+v", w.toasts)
 	}
 	w.toasts[0].OnAction(false)
-	if w.dialog == nil || w.dialog.kind != "alert" || w.dialog.title != "Export warnings" || !strings.Contains(w.dialog.body, "Mermaid diagram 1 failed") || !strings.Contains(w.dialog.body, "Remote image omitted") {
-		t.Fatalf("warning details dialog = %+v", w.dialog)
+	if d := w.activeDialog(); d == nil || d.kind != dialogAlert || d.title != "Export warnings" || !strings.Contains(d.body, "Mermaid diagram 1 failed") || !strings.Contains(d.body, "Remote image omitted") {
+		t.Fatalf("warning details dialog = %+v", d)
 	}
 }
 
 func TestExportFailureShowsCloseableAlertWithFullError(t *testing.T) {
-	w := &Window{}
+	w := newTestWindow()
 	detail := strings.Repeat("pandoc could not write the attached figure ", 8)
 	if len(detail) < 300 {
 		t.Fatalf("fixture is %d bytes, want ≥300", len(detail))
@@ -458,8 +459,8 @@ func TestExportFailureShowsCloseableAlertWithFullError(t *testing.T) {
 	if len(w.toasts) != 0 {
 		t.Fatalf("export failure toasted %+v", w.toasts)
 	}
-	if w.dialog == nil || w.dialog.kind != "alert" || w.dialog.title != "Export failed" || w.dialog.body != detail {
-		t.Fatalf("export failure dialog = %+v", w.dialog)
+	if d := w.activeDialog(); d == nil || d.kind != dialogAlert || d.title != "Export failed" || d.body != detail {
+		t.Fatalf("export failure dialog = %+v", d)
 	}
 	app := ui.NewTester(func() {
 		ui.Column().Style(
@@ -487,7 +488,7 @@ func TestExportFailureShowsCloseableAlertWithFullError(t *testing.T) {
 }
 
 func TestExportSettingsPandocPathStatusAndRefresh(t *testing.T) {
-	var shell Shell
+	shell := NewShell()
 	model := Model{Preferences: map[string]string{}, PandocStatus: "Pandoc 3.13 (/opt/homebrew/bin/pandoc)"}
 	state := NewShellState(model)
 	shell.state = state

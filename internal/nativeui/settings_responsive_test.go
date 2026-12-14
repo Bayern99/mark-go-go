@@ -166,7 +166,7 @@ func TestPluginDetailThreeTierHierarchy(t *testing.T) {
 
 func openSettingsRail(t *testing.T, left float32) *ui.Tester {
 	t.Helper()
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() {
 		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
@@ -244,7 +244,7 @@ func assertLabelAboveControl(t *testing.T, app *ui.Tester, title, control string
 
 func openPluginLayout(t *testing.T, model nativeui.Model, slots nativeui.Slots, width int) *ui.Tester {
 	t.Helper()
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() {
 		shell.MountModel(model, nativeui.Actions{}, slots)
 	}, float32(width), 820)
@@ -260,7 +260,7 @@ func TestWorkspaceSwitcherKeepsTheDistinctEndOfLongNames(t *testing.T) {
 	render := func(name string) (*ui.Tester, ui.Rect) {
 		model := libraryModel()
 		model.Workspace.Name = name
-		var shell nativeui.Shell
+		shell := nativeui.NewShell()
 		app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 		app.Frame()
 		info, ok := app.AccessByRole(ui.RoleMenuButton, "Switch workspace")
@@ -284,7 +284,7 @@ func TestWorkspaceSwitcherKeepsTheDistinctEndOfLongNames(t *testing.T) {
 }
 
 func TestSidebarSplitterStaysVisibleAndResets(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() {
 		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
@@ -405,7 +405,7 @@ func TestSettingsBackTooltipClearsTrafficLights(t *testing.T) {
 		{"narrow", 640},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			app := ui.NewTester(func() {
 				shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
 			}, tc.width, 820)
@@ -438,7 +438,7 @@ func TestSettingsBackTooltipClearsTrafficLights(t *testing.T) {
 
 func TestSettingsGearPointerClickShowsNoBackTooltip(t *testing.T) {
 	bar := ui.TitleBar{Height: 56, Left: 78, Bottom: 35, ControlsLeft: 16}
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() {
 		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)

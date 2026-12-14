@@ -26,7 +26,7 @@ func genuiSlots() nativeui.Slots {
 }
 
 func TestGenUIOffOffersNoGenUIViewOrBackLink(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Preferences = map[string]string{}
 	model.Workspace.Documents[0].ViewMode = "genui"
@@ -65,7 +65,7 @@ func TestGenUIOffOffersNoGenUIViewOrBackLink(t *testing.T) {
 }
 
 func TestDocumentTopBarShowsCompactGenUISetupWithoutHidingAnExistingView(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Preferences = map[string]string{}
 	model.GenUI = true
@@ -108,7 +108,7 @@ func TestDocumentTopBarShowsCompactGenUISetupWithoutHidingAnExistingView(t *test
 
 func TestCommandBarOffersGenUIOnlyWhileItsPluginIsOn(t *testing.T) {
 	for _, on := range []bool{true, false} {
-		var shell nativeui.Shell
+		shell := nativeui.NewShell()
 		model := libraryModel()
 		model.Preferences = map[string]string{}
 		model.GenUI = on
@@ -127,7 +127,7 @@ func TestCommandBarOffersGenUIOnlyWhileItsPluginIsOn(t *testing.T) {
 }
 
 func TestPluginsPageTogglesGenUIAndOpensItsSettings(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Preferences = map[string]string{}
 	model.GenUI = true
@@ -195,7 +195,7 @@ func TestPluginsPageTogglesGenUIAndOpensItsSettings(t *testing.T) {
 }
 
 func TestCommandBarTogglesGenUIAndReachesItsSettings(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Preferences = map[string]string{}
 	model.GenUI = true

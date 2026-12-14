@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 )
 
@@ -21,7 +20,7 @@ func (v *viewWatcher) unwatch(_ context.Context, id string) error {
 }
 
 func TestTurningGenUIOffCancelsTheGenerationAndStopsWatching(t *testing.T) {
-	win := &nativeui.Window{}
+	win := testWindow()
 	watcher := &viewWatcher{}
 	p := &panel{win: win, views: map[string]*documentView{}, watch: watcher.watch, unwatch: watcher.unwatch}
 	cancelled := 0
@@ -43,7 +42,7 @@ func TestTurningGenUIOffCancelsTheGenerationAndStopsWatching(t *testing.T) {
 }
 
 func TestGenUIWatchesTheSavedViewAgainWhenItIsTurnedBackOn(t *testing.T) {
-	win := &nativeui.Window{}
+	win := testWindow()
 	watcher := &viewWatcher{}
 	p := &panel{win: win, views: map[string]*documentView{}, watch: watcher.watch, unwatch: watcher.unwatch}
 	doc := workspace.DocumentInfo{ID: "a"}

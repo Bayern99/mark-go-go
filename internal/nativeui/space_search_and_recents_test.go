@@ -28,7 +28,7 @@ func TestRecentWorkspaceSwatchUsesTheSavedSpace(t *testing.T) {
 		Spaces:  map[string]string{books: "Water", atlas: "DingFire"},
 	}
 	state := nativeui.NewShellState(model)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() {
 		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
@@ -68,7 +68,7 @@ func TestCommandBarSearchesSpacesByChinesePinyinAndPolarity(t *testing.T) {
 		{query: "阳", submit: "JiaWood", hits: yang},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			var chosen []string
 			app := ui.NewTester(func() {
 				shell.MountModel(nativeui.Model{}, nativeui.Actions{SetSpace: func(name string) { chosen = append(chosen, name) }}, nativeui.Slots{})
@@ -123,7 +123,7 @@ func TestSettingsSearchReachesWuXingSpaceByChinesePinyinAndPolarity(t *testing.T
 			model := libraryModel()
 			model.Spaces = map[string]string{}
 			state := nativeui.NewShellState(model)
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			var chosen []string
 			app := ui.NewTester(func() {
 				shell.Mount(state, nativeui.Actions{

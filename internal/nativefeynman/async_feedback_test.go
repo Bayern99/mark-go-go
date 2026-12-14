@@ -11,7 +11,6 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
-	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -64,7 +63,7 @@ func fixtureResearchPanel(t *testing.T, cli bool, failure string) *researchFixtu
 	t.Cleanup(manager.Close)
 	f := &researchFixture{work: &sync.WaitGroup{}, gate: make(chan struct{})}
 	f.panel = &panel{
-		window:    &nativeui.Window{},
+		window:    testWindow(),
 		host:      manager.Host(),
 		state:     newPaneState(root),
 		collapsed: make(map[string]*ui.Signal[bool]),

@@ -29,7 +29,7 @@ func genuiSettingsModel(on bool) nativeui.Model {
 
 func openGenUISettingsFixture(t *testing.T, width int, on bool) (*ui.Tester, *nativeui.Shell, *nativeui.ShellState) {
 	t.Helper()
-	shell := new(nativeui.Shell)
+	shell := nativeui.NewShell()
 	model := genuiSettingsModel(on)
 	settings := workspace.DefaultSettings()
 	settings.GenUI.Backend = genui.BackendAntigravity

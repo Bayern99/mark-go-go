@@ -9,7 +9,7 @@ import (
 )
 
 func TestPluginCardsHaveRoomToReadAsSeparateGroups(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	shell.OpenSettings("plugins")
 	app := ui.NewTester(func() {
 		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})

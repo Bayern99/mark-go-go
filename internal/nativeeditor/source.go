@@ -85,6 +85,10 @@ func New(source string) *Document {
 		state: editor.State{
 			Buffer: buffer, Label: "Markdown Preview", SoftWrap: true,
 			NoAutoClose: true, NoIndentGuides: true, NoScrollPastEnd: true,
+			Bindings: []editor.Binding{
+				{Mods: ui.Cmd, Key: ui.KeyK, Command: editor.NoCommand},
+				{Mods: ui.Cmd, Key: ui.KeyT, Command: editor.NoCommand},
+			},
 		},
 	}
 }

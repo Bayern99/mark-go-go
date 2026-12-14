@@ -10,7 +10,7 @@ import (
 )
 
 func TestPluginsReadinessIsVisibleWithinTwoClicks(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Preferences = map[string]string{}
 	checks := map[string]int{}
@@ -75,7 +75,7 @@ func TestPluginsReadinessStateLabels(t *testing.T) {
 	for _, plugin := range plugins {
 		for _, fixture := range states {
 			t.Run(plugin.id+"/"+fixture.want, func(t *testing.T) {
-				var shell nativeui.Shell
+				shell := nativeui.NewShell()
 				model := libraryModel()
 				model.Preferences = map[string]string{}
 				model.Feynman, model.GenUI = true, true
@@ -106,7 +106,7 @@ func TestPluginsReadinessStateLabels(t *testing.T) {
 }
 
 func TestPluginWithoutReadinessDescribesOnlyItsDescription(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Preferences = map[string]string{}
 	model.Git = true

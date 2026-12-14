@@ -36,7 +36,7 @@ func TestNavigationTitlesMiddleTruncateWithoutCoveringStatusOrChevron(t *testing
 	}
 	render := func(entries []workspace.NavEntry) *ui.Tester {
 		model := fileModel(entries)
-		var shell nativeui.Shell
+		shell := nativeui.NewShell()
 		app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 900, 720)
 		app.Frame()
 		return app
@@ -78,7 +78,7 @@ func TestSamePrefixVersionsRemainVisuallyDistinct(t *testing.T) {
 		{ID: "v2", Kind: "file", Name: v2, Path: "/library/" + v2},
 		{ID: "v3", Kind: "file", Name: v3, Path: "/library/" + v3},
 	})
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 760, 720)
 	app.Frame()
 	r2 := mustAccess(t, app, ui.RoleTreeItem, v2).Bounds
@@ -98,7 +98,7 @@ func TestNarrowDrawerKeepsFooterInsideItsClip(t *testing.T) {
 		entries[i] = workspace.NavEntry{ID: name, Kind: "file", Name: name, Path: "/library/" + name}
 	}
 	model := fileModel(entries)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 560, 720)
 	app.Frame()
 	if err := app.Click("Show navigation"); err != nil {
@@ -126,7 +126,7 @@ func TestBreadcrumbPreservesActiveFilenameAtNarrowWidths(t *testing.T) {
 				{Name: "另一个需要折叠的长目录", Path: "/library/ancestor/另一个需要折叠的长目录"},
 				{Name: "One.md", Path: "/library/One.md", IsFile: true},
 			}
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, float32(width), 720)
 			app.Frame()
 			name, ok := app.Find("One.md")
@@ -145,7 +145,7 @@ func TestBreadcrumbPreservesActiveFilenameAtNarrowWidths(t *testing.T) {
 func TestAppearanceGridUsesAvailableWidthAt784(t *testing.T) {
 	render := func(width int) (*ui.Tester, ui.Rect) {
 		model := libraryModel()
-		var shell nativeui.Shell
+		shell := nativeui.NewShell()
 		app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, float32(width), 820)
 		app.Frame()
 		shell.OpenSettings("appearance")
@@ -210,7 +210,7 @@ func TestSidebarFooterStaysWithinNarrowSidebars(t *testing.T) {
 	for _, width := range []float32{232, portrait.Shell.SidebarMin} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			model := libraryModel()
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			app := ui.NewTester(func() {
 				shell.MountModel(model, nativeui.Actions{SetAppearance: func(portrait.Appearance) {}}, nativeui.Slots{})
 			}, 1280, 820)
@@ -257,7 +257,7 @@ func TestDirectoryDrillRestoresParentScrollOffset(t *testing.T) {
 		workspace.NavEntry{ID: "nested", Kind: "file", Name: "Nested.md", Path: "/library/Folder/Nested.md", Depth: 1},
 	)
 	model := fileModel(entries)
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 900, 500)
 	app.Frame()
 	tree := mustAccess(t, app, ui.RoleTree, "Workspace files").Bounds
@@ -290,7 +290,7 @@ func TestActiveTabAndFocusedFileScrollClearOfViewportEdges(t *testing.T) {
 		model.Workspace.Documents = append(model.Workspace.Documents, workspace.DocumentInfo{ID: id, Name: fmt.Sprintf("Document %02d.md", i)})
 	}
 	model.Workspace.ActiveID = "d11"
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 900, 500)
 	app.Frame()
 	app.Frame()
@@ -309,7 +309,7 @@ func TestActiveTabAndFocusedFileScrollClearOfViewportEdges(t *testing.T) {
 	files := fileModel(entries)
 	files.Workspace.Documents = model.Workspace.Documents[:1]
 	files.Workspace.ActiveID = "d0"
-	var fileShell nativeui.Shell
+	fileShell := nativeui.NewShell()
 	fileApp := ui.NewTester(func() { fileShell.MountModel(files, nativeui.Actions{}, nativeui.Slots{}) }, 900, 500)
 	fileApp.Frame()
 	focus(t, fileApp, "File 000.md")
@@ -362,7 +362,7 @@ func TestFilesTreeFirstClickDoesNotScrollVisibleRows(t *testing.T) {
 			state.Apply(model)
 		},
 	}
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	tree := mustAccess(t, app, ui.RoleTree, "Workspace files").Bounds

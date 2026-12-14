@@ -84,7 +84,7 @@ func (w *Window) setMode(mode string) bool {
 	}
 	if mode != "genui" {
 		open.source.SetMode(nativeeditor.Mode(mode))
-		w.focusSource = true
+		w.requestSourceFocus()
 	}
 	if doc.Path != "" {
 		w.setPreference("mgo.viewMode:"+doc.Path, mode)

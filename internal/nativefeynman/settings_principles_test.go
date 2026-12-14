@@ -285,7 +285,7 @@ func renderSettingsShell(t *testing.T, f settingsShellFixture) renderedSettingsS
 		},
 	}
 
-	shell := nativeui.Shell{}
+	shell := nativeui.NewShell()
 	shell.OpenSettings(f.route)
 	state := nativeui.NewShellState(model)
 	app := ui.NewTester(func() {

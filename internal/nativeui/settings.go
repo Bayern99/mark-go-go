@@ -10,6 +10,11 @@ import (
 
 func (s *Shell) settings(a Actions, slots Slots) {
 	c := ui.Current()
+	if s.settingsPanel.Peek().phase == settingsEntering {
+		s.mount.post(func() {
+			s.applySettingsEvent(settingsEventEntered)
+		})
+	}
 	winSize := c.Size()
 	if s.settingsNav == nil {
 		s.settingsNav = map[string]*ui.Element{}
@@ -26,7 +31,7 @@ func (s *Shell) settings(a Actions, slots Slots) {
 
 	resolvedMemo := ui.NewMemoFunc(func() SettingsPage {
 		catalog := catalogMemo.Get()
-		current, _ := catalog.resolve(s.settingsTabSig.Get())
+		current, _ := catalog.resolve(s.settingsTab.Get())
 		return current
 	}, func(a, b SettingsPage) bool {
 		return a.route() == b.route() && a.Plugin == b.Plugin && a.Label == b.Label
@@ -34,39 +39,33 @@ func (s *Shell) settings(a Actions, slots Slots) {
 
 	ui.Watch(func() string {
 		catalog := catalogMemo.Get()
-		tab := s.settingsTabSig.Get()
+		tab := s.settingsTab.Get()
 		current, pluginRow := catalog.resolve(tab)
 		return current.route() + "\x00" + pluginRow + "\x00" + current.Plugin
 	}, func(_, _ string) {
 		catalog := catalogMemo.Peek()
-		current, pluginRow := catalog.resolve(s.settingsTabSig.Peek())
+		current, pluginRow := catalog.resolve(s.settingsTab.Peek())
 		if pluginRow != "" {
-			s.settingsPluginRow = pluginRow
-			s.settingsPluginRowSig.Set(pluginRow)
-			s.settingsQuery = ""
-			s.settingsQuerySig.Set("")
+			s.settingsPluginRow.Set(pluginRow)
+			s.settingsQuery.Set("")
 		}
 		if current.Plugin == "" {
-			s.settingsSectionFocus = false
-			s.settingsSectionFocusSig.Set(false)
+			s.settingsSectionFocus.Set(false)
 		}
 		route := current.route()
-		if route != "" && route != s.settingsTabSig.Peek() {
-			s.settingsTab = route
-			s.settingsTabSig.Set(route)
+		if route != "" && route != s.settingsTab.Peek() {
+			s.settingsTab.Set(route)
 		}
 	})
 
 	ui.Shortcut(0, ui.KeySlash, func() {
 		if !s.settingsEditing {
-			s.settingsFocus = true
-			s.settingsFocusSig.Set(true)
+			s.settingsFocus.Set(true)
 		}
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
 		if !s.settingsEditing {
-			s.settingsFocus = true
-			s.settingsFocusSig.Set(true)
+			s.settingsFocus.Set(true)
 		}
 	})
 
@@ -135,14 +134,14 @@ func (s *Shell) settings(a Actions, slots Slots) {
 		})
 	})
 
-	ui.Show(s.settingsResetOpenSig, func() {
+	ui.Show(s.settingsResetOpen, func() {
 		catalog := catalogMemo.Peek()
 		page := settingsPageByID(catalog.pages, s.settingsResetID)
 		label := page.Label
 		if s.settingsResetID == "all" {
 			label = "all settings"
 		}
-		portrait.Confirm(s.settingsResetOpenSig, portrait.ConfirmSpec{
+		portrait.Confirm(s.settingsResetOpen, portrait.ConfirmSpec{
 			Title: "Reset " + label + "?", Body: "Restore the defaults for " + label + ".",
 			ConfirmLabel: "Reset to defaults", Return: &s.settingsReset, Keyboard: s.settingsResetKeys.Live(),
 			OnConfirm: func() {
@@ -161,10 +160,7 @@ func (s *Shell) settings(a Actions, slots Slots) {
 
 func (s *Shell) openSettingsReset(id string) {
 	s.settingsResetID = id
-	s.settingsResetOpen = true
-	if s.settingsResetOpenSig != nil {
-		s.settingsResetOpenSig.Set(true)
-	}
+	s.settingsResetOpen.Set(true)
 	if ui.Current().KeyboardInput() {
 		s.settingsResetKeys.Flip()
 	}
@@ -181,7 +177,7 @@ func settingsPageByID(pages []SettingsPage, id string) SettingsPage {
 
 func (s *Shell) settingsSearch() portrait.Field {
 	c := ui.Current()
-	field := portrait.SearchField(s.settingsQuerySig, portrait.SearchSpec{
+	field := portrait.SearchField(s.settingsQuery, portrait.SearchSpec{
 		Label: "Search settings", Placeholder: "Search", Shortcut: []string{"/"},
 		Size: portrait.Sizes.Regular, SingleFocusRing: true,
 	})
@@ -192,18 +188,14 @@ func (s *Shell) settingsSearch() portrait.Field {
 			return style.Of(style.TextColor(tok.Colors.Ink), style.PlaceholderColor(tok.Colors.Ink2))
 		}),
 	)
-	input.OnChange(func() {
-		s.settingsQuery = s.settingsQuerySig.Peek()
-	})
 	input.OnFocus(func(in bool) {
 		s.settingsEditing = in
 	})
 	ui.Effect(func() {
-		if s.settingsFocusSig.Get() {
+		if s.settingsFocus.Get() {
 			input.Focus()
 			c.Post(func() {
-				s.settingsFocus = false
-				s.settingsFocusSig.Set(false)
+				s.settingsFocus.Set(false)
 			})
 		}
 	})
@@ -212,8 +204,7 @@ func (s *Shell) settingsSearch() portrait.Field {
 		case ui.KeyEscape:
 			if key.Text() != "" {
 				key.SetText("")
-				s.settingsQuery = ""
-				s.settingsQuerySig.Set("")
+				s.settingsQuery.Set("")
 				return true
 			}
 			s.closeSettings()
@@ -248,7 +239,7 @@ func (s *Shell) settingsBack() {
 		}
 		return false
 	})
-	if s.settingsEntering && !s.settingsSectionFocus {
+	if s.settingsPanel.Peek().phase == settingsEntering && !s.settingsSectionFocus.Peek() {
 		back.AutoFocus()
 	}
 }
@@ -362,8 +353,8 @@ func (s *Shell) settingsNavItem(pages []SettingsPage, index int, page SettingsPa
 	c := ui.Current()
 	route := page.route()
 	selected := func() bool {
-		tab := s.settingsTabSig.Get()
-		return (tab == route || page.ID == "plugins" && strings.HasPrefix(tab, "plugins/")) && s.settingsQuerySig.Get() == ""
+		tab := s.settingsTab.Get()
+		return (tab == route || page.ID == "plugins" && strings.HasPrefix(tab, "plugins/")) && s.settingsQuery.Get() == ""
 	}
 	button := ui.ButtonBase().Key(portrait.BoxKey(portrait.JoinKey("settings-page-", route))).Group().
 		Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
@@ -410,11 +401,10 @@ func (s *Shell) settingsNavItem(pages []SettingsPage, index int, page SettingsPa
 	})
 	if page.Plugin != "" {
 		ui.Effect(func() {
-			if selected() && s.settingsSectionFocusSig.Get() {
+			if selected() && s.settingsSectionFocus.Get() {
 				button.Focus()
 				c.Post(func() {
-					s.settingsSectionFocus = false
-					s.settingsSectionFocusSig.Set(false)
+					s.settingsSectionFocus.Set(false)
 				})
 			}
 		})
@@ -427,7 +417,7 @@ func (s *Shell) settingsSubNavItem(pages []SettingsPage, index int, page Setting
 	c := ui.Current()
 	route := page.route()
 	selected := func() bool {
-		return s.settingsTabSig.Get() == route && s.settingsQuerySig.Get() == ""
+		return s.settingsTab.Get() == route && s.settingsQuery.Get() == ""
 	}
 	button := ui.ButtonBase().Key(portrait.BoxKey(portrait.JoinKey("settings-page-", route))).Group().
 		Role(ui.RoleTab).Label(page.Label).AccessSelected(selected).
@@ -483,11 +473,10 @@ func (s *Shell) settingsSubNavItem(pages []SettingsPage, index int, page Setting
 	})
 	if page.Plugin != "" {
 		ui.Effect(func() {
-			if selected() && s.settingsSectionFocusSig.Get() {
+			if selected() && s.settingsSectionFocus.Get() {
 				button.Focus()
 				c.Post(func() {
-					s.settingsSectionFocus = false
-					s.settingsSectionFocusSig.Set(false)
+					s.settingsSectionFocus.Set(false)
 				})
 			}
 		})
@@ -543,7 +532,7 @@ func (s *Shell) settingsPane(catalogMemo *ui.Memo[settingsCatalog], resolvedMemo
 		ui.DynamicOn(func() paneKey {
 			current := resolvedMemo.Get()
 			catalog := catalogMemo.Get()
-			qa := strings.TrimSpace(s.settingsQuerySig.Get()) != ""
+			qa := strings.TrimSpace(s.settingsQuery.Get()) != ""
 			detail := current.Plugin != "" && !qa
 			sections := 0
 			if detail {
@@ -611,8 +600,7 @@ func (s *Shell) settingsPane(catalogMemo *ui.Memo[settingsCatalog], resolvedMemo
 								Look: portrait.Link, Size: portrait.Sizes.Regular,
 							}).Style(style.Padding(0)).OnClick(func() {
 								s.OpenSettings("plugins")
-								s.settingsPluginRow = current.Plugin
-								s.settingsPluginRowSig.Set(current.Plugin)
+								s.settingsPluginRow.Set(current.Plugin)
 							})
 							ui.Text("/").Style(
 								portrait.Type.UI.Attr(),
@@ -674,19 +662,17 @@ func (s *Shell) settingsPane(catalogMemo *ui.Memo[settingsCatalog], resolvedMemo
 						portrait.SelectSpec{Label: catalog.plugins[current.Plugin] + " section", Width: portrait.Form.MenuMin})
 					selectSection.Key("settings-section-" + current.Plugin)
 					ui.Effect(func() {
-						if s.settingsSectionFocusSig.Get() {
+						if s.settingsSectionFocus.Get() {
 							selectSection.Focus()
 							c.Post(func() {
-								s.settingsSectionFocus = false
-								s.settingsSectionFocusSig.Set(false)
+								s.settingsSectionFocus.Set(false)
 							})
 						}
 					})
 				})
 			} else if detail {
 				c.Post(func() {
-					s.settingsSectionFocus = false
-					s.settingsSectionFocusSig.Set(false)
+					s.settingsSectionFocus.Set(false)
 				})
 			}
 			s.settingsBody(current, catalog, k.queryActive, scroll, false)
@@ -728,7 +714,7 @@ func (s *Shell) settingsBody(current SettingsPage, catalog settingsCatalog, quer
 						return
 					}
 					ui.Dynamic(func() {
-						text := s.settingsQuerySig.Get()
+						text := s.settingsQuery.Get()
 						searchState := &settingsSearchState{}
 						query := SettingsQuery{Text: text, state: searchState}
 						match := SettingsQuery{Text: text}

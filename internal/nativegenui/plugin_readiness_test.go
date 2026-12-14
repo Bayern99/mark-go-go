@@ -24,7 +24,7 @@ func TestGenUIPluginListReadsTheDetailAndPanelSnapshot(t *testing.T) {
 	}
 	for _, fixture := range fixtures {
 		t.Run(fixture.want, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			settings := workspace.DefaultSettings()
 			settings.GenUI.Backend = genui.BackendCodex
 			p := &panel{settings: settings}
@@ -79,7 +79,7 @@ func TestGenUIPluginListReadsTheDetailAndPanelSnapshot(t *testing.T) {
 }
 
 func TestGenUIPluginListReportsNotSetUp(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	p := &panel{settings: workspace.DefaultSettings()}
 	_, setUp := p.pluginReadiness()
 	if setUp {

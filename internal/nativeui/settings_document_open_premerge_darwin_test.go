@@ -61,7 +61,7 @@ func dismissSettingsOpenAlert(t *testing.T, w *Window, app *ui.Tester, title str
 			t.Error(err)
 		}
 	})
-	waitForFeedback(t, func() bool { return w.dialog == nil })
+	waitForFeedback(t, func() bool { return w.activeDialog() == nil })
 	assertSettingsStayOpen(t, app)
 }
 
@@ -145,7 +145,7 @@ func TestOpenFolderPickerOutcomesFromHome(t *testing.T) {
 
 	queueSettingsOpenReply(t, openReplies, settingsOpenReply{paths: []string{filepath.Join(t.TempDir(), "Missing")}})
 	runHomeCommand(app, "open folder")
-	waitForFeedback(t, func() bool { return w.failure != "" })
+	waitForFeedback(t, func() bool { return w.state.Message.Peek() != "" })
 	assertHomePage(t, w, app)
 
 	root := t.TempDir()
@@ -178,8 +178,7 @@ func TestOpenFolderRevealsFilesFromHome(t *testing.T) {
 		{name: "Outline and Markdown file", outline: true, documentName: "Fresh.md"},
 	} {
 		t.Run(probe.name, func(t *testing.T) {
-			_, _, w, app, _, openReplies := settingsOpenWorkspace(t)
-			host := w.host
+			host, _, w, app, _, openReplies := settingsOpenWorkspace(t)
 			showHomeFromSettings(t, host, w, app)
 			mygo.RunOnMain(func() {
 				w.shell.setHideSidebar(probe.hideSidebar)

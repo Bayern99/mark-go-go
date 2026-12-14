@@ -158,12 +158,7 @@ func (w *Window) pandocStatusChanged() {
 		}
 		w.notifyExportPreferenceChange()
 	}
-	if w.Native() != nil {
-		w.Native().Update(update)
-		return
-	}
-	if w.uiCtx != nil {
-		w.uiCtx.Post(update)
+	if w.surface.postOrUpdate(update) {
 		return
 	}
 	w.notifyExportPreferenceChange()
@@ -379,7 +374,7 @@ func (w *Window) showPandocDialogAsync(status pandoc.Status, keyboard bool) {
 		if failure := PandocFailureText(status); failure != "" {
 			body += "\n\n" + failure
 		}
-		w.showDialog(&windowDialog{kind: "pandoc", open: true, title: "Pandoc is required", body: body}, keyboard)
+		w.showDialog(newWindowDialog(windowDialog{kind: dialogPandoc, title: "Pandoc is required", body: body}), keyboard)
 	})
 }
 

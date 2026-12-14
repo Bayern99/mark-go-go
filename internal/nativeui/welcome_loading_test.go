@@ -52,7 +52,7 @@ func TestWelcomeActionsStayInPlaceWhenTheBackgroundArrives(t *testing.T) {
 					t.Fatal("failed to warm the outgoing plate")
 				}
 			}
-			shell := Shell{Plates: store, WindowID: windowID}
+			shell := newPlateShell(store, windowID)
 			model := homeModel()
 			state := NewShellState(model)
 			opened, created := 0, 0
@@ -92,7 +92,7 @@ func TestWelcomeActionsStayInPlaceWhenTheBackgroundArrives(t *testing.T) {
 			}
 
 			unblock()
-			awaitWelcomePlateResult(t, &shell)
+			awaitWelcomePlateResult(t, shell)
 			app.Frame()
 			mustWelcomeAccess(t, app, ui.RoleImage, plateName)
 			if got := welcomeRGB(app.Image(), probeX, probeY); got == paper || dark && got == outgoing {
@@ -133,7 +133,7 @@ func TestWelcomeKeepsTheFocusedActionAfterAnImageFailure(t *testing.T) {
 			pending := make(chan struct{})
 			unblock := sync.OnceFunc(func() { close(pending) })
 			t.Cleanup(unblock)
-			shell := Shell{Plates: plates.New(delayedWelcomePlate{FS: files, name: name, ready: pending}), WindowID: "failed-cover"}
+			shell := newPlateShell(plates.New(delayedWelcomePlate{FS: files, name: name, ready: pending}), "failed-cover")
 			created := 0
 			app := ui.NewTester(func() {
 				shell.MountModel(homeModel(), Actions{NewDocument: func() { created++ }}, Slots{})
@@ -147,7 +147,7 @@ func TestWelcomeKeepsTheFocusedActionAfterAnImageFailure(t *testing.T) {
 			before := mustWelcomeAccess(t, app, ui.RoleButton, "New Document").Bounds
 
 			unblock()
-			awaitWelcomePlateResult(t, &shell)
+			awaitWelcomePlateResult(t, shell)
 			app.Frame()
 			if _, ok := app.AccessByRole(ui.RoleImage, space.Label+" welcome plate"); ok {
 				t.Fatal("a failed decode produced a photograph")

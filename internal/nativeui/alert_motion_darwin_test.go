@@ -20,8 +20,19 @@ func TestOpenFilesFailureAlertFollowsMenuInput(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "Missing.md")
 			host.OpenFilePanel = func(mygo.OpenDialogOptions) ([]string, error) { return []string{path}, nil }
 			w.OpenFiles(keyboard)
-			assertAlertMotion(t, &Window{dialog: awaitDialog(t, w)}, "Could not open document", keyboard)
+			assertAlertMotionOnMain(t, awaitDialog(t, w), "Could not open document", keyboard)
 		})
+	}
+}
+
+func assertAlertMotionOnMain(t *testing.T, dialog *windowDialog, title string, instant bool) {
+	t.Helper()
+	var err error
+	mygo.RunOnMain(func() {
+		err = checkAlertMotion(t, dialog, title, instant)
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -29,10 +40,11 @@ func awaitDialog(t *testing.T, w *Window) *windowDialog {
 	t.Helper()
 	var alert windowDialog
 	waitForFeedback(t, func() bool {
-		if w.dialog == nil {
+		d := w.activeDialog()
+		if d == nil {
 			return false
 		}
-		alert = *w.dialog
+		alert = *d
 		return true
 	})
 	return &alert
@@ -46,7 +58,7 @@ func TestOpenRecentFailureAlertFollowsMenuInput(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, w := feedbackWorkspace(t, 0o600)
 			w.OpenRecentDocument(filepath.Join(t.TempDir(), "Missing.md"), keyboard)
-			assertAlertMotion(t, &Window{dialog: awaitDialog(t, w)}, "Could not open recent document", keyboard)
+			assertAlertMotionOnMain(t, awaitDialog(t, w), "Could not open recent document", keyboard)
 		})
 	}
 }
@@ -75,7 +87,7 @@ func TestQuitSessionFailureAlertFollowsMenuInput(t *testing.T) {
 			if !event.DefaultPrevented() {
 				t.Fatal("Quit did not wait for the session write")
 			}
-			assertAlertMotion(t, &Window{dialog: awaitDialog(t, w)}, "Could not quit Mark Go Go", keyboard)
+			assertAlertMotionOnMain(t, awaitDialog(t, w), "Could not quit Mark Go Go", keyboard)
 		})
 	}
 }
@@ -104,7 +116,7 @@ func TestCommandBarOpenFilesFailureAlertFollowsActionInput(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertAlertMotion(t, &Window{dialog: awaitDialog(t, w)}, "Could not open document", keyboard)
+			assertAlertMotionOnMain(t, awaitDialog(t, w), "Could not open document", keyboard)
 		})
 	}
 }

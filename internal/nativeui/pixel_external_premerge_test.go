@@ -31,7 +31,7 @@ func assertOverlaySettlesAtOnce(t *testing.T, app *ui.Tester, phase string) {
 func TestSettingsReplacesTheDocumentImmediately(t *testing.T) {
 	for _, entry := range []string{"shortcut", "gear", "command", "deep link"} {
 		t.Run(entry, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			model := libraryModel()
 			app := ui.NewTester(func() {
 				shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{})
@@ -81,7 +81,7 @@ func TestSettingsReplacesTheDocumentImmediately(t *testing.T) {
 }
 
 func TestSettingsPrimaryAndSubRailActiveCapsulesGlideOnPointerClick(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Feynman = true
 	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
@@ -130,7 +130,7 @@ func TestSettingsPrimaryAndSubRailActiveCapsulesGlideOnPointerClick(t *testing.T
 }
 
 func TestOutlineSelectionPersistsAndSlidesBetweenHeadings(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	model.Sections = []workspace.Section{
 		{ID: "s1", Heading: "Overview", Level: 1, Start: 0},
@@ -213,7 +213,7 @@ func TestCommandBarOpensAndClosesWithoutMotion(t *testing.T) {
 		{name: "pointer then outside click", pointer: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			state := nativeui.NewShellState(libraryModel())
 			app := ui.NewTester(func() {
 				shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
@@ -253,7 +253,7 @@ func TestSettingsMaterialSampleGroupsCastAShortShadow(t *testing.T) {
 			t.Run(string(appearance)+"/"+page.name, func(t *testing.T) {
 				model := libraryModel()
 				model.Appearance = appearance
-				shell := nativeui.Shell{}
+				shell := nativeui.NewShell()
 				shell.OpenSettings(page.name)
 				app := ui.NewTester(func() {
 					shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{})
@@ -291,7 +291,7 @@ func TestDocumentTabsRespondToPressWithoutWashingTheRowOnClose(t *testing.T) {
 		{name: "dark with reduced motion", tab: "One.md", visual: portrait.Dark, reduce: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			model := libraryModel()
 			model.Appearance = tc.visual
 			state := nativeui.NewShellState(model)
@@ -338,7 +338,7 @@ func TestDocumentTabsRespondToPressWithoutWashingTheRowOnClose(t *testing.T) {
 func TestEverySpaceTakesItsOwnAccent(t *testing.T) {
 	seen := map[[2]s.Color]string{}
 	for _, space := range portrait.Spaces {
-		var shell nativeui.Shell
+		shell := nativeui.NewShell()
 		model := libraryModel()
 		model.Spaces = map[string]string{"/library": space.Name}
 		model.Appearance = portrait.Dark
@@ -373,7 +373,7 @@ func TestNavigationControlsHavePressedFeedback(t *testing.T) {
 			model := libraryModel()
 			model.Navigation.Entries = []workspace.NavEntry{{ID: "one", Kind: "file", Name: "One.md", Path: "/library/One.md", DocumentID: "a"}}
 			state := nativeui.NewShellState(model)
-			var shell nativeui.Shell
+			shell := nativeui.NewShell()
 			app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 			app.Frame()
 			info, ok := app.AccessNamed(target)
@@ -406,7 +406,7 @@ func TestDocumentCapsuleSlidesOnlyForDocumentPointerActivation(t *testing.T) {
 			}},
 		}
 		state := nativeui.NewShellState(*m)
-		var shell nativeui.Shell
+		shell := nativeui.NewShell()
 		app := ui.NewTester(func() {
 			shell.Mount(state, nativeui.Actions{Activate: func(id string) {
 				m.Workspace.ActiveID = id

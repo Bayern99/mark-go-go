@@ -12,16 +12,44 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type commandPhase uint8
+type commandEvent uint8
 
 const (
-	commandClosed commandPhase = iota
-	commandOpening
-	commandActive
+	commandEventOpen commandEvent = iota
+	commandEventClose
+	commandEventToggle
 )
 
+type commandTransition struct {
+	nextOpen bool
+	changed  bool
+	opened   bool
+	closed   bool
+}
+
+func transitionCommandBar(open bool, ev commandEvent) commandTransition {
+	switch ev {
+	case commandEventOpen:
+		if open {
+			return commandTransition{nextOpen: true}
+		}
+		return commandTransition{nextOpen: true, changed: true, opened: true}
+	case commandEventClose:
+		if !open {
+			return commandTransition{nextOpen: false}
+		}
+		return commandTransition{nextOpen: false, changed: true, closed: true}
+	case commandEventToggle:
+		if open {
+			return commandTransition{nextOpen: false, changed: true, closed: true}
+		}
+		return commandTransition{nextOpen: true, changed: true, opened: true}
+	default:
+		return commandTransition{nextOpen: open}
+	}
+}
+
 type commandBar struct {
-	phase         commandPhase
 	open          *ui.Signal[bool]
 	query         *ui.Signal[string]
 	selectedIndex *ui.Signal[int]
@@ -36,16 +64,10 @@ type commandFilter string
 
 const sidebarFilter commandFilter = ""
 
-func (bar *commandBar) ensureSignals() {
-	if bar.open == nil {
-		bar.open = ui.NewSignal(bar.phase != commandClosed)
-	}
-	if bar.query == nil {
-		bar.query = ui.NewSignal("")
-	}
-	if bar.selectedIndex == nil {
-		bar.selectedIndex = ui.NewSignal(0)
-	}
+func initCommandBar(bar *commandBar) {
+	bar.open = ui.NewSignal(false)
+	bar.query = ui.NewSignal("")
+	bar.selectedIndex = ui.NewSignal(0)
 }
 
 func (s *Shell) setCommandFilter(a Actions, next commandFilter) {
@@ -54,7 +76,7 @@ func (s *Shell) setCommandFilter(a Actions, next commandFilter) {
 	}
 	s.command.filter = next
 	if next == sidebarFilter {
-		a.Filter(s.query)
+		a.Filter(s.query.Peek())
 	} else {
 		a.Filter(string(next))
 	}
@@ -76,52 +98,42 @@ type commandItem struct {
 const commandSearchLimit = 24
 
 func (bar *commandBar) visible() bool {
-	if bar.open != nil {
-		return bar.open.Peek()
-	}
-	return bar.phase != commandClosed
+	return bar.open.Peek()
 }
 
 func (bar *commandBar) visibleReactive() bool {
-	if bar.open != nil {
-		return bar.open.Get()
-	}
-	return bar.phase != commandClosed
+	return bar.open.Get()
 }
 
-func (bar *commandBar) transition(next commandPhase) {
-	bar.ensureSignals()
-	switch next {
-	case commandOpening:
-		if bar.phase != commandClosed {
-			return
-		}
-		bar.phase = commandOpening
-		bar.open.Set(true)
-	case commandActive:
-		if bar.phase != commandOpening {
-			return
-		}
-		bar.phase = commandActive
-	case commandClosed:
-		bar.phase = commandClosed
-		bar.filter = sidebarFilter
-		bar.selected = commandTarget{}
-		bar.selection.Reset()
-		bar.returnFocus = ui.Element{}
-		bar.query.Set("")
-		bar.selectedIndex.Set(0)
-		bar.open.Set(false)
+func (bar *commandBar) resetClosed() ui.Element {
+	returnFocus := bar.returnFocus
+	bar.filter = sidebarFilter
+	bar.selected = commandTarget{}
+	bar.selection.Reset()
+	bar.returnFocus = ui.Element{}
+	bar.query.Set("")
+	bar.selectedIndex.Set(0)
+	return returnFocus
+}
+
+func (s *Shell) openCommand(a Actions) {
+	tr := transitionCommandBar(s.command.open.Peek(), commandEventOpen)
+	if !tr.opened {
+		return
 	}
+	s.captureCommandFocus(a)
+	s.command.open.Set(true)
 }
 
 func (s *Shell) toggleCommand(a Actions) {
-	s.command.ensureSignals()
-	if s.command.visible() {
-		s.closeCommand(a)
-	} else {
+	tr := transitionCommandBar(s.command.open.Peek(), commandEventToggle)
+	if tr.opened {
 		s.captureCommandFocus(a)
-		s.command.transition(commandOpening)
+		s.command.open.Set(true)
+		return
+	}
+	if tr.closed {
+		s.closeCommand(a)
 	}
 }
 
@@ -148,10 +160,18 @@ func (s *Shell) captureCommandFocus(a Actions) {
 }
 
 func (s *Shell) closeCommand(a Actions) {
+	tr := transitionCommandBar(s.command.open.Peek(), commandEventClose)
+	if !tr.closed {
+		return
+	}
+	s.command.open.Set(false)
+	s.finishCommandClose(a)
+}
+
+func (s *Shell) finishCommandClose(a Actions) {
 	s.setCommandFilter(a, sidebarFilter)
-	returnFocus := s.command.returnFocus
-	s.command.transition(commandClosed)
-	if returnFocus.Valid() && s.settingsVisible == s.isSettingsOpen() {
+	returnFocus := s.command.resetClosed()
+	if returnFocus.Valid() && !s.settingsPanel.Peek().phase.transitioning() {
 		returnFocus.Focus()
 	}
 }
@@ -164,10 +184,7 @@ func (s *Shell) searchQuery(root string) string {
 }
 
 func (s *Shell) wantsSections() bool {
-	if s.outlineSig != nil && s.outlineSig.Peek() {
-		return true
-	}
-	return s.outline || s.command.visible()
+	return s.outline.Peek() || s.command.visible()
 }
 
 func (s *Shell) commandItems(m Model, a Actions, slots Slots, width float32) []commandItem {
@@ -188,10 +205,11 @@ func (s *Shell) commandItems(m Model, a Actions, slots Slots, width float32) []c
 		}
 	}
 
+	activeID := s.activeID.Peek()
 	labels := tabLabels(w.Documents)
 	docs := slices.Clone(w.Documents)
 	rank := func(id string) int {
-		if id == s.activeID {
+		if id == activeID {
 			return len(s.history) + len(docs)
 		}
 		if i := slices.Index(s.history, id); i >= 0 {
@@ -203,7 +221,7 @@ func (s *Shell) commandItems(m Model, a Actions, slots Slots, width float32) []c
 	for _, d := range docs {
 		d := d
 		detail := "Open document"
-		if d.ID == s.activeID {
+		if d.ID == activeID {
 			detail = "Current document"
 		}
 		if status := stateLabel(d.Edited, d.Conflict, d.Deleted, d.ReadOnly, d.Generating); status != "" {
@@ -251,7 +269,7 @@ func (s *Shell) commandItems(m Model, a Actions, slots Slots, width float32) []c
 					if found >= commandSearchLimit {
 						break
 					}
-					if hit.DocumentID == s.activeID && hit.DocumentID != "" {
+					if hit.DocumentID == activeID && hit.DocumentID != "" {
 						continue
 					}
 					items = append(items, commandItem{target: commandTarget{"path", hit.Path, heading.Offset}, icon: portrait.IconHash, title: heading.Text, detail: "Heading in " + hit.Name, run: func() {
@@ -337,7 +355,7 @@ func (s *Shell) commandItems(m Model, a Actions, slots Slots, width float32) []c
 		add(commandItem{icon: portrait.IconClockCounterClockwise, title: "Checkpoints", detail: "Compare or restore local versions", run: func() { s.setCheckpoints(true); s.checkpointsKeys.Flip() }})
 	}
 	sidebar := "Hide Sidebar"
-	if !s.sidebarDockedSig.Get() && s.openDrawerSig.Get() != drawerNavigation {
+	if !s.sidebarDocked.Get() && s.openDrawer.Get() != drawerNavigation {
 		sidebar = "Show Sidebar"
 	}
 	add(commandItem{icon: portrait.IconSidebar, title: sidebar, keywords: "navigation", keys: shortcutKeys(ui.Cmd, "0"), run: func() {
@@ -488,7 +506,6 @@ func (s *Shell) mountCommandBar(a Actions, slots Slots) {
 	c := ui.Current()
 	winSize := c.Size()
 	bar := &s.command
-	bar.ensureSignals()
 
 	ui.Watch(bar.open.Get, func(open, prev bool) {
 		if open && !prev {
@@ -497,8 +514,8 @@ func (s *Shell) mountCommandBar(a Actions, slots Slots) {
 			bar.selected = commandTarget{}
 			bar.selectedIndex.Set(0)
 		}
-		if !open && prev && bar.phase != commandClosed {
-			s.closeCommand(a)
+		if !open && prev {
+			s.finishCommandClose(a)
 		}
 	})
 
@@ -580,7 +597,6 @@ func (s *Shell) mountCommandBar(a Actions, slots Slots) {
 				input.Key("command query").FocusRing(false).AutoFocus().
 					Label("Search documents, headings and commands").
 					Style(commandInputFieldStyle)
-				bar.transition(commandActive)
 
 				input.OnChange(func() {
 					bar.selection.Reset()
@@ -619,15 +635,9 @@ func (s *Shell) mountCommandBar(a Actions, slots Slots) {
 					},
 				)
 				input.OnShortcut(ui.Cmd, ui.KeyK, func() {
-					if !s.commandOpenedAt.IsZero() && s.commandOpenedAt.Equal(c.Now()) {
-						return
-					}
 					s.toggleCommand(a)
 				})
 				input.OnShortcut(ui.Cmd, ui.KeyT, func() {
-					if !s.commandOpenedAt.IsZero() && s.commandOpenedAt.Equal(c.Now()) {
-						return
-					}
 					s.toggleCommand(a)
 				})
 				reactiveKbd(true, "esc")

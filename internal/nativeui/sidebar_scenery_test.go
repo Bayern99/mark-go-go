@@ -33,7 +33,7 @@ func TestSidebarSceneryReachesDockBottomAndClearsTheList(t *testing.T) {
 		last = addFile(i)
 	}
 	state := NewShellState(model)
-	var shell Shell
+	shell := NewShell()
 	var actions Actions
 	docked := ui.NewSignal(true)
 	space := spaceOf(model)
@@ -43,11 +43,10 @@ func TestSidebarSceneryReachesDockBottomAndClearsTheList(t *testing.T) {
 		t.Fatal("missing relief")
 	}
 	tok := portrait.Resolve(space, false)
-	shell.sidebarRelief = relief
+	shell.sidebarRelief.Set(relief)
 	app := ui.NewTester(func() {
 		applyTestTheme(space, portrait.Light)
 		shell.state = state
-		shell.ensureSignals()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tok.Colors.Paper)).Children(func() {
 			ui.Show(docked.Get, func() {
 				shell.sidebar(actions, true)
@@ -62,8 +61,7 @@ func TestSidebarSceneryReachesDockBottomAndClearsTheList(t *testing.T) {
 	if !ok || row.Offscreen {
 		t.Fatal("the last file is not visible without artwork")
 	}
-	shell.sidebarArtwork = true
-	shell.sidebarArtworkSig.Set(true)
+	shell.sidebarArtwork.Set(true)
 	app.Frame()
 	if painted, ok := app.AccessByRole(ui.RoleTreeItem, last); !ok || painted.Offscreen || painted.Bounds != row.Bounds {
 		t.Fatalf("enabling artwork moved or hid the last file: before %v, after %v", row.Bounds, painted.Bounds)
@@ -95,8 +93,7 @@ func TestSidebarSceneryReachesDockBottomAndClearsTheList(t *testing.T) {
 	app.Frame()
 	dense, _ := app.AccessByRole(ui.RoleTree, "Workspace files")
 	full := app.Image()
-	shell.sidebarArtwork = false
-	shell.sidebarArtworkSig.Set(false)
+	shell.sidebarArtwork.Set(false)
 	app.Frame()
 	if !bytes.Equal(full.Pix, app.Image().Pix) {
 		t.Fatal("artwork remained visible with a full Files tree")
@@ -119,14 +116,12 @@ func TestSidebarSceneryReachesDockBottomAndClearsTheList(t *testing.T) {
 		app.SetPreferences(scenario.prefs)
 		app.Advance(time.Second)
 		plain := app.Image()
-		shell.sidebarArtwork = true
-		shell.sidebarArtworkSig.Set(true)
+		shell.sidebarArtwork.Set(true)
 		app.Frame()
 		if !bytes.Equal(app.Image().Pix, plain.Pix) {
 			t.Errorf("artwork showed up in %s", scenario.name)
 		}
-		shell.sidebarArtwork = false
-		shell.sidebarArtworkSig.Set(false)
+		shell.sidebarArtwork.Set(false)
 	}
 	uitest.AssertReactiveClean(t, app)
 }

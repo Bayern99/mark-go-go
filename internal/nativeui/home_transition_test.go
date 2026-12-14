@@ -17,7 +17,7 @@ func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T
 	model.Workspace.HomePresentationPending = true
 	model.state.Apply(model.Model)
 	app.Frame()
-	if shell.homeEntryPhase.active() {
+	if shell.homeEntry.Peek().phase.active() {
 		t.Fatal("Workspace state started the transition before the explicit presentation")
 	}
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
@@ -29,7 +29,7 @@ func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T
 	shell.queueHomeWorkspaceEntry()
 	model.state.Apply(model.Model)
 	app.Frame()
-	if !shell.homeEntryPhase.active() || shell.homeEntryPlate == nil {
+	if st := shell.homeEntry.Peek(); !st.phase.active() || st.plate == nil {
 		t.Fatal("explicit FromHome presentation did not start the ordered entry transition")
 	}
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
@@ -39,7 +39,7 @@ func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T
 		t.Fatalf("starting the fade changed the background from %v to %v", heldPixel, openingPixel)
 	}
 	app.Advance(portrait.Motion.Scenery + 20*time.Millisecond)
-	if shell.homeEntryPhase.active() || shell.homeEntryPlate != nil {
+	if st := shell.homeEntry.Peek(); st.phase.active() || st.plate != nil {
 		t.Fatal("ordered transition did not settle")
 	}
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 0 {
@@ -58,14 +58,14 @@ func TestHomeWorkspaceEntryRapidReturnKeepsTheWelcomePlate(t *testing.T) {
 	showHomeWorkspaceEntryTarget(model)
 	app.Frame()
 	app.Advance(portrait.Motion.Scenery / 2)
-	if !shell.homeEntryPhase.active() {
+	if !shell.homeEntry.Peek().phase.active() {
 		t.Fatal("the return needs to interrupt a running fade")
 	}
 	model.Workspace.Page = workspace.WindowPageHome
 	model.state.Apply(model.Model)
 	app.Frame()
 	mustWelcomeAccess(t, app, ui.RoleImage, mustSpace(t, "MetalWater").Label+" welcome plate")
-	if shell.shownPlate != plate || shell.homeEntryPhase.active() || shell.homeEntryPlate != nil {
+	if st := shell.homeEntry.Peek(); shell.shownPlate != plate || st.phase.active() || st.plate != nil {
 		t.Fatal("returning Home replaced the live plate or kept the interrupted fade")
 	}
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
@@ -122,11 +122,11 @@ func TestHomeWorkspaceEntryDirectFallbacks(t *testing.T) {
 			model.Spaces[model.Workspace.Root] = tc.target
 			showHomeWorkspaceEntryTarget(model)
 			app.Frame()
-			if shell.homeEntryPhase.active() || shell.homeEntryPlate != nil || shell.homeEntryOpacity != 0 {
-				t.Fatalf("fallback started entry: active %v opacity %v plate %v", shell.homeEntryPhase.active(), shell.homeEntryOpacity, shell.homeEntryPlate != nil)
+			if st := shell.homeEntry.Peek(); st.phase.active() || st.plate != nil || st.opacity != 0 {
+				t.Fatalf("fallback started entry: active %v opacity %v plate %v", st.phase.active(), st.opacity, st.plate != nil)
 			}
 			mustWelcomeAccess(t, app, ui.RoleMain, "Document")
-			if tc.target != "MetalWater" && !shell.sceneryPhase.active() {
+			if tc.target != "MetalWater" && !shell.sceneryFade.Peek().phase.active() {
 				t.Fatal("changing Space did not use the ordinary scenery transition")
 			}
 			if tc.target == "MetalWater" {
@@ -145,7 +145,7 @@ func TestHomeWorkspaceEntryMissingPlateAndBusySlotsLandDirectly(t *testing.T) {
 		shell.queueHomeWorkspaceEntry()
 		showHomeWorkspaceEntryTarget(model)
 		app.Frame()
-		if shell.homeEntryPhase.active() || shell.homeEntryPlate != nil {
+		if st := shell.homeEntry.Peek(); st.phase.active() || st.plate != nil {
 			t.Fatal("missing source plate started an entry")
 		}
 		mustWelcomeAccess(t, app, ui.RoleMain, "Document")
@@ -164,7 +164,7 @@ func TestHomeWorkspaceEntryMissingPlateAndBusySlotsLandDirectly(t *testing.T) {
 		model := homeWorkspaceEntryModel("MetalWater", false)
 		model.DocumentText = ui.NewSignal("")
 		model.state = NewShellState(model.Model)
-		shell := &Shell{Plates: store, WindowID: windowID}
+		shell := newPlateShell(store, windowID)
 		app := ui.NewTester(func() {
 			shell.Mount(model.state, Actions{}, homeWorkspaceEntrySlots(model.DocumentText))
 		}, 1280, 820)
@@ -175,7 +175,7 @@ func TestHomeWorkspaceEntryMissingPlateAndBusySlotsLandDirectly(t *testing.T) {
 		shell.queueHomeWorkspaceEntry()
 		showHomeWorkspaceEntryTarget(&model)
 		app.Frame()
-		if shell.homeEntryPhase.active() || shell.homeEntryPlate != nil {
+		if st := shell.homeEntry.Peek(); st.phase.active() || st.plate != nil {
 			t.Fatal("busy cache started an entry")
 		}
 		if got := store.WindowFullCount(windowID); got != 0 {
@@ -191,8 +191,8 @@ func TestHomeWorkspaceEntryMatchesDarkPlateIdentity(t *testing.T) {
 	shell.queueHomeWorkspaceEntry()
 	showHomeWorkspaceEntryTarget(model)
 	app.Frame()
-	if !shell.homeEntryPhase.active() || !shell.homeEntryDark || shell.homeEntrySpace.PlateBase != "metal_water" {
-		t.Fatalf("dark entry identity = active %v dark %v base %q", shell.homeEntryPhase.active(), shell.homeEntryDark, shell.homeEntrySpace.PlateBase)
+	if st := shell.homeEntry.Peek(); !st.phase.active() || !st.dark || st.space.PlateBase != "metal_water" {
+		t.Fatalf("dark entry identity = active %v dark %v base %q", st.phase.active(), st.dark, st.space.PlateBase)
 	}
 	app.Advance(portrait.Motion.Scenery + 20*time.Millisecond)
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 0 {
@@ -222,7 +222,7 @@ func newHomeWorkspaceEntryApp(t *testing.T, windowID, spaceName string, dark boo
 	model := homeWorkspaceEntryModel(spaceName, dark)
 	model.DocumentText = ui.NewSignal("")
 	model.state = NewShellState(model.Model)
-	shell := &Shell{Plates: store, WindowID: windowID}
+	shell := newPlateShell(store, windowID)
 	if withPlate {
 		if _, ok := store.Full(windowID, mustSpace(t, spaceName), dark); !ok {
 			t.Fatal("failed to warm the Home plate")

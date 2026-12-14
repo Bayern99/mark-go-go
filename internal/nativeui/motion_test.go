@@ -20,7 +20,7 @@ func narrowShell(prefs ui.Preferences, model nativeui.Model) *ui.Tester {
 }
 
 func narrowShellActions(prefs ui.Preferences, model nativeui.Model, a nativeui.Actions) *ui.Tester {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	return ui.NewTesterWith(func() { shell.MountModel(model, a, nativeui.Slots{}) }, 480, 360, ui.TesterOptions{Preferences: prefs})
 }
 
@@ -210,7 +210,7 @@ func TestReducedMotionDrawersLandAtOnce(t *testing.T) {
 }
 
 func checkpointsShell(prefs ui.Preferences, restore func()) *ui.Tester {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	label := ui.NewSignal("")
 	model := nativeui.Model{Git: true, Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "One.md", ViewMode: "preview"}}}}
 	slots := nativeui.Slots{Checkpoints: func() {
@@ -522,7 +522,7 @@ func (source *motionDocument) positionCheck(t *testing.T, app *ui.Tester) func(s
 
 func TestDockedSidebarAnimatesOnPointerToggleAndLandsAtOnceForKeyboardAndReducedMotion(t *testing.T) {
 	t.Run("pointer collapse and expand", func(t *testing.T) {
-		var shell nativeui.Shell
+		shell := nativeui.NewShell()
 		model := libraryModel()
 		model.Workspace.Documents[0].ViewMode = "markdown"
 		source := newMotionDocument()
@@ -628,7 +628,7 @@ func TestDockedSidebarAnimatesOnPointerToggleAndLandsAtOnceForKeyboardAndReduced
 	})
 
 	t.Run("reduced motion lands at once", func(t *testing.T) {
-		var shell nativeui.Shell
+		shell := nativeui.NewShell()
 		model := libraryModel()
 		app := ui.NewTesterWith(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 		app.Frame()
@@ -652,7 +652,7 @@ func TestDockedSidebarAnimatesOnPointerToggleAndLandsAtOnceForKeyboardAndReduced
 }
 
 func TestSettingsCategoryMidFlightInterruptionSmoothlyRetargets(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	model := libraryModel()
 	app := ui.NewTester(func() {
 		shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{})

@@ -18,7 +18,7 @@ func openResearchDockModel() nativeui.Model {
 }
 
 func TestResearchDockKeepsTheDocumentMountedThroughReversal(t *testing.T) {
-	var shell nativeui.Shell
+	shell := nativeui.NewShell()
 	m := openResearchDockModel()
 	m.Workspace.Documents[0].ViewMode = "markdown"
 	state := nativeui.NewShellState(m)
@@ -81,7 +81,7 @@ func TestResearchDockKeepsTheDocumentMountedThroughReversal(t *testing.T) {
 
 func TestResearchDockSkipsMotionForShortcutsResizeAndReducedMotion(t *testing.T) {
 	for _, reduce := range []bool{false, true} {
-		var shell nativeui.Shell
+		shell := nativeui.NewShell()
 		state := nativeui.NewShellState(openResearchDockModel())
 		app := ui.NewTesterWith(func() {
 			shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})

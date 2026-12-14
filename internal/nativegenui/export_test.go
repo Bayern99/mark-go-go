@@ -20,7 +20,7 @@ import (
 )
 
 func TestOptionsShareReaderNotesPreference(t *testing.T) {
-	win := &nativeui.Window{}
+	win := testWindow()
 	panel := &panel{win: win}
 	view := &documentView{}
 	app := ui.NewTester(func() {
@@ -107,7 +107,7 @@ func TestLegacyViewExportIsRejectedBeforeSaving(t *testing.T) {
 			}
 			view := &documentView{options: true}
 			view.reading.Load(surface)
-			win := &nativeui.Window{}
+			win := testWindow()
 			panel := &panel{win: win}
 			saved := captureGenUISave(t)
 			previousNotify := genUINotify
@@ -179,7 +179,7 @@ func TestExportSnapshotCapturesNativeControlValues(t *testing.T) {
 	}
 
 	saved := captureGenUISave(t)
-	panel := &panel{win: &nativeui.Window{}}
+	panel := &panel{win: testWindow()}
 	panel.exportHTML(view, workspace.DocumentInfo{Path: "guide.md"}, false)
 	surface.Session.Set("$bound", "changed after snapshot")
 	surface.Session.SetField("", "Input", "Literal", "changed after snapshot")
@@ -210,7 +210,7 @@ func TestRealV3ExportLinksRepeatedIdenticalSections(t *testing.T) {
 	if len(view.notes) != 2 || view.notes[0].SectionID != view.notes[1].SectionID {
 		t.Fatalf("test sections do not share a content hash: %+v", view.notes)
 	}
-	win := &nativeui.Window{}
+	win := testWindow()
 	win.SetPreference(nativeui.ReaderNotesPreference, "on")
 	panel := &panel{win: win}
 	saved := captureGenUISave(t)
@@ -266,7 +266,7 @@ func assertGenUIExportFailureShowsAlert(t *testing.T, run func(*panel, *document
 	genUIChoosePath = func(*nativeui.Window, string, string) (string, error) {
 		return "", errors.New(detail)
 	}
-	win := &nativeui.Window{}
+	win := testWindow()
 	synctest.Test(t, func(t *testing.T) {
 		run(&panel{win: win}, view, workspace.DocumentInfo{Path: "guide.md"}, false)
 		synctest.Wait()
@@ -300,7 +300,7 @@ func TestLegacyViewPDFExportIsRejectedBeforePrintingOrSaving(t *testing.T) {
 			}
 			view := &documentView{}
 			view.reading.Load(surface)
-			panel := &panel{win: &nativeui.Window{}}
+			panel := &panel{win: testWindow()}
 			saved := captureGenUISavePDF(t)
 			previousPrint := nativeui.PrintPDF
 			prints := 0

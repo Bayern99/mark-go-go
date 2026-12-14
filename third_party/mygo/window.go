@@ -992,11 +992,13 @@ func (w *Window) settleShow() {
 func (w *Window) Close() { onMain(func() { w.close() }) }
 
 // close runs on the main thread and reports whether the window was closed.
-func (w *Window) close() bool {
+func (w *Window) close() bool { return w.closeFrom(false) }
+
+func (w *Window) closeFrom(keyboard bool) bool {
 	if w.native == nil {
 		return true
 	}
-	e := &CloseEvent{Window: w}
+	e := &CloseEvent{Window: w, Keyboard: keyboard}
 	fire1(&w.onClose, e)
 	if e.prevented {
 		return false

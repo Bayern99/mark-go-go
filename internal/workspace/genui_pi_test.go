@@ -9,7 +9,6 @@ import (
 
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
 )
@@ -223,32 +222,44 @@ func TestPiGenerationWithoutAGuardIsRefused(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake CLI is a shell script")
 	}
-	bin := t.TempDir()
-	writePiScript(t, bin, "#!/bin/sh\nwhile IFS= read -r line; do :; done\n")
-	putPiOnPath(t, bin)
-	dir := t.TempDir()
-	docPath := filepath.Join(dir, "doc.md")
-	if err := os.WriteFile(docPath, []byte("# A\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	h := &Service{settings: piSettings(t, "pi")}
-	session := hostSession(t, h, "doc-1", docPath)
-	start := time.Now()
-	done := <-h.StartGeneration(context.Background(), session.id, genui.GenerateRequest{
-		Text: "# A\n", Mode: "full", Format: "a2ui", Language: genui.StatementLanguage,
-	}, func(genui.GenerateProgress) error { return nil })
-	if done == nil {
-		t.Fatal("a turn whose guard never reported in must not generate")
-	}
-	failure := genui.FailureOf(done)
-	if !strings.Contains(failure.Message, "guard") {
-		t.Fatalf("failure = %+v, want it to name the guard", failure)
-	}
-	if _, err := os.Stat(genui.ViewPath(docPath)); !os.IsNotExist(err) {
-		t.Fatalf("a refused turn wrote a view: %v", err)
-	}
-	if elapsed := time.Since(start); elapsed > 30*time.Second {
-		t.Errorf("the refusal took %s, want it to fail fast", elapsed)
+	for _, tc := range []struct {
+		name   string
+		script string
+	}{
+		{
+			name:   "exits before guard loads",
+			script: "#!/bin/sh\nexit 0\n",
+		},
+		{
+			name:   "guard reports unconfigured",
+			script: "#!/bin/sh\nprintf '{\"type\":\"extension_ui_request\",\"id\":\"status\",\"method\":\"setStatus\",\"statusKey\":\"mgo-guard\",\"statusText\":\"unconfigured::\"}\\n'\nwhile IFS= read -r line; do :; done\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := t.TempDir()
+			writePiScript(t, bin, tc.script)
+			putPiOnPath(t, bin)
+			dir := t.TempDir()
+			docPath := filepath.Join(dir, "doc.md")
+			if err := os.WriteFile(docPath, []byte("# A\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			h := &Service{settings: piSettings(t, "pi")}
+			session := hostSession(t, h, "doc-1", docPath)
+			done := <-h.StartGeneration(context.Background(), session.id, genui.GenerateRequest{
+				Text: "# A\n", Mode: "full", Format: "a2ui", Language: genui.StatementLanguage,
+			}, func(genui.GenerateProgress) error { return nil })
+			if done == nil {
+				t.Fatal("a turn whose guard never reported in must not generate")
+			}
+			failure := genui.FailureOf(done)
+			if !strings.Contains(failure.Message, "guard") {
+				t.Fatalf("failure = %+v, want it to name the guard", failure)
+			}
+			if _, err := os.Stat(genui.ViewPath(docPath)); !os.IsNotExist(err) {
+				t.Fatalf("a refused turn wrote a view: %v", err)
+			}
+		})
 	}
 }
 

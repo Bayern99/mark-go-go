@@ -1,3 +1,5 @@
+//go:build premerge && !race
+
 package nativeui
 
 import (

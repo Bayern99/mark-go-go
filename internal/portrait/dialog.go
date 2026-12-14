@@ -30,7 +30,7 @@ func Confirm(open *ui.Signal[bool], spec ConfirmSpec) {
 		spec.CancelLabel = "Cancel"
 	}
 	if spec.Tone == (Tone{}) {
-		spec.Tone = defaultLightTokens.Tones.Danger
+		spec.Tone = Tone{kind: toneDanger}
 	}
 	ui.Watch(open.Get, func(now, was bool) {
 		if was && !now && spec.Return != nil && spec.Return.Valid() {

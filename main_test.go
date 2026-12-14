@@ -180,10 +180,10 @@ func TestFileMenuIncludesPDFExportAndPreferences(t *testing.T) {
 	if exportMenu == nil || len(exportMenu.Submenu) != 11 {
 		t.Fatalf("Export submenu = %+v", exportMenu)
 	}
-	if exportMenu.Submenu[0].Label != "HTML…" || exportMenu.Submenu[0].Click == nil {
+	if exportMenu.Submenu[0].Label != "HTML…" || exportMenu.Submenu[0].ClickWithKeyboard == nil {
 		t.Fatalf("HTML export item = %+v", exportMenu.Submenu[0])
 	}
-	if exportMenu.Submenu[1].Label != "PDF…" || exportMenu.Submenu[1].Click == nil {
+	if exportMenu.Submenu[1].Label != "PDF…" || exportMenu.Submenu[1].ClickWithKeyboard == nil {
 		t.Fatalf("PDF export item = %+v", exportMenu.Submenu[1])
 	}
 	for i, tc := range []struct{ id, label string }{
@@ -194,7 +194,7 @@ func TestFileMenuIncludesPDFExportAndPreferences(t *testing.T) {
 		{"export.markdown-latex", "LaTeX…"},
 	} {
 		item := exportMenu.Submenu[i+3]
-		if item.ID != tc.id || item.Label != tc.label || item.Subtitle != "Requires Pandoc" || item.Click == nil || item.Disabled {
+		if item.ID != tc.id || item.Label != tc.label || item.Subtitle != "Requires Pandoc" || item.ClickWithKeyboard == nil || item.Disabled {
 			t.Errorf("Pandoc export item %d = %+v", i, item)
 		}
 	}

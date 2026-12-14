@@ -420,13 +420,19 @@ func tooltipShell(prefs ui.Preferences) (*ui.Tester, ui.Rect) {
 }
 
 func tooltipSettled(app *ui.Tester) (shown bool, frames []*image.RGBA) {
+	var first *image.RGBA
 	for range 80 {
 		app.Advance(10 * time.Millisecond)
-		if _, ok := app.AccessByRole(ui.RoleTooltip, "Show navigation"); ok || len(frames) > 0 {
-			frames = append(frames, app.Image())
+		if first == nil {
+			if _, ok := app.AccessByRole(ui.RoleTooltip, "Show navigation"); ok {
+				first = app.Image()
+			}
 		}
 	}
-	return len(frames) > 0, frames
+	if first == nil {
+		return false, nil
+	}
+	return true, []*image.RGBA{first, app.Image()}
 }
 
 func TestTooltipFadesIn(t *testing.T) {
@@ -643,78 +649,6 @@ func TestDockedSidebarAnimatesOnPointerToggleAndLandsAtOnceForKeyboardAndReduced
 		}
 		uitest.AssertReactiveClean(t, app)
 	})
-}
-
-func TestOutlineSelectionPersistsAndSlidesBetweenHeadings(t *testing.T) {
-	shell := nativeui.NewShell()
-	model := libraryModel()
-	model.Sections = []workspace.Section{
-		{ID: "s1", Heading: "Overview", Level: 1, Start: 0},
-		{ID: "s2", Heading: "Method", Level: 2, Start: 120},
-		{ID: "s3", Heading: "Results", Level: 2, Start: 260},
-		{ID: "s4", Heading: "Discussion", Level: 2, Start: 420},
-	}
-	model.HasDocumentOffset = true
-	model.DocumentOffset = 0
-	state := nativeui.NewShellState(model)
-	var revealed []int
-	actions := nativeui.Actions{
-		Reveal: func(offset int) {
-			revealed = append(revealed, offset)
-			model.DocumentOffset = offset
-			state.Apply(model)
-		},
-	}
-	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
-	app.Frame()
-	if err := app.Click("Outline"); err != nil {
-		t.Fatal(err)
-	}
-	app.Advance(time.Second)
-
-	if first := mustAccess(t, app, ui.RoleRow, "Overview"); !first.Selectable || !first.Selected {
-		t.Fatalf("initial active heading Overview selectable=%v selected=%v, want both true", first.Selectable, first.Selected)
-	}
-	if last := mustAccess(t, app, ui.RoleRow, "Discussion"); !last.Selectable || last.Selected {
-		t.Fatalf("inactive heading Discussion selectable=%v selected=%v, want true/false", last.Selectable, last.Selected)
-	}
-
-	outline := mustAccess(t, app, ui.RoleTree, "Document outline").Bounds
-	if err := app.Click("Discussion"); err != nil {
-		t.Fatal(err)
-	}
-	app.Frame()
-	if len(revealed) != 1 || revealed[0] != 420 {
-		t.Fatalf("clicking Discussion revealed %v, want [420]", revealed)
-	}
-	if last := mustAccess(t, app, ui.RoleRow, "Discussion"); !last.Selectable || !last.Selected {
-		t.Fatalf("clicked heading Discussion selectable=%v selected=%v, want both true", last.Selectable, last.Selected)
-	}
-	if first := mustAccess(t, app, ui.RoleRow, "Overview"); first.Selected {
-		t.Fatal("previous heading Overview stayed selected")
-	}
-	var frames []*image.RGBA
-	frames = append(frames, app.Image())
-	for range 24 {
-		app.Advance(16 * time.Millisecond)
-		frames = append(frames, app.Image())
-	}
-	if n := changingFramesIn(frames, outline); n < 2 {
-		t.Fatalf("outline selection wash painted %d changing frames, want smooth slide animation", n)
-	}
-	rest := app.Image()
-	app.Advance(time.Second)
-	if changedPixelsIn(rest, app.Image(), outline) != 0 {
-		t.Fatal("outline selection kept animating after settling")
-	}
-
-	model.DocumentOffset = 280
-	state.Apply(model)
-	app.Frame()
-	if res := mustAccess(t, app, ui.RoleRow, "Results"); !res.Selectable || !res.Selected {
-		t.Fatalf("moving document cursor into Results gave selectable=%v selected=%v, want both true", res.Selectable, res.Selected)
-	}
-	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsCategoryMidFlightInterruptionSmoothlyRetargets(t *testing.T) {

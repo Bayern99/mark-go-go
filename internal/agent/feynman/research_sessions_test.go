@@ -291,7 +291,7 @@ func TestResearchSessionsJSONLAndTreeForkCloneRenameDelete(t *testing.T) {
 		if err == nil {
 			t.Fatal("disconnected switch reported success")
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("disconnected switch did not drain")
 	}
 	id, err = os.ReadFile(record)

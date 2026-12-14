@@ -59,42 +59,43 @@ type fakePermissionSpec struct {
 }
 
 type fakeSpec struct {
-	Thought              bool                    `json:"thought"`
-	Messages             []string                `json:"messages"`
-	ToolCalls            []fakeToolCallSpec      `json:"toolCalls"`
-	Permissions          []fakePermissionSpec    `json:"permissions"`
-	Models               []string                `json:"models"`
-	LegacyModels         bool                    `json:"legacyModels"`
-	BothModelPaths       bool                    `json:"bothModelPaths"`
-	InitialModel         string                  `json:"initialModel"`
-	ThoughtValues        []string                `json:"thoughtValues"`
-	ThoughtCurrent       string                  `json:"thoughtCurrent"`
-	ThoughtModels        []string                `json:"thoughtModels"`
-	ThoughtID            string                  `json:"thoughtId"`
-	ThoughtStuck         bool                    `json:"thoughtStuck"`
-	ThoughtCategory      string                  `json:"thoughtCategory"`
-	ConfigUpdate         bool                    `json:"configUpdate"`
-	Out                  string                  `json:"out"`
-	OutChunks            []string                `json:"outChunks"`
-	OutChunkDelayMS      int                     `json:"outChunkDelayMs"`
-	OutSize              int64                   `json:"outSize"`
-	OutSymlink           string                  `json:"outSymlink"`
-	Hang                 bool                    `json:"hang"`
-	HoldPipes            bool                    `json:"holdPipes"`
-	AnswerCancel         bool                    `json:"answerCancel"`
-	CancelReplyDelayMS   int                     `json:"cancelReplyDelayMs"`
-	ExitAfterPrompt      bool                    `json:"exitAfterPrompt"`
-	UniqueSessions       bool                    `json:"uniqueSessions"`
-	SessionClose         bool                    `json:"sessionClose"`
-	Silent               string                  `json:"silent"`
-	EmptySessionID       bool                    `json:"emptySessionId"`
-	ModelMismatch        bool                    `json:"modelMismatch"`
-	BareConfigResponse   bool                    `json:"bareConfigResponse"`
-	ConfigUpdateModel    string                  `json:"configUpdateModel"`
-	ForeignSessionEvents bool                    `json:"foreignSessionEvents"`
-	ProtocolVersion      int                     `json:"protocolVersion"`
-	Crash                string                  `json:"crash"`
-	Errors               map[string]fakeRPCError `json:"errors"`
+	Thought                      bool                    `json:"thought"`
+	Messages                     []string                `json:"messages"`
+	ToolCalls                    []fakeToolCallSpec      `json:"toolCalls"`
+	Permissions                  []fakePermissionSpec    `json:"permissions"`
+	Models                       []string                `json:"models"`
+	LegacyModels                 bool                    `json:"legacyModels"`
+	BothModelPaths               bool                    `json:"bothModelPaths"`
+	InitialModel                 string                  `json:"initialModel"`
+	ThoughtValues                []string                `json:"thoughtValues"`
+	ThoughtCurrent               string                  `json:"thoughtCurrent"`
+	ThoughtModels                []string                `json:"thoughtModels"`
+	ThoughtID                    string                  `json:"thoughtId"`
+	ThoughtStuck                 bool                    `json:"thoughtStuck"`
+	ThoughtCategory              string                  `json:"thoughtCategory"`
+	ConfigUpdate                 bool                    `json:"configUpdate"`
+	Out                          string                  `json:"out"`
+	OutChunks                    []string                `json:"outChunks"`
+	OutChunkDelayMS              int                     `json:"outChunkDelayMs"`
+	WaitForCancelAfterFirstChunk bool                    `json:"waitForCancelAfterFirstChunk"`
+	OutSize                      int64                   `json:"outSize"`
+	OutSymlink                   string                  `json:"outSymlink"`
+	Hang                         bool                    `json:"hang"`
+	HoldPipes                    bool                    `json:"holdPipes"`
+	AnswerCancel                 bool                    `json:"answerCancel"`
+	CancelReplyDelayMS           int                     `json:"cancelReplyDelayMs"`
+	ExitAfterPrompt              bool                    `json:"exitAfterPrompt"`
+	UniqueSessions               bool                    `json:"uniqueSessions"`
+	SessionClose                 bool                    `json:"sessionClose"`
+	Silent                       string                  `json:"silent"`
+	EmptySessionID               bool                    `json:"emptySessionId"`
+	ModelMismatch                bool                    `json:"modelMismatch"`
+	BareConfigResponse           bool                    `json:"bareConfigResponse"`
+	ConfigUpdateModel            string                  `json:"configUpdateModel"`
+	ForeignSessionEvents         bool                    `json:"foreignSessionEvents"`
+	ProtocolVersion              int                     `json:"protocolVersion"`
+	Crash                        string                  `json:"crash"`
+	Errors                       map[string]fakeRPCError `json:"errors"`
 }
 
 type fakeRPCError struct {
@@ -569,6 +570,20 @@ func fakePlayScenario(spec *fakeSpec, cwd, sessionID string, nextID *int64, send
 				break
 			}
 			_ = file.Sync()
+			if i == 0 && spec.WaitForCancelAfterFirstChunk {
+				for in.Scan() {
+					var m struct {
+						Method string `json:"method"`
+					}
+					if json.Unmarshal(bytes.TrimSpace(in.Bytes()), &m) == nil && m.Method == "session/cancel" {
+						logf(map[string]any{"type": "cancelled"})
+						_ = file.Close()
+						os.Exit(0)
+					}
+				}
+				_ = file.Close()
+				os.Exit(0)
+			}
 			if i+1 < len(spec.OutChunks) && spec.OutChunkDelayMS > 0 {
 				time.Sleep(time.Duration(spec.OutChunkDelayMS) * time.Millisecond)
 			}
@@ -1195,7 +1210,7 @@ func TestCancellingAStatementPreviewLeavesThePreviousSidecarUntouched(t *testing
 			`{"sources":{},"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"view","catalogId":"markgogo.dev:genui/v3","components":["root = Col([Text(\"Provisional\")])",`,
 			`"later = Text(\"Never committed\")"]}}]}`,
 		},
-		OutChunkDelayMS: 1000,
+		WaitForCancelAfterFirstChunk: true,
 	}
 	const previous = "previous sidecar\n"
 	ctx, cancel := context.WithCancel(context.Background())

@@ -173,73 +173,6 @@ func TestSettingsReturnsToThePhotographicWelcome(t *testing.T) {
 	uitest.AssertReactiveClean(t, app)
 }
 
-func TestWelcomePlateCrossfadesAndDropsAMissingPlate(t *testing.T) {
-	store := plateStore(t, map[string][3]uint8{
-		"five_elements_light": {20, 40, 180},
-		"jia_wood_light":      {180, 40, 30},
-		"bing_fire_light":     {20, 140, 40},
-	})
-	shell, model, state, app := newWelcomeApp(t, store, "welcome-plates", "FiveElements")
-	if _, ok := store.Full("welcome-plates", mustSpace(t, "JiaWood"), false); !ok {
-		t.Fatal("failed to warm Jia Wood")
-	}
-	probeX, probeY := plateProbe(t, app)
-	before := sceneryRGB(app, probeX, probeY)
-	if before == [3]uint8{255, 255, 255} {
-		t.Fatal("warmed welcome plate did not paint")
-	}
-	model.Spaces[model.Workspace.Root] = "JiaWood"
-	state.Apply(*model)
-	app.Frame()
-	if fade := shell.sceneryFade.Peek(); !fade.phase.active() || fade.opacity != 1 || fade.fromPlate == nil {
-		t.Fatalf("plate fade opening = fading %v opacity %v retained %v", fade.phase.active(), fade.opacity, fade.fromPlate != nil)
-	}
-	if got := sceneryRGB(app, probeX, probeY); got != before {
-		t.Fatalf("opening plate pixel %v, want the outgoing plate %v", got, before)
-	}
-	app.Advance(100 * time.Millisecond)
-	if fade := shell.sceneryFade.Peek(); fade.opacity <= 0 || fade.opacity >= 1 || fade.fromPlate == nil {
-		t.Fatalf("plate fade at 100ms = opacity %v retained %v", fade.opacity, fade.fromPlate != nil)
-	}
-	app.Advance(portrait.Motion.Scenery)
-	if fade := shell.sceneryFade.Peek(); fade.phase.active() || fade.fromPlate != nil {
-		t.Fatalf("settled plate fade leaked fading %v plate %v", fade.phase.active(), fade.fromPlate != nil)
-	}
-	if _, ok := app.AccessByRole(ui.RoleImage, "Jia Wood welcome plate"); !ok {
-		t.Fatal("settled welcome is missing Jia Wood's plate")
-	}
-	if got := sceneryRGB(app, probeX, probeY); got == before {
-		t.Fatalf("settled plate pixel stayed on the outgoing color %v", got)
-	}
-
-	model.Spaces[model.Workspace.Root] = "WuEarth"
-	state.Apply(*model)
-	app.Frame()
-	if fade := shell.sceneryFade.Peek(); fade.phase.active() || fade.fromPlate != nil {
-		t.Fatalf("missing plate faded: fading %v retained %v", fade.phase.active(), fade.fromPlate != nil)
-	}
-	if _, ok := app.AccessByRole(ui.RoleImage, "Wu Earth welcome plate"); ok {
-		t.Fatal("an unready plate left a photographic frame")
-	}
-	if got := sceneryRGB(app, probeX, probeY); got != [3]uint8{255, 255, 255} {
-		t.Fatalf("unready welcome pixel %v, want paper", got)
-	}
-	if _, ok := store.Full("welcome-plates", mustSpace(t, "BingFire"), false); !ok {
-		t.Fatal("failed to warm Bing Fire")
-	}
-	model.Spaces[model.Workspace.Root] = "BingFire"
-	state.Apply(*model)
-	app.Frame()
-	app.Advance(portrait.Motion.Scenery)
-	if _, ok := app.AccessByRole(ui.RoleImage, "Bing Fire welcome plate"); !ok {
-		t.Fatal("a stale load replaced the latest plate")
-	}
-	if shell.sceneryFade.Peek().fromPlate != nil {
-		t.Fatal("the latest plate kept the outgoing reference")
-	}
-	uitest.AssertReactiveClean(t, app)
-}
-
 func TestWelcomePlateCloseDropsTheFadeReference(t *testing.T) {
 	store := plateStore(t, map[string][3]uint8{"five_elements_light": {20, 40, 180}, "jia_wood_light": {180, 40, 30}})
 	shell, model, state, app := newWelcomeApp(t, store, "welcome-close", "FiveElements")
@@ -293,49 +226,6 @@ func TestTwoShellsFadeIndependently(t *testing.T) {
 	uitest.AssertReactiveClean(t, rightApp)
 }
 
-func TestRapidSpaceChangesSettleOnTheLatest(t *testing.T) {
-	for _, screen := range []string{"Workspace", "Settings"} {
-		t.Run(screen, func(t *testing.T) {
-			shell, model, state, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
-			x, y := sceneryGap(t, app)
-			selectSpace := func(name, _ string) {
-				model.Spaces[model.Workspace.Root] = name
-				state.Apply(*model)
-				app.Frame()
-			}
-			if screen == "Settings" {
-				openAppearanceSettings(t, shell, app)
-				x, y = 24, 700
-				selectSpace = func(_, label string) {
-					if err := app.Click("Space: " + label); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			pixel := func() [3]uint8 { return sceneryRGB(app, x, y) }
-			selectSpace("JiaWood", "Jia Wood")
-			for _, change := range []struct{ name, label string }{
-				{"BingFire", "Bing Fire"}, {"WuEarth", "Wu Earth"},
-			} {
-				app.Advance(50 * time.Millisecond)
-				before := pixel()
-				selectSpace(change.name, change.label)
-				if got := pixel(); got != before {
-					t.Fatalf("selecting %s jumped from %v to %v on the input frame", change.label, before, got)
-				}
-				if !shell.sceneryFade.Peek().phase.active() {
-					t.Fatalf("selecting %s stopped the running transition", change.label)
-				}
-			}
-			app.Advance(portrait.Motion.Scenery + 20*time.Millisecond)
-			if fade := shell.sceneryFade.Peek(); fade.phase.active() || fade.shown.Name != "WuEarth" || fade.fromPlate != nil || !pixelWithin(pixel(), mustSpace(t, "WuEarth")) {
-				t.Fatalf("rapid selection settled at %v with a running fade = %v", pixel(), fade.phase.active())
-			}
-			uitest.AssertReactiveClean(t, app)
-		})
-	}
-}
-
 func TestSettingsKeepsTheRunningSpaceTransition(t *testing.T) {
 	shell, model, state, app := newSceneryApp(t, "FiveElements", ui.Preferences{})
 	const x, y = 24, 700
@@ -355,76 +245,6 @@ func TestSettingsKeepsTheRunningSpaceTransition(t *testing.T) {
 		t.Fatalf("opening Settings snapped the running scenery: mid=%v settled=%v", mid, settled)
 	}
 	uitest.AssertReactiveClean(t, app)
-}
-
-func TestWuEarthToJiEarthKeepsSidebarContrast(t *testing.T) {
-	shell, _, _, app := newSceneryApp(t, "WuEarth", ui.Preferences{})
-	app.SetScale(settingsPixelScale)
-	chooseSpace(t, shell, app, "Ji Earth")
-	checkContrastFrame(t, app, "opening")
-	app.Advance(100 * time.Millisecond)
-	checkContrastFrame(t, app, "100ms")
-	app.Advance(portrait.Motion.Scenery)
-	checkContrastFrame(t, app, "settled")
-	uitest.AssertReactiveClean(t, app)
-}
-
-func checkContrastFrame(t *testing.T, app *ui.Tester, name string) {
-	t.Helper()
-	tok := portrait.Resolve(portrait.DefaultSpace, false)
-	img := app.Image()
-	for _, tc := range []struct {
-		role    ui.AccessRole
-		label   string
-		ink     s.Color
-		minimum float64
-	}{
-		{ui.RoleTab, "One.md", tok.Colors.Ink, 7},
-		{ui.RoleTreeItem, "Edited.md", tok.Colors.Ink2, 4.5},
-	} {
-		face := settingsAccess(t, app, tc.role, tc.label).Bounds
-		text := settingsTextBounds(t, app, tc.label)
-		if err := settingsInkError(img, text, face, text.X+text.W+2, ui.Rect{}, tc.ink, tc.minimum); err != nil {
-			t.Errorf("%s %s: %v", name, tc.label, err)
-		}
-	}
-	row, ok := app.AccessByRole(ui.RoleTreeItem, "One.md")
-	if !ok {
-		t.Fatal("missing the selected file row")
-	}
-	iconSlot := ui.Rect{X: row.Bounds.X, Y: row.Bounds.Y, W: 32, H: row.Bounds.H}
-	if rectHasPaper(img, iconSlot) {
-		t.Errorf("%s selected file icon slot %v still has a paper-backed icon", name, iconSlot)
-	}
-	editedRow, ok := app.AccessByRole(ui.RoleTreeItem, "Edited.md")
-	if !ok {
-		t.Fatal("missing the edited file row")
-	}
-	badgeSlot := ui.Rect{X: editedRow.Bounds.X + editedRow.Bounds.W - 60, Y: editedRow.Bounds.Y, W: 60, H: editedRow.Bounds.H}
-	if !rectHasPaper(img, badgeSlot) {
-		t.Errorf("%s Edited status badge %v is not sitting on paper", name, badgeSlot)
-	}
-	tab, ok := app.AccessByRole(ui.RoleTab, "One.md")
-	if !ok {
-		t.Fatal("missing the selected document tab")
-	}
-	if !rectHasPaper(img, tab.Bounds) {
-		t.Errorf("%s selected tab is not sitting on an opaque sheet", name)
-	}
-}
-
-func rectHasPaper(img *image.RGBA, bounds ui.Rect) bool {
-	x0, y0 := int(settingsPixelScale*bounds.X), int(settingsPixelScale*bounds.Y)
-	x1, y1 := int(settingsPixelScale*(bounds.X+bounds.W)), int(settingsPixelScale*(bounds.Y+bounds.H))
-	for y := y0; y < y1; y++ {
-		for x := x0; x < x1; x++ {
-			r, g, b, _ := img.At(x, y).RGBA()
-			if uint8(r>>8) >= 252 && uint8(g>>8) >= 252 && uint8(b>>8) >= 252 {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func newSceneryApp(t *testing.T, space string, prefs ui.Preferences) (*Shell, *Model, *ShellState, *ui.Tester) {

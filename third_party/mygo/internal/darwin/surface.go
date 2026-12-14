@@ -144,13 +144,22 @@ type surface struct {
 	link     id // CADisplayLink (macOS 14), nil before
 	// linkHasRateRange reports whether s.link accepts setPreferredFrameRateRange:.
 	linkHasRateRange bool
-	// linkState tracks whether the display link runs, whether its next tick
-	// draws a frame, whether a paced frame is deferred awaiting a drawable,
-	// and the active ProMotion CAFrameRateRange.
+	// The display link runs while frames follow each other (linkState.running),
+	// and linkState.due is whether its next tick draws one; linkState also holds
+	// the active ProMotion CAFrameRateRange. Without a display link,
+	// a timer paces frames at the display's rate: timing is true while
+	// one is due. lastFrame is when the last frame began, and framePass
+	// the pass of the run loop that drew it (caPass); resized tells that
+	// the view changed size or scale since.
 	linkState linkState
 	clock     presentClock
 	fps       float64 // asked for with SetFrameRate, 0 for the display's
 	links     int     // display links made, for tests (TestSurfaceLinks)
+	// linkState.deferred tells that the content left the last paced frame to draw
+	// later (FrameNow): the link keeps running meanwhile. soon tracks
+	// a frame waiting for the backend's queue (drawSoon), asked for after
+	// lastFrame, and drawn tells that the content's first frame reached
+	// the surface (FirstFrame).
 	timing    bool
 	soon      pendingFrame
 	drawn     bool
@@ -500,17 +509,25 @@ func (s *surface) RequestFrame() {
 	// ever emptying, and the main thread in it.
 	if s.link != 0 && sendBool(s.w.win, "isVisible") {
 		if !s.drawn {
-			// The first frame draws at once: the link does not tick for a
-			// window made hidden, which that frame makes ready to show
-			// (OnReadyToShow).
+			// The first frame draws at once all the same: the link does
+			// not tick for a window made hidden, which that frame makes
+			// ready to show (OnReadyToShow).
 			s.drawSoon(frameImmediate)
 			return
 		}
 		fps := s.RefreshRate()
 		if s.linkState.canDrawAfterPause(time.Since(s.lastFrame), fps) && s.visible() {
+			// After a pause, the frame draws at once, in this pass of the
+			// run loop (drawSoon). A window out of sight waits for the
+			// link, which ticks once it shows: AppKit draws the views of
+			// hidden windows too.
 			s.drawSoon(framePaced)
 			return
 		}
+		// Frames that follow each other draw at the display's
+		// refreshes; the link keeps running while they come, rather
+		// than pausing after each, which costs a call to the window
+		// server.
 		s.linkState.request(fps, s.applyRateRange, s.setLinkPaused)
 		return
 	}
@@ -557,18 +574,38 @@ func (s *surface) FirstFrame() { s.drawn = true }
 
 var _ platform.FirstFrameSurface = (*surface)(nil)
 
-// AppKit cannot present a modal sheet from inside a display transaction (#883).
+// drawSoon draws a frame in this pass of the run loop, from the backend's
+// queue, before Core Animation commits the pass's transaction, rather than
+// when AppKit displays the view: AppKit displays views in a run loop
+// observer, committing the transaction, and a frame drawn there runs the
+// app's code, as a button's Clicked, inside it. CFRunLoop runs no observer
+// again while it is in it, so a modal panel or sheet the code shows, and
+// waits for (Dialog.Open), runs a run loop of its own in which AppKit
+// displays nothing and Core Animation commits nothing: the panel never
+// shows, and runModal gives up, or the sheet never ends (#883). Only
+// frames AppKit asks for, as a resize's, which must draw with the
+// window's change, draw there (updateLayer).
+//
+// A frame drawn while one waits, as AppKit's display of the view draws
+// the first frame of a window ordered in, drew what that one would, which
+// then draws nothing; one asked for after it, as once the window shows
+// (SurfaceShown), still draws: the frame waiting draws it, rather than
+// none, which would stop what moves for good.
 func (s *surface) drawSoon(mode frameRequest) {
 	if !s.soon.request(mode, s.lastFrame) {
 		return
 	}
 	s.w.b.post(func() {
+		// A frame drawn since the last ask, as a resize's, drew what
+		// this one would.
 		mode := s.soon.take(s.lastFrame)
 		if mode == frameNone || s.w.b.surfaceOf(s.view) != s {
 			return
 		}
 		if s.link != 0 && s.resized && s.presentsWithTransaction() {
-			// The first resize after a transaction must be presented on the next display tick.
+			// A frame for a new size after one presented with the
+			// transaction, drawn in a pass of its own, does not show
+			// (updateLayer): the link's next tick draws it.
 			s.lastFrame = time.Now()
 			s.RequestFrame()
 			return
@@ -1452,6 +1489,8 @@ func registerSurfaceClass() {
 				return
 			}
 			if !s.linkState.tick(s.applyRateRange, s.setLinkPaused) {
+				// No frame was asked for since the last refresh, nor
+				// does the content wait to draw the last one.
 				return
 			}
 			if sendBool(send(self, "layer"), "needsDisplay") && (s.resized || !s.drawn || send(self, "inLiveResize") != 0) {

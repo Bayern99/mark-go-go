@@ -765,7 +765,7 @@ func nativeCommandName(role mygo.MenuRole) (string, bool) {
 	}
 }
 
-func (h *Service) InterceptCommand(role mygo.MenuRole, doc *mygo.Document[string], win *mygo.Window) bool {
+func (h *Service) InterceptCommand(role mygo.MenuRole, doc *mygo.Document[string], win *mygo.Window, keyboard bool) bool {
 	if doc == nil {
 		return false
 	}
@@ -780,7 +780,7 @@ func (h *Service) InterceptCommand(role mygo.MenuRole, doc *mygo.Document[string
 	if !matchesVisibleDocument {
 		return true
 	}
-	_ = CommandRequested.Emit(win, NativeCommand{ID: doc.ID(), Command: cmd, Keyboard: mygo.MenuActivationByKeyboard()})
+	_ = CommandRequested.Emit(win, NativeCommand{ID: doc.ID(), Command: cmd, Keyboard: keyboard})
 	return true
 }
 
@@ -841,14 +841,14 @@ func setMenuItemRoleEnabled(it *mygo.MenuItem, role mygo.MenuRole, on bool) {
 	}
 }
 
-func (h *Service) InterceptWindowClose(win *mygo.Window) bool {
+func (h *Service) InterceptWindowClose(win *mygo.Window, keyboard bool) bool {
 	h.mu.Lock()
 	skip := h.quit.quitting()
 	h.mu.Unlock()
 	if skip {
 		return false
 	}
-	_ = CommandRequested.Emit(win, NativeCommand{Command: "closeWorkspace", Keyboard: mygo.MenuActivationByKeyboard()})
+	_ = CommandRequested.Emit(win, NativeCommand{Command: "closeWorkspace", Keyboard: keyboard})
 	return true
 }
 

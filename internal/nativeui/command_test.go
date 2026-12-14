@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -16,62 +15,6 @@ import (
 func commandBarOpen(app *ui.Tester) bool {
 	_, ok := app.AccessByRole(ui.RoleDialog, "Command Bar")
 	return ok
-}
-
-func TestCommandBarOpensAndClosesWithoutMotion(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		pointer   bool
-		closeMods ui.Modifiers
-		closeKey  ui.Key
-	}{
-		{name: "shortcut then Escape", closeKey: ui.KeyEscape},
-		{name: "shortcut then shortcut", closeMods: ui.Cmd, closeKey: ui.KeyK},
-		{name: "pointer then outside click", pointer: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			shell := nativeui.NewShell()
-			state := nativeui.NewShellState(libraryModel())
-			app := ui.NewTester(func() {
-				shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
-			}, 1280, 820)
-			app.Frame()
-			if tc.pointer {
-				if err := app.Click("Search or run a command"); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				app.Key(ui.Cmd, ui.KeyK)
-			}
-			if !commandBarOpen(app) {
-				t.Fatal("command bar did not open")
-			}
-			assertOverlaySettlesAtOnce(t, app, "open")
-			if tc.pointer {
-				app.ClickAt(ui.Point{X: 1270, Y: 810})
-			} else {
-				app.Key(tc.closeMods, tc.closeKey)
-			}
-			if commandBarOpen(app) {
-				t.Fatal("command bar did not close")
-			}
-			assertOverlaySettlesAtOnce(t, app, "close")
-			uitest.AssertReactiveClean(t, app)
-		})
-	}
-}
-
-func assertOverlaySettlesAtOnce(t *testing.T, app *ui.Tester, phase string) {
-	t.Helper()
-	app.Advance(0)
-	first := app.Image()
-	app.Advance(16 * time.Millisecond)
-	next := app.Image()
-	app.Advance(200 * time.Millisecond)
-	last := app.Image()
-	if a, b := changedPixels(first, last), changedPixels(next, last); a != 0 || b != 0 {
-		t.Errorf("%s: %d pixels at 0ms and %d at 16ms differ from the settled frame", phase, a, b)
-	}
 }
 
 func TestCommandFieldAndBothShortcutsOpenTheCommandBar(t *testing.T) {

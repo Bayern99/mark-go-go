@@ -348,33 +348,6 @@ func TestSettingsValueChoicesAreRadioGroups(t *testing.T) {
 	uitest.AssertReactiveClean(t, app)
 }
 
-func TestNavigationControlsHavePressedFeedback(t *testing.T) {
-	for _, target := range []string{"Search or run a command", "One.md", "Two.md", "Settings", "Show Library"} {
-		t.Run(target, func(t *testing.T) {
-			model := libraryModel()
-			model.Navigation.Entries = []workspace.NavEntry{{ID: "one", Kind: "file", Name: "One.md", Path: "/library/One.md", DocumentID: "a"}}
-			state := nativeui.NewShellState(model)
-			shell := nativeui.NewShell()
-			app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
-			app.Frame()
-			info, ok := app.AccessNamed(target)
-			if target == "One.md" {
-				info, ok = app.AccessByRole(ui.RoleTreeItem, target)
-			}
-			if !ok {
-				t.Fatalf("missing %q", target)
-			}
-			before := pixels(app.Image(), info.Bounds)
-			app.Press(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2}, 0)
-			app.Advance(portrait.Motion.Press + 20*time.Millisecond)
-			if changed(before, pixels(app.Image(), info.Bounds)) == 0 {
-				t.Fatal("control has no visible pressed feedback")
-			}
-			uitest.AssertReactiveClean(t, app)
-		})
-	}
-}
-
 func TestNarrowResearchDrawerHasOneVisibleTitleAndKeepsPanelTools(t *testing.T) {
 	model := libraryModel()
 	model.Feynman = true

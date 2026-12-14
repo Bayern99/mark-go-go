@@ -113,7 +113,7 @@ func TestGroupCloseConfirmationDoesNotBlockPreparedQuit(t *testing.T) {
 func TestClearedDocumentSelectionBlocksNativeCommands(t *testing.T) {
 	empty, other := &Window{}, &Window{}
 	var called []MenuRole
-	kind := &docKind{command: func(role MenuRole, _ *docBase, _ *Window) bool {
+	kind := &docKind{command: func(role MenuRole, _ *docBase, _ *Window, _ bool) bool {
 		called = append(called, role)
 		return true
 	}}
@@ -139,12 +139,12 @@ func TestClearedDocumentSelectionBlocksNativeCommands(t *testing.T) {
 		windows.Unlock()
 	})
 
-	documentRole(RoleClose, empty)
-	documentRole(RoleSave, empty)
+	documentRole(RoleClose, empty, false)
+	documentRole(RoleSave, empty, false)
 	if len(called) != 0 {
 		t.Fatalf("commands leaked from empty selection to the focused window: %v", called)
 	}
-	documentRole(RoleSave, other)
+	documentRole(RoleSave, other, true)
 	if len(called) != 1 || called[0] != RoleSave {
 		t.Fatalf("active document commands = %v, want Save", called)
 	}

@@ -1,42 +1,44 @@
 package portrait
 
 import (
-	"sync"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
-type codeThemeKey struct {
-	look      lookKey
-	selection s.Color
-}
+const maxExtraCodeThemes = 8
 
-var (
-	codeThemesMu sync.RWMutex
-	codeThemes   = map[codeThemeKey]*editor.Theme{}
-)
+type selectionCodeTheme struct {
+	selection s.Color
+	theme     *editor.Theme
+}
 
 func CodeTheme(t *ui.Theme) *editor.Theme {
 	tok := TokensForTheme(t)
 	if t == nil || t.Selection == tok.Theme.Selection {
 		return tok.codeTheme
 	}
-	k := codeThemeKey{look: lookKey{tok.Space.Name, tok.Dark}, selection: t.Selection}
-	codeThemesMu.RLock()
-	cached := codeThemes[k]
-	codeThemesMu.RUnlock()
-	if cached != nil {
-		return cached
+	return tok.codeThemeForSelection(t.Selection)
+}
+
+func (tok *Tokens) codeThemeForSelection(selection s.Color) *editor.Theme {
+	tok.codeThemeMu.Lock()
+	defer tok.codeThemeMu.Unlock()
+	for i, entry := range tok.extraCodeThemes {
+		if entry.selection == selection {
+			if i > 0 {
+				copy(tok.extraCodeThemes[1:i+1], tok.extraCodeThemes[:i])
+				tok.extraCodeThemes[0] = entry
+			}
+			return entry.theme
+		}
 	}
-	th := codeThemeFor(tok.Colors, tok.Dark, t.Selection)
-	codeThemesMu.Lock()
-	if len(codeThemes) >= 64 {
-		clear(codeThemes)
+	th := codeThemeFor(tok.Colors, tok.Dark, selection)
+	if len(tok.extraCodeThemes) < maxExtraCodeThemes {
+		tok.extraCodeThemes = append(tok.extraCodeThemes, selectionCodeTheme{})
 	}
-	codeThemes[k] = th
-	codeThemesMu.Unlock()
+	copy(tok.extraCodeThemes[1:], tok.extraCodeThemes[:len(tok.extraCodeThemes)-1])
+	tok.extraCodeThemes[0] = selectionCodeTheme{selection: selection, theme: th}
 	return th
 }
 

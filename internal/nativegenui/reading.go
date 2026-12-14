@@ -289,8 +289,8 @@ func (r *Reading) View() {
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Children(func() {
 		ui.ScrollView().TrackScroll(r.scrollState()).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 			ui.Column().Style(
-				style.Padding(readingPadding, readingPadding, defaultTokens.GenUI.ReadingBottom, readingPadding),
-				style.Gap(defaultTokens.GenUI.CardGap),
+				style.Padding(readingPadding, readingPadding, portrait.GenUI.ReadingBottom, readingPadding),
+				style.Gap(portrait.GenUI.CardGap),
 			).Children(func() {
 				ui.Dynamic(func() {
 					_ = structRev.Get()
@@ -388,7 +388,7 @@ func (r *Reading) drawHalo() {
 }
 
 func (r *Reading) card(e ui.Element, framed bool) ui.Element {
-	g := defaultTokens.GenUI
+	g := portrait.GenUI
 	if framed {
 		e.Style(
 			style.Radius(g.CardRadius), style.Padding(g.CardPadding),
@@ -481,7 +481,7 @@ func (r *Reading) node(id string, parents map[string]bool) {
 			})
 		})
 	case "Card":
-		g := defaultTokens.GenUI
+		g := portrait.GenUI
 		card := layout(ui.Column().Key(id).Style(
 			style.Gap(8), style.Padding(g.CardPadding), style.Radius(g.CardRadius),
 			portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.GenUI.Card }),
@@ -719,8 +719,8 @@ func skeleton(bars int) {
 
 func shimmering(e ui.Element) ui.Element {
 	c := ui.Current()
-	e.Style(style.Radius(defaultTokens.GenUI.SkeletonRadius)).AccessHidden(true)
-	phase := ui.Loop(defaultTokens.GenUI.Shimmer.Period, ui.Linear)
+	e.Style(style.Radius(portrait.GenUI.SkeletonRadius)).AccessHidden(true)
+	phase := ui.Loop(portrait.SkeletonPeriod, ui.Linear)
 	e.Style(style.Dynamic(func() style.Attr {
 		tok := portrait.TokensOf(c)
 		if !portrait.Loops() {

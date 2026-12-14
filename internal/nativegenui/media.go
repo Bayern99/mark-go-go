@@ -312,7 +312,7 @@ func (r *Reading) image(p props, at place) {
 			empty.Children(func() {
 				r.glyph("image", 24, mygostyle.Palette.Text.Alpha(0.25))
 				if alt != "" {
-					ui.Text(alt).Style(mygostyle.FontSize(defaultTokens.Reader.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.TextAlign(mygostyle.Center)).AccessHidden(true)
+					ui.Text(alt).Style(mygostyle.FontSize(portrait.Reader.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.TextAlign(mygostyle.Center)).AccessHidden(true)
 				}
 			})
 			return
@@ -752,11 +752,13 @@ type series struct {
 	color  mygostyle.Color
 }
 
-func palette(count int) []mygostyle.Color {
-	names := []string{"chart1", "chart2", "chart3", "chart4", "chart5", "chart6"}
+func palette(tok *portrait.Tokens, count int) []mygostyle.Color {
+	if tok == nil {
+		tok = portrait.CurrentTokens()
+	}
 	colors := make([]mygostyle.Color, max(count, 1))
 	for i := range colors {
-		colors[i] = charts[names[i%len(names)]]
+		colors[i] = tok.Reader.Charts[i%len(tok.Reader.Charts)]
 	}
 	if len(colors) > 2 && len(colors)%2 == 0 {
 		colors = append(colors[len(colors)-1:], colors[:len(colors)-1]...)
@@ -810,7 +812,7 @@ func (r *Reading) chart(p props, path string, at place) {
 	}
 	kind := chartKindOf(p.text("type"))
 	all := make([]series, len(names))
-	colors := palette(len(names))
+	colors := palette(portrait.CurrentTokens(), len(names))
 	named, _ := p.value("seriesLabels").(*openuilang.Object)
 	for s, name := range names {
 		all[s] = series{name: name, color: colors[s], values: make([]float64, len(rows))}
@@ -869,13 +871,13 @@ func (r *Reading) chart(p props, path string, at place) {
 func swatch(key int, name string, color mygostyle.Color) {
 	ui.Row().Key(key).Style(mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0)).Children(func() {
 		ui.Column().Style(mygostyle.Width(8), mygostyle.Height(8), mygostyle.Radius(2), mygostyle.NoShrink(true), mygostyle.Background(color))
-		ui.Text(name).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(defaultTokens.Reader.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted))
+		ui.Text(name).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(portrait.Reader.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted))
 	})
 }
 
 func tickLabel() func(chart.Side, chart.Tick) {
 	return func(_ chart.Side, t chart.Tick) {
-		ui.Text(t.Label).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(defaultTokens.Reader.Tick), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontFeatures("tnum"), mygostyle.NoWrap(true))
+		ui.Text(t.Label).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(portrait.Reader.Tick), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontFeatures("tnum"), mygostyle.NoWrap(true))
 	}
 }
 
@@ -1062,7 +1064,7 @@ func (r *Reading) pie(labels []string, one series, ring, share bool, size float3
 	for _, value := range one.values {
 		total += max(value, 0)
 	}
-	colors := palette(len(labels))
+	colors := palette(portrait.CurrentTokens(), len(labels))
 	slices := chart.Pie(one.values, 0.02)
 	ui.Row().Style(mygostyle.Wrap(true), mygostyle.GapY(16), mygostyle.GapX(28), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.MinWidth(0)).AccessHidden(true).Children(func() {
 		ui.Column().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true)).Draw(func(p *ui.Painter, box ui.Rect) {
@@ -1081,12 +1083,12 @@ func (r *Reading) pie(labels []string, one series, ring, share bool, size float3
 			for i, label := range labels {
 				ui.Row().Key(i).Style(mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0)).Children(func() {
 					ui.Column().Style(mygostyle.Width(8), mygostyle.Height(8), mygostyle.Radius(2), mygostyle.NoShrink(true), mygostyle.Background(colors[i]))
-					ui.Text(label).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(defaultTokens.Reader.Label), mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.MinWidth(0))
+					ui.Text(label).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(portrait.Reader.Label), mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.MinWidth(0))
 					value := grouped(one.values[i])
 					if share && total > 0 {
 						value = grouped(math.Round(max(one.values[i], 0)/total*1000)/10) + "%"
 					}
-					ui.Text(value).Style(mygostyle.FontSize(defaultTokens.Reader.Label), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontFeatures("tnum"), mygostyle.NoShrink(true))
+					ui.Text(value).Style(mygostyle.FontSize(portrait.Reader.Label), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontFeatures("tnum"), mygostyle.NoShrink(true))
 				})
 			}
 		})

@@ -514,3 +514,38 @@ func TestSameLineEditPreservesLineStylesAndReMeasuresOnlyEditedWrap(t *testing.T
 		t.Fatalf("styled line did not shift to line 2 after newline insert: %+v", v.lineStyle(2))
 	}
 }
+
+func TestDetachClearsElementsForRemount(t *testing.T) {
+	st := &State{
+		Buffer:      NewBuffer("hello\n"),
+		LineNumbers: LineNumbersOff,
+		NoFolding:   true,
+	}
+	mounts := 0
+	st.SetBlocks([]Block{{
+		Line:   0,
+		Above:  true,
+		Height: 24,
+		Content: func(e ui.Element, _ Block) {
+			mounts++
+			e.Children(func() { ui.Text("Remounted block") })
+		},
+	}})
+
+	show := ui.NewSignal(true)
+	first := ui.NewTester(func() {
+		ui.Show(show.Get, func() { View(st).Style(style.Size(style.Fill, style.Fill)) })
+	}, 240, 120)
+	first.Frame()
+	if mounts != 1 {
+		t.Fatalf("initial mount count = %d, want 1", mounts)
+	}
+	show.Set(false)
+	first.Frame()
+
+	second := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 240, 120)
+	second.Frame()
+	if mounts != 2 || !second.HasText("Remounted block") {
+		t.Fatalf("remounted block count=%d visible=%v, want 2 and true", mounts, second.HasText("Remounted block"))
+	}
+}

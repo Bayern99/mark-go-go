@@ -392,3 +392,64 @@ func abs32(v float32) float32 {
 	}
 	return v
 }
+
+func TestSettingsBackTooltipClearsTrafficLights(t *testing.T) {
+	bar := ui.TitleBar{Height: 56, Left: 78, Bottom: 35, ControlsLeft: 16}
+	trafficLights := ui.Rect{X: 0, Y: 0, W: bar.Left, H: bar.Bottom}
+	trafficBand := ui.Rect{X: 0, Y: 0, W: bar.Left, H: bar.Height}
+	for _, tc := range []struct {
+		name  string
+		width float32
+	}{
+		{"wide", 1280},
+		{"narrow", 640},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			shell := nativeui.NewShell()
+			app := ui.NewTester(func() {
+				shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+			}, tc.width, 820)
+			app.SetTitleBar(bar)
+			app.Key(0, ui.KeyTab)
+			app.Key(ui.Cmd, ui.KeyComma)
+			app.Frame()
+
+			if !app.Focused("Close settings") {
+				t.Fatal("keyboard Cmd+, did not focus Close settings")
+			}
+			back := mustAccess(t, app, ui.RoleButton, "Close settings").Bounds
+			tip, ok := app.AccessByRole(ui.RoleTooltip, "Close settings")
+			if !ok {
+				t.Fatal("keyboard-focused Close settings did not show its tooltip")
+			}
+			if !tip.Bounds.Intersect(trafficLights).Empty() {
+				t.Fatalf("tooltip %v overlaps traffic lights %v (anchor %v)", tip.Bounds, trafficLights, back)
+			}
+			if tc.name == "wide" && !tip.Bounds.Intersect(trafficBand).Empty() {
+				t.Fatalf("tooltip %v overlaps traffic-light band %v (anchor %v)", tip.Bounds, trafficBand, back)
+			}
+			if tip.Bounds.Y < back.Y+back.H {
+				t.Fatalf("tooltip %v should sit below Close settings button %v", tip.Bounds, back)
+			}
+			uitest.AssertReactiveClean(t, app)
+		})
+	}
+}
+
+func TestSettingsGearPointerClickShowsNoBackTooltip(t *testing.T) {
+	bar := ui.TitleBar{Height: 56, Left: 78, Bottom: 35, ControlsLeft: 16}
+	shell := nativeui.NewShell()
+	app := ui.NewTester(func() {
+		shell.MountModel(libraryModel(), nativeui.Actions{}, nativeui.Slots{})
+	}, 1280, 820)
+	app.SetTitleBar(bar)
+	if err := app.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	mustAccess(t, app, ui.RoleMain, "Settings")
+	if tip, ok := app.AccessByRole(ui.RoleTooltip, "Close settings"); ok {
+		t.Fatalf("pointer click on Settings gear unexpectedly showed tooltip %v", tip.Bounds)
+	}
+	uitest.AssertReactiveClean(t, app)
+}

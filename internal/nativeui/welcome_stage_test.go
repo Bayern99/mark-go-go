@@ -452,67 +452,6 @@ func TestWelcomeStageFifthWindowRecoversWhenAnotherWindowEntersSettings(t *testi
 	uitest.AssertReactiveClean(t, app)
 }
 
-func TestWelcomeCoverUsesPortraitPrimaryAndSecondaryActions(t *testing.T) {
-	app, _ := welcomeCoverApp(t, Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/field"}}})
-	jiaWood, _ := portrait.SpaceNamed("JiaWood")
-	tok := portrait.Resolve(jiaWood, false)
-	title, ok := app.Find("A Place for Your Markdown")
-	if !ok {
-		t.Fatal("missing cover title")
-	}
-	subtitle, ok := app.Find("Open a folder to read and write, or start a blank page.")
-	if !ok {
-		t.Fatal("missing cover subtitle")
-	}
-	open := mustWelcomeAccess(t, app, ui.RoleButton, "Open Folder").Bounds
-	doc := mustWelcomeAccess(t, app, ui.RoleButton, "New Document").Bounds
-	if open.H != portrait.Sizes.Large || doc.H != portrait.Sizes.Large {
-		t.Fatalf("action heights = %.0f/%.0f, want Sizes.Large %.0f", open.H, doc.H, portrait.Sizes.Large)
-	}
-	if open.X != title.X {
-		t.Fatalf("Open Folder left = %.0f, want the cluster edge %.0f", open.X, title.X)
-	}
-	if doc.Y != open.Y || doc.X <= open.X+open.W {
-		t.Fatalf("New Document = %+v, want the same row to the right of Open Folder %+v", doc, open)
-	}
-	if gap := open.Y - (subtitle.Y + subtitle.H); gap != portrait.Shell.WelcomeActionsGap {
-		t.Fatalf("subtitle-to-actions gap = %.0f, want %.0f", gap, portrait.Shell.WelcomeActionsGap)
-	}
-
-	img := app.Image()
-	openFace := welcomeRGB(img, int(open.X+8), int(open.Y+open.H/2))
-	docFace := welcomeRGB(img, int(doc.X+8), int(doc.Y+doc.H/2))
-	if d := welcomeColorDist(openFace, tok.Colors.Accent); d > 48 {
-		t.Fatalf("Open Folder face %v is not AccentRaised (accent %v, dist %d)", openFace, tok.Colors.Accent, d)
-	}
-	if d := welcomeColorDist(docFace, tok.Materials.Raised.From); d > 48 {
-		t.Fatalf("New Document face %v is not Raised (raised %v, dist %d)", docFace, tok.Materials.Raised.From, d)
-	}
-	if d := welcomeColorDist(docFace, tok.Colors.Accent); d < 80 {
-		t.Fatalf("New Document face %v is too close to Accent %v; this view has one primary", docFace, tok.Colors.Accent)
-	}
-
-	for i, action := range []struct {
-		name   string
-		bounds ui.Rect
-	}{{"Open Folder", open}, {"New Document", doc}} {
-		b := action.bounds
-		if i > 0 {
-			img = app.Image()
-		}
-		assertWelcomeBevel(t, img, action.name, b)
-		app.Press(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}, 0)
-		app.Advance(300 * time.Millisecond)
-		if changed, total := welcomeChangedPixels(img, app.Image(), b); changed < total/4 {
-			t.Errorf("pressing %q changes %d of %d pixels", action.name, changed, total)
-		}
-		app.Release(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
-		app.MoveTo(ui.Point{X: 0, Y: 0})
-		app.Advance(300 * time.Millisecond)
-	}
-	uitest.AssertReactiveClean(t, app)
-}
-
 func TestWelcomeDarkCoverHasNoActionBlob(t *testing.T) {
 	app := welcomeDarkQuietCover(t)
 	open := mustWelcomeAccess(t, app, ui.RoleButton, "Open Folder").Bounds

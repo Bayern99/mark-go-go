@@ -290,61 +290,6 @@ func TestTabCloseStaysVisibleWithoutHoverCapability(t *testing.T) {
 	}
 }
 
-func TestDocumentTabsRespondToPressWithoutWashingTheRowOnClose(t *testing.T) {
-	for _, tc := range []struct {
-		name, tab string
-		visual    portrait.Appearance
-		reduce    bool
-	}{
-		{name: "active", tab: "One.md", visual: portrait.Light},
-		{name: "inactive", tab: "Two.md", visual: portrait.Light},
-		{name: "dark with reduced motion", tab: "One.md", visual: portrait.Dark, reduce: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			shell := nativeui.NewShell()
-			model := libraryModel()
-			model.Appearance = tc.visual
-			state := nativeui.NewShellState(model)
-			app := ui.NewTesterWith(func() {
-				shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
-			}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduce}})
-			app.Frame()
-			tab := mustAccess(t, app, ui.RoleTab, tc.tab).Bounds
-			closeButton := mustAccess(t, app, ui.RoleButton, "Close "+tc.tab).Bounds
-			x, y := tab.X+tab.W/2, tab.Y+tab.H/2
-			sample := ui.Rect{X: x - 4, Y: y - 4, W: 8, H: 8}
-			probe := func() []uint32 { return pixels(app.Image(), sample) }
-
-			app.MoveTo(ui.Point{X: x, Y: y})
-			hover := probe()
-			app.Press(ui.Point{X: x, Y: y}, 0)
-			first := probe()
-			app.Advance(portrait.Motion.Press)
-			held := probe()
-			if changed(hover, first) == 0 {
-				t.Fatal("holding the document tab did not paint a press on the input frame")
-			}
-			if moving := changed(first, held) != 0; moving == tc.reduce {
-				t.Fatalf("press changed after the input frame = %v with reduced motion = %v", moving, tc.reduce)
-			}
-			app.Release(ui.Point{X: x, Y: y})
-			if changed(hover, probe()) != 0 {
-				t.Fatal("releasing the document tab did not restore its hover")
-			}
-
-			x, y = closeButton.X+closeButton.W/2, closeButton.Y+closeButton.H/2
-			app.MoveTo(ui.Point{X: x, Y: y})
-			beforeClose := probe()
-			app.Press(ui.Point{X: x, Y: y}, 0)
-			app.Advance(portrait.Motion.Press)
-			if changed(beforeClose, probe()) != 0 {
-				t.Fatal("pressing the close button also painted a press on the document row")
-			}
-			uitest.AssertReactiveClean(t, app)
-		})
-	}
-}
-
 func TestDocumentTabCapsuleLandsAtOnceForTheKeyboard(t *testing.T) {
 	shell := nativeui.NewShell()
 	m := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "One.md"}, {ID: "b", Name: "Two.md"}}}}

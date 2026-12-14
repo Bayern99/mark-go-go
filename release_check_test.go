@@ -1,3 +1,5 @@
+//go:build premerge
+
 package main
 
 import (
@@ -166,6 +168,7 @@ func (r *releaseCheck) requireNoMountsLeft(t *testing.T) {
 }
 
 func TestReleaseCheckPassesCleanCandidate(t *testing.T) {
+	t.Parallel()
 	tools := newReleaseCheck(t)
 	out, err := tools.run(t, tools.dmg)
 	if err != nil {
@@ -198,6 +201,7 @@ func TestReleaseCheckPassesCleanCandidate(t *testing.T) {
 }
 
 func TestReleaseCheckRejectsWebAssets(t *testing.T) {
+	t.Parallel()
 	tools := newReleaseCheck(t)
 	writeReleaseApp(t, tools.dmgApp, "Mark Go Go.app", map[string]string{
 		"Contents/Resources/app.js":   "console.log(1)\n",
@@ -216,6 +220,7 @@ func TestReleaseCheckRejectsWebAssets(t *testing.T) {
 }
 
 func TestReleaseCheckRejectsBrokenSignature(t *testing.T) {
+	t.Parallel()
 	tools := newReleaseCheck(t)
 	out, err := tools.run(t, tools.dmg, "STUB_CODESIGN_EXIT=1")
 	if err == nil {
@@ -233,6 +238,7 @@ func TestReleaseCheckRejectsBrokenSignature(t *testing.T) {
 }
 
 func TestReleaseCheckRejectsNonArm64Binary(t *testing.T) {
+	t.Parallel()
 	tools := newReleaseCheck(t)
 	out, err := tools.run(t, tools.dmg, "STUB_LIPO_ARCHS=x86_64", "STUB_FILE_OUTPUT=Mach-O 64-bit executable x86_64")
 	if err == nil {
@@ -247,6 +253,7 @@ func TestReleaseCheckRejectsNonArm64Binary(t *testing.T) {
 }
 
 func TestReleaseCheckChecksAppBundleWithoutMounting(t *testing.T) {
+	t.Parallel()
 	tools := newReleaseCheck(t)
 	out, err := tools.run(t, filepath.Join(tools.app, "Mark Go Go.app"))
 	if err != nil {
@@ -263,6 +270,7 @@ func TestReleaseCheckChecksAppBundleWithoutMounting(t *testing.T) {
 }
 
 func TestReleaseCheckRejectsDMGWithoutApplicationsShortcut(t *testing.T) {
+	t.Parallel()
 	tools := newReleaseCheck(t)
 	out, err := tools.run(t, tools.dmg, "STUB_HDIUTIL_NO_APPLICATIONS_LINK=1")
 	if err == nil {
@@ -275,6 +283,7 @@ func TestReleaseCheckRejectsDMGWithoutApplicationsShortcut(t *testing.T) {
 }
 
 func TestReleaseCheckRejectsCorruptDMG(t *testing.T) {
+	t.Parallel()
 	tools := newReleaseCheck(t)
 	out, err := tools.run(t, tools.dmg, "STUB_HDIUTIL_VERIFY_EXIT=1")
 	if err == nil {
@@ -291,6 +300,7 @@ func TestReleaseCheckRejectsCorruptDMG(t *testing.T) {
 }
 
 func TestReleaseCheckUsageNamesReleaseBuild(t *testing.T) {
+	t.Parallel()
 	tools := newReleaseCheck(t)
 	cmd := exec.Command("bash", "scripts/release-check.sh")
 	cmd.Env = []string{"PATH=" + tools.binDir + ":/usr/bin:/bin", "STUB_LOG=" + tools.log}

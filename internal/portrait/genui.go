@@ -32,6 +32,39 @@ func (h Halo) Opacity() []ui.Keyframe {
 	return []ui.Keyframe{{At: 0, Value: 0}, {At: h.Duration * 18 / 100, Value: 1, Ease: e}, {At: h.Duration, Value: 0, Ease: e}}
 }
 
+type GenUILayout struct {
+	CardRadius, CardPadding        float32
+	CardGap, SkeletonRadius        float32
+	StatusDot, BackendCardHeight   float32
+	BackendCardBorder              float32
+	SelectionBorder                float32
+	BackendCardSelectedInset       float32
+	CommandWidth, CommandMenuWidth float32
+	ReadingBottom                  float32
+	NoteRule                       float32
+	MenuPad, MenuRow               float32
+	Enter                          CardMotion
+}
+
+var GenUI = GenUILayout{
+	CardRadius:               Radii.L,
+	CardPadding:              12,
+	CardGap:                  14,
+	SkeletonRadius:           8,
+	StatusDot:                6,
+	BackendCardHeight:        56,
+	BackendCardBorder:        Hairline,
+	SelectionBorder:          1.5,
+	BackendCardSelectedInset: 1.5 - Hairline,
+	CommandWidth:             540,
+	CommandMenuWidth:         240,
+	ReadingBottom:            96,
+	NoteRule:                 2,
+	MenuPad:                  4,
+	MenuRow:                  Sizes.Regular,
+	Enter:                    CardMotion{Duration: 220 * time.Millisecond, Stagger: 36 * time.Millisecond, MaxStagger: 6, Rise: 5, Blur: 2, Ease: Motion.EaseOut},
+}
+
 type GenUITokens struct {
 	Card                             Surface
 	CardRadius, CardPadding          float32
@@ -54,23 +87,23 @@ type GenUITokens struct {
 func genUIFor(p Palette, materials MaterialSet, shimmer Skeleton) GenUITokens {
 	return GenUITokens{
 		Card:                     materials.Sheet,
-		CardRadius:               Radii.L,
-		CardPadding:              12,
-		CardGap:                  14,
-		SkeletonRadius:           8,
-		StatusDot:                6,
-		BackendCardHeight:        56,
-		BackendCardBorder:        Hairline,
-		SelectionBorder:          1.5,
-		BackendCardSelectedInset: 1.5 - Hairline,
-		CommandWidth:             540,
-		CommandMenuWidth:         240,
-		ReadingBottom:            96,
-		NoteRule:                 2,
-		MenuPad:                  4,
-		MenuRow:                  Sizes.Regular,
+		CardRadius:               GenUI.CardRadius,
+		CardPadding:              GenUI.CardPadding,
+		CardGap:                  GenUI.CardGap,
+		SkeletonRadius:           GenUI.SkeletonRadius,
+		StatusDot:                GenUI.StatusDot,
+		BackendCardHeight:        GenUI.BackendCardHeight,
+		BackendCardBorder:        GenUI.BackendCardBorder,
+		SelectionBorder:          GenUI.SelectionBorder,
+		BackendCardSelectedInset: GenUI.BackendCardSelectedInset,
+		CommandWidth:             GenUI.CommandWidth,
+		CommandMenuWidth:         GenUI.CommandMenuWidth,
+		ReadingBottom:            GenUI.ReadingBottom,
+		NoteRule:                 GenUI.NoteRule,
+		MenuPad:                  GenUI.MenuPad,
+		MenuRow:                  GenUI.MenuRow,
 		Replacing:                p.Code,
-		Enter:                    CardMotion{Duration: 220 * time.Millisecond, Stagger: 36 * time.Millisecond, MaxStagger: 6, Rise: 5, Blur: 2, Ease: Motion.EaseOut},
+		Enter:                    GenUI.Enter,
 		Shimmer:                  shimmer,
 		Halo: Halo{Duration: 950 * time.Millisecond, Ease: Motion.EaseOut, From: 0.32, To: 2.15, Center: ui.Point{X: 0.86, Y: 0.24}, Inset: 24,
 			Fill: ui.RadialGradient{Center: ui.Point{X: 0.86, Y: 0.24}, Stops: []ui.GradientStop{

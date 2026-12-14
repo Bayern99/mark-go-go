@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -16,11 +17,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+var feedbackAppSlots = make(chan struct{}, max(1, min(runtime.GOMAXPROCS(0), 8)))
+
 func feedbackApp(t *testing.T) bool {
 	t.Helper()
 	if os.Getenv(feedbackAppData) != "" {
 		return true
 	}
+	t.Parallel()
+	feedbackAppSlots <- struct{}{}
+	defer func() { <-feedbackAppSlots }()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

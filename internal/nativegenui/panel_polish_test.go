@@ -53,7 +53,7 @@ func TestCommandDockLeavesTheReadingCanvasAtTheTop(t *testing.T) {
 	if !ok {
 		t.Fatalf("the reading view is missing: %v", app.Texts())
 	}
-	if want := float32(readingPadding) + defaultTokens.GenUI.CardPadding; title.Y != want {
+	if want := float32(readingPadding) + portrait.GenUI.CardPadding; title.Y != want {
 		t.Fatalf("the first title starts at y %v, want the reading canvas at y %v with no request bar", title.Y, want)
 	}
 	composer, ok := app.AccessNamed("Generation request")
@@ -132,8 +132,8 @@ func TestCommandOptionsMenuIsCompactRightAlignedAndTextAligned(t *testing.T) {
 	if !ok {
 		t.Fatal("the options popover is missing")
 	}
-	if popup.Bounds.W != defaultTokens.GenUI.CommandMenuWidth {
-		t.Errorf("options width = %v, want compact %v", popup.Bounds.W, defaultTokens.GenUI.CommandMenuWidth)
+	if popup.Bounds.W != portrait.GenUI.CommandMenuWidth {
+		t.Errorf("options width = %v, want compact %v", popup.Bounds.W, portrait.GenUI.CommandMenuWidth)
 	}
 	if right, want := popup.Bounds.X+popup.Bounds.W, trigger.Bounds.X+trigger.Bounds.W+portrait.Form.PadX; right < want-0.5 || right > want+0.5 {
 		t.Errorf("options right edge = %v, want pill right edge %v", right, want)
@@ -713,7 +713,7 @@ func TestSavedNotesAreFramelessLeftRuleAnnotations(t *testing.T) {
 		t.Fatalf("saved note is not shown: %v", app.Texts())
 	}
 	pixel := app.Image().RGBAAt(int(note.X+1), int(note.Y+1))
-	paper := defaultTokens.Colors.Paper
+	paper := portrait.Resolve(portrait.DefaultSpace, false).Colors.Paper
 	if pixel.R != paper.R || pixel.G != paper.G || pixel.B != paper.B {
 		t.Errorf("saved note padding is %+v, want frameless paper %+v", pixel, paper)
 	}
@@ -789,8 +789,8 @@ func buttonHasAccentFace(t *testing.T, app *ui.Tester, label string) bool {
 		t.Fatalf("missing %q: %v", label, app.Texts())
 	}
 	px := app.Image().RGBAAt(int(info.Bounds.X)+5, int(info.Bounds.Y+info.Bounds.H/2))
-	accent := defaultTokens.Colors.Accent
-	paper := defaultTokens.Colors.Paper
+	accent := portrait.Resolve(portrait.DefaultSpace, false).Colors.Accent
+	paper := portrait.Resolve(portrait.DefaultSpace, false).Colors.Paper
 	accentDist := absInt(int(px.R)-int(accent.R)) + absInt(int(px.G)-int(accent.G)) + absInt(int(px.B)-int(accent.B))
 	paperDist := absInt(int(px.R)-int(paper.R)) + absInt(int(px.G)-int(paper.G)) + absInt(int(px.B)-int(paper.B))
 	return accentDist < paperDist

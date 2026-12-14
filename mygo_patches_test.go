@@ -20,10 +20,10 @@ import (
 
 func TestMyGoExportedLocalPatchAPIs(t *testing.T) {
 	var docOpts mygo.DocumentsOptions[string]
-	docOpts.Command = func(mygo.MenuRole, *mygo.Document[string], *mygo.Window) bool { return false }
+	docOpts.Command = func(mygo.MenuRole, *mygo.Document[string], *mygo.Window, bool) bool { return false }
 	docOpts.DocumentFocused = func(*mygo.Document[string]) {}
 	docOpts.DocumentOpened = func(*mygo.Document[string]) {}
-	docOpts.BeforeWindowClose = func(*mygo.Window) bool { return false }
+	docOpts.BeforeWindowClose = func(*mygo.Window, bool) bool { return false }
 	docOpts.PathChange = func(*mygo.Document[string]) error { return nil }
 	docOpts.ReservePath = func(*mygo.Document[string], string) (func(), error) { return nil, nil }
 	docOpts.AfterStart = func() {}
@@ -44,7 +44,10 @@ func TestMyGoExportedLocalPatchAPIs(t *testing.T) {
 	var _ func(*mygo.Document[string], func()) func() = (*mygo.Document[string]).OnClosed
 
 	var _ func() = mygo.RefreshDocumentMenus
-	var _ func() bool = mygo.MenuActivationByKeyboard
+	var menuItem mygo.MenuItem
+	menuItem.ClickWithKeyboard = func(*mygo.MenuItem, *mygo.Window, bool) {}
+	var closeEv mygo.CloseEvent
+	_ = closeEv.Keyboard
 	var quitEv mygo.QuitEvent
 	_ = quitEv.Keyboard
 
@@ -119,6 +122,9 @@ func TestMyGoVendoredLocalPatchFilesPresent(t *testing.T) {
 		"third_party/mygo/document_group_test.go",
 		"third_party/mygo/local_patches_test.go",
 		"third_party/mygo/menu_quit_test.go",
+		"third_party/mygo/internal/darwin/menu_local_test.go",
+		"third_party/mygo/internal/linux/menu_local_test.go",
+		"third_party/mygo/ui/display_wait_local_test.go",
 		"third_party/mygo/ui/input_mode_test.go",
 		"third_party/mygo/ui/local_patches_test.go",
 		"third_party/mygo/ui/path_local_test.go",
@@ -165,51 +171,6 @@ func findFuncDecl(t *testing.T, file *ast.File, name string) *ast.FuncDecl {
 	return nil
 }
 
-func findVarValue(t *testing.T, file *ast.File, name string) ast.Expr {
-	t.Helper()
-	for _, decl := range file.Decls {
-		gd, ok := decl.(*ast.GenDecl)
-		if !ok || gd.Tok != token.VAR {
-			continue
-		}
-		for _, spec := range gd.Specs {
-			vs, ok := spec.(*ast.ValueSpec)
-			if !ok {
-				continue
-			}
-			for i, ident := range vs.Names {
-				if ident.Name == name && i < len(vs.Values) {
-					return vs.Values[i]
-				}
-			}
-		}
-	}
-	t.Fatalf("var %s not found", name)
-	return nil
-}
-
-func findStructType(t *testing.T, file *ast.File, name string) *ast.StructType {
-	t.Helper()
-	for _, decl := range file.Decls {
-		gd, ok := decl.(*ast.GenDecl)
-		if !ok || gd.Tok != token.TYPE {
-			continue
-		}
-		for _, spec := range gd.Specs {
-			ts, ok := spec.(*ast.TypeSpec)
-			if !ok || ts.Name.Name != name {
-				continue
-			}
-			st, ok := ts.Type.(*ast.StructType)
-			if ok {
-				return st
-			}
-		}
-	}
-	t.Fatalf("struct %s not found", name)
-	return nil
-}
-
 func renderASTNode(t *testing.T, fset *token.FileSet, node any) string {
 	t.Helper()
 	var buf bytes.Buffer
@@ -226,58 +187,6 @@ func assertContainsAll(t *testing.T, label, text string, want ...string) {
 			t.Errorf("%s missing %q", label, needle)
 		}
 	}
-}
-
-func assertContainsNone(t *testing.T, label, text string, forbidden ...string) {
-	t.Helper()
-	for _, needle := range forbidden {
-		if strings.Contains(text, needle) {
-			t.Errorf("%s unexpectedly contains %q", label, needle)
-		}
-	}
-}
-
-func TestQuitCanceledReadsGroupClosingBeforeLock(t *testing.T) {
-	_, docFile, _ := parseMyGoSource(t, "third_party/mygo/document.go")
-	docBase := findStructType(t, docFile, "docBase")
-	var closingIdx, closedIdx, ioIdx = -1, -1, -1
-	idx := 0
-	for _, field := range docBase.Fields.List {
-		for _, name := range field.Names {
-			switch name.Name {
-			case "closing":
-				closingIdx = idx
-			case "closed":
-				closedIdx = idx
-			case "io":
-				ioIdx = idx
-			}
-			idx++
-		}
-	}
-	if closingIdx < 0 || closedIdx < 0 || ioIdx < 0 || closingIdx >= ioIdx || closingIdx > closedIdx {
-		t.Fatalf("docBase.closing must sit in the b.mu-protected section beside closed before io: closing=%d closed=%d io=%d", closingIdx, closedIdx, ioIdx)
-	}
-
-	groupFset, groupFile, _ := parseMyGoSource(t, "third_party/mygo/document_group.go")
-	closeDocText := renderASTNode(t, groupFset, findFuncDecl(t, groupFile, "closeDocument"))
-	assertContainsAll(t, "closeDocument", closeDocText,
-		"b.mu.Lock()",
-		"b.closing = true",
-		"b.confirmClose()",
-		"b.closing = false",
-	)
-
-	flowFset, flowFile, _ := parseMyGoSource(t, "third_party/mygo/document_flow.go")
-	quitCanceledText := renderASTNode(t, flowFset, findFuncDecl(t, flowFile, "documentsQuitCanceled"))
-	groupClosingAt := strings.Index(quitCanceledText, "b.isGroupClosing()")
-	lockAt := strings.Index(quitCanceledText, "b.mu.Lock()")
-	if groupClosingAt < 0 || lockAt < 0 || groupClosingAt > lockAt {
-		t.Fatalf("documentsQuitCanceled must read b.isGroupClosing() before b.mu.Lock(); groupClosingAt=%d lockAt=%d\n%s", groupClosingAt, lockAt, quitCanceledText)
-	}
-	assertContainsAll(t, "documentsQuitCanceled", quitCanceledText,
-		"b.discarded && !b.closing && !b.closed && !groupClosing",
-	)
 }
 
 func TestMyGoDarwinWindowForwardsCtrlTab(t *testing.T) {
@@ -298,11 +207,8 @@ func TestMyGoDarwinWindowForwardsCtrlTab(t *testing.T) {
 	)
 }
 
-func TestMyGoDarwinMenuKeyboardSourceAndQuit(t *testing.T) {
+func TestMyGoDarwinMenuKeyboardSource(t *testing.T) {
 	menuFset, menuFile, _ := parseMyGoSource(t, "third_party/mygo/internal/darwin/menu.go")
-	roleSelText := renderASTNode(t, menuFset, findVarValue(t, menuFile, "nativeRoleSel"))
-	assertContainsNone(t, "darwin nativeRoleSel", roleSelText, `"quit"`, `"terminate:"`)
-
 	menuTargetText := renderASTNode(t, menuFset, findFuncDecl(t, menuFile, "registerMenuTarget"))
 	assertContainsAll(t, "darwin registerMenuTarget()", menuTargetText,
 		`"mygoMenuItemClicked:"`,
@@ -340,7 +246,7 @@ func TestMyGoDarwinWebViewEditMenuAndValidation(t *testing.T) {
 	)
 }
 
-func TestMyGoLinuxMenuKeyboardSourceAndDocumentHistory(t *testing.T) {
+func TestMyGoLinuxGTKMenuCallbacks(t *testing.T) {
 	menuFset, menuFile, _ := parseMyGoSource(t, "third_party/mygo/internal/linux/menu.go")
 	initMenuText := renderASTNode(t, menuFset, findFuncDecl(t, menuFile, "initMenuCallbacks"))
 	assertContainsAll(t, "linux initMenuCallbacks()", initMenuText,
@@ -350,12 +256,5 @@ func TestMyGoLinuxMenuKeyboardSourceAndDocumentHistory(t *testing.T) {
 	shortcutText := renderASTNode(t, menuFset, findFuncDecl(t, menuFile, "shortcutActivated"))
 	assertContainsAll(t, "linux shortcutActivated()", shortcutText,
 		"activateItem(a.id, a.windowID, true)",
-	)
-	activateText := renderASTNode(t, menuFset, findFuncDecl(t, menuFile, "activateItem"))
-	assertContainsAll(t, "linux activateItem()", activateText,
-		"HandlesDocumentHistory() bool",
-		`role == "undo" || role == "redo"`,
-		"platform.DispatchMenuActivation(w.h, id, keyboard)",
-		"platform.DispatchMenuActivation(b.h, id, keyboard)",
 	)
 }

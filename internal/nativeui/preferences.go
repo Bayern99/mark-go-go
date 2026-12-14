@@ -261,8 +261,8 @@ func (w *Window) resetPreferences(match func(string) bool) {
 	if previous[ReaderNotesPreference] != p.values[ReaderNotesPreference] && AfterReaderNotesChange != nil {
 		AfterReaderNotesChange(w.IncludeReaderNotes())
 	}
-	if (previous[ReaderNotesPreference] != p.values[ReaderNotesPreference] || previous[KeepDarkPDFPreference] != p.values[KeepDarkPDFPreference] || previous[PandocPathPreference] != p.values[PandocPathPreference]) && AfterExportPreferenceChange != nil {
-		AfterExportPreferenceChange()
+	if previous[ReaderNotesPreference] != p.values[ReaderNotesPreference] || previous[KeepDarkPDFPreference] != p.values[KeepDarkPDFPreference] || previous[PandocPathPreference] != p.values[PandocPathPreference] {
+		w.notifyExportPreferenceChange()
 	}
 	if previous[PandocPathPreference] != p.values[PandocPathPreference] {
 		w.RefreshPandoc()
@@ -315,8 +315,8 @@ func (w *Window) setPreference(key, value string) {
 	if key == ReaderNotesPreference && AfterReaderNotesChange != nil {
 		AfterReaderNotesChange(w.IncludeReaderNotes())
 	}
-	if (key == ReaderNotesPreference || key == KeepDarkPDFPreference || key == PandocPathPreference) && AfterExportPreferenceChange != nil {
-		AfterExportPreferenceChange()
+	if key == ReaderNotesPreference || key == KeepDarkPDFPreference || key == PandocPathPreference {
+		w.notifyExportPreferenceChange()
 	}
 	if key == PandocPathPreference {
 		w.RefreshPandoc()

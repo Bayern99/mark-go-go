@@ -4,10 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-HOME_CONTRAST_TEST='TestHomeWorkspaceEntryRealPlateFileContrast'
-SETTINGS_CONTRAST_TEST='TestSettingsContrastOnPaintedSurfaces'
 NATIVEUI_SHARDS=4
-HOME_SHARDS=4
 LOCAL_RACE_TIMEOUT=90m
 RACE_PACKAGES=(
   'nativegenui=./internal/nativegenui'
@@ -18,9 +15,9 @@ RACE_PACKAGES=(
 
 usage() {
   cat >&2 <<'EOF'
-usage: scripts/verify.sh [fast [pkg...] | checks | race <group> | race-groups | scenes [wuxing | readme | material | <set>] [--dir <dir>] [--prefix <prefix>]]
+usage: scripts/verify.sh [fast [pkg...] | checks | premerge | race <group> | race-groups | scenes [wuxing | readme | material | <set>] [--dir <dir>] [--prefix <prefix>]]
 
-Without arguments, runs checks and then every race test in one pass.
+Without arguments, runs checks, premerge, and then every race test in one pass.
 EOF
   exit 2
 }
@@ -61,7 +58,7 @@ checks() {
   check_gofmt
 
   echo "==> Checking root invariants and comment ratchet"
-  go test . -count=1
+  go test -tags=premerge . -count=1
 
   local staticcheck=honnef.co/go/tools/cmd/staticcheck@v0.8.2
   echo "==> Checking modules, vet, staticcheck and build"
@@ -79,12 +76,17 @@ checks() {
     go vet "${packages[@]}"
     go run -mod=readonly "$staticcheck" -checks=inherit,-U1000,-SA4015 "${packages[@]}"
     go build "${packages[@]}"
-    go test -race -count=1 "${packages[@]}"
+    go test -race -count=1 -timeout "$LOCAL_RACE_TIMEOUT" "${packages[@]}"
     go test -count=1 . ./ui ./ui/markdown
   )
 
   echo "==> Running go tool mygo vet"
   go tool mygo vet
+}
+
+premerge() {
+  echo "==> Running pre-merge tests (non-race)"
+  go test -tags=premerge -count=1 ./...
 }
 
 race_groups() {
@@ -93,16 +95,11 @@ race_groups() {
     echo "${entry%%=*}"
   done
   echo remaining
-  echo nativeui-contrast-light
-  echo nativeui-contrast-dark
   echo darwin-packages
   local shard
   for ((shard = 1; shard <= NATIVEUI_SHARDS; shard++)); do
     echo "nativeui-${shard}-of-${NATIVEUI_SHARDS}"
     echo "darwin-nativeui-${shard}-of-${NATIVEUI_SHARDS}"
-  done
-  for ((shard = 1; shard <= HOME_SHARDS; shard++)); do
-    echo "nativeui-home-${shard}"
   done
 }
 
@@ -141,27 +138,18 @@ run_nativeui_binary() {
   (cd ./internal/nativeui && "$NATIVEUI_TEST" "$@")
 }
 
-race_nativeui_contrast() {
-  nativeui_binary
-  run_nativeui_binary -test.run "$1" -test.count=1 -test.v | awk '
-    { print }
-    /--- PASS: .*\// { ran = 1 }
-    END { if (!ran) { print "No contrast cases passed"; exit 1 } }
-  '
-}
-
 race_nativeui_shard() {
   local shard="$1" shards="$2"
   nativeui_binary
   local tests shard_tests
-  tests="$(run_nativeui_binary -test.list . | grep -E '^(Test|Example|Fuzz)' | grep -Ev "^(${HOME_CONTRAST_TEST}|${SETTINGS_CONTRAST_TEST})\$")"
+  tests="$(run_nativeui_binary -test.list . | grep -E '^(Test|Example|Fuzz)')"
   shard_tests="$(printf '%s\n' "$tests" | awk -v n="$shards" -v k="$shard" '(NR - 1) % n == k - 1')"
   if [[ -z "$shard_tests" ]]; then
     echo "No tests for shard $shard/$shards" >&2
     exit 1
   fi
   echo "shard $shard/$shards runs $(printf '%s\n' "$shard_tests" | grep -c . || true) tests"
-  run_nativeui_binary -test.run "^($(printf '%s\n' "$shard_tests" | paste -sd '|' -))\$" -test.count=1
+  run_nativeui_binary -test.run "^($(printf '%s\n' "$shard_tests" | paste -sd '|' -))\$" -test.count=1 -test.timeout "$LOCAL_RACE_TIMEOUT"
 }
 
 race() {
@@ -180,12 +168,9 @@ race() {
   case "$group" in
     remaining) race_remaining ;;
     darwin-packages)
-      go test -race -tags=premerge -count=1 ./internal/nativegenui ./internal/portrait ./internal/agent/feynman ./internal/macos ./internal/export
-      (cd third_party/mygo && go test -race -count=1 ./internal/darwin ./ui/editor)
+      go test -race -tags=premerge -count=1 -timeout "$LOCAL_RACE_TIMEOUT" ./internal/nativegenui ./internal/portrait ./internal/agent/feynman ./internal/macos ./internal/export
+      (cd third_party/mygo && go test -race -count=1 -timeout "$LOCAL_RACE_TIMEOUT" ./internal/darwin ./ui/editor)
       ;;
-    nativeui-contrast-light) race_nativeui_contrast "^${SETTINGS_CONTRAST_TEST}\$/.*/^Light\$" ;;
-    nativeui-contrast-dark) race_nativeui_contrast "^${SETTINGS_CONTRAST_TEST}\$/.*/^Dark\$" ;;
-    nativeui-home-*) race_nativeui_contrast "^${HOME_CONTRAST_TEST}\$/^${group#nativeui-home-}\$" ;;
     nativeui-*-of-*|darwin-nativeui-*-of-*)
       local shard="${group#*nativeui-}"
       race_nativeui_shard "${shard%-of-*}" "${shard#*-of-}"
@@ -307,6 +292,7 @@ scenes() {
 case "${1:-}" in
   "")
     checks
+    premerge
     race_all
     echo "==> All verification checks passed"
     ;;
@@ -317,6 +303,10 @@ case "${1:-}" in
   checks)
     [ "$#" -eq 1 ] || usage
     checks
+    ;;
+  premerge)
+    [ "$#" -eq 1 ] || usage
+    premerge
     ;;
   race)
     [ "$#" -eq 2 ] || usage

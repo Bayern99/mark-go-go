@@ -783,7 +783,7 @@ func (r *Reading) spanSlots(parentSlot *slotState, depth int, at place, gapFn fu
 					return true
 				case isPlainText(cur):
 					p := props{cur.(*openuilang.Element).Props}
-					fit := r.fitted(p.text("text"), childAt.textStyle(p, true))
+					fit := r.fitted(p.text("text"), childAt.textStyle(nil, p, true))
 					w := float32(0)
 					if spacerSize != nil {
 						w = spacerSize.Get().Width
@@ -956,7 +956,7 @@ func (r *Reading) span(items []any, from, to int, path string, depth int, at pla
 func (r *Reading) updating(path string, at place) {
 	const statusHeight, bar = 18, 7
 
-	g := defaultTokens.GenUI
+	g := portrait.GenUI
 	padding := g.CardPadding
 	bars := 3
 	state := r.state(path)
@@ -982,7 +982,7 @@ func (r *Reading) updating(path string, at place) {
 		frame.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare))
 	}
 	frame.Style(mygostyle.Padding(inset, padding)).Children(func() {
-		updatingStatus().Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(defaultTokens.Reader.Label), mygostyle.FixedLineHeight(statusHeight), mygostyle.TextColor(mygostyle.Palette.TextMuted))
+		updatingStatus().Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(portrait.Reader.Label), mygostyle.FixedLineHeight(statusHeight), mygostyle.TextColor(mygostyle.Palette.TextMuted))
 		skeleton(bars)
 	})
 }
@@ -994,7 +994,7 @@ func (at place) bodySize() float32 {
 	return 16
 }
 
-func (at place) textStyle(p props, subtitle bool) textStyle {
+func (at place) textStyle(tok *portrait.Tokens, p props, subtitle bool) textStyle {
 	st := textStyle{size: at.bodySize(), line: 1.6, color: mygostyle.Palette.Text, weight: 400}
 	if face, ok := textType[p.text("size")]; ok {
 		st.size, st.line = face.size, face.line
@@ -1008,9 +1008,10 @@ func (at place) textStyle(p props, subtitle bool) textStyle {
 			st.size, st.line = subtitleSize, 18.0/subtitleSize
 		}
 	}
-	if named, ok := inkIn(defaultTokens, p.text("color")); ok {
-		st.color = named
-		st.colorName = strings.TrimSpace(p.text("color"))
+	if tok != nil {
+		if named, ok := inkIn(tok, p.text("color")); ok {
+			st.color = named
+		}
 	}
 	switch p.text("weight") {
 	case "medium":
@@ -1078,16 +1079,12 @@ var (
 	}
 	textType = map[string]struct{ size, line float32 }{"xs": {12, 1.6}, "sm": {14, 1.55}, "md": {16, 1.6}, "lg": {18, 1.55}}
 	radii    = map[string]float32{"sm": 6, "md": 10, "lg": 12, "xl": 14, "full": 999}
-	charts   = map[string]mygostyle.Color{
-		"chart1": defaultTokens.Reader.Charts[0], "chart2": defaultTokens.Reader.Charts[1], "chart3": defaultTokens.Reader.Charts[2],
-		"chart4": defaultTokens.Reader.Charts[3], "chart5": defaultTokens.Reader.Charts[4], "chart6": defaultTokens.Reader.Charts[5],
-	}
 	hexColor = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 )
 
 func inkIn(tok *portrait.Tokens, name string) (mygostyle.Color, bool) {
 	if tok == nil {
-		tok = defaultTokens
+		tok = portrait.Resolve(portrait.DefaultSpace, false)
 	}
 	name = strings.TrimSpace(name)
 	switch name {
@@ -1111,9 +1108,18 @@ func inkIn(tok *portrait.Tokens, name string) (mygostyle.Color, bool) {
 		return tok.Reader.Purple, true
 	case "pink":
 		return tok.Reader.Pink, true
-	}
-	if color, ok := charts[name]; ok {
-		return color, true
+	case "chart1":
+		return tok.Reader.Charts[0], true
+	case "chart2":
+		return tok.Reader.Charts[1], true
+	case "chart3":
+		return tok.Reader.Charts[2], true
+	case "chart4":
+		return tok.Reader.Charts[3], true
+	case "chart5":
+		return tok.Reader.Charts[4], true
+	case "chart6":
+		return tok.Reader.Charts[5], true
 	}
 	if hexColor.MatchString(name) {
 		return portrait.ViewColor(name), true
@@ -1349,7 +1355,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 		})
 	case "Card":
 		inner := place{compact: true, nested: true, card: true, form: at.form, pressable: at.pressable}
-		g := defaultTokens.GenUI
+		g := portrait.GenUI
 		card := ui.Column().Key(path).Ref(&r.state(path).frame).Style(mygostyle.Dynamic(func() mygostyle.Attr {
 			tok := portrait.TokensOf(c)
 			_, p := elemProps(slot.val.Get())
@@ -1429,12 +1435,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 				if as.subtitleFn != nil {
 					sub = as.subtitleFn()
 				}
-				st := at.textStyle(p, sub)
-				if st.colorName != "" {
-					if named, ok := inkIn(tok, st.colorName); ok {
-						st.color = named
-					}
-				}
+				st := at.textStyle(tok, p, sub)
 				attrs := []mygostyle.Attr{st.attr(), mygostyle.LineHeight(st.line)}
 				if st.whole {
 					attrs = append(attrs, mygostyle.NoWrap(true))
@@ -1501,7 +1502,7 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 	framed := false
 	if hasFooter && !at.card && !directCard {
 		framed = true
-		g := defaultTokens.GenUI
+		g := portrait.GenUI
 		container.Style(
 			mygostyle.Padding(g.CardPadding), mygostyle.Radius(g.CardRadius),
 			portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.GenUI.Card }),
@@ -1593,12 +1594,7 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 		}
 		r.selectable(title, at.pressable)
 	case "Text":
-		st := at.textStyle(p, sub)
-		if st.colorName != "" {
-			if named, ok := inkIn(tok, st.colorName); ok {
-				st.color = named
-			}
-		}
+		st := at.textStyle(tok, p, sub)
 		run, inline := p.value("text").([]any)
 		if !inline {
 			r.prose(p.text("text"), st, at.pressable)
@@ -1647,7 +1643,7 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 		pill.Children(func() {
 			r.glyph(p.text("icon"), 14, color)
 			ui.Text(p.text("text")).Style(
-				mygostyle.Font(portrait.FontSans), mygostyle.FontSize(defaultTokens.Reader.Label),
+				mygostyle.Font(portrait.FontSans), mygostyle.FontSize(portrait.Reader.Label),
 				mygostyle.FontWeight(500), mygostyle.FixedLineHeight(18), mygostyle.TextColor(color),
 			)
 		})
@@ -1685,7 +1681,7 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 		).Role(ui.RoleGroup).Label(name).Children(func() {
 			if language := p.text("language"); language != "" {
 				ui.Row().Style(mygostyle.Padding(6, 14)).Children(func() {
-					ui.Text(language).Style(mygostyle.FontSize(defaultTokens.Reader.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted)).AccessHidden(true)
+					ui.Text(language).Style(mygostyle.FontSize(portrait.Reader.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted)).AccessHidden(true)
 				})
 				ui.Column().Style(mygostyle.Height(1), mygostyle.NoShrink(true), mygostyle.Background(mygostyle.Palette.Text.Alpha(0.08))).AccessHidden(true)
 			}
@@ -1796,7 +1792,7 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 			box.Children(func() { r.stack(items, path, depth, inner, gap, false) })
 		}
 	case "Card":
-		g := defaultTokens.GenUI
+		g := portrait.GenUI
 		inner := place{compact: true, nested: true, card: true, form: at.form, pressable: at.pressable}
 		_, gapped := p.number("gap")
 		card := ui.Column().Key(path).Style(flexAttr(p), mygostyle.Padding(p.space("padding", g.CardPadding)), mygostyle.Radius(g.CardRadius))
@@ -1871,7 +1867,6 @@ func heightAttr(value any) (mygostyle.Attr, bool) {
 type textStyle struct {
 	size, line     float32
 	color          mygostyle.Color
-	colorName      string
 	weight, lines  int
 	italic, struck bool
 	whole          bool
@@ -2038,7 +2033,7 @@ func (r *Reading) list(p props, items []any, path string, depth int, at place) {
 					ui.Column().Key("gap").Style(mygostyle.Width(14), mygostyle.NoShrink(true))
 				case numbered:
 					ui.Column().Key("number").Style(mygostyle.Width(24), mygostyle.Height(24), mygostyle.NoShrink(true), mygostyle.Radius(12), mygostyle.Background(mygostyle.Palette.Text), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).Children(func() {
-						ui.Text(strconv.Itoa(i+1)).Style(mygostyle.FontSize(defaultTokens.Reader.Label), mygostyle.FontWeight(500), mygostyle.TextColor(mygostyle.Palette.Background), mygostyle.FontFeatures("tnum"))
+						ui.Text(strconv.Itoa(i+1)).Style(mygostyle.FontSize(portrait.Reader.Label), mygostyle.FontWeight(500), mygostyle.TextColor(mygostyle.Palette.Background), mygostyle.FontFeatures("tnum"))
 					})
 					ui.Column().Key("gap").Style(mygostyle.Width(12), mygostyle.NoShrink(true))
 				case !bare && !labelled:

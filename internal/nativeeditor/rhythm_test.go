@@ -241,9 +241,10 @@ func TestThematicBreakAndQuoteWidthsUseEditorTokens(t *testing.T) {
 		}
 		y := int(bar.Y + bar.H/2)
 		accent := 0
+		img := tt.Image()
+		accentCol := portrait.Resolve(portrait.DefaultSpace, false).Colors.Accent
 		for x := int(bar.X) - 1; x <= int(secondBar.X+defaultTestEditor.QuoteBarWidth)+1; x++ {
-			px := tt.Image().RGBAAt(x, y)
-			accentCol := portrait.Resolve(portrait.DefaultSpace, false).Colors.Accent
+			px := img.RGBAAt(x, y)
 			if px.R == accentCol.R && px.G == accentCol.G && px.B == accentCol.B {
 				accent++
 			}

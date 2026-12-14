@@ -89,19 +89,17 @@ func TestEditorVerticalRhythmTokens(t *testing.T) {
 	)
 }
 
-func TestUseEditorMemoizesAndUpdatesOnChange(t *testing.T) {
-	t.Cleanup(func() { portrait.UseEditor(16, 13, 624) })
-	portrait.UseEditor(16, 13, 624)
-	portrait.UseEditor(16, 13, 624)
-	if portrait.Editor.Body.Size != 16 || portrait.Editor.Code.Size != 13 || portrait.Editor.Column != 624 {
-		t.Fatalf("default Editor = %+v", portrait.Editor)
+func TestEditorForClampsAndReturnsPureValues(t *testing.T) {
+	def := portrait.EditorFor(16, 13, 624)
+	if def.Body.Size != 16 || def.Code.Size != 13 || def.Column != 624 {
+		t.Fatalf("default Editor = %+v", def)
 	}
-	portrait.UseEditor(18, 14, 720)
-	if portrait.Editor.Body.Size != 18 || portrait.Editor.Code.Size != 14 || portrait.Editor.Column != 720 {
-		t.Fatalf("updated Editor = %+v, want 18/14/720", portrait.Editor)
+	wide := portrait.EditorFor(18, 14, 720)
+	if wide.Body.Size != 18 || wide.Code.Size != 14 || wide.Column != 720 {
+		t.Fatalf("wide Editor = %+v, want 18/14/720", wide)
 	}
-	portrait.UseEditor(16, 13, 624)
-	if portrait.Editor.Body.Size != 16 || portrait.Editor.Code.Size != 13 || portrait.Editor.Column != 624 {
-		t.Fatalf("restored Editor = %+v, want 16/13/624", portrait.Editor)
+	clamped := portrait.EditorFor(10, 9, 999)
+	if clamped.Body.Size != 16 || clamped.Code.Size != 13 || clamped.Column != portrait.DefaultReadingWidth {
+		t.Fatalf("clamped Editor = %+v, want 16/13/624", clamped)
 	}
 }

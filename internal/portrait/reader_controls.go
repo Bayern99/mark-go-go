@@ -3,112 +3,153 @@ package portrait
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func Slider(c *ui.Context, value *float64, lo, hi float64) ui.Element {
-	s := ui.SliderBase(c, value, lo, hi).Height(Sizes.Regular).Padding(0, 8).MinWidth(0)
-	s.Draw(func(p *ui.Painter, r ui.Rect) {
+var (
+	sliderStyle        = s.Of(s.Height(Sizes.Regular), s.Padding(0, 8), s.MinWidth(0))
+	radioRowStyle      = s.Of(s.Gap(8), s.MinHeight(Sizes.Compact), s.Align(s.Center))
+	radioBoxStyle      = s.Of(s.Width(16), s.Height(16), s.NoShrink(true))
+	radioLabelBase     = s.Of(s.TextColor(s.Palette.Text), s.MinWidth(0), s.Wrap(true))
+	dateFieldBase      = s.Of(s.Width(s.Fill), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Height(Form.Field), s.Padding(0, Form.PadX), s.Radius(Form.Radius))
+	segmentedTrackBase = s.Of(s.Padding(2), s.Gap(2), s.Radius(Radii.Track), s.Align(s.Center), s.AlignSelf(s.Start), s.NoShrink(true))
+	segmentedItemBase  = s.Of(s.Height(Sizes.Regular-4), s.Padding(0, 10), s.Radius(Radii.Segment), s.Align(s.Center), s.Justify(s.Center), s.MinWidth(0))
+	segmentedCapBase   = s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Radius(Radii.Segment))
+	segmentedTextBase  = s.Of(Type.UI.Attr(), s.ZIndex(1), s.MaxLines(1), s.Ellipsis("…"))
+)
+
+func Slider(value *ui.Signal[float64], lo, hi float64) ui.Element {
+	sl := ui.SliderBase(value, lo, hi).Style(sliderStyle)
+	var cur float64
+	var focusVisible bool
+	ui.Effect(func() {
+		cur = value.Get()
+		focusVisible = sl.FocusVisible()
+		sl.Repaint()
+	})
+	sl.Draw(func(p *ui.Painter, r ui.Rect) {
+		tok := TokensIn(p)
 		inset := float32(8)
 		left, right := r.X+inset, r.X+r.W-inset
 		y := r.Y + r.H/2
 		progress := float32(0)
 		if hi > lo {
-			progress = float32(min(max((*value-lo)/(hi-lo), 0), 1))
+			progress = float32(min(max((cur-lo)/(hi-lo), 0), 1))
 		}
 		x := left + (right-left)*progress
-		p.Fill(ui.Rect{X: left, Y: y - 2, W: max(0, right-left), H: 4}, Colors.FillStrong, 2)
-		p.Fill(ui.Rect{X: left, Y: y - 2, W: max(0, x-left), H: 4}, Colors.Accent, 2)
+		p.Fill(ui.Rect{X: left, Y: y - 2, W: max(0, right-left), H: 4}, tok.Colors.FillStrong, 2)
+		p.Fill(ui.Rect{X: left, Y: y - 2, W: max(0, x-left), H: 4}, tok.Colors.Accent, 2)
 		thumb := ui.Rect{X: x - 8, Y: y - 8, W: 16, H: 16}
-		p.Fill(thumb, Colors.Paper, 8)
-		p.Stroke(thumb, Colors.Accent, 8, 1.5)
-		if s.FocusVisible() {
-			p.FocusRing(thumb, [4]float32{8, 8, 8, 8})
+		p.Fill(thumb, tok.Colors.Paper, 8)
+		p.Border(thumb, tok.Colors.Accent, 1.5, 8)
+		if focusVisible {
+			p.FocusRing(thumb, 8)
 		}
 	})
-	return s
+	return sl
 }
 
-func Radio[T comparable](c *ui.Context, selected *T, value T, label string) ui.Element {
-	return radioWithLabel(c, selected, value, label, Type.Small, 400)
+func Radio[T comparable](selected *ui.Signal[T], value T, label string) ui.Element {
+	return radioWithLabel(selected, value, label, Type.Small, 400)
 }
 
-func CompactRadio[T comparable](c *ui.Context, selected *T, value T, label string) ui.Element {
-	return radioWithLabel(c, selected, value, label, Type.UI, 400)
+func CompactRadio[T comparable](selected *ui.Signal[T], value T, label string) ui.Element {
+	return radioWithLabel(selected, value, label, Type.UI, 400)
 }
 
-func radioWithLabel[T comparable](c *ui.Context, selected *T, value T, label string, style TypeStyle, weight int) ui.Element {
-	r := ui.RadioBase(c, selected, value).Gap(8).MinHeight(Sizes.Compact).AlignItems(ui.Center).FocusRing(false)
-	chosen := *selected == value
+func radioWithLabel[T comparable](selected *ui.Signal[T], value T, label string, textStyle TypeStyle, weight int) ui.Element {
+	r := ui.RadioBase(selected, value).Style(radioRowStyle).FocusRing(false)
+	hovered := ui.NewSignal(false)
+	r.OnHover(hovered.Set)
 	r.Children(func() {
-		box := ui.Box(c).Size(16, 16).Shrink(0).AccessHidden(true)
+		box := ui.Box().Style(radioBoxStyle).AccessHidden(true)
+		var chosen, isHovered, focusVisible bool
+		ui.Effect(func() {
+			chosen = selected.Get() == value
+			isHovered = hovered.Get()
+			focusVisible = r.FocusVisible()
+			box.Repaint()
+		})
 		box.Draw(func(p *ui.Painter, bounds ui.Rect) {
-			fill, border := Colors.Paper, Colors.Ink3
+			tok := TokensIn(p)
+			fill, border := tok.Colors.Paper, tok.Colors.Ink3
 			if chosen {
-				border = Colors.Accent
-			} else if c.Preferences().HighContrast {
-				border = Colors.Ink2
-			} else if r.Hovered() {
-				fill, border = Colors.AccentSoft, Colors.Accent
+				border = tok.Colors.Accent
+			} else if p.Preferences().HighContrast {
+				border = tok.Colors.Ink2
+			} else if isHovered {
+				fill, border = tok.Colors.AccentSoft, tok.Colors.Accent
 			}
 			p.Fill(bounds, fill, 8)
-			p.Stroke(bounds, border, 8, 1)
+			p.Border(bounds, border, 1, 8)
 			if chosen {
-				p.Fill(ui.Rect{X: bounds.X + 5, Y: bounds.Y + 5, W: 6, H: 6}, Colors.Accent, 3)
+				p.Fill(ui.Rect{X: bounds.X + 5, Y: bounds.Y + 5, W: 6, H: 6}, tok.Colors.Accent, 3)
 			}
-			if r.FocusVisible() {
-				p.FocusRing(bounds, [4]float32{8, 8, 8, 8})
+			if focusVisible {
+				p.FocusRing(bounds, 8)
 			}
 		})
-		style.Apply(ui.Text(c, label)).FontWeight(weight).TextColor(Colors.Ink).MinWidth(0).Wrap().AccessHidden(true)
+		ui.Text(label).Style(textStyle.Attr(), s.FontWeight(s.Weight(weight)), radioLabelBase).AccessHidden(true)
 	})
 	return r.Label(label)
 }
 
-func DateField(c *ui.Context, date *time.Time, label string) ui.Element {
-	d := ui.DateInput(c, date).Label(label).FocusRing(false).Border(0, ui.Transparent).Height(Form.Field).Padding(0, Form.PadX).Radius(Form.Radius)
-	applyFieldLook(d, false)
+func DateField(date *ui.Signal[time.Time], label string) ui.Element {
+	d := ui.DateInput(date).Label(label).FocusRing(false).Style(dateFieldBase)
+	applyFieldLook(d, nil)
 	return d
 }
 
 type SegmentedSpec struct {
-	Track, Capsule Surface
+	Track, Capsule func(*Tokens) Surface
 	Group          string
 }
 
-func Segmented(c *ui.Context, selected *int, options []string, label string) ui.Element {
-	return SegmentedWithSpec(c, selected, options, label, SegmentedSpec{Track: Materials.Track, Capsule: Materials.Raised})
+func Segmented(selected *ui.Signal[int], options []string, label string) ui.Element {
+	return segmentedWith(selected, options, label,
+		DynamicStyle(func(t *Tokens) s.Attr { return t.trackAttr }),
+		DynamicStyle(func(t *Tokens) s.Attr { return t.Materials.Raised.Attr() }),
+		"",
+	)
 }
 
-func SegmentedWithSpec(c *ui.Context, selected *int, options []string, label string, spec SegmentedSpec) ui.Element {
-	parts := ui.SegmentedBase(c, selected, len(options))
-	track := parts.Track.Label(label).Padding(2).Gap(2).Radius(Radii.Track).AlignItems(ui.Center).AlignSelf(ui.Start).Shrink(0)
-	spec.Track.Apply(track)
+func SegmentedWithSpec(selected *ui.Signal[int], options []string, label string, spec SegmentedSpec) ui.Element {
+	return segmentedWith(selected, options, label, SurfaceStyle(spec.Track), SurfaceStyle(spec.Capsule), spec.Group)
+}
+
+func segmentedWith(selected *ui.Signal[int], options []string, label string, trackAttr, capsuleAttr s.Attr, group string) ui.Element {
+	c := ui.Current()
+	parts := ui.SegmentedBase(selected)
+	track := parts.Group.Label(label).Style(segmentedTrackBase, trackAttr)
+	var capTrans s.Attr
+	if group != "" {
+		capTrans = CapsuleTransition("capsule:" + group)
+	}
 	track.Children(func() {
 		for i, option := range options {
-			segment := parts.Segment(i).Height(Sizes.Regular-4).Padding(0, 10).Radius(Radii.Segment).AlignItems(ui.Center).Justify(ui.Center).MinWidth(0).FocusRing(true)
-			if i == *selected {
-				ClearHover(segment)
-			} else {
-				RowHover(segment, segment.Hovered())
-				segment.ZIndex(1)
-			}
-			ink := Colors.Ink2
-			if i == *selected || segment.Hovered() {
-				ink = Colors.Ink
-			}
+			idx := i
+			isSelected := func() bool { return selected.Get() == idx }
+			segment := parts.Segment().Style(segmentedItemBase, s.Dynamic(func() s.Attr {
+				tok := TokensOf(c)
+				if isSelected() {
+					return s.Of(s.TextColor(tok.Colors.Ink), s.ZIndex(0))
+				}
+				return s.Of(tok.rowHoverAttr, s.TextColor(tok.Colors.Ink2), s.Hover(s.TextColor(tok.Colors.Ink)), s.ZIndex(1))
+			})).FocusRing(true)
 			segment.Children(func() {
-				if i == *selected {
-					capsule := ui.Box(c.Key("selected")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(Radii.Segment).AccessHidden(true).IgnoreInput(true)
-					spec.Capsule.Apply(capsule)
-					if spec.Group != "" {
-						capsule.Transition(CapsuleTransition(c, "capsule:"+spec.Group))
+				ui.Show(isSelected, func() {
+					cap := ui.Box().Key("selected").Style(segmentedCapBase, capsuleAttr).AccessHidden(true).IgnoreInput(true)
+					if group != "" {
+						cap.Style(capTrans)
 					}
-				}
-				text := Type.UI.Apply(ui.Text(c, option)).TextColor(ink).ZIndex(1).MaxLines(1).Ellipsis("…")
-				if i == *selected {
-					text.FontWeight(500)
-				}
+				})
+				ui.Text(option).Style(segmentedTextBase, s.FontWeight(func() s.Weight {
+					if isSelected() {
+						return s.Medium
+					}
+					return s.Regular
+				}))
 			})
 		}
 	})

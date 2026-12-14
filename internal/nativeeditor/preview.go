@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -18,11 +19,14 @@ type previewLayout struct {
 	dirty                     bool
 	draftAnchored             bool
 	foldUntil                 int
+	foldFocusKey              string
 	hiddenRanges              [][2]int
 	sections, visibleSections []foldSection
 	refs                      map[string][]int
 	frontEnd                  int
 	version                   uint64
+	tokens                    *portrait.Tokens
+	edTok                     portrait.EditorTokens
 	space                     string
 	dark                      bool
 	openingBlock              int
@@ -35,6 +39,14 @@ type previewLayout struct {
 	blocks                    []editor.Block
 	display                   string
 	segments                  []displaySegment
+	displayDirty              bool
+	documentStale             bool
+	lastSnap                  editor.Snapshot
+	paraSpans                 []paraSpan
+	oldChunks, newChunks      []string
+	scratchDoc                *parser.Document
+	scratchRepls              []editor.Replacement
+	scratchReadable           map[int]string
 }
 
 type displaySegment struct {
@@ -57,36 +69,59 @@ func (p *previewLayout) bulletMarker(start, end int) {
 	if end <= start {
 		return
 	}
+	body := p.edTok.Body
 	p.readable[start] = "•"
 	p.replacements = append(p.replacements, editor.Replacement{
 		Start: start, End: end, Width: markerWidth,
-		Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-			e.AlignItems(ui.Center).Justify(ui.Center)
-			e.Children(func() {
-				portrait.Editor.Body.Apply(ui.Text(c, "•")).TextColor(portrait.Colors.Ink)
+		Content: func(e ui.Element, _ editor.Replacement) {
+			e.Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				body.Apply(ui.Text("•")).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink }))
 			})
 		},
 	})
 }
 
-func previewTaskCheckbox(c *ui.Context, checked *bool) ui.Element {
-	control := ui.CheckboxBase(c, checked).FocusRing(false).AlignItems(ui.Center)
-	state := ui.CheckOff
-	if *checked {
-		state = ui.CheckOn
-	}
-	portrait.CheckboxFace(c, control, state, "")
+func previewTaskCheckbox(checked *ui.Signal[bool]) ui.Element {
+	control := ui.CheckboxBase(checked).FocusRing(false).Style(s.Align(s.Center))
+	portrait.CheckboxFace(control, func() ui.CheckState {
+		if checked.Get() {
+			return ui.CheckOn
+		}
+		return ui.CheckOff
+	}, "")
 	return control
+}
+
+func (p *previewLayout) activeTokens() *portrait.Tokens {
+	if p.tokens != nil {
+		return p.tokens
+	}
+	return portrait.Resolve(portrait.DefaultSpace, false)
+}
+
+func (p *previewLayout) activeEditorTokens() portrait.EditorTokens {
+	if p.edTok.Body.Size > 0 {
+		return p.edTok
+	}
+	return defaultEditorTokens
 }
 
 func (p *previewLayout) build(buffer *editor.Buffer) {
 	if p.document == nil {
 		p.document = parser.New(parser.Default | parser.ExtDollarMath)
 	}
+	tok := p.activeTokens()
+	edTok := p.activeEditorTokens()
+	p.tokens = tok
+	p.edTok = edTok
 	p.shift = 0
 	snapshot := buffer.Snapshot()
 	p.version = snapshot.Version()
+	p.lastSnap = snapshot
 	p.dirty = false
+	p.documentStale = false
+	p.displayDirty = true
+	p.paraSpans = p.paraSpans[:0]
 	p.draftAnchored = false
 	p.foldUntil = 0
 	p.hiddenRanges = p.hiddenRanges[:0]
@@ -138,7 +173,7 @@ func (p *previewLayout) build(buffer *editor.Buffer) {
 		case parser.Heading:
 			line := snap.LineOf(b.Start)
 			last := snap.LineOf(b.End)
-			style := headingStyle(line, b.Level)
+			style := headingStyle(line, b.Level, edTok)
 			if i == p.openingBlock {
 				style = openingTitleStyle(line)
 				for continuation := line + 1; continuation <= last; continuation++ {
@@ -187,27 +222,39 @@ func (p *previewLayout) build(buffer *editor.Buffer) {
 					} else {
 						description = "Task"
 					}
+					owner := p.owner
+					taskLine := snap.LineOf(task)
+					taskCol := task - snap.LineStart(taskLine)
+					rawToken := src[task : task+3]
 					p.replacements = append(p.replacements, editor.Replacement{
 						Start:       task,
 						End:         task + 3,
 						Width:       markerWidth,
 						Interactive: true,
-						Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-							e.AlignItems(ui.Center).Justify(ui.Center)
-							e.Children(func() {
-								value := checked
-								control := previewTaskCheckbox(c, &value).Label(description).Disabled(p.owner.state.ReadOnly)
-								if control.Changed() && !p.owner.state.ReadOnly {
-									idx := p.owner.sourceIndex()
-									a, z := idx.rawAtEditor(task), idx.rawAtEditor(task+3)
+						Content: func(e ui.Element, _ editor.Replacement) {
+							e.Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								value := ui.NewSignal(checked)
+								control := previewTaskCheckbox(value).Label(description).Disabled(owner.state.ReadOnly)
+								control.OnChange(func() {
+									if owner.state.ReadOnly {
+										return
+									}
+									curSnap := owner.state.Buffer.Snapshot()
+									if taskLine >= curSnap.LineCount() {
+										return
+									}
+									curTask := curSnap.LineStart(taskLine) + taskCol
+									if curTask+3 > curSnap.Len() || curSnap.Slice(curTask, curTask+3) != rawToken {
+										return
+									}
+									idx := owner.sourceIndex()
+									a, z := idx.rawAtEditor(curTask), idx.rawAtEditor(curTask+3)
 									next := "[ ]"
-									if value {
+									if value.Peek() {
 										next = "[x]"
 									}
-									if p.owner.Apply(snap.Version(), a, z, src[task:task+3], next) == nil {
-										c.Invalidate()
-									}
-								}
+									_ = owner.Apply(curSnap.Version(), a, z, rawToken, next)
+								})
 							})
 						},
 					})
@@ -228,18 +275,27 @@ func (p *previewLayout) build(buffer *editor.Buffer) {
 				if src[n] == '>' {
 					quoteDepth++
 					p.readable[n] = ""
-					p.replacements = append(p.replacements, editor.Replacement{Start: n, End: n + 1, Width: portrait.Editor.QuoteBarWidth, Content: quoteBar})
+					p.replacements = append(p.replacements, editor.Replacement{Start: n, End: n + 1, Width: edTok.QuoteBarWidth, Content: quoteBar(edTok.QuoteBarWidth)})
 				}
 			}
 			if quoteDepth > 0 {
 				p.addIndent(line, float32(quoteDepth*quoteBarInset), 0)
-				p.backgrounds = append(p.backgrounds, editor.LineBackground{First: line, Last: line, Color: portrait.Colors.AccentSoft, ReadingColumn: true})
+				p.backgrounds = append(p.backgrounds, editor.LineBackground{First: line, Last: line, Color: tok.Colors.AccentSoft, ReadingColumn: true})
 			}
 		}
 		inlines := p.document.Inlines(i)
 		if b.Kind == parser.Paragraph && imageOnlyParagraph(inlines) {
 			p.standaloneImages(snap, i, inlines)
 			continue
+		}
+		if b.Kind == parser.Paragraph && b.Parent == 0 && b.End > b.Start && !inlinesHaveComplexKind(inlines) {
+			endOff := max(b.Start, b.End-1)
+			p.paraSpans = append(p.paraSpans, paraSpan{
+				start:     b.Start,
+				end:       b.End,
+				startLine: snap.LineOf(b.Start),
+				endLine:   snap.LineOf(endOff),
+			})
 		}
 		p.inlineContent(src, b, inlines)
 	}
@@ -263,14 +319,22 @@ func (p *previewLayout) build(buffer *editor.Buffer) {
 	}
 	p.referenceDefinitions(snap, frontEnd)
 	if draft := p.owner.draft; draft != nil && (draft.kind == "new note" || !p.draftAnchored) {
-		p.blocks = append(p.blocks, editor.Block{Line: snap.LineOf(min(snap.Len(), draft.anchor)), Height: 140, Interactive: true, Label: draftLabel(draft), Content: func(c *ui.Context, e ui.Element, _ editor.Block) {
-			if p.owner.draft == draft {
-				e.Children(func() { p.owner.drawDraft(c, draft) })
-			}
-		}})
+		owner := p.owner
+		p.blocks = append(p.blocks, editor.Block{
+			Line: snap.LineOf(min(snap.Len(), draft.anchor)), Height: 140, Interactive: true, Label: draftLabel(draft),
+			Content: func(e ui.Element, _ editor.Block) {
+				e.Children(func() {
+					ui.Dynamic(func() {
+						_ = owner.draftSig.Get()
+						if owner.draft == draft {
+							owner.drawDraft(draft)
+						}
+					})
+				})
+			},
+		})
 	}
 	slices.SortStableFunc(p.replacements, func(a, b editor.Replacement) int { return a.Start - b.Start })
-	p.indexDisplay(src)
 }
 
 func (p *previewLayout) foldHidesOffset(offset int) bool {
@@ -314,24 +378,35 @@ func (p *previewLayout) inlineContent(src string, b *parser.Block, inlines []par
 				label = "Image"
 			}
 			p.reading(in.Start, label)
+			owner := p.owner
+			dest, title := in.Dest, in.Title
 			p.replacements = append(p.replacements, editor.Replacement{
 				Start: p.at(in.Start),
 				End:   p.at(in.End),
 				Width: min(240, max(72, float32(utf8.RuneCountInString(label))*7)),
 				Label: label,
-				Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
+				Content: func(e ui.Element, _ editor.Replacement) {
+					c := ui.Current()
+					sig := owner.inlineImageSignal(c, dest)
 					e.Children(func() {
-						img := p.owner.loadInlineImage(c, in.Dest)
-						if img == nil {
-							portrait.Type.Meta.Apply(ui.Text(c, label)).TextColor(c.Theme().TextMuted).SingleLine().Ellipsis("…")
+						if sig == nil {
+							portrait.Type.Meta.Apply(ui.Text(label)).Style(s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.Ellipsis("…"))
 							return
 						}
-						w, h := ui.ImageSize(img)
-						scale := min(float32(1), 68/max(1, w), 24/max(1, h))
-						view := ui.Image(c, img).Size(max(1, w*scale), max(1, h*scale)).Label(label)
-						if in.Title != "" {
-							view.Tooltip(in.Title)
-						}
+						ui.Dynamic(func() {
+							img := sig.Get()
+							if img == nil {
+								portrait.Type.Meta.Apply(ui.Text(label)).Style(s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.Ellipsis("…"))
+								return
+							}
+							w, h := ui.ImageSize(img)
+							scale := min(float32(1), 68/max(1, w), 24/max(1, h))
+							imgW, imgH := max(1, w*scale), max(1, h*scale)
+							view := ui.Image(func() ui.ImageSource { return img }).Style(s.Width(imgW), s.Height(imgH)).Label(label)
+							if title != "" {
+								view.Tooltip(title)
+							}
+						})
 					})
 				},
 			})
@@ -426,19 +501,32 @@ func (p *previewLayout) addIndent(line int, left, right float32) {
 	p.styles = append(p.styles, editor.LineStyle{Line: line, Left: left, Right: right})
 }
 
-func quoteBar(c *ui.Context, e ui.Element, _ editor.Replacement) {
-	e.Children(func() {
-		ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(portrait.Editor.QuoteBarWidth).Background(portrait.Colors.Accent)
-	})
+func quoteBar(width float32) func(ui.Element, editor.Replacement) {
+	return func(e ui.Element, _ editor.Replacement) {
+		e.Children(func() {
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(width),
+				portrait.BackgroundStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Accent }),
+			)
+		})
+	}
 }
 
 func (p *previewLayout) thematicBreak(snap previewText, start, end int) {
-	height := portrait.Editor.ThematicBreakHeight
-	block := editor.Block{Line: snap.LineOf(start), Height: height, Width: portrait.Editor.Column, Label: "Thematic break", Content: func(c *ui.Context, e ui.Element, _ editor.Block) {
-		e.Height(height).Justify(ui.Center).Children(func() {
-			ui.Box(c).FillWidth().Height(portrait.Editor.Hairline).Background(portrait.Colors.Line).AccessHidden(true)
-		})
-	}}
+	edTok := p.activeEditorTokens()
+	height := edTok.ThematicBreakHeight
+	block := editor.Block{
+		Line: snap.LineOf(start), Height: height, Width: edTok.Column, Label: "Thematic break",
+		Content: func(e ui.Element, _ editor.Block) {
+			e.Style(s.Height(height), s.Justify(s.Center)).Children(func() {
+				ui.Box().Style(
+					s.Width(s.Fill),
+					s.Height(portrait.Hairline),
+					portrait.BackgroundStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Line }),
+				).AccessHidden(true)
+			})
+		},
+	}
 	p.hideLines(snap, start, end, "", block)
 }
 
@@ -518,30 +606,49 @@ func (p *previewLayout) standaloneImages(snap previewText, blockIndex int, inlin
 		i = max(i+1, in.Next)
 	}
 	block := p.document.Block(blockIndex)
+	edTok := p.activeEditorTokens()
+	owner := p.owner
 	p.hideLines(snap, block.Start, block.End, strings.Join(labels, "\n"), editor.Block{
 		Height: 180,
-		Width:  portrait.Editor.Column,
+		Width:  edTok.Column,
 		Label:  "Markdown image",
-		Content: func(c *ui.Context, e ui.Element, _ editor.Block) {
+		Content: func(e ui.Element, _ editor.Block) {
+			c := ui.Current()
 			maxWidth := e.LayoutBounds().W
-			if maxWidth <= 0 || maxWidth > portrait.Editor.Column {
-				maxWidth = portrait.Editor.Column
+			if maxWidth <= 0 || maxWidth > edTok.Column {
+				maxWidth = edTok.Column
 			}
 			e.Children(func() {
-				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Justify(ui.Center).Gap(8).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 					for _, figure := range images {
-						src := p.owner.loadInlineImage(c, figure.destination)
-						if src == nil {
-							ui.Text(c, figure.label).Role(ui.RoleImage).Label(figure.label).TextColor(c.Theme().TextMuted)
+						figure := figure
+						sig := owner.inlineImageSignal(c, figure.destination)
+						if sig == nil {
+							ui.Text(figure.label).Role(ui.RoleImage).Label(figure.label).Style(s.TextColor(s.Palette.TextMuted))
 							continue
 						}
-						w, h := ui.ImageSize(src)
-						scale := min(float32(1), maxWidth/max(1, w), float32(420)/max(1, h))
-						img := ui.Image(c, src).Size(max(1, w*scale), max(1, h*scale)).Label(figure.label).AlignSelf(ui.Center).
-							Radius(portrait.Radii.M).Clip().Border(portrait.Editor.Hairline, portrait.Colors.Line)
-						if figure.title != "" {
-							img.Tooltip(figure.title)
-						}
+						ui.Dynamic(func() {
+							src := sig.Get()
+							if src == nil {
+								ui.Text(figure.label).Role(ui.RoleImage).Label(figure.label).Style(s.TextColor(s.Palette.TextMuted))
+								return
+							}
+							w, h := ui.ImageSize(src)
+							scale := min(float32(1), maxWidth/max(1, w), float32(420)/max(1, h))
+							imgW, imgH := max(1, w*scale), max(1, h*scale)
+							img := ui.Image(func() ui.ImageSource { return src }).Style(
+								s.Width(imgW),
+								s.Height(imgH),
+								s.AlignSelf(s.Center),
+								s.Radius(portrait.Radii.M),
+								s.Overflow(s.Clip),
+								s.BorderWidth(portrait.Hairline),
+								portrait.BorderColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Line }),
+							).Label(figure.label)
+							if figure.title != "" {
+								img.Tooltip(figure.title)
+							}
+						})
 					}
 				})
 			})
@@ -549,30 +656,40 @@ func (p *previewLayout) standaloneImages(snap previewText, blockIndex int, inlin
 	})
 }
 
+const (
+	compactPageBreakpoint float32 = 640
+	compactPageTopMargin  float32 = 12
+)
+
 func pageMargin(line int, above bool, height float32) editor.Block {
-	return editor.Block{Line: line, Above: above, Height: height, Content: func(c *ui.Context, e ui.Element, _ editor.Block) {
-		if width, _ := c.Size(); above && width <= 640 {
-			e.Height(12)
-			return
+	return editor.Block{Line: line, Above: above, Height: height, Content: func(e ui.Element, _ editor.Block) {
+		c := ui.Current()
+		size := c.Size()
+		marginHeight := func() float32 {
+			if above && size.Get().Width <= compactPageBreakpoint {
+				return compactPageTopMargin
+			}
+			return height
 		}
-		e.Height(height)
+		e.Style(s.Height(marginHeight))
 	}}
 }
 
-func headingStyle(line, level int) editor.LineStyle {
+func headingStyle(line, level int, edTok portrait.EditorTokens) editor.LineStyle {
 	style := [6]portrait.TypeStyle{
 		portrait.Type.Display.In(portrait.FontDisplay),
 		portrait.Type.Title.In(portrait.FontDisplay),
 		portrait.Type.H3,
-		portrait.Editor.Body,
+		edTok.Body,
 		portrait.Type.Small,
 		portrait.Type.UI,
 	}[level-1]
-	style.Leading = max(style.Leading, portrait.Editor.Body.Leading)
+	style.Leading = max(style.Leading, edTok.Body.Leading)
 	return editor.LineStyle{Line: line, Font: style.Font(600), LineHeight: style.LineHeight()}
 }
 
 func (p *previewLayout) verticalRhythm(snap previewText, frontEnd int) {
+	edTok := p.activeEditorTokens()
 	var walk func(int)
 	walk = func(parent int) {
 		previous := -1
@@ -583,19 +700,19 @@ func (p *previewLayout) verticalRhythm(snap previewText, frontEnd int) {
 			}
 			if previous >= 0 {
 				prev := p.document.Block(previous)
-				gap := semanticBlockGap(prev, b)
+				gap := semanticBlockGap(prev, b, edTok)
 				switch p.document.Block(parent).Kind {
 				case parser.List:
-					gap = portrait.Editor.ParagraphGap
+					gap = edTok.ParagraphGap
 					if p.document.Block(parent).Tight {
-						gap = portrait.Editor.ListGap
+						gap = edTok.ListGap
 					}
 				case parser.Item:
 					if b.Kind == parser.List {
-						gap = portrait.Editor.NestedListGap
+						gap = edTok.NestedListGap
 					}
 				}
-				p.applyBlockGap(snap, prev, b, gap)
+				p.applyBlockGap(snap, prev, b, gap, edTok)
 			}
 			switch b.Kind {
 			case parser.Quote:
@@ -611,13 +728,13 @@ func (p *previewLayout) verticalRhythm(snap previewText, frontEnd int) {
 	walk(0)
 }
 
-func semanticBlockGap(previous, current *parser.Block) float32 {
-	before, after := float32(0), portrait.Editor.ParagraphGap
+func semanticBlockGap(previous, current *parser.Block, edTok portrait.EditorTokens) float32 {
+	before, after := float32(0), edTok.ParagraphGap
 	if previous.Kind == parser.Heading {
-		after = portrait.Editor.HeadingAfter[previous.Level-1]
+		after = edTok.HeadingAfter[previous.Level-1]
 	}
 	if current.Kind == parser.Heading {
-		before = portrait.Editor.HeadingBefore[current.Level-1]
+		before = edTok.HeadingBefore[current.Level-1]
 		if previous.Kind == parser.Heading {
 			before /= 2
 		}
@@ -625,7 +742,7 @@ func semanticBlockGap(previous, current *parser.Block) float32 {
 	return max(after, before)
 }
 
-func (p *previewLayout) applyBlockGap(snap previewText, previous, current *parser.Block, gap float32) {
+func (p *previewLayout) applyBlockGap(snap previewText, previous, current *parser.Block, gap float32, edTok portrait.EditorTokens) {
 	if gap <= 0 {
 		return
 	}
@@ -635,8 +752,8 @@ func (p *previewLayout) applyBlockGap(snap previewText, previous, current *parse
 		if !structuralBlank(snap.Line(line)) {
 			continue
 		}
-		blankGap := portrait.Editor.ParagraphGap
-		p.styles = append(p.styles, editor.LineStyle{Line: line, LineHeight: blankGap / portrait.Editor.Body.Size})
+		blankGap := edTok.ParagraphGap
+		p.styles = append(p.styles, editor.LineStyle{Line: line, LineHeight: blankGap / edTok.Body.Size})
 		remaining = gap - blankGap
 		break
 	}
@@ -667,8 +784,8 @@ func ordinaryCodeLines(b *parser.Block) bool {
 }
 
 func verticalSpace(line int, height float32, above bool) editor.Block {
-	return editor.Block{Line: line, Above: above, Height: height, Content: func(_ *ui.Context, e ui.Element, _ editor.Block) {
-		e.Height(height)
+	return editor.Block{Line: line, Above: above, Height: height, Content: func(e ui.Element, _ editor.Block) {
+		e.Style(s.Height(height))
 	}}
 }
 
@@ -757,7 +874,14 @@ func (p *previewLayout) sourceOffset(runes int) int {
 	return last.to + off - last.shownTo
 }
 
-func (d *Document) prepareView(c *ui.Context) {
+func (d *Document) prepareView() {
+	d.prepareViewFor(nil, portrait.Resolve(portrait.DefaultSpace, false), d.editorTokensPeek())
+}
+
+func (d *Document) prepareViewFor(c *ui.Context, tok *portrait.Tokens, edTok portrait.EditorTokens) bool {
+	if tok == nil {
+		tok = portrait.Resolve(portrait.DefaultSpace, false)
+	}
 	st, p := &d.state, &d.preview
 	p.owner = d
 	st.NoActiveLine = d.mode == Preview
@@ -766,46 +890,50 @@ func (d *Document) prepareView(c *ui.Context) {
 	st.RenderHover = renderHover
 	if d.mode == Markdown {
 		st.ContextMenu = nil
-		st.OnInput = nil
+		st.OnInput = d.onEditorInput
 		st.OnHover = nil
 		st.Label = "Markdown source"
-		st.Font = portrait.Editor.Code.Font(400)
-		st.Font.Features = "liga=0, calt=0"
-
+		st.Font = edTok.Code.Font(400)
+		st.Font.Features = "liga=0, clig=0, calt=0"
 		st.ReadingColumn = editor.ReadingColumn{}
 		st.LineBackgrounds = nil
 		st.LineNumbers = editor.LineNumbersOn
 		if !d.lineNumbers {
 			st.LineNumbers = editor.LineNumbersOff
 		}
-		st.LineHeight = portrait.Editor.Code.LineHeight()
+		st.LineHeight = edTok.Code.LineHeight()
 		if st.Projection != nil {
 			st.SetReplacements(nil)
 			st.SetBlocks(nil)
 			st.SetLineStyles(nil)
 			st.Projection = nil
 			p.applied = false
+			return true
 		}
-		return
+		return false
 	}
-	st.ContextMenu = func(m *ui.Menu) {
-		links := d.previewLinkMenu(c.Services(), m)
-		if !d.state.ReadOnly {
-			if links {
-				m.Separator()
-			}
-			if m.Item("Add note").Chosen() {
-				d.beginNote(true)
+	if c != nil {
+		st.ContextMenu = func(m *ui.Menu) {
+			links := d.previewLinkMenu(c, m)
+			if !d.state.ReadOnly {
+				if links {
+					m.Separator()
+				}
+				m.Item("Add note").OnClick(func() {
+					d.beginNote(true)
+				})
 			}
 		}
+	} else {
+		st.ContextMenu = nil
 	}
-	st.OnInput = d.previewInput
+	st.OnInput = d.onEditorInput
 	st.OnHover = d.previewHover
 	st.Label = "Markdown Preview"
-	st.Font = portrait.Editor.Body.Font(400)
-	st.LineHeight = portrait.Editor.Body.LineHeight()
+	st.Font = edTok.Body.Font(400)
+	st.LineHeight = edTok.Body.LineHeight()
 	st.LineNumbers = editor.LineNumbersOff
-	st.ReadingColumn = editor.ReadingColumn{Width: portrait.Editor.Column, Left: portrait.Editor.GutterLeft, Right: portrait.Editor.GutterRight}
+	st.ReadingColumn = editor.ReadingColumn{Width: edTok.Column, Left: edTok.GutterLeft, Right: edTok.GutterRight}
 	if d.inlineOnly {
 		st.ContextMenu, st.OnInput, st.OnHover = nil, nil, nil
 		st.Label = "Table cell"
@@ -813,10 +941,11 @@ func (d *Document) prepareView(c *ui.Context) {
 		st.LineHeight = portrait.Type.Small.LineHeight()
 		st.ReadingColumn = editor.ReadingColumn{}
 		version := d.Version()
-		if p.applied && !p.dirty && p.version == version {
-			return
+		if p.applied && !p.dirty && p.version == version && p.edTok == edTok {
+			return false
 		}
-		if p.dirty || p.document == nil || p.version != version {
+		if p.dirty || p.document == nil || p.version != version || p.edTok != edTok {
+			p.tokens, p.edTok = tok, edTok
 			d.buildPreview(st.Buffer)
 		}
 		st.SetBlocks(nil)
@@ -824,14 +953,24 @@ func (d *Document) prepareView(c *ui.Context) {
 		st.SetLineStyles(nil)
 		p.applied = true
 		d.project(p)
-		return
+		return true
 	}
-	space, dark := portrait.ActiveSpace()
-	if p.applied && !p.dirty && p.version == d.Version() && p.space == space.Name && p.dark == dark {
-		return
+	space, dark := tok.Space.Name, tok.Dark
+	if p.applied && !p.dirty && p.version == d.Version() && p.space == space && p.dark == dark && p.edTok == edTok {
+		return false
 	}
-	if p.dirty || p.document == nil || p.version != d.Version() || p.space != space.Name || p.dark != dark {
-		p.space, p.dark = space.Name, dark
+	if p.applied && !p.dirty && p.space == space && p.dark == dark && p.edTok == edTok {
+		if ok, replsChanged := p.tryIncrementalBuild(st.Buffer); ok {
+			if replsChanged {
+				st.SetReplacements(p.replacements)
+				return true
+			}
+			return false
+		}
+	}
+	if p.dirty || p.document == nil || p.version != d.Version() || p.space != space || p.dark != dark || p.edTok != edTok {
+		p.tokens, p.edTok = tok, edTok
+		p.space, p.dark = space, dark
 		d.buildPreview(st.Buffer)
 	}
 	st.SetBlocks(p.blocks)
@@ -839,6 +978,7 @@ func (d *Document) prepareView(c *ui.Context) {
 	st.SetLineStyles(p.styles)
 	p.applied = true
 	d.project(p)
+	return true
 }
 
 func (d *Document) buildPreview(buffer *editor.Buffer) {
@@ -852,8 +992,12 @@ func (d *Document) buildPreview(buffer *editor.Buffer) {
 
 func (d *Document) project(p *previewLayout) {
 	d.state.Projection = &editor.TextProjection{
-		Text:         func(a, z int) string { d.refreshProjection(); return p.display[p.displayOffset(a):p.displayOffset(z)] },
-		SourceOffset: func(n int) int { d.refreshProjection(); return p.sourceOffset(n) },
+		Text: func(a, z int) string {
+			d.refreshProjection()
+			p.ensureDisplay()
+			return p.display[p.displayOffset(a):p.displayOffset(z)]
+		},
+		SourceOffset: func(n int) int { d.refreshProjection(); p.ensureDisplay(); return p.sourceOffset(n) },
 		Markdown:     func(a, z int) string { idx := d.sourceIndex(); return idx.raw[idx.rawAtEditor(a):idx.rawAtEditor(z)] },
 	}
 }

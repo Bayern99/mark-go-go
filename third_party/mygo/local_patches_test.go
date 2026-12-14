@@ -314,7 +314,7 @@ func TestInactiveDocumentNotifyAndReloadDoNotClobberActiveWindow(t *testing.T) {
 	if err := os.WriteFile(pathA, []byte("a2"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := docA.reload(pathA); err != nil {
+	if err := docA.reload(); err != nil {
 		t.Fatal(err)
 	}
 	select {

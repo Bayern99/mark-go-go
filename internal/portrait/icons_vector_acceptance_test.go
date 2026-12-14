@@ -6,12 +6,13 @@ import (
 	"image/color"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func iconSheetImage(t *testing.T, view func(c *ui.Context), width, height int, scale float32, opts ui.TesterOptions) *image.RGBA {
+func iconSheetImage(t *testing.T, view func(), width, height int, scale float32, opts ui.TesterOptions) *image.RGBA {
 	t.Helper()
-	tt := ui.NewTesterWith(view, width, height, opts)
+	tt := ui.NewTesterWith(view, float32(width), float32(height), opts)
 	if scale != 1 {
 		tt.SetScale(scale)
 	}
@@ -19,25 +20,26 @@ func iconSheetImage(t *testing.T, view func(c *ui.Context), width, height int, s
 	return tt.Image()
 }
 
-func iconRowView(icons []Icon, size float32, draw func(c *ui.Context, icon Icon)) func(c *ui.Context) {
-	return func(c *ui.Context) {
-		ui.Box(c).Size(float32(len(icons))*size, size).Background(Colors.Paper).Children(func() {
-			ui.Row(c).Gap(0).Children(func() {
+func iconRowView(tok *Tokens, icons []Icon, size float32, draw func(icon Icon)) func() {
+	return func() {
+		SetTheme(tok.Space, tok.Dark)
+		ui.Box().Style(s.Width(float32(len(icons))*size), s.Height(size), s.Background(tok.Colors.Paper)).Children(func() {
+			ui.Row().Style(s.Gap(0)).Children(func() {
 				for _, icon := range icons {
-					draw(c, icon)
+					draw(icon)
 				}
 			})
 		})
 	}
 }
 
-func contrastCoverage(img *image.RGBA, x, y, w, h int, paper ui.Color) float64 {
+func contrastCoverage(img *image.RGBA, x, y, w, h int, paper s.Color) float64 {
 	bg := lookRGBA(paper)
 	covered := 0
 	for py := y; py < y+h; py++ {
 		for px := x; px < x+w; px++ {
 			c := img.RGBAAt(px, py)
-			fg := lookRGBA(ui.RGBA(c.R, c.G, c.B, float32(c.A)/255))
+			fg := lookRGBA(s.RGBA(c.R, c.G, c.B, float32(c.A)/255))
 			if lookContrast(fg, bg) >= 1.3 {
 				covered++
 			}
@@ -46,11 +48,11 @@ func contrastCoverage(img *image.RGBA, x, y, w, h int, paper ui.Color) float64 {
 	return float64(covered) / float64(w*h)
 }
 
-func uiColorToRGBA(c ui.Color) color.RGBA {
+func uiColorToRGBA(c s.Color) color.RGBA {
 	return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A}
 }
 
-func differsFromPaper(c color.RGBA, paper ui.Color) bool {
+func differsFromPaper(c color.RGBA, paper s.Color) bool {
 	return int(c.R)-int(paper.R) > 12 || int(c.R)-int(paper.R) < -12 ||
 		int(c.G)-int(paper.G) > 12 || int(c.G)-int(paper.G) < -12 ||
 		int(c.B)-int(paper.B) > 12 || int(c.B)-int(paper.B) < -12
@@ -68,10 +70,11 @@ var duotoneIconNames = []string{
 	"IconFolderOpen", "IconFolderPlus", "IconFolderMinus", "IconCopy", "IconPaperclip", "IconPencil", "IconPushPin", "IconLightbulb", "IconEye", "IconPaperPlaneRight", "IconCube", "IconExport", "IconNote", "IconClockCounterClockwise", "IconCode", "IconCommand",
 }
 
-func renderVectorPath(t *testing.T, icon Icon, path *ui.Path, size float32, scale float32, ink ui.Color) *image.RGBA {
+func renderVectorPath(t *testing.T, tok *Tokens, icon Icon, path *ui.Path, size float32, scale float32, ink s.Color) *image.RGBA {
 	t.Helper()
-	return iconSheetImage(t, func(c *ui.Context) {
-		box := ui.Box(c).Size(size, size).Background(Colors.Paper)
+	return iconSheetImage(t, func() {
+		SetTheme(tok.Space, tok.Dark)
+		box := ui.Box().Style(s.Width(size), s.Height(size), s.Background(tok.Colors.Paper))
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
 			if r.W <= 0 || r.H <= 0 {
 				return
@@ -82,14 +85,14 @@ func renderVectorPath(t *testing.T, icon Icon, path *ui.Path, size float32, scal
 				transform = ui.Translation(vectorViewBox, 0).Then(ui.Scaling(-1, 1)).
 					Then(ui.Scaling(scale, scale)).Then(ui.Translation(r.X, r.Y))
 			}
-			p.Transform(transform, 0, 0, func() {
+			p.Transform(transform.Around(0, 0), func() {
 				p.FillPath(path, ink)
 			})
 		})
-	}, int(size), int(size), scale, ui.TesterOptions{})
+	}, int(size), int(size), scale, ui.TesterOptions{Dark: tok.Dark})
 }
 
-func silhouetteBounds(img *image.RGBA, paper ui.Color) (x0, y0, x1, y1 int, n int) {
+func silhouetteBounds(img *image.RGBA, paper s.Color) (x0, y0, x1, y1 int, n int) {
 	b := img.Bounds()
 	x0, y0, x1, y1 = b.Max.X, b.Max.Y, b.Min.X, b.Min.Y
 	for y := b.Min.Y; y < b.Max.Y; y++ {
@@ -115,7 +118,7 @@ func silhouetteBounds(img *image.RGBA, paper ui.Color) (x0, y0, x1, y1 int, n in
 	return
 }
 
-func silhouetteIoU(a, b *image.RGBA, paper ui.Color) float64 {
+func silhouetteIoU(a, b *image.RGBA, paper s.Color) float64 {
 	if a.Bounds() != b.Bounds() {
 		return 0
 	}
@@ -139,20 +142,19 @@ func silhouetteIoU(a, b *image.RGBA, paper ui.Color) float64 {
 }
 
 func TestDuotoneLineMatchesRegularGlyph(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
-	Use(DefaultSpace, false)
+	tok := Resolve(DefaultSpace, false)
 	for i, icon := range duotoneIcons {
 		name := duotoneIconNames[i]
 		regular, ok := phosphorRegularPaths[name]
 		if !ok {
 			t.Fatalf("%s: no Regular reference path", name)
 		}
-		line := renderVectorPath(t, icon, icon.Vector.line, 32, 2, Colors.Ink2)
-		ref := renderVectorPath(t, icon, vpath(regular), 32, 2, Colors.Ink2)
-		got := silhouetteIoU(line, ref, Colors.Paper)
+		line := renderVectorPath(t, tok, icon, icon.Vector.line, 32, 2, tok.Colors.Ink2)
+		ref := renderVectorPath(t, tok, icon, vpath(regular), 32, 2, tok.Colors.Ink2)
+		got := silhouetteIoU(line, ref, tok.Colors.Paper)
 		if got < 0.90 {
-			lx0, ly0, lx1, ly1, ln := silhouetteBounds(line, Colors.Paper)
-			gx0, gy0, gx1, gy1, gn := silhouetteBounds(ref, Colors.Paper)
+			lx0, ly0, lx1, ly1, ln := silhouetteBounds(line, tok.Colors.Paper)
+			gx0, gy0, gx1, gy1, gn := silhouetteBounds(ref, tok.Colors.Paper)
 			t.Errorf("%s: line-vs-Regular IoU %.3f, want at least 0.90 (line bounds %d,%d-%d,%d %dpx; Regular bounds %d,%d-%d,%d %dpx)",
 				name, got, lx0, ly0, lx1, ly1, ln, gx0, gy0, gx1, gy1, gn)
 		}
@@ -160,45 +162,45 @@ func TestDuotoneLineMatchesRegularGlyph(t *testing.T) {
 }
 
 func TestVectorIconsHighContrastDrawsGlyph(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
-	Use(DefaultSpace, false)
-	ink := ui.Hex("#1D4ED8")
+	tok := Resolve(DefaultSpace, false)
+	ink := s.Hex("#1D4ED8")
 	for i, icon := range duotoneIcons {
-		got := iconSheetImage(t, iconRowView([]Icon{icon}, 16, func(c *ui.Context, ic Icon) {
-			GlyphWith(c, ic, 16, GlyphSpec{Color: ink, Disabled: true})
+		got := iconSheetImage(t, iconRowView(tok, []Icon{icon}, 16, func(ic Icon) {
+			GlyphWith(ic, 16, GlyphSpec{Color: ink, Disabled: true})
 		}), 16, 16, 1, ui.TesterOptions{Preferences: ui.Preferences{HighContrast: true}})
-		want := iconSheetImage(t, iconRowView([]Icon{icon}, 16, func(c *ui.Context, ic Icon) {
-			ic.Apply(ui.Text(c, ic.Glyph), 16).TextColor(ink).AccessHidden(true)
+		want := iconSheetImage(t, iconRowView(tok, []Icon{icon}, 16, func(ic Icon) {
+			ic.Apply(ui.Text(ic.Glyph), 16).Style(s.TextColor(ink)).AccessHidden(true)
 		}), 16, 16, 1, ui.TesterOptions{})
 		if !bytes.Equal(got.Pix, want.Pix) {
 			t.Errorf("%s: high-contrast render differs from the Phosphor glyph", duotoneIconNames[i])
 		}
-		if contrastCoverage(got, 0, 0, 16, 16, Colors.Paper) == 0 {
+		if contrastCoverage(got, 0, 0, 16, 16, tok.Colors.Paper) == 0 {
 			t.Errorf("%s: high-contrast render drew nothing", duotoneIconNames[i])
 		}
 	}
 }
 
 func TestTileGlyphHighContrastDrawsGlyph(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
-	Use(DefaultSpace, false)
-	ink := ui.Hex("#1D4ED8")
+	tok := Resolve(DefaultSpace, false)
+	ink := s.Hex("#1D4ED8")
 	for name, icon := range settingsTileIcons {
 		for _, disabled := range []bool{false, true} {
-			got := iconSheetImage(t, func(c *ui.Context) {
-				ui.Box(c).Size(tileSize, tileSize).Background(Colors.Paper).Children(func() {
-					TileGlyph(c, icon, TileSpec{Color: ink, Selected: true, Disabled: disabled})
+			got := iconSheetImage(t, func() {
+				SetTheme(DefaultSpace, false)
+				ui.Box().Style(s.Width(tileSize), s.Height(tileSize), s.Background(tok.Colors.Paper)).Children(func() {
+					TileGlyph(icon, TileSpec{Color: ink, Selected: true, Disabled: disabled})
 				})
 			}, int(tileSize), int(tileSize), 1, ui.TesterOptions{Preferences: ui.Preferences{HighContrast: true}})
-			want := iconSheetImage(t, func(c *ui.Context) {
-				ui.Box(c).Size(tileSize, tileSize).Background(Colors.Paper).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					icon.Apply(ui.Text(c, icon.Glyph), IconSizes.M).TextColor(ink).AccessHidden(true)
+			want := iconSheetImage(t, func() {
+				SetTheme(DefaultSpace, false)
+				ui.Box().Style(s.Width(tileSize), s.Height(tileSize), s.Background(tok.Colors.Paper), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					icon.Apply(ui.Text(icon.Glyph), IconSizes.M).Style(s.TextColor(ink)).AccessHidden(true)
 				})
 			}, int(tileSize), int(tileSize), 1, ui.TesterOptions{})
 			if !bytes.Equal(got.Pix, want.Pix) {
 				t.Errorf("%s disabled=%v: high-contrast tile differs from the centered Phosphor glyph", name, disabled)
 			}
-			if contrastCoverage(got, 0, 0, int(tileSize), int(tileSize), Colors.Paper) == 0 {
+			if contrastCoverage(got, 0, 0, int(tileSize), int(tileSize), tok.Colors.Paper) == 0 {
 				t.Errorf("%s disabled=%v: high-contrast tile drew nothing", name, disabled)
 			}
 		}
@@ -206,17 +208,17 @@ func TestTileGlyphHighContrastDrawsGlyph(t *testing.T) {
 }
 
 func TestSettingsTileIconsDrawTiles(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
-	Use(DefaultSpace, false)
+	tok := Resolve(DefaultSpace, false)
 	for name, icon := range settingsTileIcons {
 		if len(tileGlyphParts(icon)) == 0 {
 			t.Errorf("%s: tile took the fallback path", name)
 			continue
 		}
 		render := func(selected bool, opts ui.TesterOptions) *image.RGBA {
-			return iconSheetImage(t, func(c *ui.Context) {
-				ui.Box(c).Size(tileSize, tileSize).Background(Colors.Paper).Children(func() {
-					TileGlyph(c, icon, TileSpec{Color: Colors.Ink2, Selected: selected})
+			return iconSheetImage(t, func() {
+				SetTheme(DefaultSpace, false)
+				ui.Box().Style(s.Width(tileSize), s.Height(tileSize), s.Background(tok.Colors.Paper)).Children(func() {
+					TileGlyph(icon, TileSpec{Color: tok.Colors.Ink2, Selected: selected})
 				})
 			}, int(tileSize), int(tileSize), 2, opts)
 		}
@@ -233,15 +235,14 @@ func TestSettingsTileIconsDrawTiles(t *testing.T) {
 }
 
 func TestVectorIconsDisabledDropsOnlyFill(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
 	for _, space := range Spaces {
 		for _, dark := range []bool{false, true} {
-			Use(space, dark)
+			tok := Resolve(space, dark)
 			for i, icon := range duotoneIcons {
-				got := iconSheetImage(t, iconRowView([]Icon{icon}, 16, func(c *ui.Context, ic Icon) {
-					GlyphWith(c, ic, 16, GlyphSpec{Color: Colors.Ink2, Disabled: true})
-				}), 16, 16, 2, ui.TesterOptions{})
-				want := renderVectorPath(t, icon, icon.Vector.line, 16, 2, Colors.Ink2)
+				got := iconSheetImage(t, iconRowView(tok, []Icon{icon}, 16, func(ic Icon) {
+					GlyphWith(ic, 16, GlyphSpec{Color: tok.Colors.Ink2, Disabled: true})
+				}), 16, 16, 2, ui.TesterOptions{Dark: dark})
+				want := renderVectorPath(t, tok, icon, icon.Vector.line, 16, 2, tok.Colors.Ink2)
 				if !bytes.Equal(got.Pix, want.Pix) {
 					t.Errorf("%s dark=%v %s: disabled rendering is not the unmodified caller-colored stroke", space.Name, dark, duotoneIconNames[i])
 				}
@@ -251,24 +252,24 @@ func TestVectorIconsDisabledDropsOnlyFill(t *testing.T) {
 }
 
 func TestTileGlyphDisabledDesaturatesOnlyFace(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
 	for _, space := range Spaces {
 		for _, dark := range []bool{false, true} {
-			Use(space, dark)
+			tok := Resolve(space, dark)
 			for name, icon := range settingsTileIcons {
 				render := func(disabled bool) *image.RGBA {
-					return iconSheetImage(t, func(c *ui.Context) {
-						ui.Box(c).Size(tileSize, tileSize).Background(Colors.Paper).Children(func() {
-							TileGlyph(c, icon, TileSpec{Color: Colors.Ink2, Selected: true, Disabled: disabled})
+					return iconSheetImage(t, func() {
+						SetTheme(space, dark)
+						ui.Box().Style(s.Width(tileSize), s.Height(tileSize), s.Background(tok.Colors.Paper)).Children(func() {
+							TileGlyph(icon, TileSpec{Color: tok.Colors.Ink2, Selected: true, Disabled: disabled})
 						})
-					}, int(tileSize), int(tileSize), 2, ui.TesterOptions{})
+					}, int(tileSize), int(tileSize), 2, ui.TesterOptions{Dark: dark})
 				}
 				enabled := render(false)
 				disabled := render(true)
 				matches := 0
 				for y := 0; y < disabled.Bounds().Dy(); y++ {
 					for x := 0; x < disabled.Bounds().Dx(); x++ {
-						on := uiColorToRGBA(Colors.OnAccent)
+						on := uiColorToRGBA(tok.Colors.OnAccent)
 						if enabled.RGBAAt(x, y) == on {
 							matches++
 							if got := disabled.RGBAAt(x, y); got != on {
@@ -289,15 +290,14 @@ func TestTileGlyphDisabledDesaturatesOnlyFace(t *testing.T) {
 }
 
 func TestTileGlyphContrast(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
 	for _, space := range Spaces {
 		for _, dark := range []bool{false, true} {
-			Use(space, dark)
-			top := Colors.Accent.MixOklab(white(1), 0.08)
-			bottom := Colors.Accent.MixOklab(black(1), 0.08)
+			tok := Resolve(space, dark)
+			top := tok.Colors.Accent.MixOklab(white(1), 0.08)
+			bottom := tok.Colors.Accent.MixOklab(black(1), 0.08)
 			for name := range settingsTileIcons {
-				for _, stop := range []ui.Color{top, bottom} {
-					if got := vectorContrast(Colors.OnAccent, stop); got < 3 {
+				for _, stop := range []s.Color{top, bottom} {
+					if got := vectorContrast(tok.Colors.OnAccent, stop); got < 3 {
 						t.Errorf("%s dark=%v %s: OnAccent on selected stop %v contrasts %.2f:1, want at least 3:1", space.Name, dark, name, stop, got)
 					}
 				}
@@ -307,27 +307,27 @@ func TestTileGlyphContrast(t *testing.T) {
 }
 
 func TestSelectedTileCompositingOnCapsulesAndScenery(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
 	for _, space := range Spaces {
 		for _, dark := range []bool{false, true} {
-			Use(space, dark)
+			tok := Resolve(space, dark)
 			render := func(surface string) *image.RGBA {
-				return iconSheetImage(t, func(c *ui.Context) {
-					background := ui.Box(c).Size(60, 60).Background(Colors.Paper)
+				return iconSheetImage(t, func() {
+					SetTheme(space, dark)
+					background := ui.Box().Style(s.Width(60), s.Height(60), s.Background(tok.Colors.Paper))
 					if surface == "scenery" {
 						space.Paint(background, false)
 					}
 					background.Children(func() {
-						capsule := ui.Box(c).Size(60, 60)
+						capsule := ui.Box().Style(s.Width(60), s.Height(60))
 						switch surface {
 						case "paper":
-							Materials.PaperCapsule.Apply(capsule)
+							tok.Materials.PaperCapsule.Apply(capsule)
 						case "glass":
-							Materials.GlassCapsule.Apply(capsule)
+							tok.Materials.GlassCapsule.Apply(capsule)
 						}
 						capsule.Children(func() {
-							ui.Box(c).Size(60, 60).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-								TileGlyph(c, IconSlidersHorizontal, TileSpec{Color: Colors.Ink2, Selected: true})
+							ui.Box().Style(s.Width(60), s.Height(60), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								TileGlyph(IconSlidersHorizontal, TileSpec{Color: tok.Colors.Ink2, Selected: true})
 							})
 						})
 					})
@@ -339,11 +339,11 @@ func TestSelectedTileCompositingOnCapsulesAndScenery(t *testing.T) {
 				if face == img.RGBAAt(10, 10) {
 					t.Errorf("%s dark=%v %s: selected tile did not composite over its surface", space.Name, dark, surface)
 				}
-				if got := vectorContrast(Colors.OnAccent, ui.RGB(face.R, face.G, face.B)); got < 3 {
+				if got := vectorContrast(tok.Colors.OnAccent, s.RGB(face.R, face.G, face.B)); got < 3 {
 					t.Errorf("%s dark=%v %s: composited OnAccent/face contrast = %.2f:1, want at least 3:1", space.Name, dark, surface, got)
 				}
 				solidGlyph := 0
-				on := uiColorToRGBA(Colors.OnAccent)
+				on := uiColorToRGBA(tok.Colors.OnAccent)
 				for y := 46; y < 76; y++ {
 					for x := 46; x < 76; x++ {
 						if img.RGBAAt(x, y) == on {
@@ -360,16 +360,16 @@ func TestSelectedTileCompositingOnCapsulesAndScenery(t *testing.T) {
 }
 
 func TestTileGlyphHasNoOuterShadow(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
-	Use(DefaultSpace, false)
-	img := iconSheetImage(t, func(c *ui.Context) {
-		ui.Box(c).Size(28, 28).Background(Colors.Paper).Children(func() {
-			ui.Box(c).Absolute().Top(4).Left(4).Children(func() {
-				TileGlyph(c, IconCommand, TileSpec{Color: Colors.Ink2, Selected: true})
+	tok := Resolve(DefaultSpace, false)
+	img := iconSheetImage(t, func() {
+		SetTheme(DefaultSpace, false)
+		ui.Box().Style(s.Width(28), s.Height(28), s.Background(tok.Colors.Paper)).Children(func() {
+			ui.Box().Style(s.Position(s.Absolute), s.Top(4), s.Left(4)).Children(func() {
+				TileGlyph(IconCommand, TileSpec{Color: tok.Colors.Ink2, Selected: true})
 			})
 		})
 	}, 28, 28, 2, ui.TesterOptions{})
-	background := uiColorToRGBA(Colors.Paper)
+	background := uiColorToRGBA(tok.Colors.Paper)
 	for y := 0; y < 56; y++ {
 		for x := 0; x < 56; x++ {
 			if x >= 8 && x < 48 && y >= 8 && y < 48 {
@@ -415,13 +415,13 @@ func dominantRegionInk(img *image.RGBA, bounds image.Rectangle) color.RGBA {
 }
 
 func TestDisabledMenuIconAndTextShareOpacity(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
 	for _, dark := range []bool{false, true} {
-		Use(DefaultSpace, dark)
-		open := true
-		app := ui.NewTesterWith(func(c *ui.Context) {
-			ui.Box(c).Size(280, 100).Background(Colors.Paper).Children(func() {
-				Menu(c, &open, func(menu *MenuBuilder) {
+		tok := Resolve(DefaultSpace, dark)
+		open := ui.NewSignal(true)
+		app := ui.NewTesterWith(func() {
+			SetTheme(DefaultSpace, dark)
+			ui.Box().Style(s.Width(280), s.Height(100), s.Background(tok.Colors.Paper)).Children(func() {
+				Menu(open, func(menu *MenuBuilder) {
 					menu.Item(MenuItemSpec{Label: "Disabled action", Icon: IconCopy, Disabled: true})
 				})
 			})
@@ -446,16 +446,15 @@ func TestDisabledMenuIconAndTextShareOpacity(t *testing.T) {
 }
 
 func TestDuotoneAccentInvariance(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
-	caller := ui.Hex("#375A7F")
-	background := ui.Hex("#F4F1EB")
+	caller := s.Hex("#375A7F")
+	background := s.Hex("#F4F1EB")
 	render := func(space Space, dark bool) *image.RGBA {
-		Use(space, dark)
-		return iconSheetImage(t, func(c *ui.Context) {
-			ui.Box(c).Size(float32(len(duotoneIcons))*16, 16).Background(background).Children(func() {
-				ui.Row(c).Children(func() {
+		return iconSheetImage(t, func() {
+			SetTheme(space, dark)
+			ui.Box().Style(s.Width(float32(len(duotoneIcons))*16), s.Height(16), s.Background(background)).Children(func() {
+				ui.Row().Children(func() {
 					for _, icon := range duotoneIcons {
-						Glyph(c, icon, 16, caller)
+						Glyph(icon, 16, caller)
 					}
 				})
 			})

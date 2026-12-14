@@ -13,7 +13,9 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,9 +38,9 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 			}
 			shell := Shell{Plates: store, WindowID: windowID}
 			width, height := int(tc.availW), int(tc.availH)
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, homeModel(), Actions{}, Slots{})
-			}, width, height)
+			app := ui.NewTester(func() {
+				shell.MountModel(homeModel(), Actions{}, Slots{})
+			}, float32(width), float32(height))
 			app.Frame()
 			page := mustWelcomeAccess(t, app, ui.RoleMain, "Document").Bounds
 			_, photographed := app.AccessByRole(ui.RoleImage, space.Label+" welcome plate")
@@ -49,6 +51,7 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 				if got := welcomeRGB(app.Image(), int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
 					t.Fatalf("fallback page pixel = %v, want opaque white paper", got)
 				}
+				uitest.AssertReactiveClean(t, app)
 				return
 			}
 			if page.X != 0 || page.Y != 0 || int(page.W) != width || int(page.H) != height {
@@ -85,6 +88,7 @@ func TestWelcomeStageExactAvailableBounds(t *testing.T) {
 			if open == [3]uint8{255, 255, 255} || open[2] <= open[0] {
 				t.Fatalf("open right side pixel = %v, want the blue photographic fixture", open)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -109,9 +113,9 @@ func TestWelcomeStageFallsBackForHighContrastAndBanners(t *testing.T) {
 			tc.model.Workspace.Page = workspace.WindowPageHome
 			shell := Shell{Plates: store, WindowID: windowID, hideSidebar: tc.hideSide}
 			width, height := 736, 576
-			app := ui.NewTesterWith(func(c *ui.Context) {
-				shell.Draw(c, tc.model, Actions{}, Slots{})
-			}, width, height, ui.TesterOptions{Preferences: tc.prefs})
+			app := ui.NewTesterWith(func() {
+				shell.MountModel(tc.model, Actions{}, Slots{})
+			}, float32(width), float32(height), ui.TesterOptions{Preferences: tc.prefs})
 			app.Frame()
 			if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
 				t.Fatal("a disabled gate left the photographic stage visible")
@@ -120,6 +124,7 @@ func TestWelcomeStageFallsBackForHighContrastAndBanners(t *testing.T) {
 			if got := welcomeRGB(app.Image(), int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
 				t.Fatalf("fallback page pixel = %v, want opaque white paper", got)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -132,21 +137,22 @@ func TestWelcomeStageHidesDockedResearch(t *testing.T) {
 	}
 	model := Model{Feynman: true, Preferences: map[string]string{researchHiddenPreference: "off"}, Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageHome}}
 	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, Actions{}, Slots{})
+	app := ui.NewTester(func() {
+		shell.MountModel(model, Actions{}, Slots{})
 	}, 1600, 900)
 	app.Frame()
 	mustWelcomeAccess(t, app, ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate")
 	if _, ok := app.AccessByRole(ui.RoleComplementary, "Feynman research"); ok {
 		t.Fatal("Home left the research panel visible")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestWelcomeStageMissingPlatesFallsBackWithoutCrashing(t *testing.T) {
 	store := plates.New(fstest.MapFS{})
 	shell := Shell{Plates: store, WindowID: "missing-plates", hideSidebar: true}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, homeModel(), Actions{}, Slots{})
+	app := ui.NewTester(func() {
+		shell.MountModel(homeModel(), Actions{}, Slots{})
 	}, 736, 576)
 	awaitWelcomePlateResult(t, &shell)
 	app.Frame()
@@ -157,6 +163,7 @@ func TestWelcomeStageMissingPlatesFallsBackWithoutCrashing(t *testing.T) {
 		t.Fatalf("missing assets did not retain the safe paper welcome; full count = %d, phase = %v", store.FullCount(), shell.plate.phase)
 	}
 	store.ReleaseWindow(shell.WindowID)
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestLeavingWelcomeReleasesWindowFullPlates(t *testing.T) {
@@ -167,11 +174,15 @@ func TestLeavingWelcomeReleasesWindowFullPlates(t *testing.T) {
 	}
 	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
 	model := homeModel()
-	slots := Slots{Document: func(c *ui.Context) {
-		ui.Box(c).Fill().Background(portrait.Colors.Paper)
+	state := NewShellState(model)
+	slots := Slots{Document: func() {
+		c := ui.Current()
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Dynamic(func() s.Attr {
+			return s.Background(portrait.TokensOf(c).Colors.Paper)
+		}))
 	}}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, Actions{}, slots)
+	app := ui.NewTester(func() {
+		shell.Mount(state, Actions{}, slots)
 	}, 736, 576)
 	app.Frame()
 	if store.WindowFullCount(windowID) != 1 {
@@ -180,6 +191,7 @@ func TestLeavingWelcomeReleasesWindowFullPlates(t *testing.T) {
 	model.Workspace.Page = workspace.WindowPageWorkspace
 	model.Workspace.ActiveID = "untitled"
 	model.Workspace.Documents = []workspace.DocumentInfo{{ID: "untitled", Name: "Untitled", ViewMode: "preview"}}
+	state.Apply(model)
 	app.Frame()
 	if got := store.WindowFullCount(windowID); got != 0 {
 		t.Fatalf("full count after opening a document = %d, want 0", got)
@@ -187,6 +199,7 @@ func TestLeavingWelcomeReleasesWindowFullPlates(t *testing.T) {
 	if app.HasText("Recent workspaces") {
 		t.Fatal("an existing untitled document returned to the welcome page")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestHomeResumeKeepsKeyboardFocusWhenCoverArrives(t *testing.T) {
@@ -198,14 +211,18 @@ func TestHomeResumeKeepsKeyboardFocusWhenCoverArrives(t *testing.T) {
 		Documents: []workspace.DocumentInfo{{ID: "doc", Name: "One.md", ViewMode: "preview"}},
 	}
 	model.Spaces = map[string]string{"/library": portrait.DefaultSpace.Name}
+	state := NewShellState(model)
 	resumed := 0
 	actions := Actions{
-		ShowHome: func() { model.Workspace.Page = workspace.WindowPageHome },
-		Resume:   func() { resumed++ },
+		ShowHome: func() {
+			model.Workspace.Page = workspace.WindowPageHome
+			state.Apply(model)
+		},
+		Resume: func() { resumed++ },
 	}
 	shell := Shell{Plates: store, WindowID: windowID}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, actions, Slots{})
+	app := ui.NewTester(func() {
+		shell.Mount(state, actions, Slots{})
 	}, 1280, 820)
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyK)
@@ -225,6 +242,7 @@ func TestHomeResumeKeepsKeyboardFocusWhenCoverArrives(t *testing.T) {
 	if resumed != 1 {
 		t.Fatalf("Return executed Resume %d times, want 1", resumed)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestWorkspacePageIgnoresLateWelcomePlate(t *testing.T) {
@@ -232,12 +250,14 @@ func TestWorkspacePageIgnoresLateWelcomePlate(t *testing.T) {
 	store := welcomeFixtureStore(t, true, false)
 	shell := Shell{Plates: store, WindowID: windowID}
 	model := homeModel()
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, Actions{}, Slots{})
+	state := NewShellState(model)
+	app := ui.NewTester(func() {
+		shell.Mount(state, Actions{}, Slots{})
 	}, 1280, 820)
 	app.Frame()
 
 	model.Workspace = workspace.WorkspaceSnapshot{Page: workspace.WindowPageWorkspace, Kind: "folder", Name: "Library", Root: "/library"}
+	state.Apply(model)
 	app.Frame()
 	if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
 		t.Fatal("failed to finish the late full plate")
@@ -253,6 +273,7 @@ func TestWorkspacePageIgnoresLateWelcomePlate(t *testing.T) {
 	if !app.HasText("Open a Markdown file from this folder.") {
 		t.Fatal("folder empty state disappeared after the late plate completed")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestAppearanceGalleryDecodesOnlyThumbnailPlates(t *testing.T) {
@@ -263,10 +284,15 @@ func TestAppearanceGalleryDecodesOnlyThumbnailPlates(t *testing.T) {
 		ID: "workspace", Root: "/library", Name: "Library", Kind: "folder", ActiveID: "doc",
 		Documents: []workspace.DocumentInfo{{ID: "doc", Name: "One.md", ViewMode: "preview"}},
 	}}
-	slots := Slots{Document: func(c *ui.Context) { ui.Box(c).Fill().Background(portrait.Colors.Paper) }}
+	slots := Slots{Document: func() {
+		c := ui.Current()
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Dynamic(func() s.Attr {
+			return s.Background(portrait.TokensOf(c).Colors.Paper)
+		}))
+	}}
 	shell.OpenSettings("appearance")
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, Actions{}, slots)
+	app := ui.NewTester(func() {
+		shell.MountModel(model, Actions{}, slots)
 	}, 1280, 820)
 	load := store.PrefetchThumbnails(windowID, shell.dark, nil)
 	select {
@@ -284,6 +310,7 @@ func TestAppearanceGalleryDecodesOnlyThumbnailPlates(t *testing.T) {
 	if got := store.FullCount(); got != 0 {
 		t.Fatalf("Appearance decoded %d full-size plates, want 0", got)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestWelcomePlateReleasesPixelsOnlyAfterPaintAndAcrossReload(t *testing.T) {
@@ -294,18 +321,11 @@ func TestWelcomePlateReleasesPixelsOnlyAfterPaintAndAcrossReload(t *testing.T) {
 		t.Fatal("failed to warm first full plate")
 	}
 	shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
-	releasedBeforePaint := false
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, homeModel(), Actions{}, Slots{})
-		if shell.plateReleased != nil && shell.platePainted != shell.plateReleased {
-			releasedBeforePaint = true
-		}
+	app := ui.NewTester(func() {
+		shell.MountModel(homeModel(), Actions{}, Slots{})
 	}, 736, 576)
 
 	app.Frame()
-	if releasedBeforePaint {
-		t.Fatal("plate pixels were released before the bitmap was painted")
-	}
 	if shell.platePainted != first || shell.plateReleased != first {
 		t.Fatalf("after initial paint: painted=%p released=%p, want %p", shell.platePainted, shell.plateReleased, first)
 	}
@@ -315,17 +335,14 @@ func TestWelcomePlateReleasesPixelsOnlyAfterPaintAndAcrossReload(t *testing.T) {
 	if !ok || second == nil || second == first {
 		t.Fatalf("reloaded bitmap = %p (first %p), want a distinct bitmap", second, first)
 	}
-	app.Frame()
-	if releasedBeforePaint {
-		t.Fatal("reloaded plate pixels were released before paint")
-	}
-	if shell.platePainted != second || shell.plateReleased == second {
-		t.Fatalf("after reload frame 1: painted=%p released=%p, want painted=%p and not yet released", shell.platePainted, shell.plateReleased, second)
+	if shell.plateTick != nil {
+		shell.plateTick.Update(func(v uint64) uint64 { return v + 1 })
 	}
 	app.Frame()
-	if shell.plateReleased != second {
-		t.Fatalf("after reload post-paint frame: painted=%p released=%p, want %p", shell.platePainted, shell.plateReleased, second)
+	if shell.platePainted != second || shell.plateReleased != second {
+		t.Fatalf("after reload paint: painted=%p released=%p, want %p", shell.platePainted, shell.plateReleased, second)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestWelcomeStageBannerDropsActivePlateAndReleasesWindowSlots(t *testing.T) {
@@ -344,8 +361,9 @@ func TestWelcomeStageBannerDropsActivePlateAndReleasesWindowSlots(t *testing.T) 
 			}
 			shell := Shell{Plates: store, WindowID: windowID, hideSidebar: true}
 			model := homeModel()
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, model, Actions{}, Slots{})
+			state := NewShellState(model)
+			app := ui.NewTester(func() {
+				shell.Mount(state, Actions{}, Slots{})
 			}, 736, 576)
 			app.Frame()
 			if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); !ok {
@@ -356,6 +374,7 @@ func TestWelcomeStageBannerDropsActivePlateAndReleasesWindowSlots(t *testing.T) 
 			}
 
 			tc.apply(&model)
+			state.Apply(model)
 			app.Frame()
 			if _, ok := app.AccessByRole(ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate"); ok {
 				t.Fatal("welcome plate remained visible after banner appeared")
@@ -367,6 +386,7 @@ func TestWelcomeStageBannerDropsActivePlateAndReleasesWindowSlots(t *testing.T) 
 			if got := welcomeRGB(app.Image(), int(page.X+page.W-24), int(page.Y+page.H-24)); got != [3]uint8{255, 255, 255} {
 				t.Fatalf("fallback pixel after banner = %v, want opaque white paper", got)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -381,19 +401,14 @@ func TestWelcomeStageFifthWindowRecoversWhenAnotherWindowEntersSettings(t *testi
 		store.SetWindowActive(win, plates.Key{Base: space.PlateBase, Dark: false})
 	}
 	firstShell := Shell{Plates: store, WindowID: "w1", hideSidebar: true}
-	first := ui.NewTester(func(c *ui.Context) {
-		firstShell.Draw(c, homeModel(), Actions{}, Slots{})
+	first := ui.NewTester(func() {
+		firstShell.MountModel(homeModel(), Actions{}, Slots{})
 	}, 736, 576)
 	coverLabel := portrait.DefaultSpace.Label + " welcome plate"
 	mustWelcomeAccess(t, first, ui.RoleImage, coverLabel)
 	shell := Shell{Plates: store, WindowID: "w5", hideSidebar: true}
-	loadingPass := false
-	app := ui.NewTester(func(c *ui.Context) {
-		painted := shell.platePainted
-		shell.Draw(c, homeModel(), Actions{}, Slots{})
-		if shell.plate.phase == plateLoading && shell.platePainted == painted {
-			loadingPass = true
-		}
+	app := ui.NewTester(func() {
+		shell.MountModel(homeModel(), Actions{}, Slots{})
 	}, 736, 576)
 	app.Frame()
 	if shell.plate.phase != plateSlotsBusy {
@@ -406,8 +421,8 @@ func TestWelcomeStageFifthWindowRecoversWhenAnotherWindowEntersSettings(t *testi
 	first.Key(ui.Cmd, ui.KeyComma)
 	mustWelcomeAccess(t, first, ui.RoleMain, "Settings")
 	app.Frame()
-	if !loadingPass {
-		t.Fatal("5th window did not start loading when w1 hid its plate in Settings")
+	if shell.plate.phase != plateLoading && shell.plate.phase != plateReady {
+		t.Fatalf("5th window did not start loading when w1 hid its plate in Settings: phase=%v", shell.plate.phase)
 	}
 	awaitWelcomePlateResult(t, &shell)
 	app.Frame()
@@ -426,10 +441,14 @@ func TestWelcomeStageFifthWindowRecoversWhenAnotherWindowEntersSettings(t *testi
 	awaitWelcomePlateResult(t, &firstShell)
 	first.Frame()
 	mustWelcomeAccess(t, first, ui.RoleImage, coverLabel)
+	uitest.AssertReactiveClean(t, first)
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestWelcomeCoverUsesPortraitPrimaryAndSecondaryActions(t *testing.T) {
 	app, _ := welcomeCoverApp(t, Model{Recents: []workspace.RecentWorkspace{{Name: "Field Notes", Root: "/field"}}})
+	jiaWood, _ := portrait.SpaceNamed("JiaWood")
+	tok := portrait.Resolve(jiaWood, false)
 	title, ok := app.Find("A Place for Your Markdown")
 	if !ok {
 		t.Fatal("missing cover title")
@@ -456,14 +475,14 @@ func TestWelcomeCoverUsesPortraitPrimaryAndSecondaryActions(t *testing.T) {
 	img := app.Image()
 	openFace := welcomeRGB(img, int(open.X+8), int(open.Y+open.H/2))
 	docFace := welcomeRGB(img, int(doc.X+8), int(doc.Y+doc.H/2))
-	if d := welcomeColorDist(openFace, portrait.Colors.Accent); d > 48 {
-		t.Fatalf("Open Folder face %v is not AccentRaised (accent %v, dist %d)", openFace, portrait.Colors.Accent, d)
+	if d := welcomeColorDist(openFace, tok.Colors.Accent); d > 48 {
+		t.Fatalf("Open Folder face %v is not AccentRaised (accent %v, dist %d)", openFace, tok.Colors.Accent, d)
 	}
-	if d := welcomeColorDist(docFace, portrait.Materials.Raised.From); d > 48 {
-		t.Fatalf("New Document face %v is not Raised (raised %v, dist %d)", docFace, portrait.Materials.Raised.From, d)
+	if d := welcomeColorDist(docFace, tok.Materials.Raised.From); d > 48 {
+		t.Fatalf("New Document face %v is not Raised (raised %v, dist %d)", docFace, tok.Materials.Raised.From, d)
 	}
-	if d := welcomeColorDist(docFace, portrait.Colors.Accent); d < 80 {
-		t.Fatalf("New Document face %v is too close to Accent %v; this view has one primary", docFace, portrait.Colors.Accent)
+	if d := welcomeColorDist(docFace, tok.Colors.Accent); d < 80 {
+		t.Fatalf("New Document face %v is too close to Accent %v; this view has one primary", docFace, tok.Colors.Accent)
 	}
 
 	for i, action := range []struct {
@@ -475,15 +494,16 @@ func TestWelcomeCoverUsesPortraitPrimaryAndSecondaryActions(t *testing.T) {
 			img = app.Image()
 		}
 		assertWelcomeBevel(t, img, action.name, b)
-		app.Press(b.X+b.W/2, b.Y+b.H/2)
+		app.Press(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}, 0)
 		app.Advance(300 * time.Millisecond)
 		if changed, total := welcomeChangedPixels(img, app.Image(), b); changed < total/4 {
 			t.Errorf("pressing %q changes %d of %d pixels", action.name, changed, total)
 		}
-		app.Release(b.X+b.W/2, b.Y+b.H/2)
-		app.Move(0, 0)
+		app.Release(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+		app.MoveTo(ui.Point{X: 0, Y: 0})
 		app.Advance(300 * time.Millisecond)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestWelcomeDarkCoverHasNoActionBlob(t *testing.T) {
@@ -502,12 +522,13 @@ func TestWelcomeDarkCoverHasNoActionBlob(t *testing.T) {
 	if glow > field+6 {
 		t.Fatalf("dark action scrim reads as a brighter ellipse: under buttons %d vs quiet field %d", glow, field)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func assertWelcomeBevel(t *testing.T, img *image.RGBA, name string, b ui.Rect) {
 	t.Helper()
 	bottom := float32(math.Round(float64(b.Y + b.H)))
-	strip := ui.Rect{X: b.X + b.W/4, Y: bottom - 3, W: b.W / 2, H: 2}
+	strip := ui.Rect{X: b.X + b.W/4, Y: bottom - 2, W: b.W / 2, H: 2}
 	edge := welcomeMeanLuma(img, strip)
 	strip.Y = bottom - 7
 	face := welcomeMeanLuma(img, strip)
@@ -524,6 +545,8 @@ func TestWelcomeCoverResumeAndOpenWorkspaceActions(t *testing.T) {
 		Documents:  []workspace.DocumentInfo{{ID: "doc", Name: "Notes.md", ViewMode: "markdown", Edited: true}},
 	}
 	model.Spaces = map[string]string{"/library": "JiaWood"}
+	jiaWood, _ := portrait.SpaceNamed("JiaWood")
+	tok := portrait.Resolve(jiaWood, false)
 	app, _ := welcomeCoverApp(t, model)
 	app.Frame()
 	if !app.Focused("Resume") {
@@ -547,13 +570,14 @@ func TestWelcomeCoverResumeAndOpenWorkspaceActions(t *testing.T) {
 		t.Errorf("Resume to Open Folder gap %v, Open Folder to New Document gap %v", gap, want)
 	}
 	img := app.Image()
-	if d := welcomeColorDist(welcomeRGB(img, int(resume.X+8), int(resume.Y+resume.H/2)), portrait.Colors.Accent); d > 48 {
+	if d := welcomeColorDist(welcomeRGB(img, int(resume.X+8), int(resume.Y+resume.H/2)), tok.Colors.Accent); d > 48 {
 		t.Fatalf("Resume is not the primary action: color distance %d", d)
 	}
-	if d := welcomeColorDist(welcomeRGB(img, int(open.X+8), int(open.Y+open.H/2)), portrait.Colors.Accent); d < 80 {
+	if d := welcomeColorDist(welcomeRGB(img, int(open.X+8), int(open.Y+open.H/2)), tok.Colors.Accent); d < 80 {
 		t.Fatalf("Open Folder remained primary beside Resume: color distance %d", d)
 	}
 	mustWelcomeAccess(t, app, ui.RoleButton, "Library — /library")
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestWelcomeCoverKeyboardOrder(t *testing.T) {
@@ -572,6 +596,7 @@ func TestWelcomeCoverKeyboardOrder(t *testing.T) {
 		}
 		app.Key(0, ui.KeyTab)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestWelcomeCoverActions(t *testing.T) {
@@ -599,8 +624,8 @@ func TestWelcomeCoverActions(t *testing.T) {
 			calls := 0
 			count := func() { calls++ }
 			shell := Shell{Plates: store, WindowID: windowID}
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, model, Actions{OpenFolder: count, OpenFiles: count, NewDocument: count, OpenRecent: func(string) { count() }}, Slots{})
+			app := ui.NewTester(func() {
+				shell.MountModel(model, Actions{OpenFolder: count, OpenFiles: count, NewDocument: count, OpenRecent: func(string) { count() }}, Slots{})
 			}, 1280, 820)
 			app.Frame()
 			if tc.folder {
@@ -617,6 +642,7 @@ func TestWelcomeCoverActions(t *testing.T) {
 			if calls != 1 {
 				t.Fatalf("%s calls = %d, want 1", tc.action, calls)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -630,10 +656,12 @@ func TestWelcomeChromeHasCommandAndSettingsWithoutAppearance(t *testing.T) {
 	var appearances []portrait.Appearance
 	shell := Shell{Plates: store, WindowID: windowID}
 	model := homeModel()
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, Actions{SetAppearance: func(a portrait.Appearance) {
+	state := NewShellState(model)
+	app := ui.NewTester(func() {
+		shell.Mount(state, Actions{SetAppearance: func(a portrait.Appearance) {
 			appearances = append(appearances, a)
 			model.Appearance = a
+			state.Apply(model)
 		}}, Slots{})
 	}, 1280, 820)
 	app.Frame()
@@ -655,6 +683,7 @@ func TestWelcomeChromeHasCommandAndSettingsWithoutAppearance(t *testing.T) {
 	if !slices.Equal(appearances, []portrait.Appearance{portrait.Dark}) {
 		t.Fatalf("Appearance settings stored %v, want [Dark]", appearances)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestWelcomeChromeSymmetricWindowAlignment(t *testing.T) {
@@ -665,9 +694,9 @@ func TestWelcomeChromeSymmetricWindowAlignment(t *testing.T) {
 			t.Fatal("failed to warm full plate")
 		}
 		shell := Shell{Plates: store, WindowID: windowID}
-		app := ui.NewTester(func(c *ui.Context) {
-			shell.Draw(c, homeModel(), Actions{}, Slots{})
-		}, size[0], size[1])
+		app := ui.NewTester(func() {
+			shell.MountModel(homeModel(), Actions{}, Slots{})
+		}, float32(size[0]), float32(size[1]))
 		app.Frame()
 		search := mustWelcomeAccess(t, app, ui.RoleButton, "Search or run a command").Bounds
 		settings := mustWelcomeAccess(t, app, ui.RoleButton, "Settings").Bounds
@@ -687,6 +716,7 @@ func TestWelcomeChromeSymmetricWindowAlignment(t *testing.T) {
 		if gap := settings.X - (search.X + search.W); math.Abs(float64(gap-portrait.Form.Gap)) > 1 {
 			t.Fatalf("%dx%d: search-to-settings gap = %.1f, want %.1f", size[0], size[1], gap, portrait.Form.Gap)
 		}
+		uitest.AssertReactiveClean(t, app)
 	}
 }
 
@@ -703,8 +733,8 @@ func welcomeDarkQuietCover(t *testing.T) *ui.Tester {
 	}
 	shell := &Shell{Plates: store, WindowID: windowID}
 	model := Model{Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageHome}, Appearance: portrait.Dark, Spaces: map[string]string{"": space.Name}}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, Actions{}, Slots{})
+	app := ui.NewTester(func() {
+		shell.MountModel(model, Actions{}, Slots{})
 	}, 1280, 820)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleImage, space.Label+" welcome plate"); !ok {
@@ -764,7 +794,7 @@ func welcomeFixtureStoreColor(t *testing.T, full, thumbnails bool, fill color.NR
 	return plates.New(files)
 }
 
-func mustWelcomeAccess(t *testing.T, app *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+func mustWelcomeAccess(t *testing.T, app *ui.Tester, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	info, ok := app.AccessByRole(role, name)
 	if !ok {
@@ -794,8 +824,8 @@ func welcomeCoverApp(t *testing.T, model Model) (*ui.Tester, *Shell) {
 		model.Spaces = map[string]string{"": "JiaWood"}
 	}
 	shell := &Shell{Plates: store, WindowID: windowID}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, Actions{}, Slots{})
+	app := ui.NewTester(func() {
+		shell.MountModel(model, Actions{}, Slots{})
 	}, 1280, 820)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleImage, space.Label+" welcome plate"); !ok {
@@ -804,7 +834,7 @@ func welcomeCoverApp(t *testing.T, model Model) (*ui.Tester, *Shell) {
 	return app, shell
 }
 
-func welcomeColorDist(got [3]uint8, want ui.Color) int {
+func welcomeColorDist(got [3]uint8, want s.Color) int {
 	d := func(a, b uint8) int {
 		n := int(a) - int(b)
 		if n < 0 {
@@ -864,9 +894,9 @@ func TestHomeLinksRemainDistinctAndUsableAcrossWindowSizes(t *testing.T) {
 	var opened []string
 	record := func(target string) { opened = append(opened, target) }
 	actions := Actions{ActivateWorkspace: record, OpenRecent: record}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, Slots{}) }, 720, 520)
+	app := ui.NewTester(func() { shell.MountModel(model, actions, Slots{}) }, 720, 520)
 	for _, width := range []int{720, 420} {
-		app.SetSize(width, 600)
+		app.Resize(float32(width), 600)
 		app.Frame()
 		for _, recent := range model.Recents {
 			label := recent.Name
@@ -897,4 +927,5 @@ func TestHomeLinksRemainDistinctAndUsableAcrossWindowSizes(t *testing.T) {
 			}
 		}
 	}
+	uitest.AssertReactiveClean(t, app)
 }

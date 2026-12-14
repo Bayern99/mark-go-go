@@ -287,7 +287,8 @@ func (w *window) takeKeyboardForMenus() {
 }
 
 // giveKeyboardBack gives the page the keyboard that takeKeyboardForMenus
-// took, once the menus close, unless it went elsewhere meanwhile.
+// took, or that a page made during the menus waited for, once the menus
+// close, unless it went elsewhere meanwhile.
 func (w *window) giveKeyboardBack() {
 	if !w.menusHaveKeyboard {
 		return
@@ -344,7 +345,7 @@ func (w *window) popupMenuBar(key uintptr) {
 	}
 	procDestroyMenu.Call(popup)
 	if cmd != 0 && !w.closed {
-		w.b.menuCommandWithInput(cmd, w, w.menuInput.byKeyboard())
+		w.b.menuCommand(cmd, w)
 	}
 }
 
@@ -417,10 +418,6 @@ func (b *Backend) UpdateMenuItem(it *platform.MenuItem) {
 
 // menuCommand runs the item behind a command id.
 func (b *Backend) menuCommand(cmd uint16, w *window) {
-	b.menuCommandWithInput(cmd, w, false)
-}
-
-func (b *Backend) menuCommandWithInput(cmd uint16, w *window, keyboard bool) {
 	e := b.menus.entries[cmd]
 	if e == nil {
 		return
@@ -428,15 +425,13 @@ func (b *Backend) menuCommandWithInput(cmd uint16, w *window, keyboard bool) {
 	if w == nil {
 		w = b.focusedWindow()
 	}
-	// Undo/Redo of a document window are the app's editor history, not the
-	// web view's empty undo manager.
-	if w != nil && e.role != "undo" && e.role != "redo" && editRole(w, e.role) {
+	if w != nil && editRole(w, e.role) {
 		return
 	}
 	if w != nil {
-		platform.DispatchMenuActivation(w.h, e.uid, keyboard)
+		w.h.MenuItemClicked(e.uid)
 	} else {
-		platform.DispatchMenuActivation(b.h, e.uid, keyboard)
+		b.h.MenuItemClicked(e.uid)
 	}
 }
 

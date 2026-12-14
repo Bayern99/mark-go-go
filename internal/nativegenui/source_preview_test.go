@@ -9,7 +9,9 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,8 +28,8 @@ func newSourcePreviewView(t *testing.T) *documentView {
 
 func sourcePreviewTesterWith(v *documentView, preferences ui.Preferences) *ui.Tester {
 	p := &panel{win: &nativeui.Window{}}
-	v.reading.Sources = func(c *ui.Context, n Node) {
-		p.drawSources(c, v, workspace.DocumentInfo{Path: "doc.md"}, n, false)
+	v.reading.Sources = func(n Node) {
+		p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, n, false)
 	}
 	preferences.ReduceMotion = true
 	return ui.NewTesterWith(v.drawReading, 620, 360, ui.TesterOptions{Preferences: preferences})
@@ -57,11 +59,11 @@ func TestSourcePreviewOpensOnlyOnClickAndStaysPinned(t *testing.T) {
 	app := sourcePreviewTester(v)
 	app.Frame()
 
-	heading, ok := app.Access("Overview")
+	heading, ok := app.AccessNamed("Overview")
 	if !ok {
 		t.Fatal("the GenUI view has no Overview source")
 	}
-	app.Move(heading.Bounds.X+heading.Bounds.W/2, heading.Bounds.Y+heading.Bounds.H/2)
+	app.MoveTo(ui.Point{X: heading.Bounds.X + heading.Bounds.W/2, Y: heading.Bounds.Y + heading.Bounds.H/2})
 	app.Frame()
 	app.Key(0, ui.KeyTab)
 	app.Frame()
@@ -73,13 +75,13 @@ func TestSourcePreviewOpensOnlyOnClickAndStaysPinned(t *testing.T) {
 	if !app.HasText("An overview.") || !app.HasText("Open in Markdown") {
 		t.Fatalf("the pinned preview omits its source or explicit navigation action: %v", app.Texts())
 	}
-	app.Move(600, 340)
+	app.MoveTo(ui.Point{X: 600, Y: 340})
 	app.Advance(400 * time.Millisecond)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RolePopup, "Source preview: Overview"); !ok || !app.HasText("An overview.") {
 		t.Fatal("moving the pointer away dismissed the pinned source preview")
 	}
-	app.Move(popup.Bounds.X+popup.Bounds.W/2, popup.Bounds.Y+popup.Bounds.H/2)
+	app.MoveTo(ui.Point{X: popup.Bounds.X + popup.Bounds.W/2, Y: popup.Bounds.Y + popup.Bounds.H/2})
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RolePopup, "Source preview: Overview"); !ok {
 		t.Fatal("moving through the preview dismissed its pinned state")
@@ -122,13 +124,13 @@ func TestSourcePreviewOutsideDismissalPreservesClickedFocus(t *testing.T) {
 	v := newSourcePreviewView(t)
 	v.index("# Overview\n\nAn overview.\n")
 	p := &panel{win: &nativeui.Window{}}
-	v.reading.Sources = func(c *ui.Context, n Node) {
-		p.drawSources(c, v, workspace.DocumentInfo{Path: "doc.md"}, n, false)
+	v.reading.Sources = func(n Node) {
+		p.drawSources(v, workspace.DocumentInfo{Path: "doc.md"}, n, false)
 	}
-	outside := ""
-	app := ui.NewTesterWith(func(c *ui.Context) {
-		v.drawReading(c)
-		portrait.TextField(c, &outside, portrait.FieldSpec{Label: "Outside field"}).Frame().Absolute().Left(20).Bottom(20)
+	outside := ui.NewSignal("")
+	app := ui.NewTesterWith(func() {
+		v.drawReading()
+		portrait.TextField(outside, portrait.FieldSpec{Label: "Outside field"}).Frame().Style(s.Position(s.Absolute), s.Left(20), s.Bottom(20))
 	}, 620, 360, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	app.Frame()
 	openSourcePreview(t, app, "Overview")
@@ -202,6 +204,7 @@ func TestSourcePreviewClickingAnotherSourceMovesThePin(t *testing.T) {
 			if len(popups) != 1 || popups[0].Name != "Source preview: Other" || !app.HasText("Another excerpt.") || app.HasText("An overview.") {
 				t.Fatalf("clicking Other did not move the pinned preview: %+v %v", popups, app.Texts())
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -270,7 +273,7 @@ func TestSourcePreviewReportsChangedAndMissingSectionsInsteadOfStaleExcerpts(t *
 	if !app.HasText("This section is no longer in the document.") || app.HasText("Old paragraph.") || app.HasText("New paragraph.") {
 		t.Fatalf("a missing source did not replace its excerpt with the missing state: %v", app.Texts())
 	}
-	if open, ok := app.Access("Open in Markdown"); !ok || !open.Disabled {
+	if open, ok := app.AccessNamed("Open in Markdown"); !ok || !open.Disabled {
 		t.Fatalf("a missing source still offers navigation: %+v", open)
 	}
 }
@@ -279,7 +282,7 @@ func TestSourcePreviewFitsANarrowReader(t *testing.T) {
 	v := newSourcePreviewView(t)
 	v.index("# Overview\n\nAn overview.\n")
 	app := sourcePreviewTester(v)
-	app.SetSize(320, 360)
+	app.Resize(320, 360)
 	app.Frame()
 	popup := openSourcePreview(t, app, "Overview")
 	if popup.Bounds.X < 0 || popup.Bounds.X+popup.Bounds.W > 320 {
@@ -294,9 +297,9 @@ func TestSourcePreviewStaysInsideANarrowGenUIPane(t *testing.T) {
 		`root = Col([first])`,
 		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
 	)
-	app := polishTester(func(c *ui.Context) {
-		ui.Column(c).Absolute().Left(paneX).Top(0).Width(paneWidth).Height(paneHeight).Children(func() {
-			drawPolishedPanel(c, p, v, d, false)
+	app := polishTester(func() {
+		ui.Column().Style(s.Position(s.Absolute), s.Left(paneX), s.Top(0), s.Width(paneWidth), s.Height(paneHeight)).Children(func() {
+			drawPolishedPanel(p, v, d, false)
 		})
 	}, 900, paneHeight)
 	app.Frame()
@@ -309,7 +312,7 @@ func TestSourcePreviewScrollsToTheExcerptEndInANarrowReader(t *testing.T) {
 	v := newSourcePreviewView(t)
 	v.index(excerpt + "\n")
 	app := sourcePreviewTester(v)
-	app.SetSize(320, 360)
+	app.Resize(320, 360)
 	app.Frame()
 	popup := openSourcePreview(t, app, "Overview")
 	before, ok := app.Find(excerpt)
@@ -317,7 +320,7 @@ func TestSourcePreviewScrollsToTheExcerptEndInANarrowReader(t *testing.T) {
 		t.Fatalf("the long excerpt is not visible in its popup: excerpt=%+v popup=%+v", before, popup.Bounds)
 	}
 
-	app.Scroll(popup.Bounds.X+popup.Bounds.W/2, popup.Bounds.Y+popup.Bounds.H/2, 0, 2000)
+	app.Scroll(ui.Point{X: popup.Bounds.X + popup.Bounds.W/2, Y: popup.Bounds.Y + popup.Bounds.H/2}, 0, 2000)
 	app.Frame()
 	after, ok := app.Find(excerpt)
 	if !ok || after.Y >= before.Y || after.Y+after.H > popup.Bounds.Y+popup.Bounds.H+1 {
@@ -413,11 +416,11 @@ func TestSourcePreviewClosesWhenItsSourceLeavesTheView(t *testing.T) {
 	if v.previewSource.open {
 		t.Fatal("the pinned preview outlived its source target")
 	}
-	other, ok := app.Access("Other")
+	other, ok := app.AccessNamed("Other")
 	if !ok {
 		t.Fatalf("the updated view has no Other source: %v", app.Texts())
 	}
-	app.Move(other.Bounds.X+other.Bounds.W/2, other.Bounds.Y+other.Bounds.H/2)
+	app.MoveTo(ui.Point{X: other.Bounds.X + other.Bounds.W/2, Y: other.Bounds.Y + other.Bounds.H/2})
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RolePopup, ""); ok {
 		t.Fatal("hovering the new source reopened a preview")
@@ -444,17 +447,17 @@ func TestSourcePreviewDoesNotOpenWhenTheViewScrollsUnderAStillPointer(t *testing
 	v.index("# Overview\n\nText.\n\n# Other\n\nOther text.\n")
 	app := sourcePreviewTester(v)
 	app.Frame()
-	overview, _ := app.Access("Overview")
-	other, ok := app.Access("Other")
+	overview, _ := app.AccessNamed("Overview")
+	other, ok := app.AccessNamed("Other")
 	if !ok {
 		t.Fatal("the GenUI view has no Other source")
 	}
 	x, y := overview.Bounds.X+overview.Bounds.W/3, overview.Bounds.Y+overview.Bounds.H/2
-	app.Move(x, y)
+	app.MoveTo(ui.Point{X: x, Y: y})
 	app.Frame()
 	step := other.Bounds.Y - overview.Bounds.Y + 0.12345
 	for i := 0; i < 3; i++ {
-		app.Scroll(x, y, 0, step)
+		app.Scroll(ui.Point{X: x, Y: y}, 0, step)
 		app.Frame()
 		app.Frame()
 		if popup, ok := app.AccessByRole(ui.RolePopup, ""); ok {

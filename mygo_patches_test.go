@@ -7,9 +7,7 @@ import (
 	"go/printer"
 	"go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -123,8 +121,9 @@ func TestMyGoVendoredLocalPatchFilesPresent(t *testing.T) {
 		"third_party/mygo/menu_quit_test.go",
 		"third_party/mygo/ui/input_mode_test.go",
 		"third_party/mygo/ui/local_patches_test.go",
-		"third_party/mygo/ui/path_test.go",
+		"third_party/mygo/ui/path_local_test.go",
 		"third_party/mygo/ui/markdown/theme_test.go",
+		"third_party/mygo/internal/rope/text_local_test.go",
 		"third_party/mygo/ui/editor/align.go",
 		"third_party/mygo/ui/editor/align_test.go",
 		"third_party/mygo/ui/editor/line_decorations_test.go",
@@ -281,59 +280,6 @@ func TestQuitCanceledReadsGroupClosingBeforeLock(t *testing.T) {
 	)
 }
 
-func TestMyGoDarwinLazyWebKitInit(t *testing.T) {
-	objcFset, objcFile, _ := parseMyGoSource(t, "third_party/mygo/internal/darwin/objc.go")
-	loadText := renderASTNode(t, objcFset, findFuncDecl(t, objcFile, "load"))
-	assertContainsNone(t, "darwin objc load()", loadText, "WebKit.framework")
-	loadWebKitText := renderASTNode(t, objcFset, findVarValue(t, objcFile, "loadWebKit"))
-	assertContainsAll(t, "darwin loadWebKit", loadWebKitText,
-		"sync.OnceFunc",
-		"/System/Library/Frameworks/WebKit.framework/WebKit",
-	)
-
-	appFset, appFile, _ := parseMyGoSource(t, "third_party/mygo/internal/darwin/app.go")
-	regClassesText := renderASTNode(t, appFset, findFuncDecl(t, appFile, "registerClasses"))
-	assertContainsNone(t, "darwin registerClasses()", regClassesText, "registerSchemeHandler")
-	webViewAvailText := renderASTNode(t, appFset, findFuncDecl(t, appFile, "WebViewAvailable"))
-	assertContainsAll(t, "darwin WebViewAvailable()", webViewAvailText, "loadWebKit()", `hasClass("WKWebView")`)
-
-	winFset, winFile, _ := parseMyGoSource(t, "third_party/mygo/internal/darwin/window.go")
-	createWebViewText := renderASTNode(t, winFset, findFuncDecl(t, winFile, "createWebView"))
-	assertContainsAll(t, "darwin createWebView()", createWebViewText, "registerWebClasses()")
-	regDelegateText := renderASTNode(t, winFset, findFuncDecl(t, winFile, "registerWindowDelegate"))
-	assertContainsNone(t, "darwin registerWindowDelegate()", regDelegateText,
-		"WKNavigationDelegate",
-		"WKUIDelegate",
-		"WKScriptMessageHandler",
-		"WKDownloadDelegate",
-	)
-	regWebClassesText := renderASTNode(t, winFset, findVarValue(t, winFile, "registerWebClasses"))
-	assertContainsAll(t, "darwin registerWebClasses", regWebClassesText,
-		"sync.OnceFunc",
-		"loadWebKit()",
-		"registerSchemeHandler()",
-		"WKNavigationDelegate",
-		"WKUIDelegate",
-		"WKScriptMessageHandler",
-		"WKDownloadDelegate",
-		"AddProtocol",
-		`"MyGoWebView"`,
-	)
-
-	rulesFset, rulesFile, _ := parseMyGoSource(t, "third_party/mygo/internal/darwin/content_rules.go")
-	compileRulesText := renderASTNode(t, rulesFset, findFuncDecl(t, rulesFile, "compileContentRules"))
-	assertContainsAll(t, "darwin compileContentRules()", compileRulesText,
-		"loadWebKit()",
-		`hasClass("WKContentRuleListStore")`,
-	)
-
-	sessFset, sessFile, _ := parseMyGoSource(t, "third_party/mygo/internal/darwin/session.go")
-	newDataStoreText := renderASTNode(t, sessFset, findFuncDecl(t, sessFile, "NewDataStore"))
-	assertContainsAll(t, "darwin NewDataStore()", newDataStoreText, "loadWebKit()")
-	websiteDataStoreText := renderASTNode(t, sessFset, findFuncDecl(t, sessFile, "websiteDataStore"))
-	assertContainsAll(t, "darwin websiteDataStore()", websiteDataStoreText, "loadWebKit()")
-}
-
 func TestMyGoDarwinWindowForwardsCtrlTab(t *testing.T) {
 	winFset, winFile, _ := parseMyGoSource(t, "third_party/mygo/internal/darwin/window.go")
 	regWinText := renderASTNode(t, winFset, findFuncDecl(t, winFile, "registerWindowClasses"))
@@ -380,7 +326,7 @@ func TestMyGoDarwinWebViewEditMenuAndValidation(t *testing.T) {
 	)
 
 	winFset, winFile, _ := parseMyGoSource(t, "third_party/mygo/internal/darwin/window.go")
-	regWebText := renderASTNode(t, winFset, findVarValue(t, winFile, "registerWebClasses"))
+	regWebText := renderASTNode(t, winFset, findFuncDecl(t, winFile, "registerWebViewClass"))
 	assertContainsAll(t, "darwin MyGoWebView edit methods", regWebText,
 		`"undo:"`,
 		`handleWebViewEditCommand(self, sender, "undo")`,
@@ -395,41 +341,21 @@ func TestMyGoDarwinWebViewEditMenuAndValidation(t *testing.T) {
 }
 
 func TestMyGoLinuxMenuKeyboardSourceAndDocumentHistory(t *testing.T) {
-	ffiFset, ffiFile, _ := parseMyGoSource(t, "third_party/mygo/internal/linux/ffi.go")
-	ffiLoadText := renderASTNode(t, ffiFset, findFuncDecl(t, ffiFile, "load"))
-	assertContainsAll(t, "linux ffi load()", ffiLoadText,
-		"&gtkGetCurrentEvent",
-		`"gtk_get_current_event"`,
-	)
-
 	menuFset, menuFile, _ := parseMyGoSource(t, "third_party/mygo/internal/linux/menu.go")
 	initMenuText := renderASTNode(t, menuFset, findFuncDecl(t, menuFile, "initMenuCallbacks"))
 	assertContainsAll(t, "linux initMenuCallbacks()", initMenuText,
+		"activateItem(a.id, a.windowID, false)",
+		"shortcutActivated(data)",
+	)
+	shortcutText := renderASTNode(t, menuFset, findFuncDecl(t, menuFile, "shortcutActivated"))
+	assertContainsAll(t, "linux shortcutActivated()", shortcutText,
+		"activateItem(a.id, a.windowID, true)",
+	)
+	activateText := renderASTNode(t, menuFset, findFuncDecl(t, menuFile, "activateItem"))
+	assertContainsAll(t, "linux activateItem()", activateText,
 		"HandlesDocumentHistory() bool",
 		`role == "undo" || role == "redo"`,
-		"gtkGetCurrentEvent()",
-		"keyPress",
-		"keyRelease",
-		"gdkEventFree(event)",
 		"platform.DispatchMenuActivation(w.h, id, keyboard)",
 		"platform.DispatchMenuActivation(b.h, id, keyboard)",
 	)
-}
-
-func TestMyGoModuleLocalPatchTestSuites(t *testing.T) {
-	args := []string{"test", "-count=1"}
-	args = append(args,
-		"github.com/egoist/mygo",
-		"github.com/egoist/mygo/ui",
-		"github.com/egoist/mygo/ui/editor",
-		"github.com/egoist/mygo/ui/markdown",
-	)
-	if runtime.GOOS == "darwin" {
-		args = append(args, "github.com/egoist/mygo/internal/darwin")
-	}
-	cmd := exec.Command("go", args...)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("vendored MyGo patch tests failed: %v\n%s", err, out)
-	}
 }

@@ -60,12 +60,14 @@ func (p *panel) preference(key string) string {
 func (p *panel) setPreference(key, value string) {
 	if p.window != nil {
 		p.window.SetPreference(key, value)
+		p.bumpPrefs()
 		return
 	}
 	if p.localPrefs == nil {
 		p.localPrefs = map[string]string{}
 	}
 	p.localPrefs[key] = value
+	p.bumpPrefs()
 }
 
 func (p *panel) modelList(key string) []string {

@@ -1,12 +1,16 @@
 package ui
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/egoist/mygo/style"
+)
 
 func TestTesterFindTextIgnoresControlsWithSameLabel(t *testing.T) {
-	tt := NewTester(func(c *Context) {
-		Column(c).Gap(10).Children(func() {
-			ButtonBase(c.Key("btn")).Size(100, 30).Label("Duplicate")
-			Text(c, "Duplicate")
+	tt := NewTester(func() {
+		Column().Style(style.Gap(10)).Children(func() {
+			ButtonBase().Style(style.Size(100, 30)).Label("Duplicate")
+			Text("Duplicate")
 		})
 	}, 240, 120)
 	tt.Frame()

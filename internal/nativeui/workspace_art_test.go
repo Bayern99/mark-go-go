@@ -14,7 +14,7 @@ import (
 
 func TestPageArtworkCanBeChangedAndAdaptsToTheReader(t *testing.T) {
 	store := plates.NewFromResources("../../resources/plates")
-	space := portrait.DefaultSpace
+	space := portrait.ResolveSpace("/library", "")
 	if _, ok := store.Thumb(space, false); !ok {
 		t.Fatal("missing title artwork fixture")
 	}

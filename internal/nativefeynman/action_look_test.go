@@ -2,17 +2,19 @@ package nativefeynman
 
 import (
 	"image/color"
+	"math"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestControlButtonUsesActionSecondary(t *testing.T) {
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(24).Children(func() {
-			controlButton(c, "Refresh", "Refresh Feynman CLI settings")
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background), s.Padding(24)).Children(func() {
+			controlButton("Refresh", "Refresh Feynman CLI settings")
 		})
 	}, 360, 120)
 	app.Frame()
@@ -24,14 +26,14 @@ func TestPackageUpdateAndDiagnosticsUseActionSecondary(t *testing.T) {
 	p.state.packages = &feynman.CLIPackageListResult{Parsed: true, Packages: []feynman.CLIPackageEntry{
 		{Name: "reader-notes", Description: "Local notes", Kind: "skill", Installed: true},
 	}}
-	packages := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() { p.packageSettings(c) })
+	packages := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() { p.packageSettings() })
 	}, 900, 700)
 	packages.Frame()
 	assertActionLook(t, packages, "Update reader-notes", "Update", portrait.ActionSecondary, false)
 
-	diagnostics := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() { p.statusSettings(c) })
+	diagnostics := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() { p.statusSettings() })
 	}, 900, 700)
 	diagnostics.Frame()
 	for _, label := range []string{"Run feynman setup preview", "Launch the Feynman setup wizard in Terminal", "Refresh Feynman CLI settings"} {
@@ -55,7 +57,7 @@ func TestNonHostConfirmUsesActionRoles(t *testing.T) {
 			{ID: "stop", Name: "Stop now"},
 		},
 	}
-	app := ui.NewTester(func(c *ui.Context) { p.question(c, question) }, 520, 360)
+	app := ui.NewTester(func() { p.question(question) }, 520, 360)
 	app.Frame()
 	assertActionLook(t, app, "Answer Keep going", "Keep going", portrait.ActionSecondary, false)
 	assertActionLook(t, app, "Answer Stop now", "Stop now", portrait.ActionPrimary, false)
@@ -65,10 +67,10 @@ func TestAlphaXivSignInIsSecondaryWhileSearchSaveStaysPrimary(t *testing.T) {
 	p := fixtureSettingsPanel()
 	p.state.alphaStatus = &feynman.CLIAlphaStatusResult{Parsed: true}
 	p.searchProvider = "auto"
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			p.searchSettings(c)
-			p.alphaSettings(c)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+			p.searchSettings()
+			p.alphaSettings()
 		})
 	}, 900, 1100)
 	app.Frame()
@@ -79,8 +81,8 @@ func TestAlphaXivSignInIsSecondaryWhileSearchSaveStaysPrimary(t *testing.T) {
 func TestResetToAutoUsesDangerText(t *testing.T) {
 	p := fixtureSettingsPanel()
 	p.searchProvider = "exa"
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() { p.searchSettings(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() { p.searchSettings() })
 	}, 900, 700)
 	app.Frame()
 	assertActionLook(t, app, "Reset search routing to automatic", "Reset to Auto", portrait.ActionSecondary, true)
@@ -89,9 +91,9 @@ func TestResetToAutoUsesDangerText(t *testing.T) {
 func TestClearQueueUsesDangerText(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.queue = feynman.ResearchQueueState{Steering: []string{"steer the next turn"}, FollowUp: []string{"ask a follow-up"}}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(16).Children(func() {
-			p.composer(c)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background), s.Padding(16)).Children(func() {
+			p.composer()
 		})
 	}, 480, 360)
 	app.Frame()
@@ -137,9 +139,9 @@ func measureRefLook(title, label string, spec portrait.ButtonSpec) actionLook {
 	if spec.Size == 0 {
 		spec.Size = portrait.Sizes.Regular
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(40).Children(func() {
-			portrait.ButtonWith(c, title, label, spec)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background), s.Padding(40)).Children(func() {
+			portrait.ButtonWith(title, label, spec)
 		})
 	}, 480, 140)
 	app.Frame()
@@ -149,17 +151,16 @@ func measureRefLook(title, label string, spec portrait.ButtonSpec) actionLook {
 
 func measureLook(app *ui.Tester, b ui.Rect) actionLook {
 	img := app.Image()
-	face := img.RGBAAt(int(b.X)+5, int(b.Y+b.H/2))
-	lip := img.RGBAAt(int(b.X)+5, int(b.Y+b.H)-2)
-	under := img.RGBAAt(int(b.X+b.W/2), int(b.Y+b.H)+2)
+	face := img.RGBAAt(int(math.Round(float64(b.X)))+5, int(math.Round(float64(b.Y+b.H/2))))
+	lip := img.RGBAAt(int(math.Round(float64(b.X+b.W/2))), int(math.Round(float64(b.Y+b.H)))-1)
 	faceLuma := int(face.R) + int(face.G) + int(face.B)
 	lipLuma := int(lip.R) + int(lip.G) + int(lip.B)
-	underLuma := int(under.R) + int(under.G) + int(under.B)
-	paper := portrait.Colors.Paper
-	accent := portrait.Colors.Accent
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	paper := tok.Colors.Paper
+	accent := tok.Colors.Accent
 	accentDist := colorDist(face, color.RGBA{R: accent.R, G: accent.G, B: accent.B, A: 255})
 	paperDist := colorDist(face, color.RGBA{R: paper.R, G: paper.G, B: paper.B, A: 255})
-	danger := portrait.Tones.Danger.Ink
+	danger := tok.Tones.Danger.Ink
 	dangerInk := 0
 	for y := int(b.Y) + 2; y < int(b.Y+b.H)-2; y++ {
 		for x := int(b.X) + 4; x < int(b.X+b.W)-4; x++ {
@@ -171,7 +172,7 @@ func measureLook(app *ui.Tester, b ui.Rect) actionLook {
 	}
 	return actionLook{
 		accent:    accentDist < paperDist,
-		relief:    (faceLuma - lipLuma) + (faceLuma - underLuma),
+		relief:    faceLuma - lipLuma,
 		dangerInk: dangerInk,
 	}
 }

@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestIconSheets(t *testing.T) {
 	dir := os.Getenv("MGG_ICON_SHEET_DIR")
-	t.Cleanup(func() { Use(DefaultSpace, false) })
 	icons := duotoneIcons
 	names := []string{"Folder", "Document", "Search", "Settings", "Delete", "Bookmark", "General", "Appearance", "Keyboard", "Plugins", "External Agents", "Diagnostics", "GenUI", "Feynman", "FolderOpen", "FolderPlus", "FolderMinus", "Copy", "Paperclip", "Pencil", "PushPin", "Lightbulb", "Eye", "PaperPlane", "Cube", "Export", "Note", "Clock", "Code", "Shortcuts"}
 	tiles := []Icon{IconSlidersHorizontal, IconPalette, IconFileText, IconCommand, IconPuzzlePiece, IconExport, IconWrench, IconPlugs}
@@ -23,12 +23,12 @@ func TestIconSheets(t *testing.T) {
 		t.Fatal("every icon sheet column needs a label")
 	}
 	small := renderSmallSheet(t, icons)
-	Use(DefaultSpace, false)
+	tok := Resolve(DefaultSpace, false)
 	const firstIconX, firstIconY, iconSize = 178, 28, 64
 	for row := range 2 {
 		for i, name := range names {
 			x, y := firstIconX+i*(iconSize+8), firstIconY+row*iconSize
-			if coverage := contrastCoverage(small, x, y, iconSize, iconSize, Colors.Paper); coverage < .02 {
+			if coverage := contrastCoverage(small, x, y, iconSize, iconSize, tok.Colors.Paper); coverage < .02 {
 				t.Errorf("row %d, %s icon painted %.1f%% of its cell", row+1, name, coverage*100)
 			}
 		}
@@ -95,39 +95,42 @@ func renderSpacesTable(t *testing.T, icons []Icon, names []string, sizes []float
 		draw.Draw(sheet, image.Rect(0, y, img.Bounds().Dx(), y+img.Bounds().Dy()), img, image.Point{}, draw.Src)
 		y += img.Bounds().Dy()
 	}
-	Use(DefaultSpace, dark)
-	place(iconSheetImage(t, func(c *ui.Context) {
-		ui.Box(c).Size(width, legendH).Background(Colors.Paper).Children(func() {
-			Type.Meta.Apply(ui.Text(c, "每格内从左到右：12 / 14 / 16 / 20 / 32pt，每对左为新 Duotone、右为原 Phosphor 字形")).TextColor(Colors.Ink3).MaxLines(1)
+	base := Resolve(DefaultSpace, dark)
+	place(iconSheetImage(t, func() {
+		SetTheme(DefaultSpace, dark)
+		ui.Box().Style(style.Width(width), style.Height(legendH), style.Background(base.Colors.Paper)).Children(func() {
+			Type.Meta.Apply(ui.Text("每格内从左到右：12 / 14 / 16 / 20 / 32pt，每对左为新 Duotone、右为原 Phosphor 字形")).Style(style.TextColor(base.Colors.Ink3), style.MaxLines(1))
 		})
-	}, int(width), legendH, 2, ui.TesterOptions{}))
-	place(iconSheetImage(t, func(c *ui.Context) {
-		ui.Box(c).Size(width, headerH).Background(Colors.Paper).Children(func() {
-			ui.Row(c).Gap(gap).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(labelW, headerH)
+	}, int(width), legendH, 2, ui.TesterOptions{Dark: dark}))
+	place(iconSheetImage(t, func() {
+		SetTheme(DefaultSpace, dark)
+		ui.Box().Style(style.Width(width), style.Height(headerH), style.Background(base.Colors.Paper)).Children(func() {
+			ui.Row().Style(style.Gap(gap), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(labelW), style.Height(headerH))
 				for _, name := range names {
-					ui.Box(c).Size(cellW, headerH).Children(func() {
-						Type.Meta.Apply(ui.Text(c, name)).TextColor(Colors.Ink2).MaxLines(1)
+					ui.Box().Style(style.Width(cellW), style.Height(headerH)).Children(func() {
+						Type.Meta.Apply(ui.Text(name)).Style(style.TextColor(base.Colors.Ink2), style.MaxLines(1))
 					})
 				}
 			})
 		})
-	}, int(width), headerH, 2, ui.TesterOptions{}))
+	}, int(width), headerH, 2, ui.TesterOptions{Dark: dark}))
 	for _, space := range Spaces {
-		Use(space, dark)
-		place(iconSheetImage(t, func(c *ui.Context) {
-			ui.Box(c).Size(width, cellH).Background(Colors.Paper).Children(func() {
-				ui.Row(c).Gap(gap).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(labelW, cellH).Children(func() {
-						Type.Meta.Apply(ui.Text(c, space.Element)).TextColor(Colors.Ink).MaxLines(1).Ellipsis("…")
+		tok := Resolve(space, dark)
+		place(iconSheetImage(t, func() {
+			SetTheme(space, dark)
+			ui.Box().Style(style.Width(width), style.Height(cellH), style.Background(tok.Colors.Paper)).Children(func() {
+				ui.Row().Style(style.Gap(gap), style.Align(style.Center)).Children(func() {
+					ui.Box().Style(style.Width(labelW), style.Height(cellH)).Children(func() {
+						Type.Meta.Apply(ui.Text(space.Element)).Style(style.TextColor(tok.Colors.Ink), style.MaxLines(1), style.Ellipsis("…"))
 					})
 					for _, icon := range icons {
-						ui.Box(c).Size(cellW, cellH).Children(func() {
-							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Box().Style(style.Width(cellW), style.Height(cellH)).Children(func() {
+							ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 								for _, size := range sizes {
-									ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
-										Glyph(c, icon, size, Colors.Ink2)
-										icon.Apply(ui.Text(c, icon.Glyph), size).TextColor(Colors.Ink2).AccessHidden(true)
+									ui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
+										Glyph(icon, size, tok.Colors.Ink2)
+										icon.Apply(ui.Text(icon.Glyph), size).Style(style.TextColor(tok.Colors.Ink2)).AccessHidden(true)
 									})
 								}
 							})
@@ -135,9 +138,9 @@ func renderSpacesTable(t *testing.T, icons []Icon, names []string, sizes []float
 					}
 				})
 			})
-		}, int(width), int(cellH), 2, ui.TesterOptions{}))
+		}, int(width), int(cellH), 2, ui.TesterOptions{Dark: dark}))
 
-		draw.Draw(sheet, image.Rect(0, y, sheet.Bounds().Dx(), y+int(rowGap*2)), image.NewUniform(uiColorToRGBA(Colors.Paper)), image.Point{}, draw.Src)
+		draw.Draw(sheet, image.Rect(0, y, sheet.Bounds().Dx(), y+int(rowGap*2)), image.NewUniform(uiColorToRGBA(tok.Colors.Paper)), image.Point{}, draw.Src)
 		y += int(rowGap * 2)
 	}
 	return sheet
@@ -165,14 +168,14 @@ func renderSmallSheet(t *testing.T, icons []Icon) *image.RGBA {
 	height := 28 + len(groups)*2*rowH + (len(groups)-1)*groupGap
 	sheet := image.NewRGBA(image.Rect(0, 0, width, height))
 	y := 0
-	Use(DefaultSpace, false)
-	legend := renderTextStrip(t, "16pt 放大：上行 1x 放大 4 倍，下行 2x 放大 2 倍")
-	draw.Draw(sheet, image.Rect(0, y, width, y+28), image.NewUniform(uiColorToRGBA(Colors.Paper)), image.Point{}, draw.Src)
+	light := Resolve(DefaultSpace, false)
+	legend := renderTextStrip(t, light, "16pt 放大：上行 1x 放大 4 倍，下行 2x 放大 2 倍")
+	draw.Draw(sheet, image.Rect(0, y, width, y+28), image.NewUniform(uiColorToRGBA(light.Colors.Paper)), image.Point{}, draw.Src)
 	draw.Draw(sheet, image.Rect(0, y, legend.Bounds().Dx(), y+legend.Bounds().Dy()), legend, image.Point{}, draw.Over)
 	y += 28
 	for _, g := range groups {
-		Use(g.space, g.dark)
-		paper := Colors.Paper
+		tok := Resolve(g.space, g.dark)
+		paper := tok.Colors.Paper
 		for _, scale := range []struct {
 			factor      int
 			renderScale float32
@@ -184,11 +187,11 @@ func renderSmallSheet(t *testing.T, icons []Icon) *image.RGBA {
 			if g.dark {
 				appearance = "深色"
 			}
-			strip := renderTextStrip(t, g.space.Element+" "+appearance+" "+scale.label)
+			strip := renderTextStrip(t, tok, g.space.Element+" "+appearance+" "+scale.label)
 			draw.Draw(sheet, image.Rect(0, y+(rowH-strip.Bounds().Dy())/2, labelW, y+(rowH+strip.Bounds().Dy())/2), strip, image.Point{}, draw.Over)
-			row := iconSheetImage(t, iconRowView(icons, 16, func(c *ui.Context, icon Icon) {
-				Glyph(c, icon, 16, Colors.Ink2)
-			}), len(icons)*16, 16, scale.renderScale, ui.TesterOptions{})
+			row := iconSheetImage(t, iconRowView(tok, icons, 16, func(icon Icon) {
+				Glyph(icon, 16, tok.Colors.Ink2)
+			}), len(icons)*16, 16, scale.renderScale, ui.TesterOptions{Dark: g.dark})
 			up := nnUpscale(row, scale.factor)
 			x := labelW + gap
 
@@ -219,13 +222,14 @@ func nnUpscale(src *image.RGBA, factor int) *image.RGBA {
 	return out
 }
 
-func renderTextStrip(t *testing.T, s string) *image.RGBA {
+func renderTextStrip(t *testing.T, tok *Tokens, s string) *image.RGBA {
 	t.Helper()
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		ui.Box(c).Size(400, 40).Background(Colors.Paper).Children(func() {
-			Type.Meta.Apply(ui.Text(c, s)).TextColor(Colors.Ink)
+	tt := ui.NewTesterWith(func() {
+		SetTheme(tok.Space, tok.Dark)
+		ui.Box().Style(style.Width(400), style.Height(40), style.Background(tok.Colors.Paper)).Children(func() {
+			Type.Meta.Apply(ui.Text(s)).Style(style.TextColor(tok.Colors.Ink))
 		})
-	}, 400, 40, ui.TesterOptions{})
+	}, 400, 40, ui.TesterOptions{Dark: tok.Dark})
 	r, ok := tt.Find(s)
 	if !ok {
 		t.Fatalf("text %q not found in its strip", s)
@@ -236,21 +240,22 @@ func renderTextStrip(t *testing.T, s string) *image.RGBA {
 	return img.SubImage(image.Rect(x0, y0, x1, y1)).(*image.RGBA)
 }
 
-func tileSheetRow(t *testing.T, icons []Icon, names []string, state string) *image.RGBA {
+func tileSheetRow(t *testing.T, tok *Tokens, icons []Icon, names []string, state string) *image.RGBA {
 	t.Helper()
 	const cellW = 132
 	const gap = 12
 	const stateW = 64
 	width := stateW + float32(len(icons))*cellW + float32(len(icons)-1)*gap
 	height := Settings.NavRow
-	opts := ui.TesterOptions{}
+	opts := ui.TesterOptions{Dark: tok.Dark}
 	if state == "high-contrast" {
 		opts.Preferences.HighContrast = true
 	}
-	return iconSheetImage(t, func(c *ui.Context) {
-		ui.Box(c).Size(width, height).Background(Colors.Paper).Children(func() {
-			ui.Row(c).Gap(gap).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(stateW, height).Children(func() {
+	return iconSheetImage(t, func() {
+		SetTheme(tok.Space, tok.Dark)
+		ui.Box().Style(style.Width(width), style.Height(height), style.Background(tok.Colors.Paper)).Children(func() {
+			ui.Row().Style(style.Gap(gap), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(stateW), style.Height(height)).Children(func() {
 					label := state
 					switch state {
 					case "selected":
@@ -260,27 +265,27 @@ func tileSheetRow(t *testing.T, icons []Icon, names []string, state string) *ima
 					case "high-contrast":
 						label = "高对比"
 					}
-					Type.Meta.Apply(ui.Text(c, label)).TextColor(Colors.Ink2).MaxLines(1)
+					Type.Meta.Apply(ui.Text(label)).Style(style.TextColor(tok.Colors.Ink2), style.MaxLines(1))
 				})
 				for i, icon := range icons {
-					cell := ui.Row(c).Size(cellW, height).Padding(0, Form.PadX).Gap(Settings.NavIconGap).Radius(Radii.M).AlignItems(ui.Center)
-					ink := Colors.Ink2
+					cell := ui.Row().Style(style.Width(cellW), style.Height(height), style.Padding(0, Form.PadX), style.Gap(Settings.NavIconGap), style.Radius(Radii.M), style.Align(style.Center))
+					ink := tok.Colors.Ink2
 					spec := TileSpec{Color: ink}
 					switch state {
 					case "selected":
-						Materials.PaperCapsule.Apply(cell)
-						ink = Colors.Ink
-						spec.Color = Colors.Accent
+						tok.Materials.PaperCapsule.Apply(cell)
+						ink = tok.Colors.Ink
+						spec.Color = tok.Colors.Accent
 						spec.Selected = true
 					case "disabled":
 						spec.Disabled = true
 						cell.Disabled(true)
 					}
 					cell.Children(func() {
-						TileGlyph(c, icon, spec).Shrink(0)
-						text := Type.UI.Apply(ui.Text(c, names[i])).TextColor(ink).MaxLines(1).Ellipsis("…")
+						TileGlyph(icon, spec).Style(style.NoShrink(true))
+						text := Type.UI.Apply(ui.Text(names[i])).Style(style.TextColor(ink), style.MaxLines(1), style.Ellipsis("…"))
 						if state == "selected" {
-							text.FontWeight(500)
+							text.Style(style.FontWeight(500))
 						}
 					})
 				}
@@ -303,25 +308,27 @@ func renderTileSheet(t *testing.T, icons []Icon, names []string, dark bool) *ima
 		draw.Draw(sheet, image.Rect(0, y, img.Bounds().Dx(), y+img.Bounds().Dy()), img, image.Point{}, draw.Src)
 		y += img.Bounds().Dy()
 	}
-	Use(DefaultSpace, dark)
-	place(iconSheetImage(t, func(c *ui.Context) {
-		ui.Box(c).Size(width, legendH).Background(Colors.Paper).Children(func() {
-			Type.Meta.Apply(ui.Text(c, "方砖表：8 个设置导航 × 十六境，未选中、选中、禁用、高对比各一行；标签左缘统一后移 6pt（图标框 16→20，间距 6→8）")).TextColor(Colors.Ink3).MaxLines(1)
+	base := Resolve(DefaultSpace, dark)
+	place(iconSheetImage(t, func() {
+		SetTheme(DefaultSpace, dark)
+		ui.Box().Style(style.Width(width), style.Height(legendH), style.Background(base.Colors.Paper)).Children(func() {
+			Type.Meta.Apply(ui.Text("方砖表：8 个设置导航 × 十六境，未选中、选中、禁用、高对比各一行；标签左缘统一后移 6pt（图标框 16→20，间距 6→8）")).Style(style.TextColor(base.Colors.Ink3), style.MaxLines(1))
 		})
-	}, int(width), legendH, 2, ui.TesterOptions{}))
+	}, int(width), legendH, 2, ui.TesterOptions{Dark: dark}))
 	for _, space := range Spaces {
-		Use(space, dark)
-		place(iconSheetImage(t, func(c *ui.Context) {
-			ui.Box(c).Size(width, spaceH).Background(Colors.Paper).Children(func() {
-				Type.Meta.Apply(ui.Text(c, space.Element)).TextColor(Colors.Ink).MaxLines(1)
+		tok := Resolve(space, dark)
+		place(iconSheetImage(t, func() {
+			SetTheme(space, dark)
+			ui.Box().Style(style.Width(width), style.Height(spaceH), style.Background(tok.Colors.Paper)).Children(func() {
+				Type.Meta.Apply(ui.Text(space.Element)).Style(style.TextColor(tok.Colors.Ink), style.MaxLines(1))
 			})
-		}, int(width), spaceH, 2, ui.TesterOptions{}))
+		}, int(width), spaceH, 2, ui.TesterOptions{Dark: dark}))
 		for _, state := range []string{"unselected", "selected", "disabled", "high-contrast"} {
-			place(tileSheetRow(t, icons, names, state))
-			draw.Draw(sheet, image.Rect(0, y, sheet.Bounds().Dx(), y+int(rowGap*2)), image.NewUniform(uiColorToRGBA(Colors.Paper)), image.Point{}, draw.Src)
+			place(tileSheetRow(t, tok, icons, names, state))
+			draw.Draw(sheet, image.Rect(0, y, sheet.Bounds().Dx(), y+int(rowGap*2)), image.NewUniform(uiColorToRGBA(tok.Colors.Paper)), image.Point{}, draw.Src)
 			y += int(rowGap * 2)
 		}
-		draw.Draw(sheet, image.Rect(0, y, sheet.Bounds().Dx(), y+int(sectionGap*2)), image.NewUniform(uiColorToRGBA(Colors.Paper)), image.Point{}, draw.Src)
+		draw.Draw(sheet, image.Rect(0, y, sheet.Bounds().Dx(), y+int(sectionGap*2)), image.NewUniform(uiColorToRGBA(tok.Colors.Paper)), image.Point{}, draw.Src)
 		y += int(sectionGap * 2)
 	}
 	return sheet

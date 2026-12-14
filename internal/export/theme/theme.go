@@ -8,8 +8,8 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/export"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui/syntax"
 )
 
 var tokenNames = [...]string{
@@ -21,7 +21,7 @@ var tokenNames = [...]string{
 
 var customColor = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 
-func Color(c ui.Color) string {
+func Color(c s.Color) string {
 	if c.A == 255 {
 		return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 	}
@@ -48,19 +48,20 @@ func NamedColor(name string) string {
 	return ""
 }
 
-func snapshot(options export.Options, dark bool) portrait.ExportSnapshot {
+func tokens(options export.Options, dark bool) *portrait.Tokens {
 	space, ok := portrait.SpaceNamed(options.SpaceName)
 	if !ok {
 		space = portrait.DefaultSpace
 	}
-	return portrait.Snapshot(space, dark)
+	return portrait.Resolve(space, dark)
 }
 
-func variables(s portrait.ExportSnapshot) string {
-	c := s.Colors
+func variables(tok *portrait.Tokens) string {
+	c := tok.Colors
+	code := portrait.CodeTheme(tok.Theme)
 	values := []struct {
 		name  string
-		color ui.Color
+		color s.Color
 	}{
 		{"paper", c.Paper}, {"code", c.Code}, {"ink", c.Ink}, {"ink-2", c.Ink2}, {"ink-3", c.Ink3}, {"ink-4", c.Ink4},
 		{"line", c.Line}, {"line-strong", c.LineStrong}, {"fill", c.Fill}, {"fill-strong", c.FillStrong},
@@ -68,22 +69,22 @@ func variables(s portrait.ExportSnapshot) string {
 		{"success", c.Success}, {"warn", c.Warn}, {"warn-soft", c.WarnSoft}, {"danger", c.Danger}, {"danger-soft", c.DangerSoft},
 		{"note", c.Note}, {"note-soft", c.NoteSoft}, {"tip", c.Tip}, {"tip-soft", c.TipSoft},
 		{"important", c.Important}, {"important-soft", c.ImportantSoft}, {"caution", c.Caution}, {"caution-soft", c.CautionSoft},
-		{"purple", s.Reader.Purple}, {"pink", s.Reader.Pink},
+		{"purple", tok.Reader.Purple}, {"pink", tok.Reader.Pink},
 	}
-	for i, color := range s.Reader.Charts {
+	for i, color := range tok.Reader.Charts {
 		values = append(values, struct {
 			name  string
-			color ui.Color
+			color s.Color
 		}{fmt.Sprintf("chart-%d", i+1), color})
 	}
 	for i, name := range tokenNames {
-		if i >= len(s.Code.Tokens) {
+		if i >= len(code.Tokens) {
 			break
 		}
 		values = append(values, struct {
 			name  string
-			color ui.Color
-		}{"tok-" + name, s.Code.Tokens[i].Color})
+			color s.Color
+		}{"tok-" + name, code.Tokens[i].Color})
 	}
 	var b strings.Builder
 	for _, value := range values {
@@ -92,20 +93,21 @@ func variables(s portrait.ExportSnapshot) string {
 	return b.String()
 }
 
-func TokenClass(kind editor.TokenKind) string {
+func TokenClass(kind syntax.TokenKind) string {
 	if int(kind) < len(tokenNames) {
 		return "tok-" + tokenNames[kind]
 	}
 	return "tok-text"
 }
 
-func tokenStyles(s portrait.ExportSnapshot) string {
+func tokenStyles(tok *portrait.Tokens) string {
+	code := portrait.CodeTheme(tok.Theme)
 	var b strings.Builder
 	for i, name := range tokenNames {
-		if i >= len(s.Code.Tokens) {
+		if i >= len(code.Tokens) {
 			break
 		}
-		style := s.Code.Tokens[i]
+		style := code.Tokens[i]
 		fmt.Fprintf(&b, ".tok-%s{color:var(--tok-%s);", name, name)
 		if style.Bold {
 			b.WriteString("font-weight:600;")
@@ -119,7 +121,7 @@ func tokenStyles(s portrait.ExportSnapshot) string {
 }
 
 func CSS(options export.Options) string {
-	current := snapshot(options, options.Dark)
+	current := tokens(options, options.Dark)
 	var b strings.Builder
 	b.WriteString(":root{color-scheme:")
 	if options.Dark {
@@ -138,7 +140,7 @@ func CSS(options export.Options) string {
 	b.WriteString("@media print{")
 	if options.PrintLight {
 		b.WriteString(":root{color-scheme:light;")
-		b.WriteString(variables(snapshot(options, false)))
+		b.WriteString(variables(tokens(options, false)))
 		b.WriteString("}")
 	}
 	b.WriteString(printCSS)
@@ -176,5 +178,5 @@ const printCSS = `
 @page{margin:16mm}html,body{background:var(--paper)!important}.export-document{width:100%;max-width:none;padding:0}h1,h2,h3,h4,h5,h6{break-after:avoid}p{orphans:3;widows:3}pre,.g-card,.g-chart,.g-flash-side,.table-wrap,blockquote,.markdown-alert,.reader-note,tr,.mermaid,.math-display{break-inside:avoid}pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line)}a{color:inherit;text-decoration:none}.g-source-link:after{content:""}img,svg{max-width:100%!important}.g-carousel{display:block}.g-carousel>*{margin-bottom:12px}
 `
 
-var _ [len(tokenNames) - int(editor.TokenInvalid) - 1]struct{}
-var _ [int(editor.TokenInvalid) + 1 - len(tokenNames)]struct{}
+var _ [len(tokenNames) - int(syntax.TokenInvalid) - 1]struct{}
+var _ [int(syntax.TokenInvalid) + 1 - len(tokenNames)]struct{}

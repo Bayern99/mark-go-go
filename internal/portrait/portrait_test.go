@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 func TestFontStacksMatchTheirLockedValues(t *testing.T) {
@@ -78,7 +78,8 @@ func TestNoTextStyleIsSmallerThanTwelve(t *testing.T) {
 		}
 	}
 
-	reader := reflect.ValueOf(portrait.Reader)
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	reader := reflect.ValueOf(tok.Reader)
 	for i := 0; i < reader.NumField(); i++ {
 		field := reader.Field(i)
 		if field.Kind() != reflect.Float32 && field.Kind() != reflect.Float64 {
@@ -114,29 +115,29 @@ func TestDisplayFamilyKeepsItsSizeAndTightensTracking(t *testing.T) {
 }
 
 func TestColorsMatchTheirLockedValues(t *testing.T) {
-	c := portrait.Colors
-	accent, warn, danger := ui.Hex("#2E5D8C"), ui.Hex("#815F25"), ui.Hex("#AB372F")
+	c := portrait.Resolve(portrait.DefaultSpace, false).Colors
+	accent, warn, danger := style.Hex("#2E5D8C"), style.Hex("#815F25"), style.Hex("#AB372F")
 	for _, tc := range []struct {
 		name string
-		got  ui.Color
-		want ui.Color
+		got  style.Color
+		want style.Color
 	}{
-		{"chrome", c.Chrome, ui.Hex("#FFFFFF").Mix(ui.Hex("#1D1B1C"), 0.05)},
-		{"paper", c.Paper, ui.Hex("#FFFFFF")},
-		{"code", c.Code, ui.Hex("#FBF7EE")},
-		{"ink", c.Ink, ui.Hex("#1D1B1C")},
-		{"ink-2", c.Ink2, ui.Hex("#48484D")},
-		{"ink-3", c.Ink3, ui.Hex("#6E6E73")},
-		{"ink-4", c.Ink4, ui.Hex("#A1A1A6")},
-		{"line", c.Line, ui.RGBA(0, 0, 0, 0.08)},
-		{"line-strong", c.LineStrong, ui.RGBA(0, 0, 0, 0.16)},
-		{"fill", c.Fill, ui.RGBA(0, 0, 0, 0.045)},
-		{"fill-hover", c.FillHover, ui.RGBA(0, 0, 0, 0.07)},
-		{"fill-strong", c.FillStrong, ui.RGBA(0, 0, 0, 0.11)},
+		{"chrome", c.Chrome, style.Hex("#FFFFFF").Mix(style.Hex("#1D1B1C"), 0.05)},
+		{"paper", c.Paper, style.Hex("#FFFFFF")},
+		{"code", c.Code, style.Hex("#FBF7EE")},
+		{"ink", c.Ink, style.Hex("#1D1B1C")},
+		{"ink-2", c.Ink2, style.Hex("#48484D")},
+		{"ink-3", c.Ink3, style.Hex("#6E6E73")},
+		{"ink-4", c.Ink4, style.Hex("#A1A1A6")},
+		{"line", c.Line, style.RGBA(0, 0, 0, 0.08)},
+		{"line-strong", c.LineStrong, style.RGBA(0, 0, 0, 0.16)},
+		{"fill", c.Fill, style.RGBA(0, 0, 0, 0.045)},
+		{"fill-hover", c.FillHover, style.RGBA(0, 0, 0, 0.07)},
+		{"fill-strong", c.FillStrong, style.RGBA(0, 0, 0, 0.11)},
 		{"accent", c.Accent, accent},
-		{"on-accent", c.OnAccent, ui.Hex("#FFFFFF")},
+		{"on-accent", c.OnAccent, style.Hex("#FFFFFF")},
 		{"accent-soft", c.AccentSoft, accent.Alpha(0.1)},
-		{"success", c.Success, ui.Hex("#1A6840")},
+		{"success", c.Success, style.Hex("#1A6840")},
 		{"warn", c.Warn, warn},
 		{"warn-soft", c.WarnSoft, warn.Alpha(0.09)},
 		{"danger", c.Danger, danger},
@@ -148,7 +149,7 @@ func TestColorsMatchTheirLockedValues(t *testing.T) {
 		{"content-caution", c.Caution, danger},
 		{"content-caution-soft", c.CautionSoft, danger.Alpha(0.08)},
 		{"focus", c.Focus, accent.Alpha(0.28)},
-		{"scrim", c.Scrim, ui.RGBA(29, 27, 28, 0.08)},
+		{"scrim", c.Scrim, style.RGBA(29, 27, 28, 0.08)},
 	} {
 		if !sameColor(tc.got, tc.want) {
 			t.Errorf("%s = %+v, want %+v", tc.name, tc.got, tc.want)
@@ -157,55 +158,53 @@ func TestColorsMatchTheirLockedValues(t *testing.T) {
 }
 
 func TestDarkColorsMatchTheirLockedValues(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
-	portrait.Use(portrait.DefaultSpace, true)
-	c := portrait.Colors
-	accent := ui.Hex("#B0D8E8")
+	tok := portrait.Resolve(portrait.DefaultSpace, true)
+	c := tok.Colors
+	accent := style.Hex("#B0D8E8")
 	for _, tc := range []struct {
 		name string
-		got  ui.Color
-		want ui.Color
+		got  style.Color
+		want style.Color
 	}{
-		{"paper", c.Paper, ui.Hex("#1A1A1A")},
-		{"code", c.Code, ui.Hex("#25211C")},
-		{"ink", c.Ink, ui.Hex("#F2F3F4")},
-		{"ink-2", c.Ink2, ui.Hex("#CDD1D3")},
-		{"ink-3", c.Ink3, ui.Hex("#959DA2")},
-		{"line", c.Line, ui.RGBA(255, 255, 255, 0.1)},
-		{"line-strong", c.LineStrong, ui.RGBA(255, 255, 255, 0.2)},
+		{"paper", c.Paper, style.Hex("#1A1A1A")},
+		{"code", c.Code, style.Hex("#25211C")},
+		{"ink", c.Ink, style.Hex("#F2F3F4")},
+		{"ink-2", c.Ink2, style.Hex("#CDD1D3")},
+		{"ink-3", c.Ink3, style.Hex("#959DA2")},
+		{"line", c.Line, style.RGBA(255, 255, 255, 0.1)},
+		{"line-strong", c.LineStrong, style.RGBA(255, 255, 255, 0.2)},
 		{"accent", c.Accent, accent},
-		{"on-accent", c.OnAccent, ui.Hex("#0E100F")},
+		{"on-accent", c.OnAccent, style.Hex("#0E100F")},
 		{"accent-soft", c.AccentSoft, accent.Alpha(0.16)},
-		{"success", c.Success, ui.Hex("#A4C2A8")},
-		{"warn", c.Warn, ui.Hex("#D8C37C")},
-		{"danger", c.Danger, ui.Hex("#F6AD8F")},
+		{"success", c.Success, style.Hex("#A4C2A8")},
+		{"warn", c.Warn, style.Hex("#D8C37C")},
+		{"danger", c.Danger, style.Hex("#F6AD8F")},
 		{"focus", c.Focus, accent.Alpha(0.4)},
 	} {
 		if !sameColor(tc.got, tc.want) {
 			t.Errorf("%s = %+v, want %+v", tc.name, tc.got, tc.want)
 		}
 	}
-	if g := portrait.Materials.GlassSelected; !sameColor(g, ui.Hex("#1A1A1A").Alpha(0.85)) {
+	if g := tok.Materials.GlassSelected; !sameColor(g, style.Hex("#1A1A1A").Alpha(0.85)) {
 		t.Errorf("dark glass-selected %+v", g)
 	}
-	if echo := portrait.Materials.Echo; !sameColor(echo, ui.RGBA(255, 255, 255, 0.14)) {
+	if echo := tok.Materials.Echo; !sameColor(echo, style.RGBA(255, 255, 255, 0.14)) {
 		t.Errorf("dark echo %+v", echo)
 	}
 }
 
 func TestMaterialsMatchTheirLockedValues(t *testing.T) {
-	portrait.Use(portrait.DefaultSpace, false)
-	black := func(a float32) ui.Color { return ui.RGBA(0, 0, 0, a) }
-	white := func(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
-	accent := ui.Hex("#2E5D8C")
-	glow := func(a float32) ui.Color { return accent.Alpha(a) }
-	edge := func(a float32) ui.Color { return accent.Mix(ui.RGB(0, 0, 0), 0.35).Alpha(a) }
-	paper, ink := ui.Hex("#ffffff"), ui.Hex("#1D1B1C")
-	m := portrait.Materials
+	black := func(a float32) style.Color { return style.RGBA(0, 0, 0, a) }
+	white := func(a float32) style.Color { return style.RGBA(255, 255, 255, a) }
+	accent := style.Hex("#2E5D8C")
+	glow := func(a float32) style.Color { return accent.Alpha(a) }
+	edge := func(a float32) style.Color { return accent.Mix(style.RGB(0, 0, 0), 0.35).Alpha(a) }
+	paper, ink := style.Hex("#ffffff"), style.Hex("#1D1B1C")
+	m := portrait.Resolve(portrait.DefaultSpace, false).Materials
 	for _, tc := range []struct {
 		name     string
 		got      portrait.Surface
-		from, to ui.Color
+		from, to style.Color
 		shadows  []portrait.Shadow
 	}{
 		{"raised", m.Raised, paper, paper.Mix(ink, 0.02), []portrait.Shadow{
@@ -213,13 +212,13 @@ func TestMaterialsMatchTheirLockedValues(t *testing.T) {
 		{"raised-hover", m.RaisedHover, paper, paper.Mix(ink, 0.015), []portrait.Shadow{
 			lockedIn(0, 1, 0.5, 0, white(0.95)), lockedIn(0, 0, 0, 0.5, black(0.14)), lockedOut(0, 1, 3, 0, black(0.07)), lockedOut(0, 4, 10, -3, black(0.07))}},
 		{"raised-press", m.RaisedPress, paper.Mix(ink, 0.07), paper.Mix(ink, 0.07), []portrait.Shadow{
-			lockedIn(0, 1, 0.5, 0, ui.Transparent), lockedIn(0, 0, 0, 0.5, black(0.18)), lockedOut(0, 0.5, 1, 0, black(0.03)), lockedOut(0, 0, 0, 0, ui.Transparent)}},
+			lockedIn(0, 1, 0.5, 0, style.Transparent), lockedIn(0, 0, 0, 0.5, black(0.18)), lockedOut(0, 0.5, 1, 0, black(0.03)), lockedOut(0, 0, 0, 0, style.Transparent)}},
 		{"accent-raised", m.AccentRaised, accent, accent, []portrait.Shadow{
 			lockedIn(0, 1, 0, 0, white(0.18)), lockedIn(0, 0, 0, 0.5, edge(0.5)), lockedOut(0, 1, 2, 0, glow(0.25)), lockedOut(0, 4, 12, -4, glow(0.35))}},
 		{"accent-raised-hover", m.AccentRaisedHover, accent.Mix(paper, 0.08), accent.Mix(paper, 0.08), []portrait.Shadow{
 			lockedIn(0, 1, 0, 0, white(0.22)), lockedIn(0, 0, 0, 0.5, edge(0.5)), lockedOut(0, 2, 4, 0, glow(0.28)), lockedOut(0, 6, 16, -4, glow(0.42))}},
-		{"accent-raised-press", m.AccentRaisedPress, accent.Mix(ui.RGB(0, 0, 0), 0.1), accent.Mix(ui.RGB(0, 0, 0), 0.1), []portrait.Shadow{
-			lockedIn(0, 1, 2, 0, black(0.22)), lockedIn(0, 0, 0, 0.5, edge(0.55)), lockedOut(0, 0.5, 1, 0, glow(0.2)), lockedOut(0, 0, 0, 0, ui.Transparent)}},
+		{"accent-raised-press", m.AccentRaisedPress, accent.Mix(style.RGB(0, 0, 0), 0.1), accent.Mix(style.RGB(0, 0, 0), 0.1), []portrait.Shadow{
+			lockedIn(0, 1, 2, 0, black(0.22)), lockedIn(0, 0, 0, 0.5, edge(0.55)), lockedOut(0, 0.5, 1, 0, glow(0.2)), lockedOut(0, 0, 0, 0, style.Transparent)}},
 		{"card", m.Card, paper.Mix(accent, 0.018), paper.Mix(accent, 0.035), []portrait.Shadow{
 			lockedIn(0, 1, 0.5, 0, white(0.94)), lockedIn(0, 0, 0, 0.5, black(0.16)), lockedOut(0, 2, 6, -1, black(0.10))}},
 		{"paper-capsule", m.PaperCapsule, paper, paper.Mix(ink, 0.012), []portrait.Shadow{
@@ -249,17 +248,15 @@ func TestMaterialsMatchTheirLockedValues(t *testing.T) {
 }
 
 func TestDarkMaterialsMatchTheirLockedValues(t *testing.T) {
-	portrait.Use(portrait.DefaultSpace, true)
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
-	black := func(a float32) ui.Color { return ui.RGBA(0, 0, 0, a) }
-	white := func(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
-	accent := ui.Hex("#B0D8E8")
-	paper, ink := ui.Hex("#1A1A1A"), ui.Hex("#F2F3F4")
-	m := portrait.Materials
+	black := func(a float32) style.Color { return style.RGBA(0, 0, 0, a) }
+	white := func(a float32) style.Color { return style.RGBA(255, 255, 255, a) }
+	accent := style.Hex("#B0D8E8")
+	paper, ink := style.Hex("#1A1A1A"), style.Hex("#F2F3F4")
+	m := portrait.Resolve(portrait.DefaultSpace, true).Materials
 	for _, tc := range []struct {
 		name     string
 		got      portrait.Surface
-		from, to ui.Color
+		from, to style.Color
 		shadows  []portrait.Shadow
 	}{
 		{"raised", m.Raised, paper.Mix(ink, 0.085), paper.Mix(ink, 0.055), []portrait.Shadow{
@@ -267,7 +264,7 @@ func TestDarkMaterialsMatchTheirLockedValues(t *testing.T) {
 		{"raised-hover", m.RaisedHover, paper.Mix(ink, 0.115), paper.Mix(ink, 0.085), []portrait.Shadow{
 			lockedIn(0, 1, 0.5, 0, white(0.16)), lockedIn(0, 0, 0, 0.5, white(0.14)), lockedOut(0, 1, 3, 0, black(0.34)), lockedOut(0, 4, 10, -3, black(0.30))}},
 		{"raised-press", m.RaisedPress, paper.Mix(ink, 0.045), paper.Mix(ink, 0.035), []portrait.Shadow{
-			lockedIn(0, 1, 0.5, 0, ui.Transparent), lockedIn(0, 0, 0, 0.5, white(0.12)), lockedOut(0, 0.5, 1, 0, black(0.20)), lockedOut(0, 0, 0, 0, ui.Transparent)}},
+			lockedIn(0, 1, 0.5, 0, style.Transparent), lockedIn(0, 0, 0, 0.5, white(0.12)), lockedOut(0, 0.5, 1, 0, black(0.20)), lockedOut(0, 0, 0, 0, style.Transparent)}},
 		{"card", m.Card, paper.Mix(accent, 0.095), paper.Mix(accent, 0.055), []portrait.Shadow{
 			lockedIn(0, 1, 0.5, 0, white(0.12)), lockedIn(0, 0, 0, 0.5, white(0.05)), lockedOut(0, 2, 6, -1, black(0.40))}},
 		{"paper-capsule", m.PaperCapsule, paper.Mix(ink, 0.06), paper.Mix(ink, 0.03), []portrait.Shadow{
@@ -290,22 +287,22 @@ func TestDarkMaterialsMatchTheirLockedValues(t *testing.T) {
 }
 
 func TestGlassMatchesItsLockedValues(t *testing.T) {
-	portrait.Use(portrait.DefaultSpace, false)
-	black := func(a float32) ui.Color { return ui.RGBA(0, 0, 0, a) }
-	white := func(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
-	assertLockedGlass(t, "glass", portrait.Materials.Glass, ui.Color{}, []portrait.Shadow{
+	black := func(a float32) style.Color { return style.RGBA(0, 0, 0, a) }
+	white := func(a float32) style.Color { return style.RGBA(255, 255, 255, a) }
+	m := portrait.Resolve(portrait.DefaultSpace, false).Materials
+	assertLockedGlass(t, "glass", m.Glass, style.Color{}, []portrait.Shadow{
 		lockedOut(0, 0, 0, 0.5, black(0.08)), lockedOut(0, 8, 32, -8, black(0.14)),
 	})
-	assertLockedGlass(t, "glass-overlay", portrait.Materials.GlassOverlay, ui.Color{}, []portrait.Shadow{
+	assertLockedGlass(t, "glass-overlay", m.GlassOverlay, style.Color{}, []portrait.Shadow{
 		lockedOut(0, 0, 0, 0.5, black(0.10)), lockedOut(0, 4, 12, 0, black(0.06)), lockedOut(0, 24, 60, -12, black(0.22)),
 	})
-	if s := portrait.Materials.GlassSelected; !sameColor(s, white(0.85)) {
+	if s := m.GlassSelected; !sameColor(s, white(0.85)) {
 		t.Errorf("glass-selected %+v", s)
 	}
-	if s := portrait.Materials.GlassHover; !sameColor(s, white(0.50)) {
+	if s := m.GlassHover; !sameColor(s, white(0.50)) {
 		t.Errorf("glass-hover %+v", s)
 	}
-	if s := portrait.Materials.Echo; !sameColor(s, white(0.50)) {
+	if s := m.Echo; !sameColor(s, white(0.50)) {
 		t.Errorf("echo %+v", s)
 	}
 }
@@ -350,15 +347,15 @@ func TestCurvesEaseLikeTheirCSSCounterparts(t *testing.T) {
 	}
 }
 
-func lockedIn(x, y, blur, spread float32, c ui.Color) portrait.Shadow {
+func lockedIn(x, y, blur, spread float32, c style.Color) portrait.Shadow {
 	return portrait.Shadow{Inset: true, X: x, Y: y, Blur: blur, Spread: spread, Color: c}
 }
 
-func lockedOut(x, y, blur, spread float32, c ui.Color) portrait.Shadow {
+func lockedOut(x, y, blur, spread float32, c style.Color) portrait.Shadow {
 	return portrait.Shadow{X: x, Y: y, Blur: blur, Spread: spread, Color: c}
 }
 
-func assertLockedSurface(t *testing.T, name string, got portrait.Surface, from, to ui.Color, shadows []portrait.Shadow) {
+func assertLockedSurface(t *testing.T, name string, got portrait.Surface, from, to style.Color, shadows []portrait.Shadow) {
 	t.Helper()
 	if !sameColor(got.From, from) || !sameColor(got.To, to) {
 		t.Errorf("%s fill %+v to %+v, want %+v to %+v", name, got.From, got.To, from, to)
@@ -374,7 +371,7 @@ func assertLockedSurface(t *testing.T, name string, got portrait.Surface, from, 
 	}
 }
 
-func assertLockedGlass(t *testing.T, name string, got portrait.Glass, tint ui.Color, rim []portrait.Shadow) {
+func assertLockedGlass(t *testing.T, name string, got portrait.Glass, tint style.Color, rim []portrait.Shadow) {
 	t.Helper()
 	if !sameColor(got.Tint, tint) {
 		t.Errorf("%s tint = %+v, want %+v", name, got.Tint, tint)
@@ -392,7 +389,7 @@ func assertLockedGlass(t *testing.T, name string, got portrait.Glass, tint ui.Co
 
 func near(a, b float32) bool { d := a - b; return d < 1e-3 && d > -1e-3 }
 
-func sameColor(a, b ui.Color) bool { return a == b }
+func sameColor(a, b style.Color) bool { return a == b }
 
 func sameShadow(a, b portrait.Shadow) bool {
 	return a.Inset == b.Inset && near(a.X, b.X) && near(a.Y, b.Y) && near(a.Blur, b.Blur) && near(a.Spread, b.Spread) && sameColor(a.Color, b.Color)

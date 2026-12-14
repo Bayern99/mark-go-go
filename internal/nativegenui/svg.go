@@ -11,11 +11,12 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type svgTransform struct {
-	value  ui.Transform
+	value  ui.Matrix
 	ox, oy float32
 }
 
@@ -53,38 +54,39 @@ func svgOpacity(p props, inherited float32) float32 {
 	return inherited * max(0, min(svgNumber(p, "opacity", 1), 1))
 }
 
-func svgColor(c *ui.Context, name string) (ui.Color, bool) {
+func svgColor(tok *portrait.Tokens, name string) (s.Color, bool) {
 	name = strings.TrimSpace(name)
 	if name == "" || strings.EqualFold(name, "none") || strings.EqualFold(name, "transparent") {
-		return ui.Color{}, false
+		return s.Color{}, false
 	}
 	if name == "currentColor" {
-		return c.Theme().Text, true
+		return s.Palette.Text, true
 	}
-	return ink(c, name)
+	return inkIn(tok, name)
 }
 
-func svgPaint(c *ui.Context, p props, opacity float32, defaultFill, defaultStroke bool) (ui.Color, bool, ui.Color, bool, float32) {
-	fill, filled := svgColor(c, p.text("fill"))
-	stroke, stroked := svgColor(c, p.text("stroke"))
+func svgPaint(tok *portrait.Tokens, p props, opacity float32, defaultFill, defaultStroke bool) (s.Color, bool, s.Color, bool, float32) {
+	fill, filled := svgColor(tok, p.text("fill"))
+	stroke, stroked := svgColor(tok, p.text("stroke"))
 	if defaultFill && p.value("fill") == nil && p.value("stroke") == nil {
-		fill, filled = c.Theme().Text, true
+		fill, filled = s.Palette.Text, true
 	}
 	if defaultStroke && p.value("stroke") == nil {
-		stroke, stroked = c.Theme().Text, true
+		stroke, stroked = s.Palette.Text, true
 	}
 	width := max(0, svgNumber(p, "strokeWidth", 2))
 	stroked = stroked && width > 0
 	return fill.Alpha(opacity), filled, stroke.Alpha(opacity), stroked, width
 }
 
-func paintSVGPath(path *ui.Path, fill ui.Color, filled bool, stroke ui.Color, stroked bool, width float32) func(*ui.Painter) {
-	return func(p *ui.Painter) {
+func paintSVGPath(path *ui.Path, p props, opacity float32, defaultFill, defaultStroke bool) func(*ui.Painter) {
+	return func(painter *ui.Painter) {
+		fill, filled, stroke, stroked, width := svgPaint(portrait.TokensIn(painter), p, opacity, defaultFill, defaultStroke)
 		if filled {
-			p.FillPath(path, fill)
+			painter.FillPath(path, fill)
 		}
 		if stroked {
-			p.StrokePath(path, width, stroke)
+			painter.StrokePath(path, width, stroke)
 		}
 	}
 }
@@ -117,49 +119,50 @@ func ellipsePath(cx, cy, rx, ry float32) *ui.Path {
 	return path.Close()
 }
 
-func (r *Reading) svgShape(c *ui.Context, e *openuilang.Element, path string, inheritedOpacity float32) func(*ui.Painter) {
+func (r *Reading) svgShape(e *openuilang.Element, path string, inheritedOpacity float32) func(*ui.Painter) {
 	p := props{e.Props}
 	opacity := svgOpacity(p, inheritedOpacity)
 	if e.Type == "SvgText" {
 		content := p.text("text")
 		size := max(1, svgNumber(p, "size", 14))
-		color, ok := svgColor(c, p.text("fill"))
-		if !ok {
-			color = c.Theme().Text
-		}
-		color = color.Alpha(opacity)
+		fillName := p.text("fill")
 		weight := map[string]int{"normal": 400, "medium": 500, "semibold": 600}[p.text("weight")]
 		if weight == 0 {
 			weight = 400
 		}
-		span := ui.Span{Text: content, Font: portrait.FontSans, Size: size, Weight: weight, Color: color}
+		textStyle := s.Of(s.Font(portrait.FontSans), s.FontSize(size), s.FontWeight(s.Weight(weight)))
 		x, y := svgNumber(p, "x", 0), svgNumber(p, "y", 0)
 		anchor := p.text("anchor")
 		return func(painter *ui.Painter) {
-			width, _ := painter.MeasureText(0, span)
+			color, ok := svgColor(portrait.TokensIn(painter), fillName)
+			if !ok {
+				color = s.Palette.Text
+			}
+			color = color.Alpha(opacity)
+			layout := painter.ShapeText(content, textStyle, 0)
 			left := x
 			switch anchor {
 			case "middle":
-				left -= width / 2
+				left -= layout.Width / 2
 			case "end":
-				left -= width
+				left -= layout.Width
 			}
-			painter.RichText(left, y-size, 0, span)
+			painter.Text(layout, left, y-size, color)
 		}
 	}
 
 	defaultFill := e.Type == "Circle" || e.Type == "Ellipse" || e.Type == "Rect" || e.Type == "Polygon"
 	defaultStroke := e.Type == "Line" || e.Type == "Path" || e.Type == "Polyline"
-	fill, filled, stroke, stroked, strokeWidth := svgPaint(c, p, opacity, defaultFill, defaultStroke)
 	if e.Type == "Rect" {
 		box := ui.Rect{X: svgNumber(p, "x", 0), Y: svgNumber(p, "y", 0), W: max(0, svgNumber(p, "width", 0)), H: max(0, svgNumber(p, "height", 0))}
 		radius := min(max(0, svgNumber(p, "rx", 0)), box.W/2, box.H/2)
 		return func(painter *ui.Painter) {
+			fill, filled, stroke, stroked, strokeWidth := svgPaint(portrait.TokensIn(painter), p, opacity, defaultFill, defaultStroke)
 			if filled {
 				painter.Fill(box, fill, radius)
 			}
 			if stroked {
-				painter.Stroke(box, stroke, radius, strokeWidth)
+				painter.Border(box, stroke, strokeWidth, radius)
 			}
 		}
 	}
@@ -187,7 +190,7 @@ func (r *Reading) svgShape(c *ui.Context, e *openuilang.Element, path string, in
 		r.drawingProblem(path, e.Type, err)
 		return nil
 	}
-	return paintSVGPath(shape, fill, filled, stroke, stroked, strokeWidth)
+	return paintSVGPath(shape, p, opacity, defaultFill, defaultStroke)
 }
 
 func parseSVGTransforms(text string) ([]svgTransform, error) {
@@ -221,7 +224,7 @@ func parseSVGTransforms(text string) ([]svgTransform, error) {
 		if err != nil {
 			return nil, fmt.Errorf("transform %q: %w", name, err)
 		}
-		one := svgTransform{}
+		one := svgTransform{value: ui.Identity}
 		switch strings.ToLower(name) {
 		case "translate":
 			if len(values) < 1 || len(values) > 2 {
@@ -274,10 +277,10 @@ func drawSVGTransforms(painter *ui.Painter, transforms []svgTransform, draw func
 		return
 	}
 	one := transforms[0]
-	painter.Transform(one.value, one.ox, one.oy, func() { drawSVGTransforms(painter, transforms[1:], draw) })
+	painter.Transform(one.value.Around(one.ox, one.oy), func() { drawSVGTransforms(painter, transforms[1:], draw) })
 }
 
-func (r *Reading) svgShapes(c *ui.Context, children any, path string, inheritedOpacity float32) []func(*ui.Painter) {
+func (r *Reading) svgShapes(children any, path string, inheritedOpacity float32) []func(*ui.Painter) {
 	var out []func(*ui.Painter)
 	for i, child := range flatten(children, nil) {
 		e, ok := child.(*openuilang.Element)
@@ -292,7 +295,7 @@ func (r *Reading) svgShapes(c *ui.Context, children any, path string, inheritedO
 				r.drawingProblem(at, "G", err)
 				continue
 			}
-			shapes := r.svgShapes(c, p.value("children"), at, svgOpacity(p, inheritedOpacity))
+			shapes := r.svgShapes(p.value("children"), at, svgOpacity(p, inheritedOpacity))
 			out = append(out, func(painter *ui.Painter) {
 				drawSVGTransforms(painter, transforms, func() {
 					for _, draw := range shapes {
@@ -302,14 +305,14 @@ func (r *Reading) svgShapes(c *ui.Context, children any, path string, inheritedO
 			})
 			continue
 		}
-		if draw := r.svgShape(c, e, at, inheritedOpacity); draw != nil {
+		if draw := r.svgShape(e, at, inheritedOpacity); draw != nil {
 			out = append(out, draw)
 		}
 	}
 	return out
 }
 
-func (r *Reading) svg(c *ui.Context, p props, path string, at place) {
+func (r *Reading) svg(p props, path string, at place) {
 	values, err := svgNumbers(p.text("viewBox"))
 	if err == nil && (len(values) != 4 || values[2] <= 0 || values[3] <= 0) {
 		err = errors.New("viewBox must be min-x, min-y and a positive width and height")
@@ -317,9 +320,9 @@ func (r *Reading) svg(c *ui.Context, p props, path string, at place) {
 	if err != nil {
 		r.drawingProblem(path, "Svg", err)
 	}
-	frame := ui.Column(c).MinWidth(0).Clip()
+	frame := ui.Column().Style(s.MinWidth(0), s.Overflow(s.Clip))
 	if at.row {
-		frame.Grow(1).Basis(rowShare)
+		frame.Style(s.Grow(1), s.Basis(rowShare))
 	}
 	label := p.text("label")
 	if label == "" {
@@ -327,8 +330,12 @@ func (r *Reading) svg(c *ui.Context, p props, path string, at place) {
 	} else {
 		frame.Role(ui.RoleImage).Label(label)
 	}
-	length(frame.Width, frame.WidthPercent, p.value("width"))
-	length(frame.Height, frame.HeightPercent, p.value("height"))
+	if w, ok := widthAttr(p.value("width")); ok {
+		frame.Style(w)
+	}
+	if h, ok := heightAttr(p.value("height")); ok {
+		frame.Style(h)
+	}
 	var viewBox [4]float32
 	if err == nil {
 		for i := range viewBox {
@@ -339,10 +346,10 @@ func (r *Reading) svg(c *ui.Context, p props, path string, at place) {
 			err = errors.New("viewBox is outside the supported coordinate range")
 			r.drawingProblem(path, "Svg", err)
 		} else if p.value("height") == nil {
-			frame.AspectRatio(ratio)
+			frame.Style(s.AspectRatio(ratio))
 		}
 	}
-	shapes := r.svgShapes(c, p.value("children"), path, 1)
+	shapes := r.svgShapes(p.value("children"), path, 1)
 	frame.Draw(func(painter *ui.Painter, box ui.Rect) {
 		if err != nil || box.W <= 0 || box.H <= 0 {
 			return
@@ -352,7 +359,7 @@ func (r *Reading) svg(c *ui.Context, p props, path string, at place) {
 		oy := box.Y + (box.H-viewBox[3]*scale)/2
 		transform := ui.Translation(-viewBox[0], -viewBox[1]).Then(ui.Scaling(scale, scale)).Then(ui.Translation(ox, oy))
 		painter.Clip(box, 0, func() {
-			painter.Transform(transform, 0, 0, func() {
+			painter.Transform(transform.Around(0, 0), func() {
 				for _, draw := range shapes {
 					draw(painter)
 				}

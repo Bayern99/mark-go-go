@@ -13,13 +13,13 @@ import (
 )
 
 type RepeatAllow struct {
-	Role          ui.Role
+	Role          ui.AccessRole
 	Label         string
-	ContainerRole ui.Role
+	ContainerRole ui.AccessRole
 	Containers    []string
 }
 
-var containerRoles = []ui.Role{
+var containerRoles = []ui.AccessRole{
 	ui.RoleGroup, ui.RoleRow, ui.RoleListItem, ui.RoleTabList, ui.RoleRadioGroup,
 	ui.RoleToolbar, ui.RoleNavigation, ui.RoleRegion, ui.RoleMain, ui.RoleAlert,
 	ui.RoleDialog, ui.RoleAlertDialog,
@@ -82,7 +82,7 @@ func NoSearchDirsWhenReady(t testing.TB, app *ui.Tester, within ui.Rect, expandD
 		if !ok || !visibleInfo(trigger, within) || trigger.Expanded {
 			continue
 		}
-		app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+		app.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 		if expandDelay > 0 {
 			app.Advance(expandDelay)
 		}
@@ -108,7 +108,7 @@ func HiddenBehindDisclosure(t testing.TB, app *ui.Tester, within ui.Rect, disclo
 		return
 	}
 	NoVisibleStrings(t, app, within, needles...)
-	app.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	app.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	if expandDelay > 0 {
 		app.Advance(expandDelay)
 	}
@@ -250,7 +250,7 @@ func NoRepeatedReasonGroups(t testing.TB, app *ui.Tester, within ui.Rect, groups
 	}
 }
 
-func checkAllowedRepeats(t testing.TB, kind, label string, fallbackRole ui.Role, items []repeatOccurrence, allow []RepeatAllow) {
+func checkAllowedRepeats(t testing.TB, kind, label string, fallbackRole ui.AccessRole, items []repeatOccurrence, allow []RepeatAllow) {
 	t.Helper()
 	rule, ok := findRepeatAllow(allow, items[0].info.Role, fallbackRole, label)
 	if !ok {
@@ -282,7 +282,7 @@ func checkAllowedRepeats(t testing.TB, kind, label string, fallbackRole ui.Role,
 	}
 }
 
-func findRepeatAllow(allow []RepeatAllow, role, fallbackRole ui.Role, label string) (RepeatAllow, bool) {
+func findRepeatAllow(allow []RepeatAllow, role, fallbackRole ui.AccessRole, label string) (RepeatAllow, bool) {
 	for _, rule := range allow {
 		if rule.Label != label {
 			continue
@@ -301,11 +301,11 @@ func validateAllowlist(t testing.TB, allow []RepeatAllow) bool {
 			t.Errorf("RepeatAllow requires a non-empty Label")
 			return false
 		}
-		if rule.Role == ui.RoleAuto || rule.Role == ui.RoleNone {
+		if rule.Role == ui.RoleNone || (!isAction(rule.Role) && rule.Role != ui.RoleText && rule.Role != ui.RoleHeading) {
 			t.Errorf("RepeatAllow for %q must name a specific control Role", rule.Label)
 			return false
 		}
-		if rule.ContainerRole == ui.RoleAuto || rule.ContainerRole == ui.RoleNone || len(rule.Containers) < 2 {
+		if rule.ContainerRole == ui.RoleNone || !isContainerRole(rule.ContainerRole) || len(rule.Containers) < 2 {
 			t.Errorf("RepeatAllow for %q must distinguish occurrences by ContainerRole and at least two named Containers", rule.Label)
 			return false
 		}
@@ -433,7 +433,7 @@ func visibleInfo(info ui.AccessInfo, within ui.Rect) bool {
 	return !info.Offscreen && info.Bounds.W > 0 && info.Bounds.H > 0 && withinRect(info.Bounds, within)
 }
 
-func findVisibleWithin(app *ui.Tester, within ui.Rect, role ui.Role, name string) (ui.AccessInfo, bool) {
+func findVisibleWithin(app *ui.Tester, within ui.Rect, role ui.AccessRole, name string) (ui.AccessInfo, bool) {
 	for _, info := range app.AccessAll() {
 		if info.Role == role && info.Name == name && visibleInfo(info, within) {
 			return info, true
@@ -479,7 +479,7 @@ func enclosingContainers(all []ui.AccessInfo, target ui.AccessInfo) []ui.AccessI
 	return out
 }
 
-func isContainerRole(role ui.Role) bool {
+func isContainerRole(role ui.AccessRole) bool {
 	for _, candidate := range containerRoles {
 		if role == candidate {
 			return true

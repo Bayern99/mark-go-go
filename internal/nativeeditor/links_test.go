@@ -9,7 +9,7 @@ func TestLinkLookupUsesTheNextLinkAtASharedBoundary(t *testing.T) {
 	const source = "[A](https://example.com/a)[B](https://example.com/b)"
 	for _, tail := range []string{"", "\n", "."} {
 		doc := New(source + tail)
-		doc.prepareView(nil)
+		doc.prepareView()
 		at := strings.Index(source, "[B]")
 		first, ok := doc.linkAt(at - 1)
 		if !ok || first.destination != "https://example.com/a" {

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,7 +24,7 @@ func TestOpeningImageLoadsWithoutMovingTheEditableTitleAndBody(t *testing.T) {
 	source := "# " + title + "\n\nFirst paragraph.\n\n" + strings.Repeat("More notes from the room.\n\n", 20)
 	doc := nativeeditor.New(source)
 	doc.SetOpeningImage(true, nil)
-	app := ui.NewTester(func(c *ui.Context) { doc.View(c, false).Fill().AutoFocus() }, 760, 380)
+	app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 760, 380)
 	app.Frame()
 	app.Frame()
 	heading := previewRectBefore(t, doc, source, title)
@@ -75,6 +77,7 @@ func TestOpeningImageLoadsWithoutMovingTheEditableTitleAndBody(t *testing.T) {
 	if got := app.Image().RGBAAt(8, 75); got != plain {
 		t.Errorf("Markdown mode painted the opening image: %v, want paper %v", got, plain)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestOpeningImageOnlyDecoratesAnInitialTopLevelTitle(t *testing.T) {
@@ -92,7 +95,7 @@ func TestOpeningImageOnlyDecoratesAnInitialTopLevelTitle(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := nativeeditor.New(tc.source)
-			app := ui.NewTester(func(c *ui.Context) { doc.View(c, false).Fill() }, 760, 360)
+			app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 360)
 			app.Frame()
 			before := app.Image().RGBAAt(8, 75)
 			doc.SetOpeningImage(true, openingTestPlate())
@@ -113,10 +116,10 @@ func TestOpeningImageLeavesRoomForTheFirstLineWhenTheTitleWraps(t *testing.T) {
 	const source = "# 工作空间的声音：从一间空屋开始\n\nNotes."
 	doc := nativeeditor.New(source)
 	doc.SetOpeningImage(true, openingTestPlate())
-	app := ui.NewTester(func(c *ui.Context) { doc.View(c, false).Fill() }, 1120, 380)
+	app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 1120, 380)
 	sample := func(width int, wrapped bool) uint8 {
 		t.Helper()
-		app.SetSize(width, 380)
+		app.Resize(float32(width), 380)
 		app.Frame()
 		first := previewRectBefore(t, doc, source, "工作")
 		last := previewRectBefore(t, doc, source, "始")
@@ -139,7 +142,7 @@ func TestOpeningImageFollowsTheWholeSetextTitleAfterBlankLines(t *testing.T) {
 	source := strings.Repeat("\n", 9) + "Title line\nTitle continuation\n=====\n\nBody text.\n"
 	doc := nativeeditor.New(source)
 	doc.SetOpeningImage(true, nil)
-	app := ui.NewTester(func(c *ui.Context) { doc.View(c, false).Fill() }, 760, 600)
+	app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 600)
 	first := previewRectBefore(t, doc, source, "Title line")
 	last := previewRectBefore(t, doc, source, "Title continuation")
 	if first.Y <= 150 || last.Y <= first.Y || first.H != last.H {

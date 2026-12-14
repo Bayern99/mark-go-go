@@ -3,75 +3,106 @@ package nativefeynman
 import (
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (p *panel) statusSettings(c *ui.Context) {
+func (p *panel) statusSettings() {
+	c := ui.Current()
+	p.bindContext(c)
 	s := p.state
-	settingsSection(c, "Feynman CLI", "Status & diagnostics", "Feynman CLI status, doctor and setup output.", func() {
-		if blocked := feynmanDependencyReadiness(p.readiness.State); blocked.setup {
-			portrait.SettingsStatus(c, "Diagnostics run once the Setup card above is resolved.", portrait.Tones.Neutral)
-			return
-		}
-		ui.Row(c).Wrap().Gap(4).Children(func() {
-			portrait.AsyncButton(c, "research-control-Run Doctor", "Run Doctor", "Run feynman doctor", portrait.AsyncButtonSpec{
-				Button:       portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: s.cliBusy},
-				PendingTitle: "Running Doctor…",
-				State:        p.asyncOperation(asyncRunDoctor),
-				OnPress:      p.runDoctor,
+	cliRev := s.cliRevSignal()
+	readinessSig := p.readinessSignal()
+	settingsSection("Feynman CLI", "Status & diagnostics", "Feynman CLI status, doctor and setup output.", func() {
+		ui.Show(func() bool {
+			return feynmanDependencyReadiness(readinessSig.Get().State).setup
+		}, func() {
+			ui.Dynamic(func() {
+				portrait.SettingsStatus("Diagnostics run once the Setup card above is resolved.", portrait.TokensOf(c).Tones.Neutral)
 			})
-			portrait.AsyncButton(c, "research-control-Verify Preview", "Verify Preview", "Run feynman setup preview", portrait.AsyncButtonSpec{
-				Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy},
-				PendingTitle: "Verifying Preview…",
-				State:        p.asyncOperation(asyncVerifyPreview),
-				OnPress:      p.verifyPreview,
-			}).MinWidth(0)
-			if portrait.ButtonWith(c.Key("research-control-Run Setup in Terminal"), "Run Setup in Terminal", "Launch the Feynman setup wizard in Terminal", portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
-				p.launchWizard("setup", "")
-			}
-			portrait.AsyncButton(c, "research-control-Refresh", "Refresh", "Refresh Feynman CLI settings", portrait.AsyncButtonSpec{
-				Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy},
-				PendingTitle: "Refreshing…",
-				State:        p.asyncOperation(asyncDiagnosticsRefresh),
-				OnPress:      p.refreshDiagnostics,
-			}).MinWidth(0)
-		})
-		portrait.AsyncResult(c, "research-diagnostics-refresh-result", p.asyncOperation(asyncDiagnosticsRefresh))
-		portrait.AsyncResult(c, "research-run-doctor-result", p.asyncOperation(asyncRunDoctor))
-		portrait.AsyncResult(c, "research-verify-preview-result", p.asyncOperation(asyncVerifyPreview))
-		if s.cliStatus == nil {
-			portrait.SettingsStatus(c, "Feynman CLI status has not loaded.", portrait.Tones.Neutral)
-		} else if s.cliStatus.Parsed {
-			for _, section := range s.cliStatus.Sections {
-				portrait.Disclosure(c.Key("cli-status-"+section.Title), section.Title, p.collapsibleState("cli-status-"+section.Title), portrait.DisclosureSpec{}, func() {
-					for _, entry := range section.Entries {
-						ui.Row(c).Gap(portrait.Form.Gap).Children(func() {
-							portrait.Caption(c, entry.Key).Grow(1)
-							text(c, portrait.Type.Meta, entry.Value).TextColor(portrait.Colors.Ink).FillWidth()
-						})
-					}
+		}, func() {
+			doctorOp := p.asyncOperation(asyncRunDoctor)
+			previewOp := p.asyncOperation(asyncVerifyPreview)
+			refreshOp := p.asyncOperation(asyncDiagnosticsRefresh)
+			ui.Row().Style(style.Wrap(true), style.Gap(4)).Children(func() {
+				portrait.AsyncButton("research-control-Run Doctor", "Run Doctor", "Run feynman doctor", portrait.AsyncButtonSpec{
+					Button:       portrait.ButtonSpec{Look: portrait.ActionPrimary},
+					PendingTitle: "Running Doctor…",
+					State:        doctorOp,
+					OnPress:      p.runDoctor,
+				}).Disabled(func() bool {
+					_ = cliRev.Get()
+					return s.cliBusy && !doctorOp.Running()
 				})
-			}
-		} else {
-			resultText(c, "Feynman CLI status", s.cliStatus.Command, s.cliStatus.RawOutput, s.cliStatus.Error)
-		}
-		if s.doctorResult != nil {
-			if s.doctorResult.Parsed {
-				status, tone := "Needs attention", portrait.Tones.Warning
-				if s.doctorResult.Healthy {
-					status, tone = "Healthy", portrait.Tones.Success
+				portrait.AsyncButton("research-control-Verify Preview", "Verify Preview", "Run feynman setup preview", portrait.AsyncButtonSpec{
+					Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary},
+					PendingTitle: "Verifying Preview…",
+					State:        previewOp,
+					OnPress:      p.verifyPreview,
+				}).Style(style.MinWidth(0)).Disabled(func() bool {
+					_ = cliRev.Get()
+					return s.cliBusy && !previewOp.Running()
+				})
+				portrait.ButtonWith("Run Setup in Terminal", "Launch the Feynman setup wizard in Terminal", portrait.ButtonSpec{
+					Look: portrait.ActionSecondary,
+				}).Key("research-control-Run Setup in Terminal").Style(style.MinWidth(0)).Disabled(func() bool {
+					_ = cliRev.Get()
+					return s.cliBusy
+				}).OnClick(func() {
+					p.launchWizard("setup", "")
+				})
+				portrait.AsyncButton("research-control-Refresh", "Refresh", "Refresh Feynman CLI settings", portrait.AsyncButtonSpec{
+					Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary},
+					PendingTitle: "Refreshing…",
+					State:        refreshOp,
+					OnPress:      p.refreshDiagnostics,
+				}).Style(style.MinWidth(0)).Disabled(func() bool {
+					_ = cliRev.Get()
+					return s.cliBusy && !refreshOp.Running()
+				})
+			})
+			portrait.AsyncResult("research-diagnostics-refresh-result", refreshOp)
+			portrait.AsyncResult("research-run-doctor-result", doctorOp)
+			portrait.AsyncResult("research-verify-preview-result", previewOp)
+			ui.Dynamic(func() {
+				tok := portrait.TokensOf(c)
+				_ = cliRev.Get()
+				if s.cliStatus == nil {
+					portrait.SettingsStatus("Feynman CLI status has not loaded.", tok.Tones.Neutral)
+				} else if s.cliStatus.Parsed {
+					for _, section := range s.cliStatus.Sections {
+						section := section
+						portrait.Disclosure(section.Title, p.collapsibleState("cli-status-"+section.Title), portrait.DisclosureSpec{}, func() {
+							for _, entry := range section.Entries {
+								ui.Row().Style(style.Gap(portrait.Form.Gap)).Children(func() {
+									portrait.Caption(entry.Key).Style(style.Grow(1))
+									text(portrait.Type.Meta, entry.Value).Style(style.TextColor(style.Palette.Text), style.Width(style.Fill))
+								})
+							}
+						}).Key("cli-status-" + section.Title)
+					}
+				} else {
+					resultText("Feynman CLI status", s.cliStatus.Command, s.cliStatus.RawOutput, s.cliStatus.Error)
 				}
-				portrait.SettingsStatus(c, "Doctor · "+status, tone)
-				for _, issue := range s.doctorResult.Issues {
-					portrait.Alert(c, portrait.Tones.Warning, "Doctor issue", issue)
+				if s.doctorResult != nil {
+					if s.doctorResult.Parsed {
+						status, tone := "Needs attention", tok.Tones.Warning
+						if s.doctorResult.Healthy {
+							status, tone = "Healthy", tok.Tones.Success
+						}
+						portrait.SettingsStatus("Doctor · "+status, tone)
+						for _, issue := range s.doctorResult.Issues {
+							portrait.Alert(tok.Tones.Warning, "Doctor issue", issue)
+						}
+					} else {
+						resultText("Doctor", s.doctorResult.Command, s.doctorResult.RawOutput, s.doctorResult.Error)
+					}
 				}
-			} else {
-				resultText(c, "Doctor", s.doctorResult.Command, s.doctorResult.RawOutput, s.doctorResult.Error)
-			}
-		}
-		if s.setupPreview != nil {
-			resultText(c, "Setup preview", s.setupPreview.Command, s.setupPreview.RawOutput, s.setupPreview.Error)
-		}
+				if s.setupPreview != nil {
+					resultText("Setup preview", s.setupPreview.Command, s.setupPreview.RawOutput, s.setupPreview.Error)
+				}
+			})
+		})
 	})
 }
 

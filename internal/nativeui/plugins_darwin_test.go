@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,7 +29,7 @@ func TestRevealFromGenUIUnfoldsTheTargetInPreview(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		app := ui.NewTesterWith(func(c *ui.Context) { source.View(c, false).Fill() }, 720, 540,
+		app := ui.NewTesterWith(func() { source.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 720, 540,
 			ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 		if err := app.Click("Fold Findings"); err != nil {
 			t.Error(err)

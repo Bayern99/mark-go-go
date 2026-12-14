@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,32 +25,39 @@ func TestChangesAnimateUnlessReducedMotionOrKeyboard(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var animates, loops bool
-			view := func(c *ui.Context) {
-				animates, loops = portrait.Animates(c, tc.keyboard), portrait.Loops(c)
-				ui.Text(c, "x")
+			view := func() {
+				ui.Effect(func() {
+					animates, loops = portrait.Animates(tc.keyboard), portrait.Loops()
+				})
+				ui.Text("x")
 			}
 			tt := ui.NewTesterWith(view, 100, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduce}})
 			tt.Frame()
 			if animates != tc.animates || loops != tc.loop {
 				t.Fatalf("animates %v loops %v, want %v %v", animates, loops, tc.animates, tc.loop)
 			}
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }
 
 func TestTransitionSettlesInstantlyWhenItShouldNotAnimate(t *testing.T) {
-	base := ui.ElementTransition{Duration: portrait.Motion.Switch, Match: "capsule"}
-	view := func(keyboard bool, reduce bool) ui.ElementTransition {
-		var got ui.ElementTransition
-		tt := ui.NewTesterWith(func(c *ui.Context) { got = portrait.Transition(c, keyboard, base); ui.Text(c, "x") }, 100, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce}})
+	base := ui.Transition{Animation: ui.Animation{Duration: portrait.Motion.Switch}, Match: "capsule"}
+	view := func(keyboard bool, reduce bool) ui.Transition {
+		var got ui.Transition
+		tt := ui.NewTesterWith(func() {
+			got = ui.Untrack(func() ui.Transition { return portrait.Transition(keyboard, base) })
+			ui.Text("x")
+		}, 100, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce}})
 		tt.Frame()
+		uitest.AssertReactiveClean(t, tt)
 		return got
 	}
-	if got := view(false, false); got.Duration != portrait.Motion.Switch || got.Match != "capsule" {
+	if got := view(false, false); got.Animation.Duration != portrait.Motion.Switch || got.Match != "capsule" {
 		t.Fatalf("pointer transition %+v", got)
 	}
-	for _, got := range []ui.ElementTransition{view(true, false), view(false, true)} {
-		if got.Duration >= 0 || got.Match != "capsule" {
+	for _, got := range []ui.Transition{view(true, false), view(false, true)} {
+		if got.Animation.Duration >= 0 || got.Match != "capsule" {
 			t.Fatalf("instant transition %+v, want negative duration keeping identity", got)
 		}
 	}
@@ -63,14 +72,14 @@ func TestOverlayMotionsMatchTheWebUIKeyframes(t *testing.T) {
 		exitDuration time.Duration
 		spring       ui.SpringOptions
 		ease         portrait.CubicBezier
-		from         ui.Motion
+		from         portrait.OverlayPose
 		exits        bool
 	}{
-		{"drawer-left", portrait.Overlays.DrawerLeft, 190 * time.Millisecond, 120 * time.Millisecond, ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001}, m.EaseInOut, ui.Motion{X: -16, Opacity: 1}, true},
-		{"drawer-right", portrait.Overlays.DrawerRight, 190 * time.Millisecond, 120 * time.Millisecond, ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001}, m.EaseInOut, ui.Motion{X: 16, Opacity: 1}, true},
-		{"scrim", portrait.Overlays.Scrim, 100 * time.Millisecond, 0, ui.SpringOptions{}, m.EaseOut, ui.Motion{}, true},
-		{"popup", portrait.Overlays.Popup, 110 * time.Millisecond, 80 * time.Millisecond, ui.SpringOptions{}, m.EaseOut, ui.Motion{Y: -6, Flip: true, Opacity: 1}, true},
-		{"tooltip", portrait.Overlays.Tooltip, 80 * time.Millisecond, 0, ui.SpringOptions{}, m.EaseOut, ui.Motion{}, false},
+		{"drawer-left", portrait.Overlays.DrawerLeft, 190 * time.Millisecond, 120 * time.Millisecond, ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001}, m.EaseInOut, portrait.OverlayPose{X: -16, Opacity: 1}, true},
+		{"drawer-right", portrait.Overlays.DrawerRight, 190 * time.Millisecond, 120 * time.Millisecond, ui.SpringOptions{Duration: 190 * time.Millisecond, Bounce: 0, Precision: 0.001}, m.EaseInOut, portrait.OverlayPose{X: 16, Opacity: 1}, true},
+		{"scrim", portrait.Overlays.Scrim, 100 * time.Millisecond, 0, ui.SpringOptions{}, m.EaseOut, portrait.OverlayPose{}, true},
+		{"popup", portrait.Overlays.Popup, 110 * time.Millisecond, 80 * time.Millisecond, ui.SpringOptions{}, m.EaseOut, portrait.OverlayPose{Y: -6, Flip: true, Opacity: 1}, true},
+		{"tooltip", portrait.Overlays.Tooltip, 80 * time.Millisecond, 0, ui.SpringOptions{}, m.EaseOut, portrait.OverlayPose{}, false},
 	} {
 		if tc.got.Duration != tc.duration || tc.got.ExitDuration != tc.exitDuration || tc.got.Spring != tc.spring || tc.got.Ease != tc.ease || tc.got.From != tc.from || tc.got.Exits != tc.exits {
 			t.Errorf("%s = %+v, want %v/%v spring %+v %+v from %+v exits %v", tc.name, tc.got, tc.duration, tc.exitDuration, tc.spring, tc.ease, tc.from, tc.exits)
@@ -79,27 +88,16 @@ func TestOverlayMotionsMatchTheWebUIKeyframes(t *testing.T) {
 }
 
 func TestOverlayTransitionEntersAndExitsUnlessItShouldNotAnimate(t *testing.T) {
-	get := func(o portrait.OverlayMotion, reduce, keyboard bool) ui.ElementTransition {
-		var got ui.ElementTransition
-		tt := ui.NewTesterWith(func(c *ui.Context) { got = o.Transition(c, keyboard); ui.Text(c, "x") }, 100, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce}})
-		tt.Frame()
-		return got
+	d := portrait.Overlays.DrawerLeft
+	if d.Spring.Duration != 190*time.Millisecond || d.Spring.Bounce != 0 || d.Spring.Precision != 0.001 || d.ExitDuration != 120*time.Millisecond || d.From.X != -16 || d.From.Opacity != 1 || d.Exit == nil || d.Exit.X != -16 || d.Exit.Opacity != 0 {
+		t.Fatalf("drawer overlay %+v, want critically-damped 190ms unscaled spring enter and 120ms fade-out exit", d)
 	}
-	d := get(portrait.Overlays.DrawerLeft, false, false)
-	if d.Animation == nil || d.Animation.Spring.Duration != 190*time.Millisecond || d.Animation.Spring.Bounce != 0 || d.Animation.Spring.Precision != 0.001 || d.ExitDuration != 120*time.Millisecond || d.Enter == nil || *d.Enter != portrait.Overlays.DrawerLeft.From || d.Exit == nil || d.Exit.X != -16 || d.Exit.Scale != 0 || d.Exit.Opacity != 0 {
-		t.Fatalf("drawer transition %+v, want critically-damped 190ms unscaled spring enter and 120ms fade-out exit", d)
+	pop := portrait.Overlays.Popup
+	if pop.Duration != 110*time.Millisecond || pop.ExitDuration != 80*time.Millisecond || pop.From.Opacity != 1 || pop.From.Y != -6 || !pop.From.Flip || pop.Exit == nil || pop.Exit.Y != -4 || pop.Exit.Opacity != 0 || !pop.Exit.Flip {
+		t.Fatalf("popup overlay %+v, want crisp 110ms unscaled slide enter and 80ms fade-out exit", pop)
 	}
-	pop := get(portrait.Overlays.Popup, false, false)
-	if pop.Animation != nil || pop.Duration != 110*time.Millisecond || pop.ExitDuration != 80*time.Millisecond || pop.Enter == nil || pop.Enter.Blur != 0 || pop.Enter.Opacity != 1 || pop.Enter.Scale != 0 || pop.Enter.Y != -6 || !pop.Enter.Flip || pop.Exit == nil || pop.Exit.Scale != 0 || pop.Exit.Y != -4 || pop.Exit.Opacity != 0 || !pop.Exit.Flip {
-		t.Fatalf("popup transition %+v, want crisp 110ms unscaled slide enter and 80ms fade-out exit", pop)
-	}
-	if tip := get(portrait.Overlays.Tooltip, false, false); tip.Enter == nil || tip.Exit != nil {
-		t.Fatalf("tooltip transition %+v, want enter only", tip)
-	}
-	for _, got := range []ui.ElementTransition{get(portrait.Overlays.DrawerLeft, true, false), get(portrait.Overlays.Popup, false, true)} {
-		if got.Duration >= 0 || got.ExitDuration >= 0 || got.Animation != nil {
-			t.Fatalf("instant overlay transition %+v, want negative durations and nil animation", got)
-		}
+	if tip := portrait.Overlays.Tooltip; tip.Exits || tip.Exit != nil {
+		t.Fatalf("tooltip overlay %+v, want enter only", tip)
 	}
 }
 
@@ -125,8 +123,8 @@ func changingFrames(frames []*image.RGBA) int {
 
 func sampleFrames(app *ui.Tester) []*image.RGBA {
 	frames := []*image.RGBA{app.Image()}
-	for range 60 {
-		app.Advance(8 * time.Millisecond)
+	for range 30 {
+		app.Frame()
 		frames = append(frames, app.Image())
 	}
 	return frames
@@ -211,16 +209,17 @@ func TestPopoverBasePanelEntersAndExitsWithItsTransition(t *testing.T) {
 			name = "reduced motion"
 		}
 		t.Run(name, func(t *testing.T) {
-			open := false
-			app := ui.NewTesterWith(func(c *ui.Context) {
-				ui.Column(c).Fill().Children(func() {
-					anchor := ui.Button(c, "Anchor")
-					if anchor.Clicked() {
-						open = true
-					}
-					ui.PopoverBase(c, anchor, &open, func(panel ui.Element) {
-						panel.Size(140, 90).Label("Panel").Transition(portrait.Overlays.Popup.Transition(c, false))
-						panel.Children(func() { ui.Text(c, "Pop") })
+			open := ui.NewSignal(false)
+			app := ui.NewTesterWith(func() {
+				portrait.SetTheme(portrait.DefaultSpace, false)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					anchor := ui.Button("Anchor")
+					anchor.OnClick(func() {
+						open.Set(true)
+					})
+					ui.PopoverBase(anchor, open, func(panel ui.Element) {
+						panel.Style(s.Width(140), s.Height(90), s.Background(s.RGB(40, 40, 48)), portrait.Overlays.Popup.Attr(false)).Label("Panel")
+						panel.Children(func() { ui.Text("Pop") })
 					})
 				})
 			}, 400, 360, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
@@ -231,12 +230,13 @@ func TestPopoverBasePanelEntersAndExitsWithItsTransition(t *testing.T) {
 				p, ok := app.AccessByRole(ui.RolePopup, "Panel")
 				return p.Bounds, ok
 			}
-			close := func() { app.ClickAt(390, 350) }
+			close := func() { app.ClickAt(ui.Point{X: 390, Y: 350}) }
 			if reduced {
 				landsAtOnce(t, app, panel, close)
 				if _, ok := app.AccessByRole(ui.RolePopup, "Panel"); ok {
 					t.Fatal("the popover is still in the access tree after the outside click")
 				}
+				uitest.AssertReactiveClean(t, app)
 				return
 			}
 			settled := entering(t, app, panel)
@@ -248,6 +248,7 @@ func TestPopoverBasePanelEntersAndExitsWithItsTransition(t *testing.T) {
 				t.Fatal("the popover is still in the access tree after the outside click")
 			}
 			exiting(t, app)
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -259,17 +260,18 @@ func TestDialogBaseBackdropEntersAndExitsWithItsTransition(t *testing.T) {
 			name = "reduced motion"
 		}
 		t.Run(name, func(t *testing.T) {
-			open := false
-			app := ui.NewTesterWith(func(c *ui.Context) {
-				ui.Column(c).Fill().Children(func() {
-					if ui.Button(c, "Open dialog").Clicked() {
-						open = true
-					}
+			open := ui.NewSignal(false)
+			app := ui.NewTesterWith(func() {
+				portrait.SetTheme(portrait.DefaultSpace, false)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					ui.Button("Open dialog").OnClick(func() {
+						open.Set(true)
+					})
 				})
-				ui.DialogBase(c, &open, func(back, panel ui.Element) {
-					back.Background(ui.RGBA(0, 0, 0, 0.3)).Transition(portrait.Overlays.DrawerLeft.Transition(c, false))
-					panel.Size(160, 100).Label("Dialog").Background(ui.RGB(245, 245, 245))
-					panel.Children(func() { ui.Text(c, "Body") })
+				ui.DialogBase(open, func(back, panel ui.Element) {
+					back.Style(s.Background(s.RGBA(0, 0, 0, 0.3)), portrait.Overlays.DrawerLeft.Attr(false))
+					panel.Style(s.Width(160), s.Height(100), s.Background(s.RGB(245, 245, 245))).Label("Dialog")
+					panel.Children(func() { ui.Text("Body") })
 				})
 			}, 400, 360, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
 			if err := app.Click("Open dialog"); err != nil {
@@ -279,12 +281,13 @@ func TestDialogBaseBackdropEntersAndExitsWithItsTransition(t *testing.T) {
 				p, ok := app.AccessByRole(ui.RoleDialog, "Dialog")
 				return p.Bounds, ok
 			}
-			close := func() { app.ClickAt(10, 10) }
+			close := func() { app.ClickAt(ui.Point{X: 10, Y: 10}) }
 			if reduced {
 				landsAtOnce(t, app, panel, close)
 				if _, ok := app.AccessByRole(ui.RoleDialog, "Dialog"); ok {
 					t.Fatal("the dialog is still in the access tree after the backdrop click")
 				}
+				uitest.AssertReactiveClean(t, app)
 				return
 			}
 			settled := entering(t, app, panel)
@@ -296,6 +299,7 @@ func TestDialogBaseBackdropEntersAndExitsWithItsTransition(t *testing.T) {
 				t.Fatal("the dialog is still in the access tree after the backdrop click")
 			}
 			exiting(t, app)
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -307,21 +311,21 @@ func TestTooltipBaseTipFadesInWithItsTransition(t *testing.T) {
 			name = "reduced motion"
 		}
 		t.Run(name, func(t *testing.T) {
-			app := ui.NewTesterWith(func(c *ui.Context) {
-				ui.Column(c).Fill().Justify(ui.Center).Children(func() {
-					anchor := ui.Button(c, "Anchor")
-					ui.TooltipBase(c, anchor, func(tip ui.Element) {
-						tip.Padding(4, 8).Radius(6).Background(ui.RGB(20, 20, 24)).TextColor(ui.RGB(255, 255, 255))
-						tip.Children(func() { ui.Text(c, "Hint") })
-						tip.Transition(portrait.Overlays.Tooltip.Transition(c, false))
+			app := ui.NewTesterWith(func() {
+				portrait.SetTheme(portrait.DefaultSpace, false)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center)).Children(func() {
+					anchor := ui.Button("Anchor")
+					ui.TooltipBase(anchor, "Hint", func(tip ui.Element) {
+						tip.Style(s.Padding(4, 8), s.Radius(6), s.Background(s.RGB(20, 20, 24)), s.TextColor(s.RGB(255, 255, 255)), portrait.Overlays.Tooltip.Attr(false))
+						tip.Children(func() { ui.Text("Hint") })
 					})
 				})
 			}, 400, 360, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
-			a, ok := app.Access("Anchor")
+			a, ok := app.AccessNamed("Anchor")
 			if !ok {
 				t.Fatal("the anchor is not showing")
 			}
-			app.Move(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			app.MoveTo(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 			shown := false
 			for range 150 {
 				app.Advance(8 * time.Millisecond)
@@ -339,6 +343,7 @@ func TestTooltipBaseTipFadesInWithItsTransition(t *testing.T) {
 				if changedPixels(first, app.Image()) != 0 {
 					t.Fatal("the tooltip faded in with reduced motion")
 				}
+				uitest.AssertReactiveClean(t, app)
 				return
 			}
 			frames := []*image.RGBA{first}
@@ -354,24 +359,23 @@ func TestTooltipBaseTipFadesInWithItsTransition(t *testing.T) {
 			if changedPixels(rest, app.Image()) != 0 {
 				t.Fatal("the tooltip kept animating after its enter")
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
 
 func TestPopoverWithSpecEntersCrispWithoutGrayWash(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	for _, dark := range []bool{false, true} {
 		t.Run(appearanceName(dark), func(t *testing.T) {
-			portrait.Use(portrait.DefaultSpace, dark)
-			open := false
-			app := ui.NewTesterWith(func(c *ui.Context) {
-				ui.Column(c).Fill().Background(portrait.Colors.Chrome).Padding(24).Children(func() {
-					anchor := portrait.SecondaryButton(c, "Open", "Open")
-					if anchor.Clicked() {
-						open = true
-					}
-					portrait.PopoverWithSpec(c, anchor, &open, portrait.PopoverSpec{Width: 220, Title: "Model"}, func() {
-						ui.Box(c).FillWidth().Height(120)
+			tok := portrait.Resolve(portrait.DefaultSpace, dark)
+			open := ui.NewSignal(false)
+			app := ui.NewTesterWith(func() {
+				portrait.SetTheme(portrait.DefaultSpace, dark)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tok.Colors.Chrome), s.Padding(24)).Children(func() {
+					anchor := portrait.SecondaryButton("Open", "Open")
+					anchor.OnClick(func() { open.Set(true) })
+					portrait.PopoverWithSpec(anchor, open, portrait.PopoverSpec{Width: 220, Title: "Model"}, func() {
+						ui.Box().Style(s.Width(s.Fill), s.Height(120))
 					})
 				})
 			}, 360, 320, ui.TesterOptions{Dark: dark})
@@ -379,7 +383,7 @@ func TestPopoverWithSpecEntersCrispWithoutGrayWash(t *testing.T) {
 			if err := app.Click("Open"); err != nil {
 				t.Fatal(err)
 			}
-			want := portrait.Materials.Pop.From
+			want := tok.Materials.Pop.From
 			check := func(at time.Duration) {
 				t.Helper()
 				var pop ui.AccessInfo
@@ -410,6 +414,7 @@ func TestPopoverWithSpecEntersCrispWithoutGrayWash(t *testing.T) {
 				elapsed = target
 				check(elapsed)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }

@@ -7,12 +7,14 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
 type sidebarDocumentsFixture struct {
 	model nativeui.Model
+	state *nativeui.ShellState
 	app   *ui.Tester
 	shell *nativeui.Shell
 }
@@ -44,8 +46,12 @@ func newSidebarDocumentsFixtureAt(t *testing.T, open, files, width, height int, 
 		f.model.Navigation.Entries[i].DocumentID = id
 		f.model.Workspace.ActiveID = id
 	}
+	f.state = nativeui.NewShellState(f.model)
 	actions := nativeui.Actions{
-		Activate: func(id string) { f.model.Workspace.ActiveID = id },
+		Activate: func(id string) {
+			f.model.Workspace.ActiveID = id
+			f.state.Apply(f.model)
+		},
 		OpenPath: func(path string, _ int) {
 			id := "opened:" + path
 			doc := workspace.DocumentInfo{ID: id, Name: path[len("/library/"):], Path: path, ViewMode: "preview"}
@@ -56,6 +62,7 @@ func newSidebarDocumentsFixtureAt(t *testing.T, open, files, width, height int, 
 				}
 			}
 			f.model.Workspace.ActiveID = id
+			f.state.Apply(f.model)
 		},
 		CloseDocument: func(id string) {
 			var docs []workspace.DocumentInfo
@@ -68,10 +75,16 @@ func newSidebarDocumentsFixtureAt(t *testing.T, open, files, width, height int, 
 			if f.model.Workspace.ActiveID == id && len(docs) > 0 {
 				f.model.Workspace.ActiveID = docs[len(docs)-1].ID
 			}
+			f.state.Apply(f.model)
 		},
 	}
-	f.app = ui.NewTesterWith(func(c *ui.Context) { f.shell.Draw(c, f.model, actions, nativeui.Slots{}) }, width, height, ui.TesterOptions{Preferences: prefs})
+	f.app = ui.NewTesterWith(func() { f.shell.Mount(f.state, actions, nativeui.Slots{}) }, float32(width), float32(height), ui.TesterOptions{Preferences: prefs})
 	f.app.Frame()
+	t.Cleanup(func() {
+		if f.app != nil {
+			uitest.AssertReactiveClean(t, f.app)
+		}
+	})
 	return f
 }
 
@@ -123,7 +136,7 @@ func (f *sidebarDocumentsFixture) assertCompleteVisibleTabs(t *testing.T) {
 		t.Fatal("no complete document tabs in the viewport")
 	}
 	target := visible[len(visible)-1]
-	f.app.Move(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+	f.app.MoveTo(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 	f.app.Advance(time.Second)
 	close, ok := f.app.AccessByRole(ui.RoleButton, "Close "+target.Name)
 	if !ok {
@@ -138,7 +151,7 @@ func (f *sidebarDocumentsFixture) assertCompleteVisibleTabs(t *testing.T) {
 func (f *sidebarDocumentsFixture) hover(t *testing.T, name string) {
 	t.Helper()
 	row := f.revealFile(t, name)
-	f.app.Move(row.X+row.W/2, row.Y+row.H/2)
+	f.app.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	f.app.Advance(time.Second)
 }
 
@@ -155,7 +168,7 @@ func (f *sidebarDocumentsFixture) revealFile(t *testing.T, name string) ui.Rect 
 		if b.Y <= box.Y+0.5 {
 			step = -step
 		}
-		f.app.Scroll(box.X+box.W/2, box.Y+box.H/2, 0, step)
+		f.app.Scroll(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}, 0, step)
 		f.app.Frame()
 	}
 	t.Fatalf("%s stayed outside the files tree", name)
@@ -165,14 +178,14 @@ func (f *sidebarDocumentsFixture) revealFile(t *testing.T, name string) ui.Rect 
 func (f *sidebarDocumentsFixture) clickFile(t *testing.T, name string) {
 	t.Helper()
 	row := f.revealFile(t, name)
-	f.app.Move(row.X+row.W/2, row.Y+row.H/2)
+	f.app.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	f.app.Advance(time.Second)
-	f.app.ClickAt(row.X+row.W/2, row.Y+row.H/2)
+	f.app.ClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	f.app.Frame()
 }
 
 func (f *sidebarDocumentsFixture) leaveAndSettle() {
-	f.app.Move(1200, 800)
+	f.app.MoveTo(ui.Point{X: 1200, Y: 800})
 	f.app.Advance(time.Second)
 }
 
@@ -200,16 +213,16 @@ func (f *sidebarDocumentsFixture) dragDocsSplit(t *testing.T, deltaY float32) {
 	div := f.docsSplitter(t)
 	x := div.Bounds.X + div.Bounds.W/2
 	y := div.Bounds.Y + div.Bounds.H/2
-	f.app.Press(x, y)
-	f.app.Move(x, y+deltaY)
-	f.app.Release(x, y+deltaY)
+	f.app.Press(ui.Point{X: x, Y: y}, 0)
+	f.app.MoveTo(ui.Point{X: x, Y: y + deltaY})
+	f.app.Release(ui.Point{X: x, Y: y + deltaY})
 	f.app.Frame()
 }
 
 func (f *sidebarDocumentsFixture) focusDocsSplit(t *testing.T) {
 	t.Helper()
 	div := f.docsSplitter(t)
-	f.app.ClickAt(div.Bounds.X+div.Bounds.W/2, div.Bounds.Y+div.Bounds.H/2)
+	f.app.ClickAt(ui.Point{X: div.Bounds.X + div.Bounds.W/2, Y: div.Bounds.Y + div.Bounds.H/2})
 	f.app.Frame()
 	for range 40 {
 		if f.docsSplitter(t).Focused {
@@ -241,6 +254,7 @@ func TestOpeningFilesKeepsTheDividerAndClickedRowStill(t *testing.T) {
 			f := newSidebarDocumentsFixtureAt(t, tc.open, tc.files, tc.width, tc.height, tc.prefs)
 			if tc.dark {
 				f.model.Appearance = portrait.Dark
+				f.state.Apply(f.model)
 				f.app.Frame()
 			}
 			f.hover(t, tc.targetName)
@@ -301,13 +315,15 @@ func TestNarrowDrawerOpeningAFileKeepsTheDocumentsViewport(t *testing.T) {
 func TestMultiWorkspaceMidListInsertionKeepsTheDocumentsViewport(t *testing.T) {
 	f := newSidebarDocumentsFixture(t, 2, 4)
 	f.shell = &nativeui.Shell{}
-	f.app = ui.NewTester(func(c *ui.Context) {
-		f.shell.Draw(c, f.model, nativeui.Actions{OpenPath: func(path string, _ int) {
+	f.state = nativeui.NewShellState(f.model)
+	f.app = ui.NewTester(func() {
+		f.shell.Mount(f.state, nativeui.Actions{OpenPath: func(path string, _ int) {
 			doc := workspace.DocumentInfo{ID: "inserted", Name: "File 02.md", Path: path, ViewMode: "preview"}
 			docs := append([]workspace.DocumentInfo{}, f.model.Workspace.Documents[:1]...)
 			docs = append(docs, doc)
 			f.model.Workspace.Documents = append(docs, f.model.Workspace.Documents[1:]...)
 			f.model.Workspace.ActiveID = doc.ID
+			f.state.Apply(f.model)
 		}}, nativeui.Slots{})
 	}, 1280, 820)
 	f.app.Frame()
@@ -383,7 +399,7 @@ func TestFilesActivationKeepsDocumentsScrollY(t *testing.T) {
 	f := newSidebarDocumentsFixture(t, 10, 12)
 	list := f.docsList(t)
 	if f.shell.DocumentsScrollY() == 0 {
-		f.app.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, 400)
+		f.app.Scroll(ui.Point{X: list.X + list.W/2, Y: list.Y + list.H/2}, 0, 400)
 		f.app.Frame()
 	}
 	scrollBefore := f.shell.DocumentsScrollY()
@@ -394,22 +410,22 @@ func TestFilesActivationKeepsDocumentsScrollY(t *testing.T) {
 	listBefore := f.docsList(t)
 	for _, name := range []string{"File 00.md", "File 09.md", "File 00.md"} {
 		row := mustAccess(t, f.app, ui.RoleTreeItem, name)
-		f.app.Move(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		f.app.MoveTo(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 		f.app.Advance(time.Second)
-		f.app.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		f.app.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 		f.app.Frame()
 		if f.shell.DocumentsScrollY() != scrollBefore {
 			t.Fatalf("files click on %s changed documents ScrollState.Y from %v to %v", name, scrollBefore, f.shell.DocumentsScrollY())
 		}
 		f.assertStableDivider(t, filesBefore, listBefore)
 	}
-	f.app.Scroll(listBefore.X+listBefore.W/2, listBefore.Y+listBefore.H/2, 0, 4000)
+	f.app.Scroll(ui.Point{X: listBefore.X + listBefore.W/2, Y: listBefore.Y + listBefore.H/2}, 0, 4000)
 	f.app.Frame()
 	last := mustAccess(t, f.app, ui.RoleTab, "File 09.md")
 	if last.Offscreen || last.Bounds.Y < listBefore.Y || last.Bounds.Y+last.Bounds.H > listBefore.Y+listBefore.H {
 		t.Fatalf("scrolled documents list still clips File 09.md %v in %v", last.Bounds, listBefore)
 	}
-	f.app.Move(last.Bounds.X+last.Bounds.W/2, last.Bounds.Y+last.Bounds.H/2)
+	f.app.MoveTo(ui.Point{X: last.Bounds.X + last.Bounds.W/2, Y: last.Bounds.Y + last.Bounds.H/2})
 	f.app.Advance(time.Second)
 	close := mustAccess(t, f.app, ui.RoleButton, "Close File 09.md")
 	if close.Offscreen || close.Bounds.Y < listBefore.Y || close.Bounds.Y+close.Bounds.H > listBefore.Y+listBefore.H {
@@ -481,13 +497,14 @@ func TestCancelledTabPressDoesNotRevealTheNextExternalActivation(t *testing.T) {
 	f := newSidebarDocumentsFixture(t, 10, 12)
 	before := f.shell.DocumentsScrollY()
 	tab := mustAccess(t, f.app, ui.RoleTab, "File 08.md").Bounds
-	f.app.Press(tab.X+tab.W/2, tab.Y+tab.H/2)
+	f.app.Press(ui.Point{X: tab.X + tab.W/2, Y: tab.Y + tab.H/2}, 0)
 	f.app.CancelPress()
 	f.app.Frame()
 	if f.model.Workspace.ActiveID != "doc-09" {
 		t.Fatal("cancelled tab press activated a document")
 	}
 	f.model.Workspace.ActiveID = "doc-00"
+	f.state.Apply(f.model)
 	f.app.Frame()
 	f.app.Frame()
 	if got := f.shell.DocumentsScrollY(); got != before {
@@ -501,6 +518,7 @@ func TestExternalActivationKeepsDocumentsScrollY(t *testing.T) {
 	filesBefore := f.filesY(t)
 	listBefore := f.docsList(t)
 	f.model.Workspace.ActiveID = "doc-00"
+	f.state.Apply(f.model)
 	f.app.Frame()
 	if f.shell.DocumentsScrollY() != scrollBefore {
 		t.Fatalf("external activation changed documents ScrollState.Y from %v to %v", scrollBefore, f.shell.DocumentsScrollY())
@@ -520,6 +538,7 @@ func TestActiveDocumentHasOnePrimaryCapsuleAcrossNavigation(t *testing.T) {
 				f.model.Search = workspace.NavSearchResult{Query: "file", Hits: []workspace.NavSearchHit{{
 					Path: "/library/File 00.md", Name: "File 00.md", DocumentID: "doc-00",
 				}}}
+				f.state.Apply(f.model)
 				if err := f.app.Click("Filter files"); err != nil {
 					t.Fatal(err)
 				}
@@ -546,6 +565,7 @@ func TestFilterHitsWithNoDocumentIdentityAreNotSelected(t *testing.T) {
 		{Path: "/library/File 00.md", Name: "File 00.md"},
 		{Path: "/library/File 01.md", Name: "File 01.md"},
 	}}
+	f.state.Apply(f.model)
 	if err := f.app.Click("Filter files"); err != nil {
 		t.Fatal(err)
 	}
@@ -571,7 +591,7 @@ func navRowHasPaper(app *ui.Tester, bounds ui.Rect) bool {
 }
 
 func TestDocumentCapsuleSlidesOnlyForDocumentPointerActivation(t *testing.T) {
-	newApp := func() (*ui.Tester, *nativeui.Model) {
+	newApp := func(t *testing.T) (*ui.Tester, *nativeui.Model, *nativeui.ShellState) {
 		m := &nativeui.Model{
 			Workspace: workspace.WorkspaceSnapshot{Kind: "folder", Root: "/notes", ActiveID: "a", Documents: []workspace.DocumentInfo{
 				{ID: "a", Name: "One.md", Path: "/notes/One.md"}, {ID: "b", Name: "Two.md", Path: "/notes/Two.md"},
@@ -581,15 +601,20 @@ func TestDocumentCapsuleSlidesOnlyForDocumentPointerActivation(t *testing.T) {
 				{ID: "two", Kind: "file", Name: "Two.md", Path: "/notes/Two.md", DocumentID: "b"},
 			}},
 		}
+		state := nativeui.NewShellState(*m)
 		var shell nativeui.Shell
-		app := ui.NewTester(func(c *ui.Context) {
-			shell.Draw(c, *m, nativeui.Actions{Activate: func(id string) { m.Workspace.ActiveID = id }}, nativeui.Slots{})
+		app := ui.NewTester(func() {
+			shell.Mount(state, nativeui.Actions{Activate: func(id string) {
+				m.Workspace.ActiveID = id
+				state.Apply(*m)
+			}}, nativeui.Slots{})
 		}, 1280, 820)
 		app.Frame()
-		return app, m
+		t.Cleanup(func() { uitest.AssertReactiveClean(t, app) })
+		return app, m, state
 	}
 	t.Run("documents pointer", func(t *testing.T) {
-		app, m := newApp()
+		app, m, _ := newApp(t)
 		list := mustAccess(t, app, ui.RoleTabList, "Documents").Bounds
 		list.W = 24
 		before := pixels(app.Image(), list)
@@ -608,13 +633,13 @@ func TestDocumentCapsuleSlidesOnlyForDocumentPointerActivation(t *testing.T) {
 		}
 	})
 	t.Run("files pointer", func(t *testing.T) {
-		app, m := newApp()
+		app, m, _ := newApp(t)
 		list := mustAccess(t, app, ui.RoleTabList, "Documents").Bounds
 		list.W = 24
 		row := mustAccess(t, app, ui.RoleTreeItem, "Two.md")
-		app.Move(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		app.MoveTo(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 		app.Advance(time.Second)
-		app.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		app.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 		if m.Workspace.ActiveID != "b" {
 			t.Fatal("file pointer click did not activate Two.md")
 		}
@@ -625,14 +650,14 @@ func TestDocumentCapsuleSlidesOnlyForDocumentPointerActivation(t *testing.T) {
 		}
 	})
 	t.Run("command pointer", func(t *testing.T) {
-		app, m := newApp()
+		app, m, _ := newApp(t)
 		list := mustAccess(t, app, ui.RoleTabList, "Documents").Bounds
 		list.W = 24
 		if err := app.Click("Search or run a command"); err != nil {
 			t.Fatal(err)
 		}
-		option := mustAccess(t, app, ui.RoleOption, "Two.md")
-		app.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
+		option := mustAccess(t, app, ui.RoleListItem, "Two.md")
+		app.ClickAt(ui.Point{X: option.Bounds.X + option.Bounds.W/2, Y: option.Bounds.Y + option.Bounds.H/2})
 		if m.Workspace.ActiveID != "b" {
 			t.Fatal("command pointer click did not activate Two.md")
 		}
@@ -643,10 +668,11 @@ func TestDocumentCapsuleSlidesOnlyForDocumentPointerActivation(t *testing.T) {
 		}
 	})
 	t.Run("external update", func(t *testing.T) {
-		app, m := newApp()
+		app, m, state := newApp(t)
 		list := mustAccess(t, app, ui.RoleTabList, "Documents").Bounds
 		list.W = 24
 		m.Workspace.ActiveID = "b"
+		state.Apply(*m)
 		app.Frame()
 		landed := pixels(app.Image(), list)
 		app.Advance(time.Second)
@@ -702,16 +728,18 @@ func TestCrossWorkspaceCommandAndCycleRevealTheTargetTab(t *testing.T) {
 		})
 	}
 	f.model.Workspace.ActiveID = "doc-11"
+	f.state = nativeui.NewShellState(f.model)
 	activate := func(id string) {
 		for _, d := range f.model.Workspace.Documents {
 			if d.ID == id {
 				f.model.Workspace.ActiveID, f.model.Workspace.Root, f.model.Navigation.Root = id, d.WorkspaceRoot, d.WorkspaceRoot
 			}
 		}
+		f.state.Apply(f.model)
 	}
 	f.shell = &nativeui.Shell{}
-	f.app = ui.NewTester(func(c *ui.Context) {
-		f.shell.Draw(c, f.model, nativeui.Actions{Activate: activate}, nativeui.Slots{})
+	f.app = ui.NewTester(func() {
+		f.shell.Mount(f.state, nativeui.Actions{Activate: activate}, nativeui.Slots{})
 	}, 1280, 820)
 	f.app.Frame()
 	if err := f.app.Click("Search or run a command"); err != nil {
@@ -768,8 +796,8 @@ func TestDocumentsSplitDragKeyboardAndReset(t *testing.T) {
 
 	div := f.docsSplitter(t)
 	x, y := div.Bounds.X+div.Bounds.W/2, div.Bounds.Y+div.Bounds.H/2
-	f.app.ClickAt(x, y)
-	f.app.ClickAt(x, y)
+	f.app.ClickAt(ui.Point{X: x, Y: y})
+	f.app.ClickAt(ui.Point{X: x, Y: y})
 	f.app.Frame()
 	reset := f.docsList(t)
 	if reset.H < before.H-1 || reset.H > before.H+1 {
@@ -795,7 +823,7 @@ func TestDocumentsSplitShortWindowRestoresTheChosenHeight(t *testing.T) {
 	}
 	filesBefore := f.filesY(t)
 	gap := filesBefore - (chosen.Y + chosen.H)
-	f.app.SetSize(1280, 500)
+	f.app.Resize(1280, 500)
 	short := f.docsList(t)
 	if short.H >= chosen.H-1 {
 		t.Fatalf("short window did not constrain documents viewport from %v to %v", chosen.H, short.H)
@@ -810,7 +838,7 @@ func TestDocumentsSplitShortWindowRestoresTheChosenHeight(t *testing.T) {
 		t.Fatalf("short window changed stored split from %v to %v", preferred, f.shell.DocumentsSplit())
 	}
 	f.assertCompleteVisibleTabs(t)
-	f.app.SetSize(1280, 820)
+	f.app.Resize(1280, 820)
 	restored := f.docsList(t)
 	if restored.H < chosen.H-1 || restored.H > chosen.H+1 {
 		t.Fatalf("restored documents viewport %v, want chosen %v", restored.H, chosen.H)
@@ -828,17 +856,17 @@ func TestDocumentsSplitResetInAShortWindowReturnsToAutomaticCapacity(t *testing.
 	f := newSidebarDocumentsFixtureAt(t, 10, 12, 1280, 820, ui.Preferences{})
 	auto := f.docsList(t)
 	f.dragDocsSplit(t, 5*portrait.Shell.Row)
-	f.app.SetSize(1280, 500)
+	f.app.Resize(1280, 500)
 	f.app.Frame()
 	div := f.docsSplitter(t)
 	x, y := div.Bounds.X+div.Bounds.W/2, div.Bounds.Y+div.Bounds.H/2
-	f.app.ClickAt(x, y)
-	f.app.ClickAt(x, y)
+	f.app.ClickAt(ui.Point{X: x, Y: y})
+	f.app.ClickAt(ui.Point{X: x, Y: y})
 	f.app.Frame()
 	if got := f.shell.DocumentsSplit(); got != 0 {
 		t.Fatalf("reset stored split %v, want automatic capacity", got)
 	}
-	f.app.SetSize(1280, 820)
+	f.app.Resize(1280, 820)
 	if got := f.docsList(t); got.H != auto.H {
 		t.Fatalf("after reset and enlarge documents viewport %v, want automatic %v", got.H, auto.H)
 	}

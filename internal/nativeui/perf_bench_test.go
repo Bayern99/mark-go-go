@@ -114,7 +114,7 @@ func BenchmarkWindowIdleAndHoverFrame(b *testing.B) {
 		b.ResetTimer()
 		for i := range b.N {
 			pt := coords[i%len(coords)]
-			app.Move(pt[0], pt[1])
+			app.MoveTo(ui.Point{X: pt[0], Y: pt[1]})
 		}
 	})
 }

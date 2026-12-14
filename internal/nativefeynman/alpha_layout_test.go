@@ -3,6 +3,7 @@ package nativefeynman
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,12 +25,12 @@ func fixtureAlphaPanel() *panel {
 	return p
 }
 
-func drawFixtureAlphaDrawer(c *ui.Context, p *panel, width, height float32) {
-	ui.Column(c).Fill().Children(func() {
-		ui.Column(c.Key("fixture-alpha-drawer")).Absolute().Left(96).Top(8).Width(width).Height(height).Padding(8).Gap(6).Clip().Children(func() {
-			p.header(c)
-			p.tabs(c)
-			p.alphaXiv(c)
+func drawFixtureAlphaDrawer(p *panel, width, height float32) {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Column().Key("fixture-alpha-drawer").Style(s.Position(s.Absolute), s.Left(96), s.Top(8), s.Width(width), s.Height(height), s.Padding(8), s.Gap(6), s.Overflow(s.Clip)).Children(func() {
+			p.header()
+			p.tabs()
+			p.alphaXiv()
 		})
 	})
 }
@@ -48,13 +49,13 @@ func TestAlphaXivControlsFitNarrowDrawerAndStandardWindow(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			p := fixtureAlphaPanel()
-			app := ui.NewTester(func(c *ui.Context) {
-				drawFixtureAlphaDrawer(c, p, test.drawerWidth, 804)
-			}, test.windowWidth, 820)
+			app := ui.NewTester(func() {
+				drawFixtureAlphaDrawer(p, test.drawerWidth, 804)
+			}, float32(test.windowWidth), 820)
 			app.Frame()
 
 			targets := []struct {
-				role ui.Role
+				role ui.AccessRole
 				name string
 			}{
 				{ui.RoleTextField, "Search papers"},

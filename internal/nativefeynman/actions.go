@@ -15,7 +15,7 @@ func (p *panel) run(run func() error) {
 		err := run()
 		p.update(s, func() {
 			if err != nil {
-				p.state.error = err.Error()
+				p.state.setError(err.Error())
 			}
 		})
 	})
@@ -27,10 +27,10 @@ func (p *panel) loadSessions(root string) {
 		rows, err := p.host.Sessions(p.window.Context(), root)
 		p.update(s, func() {
 			if err != nil {
-				p.state.error = err.Error()
+				p.state.setError(err.Error())
 				return
 			}
-			p.state.sessionRows = rows
+			p.state.setSessionRows(rows)
 		})
 	})
 }
@@ -54,28 +54,26 @@ func (p *panel) send() bool {
 		}
 		snapshot, err := loadDocument(document.ID)
 		if err != nil {
-			s.error = err.Error()
+			s.setError(err.Error())
 			return false
 		}
 		if snapshot.ID != document.ID || snapshot.State.Path != document.Path || snapshot.State.WorkspaceRoot != root {
-			s.error = "The active document changed before research started. Try again."
+			s.setError("The active document changed before research started. Try again.")
 			return false
 		}
 		base, documentID = snapshot, document.ID
 	}
 	if p.submitPrompt == nil && p.host == nil {
-		s.error = "Feynman is unavailable."
+		s.setError("Feynman is unavailable.")
 		return false
 	}
-	s.draft = ""
-	s.sources = nil
-	s.submissionHint = ""
+	s.setDraft("")
+	s.setSources(nil)
+	s.setSubmissionHint("")
 	s.transition(turnStarted)
-	s.progress, s.error = "Working…", ""
-	p.chatFollow = true
-	if win := p.window.Native(); win != nil {
-		win.Invalidate()
-	}
+	s.setProgress("Working…")
+	s.setError("")
+	p.setChatFollow(true)
 	update := p.sessionUpdater()
 	p.spawn(func() {
 		var proposed string
@@ -96,7 +94,7 @@ func (p *panel) send() bool {
 		}
 		update(func() {
 			if err != nil {
-				p.state.error = err.Error()
+				p.state.setError(err.Error())
 				p.state.restoreDraft(rawDraft, sources)
 			}
 			p.state.transition(turnFinished)
@@ -123,11 +121,10 @@ func (p *panel) queueMessage(steer bool) bool {
 	rawDraft := s.draft
 	text := strings.TrimSpace(rawDraft)
 	sources := append([]string(nil), s.sources...)
-	s.draft, s.sources, s.error = "", nil, ""
-	p.chatFollow = true
-	if win := p.window.Native(); win != nil {
-		win.Invalidate()
-	}
+	s.setDraft("")
+	s.setSources(nil)
+	s.setError("")
+	p.setChatFollow(true)
 	update := p.sessionUpdater()
 	p.spawn(func() {
 		var err error
@@ -138,7 +135,7 @@ func (p *panel) queueMessage(steer bool) bool {
 		}
 		update(func() {
 			if err != nil {
-				p.state.error = err.Error()
+				p.state.setError(err.Error())
 				p.state.restoreDraft(rawDraft, sources)
 			}
 		})
@@ -153,6 +150,9 @@ func researchDocumentEligible(document workspace.DocumentInfo, root string) bool
 func (p *panel) activeResearchDocument() workspace.DocumentInfo {
 	if p.activeDocument != nil {
 		return p.activeDocument()
+	}
+	if p.window == nil {
+		return workspace.DocumentInfo{}
 	}
 	return p.window.Active()
 }
@@ -180,7 +180,7 @@ func (p *panel) attachSources() {
 		if err != nil {
 			return nil, err
 		}
-		return func() { p.state.sources = mergeSources(p.state.sources, paths) }, nil
+		return func() { p.state.setSources(mergeSources(p.state.sources, paths)) }, nil
 	})
 }
 
@@ -204,18 +204,17 @@ func (p *panel) runUpdate(run func() (func(), error), done ...func(error)) {
 	}
 	s := p.state
 	p.state.cliBusy = true
-	if win := p.window.Native(); win != nil {
-		win.Invalidate()
-	}
+	p.state.bumpCLI()
 	p.spawn(func() {
 		apply, err := run()
 		p.update(s, func() {
 			p.state.cliBusy = false
 			if err != nil {
-				p.state.error = err.Error()
+				p.state.setError(err.Error())
 			} else if apply != nil {
 				apply()
 			}
+			p.state.bumpCLI()
 			finishDone(done, err)
 		})
 	})
@@ -240,7 +239,7 @@ func (p *panel) answerQuestion(value string, cancelled bool, useTool ...bool) {
 			}
 		}
 	}
-	p.questionPending = true
+	p.setQuestionPending(true)
 	update := p.sessionUpdater()
 	p.spawn(func() {
 		var err error
@@ -256,17 +255,17 @@ func (p *panel) answerQuestion(value string, cancelled bool, useTool ...bool) {
 			err = p.host.Answer(p.window.Context(), root, requestID, value)
 		}
 		update(func() {
-			p.questionPending = false
+			p.setQuestionPending(false)
 			if err != nil {
-				p.state.error = err.Error()
+				p.state.setError(err.Error())
 				return
 			}
 			if p.state.permission != nil && p.state.permission.RequestID == requestID {
-				p.state.permission = nil
+				p.state.setPermission(nil)
 			}
 			if toolPrompt != "" {
-				p.state.draft = strings.TrimSpace(p.state.draft + " " + toolPrompt)
-				p.state.selectedTab = "chat"
+				p.state.setDraft(strings.TrimSpace(p.state.draft + " " + toolPrompt))
+				p.state.setSelectedTab("chat")
 			}
 		})
 	})
@@ -274,7 +273,7 @@ func (p *panel) answerQuestion(value string, cancelled bool, useTool ...bool) {
 
 func (p *panel) openArtifact(file review.ResearchArtifact) {
 	if file.Error != "" {
-		p.state.error = file.Error
+		p.state.setError(file.Error)
 		return
 	}
 	root := p.state.root
@@ -292,7 +291,7 @@ func (p *panel) openArtifact(file review.ResearchArtifact) {
 		return
 	}
 	if file.Target == "" {
-		p.state.error = "This research artifact has no published workspace file."
+		p.state.setError("This research artifact has no published workspace file.")
 		return
 	}
 	if !file.Proposal {
@@ -315,32 +314,32 @@ func (p *panel) openDocumentPath(path string, proposal bool, proposed string) {
 	root := p.state.root
 	p.window.OpenResearchDocument(path, func(snapshot workspace.Snapshot, err error) {
 		if err != nil {
-			p.state.error = err.Error()
+			p.state.setError(err.Error())
 			return
 		}
 		if !proposal {
 			return
 		}
 		if snapshot.State.WorkspaceRoot != root || snapshot.ID == "" || snapshot.State.Path == "" {
-			p.state.error = "The artifact opened outside its research workspace."
+			p.state.setError("The artifact opened outside its research workspace.")
 			return
 		}
 		if snapshot.Text == proposed {
 			return
 		}
 		if err := submitProposal(p.review, root, snapshot.State, snapshot, proposed); err != nil {
-			p.state.error = err.Error()
+			p.state.setError(err.Error())
 		}
 	})
 }
 
 func (p *panel) selectSession(id string) {
 	if p.state.status != statusReady || p.state.draft != "" || len(p.state.sources) > 0 {
-		p.state.error = "Finish the current draft and remove attached sources before switching conversations."
+		p.state.setError("Finish the current draft and remove attached sources before switching conversations.")
 		return
 	}
 	if p.state.cliBusy {
-		p.state.error = "Feynman is busy. Try again when the current action finishes."
+		p.state.setError("Feynman is busy. Try again when the current action finishes.")
 		return
 	}
 	root := p.state.root
@@ -365,13 +364,14 @@ func (p *panel) selectSession(id string) {
 func (p *panel) finishSessionSwitch(state feynman.ResearchSessionState, rows []feynman.ResearchConversation, err error) {
 	p.state.transition(connectionEstablished)
 	if err != nil {
-		p.state.error = err.Error()
+		p.state.setError(err.Error())
 		return
 	}
 	p.state.session = state
-	p.state.title = state.SessionName
-	p.state.sessionRows = rows
-	p.state.sessionsOpen = false
+	p.state.setTitle(state.SessionName)
+	p.state.setSessionRows(rows)
+	p.state.setSessionsOpen(false)
+	p.state.bumpConfig()
 }
 
 func (p *panel) newSession() {
@@ -389,7 +389,7 @@ func (p *panel) deleteSession(id string) {
 			return nil, err
 		}
 		rows, err := p.host.Sessions(p.window.Context(), root)
-		return func() { p.state.sessionRows = rows }, err
+		return func() { p.state.setSessionRows(rows) }, err
 	})
 }
 
@@ -403,9 +403,9 @@ func (p *panel) renameSession() {
 			return nil, err
 		}
 		return func() {
-			p.state.title = name
+			p.state.setTitle(name)
 			p.state.session.SessionName = name
-			p.state.renameDraft = ""
+			p.state.setRenameDraft("")
 		}, nil
 	})
 }
@@ -421,7 +421,7 @@ func (p *panel) cloneSession() {
 			return nil, err
 		}
 		rows, err := p.host.Sessions(p.window.Context(), root)
-		return func() { p.state.sessionRows = rows }, err
+		return func() { p.state.setSessionRows(rows) }, err
 	})
 }
 
@@ -431,7 +431,7 @@ func (p *panel) compactSession(instructions string) {
 		result, err := p.host.Compact(p.window.Context(), root, instructions)
 		return func() {
 			if result.Summary != "" {
-				p.state.messages = append(p.state.messages, message{kind: "notice", text: "Conversation compacted: " + result.Summary})
+				p.state.appendMessage(message{kind: "notice", text: "Conversation compacted: " + result.Summary})
 			}
 		}, err
 	})

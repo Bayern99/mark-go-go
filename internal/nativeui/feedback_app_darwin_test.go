@@ -63,7 +63,7 @@ func feedbackWorkspace(t *testing.T, mode os.FileMode) (*workspace.Service, *Win
 	var w *Window
 	host.CreateWindow = func(opts mygo.WindowOptions) *mygo.Window {
 		opts.Hidden = true
-		opts.Content = ui.View(func(*ui.Context) {})
+		opts.Content = ui.View(func() {})
 		win := mygo.NewWindow(opts)
 		w = &Window{host: host, win: win, ctx: desktop.WithWindow(context.Background(), win)}
 		return win

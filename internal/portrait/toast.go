@@ -3,6 +3,7 @@ package portrait
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,102 +16,152 @@ type ToastSpec struct {
 	Timeout  time.Duration
 }
 
-func Notify(c *ui.Context, spec ToastSpec) {
+var (
+	toastViewportStyle = s.Of(s.Position(s.Absolute), s.Bottom(16), s.Right(16), s.Align(s.End), s.Gap(8))
+	toastRootBase      = s.Of(s.Direction(s.Horizontal), s.Gap(10), s.Padding(10, 12), s.Radius(Radii.L), s.MaxWidth(380), s.Align(s.Center), s.BorderWidth(0.5))
+	toastColStyle      = s.Of(s.Grow(1), s.MinWidth(0))
+	toastTitleStyle    = s.Of(Type.UI.Attr(), s.FontWeight(600), s.MaxLines(2), s.Ellipsis("…"))
+	toastDescStyle     = s.Of(Type.Meta.Attr(), s.MaxLines(2), s.Ellipsis("…"))
+	toastActionStyle   = s.Of(s.Height(Sizes.Regular), s.Padding(0, 8), s.Radius(Radii.M), s.Align(s.Center), s.NoShrink(true))
+	toastActionLabel   = s.Of(Type.UI.Attr(), s.FontWeight(600), s.MaxLines(1))
+	toastCloseStyle    = s.Of(s.Width(Sizes.Regular), s.Height(Sizes.Regular), s.Radius(Radii.M), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true))
+	toastEnterAttr     = s.Of(
+		s.Enter(s.Y(8), s.Opacity(0)),
+		s.Exit(s.Y(8), s.Opacity(0)),
+		ui.Animate(&ui.Transition{
+			Animation: ui.Animation{Duration: Motion.Enter, Ease: Motion.EaseOut.Easing()},
+			Opacity:   true,
+			Pose:      true,
+		}),
+	)
+)
+
+func Notify(spec ToastSpec) {
+	c := ui.Current()
+	var onAction func()
+	if spec.OnAction != nil {
+		fn := spec.OnAction
+		onAction = func() { fn(c.KeyboardInput()) }
+	}
 	c.AddToast(ui.Toast{
-		ID:      spec.ID,
-		Type:    toneType(spec.Tone),
-		Title:   spec.Title,
-		Action:  spec.Action,
-		Data:    spec.OnAction,
-		Timeout: spec.Timeout,
+		ID:       spec.ID,
+		Type:     toneType(spec.Tone),
+		Title:    spec.Title,
+		Action:   spec.Action,
+		OnAction: onAction,
+		Timeout:  spec.Timeout,
 	})
 }
 
-func Toast(c *ui.Context, spec ToastSpec) ui.Element {
-	return toast(c, ui.Toast{
-		ID:      spec.ID,
-		Type:    toneType(spec.Tone),
-		Title:   spec.Title,
-		Action:  spec.Action,
-		Data:    spec.OnAction,
-		Timeout: spec.Timeout,
-	})
-}
-
-func Toasts(c *ui.Context) ui.Element {
-	return ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
-		viewport.Padding(16).AlignItems(ui.End).Gap(8)
-		for _, t := range toasts {
-			toast(c, t)
-		}
-	})
-}
-
-func toast(c *ui.Context, t ui.Toast) ui.Element {
-	tone := toneFromType(t.Type)
-	parts := ui.ToastBase(c, t)
-	root := parts.Root.Row().Gap(10).Padding(10, 12).Radius(Radii.L).
-		MaxWidth(380).AlignItems(ui.Center).Label(t.Title)
-	pop := Materials.Pop
-	pop.Shadows = pop.Shadows[1:]
-	pop.Apply(root)
-	root.Border(0.5, tone.Border).Background(Colors.Paper.Mix(tone.Solid, toneWashAlpha))
-	enter := ui.Motion{Y: 8, Opacity: 0}
-	root.Transition(Transition(c, c.KeyboardInput(), ui.ElementTransition{
-		Duration: Motion.Enter,
-		Ease:     Motion.EaseOut.Easing(),
-		Enter:    &enter,
-		Exit:     &enter,
-	}))
+func Toast(spec ToastSpec) ui.Element {
+	c := ui.Current()
+	root := ui.Row().Role(ui.RoleStatus)
+	kind := toneType(spec.Tone)
+	styleToastRoot(root, spec.Title, kind)
 	root.Children(func() {
-		Glyph(c, toneIcon(tone), IconSizes.M, tone.Ink).Shrink(0)
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			Type.UI.Apply(ui.Text(c, t.Title)).FontWeight(600).TextColor(tone.Ink).MaxLines(2).Ellipsis("…")
-			if t.Description != "" {
-				Type.Meta.Apply(ui.Text(c, t.Description)).TextColor(tone.Ink).MaxLines(2).Ellipsis("…")
-			}
-		})
-		if t.Action != "" {
-			b := parts.ActionButton().Label(t.Action).Height(Sizes.Regular).Padding(0, 8).Radius(Radii.M).AlignItems(ui.Center).Shrink(0)
-			if action, ok := t.Data.(func(bool)); ok && action != nil && b.Clicked() {
-				action(c.KeyboardInput())
-			}
-			ink := Press(b, ActionSecondary)
-			b.Children(func() { Type.UI.Apply(ui.Text(c, t.Action)).FontWeight(600).TextColor(ink).MaxLines(1) })
-		}
-		close := parts.CloseButton().Label("Close").Size(Sizes.Regular, Sizes.Regular).Radius(Radii.M).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
-		ink := Press(close, Quiet)
-		close.Children(func() { Glyph(c, IconX, IconSizes.S, ink) })
+		toastBody(kind, spec.Title, "", spec.Action,
+			func() ui.Element {
+				b := ui.ButtonBase().Label(spec.Action)
+				if spec.OnAction != nil {
+					fn := spec.OnAction
+					b.OnClick(func() { fn(c.KeyboardInput()) })
+				}
+				return b
+			},
+			func() ui.Element {
+				return ui.ButtonBase().Label("Close")
+			},
+		)
 	})
 	return root
 }
 
+func Toasts() {
+	ui.ToastViewportBase(
+		func(viewport ui.Element) {
+			viewport.Style(toastViewportStyle)
+		},
+		func(parts ui.ToastParts) {
+			styleToastRoot(parts.Root, parts.Title, parts.Type)
+			parts.Root.Children(func() {
+				toastBody(parts.Type, parts.Title, parts.Description, parts.Action, parts.ActionButton, parts.CloseButton)
+			})
+		},
+	)
+}
+
+func styleToastRoot(root ui.Element, title, kind string) {
+	c := ui.Current()
+	root.Label(title).Style(toastRootBase, s.Dynamic(func() s.Attr {
+		tok := TokensOf(c)
+		tone := toneFromType(tok, kind)
+		pop := tok.Materials.Pop
+		pop.Shadows = pop.Shadows[1:]
+		base := s.Of(
+			pop.Shadows.Attr(),
+			s.BorderColor(tone.Border),
+			s.Background(tok.Colors.Paper.Mix(tone.Solid, toneWashAlpha)),
+		)
+		if animatesFor(c, c.KeyboardInput()) {
+			return s.Of(base, toastEnterAttr)
+		}
+		return base
+	}))
+}
+
+func toastBody(kind, title, desc, action string, makeAction, makeClose func() ui.Element) {
+	c := ui.Current()
+	iconTone := toneFromType(defaultLightTokens, kind)
+	toneInk := s.TextColor(func() s.Color {
+		return toneFromType(TokensOf(c), kind).Ink
+	})
+	GlyphDynamic(toneIcon(iconTone), IconSizes.M, func(tok *Tokens) s.Color {
+		return toneFromType(tok, kind).Ink
+	}).Style(s.NoShrink(true))
+	ui.Column().Style(toastColStyle).Children(func() {
+		ui.Text(title).Style(toastTitleStyle, toneInk)
+		if desc != "" {
+			ui.Text(desc).Style(toastDescStyle, toneInk)
+		}
+	})
+	if action != "" {
+		b := makeAction().Label(action).Style(toastActionStyle)
+		ink := Press(b, ActionSecondary)
+		b.Children(func() {
+			ui.Text(action).Style(toastActionLabel, s.TextColor(ink))
+		})
+	}
+	closeBtn := makeClose().Label("Close").Style(toastCloseStyle)
+	ink := Press(closeBtn, Quiet)
+	closeBtn.Children(func() { Glyph(IconX, IconSizes.S, ink) })
+}
+
 func toneType(tone Tone) string {
-	switch tone {
-	case Tones.Success:
+	switch tone.kind {
+	case toneSuccess:
 		return "success"
-	case Tones.Accent:
+	case toneAccent:
 		return "info"
-	case Tones.Warning:
+	case toneWarning:
 		return "warning"
-	case Tones.Danger:
+	case toneDanger:
 		return "danger"
 	default:
 		return "neutral"
 	}
 }
 
-func toneFromType(kind string) Tone {
+func toneFromType(tok *Tokens, kind string) Tone {
 	switch kind {
 	case "success":
-		return Tones.Success
+		return tok.Tones.Success
 	case "accent", "info":
-		return Tones.Accent
+		return tok.Tones.Accent
 	case "warning":
-		return Tones.Warning
+		return tok.Tones.Warning
 	case "danger", "error":
-		return Tones.Danger
+		return tok.Tones.Danger
 	default:
-		return Tones.Neutral
+		return tok.Tones.Neutral
 	}
 }

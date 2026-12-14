@@ -2,75 +2,150 @@ package portrait
 
 import (
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type Shadow struct {
 	Inset              bool
 	X, Y, Blur, Spread float32
-	Color              ui.Color
+	Color              s.Color
+}
+
+func (sh Shadow) BoxShadow() s.BoxShadow {
+	return s.BoxShadow{Inset: sh.Inset, X: sh.X, Y: sh.Y, Blur: sh.Blur, Spread: sh.Spread, Color: sh.Color}
 }
 
 type Shadows []Shadow
 
-func (s Shadows) Apply(e ui.Element) ui.Element {
-	for i := len(s) - 1; i >= 0; i-- {
-		l := s[i]
-		if l.Inset {
-			e.InsetShadow(l.X, l.Y, l.Blur, l.Spread, l.Color)
-		} else {
-			e.Shadow(l.X, l.Y, l.Blur, l.Spread, l.Color)
-		}
+func (sh Shadows) BoxShadows() []s.BoxShadow {
+	if len(sh) == 0 {
+		return nil
 	}
-	return e
+	out := make([]s.BoxShadow, len(sh))
+	for i := range sh {
+		out[i] = sh[len(sh)-1-i].BoxShadow()
+	}
+	return out
+}
+
+func (sh Shadows) Attr() s.Attr {
+	if len(sh) == 0 {
+		return s.Shadow(s.BoxShadow{})
+	}
+	return s.Shadow(sh.BoxShadows())
+}
+
+func (sh Shadows) Apply(e ui.Element) ui.Element {
+	return e.Style(sh.Attr())
 }
 
 type Surface struct {
-	From, To ui.Color
+	From, To s.Color
 	Shadows  Shadows
 	material ui.Material
 }
 
-func (s Surface) Apply(e ui.Element) ui.Element {
-	if s.material != nil {
-		e.Material(s.material)
-	} else if s.From == s.To {
-		e.Background(s.From)
-	} else {
-		e.Gradient(s.From, s.To, 180)
+func (sf Surface) Attr() s.Attr {
+	if sf.From == sf.To {
+		return s.Of(ui.GradientFill(nil), s.Background(sf.From), sf.Shadows.Attr())
 	}
-	e.NoShadow()
-	return s.Shadows.Apply(e)
+	return s.Of(ui.GradientFill(ui.LinearGradient{From: sf.From, To: sf.To, Angle: 180}), sf.Shadows.Attr())
+}
+
+func (sf Surface) Apply(e ui.Element) ui.Element {
+	if sf.material != nil {
+		return e.Material(sf.material).Style(sf.Shadows.Attr())
+	}
+	return e.Style(sf.Attr())
 }
 
 type Glass struct {
-	Tint     ui.Color
-	Fallback ui.Color
+	Tint     s.Color
+	Fallback s.Color
 	Blur     float32
 	Rim      Shadows
 	optical  bool
 }
 
+type glassFill struct {
+	Tint     s.Color
+	Fallback s.Color
+	Blur     float32
+	optical  bool
+}
+
+type glassAttached struct {
+	fill  glassFill
+	inner ui.Material
+}
+
+func (g Glass) fill() glassFill {
+	return glassFill{Tint: g.Tint, Fallback: g.Fallback, Blur: g.Blur, optical: g.optical}
+}
+
+func (g Glass) Material() ui.Material {
+	return g.fill()
+}
+
 func (g Glass) Apply(e ui.Element) ui.Element {
-	e.Material(g).NoShadow()
-	return g.Rim.Apply(e)
+	return e.Material(g.fill()).Style(g.Rim.Attr())
+}
+
+func ApplyGlass(e ui.Element, pick func(*Tokens) Glass) ui.Element {
+	c := ui.Current()
+	return e.MaterialFunc(func() ui.Material {
+		return pick(TokensOf(c)).fill()
+	}).Style(s.Dynamic(func() s.Attr {
+		return pick(TokensOf(c)).Rim.Attr()
+	}))
+}
+
+func (g Glass) AttachMaterial(el ui.Element) ui.Material {
+	return g.fill().AttachMaterial(el)
 }
 
 func (g Glass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
-	if prefs := p.Preferences(); prefs.ReduceTransparency || prefs.HighContrast {
-		fill := g.Fallback
-		if fill == ui.Transparent {
-			fill = Colors.Paper
+	g.fill().PaintMaterial(p, box, radii)
+}
+
+func (f glassFill) AttachMaterial(el ui.Element) ui.Material {
+	if f.optical {
+		return glassAttached{
+			fill:  f,
+			inner: glass.Glass{Style: glass.Regular, Tint: f.Tint}.AttachMaterial(el),
 		}
-		p.FillRadii(box, radii, fill)
+	}
+	return f
+}
+
+func (f glassFill) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
+	if prefs := p.Preferences(); prefs.ReduceTransparency || prefs.HighContrast {
+		f.paintFallback(p, box, radii)
 		return
 	}
-	if g.optical {
-		glass.Glass{Style: glass.Regular, Tint: g.Tint}.PaintMaterial(p, box, radii)
+	if f.optical {
+		glass.Glass{Style: glass.Regular, Tint: f.Tint}.PaintMaterial(p, box, radii)
 		return
 	}
-	glass.Blur{Radius: g.Blur}.PaintMaterial(p, box, radii)
-	p.FillRadii(box, radii, g.Tint)
+	glass.Blur{Radius: f.Blur}.PaintMaterial(p, box, radii)
+	p.FillRadii(box, radii, f.Tint)
+}
+
+func (a glassAttached) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
+	if prefs := p.Preferences(); prefs.ReduceTransparency || prefs.HighContrast {
+		a.fill.paintFallback(p, box, radii)
+		return
+	}
+	a.inner.PaintMaterial(p, box, radii)
+}
+
+func (f glassFill) paintFallback(p *ui.Painter, box ui.Rect, radii [4]float32) {
+	fill := f.Fallback
+	if !fill.IsSet() || fill == s.Transparent {
+		fill = TokensIn(p).Colors.Paper
+	}
+	p.FillRadii(box, radii, fill)
 }
 
 type MaterialSet struct {
@@ -79,23 +154,22 @@ type MaterialSet struct {
 	Card, PaperCapsule, GlassCapsule                   Surface
 	Row, Sunken, Track, Sheet, Pop, Page               Surface
 	Glass, GlassOverlay, Backdrop                      Glass
-	GlassSelected, GlassHover, Echo                    ui.Color
+	GlassSelected, GlassHover, Echo                    s.Color
 }
 
-func in(x, y, blur, spread float32, c ui.Color) Shadow {
+func in(x, y, blur, spread float32, c s.Color) Shadow {
 	return Shadow{Inset: true, X: x, Y: y, Blur: blur, Spread: spread, Color: c}
 }
-func out(x, y, blur, spread float32, c ui.Color) Shadow {
+
+func out(x, y, blur, spread float32, c s.Color) Shadow {
 	return Shadow{X: x, Y: y, Blur: blur, Spread: spread, Color: c}
 }
 
-func flat(c ui.Color, shadows ...Shadow) Surface { return Surface{From: c, To: c, Shadows: shadows} }
-
-var Materials MaterialSet
+func flat(c s.Color, shadows ...Shadow) Surface { return Surface{From: c, To: c, Shadows: shadows} }
 
 func materialsFor(p Palette, dark bool) MaterialSet {
-	glow := func(a float32) ui.Color { return p.Accent.Alpha(a) }
-	edge := func(a float32) ui.Color { return p.Accent.Mix(black(1), 0.35).Alpha(a) }
+	glow := func(a float32) s.Color { return p.Accent.Alpha(a) }
+	edge := func(a float32) s.Color { return p.Accent.Mix(black(1), 0.35).Alpha(a) }
 	if !dark {
 		glassSelected := white(0.85)
 		return MaterialSet{
@@ -109,13 +183,13 @@ func materialsFor(p Palette, dark bool) MaterialSet {
 				in(0, 1, 0.5, 0, white(0.95)), in(0, 0, 0, 0.5, black(0.14)), out(0, 1, 3, 0, black(0.07)), out(0, 4, 10, -3, black(0.07)),
 			}},
 			RaisedPress: flat(p.Paper.Mix(p.Ink, 0.07),
-				in(0, 1, 0.5, 0, ui.Transparent), in(0, 0, 0, 0.5, black(0.18)), out(0, 0.5, 1, 0, black(0.03)), out(0, 0, 0, 0, ui.Transparent)),
+				in(0, 1, 0.5, 0, s.Transparent), in(0, 0, 0, 0.5, black(0.18)), out(0, 0.5, 1, 0, black(0.03)), out(0, 0, 0, 0, s.Transparent)),
 			AccentRaised: flat(p.Accent,
 				in(0, 1, 0, 0, white(0.18)), in(0, 0, 0, 0.5, edge(0.5)), out(0, 1, 2, 0, glow(0.25)), out(0, 4, 12, -4, glow(0.35))),
 			AccentRaisedHover: flat(p.Accent.Mix(p.OnAccent, 0.08),
 				in(0, 1, 0, 0, white(0.22)), in(0, 0, 0, 0.5, edge(0.5)), out(0, 2, 4, 0, glow(0.28)), out(0, 6, 16, -4, glow(0.42))),
 			AccentRaisedPress: flat(p.Accent.Mix(black(1), 0.1),
-				in(0, 1, 2, 0, black(0.22)), in(0, 0, 0, 0.5, edge(0.55)), out(0, 0.5, 1, 0, glow(0.2)), out(0, 0, 0, 0, ui.Transparent)),
+				in(0, 1, 2, 0, black(0.22)), in(0, 0, 0, 0.5, edge(0.55)), out(0, 0.5, 1, 0, glow(0.2)), out(0, 0, 0, 0, s.Transparent)),
 			Card: Surface{From: p.Paper.Mix(p.Accent, 0.018), To: p.Paper.Mix(p.Accent, 0.035), Shadows: Shadows{
 				in(0, 1, 0.5, 0, white(0.94)), in(0, 0, 0, 0.5, black(0.16)), out(0, 2, 6, -1, black(0.10)),
 			}},
@@ -128,9 +202,9 @@ func materialsFor(p Palette, dark bool) MaterialSet {
 				in(0, 0, 0, 0.5, black(0.10)), out(0, 4, 14, 0, black(0.08)), out(0, 18, 44, -10, black(0.16))),
 			Page: flat(p.Paper,
 				in(0, 0, 0, 0.5, black(0.10)), out(0, 1, 2, 0, black(0.05)), out(0, 6, 20, -6, black(0.10))),
-			Glass: Glass{Tint: ui.Color{}, Fallback: p.Paper, optical: true, Rim: Shadows{
+			Glass: Glass{Fallback: p.Paper, optical: true, Rim: Shadows{
 				out(0, 0, 0, 0.5, black(0.08)), out(0, 8, 32, -8, black(0.14))}},
-			GlassOverlay: Glass{Tint: ui.Color{}, Fallback: p.Paper, optical: true, Rim: Shadows{
+			GlassOverlay: Glass{Fallback: p.Paper, optical: true, Rim: Shadows{
 				out(0, 0, 0, 0.5, black(0.10)), out(0, 4, 12, 0, black(0.06)), out(0, 24, 60, -12, black(0.22))}},
 			GlassSelected: glassSelected,
 			GlassCapsule: flat(white(0.94),
@@ -140,7 +214,7 @@ func materialsFor(p Palette, dark bool) MaterialSet {
 			Backdrop:   Glass{Tint: p.ModalScrim, Fallback: p.ModalScrim, Blur: 12},
 		}
 	}
-	lift := func(t float32) ui.Color { return p.Paper.Mix(p.Ink, t) }
+	lift := func(t float32) s.Color { return p.Paper.Mix(p.Ink, t) }
 	glassSelected := p.Paper.Alpha(0.85)
 	return MaterialSet{
 		Raised: Surface{From: lift(0.085), To: lift(0.055), Shadows: Shadows{
@@ -153,14 +227,14 @@ func materialsFor(p Palette, dark bool) MaterialSet {
 			in(0, 1, 0.5, 0, white(0.16)), in(0, 0, 0, 0.5, white(0.14)), out(0, 1, 3, 0, black(0.34)), out(0, 4, 10, -3, black(0.30)),
 		}},
 		RaisedPress: Surface{From: lift(0.045), To: lift(0.035), Shadows: Shadows{
-			in(0, 1, 0.5, 0, ui.Transparent), in(0, 0, 0, 0.5, white(0.12)), out(0, 0.5, 1, 0, black(0.20)), out(0, 0, 0, 0, ui.Transparent),
+			in(0, 1, 0.5, 0, s.Transparent), in(0, 0, 0, 0.5, white(0.12)), out(0, 0.5, 1, 0, black(0.20)), out(0, 0, 0, 0, s.Transparent),
 		}},
 		AccentRaised: flat(p.Accent,
 			in(0, 1, 0, 0, white(0.24)), in(0, 0, 0, 0.5, edge(0.6)), out(0, 1, 2, 0, black(0.30)), out(0, 4, 12, -4, glow(0.18))),
 		AccentRaisedHover: flat(p.Accent.Mix(p.OnAccent, 0.08),
 			in(0, 1, 0, 0, white(0.28)), in(0, 0, 0, 0.5, edge(0.6)), out(0, 2, 4, 0, black(0.34)), out(0, 6, 16, -4, glow(0.24))),
 		AccentRaisedPress: flat(p.Accent.Mix(black(1), 0.1),
-			in(0, 1, 2, 0, black(0.22)), in(0, 0, 0, 0.5, edge(0.65)), out(0, 0.5, 1, 0, black(0.20)), out(0, 0, 0, 0, ui.Transparent)),
+			in(0, 1, 2, 0, black(0.22)), in(0, 0, 0, 0.5, edge(0.65)), out(0, 0.5, 1, 0, black(0.20)), out(0, 0, 0, 0, s.Transparent)),
 		Card: Surface{From: p.Paper.Mix(p.Accent, 0.095), To: p.Paper.Mix(p.Accent, 0.055), Shadows: Shadows{
 			in(0, 1, 0.5, 0, white(0.12)), in(0, 0, 0, 0.5, white(0.05)), out(0, 2, 6, -1, black(0.40)),
 		}},
@@ -187,9 +261,13 @@ func materialsFor(p Palette, dark bool) MaterialSet {
 	}
 }
 
-func Opaque(c *ui.Context) bool {
+func opaqueFor(c *ui.Context) bool {
 	p := c.Preferences()
 	return p.ReduceTransparency || p.HighContrast
+}
+
+func Opaque() bool {
+	return opaqueFor(ui.Current())
 }
 
 func actionRelief(base feedback, primary, dark bool) feedback {
@@ -212,17 +290,17 @@ func actionRelief(base feedback, primary, dark bool) feedback {
 		base.rest.To = base.rest.To.Mix(black(1), 0.022)
 		base.press.From = base.press.From.Mix(black(1), 0.035)
 	}
-	shape := func(s Surface, thickness, rise, blur, opacity, topAlpha float32) Surface {
+	shape := func(sf Surface, thickness, rise, blur, opacity, topAlpha float32) Surface {
 		top := white(topAlpha)
 		if topAlpha == 0 {
 			top = black(lip * 0.55)
 		}
-		s.Shadows = Shadows{
+		sf.Shadows = Shadows{
 			in(0, 1, 0, 0, top),
 			in(0, -thickness, 0.5, 0, black(lip)),
 			out(0, rise, blur, -1, black(opacity)),
 		}
-		return s
+		return sf
 	}
 	base.rest = shape(base.rest, 1.5, 2, 5, cast, highlight)
 	base.hover = shape(base.hover, 1.5, 3, 6, cast+0.05, highlight)

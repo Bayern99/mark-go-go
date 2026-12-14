@@ -6,18 +6,20 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func stripes(c *ui.Context) {
-	ui.Row(c).Fill().Children(func() {
+func stripes() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		for i := range 120 {
-			bar := ui.Hex("#000000")
+			bar := s.Hex("#000000")
 			if i%2 == 0 {
-				bar = ui.Hex("#ff0000")
+				bar = s.Hex("#ff0000")
 			}
-			ui.Box(c).Width(4).FillHeight().Background(bar)
+			ui.Box().Style(s.Width(4), s.Height(s.Fill), s.Background(bar))
 		}
 	})
 }
@@ -47,8 +49,8 @@ func openDrawerOverStripes(t *testing.T, prefs ui.Preferences) [][3]uint8 {
 	t.Helper()
 	var shell nativeui.Shell
 	model := nativeui.Model{Feynman: true, Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "preview"}}}}
-	app := ui.NewTesterWith(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{Document: stripes})
+	app := ui.NewTesterWith(func() {
+		shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{Document: stripes})
 	}, 480, 360, ui.TesterOptions{Preferences: prefs})
 	app.Key(ui.Cmd|ui.Alt, ui.Key0)
 	drawer, ok := app.AccessByRole(ui.RoleDialog, "Research")
@@ -57,7 +59,9 @@ func openDrawerOverStripes(t *testing.T, prefs ui.Preferences) [][3]uint8 {
 	}
 	app.Advance(time.Second)
 	b := drawer.Bounds
-	return pixelRow(app, int(b.X+b.W/2), int(b.Y+b.H/2))
+	row := pixelRow(app, int(b.X+b.W/2), int(b.Y+b.H/2))
+	uitest.AssertReactiveClean(t, app)
+	return row
 }
 
 func TestResearchDrawerBlursTheDocumentBehindIt(t *testing.T) {
@@ -83,8 +87,8 @@ func TestResearchDrawerIsOpaqueWhenTransparencyIsReducedOrContrastIncreased(t *t
 func stripedShell(prefs ui.Preferences) *ui.Tester {
 	var shell nativeui.Shell
 	model := nativeui.Model{Git: true, Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "preview"}}}}
-	return ui.NewTesterWith(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{Document: stripes, Checkpoints: func(c *ui.Context) { ui.Box(c).Size(220, 120) }})
+	return ui.NewTesterWith(func() {
+		shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{Document: stripes, Checkpoints: func() { ui.Box().Style(s.Width(220), s.Height(120)) }})
 	}, 480, 360, ui.TesterOptions{Preferences: prefs})
 }
 
@@ -100,7 +104,9 @@ func openCheckpointsOverStripes(t *testing.T, prefs ui.Preferences) [][3]uint8 {
 	}
 	app.Advance(time.Second)
 	b := pop.Bounds
-	return pixelRow(app, int(b.X+b.W/2), int(b.Y+b.H-2))
+	row := pixelRow(app, int(b.X+b.W/2), int(b.Y+b.H-2))
+	uitest.AssertReactiveClean(t, app)
+	return row
 }
 
 func TestCheckpointsPopoverUsesCrispOpaqueSurface(t *testing.T) {
@@ -131,7 +137,9 @@ func openCommandBarOverStripes(t *testing.T, prefs ui.Preferences) [][3]uint8 {
 	}
 	app.Advance(time.Second)
 	b := bar.Bounds
-	return pixelRow(app, int(b.X+b.W/2), int(b.Y+b.H-3))
+	row := pixelRow(app, int(b.X+b.W/2), int(b.Y+b.H-3))
+	uitest.AssertReactiveClean(t, app)
+	return row
 }
 
 func TestCommandBarBlursTheDocumentBehindIt(t *testing.T) {

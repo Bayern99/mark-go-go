@@ -5,23 +5,24 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestFocusRingInnerEdgeMeetsNonTextContrast(t *testing.T) {
-	eachLook(t, func(t *testing.T, space portrait.Space, dark bool) {
-		ring := portrait.Rings.Field[0]
-		if ring.Spread != 1 || ring.Color != portrait.Colors.Accent {
+	eachLook(t, func(t *testing.T, tok *portrait.Tokens) {
+		ring := tok.Rings.Field[0]
+		if ring.Spread != 1 || ring.Color != tok.Colors.Accent {
 			t.Fatalf("inner focus ring = %+v, want the one-point Accent edge", ring)
 		}
-		contrast := wcagContrast(wcagColor(ring.Color), wcagColor(portrait.Colors.Paper))
+		contrast := wcagContrast(wcagColor(ring.Color), wcagColor(tok.Colors.Paper))
 		if contrast < 3 {
-			t.Errorf("%s/%s focus contrast %.3f, want >= 3", space.Name, appearanceName(dark), contrast)
+			t.Errorf("%s/%s focus contrast %.3f, want >= 3", tok.Space.Name, appearanceName(tok.Dark), contrast)
 		}
 	})
 }
 
 func TestRingsMatchTheirBaseline(t *testing.T) {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	for _, tc := range []struct {
 		name string
 		got  portrait.Shadows
@@ -29,18 +30,18 @@ func TestRingsMatchTheirBaseline(t *testing.T) {
 	}{
 		{
 			name: "field",
-			got:  portrait.Rings.Field,
+			got:  tok.Rings.Field,
 			want: portrait.Shadows{
-				{Inset: false, X: 0, Y: 0, Blur: 0, Spread: 1, Color: ui.Hex("#2E5D8C")},
-				{Inset: false, X: 0, Y: 0, Blur: 0, Spread: 3, Color: ui.Hex("#2E5D8C").Alpha(0.28)},
+				{Inset: false, X: 0, Y: 0, Blur: 0, Spread: 1, Color: s.Hex("#2E5D8C")},
+				{Inset: false, X: 0, Y: 0, Blur: 0, Spread: 3, Color: s.Hex("#2E5D8C").Alpha(0.28)},
 			},
 		},
 		{
 			name: "editing",
-			got:  portrait.Rings.Editing,
+			got:  tok.Rings.Editing,
 			want: portrait.Shadows{
-				{Inset: false, X: 0, Y: 0, Blur: 0, Spread: 1, Color: ui.Hex("#2E5D8C")},
-				{Inset: false, X: 0, Y: 0, Blur: 0, Spread: 3, Color: ui.Hex("#2E5D8C").Alpha(0.28)},
+				{Inset: false, X: 0, Y: 0, Blur: 0, Spread: 1, Color: s.Hex("#2E5D8C")},
+				{Inset: false, X: 0, Y: 0, Blur: 0, Spread: 3, Color: s.Hex("#2E5D8C").Alpha(0.28)},
 			},
 		},
 	} {

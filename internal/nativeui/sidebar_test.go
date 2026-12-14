@@ -8,7 +8,9 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,7 +27,7 @@ func libraryModel() nativeui.Model {
 	}}
 }
 
-func mustAccess(t *testing.T, app *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+func mustAccess(t *testing.T, app *ui.Tester, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	info, ok := app.AccessByRole(role, name)
 	if !ok {
@@ -37,8 +39,12 @@ func mustAccess(t *testing.T, app *ui.Tester, role ui.Role, name string) ui.Acce
 func TestOpenDocumentsAreVerticalTabsInTheSidebar(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{Activate: func(id string) { model.Workspace.ActiveID = id }}, nativeui.Slots{})
+	state := nativeui.NewShellState(model)
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{Activate: func(id string) {
+			model.Workspace.ActiveID = id
+			state.Apply(model)
+		}}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 	side := mustAccess(t, app, ui.RoleNavigation, "Workspace navigation").Bounds
@@ -79,20 +85,21 @@ func TestOpenDocumentsAreVerticalTabsInTheSidebar(t *testing.T) {
 			t.Fatalf("key %v moved to %q, want %q", step.key, model.Workspace.ActiveID, step.want)
 		}
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCommandZeroHidesTheDockedSidebarAndTheToggleBringsItBack(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	docked := mustAccess(t, app, ui.RoleMain, "Document").Bounds
-	if _, ok := app.Access("Show navigation"); ok {
+	if _, ok := app.AccessNamed("Show navigation"); ok {
 		t.Fatal("the page offers to show a sidebar that is already docked")
 	}
 	app.Key(ui.Cmd, ui.Key0)
 	app.Frame()
-	if _, ok := app.Access("Workspace files"); ok {
+	if _, ok := app.AccessNamed("Workspace files"); ok {
 		t.Fatal("Command 0 left the sidebar docked")
 	}
 	alone := mustAccess(t, app, ui.RoleMain, "Document").Bounds
@@ -106,7 +113,7 @@ func TestCommandZeroHidesTheDockedSidebarAndTheToggleBringsItBack(t *testing.T) 
 	if _, ok := app.AccessByRole(ui.RoleDialog, "Navigation"); ok {
 		t.Fatal("a wide window opened the sidebar as a drawer")
 	}
-	if _, ok := app.Access("Workspace files"); !ok {
+	if _, ok := app.AccessNamed("Workspace files"); !ok {
 		t.Fatal("the toggle did not dock the sidebar again")
 	}
 	app.Advance(time.Second)
@@ -114,15 +121,16 @@ func TestCommandZeroHidesTheDockedSidebarAndTheToggleBringsItBack(t *testing.T) 
 		t.Fatal(err)
 	}
 	app.Frame()
-	if _, ok := app.Access("Workspace files"); ok {
+	if _, ok := app.AccessNamed("Workspace files"); ok {
 		t.Fatal("Hide sidebar left the sidebar docked")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSidebarKeepsClearOfTheWindowControls(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	bar := ui.TitleBar{Height: 56, Left: 78, Bottom: 35}
 	app.SetTitleBar(bar)
 	app.Frame()
@@ -142,14 +150,15 @@ func TestSidebarKeepsClearOfTheWindowControls(t *testing.T) {
 	if show := mustAccess(t, app, ui.RoleButton, "Show navigation").Bounds; show.X < bar.Left || show.Y+show.H/2 != bar.Height/2 {
 		t.Fatalf("Show navigation at %v is not beside the window controls, %v wide on line %v", show, bar.Left, bar.Height/2)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestWorkspaceMarksSwitchWorkspaces(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
 	var activated []string
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{ActivateWorkspace: func(id string) { activated = append(activated, id) }}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.MountModel(model, nativeui.Actions{ActivateWorkspace: func(id string) { activated = append(activated, id) }}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 	if current := mustAccess(t, app, ui.RoleTab, "Show Library"); !current.Selected {
@@ -164,14 +173,15 @@ func TestWorkspaceMarksSwitchWorkspaces(t *testing.T) {
 	if !slices.Equal(activated, []string{"w2"}) {
 		t.Fatalf("workspace marks activated %v, want only w2", activated)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestScenerySettingsStoreTheChosenSpace(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
 	var chosen []string
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{SetSpace: func(name string) { chosen = append(chosen, name) }}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.MountModel(model, nativeui.Actions{SetSpace: func(name string) { chosen = append(chosen, name) }}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 	shell.OpenSettings("appearance")
@@ -187,6 +197,7 @@ func TestScenerySettingsStoreTheChosenSpace(t *testing.T) {
 			t.Fatal("workspace switcher still contains a Space editor")
 		}
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func sceneryAt(app *ui.Tester, x, y int) [3]int {
@@ -196,8 +207,8 @@ func sceneryAt(app *ui.Tester, x, y int) [3]int {
 
 func within(pixel [3]int, space portrait.Space) bool {
 	s := space.Light
-	darkenedFrom := s.From.Mix(ui.Hex("#1D1B1C"), 0.06)
-	darkenedTo := s.To.Mix(ui.Hex("#1D1B1C"), 0.06)
+	darkenedFrom := s.From.Mix(style.Hex("#1D1B1C"), 0.06)
+	darkenedTo := s.To.Mix(style.Hex("#1D1B1C"), 0.06)
 	from := [3]int{int(darkenedFrom.R), int(darkenedFrom.G), int(darkenedFrom.B)}
 	to := [3]int{int(darkenedTo.R), int(darkenedTo.G), int(darkenedTo.B)}
 	for i := range pixel {
@@ -211,7 +222,8 @@ func within(pixel [3]int, space portrait.Space) bool {
 func TestWindowFieldIsTheWorkspaceSceneryAndThePageIsPaper(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	state := nativeui.NewShellState(model)
+	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	space := portrait.SpaceFor("/library")
 	side := mustAccess(t, app, ui.RoleNavigation, "Workspace navigation").Bounds
@@ -231,6 +243,7 @@ func TestWindowFieldIsTheWorkspaceSceneryAndThePageIsPaper(t *testing.T) {
 			continue
 		}
 		model.Spaces = map[string]string{"/library": other.Name}
+		state.Apply(model)
 		app.Frame()
 		app.Advance(portrait.Motion.Scenery)
 		if pixel := sceneryAt(app, field[0], field[1]); !within(pixel, other) {
@@ -239,21 +252,25 @@ func TestWindowFieldIsTheWorkspaceSceneryAndThePageIsPaper(t *testing.T) {
 		break
 	}
 	model.Spaces = map[string]string{"/library": "Nowhere"}
+	state.Apply(model)
 	app.Frame()
 	app.Advance(portrait.Motion.Scenery)
 	if pixel := sceneryAt(app, field[0], field[1]); !within(pixel, space) {
 		t.Fatalf("an unknown scenery name painted %v, want the workspace's own %s", pixel, space.Name)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSceneryLetsTheWindowMaterialThroughUnlessTransparencyIsReduced(t *testing.T) {
 	render := func(vibrancy bool, prefs ui.Preferences) [3]int {
 		var shell nativeui.Shell
 		model := libraryModel()
-		app := ui.NewTesterWith(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820, ui.TesterOptions{Preferences: prefs})
+		app := ui.NewTesterWith(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820, ui.TesterOptions{Preferences: prefs})
 		app.SetVibrancy(vibrancy)
 		app.Frame()
-		return sceneryAt(app, 3, 800)
+		pixel := sceneryAt(app, 3, 800)
+		uitest.AssertReactiveClean(t, app)
+		return pixel
 	}
 	opaque := render(false, ui.Preferences{})
 	if through := render(true, ui.Preferences{}); through == opaque {
@@ -277,8 +294,8 @@ func TestZeroIndentDrillDownAndAncestors(t *testing.T) {
 			{ID: "file:Root.md", Kind: "file", Name: "Root.md", Path: "/library/Root.md", Depth: 0},
 		},
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 	rootFile := mustAccess(t, app, ui.RoleTreeItem, "Root.md")
@@ -300,25 +317,30 @@ func TestZeroIndentDrillDownAndAncestors(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleTreeItem, "Root.md"); !ok {
 		t.Fatal("clicking root ancestor did not return to workspace root")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSidebarFooterKeepsWorkspaceMarksWithoutSpaceOrAppearance(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	var shell nativeui.Shell
 	model := libraryModel()
 	model.Workspace.Workspaces = append(model.Workspace.Workspaces, workspace.WorkspaceSummary{
 		ID: "w3", Root: "/field", Name: "Field", Kind: "folder",
 	})
+	state := nativeui.NewShellState(model)
 	var appearances []portrait.Appearance
 	var activated []string
 	newDocs := 0
 	actions := nativeui.Actions{
-		SetAppearance:     func(a portrait.Appearance) { appearances = append(appearances, a); model.Appearance = a },
+		SetAppearance: func(a portrait.Appearance) {
+			appearances = append(appearances, a)
+			model.Appearance = a
+			state.Apply(model)
+		},
 		ActivateWorkspace: func(id string) { activated = append(activated, id) },
 		NewDocument:       func() { newDocs++ },
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, actions, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.Mount(state, actions, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 	assertNoSpaceOrAppearanceChrome(t, app)
@@ -342,6 +364,7 @@ func TestSidebarFooterKeepsWorkspaceMarksWithoutSpaceOrAppearance(t *testing.T) 
 	if !slices.Equal(appearances, []portrait.Appearance{portrait.Dark}) {
 		t.Fatalf("Appearance settings stored %v, want [Dark]", appearances)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func assertNoSpaceOrAppearanceChrome(t *testing.T, app *ui.Tester) {
@@ -383,16 +406,15 @@ func footerContentNames(t *testing.T, app *ui.Tester) []string {
 }
 
 func TestSettingsCenterNavigatesCategories(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	var shell nativeui.Shell
 	model := libraryModel()
 	slots := nativeui.Slots{Settings: []nativeui.SettingsPage{{
 		ID: "fake", Section: "Research", Label: "Registered Page", Icon: portrait.IconCube, Order: 100,
-		Draw: func(c *ui.Context, q nativeui.SettingsQuery) {
-			portrait.Type.UI.Apply(ui.Text(c, "Registered page body"))
+		Draw: func(q nativeui.SettingsQuery) {
+			portrait.Type.UI.Apply(ui.Text("Registered page body"))
 		},
 	}}}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, slots) }, 1280, 820)
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyComma)
 	app.Frame()
@@ -419,6 +441,7 @@ func TestSettingsCenterNavigatesCategories(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleMain, "Settings"); ok {
 		t.Fatal("Escape left Settings open")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSidebarVirtualizesLargeFileAndOutlineLists(t *testing.T) {
@@ -446,8 +469,8 @@ func TestSidebarVirtualizesLargeFileAndOutlineLists(t *testing.T) {
 	}
 	var opened string
 	var revealed int = -1
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{
+	app := ui.NewTester(func() {
+		shell.MountModel(model, nativeui.Actions{
 			OpenPath: func(path string, _ int) { opened = path },
 			Reveal:   func(offset int) { revealed = offset },
 		}, nativeui.Slots{})
@@ -489,10 +512,10 @@ func TestSidebarVirtualizesLargeFileAndOutlineLists(t *testing.T) {
 	if revealed != 200 {
 		t.Fatalf("clicking virtualized heading revealed %d, want 200", revealed)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSidebarDrillCurrentFolderIconHasNoPaperSticker(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	for _, appearance := range []portrait.Appearance{portrait.Light, portrait.Dark} {
 		t.Run(string(appearance), func(t *testing.T) {
 			var shell nativeui.Shell
@@ -506,8 +529,8 @@ func TestSidebarDrillCurrentFolderIconHasNoPaperSticker(t *testing.T) {
 					{ID: "file:control-center/src/App.md", Kind: "file", Name: "App.md", Path: "/library/control-center/src/App.md", Depth: 2},
 				},
 			}
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+			app := ui.NewTester(func() {
+				shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{})
 			}, 1280, 820)
 			app.Frame()
 			if err := app.Click("control-center"); err != nil {
@@ -519,11 +542,12 @@ func TestSidebarDrillCurrentFolderIconHasNoPaperSticker(t *testing.T) {
 				t.Fatal("drilled current folder title missing")
 			}
 			img := app.Image()
-			paper := portrait.Colors.Paper
+			paper := portrait.Resolve(portrait.DefaultSpace, appearance.IsDark(false)).Colors.Paper
 			iconCorner := img.RGBAAt(int(title.X)-19, int(title.Y)-1)
 			if iconCorner.R == paper.R && iconCorner.G == paper.G && iconCorner.B == paper.B {
 				t.Fatalf("anc-current folder icon painted solid Paper sticker rgb(%d,%d,%d)", iconCorner.R, iconCorner.G, iconCorner.B)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }

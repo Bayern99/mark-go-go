@@ -2,6 +2,7 @@ package nativeeditor_test
 
 import (
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"testing"
 )
@@ -48,7 +49,7 @@ func TestSourceTransactionsAndUTF16Anchors(t *testing.T) {
 
 func TestContinuousEditingAcrossModes(t *testing.T) {
 	d := nativeeditor.New("**甲🎵乙** and _two_\r\n")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 560, 320)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 560, 320)
 	tt.Frame()
 	if d.Mode() != nativeeditor.Preview {
 		t.Fatal("expected Preview initially")
@@ -91,7 +92,7 @@ func TestContinuousEditingAcrossModes(t *testing.T) {
 func TestPasteKeepsMixedEndingsInMarkdown(t *testing.T) {
 	d := nativeeditor.New("left\r\nright\n")
 	d.SetMode(nativeeditor.Markdown)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 480, 260)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 480, 260)
 	tt.Frame()
 	if err := d.SelectUTF16(6, 6); err != nil {
 		t.Fatal(err)

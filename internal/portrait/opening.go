@@ -1,6 +1,9 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type openingCrop struct {
 	focalY, lightOpacity, darkOpacity float32
@@ -40,30 +43,36 @@ func openingCropFor(space Space) openingCrop {
 		return openingCrop{0.74, 0.50, 0.55}
 	case "MetalWater":
 		return openingCrop{0.64, 0.59, 0.60}
-
 	}
 	return openingCrop{space.FocalY, 0.50, 0.44}
 }
 
-type openingTreatment struct {
+type OpeningTreatment struct {
 	focalX, focalY float32
 	bottom         float32
 	underTitle     float32
 	opacity        float32
-	veil           ui.Color
+	veil           s.Color
 	down           ui.LinearGradient
 }
 
 type OpeningImage struct {
 	plate *ui.Bitmap
-	*openingTreatment
+	*OpeningTreatment
 }
 
-func NewOpeningImage(plate *ui.Bitmap) OpeningImage {
-	return OpeningImage{plate, active.opening}
+func NewOpeningImage(tok *Tokens, plate *ui.Bitmap) OpeningImage {
+	if tok == nil {
+		tok = defaultLightTokens
+	}
+	return OpeningImage{plate, tok.Opening}
 }
 
-func openingFor(space Space, dark bool) *openingTreatment {
+func (t *Tokens) OpeningImage(plate *ui.Bitmap) OpeningImage {
+	return NewOpeningImage(t, plate)
+}
+
+func openingFor(space Space, dark bool) *OpeningTreatment {
 	scheme := space.In(dark)
 	paper := scheme.Paper
 	crop := openingCropFor(space)
@@ -80,7 +89,7 @@ func openingFor(space Space, dark bool) *openingTreatment {
 	case "BingFire", "FireEarth":
 		underTitle = 0.13
 	}
-	return &openingTreatment{
+	return &OpeningTreatment{
 		focalX:     space.FocalX,
 		focalY:     crop.focalY,
 		bottom:     bottom,
@@ -98,7 +107,7 @@ func openingFor(space Space, dark bool) *openingTreatment {
 }
 
 func (art OpeningImage) Paint(p *ui.Painter, box ui.Rect, titleRight float32) {
-	if art.plate == nil || box.W <= 0 || box.H <= 0 || p.Preferences().HighContrast {
+	if art.plate == nil || art.OpeningTreatment == nil || box.W <= 0 || box.H <= 0 || p.Preferences().HighContrast {
 		return
 	}
 	w, h := art.plate.Size()

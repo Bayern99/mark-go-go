@@ -2,7 +2,10 @@ package portrait
 
 import "math"
 
-const DefaultReadingWidth = 624
+const (
+	DefaultReadingWidth float32 = 624
+	Hairline            float32 = 1
+)
 
 type EditorTokens struct {
 	Body, Code                           TypeStyle
@@ -20,13 +23,6 @@ type EditorTokens struct {
 	CodeBlockBottom, ThematicBreakHeight float32
 	QuoteBarWidth, Hairline              float32
 }
-
-var (
-	Editor            = EditorFor(16, 13, DefaultReadingWidth)
-	editorReadingSize = float32(16)
-	editorCodeSize    = float32(13)
-	editorWidth       = float32(DefaultReadingWidth)
-)
 
 func EditorFor(readingSize, codeSize, width float32) EditorTokens {
 	if readingSize < 15 || readingSize > 18 {
@@ -58,14 +54,6 @@ func EditorFor(readingSize, codeSize, width float32) EditorTokens {
 		HeadingBefore:   [6]float32{scale(38), scale(30), scale(24), scale(22), scale(20), scale(20)},
 		HeadingAfter:    [6]float32{scale(14), scale(10), scale(10), scale(6), scale(5), scale(4)},
 		CodeBlockBottom: scale(12), ThematicBreakHeight: body.Leading,
-		QuoteBarWidth: 3, Hairline: 1,
+		QuoteBarWidth: 3, Hairline: Hairline,
 	}
-}
-
-func UseEditor(readingSize, codeSize, width float32) {
-	if readingSize == editorReadingSize && codeSize == editorCodeSize && width == editorWidth {
-		return
-	}
-	Editor = EditorFor(readingSize, codeSize, width)
-	editorReadingSize, editorCodeSize, editorWidth = readingSize, codeSize, width
 }

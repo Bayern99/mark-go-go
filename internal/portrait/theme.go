@@ -1,32 +1,30 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+)
 
-func Theme() ui.Theme {
-	return active.theme
+func ThemePtr(space Space, dark bool) *ui.Theme {
+	return Resolve(space, dark).Theme
 }
 
-func ThemePtr() *ui.Theme {
-	return &active.theme
+func QuietThemePtr(space Space, dark bool) *ui.Theme {
+	return Resolve(space, dark).QuietTheme
 }
 
-func QuietThemePtr() *ui.Theme {
-	return &active.quietTheme
-}
-
-func buildTheme(dark bool) ui.Theme {
-	base, selection, scrollbar := ui.LightTheme(), Colors.Accent.Alpha(0.24), black(0.32)
+func buildTheme(colors Palette, materials MaterialSet, dark bool) ui.Theme {
+	base, selection, scrollbar := ui.LightTheme(), colors.Accent.Alpha(0.24), black(0.32)
 	if dark {
-		base, selection, scrollbar = ui.DarkTheme(), Colors.Accent.Alpha(0.32), white(0.30)
+		base, selection, scrollbar = ui.DarkTheme(), colors.Accent.Alpha(0.32), white(0.30)
 	}
 	t := *base
-	t.Selection, t.Scrollbar, t.Success = selection, scrollbar, Colors.Success
+	t.Selection, t.Scrollbar, t.Success = selection, scrollbar, colors.Success
 	t.Font, t.FontSize = FontSans, Type.UI.Size
-	t.Background, t.Surface, t.SurfaceHover, t.SurfacePressed = Colors.Paper, Colors.Paper, Colors.Code, Colors.Chrome
-	t.Text, t.TextMuted, t.Border = Colors.Ink, Colors.Ink3, Colors.LineStrong
-	t.Accent, t.AccentText = Colors.Accent, Colors.OnAccent
-	t.AccentHover, t.AccentPressed = Materials.AccentRaisedHover.From, Materials.AccentRaisedPress.From
-	t.Danger, t.Warning, t.Focus = Colors.Danger, Colors.Warn, Colors.Accent
+	t.Background, t.Surface, t.SurfaceHover, t.SurfacePressed = colors.Paper, colors.Paper, colors.Code, colors.Chrome
+	t.Text, t.TextMuted, t.Border = colors.Ink, colors.Ink3, colors.LineStrong
+	t.Accent, t.AccentText = colors.Accent, colors.OnAccent
+	t.AccentHover, t.AccentPressed = materials.AccentRaisedHover.From, materials.AccentRaisedPress.From
+	t.Danger, t.Warning, t.Focus = colors.Danger, colors.Warn, colors.Accent
 	return t
 }
 

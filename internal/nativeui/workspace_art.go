@@ -27,8 +27,8 @@ type workspaceArtRequest struct {
 	images plates.WorkspaceImages
 }
 
-func artworkChoice(m Model) workspaceArtwork {
-	switch m.Preferences[artPreference] {
+func artworkChoiceFromPrefs(prefs map[string]string) workspaceArtwork {
+	switch prefs[artPreference] {
 	case "off":
 		return artworkOff
 	case "title":
@@ -38,12 +38,11 @@ func artworkChoice(m Model) workspaceArtwork {
 	}
 }
 
-func (s *Shell) syncWorkspaceArt(c *ui.Context, m Model, doc workspace.DocumentInfo) {
+func (s *Shell) syncWorkspaceArt(c *ui.Context, page workspace.WindowPage, space portrait.Space, doc workspace.DocumentInfo, genui bool, prefs map[string]string) {
 	var want workspaceArtRequest
-	space := spaceOf(m)
-	mode := fallbackMode(doc.ViewMode, m.GenUI)
-	choice := artworkChoice(m)
-	visible := choice != artworkOff && s.Plates != nil && !s.settingsVisible && m.Workspace.Page != workspace.WindowPageHome && !portrait.Opaque(c)
+	mode := fallbackMode(doc.ViewMode, genui)
+	choice := artworkChoiceFromPrefs(prefs)
+	visible := choice != artworkOff && s.Plates != nil && !s.settingsVisible && page != workspace.WindowPageHome && !portrait.Opaque()
 	s.openingEnabled = visible && doc.ID != "" && mode != "markdown" && mode != "genui"
 	s.sidebarArtwork = visible && s.sidebarDocked && choice == artworkTitleAndSidebar
 	images := plates.WorkspaceImages{Title: s.openingEnabled || s.workspaceCoverEnabled, Relief: s.sidebarArtwork}
@@ -57,19 +56,53 @@ func (s *Shell) syncWorkspaceArt(c *ui.Context, m Model, doc workspace.DocumentI
 		s.artRequest = want
 		s.artLoad = nil
 		if want.store != nil {
-			s.artLoad = want.store.PrefetchWorkspace(s.WindowID, space, s.dark, images, c.Services().Invalidate)
+			s.artLoad = want.store.PrefetchWorkspace(s.WindowID, space, s.dark, images, func() {
+				c.Post(func() {
+					s.openingPlate, s.sidebarRelief = s.artLoad.Images()
+					if s.openingPlateSig != nil {
+						s.openingPlateSig.Set(s.openingPlate)
+					}
+					if s.sidebarReliefSig != nil {
+						s.sidebarReliefSig.Set(s.sidebarRelief)
+					}
+					if s.artTick != nil {
+						s.artTick.Update(func(v uint64) uint64 { return v + 1 })
+					}
+				})
+			})
 		}
 	}
 	s.openingPlate, s.sidebarRelief = s.artLoad.Images()
+	if s.openingEnabledSig != nil {
+		s.openingEnabledSig.Set(s.openingEnabled)
+	}
+	if s.openingPlateSig != nil {
+		s.openingPlateSig.Set(s.openingPlate)
+	}
+	if s.sidebarArtworkSig != nil {
+		s.sidebarArtworkSig.Set(s.sidebarArtwork)
+	}
+	if s.sidebarReliefSig != nil {
+		s.sidebarReliefSig.Set(s.sidebarRelief)
+	}
 }
 
-func artworkSetting(c *ui.Context, rows *portrait.Rows, m Model, a Actions) {
+func (s *Shell) artworkSetting(rows *portrait.Rows, a Actions) {
 	rows.Row(portrait.RowSpec{Title: "Page artwork"}, func() {
-		before := int(artworkChoice(m))
-		selected := before
-		portrait.Segmented(c, &selected, []string{"Off", "Title", "Title & sidebar"}, "Page artwork placement")
-		if selected != before {
-			setPreference(a, artPreference, [...]string{"off", "title", ""}[selected])
-		}
+		selected := ui.NewSignal(int(artworkChoiceFromPrefs(s.state.Preferences.Peek())))
+		ui.Watch(func() int {
+			return int(artworkChoiceFromPrefs(s.state.Preferences.Get()))
+		}, func(v, _ int) {
+			selected.Set(v)
+		})
+		ui.Watch(selected.Get, func(v, prev int) {
+			if v != prev && v >= 0 && v < 3 {
+				want := [...]string{"off", "title", ""}[v]
+				if s.state.Preferences.Peek()[artPreference] != want {
+					setPreference(a, artPreference, want)
+				}
+			}
+		})
+		portrait.Segmented(selected, []string{"Off", "Title", "Title & sidebar"}, "Page artwork placement")
 	})
 }

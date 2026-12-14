@@ -8,19 +8,20 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func laidOutPage(p *panel, width int) *ui.Tester {
 	page := p.settingsPage()
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(12).Children(func() {
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
 			if page.DrawHead != nil {
-				page.DrawHead(c, nativeui.SettingsQuery{})
+				page.DrawHead(nativeui.SettingsQuery{})
 			}
-			page.Draw(c, nativeui.SettingsQuery{})
+			page.Draw(nativeui.SettingsQuery{})
 		})
-	}, width, 1200)
+	}, float32(width), 1200)
 	app.Frame()
 	return app
 }
@@ -83,7 +84,7 @@ func TestTheSetupGuideKeepsAStepsStatusTitleAndActionsOnOneRow(t *testing.T) {
 	uitest.UniqueActions(t, app, card.Bounds)
 }
 
-func insideAccess(t *testing.T, app *ui.Tester, within ui.Rect, role ui.Role, name string) ui.AccessInfo {
+func insideAccess(t *testing.T, app *ui.Tester, within ui.Rect, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	for _, info := range app.AccessAll() {
 		if info.Role == role && info.Name == name && uitest.Inside(info.Bounds, within) {
@@ -151,8 +152,8 @@ func TestADocumentWithoutAViewKeepsOneSetupActionAndNoStepNumbers(t *testing.T) 
 	p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) {
 		return v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, true
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		p.drawReader(c, v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, "# Document", false)
+	app := ui.NewTester(func() {
+		p.drawReader(v, workspace.DocumentInfo{ID: "doc", Path: "doc.md"}, "# Document", false)
 	}, 1280, 820)
 	app.Frame()
 	setup := uitest.Access(t, app, ui.RoleButton, "Set up GenUI…")

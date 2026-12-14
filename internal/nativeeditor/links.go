@@ -2,6 +2,7 @@ package nativeeditor
 
 import (
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -19,6 +20,7 @@ func (d *Document) linkAt(offset int) (previewLink, bool) {
 	if d.mode != Preview || d.preview.document == nil || d.preview.version != d.Version() {
 		return previewLink{}, false
 	}
+	d.preview.ensureDocument()
 	snapshot := d.state.Buffer.Snapshot()
 	source := snapshot.String()
 	for i := 1; i < d.preview.document.Len(); i++ {
@@ -54,71 +56,93 @@ func (d *Document) previewHover(req editor.HoverRequest) {
 		return
 	}
 	in, destination := found.link, found.destination
-	d.state.ShowHover(in.Start, in.End, "", func(c *ui.Context) {
-		if draft := d.draft; draft != nil && draft.kind == "link" && draft.anchor == in.Start {
-			d.drawDraft(c, draft)
-			return
-		}
-		if d.Version() != req.Version {
-			portrait.Alert(c, portrait.Tones.Warning, "Link changed", "Reopen the link after the document settles.")
-			return
-		}
-		ui.Column(c).Gap(portrait.Form.PopoverGap).Children(func() {
-			portrait.Type.CodeSmall.Apply(ui.Text(c, destination)).TextColor(portrait.Colors.Ink3).MaxLines(1).Ellipsis("…").Padding(0, portrait.Form.PadX)
-			if found.canOpen {
-				open := portrait.ListRow(c, portrait.ListRowSpec{Icon: portrait.IconArrowUpRight, Title: "Open link", Label: "Open link"})
-				open.Description(destination)
-				if open.Clicked() {
-					c.Services().OpenURL(destination)
-				}
-			}
-			if portrait.ListRow(c, portrait.ListRowSpec{Icon: portrait.IconCopy, Title: "Copy link", Label: "Copy link"}).Clicked() {
-				c.Services().WriteClipboard(destination)
-			}
-			if d.state.ReadOnly {
+	d.state.ShowHover(in.Start, in.End, "", func() {
+		c := ui.Current()
+		ui.Dynamic(func() {
+			_ = d.draftSig.Get()
+			ver := d.state.Version()
+			if draft := d.draft; draft != nil && draft.kind == "link" && draft.anchor == in.Start {
+				d.drawDraft(draft)
 				return
 			}
-			if found.canEdit && portrait.ListRow(c, portrait.ListRowSpec{Icon: portrait.IconPencil, Title: "Edit link", Label: "Edit link"}).Clicked() && d.Version() == req.Version {
-				d.openDraft(found.destinationStart, found.destinationEnd, "link", c.KeyboardInput())
-				d.draft.anchor = in.Start
-				c.Invalidate()
+			if ver != req.Version {
+				portrait.Alert(portrait.TokensOf(c).Tones.Warning, "Link changed", "Reopen the link after the document settles.")
+				return
 			}
-			if found.canRemove {
-				remove := portrait.ListRow(c, portrait.ListRowSpec{Icon: portrait.IconTrash, Title: "Remove link", Label: "Remove link"})
-				if remove.Clicked() && d.Version() == req.Version && d.removeLink(req.Version, in, found.labelStart, found.labelEnd) == nil {
-					d.refocus = true
-					c.Invalidate()
+			ui.Column().Style(s.Gap(portrait.Form.PopoverGap)).Children(func() {
+				portrait.Type.CodeSmall.Apply(ui.Text(destination)).Style(
+					portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink3 }),
+					s.MaxLines(1),
+					s.Ellipsis("…"),
+					s.Padding(0, portrait.Form.PadX),
+				)
+				if found.canOpen {
+					open := portrait.ListRow(portrait.ListRowSpec{Icon: portrait.IconArrowUpRight, Title: "Open link", Label: "Open link"})
+					open.Description(destination).OnClick(func() {
+						c.OpenURL(destination)
+					})
 				}
-			}
+				portrait.ListRow(portrait.ListRowSpec{Icon: portrait.IconCopy, Title: "Copy link", Label: "Copy link"}).OnClick(func() {
+					c.WriteClipboard(destination)
+				})
+				if d.state.ReadOnly {
+					return
+				}
+				if found.canEdit {
+					portrait.ListRow(portrait.ListRowSpec{Icon: portrait.IconPencil, Title: "Edit link", Label: "Edit link"}).OnClick(func() {
+						if d.Version() != req.Version {
+							return
+						}
+						d.openDraft(found.destinationStart, found.destinationEnd, "link", c.KeyboardInput())
+						d.draft.anchor = in.Start
+						d.bumpDraft()
+					})
+				}
+				if found.canRemove {
+					portrait.ListRow(portrait.ListRowSpec{Icon: portrait.IconTrash, Title: "Remove link", Label: "Remove link"}).OnClick(func() {
+						if d.Version() == req.Version && d.removeLink(req.Version, in, found.labelStart, found.labelEnd) == nil {
+							d.refocus = true
+							d.bump()
+						}
+					})
+				}
+			})
 		})
 	})
 }
 
-func (d *Document) previewLinkMenu(services ui.Services, m *ui.Menu) bool {
+func (d *Document) previewLinkMenu(c *ui.Context, m *ui.Menu) bool {
 	found, ok := d.linkAt(d.state.Cursor())
 	if !ok {
 		return false
 	}
 	if found.canOpen {
-		if m.Item("Open link").Chosen() {
-			services.OpenURL(found.destination)
-		}
+		m.Item("Open link").OnClick(func() {
+			c.OpenURL(found.destination)
+		})
 	}
-	if m.Item("Copy link").Chosen() {
-		services.WriteClipboard(found.destination)
-	}
+	m.Item("Copy link").OnClick(func() {
+		c.WriteClipboard(found.destination)
+	})
 	if d.state.ReadOnly {
 		return true
 	}
-	if found.canEdit && m.Item("Edit link").Chosen() {
-		d.openDraft(found.destinationStart, found.destinationEnd, "link", true)
-		d.draft.anchor = found.link.Start
-		d.preview.dirty = true
-		services.Invalidate()
+	if found.canEdit {
+		m.Item("Edit link").OnClick(func() {
+			d.openDraft(found.destinationStart, found.destinationEnd, "link", true)
+			d.draft.anchor = found.link.Start
+			d.preview.dirty = true
+			d.bumpDraft()
+			d.bump()
+		})
 	}
-	if found.canRemove && m.Item("Remove link").Chosen() && d.removeLink(d.Version(), found.link, found.labelStart, found.labelEnd) == nil {
-		d.refocus = true
-		services.Invalidate()
+	if found.canRemove {
+		m.Item("Remove link").OnClick(func() {
+			if d.removeLink(d.Version(), found.link, found.labelStart, found.labelEnd) == nil {
+				d.refocus = true
+				d.bump()
+			}
+		})
 	}
 	return true
 }
@@ -308,10 +332,13 @@ func (d *Document) removeLink(revision uint64, link parser.Inline, labelStart, l
 	return d.Apply(revision, start, end, idx.raw[start:end], idx.raw[textStart:textEnd])
 }
 
-func linkMarker(destination string) func(*ui.Context, ui.Element, editor.Replacement) {
-	return func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-		e.AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			portrait.Tooltip(c, portrait.IconArrowUpRight.Apply(ui.Link(c, portrait.IconArrowUpRight.Glyph, destination), portrait.IconSizes.S).Label("Open "+destination), destination)
+func linkMarker(destination string) func(ui.Element, editor.Replacement) {
+	return func(e ui.Element, _ editor.Replacement) {
+		e.Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			portrait.Tooltip(
+				portrait.IconArrowUpRight.Apply(ui.Link(portrait.IconArrowUpRight.Glyph, destination), portrait.IconSizes.S).Label("Open "+destination),
+				destination,
+			)
 		})
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,13 +17,12 @@ func appearanceName(dark bool) string {
 	return "Light"
 }
 
-func eachLook(t *testing.T, check func(t *testing.T, space portrait.Space, dark bool)) {
+func eachLook(t *testing.T, check func(t *testing.T, tok *portrait.Tokens)) {
 	t.Helper()
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
 	for _, space := range portrait.Spaces {
 		for _, dark := range []bool{false, true} {
-			portrait.Use(space, dark)
-			t.Run(space.Name+"/"+appearanceName(dark), func(t *testing.T) { check(t, space, dark) })
+			tok := portrait.Resolve(space, dark)
+			t.Run(space.Name+"/"+appearanceName(dark), func(t *testing.T) { check(t, tok) })
 		}
 	}
 }
@@ -93,9 +94,9 @@ func TestSpacesMatchTheirLockedValues(t *testing.T) {
 	}
 	scheme := func(l lockedScheme) portrait.Scheme {
 		return portrait.Scheme{
-			From: ui.Hex(l.from), To: ui.Hex(l.to), Paper: ui.Hex(l.paper), Code: ui.Hex(l.code),
-			Accent: ui.Hex(l.accent), Mark: ui.Hex(l.mark),
-			Success: ui.Hex(l.success), Warn: ui.Hex(l.warn), Danger: ui.Hex(l.danger),
+			From: style.Hex(l.from), To: style.Hex(l.to), Paper: style.Hex(l.paper), Code: style.Hex(l.code),
+			Accent: style.Hex(l.accent), Mark: style.Hex(l.mark),
+			Success: style.Hex(l.success), Warn: style.Hex(l.warn), Danger: style.Hex(l.danger),
 		}
 	}
 	for i, w := range want {
@@ -121,11 +122,11 @@ func TestSpacesMatchTheirLockedValues(t *testing.T) {
 func TestSpaceColoursExcludeRetiredCounterElementHues(t *testing.T) {
 	ownColours := func(scheme portrait.Scheme) []struct {
 		name  string
-		color ui.Color
+		color style.Color
 	} {
 		return []struct {
 			name  string
-			color ui.Color
+			color style.Color
 		}{
 			{"From", scheme.From}, {"To", scheme.To}, {"Accent", scheme.Accent},
 			{"Mark", scheme.Mark}, {"Paper", scheme.Paper}, {"Code", scheme.Code},
@@ -149,7 +150,7 @@ func TestSpaceColoursExcludeRetiredCounterElementHues(t *testing.T) {
 					t.Errorf("%s %s %s = %v has forbidden water purple hue %.1f at saturation %.3f", name, appearanceName(dark), field.name, field.color, hue, saturation)
 				}
 				for _, retired := range []string{"#EDE3E7", "#D8BFD8", "#2E317C", "#302F4B", "#B8A5D2", "#22202E", "#CCCCD6", "#F2E7E5"} {
-					if field.color == ui.Hex(retired) {
+					if field.color == style.Hex(retired) {
 						t.Errorf("%s %s %s retains retired purple %s", name, appearanceName(dark), field.name, retired)
 					}
 				}
@@ -172,7 +173,7 @@ func TestSpaceColoursExcludeRetiredCounterElementHues(t *testing.T) {
 					continue
 				}
 				for _, field := range ownColours(space.In(dark)) {
-					if field.color == ui.Hex(rule.retired) {
+					if field.color == style.Hex(rule.retired) {
 						t.Errorf("%s %s %s retains retired colour %s", name, appearanceName(dark), field.name, rule.retired)
 					}
 				}
@@ -182,39 +183,38 @@ func TestSpaceColoursExcludeRetiredCounterElementHues(t *testing.T) {
 }
 
 func TestSharedInksFollowTheAppearance(t *testing.T) {
-	eachLook(t, func(t *testing.T, space portrait.Space, dark bool) {
-		c := portrait.Colors
+	eachLook(t, func(t *testing.T, tok *portrait.Tokens) {
+		space, dark := tok.Space, tok.Dark
+		c := tok.Colors
 		ink, ink2, ink3, on := "#1D1B1C", "#48484D", "#6E6E73", "#FFFFFF"
 		if dark {
 			ink, ink2, ink3, on = "#F2F3F4", "#CDD1D3", "#959DA2", "#0E100F"
 		}
 		for _, tc := range []struct {
 			name      string
-			got, want ui.Color
+			got, want style.Color
 		}{
-			{"Ink", c.Ink, ui.Hex(ink)}, {"Ink2", c.Ink2, ui.Hex(ink2)}, {"Ink3", c.Ink3, ui.Hex(ink3)}, {"OnAccent", c.OnAccent, ui.Hex(on)},
+			{"Ink", c.Ink, style.Hex(ink)}, {"Ink2", c.Ink2, style.Hex(ink2)}, {"Ink3", c.Ink3, style.Hex(ink3)}, {"OnAccent", c.OnAccent, style.Hex(on)},
 			{"Paper", c.Paper, space.In(dark).Paper}, {"Code", c.Code, space.In(dark).Code},
 			{"Accent", c.Accent, space.In(dark).Accent}, {"Note", c.Note, space.In(dark).Accent},
 			{"Success", c.Success, space.In(dark).Success}, {"Warn", c.Warn, space.In(dark).Warn}, {"Danger", c.Danger, space.In(dark).Danger},
-			{"Tones.Accent", portrait.Tones.Accent.Solid, space.In(dark).Accent},
+			{"Tones.Accent", tok.Tones.Accent.Solid, space.In(dark).Accent},
 			{"Focus", c.Focus, space.In(dark).Accent.Alpha(float32(c.Focus.A) / 255)},
 		} {
 			if !sameColor(tc.got, tc.want) {
 				t.Errorf("%s = %+v, want %+v", tc.name, tc.got, tc.want)
 			}
 		}
-		if th := portrait.Theme(); th.Dark != dark || th.Background != c.Paper || th.Accent != c.Accent {
+		if th := tok.Theme; th.Dark != dark || th.Background != c.Paper || th.Accent != c.Accent {
 			t.Errorf("Theme dark %v background %+v accent %+v, want the Space's", th.Dark, th.Background, th.Accent)
-		}
-		if got, d := portrait.ActiveSpace(); got.Name != space.Name || d != dark || portrait.IsDark() != dark {
-			t.Errorf("ActiveSpace = %s/%v, want %s/%v", got.Name, d, space.Name, dark)
 		}
 	})
 }
 
 func TestEverySpaceMeetsWCAGAA(t *testing.T) {
-	eachLook(t, func(t *testing.T, space portrait.Space, dark bool) {
-		c := portrait.Colors
+	eachLook(t, func(t *testing.T, tok *portrait.Tokens) {
+		space, dark := tok.Space, tok.Dark
+		c := tok.Colors
 		paper, code := wcagColor(c.Paper), wcagColor(c.Code)
 		for _, tc := range []struct {
 			name   string
@@ -230,34 +230,34 @@ func TestEverySpaceMeetsWCAGAA(t *testing.T) {
 			{"Accent on Fill", wcagColor(c.Accent), wcagOver(wcagColor(c.Fill), paper), 4.5},
 			{"Ink on Table header", wcagColor(c.Ink), wcagOver(wcagColor(c.AccentSoft), paper), 4.5},
 			{"Accent on Scenery", wcagColor(c.Accent), wcagColor(space.In(dark).From.Mix(space.In(dark).To, 0.64)), 4.5},
-			{"Accent on Settings selected row", wcagColor(c.Accent), wcagOver(wcagColor(portrait.Materials.Raised.From), paper), 4.5},
+			{"Accent on Settings selected row", wcagColor(c.Accent), wcagOver(wcagColor(tok.Materials.Raised.From), paper), 4.5},
 			{"Accent on AccentSoft", wcagColor(c.Accent), wcagOver(wcagColor(c.AccentSoft), paper), 4.5},
-			{"Ink on Selection", wcagColor(c.Ink), wcagOver(wcagColor(portrait.Theme().Selection), paper), 4.5},
-			{"Ink on Diff insert", wcagColor(c.Ink), wcagOver(wcagColor(portrait.Diff.Insert), paper), 4.5},
-			{"Ink on Diff delete", wcagColor(c.Ink), wcagOver(wcagColor(portrait.Diff.Delete), paper), 4.5},
-			{"Ink on Raised", wcagColor(c.Ink), wcagOver(wcagColor(portrait.Materials.Raised.From), paper), 4.5},
-			{"Ink on Pop", wcagColor(c.Ink), wcagOver(wcagColor(portrait.Materials.Pop.From), paper), 4.5},
-			{"Ink2 on Glass overlay", wcagColor(c.Ink2), wcagOver(wcagColor(portrait.Materials.GlassOverlay.Tint), wcagColor(space.In(dark).To)), 4.5},
+			{"Ink on Selection", wcagColor(c.Ink), wcagOver(wcagColor(tok.Theme.Selection), paper), 4.5},
+			{"Ink on Diff insert", wcagColor(c.Ink), wcagOver(wcagColor(tok.Diff.Insert), paper), 4.5},
+			{"Ink on Diff delete", wcagColor(c.Ink), wcagOver(wcagColor(tok.Diff.Delete), paper), 4.5},
+			{"Ink on Raised", wcagColor(c.Ink), wcagOver(wcagColor(tok.Materials.Raised.From), paper), 4.5},
+			{"Ink on Pop", wcagColor(c.Ink), wcagOver(wcagColor(tok.Materials.Pop.From), paper), 4.5},
+			{"Ink2 on Glass overlay", wcagColor(c.Ink2), wcagOver(wcagColor(tok.Materials.GlassOverlay.Tint), wcagColor(space.In(dark).To)), 4.5},
 			{"LineStrong on Paper", wcagColor(c.LineStrong), paper, 1.2},
-			{"Reader purple on Paper", wcagColor(portrait.Reader.Purple), paper, 4.5},
-			{"Reader pink on Paper", wcagColor(portrait.Reader.Pink), paper, 4.5},
-			{"Reader success on Paper", wcagColor(portrait.Reader.Success), paper, 4.5},
+			{"Reader purple on Paper", wcagColor(tok.Reader.Purple), paper, 4.5},
+			{"Reader pink on Paper", wcagColor(tok.Reader.Pink), paper, 4.5},
+			{"Reader success on Paper", wcagColor(tok.Reader.Success), paper, 4.5},
 		} {
 			assertWCAGContrast(t, tc.name, wcagContrast(tc.fg, tc.bg), tc.want)
 		}
-		accentHover, accentPress := portrait.Materials.AccentRaisedHover.From, portrait.Materials.AccentRaisedPress.From
-		for name, solid := range map[string]ui.Color{"rest": c.Accent, "hover": accentHover, "press": accentPress} {
+		accentHover, accentPress := tok.Materials.AccentRaisedHover.From, tok.Materials.AccentRaisedPress.From
+		for name, solid := range map[string]style.Color{"rest": c.Accent, "hover": accentHover, "press": accentPress} {
 			assertWCAGContrast(t, "OnAccent on Accent "+name, wcagContrast(wcagColor(c.OnAccent), wcagColor(solid)), 4.5)
 		}
 	})
 }
 
 func TestElementColoursStayApartInEverySpace(t *testing.T) {
-	eachLook(t, func(t *testing.T, _ portrait.Space, _ bool) {
-		c := portrait.Colors
+	eachLook(t, func(t *testing.T, tok *portrait.Tokens) {
+		c := tok.Colors
 		for _, pair := range []struct {
 			name string
-			a, b ui.Color
+			a, b style.Color
 		}{
 			{"Success/Danger", c.Success, c.Danger},
 			{"Success/Warn", c.Success, c.Warn},
@@ -291,9 +291,8 @@ func TestAppearanceResolvesAgainstTheSystem(t *testing.T) {
 	}
 }
 
-func TestUseSwapsTokensAndReturns(t *testing.T) {
-	t.Cleanup(func() { portrait.Use(portrait.DefaultSpace, false) })
-	light := portrait.Colors
+func TestResolveSwapsTokensAndReturns(t *testing.T) {
+	light := portrait.Resolve(portrait.DefaultSpace, false).Colors
 	canonical, ok := portrait.SpaceNamed("BingFire")
 	if !ok {
 		t.Fatal("canonical BingFire is missing")
@@ -302,18 +301,17 @@ func TestUseSwapsTokensAndReturns(t *testing.T) {
 	if !ok || fire != canonical {
 		t.Fatalf("Fire alias = %+v, %v, want canonical BingFire", fire, ok)
 	}
-	portrait.Use(fire, true)
-	if portrait.Colors.Accent != fire.Dark.Accent || portrait.Materials.Page.From != fire.Dark.Paper {
-		t.Fatalf("Use(Fire, dark) left accent %+v and page %+v", portrait.Colors.Accent, portrait.Materials.Page.From)
+	fireDark := portrait.Resolve(fire, true)
+	if fireDark.Colors.Accent != fire.Dark.Accent || fireDark.Materials.Page.From != fire.Dark.Paper {
+		t.Fatalf("Resolve(Fire, dark) left accent %+v and page %+v", fireDark.Colors.Accent, fireDark.Materials.Page.From)
 	}
-	portrait.Use(portrait.DefaultSpace, false)
-	if portrait.Colors != light {
-		t.Error("returning to Five Elements light did not restore its palette")
+	if portrait.Resolve(portrait.DefaultSpace, false).Colors != light {
+		t.Error("resolving Five Elements light again did not keep its immutable palette")
 	}
 }
 
 func TestCalloutTonesStayDistinct(t *testing.T) {
-	distance := func(a, b ui.Color) int {
+	distance := func(a, b style.Color) int {
 		diff := func(x, y uint8) int {
 			if x < y {
 				return int(y - x)
@@ -324,14 +322,13 @@ func TestCalloutTonesStayDistinct(t *testing.T) {
 	}
 	for _, space := range portrait.Spaces {
 		for _, dark := range []bool{false, true} {
-			portrait.Use(space, dark)
-			note, important := portrait.Colors.Note, portrait.Colors.Important
+			tok := portrait.Resolve(space, dark)
+			note, important := tok.Colors.Note, tok.Colors.Important
 			if d := distance(note, important); d < 48 {
 				t.Errorf("%s %v: Note %v and Important %v differ by %d, too close to read apart", space.Name, dark, note, important, d)
 			}
 		}
 	}
-	portrait.Use(portrait.DefaultSpace, false)
 }
 
 func TestSpaceCardDescribesAndPaintsSameNameWithNewPigments(t *testing.T) {
@@ -340,20 +337,26 @@ func TestSpaceCardDescribesAndPaintsSameNameWithNewPigments(t *testing.T) {
 		t.Fatal("missing Jia Wood fixture")
 	}
 	label := "Space: " + space.Label
-	app := ui.NewTester(func(c *ui.Context) {
-		portrait.SpaceCard(c, space, false, false)
+	spaceSig := ui.NewSignal(space)
+	app := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		ui.Dynamic(func() {
+			portrait.SpaceCard(spaceSig.Get(), false, false)
+		})
 	}, 230, 190)
+	app.Frame()
 	previous := app.Image().RGBAAt(86, 65)
 	for _, change := range []struct {
 		name    string
 		recolor func(*portrait.Scheme)
 		want    string
 	}{
-		{"from", func(s *portrait.Scheme) { s.From = ui.Hex("#F0ADA0") }, "桃红"},
-		{"to", func(s *portrait.Scheme) { s.To = ui.Hex("#B0D8E8") }, "雪青"},
+		{"from", func(s *portrait.Scheme) { s.From = style.Hex("#F0ADA0") }, "桃红"},
+		{"to", func(s *portrait.Scheme) { s.To = style.Hex("#B0D8E8") }, "雪青"},
 	} {
 		t.Run(change.name, func(t *testing.T) {
 			change.recolor(&space.Light)
+			spaceSig.Set(space)
 			app.Frame()
 			info, found := app.AccessByRole(ui.RoleButton, label)
 			if !found || !strings.Contains(info.Description, space.Light.PigmentNames()) || !strings.Contains(info.Description, change.want) {
@@ -366,4 +369,5 @@ func TestSpaceCardDescribesAndPaintsSameNameWithNewPigments(t *testing.T) {
 			previous = current
 		})
 	}
+	uitest.AssertReactiveClean(t, app)
 }

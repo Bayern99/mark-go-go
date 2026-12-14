@@ -24,11 +24,11 @@ func TestDroppingADocumentReplacesSettings(t *testing.T) {
 	}
 	_, _, w, app, root, _ := settingsOpenWorkspace(t)
 	path := feedbackFile(t, root, "Dropped.md", "# Dropped document\n")
-	mygo.RunOnMain(func() { app.DropFiles(640, 300, filepath.Join(filepath.Dir(path), "Missing.md")) })
+	mygo.RunOnMain(func() { app.DropFiles(ui.Point{X: 640, Y: 300}, filepath.Join(filepath.Dir(path), "Missing.md")) })
 	waitForFeedback(t, func() bool { return w.failure != "" })
 	assertSettingsStayOpen(t, app)
 	mygo.RunOnMain(func() {
-		if !app.DropFiles(640, 300, path) {
+		if !app.DropFiles(ui.Point{X: 640, Y: 300}, path) {
 			t.Error("Settings window rejected the file drop")
 		}
 	})

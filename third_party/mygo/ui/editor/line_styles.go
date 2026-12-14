@@ -3,8 +3,6 @@ package editor
 import (
 	"slices"
 	"sort"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // LineStyle draws a line's text in another font, as a heading's in a
@@ -14,7 +12,7 @@ type LineStyle struct {
 	// Line is the line it styles, from 0.
 	Line int
 	// Font is the line's font. Its zero fields take the editor's.
-	Font ui.Font
+	Font Font
 	// LineHeight is the height of the line's rows as a multiple of its
 	// font's size, as State.LineHeight; 0 takes the editor's.
 	LineHeight float32
@@ -36,7 +34,7 @@ type appLineStyle struct {
 // lineStyleKey tells apart the views that lay out styled lines: one for
 // each font and line height.
 type lineStyleKey struct {
-	font             ui.Font
+	font             Font
 	height           float32
 	left, right      float32
 	regularWeightFor TokenKind
@@ -118,12 +116,6 @@ func (v *view) styledView(s LineStyle) *view {
 	if f.Features == "" {
 		f.Features = v.font.Features
 	}
-	if f.Lang == "" {
-		f.Lang = v.font.Lang
-	}
-	if !f.Thicken {
-		f.Thicken = v.font.Thicken
-	}
 	height := s.LineHeight
 	if height <= 0 {
 		height = v.lineHeight / v.font.Size
@@ -145,7 +137,9 @@ func (v *view) styledView(s LineStyle) *view {
 	child.buf, child.text, child.version, child.hl = v.buf, v.text, v.version, v.hl
 	child.repls, child.inlays = v.repls, v.inlays
 	child.setStyle(f, height, v.scale, v.tabSize)
-	child.setTheme(v.theme)
+	if child.theme != v.theme {
+		child.setTheme(v.theme)
+	}
 	child.leftInset, child.rightInset = left, right
 	child.setWrap(v.wrap, max(0, v.wrapWidth-left-right))
 	child.setTextAlign(v.align, max(0, v.alignWidth-left-right))
@@ -185,20 +179,26 @@ func (v *view) moveLineStyles(cs []change) {
 	for i := range v.lineStyles {
 		v.lineStyles[i].at = mapOffset(v.lineStyles[i].at, cs, biasRight)
 	}
-	if len(v.lineStyles) > 0 {
-		v.stylesDirty = true
-	}
 }
 
 // settleLineStyles finds the lines of the styles after edits moved them,
 // keeping the first of those that came to one line.
 func (v *view) settleLineStyles() {
+	changed := false
 	for i := range v.lineStyles {
 		s := &v.lineStyles[i]
-		s.Line = v.text.LineOf(s.at)
+		line := v.text.LineOf(s.at)
+		if line != s.Line {
+			s.Line = line
+			changed = true
+		}
 		s.at = v.text.LineStart(s.Line)
 	}
+	prev := len(v.lineStyles)
 	v.lineStyles = slices.CompactFunc(v.lineStyles, func(a, b appLineStyle) bool { return a.Line == b.Line })
+	if changed || len(v.lineStyles) != prev {
+		v.stylesDirty = true
+	}
 }
 
 // rowHeight returns the height of line's rows.

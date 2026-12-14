@@ -121,7 +121,7 @@ func TestCommandBarAndControlTabPresentDocumentsFromSettings(t *testing.T) {
 	var resultVisible bool
 	mygo.RunOnMain(func() {
 		app.Frame()
-		_, resultVisible = app.AccessByRole(ui.RoleOption, query)
+		_, resultVisible = app.AccessByRole(ui.RoleListItem, query)
 	})
 	if !resultVisible {
 		t.Fatalf("workspace search result %q is not visible", query)
@@ -182,8 +182,8 @@ func TestOpenFolderRevealsFilesFromHome(t *testing.T) {
 			host := w.host
 			showHomeFromSettings(t, host, w, app)
 			mygo.RunOnMain(func() {
-				w.shell.hideSidebar = probe.hideSidebar
-				w.shell.outline = probe.outline
+				w.shell.setHideSidebar(probe.hideSidebar)
+				w.shell.setOutline(probe.outline)
 			})
 			root := t.TempDir()
 			if probe.documentName != "" {

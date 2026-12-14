@@ -7,8 +7,11 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/review"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+var diffLayout = portrait.Resolve(portrait.DefaultSpace, false).Diff
 
 type diffSides struct{ before, after string }
 
@@ -34,70 +37,116 @@ func (m *diffMarks) add(glyphs string, word string) {
 	}
 }
 
-func drawDiff(c *ui.Context, hunks []review.DiffHunk, decisions map[string]review.HunkDecision) {
-	drawDiffSides(c, hunks, decisions, diffSides{})
+func drawDiff(hunks []review.DiffHunk, decisions map[string]review.HunkDecision) {
+	drawDiffSidesWithVer(hunks, decisions, nil, diffSides{})
 }
 
-func drawDiffSides(c *ui.Context, hunks []review.DiffHunk, decisions map[string]review.HunkDecision, sides diffSides) {
+func drawDiffSides(hunks []review.DiffHunk, decisions map[string]review.HunkDecision, sides diffSides) {
+	drawDiffSidesWithVer(hunks, decisions, nil, sides)
+}
+
+func drawDiffSidesWithVer(hunks []review.DiffHunk, decisions map[string]review.HunkDecision, ver *ui.Signal[uint64], sides diffSides) {
 	if len(hunks) == 0 {
-		portrait.Type.UI.Apply(ui.Text(c, "No changes.")).TextColor(portrait.Colors.Ink)
+		ui.Text("No changes.").Style(portrait.Type.UI.Attr(), style.TextColor(style.Palette.Text))
 		return
 	}
-	ui.Scroll(c).MaxHeight(portrait.Diff.PanelMax).MinHeight(portrait.Diff.PanelMin).Label("Document diff").Children(func() {
-		ui.Column(c).Gap(8).Children(func() {
-			for _, h := range hunks {
-				drawHunk(c.Key(h.ID), h, decisions, sides)
+	if decisions != nil && ver == nil {
+		ver = ui.NewSignal(uint64(0))
+	}
+	ui.ScrollView().Style(style.MaxHeight(diffLayout.PanelMax), style.MinHeight(diffLayout.PanelMin)).Label("Document diff").Children(func() {
+		ui.Column().Style(style.Gap(8)).Children(func() {
+			for i, h := range hunks {
+				drawHunk(i, h, decisions, ver, sides)
 			}
 		})
 	})
 }
 
-func drawHunk(c *ui.Context, h review.DiffHunk, decisions map[string]review.HunkDecision, sides diffSides) {
-	border := portrait.Colors.Line
-	if h.Conflict {
-		border = portrait.Colors.Danger
+func drawHunk(index int, h review.DiffHunk, decisions map[string]review.HunkDecision, ver *ui.Signal[uint64], sides diffSides) {
+	key := h.ID
+	if key == "" {
+		key = strconv.Itoa(index)
 	}
+	borderColor := portrait.BorderColorStyle(func(t *portrait.Tokens) style.Color {
+		if h.Conflict {
+			return t.Colors.Danger
+		}
+		return t.Colors.Line
+	})
 	marks := hunkMarks(h.Lines, sides)
-	ui.Column(c).Border(0.5, border).Radius(portrait.Diff.Radius).Clip().Background(portrait.Colors.Paper).Children(func() {
-		ui.Row(c).Wrap().Gap(6).Padding(5, 8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-			BorderWidth(0, 0, 1, 0).BorderColor(portrait.Colors.Line).Children(func() {
-			portrait.Diff.Range.Apply(ui.Text(c, h.Header)).TextColor(portrait.Colors.Ink3).FontFeatures("tnum")
+	ui.Column().Key(key).Style(
+		style.BorderWidth(0.5),
+		borderColor,
+		style.Radius(diffLayout.Radius),
+		style.Overflow(style.Clip),
+		portrait.BackgroundStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Paper }),
+	).Children(func() {
+		ui.Row().Style(
+			style.Wrap(true),
+			style.Gap(6),
+			style.Padding(5, 8),
+			style.Align(style.Center),
+			style.Justify(style.SpaceBetween),
+			portrait.BorderColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Line }),
+			style.BorderWidth(0, 0, 1, 0),
+		).Children(func() {
+			ui.Text(h.Header).Style(
+				diffLayout.Range.Attr(),
+				portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Ink3 }),
+				style.FontFeatures("tnum"),
+			)
 			if h.Conflict {
 				conflict := "Conflict"
 				if h.ConflictReason != "" {
 					conflict += ": " + h.ConflictReason
 				}
-				portrait.Diff.Conflict.Apply(ui.Text(c, conflict)).Wrap().Role(ui.RoleStatus).FontWeight(500).TextColor(portrait.Colors.Danger)
+				ui.Text(conflict).Style(
+					diffLayout.Conflict.Attr(),
+					style.Wrap(true),
+					style.FontWeight(500),
+					portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Danger }),
+				).Role(ui.RoleStatus)
 			}
 			if decisions != nil {
-				hunkButtons(c, h, decisions)
+				hunkButtons(h, decisions, ver)
 			}
 		})
-		ui.Column(c).Role(ui.RoleGroup).Label("Hunk " + h.Header).Children(func() {
+		ui.Column().Role(ui.RoleGroup).Label("Hunk " + h.Header).Children(func() {
 			for i, line := range h.Lines {
-				diffLine(c.Key(i), line, marks[i])
+				diffLine(i, line, marks[i])
 			}
 		})
 	})
 }
 
-func diffLine(c *ui.Context, line review.DiffLine, marks diffMarks) {
-	sigil, sigilInk, tint := " ", portrait.Colors.Ink3, ui.Transparent
+func diffLine(index int, line review.DiffLine, marks diffMarks) {
+	sigil := " "
+	var sigilColor, tint style.Attr
 	switch line.Kind {
 	case review.DiffLineInsert:
-		sigil, sigilInk, tint = "+", portrait.Colors.Success, portrait.Diff.Insert
+		sigil = "+"
+		sigilColor = portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Success })
+		tint = portrait.BackgroundStyle(func(t *portrait.Tokens) style.Color { return t.Diff.Insert })
 	case review.DiffLineDelete:
-		sigil, sigilInk, tint = "−", portrait.Colors.Danger, portrait.Diff.Delete
-	}
-	text := func(s string) ui.Element {
-		return portrait.Diff.Lines.Apply(ui.Text(c, s))
+		sigil = "−"
+		sigilColor = portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Danger })
+		tint = portrait.BackgroundStyle(func(t *portrait.Tokens) style.Color { return t.Diff.Delete })
+	default:
+		sigilColor = portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Ink3 })
+		tint = style.Background(style.Transparent)
 	}
 	number := func(n int) {
 		label := ""
 		if n > 0 {
 			label = strconv.Itoa(n)
 		}
-		text(label).Width(portrait.Diff.NumberWidth).TextAlign(ui.End).FontFeatures("tnum").TextColor(portrait.Colors.Ink2).AccessHidden(true)
+		ui.Text(label).Style(
+			diffLayout.Lines.Attr(),
+			style.Width(diffLayout.NumberWidth),
+			style.TextAlign(style.End),
+			style.FontFeatures("tnum"),
+			portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Ink2 }),
+		).AccessHidden(true)
 	}
 	desc := "Unchanged, lines " + strconv.Itoa(line.OldLine) + "→" + strconv.Itoa(line.NewLine)
 	switch line.Kind {
@@ -107,21 +156,41 @@ func diffLine(c *ui.Context, line review.DiffLine, marks diffMarks) {
 		desc = "Removed, line " + strconv.Itoa(line.OldLine)
 	}
 	desc = marks.describe(desc)
-	ui.Row(c).Gap(4).Padding(1, 6).Background(tint).Children(func() {
+	ui.Row().Key(index).Style(style.Gap(4), style.Padding(1, 6), tint).Children(func() {
 		number(line.OldLine)
 		number(line.NewLine)
-		text(sigil).Width(portrait.Diff.SigilWidth).TextAlign(ui.Center).TextColor(sigilInk).AccessHidden(true)
-		content := text(line.Text).Wrap().Grow(1).Shrink(1).MinWidth(0).TextColor(portrait.Colors.Ink)
+		ui.Text(sigil).Style(
+			diffLayout.Lines.Attr(),
+			style.Width(diffLayout.SigilWidth),
+			style.TextAlign(style.Center),
+			sigilColor,
+		).AccessHidden(true)
+		content := ui.Text(line.Text).Style(
+			diffLayout.Lines.Attr(),
+			style.Wrap(true),
+			style.Grow(1),
+			style.Shrink(1),
+			style.MinWidth(0),
+			portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Ink }),
+		)
 		if line.Text == "" {
 			content.Role(ui.RoleText).Label(desc)
 		} else {
 			content.Selectable().Description(desc)
 		}
 		if marks.glyphs != "" {
-			text(marks.glyphs).Shrink(0).TextColor(portrait.Colors.Ink3).AccessHidden(true)
+			ui.Text(marks.glyphs).Style(
+				diffLayout.Lines.Attr(),
+				style.NoShrink(true),
+				portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Ink3 }),
+			).AccessHidden(true)
 		}
 		if marks.eof {
-			text("no newline at end").Shrink(0).TextColor(portrait.Colors.Ink3).AccessHidden(true)
+			ui.Text("no newline at end").Style(
+				diffLayout.Lines.Attr(),
+				style.NoShrink(true),
+				portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Ink3 }),
+			).AccessHidden(true)
 		}
 	})
 }
@@ -327,26 +396,36 @@ func trailingRun(body string) string {
 	return body[len(trimmed):]
 }
 
-func hunkButtons(c *ui.Context, h review.DiffHunk, decisions map[string]review.HunkDecision) {
-	group := portrait.Group(c, "Hunk actions", func(g *portrait.GroupBuilder) {
-		if decide(c, g, "Accept", "Accept hunk", decisions[h.ID] == review.HunkAccepted, h.Conflict) {
-			decisions[h.ID] = review.HunkAccepted
-		}
-		if decide(c, g, "Reject", "Reject hunk", decisions[h.ID] == review.HunkRejected, false) {
-			decisions[h.ID] = review.HunkRejected
-		}
-		if decisions[h.ID] != "" && decide(c, g, "Clear", "Clear choice", false, false) {
-			delete(decisions, h.ID)
-		}
+func hunkButtons(h review.DiffHunk, decisions map[string]review.HunkDecision, ver *ui.Signal[uint64]) {
+	ui.Dynamic(func() {
+		_ = ver.Get()
+		group := portrait.Group("Hunk actions", func(g *portrait.GroupBuilder) {
+			decide(g, "Accept", "Accept hunk", decisions[h.ID] == review.HunkAccepted, h.Conflict, func() {
+				decisions[h.ID] = review.HunkAccepted
+				ver.Set(ver.Peek() + 1)
+			})
+			decide(g, "Reject", "Reject hunk", decisions[h.ID] == review.HunkRejected, false, func() {
+				decisions[h.ID] = review.HunkRejected
+				ver.Set(ver.Peek() + 1)
+			})
+			if decisions[h.ID] != "" {
+				decide(g, "Clear", "Clear choice", false, false, func() {
+					delete(decisions, h.ID)
+					ver.Set(ver.Peek() + 1)
+				})
+			}
+		})
+		group.Style(portrait.SurfaceStyle(func(t *portrait.Tokens) portrait.Surface { return t.Materials.Raised }))
 	})
-	portrait.Materials.Raised.Apply(group)
 }
 
-func decide(c *ui.Context, g *portrait.GroupBuilder, title, label string, selected, disabled bool) bool {
-	b := portrait.ButtonWith(c, title, label, portrait.ButtonSpec{Look: portrait.ActionSecondary, Selected: selected}).Disabled(disabled)
+func decide(g *portrait.GroupBuilder, title, label string, selected, disabled bool, onClick func()) {
+	b := portrait.ButtonWith(title, label, portrait.ButtonSpec{Look: portrait.ActionSecondary, Selected: selected}).Disabled(disabled)
 	if disabled {
-		b.Opacity(0.5)
+		b.Style(style.Opacity(0.5))
+	}
+	if onClick != nil {
+		b.OnClick(onClick)
 	}
 	g.Add(b)
-	return b.Clicked()
 }

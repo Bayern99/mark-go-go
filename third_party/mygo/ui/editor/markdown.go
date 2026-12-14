@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/egoist/mygo/ui/syntax"
 )
 
 // markdownLine holds the parsed blockquote and list prefix of a Markdown
@@ -209,7 +211,7 @@ func unwrapTokenHighlighter(h Highlighter) (*tokenHighlighter, bool) {
 func (ed *editor) markdownFenced(line int) bool {
 	if h, ok := unwrapTokenHighlighter(ed.highlighter()); ok {
 		if state, final := h.stateOf(line); final {
-			return state&mdFence != 0
+			return syntax.MarkdownFenced(state)
 		}
 	}
 	l := ed.language()
@@ -221,5 +223,5 @@ func (ed *editor) markdownFenced(line int) bool {
 	for i := 0; i < line; i++ {
 		_, state = l.Tokenizer.Tokenize(r.Line(i), state, nil)
 	}
-	return state&mdFence != 0
+	return syntax.MarkdownFenced(state)
 }

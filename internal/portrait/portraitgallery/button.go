@@ -61,13 +61,13 @@ func init() {
 	register(Definition{Name: IconButton, Role: ui.RoleButton, Label: "Toggle sidebar", LongLabel: "显示或隐藏文档导航侧栏", build: buttonCell})
 }
 
-func buttonCell(c *ui.Context, cell Cell) ui.Element {
+func buttonCell(cell Cell) ui.Element {
 	label := labelFor(cell)
 	spec := portrait.ButtonSpec{Loading: cell.State == Loading, Selected: cell.State == Selected}
 	if cell.Component == IconButton {
 		spec.Look = portrait.Raised
 		spec.Leading = portrait.IconSidebar
-		return controlState(portrait.ButtonWith(c, "", label, spec), cell)
+		return controlState(portrait.ButtonWith("", label, spec), cell)
 	}
 	for _, axis := range buttonAxes {
 		if axis.name == cell.Component {
@@ -75,9 +75,9 @@ func buttonCell(c *ui.Context, cell Cell) ui.Element {
 			spec.Size = axis.size
 			if axis.look == portrait.Quiet {
 				spec.Leading = portrait.IconGear
-				return controlState(portrait.ButtonWith(c, "", label, spec), cell)
+				return controlState(portrait.ButtonWith("", label, spec), cell)
 			}
-			return controlState(portrait.ButtonWith(c, label, label, spec), cell)
+			return controlState(portrait.ButtonWith(label, label, spec), cell)
 		}
 	}
 	panic("portraitgallery: not a button: " + string(cell.Component))

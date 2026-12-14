@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -10,41 +11,86 @@ const (
 	scrollContentInset float32 = 3
 )
 
-func panel(c *ui.Context, docked bool) ui.Element {
-	e := ui.Column(c).Fill().Padding(portrait.Shell.PageInset).Gap(6).Radius(portrait.Shell.PageRadius).Clip()
+var (
+	panelBaseStyle = s.Of(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Padding(portrait.Shell.PageInset),
+		s.Gap(6),
+		s.Radius(portrait.Shell.PageRadius),
+		s.Overflow(s.Clip),
+	)
+	panelDockedPadStyle = s.Padding(hairlineHeight, portrait.Shell.PageInset, portrait.Shell.PageInset, portrait.Shell.PageInset)
+	paperPageBaseStyle  = s.Of(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.MinWidth(0),
+		s.Radius(portrait.Shell.PageRadius),
+		s.Overflow(s.Clip),
+	)
+)
+
+func panel(docked bool) ui.Element {
+	e := ui.Column().Style(panelBaseStyle)
 	if docked {
-		e.Padding(hairlineHeight, portrait.Shell.PageInset, portrait.Shell.PageInset, portrait.Shell.PageInset)
-		portrait.Materials.Page.Apply(e)
+		e.Style(panelDockedPadStyle, portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface {
+			return tok.Materials.Page
+		}))
 	}
 	return e
 }
 
-func paperPage(c *ui.Context) ui.Element {
-	return portrait.Materials.Page.Apply(ui.Column(c).Fill().MinWidth(0).Radius(portrait.Shell.PageRadius).Clip())
+func paperPage() ui.Element {
+	return ui.Column().Style(paperPageBaseStyle, portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface {
+		return tok.Materials.Page
+	}))
+}
+
+func toneAlert(c *ui.Context, tone func(*portrait.Tokens) portrait.Tone, title, body string) {
+	ui.Dynamic(func() {
+		portrait.Alert(tone(portrait.TokensOf(c)), title, body)
+	})
+}
+
+func tokensPeek(c *ui.Context) *portrait.Tokens {
+	return ui.Untrack(func() *portrait.Tokens { return portrait.TokensOf(c) })
+}
+
+func themeDark(c *ui.Context) bool {
+	return portrait.TokensOf(c).Dark
 }
 
 const scrollEdgeFade float32 = 0.02
 
 func applyScrollEdgeMask(el ui.Element, angle float32, scroll *ui.ScrollState) ui.Element {
-	if scroll != nil && (scroll.Y > 1 || scroll.MaxY-scroll.Y > 1) {
-		el.MaskLinearGradient(scrollEdgeMask(angle, scroll))
+	if scroll == nil {
+		return el
 	}
+	c := ui.Current()
+	ui.Effect(func() {
+		topFade := scroll.Y() > 1
+		bottomFade := scroll.MaxY()-scroll.Y() > 1
+		if !topFade && !bottomFade {
+			el.Mask()
+			return
+		}
+		tok := portrait.TokensOf(c)
+		el.Mask(ui.Mask{Image: scrollEdgeMask(angle, tok.Colors.Paper, topFade, bottomFade)})
+	})
 	return el
 }
 
 type scrollMaskKey struct {
 	angle      float32
-	paper      ui.Color
+	paper      s.Color
 	topFade    bool
 	bottomFade bool
 }
 
 var scrollMaskCache = map[scrollMaskKey]ui.LinearGradient{}
 
-func scrollEdgeMask(angle float32, scroll *ui.ScrollState) ui.LinearGradient {
-	topFade := scroll != nil && scroll.Y > 1
-	bottomFade := scroll != nil && scroll.MaxY-scroll.Y > 1
-	k := scrollMaskKey{angle: angle, paper: portrait.Colors.Paper, topFade: topFade, bottomFade: bottomFade}
+func scrollEdgeMask(angle float32, paper s.Color, topFade, bottomFade bool) ui.LinearGradient {
+	k := scrollMaskKey{angle: angle, paper: paper, topFade: topFade, bottomFade: bottomFade}
 	if cached, ok := scrollMaskCache[k]; ok {
 		return cached
 	}
@@ -59,10 +105,10 @@ func scrollEdgeMask(angle float32, scroll *ui.ScrollState) ui.LinearGradient {
 		bottom = 1 - scrollEdgeFade
 	}
 	grad := ui.LinearGradient{Angle: angle, Stops: []ui.GradientStop{
-		{Color: ui.Transparent, At: 0},
-		{Color: portrait.Colors.Paper, At: top},
-		{Color: portrait.Colors.Paper, At: bottom},
-		{Color: ui.Transparent, At: 1},
+		{Color: s.Transparent, At: 0},
+		{Color: paper, At: top},
+		{Color: paper, At: bottom},
+		{Color: s.Transparent, At: 1},
 	}}
 	scrollMaskCache[k] = grad
 	return grad

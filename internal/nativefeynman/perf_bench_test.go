@@ -11,6 +11,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -72,7 +73,7 @@ func benchSettingsPanel(root string, host settingsCLI) *panel {
 		window:      &nativeui.Window{},
 		settingsCLI: host,
 		state:       newPaneState(root),
-		collapsed:   make(map[string]*bool),
+		collapsed:   make(map[string]*ui.Signal[bool]),
 		readiness:   ready,
 		readinessFn: func() readiness.Readiness { return ready },
 		spawnFn:     func(run func()) { run() },
@@ -137,11 +138,11 @@ func benchModelPicker200() researchPicker {
 }
 
 func BenchmarkFeynmanModelPopoverOpen200Models(b *testing.B) {
-	p := &panel{collapsed: make(map[string]*bool)}
+	p := &panel{collapsed: make(map[string]*ui.Signal[bool])}
 	picker := benchModelPicker200()
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Justify(ui.End).Padding(20).Children(func() {
-			p.configPicker(c, picker)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End), s.Padding(20)).Children(func() {
+			p.configPicker(picker)
 		})
 	}, 420, 500)
 	app.Frame()
@@ -176,9 +177,9 @@ func BenchmarkFeynmanChatMessagesFrame(b *testing.B) {
 		)
 	}
 	p.state.messages = msgs
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			p.chat(c)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			p.chat()
 		})
 	}, 420, 720)
 	app.Frame()

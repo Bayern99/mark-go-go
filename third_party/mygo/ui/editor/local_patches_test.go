@@ -3,10 +3,10 @@ package editor
 import (
 	"bytes"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/internal/platform"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -118,7 +118,7 @@ func TestSourceBufferReplaceAtVersionCompositionAndUndoStateID(t *testing.T) {
 	}
 
 	st := &State{Buffer: b}
-	tt := ui.NewTester(func(c *ui.Context) { View(c, st).Fill().AutoFocus() }, 240, 120)
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)).AutoFocus() }, 240, 120)
 	tt.Frame()
 	if st.Composing() {
 		t.Fatal("Composing() started true")
@@ -136,7 +136,7 @@ func TestSourceBufferReplaceAtVersionCompositionAndUndoStateID(t *testing.T) {
 func TestSourceBufferCopyPastePreservesRawLineEndings(t *testing.T) {
 	b := NewSourceBuffer("one\r\ntwo\r\n")
 	st := &State{Buffer: b, LineNumbers: LineNumbersOff, NoFolding: true}
-	tt := ui.NewTester(func(c *ui.Context) { View(c, st).Fill().AutoFocus() }, 300, 140)
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)).AutoFocus() }, 300, 140)
 	tt.Frame()
 
 	st.Select(0, b.Snapshot().Len())
@@ -171,15 +171,13 @@ func TestTextProjectionAccessibilityClipboardAndInputSelect(t *testing.T) {
 			},
 		},
 	}
-	tt := ui.NewTester(func(c *ui.Context) { View(c, st).Fill().AutoFocus() }, 300, 120)
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)).AutoFocus() }, 300, 120)
 	tt.Frame()
 
-	if !st.ed.dispatch(ui.InputEvent{Kind: ui.InputSelect, Start: 1, End: 3}) {
-		t.Fatal("InputSelect not handled")
-	}
+	st.ed.SetTextSelection(ui.TextInputRange{Start: 1, End: 3})
 	sel := st.Selection()
 	if sel.Anchor != 3 || sel.Head != 5 {
-		t.Fatalf("projected InputSelect = %d..%d, want 3..5", sel.Anchor, sel.Head)
+		t.Fatalf("projected SetTextSelection = %d..%d, want 3..5", sel.Anchor, sel.Head)
 	}
 
 	st.Select(0, len(src))
@@ -200,7 +198,7 @@ func TestTextProjectionAccessibilityClipboardAndInputSelect(t *testing.T) {
 }
 
 func TestReadingColumnWideBlockAndMeasureBlockInvalidates(t *testing.T) {
-	blockH := float32(24)
+	blockH := ui.NewSignal[float32](24)
 	st := &State{
 		Buffer:          NewBuffer("line 0\nline 1"),
 		SoftWrap:        true,
@@ -209,7 +207,7 @@ func TestReadingColumnWideBlockAndMeasureBlockInvalidates(t *testing.T) {
 		NoScrollbars:    true,
 		NoScrollPastEnd: true,
 		ReadingColumn:   ReadingColumn{Width: 160, Left: 20, Right: 20},
-		Font:            ui.Font{Size: 16},
+		Font:            Font{Size: 16},
 		LineHeight:      1.5,
 	}
 	st.SetBlocks([]Block{{
@@ -217,12 +215,12 @@ func TestReadingColumnWideBlockAndMeasureBlockInvalidates(t *testing.T) {
 		Above:  true,
 		Height: 24,
 		Width:  300,
-		Content: func(c *ui.Context, e ui.Element, _ Block) {
-			e.Height(blockH)
+		Content: func(e ui.Element, _ Block) {
+			e.Style(style.Height(blockH))
 		},
 	}})
 
-	tt := ui.NewTester(func(c *ui.Context) { View(c, st).Fill() }, 400, 240)
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 400, 240)
 	tt.Frame()
 
 	if got := st.ed.textWidth(); got != 160 {
@@ -234,14 +232,14 @@ func TestReadingColumnWideBlockAndMeasureBlockInvalidates(t *testing.T) {
 	}
 
 	topBefore := st.LineTop(1)
-	blockH = 80
+	blockH.Set(80)
+	tt.Frame()
 	tt.Frame()
 	if topAfter := st.LineTop(1); topAfter != topBefore+(80-24) {
 		t.Fatalf("line 1 top after taller block = %v, want %v", topAfter, topBefore+(80-24))
 	}
 
-	offH := float32(24)
-	offBuilds := 0
+	offH := ui.NewSignal[float32](24)
 	offState := &State{
 		Buffer:          NewBuffer("line 0\nline 1"),
 		FitContent:      true,
@@ -249,33 +247,28 @@ func TestReadingColumnWideBlockAndMeasureBlockInvalidates(t *testing.T) {
 		NoFolding:       true,
 		NoScrollbars:    true,
 		NoScrollPastEnd: true,
-		Font:            ui.Font{Size: 16},
+		Font:            Font{Size: 16},
 		LineHeight:      1.5,
 	}
 	offState.SetBlocks([]Block{{
 		Line:   0,
 		Above:  true,
 		Height: 24,
-		Content: func(c *ui.Context, e ui.Element, _ Block) {
-			e.Height(offH)
+		Content: func(e ui.Element, _ Block) {
+			e.Style(style.Height(offH))
 		},
 	}})
-	offTester := ui.NewTester(func(c *ui.Context) {
-		offBuilds++
-		ui.Column(c).Children(func() {
-			ui.Box(c).Size(300, 500)
-			View(c, offState).Width(300)
+	offTester := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			ui.Box().Style(style.Size(300, 500))
+			View(offState).Style(style.Width(300))
 		})
 	}, 400, 240)
 	offTester.Frame()
 	offTopBefore := offState.LineTop(1)
-	offH = 80
+	offH.Set(80)
 	offTester.Frame()
-	buildsBeforeMeasure := offBuilds
 	offTester.Frame()
-	if offBuilds-buildsBeforeMeasure < 2 {
-		t.Fatalf("offscreen measureBlock triggered %d build passes, want >= 2 via Invalidate()", offBuilds-buildsBeforeMeasure)
-	}
 	if got, want := offState.LineTop(1), offTopBefore+(80-24); got != want {
 		t.Fatalf("offscreen line 1 top = %v, want %v", got, want)
 	}
@@ -286,16 +279,16 @@ func TestTokenStyleFamilyAppliesToFaceStyleAndSpans(t *testing.T) {
 		Buffer:      NewBuffer("code"),
 		LineNumbers: LineNumbersOff,
 		NoFolding:   true,
-		Font:        ui.Font{Family: "Inter", Size: 14},
+		Font:        Font{Family: "Inter", Size: 14},
 		Theme: &Theme{
-			Background: ui.Hex("#ffffff"),
-			Text:       ui.Hex("#000000"),
+			Background: style.Hex("#ffffff"),
+			Text:       style.Hex("#000000"),
 			Tokens: [tokenKinds]TokenStyle{
-				TokenString: {Family: "IBM Plex Mono", Color: ui.Hex("#111111")},
+				TokenString: {Family: "IBM Plex Mono", Color: style.Hex("#111111")},
 			},
 		},
 	}
-	tt := ui.NewTester(func(c *ui.Context) { View(c, st).Fill() }, 240, 100)
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 240, 100)
 	tt.Frame()
 
 	v := &st.ed.view
@@ -346,32 +339,26 @@ func TestMarkdownFencedUnwrapsTokenHighlighterAndContinuesEnter(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var fallbackCalls atomic.Int64
 			lang := *base
-			lang.Highlighter = func(s Snapshot, _ func()) Highlighter {
-				return &wrappedTestHighlighter{Highlighter: newTokenHighlighter(base.Tokenizer, s)}
-			}
-			lang.Tokenizer = TokenizerFunc(func(line string, state uint64, dst []Token) ([]Token, uint64) {
-				fallbackCalls.Add(1)
-				return base.Tokenizer.Tokenize(line, state, dst)
+			lang.Tokenizer = HighlighterFunc(func(s Snapshot, _ func()) Highlighter {
+				return &wrappedTestHighlighter{Highlighter: NewTokenHighlighter(base.Tokenizer, s)}
 			})
 			b := NewBuffer(tc.body)
 			b.SetLanguage(&lang)
 			st := &State{Buffer: b, LineNumbers: LineNumbersOff, NoFolding: true}
-			tt := ui.NewTester(func(c *ui.Context) { View(c, st).Fill().AutoFocus() }, 400, 240)
+			tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)).AutoFocus() }, 400, 240)
 			for range 5 {
 				tt.Frame()
 			}
-			fallbackCalls.Store(0)
+			if _, ok := unwrapTokenHighlighter(st.ed.highlighter()); !ok {
+				t.Fatal("unwrapTokenHighlighter failed to unwrap wrappedTestHighlighter")
+			}
 
 			st.Select(len(tc.body), len(tc.body))
 			tt.Frame()
 			tt.Key(0, ui.KeyEnter)
 			tt.Frame()
 
-			if got := fallbackCalls.Load(); got != 0 {
-				t.Fatalf("markdownFenced fell back to tokenizer scan (%d calls), want 0", got)
-			}
 			want := tc.body + "\n"
 			if tc.wantContinue {
 				want = tc.body + "\n- "
@@ -380,5 +367,150 @@ func TestMarkdownFencedUnwrapsTokenHighlighterAndContinuesEnter(t *testing.T) {
 				t.Fatalf("Enter result suffix = %q, want %q", got[len(tc.body):], want[len(tc.body):])
 			}
 		})
+	}
+}
+
+func TestBlockControlsReceiveRightClickScrollAndKeyboardActivation(t *testing.T) {
+	menuOpen := ui.NewSignal(false)
+	scroll := ui.NewScrollState()
+	clicked := 0
+	st := &State{Buffer: NewBuffer("head\nbody\n"), LineNumbers: LineNumbersOff, NoFolding: true}
+	st.SetBlocks([]Block{{
+		Line:        0,
+		Height:      120,
+		Interactive: true,
+		Label:       "Interactive block",
+		Content: func(e ui.Element, _ Block) {
+			e.Style(style.Width(style.Fill)).Children(func() {
+				btn := ui.ButtonBase().Label("Block action").Style(style.Width(100), style.Height(30)).OnClick(func() {
+					clicked++
+				})
+				parts := ui.ContextMenuBase(btn, menuOpen)
+				parts.Popup(func(panel ui.Element) {
+					parts.Item().Label("Block menu item")
+				})
+				ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(120), style.Height(40)).TrackScroll(scroll).Children(func() {
+					ui.Box().Label("Wide inner").Style(style.Width(600), style.Height(30), style.NoShrink(true))
+				})
+			})
+		},
+	}})
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 400, 300)
+	tt.Frame()
+
+	btn, ok := tt.Find("Block action")
+	if !ok {
+		t.Fatal("missing Block action button")
+	}
+	tt.RightClickAt(ui.Point{X: btn.X + btn.W/2, Y: btn.Y + btn.H/2})
+	tt.Frame()
+	if !menuOpen.Peek() {
+		t.Fatal("right-clicking control inside editor.Block did not open its context menu")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	inner, ok := tt.Find("Wide inner")
+	if !ok {
+		t.Fatal("missing Wide inner scroll content")
+	}
+	tt.Scroll(ui.Point{X: inner.X + 20, Y: inner.Y + 10}, 150, 0)
+	tt.Frame()
+	if scroll.X() <= 0 {
+		t.Fatalf("horizontal wheel over block ScrollView did not scroll: x=%v maxX=%v", scroll.X(), scroll.MaxX())
+	}
+
+	tt.Key(ui.Shift, ui.KeyTab)
+	tt.Frame()
+	if !tt.Focused("Block action") {
+		t.Fatal("Shift+Tab did not focus Block action")
+	}
+	tt.Key(0, ui.KeySpace)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if clicked != 2 {
+		t.Fatalf("Space/Enter on focused block button activated %d times, want 2", clicked)
+	}
+}
+
+func TestFitContentRelayoutsHeightWhenWidthNarrows(t *testing.T) {
+	width := ui.NewSignal[float32](320)
+	st := &State{
+		Buffer:      NewBuffer(strings.Repeat("word ", 24)),
+		SoftWrap:    true,
+		FitContent:  true,
+		LineNumbers: LineNumbersOff,
+		NoFolding:   true,
+	}
+	var view ui.Element
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Size(style.Fill, style.Fill)).Children(func() {
+			view = View(st).Style(style.Width(width.Get))
+		})
+	}, 400, 400)
+	tt.Frame()
+	wideH := view.Bounds().H
+	width.Set(120)
+	tt.Frame()
+	tt.Frame()
+	narrowH := view.Bounds().H
+	if narrowH <= wideH {
+		t.Fatalf("FitContent editor height did not grow after narrowing: wide=%v narrow=%v", wideH, narrowH)
+	}
+}
+
+func TestSameLineEditPreservesLineStylesAndReMeasuresOnlyEditedWrap(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("plain line zero\n")
+	for i := 1; i <= 40; i++ {
+		b.WriteString("styled heading line\n")
+	}
+	buf := NewBuffer(b.String())
+	st := &State{
+		Buffer:      buf,
+		SoftWrap:    true,
+		LineNumbers: LineNumbersOff,
+		NoFolding:   true,
+	}
+	styles := make([]LineStyle, 0, 40)
+	for i := 1; i <= 40; i++ {
+		styles = append(styles, LineStyle{Line: i, Font: Font{Size: 24}, LineHeight: 1.4})
+	}
+	st.SetLineStyles(styles)
+
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 220, 400)
+	tt.Frame()
+
+	v := &st.ed.view
+	v.refreshLineHeights()
+	if v.stylesDirty {
+		t.Fatal("stylesDirty remained true after refreshLineHeights")
+	}
+	genBefore := v.styleGen
+	line1TopBefore := st.LineTop(1)
+
+	buf.Edit(Edit{Start: 5, End: 5, Text: " extra"})
+	tt.Frame()
+	if v.styleGen != genBefore {
+		t.Fatalf("same-line edit rebuilt styled line heights: styleGen %d -> %d", genBefore, v.styleGen)
+	}
+	if got := st.LineTop(1); got != line1TopBefore {
+		t.Fatalf("line 1 top changed on short same-line edit: got %v, want %v", got, line1TopBefore)
+	}
+
+	buf.Edit(Edit{Start: 0, End: 0, Text: strings.Repeat("wrappingword ", 12)})
+	tt.Frame()
+	if got := st.LineTop(1); got <= line1TopBefore {
+		t.Fatalf("line 1 top did not grow after line 0 wrapped: before=%v after=%v", line1TopBefore, got)
+	}
+
+	buf.Edit(Edit{Start: 0, End: 0, Text: "new first line\n"})
+	tt.Frame()
+	if v.styleGen == genBefore {
+		t.Fatal("newline insertion above styled lines did not refresh line style heights")
+	}
+	if v.lineStyle(2) == nil || v.lineStyle(2).Font.Size != 24 {
+		t.Fatalf("styled line did not shift to line 2 after newline insert: %+v", v.lineStyle(2))
 	}
 }

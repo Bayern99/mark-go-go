@@ -1,6 +1,10 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+)
 
 const (
 	FontHan     = "IBM Plex Sans SC, PingFang SC, Microsoft YaHei UI"
@@ -21,22 +25,25 @@ type TypeStyle struct {
 	Size, Leading, Tracking float32
 }
 
-func (s TypeStyle) In(family string) TypeStyle { s.Family = family; return s }
+func (t TypeStyle) In(family string) TypeStyle { t.Family = family; return t }
 
-func (s TypeStyle) RenderedSize() float32 { return s.Size }
+func (t TypeStyle) RenderedSize() float32 { return t.Size }
 
-func (s TypeStyle) LineHeight() float32 { return s.Leading / s.RenderedSize() }
+func (t TypeStyle) LineHeight() float32 { return t.Leading / t.RenderedSize() }
 
-func (s TypeStyle) Font(weight int) ui.Font {
-	return ui.Font{Family: s.Family, Size: s.RenderedSize(), Weight: weight}
+func (t TypeStyle) Font(weight int) editor.Font {
+	return editor.Font{Family: t.Family, Size: t.RenderedSize(), Weight: weight}
 }
 
-func (s TypeStyle) Apply(e ui.Element) ui.Element {
-	e.Font(s.Family).FontSize(s.RenderedSize()).FixedLineHeight(s.Leading)
-	if s.Tracking != 0 {
-		e.LetterSpacing(s.Tracking)
+func (t TypeStyle) Attr() s.Attr {
+	if t.Tracking != 0 {
+		return s.Of(s.Font(t.Family), s.FontSize(t.RenderedSize()), s.FixedLineHeight(t.Leading), s.LetterSpacing(t.Tracking))
 	}
-	return e
+	return s.Of(s.Font(t.Family), s.FontSize(t.RenderedSize()), s.FixedLineHeight(t.Leading))
+}
+
+func (t TypeStyle) Apply(e ui.Element) ui.Element {
+	return e.Style(t.Attr())
 }
 
 type TypeScale struct {
@@ -65,30 +72,28 @@ var Type = func() TypeScale {
 }()
 
 type Palette struct {
-	Chrome, Paper, Code                                    ui.Color
-	Ink, Ink2, Ink3, Ink4                                  ui.Color
-	Line, LineStrong                                       ui.Color
-	Fill, FillHover, FillStrong                            ui.Color
-	Accent, OnAccent, AccentSoft                           ui.Color
-	Success                                                ui.Color
-	Warn, WarnSoft, Danger, DangerSoft                     ui.Color
-	Note, NoteSoft, Tip, TipSoft, Important, ImportantSoft ui.Color
-	Warning, WarningSoft, Caution, CautionSoft             ui.Color
-	Focus, Scrim, ModalScrim                               ui.Color
+	Chrome, Paper, Code                                    s.Color
+	Ink, Ink2, Ink3, Ink4                                  s.Color
+	Line, LineStrong                                       s.Color
+	Fill, FillHover, FillStrong                            s.Color
+	Accent, OnAccent, AccentSoft                           s.Color
+	Success                                                s.Color
+	Warn, WarnSoft, Danger, DangerSoft                     s.Color
+	Note, NoteSoft, Tip, TipSoft, Important, ImportantSoft s.Color
+	Warning, WarningSoft, Caution, CautionSoft             s.Color
+	Focus, Scrim, ModalScrim                               s.Color
 }
 
-var Colors Palette
-
 var (
-	lightInk = [4]ui.Color{ui.Hex("#1D1B1C"), ui.Hex("#48484D"), ui.Hex("#6E6E73"), ui.Hex("#A1A1A6")}
-	darkInk  = [4]ui.Color{ui.Hex("#F2F3F4"), ui.Hex("#CDD1D3"), ui.Hex("#959DA2"), ui.Hex("#6E6E73")}
-	onLight  = ui.Hex("#FFFFFF")
-	onDark   = ui.Hex("#0E100F")
+	lightInk = [4]s.Color{s.Hex("#1D1B1C"), s.Hex("#48484D"), s.Hex("#6E6E73"), s.Hex("#A1A1A6")}
+	darkInk  = [4]s.Color{s.Hex("#F2F3F4"), s.Hex("#CDD1D3"), s.Hex("#959DA2"), s.Hex("#6E6E73")}
+	onLight  = s.Hex("#FFFFFF")
+	onDark   = s.Hex("#0E100F")
 )
 
-func paletteFor(s Scheme, dark bool) Palette {
+func paletteFor(sc Scheme, dark bool) Palette {
 	ink, on, veil, soft, focus := lightInk, onLight, black, float32(0.1), float32(0.28)
-	scrim, modal := ui.RGBA(29, 27, 28, 0.08), ui.RGBA(29, 27, 28, 0.12)
+	scrim, modal := s.RGBA(29, 27, 28, 0.08), s.RGBA(29, 27, 28, 0.12)
 	lines := [5]float32{0.08, 0.16, 0.045, 0.07, 0.11}
 	if dark {
 		ink, on, veil, soft, focus = darkInk, onDark, white, 0.16, 0.4
@@ -96,33 +101,33 @@ func paletteFor(s Scheme, dark bool) Palette {
 		lines = [5]float32{0.10, 0.20, 0.055, 0.09, 0.14}
 	}
 	return Palette{
-		Chrome: s.Paper.Mix(ink[0], 0.05), Paper: s.Paper, Code: s.Code,
+		Chrome: sc.Paper.Mix(ink[0], 0.05), Paper: sc.Paper, Code: sc.Code,
 		Ink: ink[0], Ink2: ink[1], Ink3: ink[2], Ink4: ink[3],
 		Line: veil(lines[0]), LineStrong: veil(lines[1]),
 		Fill: veil(lines[2]), FillHover: veil(lines[3]), FillStrong: veil(lines[4]),
-		Accent: s.Accent, OnAccent: on, AccentSoft: s.Accent.Alpha(soft),
-		Success: s.Success,
-		Warn:    s.Warn, WarnSoft: s.Warn.Alpha(soft - 0.01),
-		Danger: s.Danger, DangerSoft: s.Danger.Alpha(soft - 0.02),
-		Note: s.Accent, NoteSoft: s.Accent.Alpha(soft),
-		Tip: s.Success, TipSoft: s.Success.Alpha(soft),
-		Important: importantTone.ForAppearance(dark).Mix(s.Accent, 0.12), ImportantSoft: importantTone.ForAppearance(dark).Mix(s.Accent, 0.12).Alpha(soft),
-		Warning: s.Warn, WarningSoft: s.Warn.Alpha(soft - 0.01),
-		Caution: s.Danger, CautionSoft: s.Danger.Alpha(soft - 0.02),
-		Focus: s.Accent.Alpha(focus), Scrim: scrim, ModalScrim: modal,
+		Accent: sc.Accent, OnAccent: on, AccentSoft: sc.Accent.Alpha(soft),
+		Success: sc.Success,
+		Warn:    sc.Warn, WarnSoft: sc.Warn.Alpha(soft - 0.01),
+		Danger: sc.Danger, DangerSoft: sc.Danger.Alpha(soft - 0.02),
+		Note: sc.Accent, NoteSoft: sc.Accent.Alpha(soft),
+		Tip: sc.Success, TipSoft: sc.Success.Alpha(soft),
+		Important: importantTone.ForAppearance(dark).Mix(sc.Accent, 0.12), ImportantSoft: importantTone.ForAppearance(dark).Mix(sc.Accent, 0.12).Alpha(soft),
+		Warning: sc.Warn, WarningSoft: sc.Warn.Alpha(soft - 0.01),
+		Caution: sc.Danger, CautionSoft: sc.Danger.Alpha(soft - 0.02),
+		Focus: sc.Accent.Alpha(focus), Scrim: scrim, ModalScrim: modal,
 	}
 }
 
-var importantTone = paletteTone{Light: ui.Hex("#8250DF"), Dark: ui.Hex("#C4B5FD")}
+var importantTone = paletteTone{Light: s.Hex("#8250DF"), Dark: s.Hex("#C4B5FD")}
 
-type paletteTone struct{ Light, Dark ui.Color }
+type paletteTone struct{ Light, Dark s.Color }
 
-func (t paletteTone) ForAppearance(dark bool) ui.Color {
+func (t paletteTone) ForAppearance(dark bool) s.Color {
 	if dark {
 		return t.Dark
 	}
 	return t.Light
 }
 
-func black(a float32) ui.Color { return ui.RGBA(0, 0, 0, a) }
-func white(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
+func black(a float32) s.Color { return s.RGBA(0, 0, 0, a) }
+func white(a float32) s.Color { return s.RGBA(255, 255, 255, a) }

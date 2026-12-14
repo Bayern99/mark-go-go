@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 const (
@@ -83,29 +83,31 @@ var tokenProvenance = func() map[string]string {
 }()
 
 func TestEveryTokenDeclaresProvenance(t *testing.T) {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	ed := portrait.EditorFor(16, 13, 624)
 	actual := make(map[string]struct{})
 	for _, root := range []struct {
 		name  string
 		value any
 	}{
-		{"Colors", portrait.Colors},
-		{"Tones", portrait.Tones},
+		{"Colors", tok.Colors},
+		{"Tones", tok.Tones},
 		{"Radii", portrait.Radii},
 		{"Sizes", portrait.Sizes},
 		{"Type", portrait.Type},
-		{"DefaultSkeleton", portrait.DefaultSkeleton},
-		{"Materials.Card", portrait.Materials.Card},
-		{"Materials.GlassCapsule", portrait.Materials.GlassCapsule},
-		{"Materials.Echo", portrait.Materials.Echo},
+		{"DefaultSkeleton", tok.Skeleton},
+		{"Materials.Card", tok.Materials.Card},
+		{"Materials.GlassCapsule", tok.Materials.GlassCapsule},
+		{"Materials.Echo", tok.Materials.Echo},
 		{"Frame", struct {
 			Inset, InnerRadius float32
 		}{portrait.FrameInset, portrait.FrameInnerRadius}},
 		{"Form", portrait.Form},
 		{"Settings", portrait.Settings},
 		{"Shell", portrait.Shell},
-		{"Editor", portrait.Editor},
+		{"Editor", ed},
 		{"IconSizes", portrait.IconSizes},
-		{"GenUI", portrait.GenUI},
+		{"GenUI", tok.GenUI},
 		{"Motion", portrait.Motion},
 	} {
 		collectTokenPaths(root.name, reflect.ValueOf(root.value), actual)
@@ -137,49 +139,54 @@ func TestEveryTokenDeclaresProvenance(t *testing.T) {
 }
 
 func TestTokensMatchTheirSource(t *testing.T) {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	if got, want := portrait.Radii, (portrait.RadiusScale{XS: 4, S: 6, M: 8, L: 12, XL: 16, Pill: 999, Track: 10, Segment: 8}); got != want {
 		t.Errorf("Radii = %+v, want %+v", got, want)
 	}
 	if got, want := portrait.Sizes, (portrait.SizeScale{Compact: 22, Regular: 28, Large: 32}); got != want {
 		t.Errorf("Sizes = %+v, want %+v", got, want)
 	}
-	if got, want := portrait.Colors.ModalScrim, ui.RGBA(29, 27, 28, 0.12); got != want {
+	if got, want := tok.Colors.ModalScrim, s.RGBA(29, 27, 28, 0.12); got != want {
 		t.Errorf("ModalScrim = %+v, want %+v", got, want)
 	}
 	if got, want := portrait.Type.Heading, portrait.Type.Reading.In(portrait.FontDisplay); got != want {
 		t.Errorf("Heading = %+v, want Reading.In(FontDisplay) = %+v", got, want)
 	}
-	if got, want := portrait.DefaultSkeleton, (portrait.Skeleton{
+	if got, want := tok.Skeleton, (portrait.Skeleton{
 		Period: 1300 * time.Millisecond,
-		Base:   portrait.Colors.Fill,
-		Glint:  ui.RGBA(253, 253, 253, 0.828),
+		Base:   tok.Colors.Fill,
+		Glint:  s.RGBA(253, 253, 253, 0.828),
 	}); got != want {
-		t.Errorf("DefaultSkeleton = %+v, want %+v", got, want)
+		t.Errorf("Skeleton = %+v, want %+v", got, want)
 	}
 	if portrait.FrameInset != 4 || portrait.FrameInnerRadius != portrait.Radii.M || portrait.FrameInnerRadius+portrait.FrameInset != portrait.Radii.L {
 		t.Errorf("Frame tokens = (%v, %v), want (4, %v) with inner+inset = %v", portrait.FrameInset, portrait.FrameInnerRadius, portrait.Radii.M, portrait.Radii.L)
 	}
 
-	if got, want := portrait.Colors.Accent, ui.Hex("#2E5D8C"); got != want {
+	if got, want := tok.Colors.Accent, s.Hex("#2E5D8C"); got != want {
 		t.Errorf("Accent = %+v, want Five Elements' 石青 %+v", got, want)
 	}
-	if got, want := portrait.Colors.Success, ui.Hex("#1A6840"); got != want {
+	if got, want := tok.Colors.Success, s.Hex("#1A6840"); got != want {
 		t.Errorf("Success = %+v, want 荷叶绿 %+v", got, want)
 	}
 
-	accent := expectedTone(portrait.Colors.Accent, portrait.Colors.Accent)
-	neutral := expectedTone(portrait.Colors.Ink, portrait.Colors.Ink2)
-	neutral.Border = portrait.Colors.Line
-	wantTones := portrait.ToneScale{
-		Neutral: neutral,
-		Accent:  accent,
-		Success: expectedTone(portrait.Colors.Success, portrait.Colors.Success),
-		Info:    accent,
-		Warning: expectedTone(portrait.Colors.Warn, portrait.Colors.Warn),
-		Danger:  expectedTone(portrait.Colors.Danger, portrait.Colors.Danger),
-	}
-	if portrait.Tones != wantTones {
-		t.Errorf("Tones = %+v, want %+v", portrait.Tones, wantTones)
+	accent := expectedTone(tok.Colors, tok.Colors.Accent, tok.Colors.Accent)
+	neutral := expectedTone(tok.Colors, tok.Colors.Ink, tok.Colors.Ink2)
+	neutral.Border = tok.Colors.Line
+	for _, tc := range []struct {
+		name      string
+		got, want portrait.Tone
+	}{
+		{"Neutral", tok.Tones.Neutral, neutral},
+		{"Accent", tok.Tones.Accent, accent},
+		{"Success", tok.Tones.Success, expectedTone(tok.Colors, tok.Colors.Success, tok.Colors.Success)},
+		{"Info", tok.Tones.Info, accent},
+		{"Warning", tok.Tones.Warning, expectedTone(tok.Colors, tok.Colors.Warn, tok.Colors.Warn)},
+		{"Danger", tok.Tones.Danger, expectedTone(tok.Colors, tok.Colors.Danger, tok.Colors.Danger)},
+	} {
+		if !sameToneFields(tc.got, tc.want) {
+			t.Errorf("Tones.%s = %+v, want %+v", tc.name, tc.got, tc.want)
+		}
 	}
 
 	assertTokenSources(t, sourceWuxing, "Colors.Accent", "Colors.Paper", "Colors.Success", "Spaces.FiveElements", "Spaces.WoodFire")
@@ -195,11 +202,15 @@ func TestTokensMatchTheirSource(t *testing.T) {
 	)
 }
 
-func expectedTone(solid, ink ui.Color) portrait.Tone {
-	alpha := func(c ui.Color, a float32) ui.Color { return ui.RGBA(c.R, c.G, c.B, a) }
+func sameToneFields(a, b portrait.Tone) bool {
+	return a.Solid == b.Solid && a.OnSolid == b.OnSolid && a.Ink == b.Ink && a.Soft == b.Soft && a.Wash == b.Wash && a.Border == b.Border && a.Ring == b.Ring
+}
+
+func expectedTone(p portrait.Palette, solid, ink s.Color) portrait.Tone {
+	alpha := func(c s.Color, a float32) s.Color { return s.RGBA(c.R, c.G, c.B, a) }
 	return portrait.Tone{
 		Solid:   solid,
-		OnSolid: portrait.Colors.OnAccent,
+		OnSolid: p.OnAccent,
 		Ink:     ink,
 		Soft:    alpha(solid, 0.16),
 		Wash:    alpha(solid, 0.08),
@@ -218,7 +229,7 @@ func assertTokenSources(t *testing.T, want string, paths ...string) {
 }
 
 func collectTokenPaths(path string, value reflect.Value, paths map[string]struct{}) {
-	if value.Kind() == reflect.Struct && value.Type() != reflect.TypeOf(ui.Color{}) && value.Type() != reflect.TypeOf(portrait.TypeStyle{}) {
+	if value.Kind() == reflect.Struct && value.Type() != reflect.TypeOf(s.Color{}) && value.Type() != reflect.TypeOf(portrait.TypeStyle{}) {
 		typ := value.Type()
 		for i := 0; i < value.NumField(); i++ {
 			if typ.Field(i).PkgPath == "" {

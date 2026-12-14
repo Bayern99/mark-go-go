@@ -5,6 +5,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +20,7 @@ type sourceExcerptKey struct {
 }
 
 type sourcePreviewTarget struct {
-	anchor     *ui.Handle
+	anchor     *ui.Element
 	key, label string
 	cardID     string
 	ref        Reference
@@ -30,82 +31,124 @@ type sourcePreviewTarget struct {
 
 const sourceExcerptLimit = 600
 
-func (v *documentView) toggleSourcePreview(key, cardID string) {
-	if v.previewSource.open && v.previewSource.key == key {
-		v.previewSource = sourcePreviewState{}
-		return
+func (v *documentView) previewSourceSignal() *ui.Signal[sourcePreviewState] {
+	if v.previewSourceSig == nil {
+		v.previewSourceSig = ui.NewSignal(v.previewSource)
 	}
-	v.previewSource = sourcePreviewState{key: key, cardID: cardID, open: true}
+	return v.previewSourceSig
 }
 
-func (v *documentView) drawSourcePreview(c *ui.Context, targets []sourcePreviewTarget) {
-	state := &v.previewSource
-	if !state.open {
-		return
+func (v *documentView) setPreviewSource(next sourcePreviewState) {
+	v.previewSource = next
+	if v.previewSourceSig != nil {
+		v.previewSourceSig.Set(next)
 	}
-	target := sourcePreviewTargetForKey(targets, state.key)
-	if target == nil {
-		*state = sourcePreviewState{}
-		return
-	}
-	anchor := c.Resolve(*target.anchor)
-	if !anchor.Valid() {
-		*state = sourcePreviewState{}
-		return
-	}
+}
 
-	pane := v.paneBounds(c)
-	width := min(portrait.Form.PopoverWide, max(0, pane.W-2*portrait.Shell.PageInset))
-	above, maxHeight := notePopoverRoom(pane, anchor)
-	placement := ui.AnchorBottomStart
-	if above {
-		placement = ui.AnchorTopStart
+func (v *documentView) toggleSourcePreview(key, cardID string) {
+	if v.previewSource.open && v.previewSource.key == key {
+		v.setPreviewSource(sourcePreviewState{})
+		return
 	}
-	panel := portrait.PopoverWithSpec(c, anchor, &state.open, portrait.PopoverSpec{
-		Width: width, MaxHeight: maxHeight, Title: target.label, Opaque: true, Placement: placement,
-	}, func() {
-		ui.Column(c).FillWidth().Gap(portrait.Form.Gap).Padding(0, portrait.Form.PadX, portrait.Form.PadX, portrait.Form.PadX).Children(func() {
-			switch {
-			case !target.found:
-				portrait.Alert(c, portrait.Tones.Danger, "Source missing", "This section is no longer in the document.")
-			case target.ref.Hash != "" && !target.section.UnchangedSince(target.ref.Hash):
-				portrait.Alert(c, portrait.Tones.Warning, "Source changed", "This section changed after the view was generated. Open in Markdown to read its current text.")
-			default:
-				if target.ref.Hash == "" {
-					portrait.Type.Meta.Apply(ui.Text(c, "Source version at generation time cannot be verified.")).TextColor(portrait.Colors.Ink3)
-				}
-				portrait.Type.Small.Apply(ui.Text(c, v.excerpt(target.key, target.section))).TextColor(portrait.Colors.Ink2).Selectable()
+	v.setPreviewSource(sourcePreviewState{key: key, cardID: cardID, open: true})
+}
+
+func (v *documentView) drawSourcePreview() {
+	c := ui.Current()
+	stateSig := v.previewSourceSignal()
+	srcRev := v.sourceRevision()
+	readRev := v.readerRevision()
+
+	ui.Watch(func() uint64 {
+		return readRev.Get()
+	}, func(_, _ uint64) {
+		if v.previewSource.open {
+			target := sourcePreviewTargetForKey(v.previewTargets, v.previewSource.key)
+			if target == nil || target.anchor == nil || !target.anchor.Valid() {
+				v.setPreviewSource(sourcePreviewState{})
 			}
-			ui.Row(c).FillWidth().Justify(ui.End).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-				openMarkdown := portrait.ButtonWith(c, "Open in Markdown", "Open in Markdown", portrait.ButtonSpec{
-					Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact, Disabled: !target.found,
+		}
+	})
+
+	ui.Dynamic(func() {
+		state := stateSig.Get()
+		_ = srcRev.Get()
+		_ = readRev.Get()
+		if !state.open {
+			return
+		}
+		target := sourcePreviewTargetForKey(v.previewTargets, state.key)
+		if target == nil || target.anchor == nil || !target.anchor.Valid() {
+			return
+		}
+		anchor := *target.anchor
+		ref, section, found := target.ref, target.section, target.found
+		if r := v.reader(); r != nil && r.surface != nil {
+			if idx := strings.LastIndex(target.key, "/"); idx >= 0 && idx+1 < len(target.key) {
+				sourceID := target.key[idx+1:]
+				ref, section, found = v.source(sourceID)
+			}
+		}
+		pane := v.paneBoundsPeek()
+		width := min(portrait.Form.PopoverWide, max(0, pane.W-2*portrait.Shell.PageInset))
+		above, maxHeight := notePopoverRoom(pane, anchor)
+		placement := popoverPlacement(above)
+		openSig := ui.NewSignal(true)
+		closedByButton := false
+		ui.Watch(openSig.Get, func(open, prev bool) {
+			if prev && !open && !closedByButton {
+				if v.previewSource.open && v.previewSource.key == state.key {
+					v.setPreviewSource(sourcePreviewState{})
+				}
+			}
+		})
+		portrait.PopoverWithSpec(anchor, openSig, portrait.PopoverSpec{
+			Width: width, MaxHeight: maxHeight, Title: target.label, Opaque: true, Placement: placement,
+			OnPanel: func(panel ui.Element) {
+				panel.Label("Source preview: " + target.label)
+				constrainPopoverInPane(panel, anchor, v, portrait.Form.PopoverWide, func(pane ui.Rect) float32 {
+					_, h := notePopoverRoom(pane, anchor)
+					return h
 				})
-				if openMarkdown.Clicked() && target.found {
-					highlightCard(v.reader(), target.node)
-					v.openSourceInMarkdown(target.section)
-					*state = sourcePreviewState{}
+			},
+		}, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(portrait.Form.Gap), s.Padding(0, portrait.Form.PadX, portrait.Form.PadX, portrait.Form.PadX)).Children(func() {
+				switch {
+				case !found:
+					portrait.Alert(portrait.TokensOf(c).Tones.Danger, "Source missing", "This section is no longer in the document.")
+				case ref.Hash != "" && !section.UnchangedSince(ref.Hash):
+					portrait.Alert(portrait.TokensOf(c).Tones.Warning, "Source changed", "This section changed after the view was generated. Open in Markdown to read its current text.")
+				default:
+					if ref.Hash == "" {
+						portrait.Type.Meta.Apply(ui.Text("Source version at generation time cannot be verified.")).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink3 }))
+					}
+					portrait.Type.Small.Apply(ui.Text(v.excerpt(target.key, section))).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink2 })).Selectable()
 				}
-				close := portrait.ButtonWith(c, "", "Close", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Compact, Leading: portrait.IconX})
-				if close.Clicked() {
-					*state = sourcePreviewState{}
-					anchor.Focus()
-				}
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(portrait.Form.Gap), s.Align(s.Center)).Children(func() {
+					openMarkdown := portrait.ButtonWith("Open in Markdown", "Open in Markdown", portrait.ButtonSpec{
+						Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact, Disabled: !found,
+					})
+					openMarkdown.OnClick(func() {
+						if !found {
+							return
+						}
+						highlightCard(v.reader(), target.node)
+						v.openSourceInMarkdown(section)
+						closedByButton = true
+						openSig.Set(false)
+						v.setPreviewSource(sourcePreviewState{})
+					})
+					closeBtn := portrait.ButtonWith("", "Close", portrait.ButtonSpec{Look: portrait.Quiet, Size: portrait.Sizes.Compact, Leading: portrait.IconX})
+					closeBtn.OnClick(func() {
+						closedByButton = true
+						openSig.Set(false)
+						v.setPreviewSource(sourcePreviewState{})
+						anchor.Focus()
+					})
+				})
 			})
 		})
 	})
-	if above {
-		placePopoverAbove(panel, anchor, pane, width, maxHeight)
-	} else {
-		placePopoverBelow(panel, anchor, pane, width, maxHeight)
-	}
-	panel.Label("Source preview: " + target.label)
-	if panel.Dismissed() {
-		restoreFocus := !panel.PressedOutside()
-		*state = sourcePreviewState{}
-		if restoreFocus {
-			anchor.Focus()
-		}
-	}
 }
 
 func (v *documentView) openSourceInMarkdown(section workspace.Section) {

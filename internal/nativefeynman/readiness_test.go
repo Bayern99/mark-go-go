@@ -13,6 +13,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,8 +35,8 @@ func TestFeynmanSettingsShowOneSetupCardWithoutWorkspace(t *testing.T) {
 		CheckedAt:    time.Now(),
 		Action:       &readiness.Action{Label: "Install Feynman CLI using the installation guide.", URL: "https://feynman.is/docs/getting-started/setup"},
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{Settings: panel.settingsPages()})
+	app := ui.NewTester(func() {
+		shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{Settings: panel.settingsPages()})
 	}, 1280, 820)
 	shell.OpenSettings("models")
 	app.Frame()
@@ -114,9 +115,9 @@ func TestFeynmanSettingsLoadChecksCLIOnceAndSkipsSubcommands(t *testing.T) {
 	manager := feynman.NewResearchManager(nil)
 	defer manager.Close()
 	panel.host = manager.Host()
-	app := ui.NewTester(func(c *ui.Context) {
-		panel.drawSettingsHead(c, nativeui.SettingsQuery{})
-		panel.drawSettingsPage(c, "models", nativeui.SettingsQuery{})
+	app := ui.NewTester(func() {
+		panel.drawSettingsHead(nativeui.SettingsQuery{})
+		panel.drawSettingsPage("models", nativeui.SettingsQuery{})
 	}, 1000, 900)
 	app.Frame()
 	if checks != 1 {
@@ -171,11 +172,11 @@ func TestFeynmanCheckAgainFindsCLIAndRestoresComposer(t *testing.T) {
 		submissions++
 		return "", nil
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			panel.drawSettingsHead(c, nativeui.SettingsQuery{})
-			panel.drawSettingsPage(c, "models", nativeui.SettingsQuery{})
-			panel.composer(c)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			panel.drawSettingsHead(nativeui.SettingsQuery{})
+			panel.drawSettingsPage("models", nativeui.SettingsQuery{})
+			panel.composer()
 		})
 	}, 1000, 900)
 	app.Frame()
@@ -227,11 +228,11 @@ func TestFeynmanMissingCLIHidesConnectAndKeepsTheTypedDraft(t *testing.T) {
 		submissions++
 		return "", nil
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			panel.drawSettingsHead(c, nativeui.SettingsQuery{})
-			panel.header(c)
-			panel.chat(c)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			panel.drawSettingsHead(nativeui.SettingsQuery{})
+			panel.header()
+			panel.chat()
 		})
 	}, 1000, 900)
 	app.Frame()
@@ -291,8 +292,8 @@ func TestFeynmanSettingsSearchShowsOneSetupCard(t *testing.T) {
 	model := sceneModel(true, "preview")
 	panel := fixtureSettingsPanel()
 	panel.readiness = readiness.Readiness{Dependency: "Feynman CLI", State: readiness.NotInstalled, Detail: "The Feynman CLI executable feynman was not found.", CheckedAt: time.Now()}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{Settings: panel.settingsPages()})
+	app := ui.NewTester(func() {
+		shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{Settings: panel.settingsPages()})
 	}, 1280, 820)
 	shell.OpenSettings("plugins/feynman/models")
 	app.Frame()
@@ -317,10 +318,10 @@ func TestFeynmanSettingsActionsThatCannotRunExplainWhy(t *testing.T) {
 	panel.readiness = missing
 	panel.readinessFn = func() readiness.Readiness { return missing }
 	panel.now = func() time.Time { return time.Date(2026, time.March, 8, 12, 7, 0, 0, time.UTC) }
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			panel.drawSettingsHead(c, nativeui.SettingsQuery{})
-			panel.statusSettings(c)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			panel.drawSettingsHead(nativeui.SettingsQuery{})
+			panel.statusSettings()
 		})
 	}, 1000, 900)
 	app.Frame()
@@ -351,9 +352,9 @@ func needsLoginReadiness() readiness.Readiness {
 func TestFeynmanNeedsLoginSetupCardOffersRunSetupInTerminal(t *testing.T) {
 	p := fixtureSettingsPanel()
 	p.readiness = needsLoginReadiness()
-	app := ui.NewTester(func(c *ui.Context) {
+	app := ui.NewTester(func() {
 		panel := p
-		panel.drawSettingsHead(c, nativeui.SettingsQuery{})
+		panel.drawSettingsHead(nativeui.SettingsQuery{})
 	}, 1000, 900)
 	app.Frame()
 	if !app.HasText("No models available") || !app.HasText("reports no available models") {
@@ -378,8 +379,8 @@ func TestFeynmanNeedsLoginComposerKeepsTheDraftReadOnly(t *testing.T) {
 	p.state.status = statusOffline
 	p.state.draft = "ping"
 	p.readiness = needsLoginReadiness()
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { p.composer(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.composer() })
 	}, 1000, 900)
 	app.Frame()
 	if !app.HasText("No models available") || !app.HasText("Draft kept · “ping”") {
@@ -401,10 +402,10 @@ func TestFeynmanNeedsLoginHeaderAndEmptyChatDoNotSayReady(t *testing.T) {
 	p.readiness = needsLoginReadiness()
 	p.state.status = statusReady
 	p.state.messages = nil
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			p.header(c)
-			p.chat(c)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			p.header()
+			p.chat()
 		})
 	}, 1000, 900)
 	app.Frame()
@@ -421,10 +422,11 @@ func TestFeynmanNeedsLoginHeaderAndEmptyChatDoNotSayReady(t *testing.T) {
 	if !strings.Contains(status.Description, "needs sign-in") || strings.Contains(status.Description, "ready") {
 		t.Fatalf("header status tooltip = %q, want needs sign-in and no ready", status.Description)
 	}
-	if tonePixels(app, status.Bounds, portrait.Tones.Success) != 0 {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	if tonePixels(app, status.Bounds, tok.Tones.Success) != 0 {
 		t.Fatal("the header still draws the success dot while Feynman reports no models")
 	}
-	if tonePixels(app, status.Bounds, portrait.Tones.Warning) == 0 {
+	if tonePixels(app, status.Bounds, tok.Tones.Warning) == 0 {
 		t.Fatal("the header does not draw the warning dot for a missing sign-in")
 	}
 	if app.HasText("Ask Feynman to research this workspace.") {
@@ -436,33 +438,34 @@ func TestFeynmanNeedsLoginHeaderAndEmptyChatDoNotSayReady(t *testing.T) {
 }
 
 func TestFeynmanHeaderStatusFollowsReadiness(t *testing.T) {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	for _, fixture := range []struct {
 		state readiness.State
 		want  string
 		tone  portrait.Tone
 	}{
-		{readiness.Ready, "ready", portrait.Tones.Success},
-		{readiness.NotInstalled, "not installed", portrait.Tones.Danger},
-		{readiness.NeedsLogin, "needs sign-in", portrait.Tones.Warning},
-		{readiness.Outdated, "outdated", portrait.Tones.Danger},
-		{readiness.Broken, "broken", portrait.Tones.Danger},
-		{readiness.Unverified, "unverified", portrait.Tones.Neutral},
-		{readiness.Checking, "checking", portrait.Tones.Neutral},
+		{readiness.Ready, "ready", tok.Tones.Success},
+		{readiness.NotInstalled, "not installed", tok.Tones.Danger},
+		{readiness.NeedsLogin, "needs sign-in", tok.Tones.Warning},
+		{readiness.Outdated, "outdated", tok.Tones.Danger},
+		{readiness.Broken, "broken", tok.Tones.Danger},
+		{readiness.Unverified, "unverified", tok.Tones.Neutral},
+		{readiness.Checking, "checking", tok.Tones.Neutral},
 	} {
 		t.Run(string(fixture.state), func(t *testing.T) {
 			p := fixtureReadyPanel()
 			p.readiness = readiness.Readiness{Dependency: "Feynman CLI", State: fixture.state}
 			p.state.status = statusReady
 			p.state.messages = nil
-			app := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).Fill().Children(func() { p.header(c) })
+			app := ui.NewTester(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.header() })
 			}, 1000, 900)
 			app.Frame()
 			status, ok := app.AccessByRole(ui.RoleStatus, "Feynman connection status")
 			if !ok || status.Value != fixture.want {
 				t.Fatalf("header status = %+v, present=%t; want %q", status, ok, fixture.want)
 			}
-			if fixture.state != readiness.Ready && tonePixels(app, status.Bounds, portrait.Tones.Success) != 0 {
+			if fixture.state != readiness.Ready && tonePixels(app, status.Bounds, tok.Tones.Success) != 0 {
 				t.Fatal("a non-ready readiness still draws the success dot")
 			}
 			if fixture.state != readiness.Ready && strings.Contains(status.Description, "ready") {
@@ -478,10 +481,10 @@ func TestFeynmanHeaderStatusFollowsReadiness(t *testing.T) {
 func TestFeynmanReadyHeaderAndEmptyChatInviteResearch(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.state.messages = nil
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			p.header(c)
-			p.chat(c)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			p.header()
+			p.chat()
 		})
 	}, 1000, 900)
 	app.Frame()
@@ -489,7 +492,8 @@ func TestFeynmanReadyHeaderAndEmptyChatInviteResearch(t *testing.T) {
 	if !ok || status.Value != "ready" {
 		t.Fatalf("ready header status = %+v, present=%t", status, ok)
 	}
-	if tonePixels(app, status.Bounds, portrait.Tones.Success) == 0 {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	if tonePixels(app, status.Bounds, tok.Tones.Success) == 0 {
 		t.Fatal("the ready header does not draw the success dot")
 	}
 	if !app.HasText("Ask Feynman to research this workspace.") {
@@ -521,10 +525,10 @@ func channelNear(got, want uint8) bool {
 func TestFeynmanNeedsLoginDiagnosticsOffersNoSecondSetupAction(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.readiness = needsLoginReadiness()
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			p.drawSettingsHead(c, nativeui.SettingsQuery{})
-			p.statusSettings(c)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			p.drawSettingsHead(nativeui.SettingsQuery{})
+			p.statusSettings()
 		})
 	}, 1000, 900)
 	app.Frame()
@@ -551,17 +555,17 @@ func TestCheckAgainReconnectsAFailedWorkspace(t *testing.T) {
 	p.connectFn = func(done func(error)) {
 		attempts++
 		if attempts == 1 {
-			p.state.status = statusOffline
+			p.state.setStatus(statusOffline)
 			done(errors.New("Feynman did not start."))
 			return
 		}
-		p.state.status = statusReady
+		p.state.setStatus(statusReady)
 		done(nil)
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			p.drawSettingsHead(c, nativeui.SettingsQuery{})
-			p.chat(c)
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			p.drawSettingsHead(nativeui.SettingsQuery{})
+			p.chat()
 		})
 	}, 1000, 900)
 	app.Frame()
@@ -621,8 +625,8 @@ func TestCheckAgainWithoutEnabledWorkspaceOnlyResolvesThePath(t *testing.T) {
 				attempts++
 				done(nil)
 			}
-			app := ui.NewTester(func(c *ui.Context) {
-				p.drawSettingsHead(c, nativeui.SettingsQuery{})
+			app := ui.NewTester(func() {
+				p.drawSettingsHead(nativeui.SettingsQuery{})
 			}, 1000, 900)
 			app.Frame()
 			if err := app.Click("Check Feynman CLI again"); err != nil {

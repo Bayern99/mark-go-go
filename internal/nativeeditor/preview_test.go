@@ -20,6 +20,8 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -27,9 +29,9 @@ import (
 func TestRenderedPreviewAcceptsPointerInputAndCrossBlockSelection(t *testing.T) {
 	const src = "# Read\r\n\r\n- **音乐** and _echo_ &amp; \\*\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 600, 400)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 600, 400)
 	tt.Frame()
-	node, ok := tt.Access("Markdown Preview")
+	node, ok := tt.AccessNamed("Markdown Preview")
 	if !ok || node.Value != "Read\n\n• 音乐 and echo & *\n" {
 		t.Fatalf("accessible Preview %q %v", node.Value, ok)
 	}
@@ -45,9 +47,9 @@ func TestRenderedPreviewAcceptsPointerInputAndCrossBlockSelection(t *testing.T) 
 		return r
 	}
 	begin, end := at("Read"), at("乐")
-	tt.Press(begin.X+.1, begin.Y+begin.H/2)
-	tt.Move(end.X+.1, end.Y+end.H/2)
-	tt.Release(end.X+.1, end.Y+end.H/2)
+	tt.Press(ui.Point{X: begin.X + .1, Y: begin.Y + begin.H/2}, 0)
+	tt.MoveTo(ui.Point{X: end.X + .1, Y: end.Y + end.H/2})
+	tt.Release(ui.Point{X: end.X + .1, Y: end.H/2 + end.Y})
 	tt.Command("copy")
 	if got := tt.Clipboard(); got != "Read\n\n• 音" {
 		t.Fatalf("copied %q", got)
@@ -56,31 +58,32 @@ func TestRenderedPreviewAcceptsPointerInputAndCrossBlockSelection(t *testing.T) 
 	if err != nil || !strings.Contains(string(md), "\r\n\r\n- **音") {
 		t.Fatalf("source flavor %q %v", md, err)
 	}
-	tt.ClickAt(end.X+.1, end.Y+end.H/2)
+	tt.ClickAt(ui.Point{X: end.X + .1, Y: end.Y + end.H/2})
 	tt.Type("新")
 	if got := d.Source(); got != strings.Replace(src, "音乐", "音新乐", 1) {
 		t.Fatalf("inserted at wrong character %q", got)
 	}
 	d.SetMode(nativeeditor.Markdown)
 	tt.Frame()
-	if node, ok := tt.Access("Markdown source"); !ok || !strings.Contains(node.Value, "**音新乐**") {
+	if node, ok := tt.AccessNamed("Markdown source"); !ok || !strings.Contains(node.Value, "**音新乐**") {
 		t.Fatalf("accessible Markdown %q", node.Value)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestPreviewReadingColumnAdaptsWhenTheWindowResizes(t *testing.T) {
 	const source = "# Portrait report\r\n\nThe first line identifies this reading sample.\n"
 	d := nativeeditor.New(source)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 1280, 820)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 1280, 820)
 	for _, tc := range []struct {
 		width, height int
 		left, top     float32
 	}{{1280, 820, 336, 45}, {480, 360, 56, 13}, {640, 600, 56, 13}, {641, 600, 56, 45}, {1280, 820, 336, 45}} {
-		tt.SetSize(tc.width, tc.height)
+		tt.Resize(float32(tc.width), float32(tc.height))
 		tt.Frame()
 		title, hasTitle := d.RectUTF16(2)
 		firstLine, hasFirstLine := d.RectUTF16(strings.Index(source, "The first line"))
-		wantFirstY := title.Y + title.H + portrait.Editor.ParagraphGap
+		wantFirstY := title.Y + title.H + portrait.EditorFor(16, 13, portrait.DefaultReadingWidth).ParagraphGap
 		if !hasTitle || !hasFirstLine || title.X != tc.left || title.Y != tc.top || firstLine.X != tc.left || firstLine.Y != wantFirstY {
 			t.Errorf("%d × %d places title at %v and first paragraph at %v; want x %.0f and y %.0f, %.0f", tc.width, tc.height, title, firstLine, tc.left, tc.top, wantFirstY)
 		}
@@ -92,7 +95,7 @@ func TestPreviewReadingColumnAdaptsWhenTheWindowResizes(t *testing.T) {
 
 func TestPreviewEditsAtHiddenDelimiters(t *testing.T) {
 	d := nativeeditor.New("**汉字**。\r\n")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 510, 300)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 510, 300)
 	tt.Frame()
 	if err := d.SelectUTF16(6, 6); err != nil {
 		t.Fatal(err)
@@ -106,7 +109,7 @@ func TestPreviewEditsAtHiddenDelimiters(t *testing.T) {
 	if !ok {
 		t.Fatal("missing glyph")
 	}
-	tt.ClickAt(r.X+.15, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + .15, Y: r.Y + r.H/2})
 	tt.Type("新")
 	if got := d.Source(); got != "**新汉字**。\r\n" {
 		t.Fatalf("click at first bold character inserted outside its run: %q", got)
@@ -116,7 +119,7 @@ func TestPreviewEditsAtHiddenDelimiters(t *testing.T) {
 func TestPreviewTaskCheckboxEditsSourceAndSharesUndo(t *testing.T) {
 	const src = "- [ ] Finish task\r\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 560, 300)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 560, 300)
 	tt.Frame()
 	if err := tt.Click("Task: Finish task"); err != nil {
 		t.Fatal(err)
@@ -124,7 +127,7 @@ func TestPreviewTaskCheckboxEditsSourceAndSharesUndo(t *testing.T) {
 	if got, want := d.Source(), "- [x] Finish task\r\n"; got != want {
 		t.Fatalf("checking task wrote %q; want %q", got, want)
 	}
-	if node, ok := tt.Access("Task: Finish task"); !ok || !node.Checked {
+	if node, ok := tt.AccessNamed("Task: Finish task"); !ok || !node.Checked {
 		t.Fatalf("checked task is not exposed as a checked control: %+v", node)
 	}
 	if !d.CanUndo() || !d.Undo() || d.Source() != src {
@@ -137,9 +140,10 @@ func TestPreviewTaskCheckboxEditsSourceAndSharesUndo(t *testing.T) {
 
 func TestPreviewTaskCheckboxUsesAccentCheckedColors(t *testing.T) {
 	d := nativeeditor.New("- [X] Done\r\n- [ ] Next\r\n")
-	theme := portrait.Theme()
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Themed(c, &theme).Fill().Children(func() { d.View(c, false).Fill() })
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	theme := ui.NewSignal(tok.Theme)
+	tt := ui.NewTester(func() {
+		ui.Themed(theme).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) })
 	}, 560, 300)
 	tt.Frame()
 
@@ -152,8 +156,8 @@ func TestPreviewTaskCheckboxUsesAccentCheckedColors(t *testing.T) {
 		t.Fatalf("unchecked task accessibility = %+v, %v", unchecked, ok)
 	}
 
-	rgba := func(c ui.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A} }
-	over := func(front, back ui.Color) color.RGBA {
+	rgba := func(c s.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A} }
+	over := func(front, back s.Color) color.RGBA {
 		blend := func(a, b uint8) uint8 {
 			return uint8((int(a)*int(front.A) + int(b)*(255-int(front.A)) + 127) / 255)
 		}
@@ -162,13 +166,13 @@ func TestPreviewTaskCheckboxUsesAccentCheckedColors(t *testing.T) {
 	pixel := func(r ui.Rect, x, y float32) color.RGBA {
 		return tt.Image().RGBAAt(int(r.X+x), int(r.Y+y))
 	}
-	if got, want := pixel(checked.Bounds, checked.Bounds.W/2, 3), rgba(portrait.Tones.Accent.Solid); got != want {
+	if got, want := pixel(checked.Bounds, checked.Bounds.W/2, 3), rgba(tok.Tones.Accent.Solid); got != want {
 		t.Errorf("checked task fill = %v; want accent color %v", got, want)
 	}
-	if got, want := pixel(checked.Bounds, 0, checked.Bounds.H/2), rgba(portrait.Tones.Accent.Solid); got != want {
+	if got, want := pixel(checked.Bounds, 0, checked.Bounds.H/2), rgba(tok.Tones.Accent.Solid); got != want {
 		t.Errorf("checked task border = %v; want accent color %v", got, want)
 	}
-	mark := rgba(portrait.Tones.Accent.OnSolid)
+	mark := rgba(tok.Tones.Accent.OnSolid)
 	foundMark := false
 	for y := int(checked.Bounds.Y); y < int(checked.Bounds.Y+checked.Bounds.H); y++ {
 		for x := int(checked.Bounds.X); x < int(checked.Bounds.X+checked.Bounds.W); x++ {
@@ -182,15 +186,15 @@ func TestPreviewTaskCheckboxUsesAccentCheckedColors(t *testing.T) {
 		t.Error("checked task has no paper-colored check mark")
 	}
 
-	if got, want := pixel(unchecked.Bounds, unchecked.Bounds.W/2, unchecked.Bounds.H/2), rgba(theme.Background); got != want {
+	if got, want := pixel(unchecked.Bounds, unchecked.Bounds.W/2, unchecked.Bounds.H/2), rgba(tok.Theme.Background); got != want {
 		t.Errorf("unchecked task fill = %v; want %v", got, want)
 	}
-	if got, want := pixel(unchecked.Bounds, 0, unchecked.Bounds.H/2), over(portrait.Colors.Ink3, portrait.Colors.Paper); got != want {
+	if got, want := pixel(unchecked.Bounds, 0, unchecked.Bounds.H/2), over(tok.Colors.Ink3, tok.Colors.Paper); got != want {
 		t.Errorf("unchecked task border = %v; want %v", got, want)
 	}
-	tt.Move(unchecked.Bounds.X+unchecked.Bounds.W/2, unchecked.Bounds.Y+unchecked.Bounds.H/2)
+	tt.MoveTo(ui.Point{X: unchecked.Bounds.X + unchecked.Bounds.W/2, Y: unchecked.Bounds.Y + unchecked.Bounds.H/2})
 	tt.Frame()
-	if got, want := pixel(unchecked.Bounds, 0, unchecked.Bounds.H/2), rgba(theme.Accent); got != want {
+	if got, want := pixel(unchecked.Bounds, 0, unchecked.Bounds.H/2), rgba(tok.Theme.Accent); got != want {
 		t.Errorf("hovered unchecked task border = %v; want %v", got, want)
 	}
 
@@ -210,13 +214,13 @@ func TestPreviewTaskCheckboxUsesAccentCheckedColors(t *testing.T) {
 func TestPreviewTaskCheckboxReadOnlyKeepsStateAndSource(t *testing.T) {
 	const src = "- [x] Locked\r\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, true).Fill() }, 560, 300)
+	tt := ui.NewTester(func() { d.View(true).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 560, 300)
 	tt.Frame()
 	node, ok := tt.AccessByRole(ui.RoleCheckBox, "Task: Locked")
 	if !ok || !node.Checked || !node.Disabled {
 		t.Fatalf("read-only task accessibility = %+v, %v", node, ok)
 	}
-	tt.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 	tt.Key(0, ui.KeySpace)
 	if d.Source() != src || d.CanUndo() {
 		t.Fatalf("read-only task changed source or history: %q, undo %v", d.Source(), d.CanUndo())
@@ -235,7 +239,7 @@ func TestCodeFenceLanguageLabelsPreserveSourceCase(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			src := "```" + tc.info + "\r\nMixedCase()\r\n```\r\n"
 			d := nativeeditor.New(src)
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 680, 300)
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 680, 300)
 			tt.Frame()
 			if _, ok := tt.Find(tc.label); !ok {
 				t.Fatalf("code fence language %q was not shown", tc.label)
@@ -263,7 +267,7 @@ func TestCodeFenceLanguageLabelsPreserveSourceCase(t *testing.T) {
 func TestOrdinaryCodeFenceKeepsItsSourceCaretInPreview(t *testing.T) {
 	const src = "Before\r\n\r\n```go\r\nfmt.Println(\"iW\")\r\nsecond()\r\n```  \r\nAfter\r\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 760, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 760, 420)
 	tt.Frame()
 	if _, ok := tt.Find("Edit code"); ok {
 		t.Fatal("ordinary code fence opened the special-block editor")
@@ -292,7 +296,7 @@ func TestOrdinaryCodeFenceKeepsItsSourceCaretInPreview(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Preview caret inside code")
 	}
-	tt.ClickAt(r.X+.1, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + .1, Y: r.Y + r.H/2})
 	tt.Type("Log")
 	tt.Frame()
 	if want := strings.Replace(src, "Print", "LogPrint", 1); d.Source() != want {
@@ -306,7 +310,7 @@ func TestOrdinaryCodeFenceKeepsItsSourceCaretInPreview(t *testing.T) {
 func TestPreviewCodeFenceUsesNativeLanguageTokenColors(t *testing.T) {
 	const src = "```go\nfunc main() { return 42 }\n```\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 680, 360)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 680, 360)
 	tt.Frame()
 	start := utf8.RuneCountInString(src[:strings.Index(src, "func")])
 	first, ok := d.RectUTF16(start)
@@ -333,9 +337,9 @@ func TestPreviewCodeFenceUsesNativeLanguageTokenColors(t *testing.T) {
 func TestOpenCodeFenceKeepsItsLastLineEditable(t *testing.T) {
 	const src = "Before\n\n```go\nunfinished()\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 640, 340)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 640, 340)
 	tt.Frame()
-	preview, ok := tt.Access("Markdown Preview")
+	preview, ok := tt.AccessNamed("Markdown Preview")
 	if !ok || !strings.Contains(preview.Value, "unfinished()") {
 		t.Fatalf("open fence body disappeared from Preview: %q", preview.Value)
 	}
@@ -344,7 +348,7 @@ func TestOpenCodeFenceKeepsItsLastLineEditable(t *testing.T) {
 	if !ok {
 		t.Fatal("missing caret in an open code fence")
 	}
-	tt.ClickAt(r.X+.1, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + .1, Y: r.Y + r.H/2})
 	tt.Type("keep")
 	tt.Frame()
 	if want := strings.Replace(src, "unfinished", "keepunfinished", 1); d.Source() != want {
@@ -355,7 +359,7 @@ func TestOpenCodeFenceKeepsItsLastLineEditable(t *testing.T) {
 func TestCodeFenceWithMetadataKeepsItsEditLayer(t *testing.T) {
 	const src = "~~~python title=\"demo.py\"\ndef f():\n    return \"~~~ inside\"\n~~~\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 720, 360)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 720, 360)
 	tt.Frame()
 	if _, ok := tt.Find("Edit code"); !ok {
 		t.Fatal("code fence metadata lost its in-place Markdown editor")
@@ -376,7 +380,7 @@ func TestCodeFenceWithMetadataKeepsItsEditLayer(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if draft, ok := tt.Access("Markdown block editor"); !ok || draft.Value != strings.TrimSuffix(src, "\n") {
+	if draft, ok := tt.AccessNamed("Markdown block editor"); !ok || draft.Value != strings.TrimSuffix(src, "\n") {
 		t.Fatalf("metadata fence edit draft did not preserve the raw fence: %q", draft.Value)
 	}
 	if err := tt.Click("Cancel"); err != nil {
@@ -397,7 +401,7 @@ func TestInlineImageLoadsFromItsDocumentFolderAndKeepsFollowingTextEditable(t *t
 	const src = "Before ![Chart alt](chart.svg \"title\") after."
 	d := nativeeditor.New(src)
 	d.SetImageDirectory(dir)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 680, 320)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 680, 320)
 	inlinePixel := func() color.RGBA {
 		tt.Frame()
 		nativeeditor.WaitForPreviewImages(t, d)
@@ -416,7 +420,7 @@ func TestInlineImageLoadsFromItsDocumentFolderAndKeepsFollowingTextEditable(t *t
 	if !ok {
 		t.Fatal("missing source caret after inline image")
 	}
-	tt.ClickAt(r.X+.1, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + .1, Y: r.Y + r.H/2})
 	tt.Type("new ")
 	tt.Frame()
 	if want := strings.Replace(src, "after", "new after", 1); d.Source() != want {
@@ -443,7 +447,7 @@ func TestStandaloneImagesUseReadingWidthAndKeepSourceCopyAndCaret(t *testing.T) 
 	const src = "![Chart alt](figure.svg \"figure title\")\r\n\r\nAfter text.\r\n"
 	d := nativeeditor.New(src)
 	d.SetImageDirectory(dir)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 820, 560)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 820, 560)
 	tt.Frame()
 	figure := waitForImage(t, d, tt, "Chart alt", func(px color.RGBA) bool {
 		return px.R > 200 && px.G < 80 && px.B < 160
@@ -464,7 +468,7 @@ func TestStandaloneImagesUseReadingWidthAndKeepSourceCopyAndCaret(t *testing.T) 
 	if !ok {
 		t.Fatal("missing source caret after standalone image")
 	}
-	tt.ClickAt(r.X+.1, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + .1, Y: r.Y + r.H/2})
 	tt.Type("Next ")
 	tt.Frame()
 	if want := strings.Replace(src, "After text", "Next After text", 1); d.Source() != want {
@@ -501,7 +505,7 @@ func TestRemoteAndDataImagesLoadWithinLimits(t *testing.T) {
 	dataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngData.Bytes())
 	src := "![Remote figure](" + server.URL + "/remote.svg)\n\n![Data figure](<" + dataURL + ">)\n\n![Large fallback](" + server.URL + "/large.svg)\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 820, 700)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 820, 700)
 	tt.Frame()
 	blue := waitForImage(t, d, tt, "Remote figure", func(px color.RGBA) bool {
 		return px.B > 200 && px.R < 100
@@ -530,14 +534,14 @@ func TestRemoteAndDataImagesLoadWithinLimits(t *testing.T) {
 func TestLinkHoverOffersOnlySafeOpenAndKeepsLabelEditable(t *testing.T) {
 	const src = "Read [Example](https://example.com/docs) and [script](javascript:alert(1))."
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 680, 320)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 680, 320)
 	tt.Frame()
 	label := strings.Index(src, "Example")
 	r, ok := d.RectUTF16(utf8.RuneCountInString(src[:label]))
 	if !ok {
 		t.Fatal("missing linked text caret")
 	}
-	tt.ClickAt(r.X+.1, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + .1, Y: r.Y + r.H/2})
 	tt.Type("Sample")
 	tt.Frame()
 	current := strings.Replace(src, "Example", "SampleExample", 1)
@@ -558,7 +562,7 @@ func TestLinkHoverOffersOnlySafeOpenAndKeepsLabelEditable(t *testing.T) {
 	if !ok {
 		t.Fatal("missing edited link caret")
 	}
-	tt.Move(r.X+.1, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + .1, Y: r.Y + r.H/2})
 	tt.Advance(time.Second)
 	tt.Frame()
 	if _, ok := tt.Find("Open link"); !ok {
@@ -585,7 +589,7 @@ func TestLinkHoverOffersOnlySafeOpenAndKeepsLabelEditable(t *testing.T) {
 	if !ok {
 		t.Fatal("missing unsafe link caret")
 	}
-	tt.Move(unsafeRect.X+.1, unsafeRect.Y+unsafeRect.H/2)
+	tt.MoveTo(ui.Point{X: unsafeRect.X + .1, Y: unsafeRect.Y + unsafeRect.H/2})
 	tt.Advance(time.Second)
 	tt.Frame()
 	if _, ok := tt.Find("Open link"); ok {
@@ -596,14 +600,14 @@ func TestLinkHoverOffersOnlySafeOpenAndKeepsLabelEditable(t *testing.T) {
 func TestLinkDestinationCanBeEditedWithExactBytesAndSharedUndo(t *testing.T) {
 	const src = "Before [label](https://old.example/a \"title\") after.\r\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 700, 360)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 700, 360)
 	tt.Frame()
 	position := utf8.RuneCountInString(src[:strings.Index(src, "label")])
 	r, ok := d.RectUTF16(position)
 	if !ok {
 		t.Fatal("missing link label")
 	}
-	tt.Move(r.X+.1, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + .1, Y: r.Y + r.H/2})
 	tt.Advance(time.Second)
 	tt.Frame()
 	if err := tt.Click("Edit link"); err != nil {
@@ -628,7 +632,7 @@ func TestLinkDestinationCanBeEditedWithExactBytesAndSharedUndo(t *testing.T) {
 	if !ok {
 		t.Fatal("missing edited unsafe link label")
 	}
-	tt.Move(unsafeRect.X+.1, unsafeRect.Y+unsafeRect.H/2)
+	tt.MoveTo(ui.Point{X: unsafeRect.X + .1, Y: unsafeRect.Y + unsafeRect.H/2})
 	tt.Advance(time.Second)
 	tt.Frame()
 	if _, ok := tt.Find("Open link"); ok {
@@ -648,14 +652,14 @@ func TestLinkDestinationCanBeEditedWithExactBytesAndSharedUndo(t *testing.T) {
 func TestLinkHoverAndEditorUsePortraitActionLayout(t *testing.T) {
 	const src = "Before [label](https://example.com/docs) after."
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 700, 360)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 700, 360)
 	tt.Frame()
 	position := utf8.RuneCountInString(src[:strings.Index(src, "label")])
 	r, ok := d.RectUTF16(position)
 	if !ok {
 		t.Fatal("missing link label")
 	}
-	tt.Move(r.X+0.1, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + 0.1, Y: r.Y + r.H/2})
 	tt.Advance(time.Second)
 	tt.Frame()
 
@@ -704,14 +708,14 @@ func TestLinkHoverAndEditorUsePortraitActionLayout(t *testing.T) {
 func TestLinkCanBeRemovedWithoutChangingItsLabelOrSurroundingBytes(t *testing.T) {
 	const src = "Before [**bold**](https://example.com/path \"title\") after.\r\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 700, 360)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 700, 360)
 	tt.Frame()
 	position := utf8.RuneCountInString(src[:strings.Index(src, "bold")])
 	r, ok := d.RectUTF16(position)
 	if !ok {
 		t.Fatal("missing link label")
 	}
-	tt.Move(r.X+.1, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + .1, Y: r.Y + r.H/2})
 	tt.Advance(time.Second)
 	tt.Frame()
 	if err := tt.Click("Remove link"); err != nil {
@@ -729,14 +733,14 @@ func TestLinkCanBeRemovedWithoutChangingItsLabelOrSurroundingBytes(t *testing.T)
 func TestReferenceLinkDestinationCanBeEditedAtItsDefinition(t *testing.T) {
 	const src = "Read [guide][docs].\r\n\r\n[docs]: <https://old.example/a> \"title\"\r\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 700, 360)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 700, 360)
 	tt.Frame()
 	position := utf8.RuneCountInString(src[:strings.Index(src, "guide")])
 	r, ok := d.RectUTF16(position)
 	if !ok {
 		t.Fatal("missing reference link label")
 	}
-	tt.Move(r.X+.1, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + .1, Y: r.Y + r.H/2})
 	tt.Advance(time.Second)
 	tt.Frame()
 	if err := tt.Click("Edit link"); err != nil {
@@ -764,7 +768,7 @@ func TestReferenceLinkDestinationCanBeEditedAtItsDefinition(t *testing.T) {
 func TestLinkEditRejectsAnEmptyDestinationFromTheKeyboard(t *testing.T) {
 	const source = "Read [a guide](https://example.com)."
 	d := nativeeditor.New(source)
-	app := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 700, 360)
+	app := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 700, 360)
 	at := strings.Index(source, "guide")
 	if err := d.SelectUTF16(at, at); err != nil {
 		t.Fatal(err)
@@ -775,7 +779,7 @@ func TestLinkEditRejectsAnEmptyDestinationFromTheKeyboard(t *testing.T) {
 	}
 	app.Command("selectAll")
 	app.Key(0, ui.KeyBackspace)
-	if draft, ok := app.Access("Link destination"); !ok || draft.Value != "" {
+	if draft, ok := app.AccessNamed("Link destination"); !ok || draft.Value != "" {
 		t.Fatalf("the link draft was not cleared: %q, %v", draft.Value, ok)
 	}
 	app.Key(ui.Cmd, ui.KeyEnter)
@@ -792,9 +796,9 @@ func TestLinkEditRejectsAnEmptyDestinationFromTheKeyboard(t *testing.T) {
 func TestInlineHTMLRemainsLiteralInPreview(t *testing.T) {
 	const src = `Paragraph with <span class="hl">inline HTML</span> and <br> break.`
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 600, 280)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 600, 280)
 	tt.Frame()
-	preview, ok := tt.Access("Markdown Preview")
+	preview, ok := tt.AccessNamed("Markdown Preview")
 	if !ok || !strings.Contains(preview.Value, `<span class="hl">inline HTML</span>`) || !strings.Contains(preview.Value, "<br>") {
 		t.Fatalf("inline HTML no longer appears as literal text: %q", preview.Value)
 	}
@@ -806,9 +810,9 @@ func TestInlineHTMLRemainsLiteralInPreview(t *testing.T) {
 func TestPreviewSoftBreaksJoinParagraphLines(t *testing.T) {
 	const src = "Short lines join\nhere at 560 points.\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 560, 320)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 560, 320)
 	tt.Frame()
-	preview, ok := tt.Access("Markdown Preview")
+	preview, ok := tt.AccessNamed("Markdown Preview")
 	if want := "Short lines join here at 560 points.\n"; !ok || preview.Value != want {
 		t.Fatalf("Preview reads %q, want the paragraph joined: %q", preview.Value, want)
 	}
@@ -827,7 +831,7 @@ func TestPreviewSoftBreaksJoinParagraphLines(t *testing.T) {
 	if !hasHere {
 		t.Fatal("missing the second line of the paragraph")
 	}
-	tt.ClickAt(here.X+.1, here.Y+here.H/2)
+	tt.ClickAt(ui.Point{X: here.X + .1, Y: here.Y + here.H/2})
 	tt.Type("own ")
 	tt.Frame()
 	if want := strings.Replace(src, "here", "own here", 1); d.Source() != want {
@@ -842,9 +846,9 @@ func TestPreviewSoftBreaksJoinCJKWithoutASpace(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := nativeeditor.New(tc.source)
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 560, 320)
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 560, 320)
 			tt.Frame()
-			preview, ok := tt.Access("Markdown Preview")
+			preview, ok := tt.AccessNamed("Markdown Preview")
 			if !ok || preview.Value != tc.want {
 				t.Fatalf("Preview reads %q, want %q", preview.Value, tc.want)
 			}
@@ -855,9 +859,9 @@ func TestPreviewSoftBreaksJoinCJKWithoutASpace(t *testing.T) {
 func TestPreviewHardBreaksKeepTheirBreaks(t *testing.T) {
 	const src = "Two spaces keep  \ntheir break and\\\nthe backslash goes.\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 560, 320)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 560, 320)
 	tt.Frame()
-	preview, ok := tt.Access("Markdown Preview")
+	preview, ok := tt.AccessNamed("Markdown Preview")
 	if want := "Two spaces keep\ntheir break and\nthe backslash goes.\n"; !ok || preview.Value != want {
 		t.Fatalf("Preview reads %q, want the hard breaks kept: %q", preview.Value, want)
 	}
@@ -871,7 +875,7 @@ func TestPreviewHardBreaksKeepTheirBreaks(t *testing.T) {
 func TestLinkActionsAreReachableFromTheContextMenu(t *testing.T) {
 	const src = "Before [guide](https://example.com/docs) after.\r\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 700, 360)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 700, 360)
 	tt.Frame()
 	caret := utf8.RuneCountInString(src[:strings.Index(src, "guide")]) + 2
 	if err := d.SelectUTF16(caret, caret); err != nil {
@@ -919,7 +923,7 @@ func TestUnsafeAndReadOnlyLinksOfferOnlyKeyboardActionsTheyTake(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := nativeeditor.New(src)
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, tc.readOnly).Fill().AutoFocus() }, 700, 360)
+			tt := ui.NewTester(func() { d.View(tc.readOnly).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 700, 360)
 			tt.Frame()
 			caret := utf8.RuneCountInString(src[:strings.Index(src, "script")]) + 1
 			if err := d.SelectUTF16(caret, caret); err != nil {
@@ -944,7 +948,7 @@ func TestUnsafeAndReadOnlyLinksOfferOnlyKeyboardActionsTheyTake(t *testing.T) {
 func TestThematicBreakCentersInItsLine(t *testing.T) {
 	const src = "Before the rule.\n\n---\n\nAfter the rule.\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 820, 560)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 820, 560)
 	tt.Frame()
 	before, hasBefore := d.RectUTF16(0)
 	after, hasAfter := d.RectUTF16(utf8.RuneCountInString(src[:strings.Index(src, "After")]))
@@ -952,7 +956,7 @@ func TestThematicBreakCentersInItsLine(t *testing.T) {
 		t.Fatal("missing paragraph bounds around the rule")
 	}
 	rule := paperRuleY(t, tt, before.Y+before.H, after.Y)
-	above, below := rule-(before.Y+before.H), after.Y-(rule+portrait.Editor.Hairline)
+	above, below := rule-(before.Y+before.H), after.Y-(rule+portrait.EditorFor(16, 13, portrait.DefaultReadingWidth).Hairline)
 	if math.Abs(float64(above-below)) > 1 {
 		t.Errorf("the rule sits %v above and %v below its neighbors; want it centered in its line", above, below)
 	}
@@ -967,7 +971,7 @@ func TestStandaloneImageTakesTheRoomOfItsOwnLines(t *testing.T) {
 	const src = "Before text.\n\n![Chart alt](figure.svg)\n\nAfter text.\n"
 	d := nativeeditor.New(src)
 	d.SetImageDirectory(dir)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 820, 560)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 820, 560)
 	tt.Frame()
 	figure := waitForImage(t, d, tt, "Chart alt", func(px color.RGBA) bool {
 		return px.R > 200 && px.G < 80 && px.B < 160
@@ -976,8 +980,8 @@ func TestStandaloneImageTakesTheRoomOfItsOwnLines(t *testing.T) {
 	if !ok {
 		t.Fatal("missing the paragraph after the image")
 	}
-	if gap := after.Y - (figure.Y + figure.H); math.Abs(float64(gap-portrait.Editor.ParagraphGap)) > 1 {
-		t.Errorf("the image leaves %v below it; want the paragraph gap, %v", gap, portrait.Editor.ParagraphGap)
+	if gap := after.Y - (figure.Y + figure.H); math.Abs(float64(gap-portrait.EditorFor(16, 13, portrait.DefaultReadingWidth).ParagraphGap)) > 1 {
+		t.Errorf("the image leaves %v below it; want the paragraph gap, %v", gap, portrait.EditorFor(16, 13, portrait.DefaultReadingWidth).ParagraphGap)
 	}
 }
 
@@ -992,7 +996,7 @@ func TestPreviewSoftBreaksJoinCJKAroundInlineEmphasisWithoutASpace(t *testing.T)
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := nativeeditor.New(tc.src)
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 680, 240)
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 680, 240)
 			tt.Frame()
 			tt.Key(ui.Cmd, ui.KeyA)
 			tt.Key(ui.Cmd, ui.KeyC)
@@ -1006,7 +1010,7 @@ func TestPreviewSoftBreaksJoinCJKAroundInlineEmphasisWithoutASpace(t *testing.T)
 func TestThematicBreakStaysWithinTheReadingColumn(t *testing.T) {
 	const src = "Before.\n\n---\n\nAfter.\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 1200, 320)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 1200, 320)
 	tt.Frame()
 	before, _ := d.RectUTF16(0)
 	after, _ := d.RectUTF16(strings.Index(src, "After"))
@@ -1020,8 +1024,8 @@ func TestThematicBreakStaysWithinTheReadingColumn(t *testing.T) {
 			break
 		}
 	}
-	if float32(rightEdge) > before.X+portrait.Editor.Column+2 {
-		t.Fatalf("thematic break extends to x=%d, beyond reading column %v+%v", rightEdge, before.X, portrait.Editor.Column)
+	if float32(rightEdge) > before.X+portrait.EditorFor(16, 13, portrait.DefaultReadingWidth).Column+2 {
+		t.Fatalf("thematic break extends to x=%d, beyond reading column %v+%v", rightEdge, before.X, portrait.EditorFor(16, 13, portrait.DefaultReadingWidth).Column)
 	}
 }
 
@@ -1054,7 +1058,7 @@ func waitForImage(t *testing.T, d *nativeeditor.Document, tt *ui.Tester, label s
 	return ui.Rect{}
 }
 
-func colorNear(px color.RGBA, target ui.Color) bool {
+func colorNear(px color.RGBA, target s.Color) bool {
 	distance := absInt(int(px.R)-int(target.R)) + absInt(int(px.G)-int(target.G)) + absInt(int(px.B)-int(target.B))
 	return distance < 100 && px.A > 200
 }

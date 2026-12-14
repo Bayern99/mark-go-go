@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/internal/appbackend"
 	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/unsupported"
 )
@@ -253,7 +254,7 @@ func useTestDocBackend(t *testing.T) *testDocBackend {
 		stop:    make(chan struct{}),
 		done:    make(chan struct{}),
 	}
-	prevBackend := theBackend
+	prevBackend := appbackend.Backend
 	prevInit := App.initialized
 	App.mu.Lock()
 	prevUserData := App.paths[PathUserData]
@@ -270,7 +271,7 @@ func useTestDocBackend(t *testing.T) *testDocBackend {
 	docRegistry.byWindow = map[*Window]*docGroup{}
 	docRegistry.Unlock()
 
-	theBackend = tb
+	appbackend.Backend = tb
 	App.initialized = true
 
 	ready := make(chan struct{})
@@ -309,7 +310,7 @@ func useTestDocBackend(t *testing.T) *testDocBackend {
 		recentDocs.Unlock()
 		App.SetPath(PathUserData, prevUserData)
 		App.initialized = prevInit
-		theBackend = prevBackend
+		appbackend.Backend = prevBackend
 	})
 	return tb
 }

@@ -6,6 +6,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,9 +17,9 @@ func TestGenUISettingsSaveErrorSurvivesSettingsSearch(t *testing.T) {
 		settings.GenUI.Backend = genui.BackendAntigravity
 		p := &panel{settings: settings, settingsMessage: message}
 		page := p.settingsPage()
-		app := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Padding(12).Children(func() {
-				page.Draw(c, nativeui.SettingsQuery{Text: query})
+		app := ui.NewTester(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+				page.Draw(nativeui.SettingsQuery{Text: query})
 			})
 		}, 640, 420)
 		app.Frame()

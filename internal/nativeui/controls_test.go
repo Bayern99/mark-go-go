@@ -9,6 +9,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -40,11 +41,12 @@ func TestShellIconsArePhosphorGlyphsWithNamesAndTooltips(t *testing.T) {
 	var shell nativeui.Shell
 	model := nativeui.Model{Feynman: true, GenUI: true, ReturnToGenUI: true, Workspace: workspace.WorkspaceSnapshot{Kind: "folder", Name: "Library", Root: "/library", ActiveID: "a",
 		Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md"}}}}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{GenUI: func(*ui.Context) {}})
+	state := nativeui.NewShellState(model)
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{GenUI: func() {}})
 	}, 480, 360)
 	app.Frame()
-	if _, ok := app.Access("Back to GenUI"); !ok {
+	if _, ok := app.AccessNamed("Back to GenUI"); !ok {
 		t.Fatal("missing Back to GenUI button")
 	}
 	if !slices.Contains(app.Texts(), portrait.IconArrowLeft.Glyph) {
@@ -53,7 +55,7 @@ func TestShellIconsArePhosphorGlyphsWithNamesAndTooltips(t *testing.T) {
 	check := func(names ...string) {
 		t.Helper()
 		for _, name := range names {
-			info, ok := app.Access(name)
+			info, ok := app.AccessNamed(name)
 			if !ok {
 				t.Fatalf("missing icon button %q", name)
 			}
@@ -84,6 +86,7 @@ func TestShellIconsArePhosphorGlyphsWithNamesAndTooltips(t *testing.T) {
 			}
 		}
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func documentStatusDot(t *testing.T, app *ui.Tester, label string) ui.AccessInfo {
@@ -103,8 +106,9 @@ func TestDocumentTabStatesAreCompactToneDots(t *testing.T) {
 	model := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{
 		ID: "a", Name: "Paper.md", Edited: true, Conflict: true, Deleted: true, ReadOnly: true, Generating: true,
 	}}}}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+	state := nativeui.NewShellState(model)
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 	tab, ok := app.AccessByRole(ui.RoleTab, "Paper.md")
@@ -123,6 +127,7 @@ func TestDocumentTabStatesAreCompactToneDots(t *testing.T) {
 			}
 		}
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestNarrowUnsavedDocumentTabExposesStatusWithoutATextBadge(t *testing.T) {
@@ -131,8 +136,9 @@ func TestNarrowUnsavedDocumentTabExposesStatusWithoutATextBadge(t *testing.T) {
 	model := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{
 		ID: "a", Name: name, Edited: true,
 	}}}}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+	state := nativeui.NewShellState(model)
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 	tab, ok := app.AccessByRole(ui.RoleTab, name)
@@ -151,21 +157,23 @@ func TestNarrowUnsavedDocumentTabExposesStatusWithoutATextBadge(t *testing.T) {
 	dot := documentStatusDot(t, app, "Unsaved")
 	x, y := int(dot.Bounds.X+dot.Bounds.W/2), int(dot.Bounds.Y+dot.Bounds.H/2)
 	r, g, b, a := app.Image().At(x, y).RGBA()
-	solid := portrait.Tones.Warning.Solid
+	solid := portrait.Resolve(portrait.DefaultSpace, false).Tones.Warning.Solid
 	if uint8(r>>8) != solid.R || uint8(g>>8) != solid.G || uint8(b>>8) != solid.B || uint8(a>>8) != solid.A {
 		t.Errorf("Unsaved dot color = (%d, %d, %d, %d), want Warning.Solid %+v", r, g, b, a, solid)
 	}
-	app.Move(dot.Bounds.X+dot.Bounds.W/2, dot.Bounds.Y+dot.Bounds.H/2)
+	app.MoveTo(ui.Point{X: dot.Bounds.X + dot.Bounds.W/2, Y: dot.Bounds.Y + dot.Bounds.H/2})
 	app.Advance(time.Second)
 	if _, ok := app.AccessByRole(ui.RoleTooltip, "Unsaved"); !ok {
 		t.Fatal("hovering the Unsaved dot did not show its tooltip")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestTabBarButtonSinksWhilePressed(t *testing.T) {
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, nativeui.Model{Feynman: true}, nativeui.Actions{}, nativeui.Slots{})
+	state := nativeui.NewShellState(nativeui.Model{Feynman: true})
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 	info, ok := app.AccessByRole(ui.RoleButton, "Toggle research")
@@ -174,17 +182,19 @@ func TestTabBarButtonSinksWhilePressed(t *testing.T) {
 	}
 	b := info.Bounds
 	rest := pixels(app.Image(), b)
-	app.Press(b.X+b.W/2, b.Y+b.H/2)
+	app.Press(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}, 0)
 	app.Advance(300 * time.Millisecond)
 	if n := changed(rest, pixels(app.Image(), b)); n < len(rest)/4 {
 		t.Fatalf("pressing changes %d of %d pixels", n, len(rest))
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestHoverLandsAtOnceUnderReducedMotion(t *testing.T) {
 	var shell nativeui.Shell
-	app := ui.NewTesterWith(func(c *ui.Context) {
-		shell.Draw(c, nativeui.Model{}, nativeui.Actions{}, nativeui.Slots{})
+	state := nativeui.NewShellState(nativeui.Model{})
+	app := ui.NewTesterWith(func() {
+		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
 	}, 480, 360, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	app.Frame()
 	info, ok := app.AccessByRole(ui.RoleButton, "Open Folder")
@@ -192,18 +202,20 @@ func TestHoverLandsAtOnceUnderReducedMotion(t *testing.T) {
 		t.Fatal("missing Open Folder")
 	}
 	b := ui.Rect{X: info.Bounds.X - 8, Y: info.Bounds.Y - 8, W: info.Bounds.W + 16, H: info.Bounds.H + 16}
-	app.Move(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	app.MoveTo(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	first := pixels(app.Image(), b)
 	app.Advance(300 * time.Millisecond)
 	if n := changed(first, pixels(app.Image(), b)); n != 0 {
 		t.Fatalf("hover still animating under ReduceMotion: %d pixels changed", n)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestHoverStillTransitionsWithPointerMotion(t *testing.T) {
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, nativeui.Model{}, nativeui.Actions{}, nativeui.Slots{})
+	state := nativeui.NewShellState(nativeui.Model{})
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
 	}, 480, 360)
 	app.Frame()
 	info, ok := app.AccessByRole(ui.RoleButton, "Open Folder")
@@ -212,7 +224,7 @@ func TestHoverStillTransitionsWithPointerMotion(t *testing.T) {
 	}
 	b := ui.Rect{X: info.Bounds.X - 8, Y: info.Bounds.Y - 8, W: info.Bounds.W + 16, H: info.Bounds.H + 16}
 	before := pixels(app.Image(), b)
-	app.Move(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	app.MoveTo(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	first := pixels(app.Image(), b)
 	if changed(before, first) == 0 {
 		t.Fatal("hover did not respond on the first frame")
@@ -221,6 +233,7 @@ func TestHoverStillTransitionsWithPointerMotion(t *testing.T) {
 	if changed(first, pixels(app.Image(), b)) != 0 {
 		t.Fatal("0ms hover kept animating after the first frame")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func viewTrack(t *testing.T, app *ui.Tester) ui.Rect {
@@ -235,8 +248,12 @@ func viewTrack(t *testing.T, app *ui.Tester) ui.Rect {
 func TestViewModeCapsuleSlidesForThePointer(t *testing.T) {
 	var shell nativeui.Shell
 	m := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "preview"}}}}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, m, nativeui.Actions{SetMode: func(mode string) { m.Workspace.Documents[0].ViewMode = mode }}, nativeui.Slots{})
+	state := nativeui.NewShellState(m)
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{SetMode: func(mode string) {
+			m.Workspace.Documents[0].ViewMode = mode
+			state.Workspace.Set(m.Workspace)
+		}}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 	box := viewTrack(t, app)
@@ -253,14 +270,17 @@ func TestViewModeCapsuleSlidesForThePointer(t *testing.T) {
 	if changed(mid, pixels(app.Image(), box)) == 0 {
 		t.Fatal("capsule had already landed mid-way through the switch")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestTabCloseStaysVisibleWithoutHoverCapability(t *testing.T) {
 	render := func(prefs ui.Preferences) (*ui.Tester, ui.Rect) {
 		var shell nativeui.Shell
 		m := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "One.md"}, {ID: "b", Name: "Two.md"}}}}
-		app := ui.NewTesterWith(func(c *ui.Context) { shell.Draw(c, m, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820, ui.TesterOptions{Preferences: prefs})
+		state := nativeui.NewShellState(m)
+		app := ui.NewTesterWith(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820, ui.TesterOptions{Preferences: prefs})
 		app.Frame()
+		uitest.AssertReactiveClean(t, app)
 		return app, mustAccess(t, app, ui.RoleButton, "Close Two.md").Bounds
 	}
 	hoverApp, hidden := render(ui.Preferences{})
@@ -284,8 +304,9 @@ func TestDocumentTabsRespondToPressWithoutWashingTheRowOnClose(t *testing.T) {
 			var shell nativeui.Shell
 			model := libraryModel()
 			model.Appearance = tc.visual
-			app := ui.NewTesterWith(func(c *ui.Context) {
-				shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+			state := nativeui.NewShellState(model)
+			app := ui.NewTesterWith(func() {
+				shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
 			}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduce}})
 			app.Frame()
 			tab := mustAccess(t, app, ui.RoleTab, tc.tab).Bounds
@@ -294,9 +315,9 @@ func TestDocumentTabsRespondToPressWithoutWashingTheRowOnClose(t *testing.T) {
 			sample := ui.Rect{X: x - 4, Y: y - 4, W: 8, H: 8}
 			probe := func() []uint32 { return pixels(app.Image(), sample) }
 
-			app.Move(x, y)
+			app.MoveTo(ui.Point{X: x, Y: y})
 			hover := probe()
-			app.Press(x, y)
+			app.Press(ui.Point{X: x, Y: y}, 0)
 			first := probe()
 			app.Advance(portrait.Motion.Press)
 			held := probe()
@@ -306,19 +327,20 @@ func TestDocumentTabsRespondToPressWithoutWashingTheRowOnClose(t *testing.T) {
 			if moving := changed(first, held) != 0; moving == tc.reduce {
 				t.Fatalf("press changed after the input frame = %v with reduced motion = %v", moving, tc.reduce)
 			}
-			app.Release(x, y)
+			app.Release(ui.Point{X: x, Y: y})
 			if changed(hover, probe()) != 0 {
 				t.Fatal("releasing the document tab did not restore its hover")
 			}
 
 			x, y = closeButton.X+closeButton.W/2, closeButton.Y+closeButton.H/2
-			app.Move(x, y)
+			app.MoveTo(ui.Point{X: x, Y: y})
 			beforeClose := probe()
-			app.Press(x, y)
+			app.Press(ui.Point{X: x, Y: y}, 0)
 			app.Advance(portrait.Motion.Press)
 			if changed(beforeClose, probe()) != 0 {
 				t.Fatal("pressing the close button also painted a press on the document row")
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -326,8 +348,12 @@ func TestDocumentTabsRespondToPressWithoutWashingTheRowOnClose(t *testing.T) {
 func TestDocumentTabCapsuleLandsAtOnceForTheKeyboard(t *testing.T) {
 	var shell nativeui.Shell
 	m := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "One.md"}, {ID: "b", Name: "Two.md"}}}}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, m, nativeui.Actions{Activate: func(id string) { m.Workspace.ActiveID = id }}, nativeui.Slots{})
+	state := nativeui.NewShellState(m)
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{Activate: func(id string) {
+			m.Workspace.ActiveID = id
+			state.Workspace.Set(m.Workspace)
+		}}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 	tabs, ok := app.AccessByRole(ui.RoleTabList, "Documents")
@@ -349,11 +375,11 @@ func TestDocumentTabCapsuleLandsAtOnceForTheKeyboard(t *testing.T) {
 	}
 	active := mustAccess(t, app, ui.RoleTab, "One.md").Bounds
 	rest := pixels(app.Image(), active)
-	app.KeyDown(ui.KeySpace)
+	app.KeyPress(0, ui.KeySpace)
 	if changed(rest, pixels(app.Image(), active)) == 0 {
 		t.Fatal("holding Space did not paint a press on the focused tab")
 	}
-	app.KeyUp(ui.KeySpace)
+	app.KeyUp(0, ui.KeySpace)
 	if changed(rest, pixels(app.Image(), active)) != 0 {
 		t.Fatal("releasing Space did not clear the pressed look on the focused tab")
 	}
@@ -368,4 +394,5 @@ func TestDocumentTabCapsuleLandsAtOnceForTheKeyboard(t *testing.T) {
 	if n := changed(first, pixels(app.Image(), tabs.Bounds)); n != 0 {
 		t.Fatalf("capsule still moving after a keyboard switch: %d pixels changed", n)
 	}
+	uitest.AssertReactiveClean(t, app)
 }

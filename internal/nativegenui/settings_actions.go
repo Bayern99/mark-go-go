@@ -11,12 +11,54 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo/ui"
 )
 
 type backendEdit struct {
 	command, arguments             string
 	commandEdited, argumentsEdited bool
 	advancedOpen, advancedChosen   bool
+	commandSig                     *ui.Signal[string]
+	argumentsSig                   *ui.Signal[string]
+	commandEditedSig               *ui.Signal[bool]
+	argumentsEditedSig             *ui.Signal[bool]
+	advancedOpenSig                *ui.Signal[bool]
+}
+
+func (e *backendEdit) ensureSignals() {
+	if e.commandSig == nil {
+		e.commandSig = ui.NewSignal(e.command)
+	}
+	if e.argumentsSig == nil {
+		e.argumentsSig = ui.NewSignal(e.arguments)
+	}
+	if e.commandEditedSig == nil {
+		e.commandEditedSig = ui.NewSignal(e.commandEdited)
+	}
+	if e.argumentsEditedSig == nil {
+		e.argumentsEditedSig = ui.NewSignal(e.argumentsEdited)
+	}
+	if e.advancedOpenSig == nil {
+		e.advancedOpenSig = ui.NewSignal(e.advancedOpen)
+	}
+}
+
+func (e *backendEdit) syncSignals() {
+	if e.commandSig != nil {
+		e.commandSig.Set(e.command)
+	}
+	if e.argumentsSig != nil {
+		e.argumentsSig.Set(e.arguments)
+	}
+	if e.commandEditedSig != nil {
+		e.commandEditedSig.Set(e.commandEdited)
+	}
+	if e.argumentsEditedSig != nil {
+		e.argumentsEditedSig.Set(e.argumentsEdited)
+	}
+	if e.advancedOpenSig != nil {
+		e.advancedOpenSig.Set(e.advancedOpen)
+	}
 }
 
 type backendStatus struct {
@@ -25,6 +67,19 @@ type backendStatus struct {
 	searchedDirs []string
 	tested       bool
 	busy         bool
+}
+
+func (p *panel) revision() *ui.Signal[uint64] {
+	if p.rev == nil {
+		p.rev = ui.NewSignal(uint64(0))
+	}
+	return p.rev
+}
+
+func (p *panel) bump() {
+	if p.rev != nil {
+		p.rev.Set(p.rev.Peek() + 1)
+	}
 }
 
 func (p *panel) status(id string) *backendStatus {
@@ -63,6 +118,20 @@ func (p *panel) editFor(id string) *backendEdit {
 	return edit
 }
 
+func (p *panel) syncEdit(id string) {
+	if edit := p.edits[id]; edit != nil {
+		backend := p.settings.GenUI.For(id)
+		if !edit.commandEdited {
+			edit.command = backend.Command
+		}
+		if !edit.argumentsEdited {
+			encoded, _ := json.Marshal(append([]string{}, backend.Args...))
+			edit.arguments = string(encoded)
+		}
+		edit.syncSignals()
+	}
+}
+
 func parseArguments(text string) ([]string, error) {
 	var values []*string
 	invalid := usererror.New(`Enter a JSON array of strings, for example ["--profile","My Profile"].`)
@@ -93,6 +162,8 @@ func (p *panel) selectBackend(id string) {
 	p.setupChecks.reset()
 	p.setupLoads.reset()
 	p.refreshLightReadiness()
+	p.syncEdit(id)
+	p.bump()
 }
 
 func (p *panel) saveBackend(id string, patch workspace.GenUIBackendPatch) {
@@ -108,6 +179,8 @@ func (p *panel) saveBackend(id string, patch workspace.GenUIBackendPatch) {
 	}
 	p.clearFailure()
 	p.settings = next
+	p.syncEdit(id)
+	p.bump()
 }
 
 func (p *panel) selectBackendOption(id string, choice workspace.GenUIBackendPatch) {
@@ -118,6 +191,7 @@ func (p *panel) selectBackendOption(id string, choice workspace.GenUIBackendPatc
 	}
 	state.busy = true
 	p.clearFailure()
+	p.bump()
 	go func() {
 		catalog, updated, err := confirm(id, choice)
 		p.after(func() {
@@ -129,6 +203,7 @@ func (p *panel) selectBackendOption(id string, choice workspace.GenUIBackendPatc
 			}
 			p.settings = updated
 			state.catalog = catalog
+			p.bump()
 		})
 	}()
 }
@@ -223,16 +298,16 @@ func (p *panel) applyLightReadiness(results map[string]lightReadiness) {
 		state.probe = probe
 	}
 	active, _ := p.settings.GenUI.Active()
-	if active != "" {
-		return
-	}
-	for _, backend := range genui.OrderedBackends() {
-		if !backendInstalled(p.status(backend.ID).probe.Status) {
-			continue
+	if active == "" {
+		for _, backend := range genui.OrderedBackends() {
+			if !backendInstalled(p.status(backend.ID).probe.Status) {
+				continue
+			}
+			p.settings.GenUI.Backend = backend.ID
+			break
 		}
-		p.settings.GenUI.Backend = backend.ID
-		return
 	}
+	p.bump()
 }
 
 func backendInstalled(status genui.AgentStatus) bool {
@@ -270,6 +345,7 @@ func (p *panel) noteGenerationFailure(err error, id string) {
 	}
 	state := p.status(id)
 	state.probe = genui.GenerationProbeResult(state.probe, err)
+	p.bump()
 }
 
 func (p *panel) testConnection(id string, refreshModels bool) {
@@ -290,6 +366,7 @@ func (p *panel) testConnectionDone(id string, refreshModels bool, done func(erro
 	}
 	state.busy = true
 	p.clearFailure()
+	p.bump()
 	probe, refresh := p.probe, p.refresh
 	go func() {
 		var result genui.ProbeResult
@@ -324,6 +401,7 @@ func (p *panel) testConnectionDone(id string, refreshModels bool, done func(erro
 			if done != nil {
 				done(err)
 			}
+			p.bump()
 		})
 	}()
 }
@@ -341,6 +419,7 @@ func (p *panel) signInInTerminal(id string) {
 				return
 			}
 			p.clearFailure()
+			p.bump()
 		})
 	}()
 }
@@ -359,14 +438,17 @@ func (p *panel) fail(notice string, err error) {
 	if errors.As(err, &typed) {
 		p.settingsMessage = strings.TrimSpace(typed.Message + " " + typed.Hint)
 		p.settingsDetail = typed.Detail
+		p.bump()
 		return
 	}
 	p.settingsMessage = notice
 	p.settingsDetail = strings.TrimSpace(err.Error())
+	p.bump()
 }
 
 func (p *panel) clearFailure() {
 	p.settingsMessage, p.settingsDetail = "", ""
+	p.bump()
 }
 
 func (p *panel) after(fn func()) {
@@ -377,8 +459,18 @@ func (p *panel) after(fn func()) {
 	p.pending.add(fn)
 }
 
+func (p *panel) bindPending(c *ui.Context) {
+	if c == nil {
+		return
+	}
+	if p.pending.setPost(func() { c.Post(p.applyPending) }) {
+		c.Post(p.applyPending)
+	}
+}
+
 func (p *panel) applyPending() {
-	for _, run := range p.pending.take() {
+	runs := p.pending.take()
+	for _, run := range runs {
 		run()
 	}
 }
@@ -386,12 +478,25 @@ func (p *panel) applyPending() {
 type pendingUpdates struct {
 	mu   sync.Mutex
 	runs []func()
+	post func()
+}
+
+func (q *pendingUpdates) setPost(post func()) bool {
+	q.mu.Lock()
+	q.post = post
+	hasPending := len(q.runs) > 0
+	q.mu.Unlock()
+	return hasPending
 }
 
 func (q *pendingUpdates) add(run func()) {
 	q.mu.Lock()
 	q.runs = append(q.runs, run)
+	post := q.post
 	q.mu.Unlock()
+	if post != nil {
+		post()
+	}
 }
 
 func (q *pendingUpdates) take() []func() {

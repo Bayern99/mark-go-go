@@ -8,6 +8,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -36,7 +37,7 @@ func TestNavigationTitlesMiddleTruncateWithoutCoveringStatusOrChevron(t *testing
 	render := func(entries []workspace.NavEntry) *ui.Tester {
 		model := fileModel(entries)
 		var shell nativeui.Shell
-		app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 900, 720)
+		app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 900, 720)
 		app.Frame()
 		return app
 	}
@@ -61,11 +62,13 @@ func TestNavigationTitlesMiddleTruncateWithoutCoveringStatusOrChevron(t *testing
 	}
 
 	row := mustAccess(t, app, ui.RoleTreeItem, hash)
-	app.Move(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	app.MoveTo(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 	app.Advance(time.Second)
 	if _, ok := app.AccessByRole(ui.RoleTooltip, "/library/"+hash); ok {
 		t.Fatal("hovering a sidebar file row should not pop up a full-path tooltip")
 	}
+	uitest.AssertReactiveClean(t, app)
+	uitest.AssertReactiveClean(t, reference)
 }
 
 func TestSamePrefixVersionsRemainVisuallyDistinct(t *testing.T) {
@@ -76,7 +79,7 @@ func TestSamePrefixVersionsRemainVisuallyDistinct(t *testing.T) {
 		{ID: "v3", Kind: "file", Name: v3, Path: "/library/" + v3},
 	})
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 760, 720)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 760, 720)
 	app.Frame()
 	r2 := mustAccess(t, app, ui.RoleTreeItem, v2).Bounds
 	r3 := mustAccess(t, app, ui.RoleTreeItem, v3).Bounds
@@ -85,6 +88,7 @@ func TestSamePrefixVersionsRemainVisuallyDistinct(t *testing.T) {
 	if changed(pixels(app.Image(), r2), pixels(app.Image(), r3)) == 0 {
 		t.Fatal("same-prefix -v2 and -v3 titles have identical pixels; middle truncation hid the version")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestNarrowDrawerKeepsFooterInsideItsClip(t *testing.T) {
@@ -95,7 +99,7 @@ func TestNarrowDrawerKeepsFooterInsideItsClip(t *testing.T) {
 	}
 	model := fileModel(entries)
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 560, 720)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 560, 720)
 	app.Frame()
 	if err := app.Click("Show navigation"); err != nil {
 		t.Fatal(err)
@@ -109,6 +113,7 @@ func TestNarrowDrawerKeepsFooterInsideItsClip(t *testing.T) {
 			t.Errorf("%s footer %v is outside drawer %v (offscreen=%v)", name, r, drawer, button.Offscreen)
 		}
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestBreadcrumbPreservesActiveFilenameAtNarrowWidths(t *testing.T) {
@@ -122,7 +127,7 @@ func TestBreadcrumbPreservesActiveFilenameAtNarrowWidths(t *testing.T) {
 				{Name: "One.md", Path: "/library/One.md", IsFile: true},
 			}
 			var shell nativeui.Shell
-			app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, width, 720)
+			app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, float32(width), 720)
 			app.Frame()
 			name, ok := app.Find("One.md")
 			if !ok || name.W <= 24 {
@@ -132,6 +137,7 @@ func TestBreadcrumbPreservesActiveFilenameAtNarrowWidths(t *testing.T) {
 			if name.X+name.W > preview.X {
 				t.Fatalf("active filename %v overlaps view control %v", name, preview)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -140,7 +146,7 @@ func TestAppearanceGridUsesAvailableWidthAt784(t *testing.T) {
 	render := func(width int) (*ui.Tester, ui.Rect) {
 		model := libraryModel()
 		var shell nativeui.Shell
-		app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, width, 820)
+		app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, float32(width), 820)
 		app.Frame()
 		shell.OpenSettings("appearance")
 		app.Frame()
@@ -159,11 +165,11 @@ func TestAppearanceGridUsesAvailableWidthAt784(t *testing.T) {
 				}
 			}
 		}
-		content, ok := app.Access("Settings content")
+		content, ok := app.AccessNamed("Settings content")
 		if !ok {
 			t.Fatal("Settings content is missing")
 		}
-		app.Scroll(content.Bounds.X+content.Bounds.W/2, content.Bounds.Y+content.Bounds.H/2, 0, 10000)
+		app.Scroll(ui.Point{X: content.Bounds.X + content.Bounds.W/2, Y: content.Bounds.Y + content.Bounds.H/2}, 0, 10000)
 		app.Frame()
 		app.Frame()
 		label, ok := app.Find("Metal–Water")
@@ -172,11 +178,13 @@ func TestAppearanceGridUsesAvailableWidthAt784(t *testing.T) {
 		}
 		return app, label
 	}
-	_, wide := render(1280)
-	_, narrow := render(784)
+	wideApp, wide := render(1280)
+	narrowApp, narrow := render(784)
 	if narrow.W+1 < wide.W {
 		t.Fatalf("Metal–Water truncated at 784pt: width %v, full width %v", narrow.W, wide.W)
 	}
+	uitest.AssertReactiveClean(t, wideApp)
+	uitest.AssertReactiveClean(t, narrowApp)
 }
 
 func dragSidebarTo(t *testing.T, app *ui.Tester, width float32) {
@@ -192,9 +200,9 @@ func dragSidebarTo(t *testing.T, app *ui.Tester, width float32) {
 		t.Fatal("sidebar splitter is missing")
 	}
 	y := divider.Bounds.Y + divider.Bounds.H/2
-	app.Press(divider.Bounds.X+divider.Bounds.W/2, y)
-	app.Move(width, y)
-	app.Release(width, y)
+	app.Press(ui.Point{X: divider.Bounds.X + divider.Bounds.W/2, Y: y}, 0)
+	app.MoveTo(ui.Point{X: width, Y: y})
+	app.Release(ui.Point{X: width, Y: y})
 	app.Frame()
 }
 
@@ -203,8 +211,8 @@ func TestSidebarFooterStaysWithinNarrowSidebars(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			model := libraryModel()
 			var shell nativeui.Shell
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, model, nativeui.Actions{SetAppearance: func(portrait.Appearance) {}}, nativeui.Slots{})
+			app := ui.NewTester(func() {
+				shell.MountModel(model, nativeui.Actions{SetAppearance: func(portrait.Appearance) {}}, nativeui.Slots{})
 			}, 1280, 820)
 			app.Frame()
 			dragSidebarTo(t, app, width)
@@ -233,6 +241,7 @@ func TestSidebarFooterStaysWithinNarrowSidebars(t *testing.T) {
 					t.Errorf("footer still renders a Space picker button for %s", option.Name)
 				}
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -249,10 +258,10 @@ func TestDirectoryDrillRestoresParentScrollOffset(t *testing.T) {
 	)
 	model := fileModel(entries)
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 900, 500)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 900, 500)
 	app.Frame()
 	tree := mustAccess(t, app, ui.RoleTree, "Workspace files").Bounds
-	app.Scroll(tree.X+tree.W/2, tree.Y+tree.H/2, 0, 2000)
+	app.Scroll(ui.Point{X: tree.X + tree.W/2, Y: tree.Y + tree.H/2}, 0, 2000)
 	app.Frame()
 	before := mustAccess(t, app, ui.RoleTreeItem, "File 44.md").Bounds
 	if err := app.Click("Folder"); err != nil {
@@ -270,6 +279,7 @@ func TestDirectoryDrillRestoresParentScrollOffset(t *testing.T) {
 	if delta := after.Y - before.Y; delta > 1 || delta < -1 {
 		t.Fatalf("parent row moved from Y=%v to %v after drill and return", before.Y, after.Y)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestActiveTabAndFocusedFileScrollClearOfViewportEdges(t *testing.T) {
@@ -281,7 +291,7 @@ func TestActiveTabAndFocusedFileScrollClearOfViewportEdges(t *testing.T) {
 	}
 	model.Workspace.ActiveID = "d11"
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 900, 500)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 900, 500)
 	app.Frame()
 	app.Frame()
 	list := mustAccess(t, app, ui.RoleTabList, "Documents").Bounds
@@ -289,6 +299,7 @@ func TestActiveTabAndFocusedFileScrollClearOfViewportEdges(t *testing.T) {
 	if active.Offscreen || active.Bounds.Y < list.Y || active.Bounds.Y+active.Bounds.H > list.Y+list.H {
 		t.Fatalf("active tab %v is outside documents viewport %v", active.Bounds, list)
 	}
+	uitest.AssertReactiveClean(t, app)
 
 	entries := make([]workspace.NavEntry, 211)
 	for i := range entries {
@@ -299,7 +310,7 @@ func TestActiveTabAndFocusedFileScrollClearOfViewportEdges(t *testing.T) {
 	files.Workspace.Documents = model.Workspace.Documents[:1]
 	files.Workspace.ActiveID = "d0"
 	var fileShell nativeui.Shell
-	fileApp := ui.NewTester(func(c *ui.Context) { fileShell.Draw(c, files, nativeui.Actions{}, nativeui.Slots{}) }, 900, 500)
+	fileApp := ui.NewTester(func() { fileShell.MountModel(files, nativeui.Actions{}, nativeui.Slots{}) }, 900, 500)
 	fileApp.Frame()
 	focus(t, fileApp, "File 000.md")
 	fileApp.Key(0, ui.KeyEnd)
@@ -311,6 +322,7 @@ func TestActiveTabAndFocusedFileScrollClearOfViewportEdges(t *testing.T) {
 	if row.Bounds.Y+row.Bounds.H > fadeStart {
 		t.Fatalf("focused row %v extends into bottom fade beginning at %v", row.Bounds, fadeStart)
 	}
+	uitest.AssertReactiveClean(t, fileApp)
 }
 
 const scrollEdgeFadeForTest = 0.02
@@ -329,11 +341,13 @@ func TestFilesTreeFirstClickDoesNotScrollVisibleRows(t *testing.T) {
 		model.Navigation.Entries[i].DocumentID = id
 	}
 	model.Workspace.ActiveID = "d0"
+	state := nativeui.NewShellState(model)
 	var activated []string
 	actions := nativeui.Actions{
 		Activate: func(id string) {
 			activated = append(activated, id)
 			model.Workspace.ActiveID = id
+			state.Apply(model)
 		},
 		OpenPath: func(path string, _ int) {
 			activated = append(activated, path)
@@ -345,13 +359,14 @@ func TestFilesTreeFirstClickDoesNotScrollVisibleRows(t *testing.T) {
 				}
 			}
 			model.Workspace.ActiveID = id
+			state.Apply(model)
 		},
 	}
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	tree := mustAccess(t, app, ui.RoleTree, "Workspace files").Bounds
-	app.Scroll(tree.X+tree.W/2, tree.Y+tree.H/2, 0, 320)
+	app.Scroll(ui.Point{X: tree.X + tree.W/2, Y: tree.Y + tree.H/2}, 0, 320)
 	app.Frame()
 
 	var visible []ui.AccessInfo
@@ -370,13 +385,13 @@ func TestFilesTreeFirstClickDoesNotScrollVisibleRows(t *testing.T) {
 		beforeRel := before.Y - treeBefore.Y
 		cx, cy := before.X+before.W/2, before.Y+before.H/2
 		countBefore := len(activated)
-		app.Press(cx, cy)
+		app.Press(ui.Point{X: cx, Y: cy}, 0)
 		app.Frame()
 		mid := mustAccess(t, app, ui.RoleTreeItem, pick.Name).Bounds
 		if delta := mid.Y - before.Y; delta > 0.5 || delta < -0.5 {
 			t.Fatalf("mouseDown scrolled visible row %q from Y=%v to Y=%v", pick.Name, before.Y, mid.Y)
 		}
-		app.Release(cx, cy)
+		app.Release(ui.Point{X: cx, Y: cy})
 		app.Frame()
 		treeAfter := mustAccess(t, app, ui.RoleTree, "Workspace files").Bounds
 		after := mustAccess(t, app, ui.RoleTreeItem, pick.Name).Bounds
@@ -388,4 +403,5 @@ func TestFilesTreeFirstClickDoesNotScrollVisibleRows(t *testing.T) {
 			t.Fatalf("first click on %q did not activate it (events=%v)", pick.Name, activated[countBefore:])
 		}
 	}
+	uitest.AssertReactiveClean(t, app)
 }

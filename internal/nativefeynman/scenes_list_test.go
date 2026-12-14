@@ -45,19 +45,37 @@ type shellScene struct {
 	document      string
 }
 
-func sceneActions(model *nativeui.Model) nativeui.Actions {
+func sceneActions(state *nativeui.ShellState) nativeui.Actions {
 	return nativeui.Actions{
-		Activate:      func(id string) { model.Workspace.ActiveID = id },
-		SetSpace:      func(name string) { model.Spaces = map[string]string{model.Workspace.Root: name} },
-		SetAppearance: func(a portrait.Appearance) { model.Appearance = a },
+		Activate: func(id string) {
+			m := state.PeekModel()
+			m.Workspace.ActiveID = id
+			state.Apply(m)
+		},
+		SetSpace: func(name string) {
+			m := state.PeekModel()
+			m.Spaces = map[string]string{m.Workspace.Root: name}
+			state.Apply(m)
+		},
+		SetAppearance: func(a portrait.Appearance) {
+			m := state.PeekModel()
+			m.Appearance = a
+			state.Apply(m)
+		},
 		SetMode: func(mode string) {
-			for i := range model.Workspace.Documents {
-				if model.Workspace.Documents[i].ID == model.Workspace.ActiveID {
-					model.Workspace.Documents[i].ViewMode = mode
+			m := state.PeekModel()
+			for i := range m.Workspace.Documents {
+				if m.Workspace.Documents[i].ID == m.Workspace.ActiveID {
+					m.Workspace.Documents[i].ViewMode = mode
 				}
 			}
+			state.Apply(m)
 		},
-		Filter: func(q string) { model.Search.Query = q },
+		Filter: func(q string) {
+			m := state.PeekModel()
+			m.Search.Query = q
+			state.Apply(m)
+		},
 	}
 }
 
@@ -108,7 +126,7 @@ func readmeScenes() []shellScene {
 			witness: []string{"Independent shops, 2023", "Open in Markdown", "Source preview: Shops by prefecture"},
 			act: func(app *ui.Tester) {
 				if title, ok := app.Find("Independent shops, 2023"); ok {
-					app.Move(title.X+title.W/2, title.Y+title.H/2)
+					app.MoveTo(ui.Point{X: title.X + title.W/2, Y: title.Y + title.H/2})
 				}
 				app.Frame()
 				_ = app.Click("Shops by prefecture")
@@ -330,14 +348,14 @@ func materialCloseoutScenes() []shellScene {
 			{"settings_external_agents_advanced_lower", "ai-integration", "preview", []string{"Copy what connects Codex", "MCP (stdio)"}, func(app *ui.Tester) {
 				_ = app.Click("Advanced")
 				app.Advance(time.Second)
-				if content, ok := app.Access("Settings content"); ok {
-					app.Scroll(content.Bounds.X+content.Bounds.W/2, content.Bounds.Y+content.Bounds.H/2, 0, 460)
+				if content, ok := app.AccessNamed("Settings content"); ok {
+					app.Scroll(ui.Point{X: content.Bounds.X + content.Bounds.W/2, Y: content.Bounds.Y + content.Bounds.H/2}, 0, 460)
 				}
 			}},
 			{"settings_appearance", "appearance", "preview", []string{"Theme", "Appearance"}, nil},
 			{"genui_panel_saved", "", "genui", []string{"Reading notes", "Generate", "Remove marker", "Show method", "Add note"}, func(app *ui.Tester) {
 				if title, ok := app.Find("Reading notes"); ok {
-					app.Move(title.X+title.W/2, title.Y+title.H/2)
+					app.MoveTo(ui.Point{X: title.X + title.W/2, Y: title.Y + title.H/2})
 				}
 			}},
 			{"genui_panel_failed", "", "genui", []string{"Reading notes", "Generation failed", "Retry", "Generation failure details"}, nil},
@@ -446,7 +464,7 @@ func fixMaterialScenes() []shellScene {
 				witness: []string{"Reading notes", "Save note", "Generate"},
 				act: func(app *ui.Tester) {
 					if title, ok := app.Find("Reading notes"); ok {
-						app.Move(title.X+title.W/2, title.Y+title.H/2)
+						app.MoveTo(ui.Point{X: title.X + title.W/2, Y: title.Y + title.H/2})
 					}
 					app.Advance(time.Second)
 					_ = app.Click("Add note")
@@ -824,7 +842,7 @@ func sceneLinkHover(app *ui.Tester, source *nativeeditor.Document) {
 			bounds.X += editor.Bounds.X
 			bounds.Y += editor.Bounds.Y
 		}
-		app.Move(bounds.X+0.1, bounds.Y+bounds.H/2)
+		app.MoveTo(ui.Point{X: bounds.X + 0.1, Y: bounds.Y + bounds.H/2})
 		app.Advance(time.Second)
 		app.Frame()
 	}

@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,11 +16,11 @@ func TestSurfaceMixPreservesMaterialsAtEndpointsAndChoosesBetweenThem(t *testing
 	fromMaterial := &transitionMaterial{name: "from"}
 	toMaterial := &transitionMaterial{name: "to"}
 	from := Surface{
-		From: ui.Hex("#102030"), To: ui.Hex("#203040"),
+		From: s.Hex("#102030"), To: s.Hex("#203040"),
 		Shadows: Shadows{out(0, 1, 2, 0, black(0.1))}, material: fromMaterial,
 	}
 	to := Surface{
-		From: ui.Hex("#8090A0"), To: ui.Hex("#90A0B0"),
+		From: s.Hex("#8090A0"), To: s.Hex("#90A0B0"),
 		Shadows: Shadows{out(0, 3, 6, -1, black(0.4))}, material: toMaterial,
 	}
 	for _, amount := range []float32{-1, 0} {
@@ -51,10 +52,10 @@ func TestSurfaceMixPreservesMaterialsAtEndpointsAndChoosesBetweenThem(t *testing
 
 func TestActionReliefConsolidatesToThreeLayers(t *testing.T) {
 	base := feedback{
-		rest:  flat(ui.Hex("#FFFFFF"), in(0, 1, 0, 0, white(0.9)), in(0, 0, 0, 0.5, black(0.1)), out(0, 1, 2, 0, black(0.05)), out(0, 2, 6, -2, black(0.04))),
-		hover: flat(ui.Hex("#F5F5F5"), in(0, 1, 0, 0, white(0.9)), in(0, 0, 0, 0.5, black(0.1)), out(0, 1, 2, 0, black(0.05)), out(0, 2, 6, -2, black(0.04))),
-		press: flat(ui.Hex("#E5E5E5"), in(0, 1, 0, 0, white(0.9)), in(0, 0, 0, 0.5, black(0.1)), out(0, 1, 2, 0, black(0.05)), out(0, 2, 6, -2, black(0.04))),
-		ink:   ui.Hex("#1D1B1C"), hoverInk: ui.Hex("#1D1B1C"), sink: 0.98,
+		rest:  flat(s.Hex("#FFFFFF"), in(0, 1, 0, 0, white(0.9)), in(0, 0, 0, 0.5, black(0.1)), out(0, 1, 2, 0, black(0.05)), out(0, 2, 6, -2, black(0.04))),
+		hover: flat(s.Hex("#F5F5F5"), in(0, 1, 0, 0, white(0.9)), in(0, 0, 0, 0.5, black(0.1)), out(0, 1, 2, 0, black(0.05)), out(0, 2, 6, -2, black(0.04))),
+		press: flat(s.Hex("#E5E5E5"), in(0, 1, 0, 0, white(0.9)), in(0, 0, 0, 0.5, black(0.1)), out(0, 1, 2, 0, black(0.05)), out(0, 2, 6, -2, black(0.04))),
+		ink:   s.Hex("#1D1B1C"), hoverInk: s.Hex("#1D1B1C"), sink: 0.98,
 	}
 	for _, tc := range []struct {
 		name    string
@@ -77,16 +78,15 @@ func TestActionReliefConsolidatesToThreeLayers(t *testing.T) {
 }
 
 func TestPromotedMaterialsUseTheExpectedBacking(t *testing.T) {
-	t.Cleanup(func() { Use(DefaultSpace, false) })
 	for _, dark := range []bool{false, true} {
-		Use(DefaultSpace, dark)
-		for name, material := range map[string]Glass{"Glass": Materials.Glass, "GlassOverlay": Materials.GlassOverlay} {
+		tok := Resolve(DefaultSpace, dark)
+		for name, material := range map[string]Glass{"Glass": tok.Materials.Glass, "GlassOverlay": tok.Materials.GlassOverlay} {
 			if !material.optical || material.Blur != 0 {
 				t.Errorf("%s dark=%v is not backed only by the Regular optical shader", name, dark)
 			}
 		}
-		if Materials.PaperCapsule.material != nil {
-			t.Errorf("PaperCapsule dark=%v has offscreen material %T, want solid surface", dark, Materials.PaperCapsule.material)
+		if tok.Materials.PaperCapsule.material != nil {
+			t.Errorf("PaperCapsule dark=%v has offscreen material %T, want solid surface", dark, tok.Materials.PaperCapsule.material)
 		}
 	}
 }

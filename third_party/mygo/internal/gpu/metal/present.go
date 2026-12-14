@@ -170,12 +170,12 @@ func (p *presenter) stop() {
 // content may build anew meanwhile (a capture).
 type pendingFrame struct {
 	cb id
-	// size holds the scene dimensions and clear color; backdrops holds the
-	// precomputed backdrop+effect areas so finishPending can preserve partial
-	// redraws safely without retaining the mutable *scene.Scene.
-	size      scene.Scene
-	backdrops []image.Rectangle
-	minDur    float64
+	// size and clear are the scene's, and whole tells that its effects
+	// read their backdrops, which drawing in part would add to the area
+	// drawn: it is drawn whole.
+	size   scene.Scene
+	whole  bool
+	minDur float64
 }
 
 // SetFramePacing sets the target refresh period for the next paced frame,
@@ -235,7 +235,7 @@ func (r *Renderer) SetPost(post func(func())) {
 // layerChanges reports whether drawing s at scale changes the layer, its
 // drawables' size or format.
 func (r *Renderer) layerChanges(s *scene.Scene, scale float64) bool {
-	return r.layerWide != r.wide || s.Width != r.w || s.Height != r.h || scale != r.scale || r.trimmed ||
+	return r.layerWide != r.wide || (!r.layerReadable && len(s.Effects) > 0) || s.Width != r.w || s.Height != r.h || scale != r.scale || r.trimmed ||
 		msgRect(r.superlayer, sel("bounds")) != r.bounds
 }
 
@@ -247,13 +247,13 @@ func (r *Renderer) stash(s *scene.Scene, damage []image.Rectangle, known bool) e
 		r.forgetFrames()
 		return err
 	}
+	r.b.BoundBatches(r.diff.Bounds())
 	damage = r.pipelineDamage(damage, known)
 	r.ages.Add(damage, !known)
-	r.pendingBackdrops = r.diff.BackdropAreas(s, r.pendingBackdrops[:0])
 	r.pending = pendingFrame{
-		cb:        send(cb, "retain"),
-		backdrops: r.pendingBackdrops,
-		minDur:    minPresentDuration(r.frameDuration, pacing.Uncapped),
+		cb:     send(cb, "retain"),
+		whole:  len(s.Effects) > 0,
+		minDur: minPresentDuration(r.frameDuration, pacing.Uncapped),
 	}
 	r.pending.size.Width, r.pending.size.Height, r.pending.size.Clear = s.Width, s.Height, s.Clear
 	r.diff.Remember(s)
@@ -283,11 +283,8 @@ func (r *Renderer) finishPending(prefetch bool) error {
 	}
 	tex := send(drawable, "texture")
 	backdrops := func(d []image.Rectangle) []image.Rectangle { return d }
-	if len(p.backdrops) > 0 {
-		areas := p.backdrops
-		backdrops = func(d []image.Rectangle) []image.Rectangle {
-			return scene.GrowBackdrops(areas, d)
-		}
+	if p.whole {
+		backdrops = nil
 	}
 	if err := r.drawBuilt(p.cb, &p.size, tex, &r.drawState, r.partIn(p.size.Width, p.size.Height, tex, backdrops)); err != nil {
 		r.forgetFrames()

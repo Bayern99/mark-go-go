@@ -31,16 +31,41 @@ func (s *CommandSelection) Move(key ui.Key, count int) bool {
 	return true
 }
 
-func (s *CommandSelection) Shortcuts(input ui.Element, count int) bool {
-	s.Clamp(count)
-	if count == 0 {
-		return false
+func (s *CommandSelection) Bind(input *ui.TextInputElement, count func() int, onMove func(index int), onSubmit func(index int)) {
+	if input == nil {
+		return
 	}
-	if input.Shortcut(0, ui.KeyDown) {
-		s.Move(ui.KeyDown, count)
-	}
-	if input.Shortcut(0, ui.KeyUp) {
-		s.Move(ui.KeyUp, count)
-	}
-	return input.Submitted()
+	input.OnKey(func(ev ui.KeyEvent) bool {
+		if ev.Mods != 0 || (ev.Key != ui.KeyDown && ev.Key != ui.KeyUp) || input.Composing() {
+			return false
+		}
+		n := 0
+		if count != nil {
+			n = count()
+		}
+		s.Clamp(n)
+		if n == 0 {
+			return false
+		}
+		if !s.Move(ev.Key, n) {
+			return false
+		}
+		if onMove != nil {
+			onMove(s.Index)
+		}
+		return true
+	})
+	input.OnSubmit(func() {
+		n := 0
+		if count != nil {
+			n = count()
+		}
+		s.Clamp(n)
+		if n == 0 {
+			return
+		}
+		if onSubmit != nil {
+			onSubmit(s.Index)
+		}
+	})
 }

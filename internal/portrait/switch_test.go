@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
-func switchView(on *bool) func(*ui.Context) {
-	return onChrome(func(c *ui.Context) {
-		portrait.Switch(c, on).Label("Live sync")
+func switchView(tok *portrait.Tokens, on *ui.Signal[bool]) func() {
+	return onChromeLook(tok, func() {
+		portrait.Switch(on).Label("Live sync")
 	})
 }
 
@@ -36,21 +37,21 @@ func thumbCenter(t *testing.T, tt *ui.Tester, bounds ui.Rect) float32 {
 const switchInsetForTest = 2
 
 func TestOffSwitchTrackMeetsNonTextContrast(t *testing.T) {
-	eachLook(t, func(t *testing.T, _ portrait.Space, _ bool) {
+	eachLook(t, func(t *testing.T, tok *portrait.Tokens) {
 		for _, highContrast := range []bool{false, true} {
-			on := false
-			tt := ui.NewTesterWith(switchView(&on), 240, 120, ui.TesterOptions{Preferences: ui.Preferences{HighContrast: highContrast}})
+			on := ui.NewSignal(false)
+			tt := ui.NewTesterWith(switchView(tok, on), 240, 120, ui.TesterOptions{Dark: tok.Dark, Preferences: ui.Preferences{HighContrast: highContrast}})
 			tt.Frame()
 			info, _ := tt.AccessByRole(ui.RoleSwitch, "Live sync")
-			track := portrait.Colors.Ink3
+			track := tok.Colors.Ink3
 			if highContrast {
-				track = portrait.Colors.Ink2
+				track = tok.Colors.Ink2
 			}
 			px := tt.Image().RGBAAt(int(info.Bounds.X+info.Bounds.W-5), int(info.Bounds.Y+info.Bounds.H/2))
 			if px.R != track.R || px.G != track.G || px.B != track.B {
 				t.Errorf("high contrast %v: track #%02x%02x%02x, want #%02x%02x%02x", highContrast, px.R, px.G, px.B, track.R, track.G, track.B)
 			}
-			if ratio := wcagContrast(wcagColor(track), wcagColor(portrait.Colors.Paper)); ratio < 3 {
+			if ratio := wcagContrast(wcagColor(track), wcagColor(tok.Colors.Paper)); ratio < 3 {
 				t.Errorf("high contrast %v: track contrast %.3f, want >= 3", highContrast, ratio)
 			}
 		}
@@ -58,8 +59,9 @@ func TestOffSwitchTrackMeetsNonTextContrast(t *testing.T) {
 }
 
 func TestSwitchTogglesAndAnimatesItsThumb(t *testing.T) {
-	on := false
-	tt := ui.NewTester(switchView(&on), 240, 120)
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	on := ui.NewSignal(false)
+	tt := ui.NewTester(switchView(tok, on), 240, 120)
 	tt.Frame()
 	info, ok := tt.AccessByRole(ui.RoleSwitch, "Live sync")
 	if !ok || info.Checked {
@@ -69,10 +71,10 @@ func TestSwitchTogglesAndAnimatesItsThumb(t *testing.T) {
 	if err := tt.Click("Live sync"); err != nil {
 		t.Fatal(err)
 	}
-	if !on {
+	if !on.Peek() {
 		t.Fatal("click did not turn the switch on")
 	}
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Fatal("switch did not schedule its thumb animation")
 	}
 	tt.Advance(portrait.Motion.Switch / 4)
@@ -90,17 +92,19 @@ func TestSwitchTogglesAndAnimatesItsThumb(t *testing.T) {
 	if !info.Checked {
 		t.Fatalf("on state was not exposed: %+v", info)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestSwitchReduceMotionLandsImmediately(t *testing.T) {
-	on := false
-	tt := ui.NewTesterWith(switchView(&on), 240, 120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	on := ui.NewSignal(false)
+	tt := ui.NewTesterWith(switchView(tok, on), 240, 120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.Frame()
 	info, _ := tt.AccessByRole(ui.RoleSwitch, "Live sync")
 	if err := tt.Click("Live sync"); err != nil {
 		t.Fatal(err)
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("switch scheduled animation under ReduceMotion")
 	}
 	got := thumbCenter(t, tt, info.Bounds)
@@ -108,12 +112,14 @@ func TestSwitchReduceMotionLandsImmediately(t *testing.T) {
 	if math.Abs(float64(got-want)) > 1 {
 		t.Fatalf("thumb at %v on the first on frame, want %v", got, want)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestSwitchKeyboardDisabledAndInvalidStates(t *testing.T) {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	t.Run("keyboard", func(t *testing.T) {
-		on := false
-		tt := ui.NewTester(switchView(&on), 240, 120)
+		on := ui.NewSignal(false)
+		tt := ui.NewTester(switchView(tok, on), 240, 120)
 		tt.Frame()
 		tt.Key(0, ui.KeyTab)
 		info, _ := tt.AccessByRole(ui.RoleSwitch, "Live sync")
@@ -121,10 +127,10 @@ func TestSwitchKeyboardDisabledAndInvalidStates(t *testing.T) {
 			t.Fatal("Tab did not focus the switch")
 		}
 		tt.Key(0, ui.KeySpace)
-		if !on {
+		if !on.Peek() {
 			t.Fatal("Space did not turn the switch on")
 		}
-		if tt.FramePending() {
+		if tt.FrameRequested() {
 			t.Fatal("keyboard toggle scheduled a thumb animation")
 		}
 		got := thumbCenter(t, tt, info.Bounds)
@@ -132,21 +138,23 @@ func TestSwitchKeyboardDisabledAndInvalidStates(t *testing.T) {
 		if math.Abs(float64(got-want)) > 1 {
 			t.Fatalf("keyboard thumb at %v on the first frame, want %v", got, want)
 		}
+		uitest.AssertReactiveClean(t, tt)
 	})
 
 	t.Run("disabled and invalid", func(t *testing.T) {
-		on := false
-		tt := ui.NewTester(onChrome(func(c *ui.Context) {
-			portrait.Switch(c, &on).Label("Live sync").Disabled(true).Invalid(true)
+		on := ui.NewSignal(false)
+		tt := ui.NewTester(onChrome(func() {
+			portrait.Switch(on).Label("Live sync").Disabled(true).Invalid(true)
 		}), 240, 120)
 		tt.Frame()
 		info, _ := tt.AccessByRole(ui.RoleSwitch, "Live sync")
 		if !info.Disabled || !info.Invalid {
 			t.Fatalf("disabled invalid switch = %+v", info)
 		}
-		tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
-		if on {
+		tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
+		if on.Peek() {
 			t.Fatal("disabled switch changed state")
 		}
+		uitest.AssertReactiveClean(t, tt)
 	})
 }

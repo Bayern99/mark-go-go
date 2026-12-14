@@ -10,6 +10,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -87,6 +88,7 @@ func (p *panel) loadSettings(root string, done ...func(error)) {
 	s := p.state
 	s.cliBusy = true
 	s.cliError = ""
+	s.bumpCLI()
 	ctx := p.window.Context()
 	p.spawn(func() {
 		var (
@@ -159,6 +161,13 @@ func (p *panel) loadSettings(root string, done ...func(error)) {
 			} else {
 				p.invalidateSettingsCache()
 			}
+			if !p.tierLoaded {
+				if tier := firstNonEmpty(tierOf(p.state.cliModels), serviceTierOf(p.state.cliStatus)); tier != "" {
+					p.setTierValue(tier)
+					p.tierLoaded = true
+				}
+			}
+			p.state.bumpCLI()
 			finishDone(done, resultErr)
 		})
 	})
@@ -186,9 +195,7 @@ func (p *panel) runSettingsUpdate(run func() (func(), error), done ...func(error
 	p.invalidateSettingsCache()
 	p.state.cliBusy = true
 	p.state.cliError = ""
-	if win := p.window.Native(); win != nil {
-		win.Invalidate()
-	}
+	p.state.bumpCLI()
 	p.spawn(func() {
 		apply, err := run()
 		p.update(s, func() {
@@ -198,6 +205,7 @@ func (p *panel) runSettingsUpdate(run func() (func(), error), done ...func(error
 			} else if apply != nil {
 				apply()
 			}
+			p.state.bumpCLI()
 			finishDone(done, err)
 		})
 	})
@@ -210,39 +218,46 @@ func ptrIfOK[T any](value T, err error) *T {
 	return &value
 }
 
-func (p *panel) drawSettingsHead(c *ui.Context, _ nativeui.SettingsQuery) {
-	p.applyPending()
-	if feynmanDependencyReadiness(p.readiness.State).setup {
-		p.setupCard(c, false)
-	}
+func (p *panel) drawSettingsHead(_ nativeui.SettingsQuery) {
+	c := ui.Current()
+	c.Post(p.applyPending)
+	readinessSig := p.readinessSignal()
+	ui.Show(func() bool { return feynmanDependencyReadiness(readinessSig.Get().State).setup }, func() {
+		p.setupCard(false)
+	})
 }
 
 func (p *panel) settingsPages() []nativeui.SettingsPage {
 	return []nativeui.SettingsPage{
-		{ID: "general", Plugin: "feynman", Label: "General", DrawHead: p.drawSettingsHead, Draw: func(*ui.Context, nativeui.SettingsQuery) {}},
+		{ID: "general", Plugin: "feynman", Label: "General", DrawHead: p.drawSettingsHead, Draw: func(nativeui.SettingsQuery) {}},
 		{ID: "models", Plugin: "feynman", DefaultSection: true, Label: "Models & Providers", Icon: portrait.IconCube, Order: 100, DrawHead: p.drawSettingsHead,
 			Keywords: []string{"models providers authentication service tier default pin show picker sign in log out", "The service tier used for research requests."},
 			Dirty: func() bool {
+				_ = p.prefsRevSignal().Get()
 				return p.preference("feynman.models.pinned") != "" || p.preference("feynman.models.hidden") != ""
 			},
 			Reset: func() {
 				p.setPreference("feynman.models.pinned", "")
 				p.setPreference("feynman.models.hidden", "")
 			},
-			Draw: func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "models", q) }},
+			Draw: func(q nativeui.SettingsQuery) { p.drawSettingsPage("models", q) }},
 		{ID: "search", Plugin: "feynman", Label: "Search & Papers", Icon: portrait.IconMagnifyingGlass, Order: 110, DrawHead: p.drawSettingsHead,
 			Keywords: []string{"web search provider api key exa brave tavily alphaxiv account papers"},
-			Dirty:    func() bool { return p.searchProvider != "" && p.searchProvider != "auto" }, Reset: p.resetSearchSettings,
-			Draw: func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "search", q) }},
+			Dirty: func() bool {
+				v := p.searchProviderSignal().Get()
+				return v != "" && v != "auto"
+			},
+			Reset: p.resetSearchSettings,
+			Draw:  func(q nativeui.SettingsQuery) { p.drawSettingsPage("search", q) }},
 		{ID: "mcp", Plugin: "feynman", Label: "MCP Servers", Icon: portrait.IconPlugs, Order: 120, DrawHead: p.drawSettingsHead,
 			Keywords: []string{"mcp servers transport http stdio headers bearer command arguments environment exposure project local add remove", "Manage MCP servers and their tool exposure."},
-			Draw:     func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "mcp", q) }},
+			Draw:     func(q nativeui.SettingsQuery) { p.drawSettingsPage("mcp", q) }},
 		{ID: "packages", Plugin: "feynman", Label: "Packages", Icon: portrait.IconSparkle, Order: 130, DrawHead: p.drawSettingsHead,
 			Keywords: []string{"packages workflows skills extensions install remove update target", "Install and update Feynman packages."},
-			Draw:     func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "packages", q) }},
+			Draw:     func(q nativeui.SettingsQuery) { p.drawSettingsPage("packages", q) }},
 		{ID: "diagnostics", Plugin: "feynman", Label: "Diagnostics", Icon: portrait.IconWrench, Order: 900, DrawHead: p.drawSettingsHead,
 			Keywords: []string{"diagnostics feynman cli doctor setup preview status refresh"},
-			Draw:     func(c *ui.Context, q nativeui.SettingsQuery) { p.drawSettingsPage(c, "diagnostics", q) }},
+			Draw:     func(q nativeui.SettingsQuery) { p.drawSettingsPage("diagnostics", q) }},
 	}
 }
 
@@ -273,10 +288,9 @@ func (p *panel) firstMatchingFeynmanSettingsTab(q nativeui.SettingsQuery) string
 
 const feynmanCLIErrorNotice = "The Feynman CLI did not answer. Run it in Terminal, then choose Diagnostics to refresh."
 
-func (p *panel) drawSettingsPage(c *ui.Context, tab string, q nativeui.SettingsQuery) {
-	p.applyPending()
-	p.syncConnection()
-	s := p.state
+func (p *panel) drawSettingsPage(tab string, q nativeui.SettingsQuery) {
+	c := ui.Current()
+	p.bindContext(c)
 	var drawWebSearch, drawAlpha, drawMCP, drawPackages, drawDiagnostics, drawModels bool
 	switch tab {
 	case "search":
@@ -294,53 +308,77 @@ func (p *panel) drawSettingsPage(c *ui.Context, tab string, q nativeui.SettingsQ
 	if q.Active() && !(drawWebSearch || drawAlpha || drawMCP || drawPackages || drawDiagnostics || drawModels) {
 		return
 	}
-	if s.root == "" {
-		if q.Active() {
+	c.Post(func() {
+		p.applyPending()
+		p.syncConnection()
+		if p.state != nil && p.state.root != "" && p.settingsRoot != p.state.root && !p.state.cliBusy && !feynmanDependencyReadiness(p.readiness.State).missingCLI {
+			p.loadSettings(p.state.root)
+		}
+	})
+	stateSig := p.stateSignal()
+	readinessSig := p.readinessSignal()
+	ui.Dynamic(func() {
+		s := stateSig.Get()
+		if s == nil || s.root == "" {
+			if q.Active() {
+				return
+			}
+			portrait.Empty(portrait.EmptySpec{Icon: portrait.IconFolderOpen, Title: "Open a workspace folder"})
 			return
 		}
-		portrait.Empty(c, portrait.EmptySpec{Icon: portrait.IconFolderOpen, Title: "Open a workspace folder"})
-		return
-	}
-	if p.settingsRoot != s.root && !s.cliBusy && !feynmanDependencyReadiness(p.readiness.State).missingCLI {
-		p.loadSettings(s.root)
-	}
-	if s.cliError != "" && !feynmanDependencyReadiness(p.readiness.State).setup && (!q.Active() || tab == p.firstMatchingFeynmanSettingsTab(q)) {
-		p.drawCLIError(c, s.cliError)
-	}
-	if s.cliResult != "" && !q.Active() {
-		portrait.OutputBlock(c, "Command result", s.cliResult)
-	}
-	if drawWebSearch && q.Match("Web search", "Provider & API key routing and saved authentication.", "web search provider api key exa brave tavily") {
-		p.searchSettings(c)
-	}
-	if drawAlpha && q.Match("alphaXiv", "Paper search and annotation account.", "alphaxiv account papers") {
-		p.alphaSettings(c)
-	}
-	if drawMCP && q.Match("MCP Servers", "Configured servers and tool exposure.", "mcp servers transport http stdio headers bearer command arguments environment exposure project local add remove", "Manage MCP servers and their tool exposure.") {
-		p.mcpSettings(c)
-	}
-	if drawPackages && q.Match("Packages", "Workflows, skills, and extensions.", "packages workflows skills extensions install remove update target", "Install and update Feynman packages.") {
-		p.packageSettings(c)
-	}
-	if drawDiagnostics && q.Match("Diagnostics", "Feynman CLI doctor, setup, and preview status.", "diagnostics feynman cli doctor setup preview status refresh") {
-		p.statusSettings(c)
-	}
-	if drawModels && q.Match("Models & Providers", "Authentication, service tier, default model, and picker visibility.", "models providers authentication service tier default pin show picker sign in log out", "The service tier used for research requests.") {
-		p.modelSettings(c)
-	}
-	if !q.Active() || tab == p.firstMatchingFeynmanSettingsTab(q) {
-		p.drawConfirmation(c)
-	}
+		cliRev := s.cliRevSignal()
+		ui.Show(func() bool {
+			_ = cliRev.Get()
+			return s.cliError != "" && !feynmanDependencyReadiness(readinessSig.Get().State).setup && (!q.Active() || tab == p.firstMatchingFeynmanSettingsTab(q))
+		}, func() {
+			ui.Dynamic(func() {
+				_ = cliRev.Get()
+				p.drawCLIError(s.cliError)
+			})
+		})
+		ui.Show(func() bool {
+			_ = cliRev.Get()
+			return s.cliResult != "" && !q.Active()
+		}, func() {
+			ui.Dynamic(func() {
+				_ = cliRev.Get()
+				portrait.OutputBlock("Command result", s.cliResult)
+			})
+		})
+		if drawWebSearch && q.Match("Web search", "Provider & API key routing and saved authentication.", "web search provider api key exa brave tavily") {
+			p.searchSettings()
+		}
+		if drawAlpha && q.Match("alphaXiv", "Paper search and annotation account.", "alphaxiv account papers") {
+			p.alphaSettings()
+		}
+		if drawMCP && q.Match("MCP Servers", "Configured servers and tool exposure.", "mcp servers transport http stdio headers bearer command arguments environment exposure project local add remove", "Manage MCP servers and their tool exposure.") {
+			p.mcpSettings()
+		}
+		if drawPackages && q.Match("Packages", "Workflows, skills, and extensions.", "packages workflows skills extensions install remove update target", "Install and update Feynman packages.") {
+			p.packageSettings()
+		}
+		if drawDiagnostics && q.Match("Diagnostics", "Feynman CLI doctor, setup, and preview status.", "diagnostics feynman cli doctor setup preview status refresh") {
+			p.statusSettings()
+		}
+		if drawModels && q.Match("Models & Providers", "Authentication, service tier, default model, and picker visibility.", "models providers authentication service tier default pin show picker sign in log out", "The service tier used for research requests.") {
+			p.modelSettings()
+		}
+		if !q.Active() || tab == p.firstMatchingFeynmanSettingsTab(q) {
+			p.drawConfirmation()
+		}
+	})
 }
 
-func (p *panel) drawCLIError(c *ui.Context, message string) {
-	box := ui.Column(c.Key("research-cli-error"))
+func (p *panel) drawCLIError(message string) {
+	c := ui.Current()
 	open := p.collapsibleState("research-cli-error-details")
-	box.FillWidth().Gap(portrait.Form.Gap).Children(func() {
-		portrait.Alert(c, portrait.Tones.Danger, "Feynman CLI error", feynmanCLIErrorNotice)
-		portrait.Disclosure(c.Key("research-cli-error-details"), "Feynman CLI details", open, portrait.DisclosureSpec{}, func() {
-			portrait.OutputBlock(c, "Feynman CLI error", message)
+	ui.Column().Key("research-cli-error").Style(style.Width(style.Fill), style.Gap(portrait.Form.Gap)).Children(func() {
+		ui.Dynamic(func() {
+			portrait.Alert(portrait.TokensOf(c).Tones.Danger, "Feynman CLI error", feynmanCLIErrorNotice)
 		})
+		portrait.Disclosure("Feynman CLI details", open, portrait.DisclosureSpec{}, func() {
+			portrait.OutputBlock("Feynman CLI error", message)
+		}).Key("research-cli-error-details")
 	})
 }
 
@@ -355,7 +393,7 @@ func (p *panel) resetSearchSettings() {
 		return func() {
 			s.cliResult = firstNonEmpty(result.Summary, result.RawOutput)
 			s.searchStatus = &status
-			p.searchProvider = status.RequestRoute
+			p.setSearchProvider(status.RequestRoute)
 		}, errorsJoin(err, statusErr)
 	})
 }

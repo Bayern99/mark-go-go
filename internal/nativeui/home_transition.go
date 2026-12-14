@@ -4,10 +4,9 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
-
-type homeWorkspaceEntryKey struct{}
 
 type entryPhase uint8
 
@@ -29,6 +28,7 @@ func (s *Shell) transitionEntry(next entryPhase) {
 		s.homeEntrySpace = portrait.Space{}
 		s.homeEntryDark = false
 		s.homeEntryPlate = nil
+		sendAnimCmd(s.homeEntryAnimCmd, 0, true)
 	case entryWaiting:
 		if s.windowPage != workspace.WindowPageHome || s.homeEntryPhase != entryIdle {
 			return
@@ -48,6 +48,12 @@ func (s *Shell) transitionEntry(next entryPhase) {
 		}
 	}
 	s.homeEntryPhase = next
+	if s.homeEntryPhaseSig != nil {
+		s.homeEntryPhaseSig.Set(next)
+	}
+	if s.homeEntryPlateSig != nil {
+		s.homeEntryPlateSig.Set(s.homeEntryPlate)
+	}
 }
 
 func (s *Shell) noteHomeWorkspaceTrigger(keyboard bool) {
@@ -58,9 +64,9 @@ func (s *Shell) holdHomeWorkspaceEntry() { s.transitionEntry(entryWaiting) }
 
 func (s *Shell) queueHomeWorkspaceEntry() { s.transitionEntry(entryQueued) }
 
-func (s *Shell) prepareHomeWorkspaceEntry(c *ui.Context, m Model) {
+func (s *Shell) prepareHomeWorkspaceEntry(c *ui.Context, space portrait.Space) {
 	if s.homeEntryPhase.active() {
-		if !s.homeWorkspaceEntryAllowed(c, m, false) {
+		if !s.homeWorkspaceEntryAllowed(space, false) {
 			s.finishHomeWorkspaceEntry()
 		}
 		return
@@ -72,21 +78,38 @@ func (s *Shell) prepareHomeWorkspaceEntry(c *ui.Context, m Model) {
 		s.homeEntryPlate = s.shownPlate
 		s.homeEntrySpace = s.sceneryShown
 		s.homeEntryDark = s.sceneryShownDark
+		if s.homeEntryPlateSig != nil {
+			s.homeEntryPlateSig.Set(s.homeEntryPlate)
+		}
 	}
-	if !s.homeWorkspaceEntryAllowed(c, m, s.homeEntryKeyboard) {
+	if !s.homeWorkspaceEntryAllowed(space, s.homeEntryKeyboard) {
+		if s.homeEntrySpace.PlateBase != "" && s.homeEntrySpace.PlateBase != space.PlateBase {
+			s.clearHomeWorkspaceEntry()
+			return
+		}
 		s.finishHomeWorkspaceEntry()
 		return
 	}
 	s.homeEntryOpacity = 1
+	sendAnimCmd(s.homeEntryAnimCmd, 1, true)
 	if s.homeEntryPhase == entryQueued {
 		s.transitionEntry(entryStart)
+		if s.homeEntryAnimCmd != nil {
+			sendAnimCmd(s.homeEntryAnimCmd, 1, true)
+			c.After(0, func() {
+				if s.homeEntryPhase == entryStart {
+					s.transitionEntry(entryFading)
+					sendAnimCmd(s.homeEntryAnimCmd, 0, false)
+				}
+			})
+		}
 	}
 }
 
-func (s *Shell) homeWorkspaceEntryAllowed(c *ui.Context, m Model, keyboard bool) bool {
+func (s *Shell) homeWorkspaceEntryAllowed(space portrait.Space, keyboard bool) bool {
 	base := s.homeEntrySpace.PlateBase
-	return s.homeEntryPlate != nil && base != "" && base == spaceOf(m).PlateBase && s.homeEntryDark == s.dark &&
-		!s.settingsOpen && portrait.Animates(c, keyboard) && !portrait.Opaque(c)
+	return s.homeEntryPlate != nil && base != "" && base == space.PlateBase && s.homeEntryDark == s.dark &&
+		!s.isSettingsOpen() && portrait.Animates(keyboard) && !portrait.Opaque()
 }
 
 func (s *Shell) finishHomeWorkspaceEntry() {
@@ -100,42 +123,38 @@ func (s *Shell) finishHomeWorkspaceEntry() {
 
 func (s *Shell) clearHomeWorkspaceEntry() { s.transitionEntry(entryIdle) }
 
-func (s *Shell) stepHomeWorkspaceEntry(host ui.Element) float32 {
-	if s.homeEntryPhase == entryWaiting {
-		return s.homeEntryOpacity
-	}
-	if !s.homeEntryPhase.active() {
-		s.homeEntryOpacity = 0
-		return 0
-	}
-	if s.homeEntryPhase == entryStart {
-		host.Jump(homeWorkspaceEntryKey{}, 1)
-		s.transitionEntry(entryFading)
-	}
-	opacity := host.AnimateTo(homeWorkspaceEntryKey{}, 0, ui.Animation{
-		Duration: portrait.Motion.Scenery,
-		Ease:     portrait.Motion.EaseOut.Easing(),
-	})
-	if opacity <= 0 {
-		s.finishHomeWorkspaceEntry()
-		return 0
-	}
-	s.homeEntryOpacity = opacity
-	return opacity
-}
-
-func (s *Shell) drawHomeWorkspaceEntry(c *ui.Context, opacity float32) {
-	if opacity <= 0 || s.homeEntryPlate == nil {
-		return
-	}
-	plate := s.homeEntryPlate
-	space := s.homeEntrySpace
-	ui.Column(c.Key("home-workspace-entry")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(-1).Clip().Opacity(opacity).IgnoreInput(true).AccessHidden(true).Children(func() {
-		ui.Image(c, plate).Fill().Fit(ui.Cover).ObjectPosition(space.WelcomeFocalX(), space.FocalY).DrawOver(func(_ *ui.Painter, _ ui.Rect) {
-			s.platePainted = plate
+func (s *Shell) mountHomeWorkspaceEntry(homeEntryAnim *ui.Animated) {
+	ui.Show(func() bool {
+		phase := s.homeEntryPhaseSig.Get()
+		plate := s.homeEntryPlateSig.Get()
+		if plate == nil {
+			return false
+		}
+		if phase == entryWaiting {
+			return s.homeEntryOpacity > 0
+		}
+		return phase.active() && homeEntryAnim.Get() > 0
+	}, func() {
+		plate := s.homeEntryPlate
+		space := s.homeEntrySpace
+		dark := s.homeEntryDark
+		if plate == nil {
+			return
+		}
+		ui.Column().Key("home-workspace-entry").Style(
+			style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
+			style.ZIndex(-1), style.Overflow(style.Clip),
+			ui.LiveOpacity(homeEntryAnim),
+		).IgnoreInput(true).AccessHidden(true).Children(func() {
+			img := ui.Image(plate).Fit(ui.Cover).ObjectPosition(space.WelcomeFocalX(), space.FocalY)
+			img.Style(style.Width(style.Fill), style.Height(style.Fill)).DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+				if s.platePainted != plate {
+					s.platePainted = plate
+					s.releaseDisplayedPlate(plates.Key{Base: space.PlateBase, Dark: dark}, plate)
+				}
+			})
+			portrait.WelcomeQuietScrim(ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)), dark)
+			portrait.WelcomeEdgeScrim(ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)), dark)
 		})
-		portrait.WelcomeQuietScrim(ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0), s.homeEntryDark)
-		portrait.WelcomeEdgeScrim(ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0), s.homeEntryDark)
 	})
-	s.releaseDisplayedPlate(c, plates.Key{Base: space.PlateBase, Dark: s.homeEntryDark}, plate)
 }

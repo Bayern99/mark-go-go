@@ -44,6 +44,7 @@ type inlineImages struct{ entries sync.Map }
 type inlineImageEntry struct {
 	ready chan struct{}
 	src   ui.ImageSource
+	sig   *ui.Signal[ui.ImageSource]
 }
 
 func (d *Document) SetImageDirectory(dir string) {
@@ -57,9 +58,10 @@ func (d *Document) SetImageDirectory(dir string) {
 	d.images = &inlineImages{}
 	d.preview.dirty = true
 	d.preview.applied = false
+	d.bump()
 }
 
-func (d *Document) loadInlineImage(c *ui.Context, url string) ui.ImageSource {
+func (d *Document) inlineImageSignal(c *ui.Context, url string) *ui.Signal[ui.ImageSource] {
 	if url == "" || len(url) > maxImageURLBytes || d.imageDir == "" && !loadableWithoutImageDirectory(url) {
 		return nil
 	}
@@ -69,24 +71,40 @@ func (d *Document) loadInlineImage(c *ui.Context, url string) ui.ImageSource {
 	images := d.images
 	value, loaded := images.entries.Load(url)
 	if !loaded {
-		entry := &inlineImageEntry{ready: make(chan struct{})}
-		images.entries.Store(url, entry)
-		directory := d.imageDir
-		services := c.Services()
-		go func() {
-			entry.src, _ = loadPreviewImage(directory, url)
-			close(entry.ready)
-			services.Invalidate()
-		}()
-		value = entry
+		entry := &inlineImageEntry{
+			ready: make(chan struct{}),
+			sig:   ui.NewSignal[ui.ImageSource](nil),
+		}
+		actual, existed := images.entries.LoadOrStore(url, entry)
+		if !existed {
+			directory := d.imageDir
+			go func() {
+				src, _ := loadPreviewImage(directory, url)
+				entry.src = src
+				if c != nil {
+					c.Post(func() {
+						entry.sig.Set(src)
+						d.state.Refresh()
+					})
+				}
+				close(entry.ready)
+			}()
+		}
+		value = actual
 	}
 	entry := value.(*inlineImageEntry)
-	select {
-	case <-entry.ready:
-		return entry.src
-	default:
-		return nil
+	if entry.sig == nil {
+		var src ui.ImageSource
+		if entry.ready != nil {
+			select {
+			case <-entry.ready:
+				src = entry.src
+			default:
+			}
+		}
+		return ui.NewSignal(src)
 	}
+	return entry.sig
 }
 
 func (d *Document) pruneInlineImages(used map[string]struct{}) {
@@ -112,7 +130,7 @@ func (d *Document) retryFailedInlineImages() {
 	d.images.entries.Range(func(key, value any) bool {
 		url, ok := key.(string)
 		entry, validEntry := value.(*inlineImageEntry)
-		if !ok || !validEntry {
+		if !ok || !validEntry || entry.ready == nil {
 			return true
 		}
 		select {

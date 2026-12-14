@@ -3,16 +3,17 @@ package portrait
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type Field struct {
-	frame func() ui.Element
-	input func() ui.Element
+	frame ui.Element
+	input *ui.TextInputElement
 }
 
-func (f Field) Frame() ui.Element { return f.frame() }
-func (f Field) Input() ui.Element { return f.input() }
+func (f Field) Frame() ui.Element           { return f.frame }
+func (f Field) Input() *ui.TextInputElement { return f.input }
 
 type FieldSpec struct {
 	Label, Placeholder string
@@ -20,10 +21,26 @@ type FieldSpec struct {
 	Leading            Icon
 	Password           bool
 	Invalid, Disabled  bool
+	InvalidFunc        func() bool
 	Trailing           func()
 }
 
-func TextField(c *ui.Context, value *string, spec FieldSpec) Field {
+var (
+	fieldFrameBase     = s.Of(s.Width(s.Fill), s.MinWidth(80), s.Padding(0, Form.PadX), s.Gap(Form.Gap), s.Radius(Form.Radius), s.Align(s.Center))
+	fieldInputStyle    = s.Of(Type.UI.Attr(), s.Grow(1), s.MinWidth(0), s.TextColor(s.Palette.Text))
+	areaFrameBase      = s.Of(s.Width(s.Fill), s.Padding(Form.AreaPadY, Form.PadX), s.Radius(Form.Radius), s.Align(s.Start))
+	formRowOuter       = s.Of(s.Width(s.Fill), s.Padding(0, 0, Form.Gap, 0))
+	formRowInner       = s.Of(s.Width(s.Fill), s.Gap(Form.LabelGap))
+	formRowLabelBase   = s.Of(Type.Meta.Attr(), s.FontWeight(500))
+	selectTriggerBase  = s.Of(s.Padding(0, Form.PadX), s.Radius(Form.Radius), s.Gap(Form.Gap), s.Align(s.Center))
+	selectTitleBase    = s.Of(Type.UI.Attr(), s.Grow(1), s.MaxLines(1), s.Ellipsis("…"))
+	stepperGroupBase   = s.Of(s.Height(Form.FieldCompact), s.Align(s.Center), s.NoShrink(true), s.Radius(Radii.M), s.Overflow(s.Clip))
+	stepperReadoutBase = s.Of(s.Height(s.Fill), s.MinWidth(54), s.Padding(0, 10), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center))
+	stepperReadoutText = s.Of(Type.UI.Attr(), s.TextColor(s.Palette.Text), s.FontWeight(500), s.FontFeatures("tnum"), s.SingleLine(true))
+	stepperBtnBase     = s.Of(s.Width(Form.FieldCompact), s.Height(Form.FieldCompact), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
+)
+
+func TextField(value *ui.Signal[string], spec FieldSpec) Field {
 	height := spec.Size
 	if height == 0 {
 		height = Form.Field
@@ -32,36 +49,40 @@ func TextField(c *ui.Context, value *string, spec FieldSpec) Field {
 	if label == "" {
 		label = spec.Placeholder
 	}
-	frame := ui.Row(c).Height(height).Padding(0, Form.PadX).Gap(Form.Gap).Radius(Form.Radius).AlignItems(ui.Center)
-	if spec.Disabled {
-		frame.Opacity(0.5)
+	invalidFn := spec.InvalidFunc
+	if invalidFn == nil {
+		inv := spec.Invalid
+		invalidFn = func() bool { return inv }
 	}
-	var input ui.Element
+	frame := ui.Row().Style(fieldFrameBase, s.Height(height))
+	if spec.Disabled {
+		frame.Style(s.Opacity(0.5))
+	}
+	var input *ui.TextInputElement
 	frame.Children(func() {
 		if spec.Leading.Glyph != "" {
-			Glyph(c, spec.Leading, IconSizes.S, Colors.Ink3).Shrink(0)
+			Glyph(spec.Leading, IconSizes.S, s.Palette.TextMuted).Style(s.NoShrink(true))
 		}
-		input = Type.UI.Apply(ui.TextInputBase(c.Key("input"), value)).FocusRing(false).Grow(1).MinWidth(0).
-			TextColor(Colors.Ink).Label(label).Placeholder(spec.Placeholder).Invalid(spec.Invalid).Disabled(spec.Disabled)
-		if spec.Password {
-			input.Password()
-		}
+		input = ui.TextInputBase(value).Placeholder(spec.Placeholder).Password(spec.Password)
+		input.Key("input").FocusRing(false).Style(fieldInputStyle).Label(label).Invalid(invalidFn).Disabled(spec.Disabled)
 		if spec.Trailing != nil {
 			spec.Trailing()
 		}
 	})
-	applyFieldLook(frame, spec.Invalid)
-	return Field{frame: func() ui.Element { return frame }, input: func() ui.Element { return input }}
+	applyFieldLook(frame, invalidFn)
+	return Field{frame: frame, input: input}
 }
 
-func applyFieldLook(frame ui.Element, invalid bool) {
-	if invalid {
-		Surface{From: Colors.Paper, To: Colors.Paper, Shadows: Rings.Invalid}.Apply(frame)
-	} else if frame.FocusWithin() {
-		Surface{From: Colors.Paper, To: Colors.Paper, Shadows: Rings.Field}.Apply(frame)
-	} else {
-		Surface{From: Colors.Paper, To: Colors.Paper, Shadows: Shadows{in(0, 0, 0, 1, Colors.Line)}}.Apply(frame)
-	}
+func applyFieldLook(frame ui.Element, invalid func() bool) {
+	c := ui.Current()
+	frame.Style(s.Dynamic(func() s.Attr {
+		tok := TokensOf(c)
+		if invalid != nil && invalid() {
+			return Surface{From: tok.Colors.Paper, To: tok.Colors.Paper, Shadows: tok.Rings.Invalid}.Attr()
+		}
+		rest := Surface{From: tok.Colors.Paper, To: tok.Colors.Paper, Shadows: Shadows{in(0, 0, 0, 1, tok.Colors.Line)}}.Attr()
+		return s.Of(rest, s.FocusWithin(tok.fieldFocusAttr))
+	}))
 }
 
 type SearchSpec struct {
@@ -73,7 +94,7 @@ type SearchSpec struct {
 	OnClear            func()
 }
 
-func SearchField(c *ui.Context, value *string, spec SearchSpec) Field {
+func SearchField(value *ui.Signal[string], spec SearchSpec) Field {
 	if spec.Placeholder == "" {
 		spec.Placeholder = "Search"
 	}
@@ -85,33 +106,33 @@ func SearchField(c *ui.Context, value *string, spec SearchSpec) Field {
 	if height == 0 {
 		height = Form.Field
 	}
-	frame := ui.Row(c).Height(height).Padding(0, Form.PadX).Gap(Form.Gap).Radius(Form.Radius).AlignItems(ui.Center)
-	var input ui.Element
+	frame := ui.Row().Style(fieldFrameBase, s.Height(height))
+	var input *ui.TextInputElement
 	frame.Children(func() {
-		Glyph(c, IconMagnifyingGlass, IconSizes.S, Colors.Ink3).Shrink(0)
-		input = Type.UI.Apply(ui.TextInputBase(c.Key("input"), value)).FocusRing(false).Grow(1).MinWidth(0).Label(label).Placeholder(spec.Placeholder)
-		if *value == "" && len(spec.Shortcut) != 0 {
-			Kbd(c, spec.Shortcut...).Shrink(0)
-		} else if *value != "" {
+		Glyph(IconMagnifyingGlass, IconSizes.S, s.Palette.TextMuted).Style(s.NoShrink(true))
+		input = ui.TextInputBase(value).Placeholder(spec.Placeholder)
+		input.Key("input").FocusRing(false).Style(fieldInputStyle).Label(label)
+		if len(spec.Shortcut) != 0 {
+			ui.Show(func() bool { return value.Get() == "" }, func() {
+				Kbd(spec.Shortcut...).Style(s.NoShrink(true))
+			})
+		}
+		ui.Show(func() bool { return value.Get() != "" }, func() {
 			clearLabel := spec.ClearLabel
 			if clearLabel == "" {
 				clearLabel = "Clear " + label
 			}
-			clear := ButtonWith(c, "", clearLabel, ButtonSpec{Look: Quiet, Size: Sizes.Compact, Leading: IconX})
-			if clear.Clicked() {
-				*value = ""
+			clear := ButtonWith("", clearLabel, ButtonSpec{Look: Quiet, Size: Sizes.Compact, Leading: IconX})
+			clear.OnClick(func() {
+				value.Set("")
 				if spec.OnClear != nil {
 					spec.OnClear()
 				}
-			}
-		}
+			})
+		})
 	})
-	if spec.SingleFocusRing && frame.FocusWithin() {
-		Surface{From: Colors.Paper, To: Colors.Paper, Shadows: Shadows{out(0, 0, 0, 1, Colors.Accent), out(0, 0, 0, 3, Colors.Focus)}}.Apply(frame)
-	} else {
-		applyFieldLook(frame, false)
-	}
-	return Field{frame: func() ui.Element { return frame }, input: func() ui.Element { return input }}
+	applyFieldLook(frame, nil)
+	return Field{frame: frame, input: input}
 }
 
 type AreaSpec struct {
@@ -119,11 +140,12 @@ type AreaSpec struct {
 	Rows               int
 	MinHeight          float32
 	Mono, Invalid      bool
+	InvalidFunc        func() bool
 	Disabled           bool
 	Bare               bool
 }
 
-func TextArea(c *ui.Context, value *string, spec AreaSpec) ui.Element {
+func TextArea(value *ui.Signal[string], spec AreaSpec) *ui.TextAreaElement {
 	if spec.Rows == 0 {
 		spec.Rows = 3
 	}
@@ -131,37 +153,44 @@ func TextArea(c *ui.Context, value *string, spec AreaSpec) ui.Element {
 	if spec.MinHeight != 0 {
 		height = max(spec.MinHeight, float32(spec.Rows)*Type.UI.Leading+2*Form.AreaPadY)
 	}
-	frame := ui.Row(c).Height(height).Padding(Form.AreaPadY, Form.PadX).Radius(Form.Radius).AlignItems(ui.Start)
-	if spec.Disabled {
-		frame.Opacity(0.5)
+	invalidFn := spec.InvalidFunc
+	if invalidFn == nil {
+		inv := spec.Invalid
+		invalidFn = func() bool { return inv }
 	}
-	var input ui.Element
+	frame := ui.Row().Style(areaFrameBase, s.Height(height))
+	if spec.Disabled {
+		frame.Style(s.Opacity(0.5))
+	}
+	var input *ui.TextAreaElement
 	frame.Children(func() {
-		style := Type.UI
+		textStyle := Type.UI
 		if spec.Mono {
-			style = Type.CodeSmall
+			textStyle = Type.CodeSmall
 		}
-		input = style.Apply(ui.TextAreaBase(c.Key("input"), value)).FocusRing(false).Grow(1).MinWidth(0).MinHeight(0).Height(max(0, height-2*Form.AreaPadY)).
-			TextColor(Colors.Ink).Label(spec.Label).Placeholder(spec.Placeholder).Invalid(spec.Invalid).Disabled(spec.Disabled)
+		input = ui.TextAreaBase(value).Placeholder(spec.Placeholder)
+		input.Key("input").FocusRing(false).
+			Style(textStyle.Attr(), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(max(0, height-2*Form.AreaPadY)), s.TextColor(s.Palette.Text)).
+			Label(spec.Label).Invalid(invalidFn).Disabled(spec.Disabled)
 	})
 	if !spec.Bare {
-		applyFieldLook(frame, spec.Invalid)
+		applyFieldLook(frame, invalidFn)
 	}
 	return input
 }
 
-func FormRow(c *ui.Context, label, help string, control func()) ui.Element {
-	return ui.Column(c).FillWidth().Padding(0, 0, Form.Gap, 0).Children(func() {
-		ui.Column(c).FillWidth().Gap(Form.LabelGap).Children(func() {
+func FormRow(label, help string, control func()) ui.Element {
+	return ui.Column().Style(formRowOuter).Children(func() {
+		ui.Column().Style(formRowInner).Children(func() {
 			if label != "" {
-				Type.Meta.Apply(ui.Text(c, label)).FontWeight(500).TextColor(Colors.Ink2)
+				ui.Text(label).Style(formRowLabelBase, ColorStyle(func(t *Tokens) s.Color { return t.Colors.Ink2 }))
 			}
 			if control != nil {
 				control()
 			}
 		})
 		if help != "" {
-			Caption(c, help).Padding(Form.HelpGap, 0, 0, 0).Wrap()
+			Caption(help).Style(s.Padding(Form.HelpGap, 0, 0, 0), s.Wrap(true))
 		}
 	})
 }
@@ -175,109 +204,133 @@ type SelectSpec struct {
 	Width       float32
 }
 
-func Select(c *ui.Context, selected *string, options []Option, spec SelectSpec) ui.Element {
-	root := ui.Row(c).AlignItems(ui.Center)
-	open := ui.Local(root, "select open", func() bool { return false })
+func Select(selected *ui.Signal[string], options []Option, spec SelectSpec) ui.Element {
+	root := ui.Row().Style(s.Align(s.Center))
+	open := ui.NewSignal(false)
 	var trigger ui.Element
 	root.Children(func() {
-		title, chosen := *selected, false
-		for _, option := range options {
-			if option.Value == *selected {
-				title, chosen = option.Label, true
-			}
-		}
-		if !chosen && spec.Placeholder != "" {
-			title = spec.Placeholder
-		}
-		trigger = Menu(c.Key("menu"), open, func(menu *MenuBuilder) {
+		trigger = Menu(open, func(menu *MenuBuilder) {
+			cur := selected.Peek()
 			for _, option := range options {
 				option := option
-				item := menu.Radio(MenuItemSpec{Label: option.Label}, option.Value == *selected)
-				if item.Clicked() {
-					*selected = option.Value
-				}
+				item := menu.Radio(MenuItemSpec{Label: option.Label}, option.Value == cur)
+				item.OnClick(func() {
+					selected.Set(option.Value)
+				})
 			}
 		})
-		trigger.Label(spec.Label).Height(spec.Size).Padding(0, Form.PadX).Radius(Form.Radius).Gap(Form.Gap).AlignItems(ui.Center)
-		if spec.Size == 0 {
-			trigger.Height(Form.FieldCompact)
+		h := spec.Size
+		if h == 0 {
+			h = Form.FieldCompact
 		}
+		trigger.Label(spec.Label).Style(selectTriggerBase, s.Height(h))
 		if spec.Width != 0 {
-			trigger.Width(spec.Width)
+			trigger.Style(s.Width(spec.Width))
 		} else {
-			trigger.MinWidth(Form.SelectMin).MaxWidth(Form.SelectMax)
+			trigger.Style(s.MinWidth(Form.SelectMin), s.MaxWidth(Form.SelectMax))
 		}
 		Press(trigger, ActionSecondary)
-		trigger.Children(func() {
-			ink := Colors.Ink
-			if !chosen {
-				ink = Colors.Ink3
+		resolveTitle := func() (string, bool) {
+			cur := selected.Get()
+			for _, option := range options {
+				if option.Value == cur {
+					return option.Label, true
+				}
 			}
-			Type.UI.Apply(ui.Text(c, title)).TextColor(ink).Grow(1).MaxLines(1).Ellipsis("…")
-			Glyph(c, IconCaretDown, IconSizes.XS, Colors.Ink3).Shrink(0)
+			if spec.Placeholder != "" {
+				return spec.Placeholder, false
+			}
+			return cur, false
+		}
+		trigger.Children(func() {
+			ui.Text(func() string {
+				title, _ := resolveTitle()
+				return title
+			}).Style(selectTitleBase, s.TextColor(func() s.Color {
+				_, chosen := resolveTitle()
+				if !chosen {
+					return s.Palette.TextMuted
+				}
+				return s.Palette.Text
+			}))
+			Glyph(IconCaretDown, IconSizes.XS, s.Palette.TextMuted).Style(s.NoShrink(true))
 		})
 	})
 	return trigger
 }
 
-func Stepper(c *ui.Context, value *float32, lo, hi, step float32, format func(float32) string) ui.Element {
+func Stepper(value *ui.Signal[float32], lo, hi, step float32, format func(float32) string) ui.Element {
+	c := ui.Current()
 	if format == nil {
 		format = func(v float32) string { return fmt.Sprintf("%g", v) }
 	}
-	group := ui.Row(c).Role(ui.RoleGroup).Label("Value").Height(Form.FieldCompact).
-		AlignItems(ui.Center).Shrink(0).Radius(Radii.M).Clip()
-	Materials.Raised.Apply(group)
-	line := Colors.LineStrong
-	if c.Preferences().HighContrast {
-		line = Colors.Ink2
-		group.InsetShadow(0, 0, 0, 1, line)
-	}
+	group := ui.Row().Role(ui.RoleGroup).Label("Value").Style(stepperGroupBase, s.Dynamic(func() s.Attr {
+		tok := TokensOf(c)
+		if c.Preferences().HighContrast {
+			sf := tok.Materials.Raised
+			sh := append(Shadows{in(0, 0, 0, 1, tok.Colors.Ink2)}, sf.Shadows...)
+			sf.Shadows = sh
+			return sf.Attr()
+		}
+		return tok.Materials.Raised.Attr()
+	}))
 	divider := func() {
-		ui.Box(c).Size(1, Form.FieldCompact-10).Background(line).Shrink(0).IgnoreInput(true).AccessHidden(true)
+		ui.Box().Style(s.Width(1), s.Height(Form.FieldCompact-10), s.NoShrink(true), s.Background(func() s.Color {
+			tok := TokensOf(c)
+			if c.Preferences().HighContrast {
+				return tok.Colors.Ink2
+			}
+			return tok.Colors.LineStrong
+		})).IgnoreInput(true).AccessHidden(true)
 	}
 	group.Children(func() {
-		minus := stepperButton(c, "Decrease value", IconMinus, *value <= lo)
+		minus := stepperButton("Decrease value", IconMinus, func() bool { return value.Get() <= lo })
 		divider()
-		readout := ui.Row(c).FillHeight().MinWidth(54).Padding(0, 10).Shrink(0).Justify(ui.Center).AlignItems(ui.Center)
-		Materials.Sunken.Apply(readout)
+		readout := ui.Row().Style(stepperReadoutBase, DynamicStyle(func(t *Tokens) s.Attr { return t.sunkenAttr }))
 		readout.Children(func() {
-			Type.UI.Apply(ui.Text(c, format(*value))).TextColor(Colors.Ink).FontWeight(500).FontFeatures("tnum").SingleLine()
+			ui.Text(func() string { return format(value.Get()) }).Style(stepperReadoutText)
 		})
 		divider()
-		plus := stepperButton(c, "Increase value", IconPlus, *value >= hi)
-		if minus.Clicked() {
-			*value = max(lo, *value-step)
-		}
-		if plus.Clicked() {
-			*value = min(hi, *value+step)
-		}
+		plus := stepperButton("Increase value", IconPlus, func() bool { return value.Get() >= hi })
+		minus.OnClick(func() {
+			value.Set(max(lo, value.Peek()-step))
+		})
+		plus.OnClick(func() {
+			value.Set(min(hi, value.Peek()+step))
+		})
 	})
 	return group
 }
 
-func stepperButton(c *ui.Context, label string, icon Icon, disabled bool) ui.Element {
-	b := ui.ButtonBase(c.Key(label)).Label(label).Size(Form.FieldCompact, Form.FieldCompact).Shrink(0).
-		AlignItems(ui.Center).Justify(ui.Center).Disabled(disabled).DimDisabled(false).FocusRingOffset(-3)
-	ink := Colors.Ink2
-	var depth float32
-	if b.IsDisabled() {
-		ink = Colors.Ink4
-		if c.Preferences().HighContrast {
-			ink = Colors.Ink3
+func stepperButton(label string, icon Icon, disabled func() bool) ui.Element {
+	c := ui.Current()
+	b := ui.ButtonBase().Key(label).Label(label).Style(stepperBtnBase).Disabled(disabled).DimDisabled(false).FocusRingOffset(-3)
+	b.Group()
+	b.Style(s.Dynamic(func() s.Attr {
+		tok := TokensOf(c)
+		hc := c.Preferences().HighContrast
+		if disabled() {
+			ink := tok.Colors.Ink4
+			if hc {
+				ink = tok.Colors.Ink3
+			}
+			return s.Of(s.TextColor(ink), s.Background(s.Transparent))
 		}
-	} else {
-		hover, pressed := b.Hovered(), b.Pressed()
-		h := hoverProgress(b, hover)
-		depth = pressProgress(b, pressed)
-		press := looks[Quiet].press
-		press.Shadows = Materials.Sunken.Shadows
-		flat(ui.Transparent).Mix(Materials.Row, h).Mix(press, depth).Apply(b)
-		if hover || pressed || c.Preferences().HighContrast {
-			ink = Colors.Ink
+		restInk := tok.Colors.Ink2
+		if hc {
+			restInk = tok.Colors.Ink
 		}
-	}
+		press := tok.looks[Quiet].press
+		press.Shadows = tok.Materials.Sunken.Shadows
+		return s.Of(
+			flat(s.Transparent).Attr(),
+			s.TextColor(restInk),
+			s.Hover(tok.Materials.Row.Attr(), s.TextColor(tok.Colors.Ink)),
+			s.Pressed(press.Attr(), s.TextColor(tok.Colors.Ink)),
+		)
+	}))
 	b.Children(func() {
-		Glyph(c, icon, IconSizes.S, ink).Translate(0, 0.5*depth)
+		Glyph(icon, IconSizes.S, s.Color{}).Style(s.GroupPressed(s.Y(0.5)))
 	})
 	return b
 }

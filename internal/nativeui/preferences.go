@@ -75,6 +75,7 @@ func (p *preferenceStore) path() string {
 	}
 	return p.cachedPath
 }
+
 func (p *preferenceStore) save() error {
 	if p.dir == "" {
 		return nil
@@ -158,9 +159,7 @@ func (p *preferenceStore) advanceVisualWrite(completed *visualWrite) {
 			if err != nil {
 				p.visual = visualFailure{err}
 				for w := range p.windows {
-					if w.win != nil {
-						w.win.Invalidate()
-					}
+					w.syncSignals()
 				}
 			}
 			return
@@ -193,6 +192,7 @@ func (w *Window) FlushPreferences() error {
 }
 
 func (w *Window) SetPreference(key, value string) { w.setPreference(key, value) }
+
 func (w *Window) ResetPreferences(keys ...string) {
 	w.resetPreferences(func(key string) bool {
 		for _, reset := range keys {
@@ -203,6 +203,7 @@ func (w *Window) ResetPreferences(keys ...string) {
 		return false
 	})
 }
+
 func (w *Window) ResetPreferencePrefixes(prefixes ...string) {
 	w.resetPreferences(func(key string) bool {
 		for _, prefix := range prefixes {
@@ -213,6 +214,7 @@ func (w *Window) ResetPreferencePrefixes(prefixes ...string) {
 		return false
 	})
 }
+
 func (w *Window) resetPreferences(match func(string) bool) {
 	p := w.store()
 	var previous map[string]string
@@ -230,31 +232,37 @@ func (w *Window) resetPreferences(match func(string) bool) {
 	}
 	if err := p.save(); err != nil {
 		p.values = previous
-		w.failure = err.Error()
-		if w.win != nil {
-			w.win.Invalidate()
-		}
+		w.setFailure(err.Error())
 		return
 	}
 	p.version++
-	w.failure = ""
+	w.setFailure("")
 	if match(researchWidthPreference) {
 		w.shell.rightWidth = portrait.Shell.ResearchWidth
+		if w.shell.rightWidthSig != nil {
+			w.shell.rightWidthSig.Set(portrait.Shell.ResearchWidth)
+		}
 	}
 	if match(researchHiddenPreference) {
 		w.shell.syncResearchPreference("")
 	}
 	if match(sidebarWidthPreference) {
 		w.shell.leftWidth = portrait.Shell.SidebarWidth
+		if w.shell.leftWidthSig != nil {
+			w.shell.leftWidthSig.Set(portrait.Shell.SidebarWidth)
+		}
 	}
 	if match(sidebarSplitPreference) {
 		w.shell.docsSplit = 0
+		if w.shell.docsSplitSig != nil {
+			w.shell.docsSplitSig.Set(0)
+		}
 	}
 	if match(sidebarHiddenPreference) {
-		w.shell.hideSidebar = false
+		w.shell.setHideSidebar(false)
 	}
 	if match(sidebarViewPreference) {
-		w.shell.outline = false
+		w.shell.setOutline(false)
 	}
 	if previous[genUIPluginPreference] != p.values[genUIPluginPreference] && AfterGenUIPluginChange != nil {
 		AfterGenUIPluginChange(w.PluginEnabled("genui"))
@@ -268,21 +276,24 @@ func (w *Window) resetPreferences(match func(string) bool) {
 	if previous[PandocPathPreference] != p.values[PandocPathPreference] {
 		w.RefreshPandoc()
 	}
+	w.syncSignals()
 	for window := range p.windows {
-		if window.win != nil {
-			window.win.Invalidate()
+		if window != w {
+			window.syncSignals()
 		}
 		for _, notify := range window.changed {
 			notify()
 		}
 	}
 }
+
 func (w *Window) store() *preferenceStore {
 	if w.preferences == nil {
 		w.preferences = &preferenceStore{values: map[string]string{}, windows: map[*Window]bool{}}
 	}
 	return w.preferences
 }
+
 func (w *Window) setPreference(key, value string) {
 	p := w.store()
 	visual := visualPreference(key)
@@ -301,15 +312,12 @@ func (w *Window) setPreference(key, value string) {
 			} else {
 				delete(p.values, key)
 			}
-			w.failure = err.Error()
-			if w.win != nil {
-				w.win.Invalidate()
-			}
+			w.setFailure(err.Error())
 			return
 		}
 		p.version++
 	}
-	w.failure = ""
+	w.setFailure("")
 	if key == genUIPluginPreference && AfterGenUIPluginChange != nil {
 		AfterGenUIPluginChange(w.PluginEnabled("genui"))
 	}
@@ -322,19 +330,21 @@ func (w *Window) setPreference(key, value string) {
 	if key == PandocPathPreference {
 		w.RefreshPandoc()
 	}
+	w.syncSignals()
 	for window := range p.windows {
-		if window.win != nil {
-			window.win.Invalidate()
+		if window != w {
+			window.syncSignals()
 		}
 	}
 }
+
 func (w *Window) setPlugin(name string, value bool) {
 	flag := "off"
 	if value {
 		flag = "on"
 	}
 	w.setPreference("mgo.plugin."+name, flag)
-	for window := range w.preferences.windows {
+	for window := range w.store().windows {
 		window.updateMenu()
 		for _, notify := range window.changed {
 			notify()

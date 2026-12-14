@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +15,10 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/export/pdf"
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -159,22 +162,32 @@ func TestExportPDFOptions(t *testing.T) {
 func TestExportSettingsPaperSizeAndReset(t *testing.T) {
 	var shell Shell
 	model := Model{Preferences: map[string]string{}}
+	state := NewShellState(model)
+	shell.state = state
 	var reset []string
 	actions := Actions{
-		SetPreference: func(key, value string) { model.Preferences[key] = value },
+		SetPreference: func(key, value string) {
+			model.Preferences[key] = value
+			state.Preferences.Set(maps.Clone(model.Preferences))
+		},
 		ResetPreferences: func(keys ...string) {
 			reset = append(reset, keys...)
 			for _, key := range keys {
 				delete(model.Preferences, key)
 			}
+			state.Preferences.Set(maps.Clone(model.Preferences))
 		},
 	}
-	page := settingsPageByID(shell.nativeSettingsPages(model, actions, Slots{}), "export")
+	page := settingsPageByID(shell.nativeSettingsPages(actions, Slots{}), "export")
 	if page.ID != "export" || page.Section != "Workspace" || page.Label != "Export" || page.Order != 220 || page.Draw == nil || page.Reset == nil || page.Dirty == nil {
 		t.Fatalf("Export settings page = %+v", page)
 	}
-	query := SettingsQuery{state: &settingsSearchState{}}
-	app := ui.NewTester(func(c *ui.Context) { page.Draw(c, query) }, 640, 400)
+	querySig := ui.NewSignal("")
+	app := ui.NewTester(func() {
+		ui.Dynamic(func() {
+			page.Draw(SettingsQuery{Text: querySig.Get(), state: &settingsSearchState{}})
+		})
+	}, 640, 400)
 	app.Frame()
 	if !app.HasText("PDF") || !app.HasText("Paper size") {
 		t.Fatalf("Export settings = %v", app.Texts())
@@ -190,16 +203,17 @@ func TestExportSettingsPaperSizeAndReset(t *testing.T) {
 	if len(reset) != 2 || reset[0] != PaperSizePreference || reset[1] != PandocPathPreference || page.Dirty() {
 		t.Fatalf("reset = %v, preferences = %v", reset, model.Preferences)
 	}
-	query = SettingsQuery{Text: "paper", state: &settingsSearchState{}}
+	querySig.Set("paper")
 	app.Frame()
 	if !app.HasText("Paper size") {
 		t.Fatal("Settings search did not find Paper size")
 	}
-	query = SettingsQuery{Text: "unrelated", state: &settingsSearchState{}}
+	querySig.Set("unrelated")
 	app.Frame()
 	if app.HasText("Paper size") {
 		t.Fatal("unrelated Settings search left Paper size visible")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestPandocExportUnavailableShowsPortraitDialogWithoutSavePanel(t *testing.T) {
@@ -234,8 +248,9 @@ func TestPandocExportUnavailableShowsPortraitDialogWithoutSavePanel(t *testing.T
 
 func TestPandocGuidanceCopiesCommandAndOpensExportSettings(t *testing.T) {
 	w := &Window{}
-	w.dialog = &windowDialog{kind: "pandoc", open: true, title: "Pandoc is required", body: "Pandoc was not found"}
-	app := ui.NewTester(func(c *ui.Context) { w.drawDialog(c) }, 640, 400)
+	w.ensureState()
+	w.setDialog(&windowDialog{kind: "pandoc", open: true, title: "Pandoc is required", body: "Pandoc was not found"})
+	app := ui.NewTester(func() { w.DrawDialog() }, 640, 400)
 	app.Frame()
 	for _, text := range []string{"Pandoc is required", "Pandoc was not found", "Download page", "Open Settings", "Close"} {
 		if !app.HasText(text) {
@@ -270,6 +285,7 @@ func TestPandocGuidanceCopiesCommandAndOpensExportSettings(t *testing.T) {
 	if !w.shell.settingsOpen || w.shell.settingsTab != "export" || w.dialog != nil {
 		t.Fatalf("Open Settings state = open %v, tab %q, dialog %+v", w.shell.settingsOpen, w.shell.settingsTab, w.dialog)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestPandocExportRendersAfterSaveChoice(t *testing.T) {
@@ -447,9 +463,12 @@ func TestExportFailureShowsCloseableAlertWithFullError(t *testing.T) {
 	if w.dialog == nil || w.dialog.kind != "alert" || w.dialog.title != "Export failed" || w.dialog.body != detail {
 		t.Fatalf("export failure dialog = %+v", w.dialog)
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(portrait.Colors.Paper)
-		w.DrawDialog(c)
+	app := ui.NewTester(func() {
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill),
+			portrait.BackgroundStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Paper }),
+		)
+		w.DrawDialog()
 	}, 640, 480)
 	app.Frame()
 	if !app.HasText("Export failed") || !app.HasText(detail) {
@@ -466,24 +485,35 @@ func TestExportFailureShowsCloseableAlertWithFullError(t *testing.T) {
 	if w.DialogOpen() {
 		t.Fatal("OK did not close the export failure alert")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestExportSettingsPandocPathStatusAndRefresh(t *testing.T) {
 	var shell Shell
 	model := Model{Preferences: map[string]string{}, PandocStatus: "Pandoc 3.13 (/opt/homebrew/bin/pandoc)"}
+	state := NewShellState(model)
+	shell.state = state
 	refreshed := 0
 	actions := Actions{
-		SetPreference: func(key, value string) { model.Preferences[key] = value },
+		SetPreference: func(key, value string) {
+			model.Preferences[key] = value
+			state.Preferences.Set(maps.Clone(model.Preferences))
+		},
 		ResetPreferences: func(keys ...string) {
 			for _, key := range keys {
 				delete(model.Preferences, key)
 			}
+			state.Preferences.Set(maps.Clone(model.Preferences))
 		},
 		RefreshPandoc: func() { refreshed++ },
 	}
-	page := settingsPageByID(shell.nativeSettingsPages(model, actions, Slots{}), "export")
-	query := SettingsQuery{state: &settingsSearchState{}}
-	app := ui.NewTester(func(c *ui.Context) { page.Draw(c, query) }, 640, 560)
+	page := settingsPageByID(shell.nativeSettingsPages(actions, Slots{}), "export")
+	querySig := ui.NewSignal("")
+	app := ui.NewTester(func() {
+		ui.Dynamic(func() {
+			page.Draw(SettingsQuery{Text: querySig.Get(), state: &settingsSearchState{}})
+		})
+	}, 640, 560)
 	app.Frame()
 	for _, text := range []string{"Pandoc", "Pandoc path", "Pandoc 3.13 (/opt/homebrew/bin/pandoc)", "Test & Refresh"} {
 		if !app.HasText(text) {
@@ -500,15 +530,16 @@ func TestExportSettingsPandocPathStatusAndRefresh(t *testing.T) {
 	if !ok {
 		t.Fatal("Pandoc path text field is missing")
 	}
-	app.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	app.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	app.Type("/custom/pandoc")
 	app.Frame()
 	if model.Preferences[PandocPathPreference] != "/custom/pandoc" || !page.Dirty() {
 		t.Fatalf("Pandoc preferences = %v", model.Preferences)
 	}
-	query = SettingsQuery{Text: "pandoc", state: &settingsSearchState{}}
+	querySig.Set("pandoc")
 	app.Frame()
 	if !app.HasText("Pandoc path") || app.HasText("Paper size") {
 		t.Fatalf("Pandoc search results = %v", app.Texts())
 	}
+	uitest.AssertReactiveClean(t, app)
 }

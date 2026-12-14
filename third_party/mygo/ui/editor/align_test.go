@@ -7,6 +7,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,11 +21,11 @@ func alignTestState(source string) *State {
 		LineNumbers: LineNumbersOff, NoFolding: true, NoActiveLine: true,
 		NoScrollbars: true, NoScrollPastEnd: true,
 		ReadingColumn: ReadingColumn{Width: alignTestWidth},
-		Font:          ui.Font{Size: 16}, LineHeight: 1.5,
+		Font:          Font{Size: 16}, LineHeight: 1.5,
 		Theme: &Theme{
-			Background: ui.Hex("#ffffff"), Text: ui.Hex("#000000"),
-			Selection: ui.Hex("#0000ff"), InactiveSelection: ui.Hex("#0000ff"),
-			Cursor: ui.Hex("#ff0000"),
+			Background: style.Hex("#ffffff"), Text: style.Hex("#000000"),
+			Selection: style.Hex("#0000ff"), InactiveSelection: style.Hex("#0000ff"),
+			Cursor: style.Hex("#ff0000"),
 		},
 	}
 }
@@ -34,7 +35,7 @@ func alignTestEditor(t *testing.T, source string, align TextAlign, wrap bool) (*
 	st := alignTestState(source)
 	st.SoftWrap = wrap
 	st.SetTextAlign(align)
-	tt := ui.NewTester(func(c *ui.Context) { View(c, st).Fill().AutoFocus() }, 320, 240)
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)).AutoFocus() }, 320, 240)
 	tt.Frame()
 	if got := st.ed.view.alignWidth; got != alignTestWidth {
 		t.Fatalf("width of the text = %v, want the reading column %v", got, alignTestWidth)
@@ -98,7 +99,7 @@ func TestTextAlignDefaultsToLeft(t *testing.T) {
 	if got := st.TextAlign(); got != AlignLeft {
 		t.Fatalf("TextAlign() of a zero State = %v, want AlignLeft", got)
 	}
-	tt := ui.NewTester(func(c *ui.Context) { View(c, st).Fill().AutoFocus() }, 320, 240)
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)).AutoFocus() }, 320, 240)
 	tt.Frame()
 	if got := st.TextAlign(); got != AlignLeft {
 		t.Fatalf("TextAlign() = %v, want AlignLeft", got)
@@ -262,7 +263,7 @@ func TestTextAlignEmptyLineCaret(t *testing.T) {
 			if r.X < textX || r.X > textX+alignTestWidth {
 				t.Errorf("%v: empty line %d caret at %v is outside the text", tc.align, line, r.X)
 			}
-			tt.ClickAt(r.X+0.5, rowMidY(st, line, 0))
+			tt.ClickAt(ui.Point{X: r.X + 0.5, Y: rowMidY(st, line, 0)})
 			if got := st.Selection().Head; got != l.start {
 				t.Errorf("%v: click on empty line %d put the caret at %d, want %d", tc.align, line, got, l.start)
 			}
@@ -284,16 +285,16 @@ func TestTextAlignClicksMatchRowGeometry(t *testing.T) {
 					continue
 				}
 				x := textX + v.xOf(l, row, l.toDisp(off-l.start, false))
-				tt.ClickAt(x+0.5, y)
+				tt.ClickAt(ui.Point{X: x + 0.5, Y: y})
 				if got := st.Selection().Head; got != off {
 					t.Errorf("%v: click on byte %d of row %d put the caret at %d", align, off, ri, got)
 				}
 			}
-			tt.ClickAt(textX+0.5, y)
+			tt.ClickAt(ui.Point{X: textX + 0.5, Y: y})
 			if got := st.Selection().Head; got != starts[ri] {
 				t.Errorf("%v: click in the left blank of row %d put the caret at %d, want %d", align, ri, got, starts[ri])
 			}
-			tt.ClickAt(textX+alignTestWidth-0.5, y)
+			tt.ClickAt(ui.Point{X: textX + alignTestWidth - 0.5, Y: y})
 			want := ends[ri]
 			if ri < len(l.rows)-1 {
 				want = runeStartBefore(l.text, ends[ri]-l.start) + l.start
@@ -468,11 +469,13 @@ func TestTextAlignDragSelectsAlignedRows(t *testing.T) {
 		}
 		target := starts[1] + len("fox ")
 		wantFrom, wantTo := starts[0], target
-		tt.Press(textX+0.5, rowMidY(st, 1, 0))
-		tt.Move(textX+0.5, rowMidY(st, 1, 0))
+		p0 := ui.Point{X: textX + 0.5, Y: rowMidY(st, 1, 0)}
+		tt.Press(p0, 0)
+		tt.MoveTo(p0)
 		x := textX + v.xOf(l, &l.rows[1], l.toDisp(target-l.start, false))
-		tt.Move(x+0.5, rowMidY(st, 1, 1))
-		tt.Release(x+0.5, rowMidY(st, 1, 1))
+		p1 := ui.Point{X: x + 0.5, Y: rowMidY(st, 1, 1)}
+		tt.MoveTo(p1)
+		tt.Release(p1)
 		sel := st.Selection()
 		if sel.Anchor != wantFrom || sel.Head != wantTo {
 			t.Fatalf("%v: drag selected %d..%d, want %d..%d", align, sel.Anchor, sel.Head, wantFrom, wantTo)
@@ -512,5 +515,19 @@ func TestTextAlignRightInsetDoesNotDoubleSubtractLeft(t *testing.T) {
 	}
 	if math.Abs(float64(r20.X-r0.X)) > 0.5 {
 		t.Fatalf("right-aligned caret moved with left inset: left=0 X=%v, left=20 X=%v", r0.X, r20.X)
+	}
+}
+
+func TestTextAlignOffsetAtMatchesAlignedRow(t *testing.T) {
+	for _, align := range []TextAlign{AlignCenter, AlignRight} {
+		st, _ := alignTestEditor(t, "ab\ncd", align, true)
+		r, ok := st.Rect(1)
+		if !ok {
+			t.Fatalf("%v: missing caret for offset 1", align)
+		}
+		off, hit := st.OffsetAt(ui.Point{X: r.X + 0.5, Y: r.Y + r.H/2})
+		if !hit || off != 1 {
+			t.Fatalf("%v: OffsetAt(%v) = (%d, %v), want (1, true)", align, r, off, hit)
+		}
 	}
 }

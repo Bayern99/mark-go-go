@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,7 +13,7 @@ func TestDestructiveActionsUseConfirmAndReturnFocus(t *testing.T) {
 	tests := []struct {
 		name, trigger, title, confirmLabel string
 		prepare                            func(*panel)
-		draw                               func(*panel, *ui.Context)
+		draw                               func(*panel)
 	}{
 		{
 			name: "Delete conversation", trigger: "Delete conversation Older study",
@@ -19,7 +21,7 @@ func TestDestructiveActionsUseConfirmAndReturnFocus(t *testing.T) {
 			prepare: func(p *panel) {
 				p.state.sessionRows = []feynman.ResearchConversation{{ID: "older", Title: "Older study"}}
 			},
-			draw: func(p *panel, c *ui.Context) { p.sessions(c) },
+			draw: func(p *panel) { p.sessions() },
 		},
 		{
 			name: "Clear API key", trigger: "Remove the saved exa API key",
@@ -27,7 +29,7 @@ func TestDestructiveActionsUseConfirmAndReturnFocus(t *testing.T) {
 			prepare: func(p *panel) {
 				p.state.searchStatus = &feynman.CLISearchStatusResult{Parsed: true, SavedAPIKeys: "exa"}
 			},
-			draw: func(p *panel, c *ui.Context) { p.searchSettings(c) },
+			draw: func(p *panel) { p.searchSettings() },
 		},
 		{
 			name: "Remove MCP server", trigger: "Remove MCP server docs",
@@ -35,7 +37,7 @@ func TestDestructiveActionsUseConfirmAndReturnFocus(t *testing.T) {
 			prepare: func(p *panel) {
 				p.state.mcpServers = &feynman.CLIMCPListResult{Parsed: true, Servers: []feynman.CLIMCPServer{{Name: "docs", Scope: "project"}}}
 			},
-			draw: func(p *panel, c *ui.Context) { p.mcpSettings(c) },
+			draw: func(p *panel) { p.mcpSettings() },
 		},
 	}
 
@@ -48,9 +50,9 @@ func TestDestructiveActionsUseConfirmAndReturnFocus(t *testing.T) {
 			t.Run(tc.name+"/"+outcome, func(t *testing.T) {
 				p := fixtureReadyPanel()
 				tc.prepare(p)
-				app := ui.NewTester(func(c *ui.Context) {
-					ui.Column(c).Fill().Padding(12).Children(func() { tc.draw(p, c) })
-					p.drawConfirmation(c)
+				app := ui.NewTester(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() { tc.draw(p) })
+					p.drawConfirmation()
 				}, 600, 900)
 				app.Frame()
 				if err := app.Click(tc.trigger); err != nil {
@@ -93,6 +95,7 @@ func TestDestructiveActionsUseConfirmAndReturnFocus(t *testing.T) {
 				if !app.Focused(tc.trigger) {
 					t.Fatalf("focus did not return to %q", tc.trigger)
 				}
+				uitest.AssertReactiveClean(t, app)
 			})
 		}
 	}

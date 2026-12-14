@@ -3,6 +3,7 @@ package portrait
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,6 +17,29 @@ type AsyncOperation struct {
 	lastFailed  bool
 	settled     bool
 	completedAt time.Time
+	ver         uint64
+	sig         *ui.Signal[uint64]
+}
+
+func NewAsyncOperation() *AsyncOperation {
+	return &AsyncOperation{sig: ui.NewSignal(uint64(0))}
+}
+
+func (o *AsyncOperation) notify() {
+	o.ver++
+	if o.sig != nil {
+		o.sig.Set(o.ver)
+	}
+}
+
+func (o *AsyncOperation) bind() *ui.Signal[uint64] {
+	if o == nil {
+		return nil
+	}
+	if o.sig == nil {
+		o.sig = ui.NewSignal(o.ver)
+	}
+	return o.sig
 }
 
 func (o *AsyncOperation) Start() bool {
@@ -28,6 +52,7 @@ func (o *AsyncOperation) Start() bool {
 	o.hasResult = false
 	o.repeat = false
 	o.completedAt = time.Time{}
+	o.notify()
 	return true
 }
 
@@ -48,6 +73,7 @@ func (o *AsyncOperation) Finish(result string, err error, completedAt time.Time)
 	o.hasResult = true
 	o.last, o.lastFailed, o.settled = result, err != nil, true
 	o.completedAt = completedAt
+	o.notify()
 }
 
 func (o *AsyncOperation) Reset() {
@@ -61,6 +87,7 @@ func (o *AsyncOperation) Reset() {
 	o.repeat = false
 	o.last, o.lastFailed, o.settled = "", false, false
 	o.completedAt = time.Time{}
+	o.notify()
 }
 
 func (o *AsyncOperation) Running() bool {
@@ -79,20 +106,11 @@ func (o *AsyncOperation) line() string {
 	return line
 }
 
-func (o *AsyncOperation) ink() ui.Color {
+func (o *AsyncOperation) ink(tok *Tokens) s.Color {
 	if o.failed {
-		return Tones.Danger.Ink
+		return tok.Tones.Danger.Ink
 	}
-	return Colors.Ink2
-}
-
-func (o *AsyncOperation) highlight(c *ui.Context) ui.Color {
-	elapsed := max(c.Now().Sub(o.completedAt), 0)
-	if !Animates(c, false) || elapsed >= Highlights.Jump.Duration {
-		return ui.Transparent
-	}
-	c.AnimationFrame()
-	return Highlights.Jump.At(elapsed)
+	return tok.Colors.Ink2
 }
 
 type AsyncButtonSpec struct {
@@ -102,39 +120,151 @@ type AsyncButtonSpec struct {
 	OnPress      func()
 }
 
-func AsyncButton(c *ui.Context, key, title, label string, spec AsyncButtonSpec) ui.Element {
-	running := spec.State.Running()
-	buttonSpec := spec.Button
-	buttonSpec.Loading = buttonSpec.Loading || running
-	buttonSpec.Disabled = buttonSpec.Disabled || running
-	if running && spec.PendingTitle != "" {
-		title = spec.PendingTitle
+func AsyncButton(key, title, label string, spec AsyncButtonSpec) ui.Element {
+	sig := spec.State.bind()
+	isRunning := func() bool {
+		if sig != nil {
+			sig.Get()
+		}
+		return spec.State.Running()
 	}
-	button := ButtonWith(c.Key(key), title, label, buttonSpec)
-	if button.Clicked() && spec.OnPress != nil && (spec.State == nil || spec.State.Start()) {
-		spec.OnPress()
+	isLoading := func() bool { return spec.Button.Loading || isRunning() }
+	sizeAttr, textAttr := buttonLayoutAttrs(spec.Button.Size, title == "" && spec.PendingTitle == "")
+	b := ui.ButtonBase().Key(BoxKey(key)).Label(label).Style(sizeAttr)
+	hint := spec.Button.Hint
+	if hint == "" {
+		hint = label
 	}
-	return button
-}
-
-func AsyncResult(c *ui.Context, key string, operation *AsyncOperation) {
-	if !operation.Shown() {
-		return
+	if hint != title {
+		if spec.Button.NoTooltip {
+			b.Description(hint)
+		} else {
+			Tooltip(b, hint)
+		}
 	}
-	line := operation.line()
-	highlight := operation.highlight(c)
-	ui.Row(c.Key(key)).Role(ui.RoleStatus).Label(line).Radius(Radii.S).Background(highlight).Children(func() {
-		Type.Meta.Apply(ui.Text(c, line)).TextColor(operation.ink()).Wrap().FillWidth().MinWidth(0)
+	b.Checked(spec.Button.Selected).Busy(isLoading)
+	if spec.Button.Disabled {
+		b.Disabled(true)
+	} else {
+		b.AccessDisabled(isRunning)
+	}
+	look := spec.Button.Look
+	if spec.Button.Disabled {
+		b.DimDisabled(false)
+		switch look {
+		case ActionPrimary, Accent, Danger:
+			look = ActionSecondary
+		}
+	}
+	ink := pressLook(b, look, spec.Button.Selected, spec.Button.Disabled)
+	if !spec.Button.Disabled && spec.Button.DangerText {
+		c := ui.Current()
+		b.Style(s.Dynamic(func() s.Attr {
+			danger := TokensOf(c).Tones.Danger.Ink
+			return s.Of(s.TextColor(danger), s.Hover(s.TextColor(danger)), s.Pressed(s.TextColor(danger)))
+		}))
+		ink = s.Palette.Danger
+	} else if !spec.Button.Disabled && spec.Button.Ink.IsSet() {
+		c := ui.Current()
+		customInk := spec.Button.Ink
+		b.Style(s.Dynamic(func() s.Attr {
+			hi := TokensOf(c).looks[look].hoverInk
+			return s.Of(s.TextColor(customInk), s.Hover(s.TextColor(hi)), s.Pressed(s.TextColor(hi)), s.FocusVisible(s.TextColor(hi)))
+		}))
+		ink = customInk
+	}
+	b.OnClick(func() {
+		if spec.OnPress != nil && (spec.State == nil || spec.State.Start()) {
+			spec.OnPress()
+		}
 	})
+	b.Children(func() {
+		ui.Show(isLoading, func() {
+			Spinner("Loading " + label)
+		}, func() {
+			if spec.Button.Leading.Glyph != "" {
+				GlyphWith(spec.Button.Leading, IconSizes.S, GlyphSpec{Color: ink, Disabled: spec.Button.Disabled}).Style(s.NoShrink(true))
+			}
+		})
+		if title != "" || spec.PendingTitle != "" {
+			ui.Text(func() string {
+				if isRunning() && spec.PendingTitle != "" {
+					return spec.PendingTitle
+				}
+				return title
+			}).Style(textAttr)
+		}
+		if spec.Button.Trailing.Glyph != "" {
+			GlyphWith(spec.Button.Trailing, IconSizes.S, GlyphSpec{Color: ink, Disabled: spec.Button.Disabled}).Style(s.NoShrink(true))
+		}
+	})
+	return b
 }
 
-func asyncResultInline(c *ui.Context, key string, operation *AsyncOperation) {
-	if !operation.Shown() {
-		return
+var (
+	asyncResultBlockText  = s.Of(Type.Meta.Attr(), s.Wrap(true), s.Width(s.Fill), s.MinWidth(0))
+	asyncResultInlineText = s.Of(Type.Meta.Attr(), s.MaxLines(1), s.Ellipsis("…"))
+)
+
+func AsyncResult(key string, operation *AsyncOperation) {
+	asyncResult(key, operation, false)
+}
+
+func asyncResultInline(key string, operation *AsyncOperation) {
+	asyncResult(key, operation, true)
+}
+
+func asyncResult(key string, operation *AsyncOperation, inline bool) {
+	sig := operation.bind()
+	shown := func() bool {
+		if sig != nil {
+			sig.Get()
+		}
+		return operation.Shown()
 	}
-	line := operation.line()
-	highlight := operation.highlight(c)
-	ui.Row(c.Key(key)).Role(ui.RoleStatus).Label(line).Radius(Radii.S).Background(highlight).Shrink(0).Children(func() {
-		Type.Meta.Apply(ui.Text(c, line)).TextColor(operation.ink()).MaxLines(1).Ellipsis("…")
+	ui.Show(shown, func() {
+		line := func() string {
+			if sig != nil {
+				sig.Get()
+			}
+			return operation.line()
+		}
+		row := ui.Row().Key(key).Role(ui.RoleStatus).Label(line).Style(s.Radius(Radii.S))
+		if inline {
+			row.Style(s.NoShrink(true))
+		}
+		var completedAt time.Time
+		ui.Effect(func() {
+			if sig != nil {
+				sig.Get()
+			}
+			completedAt = operation.completedAt
+			row.Repaint()
+		})
+		row.Draw(func(p *ui.Painter, r ui.Rect) {
+			if p.Preferences().ReduceMotion || completedAt.IsZero() {
+				return
+			}
+			tok := TokensIn(p)
+			elapsed := max(p.Now().Sub(completedAt), 0)
+			if elapsed >= tok.Highlights.Jump.Duration {
+				return
+			}
+			p.Fill(r, tok.Highlights.Jump.At(elapsed), Radii.S)
+			p.RepaintNext()
+		})
+		textStyle := asyncResultBlockText
+		if inline {
+			textStyle = asyncResultInlineText
+		}
+		c := ui.Current()
+		row.Children(func() {
+			ui.Text(line).Style(textStyle, s.TextColor(func() s.Color {
+				if sig != nil {
+					sig.Get()
+				}
+				return operation.ink(TokensOf(c))
+			}))
+		})
 	})
 }

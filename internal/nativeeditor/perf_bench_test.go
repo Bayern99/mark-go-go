@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -122,11 +124,12 @@ func BenchmarkSelectionUTF16Idle(b *testing.B) {
 
 func BenchmarkPreviewBackgroundsIdle(b *testing.B) {
 	doc := New(strings.Repeat("> Quoted text\n\n", 1000))
-	doc.prepareView(nil)
+	doc.prepareView()
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 
 	b.ReportAllocs()
 	for b.Loop() {
-		doc.decorate(nil)
+		doc.decorate(nil, tok)
 	}
 }
 
@@ -134,7 +137,7 @@ func BenchmarkPreviewTableFrame(b *testing.B) {
 	source := "| First | Second | Third | Fourth |\n| --- | --- | --- | --- |\n" +
 		strings.Repeat("| **Bold text** | *Italic text* | `some code` | [A link](https://example.com) |\n", 20)
 	doc := New(source)
-	app := ui.NewTester(func(c *ui.Context) { doc.View(c, false).Fill() }, 960, 800)
+	app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 960, 800)
 
 	b.ReportAllocs()
 	for b.Loop() {
@@ -148,9 +151,9 @@ func BenchmarkPreviewInputDispatchAmongHeadings(b *testing.B) {
 		fmt.Fprintf(&source, "## Section %d\n\nA paragraph of text.\n\n", i)
 	}
 	doc := New(source.String())
-	doc.prepareView(nil)
+	doc.prepareView()
 	doc.state.Select(source.Len()/2, source.Len()/2)
-	event := ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyA}
+	event := editor.InputEvent{Kind: editor.InputKeyDown, Key: ui.KeyA}
 
 	b.ReportAllocs()
 	for b.Loop() {
@@ -166,14 +169,14 @@ func BenchmarkPreviewEditAmongTables(b *testing.B) {
 				fmt.Fprintf(&source, "## Results %d\n\n| Name | Value | Units |\n| --- | --- | --- |\n| Alpha | 4 | kg |\n| Beta | 9 | kg |\n\n", i)
 			}
 			doc := New(source.String())
-			doc.prepareView(nil)
+			doc.prepareView()
 			offset := source.Len() - len("9 | kg |\n\n")
 			next := "8"
 
 			b.ReportAllocs()
 			for b.Loop() {
 				doc.state.Buffer.Edit(editor.Edit{Start: offset, End: offset + 1, Text: next})
-				doc.prepareView(nil)
+				doc.prepareView()
 				if next == "8" {
 					next = "9"
 				} else {
@@ -205,7 +208,7 @@ func BenchmarkMixedDocumentInteraction(b *testing.B) {
 		b.Run(string(mode)+"/Type", func(b *testing.B) {
 			doc := New(source)
 			doc.SetMode(mode)
-			app := ui.NewTester(func(c *ui.Context) { doc.View(c, false).Fill().AutoFocus() }, 960, 800)
+			app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 960, 800)
 			doc.state.Select(target, target+len("样"))
 			app.Type("様")
 			if got := doc.Source()[target : target+len("样")]; got != "様" {
@@ -230,8 +233,8 @@ func BenchmarkMixedDocumentInteraction(b *testing.B) {
 	}
 	b.Run("Preview/Scroll", func(b *testing.B) {
 		doc := New(source)
-		app := ui.NewTester(func(c *ui.Context) { doc.View(c, false).Fill() }, 960, 800)
-		app.Scroll(480, 220, 0, 160)
+		app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 960, 800)
+		app.Scroll(ui.Point{X: 480, Y: 220}, 0, 160)
 		if doc.ScrollY() <= 0 {
 			b.Fatal("scroll did not reach the preview")
 		}
@@ -239,7 +242,7 @@ func BenchmarkMixedDocumentInteraction(b *testing.B) {
 
 		b.ReportAllocs()
 		for b.Loop() {
-			app.Scroll(480, 220, 0, delta)
+			app.Scroll(ui.Point{X: 480, Y: 220}, 0, delta)
 			delta = -delta
 		}
 	})

@@ -8,29 +8,21 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-func TestExportSnapshotDoesNotChangeActiveTokens(t *testing.T) {
-	portrait.Use(portrait.DefaultSpace, false)
-	before := portrait.Colors
+func TestExportSnapshotResolvesItsOwnAppearance(t *testing.T) {
+	def := portrait.Resolve(portrait.DefaultSpace, false)
 	space, ok := portrait.SpaceNamed("BingFire")
 	if !ok {
 		t.Fatal("BingFire is missing")
 	}
 	snapshot := portrait.Snapshot(space, true)
-	if snapshot.Colors.Paper != space.Dark.Paper || snapshot.Reader.Charts != portrait.Reader.Charts {
+	if snapshot.Colors.Paper != space.Dark.Paper || snapshot.Reader.Charts != def.Reader.Charts {
 		t.Fatal("export snapshot did not resolve its own appearance")
-	}
-	if portrait.Colors != before {
-		t.Fatal("export snapshot changed global colors")
-	}
-	space, dark := portrait.ActiveSpace()
-	if space.Name != portrait.DefaultSpace.Name || dark {
-		t.Fatal("export snapshot changed the active Space")
 	}
 }
 
 func TestExportSnapshotsAreIndependent(t *testing.T) {
 	var wg sync.WaitGroup
-	for i, space := range portrait.Spaces {
+	for _, space := range portrait.Spaces {
 		for _, dark := range []bool{false, true} {
 			wg.Add(1)
 			go func() {
@@ -41,21 +33,19 @@ func TestExportSnapshotsAreIndependent(t *testing.T) {
 				}
 			}()
 		}
-		_ = i
 	}
 	wg.Wait()
 }
 
-func TestLightSnapshotDeletedTokenDoesNotReadActiveDarkPalette(t *testing.T) {
+func TestLightSnapshotDeletedTokenMatchesLightInk3(t *testing.T) {
 	space := portrait.Spaces[0]
-	portrait.Use(space, true)
 	snapshot := portrait.Snapshot(space, false)
 	if got, want := snapshot.Code.Tokens[editor.TokenDeleted].Color, snapshot.Colors.Ink3; got != want {
 		t.Fatalf("deleted token = %+v, want light Ink3 %+v", got, want)
 	}
 }
 
-func TestSnapshotAndAppearanceUseAreRaceFree(t *testing.T) {
+func TestSnapshotAndResolveAreRaceFree(t *testing.T) {
 	space, ok := portrait.SpaceNamed("MetalWater")
 	if !ok {
 		t.Fatal("MetalWater is missing")
@@ -66,7 +56,7 @@ func TestSnapshotAndAppearanceUseAreRaceFree(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 100; i++ {
-			portrait.Use(space, i%2 == 0)
+			_ = portrait.Resolve(space, i%2 == 0)
 		}
 	}()
 	go func() {

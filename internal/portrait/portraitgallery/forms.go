@@ -2,6 +2,7 @@ package portraitgallery
 
 import (
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -41,67 +42,67 @@ func init() {
 	register(Definition{Name: SpaceCardComponent, Role: ui.RoleButton, Label: "Space: Wood–Fire", LongLabel: "Space: 木火工作区完整名称", build: spaceCardCell})
 }
 
-func textFieldCell(c *ui.Context, cell Cell) ui.Element {
-	value := ""
-	field := portrait.TextField(c, &value, portrait.FieldSpec{Label: labelFor(cell), Placeholder: labelFor(cell), Invalid: cell.State == Invalid, Disabled: cell.State == Disabled})
-	field.Frame().Width(112)
-	return controlState(field.Input(), cell)
+func textFieldCell(cell Cell) ui.Element {
+	value := ui.NewSignal("")
+	field := portrait.TextField(value, portrait.FieldSpec{Label: labelFor(cell), Placeholder: labelFor(cell), Invalid: cell.State == Invalid, Disabled: cell.State == Disabled})
+	field.Frame().Style(s.Width(112))
+	return controlState(field.Input().Element, cell)
 }
-func searchFieldCell(c *ui.Context, cell Cell) ui.Element {
-	value := ""
-	field := portrait.SearchField(c, &value, portrait.SearchSpec{Label: labelFor(cell), Size: portrait.Sizes.Regular})
-	field.Frame().Width(112)
-	return controlState(field.Input(), cell)
+func searchFieldCell(cell Cell) ui.Element {
+	value := ui.NewSignal("")
+	field := portrait.SearchField(value, portrait.SearchSpec{Label: labelFor(cell), Size: portrait.Sizes.Regular})
+	field.Frame().Style(s.Width(112))
+	return controlState(field.Input().Element, cell)
 }
-func textAreaCell(c *ui.Context, cell Cell) ui.Element {
-	value := labelFor(cell)
-	entry := portrait.TextArea(c, &value, portrait.AreaSpec{Label: labelFor(cell), Rows: 1, MinHeight: 48, Disabled: cell.State == Disabled, Invalid: cell.State == Invalid})
-	return controlState(entry, cell)
+func textAreaCell(cell Cell) ui.Element {
+	value := ui.NewSignal(labelFor(cell))
+	entry := portrait.TextArea(value, portrait.AreaSpec{Label: labelFor(cell), Rows: 1, MinHeight: 48, Disabled: cell.State == Disabled, Invalid: cell.State == Invalid})
+	return controlState(entry.Element, cell)
 }
-func selectCell(c *ui.Context, cell Cell) ui.Element {
-	value := labelFor(cell)
-	return controlState(portrait.Select(c, &value, []portrait.Option{{Value: value, Label: value}}, portrait.SelectSpec{Label: labelFor(cell), Width: 112}), cell)
+func selectCell(cell Cell) ui.Element {
+	value := ui.NewSignal(labelFor(cell))
+	return controlState(portrait.Select(value, []portrait.Option{{Value: value.Peek(), Label: value.Peek()}}, portrait.SelectSpec{Label: labelFor(cell), Width: 112}), cell)
 }
-func stepperCell(c *ui.Context, cell Cell) ui.Element {
-	value := float32(16)
+func stepperCell(cell Cell) ui.Element {
+	value := ui.NewSignal(float32(16))
 	var stepper ui.Element
-	ui.Column(c).Children(func() {
-		portrait.Caption(c, labelFor(cell))
-		stepper = portrait.Stepper(c, &value, 15, 18, 1, nil).Label(labelFor(cell))
+	ui.Column().Children(func() {
+		portrait.Caption(labelFor(cell))
+		stepper = portrait.Stepper(value, 15, 18, 1, nil).Label(labelFor(cell))
 	})
 	if cell.State == FocusVisible {
 		stepper.Focusable()
 	}
 	return controlState(stepper, cell)
 }
-func menuCell(c *ui.Context, cell Cell) ui.Element {
-	open := false
-	trigger := portrait.Menu(c, &open, func(menu *portrait.MenuBuilder) { menu.Item(portrait.MenuItemSpec{Label: "Edit"}) })
-	trigger.Label(labelFor(cell)).Height(portrait.Sizes.Regular).Padding(0, 8).Radius(portrait.Radii.M)
-	trigger.Children(func() { portrait.Label(c, labelFor(cell)) })
+func menuCell(cell Cell) ui.Element {
+	open := ui.NewSignal(false)
+	trigger := portrait.Menu(open, func(menu *portrait.MenuBuilder) { menu.Item(portrait.MenuItemSpec{Label: "Edit"}) })
+	trigger.Label(labelFor(cell)).Style(s.Height(portrait.Sizes.Regular), s.Padding(0, 8), s.Radius(portrait.Radii.M))
+	trigger.Children(func() { portrait.Label(labelFor(cell)) })
 	return controlState(trigger, cell)
 }
-func contextMenuCell(c *ui.Context, cell Cell) ui.Element {
-	open := false
-	target := ui.ButtonBase(c).Label(labelFor(cell)).Height(portrait.Sizes.Regular).Padding(0, 8)
-	target.Children(func() { portrait.Label(c, labelFor(cell)) })
-	portrait.ContextMenu(c, target, &open, func(menu *portrait.MenuBuilder) { menu.Item(portrait.MenuItemSpec{Label: "Copy"}) })
+func contextMenuCell(cell Cell) ui.Element {
+	open := ui.NewSignal(false)
+	target := ui.ButtonBase().Label(labelFor(cell)).Style(s.Height(portrait.Sizes.Regular), s.Padding(0, 8))
+	target.Children(func() { portrait.Label(labelFor(cell)) })
+	portrait.ContextMenu(target, open, func(menu *portrait.MenuBuilder) { menu.Item(portrait.MenuItemSpec{Label: "Copy"}) })
 	return controlState(target, cell)
 }
-func popoverCell(c *ui.Context, cell Cell) ui.Element {
-	open := false
-	anchor := portrait.SecondaryButton(c, labelFor(cell), labelFor(cell))
-	portrait.Popover(c, anchor, &open, func() { portrait.Caption(c, "Details") })
+func popoverCell(cell Cell) ui.Element {
+	open := ui.NewSignal(false)
+	anchor := portrait.SecondaryButton(labelFor(cell), labelFor(cell))
+	portrait.Popover(anchor, open, func() { portrait.Caption("Details") })
 	return controlState(anchor, cell)
 }
-func dialogCell(c *ui.Context, cell Cell) ui.Element {
-	open := false
-	portrait.DialogShell(c, "gallery dialog", &open, portrait.DialogSpec{Label: "Gallery"}, func() {})
-	return controlState(portrait.SecondaryButton(c, labelFor(cell), labelFor(cell)), cell)
+func dialogCell(cell Cell) ui.Element {
+	open := ui.NewSignal(false)
+	portrait.DialogShell("gallery dialog", open, portrait.DialogSpec{Label: "Gallery"}, func() {})
+	return controlState(portrait.SecondaryButton(labelFor(cell), labelFor(cell)), cell)
 }
-func settingsGroupCell(c *ui.Context, cell Cell) ui.Element {
+func settingsGroupCell(cell Cell) ui.Element {
 	var row ui.Element
-	group := portrait.SettingsCardGroup(c, "Group", func(rows *portrait.Rows) {
+	group := portrait.SettingsCardGroup("Group", func(rows *portrait.Rows) {
 		row = rows.Row(portrait.RowSpec{Title: labelFor(cell)}, func() {})
 	})
 	_ = group
@@ -110,32 +111,32 @@ func settingsGroupCell(c *ui.Context, cell Cell) ui.Element {
 	}
 	return controlState(row, cell)
 }
-func disclosureCell(c *ui.Context, cell Cell) ui.Element {
-	open := false
-	root := portrait.Disclosure(c, labelFor(cell), &open, portrait.DisclosureSpec{}, func() { portrait.Caption(c, "Body") }).Role(ui.RoleDisclosure).Label(labelFor(cell))
+func disclosureCell(cell Cell) ui.Element {
+	open := ui.NewSignal(false)
+	root := portrait.Disclosure(labelFor(cell), open, portrait.DisclosureSpec{}, func() { portrait.Caption("Body") }).Role(ui.RoleDisclosure).Label(labelFor(cell))
 	if cell.State == FocusVisible {
 		root.Focusable()
 	}
 	return controlState(root, cell)
 }
-func outputCell(c *ui.Context, cell Cell) ui.Element {
-	root := portrait.OutputBlock(c, labelFor(cell), "Output").Role(ui.RoleGroup).Label(labelFor(cell))
+func outputCell(cell Cell) ui.Element {
+	root := portrait.OutputBlock(labelFor(cell), "Output").Role(ui.RoleGroup).Label(labelFor(cell))
 	if cell.State == FocusVisible {
 		root.Focusable()
 	}
 	return controlState(root, cell)
 }
-func chipCell(c *ui.Context, cell Cell) ui.Element {
-	return controlState(portrait.Chip(c, portrait.IconHash, labelFor(cell), nil), cell)
+func chipCell(cell Cell) ui.Element {
+	return controlState(portrait.Chip(portrait.IconHash, labelFor(cell), nil), cell)
 }
-func listRowCell(c *ui.Context, cell Cell) ui.Element {
-	return controlState(portrait.ListRow(c, portrait.ListRowSpec{Title: labelFor(cell), Label: labelFor(cell)}), cell)
+func listRowCell(cell Cell) ui.Element {
+	return controlState(portrait.ListRow(portrait.ListRowSpec{Title: labelFor(cell), Label: labelFor(cell)}), cell)
 }
-func spaceCardCell(c *ui.Context, cell Cell) ui.Element {
+func spaceCardCell(cell Cell) ui.Element {
 	space, ok := portrait.SpaceNamed("MetalWater")
 	if !ok {
-		return controlState(ui.Box(c), cell)
+		return controlState(ui.Box(), cell)
 	}
 	space.Label = labelFor(cell)[len("Space: "):]
-	return controlState(portrait.SpaceCard(c, space, cell.State == Selected, false).Width(112), cell)
+	return controlState(portrait.SpaceCard(space, cell.State == Selected, false).Style(s.Width(112)), cell)
 }

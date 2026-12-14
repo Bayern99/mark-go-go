@@ -10,7 +10,13 @@ import (
 )
 
 func TestFeynmanMarkdownSecondaryTextUsesPortraitMeta(t *testing.T) {
-	o := markdownOptions(nil, &markdown.Options{})
+	const src = "1. First item\n\n```go\nfmt.Println(1)\n```\n\n![Image placeholder](missing.png)\n"
+	var o *markdown.Options
+	app := ui.NewTester(func() {
+		o = markdownOptions(&markdown.Options{})
+		markdown.View(src, o)
+	}, 500, 500)
+	app.Frame()
 	body := portrait.Type.UI.Size
 	meta := portrait.Type.Meta.Size
 	for name, got := range map[string]float32{
@@ -22,15 +28,9 @@ func TestFeynmanMarkdownSecondaryTextUsesPortraitMeta(t *testing.T) {
 			t.Errorf("%s size = %v, want Portrait meta %v", name, got, meta)
 		}
 	}
-
-	const src = "1. First item\n\n```go\nfmt.Println(1)\n```\n\n![Image placeholder](missing.png)\n"
-	app := ui.NewTester(func(c *ui.Context) {
-		markdown.View(c, src, o)
-	}, 500, 500)
-	app.Frame()
 	lineHeight := markdown.DefaultTheme(&ui.Theme{}).LineHeight
 	for _, tc := range []struct {
-		role ui.Role
+		role ui.AccessRole
 		name string
 		want float32
 	}{

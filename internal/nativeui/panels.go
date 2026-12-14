@@ -8,11 +8,10 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 )
 
 type Panels struct {
-	GenUI, Research, Checkpoints, Review func(*ui.Context)
+	GenUI, Research, Checkpoints, Review func()
 	Settings                             []SettingsPage
 	PluginReadiness                      map[string]func() (readiness.Readiness, bool)
 	Changed, Closed                      func()
@@ -40,14 +39,14 @@ func (w *Window) Reveal(offset int) {
 		return
 	}
 	if err := open.source.Reveal(offset); err != nil {
-		w.failure = err.Error()
+		w.setFailure(err.Error())
 		return
 	}
 	w.presentWorkspace()
 	if returnToGenUI {
 		open.returnToGenUI = true
 	}
-	w.win.Invalidate()
+	w.syncSignals()
 }
 func (w *Window) SetMode(mode string) {
 	w.setMode(mode)
@@ -74,7 +73,7 @@ func (w *Window) setMode(mode string) bool {
 		return false
 	}
 	if err := w.host.SetViewMode(w.ctx, id, mode); err != nil {
-		w.failure = err.Error()
+		w.setFailure(err.Error())
 		return false
 	}
 	for i := range w.snapshot.Documents {
@@ -90,6 +89,7 @@ func (w *Window) setMode(mode string) bool {
 	if doc.Path != "" {
 		w.setPreference("mgo.viewMode:"+doc.Path, mode)
 	}
+	w.syncSignals()
 	return true
 }
 

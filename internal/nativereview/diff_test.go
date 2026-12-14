@@ -8,6 +8,8 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/review"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,12 +28,22 @@ func fixtureHunks() []review.DiffHunk {
 	}}
 }
 
+func diffTokens() *portrait.Tokens {
+	return portrait.Resolve(portrait.DefaultSpace, false)
+}
+
 func diffTester(t *testing.T, scale float32, decisions map[string]review.HunkDecision) *ui.Tester {
 	t.Helper()
 	hunks := fixtureHunks()
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(8).Children(func() {
-			drawDiff(c, hunks, decisions)
+	tt := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		ui.Column().Style(
+			style.Width(style.Fill),
+			style.Height(style.Fill),
+			portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Paper }),
+			style.Padding(8),
+		).Children(func() {
+			drawDiff(hunks, decisions)
 		})
 	}, 640, 600)
 	tt.SetScale(scale)
@@ -53,8 +65,8 @@ func pixel(img *image.RGBA, scale, x, y float32) [3]int {
 	return [3]int{int(c.R), int(c.G), int(c.B)}
 }
 
-func over(c ui.Color) [3]int {
-	o := c.Over(portrait.Colors.Paper)
+func over(c style.Color) [3]int {
+	o := c.Over(diffTokens().Colors.Paper)
 	return [3]int{int(o.R), int(o.G), int(o.B)}
 }
 
@@ -68,14 +80,15 @@ func close3(a, b [3]int) bool {
 }
 
 func TestDiffLinesAreTintedWithPortraitInsertAndDeleteColors(t *testing.T) {
+	tok := diffTokens()
 	tt := diffTester(t, 1, nil)
 	img := tt.Image()
 	for _, tc := range []struct {
 		text string
-		want ui.Color
+		want style.Color
 	}{
-		{"removed line", portrait.Diff.Delete},
-		{"inserted line", portrait.Diff.Insert},
+		{"removed line", tok.Diff.Delete},
+		{"inserted line", tok.Diff.Insert},
 	} {
 		r := find(t, tt, tc.text)
 		if got, want := pixel(img, 1, r.X+r.W-4, r.Y+r.H/2), over(tc.want); !close3(got, want) {
@@ -86,19 +99,22 @@ func TestDiffLinesAreTintedWithPortraitInsertAndDeleteColors(t *testing.T) {
 	if got := pixel(img, 1, ctx.X+ctx.W-4, ctx.Y+ctx.H/2); got != [3]int{255, 255, 255} {
 		t.Errorf("context row is painted %v, want paper", got)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestDiffLinesAreSetInMonoMetaLeading(t *testing.T) {
+	tok := diffTokens()
 	tt := diffTester(t, 1, nil)
 	a := find(t, tt, "removed line")
 	b := find(t, tt, "inserted line")
-	want := portrait.Diff.Lines.Leading + 2
+	want := tok.Diff.Lines.Leading + 2
 	if got := b.Y - a.Y; got < want-0.5 || got > want+0.5 {
 		t.Fatalf("diff lines are %v apart, want %v", got, want)
 	}
-	if portrait.Diff.Lines.Family != portrait.FontMono {
-		t.Fatalf("diff lines use %q", portrait.Diff.Lines.Family)
+	if tok.Diff.Lines.Family != portrait.FontMono {
+		t.Fatalf("diff lines use %q", tok.Diff.Lines.Family)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestDiffShowsLineNumbersAndSigilsInTheirColumns(t *testing.T) {
@@ -115,6 +131,7 @@ func TestDiffShowsLineNumbersAndSigilsInTheirColumns(t *testing.T) {
 	if minus.X >= removed.X || minus.Y > removed.Y+removed.H || minus.Y+minus.H < removed.Y {
 		t.Fatalf("sigil %v is not left of its line %v", minus, removed)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestDiffLinesDescribeTheirChangeAndLineNumbers(t *testing.T) {
@@ -126,7 +143,7 @@ func TestDiffLinesDescribeTheirChangeAndLineNumbers(t *testing.T) {
 		{"写作 trailing", "Unchanged, lines 6→6"},
 		{"stale", "Removed, line 20"},
 	} {
-		info, ok := tt.Access(tc.text)
+		info, ok := tt.AccessNamed(tc.text)
 		if !ok {
 			t.Fatalf("%q is not in the access tree", tc.text)
 		}
@@ -134,6 +151,7 @@ func TestDiffLinesDescribeTheirChangeAndLineNumbers(t *testing.T) {
 			t.Errorf("%q has description %q, want %q", tc.text, info.Description, tc.desc)
 		}
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestBlankDiffChangesHaveAccessibleNames(t *testing.T) {
@@ -143,33 +161,43 @@ func TestBlankDiffChangesHaveAccessibleNames(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			hunks := review.ComputeDiff(tc.before, tc.after)
-			tt := ui.NewTester(func(c *ui.Context) { drawDiff(c, hunks, nil) }, 640, 600)
+			tt := ui.NewTester(func() {
+				portrait.SetTheme(portrait.DefaultSpace, false)
+				drawDiff(hunks, nil)
+			}, 640, 600)
 			tt.Frame()
-			info, ok := tt.Access(tc.want)
+			info, ok := tt.AccessNamed(tc.want)
 			if !ok || info.Offscreen || info.Bounds.H <= 0 {
 				t.Fatalf("blank change %q is missing from the visible access tree: %+v", tc.want, info)
 			}
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }
 
 func TestDiffLineContentShrinksAndWrapsInsideThePanel(t *testing.T) {
+	tok := diffTokens()
 	line := strings.Repeat("wrapped diff text ", 30)
 	hunks := []review.DiffHunk{{ID: "long", Header: "@@ -1 +1 @@", Lines: []review.DiffLine{{
 		Kind: review.DiffLineInsert, Text: line, NewLine: 1,
 	}}}}
-	tt := ui.NewTester(func(c *ui.Context) { drawDiff(c, hunks, nil) }, 320, 240)
+	tt := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		drawDiff(hunks, nil)
+	}, 320, 240)
 	tt.Frame()
 	content := find(t, tt, line)
 	if content.X < 0 || content.X+content.W > 320 {
 		t.Fatalf("wrapped diff content overflows the window: %v", content)
 	}
-	if content.H <= portrait.Diff.Lines.Leading+2 {
+	if content.H <= tok.Diff.Lines.Leading+2 {
 		t.Fatalf("long diff content did not wrap: %v", content)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestDiffHunkBorderMarksConflicts(t *testing.T) {
+	tok := diffTokens()
 	tt := diffTester(t, 1, nil)
 	img := tt.Image()
 	clean := find(t, tt, "@@ -4,3 +4,3 @@")
@@ -182,22 +210,23 @@ func TestDiffHunkBorderMarksConflicts(t *testing.T) {
 		}
 		return [3]int{255, 255, 255}
 	}
-	if got, want := edge(clean), over(portrait.Colors.Line); !close3(got, want) {
+	if got, want := edge(clean), over(tok.Colors.Line); !close3(got, want) {
 		t.Errorf("clean hunk border %v, want line %v", got, want)
 	}
-	if got, want := edge(conflict), over(portrait.Colors.Danger); !close3(got, want) {
+	if got, want := edge(conflict), over(tok.Colors.Danger); !close3(got, want) {
 		t.Errorf("conflict hunk border %v, want danger %v", got, want)
 	}
 	if info, ok := tt.AccessByRole(ui.RoleStatus, "Conflict: edited concurrently"); !ok || info.Bounds.Y > conflict.Y+conflict.H {
 		t.Errorf("conflict status %+v (found %v) is not in the hunk header", info, ok)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestDiffHunkActionsSitInTheHeader(t *testing.T) {
 	decisions := map[string]review.HunkDecision{}
 	tt := diffTester(t, 1, decisions)
 	header := find(t, tt, "@@ -4,3 +4,3 @@")
-	accept, ok := tt.Access("Accept hunk")
+	accept, ok := tt.AccessNamed("Accept hunk")
 	if !ok {
 		t.Fatal("no Accept hunk button")
 	}
@@ -208,7 +237,7 @@ func TestDiffHunkActionsSitInTheHeader(t *testing.T) {
 	if !ok || accept.Bounds.X < group.Bounds.X || accept.Bounds.X+accept.Bounds.W > group.Bounds.X+group.Bounds.W {
 		t.Fatalf("Accept hunk %v is not in the connected action group %+v (found %v)", accept.Bounds, group, ok)
 	}
-	reject, _ := tt.Access("Reject hunk")
+	reject, _ := tt.AccessNamed("Reject hunk")
 	if gap := reject.Bounds.X - (accept.Bounds.X + accept.Bounds.W); gap < -0.001 || gap > 0.001 {
 		t.Fatalf("Accept/Reject gap = %v, want a connected group", gap)
 	}
@@ -218,10 +247,11 @@ func TestDiffHunkActionsSitInTheHeader(t *testing.T) {
 	if decisions["hunk-1"] != review.HunkAccepted {
 		t.Fatalf("decisions %v", decisions)
 	}
-	accept, _ = tt.Access("Accept hunk")
+	accept, _ = tt.AccessNamed("Accept hunk")
 	if !accept.Checked {
 		t.Fatalf("accepted action is not exposed as selected: %+v", accept)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 const glyphScale = 4
@@ -242,21 +272,34 @@ func inkBox(img *image.RGBA, r ui.Rect) (image.Rectangle, int) {
 
 func referenceGlyph(t *testing.T, family, glyph string) (image.Rectangle, int) {
 	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(20).Children(func() {
-			ui.Text(c, glyph).Font(family).FontSize(portrait.Diff.Lines.Size).TextColor(portrait.Colors.Ink)
+	tok := diffTokens()
+	tt := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		ui.Column().Style(
+			style.Width(style.Fill),
+			style.Height(style.Fill),
+			portrait.BackgroundStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Paper }),
+			style.Padding(20),
+		).Children(func() {
+			ui.Text(glyph).Style(
+				style.Font(family),
+				style.FontSize(tok.Diff.Lines.Size),
+				portrait.ColorStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Ink }),
+			)
 		})
 	}, 200, 120)
 	tt.SetScale(glyphScale)
 	tt.Frame()
 	r := find(t, tt, glyph)
+	uitest.AssertReactiveClean(t, tt)
 	return inkBox(tt.Image(), ui.Rect{X: r.X - 2, Y: r.Y - 2, W: r.W + 4, H: r.H + 4})
 }
 
 func TestDiffSetsHanInTheStackHanFamily(t *testing.T) {
+	tok := diffTokens()
 	tt := diffTester(t, glyphScale, nil)
 	line := find(t, tt, "写作 trailing")
-	size := portrait.Diff.Lines.Size
+	size := tok.Diff.Lines.Size
 	got, gotInk := inkBox(tt.Image(), ui.Rect{X: line.X - 1, Y: line.Y, W: size + 1, H: line.H})
 	want, wantInk := referenceGlyph(t, "IBM Plex Sans SC", "写")
 	system, _ := referenceGlyph(t, "sans-serif", "写")
@@ -266,6 +309,7 @@ func TestDiffSetsHanInTheStackHanFamily(t *testing.T) {
 	if !similar(got, want) || similar(got, system) || gotInk < wantInk*8/10 || gotInk > wantInk*12/10 {
 		t.Fatalf("写 in the diff has ink box %v (%d), want the stack's IBM Plex Sans SC %v (%d); system %v", got, gotInk, want, wantInk, system)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func similar(a, b image.Rectangle) bool {
@@ -295,9 +339,15 @@ func TestDiffMarksWhitespaceChangesItsLinesCannotShow(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			hunks := review.ComputeDiff(tc.before, tc.after)
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(8).Children(func() {
-					drawDiffSides(c, hunks, nil, diffSides{before: tc.before, after: tc.after})
+			tt := ui.NewTester(func() {
+				portrait.SetTheme(portrait.DefaultSpace, false)
+				ui.Column().Style(
+					style.Width(style.Fill),
+					style.Height(style.Fill),
+					portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Paper }),
+					style.Padding(8),
+				).Children(func() {
+					drawDiffSides(hunks, nil, diffSides{before: tc.before, after: tc.after})
 				})
 			}, 640, 600)
 			tt.Frame()
@@ -307,19 +357,24 @@ func TestDiffMarksWhitespaceChangesItsLinesCannotShow(t *testing.T) {
 			if !describes(t, tt, tc.described) {
 				t.Fatalf("the %s change does not describe %q", tc.name, tc.described)
 			}
+			uitest.AssertReactiveClean(t, tt)
 		})
 	}
 }
 
 func TestDiffLeavesUnchangedTextUnmarked(t *testing.T) {
 	hunks := fixtureHunks()
-	tt := ui.NewTester(func(c *ui.Context) { drawDiff(c, hunks, nil) }, 640, 600)
+	tt := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		drawDiff(hunks, nil)
+	}, 640, 600)
 	tt.Frame()
 	for _, glyph := range []string{"·", "→", "␍", "no newline at end"} {
 		if tt.HasText(glyph) {
 			t.Fatalf("a diff with no whitespace change marks %q: %q", glyph, tt.Texts())
 		}
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func luminance(c [3]int) float64 {
@@ -343,10 +398,17 @@ func contrast(a, b [3]int) float64 {
 
 func TestDiffLineNumbersMeetWCAGAAInTheLightDiff(t *testing.T) {
 	const scale = 3
+	tok := diffTokens()
 	hunks := fixtureHunks()
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(portrait.Colors.Paper).Padding(8).Children(func() {
-			drawDiff(c, hunks, nil)
+	tt := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		ui.Column().Style(
+			style.Width(style.Fill),
+			style.Height(style.Fill),
+			portrait.BackgroundStyle(func(t *portrait.Tokens) style.Color { return t.Colors.Paper }),
+			style.Padding(8),
+		).Children(func() {
+			drawDiff(hunks, nil)
 		})
 	}, 640, 600)
 	tt.SetScale(scale)
@@ -364,13 +426,14 @@ func TestDiffLineNumbersMeetWCAGAAInTheLightDiff(t *testing.T) {
 			}
 		}
 	}
-	want := over(portrait.Colors.Ink2)
+	want := over(tok.Colors.Ink2)
 	if !close3(ink, want) {
 		t.Fatalf("a light diff line number is inked %v, want Ink2 %v", ink, want)
 	}
-	for _, ground := range [][3]int{over(portrait.Colors.Paper), over(portrait.Diff.Delete), over(portrait.Diff.Insert)} {
+	for _, ground := range [][3]int{over(tok.Colors.Paper), over(tok.Diff.Delete), over(tok.Diff.Insert)} {
 		if ratio := contrast(want, ground); ratio < 4.5 {
 			t.Errorf("line-number contrast on %v is %.2f, want >= 4.5", ground, ratio)
 		}
 	}
+	uitest.AssertReactiveClean(t, tt)
 }

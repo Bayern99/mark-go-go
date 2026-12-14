@@ -8,6 +8,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -53,9 +54,10 @@ func TestWelcomeActionsStayInPlaceWhenTheBackgroundArrives(t *testing.T) {
 			}
 			shell := Shell{Plates: store, WindowID: windowID}
 			model := homeModel()
+			state := NewShellState(model)
 			opened, created := 0, 0
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, model, Actions{OpenFolder: func() { opened++ }, NewDocument: func() { created++ }}, Slots{})
+			app := ui.NewTester(func() {
+				shell.Mount(state, Actions{OpenFolder: func() { opened++ }, NewDocument: func() { created++ }}, Slots{})
 			}, 1280, 820)
 			plateName := space.Label + " welcome plate"
 			probeX, probeY := 1220, 770
@@ -63,6 +65,7 @@ func TestWelcomeActionsStayInPlaceWhenTheBackgroundArrives(t *testing.T) {
 			if dark {
 				mustWelcomeAccess(t, app, ui.RoleImage, plateName)
 				model.Appearance = portrait.Dark
+				state.Apply(model)
 				app.Frame()
 			}
 			if _, ok := app.AccessByRole(ui.RoleImage, plateName); ok || shell.plate.phase != plateLoading {
@@ -107,6 +110,7 @@ func TestWelcomeActionsStayInPlaceWhenTheBackgroundArrives(t *testing.T) {
 			if created != 1 {
 				t.Fatalf("Return after loading created %d documents, want 1", created)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -131,8 +135,8 @@ func TestWelcomeKeepsTheFocusedActionAfterAnImageFailure(t *testing.T) {
 			t.Cleanup(unblock)
 			shell := Shell{Plates: plates.New(delayedWelcomePlate{FS: files, name: name, ready: pending}), WindowID: "failed-cover"}
 			created := 0
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, homeModel(), Actions{NewDocument: func() { created++ }}, Slots{})
+			app := ui.NewTester(func() {
+				shell.MountModel(homeModel(), Actions{NewDocument: func() { created++ }}, Slots{})
 			}, 1280, 820)
 			for i := 0; i < 12 && !app.Focused("New Document"); i++ {
 				app.Key(0, ui.KeyTab)
@@ -155,6 +159,7 @@ func TestWelcomeKeepsTheFocusedActionAfterAnImageFailure(t *testing.T) {
 			if created != 1 {
 				t.Fatalf("Return invoked New Document %d times, want once", created)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }

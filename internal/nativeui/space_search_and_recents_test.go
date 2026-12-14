@@ -8,6 +8,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -26,9 +27,10 @@ func TestRecentWorkspaceSwatchUsesTheSavedSpace(t *testing.T) {
 		Recents: []workspace.RecentWorkspace{{Name: "Books", Root: books}, {Name: "Atlas", Root: atlas}},
 		Spaces:  map[string]string{books: "Water", atlas: "DingFire"},
 	}
+	state := nativeui.NewShellState(model)
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
 	app.Frame()
 
@@ -38,6 +40,7 @@ func TestRecentWorkspaceSwatchUsesTheSavedSpace(t *testing.T) {
 	assertSwatch(t, "Atlas saved DingFire", atlasSaved, portrait.ResolveSpace(atlas, "DingFire"), portrait.SpaceFor(atlas))
 
 	model.Spaces = map[string]string{}
+	state.Apply(model)
 	app.Frame()
 	booksDefault := recentSwatchColor(t, app, "Books")
 	atlasDefault := recentSwatchColor(t, app, "Atlas")
@@ -46,6 +49,7 @@ func TestRecentWorkspaceSwatchUsesTheSavedSpace(t *testing.T) {
 	if colorDistance(booksSaved, booksDefault) < 12 || colorDistance(atlasSaved, atlasDefault) < 12 {
 		t.Fatalf("clearing a saved space left the swatch unchanged: Books %v→%v Atlas %v→%v", booksSaved, booksDefault, atlasSaved, atlasDefault)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCommandBarSearchesSpacesByChinesePinyinAndPolarity(t *testing.T) {
@@ -66,22 +70,22 @@ func TestCommandBarSearchesSpacesByChinesePinyinAndPolarity(t *testing.T) {
 		t.Run(tc.query, func(t *testing.T) {
 			var shell nativeui.Shell
 			var chosen []string
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, nativeui.Model{}, nativeui.Actions{SetSpace: func(name string) { chosen = append(chosen, name) }}, nativeui.Slots{})
+			app := ui.NewTester(func() {
+				shell.MountModel(nativeui.Model{}, nativeui.Actions{SetSpace: func(name string) { chosen = append(chosen, name) }}, nativeui.Slots{})
 			}, 1280, 820)
 			app.Key(ui.Cmd, ui.KeyK)
 			app.Type(tc.query)
 			app.Frame()
 			var options []string
 			for _, info := range app.AccessAll() {
-				if info.Role == ui.RoleOption {
+				if info.Role == ui.RoleListItem {
 					options = append(options, info.Name)
 				}
 			}
 			if !slices.Equal(options, tc.hits) {
 				t.Fatalf("command results = %v, want %v", options, tc.hits)
 			}
-			if !mustAccess(t, app, ui.RoleOption, tc.hits[0]).Selected {
+			if !mustAccess(t, app, ui.RoleListItem, tc.hits[0]).Selected {
 				t.Fatalf("first match %q was not selected", tc.hits[0])
 			}
 			app.Key(0, ui.KeyEnter)
@@ -89,6 +93,7 @@ func TestCommandBarSearchesSpacesByChinesePinyinAndPolarity(t *testing.T) {
 			if !slices.Equal(chosen, []string{tc.submit}) || commandBarOpen(app) {
 				t.Fatalf("Enter stored %v, bar open = %v, want %s and closed", chosen, commandBarOpen(app), tc.submit)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -117,13 +122,15 @@ func TestSettingsSearchReachesWuXingSpaceByChinesePinyinAndPolarity(t *testing.T
 		t.Run(tc.query, func(t *testing.T) {
 			model := libraryModel()
 			model.Spaces = map[string]string{}
+			state := nativeui.NewShellState(model)
 			var shell nativeui.Shell
 			var chosen []string
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, model, nativeui.Actions{
+			app := ui.NewTester(func() {
+				shell.Mount(state, nativeui.Actions{
 					SetSpace: func(name string) {
 						chosen = append(chosen, name)
 						model.Spaces[model.Workspace.Root] = name
+						state.Apply(model)
 					},
 				}, nativeui.Slots{})
 			}, 1280, 820)
@@ -143,7 +150,7 @@ func TestSettingsSearchReachesWuXingSpaceByChinesePinyinAndPolarity(t *testing.T
 			if _, ok := app.AccessByRole(ui.RoleGroup, "Space for this workspace"); !ok {
 				t.Fatalf("settings search %q did not show the Space row", tc.query)
 			}
-			if _, ok := app.Access("Open Appearance"); !ok {
+			if _, ok := app.AccessNamed("Open Appearance"); !ok {
 				t.Fatal("settings search did not keep the Appearance page link")
 			}
 			if app.HasText("Reading text size in points.") || app.HasText("Keep the workspace navigation visible.") || app.HasText("Choose Light, Dark, or follow macOS automatically.") {
@@ -165,6 +172,7 @@ func TestSettingsSearchReachesWuXingSpaceByChinesePinyinAndPolarity(t *testing.T
 			if !slices.Equal(chosen, []string{tc.wantSpace}) {
 				t.Fatalf("clicking filtered card %q stored %v, want [%s]", tc.selectName, chosen, tc.wantSpace)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }

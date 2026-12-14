@@ -12,8 +12,8 @@ func settingsCloseoutScenes(audit bool) []shellScene {
 	scrollAdvanced := func(app *ui.Tester) {
 		openAdvanced(app)
 		app.Advance(time.Second)
-		if content, ok := app.Access("Settings content"); ok {
-			app.Scroll(content.Bounds.X+content.Bounds.W/2, content.Bounds.Y+content.Bounds.H/2, 0, 460)
+		if content, ok := app.AccessNamed("Settings content"); ok {
+			app.Scroll(ui.Point{X: content.Bounds.X + content.Bounds.W/2, Y: content.Bounds.Y + content.Bounds.H/2}, 0, 460)
 		}
 	}
 	pages := []shellScene{

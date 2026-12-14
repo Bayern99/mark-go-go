@@ -9,6 +9,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -37,12 +38,14 @@ func TestWorkspaceCoverReusesHomePlateAndReleasesItWhenADocumentOpens(t *testing
 			if !ok {
 				t.Fatal("fixture could not load the Home plate")
 			}
-			app := ui.NewTesterWith(func(c *ui.Context) { shell.Draw(c, model, Actions{}, Slots{}) }, 1280, 820, ui.TesterOptions{Preferences: tc.prefs})
+			state := NewShellState(model)
+			app := ui.NewTesterWith(func() { shell.Mount(state, Actions{}, Slots{}) }, 1280, 820, ui.TesterOptions{Preferences: tc.prefs})
 			if shell.shownPlate != plate {
 				t.Fatal("Home did not display the cached plate")
 			}
 			shell.queueHomeWorkspaceEntry()
 			model.Workspace.Page = workspace.WindowPageWorkspace
+			state.Apply(model)
 			app.Frame()
 			if !shell.workspaceCoverEnabled || shell.workspaceCover != plate || store.ReservedFullCount() != 0 {
 				t.Fatal("the first workspace frame did not reuse the Home plate")
@@ -57,10 +60,12 @@ func TestWorkspaceCoverReusesHomePlateAndReleasesItWhenADocumentOpens(t *testing
 			}
 			model.Workspace.ActiveID = "notes"
 			model.Workspace.Documents = []workspace.DocumentInfo{{ID: "notes", Name: "Notes.md", ViewMode: "preview"}}
+			state.Apply(model)
 			app.Frame()
 			if shell.workspaceCoverEnabled || shell.workspaceCover != nil || store.WindowFullCount(shell.WindowID) != 0 {
 				t.Fatal("opening a document kept the workspace cover or its full-size slot")
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -78,11 +83,13 @@ func TestWorkspaceCoverFollowsTheCurrentAppearanceAndDiscardsAnAbandonedLoad(t *
 	store := plates.New(delayedWelcomePlate{FS: files, name: lightName, ready: ready})
 	shell := Shell{Plates: store, WindowID: "workspace-change-appearance"}
 	model := coverWorkspaceModel()
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, Actions{}, Slots{}) }, 560, 550)
+	state := NewShellState(model)
+	app := ui.NewTester(func() { shell.Mount(state, Actions{}, Slots{}) }, 560, 550)
 	if !shell.workspaceCoverEnabled || shell.workspaceCover != nil || shell.plate.phase != plateLoading {
 		t.Fatalf("narrow workspace did not reserve the artwork while loading: phase=%v", shell.plate.phase)
 	}
 	model.Appearance = portrait.Dark
+	state.Apply(model)
 	app.Frame()
 	awaitWelcomePlateResult(t, &shell)
 	app.Frame()
@@ -107,6 +114,7 @@ func TestWorkspaceCoverFollowsTheCurrentAppearanceAndDiscardsAnAbandonedLoad(t *
 	if shell.workspaceCoverEnabled || shell.workspaceCover != nil || store.ReservedFullCount() != 0 {
 		t.Fatal("Reduce Transparency launched a workspace cover load")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestWorkspaceCoverWaitsForTheLastDocumentToClose(t *testing.T) {
@@ -121,12 +129,14 @@ func TestWorkspaceCoverWaitsForTheLastDocumentToClose(t *testing.T) {
 	store := plates.New(delayedWelcomePlate{FS: files, name: name, ready: ready})
 	shell := Shell{Plates: store, WindowID: "workspace-open-document"}
 	model := coverWorkspaceModel()
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, Actions{}, Slots{}) }, 960, 720)
+	state := NewShellState(model)
+	app := ui.NewTester(func() { shell.Mount(state, Actions{}, Slots{}) }, 960, 720)
 	if shell.plate.phase != plateLoading {
 		t.Fatal("test must start while an empty workspace awaits its cover")
 	}
 	model.Workspace.ActiveID = "notes"
 	model.Workspace.Documents = []workspace.DocumentInfo{{ID: "notes", Name: "Notes.md", ViewMode: "preview"}}
+	state.Apply(model)
 	app.Frame()
 	awaitRelease := watchWorkspaceCoverReservation(t, store)
 	unblock()
@@ -136,12 +146,14 @@ func TestWorkspaceCoverWaitsForTheLastDocumentToClose(t *testing.T) {
 		t.Fatal("an abandoned cover decode occupied a full-size slot after opening a document")
 	}
 	model.Workspace.ActiveID, model.Workspace.Documents = "", nil
+	state.Apply(model)
 	app.Frame()
 	awaitWelcomePlateResult(t, &shell)
 	app.Frame()
 	if !shell.workspaceCoverEnabled || shell.workspaceCover == nil || store.WindowFullCount(shell.WindowID) != 1 {
 		t.Fatal("closing the last document did not restore the workspace cover")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func watchWorkspaceCoverReservation(t *testing.T, store *plates.Store) func() {
@@ -185,9 +197,9 @@ func TestWorkspaceCoverLeavesTheFolderAndCommandsVisible(t *testing.T) {
 	}
 	created := 0
 	actions := Actions{NewDocument: func() { created++ }}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, actions, Slots{}) }, 1280, 820)
 	for _, size := range [][2]int{{1280, 820}, {480, 360}} {
-		app.SetSize(size[0], size[1])
+		app.Resize(float32(size[0]), float32(size[1]))
 		app.Frame()
 		title, ok := app.AccessByRole(ui.RoleHeading, model.Workspace.Name)
 		if !ok || title.Offscreen {
@@ -225,6 +237,7 @@ func TestWorkspaceCoverLeavesTheFolderAndCommandsVisible(t *testing.T) {
 	if created != 2 {
 		t.Fatalf("New Document ran %d times", created)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSmallWorkspaceCoversDoNotBlockAnotherWindow(t *testing.T) {
@@ -243,8 +256,9 @@ func TestSmallWorkspaceCoversDoNotBlockAnotherWindow(t *testing.T) {
 		if _, ok := store.Full(shell.WindowID, space, false); !ok {
 			t.Fatal("missing test cover")
 		}
-		app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, Actions{}, Slots{}) }, 480, 360)
+		app := ui.NewTester(func() { shell.MountModel(model, Actions{}, Slots{}) }, 480, 360)
 		app.Frame()
+		t.Cleanup(func() { uitest.AssertReactiveClean(t, app) })
 		if i == 0 {
 			first, firstShell = app, shell
 		}
@@ -253,7 +267,7 @@ func TestSmallWorkspaceCoversDoNotBlockAnotherWindow(t *testing.T) {
 		t.Fatal("four thumbnail-sized workspaces prevented a full-sized window from displaying its cover")
 	}
 	t.Cleanup(func() { store.ReleaseWindow("large") })
-	first.SetSize(1280, 820)
+	first.Resize(1280, 820)
 	first.Frame()
 	awaitWelcomePlateResult(t, firstShell)
 	first.Frame()

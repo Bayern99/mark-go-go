@@ -4,7 +4,9 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,18 +16,19 @@ func TestToastActionIsAboveDrawerAndPopover(t *testing.T) {
 		ActiveID:  "a",
 		Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "preview"}},
 	}}
-	var pending *portrait.ToastSpec
-	app := ui.NewTester(func(ctx *ui.Context) {
-		if pending != nil {
-			portrait.Notify(ctx, *pending)
-			pending = nil
-		}
-		shell.Draw(ctx, model, Actions{}, Slots{Checkpoints: func(c *ui.Context) {
-			ui.Text(c, "Checkpoint history").Padding(8)
+	notify := ui.NewSignal[*portrait.ToastSpec](nil)
+	app := ui.NewTester(func() {
+		ui.Watch(notify.Get, func(spec, _ *portrait.ToastSpec) {
+			if spec != nil {
+				portrait.Notify(*spec)
+			}
+		})
+		shell.MountModel(model, Actions{}, Slots{Checkpoints: func() {
+			ui.Text("Checkpoint history").Style(s.Padding(8))
 		}})
 	}, 480, 360)
 	shell.showDrawer(drawerNavigation)
-	shell.checkpoints = true
+	shell.setCheckpoints(true)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleDialog, "Navigation"); !ok {
 		t.Fatal("navigation drawer is not open")
@@ -34,10 +37,11 @@ func TestToastActionIsAboveDrawerAndPopover(t *testing.T) {
 		t.Fatal("checkpoint popover is not open")
 	}
 	called := 0
-	pending = &portrait.ToastSpec{
-		ID: "restore:a", Tone: portrait.Tones.Success, Title: "Restored", Action: "Undo", Timeout: -1,
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	notify.Set(&portrait.ToastSpec{
+		ID: "restore:a", Tone: tok.Tones.Success, Title: "Restored", Action: "Undo", Timeout: -1,
 		OnAction: func(bool) { called++ },
-	}
+	})
 	app.Frame()
 	app.Advance(portrait.Motion.Enter)
 	if err := app.Click("Undo"); err != nil {
@@ -46,6 +50,7 @@ func TestToastActionIsAboveDrawerAndPopover(t *testing.T) {
 	if called != 1 {
 		t.Fatalf("toast action called %d times, want once", called)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestAllSevenAlertsUseWarningForDiskState(t *testing.T) {
@@ -63,7 +68,7 @@ func TestAllSevenAlertsUseWarningForDiskState(t *testing.T) {
 		},
 		Navigation: workspace.NavSnapshot{Error: "Index failed"},
 	}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, Actions{}, Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, Actions{}, Slots{}) }, 1280, 820)
 	app.Frame()
 	alerts := 0
 	for _, info := range app.AccessAll() {
@@ -91,6 +96,7 @@ func TestAllSevenAlertsUseWarningForDiskState(t *testing.T) {
 	if warningBorder == dangerBorder {
 		t.Fatal("disk warning and true error still use the same tone")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestGenerationAndCopyFeedback(t *testing.T) {
@@ -99,28 +105,32 @@ func TestGenerationAndCopyFeedback(t *testing.T) {
 		ActiveID:  "a",
 		Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "preview", Generating: true}},
 	}}
-	text := "selected"
-	var pending *portrait.ToastSpec
-	app := ui.NewTester(func(c *ui.Context) {
-		if pending != nil {
-			portrait.Notify(c, *pending)
-			pending = nil
-		}
-		shell.Draw(c, model, Actions{}, Slots{Document: func(c *ui.Context) {
-			ui.TextInputBase(c, &text).Label("Document source").AutoFocus()
+	state := NewShellState(model)
+	text := ui.NewSignal("selected")
+	notify := ui.NewSignal[*portrait.ToastSpec](nil)
+	app := ui.NewTester(func() {
+		ui.Watch(notify.Get, func(spec, _ *portrait.ToastSpec) {
+			if spec != nil {
+				portrait.Notify(*spec)
+			}
+		})
+		shell.Mount(state, Actions{}, Slots{Document: func() {
+			ui.TextInputBase(text).Label("Document source").AutoFocus()
 		}})
 	}, 1280, 820)
-	pending = &portrait.ToastSpec{ID: "generation:a", Tone: portrait.Tones.Info, Title: "Generating…", Timeout: -1}
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	notify.Set(&portrait.ToastSpec{ID: "generation:a", Tone: tok.Tones.Info, Title: "Generating…", Timeout: -1})
 	app.Frame()
 	if !app.HasText("Generating…") {
 		t.Fatal("generation did not show its persistent progress toast")
 	}
 	model.Workspace.Documents[0].Generating = false
+	state.Apply(model)
 	app.Frame()
 	if app.HasText("Generated") {
 		t.Fatalf("clearing Generating blindly reported Generated: %q", app.Texts())
 	}
-	pending = &portrait.ToastSpec{ID: "generation:a", Tone: portrait.Tones.Danger, Title: "Generation failed"}
+	notify.Set(&portrait.ToastSpec{ID: "generation:a", Tone: tok.Tones.Danger, Title: "Generation failed"})
 	app.Frame()
 	if app.HasText("Generating…") || !app.HasText("Generation failed") {
 		t.Fatalf("generation toast did not update in place on failure: %q", app.Texts())
@@ -134,4 +144,5 @@ func TestGenerationAndCopyFeedback(t *testing.T) {
 	if app.HasText("Copied") {
 		t.Fatal("copy command with no selection fabricated Copied toast")
 	}
+	uitest.AssertReactiveClean(t, app)
 }

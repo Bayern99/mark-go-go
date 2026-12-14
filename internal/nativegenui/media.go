@@ -9,12 +9,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/Bayern99/mark-go-go/internal/genuikit"
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/usererror"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 	"github.com/egoist/mygo/ui/markdown"
@@ -25,63 +25,197 @@ import (
 
 var iconSizes = map[string]float32{"sm": 16, "md": 20, "lg": 24, "xl": 32}
 
-func (r *Reading) glyph(c *ui.Context, name string, size float32, color ui.Color) {
+func (r *Reading) glyph(name string, size float32, color mygostyle.Color) {
 	name = strings.ToLower(strings.TrimSpace(name))
 	if glyph, ok := genuikit.IconGlyph(name); ok {
-		ui.Text(c.Key("icon:"+name), glyph).Font(portrait.FontIcons).FontSize(size).FixedLineHeight(size).TextColor(color).Shrink(0).AccessHidden(true)
+		ui.Text(glyph).Key("icon:"+name).Style(mygostyle.Font(portrait.FontIcons), mygostyle.FontSize(size), mygostyle.FixedLineHeight(size), mygostyle.TextColor(color), mygostyle.NoShrink(true)).AccessHidden(true)
 	}
 }
 
-func (r *Reading) media(c *ui.Context, e *openuilang.Element, p props, path string, depth int, at place) bool {
-	theme := c.Theme()
+func (r *Reading) mediaSlot(k slotKey, slot *slotState, depth int, at place) {
+	c := ui.Current()
+	path := k.path
+	initEl, initP := elemProps(slot.val.Peek())
+	if initEl == nil {
+		return
+	}
+	switch initEl.Type {
+	case "Icon":
+		ui.Dynamic(func() {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return
+			}
+			tok := portrait.TokensOf(c)
+			size, ok := iconSizes[p.text("size")]
+			if !ok {
+				size = 20
+			}
+			color := mygostyle.Palette.Text
+			if named, ok := inkIn(tok, p.text("color")); ok {
+				color = named
+			}
+			r.glyph(p.text("name"), size, color)
+		})
+	case "Image":
+		ui.Dynamic(func() {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return
+			}
+			r.image(p, at)
+		})
+	case "Svg":
+		ui.Dynamic(func() {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return
+			}
+			r.svg(p, path, at)
+		})
+	case "Table":
+		ui.Dynamic(func() {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return
+			}
+			r.table(p, path, depth, at)
+		})
+	case "Chart":
+		ui.Dynamic(func() {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return
+			}
+			r.chart(p, path, at)
+		})
+	case "Carousel":
+		strip := ui.ScrollView().Key(path).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			_, p := elemProps(slot.val.Get())
+			attrs := []mygostyle.Attr{
+				mygostyle.Direction(mygostyle.Horizontal),
+				mygostyle.Overflow(mygostyle.ScrollX),
+				mygostyle.MinWidth(0),
+				mygostyle.Gap(p.space("gap", groupGap)),
+				mygostyle.Align(mygostyle.Stretch),
+			}
+			if at.row {
+				attrs = append(attrs, mygostyle.Grow(1), mygostyle.Basis(rowShare))
+			}
+			return mygostyle.Of(attrs...)
+		}))
+		strip.Children(func() {
+			ui.For(slot.childKeys, func(ck slotKey) slotKey { return ck }, func(ck slotKey) {
+				ui.Column().Key(ck.path+"#slide").Style(
+					mygostyle.NoShrink(true),
+					mygostyle.Width(func() mygostyle.Length {
+						_, p := elemProps(slot.val.Get())
+						width, ok := p.number("itemWidth")
+						if !ok || width < 80 {
+							width = 240
+						}
+						return mygostyle.Px(width)
+					}),
+				).Children(func() {
+					r.pieceSlot(ck, depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, treatment{})
+				})
+			})
+		})
+	case "Popover":
+		state := r.state(path)
+		if state.openSig == nil {
+			state.openSig = ui.NewSignal(state.open)
+		}
+		openSig := state.openSig
+		ui.Watch(openSig.Get, func(open, _ bool) {
+			state.open = open
+		})
+		anchor := ui.Row().Key(path).Style(mygostyle.MinWidth(0), mygostyle.AlignSelf(mygostyle.Start), mygostyle.Cursor(mygostyle.CursorPointer)).
+			Focusable().Role(ui.RoleButton).Expanded(openSig.Get)
+		triggerSlot := r.slots[path+"/trigger"]
+		anchor.Children(func() {
+			if triggerSlot != nil {
+				r.spanSlots(triggerSlot, depth, place{compact: true, row: true, form: at.form, pressable: at.pressable}, func() float32 { return 0 }, func() bool { return false }, treatment{})
+			} else {
+				r.stack(initP.value("trigger"), path+"/trigger", depth, place{compact: true, row: true, form: at.form, pressable: at.pressable}, 0, false)
+			}
+		})
+		anchor.OnClick(func() {
+			next := !openSig.Peek()
+			state.open = next
+			openSig.Set(next)
+		})
+		contentSlot := r.slots[path+"/content"]
+		portrait.Popover(anchor, openSig, func() {
+			ui.Column().Style(mygostyle.Padding(14), mygostyle.MaxWidth(320), mygostyle.MinWidth(0)).Children(func() {
+				if contentSlot != nil {
+					r.spanSlots(contentSlot, depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, func() float32 { return groupGap }, func() bool { return true }, treatment{})
+				} else {
+					r.stack(initP.value("content"), path+"/content", depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, groupGap, true)
+				}
+			})
+		})
+	}
+}
+
+func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth int, at place) bool {
+	c := ui.Current()
 	switch e.Type {
 	case "Icon":
+		tok := portrait.TokensOf(c)
 		size, ok := iconSizes[p.text("size")]
 		if !ok {
 			size = 20
 		}
-		color := theme.Text
-		if named, ok := ink(c, p.text("color")); ok {
+		color := mygostyle.Palette.Text
+		if named, ok := inkIn(tok, p.text("color")); ok {
 			color = named
 		}
-		r.glyph(c, p.text("name"), size, color)
+		r.glyph(p.text("name"), size, color)
 	case "Image":
-		r.image(c, p, at)
+		r.image(p, at)
 	case "Svg":
-		r.svg(c, p, path, at)
+		r.svg(p, path, at)
 	case "Table":
-		r.table(c, p, path, depth, at)
+		r.table(p, path, depth, at)
 	case "Chart":
-		r.chart(c, p, path, at)
+		r.chart(p, path, at)
 	case "Carousel":
 		width, ok := p.number("itemWidth")
 		if !ok || width < 80 {
 			width = 240
 		}
-		strip := ui.ScrollHorizontal(c).MinWidth(0).Gap(p.space("gap", groupGap)).AlignItems(ui.Stretch)
+		strip := ui.ScrollView().Key(path).Style(mygostyle.Direction(mygostyle.Horizontal), mygostyle.Overflow(mygostyle.ScrollX), mygostyle.MinWidth(0), mygostyle.Gap(p.space("gap", groupGap)), mygostyle.Align(mygostyle.Stretch))
 		if at.row {
-			strip.Grow(1).Basis(rowShare)
+			strip.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare))
 		}
 		strip.Children(func() {
 			for i, item := range flatten(p.value("children"), nil) {
-				at := path + "/" + strconv.Itoa(i)
-				ui.Column(c.Key(at + "#slide")).Width(width).Shrink(0).Children(func() {
-					r.piece(c, item, at, depth, place{compact: true, nested: true}, treatment{})
+				itemPath := path + "/" + strconv.Itoa(i)
+				ui.Column().Key(itemPath+"#slide").Style(mygostyle.Width(width), mygostyle.NoShrink(true)).Children(func() {
+					r.piece(item, itemPath, depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, treatment{})
 				})
 			}
 		})
 	case "Popover":
 		state := r.state(path)
-		anchor := ui.Row(c).MinWidth(0).AlignSelf(ui.Start).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Expanded(state.open)
-		anchor.Children(func() {
-			r.stack(c, p.value("trigger"), path+"/trigger", depth, place{compact: true, row: true}, 0, false)
-		})
-		if anchor.Clicked() {
-			state.open = !state.open
+		if state.openSig == nil {
+			state.openSig = ui.NewSignal(state.open)
 		}
-		portrait.Popover(c, anchor, &state.open, func() {
-			ui.Column(c).Padding(14).MaxWidth(320).MinWidth(0).Children(func() {
-				r.stack(c, p.value("content"), path+"/content", depth, place{compact: true, nested: true}, groupGap, true)
+		openSig := state.openSig
+		ui.Watch(openSig.Get, func(open, _ bool) { state.open = open })
+		anchor := ui.Row().Key(path).Style(mygostyle.MinWidth(0), mygostyle.AlignSelf(mygostyle.Start), mygostyle.Cursor(mygostyle.CursorPointer)).Focusable().Role(ui.RoleButton).Expanded(openSig.Get)
+		anchor.Children(func() {
+			r.stack(p.value("trigger"), path+"/trigger", depth, place{compact: true, row: true, form: at.form, pressable: at.pressable}, 0, false)
+		})
+		anchor.OnClick(func() {
+			next := !openSig.Peek()
+			state.open = next
+			openSig.Set(next)
+		})
+		portrait.Popover(anchor, openSig, func() {
+			ui.Column().Style(mygostyle.Padding(14), mygostyle.MaxWidth(320), mygostyle.MinWidth(0)).Children(func() {
+				r.stack(p.value("content"), path+"/content", depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, groupGap, true)
 			})
 		})
 	default:
@@ -113,17 +247,15 @@ func DocumentImages(source, directory string) func(src string) (ui.ImageSource, 
 }
 
 type loadedImage struct {
-	mu     sync.Mutex
-	source ui.ImageSource
-	done   bool
+	sig *ui.Signal[ui.ImageSource]
 }
 
-func (r *Reading) image(c *ui.Context, p props, at place) {
-	theme := c.Theme()
+func (r *Reading) image(p props, at place) {
+	c := ui.Current()
 	src, alt := p.text("src"), p.text("alt")
-	ratio, ok := p.number("aspectRatio")
-	if !ok || ratio < 0.2 || ratio > 8 {
-		ratio = 0
+	baseRatio, ok := p.number("aspectRatio")
+	if !ok || baseRatio < 0.2 || baseRatio > 8 {
+		baseRatio = 0
 	}
 	radius := float32(12)
 	if name, ok := p.value("radius").(string); ok {
@@ -131,59 +263,67 @@ func (r *Reading) image(c *ui.Context, p props, at place) {
 	} else if n, ok := p.number("radius"); ok {
 		radius = n
 	}
-	var source ui.ImageSource
-	if r.LoadImage != nil && src != "" {
-		value, loading := r.images.LoadOrStore(src, &loadedImage{})
-		entry := value.(*loadedImage)
-		if !loading {
-			load, services := r.LoadImage, c.Services()
-			go func() {
-				loaded, err := load(src)
-				if err != nil {
-					loaded = nil
-				}
-				entry.mu.Lock()
-				entry.source, entry.done = loaded, true
-				entry.mu.Unlock()
-				services.Invalidate()
-			}()
-		}
-		entry.mu.Lock()
-		source = entry.source
-		entry.mu.Unlock()
-	}
-	sized := func(picture ui.Element) {
-		if at.row {
-			ratio = 4.0 / 3
-			picture.WidthPercent(33).MinWidth(120).MaxWidth(200).Shrink(0)
-		}
-		if ratio > 0 {
-			picture.AspectRatio(ratio)
-		}
-	}
-	if source == nil {
-		empty := ui.Column(c).MinWidth(0).Radius(radius).Background(theme.Text.Alpha(0.04)).AlignItems(ui.Center).Justify(ui.Center).Padding(16).Role(ui.RoleImage).Label(alt)
-		if sized(empty); ratio == 0 {
-			empty.MinHeight(96)
-		}
-		empty.Children(func() {
-			r.glyph(c, "image", 24, theme.Text.Alpha(0.25))
-			if alt != "" {
-				ui.Text(c, alt).FontSize(portrait.Reader.Caption).TextColor(theme.TextMuted).Wrap().TextAlign(ui.Center).AccessHidden(true)
-			}
-		})
-		return
-	}
 	fit := ui.Cover
 	if p.text("fit") == "contain" {
 		fit = ui.Contain
 	}
-	if ratio == 0 {
-		if w, h := ui.ImageSize(source); w > 0 && h > 0 {
-			ratio = w / h
+	var entry *loadedImage
+	if r.LoadImage != nil && src != "" {
+		fresh := &loadedImage{sig: ui.NewSignalFunc[ui.ImageSource](nil, nil)}
+		value, loaded := r.images.LoadOrStore(src, fresh)
+		entry = value.(*loadedImage)
+		if !loaded {
+			load := r.LoadImage
+			go func() {
+				img, err := load(src)
+				if err != nil {
+					img = nil
+				}
+				c.Post(func() {
+					entry.sig.Set(img)
+				})
+			}()
 		}
 	}
-	sized(ui.Image(c, source).Fit(fit).Radius(radius).MinWidth(0).Label(alt))
+	ui.Dynamic(func() {
+		var source ui.ImageSource
+		if entry != nil {
+			source = entry.sig.Get()
+		}
+		ratio := baseRatio
+		sized := func(picture ui.Element) {
+			if at.row {
+				ratio = 4.0 / 3
+				picture.Style(mygostyle.Width(mygostyle.Percent(33)), mygostyle.MinWidth(120), mygostyle.MaxWidth(200), mygostyle.NoShrink(true))
+			}
+			if ratio > 0 {
+				picture.Style(mygostyle.AspectRatio(ratio))
+			}
+		}
+		if source == nil {
+			empty := ui.Column().Style(
+				mygostyle.MinWidth(0), mygostyle.Radius(radius),
+				mygostyle.Background(mygostyle.Palette.Text.Alpha(0.04)),
+				mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(16),
+			).Role(ui.RoleImage).Label(alt)
+			if sized(empty); ratio == 0 {
+				empty.Style(mygostyle.MinHeight(96))
+			}
+			empty.Children(func() {
+				r.glyph("image", 24, mygostyle.Palette.Text.Alpha(0.25))
+				if alt != "" {
+					ui.Text(alt).Style(mygostyle.FontSize(defaultTokens.Reader.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.TextAlign(mygostyle.Center)).AccessHidden(true)
+				}
+			})
+			return
+		}
+		if ratio == 0 {
+			if w, h := ui.ImageSize(source); w > 0 && h > 0 {
+				ratio = w / h
+			}
+		}
+		sized(ui.Image(func() ui.ImageSource { return source }).Fit(fit).Style(mygostyle.Radius(radius), mygostyle.MinWidth(0)).Label(alt))
+	})
 }
 
 var (
@@ -224,8 +364,11 @@ const (
 )
 
 type measuredText struct {
-	content string
-	font    ui.Font
+	content  string
+	size     float32
+	weight   int
+	italic   bool
+	features string
 }
 
 type textFit struct {
@@ -234,13 +377,25 @@ type textFit struct {
 	whole          bool
 }
 
-func (s textStyle) font() ui.Font {
-	return ui.Font{Family: portrait.FontSans, Size: s.size, Weight: s.weight, Italic: s.italic, Features: s.features}
+func (s textStyle) shapeAttr() mygostyle.Attr {
+	attrs := []mygostyle.Attr{
+		mygostyle.Font(portrait.FontSans),
+		mygostyle.FontSize(s.size),
+	}
+	if s.weight > 0 {
+		attrs = append(attrs, mygostyle.FontWeight(mygostyle.Weight(s.weight)))
+	}
+	if s.italic {
+		attrs = append(attrs, mygostyle.Italic(true))
+	}
+	if s.features != "" {
+		attrs = append(attrs, mygostyle.FontFeatures(s.features))
+	}
+	return mygostyle.Of(attrs...)
 }
 
-func (r *Reading) fitted(content string, style textStyle) textFit {
-	font := style.font()
-	key := measuredText{content, font}
+func (r *Reading) fitted(content string, st textStyle) textFit {
+	key := measuredText{content: content, size: st.size, weight: st.weight, italic: st.italic, features: st.features}
 	if known, ok := r.fits[key]; ok {
 		return known
 	}
@@ -252,10 +407,11 @@ func (r *Reading) fitted(content string, style textStyle) textFit {
 		}
 		return mark
 	})
-	natural, _ := ui.ShapeText(shown, font, 0).Size()
+	shapeStyle := st.shapeAttr()
+	natural := ui.ShapeText(shown, shapeStyle, 0).Width
 	result := textFit{least: natural, whole: true}
-	if floor := noWrapEms * font.Size; natural > floor {
-		word, _ := ui.ShapeRichTextWith([]ui.Span{{Text: shown}}, font, ui.TextShape{Width: 1, NoBreakWords: true}).Size()
+	if floor := noWrapEms * st.size; natural > floor {
+		word := ui.ShapeRichTextWith([]ui.Span{{Text: shown}}, shapeStyle, ui.TextShape{Width: 1, NoBreakWords: true}).Width
 		result = textFit{least: max(word, floor)}
 	}
 	result.least = float32(math.Ceil(float64(result.least))) + 1
@@ -267,8 +423,8 @@ func (r *Reading) fitted(content string, style textStyle) textFit {
 	return result
 }
 
-func (r *Reading) table(c *ui.Context, p props, path string, depth int, at place) {
-	theme := c.Theme()
+func (r *Reading) table(p props, path string, depth int, at place) {
+	c := ui.Current()
 	var columns []string
 	for _, column := range flatten(p.value("columns"), nil) {
 		columns = append(columns, (props{}).show(column))
@@ -338,16 +494,18 @@ func (r *Reading) table(c *ui.Context, p props, path string, depth int, at place
 		numeric[i] = numeric[i] && filled > 0
 		weights[i] = float32(min(max(widest, 6), 28))
 	}
-	head := textStyle{size: 13, weight: 500, color: theme.TextMuted}
+	head := textStyle{size: 13, weight: 500, color: mygostyle.Palette.TextMuted}
 	body := func(column int) textStyle {
-		style := textStyle{size: 14, line: 1.5, color: theme.Text}
+		st := textStyle{size: 14, line: 1.5, color: mygostyle.Palette.Text}
 		if numeric[column] {
-			style.features = "tnum"
+			st.features = "tnum"
 		}
-		return style
+		return st
 	}
-	widths := make([]float32, len(columns))
-	total := float32(0)
+
+	rigidWidths := map[string]*ui.Signal[float32]{}
+	baseWidths := make([]float32, len(columns))
+	hasRigid := false
 	for i, name := range columns {
 		least := r.fitted(name, head).least
 		for n, row := range rows {
@@ -355,115 +513,157 @@ func (r *Reading) table(c *ui.Context, p props, path string, depth int, at place
 			case writtenCell:
 				least = max(least, r.fitted(text, body(i)).least)
 			case rigidCell:
-				least = max(least, float32(math.Ceil(float64(r.state(cellAt(n, i)+"#fit").frame.Bounds(c).W))))
+				hasRigid = true
+				rigidWidths[cellAt(n, i)+"#fit"] = ui.NewSignal(float32(0))
 			case flowingCell:
 				least = max(least, noWrapEms*body(i).size)
 			}
 		}
-		widths[i] = least + 2*cellInset
-		total += widths[i]
+		baseWidths[i] = least
 	}
-	line := func(key string) {
-		ui.Column(c.Key(key)).Height(1).Shrink(0).Background(theme.Text.Alpha(0.08)).AccessHidden(true)
-	}
-	state := r.state(path)
-	strip := func(key string, role ui.Role, build func(column int)) {
-		ui.Row(c.Key(key)).AlignItems(ui.Stretch).Role(ui.RoleRow).Children(func() {
-			for i := range columns {
-				sortableHeader := role == ui.RoleColumnHeader && sortable[i]
-				var slot ui.Element
-				if sortableHeader {
-					slot = ui.ButtonBase(c.Key(i)).Role(role).Description("Sort by " + columns[i] + ": ascending, descending, then original order.")
-				} else {
-					slot = ui.Column(c.Key(i)).Role(role)
-				}
-				slot.Grow(weights[i]).Basis(widths[i]).Shrink(0).MinWidth(0).Padding(10, cellInset).Justify(ui.Center)
-				if sortableHeader {
-					direction := ui.SortNone
-					if state.column == i {
-						if state.order == 1 {
-							direction = ui.SortAscending
-						} else if state.order == 2 {
-							direction = ui.SortDescending
-						}
+
+	computeWidths := func() ([]float32, float32) {
+		widths := make([]float32, len(columns))
+		total := float32(0)
+		for i := range columns {
+			least := baseWidths[i]
+			if hasRigid {
+				for n := range rows {
+					if sig, ok := rigidWidths[cellAt(n, i)+"#fit"]; ok {
+						least = max(least, float32(math.Ceil(float64(sig.Get()))))
 					}
-					slot.Sort(direction).Justify(ui.Start).Radius(portrait.Radii.M)
-					portrait.Press(slot, portrait.ActionSecondary)
-					if numeric[i] {
-						slot.Justify(ui.End)
-					}
-				} else if numeric[i] {
-					slot.AlignItems(ui.End)
-				}
-				slot.Children(func() { build(i) })
-				if sortableHeader && slot.Clicked() {
-					if state.column != i {
-						state.order = 0
-					}
-					state.column = i
-					state.order = (state.order + 1) % 3
 				}
 			}
-		})
+			widths[i] = least + 2*cellInset
+			total += widths[i]
+		}
+		return widths, total
 	}
-	order := make([]int, len(rows))
-	for i := range order {
-		order[i] = i
+
+	line := func(key string) {
+		ui.Column().Key(key).Style(mygostyle.Height(1), mygostyle.NoShrink(true), mygostyle.Background(mygostyle.Palette.Text.Alpha(0.08))).AccessHidden(true)
 	}
-	if state.order != 0 && state.column >= 0 && state.column < len(columns) && sortable[state.column] {
-		collator := collate.New(language.English, collate.Numeric, collate.IgnoreCase)
-		slices.SortStableFunc(order, func(a, b int) int {
-			x, y := cell(rows[a], state.column), cell(rows[b], state.column)
-			left, leftNumber := x.(float64)
-			right, rightNumber := y.(float64)
-			result := 0
-			if leftNumber && rightNumber {
-				result = cmp.Compare(left, right)
-			} else {
-				xText, yText := (props{}).show(x), (props{}).show(y)
-				left, leftNumber := number(xText)
-				right, rightNumber := number(yText)
+	state := r.state(path)
+	if state.columnSig == nil {
+		state.columnSig = ui.NewSignal(state.column)
+	}
+	if state.orderSig == nil {
+		state.orderSig = ui.NewSignal(state.order)
+	}
+	colSig, ordSig := state.columnSig, state.orderSig
+
+	frame := ui.Column().Key(path).Ref(&state.frame).Style(
+		mygostyle.MinWidth(0), mygostyle.Radius(12), mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Text.Alpha(0.08)),
+	)
+	if at.row {
+		frame.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare))
+	}
+	frameSize := frame.Size()
+
+	buildTableContent := func(widths []float32, sortCol, sortOrd int) {
+		strip := func(key string, role ui.AccessRole, build func(column int)) {
+			ui.Row().Key(key).Style(mygostyle.Align(mygostyle.Stretch)).Role(ui.RoleRow).Children(func() {
+				for i := range columns {
+					colIdx := i
+					sortableHeader := role == ui.RoleColumnHeader && sortable[i]
+					var slot ui.Element
+					if sortableHeader {
+						slot = ui.ButtonBase().Key(i).Role(role).Description("Sort by " + columns[i] + ": ascending, descending, then original order.")
+					} else {
+						slot = ui.Column().Key(i).Role(role)
+					}
+					slot.Style(
+						mygostyle.Grow(weights[i]), mygostyle.Basis(widths[i]), mygostyle.NoShrink(true),
+						mygostyle.MinWidth(0), mygostyle.Padding(10, cellInset), mygostyle.Justify(mygostyle.Center),
+					)
+					if sortableHeader {
+						direction := ui.SortNone
+						if sortCol == i {
+							if sortOrd == 1 {
+								direction = ui.SortAscending
+							} else if sortOrd == 2 {
+								direction = ui.SortDescending
+							}
+						}
+						slot.Sort(direction).Style(mygostyle.Justify(mygostyle.Start), mygostyle.Radius(portrait.Radii.M))
+						portrait.Press(slot, portrait.ActionSecondary)
+						if numeric[i] {
+							slot.Style(mygostyle.Justify(mygostyle.End))
+						}
+						slot.OnClick(func() {
+							if state.column != colIdx {
+								state.order = 0
+							}
+							state.column = colIdx
+							state.order = (state.order + 1) % 3
+							colSig.Set(state.column)
+							ordSig.Set(state.order)
+						})
+					} else if numeric[i] {
+						slot.Style(mygostyle.Align(mygostyle.End))
+					}
+					slot.Children(func() { build(i) })
+				}
+			})
+		}
+		order := make([]int, len(rows))
+		for i := range order {
+			order[i] = i
+		}
+		if sortOrd != 0 && sortCol >= 0 && sortCol < len(columns) && sortable[sortCol] {
+			collator := collate.New(language.English, collate.Numeric, collate.IgnoreCase)
+			slices.SortStableFunc(order, func(a, b int) int {
+				x, y := cell(rows[a], sortCol), cell(rows[b], sortCol)
+				left, leftNumber := x.(float64)
+				right, rightNumber := y.(float64)
+				result := 0
 				if leftNumber && rightNumber {
 					result = cmp.Compare(left, right)
 				} else {
-					result = collator.CompareString(xText, yText)
+					xText, yText := (props{}).show(x), (props{}).show(y)
+					left, leftNumber := number(xText)
+					right, rightNumber := number(yText)
+					if leftNumber && rightNumber {
+						result = cmp.Compare(left, right)
+					} else {
+						result = collator.CompareString(xText, yText)
+					}
 				}
-			}
-			if state.order == 2 {
-				return -result
-			}
-			return result
-		})
-	}
-	lines := func() {
-		ui.Column(c.Key("head")).Background(theme.Text.Alpha(0.03)).Children(func() {
+				if sortOrd == 2 {
+					return -result
+				}
+				return result
+			})
+		}
+		ui.Column().Key("head").Style(mygostyle.Background(mygostyle.Palette.Text.Alpha(0.03))).Children(func() {
 			strip("header", ui.RoleColumnHeader, func(i int) {
 				if !sortable[i] {
-					name := head.apply(ui.Text(c, columns[i]), columns[i])
+					name := head.apply(ui.Text(columns[i]))
 					if r.fitted(columns[i], head).whole {
-						name.NoWrap()
+						name.Style(mygostyle.NoWrap(true))
 					} else {
-						name.Wrap()
+						name.Style(mygostyle.Wrap(true))
 					}
 					return
 				}
 				mark := "↕"
-				if state.column == i && state.order != 0 {
-					if state.order == 1 {
+				if sortCol == i && sortOrd != 0 {
+					if sortOrd == 1 {
 						mark = "↑"
 					} else {
 						mark = "↓"
 					}
 				}
-				content := ui.Row(c).Gap(4).MinWidth(0).MaxWidthPercent(100)
+				content := ui.Row().Style(mygostyle.Gap(4), mygostyle.MinWidth(0), mygostyle.MaxWidth(mygostyle.Percent(100)))
 				content.Children(func() {
-					name := head.apply(ui.Text(c, columns[i]), columns[i])
+					name := head.apply(ui.Text(columns[i]))
 					if r.fitted(columns[i], head).whole {
-						name.NoWrap()
+						name.Style(mygostyle.NoWrap(true))
 					} else {
-						name.Wrap()
+						name.Style(mygostyle.Wrap(true))
 					}
-					head.apply(ui.Text(c, mark), mark).AccessHidden(true)
+					head.apply(ui.Text(mark)).AccessHidden(true)
 				})
 			})
 		})
@@ -471,44 +671,66 @@ func (r *Reading) table(c *ui.Context, p props, path string, depth int, at place
 			row := rows[n]
 			line("line" + strconv.Itoa(n))
 			strip("row"+strconv.Itoa(n), ui.RoleCell, func(i int) {
-				at, value := cellAt(n, i), cell(row, i)
+				atPath, value := cellAt(n, i), cell(row, i)
 				switch content, text := contentOf(value); content {
 				case writtenCell:
-					style := body(i)
-					style.whole = r.fitted(text, style).whole
-					r.prose(c.Key(at), text, style)
+					st := body(i)
+					st.whole = r.fitted(text, st).whole
+					r.prose(text, st, at.pressable)
 				case flowingCell:
-					r.piece(c, value, at, depth, place{compact: true, nested: true}, treatment{})
+					r.piece(value, atPath, depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, treatment{})
 				case rigidCell:
-					side := ui.Row(c.Key(at + "#side")).AlignItems(ui.Center)
+					side := ui.Row().Key(atPath + "#side").Style(mygostyle.Align(mygostyle.Center))
 					if numeric[i] {
-						side.Justify(ui.End)
+						side.Style(mygostyle.Justify(mygostyle.End))
 					}
 					side.Children(func() {
-						ui.Row(c.Key(at + "#fit")).Bind(&r.state(at + "#fit").frame).Shrink(0).MaxWidth(widestInCell).AlignItems(ui.Center).Children(func() {
-							r.piece(c, value, at, depth, place{compact: true, nested: true, row: true}, treatment{})
+						fitKey := atPath + "#fit"
+						fitEl := ui.Row().Key(fitKey).Style(mygostyle.NoShrink(true), mygostyle.MaxWidth(widestInCell), mygostyle.Align(mygostyle.Center))
+						if sig, ok := rigidWidths[fitKey]; ok {
+							fitSz := fitEl.Size()
+							ui.Watch(func() float32 { return fitSz.Get().Width }, func(w, _ float32) {
+								if w > sig.Peek() {
+									sig.Set(w)
+								}
+							})
+						}
+						fitEl.Children(func() {
+							r.piece(value, atPath, depth, place{compact: true, nested: true, row: true, form: at.form, pressable: at.pressable}, treatment{})
 						})
 					})
 				}
 			})
 		}
 	}
-	frame := ui.Column(c).Bind(&state.frame).MinWidth(0).Radius(12).Clip().Border(1, theme.Text.Alpha(0.08))
-	if at.row {
-		frame.Grow(1).Basis(rowShare)
-	}
+
+	overflows := ui.NewMemo(func() bool {
+		_, total := computeWidths()
+		room := frameSize.Get().Width - 2
+		return room > 0 && total > room
+	})
+
 	frame.Children(func() {
-		grid := func(box ui.Element) {
-			box.Role(ui.RoleTable).RowCount(len(rows) + 1).ColumnCount(len(columns)).Children(lines)
-		}
-		if room := state.frame.Bounds(c).W - 2; room > 0 && total > room {
-			bar := ui.ScrollbarStyle{}.Resolve(theme).TrackWidth
-			ui.ScrollHorizontal(c).MinWidth(0).KeepScrollbars(true).Padding(0, 0, bar, 0).Children(func() {
-				grid(ui.Column(c).Width(total).Shrink(0))
-			})
-			return
-		}
-		grid(ui.Column(c).MinWidth(0))
+		ui.Dynamic(func() {
+			widths, total := computeWidths()
+			sortCol, sortOrd := colSig.Get(), ordSig.Get()
+			grid := func(box ui.Element) {
+				box.Role(ui.RoleTable).RowCount(len(rows) + 1).ColumnCount(len(columns)).Children(func() {
+					buildTableContent(widths, sortCol, sortOrd)
+				})
+			}
+			if overflows.Get() {
+				bar := ui.ScrollbarStyle{}.Resolve(c.Theme()).TrackWidth
+				ui.ScrollView().Style(
+					mygostyle.Direction(mygostyle.Horizontal), mygostyle.Overflow(mygostyle.ScrollX),
+					mygostyle.MinWidth(0), mygostyle.Padding(0, 0, bar, 0),
+				).Scrollbars(true).Children(func() {
+					grid(ui.Column().Style(mygostyle.Width(total), mygostyle.NoShrink(true)))
+				})
+				return
+			}
+			grid(ui.Column().Style(mygostyle.MinWidth(0)))
+		})
 	})
 }
 
@@ -527,12 +749,12 @@ func (props) show(value any) string {
 type series struct {
 	name   string
 	values []float64
-	color  ui.Color
+	color  mygostyle.Color
 }
 
-func palette(count int) []ui.Color {
+func palette(count int) []mygostyle.Color {
 	names := []string{"chart1", "chart2", "chart3", "chart4", "chart5", "chart6"}
-	colors := make([]ui.Color, max(count, 1))
+	colors := make([]mygostyle.Color, max(count, 1))
 	for i := range colors {
 		colors[i] = charts[names[i%len(names)]]
 	}
@@ -542,8 +764,7 @@ func palette(count int) []ui.Color {
 	return colors
 }
 
-func (r *Reading) chart(c *ui.Context, p props, path string, at place) {
-	theme := c.Theme()
+func (r *Reading) chart(p props, path string, at place) {
 	var rows []*openuilang.Object
 	for _, row := range flatten(p.value("data"), nil) {
 		if object, ok := row.(*openuilang.Object); ok && object != nil {
@@ -587,12 +808,7 @@ func (r *Reading) chart(c *ui.Context, p props, path string, at place) {
 	for i, row := range rows {
 		labels[i] = (props{}).show(row.Values[category])
 	}
-	kind := p.text("type")
-	switch kind {
-	case "bar", "line", "area", "pie", "donut", "scatter":
-	default:
-		kind = "bar"
-	}
+	kind := chartKindOf(p.text("type"))
 	all := make([]series, len(names))
 	colors := palette(len(names))
 	named, _ := p.value("seriesLabels").(*openuilang.Object)
@@ -625,41 +841,41 @@ func (r *Reading) chart(c *ui.Context, p props, path string, at place) {
 	}
 	height = min(height, 640)
 	state := r.state(path)
-	frame := ui.Column(c).Bind(&state.frame).Gap(groupGap).MinWidth(0).Role(ui.RoleImage).Label(strings.ToUpper(kind[:1]) + kind[1:] + " chart").Description(summary.String())
+	frame := ui.Column().Key(path).Ref(&state.frame).Style(mygostyle.Gap(groupGap), mygostyle.MinWidth(0)).Role(ui.RoleImage).Label(strings.ToUpper(kind[:1]) + kind[1:] + " chart").Description(summary.String())
 	if at.row {
-		frame.Grow(1).Basis(rowShare)
+		frame.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare))
 	}
+	frameSize := frame.Size()
 	frame.Children(func() {
-		width := state.frame.Bounds(c).W
 		switch kind {
 		case "pie", "donut":
-			r.pie(c, labels, all[0], kind == "donut", p.text("format") == "percent", min(height, 220))
+			r.pie(labels, all[0], kind == "donut", p.text("format") == "percent", min(height, 220))
 			return
 		case "scatter":
-			r.scatter(c, rows, category, all, height)
+			r.scatter(rows, category, all, height)
 		default:
-			r.cartesian(c, kind, labels, all, p.on("stacked"), height, width)
+			r.cartesian(kind, labels, all, p.on("stacked"), height, frameSize)
 		}
 		if len(all) > 1 {
-			ui.Row(c.Key("legend")).Wrap().GapY(6).GapX(16).Justify(ui.Center).AccessHidden(true).Children(func() {
+			ui.Row().Key("legend").Style(mygostyle.Wrap(true), mygostyle.GapY(6), mygostyle.GapX(16), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).Children(func() {
 				for i, one := range all {
-					swatch(c.Key(i), one.name, one.color, theme)
+					swatch(i, one.name, one.color)
 				}
 			})
 		}
 	})
 }
 
-func swatch(c *ui.Context, name string, color ui.Color, theme *ui.Theme) {
-	ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-		ui.Column(c).Width(8).Height(8).Radius(2).Shrink(0).Background(color)
-		ui.Text(c, name).Font(portrait.FontSans).FontSize(portrait.Reader.Caption).TextColor(theme.TextMuted)
+func swatch(key int, name string, color mygostyle.Color) {
+	ui.Row().Key(key).Style(mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0)).Children(func() {
+		ui.Column().Style(mygostyle.Width(8), mygostyle.Height(8), mygostyle.Radius(2), mygostyle.NoShrink(true), mygostyle.Background(color))
+		ui.Text(name).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(defaultTokens.Reader.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted))
 	})
 }
 
-func tickLabel(c *ui.Context, theme *ui.Theme) func(chart.Side, chart.Tick) {
+func tickLabel() func(chart.Side, chart.Tick) {
 	return func(_ chart.Side, t chart.Tick) {
-		ui.Text(c, t.Label).Font(portrait.FontSans).FontSize(portrait.Reader.Tick).TextColor(theme.TextMuted).FontFeatures("tnum").NoWrap()
+		ui.Text(t.Label).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(defaultTokens.Reader.Tick), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontFeatures("tnum"), mygostyle.NoWrap(true))
 	}
 }
 
@@ -696,8 +912,7 @@ func valueScale(lo, hi float64) (chart.Linear, []chart.Tick) {
 	return scale, ticks
 }
 
-func (r *Reading) cartesian(c *ui.Context, kind string, labels []string, all []series, stacked bool, height, width float32) {
-	theme := c.Theme()
+func (r *Reading) cartesian(kind string, labels []string, all []series, stacked bool, height float32, frameSize ui.Reader[ui.Size]) {
 	stacked = stacked && kind != "line" && len(all) > 1
 	var piles [][]chart.Segment
 	lo, hi := 0.0, 0.0
@@ -724,32 +939,47 @@ func (r *Reading) cartesian(c *ui.Context, kind string, labels []string, all []s
 	if kind == "bar" {
 		band = band.Padding(0.28, 0.14)
 	}
-	xTicks := band.Ticks()
+	rawXTicks := band.Ticks()
+	for i := range rawXTicks {
+		if text := []rune(rawXTicks[i].Label); len(text) > 14 {
+			rawXTicks[i].Label = string(text[:13]) + "…"
+		}
+	}
 	longest := 1
 	for _, label := range labels {
 		longest = max(longest, len([]rune(label)))
-	}
-	room := max(1, int(max(width-48, 120)/float32(min(longest, 14)*7+14)))
-	if step := (len(xTicks) + room - 1) / room; step > 1 {
-		kept := xTicks[:0:0]
-		for i := 0; i < len(xTicks); i += step {
-			kept = append(kept, xTicks[i])
-		}
-		xTicks = kept
-	}
-	for i := range xTicks {
-		if text := []rune(xTicks[i].Label); len(text) > 14 {
-			xTicks[i].Label = string(text[:13]) + "…"
-		}
 	}
 	xs := make([]float32, len(labels))
 	for i := range labels {
 		xs[i] = band.At(i)
 	}
-	chart.Plot(c, chart.Axes{Left: yTicks, Bottom: xTicks, Label: tickLabel(c, theme)}, func(area ui.Element) {
+	axes := chart.Axes{
+		Ticks: func(side chart.Side) []chart.Tick {
+			switch side {
+			case chart.Left:
+				return yTicks
+			case chart.Bottom:
+				width := frameSize.Get().Width
+				room := max(1, int(max(width-48, 120)/float32(min(longest, 14)*7+14)))
+				step := (len(rawXTicks) + room - 1) / room
+				if step <= 1 {
+					return rawXTicks
+				}
+				kept := make([]chart.Tick, 0, (len(rawXTicks)+step-1)/step)
+				for i := 0; i < len(rawXTicks); i += step {
+					kept = append(kept, rawXTicks[i])
+				}
+				return kept
+			}
+			return nil
+		},
+		Label: tickLabel(),
+		Gap:   8,
+	}
+	chart.Plot(axes, func(area ui.Element) {
 		area.Draw(func(p *ui.Painter, box ui.Rect) {
 			for _, tick := range yTicks {
-				p.Line(box.X, chart.Y(box, tick.At), box.X+box.W, chart.Y(box, tick.At), 1, theme.Text.Alpha(0.07))
+				p.Line(box.X, chart.Y(box, tick.At), box.X+box.W, chart.Y(box, tick.At), 1, mygostyle.Palette.Text.Alpha(0.07))
 			}
 			for s, one := range all {
 				switch kind {
@@ -793,11 +1023,10 @@ func (r *Reading) cartesian(c *ui.Context, kind string, labels []string, all []s
 				}
 			}
 		})
-	}).Height(height).Gap(8).MinWidth(0).AccessHidden(true)
+	}).Style(mygostyle.Height(height), mygostyle.MinWidth(0)).AccessHidden(true)
 }
 
-func (r *Reading) scatter(c *ui.Context, rows []*openuilang.Object, key string, all []series, height float32) {
-	theme := c.Theme()
+func (r *Reading) scatter(rows []*openuilang.Object, key string, all []series, height float32) {
 	xs := make([]float64, len(rows))
 	xLo, xHi, yLo, yHi := math.Inf(1), math.Inf(-1), 0.0, 0.0
 	for i, row := range rows {
@@ -814,10 +1043,10 @@ func (r *Reading) scatter(c *ui.Context, rows []*openuilang.Object, key string, 
 	xTicks := x.Ticks(6)
 	abbreviate(xTicks)
 	y, yTicks := valueScale(yLo, yHi)
-	chart.Plot(c, chart.Axes{Left: yTicks, Bottom: xTicks, Label: tickLabel(c, theme)}, func(area ui.Element) {
+	chart.Plot(chart.Axes{Left: yTicks, Bottom: xTicks, Label: tickLabel(), Gap: 8}, func(area ui.Element) {
 		area.Draw(func(p *ui.Painter, box ui.Rect) {
 			for _, tick := range yTicks {
-				p.Line(box.X, chart.Y(box, tick.At), box.X+box.W, chart.Y(box, tick.At), 1, theme.Text.Alpha(0.07))
+				p.Line(box.X, chart.Y(box, tick.At), box.X+box.W, chart.Y(box, tick.At), 1, mygostyle.Palette.Text.Alpha(0.07))
 			}
 			for _, one := range all {
 				for i, value := range one.values {
@@ -825,19 +1054,18 @@ func (r *Reading) scatter(c *ui.Context, rows []*openuilang.Object, key string, 
 				}
 			}
 		})
-	}).Height(height).Gap(8).MinWidth(0).AccessHidden(true)
+	}).Style(mygostyle.Height(height), mygostyle.MinWidth(0)).AccessHidden(true)
 }
 
-func (r *Reading) pie(c *ui.Context, labels []string, one series, ring, share bool, size float32) {
-	theme := c.Theme()
+func (r *Reading) pie(labels []string, one series, ring, share bool, size float32) {
 	total := 0.0
 	for _, value := range one.values {
 		total += max(value, 0)
 	}
 	colors := palette(len(labels))
 	slices := chart.Pie(one.values, 0.02)
-	ui.Row(c).Wrap().GapY(16).GapX(28).AlignItems(ui.Center).Justify(ui.Center).MinWidth(0).AccessHidden(true).Children(func() {
-		ui.Column(c).Width(size).Height(size).Shrink(0).Draw(func(p *ui.Painter, box ui.Rect) {
+	ui.Row().Style(mygostyle.Wrap(true), mygostyle.GapY(16), mygostyle.GapX(28), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.MinWidth(0)).AccessHidden(true).Children(func() {
+		ui.Column().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true)).Draw(func(p *ui.Painter, box ui.Rect) {
 			outer := min(box.W, box.H) / 2
 			inner := float32(0)
 			if ring {
@@ -849,16 +1077,16 @@ func (r *Reading) pie(c *ui.Context, labels []string, one series, ring, share bo
 				}
 			}
 		})
-		ui.Column(c).Gap(8).MinWidth(0).Children(func() {
+		ui.Column().Style(mygostyle.Gap(8), mygostyle.MinWidth(0)).Children(func() {
 			for i, label := range labels {
-				ui.Row(c.Key(i)).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-					ui.Column(c).Width(8).Height(8).Radius(2).Shrink(0).Background(colors[i])
-					ui.Text(c, label).Font(portrait.FontSans).FontSize(portrait.Reader.Label).TextColor(theme.Text).MinWidth(0).Wrap()
+				ui.Row().Key(i).Style(mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0)).Children(func() {
+					ui.Column().Style(mygostyle.Width(8), mygostyle.Height(8), mygostyle.Radius(2), mygostyle.NoShrink(true), mygostyle.Background(colors[i]))
+					ui.Text(label).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(defaultTokens.Reader.Label), mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.MinWidth(0))
 					value := grouped(one.values[i])
 					if share && total > 0 {
 						value = grouped(math.Round(max(one.values[i], 0)/total*1000)/10) + "%"
 					}
-					ui.Text(c, value).FontSize(portrait.Reader.Label).TextColor(theme.TextMuted).FontFeatures("tnum").Shrink(0)
+					ui.Text(value).Style(mygostyle.FontSize(defaultTokens.Reader.Label), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontFeatures("tnum"), mygostyle.NoShrink(true))
 				})
 			}
 		})

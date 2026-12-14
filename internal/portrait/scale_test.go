@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestScalesAreClosed(t *testing.T) {
@@ -24,26 +24,27 @@ func TestScalesAreClosed(t *testing.T) {
 }
 
 func TestDerivedTokenInvariants(t *testing.T) {
-	if portrait.Tones.Info != portrait.Tones.Accent {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	if tok.Tones.Info != tok.Tones.Accent {
 		t.Error("Info must have exactly the Accent token values")
 	}
 	for _, tc := range []struct {
 		name string
 		tone portrait.Tone
 	}{
-		{"Neutral", portrait.Tones.Neutral},
-		{"Accent", portrait.Tones.Accent},
-		{"Success", portrait.Tones.Success},
-		{"Info", portrait.Tones.Info},
-		{"Warning", portrait.Tones.Warning},
-		{"Danger", portrait.Tones.Danger},
+		{"Neutral", tok.Tones.Neutral},
+		{"Accent", tok.Tones.Accent},
+		{"Success", tok.Tones.Success},
+		{"Info", tok.Tones.Info},
+		{"Warning", tok.Tones.Warning},
+		{"Danger", tok.Tones.Danger},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			solid := tc.tone.Solid
-			if got, want := tc.tone.Soft, ui.RGBA(solid.R, solid.G, solid.B, 0.16); got != want {
+			if got, want := tc.tone.Soft, s.RGBA(solid.R, solid.G, solid.B, 0.16); got != want {
 				t.Errorf("Soft = %+v, want Solid at alpha 0.16 = %+v", got, want)
 			}
-			if got, want := tc.tone.Wash, ui.RGBA(solid.R, solid.G, solid.B, 0.08); got != want {
+			if got, want := tc.tone.Wash, s.RGBA(solid.R, solid.G, solid.B, 0.08); got != want {
 				t.Errorf("Wash = %+v, want Solid at alpha 0.08 = %+v", got, want)
 			}
 		})
@@ -57,15 +58,15 @@ func TestDerivedTokenInvariants(t *testing.T) {
 	if got, want := portrait.FrameInnerRadius+portrait.FrameInset, portrait.Radii.L; got != want {
 		t.Errorf("Frame outer radius = %v, want inner radius + inset = %v", got, want)
 	}
-	eachLook(t, func(t *testing.T, _ portrait.Space, dark bool) {
+	eachLook(t, func(t *testing.T, tok *portrait.Tokens) {
 		limit := float32(0.16)
-		if dark {
+		if tok.Dark {
 			limit = 0.5
 		}
-		if alpha := float32(portrait.Colors.ModalScrim.A) / 255; alpha > limit {
+		if alpha := float32(tok.Colors.ModalScrim.A) / 255; alpha > limit {
 			t.Errorf("ModalScrim alpha = %v, want at most %v", alpha, limit)
 		}
-		if portrait.Tones.Info != portrait.Tones.Accent || portrait.Colors.Note != portrait.Colors.Accent {
+		if tok.Tones.Info != tok.Tones.Accent || tok.Colors.Note != tok.Colors.Accent {
 			t.Error("Info and Note must follow the Space's accent")
 		}
 	})
@@ -108,12 +109,12 @@ func assertClosedScale(t *testing.T, name string, scale reflect.Value, values []
 	}
 }
 
-func tokenHueDistance(a, b ui.Color) float64 {
+func tokenHueDistance(a, b s.Color) float64 {
 	difference := math.Abs(tokenHue(a) - tokenHue(b))
 	return math.Min(difference, 360-difference)
 }
 
-func tokenHue(c ui.Color) float64 {
+func tokenHue(c s.Color) float64 {
 	r, g, b := float64(c.R)/255, float64(c.G)/255, float64(c.B)/255
 	maximum := math.Max(r, math.Max(g, b))
 	minimum := math.Min(r, math.Min(g, b))

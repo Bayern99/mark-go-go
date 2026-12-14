@@ -2,17 +2,19 @@ package nativeui_test
 
 import (
 	"fmt"
+	"maps"
 	"testing"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestAppearanceGalleryFitsTheDefaultWindow(t *testing.T) {
 	app := openAppearance(t, 1280, 820)
-	content, ok := app.Access("Settings content")
+	content, ok := app.AccessNamed("Settings content")
 	if !ok {
 		t.Fatal("missing Settings content")
 	}
@@ -52,14 +54,19 @@ func TestAppearanceGalleryFitsTheDefaultWindow(t *testing.T) {
 		}
 		assertNameInsideCard(t, app, space)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestAppearanceGalleryMovesFocusByRowAndColumn(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
 	model.Spaces = map[string]string{model.Workspace.Root: "FiveElements"}
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{SetSpace: func(name string) { model.Spaces[model.Workspace.Root] = name }}, nativeui.Slots{})
+	state := nativeui.NewShellState(model)
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{SetSpace: func(name string) {
+			model.Spaces[model.Workspace.Root] = name
+			state.Spaces.Set(maps.Clone(model.Spaces))
+		}}, nativeui.Slots{})
 	}, 1280, 820)
 	shell.OpenSettings("appearance")
 	app.Frame()
@@ -95,6 +102,7 @@ func TestAppearanceGalleryMovesFocusByRowAndColumn(t *testing.T) {
 	if got := model.Spaces[model.Workspace.Root]; got != "DingFire" {
 		t.Fatalf("Enter selected %q, want DingFire", got)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestAppearanceGalleryWrapsAndSelectsInNarrowWindows(t *testing.T) {
@@ -102,13 +110,15 @@ func TestAppearanceGalleryWrapsAndSelectsInNarrowWindows(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			model := libraryModel()
 			model.Spaces = map[string]string{}
+			state := nativeui.NewShellState(model)
 			var shell nativeui.Shell
 			actions := nativeui.Actions{SetSpace: func(name string) {
 				model.Spaces[model.Workspace.Root] = name
+				state.Spaces.Set(maps.Clone(model.Spaces))
 			}}
-			app := ui.NewTester(func(c *ui.Context) {
-				shell.Draw(c, model, actions, nativeui.Slots{})
-			}, width, 820)
+			app := ui.NewTester(func() {
+				shell.Mount(state, actions, nativeui.Slots{})
+			}, float32(width), 820)
 			app.Frame()
 			shell.OpenSettings("appearance")
 			app.Frame()
@@ -135,12 +145,12 @@ func TestAppearanceGalleryWrapsAndSelectsInNarrowWindows(t *testing.T) {
 				}
 				app.Frame()
 				chosen := mustAccess(t, app, ui.RoleButton, "Space: "+space.Label)
-				if !chosen.Checked {
+				if !chosen.Selected {
 					t.Fatalf("%s AccessSelected = false after click", space.Name)
 				}
 				if previous != "" {
 					prior := mustAccess(t, app, ui.RoleButton, "Space: "+previous)
-					if prior.Checked {
+					if prior.Selected {
 						t.Fatalf("%s stayed selected after choosing %s", previous, space.Label)
 					}
 				}
@@ -151,6 +161,7 @@ func TestAppearanceGalleryWrapsAndSelectsInNarrowWindows(t *testing.T) {
 				assertNameInsideCard(t, app, space)
 				previous = space.Label
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -158,9 +169,10 @@ func TestAppearanceGalleryWrapsAndSelectsInNarrowWindows(t *testing.T) {
 func openAppearance(t *testing.T, width, height int) *ui.Tester {
 	t.Helper()
 	var shell nativeui.Shell
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, libraryModel(), nativeui.Actions{}, nativeui.Slots{})
-	}, width, height)
+	state := nativeui.NewShellState(libraryModel())
+	app := ui.NewTester(func() {
+		shell.Mount(state, nativeui.Actions{}, nativeui.Slots{})
+	}, float32(width), float32(height))
 	app.Frame()
 	shell.OpenSettings("appearance")
 	app.Frame()
@@ -281,19 +293,20 @@ func revealSpace(t *testing.T, app *ui.Tester, space portrait.Space) ui.AccessIn
 		if !ok {
 			t.Fatalf("missing space card %q", name)
 		}
-		content, cok := app.Access("Settings content")
+		content, cok := app.AccessNamed("Settings content")
 		if !cok {
 			t.Fatal("Settings content is missing")
 		}
 		view, r := content.Bounds, info.Bounds
-		if !info.Offscreen && r.Y >= view.Y-0.5 && r.Y+r.H <= view.Y+view.H+0.5 && spaceReadsWhole(t, app, space) {
+		fr, fok := app.Find(space.Label)
+		if !info.Offscreen && r.Y >= view.Y-0.5 && r.Y+r.H <= view.Y+view.H+0.5 && fok && fr.Y >= view.Y && fr.Y+fr.H <= view.Y+view.H && spaceReadsWhole(t, app, space) {
 			return info
 		}
 		dy := view.H / 2
 		if r.Y <= view.Y+0.5 {
 			dy = -dy
 		}
-		app.Scroll(view.X+view.W/2, view.Y+view.H/2, 0, dy)
+		app.Scroll(ui.Point{X: view.X + view.W/2, Y: view.Y + view.H/2}, 0, dy)
 		app.Frame()
 	}
 	t.Fatalf("space card %q stayed outside Settings content: %v offscreen=%v", name, info.Bounds, info.Offscreen)
@@ -354,6 +367,7 @@ func TestAppearanceGalleryHomeAndEndStayInTheVisibleRow(t *testing.T) {
 					t.Errorf("%v did not focus %s", step.key, label(step.target))
 				}
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -362,15 +376,19 @@ func TestSpacePreviewStaysInItsOwnCardAndDoesNotChangeSelection(t *testing.T) {
 	model := libraryModel()
 	root := model.Workspace.Root
 	model.Spaces = map[string]string{root: "FiveElements"}
+	state := nativeui.NewShellState(model)
 	var shell nativeui.Shell
 	shell.OpenSettings("appearance")
-	actions := nativeui.Actions{SetSpace: func(name string) { model.Spaces[root] = name }}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1280, 820)
+	actions := nativeui.Actions{SetSpace: func(name string) {
+		model.Spaces[root] = name
+		state.Spaces.Set(maps.Clone(model.Spaces))
+	}}
+	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	space, _ := portrait.SpaceNamed("DingFire")
 	box := spaceCardBounds(t, app, space)
 	middleX, middleY := box.X+box.W/2, box.Y+box.W/portrait.Settings.SpaceAspect/2
-	app.Move(middleX, middleY)
+	app.MoveTo(ui.Point{X: middleX, Y: middleY})
 	app.Advance(100 * time.Millisecond)
 	area := ui.Rect{X: middleX - 25, Y: middleY - 14, W: 50, H: 28}
 	before := pixels(app.Image(), area)
@@ -381,15 +399,16 @@ func TestSpacePreviewStaysInItsOwnCardAndDoesNotChangeSelection(t *testing.T) {
 	if model.Spaces[root] != "FiveElements" || spaceCardBounds(t, app, space) != box {
 		t.Fatal("preview moved the card or applied the theme")
 	}
-	app.Move(20, 20)
+	app.MoveTo(ui.Point{X: 20, Y: 20})
 	app.Advance(time.Second)
 	if changed(before, pixels(app.Image(), area)) != 0 {
 		t.Fatal("moving away did not restore the photo")
 	}
-	app.Move(middleX, middleY)
+	app.MoveTo(ui.Point{X: middleX, Y: middleY})
 	app.Advance(500 * time.Millisecond)
-	app.ClickAt(middleX, middleY)
+	app.ClickAt(ui.Point{X: middleX, Y: middleY})
 	if model.Spaces[root] != "DingFire" {
 		t.Fatal("the preview blocked the choice underneath it")
 	}
+	uitest.AssertReactiveClean(t, app)
 }

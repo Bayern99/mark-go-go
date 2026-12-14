@@ -45,13 +45,13 @@ func TestSecondaryTextSizesResolveAndRender(t *testing.T) {
 		}
 	}
 
-	app := ui.NewTester(func(c *ui.Context) {
-		View(c, secondaryTextMarkdown, &Options{Theme: &th})
+	app := ui.NewTester(func() {
+		View(secondaryTextMarkdown, &Options{Theme: &th})
 	}, 500, 500)
 	app.Frame()
 	lineHeight := DefaultTheme(&ui.Theme{}).LineHeight
 	for _, tc := range []struct {
-		role ui.Role
+		role ui.AccessRole
 		name string
 		want float32
 	}{

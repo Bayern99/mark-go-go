@@ -4,44 +4,65 @@ import (
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (p *panel) packageSettings(c *ui.Context) {
+func (p *panel) packageSettings() {
 	s := p.state
-	portrait.SettingsCardGroup(c, "Packages", func(rows *portrait.Rows) {
+	cliRev := s.cliRevSignal()
+	targetSig := p.packageTargetSignal()
+	ui.Watch(targetSig.Get, func(v, _ string) { p.packageTarget = v })
+
+	portrait.SettingsCardGroup("Packages", func(rows *portrait.Rows) {
 		rows.Row(portrait.RowSpec{Title: "Workflows, skills and extensions"}, nil)
-		if s.packages != nil {
-			if !s.packages.Parsed {
-				rows.Row(portrait.RowSpec{Title: s.packages.Command, Stacked: true}, func() {
-					resultText(c, "Package list", s.packages.Command, s.packages.RawOutput, s.packages.Error)
-				})
-			} else {
-				for _, item := range s.packages.Packages {
-					rows.Row(portrait.RowSpec{Title: item.Name, Description: item.Kind + " · " + item.Description}, func() {
-						ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-							action := "install"
-							label := "Install"
-							if item.Installed {
-								action, label = "remove", "Remove"
-							}
-							if portrait.ButtonWith(c, label, label+" "+item.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, DangerText: item.Installed, Size: portrait.Sizes.Regular, Disabled: s.cliBusy}).Clicked() {
-								p.packageAction(action, item.Name)
-							}
-							if item.Installed && portrait.ButtonWith(c.Key("research-control-Update"), "Update", "Update "+item.Name, portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy}).MinWidth(0).Clicked() {
-								p.packageAction("update", item.Name)
-							}
-						})
+		ui.Dynamic(func() {
+			_ = cliRev.Get()
+			if s.packages != nil {
+				if !s.packages.Parsed {
+					rows.Row(portrait.RowSpec{Title: s.packages.Command, Stacked: true}, func() {
+						resultText("Package list", s.packages.Command, s.packages.RawOutput, s.packages.Error)
 					})
+				} else {
+					for _, item := range s.packages.Packages {
+						item := item
+						rows.Row(portrait.RowSpec{Title: item.Name, Description: item.Kind + " · " + item.Description}, func() {
+							ui.Row().Style(style.Gap(portrait.Form.Gap), style.Align(style.Center)).Children(func() {
+								action := "install"
+								label := "Install"
+								if item.Installed {
+									action, label = "remove", "Remove"
+								}
+								portrait.ButtonWith(label, label+" "+item.Name, portrait.ButtonSpec{
+									Look: portrait.ActionSecondary, DangerText: item.Installed, Size: portrait.Sizes.Regular, Disabled: s.cliBusy,
+								}).OnClick(func() {
+									p.packageAction(action, item.Name)
+								})
+								if item.Installed {
+									portrait.ButtonWith("Update", "Update "+item.Name, portrait.ButtonSpec{
+										Look: portrait.ActionSecondary, Disabled: s.cliBusy,
+									}).Key("research-control-Update").Style(style.MinWidth(0)).OnClick(func() {
+										p.packageAction("update", item.Name)
+									})
+								}
+							})
+						})
+					}
 				}
 			}
-		}
+		})
 		rows.Row(portrait.RowSpec{Stacked: true}, func() {
-			ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-				input(c, "feynman-package-name", "Package name", &p.packageTarget, "Optional target")
-				if portrait.ButtonWith(c, "Update all", "Update all installed Feynman packages", portrait.ButtonSpec{Look: portrait.ActionPrimary, Disabled: s.cliBusy}).Clicked() {
-					p.packageAction("update", strings.TrimSpace(p.packageTarget))
-				}
+			ui.Row().Style(style.Gap(portrait.Form.Gap), style.Align(style.Center)).Children(func() {
+				input("feynman-package-name", "Package name", targetSig, "Optional target").Style(style.MinWidth(portrait.Form.PopupMenuMin))
+				portrait.ButtonWith("Update all", "Update all installed Feynman packages", portrait.ButtonSpec{
+					Look: portrait.ActionPrimary,
+					DisabledFunc: func() bool {
+						_ = cliRev.Get()
+						return s.cliBusy
+					},
+				}).OnClick(func() {
+					p.packageAction("update", strings.TrimSpace(targetSig.Peek()))
+				})
 			})
 		})
 	})

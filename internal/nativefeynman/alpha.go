@@ -7,128 +7,199 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
 
 var alphaModes = []string{"semantic", "keyword", "both", "agentic", "all"}
 
-func (p *panel) alphaSectionState(key string) *bool {
+func (p *panel) alphaSectionState(key string) *ui.Signal[bool] {
 	if p.collapsed == nil {
-		p.collapsed = make(map[string]*bool)
+		p.collapsed = make(map[string]*ui.Signal[bool])
 	}
 	if p.collapsed[key] == nil {
-		value := true
-		p.collapsed[key] = &value
+		p.collapsed[key] = ui.NewSignal(true)
 	}
 	return p.collapsed[key]
 }
 
-func (p *panel) alphaXiv(c *ui.Context) {
+func (p *panel) alphaXiv() {
+	c := ui.Current()
+	p.bindContext(c)
 	s := p.state
-	ui.Row(c.Key("alpha-header")).Gap(portrait.Form.Gap).Margin(0, 0, portrait.Form.Gap, 0).AlignItems(ui.Center).Children(func() {
-		sectionTitle(c, "alphaXiv research")
-		ui.Row(c).Grow(1)
-		if portrait.ButtonWith(c, "Account…", "alphaXiv account settings", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Leading: portrait.IconGear}).Clicked() {
-			p.openSettings("search", c.KeyboardInput())
+	cliRev := s.cliRevSignal()
+	alphaRev := p.alphaRevSignal()
+	querySig := p.alphaQuerySignal()
+	modeSig := p.alphaModeSignal()
+	paperIDSig := p.alphaPaperIDSignal()
+	questionSig := p.alphaQuestionSignal()
+	repoURLSig := p.alphaRepoURLSignal()
+	filePathSig := p.alphaFilePathSignal()
+	noteInputSig := p.alphaNoteInputSignal()
+	fullTextSig := p.alphaFullTextSignal()
+
+	ui.Watch(querySig.Get, func(v, _ string) { p.alphaQuery = v })
+	ui.Watch(modeSig.Get, func(v, _ string) { p.alphaMode = v })
+	ui.Watch(paperIDSig.Get, func(v, _ string) { p.alphaPaperID = v })
+	ui.Watch(questionSig.Get, func(v, _ string) { p.alphaQuestion = v })
+	ui.Watch(repoURLSig.Get, func(v, _ string) { p.alphaRepoURL = v })
+	ui.Watch(filePathSig.Get, func(v, _ string) { p.alphaFilePath = v })
+	ui.Watch(noteInputSig.Get, func(v, _ string) { p.alphaNoteInput = v })
+	ui.Watch(fullTextSig.Get, func(v, _ bool) { p.alphaFullText = v })
+
+	modeIndex := ui.NewSignal(max(0, slices.Index(alphaModes, modeSig.Peek())))
+	ui.Watch(modeIndex.Get, func(idx, _ int) {
+		if idx >= 0 && idx < len(alphaModes) {
+			modeSig.Set(alphaModes[idx])
 		}
 	})
-	ui.Scroll(c.Key("alpha-scroll")).Grow(1).MinHeight(0).FillWidth().TrackScroll(&p.alphaScroll).Label("alphaXiv search and paper tools").Children(func() {
-		portrait.RaisedCard(c.Key("alpha-controls")).Gap(portrait.Form.Gap).Padding(portrait.GenUI.CardPadding).Radius(portrait.Radii.L).Children(func() {
-			activeMode := p.alphaMode
-			if activeMode == "" {
-				activeMode = "semantic"
-			}
-			selectedMode := max(0, slices.Index(alphaModes, activeMode))
+
+	ui.Row().Key("alpha-header").Style(style.Gap(portrait.Form.Gap), style.Margin(0, 0, portrait.Form.Gap, 0), style.Align(style.Center)).Children(func() {
+		sectionTitle("alphaXiv research")
+		ui.Row().Style(style.Grow(1))
+		portrait.ButtonWith("Account…", "alphaXiv account settings", portrait.ButtonSpec{
+			Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Leading: portrait.IconGear,
+		}).OnClick(func() {
+			p.openSettings("search", c.KeyboardInput())
+		})
+	})
+	ui.ScrollView().Key("alpha-scroll").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).TrackScroll(p.alphaScrollState()).Label("alphaXiv search and paper tools").Children(func() {
+		portrait.RaisedCard().Key("alpha-controls").Style(
+			style.Gap(portrait.Form.Gap),
+			portrait.DynamicStyle(func(tok *portrait.Tokens) style.Attr { return style.Padding(tok.GenUI.CardPadding) }),
+			style.Radius(portrait.Radii.L),
+		).Children(func() {
 			modeLabels := make([]string, len(alphaModes))
 			for i, mode := range alphaModes {
 				modeLabels[i] = titleWord(mode)
 			}
-			portrait.Segmented(c.Key("alpha-search-modes"), &selectedMode, modeLabels, "alphaXiv search modes")
-			p.alphaMode = alphaModes[selectedMode]
-			ui.Row(c).Wrap().Gap(portrait.Form.Gap).Children(func() {
-				search := portrait.SearchField(c, &p.alphaQuery, portrait.SearchSpec{Label: "Search papers", Placeholder: "Search alphaXiv papers…"})
-				search.Frame().Basis(160).Grow(1).MinWidth(0)
-				if search.Input().Submitted() && strings.TrimSpace(p.alphaQuery) != "" && !s.cliBusy {
-					p.alphaSearch()
-				}
-				if portrait.PrimaryButton(c, "Search", "Search alphaXiv").Disabled(s.cliBusy || strings.TrimSpace(p.alphaQuery) == "").Clicked() {
-					p.alphaSearch()
-				}
-			})
-		})
-		if s.searchResult != nil {
-			p.alphaResults(c, *s.searchResult)
-		}
-		portrait.Disclosure(c.Key("alpha-paper-tools"), "Paper tools", p.alphaSectionState("alpha-paper-tools-open"), portrait.DisclosureSpec{}, func() {
-			ui.Row(c).Wrap().Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-				input(c, "alpha-paper-id", "Paper ID", &p.alphaPaperID, "arXiv ID or alphaXiv ID").Basis(200).Grow(1)
-				ui.Row(c).Gap(portrait.Form.Gap).AlignItems(ui.Center).Children(func() {
-					portrait.CompactCheckbox(c.Key("alpha-full-text"), &p.alphaFullText, "Full text")
-					if panelButton(c, "Inspect", "Get alphaXiv paper details").Disabled(s.cliBusy || strings.TrimSpace(p.alphaPaperID) == "").Clicked() {
-						p.alphaInspect()
+			portrait.Segmented(modeIndex, modeLabels, "alphaXiv search modes").Key("alpha-search-modes")
+			ui.Row().Style(style.Wrap(true), style.Gap(portrait.Form.Gap)).Children(func() {
+				search := portrait.SearchField(querySig, portrait.SearchSpec{Label: "Search papers", Placeholder: "Search alphaXiv papers…"})
+				search.Frame().Style(style.Basis(160), style.Grow(1), style.MinWidth(0))
+				search.Input().OnSubmit(func() {
+					if strings.TrimSpace(querySig.Peek()) != "" && !s.cliBusy {
+						p.alphaSearch()
 					}
 				})
+				portrait.PrimaryButton("Search", "Search alphaXiv").Disabled(func() bool {
+					_ = cliRev.Get()
+					return s.cliBusy || strings.TrimSpace(querySig.Get()) == ""
+				}).OnClick(func() {
+					p.alphaSearch()
+				})
 			})
-			if s.paperResult != nil {
-				p.alphaPaper(c, *s.paperResult)
+		})
+		ui.Dynamic(func() {
+			_ = cliRev.Get()
+			if s.searchResult != nil {
+				p.alphaResults(*s.searchResult)
 			}
-			ui.Row(c).Wrap().Gap(portrait.Form.Gap).Children(func() {
-				input(c, "alpha-ask", "Ask about paper", &p.alphaQuestion, "Question about this paper").Basis(160).Grow(1)
-				if panelButton(c, "Ask", "Ask alphaXiv about this paper").Disabled(s.cliBusy || p.alphaPaperID == "" || p.alphaQuestion == "").Clicked() {
+		})
+		portrait.Disclosure("Paper tools", p.alphaSectionState("alpha-paper-tools-open"), portrait.DisclosureSpec{}, func() {
+			ui.Row().Style(style.Wrap(true), style.Gap(portrait.Form.Gap), style.Align(style.Center)).Children(func() {
+				input("alpha-paper-id", "Paper ID", paperIDSig, "arXiv ID or alphaXiv ID").Style(style.Basis(200), style.Grow(1))
+				ui.Row().Style(style.Gap(portrait.Form.Gap), style.Align(style.Center)).Children(func() {
+					portrait.CompactCheckbox(fullTextSig, "Full text").Key("alpha-full-text")
+					panelButton("Inspect", "Get alphaXiv paper details").Disabled(func() bool {
+						_ = cliRev.Get()
+						return s.cliBusy || strings.TrimSpace(paperIDSig.Get()) == ""
+					}).OnClick(func() {
+						p.alphaInspect()
+					})
+				})
+			})
+			ui.Dynamic(func() {
+				_ = cliRev.Get()
+				if s.paperResult != nil {
+					p.alphaPaper(*s.paperResult)
+				}
+			})
+			ui.Row().Style(style.Wrap(true), style.Gap(portrait.Form.Gap)).Children(func() {
+				input("alpha-ask", "Ask about paper", questionSig, "Question about this paper").Style(style.Basis(160), style.Grow(1))
+				panelButton("Ask", "Ask alphaXiv about this paper").Disabled(func() bool {
+					_ = cliRev.Get()
+					return s.cliBusy || paperIDSig.Get() == "" || questionSig.Get() == ""
+				}).OnClick(func() {
 					p.alphaAskAction()
+				})
+			})
+			ui.Dynamic(func() {
+				_ = alphaRev.Get()
+				if p.alphaAskResult != nil {
+					resultText("alphaXiv answer", p.alphaAskResult.Command, p.alphaAskResult.RawOutput, p.alphaAskResult.Error)
 				}
 			})
-			if p.alphaAskResult != nil {
-				resultText(c, "alphaXiv answer", p.alphaAskResult.Command, p.alphaAskResult.RawOutput, p.alphaAskResult.Error)
-			}
-			ui.Row(c).Wrap().Gap(portrait.Form.Gap).Children(func() {
-				input(c, "alpha-repo", "Repository URL", &p.alphaRepoURL, "https://github.com/…").Basis(150).Grow(1)
-				input(c, "alpha-file", "Repository file", &p.alphaFilePath, "Optional file path").Basis(150).Grow(1)
-				if panelButton(c, "Inspect code", "Inspect repository code for this paper").Disabled(s.cliBusy || p.alphaRepoURL == "").Clicked() {
+			ui.Row().Style(style.Wrap(true), style.Gap(portrait.Form.Gap)).Children(func() {
+				input("alpha-repo", "Repository URL", repoURLSig, "https://github.com/…").Style(style.Basis(150), style.Grow(1))
+				input("alpha-file", "Repository file", filePathSig, "Optional file path").Style(style.Basis(150), style.Grow(1))
+				panelButton("Inspect code", "Inspect repository code for this paper").Disabled(func() bool {
+					_ = cliRev.Get()
+					return s.cliBusy || repoURLSig.Get() == ""
+				}).OnClick(func() {
 					p.alphaCodeAction()
+				})
+			})
+			ui.Dynamic(func() {
+				_ = alphaRev.Get()
+				if p.alphaCodeResult != nil {
+					resultText("alphaXiv code review", p.alphaCodeResult.Command, p.alphaCodeResult.RawOutput, p.alphaCodeResult.Error)
 				}
 			})
-			if p.alphaCodeResult != nil {
-				resultText(c, "alphaXiv code review", p.alphaCodeResult.Command, p.alphaCodeResult.RawOutput, p.alphaCodeResult.Error)
-			}
-		})
-		portrait.Disclosure(c.Key("alpha-annotations"), "Annotations", p.alphaSectionState("alpha-annotations-open"), portrait.DisclosureSpec{}, func() {
-			input(c, "alpha-note", "Paper note", &p.alphaNoteInput, "Private paper annotation")
-			ui.Row(c).Wrap().Gap(portrait.Form.Gap).Children(func() {
+		}).Key("alpha-paper-tools")
+		portrait.Disclosure("Annotations", p.alphaSectionState("alpha-annotations-open"), portrait.DisclosureSpec{}, func() {
+			input("alpha-note", "Paper note", noteInputSig, "Private paper annotation")
+			ui.Row().Style(style.Wrap(true), style.Gap(portrait.Form.Gap)).Children(func() {
 				for _, action := range []string{"list", "get", "set", "clear"} {
+					action := action
 					if action == "list" {
-						portrait.AsyncButton(c, "research-control-alphaXiv-list", "List", "alphaXiv annotation list", portrait.AsyncButtonSpec{
-							Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary, Disabled: s.cliBusy},
+						listOp := p.asyncOperation(asyncAlphaXivList)
+						portrait.AsyncButton("research-control-alphaXiv-list", "List", "alphaXiv annotation list", portrait.AsyncButtonSpec{
+							Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary},
 							PendingTitle: "Listing…",
-							State:        p.asyncOperation(asyncAlphaXivList),
+							State:        listOp,
 							OnPress:      func() { p.alphaAnnotate("list") },
+						}).Disabled(func() bool {
+							_ = cliRev.Get()
+							return s.cliBusy && !listOp.Running()
 						})
-					} else if panelButton(c, titleWord(action), "alphaXiv annotation "+action).Disabled(s.cliBusy || p.alphaPaperID == "").Clicked() {
-						p.alphaAnnotate(action)
+					} else {
+						panelButton(titleWord(action), "alphaXiv annotation "+action).Disabled(func() bool {
+							_ = cliRev.Get()
+							return s.cliBusy || paperIDSig.Get() == ""
+						}).OnClick(func() {
+							p.alphaAnnotate(action)
+						})
 					}
 				}
 			})
-			portrait.AsyncResult(c, "research-alphaxiv-list-result", p.asyncOperation(asyncAlphaXivList))
-			if p.alphaAnnotation != nil {
-				if p.alphaAnnotation.Parsed {
-					if len(p.alphaAnnotation.Annotations) == 0 && p.alphaAnnotation.Note == "" {
-						mutedText(c, "No annotations yet.")
+			portrait.AsyncResult("research-alphaxiv-list-result", p.asyncOperation(asyncAlphaXivList))
+			ui.Dynamic(func() {
+				_ = alphaRev.Get()
+				if p.alphaAnnotation != nil {
+					if p.alphaAnnotation.Parsed {
+						if len(p.alphaAnnotation.Annotations) == 0 && p.alphaAnnotation.Note == "" {
+							mutedText("No annotations yet.")
+						}
+						for _, annotation := range p.alphaAnnotation.Annotations {
+							text(portrait.Type.Meta, annotation.PaperID+" · "+annotation.Note).Style(style.TextColor(style.Palette.Text), style.Width(style.Fill), style.Wrap(true))
+						}
+						if p.alphaAnnotation.Note != "" {
+							text(portrait.Type.Meta, p.alphaAnnotation.Note).Style(style.TextColor(style.Palette.Text), style.Width(style.Fill), style.Wrap(true))
+						}
+					} else {
+						resultText("alphaXiv annotation", p.alphaAnnotation.Command, p.alphaAnnotation.RawOutput, p.alphaAnnotation.Error)
 					}
-					for _, annotation := range p.alphaAnnotation.Annotations {
-						text(c, portrait.Type.Meta, annotation.PaperID+" · "+annotation.Note).TextColor(portrait.Colors.Ink).FillWidth().Wrap()
-					}
-					if p.alphaAnnotation.Note != "" {
-						text(c, portrait.Type.Meta, p.alphaAnnotation.Note).TextColor(portrait.Colors.Ink).FillWidth().Wrap()
-					}
-				} else {
-					resultText(c, "alphaXiv annotation", p.alphaAnnotation.Command, p.alphaAnnotation.RawOutput, p.alphaAnnotation.Error)
 				}
+			})
+		}).Key("alpha-annotations")
+		ui.Dynamic(func() {
+			_ = cliRev.Get()
+			if s.alphaOutput != "" {
+				resultText("alphaXiv", "", s.alphaOutput, s.cliError)
 			}
 		})
-		if s.alphaOutput != "" {
-			resultText(c, "alphaXiv", "", s.alphaOutput, s.cliError)
-		}
 	})
 }
 
@@ -149,7 +220,7 @@ func (p *panel) alphaSearch() {
 		return func() {
 			p.state.searchResult = &result
 			if first := firstAlphaPaper(result); first != nil && p.alphaPaperID == "" {
-				p.alphaPaperID = first.ID
+				p.setAlphaPaperID(first.ID)
 			}
 		}, err
 	})
@@ -167,40 +238,46 @@ func firstAlphaPaper(result feynman.CLIAlphaSearchResult) *feynman.CLIAlphaPaper
 	return nil
 }
 
-func (p *panel) alphaResults(c *ui.Context, result feynman.CLIAlphaSearchResult) {
+func (p *panel) alphaResults(result feynman.CLIAlphaSearchResult) {
+	c := ui.Current()
 	if !result.Parsed {
-		resultText(c, "alphaXiv search", result.Command, result.RawOutput, result.Error)
+		resultText("alphaXiv search", result.Command, result.RawOutput, result.Error)
 		return
 	}
+	cardPad := portrait.TokensOf(c).GenUI.CardPadding
 	groups := result.Groups
 	if len(groups) == 0 {
 		groups = []feynman.CLIAlphaSearchGroup{{Mode: result.Mode, Papers: result.Papers}}
 	}
 	for i, group := range groups {
-		ui.Column(c.Key(fmt.Sprintf("alpha-group-%d", i))).Gap(4).Padding(6, 0).Children(func() {
+		ui.Column().Key(fmt.Sprintf("alpha-group-%d", i)).Style(style.Gap(4), style.Padding(6, 0)).Children(func() {
 			if group.Mode != "" && len(groups) > 1 {
-				text(c, portrait.Type.Meta, group.Mode).FontWeight(600).TextColor(portrait.Colors.Accent)
+				text(portrait.Type.Meta, group.Mode).Style(style.FontWeight(600), style.TextColor(style.Palette.Accent))
 			}
 			if len(group.Papers) == 0 {
-				mutedText(c, "No matching alphaXiv papers.")
+				mutedText("No matching alphaXiv papers.")
 			}
 			for _, paper := range group.Papers {
-				portrait.RaisedCard(c.Key("alpha-paper-" + paper.ID)).Gap(3).Padding(portrait.GenUI.CardPadding).Children(func() {
-					text(c, portrait.Type.UI, paper.Title).FontWeight(600).TextColor(portrait.Colors.Ink).FillWidth().Wrap()
+				paper := paper
+				portrait.RaisedCard().Key("alpha-paper-"+paper.ID).Style(style.Gap(3), style.Padding(cardPad)).Children(func() {
+					text(portrait.Type.UI, paper.Title).Style(style.FontWeight(600), style.TextColor(style.Palette.Text), style.Width(style.Fill), style.Wrap(true))
 					meta := strings.Join(nonEmpty(paper.Authors, paper.Published, paper.ID), " · ")
-					mutedText(c, meta)
+					mutedText(meta)
 					if paper.Summary != "" {
-						markdown.View(c.Key("alpha-summary-"+paper.ID), paper.Summary, markdownOptions(c, &markdown.Options{})).FillWidth()
+						markdown.View(paper.Summary, markdownOptions(&markdown.Options{})).Key("alpha-summary-" + paper.ID).Style(style.Width(style.Fill))
 					}
-					ui.Row(c).Wrap().Gap(4).Children(func() {
-						if portrait.SecondaryButton(c, "Inspect", "Inspect paper "+paper.ID).Disabled(paper.ID == "" || p.state.cliBusy).Clicked() {
-							p.alphaPaperID = paper.ID
+					ui.Row().Style(style.Wrap(true), style.Gap(4)).Children(func() {
+						portrait.SecondaryButton("Inspect", "Inspect paper "+paper.ID).Disabled(func() bool {
+							_ = p.state.cliRevSignal().Get()
+							return paper.ID == "" || p.state.cliBusy
+						}).OnClick(func() {
+							p.setAlphaPaperID(paper.ID)
 							p.alphaInspect()
-						}
-						if portrait.SecondaryButton(c, "Cite in Chat", "Insert paper citation into Feynman chat").Clicked() {
-							p.state.draft = strings.TrimSpace(p.state.draft + "\n\n" + paperCitation(paper))
-							p.state.selectedTab = "chat"
-						}
+						})
+						portrait.SecondaryButton("Cite in Chat", "Insert paper citation into Feynman chat").OnClick(func() {
+							p.state.setDraft(strings.TrimSpace(p.state.draft + "\n\n" + paperCitation(paper)))
+							p.state.setSelectedTab("chat")
+						})
 					})
 				})
 			}
@@ -225,28 +302,30 @@ func (p *panel) alphaInspect() {
 		return func() {
 			p.state.paperResult = &result
 			if result.Annotation != "" {
-				p.alphaNoteInput = result.Annotation
+				p.setAlphaNoteInput(result.Annotation)
 			}
 		}, err
 	})
 }
 
-func (p *panel) alphaPaper(c *ui.Context, result feynman.CLIAlphaPaperResult) {
+func (p *panel) alphaPaper(result feynman.CLIAlphaPaperResult) {
+	c := ui.Current()
 	if !result.Parsed {
-		resultText(c, "alphaXiv paper", result.Command, result.RawOutput, result.Error)
+		resultText("alphaXiv paper", result.Command, result.RawOutput, result.Error)
 		return
 	}
-	portrait.RaisedCard(c.Key("alpha-paper-result")).Gap(portrait.Form.HelpGap).Padding(portrait.GenUI.CardPadding).Children(func() {
-		text(c, portrait.Type.UI, result.Title).FontWeight(600).TextColor(portrait.Colors.Ink).FillWidth().Wrap()
-		mutedText(c, result.PaperID+map[bool]string{true: " · full text", false: " · abstract"}[result.FullText])
+	cardPad := portrait.TokensOf(c).GenUI.CardPadding
+	portrait.RaisedCard().Key("alpha-paper-result").Style(style.Gap(portrait.Form.HelpGap), style.Padding(cardPad)).Children(func() {
+		text(portrait.Type.UI, result.Title).Style(style.FontWeight(600), style.TextColor(style.Palette.Text), style.Width(style.Fill), style.Wrap(true))
+		mutedText(result.PaperID + map[bool]string{true: " · full text", false: " · abstract"}[result.FullText])
 		if result.Content != "" {
-			markdown.View(c.Key("alpha-paper-content"), result.Content, markdownOptions(c, &markdown.Options{WrapCode: true})).FillWidth()
+			markdown.View(result.Content, markdownOptions(&markdown.Options{WrapCode: true})).Key("alpha-paper-content").Style(style.Width(style.Fill))
 		}
-		cite := panelButton(c, "Cite in Chat", "Insert paper details into the Feynman prompt").AlignSelf(ui.Start)
-		if cite.Clicked() {
-			p.state.draft = strings.TrimSpace(p.state.draft + "\n\nalphaXiv paper " + result.PaperID + ": " + result.Title + "\n" + result.Content)
-			p.state.selectedTab = "chat"
-		}
+		cite := panelButton("Cite in Chat", "Insert paper details into the Feynman prompt").Style(style.AlignSelf(style.Start))
+		cite.OnClick(func() {
+			p.state.setDraft(strings.TrimSpace(p.state.draft + "\n\nalphaXiv paper " + result.PaperID + ": " + result.Title + "\n" + result.Content))
+			p.state.setSelectedTab("chat")
+		})
 	})
 }
 
@@ -268,7 +347,10 @@ func (p *panel) alphaAskAction() {
 	root, id, question := p.state.root, strings.TrimSpace(p.alphaPaperID), strings.TrimSpace(p.alphaQuestion)
 	p.runUpdate(func() (func(), error) {
 		result, err := p.host.CLIAlphaAsk(p.window.Context(), root, id, question)
-		return func() { p.alphaAskResult = &result }, err
+		return func() {
+			p.alphaAskResult = &result
+			p.bumpAlpha()
+		}, err
 	})
 }
 
@@ -276,7 +358,10 @@ func (p *panel) alphaCodeAction() {
 	root, repo, path := p.state.root, strings.TrimSpace(p.alphaRepoURL), strings.TrimSpace(p.alphaFilePath)
 	p.runUpdate(func() (func(), error) {
 		result, err := p.host.CLIAlphaCode(p.window.Context(), root, repo, path)
-		return func() { p.alphaCodeResult = &result }, err
+		return func() {
+			p.alphaCodeResult = &result
+			p.bumpAlpha()
+		}, err
 	})
 }
 
@@ -297,11 +382,12 @@ func (p *panel) alphaAnnotate(action string) {
 		apply := func() {
 			p.alphaAnnotation = &result
 			if action == "get" && result.Note != "" {
-				p.alphaNoteInput = result.Note
+				p.setAlphaNoteInput(result.Note)
 			}
 			if action == "clear" {
-				p.alphaNoteInput = ""
+				p.setAlphaNoteInput("")
 			}
+			p.bumpAlpha()
 		}
 		return alphaAnnotationsResult(len(result.Annotations)), apply, err
 	}

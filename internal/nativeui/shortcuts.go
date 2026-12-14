@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -92,6 +93,15 @@ func shortcutText(mods ui.Modifiers, keys ...string) string {
 	return strings.Join(parts, " ")
 }
 
-func shortcutKbd(c *ui.Context, mods ui.Modifiers, keys ...string) ui.Element {
-	return portrait.KbdTint(c, portrait.Colors.Ink2, portrait.Colors.Fill, shortcutKeys(mods, keys...)...)
+func reactiveKbd(filled bool, keys ...string) ui.Element {
+	return portrait.KbdDynamic(func(tok *portrait.Tokens) (s.Color, s.Color) {
+		if filled {
+			return tok.Colors.Ink2, tok.Colors.Fill
+		}
+		return tok.Colors.Ink2, portrait.Clear
+	}, keys...)
+}
+
+func shortcutKbd(mods ui.Modifiers, keys ...string) ui.Element {
+	return reactiveKbd(true, shortcutKeys(mods, keys...)...)
 }

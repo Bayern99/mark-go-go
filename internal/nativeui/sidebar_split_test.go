@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -33,8 +34,9 @@ func sidebarSplitWindow(t *testing.T, prefs *preferenceStore, width, height int)
 		})
 	}
 	w.navigation.Root, w.navigation.Total = "/library", 10
-	app := ui.NewTester(w.View, width, height)
+	app := ui.NewTester(w.View, float32(width), float32(height))
 	app.Frame()
+	t.Cleanup(func() { uitest.AssertReactiveClean(t, app) })
 	return w, app
 }
 
@@ -71,9 +73,9 @@ func dragDocsSplit(t *testing.T, app *ui.Tester, deltaY float32) {
 	div := docsSplitHandle(t, app)
 	x := div.Bounds.X + div.Bounds.W/2
 	y := div.Bounds.Y + div.Bounds.H/2
-	app.Press(x, y)
-	app.Move(x, y+deltaY)
-	app.Release(x, y+deltaY)
+	app.Press(ui.Point{X: x, Y: y}, 0)
+	app.MoveTo(ui.Point{X: x, Y: y + deltaY})
+	app.Release(ui.Point{X: x, Y: y + deltaY})
 	app.Frame()
 }
 
@@ -120,7 +122,7 @@ func TestResearchWidthResetCommitsOnlyAfterSaving(t *testing.T) {
 	w := researchTestWindow(&preferenceStore{dir: dir, values: map[string]string{
 		"mgo.plugin.feynman": "on", researchHiddenPreference: "off", researchWidthPreference: "438",
 	}})
-	w.install(Panels{Research: func(c *ui.Context) { ui.Text(c, "Research content") }})
+	w.install(Panels{Research: func() { ui.Text("Research content") }})
 	app := ui.NewTester(w.View, 1500, 860)
 	width := func() float32 {
 		t.Helper()
@@ -146,16 +148,16 @@ func TestResearchWidthResetCommitsOnlyAfterSaving(t *testing.T) {
 	if got := width(); before-got != 438-portrait.Shell.ResearchWidth || w.Preference(researchWidthPreference) != "" {
 		t.Fatalf("successful reset changed panel from %v to %v, saved %q", before, got, w.Preference(researchWidthPreference))
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestReadingWidthResetIsIndependentOfPreviousWindow(t *testing.T) {
-	t.Cleanup(func() { portrait.UseEditor(16, 13, 624) })
 	for _, width := range []string{"560", "720"} {
 		w, app := sidebarSplitWindow(t, &preferenceStore{values: map[string]string{readingWidthPreference: width}}, 1280, 820)
 		app.Frame()
 		w.ResetPreferences(readingWidthPreference)
 		app.Frame()
-		if got := portrait.Editor.Column; got != 624 {
+		if got := w.EditorTokens().Peek().Column; got != portrait.DefaultReadingWidth {
 			t.Errorf("reset from %s produced column %v", width, got)
 		}
 	}
@@ -171,8 +173,8 @@ func TestSidebarSplitResetIsSavedForNewWindows(t *testing.T) {
 	dragDocsSplit(t, app, -3*portrait.Shell.Row)
 	div := docsSplitHandle(t, app)
 	x, y := div.Bounds.X+div.Bounds.W/2, div.Bounds.Y+div.Bounds.H/2
-	app.ClickAt(x, y)
-	app.ClickAt(x, y)
+	app.ClickAt(ui.Point{X: x, Y: y})
+	app.ClickAt(ui.Point{X: x, Y: y})
 	app.Frame()
 
 	_, fresh := sidebarSplitWindow(t, store, 1280, 820)

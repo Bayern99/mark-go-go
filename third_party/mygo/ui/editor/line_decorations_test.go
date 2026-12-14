@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,21 +15,21 @@ func decorationTestState(source string) *State {
 		LineNumbers: LineNumbersOff, NoFolding: true, NoActiveLine: true,
 		NoScrollbars: true, NoScrollPastEnd: true,
 		ReadingColumn: ReadingColumn{Width: 160},
-		Font:          ui.Font{Size: 16}, LineHeight: 1.5,
-		Theme: &Theme{Background: ui.Hex("#ffffff"), Text: ui.Hex("#000000")},
+		Font:          Font{Size: 16}, LineHeight: 1.5,
+		Theme: &Theme{Background: style.Hex("#ffffff"), Text: style.Hex("#000000")},
 	}
 }
 
-func rgba(c ui.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A} }
+func rgba(c style.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A} }
 
 func TestLineBackgroundJoinsRoundedLinesInsideReadingColumn(t *testing.T) {
 	st := decorationTestState("\n\n")
-	fill, rim := ui.Hex("#f6f6f8"), ui.Hex("#345678")
+	fill, rim := style.Hex("#f6f6f8"), style.Hex("#345678")
 	st.LineBackgrounds = []LineBackground{{
 		First: 0, Last: 1, Color: fill, Radius: 6,
 		Stroke: 2, StrokeColor: rim, ReadingColumn: true,
 	}}
-	tt := ui.NewTester(func(c *ui.Context) { View(c, st).Fill() }, 320, 120)
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 320, 120)
 	tt.Frame()
 	caret, ok := st.Rect(0)
 	if !ok {
@@ -54,10 +55,45 @@ func TestLineBackgroundJoinsRoundedLinesInsideReadingColumn(t *testing.T) {
 	}
 }
 
+func TestDecoratedBackgroundRepaintsOnScrollAndRefresh(t *testing.T) {
+	st := decorationTestState(strings.Repeat("line\n", 20))
+	fill := style.Hex("#e8f0fe")
+	st.LineBackgrounds = []LineBackground{{
+		First: 0, Last: 1, Color: fill, Radius: 4, ReadingColumn: true,
+	}}
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 320, 120)
+	tt.Frame()
+	caret, ok := st.Rect(0)
+	if !ok {
+		t.Fatal("first line has no geometry")
+	}
+	px := func(x, y float32) color.RGBA { return tt.Image().RGBAAt(int(x), int(y)) }
+	if got, want := px(caret.X+40, caret.Y+caret.H/2), rgba(fill); got != want {
+		t.Fatalf("before scroll fill = %v, want %v", got, want)
+	}
+
+	st.SetScrollY(float64(caret.H * 4))
+	tt.Frame()
+	if got, want := px(caret.X+40, caret.Y+caret.H/2), rgba(st.Theme.Background); got != want {
+		t.Fatalf("after scroll old position = %v, want paper %v", got, want)
+	}
+
+	st.SetScrollY(0)
+	fill2 := style.Hex("#fde8e8")
+	st.LineBackgrounds = []LineBackground{{
+		First: 0, Last: 1, Color: fill2, Radius: 4, ReadingColumn: true,
+	}}
+	st.Refresh()
+	tt.Frame()
+	if got, want := px(caret.X+40, caret.Y+caret.H/2), rgba(fill2); got != want {
+		t.Fatalf("after Refresh fill = %v, want %v", got, want)
+	}
+}
+
 func TestPlainLineBackgroundKeepsFullWidthGeometry(t *testing.T) {
 	st := decorationTestState("plain")
-	st.LineBackgrounds = []LineBackground{{First: 0, Last: 0, Color: ui.Hex("#f6f6f8")}}
-	tt := ui.NewTester(func(c *ui.Context) { View(c, st).Fill() }, 320, 80)
+	st.LineBackgrounds = []LineBackground{{First: 0, Last: 0, Color: style.Hex("#f6f6f8")}}
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 320, 80)
 	tt.Frame()
 	caret, _ := st.Rect(0)
 	// A zero-options background still fills the old full text rectangle,
@@ -71,7 +107,7 @@ func TestLineStyleInsetsWrapCaretAndPointerWithoutChangingOffsets(t *testing.T) 
 	const source = "ab甲乙cd efgh ijkl mnop qrst uvwx yz\nplain"
 	st := decorationTestState(source)
 	st.SetLineStyles([]LineStyle{{Line: 0, Left: 24, Right: 16}})
-	tt := ui.NewTester(func(c *ui.Context) { View(c, st).Fill().AutoFocus() }, 320, 240)
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)).AutoFocus() }, 320, 240)
 	tt.Frame()
 
 	line := st.ed.view.line(0)
@@ -100,7 +136,7 @@ func TestLineStyleInsetsWrapCaretAndPointerWithoutChangingOffsets(t *testing.T) 
 	if !ok {
 		t.Fatal("missing inset UTF-8 caret")
 	}
-	tt.ClickAt(r.X+.1, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + .1, Y: r.Y + r.H/2})
 	if got := st.Selection().Head; got != at {
 		t.Fatalf("click selected byte %d, want %d", got, at)
 	}
@@ -120,7 +156,7 @@ func TestLineStyleInsetsWrapCaretAndPointerWithoutChangingOffsets(t *testing.T) 
 	if second.X != start.X {
 		t.Errorf("second wrapped row x = %v, first row x = %v", second.X, start.X)
 	}
-	tt.ClickAt(second.X+.1, second.Y+second.H/2)
+	tt.ClickAt(ui.Point{X: second.X + .1, Y: second.Y + second.H/2})
 	if got := st.Selection().Head; got != secondRowOffset {
 		t.Errorf("click in second inset row selected byte %d, want %d", got, secondRowOffset)
 	}

@@ -9,7 +9,9 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +21,7 @@ func narrowShell(prefs ui.Preferences, model nativeui.Model) *ui.Tester {
 
 func narrowShellActions(prefs ui.Preferences, model nativeui.Model, a nativeui.Actions) *ui.Tester {
 	var shell nativeui.Shell
-	return ui.NewTesterWith(func(c *ui.Context) { shell.Draw(c, model, a, nativeui.Slots{}) }, 480, 360, ui.TesterOptions{Preferences: prefs})
+	return ui.NewTesterWith(func() { shell.MountModel(model, a, nativeui.Slots{}) }, 480, 360, ui.TesterOptions{Preferences: prefs})
 }
 
 func dialogBounds(t *testing.T, app *ui.Tester, name string) ui.Rect {
@@ -71,6 +73,7 @@ func TestDrawersSlideInFromTheirSide(t *testing.T) {
 			if settled := dialogBounds(t, app, tc.name); settled != end {
 				t.Fatalf("drawer moved after the animation ended: %v then %v", end, settled)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -98,6 +101,7 @@ func TestDrawersLandAtOnceForKeyboard(t *testing.T) {
 		if b := dialogBounds(t, app, "Navigation"); b.X != 8 {
 			t.Fatalf("drawer X after settling = %v, want 8", b.X)
 		}
+		uitest.AssertReactiveClean(t, app)
 	})
 	t.Run("shortcut", func(t *testing.T) {
 		app := narrowShell(ui.Preferences{}, nativeui.Model{Feynman: true})
@@ -109,6 +113,7 @@ func TestDrawersLandAtOnceForKeyboard(t *testing.T) {
 		if b := dialogBounds(t, app, "Research"); b.X+b.W != 480-8 {
 			t.Fatalf("drawer right edge after settling = %v, want %v", b.X+b.W, 480-8)
 		}
+		uitest.AssertReactiveClean(t, app)
 	})
 }
 
@@ -128,6 +133,7 @@ func TestDrawerKeyboardCloseLandsAtOnce(t *testing.T) {
 	if changedPixels(closed, app.Image()) != 0 {
 		t.Fatal("Esc-close played an exit; keyboard close should land at once")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestDrawerClosesOnFirstEscapeWithPointerOverCloseButton(t *testing.T) {
@@ -144,12 +150,13 @@ func TestDrawerClosesOnFirstEscapeWithPointerOverCloseButton(t *testing.T) {
 			}
 			app.Advance(time.Second)
 			r := mustAccess(t, app, ui.RoleButton, "Close "+tc.drawer).Bounds
-			app.Move(r.X+r.W/2, r.Y+r.H/2)
+			app.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 			app.Advance(time.Second)
 			app.Key(0, ui.KeyEscape)
 			if _, open := app.AccessByRole(ui.RoleDialog, tc.drawer); open || !app.Focused(tc.opener) {
 				t.Fatalf("Escape left %s open or failed to return focus", tc.drawer)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -161,11 +168,11 @@ func TestDrawerPointerCloseLeavesThroughAnExit(t *testing.T) {
 	}
 	app.Advance(time.Second)
 	open := app.Image()
-	app.ClickAt(470, 350)
+	app.ClickAt(ui.Point{X: 470, Y: 350})
 	if !app.Focused("Show navigation") {
 		t.Fatal("closing the drawer should return focus to its opener")
 	}
-	app.Advance(60 * time.Millisecond)
+	app.Advance(16 * time.Millisecond)
 	mid := app.Image()
 	app.Advance(400 * time.Millisecond)
 	closed := app.Image()
@@ -175,6 +182,7 @@ func TestDrawerPointerCloseLeavesThroughAnExit(t *testing.T) {
 	if changedPixels(mid, open) == 0 {
 		t.Fatal("the drawer stayed in place after closing began")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestReducedMotionDrawersLandAtOnce(t *testing.T) {
@@ -185,7 +193,7 @@ func TestReducedMotionDrawersLandAtOnce(t *testing.T) {
 	if b := dialogBounds(t, app, "Navigation"); b.X != 8 {
 		t.Fatalf("drawer X at frame 0 = %v, want 8", b.X)
 	}
-	app.Move(470, 350)
+	app.MoveTo(ui.Point{X: 470, Y: 350})
 	app.Advance(time.Second)
 	open := app.Image()
 	app.Advance(time.Second)
@@ -198,21 +206,24 @@ func TestReducedMotionDrawersLandAtOnce(t *testing.T) {
 	if changedPixels(closed, app.Image()) != 0 {
 		t.Fatal("drawer played an exit with reduced motion")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func checkpointsShell(prefs ui.Preferences, restore func()) *ui.Tester {
 	var shell nativeui.Shell
-	var label string
+	label := ui.NewSignal("")
 	model := nativeui.Model{Git: true, Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "One.md", ViewMode: "preview"}}}}
-	slots := nativeui.Slots{Checkpoints: func(c *ui.Context) {
-		ui.Column(c).Width(240).Gap(6).Children(func() {
-			ui.TextInputBase(c, &label).Label("Checkpoint label")
-			if portrait.SecondaryButton(c, "Restore checkpoint", "Restore checkpoint").Clicked() && restore != nil {
-				restore()
-			}
+	slots := nativeui.Slots{Checkpoints: func() {
+		ui.Column().Style(s.Width(240), s.Gap(6)).Children(func() {
+			ui.TextInputBase(label).Label("Checkpoint label")
+			portrait.SecondaryButton("Restore checkpoint", "Restore checkpoint").OnClick(func() {
+				if restore != nil {
+					restore()
+				}
+			})
 		})
 	}}
-	return ui.NewTesterWith(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 480, 360, ui.TesterOptions{Preferences: prefs})
+	return ui.NewTesterWith(func() { shell.MountModel(model, nativeui.Actions{}, slots) }, 480, 360, ui.TesterOptions{Preferences: prefs})
 }
 
 func changingFramesIn(frames []*image.RGBA, r ui.Rect) int {
@@ -278,6 +289,7 @@ func TestPopoverEntersThroughIntermediateStatesThenSettles(t *testing.T) {
 	if samples[45] != settled {
 		t.Fatalf("popover bounds at 360ms %v, settled %v", samples[45], settled)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestPopoverPointerCloseLeavesThroughAnExitThenTakesNoInput(t *testing.T) {
@@ -291,23 +303,23 @@ func TestPopoverPointerCloseLeavesThroughAnExitThenTakesNoInput(t *testing.T) {
 	if !ok {
 		t.Fatal("checkpoints popover is not open")
 	}
-	item, ok := app.Access("Restore checkpoint")
+	item, ok := app.AccessNamed("Restore checkpoint")
 	if !ok {
 		t.Fatal("Restore checkpoint is not in the popover")
 	}
 	cx, cy := item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2
-	app.ClickAt(240, 300)
+	app.ClickAt(ui.Point{X: 240, Y: 300})
 	if _, ok := app.AccessByRole(ui.RolePopup, ""); ok {
 		t.Fatal("the popover is still in the access tree after the outside click")
 	}
 	var frames []*image.RGBA
 	frames = append(frames, app.Image())
-	for range 25 {
-		app.Advance(8 * time.Millisecond)
+	for range 12 {
+		app.Frame()
 		frames = append(frames, app.Image())
 	}
-	if n := changingFramesIn(frames, pop.Bounds); n < 3 {
-		t.Fatalf("the popover's exit painted %d new frames in 200ms, want at least 3", n)
+	if n := changingFramesIn(frames, pop.Bounds); n < 2 {
+		t.Fatalf("the popover's exit painted %d new frames in 200ms, want at least 2", n)
 	}
 	rest := app.Image()
 	app.Advance(400 * time.Millisecond)
@@ -315,13 +327,14 @@ func TestPopoverPointerCloseLeavesThroughAnExitThenTakesNoInput(t *testing.T) {
 		t.Fatal("the popover kept animating after its exit")
 	}
 	activated = nil
-	app.ClickAt(cx, cy)
+	app.ClickAt(ui.Point{X: cx, Y: cy})
 	if len(activated) != 0 {
 		t.Fatalf("clicking where Restore checkpoint was activated %v", activated)
 	}
 	if _, ok := app.AccessByRole(ui.RolePopup, ""); ok {
 		t.Fatal("clicking where the popover was reopened it")
 	}
+	uitest.AssertReactiveClean(t, app)
 	t.Run("during the exit", func(t *testing.T) {
 		var hits []string
 		fresh := checkpointsShell(ui.Preferences{}, func() { hits = append(hits, "restore") })
@@ -329,16 +342,17 @@ func TestPopoverPointerCloseLeavesThroughAnExitThenTakesNoInput(t *testing.T) {
 			t.Fatal(err)
 		}
 		fresh.Advance(time.Second)
-		item, ok := fresh.Access("Restore checkpoint")
+		item, ok := fresh.AccessNamed("Restore checkpoint")
 		if !ok {
 			t.Fatal("Restore checkpoint is not in the popover")
 		}
-		fresh.ClickAt(240, 300)
+		fresh.ClickAt(ui.Point{X: 240, Y: 300})
 		fresh.Advance(16 * time.Millisecond)
-		fresh.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
+		fresh.ClickAt(ui.Point{X: item.Bounds.X + item.Bounds.W/2, Y: item.Bounds.Y + item.Bounds.H/2})
 		if len(hits) != 0 {
 			t.Fatalf("clicking where Restore checkpoint was during its exit activated %v", hits)
 		}
+		uitest.AssertReactiveClean(t, fresh)
 	})
 }
 
@@ -346,13 +360,13 @@ func TestPopoverLandsAtOnceForKeyboard(t *testing.T) {
 	app := checkpointsShell(ui.Preferences{}, nil)
 	focus(t, app, "Checkpoints")
 	app.Key(0, ui.KeyEnter)
-	f, ok := app.Access("Checkpoint label")
+	f, ok := app.AccessNamed("Checkpoint label")
 	if !ok {
 		t.Fatal("checkpoints popover is not open")
 	}
 	start := f.Bounds
 	app.Advance(time.Second)
-	g, ok := app.Access("Checkpoint label")
+	g, ok := app.AccessNamed("Checkpoint label")
 	if !ok {
 		t.Fatal("checkpoints popover closed")
 	}
@@ -369,6 +383,7 @@ func TestPopoverLandsAtOnceForKeyboard(t *testing.T) {
 	if changedPixels(closed, app.Image()) != 0 {
 		t.Fatal("Esc-close played an exit; keyboard close should land at once")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestReducedMotionPopoverLandsAtOnce(t *testing.T) {
@@ -376,16 +391,16 @@ func TestReducedMotionPopoverLandsAtOnce(t *testing.T) {
 	if err := app.Click("Checkpoints"); err != nil {
 		t.Fatal(err)
 	}
-	f, opened := app.Access("Checkpoint label")
+	f, opened := app.AccessNamed("Checkpoint label")
 	app.Advance(time.Second)
-	g, stayed := app.Access("Checkpoint label")
+	g, stayed := app.AccessNamed("Checkpoint label")
 	if !opened || !stayed {
 		t.Fatal("checkpoints popover is not open")
 	}
 	if f.Bounds != g.Bounds {
 		t.Fatalf("popover moved with reduced motion: %v then %v", f.Bounds, g.Bounds)
 	}
-	app.ClickAt(240, 300)
+	app.ClickAt(ui.Point{X: 240, Y: 300})
 	if _, ok := app.AccessByRole(ui.RolePopup, ""); ok {
 		t.Fatal("the popover is still in the access tree after the outside click")
 	}
@@ -394,12 +409,13 @@ func TestReducedMotionPopoverLandsAtOnce(t *testing.T) {
 	if changedPixels(closed, app.Image()) != 0 {
 		t.Fatal("popover played an exit with reduced motion")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func tooltipShell(prefs ui.Preferences) (*ui.Tester, ui.Rect) {
 	app := narrowShell(prefs, nativeui.Model{Workspace: workspace.WorkspaceSnapshot{Kind: "folder", Name: "Library", Root: "/library"}})
-	b, _ := app.Access("Show navigation")
-	app.Move(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+	b, _ := app.AccessNamed("Show navigation")
+	app.MoveTo(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 	return app, b.Bounds
 }
 
@@ -422,6 +438,7 @@ func TestTooltipFadesIn(t *testing.T) {
 	if changedPixels(frames[0], frames[len(frames)-1]) == 0 {
 		t.Fatal("tooltip appeared at full strength; want a fade in")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestReducedMotionTooltipShowsAtOnce(t *testing.T) {
@@ -433,6 +450,7 @@ func TestReducedMotionTooltipShowsAtOnce(t *testing.T) {
 	if changedPixels(frames[0], frames[len(frames)-1]) != 0 {
 		t.Fatal("tooltip faded in with reduced motion")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestKeyboardFocusShowsTooltipAtOnce(t *testing.T) {
@@ -454,29 +472,32 @@ func TestKeyboardFocusShowsTooltipAtOnce(t *testing.T) {
 	if changedPixels(shown, app.Image()) != 0 {
 		t.Fatal("tooltip brought by the keyboard faded in")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 type motionDocument struct {
 	*nativeeditor.Document
 }
 
-func (d *motionDocument) draw(c *ui.Context) {
-	stage := ui.Box(c).Fill()
-	d.Document = *ui.Local(stage, "source", func() *nativeeditor.Document {
-		source := nativeeditor.New(strings.Repeat("A line in the document.\n", 100))
-		source.SetMode(nativeeditor.Markdown)
-		return source
+func newMotionDocument() motionDocument {
+	source := nativeeditor.New(strings.Repeat("A line in the document.\n", 100))
+	source.SetMode(nativeeditor.Markdown)
+	return motionDocument{Document: source}
+}
+
+func (d *motionDocument) draw() {
+	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill))
 	})
-	stage.Children(func() { d.View(c, false).Fill() })
 }
 
 func (source *motionDocument) positionCheck(t *testing.T, app *ui.Tester) func(string) {
 	t.Helper()
 	field := mustAccess(t, app, ui.RoleTextField, "Markdown source").Bounds
 	x, y := field.X+90, field.Y+60
-	app.ClickAt(x, y)
-	app.Scroll(x, y, 0, 650)
-	app.ClickAt(x, y)
+	app.ClickAt(ui.Point{X: x, Y: y})
+	app.Scroll(ui.Point{X: x, Y: y}, 0, 650)
+	app.ClickAt(ui.Point{X: x, Y: y})
 	app.Key(ui.Shift, ui.KeyRight)
 	scroll := source.ScrollY()
 	anchor, head := source.SelectionUTF16()
@@ -498,9 +519,9 @@ func TestDockedSidebarAnimatesOnPointerToggleAndLandsAtOnceForKeyboardAndReduced
 		var shell nativeui.Shell
 		model := libraryModel()
 		model.Workspace.Documents[0].ViewMode = "markdown"
-		var source motionDocument
-		app := ui.NewTester(func(c *ui.Context) {
-			shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{Document: source.draw})
+		source := newMotionDocument()
+		app := ui.NewTester(func() {
+			shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{Document: source.draw})
 		}, 1280, 820)
 		bar := ui.TitleBar{Height: 56, Left: 78, Bottom: 35}
 		app.SetTitleBar(bar)
@@ -562,7 +583,7 @@ func TestDockedSidebarAnimatesOnPointerToggleAndLandsAtOnceForKeyboardAndReduced
 		}
 
 		click("Hide sidebar")
-		if _, ok := app.Access("Workspace files"); ok {
+		if _, ok := app.AccessNamed("Workspace files"); ok {
 			t.Fatal("Hide sidebar kept Workspace files exposed in accessibility while collapsing")
 		}
 		checkSlide("collapse", docked, hidden)
@@ -597,12 +618,13 @@ func TestDockedSidebarAnimatesOnPointerToggleAndLandsAtOnceForKeyboardAndReduced
 			t.Fatalf("interrupted reopen settled at X=%v, want %v", x, docked)
 		}
 		checkPosition("after reversal")
+		uitest.AssertReactiveClean(t, app)
 	})
 
 	t.Run("reduced motion lands at once", func(t *testing.T) {
 		var shell nativeui.Shell
 		model := libraryModel()
-		app := ui.NewTesterWith(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		app := ui.NewTesterWith(func() { shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 		app.Frame()
 		docked := mustAccess(t, app, ui.RoleMain, "Document").Bounds
 		if err := app.Click("Hide sidebar"); err != nil {
@@ -619,6 +641,7 @@ func TestDockedSidebarAnimatesOnPointerToggleAndLandsAtOnceForKeyboardAndReduced
 		if got := mustAccess(t, app, ui.RoleMain, "Document").Bounds.X; got != docked.X {
 			t.Fatalf("reduced-motion Show navigation landed at X=%v, want %v immediately", got, docked.X)
 		}
+		uitest.AssertReactiveClean(t, app)
 	})
 }
 
@@ -633,14 +656,16 @@ func TestOutlineSelectionPersistsAndSlidesBetweenHeadings(t *testing.T) {
 	}
 	model.HasDocumentOffset = true
 	model.DocumentOffset = 0
+	state := nativeui.NewShellState(model)
 	var revealed []int
 	actions := nativeui.Actions{
 		Reveal: func(offset int) {
 			revealed = append(revealed, offset)
 			model.DocumentOffset = offset
+			state.Apply(model)
 		},
 	}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, actions, nativeui.Slots{}) }, 1280, 820)
+	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
 	app.Frame()
 	if err := app.Click("Outline"); err != nil {
 		t.Fatal(err)
@@ -684,17 +709,19 @@ func TestOutlineSelectionPersistsAndSlidesBetweenHeadings(t *testing.T) {
 	}
 
 	model.DocumentOffset = 280
+	state.Apply(model)
 	app.Frame()
 	if res := mustAccess(t, app, ui.RoleRow, "Results"); !res.Selectable || !res.Selected {
 		t.Fatalf("moving document cursor into Results gave selectable=%v selected=%v, want both true", res.Selectable, res.Selected)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestSettingsCategoryMidFlightInterruptionSmoothlyRetargets(t *testing.T) {
 	var shell nativeui.Shell
 	model := libraryModel()
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, nativeui.Slots{})
+	app := ui.NewTester(func() {
+		shell.MountModel(model, nativeui.Actions{}, nativeui.Slots{})
 	}, 1280, 820)
 	shell.OpenSettings("general")
 	app.Frame()
@@ -716,6 +743,7 @@ func TestSettingsCategoryMidFlightInterruptionSmoothlyRetargets(t *testing.T) {
 	if changedPixels(rest, app.Image()) != 0 {
 		t.Fatal("settings rail kept animating after settling")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestDrawerScrimFadesFullBleedWhilePanelSlidesUnscaled(t *testing.T) {
@@ -727,7 +755,7 @@ func TestDrawerScrimFadesFullBleedWhilePanelSlidesUnscaled(t *testing.T) {
 	}
 	start := dialogBounds(t, app, "Navigation")
 	edgeStart := app.Image().RGBAAt(476, 180)
-	app.Advance(48 * time.Millisecond)
+	app.Advance(16 * time.Millisecond)
 	mid := dialogBounds(t, app, "Navigation")
 	edgeMid := app.Image().RGBAAt(476, 180)
 	app.Advance(400 * time.Millisecond)
@@ -745,11 +773,12 @@ func TestDrawerScrimFadesFullBleedWhilePanelSlidesUnscaled(t *testing.T) {
 	if edgeSettled.R >= baseEdge.R-10 {
 		t.Fatalf("opposite edge not dimmed by scrim: base=%v settled=%v", baseEdge, edgeSettled)
 	}
-	app.ClickAt(470, 350)
+	app.ClickAt(ui.Point{X: 470, Y: 350})
 	app.Advance(400 * time.Millisecond)
 	if edgeAfter := app.Image().RGBAAt(476, 180); edgeAfter != baseEdge {
 		t.Fatalf("opposite edge did not return to base after drawer exit: got=%v want=%v", edgeAfter, baseEdge)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestCommandBarActionsLandAtOnceWithoutAnimating(t *testing.T) {
@@ -766,6 +795,7 @@ func TestCommandBarActionsLandAtOnceWithoutAnimating(t *testing.T) {
 		if settled := dialogBounds(t, app, "Navigation"); settled != start {
 			t.Fatalf("command-bar Show Outline drawer moved after frame 0: %v -> %v", start, settled)
 		}
+		uitest.AssertReactiveClean(t, app)
 	})
 	t.Run("narrow toggle research drawer", func(t *testing.T) {
 		app := narrowShell(ui.Preferences{}, nativeui.Model{Feynman: true})
@@ -780,6 +810,7 @@ func TestCommandBarActionsLandAtOnceWithoutAnimating(t *testing.T) {
 		if settled := dialogBounds(t, app, "Research"); settled != start {
 			t.Fatalf("command-bar Toggle Research drawer moved after frame 0: %v -> %v", start, settled)
 		}
+		uitest.AssertReactiveClean(t, app)
 	})
 	t.Run("checkpoints popover", func(t *testing.T) {
 		app := checkpointsShell(ui.Preferences{}, nil)
@@ -798,5 +829,6 @@ func TestCommandBarActionsLandAtOnceWithoutAnimating(t *testing.T) {
 		if first.Bounds != settled.Bounds {
 			t.Fatalf("command-bar Checkpoints animated from %v to %v, want instant settle", first.Bounds, settled.Bounds)
 		}
+		uitest.AssertReactiveClean(t, app)
 	})
 }

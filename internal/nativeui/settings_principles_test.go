@@ -43,6 +43,7 @@ func TestNativeSettingsPagesShowNoSearchDirsOrLeakedDiagnostics(t *testing.T) {
 			uitest.NoSearchDirsWhenReady(t, app, ui.Rect{}, portrait.Motion.Expand,
 				append(append([]string(nil), nativeFixtureSearchDirs...), "CODEX_PATH=/fixture/codex", "feynman --version", "exit status 127: raw stderr")...,
 			)
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -83,6 +84,7 @@ func TestNativeSettingsPagesRepeatNoActionOrReasonOnOneScreen(t *testing.T) {
 			uitest.NoRepeatedReasonGroups(t, app, content.Bounds,
 				[]string{"Pandoc 2.15.0 or later was not found", "Not found"},
 			)
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -109,6 +111,7 @@ func TestNativeExportSettingsKeepsPandocRunFailureBehindDiagnostics(t *testing.T
 	uitest.NoRepeatedReasonGroups(t, app, content.Bounds, []string{"Pandoc at this path doesn't run"})
 	uitest.HiddenBehindDisclosure(t, app, ui.Rect{}, "Pandoc diagnostics", portrait.Motion.Expand,
 		nativePandocFailureRaw, status.Path+" --version")
+	uitest.AssertReactiveClean(t, app)
 }
 
 func renderNativeSettingsPage(page string, ready bool) *ui.Tester {
@@ -139,7 +142,7 @@ func renderNativeSettingsWithPandoc(page string, status pandoc.Status) *ui.Teste
 	slots := genuiSlots()
 	slots.Settings = append(slots.Settings, nativeui.SettingsPage{
 		ID: "models", Plugin: "feynman", DefaultSection: true, Label: "Models & Providers",
-		Draw: func(*ui.Context, nativeui.SettingsQuery) {},
+		Draw: func(nativeui.SettingsQuery) {},
 	})
 	slots.PluginReadiness = map[string]func() (readiness.Readiness, bool){
 		"feynman": func() (readiness.Readiness, bool) {
@@ -158,8 +161,8 @@ func renderNativeSettingsWithPandoc(page string, status pandoc.Status) *ui.Teste
 		},
 	}
 	shell.OpenSettings(page)
-	app := ui.NewTester(func(c *ui.Context) {
-		shell.Draw(c, model, nativeui.Actions{}, slots)
+	app := ui.NewTester(func() {
+		shell.MountModel(model, nativeui.Actions{}, slots)
 	}, 1280, 2200)
 	app.Frame()
 	return app

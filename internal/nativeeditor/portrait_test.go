@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,25 +25,27 @@ func TestMarkdownSourceIsSetInCodeLeading(t *testing.T) {
 	const src = "first line\nsecond line\nthird line\n"
 	d := nativeeditor.New(src)
 	d.SetMode(nativeeditor.Markdown)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 600, 300)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 600, 300)
 	tt.Frame()
 	a, _ := d.RectUTF16(utf16At(t, src, "second"))
 	b, _ := d.RectUTF16(utf16At(t, src, "third"))
 	if got := b.Y - a.Y; got != 22 {
 		t.Fatalf("Markdown source lines are %v apart, want 22 (IBM Plex Mono 13/22)", got)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestPreviewCodeBlockIsSetInCodeLeading(t *testing.T) {
 	const src = "Before\n\n```go\nalpha()\nbeta()\n```\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 400)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 400)
 	tt.Frame()
 	a, _ := d.RectUTF16(utf16At(t, src, "alpha"))
 	b, _ := d.RectUTF16(utf16At(t, src, "beta"))
 	if got := b.Y - a.Y; got != 22 {
 		t.Fatalf("code lines are %v apart, want 22 (IBM Plex Mono 13/22)", got)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 const glyphScale = 4
@@ -62,9 +66,9 @@ func inkBox(img *image.RGBA, r ui.Rect) (image.Rectangle, int) {
 
 func referenceGlyph(t *testing.T, family, glyph string, size float32) (image.Rectangle, int) {
 	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(ui.Hex("#ffffff")).Padding(20).Children(func() {
-			ui.Text(c, glyph).Font(family).FontSize(size).TextColor(ui.Hex("#1d1d1f"))
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#ffffff")), s.Padding(20)).Children(func() {
+			ui.Text(glyph).Style(s.Font(family), s.FontSize(size), s.TextColor(s.Hex("#1d1d1f")))
 		})
 	}, 200, 120)
 	tt.SetScale(glyphScale)
@@ -79,7 +83,7 @@ func referenceGlyph(t *testing.T, family, glyph string, size float32) (image.Rec
 func TestPreviewSetsHanInTheStackHanFamilyBesideLatin(t *testing.T) {
 	const src = "Portrait 写作 sample.\n"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 800, 300)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 800, 300)
 	tt.SetScale(glyphScale)
 	tt.Frame()
 	at := utf16At(t, src, "写")
@@ -99,14 +103,14 @@ func TestPreviewDisplayHeadingsUseInterDisplayAtTheirOwnSize(t *testing.T) {
 		size float32
 	}{{"# HHHHHHHHHH\n", 28}, {"## HHHHHHHHHH\n", 20}} {
 		d := nativeeditor.New(tc.src)
-		tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 900, 300)
+		tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 900, 300)
 		tt.Frame()
 		start := utf16At(t, tc.src, "H")
 		a, _ := d.RectUTF16(start)
 		b, _ := d.RectUTF16(start + 10)
-		ref := ui.NewTester(func(c *ui.Context) {
-			ui.Row(c).Children(func() {
-				ui.Text(c, "HHHHHHHHHH").Font("Inter Display").FontSize(tc.size).FontWeight(600)
+		ref := ui.NewTester(func() {
+			ui.Row().Children(func() {
+				ui.Text("HHHHHHHHHH").Style(s.Font("Inter Display"), s.FontSize(tc.size), s.FontWeight(600))
 			})
 		}, 900, 100)
 		ref.Frame()

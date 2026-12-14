@@ -6,6 +6,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,17 +14,21 @@ func SceneWindow(snapshot workspace.WorkspaceSnapshot, navigation workspace.NavS
 	if space.Name == "" {
 		space = portrait.DefaultSpace
 	}
-	portrait.Use(space, dark)
 	w := &Window{
-		snapshot:     snapshot,
-		navigation:   navigation,
-		documents:    map[string]*openDocument{},
-		sceneFolders: folders,
-		ctx:          context.Background(),
+		snapshot:      snapshot,
+		navigation:    navigation,
+		documents:     map[string]*openDocument{},
+		sceneFolders:  folders,
+		ctx:           context.Background(),
+		sceneSpace:    space,
+		sceneDark:     dark,
+		sceneThemeSet: true,
 	}
+	w.ensureState()
 	if snapshot.ActiveID != "" {
 		doc := nativeeditor.New(source)
-		w.documents[snapshot.ActiveID] = &openDocument{source: doc, published: doc.Version()}
+		doc.SetEditorTokens(w.editorTokens.Get)
+		w.documents[snapshot.ActiveID] = &openDocument{source: doc, published: doc.Version(), tokensBound: true}
 	}
 	return w
 }
@@ -40,7 +45,7 @@ func (w *Window) sceneInfo() workspace.DocumentInfo {
 
 func (w *Window) SceneDialog(kind string) bool {
 	doc := w.sceneInfo()
-	w.dialog = nil
+	w.setDialog(nil)
 	switch kind {
 	case "unsaved_single":
 		w.showDialog(w.closeDecision("closeDocument", w.snapshot.Root, []string{doc.ID}, workspace.ClosePlan{Prompt: []workspace.DocumentInfo{doc}}), false)
@@ -69,13 +74,33 @@ func (w *Window) SceneDialog(kind string) bool {
 	return w.dialog != nil
 }
 
-func (w *Window) DrawDialog(c *ui.Context) {
-	w.runOnDraw()
-	if w.dialog == nil {
-		return
+func (w *Window) DrawDialog() {
+	c := ui.Current()
+	w.ensureState()
+	if w.uiCtx == nil {
+		w.uiCtx = c
 	}
-	t := portrait.Theme()
-	themed(c, &t).Absolute().Size(0, 0).Children(func() { w.drawDialog(c) })
+	if w.sceneThemeSet && w.state == nil {
+		portrait.SetTheme(w.sceneSpace, w.sceneDark)
+	} else if w.sceneThemeSet && w.win == nil && !w.shell.ready {
+		portrait.SetTheme(w.sceneSpace, w.sceneDark)
+	}
+	ui.Watch(w.onDrawTick.Get, func(_, _ uint64) {
+		w.runOnDraw()
+	})
+	type dialogKey struct {
+		d    *windowDialog
+		tick uint64
+	}
+	themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Style(
+		s.Position(s.Absolute), s.Width(collapsible), s.Height(collapsible),
+	).Children(func() {
+		ui.DynamicOn(func() dialogKey {
+			return dialogKey{d: w.dialogSig.Get(), tick: w.dialogTick.Get()}
+		}, func(k dialogKey) {
+			w.mountActiveDialog(k.d)
+		})
+	})
 }
 
 func (w *Window) DialogOpen() bool { return w.dialog != nil }

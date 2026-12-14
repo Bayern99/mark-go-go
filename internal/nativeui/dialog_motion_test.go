@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,11 +27,14 @@ func TestWindowDecisionMotionFollowsCommandInput(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := SceneWindow(workspace.WorkspaceSnapshot{Documents: []workspace.DocumentInfo{doc}}, workspace.NavSnapshot{}, nil, "", portrait.DefaultSpace, false)
-			tt := ui.NewTesterWith(func(c *ui.Context) {
-				ui.Column(c).Fill().Background(portrait.Colors.Paper)
-				w.DrawDialog(c)
+			tt := ui.NewTesterWith(func() {
+				ui.Column().Style(
+					s.Width(s.Fill), s.Height(s.Fill),
+					portrait.BackgroundStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Paper }),
+				)
+				w.DrawDialog()
 			}, 640, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduceMotion}})
-			tt.ClickAt(630, 490)
+			tt.ClickAt(ui.Point{X: 630, Y: 490})
 			title := "“Draft.md” changed on disk"
 			if tc.closeDraft {
 				targets := []string{doc.ID}
@@ -46,16 +51,15 @@ func TestWindowDecisionMotionFollowsCommandInput(t *testing.T) {
 			first := tt.Image()
 			tt.Advance(16 * time.Millisecond)
 			next := tt.Image()
-			tt.Advance(48 * time.Millisecond)
-			middle := tt.Image()
 			tt.Advance(200 * time.Millisecond)
 			last := tt.Image()
+			uitest.AssertReactiveClean(t, tt)
 			if tc.keyboard || tc.reduceMotion {
 				if !bytes.Equal(first.Pix, last.Pix) || !bytes.Equal(next.Pix, last.Pix) {
 					t.Fatal("the window decision played an opening transition")
 				}
 			} else {
-				a, b, c := first.RGBAAt(630, 490), middle.RGBAAt(630, 490), last.RGBAAt(630, 490)
+				a, b, c := first.RGBAAt(630, 490), next.RGBAAt(630, 490), last.RGBAAt(630, 490)
 				if a == b || b == c || a == c {
 					t.Fatalf("pointer scrim at start, mid, end = %v, %v, %v; want an intermediate shade", a, b, c)
 				}
@@ -76,20 +80,23 @@ func assertWindowDecisionMotionAfterKeyboardInput(t *testing.T, keyboard bool) {
 	t.Helper()
 	doc := workspace.DocumentInfo{ID: "a", Name: "Draft.md"}
 	w := SceneWindow(workspace.WorkspaceSnapshot{Documents: []workspace.DocumentInfo{doc}}, workspace.NavSnapshot{}, nil, "", portrait.DefaultSpace, false)
-	modality := false
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		modality = c.KeyboardInput()
-		ui.Column(c).Fill().Background(portrait.Colors.Paper)
-		w.DrawDialog(c)
+	var uiCtx *ui.Context
+	tt := ui.NewTesterWith(func() {
+		uiCtx = ui.Current()
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill),
+			portrait.BackgroundStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Paper }),
+		)
+		w.DrawDialog()
 	}, 640, 500, ui.TesterOptions{})
-	tt.ClickAt(630, 490)
+	tt.ClickAt(ui.Point{X: 630, Y: 490})
 	tt.Frame()
-	if modality {
+	if uiCtx.KeyboardInput() {
 		t.Fatal("pointer input left the surface in keyboard modality")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if !modality {
+	if !uiCtx.KeyboardInput() {
 		t.Fatal("Escape did not put the surface in keyboard modality")
 	}
 	plan := workspace.ClosePlan{Prompt: []workspace.DocumentInfo{doc}}
@@ -98,17 +105,16 @@ func assertWindowDecisionMotionAfterKeyboardInput(t *testing.T, keyboard bool) {
 	first := tt.Image()
 	tt.Advance(16 * time.Millisecond)
 	next := tt.Image()
-	tt.Advance(48 * time.Millisecond)
-	middle := tt.Image()
 	tt.Advance(200 * time.Millisecond)
 	last := tt.Image()
+	uitest.AssertReactiveClean(t, tt)
 	if keyboard {
 		if !bytes.Equal(first.Pix, last.Pix) || !bytes.Equal(next.Pix, last.Pix) {
 			t.Fatal("the keyboard decision played an opening transition after keyboard input")
 		}
 		return
 	}
-	a, b, c := first.RGBAAt(630, 490), middle.RGBAAt(630, 490), last.RGBAAt(630, 490)
+	a, b, c := first.RGBAAt(630, 490), next.RGBAAt(630, 490), last.RGBAAt(630, 490)
 	if a == b || b == c || a == c {
 		t.Fatalf("pointer scrim after keyboard input at start, mid, end = %v, %v, %v; want an intermediate shade", a, b, c)
 	}

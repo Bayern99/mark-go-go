@@ -218,6 +218,8 @@ var (
 	procSHAddToRecentDocs           = shell32.NewProc("SHAddToRecentDocs")
 	procSHSimpleIDListFromPath      = shell32.NewProc("SHSimpleIDListFromPath")
 	procSHCreateItemFromIDList      = shell32.NewProc("SHCreateItemFromIDList")
+	procILCreateFromPathW           = shell32.NewProc("ILCreateFromPathW")
+	procSHOpenFolderAndSelectItems  = shell32.NewProc("SHOpenFolderAndSelectItems")
 
 	// shlwapi
 	procSHCreateMemStream = shlwapi.NewProc("SHCreateMemStream")
@@ -281,7 +283,6 @@ const (
 	wmMouseLeave        = 0x02A3
 	wmCommand           = 0x0111
 	wmSysCommand        = 0x0112
-	wmMenuSelect        = 0x011F
 	wmMenuChar          = 0x0120
 	wmEnterMenuLoop     = 0x0211
 	wmExitMenuLoop      = 0x0212
@@ -318,6 +319,7 @@ const (
 	wsPopup            = 0x80000000
 	wsChild            = 0x40000000
 	wsVisible          = 0x10000000
+	wsMaximize         = 0x01000000
 	wsClipSiblings     = 0x04000000
 	wsClipChildren     = 0x02000000
 	wsCaption          = 0x00C00000
@@ -704,12 +706,28 @@ func setWindowLong(hwnd uintptr, index int32, v uintptr) {
 }
 
 func postMessage(hwnd uintptr, m uint32, w, l uintptr) {
-	procPostMessageW.Call(hwnd, uintptr(m), w, l)
+	callN(procPostMessageW.Addr(), hwnd, uintptr(m), w, l)
+}
+
+// callN calls the function at addr as a LazyProc's Call does, without the
+// error Call returns, which boxes the thread's last error (an allocation
+// once it is over 255) in calls that each message or frame makes. Nor
+// does it move what the arguments point to onto the heap, as Call does:
+// a local whose address is passed stays in place while the function runs
+// (callN grows no stack, go:nosplit), unless the function calls Go code
+// back, which may; pass such a function memory on the heap. Take addr
+// (LazyProc.Addr) in a statement of its own before converting pointers,
+// as taking it may grow the stack.
+//
+//go:nosplit
+func callN(addr uintptr, args ...uintptr) uintptr {
+	r, _, _ := syscall.SyscallN(addr, args...)
+	return r
 }
 
 func dpiOf(hwnd uintptr) int {
 	if hwnd != 0 && has(procGetDpiForWindow) {
-		if d, _, _ := procGetDpiForWindow.Call(hwnd); d != 0 {
+		if d := callN(procGetDpiForWindow.Addr(), hwnd); d != 0 {
 			return int(d)
 		}
 	}

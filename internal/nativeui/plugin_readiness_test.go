@@ -5,6 +5,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,7 +25,7 @@ func TestPluginsReadinessIsVisibleWithinTwoClicks(t *testing.T) {
 			return readiness.Readiness{State: readiness.NeedsLogin}, true
 		},
 	}
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, slots) }, 1280, 820)
 	app.Frame()
 
 	app.Key(ui.Cmd, ui.KeyComma)
@@ -50,6 +51,7 @@ func TestPluginsReadinessIsVisibleWithinTwoClicks(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleButton, "Configure GenUI"); ok {
 		t.Fatal("a disabled plugin with readiness still opens its detail page")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestPluginsReadinessStateLabels(t *testing.T) {
@@ -81,12 +83,12 @@ func TestPluginsReadinessStateLabels(t *testing.T) {
 				slots := genuiSlots()
 				slots.Settings = append(slots.Settings, nativeui.SettingsPage{
 					ID: "general", Plugin: "feynman", Label: "General",
-					Draw: func(*ui.Context, nativeui.SettingsQuery) {},
+					Draw: func(nativeui.SettingsQuery) {},
 				})
 				slots.PluginReadiness = map[string]func() (readiness.Readiness, bool){
 					plugin.id: func() (readiness.Readiness, bool) { return current, fixture.setUp },
 				}
-				app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
+				app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, slots) }, 1280, 820)
 				shell.OpenSettings("plugins")
 				app.Frame()
 				if !app.HasText(fixture.want) {
@@ -97,6 +99,7 @@ func TestPluginsReadinessStateLabels(t *testing.T) {
 				if button.Description != want {
 					t.Errorf("the configure button describes %q, want %q", button.Description, want)
 				}
+				uitest.AssertReactiveClean(t, app)
 			})
 		}
 	}
@@ -110,13 +113,14 @@ func TestPluginWithoutReadinessDescribesOnlyItsDescription(t *testing.T) {
 	slots := genuiSlots()
 	slots.Settings = append(slots.Settings, nativeui.SettingsPage{
 		ID: "general", Plugin: "git", Label: "General",
-		Draw: func(*ui.Context, nativeui.SettingsQuery) {},
+		Draw: func(nativeui.SettingsQuery) {},
 	})
-	app := ui.NewTester(func(c *ui.Context) { shell.Draw(c, model, nativeui.Actions{}, slots) }, 1280, 820)
+	app := ui.NewTester(func() { shell.MountModel(model, nativeui.Actions{}, slots) }, 1280, 820)
 	shell.OpenSettings("plugins")
 	app.Frame()
 	button := mustAccess(t, app, ui.RoleButton, "Configure Git Checkpoints")
 	if want := "Save, diff, and restore local document snapshots."; button.Description != want {
 		t.Errorf("the Git Checkpoints button describes %q, want %q", button.Description, want)
 	}
+	uitest.AssertReactiveClean(t, app)
 }

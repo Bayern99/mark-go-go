@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -41,7 +42,7 @@ func TestPreviewLoadsHTTPSImagesFromLocalTestServer(t *testing.T) {
 
 	d := New("![Secure figure](" + server.URL + "/image.svg)")
 	d.SetImageDirectory(t.TempDir())
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 820, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 820, 420)
 	WaitForPreviewImages(t, d)
 	tt.Frame()
 	if r, ok := tt.Find("Secure figure"); ok && r.W > 0 && r.H > 0 {
@@ -60,7 +61,7 @@ func TestAbsoluteLocalImageLoadsWithoutDocumentFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := New("![Local figure](" + filepath.ToSlash(path) + ")")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 820, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 820, 420)
 	WaitForPreviewImages(t, d)
 	tt.Frame()
 	if r, ok := tt.Find("Local figure"); ok && r.W > 0 && r.H > 0 {
@@ -77,7 +78,7 @@ func TestPreviewPrunesImageCacheAfterSourceReload(t *testing.T) {
 	d.images.entries.Store("keep.svg", &inlineImageEntry{})
 	d.images.entries.Store("drop.svg", &inlineImageEntry{})
 	d.Reload("![Keep](keep.svg)\n")
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 680, 360)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 680, 360)
 	tt.Frame()
 	if _, ok := d.images.entries.Load("keep.svg"); !ok {
 		t.Fatal("source rebuild pruned an image that is still referenced")
@@ -105,7 +106,7 @@ func TestFailedImageLoadRetriesAfterDocumentReload(t *testing.T) {
 
 	source := "![Retry](" + server.URL + "/image.svg)"
 	d := New(source)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 680, 360)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 680, 360)
 	WaitForPreviewImages(t, d)
 	value, ok := d.images.entries.Load(server.URL + "/image.svg")
 	failed := ok && value.(*inlineImageEntry).src == nil

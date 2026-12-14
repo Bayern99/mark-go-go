@@ -6,34 +6,43 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type toastHarness struct {
+	seq     *ui.Signal[int]
 	pending []portrait.ToastSpec
 }
 
 func newToastTester() (*ui.Tester, *toastHarness) {
-	h := &toastHarness{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		for _, spec := range h.pending {
-			portrait.Notify(c, spec)
-		}
-		h.pending = nil
-		portrait.Toasts(c)
+	h := &toastHarness{seq: ui.NewSignal(0)}
+	tt := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		ui.Watch(h.seq.Get, func(_, _ int) {
+			for _, spec := range h.pending {
+				portrait.Notify(spec)
+			}
+			h.pending = nil
+		})
+		portrait.Toasts()
 	}, 480, 320)
 	return tt, h
 }
 
-func (h *toastHarness) notify(spec portrait.ToastSpec) {
-	h.pending = append(h.pending, spec)
+func (h *toastHarness) notify(specs ...portrait.ToastSpec) {
+	h.pending = append(h.pending, specs...)
+	h.seq.Set(h.seq.Peek() + 1)
 }
 
 func TestToastHasOpaqueWashAndSingleCrispBorderAtOneX(t *testing.T) {
-	tone := portrait.Tones.Success
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(portrait.Colors.Chrome).Padding(40).AlignItems(ui.Start).Children(func() {
-			portrait.Toast(c, portrait.ToastSpec{ID: "saved", Tone: tone, Title: "Saved", Timeout: -1})
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	tone := tok.Tones.Success
+	tt := ui.NewTester(func() {
+		portrait.SetTheme(tok.Space, tok.Dark)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tok.Colors.Chrome), s.Padding(40), s.Align(s.Start)).Children(func() {
+			portrait.Toast(portrait.ToastSpec{ID: "saved", Tone: tone, Title: "Saved", Timeout: -1})
 		})
 	}, 480, 240)
 	tt.SetScale(1)
@@ -46,7 +55,7 @@ func TestToastHasOpaqueWashAndSingleCrispBorderAtOneX(t *testing.T) {
 	x, y := int(info.Bounds.X), int(info.Bounds.Y+info.Bounds.H/2)
 	edge := tt.Image().RGBAAt(x, y)
 	inside := tt.Image().RGBAAt(x+1, y)
-	want := portrait.Colors.Paper.Mix(tone.Solid, 0.08)
+	want := tok.Colors.Paper.Mix(tone.Solid, 0.08)
 	if inside.R != want.R || inside.G != want.G || inside.B != want.B || inside.A != 255 {
 		t.Fatalf("toast wash = %v, want opaque Paper/Solid mix %v", inside, want)
 	}
@@ -56,17 +65,19 @@ func TestToastHasOpaqueWashAndSingleCrispBorderAtOneX(t *testing.T) {
 	if next := tt.Image().RGBAAt(x+2, y); next != inside {
 		t.Fatalf("toast has a second inner edge: border=%v next=%v inside=%v", edge, next, inside)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestToastWithSameIDUpdatesInPlace(t *testing.T) {
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
 	tt, h := newToastTester()
-	h.notify(portrait.ToastSpec{ID: "generation:a", Tone: portrait.Tones.Info, Title: "Generating…", Timeout: -1})
+	h.notify(portrait.ToastSpec{ID: "generation:a", Tone: tok.Tones.Info, Title: "Generating…", Timeout: -1})
 	tt.Frame()
 	tt.Advance(portrait.Motion.Enter)
 	if !tt.HasText("Generating…") {
 		t.Fatal("initial toast is not visible")
 	}
-	h.notify(portrait.ToastSpec{ID: "generation:a", Tone: portrait.Tones.Success, Title: "Generated"})
+	h.notify(portrait.ToastSpec{ID: "generation:a", Tone: tok.Tones.Success, Title: "Generated"})
 	tt.Frame()
 	tt.Advance(portrait.Motion.Enter)
 	if tt.HasText("Generating…") || !tt.HasText("Generated") {
@@ -81,13 +92,17 @@ func TestToastWithSameIDUpdatesInPlace(t *testing.T) {
 	if statuses != 1 {
 		t.Fatalf("found %d toast statuses after update, want one", statuses)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestToastViewportShowsOnlyNewestThree(t *testing.T) {
 	tt, h := newToastTester()
-	for _, title := range []string{"One", "Two", "Three", "Four"} {
-		h.notify(portrait.ToastSpec{ID: title, Title: title, Timeout: -1})
-	}
+	h.notify(
+		portrait.ToastSpec{ID: "One", Title: "One", Timeout: -1},
+		portrait.ToastSpec{ID: "Two", Title: "Two", Timeout: -1},
+		portrait.ToastSpec{ID: "Three", Title: "Three", Timeout: -1},
+		portrait.ToastSpec{ID: "Four", Title: "Four", Timeout: -1},
+	)
 	tt.Frame()
 	tt.Advance(portrait.Motion.Enter)
 	if tt.HasText("One") {
@@ -107,6 +122,7 @@ func TestToastViewportShowsOnlyNewestThree(t *testing.T) {
 	if statuses != 3 {
 		t.Fatalf("found %d visible toasts, want three", statuses)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestToastEscapeClosesFocusedToastWithoutRunningAction(t *testing.T) {
@@ -135,6 +151,7 @@ func TestToastEscapeClosesFocusedToastWithoutRunningAction(t *testing.T) {
 	if called {
 		t.Fatal("Escape ran the toast action")
 	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func TestToastActionRunsOnceAndCloses(t *testing.T) {
@@ -156,4 +173,5 @@ func TestToastActionRunsOnceAndCloses(t *testing.T) {
 	if tt.HasText("Note deleted") {
 		t.Fatal("action did not close its toast")
 	}
+	uitest.AssertReactiveClean(t, tt)
 }

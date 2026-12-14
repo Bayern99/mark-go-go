@@ -1,6 +1,9 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type DialogSpec struct {
 	Label         string
@@ -17,16 +20,21 @@ type DialogSpec struct {
 	Keyboard      bool
 	Pointer       bool
 	OriginX       float32
-	Align         ui.Align
+	Align         s.Alignment
 	Top           float32
-	Role          ui.Role
+	Role          ui.AccessRole
+	OnPanel       func(ui.Element)
 }
 
-func DialogShell(c *ui.Context, key string, open *bool, spec DialogSpec, build func()) ui.Element {
-	if !*open {
-		return ui.Element{}
-	}
-	windowWidth, windowHeight := c.Size()
+var (
+	dialogScrimPosStyle = s.Of(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0))
+	dialogCenterStyle   = s.Of(s.Align(s.Center), s.Justify(s.Center))
+	dialogDrawerBack    = s.Of(s.Align(s.Start), s.Justify(s.Start))
+)
+
+func DialogShell(key string, open *ui.Signal[bool], spec DialogSpec, build func()) {
+	c := ui.Current()
+	winSize := c.Size()
 	if spec.Width == 0 {
 		spec.Width = Form.DialogWidth
 	}
@@ -36,61 +44,72 @@ func DialogShell(c *ui.Context, key string, open *bool, spec DialogSpec, build f
 	if spec.Margin == 0 {
 		spec.Margin = Form.DialogPad + 4
 	}
-	if spec.Role == ui.RoleAuto {
-		spec.Role = ui.RoleDialog
-	}
 	applyScrim := func(e ui.Element) {
-		if spec.Nested {
-			e.Background(Colors.Scrim)
-		} else if spec.Glass {
-			Materials.Backdrop.Apply(e)
-		} else if spec.PlainScrim {
-			e.Background(Colors.Scrim)
-		} else {
-			e.Background(Colors.ModalScrim)
+		switch {
+		case spec.Nested || spec.PlainScrim:
+			e.Style(BackgroundStyle(func(t *Tokens) s.Color { return t.Colors.Scrim }))
+		case spec.Glass:
+			ApplyGlass(e, func(t *Tokens) Glass { return t.Materials.Backdrop })
+		default:
+			e.Style(BackgroundStyle(func(t *Tokens) s.Color { return t.Colors.ModalScrim }))
 		}
 	}
 	if spec.Drawer {
-		ui.Overlay(c, func() {
-			scrim := ui.Box(c.Key(key + " scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true)
-			applyScrim(scrim)
-			if !spec.Instant {
-				scrim.Transition(Overlays.Scrim.Transition(c, spec.Keyboard))
-			}
+		ui.Show(open, func() {
+			ui.Overlay(func() {
+				scrim := ui.Box().Key(key + " scrim").Style(dialogScrimPosStyle).IgnoreInput(true).AccessHidden(true)
+				applyScrim(scrim)
+				if !spec.Instant {
+					scrim.Style(Overlays.Scrim.Attr(spec.Keyboard))
+				}
+			})
 		})
 	}
-	return ui.DialogBase(c.Key(key), open, func(back, panel ui.Element) {
+	ui.DialogBase(open, func(back, panel ui.Element) {
+		panel.Key(key)
 		if !spec.Drawer {
 			applyScrim(back)
 		}
-		back.AlignItems(ui.Center).Justify(ui.Center)
+		back.Style(dialogCenterStyle)
 		if spec.Drawer {
-			back.AlignItems(ui.Start).Justify(ui.Start)
-			back.TransformOrigin(spec.OriginX, 0.5).Transition(spec.DrawerMotion.Transition(c, spec.Keyboard))
-			panel.Absolute().Top(spec.Top)
+			back.Style(dialogDrawerBack, s.Origin(spec.OriginX, 0.5), spec.DrawerMotion.Attr(spec.Keyboard))
+			panel.Style(s.Position(s.Absolute), s.Top(spec.Top))
 			if spec.DrawerRight {
-				panel.Right(spec.Margin)
+				panel.Style(s.Right(spec.Margin))
 			} else {
-				panel.Left(spec.Margin)
+				panel.Style(s.Left(spec.Margin))
 			}
 		}
-		if spec.Align == ui.End {
-			back.Justify(ui.End)
+		if spec.Align == s.End {
+			back.Style(s.Justify(s.End))
 		}
 		if spec.Top > 0 && !spec.Drawer {
-			back.Justify(ui.Start)
-			panel.Margin(spec.Top, 0, 0, 0)
+			back.Style(s.Justify(s.Start))
+			panel.Style(s.Margin(spec.Top, 0, 0, 0))
 		}
-		panel.Width(min(spec.Width, max(0, windowWidth-2*spec.Margin))).
-			Radius(spec.Radius).Clip().Role(spec.Role).Label(spec.Label).
-			TransformOrigin(0.5, 0.5)
+		panel.Style(
+			s.Width(func() s.Length { return s.Px(min(spec.Width, max(0, winSize.Get().Width-2*spec.Margin))) }),
+			s.Radius(spec.Radius),
+			s.Overflow(s.Clip),
+			s.Origin(0.5, 0.5),
+			popoverPopAttr(),
+		).Label(spec.Label)
+		if spec.Role != 0 {
+			panel.Role(spec.Role)
+		} else {
+			panel.Role(ui.RoleDialog)
+		}
 		if !spec.Drawer && !spec.Instant {
-			back.Transition(Overlays.Scrim.Transition(c, spec.Keyboard || !spec.Pointer && c.KeyboardInput()))
+			back.Style(Overlays.Scrim.AttrFunc(func() bool {
+				return spec.Keyboard || !spec.Pointer && c.KeyboardInput()
+			}))
 		}
 		if spec.Height != 0 {
-			panel.Height(min(spec.Height, max(0, windowHeight-2*spec.Margin)))
+			panel.Style(s.Height(func() s.Length { return s.Px(min(spec.Height, max(0, winSize.Get().Height-2*spec.Margin))) }))
 		}
-		Materials.Pop.Apply(panel)
+		if spec.OnPanel != nil {
+			spec.OnPanel(panel)
+		}
 		panel.Children(build)
 	})
 }

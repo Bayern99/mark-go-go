@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/readiness"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestComposerConnectionFailureExplainsSendAndEnter(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.readiness = readiness.Readiness{State: readiness.Unverified}
-	p.state.status = statusOffline
+	p.state.setStatus(statusOffline)
 	p.state.error = "dial tcp: connection refused"
 	p.state.draft = "keep this draft"
 	submissions := 0
@@ -19,8 +20,8 @@ func TestComposerConnectionFailureExplainsSendAndEnter(t *testing.T) {
 		submissions++
 		return "", nil
 	}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { p.chat(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.chat() })
 	}, 640, 600)
 	app.Frame()
 
@@ -57,7 +58,7 @@ func TestComposerConnectingAllowsTypingButNotSubmission(t *testing.T) {
 		submissions++
 		return "", nil
 	}
-	app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+	app := ui.NewTester(func() { p.composer() }, 640, 600)
 	app.Frame()
 
 	if !app.HasText("Connecting…") {
@@ -94,7 +95,7 @@ func TestNeedsLoginBlocksSubmissionEvenWithAStaleReadySession(t *testing.T) {
 		submissions++
 		return "", nil
 	}
-	app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+	app := ui.NewTester(func() { p.composer() }, 640, 600)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleButton, "Send research prompt"); ok {
 		t.Fatal("needs-login renders a Send button")
@@ -110,14 +111,14 @@ func TestNeedsLoginBlocksSubmissionEvenWithAStaleReadySession(t *testing.T) {
 func TestComposerRecoveryRestoresDraftWithoutSending(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.readiness = readiness.Readiness{State: readiness.Unverified}
-	p.state.status = statusOffline
+	p.state.setStatus(statusOffline)
 	p.state.draft = "restore me"
 	submissions := 0
 	p.submitPrompt = func(_, _, _, _ string, _ []string) (string, error) {
 		submissions++
 		return "", nil
 	}
-	app := ui.NewTester(func(c *ui.Context) { p.composer(c) }, 640, 600)
+	app := ui.NewTester(func() { p.composer() }, 640, 600)
 	app.Frame()
 	if err := app.Click("Research prompt"); err != nil {
 		t.Fatal(err)
@@ -125,8 +126,8 @@ func TestComposerRecoveryRestoresDraftWithoutSending(t *testing.T) {
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
 
-	p.readiness = readiness.Readiness{State: readiness.Ready}
-	p.state.status = statusReady
+	p.setReadiness(readiness.Readiness{State: readiness.Ready})
+	p.state.setStatus(statusReady)
 	app.Frame()
 	editor, ok := app.AccessByRole(ui.RoleTextField, "Research prompt")
 	if !ok || editor.Value != "restore me" || p.state.draft != "restore me" {
@@ -146,8 +147,8 @@ func TestComposerDropsAnEnterHintWhenTheReasonChanges(t *testing.T) {
 	p.readiness = readiness.Readiness{Dependency: "Feynman CLI", State: readiness.Unverified}
 	p.state.status = statusConnecting
 	p.state.draft = "ping"
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { p.composer(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.composer() })
 	}, 1000, 900)
 	app.Frame()
 	if err := app.Click("Research prompt"); err != nil {
@@ -158,7 +159,7 @@ func TestComposerDropsAnEnterHintWhenTheReasonChanges(t *testing.T) {
 	if !app.HasText("Feynman is connecting. Your draft is kept.") {
 		t.Fatalf("Enter while connecting left no hint: %v", app.Texts())
 	}
-	p.state.status = statusOffline
+	p.state.setStatus(statusOffline)
 	app.Frame()
 	if app.HasText("Feynman is connecting. Your draft is kept.") {
 		t.Fatal("the connecting hint stayed after the connection failed")
@@ -168,8 +169,8 @@ func TestComposerDropsAnEnterHintWhenTheReasonChanges(t *testing.T) {
 func TestDiagnosticsOffersNoActionsForABrokenCLI(t *testing.T) {
 	p := fixtureReadyPanel()
 	p.readiness = readiness.Readiness{Dependency: "Feynman CLI", State: readiness.Broken, Detail: "feynman exited with status 1."}
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { p.statusSettings(c) })
+	app := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.statusSettings() })
 	}, 1000, 900)
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RoleButton, "Run feynman doctor"); ok {

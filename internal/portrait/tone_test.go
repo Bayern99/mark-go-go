@@ -5,24 +5,24 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestTonesMeetWCAGAA(t *testing.T) {
-	eachLook(t, func(t *testing.T, _ portrait.Space, _ bool) {
-		paper := wcagColor(portrait.Colors.Paper)
-		black := ui.RGB(0, 0, 0)
+	eachLook(t, func(t *testing.T, tok *portrait.Tokens) {
+		paper := wcagColor(tok.Colors.Paper)
+		black := s.RGB(0, 0, 0)
 		for _, tc := range []struct {
 			name     string
 			tone     portrait.Tone
 			hairline bool
 		}{
-			{"Neutral", portrait.Tones.Neutral, true},
-			{"Accent", portrait.Tones.Accent, false},
-			{"Success", portrait.Tones.Success, false},
-			{"Info", portrait.Tones.Info, false},
-			{"Warning", portrait.Tones.Warning, false},
-			{"Danger", portrait.Tones.Danger, false},
+			{"Neutral", tok.Tones.Neutral, true},
+			{"Accent", tok.Tones.Accent, false},
+			{"Success", tok.Tones.Success, false},
+			{"Info", tok.Tones.Info, false},
+			{"Warning", tok.Tones.Warning, false},
+			{"Danger", tok.Tones.Danger, false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				tone := tc.tone
@@ -35,8 +35,8 @@ func TestTonesMeetWCAGAA(t *testing.T) {
 				border := wcagContrast(wcagColor(tone.Border), paper)
 				ring := wcagContrast(wcagColor(tone.Ring), paper)
 				if tc.hairline {
-					if tone.Border != portrait.Colors.Line {
-						t.Errorf("Border = %+v, want the Line hairline %+v", tone.Border, portrait.Colors.Line)
+					if tone.Border != tok.Colors.Line {
+						t.Errorf("Border = %+v, want the Line hairline %+v", tone.Border, tok.Colors.Line)
 					}
 				} else {
 					assertWCAGContrast(t, "Border on Paper", border, 3)
@@ -45,10 +45,10 @@ func TestTonesMeetWCAGAA(t *testing.T) {
 
 				states := []struct {
 					name  string
-					solid ui.Color
+					solid s.Color
 				}{
 					{"rest", tone.Solid},
-					{"hover", tone.Solid.Mix(portrait.Colors.Paper, 0.08)},
+					{"hover", tone.Solid.Mix(tok.Colors.Paper, 0.08)},
 					{"press", tone.Solid.Mix(black, 0.08)},
 				}
 				onSolid := make([]float64, len(states))
@@ -64,16 +64,16 @@ func TestTonesMeetWCAGAA(t *testing.T) {
 }
 
 func TestSceneryKeepsSidebarInkReadable(t *testing.T) {
-	eachLook(t, func(t *testing.T, space portrait.Space, dark bool) {
-		scheme := space.In(dark)
-		for end, scenery := range map[string]ui.Color{"from": scheme.From, "to": scheme.To} {
+	eachLook(t, func(t *testing.T, tok *portrait.Tokens) {
+		scheme := tok.Space.In(tok.Dark)
+		for end, scenery := range map[string]s.Color{"from": scheme.From, "to": scheme.To} {
 			ground := wcagColor(scenery)
-			assertWCAGContrast(t, space.Name+" "+end+": Ink", wcagContrast(wcagColor(portrait.Colors.Ink), ground), 7)
-			assertWCAGContrast(t, space.Name+" "+end+": Ink2", wcagContrast(wcagColor(portrait.Colors.Ink2), ground), 4.5)
-			selected := wcagOver(wcagColor(portrait.Materials.GlassSelected), ground)
-			assertWCAGContrast(t, space.Name+" "+end+": Ink3 on a selected row", wcagContrast(wcagColor(portrait.Colors.Ink3), selected), 4.5)
+			assertWCAGContrast(t, tok.Space.Name+" "+end+": Ink", wcagContrast(wcagColor(tok.Colors.Ink), ground), 7)
+			assertWCAGContrast(t, tok.Space.Name+" "+end+": Ink2", wcagContrast(wcagColor(tok.Colors.Ink2), ground), 4.5)
+			selected := wcagOver(wcagColor(tok.Materials.GlassSelected), ground)
+			assertWCAGContrast(t, tok.Space.Name+" "+end+": Ink3 on a selected row", wcagContrast(wcagColor(tok.Colors.Ink3), selected), 4.5)
 		}
-		assertWCAGContrast(t, space.Name+": Mark on its scenery", wcagContrast(wcagColor(scheme.Mark), wcagColor(scheme.From)), 1.8)
+		assertWCAGContrast(t, tok.Space.Name+": Mark on its scenery", wcagContrast(wcagColor(scheme.Mark), wcagColor(scheme.From)), 1.8)
 	})
 }
 
@@ -84,7 +84,7 @@ func assertWCAGContrast(t *testing.T, name string, got, want float64) {
 	}
 }
 
-func wcagColor(c ui.Color) [4]float64 {
+func wcagColor(c s.Color) [4]float64 {
 	return [4]float64{float64(c.R) / 255, float64(c.G) / 255, float64(c.B) / 255, float64(c.A) / 255}
 }
 

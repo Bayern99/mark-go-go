@@ -6,6 +6,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -40,10 +41,9 @@ func TestHomeWorkspaceEntryRequiresExplicitPresentationAndSettles(t *testing.T) 
 					t.Fatal(err)
 				}
 				app.Type("first frame")
-				if got := *model.DocumentText; got != "first frame" {
+				if got := model.DocumentText.Peek(); got != "first frame" {
 					t.Fatalf("first-frame input = %q", got)
 				}
-				app.Advance(portrait.Motion.Scenery / 2)
 				if shell.homeEntryOpacity <= 0 || shell.homeEntryOpacity >= 1 {
 					t.Fatalf("entry opacity at midpoint = %v", shell.homeEntryOpacity)
 				}
@@ -62,6 +62,7 @@ func TestHomeWorkspaceEntryRequiresExplicitPresentationAndSettles(t *testing.T) 
 				if !pixelWithin(settledPixel, mustSpace(t, "MetalWater")) {
 					t.Fatalf("settled pixel %v is not the target Space gradient", settledPixel)
 				}
+				uitest.AssertReactiveClean(t, app)
 				return
 			}
 			if shell.homeEntryPhase.active() || shell.homeEntryPlate != nil {
@@ -70,6 +71,7 @@ func TestHomeWorkspaceEntryRequiresExplicitPresentationAndSettles(t *testing.T) 
 			if got := shell.Plates.WindowFullCount(shell.WindowID); got != 0 {
 				t.Fatalf("ordinary page update retained %d full plates", got)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -78,6 +80,7 @@ func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T
 	shell, model, app := newHomeWorkspaceEntryApp(t, "metal-water-ordered-events", "MetalWater", false, ui.Preferences{}, true)
 	model.Workspace.Page = workspace.WindowPageWorkspace
 	model.Workspace.HomePresentationPending = true
+	model.state.Apply(model.Model)
 	app.Frame()
 	if shell.homeEntryPhase.active() {
 		t.Fatal("Workspace state started the transition before the explicit presentation")
@@ -89,6 +92,7 @@ func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T
 	heldPixel := sceneryRGB(app, gapX, gapY)
 	model.Workspace.HomePresentationPending = false
 	shell.queueHomeWorkspaceEntry()
+	model.state.Apply(model.Model)
 	app.Frame()
 	if !shell.homeEntryPhase.active() || shell.homeEntryPlate == nil {
 		t.Fatal("explicit FromHome presentation did not start the ordered entry transition")
@@ -109,6 +113,7 @@ func TestHomeWorkspaceEntrySurvivesWorkspaceFrameBeforePresentation(t *testing.T
 	if settledPixel := sceneryRGB(app, gapX, gapY); settledPixel == heldPixel {
 		t.Fatalf("the fade never left the held background %v", heldPixel)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestHomeWorkspaceEntryRapidReturnKeepsTheWelcomePlate(t *testing.T) {
@@ -122,6 +127,7 @@ func TestHomeWorkspaceEntryRapidReturnKeepsTheWelcomePlate(t *testing.T) {
 		t.Fatal("the return needs to interrupt a running fade")
 	}
 	model.Workspace.Page = workspace.WindowPageHome
+	model.state.Apply(model.Model)
 	app.Frame()
 	mustWelcomeAccess(t, app, ui.RoleImage, mustSpace(t, "MetalWater").Label+" welcome plate")
 	if shell.shownPlate != plate || shell.homeEntryPhase.active() || shell.homeEntryPlate != nil {
@@ -130,6 +136,7 @@ func TestHomeWorkspaceEntryRapidReturnKeepsTheWelcomePlate(t *testing.T) {
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 1 {
 		t.Fatalf("returned Home kept %d plate slots, want 1", got)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestHomeSettingsReturnsFocusToItsKeyboardOpener(t *testing.T) {
@@ -152,6 +159,7 @@ func TestHomeSettingsReturnsFocusToItsKeyboardOpener(t *testing.T) {
 			t.Fatal("closing Settings did not return focus to its Home opener")
 		}
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestHomeWorkspaceEntryDirectFallbacks(t *testing.T) {
@@ -191,6 +199,7 @@ func TestHomeWorkspaceEntryDirectFallbacks(t *testing.T) {
 					t.Fatalf("direct fallback retained %d full plates", got)
 				}
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -205,6 +214,7 @@ func TestHomeWorkspaceEntryMissingPlateAndBusySlotsLandDirectly(t *testing.T) {
 			t.Fatal("missing source plate started an entry")
 		}
 		mustWelcomeAccess(t, app, ui.RoleMain, "Document")
+		uitest.AssertReactiveClean(t, app)
 	})
 	t.Run("process slots busy", func(t *testing.T) {
 		store := plateStore(t, map[string][3]uint8{"metal_water_light": {20, 90, 140}})
@@ -217,11 +227,11 @@ func TestHomeWorkspaceEntryMissingPlateAndBusySlotsLandDirectly(t *testing.T) {
 		}
 		const windowID = "metal-water-busy"
 		model := homeWorkspaceEntryModel("MetalWater", false)
-		text := ""
-		model.DocumentText = &text
+		model.DocumentText = ui.NewSignal("")
+		model.state = NewShellState(model.Model)
 		shell := &Shell{Plates: store, WindowID: windowID}
-		app := ui.NewTester(func(c *ui.Context) {
-			shell.Draw(c, model.Model, Actions{}, homeWorkspaceEntrySlots(model.DocumentText))
+		app := ui.NewTester(func() {
+			shell.Mount(model.state, Actions{}, homeWorkspaceEntrySlots(model.DocumentText))
 		}, 1280, 820)
 		app.Frame()
 		if shell.plate.phase != plateSlotsBusy {
@@ -237,6 +247,7 @@ func TestHomeWorkspaceEntryMissingPlateAndBusySlotsLandDirectly(t *testing.T) {
 			t.Fatalf("busy window acquired %d slots", got)
 		}
 		mustWelcomeAccess(t, app, ui.RoleMain, "Document")
+		uitest.AssertReactiveClean(t, app)
 	})
 }
 
@@ -252,11 +263,13 @@ func TestHomeWorkspaceEntryMatchesDarkPlateIdentity(t *testing.T) {
 	if got := shell.Plates.WindowFullCount(shell.WindowID); got != 0 {
 		t.Fatalf("settled dark entry retained %d plates", got)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 type homeWorkspaceEntryFixture struct {
 	Model
-	DocumentText *string
+	DocumentText *ui.Signal[string]
+	state        *ShellState
 }
 
 func newHomeWorkspaceEntryApp(t *testing.T, windowID, spaceName string, dark bool, prefs ui.Preferences, withPlate bool) (*Shell, *homeWorkspaceEntryFixture, *ui.Tester) {
@@ -272,16 +285,16 @@ func newHomeWorkspaceEntryApp(t *testing.T, windowID, spaceName string, dark boo
 	}
 	store := plateStore(t, files)
 	model := homeWorkspaceEntryModel(spaceName, dark)
-	text := ""
-	model.DocumentText = &text
+	model.DocumentText = ui.NewSignal("")
+	model.state = NewShellState(model.Model)
 	shell := &Shell{Plates: store, WindowID: windowID}
 	if withPlate {
 		if _, ok := store.Full(windowID, mustSpace(t, spaceName), dark); !ok {
 			t.Fatal("failed to warm the Home plate")
 		}
 	}
-	app := ui.NewTesterWith(func(c *ui.Context) {
-		shell.Draw(c, model.Model, Actions{}, homeWorkspaceEntrySlots(model.DocumentText))
+	app := ui.NewTesterWith(func() {
+		shell.Mount(model.state, Actions{}, homeWorkspaceEntrySlots(model.DocumentText))
 	}, 1280, 820, ui.TesterOptions{Preferences: prefs})
 	app.Frame()
 	if withPlate {
@@ -305,12 +318,13 @@ func homeWorkspaceEntryModel(spaceName string, dark bool) homeWorkspaceEntryFixt
 	return homeWorkspaceEntryFixture{Model: model}
 }
 
-func homeWorkspaceEntrySlots(text *string) Slots {
-	return Slots{Document: func(c *ui.Context) {
-		ui.TextInputBase(c.Key("document"), text).Label("Markdown source")
+func homeWorkspaceEntrySlots(text *ui.Signal[string]) Slots {
+	return Slots{Document: func() {
+		ui.TextInputBase(text).Key("document").Label("Markdown source")
 	}}
 }
 
 func showHomeWorkspaceEntryTarget(model *homeWorkspaceEntryFixture) {
 	model.Workspace.Page = workspace.WindowPageWorkspace
+	model.state.Apply(model.Model)
 }

@@ -23,8 +23,8 @@ func TestOptionsShareReaderNotesPreference(t *testing.T) {
 	win := &nativeui.Window{}
 	panel := &panel{win: win}
 	view := &documentView{}
-	app := ui.NewTester(func(c *ui.Context) {
-		panel.drawOptions(c, view, workspace.DocumentInfo{Path: "guide.md"}, false)
+	app := ui.NewTester(func() {
+		panel.drawOptions(view, workspace.DocumentInfo{Path: "guide.md"}, false)
 	}, 640, 400)
 	app.Frame()
 	if !app.HasText("Export HTML…") || !app.HasText("Export PDF…") || !app.HasText("Include reader notes") {
@@ -115,7 +115,7 @@ func TestLegacyViewExportIsRejectedBeforeSaving(t *testing.T) {
 			genUINotify = func(_ *nativeui.Window, spec portrait.ToastSpec) { notification = spec }
 			t.Cleanup(func() { genUINotify = previousNotify })
 			panel.exportHTML(view, workspace.DocumentInfo{Path: "guide.md"}, false)
-			if notification.ID != "genui-export" || notification.Tone != portrait.Tones.Warning || notification.Title != "Export currently supports GenUI v3 only. Regenerate the view to export." {
+			if notification.ID != "genui-export" || notification.Tone != portrait.Resolve(portrait.DefaultSpace, false).Tones.Warning || notification.Title != "Export currently supports GenUI v3 only. Regenerate the view to export." {
 				t.Fatalf("notification = %+v", notification)
 			}
 			select {
@@ -139,11 +139,11 @@ func TestExportSnapshotCapturesNativeControlValues(t *testing.T) {
 	app.Frame()
 	app.Frame()
 	for _, edit := range []struct{ label, value string }{{"Bound", "edited bound"}, {"Literal", "edited literal"}, {"Form field", "edited form"}} {
-		field, ok := app.Access(edit.label)
+		field, ok := app.AccessNamed(edit.label)
 		if !ok {
 			t.Fatalf("missing input %q", edit.label)
 		}
-		app.ClickAtWith(0, field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+		app.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 		app.Frame()
 		if !app.Focused(edit.label) {
 			t.Fatalf("%q did not receive focus", edit.label)
@@ -152,7 +152,7 @@ func TestExportSnapshotCapturesNativeControlValues(t *testing.T) {
 		app.Type(edit.value)
 		app.Frame()
 		app.Frame()
-		field, _ = app.Access(edit.label)
+		field, _ = app.AccessNamed(edit.label)
 		if field.Value != edit.value {
 			t.Fatalf("%q value = %q, want %q", edit.label, field.Value, edit.value)
 		}
@@ -163,11 +163,11 @@ func TestExportSnapshotCapturesNativeControlValues(t *testing.T) {
 	app.Advance(2 * time.Second)
 	app.Frame()
 	app.Frame()
-	number, ok := app.Access("Bound number")
+	number, ok := app.AccessNamed("Bound number")
 	if !ok {
 		t.Fatal("missing bound number input")
 	}
-	app.ClickAtWith(0, number.Bounds.X+number.Bounds.W/2, number.Bounds.Y+number.Bounds.H/2)
+	app.ClickAt(ui.Point{X: number.Bounds.X + number.Bounds.W/2, Y: number.Bounds.Y + number.Bounds.H/2})
 	app.Frame()
 	app.Key(ui.Cmd, ui.KeyA)
 	app.Type("7.")
@@ -314,7 +314,7 @@ func TestLegacyViewPDFExportIsRejectedBeforePrintingOrSaving(t *testing.T) {
 			genUINotify = func(_ *nativeui.Window, spec portrait.ToastSpec) { notification = spec }
 			t.Cleanup(func() { genUINotify = previousNotify })
 			panel.exportPDF(view, workspace.DocumentInfo{Path: "guide.md"}, false)
-			if notification.Tone != portrait.Tones.Warning || !strings.Contains(notification.Title, "GenUI v3 only") {
+			if notification.Tone != portrait.Resolve(portrait.DefaultSpace, false).Tones.Warning || !strings.Contains(notification.Title, "GenUI v3 only") {
 				t.Fatalf("notification = %+v", notification)
 			}
 			if prints != 0 {

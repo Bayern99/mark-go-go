@@ -1,6 +1,9 @@
 package portrait
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type MenuItemSpec struct {
 	Label, Detail string
@@ -11,8 +14,7 @@ type MenuItemSpec struct {
 }
 
 type MenuBuilder struct {
-	context func() *ui.Context
-	parts   func() ui.MenuParts
+	parts *ui.MenuParts
 }
 
 type MenuSpec struct {
@@ -23,25 +25,29 @@ type ContextMenuHandle struct {
 	popup func(func(*MenuBuilder))
 }
 
-func OpenContextMenu(c *ui.Context, target ui.Element, open *bool) (ContextMenuHandle, bool) {
-	parts := ui.ContextMenuBase(c, target, open)
-	if !parts.Open() {
-		return ContextMenuHandle{}, false
-	}
+var (
+	menuPanelBaseStyle = s.Of(s.MinWidth(Form.PopupMenuMin), s.MaxWidth(Form.MenuMax), s.Padding(Form.MenuPad), s.Gap(Form.PopoverGap), s.Radius(Radii.L))
+	menuItemBaseStyle  = s.Of(s.Height(Form.MenuRow), s.Padding(0, Form.PadX), s.Gap(Form.Gap), s.Radius(Form.MenuRadius), s.Align(s.Center))
+	menuItemColStyle   = s.Of(s.Grow(1), s.MinWidth(0))
+	menuTitleBaseStyle = s.Of(Type.UI.Attr(), s.MaxLines(1), s.Ellipsis("…"))
+	menuDetailStyle    = s.Of(Type.Meta.Attr(), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.Ellipsis("…"))
+	menuSectionStyle   = s.Of(s.MinHeight(Form.MenuRow), s.Padding(0, Form.PadX), s.Align(s.Center))
+	menuSepBaseStyle   = s.Of(s.Width(s.Fill), s.Height(Hairline), s.Margin(Form.MenuPad, 0))
+	menuFooterBase     = s.Of(s.Width(s.Fill), s.Padding(Form.MenuPad, Form.PadX, 0, Form.PadX), s.BorderWidth(Hairline, 0, 0, 0))
+)
+
+func OpenContextMenu(target ui.Element, open *ui.Signal[bool]) ContextMenuHandle {
+	parts := ui.ContextMenuBase(target, open)
 	return ContextMenuHandle{
 		popup: func(build func(*MenuBuilder)) {
 			parts.Popup(func(panel ui.Element) {
-				panel.MinWidth(Form.PopupMenuMin).MaxWidth(Form.MenuMax).Padding(Form.MenuPad).Gap(Form.PopoverGap).Radius(Radii.L)
-				Materials.Pop.Apply(panel)
-				panel.Transition(Overlays.Popup.Transition(c, c.KeyboardInput()))
-				builder := MenuBuilder{
-					context: func() *ui.Context { return c },
-					parts:   func() ui.MenuParts { return parts },
-				}
+				c := ui.Current()
+				panel.Style(menuPanelBaseStyle, popoverPopAttr(), Overlays.Popup.AttrFunc(c.KeyboardInput))
+				builder := MenuBuilder{parts: parts}
 				build(&builder)
 			})
 		},
-	}, true
+	}
 }
 
 func (h ContextMenuHandle) Popup(build func(*MenuBuilder)) {
@@ -50,100 +56,110 @@ func (h ContextMenuHandle) Popup(build func(*MenuBuilder)) {
 	}
 }
 
-func Menu(c *ui.Context, open *bool, build func(*MenuBuilder)) ui.Element {
-	return MenuWithSpec(c, open, MenuSpec{}, build)
+func Menu(open *ui.Signal[bool], build func(*MenuBuilder)) ui.Element {
+	return MenuWithSpec(open, MenuSpec{}, build)
 }
 
-func MenuWithSpec(c *ui.Context, open *bool, spec MenuSpec, build func(*MenuBuilder)) ui.Element {
-	parts := ui.MenuBase(c, open)
-	if !parts.Open() {
-		return parts.Trigger
-	}
+func MenuWithSpec(open *ui.Signal[bool], spec MenuSpec, build func(*MenuBuilder)) ui.Element {
+	parts := ui.MenuBase(open)
+	place := ui.Placement{Offset: spec.TopOffset}
 	parts.Popup(func(panel ui.Element) {
-		if spec.TopOffset != 0 {
-			panel.Margin(spec.TopOffset, 0, 0, 0)
-		}
-		panel.MinWidth(Form.PopupMenuMin).MaxWidth(Form.MenuMax).Padding(Form.MenuPad).Gap(Form.PopoverGap).Radius(Radii.L)
-		Materials.Pop.Apply(panel)
-		panel.AttachedOrigin().Transition(Overlays.Popup.Transition(c, c.KeyboardInput()))
-		builder := MenuBuilder{
-			context: func() *ui.Context { return c },
-			parts:   func() ui.MenuParts { return parts },
-		}
+		c := ui.Current()
+		panel.Style(menuPanelBaseStyle, popoverPopAttr(), Overlays.Popup.AttrFunc(c.KeyboardInput))
+		builder := MenuBuilder{parts: parts}
 		build(&builder)
-	})
+	}, place)
 	return parts.Trigger
 }
 
-func ContextMenu(c *ui.Context, target ui.Element, open *bool, build func(*MenuBuilder)) ui.Element {
-	if h, ok := OpenContextMenu(c, target, open); ok {
-		h.Popup(build)
-	}
+func ContextMenu(target ui.Element, open *ui.Signal[bool], build func(*MenuBuilder)) ui.Element {
+	OpenContextMenu(target, open).Popup(build)
 	return target
 }
 
+func (m *MenuBuilder) Close() {
+	if m.parts != nil {
+		m.parts.Close()
+	}
+}
+
 func (m *MenuBuilder) Item(spec MenuItemSpec) ui.Element {
-	return m.item(m.parts().Item(), spec, false)
+	return m.item(m.parts.Item(), spec, false)
 }
 
 func (m *MenuBuilder) Check(spec MenuItemSpec, checked bool) ui.Element {
-	return m.item(m.parts().CheckItem(checked), spec, checked)
+	return m.item(m.parts.Item().Role(ui.RoleMenuItemCheckBox).Checked(checked), spec, checked)
+}
+
+func (m *MenuBuilder) CheckSignal(spec MenuItemSpec, checked *ui.Signal[bool]) ui.Element {
+	return m.itemSignal(m.parts.CheckItem(checked), spec, checked.Get)
 }
 
 func (m *MenuBuilder) Radio(spec MenuItemSpec, selected bool) ui.Element {
-	return m.item(m.parts().RadioItem(selected), spec, selected)
+	return m.item(m.parts.Item().Role(ui.RoleMenuItemRadio).Checked(selected), spec, selected)
 }
 
 func (m *MenuBuilder) item(item ui.Element, spec MenuItemSpec, checked bool) ui.Element {
-	ink := Colors.Ink
+	return m.itemSignal(item, spec, func() bool { return checked })
+}
+
+func (m *MenuBuilder) itemSignal(item ui.Element, spec MenuItemSpec, checked func() bool) ui.Element {
+	ink := s.Palette.Text
 	if spec.Danger {
-		ink = Colors.Danger
+		ink = s.Palette.Danger
 	}
-	item.Label(spec.Label).Height(Form.MenuRow).Padding(0, Form.PadX).Gap(Form.Gap).Radius(Form.MenuRadius).
-		AlignItems(ui.Center).Disabled(spec.Disabled)
-	highlighted := item.Highlighted()
-	iconInk := ink
-	if highlighted {
-		Materials.GlassCapsule.Apply(item)
-		if !spec.Danger {
-			iconInk = Colors.Accent
-		}
-	}
-	c := m.context()
+	item.Label(spec.Label).Disabled(spec.Disabled).Style(
+		menuItemBaseStyle,
+		s.TextColor(ink),
+		DynamicStyle(func(tok *Tokens) s.Attr {
+			return s.Focused(tok.glassCapsuleAttr)
+		}),
+	)
 	item.Children(func() {
 		if spec.Icon.Glyph != "" {
-			GlyphWith(c, spec.Icon, IconSizes.M, GlyphSpec{Color: iconInk, Disabled: spec.Disabled}).Shrink(0)
-		}
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			title := Type.UI.Apply(ui.Text(c, spec.Label)).TextColor(ink).MaxLines(1).Ellipsis("…")
-			if highlighted {
-				title.FontWeight(500)
+			if spec.Danger {
+				GlyphWith(spec.Icon, IconSizes.M, GlyphSpec{Color: s.Palette.Danger, Disabled: spec.Disabled}).Style(s.NoShrink(true))
+			} else {
+				icon := GlyphWith(spec.Icon, IconSizes.M, GlyphSpec{Color: s.Palette.Text, Disabled: spec.Disabled}).Style(s.NoShrink(true))
+				icon.Style(s.TextColor(func() s.Color {
+					if item.Focused() {
+						return s.Palette.Accent
+					}
+					return s.Palette.Text
+				}))
 			}
+		}
+		ui.Column().Style(menuItemColStyle).Children(func() {
+			ui.Text(spec.Label).Style(menuTitleBaseStyle, s.TextColor(ink), s.FontWeight(func() s.Weight {
+				if item.Focused() {
+					return s.Medium
+				}
+				return s.Regular
+			}))
 			if spec.Detail != "" {
-				Type.Meta.Apply(ui.Text(c, spec.Detail)).TextColor(Colors.Ink3).MaxLines(1).Ellipsis("…")
+				ui.Text(spec.Detail).Style(menuDetailStyle)
 			}
 		})
 		if len(spec.Shortcut) != 0 {
-			Kbd(c, spec.Shortcut...).Shrink(0)
+			Kbd(spec.Shortcut...).Style(s.NoShrink(true))
 		}
-		if checked {
-			Glyph(c, IconCheck, IconSizes.S, Colors.Accent).Shrink(0)
-		}
+		ui.Show(checked, func() {
+			Glyph(IconCheck, IconSizes.S, s.Palette.Accent).Style(s.NoShrink(true))
+		})
 	})
 	return item
 }
 
 func (m *MenuBuilder) Separator() {
-	ui.Box(m.context()).FillWidth().Height(Editor.Hairline).Margin(Form.MenuPad, 0).Background(Colors.Line).AccessHidden(true)
+	ui.Box().Style(menuSepBaseStyle, BackgroundStyle(func(t *Tokens) s.Color { return t.Colors.Line })).AccessHidden(true)
 }
 
 func (m *MenuBuilder) Section(title string) {
-	c := m.context()
-	ui.Row(c).MinHeight(Form.MenuRow).Padding(0, Form.PadX).AlignItems(ui.Center).Children(func() {
-		SectionLabel(c, title)
+	ui.Row().Style(menuSectionStyle).Children(func() {
+		SectionLabel(title)
 	})
 }
 
 func (m *MenuBuilder) Footer(build func()) {
-	ui.Row(m.context()).FillWidth().Padding(Form.MenuPad, Form.PadX, 0, Form.PadX).BorderWidth(Editor.Hairline, 0, 0, 0).BorderColor(Colors.Line).Children(build)
+	ui.Row().Style(menuFooterBase, BorderColorStyle(func(t *Tokens) s.Color { return t.Colors.Line })).Children(build)
 }

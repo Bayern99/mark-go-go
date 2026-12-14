@@ -4,29 +4,30 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 func TestThemeBridgesTheWebUIMyGoVariables(t *testing.T) {
-	th := portrait.Theme()
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	th := tok.Theme
 	for _, tc := range []struct {
 		name      string
-		got, want ui.Color
+		got, want style.Color
 	}{
-		{"background", th.Background, portrait.Colors.Paper},
-		{"surface", th.Surface, portrait.Colors.Paper},
-		{"surface hover", th.SurfaceHover, portrait.Colors.Code},
-		{"surface pressed", th.SurfacePressed, portrait.Colors.Chrome},
-		{"text", th.Text, portrait.Colors.Ink},
-		{"muted", th.TextMuted, portrait.Colors.Ink3},
-		{"border", th.Border, portrait.Colors.LineStrong},
-		{"accent", th.Accent, portrait.Colors.Accent},
-		{"accent text", th.AccentText, portrait.Colors.OnAccent},
-		{"accent hover", th.AccentHover, portrait.Materials.AccentRaisedHover.From},
-		{"accent pressed", th.AccentPressed, portrait.Materials.AccentRaisedPress.From},
-		{"danger", th.Danger, portrait.Colors.Danger},
-		{"warning", th.Warning, portrait.Colors.Warn},
-		{"focus", th.Focus, portrait.Colors.Accent},
+		{"background", th.Background, tok.Colors.Paper},
+		{"surface", th.Surface, tok.Colors.Paper},
+		{"surface hover", th.SurfaceHover, tok.Colors.Code},
+		{"surface pressed", th.SurfacePressed, tok.Colors.Chrome},
+		{"text", th.Text, tok.Colors.Ink},
+		{"muted", th.TextMuted, tok.Colors.Ink3},
+		{"border", th.Border, tok.Colors.LineStrong},
+		{"accent", th.Accent, tok.Colors.Accent},
+		{"accent text", th.AccentText, tok.Colors.OnAccent},
+		{"accent hover", th.AccentHover, tok.Materials.AccentRaisedHover.From},
+		{"accent pressed", th.AccentPressed, tok.Materials.AccentRaisedPress.From},
+		{"danger", th.Danger, tok.Colors.Danger},
+		{"warning", th.Warning, tok.Colors.Warn},
+		{"focus", th.Focus, tok.Colors.Accent},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s = %+v, want %+v", tc.name, tc.got, tc.want)
@@ -96,7 +97,7 @@ func TestPopupMenuTokensStayOnTheClosedLadder(t *testing.T) {
 }
 
 func TestClearIsTransparentButNotTheZeroColor(t *testing.T) {
-	if portrait.Clear == (ui.Color{}) || portrait.Clear.A != 0 {
+	if portrait.Clear == (style.Color{}) || portrait.Clear.A != 0 {
 		t.Errorf("clear %+v", portrait.Clear)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,17 +21,19 @@ func TestDecisionKeyboardChoices(t *testing.T) {
 		{name: "Escape cancels", key: ui.KeyEscape},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			open := true
+			open := ui.NewSignal(true)
 			var saves, discards int
-			app := ui.NewTester(func(c *ui.Context) {
-				Decision(c, &open, DecisionSpec{Title: "Save changes?", Body: "Choose", OnSave: func() { saves++ }, OnDiscard: func() { discards++ }})
+			app := ui.NewTester(func() {
+				SetTheme(DefaultSpace, false)
+				Decision(open, DecisionSpec{Title: "Save changes?", Body: "Choose", OnSave: func() { saves++ }, OnDiscard: func() { discards++ }})
 			}, 640, 420)
 			app.Frame()
 			app.Key(tc.mods, tc.key)
 			app.Frame()
-			if open || saves != tc.wantSave || discards != tc.wantDiscard {
-				t.Fatalf("open=%v saves=%d discards=%d", open, saves, discards)
+			if open.Peek() || saves != tc.wantSave || discards != tc.wantDiscard {
+				t.Fatalf("open=%v saves=%d discards=%d", open.Peek(), saves, discards)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
@@ -49,9 +52,12 @@ func TestDecisionMultipleDocumentSaveSelection(t *testing.T) {
 		{name: "N of N keeps the original action", selected: []bool{true, true, true}, wantLabel: "Save Selected", wantSave: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			open, saves := true, 0
-			app := ui.NewTester(func(c *ui.Context) {
-				Decision(c, &open, DecisionSpec{Title: "Save changes?", Documents: documents, Selected: &tc.selected, SaveLabel: "Save Selected", OnSave: func() { saves++ }})
+			open := ui.NewSignal(true)
+			saves := 0
+			selected := append([]bool(nil), tc.selected...)
+			app := ui.NewTester(func() {
+				SetTheme(DefaultSpace, false)
+				Decision(open, DecisionSpec{Title: "Save changes?", Documents: documents, Selected: &selected, SaveLabel: "Save Selected", OnSave: func() { saves++ }})
 			}, 640, 420)
 			app.Frame()
 			save, ok := app.AccessByRole(ui.RoleButton, tc.wantLabel)
@@ -67,21 +73,23 @@ func TestDecisionMultipleDocumentSaveSelection(t *testing.T) {
 			if tc.wantSave {
 				wantSaves, wantOpen = 1, false
 			}
-			if saves != wantSaves || open != wantOpen {
-				t.Fatalf("Command S: open=%v saves=%d, want open=%v saves=%d", open, saves, wantOpen, wantSaves)
+			if saves != wantSaves || open.Peek() != wantOpen {
+				t.Fatalf("Command S: open=%v saves=%d, want open=%v saves=%d", open.Peek(), saves, wantOpen, wantSaves)
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }
 
 func TestDecisionArrowsAndFocusReturn(t *testing.T) {
-	open := true
-	var returnFocus ui.Handle
+	open := ui.NewSignal(true)
+	var returnFocus ui.Element
 	discards := 0
-	app := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Children(func() {
-			SecondaryButton(c, "Close tab", "Close tab").Bind(&returnFocus)
-			Decision(c, &open, DecisionSpec{Title: "Save changes?", Return: &returnFocus, OnDiscard: func() { discards++ }})
+	app := ui.NewTester(func() {
+		SetTheme(DefaultSpace, false)
+		ui.Column().Children(func() {
+			SecondaryButton("Close tab", "Close tab").Ref(&returnFocus)
+			Decision(open, DecisionSpec{Title: "Save changes?", Return: &returnFocus, OnDiscard: func() { discards++ }})
 		})
 	}, 640, 420)
 	app.Frame()
@@ -89,19 +97,21 @@ func TestDecisionArrowsAndFocusReturn(t *testing.T) {
 	app.Key(0, ui.KeyLeft)
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
-	if open || discards != 1 {
-		t.Fatalf("arrow-selected Don't Save: open=%v discards=%d", open, discards)
+	if open.Peek() || discards != 1 {
+		t.Fatalf("arrow-selected Don't Save: open=%v discards=%d", open.Peek(), discards)
 	}
-	if node, ok := app.Access("Close tab"); !ok || !node.Focused {
+	if node, ok := app.AccessNamed("Close tab"); !ok || !node.Focused {
 		t.Fatalf("focus did not return to the close control: %+v, %v", node, ok)
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestPromptValidationWaitsForSubmitAndLinksItsError(t *testing.T) {
-	open := true
-	value := ""
-	app := ui.NewTester(func(c *ui.Context) {
-		Prompt(c, &open, PromptSpec{Title: "Rename", Label: "File name", Value: &value, Validate: func(name string) string {
+	open := ui.NewSignal(true)
+	value := ui.NewSignal("")
+	app := ui.NewTester(func() {
+		SetTheme(DefaultSpace, false)
+		Prompt(open, PromptSpec{Title: "Rename", Label: "File name", Value: value, Validate: func(name string) string {
 			if name == "" {
 				return "Enter a file name"
 			}
@@ -129,14 +139,16 @@ func TestPromptValidationWaitsForSubmitAndLinksItsError(t *testing.T) {
 	if app.HasText("Enter a file name") {
 		t.Fatal("typing a replacement keeps showing the stale error")
 	}
+	uitest.AssertReactiveClean(t, app)
 }
 
 func TestPromptPreselectsStemAndValidates(t *testing.T) {
-	open := true
-	value := "Draft.md"
+	open := ui.NewSignal(true)
+	value := ui.NewSignal("Draft.md")
 	submitted := 0
-	app := ui.NewTester(func(c *ui.Context) {
-		Prompt(c, &open, PromptSpec{Title: "Rename", Label: "File name", Value: &value, SelectTo: 5, SubmitLabel: "Rename", Validate: func(name string) string {
+	app := ui.NewTester(func() {
+		SetTheme(DefaultSpace, false)
+		Prompt(open, PromptSpec{Title: "Rename", Label: "File name", Value: value, SelectTo: 5, SubmitLabel: "Rename", Validate: func(name string) string {
 			if name == "" {
 				return "Enter a file name"
 			}
@@ -144,7 +156,7 @@ func TestPromptPreselectsStemAndValidates(t *testing.T) {
 		}, OnSubmit: func() { submitted++ }})
 	}, 640, 420)
 	app.Frame()
-	node, ok := app.Access("File name")
+	node, ok := app.AccessNamed("File name")
 	if !ok {
 		t.Fatal("rename field is missing")
 	}
@@ -156,19 +168,20 @@ func TestPromptPreselectsStemAndValidates(t *testing.T) {
 	}
 	app.Type("Notes")
 	app.Frame()
-	if value != "Notes.md" {
-		t.Fatalf("typing into the preselected stem gave %q, want %q", value, "Notes.md")
+	if value.Peek() != "Notes.md" {
+		t.Fatalf("typing into the preselected stem gave %q, want %q", value.Peek(), "Notes.md")
 	}
-	value = ""
+	value.Set("")
 	app.Frame()
 	if !app.HasText("Enter a file name") {
 		t.Fatal("empty rename has no inline validation")
 	}
-	value = "Notes.md"
+	value.Set("Notes.md")
 	app.Frame()
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
-	if open || submitted != 1 {
-		t.Fatalf("valid rename did not submit: open=%v submitted=%d", open, submitted)
+	if open.Peek() || submitted != 1 {
+		t.Fatalf("valid rename did not submit: open=%v submitted=%d", open.Peek(), submitted)
 	}
+	uitest.AssertReactiveClean(t, app)
 }

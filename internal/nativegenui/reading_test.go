@@ -10,6 +10,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/nativegenui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -66,7 +67,8 @@ func TestMetricGridLaysOutWideRowWithPortraitTypeAndFlatMaterial(t *testing.T) {
 		}
 		x, y := int(box.X-2), int(box.Y+box.H/2)
 		pixel := img.RGBAAt(x, y)
-		if pixel.R != portrait.Colors.Paper.R || pixel.G != portrait.Colors.Paper.G || pixel.B != portrait.Colors.Paper.B {
+		paper := portrait.Resolve(portrait.DefaultSpace, false).Colors.Paper
+		if pixel.R != paper.R || pixel.G != paper.G || pixel.B != paper.B {
 			t.Errorf("metric %q has an independent fill at (%d,%d): %v", name, x, y, pixel)
 		}
 	}
@@ -91,8 +93,8 @@ func TestWeightedCardsStackInReadingOrderAtNarrowWidth(t *testing.T) {
 	}
 	var reader nativegenui.Reading
 	reader.Load(view)
-	reader.Sources = func(c *ui.Context, n nativegenui.Node) {
-		ui.ButtonBase(c).Label("Show " + n.ID)
+	reader.Sources = func(n nativegenui.Node) {
+		ui.ButtonBase().Label("Show " + n.ID)
 	}
 	tt := ui.NewTesterWith(reader.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	first, _ := tt.Find("First section")
@@ -101,7 +103,7 @@ func TestWeightedCardsStackInReadingOrderAtNarrowWidth(t *testing.T) {
 		t.Fatalf("wide cards first = %+v, second = %+v, want two columns", first, second)
 	}
 
-	tt.SetSize(480, 820)
+	tt.Resize(480, 820)
 	first, _ = tt.Find("First section")
 	second, _ = tt.Find("Second section")
 	if first.X != second.X || second.Y <= first.Y {
@@ -117,7 +119,7 @@ func TestWeightedCardsStackInReadingOrderAtNarrowWidth(t *testing.T) {
 		t.Errorf("narrow card reading order = %v", order)
 	}
 	for _, name := range []string{"Show first", "Show second"} {
-		control, ok := tt.Access(name)
+		control, ok := tt.AccessNamed(name)
 		if !ok || control.Bounds.X < 0 || control.Bounds.X+control.Bounds.W > 480 || control.Bounds.Y < 0 || control.Bounds.Y+control.Bounds.H > 820 {
 			t.Errorf("source action %q is clipped: %+v", name, control)
 		}
@@ -166,19 +168,19 @@ func TestChecklistRevealsQuotedSourceWithoutChangingItsDoneState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	available := false
+	available := ui.NewSignal(false)
 	selected := ""
 	reader := nativegenui.Reading{
-		CanSelect:  func(n nativegenui.Node) bool { return available && slices.Contains(n.Sources, "s") },
+		CanSelect:  func(n nativegenui.Node) bool { return available.Get() && slices.Contains(n.Sources, "s") },
 		SelectItem: func(_ nativegenui.Node, quote string) { selected = quote },
 	}
 	reader.Load(view)
 	tt := ui.NewTester(reader.View, 400, 300)
-	control, ok := tt.Access("Review figures")
+	control, ok := tt.AccessNamed("Review figures")
 	if !ok || !control.Disabled || !strings.Contains(control.Description, "Completed") {
 		t.Fatalf("missing source should disable the completed item: %+v", control)
 	}
-	available = true
+	available.Set(true)
 	tt.Frame()
 	if err := tt.Click("Review figures"); err != nil {
 		t.Fatal(err)
@@ -219,9 +221,9 @@ func TestCardsEnterOneAfterAnother(t *testing.T) {
 	reader.Load(threeCards(t))
 	tt := ui.NewTester(reader.View, 520, 600)
 	start := cardTops(t, tt)
-	tt.Advance(30 * time.Millisecond)
+	tt.Advance(0)
 	early := cardTops(t, tt)
-	tt.Advance(40 * time.Millisecond)
+	tt.Advance(20 * time.Millisecond)
 	later := cardTops(t, tt)
 	tt.Advance(time.Second)
 	end := cardTops(t, tt)
@@ -232,11 +234,12 @@ func TestCardsEnterOneAfterAnother(t *testing.T) {
 		t.Fatalf("at 70ms the second card should rise and the third wait: start %v, then %v", start, later)
 	}
 	for i := range end {
-		if !(end[i] < start[i]) || start[i]-end[i] > portrait.GenUI.Enter.Rise+0.01 {
-			t.Fatalf("card %d settled at %v from %v, want %v DIPs higher", i, end[i], start[i], portrait.GenUI.Enter.Rise)
+		rise := portrait.Resolve(portrait.DefaultSpace, false).GenUI.Enter.Rise
+		if !(end[i] < start[i]) || start[i]-end[i] > rise+0.01 {
+			t.Fatalf("card %d settled at %v from %v, want %v DIPs higher", i, end[i], start[i], rise)
 		}
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("cards kept animating after they came in")
 	}
 }
@@ -247,7 +250,7 @@ func TestCardsLandAtOnceWithReducedMotion(t *testing.T) {
 	tt := ui.NewTesterWith(reader.View, 520, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	start := cardTops(t, tt)
 	shown := tt.Image()
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("cards animate with reduced motion")
 	}
 	tt.Advance(time.Second)
@@ -269,8 +272,8 @@ func TestHaloSweepsOnceWhenAViewIsGenerated(t *testing.T) {
 		t.Fatal("no halo 300ms after the view was generated")
 	}
 	tt.Advance(time.Second)
-	if n := changedPixels(still, tt.Image()); n != 0 || tt.FramePending() {
-		t.Fatalf("the halo stayed: %d pixels differ, frames pending %v", n, tt.FramePending())
+	if n := changedPixels(still, tt.Image()); n != 0 || tt.FrameRequested() {
+		t.Fatalf("the halo stayed: %d pixels differ, frames pending %v", n, tt.FrameRequested())
 	}
 }
 
@@ -282,7 +285,7 @@ func TestNoHaloWithReducedMotion(t *testing.T) {
 	reader.Halo()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if changedPixels(still, tt.Image()) != 0 || tt.FramePending() {
+	if changedPixels(still, tt.Image()) != 0 || tt.FrameRequested() {
 		t.Fatal("the halo played with reduced motion")
 	}
 }
@@ -343,8 +346,8 @@ func TestLocatedCardHighlightsAndFadesWithinJumpDuration(t *testing.T) {
 			reader.Highlight(id)
 			tt.Frame()
 			start := colorDelta(still, tt.Image())
-			if start == 0 || !tt.FramePending() {
-				t.Fatalf("located card did not start its highlight: delta %d, frame pending %v", start, tt.FramePending())
+			if start == 0 || !tt.FrameRequested() {
+				t.Fatalf("located card did not start its highlight: delta %d, frame pending %v", start, tt.FrameRequested())
 			}
 			if changedPixelsIn(still, tt.Image(), other) != 0 {
 				t.Fatal("the other card was highlighted")
@@ -361,8 +364,8 @@ func TestLocatedCardHighlightsAndFadesWithinJumpDuration(t *testing.T) {
 				t.Fatalf("highlight delta went %d, %d, %d; want a fade", start, peak, late)
 			}
 			tt.Advance(portrait.Motion.Jump)
-			if end := colorDelta(still, tt.Image()); end != 0 || tt.FramePending() {
-				t.Fatalf("highlight did not return to the original card within %v: delta %d, frame pending %v", portrait.Motion.Jump, end, tt.FramePending())
+			if end := colorDelta(still, tt.Image()); end != 0 || tt.FrameRequested() {
+				t.Fatalf("highlight did not return to the original card within %v: delta %d, frame pending %v", portrait.Motion.Jump, end, tt.FrameRequested())
 			}
 			if !tt.HasText("Beta point") {
 				t.Fatal("highlight removed the card content")
@@ -395,8 +398,8 @@ func TestLocatingAnotherCardKeepsOnlyTheLatestHighlight(t *testing.T) {
 	}
 	tt.Advance(201 * time.Millisecond)
 	tt.Frame()
-	if delta := colorDelta(still, tt.Image()); delta != 0 || tt.FramePending() {
-		t.Fatalf("the latest highlight did not fade back to the original cards: delta %d, frame pending %v", delta, tt.FramePending())
+	if delta := colorDelta(still, tt.Image()); delta != 0 || tt.FrameRequested() {
+		t.Fatalf("the latest highlight did not fade back to the original cards: delta %d, frame pending %v", delta, tt.FrameRequested())
 	}
 }
 
@@ -411,11 +414,11 @@ func TestLocatedCardDoesNotHighlightWithReducedMotion(t *testing.T) {
 			still := tt.Image()
 			reader.Highlight(id)
 			tt.Frame()
-			if colorDelta(still, tt.Image()) != 0 || tt.FramePending() {
+			if colorDelta(still, tt.Image()) != 0 || tt.FrameRequested() {
 				t.Fatal("locating a card played a highlight with reduced motion")
 			}
 			tt.Advance(portrait.Motion.Jump)
-			if colorDelta(still, tt.Image()) != 0 || tt.FramePending() {
+			if colorDelta(still, tt.Image()) != 0 || tt.FrameRequested() {
 				t.Fatal("reduced-motion highlight had a delayed transition")
 			}
 		})
@@ -428,10 +431,10 @@ func TestLocatedCardSourceButtonStillWorksDuringHighlight(t *testing.T) {
 		t.Fatal(err)
 	}
 	clicks := 0
-	reader := nativegenui.Reading{Sources: func(c *ui.Context, _ nativegenui.Node) {
-		if portrait.SecondaryButton(c, "Show in source", "Show in source").Clicked() {
+	reader := nativegenui.Reading{Sources: func(_ nativegenui.Node) {
+		portrait.SecondaryButton("Show in source", "Show in source").OnClick(func() {
 			clicks++
-		}
+		})
 	}}
 	reader.Load(view)
 	tt := ui.NewTester(reader.View, 520, 300)
@@ -458,8 +461,8 @@ func TestReplacedCardShowsAShimmeringSkeletonAndSaysSo(t *testing.T) {
 		before := tt.Image()
 		tt.Advance(400 * time.Millisecond)
 		moved := changedPixels(before, tt.Image()) != 0
-		if moved == reduce || tt.FramePending() == reduce {
-			t.Fatalf("reduce %v: shimmer moved %v, frames pending %v", reduce, moved, tt.FramePending())
+		if moved == reduce || tt.FrameRequested() == reduce {
+			t.Fatalf("reduce %v: shimmer moved %v, frames pending %v", reduce, moved, tt.FrameRequested())
 		}
 	}
 }
@@ -555,9 +558,9 @@ func codeSpan(t *testing.T, tt *ui.Tester, text string) (map[[2]int]bool, int) {
 
 func referenceCode(t *testing.T) map[[2]int]bool {
 	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(portrait.Colors.Paper).Children(func() {
-			ui.RichText(c, ui.Span{Text: "printf", Font: portrait.FontMono, Size: 12})
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), portrait.BackgroundStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Paper })).Children(func() {
+			ui.RichText(func() { ui.Text("printf").Style(s.Font(portrait.FontMono), s.FontSize(12)) })
 		})
 	}, 200, 60)
 	tt.Frame()

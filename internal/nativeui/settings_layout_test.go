@@ -34,9 +34,9 @@ func dragLayoutSidebar(t *testing.T, app *ui.Tester, width float32) {
 		t.Fatal("sidebar splitter is missing")
 	}
 	y := divider.Bounds.Y + divider.Bounds.H/2
-	app.Press(divider.Bounds.X+divider.Bounds.W/2, y)
-	app.Move(width, y)
-	app.Release(width, y)
+	app.Press(ui.Point{X: divider.Bounds.X + divider.Bounds.W/2, Y: y}, 0)
+	app.MoveTo(ui.Point{X: width, Y: y})
+	app.Release(ui.Point{X: width, Y: y})
 	app.Frame()
 }
 
@@ -82,13 +82,13 @@ func TestSidebarWidthReturnsAfterTheWindowGrowsAgain(t *testing.T) {
 	app.Frame()
 	dragLayoutSidebar(t, app, 360)
 	chosen := mustLayoutNav(t, app)
-	app.SetSize(700, 820)
+	app.Resize(700, 820)
 	app.Frame()
 	clamped := mustLayoutNav(t, app)
 	if clamped.W >= chosen.W-1 {
 		t.Fatalf("narrow window did not constrain the sidebar: chosen %v clamped %v", chosen, clamped)
 	}
-	app.SetSize(1280, 820)
+	app.Resize(1280, 820)
 	app.Frame()
 	restored := mustLayoutNav(t, app)
 	if delta := restored.W - chosen.W; delta > 2 || delta < -2 {
@@ -134,10 +134,10 @@ func TestDividerDragsSaveOnlyTheFinalSize(t *testing.T) {
 				}
 				div := divider(app)
 				x, y := div.X+div.W/2, div.Y+div.H/2
-				app.Press(x, y)
+				app.Press(ui.Point{X: x, Y: y}, 0)
 				for range 8 {
 					x, y = x+split.dx, y+split.dy
-					app.Move(x, y)
+					app.MoveTo(ui.Point{X: x, Y: y})
 				}
 				if divider(app) == div {
 					t.Fatal("holding the divider did not update the layout")
@@ -150,22 +150,22 @@ func TestDividerDragsSaveOnlyTheFinalSize(t *testing.T) {
 				}
 				switch end {
 				case "release":
-					app.Release(x+split.dx, y+split.dy)
+					app.Release(ui.Point{X: x + split.dx, Y: y + split.dy})
 				case "outside":
 					if split.dy != 0 {
-						app.Release(-20, y+split.dy)
+						app.Release(ui.Point{X: -20, Y: y + split.dy})
 					} else {
-						app.Release(x+split.dx, -20)
+						app.Release(ui.Point{X: x + split.dx, Y: -20})
 					}
 				case "cancel":
 					app.CancelPress()
 				case "blur":
 					app.SetFocused(false)
 				case "removed":
-					app.SetSize(600, 820)
+					app.Resize(600, 820)
 				}
 				if end == "removed" {
-					app.SetSize(1440, 820)
+					app.Resize(1440, 820)
 				}
 				app.Frame()
 				after := divider(app)

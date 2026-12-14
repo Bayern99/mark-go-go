@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -14,13 +15,15 @@ func TestTableCompositionSourceAndViewSwitch(t *testing.T) {
 		t.Run(map[bool]string{false: "save", true: "markdown"}[switchView], func(t *testing.T) {
 			const src = "| Name | Tag |\r\n| --- | --- |\n| cat | x |"
 			d := nativeeditor.New(src)
-			focus := false
-			tt := ui.NewTester(func(c *ui.Context) {
-				field := d.View(c, false).Fill()
-				if focus {
-					field.Focus()
-					focus = false
-				}
+			focus := ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				field := d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill))
+				ui.Watch(focus.Get, func(on, _ bool) {
+					if on {
+						field.Focus()
+						focus.Set(false)
+					}
+				})
 			}, 760, 420)
 			tt.Frame()
 			if err := tt.Click("Table row 2 column 1"); err != nil {
@@ -36,7 +39,7 @@ func TestTableCompositionSourceAndViewSwitch(t *testing.T) {
 			}
 			if switchView {
 				d.SetMode(nativeeditor.Markdown)
-				focus = true
+				focus.Set(true)
 				tt.Frame()
 				want := strings.Replace(src, "cat", "ni", 1)
 				if d.Source() != want {
@@ -79,7 +82,7 @@ func TestTableCompositionFoldRestores(t *testing.T) {
 	d := nativeeditor.New(src)
 	written := map[string]string{}
 	d.SetReadingPreferences("", "", func(key, value string) { written[key] = value })
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 	tt.Frame()
 	if err := tt.Click("Table row 2 column 1"); err != nil {
 		t.Fatal(err)
@@ -96,7 +99,7 @@ func TestTableCompositionFoldRestores(t *testing.T) {
 	}
 	restored := nativeeditor.New(d.Source())
 	restored.SetReadingPreferences(written["folds"], written["widths"], nil)
-	app := ui.NewTester(func(c *ui.Context) { restored.View(c, false).Fill() }, 760, 420)
+	app := ui.NewTester(func() { restored.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 	app.Frame()
 	if _, ok := app.Find("Expand Top"); !ok {
 		t.Fatalf("composition fold did not restore: %s", written["folds"])
@@ -146,7 +149,7 @@ func TestTableCellCompositionUndo(t *testing.T) {
 		t.Run(map[bool]string{false: "command", true: "keyboard"}[keyboard], func(t *testing.T) {
 			const src = "before\r\n\r\n| Name | Tag |\r\n| --- | --- |\n| 猫 | a\\|b |\r\n\r\nafter"
 			d := nativeeditor.New(src)
-			tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 420)
+			tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 			tt.Frame()
 			if err := tt.Click("Table row 2 column 1"); err != nil {
 				t.Fatal(err)
@@ -190,7 +193,7 @@ func TestTableCellCompositionLifecycle(t *testing.T) {
 			t.Run(initial+"/"+end, func(t *testing.T) {
 				src := "| Name | Tag |\n| --- | --- |\n|" + initial + "| x |"
 				d := nativeeditor.New(src)
-				tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill() }, 760, 420)
+				tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 420)
 				tt.Frame()
 				if err := tt.Click("Table row 2 column 1"); err != nil {
 					t.Fatal(err)
@@ -254,7 +257,7 @@ func TestTableCellCompositionLifecycle(t *testing.T) {
 func TestParagraphCompositionUndo(t *testing.T) {
 	const src = "猫"
 	d := nativeeditor.New(src)
-	tt := ui.NewTester(func(c *ui.Context) { d.View(c, false).Fill().AutoFocus() }, 760, 420)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 760, 420)
 	tt.Frame()
 	tt.Command("selectAll")
 	tt.Compose("x", 1)

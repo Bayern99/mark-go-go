@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bayern99/mark-go-go/internal/uitest"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -52,12 +54,16 @@ func TestAllPortraitSpringsAreCriticallyDampedWithZeroOvershoot(t *testing.T) {
 
 func TestMidFlightInterruptionRemainsContinuousWithoutOvershoot(t *testing.T) {
 	t.Run("switch reversal", func(t *testing.T) {
-		on := false
+		on := ui.NewSignal(false)
 		var samples []float32
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Padding(16).Children(func() {
-				ctrl := Switch(c, &on).Label("Toggle")
-				samples = append(samples, ctrl.AnimateTo(switchThumbKey{}, flag(on), switchSpring))
+		var anim *ui.Animated
+		tt := ui.NewTester(func() {
+			SetTheme(DefaultSpace, false)
+			anim = ui.NewAnimated(flag(on.Peek()), switchSpring)
+			ui.Watch(on.Get, func(v, _ bool) { anim.Set(flag(v)) })
+			ui.Effect(func() { samples = append(samples, anim.Get()) })
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() {
+				Switch(on).Label("Toggle")
 			})
 		}, 200, 120)
 		tt.Frame()
@@ -65,7 +71,7 @@ func TestMidFlightInterruptionRemainsContinuousWithoutOvershoot(t *testing.T) {
 		if err := tt.Click("Toggle"); err != nil {
 			t.Fatal(err)
 		}
-		for range 5 {
+		for range 2 {
 			tt.Advance(8 * time.Millisecond)
 		}
 		midOn := samples[len(samples)-1]
@@ -90,45 +96,46 @@ func TestMidFlightInterruptionRemainsContinuousWithoutOvershoot(t *testing.T) {
 		if end := samples[len(samples)-1]; end > 0.002 {
 			t.Fatalf("reversed switch did not settle to 0: %v", end)
 		}
+		uitest.AssertReactiveClean(t, tt)
 	})
 
 	t.Run("rapid hover sweep settles without lag", func(t *testing.T) {
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Padding(12).Gap(4).Children(func() {
+		tt := ui.NewTester(func() {
+			SetTheme(DefaultSpace, false)
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12), style.Gap(4)).Children(func() {
 				for _, name := range []string{"One", "Two", "Three", "Four"} {
-					row := ui.ButtonBase(c.Key(BoxKey(name))).Label(name).FillWidth().Height(28).Radius(Radii.M)
-					RowHover(row, row.Hovered())
+					row := ui.ButtonBase().Key(BoxKey(name)).Label(name).Style(style.Width(style.Fill), style.Height(28), style.Radius(Radii.M))
+					RowHover(row)
 				}
 			})
 		}, 240, 200)
 		tt.Frame()
 		for _, name := range []string{"One", "Two", "Three", "Four"} {
-			info, ok := tt.Access(name)
+			info, ok := tt.AccessNamed(name)
 			if !ok {
 				t.Fatalf("missing row %s", name)
 			}
-			tt.Move(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			tt.MoveTo(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 			tt.Advance(16 * time.Millisecond)
 		}
-		tt.Move(0, 0)
+		tt.MoveTo(ui.Point{})
 		tt.Advance(Motion.Hover + 40*time.Millisecond)
-		if tt.FramePending() {
+		if tt.FrameRequested() {
 			t.Fatal("hover sweep left animation pending after decay window")
 		}
+		uitest.AssertReactiveClean(t, tt)
 	})
 }
 
 func TestSettingsRowSingleTreePreservesControlStateAcrossStacking(t *testing.T) {
 	mounts := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			SettingsCardGroup(c, "Display", func(rows *Rows) {
+	tt := ui.NewTester(func() {
+		SetTheme(DefaultSpace, false)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() {
+			SettingsCardGroup("Display", func(rows *Rows) {
 				rows.Row(RowSpec{Title: "A long settings row title that stacks when narrow"}, func() {
-					box := ui.Box(c.Key("probe-control")).Width(180).Height(28)
-					ui.Local(box, "mount-check", func() int {
-						mounts++
-						return mounts
-					})
+					mounts++
+					ui.Box().Key("probe-control").Style(style.Width(180), style.Height(28))
 				})
 			})
 		})
@@ -138,16 +145,17 @@ func TestSettingsRowSingleTreePreservesControlStateAcrossStacking(t *testing.T) 
 	if mounts != 1 {
 		t.Fatalf("initial mounts = %d, want 1", mounts)
 	}
-	tt.SetSize(320, 240)
+	tt.Resize(320, 240)
 	tt.Frame()
 	tt.Frame()
 	if mounts != 1 {
 		t.Fatalf("narrow stacked mounts = %d, want 1 (control remounted on stack)", mounts)
 	}
-	tt.SetSize(720, 240)
+	tt.Resize(720, 240)
 	tt.Frame()
 	tt.Frame()
 	if mounts != 1 {
 		t.Fatalf("restored wide mounts = %d, want 1 (control remounted on unstack)", mounts)
 	}
+	uitest.AssertReactiveClean(t, tt)
 }

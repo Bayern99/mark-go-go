@@ -3,12 +3,23 @@ package portrait
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-var tooltipShadows = Shadows{out(0, 2, 8, 0, black(0.2))}
+var (
+	tooltipShadows   = Shadows{out(0, 2, 8, 0, black(0.2))}
+	tooltipBaseStyle = s.Of(
+		s.MaxWidth(Form.MenuMax),
+		s.Padding(Form.LabelGap, Form.PadX),
+		s.Radius(Radii.S),
+		Type.Meta.Attr(),
+		tooltipShadows.Attr(),
+	)
+	tooltipRowStyle = s.Of(s.Gap(6), s.Align(s.Center), s.MinWidth(0))
+)
 
-func Tooltip(c *ui.Context, anchor ui.Element, text string, keys ...string) ui.Element {
+func Tooltip(anchor ui.Element, text string, keys ...string) ui.Element {
 	if text == "" {
 		return anchor
 	}
@@ -16,33 +27,41 @@ func Tooltip(c *ui.Context, anchor ui.Element, text string, keys ...string) ui.E
 	if len(keys) != 0 {
 		description += " (" + strings.Join(keys, " ") + ")"
 	}
-	anchor.Description(description)
-	t := c.Theme()
-	fill, ink := t.Inverse, t.InverseText
-	if fill == ui.Transparent {
-		fill = t.Text
-	}
-	if ink == ui.Transparent {
-		ink = t.Background
-	}
-	keyboard := anchor.FocusVisible()
-	ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		tip.MaxWidth(Form.MenuMax).Padding(Form.LabelGap, Form.PadX).Radius(Radii.S).
-			Background(fill).TextColor(ink)
-		Type.Meta.Apply(tip)
-		tooltipShadows.Apply(tip)
+	ui.TooltipBase(anchor, description, func(tip ui.Element) {
+		tip.Label(text).Style(tooltipStyle(anchor))
 		tip.Children(func() {
 			if len(keys) == 0 {
-				ui.Text(c, text)
+				ui.Text(text)
 				return
 			}
-			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				ui.Text(c, text).MinWidth(0).Wrap()
-				Kbd(c, keys...).Shrink(0)
+			ui.Row().Style(tooltipRowStyle).Children(func() {
+				ui.Text(text).Style(s.MinWidth(0))
+				Kbd(keys...).Style(s.NoShrink(true))
 			})
 		})
-		tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, Form.Gap, 0).
-			AttachedOrigin().Transition(Overlays.Tooltip.Transition(c, keyboard))
 	})
 	return anchor
+}
+
+func DynamicTooltip(anchor ui.Element, text func() string) ui.Element {
+	ui.TooltipBase(anchor, text, func(tip ui.Element) {
+		tip.Label(text).Style(tooltipStyle(anchor))
+		tip.Children(func() {
+			ui.Text(text)
+		})
+	})
+	return anchor
+}
+
+func tooltipStyle(anchor ui.Element) s.Attr {
+	return s.Of(tooltipBaseStyle, DynamicStyle(func(tok *Tokens) s.Attr {
+		fill, ink := tok.Theme.Inverse, tok.Theme.InverseText
+		if !fill.IsSet() || fill == s.Transparent {
+			fill = tok.Colors.Ink
+		}
+		if !ink.IsSet() || ink == s.Transparent {
+			ink = tok.Colors.Paper
+		}
+		return s.Of(s.Background(fill), s.TextColor(ink))
+	}), Overlays.Tooltip.AttrFunc(anchor.FocusVisible))
 }

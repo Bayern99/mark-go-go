@@ -24,7 +24,7 @@ func assertAlertMotion(t *testing.T, dialog *windowDialog, title string, instant
 func checkAlertMotion(t *testing.T, dialog *windowDialog, title string, instant bool) error {
 	t.Helper()
 	w := newWindow(nil)
-	w.setDialog(dialog)
+	w.applyDialog(dialogActionShow, dialog)
 	mounted := ui.NewSignal(false)
 	app := ui.NewTester(func() {
 		ui.Column().Style(

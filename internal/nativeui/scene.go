@@ -43,17 +43,17 @@ func (w *Window) sceneInfo() workspace.DocumentInfo {
 
 func (w *Window) SceneDialog(kind string) bool {
 	doc := w.sceneInfo()
-	w.setDialog(nil)
+	w.resetDialog()
 	switch kind {
 	case "unsaved_single":
-		w.showDialog(w.closeDecision("closeDocument", w.snapshot.Root, []string{doc.ID}, workspace.ClosePlan{Prompt: []workspace.DocumentInfo{doc}}), false)
+		w.showDialog(w.closeDecision(dialogCloseDocument, w.snapshot.Root, []string{doc.ID}, workspace.ClosePlan{Prompt: []workspace.DocumentInfo{doc}}), false)
 	case "unsaved_multi":
 		docs := w.snapshot.Documents
 		if len(docs) < 2 {
 			docs = append(append([]workspace.DocumentInfo(nil), docs...), workspace.DocumentInfo{ID: "untitled", Name: "Untitled 2"})
 		}
 		ids := infoIDs(docs)
-		w.showDialog(w.closeDecision("closeWorkspace", w.snapshot.Root, ids, workspace.ClosePlan{Prompt: docs}), false)
+		w.showDialog(w.closeDecision(dialogCloseWorkspace, w.snapshot.Root, ids, workspace.ClosePlan{Prompt: docs}), false)
 	case "conflict_decision":
 		w.openConflict(doc.ID, false)
 	case "readonly_decision":

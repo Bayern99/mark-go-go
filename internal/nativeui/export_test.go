@@ -238,7 +238,7 @@ func TestPandocExportUnavailableShowsPortraitDialogWithoutSavePanel(t *testing.T
 	}
 	waitForFeedbackEvent(t, w.exportMarkdown("markdown-docx", false), "Pandoc export did not finish")
 	w.runOnDraw()
-	if d := w.activeDialog(); d == nil || d.kind != "pandoc" || !strings.Contains(d.body, "Pandoc was not found") {
+	if d := w.activeDialog(); d == nil || d.kind != dialogPandoc || !strings.Contains(d.body, "Pandoc was not found") {
 		t.Fatalf("dialog = %+v", d)
 	}
 	select {
@@ -250,7 +250,7 @@ func TestPandocExportUnavailableShowsPortraitDialogWithoutSavePanel(t *testing.T
 
 func TestPandocGuidanceCopiesCommandAndOpensExportSettings(t *testing.T) {
 	w := newWindow(nil)
-	w.setDialog(newWindowDialog(windowDialog{kind: "pandoc", title: "Pandoc is required", body: "Pandoc was not found"}))
+	w.showDialog(newWindowDialog(windowDialog{kind: dialogPandoc, title: "Pandoc is required", body: "Pandoc was not found"}), false)
 	app := ui.NewTester(func() { w.DrawDialog() }, 640, 400)
 	app.Frame()
 	for _, text := range []string{"Pandoc is required", "Pandoc was not found", "Download page", "Open Settings", "Close"} {
@@ -444,7 +444,7 @@ func TestExportWarningsDetailsOpensPortraitAlert(t *testing.T) {
 		t.Fatalf("warning toast = %+v", w.toasts)
 	}
 	w.toasts[0].OnAction(false)
-	if d := w.activeDialog(); d == nil || d.kind != "alert" || d.title != "Export warnings" || !strings.Contains(d.body, "Mermaid diagram 1 failed") || !strings.Contains(d.body, "Remote image omitted") {
+	if d := w.activeDialog(); d == nil || d.kind != dialogAlert || d.title != "Export warnings" || !strings.Contains(d.body, "Mermaid diagram 1 failed") || !strings.Contains(d.body, "Remote image omitted") {
 		t.Fatalf("warning details dialog = %+v", d)
 	}
 }
@@ -461,7 +461,7 @@ func TestExportFailureShowsCloseableAlertWithFullError(t *testing.T) {
 	if len(w.toasts) != 0 {
 		t.Fatalf("export failure toasted %+v", w.toasts)
 	}
-	if d := w.activeDialog(); d == nil || d.kind != "alert" || d.title != "Export failed" || d.body != detail {
+	if d := w.activeDialog(); d == nil || d.kind != dialogAlert || d.title != "Export failed" || d.body != detail {
 		t.Fatalf("export failure dialog = %+v", d)
 	}
 	app := ui.NewTester(func() {

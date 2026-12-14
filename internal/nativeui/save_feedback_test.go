@@ -16,11 +16,11 @@ func TestRequestSaveOpensConflictAndReadOnlyDecisions(t *testing.T) {
 		{ID: "locked", Name: "Readme.md", ReadOnly: true},
 	}}
 	w.requestSave("conflict", false)
-	if d := w.activeDialog(); d == nil || d.kind != "conflict" {
+	if d := w.activeDialog(); d == nil || d.kind != dialogConflict {
 		t.Fatalf("conflict save opened %+v", d)
 	}
 	w.requestSave("locked", false)
-	if d := w.activeDialog(); d == nil || d.kind != "readonly" {
+	if d := w.activeDialog(); d == nil || d.kind != dialogReadOnly {
 		t.Fatalf("read-only save opened %+v", d)
 	}
 }
@@ -32,13 +32,13 @@ func TestSaveConflictAndReadOnlyErrorsOpenTheirDecisions(t *testing.T) {
 	}}
 	w.actionDialog("Could not save", false, func() error { return workspace.ErrSaveConflict }, portrait.ToastSpec{ID: "save:doc"})
 	w.runOnDraw()
-	if d := w.activeDialog(); d == nil || d.kind != "conflict" {
+	if d := w.activeDialog(); d == nil || d.kind != dialogConflict {
 		t.Fatalf("conflict error opened %+v", d)
 	}
-	w.setDialog(nil)
+	w.resetDialog()
 	w.actionDialog("Could not save", false, func() error { return workspace.ErrSaveReadOnly }, portrait.ToastSpec{ID: "save:doc"})
 	w.runOnDraw()
-	if d := w.activeDialog(); d == nil || d.kind != "readonly" {
+	if d := w.activeDialog(); d == nil || d.kind != dialogReadOnly {
 		t.Fatalf("read-only error opened %+v", d)
 	}
 }
@@ -47,7 +47,7 @@ func TestOtherSaveFailureShowsAlert(t *testing.T) {
 	w := newWindow(nil)
 	w.actionDialog("Could not save", false, func() error { return errors.New("disk full") }, portrait.ToastSpec{ID: "save:doc"})
 	w.runOnDraw()
-	if d := w.activeDialog(); d == nil || d.kind != "alert" || d.title != "Could not save" || d.body != "disk full" {
+	if d := w.activeDialog(); d == nil || d.kind != dialogAlert || d.title != "Could not save" || d.body != "disk full" {
 		t.Fatalf("save failure alert = %+v", d)
 	}
 	if len(w.toasts) != 0 {

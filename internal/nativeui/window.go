@@ -47,6 +47,7 @@ type activeDocEntry struct {
 
 type dialogView struct {
 	dialog *windowDialog
+	kind   dialogKind
 	busy   bool
 }
 
@@ -99,9 +100,8 @@ type Window struct {
 	spacesWorkspaces []string
 	spacesRecents    []string
 	dialog           *ui.Signal[dialogView]
-	alerts           []*windowDialog
+	dialogs          dialogMachine
 	focusReturn      ui.Element
-	closing          map[string]bool
 	sceneFolders     []workspace.NavEntry
 	sceneSpace       portrait.Space
 	sceneDark        bool
@@ -554,7 +554,7 @@ func (w *Window) publish(id string, attempt int) error {
 	if d == nil {
 		return nil
 	}
-	if w.closing[id] {
+	if w.dialogs.isClosing(id) {
 		return nil
 	}
 	scrollY := d.source.ScrollY()
@@ -634,9 +634,9 @@ func (w *Window) command(cmd workspace.NativeCommand) {
 		case "duplicate":
 			go w.action(func() error { _, err := w.host.Duplicate(w.ctx, cmd.ID); return err })
 		case "close":
-			w.requestClose("closeDocument", "", []string{cmd.ID}, cmd.Keyboard)
+			w.requestClose(dialogCloseDocument, "", []string{cmd.ID}, cmd.Keyboard)
 		case "closeWorkspace":
-			w.requestClose("closeWorkspace", "", nil, cmd.Keyboard)
+			w.requestClose(dialogCloseWorkspace, "", nil, cmd.Keyboard)
 		}
 	}
 }
@@ -1135,7 +1135,7 @@ func (w *Window) initCachedActions() {
 			w.Resume()
 		},
 		CloseDocument:  documentCommand("close"),
-		CloseWorkspace: func(id string) { w.requestClose("closeRoot", id, nil, w.keyboardInput()) },
+		CloseWorkspace: func(id string) { w.requestClose(dialogCloseRoot, id, nil, w.keyboardInput()) },
 		OpenPath: func(path string, offset int) {
 			noteHomeEntry()
 			w.openPath(path, offset)

@@ -25,7 +25,7 @@ func TestRequestSaveWritesSilentlyAndRoutesDiskConflict(t *testing.T) {
 	feedbackFile(t, filepath.Dir(doc.Path), filepath.Base(doc.Path), "someone else's edit")
 	mygo.RunOnMain(func() { w.requestSave(doc.ID, true) })
 	decision := awaitDialog(t, w)
-	if decision.kind != "conflict" || decision.id != doc.ID {
+	if decision.kind != dialogConflict || decision.id != doc.ID {
 		t.Fatalf("conflicting save opened %+v, want a decision for %s", decision, doc.ID)
 	}
 	assertFileText(t, doc.Path, "someone else's edit")

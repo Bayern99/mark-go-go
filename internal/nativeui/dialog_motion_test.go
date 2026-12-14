@@ -39,7 +39,7 @@ func TestWindowDecisionMotionFollowsCommandInput(t *testing.T) {
 			if tc.closeDraft {
 				targets := []string{doc.ID}
 				plan := workspace.ClosePlan{Prompt: []workspace.DocumentInfo{doc}}
-				w.showDialog(w.closeDecision("closeDocument", "", targets, plan), tc.keyboard)
+				w.showDialog(w.closeDecision(dialogCloseDocument, "", targets, plan), tc.keyboard)
 				title = "Save changes to “Draft.md”?"
 			} else {
 				w.command(workspace.NativeCommand{ID: doc.ID, Command: "save", Keyboard: tc.keyboard})
@@ -100,7 +100,7 @@ func assertWindowDecisionMotionAfterKeyboardInput(t *testing.T, keyboard bool) {
 		t.Fatal("Escape did not put the surface in keyboard modality")
 	}
 	plan := workspace.ClosePlan{Prompt: []workspace.DocumentInfo{doc}}
-	w.showDialog(w.closeDecision("closeDocument", "", []string{doc.ID}, plan), keyboard)
+	w.showDialog(w.closeDecision(dialogCloseDocument, "", []string{doc.ID}, plan), keyboard)
 	tt.Frame()
 	first := tt.Image()
 	tt.Advance(16 * time.Millisecond)

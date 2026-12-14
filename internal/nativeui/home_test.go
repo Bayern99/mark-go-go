@@ -231,7 +231,7 @@ func TestHomeAllowsWindowCloseButNotDocumentCommands(t *testing.T) {
 		w.command(workspace.NativeCommand{ID: documentID, Command: "undo", Keyboard: true})
 		w.command(workspace.NativeCommand{Command: "closeWorkspace", Keyboard: true})
 		app.Frame()
-		if d := w.activeDialog(); d == nil || d.kind != "closeWorkspace" {
+		if d := w.activeDialog(); d == nil || d.kind != dialogCloseWorkspace {
 			t.Errorf("Home window close did not open the close workflow: %+v", d)
 			return
 		}

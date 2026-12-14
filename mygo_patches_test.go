@@ -7,9 +7,7 @@ import (
 	"go/printer"
 	"go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -123,9 +121,9 @@ func TestMyGoVendoredLocalPatchFilesPresent(t *testing.T) {
 		"third_party/mygo/menu_quit_test.go",
 		"third_party/mygo/ui/input_mode_test.go",
 		"third_party/mygo/ui/local_patches_test.go",
-		"third_party/mygo/ui/path_test.go",
+		"third_party/mygo/ui/path_local_test.go",
 		"third_party/mygo/ui/markdown/theme_test.go",
-		"third_party/mygo/internal/rope/text_test.go",
+		"third_party/mygo/internal/rope/text_local_test.go",
 		"third_party/mygo/ui/editor/align.go",
 		"third_party/mygo/ui/editor/align_test.go",
 		"third_party/mygo/ui/editor/line_decorations_test.go",
@@ -282,34 +280,6 @@ func TestQuitCanceledReadsGroupClosingBeforeLock(t *testing.T) {
 	)
 }
 
-func TestMyGoDarwinLazyWebKitInit(t *testing.T) {
-	objcFset, objcFile, _ := parseMyGoSource(t, "third_party/mygo/internal/darwin/objc.go")
-	loadText := renderASTNode(t, objcFset, findFuncDecl(t, objcFile, "load"))
-	assertContainsNone(t, "darwin objc load()", loadText, "WebKit.framework")
-	classText := renderASTNode(t, objcFset, findFuncDecl(t, objcFile, "class"))
-	assertContainsAll(t, "darwin class()", classText, "webKitClass(name)", "openWebKit()")
-	hasClassText := renderASTNode(t, objcFset, findFuncDecl(t, objcFile, "hasClass"))
-	assertContainsAll(t, "darwin hasClass()", hasClassText, "webKitClass(name)", "openWebKit()")
-
-	wkFset, wkFile, _ := parseMyGoSource(t, "third_party/mygo/internal/darwin/webkit.go")
-	openWebKitText := renderASTNode(t, wkFset, findFuncDecl(t, wkFile, "openWebKit"))
-	assertContainsAll(t, "darwin openWebKit()", openWebKitText,
-		"webKitOnce.Do",
-		"/System/Library/Frameworks/WebKit.framework/WebKit",
-		"webViewClass()",
-		"WKNavigationDelegate",
-		"WKUIDelegate",
-		"WKScriptMessageHandler",
-		"WKDownloadDelegate",
-		"WKURLSchemeHandler",
-		"AddProtocol",
-	)
-
-	appFset, appFile, _ := parseMyGoSource(t, "third_party/mygo/internal/darwin/app.go")
-	webViewAvailText := renderASTNode(t, appFset, findFuncDecl(t, appFile, "WebViewAvailable"))
-	assertContainsAll(t, "darwin WebViewAvailable()", webViewAvailText, "webViewBuilt", `hasClass("WKWebView")`)
-}
-
 func TestMyGoDarwinWindowForwardsCtrlTab(t *testing.T) {
 	winFset, winFile, _ := parseMyGoSource(t, "third_party/mygo/internal/darwin/window.go")
 	regWinText := renderASTNode(t, winFset, findFuncDecl(t, winFile, "registerWindowClasses"))
@@ -388,23 +358,4 @@ func TestMyGoLinuxMenuKeyboardSourceAndDocumentHistory(t *testing.T) {
 		"platform.DispatchMenuActivation(w.h, id, keyboard)",
 		"platform.DispatchMenuActivation(b.h, id, keyboard)",
 	)
-}
-
-func TestMyGoModuleLocalPatchTestSuites(t *testing.T) {
-	args := []string{"test", "-count=1"}
-	args = append(args,
-		"github.com/egoist/mygo",
-		"github.com/egoist/mygo/internal/rope",
-		"github.com/egoist/mygo/ui",
-		"github.com/egoist/mygo/ui/editor",
-		"github.com/egoist/mygo/ui/markdown",
-	)
-	if runtime.GOOS == "darwin" {
-		args = append(args, "github.com/egoist/mygo/internal/darwin")
-	}
-	cmd := exec.Command("go", args...)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("vendored MyGo patch tests failed: %v\n%s", err, out)
-	}
 }

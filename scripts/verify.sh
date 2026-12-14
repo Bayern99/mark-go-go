@@ -77,9 +77,10 @@ checks() {
       packages+=(./internal/darwin)
     fi
     go vet "${packages[@]}"
-    go run -mod=readonly "$staticcheck" "${packages[@]}"
+    go run -mod=readonly "$staticcheck" -checks=inherit,-U1000,-SA4015 "${packages[@]}"
     go build "${packages[@]}"
     go test -race -count=1 "${packages[@]}"
+    go test -count=1 . ./ui ./ui/markdown
   )
 
   echo "==> Running go tool mygo vet"

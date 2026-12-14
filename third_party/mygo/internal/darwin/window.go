@@ -49,6 +49,7 @@ const (
 
 var (
 	errInvalidImage = errors.New("mygo: invalid image data")
+	errClosed       = errors.New("mygo: window has been closed")
 )
 
 type window struct {
@@ -1958,7 +1959,7 @@ func (w *window) TitleBar() platform.TitleBar {
 			Height:       int(math.Round(c.Size.Height + 2*float64(p.Y))),
 			Left:         int(math.Ceil(right)),
 			Bottom:       int(math.Ceil(float64(p.Y) + c.Size.Height)),
-			ControlsLeft: p.X,
+			ControlsLeft: int(math.Floor(float64(p.X))),
 		}
 	}
 	frame := msgRect(w.win, sel("frame"))

@@ -23,6 +23,7 @@ type frame struct {
 	occurrence  string
 	brackets    [2]Range
 	bracketsOK  bool
+	caretsOn    bool
 	activeLines map[int]bool
 	activeGuide struct{ level, from, to int }
 	colors      runColors
@@ -348,6 +349,15 @@ func (ed *editor) lineIndent(line int) int {
 	return max(before, after)
 }
 
+// paintBlocks paints the blocks of the lines in view, across the gutter
+// and the text.
+func (ed *editor) paintBlocks(p *ui.Painter, r ui.Rect, f *frame) {
+	if ed.o.decor == nil || len(ed.view.heights.blocks) == 0 {
+		return
+	}
+	ed.eachBlock(f.first, f.last, func(b *block, top float64) { ed.paintBlock(p, r, b, top) })
+}
+
 // eachBlock calls fn with the blocks of lines first to last, and their
 // tops in the content.
 func (ed *editor) eachBlock(first, last int, fn func(b *block, top float64)) {
@@ -368,6 +378,17 @@ func (ed *editor) eachBlock(first, last int, fn func(b *block, top float64)) {
 	}
 }
 
+// blocksInView calls fn with the blocks of the lines in view, as the
+// last frame laid them out, and their tops in the content.
+func (ed *editor) blocksInView(fn func(b *block, top float64)) {
+	h := &ed.view.heights
+	if len(h.blocks) == 0 || h.n == 0 {
+		return
+	}
+	y0, y1 := ed.buildRange()
+	ed.eachBlock(h.lineAt(y0), min(h.lineAt(y1), h.n-1), fn)
+}
+
 // fitWidth is the width an editor as high as its content lays out at as
 // it builds: the one it was laid out at last, else its box's, else a
 // guess until it shows.
@@ -379,6 +400,16 @@ func (ed *editor) fitWidth() float32 {
 		return ed.r.W
 	}
 	return 600
+}
+
+// buildRange is the part of the content whose blocks make elements: the
+// view's, or for an editor as high as its content what the window shows
+// of it, and a view's height to either side.
+func (ed *editor) buildRange() (y0, y1 float64) {
+	if !ed.o.fitContent {
+		return ed.scrollY, ed.scrollY + float64(ed.viewH)
+	}
+	return ed.shownY[0] - ed.pad, ed.shownY[1] + ed.pad
 }
 
 func (ed *editor) paintBlock(p *ui.Painter, r ui.Rect, b *block, top float64) {

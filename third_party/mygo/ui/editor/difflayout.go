@@ -542,6 +542,16 @@ func (d *DiffState) gaps(nOld, nNew int) []diffGap {
 	return out
 }
 
+func (d *DiffState) annotationHeight(side DiffSide, line int) float32 {
+	var h float32
+	for _, a := range d.Annotations {
+		if a.Side == side && a.Line == line {
+			h += a.Height
+		}
+	}
+	return h
+}
+
 // annotationsKey hashes what of the annotations places the blocks: their
 // sides, lines and heights (FNV-1a).
 func annotationsKey(anns []DiffAnnotation) uint64 {

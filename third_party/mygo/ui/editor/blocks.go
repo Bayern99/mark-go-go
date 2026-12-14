@@ -278,6 +278,43 @@ func (ed *editor) standInCaretRect(r Replacement) ui.Rect {
 	return ui.Rect{X: ed.scrollX - 1 - width, Y: float32(top), W: width, H: float32(bottom - top)}
 }
 
+// paintStandIns paints what shows of the selections on the blocks
+// standing in for lines in view: as selected behind those a selection
+// covers, and the caret of those it stands at, tall as the block, in the
+// margin before it.
+func (ed *editor) paintStandIns(p *ui.Painter, r ui.Rect, f *frame) {
+	v := &ed.view
+	if len(v.blocks) == 0 || len(v.repls) == 0 {
+		return
+	}
+	ct := ed.theme
+	selColor := ct.Selection
+	if !ed.focused {
+		selColor = ct.InactiveSelection
+	}
+	reps := v.replsIn(v.text.LineStart(f.first), v.text.LineEnd(f.last))
+	for i := range reps {
+		rep := reps[i]
+		if _, ok := ed.standIn(v.text.LineOf(rep.Start)); !ok {
+			continue
+		}
+		top, bottom := ed.standInBox(rep)
+		y := r.Y + float32(top-ed.scrollY)
+		h := float32(bottom - top)
+		for _, s := range ed.sels {
+			if !s.empty() && s.start() <= rep.Start && s.end() >= rep.End {
+				p.Fill(ui.Rect{X: r.X + ed.gutterW, Y: y, W: r.W - ed.gutterW, H: h}, selColor, 0)
+			}
+			if f.caretsOn && s.head == rep.Start {
+				cr := ed.standInCaretRect(rep)
+				cr.X += r.X + ed.textX - ed.scrollX
+				cr.Y = r.Y + float32(float64(cr.Y)-ed.scrollY)
+				ed.paintCaret(p, cr)
+			}
+		}
+	}
+}
+
 // placeBlocks appends to dst the blocks of the lines from y0 to y1 of the
 // content, with where they are in the view.
 func (ed *editor) placeBlocks(y0, y1 float64, dst []placed) []placed {

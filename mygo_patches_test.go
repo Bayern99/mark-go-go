@@ -20,10 +20,10 @@ import (
 
 func TestMyGoExportedLocalPatchAPIs(t *testing.T) {
 	var docOpts mygo.DocumentsOptions[string]
-	docOpts.Command = func(mygo.MenuRole, *mygo.Document[string], *mygo.Window) bool { return false }
+	docOpts.Command = func(mygo.MenuRole, *mygo.Document[string], *mygo.Window, bool) bool { return false }
 	docOpts.DocumentFocused = func(*mygo.Document[string]) {}
 	docOpts.DocumentOpened = func(*mygo.Document[string]) {}
-	docOpts.BeforeWindowClose = func(*mygo.Window) bool { return false }
+	docOpts.BeforeWindowClose = func(*mygo.Window, bool) bool { return false }
 	docOpts.PathChange = func(*mygo.Document[string]) error { return nil }
 	docOpts.ReservePath = func(*mygo.Document[string], string) (func(), error) { return nil, nil }
 	docOpts.AfterStart = func() {}
@@ -44,7 +44,10 @@ func TestMyGoExportedLocalPatchAPIs(t *testing.T) {
 	var _ func(*mygo.Document[string], func()) func() = (*mygo.Document[string]).OnClosed
 
 	var _ func() = mygo.RefreshDocumentMenus
-	var _ func() bool = mygo.MenuActivationByKeyboard
+	var menuItem mygo.MenuItem
+	menuItem.ClickWithKeyboard = func(*mygo.MenuItem, *mygo.Window, bool) {}
+	var closeEv mygo.CloseEvent
+	_ = closeEv.Keyboard
 	var quitEv mygo.QuitEvent
 	_ = quitEv.Keyboard
 

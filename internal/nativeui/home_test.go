@@ -94,7 +94,7 @@ func TestShowHomeFromSettingsAndResumePreservesDocument(t *testing.T) {
 		app.Key(ui.Cmd, ui.KeyS)
 		app.Key(ui.Cmd, ui.KeyZ)
 		app.Key(ui.Cmd, ui.KeyF)
-		if !host.InterceptCommand(mygo.RoleSave, nativeDoc, w.win) || !host.InterceptCommand(mygo.RoleUndo, nativeDoc, w.win) {
+		if !host.InterceptCommand(mygo.RoleSave, nativeDoc, w.win, true) || !host.InterceptCommand(mygo.RoleUndo, nativeDoc, w.win, true) {
 			t.Error("hidden native document commands were not intercepted")
 		}
 		w.command(workspace.NativeCommand{ID: documentID, Command: "save", Keyboard: true})

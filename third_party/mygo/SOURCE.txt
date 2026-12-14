@@ -11,8 +11,9 @@ Superseded local patches pruned in 1.0:
 - ui/editor/lineends.go exactEnds & unchanged-text check (superseded by upstream #2836 readAllEnds & endingsOnly)
 Rebased local changes support document groups, workspace lifecycle
 (adapted to upstream Save As I/O locking, overwrite confirmation with path claims,
-and canceled quit recovery), native menu keyboard activation source and
-document history routing on macOS & Linux GTK 4, QuitEvent.Keyboard, Ctrl+Tab
+and canceled quit recovery), native menu keyboard activation callbacks
+(MenuItem.ClickWithKeyboard, DocumentsOptions.Command, DocumentsOptions.BeforeWindowClose,
+CloseEvent.Keyboard, QuitEvent.Keyboard) and document history routing on macOS & Linux GTK 4, Ctrl+Tab
 forwarding, MyGoWebView undo/redo validation, Window.CanEditContent/EditContent,
 macOS ProMotion & Metal frame pacing (preserving upstream #3405 display-link
 recreation and #2847 async glass present; ui/displaywait.go intentionally

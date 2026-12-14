@@ -135,11 +135,11 @@ func newTestDocsController(t *testing.T, opts DocumentsOptions[string]) *Documen
 				}
 				return ""
 			},
-			command: func(role MenuRole, b *docBase, win *Window) bool {
+			command: func(role MenuRole, b *docBase, win *Window, keyboard bool) bool {
 				if opts.Command == nil || b == nil {
 					return false
 				}
-				return opts.Command(role, b.ops.(*Document[string]), win)
+				return opts.Command(role, b.ops.(*Document[string]), win, keyboard)
 			},
 			focused: func(b *docBase) {
 				if opts.DocumentFocused != nil && b != nil {
@@ -391,7 +391,7 @@ func TestCloseDocumentsClosesSubsetAndBeforeWindowCloseIntercepts(t *testing.T) 
 	intercepted := 0
 	ds := newTestDocsController(t, DocumentsOptions[string]{
 		Window: func(*Document[string]) *Window { return w },
-		BeforeWindowClose: func(win *Window) bool {
+		BeforeWindowClose: func(win *Window, _ bool) bool {
 			if win == w {
 				intercepted++
 				return true
@@ -609,16 +609,18 @@ func TestDocumentMenuRoutingSnapshotAndPathChangeDisabling(t *testing.T) {
 
 	var lockPathChange bool
 	var handled []struct {
-		role MenuRole
-		id   string
+		role     MenuRole
+		id       string
+		keyboard bool
 	}
 	ds := newTestDocsController(t, DocumentsOptions[string]{
 		Window: func(*Document[string]) *Window { return w },
-		Command: func(role MenuRole, doc *Document[string], _ *Window) bool {
+		Command: func(role MenuRole, doc *Document[string], _ *Window, keyboard bool) bool {
 			handled = append(handled, struct {
-				role MenuRole
-				id   string
-			}{role: role, id: doc.ID()})
+				role     MenuRole
+				id       string
+				keyboard bool
+			}{role: role, id: doc.ID(), keyboard: keyboard})
 			return true
 		},
 		PathChange: func(*Document[string]) error {
@@ -638,15 +640,15 @@ func TestDocumentMenuRoutingSnapshotAndPathChangeDisabling(t *testing.T) {
 	docB := ds.New()
 	ds.SetActive(docA)
 
-	for _, role := range []MenuRole{RoleClose, RoleUndo, RoleRedo} {
-		performRole(role, w)
+	for i, role := range []MenuRole{RoleClose, RoleUndo, RoleRedo} {
+		performRole(role, w, i%2 == 0)
 	}
 	if len(handled) != 3 {
 		t.Fatalf("handled roles = %v, want 3", handled)
 	}
 	for i, want := range []MenuRole{RoleClose, RoleUndo, RoleRedo} {
-		if handled[i].role != want || handled[i].id != docA.ID() {
-			t.Fatalf("handled[%d] = %+v, want role=%q docA=%q (docB=%q)", i, handled[i], want, docA.ID(), docB.ID())
+		if handled[i].role != want || handled[i].id != docA.ID() || handled[i].keyboard != (i%2 == 0) {
+			t.Fatalf("handled[%d] = %+v, want role=%q docA=%q keyboard=%v (docB=%q)", i, handled[i], want, docA.ID(), i%2 == 0, docB.ID())
 		}
 	}
 
@@ -657,7 +659,7 @@ func TestDocumentMenuRoutingSnapshotAndPathChangeDisabling(t *testing.T) {
 		t.Fatal("HandlesDocumentHistory() = true for window with no document, want false")
 	}
 
-	documentRole(RoleClose, emptyWin)
+	documentRole(RoleClose, emptyWin, true)
 	onMain(func() {})
 	if _, _, _, _, _, closes := emptyNative.snapshot(); closes != 1 {
 		t.Fatalf("RoleClose on window without document closed %d times, want 1", closes)
@@ -707,33 +709,30 @@ func TestDocumentMenuRoutingSnapshotAndPathChangeDisabling(t *testing.T) {
 	}
 }
 
-func TestMenuActivationByKeyboardAndDispatchMenuActivation(t *testing.T) {
+func TestMenuActivationKeyboardCallbacksAndDispatchMenuActivation(t *testing.T) {
 	_ = useTestDocBackend(t)
 	w, _ := newTestGroupWindow(t)
 
 	var seen []bool
 	inner := &MenuItem{
 		Label: "Inner",
-		Click: func(*MenuItem, *Window) {
-			seen = append(seen, MenuActivationByKeyboard())
+		ClickWithKeyboard: func(_ *MenuItem, _ *Window, keyboard bool) {
+			seen = append(seen, keyboard)
 		},
 	}
 	outer := &MenuItem{
 		Label: "Outer",
-		Click: func(*MenuItem, *Window) {
-			seen = append(seen, MenuActivationByKeyboard())
+		ClickWithKeyboard: func(_ *MenuItem, _ *Window, keyboard bool) {
+			seen = append(seen, keyboard)
 			menuItemClicked(inner.uid, w, false)
-			seen = append(seen, MenuActivationByKeyboard())
+			seen = append(seen, keyboard)
 		},
 	}
 	_ = NewMenu([]*MenuItem{outer, inner})
 
 	platform.DispatchMenuActivation(&windowHandler{w: w}, outer.uid, true)
-	if MenuActivationByKeyboard() {
-		t.Fatal("MenuActivationByKeyboard leaked outside callback")
-	}
 	if !slices.Equal(seen, []bool{true, false, true}) {
-		t.Fatalf("nested MenuActivationByKeyboard sequence = %v, want [true false true]", seen)
+		t.Fatalf("nested ClickWithKeyboard sequence = %v, want [true false true]", seen)
 	}
 
 	seen = nil
@@ -741,6 +740,29 @@ func TestMenuActivationByKeyboardAndDispatchMenuActivation(t *testing.T) {
 	platform.DispatchMenuActivation(appHandler{}, inner.uid, false)
 	if !slices.Equal(seen, []bool{true, false}) {
 		t.Fatalf("appHandler DispatchMenuActivation sequence = %v, want [true false]", seen)
+	}
+
+	var closeKeyboards []bool
+	w2, _ := newTestGroupWindow(t)
+	ds2 := newTestDocsController(t, DocumentsOptions[string]{
+		Window: func(*Document[string]) *Window { return w2 },
+		BeforeWindowClose: func(win *Window, keyboard bool) bool {
+			if win == w2 {
+				closeKeyboards = append(closeKeyboards, keyboard)
+				return true
+			}
+			return false
+		},
+	})
+	doc := ds2.New()
+	ds2.Detach(doc)
+	closeMenu := NewMenu([]*MenuItem{{Role: RoleClose}})
+	for _, kb := range []bool{true, false} {
+		platform.DispatchMenuActivation(&windowHandler{w: w2}, closeMenu.Items()[0].uid, kb)
+		onMain(func() {})
+	}
+	if !slices.Equal(closeKeyboards, []bool{true, false}) {
+		t.Fatalf("BeforeWindowClose Keyboard = %v, want [true false]", closeKeyboards)
 	}
 
 	var willQuitKeyboard []bool

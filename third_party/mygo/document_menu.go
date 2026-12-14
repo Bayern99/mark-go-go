@@ -11,7 +11,7 @@ import (
 func hasDocuments() bool { return defaultDocKind() != nil }
 
 // documentRole performs a document's menu role, from the menu of win.
-func documentRole(role MenuRole, win *Window) {
+func documentRole(role MenuRole, win *Window, keyboard bool) {
 	k := defaultDocKind()
 	if k == nil {
 		return
@@ -45,13 +45,13 @@ func documentRole(role MenuRole, win *Window) {
 				w = FocusedWindow()
 			}
 			if w != nil {
-				w.Close()
+				onMain(func() { w.closeFrom(keyboard) })
 			}
 		}
 		return
 	}
 	captured := b
-	if captured.kind != nil && captured.kind.command != nil && captured.kind.command(role, captured, win) {
+	if captured.kind != nil && captured.kind.command != nil && captured.kind.command(role, captured, win, keyboard) {
 		return
 	}
 	go func() {

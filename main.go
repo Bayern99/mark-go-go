@@ -114,12 +114,12 @@ func main() {
 		Write: func(w io.Writer, text string) error { _, err := io.WriteString(w, text); return err },
 		Equal: func(a, b string) bool { return a == b }, Autosave: documentAutosave, NoUntitled: true,
 		Window: func(doc *mygo.Document[string]) *mygo.Window { return host.OpenWindow(doc) },
-		Command: func(role mygo.MenuRole, doc *mygo.Document[string], win *mygo.Window) bool {
-			return host.InterceptCommand(role, doc, win)
+		Command: func(role mygo.MenuRole, doc *mygo.Document[string], win *mygo.Window, keyboard bool) bool {
+			return host.InterceptCommand(role, doc, win, keyboard)
 		},
 		DocumentFocused: host.DocumentFocused, DocumentOpened: host.DocumentOpened,
 		PathChange: host.PathChangeLock, ReservePath: host.ReservePath,
-		BeforeWindowClose: func(win *mygo.Window) bool { return host.InterceptWindowClose(win) },
+		BeforeWindowClose: func(win *mygo.Window, keyboard bool) bool { return host.InterceptWindowClose(win, keyboard) },
 		AfterStart:        host.RestoreAfterStart,
 	})
 	host.SetDocuments(ds)
@@ -230,9 +230,9 @@ func recentItems(host *workspace.Service) []*mygo.MenuItem {
 	items := make([]*mygo.MenuItem, 0, len(paths)+2)
 	for i, path := range paths {
 		path, label := path, labels[i]
-		items = append(items, &mygo.MenuItem{Label: label, ToolTip: path, Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+		items = append(items, &mygo.MenuItem{Label: label, ToolTip: path, ClickWithKeyboard: func(_ *mygo.MenuItem, win *mygo.Window, keyboard bool) {
 			if w := portraitWindow(win); w != nil {
-				w.OpenRecentDocument(path, mygo.MenuActivationByKeyboard())
+				w.OpenRecentDocument(path, keyboard)
 				return
 			}
 			go func() {
@@ -344,6 +344,13 @@ func buildMenu(host *workspace.Service, genuiEnabled bool) *mygo.Menu {
 			}
 		}
 	}
+	withWindowKeyboard := func(run func(*nativeui.Window, bool)) func(*mygo.MenuItem, *mygo.Window, bool) {
+		return func(_ *mygo.MenuItem, win *mygo.Window, keyboard bool) {
+			if w := portraitWindow(win); w != nil {
+				run(w, keyboard)
+			}
+		}
+	}
 	recent := recentItems(host)
 	keepDarkSupported := supportsPDFBackground()
 	keepDarkTooltip := ""
@@ -364,11 +371,11 @@ func buildMenu(host *workspace.Service, genuiEnabled bool) *mygo.Menu {
 	for _, item := range pandocItems {
 		formatID := strings.TrimPrefix(item.ID, "export.")
 		item.Subtitle = pandocSubtitle
-		item.Click = withWindow(func(w *nativeui.Window) { w.ExportMarkdown(formatID) })
+		item.ClickWithKeyboard = withWindowKeyboard(func(w *nativeui.Window, keyboard bool) { w.ExportMarkdown(formatID, keyboard) })
 	}
 	exportItems := []*mygo.MenuItem{
-		{Label: "HTML…", Click: withWindow(func(w *nativeui.Window) { w.ExportMarkdown("markdown-html") })},
-		{Label: "PDF…", Click: withWindow(func(w *nativeui.Window) { w.ExportMarkdown("markdown-pdf") })},
+		{Label: "HTML…", ClickWithKeyboard: withWindowKeyboard(func(w *nativeui.Window, keyboard bool) { w.ExportMarkdown("markdown-html", keyboard) })},
+		{Label: "PDF…", ClickWithKeyboard: withWindowKeyboard(func(w *nativeui.Window, keyboard bool) { w.ExportMarkdown("markdown-pdf", keyboard) })},
 		mygo.Separator(),
 	}
 	exportItems = append(exportItems, pandocItems...)
@@ -391,13 +398,13 @@ func buildMenu(host *workspace.Service, genuiEnabled bool) *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout}, mygo.Separator(),
-			{Label: "Settings…", Accelerator: "CmdOrCtrl+,", Click: withWindow(func(w *nativeui.Window) { w.OpenSettings("", mygo.MenuActivationByKeyboard()) })},
+			{Label: "Settings…", Accelerator: "CmdOrCtrl+,", ClickWithKeyboard: withWindowKeyboard(func(w *nativeui.Window, keyboard bool) { w.OpenSettings("", keyboard) })},
 			mygo.Separator(), {Role: mygo.RoleServices}, mygo.Separator(), {Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(), {Role: mygo.RoleQuit},
 		}},
 		{Role: mygo.RoleFileMenu, Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleNew}, {Label: "Open…", Accelerator: "CmdOrCtrl+O", Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+			{Role: mygo.RoleNew}, {Label: "Open…", Accelerator: "CmdOrCtrl+O", ClickWithKeyboard: func(_ *mygo.MenuItem, win *mygo.Window, keyboard bool) {
 				if w := portraitWindow(win); w != nil {
-					w.OpenFiles(mygo.MenuActivationByKeyboard())
+					w.OpenFiles(keyboard)
 					return
 				}
 				go func() {
@@ -414,18 +421,18 @@ func buildMenu(host *workspace.Service, genuiEnabled bool) *mygo.Menu {
 		}},
 		{Role: mygo.RoleEditMenu},
 		{Role: mygo.RoleViewMenu, Submenu: []*mygo.MenuItem{
-			{Label: "Command Bar…", Accelerator: "CmdOrCtrl+K", Click: withWindow(func(w *nativeui.Window) { w.OpenCommandBar(mygo.MenuActivationByKeyboard()) })}, mygo.Separator(),
+			{Label: "Command Bar…", Accelerator: "CmdOrCtrl+K", ClickWithKeyboard: withWindowKeyboard(func(w *nativeui.Window, keyboard bool) { w.OpenCommandBar(keyboard) })}, mygo.Separator(),
 			{Label: "Toggle Preview / Markdown", Accelerator: "CmdOrCtrl+E", Click: withWindow(func(w *nativeui.Window) { w.ToggleMode() })},
 			{ID: genUIMenuID, Label: "GenUI", Disabled: !genuiEnabled, Type: mygo.MenuItemRadio, Click: withWindow(func(w *nativeui.Window) { w.SetMode("genui") })},
 			mygo.Separator(),
 			{Label: "Toggle Sidebar", Accelerator: "CmdOrCtrl+0", Click: withWindow(func(w *nativeui.Window) { w.ToggleSidebar() })},
 			{ID: nativeui.ResearchMenuID, Label: "Toggle Research", Disabled: true, Accelerator: "CmdOrCtrl+Alt+0", Click: withWindow(func(w *nativeui.Window) { w.ToggleResearch() })},
 			mygo.Separator(),
-			{Label: "Appearance…", Click: withWindow(func(w *nativeui.Window) { w.OpenSettings("appearance", mygo.MenuActivationByKeyboard()) })},
+			{Label: "Appearance…", ClickWithKeyboard: withWindowKeyboard(func(w *nativeui.Window, keyboard bool) { w.OpenSettings("appearance", keyboard) })},
 			{Label: "Checkpoints…", Click: withWindow(func(w *nativeui.Window) { w.OpenCheckpoints() })},
 			mygo.Separator(), {Role: mygo.RoleToggleFullScreen},
 		}},
 		{Role: mygo.RoleWindowMenu},
-		{Label: "Help", Submenu: []*mygo.MenuItem{{Label: "Keyboard Shortcuts", Click: withWindow(func(w *nativeui.Window) { w.OpenSettings("shortcuts", mygo.MenuActivationByKeyboard()) })}}},
+		{Label: "Help", Submenu: []*mygo.MenuItem{{Label: "Keyboard Shortcuts", ClickWithKeyboard: withWindowKeyboard(func(w *nativeui.Window, keyboard bool) { w.OpenSettings("shortcuts", keyboard) })}}},
 	})
 }

@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"weak"
 
 	"github.com/egoist/mygo/internal/platform"
@@ -178,6 +177,9 @@ type MenuItem struct {
 	// and Windows, win is the window whose menu bar or context menu was
 	// chosen. Other menus use the focused window, which may be nil.
 	Click func(item *MenuItem, win *Window)
+	// ClickWithKeyboard, when set, is called on the main thread with whether
+	// the item was activated from the keyboard.
+	ClickWithKeyboard func(item *MenuItem, win *Window, keyboard bool)
 
 	uid    int
 	parent *Menu
@@ -676,10 +678,6 @@ func (it *MenuItem) snapshotLocked() *platform.MenuItem {
 	return p
 }
 
-var menuActivationKeyboard atomic.Bool
-
-func MenuActivationByKeyboard() bool { return menuActivationKeyboard.Load() }
-
 // menuItemClicked runs on the main thread when the backend reports a click.
 func menuItemClicked(uid int, win *Window, keyboard bool) {
 	it := lookupMenuItem(uid)
@@ -692,15 +690,18 @@ func menuItemClicked(uid int, win *Window, keyboard bool) {
 	case MenuItemRadio:
 		it.SetChecked(true)
 	}
-	previous := menuActivationKeyboard.Swap(keyboard)
-	defer menuActivationKeyboard.Store(previous)
-	performRole(it.Role, win)
-	if it.Click != nil {
+	performRole(it.Role, win, keyboard)
+	if it.Click != nil || it.ClickWithKeyboard != nil {
 		// The context menu of a web view's page is its window's.
 		if win != nil {
 			win = win.top()
 		}
-		it.Click(it, win)
+		if it.ClickWithKeyboard != nil {
+			it.ClickWithKeyboard(it, win, keyboard)
+		}
+		if it.Click != nil {
+			it.Click(it, win)
+		}
 	}
 }
 
@@ -724,16 +725,16 @@ func nextZoom(cur float64, dir int) float64 {
 }
 
 // performRole implements roles that backends report back to Go.
-func performRole(role MenuRole, win *Window) {
+func performRole(role MenuRole, win *Window, keyboard bool) {
 	switch role {
 	case RoleQuit:
-		App.quit(MenuActivationByKeyboard())
+		App.quit(keyboard)
 		return
 	case "":
 		return
 	case RoleNew, RoleOpen, RoleSave, RoleSaveAs, RoleDuplicate, RoleRename, RoleMoveTo, RoleRevert, RoleClose, RoleUndo, RoleRedo:
 		if perform, _ := linkedDocuments(); perform != nil {
-			perform(role, win)
+			perform(role, win, keyboard)
 		}
 		return
 	}

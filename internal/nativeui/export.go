@@ -255,8 +255,8 @@ func (w *Window) ExportPDFOptions(title string) (export.Options, pdf.Options) {
 	return exportOpts, pdfOpts
 }
 
-func (w *Window) ExportMarkdown(formatID string) {
-	w.exportMarkdown(formatID, mygo.MenuActivationByKeyboard())
+func (w *Window) ExportMarkdown(formatID string, keyboard bool) {
+	w.exportMarkdown(formatID, keyboard)
 }
 
 func (w *Window) exportMarkdown(formatID string, keyboard bool) <-chan struct{} {

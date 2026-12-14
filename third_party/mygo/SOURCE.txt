@@ -17,7 +17,8 @@ forwarding, MyGoWebView undo/redo validation, Window.CanEditContent/EditContent,
 macOS ProMotion & Metal frame pacing (preserving upstream #3405 display-link
 recreation and #2847 async glass present), Context.KeyboardInput, Tester.FindText,
 ui/{path,mask,gradient}.go transformed device-scale path flattening (flattenPath /
-pathRasterScale for crisp HiDPI SVG rendering),
+pathRasterScale for crisp HiDPI SVG rendering), ui/layer.go anchored layer placement
+avoiding hidden TitleBar window controls,
 markdown.Theme.{CodeLabelSize,ListNumberSize,ImagePlaceholderSize},
 internal/rope Text.LineOf fast leaf walk, and ui/editor exact-source buffers
 (NewSourceBuffer, joinSourceCRLF, ReplaceAtVersion, ReplaceCompositionAtVersion,

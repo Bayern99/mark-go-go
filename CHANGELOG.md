@@ -9,6 +9,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [0.8.0-rc.1] - 2026-12-14
+
+0.8.0 的第一个候选版：底层框架从 MyGo v0.11.1 升级到 v1.0.0-beta.12，原生界面改为保留式、基于信号的渲染。0.8.0 正式版等 MyGo 1.0 正式发布后再出。 The first 0.8.0 release candidate moves the vendored MyGo from v0.11.1 to v1.0.0-beta.12, so the native interface now renders as a retained, signal-based UI. The 0.8.0 stable release waits for MyGo 1.0 final.
+
+### 底层框架 · Framework
+
+- **MyGo v1.0.0-beta.12（#371）**：Shell、窗口、编辑器、Feynman、GenUI、审阅与 AI 面板、Portrait 组件和导出全部迁移到保留式界面；界面状态改为信号驱动，静止时不再每帧重建界面。本地补丁（文档组与工作区生命周期、菜单键盘来源、ProMotion 帧步调、编辑器精确源码与阅读列等）全部在 v1.0.0-beta.12 上重放，并保留上游自己的测试守护补丁后的代码。 Shell, windows, editor, Feynman, GenUI, review and AI panels, Portrait components and export move to the retained UI; interface state is signal-driven and idle frames no longer rebuild the view. Local MyGo patches are replayed on v1.0.0-beta.12, and upstream's own tests now run against the patched code.
+- **全局状态清理（#372）**：32 套外观令牌改为按需构建；去掉进程级缓存与冻结在默认浅色外观的全局变量，GenUI、审阅面板的颜色随窗口外观与 Space 变化；导出偏好变化改为按窗口回调；菜单是否由键盘触发改为显式参数传递。 Look tokens are built on demand; process-wide caches and globals frozen to the default light look are gone, so GenUI and review colors follow the window's appearance and Space; export preference changes become a per-window callback, and keyboard menu activation is passed explicitly.
+
+- **Shell 状态显式化（#374）**：设置面板、对话框、从 Home 进入工作区的过渡、布景淡入淡出、源码焦点与命令栏各自改为一个显式状态和一个转换函数，不再由分散的布尔值与计数信号拼出；重新挂载时释放旧的监听，挂载前投递的回调在卸载后不再执行；生产代码不再含测试专用分支。 Settings, dialogs, the Home-to-workspace transition, scenery fades, source focus and the command bar each become one explicit state with one transition function instead of scattered flags and counter signals; remounting disposes the old watches, callbacks posted before an unmount no longer run, and production code no longer carries test-only branches.
+
+### 修复 · Fixes
+
+- **Settings 返回按钮的提示不再遮挡窗口按钮（#375）**：用键盘打开 Settings 时，"Close settings" 提示原本盖住左上角红绿灯，0.7.0 起即存在；锚定在标题栏附近的浮层现在避开窗口按钮。 The "Close settings" tooltip no longer covers the traffic lights when Settings opens from the keyboard (present since 0.7.0); anchored layers near the title bar now avoid the window controls.
+- **GenUI 深色模式（#371、#372）**：分段控件的阴影与图表、强调色在深色模式和非默认 Space 下使用对应的令牌。 GenUI segmented controls, charts and accent inks use the matching tokens in dark mode and non-default Spaces.
+- **预览图片（#372）**：图片加载完成前关闭文档或窗口不再向已关闭的窗口投递，首次加载未挂载时的图片之后也会显示。 Preview images no longer post to a closed window and still appear when their first load started unmounted.
+
+### 工程 · Engineering
+
+- **测试提速（#373）**：日常快速检查（`scripts/verify.sh fast`）的 nativeui 从约 28 秒降到约 9 秒；`go test -race ./...` 在默认 10 分钟超时内完成；整窗像素与对比度测试移到不带 race 的 `premerge`，CI 在 Linux 与 macOS 上都运行；去掉依赖墙钟的等待。 The everyday fast check for nativeui drops from about 28 s to about 9 s, `go test -race ./...` finishes within the default timeout, whole-window pixel and contrast tests move to a non-race `premerge` job on Linux and macOS, and wall-clock waits are replaced by condition waits.
+- **不再构建 Windows（#371）**：pirpc 限定 unix，移除 Pandoc 的 Windows 安装路径；应用此前已不支持 Windows。 pirpc is unix-only and the Windows Pandoc install path is removed; the app already did not support Windows.
+
 ## [0.7.0] - 2026-12-05
 
 0.7.0 正式版，包含下方 [0.7.0-rc.2]、[0.7.0-rc.1] 与 [0.6.5-rc.1] 的全部内容；在 rc.2 之后完成拟物界面收尾、临界阻尼弹簧动效与多处渲染和交互性能优化。 The 0.7.0 stable release includes everything in 0.7.0-rc.2, 0.7.0-rc.1 and 0.6.5-rc.1 below, plus the post-rc.2 layout polish, critically damped spring motion, and rendering/interaction performance improvements.

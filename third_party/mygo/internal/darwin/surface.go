@@ -574,7 +574,7 @@ func (s *surface) drawSoon(mode frameRequest) {
 			return
 		}
 		paced := mode == framePaced && s.link != 0 && s.visible()
-		s.frameNow(paced, s.clock.sampleImmediate(time.Now()), desiredFrameDuration(s.linkState.explicitFPS, s.RefreshRate()), "drawSoon")
+		s.frameNow(paced, s.clock.sampleImmediate(time.Now()), desiredFrameDuration(s.linkState.explicitFPS, s.RefreshRate()))
 	})
 }
 
@@ -613,7 +613,7 @@ func (s *surface) SetFrameRate(fps float64) {
 // draw until the renderer had a drawable.
 func (s *surface) FrameNow() {
 	if !s.w.closed {
-		s.frameNow(false, time.Time{}, 0, "deferred")
+		s.frameNow(false, time.Time{}, 0)
 	}
 }
 
@@ -628,7 +628,7 @@ func (s *surface) FrameNow() {
 // (deferred). Any frame it draws instead, paced or not, as a resize's,
 // draws what the one left would have, and the content draws that one no
 // more: deferred holds only while the last frame sent was left.
-func (s *surface) frameNow(paced bool, presentAt time.Time, frameDur time.Duration, src string) {
+func (s *surface) frameNow(paced bool, presentAt time.Time, frameDur time.Duration) {
 	s.resized = false
 	s.framePass = caPass
 	armPass()
@@ -638,7 +638,6 @@ func (s *surface) frameNow(paced bool, presentAt time.Time, frameDur time.Durati
 		Paced:         paced,
 		PresentTime:   presentAt,
 		FrameDuration: frameDur,
-		FrameSource:   src,
 	}) && paced
 }
 
@@ -1444,7 +1443,7 @@ func registerSurfaceClass() {
 				s.RequestFrame()
 				return
 			}
-			s.frameNow(false, s.clock.sampleImmediate(time.Now()), desiredFrameDuration(s.linkState.explicitFPS, s.RefreshRate()), "updateLayer")
+			s.frameNow(false, s.clock.sampleImmediate(time.Now()), desiredFrameDuration(s.linkState.explicitFPS, s.RefreshRate()))
 		}),
 		method("mygoTick:", func(self id, _ objc.SEL, link id) {
 			s := b().surfaceOf(self)
@@ -1469,7 +1468,7 @@ func registerSurfaceClass() {
 			}
 			presentAt := s.clock.sampleFromLink(now, caNow, targetTS)
 			frameDur := desiredFrameDuration(s.linkState.explicitFPS, s.RefreshRate())
-			s.frameNow(true, presentAt, frameDur, "link")
+			s.frameNow(true, presentAt, frameDur)
 		}),
 		method("mygoTimer:", func(self id, _ objc.SEL, timer id) {
 			// A closed window's view lives until its timer fires.
@@ -1477,7 +1476,7 @@ func registerSurfaceClass() {
 				s.timing = false
 				// Uncapped, the content may leave the frame to draw
 				// once the renderer can (frameSoon).
-				s.frameNow(pacing.Uncapped, s.clock.sampleImmediate(time.Now()), desiredFrameDuration(s.linkState.explicitFPS, s.RefreshRate()), "timer")
+				s.frameNow(pacing.Uncapped, s.clock.sampleImmediate(time.Now()), desiredFrameDuration(s.linkState.explicitFPS, s.RefreshRate()))
 			}
 		}),
 		method("setFrameSize:", func(self id, cmd objc.SEL, size NSSize) {

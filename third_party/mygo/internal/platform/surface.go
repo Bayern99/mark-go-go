@@ -824,9 +824,6 @@ type SurfaceEvent struct {
 	// FrameDuration is the target refresh period for a SurfaceFrame, or zero
 	// when unavailable.
 	FrameDuration time.Duration
-	// FrameSource names what triggered a SurfaceFrame, e.g. "link",
-	// "updateLayer", "drawSoon", "timer", or "deferred".
-	FrameSource string
 }
 
 // PointerKind is the kind of device of a pointer event.

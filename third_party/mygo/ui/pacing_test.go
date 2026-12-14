@@ -84,7 +84,7 @@ func TestPresentationTimestampDrivesSpringAndMetalPacing(t *testing.T) {
 		Post:    func(fn func()) { queued = append(queued, fn) },
 	}
 	surf.frameNow = func() {
-		conn.Event(platform.SurfaceEvent{Kind: platform.SurfaceFrame, FrameSource: "deferred"})
+		conn.Event(platform.SurfaceEvent{Kind: platform.SurfaceFrame})
 	}
 
 	refresh := time.Second / 120
@@ -114,7 +114,6 @@ func TestPresentationTimestampDrivesSpringAndMetalPacing(t *testing.T) {
 		Paced:         true,
 		PresentTime:   t0,
 		FrameDuration: refresh,
-		FrameSource:   "link",
 	})
 	if len(seenTimes) != 1 || !seenTimes[0].Equal(t0) {
 		t.Fatalf("frame 1 time = %v, want %v", seenTimes, t0)
@@ -132,7 +131,6 @@ func TestPresentationTimestampDrivesSpringAndMetalPacing(t *testing.T) {
 		Paced:         true,
 		PresentTime:   t1,
 		FrameDuration: refresh,
-		FrameSource:   "link",
 	})
 	// Advance exactly one 120Hz presentation tick to t2 = t1 + refresh.
 	t2 := t1.Add(refresh)
@@ -141,7 +139,6 @@ func TestPresentationTimestampDrivesSpringAndMetalPacing(t *testing.T) {
 		Paced:         true,
 		PresentTime:   t2,
 		FrameDuration: refresh,
-		FrameSource:   "link",
 	})
 	if len(seenTimes) < 2 || !seenTimes[len(seenTimes)-1].Equal(t2) {
 		t.Fatalf("frame 3 time = %v, want %v", seenTimes, t2)
@@ -161,7 +158,6 @@ func TestPresentationTimestampDrivesSpringAndMetalPacing(t *testing.T) {
 		Paced:         true,
 		PresentTime:   t3,
 		FrameDuration: refresh,
-		FrameSource:   "link",
 	}) {
 		t.Fatalf("expected tick t3 to defer while GPU busy")
 	}
@@ -170,7 +166,6 @@ func TestPresentationTimestampDrivesSpringAndMetalPacing(t *testing.T) {
 		Paced:         true,
 		PresentTime:   t4,
 		FrameDuration: refresh,
-		FrameSource:   "link",
 	}) {
 		t.Fatalf("expected tick t4 to stay deferred while GPU busy")
 	}
@@ -195,7 +190,6 @@ func TestPresentationTimestampDrivesSpringAndMetalPacing(t *testing.T) {
 		Paced:         false,
 		PresentTime:   t5,
 		FrameDuration: refresh,
-		FrameSource:   "updateLayer",
 	})
 	if gpuStub.lastPacing != 0 {
 		t.Fatalf("unpaced updateLayer Metal pacing = %v, want 0", gpuStub.lastPacing)

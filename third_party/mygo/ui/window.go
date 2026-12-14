@@ -318,7 +318,6 @@ type windowHost struct {
 	wait          *displayWait
 	frameAt       time.Time
 	deferredDur   time.Duration
-	deferredSrc   string
 	deferredFrame bool
 	framePacing   time.Duration
 }
@@ -516,7 +515,7 @@ func (h *windowHost) event(ev platform.SurfaceEvent) bool {
 		if at.IsZero() {
 			at = time.Now()
 		}
-		if ev.Paced && h.waitDisplay(at, ev.FrameDuration, ev.FrameSource) {
+		if ev.Paced && h.waitDisplay(at, ev.FrameDuration) {
 			return true
 		}
 		h.drawsNow()

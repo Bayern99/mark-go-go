@@ -36,7 +36,6 @@ type displayWait struct {
 	on      displayWaiter
 	at      time.Time
 	dur     time.Duration
-	src     string
 	wake    func()
 	ready   func()
 	// refresh paces the frames drawn in memory on a surface that shows
@@ -137,7 +136,7 @@ func (h *windowHost) waiter() displayWaiter {
 // the main thread, as for a drawable the display holds most of a refresh,
 // the frame draws once it can, built with the input that came meanwhile,
 // at the time it was asked for, so that what moves keeps its pace.
-func (h *windowHost) waitDisplay(at time.Time, dur time.Duration, src string) bool {
+func (h *windowHost) waitDisplay(at time.Time, dur time.Duration) bool {
 	w := h.waiter()
 	if _, paced := h.conn.Surface.(platform.PacedSurface); w == nil || !paced || h.conn.Post == nil {
 		return false
@@ -157,9 +156,6 @@ func (h *windowHost) waitDisplay(at time.Time, dur time.Duration, src string) bo
 		if dur > 0 {
 			d.dur = dur
 		}
-		if src != "" {
-			d.src = src
-		}
 		return true
 	}
 	if d.wake == nil {
@@ -171,7 +167,6 @@ func (h *windowHost) waitDisplay(at time.Time, dur time.Duration, src string) bo
 			if p, ok := h.conn.Surface.(platform.PacedSurface); ok {
 				h.frameAt = d.at
 				h.deferredDur = d.dur
-				h.deferredSrc = d.src
 				h.deferredFrame = true
 				p.FrameNow()
 			}
@@ -181,7 +176,7 @@ func (h *windowHost) waitDisplay(at time.Time, dur time.Duration, src string) bo
 	if w.Ready(d.wake) {
 		return false
 	}
-	d.waiting, d.on, d.at, d.dur, d.src = true, w, at, dur, src
+	d.waiting, d.on, d.at, d.dur = true, w, at, dur
 	return true
 }
 

@@ -45,6 +45,23 @@ func TestCIRaceMatrixCoversEveryVerifyGroup(t *testing.T) {
 	}
 }
 
+func TestCIPremergeCoversLinuxAndMacOS(t *testing.T) {
+	ci := readCI(t)
+	_, after, ok := strings.Cut(ci, "\n  premerge:\n")
+	if !ok {
+		t.Fatal("ci.yml has no premerge job")
+	}
+	block := after
+	if idx := regexp.MustCompile(`\n  [a-zA-Z0-9_-]+:\n`).FindStringIndex(after); idx != nil {
+		block = after[:idx[0]]
+	}
+	for _, want := range []string{"ubuntu-24.04", "macos-15", "timeout-minutes:", "scripts/verify.sh premerge"} {
+		if !strings.Contains(block, want) {
+			t.Errorf("ci.yml premerge job missing %q", want)
+		}
+	}
+}
+
 func readCI(t *testing.T) string {
 	t.Helper()
 	b, err := os.ReadFile(".github/workflows/ci.yml")

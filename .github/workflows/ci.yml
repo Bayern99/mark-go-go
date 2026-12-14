@@ -37,9 +37,15 @@ jobs:
       - run: scripts/verify.sh checks
 
   premerge:
-    name: Pre-merge tests (non-race)
-    runs-on: ubuntu-24.04
+    name: Pre-merge tests (non-race, ${{ matrix.label }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: Linux, runner: ubuntu-24.04 }
+          - { label: macOS, runner: macos-15 }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

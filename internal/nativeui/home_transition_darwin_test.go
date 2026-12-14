@@ -79,7 +79,8 @@ func checkPresentedWorkspace(t *testing.T, present func(*workspace.Service, cont
 	var started bool
 	mygo.RunOnMain(func() {
 		app.Frame()
-		started = w.shell.homeEntryPhase.Peek().active() && w.shell.homeEntryPlate.Peek() != nil
+		st := w.shell.homeEntry.Peek()
+		started = st.phase.active() && st.plate != nil
 	})
 	if !started {
 		t.Fatal("service FromHome presentation did not start after the Workspace frame")
@@ -152,22 +153,24 @@ func checkHomeWorkspaceEntryInput(t *testing.T, keyboard bool) {
 		if w.snapshot.Page != workspace.WindowPageWorkspace {
 			return false
 		}
-		if w.shell.homeEntryPhase.Peek() == entryQueued {
+		st := w.shell.homeEntry.Peek()
+		if st.phase == entryQueued {
 			if !keyboard && w.shell.shownPlate == nil {
 				t.Error("pointer presentation lost the shown plate before drawing")
 			}
 			app.Frame()
+			st = w.shell.homeEntry.Peek()
 		}
-		started = started || w.shell.homeEntryPhase.Peek().active() || w.shell.homeEntryPlate.Peek() != nil
-		return w.shell.homeEntryPhase.Peek() != entryQueued && w.shell.homeEntryPhase.Peek() != entryWaiting
+		started = started || st.phase.active() || st.plate != nil
+		return st.phase != entryQueued && st.phase != entryWaiting
 	})
 	if keyboard && started {
 		t.Error("keyboard Return played the photographic entry fade")
 	}
 	if !keyboard && !started {
 		mygo.RunOnMain(func() {
-			phase := w.shell.homeEntryPhase.Peek()
-			t.Errorf("pointer click did not play the photographic entry fade: active %v plate %v pending %v hold %v keyboard %v opacity %v", phase.active(), w.shell.homeEntryPlate.Peek() != nil, phase == entryQueued, phase == entryWaiting, w.shell.homeEntryKeyboard, w.shell.homeEntryOpacity)
+			st := w.shell.homeEntry.Peek()
+			t.Errorf("pointer click did not play the photographic entry fade: active %v plate %v pending %v hold %v keyboard %v opacity %v", st.phase.active(), st.plate != nil, st.phase == entryQueued, st.phase == entryWaiting, st.keyboard, st.opacity)
 		})
 	}
 }

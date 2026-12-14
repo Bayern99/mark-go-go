@@ -53,7 +53,7 @@ func TestHomeWorkspaceEntryRealPlateFileContrast(t *testing.T) {
 				shell.queueHomeWorkspaceEntry()
 				showHomeWorkspaceEntryTarget(&model)
 				app.Frame()
-				if !shell.homeEntryPhase.Peek().active() || shell.homeEntryPlate.Peek() == nil {
+				if st := shell.homeEntry.Peek(); !st.phase.active() || st.plate == nil {
 					t.Fatal("real plate did not start the pointer entry")
 				}
 				assertHomeEntryFileContrast(t, app, model.Navigation.Entries, tok.Colors.Ink2, "opening")

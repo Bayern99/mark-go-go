@@ -202,12 +202,7 @@ type Shell struct {
 	workspaceCoverEnabled                   ui.Reader[bool]
 	workspaceCover                          *ui.Signal[*ui.Bitmap]
 	workspaceThumbLimit                     *ui.Signal[ui.Point]
-	homeEntryKeyboard                       bool
-	homeEntryPhase                          *ui.Signal[entryPhase]
-	homeEntryOpacity                        float32
-	homeEntrySpace                          portrait.Space
-	homeEntryDark                           bool
-	homeEntryPlate                          *ui.Signal[*ui.Bitmap]
+	homeEntry                               *ui.Signal[homeEntryState]
 	homeEntryAnimCmd                        *ui.Signal[animCmd]
 
 	spaceKeyboard  bool
@@ -320,8 +315,7 @@ func initShell(s *Shell) {
 	s.workspaceCoverEnabled = ui.NewSignal(false)
 	s.workspaceCover = ui.NewSignal[*ui.Bitmap](nil)
 	s.workspaceThumbLimit = ui.NewSignal(ui.Point{})
-	s.homeEntryPhase = ui.NewSignal(entryIdle)
-	s.homeEntryPlate = ui.NewSignal[*ui.Bitmap](nil)
+	s.homeEntry = ui.NewSignal(homeEntryState{})
 	s.sceneryFade = ui.NewSignal(sceneryFadeState{})
 	s.leftAnimCmd = ui.NewSignal(animCmd{})
 	s.rightAnimCmd = ui.NewSignal(animCmd{})
@@ -619,7 +613,7 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 			dark:         portrait.TokensOf(c).Dark,
 			settingsOpen: s.settingsPanel.Get().phase.open(),
 			sysPrefs:     c.Preferences(),
-			phase:        s.homeEntryPhase.Get(),
+			phase:        s.homeEntry.Get().phase,
 		}
 	}, func(k, _ homeEntryKey) {
 		if s.mountedCtx != c {
@@ -668,7 +662,7 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 			workspaceCoverEnabled: s.workspaceCoverEnabled.Get(),
 			thumbLimit:            s.workspaceThumbLimit.Get(),
 			welcomeFits:           sz.Width >= portrait.Shell.WelcomeMinWidth && sz.Height >= portrait.Shell.WelcomeMinHeight,
-			entryIdle:             s.homeEntryPhase.Get() == entryIdle,
+			entryIdle:             s.homeEntry.Get().phase == entryIdle,
 		}
 	}, func(_, _ plateSyncKey) {
 		if s.mountedCtx != c {
@@ -688,13 +682,14 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 	})
 
 	ui.Watch(homeEntryAnim.Get, func(op, _ float32) {
-		if s.mountedCtx != c || !s.homeEntryPhase.Peek().active() {
+		if s.mountedCtx != c || !s.homeEntry.Peek().phase.active() {
 			return
 		}
-		s.homeEntryOpacity = op
-		if op <= 0 && homeEntryAnim.Settled() {
-			s.finishHomeWorkspaceEntry()
-		}
+		s.applyHomeEntry(homeEntryEvent{
+			kind:    entryEventSetOpacity,
+			opacity: op,
+			settled: homeEntryAnim.Settled(),
+		})
 	})
 
 	ui.Watch(rightAnim.Get, func(v, _ float32) {
@@ -1063,13 +1058,13 @@ func (s *Shell) restoreSettingsFocus(target settingsReturnTarget) {
 func (s *Shell) syncHomeEntry(c *ui.Context, page workspace.WindowPage, space portrait.Space) {
 	if page == workspace.WindowPageWorkspace {
 		s.prepareHomeWorkspaceEntry(c, space)
-	} else if s.homeEntryPlate.Peek() != nil {
+	} else if st := s.homeEntry.Peek(); st.plate != nil {
 		if page == workspace.WindowPageHome {
 			s.clearHomeWorkspaceEntry()
 		} else {
 			s.releasePlates()
 		}
-	} else if phase := s.homeEntryPhase.Peek(); phase != entryIdle && (page != workspace.WindowPageHome || phase.active()) {
+	} else if st.phase != entryIdle && (page != workspace.WindowPageHome || st.phase.active()) {
 		s.clearHomeWorkspaceEntry()
 	}
 }
@@ -1110,7 +1105,7 @@ func (s *Shell) syncPlates(c *ui.Context) {
 		if s.plateStore != nil {
 			s.plateStore.SetWindowActive(s.WindowID)
 		}
-	case s.homeEntryPhase.Peek() == entryIdle:
+	case s.homeEntry.Peek().phase == entryIdle:
 		s.releasePlates()
 	}
 	s.plateAwaiting.Set(plateAwaiting)
@@ -1122,7 +1117,7 @@ func (s *Shell) syncPlates(c *ui.Context) {
 		s.homeFocus.Set(true)
 	}
 	s.showCover.Set(showCover)
-	if page != workspace.WindowPageHome && s.homeEntryPhase.Peek() == entryIdle {
+	if page != workspace.WindowPageHome && s.homeEntry.Peek().phase == entryIdle {
 		s.shownPlate = nil
 		s.clearSceneryFromPlate()
 	}

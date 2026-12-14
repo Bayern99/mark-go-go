@@ -727,8 +727,8 @@ func (s *Shell) syncWindowActivePlates(space portrait.Space, plate *ui.Bitmap) {
 		active[count] = plates.Key{Base: fade.from.PlateBase, Dark: fade.fromDark}
 		count++
 	}
-	if s.homeEntryOpacity > 0 && s.homeEntryPlate.Peek() != nil && count < len(active) {
-		active[count] = plates.Key{Base: s.homeEntrySpace.PlateBase, Dark: s.homeEntryDark}
+	if st := s.homeEntry.Peek(); st.opacity > 0 && st.plate != nil && count < len(active) {
+		active[count] = plates.Key{Base: st.space.PlateBase, Dark: st.dark}
 		count++
 	}
 	s.plateStore.SetWindowActive(s.WindowID, active[:count]...)

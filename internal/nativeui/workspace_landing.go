@@ -55,7 +55,7 @@ func (s *Shell) workspaceBackdrop() {
 			case full != nil && painted == full && s.platePainted != full:
 				s.platePainted = full
 				c.Post(s.releaseWorkspaceCover)
-			case full != nil && painted != nil && painted != full && s.homeEntryPhase.Peek() == entryIdle:
+			case full != nil && painted != nil && painted != full && s.homeEntry.Peek().phase == entryIdle:
 				w, h := full.Size()
 				limit := ui.Point{X: float32(w) / 2, Y: float32(h) / 2}
 				c.Post(func() {

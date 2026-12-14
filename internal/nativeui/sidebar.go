@@ -58,8 +58,8 @@ func (s *Shell) sidebar(a Actions, docked bool) {
 		sidebarRootBaseStyle,
 		style.ZIndex(0),
 		style.Dynamic(func() style.Attr {
-			if s.homeEntryPhase.Get().active() {
-				tok := portrait.Resolve(s.homeEntrySpace, portrait.TokensOf(c).Dark)
+			if st := s.homeEntry.Get(); st.phase.active() {
+				tok := portrait.Resolve(st.space, portrait.TokensOf(c).Dark)
 				return tok.Space.Scenery(tok.Dark).Attr(false)
 			}
 			return ui.GradientFill(nil)

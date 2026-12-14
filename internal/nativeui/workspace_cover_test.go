@@ -50,13 +50,13 @@ func TestWorkspaceCoverReusesHomePlateAndReleasesItWhenADocumentOpens(t *testing
 			if !shell.workspaceCoverEnabled.Peek() || shell.workspaceCover.Peek() != plate || store.ReservedFullCount() != 0 {
 				t.Fatal("the first workspace frame did not reuse the Home plate")
 			}
-			if shell.homeEntryPhase.Peek().active() == tc.prefs.ReduceMotion {
+			if shell.homeEntry.Peek().phase.active() == tc.prefs.ReduceMotion {
 				t.Fatal("Home transition did not respect Reduce Motion")
 			}
 			app.Advance(portrait.Motion.Scenery + 20*time.Millisecond)
-			if shell.homeEntryPhase.Peek().active() || shell.workspaceCover.Peek() != plate || store.WindowFullCount(shell.WindowID) != 1 {
+			if shell.homeEntry.Peek().phase.active() || shell.workspaceCover.Peek() != plate || store.WindowFullCount(shell.WindowID) != 1 {
 				t.Fatalf("after the transition: active=%t, reused=%t, cached=%d",
-					shell.homeEntryPhase.Peek().active(), shell.workspaceCover.Peek() == plate, store.WindowFullCount(shell.WindowID))
+					shell.homeEntry.Peek().phase.active(), shell.workspaceCover.Peek() == plate, store.WindowFullCount(shell.WindowID))
 			}
 			model.Workspace.ActiveID = "notes"
 			model.Workspace.Documents = []workspace.DocumentInfo{{ID: "notes", Name: "Notes.md", ViewMode: "preview"}}

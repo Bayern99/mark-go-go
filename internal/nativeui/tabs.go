@@ -449,7 +449,7 @@ func (s *Shell) documents(a Actions, viewport func() float32) {
 								}),
 							)
 							label := st.label
-							dynamicTooltip(dot, func() string { return label })
+							portrait.DynamicTooltip(dot, func() string { return label })
 						}
 					})
 
@@ -471,7 +471,7 @@ func (s *Shell) documents(a Actions, viewport func() float32) {
 								)
 							}),
 						)
-					dynamicTooltip(closeTab, closeLabel)
+					portrait.DynamicTooltip(closeTab, closeLabel)
 					closeTab.OnClick(func() {
 						if a.CloseDocument != nil {
 							s.pendingActivation = nil

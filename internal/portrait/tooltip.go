@@ -28,16 +28,7 @@ func Tooltip(anchor ui.Element, text string, keys ...string) ui.Element {
 		description += " (" + strings.Join(keys, " ") + ")"
 	}
 	ui.TooltipBase(anchor, description, func(tip ui.Element) {
-		tip.Label(text).Style(tooltipBaseStyle, DynamicStyle(func(tok *Tokens) s.Attr {
-			fill, ink := tok.Theme.Inverse, tok.Theme.InverseText
-			if !fill.IsSet() || fill == s.Transparent {
-				fill = tok.Colors.Ink
-			}
-			if !ink.IsSet() || ink == s.Transparent {
-				ink = tok.Colors.Paper
-			}
-			return s.Of(s.Background(fill), s.TextColor(ink))
-		}), Overlays.Tooltip.AttrFunc(anchor.FocusVisible))
+		tip.Label(text).Style(tooltipStyle(anchor))
 		tip.Children(func() {
 			if len(keys) == 0 {
 				ui.Text(text)
@@ -50,4 +41,27 @@ func Tooltip(anchor ui.Element, text string, keys ...string) ui.Element {
 		})
 	})
 	return anchor
+}
+
+func DynamicTooltip(anchor ui.Element, text func() string) ui.Element {
+	ui.TooltipBase(anchor, text, func(tip ui.Element) {
+		tip.Label(text).Style(tooltipStyle(anchor))
+		tip.Children(func() {
+			ui.Text(text)
+		})
+	})
+	return anchor
+}
+
+func tooltipStyle(anchor ui.Element) s.Attr {
+	return s.Of(tooltipBaseStyle, DynamicStyle(func(tok *Tokens) s.Attr {
+		fill, ink := tok.Theme.Inverse, tok.Theme.InverseText
+		if !fill.IsSet() || fill == s.Transparent {
+			fill = tok.Colors.Ink
+		}
+		if !ink.IsSet() || ink == s.Transparent {
+			ink = tok.Colors.Paper
+		}
+		return s.Of(s.Background(fill), s.TextColor(ink))
+	}), Overlays.Tooltip.AttrFunc(anchor.FocusVisible))
 }

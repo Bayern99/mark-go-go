@@ -105,3 +105,30 @@ func TestRadioKeepsTheReaderSize(t *testing.T) {
 	}
 	uitest.AssertReactiveClean(t, tt)
 }
+
+func TestSegmentedWithSpecResolvesSurfacesFromTheWindowLook(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		var tracks, capsules []bool
+		chosen := ui.NewSignal(0)
+		tt := ui.NewTesterWith(func() {
+			portrait.SetTheme(portrait.DefaultSpace, dark)
+			portrait.SegmentedWithSpec(chosen, []string{"One", "Two"}, "Choice", portrait.SegmentedSpec{
+				Track: func(tok *portrait.Tokens) portrait.Surface {
+					tracks = append(tracks, tok.Dark)
+					return tok.Materials.Track
+				},
+				Capsule: func(tok *portrait.Tokens) portrait.Surface {
+					capsules = append(capsules, tok.Dark)
+					return tok.Materials.Raised
+				},
+			})
+		}, 260, 80, ui.TesterOptions{Dark: dark})
+		tt.Frame()
+		if len(tracks) == 0 || len(capsules) == 0 {
+			t.Fatalf("dark=%v: surfaces never resolved (track %v, capsule %v)", dark, tracks, capsules)
+		}
+		if tracks[len(tracks)-1] != dark || capsules[len(capsules)-1] != dark {
+			t.Errorf("dark=%v: track resolved for dark=%v, capsule for dark=%v", dark, tracks[len(tracks)-1], capsules[len(capsules)-1])
+		}
+	}
+}

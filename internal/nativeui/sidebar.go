@@ -470,7 +470,7 @@ func (s *Shell) space(a Actions) {
 			return style.Hover(style.Background(tok.Materials.GlassHover))
 		}),
 	)
-	dynamicTooltip(switcher, metaFn)
+	portrait.DynamicTooltip(switcher, metaFn)
 	switcher.Children(func() {
 		ui.Box().Style(
 			style.Width(portrait.Shell.Swatch), style.Height(portrait.Shell.Swatch), style.Radius(portrait.Radii.XS), style.NoShrink(true),

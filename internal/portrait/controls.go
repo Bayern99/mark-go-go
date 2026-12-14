@@ -311,16 +311,16 @@ func (seg *Segments) SegmentKey(key, title, label string, selected func() bool) 
 }
 
 func (seg *Segments) Capsule(owner ui.Element, selected func() bool) {
-	capsule(owner, selected, seg.group, Radii.Segment, func(tok *Tokens) s.Attr { return tok.paperCapsuleAttr })
+	capsule(selected, seg.group, Radii.Segment, func(tok *Tokens) s.Attr { return tok.paperCapsuleAttr })
 }
 
 func RowCapsule(owner ui.Element, selected func() bool, group string) {
-	capsule(owner, selected, group, Radii.M, func(tok *Tokens) s.Attr { return tok.paperCapsuleAttr })
+	capsule(selected, group, Radii.M, func(tok *Tokens) s.Attr { return tok.paperCapsuleAttr })
 }
 
 func RowWash(owner ui.Element, selected func() bool, group string) {
 	owner.Group()
-	capsule(owner, selected, group, Radii.M, func(tok *Tokens) s.Attr { return tok.echoAttr })
+	capsule(selected, group, Radii.M, func(tok *Tokens) s.Attr { return tok.echoAttr })
 	ui.Show(selected, func() {
 		ui.Row().Key("echo-hover").Style(echoHoverStyle, DynamicStyle(func(tok *Tokens) s.Attr {
 			return s.Of(
@@ -331,7 +331,7 @@ func RowWash(owner ui.Element, selected func() bool, group string) {
 	})
 }
 
-func capsule(_ ui.Element, selected func() bool, group string, radius float32, surface func(*Tokens) s.Attr) {
+func capsule(selected func() bool, group string, radius float32, surface func(*Tokens) s.Attr) {
 	var trans s.Attr
 	if group != "" {
 		trans = CapsuleTransition(JoinKey("capsule:", group))

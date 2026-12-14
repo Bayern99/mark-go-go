@@ -973,10 +973,6 @@ func (w *Window) syncActiveDocumentState(docID string) {
 }
 
 func (w *Window) View() {
-	w.mountView()
-}
-
-func (w *Window) mountView() {
 	if w.ctx == nil {
 		return
 	}

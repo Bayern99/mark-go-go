@@ -1164,7 +1164,7 @@ func (p *panel) heading() {
 		}
 		return status
 	}
-	dynamicTooltip(text(portrait.Type.Small, "Research").Style(style.FontWeight(600), style.TextColor(style.Palette.Text), style.MaxLines(1)), tipText)
+	portrait.DynamicTooltip(text(portrait.Type.Small, "Research").Style(style.FontWeight(600), style.TextColor(style.Palette.Text), style.MaxLines(1)), tipText)
 	ui.Show(func() bool { return statusSig.Get() == statusWorking }, func() {
 		portrait.Spinner("Feynman is working")
 		ui.Text(func() string {
@@ -1185,7 +1185,7 @@ func (p *panel) heading() {
 			status, _ := researchStatusLook(readinessSig.Get().State, statusOrOffline(statusSig.Get()), portrait.TokensOf(c))
 			return status
 		})
-		dynamicTooltip(dot, tipText)
+		portrait.DynamicTooltip(dot, tipText)
 	})
 	ui.Row().Style(style.Grow(1))
 }

@@ -97,14 +97,6 @@ var (
 		s.MaxLines(1),
 		s.Ellipsis("…"),
 	)
-	dynamicTooltipShadows = portrait.Shadows{{Y: 2, Blur: 8, Color: s.RGBA(0, 0, 0, 0.2)}}
-	dynamicTooltipStyle   = s.Of(
-		s.MaxWidth(portrait.Form.MenuMax),
-		s.Padding(portrait.Form.LabelGap, portrait.Form.PadX),
-		s.Radius(portrait.Radii.S),
-		portrait.Type.Meta.Attr(),
-		dynamicTooltipShadows.Attr(),
-	)
 )
 
 func (p *panel) ensureSignals() {
@@ -475,7 +467,7 @@ func (p *panel) proposalPicker(tabs []proposalTab) {
 			}
 		})
 		trigger := portrait.Select(sel, options, portrait.SelectSpec{Label: "Change proposal documents", Width: portrait.Form.SelectMax})
-		dynamicTooltip(trigger, func() string {
+		portrait.DynamicTooltip(trigger, func() string {
 			cur := p.selectedSig.Get()
 			for _, tab := range tabs {
 				if tab.key == cur {
@@ -500,25 +492,6 @@ func (p *panel) proposalPicker(tabs []proposalTab) {
 			})
 		}
 	}).Label("Change proposal documents")
-}
-
-func dynamicTooltip(anchor ui.Element, text func() string) ui.Element {
-	ui.TooltipBase(anchor, text, func(tip ui.Element) {
-		tip.Label(text).Style(dynamicTooltipStyle, portrait.DynamicStyle(func(tok *portrait.Tokens) s.Attr {
-			fill, ink := tok.Theme.Inverse, tok.Theme.InverseText
-			if !fill.IsSet() || fill == s.Transparent {
-				fill = tok.Colors.Ink
-			}
-			if !ink.IsSet() || ink == s.Transparent {
-				ink = tok.Colors.Paper
-			}
-			return s.Of(s.Background(fill), s.TextColor(ink))
-		}), portrait.Overlays.Tooltip.AttrFunc(anchor.FocusVisible))
-		tip.Children(func() {
-			ui.Text(text)
-		})
-	})
-	return anchor
 }
 
 func proposalTargets(d workspace.DocumentInfo, p review.ChangeProposal) bool {

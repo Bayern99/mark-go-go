@@ -52,7 +52,7 @@ func (s *Shell) navigationToggle(a Actions) {
 			style.Top(top),
 			style.ZIndex(2),
 		)
-	dynamicTooltip(toggle, hint)
+	portrait.DynamicTooltip(toggle, hint)
 	toggle.ObserveInput(func(ev ui.InputEvent) {
 		if ev.Kind == ui.InputKeyDown && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
 			s.leftKeys.Flip()

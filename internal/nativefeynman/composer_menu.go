@@ -104,7 +104,7 @@ func menuTrigger(key, label string, title func() string, hint func() string, ico
 			}),
 		)
 	if hint != nil {
-		dynamicTooltip(b, func() string {
+		portrait.DynamicTooltip(b, func() string {
 			if open() {
 				return ""
 			}

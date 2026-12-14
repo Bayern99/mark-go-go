@@ -2,6 +2,7 @@ package portrait_test
 
 import (
 	"image"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -608,4 +609,70 @@ func TestHoverAndPressReleaseLeaveZeroGhostTrail(t *testing.T) {
 		}
 		uitest.AssertReactiveClean(t, tt)
 	})
+}
+
+func TestButtonSelectedFuncFollowsItsSignalAsSelectedDoes(t *testing.T) {
+	face := func(tt *ui.Tester, label string) []uint32 {
+		t.Helper()
+		info, ok := tt.AccessByRole(ui.RoleButton, label)
+		if !ok {
+			t.Fatalf("no button %q", label)
+		}
+		r := info.Bounds
+		return region(tt.Image(), ui.Rect{X: r.X + 2, Y: r.Y + 2, W: 4, H: r.H - 4})
+	}
+	static := func(selected bool) []uint32 {
+		tt := ui.NewTester(onChrome(func() {
+			portrait.ButtonWith("", "Toggle", portrait.ButtonSpec{Look: portrait.Quiet, Leading: portrait.IconSidebar, Selected: selected})
+		}), 200, 120)
+		tt.Frame()
+		return face(tt, "Toggle")
+	}
+	on := ui.NewSignal(false)
+	tt := ui.NewTester(onChrome(func() {
+		portrait.ButtonWith("", "Toggle", portrait.ButtonSpec{Look: portrait.Quiet, Leading: portrait.IconSidebar, SelectedFunc: on.Get})
+	}), 200, 120)
+	tt.Frame()
+	for _, selected := range []bool{false, true, false} {
+		on.Set(selected)
+		tt.Frame()
+		info, _ := tt.AccessByRole(ui.RoleButton, "Toggle")
+		if info.Checked != selected {
+			t.Fatalf("selected=%v: accessible Checked = %v", selected, info.Checked)
+		}
+		if got, want := face(tt, "Toggle"), static(selected); !slices.Equal(got, want) {
+			t.Errorf("selected=%v: SelectedFunc face differs from Selected's", selected)
+		}
+	}
+}
+
+func TestGlyphDynamicPaintsVectorIconsInItsTokenColor(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		tok := portrait.Resolve(portrait.DefaultSpace, dark)
+		want := tok.Tones.Danger.Ink
+		tt := ui.NewTesterWith(onChromeLook(tok, func() {
+			portrait.GlyphDynamic(portrait.IconGear, 48, func(t *portrait.Tokens) style.Color { return t.Tones.Danger.Ink })
+		}), 160, 160, ui.TesterOptions{Dark: dark})
+		tt.Frame()
+		img := tt.Image()
+		near := 0
+		for y := 40; y < 88; y++ {
+			for x := 40; x < 88; x++ {
+				c := img.RGBAAt(x, y)
+				if absDiff(c.R, want.R)+absDiff(c.G, want.G)+absDiff(c.B, want.B) < 24 {
+					near++
+				}
+			}
+		}
+		if near < 20 {
+			t.Errorf("dark=%v: only %d pixels in the danger ink %v", dark, near, want)
+		}
+	}
+}
+
+func absDiff(a, b uint8) int {
+	if a > b {
+		return int(a - b)
+	}
+	return int(b - a)
 }

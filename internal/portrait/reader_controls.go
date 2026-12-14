@@ -102,7 +102,7 @@ func DateField(date *ui.Signal[time.Time], label string) ui.Element {
 }
 
 type SegmentedSpec struct {
-	Track, Capsule Surface
+	Track, Capsule func(*Tokens) Surface
 	Group          string
 }
 
@@ -115,7 +115,7 @@ func Segmented(selected *ui.Signal[int], options []string, label string) ui.Elem
 }
 
 func SegmentedWithSpec(selected *ui.Signal[int], options []string, label string, spec SegmentedSpec) ui.Element {
-	return segmentedWith(selected, options, label, spec.Track.Attr(), spec.Capsule.Attr(), spec.Group)
+	return segmentedWith(selected, options, label, SurfaceStyle(spec.Track), SurfaceStyle(spec.Capsule), spec.Group)
 }
 
 func segmentedWith(selected *ui.Signal[int], options []string, label string, trackAttr, capsuleAttr s.Attr, group string) ui.Element {

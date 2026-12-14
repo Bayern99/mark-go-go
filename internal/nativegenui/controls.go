@@ -950,9 +950,13 @@ type chosenSegment string
 
 func segments(chosen *ui.Signal[int], labels []string, block bool, group chosenSegment) {
 	track := portrait.SegmentedWithSpec(chosen, labels, "Choice", portrait.SegmentedSpec{
-		Group:   string(group),
-		Track:   portrait.Surface{From: s.Palette.Text.Alpha(0.08), To: s.Palette.Text.Alpha(0.08), Shadows: portrait.Shadows{{Inset: true, Y: 1, Blur: 2, Color: defaultTokens.Reader.TrackShade}}},
-		Capsule: portrait.Surface{From: s.Palette.Background, To: s.Palette.Background, Shadows: portrait.Shadows{{Y: 1, Blur: 2, Color: defaultTokens.Reader.RaisedShade}, {Spread: 0.5, Color: s.Palette.Text.Alpha(0.10)}}},
+		Group: string(group),
+		Track: func(tok *portrait.Tokens) portrait.Surface {
+			return portrait.Surface{From: s.Palette.Text.Alpha(0.08), To: s.Palette.Text.Alpha(0.08), Shadows: portrait.Shadows{{Inset: true, Y: 1, Blur: 2, Color: tok.Reader.TrackShade}}}
+		},
+		Capsule: func(tok *portrait.Tokens) portrait.Surface {
+			return portrait.Surface{From: s.Palette.Background, To: s.Palette.Background, Shadows: portrait.Shadows{{Y: 1, Blur: 2, Color: tok.Reader.RaisedShade}, {Spread: 0.5, Color: s.Palette.Text.Alpha(0.10)}}}
+		},
 	}).Style(s.MinWidth(0), s.Align(s.Stretch))
 	if block {
 		track.Style(s.Width(s.Fill), s.AlignSelf(s.Stretch), s.Columns(s.Repeat(len(labels), s.Fr(1))))

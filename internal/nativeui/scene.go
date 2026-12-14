@@ -14,10 +14,9 @@ func SceneWindow(snapshot workspace.WorkspaceSnapshot, navigation workspace.NavS
 	if space.Name == "" {
 		space = portrait.DefaultSpace
 	}
-	w := newWindow(nil)
+	w := newWindow(noopWindowHost{folders: folders})
 	w.snapshot = snapshot
 	w.navigation = navigation
-	w.sceneFolders = folders
 	w.ctx = context.Background()
 	w.sceneSpace = space
 	w.sceneDark = dark
@@ -74,12 +73,8 @@ func (w *Window) SceneDialog(kind string) bool {
 
 func (w *Window) DrawDialog() {
 	c := ui.Current()
-	if w.uiCtx == nil {
-		w.uiCtx = c
-	}
-	if w.sceneThemeSet && w.win == nil && w.shell.state == nil {
-		portrait.SetTheme(w.sceneSpace, w.sceneDark)
-	}
+	w.surface.attachContext(c)
+	w.surface.applySceneTheme(w.sceneThemeSet, w.shell.state != nil, w.sceneSpace, w.sceneDark)
 	c.Post(w.runOnDraw)
 	themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Style(
 		s.Position(s.Absolute), s.Width(collapsible), s.Height(collapsible),

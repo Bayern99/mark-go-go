@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/Bayern99/mark-go-go/internal/desktop"
@@ -52,18 +51,14 @@ type dialogView struct {
 }
 
 type Window struct {
-	host             *workspace.Service
+	host             windowHost
 	win              *mygo.Window
-	uiCtx            *ui.Context
+	surface          windowSurface
 	ctx              context.Context
 	cancel           context.CancelFunc
 	snapshot         workspace.WorkspaceSnapshot
 	documents        map[string]*openDocument
 	toasts           []portrait.ToastSpec
-	notices          []toastNotice
-	noticeMu         sync.Mutex
-	onDraw           []func()
-	drawMu           sync.Mutex
 	shell            Shell
 	state            *ShellState
 	editorTokens     *ui.Signal[portrait.EditorTokens]
@@ -101,7 +96,6 @@ type Window struct {
 	dialog           *ui.Signal[dialogView]
 	dialogs          dialogMachine
 	focusReturn      ui.Element
-	sceneFolders     []workspace.NavEntry
 	sceneSpace       portrait.Space
 	sceneDark        bool
 	sceneThemeSet    bool
@@ -146,17 +140,21 @@ func ResetAllMenuStates() {
 }
 
 func (w *Window) defaultTones() portrait.ToneScale {
-	if w != nil && w.uiCtx != nil {
-		return tokensPeek(w.uiCtx).Tones
+	if w != nil {
+		return w.surface.tones()
 	}
 	return portrait.Resolve(portrait.DefaultSpace, false).Tones
 }
 
 const visualSaveFailureMessage = "Display preferences couldn’t be saved. Your choices still apply in this session."
 
-func newWindow(host *workspace.Service) *Window {
+func newWindow(host windowHost) *Window {
+	if host == nil {
+		host = noopWindowHost{}
+	}
 	w := &Window{
 		host:         host,
+		surface:      &headlessWindowSurface{},
 		documents:    make(map[string]*openDocument),
 		state:        NewShellState(Model{}),
 		editorTokens: ui.NewSignal(portrait.EditorFor(16, 13, portrait.DefaultReadingWidth)),
@@ -165,6 +163,11 @@ func newWindow(host *workspace.Service) *Window {
 	}
 	initShell(&w.shell)
 	return w
+}
+
+func (w *Window) attachNative(win *mygo.Window) {
+	w.win = win
+	w.surface = &nativeWindowSurface{win: win}
 }
 
 func (w *Window) EditorTokens() ui.Reader[portrait.EditorTokens] {
@@ -250,13 +253,7 @@ func (w *Window) ToggleSidebar() {
 	if w == nil {
 		return
 	}
-	var width float32
-	if w.win != nil {
-		ww, _ := w.win.ContentSize()
-		width = float32(ww)
-	} else if w.uiCtx != nil {
-		width = w.uiCtx.Size().Peek().Width
-	}
+	width, _ := w.surface.contentWidth()
 	w.shell.toggleSidebar(width)
 	w.shell.sidebarInstant = true
 	w.shell.leftKeys.Flip()
@@ -274,13 +271,8 @@ func (w *Window) ToggleResearch() {
 	if w == nil || !w.canToggleResearch() {
 		return
 	}
-	var width float32
-	if w.win != nil {
-		ww, _ := w.win.ContentSize()
-		width = float32(ww)
-	} else if w.uiCtx != nil {
-		width = w.uiCtx.Size().Peek().Width
-	} else {
+	width, ok := w.surface.contentWidth()
+	if !ok {
 		return
 	}
 	w.shell.syncResearchPreference(w.Preference(researchHiddenPreference))
@@ -330,7 +322,7 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 		if w.preferences.loadError != nil {
 			w.setFailure(w.preferences.loadError.Error())
 		}
-		w.win = mygo.NewWindow(opts)
+		w.attachNative(mygo.NewWindow(opts))
 		w.ctx, w.cancel = context.WithCancel(desktop.WithWindow(context.Background(), w.win))
 		workspace.WorkspaceChanged.Listen(w.win, func(snapshot workspace.WorkspaceSnapshot) {
 			if snapshot.HomePresentationPending {
@@ -430,9 +422,6 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 }
 
 func (w *Window) refresh() {
-	if w.host == nil {
-		return
-	}
 	next, err := w.host.Snapshot(w.ctx)
 	if err != nil {
 		return
@@ -557,17 +546,11 @@ func (w *Window) publish(id string, attempt int) error {
 	}
 	scrollY := d.source.ScrollY()
 	if !d.scrollYPublished || scrollY != d.lastScrollY {
-		if w.host != nil {
-			w.host.SetDocumentScrollY(id, scrollY)
-		}
+		w.host.SetDocumentScrollY(id, scrollY)
 		d.lastScrollY = scrollY
 		d.scrollYPublished = true
 	}
 	if d.published == d.source.Version() {
-		return nil
-	}
-	if w.host == nil {
-		d.published = d.source.Version()
 		return nil
 	}
 	var err error
@@ -648,9 +631,7 @@ func (w *Window) Notify(spec portrait.ToastSpec) {
 		return
 	}
 	w.toasts = append(w.toasts, spec)
-	if w.uiCtx != nil {
-		w.uiCtx.Post(w.drainToasts)
-	}
+	w.surface.postUI(w.drainToasts)
 }
 
 type toastNotice func() (portrait.ToastSpec, bool)
@@ -659,17 +640,7 @@ func (w *Window) notifyLater(notice toastNotice) {
 	if w == nil {
 		return
 	}
-	if native := w.Native(); native != nil {
-		native.Update(func() { w.showNotice(notice) })
-		return
-	}
-	if w.uiCtx != nil {
-		w.uiCtx.Post(func() { w.showNotice(notice) })
-		return
-	}
-	w.noticeMu.Lock()
-	w.notices = append(w.notices, notice)
-	w.noticeMu.Unlock()
+	w.surface.dispatchNotice(notice, w.showNotice)
 }
 
 func (w *Window) showNotice(notice toastNotice) {
@@ -679,13 +650,7 @@ func (w *Window) showNotice(notice toastNotice) {
 }
 
 func (w *Window) showNotices() {
-	w.noticeMu.Lock()
-	notices := w.notices
-	w.notices = nil
-	w.noticeMu.Unlock()
-	for _, notice := range notices {
-		w.showNotice(notice)
-	}
+	w.surface.drainNotices(w.showNotice)
 }
 
 func (w *Window) drainToasts() {
@@ -975,12 +940,12 @@ func (w *Window) View() {
 		return
 	}
 	c := ui.Current()
-	w.uiCtx = c
+	w.surface.attachContext(c)
 	c.SetMenuPresentation(ui.PopoverMenus)
 	c.Post(func() {
-		if w.uiCtx == c {
+		if w.surface.isCurrentContext(c) {
 			w.runOnDraw()
-			if w.snapshot.ID == "" && w.host != nil {
+			if w.snapshot.ID == "" {
 				w.refresh()
 			}
 			w.syncSignals()
@@ -1033,10 +998,7 @@ func (w *Window) commitSplitSizes() {
 }
 
 func (w *Window) keyboardInput() bool {
-	if w.uiCtx != nil {
-		return w.uiCtx.KeyboardInput()
-	}
-	return false
+	return w.surface.keyboardInput()
 }
 
 func (w *Window) initCachedActions() {
@@ -1101,26 +1063,18 @@ func (w *Window) initCachedActions() {
 			go w.action(func() error { return w.openDropped(paths) })
 		},
 		RevealPath: func(path string) {
-			if w.host != nil {
-				if err := w.host.RevealPath(w.ctx, path); err != nil {
-					w.setFailure(err.Error())
-				}
+			if err := w.host.RevealPath(w.ctx, path); err != nil {
+				w.setFailure(err.Error())
 			}
 			w.shell.setOutline(false)
 			w.shell.drillTo(w.snapshot.Root, path)
 		},
 		Activate: func(id string) {
 			noteHomeEntry()
-			if w.host == nil {
-				return
-			}
 			w.activateAsync(func() error { return w.host.Activate(w.ctx, id) })
 		},
 		ActivateWorkspace: func(id string) {
 			noteHomeEntry()
-			if w.host == nil {
-				return
-			}
 			go w.action(func() error { return w.host.ActivateWorkspace(w.ctx, id) })
 		},
 		ShowHome: w.ShowHome,
@@ -1148,8 +1102,8 @@ func (w *Window) initCachedActions() {
 			w.OpenFiles(w.keyboardInput())
 		},
 		Find: func() {
-			if w.snapshot.Page == workspace.WindowPageWorkspace && w.win != nil {
-				w.win.EditContent("find")
+			if w.snapshot.Page == workspace.WindowPageWorkspace {
+				w.surface.editContent("find")
 			}
 		},
 		Undo:           func() { w.command(workspace.NativeCommand{Command: "undo", ID: w.snapshot.ActiveID}) },
@@ -1171,9 +1125,6 @@ func (w *Window) initCachedActions() {
 			}
 		},
 		Filter: func(query string) {
-			if w.host == nil {
-				return
-			}
 			w.search, _ = w.host.SetFilter(w.ctx, query)
 			w.state.Search.Set(cloneSearchResult(w.search))
 		},

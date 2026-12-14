@@ -178,8 +178,7 @@ func TestOpenFolderRevealsFilesFromHome(t *testing.T) {
 		{name: "Outline and Markdown file", outline: true, documentName: "Fresh.md"},
 	} {
 		t.Run(probe.name, func(t *testing.T) {
-			_, _, w, app, _, openReplies := settingsOpenWorkspace(t)
-			host := w.host
+			host, _, w, app, _, openReplies := settingsOpenWorkspace(t)
 			showHomeFromSettings(t, host, w, app)
 			mygo.RunOnMain(func() {
 				w.shell.setHideSidebar(probe.hideSidebar)

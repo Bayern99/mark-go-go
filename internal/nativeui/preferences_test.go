@@ -73,7 +73,7 @@ func TestVisualPreferencesKeepTheLatestSnapshotAcrossWritesAndResets(t *testing.
 	p := &preferenceStore{dir: dir, values: map[string]string{"other": "kept"}}
 	w := newWindow(nil)
 	w.preferences = p
-	w.win = &mygo.Window{}
+	w.attachNative(&mygo.Window{})
 	mode := "mgo.viewMode:/library/notes.md"
 	w.SetPreference(mode, "markdown")
 	w.SetPreference(sidebarWidthPreference, "324")
@@ -105,7 +105,7 @@ func TestVisualPreferencesKeepTheLatestSnapshotAcrossWritesAndResets(t *testing.
 
 func TestFailedVisualSaveKeepsLiveLayoutAndSupportsRetry(t *testing.T) {
 	w, valid := failingPreferenceStore(t, map[string]string{sidebarWidthPreference: "220"})
-	w.win = &mygo.Window{}
+	w.attachNative(&mygo.Window{})
 	w.SetPreference(sidebarWidthPreference, "312")
 	w.SetPreference(researchHiddenPreference, "on")
 	if err := w.FlushPreferences(); err == nil || w.Preference(sidebarWidthPreference) != "312" || w.Preference(researchHiddenPreference) != "on" {

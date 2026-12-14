@@ -161,12 +161,7 @@ func (w *Window) pandocStatusChanged() {
 			AfterExportPreferenceChange()
 		}
 	}
-	if w.Native() != nil {
-		w.Native().Update(update)
-		return
-	}
-	if w.uiCtx != nil {
-		w.uiCtx.Post(update)
+	if w.surface.postOrUpdate(update) {
 		return
 	}
 	if AfterExportPreferenceChange != nil {

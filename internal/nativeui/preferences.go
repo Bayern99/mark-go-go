@@ -291,7 +291,7 @@ func (w *Window) setPreference(key, value string) {
 	if p.values[key] == value && !(visual && p.visualPhase() == visualFailed) {
 		return
 	}
-	if visual && w.win != nil && p.dir != "" {
+	if visual && w.surface.persistVisualPrefs() && p.dir != "" {
 		p.setVisual(key, value)
 	} else {
 		_ = w.FlushPreferences()

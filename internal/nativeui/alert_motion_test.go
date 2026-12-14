@@ -67,7 +67,7 @@ func TestExportWarningDetailsAlertFollowsActionInput(t *testing.T) {
 			w.exportDone(export.Result{Warnings: []string{"Remote image omitted"}}, filepath.Join(t.TempDir(), "Guide.docx"), nil, !keyboard)
 			app := ui.NewTester(func() {
 				c := ui.Current()
-				w.uiCtx = c
+				w.surface.attachContext(c)
 				c.Post(w.drainToasts)
 				portrait.Toasts()
 			}, 640, 480)

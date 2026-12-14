@@ -67,6 +67,7 @@ func feedbackWorkspace(t *testing.T, mode os.FileMode) (*workspace.Service, *Win
 		win := mygo.NewWindow(opts)
 		w = newWindow(host)
 		w.win = win
+		w.surface = &nativeWindowSurface{win: win}
 		w.ctx = desktop.WithWindow(context.Background(), win)
 		return win
 	}

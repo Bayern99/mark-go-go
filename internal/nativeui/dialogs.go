@@ -294,30 +294,14 @@ func (w *Window) applyOnDraw(fn func()) {
 	if w == nil {
 		return
 	}
-	if w.win != nil {
-		w.win.Update(fn)
-		return
-	}
-	if w.uiCtx != nil {
-		w.uiCtx.Post(fn)
-		return
-	}
-	w.drawMu.Lock()
-	w.onDraw = append(w.onDraw, fn)
-	w.drawMu.Unlock()
+	w.surface.dispatch(fn)
 }
 
 func (w *Window) runOnDraw() {
 	if w == nil {
 		return
 	}
-	w.drawMu.Lock()
-	fns := w.onDraw
-	w.onDraw = nil
-	w.drawMu.Unlock()
-	for _, fn := range fns {
-		fn()
-	}
+	w.surface.drainPending()
 }
 
 func (w *Window) actionDialog(title string, keyboard bool, run func() error, success portrait.ToastSpec) {
@@ -389,9 +373,6 @@ func (w *Window) openMove(id string, keyboard bool) {
 }
 
 func (w *Window) moveFolders() []workspace.NavEntry {
-	if w.host == nil {
-		return w.sceneFolders
-	}
 	folders, _ := w.host.Folders(w.ctx)
 	return folders
 }

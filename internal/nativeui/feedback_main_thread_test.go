@@ -13,7 +13,7 @@ import (
 )
 
 var offMainSafeWindowMembers = map[string]bool{
-	"host": true, "win": true, "ctx": true, "cancel": true, "noticeMu": true, "drawMu": true,
+	"host": true, "win": true, "surface": true, "ctx": true, "cancel": true,
 	"Context": true, "Native": true, "OpenFiles": true, "OpenRecentDocument": true,
 }
 

@@ -22,7 +22,7 @@ func TestPageArtworkCanBeChangedAndAdaptsToTheReader(t *testing.T) {
 		t.Fatal("missing sidebar artwork fixture")
 	}
 	source := nativeeditor.New("# Notes\n\nFirst paragraph.\n")
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.ctx = context.Background()
 	w.shell.WindowID = "page-art"
 	w.shell.Plates = store

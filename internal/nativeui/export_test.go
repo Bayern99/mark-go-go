@@ -34,9 +34,9 @@ func exportToast(t *testing.T, w *Window) portrait.ToastSpec {
 func TestReaderNotesPreferenceDefaultsOffAndSynchronizes(t *testing.T) {
 	dir := t.TempDir()
 	t.Cleanup(func() { delete(preferenceStores, dir) })
-	first := newWindow(nil)
+	first := newTestWindow()
 	first.preferences = preferencesFor(dir)
-	second := newWindow(nil)
+	second := newTestWindow()
 	second.preferences = preferencesFor(dir)
 	if first.IncludeReaderNotes() || second.IncludeReaderNotes() {
 		t.Fatal("Reader Notes default to enabled")
@@ -249,7 +249,7 @@ func TestPandocExportUnavailableShowsPortraitDialogWithoutSavePanel(t *testing.T
 }
 
 func TestPandocGuidanceCopiesCommandAndOpensExportSettings(t *testing.T) {
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.showDialog(newWindowDialog(windowDialog{kind: dialogPandoc, title: "Pandoc is required", body: "Pandoc was not found"}), false)
 	app := ui.NewTester(func() { w.DrawDialog() }, 640, 400)
 	app.Frame()
@@ -344,7 +344,7 @@ func TestWriteExportWritesLaTeXAttachments(t *testing.T) {
 		writes = append(writes, path)
 		return previousWrite(path, data)
 	}
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.WriteExport(target, export.Result{Data: []byte("\\includegraphics{guide-assets/image-1.png}"), Attachments: []export.Attachment{{Name: "guide-assets/image-1.png", Data: []byte("png")}}}, false)
 	if len(writes) != 1 || writes[0] != target {
 		t.Fatalf("writes = %v, want only %s", writes, target)
@@ -425,7 +425,7 @@ func TestCanceledPandocProbeClearsCheckingAndPreservesStatus(t *testing.T) {
 }
 
 func TestExportNoticeWaitsForTheDrawThread(t *testing.T) {
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.exportDone(export.Result{Warnings: []string{"Mermaid diagram 1 failed"}}, filepath.Join(t.TempDir(), "Guide.docx"), nil, false)
 	if len(w.toasts) != 0 {
 		t.Fatalf("export built its toast off the draw thread: %+v", w.toasts)
@@ -437,7 +437,7 @@ func TestExportNoticeWaitsForTheDrawThread(t *testing.T) {
 }
 
 func TestExportWarningsDetailsOpensPortraitAlert(t *testing.T) {
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.exportDone(export.Result{Warnings: []string{"Mermaid diagram 1 failed", "Remote image omitted"}}, filepath.Join(t.TempDir(), "Guide.docx"), nil, false)
 	w.showNotices()
 	if len(w.toasts) != 1 || w.toasts[0].Action != "Details" || w.toasts[0].OnAction == nil || !strings.Contains(w.toasts[0].Title, "2 warnings") {
@@ -450,7 +450,7 @@ func TestExportWarningsDetailsOpensPortraitAlert(t *testing.T) {
 }
 
 func TestExportFailureShowsCloseableAlertWithFullError(t *testing.T) {
-	w := newWindow(nil)
+	w := newTestWindow()
 	detail := strings.Repeat("pandoc could not write the attached figure ", 8)
 	if len(detail) < 300 {
 		t.Fatalf("fixture is %d bytes, want ≥300", len(detail))

@@ -285,7 +285,7 @@ func (s *Shell) clearHomeWorkspaceEntry() {
 }
 
 func (s *Shell) mountHomeWorkspaceEntry(homeEntryAnim *ui.Animated) {
-	c := ui.Current()
+	m := s.mount
 	ui.Show(func() bool {
 		st := s.homeEntry.Get()
 		if st.plate == nil {
@@ -320,11 +320,7 @@ func (s *Shell) mountHomeWorkspaceEntry(homeEntryAnim *ui.Animated) {
 					s.releaseDisplayedPlate(plates.Key{Base: space.PlateBase, Dark: dark}, plate)
 				}
 				if s.homeEntry.Peek().phase == entryStart {
-					c.Post(func() {
-						if s.mountedCtx == c {
-							s.startHomeWorkspaceFade()
-						}
-					})
+					m.post(s.startHomeWorkspaceFade)
 				}
 			})
 			portrait.WelcomeQuietScrim(ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)), dark)

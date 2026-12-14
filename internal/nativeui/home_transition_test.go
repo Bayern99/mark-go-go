@@ -191,7 +191,7 @@ func TestHomeWorkspaceEntryDirectFallbacks(t *testing.T) {
 				t.Fatalf("fallback started entry: active %v opacity %v plate %v", st.phase.active(), st.opacity, st.plate != nil)
 			}
 			mustWelcomeAccess(t, app, ui.RoleMain, "Document")
-			if tc.target != "MetalWater" && !shell.sceneryPhase.active() {
+			if tc.target != "MetalWater" && !shell.sceneryFade.Peek().phase.active() {
 				t.Fatal("changing Space did not use the ordinary scenery transition")
 			}
 			if tc.target == "MetalWater" {

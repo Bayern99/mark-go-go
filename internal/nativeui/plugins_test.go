@@ -12,7 +12,7 @@ import (
 )
 
 func pluginWindow(values map[string]string) *Window {
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.preferences = &preferenceStore{values: values, windows: map[*Window]bool{}}
 	return w
 }
@@ -50,9 +50,9 @@ func TestFeynmanAndGitStayOffUntilEnabled(t *testing.T) {
 func TestGenUIPluginOffReachesEveryWindowAndSurvivesRestart(t *testing.T) {
 	dir := t.TempDir()
 	t.Cleanup(func() { delete(preferenceStores, dir) })
-	first := newWindow(nil)
+	first := newTestWindow()
 	first.preferences = preferencesFor(dir)
-	second := newWindow(nil)
+	second := newTestWindow()
 	second.preferences = preferencesFor(dir)
 	first.preferences.windows[first], first.preferences.windows[second] = true, true
 	heard := false
@@ -75,7 +75,7 @@ func TestGenUIPluginOffReachesEveryWindowAndSurvivesRestart(t *testing.T) {
 	}
 
 	delete(preferenceStores, dir)
-	restarted := newWindow(nil)
+	restarted := newTestWindow()
 	restarted.preferences = preferencesFor(dir)
 	if restarted.PluginEnabled("genui") {
 		t.Fatal("GenUI came back on after a restart")

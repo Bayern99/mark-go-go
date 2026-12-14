@@ -10,7 +10,7 @@ import (
 )
 
 func TestRequestSaveOpensConflictAndReadOnlyDecisions(t *testing.T) {
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.snapshot = workspace.WorkspaceSnapshot{Documents: []workspace.DocumentInfo{
 		{ID: "conflict", Name: "Note.md", Conflict: true},
 		{ID: "locked", Name: "Readme.md", ReadOnly: true},
@@ -26,7 +26,7 @@ func TestRequestSaveOpensConflictAndReadOnlyDecisions(t *testing.T) {
 }
 
 func TestSaveConflictAndReadOnlyErrorsOpenTheirDecisions(t *testing.T) {
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.snapshot = workspace.WorkspaceSnapshot{Documents: []workspace.DocumentInfo{
 		{ID: "doc", Name: "Note.md"},
 	}}
@@ -44,7 +44,7 @@ func TestSaveConflictAndReadOnlyErrorsOpenTheirDecisions(t *testing.T) {
 }
 
 func TestOtherSaveFailureShowsAlert(t *testing.T) {
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.actionDialog("Could not save", false, func() error { return errors.New("disk full") }, portrait.ToastSpec{ID: "save:doc"})
 	w.runOnDraw()
 	if d := w.activeDialog(); d == nil || d.kind != dialogAlert || d.title != "Could not save" || d.body != "disk full" {
@@ -56,7 +56,7 @@ func TestOtherSaveFailureShowsAlert(t *testing.T) {
 }
 
 func TestCanceledSaveIsSilent(t *testing.T) {
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.actionDialog("Could not save", false, func() error { return mygo.ErrCanceled }, portrait.ToastSpec{ID: "save:doc", Title: "Saved"})
 	w.runOnDraw()
 	if d := w.activeDialog(); d != nil || len(w.toasts) != 0 {

@@ -2,25 +2,73 @@ package nativeui
 
 import (
 	"context"
+	"sync"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+type sceneHost struct {
+	windowHost
+	folders []workspace.NavEntry
+}
+
+func (h sceneHost) Folders(context.Context) ([]workspace.NavEntry, error) {
+	return h.folders, nil
+}
+func (sceneHost) SetDocumentScrollY(string, float32)           {}
+func (sceneHost) Update(context.Context, string, string) error { return nil }
+
+type sceneSurface struct {
+	windowSurface
+	uiCtx  *ui.Context
+	space  portrait.Space
+	dark   bool
+	drawMu sync.Mutex
+	onDraw []func()
+}
+
+func (s *sceneSurface) attachContext(c *ui.Context) { s.uiCtx = c }
+func (s *sceneSurface) isFocused() bool             { return false }
+func (s *sceneSurface) dispatch(fn func()) {
+	if s.uiCtx != nil {
+		s.uiCtx.Post(fn)
+		return
+	}
+	s.drawMu.Lock()
+	s.onDraw = append(s.onDraw, fn)
+	s.drawMu.Unlock()
+}
+func (s *sceneSurface) drainPending() {
+	s.drawMu.Lock()
+	fns := s.onDraw
+	s.onDraw = nil
+	s.drawMu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
+}
+func (s *sceneSurface) keyboardInput() bool {
+	return s.uiCtx != nil && s.uiCtx.KeyboardInput()
+}
+func (s *sceneSurface) tones() portrait.ToneScale {
+	if s.uiCtx != nil {
+		return tokensPeek(s.uiCtx).Tones
+	}
+	return portrait.Resolve(portrait.DefaultSpace, false).Tones
+}
+func (s *sceneSurface) persistVisualPrefs() bool { return false }
 
 func SceneWindow(snapshot workspace.WorkspaceSnapshot, navigation workspace.NavSnapshot, folders []workspace.NavEntry, source string, space portrait.Space, dark bool) *Window {
 	if space.Name == "" {
 		space = portrait.DefaultSpace
 	}
-	w := newWindow(noopWindowHost{folders: folders})
+	w := newWindow(sceneHost{folders: folders}, &sceneSurface{space: space, dark: dark})
 	w.snapshot = snapshot
 	w.navigation = navigation
 	w.ctx = context.Background()
-	w.sceneSpace = space
-	w.sceneDark = dark
-	w.sceneThemeSet = true
 	if snapshot.ActiveID != "" {
 		doc := nativeeditor.New(source)
 		doc.SetEditorTokens(w.editorTokens.Get)
@@ -74,15 +122,11 @@ func (w *Window) SceneDialog(kind string) bool {
 func (w *Window) DrawDialog() {
 	c := ui.Current()
 	w.surface.attachContext(c)
-	w.surface.applySceneTheme(w.sceneThemeSet, w.shell.state != nil, w.sceneSpace, w.sceneDark)
+	if surface, ok := w.surface.(*sceneSurface); ok && w.shell.state == nil {
+		portrait.SetTheme(surface.space, surface.dark)
+	}
 	c.Post(w.runOnDraw)
-	themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Style(
-		s.Position(s.Absolute), s.Width(collapsible), s.Height(collapsible),
-	).Children(func() {
-		ui.DynamicOn(w.dialog.Get, func(view dialogView) {
-			w.mountActiveDialog(view.dialog)
-		})
-	})
+	w.mountDialogLayer(c)
 }
 
 func (w *Window) DialogOpen() bool { return w.activeDialog() != nil }

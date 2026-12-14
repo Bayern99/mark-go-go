@@ -11,10 +11,8 @@ import (
 func (s *Shell) settings(a Actions, slots Slots) {
 	c := ui.Current()
 	if s.settingsPanel.Peek().phase == settingsEntering {
-		c.Post(func() {
-			if s.mountedCtx == c {
-				s.applySettingsEvent(settingsEventEntered)
-			}
+		s.mount.post(func() {
+			s.applySettingsEvent(settingsEventEntered)
 		})
 	}
 	winSize := c.Size()

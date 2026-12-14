@@ -332,18 +332,15 @@ func (s *Shell) loadFullPlate(c *ui.Context, space portrait.Space) *ui.Bitmap {
 	}
 	done := make(chan welcomePlateResult, 1)
 	store.SetWindowActive(s.WindowID)
+	m := s.mount
 	_, busy := store.TryPrefetch(s.WindowID, space, s.dark, func(_ *ui.Bitmap, ok bool) {
 		done <- welcomePlateResult{key: key, ok: ok}
-		c.Post(func() {
-			if s.mountedCtx == c {
-				s.syncPlates(c)
-			}
+		m.post(func() {
+			s.syncPlates(c)
 		})
 	}, func() {
-		c.Post(func() {
-			if s.mountedCtx == c {
-				s.syncPlates(c)
-			}
+		m.post(func() {
+			s.syncPlates(c)
 		})
 	})
 	if busy {
@@ -390,7 +387,7 @@ func (s *Shell) welcomeStage(a Actions, sceneryAnim *ui.Animated) {
 			})
 			ui.Show(func() bool {
 				fade := s.sceneryFade.Get()
-				return fade.active && fade.fromPlate != nil && sceneryAnim.Get() > 0
+				return fade.phase.active() && fade.fromPlate != nil && sceneryAnim.Get() > 0
 			}, func() {
 				fade := s.sceneryFade.Peek()
 				if fade.fromPlate == nil {
@@ -723,7 +720,7 @@ func (s *Shell) syncWindowActivePlates(space portrait.Space, plate *ui.Bitmap) {
 		count++
 	}
 	fade := s.sceneryFade.Peek()
-	if s.sceneryOpacity > 0 && fade.fromPlate != nil {
+	if fade.opacity > 0 && fade.fromPlate != nil {
 		active[count] = plates.Key{Base: fade.from.PlateBase, Dark: fade.fromDark}
 		count++
 	}

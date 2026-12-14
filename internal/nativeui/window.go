@@ -96,9 +96,6 @@ type Window struct {
 	dialog           *ui.Signal[dialogView]
 	dialogs          dialogMachine
 	focusReturn      ui.Element
-	sceneSpace       portrait.Space
-	sceneDark        bool
-	sceneThemeSet    bool
 	actionsReady     bool
 	cachedActions    Actions
 	cachedDocSlot    func()
@@ -148,13 +145,13 @@ func (w *Window) defaultTones() portrait.ToneScale {
 
 const visualSaveFailureMessage = "Display preferences couldn’t be saved. Your choices still apply in this session."
 
-func newWindow(host windowHost) *Window {
-	if host == nil {
-		host = noopWindowHost{}
+func newWindow(host windowHost, surface windowSurface) *Window {
+	if host == nil || surface == nil {
+		panic("nativeui: newWindow requires non-nil host and surface")
 	}
 	w := &Window{
 		host:         host,
-		surface:      &headlessWindowSurface{},
+		surface:      surface,
 		documents:    make(map[string]*openDocument),
 		state:        NewShellState(Model{}),
 		editorTokens: ui.NewSignal(portrait.EditorFor(16, 13, portrait.DefaultReadingWidth)),
@@ -305,7 +302,7 @@ func NewWindow(host *workspace.Service, opts mygo.WindowOptions, extensions ...f
 }
 
 func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plateStore *plates.Store, extensions ...func(*Window) Panels) *mygo.Window {
-	w := newWindow(host)
+	w := newWindow(host, &nativeWindowSurface{})
 	w.shell.Plates = plateStore
 	w.shell.WindowID = "window-" + strconv.FormatUint(windowSequence.Add(1), 10)
 	opts.Content = ui.View(w.View)
@@ -416,7 +413,7 @@ func NewWindowWithPlates(host *workspace.Service, opts mygo.WindowOptions, plate
 		w.syncSignals()
 	})
 	if w.win == nil {
-		w.win = mygo.NewWindow(opts)
+		w.attachNative(mygo.NewWindow(opts))
 	}
 	return w.win
 }
@@ -703,8 +700,7 @@ func (w *Window) applyReveal() {
 func (w *Window) presentWorkspace() {
 	if w.shell.isSettingsOpen() {
 		w.shell.closeSettingsWithoutFocus()
-		w.shell.clearSceneryFade()
-		w.shell.sceneryPhase = sceneryUnset
+		w.shell.resetSceneryFade()
 	}
 	w.requestSourceFocus()
 }
@@ -971,7 +967,17 @@ func (w *Window) View() {
 	slots := w.slots
 	slots.Document = w.cachedDocSlot
 	w.shell.Mount(w.state, w.cachedActions, slots)
-	w.DrawDialog()
+	w.mountDialogLayer(c)
+}
+
+func (w *Window) mountDialogLayer(c *ui.Context) {
+	themed(func() *ui.Theme { return portrait.TokensOf(c).Theme }).Style(
+		s.Position(s.Absolute), s.Width(collapsible), s.Height(collapsible),
+	).Children(func() {
+		ui.DynamicOn(w.dialog.Get, func(view dialogView) {
+			w.mountActiveDialog(view.dialog)
+		})
+	})
 }
 
 type windowSplitSizes struct {

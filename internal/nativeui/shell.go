@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -186,8 +187,7 @@ type Shell struct {
 	selectedOutline                         *ui.Signal[map[string]int]
 	sidebarDocked, researchDocked           ui.Reader[bool]
 	leftAnimCmd, rightAnimCmd               *ui.Signal[animCmd]
-	mountedCtx                              *ui.Context
-	unmount                                 func()
+	mount                                   *shellMount
 	suppressHomeFocus                       bool
 	welcomeSettingsFocus                    *ui.Signal[bool]
 	sidebarShown, sidebarEdge               float32
@@ -207,8 +207,6 @@ type Shell struct {
 
 	spaceKeyboard  bool
 	spaceKeys      portrait.KeyTrigger
-	sceneryPhase   sceneryPhase
-	sceneryOpacity float32
 	sceneryFade    *ui.Signal[sceneryFadeState]
 	sceneryAnimCmd *ui.Signal[animCmd]
 }
@@ -216,16 +214,6 @@ type Shell struct {
 type virtualFocusTarget struct {
 	listKey string
 	itemKey string
-}
-
-type sceneryFadeState struct {
-	active     bool
-	from       portrait.Space
-	fromDark   bool
-	fromColors portrait.Scenery
-	fromPlate  *ui.Bitmap
-	shown      portrait.Space
-	shownDark  bool
 }
 
 type animCmd struct {
@@ -374,12 +362,7 @@ func (s *Shell) deleteSelectedOutline(docID string) {
 }
 
 func (s *Shell) clearSceneryFromPlate() {
-	fade := s.sceneryFade.Peek()
-	if fade.fromPlate == nil {
-		return
-	}
-	fade.fromPlate = nil
-	s.sceneryFade.Set(fade)
+	s.applySceneryFade(sceneryEvent{kind: sceneryEventClearFromPlate})
 }
 
 func (s *Shell) currentSpace() portrait.Space {
@@ -398,31 +381,61 @@ func (s *Shell) MountModel(m Model, a Actions, slots Slots) *ShellState {
 	return state
 }
 
+type shellMount struct {
+	ctx       *ui.Context
+	active    *ui.Signal[bool]
+	cancelled atomic.Bool
+}
+
+func (m *shellMount) cancel() {
+	if m != nil {
+		m.cancelled.Store(true)
+	}
+}
+
+func (m *shellMount) dispose() {
+	if m == nil || m.cancelled.Swap(true) {
+		return
+	}
+	m.active.Set(false)
+}
+
+func (m *shellMount) post(fn func()) bool {
+	if m == nil || m.cancelled.Load() {
+		return false
+	}
+	m.ctx.Post(func() {
+		if m.cancelled.Load() {
+			return
+		}
+		fn()
+	})
+	return true
+}
+
 func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 	c := ui.Current()
-	if s.unmount != nil {
-		s.unmount()
+	if s.mount != nil {
+		s.mount.dispose()
 	}
-	active := ui.NewSignal(true).OwnedWrite()
-	s.unmount = func() {
-		active.Set(false)
-		if s.mountedCtx == c {
-			s.mountedCtx = nil
-		}
+	m := &shellMount{
+		ctx:    c,
+		active: ui.NewSignal(true).OwnedWrite(),
 	}
-	s.mountedCtx = c
+	s.mount = m
 	ui.OnCleanup(func() {
-		if s.mountedCtx == c {
-			s.mountedCtx = nil
-			s.unmount = nil
+		m.cancel()
+		if s.mount == m {
+			s.mount = nil
 		}
 	})
-	ui.Show(active, func() {
-		s.mountBody(c, state, a, slots)
+	ui.Show(m.active, func() {
+		s.mountBody(m, state, a, slots)
 	})
 }
 
-func (s *Shell) mountBody(c *ui.Context, state *ShellState, a Actions, slots Slots) {
+func (s *Shell) mountBody(m *shellMount, state *ShellState, a Actions, slots Slots) {
+	c := m.ctx
 	s.state = state
 	s.actions = a
 	s.slots = slots
@@ -495,10 +508,8 @@ func (s *Shell) mountBody(c *ui.Context, state *ShellState, a Actions, slots Slo
 
 	if s.commandShortcut {
 		s.commandShortcut = false
-		c.Post(func() {
-			if s.mountedCtx == c {
-				s.toggleCommand(a)
-			}
+		m.post(func() {
+			s.toggleCommand(a)
 		})
 	}
 
@@ -653,13 +664,14 @@ func (s *Shell) mountBody(c *ui.Context, state *ShellState, a Actions, slots Slo
 	})
 
 	ui.Watch(sceneryAnim.Get, func(op, _ float32) {
-		if !s.sceneryPhase.active() {
+		if !s.sceneryFade.Peek().phase.active() {
 			return
 		}
-		s.sceneryOpacity = op
-		if op <= 0 && sceneryAnim.Settled() {
-			s.clearSceneryFade()
-		}
+		s.applySceneryFade(sceneryEvent{
+			kind:    sceneryEventSetOpacity,
+			opacity: op,
+			settled: sceneryAnim.Settled(),
+		})
 	})
 
 	ui.Watch(homeEntryAnim.Get, func(op, _ float32) {
@@ -776,7 +788,7 @@ func (s *Shell) mountBody(c *ui.Context, state *ShellState, a Actions, slots Slo
 					}
 					return ui.GradientFill(nil)
 				}
-				if fade.active && fade.fromPlate == nil {
+				if fade.phase.active() && fade.fromPlate == nil {
 					op := sceneryAnim.Get()
 					if op > 0 {
 						return fade.fromColors.Mix(fade.shown.Scenery(s.dark), 1-op).Attr(translucent)
@@ -787,10 +799,20 @@ func (s *Shell) mountBody(c *ui.Context, state *ShellState, a Actions, slots Slo
 				return tok.Space.Scenery(tok.Dark).Attr(translucent)
 			}),
 		)
+		ui.Effect(func() {
+			if s.sceneryFade.Get().phase == sceneryFadeStart {
+				scenery.Repaint()
+			}
+		})
+		scenery.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+			if s.sceneryFade.Peek().phase == sceneryFadeStart {
+				m.post(s.startSceneryFade)
+			}
+		})
 		scenery.Children(func() {
 			ui.Show(func() bool {
 				fade := s.sceneryFade.Get()
-				return !s.showCover.Get() && fade.active && fade.fromPlate != nil && sceneryAnim.Get() > 0
+				return !s.showCover.Get() && fade.phase.active() && fade.fromPlate != nil && sceneryAnim.Get() > 0
 			}, func() {
 				fade := s.sceneryFade.Peek()
 				ui.Box().Key("scenery-fade").Style(
@@ -949,7 +971,7 @@ func (s *Shell) syncActiveDocument(c *ui.Context, w workspace.WorkspaceSnapshot)
 func (s *Shell) applySettingsEvent(ev settingsEvent) {
 	cur := s.settingsPanel.Peek()
 	var captured settingsReturnTarget
-	if ev == settingsEventOpen && !cur.phase.open() && s.mountedCtx != nil {
+	if ev == settingsEventOpen && !cur.phase.open() && s.mount != nil {
 		captured = s.captureSettingsFocus(s.actions)
 	}
 	tr := transitionSettings(cur, ev, captured)
@@ -973,14 +995,9 @@ func (s *Shell) applySettingsEvent(ev settingsEvent) {
 			s.thumbStore.CancelThumbnails(s.WindowID)
 			s.thumbStore = nil
 		}
-		if s.mountedCtx != nil {
-			ctx := s.mountedCtx
-			ctx.Post(func() {
-				if s.mountedCtx == ctx {
-					s.applySettingsEvent(settingsEventReturned)
-				}
-			})
-		} else {
+		if !s.mount.post(func() {
+			s.applySettingsEvent(settingsEventReturned)
+		}) {
 			s.settingsPanel.Set(settingsState{phase: settingsClosed})
 		}
 	}
@@ -998,16 +1015,14 @@ func (s *Shell) restoreSettingsFocus(target settingsReturnTarget) {
 			return
 		}
 	case settingsReturnEditor:
-		if curActiveID == target.documentID && s.mountedCtx != nil {
-			ctx := s.mountedCtx
-			a := s.actions
-			ctx.Post(func() {
-				if s.mountedCtx == ctx && a.CommandFocus != nil {
-					if el := a.CommandFocus(); el != nil && el.Valid() {
-						el.Focus()
-					}
+		a := s.actions
+		if curActiveID == target.documentID && s.mount.post(func() {
+			if a.CommandFocus != nil {
+				if el := a.CommandFocus(); el != nil && el.Valid() {
+					el.Focus()
 				}
-			})
+			}
+		}) {
 			return
 		}
 	case settingsReturnElement:
@@ -1094,10 +1109,10 @@ func (s *Shell) syncPlates(c *ui.Context) {
 			s.shownPlate = nil
 			s.clearSceneryFade()
 		}
-		s.syncScenery(c, space, coverPlate)
+		s.syncScenery(space, coverPlate)
 		s.syncWindowActivePlates(space, coverPlate)
 	} else {
-		s.syncScenery(c, space, nil)
+		s.syncScenery(space, nil)
 		if !settingsOpen {
 			s.syncWindowActivePlates(space, workspaceCover)
 		}
@@ -1207,8 +1222,9 @@ func (s *Shell) appearanceThumbnails(c *ui.Context, dark bool) {
 		s.thumbStore.CancelThumbnails(s.WindowID)
 	}
 	s.thumbStore, s.thumbDark = store, dark
+	m := s.mount
 	store.PrefetchThumbnails(s.WindowID, dark, func() {
-		c.Post(func() {
+		m.post(func() {
 			next := maps.Clone(s.thumbs.Peek())
 			if next == nil {
 				next = map[plates.Key]*ui.Bitmap{}
@@ -1235,16 +1251,33 @@ func (s *Shell) noteSpaceTrigger(keyboard bool) {
 	s.spaceKeys = portrait.KeyTrigger{}
 }
 
-func (s *Shell) syncScenery(c *ui.Context, space portrait.Space, plate *ui.Bitmap) {
-	fade := s.sceneryFade.Peek()
-	if s.sceneryPhase == sceneryUnset {
-		s.sceneryPhase = sceneryStill
+func (s *Shell) applySceneryFade(ev sceneryEvent) {
+	res := transitionSceneryFade(s.sceneryFade.Peek(), ev)
+	if res.changed {
+		s.sceneryFade.Set(res.next)
+	}
+	switch res.anim {
+	case sceneryAnimJumpZero:
+		sendAnimCmd(s.sceneryAnimCmd, 0, true)
+	case sceneryAnimJumpOne:
+		sendAnimCmd(s.sceneryAnimCmd, 1, true)
+	case sceneryAnimFadeToZero:
+		sendAnimCmd(s.sceneryAnimCmd, 0, false)
+	}
+}
+
+func (s *Shell) startSceneryFade() {
+	s.applySceneryFade(sceneryEvent{kind: sceneryEventPainted})
+}
+
+func (s *Shell) syncScenery(space portrait.Space, plate *ui.Bitmap) {
+	cur := s.sceneryFade.Peek()
+	if cur.phase == sceneryUnset {
 		s.shownPlate = plate
-		fade.shown, fade.shownDark = space, s.dark
-		s.sceneryFade.Set(fade)
+		s.applySceneryFade(sceneryEvent{kind: sceneryEventSync, space: space, dark: s.dark, plate: plate})
 		return
 	}
-	if space == fade.shown && s.dark == fade.shownDark {
+	if space == cur.shown && s.dark == cur.shownDark {
 		if plate != nil {
 			s.shownPlate = plate
 		}
@@ -1255,47 +1288,25 @@ func (s *Shell) syncScenery(c *ui.Context, space portrait.Space, plate *ui.Bitma
 	if s.spaceKeys.Live() || s.leftKeys.Live() || s.rightKeys.Live() {
 		keyboard = true
 	}
-	if !portrait.Animates(keyboard) || s.dark != fade.shownDark || s.plateAwaiting.Peek() {
-		s.clearSceneryFade()
-		s.shownPlate = plate
-		fade = s.sceneryFade.Peek()
-		fade.shown, fade.shownDark = space, s.dark
-		s.sceneryFade.Set(fade)
-		return
-	}
-	if !s.sceneryPhase.active() {
-		fade.from, fade.fromDark, fade.fromPlate = fade.shown, fade.shownDark, s.shownPlate
-		fade.fromColors = fade.shown.Scenery(fade.shownDark)
-	} else if plate == nil && s.shownPlate == nil && fade.fromPlate == nil {
-		fade.fromColors = s.sceneryColors()
-		s.sceneryPhase = sceneryFadeStart
-	}
-	s.sceneryPhase = s.sceneryPhase.beginFade()
+	animate := portrait.Animates(keyboard) && !s.plateAwaiting.Peek()
+	prevPlate := s.shownPlate
 	s.shownPlate = plate
-	fade.shown, fade.shownDark = space, s.dark
-	fade.active = true
-	sendAnimCmd(s.sceneryAnimCmd, 1, true)
-	s.sceneryOpacity = 1
-	s.sceneryFade.Set(fade)
-	c.After(0, func() {
-		if s.sceneryPhase == sceneryFadeStart {
-			s.sceneryPhase = s.sceneryPhase.step()
-			sendAnimCmd(s.sceneryAnimCmd, 0, false)
-		}
+	s.applySceneryFade(sceneryEvent{
+		kind:       sceneryEventSync,
+		space:      space,
+		dark:       s.dark,
+		plate:      plate,
+		shownPlate: prevPlate,
+		animate:    animate,
 	})
 }
 
-func (s *Shell) sceneryColors() portrait.Scenery {
-	fade := s.sceneryFade.Peek()
-	return fade.fromColors.Mix(fade.shown.Scenery(s.dark), 1-s.sceneryOpacity)
+func (s *Shell) clearSceneryFade() {
+	s.applySceneryFade(sceneryEvent{kind: sceneryEventClear})
 }
 
-func (s *Shell) clearSceneryFade() {
-	s.sceneryPhase = s.sceneryPhase.clear()
-	s.sceneryOpacity = 0
-	sendAnimCmd(s.sceneryAnimCmd, 0, true)
-	fade := s.sceneryFade.Peek()
-	s.sceneryFade.Set(sceneryFadeState{shown: fade.shown, shownDark: fade.shownDark})
+func (s *Shell) resetSceneryFade() {
+	s.applySceneryFade(sceneryEvent{kind: sceneryEventReset})
 }
 
 func clamp(value, low, high float32) float32 { return max(low, min(value, high)) }

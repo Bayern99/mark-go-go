@@ -11,7 +11,7 @@ import (
 )
 
 func researchTestWindow(store *preferenceStore) *Window {
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.ctx = context.Background()
 	w.preferences = store
 	w.applyShellPreferences()

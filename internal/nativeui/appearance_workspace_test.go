@@ -21,7 +21,7 @@ func TestAppearanceRemembersAndResetsEachWorkspacesSpace(t *testing.T) {
 		return workspace.WorkspaceSnapshot{ID: root, Root: root, Name: root[1:], Kind: "folder"}
 	}
 	open := func(prefs *preferenceStore) (*Window, *ui.Tester) {
-		window := newWindow(nil)
+		window := newTestWindow()
 		window.ctx = context.Background()
 		window.snapshot = snapshot(first)
 		window.preferences = prefs

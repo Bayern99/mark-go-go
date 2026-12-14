@@ -51,7 +51,7 @@ func TestPortraitDialogAndMenuSourceContract(t *testing.T) {
 }
 
 func TestCloseDialogOwnsItsDocumentsUntilItResolves(t *testing.T) {
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.showDialog(newWindowDialog(windowDialog{kind: dialogCloseWorkspace, ids: []string{"a", "b"}}), false)
 
 	w.ShowAlert("Could not quit", "The document is still open.")
@@ -82,7 +82,7 @@ func TestCloseDialogOwnsItsDocumentsUntilItResolves(t *testing.T) {
 }
 
 func TestReplacingAPromptNeverClearsCloseFlags(t *testing.T) {
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.dialogs.setClosing([]string{"a"}, true)
 	w.showDialog(newWindowDialog(windowDialog{kind: dialogRename, id: "a"}), false)
 	w.showDialog(newWindowDialog(windowDialog{kind: dialogMove, id: "a"}), false)

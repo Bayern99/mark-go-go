@@ -23,7 +23,7 @@ func assertAlertMotion(t *testing.T, dialog *windowDialog, title string, instant
 
 func checkAlertMotion(t *testing.T, dialog *windowDialog, title string, instant bool) error {
 	t.Helper()
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.applyDialog(dialogActionShow, dialog)
 	mounted := ui.NewSignal(false)
 	app := ui.NewTester(func() {
@@ -63,7 +63,7 @@ func checkAlertMotion(t *testing.T, dialog *windowDialog, title string, instant 
 func TestExportWarningDetailsAlertFollowsActionInput(t *testing.T) {
 	for name, keyboard := range map[string]bool{"keyboard": true, "pointer": false} {
 		t.Run(name, func(t *testing.T) {
-			w := newWindow(nil)
+			w := newTestWindow()
 			w.exportDone(export.Result{Warnings: []string{"Remote image omitted"}}, filepath.Join(t.TempDir(), "Guide.docx"), nil, !keyboard)
 			app := ui.NewTester(func() {
 				c := ui.Current()

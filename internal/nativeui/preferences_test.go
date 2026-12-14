@@ -17,7 +17,7 @@ func failingPreferenceStore(t *testing.T, values map[string]string) (*Window, st
 	if err := os.WriteFile(blocked, []byte("file"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.preferences = &preferenceStore{
 		dir: blocked, values: values, windows: map[*Window]bool{},
 	}
@@ -71,7 +71,7 @@ func TestResetPreferencesRollsBackFailedWrite(t *testing.T) {
 func TestVisualPreferencesKeepTheLatestSnapshotAcrossWritesAndResets(t *testing.T) {
 	dir := t.TempDir()
 	p := &preferenceStore{dir: dir, values: map[string]string{"other": "kept"}}
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.preferences = p
 	w.attachNative(&mygo.Window{})
 	mode := "mgo.viewMode:/library/notes.md"

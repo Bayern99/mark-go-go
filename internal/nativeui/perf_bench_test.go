@@ -21,7 +21,7 @@ func benchmarkWindow(fileCount int) (*Window, *ui.Tester) {
 	doc := nativeeditor.New(text.String())
 	doc.SetMode(nativeeditor.Mode("preview"))
 
-	w := newWindow(workspace.NewService())
+	w := newWindow(workspace.NewService(), &headlessWindowSurface{})
 	w.ctx = context.Background()
 	w.preferences = &preferenceStore{
 		values: map[string]string{

@@ -17,7 +17,7 @@ func layoutSnapshot() workspace.WorkspaceSnapshot {
 }
 
 func layoutWindow(prefs *preferenceStore) (*Window, *ui.Tester) {
-	window := newWindow(nil)
+	window := newTestWindow()
 	window.ctx = context.Background()
 	window.snapshot = layoutSnapshot()
 	window.preferences = prefs

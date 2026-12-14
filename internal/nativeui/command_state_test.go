@@ -1,10 +1,10 @@
 package nativeui
 
 import (
+	"context"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
-	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
@@ -86,14 +86,17 @@ func TestCommandShortcutSinglePathFromMarkdownEditor(t *testing.T) {
 		{name: "Cmd+T", key: ui.KeyT},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w := SceneWindow(
-				workspace.WorkspaceSnapshot{
-					ID: "w", Page: workspace.WindowPageWorkspace, Kind: "folder", Root: "/notes", Name: "Notes",
-					ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "One.md", Path: "/notes/One.md", ViewMode: "markdown"}},
-				},
-				workspace.NavSnapshot{}, nil, "# Heading\n\nBody text.\n", portrait.DefaultSpace, false,
-			)
-			w.documents["a"].source.SetMode(nativeeditor.Markdown)
+			w := newTestWindow()
+			w.ctx = context.Background()
+			w.snapshot = workspace.WorkspaceSnapshot{
+				ID: "w", Page: workspace.WindowPageWorkspace, Kind: "folder", Root: "/notes", Name: "Notes",
+				ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "One.md", Path: "/notes/One.md", ViewMode: "markdown"}},
+			}
+			doc := nativeeditor.New("# Heading\n\nBody text.\n")
+			doc.SetEditorTokens(w.editorTokens.Get)
+			doc.SetMode(nativeeditor.Markdown)
+			w.documents["a"] = &openDocument{source: doc, published: doc.Version(), tokensBound: true}
+			w.syncSignals()
 			app := ui.NewTester(w.View, 1100, 720)
 			app.Frame()
 

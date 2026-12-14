@@ -244,7 +244,7 @@ func TestSettingsOpenCloseOpenInsideSingleBatchRunsCaptureAndRestore(t *testing.
 		t.Fatal(err)
 	}
 
-	shell.mountedCtx.Post(func() {
+	shell.mount.post(func() {
 		shell.OpenSettings("general")
 		shell.closeSettings()
 		shell.OpenSettings("appearance")

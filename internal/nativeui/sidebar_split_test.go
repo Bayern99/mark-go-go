@@ -15,7 +15,7 @@ import (
 
 func sidebarSplitWindow(t *testing.T, prefs *preferenceStore, width, height int) (*Window, *ui.Tester) {
 	t.Helper()
-	w := newWindow(nil)
+	w := newTestWindow()
 	w.ctx = context.Background()
 	w.preferences = prefs
 	w.applyShellPreferences()

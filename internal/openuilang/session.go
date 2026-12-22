@@ -1,9 +1,11 @@
 package openuilang
 
 import (
+	"maps"
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -18,6 +20,13 @@ type Event struct {
 	FormState *Object
 }
 
+type InvalidatedState struct {
+	Name     string
+	Previous any
+	Current  any
+	Reason   string
+}
+
 type Session struct {
 	program  *Program
 	store    *Object
@@ -28,8 +37,132 @@ func NewSession() *Session {
 	return &Session{store: NewObject(), pristine: map[string]bool{}}
 }
 
+func cloneSessionValue(value any) any {
+	switch v := value.(type) {
+	case *Object:
+		if v == nil {
+			return nil
+		}
+		out := NewObject()
+		for _, key := range v.Keys {
+			out.Set(key, cloneSessionValue(v.Values[key]))
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = cloneSessionValue(item)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
+func stateValueKind(value any) string {
+	switch value.(type) {
+	case nil, undefinedValue:
+		return ""
+	case string:
+		return "string"
+	case float64:
+		return "number"
+	case bool:
+		return "bool"
+	case []any:
+		return "array"
+	case *Object:
+		return "object"
+	default:
+		return "other"
+	}
+}
+
+func compatibleStateValue(current, declared any) bool {
+	curKind, decKind := stateValueKind(current), stateValueKind(declared)
+	if curKind == "" || decKind == "" {
+		return true
+	}
+	return curKind == decKind
+}
+
+func (s *Session) Clone() *Session {
+	if s == nil {
+		return nil
+	}
+	clonedStore, _ := cloneSessionValue(s.store).(*Object)
+	if clonedStore == nil {
+		clonedStore = NewObject()
+	}
+	pristine := maps.Clone(s.pristine)
+	if pristine == nil {
+		pristine = map[string]bool{}
+	}
+	return &Session{program: s.program, store: clonedStore, pristine: pristine}
+}
+
+func (s *Session) IsPristine(name string) bool {
+	if _, ok := s.store.Get(name); !ok {
+		return true
+	}
+	return s.pristine[name]
+}
+
+func (s *Session) ModifiedStateKeys() []string {
+	if s == nil || s.store == nil {
+		return nil
+	}
+	var out []string
+	for _, key := range s.store.Keys {
+		if strings.HasPrefix(key, "$") && !s.pristine[key] {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
+func (s *Session) ResetValue(name string) {
+	if s.program != nil {
+		if value, ok := s.program.State.Get(name); ok {
+			s.store.Set(name, value)
+			s.pristine[name] = true
+			return
+		}
+	}
+	s.store.Delete(name)
+	delete(s.pristine, name)
+}
+
+func (s *Session) ResetTo(name string, value any) {
+	s.store.Set(name, value)
+	s.pristine[name] = true
+}
+
+func (s *Session) DeleteField(form, name string) {
+	if form == "" {
+		s.store.Delete(name)
+		delete(s.pristine, name)
+		return
+	}
+	fields, ok := s.store.Values[form].(*Object)
+	if !ok || fields == nil {
+		return
+	}
+	fields = fields.clone()
+	fields.Delete(name)
+	if len(fields.Keys) == 0 {
+		s.store.Delete(form)
+		delete(s.pristine, form)
+		return
+	}
+	s.store.Set(form, fields)
+}
+
 func (s *Session) Load(program *Program) {
 	s.program = program
+	if program == nil || program.State == nil {
+		return
+	}
 	for _, key := range program.State.Keys {
 		value := program.State.Values[key]
 		if _, ok := s.store.Get(key); !ok || s.pristine[key] {
@@ -37,6 +170,50 @@ func (s *Session) Load(program *Program) {
 			s.pristine[key] = true
 		}
 	}
+}
+
+func (s *Session) Migrate(program *Program) []InvalidatedState {
+	s.program = program
+	if program == nil || program.State == nil {
+		return nil
+	}
+	var invalidated []InvalidatedState
+	existingKeys := slices.Clone(s.store.Keys)
+	for _, key := range existingKeys {
+		if !strings.HasPrefix(key, "$") {
+			continue
+		}
+		def, declared := program.State.Get(key)
+		if !declared {
+			s.store.Delete(key)
+			delete(s.pristine, key)
+			continue
+		}
+		if s.pristine[key] {
+			s.store.Set(key, def)
+			s.pristine[key] = true
+			continue
+		}
+		cur, _ := s.store.Get(key)
+		if !compatibleStateValue(cur, def) {
+			s.store.Set(key, def)
+			s.pristine[key] = true
+			invalidated = append(invalidated, InvalidatedState{
+				Name:     key,
+				Previous: cur,
+				Current:  def,
+				Reason:   "type",
+			})
+		}
+	}
+	for _, key := range program.State.Keys {
+		value := program.State.Values[key]
+		if _, ok := s.store.Get(key); !ok || s.pristine[key] {
+			s.store.Set(key, value)
+			s.pristine[key] = true
+		}
+	}
+	return invalidated
 }
 
 func (s *Session) Get(name string) (any, bool) { return s.store.Get(name) }

@@ -13,7 +13,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -64,7 +63,7 @@ func configureReadBenchHooks(h *workspace.Service) (func(string, *acp.Generation
 			log.Printf("ReadBench requires active.json: %v", err)
 			return
 		}
-		if err := json.Unmarshal(data, &active); err != nil || !readBenchRunID.MatchString(active.RunID) || active.TestID == "" {
+		if err := json.Unmarshal(data, &active); err != nil || !genui.ValidUITraceID(active.RunID) || !genui.ValidUITraceID(active.TestID) {
 			log.Print("ReadBench active.json has no valid runId/testId")
 			return
 		}
@@ -196,8 +195,6 @@ func configureReadBenchHooks(h *workspace.Service) (func(string, *acp.Generation
 	}
 	return prepare, uiTracer
 }
-
-var readBenchRunID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,150}$`)
 
 func readBenchRedact(value any) bool {
 	changed := false

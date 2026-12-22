@@ -23,11 +23,19 @@ type UITraceRecord struct {
 	Verdict   string  `json:"verdict,omitempty"`
 }
 
-var (
-	uiTraceIDPattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,150}$`)
-	uiTraceEventPattern   = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,63}$`)
-	uiTraceVerdictPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
-)
+var uiTraceIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,150}$`)
+
+var uiTraceVerdicts = map[string]map[string]bool{
+	"request":  {"": true},
+	"file":     {"": true},
+	"chunk":    {"": true},
+	"answer":   {"preview": true},
+	"action":   {"preview": true, "committed": true},
+	"commit":   {"ok": true, "closed": true},
+	"retained": {"retained": true, "partial": true, "reset": true},
+	"abandon":  {"closed": true, "cancelled": true, "failed": true},
+	"verified": {"pass": true},
+}
 
 type UITracer struct {
 	root string
@@ -125,10 +133,11 @@ func (r *UIRun) Record(ev UIEvent) error {
 	if r == nil || r.tracer == nil {
 		return nil
 	}
-	if !uiTraceEventPattern.MatchString(ev.Event) {
+	verdicts, ok := uiTraceVerdicts[ev.Event]
+	if !ok {
 		return errors.New("invalid UI trace event name")
 	}
-	if ev.Verdict != "" && !uiTraceVerdictPattern.MatchString(ev.Verdict) {
+	if !verdicts[ev.Verdict] {
 		return errors.New("invalid UI trace verdict token")
 	}
 	elapsed := float64(r.tracer.now().Sub(r.started).Microseconds()) / 1000

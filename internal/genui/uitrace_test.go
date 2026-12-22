@@ -60,16 +60,29 @@ func TestUITracerRecordsPostCommitReaderActionsAndRejectsRawTextOrPaths(t *testi
 		t.Fatal(err)
 	}
 
-	if err := tracer.Record("doc-1", UIEvent{Event: "action", Verdict: "/tmp/path.md"}); err == nil {
-		t.Fatal("expected path in verdict to be rejected")
-	}
-	if err := tracer.Record("doc-1", UIEvent{Event: "user typed prompt", Verdict: "ok"}); err == nil {
-		t.Fatal("expected free-text event to be rejected")
-	}
-
-	raw, err := os.ReadFile(filepath.Join(root, "runs", "run-a2-01", "ui.jsonl"))
+	tracePath := filepath.Join(root, "runs", "run-a2-01", "ui.jsonl")
+	beforeRejected, err := os.ReadFile(tracePath)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, ev := range []UIEvent{
+		{Event: "preview.unknown"},
+		{Event: "action", Verdict: "/tmp/path.md"},
+		{Event: "action", Verdict: "秘密原文内容"},
+		{Event: "user typed prompt", Verdict: "ok"},
+		{Event: "commit", Verdict: "pass"},
+	} {
+		if err := tracer.Record("doc-1", ev); err == nil {
+			t.Fatalf("expected unsafe or unknown event %+v to be rejected", ev)
+		}
+	}
+
+	raw, err := os.ReadFile(tracePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != string(beforeRejected) {
+		t.Fatalf("rejected events changed ui.jsonl:\nbefore:\n%s\nafter:\n%s", beforeRejected, raw)
 	}
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
 	if len(lines) != 8 {
@@ -95,6 +108,30 @@ func TestUITracerRecordsPostCommitReaderActionsAndRejectsRawTextOrPaths(t *testi
 		}
 		if rec.RunID != "run-a2-01" || rec.TestID != "a2" || rec.Event != wantEvents[i] || rec.ElapsedMs != wantElapsed[i] {
 			t.Fatalf("line %d = %+v, want event=%s elapsedMs=%v", i, rec, wantEvents[i], wantElapsed[i])
+		}
+	}
+}
+
+func TestUITracerRejectsUnsafeRunAndTestIDs(t *testing.T) {
+	tracer, err := NewUITracer(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	for _, id := range []string{"secret.md", "folder/secret", `folder\secret`, "secret id", "secret\tid", "原文内容泄露"} {
+		if ValidUITraceID(id) {
+			t.Errorf("ValidUITraceID(%q) = true", id)
+		}
+		if _, err := tracer.StartRun("doc-1", id, "a2", started); err == nil {
+			t.Errorf("expected unsafe runId %q to be rejected", id)
+		}
+		if _, err := tracer.StartRun("doc-1", "run-a2", id, started); err == nil {
+			t.Errorf("expected unsafe testId %q to be rejected", id)
+		}
+	}
+	for _, id := range []string{"a2", "run-a2-01", "A_2"} {
+		if !ValidUITraceID(id) {
+			t.Errorf("ValidUITraceID(%q) = false", id)
 		}
 	}
 }

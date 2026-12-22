@@ -39,13 +39,21 @@ func (p *panel) drawSetupHead(_ nativeui.SettingsQuery) {
 	c := ui.Current()
 	p.bindPending(c)
 	rev := p.revision()
+	documentBusy := ui.NewMemoFunc(func() bool {
+		_ = rev.Get()
+		if p.currentDocument == nil {
+			return false
+		}
+		v, d, ok := p.currentDocument()
+		if !ok || v == nil {
+			return false
+		}
+		_ = v.revision().Get()
+		return v.busy(d)
+	}, func(a, b bool) bool { return a == b })
 	ui.Dynamic(func() {
 		_ = rev.Get()
-		if p.currentDocument != nil {
-			if v, _, ok := p.currentDocument(); ok && v != nil {
-				_ = v.revision().Get()
-			}
-		}
+		_ = documentBusy.Get()
 		tok := portrait.TokensOf(c)
 		if p.setupRequired() {
 			p.setupStarted = true

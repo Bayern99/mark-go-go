@@ -45,12 +45,25 @@ func (w *Window) revealInMode(offset int, targetMode string) {
 	if open == nil || open.source == nil {
 		return
 	}
-	returnToGenUI := w.viewMode(doc) == "genui" || open.returnToGenUI
-	needMode := targetMode == "markdown" || w.viewMode(doc) == "genui"
+	prevMode := w.viewMode(doc)
+	prevSourceMode := open.source.Mode()
+	prevReturn := open.returnToGenUI
+	returnToGenUI := prevMode == "genui" || prevReturn
+	needMode := targetMode == "markdown" || prevMode == "genui"
 	if needMode && !w.setMode(targetMode) {
+		open.returnToGenUI = prevReturn
+		w.syncSignals()
 		return
 	}
 	if err := open.source.Reveal(offset); err != nil {
+		if needMode && w.viewMode(w.Active()) != prevMode {
+			w.setMode(prevMode)
+		}
+		if open.source.Mode() != prevSourceMode {
+			open.source.SetMode(prevSourceMode)
+		}
+		open.returnToGenUI = prevReturn
+		w.syncSignals()
 		w.setFailure(err.Error())
 		return
 	}
@@ -59,6 +72,9 @@ func (w *Window) revealInMode(offset int, targetMode string) {
 		open.returnToGenUI = true
 	}
 	w.syncSignals()
+	for _, notify := range w.changed {
+		notify()
+	}
 }
 func (w *Window) SetMode(mode string) {
 	if w.setMode(mode) {

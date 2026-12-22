@@ -73,12 +73,26 @@ func (b bound) set(value any) {
 	session := b.r.surface.Session
 	if b.binding != nil {
 		session.Assign(b.binding, value)
+		if b.r.invalidations != nil {
+			delete(b.r.invalidations, b.binding.Target)
+			delete(b.r.invalidations, "removed:"+b.binding.Target)
+		}
 	} else {
+		key := b.form + "\x00" + b.name
 		session.SetField(b.form, b.kind, b.name, value)
-		b.r.touched[b.form+"\x00"+b.name] = true
+		b.r.touched[key] = true
+		if b.r.invalidations != nil {
+			delete(b.r.invalidations, "field:"+key)
+		}
+	}
+	if b.r.surface != nil {
+		b.r.surface.invalidationNotices = sortedInvalidationNotices(b.r.invalidations)
 	}
 	delete(b.r.problems, b.form+"\x00"+b.name)
 	b.r.changed = true
+	if b.kind != "Timer" && b.r.OnAction != nil {
+		b.r.OnAction()
+	}
 }
 
 func (b bound) required(rules any) bool {
@@ -123,6 +137,9 @@ func (r *Reading) selectable(text ui.Element, pressable int) ui.Element {
 
 func (r *Reading) press(label, form string, action any) {
 	r.presses = append(r.presses, press{label, form, action})
+	if r.OnAction != nil {
+		r.OnAction()
+	}
 	r.settle()
 }
 
@@ -505,6 +522,9 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		if state.textSig == nil {
 			state.text, state.shown = initialText, initialText
 			state.textSig = ui.NewSignal(initialText)
+		} else if !state.editing && state.textSig.Peek() != initialText {
+			state.text, state.shown = initialText, initialText
+			state.textSig.Set(initialText)
 		}
 		textSig := state.textSig
 		r.labelled(initP.text("label"), required, problemFn, func() {
@@ -579,6 +599,9 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		if state.textSig == nil {
 			state.text, state.shown = initialText, initialText
 			state.textSig = ui.NewSignal(initialText)
+		} else if !state.editing && state.textSig.Peek() != initialText {
+			state.text, state.shown = initialText, initialText
+			state.textSig.Set(initialText)
 		}
 		textSig := state.textSig
 		rows, ok := initP.number("rows")
@@ -640,6 +663,9 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		if state.textSig == nil {
 			state.text = value
 			state.textSig = ui.NewSignal(value)
+		} else if state.textSig.Peek() != value {
+			state.text = value
+			state.textSig.Set(value)
 		}
 		selSig := state.textSig
 		r.labelled(initP.text("label"), required, problemFn, func() {
@@ -703,6 +729,9 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		if state.tabSig == nil {
 			state.tab = current
 			state.tabSig = ui.NewSignal(current)
+		} else if state.tabSig.Peek() != current {
+			state.tab = current
+			state.tabSig.Set(current)
 		}
 		tabSig := state.tabSig
 		segments(tabSig, labels, initP.on("block"), chosenSegment(path))
@@ -754,6 +783,9 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		if state.boolSig == nil {
 			state.expanded = checked
 			state.boolSig = ui.NewSignal(checked)
+		} else if state.boolSig.Peek() != checked {
+			state.expanded = checked
+			state.boolSig.Set(checked)
 		}
 		boolSig := state.boolSig
 		label := initP.text("label")
@@ -854,6 +886,9 @@ func (r *Reading) sliderSlot(slot *slotState, path, form string, state *componen
 	if state.numSig == nil {
 		state.number = current
 		state.numSig = ui.NewSignal(current)
+	} else if state.numSig.Peek() != current {
+		state.number = current
+		state.numSig.Set(current)
 	}
 	numSig := state.numSig
 	label := initP.text("label")
@@ -1054,6 +1089,9 @@ func (r *Reading) radiosSlot(slot *slotState, path, form string, state *componen
 	if state.textSig == nil {
 		state.text = value
 		state.textSig = ui.NewSignal(value)
+	} else if state.textSig.Peek() != value {
+		state.text = value
+		state.textSig.Set(value)
 	}
 	selSig := state.textSig
 	r.labelled(initP.text("label"), required, problemFn, func() {

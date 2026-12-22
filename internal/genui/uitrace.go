@@ -72,12 +72,20 @@ func (t *UITracer) StartRun(documentID, runID, testID string, started time.Time)
 	if err := os.MkdirAll(runDir, 0o700); err != nil {
 		return nil, err
 	}
+	uiPath := filepath.Join(runDir, "ui.jsonl")
+	f, err := os.OpenFile(uiPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
 	run := &UIRun{
 		tracer:  t,
 		runID:   runID,
 		testID:  testID,
 		started: started,
-		path:    filepath.Join(runDir, "ui.jsonl"),
+		path:    uiPath,
 	}
 	t.mu.Lock()
 	if documentID != "" {
@@ -88,11 +96,15 @@ func (t *UITracer) StartRun(documentID, runID, testID string, started time.Time)
 }
 
 func (t *UITracer) BindDocument(documentID string, run *UIRun) {
-	if t == nil || documentID == "" || run == nil {
+	if t == nil || documentID == "" {
 		return
 	}
 	t.mu.Lock()
-	t.docs[documentID] = run
+	if run == nil {
+		delete(t.docs, documentID)
+	} else {
+		t.docs[documentID] = run
+	}
 	t.mu.Unlock()
 }
 

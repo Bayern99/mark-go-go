@@ -121,18 +121,6 @@ func (s *Session) ModifiedStateKeys() []string {
 	return out
 }
 
-func (s *Session) ResetValue(name string) {
-	if s.program != nil {
-		if value, ok := s.program.State.Get(name); ok {
-			s.store.Set(name, value)
-			s.pristine[name] = true
-			return
-		}
-	}
-	s.store.Delete(name)
-	delete(s.pristine, name)
-}
-
 func (s *Session) ResetTo(name string, value any) {
 	s.store.Set(name, value)
 	s.pristine[name] = true

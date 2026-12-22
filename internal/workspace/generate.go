@@ -36,12 +36,6 @@ type CheckpointDoc struct {
 	Deleted       bool
 }
 
-func (s *Service) SetPrepareJob(fn func(*acp.GenerationJob)) {
-	s.mu.Lock()
-	s.prepareJob = fn
-	s.mu.Unlock()
-}
-
 func (s *Service) SetPrepareDocumentJob(fn func(string, *acp.GenerationJob)) {
 	s.mu.Lock()
 	s.prepareDocJob = fn
@@ -284,7 +278,6 @@ func (h *Service) StartGeneration(ctx context.Context, documentID string, req ge
 	h.runs.Add(1)
 	w := s.ws
 	win := s.win
-	prepareJob := h.prepareJob
 	prepareDocJob := h.prepareDocJob
 	h.mu.Unlock()
 	h.emitWorkspace(w)
@@ -312,9 +305,6 @@ func (h *Service) StartGeneration(ctx context.Context, documentID string, req ge
 		BeforeWrite: func() error {
 			return h.commitGenerationWrite(s, slot)
 		},
-	}
-	if prepareJob != nil {
-		prepareJob(&job)
 	}
 	if prepareDocJob != nil {
 		prepareDocJob(documentID, &job)

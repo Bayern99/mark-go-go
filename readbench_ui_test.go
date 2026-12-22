@@ -91,4 +91,19 @@ func TestConfigureReadBenchContinuesRecordingUIEventsAfterRunEnd(t *testing.T) {
 	if strings.Join(gotEvents, ",") != strings.Join(want, ",") {
 		t.Fatalf("UI events = %v, want %v", gotEvents, want)
 	}
+
+	if err := os.Remove(filepath.Join(root, "active.json")); err != nil {
+		t.Fatal(err)
+	}
+	untracedJob := job
+	prepare("doc-1", &untracedJob)
+	host.ObserveGenUI("doc-1", genui.UIEvent{Event: "abandon", Verdict: "cancelled"})
+
+	afterRaw, err := os.ReadFile(filepath.Join(root, "runs", "rb-a2-001", "ui.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(afterRaw) != uiText {
+		t.Fatalf("untraced follow-up generation polluted previous run ui.jsonl:\n%s", string(afterRaw))
+	}
 }

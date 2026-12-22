@@ -29,13 +29,25 @@ func (w *Window) Source() *nativeeditor.Document {
 }
 func (w *Window) Publish() error { return w.publish(w.snapshot.ActiveID, 0) }
 func (w *Window) Reveal(offset int) {
+	w.revealInMode(offset, "preview")
+}
+
+func (w *Window) RevealMarkdown(offset int) {
+	w.revealInMode(offset, "markdown")
+}
+
+func (w *Window) revealInMode(offset int, targetMode string) {
+	if w == nil {
+		return
+	}
 	doc := w.Active()
 	open := w.documents[doc.ID]
 	if open == nil || open.source == nil {
 		return
 	}
-	returnToGenUI := w.viewMode(doc) == "genui"
-	if returnToGenUI && !w.setMode("preview") {
+	returnToGenUI := w.viewMode(doc) == "genui" || open.returnToGenUI
+	needMode := targetMode == "markdown" || w.viewMode(doc) == "genui"
+	if needMode && !w.setMode(targetMode) {
 		return
 	}
 	if err := open.source.Reveal(offset); err != nil {
@@ -84,8 +96,12 @@ func (w *Window) setMode(mode string) bool {
 	if id == "" || open == nil || open.source == nil {
 		return false
 	}
+	wasReturn := open.returnToGenUI
 	open.returnToGenUI = false
 	if w.viewMode(doc) == mode {
+		if wasReturn {
+			w.syncSignals()
+		}
 		return true
 	}
 	if mode != "genui" && mode != "preview" && mode != "markdown" {

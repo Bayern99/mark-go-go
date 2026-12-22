@@ -50,6 +50,7 @@ func configureReadBenchHooks(h *workspace.Service) (func(string, *acp.Generation
 		_ = uiTracer.Record(documentID, ev)
 	})
 	prepare := func(documentID string, job *acp.GenerationJob) {
+		uiTracer.BindDocument(documentID, nil)
 		var active struct {
 			RunID        string `json:"runId"`
 			TestID       string `json:"testId"`

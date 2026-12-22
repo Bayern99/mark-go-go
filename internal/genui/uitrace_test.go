@@ -98,3 +98,34 @@ func TestUITracerRecordsPostCommitReaderActionsAndRejectsRawTextOrPaths(t *testi
 		}
 	}
 }
+
+func TestUITracerUnbindsDocumentOnNilAndRefusesDuplicateRunID(t *testing.T) {
+	root := t.TempDir()
+	base := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	tracer, err := NewUITracer(root, func() time.Time { return base })
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := tracer.StartRun("doc-1", "run-exclusive", "a2", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Record(UIEvent{Event: "request"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tracer.StartRun("doc-2", "run-exclusive", "b2", base); err == nil {
+		t.Fatal("expected duplicate runId to be rejected")
+	}
+	tracer.BindDocument("doc-1", nil)
+	if err := tracer.Record("doc-1", UIEvent{Event: "abandon", Verdict: "cancelled"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "runs", "run-exclusive", "ui.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("expected unbound document events to be ignored, got %d lines:\n%s", len(lines), string(raw))
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -446,4 +447,170 @@ func TestClosedPanelFailureDoesNotEmitSecondAbandon(t *testing.T) {
 	if got := recorded; len(got) != 1 || got[0] != "abandon:closed" {
 		t.Fatalf("close then failure events = %v, want [abandon:closed]", got)
 	}
+}
+
+func TestPanelDrawKeepsReaderFocusAcrossPreviewProgress(t *testing.T) {
+	doc := workspace.DocumentInfo{ID: "doc", Name: "a2.md", Path: "/tmp/a2.md"}
+	v := &documentView{loaded: true}
+	v.index(a2Document)
+	p := &panel{
+		win:      lifecycleWindow(doc, a2Document),
+		views:    map[string]*documentView{"doc": v},
+		settings: lifecycleSettings(),
+	}
+	app := ui.NewTester(func() { p.draw() }, 760, 680)
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: candidateJSON(t, a2Document, a2Sources, a2Statements)})
+	app.Frame()
+	app.Frame()
+
+	v.run.start(func() {})
+	preview := genui.StatementPreview{Sources: a2Sources, Statements: a2Statements}
+	v.progressed(genui.GenerateProgress{Text: "Writing the view", Preview: &preview})
+	app.Frame()
+	app.Frame()
+	if err := app.Click("节省秒数"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if !app.HasText("8.72 秒") || !app.Focused("节省秒数") {
+		t.Fatalf("preview choice was not established: focused=%v texts=%v", app.Focused("节省秒数"), app.Texts())
+	}
+
+	if app.Remakes() == nil {
+		t.Fatal("tester did not record Dynamic remakes")
+	}
+	drawAt := panelDrawDynamic(app)
+	if drawAt == "" {
+		t.Fatal("panel draw Dynamic was not recorded")
+	}
+	n := len(app.Remakes())
+	v.progressed(genui.GenerateProgress{Text: "Checking the view", Preview: &preview})
+	app.Frame()
+	v.bump()
+	app.Frame()
+	v.progressed(genui.GenerateProgress{Text: "Still writing", Preview: &preview})
+	app.Frame()
+	app.Frame()
+	for _, r := range app.Remakes()[n:] {
+		if r.At == drawAt && r.Remade() {
+			t.Fatalf("preview progress remade the panel draw tree: %+v", r)
+		}
+	}
+	if !app.HasText("8.72 秒") || app.HasText("28.4%") {
+		t.Fatalf("preview progress rebuilt the reader choice: %v", app.Texts())
+	}
+	if !app.Focused("节省秒数") {
+		t.Fatal("preview progress dropped reader focus")
+	}
+}
+
+func panelDrawDynamic(app *ui.Tester) string {
+	for _, r := range app.Remakes() {
+		if r.Cause == ui.RemakeMount && r.Inside == "" && strings.Contains(r.At, "/internal/nativegenui/panel.go:") {
+			return r.At
+		}
+	}
+	return ""
+}
+
+func hoverCardUpdate(t *testing.T, app *ui.Tester, title string) ui.AccessInfo {
+	t.Helper()
+	card, ok := app.Find(title)
+	if !ok {
+		t.Fatalf("card %q is missing: %v", title, app.Texts())
+	}
+	app.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
+	app.Frame()
+	update, ok := app.AccessNamed("Update card")
+	if !ok {
+		t.Fatalf("Update card is missing after hovering %q: %v", title, app.Texts())
+	}
+	return update
+}
+
+func TestPanelDrawDisablesGenerateWhileAwaitingCommit(t *testing.T) {
+	doc := workspace.DocumentInfo{ID: "doc", Name: "b2.md", Path: "/tmp/b2.md"}
+	v := &documentView{loaded: true}
+	v.index(b2Document)
+	started := 0
+	done := make(chan error, 1)
+	p := &panel{
+		win:      lifecycleWindow(doc, b2Document),
+		views:    map[string]*documentView{"doc": v},
+		settings: lifecycleSettings(),
+		launchGeneration: func(context.Context, string, genui.GenerateRequest, func(genui.GenerateProgress) error) <-chan error {
+			started++
+			return done
+		},
+	}
+	uiq := queuePanelUI(p)
+	app := ui.NewTester(func() { p.draw() }, 760, 680)
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, CanUndo: true, Text: candidateJSON(t, b2Document, b2Sources, b2Statements)})
+	app.Frame()
+	app.Frame()
+
+	v.run.start(func() {})
+	preview := genui.StatementPreview{Sources: b2Sources, Statements: b2Statements}
+	v.progressed(genui.GenerateProgress{Preview: &preview})
+	v.finished(nil)
+	app.Frame()
+	app.Frame()
+	if !v.awaitingCommit || !v.busy(doc) {
+		t.Fatalf("callback_then_file did not enter awaitingCommit: awaiting=%v busy=%v", v.awaitingCommit, v.busy(doc))
+	}
+	if _, ok := app.AccessNamed("Generate"); ok {
+		t.Fatal("Generate stayed available during awaitingCommit")
+	}
+	if err := app.Click("GenUI options"); err == nil {
+		app.Frame()
+		if restore, ok := app.AccessNamed("Restore previous view"); ok && !restore.Disabled {
+			t.Fatal("Restore previous view stayed enabled during awaitingCommit")
+		}
+		if ids := v.changedIDs(); len(ids) > 0 {
+			label := "Regenerate changed (" + strconv.Itoa(len(ids)) + ")"
+			if regenerate, ok := app.AccessNamed(label); ok && !regenerate.Disabled {
+				t.Fatal("Regenerate changed stayed enabled during awaitingCommit")
+			}
+		}
+	}
+	if update := hoverCardUpdate(t, app, "甲方案"); !update.Disabled {
+		t.Fatal("Update card stayed enabled during awaitingCommit")
+	}
+	p.generate(v, nil)
+	if started != 0 || v.run.active() || !v.awaitingCommit {
+		t.Fatalf("generate during awaitingCommit started another run: started=%d active=%v awaiting=%v", started, v.run.active(), v.awaitingCommit)
+	}
+
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, CanUndo: true, Text: candidateJSON(t, b2Document, b2Sources, b2Statements)})
+	app.Frame()
+	app.Frame()
+	if v.awaitingCommit || v.busy(doc) {
+		t.Fatalf("file arrival left awaitingCommit set: awaiting=%v busy=%v", v.awaitingCommit, v.busy(doc))
+	}
+	generate, ok := app.AccessNamed("Generate")
+	if !ok || generate.Disabled {
+		t.Fatalf("Generate stayed unavailable after the file arrived: %+v present=%v", generate, ok)
+	}
+	if err := app.Click("GenUI options"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	restore, ok := app.AccessNamed("Restore previous view")
+	if !ok || restore.Disabled {
+		t.Fatalf("Restore previous view stayed unavailable after the file arrived: %+v present=%v", restore, ok)
+	}
+	if err := app.Click("GenUI options"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if update := hoverCardUpdate(t, app, "甲方案"); update.Disabled {
+		t.Fatal("Update card stayed disabled after the file arrived")
+	}
+	if err := app.Click("Generate"); err != nil {
+		t.Fatal(err)
+	}
+	if started != 1 || !v.run.active() {
+		t.Fatalf("next generate after commit started=%d active=%v", started, v.run.active())
+	}
+	finishQueuedGeneration(t, uiq, done, v)
 }

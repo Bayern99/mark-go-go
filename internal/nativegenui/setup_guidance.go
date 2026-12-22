@@ -41,6 +41,11 @@ func (p *panel) drawSetupHead(_ nativeui.SettingsQuery) {
 	rev := p.revision()
 	ui.Dynamic(func() {
 		_ = rev.Get()
+		if p.currentDocument != nil {
+			if v, _, ok := p.currentDocument(); ok && v != nil {
+				_ = v.revision().Get()
+			}
+		}
 		tok := portrait.TokensOf(c)
 		if p.setupRequired() {
 			p.setupStarted = true
@@ -83,9 +88,10 @@ func (p *panel) drawSetupCard(tok *portrait.Tokens) ui.Element {
 	loggedIn := state.probe.Status != genui.AgentLoginRequired
 	pending := check.Running() || load.Running() || state.busy
 	var v *documentView
+	var d workspace.DocumentInfo
 	hasDocument := false
 	if p.currentDocument != nil {
-		v, _, hasDocument = p.currentDocument()
+		v, d, hasDocument = p.currentDocument()
 		hasDocument = hasDocument && v != nil
 	}
 	next := setupNextStep(setUp, installed, loggedIn, modelsLoaded)
@@ -148,7 +154,7 @@ func (p *panel) drawSetupCard(tok *portrait.Tokens) ui.Element {
 					Key: "genui-setup-generate", Title: "Generate reading view", Label: "Generate reading view",
 					Spec: portrait.ButtonSpec{
 						Look:     setupPrimary(next == stepGenerate),
-						Disabled: !hasDocument || p.backendBlocked(active) || pending || v.run.active(),
+						Disabled: !hasDocument || p.backendBlocked(active) || pending || v.busy(d),
 					},
 					OnPress: func() {
 						if p.startGeneration != nil {

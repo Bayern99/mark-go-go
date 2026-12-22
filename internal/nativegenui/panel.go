@@ -497,7 +497,6 @@ func (p *panel) draw() {
 		}
 		raw := p.win.Source().Source()
 		v.index(raw)
-		_ = v.revision().Get()
 		busy := v.busy(d)
 		p.drawReader(v, d, raw, busy)
 	})
@@ -1474,7 +1473,13 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 						addNote.AutoFocus()
 						v.focusNoteTarget = ""
 					}
-					update := sourceButton("Update card", busy || v.awaitingCommit || d.Path == "" || n.ComponentID == "" && v.reader().surface.Session != nil).Style(style.NoShrink(true))
+					update := portrait.ButtonWith("Update card", "Update card", portrait.ButtonSpec{
+						Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact,
+						DisabledFunc: func() bool {
+							_ = v.revision().Get()
+							return busy || v.busy(d) || d.Path == "" || n.ComponentID == "" && v.reader().surface.Session != nil
+						},
+					}).Style(portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }), style.NoShrink(true))
 					update.OnClick(func() {
 						componentID := n.ComponentID
 						if componentID == "" {

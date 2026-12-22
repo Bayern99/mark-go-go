@@ -709,3 +709,112 @@ func TestPreviewHandoffUndoRestoresPristinePreviousViewAndClosedPanelReopensAtDe
 		t.Fatalf("restoring previous view did not return to V1 pristine default 28.4%%: %v", app.Texts())
 	}
 }
+
+func TestPreviewHandoffCallbackThenFileCoversClosedOneShotAndAwaitingCommitActions(t *testing.T) {
+	vClosed := &documentView{loaded: true, panelClosed: true}
+	vClosed.index(b2Document)
+	var closedRecorded []string
+	pClosed := &panel{
+		win:         testWindow(),
+		views:       map[string]*documentView{"b2": vClosed},
+		isGenUIOpen: func(string) bool { return false },
+		observeGenUI: func(_ string, ev genui.UIEvent) {
+			closedRecorded = append(closedRecorded, ev.Event+":"+ev.Verdict)
+		},
+	}
+	vClosed.bindPanel(pClosed, "b2")
+	vClosed.run.start(func() {})
+	vClosed.finished(nil)
+	pClosed.updated(genui.ViewEvent{
+		ID:     "b2",
+		Exists: true,
+		Text:   candidateJSON(t, b2Document, b2Sources, b2Statements),
+	})
+	if !slices.Equal(closedRecorded, []string{"commit:closed"}) {
+		t.Fatalf("closed-panel callback_then_file events = %v, want [commit:closed]", closedRecorded)
+	}
+
+	vOneShot := &documentView{loaded: true}
+	vOneShot.index(a2Document)
+	var oneShotRecorded []string
+	pOneShot := &panel{
+		win:   testWindow(),
+		views: map[string]*documentView{"doc": vOneShot},
+		observeGenUI: func(_ string, ev genui.UIEvent) {
+			oneShotRecorded = append(oneShotRecorded, ev.Event+":"+ev.Verdict)
+		},
+	}
+	doc := workspace.DocumentInfo{ID: "doc", Name: "a2.md", Path: "/tmp/a2.md"}
+	appOneShot := ui.NewTester(func() {
+		pOneShot.drawReader(vOneShot, doc, a2Document, vOneShot.run.active())
+	}, 760, 640)
+	pOneShot.updated(genui.ViewEvent{
+		ID:     "doc",
+		Exists: true,
+		Text:   candidateJSON(t, a2Document, a2Sources, a2Statements),
+	})
+	appOneShot.Frame()
+	appOneShot.Frame()
+	if err := appOneShot.Click("节省秒数"); err != nil {
+		t.Fatal(err)
+	}
+	appOneShot.Frame()
+	oneShotRecorded = nil
+
+	vOneShot.run.start(func() {})
+	vOneShot.finished(nil)
+	pOneShot.updated(genui.ViewEvent{
+		ID:     "doc",
+		Exists: true,
+		Text:   candidateJSON(t, a2Document, a2Sources, a2Statements),
+	})
+	appOneShot.Frame()
+	appOneShot.Frame()
+	if !appOneShot.HasText("28.4%") || appOneShot.HasText("8.72 秒") {
+		t.Fatalf("one-shot full generation without preview leaked previous view edits: %v", appOneShot.Texts())
+	}
+	if !slices.Equal(oneShotRecorded, []string{"commit:ok"}) {
+		t.Fatalf("one-shot callback_then_file events = %v, want [commit:ok]", oneShotRecorded)
+	}
+
+	vGap := &documentView{loaded: true}
+	vGap.index(a2Document)
+	var gapRecorded []string
+	pGap := &panel{
+		win:   testWindow(),
+		views: map[string]*documentView{"gap": vGap},
+		observeGenUI: func(_ string, ev genui.UIEvent) {
+			gapRecorded = append(gapRecorded, ev.Event+":"+ev.Verdict)
+		},
+	}
+	docGap := workspace.DocumentInfo{ID: "gap", Name: "a2.md", Path: "/tmp/a2.md"}
+	appGap := ui.NewTester(func() {
+		pGap.drawReader(vGap, docGap, a2Document, vGap.run.active())
+	}, 760, 640)
+	appGap.Frame()
+
+	vGap.run.start(func() {})
+	fullPreview := genui.StatementPreview{Sources: a2Sources, Statements: a2Statements}
+	vGap.progressed(genui.GenerateProgress{Phase: genui.PhaseWriting, Preview: &fullPreview})
+	appGap.Frame()
+	appGap.Frame()
+	vGap.finished(nil)
+	if err := appGap.Click("节省秒数"); err != nil {
+		t.Fatal(err)
+	}
+	appGap.Frame()
+	pGap.updated(genui.ViewEvent{
+		ID:     "gap",
+		Exists: true,
+		Text:   candidateJSON(t, a2Document, a2Sources, a2Statements),
+	})
+	appGap.Frame()
+	appGap.Frame()
+	if !appGap.HasText("8.72 秒") {
+		t.Fatalf("action during awaitingCommit window was lost on commit: %v", appGap.Texts())
+	}
+	wantGap := []string{"answer:preview", "action:preview", "commit:ok", "retained:retained"}
+	if !slices.Equal(gapRecorded, wantGap) {
+		t.Fatalf("awaitingCommit action order = %v, want %v", gapRecorded, wantGap)
+	}
+}

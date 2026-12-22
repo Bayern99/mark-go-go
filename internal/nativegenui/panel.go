@@ -219,6 +219,8 @@ type panel struct {
 	runOnUI          func(func())
 	openSettings     func(string, bool)
 	startGeneration  func(*documentView, []string)
+	launchGeneration func(context.Context, string, genui.GenerateRequest, func(genui.GenerateProgress) error) <-chan error
+	undoView         func(context.Context, string) error
 	currentDocument  func() (*documentView, workspace.DocumentInfo, bool)
 	isGenUIOpen      func(string) bool
 	observeGenUI     func(string, genui.UIEvent)
@@ -253,6 +255,8 @@ func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
 		p.runOnUI = win.Native().Update
 		p.openSettings = win.OpenSettings
 		p.startGeneration = p.generate
+		p.launchGeneration = host.StartGeneration
+		p.undoView = host.UndoView
 		p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) {
 			d := win.Active()
 			if d.ID == "" {
@@ -493,6 +497,7 @@ func (p *panel) draw() {
 		}
 		raw := p.win.Source().Source()
 		v.index(raw)
+		_ = v.revision().Get()
 		busy := v.busy(d)
 		p.drawReader(v, d, raw, busy)
 	})
@@ -528,8 +533,8 @@ func (p *panel) drawCommandDock(v *documentView, d workspace.DocumentInfo, busy 
 				_ = pRev.Get()
 				_ = vRev.Get()
 				tok := portrait.TokensOf(c)
-				if busy || v.run.active() {
-					p.drawBusyPill(tok, v, busy)
+				if busy || v.run.active() || v.awaitingCommit {
+					p.drawBusyPill(tok, v, busy || v.awaitingCommit)
 					return
 				}
 				if v.run.failed() {
@@ -1227,7 +1232,7 @@ func (p *panel) drawOptions(v *documentView, d workspace.DocumentInfo, busy bool
 				portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Line }),
 			).AccessHidden(true)
 			activeID, _ := p.settings.GenUI.Active()
-			canGenerate := !busy && d.Path != "" && !p.backendBlocked(activeID)
+			canGenerate := !busy && !v.awaitingCommit && d.Path != "" && !p.backendBlocked(activeID)
 			if ids := v.changedIDs(); len(ids) > 0 {
 				label := fmt.Sprintf("Regenerate changed (%d)", len(ids))
 				optionMenuRow(label, label, portrait.IconSparkle, !canGenerate).OnClick(func() {
@@ -1236,19 +1241,21 @@ func (p *panel) drawOptions(v *documentView, d workspace.DocumentInfo, busy bool
 				})
 			}
 			if v.snapshot.CanUndo {
-				optionMenuRow("Restore previous view", "Restore previous view", portrait.IconClockCounterClockwise, busy).OnClick(func() {
-					if busy {
+				optionMenuRow("Restore previous view", "Restore previous view", portrait.IconClockCounterClockwise, busy || v.awaitingCommit).OnClick(func() {
+					if busy || v.awaitingCommit {
 						return
 					}
 					v.setOptions(false)
+					err := p.restorePreviousView(d.ID)
+					v.message = message(err)
+					if err != nil {
+						v.bump()
+						return
+					}
 					v.awaitingCommit = false
 					v.committedInRun = false
 					v.rollbackPreview()
-					v.reading.session = nil
-					v.message = message(p.host.UndoView(p.win.Context(), d.ID))
-					if v.message == "" {
-						v.requestEdited = false
-					}
+					v.requestEdited = false
 					v.bump()
 				})
 			}
@@ -1467,7 +1474,7 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 						addNote.AutoFocus()
 						v.focusNoteTarget = ""
 					}
-					update := sourceButton("Update card", busy || d.Path == "" || n.ComponentID == "" && v.reader().surface.Session != nil).Style(style.NoShrink(true))
+					update := sourceButton("Update card", busy || v.awaitingCommit || d.Path == "" || n.ComponentID == "" && v.reader().surface.Session != nil).Style(style.NoShrink(true))
 					update.OnClick(func() {
 						componentID := n.ComponentID
 						if componentID == "" {
@@ -1738,8 +1745,42 @@ func (v *documentView) generationRequest(text string, ids []string) genui.Genera
 	return req
 }
 
+func (p *panel) restorePreviousView(documentID string) error {
+	if p.undoView != nil {
+		return p.undoView(p.win.Context(), documentID)
+	}
+	if p.host != nil {
+		return p.host.UndoView(p.win.Context(), documentID)
+	}
+	return usererror.New("There is no earlier view to go back to.")
+}
+
+func (p *panel) postUI(fn func()) {
+	if p.runOnUI != nil {
+		p.runOnUI(fn)
+		return
+	}
+	if p.win != nil {
+		if native := p.win.Native(); native != nil {
+			native.Update(fn)
+			return
+		}
+	}
+	fn()
+}
+
+func (p *panel) notify(spec portrait.ToastSpec) {
+	if p.win == nil || p.win.Native() == nil {
+		return
+	}
+	p.win.Notify(spec)
+}
+
 func (p *panel) generate(v *documentView, ids []string) {
-	if v.run.active() {
+	if v.run.active() || v.awaitingCommit {
+		return
+	}
+	if p.win == nil || p.win.Source() == nil {
 		return
 	}
 	d := p.win.Active()
@@ -1763,9 +1804,18 @@ func (p *panel) generate(v *documentView, ids []string) {
 	v.message = "Starting generation…"
 	req := v.generationRequest(text, ids)
 	v.bump()
-	p.win.Notify(portrait.ToastSpec{ID: "generation:" + d.ID, Tone: portrait.Resolve(portrait.DefaultSpace, false).Tones.Info, Title: "Generating…", Timeout: -1})
-	done := p.host.StartGeneration(ctx, d.ID, req, func(progress genui.GenerateProgress) error {
-		p.win.Native().Update(func() {
+	p.notify(portrait.ToastSpec{ID: "generation:" + d.ID, Tone: portrait.Resolve(portrait.DefaultSpace, false).Tones.Info, Title: "Generating…", Timeout: -1})
+	launch := p.launchGeneration
+	if launch == nil && p.host != nil {
+		launch = p.host.StartGeneration
+	}
+	if launch == nil {
+		v.finishedWithBackend(usererror.New("Generation could not start."), backend)
+		cancel()
+		return
+	}
+	done := launch(ctx, d.ID, req, func(progress genui.GenerateProgress) error {
+		p.postUI(func() {
 			if !p.closed && p.views[d.ID] == v && v.run.is(runID) {
 				v.progressed(progress)
 			}
@@ -1775,13 +1825,13 @@ func (p *panel) generate(v *documentView, ids []string) {
 	go func() {
 		defer cancel()
 		err := <-done
-		p.win.Native().Update(func() {
+		p.postUI(func() {
 			if p.closed || p.views[d.ID] != v || !v.run.is(runID) {
 				return
 			}
 			v.finishedWithBackend(err, backend)
 			p.noteGenerationFailure(err, backend)
-			p.win.Notify(generationOutcomeToast(d.ID, err))
+			p.notify(generationOutcomeToast(d.ID, err))
 		})
 	}()
 }
@@ -1804,7 +1854,7 @@ func generationCancelled(err error) bool {
 }
 
 func (v *documentView) busy(d workspace.DocumentInfo) bool {
-	return v.run.active() || d.Generating
+	return v.run.active() || v.awaitingCommit || d.Generating
 }
 
 func (v *documentView) finished(err error) {
@@ -1821,7 +1871,7 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 		v.rollbackPreview()
 		if generationCancelled(err) {
 			v.run.finish()
-			if v.observe != nil {
+			if v.observe != nil && !v.panelClosed {
 				v.observe(genui.UIEvent{Event: "abandon", Verdict: "cancelled"})
 			}
 			v.bump()
@@ -1831,7 +1881,7 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 		if v.run.fail(&f, backend) {
 			v.setFailureOpen(false)
 		}
-		if v.observe != nil {
+		if v.observe != nil && !v.panelClosed {
 			v.observe(genui.UIEvent{Event: "abandon", Verdict: "failed"})
 		}
 		v.bump()

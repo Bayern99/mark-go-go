@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -580,7 +582,10 @@ func TestPreviewHandoffIsolatesDocumentsAndStaleRunIDs(t *testing.T) {
 	vB.index(b2Document)
 	activeDoc := workspace.DocumentInfo{ID: "doc-a", Name: "a2.md", Path: "/tmp/a2.md"}
 	p := &panel{
-		win:   testWindow(),
+		win: nativeui.SceneWindow(workspace.WorkspaceSnapshot{
+			ActiveID:  "doc-a",
+			Documents: []workspace.DocumentInfo{activeDoc, {ID: "doc-b", Name: "b2.md", Path: "/tmp/b2.md"}},
+		}, workspace.NavSnapshot{}, nil, a2Document, portrait.DefaultSpace, false),
 		views: map[string]*documentView{"doc-a": vA, "doc-b": vB},
 	}
 
@@ -628,18 +633,24 @@ func TestPreviewHandoffIsolatesDocumentsAndStaleRunIDs(t *testing.T) {
 		t.Fatal("completed run still matched stale runID")
 	}
 
-	vA.run.start(func() {})
+	done := make(chan error, 1)
+	uiq := queuePanelUI(p)
+	p.launchGeneration = func(context.Context, string, genui.GenerateRequest, func(genui.GenerateProgress) error) <-chan error {
+		return done
+	}
+	p.generate(vA, nil)
 	currentRunID := vA.run.currentID()
-	if vA.run.is(staleRunID) || !vA.run.is(currentRunID) {
-		t.Fatalf("runID guard failed: stale=%d current=%d", staleRunID, currentRunID)
+	if !vA.run.active() || vA.run.is(staleRunID) || !vA.run.is(currentRunID) {
+		t.Fatalf("generate did not start a new run: active=%v stale=%d current=%d", vA.run.active(), staleRunID, currentRunID)
 	}
 	if p.views["doc-a"] == vA && vA.run.is(staleRunID) {
 		vA.finished(errors.New("stale failure from previous run"))
 	}
 	appA.Frame()
-	if vA.run.failed() || !appA.HasText("8.72 秒") {
-		t.Fatalf("stale run callback corrupted active view: failed=%v texts=%v", vA.run.failed(), appA.Texts())
+	if vA.run.failed() || !vA.run.active() || !appA.HasText("8.72 秒") {
+		t.Fatalf("stale run callback corrupted active view: failed=%v active=%v texts=%v", vA.run.failed(), vA.run.active(), appA.Texts())
 	}
+	finishQueuedGeneration(t, uiq, done, vA)
 }
 
 func TestPreviewHandoffUndoRestoresPristinePreviousViewAndClosedPanelReopensAtDefaults(t *testing.T) {
@@ -659,8 +670,9 @@ func TestPreviewHandoffUndoRestoresPristinePreviousViewAndClosedPanelReopensAtDe
 	}
 	doc := workspace.DocumentInfo{ID: "b2", Name: "b2.md", Path: "/tmp/b2.md"}
 	app := ui.NewTester(func() {
-		p.drawReader(v, doc, b2Document, v.run.active())
-	}, 640, 320)
+		_ = v.revision().Get()
+		p.drawReader(v, doc, b2Document, v.busy(doc))
+	}, 640, 480)
 
 	v1Text := candidateJSON(t, a2Document, a2Sources, a2Statements)
 	p.updated(genui.ViewEvent{ID: "b2", Exists: true, Text: v1Text})
@@ -729,11 +741,19 @@ func TestPreviewHandoffUndoRestoresPristinePreviousViewAndClosedPanelReopensAtDe
 		t.Fatal("reopened panel could not switch to 17,000 元")
 	}
 
-	v.awaitingCommit = false
-	v.committedInRun = false
-	v.rollbackPreview()
-	v.reading.session = nil
-	p.updated(genui.ViewEvent{ID: "b2", Exists: true, Text: v1Text})
+	v.snapshot.CanUndo = true
+	p.undoView = func(context.Context, string) error {
+		p.updated(genui.ViewEvent{ID: "b2", Exists: true, Text: v1Text})
+		return nil
+	}
+	app.Frame()
+	if err := app.Click("GenUI options"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if err := app.Click("Restore previous view"); err != nil {
+		t.Fatal(err)
+	}
 	app.Frame()
 	app.Frame()
 	if !app.HasText("28.4%") || app.HasText("8.72 秒") {

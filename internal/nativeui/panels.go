@@ -49,7 +49,29 @@ func (w *Window) Reveal(offset int) {
 	w.syncSignals()
 }
 func (w *Window) SetMode(mode string) {
-	w.setMode(mode)
+	if w.setMode(mode) {
+		for _, notify := range w.changed {
+			notify()
+		}
+	}
+}
+
+func (w *Window) GenUIOpen(documentID string) bool {
+	if w == nil || !w.PluginEnabled("genui") {
+		return false
+	}
+	for _, doc := range w.snapshot.Documents {
+		if doc.ID == documentID {
+			if w.viewMode(doc) == "genui" {
+				return true
+			}
+			if open := w.documents[documentID]; open != nil && open.returnToGenUI {
+				return true
+			}
+			return false
+		}
+	}
+	return true
 }
 
 func (w *Window) setMode(mode string) bool {

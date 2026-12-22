@@ -334,7 +334,6 @@ func (v *documentView) closePanel() {
 	v.setNote("")
 	v.setNoteError("")
 	v.clearPreviewSources()
-	v.awaitingCommit = false
 	if v.preview != nil || v.committed != nil {
 		v.rollbackPreview()
 	}
@@ -413,7 +412,7 @@ func (p *panel) updated(ev genui.ViewEvent) {
 	v.bindPanel(p, ev.ID)
 	v.loaded = true
 	v.snapshot = ev
-	handingOff := !v.panelClosed && (v.preview != nil || v.awaitingCommit)
+	handingOff := !v.panelClosed && v.preview != nil
 	wasActiveRun := v.run.active() || v.awaitingCommit
 	v.preview = nil
 	v.stream = nil
@@ -938,8 +937,10 @@ func (p *panel) drawView(v *documentView, d workspace.DocumentInfo, raw string, 
 	pRev := p.revision()
 	vRev := v.revision()
 	v.openSource = func(section workspace.Section) {
-		p.win.SetMode("markdown")
-		p.win.Reveal(section.Start)
+		if p.win == nil {
+			return
+		}
+		p.win.RevealMarkdown(section.Start)
 		if source := p.win.Source(); source != nil {
 			_ = source.SelectUTF16(section.Start, section.End)
 		}
@@ -1832,10 +1833,8 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 	}
 	v.run.finish()
 	v.requestEdited = false
-	if !v.committedInRun && v.preview != nil && !v.panelClosed {
+	if !v.committedInRun {
 		v.awaitingCommit = true
-		v.preview = nil
-		v.committed = nil
 		v.stream = nil
 	}
 	v.committedInRun = false

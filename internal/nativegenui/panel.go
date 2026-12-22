@@ -455,6 +455,12 @@ func (p *panel) updated(ev genui.ViewEvent) {
 				}
 			} else {
 				v.clearPreviewSources()
+				if wasActiveRun && len(v.lastIDs) == 0 {
+					v.reading.session = nil
+					if v.reading.scroll != nil {
+						v.reading.scroll.ScrollTo(0, 0)
+					}
+				}
 				v.reading.Load(s)
 				if wasActiveRun {
 					p.observeUI(ev.ID, genui.UIEvent{Event: "commit", Verdict: "ok"})

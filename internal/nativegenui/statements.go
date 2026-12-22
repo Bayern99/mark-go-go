@@ -66,6 +66,310 @@ func (s *Surface) resume(session *openuilang.Session) {
 	s.refresh()
 }
 
+func sortedInvalidationNotices(invalidations map[string]string) []string {
+	if len(invalidations) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(invalidations))
+	for k, v := range invalidations {
+		if v != "" {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, invalidations[k])
+	}
+	return out
+}
+
+func finiteAmount(value any) (float64, bool) {
+	switch v := value.(type) {
+	case float64:
+		if !math.IsNaN(v) && !math.IsInf(v, 0) {
+			return v, true
+		}
+	case string:
+		if n, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && !math.IsNaN(n) && !math.IsInf(n, 0) {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+func controlBindIdentity(e *openuilang.Element, p props, prop, path, form string) (stateKey, unboundKey, fieldName, display string, binding *openuilang.Binding) {
+	fieldName = e.StatementID
+	if fieldName == "" {
+		fieldName = p.text("label")
+	}
+	if fieldName == "" {
+		fieldName = path
+	}
+	display = strings.TrimSpace(p.text("label"))
+	if b, ok := p.value(prop).(*openuilang.Binding); ok {
+		binding = b
+		stateKey = b.Target
+		if display == "" {
+			display = strings.TrimPrefix(b.Target, "$")
+		}
+	} else {
+		unboundKey = form + "\x00" + fieldName
+		stateKey = "field:" + unboundKey
+		if display == "" {
+			display = fieldName
+		}
+	}
+	return
+}
+
+func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]bool, invalidations map[string]string, trackRemovedVars bool) (hadEdits, retained, invalidated bool) {
+	if session == nil || s.program == nil {
+		return false, false, false
+	}
+	var removedEditedVars []string
+	if s.program.State != nil {
+		for _, key := range s.program.State.Keys {
+			if !session.IsPristine(key) {
+				hadEdits = true
+			}
+		}
+	}
+	if trackRemovedVars {
+		for _, key := range session.ModifiedStateKeys() {
+			hadEdits = true
+			if s.program.State == nil {
+				removedEditedVars = append(removedEditedVars, key)
+			} else if _, ok := s.program.State.Get(key); !ok {
+				removedEditedVars = append(removedEditedVars, key)
+			}
+		}
+	}
+	if !hadEdits {
+		for _, on := range touched {
+			if on {
+				hadEdits = true
+				break
+			}
+		}
+	}
+	typeInvalidations := session.Migrate(s.program)
+	if len(typeInvalidations) > 0 || len(removedEditedVars) > 0 {
+		hadEdits = true
+		invalidated = true
+	}
+	s.Session = session
+	s.invalidationNotices = sortedInvalidationNotices(invalidations)
+	s.refresh()
+
+	labels := map[string]string{}
+	seenUnbound := map[string]bool{}
+	changed := false
+
+	var walk func(value any, path, form string, depth int)
+	walk = func(value any, path, form string, depth int) {
+		if depth > maxStatementDepth {
+			return
+		}
+		switch v := value.(type) {
+		case []any:
+			for i, item := range flatten(v, nil) {
+				walk(item, path+"/"+strconv.Itoa(i), form, depth+1)
+			}
+		case *openuilang.Element:
+			if v == nil {
+				return
+			}
+			p := props{v.Props}
+			nextForm := form
+			if v.Type == "Form" {
+				if name := p.text("name"); name != "" {
+					nextForm = name
+				} else if v.StatementID != "" {
+					nextForm = v.StatementID
+				} else {
+					nextForm = path
+				}
+			}
+			switch v.Type {
+			case "Select", "SegmentedControl", "RadioGroup", "Slider", "Checkbox", "Input", "TextArea", "DatePicker":
+				prop := "value"
+				if v.Type == "Checkbox" {
+					prop = "checked"
+				}
+				stateKey, unboundKey, fieldName, display, binding := controlBindIdentity(v, p, prop, path, nextForm)
+				if binding != nil && display != "" && labels[binding.Target] == "" {
+					labels[binding.Target] = display
+				}
+				if binding == nil {
+					seenUnbound[unboundKey] = true
+				}
+				userModified := false
+				var curVal any
+				if binding != nil {
+					userModified = !session.IsPristine(binding.Target)
+					curVal, _ = session.Get(binding.Target)
+				} else if touched[unboundKey] {
+					userModified = true
+					curVal = session.Field(nextForm, fieldName)
+				}
+				if userModified {
+					switch v.Type {
+					case "Select", "SegmentedControl", "RadioGroup":
+						opts := choices(p.value("options"))
+						curText := words(curVal)
+						if len(opts) > 0 && !slices.ContainsFunc(opts, func(c choice) bool { return c.value == curText }) {
+							invalidated = true
+							changed = true
+							if binding != nil {
+								def, _ := s.program.State.Get(binding.Target)
+								defText := words(def)
+								if !slices.ContainsFunc(opts, func(c choice) bool { return c.value == defText }) && v.Type == "SegmentedControl" {
+									def = opts[0].value
+								}
+								session.ResetTo(binding.Target, def)
+							} else {
+								delete(touched, unboundKey)
+								session.DeleteField(nextForm, fieldName)
+							}
+							if invalidations != nil {
+								invalidations[stateKey] = fmt.Sprintf("已重置失效选择“%s”（原选“%s”已不在当前选项中）。", display, curText)
+							}
+						}
+					case "Slider":
+						lo, hi := amount(p.value("min")), amount(p.value("max"))
+						if hi <= lo {
+							hi = lo + 1
+						}
+						step := amount(p.value("step"))
+						curNum, ok := finiteAmount(curVal)
+						offStep := false
+						if ok && step > 0 {
+							snapped := lo + math.Round((curNum-lo)/step)*step
+							offStep = math.Abs(curNum-snapped) > 1e-6
+						}
+						if !ok || curNum < lo || curNum > hi || offStep {
+							invalidated = true
+							changed = true
+							if binding != nil {
+								def, hasDef := s.program.State.Get(binding.Target)
+								fallback := lo
+								if hasDef {
+									fallback = min(max(amount(def), lo), hi)
+								}
+								if step > 0 {
+									fallback = lo + math.Round((fallback-lo)/step)*step
+									fallback, _ = strconv.ParseFloat(strconv.FormatFloat(fallback, 'g', 12, 64), 64)
+									fallback = min(max(fallback, lo), hi)
+								}
+								session.ResetTo(binding.Target, fallback)
+							} else {
+								delete(touched, unboundKey)
+								session.DeleteField(nextForm, fieldName)
+							}
+							if invalidations != nil {
+								invalidations[stateKey] = fmt.Sprintf("已重置超出新范围的“%s”（原值 %s）。", display, words(curVal))
+							}
+						}
+					}
+				}
+			}
+			switch v.Type {
+			case "Popover":
+				walk(p.value("trigger"), path+"/trigger", nextForm, depth+1)
+				walk(p.value("content"), path+"/content", nextForm, depth+1)
+			case "Flashcard":
+				walk(p.value("front"), path+"/front", nextForm, depth+1)
+				walk(p.value("back"), path+"/back", nextForm, depth+1)
+			case "List":
+				for i, item := range flatten(p.value("items"), nil) {
+					walk(item, path+"/"+strconv.Itoa(i), nextForm, depth+1)
+				}
+			case "Table":
+				list, _ := p.value("rows").([]any)
+				for rowIdx, row := range list {
+					if cells, ok := row.([]any); ok {
+						for colIdx, cell := range cells {
+							walk(cell, path+"/"+strconv.Itoa(rowIdx)+"/"+strconv.Itoa(colIdx), nextForm, depth+1)
+						}
+					}
+				}
+			default:
+				if children := p.value("children"); children != nil {
+					for i, item := range flatten(children, nil) {
+						walk(item, path+"/"+strconv.Itoa(i), nextForm, depth+1)
+					}
+				}
+			}
+		}
+	}
+	if s.tree != nil {
+		walk(s.tree, "root", "", 0)
+	}
+	for unboundKey := range touched {
+		if !seenUnbound[unboundKey] {
+			if trackRemovedVars {
+				hadEdits = true
+				invalidated = true
+				if invalidations != nil {
+					_, name, _ := strings.Cut(unboundKey, "\x00")
+					invalidations["removed:"+unboundKey] = fmt.Sprintf("已移除预览期间的临时状态“%s”，当前按正式界面展示。", name)
+					changed = true
+				}
+			}
+			delete(touched, unboundKey)
+			form, name, _ := strings.Cut(unboundKey, "\x00")
+			session.DeleteField(form, name)
+		}
+	}
+	if invalidations != nil {
+		for _, inv := range typeInvalidations {
+			display := labels[inv.Name]
+			if display == "" {
+				display = strings.TrimPrefix(inv.Name, "$")
+			}
+			invalidations[inv.Name] = fmt.Sprintf("已重置不兼容的“%s”（原值“%s”已恢复默认）。", display, words(inv.Previous))
+			changed = true
+		}
+		for _, key := range removedEditedVars {
+			invalidations["removed:"+key] = fmt.Sprintf("已移除预览期间的临时状态“%s”，当前按正式界面展示。", strings.TrimPrefix(key, "$"))
+			changed = true
+		}
+		for key := range invalidations {
+			if strings.HasPrefix(key, "$") {
+				if s.program.State == nil {
+					delete(invalidations, key)
+					changed = true
+				} else if _, ok := s.program.State.Get(key); !ok {
+					delete(invalidations, key)
+					changed = true
+				}
+			}
+		}
+	}
+	if changed {
+		s.invalidationNotices = sortedInvalidationNotices(invalidations)
+		s.refresh()
+	}
+	if s.program.State != nil {
+		for _, key := range s.program.State.Keys {
+			if !session.IsPristine(key) {
+				retained = true
+				break
+			}
+		}
+	}
+	if !retained {
+		for _, on := range touched {
+			if on {
+				retained = true
+				break
+			}
+		}
+	}
+	return hadEdits, retained, invalidated
+}
+
 func (s *Surface) refresh() {
 	program := s.program
 	tree, problems := s.Session.Render()
@@ -76,6 +380,12 @@ func (s *Surface) refresh() {
 	s.Nodes, s.owners = map[string]Node{}, map[*openuilang.Element]string{}
 	s.own(tree, "")
 	seen := map[string]bool{}
+	for _, notice := range s.invalidationNotices {
+		if notice != "" && !seen[notice] {
+			seen[notice] = true
+			s.notices = append(s.notices, notice)
+		}
+	}
 	for _, problem := range append(program.Errors, problems...) {
 		if problem.Degraded {
 			continue
@@ -288,8 +598,14 @@ func slotKindOf(value any) string {
 				return "Box:row"
 			}
 			return "Box:col"
+		case "Select":
+			return "Select:" + choiceSignature(p.value("options"))
+		case "SegmentedControl":
+			return fmt.Sprintf("SegmentedControl:%t:%s", p.on("block"), choiceSignature(p.value("options")))
 		case "RadioGroup":
-			return "RadioGroup:" + p.text("variant")
+			return "RadioGroup:" + p.text("variant") + ":" + choiceSignature(p.value("options"))
+		case "Slider":
+			return fmt.Sprintf("Slider:%g:%g:%g:%s", amount(p.value("min")), amount(p.value("max")), amount(p.value("step")), p.text("unit"))
 		case "Chart":
 			return "Chart:" + chartKindOf(p.text("type"))
 		}
@@ -299,6 +615,27 @@ func slotKindOf(value any) string {
 	default:
 		return "other"
 	}
+}
+
+func choiceSignature(value any) string {
+	opts := choices(value)
+	if len(opts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i, opt := range opts {
+		if i > 0 {
+			b.WriteByte('|')
+		}
+		b.WriteString(opt.value)
+		b.WriteByte('=')
+		b.WriteString(opt.label)
+		if opt.description != "" {
+			b.WriteByte(':')
+			b.WriteString(opt.description)
+		}
+	}
+	return b.String()
 }
 
 func chartKindOf(kind string) string {

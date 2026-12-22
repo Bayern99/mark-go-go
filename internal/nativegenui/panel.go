@@ -1090,15 +1090,6 @@ func (v *documentView) rollbackPreview() {
 	v.stream = nil
 }
 
-func (v *documentView) discardPreview() {
-	if v.preview != nil {
-		v.clearPreviewSources()
-		v.preview = nil
-	}
-	v.committed = nil
-	v.stream = nil
-}
-
 func (v *documentView) clearPreviewSources() {
 	v.setPreviewSource(sourcePreviewState{})
 	v.previewAnchors = nil

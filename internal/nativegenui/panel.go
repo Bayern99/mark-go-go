@@ -31,8 +31,11 @@ var catalog string
 type documentView struct {
 	reading                                                        Reading
 	preview                                                        *Reading
+	committed                                                      *readingSnapshot
 	stream                                                         *statementStream
 	snapshot                                                       genui.ViewEvent
+	awaitingCommit, committedInRun, panelClosed, answerRecorded    bool
+	observe                                                        func(genui.UIEvent)
 	loaded, requestEdited                                          bool
 	options, failureOpen                                           bool
 	focusCancel, focusRequest                                      bool
@@ -217,6 +220,8 @@ type panel struct {
 	openSettings     func(string, bool)
 	startGeneration  func(*documentView, []string)
 	currentDocument  func() (*documentView, workspace.DocumentInfo, bool)
+	isGenUIOpen      func(string) bool
+	observeGenUI     func(string, genui.UIEvent)
 	now              func() time.Time
 
 	edits            map[string]*backendEdit
@@ -281,6 +286,62 @@ func (p *panel) close() {
 	}
 }
 
+func (p *panel) genUIOpen(docID string) bool {
+	if p.isGenUIOpen != nil {
+		return p.isGenUIOpen(docID)
+	}
+	if p.win != nil {
+		return p.win.GenUIOpen(docID)
+	}
+	return true
+}
+
+func (p *panel) observeUI(docID string, ev genui.UIEvent) {
+	if docID == "" {
+		return
+	}
+	if p.observeGenUI != nil {
+		p.observeGenUI(docID, ev)
+		return
+	}
+	if p.host != nil {
+		p.host.ObserveGenUI(docID, ev)
+	}
+}
+
+func (v *documentView) bindPanel(p *panel, docID string) {
+	if p == nil || docID == "" {
+		return
+	}
+	v.observe = func(ev genui.UIEvent) {
+		p.observeUI(docID, ev)
+	}
+	v.reading.OnAction = func() {
+		verdict := "committed"
+		if v.preview != nil {
+			verdict = "preview"
+		}
+		p.observeUI(docID, genui.UIEvent{Event: "action", Verdict: verdict})
+	}
+}
+
+func (v *documentView) closePanel() {
+	v.panelClosed = true
+	v.focusCancel, v.focusRequest, v.focusNoteTarget = false, false, ""
+	v.setOptions(false)
+	v.setFailureOpen(false)
+	v.setNoteTarget("")
+	v.setNote("")
+	v.setNoteError("")
+	v.clearPreviewSources()
+	v.awaitingCommit = false
+	if v.preview != nil || v.committed != nil {
+		v.rollbackPreview()
+	}
+	v.reading.resetToDefaults()
+	v.bump()
+}
+
 func (p *panel) changed() {
 	if !p.win.PluginEnabled("genui") {
 		p.suspend()
@@ -297,6 +358,18 @@ func (p *panel) changed() {
 				v.run.cancelActive()
 			}
 			delete(p.views, id)
+			continue
+		}
+		isOpen := p.genUIOpen(id)
+		if !isOpen && !v.panelClosed {
+			active := v.run.active()
+			v.closePanel()
+			if active {
+				p.observeUI(id, genui.UIEvent{Event: "abandon", Verdict: "closed"})
+			}
+		} else if isOpen && v.panelClosed {
+			v.panelClosed = false
+			v.bump()
 		}
 	}
 	p.bump()
@@ -322,7 +395,8 @@ func (p *panel) viewFor(d workspace.DocumentInfo) *documentView {
 	if v != nil {
 		return v
 	}
-	v = &documentView{}
+	v = &documentView{panelClosed: !p.genUIOpen(d.ID)}
+	v.bindPanel(p, d.ID)
 	p.views[d.ID] = v
 	if err := p.watch(p.win.Context(), d.ID); err != nil {
 		v.loaded = true
@@ -336,23 +410,64 @@ func (p *panel) updated(ev genui.ViewEvent) {
 	if v == nil {
 		return
 	}
+	v.bindPanel(p, ev.ID)
 	v.loaded = true
 	v.snapshot = ev
-	v.discardPreview()
-	v.reading.Load(nil)
+	handingOff := !v.panelClosed && (v.preview != nil || v.awaitingCommit)
+	wasActiveRun := v.run.active() || v.awaitingCommit
+	v.preview = nil
+	v.stream = nil
+	v.committed = nil
+	v.awaitingCommit = false
+	if v.run.active() {
+		v.committedInRun = true
+	}
 	if !ev.Exists && !v.requestEdited {
 		v.setRequest("")
 	}
 	if ev.Exists && ev.Error == "" {
 		s, err := Open(ev.Text)
 		if err != nil {
+			v.clearPreviewSources()
+			v.reading.Load(nil)
 			v.snapshot.Error = err.Error()
 		} else {
-			v.reading.Load(s)
+			if v.panelClosed {
+				v.clearPreviewSources()
+				v.reading.session = nil
+				v.reading.Load(s)
+				if v.reading.scroll != nil {
+					v.reading.scroll.ScrollTo(0, 0)
+				}
+				if wasActiveRun {
+					p.observeUI(ev.ID, genui.UIEvent{Event: "commit", Verdict: "closed"})
+				}
+			} else if handingOff && s.Session != nil {
+				hadEdits, retained, invalidated := v.reading.handoff(s)
+				p.observeUI(ev.ID, genui.UIEvent{Event: "commit", Verdict: "ok"})
+				if hadEdits {
+					verdict := "retained"
+					if invalidated && retained {
+						verdict = "partial"
+					} else if invalidated {
+						verdict = "reset"
+					}
+					p.observeUI(ev.ID, genui.UIEvent{Event: "retained", Verdict: verdict})
+				}
+			} else {
+				v.clearPreviewSources()
+				v.reading.Load(s)
+				if wasActiveRun {
+					p.observeUI(ev.ID, genui.UIEvent{Event: "commit", Verdict: "ok"})
+				}
+			}
 			if !v.requestEdited {
 				v.setRequest(s.Request)
 			}
 		}
+	} else {
+		v.clearPreviewSources()
+		v.reading.Load(nil)
 	}
 	v.bump()
 	p.bump()
@@ -379,6 +494,7 @@ func (p *panel) draw() {
 }
 
 func (p *panel) drawReader(v *documentView, d workspace.DocumentInfo, raw string, busy bool) {
+	v.bindPanel(p, d.ID)
 	c := ui.Current()
 	p.bindPending(c)
 	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Ref(&v.pane)
@@ -964,11 +1080,22 @@ func (v *documentView) reader() *Reading {
 	return &v.reading
 }
 
+func (v *documentView) rollbackPreview() {
+	if v.preview != nil || v.committed != nil {
+		v.clearPreviewSources()
+		v.reading.restoreCommitted(v.committed)
+	}
+	v.preview = nil
+	v.committed = nil
+	v.stream = nil
+}
+
 func (v *documentView) discardPreview() {
 	if v.preview != nil {
 		v.clearPreviewSources()
 		v.preview = nil
 	}
+	v.committed = nil
 	v.stream = nil
 }
 
@@ -980,7 +1107,7 @@ func (v *documentView) clearPreviewSources() {
 
 func (v *documentView) progressed(step genui.GenerateProgress) {
 	v.message = step.Text
-	if step.Preview == nil || len(v.lastIDs) != 0 {
+	if step.Preview == nil || len(v.lastIDs) != 0 || v.panelClosed {
 		v.bump()
 		return
 	}
@@ -992,27 +1119,32 @@ func (v *documentView) progressed(step genui.GenerateProgress) {
 		}
 		v.stream = stream
 	}
-	surface := v.stream.Push(*step.Preview)
-	if v.preview != nil && v.preview.session != surface.Session {
-		v.clearPreviewSources()
-		v.preview = nil
-	}
+	surface, appendOnly := v.stream.Push(*step.Preview)
 	if surface.tree == nil {
-		if v.preview != nil && v.preview.surface != nil {
+		if v.preview != nil {
 			v.clearPreviewSources()
-			v.preview.setSurface(nil)
+			v.reading.restoreCommitted(v.committed)
+			v.preview = nil
 		}
 		v.bump()
 		return
 	}
-	if v.preview == nil {
-		v.clearPreviewSources()
-		v.preview = &Reading{}
-		v.preview.Load(surface)
-		v.bump()
-		return
+	if v.committed == nil {
+		v.committed = v.reading.snapshotCommitted()
 	}
-	v.preview.setSurface(surface)
+	if v.preview == nil || !appendOnly {
+		v.clearPreviewSources()
+		v.reading.loadPreview(surface)
+		v.preview = &v.reading
+	} else {
+		v.reading.advancePreview(surface)
+	}
+	if !v.answerRecorded {
+		v.answerRecorded = true
+		if v.observe != nil {
+			v.observe(genui.UIEvent{Event: "answer", Verdict: "preview"})
+		}
+	}
 	v.bump()
 }
 
@@ -1111,6 +1243,10 @@ func (p *panel) drawOptions(v *documentView, d workspace.DocumentInfo, busy bool
 						return
 					}
 					v.setOptions(false)
+					v.awaitingCommit = false
+					v.committedInRun = false
+					v.rollbackPreview()
+					v.reading.session = nil
 					v.message = message(p.host.UndoView(p.win.Context(), d.ID))
 					if v.message == "" {
 						v.requestEdited = false
@@ -1615,11 +1751,16 @@ func (p *panel) generate(v *documentView, ids []string) {
 		cancel()
 		return
 	}
+	runID := v.run.currentID()
+	v.bindPanel(p, d.ID)
 	backend, _ := p.settings.GenUI.Active()
 	v.setOptions(false)
 	v.setFailureOpen(false)
 	v.lastIDs = slices.Clone(ids)
-	v.discardPreview()
+	v.awaitingCommit = false
+	v.committedInRun = false
+	v.answerRecorded = false
+	v.rollbackPreview()
 	v.reading.setReplacing(v.lastIDs)
 	v.message = "Starting generation…"
 	req := v.generationRequest(text, ids)
@@ -1627,7 +1768,7 @@ func (p *panel) generate(v *documentView, ids []string) {
 	p.win.Notify(portrait.ToastSpec{ID: "generation:" + d.ID, Tone: portrait.Resolve(portrait.DefaultSpace, false).Tones.Info, Title: "Generating…", Timeout: -1})
 	done := p.host.StartGeneration(ctx, d.ID, req, func(progress genui.GenerateProgress) error {
 		p.win.Native().Update(func() {
-			if !p.closed && p.views[d.ID] == v {
+			if !p.closed && p.views[d.ID] == v && v.run.is(runID) {
 				v.progressed(progress)
 			}
 		})
@@ -1637,13 +1778,11 @@ func (p *panel) generate(v *documentView, ids []string) {
 		defer cancel()
 		err := <-done
 		p.win.Native().Update(func() {
-			if p.closed {
+			if p.closed || p.views[d.ID] != v || !v.run.is(runID) {
 				return
 			}
-			if p.views[d.ID] == v {
-				v.finishedWithBackend(err, backend)
-				p.noteGenerationFailure(err, backend)
-			}
+			v.finishedWithBackend(err, backend)
+			p.noteGenerationFailure(err, backend)
 			p.win.Notify(generationOutcomeToast(d.ID, err))
 		})
 	}()
@@ -1678,9 +1817,15 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 	v.reading.setReplacing(nil)
 	v.message = ""
 	if err != nil {
-		v.discardPreview()
+		v.awaitingCommit = false
+		v.committedInRun = false
+		v.answerRecorded = false
+		v.rollbackPreview()
 		if generationCancelled(err) {
 			v.run.finish()
+			if v.observe != nil {
+				v.observe(genui.UIEvent{Event: "abandon", Verdict: "cancelled"})
+			}
 			v.bump()
 			return
 		}
@@ -1688,11 +1833,24 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 		if v.run.fail(&f, backend) {
 			v.setFailureOpen(false)
 		}
+		if v.observe != nil {
+			v.observe(genui.UIEvent{Event: "abandon", Verdict: "failed"})
+		}
 		v.bump()
 		return
 	}
 	v.run.finish()
 	v.requestEdited = false
-	v.reader().Halo()
+	if !v.committedInRun && v.preview != nil && !v.panelClosed {
+		v.awaitingCommit = true
+		v.preview = nil
+		v.committed = nil
+		v.stream = nil
+	}
+	v.committedInRun = false
+	v.answerRecorded = false
+	if !v.panelClosed {
+		v.reader().Halo()
+	}
 	v.bump()
 }

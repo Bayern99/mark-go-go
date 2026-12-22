@@ -48,3 +48,35 @@ func TestSessionMigrateKeepsCompatibleEditsUpdatesPristineAndResetsTypeChanges(t
 		t.Fatal("DeleteField did not clear unbound form field")
 	}
 }
+
+func TestSessionMigrateKeepsRuntimeEditsWhenDeclaredTypeIsUnchanged(t *testing.T) {
+	lib := fixtureLibrary(t)
+	session := NewSession()
+	session.Load(lib.Parse("$budget = 15000\n$ready = false\nroot = Text($budget)\n"))
+	session.Set("$budget", "17000")
+	session.Set("$ready", true)
+
+	invalidated := session.Migrate(lib.Parse("$budget = 15000\n$ready = false\nroot = Text($budget)\n"))
+	if len(invalidated) != 0 {
+		t.Fatalf("unchanged declarations invalidated runtime edits: %+v", invalidated)
+	}
+	if got, _ := session.Get("$budget"); got != "17000" || session.IsPristine("$budget") {
+		t.Fatalf("numeric declaration lost text edit: val=%v pristine=%v", got, session.IsPristine("$budget"))
+	}
+	if got, _ := session.Get("$ready"); got != true || session.IsPristine("$ready") {
+		t.Fatalf("boolean declaration lost edit: val=%v pristine=%v", got, session.IsPristine("$ready"))
+	}
+
+	cloned := session.Clone()
+	if got, _ := cloned.Get("$budget"); got != "17000" {
+		t.Fatalf("clone lost edited budget: %v", got)
+	}
+	cloned.Set("$budget", float64(18000))
+	again := cloned.Migrate(lib.Parse("$budget = 20000\n$ready = false\nroot = Text($budget)\n"))
+	if len(again) != 0 {
+		t.Fatalf("cloned session treated same declared number type as a change: %+v", again)
+	}
+	if got, _ := cloned.Get("$budget"); got != float64(18000) {
+		t.Fatalf("cloned session lost numeric edit: %v", got)
+	}
+}

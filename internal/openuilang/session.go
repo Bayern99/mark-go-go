@@ -31,6 +31,7 @@ type Session struct {
 	program  *Program
 	store    *Object
 	pristine map[string]bool
+	declared *Object
 }
 
 func NewSession() *Session {
@@ -98,7 +99,16 @@ func (s *Session) Clone() *Session {
 	if pristine == nil {
 		pristine = map[string]bool{}
 	}
-	return &Session{program: s.program, store: clonedStore, pristine: pristine}
+	clonedDeclared, _ := cloneSessionValue(s.declared).(*Object)
+	return &Session{program: s.program, store: clonedStore, pristine: pristine, declared: clonedDeclared}
+}
+
+func (s *Session) rememberDeclared(program *Program) {
+	if program == nil || program.State == nil {
+		s.declared = nil
+		return
+	}
+	s.declared, _ = cloneSessionValue(program.State).(*Object)
 }
 
 func (s *Session) IsPristine(name string) bool {
@@ -148,6 +158,7 @@ func (s *Session) DeleteField(form, name string) {
 
 func (s *Session) Load(program *Program) {
 	s.program = program
+	s.rememberDeclared(program)
 	if program == nil || program.State == nil {
 		return
 	}
@@ -163,6 +174,7 @@ func (s *Session) Load(program *Program) {
 func (s *Session) Migrate(program *Program) []InvalidatedState {
 	s.program = program
 	if program == nil || program.State == nil {
+		s.rememberDeclared(program)
 		return nil
 	}
 	var invalidated []InvalidatedState
@@ -183,7 +195,17 @@ func (s *Session) Migrate(program *Program) []InvalidatedState {
 			continue
 		}
 		cur, _ := s.store.Get(key)
-		if !compatibleStateValue(cur, def) {
+		typeChanged := false
+		if s.declared != nil {
+			if oldDef, ok := s.declared.Get(key); ok {
+				typeChanged = !compatibleStateValue(oldDef, def)
+			} else {
+				typeChanged = !compatibleStateValue(cur, def)
+			}
+		} else {
+			typeChanged = !compatibleStateValue(cur, def)
+		}
+		if typeChanged {
 			s.store.Set(key, def)
 			s.pristine[key] = true
 			invalidated = append(invalidated, InvalidatedState{
@@ -201,6 +223,7 @@ func (s *Session) Migrate(program *Program) []InvalidatedState {
 			s.pristine[key] = true
 		}
 	}
+	s.rememberDeclared(program)
 	return invalidated
 }
 

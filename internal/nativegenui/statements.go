@@ -84,6 +84,41 @@ func sortedInvalidationNotices(invalidations map[string]string) []string {
 	return out
 }
 
+func shownResetValue(value any) string {
+	if n, ok := value.(float64); ok {
+		return grouped(n)
+	}
+	if text := words(value); text != "" {
+		return text
+	}
+	return ""
+}
+
+func resetChoiceNotice(label string, previous any) string {
+	if label == "" {
+		return "This choice was reset because the view changed."
+	}
+	shown := shownResetValue(previous)
+	if shown == "" {
+		return "Reset “" + label + "” because the view changed."
+	}
+	return "Reset “" + label + "”: " + shown + " is no longer an option."
+}
+
+func resetRangeNotice(label string) string {
+	if label == "" {
+		return "This value was reset to fit the new range."
+	}
+	return "Reset “" + label + "” to fit the new range."
+}
+
+func resetTypeNotice(label string) string {
+	if label == "" {
+		return "This value was reset because its type changed."
+	}
+	return "Reset “" + label + "” because its value type changed."
+}
+
 func finiteAmount(value any) (float64, bool) {
 	switch v := value.(type) {
 	case float64:
@@ -110,15 +145,9 @@ func controlBindIdentity(e *openuilang.Element, p props, prop, path, form string
 	if b, ok := p.value(prop).(*openuilang.Binding); ok {
 		binding = b
 		stateKey = b.Target
-		if display == "" {
-			display = strings.TrimPrefix(b.Target, "$")
-		}
 	} else {
 		unboundKey = form + "\x00" + fieldName
 		stateKey = "field:" + unboundKey
-		if display == "" {
-			display = fieldName
-		}
 	}
 	return
 }
@@ -189,10 +218,13 @@ func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]b
 				}
 			}
 			switch v.Type {
-			case "Select", "SegmentedControl", "RadioGroup", "Slider", "Checkbox", "Input", "TextArea", "DatePicker":
+			case "Select", "SegmentedControl", "RadioGroup", "Slider", "Checkbox", "Input", "TextArea", "DatePicker", "Timer":
 				prop := "value"
 				if v.Type == "Checkbox" {
 					prop = "checked"
+				}
+				if v.Type == "Timer" {
+					prop = "seconds"
 				}
 				stateKey, unboundKey, fieldName, display, binding := controlBindIdentity(v, p, prop, path, nextForm)
 				if binding != nil && display != "" && labels[binding.Target] == "" {
@@ -215,13 +247,13 @@ func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]b
 					case "Select", "SegmentedControl", "RadioGroup":
 						opts := choices(p.value("options"))
 						curText := words(curVal)
-						if len(opts) > 0 && !slices.ContainsFunc(opts, func(c choice) bool { return c.value == curText }) {
+						if len(opts) > 0 && !slices.ContainsFunc(opts, func(c choice) bool { return words(c.value) == curText }) {
 							invalidated = true
 							changed = true
 							if binding != nil {
 								def, _ := s.program.State.Get(binding.Target)
 								defText := words(def)
-								if !slices.ContainsFunc(opts, func(c choice) bool { return c.value == defText }) && v.Type == "SegmentedControl" {
+								if !slices.ContainsFunc(opts, func(c choice) bool { return words(c.value) == defText }) && v.Type == "SegmentedControl" {
 									def = opts[0].value
 								}
 								session.ResetTo(binding.Target, def)
@@ -230,8 +262,10 @@ func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]b
 								session.DeleteField(nextForm, fieldName)
 							}
 							if invalidations != nil {
-								invalidations[stateKey] = fmt.Sprintf("已重置失效选择“%s”（原选“%s”已不在当前选项中）。", display, curText)
+								invalidations[stateKey] = resetChoiceNotice(display, curVal)
 							}
+						} else if invalidations != nil {
+							delete(invalidations, stateKey)
 						}
 					case "Slider":
 						lo, hi := amount(p.value("min")), amount(p.value("max"))
@@ -265,19 +299,27 @@ func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]b
 								session.DeleteField(nextForm, fieldName)
 							}
 							if invalidations != nil {
-								invalidations[stateKey] = fmt.Sprintf("已重置超出新范围的“%s”（原值 %s）。", display, words(curVal))
+								invalidations[stateKey] = resetRangeNotice(display)
 							}
+						} else if invalidations != nil {
+							delete(invalidations, stateKey)
 						}
 					}
 				}
 			}
 			switch v.Type {
 			case "Popover":
-				walk(p.value("trigger"), path+"/trigger", nextForm, depth+1)
-				walk(p.value("content"), path+"/content", nextForm, depth+1)
+				for _, part := range []string{"trigger", "content"} {
+					for i, item := range flatten(p.value(part), nil) {
+						walk(item, path+"/"+part+"/"+strconv.Itoa(i), nextForm, depth+1)
+					}
+				}
 			case "Flashcard":
-				walk(p.value("front"), path+"/front", nextForm, depth+1)
-				walk(p.value("back"), path+"/back", nextForm, depth+1)
+				for _, side := range []string{"front", "back"} {
+					for i, item := range flatten(p.value(side), nil) {
+						walk(item, path+"/"+side+"/"+strconv.Itoa(i), nextForm, depth+1)
+					}
+				}
 			case "List":
 				for i, item := range flatten(p.value("items"), nil) {
 					walk(item, path+"/"+strconv.Itoa(i), nextForm, depth+1)
@@ -308,11 +350,6 @@ func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]b
 			if trackRemovedVars {
 				hadEdits = true
 				invalidated = true
-				if invalidations != nil {
-					_, name, _ := strings.Cut(unboundKey, "\x00")
-					invalidations["removed:"+unboundKey] = fmt.Sprintf("已移除预览期间的临时状态“%s”，当前按正式界面展示。", name)
-					changed = true
-				}
 			}
 			delete(touched, unboundKey)
 			form, name, _ := strings.Cut(unboundKey, "\x00")
@@ -321,18 +358,15 @@ func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]b
 	}
 	if invalidations != nil {
 		for _, inv := range typeInvalidations {
-			display := labels[inv.Name]
-			if display == "" {
-				display = strings.TrimPrefix(inv.Name, "$")
-			}
-			invalidations[inv.Name] = fmt.Sprintf("已重置不兼容的“%s”（原值“%s”已恢复默认）。", display, words(inv.Previous))
-			changed = true
-		}
-		for _, key := range removedEditedVars {
-			invalidations["removed:"+key] = fmt.Sprintf("已移除预览期间的临时状态“%s”，当前按正式界面展示。", strings.TrimPrefix(key, "$"))
+			invalidations[inv.Name] = resetTypeNotice(labels[inv.Name])
 			changed = true
 		}
 		for key := range invalidations {
+			if strings.HasPrefix(key, "removed:") {
+				delete(invalidations, key)
+				changed = true
+				continue
+			}
 			if strings.HasPrefix(key, "$") {
 				if s.program.State == nil {
 					delete(invalidations, key)
@@ -377,12 +411,6 @@ func (s *Surface) refresh() {
 	s.Nodes, s.owners = map[string]Node{}, map[*openuilang.Element]string{}
 	s.own(tree, "")
 	seen := map[string]bool{}
-	for _, notice := range s.invalidationNotices {
-		if notice != "" && !seen[notice] {
-			seen[notice] = true
-			s.notices = append(s.notices, notice)
-		}
-	}
 	for _, problem := range append(program.Errors, problems...) {
 		if problem.Degraded {
 			continue
@@ -624,7 +652,7 @@ func choiceSignature(value any) string {
 		if i > 0 {
 			b.WriteByte('|')
 		}
-		b.WriteString(opt.value)
+		b.WriteString(words(opt.value))
 		b.WriteByte('=')
 		b.WriteString(opt.label)
 		if opt.description != "" {

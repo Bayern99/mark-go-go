@@ -443,10 +443,38 @@ func TestPreviewHandoffRetainsValidStateUpdatesUntouchedDefaultsAndWithdrawsInva
 	}
 
 	joined := strings.Join(app.Texts(), "\n")
-	for _, expectedNotice := range []string{"已重置失效选择", "已重置超出新范围", "已移除预览期间的临时状态"} {
-		if !strings.Contains(joined, expectedNotice) {
-			t.Fatalf("missing invalidation explanation %q in:\n%s", expectedNotice, joined)
+	if strings.Contains(joined, "$") || strings.Contains(joined, "root/") {
+		t.Fatalf("invalidation notice exposed an internal name or path:\n%s", joined)
+	}
+	if strings.Contains(joined, "已重置") || strings.Contains(joined, "已移除") || strings.Contains(joined, "临时状态") {
+		t.Fatalf("invalidation notice still used the old wording:\n%s", joined)
+	}
+	choiceNotice := "This choice was reset because the view changed."
+	rangeNotice := "Reset “阈值” to fit the new range."
+	if !app.HasText(choiceNotice) || !app.HasText(rangeNotice) {
+		t.Fatalf("missing nearby English reset notices in:\n%s", joined)
+	}
+	if app.HasText("only_fast") || app.HasText("tempFilter") || app.HasText("This value was reset") {
+		t.Fatalf("removed preview state still showed a reader notice: %v", app.Texts())
+	}
+	texts := app.Texts()
+	choiceAt, rangeAt, tierAt, capAt, afterCap := -1, -1, -1, -1, -1
+	for i, text := range texts {
+		switch {
+		case text == "严格口径" && tierAt < 0:
+			tierAt = i
+		case text == choiceNotice && choiceAt < 0:
+			choiceAt = i
+		case text == "阈值" && capAt < 0:
+			capAt = i
+		case text == rangeNotice && rangeAt < 0:
+			rangeAt = i
+		case strings.Contains(text, "基线标签：正式审定口径") && afterCap < 0:
+			afterCap = i
 		}
+	}
+	if tierAt < 0 || choiceAt < 0 || capAt < 0 || rangeAt < 0 || afterCap < 0 || !(tierAt < choiceAt && choiceAt < capAt && capAt < rangeAt && rangeAt < afterCap) {
+		t.Fatalf("reset notices were not next to their controls: tier=%d choice=%d cap=%d range=%d after=%d texts=%v", tierAt, choiceAt, capAt, rangeAt, afterCap, texts)
 	}
 	if !slices.Contains(recorded, "retained:partial") {
 		t.Fatalf("expected retained:partial in UI events, got %v", recorded)
@@ -457,8 +485,11 @@ func TestPreviewHandoffRetainsValidStateUpdatesUntouchedDefaultsAndWithdrawsInva
 	}
 	app.Frame()
 	app.Frame()
-	if !app.HasText("严格口径结论") || strings.Contains(strings.Join(app.Texts(), "\n"), "已重置失效选择") {
+	if !app.HasText("严格口径结论") || app.HasText(choiceNotice) {
 		t.Fatalf("selecting new valid option did not clear option invalidation notice: %v", app.Texts())
+	}
+	if !app.HasText(rangeNotice) {
+		t.Fatalf("changing another control cleared the slider reset notice: %v", app.Texts())
 	}
 }
 

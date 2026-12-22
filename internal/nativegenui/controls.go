@@ -83,6 +83,7 @@ func (b bound) set(value any) {
 		b.r.touched[key] = true
 		if b.r.invalidations != nil {
 			delete(b.r.invalidations, "field:"+key)
+			delete(b.r.invalidations, "removed:"+key)
 		}
 	}
 	if b.r.surface != nil {

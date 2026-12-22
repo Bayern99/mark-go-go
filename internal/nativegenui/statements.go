@@ -183,11 +183,8 @@ func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]b
 			p := props{v.Props}
 			nextForm := form
 			if v.Type == "Form" {
-				if name := p.text("name"); name != "" {
-					nextForm = name
-				} else if v.StatementID != "" {
-					nextForm = v.StatementID
-				} else {
+				nextForm = v.StatementID
+				if nextForm == "" {
 					nextForm = path
 				}
 			}

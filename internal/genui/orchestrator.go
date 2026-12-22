@@ -97,7 +97,7 @@ func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) 
 		}
 	}
 
-	send := &progressSender{send: progress, artifact: o.artifact}
+	send := &progressSender{send: progress, artifact: o.artifact, observe: o.observe}
 	if err := send.step(PhaseStarting, "Starting the agent"); err != nil {
 		return interrupted()
 	}
@@ -174,6 +174,7 @@ func (o *Orchestrator) startPreview(ctx context.Context, dir string, base *BaseV
 	}
 	stop, done := make(chan struct{}), make(chan struct{})
 	var data []byte
+	sawFile := false
 	poll := func() bool {
 		path := filepath.Join(dir, "out.json")
 		info, err := os.Lstat(path)
@@ -183,6 +184,10 @@ func (o *Orchestrator) startPreview(ctx context.Context, dir string, base *BaseV
 		chunk, err := os.ReadFile(path)
 		if err != nil || bytes.Equal(chunk, data) {
 			return true
+		}
+		if !sawFile && len(bytes.TrimSpace(chunk)) > 0 {
+			sawFile = true
+			o.observe("preview.file", map[string]any{"bytes": len(chunk)})
 		}
 		data = append(data[:0], chunk...)
 		return send.preview(chunk) == nil
@@ -381,6 +386,7 @@ type progressSender struct {
 	mu          sync.Mutex
 	send        func(GenerateProgress) error
 	artifact    func(name, path, content string)
+	observe     func(event string, payload any)
 	phase       Phase
 	text        string
 	lastPreview StatementPreview
@@ -397,7 +403,11 @@ func (ps *progressSender) preview(data []byte) error {
 	if ps.hasPreview && reflect.DeepEqual(preview, ps.lastPreview) {
 		return nil
 	}
+	firstChunk := !ps.hasPreview
 	ps.lastPreview, ps.hasPreview = preview, true
+	if firstChunk && ps.observe != nil {
+		ps.observe("preview.chunk", map[string]any{"statements": len(preview.Statements)})
+	}
 	if ps.phase != PhaseWriting || ps.text != PhaseWriting.CanonicalText() {
 		ps.phase, ps.text = PhaseWriting, PhaseWriting.CanonicalText()
 	}

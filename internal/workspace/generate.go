@@ -42,6 +42,30 @@ func (s *Service) SetPrepareJob(fn func(*acp.GenerationJob)) {
 	s.mu.Unlock()
 }
 
+func (s *Service) SetPrepareDocumentJob(fn func(string, *acp.GenerationJob)) {
+	s.mu.Lock()
+	s.prepareDocJob = fn
+	s.mu.Unlock()
+}
+
+func (s *Service) SetObserveGenUI(fn func(string, genui.UIEvent)) {
+	s.mu.Lock()
+	s.observeGenUI = fn
+	s.mu.Unlock()
+}
+
+func (s *Service) ObserveGenUI(documentID string, ev genui.UIEvent) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	fn := s.observeGenUI
+	s.mu.Unlock()
+	if fn != nil {
+		fn(documentID, ev)
+	}
+}
+
 func (s *Service) UserDataDir() string {
 	if s.settings == nil {
 		return ""
@@ -261,6 +285,7 @@ func (h *Service) StartGeneration(ctx context.Context, documentID string, req ge
 	w := s.ws
 	win := s.win
 	prepareJob := h.prepareJob
+	prepareDocJob := h.prepareDocJob
 	h.mu.Unlock()
 	h.emitWorkspace(w)
 	if win != nil {
@@ -290,6 +315,9 @@ func (h *Service) StartGeneration(ctx context.Context, documentID string, req ge
 	}
 	if prepareJob != nil {
 		prepareJob(&job)
+	}
+	if prepareDocJob != nil {
+		prepareDocJob(documentID, &job)
 	}
 	go func() {
 		defer h.runs.Done()

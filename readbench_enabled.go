@@ -25,9 +25,16 @@ import (
 )
 
 func configureReadBench(h *workspace.Service) {
+	prepare, _ := configureReadBenchHooks(h)
+	if prepare != nil {
+		h.SetPrepareDocumentJob(prepare)
+	}
+}
+
+func configureReadBenchHooks(h *workspace.Service) (func(string, *acp.GenerationJob), *genui.UITracer) {
 	root := os.Getenv("MARKGOGO_READBENCH_DIR")
 	if root == "" {
-		return
+		return nil, nil
 	}
 	if !filepath.IsAbs(root) {
 		log.Fatal("MARKGOGO_READBENCH_DIR must be absolute")
@@ -35,7 +42,14 @@ func configureReadBench(h *workspace.Service) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		log.Fatal(err)
 	}
-	h.SetPrepareJob(func(job *acp.GenerationJob) {
+	uiTracer, err := genui.NewUITracer(root, time.Now)
+	if err != nil {
+		log.Fatal(err)
+	}
+	h.SetObserveGenUI(func(documentID string, ev genui.UIEvent) {
+		_ = uiTracer.Record(documentID, ev)
+	})
+	prepare := func(documentID string, job *acp.GenerationJob) {
 		var active struct {
 			RunID        string `json:"runId"`
 			TestID       string `json:"testId"`
@@ -64,10 +78,24 @@ func configureReadBench(h *workspace.Service) {
 			return
 		}
 		started := time.Now()
+		uiRun, uiErr := uiTracer.StartRun(documentID, active.RunID, active.TestID, started)
+		if uiErr != nil {
+			log.Printf("ReadBench UI trace: %v", uiErr)
+		} else {
+			_ = uiRun.Record(genui.UIEvent{Event: "request"})
+		}
 		var mu sync.Mutex
 		var traceErr error
 		closed := false
 		observe := func(event string, payload any) {
+			if uiRun != nil {
+				switch event {
+				case "preview.file":
+					_ = uiRun.Record(genui.UIEvent{Event: "file"})
+				case "preview.chunk":
+					_ = uiRun.Record(genui.UIEvent{Event: "chunk"})
+				}
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if closed || traceErr != nil {
@@ -164,7 +192,8 @@ func configureReadBench(h *workspace.Service) {
 			info["vcs"] = vcs
 		}
 		observe("app", info)
-	})
+	}
+	return prepare, uiTracer
 }
 
 var readBenchRunID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,150}$`)

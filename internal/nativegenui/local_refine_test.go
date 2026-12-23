@@ -922,3 +922,71 @@ func assertComposePillAfterClearedRefine(t *testing.T, h *b2RefineHarness, launc
 		t.Fatalf("Generate button missing after clearing refine: %v", h.app.Texts())
 	}
 }
+
+func TestReopeningThePanelDuringARefineKeepsTheReaderChoiceWhenThePatchArrives(t *testing.T) {
+	for _, order := range []string{"file_then_callback", "callback_then_file"} {
+		t.Run(order, func(t *testing.T) {
+			h := startB2Refine(t)
+			h.app.Type("Split 丙 construction fees")
+			h.app.Frame()
+			if err := h.app.Click("Generate"); err != nil {
+				t.Fatal(err)
+			}
+			open := true
+			h.p.isGenUIOpen = func(string) bool { return open }
+			open = false
+			h.p.changed()
+			h.app.Frame()
+			open = true
+			h.p.changed()
+			h.app.Frame()
+			h.app.Frame()
+			if err := h.app.Click("17,000 元"); err != nil {
+				t.Fatal(err)
+			}
+			h.app.Frame()
+			h.app.Frame()
+			if !h.app.HasText("17,000 元内可确认符合的是甲和丙。乙缺调试价，仍待核。") {
+				t.Fatalf("choosing 17,000 元 after reopening did not apply: %v", h.app.Texts())
+			}
+			next := withStatementUpdate(t, h.view, []string{
+				`vendor_bing = Source(["bing"], [Card([Title("丙方案", "sm"), Text("施工明细 8,000 + 4,000 + 4,000，合计 16,000 元"), Badge($budget == "17000" ? "丙：符合" : "丙：超出 1,000 元", $budget == "17000" ? "success" : "danger")])])`,
+			})
+			if order == "callback_then_file" {
+				h.v.finished(nil)
+				h.p.updated(genui.ViewEvent{ID: "b2", Exists: true, CanUndo: true, Text: next})
+			} else {
+				h.p.updated(genui.ViewEvent{ID: "b2", Exists: true, CanUndo: true, Text: next})
+				h.v.finished(nil)
+			}
+			h.app.Frame()
+			h.app.Frame()
+			if !h.app.HasText("8,000 + 4,000 + 4,000") || !h.app.HasText("丙：符合") || h.app.HasText("丙：超出 1,000 元") || !h.app.HasText("17,000 元内可确认符合的是甲和丙。乙缺调试价，仍待核。") {
+				t.Fatalf("the late patch reset the reader's 17,000 元 choice: %v", h.app.Texts())
+			}
+			if h.v.refineDetached || h.v.lastReason != "" || len(h.v.lastIDs) != 0 || h.v.awaitingCommit || h.v.run.active() {
+				t.Fatalf("settled detached refine kept state: detached=%v reason=%q ids=%v awaiting=%v active=%v", h.v.refineDetached, h.v.lastReason, h.v.lastIDs, h.v.awaitingCommit, h.v.run.active())
+			}
+		})
+	}
+}
+
+func TestAViewEventDuringARefineThenAFailureLeavesNoRefineState(t *testing.T) {
+	h := startB2Refine(t)
+	h.app.Type("Split 丙 construction fees")
+	h.app.Frame()
+	if err := h.app.Click("Generate"); err != nil {
+		t.Fatal(err)
+	}
+	h.p.updated(genui.ViewEvent{ID: "b2", Exists: true, Text: h.view})
+	h.app.Frame()
+	h.v.finished(genui.NewFailure(genui.FailAgentError, "The agent stopped.", "Generate again."))
+	h.app.Frame()
+	h.app.Frame()
+	if h.v.refineRestore || h.v.refineRun || h.v.refineDraft != "" || h.v.refineDetached || h.v.lastReason == genui.UpdateRefine && h.v.refineTarget == "" {
+		t.Fatalf("refine state leaked: restore=%v run=%v draft=%q detached=%v reason=%q target=%q", h.v.refineRestore, h.v.refineRun, h.v.refineDraft, h.v.refineDetached, h.v.lastReason, h.v.refineTarget)
+	}
+	if h.v.refineTarget == "" && (h.v.run.failed() || h.app.HasText("Generation failed")) {
+		t.Fatalf("a failure without a target left the failure pill: %v", h.app.Texts())
+	}
+}

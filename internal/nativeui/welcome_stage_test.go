@@ -233,10 +233,10 @@ func TestHomeResumeKeepsKeyboardFocusWhenCoverArrives(t *testing.T) {
 	app.Type("Show Home")
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
+	awaitWelcomePlateResult(t, shell)
 	if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
 		t.Fatal("failed to finish the late full plate")
 	}
-	awaitWelcomePlateResult(t, shell)
 	app.Frame()
 	app.Frame()
 	mustWelcomeAccess(t, app, ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate")
@@ -264,6 +264,7 @@ func TestWorkspacePageIgnoresLateWelcomePlate(t *testing.T) {
 	model.Workspace = workspace.WorkspaceSnapshot{Page: workspace.WindowPageWorkspace, Kind: "folder", Name: "Library", Root: "/library"}
 	state.Apply(model)
 	app.Frame()
+	awaitReservedFullPlatesReleased(t, store)
 	if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
 		t.Fatal("failed to finish the late full plate")
 	}
@@ -714,6 +715,17 @@ func awaitWelcomePlateResult(t *testing.T, shell *Shell) {
 		shell.plate.done <- result
 	case <-timer.C:
 		t.Fatal("welcome plate prefetch reported no result")
+	}
+}
+
+func awaitReservedFullPlatesReleased(t *testing.T, store *plates.Store) {
+	t.Helper()
+	deadline := time.Now().Add(feedbackTimeout(t))
+	for store.ReservedFullCount() > 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("welcome plate reservation did not release")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 

@@ -169,7 +169,7 @@ enqueue_pkg_shards() {
     fi
     pattern="^($(printf '%s\n' "$shard_tests" | paste -sd '|' -))\$"
     local cmd
-    printf -v cmd 'GOMAXPROCS=2 go test'
+    printf -v cmd 'go test'
     local arg
     for arg in "${test_args[@]}"; do
       printf -v cmd '%s %q' "$cmd" "$arg"
@@ -286,7 +286,11 @@ premerge() {
     ./internal/nativefeynman \
     ./internal/nativeeditor >/dev/null
 
-  enqueue_pkg_shards "$queue_dir" "01_nativeui" "./internal/nativeui" 6 nonrace
+  local nativeui_shards=4
+  if [ "$(go env GOOS)" = darwin ]; then
+    nativeui_shards=3
+  fi
+  enqueue_pkg_shards "$queue_dir" "01_nativeui" "./internal/nativeui" "$nativeui_shards" nonrace
   enqueue_pkg_shards "$queue_dir" "02_portrait" "./internal/portrait" 4 nonrace
   enqueue_pkg_shards "$queue_dir" "03_nativegenui" "./internal/nativegenui" 2 nonrace
   enqueue_pkg_shards "$queue_dir" "04_nativefeynman" "./internal/nativefeynman" 2 nonrace

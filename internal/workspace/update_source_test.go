@@ -108,7 +108,7 @@ JSON
 done
 `
 
-func runUpdateAgainstCurrentText(t *testing.T, current string) (error, []byte, []byte) {
+func runUpdateAgainstCurrentText(t *testing.T, current string) ([]byte, []byte, error) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake CLI is a shell script")
@@ -134,11 +134,11 @@ func runUpdateAgainstCurrentText(t *testing.T, current string) (error, []byte, [
 	if err != nil {
 		t.Fatal(err)
 	}
-	return done, before, after
+	return before, after, done
 }
 
 func TestUpdateWriteRejectsAChangedSourceSectionAndKeepsTheSidecar(t *testing.T) {
-	err, before, after := runUpdateAgainstCurrentText(t, strings.Replace(updateSourceDoc, "Original overview.", "Changed overview.", 1))
+	before, after, err := runUpdateAgainstCurrentText(t, strings.Replace(updateSourceDoc, "Original overview.", "Changed overview.", 1))
 	if err == nil {
 		t.Fatal("an update wrote the sidecar after the source section changed")
 	}
@@ -156,7 +156,7 @@ func TestUpdateWriteAllowsANoteOrAnUnrelatedSectionEdit(t *testing.T) {
 		strings.Replace(updateSourceDoc, "Original overview.", "Original overview.\n\n<!-- note: a reader note -->", 1),
 		strings.Replace(updateSourceDoc, "Keep this.", "Keep this, edited.", 1),
 	} {
-		err, before, after := runUpdateAgainstCurrentText(t, current)
+		before, after, err := runUpdateAgainstCurrentText(t, current)
 		if err != nil {
 			t.Fatalf("update failed after a safe edit: %v", err)
 		}

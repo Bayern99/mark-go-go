@@ -229,6 +229,21 @@ func TestVerifyScenesPassesExpectedArgsAndEnvToGo(t *testing.T) {
 		}
 	})
 
+	t.Run("wuxing_prefix_equals_form", func(t *testing.T) {
+		t.Parallel()
+		outDir := filepath.Join(t.TempDir(), "custom-wuxing")
+		got, out, err := runScenes(t, nil, "wuxing", "--dir="+outDir, "--prefix=v3_")
+		if err != nil {
+			t.Fatalf("scenes wuxing --prefix= failed: %v\n%s", err, out)
+		}
+		if got["MGG_SCENES_PREFIX"] != "v3_" {
+			t.Errorf("MGG_SCENES_PREFIX = %q, want %q (all: %v)", got["MGG_SCENES_PREFIX"], "v3_", got)
+		}
+		if _, out, err := runScenes(t, nil, "material", "--prefix=x_"); err == nil || !strings.Contains(out, "scenes") {
+			t.Fatalf("expected usage error for material --prefix=, err=%v out=%q", err, out)
+		}
+	})
+
 	t.Run("readme_defaults", func(t *testing.T) {
 		t.Parallel()
 		got, out, err := runScenes(t, []string{"MGG_SCENES_PREFIX=stale_"}, "readme")

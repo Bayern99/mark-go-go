@@ -27,38 +27,142 @@ jobs:
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      CACHE_SCOPE: checks
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          show-progress: false
+      - id: env
+        shell: bash
+        run: |
+          scripts/verify.sh sync-mtimes
+          go_version="$(awk '/^go /{print $2; exit}' go.mod)"
+          tree="$(git rev-parse HEAD^{tree})"
+          image="${ImageOS:-unknown}-${ImageVersion:-unknown}"
+          {
+            echo "go_version=${go_version}"
+            echo "tree=${tree}"
+            echo "image=${image}"
+            echo "go_toolcache=${RUNNER_TOOL_CACHE}/go/${go_version}"
+            echo "gomodcache=${HOME}/go/pkg/mod"
+            echo "gocache=${HOME}/.cache/go-build"
+            echo "gobin=${HOME}/go/bin"
+            echo "staticcheck_cache=${HOME}/.cache/staticcheck"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "GOPATH=${HOME}/go"
+            echo "GOMODCACHE=${HOME}/go/pkg/mod"
+            echo "GOCACHE=${HOME}/.cache/go-build"
+            echo "XDG_CACHE_HOME=${HOME}/.cache"
+            echo "TMPDIR=/tmp"
+            echo "MGG_TEST_CACHE=${{ github.event_name == 'pull_request' && '1' || '0' }}"
+            echo "MGG_CACHE_TOOLS=1"
+          } >> "$GITHUB_ENV"
+      - id: go_env_cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ steps.env.outputs.go_toolcache }}
+            ${{ steps.env.outputs.gomodcache }}
+          key: go-env-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ hashFiles('go.sum', 'third_party/mygo/go.sum') }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
+      - if: steps.go_env_cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          go mod download
+          (cd third_party/mygo && go mod download)
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ${{ steps.env.outputs.gocache }}
+            ${{ steps.env.outputs.gobin }}
+            ${{ steps.env.outputs.staticcheck_cache }}
+          key: gocache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.image }}-${{ steps.env.outputs.go_version }}-${{ env.CACHE_SCOPE }}-${{ hashFiles('go.sum', 'third_party/mygo/go.sum') }}-${{ steps.env.outputs.tree }}
+          restore-keys: |
+            gocache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.image }}-${{ steps.env.outputs.go_version }}-${{ env.CACHE_SCOPE }}-${{ hashFiles('go.sum', 'third_party/mygo/go.sum') }}-
+            gocache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.image }}-${{ steps.env.outputs.go_version }}-${{ env.CACHE_SCOPE }}-
       - run: scripts/verify.sh checks
 
   premerge:
     name: Pre-merge tests (non-race, ${{ matrix.label }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      CACHE_SCOPE: premerge
     strategy:
       fail-fast: false
       matrix:
         include:
           - { label: Linux, runner: ubuntu-24.04 }
-          - { label: macOS, runner: macos-15 }
+          - { label: macOS, runner: macos-15, group: darwin }
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          show-progress: false
+      - id: env
+        shell: bash
+        run: |
+          scripts/verify.sh sync-mtimes
+          go_version="$(awk '/^go /{print $2; exit}' go.mod)"
+          tree="$(git rev-parse HEAD^{tree})"
+          image="${ImageOS:-unknown}-${ImageVersion:-unknown}"
+          {
+            echo "go_version=${go_version}"
+            echo "tree=${tree}"
+            echo "image=${image}"
+            echo "go_toolcache=${RUNNER_TOOL_CACHE}/go/${go_version}"
+            echo "gomodcache=${HOME}/go/pkg/mod"
+            echo "gocache=${HOME}/.cache/go-build"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "GOPATH=${HOME}/go"
+            echo "GOMODCACHE=${HOME}/go/pkg/mod"
+            echo "GOCACHE=${HOME}/.cache/go-build"
+            echo "TMPDIR=/tmp"
+            echo "MGG_TEST_CACHE=${{ github.event_name == 'pull_request' && '1' || '0' }}"
+          } >> "$GITHUB_ENV"
+      - id: go_env_cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ steps.env.outputs.go_toolcache }}
+            ${{ steps.env.outputs.gomodcache }}
+          key: go-env-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ hashFiles('go.sum', 'third_party/mygo/go.sum') }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
+      - if: steps.go_env_cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          go mod download
+          (cd third_party/mygo && go mod download)
+      - uses: actions/cache@v6
+        with:
+          path: ${{ steps.env.outputs.gocache }}
+          key: gocache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.image }}-${{ steps.env.outputs.go_version }}-${{ env.CACHE_SCOPE }}-${{ hashFiles('go.sum', 'third_party/mygo/go.sum') }}-${{ steps.env.outputs.tree }}
+          restore-keys: |
+            gocache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.image }}-${{ steps.env.outputs.go_version }}-${{ env.CACHE_SCOPE }}-${{ hashFiles('go.sum', 'third_party/mygo/go.sum') }}-
+            gocache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.image }}-${{ steps.env.outputs.go_version }}-${{ env.CACHE_SCOPE }}-
       - run: scripts/verify.sh premerge
+      - name: Run macOS race tests
+        if: matrix.group != ''
+        env:
+          GROUP: ${{ matrix.group }}
+        run: scripts/verify.sh race "$GROUP"
 
   race:
     name: Race tests (${{ matrix.label }})
     runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
     timeout-minutes: 20
+    env:
+      CACHE_SCOPE: race-${{ matrix.group }}
     strategy:
       fail-fast: false
       matrix:
@@ -68,22 +172,57 @@ jobs:
           - { label: feynman, group: feynman }
           - { label: nativeeditor, group: nativeeditor }
           - { label: remaining, group: remaining }
-          - { label: nativeui 1/4, group: nativeui-1-of-4 }
-          - { label: nativeui 2/4, group: nativeui-2-of-4 }
-          - { label: nativeui 3/4, group: nativeui-3-of-4 }
-          - { label: nativeui 4/4, group: nativeui-4-of-4 }
-          - { label: macOS nativeui 1/4, runner: macos-15, group: darwin-nativeui-1-of-4 }
-          - { label: macOS nativeui 2/4, runner: macos-15, group: darwin-nativeui-2-of-4 }
-          - { label: macOS nativeui 3/4, runner: macos-15, group: darwin-nativeui-3-of-4 }
-          - { label: macOS nativeui 4/4, runner: macos-15, group: darwin-nativeui-4-of-4 }
-          - { label: macOS platform packages, runner: macos-15, group: darwin-packages }
+          - { label: nativeui, group: nativeui }
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          show-progress: false
+      - id: env
+        shell: bash
+        run: |
+          scripts/verify.sh sync-mtimes
+          go_version="$(awk '/^go /{print $2; exit}' go.mod)"
+          tree="$(git rev-parse HEAD^{tree})"
+          image="${ImageOS:-unknown}-${ImageVersion:-unknown}"
+          {
+            echo "go_version=${go_version}"
+            echo "tree=${tree}"
+            echo "image=${image}"
+            echo "go_toolcache=${RUNNER_TOOL_CACHE}/go/${go_version}"
+            echo "gomodcache=${HOME}/go/pkg/mod"
+            echo "gocache=${HOME}/.cache/go-build"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "GOPATH=${HOME}/go"
+            echo "GOMODCACHE=${HOME}/go/pkg/mod"
+            echo "GOCACHE=${HOME}/.cache/go-build"
+            echo "TMPDIR=/tmp"
+            echo "MGG_TEST_CACHE=${{ github.event_name == 'pull_request' && '1' || '0' }}"
+          } >> "$GITHUB_ENV"
+      - id: go_env_cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ steps.env.outputs.go_toolcache }}
+            ${{ steps.env.outputs.gomodcache }}
+          key: go-env-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ hashFiles('go.sum', 'third_party/mygo/go.sum') }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
+      - if: steps.go_env_cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          go mod download
+          (cd third_party/mygo && go mod download)
+      - uses: actions/cache@v6
+        with:
+          path: ${{ steps.env.outputs.gocache }}
+          key: gocache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.image }}-${{ steps.env.outputs.go_version }}-${{ env.CACHE_SCOPE }}-${{ hashFiles('go.sum', 'third_party/mygo/go.sum') }}-${{ steps.env.outputs.tree }}
+          restore-keys: |
+            gocache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.image }}-${{ steps.env.outputs.go_version }}-${{ env.CACHE_SCOPE }}-${{ hashFiles('go.sum', 'third_party/mygo/go.sum') }}-
+            gocache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.image }}-${{ steps.env.outputs.go_version }}-${{ env.CACHE_SCOPE }}-
       - name: Run race tests
         env:
           GROUP: ${{ matrix.group }}

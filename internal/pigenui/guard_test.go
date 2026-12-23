@@ -14,7 +14,11 @@ func TestGuardPolicyKeepsToolCallsInTheTurn(t *testing.T) {
 	if err != nil {
 		t.Skip("Node is not installed, so the guard policy's own cases cannot run")
 	}
-	script, err := filepath.Abs(filepath.Join("guard", "policy_test.mjs"))
+	relScript := filepath.Join("guard", "policy_test.mjs")
+	if _, err := os.Stat(relScript); err != nil {
+		t.Fatal(err)
+	}
+	script, err := filepath.Abs(relScript)
 	if err != nil {
 		t.Fatal(err)
 	}

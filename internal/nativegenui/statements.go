@@ -853,9 +853,59 @@ func (s *Surface) statementDrawsTable(id string) bool {
 		return false
 	}
 	found := false
+	type visit struct {
+		el    *openuilang.Element
+		scope bool
+	}
+	seen := map[visit]bool{}
+	var walk func(any, bool)
+	walk = func(value any, scope bool) {
+		if found {
+			return
+		}
+		switch v := value.(type) {
+		case []any:
+			for _, item := range v {
+				walk(item, scope)
+			}
+		case *openuilang.Object:
+			for _, key := range v.Keys {
+				walk(v.Values[key], scope)
+			}
+		case *openuilang.Element:
+			if v == nil {
+				return
+			}
+			owner := v.StatementID
+			if owner == "" {
+				owner = s.owners[v]
+			}
+			inScope := scope || owner == id
+			key := visit{v, inScope}
+			if seen[key] {
+				return
+			}
+			seen[key] = true
+			if inScope && v.Type == "Table" {
+				found = true
+				return
+			}
+			walk(v.Props, inScope)
+		}
+	}
+	walk(s.tree, false)
+	return found
+}
+
+func (s *Surface) sharedStatement(id string) bool {
+	if s == nil || id == "" || s.tree == nil {
+		return false
+	}
+	refs, sources := 0, 0
+	seen := map[*openuilang.Element]bool{}
 	var walk func(any)
 	walk = func(value any) {
-		if found {
+		if refs > 1 || sources > 1 {
 			return
 		}
 		switch v := value.(type) {
@@ -871,39 +921,25 @@ func (s *Surface) statementDrawsTable(id string) bool {
 			if v == nil {
 				return
 			}
+			if v.StatementID == id {
+				refs++
+			}
 			owner := v.StatementID
 			if owner == "" {
 				owner = s.owners[v]
 			}
-			if owner == id && v.Type == "Table" {
-				found = true
+			if owner == id && v.Type == "Source" {
+				sources++
+			}
+			if seen[v] {
 				return
 			}
+			seen[v] = true
 			walk(v.Props)
 		}
 	}
 	walk(s.tree)
-	return found
-}
-
-func (s *Surface) sharedStatement(id string) bool {
-	if s == nil || id == "" {
-		return false
-	}
-	count := 0
-	for _, n := range s.Nodes {
-		owner := n.ComponentID
-		if owner == "" {
-			owner = n.ID
-		}
-		if owner == id {
-			count++
-			if count > 1 {
-				return true
-			}
-		}
-	}
-	return false
+	return refs > 1 || sources > 1
 }
 
 func (s *Surface) jumpTarget(id string) *openuilang.Element {

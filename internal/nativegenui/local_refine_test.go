@@ -74,7 +74,7 @@ func clickNearestUpdate(t *testing.T, app *ui.Tester, title string) {
 	bestDist := float32(1e9)
 	cx, cy := card.X+card.W/2, card.Y+card.H/2
 	for _, info := range app.AccessAll() {
-		if info.Name != "Update card" {
+		if info.Name != "Adjust…" {
 			continue
 		}
 		dx := info.Bounds.X + info.Bounds.W/2 - cx
@@ -85,7 +85,7 @@ func clickNearestUpdate(t *testing.T, app *ui.Tester, title string) {
 		}
 	}
 	if !found {
-		t.Fatalf("Update card is missing after hovering %q: %v", title, app.Texts())
+		t.Fatalf("Adjust… is missing after hovering %q: %v", title, app.Texts())
 	}
 	app.ClickAt(ui.Point{X: best.Bounds.X + best.Bounds.W/2, Y: best.Bounds.Y + best.Bounds.H/2})
 	app.Frame()
@@ -219,8 +219,16 @@ func TestLocalRefineTableTargetShowsTheReplacementScope(t *testing.T) {
 	if v.refineTarget != "detail" || !app.HasText("Adjust this table") {
 		t.Fatalf("table row target = %q texts=%v, want detail / Adjust this table", v.refineTarget, app.Texts())
 	}
-	if strings.Contains(strings.Join(app.Texts(), "\n"), "$") || strings.Contains(strings.Join(app.Texts(), "\n"), "vendor_") {
+	joined := strings.Join(app.Texts(), "\n")
+	if strings.Contains(joined, "$") || strings.Contains(joined, "vendor_") || strings.Contains(joined, "detail") {
 		t.Fatalf("scope label exposed an internal name: %v", app.Texts())
+	}
+	if err := app.Click("Remove adjustment target"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if v.refineTarget != "" || app.HasText("Adjust this table") {
+		t.Fatalf("clicking the chip did not remove the target: target=%q texts=%v", v.refineTarget, app.Texts())
 	}
 }
 
@@ -312,8 +320,8 @@ func TestSourceRefreshUpdatesYiAndDropsTheUnlistedFeeSentence(t *testing.T) {
 	h.v.index(changed)
 	h.app.Frame()
 	h.app.Frame()
-	if ids := h.v.changedIDs(); len(ids) == 0 {
-		t.Fatal("editing 乙 did not mark a changed source")
+	if ids := h.v.changedIDs(); len(ids) != 1 || ids[0] != "vendor_yi" {
+		t.Fatalf("changedIDs = %v, want [vendor_yi]", ids)
 	}
 	if err := h.app.Click("GenUI options"); err != nil {
 		t.Fatal(err)
@@ -323,7 +331,7 @@ func TestSourceRefreshUpdatesYiAndDropsTheUnlistedFeeSentence(t *testing.T) {
 	if err := h.app.Click(label); err != nil {
 		t.Fatal(err)
 	}
-	if h.gotReq.Reason != genui.UpdateRefresh || h.gotReq.Instruction != "" {
+	if h.gotReq.Reason != genui.UpdateRefresh || h.gotReq.Instruction != "" || h.gotReq.Request != "Compare construction budgets" {
 		t.Fatalf("refresh request = %+v", h.gotReq)
 	}
 	next := withStatementUpdate(t, h.view, []string{
@@ -345,6 +353,9 @@ func TestSourceRefreshUpdatesYiAndDropsTheUnlistedFeeSentence(t *testing.T) {
 	h.app.Frame()
 	if !h.app.HasText("乙：超出 1,000 元") {
 		t.Fatalf("at 15,000 元 refreshed 乙 is not over budget: %v", h.app.Texts())
+	}
+	if h.v.request != "Keep this draft" {
+		t.Fatalf("refresh overwrote the unsent draft: %q", h.v.request)
 	}
 }
 
@@ -380,22 +391,258 @@ func TestLocalRefineCancelErrorAndStaleDocumentLeaveTheViewAlone(t *testing.T) {
 		t.Fatalf("rejected patch changed the committed view: %v", h.app.Texts())
 	}
 
+	if h.v.run.failed() {
+		if err := h.app.Click("Edit adjustment"); err != nil {
+			t.Fatal(err)
+		}
+		h.app.Frame()
+	}
+	h.done = make(chan error, 1)
+	if !h.app.HasText("Split 丙 construction fees") {
+		h.app.Type("Split 丙 construction fees")
+		h.app.Frame()
+	}
+	if err := h.app.Click("Generate"); err != nil {
+		t.Fatal(err)
+	}
+	if !h.v.run.active() {
+		t.Fatal("refine generate did not restart for the stale-document path")
+	}
 	stale := h.v
 	staleID := stale.run.currentID()
 	other := &documentView{loaded: true}
 	other.index(a2Document)
 	h.p.views["a2"] = other
+	a2Doc := workspace.DocumentInfo{ID: "a2", Name: "a2.md", Path: "/tmp/a2.md"}
 	h.p.updated(genui.ViewEvent{ID: "a2", Exists: true, Text: candidateJSON(t, a2Document, a2Sources, a2Statements)})
+	other.setRequest("Keep a2 draft")
+	other.requestEdited = true
+	h.p.win = lifecycleWindow(a2Doc, a2Document)
+	app := ui.NewTester(func() { h.p.draw() }, 760, 720)
+	app.Frame()
+	app.Frame()
+	if err := app.Click("节省秒数"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	clickField(t, app, "Generation request")
+	app.Frame()
+	focused := app.Focused("Generation request")
+	late := withStatementUpdate(t, h.view, []string{
+		`vendor_bing = Source(["bing"], [Card([Title("丙方案", "sm"), Text("施工明细 8,000 + 4,000 + 4,000，合计 16,000 元"), Badge($budget == "17000" ? "丙：符合" : "丙：超出 1,000 元", $budget == "17000" ? "success" : "danger")])])`,
+	})
+	h.p.updated(genui.ViewEvent{ID: "b2", Exists: true, CanUndo: true, Text: late})
 	if h.p.views["b2"] == stale && stale.run.is(staleID) {
 		stale.finished(nil)
 	}
-	h.p.updated(genui.ViewEvent{ID: "b2", Exists: true, Text: b2ViewText(t, "Compare construction budgets", b2Statements)})
+	app.Frame()
+	app.Frame()
+	if other.request != "Keep a2 draft" {
+		t.Fatalf("a late B2 success changed the a2 draft: %q", other.request)
+	}
+	if !app.HasText("8.72 秒") || app.HasText("8,000 + 4,000 + 4,000") || app.HasText("丙：符合") {
+		t.Fatalf("a late B2 success polluted the a2 view: %v", app.Texts())
+	}
+	if focused && !app.Focused("Generation request") && !app.Focused("节省秒数") {
+		t.Log("p.draw() rebuilt the active tree after a background document update; focus is not asserted")
+	}
+
+	h.done = make(chan error, 1)
+	if !stale.run.active() {
+		if !stale.run.start(func() {}) {
+			t.Fatal("could not restart the background refine")
+		}
+	}
+	staleID = stale.run.currentID()
+	h.p.updated(genui.ViewEvent{ID: "b2", Exists: true, Text: h.view})
+	if h.p.views["b2"] == stale && stale.run.is(staleID) {
+		stale.finished(genui.NewFailure(genui.FailInvalidOutput, "The update did not change the selected block.", "Generate again."))
+	}
+	app.Frame()
+	if other.request != "Keep a2 draft" || !app.HasText("8.72 秒") || app.HasText("Generation failed") {
+		t.Fatalf("a late B2 failure polluted the a2 view: draft=%q texts=%v", other.request, app.Texts())
+	}
+}
+
+func TestLocalRefineFailureReturnsToEditingAndKeepsTheInstruction(t *testing.T) {
+	h := startB2Refine(t)
+	h.app.Type("Split 丙 construction fees")
 	h.app.Frame()
-	if other.reading.surface == nil || !strings.Contains(strings.Join(func() []string {
-		app := ui.NewTester(other.drawReading, 640, 480)
-		app.Frame()
-		return app.Texts()
-	}(), "\n"), "28.4%") {
-		t.Fatal("a late B2 refine polluted the other document")
+	if err := h.app.Click("Generate"); err != nil {
+		t.Fatal(err)
+	}
+	h.v.finished(genui.NewFailure(genui.FailInvalidOutput, "The update did not change the selected block.", "Generate again."))
+	h.app.Frame()
+	h.app.Frame()
+	if !h.app.HasText("Generation failed") {
+		t.Fatalf("refine failure did not show the failure pill: %v", h.app.Texts())
+	}
+	if err := h.app.Click("Edit adjustment"); err != nil {
+		t.Fatal(err)
+	}
+	h.app.Frame()
+	h.app.Frame()
+	if h.v.run.failed() || h.v.refineTarget != "vendor_bing" || h.v.request != "Split 丙 construction fees" {
+		t.Fatalf("Edit did not restore the adjustment: failed=%v target=%q request=%q", h.v.run.failed(), h.v.refineTarget, h.v.request)
+	}
+	if !h.app.HasText("Adjust this block") || !h.app.Focused("Generation request") {
+		t.Fatalf("Edit did not return to the compose pill: texts=%v", h.app.Texts())
+	}
+	h.app.Key(0, ui.KeyEscape)
+	h.app.Frame()
+	if h.v.refineTarget != "" || h.v.request != "Keep this draft" {
+		t.Fatalf("Escape after Edit did not restore the original draft: target=%q request=%q", h.v.refineTarget, h.v.request)
+	}
+}
+
+func TestLocalRefineFailureCanRemoveTheTarget(t *testing.T) {
+	h := startB2Refine(t)
+	h.app.Type("Split 丙 construction fees")
+	h.app.Frame()
+	if err := h.app.Click("Generate"); err != nil {
+		t.Fatal(err)
+	}
+	h.v.finished(genui.NewFailure(genui.FailInvalidOutput, "The update did not change the selected block.", "Generate again."))
+	h.app.Frame()
+	h.app.Frame()
+	if err := h.app.Click("Remove adjustment target"); err != nil {
+		t.Fatal(err)
+	}
+	h.app.Frame()
+	h.app.Frame()
+	if h.v.run.failed() || h.v.refineTarget != "" || h.v.request != "Keep this draft" {
+		t.Fatalf("Remove did not leave the failure state: failed=%v target=%q request=%q", h.v.run.failed(), h.v.refineTarget, h.v.request)
+	}
+}
+
+func TestSelectingATargetClearsAFailedRun(t *testing.T) {
+	h := startB2Refine(t)
+	h.app.Type("Split 丙 construction fees")
+	h.app.Frame()
+	if err := h.app.Click("Generate"); err != nil {
+		t.Fatal(err)
+	}
+	h.v.finished(genui.NewFailure(genui.FailInvalidOutput, "The update did not change the selected block.", "Generate again."))
+	h.app.Frame()
+	h.app.Frame()
+	clickNearestUpdate(t, h.app, "甲方案")
+	h.app.Frame()
+	h.app.Frame()
+	if h.v.run.failed() || h.v.refineTarget != "vendor_jia" || !h.app.HasText("Adjust this block") {
+		t.Fatalf("selecting another target left the failure pill: failed=%v target=%q texts=%v", h.v.run.failed(), h.v.refineTarget, h.app.Texts())
+	}
+}
+
+func TestLocalRefineRestoresTheDraftWhenTheCallbackArrivesFirst(t *testing.T) {
+	h := startB2Refine(t)
+	h.app.Type("Split 丙 construction fees")
+	h.app.Frame()
+	if err := h.app.Click("Generate"); err != nil {
+		t.Fatal(err)
+	}
+	h.v.finished(nil)
+	h.app.Frame()
+	if !h.v.awaitingCommit {
+		t.Fatal("callback_then_file did not enter awaitingCommit")
+	}
+	next := withStatementUpdate(t, h.view, []string{
+		`vendor_bing = Source(["bing"], [Card([Title("丙方案", "sm"), Text("施工明细 8,000 + 4,000 + 4,000，合计 16,000 元"), Badge($budget == "17000" ? "丙：符合" : "丙：超出 1,000 元", $budget == "17000" ? "success" : "danger")])])`,
+	})
+	h.p.updated(genui.ViewEvent{ID: "b2", Exists: true, CanUndo: true, Text: next})
+	h.app.Frame()
+	h.app.Frame()
+	if h.v.request != "Keep this draft" || h.v.refineTarget != "" {
+		t.Fatalf("callback_then_file draft = %q target=%q", h.v.request, h.v.refineTarget)
+	}
+	if !h.app.HasText("8,000 + 4,000 + 4,000") {
+		t.Fatalf("callback_then_file did not apply the patch: %v", h.app.Texts())
+	}
+}
+
+func TestChangedCardRefreshDoesNotRequireAnInstruction(t *testing.T) {
+	h := startB2Refine(t)
+	h.app.Key(0, ui.KeyEscape)
+	h.app.Frame()
+	changed := strings.Replace(b2Document, "调试费用另计，未列金额。", "调试 7,000 元。", 1)
+	src := h.p.win.Source()
+	if err := src.Apply(src.Version(), 0, len(src.Source()), src.Source(), changed); err != nil {
+		t.Fatal(err)
+	}
+	h.doc = changed
+	h.v.index(changed)
+	h.app.Frame()
+	h.app.Frame()
+	card := hoverNamedCard(t, h.app, "乙方案")
+	var refresh ui.AccessInfo
+	found := false
+	cx, cy := card.X+card.W/2, card.Y+card.H/2
+	best := float32(1e9)
+	for _, info := range h.app.AccessAll() {
+		if info.Name != "Refresh card" {
+			continue
+		}
+		dx := info.Bounds.X + info.Bounds.W/2 - cx
+		dy := info.Bounds.Y + info.Bounds.H/2 - cy
+		dist := dx*dx + dy*dy
+		if !found || dist < best {
+			refresh, best, found = info, dist, true
+		}
+	}
+	if !found {
+		t.Fatalf("Refresh card is missing after hovering 乙方案: %v", h.app.Texts())
+	}
+	h.app.ClickAt(ui.Point{X: refresh.Bounds.X + refresh.Bounds.W/2, Y: refresh.Bounds.Y + refresh.Bounds.H/2})
+	h.app.Frame()
+	if h.gotReq.Reason != genui.UpdateRefresh || h.gotReq.Instruction != "" || len(h.gotReq.ReplaceIDs) != 1 || h.gotReq.ReplaceIDs[0] != "vendor_yi" {
+		t.Fatalf("card refresh request = %+v", h.gotReq)
+	}
+	if h.gotReq.Request != "Compare construction budgets" {
+		t.Fatalf("card refresh sent %q, want the page request", h.gotReq.Request)
+	}
+}
+
+func TestSharedAndNestedTableStatementsReportTheirScope(t *testing.T) {
+	shared, err := Open(candidateJSON(t, a2Document, a2Sources, []string{
+		`root = Col([shared, shared])`,
+		`shared = Source(["summary"], [Text("Used twice")])`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !shared.sharedStatement("shared") {
+		t.Fatal("a statement referenced twice was not treated as shared")
+	}
+	nested, err := Open(candidateJSON(t, a2Document, a2Sources, []string{
+		`root = Col([section])`,
+		`section = Source(["parts"], [tbl])`,
+		`tbl = Table(["任务"], [["测试统计"]])`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !nested.statementDrawsTable("section") {
+		t.Fatal("a table drawn by a child statement was not reported")
+	}
+	doubled := []string{`root = Col([s30])`, `s0 = Source(["summary"], [Table(["A"], [["x"]])])`}
+	for i := 1; i <= 30; i++ {
+		doubled = append(doubled, "s"+strconv.Itoa(i)+" = Col([s"+strconv.Itoa(i-1)+", s"+strconv.Itoa(i-1)+"])")
+	}
+	dag, err := Open(candidateJSON(t, a2Document, a2Sources, doubled))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !dag.statementDrawsTable("s0") || !dag.statementDrawsTable("s30") {
+		t.Fatal("table detection missed a shared DAG")
+	}
+}
+
+func TestFullGenerationDoesNotHijackARefineTarget(t *testing.T) {
+	h := startB2Refine(t)
+	h.p.generate(h.v, nil)
+	if h.gotReq.Mode != "full" || len(h.gotReq.ReplaceIDs) != 0 || h.gotReq.Reason != "" {
+		t.Fatalf("full generation was hijacked: %+v", h.gotReq)
+	}
+	if h.v.refineTarget != "" {
+		t.Fatalf("full generation left the refine target %q", h.v.refineTarget)
 	}
 }

@@ -3,6 +3,7 @@ package nativegenui
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -17,6 +19,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/genuikit"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/usererror"
@@ -344,6 +347,7 @@ func (v *documentView) closePanel() {
 		v.rollbackPreview()
 	}
 	v.reading.resetToDefaults()
+	v.clearRefine()
 	v.bump()
 }
 
@@ -427,8 +431,11 @@ func (p *panel) updated(ev genui.ViewEvent) {
 	if v.run.active() {
 		v.committedInRun = true
 	}
-	if !ev.Exists && !v.requestEdited {
-		v.setRequest("")
+	if !ev.Exists {
+		if !v.requestEdited {
+			v.setRequest("")
+		}
+		v.clearRefine()
 	}
 	if ev.Exists && ev.Error == "" {
 		s, err := Open(ev.Text)
@@ -480,10 +487,12 @@ func (p *panel) updated(ev genui.ViewEvent) {
 			} else if !v.requestEdited {
 				v.setRequest(s.Request)
 			}
+			v.dropMissingRefine()
 		}
 	} else {
 		v.clearPreviewSources()
 		v.reading.Load(nil)
+		v.dropMissingRefine()
 	}
 	v.bump()
 	p.bump()
@@ -559,7 +568,9 @@ func (p *panel) drawComposePill(v *documentView, d workspace.DocumentInfo) {
 	reqSig := v.requestSignal()
 	focusSig := v.focusRequestSignal()
 	noteTargetSig := v.noteTargetSignal()
-	canGenerate := d.Path != ""
+	canGenerate := func() bool {
+		return d.Path != "" && (v.refineTarget == "" || strings.TrimSpace(reqSig.Get()) != "")
+	}
 
 	var inputSize ui.Reader[ui.Size]
 	rowHeight := func() style.Length {
@@ -618,7 +629,7 @@ func (p *panel) drawComposePill(v *documentView, d workspace.DocumentInfo) {
 			return false
 		})
 		request.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
-			if !request.Composing() && canGenerate {
+			if !request.Composing() && canGenerate() {
 				v.focusCancel = true
 				p.generate(v, v.refineIDs())
 			}
@@ -649,19 +660,19 @@ func (p *panel) drawComposePill(v *documentView, d workspace.DocumentInfo) {
 	}
 
 	ui.Show(func() bool { return noteTargetSig.Get() != "" }, func() {
-		generate := portrait.ButtonWith("Generate", "Generate", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact}).Disabled(!canGenerate)
+		generate := portrait.ButtonWith("Generate", "Generate", portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, DisabledFunc: func() bool { return !canGenerate() }})
 		portrait.Tooltip(generate, "Generate", "⌘↩")
 		generate.OnClick(func() {
-			if canGenerate {
+			if canGenerate() {
 				v.focusCancel = true
 				p.generate(v, v.refineIDs())
 			}
 		})
 	}, func() {
-		generate := portrait.ButtonWith("Generate", "Generate", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact}).Disabled(!canGenerate)
+		generate := portrait.ButtonWith("Generate", "Generate", portrait.ButtonSpec{Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact, DisabledFunc: func() bool { return !canGenerate() }})
 		portrait.Tooltip(generate, "Generate", "⌘↩")
 		generate.OnClick(func() {
-			if canGenerate {
+			if canGenerate() {
 				v.focusCancel = true
 				p.generate(v, v.refineIDs())
 			}
@@ -714,6 +725,23 @@ func (p *panel) drawFailurePill(tok *portrait.Tokens, v *documentView, d workspa
 	if v.reader().surface != nil {
 		p.drawFailureDetails(tok, v, &pill, true)
 		p.drawFailureRecovery(v, d, false)
+	}
+	if v.refineTarget != "" {
+		edit := portrait.ButtonWith("Edit", "Edit adjustment", portrait.ButtonSpec{
+			Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact,
+		})
+		edit.OnClick(func() {
+			v.run.finish()
+			v.requestFocus()
+			v.bump()
+		})
+		remove := portrait.ButtonWith("Remove", "Remove adjustment target", portrait.ButtonSpec{
+			Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact,
+		})
+		remove.OnClick(func() {
+			v.run.finish()
+			v.cancelRefine()
+		})
 	}
 	p.drawCommandOptions(v, d, pill, false)
 }
@@ -1286,6 +1314,7 @@ func (p *panel) drawOptions(v *documentView, d workspace.DocumentInfo, busy bool
 					v.committedInRun = false
 					v.rollbackPreview()
 					v.requestEdited = false
+					v.dropMissingRefine()
 					v.bump()
 				})
 			}
@@ -1504,7 +1533,30 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 						addNote.AutoFocus()
 						v.focusNoteTarget = ""
 					}
-					update := portrait.ButtonWith("Update card", "Update card", portrait.ButtonSpec{
+					if v.cardSourceChanged(n) {
+						refresh := portrait.ButtonWith("Refresh", "Refresh card", portrait.ButtonSpec{
+							Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact,
+							DisabledFunc: func() bool {
+								_ = v.revision().Get()
+								return busy || v.busy(d) || d.Path == "" || n.ComponentID == "" && v.reader().surface.Session != nil
+							},
+						}).Style(portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }), style.NoShrink(true))
+						refresh.OnClick(func() {
+							id := n.ComponentID
+							if id == "" {
+								id = n.ID
+							}
+							if id == "" {
+								return
+							}
+							if v.refineTarget != "" {
+								v.cancelRefine()
+							}
+							v.lastReason = genui.UpdateRefresh
+							p.generate(v, []string{id})
+						})
+					}
+					update := portrait.ButtonWith("Adjust…", "Adjust…", portrait.ButtonSpec{
 						Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact,
 						DisabledFunc: func() bool {
 							_ = v.revision().Get()
@@ -1771,9 +1823,9 @@ func (v *documentView) generationRequest(text string, ids []string) genui.Genera
 		if req.Reason == "" {
 			req.Reason = genui.UpdateRefresh
 		}
+		req.Request = v.pageRequest()
 		if req.Reason == genui.UpdateRefine {
 			req.Instruction = strings.TrimSpace(v.request)
-			req.Request = v.pageRequest()
 			req.Conditions = v.readerConditions()
 		}
 	}
@@ -1790,6 +1842,45 @@ func (v *documentView) pageRequest() string {
 	return ""
 }
 
+func formatConditionValue(value any) string {
+	switch v := value.(type) {
+	case nil:
+		return "null"
+	case string:
+		return v
+	case bool:
+		if v {
+			return "true"
+		}
+		return "false"
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case json.Number:
+		return v.String()
+	case *openuilang.Object:
+		if v == nil {
+			return "null"
+		}
+		parts := make([]string, 0, len(v.Keys))
+		for _, key := range v.Keys {
+			parts = append(parts, key+"="+formatConditionValue(v.Values[key]))
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	case []any:
+		parts := make([]string, len(v))
+		for i, item := range v {
+			parts[i] = formatConditionValue(item)
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	default:
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return ""
+		}
+		return string(raw)
+	}
+}
+
 func (v *documentView) readerConditions() string {
 	session := v.reading.session
 	if session == nil && v.reading.surface != nil {
@@ -1804,7 +1895,7 @@ func (v *documentView) readerConditions() string {
 		if !ok {
 			continue
 		}
-		parts = append(parts, fmt.Sprintf("%s=%v", key, value))
+		parts = append(parts, key+"="+formatConditionValue(value))
 	}
 	return strings.Join(parts, "; ")
 }
@@ -1838,6 +1929,9 @@ func (v *documentView) selectRefine(n Node) {
 	}
 	if id == "" {
 		return
+	}
+	if v.run.failed() {
+		v.run.finish()
 	}
 	if v.refineTarget == "" {
 		v.refineDraft = v.request
@@ -1880,6 +1974,54 @@ func (v *documentView) restoreRefineDraft() {
 	v.finishRefineRestore()
 }
 
+func (v *documentView) clearRefine() {
+	if v.refineTarget == "" && !v.refineRestore {
+		return
+	}
+	if v.refineRestore {
+		v.restoreRefineDraft()
+		return
+	}
+	v.refineTarget, v.refineLabel = "", ""
+	v.refineRun = false
+}
+
+func (v *documentView) dropMissingRefine() {
+	if v.refineTarget == "" {
+		return
+	}
+	if v.statementPresent(v.refineTarget) {
+		return
+	}
+	v.clearRefine()
+}
+
+func (v *documentView) statementPresent(id string) bool {
+	surface := v.reader().surface
+	if surface == nil || id == "" {
+		return false
+	}
+	if _, ok := surface.Nodes[id]; ok {
+		return true
+	}
+	for _, n := range surface.Nodes {
+		if n.ComponentID == id {
+			return true
+		}
+	}
+	return surface.jumpTarget(id) != nil
+}
+
+func (v *documentView) cardSourceChanged(n Node) bool {
+	for _, id := range n.Sources {
+		ref, sec, ok := v.source(id)
+		if ok && ref.Hash != "" && !sec.UnchangedSince(ref.Hash) {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *panel) restorePreviousView(documentID string) error {
 	if p.undoView != nil {
 		return p.undoView(p.win.Context(), documentID)
@@ -1918,6 +2060,9 @@ func (p *panel) generate(v *documentView, ids []string) {
 	if p.win == nil || p.win.Source() == nil {
 		return
 	}
+	if v.refineTarget != "" && strings.TrimSpace(v.request) == "" && len(ids) == 1 && ids[0] == v.refineTarget {
+		return
+	}
 	d := p.win.Active()
 	text := p.win.Source().Source()
 	ctx, cancel := context.WithCancel(p.win.Context())
@@ -1930,11 +2075,11 @@ func (p *panel) generate(v *documentView, ids []string) {
 	backend, _ := p.settings.GenUI.Active()
 	v.setOptions(false)
 	v.setFailureOpen(false)
-	if len(ids) == 0 && v.refineTarget != "" {
-		ids = []string{v.refineTarget}
-	}
 	v.lastIDs = slices.Clone(ids)
 	if len(ids) == 0 {
+		if v.refineTarget != "" {
+			v.restoreRefineDraft()
+		}
 		v.lastReason = ""
 		v.refineRun = false
 	} else if v.refineTarget != "" && len(ids) == 1 && ids[0] == v.refineTarget {
@@ -2046,7 +2191,7 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 		if v.committedInRun {
 			v.finishRefineRestore()
 		}
-	} else if !v.refineRestore {
+	} else if v.lastReason != genui.UpdateRefresh && !v.refineRestore {
 		v.requestEdited = false
 	}
 	if !v.committedInRun {

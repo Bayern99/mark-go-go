@@ -521,9 +521,9 @@ func hoverCardUpdate(t *testing.T, app *ui.Tester, title string) ui.AccessInfo {
 	}
 	app.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	app.Frame()
-	update, ok := app.AccessNamed("Update card")
+	update, ok := app.AccessNamed("Adjust…")
 	if !ok {
-		t.Fatalf("Update card is missing after hovering %q: %v", title, app.Texts())
+		t.Fatalf("Adjust… is missing after hovering %q: %v", title, app.Texts())
 	}
 	return update
 }
@@ -574,7 +574,7 @@ func TestPanelDrawDisablesGenerateWhileAwaitingCommit(t *testing.T) {
 		}
 	}
 	if update := hoverCardUpdate(t, app, "甲方案"); !update.Disabled {
-		t.Fatal("Update card stayed enabled during awaitingCommit")
+		t.Fatal("Adjust… stayed enabled during awaitingCommit")
 	}
 	p.generate(v, nil)
 	if started != 0 || v.run.active() || !v.awaitingCommit {
@@ -604,7 +604,7 @@ func TestPanelDrawDisablesGenerateWhileAwaitingCommit(t *testing.T) {
 	}
 	app.Frame()
 	if update := hoverCardUpdate(t, app, "甲方案"); update.Disabled {
-		t.Fatal("Update card stayed disabled after the file arrived")
+		t.Fatal("Adjust… stayed disabled after the file arrived")
 	}
 	if err := app.Click("Generate"); err != nil {
 		t.Fatal(err)

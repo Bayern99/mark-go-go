@@ -451,8 +451,8 @@ func TestLocalRunDisablesGenerationActions(t *testing.T) {
 		})
 	}, 640, 600)
 	app.Frame()
-	if update, ok := app.AccessNamed("Update card"); !ok || !update.Disabled {
-		t.Fatalf("Update card access = %+v present %v, want disabled", update, ok)
+	if update, ok := app.AccessNamed("Adjust…"); !ok || !update.Disabled {
+		t.Fatalf("Adjust… access = %+v present %v, want disabled", update, ok)
 	}
 	if regenerate, ok := app.AccessNamed("Regenerate changed (1)"); !ok || !regenerate.Disabled {
 		t.Fatalf("Regenerate access = %+v present %v, want disabled", regenerate, ok)
@@ -473,7 +473,7 @@ func TestUpdateCardStartsBusyDockInTheSamePass(t *testing.T) {
 		started = true
 		done := make(chan error, 1)
 		if !v.run.active() {
-			t.Error("Generate after Update card found no active run")
+			t.Error("Generate after Adjust… found no active run")
 		}
 		return done
 	}
@@ -486,21 +486,26 @@ func TestUpdateCardStartsBusyDockInTheSamePass(t *testing.T) {
 	}
 	app.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	app.Frame()
-	if err := app.Click("Update card"); err != nil {
+	if err := app.Click("Adjust…"); err != nil {
 		t.Fatal(err)
 	}
 	app.Frame()
 	if started || v.run.active() {
-		t.Fatalf("Update card started generation immediately: started=%v phase=%s", started, v.run.phase)
+		t.Fatalf("Adjust… started generation immediately: started=%v phase=%s", started, v.run.phase)
 	}
 	if v.refineTarget != "first" || !app.HasText("Adjust this block") {
-		t.Fatalf("Update card did not mark the selected block: target=%q texts=%v", v.refineTarget, app.Texts())
+		t.Fatalf("Adjust… did not mark the selected block: target=%q texts=%v", v.refineTarget, app.Texts())
 	}
+	if generate, ok := app.AccessNamed("Generate"); !ok || !generate.Disabled {
+		t.Fatalf("Generate with an empty adjustment instruction = %+v present %v, want disabled", generate, ok)
+	}
+	app.Type("Make the title shorter")
+	app.Frame()
 	if err := app.Click("Generate"); err != nil {
 		t.Fatal(err)
 	}
 	if !started || !v.run.active() {
-		t.Fatalf("Generate after Update card started = %v with run phase %s", started, v.run.phase)
+		t.Fatalf("Generate after Adjust… started = %v with run phase %s", started, v.run.phase)
 	}
 	if _, ok := app.AccessNamed("Cancel generation"); !ok {
 		t.Fatalf("the same pass did not draw the busy pill: %v", app.Texts())

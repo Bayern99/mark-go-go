@@ -507,7 +507,9 @@ func (p *panel) updated(ev genui.ViewEvent) {
 		v.clearRefineRetry()
 	}
 	v.bump()
-	p.bump()
+	if p.win == nil || p.win.Active().ID == ev.ID {
+		p.bump()
+	}
 }
 
 func (p *panel) draw() {
@@ -747,7 +749,7 @@ func (p *panel) drawFailurePill(tok *portrait.Tokens, v *documentView, d workspa
 			v.requestFocus()
 			v.bump()
 		})
-		remove := portrait.ButtonWith("Remove", "Remove adjustment target", portrait.ButtonSpec{
+		remove := portrait.ButtonWith("Remove target", "Remove adjustment target", portrait.ButtonSpec{
 			Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact,
 		})
 		remove.OnClick(func() {
@@ -2026,6 +2028,9 @@ func (v *documentView) statementPresent(id string) bool {
 	surface := v.reader().surface
 	if surface == nil || id == "" {
 		return false
+	}
+	if surface.statements[id] {
+		return true
 	}
 	if _, ok := surface.Nodes[id]; ok {
 		return true

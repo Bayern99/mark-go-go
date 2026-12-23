@@ -43,6 +43,10 @@ func openStatements(data string) (*Surface, error) {
 	for _, name := range program.Orphans {
 		orphans[name] = true
 	}
+	s.statements = statementNames(text)
+	for name := range orphans {
+		delete(s.statements, name)
+	}
 	for _, use := range openuilang.FirstArgumentStrings(text, "Source") {
 		if use.Literal && !orphans[use.Statement] {
 			s.sourceUses = append(s.sourceUses, use)
@@ -52,12 +56,23 @@ func openStatements(data string) (*Surface, error) {
 }
 
 func newStatementSurface(program *openuilang.Program, sources map[string]genui.StatementSource, request string, created []string, session *openuilang.Session) *Surface {
-	s := &Surface{Sources: make(map[string]Reference, len(sources)), Request: request, program: program, created: created}
+	s := &Surface{Sources: make(map[string]Reference, len(sources)), Request: request, program: program, created: created, statements: statementNames(strings.Join(created, "\n"))}
+	for _, name := range program.Orphans {
+		delete(s.statements, name)
+	}
 	for id, source := range sources {
 		s.Sources[id] = Reference{Heading: source.Heading, Occurrence: source.Occurrence, Hash: source.Hash}
 	}
 	s.resume(session)
 	return s
+}
+
+func statementNames(text string) map[string]bool {
+	names := map[string]bool{}
+	for id := range openuilang.RawStatements(text) {
+		names[id] = true
+	}
+	return names
 }
 
 func (s *Surface) resume(session *openuilang.Session) {
@@ -901,45 +916,64 @@ func (s *Surface) sharedStatement(id string) bool {
 	if s == nil || id == "" || s.tree == nil {
 		return false
 	}
-	refs, sources := 0, 0
-	seen := map[*openuilang.Element]bool{}
-	var walk func(any)
-	walk = func(value any) {
-		if refs > 1 || sources > 1 {
-			return
-		}
+	type tally struct {
+		refs, sources int
+		cyclic        bool
+	}
+	add := func(a, b tally) tally {
+		return tally{refs: min(2, a.refs+b.refs), sources: min(2, a.sources+b.sources), cyclic: a.cyclic || b.cyclic}
+	}
+	memo := map[*openuilang.Element]tally{}
+	visiting := map[*openuilang.Element]bool{}
+	var walk func(any) tally
+	walk = func(value any) tally {
 		switch v := value.(type) {
 		case []any:
+			var sum tally
 			for _, item := range v {
-				walk(item)
+				sum = add(sum, walk(item))
 			}
+			return sum
 		case *openuilang.Object:
+			var sum tally
 			for _, key := range v.Keys {
-				walk(v.Values[key])
+				sum = add(sum, walk(v.Values[key]))
 			}
+			return sum
 		case *openuilang.Element:
 			if v == nil {
-				return
+				return tally{}
 			}
+			if visiting[v] {
+				return tally{cyclic: true}
+			}
+			if got, ok := memo[v]; ok {
+				return got
+			}
+			visiting[v] = true
+			var got tally
 			if v.StatementID == id {
-				refs++
+				got.refs = 1
 			}
 			owner := v.StatementID
 			if owner == "" {
 				owner = s.owners[v]
 			}
 			if owner == id && v.Type == "Source" {
-				sources++
+				got.sources = 1
 			}
-			if seen[v] {
-				return
+			got = add(got, walk(v.Props))
+			visiting[v] = false
+			if !got.cyclic {
+				memo[v] = got
 			}
-			seen[v] = true
-			walk(v.Props)
+			got.cyclic = false
+			return got
 		}
+		return tally{}
 	}
-	walk(s.tree)
-	return refs > 1 || sources > 1
+	got := walk(s.tree)
+	return got.refs > 1 || got.sources > 1
 }
 
 func (s *Surface) jumpTarget(id string) *openuilang.Element {

@@ -507,7 +507,9 @@ func (p *panel) updated(ev genui.ViewEvent) {
 		v.clearRefineRetry()
 	}
 	v.bump()
-	p.bump()
+	if p.win == nil || p.win.Active().ID == ev.ID {
+		p.bump()
+	}
 }
 
 func (p *panel) draw() {

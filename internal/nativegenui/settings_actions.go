@@ -3,6 +3,7 @@ package nativegenui
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -344,8 +345,16 @@ func (p *panel) noteGenerationFailure(err error, id string) {
 		return
 	}
 	state := p.status(id)
-	state.probe = genui.GenerationProbeResult(state.probe, err)
+	next := genui.GenerationProbeResult(state.probe, err)
+	if sameProbeResult(state.probe, next) {
+		return
+	}
+	state.probe = next
 	p.bump()
+}
+
+func sameProbeResult(a, b genui.ProbeResult) bool {
+	return a.Status == b.Status && a.Executable == b.Executable && a.Version == b.Version && a.Detail == b.Detail && a.Hint == b.Hint && slices.Equal(a.AuthMethods, b.AuthMethods)
 }
 
 func (p *panel) testConnection(id string, refreshModels bool) {

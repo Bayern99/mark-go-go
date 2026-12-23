@@ -688,3 +688,148 @@ func TestClosingPanelDuringAwaitingCommitRecordsAbandonAndCommitClosed(t *testin
 		t.Fatalf("events = %v, want [abandon:closed commit:closed]", recorded)
 	}
 }
+
+func TestBackgroundViewEventDoesNotRemakeTheActivePanelDraw(t *testing.T) {
+	a2Doc := workspace.DocumentInfo{ID: "a2", Name: "a2.md", Path: "/tmp/a2.md"}
+	a2 := &documentView{loaded: true}
+	a2.index(a2Document)
+	b2 := &documentView{loaded: true}
+	b2.index(b2Document)
+	p := &panel{
+		win:      lifecycleWindow(a2Doc, a2Document),
+		views:    map[string]*documentView{"a2": a2, "b2": b2},
+		settings: lifecycleSettings(),
+	}
+	app := ui.NewTester(func() { p.draw() }, 760, 520)
+	p.updated(genui.ViewEvent{ID: "a2", Exists: true, Text: candidateJSON(t, a2Document, a2Sources, a2Statements)})
+	p.updated(genui.ViewEvent{ID: "b2", Exists: true, Text: candidateJSON(t, b2Document, b2Sources, b2Statements)})
+	app.Frame()
+	app.Frame()
+	if err := app.Click("节省秒数"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	clickField(t, app, "Generation request")
+	app.Key(ui.Cmd, ui.KeyA)
+	app.Type("Keep a2 draft")
+	app.Frame()
+	if a2.reading.scroll != nil && a2.reading.scroll.MaxY() > 0 {
+		a2.reading.scroll.ScrollTo(0, min(40, a2.reading.scroll.MaxY()))
+		app.Frame()
+	}
+	scrollY := float32(0)
+	if a2.reading.scroll != nil {
+		scrollY = a2.reading.scroll.Y()
+	}
+	request, ok := app.AccessNamed("Generation request")
+	if !app.HasText("8.72 秒") || !ok || request.Value != "Keep a2 draft" {
+		t.Fatalf("active a2 reader was not ready: request=%+v texts=%v", request, app.Texts())
+	}
+
+	if app.Remakes() == nil {
+		t.Fatal("tester did not record Dynamic remakes")
+	}
+	drawAt := panelDrawDynamic(app)
+	if drawAt == "" {
+		t.Fatal("panel draw Dynamic was not recorded")
+	}
+	n := len(app.Remakes())
+	next := withStatementUpdate(t, candidateJSON(t, b2Document, b2Sources, b2Statements), []string{
+		`vendor_bing = Source(["bing"], [Card([Title("丙方案", "sm"), Text("施工明细 8,000 + 4,000 + 4,000，合计 16,000 元"), Badge("丙：符合", "success")])])`,
+	})
+	p.updated(genui.ViewEvent{ID: "b2", Exists: true, CanUndo: true, Text: next})
+	app.Frame()
+	app.Frame()
+	for _, r := range app.Remakes()[n:] {
+		if r.At == drawAt && r.Remade() {
+			t.Fatalf("a background document update remade the active panel draw tree: %+v", r)
+		}
+	}
+	request, ok = app.AccessNamed("Generation request")
+	if a2.request != "Keep a2 draft" || !ok || request.Value != "Keep a2 draft" {
+		t.Fatalf("a background document update changed the a2 draft: request=%q field=%+v", a2.request, request)
+	}
+	if !app.HasText("8.72 秒") || app.HasText("8,000 + 4,000 + 4,000") {
+		t.Fatalf("a background document update rebuilt the a2 reader: %v", app.Texts())
+	}
+	if a2.reading.scroll != nil && a2.reading.scroll.Y() != scrollY {
+		t.Fatalf("a background document update moved a2 scroll from %v to %v", scrollY, a2.reading.scroll.Y())
+	}
+}
+
+func TestSwitchingToABackgroundDocumentShowsItsLatestView(t *testing.T) {
+	a2Doc := workspace.DocumentInfo{ID: "a2", Name: "a2.md", Path: "/tmp/a2.md"}
+	b2Doc := workspace.DocumentInfo{ID: "b2", Name: "b2.md", Path: "/tmp/b2.md"}
+	a2 := &documentView{loaded: true}
+	a2.index(a2Document)
+	b2 := &documentView{loaded: true}
+	b2.index(b2Document)
+	p := &panel{
+		win:      lifecycleWindow(a2Doc, a2Document),
+		views:    map[string]*documentView{"a2": a2, "b2": b2},
+		settings: lifecycleSettings(),
+	}
+	app := ui.NewTester(func() { p.draw() }, 760, 720)
+	p.updated(genui.ViewEvent{ID: "a2", Exists: true, Text: candidateJSON(t, a2Document, a2Sources, a2Statements)})
+	p.updated(genui.ViewEvent{ID: "b2", Exists: true, Text: candidateJSON(t, b2Document, b2Sources, b2Statements)})
+	app.Frame()
+	app.Frame()
+	next := withStatementUpdate(t, candidateJSON(t, b2Document, b2Sources, b2Statements), []string{
+		`vendor_bing = Source(["bing"], [Card([Title("丙方案", "sm"), Text("施工明细 8,000 + 4,000 + 4,000，合计 16,000 元"), Badge("丙：符合", "success")])])`,
+	})
+	p.updated(genui.ViewEvent{ID: "b2", Exists: true, CanUndo: true, Text: next})
+	app.Frame()
+	if app.HasText("8,000 + 4,000 + 4,000") {
+		t.Fatalf("background b2 content leaked into the active a2 view: %v", app.Texts())
+	}
+	p.win = lifecycleWindow(b2Doc, b2Document)
+	p.changed()
+	app.Frame()
+	app.Frame()
+	if !app.HasText("8,000 + 4,000 + 4,000") || app.HasText("8.72 秒") {
+		t.Fatalf("switching to b2 did not show its latest view: %v", app.Texts())
+	}
+}
+
+func TestBackgroundGenerationFailureDoesNotRemakeTheActivePanelDraw(t *testing.T) {
+	a2Doc := workspace.DocumentInfo{ID: "a2", Name: "a2.md", Path: "/tmp/a2.md"}
+	a2 := &documentView{loaded: true}
+	a2.index(a2Document)
+	p := &panel{
+		win:      lifecycleWindow(a2Doc, a2Document),
+		views:    map[string]*documentView{"a2": a2},
+		settings: lifecycleSettings(),
+	}
+	backend, _ := p.settings.GenUI.Active()
+	p.status(backend).probe = genui.ProbeResult{Status: genui.AgentReady}
+	p.status(backend).tested = true
+	app := ui.NewTester(func() { p.draw() }, 760, 680)
+	p.updated(genui.ViewEvent{ID: "a2", Exists: true, Text: candidateJSON(t, a2Document, a2Sources, a2Statements)})
+	app.Frame()
+	app.Frame()
+	if err := app.Click("节省秒数"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	clickField(t, app, "Generation request")
+	app.Key(ui.Cmd, ui.KeyA)
+	app.Type("Keep a2 draft")
+	app.Frame()
+	drawAt := panelDrawDynamic(app)
+	if drawAt == "" {
+		t.Fatal("panel draw Dynamic was not recorded")
+	}
+	n := len(app.Remakes())
+	p.noteGenerationFailure(errors.New("the background document failed"), backend)
+	app.Frame()
+	app.Frame()
+	for _, r := range app.Remakes()[n:] {
+		if r.At == drawAt && r.Remade() {
+			t.Fatalf("an unchanged probe remade the active panel draw tree: %+v", r)
+		}
+	}
+	request, ok := app.AccessNamed("Generation request")
+	if a2.request != "Keep a2 draft" || !ok || request.Value != "Keep a2 draft" || !app.HasText("8.72 秒") {
+		t.Fatalf("an unchanged probe rebuilt the a2 reader: request=%q field=%+v texts=%v", a2.request, request, app.Texts())
+	}
+}

@@ -158,7 +158,7 @@ func configureReadBenchHooks(h *workspace.Service) (func(string, *acp.Generation
 			}
 		}
 		beforeWrite := job.BeforeWrite
-		job.BeforeWrite = func() error {
+		job.BeforeWrite = func(content []byte) error {
 			mu.Lock()
 			err := traceErr
 			mu.Unlock()
@@ -166,7 +166,7 @@ func configureReadBenchHooks(h *workspace.Service) (func(string, *acp.Generation
 				return fmt.Errorf("ReadBench trace was not recorded: %w", err)
 			}
 			if beforeWrite != nil {
-				return beforeWrite()
+				return beforeWrite(content)
 			}
 			return nil
 		}

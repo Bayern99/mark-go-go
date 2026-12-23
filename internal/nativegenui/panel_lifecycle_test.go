@@ -274,7 +274,7 @@ func TestAwaitingCommitBlocksGenerateUntilFileArrives(t *testing.T) {
 			t.Fatal("Restore previous view stayed enabled during awaitingCommit")
 		}
 	}
-	p.generate(v, nil)
+	p.generate(v, nil, "")
 	if started != 0 || v.run.active() || !v.awaitingCommit {
 		t.Fatalf("generate during awaitingCommit started another run: started=%d active=%v awaiting=%v", started, v.run.active(), v.awaitingCommit)
 	}
@@ -334,7 +334,7 @@ func TestAwaitingCommitDisablesRegenerateChanged(t *testing.T) {
 	if _, ok := app.AccessNamed("Generate"); ok {
 		t.Fatal("Generate stayed available during awaitingCommit")
 	}
-	p.generate(v, ids)
+	p.generate(v, ids, genui.UpdateRefresh)
 	if v.run.active() || !v.awaitingCommit {
 		t.Fatalf("regenerate during awaitingCommit started a run: active=%v awaiting=%v", v.run.active(), v.awaitingCommit)
 	}
@@ -576,7 +576,7 @@ func TestPanelDrawDisablesGenerateWhileAwaitingCommit(t *testing.T) {
 	if update := hoverCardUpdate(t, app, "甲方案"); !update.Disabled {
 		t.Fatal("Adjust… stayed enabled during awaitingCommit")
 	}
-	p.generate(v, nil)
+	p.generate(v, nil, "")
 	if started != 0 || v.run.active() || !v.awaitingCommit {
 		t.Fatalf("generate during awaitingCommit started another run: started=%d active=%v awaiting=%v", started, v.run.active(), v.awaitingCommit)
 	}

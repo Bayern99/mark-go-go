@@ -636,9 +636,191 @@ func TestSharedAndNestedTableStatementsReportTheirScope(t *testing.T) {
 	}
 }
 
+func TestRegenerateChangedKeepsASelectedRefineTarget(t *testing.T) {
+	for _, instruction := range []string{"", "Split 丙 construction fees"} {
+		h := startB2Refine(t)
+		if instruction != "" {
+			h.app.Type(instruction)
+			h.app.Frame()
+		}
+		changed := strings.Replace(b2Document, "设备 80,000 元", "设备 81,000 元", 1)
+		src := h.p.win.Source()
+		if err := src.Apply(src.Version(), 0, len(src.Source()), src.Source(), changed); err != nil {
+			t.Fatal(err)
+		}
+		h.doc = changed
+		h.v.index(changed)
+		h.app.Frame()
+		h.app.Frame()
+		if err := h.app.Click("GenUI options"); err != nil {
+			t.Fatal(err)
+		}
+		h.app.Frame()
+		label := "Regenerate changed (" + strconv.Itoa(len(h.v.changedIDs())) + ")"
+		if err := h.app.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		if h.gotReq.Reason != genui.UpdateRefresh || h.gotReq.Instruction != "" {
+			t.Fatalf("regenerate with instruction %q sent %+v", instruction, h.gotReq)
+		}
+		if h.gotReq.Request != "Compare construction budgets" {
+			t.Fatalf("regenerate sent request %q, want the page request", h.gotReq.Request)
+		}
+		next := withStatementUpdate(t, h.view, []string{
+			`vendor_bing = Source(["bing"], [Card([Title("丙方案", "sm"), Text("施工合计 16,000 元（布线 8,000 + 安装 4,000 + 调试 4,000）"), Badge($budget == "17000" ? "丙：符合" : "丙：超出 1,000 元", $budget == "17000" ? "success" : "danger")])])`,
+		})
+		h.p.updated(genui.ViewEvent{ID: "b2", Exists: true, CanUndo: true, Text: next})
+		h.v.finished(nil)
+		h.app.Frame()
+		h.app.Frame()
+		if h.v.refineTarget != "vendor_bing" || h.v.request != instruction {
+			t.Fatalf("refresh cleared the local target: target=%q request=%q want %q", h.v.refineTarget, h.v.request, instruction)
+		}
+	}
+}
+
+func TestUndoDoesNotOverwriteARefineInstruction(t *testing.T) {
+	h := startB2Refine(t)
+	h.app.Type("Split 丙 construction fees")
+	h.app.Frame()
+	h.v.snapshot.CanUndo = true
+	h.p.undoView = func(context.Context, string) error { return nil }
+	if err := h.app.Click("GenUI options"); err != nil {
+		t.Fatal(err)
+	}
+	h.app.Frame()
+	if err := h.app.Click("Restore previous view"); err != nil {
+		t.Fatal(err)
+	}
+	h.app.Frame()
+	if h.v.request == "Compare construction budgets" {
+		t.Fatalf("undo wrote the page request into the instruction field: %q", h.v.request)
+	}
+	h.p.updated(genui.ViewEvent{ID: "b2", Exists: true, CanUndo: false, Text: h.view})
+	h.app.Frame()
+	h.app.Frame()
+	if h.v.request == "Compare construction budgets" {
+		t.Fatalf("the restored view overwrote the local instruction with the page request: %q", h.v.request)
+	}
+}
+
+func TestABrokenViewClearsTheRefineTarget(t *testing.T) {
+	h := startB2Refine(t)
+	h.app.Type("Split 丙 construction fees")
+	h.app.Frame()
+	h.p.updated(genui.ViewEvent{ID: "b2", Exists: true, Text: "{not a view"})
+	if h.v.refineTarget != "" || h.v.refineRestore || h.v.request != "Keep this draft" {
+		t.Fatalf("a broken view left refine state: target=%q restore=%v request=%q", h.v.refineTarget, h.v.refineRestore, h.v.request)
+	}
+}
+
+func TestAFailedFileEventClearsAPendingRefineRestore(t *testing.T) {
+	h := startB2Refine(t)
+	h.app.Type("Split 丙 construction fees")
+	h.app.Frame()
+	if err := h.app.Click("Generate"); err != nil {
+		t.Fatal(err)
+	}
+	h.v.finished(nil)
+	if !h.v.refineRestore || !h.v.refineRun || h.v.refineTarget != "" {
+		t.Fatalf("callback_then_file pending restore = restore=%v run=%v target=%q", h.v.refineRestore, h.v.refineRun, h.v.refineTarget)
+	}
+	h.p.updated(genui.ViewEvent{ID: "b2", Exists: true, Error: "the view file is unreadable"})
+	if h.v.refineRestore || h.v.refineRun || h.v.refineTarget != "" {
+		t.Fatalf("a failed file event leaked refine restore: restore=%v run=%v target=%q", h.v.refineRestore, h.v.refineRun, h.v.refineTarget)
+	}
+}
+
+func TestClosingThePanelDoesNotClearADraftAfterALateRefine(t *testing.T) {
+	h := startB2Refine(t)
+	h.app.Type("Split 丙 construction fees")
+	h.app.Frame()
+	if err := h.app.Click("Generate"); err != nil {
+		t.Fatal(err)
+	}
+	h.v.closePanel()
+	if h.v.request != "Keep this draft" || !h.v.requestEdited {
+		t.Fatalf("closing the panel did not restore the draft: request=%q edited=%v", h.v.request, h.v.requestEdited)
+	}
+	h.v.finished(nil)
+	if !h.v.requestEdited || h.v.request != "Keep this draft" {
+		t.Fatalf("a late refine cleared the restored draft: request=%q edited=%v", h.v.request, h.v.requestEdited)
+	}
+}
+
+func TestChangedCardRefreshKeepsFocusAndMissingSourcesOfferRefresh(t *testing.T) {
+	h := startB2Refine(t)
+	changed := strings.Replace(b2Document, "设备 80,000 元", "设备 81,000 元", 1)
+	src := h.p.win.Source()
+	if err := src.Apply(src.Version(), 0, len(src.Source()), src.Source(), changed); err != nil {
+		t.Fatal(err)
+	}
+	h.doc = changed
+	h.v.index(changed)
+	h.app.Frame()
+	h.app.Frame()
+	card := hoverNamedCard(t, h.app, "丙方案")
+	var refresh ui.AccessInfo
+	found := false
+	cx, cy := card.X+card.W/2, card.Y+card.H/2
+	best := float32(1e9)
+	for _, info := range h.app.AccessAll() {
+		if info.Name != "Refresh card" {
+			continue
+		}
+		dx := info.Bounds.X + info.Bounds.W/2 - cx
+		dy := info.Bounds.Y + info.Bounds.H/2 - cy
+		dist := dx*dx + dy*dy
+		if !found || dist < best {
+			refresh, best, found = info, dist, true
+		}
+	}
+	if !found {
+		t.Fatalf("Refresh card is missing after hovering 丙方案: %v", h.app.Texts())
+	}
+	h.app.ClickAt(ui.Point{X: refresh.Bounds.X + refresh.Bounds.W/2, Y: refresh.Bounds.Y + refresh.Bounds.H/2})
+	h.app.Frame()
+	if h.v.focusRequest {
+		t.Fatal("card Refresh left an unconsumed focus request")
+	}
+	if h.gotReq.Reason != genui.UpdateRefresh || h.gotReq.Instruction != "" {
+		t.Fatalf("card refresh request = %+v", h.gotReq)
+	}
+	next := withStatementUpdate(t, h.view, []string{
+		`vendor_bing = Source(["bing"], [Card([Title("丙方案", "sm"), Text("施工合计 16,000 元（布线 8,000 + 安装 4,000 + 调试 4,000）"), Badge($budget == "17000" ? "丙：符合" : "丙：超出 1,000 元", $budget == "17000" ? "success" : "danger")])])`,
+	})
+	h.p.updated(genui.ViewEvent{ID: "b2", Exists: true, CanUndo: true, Text: next})
+	h.v.finished(nil)
+	h.app.Frame()
+	h.app.Frame()
+	if h.app.Focused("Generation request") {
+		t.Fatal("card Refresh stole focus back to the generation request")
+	}
+
+	missing := strings.Replace(b2Document, "## 乙方案", "## 乙方案修订", 1)
+	if err := src.Apply(src.Version(), 0, len(src.Source()), src.Source(), missing); err != nil {
+		t.Fatal(err)
+	}
+	h.doc = missing
+	h.v.index(missing)
+	h.app.Frame()
+	h.app.Frame()
+	hoverNamedCard(t, h.app, "乙方案")
+	found = false
+	for _, info := range h.app.AccessAll() {
+		if info.Name == "Refresh card" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("a Source missing card did not offer Refresh: %v", h.app.Texts())
+	}
+}
+
 func TestFullGenerationDoesNotHijackARefineTarget(t *testing.T) {
 	h := startB2Refine(t)
-	h.p.generate(h.v, nil)
+	h.p.generate(h.v, nil, "")
 	if h.gotReq.Mode != "full" || len(h.gotReq.ReplaceIDs) != 0 || h.gotReq.Reason != "" {
 		t.Fatalf("full generation was hijacked: %+v", h.gotReq)
 	}

@@ -1880,7 +1880,7 @@ func TestGenerateConcurrentJobsKeepSeparateSourceAndOutput(t *testing.T) {
 			job.Req.Request = text
 			job.ViewPath = viewPath
 			job.Model = model
-			job.BeforeWrite = func() error {
+			job.BeforeWrite = func([]byte) error {
 				gate()
 				return nil
 			}
@@ -1941,7 +1941,7 @@ func TestGenerateBeforeWriteRefusesStalePathAndAbandonedClose(t *testing.T) {
 	viewPath, sentinel := writeSentinelView(t)
 	_, log, err := driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
 		job.ViewPath = viewPath
-		job.BeforeWrite = func() error {
+		job.BeforeWrite = func([]byte) error {
 			return genui.NewFailure(genui.FailAgentError, "The document's path changed while the agent worked, so the view was not written.", "Generate again.")
 		}
 	})
@@ -1955,7 +1955,7 @@ func TestGenerateBeforeWriteRefusesStalePathAndAbandonedClose(t *testing.T) {
 	viewPath, sentinel = writeSentinelView(t)
 	_, log, err = driveGeneration(t, fakeSpec{Out: minimalOut}, nil, func(job *GenerationJob) {
 		job.ViewPath = viewPath
-		job.BeforeWrite = func() error { return genui.NewFailure(genui.FailCancelled, "Generation was cancelled.", "") }
+		job.BeforeWrite = func([]byte) error { return genui.NewFailure(genui.FailCancelled, "Generation was cancelled.", "") }
 	})
 	f = failureFrom(t, err)
 	if f.Kind != genui.FailCancelled {

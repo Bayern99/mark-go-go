@@ -64,8 +64,12 @@ func ReadBaseView(path string, ids []string) (*BaseView, error) {
 	case snap.Error != "":
 		return nil, notUpdatable(snap.Error + ".")
 	}
-	if IsStatementView([]byte(snap.Text)) {
-		return readStatementBase(snap.Text, ids)
+	return baseViewFromText(snap.Text, ids)
+}
+
+func baseViewFromText(text string, ids []string) (*BaseView, error) {
+	if IsStatementView([]byte(text)) {
+		return readStatementBase(text, ids)
 	}
 	var file struct {
 		Version int               `json:"version"`
@@ -73,7 +77,7 @@ func ReadBaseView(path string, ids []string) (*BaseView, error) {
 		Sources json.RawMessage   `json:"sources"`
 		A2UI    []json.RawMessage `json:"a2ui"`
 	}
-	if err := json.Unmarshal([]byte(snap.Text), &file); err != nil || file.Version != 2 || len(file.A2UI) == 0 {
+	if err := json.Unmarshal([]byte(text), &file); err != nil || file.Version != 2 || len(file.A2UI) == 0 {
 		return nil, notUpdatable("it is not a version 2 view file.")
 	}
 	sources, err := ParseSources(file.Sources)
@@ -81,7 +85,7 @@ func ReadBaseView(path string, ids []string) (*BaseView, error) {
 		return nil, notUpdatable("its sources are not valid.")
 	}
 	base := &BaseView{
-		raw:      []byte(snap.Text),
+		raw:      []byte(text),
 		request:  file.Request,
 		sources:  sources,
 		messages: file.A2UI,

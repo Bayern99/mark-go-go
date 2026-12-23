@@ -13,15 +13,56 @@ type sourceUse struct {
 	written bool
 }
 
-func ReplaceSourceRefs(path string, ids []string) []AgentSource {
+func UpdateSourceRefs(path string, merged []byte, ids []string) ([]AgentSource, bool) {
+	oldRefs, oldOK := sourceRefsFromPath(path, ids)
+	if len(merged) == 0 {
+		return oldRefs, oldOK
+	}
+	newRefs, newOK := sourceRefsFromText(string(merged), ids)
+	if !oldOK || !newOK {
+		return nil, false
+	}
+	return mergeSourceRefs(oldRefs, newRefs), true
+}
+
+func sourceRefsFromPath(path string, ids []string) ([]AgentSource, bool) {
 	base, err := ReadBaseView(path, ids)
 	if err != nil || base == nil {
-		return nil
+		return nil, false
 	}
+	return sourceRefsFromBase(base, ids)
+}
+
+func sourceRefsFromText(text string, ids []string) ([]AgentSource, bool) {
+	base, err := baseViewFromText(text, ids)
+	if err != nil || base == nil {
+		return nil, false
+	}
+	return sourceRefsFromBase(base, ids)
+}
+
+func mergeSourceRefs(groups ...[]AgentSource) []AgentSource {
+	var refs []AgentSource
+	seen := map[string]bool{}
+	for _, group := range groups {
+		for _, src := range group {
+			key := NormalizeKey(src.Heading) + "\x00" + strconv.Itoa(max(1, src.Occurrence))
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			refs = append(refs, src)
+		}
+	}
+	return refs
+}
+
+func sourceRefsFromBase(base *BaseView, ids []string) ([]AgentSource, bool) {
 	used := map[string]bool{}
+	reliable := true
 	if base.statements {
 		text := base.statementText()
-		bodies := openuilang.RawStatements(text)
+		refs := openuilang.StatementRefs(text)
 		reach := map[string]bool{}
 		queue := append([]string(nil), ids...)
 		for len(queue) > 0 {
@@ -31,26 +72,35 @@ func ReplaceSourceRefs(path string, ids []string) []AgentSource {
 				continue
 			}
 			reach[name] = true
-			for _, ident := range statementIdents(bodies[name]) {
+			for _, ident := range refs[name] {
 				if base.existing[ident] && !reach[ident] {
 					queue = append(queue, ident)
 				}
 			}
 		}
+		found := false
 		for _, use := range openuilang.FirstArgumentStrings(text, "Source") {
 			if !reach[use.Statement] {
+				continue
+			}
+			found = true
+			if !use.Literal {
+				reliable = false
 				continue
 			}
 			for _, source := range use.Strings {
 				used[source] = true
 			}
 		}
+		if !found {
+			reliable = false
+		}
 	} else {
 		components := map[string]sourcedComponent{}
 		for _, raw := range base.messages {
 			var message viewMessage[sourcedComponent]
 			if json.Unmarshal(raw, &message) != nil {
-				return nil
+				return nil, false
 			}
 			batch := message.batch()
 			if batch == nil {
@@ -78,9 +128,12 @@ func ReplaceSourceRefs(path string, ids []string) []AgentSource {
 			}
 			children, ok := component.children()
 			if !ok {
-				continue
+				return nil, false
 			}
 			queue = append(queue, children...)
+		}
+		if len(used) == 0 {
+			reliable = false
 		}
 	}
 	var refs []AgentSource
@@ -97,32 +150,10 @@ func ReplaceSourceRefs(path string, ids []string) []AgentSource {
 		seen[key] = true
 		refs = append(refs, src)
 	}
-	return refs
-}
-
-func statementIdents(raw string) []string {
-	var out []string
-	start := -1
-	for i := 0; i <= len(raw); i++ {
-		var c byte
-		if i < len(raw) {
-			c = raw[i]
-		}
-		letter := c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
-		digit := c >= '0' && c <= '9'
-		if start < 0 {
-			if letter {
-				start = i
-			}
-			continue
-		}
-		if letter || digit {
-			continue
-		}
-		out = append(out, raw[start:i])
-		start = -1
+	if len(refs) == 0 {
+		reliable = false
 	}
-	return out
+	return refs, reliable
 }
 
 func (b *BaseView) KeptHashes(merged json.RawMessage) map[string]string {

@@ -36,7 +36,7 @@ type Config struct {
 	Timeout     time.Duration
 	Now         func() time.Time
 	Validate    func(context.Context, []byte) error
-	BeforeWrite func() error
+	BeforeWrite func([]byte) error
 	Observe     func(event string, payload any)
 	GuardGrace  time.Duration
 	AbortGrace  time.Duration

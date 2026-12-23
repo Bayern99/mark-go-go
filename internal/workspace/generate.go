@@ -304,11 +304,11 @@ func (h *Service) StartGeneration(ctx context.Context, documentID string, req ge
 		Now:          time.Now,
 		Models:       models,
 		AgentCache:   h.agentCache,
-		BeforeWrite: func() error {
+		BeforeWrite: func(content []byte) error {
 			if err := h.commitGenerationWrite(s, slot); err != nil {
 				return err
 			}
-			if req.Mode == "update" && updateSourcesChanged(s, req, genui.ViewPath(docPath)) {
+			if req.Mode == "update" && updateSourcesChanged(s, req, genui.ViewPath(docPath), content) {
 				return errSourceChanged
 			}
 			return nil
@@ -340,14 +340,14 @@ func settingsSelection(st *settingsStore) acp.SelectionUpdater {
 	return st
 }
 
-func updateSourcesChanged(s *docSession, req genui.GenerateRequest, viewPath string) bool {
+func updateSourcesChanged(s *docSession, req genui.GenerateRequest, viewPath string, content []byte) bool {
 	if s.doc == nil && s.textFn == nil {
 		return false
 	}
 	current := s.currentText()
-	refs := genui.ReplaceSourceRefs(viewPath, req.ReplaceIDs)
-	if len(refs) == 0 {
-		return false
+	refs, reliable := genui.UpdateSourceRefs(viewPath, content, req.ReplaceIDs)
+	if !reliable {
+		return textWithoutNotes(req.Text) != textWithoutNotes(current)
 	}
 	before := sectionsByKey(req.Text, req.Sections)
 	after := sectionsByKey(current, GenerationSections(current))
@@ -355,11 +355,30 @@ func updateSourcesChanged(s *docSession, req genui.GenerateRequest, viewPath str
 		key := genui.NormalizeKey(src.Heading) + "\x00" + strconv.Itoa(max(1, src.Occurrence))
 		was, had := before[key]
 		now, has := after[key]
-		if !had || !has || was != now {
+		if had != has || had && was != now {
 			return true
 		}
 	}
 	return false
+}
+
+func textWithoutNotes(text string) string {
+	notes := ExtractNotes(text)
+	if len(notes) == 0 {
+		return text
+	}
+	var b strings.Builder
+	at := 0
+	for _, note := range notes {
+		start, end := note.ByteRange()
+		if start < at || start > len(text) || end < start || end > len(text) {
+			continue
+		}
+		b.WriteString(text[at:start])
+		at = end
+	}
+	b.WriteString(text[at:])
+	return b.String()
 }
 
 func sectionsByKey(text string, sections []genui.SectionRef) map[string]string {

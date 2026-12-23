@@ -172,6 +172,23 @@ type CallStrings struct {
 	Literal   bool
 }
 
+func StatementRefs(text string) map[string][]string {
+	out := map[string][]string{}
+	for _, stmt := range sourceStatements(stripFences(text)) {
+		var refs []string
+		seen := map[string]bool{}
+		walkAST(stmt.expr, func(n *node) {
+			if n.k != kRef || seen[n.name] {
+				return
+			}
+			seen[n.name] = true
+			refs = append(refs, n.name)
+		})
+		out[stmt.id] = refs
+	}
+	return out
+}
+
 func FirstArgumentStrings(text, component string) []CallStrings {
 	var calls []CallStrings
 	for _, stmt := range sourceStatements(stripFences(text)) {

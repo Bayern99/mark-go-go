@@ -259,7 +259,15 @@ func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
 		p.signIn = host.OpenGenUILogin
 		p.runOnUI = win.Native().Update
 		p.openSettings = win.OpenSettings
-		p.startGeneration = p.generate
+		p.startGeneration = func(v *documentView, ids []string) {
+			reason := v.lastReason
+			if len(ids) == 0 {
+				reason = ""
+			} else if reason == "" {
+				reason = genui.UpdateRefresh
+			}
+			p.generate(v, ids, reason)
+		}
 		p.launchGeneration = host.StartGeneration
 		p.undoView = host.UndoView
 		p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) {
@@ -443,6 +451,7 @@ func (p *panel) updated(ev genui.ViewEvent) {
 			v.clearPreviewSources()
 			v.reading.Load(nil)
 			v.snapshot.Error = err.Error()
+			v.clearRefine()
 		} else {
 			if v.panelClosed {
 				v.clearPreviewSources()
@@ -492,7 +501,7 @@ func (p *panel) updated(ev genui.ViewEvent) {
 	} else {
 		v.clearPreviewSources()
 		v.reading.Load(nil)
-		v.dropMissingRefine()
+		v.clearRefine()
 	}
 	v.bump()
 	p.bump()
@@ -631,7 +640,7 @@ func (p *panel) drawComposePill(v *documentView, d workspace.DocumentInfo) {
 		request.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
 			if !request.Composing() && canGenerate() {
 				v.focusCancel = true
-				p.generate(v, v.refineIDs())
+				p.generateCompose(v)
 			}
 		})
 		if v.focusRequest {
@@ -665,7 +674,7 @@ func (p *panel) drawComposePill(v *documentView, d workspace.DocumentInfo) {
 		generate.OnClick(func() {
 			if canGenerate() {
 				v.focusCancel = true
-				p.generate(v, v.refineIDs())
+				p.generateCompose(v)
 			}
 		})
 	}, func() {
@@ -674,7 +683,7 @@ func (p *panel) drawComposePill(v *documentView, d workspace.DocumentInfo) {
 		generate.OnClick(func() {
 			if canGenerate() {
 				v.focusCancel = true
-				p.generate(v, v.refineIDs())
+				p.generateCompose(v)
 			}
 		})
 	})
@@ -839,7 +848,7 @@ func (p *panel) retryGeneration(v *documentView) {
 		p.startGeneration(v, v.lastIDs)
 		return
 	}
-	p.generate(v, v.lastIDs)
+	p.generate(v, v.lastIDs, v.lastReason)
 }
 
 func (p *panel) drawCommandOptions(v *documentView, d workspace.DocumentInfo, pill ui.Element, busy bool) {
@@ -1294,8 +1303,7 @@ func (p *panel) drawOptions(v *documentView, d workspace.DocumentInfo, busy bool
 				label := fmt.Sprintf("Regenerate changed (%d)", len(ids))
 				optionMenuRow(label, label, portrait.IconSparkle, !canGenerate).OnClick(func() {
 					v.setOptions(false)
-					v.lastReason = genui.UpdateRefresh
-					p.generate(v, ids)
+					p.generate(v, ids, genui.UpdateRefresh)
 				})
 			}
 			if v.snapshot.CanUndo {
@@ -1313,8 +1321,9 @@ func (p *panel) drawOptions(v *documentView, d workspace.DocumentInfo, busy bool
 					v.awaitingCommit = false
 					v.committedInRun = false
 					v.rollbackPreview()
-					v.requestEdited = false
-					v.dropMissingRefine()
+					if v.refineTarget != "" || v.refineRestore {
+						v.restoreRefineDraft()
+					}
 					v.bump()
 				})
 			}
@@ -1549,11 +1558,7 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 							if id == "" {
 								return
 							}
-							if v.refineTarget != "" {
-								v.cancelRefine()
-							}
-							v.lastReason = genui.UpdateRefresh
-							p.generate(v, []string{id})
+							p.generate(v, []string{id}, genui.UpdateRefresh)
 						})
 					}
 					update := portrait.ButtonWith("Adjust…", "Adjust…", portrait.ButtonSpec{
@@ -2015,7 +2020,7 @@ func (v *documentView) statementPresent(id string) bool {
 func (v *documentView) cardSourceChanged(n Node) bool {
 	for _, id := range n.Sources {
 		ref, sec, ok := v.source(id)
-		if ok && ref.Hash != "" && !sec.UnchangedSince(ref.Hash) {
+		if !ok || (ref.Hash != "" && !sec.UnchangedSince(ref.Hash)) {
 			return true
 		}
 	}
@@ -2053,14 +2058,22 @@ func (p *panel) notify(spec portrait.ToastSpec) {
 	p.win.Notify(spec)
 }
 
-func (p *panel) generate(v *documentView, ids []string) {
+func (p *panel) generateCompose(v *documentView) {
+	reason := ""
+	if v.refineTarget != "" {
+		reason = genui.UpdateRefine
+	}
+	p.generate(v, v.refineIDs(), reason)
+}
+
+func (p *panel) generate(v *documentView, ids []string, reason string) {
 	if v.run.active() || v.awaitingCommit {
 		return
 	}
 	if p.win == nil || p.win.Source() == nil {
 		return
 	}
-	if v.refineTarget != "" && strings.TrimSpace(v.request) == "" && len(ids) == 1 && ids[0] == v.refineTarget {
+	if reason == genui.UpdateRefine && strings.TrimSpace(v.request) == "" {
 		return
 	}
 	d := p.win.Active()
@@ -2076,20 +2089,17 @@ func (p *panel) generate(v *documentView, ids []string) {
 	v.setOptions(false)
 	v.setFailureOpen(false)
 	v.lastIDs = slices.Clone(ids)
+	v.lastReason = reason
 	if len(ids) == 0 {
 		if v.refineTarget != "" {
 			v.restoreRefineDraft()
 		}
 		v.lastReason = ""
 		v.refineRun = false
-	} else if v.refineTarget != "" && len(ids) == 1 && ids[0] == v.refineTarget {
-		v.lastReason = genui.UpdateRefine
+	} else if reason == genui.UpdateRefine {
 		v.refineRun = true
 		v.refineRestore = true
 	} else {
-		if v.refineTarget != "" {
-			v.restoreRefineDraft()
-		}
 		v.lastReason = genui.UpdateRefresh
 		v.refineRun = false
 	}
@@ -2191,7 +2201,7 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 		if v.committedInRun {
 			v.finishRefineRestore()
 		}
-	} else if v.lastReason != genui.UpdateRefresh && !v.refineRestore {
+	} else if len(v.lastIDs) == 0 && !v.refineRestore {
 		v.requestEdited = false
 	}
 	if !v.committedInRun {

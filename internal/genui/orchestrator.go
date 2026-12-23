@@ -30,7 +30,7 @@ type Orchestrator struct {
 	Now          func() time.Time
 	Timeout      time.Duration
 	Validate     func(context.Context, []byte) error
-	BeforeWrite  func() error
+	BeforeWrite  func([]byte) error
 
 	Prompt func(context.Context, GenerateRequest, string) (string, func([]byte) ([]byte, error), error)
 
@@ -357,7 +357,7 @@ func (r *orchestratorRun) writeView(ctx context.Context, sources map[string]Agen
 		expect = r.base.Raw()
 	}
 	if r.orchestrator.BeforeWrite != nil {
-		if err := r.orchestrator.BeforeWrite(); err != nil {
+		if err := r.orchestrator.BeforeWrite(content); err != nil {
 			return err
 		}
 	}

@@ -158,10 +158,35 @@ func Names(text string) []string {
 	return names
 }
 
+func RawStatements(text string) map[string]string {
+	out := map[string]string{}
+	for _, stmt := range sourceStatements(stripFences(text)) {
+		out[stmt.id] = stmt.raw
+	}
+	return out
+}
+
 type CallStrings struct {
 	Statement string
 	Strings   []string
 	Literal   bool
+}
+
+func StatementRefs(text string) map[string][]string {
+	out := map[string][]string{}
+	for _, stmt := range sourceStatements(stripFences(text)) {
+		var refs []string
+		seen := map[string]bool{}
+		walkAST(stmt.expr, func(n *node) {
+			if n.k != kRef || seen[n.name] {
+				return
+			}
+			seen[n.name] = true
+			refs = append(refs, n.name)
+		})
+		out[stmt.id] = refs
+	}
+	return out
 }
 
 func FirstArgumentStrings(text, component string) []CallStrings {

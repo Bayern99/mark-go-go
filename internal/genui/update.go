@@ -24,10 +24,13 @@ type AgentSource struct {
 type BaseView struct {
 	raw       []byte
 	surfaceID string
+	request   string
 	sources   map[string]AgentSource
 	messages  []json.RawMessage
 	existing  map[string]bool
 	replace   map[string]bool
+	bodies    map[string]string
+	reason    string
 
 	statements bool
 }
@@ -61,15 +64,20 @@ func ReadBaseView(path string, ids []string) (*BaseView, error) {
 	case snap.Error != "":
 		return nil, notUpdatable(snap.Error + ".")
 	}
-	if IsStatementView([]byte(snap.Text)) {
-		return readStatementBase(snap.Text, ids)
+	return baseViewFromText(snap.Text, ids)
+}
+
+func baseViewFromText(text string, ids []string) (*BaseView, error) {
+	if IsStatementView([]byte(text)) {
+		return readStatementBase(text, ids)
 	}
 	var file struct {
 		Version int               `json:"version"`
+		Request string            `json:"request"`
 		Sources json.RawMessage   `json:"sources"`
 		A2UI    []json.RawMessage `json:"a2ui"`
 	}
-	if err := json.Unmarshal([]byte(snap.Text), &file); err != nil || file.Version != 2 || len(file.A2UI) == 0 {
+	if err := json.Unmarshal([]byte(text), &file); err != nil || file.Version != 2 || len(file.A2UI) == 0 {
 		return nil, notUpdatable("it is not a version 2 view file.")
 	}
 	sources, err := ParseSources(file.Sources)
@@ -77,11 +85,13 @@ func ReadBaseView(path string, ids []string) (*BaseView, error) {
 		return nil, notUpdatable("its sources are not valid.")
 	}
 	base := &BaseView{
-		raw:      []byte(snap.Text),
+		raw:      []byte(text),
+		request:  file.Request,
 		sources:  sources,
 		messages: file.A2UI,
 		existing: map[string]bool{},
 		replace:  map[string]bool{},
+		bodies:   map[string]string{},
 	}
 	for _, raw := range file.A2UI {
 		var msg a2uiMessage
@@ -129,6 +139,13 @@ func (b *BaseView) Model() string {
 	}
 	_ = json.Unmarshal(b.Raw(), &file)
 	return file.Model
+}
+
+func (b *BaseView) Request() string {
+	if b == nil {
+		return ""
+	}
+	return b.request
 }
 
 func (b *BaseView) SurfaceID() string {
@@ -215,6 +232,13 @@ func (b *BaseView) Merge(a2ui json.RawMessage, added map[string]AgentSource) (ma
 			return nil, nil, usererror.Errorf("The agent's update changes the component %q, which it was not asked to replace.", c.ID)
 		}
 		seen[c.ID] = true
+	}
+	if !b.statements && b.reason == UpdateRefine {
+		for _, id := range b.ReplaceIDs() {
+			if !seen[id] {
+				return nil, nil, usererror.New("The update did not change the selected block.")
+			}
+		}
 	}
 
 	sources := make(map[string]AgentSource, len(b.sources)+len(added))

@@ -15,14 +15,22 @@ var (
 	ErrTimedOut  = errors.New("generation timed out")
 )
 
+const (
+	UpdateRefresh = "refresh"
+	UpdateRefine  = "refine"
+)
+
 type GenerateRequest struct {
-	Text       string       `json:"text"`
-	Mode       string       `json:"mode"`
-	ReplaceIDs []string     `json:"replaceIds,omitempty"`
-	Request    string       `json:"request,omitempty"`
-	Format     string       `json:"format"`
-	Language   string       `json:"language,omitempty"`
-	Sections   []SectionRef `json:"sections"`
+	Text        string       `json:"text"`
+	Mode        string       `json:"mode"`
+	ReplaceIDs  []string     `json:"replaceIds,omitempty"`
+	Request     string       `json:"request,omitempty"`
+	Reason      string       `json:"reason,omitempty"`
+	Instruction string       `json:"instruction,omitempty"`
+	Conditions  string       `json:"conditions,omitempty"`
+	Format      string       `json:"format"`
+	Language    string       `json:"language,omitempty"`
+	Sections    []SectionRef `json:"sections"`
 }
 
 type SectionRef struct {

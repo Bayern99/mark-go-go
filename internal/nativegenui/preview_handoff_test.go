@@ -638,7 +638,7 @@ func TestPreviewHandoffIsolatesDocumentsAndStaleRunIDs(t *testing.T) {
 	p.launchGeneration = func(context.Context, string, genui.GenerateRequest, func(genui.GenerateProgress) error) <-chan error {
 		return done
 	}
-	p.generate(vA, nil)
+	p.generate(vA, nil, "")
 	currentRunID := vA.run.currentID()
 	if !vA.run.active() || vA.run.is(staleRunID) || !vA.run.is(currentRunID) {
 		t.Fatalf("generate did not start a new run: active=%v stale=%d current=%d", vA.run.active(), staleRunID, currentRunID)

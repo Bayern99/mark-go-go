@@ -1,6 +1,7 @@
 package nativegenui
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -450,8 +451,8 @@ func TestLocalRunDisablesGenerationActions(t *testing.T) {
 		})
 	}, 640, 600)
 	app.Frame()
-	if update, ok := app.AccessNamed("Update card"); !ok || !update.Disabled {
-		t.Fatalf("Update card access = %+v present %v, want disabled", update, ok)
+	if update, ok := app.AccessNamed("Adjust…"); !ok || !update.Disabled {
+		t.Fatalf("Adjust… access = %+v present %v, want disabled", update, ok)
 	}
 	if regenerate, ok := app.AccessNamed("Regenerate changed (1)"); !ok || !regenerate.Disabled {
 		t.Fatalf("Regenerate access = %+v present %v, want disabled", regenerate, ok)
@@ -468,17 +469,16 @@ func TestUpdateCardStartsBusyDockInTheSamePass(t *testing.T) {
 		`first = Source(["overview"], [Card([Title("First card", "md"), Text("Alpha")])])`,
 	)
 	started := false
-	p.startGeneration = func(view *documentView, ids []string) {
+	p.launchGeneration = func(context.Context, string, genui.GenerateRequest, func(genui.GenerateProgress) error) <-chan error {
 		started = true
-		if len(ids) != 1 || ids[0] != "first" {
-			t.Errorf("Update card started ids %v, want first", ids)
+		done := make(chan error, 1)
+		if !v.run.active() {
+			t.Error("Generate after Adjust… found no active run")
 		}
-		if !view.run.start(func() {}) {
-			t.Error("Update card could not start its idle local run")
-		}
-		view.message = "Thinking"
+		return done
 	}
-	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 480)
+	p.win = lifecycleWindow(d, "# Overview\n\nAn overview.\n")
+	app := polishTester(func() { drawPolishedPanel(p, v, d, v.busy(d)) }, polishSize, 480)
 	app.Frame()
 	card, ok := app.Find("First card")
 	if !ok {
@@ -486,11 +486,26 @@ func TestUpdateCardStartsBusyDockInTheSamePass(t *testing.T) {
 	}
 	app.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	app.Frame()
-	if err := app.Click("Update card"); err != nil {
+	if err := app.Click("Adjust…"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if started || v.run.active() {
+		t.Fatalf("Adjust… started generation immediately: started=%v phase=%s", started, v.run.phase)
+	}
+	if v.refineTarget != "first" || !app.HasText("Adjust this block") {
+		t.Fatalf("Adjust… did not mark the selected block: target=%q texts=%v", v.refineTarget, app.Texts())
+	}
+	if generate, ok := app.AccessNamed("Generate"); !ok || !generate.Disabled {
+		t.Fatalf("Generate with an empty adjustment instruction = %+v present %v, want disabled", generate, ok)
+	}
+	app.Type("Make the title shorter")
+	app.Frame()
+	if err := app.Click("Generate"); err != nil {
 		t.Fatal(err)
 	}
 	if !started || !v.run.active() {
-		t.Fatalf("Update card started = %v with run phase %s", started, v.run.phase)
+		t.Fatalf("Generate after Adjust… started = %v with run phase %s", started, v.run.phase)
 	}
 	if _, ok := app.AccessNamed("Cancel generation"); !ok {
 		t.Fatalf("the same pass did not draw the busy pill: %v", app.Texts())

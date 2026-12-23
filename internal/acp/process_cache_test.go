@@ -291,11 +291,11 @@ func TestAgentCacheConcurrentRunsRetainOneIdleProcess(t *testing.T) {
 	c.prepareJob = func(job *GenerationJob) {
 		base(job)
 		inner := job.BeforeWrite
-		job.BeforeWrite = func() error {
+		job.BeforeWrite = func(content []byte) error {
 			started <- struct{}{}
 			<-release
 			if inner != nil {
-				return inner()
+				return inner(content)
 			}
 			return nil
 		}

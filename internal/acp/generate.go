@@ -60,7 +60,7 @@ type GenerationJob struct {
 
 	Env []string
 
-	BeforeWrite func() error
+	BeforeWrite func([]byte) error
 
 	Validate func(context.Context, []byte) error
 

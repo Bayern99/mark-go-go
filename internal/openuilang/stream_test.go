@@ -92,6 +92,19 @@ func TestCompletedStatementsKeepTheirFinalDegradationWhileAnotherStatementIsPend
 	}
 }
 
+func TestStatementRefsIgnoreNamesInsideStrings(t *testing.T) {
+	refs := StatementRefs("root = Col([lead, tail])\nlead = Source([\"overview\"], [Text(\"Check the root cause\")])\ntail = Source([\"other\"], [Text(\"Stay\")])")
+	got := refs["lead"]
+	for _, name := range got {
+		if name == "root" || name == "tail" {
+			t.Fatalf("lead refs = %v, want no statement names taken from copy", got)
+		}
+	}
+	if len(refs["root"]) != 2 || refs["root"][0] != "lead" || refs["root"][1] != "tail" {
+		t.Fatalf("root refs = %v, want [lead tail]", refs["root"])
+	}
+}
+
 func TestMergeKeepsUntouchedStatementsAndState(t *testing.T) {
 	merged := Merge("root = Stack([a, b])\n$n = 1\na = Text(\"A\")\nb = Text(\"B\")\nold = Text(\"unused\")", "b = null\nroot = Stack([a, c])\nc = Text(\"C\")")
 	want := "root = Stack([a, c])\n$n = 1\na = Text(\"A\")\nc = Text(\"C\")"

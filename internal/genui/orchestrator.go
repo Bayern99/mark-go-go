@@ -30,7 +30,7 @@ type Orchestrator struct {
 	Now          func() time.Time
 	Timeout      time.Duration
 	Validate     func(context.Context, []byte) error
-	BeforeWrite  func() error
+	BeforeWrite  func([]byte) error
 
 	Prompt func(context.Context, GenerateRequest, string) (string, func([]byte) ([]byte, error), error)
 
@@ -63,6 +63,7 @@ func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) 
 			return err
 		}
 		base = b
+		base.reason = o.Req.Reason
 	default:
 		return AgentErrorf("Unknown generation mode %q: only \"full\" and \"update\" are supported.", o.Req.Mode)
 	}
@@ -299,11 +300,15 @@ func (r *orchestratorRun) viewModel() string {
 
 func (r *orchestratorRun) writeView(ctx context.Context, sources map[string]AgentSource, a2ui json.RawMessage) error {
 	kept := r.base.KeptHashes(a2ui)
+	request := r.orchestrator.Req.Request
+	if r.base != nil && (r.orchestrator.Req.Reason == UpdateRefine || r.orchestrator.Req.Reason == UpdateRefresh) {
+		request = r.base.Request()
+	}
 	content, _, err := AssembleView(ViewOptions{
 		A2UI:        a2ui,
 		Sources:     sources,
 		Model:       r.viewModel(),
-		Request:     r.orchestrator.Req.Request,
+		Request:     request,
 		GeneratedAt: r.orchestrator.Now(),
 		Hash: func(key string, src AgentSource) string {
 			if hash, keep := kept[key]; keep {
@@ -352,7 +357,7 @@ func (r *orchestratorRun) writeView(ctx context.Context, sources map[string]Agen
 		expect = r.base.Raw()
 	}
 	if r.orchestrator.BeforeWrite != nil {
-		if err := r.orchestrator.BeforeWrite(); err != nil {
+		if err := r.orchestrator.BeforeWrite(content); err != nil {
 			return err
 		}
 	}

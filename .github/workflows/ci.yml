@@ -57,7 +57,7 @@ jobs:
             echo "GOCACHE=${HOME}/.cache/go-build"
             echo "XDG_CACHE_HOME=${HOME}/.cache"
             echo "TMPDIR=/tmp"
-            echo "MGG_TEST_CACHE=1"
+            echo "MGG_TEST_CACHE=${{ github.event_name == 'pull_request' && '1' || '0' }}"
             echo "MGG_CACHE_TOOLS=1"
           } >> "$GITHUB_ENV"
       - id: go_env_cache
@@ -125,7 +125,7 @@ jobs:
             echo "GOMODCACHE=${HOME}/go/pkg/mod"
             echo "GOCACHE=${HOME}/.cache/go-build"
             echo "TMPDIR=/tmp"
-            echo "MGG_TEST_CACHE=1"
+            echo "MGG_TEST_CACHE=${{ github.event_name == 'pull_request' && '1' || '0' }}"
           } >> "$GITHUB_ENV"
       - id: go_env_cache
         uses: actions/cache@v6
@@ -198,7 +198,7 @@ jobs:
             echo "GOMODCACHE=${HOME}/go/pkg/mod"
             echo "GOCACHE=${HOME}/.cache/go-build"
             echo "TMPDIR=/tmp"
-            echo "MGG_TEST_CACHE=1"
+            echo "MGG_TEST_CACHE=${{ github.event_name == 'pull_request' && '1' || '0' }}"
           } >> "$GITHUB_ENV"
       - id: go_env_cache
         uses: actions/cache@v6

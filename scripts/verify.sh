@@ -559,6 +559,7 @@ scenes() {
         ;;
       --prefix=*)
         prefix="${1#--prefix=}"
+        prefix_set=1
         shift
         ;;
       *)

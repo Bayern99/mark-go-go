@@ -91,7 +91,7 @@ jobs:
   premerge:
     name: Pre-merge tests (non-race, ${{ matrix.label }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       CACHE_SCOPE: premerge
     strategy:
@@ -99,7 +99,7 @@ jobs:
       matrix:
         include:
           - { label: Linux, runner: ubuntu-24.04 }
-          - { label: macOS, runner: macos-15 }
+          - { label: macOS, runner: macos-15, group: darwin }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -151,6 +151,11 @@ jobs:
             gocache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.image }}-${{ steps.env.outputs.go_version }}-${{ env.CACHE_SCOPE }}-${{ hashFiles('go.sum', 'third_party/mygo/go.sum') }}-
             gocache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.image }}-${{ steps.env.outputs.go_version }}-${{ env.CACHE_SCOPE }}-
       - run: scripts/verify.sh premerge
+      - name: Run macOS race tests
+        if: matrix.group != ''
+        env:
+          GROUP: ${{ matrix.group }}
+        run: scripts/verify.sh race "$GROUP"
 
   race:
     name: Race tests (${{ matrix.label }})
@@ -168,8 +173,6 @@ jobs:
           - { label: nativeeditor, group: nativeeditor }
           - { label: remaining, group: remaining }
           - { label: nativeui, group: nativeui }
-          - { label: macOS nativeui, runner: macos-15, group: darwin-nativeui }
-          - { label: macOS platform packages, runner: macos-15, group: darwin-packages }
     steps:
       - uses: actions/checkout@v7
         with:

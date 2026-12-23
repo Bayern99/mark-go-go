@@ -169,7 +169,7 @@ enqueue_pkg_shards() {
     fi
     pattern="^($(printf '%s\n' "$shard_tests" | paste -sd '|' -))\$"
     local cmd
-    printf -v cmd 'go test'
+    printf -v cmd 'GOMAXPROCS=2 go test'
     local arg
     for arg in "${test_args[@]}"; do
       printf -v cmd '%s %q' "$cmd" "$arg"
@@ -221,6 +221,7 @@ checks() {
   echo "==> Checking modules, root invariants, vet, staticcheck, build and vendored mygo"
   go mod tidy -diff
   ensure_staticcheck
+  go build ./...
 
   local queue_dir
   queue_dir="$(mktemp -d)"
@@ -245,8 +246,7 @@ checks() {
   write_task "$queue_dir" "01_root_and_build" \
     "cd $(printf '%q' "$ROOT_DIR")" \
     "echo '==> Checking root invariants and comment ratchet'" \
-    "go test -tags=premerge . -count=1" \
-    "go build ./..."
+    "go test -tags=premerge . -count=1"
 
   write_task "$queue_dir" "02_vet_and_staticcheck" \
     "cd $(printf '%q' "$ROOT_DIR")" \
@@ -336,8 +336,7 @@ race_groups() {
   done
   echo remaining
   echo nativeui
-  echo darwin-nativeui
-  echo darwin-packages
+  echo darwin
 }
 
 race_all() {
@@ -466,9 +465,46 @@ race_darwin_packages() {
   return "$rc"
 }
 
+race_darwin() {
+  local queue_dir workers
+  workers="$(cpu_count)"
+  queue_dir="$(mktemp -d)"
+
+  go test -race -tags=premerge -exec=true \
+    ./internal/nativeui \
+    ./internal/nativegenui \
+    ./internal/portrait \
+    ./internal/agent/feynman \
+    ./internal/macos \
+    ./internal/export >/dev/null
+
+  local cache_flag=""
+  if [ "${MGG_TEST_CACHE:-0}" != "1" ]; then
+    cache_flag="-count=1"
+  fi
+
+  enqueue_pkg_shards "$queue_dir" "01_nativeui" "./internal/nativeui" 3 race
+  write_task "$queue_dir" "02_agent_feynman" \
+    "cd $(printf '%q' "$ROOT_DIR")" \
+    "go test -race -tags=premerge ${cache_flag} -timeout $(printf '%q' "$LOCAL_RACE_TIMEOUT") ./internal/agent/feynman"
+  enqueue_pkg_shards "$queue_dir" "03_nativegenui" "./internal/nativegenui" 3 race
+  enqueue_pkg_shards "$queue_dir" "04_portrait" "./internal/portrait" 3 race
+  write_task "$queue_dir" "05_macos_export" \
+    "cd $(printf '%q' "$ROOT_DIR")" \
+    "go test -race -tags=premerge ${cache_flag} -timeout $(printf '%q' "$LOCAL_RACE_TIMEOUT") ./internal/macos ./internal/export"
+  write_task "$queue_dir" "06_mygo_darwin" \
+    "cd $(printf '%q' "$ROOT_DIR/third_party/mygo")" \
+    "go test -race ${cache_flag} -timeout $(printf '%q' "$LOCAL_RACE_TIMEOUT") ./internal/darwin ./ui/editor"
+
+  local rc=0
+  run_queue "$queue_dir" "$workers" || rc=$?
+  rm -rf "$queue_dir"
+  return "$rc"
+}
+
 race() {
   local group="$1"
-  if [[ "$group" == darwin-* && "$(go env GOOS)" != darwin ]]; then
+  if [[ "$group" == darwin* && "$(go env GOOS)" != darwin ]]; then
     echo "$group requires macOS" >&2
     exit 1
   fi
@@ -479,6 +515,7 @@ race() {
     nativeeditor) race_sharded_single ./internal/nativeeditor 4 ;;
     remaining) race_remaining ;;
     nativeui) race_sharded_single ./internal/nativeui 4 ;;
+    darwin) race_darwin ;;
     darwin-nativeui) race_sharded_single ./internal/nativeui 3 ;;
     darwin-packages) race_darwin_packages ;;
     *)

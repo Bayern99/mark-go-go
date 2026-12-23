@@ -236,6 +236,7 @@ func TestHomeResumeKeepsKeyboardFocusWhenCoverArrives(t *testing.T) {
 	if _, ok := store.Full(windowID, portrait.DefaultSpace, false); !ok {
 		t.Fatal("failed to finish the late full plate")
 	}
+	awaitWelcomePlateResult(t, shell)
 	app.Frame()
 	app.Frame()
 	mustWelcomeAccess(t, app, ui.RoleImage, portrait.DefaultSpace.Label+" welcome plate")
@@ -700,6 +701,14 @@ func awaitWelcomePlateResult(t *testing.T, shell *Shell) {
 	}
 	timer := time.NewTimer(feedbackTimeout(t))
 	defer timer.Stop()
+	if shell.plate.posted != nil {
+		select {
+		case <-shell.plate.posted:
+		case <-timer.C:
+			t.Fatal("welcome plate prefetch reported no result")
+		}
+		return
+	}
 	select {
 	case result := <-shell.plate.done:
 		shell.plate.done <- result

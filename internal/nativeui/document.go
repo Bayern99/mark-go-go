@@ -331,6 +331,7 @@ func (s *Shell) loadFullPlate(c *ui.Context, space portrait.Space) *ui.Bitmap {
 		return nil
 	}
 	done := make(chan welcomePlateResult, 1)
+	posted := make(chan struct{})
 	store.SetWindowActive(s.WindowID)
 	m := s.mount
 	_, busy := store.TryPrefetch(s.WindowID, space, s.dark, func(_ *ui.Bitmap, ok bool) {
@@ -338,6 +339,7 @@ func (s *Shell) loadFullPlate(c *ui.Context, space portrait.Space) *ui.Bitmap {
 		m.post(func() {
 			s.syncPlates(c)
 		})
+		close(posted)
 	}, func() {
 		m.post(func() {
 			s.syncPlates(c)
@@ -348,6 +350,7 @@ func (s *Shell) loadFullPlate(c *ui.Context, space portrait.Space) *ui.Bitmap {
 		return nil
 	}
 	s.plate.start(key, done)
+	s.plate.posted = posted
 	return nil
 }
 

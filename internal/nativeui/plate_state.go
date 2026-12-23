@@ -28,9 +28,10 @@ func (p platePhase) String() string {
 }
 
 type plateState struct {
-	phase platePhase
-	key   plates.Key
-	done  chan welcomePlateResult
+	phase  platePhase
+	key    plates.Key
+	done   chan welcomePlateResult
+	posted chan struct{}
 }
 
 func (p *plateState) resetKey(key plates.Key) {
@@ -40,6 +41,7 @@ func (p *plateState) resetKey(key plates.Key) {
 	p.key = key
 	p.phase = plateIdle
 	p.done = nil
+	p.posted = nil
 }
 
 func (p *plateState) start(key plates.Key, done chan welcomePlateResult) bool {
@@ -49,6 +51,7 @@ func (p *plateState) start(key plates.Key, done chan welcomePlateResult) bool {
 	p.phase = plateLoading
 	p.key = key
 	p.done = done
+	p.posted = nil
 	return true
 }
 
@@ -57,6 +60,7 @@ func (p *plateState) finish(result welcomePlateResult) bool {
 		return false
 	}
 	p.done = nil
+	p.posted = nil
 	if result.ok {
 		p.phase = plateReady
 	} else {
@@ -69,16 +73,19 @@ func (p *plateState) ready(key plates.Key) {
 	p.phase = plateReady
 	p.key = key
 	p.done = nil
+	p.posted = nil
 }
 
 func (p *plateState) slotsBusy(key plates.Key) {
 	p.phase = plateSlotsBusy
 	p.key = key
 	p.done = nil
+	p.posted = nil
 }
 
 func (p *plateState) reset() {
 	p.phase = plateIdle
 	p.key = plates.Key{}
 	p.done = nil
+	p.posted = nil
 }

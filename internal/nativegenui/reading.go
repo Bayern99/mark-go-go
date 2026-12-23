@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -37,6 +38,8 @@ type Reading struct {
 	presses                      []press
 	changed                      bool
 	touched                      map[string]bool
+	invalidations                map[string]string
+	OnAction                     func()
 	fits                         map[measuredText]textFit
 	session                      *openuilang.Session
 	created                      []string
@@ -252,13 +255,199 @@ func (st *componentState) scrollState() *ui.ScrollState {
 	return st.scroll
 }
 
+type componentSnapshot struct {
+	tab, column, order int
+	expanded, open     bool
+	scrollX, scrollY   float32
+	text, shown, note  string
+	number             float64
+	date               time.Time
+	flipped            bool
+}
+
+type readingSnapshot struct {
+	surface       *Surface
+	session       *openuilang.Session
+	created       []string
+	touched       map[string]bool
+	invalidations map[string]string
+	problems      map[string]string
+	scrollX       float32
+	scrollY       float32
+	states        map[string]componentSnapshot
+}
+
+func (r *Reading) snapshotCommitted() *readingSnapshot {
+	snap := &readingSnapshot{
+		surface:       r.surface,
+		session:       r.session.Clone(),
+		created:       slices.Clone(r.created),
+		touched:       maps.Clone(r.touched),
+		invalidations: maps.Clone(r.invalidations),
+		problems:      maps.Clone(r.problems),
+	}
+	if r.scroll != nil {
+		snap.scrollX, snap.scrollY = r.scroll.X(), r.scroll.Y()
+	}
+	if len(r.states) > 0 {
+		snap.states = make(map[string]componentSnapshot, len(r.states))
+		for id, st := range r.states {
+			if st == nil {
+				continue
+			}
+			cs := componentSnapshot{
+				tab: st.tab, column: st.column, order: st.order,
+				expanded: st.expanded, open: st.open,
+				text: st.text, shown: st.shown, note: st.note,
+				number: st.number, date: st.date, flipped: st.flipped,
+			}
+			if st.scroll != nil {
+				cs.scrollX, cs.scrollY = st.scroll.X(), st.scroll.Y()
+			}
+			snap.states[id] = cs
+		}
+	}
+	return snap
+}
+
+func (r *Reading) restoreCommitted(snap *readingSnapshot) {
+	r.images.Clear()
+	r.presses, r.changed = nil, false
+	if snap == nil || snap.surface == nil {
+		r.surface = nil
+		r.session = nil
+		r.created = nil
+		r.touched = map[string]bool{}
+		r.invalidations = map[string]string{}
+		r.problems = map[string]string{}
+		r.states = map[string]*componentState{}
+		r.slots = nil
+		r.rootKeys = nil
+		if r.scroll != nil {
+			r.scroll.ScrollTo(0, 0)
+		}
+		r.bumpStruct()
+		return
+	}
+	restoredSession := snap.session.Clone()
+	r.surface = snap.surface
+	r.session = restoredSession
+	r.created = slices.Clone(snap.created)
+	r.touched = maps.Clone(snap.touched)
+	if r.touched == nil {
+		r.touched = map[string]bool{}
+	}
+	r.invalidations = maps.Clone(snap.invalidations)
+	if r.invalidations == nil {
+		r.invalidations = map[string]string{}
+	}
+	r.problems = maps.Clone(snap.problems)
+	if r.problems == nil {
+		r.problems = map[string]string{}
+	}
+	if r.surface.Session != nil && restoredSession != nil {
+		r.surface.Session = restoredSession
+		r.surface.refresh()
+	}
+	r.states = make(map[string]*componentState, len(snap.states))
+	for id, cs := range snap.states {
+		st := &componentState{
+			tab: cs.tab, column: cs.column, order: cs.order,
+			expanded: cs.expanded, open: cs.open,
+			text: cs.text, shown: cs.shown, note: cs.note,
+			number: cs.number, date: cs.date, flipped: cs.flipped,
+		}
+		if cs.scrollX != 0 || cs.scrollY != 0 {
+			st.scrollState().ScrollTo(cs.scrollX, cs.scrollY)
+		}
+		r.states[id] = st
+	}
+	r.slots = nil
+	r.rootKeys = nil
+	r.bumpStruct()
+	if r.scroll != nil {
+		r.scroll.ScrollTo(snap.scrollX, snap.scrollY)
+	}
+}
+
+func (r *Reading) resetToDefaults() {
+	if r.surface == nil {
+		if r.scroll != nil {
+			r.scroll.ScrollTo(0, 0)
+		}
+		return
+	}
+	s := r.surface
+	if s.Session != nil && s.program != nil {
+		s.resume(openuilang.NewSession())
+	}
+	r.session = nil
+	r.touched = nil
+	r.invalidations = nil
+	r.Load(s)
+	if r.scroll != nil {
+		r.scroll.ScrollTo(0, 0)
+	}
+}
+
+func (r *Reading) loadPreview(s *Surface) {
+	r.session = nil
+	r.touched = nil
+	r.invalidations = nil
+	r.Load(s)
+	if r.scroll != nil {
+		r.scroll.ScrollTo(0, 0)
+	}
+}
+
+func (r *Reading) advancePreview(s *Surface) {
+	if s == nil || s.Session == nil || r.session == nil {
+		r.loadPreview(s)
+		return
+	}
+	if r.touched == nil {
+		r.touched = map[string]bool{}
+	}
+	if r.invalidations == nil {
+		r.invalidations = map[string]string{}
+	}
+	s.adoptSession(r.session, r.touched, r.invalidations, true)
+	r.session, r.created = s.Session, s.created
+	r.setSurface(s)
+}
+
+func (r *Reading) handoff(s *Surface) (hadEdits, retained, invalidated bool) {
+	if s == nil || s.Session == nil || r.session == nil {
+		r.Load(s)
+		return false, false, false
+	}
+	if r.touched == nil {
+		r.touched = map[string]bool{}
+	}
+	if r.invalidations == nil {
+		r.invalidations = map[string]string{}
+	}
+	hadEdits, retained, invalidated = s.adoptSession(r.session, r.touched, r.invalidations, true)
+	r.session, r.created = s.Session, s.created
+	r.problems, r.presses, r.changed = map[string]string{}, nil, false
+	r.setSurface(s)
+	return hadEdits, retained, invalidated
+}
+
 func (r *Reading) Load(s *Surface) {
 	r.surface = s
 	if s != nil && s.Session != nil {
 		if r.session != nil && slices.Equal(r.created, s.created) {
-			s.resume(r.session)
+			if r.touched == nil {
+				r.touched = map[string]bool{}
+			}
+			if r.invalidations == nil {
+				r.invalidations = map[string]string{}
+			}
+			s.adoptSession(r.session, r.touched, r.invalidations, false)
 		} else {
 			r.touched = nil
+			r.invalidations = nil
 			r.loads++
 		}
 		r.session, r.created = s.Session, s.created
@@ -269,6 +458,9 @@ func (r *Reading) Load(s *Surface) {
 	r.problems, r.presses, r.changed = map[string]string{}, nil, false
 	if r.touched == nil {
 		r.touched = map[string]bool{}
+	}
+	if r.invalidations == nil {
+		r.invalidations = map[string]string{}
 	}
 	for _, state := range r.states {
 		state.text, state.shown, state.note, state.number, state.date = "", "", "", 0, time.Time{}

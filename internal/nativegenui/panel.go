@@ -31,8 +31,11 @@ var catalog string
 type documentView struct {
 	reading                                                        Reading
 	preview                                                        *Reading
+	committed                                                      *readingSnapshot
 	stream                                                         *statementStream
 	snapshot                                                       genui.ViewEvent
+	awaitingCommit, committedInRun, panelClosed, answerRecorded    bool
+	observe                                                        func(genui.UIEvent)
 	loaded, requestEdited                                          bool
 	options, failureOpen                                           bool
 	focusCancel, focusRequest                                      bool
@@ -216,7 +219,11 @@ type panel struct {
 	runOnUI          func(func())
 	openSettings     func(string, bool)
 	startGeneration  func(*documentView, []string)
+	launchGeneration func(context.Context, string, genui.GenerateRequest, func(genui.GenerateProgress) error) <-chan error
+	undoView         func(context.Context, string) error
 	currentDocument  func() (*documentView, workspace.DocumentInfo, bool)
+	isGenUIOpen      func(string) bool
+	observeGenUI     func(string, genui.UIEvent)
 	now              func() time.Time
 
 	edits            map[string]*backendEdit
@@ -248,6 +255,8 @@ func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
 		p.runOnUI = win.Native().Update
 		p.openSettings = win.OpenSettings
 		p.startGeneration = p.generate
+		p.launchGeneration = host.StartGeneration
+		p.undoView = host.UndoView
 		p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) {
 			d := win.Active()
 			if d.ID == "" {
@@ -281,6 +290,61 @@ func (p *panel) close() {
 	}
 }
 
+func (p *panel) genUIOpen(docID string) bool {
+	if p.isGenUIOpen != nil {
+		return p.isGenUIOpen(docID)
+	}
+	if p.win != nil {
+		return p.win.GenUIOpen(docID)
+	}
+	return true
+}
+
+func (p *panel) observeUI(docID string, ev genui.UIEvent) {
+	if docID == "" {
+		return
+	}
+	if p.observeGenUI != nil {
+		p.observeGenUI(docID, ev)
+		return
+	}
+	if p.host != nil {
+		p.host.ObserveGenUI(docID, ev)
+	}
+}
+
+func (v *documentView) bindPanel(p *panel, docID string) {
+	if p == nil || docID == "" {
+		return
+	}
+	v.observe = func(ev genui.UIEvent) {
+		p.observeUI(docID, ev)
+	}
+	v.reading.OnAction = func() {
+		verdict := "committed"
+		if v.preview != nil {
+			verdict = "preview"
+		}
+		p.observeUI(docID, genui.UIEvent{Event: "action", Verdict: verdict})
+	}
+}
+
+func (v *documentView) closePanel() {
+	v.panelClosed = true
+	v.focusCancel, v.focusRequest, v.focusNoteTarget = false, false, ""
+	v.setOptions(false)
+	v.setFailureOpen(false)
+	v.setNoteTarget("")
+	v.setNote("")
+	v.setNoteError("")
+	v.clearPreviewSources()
+	if v.preview != nil || v.committed != nil {
+		v.rollbackPreview()
+	}
+	v.reading.resetToDefaults()
+	v.bump()
+}
+
 func (p *panel) changed() {
 	if !p.win.PluginEnabled("genui") {
 		p.suspend()
@@ -297,6 +361,18 @@ func (p *panel) changed() {
 				v.run.cancelActive()
 			}
 			delete(p.views, id)
+			continue
+		}
+		isOpen := p.genUIOpen(id)
+		if !isOpen && !v.panelClosed {
+			active := v.run.active() || v.awaitingCommit
+			v.closePanel()
+			if active {
+				p.observeUI(id, genui.UIEvent{Event: "abandon", Verdict: "closed"})
+			}
+		} else if isOpen && v.panelClosed {
+			v.panelClosed = false
+			v.bump()
 		}
 	}
 	p.bump()
@@ -322,7 +398,8 @@ func (p *panel) viewFor(d workspace.DocumentInfo) *documentView {
 	if v != nil {
 		return v
 	}
-	v = &documentView{}
+	v = &documentView{panelClosed: !p.genUIOpen(d.ID)}
+	v.bindPanel(p, d.ID)
 	p.views[d.ID] = v
 	if err := p.watch(p.win.Context(), d.ID); err != nil {
 		v.loaded = true
@@ -336,23 +413,70 @@ func (p *panel) updated(ev genui.ViewEvent) {
 	if v == nil {
 		return
 	}
+	v.bindPanel(p, ev.ID)
 	v.loaded = true
 	v.snapshot = ev
-	v.discardPreview()
-	v.reading.Load(nil)
+	handingOff := !v.panelClosed && v.preview != nil
+	wasActiveRun := v.run.active() || v.awaitingCommit
+	v.preview = nil
+	v.stream = nil
+	v.committed = nil
+	v.awaitingCommit = false
+	if v.run.active() {
+		v.committedInRun = true
+	}
 	if !ev.Exists && !v.requestEdited {
 		v.setRequest("")
 	}
 	if ev.Exists && ev.Error == "" {
 		s, err := Open(ev.Text)
 		if err != nil {
+			v.clearPreviewSources()
+			v.reading.Load(nil)
 			v.snapshot.Error = err.Error()
 		} else {
-			v.reading.Load(s)
+			if v.panelClosed {
+				v.clearPreviewSources()
+				v.reading.session = nil
+				v.reading.Load(s)
+				if v.reading.scroll != nil {
+					v.reading.scroll.ScrollTo(0, 0)
+				}
+				if wasActiveRun {
+					p.observeUI(ev.ID, genui.UIEvent{Event: "commit", Verdict: "closed"})
+				}
+			} else if handingOff && s.Session != nil {
+				hadEdits, retained, invalidated := v.reading.handoff(s)
+				p.observeUI(ev.ID, genui.UIEvent{Event: "commit", Verdict: "ok"})
+				if hadEdits {
+					verdict := "retained"
+					if invalidated && retained {
+						verdict = "partial"
+					} else if invalidated {
+						verdict = "reset"
+					}
+					p.observeUI(ev.ID, genui.UIEvent{Event: "retained", Verdict: verdict})
+				}
+			} else {
+				v.clearPreviewSources()
+				if wasActiveRun && len(v.lastIDs) == 0 {
+					v.reading.session = nil
+					if v.reading.scroll != nil {
+						v.reading.scroll.ScrollTo(0, 0)
+					}
+				}
+				v.reading.Load(s)
+				if wasActiveRun {
+					p.observeUI(ev.ID, genui.UIEvent{Event: "commit", Verdict: "ok"})
+				}
+			}
 			if !v.requestEdited {
 				v.setRequest(s.Request)
 			}
 		}
+	} else {
+		v.clearPreviewSources()
+		v.reading.Load(nil)
 	}
 	v.bump()
 	p.bump()
@@ -379,6 +503,7 @@ func (p *panel) draw() {
 }
 
 func (p *panel) drawReader(v *documentView, d workspace.DocumentInfo, raw string, busy bool) {
+	v.bindPanel(p, d.ID)
 	c := ui.Current()
 	p.bindPending(c)
 	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Ref(&v.pane)
@@ -407,8 +532,8 @@ func (p *panel) drawCommandDock(v *documentView, d workspace.DocumentInfo, busy 
 				_ = pRev.Get()
 				_ = vRev.Get()
 				tok := portrait.TokensOf(c)
-				if busy || v.run.active() {
-					p.drawBusyPill(tok, v, busy)
+				if busy || v.run.active() || v.awaitingCommit {
+					p.drawBusyPill(tok, v, busy || v.awaitingCommit)
 					return
 				}
 				if v.run.failed() {
@@ -822,8 +947,10 @@ func (p *panel) drawView(v *documentView, d workspace.DocumentInfo, raw string, 
 	pRev := p.revision()
 	vRev := v.revision()
 	v.openSource = func(section workspace.Section) {
-		p.win.SetMode("markdown")
-		p.win.Reveal(section.Start)
+		if p.win == nil {
+			return
+		}
+		p.win.RevealMarkdown(section.Start)
 		if source := p.win.Source(); source != nil {
 			_ = source.SelectUTF16(section.Start, section.End)
 		}
@@ -855,7 +982,7 @@ func (p *panel) drawView(v *documentView, d workspace.DocumentInfo, raw string, 
 		}
 		reader := v.reader()
 		if reader.surface == nil {
-			if v.run.active() {
+			if v.run.active() || v.awaitingCommit {
 				return viewState{kind: 4}
 			}
 			if v.run.failed() {
@@ -964,11 +1091,13 @@ func (v *documentView) reader() *Reading {
 	return &v.reading
 }
 
-func (v *documentView) discardPreview() {
-	if v.preview != nil {
+func (v *documentView) rollbackPreview() {
+	if v.preview != nil || v.committed != nil {
 		v.clearPreviewSources()
-		v.preview = nil
+		v.reading.restoreCommitted(v.committed)
 	}
+	v.preview = nil
+	v.committed = nil
 	v.stream = nil
 }
 
@@ -980,7 +1109,7 @@ func (v *documentView) clearPreviewSources() {
 
 func (v *documentView) progressed(step genui.GenerateProgress) {
 	v.message = step.Text
-	if step.Preview == nil || len(v.lastIDs) != 0 {
+	if step.Preview == nil || len(v.lastIDs) != 0 || v.panelClosed {
 		v.bump()
 		return
 	}
@@ -992,27 +1121,32 @@ func (v *documentView) progressed(step genui.GenerateProgress) {
 		}
 		v.stream = stream
 	}
-	surface := v.stream.Push(*step.Preview)
-	if v.preview != nil && v.preview.session != surface.Session {
-		v.clearPreviewSources()
-		v.preview = nil
-	}
+	surface, appendOnly := v.stream.Push(*step.Preview)
 	if surface.tree == nil {
-		if v.preview != nil && v.preview.surface != nil {
+		if v.preview != nil {
 			v.clearPreviewSources()
-			v.preview.setSurface(nil)
+			v.reading.restoreCommitted(v.committed)
+			v.preview = nil
 		}
 		v.bump()
 		return
 	}
-	if v.preview == nil {
-		v.clearPreviewSources()
-		v.preview = &Reading{}
-		v.preview.Load(surface)
-		v.bump()
-		return
+	if v.committed == nil {
+		v.committed = v.reading.snapshotCommitted()
 	}
-	v.preview.setSurface(surface)
+	if v.preview == nil || !appendOnly {
+		v.clearPreviewSources()
+		v.reading.loadPreview(surface)
+		v.preview = &v.reading
+	} else {
+		v.reading.advancePreview(surface)
+	}
+	if !v.answerRecorded {
+		v.answerRecorded = true
+		if v.observe != nil {
+			v.observe(genui.UIEvent{Event: "answer", Verdict: "preview"})
+		}
+	}
 	v.bump()
 }
 
@@ -1097,7 +1231,7 @@ func (p *panel) drawOptions(v *documentView, d workspace.DocumentInfo, busy bool
 				portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Line }),
 			).AccessHidden(true)
 			activeID, _ := p.settings.GenUI.Active()
-			canGenerate := !busy && d.Path != "" && !p.backendBlocked(activeID)
+			canGenerate := !busy && !v.awaitingCommit && d.Path != "" && !p.backendBlocked(activeID)
 			if ids := v.changedIDs(); len(ids) > 0 {
 				label := fmt.Sprintf("Regenerate changed (%d)", len(ids))
 				optionMenuRow(label, label, portrait.IconSparkle, !canGenerate).OnClick(func() {
@@ -1106,15 +1240,21 @@ func (p *panel) drawOptions(v *documentView, d workspace.DocumentInfo, busy bool
 				})
 			}
 			if v.snapshot.CanUndo {
-				optionMenuRow("Restore previous view", "Restore previous view", portrait.IconClockCounterClockwise, busy).OnClick(func() {
-					if busy {
+				optionMenuRow("Restore previous view", "Restore previous view", portrait.IconClockCounterClockwise, busy || v.awaitingCommit).OnClick(func() {
+					if busy || v.awaitingCommit {
 						return
 					}
 					v.setOptions(false)
-					v.message = message(p.host.UndoView(p.win.Context(), d.ID))
-					if v.message == "" {
-						v.requestEdited = false
+					err := p.restorePreviousView(d.ID)
+					v.message = message(err)
+					if err != nil {
+						v.bump()
+						return
 					}
+					v.awaitingCommit = false
+					v.committedInRun = false
+					v.rollbackPreview()
+					v.requestEdited = false
 					v.bump()
 				})
 			}
@@ -1333,7 +1473,13 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 						addNote.AutoFocus()
 						v.focusNoteTarget = ""
 					}
-					update := sourceButton("Update card", busy || d.Path == "" || n.ComponentID == "" && v.reader().surface.Session != nil).Style(style.NoShrink(true))
+					update := portrait.ButtonWith("Update card", "Update card", portrait.ButtonSpec{
+						Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact,
+						DisabledFunc: func() bool {
+							_ = v.revision().Get()
+							return busy || v.busy(d) || d.Path == "" || n.ComponentID == "" && v.reader().surface.Session != nil
+						},
+					}).Style(portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }), style.NoShrink(true))
 					update.OnClick(func() {
 						componentID := n.ComponentID
 						if componentID == "" {
@@ -1604,8 +1750,42 @@ func (v *documentView) generationRequest(text string, ids []string) genui.Genera
 	return req
 }
 
+func (p *panel) restorePreviousView(documentID string) error {
+	if p.undoView != nil {
+		return p.undoView(p.win.Context(), documentID)
+	}
+	if p.host != nil {
+		return p.host.UndoView(p.win.Context(), documentID)
+	}
+	return usererror.New("There is no earlier view to go back to.")
+}
+
+func (p *panel) postUI(fn func()) {
+	if p.runOnUI != nil {
+		p.runOnUI(fn)
+		return
+	}
+	if p.win != nil {
+		if native := p.win.Native(); native != nil {
+			native.Update(fn)
+			return
+		}
+	}
+	fn()
+}
+
+func (p *panel) notify(spec portrait.ToastSpec) {
+	if p.win == nil || p.win.Native() == nil {
+		return
+	}
+	p.win.Notify(spec)
+}
+
 func (p *panel) generate(v *documentView, ids []string) {
-	if v.run.active() {
+	if v.run.active() || v.awaitingCommit {
+		return
+	}
+	if p.win == nil || p.win.Source() == nil {
 		return
 	}
 	d := p.win.Active()
@@ -1615,19 +1795,33 @@ func (p *panel) generate(v *documentView, ids []string) {
 		cancel()
 		return
 	}
+	runID := v.run.currentID()
+	v.bindPanel(p, d.ID)
 	backend, _ := p.settings.GenUI.Active()
 	v.setOptions(false)
 	v.setFailureOpen(false)
 	v.lastIDs = slices.Clone(ids)
-	v.discardPreview()
+	v.awaitingCommit = false
+	v.committedInRun = false
+	v.answerRecorded = false
+	v.rollbackPreview()
 	v.reading.setReplacing(v.lastIDs)
 	v.message = "Starting generation…"
 	req := v.generationRequest(text, ids)
 	v.bump()
-	p.win.Notify(portrait.ToastSpec{ID: "generation:" + d.ID, Tone: portrait.Resolve(portrait.DefaultSpace, false).Tones.Info, Title: "Generating…", Timeout: -1})
-	done := p.host.StartGeneration(ctx, d.ID, req, func(progress genui.GenerateProgress) error {
-		p.win.Native().Update(func() {
-			if !p.closed && p.views[d.ID] == v {
+	p.notify(portrait.ToastSpec{ID: "generation:" + d.ID, Tone: portrait.Resolve(portrait.DefaultSpace, false).Tones.Info, Title: "Generating…", Timeout: -1})
+	launch := p.launchGeneration
+	if launch == nil && p.host != nil {
+		launch = p.host.StartGeneration
+	}
+	if launch == nil {
+		v.finishedWithBackend(usererror.New("Generation could not start."), backend)
+		cancel()
+		return
+	}
+	done := launch(ctx, d.ID, req, func(progress genui.GenerateProgress) error {
+		p.postUI(func() {
+			if !p.closed && p.views[d.ID] == v && v.run.is(runID) {
 				v.progressed(progress)
 			}
 		})
@@ -1636,15 +1830,13 @@ func (p *panel) generate(v *documentView, ids []string) {
 	go func() {
 		defer cancel()
 		err := <-done
-		p.win.Native().Update(func() {
-			if p.closed {
+		p.postUI(func() {
+			if p.closed || p.views[d.ID] != v || !v.run.is(runID) {
 				return
 			}
-			if p.views[d.ID] == v {
-				v.finishedWithBackend(err, backend)
-				p.noteGenerationFailure(err, backend)
-			}
-			p.win.Notify(generationOutcomeToast(d.ID, err))
+			v.finishedWithBackend(err, backend)
+			p.noteGenerationFailure(err, backend)
+			p.notify(generationOutcomeToast(d.ID, err))
 		})
 	}()
 }
@@ -1667,7 +1859,7 @@ func generationCancelled(err error) bool {
 }
 
 func (v *documentView) busy(d workspace.DocumentInfo) bool {
-	return v.run.active() || d.Generating
+	return v.run.active() || v.awaitingCommit || d.Generating
 }
 
 func (v *documentView) finished(err error) {
@@ -1678,9 +1870,15 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 	v.reading.setReplacing(nil)
 	v.message = ""
 	if err != nil {
-		v.discardPreview()
+		v.awaitingCommit = false
+		v.committedInRun = false
+		v.answerRecorded = false
+		v.rollbackPreview()
 		if generationCancelled(err) {
 			v.run.finish()
+			if v.observe != nil && !v.panelClosed {
+				v.observe(genui.UIEvent{Event: "abandon", Verdict: "cancelled"})
+			}
 			v.bump()
 			return
 		}
@@ -1688,11 +1886,22 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 		if v.run.fail(&f, backend) {
 			v.setFailureOpen(false)
 		}
+		if v.observe != nil && !v.panelClosed {
+			v.observe(genui.UIEvent{Event: "abandon", Verdict: "failed"})
+		}
 		v.bump()
 		return
 	}
 	v.run.finish()
 	v.requestEdited = false
-	v.reader().Halo()
+	if !v.committedInRun {
+		v.awaitingCommit = true
+		v.stream = nil
+	}
+	v.committedInRun = false
+	v.answerRecorded = false
+	if !v.panelClosed {
+		v.reader().Halo()
+	}
 	v.bump()
 }

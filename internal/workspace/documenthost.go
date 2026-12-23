@@ -59,7 +59,8 @@ type Service struct {
 	openDocument      func(string) (*docSession, error)
 	navigationChanged func(*mygo.Window, NavSnapshot) error
 	searchReady       func(*mygo.Window, NavSearchResult) error
-	prepareJob        func(*acp.GenerationJob)
+	prepareDocJob     func(string, *acp.GenerationJob)
+	observeGenUI      func(string, genui.UIEvent)
 	terminal          func(context.Context, string) error
 }
 

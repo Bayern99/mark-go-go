@@ -192,6 +192,11 @@ func runFixtureRPC() {
 		case "prompt":
 			prompted = true
 			respond(id, command, map[string]any{"disposition": "started"})
+			if out := os.Getenv("MGO_FIXTURE_OUT"); out != "" {
+				if err := os.WriteFile("out.json", []byte(out), 0o600); err != nil {
+					appendFixtureLog(fixtureRecord{"event": "writeError", "error": err.Error()})
+				}
+			}
 			if dialog {
 				send(map[string]any{
 					"type": "extension_ui_request", "id": "dialog-1", "method": "select",

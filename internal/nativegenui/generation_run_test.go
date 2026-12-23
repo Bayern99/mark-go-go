@@ -77,6 +77,35 @@ func TestGenerationRunTransitions(t *testing.T) {
 	}
 }
 
+func TestGenerationRunIDRejectsStaleCallbacks(t *testing.T) {
+	r := generationRun{}
+	if r.currentID() != 0 || r.is(0) || r.is(1) {
+		t.Fatalf("idle run matched id: %+v", r)
+	}
+	if !r.start(func() {}) {
+		t.Fatal("first start refused")
+	}
+	first := r.currentID()
+	if first == 0 || !r.is(first) {
+		t.Fatalf("active run did not match its own id %d: %+v", first, r)
+	}
+	r.finish()
+	if r.currentID() != 0 || r.is(first) {
+		t.Fatalf("finished run still matched old id %d: %+v", first, r)
+	}
+	if !r.start(func() {}) {
+		t.Fatal("second start refused")
+	}
+	second := r.currentID()
+	if second <= first || !r.is(second) || r.is(first) {
+		t.Fatalf("second run id = %d (first = %d), stale match = %t", second, first, r.is(first))
+	}
+	r.fail(&genui.GenerateFailure{Message: "boom"}, "codex")
+	if r.currentID() != 0 || r.is(second) {
+		t.Fatalf("failed run still matched id %d: %+v", second, r)
+	}
+}
+
 func TestGenerationRunPhaseStrings(t *testing.T) {
 	words := map[runPhase]string{runIdle: "idle", runActive: "active", runFailed: "failed"}
 	for phase, want := range words {

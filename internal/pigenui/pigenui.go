@@ -37,6 +37,7 @@ type Config struct {
 	Now         func() time.Time
 	Validate    func(context.Context, []byte) error
 	BeforeWrite func() error
+	Observe     func(event string, payload any)
 	GuardGrace  time.Duration
 	AbortGrace  time.Duration
 }
@@ -67,6 +68,7 @@ func RunGeneration(ctx context.Context, cfg Config, req genui.GenerateRequest, v
 		Timeout:      cfg.Timeout,
 		Validate:     cfg.Validate,
 		BeforeWrite:  cfg.BeforeWrite,
+		Observe:      cfg.Observe,
 	}
 	err := orchestrator.Run(ctx, progress)
 	if closeErr := runner.Close(); closeErr != nil && err == nil {

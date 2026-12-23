@@ -29,16 +29,41 @@ func (w *Window) Source() *nativeeditor.Document {
 }
 func (w *Window) Publish() error { return w.publish(w.snapshot.ActiveID, 0) }
 func (w *Window) Reveal(offset int) {
+	w.revealInMode(offset, "preview")
+}
+
+func (w *Window) RevealMarkdown(offset int) {
+	w.revealInMode(offset, "markdown")
+}
+
+func (w *Window) revealInMode(offset int, targetMode string) {
+	if w == nil {
+		return
+	}
 	doc := w.Active()
 	open := w.documents[doc.ID]
 	if open == nil || open.source == nil {
 		return
 	}
-	returnToGenUI := w.viewMode(doc) == "genui"
-	if returnToGenUI && !w.setMode("preview") {
+	prevMode := w.viewMode(doc)
+	prevSourceMode := open.source.Mode()
+	prevReturn := open.returnToGenUI
+	returnToGenUI := prevMode == "genui" || prevReturn
+	needMode := targetMode == "markdown" || prevMode == "genui"
+	if needMode && !w.setMode(targetMode) {
+		open.returnToGenUI = prevReturn
+		w.syncSignals()
 		return
 	}
 	if err := open.source.Reveal(offset); err != nil {
+		if needMode && w.viewMode(w.Active()) != prevMode {
+			w.setMode(prevMode)
+		}
+		if open.source.Mode() != prevSourceMode {
+			open.source.SetMode(prevSourceMode)
+		}
+		open.returnToGenUI = prevReturn
+		w.syncSignals()
 		w.setFailure(err.Error())
 		return
 	}
@@ -47,9 +72,34 @@ func (w *Window) Reveal(offset int) {
 		open.returnToGenUI = true
 	}
 	w.syncSignals()
+	for _, notify := range w.changed {
+		notify()
+	}
 }
 func (w *Window) SetMode(mode string) {
-	w.setMode(mode)
+	if w.setMode(mode) {
+		for _, notify := range w.changed {
+			notify()
+		}
+	}
+}
+
+func (w *Window) GenUIOpen(documentID string) bool {
+	if w == nil || !w.PluginEnabled("genui") {
+		return false
+	}
+	for _, doc := range w.snapshot.Documents {
+		if doc.ID == documentID {
+			if w.viewMode(doc) == "genui" {
+				return true
+			}
+			if open := w.documents[documentID]; open != nil && open.returnToGenUI {
+				return true
+			}
+			return false
+		}
+	}
+	return true
 }
 
 func (w *Window) setMode(mode string) bool {
@@ -62,8 +112,12 @@ func (w *Window) setMode(mode string) bool {
 	if id == "" || open == nil || open.source == nil {
 		return false
 	}
+	wasReturn := open.returnToGenUI
 	open.returnToGenUI = false
 	if w.viewMode(doc) == mode {
+		if wasReturn {
+			w.syncSignals()
+		}
 		return true
 	}
 	if mode != "genui" && mode != "preview" && mode != "markdown" {

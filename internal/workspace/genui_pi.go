@@ -25,6 +25,7 @@ func generateOnPi(ctx context.Context, cfg pigenui.Config, job acp.GenerationJob
 	cfg.Now = job.Now
 	cfg.Validate = job.Validate
 	cfg.BeforeWrite = job.BeforeWrite
+	cfg.Observe = job.Observe
 	if cfg.Env == nil {
 		cfg.Env = job.Env
 	}

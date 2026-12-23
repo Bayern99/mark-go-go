@@ -52,5 +52,19 @@ func TestRevealFromGenUIUnfoldsTheTargetInPreview(t *testing.T) {
 		if w.viewMode(w.Active()) != "preview" || !w.documents[doc.ID].returnToGenUI {
 			t.Error("the source opened without the Preview mode and return action")
 		}
+		w.SetMode("genui")
+		if !w.GenUIOpen(doc.ID) {
+			t.Error("GenUIOpen should report true in genui mode")
+		}
+		w.RevealMarkdown(offset)
+		if w.viewMode(w.Active()) != "markdown" || !w.documents[doc.ID].returnToGenUI || !w.GenUIOpen(doc.ID) {
+			t.Errorf("RevealMarkdown lost returnToGenUI or marked GenUI closed: mode=%s return=%v open=%v",
+				w.viewMode(w.Active()), w.documents[doc.ID].returnToGenUI, w.GenUIOpen(doc.ID))
+		}
+		w.SetMode("markdown")
+		if w.documents[doc.ID].returnToGenUI || w.GenUIOpen(doc.ID) {
+			t.Errorf("explicit SetMode(markdown) did not close GenUI session: return=%v open=%v",
+				w.documents[doc.ID].returnToGenUI, w.GenUIOpen(doc.ID))
+		}
 	})
 }

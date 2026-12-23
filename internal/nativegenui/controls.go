@@ -73,12 +73,23 @@ func (b bound) set(value any) {
 	session := b.r.surface.Session
 	if b.binding != nil {
 		session.Assign(b.binding, value)
+		if b.r.invalidations != nil {
+			delete(b.r.invalidations, b.binding.Target)
+		}
 	} else {
+		key := b.form + "\x00" + b.name
 		session.SetField(b.form, b.kind, b.name, value)
-		b.r.touched[b.form+"\x00"+b.name] = true
+		b.r.touched[key] = true
+		if b.r.invalidations != nil {
+			delete(b.r.invalidations, "field:"+key)
+		}
 	}
+	b.r.bumpNotices()
 	delete(b.r.problems, b.form+"\x00"+b.name)
 	b.r.changed = true
+	if b.kind != "Timer" && b.r.OnAction != nil {
+		b.r.OnAction()
+	}
 }
 
 func (b bound) required(rules any) bool {
@@ -123,6 +134,9 @@ func (r *Reading) selectable(text ui.Element, pressable int) ui.Element {
 
 func (r *Reading) press(label, form string, action any) {
 	r.presses = append(r.presses, press{label, form, action})
+	if r.OnAction != nil {
+		r.OnAction()
+	}
 	r.settle()
 }
 
@@ -260,6 +274,7 @@ func (r *Reading) settle() {
 			}
 		}
 		r.changed = true
+		r.clearActionInvalidations(plan)
 	}
 	if r.changed {
 		r.changed = false
@@ -267,6 +282,22 @@ func (r *Reading) settle() {
 		r.syncSlots()
 		r.bumpProblems()
 		r.bumpNotices()
+	}
+}
+
+func (r *Reading) clearActionInvalidations(plan *openuilang.ActionPlan) {
+	if r.invalidations == nil || plan == nil {
+		return
+	}
+	for _, step := range plan.Steps {
+		switch step.Type {
+		case "set":
+			delete(r.invalidations, step.Target)
+		case "reset":
+			for _, target := range step.Targets {
+				delete(r.invalidations, target)
+			}
+		}
 	}
 }
 
@@ -296,7 +327,10 @@ func amount(value any) float64 {
 	return 0
 }
 
-type choice struct{ value, label, description string }
+type choice struct {
+	value              any
+	label, description string
+}
 
 func choices(value any) []choice {
 	var out []choice
@@ -313,19 +347,51 @@ func choices(value any) []choice {
 			if text == nil {
 				continue
 			}
-			one := choice{value: words(v.Values["value"]), label: words(text), description: words(v.Values["description"])}
+			one := choice{value: v.Values["value"], label: words(text), description: words(v.Values["description"])}
 			if v.Values["value"] == nil {
 				one.value = one.label
 			}
 			out = append(out, one)
 		case string, float64, bool:
-			out = append(out, choice{value: words(v), label: words(v)})
+			out = append(out, choice{value: v, label: words(v)})
 		}
 	}
 	return out
 }
 
-func (r *Reading) labelled(label string, required bool, problemFn func() string, control func()) {
+func chosenOptionValue(options []choice, text string) any {
+	for _, option := range options {
+		if words(option.value) == text {
+			return option.value
+		}
+	}
+	return text
+}
+
+func (r *Reading) invalidationText(field bound) string {
+	if r.invalidations == nil {
+		return ""
+	}
+	if field.binding != nil {
+		return r.invalidations[field.binding.Target]
+	}
+	return r.invalidations["field:"+field.form+"\x00"+field.name]
+}
+
+func (r *Reading) resetNotice(field bound) {
+	noticeRev := r.noticeRevision()
+	ui.Show(func() bool {
+		_ = noticeRev.Get()
+		return r.invalidationText(field) != ""
+	}, func() {
+		ui.Text(func() string {
+			_ = noticeRev.Get()
+			return r.invalidationText(field)
+		}).Key("reset").Style(s.FontSize(portrait.Reader.Label), s.TextColor(s.Palette.Warning), s.MinWidth(0)).Role(ui.RoleAlert)
+	})
+}
+
+func (r *Reading) labelled(field bound, label string, required bool, problemFn func() string, control func()) {
 	ui.Column().Style(s.MinWidth(0), s.Gap(6), s.Align(s.Stretch)).Children(func() {
 		if label != "" {
 			ui.Row().Key("label").Style(s.Gap(4), s.MinWidth(0)).AccessHidden(true).Children(func() {
@@ -339,6 +405,7 @@ func (r *Reading) labelled(label string, required bool, problemFn func() string,
 		ui.Show(func() bool { return problemFn() != "" }, func() {
 			ui.Text(problemFn).Key("problem").Style(s.FontSize(portrait.Reader.Label), s.TextColor(s.Palette.Danger), s.MinWidth(0)).Role(ui.RoleAlert)
 		})
+		r.resetNotice(field)
 	})
 }
 
@@ -505,9 +572,12 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		if state.textSig == nil {
 			state.text, state.shown = initialText, initialText
 			state.textSig = ui.NewSignal(initialText)
+		} else if !state.editing && state.textSig.Peek() != initialText {
+			state.text, state.shown = initialText, initialText
+			state.textSig.Set(initialText)
 		}
 		textSig := state.textSig
-		r.labelled(initP.text("label"), required, problemFn, func() {
+		r.labelled(field, initP.text("label"), required, problemFn, func() {
 			portraitField := portrait.TextField(textSig, portrait.FieldSpec{
 				Label:       initP.text("label"),
 				Placeholder: initP.text("placeholder"),
@@ -579,13 +649,16 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		if state.textSig == nil {
 			state.text, state.shown = initialText, initialText
 			state.textSig = ui.NewSignal(initialText)
+		} else if !state.editing && state.textSig.Peek() != initialText {
+			state.text, state.shown = initialText, initialText
+			state.textSig.Set(initialText)
 		}
 		textSig := state.textSig
 		rows, ok := initP.number("rows")
 		if !ok || rows < 2 {
 			rows = 4
 		}
-		r.labelled(initP.text("label"), required, problemFn, func() {
+		r.labelled(field, initP.text("label"), required, problemFn, func() {
 			area := portrait.TextArea(textSig, portrait.AreaSpec{
 				Label:       initP.text("label"),
 				Placeholder: initP.text("placeholder"),
@@ -640,16 +713,19 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		if state.textSig == nil {
 			state.text = value
 			state.textSig = ui.NewSignal(value)
+		} else if state.textSig.Peek() != value {
+			state.text = value
+			state.textSig.Set(value)
 		}
 		selSig := state.textSig
-		r.labelled(initP.text("label"), required, problemFn, func() {
+		r.labelled(field, initP.text("label"), required, problemFn, func() {
 			placeholder := initP.text("placeholder")
 			if placeholder == "" {
 				placeholder = "Choose…"
 			}
 			portraitOptions := make([]portrait.Option, len(options))
 			for i, option := range options {
-				portraitOptions[i] = portrait.Option{Value: option.value, Label: option.label}
+				portraitOptions[i] = portrait.Option{Value: words(option.value), Label: option.label}
 			}
 			named(portrait.Select(selSig, portraitOptions, portrait.SelectSpec{Label: initP.text("label"), Placeholder: placeholder}), initP.text("label"), placeholder, required).Style(s.MinWidth(0)).Invalid(func() bool { return problemFn() != "" })
 		})
@@ -669,7 +745,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			f := r.bind(e, p, "value", path, at.form)
 			if words(f.get()) != next {
 				state.text = next
-				f.set(next)
+				f.set(chosenOptionValue(choices(p.value("options")), next))
 				r.settle()
 			}
 		})
@@ -696,16 +772,22 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		current := -1
 		for i, option := range options {
 			labels[i] = option.label
-			if option.value == value && current < 0 {
+			if words(option.value) == value && current < 0 {
 				current = i
 			}
 		}
 		if state.tabSig == nil {
 			state.tab = current
 			state.tabSig = ui.NewSignal(current)
+		} else if state.tabSig.Peek() != current {
+			state.tab = current
+			state.tabSig.Set(current)
 		}
 		tabSig := state.tabSig
-		segments(tabSig, labels, initP.on("block"), chosenSegment(path))
+		ui.Column().Key(path).Style(s.MinWidth(0), s.Gap(6), s.Align(s.Stretch)).Children(func() {
+			segments(tabSig, labels, initP.on("block"), chosenSegment(path))
+			r.resetNotice(field)
+		})
 		mounted := false
 		ui.Watch(tabSig.Get, func(next, prev int) {
 			if !mounted {
@@ -720,7 +802,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 				return
 			}
 			f := r.bind(e, p, "value", path, at.form)
-			if words(f.get()) != options[next].value {
+			if words(f.get()) != words(options[next].value) {
 				state.tab = next
 				f.set(options[next].value)
 				r.settle()
@@ -733,7 +815,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			}
 			v := words(r.bind(e, p, "value", path, at.form).get())
 			for i, option := range options {
-				if option.value == v {
+				if words(option.value) == v {
 					return i
 				}
 			}
@@ -754,6 +836,9 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		if state.boolSig == nil {
 			state.expanded = checked
 			state.boolSig = ui.NewSignal(checked)
+		} else if state.boolSig.Peek() != checked {
+			state.expanded = checked
+			state.boolSig.Set(checked)
 		}
 		boolSig := state.boolSig
 		label := initP.text("label")
@@ -784,6 +869,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			ui.Show(func() bool { return problemFn() != "" }, func() {
 				ui.Text(problemFn).Key("problem").Style(s.FontSize(portrait.Reader.Label), s.TextColor(s.Palette.Danger)).Role(ui.RoleAlert)
 			})
+			r.resetNotice(field)
 		})
 		ui.Watch(func() bool {
 			e, p := elemProps(slot.val.Get())
@@ -854,6 +940,9 @@ func (r *Reading) sliderSlot(slot *slotState, path, form string, state *componen
 	if state.numSig == nil {
 		state.number = current
 		state.numSig = ui.NewSignal(current)
+	} else if state.numSig.Peek() != current {
+		state.number = current
+		state.numSig.Set(current)
 	}
 	numSig := state.numSig
 	label := initP.text("label")
@@ -930,6 +1019,7 @@ func (r *Reading) sliderSlot(slot *slotState, path, form string, state *componen
 			}
 		})
 		r.marks(initP.value("marks"), lo, hi, sliderThumbInset)
+		r.resetNotice(field)
 	})
 
 	ui.Watch(func() float64 {
@@ -1054,26 +1144,30 @@ func (r *Reading) radiosSlot(slot *slotState, path, form string, state *componen
 	if state.textSig == nil {
 		state.text = value
 		state.textSig = ui.NewSignal(value)
+	} else if state.textSig.Peek() != value {
+		state.text = value
+		state.textSig.Set(value)
 	}
 	selSig := state.textSig
-	r.labelled(initP.text("label"), required, problemFn, func() {
+	r.labelled(field, initP.text("label"), required, problemFn, func() {
 		group := named(ui.RadioGroup(func() {
 			for i, option := range options {
 				opt := option
 				key := "option" + strconv.Itoa(i)
+				optText := words(opt.value)
 				if variant != "pills" && variant != "cards" {
-					portrait.Radio(selSig, opt.value, opt.label).Key(key)
+					portrait.Radio(selSig, optText, opt.label).Key(key)
 					continue
 				}
 				name := opt.label
 				if opt.description != "" {
 					name += ", " + opt.description
 				}
-				item := ui.RadioBase(selSig, opt.value).Key(key).Label(name).
+				item := ui.RadioBase(selSig, optText).Key(key).Label(name).
 					Style(
 						s.Direction(s.Vertical), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.MinWidth(0),
 						s.Dynamic(func() s.Attr {
-							if selSig.Get() == opt.value {
+							if selSig.Get() == optText {
 								return s.Of(s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(0.10)))
 							}
 							return s.Of(s.BorderColor(s.Palette.Text.Alpha(0.14)), s.Background(s.Transparent))
@@ -1114,7 +1208,7 @@ func (r *Reading) radiosSlot(slot *slotState, path, form string, state *componen
 		f := r.bind(e, p, "value", path, form)
 		if words(f.get()) != next {
 			state.text = next
-			f.set(next)
+			f.set(chosenOptionValue(choices(p.value("options")), next))
 			r.settle()
 		}
 	})
@@ -1160,6 +1254,9 @@ func (r *Reading) dateSlot(slot *slotState, path, form string, state *componentS
 	if state.dateSig == nil {
 		state.date = shown
 		state.dateSig = ui.NewSignal(shown)
+	} else if !state.dateSig.Peek().Equal(shown) {
+		state.date = shown
+		state.dateSig.Set(shown)
 	}
 	if state.noteSig == nil {
 		state.noteSig = ui.NewSignal(state.note)
@@ -1172,7 +1269,7 @@ func (r *Reading) dateSlot(slot *slotState, path, form string, state *componentS
 		}
 		return baseProblem()
 	}
-	r.labelled(initP.text("label"), required, problemFn, func() {
+	r.labelled(field, initP.text("label"), required, problemFn, func() {
 		df := named(portrait.DateField(dateSig, initP.text("label")), initP.text("label"), "Date", required).
 			Style(s.MinWidth(0)).Invalid(func() bool { return problemFn() != "" })
 		df.OnChange(func() {
@@ -1332,6 +1429,7 @@ func (r *Reading) timerSlot(slot *slotState, path, form string, state *component
 					}
 				})
 		})
+		r.resetNotice(field)
 	})
 
 	ui.Watch(func() float64 {

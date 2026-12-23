@@ -544,3 +544,68 @@ func TestGenUISetupCheckThatPreselectsABackendKeepsItsResult(t *testing.T) {
 		t.Fatalf("the check that preselected Codex left no result: %q", app.Texts())
 	}
 }
+
+func TestGenUISetupGenerateFollowsAwaitingCommit(t *testing.T) {
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = ""
+	p, _ := settingsPanel(t, settings)
+	p.settings.GenUI.Backend = ""
+	installed := false
+	p.checkReadiness = func(id string) (readiness.Readiness, bool) {
+		state := readiness.NotInstalled
+		if id == genui.BackendCodex && installed {
+			state = readiness.Unverified
+		}
+		return readiness.Readiness{State: state, Detail: "Codex installation check"}, true
+	}
+	work := syncedUI(p)
+	p.probe = func(string) (genui.ProbeResult, error) { return genui.ProbeResult{Status: genui.AgentUnknown}, nil }
+	p.refresh = func(string) (genui.ModelCatalog, error) {
+		return genui.ModelCatalog{Models: []genui.ModelOption{{ID: "gpt-6-sol"}}, CurrentModel: "gpt-6-sol"}, nil
+	}
+	generations := 0
+	p.startGeneration = func(*documentView, []string) { generations++ }
+	v := &documentView{}
+	doc := workspace.DocumentInfo{ID: "doc", Path: "doc.md"}
+	p.currentDocument = func() (*documentView, workspace.DocumentInfo, bool) { return v, doc, true }
+	p.refreshLightReadiness()
+	app := setupPageTester(p)
+	installed = true
+	clickButton(t, app, "Check again")
+	runUI(t, work)
+	app.Frame()
+	clickButton(t, app, "Load models")
+	runUI(t, work)
+	app.Frame()
+	if generate, ok := app.AccessByRole(ui.RoleButton, "Generate reading view"); !ok || generate.Disabled {
+		t.Fatalf("Generate reading view unavailable before awaitingCommit: ok=%v texts=%q", ok, app.Texts())
+	}
+
+	before := len(app.Remakes())
+	v.bump()
+	v.bump()
+	app.Frame()
+	for _, r := range app.Remakes()[before:] {
+		if r.Remade() && strings.Contains(r.At, "/internal/nativegenui/setup_guidance.go:") {
+			t.Fatalf("a document revision that left it idle remade the setup card at %s", r.At)
+		}
+	}
+
+	v.awaitingCommit = true
+	v.bump()
+	app.Frame()
+	if generate, ok := app.AccessByRole(ui.RoleButton, "Generate reading view"); !ok || !generate.Disabled {
+		t.Fatalf("Generate reading view stayed enabled while awaiting the view file: ok=%v", ok)
+	}
+
+	v.awaitingCommit = false
+	v.bump()
+	app.Frame()
+	if generate, ok := app.AccessByRole(ui.RoleButton, "Generate reading view"); !ok || generate.Disabled {
+		t.Fatalf("Generate reading view stayed disabled after the view file arrived: ok=%v", ok)
+	}
+	clickButton(t, app, "Generate reading view")
+	if generations != 1 {
+		t.Fatalf("Generate reading view started %d generations, want 1", generations)
+	}
+}

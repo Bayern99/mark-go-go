@@ -198,15 +198,17 @@ func (b *BaseView) checkStatements(update json.RawMessage) error {
 		}
 		seen[name] = true
 	}
-	for _, id := range b.ReplaceIDs() {
-		if !seen[id] {
-			return usererror.New("The update did not change the selected block.")
-		}
-		if body := b.bodies[id]; body != "" {
-			for _, component := range batch.Components {
-				statement, _ := component.(string)
-				if names := openuilang.Names(statement); len(names) == 1 && names[0] == id && strings.TrimSpace(statement) == strings.TrimSpace(body) {
-					return usererror.New("The update did not change the selected block.")
+	if b.reason == UpdateRefine {
+		for _, id := range b.ReplaceIDs() {
+			if !seen[id] {
+				return usererror.New("The update did not change the selected block.")
+			}
+			if body := b.bodies[id]; body != "" {
+				for _, component := range batch.Components {
+					statement, _ := component.(string)
+					if names := openuilang.Names(statement); len(names) == 1 && names[0] == id && strings.TrimSpace(statement) == strings.TrimSpace(body) {
+						return usererror.New("The update did not change the selected block.")
+					}
 				}
 			}
 		}
@@ -221,51 +223,6 @@ func (b *BaseView) checkStatements(update json.RawMessage) error {
 		return err
 	}
 	program := library.Parse(openuilang.Overlay(b.statementText(), strings.Join(written, "\n")))
-	for _, name := range program.Orphans {
-		if !b.existing[name] {
-			return usererror.New("The update added a block the view does not use.")
-		}
-	}
-	return nil
-}
-
-func (b *BaseView) CheckPatch(merged json.RawMessage) error {
-	if b == nil {
-		return nil
-	}
-	if !b.statements {
-		return nil
-	}
-	var messages []json.RawMessage
-	if err := json.Unmarshal(merged, &messages); err != nil {
-		return usererror.New("The agent's update could not be added to the view.")
-	}
-	text := ""
-	for _, raw := range messages {
-		var message statementMessage
-		_ = json.Unmarshal(raw, &message)
-		if batch := message.batch(); batch != nil {
-			text = openuilang.Overlay(text, strings.Join(batch.Components, "\n"))
-		}
-	}
-	bodies := openuilang.RawStatements(text)
-	for name, before := range b.bodies {
-		if b.replace[name] {
-			after, ok := bodies[name]
-			if !ok || strings.TrimSpace(after) == strings.TrimSpace(before) {
-				return usererror.New("The update did not change the selected block.")
-			}
-			continue
-		}
-		if after, ok := bodies[name]; ok && strings.TrimSpace(after) != strings.TrimSpace(before) {
-			return usererror.Errorf("The update changed %q, which it was not asked to replace.", name)
-		}
-	}
-	library, err := genuikit.Library()
-	if err != nil {
-		return err
-	}
-	program := library.Parse(text)
 	for _, name := range program.Orphans {
 		if !b.existing[name] {
 			return usererror.New("The update added a block the view does not use.")

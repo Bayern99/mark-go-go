@@ -63,6 +63,7 @@ func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) 
 			return err
 		}
 		base = b
+		base.reason = o.Req.Reason
 	default:
 		return AgentErrorf("Unknown generation mode %q: only \"full\" and \"update\" are supported.", o.Req.Mode)
 	}
@@ -285,9 +286,6 @@ func (r *orchestratorRun) collect(ctx context.Context, dir string) error {
 		if err != nil {
 			return r.outputError(err.Error())
 		}
-		if err := r.base.CheckPatch(messages); err != nil {
-			return r.outputError(err.Error())
-		}
 		return r.writeView(ctx, merged, messages)
 	}
 	return r.writeView(ctx, sources, a2ui)
@@ -303,7 +301,7 @@ func (r *orchestratorRun) viewModel() string {
 func (r *orchestratorRun) writeView(ctx context.Context, sources map[string]AgentSource, a2ui json.RawMessage) error {
 	kept := r.base.KeptHashes(a2ui)
 	request := r.orchestrator.Req.Request
-	if r.base != nil && r.orchestrator.Req.Reason == UpdateRefine {
+	if r.base != nil && (r.orchestrator.Req.Reason == UpdateRefine || r.orchestrator.Req.Reason == UpdateRefresh) {
 		request = r.base.Request()
 	}
 	content, _, err := AssembleView(ViewOptions{

@@ -2,22 +2,24 @@ package workspace
 
 import (
 	"context"
-	"github.com/Bayern99/mark-go-go/internal/desktop"
-	"github.com/Bayern99/mark-go-go/internal/usererror"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/acp"
+	"github.com/Bayern99/mark-go-go/internal/desktop"
 	"github.com/Bayern99/mark-go-go/internal/fsutil"
 	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/egoist/mygo"
 )
 
 const errGenBusy = "A view is being generated; wait for it to finish, or cancel it."
 
 var (
-	errPathChanged = genui.NewFailure(genui.FailAgentError, "The document's path changed while the agent worked, so the view was not written.", "Generate again.")
-	errAbandoned   = genui.NewFailure(genui.FailCancelled, "Generation was cancelled.", "")
+	errPathChanged   = genui.NewFailure(genui.FailAgentError, "The document's path changed while the agent worked, so the view was not written.", "Generate again.")
+	errSourceChanged = genui.NewFailure(genui.FailAgentError, "The document changed while this update was running.", "Generate again.")
+	errAbandoned     = genui.NewFailure(genui.FailCancelled, "Generation was cancelled.", "")
 )
 
 type WorkspaceRef struct {
@@ -306,8 +308,8 @@ func (h *Service) StartGeneration(ctx context.Context, documentID string, req ge
 			if err := h.commitGenerationWrite(s, slot); err != nil {
 				return err
 			}
-			if req.Mode == "update" && s.currentText() != req.Text {
-				return genui.NewFailure(genui.FailInvalidOutput, "The document changed while this update was running.", "Generate again.")
+			if req.Mode == "update" && updateSourcesChanged(s, req, genui.ViewPath(docPath)) {
+				return errSourceChanged
 			}
 			return nil
 		},
@@ -336,6 +338,43 @@ func settingsSelection(st *settingsStore) acp.SelectionUpdater {
 		return nil
 	}
 	return st
+}
+
+func updateSourcesChanged(s *docSession, req genui.GenerateRequest, viewPath string) bool {
+	if s.doc == nil && s.textFn == nil {
+		return false
+	}
+	current := s.currentText()
+	refs := genui.ReplaceSourceRefs(viewPath, req.ReplaceIDs)
+	if len(refs) == 0 {
+		return false
+	}
+	before := sectionsByKey(req.Text, req.Sections)
+	after := sectionsByKey(current, GenerationSections(current))
+	for _, src := range refs {
+		key := genui.NormalizeKey(src.Heading) + "\x00" + strconv.Itoa(max(1, src.Occurrence))
+		was, had := before[key]
+		now, has := after[key]
+		if !had || !has || was != now {
+			return true
+		}
+	}
+	return false
+}
+
+func sectionsByKey(text string, sections []genui.SectionRef) map[string]string {
+	out := map[string]string{}
+	if len(sections) == 0 {
+		sections = GenerationSections(text)
+	}
+	for _, sec := range sections {
+		hash, ok := genui.SectionHashOf(text, sec)
+		if !ok {
+			continue
+		}
+		out[genui.NormalizeKey(sec.Heading)+"\x00"+strconv.Itoa(max(1, sec.Occurrence))] = hash
+	}
+	return out
 }
 
 func (h *Service) commitGenerationWrite(s *docSession, slot *generationSlot) error {

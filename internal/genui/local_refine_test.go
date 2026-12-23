@@ -148,3 +148,47 @@ func TestALocalPatchRejectsUnchangedTargetsTamperingAndUnusedAdditions(t *testin
 		})
 	}
 }
+
+func TestARefreshMayRewriteOnlyTheStatementsItNeeds(t *testing.T) {
+	path := writeStatementBase(t, "Compare the options", []string{`root = Col([lead, tail])`, `lead = Source(["overview"], [Text("Old")])`, `tail = Source(["overview"], [Text("Also old")])`})
+	runner := &fakeRunner{write: true, out: refineUpdateJSON(`lead = Source(["overview"], [Text("New")])`), result: TurnResult{Model: "fake-model"}}
+	orch := orchestratorFor(t, runner, GenerateRequest{
+		Text: "# Overview\n", Mode: "update", Language: StatementLanguage,
+		Reason: UpdateRefresh, Request: "Keep this draft", ReplaceIDs: []string{"lead", "tail"},
+	}, path, nil)
+	if err := orch.Run(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `Text(\"New\")`) || !strings.Contains(string(raw), `tail = Source([\"overview\"], [Text(\"Also old\")])`) {
+		t.Fatalf("refresh did not keep the unwritten statement: %s", raw)
+	}
+}
+
+func TestARefreshKeepsTheSavedPageRequest(t *testing.T) {
+	path := writeStatementBase(t, "Compare the options", []string{`root = Col([lead, tail])`, `lead = Source(["overview"], [Text("Old")])`, `tail = Text("Stays")`})
+	runner := &fakeRunner{write: true, out: refineUpdateJSON(`lead = Source(["overview"], [Text("New")])`), result: TurnResult{Model: "fake-model"}}
+	orch := orchestratorFor(t, runner, GenerateRequest{
+		Text: "# Overview\n", Mode: "update", Language: StatementLanguage,
+		Reason: UpdateRefresh, Request: "Keep this draft", ReplaceIDs: []string{"lead"},
+	}, path, nil)
+	if err := orch.Run(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view struct {
+		Request string `json:"request"`
+	}
+	if err := json.Unmarshal(raw, &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.Request != "Compare the options" {
+		t.Fatalf("saved request = %q, want the original page request", view.Request)
+	}
+}

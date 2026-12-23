@@ -30,6 +30,7 @@ type BaseView struct {
 	existing  map[string]bool
 	replace   map[string]bool
 	bodies    map[string]string
+	reason    string
 
 	statements bool
 }
@@ -228,7 +229,7 @@ func (b *BaseView) Merge(a2ui json.RawMessage, added map[string]AgentSource) (ma
 		}
 		seen[c.ID] = true
 	}
-	if !b.statements {
+	if !b.statements && b.reason == UpdateRefine {
 		for _, id := range b.ReplaceIDs() {
 			if !seen[id] {
 				return nil, nil, usererror.New("The update did not change the selected block.")

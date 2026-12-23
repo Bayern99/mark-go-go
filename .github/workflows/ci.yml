@@ -89,7 +89,7 @@ jobs:
       - run: scripts/verify.sh checks
 
   premerge:
-    name: Pre-merge tests (non-race, ${{ matrix.label }})
+    name: ${{ matrix.title }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
@@ -98,8 +98,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: Linux, runner: ubuntu-24.04 }
-          - { label: macOS, runner: macos-15, group: darwin }
+          - { title: 'Pre-merge tests (non-race, Linux)', runner: ubuntu-24.04 }
+          - { title: 'macOS (pre-merge + race)', runner: macos-15, group: darwin }
     steps:
       - uses: actions/checkout@v7
         with:

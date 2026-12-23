@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -1101,5 +1102,70 @@ func TestRefineFailureRemoveTargetFitsANarrowCommandPill(t *testing.T) {
 	if edit.Bounds.X+edit.Bounds.W > remove.Bounds.X && remove.Bounds.X+remove.Bounds.W > edit.Bounds.X &&
 		edit.Bounds.Y+edit.Bounds.H > remove.Bounds.Y && remove.Bounds.Y+remove.Bounds.H > edit.Bounds.Y {
 		t.Fatalf("Edit and Remove target overlap: edit=%+v remove=%+v", edit.Bounds, remove.Bounds)
+	}
+}
+
+func TestSharedStatementCountSaturatesOnDeepDAGs(t *testing.T) {
+	for _, depth := range []int{63, 64, 70} {
+		doubled := []string{"root = Col([s" + strconv.Itoa(depth) + "])", `s0 = Source(["summary"], [Text("deep")])`}
+		for i := 1; i <= depth; i++ {
+			doubled = append(doubled, "s"+strconv.Itoa(i)+" = Col([s"+strconv.Itoa(i-1)+", s"+strconv.Itoa(i-1)+"])")
+		}
+		dag, err := Open(candidateJSON(t, a2Document, a2Sources, doubled))
+		if err != nil {
+			t.Fatalf("depth %d: %v", depth, err)
+		}
+		if !dag.sharedStatement("s0") {
+			t.Fatalf("depth %d: a statement reached 2^%d times was not treated as shared", depth, depth)
+		}
+		if dag.sharedStatement("s" + strconv.Itoa(depth)) {
+			t.Fatalf("depth %d: the single top statement was treated as shared", depth)
+		}
+	}
+}
+
+func TestStatementPresentIgnoresOrphanedStatements(t *testing.T) {
+	orphaned, err := Open(candidateJSON(t, a2Document, a2Sources, []string{
+		`root = Col([card_a])`,
+		`card_a = Source(["summary"], [Text("Kept")])`,
+		`card_b = Source(["summary"], [Text("No longer shown")])`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := &documentView{reading: Reading{surface: orphaned}}
+	if v.statementPresent("card_b") {
+		t.Fatal("a statement root no longer reaches was treated as present")
+	}
+	if !v.statementPresent("card_a") {
+		t.Fatal("a reachable statement was not treated as present")
+	}
+	hidden, err := Open(candidateJSON(t, a2Document, a2Sources, []string{
+		`root = Col([body])`,
+		`$tab = "a"`,
+		`body = $tab == "b" ? card_b : card_a`,
+		`card_a = Source(["summary"], [Text("Tab A")])`,
+		`card_b = Source(["summary"], [Text("Tab B")])`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v = &documentView{reading: Reading{surface: hidden}}
+	if !v.statementPresent("card_b") {
+		t.Fatal("a statement in an inactive branch was treated as missing")
+	}
+}
+
+func TestSharedStatementCycleDoesNotPoisonTheMemo(t *testing.T) {
+	target := &openuilang.Element{Type: "Text", StatementID: "target", Props: &openuilang.Object{}}
+	a := &openuilang.Element{Type: "Col", StatementID: "a"}
+	b := &openuilang.Element{Type: "Col", StatementID: "b"}
+	c := &openuilang.Element{Type: "Col", StatementID: "c", Props: &openuilang.Object{Keys: []string{"children"}, Values: map[string]any{"children": []any{b}}}}
+	a.Props = &openuilang.Object{Keys: []string{"children"}, Values: map[string]any{"children": []any{b, target}}}
+	b.Props = &openuilang.Object{Keys: []string{"children"}, Values: map[string]any{"children": []any{a}}}
+	root := &openuilang.Element{Type: "Col", StatementID: "root", Props: &openuilang.Object{Keys: []string{"children"}, Values: map[string]any{"children": []any{a, c}}}}
+	s := &Surface{tree: root, owners: map[*openuilang.Element]string{}}
+	if !s.sharedStatement("target") {
+		t.Fatal("a statement reached through root->a and root->c->b->a was not treated as shared")
 	}
 }

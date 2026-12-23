@@ -138,6 +138,7 @@ func validateStatementCandidate(raw []byte) (CandidateReport, error) {
 
 func readStatementBase(text string, ids []string) (*BaseView, error) {
 	var file struct {
+		Request string            `json:"request"`
 		Sources json.RawMessage   `json:"sources"`
 		A2UI    []json.RawMessage `json:"a2ui"`
 	}
@@ -149,7 +150,7 @@ func readStatementBase(text string, ids []string) (*BaseView, error) {
 	if err != nil {
 		return nil, notUpdatable("its sources are not valid.")
 	}
-	base := &BaseView{raw: []byte(text), sources: sources, messages: file.A2UI, existing: map[string]bool{}, replace: map[string]bool{}, statements: true}
+	base := &BaseView{raw: []byte(text), request: file.Request, sources: sources, messages: file.A2UI, existing: map[string]bool{}, replace: map[string]bool{}, bodies: map[string]string{}, statements: true}
 	for _, raw := range file.A2UI {
 		var message statementMessage
 		_ = json.Unmarshal(raw, &message)
@@ -157,8 +158,9 @@ func readStatementBase(text string, ids []string) (*BaseView, error) {
 			base.surfaceID = message.CreateSurface.SurfaceID
 		}
 	}
-	for _, name := range openuilang.Names(base.statementText()) {
+	for name, raw := range openuilang.RawStatements(base.statementText()) {
 		base.existing[name] = true
+		base.bodies[name] = raw
 	}
 	for _, id := range ids {
 		if !base.existing[id] {
@@ -195,6 +197,79 @@ func (b *BaseView) checkStatements(update json.RawMessage) error {
 			return usererror.Errorf("The agent's update changes the statement %q, which it was not asked to replace.", name)
 		}
 		seen[name] = true
+	}
+	for _, id := range b.ReplaceIDs() {
+		if !seen[id] {
+			return usererror.New("The update did not change the selected block.")
+		}
+		if body := b.bodies[id]; body != "" {
+			for _, component := range batch.Components {
+				statement, _ := component.(string)
+				if names := openuilang.Names(statement); len(names) == 1 && names[0] == id && strings.TrimSpace(statement) == strings.TrimSpace(body) {
+					return usererror.New("The update did not change the selected block.")
+				}
+			}
+		}
+	}
+	var written []string
+	for _, component := range batch.Components {
+		statement, _ := component.(string)
+		written = append(written, statement)
+	}
+	library, err := genuikit.Library()
+	if err != nil {
+		return err
+	}
+	program := library.Parse(openuilang.Overlay(b.statementText(), strings.Join(written, "\n")))
+	for _, name := range program.Orphans {
+		if !b.existing[name] {
+			return usererror.New("The update added a block the view does not use.")
+		}
+	}
+	return nil
+}
+
+func (b *BaseView) CheckPatch(merged json.RawMessage) error {
+	if b == nil {
+		return nil
+	}
+	if !b.statements {
+		return nil
+	}
+	var messages []json.RawMessage
+	if err := json.Unmarshal(merged, &messages); err != nil {
+		return usererror.New("The agent's update could not be added to the view.")
+	}
+	text := ""
+	for _, raw := range messages {
+		var message statementMessage
+		_ = json.Unmarshal(raw, &message)
+		if batch := message.batch(); batch != nil {
+			text = openuilang.Overlay(text, strings.Join(batch.Components, "\n"))
+		}
+	}
+	bodies := openuilang.RawStatements(text)
+	for name, before := range b.bodies {
+		if b.replace[name] {
+			after, ok := bodies[name]
+			if !ok || strings.TrimSpace(after) == strings.TrimSpace(before) {
+				return usererror.New("The update did not change the selected block.")
+			}
+			continue
+		}
+		if after, ok := bodies[name]; ok && strings.TrimSpace(after) != strings.TrimSpace(before) {
+			return usererror.Errorf("The update changed %q, which it was not asked to replace.", name)
+		}
+	}
+	library, err := genuikit.Library()
+	if err != nil {
+		return err
+	}
+	program := library.Parse(text)
+	for _, name := range program.Orphans {
+		if !b.existing[name] {
+			return usererror.New("The update added a block the view does not use.")
+		}
 	}
 	return nil
 }
@@ -241,14 +316,18 @@ func (b *BaseView) deletingUnreferenced(message json.RawMessage, envelope map[st
 	return deleting
 }
 
-func statementPrompt(b *strings.Builder, base *BaseView) {
+func statementPrompt(b *strings.Builder, base *BaseView, req GenerateRequest) {
 	b.WriteString(`Write one strict JSON object, without Markdown fences. A component is a JSON string, so the quotes inside the OpenUI statement must be escaped in the file. Use the JSON escape \u0022 for embedded quotation marks, for example "root = Col([Text(\u0022Title\u0022)])". Raw quotes inside a component string make the file invalid JSON.` + "\n\n")
 	if base == nil {
 		b.WriteString("Make a complete view for the reader's request, using all relevant sections; when no request is supplied, represent the document's substance. out.json is a JSON object with \"sources\", the source references by id, and \"a2ui\", a list holding exactly one A2UI 1.0 createSurface message for the surface \"view\" with the catalog \"" + StatementCatalogID + "\". Its \"components\" is a list of strings, each one openui-lang statement, and the tree starts at the statement \"root\". Use only the components and functions in the format definition. Leave out the top-level version, language, generatedAt, model and the sources' hash: the app writes them. Every message in a2ui must include \"version\": \"1.0\" beside its operation.\n")
 		fmt.Fprintf(b, "New view example: %s\n\n", `{"sources":{},"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"view","catalogId":"`+StatementCatalogID+`","components":["root = Col([Text(\"Title\")])"]}}]}`)
 		return
 	}
-	fmt.Fprintf(b, "The document changed since its view was made. Make an update for the current view below. out.json is a JSON object with \"a2ui\", a list holding exactly one A2UI 1.0 updateComponents message for the surface %q with only the keys \"version\" and \"updateComponents\", and \"sources\", the source references it uses. Its \"components\" is a list of strings, each one openui-lang statement. Replace only these statements, whose sources changed: %s. Keep the names of the statements you replace. ", base.surfaceID, strings.Join(QuoteAll(base.ReplaceIDs()), ", "))
+	if req.Reason == UpdateRefine {
+		fmt.Fprintf(b, "The reader asked to adjust part of this view. Make an update for the current view below. out.json is a JSON object with \"a2ui\", a list holding exactly one A2UI 1.0 updateComponents message for the surface %q with only the keys \"version\" and \"updateComponents\", and \"sources\", the source references it uses. Its \"components\" is a list of strings, each one openui-lang statement. Replace only these statements, which the reader selected: %s. Keep the names of the statements you replace. ", base.surfaceID, strings.Join(QuoteAll(base.ReplaceIDs()), ", "))
+	} else {
+		fmt.Fprintf(b, "The document changed since its view was made. Make an update for the current view below. out.json is a JSON object with \"a2ui\", a list holding exactly one A2UI 1.0 updateComponents message for the surface %q with only the keys \"version\" and \"updateComponents\", and \"sources\", the source references it uses. Its \"components\" is a list of strings, each one openui-lang statement. Replace only these statements, whose sources changed: %s. Keep the names of the statements you replace. ", base.surfaceID, strings.Join(QuoteAll(base.ReplaceIDs()), ", "))
+	}
 	b.WriteString("The message may hold only those statements and new statements they refer to, with names the current view does not use yet; every other statement of the view stays exactly as it is, and the replaced statements may still refer to it. ")
 	b.WriteString("Sources may reuse the current view's sources with exactly their existing heading and occurrence, or add new ids. Leave out the top-level version, language, generatedAt, model and the sources' hash: the app writes them. Every message in a2ui must include \"version\": \"1.0\" beside its operation.\n")
 	fmt.Fprintf(b, "Update message shape: %s\n\n", `{"version":"1.0","updateComponents":{"surfaceId":`+strconv.Quote(base.surfaceID)+`,"components":[...]}}`)

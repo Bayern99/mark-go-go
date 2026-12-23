@@ -158,6 +158,14 @@ func Names(text string) []string {
 	return names
 }
 
+func RawStatements(text string) map[string]string {
+	out := map[string]string{}
+	for _, stmt := range sourceStatements(stripFences(text)) {
+		out[stmt.id] = stmt.raw
+	}
+	return out
+}
+
 type CallStrings struct {
 	Statement string
 	Strings   []string

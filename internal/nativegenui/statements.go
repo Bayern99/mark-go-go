@@ -848,6 +848,64 @@ func (r *Reading) syncTree(initial bool) {
 	}
 }
 
+func (s *Surface) statementDrawsTable(id string) bool {
+	if s == nil || id == "" || s.tree == nil {
+		return false
+	}
+	found := false
+	var walk func(any)
+	walk = func(value any) {
+		if found {
+			return
+		}
+		switch v := value.(type) {
+		case []any:
+			for _, item := range v {
+				walk(item)
+			}
+		case *openuilang.Object:
+			for _, key := range v.Keys {
+				walk(v.Values[key])
+			}
+		case *openuilang.Element:
+			if v == nil {
+				return
+			}
+			owner := v.StatementID
+			if owner == "" {
+				owner = s.owners[v]
+			}
+			if owner == id && v.Type == "Table" {
+				found = true
+				return
+			}
+			walk(v.Props)
+		}
+	}
+	walk(s.tree)
+	return found
+}
+
+func (s *Surface) sharedStatement(id string) bool {
+	if s == nil || id == "" {
+		return false
+	}
+	count := 0
+	for _, n := range s.Nodes {
+		owner := n.ComponentID
+		if owner == "" {
+			owner = n.ID
+		}
+		if owner == id {
+			count++
+			if count > 1 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *Surface) jumpTarget(id string) *openuilang.Element {
 	if id == "" {
 		return nil

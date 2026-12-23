@@ -303,7 +303,13 @@ func (h *Service) StartGeneration(ctx context.Context, documentID string, req ge
 		Models:       models,
 		AgentCache:   h.agentCache,
 		BeforeWrite: func() error {
-			return h.commitGenerationWrite(s, slot)
+			if err := h.commitGenerationWrite(s, slot); err != nil {
+				return err
+			}
+			if req.Mode == "update" && s.currentText() != req.Text {
+				return genui.NewFailure(genui.FailInvalidOutput, "The document changed while this update was running.", "Generate again.")
+			}
+			return nil
 		},
 	}
 	if prepareDocJob != nil {

@@ -24,10 +24,12 @@ type AgentSource struct {
 type BaseView struct {
 	raw       []byte
 	surfaceID string
+	request   string
 	sources   map[string]AgentSource
 	messages  []json.RawMessage
 	existing  map[string]bool
 	replace   map[string]bool
+	bodies    map[string]string
 
 	statements bool
 }
@@ -66,6 +68,7 @@ func ReadBaseView(path string, ids []string) (*BaseView, error) {
 	}
 	var file struct {
 		Version int               `json:"version"`
+		Request string            `json:"request"`
 		Sources json.RawMessage   `json:"sources"`
 		A2UI    []json.RawMessage `json:"a2ui"`
 	}
@@ -78,10 +81,12 @@ func ReadBaseView(path string, ids []string) (*BaseView, error) {
 	}
 	base := &BaseView{
 		raw:      []byte(snap.Text),
+		request:  file.Request,
 		sources:  sources,
 		messages: file.A2UI,
 		existing: map[string]bool{},
 		replace:  map[string]bool{},
+		bodies:   map[string]string{},
 	}
 	for _, raw := range file.A2UI {
 		var msg a2uiMessage
@@ -129,6 +134,13 @@ func (b *BaseView) Model() string {
 	}
 	_ = json.Unmarshal(b.Raw(), &file)
 	return file.Model
+}
+
+func (b *BaseView) Request() string {
+	if b == nil {
+		return ""
+	}
+	return b.request
 }
 
 func (b *BaseView) SurfaceID() string {
@@ -215,6 +227,13 @@ func (b *BaseView) Merge(a2ui json.RawMessage, added map[string]AgentSource) (ma
 			return nil, nil, usererror.Errorf("The agent's update changes the component %q, which it was not asked to replace.", c.ID)
 		}
 		seen[c.ID] = true
+	}
+	if !b.statements {
+		for _, id := range b.ReplaceIDs() {
+			if !seen[id] {
+				return nil, nil, usererror.New("The update did not change the selected block.")
+			}
+		}
 	}
 
 	sources := make(map[string]AgentSource, len(b.sources)+len(added))

@@ -48,6 +48,8 @@ type documentView struct {
 	sections                                                       map[headingKey]workspace.Section
 	notes                                                          []workspace.Note
 	lastIDs                                                        []string
+	lastReason, refineTarget, refineLabel, refineDraft             string
+	refineDraftEdited, refineRun, refineRestore                    bool
 	run                                                            generationRun
 	previewSource                                                  sourcePreviewState
 	previewTargets                                                 []sourcePreviewTarget
@@ -470,7 +472,12 @@ func (p *panel) updated(ev genui.ViewEvent) {
 					p.observeUI(ev.ID, genui.UIEvent{Event: "commit", Verdict: "ok"})
 				}
 			}
-			if !v.requestEdited {
+			if v.refineRestore && v.refineRun {
+				v.applyRefineRestore()
+				if !v.run.active() {
+					v.finishRefineRestore()
+				}
+			} else if !v.requestEdited {
 				v.setRequest(s.Request)
 			}
 		}
@@ -573,9 +580,22 @@ func (p *panel) drawComposePill(v *documentView, d workspace.DocumentInfo) {
 		return style.Px(float32(lines) * portrait.Type.UI.Leading)
 	}
 
+	if v.refineTarget != "" {
+		chip := portrait.ButtonWith(v.refineLabel, "Remove adjustment target", portrait.ButtonSpec{
+			Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact,
+		})
+		chip.OnClick(func() {
+			v.cancelRefine()
+		})
+	}
+
 	row := ui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Align(style.Center))
 	row.Children(func() {
-		request := ui.TextAreaBase(reqSig).Placeholder("Ask or reshape this view…")
+		placeholder := "Ask or reshape this view…"
+		if v.refineTarget != "" {
+			placeholder = "Describe the change…"
+		}
+		request := ui.TextAreaBase(reqSig).Placeholder(placeholder)
 		inputSize = request.Size()
 		request.Key("request").FocusRing(false).Label("Generation request").
 			Style(
@@ -587,10 +607,20 @@ func (p *panel) drawComposePill(v *documentView, d workspace.DocumentInfo) {
 			v.request = reqSig.Peek()
 			v.requestEdited = true
 		})
+		request.OnKey(func(ev ui.KeyEvent) bool {
+			if request.Composing() {
+				return ev.Key == ui.KeyEscape
+			}
+			if ev.Key == ui.KeyEscape && ev.Mods == 0 && v.refineTarget != "" {
+				v.cancelRefine()
+				return true
+			}
+			return false
+		})
 		request.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
 			if !request.Composing() && canGenerate {
 				v.focusCancel = true
-				p.generate(v, nil)
+				p.generate(v, v.refineIDs())
 			}
 		})
 		if v.focusRequest {
@@ -624,7 +654,7 @@ func (p *panel) drawComposePill(v *documentView, d workspace.DocumentInfo) {
 		generate.OnClick(func() {
 			if canGenerate {
 				v.focusCancel = true
-				p.generate(v, nil)
+				p.generate(v, v.refineIDs())
 			}
 		})
 	}, func() {
@@ -633,7 +663,7 @@ func (p *panel) drawComposePill(v *documentView, d workspace.DocumentInfo) {
 		generate.OnClick(func() {
 			if canGenerate {
 				v.focusCancel = true
-				p.generate(v, nil)
+				p.generate(v, v.refineIDs())
 			}
 		})
 	})
@@ -1236,6 +1266,7 @@ func (p *panel) drawOptions(v *documentView, d workspace.DocumentInfo, busy bool
 				label := fmt.Sprintf("Regenerate changed (%d)", len(ids))
 				optionMenuRow(label, label, portrait.IconSparkle, !canGenerate).OnClick(func() {
 					v.setOptions(false)
+					v.lastReason = genui.UpdateRefresh
 					p.generate(v, ids)
 				})
 			}
@@ -1481,16 +1512,7 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 						},
 					}).Style(portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }), style.NoShrink(true))
 					update.OnClick(func() {
-						componentID := n.ComponentID
-						if componentID == "" {
-							componentID = n.ID
-						}
-						if p.startGeneration != nil {
-							p.startGeneration(v, []string{componentID})
-							v.bump()
-						} else {
-							p.generate(v, []string{componentID})
-						}
+						v.selectRefine(n)
 					})
 				})
 			})
@@ -1744,10 +1766,118 @@ func (v *documentView) generationRequest(text string, ids []string) genui.Genera
 		mode = "update"
 	}
 	req := genui.GenerateRequest{Text: text, Mode: mode, Format: genuikit.Format(), Language: genui.StatementLanguage, Request: v.request, ReplaceIDs: ids, Sections: workspace.GenerationSections(text)}
+	if mode == "update" {
+		req.Reason = v.lastReason
+		if req.Reason == "" {
+			req.Reason = genui.UpdateRefresh
+		}
+		if req.Reason == genui.UpdateRefine {
+			req.Instruction = strings.TrimSpace(v.request)
+			req.Request = v.pageRequest()
+			req.Conditions = v.readerConditions()
+		}
+	}
 	if surface := v.reading.surface; mode == "update" && surface != nil && surface.Session == nil {
 		req.Format, req.Language = catalog, ""
 	}
 	return req
+}
+
+func (v *documentView) pageRequest() string {
+	if v.reading.surface != nil {
+		return v.reading.surface.Request
+	}
+	return ""
+}
+
+func (v *documentView) readerConditions() string {
+	session := v.reading.session
+	if session == nil && v.reading.surface != nil {
+		session = v.reading.surface.Session
+	}
+	if session == nil {
+		return ""
+	}
+	var parts []string
+	for _, key := range session.ModifiedStateKeys() {
+		value, ok := session.Get(key)
+		if !ok {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s=%v", key, value))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func (v *documentView) refineIDs() []string {
+	if v.refineTarget == "" {
+		return nil
+	}
+	return []string{v.refineTarget}
+}
+
+func (v *documentView) refineScopeLabel(n Node) string {
+	id := n.ComponentID
+	if id == "" {
+		id = n.ID
+	}
+	surface := v.reader().surface
+	if surface != nil && surface.statementDrawsTable(id) {
+		return "Adjust this table"
+	}
+	if surface != nil && surface.sharedStatement(id) {
+		return "Adjust this shared block"
+	}
+	return "Adjust this block"
+}
+
+func (v *documentView) selectRefine(n Node) {
+	id := n.ComponentID
+	if id == "" {
+		id = n.ID
+	}
+	if id == "" {
+		return
+	}
+	if v.refineTarget == "" {
+		v.refineDraft = v.request
+		v.refineDraftEdited = v.requestEdited
+		v.refineRestore = true
+		v.setRequest("")
+		v.requestEdited = true
+	}
+	v.refineTarget = id
+	v.refineLabel = v.refineScopeLabel(n)
+	v.requestFocus()
+	v.bump()
+}
+
+func (v *documentView) cancelRefine() {
+	if v.refineTarget == "" {
+		return
+	}
+	v.restoreRefineDraft()
+	v.requestFocus()
+	v.bump()
+}
+
+func (v *documentView) applyRefineRestore() {
+	if !v.refineRestore {
+		return
+	}
+	v.setRequest(v.refineDraft)
+	v.requestEdited = v.refineDraftEdited
+	v.refineTarget, v.refineLabel = "", ""
+}
+
+func (v *documentView) finishRefineRestore() {
+	v.applyRefineRestore()
+	v.refineDraft = ""
+	v.refineDraftEdited, v.refineRun, v.refineRestore = false, false, false
+}
+
+func (v *documentView) restoreRefineDraft() {
+	v.finishRefineRestore()
 }
 
 func (p *panel) restorePreviousView(documentID string) error {
@@ -1800,7 +1930,24 @@ func (p *panel) generate(v *documentView, ids []string) {
 	backend, _ := p.settings.GenUI.Active()
 	v.setOptions(false)
 	v.setFailureOpen(false)
+	if len(ids) == 0 && v.refineTarget != "" {
+		ids = []string{v.refineTarget}
+	}
 	v.lastIDs = slices.Clone(ids)
+	if len(ids) == 0 {
+		v.lastReason = ""
+		v.refineRun = false
+	} else if v.refineTarget != "" && len(ids) == 1 && ids[0] == v.refineTarget {
+		v.lastReason = genui.UpdateRefine
+		v.refineRun = true
+		v.refineRestore = true
+	} else {
+		if v.refineTarget != "" {
+			v.restoreRefineDraft()
+		}
+		v.lastReason = genui.UpdateRefresh
+		v.refineRun = false
+	}
 	v.awaitingCommit = false
 	v.committedInRun = false
 	v.answerRecorded = false
@@ -1873,6 +2020,7 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 		v.awaitingCommit = false
 		v.committedInRun = false
 		v.answerRecorded = false
+		v.refineRun = false
 		v.rollbackPreview()
 		if generationCancelled(err) {
 			v.run.finish()
@@ -1893,7 +2041,14 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 		return
 	}
 	v.run.finish()
-	v.requestEdited = false
+	if v.refineRestore && v.refineRun {
+		v.applyRefineRestore()
+		if v.committedInRun {
+			v.finishRefineRestore()
+		}
+	} else if !v.refineRestore {
+		v.requestEdited = false
+	}
 	if !v.committedInRun {
 		v.awaitingCommit = true
 		v.stream = nil

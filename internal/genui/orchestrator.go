@@ -285,6 +285,9 @@ func (r *orchestratorRun) collect(ctx context.Context, dir string) error {
 		if err != nil {
 			return r.outputError(err.Error())
 		}
+		if err := r.base.CheckPatch(messages); err != nil {
+			return r.outputError(err.Error())
+		}
 		return r.writeView(ctx, merged, messages)
 	}
 	return r.writeView(ctx, sources, a2ui)
@@ -299,11 +302,15 @@ func (r *orchestratorRun) viewModel() string {
 
 func (r *orchestratorRun) writeView(ctx context.Context, sources map[string]AgentSource, a2ui json.RawMessage) error {
 	kept := r.base.KeptHashes(a2ui)
+	request := r.orchestrator.Req.Request
+	if r.base != nil && r.orchestrator.Req.Reason == UpdateRefine {
+		request = r.base.Request()
+	}
 	content, _, err := AssembleView(ViewOptions{
 		A2UI:        a2ui,
 		Sources:     sources,
 		Model:       r.viewModel(),
-		Request:     r.orchestrator.Req.Request,
+		Request:     request,
 		GeneratedAt: r.orchestrator.Now(),
 		Hash: func(key string, src AgentSource) string {
 			if hash, keep := kept[key]; keep {

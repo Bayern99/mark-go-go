@@ -614,3 +614,77 @@ func TestPanelDrawDisablesGenerateWhileAwaitingCommit(t *testing.T) {
 	}
 	finishQueuedGeneration(t, uiq, done, v)
 }
+
+func TestAwaitingCommitKeepsLoadingStateOnEmptyDocument(t *testing.T) {
+	doc := workspace.DocumentInfo{ID: "doc", Name: "a2.md", Path: "/tmp/a2.md"}
+	v := &documentView{loaded: true}
+	v.index(a2Document)
+	p := &panel{
+		win:      lifecycleWindow(doc, a2Document),
+		views:    map[string]*documentView{"doc": v},
+		settings: lifecycleSettings(),
+	}
+	app := ui.NewTester(func() { p.draw() }, 760, 680)
+	app.Frame()
+
+	v.run.start(func() {})
+	v.bump()
+	app.Frame()
+	if !app.HasText("Generating view…") {
+		t.Fatalf("active run did not show loading state: %v", app.Texts())
+	}
+
+	v.finished(nil)
+	app.Frame()
+	app.Frame()
+	if !v.awaitingCommit {
+		t.Fatal("callback_then_file did not enter awaitingCommit")
+	}
+	if !app.HasText("Generating view…") || app.HasText("No view yet") {
+		t.Fatalf("awaitingCommit flashed empty state before file arrived: %v", app.Texts())
+	}
+
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: candidateJSON(t, a2Document, a2Sources, a2Statements)})
+	app.Frame()
+	app.Frame()
+	if !app.HasText("28.4%") || app.HasText("Generating view…") {
+		t.Fatalf("committed view did not replace loading state: %v", app.Texts())
+	}
+}
+
+func TestClosingPanelDuringAwaitingCommitRecordsAbandonAndCommitClosed(t *testing.T) {
+	doc := workspace.DocumentInfo{ID: "doc", Name: "b2.md", Path: "/tmp/b2.md"}
+	v := &documentView{loaded: true}
+	v.index(b2Document)
+	var recorded []string
+	open := true
+	p := &panel{
+		win:   lifecycleWindow(doc, b2Document),
+		views: map[string]*documentView{"doc": v},
+		isGenUIOpen: func(string) bool {
+			return open
+		},
+		observeGenUI: func(_ string, ev genui.UIEvent) {
+			recorded = append(recorded, ev.Event+":"+ev.Verdict)
+		},
+	}
+	v.bindPanel(p, "doc")
+	v.run.start(func() {})
+	v.finished(nil)
+	if !v.awaitingCommit {
+		t.Fatal("callback_then_file did not enter awaitingCommit")
+	}
+
+	open = false
+	p.changed()
+	if !v.panelClosed {
+		t.Fatal("closing panel during awaitingCommit did not mark panelClosed")
+	}
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: candidateJSON(t, b2Document, b2Sources, b2Statements)})
+	if !v.panelClosed {
+		t.Fatal("late file arrival reopened closed panel")
+	}
+	if strings.Join(recorded, ",") != "abandon:closed,commit:closed" {
+		t.Fatalf("events = %v, want [abandon:closed commit:closed]", recorded)
+	}
+}

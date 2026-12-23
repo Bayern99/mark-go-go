@@ -75,7 +75,6 @@ func (b bound) set(value any) {
 		session.Assign(b.binding, value)
 		if b.r.invalidations != nil {
 			delete(b.r.invalidations, b.binding.Target)
-			delete(b.r.invalidations, "removed:"+b.binding.Target)
 		}
 	} else {
 		key := b.form + "\x00" + b.name
@@ -83,11 +82,7 @@ func (b bound) set(value any) {
 		b.r.touched[key] = true
 		if b.r.invalidations != nil {
 			delete(b.r.invalidations, "field:"+key)
-			delete(b.r.invalidations, "removed:"+key)
 		}
-	}
-	if b.r.surface != nil {
-		b.r.surface.invalidationNotices = sortedInvalidationNotices(b.r.invalidations)
 	}
 	b.r.bumpNotices()
 	delete(b.r.problems, b.form+"\x00"+b.name)
@@ -294,27 +289,15 @@ func (r *Reading) clearActionInvalidations(plan *openuilang.ActionPlan) {
 	if r.invalidations == nil || plan == nil {
 		return
 	}
-	cleared := false
 	for _, step := range plan.Steps {
 		switch step.Type {
 		case "set":
-			if _, ok := r.invalidations[step.Target]; ok {
-				delete(r.invalidations, step.Target)
-				cleared = true
-			}
-			delete(r.invalidations, "removed:"+step.Target)
+			delete(r.invalidations, step.Target)
 		case "reset":
 			for _, target := range step.Targets {
-				if _, ok := r.invalidations[target]; ok {
-					delete(r.invalidations, target)
-					cleared = true
-				}
-				delete(r.invalidations, "removed:"+target)
+				delete(r.invalidations, target)
 			}
 		}
-	}
-	if cleared && r.surface != nil {
-		r.surface.invalidationNotices = sortedInvalidationNotices(r.invalidations)
 	}
 }
 

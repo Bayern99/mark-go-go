@@ -365,7 +365,7 @@ func (p *panel) changed() {
 		}
 		isOpen := p.genUIOpen(id)
 		if !isOpen && !v.panelClosed {
-			active := v.run.active()
+			active := v.run.active() || v.awaitingCommit
 			v.closePanel()
 			if active {
 				p.observeUI(id, genui.UIEvent{Event: "abandon", Verdict: "closed"})
@@ -982,7 +982,7 @@ func (p *panel) drawView(v *documentView, d workspace.DocumentInfo, raw string, 
 		}
 		reader := v.reader()
 		if reader.surface == nil {
-			if v.run.active() {
+			if v.run.active() || v.awaitingCommit {
 				return viewState{kind: 4}
 			}
 			if v.run.failed() {

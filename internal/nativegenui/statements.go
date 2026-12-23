@@ -66,24 +66,6 @@ func (s *Surface) resume(session *openuilang.Session) {
 	s.refresh()
 }
 
-func sortedInvalidationNotices(invalidations map[string]string) []string {
-	if len(invalidations) == 0 {
-		return nil
-	}
-	keys := make([]string, 0, len(invalidations))
-	for k, v := range invalidations {
-		if v != "" {
-			keys = append(keys, k)
-		}
-	}
-	slices.Sort(keys)
-	out := make([]string, 0, len(keys))
-	for _, k := range keys {
-		out = append(out, invalidations[k])
-	}
-	return out
-}
-
 func shownResetValue(value any) string {
 	if n, ok := value.(float64); ok {
 		return grouped(n)
@@ -188,7 +170,6 @@ func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]b
 		invalidated = true
 	}
 	s.Session = session
-	s.invalidationNotices = sortedInvalidationNotices(invalidations)
 	s.refresh()
 
 	labels := map[string]string{}
@@ -359,27 +340,24 @@ func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]b
 	if invalidations != nil {
 		for _, inv := range typeInvalidations {
 			invalidations[inv.Name] = resetTypeNotice(labels[inv.Name])
-			changed = true
 		}
 		for key := range invalidations {
-			if strings.HasPrefix(key, "removed:") {
-				delete(invalidations, key)
-				changed = true
+			if strings.HasPrefix(key, "field:") {
+				if !seenUnbound[strings.TrimPrefix(key, "field:")] {
+					delete(invalidations, key)
+				}
 				continue
 			}
 			if strings.HasPrefix(key, "$") {
 				if s.program.State == nil {
 					delete(invalidations, key)
-					changed = true
 				} else if _, ok := s.program.State.Get(key); !ok {
 					delete(invalidations, key)
-					changed = true
 				}
 			}
 		}
 	}
 	if changed {
-		s.invalidationNotices = sortedInvalidationNotices(invalidations)
 		s.refresh()
 	}
 	if s.program.State != nil {

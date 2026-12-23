@@ -347,7 +347,6 @@ func (r *Reading) restoreCommitted(snap *readingSnapshot) {
 	}
 	if r.surface.Session != nil && restoredSession != nil {
 		r.surface.Session = restoredSession
-		r.surface.invalidationNotices = sortedInvalidationNotices(r.invalidations)
 		r.surface.refresh()
 	}
 	r.states = make(map[string]*componentState, len(snap.states))
@@ -380,7 +379,6 @@ func (r *Reading) resetToDefaults() {
 	}
 	s := r.surface
 	if s.Session != nil && s.program != nil {
-		s.invalidationNotices = nil
 		s.resume(openuilang.NewSession())
 	}
 	r.session = nil

@@ -370,7 +370,8 @@ func textWithoutNotes(text string) string {
 	var b strings.Builder
 	at := 0
 	for _, note := range notes {
-		start, end := note.ByteRange()
+		start := note.CutStartByte()
+		_, end := note.ByteRange()
 		if start < at || start > len(text) || end < start || end > len(text) {
 			continue
 		}

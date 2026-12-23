@@ -52,7 +52,7 @@ type documentView struct {
 	notes                                                          []workspace.Note
 	lastIDs                                                        []string
 	lastReason, refineTarget, refineLabel, refineDraft             string
-	refineDraftEdited, refineRun, refineRestore                    bool
+	refineDraftEdited, refineRun, refineRestore, refineDetached    bool
 	run                                                            generationRun
 	previewSource                                                  sourcePreviewState
 	previewTargets                                                 []sourcePreviewTarget
@@ -1973,13 +1973,29 @@ func (v *documentView) finishRefineRestore() {
 	v.applyRefineRestore()
 	v.refineDraft = ""
 	v.refineDraftEdited, v.refineRun, v.refineRestore = false, false, false
+	v.clearRefineRetry()
 }
 
 func (v *documentView) restoreRefineDraft() {
 	v.finishRefineRestore()
 }
 
+func (v *documentView) clearRefineRetry() {
+	if v.run.active() && v.lastReason == genui.UpdateRefine {
+		v.refineDetached = true
+	}
+	if v.lastReason != genui.UpdateRefine {
+		return
+	}
+	v.lastReason = ""
+	v.lastIDs = nil
+	if v.run.failed() {
+		v.run.finish()
+	}
+}
+
 func (v *documentView) clearRefine() {
+	v.clearRefineRetry()
 	if v.refineTarget == "" && !v.refineRestore {
 		return
 	}
@@ -2073,7 +2089,7 @@ func (p *panel) generate(v *documentView, ids []string, reason string) {
 	if p.win == nil || p.win.Source() == nil {
 		return
 	}
-	if reason == genui.UpdateRefine && strings.TrimSpace(v.request) == "" {
+	if reason == genui.UpdateRefine && (v.refineTarget == "" || len(ids) != 1 || ids[0] != v.refineTarget || strings.TrimSpace(v.request) == "") {
 		return
 	}
 	d := p.win.Active()
@@ -2090,6 +2106,7 @@ func (p *panel) generate(v *documentView, ids []string, reason string) {
 	v.setFailureOpen(false)
 	v.lastIDs = slices.Clone(ids)
 	v.lastReason = reason
+	v.refineDetached = false
 	if len(ids) == 0 {
 		if v.refineTarget != "" {
 			v.restoreRefineDraft()
@@ -2178,6 +2195,7 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 		v.refineRun = false
 		v.rollbackPreview()
 		if generationCancelled(err) {
+			v.refineDetached = false
 			v.run.finish()
 			if v.observe != nil && !v.panelClosed {
 				v.observe(genui.UIEvent{Event: "abandon", Verdict: "cancelled"})
@@ -2185,6 +2203,16 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 			v.bump()
 			return
 		}
+		if v.refineDetached || v.lastReason == genui.UpdateRefine && v.refineTarget == "" {
+			v.refineDetached = false
+			v.run.finish()
+			if v.observe != nil && !v.panelClosed {
+				v.observe(genui.UIEvent{Event: "abandon", Verdict: "failed"})
+			}
+			v.bump()
+			return
+		}
+		v.refineDetached = false
 		f := genui.FailureOf(err)
 		if v.run.fail(&f, backend) {
 			v.setFailureOpen(false)
@@ -2196,12 +2224,14 @@ func (v *documentView) finishedWithBackend(err error, backend string) {
 		return
 	}
 	v.run.finish()
+	detached := v.refineDetached
+	v.refineDetached = false
 	if v.refineRestore && v.refineRun {
 		v.applyRefineRestore()
 		if v.committedInRun {
 			v.finishRefineRestore()
 		}
-	} else if len(v.lastIDs) == 0 && !v.refineRestore {
+	} else if !detached && len(v.lastIDs) == 0 && !v.refineRestore {
 		v.requestEdited = false
 	}
 	if !v.committedInRun {

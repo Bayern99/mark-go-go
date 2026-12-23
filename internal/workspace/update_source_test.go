@@ -330,3 +330,14 @@ func TestUpdateWriteRejectsAReboundSourceEditedDuringTheRun(t *testing.T) {
 		t.Fatal("a rejected update replaced the sidecar")
 	}
 }
+
+func TestUpdateWriteAllowsANoteWhenSourcesAreNotLiteral(t *testing.T) {
+	current := strings.Replace(updateSourceDoc, "Original overview.", "Original overview.\n\n<!-- note: a reader note -->", 1)
+	before, after, err := runUpdateAgainst(t, updateSourceDoc, current, writeComputedSourceView, piComputedUpdateRPCScript, []string{"lead"})
+	if err != nil {
+		t.Fatalf("a reader note added during an update with non-literal sources blocked the write: %v", err)
+	}
+	if string(after) == string(before) || !strings.Contains(string(after), "New") {
+		t.Fatalf("noted update did not write the sidecar: %s", after)
+	}
+}

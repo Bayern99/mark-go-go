@@ -828,3 +828,97 @@ func TestFullGenerationDoesNotHijackARefineTarget(t *testing.T) {
 		t.Fatalf("full generation left the refine target %q", h.v.refineTarget)
 	}
 }
+
+func TestClosedPanelRefineFailureDoesNotLeaveARetryTrap(t *testing.T) {
+	h := startB2Refine(t)
+	origLaunch := h.p.launchGeneration
+	launches := 0
+	h.p.launchGeneration = func(ctx context.Context, id string, req genui.GenerateRequest, progress func(genui.GenerateProgress) error) <-chan error {
+		launches++
+		return origLaunch(ctx, id, req, progress)
+	}
+	h.app.Type("Split 丙 construction fees")
+	h.app.Frame()
+	if err := h.app.Click("Generate"); err != nil {
+		t.Fatal(err)
+	}
+	if launches != 1 || h.gotReq.Reason != genui.UpdateRefine {
+		t.Fatalf("initial refine launches = %d reason = %q", launches, h.gotReq.Reason)
+	}
+	open := true
+	h.p.isGenUIOpen = func(string) bool { return open }
+	open = false
+	h.p.changed()
+	h.app.Frame()
+	if !h.v.panelClosed || h.v.refineTarget != "" || h.v.request != "Keep this draft" {
+		t.Fatalf("closing the panel left refine state: closed=%v target=%q request=%q", h.v.panelClosed, h.v.refineTarget, h.v.request)
+	}
+	h.v.finished(genui.NewFailure(genui.FailInvalidOutput, "source changed during refine", "Generate again."))
+	open = true
+	h.p.changed()
+	h.app.Frame()
+	h.app.Frame()
+	assertComposePillAfterClearedRefine(t, h, launches)
+	h.p.generate(h.v, []string{"vendor_bing"}, genui.UpdateRefine)
+	h.app.Frame()
+	if launches != 1 {
+		t.Fatalf("a refine retry without a target launched generation: launches=%d req=%+v", launches, h.gotReq)
+	}
+}
+
+func TestUndoAfterRefineFailureClearsTheFailurePillAndDraft(t *testing.T) {
+	h := startB2Refine(t)
+	origLaunch := h.p.launchGeneration
+	launches := 0
+	h.p.launchGeneration = func(ctx context.Context, id string, req genui.GenerateRequest, progress func(genui.GenerateProgress) error) <-chan error {
+		launches++
+		return origLaunch(ctx, id, req, progress)
+	}
+	h.app.Type("Split 丙 construction fees")
+	h.app.Frame()
+	if err := h.app.Click("Generate"); err != nil {
+		t.Fatal(err)
+	}
+	h.v.finished(genui.NewFailure(genui.FailInvalidOutput, "The update did not change the selected block.", "Generate again."))
+	h.app.Frame()
+	h.app.Frame()
+	if !h.app.HasText("Generation failed") {
+		t.Fatalf("refine failure did not show the failure pill: %v", h.app.Texts())
+	}
+	h.v.snapshot.CanUndo = true
+	h.p.undoView = func(context.Context, string) error { return nil }
+	if err := h.app.Click("GenUI options"); err != nil {
+		t.Fatal(err)
+	}
+	h.app.Frame()
+	if err := h.app.Click("Restore previous view"); err != nil {
+		t.Fatal(err)
+	}
+	h.app.Frame()
+	h.app.Frame()
+	assertComposePillAfterClearedRefine(t, h, launches)
+	h.p.generate(h.v, []string{"vendor_bing"}, genui.UpdateRefine)
+	h.app.Frame()
+	if launches != 1 {
+		t.Fatalf("a refine retry after undo launched generation: launches=%d req=%+v", launches, h.gotReq)
+	}
+}
+
+func assertComposePillAfterClearedRefine(t *testing.T, h *b2RefineHarness, launches int) {
+	t.Helper()
+	if h.v.run.failed() || h.v.refineTarget != "" || h.v.lastReason != "" || len(h.v.lastIDs) != 0 {
+		t.Fatalf("cleared refine kept failure/retry state: failed=%v target=%q reason=%q ids=%v", h.v.run.failed(), h.v.refineTarget, h.v.lastReason, h.v.lastIDs)
+	}
+	if h.v.request != "Keep this draft" || !h.v.requestEdited {
+		t.Fatalf("whole-page draft was not preserved: request=%q edited=%v", h.v.request, h.v.requestEdited)
+	}
+	if h.app.HasText("Generation failed") || h.app.HasText("Retry") {
+		t.Fatalf("failure pill still shown after clearing refine: %v", h.app.Texts())
+	}
+	if _, ok := h.app.AccessNamed("Generation request"); !ok {
+		t.Fatalf("compose input missing after clearing refine: %v", h.app.Texts())
+	}
+	if _, ok := h.app.AccessNamed("Generate"); !ok {
+		t.Fatalf("Generate button missing after clearing refine: %v", h.app.Texts())
+	}
+}

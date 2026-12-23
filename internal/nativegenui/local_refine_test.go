@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
@@ -361,6 +362,16 @@ func TestSourceRefreshUpdatesYiAndDropsTheUnlistedFeeSentence(t *testing.T) {
 
 func TestLocalRefineCancelErrorAndStaleDocumentLeaveTheViewAlone(t *testing.T) {
 	h := startB2Refine(t)
+	origLaunch := h.p.launchGeneration
+	h.p.launchGeneration = func(ctx context.Context, _ string, req genui.GenerateRequest, _ func(genui.GenerateProgress) error) <-chan error {
+		h.gotReq = req
+		done := make(chan error, 1)
+		go func() {
+			<-ctx.Done()
+			done <- ctx.Err()
+		}()
+		return done
+	}
 	h.app.Type("Split 丙 construction fees")
 	h.app.Frame()
 	if err := h.app.Click("Generate"); err != nil {
@@ -369,13 +380,26 @@ func TestLocalRefineCancelErrorAndStaleDocumentLeaveTheViewAlone(t *testing.T) {
 	if !h.v.run.active() {
 		t.Fatal("refine generate did not start")
 	}
-	h.v.finished(context.Canceled)
+	if err := h.app.Click("Cancel generation"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		drainPanelUI(h.uiq)
+		h.app.Frame()
+		if !h.v.run.active() {
+			break
+		}
+	}
 	h.app.Frame()
-	h.app.Frame()
+	if h.v.run.active() {
+		t.Fatal("clicking Cancel generation left the refine running")
+	}
 	if h.app.HasText("8,000 + 4,000 + 4,000") || !h.app.HasText("丙：符合") || !h.app.HasText("乙：待核") {
 		t.Fatalf("cancel committed a local refine: %v", h.app.Texts())
 	}
 	b2BudgetChecked(t, h.app, "17,000 元")
+	h.p.launchGeneration = origLaunch
 
 	h.done = make(chan error, 1)
 	if err := h.app.Click("Generate"); err != nil {
@@ -611,6 +635,17 @@ func TestSharedAndNestedTableStatementsReportTheirScope(t *testing.T) {
 	}
 	if !shared.sharedStatement("shared") {
 		t.Fatal("a statement referenced twice was not treated as shared")
+	}
+	indirect, err := Open(candidateJSON(t, a2Document, a2Sources, []string{
+		`root = Col([outer, outer])`,
+		`outer = Col([inner])`,
+		`inner = Source(["summary"], [Text("Used through a shared parent")])`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !indirect.sharedStatement("inner") {
+		t.Fatal("a statement reached twice through a shared parent was not treated as shared")
 	}
 	nested, err := Open(candidateJSON(t, a2Document, a2Sources, []string{
 		`root = Col([section])`,
@@ -858,7 +893,7 @@ func TestClosedPanelRefineFailureDoesNotLeaveARetryTrap(t *testing.T) {
 	h.p.changed()
 	h.app.Frame()
 	h.app.Frame()
-	assertComposePillAfterClearedRefine(t, h, launches)
+	assertComposePillAfterClearedRefine(t, h)
 	h.p.generate(h.v, []string{"vendor_bing"}, genui.UpdateRefine)
 	h.app.Frame()
 	if launches != 1 {
@@ -896,7 +931,7 @@ func TestUndoAfterRefineFailureClearsTheFailurePillAndDraft(t *testing.T) {
 	}
 	h.app.Frame()
 	h.app.Frame()
-	assertComposePillAfterClearedRefine(t, h, launches)
+	assertComposePillAfterClearedRefine(t, h)
 	h.p.generate(h.v, []string{"vendor_bing"}, genui.UpdateRefine)
 	h.app.Frame()
 	if launches != 1 {
@@ -904,7 +939,7 @@ func TestUndoAfterRefineFailureClearsTheFailurePillAndDraft(t *testing.T) {
 	}
 }
 
-func assertComposePillAfterClearedRefine(t *testing.T, h *b2RefineHarness, launches int) {
+func assertComposePillAfterClearedRefine(t *testing.T, h *b2RefineHarness) {
 	t.Helper()
 	if h.v.run.failed() || h.v.refineTarget != "" || h.v.lastReason != "" || len(h.v.lastIDs) != 0 {
 		t.Fatalf("cleared refine kept failure/retry state: failed=%v target=%q reason=%q ids=%v", h.v.run.failed(), h.v.refineTarget, h.v.lastReason, h.v.lastIDs)
@@ -988,5 +1023,83 @@ func TestAViewEventDuringARefineThenAFailureLeavesNoRefineState(t *testing.T) {
 	}
 	if h.v.refineTarget == "" && (h.v.run.failed() || h.app.HasText("Generation failed")) {
 		t.Fatalf("a failure without a target left the failure pill: %v", h.app.Texts())
+	}
+}
+
+func TestHiddenBranchRefineTargetSurvivesAViewEvent(t *testing.T) {
+	statements := []string{
+		`$tab = "b"`,
+		`root = Col([controls, body])`,
+		`controls = Source(["summary"], [SegmentedControl($tab, [{value:"a",label:"Tab A"},{value:"b",label:"Tab B"}])])`,
+		`body = $tab == "b" ? card_b : card_a`,
+		`card_a = Source(["summary"], [Card([Title("Card A", "sm"), Text("Visible A")])])`,
+		`card_b = Source(["summary"], [Card([Title("Card B", "sm"), Text("Visible B")])])`,
+	}
+	view := candidateJSON(t, a2Document, a2Sources, statements)
+	doc := workspace.DocumentInfo{ID: "doc", Name: "a2.md", Path: "/tmp/a2.md"}
+	v := &documentView{loaded: true}
+	v.index(a2Document)
+	p := &panel{win: lifecycleWindow(doc, a2Document), views: map[string]*documentView{"doc": v}, settings: lifecycleSettings()}
+	app := ui.NewTester(func() { p.drawReader(v, doc, a2Document, v.busy(doc)) }, 760, 640)
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: view})
+	app.Frame()
+	app.Frame()
+	if !app.HasText("Visible B") {
+		t.Fatalf("the default branch did not show Card B: %v", app.Texts())
+	}
+	clickNearestUpdate(t, app, "Card B")
+	app.Frame()
+	if v.refineTarget != "card_b" {
+		t.Fatalf("selecting Card B set target %q", v.refineTarget)
+	}
+	if err := app.Click("Tab A"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	app.Frame()
+	if !app.HasText("Visible A") || app.HasText("Visible B") {
+		t.Fatalf("switching tabs did not hide Card B: %v", app.Texts())
+	}
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: view})
+	app.Frame()
+	app.Frame()
+	if v.refineTarget != "card_b" {
+		t.Fatalf("a view event cleared the hidden branch target: %q texts=%v", v.refineTarget, app.Texts())
+	}
+}
+
+func TestRefineFailureRemoveTargetFitsANarrowCommandPill(t *testing.T) {
+	h := startB2Refine(t)
+	h.app.Type("Split 丙 construction fees")
+	h.app.Frame()
+	if err := h.app.Click("Generate"); err != nil {
+		t.Fatal(err)
+	}
+	h.v.finished(genui.NewFailure(genui.FailInvalidOutput, "The update did not change the selected block.", "Generate again."))
+	h.app.Frame()
+	h.app.Frame()
+	app := ui.NewTester(func() { h.p.drawReader(h.v, h.d, h.doc, h.v.busy(h.d)) }, 420, 720)
+	app.Frame()
+	app.Frame()
+	if !app.HasText("Remove target") {
+		t.Fatalf("failure pill is missing Remove target: %v", app.Texts())
+	}
+	if app.HasText("Remove") && !app.HasText("Remove target") {
+		t.Fatalf("failure pill still uses the bare Remove label: %v", app.Texts())
+	}
+	for _, name := range []string{"Edit adjustment", "Remove adjustment target", "Retry", "Generation failure details", "GenUI options"} {
+		info, ok := app.AccessNamed(name)
+		if !ok || info.Bounds.W <= 0 || info.Bounds.H <= 0 {
+			t.Fatalf("%s is missing or collapsed in the narrow failure pill: %+v texts=%v", name, info, app.Texts())
+		}
+		if info.Bounds.X < 0 || info.Bounds.X+info.Bounds.W > 420 {
+			t.Fatalf("%s overflows the narrow window: %+v", name, info.Bounds)
+		}
+	}
+	edit, _ := app.AccessNamed("Edit adjustment")
+	remove, _ := app.AccessNamed("Remove adjustment target")
+	if edit.Bounds.X+edit.Bounds.W > remove.Bounds.X && remove.Bounds.X+remove.Bounds.W > edit.Bounds.X &&
+		edit.Bounds.Y+edit.Bounds.H > remove.Bounds.Y && remove.Bounds.Y+remove.Bounds.H > edit.Bounds.Y {
+		t.Fatalf("Edit and Remove target overlap: edit=%+v remove=%+v", edit.Bounds, remove.Bounds)
 	}
 }

@@ -27,6 +27,7 @@ type Surface struct {
 	notices    []string
 	program    *openuilang.Program
 	created    []string
+	statements map[string]bool
 	sourceUses []openuilang.CallStrings
 	owners     map[*openuilang.Element]string
 }

@@ -44,6 +44,7 @@ type Node struct {
 	}
 	Children         children
 	Columns, Sources []string
+	Framed           bool `json:"-"`
 	Weight           float64
 	Tabs             []struct {
 		Title literal

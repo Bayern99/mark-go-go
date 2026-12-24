@@ -571,9 +571,9 @@ const (
 )
 
 type place struct {
-	compact, nested, row, card bool
-	form                       string
-	pressable                  int
+	compact, nested, row, card, end bool
+	form                            string
+	pressable                       int
 }
 
 type treatment struct {
@@ -1943,6 +1943,8 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 	if initEl == nil {
 		return
 	}
+	items := flatten(initP.value("children"), nil)
+	directCard := !at.card && len(items) == 1 && kind(items[0]) == "Card"
 	nodeFor := func(e *openuilang.Element, p props) Node {
 		n := Node{ID: path}
 		if e != nil && r.surface != nil {
@@ -1953,23 +1955,23 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 				n.Sources = append(n.Sources, text)
 			}
 		}
+		kids := flatten(p.value("children"), nil)
+		direct := !at.card && len(kids) == 1 && kind(kids[0]) == "Card"
+		n.Framed = at.card || direct || sourceFramed(r.Sources != nil && len(n.Sources) > 0, at.card, direct, kids)
 		return n
 	}
 	nodeEq := func(a, b Node) bool {
-		return a.ID == b.ID && a.ComponentID == b.ComponentID && slices.Equal(a.Sources, b.Sources)
+		return a.ID == b.ID && a.ComponentID == b.ComponentID && a.Framed == b.Framed && slices.Equal(a.Sources, b.Sources)
 	}
 	nodeMemo := ui.NewMemoFunc(func() Node {
 		e, p := elemProps(slot.val.Get())
 		return nodeFor(e, p)
 	}, nodeEq)
-	items := flatten(initP.value("children"), nil)
 	n := nodeFor(initEl, initP)
 	hasFooter := r.Sources != nil && len(n.Sources) > 0
-	directCard := !at.card && len(items) == 1 && kind(items[0]) == "Card"
 	container := ui.Column().Key(path).Ref(&r.state(path).frame).Style(mygostyle.MinWidth(0))
-	framed := false
-	if hasFooter && !at.card && !directCard {
-		framed = true
+	framed := sourceFramed(hasFooter, at.card, directCard, items)
+	if framed {
 		g := portrait.GenUI
 		container.Style(
 			mygostyle.Padding(g.CardPadding), mygostyle.Radius(g.CardRadius),

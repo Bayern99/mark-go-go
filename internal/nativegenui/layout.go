@@ -1,0 +1,124 @@
+package nativegenui
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/Bayern99/mark-go-go/internal/openuilang"
+)
+
+func sourceNeedsGroup(value any) bool {
+	items := flatten(value, nil)
+	if len(items) == 0 {
+		if e, ok := value.(*openuilang.Element); ok {
+			items = []any{e}
+		} else {
+			return false
+		}
+	}
+	cards, figures, controls, comparisons := 0, 0, 0, 0
+	for _, item := range items {
+		switch kind(item) {
+		case "Card":
+			cards++
+		case "Grid", "Carousel":
+			comparisons++
+		case "Table", "Chart", "Image", "Svg":
+			figures++
+		case "Form", "Input", "TextArea", "Select", "SegmentedControl", "Slider",
+			"Checkbox", "RadioGroup", "DatePicker", "Timer", "Flashcard",
+			"Button", "IconButton", "Pressable":
+			controls++
+		case "Row":
+			if rowNeedsGroup(item) {
+				comparisons++
+			} else if sourceNeedsGroup(childProp(item, "children")) {
+				return true
+			}
+		case "Col", "Box", "Source", "Quote":
+			if sourceNeedsGroup(childProp(item, "children")) {
+				return true
+			}
+		case "List":
+			if sourceNeedsGroup(childProp(item, "items")) {
+				return true
+			}
+		case "ListItem":
+			if sourceNeedsGroup(childProp(item, "children")) {
+				return true
+			}
+		}
+	}
+	pieces := cards + figures + controls + comparisons
+	return comparisons > 0 || cards >= 2 || controls >= 2 || figures >= 2 || pieces >= 2
+}
+
+func rowNeedsGroup(value any) bool {
+	children := flatten(childProp(value, "children"), nil)
+	cards, controls := 0, 0
+	for _, child := range children {
+		switch kind(child) {
+		case "Card", "Table", "Chart", "Image", "Svg", "Grid":
+			cards++
+		case "Form", "Input", "TextArea", "Select", "SegmentedControl", "Slider",
+			"Checkbox", "RadioGroup", "DatePicker", "Timer", "Flashcard",
+			"Button", "IconButton", "Pressable":
+			controls++
+		}
+	}
+	return cards >= 2 || controls >= 2
+}
+
+func childProp(value any, name string) any {
+	e, ok := value.(*openuilang.Element)
+	if !ok || e == nil {
+		return nil
+	}
+	return props{e.Props}.value(name)
+}
+
+func sourceFramed(hasFooter, inCard, directCard bool, items []any) bool {
+	return hasFooter && !inCard && !directCard && sourceNeedsGroup(items)
+}
+
+var (
+	numericMeasure = regexp.MustCompile(`^[-+−]?[$€£¥₹]?\s?\d[\d,]*(\.\d+)?(\s*[^\d\s].{0,11})?$`)
+	missingMeasure = regexp.MustCompile(`(?i)^(n/a|—|–|-|待核|待定|未列|未列金额)?$`)
+)
+
+func tableCellLabel(value any) (string, bool) {
+	switch v := value.(type) {
+	case nil:
+		return "", true
+	case string:
+		return v, true
+	case float64:
+		return grouped(v), true
+	case []any:
+		if len(v) == 1 {
+			return tableCellLabel(v[0])
+		}
+	case *openuilang.Element:
+		if v == nil {
+			return "", true
+		}
+		p := props{v.Props}
+		switch v.Type {
+		case "Text", "Caption", "Label":
+			return p.text("text"), true
+		case "Badge":
+			return p.text("text"), true
+		case "Popover":
+			return tableCellLabel(p.value("trigger"))
+		}
+	}
+	return "", false
+}
+
+func numericColumnCell(text string) (filled bool, numeric bool) {
+	text = strings.TrimSpace(text)
+	if text == "" || missingMeasure.MatchString(text) || emptyCell.MatchString(text) {
+		return false, true
+	}
+	return true, numericCell.MatchString(text) || numericMeasure.MatchString(text)
+}

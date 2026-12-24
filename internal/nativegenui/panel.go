@@ -1390,6 +1390,37 @@ func optionMenuRow(title, label string, icon portrait.Icon, disabled bool) ui.El
 	return row
 }
 
+func drawSourceStatus(v *documentView, n Node, srcRev *ui.Signal[uint64]) {
+	_ = srcRev.Get()
+	status, missing := "", false
+	for _, id := range n.Sources {
+		ref, sec, ok := v.source(id)
+		if !ok {
+			status, missing = "Source missing", true
+		} else if ref.Hash != "" && !sec.UnchangedSince(ref.Hash) && status == "" {
+			status = "Source changed"
+		}
+	}
+	if status == "" {
+		return
+	}
+	isMissing := missing
+	dot := ui.Box().Style(
+		style.Width(portrait.GenUI.StatusDot), style.Height(portrait.GenUI.StatusDot),
+		style.Radius(portrait.Radii.Pill), style.NoShrink(true),
+		portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color {
+			if isMissing {
+				return tok.Tones.Danger.Solid
+			}
+			return tok.Tones.Warning.Solid
+		}),
+	).Role(ui.RoleStatus).Label(status)
+	if !n.Framed {
+		dot.Style(style.Position(style.Absolute), style.Top(6), style.Left(-12), style.ZIndex(1))
+	}
+	portrait.Tooltip(dot, status)
+}
+
 func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, busy bool) {
 	srcRev := v.sourceRevision()
 	noteTargetSig := v.noteTargetSignal()
@@ -1397,15 +1428,36 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 
 	owner := v.reader().owners.owner()
 	ownerHovered := ui.NewSignal(false)
+	selected := func() bool {
+		if noteTargetSig.Get() == n.ID {
+			return true
+		}
+		id := n.ComponentID
+		if id == "" {
+			id = n.ID
+		}
+		return v.refineTarget != "" && (v.refineTarget == id || v.refineTarget == n.ID)
+	}
 	if owner.Valid() {
 		owner.OnHover(ownerHovered.Set)
 		owner.Style(portrait.DynamicStyle(func(tok *portrait.Tokens) style.Attr {
-			if noteTargetSig.Get() == n.ID {
+			if !selected() {
+				return style.Attr{}
+			}
+			if n.Framed {
 				shadows := append(tok.GenUI.Card.Shadows.BoxShadows(), style.BoxShadow{X: tok.GenUI.SelectionBorder, Color: tok.Colors.Accent, Inset: true})
 				return style.Shadow(shadows[0], shadows[1:]...)
 			}
-			return style.Attr{}
+			return style.Shadow(style.BoxShadow{X: tok.GenUI.SelectionBorder, Color: tok.Colors.Accent, Inset: true})
 		}))
+		if !n.Framed {
+			owner.Style(style.Dynamic(func() style.Attr {
+				if selected() {
+					return style.Padding(0, 0, 0, portrait.Form.PadX)
+				}
+				return style.Attr{}
+			}))
+		}
 	}
 
 	ui.Dynamic(func() {
@@ -1445,8 +1497,14 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 		var ownerSize ui.Reader[ui.Size]
 		if owner.Valid() {
 			ownerSize = owner.Size()
+			top := float32(-14)
+			right := float32(innerGap)
+			if !n.Framed {
+				top = -(portrait.Sizes.Compact + 2*portrait.Form.PopoverGap + 10)
+				right = 0
+			}
 			corner.Style(
-				style.Position(style.Absolute), style.Top(-14), style.Right(innerGap), style.ZIndex(1),
+				style.Position(style.Absolute), style.Top(top), style.Right(right), style.ZIndex(1),
 				style.Dynamic(func() style.Attr {
 					if w := ownerSize.Get().Width; w > 0 {
 						return style.MaxWidth(max(0, w-innerGap))
@@ -1570,35 +1628,20 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 				})
 			})
 			ui.Dynamic(func() {
-				_ = srcRev.Get()
-				status, missing := "", false
-				for _, id := range n.Sources {
-					ref, sec, ok := v.source(id)
-					if !ok {
-						status, missing = "Source missing", true
-					} else if ref.Hash != "" && !sec.UnchangedSince(ref.Hash) && status == "" {
-						status = "Source changed"
-					}
+				if !n.Framed {
+					return
 				}
-				if status != "" {
-					isMissing := missing
-					dot := ui.Box().Style(
-						style.Width(portrait.GenUI.StatusDot), style.Height(portrait.GenUI.StatusDot),
-						style.Radius(portrait.Radii.Pill), style.NoShrink(true),
-						portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color {
-							if isMissing {
-								return tok.Tones.Danger.Solid
-							}
-							return tok.Tones.Warning.Solid
-						}),
-					).Role(ui.RoleStatus).Label(status)
-					portrait.Tooltip(dot, status)
-				}
+				drawSourceStatus(v, n, srcRev)
 			})
 		})
 	}
 
 	buildCorner()
+	if !n.Framed {
+		ui.Dynamic(func() {
+			drawSourceStatus(v, n, srcRev)
+		})
+	}
 
 	ui.Show(func() bool { return noteTargetSig.Get() == n.ID }, func() {
 		noteSig := v.noteSignal()

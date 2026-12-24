@@ -1,7 +1,9 @@
 package nativegenui
 
 import (
+	"cmp"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -19,17 +21,28 @@ const (
 	sourceLocateSection
 )
 
-const sourceCandidateLimit = 80
+const (
+	sourceCandidateLimit = 80
+	sourceNeedleLimit    = 256
+	sourceWalkLimit      = 4096
+	sourceNeedleDepth    = 64
+)
 
 type sourceHit struct {
 	start, end int
 	text       string
+	section    workspace.Section
 }
 
 type sourceLocate struct {
 	kind    int
 	section workspace.Section
 	hits    []sourceHit
+}
+
+type liveSource struct {
+	ref     Reference
+	section workspace.Section
 }
 
 func (loc sourceLocate) jump(choice int) (int, int) {
@@ -50,63 +63,92 @@ func (loc sourceLocate) excerpt(raw string, choice int) string {
 	switch loc.kind {
 	case sourceLocateUnique:
 		if len(loc.hits) == 1 {
-			return excerptAround(raw, loc.section, loc.hits[0])
+			return excerptAround(raw, hitSection(loc, loc.hits[0]), loc.hits[0])
 		}
 	case sourceLocateMultiple:
 		if choice >= 0 && choice < len(loc.hits) {
-			return excerptAround(raw, loc.section, loc.hits[choice])
+			return excerptAround(raw, hitSection(loc, loc.hits[choice]), loc.hits[choice])
 		}
 	}
 	return sourceExcerpt(raw, loc.section)
 }
 
+func hitSection(loc sourceLocate, hit sourceHit) workspace.Section {
+	if hit.section.End > hit.section.Start || hit.section.Heading != "" {
+		return hit.section
+	}
+	return loc.section
+}
+
 func locateSource(raw string, ref Reference, section workspace.Section, found bool, needles []string) sourceLocate {
-	loc := sourceLocate{section: section}
 	if !found {
+		return sourceLocate{kind: sourceLocateMissing, section: section}
+	}
+	if ref.Hash != "" && !section.UnchangedSince(ref.Hash) {
+		return sourceLocate{kind: sourceLocateStale, section: section}
+	}
+	return locateSources(raw, []liveSource{{ref: ref, section: section}}, section, true, false, needles, nil)
+}
+
+func locateSources(raw string, live []liveSource, fallback workspace.Section, found, stale bool, needles, context []string) sourceLocate {
+	loc := sourceLocate{section: fallback}
+	if loc.section.Heading == "" && len(live) > 0 {
+		loc.section = live[0].section
+	}
+	if !found && !stale {
 		loc.kind = sourceLocateMissing
 		return loc
 	}
-	if ref.Hash != "" && !section.UnchangedSince(ref.Hash) {
-		loc.kind = sourceLocateStale
+	if len(live) == 0 {
+		if stale {
+			loc.kind = sourceLocateStale
+			return loc
+		}
+		loc.kind = sourceLocateMissing
 		return loc
 	}
-	hits := locateNeedles(raw, section, needles)
+	hits := locateNeedles(raw, live, needles, context)
 	switch len(hits) {
 	case 0:
+		if stale {
+			loc.kind = sourceLocateStale
+			loc.section = fallback
+			return loc
+		}
 		loc.kind = sourceLocateSection
+		if fallback.Heading != "" || fallback.End > fallback.Start {
+			loc.section = fallback
+		}
 	case 1:
 		loc.kind = sourceLocateUnique
 		loc.hits = hits
+		loc.section = hitSection(loc, hits[0])
 	default:
 		loc.kind = sourceLocateMultiple
 		loc.hits = hits
+		loc.section = hitSection(loc, hits[0])
 	}
 	return loc
 }
 
-func locateNeedles(raw string, section workspace.Section, needles []string) []sourceHit {
-	a, b := byteAt(raw, section.Start), byteAt(raw, section.End)
-	if a > b || a > len(raw) {
-		return nil
-	}
-	body := raw[a:b]
+func locateNeedles(raw string, live []liveSource, needles, context []string) []sourceHit {
 	needles = rankedNeedles(needles)
+	if len(context) > 0 {
+		context = rankedNeedles(context)
+	}
+	notes := workspace.ExtractNotes(raw)
 	for _, needle := range needles {
-		hits := hitsOf(raw, section, body, a, needle)
+		var hits []sourceHit
+		for _, src := range live {
+			hits = append(hits, hitsInSection(raw, src.section, needle, notes)...)
+		}
 		if len(hits) == 0 {
 			continue
 		}
 		if len(hits) == 1 {
 			return hits
 		}
-		filtered := filterHits(raw, section, body, a, hits, needles, needle)
-		if len(filtered) == 1 {
-			return filtered
-		}
-		if len(filtered) > 1 {
-			return filtered
-		}
-		return hits
+		return filterHits(raw, hits, append(append([]string{}, needles...), context...), needle, notes)
 	}
 	return nil
 }
@@ -130,29 +172,50 @@ func rankedNeedles(needles []string) []string {
 			add(part)
 		}
 	}
-	for i := 0; i < len(out); i++ {
-		for j := i + 1; j < len(out); j++ {
-			if utf8.RuneCountInString(out[j]) > utf8.RuneCountInString(out[i]) {
-				out[i], out[j] = out[j], out[i]
-			}
-		}
+	type ranked struct {
+		text  string
+		runes int
+	}
+	items := make([]ranked, len(out))
+	for i, needle := range out {
+		items[i] = ranked{text: needle, runes: utf8.RuneCountInString(needle)}
+	}
+	slices.SortStableFunc(items, func(a, b ranked) int {
+		return cmp.Compare(b.runes, a.runes)
+	})
+	for i, item := range items {
+		out[i] = item.text
 	}
 	return out
 }
 
 func usefulNeedle(needle string) bool {
-	runes := 0
-	digits := false
-	for _, r := range needle {
-		runes++
-		if unicode.IsDigit(r) {
-			digits = true
+	needle = strings.TrimSpace(needle)
+	runes := []rune(needle)
+	if len(runes) < 2 {
+		return false
+	}
+	ascii := true
+	alnum := 0
+	for _, r := range runes {
+		if r > unicode.MaxASCII {
+			ascii = false
+		}
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			alnum++
 		}
 	}
-	return runes >= 2 || digits
+	if ascii && alnum < 3 {
+		return false
+	}
+	return alnum > 0 || !ascii
 }
 
-func hitsOf(raw string, section workspace.Section, body string, bodyByte int, needle string) []sourceHit {
+func hitsInSection(raw string, section workspace.Section, needle string, notes []workspace.Note) []sourceHit {
+	body, bodyByte, ok := sectionMatchBody(raw, section)
+	if !ok || needle == "" || len(body) < len(needle) {
+		return nil
+	}
 	var hits []sourceHit
 	for start := 0; start <= len(body)-len(needle); {
 		i := strings.Index(body[start:], needle)
@@ -160,43 +223,119 @@ func hitsOf(raw string, section workspace.Section, body string, bodyByte int, ne
 			break
 		}
 		at := start + i
-		if boundedHit(body, needle, at) {
-			hits = append(hits, hitAt(raw, section, bodyByte, at, at+len(needle), needle))
+		end := at + len(needle)
+		if boundedHit(body, needle, at) && !hitInNotes(bodyByte+at, bodyByte+end, notes) {
+			hits = append(hits, hitAt(raw, section, bodyByte, at, end, needle))
 		}
 		start = at + len(needle)
 	}
 	return hits
 }
 
-func boundedHit(body, needle string, at int) bool {
-	if !strings.ContainsFunc(needle, unicode.IsDigit) {
-		return true
+func sectionMatchBody(raw string, section workspace.Section) (string, int, bool) {
+	a, b := byteAt(raw, section.Start), byteAt(raw, section.End)
+	if a >= b || a > len(raw) {
+		return "", 0, false
 	}
+	if b > len(raw) {
+		b = len(raw)
+	}
+	body := raw[a:b]
+	if i := strings.IndexByte(body, '\n'); i >= 0 {
+		a += i + 1
+		if a >= b {
+			return "", a, false
+		}
+		return raw[a:b], a, true
+	}
+	return "", a, false
+}
+
+func hitInNotes(startByte, endByte int, notes []workspace.Note) bool {
+	for _, note := range notes {
+		ns, ne := note.ByteRange()
+		if startByte < ne && endByte > ns {
+			return true
+		}
+	}
+	return false
+}
+
+func boundedHit(body, needle string, at int) bool {
+	if needle == "" || at < 0 || at+len(needle) > len(body) {
+		return false
+	}
+	startRune, _ := utf8.DecodeRuneInString(needle)
+	endRune, _ := utf8.DecodeLastRuneInString(needle)
 	if at > 0 {
 		prev, _ := utf8.DecodeLastRuneInString(body[:at])
-		if unicode.IsDigit(prev) {
+		if unicode.IsDigit(startRune) && digitContinuesLeft(body[:at], prev) {
+			return false
+		}
+		if asciiAlnum(startRune) && asciiAlnum(prev) {
 			return false
 		}
 	}
 	end := at + len(needle)
 	if end < len(body) {
 		next, _ := utf8.DecodeRuneInString(body[end:])
-		if unicode.IsDigit(next) {
+		if unicode.IsDigit(endRune) && digitContinuesRight(body[end:], next) {
+			return false
+		}
+		if asciiAlnum(endRune) && asciiAlnum(next) {
 			return false
 		}
 	}
 	return true
 }
 
+func digitContinuesLeft(before string, prev rune) bool {
+	if unicode.IsDigit(prev) {
+		return true
+	}
+	if prev != ',' && prev != '.' {
+		return false
+	}
+	if before == "" {
+		return false
+	}
+	trimmed := before[:len(before)-utf8.RuneLen(prev)]
+	if trimmed == "" {
+		return false
+	}
+	earlier, _ := utf8.DecodeLastRuneInString(trimmed)
+	return unicode.IsDigit(earlier)
+}
+
+func digitContinuesRight(after string, next rune) bool {
+	if unicode.IsDigit(next) {
+		return true
+	}
+	if next != ',' && next != '.' {
+		return false
+	}
+	rest := after[utf8.RuneLen(next):]
+	if rest == "" {
+		return false
+	}
+	later, _ := utf8.DecodeRuneInString(rest)
+	return unicode.IsDigit(later)
+}
+
+func asciiAlnum(r rune) bool {
+	return r <= unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r))
+}
+
 func hitAt(raw string, section workspace.Section, bodyByte, startByte, endByte int, text string) sourceHit {
 	return sourceHit{
-		start: section.Start + utf16Length(raw[bodyByte:bodyByte+startByte]),
-		end:   section.Start + utf16Length(raw[bodyByte:bodyByte+endByte]),
-		text:  text,
+		start:   utf16Length(raw[:bodyByte+startByte]),
+		end:     utf16Length(raw[:bodyByte+endByte]),
+		text:    text,
+		section: section,
 	}
 }
 
-func filterHits(raw string, section workspace.Section, body string, bodyByte int, hits []sourceHit, needles []string, used string) []sourceHit {
+func filterHits(raw string, hits []sourceHit, needles []string, used string, notes []workspace.Note) []sourceHit {
 	var context []string
 	for _, needle := range needles {
 		if needle != used {
@@ -208,7 +347,7 @@ func filterHits(raw string, section workspace.Section, body string, bodyByte int
 	}
 	var filtered []sourceHit
 	for _, hit := range hits {
-		if hitHasContext(raw, section, body, bodyByte, hit, context) {
+		if hitHasContext(raw, hit, context, notes) {
 			filtered = append(filtered, hit)
 		}
 	}
@@ -218,30 +357,65 @@ func filterHits(raw string, section workspace.Section, body string, bodyByte int
 	return filtered
 }
 
-func hitHasContext(raw string, section workspace.Section, body string, bodyByte int, hit sourceHit, context []string) bool {
+func hitHasContext(raw string, hit sourceHit, context []string, notes []workspace.Note) bool {
+	body, bodyByte, ok := sectionMatchBody(raw, hit.section)
+	if !ok {
+		return false
+	}
 	startByte := byteAt(raw, hit.start)
 	endByte := byteAt(raw, hit.end)
 	windowStart := max(bodyByte, startByte-64)
 	windowEnd := min(bodyByte+len(body), endByte+64)
+	windowStart = alignRuneStart(raw, windowStart)
+	windowEnd = alignRuneEnd(raw, windowEnd)
 	window := raw[windowStart:windowEnd]
 	for _, needle := range context {
-		if strings.Contains(window, needle) {
-			return true
+		for start := 0; start <= len(window)-len(needle); {
+			i := strings.Index(window[start:], needle)
+			if i < 0 {
+				break
+			}
+			at := start + i
+			abs := windowStart + at
+			if boundedHit(window, needle, at) && !hitInNotes(abs, abs+len(needle), notes) {
+				return true
+			}
+			start = at + len(needle)
 		}
 	}
 	return false
 }
 
-func excerptAround(raw string, section workspace.Section, hit sourceHit) string {
-	a, b := byteAt(raw, section.Start), byteAt(raw, section.End)
-	body := raw[a:b]
-	hitStart := byteAt(raw, hit.start) - a
-	hitEnd := byteAt(raw, hit.end) - a
-	if hitStart < 0 {
-		hitStart = 0
+func alignRuneStart(raw string, at int) int {
+	if at <= 0 {
+		return 0
 	}
-	if hitEnd > len(body) {
-		hitEnd = len(body)
+	if at >= len(raw) {
+		return len(raw)
+	}
+	for at > 0 && !utf8.RuneStart(raw[at]) {
+		at--
+	}
+	return at
+}
+
+func alignRuneEnd(raw string, at int) int {
+	if at <= 0 {
+		return 0
+	}
+	if at >= len(raw) {
+		return len(raw)
+	}
+	for at < len(raw) && !utf8.RuneStart(raw[at]) {
+		at++
+	}
+	return at
+}
+
+func excerptAround(raw string, section workspace.Section, hit sourceHit) string {
+	body, hitStart, hitEnd, ok := clampedHitBody(raw, section, hit)
+	if !ok {
+		return ""
 	}
 	runes := []rune(body)
 	startRune := utf8.RuneCountInString(body[:hitStart])
@@ -267,106 +441,205 @@ func excerptAround(raw string, section workspace.Section, hit sourceHit) string 
 }
 
 func candidateSnippet(raw string, section workspace.Section, hit sourceHit) string {
+	body, hitStart, hitEnd, ok := clampedHitBody(raw, section, hit)
+	if !ok {
+		if hit.text != "" {
+			return hit.text
+		}
+		return ""
+	}
+	runes := []rune(body)
+	startRune := utf8.RuneCountInString(body[:hitStart])
+	endRune := utf8.RuneCountInString(body[:hitEnd])
+	lineFrom, lineTo := lineBounds(runes, startRune, endRune)
+	span := min(endRune-startRune, sourceCandidateLimit)
+	pad := (sourceCandidateLimit - span) / 2
+	from := max(lineFrom, startRune-pad)
+	to := min(lineTo, endRune+pad)
+	if to < from {
+		from, to = lineFrom, lineTo
+	}
+	snippet := strings.Join(strings.Fields(string(runes[from:to])), " ")
+	if from > lineFrom || from > 0 {
+		snippet = "…" + snippet
+	}
+	if to < lineTo || to < len(runes) {
+		snippet += "…"
+	}
+	if snippet == "" || snippet == "…" || snippet == "……" {
+		return hit.text
+	}
+	return snippet
+}
+
+func lineBounds(runes []rune, start, end int) (int, int) {
+	from := start
+	for from > 0 && runes[from-1] != '\n' {
+		from--
+	}
+	to := end
+	for to < len(runes) && runes[to] != '\n' {
+		to++
+	}
+	return from, to
+}
+
+func clampedHitBody(raw string, section workspace.Section, hit sourceHit) (string, int, int, bool) {
 	a, b := byteAt(raw, section.Start), byteAt(raw, section.End)
+	if a >= b || a > len(raw) {
+		return "", 0, 0, false
+	}
+	if b > len(raw) {
+		b = len(raw)
+	}
 	body := raw[a:b]
 	hitStart := byteAt(raw, hit.start) - a
 	hitEnd := byteAt(raw, hit.end) - a
 	if hitStart < 0 {
 		hitStart = 0
 	}
+	if hitEnd < 0 {
+		hitEnd = 0
+	}
+	if hitStart > len(body) {
+		hitStart = len(body)
+	}
 	if hitEnd > len(body) {
 		hitEnd = len(body)
 	}
-	runes := []rune(body)
-	startRune := utf8.RuneCountInString(body[:hitStart])
-	endRune := utf8.RuneCountInString(body[:hitEnd])
-	pad := (sourceCandidateLimit - (endRune - startRune)) / 2
-	from := max(0, startRune-pad)
-	to := min(len(runes), from+sourceCandidateLimit)
-	if to-from < sourceCandidateLimit {
-		from = max(0, to-sourceCandidateLimit)
+	if hitStart > hitEnd {
+		hitStart, hitEnd = hitEnd, hitStart
 	}
-	snippet := strings.Join(strings.Fields(string(runes[from:to])), " ")
-	if from > 0 {
-		snippet = "…" + snippet
-	}
-	if to < len(runes) {
-		snippet += "…"
-	}
-	if snippet == "" {
-		return hit.text
-	}
-	return snippet
+	return body, hitStart, hitEnd, true
 }
 
 func (v *documentView) locateNode(n Node, extra string) sourceLocate {
-	needles := v.sourceNeedles(n)
-	if extra = strings.TrimSpace(extra); extra != "" {
-		needles = append([]string{extra}, needles...)
+	extra = strings.TrimSpace(extra)
+	context := v.sourceNeedles(n)
+	needles := context
+	if extra != "" {
+		needles = []string{extra}
+		context = withoutNeedle(context, extra)
 	}
-	loc := sourceLocate{kind: sourceLocateMissing}
-	for _, id := range n.Sources {
-		ref, section, found := v.source(id)
-		next := locateSource(v.sourceText, ref, section, found, needles)
-		if next.kind == sourceLocateUnique {
-			return next
-		}
-		if loc.kind == sourceLocateMissing || (loc.kind == sourceLocateStale && next.kind != sourceLocateMissing) || (loc.kind == sourceLocateSection && next.kind == sourceLocateMultiple) {
-			loc = next
-		}
+	live, section, found, stale := v.liveSources(n.Sources)
+	loc := locateSources(v.sourceText, live, section, found, stale, needles, context)
+	if loc.section.Heading == "" && loc.section.Start == 0 && loc.section.End == 0 {
+		loc.section = section
 	}
 	return loc
 }
 
-func (v *documentView) sourceNeedles(n Node) []string {
-	var needles []string
-	add := func(text string) {
-		text = strings.TrimSpace(text)
-		if text != "" {
-			needles = append(needles, text)
+func withoutNeedle(needles []string, extra string) []string {
+	var out []string
+	for _, needle := range needles {
+		if strings.TrimSpace(needle) != extra {
+			out = append(out, needle)
 		}
 	}
-	add(n.Title)
-	add(n.Text.value)
+	return out
+}
+
+func (v *documentView) liveSources(ids []string) ([]liveSource, workspace.Section, bool, bool) {
+	var live []liveSource
+	var fallback workspace.Section
+	found := false
+	stale := false
+	for _, id := range ids {
+		ref, section, ok := v.source(id)
+		if !ok {
+			continue
+		}
+		if !found {
+			fallback = section
+			found = true
+		}
+		if ref.Hash != "" && !section.UnchangedSince(ref.Hash) {
+			stale = true
+			if fallback.Heading == "" {
+				fallback = section
+			}
+			continue
+		}
+		live = append(live, liveSource{ref: ref, section: section})
+	}
+	return live, fallback, found, stale
+}
+
+func (v *documentView) sourceNeedles(n Node) []string {
+	var needles []string
+	budget := sourceWalkLimit
+	v.collectNodeNeedles(n, map[string]bool{}, 0, &needles, &budget)
+	if len(needles) > sourceNeedleLimit {
+		needles = needles[:sourceNeedleLimit]
+	}
+	return needles
+}
+
+func (v *documentView) collectNodeNeedles(n Node, visited map[string]bool, depth int, needles *[]string, budget *int) {
+	if depth > sourceNeedleDepth || *budget <= 0 || len(*needles) >= sourceNeedleLimit {
+		return
+	}
+	*budget--
+	if n.ID != "" {
+		if visited[n.ID] {
+			return
+		}
+		visited[n.ID] = true
+	}
+	addNeedle(needles, n.Title)
+	addNeedle(needles, n.Text.value)
 	for _, item := range n.Items {
-		add(itemText(item))
+		addNeedle(needles, itemText(item))
 	}
 	for _, metric := range n.Metrics {
-		add(metric.Label)
-		add(metric.Value)
-		add(metric.Unit)
+		addNeedle(needles, metric.Label)
+		addNeedle(needles, metric.Value)
 		if metric.Value != "" && metric.Unit != "" {
-			add(metric.Value + metric.Unit)
-			add(metric.Value + " " + metric.Unit)
+			addNeedle(needles, metric.Value+metric.Unit)
+			addNeedle(needles, metric.Value+" "+metric.Unit)
 		}
 	}
 	for _, row := range n.Rows {
-		add(strings.Join(row, " "))
+		addNeedle(needles, strings.Join(row, " "))
 		for _, cell := range row {
-			add(cell)
+			addNeedle(needles, cell)
 		}
 	}
 	for _, event := range n.Events {
-		add(event.When)
-		add(event.Title)
-		add(event.Detail)
+		addNeedle(needles, event.When)
+		addNeedle(needles, event.Title)
+		addNeedle(needles, event.Detail)
 	}
 	if surface := v.reader(); surface != nil && surface.surface != nil {
 		if el := v.sourceElement(n); el != nil {
-			collectElementNeedles(el, &needles)
+			collectElementNeedles(el, needles, map[*openuilang.Element]bool{}, budget)
 		} else if n.ID != "" {
 			if node, ok := surface.surface.Nodes[n.ID]; ok {
-				add(node.Title)
-				add(node.Text.value)
+				addNeedle(needles, node.Title)
+				addNeedle(needles, node.Text.value)
 			}
 		}
 		for _, child := range n.Children.IDs {
 			if node, ok := surface.surface.Nodes[child]; ok {
-				needles = append(needles, v.sourceNeedles(node)...)
+				v.collectNodeNeedles(node, visited, depth+1, needles, budget)
+			}
+		}
+		if n.Child != "" {
+			if node, ok := surface.surface.Nodes[n.Child]; ok {
+				v.collectNodeNeedles(node, visited, depth+1, needles, budget)
 			}
 		}
 	}
-	return needles
+}
+
+func addNeedle(needles *[]string, text string) {
+	if len(*needles) >= sourceNeedleLimit {
+		return
+	}
+	text = strings.TrimSpace(text)
+	if text != "" {
+		*needles = append(*needles, text)
+	}
 }
 
 func itemText(raw []byte) string {
@@ -407,11 +680,14 @@ func (v *documentView) sourceElement(n Node) *openuilang.Element {
 		}
 	}
 	var found *openuilang.Element
+	seen := map[*openuilang.Element]bool{}
+	budget := sourceWalkLimit
 	var walk func(any)
 	walk = func(value any) {
-		if found != nil {
+		if found != nil || budget <= 0 {
 			return
 		}
+		budget--
 		switch item := value.(type) {
 		case []any:
 			for _, child := range item {
@@ -422,9 +698,10 @@ func (v *documentView) sourceElement(n Node) *openuilang.Element {
 				walk(item.Values[key])
 			}
 		case *openuilang.Element:
-			if item == nil {
+			if item == nil || seen[item] {
 				return
 			}
+			seen[item] = true
 			if item.Type == "Source" && sourceIDsEqual(item, n.Sources) {
 				found = item
 				return
@@ -465,83 +742,140 @@ func elementAtPath(tree *openuilang.Element, path string) *openuilang.Element {
 	if tree == nil || path == "" {
 		return nil
 	}
-	var found *openuilang.Element
-	var visit func(value any, at string)
-	visit = func(value any, at string) {
-		if found != nil {
-			return
+	if path == "root" {
+		return tree
+	}
+	if !strings.HasPrefix(path, "root/") {
+		return nil
+	}
+	current := any(tree)
+	for _, part := range strings.Split(strings.TrimPrefix(path, "root/"), "/") {
+		current = childAtPath(current, part)
+		if current == nil {
+			return nil
 		}
-		if at == path {
-			if el, ok := value.(*openuilang.Element); ok {
-				found = el
-			}
-			return
+	}
+	el, _ := current.(*openuilang.Element)
+	return el
+}
+
+func childAtPath(value any, part string) any {
+	switch v := value.(type) {
+	case []any:
+		return indexedChild(flatten(v, nil), part)
+	case *openuilang.Element:
+		if v == nil || v.Props == nil {
+			return nil
 		}
-		switch v := value.(type) {
-		case []any:
-			for i, item := range flatten(v, nil) {
-				visit(item, at+"/"+strconv.Itoa(i))
+		switch v.Type {
+		case "Col", "Grid", "Card", "Form", "Pressable", "Carousel", "Source", "Row", "Box", "ListItem":
+			return indexedChild(flatten(v.Props.Values["children"], nil), part)
+		case "List":
+			return indexedChild(flatten(v.Props.Values["items"], nil), part)
+		case "Flashcard":
+			if part == "front" || part == "back" {
+				return v.Props.Values[part]
 			}
-		case *openuilang.Element:
-			if v == nil || v.Props == nil {
-				return
-			}
-			switch v.Type {
-			case "Col", "Grid", "Card", "Form", "Pressable", "Carousel", "Source", "Row":
-				for i, item := range flatten(v.Props.Values["children"], nil) {
-					visit(item, at+"/"+strconv.Itoa(i))
-				}
+		case "Popover":
+			if part == "trigger" || part == "content" {
+				return v.Props.Values[part]
 			}
 		}
 	}
-	visit(tree, "root")
-	return found
+	return nil
 }
 
-func collectElementNeedles(value any, needles *[]string) {
+func indexedChild(items []any, part string) any {
+	i, err := strconv.Atoi(part)
+	if err != nil || i < 0 || i >= len(items) {
+		return nil
+	}
+	return items[i]
+}
+
+func collectElementNeedles(value any, needles *[]string, seen map[*openuilang.Element]bool, budget *int) {
+	if *budget <= 0 || len(*needles) >= sourceNeedleLimit {
+		return
+	}
+	*budget--
 	switch v := value.(type) {
 	case string:
-		if text := strings.TrimSpace(v); text != "" {
-			*needles = append(*needles, text)
-		}
-	case float64:
-		*needles = append(*needles, strconv.FormatFloat(v, 'f', -1, 64))
+		addNeedle(needles, v)
 	case []any:
 		var cells []string
 		for _, item := range v {
 			if text, ok := item.(string); ok {
 				cells = append(cells, text)
 			}
-			collectElementNeedles(item, needles)
+			collectElementNeedles(item, needles, seen, budget)
 		}
 		if joined := strings.TrimSpace(strings.Join(cells, " ")); joined != "" && len(cells) > 1 {
-			*needles = append(*needles, joined)
+			addNeedle(needles, joined)
 		}
 	case *openuilang.Object:
-		for _, key := range v.Keys {
-			if skipNeedleProp(key) {
-				continue
-			}
-			collectElementNeedles(v.Values[key], needles)
-		}
+		collectObjectNeedles(v, needles, seen, budget)
 	case *openuilang.Element:
-		if v == nil {
+		if v == nil || seen[v] {
+			return
+		}
+		seen[v] = true
+		if v.Props == nil {
 			return
 		}
 		if v.Type == "Source" {
-			if v.Props != nil {
-				collectElementNeedles(v.Props.Values["children"], needles)
-			}
+			collectElementNeedles(v.Props.Values["children"], needles, seen, budget)
 			return
 		}
-		collectElementNeedles(v.Props, needles)
+		for _, key := range contentNeedleProps(v.Type) {
+			collectElementNeedles(v.Props.Values[key], needles, seen, budget)
+		}
+		collectElementNeedles(v.Props.Values["children"], needles, seen, budget)
+		collectElementNeedles(v.Props.Values["items"], needles, seen, budget)
+		collectElementNeedles(v.Props.Values["front"], needles, seen, budget)
+		collectElementNeedles(v.Props.Values["back"], needles, seen, budget)
+		collectElementNeedles(v.Props.Values["trigger"], needles, seen, budget)
+		collectElementNeedles(v.Props.Values["content"], needles, seen, budget)
+		collectElementNeedles(v.Props.Values["options"], needles, seen, budget)
 	}
 }
 
-func skipNeedleProp(name string) bool {
-	switch name {
-	case "sources", "size", "gap", "padding", "align", "justify", "variant", "look", "color", "format", "direction", "wrap", "weight":
-		return true
+func collectObjectNeedles(v *openuilang.Object, needles *[]string, seen map[*openuilang.Element]bool, budget *int) {
+	if v == nil {
+		return
 	}
-	return false
+	for _, key := range []string{"label", "title", "text", "description", "name", "cite", "hint", "alt", "code"} {
+		if value, ok := v.Values[key]; ok {
+			collectElementNeedles(value, needles, seen, budget)
+		}
+	}
+}
+
+func contentNeedleProps(kind string) []string {
+	switch kind {
+	case "Title", "Text", "Caption", "Label", "Badge", "Markdown", "SvgText":
+		return []string{"text"}
+	case "Quote":
+		return []string{"text", "cite"}
+	case "Link":
+		return []string{"text"}
+	case "ListItem":
+		return []string{"title", "description", "marker"}
+	case "Code":
+		return []string{"code"}
+	case "Table":
+		return []string{"columns", "rows"}
+	case "Button", "IconButton", "Checkbox", "DatePicker", "Input", "RadioGroup", "Select", "TextArea", "Timer":
+		return []string{"label"}
+	case "Slider":
+		return []string{"label", "unit"}
+	case "Flashcard":
+		return []string{"hint"}
+	case "Image":
+		return []string{"alt"}
+	case "Svg":
+		return []string{"label"}
+	case "SegmentedControl":
+		return []string{"options"}
+	}
+	return nil
 }

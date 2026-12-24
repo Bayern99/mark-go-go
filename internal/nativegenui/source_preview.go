@@ -11,9 +11,11 @@ import (
 )
 
 type sourcePreviewState struct {
-	key, cardID string
-	open        bool
-	choice      int
+	key, cardID      string
+	open             bool
+	choice           int
+	hitStart, hitEnd int
+	hitText          string
 }
 
 type sourceExcerptKey struct {
@@ -97,6 +99,7 @@ func (v *documentView) drawSourcePreview() {
 		}
 		needles := v.sourceNeedles(target.node)
 		loc := locateSource(v.sourceText, ref, section, found, needles)
+		activeChoice := state.activeChoice(loc)
 		pane := v.paneBoundsPeek()
 		width := min(portrait.Form.PopoverWide, max(0, pane.W-2*portrait.Shell.PageInset))
 		above, maxHeight := notePopoverRoom(pane, anchor)
@@ -134,27 +137,29 @@ func (v *documentView) drawSourcePreview() {
 						portrait.Type.Meta.Apply(ui.Text("Section only")).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink3 }))
 					}
 					if loc.kind == sourceLocateMultiple {
-						portrait.Type.Meta.Apply(ui.Text(strconv.Itoa(len(loc.hits)) + " matches")).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink3 }))
+						portrait.Type.Meta.Apply(ui.Text(strconv.Itoa(len(loc.hits)) + " matches — choose one")).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink3 }))
 						for i, hit := range loc.hits {
 							choice := i
-							label := candidateSnippet(v.sourceText, section, hit)
-							name := "Match " + strconv.Itoa(i+1)
+							hit := hit
+							label := candidateSnippet(v.sourceText, hitSection(loc, hit), hit)
+							name := "Match " + strconv.Itoa(i+1) + ": " + label
 							btn := portrait.ButtonWith(label, name, portrait.ButtonSpec{
-								Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact,
+								Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Selected: activeChoice == choice, NoTooltip: true,
 							})
 							btn.OnClick(func() {
 								next := v.previewSource
 								next.choice = choice
+								next.hitStart, next.hitEnd, next.hitText = hit.start, hit.end, hit.text
 								v.setPreviewSource(next)
 							})
 						}
 					}
-					if loc.kind != sourceLocateMultiple || state.choice >= 0 {
-						portrait.Type.Small.Apply(ui.Text(v.excerpt(target.key, loc, state.choice))).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink2 })).Selectable()
+					if loc.kind != sourceLocateMultiple || activeChoice >= 0 {
+						portrait.Type.Small.Apply(ui.Text(v.excerpt(target.key, loc, activeChoice))).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink2 })).Selectable()
 					}
 				}
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(portrait.Form.Gap), s.Align(s.Center)).Children(func() {
-					jumpReady := found && (loc.kind != sourceLocateMultiple || state.choice >= 0)
+					jumpReady := found && (loc.kind != sourceLocateMultiple || activeChoice >= 0)
 					openMarkdown := portrait.ButtonWith("Open in Markdown", "Open in Markdown", portrait.ButtonSpec{
 						Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact, Disabled: !jumpReady,
 					})
@@ -163,7 +168,7 @@ func (v *documentView) drawSourcePreview() {
 							return
 						}
 						highlightCard(v.reader(), target.node)
-						start, end := loc.jump(state.choice)
+						start, end := loc.jump(activeChoice)
 						jump := section
 						jump.Start, jump.End = start, end
 						v.openSourceInMarkdown(jump)
@@ -190,6 +195,17 @@ func (v *documentView) openSourceInMarkdown(section workspace.Section) {
 	}
 }
 
+func (state sourcePreviewState) activeChoice(loc sourceLocate) int {
+	if loc.kind != sourceLocateMultiple || state.choice < 0 || state.choice >= len(loc.hits) {
+		return -1
+	}
+	hit := loc.hits[state.choice]
+	if hit.start != state.hitStart || hit.end != state.hitEnd || hit.text != state.hitText {
+		return -1
+	}
+	return state.choice
+}
+
 func sourcePreviewTargetForKey(targets []sourcePreviewTarget, key string) *sourcePreviewTarget {
 	for i := range targets {
 		if targets[i].key == key {
@@ -207,7 +223,7 @@ func (v *documentView) excerpt(source string, loc sourceLocate, choice int) stri
 	}
 	excerpt := ""
 	if v.excerptSource != nil {
-		excerpt = v.excerptSource(v.sourceText, loc.section)
+		excerpt = v.excerptSource(v.sourceText, loc, choice)
 	} else {
 		excerpt = loc.excerpt(v.sourceText, choice)
 	}

@@ -1,0 +1,44 @@
+{
+  "a2ui": [
+    {
+      "createSurface": {
+        "catalogId": "markgogo.dev:genui/v3",
+        "components": [
+          "root = Col([title, lead, switcher, table, rule])",
+          "title = Title(\"按施工预算比较三家\", \"xl\")",
+          "$budget = \"15000\"",
+          "lead = Source([\"scope\", \"jia\", \"yi\", \"bing\"], [Text($budget == \"17000\" ? \"17,000 元内可确认符合的是甲和丙。乙缺调试价，仍待核。改回 15,000 元时，丙会重新超出。\" : \"15,000 元内可确认符合的是甲。乙缺调试价，丙超出 1,000 元。预算改到 17,000 元时，丙转为符合，乙仍待核。\"), Quote(\"施工预算上限为 15,000 元，计算布线、安装和调试，不含设备。另有待讨论的 17,000 元预算方案。\", \"范围\")])",
+          "switcher = Source([\"scope\"], [SegmentedControl($budget, [{value:\"15000\",label:\"15,000 元\"},{value:\"17000\",label:\"17,000 元\"}])])",
+          "table = Source([\"jia\", \"yi\", \"bing\", \"scope\"], [Card([Title(\"同一尺度：施工合计，不含设备\", \"md\"), Table([\"方案\", \"施工合计（元）\", \"相对当前预算\", \"结论\"], [[\"甲方案\", \"14,000\", $budget == \"17000\" ? \"低于上限 3,000\" : \"低于上限 1,000\", \"符合\"], [\"乙方案\", \"待核\", \"已知 9,000，调试价未列\", \"待核\"], [\"丙方案\", \"16,000\", $budget == \"17000\" ? \"低于上限 1,000\" : \"超出 1,000\", $budget == \"17000\" ? \"符合\" : \"超出\"]]), Text($budget == \"17000\" ? \"行序保持甲、乙、丙。变化项：丙由超出转为符合。\" : \"行序保持甲、乙、丙。当前没有因预算切换产生的变化项。\")])])",
+          "rule = Source([\"scope\", \"yi\"], [Quote(\"施工预算上限为 15,000 元，计算布线、安装和调试，不含设备。\", \"范围\"), Quote(\"调试费用另计，未列金额。\", \"乙方案\")])"
+        ],
+        "surfaceId": "view"
+      },
+      "version": "1.0"
+    }
+  ],
+  "language": "openui-lang/1.0",
+  "sources": {
+    "bing": {
+      "hash": "fnv1a32:e8f7c0ab",
+      "heading": "丙方案",
+      "occurrence": 1
+    },
+    "jia": {
+      "hash": "fnv1a32:8b7fcddd",
+      "heading": "甲方案",
+      "occurrence": 1
+    },
+    "scope": {
+      "hash": "fnv1a32:86fdfb6a",
+      "heading": "范围",
+      "occurrence": 1
+    },
+    "yi": {
+      "hash": "fnv1a32:e4881aff",
+      "heading": "乙方案",
+      "occurrence": 1
+    }
+  },
+  "version": 3
+}

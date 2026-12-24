@@ -1,0 +1,45 @@
+{
+  "a2ui": [
+    {
+      "createSurface": {
+        "catalogId": "markgogo.dev:genui/v3",
+        "components": [
+          "root = Col([title, lead, switcher, table, why])",
+          "title = Title(\"预算改到备选值会改变丙\", \"xl\")",
+          "$budget = \"15000\"",
+          "$who = \"bing\"",
+          "lead = Source([\"scope\", \"jia\", \"yi\", \"bing\"], [Text($budget == \"17000\" ? \"改到 17,000 元后，丙转为符合；甲仍符合，乙仍待核。可继续查看丙，结论已按新预算更新。\" : \"当前按 15,000 元：甲符合，丙超出 1,000 元，乙待核。切换到 17,000 元只改变丙。\"), Quote(\"施工预算上限为 15,000 元，计算布线、安装和调试，不含设备。另有待讨论的 17,000 元预算方案。\", \"范围\")])",
+          "switcher = Source([\"scope\"], [SegmentedControl($budget, [{value:\"15000\",label:\"15,000 元\"},{value:\"17000\",label:\"17,000 元\"}])])",
+          "table = Source([\"jia\", \"yi\", \"bing\", \"scope\"], [Card([Title(\"同一尺度：施工合计，不含设备\", \"md\"), Table([\"方案\", \"施工合计（元）\", \"相对当前预算\", \"结论\", \"变化\"], [[\"甲方案\", \"14,000\", $budget == \"17000\" ? \"低于上限 3,000\" : \"低于上限 1,000\", \"符合\", \"未变\"], [\"乙方案\", \"待核\", \"已知 9,000，调试价未列\", \"待核\", \"未变\"], [\"丙方案\", \"16,000\", $budget == \"17000\" ? \"低于上限 1,000\" : \"超出 1,000\", $budget == \"17000\" ? \"符合\" : \"超出\", $budget == \"17000\" ? \"由超出转为符合\" : \"未变\"]]), SegmentedControl($who, [{value:\"jia\",label:\"查看甲\"},{value:\"yi\",label:\"查看乙\"},{value:\"bing\",label:\"查看丙\"}])])])",
+          "why = $who == \"yi\" ? Source([\"yi\"], [Card([Title(\"乙为什么待核\", \"md\"), Quote(\"调试费用另计，未列金额。\", \"乙方案\"), Text(\"已知布线与安装合计 9,000 元，不能把缺价当成 0。\")])]) : $who == \"jia\" ? Source([\"jia\"], [Card([Title(\"甲的施工合计\", \"md\"), Quote(\"设备 88,000 元，布线 6,000 元，安装 5,000 元，调试 3,000 元。\", \"甲方案\"), Text(\"施工合计 14,000 元。两种预算下都符合。\")])]) : Source([\"bing\"], [Card([Title(\"丙的施工合计\", \"md\"), Quote(\"设备 80,000 元，布线 8,000 元，安装 4,000 元，调试 4,000 元。\", \"丙方案\"), Text(\"施工合计 16,000 元。\"), Text($budget == \"17000\" ? \"相对 17,000 元上限，丙符合。\" : \"相对 15,000 元上限，丙超出 1,000 元。\")])])"
+        ],
+        "surfaceId": "view"
+      },
+      "version": "1.0"
+    }
+  ],
+  "language": "openui-lang/1.0",
+  "sources": {
+    "bing": {
+      "hash": "fnv1a32:e8f7c0ab",
+      "heading": "丙方案",
+      "occurrence": 1
+    },
+    "jia": {
+      "hash": "fnv1a32:8b7fcddd",
+      "heading": "甲方案",
+      "occurrence": 1
+    },
+    "scope": {
+      "hash": "fnv1a32:86fdfb6a",
+      "heading": "范围",
+      "occurrence": 1
+    },
+    "yi": {
+      "hash": "fnv1a32:e4881aff",
+      "heading": "乙方案",
+      "occurrence": 1
+    }
+  },
+  "version": 3
+}

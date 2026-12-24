@@ -1,0 +1,36 @@
+{
+  "a2ui": [
+    {
+      "createSurface": {
+        "catalogId": "markgogo.dev:genui/v3",
+        "components": [
+          "root = Col([title, lead, evidence])",
+          "title = Title(\"不能写成阅读速度提高了 28.4%\", \"xl\")",
+          "lead = Source([\"summary\", \"method\"], [Text(\"不可以。报告中的 28.4% 是六次平均生成耗时的降幅，计时在读者阅读之前结束，本轮没有组织真人阅读速度实验。\"), Quote(\"每组六次的平均生成耗时从 30.68 秒降到 21.96 秒，降幅 28.4%。本轮没有组织真人阅读速度实验。\", \"汇总\"), Quote(\"计时在读者后续阅读操作之前结束。\", \"测量方法\")])",
+          "evidence = Source([\"summary\"], [Card([Title(\"依据\", \"md\"), Source([\"summary\"], [Text(\"30.68 秒\")]), Source([\"summary\"], [Text(\"21.96 秒\")]), Source([\"summary\"], [Text(\"28.4%\")]), Source([\"method\"], [Text(\"计时从 run.start 到 run.end，包括 ACP 配置、模型和工具往返、校验与原子提交。\")]), Source([\"summary\"], [Text(\"本轮没有组织真人阅读速度实验。\")])])])"
+        ],
+        "surfaceId": "view"
+      },
+      "version": "1.0"
+    }
+  ],
+  "language": "openui-lang/1.0",
+  "sources": {
+    "method": {
+      "hash": "fnv1a32:b799af05",
+      "heading": "测量方法",
+      "occurrence": 1
+    },
+    "parts": {
+      "hash": "fnv1a32:2b952290",
+      "heading": "分项耗时",
+      "occurrence": 1
+    },
+    "summary": {
+      "hash": "fnv1a32:f7f566a8",
+      "heading": "汇总",
+      "occurrence": 1
+    }
+  },
+  "version": 3
+}

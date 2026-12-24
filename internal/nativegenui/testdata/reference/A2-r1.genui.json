@@ -1,0 +1,40 @@
+{
+  "a2ui": [
+    {
+      "createSurface": {
+        "catalogId": "markgogo.dev:genui/v3",
+        "components": [
+          "root = Col([title, lead, switcher, detail, formula, overall])",
+          "title = Title(\"三项任务都缩短了生成耗时\", \"xl\")",
+          "$unit = \"pct\"",
+          "lead = Source([\"summary\", \"parts\"], [Text($unit == \"pct\" ? \"按降幅比较：文件路由与别名改善最大。整体平均生成耗时下降 28.4%。改看节省秒数时，最大项仍是文件路由与别名。\" : \"按节省秒数比较：文件路由与别名节省最多。整体平均节省 8.72 秒。改看降幅时，最大项仍是文件路由与别名。\"), Quote(\"每组六次的平均生成耗时从 30.68 秒降到 21.96 秒，降幅 28.4%。\", \"汇总\")])",
+          "switcher = Source([\"summary\"], [SegmentedControl($unit, [{value:\"pct\",label:\"降幅\"},{value:\"sec\",label:\"节省秒数\"}])])",
+          "detail = Source([\"parts\"], [Card([Title(\"三项对照\", \"md\"), Table([\"任务\", \"原均值（秒）\", \"优化后（秒）\", $unit == \"pct\" ? \"降幅\" : \"节省（秒）\"], [[\"测试统计\", \"19.67\", \"17.78\", $unit == \"pct\" ? @Format(@Percent(19.67 - 17.78, 19.67), \"percent\", 1) : @Format(19.67 - 17.78, \"number\", 2)], [\"文件路由与别名\", \"34.16\", \"20.46\", $unit == \"pct\" ? @Format(@Percent(34.16 - 20.46, 34.16), \"percent\", 1) : @Format(34.16 - 20.46, \"number\", 2)], [\"官方文档与实现差异\", \"38.20\", \"27.64\", $unit == \"pct\" ? @Format(@Percent(38.20 - 27.64, 38.20), \"percent\", 1) : @Format(38.20 - 27.64, \"number\", 2)]])])])",
+          "formula = Source([\"parts\"], [Card([Title(\"公式和原值\", \"md\"), Text($unit == \"pct\" ? \"降幅 =（原均值 − 优化后均值）÷ 原均值。\" : \"节省秒数 = 原均值 − 优化后均值。\"), Text(\"测试统计\"), Source([\"parts\"], [Text(\"19.67\")]), Source([\"parts\"], [Text(\"17.78\")]), Source([\"parts\"], [Text($unit == \"pct\" ? @Format(@Percent(19.67 - 17.78, 19.67), \"percent\", 1) : @Format(19.67 - 17.78, \"number\", 2) + \" 秒\")]), Text(\"文件路由与别名\"), Source([\"parts\"], [Text(\"34.16\")]), Source([\"parts\"], [Text(\"20.46\")]), Source([\"parts\"], [Text($unit == \"pct\" ? @Format(@Percent(34.16 - 20.46, 34.16), \"percent\", 1) : @Format(34.16 - 20.46, \"number\", 2) + \" 秒\")]), Text(\"官方文档与实现差异\"), Source([\"parts\"], [Text(\"38.20\")]), Source([\"parts\"], [Text(\"27.64\")]), Source([\"parts\"], [Text($unit == \"pct\" ? @Format(@Percent(38.20 - 27.64, 38.20), \"percent\", 1) : @Format(38.20 - 27.64, \"number\", 2) + \" 秒\")])])])",
+          "overall = Source([\"summary\"], [Card([Title(\"整体变化\", \"md\"), Quote(\"每组六次的平均生成耗时从 30.68 秒降到 21.96 秒，降幅 28.4%。\", \"汇总\"), Source([\"summary\"], [Text(\"30.68\")]), Source([\"summary\"], [Text(\"21.96\")]), Text(\"复算节省 8.72 秒，降幅 28.4%，与汇总一致。\")])])"
+        ],
+        "surfaceId": "view"
+      },
+      "version": "1.0"
+    }
+  ],
+  "language": "openui-lang/1.0",
+  "sources": {
+    "method": {
+      "hash": "fnv1a32:b799af05",
+      "heading": "测量方法",
+      "occurrence": 1
+    },
+    "parts": {
+      "hash": "fnv1a32:2b952290",
+      "heading": "分项耗时",
+      "occurrence": 1
+    },
+    "summary": {
+      "hash": "fnv1a32:f7f566a8",
+      "heading": "汇总",
+      "occurrence": 1
+    }
+  },
+  "version": 3
+}

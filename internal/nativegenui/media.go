@@ -482,8 +482,20 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 					continue
 				}
 				filled++
-				numeric[i] = numeric[i] && numericCell.MatchString(strings.TrimSpace(value))
-			case *openuilang.Element, []any:
+				numeric[i] = numeric[i] && tableNumericPattern().MatchString(strings.TrimSpace(value))
+			case *openuilang.Element:
+				if text, ok := tableCellText(value); ok {
+					widest = max(widest, len([]rune(text)))
+					if emptyCell.MatchString(strings.TrimSpace(text)) {
+						continue
+					}
+					filled++
+					numeric[i] = numeric[i] && tableNumericPattern().MatchString(strings.TrimSpace(text))
+					continue
+				}
+				widest = max(widest, 14)
+				sortable[i] = false
+			case []any:
 				widest = max(widest, 14)
 				sortable[i] = false
 			default:
@@ -495,6 +507,10 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 		weights[i] = float32(min(max(widest, 6), 28))
 	}
 	head := textStyle{size: 13, weight: 500, color: mygostyle.Palette.TextMuted}
+	headers := make([]string, len(columns))
+	for i, name := range columns {
+		headers[i] = tableHeaderLabel(name, rows, i)
+	}
 	body := func(column int) textStyle {
 		st := textStyle{size: 14, line: 1.5, color: mygostyle.Palette.Text}
 		if numeric[column] {
@@ -506,8 +522,8 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 	rigidWidths := map[string]*ui.Signal[float32]{}
 	baseWidths := make([]float32, len(columns))
 	hasRigid := false
-	for i, name := range columns {
-		least := r.fitted(name, head).least
+	for i := range columns {
+		least := r.fitted(headers[i], head).least
 		for n, row := range rows {
 			switch content, text := contentOf(cell(row, i)); content {
 			case writtenCell:
@@ -569,7 +585,7 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 					sortableHeader := role == ui.RoleColumnHeader && sortable[i]
 					var slot ui.Element
 					if sortableHeader {
-						slot = ui.ButtonBase().Key(i).Role(role).Description("Sort by " + columns[i] + ": ascending, descending, then original order.")
+						slot = ui.ButtonBase().Key(i).Role(role).Description("Sort by " + headers[i] + ": ascending, descending, then original order.")
 					} else {
 						slot = ui.Column().Key(i).Role(role)
 					}
@@ -639,11 +655,11 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 		ui.Column().Key("head").Style(mygostyle.Background(mygostyle.Palette.Text.Alpha(0.03))).Children(func() {
 			strip("header", ui.RoleColumnHeader, func(i int) {
 				if !sortable[i] {
-					name := head.apply(ui.Text(columns[i]))
-					if r.fitted(columns[i], head).whole {
-						name.Style(mygostyle.NoWrap(true))
-					} else {
+					name := head.apply(ui.Text(headers[i]))
+					if tableHeaderWraps(headers[i], r.fitted(headers[i], head), at.compact) {
 						name.Style(mygostyle.Wrap(true))
+					} else {
+						name.Style(mygostyle.NoWrap(true))
 					}
 					return
 				}
@@ -657,11 +673,11 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 				}
 				content := ui.Row().Style(mygostyle.Gap(4), mygostyle.MinWidth(0), mygostyle.MaxWidth(mygostyle.Percent(100)))
 				content.Children(func() {
-					name := head.apply(ui.Text(columns[i]))
-					if r.fitted(columns[i], head).whole {
-						name.Style(mygostyle.NoWrap(true))
-					} else {
+					name := head.apply(ui.Text(headers[i]))
+					if tableHeaderWraps(headers[i], r.fitted(headers[i], head), at.compact) {
 						name.Style(mygostyle.Wrap(true))
+					} else {
+						name.Style(mygostyle.NoWrap(true))
 					}
 					head.apply(ui.Text(mark)).AccessHidden(true)
 				})

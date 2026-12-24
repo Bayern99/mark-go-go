@@ -1968,7 +1968,7 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 	directCard := !at.card && len(items) == 1 && kind(items[0]) == "Card"
 	container := ui.Column().Key(path).Ref(&r.state(path).frame).Style(mygostyle.MinWidth(0))
 	framed := false
-	if hasFooter && !at.card && !directCard {
+	if hasFooter && !at.card && !directCard && (!layoutConvergesSource() || sourceNeedsGroup(items)) {
 		framed = true
 		g := portrait.GenUI
 		container.Style(

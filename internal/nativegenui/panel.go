@@ -65,6 +65,7 @@ type documentView struct {
 	optionsSig       *ui.Signal[bool]
 	failureOpenSig   *ui.Signal[bool]
 	noteTargetSig    *ui.Signal[string]
+	refineTargetSig  *ui.Signal[string]
 	noteSig          *ui.Signal[string]
 	noteErrorSig     *ui.Signal[string]
 	previewSourceSig *ui.Signal[sourcePreviewState]
@@ -148,6 +149,20 @@ func (v *documentView) noteTargetSignal() *ui.Signal[string] {
 		v.noteTargetSig = ui.NewSignal(v.noteTarget)
 	}
 	return v.noteTargetSig
+}
+
+func (v *documentView) refineTargetSignal() *ui.Signal[string] {
+	if v.refineTargetSig == nil {
+		v.refineTargetSig = ui.NewSignal(v.refineTarget)
+	}
+	return v.refineTargetSig
+}
+
+func (v *documentView) setRefineTarget(target string) {
+	v.refineTarget = target
+	if v.refineTargetSig != nil {
+		v.refineTargetSig.Set(target)
+	}
 }
 
 func (v *documentView) setNoteTarget(target string) {
@@ -1390,7 +1405,7 @@ func optionMenuRow(title, label string, icon portrait.Icon, disabled bool) ui.El
 	return row
 }
 
-func drawSourceStatus(v *documentView, n Node, srcRev *ui.Signal[uint64]) {
+func drawSourceStatus(v *documentView, n Node, srcRev *ui.Signal[uint64], owner ui.Element) {
 	_ = srcRev.Get()
 	status, missing := "", false
 	for _, id := range n.Sources {
@@ -1416,7 +1431,13 @@ func drawSourceStatus(v *documentView, n Node, srcRev *ui.Signal[uint64]) {
 		}),
 	).Role(ui.RoleStatus).Label(status)
 	if !n.Framed {
-		dot.Style(style.Position(style.Absolute), style.Top(6), style.Left(-12), style.ZIndex(1))
+		left := float32(-12)
+		if owner.Valid() {
+			if x := owner.Bounds().X; x > 0 && x < readingPadding-0.5 {
+				left = 0
+			}
+		}
+		dot.Style(style.Position(style.Absolute), style.Top(6), style.Left(left), style.ZIndex(1))
 	}
 	portrait.Tooltip(dot, status)
 }
@@ -1428,6 +1449,8 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 
 	owner := v.reader().owners.owner()
 	ownerHovered := ui.NewSignal(false)
+	cornerHovered := ui.NewSignal(false)
+	refineTargetSig := v.refineTargetSignal()
 	selected := func() bool {
 		if noteTargetSig.Get() == n.ID {
 			return true
@@ -1436,19 +1459,23 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 		if id == "" {
 			id = n.ID
 		}
-		return v.refineTarget != "" && (v.refineTarget == id || v.refineTarget == n.ID)
+		target := refineTargetSig.Get()
+		return target != "" && (target == id || target == n.ID)
 	}
 	if owner.Valid() {
 		owner.OnHover(ownerHovered.Set)
 		owner.Style(portrait.DynamicStyle(func(tok *portrait.Tokens) style.Attr {
-			if !selected() {
-				return style.Attr{}
+			if selected() {
+				if n.Framed {
+					shadows := append(tok.GenUI.Card.Shadows.BoxShadows(), style.BoxShadow{X: tok.GenUI.SelectionBorder, Color: tok.Colors.Accent, Inset: true})
+					return style.Shadow(shadows[0], shadows[1:]...)
+				}
+				return style.Shadow(style.BoxShadow{X: tok.GenUI.SelectionBorder, Color: tok.Colors.Accent, Inset: true})
 			}
-			if n.Framed {
-				shadows := append(tok.GenUI.Card.Shadows.BoxShadows(), style.BoxShadow{X: tok.GenUI.SelectionBorder, Color: tok.Colors.Accent, Inset: true})
-				return style.Shadow(shadows[0], shadows[1:]...)
+			if !n.Framed && (ownerHovered.Get() || cornerHovered.Get() || owner.FocusWithin()) {
+				return style.Shadow(style.BoxShadow{X: tok.GenUI.SelectionBorder, Color: tok.Colors.Accent.Alpha(0.45), Inset: true})
 			}
-			return style.Shadow(style.BoxShadow{X: tok.GenUI.SelectionBorder, Color: tok.Colors.Accent, Inset: true})
+			return style.Attr{}
 		}))
 		if !n.Framed {
 			owner.Style(style.Dynamic(func() style.Attr {
@@ -1487,7 +1514,6 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 		}
 	})
 
-	cornerHovered := ui.NewSignal(false)
 	var corner ui.Element
 	var addNote ui.Element
 
@@ -1497,21 +1523,27 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 		var ownerSize ui.Reader[ui.Size]
 		if owner.Valid() {
 			ownerSize = owner.Size()
-			top := float32(-14)
-			right := float32(innerGap)
 			if !n.Framed {
-				top = -(portrait.Sizes.Compact + 2*portrait.Form.PopoverGap + 10)
-				right = 0
+				corner.Style(
+					style.Position(style.Absolute), style.Bottom(0), style.Right(0), style.ZIndex(1),
+					style.Dynamic(func() style.Attr {
+						if w := ownerSize.Get().Width; w > 0 {
+							return style.MaxWidth(max(0, w-innerGap))
+						}
+						return style.Attr{}
+					}),
+				)
+			} else {
+				corner.Style(
+					style.Position(style.Absolute), style.Top(-14), style.Right(innerGap), style.ZIndex(1),
+					style.Dynamic(func() style.Attr {
+						if w := ownerSize.Get().Width; w > 0 {
+							return style.MaxWidth(max(0, w-innerGap))
+						}
+						return style.Attr{}
+					}),
+				)
 			}
-			corner.Style(
-				style.Position(style.Absolute), style.Top(top), style.Right(right), style.ZIndex(1),
-				style.Dynamic(func() style.Attr {
-					if w := ownerSize.Get().Width; w > 0 {
-						return style.MaxWidth(max(0, w-innerGap))
-					}
-					return style.Attr{}
-				}),
-			)
 		} else {
 			corner.Style(style.AlignSelf(style.End))
 		}
@@ -1631,7 +1663,7 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 				if !n.Framed {
 					return
 				}
-				drawSourceStatus(v, n, srcRev)
+				drawSourceStatus(v, n, srcRev, owner)
 			})
 		})
 	}
@@ -1639,7 +1671,7 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 	buildCorner()
 	if !n.Framed {
 		ui.Dynamic(func() {
-			drawSourceStatus(v, n, srcRev)
+			drawSourceStatus(v, n, srcRev, owner)
 		})
 	}
 
@@ -1984,7 +2016,7 @@ func (v *documentView) selectRefine(n Node) {
 		v.setRequest("")
 		v.requestEdited = true
 	}
-	v.refineTarget = id
+	v.setRefineTarget(id)
 	v.refineLabel = v.refineScopeLabel(n)
 	v.requestFocus()
 	v.bump()
@@ -2005,7 +2037,8 @@ func (v *documentView) applyRefineRestore() {
 	}
 	v.setRequest(v.refineDraft)
 	v.requestEdited = v.refineDraftEdited
-	v.refineTarget, v.refineLabel = "", ""
+	v.setRefineTarget("")
+	v.refineLabel = ""
 }
 
 func (v *documentView) finishRefineRestore() {
@@ -2044,7 +2077,8 @@ func (v *documentView) clearRefine() {
 		v.restoreRefineDraft()
 		return
 	}
-	v.refineTarget, v.refineLabel = "", ""
+	v.setRefineTarget("")
+	v.refineLabel = ""
 	v.refineRun = false
 }
 

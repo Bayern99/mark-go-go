@@ -8,6 +8,13 @@ import (
 )
 
 func sourceNeedsGroup(value any) bool {
+	return sourceNeedsGroupWalk(value, map[*openuilang.Element]bool{}, 0)
+}
+
+func sourceNeedsGroupWalk(value any, seen map[*openuilang.Element]bool, depth int) bool {
+	if depth > maxStatementDepth {
+		return false
+	}
 	items := flatten(value, nil)
 	if len(items) == 0 {
 		if e, ok := value.(*openuilang.Element); ok {
@@ -18,33 +25,39 @@ func sourceNeedsGroup(value any) bool {
 	}
 	cards, figures, controls, comparisons := 0, 0, 0, 0
 	for _, item := range items {
+		if e, ok := item.(*openuilang.Element); ok && e != nil {
+			if seen[e] {
+				continue
+			}
+			seen[e] = true
+		}
 		switch kind(item) {
 		case "Card":
 			cards++
-		case "Grid", "Carousel":
+		case "Grid", "Carousel", "Form":
 			comparisons++
 		case "Table", "Chart", "Image", "Svg":
 			figures++
-		case "Form", "Input", "TextArea", "Select", "SegmentedControl", "Slider",
+		case "Input", "TextArea", "Select", "SegmentedControl", "Slider",
 			"Checkbox", "RadioGroup", "DatePicker", "Timer", "Flashcard",
 			"Button", "IconButton", "Pressable":
 			controls++
 		case "Row":
 			if rowNeedsGroup(item) {
 				comparisons++
-			} else if sourceNeedsGroup(childProp(item, "children")) {
+			} else if sourceNeedsGroupWalk(childProp(item, "children"), seen, depth+1) {
 				return true
 			}
 		case "Col", "Box", "Source", "Quote":
-			if sourceNeedsGroup(childProp(item, "children")) {
+			if sourceNeedsGroupWalk(childProp(item, "children"), seen, depth+1) {
 				return true
 			}
 		case "List":
-			if sourceNeedsGroup(childProp(item, "items")) {
+			if sourceNeedsGroupWalk(childProp(item, "items"), seen, depth+1) {
 				return true
 			}
 		case "ListItem":
-			if sourceNeedsGroup(childProp(item, "children")) {
+			if sourceNeedsGroupWalk(childProp(item, "children"), seen, depth+1) {
 				return true
 			}
 		}
@@ -82,7 +95,7 @@ func sourceFramed(hasFooter, inCard, directCard bool, items []any) bool {
 }
 
 var (
-	numericMeasure = regexp.MustCompile(`^[-+−]?[$€£¥₹]?\s?\d[\d,]*(\.\d+)?(\s*[^\d\s].{0,11})?$`)
+	numericMeasure = regexp.MustCompile(`^[-+−]?[$€£¥₹]?\s?\d[\d,]*(\.\d+)?(\s*(?:%|‰|bp|bps|[A-Za-z°℃℉/]{1,6}|[\p{Han}]{1,4}))?$`)
 	missingMeasure = regexp.MustCompile(`(?i)^(n/a|—|–|-|待核|待定|未列|未列金额)?$`)
 )
 
@@ -105,8 +118,14 @@ func tableCellLabel(value any) (string, bool) {
 		p := props{v.Props}
 		switch v.Type {
 		case "Text", "Caption", "Label":
+			if _, ok := p.value("text").([]any); ok {
+				return "", false
+			}
 			return p.text("text"), true
 		case "Badge":
+			if _, ok := p.value("text").([]any); ok {
+				return "", false
+			}
 			return p.text("text"), true
 		case "Popover":
 			return tableCellLabel(p.value("trigger"))

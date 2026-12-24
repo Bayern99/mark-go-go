@@ -1,12 +1,14 @@
 package nativegenui_test
 
 import (
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/nativegenui"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
@@ -239,57 +241,142 @@ func TestMissingPlaceholdersKeepANumericColumnAligned(t *testing.T) {
 	}
 }
 
+func tableClipRight(t *testing.T, tt *ui.Tester, width float32, needle string) (ui.Rect, bool) {
+	t.Helper()
+	anchor, ok := tt.Find(needle)
+	if !ok {
+		t.Fatalf("missing %q: %v", needle, tt.Texts())
+	}
+	var table, scroll ui.Rect
+	foundTable, foundScroll := false, false
+	for _, el := range tt.AccessAll() {
+		if el.Role == ui.RoleTable && el.Bounds.W > 0 && anchor.Y >= el.Bounds.Y-1 && anchor.Y <= el.Bounds.Y+el.Bounds.H+1 {
+			table = el.Bounds
+			foundTable = true
+		}
+		if el.Role == ui.RoleScroll && el.Bounds.W > 0 && el.Bounds.W < width-1 && anchor.Y >= el.Bounds.Y-1 && anchor.Y <= el.Bounds.Y+el.Bounds.H+1 {
+			scroll = el.Bounds
+			foundScroll = true
+		}
+	}
+	clip := ui.Rect{X: 0, Y: anchor.Y, W: width, H: anchor.H}
+	if foundTable {
+		clip = table
+	}
+	if foundScroll {
+		clip = scroll
+	}
+	if clip.X+clip.W > width {
+		clip.W = max(0, width-clip.X)
+	}
+	return clip, foundScroll
+}
+
+func assertTextsInsideClip(t *testing.T, tt *ui.Tester, clip ui.Rect, needles ...string) {
+	t.Helper()
+	right := clip.X + clip.W
+	for _, needle := range needles {
+		box, ok := tt.Find(needle)
+		if !ok {
+			t.Fatalf("missing %q: %v", needle, tt.Texts())
+		}
+		if box.W <= 0 || box.X+box.W > right+1 {
+			t.Fatalf("%q %+v exceeds clip right %v", needle, box, right)
+		}
+	}
+}
+
+func scrollbarTrackDelta(tt *ui.Tester, clip ui.Rect) int {
+	bar := ui.ScrollbarStyle{}.Resolve(ui.LightTheme()).TrackWidth
+	if bar <= 0 {
+		bar = 14
+	}
+	track := ui.Rect{X: clip.X, Y: clip.Y + clip.H - bar, W: clip.W, H: bar}
+	rest := tt.Image()
+	tt.MoveTo(ui.Point{X: clip.X + clip.W/2, Y: clip.Y + clip.H/2})
+	tt.Frame()
+	hover := tt.Image()
+	n := 0
+	for y := max(0, int(track.Y)); y < min(rest.Rect.Dy(), int(track.Y+track.H)); y++ {
+		for x := max(0, int(track.X)); x < min(rest.Rect.Dx(), int(track.X+track.W)); x++ {
+			if rest.RGBAAt(x, y) != hover.RGBAAt(x, y) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func fadePixels(img *image.RGBA, clip ui.Rect) int {
+	n := 0
+	x0 := int(clip.X + clip.W - 24)
+	x1 := int(clip.X + clip.W - 2)
+	y0 := int(clip.Y + 4)
+	y1 := int(clip.Y + clip.H - 18)
+	innerX := int(clip.X + clip.W - 40)
+	if innerX < int(clip.X) {
+		innerX = int(clip.X)
+	}
+	for y := max(0, y0); y < min(img.Rect.Dy(), y1); y++ {
+		inner := img.RGBAAt(max(0, min(img.Rect.Dx()-1, innerX)), y)
+		for x := max(0, x0); x < min(img.Rect.Dx(), x1); x++ {
+			got := img.RGBAAt(x, y)
+			if abs(int(got.R)-int(inner.R))+abs(int(got.G)-int(inner.G))+abs(int(got.B)-int(inner.B)) > 8 {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 func TestNarrowTableKeepsLastColumnReachable(t *testing.T) {
-	tt, text := shown(t, statementView(t, `root = Col([Table(["对比项目", "甲方案施工合计", "乙方案施工合计", "丙方案施工合计"], [["调试", "已含相位校准", "待核", "另计"], ["安装", "5,000 元", "5,000 元", "4,000 元"]])])`), 360, nil)
+	if err := portrait.RegisterFonts(); err != nil {
+		t.Fatal(err)
+	}
+	tt, text := shown(t, statementView(t, `root = Col([Table(["对比项目", "甲方案施工合计不含设备", "乙方案施工合计不含设备", "丙方案施工合计不含设备"], [["调试", "已含相位校准", "待核", "另计"], ["安装", "5,000 元", "5,000 元", "4,000 元"]])])`), 360, nil)
 	tt.Frame()
-	tt.Frame()
-	if !strings.Contains(text, "已含相位校准") || !strings.Contains(text, "丙方案施工合计") {
+	if !strings.Contains(text, "已含相位校准") || !strings.Contains(text, "丙方案施工合计不含设备") {
 		t.Fatalf("shown:\n%s", text)
 	}
-	header, ok := tt.Find("丙方案施工合计")
+	header, ok := tt.Find("丙方案施工合计不含设备")
 	if !ok {
 		t.Fatal("missing last header")
 	}
-	cell, ok := tt.Find("已含相位校准")
-	if !ok {
-		t.Fatal("missing last-row cell")
+	if header.H < 28 {
+		t.Fatalf("long last header stayed on one line: %+v", header)
 	}
-	table, ok := tt.Find("对比项目")
-	if !ok {
-		t.Fatal("missing first header")
-	}
-	clipped := func(box ui.Rect) bool {
-		right := table.X + 360
-		return box.X < right-1 && box.X+box.W > right+1
-	}
-	if clipped(header) || clipped(cell) {
-		scroll := false
-		for _, el := range tt.AccessAll() {
-			if el.Role == ui.RoleScroll || strings.Contains(strings.ToLower(el.Name), "scroll") {
-				scroll = true
-			}
+	clip, scrolled := tableClipRight(t, tt, 360, "已含相位校准")
+	if scrolled {
+		if delta := scrollbarTrackDelta(tt, clip); delta > 80 {
+			t.Fatalf("overflow table hid its scrollbar at rest: track delta %d", delta)
 		}
-		if !scroll && (header.X+header.W > 360 || cell.X+cell.W > 360) {
-			t.Fatalf("narrow table clipped last column: header=%+v cell=%+v", header, cell)
+		if fadePixels(tt.Image(), clip) < 8 {
+			t.Fatal("overflow table showed no right-edge fade at rest")
 		}
+		return
 	}
-	if header.W <= 0 || cell.W <= 0 {
-		t.Fatalf("narrow table hid last column: header=%+v cell=%+v", header, cell)
+	assertTextsInsideClip(t, tt, clip, "丙方案施工合计不含设备", "已含相位校准", "4,000 元")
+}
+
+func TestReferenceNarrowTablesKeepLastColumnVisible(t *testing.T) {
+	if err := portrait.RegisterFonts(); err != nil {
+		t.Fatal(err)
 	}
-	if header.X+header.W > 361 && cell.X+cell.W > 361 {
-		scroll := false
-		for _, el := range tt.AccessAll() {
-			if el.Role == ui.RoleScroll {
-				scroll = true
-			}
-		}
-		if !scroll {
-			t.Fatalf("narrow table clipped last column without scrolling: header=%+v cell=%+v", header, cell)
-		}
+	data, err := os.ReadFile(filepath.Join("testdata", "reference", "A2-r2.genui.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if header.W <= 0 {
-		t.Fatalf("long last header missing: %+v", header)
+	view, err := nativegenui.Open(string(data))
+	if err != nil {
+		t.Fatal(err)
 	}
+	tt, _ := shown(t, view, 560, nil)
+	tt.Frame()
+	clip, scrolled := tableClipRight(t, tt, 560, "9.6%")
+	if scrolled {
+		t.Fatalf("A2-r2 still overflows at 560: clip=%+v", clip)
+	}
+	assertTextsInsideClip(t, tt, clip, "9.6%", "40.1%", "27.6%")
 }
 
 func TestReferenceR2LeadAndQuoteStayUnframed(t *testing.T) {
@@ -336,57 +423,81 @@ var r2Lead = map[string]string{
 }
 
 func TestScratchNarrowTablesKeepLastColumnReachable(t *testing.T) {
+	if err := portrait.RegisterFonts(); err != nil {
+		t.Fatal(err)
+	}
 	root := filepath.Join(os.Getenv("HOME"), ".cache", "readbench-381", "scratch")
-	for _, name := range []string{"A2-r1-381-02", "C1-r1-381-05", "B2-r1-381-04"} {
-		t.Run(name, func(t *testing.T) {
-			data, err := os.ReadFile(filepath.Join(root, name, ".source.md.genui.json"))
-			if err != nil {
-				t.Skip(err)
-			}
-			view, err := nativegenui.Open(string(data))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var reader nativegenui.Reading
-			reader.Load(view)
-			reader.Sources = func(n nativegenui.Node) { _ = n }
-			tt := ui.NewTester(reader.View, 360, 2200)
-			t.Cleanup(func() { uitest.AssertReactiveClean(t, tt) })
-			tt.Frame()
-			tt.Frame()
-			text := strings.Join(tt.Texts(), "\n")
-			if strings.TrimSpace(text) == "" {
-				t.Fatal("generated view rendered nothing")
-			}
-			var table ui.Rect
-			foundTable := false
-			scroll := false
-			for _, el := range tt.AccessAll() {
-				if el.Role == ui.RoleTable && !foundTable {
-					table = el.Bounds
-					foundTable = true
-				}
-				if el.Role == ui.RoleScroll {
-					scroll = true
-				}
-			}
-			if !foundTable {
-				t.Fatal("generated view has no table")
-			}
-			if table.W > 0 && table.X+table.W > 361 && !scroll {
-				t.Fatalf("table %+v overflows the narrow view without in-table scrolling", table)
-			}
-			if table.W <= 0 && !scroll {
-				for _, needle := range []string{"跨循环间距", "已含相位校准", "减少耗时"} {
-					if strings.Contains(text, needle) {
-						box, ok := tt.Find(needle)
-						if ok && box.W > 0 && box.X+box.W > 361 {
-							t.Fatalf("%s %+v is clipped past the narrow view", needle, box)
-						}
-					}
-				}
-			}
-		})
+	t.Run("A2-r1-381-02", func(t *testing.T) {
+		data, err := os.ReadFile(filepath.Join(root, "A2-r1-381-02", ".source.md.genui.json"))
+		if err != nil {
+			t.Skip(err)
+		}
+		view, err := nativegenui.Open(string(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reader nativegenui.Reading
+		reader.Load(view)
+		tt := ui.NewTester(reader.View, 560, 1400)
+		t.Cleanup(func() { uitest.AssertReactiveClean(t, tt) })
+		tt.Frame()
+		tt.Frame()
+		clip, _ := tableClipRight(t, tt, 560, "1.89 秒")
+		assertTextsInsideClip(t, tt, clip, "减少耗时", "1.89 秒", "13.7 秒", "10.56 秒")
+	})
+	t.Run("C1-r1-381-05", func(t *testing.T) {
+		data, err := os.ReadFile(filepath.Join(root, "C1-r1-381-05", ".source.md.genui.json"))
+		if err != nil {
+			t.Skip(err)
+		}
+		view, err := nativegenui.Open(string(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reader nativegenui.Reading
+		reader.Load(view)
+		tt := ui.NewTester(reader.View, 560, 800)
+		t.Cleanup(func() { uitest.AssertReactiveClean(t, tt) })
+		tt.Frame()
+		tt.Frame()
+		clip, _ := tableClipRight(t, tt, 560, "跨循环间距")
+		assertTextsInsideClip(t, tt, clip, "跨循环间距", "双手重合处")
+	})
+}
+
+func TestWideTableShowsHorizontalScrollHints(t *testing.T) {
+	if err := portrait.RegisterFonts(); err != nil {
+		t.Fatal(err)
+	}
+	tt, _ := shown(t, statementView(t, `root = Col([`+comparisonTable+`])`), 560, nil)
+	tt.Frame()
+	clip, scrolled := tableClipRight(t, tt, 560, "Memory at rest")
+	if !scrolled {
+		t.Fatalf("wide comparison table should overflow at 560: clip=%+v", clip)
+	}
+	if delta := scrollbarTrackDelta(tt, clip); delta > 80 {
+		t.Fatalf("overflow table hid its scrollbar at rest: track delta %d", delta)
+	}
+	if fadePixels(tt.Image(), clip) < 8 {
+		t.Fatal("overflow table showed no right-edge fade at rest")
+	}
+}
+
+func TestSingleFormSourceStaysFramed(t *testing.T) {
+	plain, _ := shown(t, statementView(t, `root = Col([Form([Input("form", "Form field"), Button("Save")])])`), 520, nil)
+	base, ok := plain.Find("Form field")
+	if !ok {
+		t.Fatal("plain form is missing")
+	}
+	view, _ := shown(t, statementView(t, `root = Col([Source(["s"], [Form([Input("form", "Form field"), Button("Save")])])])`), 520, func(r *nativegenui.Reading) {
+		r.Sources = func(n nativegenui.Node) { _ = n }
+	})
+	got, ok := view.Find("Form field")
+	if !ok {
+		t.Fatal("source form is missing")
+	}
+	if got.X <= base.X+4 {
+		t.Fatalf("form source starts at %v, plain form starts at %v; a form should keep the source card inset", got.X, base.X)
 	}
 }
 

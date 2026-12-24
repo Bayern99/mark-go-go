@@ -1970,15 +1970,27 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 	n := nodeFor(initEl, initP)
 	hasFooter := r.Sources != nil && len(n.Sources) > 0
 	container := ui.Column().Key(path).Ref(&r.state(path).frame).Style(mygostyle.MinWidth(0))
-	framed := sourceFramed(hasFooter, at.card, directCard, items)
-	if framed {
+	frameMemo := ui.NewMemo(func() bool {
+		e, p := elemProps(slot.val.Get())
+		if e == nil {
+			return false
+		}
+		kids := flatten(p.value("children"), nil)
+		direct := !at.card && len(kids) == 1 && kind(kids[0]) == "Card"
+		sources := flatten(p.value("sources"), nil)
+		return sourceFramed(r.Sources != nil && len(sources) > 0, at.card, direct, kids)
+	})
+	container.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		if !frameMemo.Get() {
+			return mygostyle.Attr{}
+		}
 		g := portrait.GenUI
-		container.Style(
+		return mygostyle.Of(
 			mygostyle.Padding(g.CardPadding), mygostyle.Radius(g.CardRadius),
 			portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.GenUI.Card }),
 		)
-	}
-	frame := r.jump(container, framed, func() bool {
+	}))
+	frame := r.jump(container, frameMemo.Peek(), func() bool {
 		return r.surface != nil && r.jumpID != "" && r.surface.jumpTarget(r.jumpID) == slot.val.Peek()
 	})
 	fill := as.fill

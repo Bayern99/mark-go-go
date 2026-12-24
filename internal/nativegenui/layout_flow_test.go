@@ -2,12 +2,40 @@ package nativegenui
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/egoist/mygo/ui"
 )
+
+func hoverUnframed(t *testing.T, app *ui.Tester, needle string) ui.Rect {
+	t.Helper()
+	body, ok := app.Find(needle)
+	if !ok {
+		t.Fatalf("missing %q: %v", needle, app.Texts())
+	}
+	app.MoveTo(ui.Point{X: body.X + body.W/2, Y: body.Y + body.H/2})
+	app.Frame()
+	return body
+}
+
+func actionBox(t *testing.T, app *ui.Tester) ui.Rect {
+	t.Helper()
+	add := firstAccess(t, app, "Add note")
+	adjust := firstAccess(t, app, "Adjust…")
+	x := min(add.Bounds.X, adjust.Bounds.X)
+	y := min(add.Bounds.Y, adjust.Bounds.Y)
+	r := max(add.Bounds.X+add.Bounds.W, adjust.Bounds.X+adjust.Bounds.W)
+	b := max(add.Bounds.Y+add.Bounds.H, adjust.Bounds.Y+adjust.Bounds.H)
+	return ui.Rect{X: x, Y: y, W: r - x, H: b - y}
+}
+
+func rectsOverlap(a, b ui.Rect) bool {
+	return a.W > 0 && a.H > 0 && b.W > 0 && b.H > 0 && a.Intersect(b).W > 0.5 && a.Intersect(b).H > 0.5
+}
 
 func TestUnframedSourceHoverKeepsActionsOffTheFirstLine(t *testing.T) {
 	p, v, d := polishPanel()
@@ -17,23 +45,122 @@ func TestUnframedSourceHoverKeepsActionsOffTheFirstLine(t *testing.T) {
 	)
 	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, polishSize, 480)
 	app.Frame()
-	body, ok := app.Find("Figures stay in the reading flow")
-	if !ok {
-		t.Fatalf("unframed source text missing: %v", app.Texts())
-	}
-	app.MoveTo(ui.Point{X: body.X + body.W/2, Y: body.Y + body.H/2})
-	app.Frame()
+	body := hoverUnframed(t, app, "Figures stay in the reading flow")
 	add := firstAccess(t, app, "Add note")
 	adjust := firstAccess(t, app, "Adjust…")
-	if add.Bounds.Y+add.Bounds.H > body.Y+1 {
-		t.Fatalf("Add note %+v overlaps first line %+v", add.Bounds, body)
-	}
-	if adjust.Bounds.Y+adjust.Bounds.H > body.Y+1 {
-		t.Fatalf("Adjust %+v overlaps first line %+v", adjust.Bounds, body)
-	}
 	if add.Bounds.H <= 0 || adjust.Bounds.H <= 0 {
 		t.Fatalf("hover actions missing size: add=%+v adjust=%+v", add.Bounds, adjust.Bounds)
 	}
+	if add.Bounds.Y < 0 || adjust.Bounds.Y < 0 {
+		t.Fatalf("hover actions clipped at the top: add=%+v adjust=%+v", add.Bounds, adjust.Bounds)
+	}
+	if add.Bounds.Y > body.Y+body.H+1 || add.Bounds.Y+add.Bounds.H < body.Y-1 {
+		t.Fatalf("hover actions left the source: add=%+v body=%+v", add.Bounds, body)
+	}
+	if adjust.Bounds.Y > body.Y+body.H+1 || adjust.Bounds.Y+adjust.Bounds.H < body.Y-1 {
+		t.Fatalf("hover actions left the source: adjust=%+v body=%+v", adjust.Bounds, body)
+	}
+}
+
+func TestUnframedSourceHoverHasNoDeadZone(t *testing.T) {
+	p, v, d := polishPanel()
+	polishStatements(t, p, v,
+		`root = Col([Title("Short", "xl"), lead])`,
+		`lead = Source(["overview"], [Text("Figures stay in the reading flow")])`,
+	)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, 560, 480)
+	app.Frame()
+	body := hoverUnframed(t, app, "Figures stay in the reading flow")
+	add := firstAccess(t, app, "Add note")
+	x := add.Bounds.X + add.Bounds.W/2
+	start := body.Y + body.H/2
+	end := add.Bounds.Y + add.Bounds.H/2
+	step := float32(-1)
+	if end > start {
+		step = 1
+	}
+	for y := start; (step < 0 && y >= end) || (step > 0 && y <= end); y += step {
+		app.MoveTo(ui.Point{X: x, Y: y})
+		app.Frame()
+		got := firstAccess(t, app, "Add note")
+		if got.Bounds.H <= 0 {
+			t.Fatalf("Add note disappeared while moving toward it at y=%v", y)
+		}
+	}
+}
+
+func TestUnframedSourceHoverDoesNotCoverTheTitle(t *testing.T) {
+	p, v, d := polishPanel()
+	polishStatements(t, p, v,
+		`root = Col([Title("Short", "xl"), lead])`,
+		`lead = Source(["overview"], [Text("Figures stay in the reading flow")])`,
+	)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, 560, 480)
+	app.Frame()
+	hoverUnframed(t, app, "Figures stay in the reading flow")
+	title, ok := app.Find("Short")
+	if !ok {
+		t.Fatal("title missing")
+	}
+	actions := actionBox(t, app)
+	if rectsOverlap(actions, title) {
+		t.Fatalf("hover actions %+v cover title %+v", actions, title)
+	}
+}
+
+func TestUnframedUntitledFirstBlockKeepsHoverActionsVisible(t *testing.T) {
+	p, v, d := polishPanel()
+	polishStatements(t, p, v,
+		`root = Col([lead])`,
+		`lead = Source(["overview"], [Text("First block")])`,
+	)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, 560, 480)
+	app.Frame()
+	hoverUnframed(t, app, "First block")
+	add := firstAccess(t, app, "Add note")
+	if add.Bounds.Y < 0 || add.Bounds.H < portrait.Sizes.Compact-1 {
+		t.Fatalf("untitled first block clipped Add note: %+v", add.Bounds)
+	}
+}
+
+func TestReferenceR2HoverActionsStayOffOtherBlocks(t *testing.T) {
+	for _, name := range []string{"A1-r2", "A2-r2", "B1-r2", "B2-r2", "C1-r2", "C2-r2"} {
+		t.Run(name, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("testdata", "reference", name+".genui.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, v, d := polishPanel()
+			p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: string(data)})
+			v.index("# Overview\n\nAn overview.\n")
+			app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, 560, 720)
+			app.Frame()
+			lead := r2LeadText[name]
+			body := hoverUnframed(t, app, lead)
+			actions := actionBox(t, app)
+			if actions.Y < 0 || actions.H <= 0 {
+				t.Fatalf("%s hover actions clipped: %+v", name, actions)
+			}
+			for _, text := range app.Texts() {
+				box, ok := app.Find(text)
+				if !ok || box.Y+box.H > body.Y+1 {
+					continue
+				}
+				if rectsOverlap(actions, box) {
+					t.Fatalf("%s hover actions %+v cover previous text %q %+v", name, actions, text, box)
+				}
+			}
+		})
+	}
+}
+
+var r2LeadText = map[string]string{
+	"A1-r2": "不可以。28.4% 只描述生成耗时，不能改写成用户阅读速度。",
+	"A2-r2": "按降幅比较：文件路由与别名改善最大。整体下降 28.4%。点表中的改善数字可看公式和原值；改看节省秒数时最大项不变。",
+	"B1-r2": "15,000 元内可确认符合的是甲。乙缺调试价，丙超出 1,000 元。把预算改到 17,000 元，丙转为符合，乙仍待核。",
+	"B2-r2": "当前按 15,000 元：甲符合，丙超出 1,000 元，乙待核。切换到 17,000 元只改变丙。",
+	"C1-r2": "基本型里双手只在第 1 格重合；左手间距是 3 格，跨循环回到第 1 格也是 3 格。把第二击提前到第 3 格，会新增第 3 格重合，间距变成 2+4。",
+	"C2-r2": "按基本型，双手会同时落下的是第 1 格。",
 }
 
 func TestUnframedStaleDotStaysBesideTheParagraph(t *testing.T) {
@@ -118,5 +245,22 @@ func TestUnframedAdjustKeepsTheSourceActionsAvailable(t *testing.T) {
 	app.Frame()
 	if v.refineTarget == "" || !app.HasText("Adjust this block") {
 		t.Fatalf("Adjust did not select the unframed source: target=%q texts=%v", v.refineTarget, app.Texts())
+	}
+	after, ok := app.Find("Figures stay in the reading flow")
+	if !ok {
+		t.Fatal("unframed source text disappeared after Adjust")
+	}
+	if after.X < body.X+portrait.Form.PadX-1 || after.X > body.X+portrait.Form.PadX+1 {
+		t.Fatalf("Adjust inset the paragraph from %v to %v, want +%v", body.X, after.X, portrait.Form.PadX)
+	}
+	app.Key(0, ui.KeyEscape)
+	app.Frame()
+	app.Frame()
+	restored, ok := app.Find("Figures stay in the reading flow")
+	if !ok {
+		t.Fatal("unframed source text disappeared after cancel")
+	}
+	if restored.X < body.X-1 || restored.X > body.X+1 {
+		t.Fatalf("cancel left the paragraph at %v, want %v", restored.X, body.X)
 	}
 }

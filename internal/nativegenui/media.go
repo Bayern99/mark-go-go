@@ -527,7 +527,11 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 				hasRigid = true
 				rigidWidths[cellAt(n, i)+"#fit"] = ui.NewSignal(float32(0))
 			case flowingCell:
-				least = max(least, noWrapEms*body(i).size)
+				if text, ok := tableCellLabel(cell(row, i)); ok && strings.TrimSpace(text) != "" {
+					least = max(least, r.fitted(text, body(i)).least)
+				} else {
+					least = max(least, noWrapEms*body(i).size)
+				}
 			}
 		}
 		baseWidths[i] = least
@@ -717,7 +721,7 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 
 	overflows := ui.NewMemo(func() bool {
 		_, total := computeWidths()
-		room := frameSize.Get().Width - 2
+		room := frameSize.Get().Width
 		return room > 0 && total > room
 	})
 
@@ -732,11 +736,41 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 			}
 			if overflows.Get() {
 				bar := ui.ScrollbarStyle{}.Resolve(c.Theme()).TrackWidth
-				ui.ScrollView().Style(
-					mygostyle.Direction(mygostyle.Horizontal), mygostyle.Overflow(mygostyle.ScrollX),
-					mygostyle.MinWidth(0), mygostyle.Padding(0, 0, bar, 0),
-				).Scrollbars(true).Children(func() {
-					grid(ui.Column().Style(mygostyle.Width(total), mygostyle.NoShrink(true)))
+				scroll := state.scrollState()
+				ui.Column().Style(mygostyle.MinWidth(0)).Children(func() {
+					ui.ScrollView().TrackScroll(scroll).KeepScrollbars(true).Style(
+						mygostyle.Direction(mygostyle.Horizontal), mygostyle.Overflow(mygostyle.ScrollX),
+						mygostyle.MinWidth(0), mygostyle.Padding(0, 0, bar, 0),
+					).Scrollbars(true).Children(func() {
+						grid(ui.Column().Style(mygostyle.Width(total), mygostyle.NoShrink(true)))
+					})
+					fade := func(left bool) {
+						ui.Show(func() bool {
+							_, ok := portrait.ScrollEdgeMaskX(portrait.TokensOf(c), scroll, left)
+							return ok
+						}, func() {
+							edgePos := mygostyle.Right(0)
+							if left {
+								edgePos = mygostyle.Left(0)
+							}
+							ui.Box().Style(
+								mygostyle.Position(mygostyle.Absolute),
+								mygostyle.Top(0),
+								mygostyle.Bottom(bar),
+								mygostyle.Width(24),
+								edgePos,
+								mygostyle.Dynamic(func() mygostyle.Attr {
+									mask, ok := portrait.ScrollEdgeMaskX(portrait.TokensOf(c), scroll, left)
+									if !ok {
+										return ui.GradientFill(nil)
+									}
+									return ui.GradientFill(mask)
+								}),
+							).IgnoreInput(true).AccessHidden(true)
+						})
+					}
+					fade(true)
+					fade(false)
 				})
 				return
 			}

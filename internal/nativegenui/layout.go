@@ -94,6 +94,20 @@ func sourceFramed(hasFooter, inCard, directCard bool, items []any) bool {
 	return hasFooter && !inCard && !directCard && sourceNeedsGroup(items)
 }
 
+func sourceUnframed(value any) bool {
+	e, ok := value.(*openuilang.Element)
+	if !ok || e == nil || e.Type != "Source" {
+		return false
+	}
+	p := props{e.Props}
+	if len(flatten(p.value("sources"), nil)) == 0 {
+		return false
+	}
+	kids := flatten(p.value("children"), nil)
+	direct := len(kids) == 1 && kind(kids[0]) == "Card"
+	return !direct && !sourceNeedsGroup(kids)
+}
+
 var (
 	numericMeasure = regexp.MustCompile(`^[-+−]?[$€£¥₹]?\s?\d[\d,]*(\.\d+)?(\s*(?:%|‰|bp|bps|[A-Za-z°℃℉/]{1,6}|[\p{Han}]{1,4}))?$`)
 	missingMeasure = regexp.MustCompile(`(?i)^(n/a|—|–|-|待核|待定|未列|未列金额)?$`)

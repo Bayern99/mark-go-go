@@ -2,6 +2,7 @@ package nativegenui
 
 import (
 	"encoding/json"
+	"image"
 	"os"
 	"path/filepath"
 	"testing"
@@ -54,12 +55,38 @@ func TestUnframedSourceHoverKeepsActionsOffTheFirstLine(t *testing.T) {
 	if add.Bounds.Y < 0 || adjust.Bounds.Y < 0 {
 		t.Fatalf("hover actions clipped at the top: add=%+v adjust=%+v", add.Bounds, adjust.Bounds)
 	}
-	if add.Bounds.Y > body.Y+body.H+1 || add.Bounds.Y+add.Bounds.H < body.Y-1 {
-		t.Fatalf("hover actions left the source: add=%+v body=%+v", add.Bounds, body)
+	if add.Bounds.Y < body.Y+body.H-0.5 || adjust.Bounds.Y < body.Y+body.H-0.5 {
+		t.Fatalf("hover actions overlap the source body: add=%+v adjust=%+v body=%+v", add.Bounds, adjust.Bounds, body)
 	}
-	if adjust.Bounds.Y > body.Y+body.H+1 || adjust.Bounds.Y+adjust.Bounds.H < body.Y-1 {
-		t.Fatalf("hover actions left the source: adjust=%+v body=%+v", adjust.Bounds, body)
+	if rectsOverlap(add.Bounds, body) || rectsOverlap(adjust.Bounds, body) {
+		t.Fatalf("hover actions cover the source body: add=%+v adjust=%+v body=%+v", add.Bounds, adjust.Bounds, body)
 	}
+}
+
+func changedPixelsIn(a, b *image.RGBA, r ui.Rect) int {
+	n := 0
+	for y := max(0, int(r.Y)); y < min(a.Rect.Dy(), int(r.Y+r.H)); y++ {
+		for x := max(0, int(r.X)); x < min(a.Rect.Dx(), int(r.X+r.W)); x++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func paintedPixels(img *image.RGBA, box ui.Rect) int {
+	paper := portrait.Resolve(portrait.DefaultSpace, false).Colors.Paper
+	n := 0
+	for y := max(0, int(box.Y)); y < min(img.Rect.Dy(), int(box.Y+box.H)); y++ {
+		for x := max(0, int(box.X)); x < min(img.Rect.Dx(), int(box.X+box.W)); x++ {
+			got := img.RGBAAt(x, y)
+			if got.R != paper.R || got.G != paper.G || got.B != paper.B {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 func TestUnframedSourceHoverHasNoDeadZone(t *testing.T) {
@@ -70,7 +97,14 @@ func TestUnframedSourceHoverHasNoDeadZone(t *testing.T) {
 	)
 	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, 560, 480)
 	app.Frame()
-	body := hoverUnframed(t, app, "Figures stay in the reading flow")
+	app.Frame()
+	body, ok := app.Find("Figures stay in the reading flow")
+	if !ok {
+		t.Fatal("unframed source text missing")
+	}
+	app.MoveTo(ui.Point{X: 8, Y: 8})
+	app.Frame()
+	hoverUnframed(t, app, "Figures stay in the reading flow")
 	add := firstAccess(t, app, "Add note")
 	x := add.Bounds.X + add.Bounds.W/2
 	start := body.Y + body.H/2
@@ -83,8 +117,8 @@ func TestUnframedSourceHoverHasNoDeadZone(t *testing.T) {
 		app.MoveTo(ui.Point{X: x, Y: y})
 		app.Frame()
 		got := firstAccess(t, app, "Add note")
-		if got.Bounds.H <= 0 {
-			t.Fatalf("Add note disappeared while moving toward it at y=%v", y)
+		if paintedPixels(app.Image(), got.Bounds) == 0 {
+			t.Fatalf("Add note disappeared while moving toward it at y=%v bounds=%+v", y, got.Bounds)
 		}
 	}
 }
@@ -262,5 +296,102 @@ func TestUnframedAdjustKeepsTheSourceActionsAvailable(t *testing.T) {
 	}
 	if restored.X < body.X-1 || restored.X > body.X+1 {
 		t.Fatalf("cancel left the paragraph at %v, want %v", restored.X, body.X)
+	}
+}
+
+func TestUnframedHoverRuleStaysOutsideTheFirstGlyph(t *testing.T) {
+	p, v, d := polishPanel()
+	polishStatements(t, p, v,
+		`root = Col([lead, quote])`,
+		`lead = Source(["overview"], [Text("Figures stay in the reading flow")])`,
+		`quote = Source(["overview"], [Quote("Quoted line stays clear of the hover rule", "")])`,
+	)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, 560, 480)
+	app.Frame()
+	app.Frame()
+	body, ok := app.Find("Figures stay in the reading flow")
+	if !ok {
+		t.Fatal("lead missing")
+	}
+	app.MoveTo(ui.Point{X: 8, Y: 8})
+	app.Frame()
+	rest := app.Image()
+	hoverUnframed(t, app, "Figures stay in the reading flow")
+	hover := app.Image()
+	outer := ui.Rect{X: body.X - 10, Y: body.Y, W: 6, H: body.H}
+	glyph := ui.Rect{X: body.X, Y: body.Y, W: 3, H: body.H}
+	if changedPixelsIn(rest, hover, outer) == 0 {
+		t.Fatal("hover rule did not appear outside the first glyph")
+	}
+	if changedPixelsIn(rest, hover, glyph) > changedPixelsIn(rest, hover, outer) {
+		t.Fatalf("hover rule cut into the first glyph: glyph=%d outer=%d", changedPixelsIn(rest, hover, glyph), changedPixelsIn(rest, hover, outer))
+	}
+	quote, ok := app.Find("Quoted line stays clear of the hover rule")
+	if !ok {
+		t.Fatal("quote missing")
+	}
+	app.MoveTo(ui.Point{X: 8, Y: 8})
+	app.Frame()
+	rest = app.Image()
+	hoverUnframed(t, app, "Quoted line stays clear of the hover rule")
+	hover = app.Image()
+	bar := ui.Rect{X: quote.X - 16, Y: quote.Y, W: 3, H: quote.H}
+	if changedPixelsIn(rest, hover, bar) > 4 {
+		t.Fatalf("hover rule covered the quote bar: %d", changedPixelsIn(rest, hover, bar))
+	}
+	adjust := firstAccess(t, app, "Adjust…")
+	for _, info := range app.AccessAll() {
+		if info.Name == "Adjust…" && paintedPixels(app.Image(), info.Bounds) >= 8 {
+			adjust = info
+			break
+		}
+	}
+	app.ClickAt(ui.Point{X: adjust.Bounds.X + adjust.Bounds.W/2, Y: adjust.Bounds.Y + adjust.Bounds.H/2})
+	app.Frame()
+	selected, ok := app.Find("Quoted line stays clear of the hover rule")
+	if !ok {
+		t.Fatal("quote disappeared after Adjust")
+	}
+	if selected.X < quote.X+portrait.Form.PadX-1 {
+		t.Fatalf("Adjust did not inset the quote from %v to %v", quote.X, selected.X)
+	}
+}
+
+func TestUnframedNestedStaleDotDoesNotCoverTheFirstGlyph(t *testing.T) {
+	p, v, d := polishPanel()
+	components, err := json.Marshal([]string{
+		`root = Col([row])`,
+		`row = Row([Source(["overview"], [Text("Left nested")]), Source(["overview"], [Text("Right nested")])], 2)`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: `{"version":3,"language":"openui-lang/1.0","sources":{"overview":{"heading":"Overview","hash":"fnv1a32:57945685"}},"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"view","catalogId":"markgogo.dev:genui/v3","components":` + string(components) + `}}]}`})
+	v.index("# Overview\n\nChanged overview.\n")
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, 560, 480)
+	app.Frame()
+	app.Frame()
+	body, ok := app.Find("Right nested")
+	if !ok {
+		t.Fatalf("nested source text missing: %v", app.Texts())
+	}
+	dots := 0
+	for _, info := range app.AccessAll() {
+		if info.Role != ui.RoleStatus || info.Name != "Source changed" {
+			continue
+		}
+		dots++
+		if rectsOverlap(info.Bounds, body) {
+			t.Fatalf("stale dot %+v covers nested text %+v", info.Bounds, body)
+		}
+		if info.Bounds.Y < body.Y+body.H-1 && info.Bounds.X < body.X+body.W && info.Bounds.X+info.Bounds.W > body.X {
+			t.Fatalf("stale dot %+v sits on nested text %+v", info.Bounds, body)
+		}
+		if info.Bounds.X+info.Bounds.W < 0 || info.Bounds.Y < 0 {
+			t.Fatalf("stale dot clipped: %+v", info.Bounds)
+		}
+	}
+	if dots == 0 {
+		t.Fatal("nested stale source is not marked")
 	}
 }

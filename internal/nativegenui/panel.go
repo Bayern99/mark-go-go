@@ -1430,14 +1430,8 @@ func drawSourceStatus(v *documentView, n Node, srcRev *ui.Signal[uint64], owner 
 			return tok.Tones.Warning.Solid
 		}),
 	).Role(ui.RoleStatus).Label(status)
-	if !n.Framed {
-		left := float32(-12)
-		if owner.Valid() {
-			if x := owner.Bounds().X; x > 0 && x < readingPadding-0.5 {
-				left = 0
-			}
-		}
-		dot.Style(style.Position(style.Absolute), style.Top(6), style.Left(left), style.ZIndex(1))
+	if !n.Framed && n.Gutter {
+		dot.Style(style.Position(style.Absolute), style.Top(6), style.Left(-12), style.ZIndex(1))
 	}
 	portrait.Tooltip(dot, status)
 }
@@ -1472,8 +1466,8 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 				}
 				return style.Shadow(style.BoxShadow{X: tok.GenUI.SelectionBorder, Color: tok.Colors.Accent, Inset: true})
 			}
-			if !n.Framed && (ownerHovered.Get() || cornerHovered.Get() || owner.FocusWithin()) {
-				return style.Shadow(style.BoxShadow{X: tok.GenUI.SelectionBorder, Color: tok.Colors.Accent.Alpha(0.45), Inset: true})
+			if !n.Framed && !n.Gutter && (ownerHovered.Get() || cornerHovered.Get() || owner.FocusWithin()) {
+				return portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink.Alpha(0.04) })
 			}
 			return style.Attr{}
 		}))
@@ -1525,10 +1519,10 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 			ownerSize = owner.Size()
 			if !n.Framed {
 				corner.Style(
-					style.Position(style.Absolute), style.Bottom(0), style.Right(0), style.ZIndex(1),
+					style.AlignSelf(style.End), style.Height(portrait.Sizes.Compact),
 					style.Dynamic(func() style.Attr {
 						if w := ownerSize.Get().Width; w > 0 {
-							return style.MaxWidth(max(0, w-innerGap))
+							return style.MaxWidth(max(0, w))
 						}
 						return style.Attr{}
 					}),
@@ -1549,23 +1543,37 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 		}
 
 		corner.Children(func() {
+			if !n.Framed && !n.Gutter {
+				ui.Dynamic(func() {
+					drawSourceStatus(v, n, srcRev, owner)
+				})
+			}
+			pad := portrait.Form.PopoverGap
+			if !n.Framed {
+				pad = 0
+			}
 			actions := ui.Row().Style(
 				style.Gap(portrait.Form.PopoverGap), style.Align(style.Center), style.MinWidth(0),
-				style.Padding(portrait.Form.PopoverGap), style.Radius(portrait.Radii.Pill),
+				style.Padding(pad, portrait.Form.PopoverGap), style.Radius(portrait.Radii.Pill),
 				portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.Materials.Pop }),
 				style.Dynamic(func() style.Attr {
 					if ownerSize != nil {
 						if w := ownerSize.Get().Width; w > 0 {
-							return style.MaxWidth(max(0, w-innerGap))
+							inset := float32(0)
+							if n.Framed {
+								inset = innerGap
+							}
+							return style.MaxWidth(max(0, w-inset))
 						}
 					}
 					return style.Attr{}
 				}),
 			)
+			foldOpen := ui.NewSignal(false)
 			reveal := func() bool {
 				ps := previewSig.Get()
 				return !owner.Valid() || ownerHovered.Get() || owner.FocusWithin() || cornerHovered.Get() || corner.FocusWithin() ||
-					noteTargetSig.Get() == n.ID || (ps.open && ps.cardID == n.ID)
+					noteTargetSig.Get() == n.ID || (ps.open && ps.cardID == n.ID) || foldOpen.Get()
 			}
 			portrait.RevealFor(actions, reveal)
 
@@ -1573,8 +1581,9 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 				ui.Dynamic(func() {
 					_ = srcRev.Get()
 					ss := v.matches(n)
+					labels := make([]string, len(n.Sources))
 					for i, id := range n.Sources {
-						ref, sec, ok := v.source(id)
+						ref, _, _ := v.source(id)
 						label := ref.Heading
 						if label == "" {
 							label = id
@@ -1582,41 +1591,20 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 						if ref.Occurrence > 1 {
 							label = fmt.Sprintf("%s (%d)", label, ref.Occurrence)
 						}
-						var heading ui.Element
-						anchor := ui.Box().Key(i).Style(style.MinWidth(0), style.Shrink(1)).Children(func() {
-							heading = sourceHeading(label, !ok).Style(style.MinWidth(0))
-						})
-						if !ok {
-							anchor.Focusable().Role(ui.RoleStatus).Label(label + ", source missing").Style(style.Radius(portrait.Radii.S))
+						labels[i] = label
+					}
+					fold := false
+					if !n.Framed && len(n.Sources) > 1 && ownerSize != nil {
+						if w := ownerSize.Get().Width; w > 0 && sourceActionsNeed(labels, v.cardSourceChanged(n)) > w {
+							fold = true
 						}
-						key := fmt.Sprintf("%s/%d/%s", n.ID, i, id)
-						if v.previewAnchors == nil {
-							v.previewAnchors = map[string]*ui.Element{}
+					}
+					if fold {
+						drawFoldedSources(v, n, labels, foldOpen)
+					} else {
+						for i, id := range n.Sources {
+							drawSourcePill(v, n, i, id, labels[i])
 						}
-						handle := v.previewAnchors[key]
-						if handle == nil {
-							handle = new(ui.Element)
-							v.previewAnchors[key] = handle
-						}
-						if ok {
-							heading.Ref(handle)
-						} else {
-							anchor.Ref(handle)
-						}
-						target := sourcePreviewTarget{
-							anchor: handle, key: key, label: label, cardID: n.ID,
-							ref: ref, section: sec, node: n, found: ok,
-						}
-						if existing := sourcePreviewTargetForKey(v.previewTargets, key); existing != nil {
-							*existing = target
-						} else {
-							v.previewTargets = append(v.previewTargets, target)
-						}
-						clickKey := key
-						cardID := n.ID
-						heading.OnClick(func() {
-							v.toggleSourcePreview(clickKey, cardID)
-						})
 					}
 					addNote = sourceButton("Add note", d.ReadOnly || len(ss) == 0).Style(style.NoShrink(true))
 					addNote.OnClick(func() {
@@ -1668,8 +1656,20 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 		})
 	}
 
+	if owner.Valid() && !n.Framed && n.Gutter {
+		ui.Show(func() bool {
+			return !selected() && (ownerHovered.Get() || cornerHovered.Get() || owner.FocusWithin())
+		}, func() {
+			ui.Box().Style(
+				style.Position(style.Absolute), style.Left(-8), style.Top(0), style.Bottom(0),
+				style.Width(portrait.GenUI.SelectionBorder),
+				portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }),
+			).AccessHidden(true).IgnoreInput(true)
+		})
+	}
+
 	buildCorner()
-	if !n.Framed {
+	if !n.Framed && n.Gutter {
 		ui.Dynamic(func() {
 			drawSourceStatus(v, n, srcRev, owner)
 		})
@@ -1800,6 +1800,104 @@ func (v *documentView) drawReading() {
 		reader := activeReader.Get()
 		reader.View()
 		v.drawSourcePreview()
+	})
+}
+
+func sourceActionsNeed(labels []string, refresh bool) float32 {
+	need := float32(64 + 76)
+	if refresh {
+		need += 68
+	}
+	for _, label := range labels {
+		need += 28 + float32(len([]rune(label)))*9
+	}
+	need += float32(len(labels)+2) * portrait.Form.PopoverGap
+	return need
+}
+
+func drawSourcePill(v *documentView, n Node, i int, id, label string) {
+	ref, sec, ok := v.source(id)
+	var heading ui.Element
+	anchor := ui.Box().Key(i).Style(style.MinWidth(0), style.Shrink(1)).Children(func() {
+		heading = sourceHeading(label, !ok).Style(style.MinWidth(0))
+	})
+	if !ok {
+		anchor.Focusable().Role(ui.RoleStatus).Label(label + ", source missing").Style(style.Radius(portrait.Radii.S))
+	}
+	key := fmt.Sprintf("%s/%d/%s", n.ID, i, id)
+	if v.previewAnchors == nil {
+		v.previewAnchors = map[string]*ui.Element{}
+	}
+	handle := v.previewAnchors[key]
+	if handle == nil {
+		handle = new(ui.Element)
+		v.previewAnchors[key] = handle
+	}
+	if ok {
+		heading.Ref(handle)
+	} else {
+		anchor.Ref(handle)
+	}
+	target := sourcePreviewTarget{
+		anchor: handle, key: key, label: label, cardID: n.ID,
+		ref: ref, section: sec, node: n, found: ok,
+	}
+	if existing := sourcePreviewTargetForKey(v.previewTargets, key); existing != nil {
+		*existing = target
+	} else {
+		v.previewTargets = append(v.previewTargets, target)
+	}
+	clickKey := key
+	cardID := n.ID
+	heading.OnClick(func() {
+		v.toggleSourcePreview(clickKey, cardID)
+	})
+}
+
+func drawFoldedSources(v *documentView, n Node, labels []string, open *ui.Signal[bool]) {
+	count := fmt.Sprintf("%d sources", len(n.Sources))
+	btn := sourceHeading(count, false)
+	btn.OnClick(func() {
+		open.Set(!open.Peek())
+	})
+	key := n.ID + "/sources"
+	if v.previewAnchors == nil {
+		v.previewAnchors = map[string]*ui.Element{}
+	}
+	handle := v.previewAnchors[key]
+	if handle == nil {
+		handle = new(ui.Element)
+		v.previewAnchors[key] = handle
+	}
+	btn.Ref(handle)
+	for i, id := range n.Sources {
+		ref, sec, ok := v.source(id)
+		label := labels[i]
+		pillKey := fmt.Sprintf("%s/%d/%s", n.ID, i, id)
+		target := sourcePreviewTarget{
+			anchor: handle, key: pillKey, label: label, cardID: n.ID,
+			ref: ref, section: sec, node: n, found: ok,
+		}
+		if existing := sourcePreviewTargetForKey(v.previewTargets, pillKey); existing != nil {
+			*existing = target
+		} else {
+			v.previewTargets = append(v.previewTargets, target)
+		}
+	}
+	portrait.PopoverWithSpec(btn, open, portrait.PopoverSpec{
+		Width: 240, Opaque: true, Title: count,
+	}, func() {
+		ui.Column().Style(style.Gap(portrait.Form.Gap), style.Padding(portrait.Form.PadX)).Children(func() {
+			for i, id := range n.Sources {
+				label := labels[i]
+				pillKey := fmt.Sprintf("%s/%d/%s", n.ID, i, id)
+				item := sourceHeading(label, false)
+				item.OnClick(func() {
+					open.Set(false)
+					v.toggleSourcePreview(pillKey, n.ID)
+				})
+			}
+		})
 	})
 }
 

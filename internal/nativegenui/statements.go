@@ -571,9 +571,9 @@ const (
 )
 
 type place struct {
-	compact, nested, row, card, end bool
-	form                            string
-	pressable                       int
+	compact, nested, row, card, end, tight bool
+	form                                   string
+	pressable                              int
 }
 
 type treatment struct {
@@ -1215,6 +1215,8 @@ func badgeRow(value any) bool {
 func flowGap(before, after any, tier float32) float32 {
 	b, a := kind(before), kind(after)
 	switch {
+	case sourceUnframed(before):
+		return tightGap
 	case b == "Title" && (a == "Text" || a == "Caption" || badgeRow(after)):
 		return innerGap
 	case b == "Caption" && a == "Title":
@@ -1712,6 +1714,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 		inner := at
 		isRow := initP.text("direction") == "row"
 		inner.row = isRow
+		inner.tight = true
 		box := ui.Column()
 		if isRow {
 			box = ui.Row()
@@ -1958,10 +1961,11 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 		kids := flatten(p.value("children"), nil)
 		direct := !at.card && len(kids) == 1 && kind(kids[0]) == "Card"
 		n.Framed = at.card || direct || sourceFramed(r.Sources != nil && len(n.Sources) > 0, at.card, direct, kids)
+		n.Gutter = !at.row && !at.card && !at.tight && !at.compact
 		return n
 	}
 	nodeEq := func(a, b Node) bool {
-		return a.ID == b.ID && a.ComponentID == b.ComponentID && a.Framed == b.Framed && slices.Equal(a.Sources, b.Sources)
+		return a.ID == b.ID && a.ComponentID == b.ComponentID && a.Framed == b.Framed && a.Gutter == b.Gutter && slices.Equal(a.Sources, b.Sources)
 	}
 	nodeMemo := ui.NewMemoFunc(func() Node {
 		e, p := elemProps(slot.val.Get())
@@ -1982,6 +1986,9 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 	})
 	container.Style(mygostyle.Dynamic(func() mygostyle.Attr {
 		if !frameMemo.Get() {
+			if hasFooter {
+				return mygostyle.Gap(tightGap)
+			}
 			return mygostyle.Attr{}
 		}
 		g := portrait.GenUI
@@ -2033,7 +2040,7 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 		inner := at
 		inner.row = false
 		r.spanSlots(slot, depth, inner, func() float32 { return tier }, func() bool { return true }, treatment{fill: fill})
-		if hasFooter {
+		if hasFooter && frameMemo.Peek() {
 			ui.Column().Key("footer-space").Style(mygostyle.Grow(1)).AccessHidden(true)
 		}
 		footer()

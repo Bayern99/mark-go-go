@@ -2,6 +2,7 @@ package nativegenui_test
 
 import (
 	"image"
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -307,26 +308,53 @@ func scrollbarTrackDelta(tt *ui.Tester, clip ui.Rect) int {
 	return n
 }
 
-func fadePixels(img *image.RGBA, clip ui.Rect) int {
-	n := 0
-	x0 := int(clip.X + clip.W - 24)
-	x1 := int(clip.X + clip.W - 2)
+func paperDist(c, paper color.RGBA) int {
+	return abs(int(c.R)-int(paper.R)) + abs(int(c.G)-int(paper.G)) + abs(int(c.B)-int(paper.B))
+}
+
+func edgeFadeWash(img *image.RGBA, clip ui.Rect, left bool) int {
+	paperRGBA := portrait.Resolve(portrait.DefaultSpace, false).Colors.Paper
+	paper := color.RGBA{R: paperRGBA.R, G: paperRGBA.G, B: paperRGBA.B, A: 255}
 	y0 := int(clip.Y + 4)
 	y1 := int(clip.Y + clip.H - 18)
-	innerX := int(clip.X + clip.W - 40)
-	if innerX < int(clip.X) {
-		innerX = int(clip.X)
+	edge0, edge1, innerX := int(clip.X+clip.W-24), int(clip.X+clip.W-2), int(clip.X+clip.W-36)
+	if left {
+		edge0, edge1, innerX = int(clip.X+2), int(clip.X+24), int(clip.X+36)
 	}
+	n := 0
 	for y := max(0, y0); y < min(img.Rect.Dy(), y1); y++ {
 		inner := img.RGBAAt(max(0, min(img.Rect.Dx()-1, innerX)), y)
-		for x := max(0, x0); x < min(img.Rect.Dx(), x1); x++ {
-			got := img.RGBAAt(x, y)
-			if abs(int(got.R)-int(inner.R))+abs(int(got.G)-int(inner.G))+abs(int(got.B)-int(inner.B)) > 8 {
+		innerDist := paperDist(inner, paper)
+		if innerDist < 24 {
+			continue
+		}
+		for x := max(0, edge0); x < min(img.Rect.Dx(), edge1); x++ {
+			if paperDist(img.RGBAAt(x, y), paper)+10 < innerDist {
 				n++
 			}
 		}
 	}
 	return n
+}
+
+func assertScrollEdgeFades(t *testing.T, tt *ui.Tester, clip ui.Rect) {
+	t.Helper()
+	rest := tt.Image()
+	rightRest, leftRest := edgeFadeWash(rest, clip, false), edgeFadeWash(rest, clip, true)
+	if rightRest < 8 {
+		t.Fatalf("overflow table showed no right-edge fade at rest: right=%d left=%d", rightRest, leftRest)
+	}
+	tt.Scroll(ui.Point{X: clip.X + clip.W/2, Y: clip.Y + clip.H/2}, 4000, 0)
+	tt.Frame()
+	tt.Frame()
+	end := tt.Image()
+	rightEnd, leftEnd := edgeFadeWash(end, clip, false), edgeFadeWash(end, clip, true)
+	if rightEnd >= rightRest {
+		t.Fatalf("right-edge fade did not clear after scrolling to the end: rest=%d end=%d", rightRest, rightEnd)
+	}
+	if leftEnd < 8 || leftEnd <= rightEnd {
+		t.Fatalf("left-edge fade did not appear after scrolling to the end: left=%d right=%d", leftEnd, rightEnd)
+	}
 }
 
 func TestNarrowTableKeepsLastColumnReachable(t *testing.T) {
@@ -350,9 +378,7 @@ func TestNarrowTableKeepsLastColumnReachable(t *testing.T) {
 		if delta := scrollbarTrackDelta(tt, clip); delta > 80 {
 			t.Fatalf("overflow table hid its scrollbar at rest: track delta %d", delta)
 		}
-		if fadePixels(tt.Image(), clip) < 8 {
-			t.Fatal("overflow table showed no right-edge fade at rest")
-		}
+		assertScrollEdgeFades(t, tt, clip)
 		return
 	}
 	assertTextsInsideClip(t, tt, clip, "丙方案施工合计不含设备", "已含相位校准", "4,000 元")
@@ -456,12 +482,23 @@ func TestScratchNarrowTablesKeepLastColumnReachable(t *testing.T) {
 		}
 		var reader nativegenui.Reading
 		reader.Load(view)
-		tt := ui.NewTester(reader.View, 560, 800)
+		tt := ui.NewTester(reader.View, 560, 2400)
 		t.Cleanup(func() { uitest.AssertReactiveClean(t, tt) })
-		tt.Frame()
-		tt.Frame()
-		clip, _ := tableClipRight(t, tt, 560, "跨循环间距")
-		assertTextsInsideClip(t, tt, clip, "跨循环间距", "双手重合处")
+		for range 4 {
+			tt.Frame()
+		}
+		if tt.Image().Rect.Dy() < 2000 {
+			t.Fatalf("C1-r1-381-05 needs a tall viewport, got %d", tt.Image().Rect.Dy())
+		}
+		clip, scrolled := tableClipRight(t, tt, 560, "跨循环间距")
+		if !scrolled {
+			t.Fatalf("C1-r1-381-05 should overflow at 560: clip=%+v", clip)
+		}
+		if delta := scrollbarTrackDelta(tt, clip); delta > 80 {
+			t.Fatalf("overflow table hid its scrollbar at rest: track delta %d", delta)
+		}
+		assertScrollEdgeFades(t, tt, clip)
+		assertTextsInsideClip(t, tt, clip, "跨循环间距", "4 格")
 	})
 }
 
@@ -478,9 +515,7 @@ func TestWideTableShowsHorizontalScrollHints(t *testing.T) {
 	if delta := scrollbarTrackDelta(tt, clip); delta > 80 {
 		t.Fatalf("overflow table hid its scrollbar at rest: track delta %d", delta)
 	}
-	if fadePixels(tt.Image(), clip) < 8 {
-		t.Fatal("overflow table showed no right-edge fade at rest")
-	}
+	assertScrollEdgeFades(t, tt, clip)
 }
 
 func TestSingleFormSourceStaysFramed(t *testing.T) {

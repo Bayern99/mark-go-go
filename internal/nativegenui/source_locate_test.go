@@ -1247,3 +1247,284 @@ func TestSourceLocateCorpusStats(t *testing.T) {
 		t.Fatalf("kissaten unique = %d, want at least 2", kissaten.unique)
 	}
 }
+
+func locateLoadedCard(t *testing.T, raw string, statements []string) (*panel, *documentView, *ui.Tester, sourceLocate) {
+	t.Helper()
+	p, v, _ := locateDoc(raw)
+	loadLocateView(t, p, raw, map[string]genui.StatementSource{"d": {Heading: "Data"}}, statements)
+	app := locateApp(p)
+	app.Frame()
+	app.Frame()
+	needles := v.sourceNeedles(Node{ID: "root/0", Sources: []string{"d"}})
+	ref, sec, found := v.source("d")
+	return p, v, app, locateSource(v.sourceText, ref, sec, found, needles, v.notes)
+}
+
+func sourcePreviewRemakes(app *ui.Tester, from int) int {
+	n := 0
+	for _, r := range app.Remakes()[from:] {
+		if strings.Contains(r.At, "source_preview.go") && r.Remade() {
+			n++
+		}
+	}
+	return n
+}
+
+func excerptText(app *ui.Tester) string {
+	for _, text := range app.Texts() {
+		if strings.Contains(text, "Sentence about the depot survey.") {
+			return text
+		}
+	}
+	return ""
+}
+
+func TestSourceLocateClosedPreviewIgnoresTimerTicks(t *testing.T) {
+	raw := "# Notes\n\nParaphrased summary stays in the notes.\n"
+	p, _, _ := locateDoc(raw)
+	loadLocateView(t, p, raw, map[string]genui.StatementSource{"notes": {Heading: "Notes"}}, []string{
+		`root = Col([tm, other])`,
+		`$sec = 10`,
+		`tm = Timer($sec, "Countdown")`,
+		`other = Source(["notes"], [Text("Paraphrased summary.")])`,
+	})
+	app := locateApp(p)
+	app.Frame()
+	app.Frame()
+	if app.Remakes() == nil {
+		t.Fatal("tester did not record Dynamic remakes")
+	}
+	if err := app.Click("Start"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	before := len(app.Remakes())
+	app.Advance(1100 * time.Millisecond)
+	app.Frame()
+	app.Frame()
+	app.Advance(1100 * time.Millisecond)
+	app.Frame()
+	app.Frame()
+	app.Advance(1100 * time.Millisecond)
+	app.Frame()
+	app.Frame()
+	if n := sourcePreviewRemakes(app, before); n != 0 {
+		t.Fatalf("closed preview remade %d times across timer ticks", n)
+	}
+}
+
+func TestSourceLocateUnrelatedTimerTickKeepsPreviewFocusAndScroll(t *testing.T) {
+	longBody := "# Notes\n\n" + strings.Repeat("Sentence about the depot survey. ", 30) + "ENDING_SENTINEL\n"
+	p, v, _ := locateDoc(longBody)
+	loadLocateView(t, p, longBody, map[string]genui.StatementSource{"notes": {Heading: "Notes"}}, []string{
+		`root = Col([tm, other])`,
+		`$sec = 10`,
+		`tm = Timer($sec, "Countdown")`,
+		`other = Source(["notes"], [Text("Paraphrased summary.")])`,
+	})
+	app := ui.NewTesterWith(func() { p.draw() }, 360, 320, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	app.Frame()
+	app.Frame()
+	if err := app.Click("Start"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	popup := openSourcePreview(t, app, "Notes")
+	if err := app.Focus("Open in Markdown"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	excerpt := excerptText(app)
+	if excerpt == "" {
+		t.Fatalf("preview omitted the long excerpt: %v", app.Texts())
+	}
+	beforeScroll, ok := app.Find(excerpt)
+	if !ok {
+		t.Fatalf("excerpt text is missing: %v", app.Texts())
+	}
+	app.Scroll(ui.Point{X: popup.Bounds.X + popup.Bounds.W/2, Y: popup.Bounds.Y + popup.Bounds.H/2}, 0, 2000)
+	app.Frame()
+	scrolled, ok := app.Find(excerpt)
+	if !ok || scrolled.Y >= beforeScroll.Y {
+		t.Fatalf("excerpt did not scroll: before=%+v after=%+v", beforeScroll, scrolled)
+	}
+	computes := 0
+	v.excerptSource = func(raw string, loc sourceLocate, choice int) string {
+		computes++
+		return loc.excerpt(raw, choice)
+	}
+	v.excerpts = nil
+	if app.Remakes() == nil {
+		t.Fatal("tester did not record Dynamic remakes")
+	}
+	before := len(app.Remakes())
+	app.Advance(1100 * time.Millisecond)
+	app.Frame()
+	app.Frame()
+	if !app.Focused("Open in Markdown") {
+		t.Fatal("unrelated timer tick dropped Open in Markdown focus")
+	}
+	after, ok := app.Find(excerpt)
+	if !ok || after.Y != scrolled.Y {
+		t.Fatalf("unrelated timer tick reset excerpt scroll: before=%v after=%+v", scrolled.Y, after)
+	}
+	if n := sourcePreviewRemakes(app, before); n != 0 {
+		t.Fatalf("unrelated timer tick remade the preview %d times", n)
+	}
+	if computes != 0 {
+		t.Fatalf("unrelated timer tick recomputed the excerpt %d times", computes)
+	}
+}
+
+func TestSourceLocatePositiveNumberDoesNotCiteNegative(t *testing.T) {
+	raw := "# Data\n\nNet loss was -1,240 yuan.\n"
+	_, _, _, loc := locateLoadedCard(t, raw, []string{
+		`root = Col([card])`,
+		`card = Source(["d"], [Table(["Metric", "Gain"], [["Net", 1240]])])`,
+	})
+	for _, hit := range loc.hits {
+		if hit.text == "1,240" || hit.text == "1240" {
+			t.Fatalf("positive 1240 cited negative amount %+v", loc.hits)
+		}
+	}
+	if loc.kind == sourceLocateUnique && (len(loc.hits) != 1 || loc.hits[0].text != "Net") {
+		t.Fatalf("positive 1240 locate = kind %d hits %+v, want section only or unique Net", loc.kind, loc.hits)
+	}
+	if loc.kind != sourceLocateSection && loc.kind != sourceLocateUnique {
+		t.Fatalf("positive 1240 locate = kind %d hits %+v, want section only or unique Net", loc.kind, loc.hits)
+	}
+}
+
+func TestSourceLocatePositiveDecimalDoesNotCiteNegative(t *testing.T) {
+	raw := "# Data\n\nTemperature dropped to -12.5 C.\n"
+	_, _, app, loc := locateLoadedCard(t, raw, []string{
+		`root = Col([card])`,
+		`card = Source(["d"], [Table(["Metric", "Value"], [["Temp", 12.5]])])`,
+	})
+	if loc.kind != sourceLocateSection {
+		t.Fatalf("positive 12.5 locate = kind %d hits %+v, want section only", loc.kind, loc.hits)
+	}
+	openSourcePreview(t, app, "Data")
+	if !app.HasText("Section only") {
+		t.Fatalf("positive 12.5 cited a negative temperature: %v", app.Texts())
+	}
+}
+
+func TestSourceLocatePositivePercentDoesNotCiteNegative(t *testing.T) {
+	raw := "# Data\n\nRevenue dropped -41% year over year.\n"
+	_, _, app, loc := locateLoadedCard(t, raw, []string{
+		`root = Col([card])`,
+		`card = Source(["d"], [Table(["Metric", "Share"], [["YoY", "41%"]])])`,
+	})
+	if loc.kind != sourceLocateSection {
+		t.Fatalf("positive 41%% locate = kind %d hits %+v, want section only", loc.kind, loc.hits)
+	}
+	openSourcePreview(t, app, "Data")
+	if !app.HasText("Section only") {
+		t.Fatalf("positive 41%% cited a negative percent: %v", app.Texts())
+	}
+}
+
+func TestSourceLocatePlainNumberDoesNotCitePercent(t *testing.T) {
+	raw := "# Data\n\nSystem achieved 100% availability.\n"
+	_, _, app, loc := locateLoadedCard(t, raw, []string{
+		`root = Col([card])`,
+		`card = Source(["d"], [Table(["Metric", "Value"], [["Price", 100]])])`,
+	})
+	if loc.kind != sourceLocateSection {
+		t.Fatalf("plain 100 locate = kind %d hits %+v, want section only", loc.kind, loc.hits)
+	}
+	openSourcePreview(t, app, "Data")
+	if !app.HasText("Section only") {
+		t.Fatalf("plain 100 cited a percent: %v", app.Texts())
+	}
+}
+
+func TestSourceLocateRoundedFloatDoesNotCiteNearbyDecimal(t *testing.T) {
+	raw := "# Data\n\nBaseline 1.23 and measured 1.234.\n"
+	_, _, _, loc := locateLoadedCard(t, raw, []string{
+		`root = Col([card])`,
+		`card = Source(["d"], [Table(["Metric", "Value"], [["Measured", 1.234]])])`,
+	})
+	if loc.kind != sourceLocateUnique || len(loc.hits) != 1 || loc.hits[0].text != "1.234" {
+		t.Fatalf("table 1.234 locate = kind %d hits %+v, want unique 1.234", loc.kind, loc.hits)
+	}
+}
+
+func TestSourceLocateNegativeTableHitsGroupedASCII(t *testing.T) {
+	raw := "# Data\n\nNet loss was -1,240 yuan.\n"
+	_, _, _, loc := locateLoadedCard(t, raw, []string{
+		`root = Col([card])`,
+		`card = Source(["d"], [Table(["Metric", "Gain"], [["Net", -1240]])])`,
+	})
+	if loc.kind != sourceLocateUnique || len(loc.hits) != 1 || loc.hits[0].text != "-1,240" {
+		t.Fatalf("table -1240 locate = kind %d hits %+v, want unique -1,240", loc.kind, loc.hits)
+	}
+}
+
+func TestSourceLocateTablePercentUnitHitsPercent(t *testing.T) {
+	raw := "# Data\n\nEarly openings reached 41%.\n"
+	_, _, _, loc := locateLoadedCard(t, raw, []string{
+		`root = Col([card])`,
+		`card = Source(["d"], [Table(["Item", "Value"], [["Rate", 41, "%"]])])`,
+	})
+	if loc.kind != sourceLocateUnique || len(loc.hits) != 1 || loc.hits[0].text != "41%" {
+		t.Fatalf("table 41 with %% locate = kind %d hits %+v, want unique 41%%", loc.kind, loc.hits)
+	}
+}
+
+func TestSourceLocateRangeKeepsLeadingNumber(t *testing.T) {
+	raw := "# Data\n\nStay between 100-200 ms.\n"
+	_, _, _, loc := locateLoadedCard(t, raw, []string{
+		`root = Col([card])`,
+		`card = Source(["d"], [Table(["Metric", "Value"], [["Low", 100]])])`,
+	})
+	if loc.kind != sourceLocateUnique || len(loc.hits) != 1 || loc.hits[0].text != "100" {
+		t.Fatalf("range 100-200 locate = kind %d hits %+v, want unique 100", loc.kind, loc.hits)
+	}
+}
+
+func TestSourceLocateChoiceInvalidatesWhenSectionHashChanges(t *testing.T) {
+	raw := "# Fees\n\nItem A: 9,000 元 wiring. Item B: 9,000 元 labor.\n\n# Fees\n\nItem A: 9,000 元 wiring. Item B: 9,000 元 labor.\n"
+	viewJSON := `{"version":2,"sources":{"fees":{"heading":"Fees"}},"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"v","catalogId":"markgogo.dev:genui/v1","components":[{"id":"root","component":"KeyPoints","items":["9,000 元"],"sources":["fees"]}]}}]}`
+	p, v, _ := locateDoc(raw)
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: viewJSON})
+	app := locateApp(p)
+	app.Frame()
+	app.Frame()
+	openSourcePreview(t, app, "Fees")
+	if err := clickMatch(t, app, 2); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if v.previewSource.choice != 1 || v.previewSource.secHash == "" {
+		t.Fatalf("choice was not stored with the section hash: %+v", v.previewSource)
+	}
+	renamed := "# Old\n\nItem A: 9,000 元 wiring. Item B: 9,000 元 labor.\n\n# Fees\n\nItem A: 9,000 元 wiring. Item B: 9,000 元 labor.\n"
+	replaceWindowSource(t, p, renamed)
+	v.index(renamed)
+	ref, sec, found := v.source("fees")
+	loc := locateSource(v.sourceText, ref, sec, found, []string{"9,000 元"}, v.notes)
+	if got := v.previewSource.activeChoice(loc); got >= 0 {
+		t.Fatalf("renamed duplicate heading kept choice %d", got)
+	}
+
+	rewritten := "# Fees\n\nItem X: 9,000 元 wiring. Item Y: 9,000 元 labor.\n\n# Fees\n\nItem A: 9,000 元 wiring. Item B: 9,000 元 labor.\n"
+	p2, v2, _ := locateDoc(raw)
+	p2.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: viewJSON})
+	app2 := locateApp(p2)
+	app2.Frame()
+	app2.Frame()
+	openSourcePreview(t, app2, "Fees")
+	if err := clickMatch(t, app2, 2); err != nil {
+		t.Fatal(err)
+	}
+	app2.Frame()
+	replaceWindowSource(t, p2, rewritten)
+	v2.index(rewritten)
+	ref, sec, found = v2.source("fees")
+	loc = locateSource(v2.sourceText, ref, sec, found, []string{"9,000 元"}, v2.notes)
+	if got := v2.previewSource.activeChoice(loc); got >= 0 {
+		t.Fatalf("same-length rewrite kept choice %d", got)
+	}
+}

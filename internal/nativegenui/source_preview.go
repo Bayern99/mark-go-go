@@ -1,6 +1,7 @@
 package nativegenui
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,6 +17,7 @@ type sourcePreviewState struct {
 	choice           int
 	hitStart, hitEnd int
 	hitText          string
+	secHash          string
 }
 
 type sourceExcerptKey struct {
@@ -78,21 +80,31 @@ func (v *documentView) drawSourcePreview() {
 		}
 	})
 
-	ui.Dynamic(func() {
+	needlesMemo := ui.NewMemoFunc(func() []string {
 		state := stateSig.Get()
-		_ = srcRev.Get()
-		_ = readRev.Get()
-		if r := v.reader(); r != nil {
-			_ = r.noticeRevision().Get()
-			if state.open && r.slots != nil && state.cardID != "" {
-				if slot := r.slots[state.cardID]; slot != nil {
-					_ = slot.val.Get()
-				}
+		if !state.open {
+			return nil
+		}
+		target := sourcePreviewTargetForKey(v.previewTargets, state.key)
+		if target == nil {
+			return nil
+		}
+		if r := v.reader(); r != nil && r.slots != nil && state.cardID != "" {
+			if slot := r.slots[state.cardID]; slot != nil {
+				_ = slot.val.Get()
 			}
 		}
+		return v.sourceNeedles(target.node)
+	}, slices.Equal)
+
+	ui.Dynamic(func() {
+		state := stateSig.Get()
 		if !state.open {
 			return
 		}
+		_ = srcRev.Get()
+		_ = readRev.Get()
+		needles := needlesMemo.Get()
 		target := sourcePreviewTargetForKey(v.previewTargets, state.key)
 		if target == nil || target.anchor == nil || !target.anchor.Valid() {
 			return
@@ -105,13 +117,13 @@ func (v *documentView) drawSourcePreview() {
 				ref, section, found = v.source(sourceID)
 			}
 		}
-		needles := v.sourceNeedles(target.node)
 		loc := locateSource(v.sourceText, ref, section, found, needles, v.notes)
 		activeChoice := state.activeChoice(loc)
 		if activeChoice < 0 && state.choice >= 0 {
 			next := state
 			next.choice = -1
 			next.hitStart, next.hitEnd, next.hitText = 0, 0, ""
+			next.secHash = ""
 			v.setPreviewSource(next)
 			state = next
 		}
@@ -171,6 +183,7 @@ func (v *documentView) drawSourcePreview() {
 								next.choice = choice
 								sec := hitSection(loc, hit)
 								next.hitStart, next.hitEnd, next.hitText = hit.start-sec.Start, hit.end-sec.Start, hit.text
+								next.secHash = sec.Hash
 								v.setPreviewSource(next)
 							})
 						}
@@ -222,7 +235,7 @@ func (state sourcePreviewState) activeChoice(loc sourceLocate) int {
 	}
 	hit := loc.hits[state.choice]
 	sec := hitSection(loc, hit)
-	if hit.start-sec.Start != state.hitStart || hit.end-sec.Start != state.hitEnd || hit.text != state.hitText {
+	if hit.start-sec.Start != state.hitStart || hit.end-sec.Start != state.hitEnd || hit.text != state.hitText || sec.Hash != state.secHash {
 		return -1
 	}
 	return state.choice

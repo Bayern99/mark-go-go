@@ -356,6 +356,14 @@ func digitContinuesLeft(before string, prev rune) bool {
 	if unicode.IsDigit(prev) {
 		return true
 	}
+	if prev == '-' || prev == '−' {
+		trimmed := before[:len(before)-utf8.RuneLen(prev)]
+		if trimmed == "" {
+			return true
+		}
+		earlier, _ := utf8.DecodeLastRuneInString(trimmed)
+		return !unicode.IsLetter(earlier) && !unicode.IsDigit(earlier)
+	}
 	if prev != ',' && prev != '.' {
 		return false
 	}
@@ -371,7 +379,7 @@ func digitContinuesLeft(before string, prev rune) bool {
 }
 
 func digitContinuesRight(after string, next rune) bool {
-	if unicode.IsDigit(next) {
+	if unicode.IsDigit(next) || next == '%' {
 		return true
 	}
 	if next != ',' && next != '.' {
@@ -728,6 +736,54 @@ func (v *documentView) collectNodeNeedles(n Node, visited map[string]bool, depth
 	}
 }
 
+func exactFloatText(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+func groupedExactFloat(text string) string {
+	sign := ""
+	if strings.HasPrefix(text, "-") {
+		sign, text = "-", text[1:]
+	}
+	whole, fraction, dotted := strings.Cut(text, ".")
+	if len(whole) < 4 {
+		if dotted {
+			return sign + whole + "." + fraction
+		}
+		return sign + whole
+	}
+	var b strings.Builder
+	lead := len(whole) % 3
+	if lead == 0 {
+		lead = 3
+	}
+	b.WriteString(whole[:lead])
+	for i := lead; i < len(whole); i += 3 {
+		b.WriteByte(',')
+		b.WriteString(whole[i : i+3])
+	}
+	grouped := b.String()
+	if dotted {
+		grouped += "." + fraction
+	}
+	return sign + grouped
+}
+
+func addFloatNeedles(needles *[]string, v float64) {
+	exact := exactFloatText(v)
+	addNeedle(needles, exact)
+	grouped := groupedExactFloat(exact)
+	if grouped != exact {
+		addNeedle(needles, grouped)
+	}
+	if strings.HasPrefix(exact, "-") {
+		addNeedle(needles, "−"+exact[1:])
+		if grouped != exact {
+			addNeedle(needles, "−"+grouped[1:])
+		}
+	}
+}
+
 func addNeedle(needles *[]string, text string) {
 	if len(*needles) >= sourceNeedleLimit {
 		return
@@ -901,14 +957,23 @@ func collectElementNeedles(value any, needles *[]string, seen map[*openuilang.El
 	case string:
 		addNeedle(needles, v)
 	case float64:
-		addNeedle(needles, grouped(v))
+		addFloatNeedles(needles, v)
 	case []any:
 		var cells []string
-		for _, item := range v {
+		for i, item := range v {
 			if text, ok := item.(string); ok {
 				cells = append(cells, text)
 			} else if n, ok := item.(float64); ok {
-				cells = append(cells, grouped(n))
+				exact := exactFloatText(n)
+				cells = append(cells, exact)
+				if i+1 < len(v) {
+					if unit, ok := v[i+1].(string); ok && strings.TrimSpace(unit) == "%" {
+						addNeedle(needles, exact+"%")
+						if grouped := groupedExactFloat(exact); grouped != exact {
+							addNeedle(needles, grouped+"%")
+						}
+					}
+				}
 			}
 			collectElementNeedles(item, needles, seen, budget)
 		}
@@ -1013,7 +1078,11 @@ func collectChartNeedles(v *openuilang.Element, needles *[]string) {
 	}
 	for _, row := range rows {
 		if category != "" {
-			addNeedle(needles, p.show(row.Values[category]))
+			if n, ok := row.Values[category].(float64); ok {
+				addFloatNeedles(needles, n)
+			} else {
+				addNeedle(needles, p.show(row.Values[category]))
+			}
 		}
 	}
 	var names []string

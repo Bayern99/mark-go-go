@@ -82,6 +82,14 @@ func (v *documentView) drawSourcePreview() {
 		state := stateSig.Get()
 		_ = srcRev.Get()
 		_ = readRev.Get()
+		if r := v.reader(); r != nil {
+			_ = r.noticeRevision().Get()
+			if state.open && r.slots != nil && state.cardID != "" {
+				if slot := r.slots[state.cardID]; slot != nil {
+					_ = slot.val.Get()
+				}
+			}
+		}
 		if !state.open {
 			return
 		}
@@ -98,8 +106,15 @@ func (v *documentView) drawSourcePreview() {
 			}
 		}
 		needles := v.sourceNeedles(target.node)
-		loc := locateSource(v.sourceText, ref, section, found, needles)
+		loc := locateSource(v.sourceText, ref, section, found, needles, v.notes)
 		activeChoice := state.activeChoice(loc)
+		if activeChoice < 0 && state.choice >= 0 {
+			next := state
+			next.choice = -1
+			next.hitStart, next.hitEnd, next.hitText = 0, 0, ""
+			v.setPreviewSource(next)
+			state = next
+		}
 		pane := v.paneBoundsPeek()
 		width := min(portrait.Form.PopoverWide, max(0, pane.W-2*portrait.Shell.PageInset))
 		above, maxHeight := notePopoverRoom(pane, anchor)
@@ -138,10 +153,15 @@ func (v *documentView) drawSourcePreview() {
 					}
 					if loc.kind == sourceLocateMultiple {
 						portrait.Type.Meta.Apply(ui.Text(strconv.Itoa(len(loc.hits)) + " matches — choose one")).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink3 }))
+						labels := make([]string, len(loc.hits))
+						for i, hit := range loc.hits {
+							labels[i] = candidateSnippet(v.sourceText, hitSection(loc, hit), hit)
+						}
+						labels = distinguishCandidateSnippets(v.sourceText, loc, labels)
 						for i, hit := range loc.hits {
 							choice := i
 							hit := hit
-							label := candidateSnippet(v.sourceText, hitSection(loc, hit), hit)
+							label := labels[i]
 							name := "Match " + strconv.Itoa(i+1) + ": " + label
 							btn := portrait.ButtonWith(label, name, portrait.ButtonSpec{
 								Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Selected: activeChoice == choice, NoTooltip: true,
@@ -149,7 +169,8 @@ func (v *documentView) drawSourcePreview() {
 							btn.OnClick(func() {
 								next := v.previewSource
 								next.choice = choice
-								next.hitStart, next.hitEnd, next.hitText = hit.start, hit.end, hit.text
+								sec := hitSection(loc, hit)
+								next.hitStart, next.hitEnd, next.hitText = hit.start-sec.Start, hit.end-sec.Start, hit.text
 								v.setPreviewSource(next)
 							})
 						}
@@ -200,7 +221,8 @@ func (state sourcePreviewState) activeChoice(loc sourceLocate) int {
 		return -1
 	}
 	hit := loc.hits[state.choice]
-	if hit.start != state.hitStart || hit.end != state.hitEnd || hit.text != state.hitText {
+	sec := hitSection(loc, hit)
+	if hit.start-sec.Start != state.hitStart || hit.end-sec.Start != state.hitEnd || hit.text != state.hitText {
 		return -1
 	}
 	return state.choice
@@ -235,7 +257,14 @@ func (v *documentView) excerpt(source string, loc sourceLocate, choice int) stri
 }
 
 func sourceExcerpt(raw string, section workspace.Section) string {
-	excerpt := strings.TrimSpace(raw[byteAt(raw, section.Start):byteAt(raw, section.End)])
+	a, b := byteAt(raw, section.Start), byteAt(raw, section.End)
+	if a >= b || a > len(raw) {
+		return ""
+	}
+	if b > len(raw) {
+		b = len(raw)
+	}
+	excerpt := strings.TrimSpace(raw[a:b])
 	runes := 0
 	for i := range excerpt {
 		if runes == sourceExcerptLimit {

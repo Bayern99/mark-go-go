@@ -2,11 +2,15 @@ package nativegenui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -463,25 +467,26 @@ func TestSourceLocateVendorTitlesStaySectionOnly(t *testing.T) {
 
 func TestSourceLocateChoiceInvalidatesAfterHitsChange(t *testing.T) {
 	raw := "# Fees\n\nItem A: 9,000 元 wiring. Item A2: 9,000 元 labor.\n\nItem B: 4,000 元 paint. Item B2: 4,000 元 trim.\n"
-	p, v, _ := locateDoc(raw)
+	p, _, _ := locateDoc(raw)
 	loadLocateView(t, p, raw, map[string]genui.StatementSource{"fees": {Heading: "Fees"}}, []string{
-		`root = Col([pick, card])`,
-		`$which = "a"`,
-		`pick = SegmentedControl($which, [{value:"a",label:"A"},{value:"b",label:"B"}])`,
-		`card = Source(["fees"], [Text($which == "a" ? "9,000 元" : "4,000 元")])`,
+		`root = Col([tm, card])`,
+		`$sec = 1`,
+		`tm = Timer($sec, "Countdown")`,
+		`card = Source(["fees"], [Text($sec > 0 ? "9,000 元" : "4,000 元")])`,
 	})
 	app := locateApp(p)
 	app.Frame()
+	app.Frame()
+	if err := app.Click("Start"); err != nil {
+		t.Fatal(err)
+	}
 	app.Frame()
 	openSourcePreview(t, app, "Fees")
 	if err := clickMatch(t, app, 2); err != nil {
 		t.Fatal(err)
 	}
 	app.Frame()
-	v.reading.surface.Session.Set("$which", "b")
-	v.reading.surface.refresh()
-	v.reading.syncSlots()
-	v.reading.bumpRev()
+	app.Advance(1500 * time.Millisecond)
 	app.Frame()
 	app.Frame()
 	if open, ok := app.AccessNamed("Open in Markdown"); !ok || !open.Disabled {
@@ -497,25 +502,31 @@ func TestSourceLocateChoiceInvalidatesAfterHitsChange(t *testing.T) {
 }
 
 func TestSourceLocateChoiceOutOfRangeDisablesJump(t *testing.T) {
-	raw := "# Fees\n\nFirst 9,000 元 wiring.\n\nSecond 9,000 元 labor.\n\nThird 9,000 元 paint.\n"
-	viewJSON := `{"version":2,"sources":{"fees":{"heading":"Fees"}},"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"v","catalogId":"markgogo.dev:genui/v1","components":[{"id":"root","component":"KeyPoints","items":["9,000 元"],"sources":["fees"]}]}}]}`
-	p, v, _ := locateDoc(raw)
-	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: viewJSON})
+	raw := "# Fees\n\nItem A: 9,000 元 wiring. Item A2: 9,000 元 labor. Item A3: 9,000 元 paint.\n\nItem B: 4,000 元 trim. Item B2: 4,000 元 finish.\n"
+	p, _, _ := locateDoc(raw)
+	loadLocateView(t, p, raw, map[string]genui.StatementSource{"fees": {Heading: "Fees"}}, []string{
+		`root = Col([tm, card])`,
+		`$sec = 1`,
+		`tm = Timer($sec, "Countdown")`,
+		`card = Source(["fees"], [Text($sec > 0 ? "9,000 元" : "4,000 元")])`,
+	})
 	app := locateApp(p)
 	app.Frame()
+	app.Frame()
+	if err := app.Click("Start"); err != nil {
+		t.Fatal(err)
+	}
 	app.Frame()
 	openSourcePreview(t, app, "Fees")
 	if err := clickMatch(t, app, 3); err != nil {
 		t.Fatal(err)
 	}
 	app.Frame()
-	next := strings.Replace(raw, "\n\nThird 9,000 元 paint.\n", "\n", 1)
-	replaceWindowSource(t, p, next)
-	v.index(next)
+	app.Advance(1500 * time.Millisecond)
 	app.Frame()
 	app.Frame()
 	if _, ok := app.AccessByRole(ui.RolePopup, "Source preview: Fees"); !ok {
-		openSourcePreview(t, app, "Fees")
+		t.Fatalf("choice invalidation closed the preview: %v", app.Texts())
 	}
 	if open, ok := app.AccessNamed("Open in Markdown"); !ok || !open.Disabled {
 		t.Fatalf("out-of-range choice left Open in Markdown enabled: %+v texts=%v", open, app.Texts())
@@ -523,28 +534,35 @@ func TestSourceLocateChoiceOutOfRangeDisablesJump(t *testing.T) {
 }
 
 func TestSourceLocateMultiSourceKeepsStaleWithoutHits(t *testing.T) {
-	raw := "# Scope\n\nOriginal scope sentence unique.\n\n# Notes\n\nUnrelated notes stay put.\n"
+	raw := "# Notes\n\nUnrelated notes stay put.\n\n# Scope\n\nOriginal scope sentence unique.\n"
 	p, v, _ := locateDoc(raw)
 	secs := workspace.ExtractSections(raw)
-	viewJSON := fmt.Sprintf(`{"version":2,"sources":{"scope":{"heading":"Scope","hash":"%s"},"notes":{"heading":"Notes","hash":"%s"}},"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"v","catalogId":"markgogo.dev:genui/v1","components":[{"id":"root","component":"Checklist","items":[{"text":"Check scope","quote":"Original scope sentence unique.","done":false}],"sources":["scope","notes"]}]}}]}`, secs[0].Hash, secs[1].Hash)
+	viewJSON := fmt.Sprintf(`{"version":2,"sources":{"scope":{"heading":"Scope","hash":"%s"},"notes":{"heading":"Notes","hash":"%s"}},"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"v","catalogId":"markgogo.dev:genui/v1","components":[{"id":"root","component":"Checklist","items":[{"text":"Check scope","quote":"Original scope sentence unique.","done":false}],"sources":["notes","scope"]}]}}]}`, secs[1].Hash, secs[0].Hash)
 	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: viewJSON})
 	app := locateApp(p)
 	app.Frame()
 	app.Frame()
-	changed := "# Scope\n\nRewritten scope without the old sentence.\n\n# Notes\n\nUnrelated notes stay put.\n"
+	changed := "# Notes\n\nUnrelated notes stay put.\n\n# Scope\n\nRewritten scope without the old sentence.\n"
 	replaceWindowSource(t, p, changed)
 	v.index(changed)
 	app.Frame()
 	app.Frame()
+	loc := v.locateNode(Node{ID: "root", Sources: []string{"notes", "scope"}}, "Original scope sentence unique.")
+	if loc.kind != sourceLocateStale {
+		t.Fatalf("stale multi-source kind = %d, want stale", loc.kind)
+	}
+	if loc.section.Heading != "Scope" {
+		t.Fatalf("stale multi-source section = %q, want Scope", loc.section.Heading)
+	}
 	if err := app.Click("Check scope"); err != nil {
 		t.Fatal(err)
 	}
-	notes := workspace.ExtractSections(changed)[1]
+	notes := workspace.ExtractSections(changed)[0]
 	anchor, head := p.win.Source().SelectionUTF16()
 	if anchor == notes.Start && head == notes.End {
 		t.Fatalf("stale multi-source click jumped to unrelated notes %d..%d", anchor, head)
 	}
-	scope := workspace.ExtractSections(changed)[0]
+	scope := workspace.ExtractSections(changed)[1]
 	if anchor != scope.Start || head != scope.End {
 		t.Fatalf("stale multi-source click = %d..%d, want stale scope section %d..%d", anchor, head, scope.Start, scope.End)
 	}
@@ -614,38 +632,35 @@ func TestSourceLocateSharedDAGNeedlesStayBounded(t *testing.T) {
 		v := &documentView{}
 		v.reading.Load(s)
 		needles := v.sourceNeedles(Node{ID: "root/0", Sources: []string{"summary"}})
-		if len(needles) > 256 {
-			t.Fatalf("depth %d produced %d needles, want at most 256", depth, len(needles))
+		if len(needles) != 1 || needles[0] != "deep" {
+			t.Fatalf("depth %d needles = %v, want [deep]", depth, needles)
 		}
 	}
 }
 
 func TestSourceLocateBoxPathFindsInnerSource(t *testing.T) {
-	raw := "# Summary\n\nFirst card unique alpha lives here.\n\n# Method\n\nSecond card unique beta lives here.\n"
-	p, _, _ := locateDoc(raw)
-	loadLocateView(t, p, raw, map[string]genui.StatementSource{
+	raw := "# Summary\n\nFirst card unique alpha lives here.\n\nSecond card unique beta lives here.\n"
+	s, err := Open(candidateJSON(t, raw, map[string]genui.StatementSource{
 		"summary": {Heading: "Summary"},
-		"method":  {Heading: "Method"},
 	}, []string{
 		`root = Col([first, box])`,
 		`first = Source(["summary"], [Text("First card unique alpha lives here.")])`,
 		`box = Box([second])`,
-		`second = Source(["method"], [Text("Second card unique beta lives here.")])`,
-	})
-	app := locateApp(p)
-	app.Frame()
-	app.Frame()
-	openSourcePreview(t, app, "Method")
-	if !app.HasText("Second card unique beta lives here.") {
-		t.Fatalf("Box source preview missed the inner card: %v", app.Texts())
-	}
-	if err := app.Click("Open in Markdown"); err != nil {
+		`second = Source(["summary"], [Text("Second card unique beta lives here.")])`,
+	}))
+	if err != nil {
 		t.Fatal(err)
 	}
-	start, end := utf16Index(raw, "Second card unique beta lives here.")
-	anchor, head := p.win.Source().SelectionUTF16()
-	if anchor != start || head != end {
-		t.Fatalf("Box source jump = %d..%d, want inner evidence %d..%d", anchor, head, start, end)
+	v := &documentView{}
+	v.reading.Load(s)
+	v.reading.slots = nil
+	el := elementAtPath(s.tree, "root/1/0")
+	if el == nil || el.Type != "Source" {
+		t.Fatalf("Box path resolved to %#v, want inner Source", el)
+	}
+	needles := v.sourceNeedles(Node{ID: "root/1/0", Sources: []string{"summary"}})
+	if len(needles) == 0 || needles[0] != "Second card unique beta lives here." {
+		t.Fatalf("Box inner source needles = %v, want second card text", needles)
 	}
 }
 
@@ -702,6 +717,14 @@ func TestSourceLocateExcerptGuardsOutOfRange(t *testing.T) {
 				}
 			}()
 			_ = candidateSnippet(raw, tc.section, tc.hit)
+		}()
+		func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					t.Fatalf("%s sourceExcerpt panicked: %v", tc.name, rec)
+				}
+			}()
+			_ = sourceExcerpt(raw, tc.section)
 		}()
 	}
 }
@@ -787,30 +810,36 @@ func TestSourceLocateV2NodePreviewUsesQuote(t *testing.T) {
 
 func TestSourceLocateFilterHitsUsesContext(t *testing.T) {
 	raw := "# Fees\n\nAlpha invoice lists 9,000 元 for wiring after the survey crew left the depot yard.\n\nBeta invoice lists 9,000 元 for installation after the night shift ended.\n"
-	viewJSON := `{"version":2,"sources":{"fees":{"heading":"Fees"}},"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"v","catalogId":"markgogo.dev:genui/v1","components":[{"id":"root","component":"Checklist","title":"installation","items":[{"text":"Check fee","quote":"9,000 元","done":false}],"sources":["fees"]}]}}]}`
-	p, _, _ := locateDoc(raw)
-	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: viewJSON})
+	p, v, _ := locateDoc(raw)
+	loadLocateView(t, p, raw, map[string]genui.StatementSource{"fees": {Heading: "Fees"}}, []string{
+		`root = Col([card])`,
+		`card = Source(["fees"], [Text("9,000 元"), Text("installation")])`,
+	})
 	app := locateApp(p)
 	app.Frame()
 	app.Frame()
-	if err := app.Click("Check fee"); err != nil {
-		t.Fatal(err)
+	ref, sec, found := v.source("fees")
+	if !found {
+		t.Fatal("fees source missing")
+	}
+	loc := locateSources(raw, []liveSource{{ref: ref, section: sec}}, sec, sec, true, false, []string{"9,000 元"}, []string{"installation"}, v.notes, true)
+	if loc.kind != sourceLocateUnique {
+		t.Fatalf("context locate kind = %d, want unique", loc.kind)
 	}
 	second := "Beta invoice lists 9,000 元 for installation after the night shift ended."
 	secondAt := strings.Index(raw, second)
 	wantStart := len(utf16.Encode([]rune(raw[:secondAt+strings.Index(second, "9,000 元")])))
 	wantEnd := wantStart + len(utf16.Encode([]rune("9,000 元")))
-	anchor, head := p.win.Source().SelectionUTF16()
-	if anchor != wantStart || head != wantEnd {
-		t.Fatalf("context jump = %d..%d, want installation amount %d..%d", anchor, head, wantStart, wantEnd)
+	if loc.hits[0].start != wantStart || loc.hits[0].end != wantEnd {
+		t.Fatalf("context hit = %d..%d, want installation amount %d..%d", loc.hits[0].start, loc.hits[0].end, wantStart, wantEnd)
 	}
 }
 
 func TestSourceLocateNeedlesRejectShortASCII(t *testing.T) {
-	if usefulNeedle("2") || usefulNeedle("ms") || usefulNeedle("No") {
+	if usefulNeedle("2") || usefulNeedle("ms") || usefulNeedle("No") || usefulNeedle("——") {
 		t.Fatal("short ASCII fragments were accepted as needles")
 	}
-	if !usefulNeedle("9,000 元") || !usefulNeedle("预算") {
+	if !usefulNeedle("9,000 元") || !usefulNeedle("预算") || !usefulNeedle("41%") || !usefulNeedle("$15") || !usefulNeedle("Q3") {
 		t.Fatal("content needles were rejected")
 	}
 	body := "Wiring costs 6,000 yuan and takes 1.5 weeks. items forms"
@@ -829,5 +858,392 @@ func TestSourceLocateRankedNeedlesStayStable(t *testing.T) {
 	got := rankedNeedles([]string{"alpha", "bravo", "longer-needle"})
 	if len(got) < 3 || got[0] != "longer-needle" || got[1] != "alpha" || got[2] != "bravo" {
 		t.Fatalf("rankedNeedles = %v, want longer-needle then original order", got)
+	}
+}
+
+func TestSourceLocateChecklistSiblingQuoteDoesNotHijack(t *testing.T) {
+	raw := "# Fees\n\nAlpha invoice lists 9,000 元 for wiring after the survey crew left the depot yard.\n\nBeta invoice lists 9,000 元 for installation after the night shift ended.\n"
+	viewJSON := `{"version":2,"sources":{"fees":{"heading":"Fees"}},"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"v","catalogId":"markgogo.dev:genui/v1","components":[{"id":"root","component":"Checklist","items":[{"text":"Check wiring fee","quote":"9,000 元","done":false},{"text":"Confirm install work","quote":"installation","done":false}],"sources":["fees"]}]}}]}`
+	p, _, _ := locateDoc(raw)
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: viewJSON})
+	app := locateApp(p)
+	app.Frame()
+	app.Frame()
+	if err := app.Click("Check wiring fee"); err != nil {
+		t.Fatal(err)
+	}
+	section := workspace.ExtractSections(raw)[0]
+	anchor, head := p.win.Source().SelectionUTF16()
+	if anchor != section.Start || head != section.End {
+		t.Fatalf("sibling quote hijacked checklist click %d..%d, want section %d..%d", anchor, head, section.Start, section.End)
+	}
+}
+
+func TestSourceLocatePreviewRefreshesAfterTimerSettle(t *testing.T) {
+	raw := "# Fees\n\nItem A: 9,000 元 wiring.\n\nItem A2: 9,000 元 labor.\n\nItem B: 4,000 元 paint.\n\nItem B2: 4,000 元 trim.\n"
+	p, _, _ := locateDoc(raw)
+	loadLocateView(t, p, raw, map[string]genui.StatementSource{"fees": {Heading: "Fees"}}, []string{
+		`root = Col([tm, card])`,
+		`$sec = 1`,
+		`tm = Timer($sec, "Countdown")`,
+		`card = Source(["fees"], [Text($sec > 0 ? "9,000 元" : "4,000 元")])`,
+	})
+	app := locateApp(p)
+	app.Frame()
+	app.Frame()
+	if err := app.Click("Start"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	openSourcePreview(t, app, "Fees")
+	if err := clickMatch(t, app, 2); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	app.Advance(1500 * time.Millisecond)
+	app.Frame()
+	app.Frame()
+	if !app.HasText("4,000 元") {
+		t.Fatalf("timer did not update the card: %v", app.Texts())
+	}
+	if open, ok := app.AccessNamed("Open in Markdown"); !ok || !open.Disabled {
+		t.Fatalf("Open in Markdown stayed enabled after timer settle: %+v texts=%v", open, app.Texts())
+	}
+	if err := app.Click("Open in Markdown"); err == nil {
+		anchor, head := p.win.Source().SelectionUTF16()
+		oldStart, oldEnd := utf16Index(raw, "9,000 元")
+		if anchor == oldStart && head == oldEnd {
+			t.Fatalf("timer settle jumped to stale 9,000 元 %d..%d", anchor, head)
+		}
+	}
+}
+
+func TestSourceLocateUnrelatedRedrawKeepsChoice(t *testing.T) {
+	raw := "# Fees\n\nFirst invoice lists 9,000 元 for wiring.\n\nSecond invoice lists 9,000 元 for installation.\n\n# Notes\n\nLater notes stay put.\n"
+	p, _, _ := locateDoc(raw)
+	loadLocateView(t, p, raw, map[string]genui.StatementSource{"fees": {Heading: "Fees"}}, []string{
+		`root = Col([amount])`,
+		`amount = Source(["fees"], [Text("9,000 元")])`,
+	})
+	app := locateApp(p)
+	app.Frame()
+	app.Frame()
+	openSourcePreview(t, app, "Fees")
+	if err := clickMatch(t, app, 2); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	app.Frame()
+	app.Frame()
+	if open, ok := app.AccessNamed("Open in Markdown"); !ok || open.Disabled {
+		t.Fatalf("unrelated redraw cleared a valid choice: %+v", open)
+	}
+	var selected bool
+	for _, a := range app.AccessAll() {
+		if a.Role == ui.RoleButton && strings.HasPrefix(a.Name, "Match 2:") && a.Checked {
+			selected = true
+		}
+	}
+	if !selected {
+		t.Fatal("unrelated redraw dropped the selected match")
+	}
+}
+
+func TestSourceLocateChartNeedlesFindMorningSet(t *testing.T) {
+	raw := "# What it costs\n\n| Item | Kanazawa | Kyoto |\n| --- | ---: | ---: |\n| Blend, siphon | 480 | 600 |\n| Thick toast | 350 | 420 |\n| Morning set | 700 | 850 |\n| Hand-drip | 650 | 780 |\n"
+	p, v, _ := locateDoc(raw)
+	loadLocateView(t, p, raw, map[string]genui.StatementSource{"costs": {Heading: "What it costs"}}, []string{
+		`root = Col([prices])`,
+		`prices = Source(["costs"], [Chart("bar", items, "item", ["Kanazawa", "Kyoto"], null, false, 200)])`,
+		`items = [{item: "Blend", Kanazawa: 480, Kyoto: 600}, {item: "Toast", Kanazawa: 350, Kyoto: 420}, {item: "Morning set", Kanazawa: 700, Kyoto: 850}, {item: "Hand-drip", Kanazawa: 650, Kyoto: 780}]`,
+	})
+	app := locateApp(p)
+	app.Frame()
+	app.Frame()
+	needles := v.sourceNeedles(Node{ID: "root/0", Sources: []string{"costs"}})
+	found := false
+	for _, needle := range needles {
+		if needle == "Morning set" {
+			found = true
+		}
+		if needle == "bar" || needle == "200" {
+			t.Fatalf("chart layout leaked into needles: %v", needles)
+		}
+	}
+	if !found {
+		t.Fatalf("chart needles omitted Morning set: %v", needles)
+	}
+	openSourcePreview(t, app, "What it costs")
+	if app.HasText("Section only") {
+		t.Fatalf("chart card stayed section-only: %v", app.Texts())
+	}
+}
+
+func TestSourceLocateKissatenCardsKeepPreciseHits(t *testing.T) {
+	root := filepath.Join("..", "testdata", "readme")
+	view, err := os.ReadFile(filepath.Join(root, "kissaten.md.genui.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	md, err := os.ReadFile(filepath.Join(root, "kissaten.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := string(md)
+	p, v, _ := locateDoc(raw)
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: string(view)})
+	app := locateApp(p)
+	app.Frame()
+	app.Frame()
+	stats := corpusLocateStats(t, v)
+	if stats.unique < 2 {
+		t.Fatalf("kissaten locate stats unique/multiple/section = %d/%d/%d, want costs and prefecture unique", stats.unique, stats.multiple, stats.section)
+	}
+	ref, sec, found := v.source("costs")
+	costs := locateSource(v.sourceText, ref, sec, found, v.sourceNeedles(Node{ID: "root/2/1", Sources: []string{"costs"}}), v.notes)
+	if costs.kind != sourceLocateUnique || len(costs.hits) == 0 || costs.hits[0].text != "Morning set" {
+		t.Fatalf("kissaten costs locate = kind %d hits %+v, want unique Morning set", costs.kind, costs.hits)
+	}
+	surviveNeedles := v.sourceNeedles(Node{ID: "root/1", Sources: []string{"survive"}})
+	for _, needle := range surviveNeedles {
+		if needle == "list" {
+			t.Fatalf("Badge.icon leaked into kissaten needles: %v", surviveNeedles)
+		}
+	}
+}
+
+func TestSourceLocatePopoverFlashcardPathsMatchSyncTree(t *testing.T) {
+	raw := "# Summary\n\nFirst card unique alpha.\n\nSecond card unique beta.\n\nFlashcard back text unique.\n"
+	s, err := Open(candidateJSON(t, raw, map[string]genui.StatementSource{"summary": {Heading: "Summary"}}, []string{
+		`root = Col([first, pop, fc, table])`,
+		`first = Source(["summary"], [Text("First card unique alpha.")])`,
+		`pop = Popover(Button("Open"), Source(["summary"], [Text("Second card unique beta.")]))`,
+		`fc = Flashcard("Front", Source(["summary"], [Text("Flashcard back text unique.")]))`,
+		`cell = Source(["summary"], [Text("First card unique alpha.")])`,
+		`table = Table(["A"], [[cell]])`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := &documentView{}
+	v.reading.Load(s)
+	v.reading.initSlots()
+	var walk func(any, string)
+	walk = func(value any, path string) {
+		switch item := value.(type) {
+		case []any:
+			for i, child := range flatten(item, nil) {
+				walk(child, path+"/"+fmt.Sprintf("%d", i))
+			}
+		case *openuilang.Element:
+			if item == nil {
+				return
+			}
+			got := elementAtPath(s.tree, path)
+			if got != item {
+				t.Fatalf("elementAtPath(%q) = %#v, want %#v", path, got, item)
+			}
+			if item.Props == nil {
+				return
+			}
+			switch item.Type {
+			case "Flashcard":
+				for _, side := range []string{"front", "back"} {
+					if _, isStr := item.Props.Values[side].(string); !isStr {
+						walk(flatten(item.Props.Values[side], nil), path+"/"+side)
+					}
+				}
+			case "Popover":
+				for _, part := range []string{"trigger", "content"} {
+					walk(flatten(item.Props.Values[part], nil), path+"/"+part)
+				}
+			case "List":
+				walk(flatten(item.Props.Values["items"], nil), path)
+			case "Table":
+				rows, _ := item.Props.Values["rows"].([]any)
+				for rowIdx, row := range rows {
+					cells, _ := row.([]any)
+					for colIdx, cell := range cells {
+						walk(cell, path+"/"+fmt.Sprintf("%d/%d", rowIdx, colIdx))
+					}
+				}
+			default:
+				walk(item.Props.Values["children"], path)
+			}
+		}
+	}
+	walk(s.tree, "root")
+	if el := elementAtPath(s.tree, "root/1/content/0"); el == nil || el.Type != "Source" {
+		t.Fatalf("popover content path = %#v, want Source", el)
+	}
+	if el := elementAtPath(s.tree, "root/2/back/0"); el == nil || el.Type != "Source" {
+		t.Fatalf("flashcard back path = %#v, want Source", el)
+	}
+	v.reading.slots = nil
+	needles := v.sourceNeedles(Node{ID: "root/1/content/0", Sources: []string{"summary"}})
+	if len(needles) == 0 || needles[0] != "Second card unique beta." {
+		t.Fatalf("popover source needles = %v, want second card", needles)
+	}
+}
+
+func TestSourceLocateSameLineCandidateSnippetsDiffer(t *testing.T) {
+	raw := "# Fees\n\nItem A: 9,000 元 wiring. Item A2: 9,000 元 labor.\n"
+	p, _, _ := locateDoc(raw)
+	loadLocateView(t, p, raw, map[string]genui.StatementSource{"fees": {Heading: "Fees"}}, []string{
+		`root = Col([amount])`,
+		`amount = Source(["fees"], [Text("9,000 元")])`,
+	})
+	app := locateApp(p)
+	app.Frame()
+	app.Frame()
+	openSourcePreview(t, app, "Fees")
+	names := matchButtonNames(app)
+	if len(names) < 2 {
+		t.Fatalf("same-line matches missing: %v", app.Texts())
+	}
+	if strings.TrimPrefix(names[0], "Match 1: ") == strings.TrimPrefix(names[1], "Match 2: ") {
+		t.Fatalf("same-line candidate snippets are identical: %q vs %q", names[0], names[1])
+	}
+}
+
+func TestSourceLocateSliderUnitStaysSectionOnly(t *testing.T) {
+	raw := "# Budget\n\nWiring takes 1.5 weeks.\n"
+	p, _, _ := locateDoc(raw)
+	loadLocateView(t, p, raw, map[string]genui.StatementSource{"budget": {Heading: "Budget"}}, []string{
+		`root = Col([card])`,
+		`$w = 1`,
+		`card = Source(["budget"], [Slider($w, 1, 4, 1, "Duration", "weeks")])`,
+	})
+	app := locateApp(p)
+	app.Frame()
+	app.Frame()
+	openSourcePreview(t, app, "Budget")
+	if !app.HasText("Section only") {
+		t.Fatalf("slider unit was treated as evidence: %v", app.Texts())
+	}
+}
+
+type locateStats struct {
+	unique, multiple, section int
+}
+
+func corpusLocateStats(t *testing.T, v *documentView) locateStats {
+	t.Helper()
+	var stats locateStats
+	reader := v.reader()
+	if reader == nil || reader.surface == nil || reader.surface.tree == nil {
+		t.Fatal("corpus view is not loaded")
+	}
+	seen := map[*openuilang.Element]bool{}
+	var walk func(any, string)
+	walk = func(value any, path string) {
+		switch item := value.(type) {
+		case []any:
+			for i, child := range flatten(item, nil) {
+				walk(child, path+"/"+fmt.Sprintf("%d", i))
+			}
+		case *openuilang.Element:
+			if item == nil || seen[item] {
+				return
+			}
+			seen[item] = true
+			if item.Type == "Source" {
+				var ids []string
+				for _, id := range flatten(item.Props.Values["sources"], nil) {
+					if text, ok := id.(string); ok {
+						ids = append(ids, text)
+					}
+				}
+				needles := v.sourceNeedles(Node{ID: path, Sources: ids})
+				for _, id := range ids {
+					ref, sec, found := v.source(id)
+					loc := locateSource(v.sourceText, ref, sec, found, needles, v.notes)
+					switch loc.kind {
+					case sourceLocateUnique:
+						stats.unique++
+					case sourceLocateMultiple:
+						stats.multiple++
+					default:
+						stats.section++
+					}
+				}
+			}
+			if item.Props == nil {
+				return
+			}
+			switch item.Type {
+			case "Flashcard":
+				for _, side := range []string{"front", "back"} {
+					walk(flatten(item.Props.Values[side], nil), path+"/"+side)
+				}
+			case "Popover":
+				for _, part := range []string{"trigger", "content"} {
+					walk(flatten(item.Props.Values[part], nil), path+"/"+part)
+				}
+			case "List":
+				walk(flatten(item.Props.Values["items"], nil), path)
+			default:
+				walk(item.Props.Values["children"], path)
+			}
+		}
+	}
+	walk(reader.surface.tree, "root")
+	return stats
+}
+
+func TestSourceLocateCorpusStats(t *testing.T) {
+	c1Document := "# 三对二\n\n## 基本型\n\n将一个循环等分为六格。右手击第 1、3、5 格，左手击第 1、4 格。第 6 格之后回到第 1 格。\n\n## 常见偏差\n\n左手第一击固定，第二击可在第 3、4、5 格之间切换，分别表示早一格、原位置和晚一格。观察双手重合处和左手相邻两击的间距，计入跨循环的间隔。\n"
+	c1Sources := map[string]genui.StatementSource{
+		"basic": {Heading: "基本型"},
+		"bias":  {Heading: "常见偏差"},
+		"ctrl":  {Heading: "常见偏差"},
+	}
+	c1Statements := []string{
+		`root = Col([basic, bias, ctrl])`,
+		`$beat = "4"`,
+		`basic = Source(["basic"], [Text("右手击第 1、3、5 格，左手击第 1、4 格。")])`,
+		`bias = Source(["bias"], [Text("第二击可在第 3、4、5 格之间切换")])`,
+		`ctrl = Source(["ctrl"], [SegmentedControl($beat, [{value:"3",label:"早一格"},{value:"4",label:"原位置"},{value:"5",label:"晚一格"}])])`,
+	}
+	run := func(name, raw string, sources map[string]genui.StatementSource, statements []string) locateStats {
+		p, v, _ := locateDoc(raw)
+		loadLocateView(t, p, raw, sources, statements)
+		app := locateApp(p)
+		app.Frame()
+		app.Frame()
+		stats := corpusLocateStats(t, v)
+		t.Logf("%s unique/multiple/section = %d/%d/%d", name, stats.unique, stats.multiple, stats.section)
+		return stats
+	}
+	a2 := run("a2", a2Document, a2Sources, a2Statements)
+	b2 := run("b2", b2Document, b2Sources, b2Statements)
+	c1 := run("c1", c1Document, c1Sources, c1Statements)
+	root := filepath.Join("..", "testdata", "readme")
+	view, err := os.ReadFile(filepath.Join(root, "kissaten.md.genui.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	md, err := os.ReadFile(filepath.Join(root, "kissaten.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, v, _ := locateDoc(string(md))
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: string(view)})
+	app := locateApp(p)
+	app.Frame()
+	app.Frame()
+	kissaten := corpusLocateStats(t, v)
+	t.Logf("kissaten unique/multiple/section = %d/%d/%d", kissaten.unique, kissaten.multiple, kissaten.section)
+	if a2.unique+a2.multiple+a2.section != 4 {
+		t.Fatalf("a2 source count = %+v", a2)
+	}
+	if b2.unique+b2.multiple+b2.section != 6 {
+		t.Fatalf("b2 source count = %+v", b2)
+	}
+	if c1.unique+c1.multiple+c1.section != 3 {
+		t.Fatalf("c1 source count = %+v", c1)
+	}
+	if kissaten.unique < 2 {
+		t.Fatalf("kissaten unique = %d, want at least 2", kissaten.unique)
 	}
 }

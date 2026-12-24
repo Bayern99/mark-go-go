@@ -1,6 +1,8 @@
 package nativegenui
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -10,13 +12,21 @@ import (
 )
 
 type sourcePreviewState struct {
-	key, cardID string
-	open        bool
+	key, cardID      string
+	open             bool
+	choice           int
+	hitStart, hitEnd int
+	hitText          string
+	secHash          string
 }
 
 type sourceExcerptKey struct {
 	source     string
 	start, end int
+	kind       int
+	hitStart   int
+	hitEnd     int
+	choice     int
 }
 
 type sourcePreviewTarget struct {
@@ -50,7 +60,7 @@ func (v *documentView) toggleSourcePreview(key, cardID string) {
 		v.setPreviewSource(sourcePreviewState{})
 		return
 	}
-	v.setPreviewSource(sourcePreviewState{key: key, cardID: cardID, open: true})
+	v.setPreviewSource(sourcePreviewState{key: key, cardID: cardID, open: true, choice: -1})
 }
 
 func (v *documentView) drawSourcePreview() {
@@ -70,13 +80,31 @@ func (v *documentView) drawSourcePreview() {
 		}
 	})
 
+	needlesMemo := ui.NewMemoFunc(func() []string {
+		state := stateSig.Get()
+		if !state.open {
+			return nil
+		}
+		target := sourcePreviewTargetForKey(v.previewTargets, state.key)
+		if target == nil {
+			return nil
+		}
+		if r := v.reader(); r != nil && r.slots != nil && state.cardID != "" {
+			if slot := r.slots[state.cardID]; slot != nil {
+				_ = slot.val.Get()
+			}
+		}
+		return v.sourceNeedles(target.node)
+	}, slices.Equal)
+
 	ui.Dynamic(func() {
 		state := stateSig.Get()
-		_ = srcRev.Get()
-		_ = readRev.Get()
 		if !state.open {
 			return
 		}
+		_ = srcRev.Get()
+		_ = readRev.Get()
+		needles := needlesMemo.Get()
 		target := sourcePreviewTargetForKey(v.previewTargets, state.key)
 		if target == nil || target.anchor == nil || !target.anchor.Valid() {
 			return
@@ -88,6 +116,16 @@ func (v *documentView) drawSourcePreview() {
 				sourceID := target.key[idx+1:]
 				ref, section, found = v.source(sourceID)
 			}
+		}
+		loc := locateSource(v.sourceText, ref, section, found, needles, v.notes)
+		activeChoice := state.activeChoice(loc)
+		if activeChoice < 0 && state.choice >= 0 {
+			next := state
+			next.choice = -1
+			next.hitStart, next.hitEnd, next.hitText = 0, 0, ""
+			next.secHash = ""
+			v.setPreviewSource(next)
+			state = next
 		}
 		pane := v.paneBoundsPeek()
 		width := min(portrait.Form.PopoverWide, max(0, pane.W-2*portrait.Shell.PageInset))
@@ -122,18 +160,52 @@ func (v *documentView) drawSourcePreview() {
 					if ref.Hash == "" {
 						portrait.Type.Meta.Apply(ui.Text("Source version at generation time cannot be verified.")).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink3 }))
 					}
-					portrait.Type.Small.Apply(ui.Text(v.excerpt(target.key, section))).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink2 })).Selectable()
+					if loc.kind == sourceLocateSection {
+						portrait.Type.Meta.Apply(ui.Text("Section only")).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink3 }))
+					}
+					if loc.kind == sourceLocateMultiple {
+						portrait.Type.Meta.Apply(ui.Text(strconv.Itoa(len(loc.hits)) + " matches — choose one")).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink3 }))
+						labels := make([]string, len(loc.hits))
+						for i, hit := range loc.hits {
+							labels[i] = candidateSnippet(v.sourceText, hitSection(loc, hit), hit)
+						}
+						labels = distinguishCandidateSnippets(v.sourceText, loc, labels)
+						for i, hit := range loc.hits {
+							choice := i
+							hit := hit
+							label := labels[i]
+							name := "Match " + strconv.Itoa(i+1) + ": " + label
+							btn := portrait.ButtonWith(label, name, portrait.ButtonSpec{
+								Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, Selected: activeChoice == choice, NoTooltip: true,
+							})
+							btn.OnClick(func() {
+								next := v.previewSource
+								next.choice = choice
+								sec := hitSection(loc, hit)
+								next.hitStart, next.hitEnd, next.hitText = hit.start-sec.Start, hit.end-sec.Start, hit.text
+								next.secHash = sec.Hash
+								v.setPreviewSource(next)
+							})
+						}
+					}
+					if loc.kind != sourceLocateMultiple || activeChoice >= 0 {
+						portrait.Type.Small.Apply(ui.Text(v.excerpt(target.key, loc, activeChoice))).Style(portrait.ColorStyle(func(tok *portrait.Tokens) s.Color { return tok.Colors.Ink2 })).Selectable()
+					}
 				}
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(portrait.Form.Gap), s.Align(s.Center)).Children(func() {
+					jumpReady := found && (loc.kind != sourceLocateMultiple || activeChoice >= 0)
 					openMarkdown := portrait.ButtonWith("Open in Markdown", "Open in Markdown", portrait.ButtonSpec{
-						Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact, Disabled: !found,
+						Look: portrait.ActionPrimary, Size: portrait.Sizes.Compact, Disabled: !jumpReady,
 					})
 					openMarkdown.OnClick(func() {
-						if !found {
+						if !jumpReady {
 							return
 						}
 						highlightCard(v.reader(), target.node)
-						v.openSourceInMarkdown(section)
+						start, end := loc.jump(activeChoice)
+						jump := section
+						jump.Start, jump.End = start, end
+						v.openSourceInMarkdown(jump)
 						closedByButton = true
 						openSig.Set(false)
 						v.setPreviewSource(sourcePreviewState{})
@@ -157,6 +229,18 @@ func (v *documentView) openSourceInMarkdown(section workspace.Section) {
 	}
 }
 
+func (state sourcePreviewState) activeChoice(loc sourceLocate) int {
+	if loc.kind != sourceLocateMultiple || state.choice < 0 || state.choice >= len(loc.hits) {
+		return -1
+	}
+	hit := loc.hits[state.choice]
+	sec := hitSection(loc, hit)
+	if hit.start-sec.Start != state.hitStart || hit.end-sec.Start != state.hitEnd || hit.text != state.hitText || sec.Hash != state.secHash {
+		return -1
+	}
+	return state.choice
+}
+
 func sourcePreviewTargetForKey(targets []sourcePreviewTarget, key string) *sourcePreviewTarget {
 	for i := range targets {
 		if targets[i].key == key {
@@ -166,16 +250,17 @@ func sourcePreviewTargetForKey(targets []sourcePreviewTarget, key string) *sourc
 	return nil
 }
 
-func (v *documentView) excerpt(source string, section workspace.Section) string {
-	key := sourceExcerptKey{source: source, start: section.Start, end: section.End}
+func (v *documentView) excerpt(source string, loc sourceLocate, choice int) string {
+	start, end := loc.jump(choice)
+	key := sourceExcerptKey{source: source, start: loc.section.Start, end: loc.section.End, kind: loc.kind, hitStart: start, hitEnd: end, choice: choice}
 	if excerpt, ok := v.excerpts[key]; ok {
 		return excerpt
 	}
 	excerpt := ""
 	if v.excerptSource != nil {
-		excerpt = v.excerptSource(v.sourceText, section)
+		excerpt = v.excerptSource(v.sourceText, loc, choice)
 	} else {
-		excerpt = sourceExcerpt(v.sourceText, section)
+		excerpt = loc.excerpt(v.sourceText, choice)
 	}
 	if v.excerpts == nil {
 		v.excerpts = map[sourceExcerptKey]string{}
@@ -185,7 +270,14 @@ func (v *documentView) excerpt(source string, section workspace.Section) string 
 }
 
 func sourceExcerpt(raw string, section workspace.Section) string {
-	excerpt := strings.TrimSpace(raw[byteAt(raw, section.Start):byteAt(raw, section.End)])
+	a, b := byteAt(raw, section.Start), byteAt(raw, section.End)
+	if a >= b || a > len(raw) {
+		return ""
+	}
+	if b > len(raw) {
+		b = len(raw)
+	}
+	excerpt := strings.TrimSpace(raw[a:b])
 	runes := 0
 	for i := range excerpt {
 		if runes == sourceExcerptLimit {

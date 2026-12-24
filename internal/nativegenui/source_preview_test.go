@@ -342,9 +342,9 @@ func TestSourcePreviewCachesExcerptsUntilTheSourceChanges(t *testing.T) {
 	v := newSourcePreviewView(t)
 	v.index("# Overview\n\nOld paragraph.\n")
 	computes := 0
-	v.excerptSource = func(raw string, section workspace.Section) string {
+	v.excerptSource = func(raw string, loc sourceLocate, choice int) string {
 		computes++
-		return sourceExcerpt(raw, section)
+		return loc.excerpt(raw, choice)
 	}
 	app := sourcePreviewTester(v)
 	app.Frame()

@@ -45,7 +45,7 @@ type documentView struct {
 	request, message, note, noteTarget, noteError, focusNoteTarget string
 	pane, requestInput                                             ui.Element
 	sourceText, imagesFor                                          string
-	excerptSource                                                  func(string, workspace.Section) string
+	excerptSource                                                  func(string, sourceLocate, int) string
 	openSource                                                     func(workspace.Section)
 	excerpts                                                       map[sourceExcerptKey]string
 	sections                                                       map[headingKey]workspace.Section
@@ -1120,17 +1120,8 @@ func (p *panel) drawView(v *documentView, d workspace.DocumentInfo, raw string, 
 				if len(ss) == 0 {
 					return
 				}
-				start, end := ss[0].Start, ss[0].End
-				if needle := strings.TrimSpace(text); needle != "" {
-					for _, s := range ss {
-						a, b := byteAt(raw, s.Start), byteAt(raw, s.End)
-						if i := strings.Index(raw[a:b], needle); i >= 0 {
-							start = s.Start + utf16Length(raw[a:a+i])
-							end = start + utf16Length(needle)
-							break
-						}
-					}
-				}
+				loc := v.locateNode(n, text)
+				start, end := loc.jump(-1)
 				highlightCard(reader, n)
 				p.win.Reveal(start)
 				_ = p.win.Source().SelectUTF16(start, end)

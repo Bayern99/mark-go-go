@@ -1120,16 +1120,10 @@ func (p *panel) drawView(v *documentView, d workspace.DocumentInfo, raw string, 
 				if len(ss) == 0 {
 					return
 				}
-				start, end := ss[0].Start, ss[0].End
-				if needle := strings.TrimSpace(text); needle != "" {
-					for _, s := range ss {
-						a, b := byteAt(raw, s.Start), byteAt(raw, s.End)
-						if i := strings.Index(raw[a:b], needle); i >= 0 {
-							start = s.Start + utf16Length(raw[a:a+i])
-							end = start + utf16Length(needle)
-							break
-						}
-					}
+				loc := v.locateNode(n, text)
+				start, end := loc.jump(-1)
+				if loc.kind == sourceLocateMultiple && len(loc.hits) > 0 {
+					start, end = loc.hits[0].start, loc.hits[0].end
 				}
 				highlightCard(reader, n)
 				p.win.Reveal(start)

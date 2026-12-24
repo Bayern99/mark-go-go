@@ -18,8 +18,9 @@ type sceneHost struct {
 func (h sceneHost) Folders(context.Context) ([]workspace.NavEntry, error) {
 	return h.folders, nil
 }
-func (sceneHost) SetDocumentScrollY(string, float32)           {}
-func (sceneHost) Update(context.Context, string, string) error { return nil }
+func (sceneHost) SetDocumentScrollY(string, float32)                {}
+func (sceneHost) Update(context.Context, string, string) error      { return nil }
+func (sceneHost) SetViewMode(context.Context, string, string) error { return nil }
 
 type sceneSurface struct {
 	windowSurface

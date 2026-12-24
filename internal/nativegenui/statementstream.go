@@ -12,7 +12,6 @@ import (
 type statementStream struct {
 	library    *openuilang.Library
 	stream     *openuilang.Stream
-	session    *openuilang.Session
 	text       string
 	statements []string
 }
@@ -22,7 +21,7 @@ func newStatementStream() (*statementStream, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &statementStream{library: library, stream: library.NewStream(), session: openuilang.NewSession()}, nil
+	return &statementStream{library: library, stream: library.NewStream()}, nil
 }
 
 func hasStatementPrefix(full, prefix []string) bool {
@@ -41,11 +40,10 @@ func (s *statementStream) Push(preview genui.StatementPreview) (*Surface, bool) 
 	}
 	if !appendOnly {
 		s.stream = s.library.NewStream()
-		s.session = openuilang.NewSession()
 		chunk = text
 	}
 	program := s.stream.Push(chunk)
 	s.text = text
 	s.statements = slices.Clone(preview.Statements)
-	return newStatementSurface(program, preview.Sources, "", slices.Clone(preview.Statements), s.session), appendOnly
+	return newStatementSurface(program, preview.Sources, "", slices.Clone(preview.Statements), openuilang.NewSession()), appendOnly
 }

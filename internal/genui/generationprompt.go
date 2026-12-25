@@ -57,7 +57,7 @@ func GenerationPrompt(req GenerateRequest, base *BaseView, dir string) string {
 	b.WriteString("- Keep the origin and strength of every claim as stated in its cited section: who says or measures it, what was observed, and what remains uncertain. Do not invent an authority or attribution, turn advice into an absolute rule, or assert behavior that the source only leaves unstated.\n")
 	b.WriteString("- Keep a missing value unknown.\n")
 	if statements && base == nil && strings.TrimSpace(req.Request) != "" {
-		b.WriteString("- Answer in the first sentence, inside a Source. A lookup may be that sentence alone, with no extra control.\n")
+		b.WriteString("- Answer in the first sentence, inside a Source. A simple lookup may be that sentence alone and takes no control, even when the document holds numbers or ranges to explore.\n")
 		b.WriteString("- For a comparison, use one scale and state what would change the answer.\n")
 		b.WriteString("- For a mechanism, let the reader change one cause and see the effect.\n")
 	}

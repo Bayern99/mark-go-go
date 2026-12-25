@@ -397,7 +397,7 @@ func TestOnlyANewStatementViewForARequestGetsTheAnswerShapeRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shape := []string{"inside a Source", "state what would change the answer", "change one cause and see the effect"}
+	shape := []string{"inside a Source", "A simple lookup may be that sentence alone and takes no control, even when the document holds numbers or ranges to explore", "state what would change the answer", "change one cause and see the effect"}
 	for _, tc := range []struct {
 		name string
 		req  GenerateRequest
@@ -419,7 +419,7 @@ func TestOnlyANewStatementViewForARequestGetsTheAnswerShapeRules(t *testing.T) {
 				t.Errorf("%s: has %q = %v, want %v", tc.name, rule, got, tc.want)
 			}
 		}
-		for _, leak := range []string{"28.4%", "阅读速度", "排练厅", "三对二"} {
+		for _, leak := range []string{"28.4%", "阅读速度", "排练厅", "三对二", "调试", "预算"} {
 			if strings.Contains(prompt, leak) {
 				t.Errorf("%s: prompt leaked evaluation wording %q", tc.name, leak)
 			}

@@ -513,6 +513,24 @@ func panelDrawDynamic(app *ui.Tester) string {
 	return ""
 }
 
+func assertPanelDrawRemade(t *testing.T, app *ui.Tester, change func()) {
+	t.Helper()
+	drawAt := panelDrawDynamic(app)
+	if drawAt == "" {
+		t.Fatal("panel draw Dynamic was not recorded")
+	}
+	before := len(app.Remakes())
+	change()
+	app.Frame()
+	app.Frame()
+	for _, r := range app.Remakes()[before:] {
+		if r.At == drawAt && r.Remade() {
+			return
+		}
+	}
+	t.Fatalf("change did not remake the panel draw tree: %+v", app.Remakes()[before:])
+}
+
 func hoverCardUpdate(t *testing.T, app *ui.Tester, title string) ui.AccessInfo {
 	t.Helper()
 	card, ok := app.Find(title)
@@ -871,11 +889,19 @@ func TestBackgroundGenerationChangesDoNotRemakeActivePanel(t *testing.T) {
 		t.Fatal("panel draw Dynamic was not recorded")
 	}
 
-	for _, generating := range []bool{true, false} {
-		stage := "finish"
-		if generating {
-			stage = "start"
-		}
+	for _, tc := range []struct {
+		name   string
+		change func(*workspace.DocumentInfo)
+	}{
+		{name: "generation start", change: func(d *workspace.DocumentInfo) { d.Generating = true }},
+		{name: "generation finish", change: func(d *workspace.DocumentInfo) { d.Generating = false }},
+		{name: "edited", change: func(d *workspace.DocumentInfo) { d.Edited = true }},
+		{name: "rename", change: func(d *workspace.DocumentInfo) { d.Name = "renamed.md" }},
+		{name: "path", change: func(d *workspace.DocumentInfo) { d.Path = "/work/renamed.md" }},
+		{name: "read only", change: func(d *workspace.DocumentInfo) { d.ReadOnly = true }},
+		{name: "action error", change: func(d *workspace.DocumentInfo) { d.ActionError = "failed" }},
+		{name: "view mode", change: func(d *workspace.DocumentInfo) { d.ViewMode = "markdown" }},
+	} {
 		if !app.Focused("Generation request") {
 			clickField(t, app, "Generation request")
 		}
@@ -884,7 +910,7 @@ func TestBackgroundGenerationChangesDoNotRemakeActivePanel(t *testing.T) {
 		scrollY := a2.reading.scroll.Y()
 		before := len(app.Remakes())
 		nextDocs := []workspace.DocumentInfo{a2Doc, b2Doc}
-		nextDocs[1].Generating = generating
+		tc.change(&nextDocs[1])
 		p.win = nativeui.SceneWindow(workspace.WorkspaceSnapshot{
 			ActiveID:  "a2",
 			Documents: nextDocs,
@@ -894,18 +920,18 @@ func TestBackgroundGenerationChangesDoNotRemakeActivePanel(t *testing.T) {
 		app.Frame()
 		for _, r := range app.Remakes()[before:] {
 			if r.At == drawAt && r.Remade() {
-				t.Errorf("background generation %s remade the active panel draw tree: %+v", stage, r)
+				t.Errorf("background %s remade the active panel draw tree: %+v", tc.name, r)
 			}
 		}
 		if !app.Focused("Generation request") {
-			t.Errorf("background generation %s dropped the active input focus", stage)
+			t.Errorf("background %s dropped the active input focus", tc.name)
 		}
 		if got := a2.reading.scroll.Y(); got != scrollY {
-			t.Errorf("background generation %s moved active scroll from %v to %v", stage, scrollY, got)
+			t.Errorf("background %s moved active scroll from %v to %v", tc.name, scrollY, got)
 		}
 		request, ok := app.AccessNamed("Generation request")
 		if a2.request != "Keep a2 draft" || !ok || request.Value != "Keep a2 draft" {
-			t.Errorf("background generation %s changed the active draft: request=%q field=%+v", stage, a2.request, request)
+			t.Errorf("background %s changed the active draft: request=%q field=%+v", tc.name, a2.request, request)
 		}
 	}
 }
@@ -959,4 +985,90 @@ func TestActiveGenerationFinishRemakesPanel(t *testing.T) {
 	if _, ok := app.AccessNamed("Cancel generation"); ok {
 		t.Fatalf("active generation finish left its cancel control visible: %v", app.Texts())
 	}
+}
+
+func TestCurrentDocumentInfoChangesRemakePanel(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*workspace.DocumentInfo)
+	}{
+		{name: "rename", change: func(d *workspace.DocumentInfo) { d.Name = "renamed.md" }},
+		{name: "edited", change: func(d *workspace.DocumentInfo) { d.Edited = true }},
+		{name: "read only", change: func(d *workspace.DocumentInfo) { d.ReadOnly = true }},
+		{name: "action error", change: func(d *workspace.DocumentInfo) { d.ActionError = "failed" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := workspace.DocumentInfo{ID: "a2", Name: "a2.md", Path: "/work/a2.md", ViewMode: "genui"}
+			v := &documentView{loaded: true}
+			v.index(a2Document)
+			p := &panel{
+				win: nativeui.SceneWindow(workspace.WorkspaceSnapshot{
+					ActiveID:  "a2",
+					Documents: []workspace.DocumentInfo{doc},
+				}, workspace.NavSnapshot{}, nil, a2Document, portrait.DefaultSpace, false),
+				views:    map[string]*documentView{"a2": v},
+				settings: lifecycleSettings(),
+			}
+			app := ui.NewTester(func() { p.draw() }, 760, 520)
+			p.updated(genui.ViewEvent{ID: "a2", Exists: true, Text: candidateJSON(t, a2Document, a2Sources, a2Statements)})
+			p.changed()
+			app.Frame()
+			app.Frame()
+			tc.change(&doc)
+			assertPanelDrawRemade(t, app, func() {
+				p.win = nativeui.SceneWindow(workspace.WorkspaceSnapshot{
+					ActiveID:  "a2",
+					Documents: []workspace.DocumentInfo{doc},
+				}, workspace.NavSnapshot{}, nil, a2Document, portrait.DefaultSpace, false)
+				p.changed()
+			})
+		})
+	}
+}
+
+func TestPreferenceResetRemakesPanel(t *testing.T) {
+	doc := workspace.DocumentInfo{ID: "a2", Name: "a2.md", Path: "/work/a2.md", ViewMode: "genui"}
+	v := &documentView{loaded: true}
+	v.index(a2Document)
+	p := &panel{
+		win: nativeui.SceneWindow(workspace.WorkspaceSnapshot{
+			ActiveID:  "a2",
+			Documents: []workspace.DocumentInfo{doc},
+		}, workspace.NavSnapshot{}, nil, a2Document, portrait.DefaultSpace, false),
+		views:    map[string]*documentView{"a2": v},
+		settings: lifecycleSettings(),
+	}
+	p.win.SetPreference("mgo.folds:/work/a2.md", "expanded")
+	app := ui.NewTester(func() { p.draw() }, 760, 520)
+	p.updated(genui.ViewEvent{ID: "a2", Exists: true, Text: candidateJSON(t, a2Document, a2Sources, a2Statements)})
+	p.changed()
+	app.Frame()
+	app.Frame()
+	assertPanelDrawRemade(t, app, func() {
+		p.win.ResetPreferences("mgo.folds:/work/a2.md")
+		p.changed()
+	})
+}
+
+func TestSetModeRemakesPanelWithoutAPathPreference(t *testing.T) {
+	doc := workspace.DocumentInfo{ID: "a2", Name: "a2.md", ViewMode: "preview"}
+	v := &documentView{loaded: true}
+	v.index(a2Document)
+	p := &panel{
+		win: nativeui.SceneWindow(workspace.WorkspaceSnapshot{
+			ActiveID:  "a2",
+			Documents: []workspace.DocumentInfo{doc},
+		}, workspace.NavSnapshot{}, nil, a2Document, portrait.DefaultSpace, false),
+		views:    map[string]*documentView{"a2": v},
+		settings: lifecycleSettings(),
+	}
+	app := ui.NewTester(func() { p.draw() }, 760, 520)
+	p.updated(genui.ViewEvent{ID: "a2", Exists: true, Text: candidateJSON(t, a2Document, a2Sources, a2Statements)})
+	p.changed()
+	app.Frame()
+	app.Frame()
+	assertPanelDrawRemade(t, app, func() {
+		p.win.SetMode("markdown")
+		p.changed()
+	})
 }

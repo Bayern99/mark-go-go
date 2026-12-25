@@ -257,11 +257,12 @@ type panel struct {
 	setupLoads       backendOperations
 	rev              *ui.Signal[uint64]
 
-	changedInitialized                  bool
-	changedActive                       string
-	changedOpen                         map[string]bool
-	changedGenerating, changedGenUIOpen bool
-	changedPluginEnabled                bool
+	changedInitialized   bool
+	changedDocument      workspace.DocumentInfo
+	changedOpen          map[string]bool
+	changedGenUIOpen     bool
+	changedPluginEnabled bool
+	changedPreferences   uint64
 }
 
 func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
@@ -385,6 +386,7 @@ func (p *panel) changed() {
 	active := p.win.Active()
 	pluginEnabled := p.win.PluginEnabled("genui")
 	genUIOpen := p.genUIOpen(active.ID)
+	preferences := p.win.PreferenceRevision()
 	open := make(map[string]bool, len(snapshot.Documents))
 	for _, d := range snapshot.Documents {
 		open[d.ID] = true
@@ -398,14 +400,14 @@ func (p *panel) changed() {
 			}
 		}
 	}
-	rebuild := !p.changedInitialized || p.changedActive != active.ID || p.changedGenerating != active.Generating ||
-		p.changedGenUIOpen != genUIOpen || p.changedPluginEnabled != pluginEnabled || openChanged
+	rebuild := !p.changedInitialized || p.changedDocument != active || p.changedGenUIOpen != genUIOpen ||
+		p.changedPluginEnabled != pluginEnabled || p.changedPreferences != preferences || openChanged
 	p.changedInitialized = true
-	p.changedActive = active.ID
+	p.changedDocument = active
 	p.changedOpen = open
-	p.changedGenerating = active.Generating
 	p.changedGenUIOpen = genUIOpen
 	p.changedPluginEnabled = pluginEnabled
+	p.changedPreferences = preferences
 	if !pluginEnabled {
 		p.suspend()
 		if rebuild {

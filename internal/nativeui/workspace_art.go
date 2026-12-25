@@ -45,7 +45,7 @@ func (s *Shell) syncWorkspaceArt(page workspace.WindowPage, space portrait.Space
 	visible := choice != artworkOff && s.Plates != nil && !s.isSettingsOpen() && page != workspace.WindowPageHome && !portrait.Opaque()
 	openingEnabled := visible && doc.ID != "" && mode != "markdown" && mode != "genui"
 	sidebarArtwork := visible && s.sidebarDocked.Peek() && choice == artworkTitleAndSidebar
-	images := plates.WorkspaceImages{Title: openingEnabled || s.workspaceCoverEnabled.Peek(), Relief: sidebarArtwork, Opening: openingEnabled}
+	images := plates.WorkspaceImages{Title: openingEnabled || s.workspaceCoverEnabled.Peek(), Relief: sidebarArtwork, Opening: openingEnabled && s.activeOpeningHeading.Peek()}
 	if images.Title || images.Relief {
 		want = workspaceArtRequest{store: s.Plates, space: space.Name, dark: s.dark, images: images}
 	}

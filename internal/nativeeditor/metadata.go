@@ -12,19 +12,29 @@ import (
 var referenceStart = regexp.MustCompile(`^ {0,3}\[(?:\\.|[^\]\\])+\]:\s*\S`)
 
 func (p *previewLayout) frontmatter(snap previewText) int {
+	end := frontmatterEnd(snap)
+	if end > 0 {
+		line := snap.LineOf(end)
+		p.specialBlock(snap, 0, end, "frontmatter", "Frontmatter", "", snap.Slice(snap.LineStart(1), snap.LineStart(line)))
+	}
+	return end
+}
+
+func frontmatterEnd(snap previewText) int {
 	opener := strings.TrimSpace(snap.Line(0))
 	if opener != "---" && opener != "+++" && opener != "---toml" {
 		return 0
 	}
 	for line := 1; line < snap.LineCount(); line++ {
-		mark := strings.TrimSpace(snap.Line(line))
-		if mark == opener || (opener != "+++" && (mark == "---" || mark == "...")) {
-			end := snap.LineEnd(line)
-			p.specialBlock(snap, 0, end, "frontmatter", "Frontmatter", "", snap.Slice(snap.LineStart(1), snap.LineStart(line)))
-			return end
+		if isFrontmatterClose(strings.TrimSpace(snap.Line(line)), opener) {
+			return snap.LineEnd(line)
 		}
 	}
 	return 0
+}
+
+func isFrontmatterClose(mark, opener string) bool {
+	return mark == opener || (opener != "+++" && (mark == "---" || mark == "..."))
 }
 func frontmatterRows(src string) {
 	var pairs [][2]string

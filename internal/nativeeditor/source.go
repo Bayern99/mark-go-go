@@ -26,48 +26,49 @@ var (
 var defaultEditorTokens = portrait.EditorFor(16, 13, portrait.DefaultReadingWidth)
 
 type Document struct {
-	preferences      readingPreferences
-	state            editor.State
-	preview          previewLayout
-	mode             Mode
-	index            *sourceIndex
-	tables           map[int]*readingTable
-	tableHistory     []tableWidthSnapshot
-	draft            *blockDraft
-	artwork          map[string]blockImage
-	imageDir         string
-	images           *inlineImages
-	refocus          bool
-	pendingScrollY   float32
-	hasPendingScroll bool
-	folded           map[string]bool
-	returns          map[string]int
-	landing          jumpHighlight
-	revealScroll     revealScroll
-	lineNumbers      bool
-	inlineOnly       bool
-	openingEnabled   bool
-	openingImage     *ui.Bitmap
-	selectionValid   bool
-	selectionVer     uint64
-	selectionRaw     editor.Selection
-	selectionAnchor  int
-	selectionHead    int
-	editorTokensFn   func() portrait.EditorTokens
-	revSig           *ui.Signal[uint64]
-	draftSig         *ui.Signal[uint64]
-	readOnlySet      *ui.Signal[bool]
-	readOnlySig      *ui.Signal[bool]
-	field            ui.Element
-	frameLoop        *ui.FrameLoop
-	lastTheme        *ui.Theme
-	lastMode         Mode
-	lastReadOnly     bool
-	lastLineNumbers  bool
-	lastOpening      bool
-	lastOpeningImage *ui.Bitmap
-	lastEditorTokens portrait.EditorTokens
-	viewSynced       bool
+	preferences       readingPreferences
+	state             editor.State
+	preview           previewLayout
+	mode              Mode
+	index             *sourceIndex
+	tables            map[int]*readingTable
+	tableHistory      []tableWidthSnapshot
+	draft             *blockDraft
+	artwork           map[string]blockImage
+	imageDir          string
+	images            *inlineImages
+	refocus           bool
+	pendingScrollY    float32
+	hasPendingScroll  bool
+	folded            map[string]bool
+	returns           map[string]int
+	landing           jumpHighlight
+	revealScroll      revealScroll
+	lineNumbers       bool
+	inlineOnly        bool
+	openingEnabled    bool
+	openingImage      *ui.Bitmap
+	selectionValid    bool
+	selectionVer      uint64
+	selectionRaw      editor.Selection
+	selectionAnchor   int
+	selectionHead     int
+	editorTokensFn    func() portrait.EditorTokens
+	revSig            *ui.Signal[uint64]
+	draftSig          *ui.Signal[uint64]
+	readOnlySet       *ui.Signal[bool]
+	readOnlySig       *ui.Signal[bool]
+	openingHeadingSig *ui.Signal[bool]
+	field             ui.Element
+	frameLoop         *ui.FrameLoop
+	lastTheme         *ui.Theme
+	lastMode          Mode
+	lastReadOnly      bool
+	lastLineNumbers   bool
+	lastOpening       bool
+	lastOpeningImage  *ui.Bitmap
+	lastEditorTokens  portrait.EditorTokens
+	viewSynced        bool
 }
 
 func New(source string) *Document {
@@ -76,13 +77,14 @@ func New(source string) *Document {
 	language.Tokenizer = editor.HighlighterFunc(newMarkdownHighlighter)
 	buffer.SetLanguage(&language)
 	return &Document{
-		mode:        Preview,
-		images:      &inlineImages{},
-		lineNumbers: true,
-		revSig:      ui.NewSignal(uint64(0)),
-		draftSig:    ui.NewSignal(uint64(0)),
-		readOnlySet: ui.NewSignal(false),
-		readOnlySig: ui.NewSignal(false),
+		mode:              Preview,
+		images:            &inlineImages{},
+		lineNumbers:       true,
+		revSig:            ui.NewSignal(uint64(0)),
+		draftSig:          ui.NewSignal(uint64(0)),
+		readOnlySet:       ui.NewSignal(false),
+		readOnlySig:       ui.NewSignal(false),
+		openingHeadingSig: ui.NewSignal(hasOpeningHeadingSnapshot(buffer.Snapshot())),
 		state: editor.State{
 			Buffer: buffer, Label: "Markdown Preview", SoftWrap: true,
 			NoAutoClose: true, NoIndentGuides: true, NoScrollPastEnd: true,
@@ -197,6 +199,7 @@ func (d *Document) apply(revision uint64, start, end int, expected, replacement 
 	if !applied {
 		return ErrRevision
 	}
+	d.syncOpeningHeadingFromBuffer()
 	return nil
 }
 
@@ -265,6 +268,9 @@ func (d *Document) SetMode(mode Mode) bool {
 	d.state.Buffer.EndTyping()
 	d.cancelReveal()
 	d.mode = mode
+	if mode == Preview {
+		d.syncOpeningHeadingFromBuffer()
+	}
 	d.bump()
 	return true
 }
@@ -276,6 +282,7 @@ func (d *Document) Reload(source string) {
 	d.preview.dirty = true
 	d.preview.applied = false
 	d.state.Buffer.Reset(source)
+	d.syncOpeningHeadingFromBuffer()
 	d.retryFailedInlineImages()
 	d.bump()
 }
@@ -287,6 +294,7 @@ func (d *Document) Undo() bool {
 	if !d.CanUndo() || !d.state.Run(editor.Undo) {
 		return false
 	}
+	d.syncOpeningHeadingFromBuffer()
 	d.bump()
 	return true
 }
@@ -295,8 +303,15 @@ func (d *Document) Redo() bool {
 	if !d.CanRedo() || !d.state.Run(editor.Redo) {
 		return false
 	}
+	d.syncOpeningHeadingFromBuffer()
 	d.bump()
 	return true
+}
+
+func (d *Document) syncOpeningHeadingFromBuffer() {
+	if !d.inlineOnly && d.openingHeadingSig != nil {
+		d.openingHeadingSig.Set(hasOpeningHeadingSnapshot(d.state.Buffer.Snapshot()))
+	}
 }
 func (d *Document) Modified() bool { return d.state.Buffer.Modified() }
 func (d *Document) MarkSaved()     { d.state.Buffer.MarkSaved() }
@@ -393,6 +408,9 @@ func (d *Document) syncView(c *ui.Context, cur docSyncKey) {
 		d.lastLineNumbers != d.lineNumbers ||
 		d.lastEditorTokens != edTok
 	previewChanged := d.prepareViewFor(c, tok, edTok)
+	if d.mode == Preview {
+		d.openingHeadingSig.Set(!d.inlineOnly && d.preview.hasOpeningHeading)
+	}
 	if changed || d.state.Theme == nil {
 		d.state.Theme = documentTheme(cur.theme, d.mode)
 	}

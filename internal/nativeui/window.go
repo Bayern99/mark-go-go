@@ -974,6 +974,15 @@ func (w *Window) View() {
 	}
 
 	ui.Watch(func() bool {
+		entry := w.activeDoc.Get()
+		if entry.doc == nil || entry.doc.source == nil {
+			return false
+		}
+		return entry.doc.source.HasOpeningHeading()
+	}, func(has bool, _ bool) {
+		w.shell.activeOpeningHeading.Set(has)
+	})
+	ui.Watch(func() bool {
 		return w.shell.outline.Get() || w.shell.command.visibleReactive()
 	}, func(want, _ bool) {
 		if want {

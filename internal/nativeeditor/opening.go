@@ -34,8 +34,15 @@ func (d *Document) ReleaseOpeningImage(plate *ui.Bitmap) {
 
 func (d *Document) OpeningImage() *ui.Bitmap { return d.openingImage }
 
-func (p *previewLayout) openingHeading(snap previewText) int {
-	if !p.owner.openingEnabled || p.frontEnd > 0 {
+func (d *Document) HasOpeningHeading() bool {
+	if d.openingHeadingSig == nil {
+		return false
+	}
+	return d.openingHeadingSig.Get()
+}
+
+func (p *previewLayout) structuralOpeningBlock(snap previewText) int {
+	if p.frontEnd > 0 {
 		return -1
 	}
 	for child := range p.document.Children(0) {
@@ -48,6 +55,60 @@ func (p *previewLayout) openingHeading(snap previewText) int {
 		break
 	}
 	return -1
+}
+
+func hasOpeningHeadingSnapshot(snap editor.Snapshot) bool {
+	lineCount := snap.LineCount()
+	if lineCount == 0 {
+		return false
+	}
+	opener := strings.TrimSpace(snap.Line(0))
+	if strings.Trim(snap.Line(0), " \t") == "---" {
+		return false
+	}
+	doc := parser.New(parser.Default | parser.ExtDollarMath)
+	step := 1
+	for line := 0; line < lineCount; {
+		last := min(line+step, lineCount) - 1
+		start := snap.LineStart(line)
+		end := snap.LineEnd(last)
+		if last+1 < lineCount {
+			end = snap.LineStart(last + 1)
+		}
+		doc.Append(snap.Slice(start, end))
+		line = last + 1
+		if doc.Len() >= 2 {
+			b := doc.Block(1)
+			if doc.Len() > 2 || b.Kind != parser.Paragraph || !b.Open {
+				break
+			}
+		}
+		if line >= 3 {
+			step *= 2
+		}
+	}
+	if doc.Len() < 2 {
+		return false
+	}
+	b := doc.Block(1)
+	if b.Kind != parser.Heading || b.Level != 1 || b.End <= b.Start ||
+		doc.LineCount(1) <= 0 || strings.TrimSpace(doc.Lines(1)) == "" ||
+		strings.TrimSpace(snap.Slice(0, b.Start)) != "" {
+		return false
+	}
+	if opener == "---" || opener == "+++" || opener == "---toml" {
+		return !hasFrontmatterClose(snap, opener)
+	}
+	return true
+}
+
+func hasFrontmatterClose(snap editor.Snapshot, opener string) bool {
+	for line := 1; line < snap.LineCount(); line++ {
+		if isFrontmatterClose(strings.TrimSpace(snap.Line(line)), opener) {
+			return true
+		}
+	}
+	return false
 }
 
 func openingTitleStyle(line int) editor.LineStyle {

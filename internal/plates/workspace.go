@@ -48,6 +48,13 @@ func (s *Store) PrefetchWorkspace(windowID string, space portrait.Space, dark bo
 		}
 		return request.load
 	}
+	if demand := s.openingDemands[windowID]; demand != nil && demand.key == key && demand.images == images &&
+		!demand.failed && demand.load.Status().Phase != ArtworkFailed {
+		if ready != nil && demand.load.OpeningStatus().Phase == ArtworkLoading {
+			demand.ready = ready
+		}
+		return demand.load
+	}
 	s.cancelWorkspaceLocked(windowID)
 	defer s.pumpOpeningLocked()
 	if key.Base == "" || (!images.Title && !images.Relief && !images.Opening) {
@@ -55,7 +62,7 @@ func (s *Store) PrefetchWorkspace(windowID string, space portrait.Space, dark bo
 	}
 	load := &WorkspaceLoad{artworkCompletion: newArtworkCompletion(), hires: newArtworkCompletion()}
 	if images.Opening {
-		s.demandOpeningLocked(windowID, load, key, ready)
+		s.demandOpeningLocked(windowID, load, key, images, ready)
 	} else {
 		load.hires.cancel()
 	}

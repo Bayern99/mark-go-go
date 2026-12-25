@@ -75,16 +75,62 @@ func TestTheLayoutRulesShowOneSetOfFiguresInOneComponent(t *testing.T) {
 	}
 }
 
-func TestTheLayoutRulesAskDerivedFiguresToShowFormulaAndOperands(t *testing.T) {
-	rules := layoutRules(t)
-	for _, want := range []string{"Derived Table figures are Popovers", "Operand Sources go in content, not the cell", "Missing stays unknown"} {
-		if !strings.Contains(rules, want) {
-			t.Errorf("the layout rules lack %q", want)
+func layoutRule(t *testing.T, opening string) string {
+	t.Helper()
+	for _, rule := range strings.Split(layoutRules(t), "\n- ") {
+		if strings.Contains(rule, opening) {
+			return rule
 		}
 	}
-	for _, leak := range []string{"28.4%", "阅读速度", "排练厅", "三对二"} {
+	t.Fatalf("no layout rule has %q", opening)
+	return ""
+}
+
+func TestTheLayoutRulesKeepEverySourceOutOfTableCells(t *testing.T) {
+	rule := layoutRule(t, "Never put a Source in a Table cell")
+	for _, want := range []string{"wrap the whole Table in one Source", "Derived Table figures are Popovers", "the formula", "the operand Sources", "Missing stays unknown"} {
+		if !strings.Contains(rule, want) {
+			t.Errorf("the Table cell rule lacks %q:\n%s", want, rule)
+		}
+	}
+	for _, leak := range []string{"28.4%", "阅读速度", "排练厅", "三对二", "调试", "预算"} {
 		if strings.Contains(Format(), leak) {
 			t.Errorf("the format leaked evaluation wording %q", leak)
+		}
+	}
+}
+
+func TestTheLayoutRulesForControlsYieldToASimpleLookup(t *testing.T) {
+	for _, opening := range []string{"make them work on the page", "Take a control's range and default from the document"} {
+		if rule := layoutRule(t, opening); !strings.Contains(rule, "simple lookup") {
+			t.Errorf("the rule %q does not yield to a simple lookup:\n%s", opening, rule)
+		}
+	}
+	if rule := layoutRule(t, "make them work on the page"); !strings.HasPrefix(rule, "Unless the request is a simple lookup") {
+		t.Errorf("the exploration rule does not open with the lookup exception:\n%s", rule)
+	}
+}
+
+func TestTheFormatsExampleWrapsEachTableInASourceAndNoCell(t *testing.T) {
+	_, _, root := exampleOfTheFormat(t)
+	wrapped := map[*openuilang.Element]bool{}
+	eachElement(root, func(source *openuilang.Element) {
+		if source.Type == "Source" {
+			for _, table := range componentsIn(source.Props.Values["children"], "Table", nil) {
+				wrapped[table] = true
+			}
+		}
+	})
+	tables := componentsIn(root, "Table", nil)
+	if len(tables) == 0 {
+		t.Fatal("the example has no Table")
+	}
+	for _, table := range tables {
+		if !wrapped[table] {
+			t.Errorf("a Table of the example sits outside every Source")
+		}
+		if cells := componentsIn(table.Props.Values["rows"], "Source", nil); len(cells) > 0 {
+			t.Errorf("a Table of the example puts %d Sources in its cells", len(cells))
 		}
 	}
 }
@@ -167,7 +213,7 @@ func TestTheFormatsExampleWritesOutNoFigureItsChartPlots(t *testing.T) {
 
 func TestTheLayoutRulesTakeAControlsRangeAndDefaultFromTheDocument(t *testing.T) {
 	rules := layoutRules(t)
-	for _, want := range []string{"\n- Take a control's range and default from the document", "leave the control out"} {
+	for _, want := range []string{"\n- Take a control's range and default from the document", "Leave the control out"} {
 		if !strings.Contains(rules, want) {
 			t.Errorf("the layout rules lack %q", want)
 		}

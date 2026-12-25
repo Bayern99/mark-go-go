@@ -300,6 +300,39 @@ func TestReasoningEffortAppearsOnlyForAModelThatOffersIt(t *testing.T) {
 	}
 }
 
+func TestReasoningEffortDisplayMatchesTheGenerationDefault(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		backend  string
+		explicit string
+		levels   []genui.Choice
+		want     string
+	}{
+		{name: "ACP default", backend: genui.BackendAntigravity, levels: []genui.Choice{{Value: "low", Name: "Low"}, {Value: "medium", Name: "Medium"}, {Value: "high", Name: "High"}}, want: "Medium"},
+		{name: "ACP explicit", backend: genui.BackendAntigravity, explicit: "high", levels: []genui.Choice{{Value: "low", Name: "Low"}, {Value: "medium", Name: "Medium"}, {Value: "high", Name: "High"}}, want: "High"},
+		{name: "ACP without medium", backend: genui.BackendAntigravity, levels: []genui.Choice{{Value: "low", Name: "Low"}, {Value: "high", Name: "High"}}, want: "High"},
+		{name: "Pi default", backend: genui.BackendPi, levels: []genui.Choice{{Value: "low", Name: "Low"}, {Value: "medium", Name: "Medium"}, {Value: "high", Name: "High"}}, want: "High"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			settings := workspace.DefaultSettings()
+			settings.GenUI.Backend = tt.backend
+			backend := settings.GenUI.For(tt.backend)
+			backend.ThoughtLevel = tt.explicit
+			settings.GenUI.Backends[tt.backend] = backend
+			p, _ := settingsPanel(t, settings)
+			p.status(tt.backend).catalog = genui.ModelCatalog{ThoughtLevels: tt.levels, ThoughtLevel: "high"}
+			app := pageTester(p, "")
+			trigger, ok := app.AccessByRole(ui.RoleMenuButton, "Reasoning effort")
+			if !ok {
+				t.Fatalf("reasoning effort selector is missing: %q", app.Texts())
+			}
+			if shown := uitest.Text(t, app, tt.want); !uitest.Inside(shown.Bounds, trigger.Bounds) {
+				t.Fatalf("selected effort %q is outside the selector: %q", tt.want, app.Texts())
+			}
+		})
+	}
+}
+
 func TestAdvancedHoldsTheCommandAndArgumentsAndIsOpenForCustomACP(t *testing.T) {
 	p, saved := settingsPanel(t, workspace.DefaultSettings())
 	if app := pageTester(p, ""); app.HasText("Agent command") {

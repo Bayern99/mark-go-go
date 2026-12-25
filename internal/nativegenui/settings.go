@@ -291,6 +291,11 @@ func (p *panel) drawGeneration(id string, backend workspace.GenUIBackend, showMo
 				selected := backend.ThoughtLevel
 				if selected == "" {
 					selected = state.catalog.ThoughtLevel
+					if id != genui.BackendPi && slices.ContainsFunc(levels, func(level genui.Choice) bool {
+						return level.Value == genui.DefaultACPThoughtLevel
+					}) {
+						selected = genui.DefaultACPThoughtLevel
+					}
 				}
 				selectedSig := ui.NewSignal(selected)
 				portrait.Select(selectedSig, options, portrait.SelectSpec{Label: "Reasoning effort"}).Disabled(state.busy)

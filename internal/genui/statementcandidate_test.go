@@ -187,6 +187,17 @@ func TestAStatementCandidateStillCountsTheStatementsItCannotDraw(t *testing.T) {
 	}
 }
 
+func TestGenerationPromptDoesNotRepeatDirectionInLabelsAndNumbers(t *testing.T) {
+	for _, language := range []string{"", StatementLanguage} {
+		prompt := GenerationPrompt(GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT", Language: language}, nil, "generated")
+		for _, want := range []string{"Do not repeat direction in both a label and a number", "take unsigned numbers", `a signed number takes a neutral label such as "change"`} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("language %q prompt lacks %q", language, want)
+			}
+		}
+	}
+}
+
 func TestThePromptForStatementsKeepsNumberedStepsOutOfTheTimeline(t *testing.T) {
 	full := GenerationPrompt(GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT", Language: StatementLanguage}, nil, "/tmp/x")
 	for _, want := range []string{"use a timeline List", "time or date as its marker", "use a numbered List"} {

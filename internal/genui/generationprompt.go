@@ -39,6 +39,7 @@ func GenerationPrompt(req GenerateRequest, base *BaseView, dir string) string {
 
 	b.WriteString("Content rules:\n")
 	b.WriteString("- Preserve facts exactly: names and case, dates, numbers, units, percentages, qualifiers, conditions and if/else precedence. Keep the source's technical terms as written, even in translation. Do not round, merge or drop required details.\n")
+	b.WriteString("- Do not repeat direction in both a label and a number: labels such as \"decrease\", \"reduction\", \"improvement\", \"shortening\" or \"increase\" take unsigned numbers; a signed number takes a neutral label such as \"change\".\n")
 	b.WriteString("- Cover every item and detail directly needed to answer the reader's request, including rows spread across different sections; do not stop after the first matching section. Do not widen the question to adjacent topics or append background audits, summaries, evaluations or recommendations unless requested.\n")
 	if statements {
 		b.WriteString("- When subjects are compared on shared attributes, use a Table turned so that it has about five columns or fewer: one row per subject and one column per attribute when the attributes are few, otherwise one row per attribute and one column per subject, keeping every relevant subject and attribute.\n")

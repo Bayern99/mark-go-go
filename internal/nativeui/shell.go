@@ -122,16 +122,17 @@ type Shell struct {
 	onSplitCommit    func()
 	onSettingsChange func(bool)
 
-	artRequest      workspaceArtRequest
-	artLoad         *plates.WorkspaceLoad
-	artGen          uint64
-	openingEnabled  *ui.Signal[bool]
-	openingPlate    *ui.Signal[*ui.Bitmap]
-	openingArt      *ui.Signal[*ui.Bitmap]
-	sidebarArtwork  *ui.Signal[bool]
-	sidebarRelief   *ui.Signal[*ui.Bitmap]
-	sidebarArtList  ui.Element
-	workspaceSearch ui.Element
+	artRequest           workspaceArtRequest
+	artLoad              *plates.WorkspaceLoad
+	artGen               uint64
+	openingEnabled       *ui.Signal[bool]
+	activeOpeningHeading *ui.Signal[bool]
+	openingPlate         *ui.Signal[*ui.Bitmap]
+	openingArt           *ui.Signal[*ui.Bitmap]
+	sidebarArtwork       *ui.Signal[bool]
+	sidebarRelief        *ui.Signal[*ui.Bitmap]
+	sidebarArtList       ui.Element
+	workspaceSearch      ui.Element
 
 	outline, navFocus                       *ui.Signal[bool]
 	openDrawer                              *ui.Signal[drawerKind]
@@ -298,6 +299,7 @@ func initShell(s *Shell) {
 	s.sidebarDocked = ui.NewSignal(false)
 	s.researchDocked = ui.NewSignal(false)
 	s.openingEnabled = ui.NewSignal(false)
+	s.activeOpeningHeading = ui.NewSignal(false)
 	s.openingPlate = ui.NewSignal[*ui.Bitmap](nil)
 	s.openingArt = ui.NewSignal[*ui.Bitmap](nil)
 	s.sidebarArtwork = ui.NewSignal(false)
@@ -637,6 +639,7 @@ func (s *Shell) mountBody(m *shellMount, state *ShellState, a Actions, slots Slo
 		settingsOpen          bool
 		sidebarDocked         bool
 		workspaceCoverEnabled bool
+		openingHeading        bool
 		thumbLimit            ui.Point
 		welcomeFits           bool
 		entryIdle             bool
@@ -661,6 +664,7 @@ func (s *Shell) mountBody(m *shellMount, state *ShellState, a Actions, slots Slo
 			settingsOpen:          s.settingsPanel.Get().phase.open(),
 			sidebarDocked:         s.sidebarDocked.Get(),
 			workspaceCoverEnabled: s.workspaceCoverEnabled.Get(),
+			openingHeading:        s.activeOpeningHeading.Get(),
 			thumbLimit:            s.workspaceThumbLimit.Get(),
 			welcomeFits:           sz.Width >= portrait.Shell.WelcomeMinWidth && sz.Height >= portrait.Shell.WelcomeMinHeight,
 			entryIdle:             s.homeEntry.Get().phase == entryIdle,

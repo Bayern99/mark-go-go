@@ -233,5 +233,55 @@ func TestOpeningImageBottomFadeSurvivesDeepFoldScroll(t *testing.T) {
 				t.Fatalf("deep fold opening fade at (%d,%d) = %v, want %v", x, y, got, want)
 			}
 		}
+}
+
+func TestHasOpeningHeadingTracksPreviewTitleWithoutSelfWake(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		source string
+		want   bool
+	}{
+		{"yaml frontmatter", "---\ntitle: Note\n---\n\n# Inner\n", false},
+		{"h2 first", "## Subtitle\n\nBody.\n", false},
+		{"empty", "", false},
+		{"opening h1", "# Title\n\nBody.\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := nativeeditor.New(tc.source)
+			doc.SetOpeningImage(true, nil)
+			app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 380)
+			app.Frame()
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("HasOpeningHeading() = %v, want %v", got, tc.want)
+			}
+			uitest.AssertReactiveClean(t, app)
+		})
+	}
+
+	doc := nativeeditor.New("")
+	doc.SetOpeningImage(true, nil)
+	app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 760, 380)
+	app.Frame()
+	app.Type("# 标题")
+	app.Frame()
+	if !doc.HasOpeningHeading() {
+		t.Fatalf("typing a title left HasOpeningHeading false, source %q", doc.Source())
+	}
+	for range 4 {
+		app.Frame()
+	}
+	for i := range 5 {
+		if app.FrameRequested() {
+			t.Fatalf("idle frame %d after HasOpeningHeading settled still requested a frame", i)
+		}
+		app.Frame()
+	}
+	src := doc.Source()
+	if err := doc.Apply(doc.Version(), 0, len(src), src, ""); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if doc.HasOpeningHeading() {
+		t.Fatal("clearing the title kept HasOpeningHeading true")
 	}
 }

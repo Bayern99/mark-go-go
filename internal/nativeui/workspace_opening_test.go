@@ -31,10 +31,11 @@ type gatedPlates struct {
 	gate    chan struct{}
 	release func()
 	opened  chan string
+	block   map[string]bool
 }
 
 func (g *gatedPlates) Open(name string) (fs.File, error) {
-	if !strings.HasSuffix(name, "_thumb.jpg") {
+	if !strings.HasSuffix(name, "_thumb.jpg") && (g.block == nil || g.block[name]) {
 		g.opened <- name
 		<-g.gate
 	}
@@ -260,28 +261,58 @@ func TestOpeningArtUnmountCancelsTheRequestAndReleasesTheImage(t *testing.T) {
 func TestOpeningArtDisablingReleasesTheLeaseForWaitingWindows(t *testing.T) {
 	g, store := newGatedPlates(t)
 	w, docs := openingTestWindow(t, store)
-	app := ui.NewTester(w.View, 1280, 820)
-	app.Frame()
-	g.waitOpened(t)
 	s := &w.shell
-	load := s.artLoad
-	waitClosed(t, load.Done())
-
+	spaceA := portrait.ResolveSpace(w.snapshot.Root, w.preferences.values[spacePreference+w.snapshot.Root])
 	spaceB := portrait.Spaces[0]
 	for _, candidate := range portrait.Spaces {
-		if candidate.Name != s.currentSpacePeek().Name {
+		if candidate.Name != spaceA.Name {
 			spaceB = candidate
 			break
 		}
 	}
+	spaceC := portrait.Spaces[len(portrait.Spaces)-1]
+	for _, candidate := range portrait.Spaces {
+		if candidate.Name != spaceA.Name && candidate.Name != spaceB.Name {
+			spaceC = candidate
+			break
+		}
+	}
+	appearance := "light"
+	if s.dark {
+		appearance = "dark"
+	}
+	g.block = map[string]bool{spaceA.PlateBase + "_" + appearance + ".jpg": true}
+	holder := store.PrefetchWorkspace("holder-window", spaceC, false, plates.WorkspaceImages{Opening: true}, nil)
+	waitClosed(t, holder.OpeningDone())
+	if holder.Opening() == nil {
+		t.Fatal("the holder window did not cache its full image")
+	}
+	t.Cleanup(func() { store.ReleaseWindow("holder-window") })
+
+	app := ui.NewTester(w.View, 1280, 820)
+	app.Frame()
+	g.waitOpened(t)
+	load := s.artLoad
+	waitClosed(t, load.Done())
+
 	waiting := store.PrefetchWorkspace("waiting-window", spaceB, false, plates.WorkspaceImages{Title: true, Opening: true}, nil)
 	waitClosed(t, waiting.Done())
 	app.Frame()
 	if waiting.Opening() != nil {
 		t.Fatal("the waiting window got a full image while the budget was busy")
 	}
-	if got := openingWidth(docs["a"].OpeningImage()); got != openingThumbWidth {
-		t.Fatalf("before cancellation the document shows a %dpx image", got)
+
+	g.release()
+	store.Wait()
+	app.Frame()
+	if store.OpeningCount() != 2 {
+		t.Fatalf("cached %d opening images before disabling, want both slots full", store.OpeningCount())
+	}
+	if waiting.Opening() != nil {
+		t.Fatal("the waiting window bypassed the two leased slots once no decode was in flight")
+	}
+	if got := openingWidth(docs["a"].OpeningImage()); got != openingFullWidth {
+		t.Fatalf("the active window shows a %dpx image before disabling", got)
 	}
 
 	prefs := map[string]string{}
@@ -294,18 +325,188 @@ func TestOpeningArtDisablingReleasesTheLeaseForWaitingWindows(t *testing.T) {
 		s.syncWorkspaceArt(s.state.Page.Peek(), s.currentSpacePeek(), activeDocument(s.state.Workspace.Peek()), false, prefs)
 	})
 	app.Frame()
-	if status := load.OpeningStatus(); status.Phase != plates.ArtworkCanceled {
-		t.Fatalf("switching artwork off left the decode %+v", status)
+	if s.artRequest.store != nil || s.artLoad == load {
+		t.Fatal("switching artwork off kept the high-resolution request active")
 	}
 
-	g.release()
 	store.Wait()
 	waitClosed(t, waiting.OpeningDone())
 	app.Frame()
 	if got := openingWidth(waiting.Opening()); got != openingFullWidth {
 		t.Fatalf("after releasing the lease the waiting window shows a %dpx image", got)
 	}
+	if store.OpeningCount() != 2 || holder.Opening() == nil {
+		t.Fatalf("cached %d openings after the handoff, holder opening %v", store.OpeningCount(), holder.Opening() != nil)
+	}
 	if s.openingArt.Peek() != nil || docs["a"].OpeningImage() != nil {
 		t.Fatal("a window with artwork off still shows opening art")
 	}
+}
+
+func openingArtWindow(t *testing.T, store *plates.Store, id, root string, space portrait.Space, source string) (*Window, *nativeeditor.Document) {
+	t.Helper()
+	w := newTestWindow()
+	w.ctx = context.Background()
+	w.shell.WindowID = id
+	w.shell.Plates = store
+	w.preferences = &preferenceStore{values: map[string]string{
+		artPreference: "title", appearancePreference: string(portrait.Light),
+		spacePreference + root: space.Name,
+	}}
+	w.applyShellPreferences()
+	doc := nativeeditor.New(source)
+	w.snapshot = workspace.WorkspaceSnapshot{
+		ID: id, Page: workspace.WindowPageWorkspace, Kind: "folder", Root: root, Name: "Library",
+		ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "A.md", ViewMode: "preview"}},
+	}
+	w.documents = map[string]*openDocument{"a": {source: doc, published: doc.Version(), scrollYPublished: true}}
+	w.syncSignals()
+	t.Cleanup(func() { store.ReleaseWindow(id) })
+	return w, doc
+}
+
+func TestOpeningArtSkipsDocumentsWithoutAnOpeningHeading(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		source string
+	}{
+		{"yaml frontmatter", "---\ntitle: Note\n---\n\n# Inner Title\n\nBody.\n"},
+		{"h2 first", "## Subtitle\n\nBody.\n"},
+		{"empty", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, store := newGatedPlates(t)
+			w, doc := openingArtWindow(t, store, "reader", "/library-a", portrait.Spaces[0], tc.source)
+			app := ui.NewTester(w.View, 1280, 820)
+			app.Frame()
+			app.Frame()
+			load := w.shell.artLoad
+			if load == nil {
+				t.Fatal("the title thumbnail was not requested")
+			}
+			waitClosed(t, load.Done())
+			app.Frame()
+			if w.shell.artRequest.images.Opening || w.shell.artRequest.images != (plates.WorkspaceImages{Title: true}) {
+				t.Fatalf("art request images = %+v, want title thumbnail only", w.shell.artRequest.images)
+			}
+			if status := load.OpeningStatus(); status.Phase != plates.ArtworkCanceled {
+				t.Fatalf("high-resolution status = %+v, want canceled without a request", status)
+			}
+			if doc.HasOpeningHeading() || len(g.opened) != 0 {
+				t.Fatalf("HasOpeningHeading=%v, full decodes started=%d", doc.HasOpeningHeading(), len(g.opened))
+			}
+			uitest.AssertReactiveClean(t, app)
+		})
+	}
+}
+
+func TestOpeningArtFollowsTypingAndRemovingAnOpeningHeading(t *testing.T) {
+	g, store := newGatedPlates(t)
+	w, doc := openingArtWindow(t, store, "reader", "/library-b", portrait.Spaces[0], "")
+	app := ui.NewTester(w.View, 1280, 820)
+	app.Frame()
+	app.Frame()
+	initial := w.shell.artLoad
+	if initial == nil {
+		t.Fatal("empty document did not request its title thumbnail")
+	}
+	waitClosed(t, initial.Done())
+	app.Frame()
+	if w.shell.artRequest.images.Opening || doc.HasOpeningHeading() {
+		t.Fatal("empty document requested a high-resolution opening")
+	}
+
+	w.requestSourceFocus()
+	app.Frame()
+	app.Type("# 标题")
+	app.Frame()
+	app.Frame()
+	if doc.Source() != "# 标题" {
+		t.Fatalf("typing did not reach the document: %q", doc.Source())
+	}
+	if !doc.HasOpeningHeading() {
+		t.Fatal("typing an H1 did not update HasOpeningHeading")
+	}
+	if !w.shell.artRequest.images.Opening || w.shell.artLoad == initial {
+		t.Fatalf("typing an H1 did not request high-resolution art: images=%+v", w.shell.artRequest.images)
+	}
+	hires := w.shell.artLoad
+	g.waitOpened(t)
+	waitClosed(t, hires.Done())
+	app.Frame()
+
+	src := doc.Source()
+	if err := doc.Apply(doc.Version(), 0, len(src), src, ""); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	app.Frame()
+	if doc.HasOpeningHeading() || w.shell.artRequest.images.Opening {
+		t.Fatalf("removing the H1 kept heading state or high-resolution request: images=%+v", w.shell.artRequest.images)
+	}
+	if status := hires.OpeningStatus(); status.Phase != plates.ArtworkCanceled {
+		t.Fatalf("removing the H1 did not release the high-resolution lease: %+v", status)
+	}
+	g.release()
+	store.Wait()
+	app.Frame()
+	if got := openingWidth(doc.OpeningImage()); got == openingFullWidth {
+		t.Fatalf("a document whose H1 was removed upgraded to the %dpx image", got)
+	}
+	uitest.AssertReactiveClean(t, app)
+}
+
+func TestOpeningArtWithoutHeadingWindowsDoNotTakeOpeningSlots(t *testing.T) {
+	g, store := newGatedPlates(t)
+	w1, _ := openingArtWindow(t, store, "win-frontmatter", "/lib-1", portrait.Spaces[0], "---\ntitle: One\n---\n\n# One\n")
+	w2, _ := openingArtWindow(t, store, "win-h2", "/lib-2", portrait.Spaces[1], "## Two\n\nBody.\n")
+	w3, doc3 := openingArtWindow(t, store, "win-h1", "/lib-3", portrait.Spaces[2], "# Three\n\nBody.\n")
+
+	app1 := ui.NewTester(w1.View, 1280, 820)
+	app2 := ui.NewTester(w2.View, 1280, 820)
+	app3 := ui.NewTester(w3.View, 1280, 820)
+	app1.Frame()
+	app2.Frame()
+	app3.Frame()
+
+	if w1.shell.artRequest.images.Opening || w2.shell.artRequest.images.Opening {
+		t.Fatalf("untitled windows requested openings: %v, %v", w1.shell.artRequest.images, w2.shell.artRequest.images)
+	}
+	if !w3.shell.artRequest.images.Opening {
+		t.Fatal("the window with an opening title did not request a high-resolution opening")
+	}
+	for _, app := range []*ui.Tester{app1, app2, app3} {
+		for range 3 {
+			app.Frame()
+		}
+	}
+	if w3.shell.artLoad == nil {
+		t.Fatal("missing art load for the titled window")
+	}
+	waitClosed(t, w3.shell.artLoad.Done())
+
+	select {
+	case name := <-g.opened:
+		want := portrait.Spaces[2].PlateBase + "_light.jpg"
+		if name != want {
+			t.Fatalf("first full image decoded %q, want %q from the titled window", name, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the titled window never started decoding its high-resolution opening")
+	}
+
+	g.release()
+	store.Wait()
+	for _, app := range []*ui.Tester{app1, app2, app3} {
+		app.Frame()
+	}
+	if got := openingWidth(doc3.OpeningImage()); got != openingFullWidth {
+		t.Fatalf("the titled window ended with a %dpx image instead of the %dpx full image", got, openingFullWidth)
+	}
+	if store.OpeningCount() != 1 {
+		t.Fatalf("cached %d opening images, want only the titled window's image", store.OpeningCount())
+	}
+	uitest.AssertReactiveClean(t, app1)
+	uitest.AssertReactiveClean(t, app2)
+	uitest.AssertReactiveClean(t, app3)
 }

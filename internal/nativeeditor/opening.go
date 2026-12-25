@@ -34,6 +34,13 @@ func (d *Document) ReleaseOpeningImage(plate *ui.Bitmap) {
 
 func (d *Document) OpeningImage() *ui.Bitmap { return d.openingImage }
 
+func (d *Document) HasOpeningHeading() bool {
+	if d.openingHeadingSig == nil {
+		return false
+	}
+	return d.openingHeadingSig.Get()
+}
+
 func (p *previewLayout) openingHeading(snap previewText) int {
 	if !p.owner.openingEnabled || p.frontEnd > 0 {
 		return -1

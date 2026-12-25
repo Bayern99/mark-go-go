@@ -16,6 +16,7 @@ type openingEntry struct {
 type openingDemand struct {
 	load   *WorkspaceLoad
 	key    Key
+	images WorkspaceImages
 	order  uint64
 	ready  func()
 	failed bool
@@ -38,12 +39,12 @@ func (s *Store) OpeningCount() int {
 	return len(s.openings)
 }
 
-func (s *Store) demandOpeningLocked(windowID string, load *WorkspaceLoad, key Key, ready func()) {
+func (s *Store) demandOpeningLocked(windowID string, load *WorkspaceLoad, key Key, images WorkspaceImages, ready func()) {
 	s.smallRequestOrder++
 	if s.openingDemands == nil {
 		s.openingDemands = make(map[string]*openingDemand)
 	}
-	s.openingDemands[windowID] = &openingDemand{load: load, key: key, order: s.smallRequestOrder, ready: ready}
+	s.openingDemands[windowID] = &openingDemand{load: load, key: key, images: images, order: s.smallRequestOrder, ready: ready}
 	if element := s.openings[key]; element != nil {
 		s.openingLRU.MoveToFront(element)
 		load.opening.Store(element.Value.(*openingEntry).bitmap)

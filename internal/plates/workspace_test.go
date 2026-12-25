@@ -270,3 +270,86 @@ func waitForArtwork(t *testing.T, done <-chan struct{}) {
 		t.Fatal("image request did not finish")
 	}
 }
+
+func TestWorkspacePrefetchDeduplicatesInFlightOpening(t *testing.T) {
+	t.Run("thumbnails cached while opening decodes", func(t *testing.T) {
+		f := newOpeningFixture(t)
+		space := portrait.DefaultSpace
+		if _, ok := f.store.Thumb(space, false); !ok {
+			t.Fatal("missing fixture thumbnail")
+		}
+		var notices atomic.Int32
+		first := f.store.PrefetchWorkspace("reader", space, false, openingImages(), nil)
+		f.waitStarted(t)
+		second := f.store.PrefetchWorkspace("reader", space, false, openingImages(), func() { notices.Add(1) })
+		if second != first {
+			t.Fatal("repeating a cached-thumbnail request created a new load")
+		}
+		if status := first.OpeningStatus(); status.Phase != ArtworkLoading {
+			t.Fatalf("repeating the request changed the in-flight decode to %+v", status)
+		}
+		if title, _ := first.Images(); bitmapWidth(title) != openingThumbW {
+			t.Fatal("reusing the load lost its ready thumbnail")
+		}
+		f.open()
+		waitForArtwork(t, first.OpeningDone())
+		f.store.Wait()
+		if first.Opening() == nil || notices.Load() != 1 || f.fulls.Load() != 1 {
+			t.Fatalf("opening=%v notices=%d full decodes=%d", first.Opening(), notices.Load(), f.fulls.Load())
+		}
+	})
+
+	t.Run("opening only requests share their load", func(t *testing.T) {
+		f := newOpeningFixture(t)
+		images := WorkspaceImages{Opening: true}
+		first := f.store.PrefetchWorkspace("reader", portrait.DefaultSpace, false, images, nil)
+		f.waitStarted(t)
+		second := f.store.PrefetchWorkspace("reader", portrait.DefaultSpace, false, images, nil)
+		if second != first || first.OpeningStatus().Phase != ArtworkLoading {
+			t.Fatalf("opening-only repeat load=%p want %p status=%+v", second, first, first.OpeningStatus())
+		}
+		f.open()
+		waitForArtwork(t, first.OpeningDone())
+		f.store.Wait()
+		if first.Opening() == nil || f.fulls.Load() != 1 {
+			t.Fatalf("opening-only repeat decoded %d full images", f.fulls.Load())
+		}
+	})
+
+	t.Run("repeating does not reset queue order", func(t *testing.T) {
+		f := newOpeningFixture(t)
+		spaces := portrait.Spaces[:3]
+		first := f.store.PrefetchWorkspace("first", spaces[0], false, WorkspaceImages{Opening: true}, nil)
+		f.waitStarted(t)
+		ready := make(chan string, 4)
+		second := f.store.PrefetchWorkspace("second", spaces[1], false, WorkspaceImages{Opening: true}, func() { ready <- "second" })
+		third := f.store.PrefetchWorkspace("third", spaces[2], false, WorkspaceImages{Opening: true}, func() { ready <- "third" })
+		repeat := f.store.PrefetchWorkspace("second", spaces[1], false, WorkspaceImages{Opening: true}, func() { ready <- "second" })
+		if repeat != second {
+			t.Fatal("queued repeat replaced the waiting load")
+		}
+		for _, load := range []*WorkspaceLoad{first, second, third} {
+			if status := load.OpeningStatus(); status.Phase != ArtworkLoading {
+				t.Fatalf("queued request was disturbed: %+v", status)
+			}
+		}
+		f.store.CancelWorkspace("first")
+		f.open()
+		for _, load := range []*WorkspaceLoad{repeat, third} {
+			waitForArtwork(t, load.OpeningDone())
+		}
+		f.store.Wait()
+		var order []string
+		for range 2 {
+			select {
+			case name := <-ready:
+				order = append(order, name)
+			case <-time.After(2 * time.Second):
+				t.Fatal("timed out waiting for opening callbacks")
+			}
+		}
+		if len(order) != 2 || order[0] != "second" || order[1] != "third" || len(ready) != 0 {
+			t.Fatalf("completion order after repeat = %v (extra %d)", order, len(ready))
+		}
+	})
+}

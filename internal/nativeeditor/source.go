@@ -26,48 +26,49 @@ var (
 var defaultEditorTokens = portrait.EditorFor(16, 13, portrait.DefaultReadingWidth)
 
 type Document struct {
-	preferences      readingPreferences
-	state            editor.State
-	preview          previewLayout
-	mode             Mode
-	index            *sourceIndex
-	tables           map[int]*readingTable
-	tableHistory     []tableWidthSnapshot
-	draft            *blockDraft
-	artwork          map[string]blockImage
-	imageDir         string
-	images           *inlineImages
-	refocus          bool
-	pendingScrollY   float32
-	hasPendingScroll bool
-	folded           map[string]bool
-	returns          map[string]int
-	landing          jumpHighlight
-	revealScroll     revealScroll
-	lineNumbers      bool
-	inlineOnly       bool
-	openingEnabled   bool
-	openingImage     *ui.Bitmap
-	selectionValid   bool
-	selectionVer     uint64
-	selectionRaw     editor.Selection
-	selectionAnchor  int
-	selectionHead    int
-	editorTokensFn   func() portrait.EditorTokens
-	revSig           *ui.Signal[uint64]
-	draftSig         *ui.Signal[uint64]
-	readOnlySet      *ui.Signal[bool]
-	readOnlySig      *ui.Signal[bool]
-	field            ui.Element
-	frameLoop        *ui.FrameLoop
-	lastTheme        *ui.Theme
-	lastMode         Mode
-	lastReadOnly     bool
-	lastLineNumbers  bool
-	lastOpening      bool
-	lastOpeningImage *ui.Bitmap
-	lastEditorTokens portrait.EditorTokens
-	viewSynced       bool
+	preferences       readingPreferences
+	state             editor.State
+	preview           previewLayout
+	mode              Mode
+	index             *sourceIndex
+	tables            map[int]*readingTable
+	tableHistory      []tableWidthSnapshot
+	draft             *blockDraft
+	artwork           map[string]blockImage
+	imageDir          string
+	images            *inlineImages
+	refocus           bool
+	pendingScrollY    float32
+	hasPendingScroll  bool
+	folded            map[string]bool
+	returns           map[string]int
+	landing           jumpHighlight
+	revealScroll      revealScroll
+	lineNumbers       bool
+	inlineOnly        bool
+	openingEnabled    bool
+	openingImage      *ui.Bitmap
+	selectionValid    bool
+	selectionVer      uint64
+	selectionRaw      editor.Selection
+	selectionAnchor   int
+	selectionHead     int
+	editorTokensFn    func() portrait.EditorTokens
+	revSig            *ui.Signal[uint64]
+	draftSig          *ui.Signal[uint64]
+	readOnlySet       *ui.Signal[bool]
+	readOnlySig       *ui.Signal[bool]
+	openingHeadingSig *ui.Signal[bool]
+	field             ui.Element
+	frameLoop         *ui.FrameLoop
+	lastTheme         *ui.Theme
+	lastMode          Mode
+	lastReadOnly      bool
+	lastLineNumbers   bool
+	lastOpening       bool
+	lastOpeningImage  *ui.Bitmap
+	lastEditorTokens  portrait.EditorTokens
+	viewSynced        bool
 }
 
 func New(source string) *Document {
@@ -76,13 +77,14 @@ func New(source string) *Document {
 	language.Tokenizer = editor.HighlighterFunc(newMarkdownHighlighter)
 	buffer.SetLanguage(&language)
 	return &Document{
-		mode:        Preview,
-		images:      &inlineImages{},
-		lineNumbers: true,
-		revSig:      ui.NewSignal(uint64(0)),
-		draftSig:    ui.NewSignal(uint64(0)),
-		readOnlySet: ui.NewSignal(false),
-		readOnlySig: ui.NewSignal(false),
+		mode:              Preview,
+		images:            &inlineImages{},
+		lineNumbers:       true,
+		revSig:            ui.NewSignal(uint64(0)),
+		draftSig:          ui.NewSignal(uint64(0)),
+		readOnlySet:       ui.NewSignal(false),
+		readOnlySig:       ui.NewSignal(false),
+		openingHeadingSig: ui.NewSignal(false),
 		state: editor.State{
 			Buffer: buffer, Label: "Markdown Preview", SoftWrap: true,
 			NoAutoClose: true, NoIndentGuides: true, NoScrollPastEnd: true,
@@ -393,6 +395,7 @@ func (d *Document) syncView(c *ui.Context, cur docSyncKey) {
 		d.lastLineNumbers != d.lineNumbers ||
 		d.lastEditorTokens != edTok
 	previewChanged := d.prepareViewFor(c, tok, edTok)
+	d.openingHeadingSig.Set(d.mode == Preview && d.preview.openingBlock > 0)
 	if changed || d.state.Theme == nil {
 		d.state.Theme = documentTheme(cur.theme, d.mode)
 	}

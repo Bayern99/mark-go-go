@@ -833,3 +833,130 @@ func TestBackgroundGenerationFailureDoesNotRemakeTheActivePanelDraw(t *testing.T
 		t.Fatalf("an unchanged probe rebuilt the a2 reader: request=%q field=%+v texts=%v", a2.request, request, app.Texts())
 	}
 }
+
+func TestBackgroundGenerationChangesDoNotRemakeActivePanel(t *testing.T) {
+	a2Doc := workspace.DocumentInfo{ID: "a2", Name: "a2.md", Path: "/work/a2.md", ViewMode: "genui"}
+	b2Doc := workspace.DocumentInfo{ID: "b2", Name: "b2.md", Path: "/work/b2.md", ViewMode: "genui"}
+	a2 := &documentView{loaded: true}
+	a2.index(a2Document)
+	b2 := &documentView{loaded: true}
+	b2.index(b2Document)
+	p := &panel{
+		win: nativeui.SceneWindow(workspace.WorkspaceSnapshot{
+			ActiveID:  "a2",
+			Documents: []workspace.DocumentInfo{a2Doc, b2Doc},
+		}, workspace.NavSnapshot{}, nil, a2Document, portrait.DefaultSpace, false),
+		views:    map[string]*documentView{"a2": a2, "b2": b2},
+		settings: lifecycleSettings(),
+	}
+	app := ui.NewTester(func() { p.draw() }, 760, 360)
+	p.updated(genui.ViewEvent{ID: "a2", Exists: true, Text: candidateJSON(t, a2Document, a2Sources, a2Statements)})
+	p.updated(genui.ViewEvent{ID: "b2", Exists: true, Text: candidateJSON(t, b2Document, b2Sources, b2Statements)})
+	p.changed()
+	app.Frame()
+	app.Frame()
+	if err := app.Click("节省秒数"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	clickField(t, app, "Generation request")
+	app.Key(ui.Cmd, ui.KeyA)
+	app.Type("Keep a2 draft")
+	app.Frame()
+	if a2.reading.scroll == nil || a2.reading.scroll.MaxY() <= 0 {
+		t.Fatal("active reader fixture is not scrollable")
+	}
+	drawAt := panelDrawDynamic(app)
+	if drawAt == "" {
+		t.Fatal("panel draw Dynamic was not recorded")
+	}
+
+	for _, generating := range []bool{true, false} {
+		stage := "finish"
+		if generating {
+			stage = "start"
+		}
+		if !app.Focused("Generation request") {
+			clickField(t, app, "Generation request")
+		}
+		a2.reading.scroll.ScrollTo(0, min(40, a2.reading.scroll.MaxY()))
+		app.Frame()
+		scrollY := a2.reading.scroll.Y()
+		before := len(app.Remakes())
+		nextDocs := []workspace.DocumentInfo{a2Doc, b2Doc}
+		nextDocs[1].Generating = generating
+		p.win = nativeui.SceneWindow(workspace.WorkspaceSnapshot{
+			ActiveID:  "a2",
+			Documents: nextDocs,
+		}, workspace.NavSnapshot{}, nil, a2Document, portrait.DefaultSpace, false)
+		p.changed()
+		app.Frame()
+		app.Frame()
+		for _, r := range app.Remakes()[before:] {
+			if r.At == drawAt && r.Remade() {
+				t.Errorf("background generation %s remade the active panel draw tree: %+v", stage, r)
+			}
+		}
+		if !app.Focused("Generation request") {
+			t.Errorf("background generation %s dropped the active input focus", stage)
+		}
+		if got := a2.reading.scroll.Y(); got != scrollY {
+			t.Errorf("background generation %s moved active scroll from %v to %v", stage, scrollY, got)
+		}
+		request, ok := app.AccessNamed("Generation request")
+		if a2.request != "Keep a2 draft" || !ok || request.Value != "Keep a2 draft" {
+			t.Errorf("background generation %s changed the active draft: request=%q field=%+v", stage, a2.request, request)
+		}
+	}
+}
+
+func TestActiveGenerationFinishRemakesPanel(t *testing.T) {
+	doc := workspace.DocumentInfo{ID: "a2", Name: "a2.md", Path: "/work/a2.md", ViewMode: "genui", Generating: true}
+	v := &documentView{loaded: true}
+	v.index(a2Document)
+	p := &panel{
+		win: nativeui.SceneWindow(workspace.WorkspaceSnapshot{
+			ActiveID:  "a2",
+			Documents: []workspace.DocumentInfo{doc},
+		}, workspace.NavSnapshot{}, nil, a2Document, portrait.DefaultSpace, false),
+		views:    map[string]*documentView{"a2": v},
+		settings: lifecycleSettings(),
+	}
+	app := ui.NewTester(func() { p.draw() }, 760, 680)
+	p.updated(genui.ViewEvent{ID: "a2", Exists: true, Text: candidateJSON(t, a2Document, a2Sources, a2Statements)})
+	p.changed()
+	app.Frame()
+	app.Frame()
+	if _, ok := app.AccessNamed("Cancel generation"); !ok {
+		t.Fatalf("active generation did not show its cancel control: %v", app.Texts())
+	}
+	drawAt := panelDrawDynamic(app)
+	if drawAt == "" {
+		t.Fatal("panel draw Dynamic was not recorded")
+	}
+	before := len(app.Remakes())
+	doc.Generating = false
+	p.win = nativeui.SceneWindow(workspace.WorkspaceSnapshot{
+		ActiveID:  "a2",
+		Documents: []workspace.DocumentInfo{doc},
+	}, workspace.NavSnapshot{}, nil, a2Document, portrait.DefaultSpace, false)
+	p.changed()
+	app.Frame()
+	app.Frame()
+	remade := false
+	for _, r := range app.Remakes()[before:] {
+		if r.At == drawAt && r.Remade() {
+			remade = true
+		}
+	}
+	if !remade {
+		t.Fatal("active generation finish did not remake the panel draw tree")
+	}
+	generate, ok := app.AccessNamed("Generate")
+	if !ok || generate.Disabled {
+		t.Fatalf("active generation finish left Generate unavailable: %+v present=%v texts=%v", generate, ok, app.Texts())
+	}
+	if _, ok := app.AccessNamed("Cancel generation"); ok {
+		t.Fatalf("active generation finish left its cancel control visible: %v", app.Texts())
+	}
+}

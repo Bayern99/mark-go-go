@@ -61,7 +61,7 @@ func TestPreviewHeadingInlineCodeKeepsMonoAdvance(t *testing.T) {
 			a, okA := d.state.Rect(off)
 			b, okB := d.state.Rect(off + 1)
 			c, okC := d.state.Rect(off + 2)
-			if !okA || !okB || !okC || math.Abs(float64((b.X-a.X)-(c.X-b.X))) > 0.1 || math.Abs(float64((b.X-a.X)-wantMono)) > 0.5 {
+			if !okA || !okB || !okC || math.Abs(float64((b.X-a.X)-(c.X-b.X))) > 0.1 || math.Abs(float64((b.X-a.X)-wantMono)) > 0.05 {
 				t.Errorf("%s inline code at %d rects %v %v %v, want mono advance %v", strings.TrimSpace(h.mark), off, a, b, c, wantMono)
 			}
 			pos = off + 2

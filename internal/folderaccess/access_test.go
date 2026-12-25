@@ -3,6 +3,7 @@ package folderaccess
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -72,6 +73,26 @@ func TestStartDoesNotProbeDuringTests(t *testing.T) {
 	Start()
 	if called {
 		t.Fatal("Start probed folders during tests")
+	}
+}
+
+func TestStartProbesAtMostOnce(t *testing.T) {
+	started = sync.Once{}
+	origSkip := skip
+	skip = func() bool { return false }
+	t.Cleanup(func() {
+		skip = origSkip
+		started = sync.Once{}
+	})
+	calls := 0
+	orig := startProbe
+	startProbe = func() { calls++ }
+	t.Cleanup(func() { startProbe = orig })
+	Start()
+	Start()
+	Start()
+	if calls != 1 {
+		t.Fatalf("Start probed %d times, want once", calls)
 	}
 }
 

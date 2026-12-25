@@ -281,6 +281,30 @@ func TestViewMenuGenUIItemTracksThePluginPreference(t *testing.T) {
 	}
 }
 
+func TestFolderAccessStartsOnlyAfterABackendIsSelected(t *testing.T) {
+	calls := 0
+	orig := startFolderAccess
+	startFolderAccess = func() { calls++ }
+	t.Cleanup(func() { startFolderAccess = orig })
+
+	startFolderAccessIfReady(true, workspace.DefaultSettings())
+	if calls != 0 {
+		t.Fatalf("startup probed with no backend selected: %d", calls)
+	}
+
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = "codex"
+	startFolderAccessIfReady(false, settings)
+	if calls != 0 {
+		t.Fatalf("startup probed while GenUI was off: %d", calls)
+	}
+
+	startFolderAccessIfReady(true, settings)
+	if calls != 1 {
+		t.Fatalf("startup probes = %d, want 1 after a backend is selected", calls)
+	}
+}
+
 func TestViewMenuResearchWaitsForAnEligibleWindow(t *testing.T) {
 	item := buildMenu(nil, false).ItemByID(nativeui.ResearchMenuID)
 	if item == nil || item.IsEnabled() || item.Accelerator != "CmdOrCtrl+Alt+0" || item.Click == nil {

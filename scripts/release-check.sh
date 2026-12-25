@@ -15,6 +15,8 @@ environment with no Node or npm on PATH, using the release tags:
 
 A DMG is verified with hdiutil, mounted read only and checked together with
 the app bundle inside it. An app bundle argument runs the bundle checks only.
+A release candidate must not be ad-hoc signed. Set MARKGOGO_ALLOW_ADHOC=1
+to skip that check during local debugging.
 USAGE
   exit 2
 }
@@ -52,6 +54,16 @@ check_app() {
 
   step "Strict code signature of $app"
   codesign --verify --strict --deep "$app" || fail "codesign --verify --strict --deep failed for $app"
+
+  if [[ "${MARKGOGO_ALLOW_ADHOC:-}" == "1" ]]; then
+    step "Ad-hoc signature allowed by MARKGOGO_ALLOW_ADHOC"
+  else
+    step "Release signature of $app"
+    signature="$(codesign -dv --verbose=2 "$app" 2>&1)" || fail "codesign -dv failed for $app"
+    if printf '%s\n' "$signature" | grep -Eq 'Signature=adhoc|flags=0x2\(adhoc\)'; then
+      fail "release candidate is ad-hoc signed; distribute a build signed with the stable identity"
+    fi
+  fi
 
   step "Info.plist"
   [[ -f "$app/Contents/Info.plist" && -r "$app/Contents/Info.plist" ]] || fail "missing readable Info.plist in $app"

@@ -16,35 +16,38 @@ import (
 )
 
 const (
-	backendGroup       = "Backend"
-	backendTitle       = "Agent backend"
-	backendDescription = "The agent that makes a document's reading view."
-	refreshNote        = "Test & Refresh reads the agent's model list. It does not submit a generation request or your document text, though the agent may record the session in its own state."
-	backendKeywords    = "backend agent backend codex antigravity custom pi"
-	refreshKeywords    = "test refresh models"
-	loginKeywords      = "sign in login terminal"
-	customLoginNote    = "The agent signs in with its own command."
-	piReadyNote        = "Pi is ready. `pi --mode rpc` keeps reads and writes in a temporary folder."
-	piConnectionNote   = "Pi runs `pi --mode rpc` with reads and writes kept in a temporary folder. "
-	modelKeywords      = "model"
-	effortKeywords     = "reasoning effort thought level"
-	commandKeywords    = "agent command arguments"
-	argumentsKeywords  = "arguments agent command"
-	connectionTitle    = "Connection"
-	generationTitle    = "Generation"
-	advancedTitle      = "Advanced"
-	advancedDetails    = "Command and arguments"
-	privacyTitle       = "Privacy"
-	diskAccessTitle    = "Full Disk Access"
-	diskAccessNote     = "Lets generation read agent workspace folders without extra prompts."
-	diskAccessKeywords = "full disk access privacy documents downloads desktop folder permission"
-	diskAccessButton   = "Open System Settings"
+	backendGroup         = "Backend"
+	backendTitle         = "Agent backend"
+	backendDescription   = "The agent that makes a document's reading view."
+	refreshNote          = "Test & Refresh reads the agent's model list. It does not submit a generation request or your document text, though the agent may record the session in its own state."
+	backendKeywords      = "backend agent backend codex antigravity custom pi"
+	refreshKeywords      = "test refresh models"
+	loginKeywords        = "sign in login terminal"
+	customLoginNote      = "The agent signs in with its own command."
+	piReadyNote          = "Pi is ready. `pi --mode rpc` keeps reads and writes in a temporary folder."
+	piConnectionNote     = "Pi runs `pi --mode rpc` with reads and writes kept in a temporary folder. "
+	modelKeywords        = "model"
+	effortKeywords       = "reasoning effort thought level"
+	commandKeywords      = "agent command arguments"
+	argumentsKeywords    = "arguments agent command"
+	connectionTitle      = "Connection"
+	generationTitle      = "Generation"
+	advancedTitle        = "Advanced"
+	advancedDetails      = "Command and arguments"
+	privacyTitle         = "Privacy"
+	folderAccessTitle    = "Documents and Downloads"
+	folderAccessNote     = "macOS may ask to access Documents and Downloads because the agent CLI reads its own configuration. Choose Allow."
+	folderAccessKeywords = "documents downloads folder access allow permission privacy"
+	diskAccessTitle      = "Full Disk Access"
+	diskAccessNote       = "Lets generation read agent workspace folders without extra prompts."
+	diskAccessKeywords   = "full disk access privacy documents downloads desktop folder permission"
+	diskAccessButton     = "Open System Settings"
 )
 
 func (p *panel) settingsPage() nativeui.SettingsPage {
 	return nativeui.SettingsPage{
 		ID: "genui", Plugin: "genui", DefaultSection: true, Label: "GenUI", Icon: portrait.IconSparkle, Order: 210,
-		Keywords: []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs.", "How long the model may think before answering.", diskAccessKeywords},
+		Keywords: []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs.", "How long the model may think before answering.", folderAccessKeywords, diskAccessKeywords},
 		Dirty: func() bool {
 			id, backend := p.settings.GenUI.Active()
 			defaults := workspace.DefaultSettings().GenUI.For(id)
@@ -93,7 +96,7 @@ func (p *panel) drawSettingsPage(q nativeui.SettingsQuery) {
 		showLogin := p.signInRowShown(id, info) && q.Match("Sign in in Terminal", login, loginKeywords)
 		showCommand := id != "" && q.Match("Agent command", "The command the backend runs.", commandKeywords)
 		showArgs := id != "" && id != genui.BackendPi && q.Match("Arguments", "The arguments that make the command speak ACP.", argumentsKeywords)
-		showDisk := runtime.GOOS == "darwin" && q.Match(diskAccessTitle, diskAccessNote, diskAccessKeywords)
+		showDisk := runtime.GOOS == "darwin" && (q.Match(folderAccessTitle, folderAccessNote, folderAccessKeywords) || q.Match(diskAccessTitle, diskAccessNote, diskAccessKeywords))
 		if q.Active() && !showBackend && !showModel && !showEffort && !showRefresh && !showLogin && !showCommand && !showArgs && !showDisk {
 			return
 		}
@@ -466,6 +469,7 @@ func (p *panel) drawPrivacy(showDisk bool) {
 	}
 	c := ui.Current()
 	portrait.SettingsCardGroup(privacyTitle, func(rows *portrait.Rows) {
+		rows.Row(portrait.RowSpec{Title: folderAccessTitle, Description: folderAccessNote}, nil)
 		rows.Row(portrait.RowSpec{Title: diskAccessTitle, Description: diskAccessNote}, func() {
 			portrait.SecondaryButton(diskAccessButton, diskAccessButton).OnClick(func() {
 				c.OpenURL(folderaccess.FullDiskAccessURL)

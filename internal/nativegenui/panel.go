@@ -2103,6 +2103,7 @@ func (p *panel) generate(v *documentView, ids []string, reason string) {
 	runID := v.run.currentID()
 	v.bindPanel(p, d.ID)
 	backend, _ := p.settings.GenUI.Active()
+	p.requestFolderAccess()
 	v.setOptions(false)
 	v.setFailureOpen(false)
 	v.lastIDs = slices.Clone(ids)

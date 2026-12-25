@@ -86,11 +86,13 @@ Each workspace can use one of 16 Spaces drawn from traditional Chinese Wu Xing c
 
 ## Install
 
-Download `mark-go-go-<version>-arm64.dmg` from [Releases](https://github.com/Bayern99/mark-go-go/releases) and drag the app into Applications.
+1. Download `mark-go-go-<version>-arm64.dmg` from [Releases](https://github.com/Bayern99/mark-go-go/releases) and drag the app into Applications.
+2. The first launch is blocked because Apple has not notarized the app. Open System Settings, go to Privacy & Security, and choose Open Anyway. You only need to do this once. Leave Gatekeeper on.
+3. Install and sign in to at least one agent CLI, then choose a backend in Settings. See [GenUI backends](docs/genui/backends.en.md).
+4. macOS then asks whether to allow access to Documents and Downloads. Choose Allow. Agent CLIs read the project settings they keep in those folders when they start; Mark Go Go itself does not read those files. After you allow access once, later upgrades do not ask again.
+5. If you chose Don't Allow, open System Settings → Privacy & Security → Files and Folders → Mark Go Go and turn access back on. You can also add Mark Go Go to Full Disk Access to cover every location at once. If generation stays silent for 90 seconds, the app stops early and points you here.
 
-A local or release build can use a stable self-signed certificate after the one-time signing setup. Apple has not notarized it. macOS blocks the first launch. Open System Settings, go to Privacy & Security, and choose Open Anyway. See [macOS signing](docs/macos-signing.md).
-
-Open a folder of Markdown files to begin. GenUI is on by default. Running it requires at least one agent CLI installed and signed in locally. See [GenUI backends](docs/genui/backends.en.md).
+Open a folder of Markdown files to begin. GenUI is on by default. Signing details are in [macOS signing](docs/macos-signing.md).
 
 ## Before starting
 
@@ -111,6 +113,8 @@ MARKGOGO_SIGN_IDENTITY="Mark Go Go Local Signing" go tool mygo build
 scripts/verify.sh fast ./...  # run formatting, go vet, and everyday tests
 scripts/verify.sh     # check formatting and modules, run repository tests, go vet, Staticcheck, mygo vet, build, and the full race suite
 ```
+
+A source build is ad-hoc signed by default, so macOS asks for folder permission again after every rebuild. To keep the grant, run `scripts/setup-signing.sh` once and set `MARKGOGO_SIGN_IDENTITY`. If you run the executable from Terminal, macOS attributes folder access to Terminal, not to Mark Go Go.
 
 ## Documentation
 

@@ -61,7 +61,7 @@ func TestEachGenUIGroupKeepsAHeadingAboveItsCard(t *testing.T) {
 			{"Backend", "Agent backend"},
 			{"Connection", "Test & Refresh"},
 			{"Generation", "Model"},
-			{"Privacy", "Full Disk Access"},
+			{"Privacy", "Documents and Downloads"},
 			{"Advanced", "Command and arguments"},
 		}
 	}

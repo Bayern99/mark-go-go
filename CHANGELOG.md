@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### 修复 · Fixes
 
-- **Finder/Dock 启动后生成卡住（#391）**：可用固定自签名证书签名，启动时请求文稿、下载与桌面文件夹访问，并在 ACP 后端长时间没有模型活动时提前失败。 Finder/Dock launches can keep folder permission across upgrades with a stable local signing identity, ask for Documents, Downloads, and Desktop access at startup, and fail early when an ACP agent stays silent after the prompt.
+- **Finder/Dock 启动后生成卡住（#391）**：可用固定自签名证书签名；第一次选定后端时请求文稿与下载访问，未选后端的首次启动不弹授权框；发布包必须用固定证书签名；ACP 后端长时间没有模型活动时提前失败。 Finder/Dock launches can keep folder permission across upgrades with a stable local signing identity, ask for Documents and Downloads access when a backend is first chosen, skip that prompt on a first launch with no backend, require a stable certificate for release builds, and fail early when an ACP agent stays silent after the prompt.
 
 ## [0.8.0-rc.1] - 2026-12-14
 

@@ -8,12 +8,23 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Bayern99/mark-go-go/internal/folderaccess"
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
+
+var startFolderAccess = folderaccess.Start
+
+func (p *panel) requestFolderAccess() {
+	id, _ := p.settings.GenUI.Active()
+	if id == "" {
+		return
+	}
+	startFolderAccess()
+}
 
 type backendEdit struct {
 	command, arguments             string
@@ -164,6 +175,7 @@ func (p *panel) selectBackend(id string) {
 	p.setupLoads.reset()
 	p.refreshLightReadiness()
 	p.syncEdit(id)
+	p.requestFolderAccess()
 	p.bump()
 }
 
@@ -181,6 +193,7 @@ func (p *panel) saveBackend(id string, patch workspace.GenUIBackendPatch) {
 	p.clearFailure()
 	p.settings = next
 	p.syncEdit(id)
+	p.requestFolderAccess()
 	p.bump()
 }
 
@@ -376,6 +389,7 @@ func (p *panel) testConnectionDone(id string, refreshModels bool, done func(erro
 	state.busy = true
 	p.clearFailure()
 	p.bump()
+	p.requestFolderAccess()
 	probe, refresh := p.probe, p.refresh
 	go func() {
 		var result genui.ProbeResult

@@ -34,6 +34,7 @@ import (
 
 var documentAutosave = mygo.AutosaveInPlace
 var supportsPDFBackground = macos.SupportsPDFBackground
+var startFolderAccess = folderaccess.Start
 
 type workspaceAdapter struct{ svc *workspace.Service }
 
@@ -178,12 +179,8 @@ func main() {
 	mygo.App.WhenReady(func() {
 		mygo.App.SetMenu(buildMenu(host, nativeui.ProfilePluginEnabled(host.UserDataDir(), "genui")))
 		workspace.ApplyNativeEditMenu(false, false)
-		if nativeui.ProfilePluginEnabled(host.UserDataDir(), "genui") {
-			if settings, err := host.GetSettings(); err == nil {
-				if id, _ := settings.GenUI.Active(); id != "" {
-					folderaccess.Start()
-				}
-			}
+		if settings, err := host.GetSettings(); err == nil {
+			startFolderAccessIfReady(nativeui.ProfilePluginEnabled(host.UserDataDir(), "genui"), settings)
 		}
 	})
 	err := mygo.App.Run()
@@ -302,6 +299,16 @@ func recentLabels(paths []string) []string {
 		}
 	}
 	return labels
+}
+
+func startFolderAccessIfReady(genuiEnabled bool, settings workspace.Settings) {
+	if !genuiEnabled {
+		return
+	}
+	if id, _ := settings.GenUI.Active(); id == "" {
+		return
+	}
+	startFolderAccess()
 }
 
 func portraitWindow(win *mygo.Window) *nativeui.Window {

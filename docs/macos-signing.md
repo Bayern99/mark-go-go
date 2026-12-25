@@ -34,4 +34,12 @@ Private experiment bundles should still be launched from a shell by running the 
 
 ## Release builds
 
-The release workflow builds a signed candidate, runs `scripts/release-check.sh`, and uploads the DMG as a workflow artifact. It does not create a GitHub Release. When `MARKGOGO_SIGN_P12` is present, the workflow imports it into a temporary keychain and deletes the keychain and PKCS#12 file afterwards. If the secret is missing, including on fork pull requests, the workflow falls back to ad-hoc signing and prints a warning.
+The release workflow builds a signed candidate, runs `scripts/release-check.sh`, and uploads the DMG as a workflow artifact. It does not create a GitHub Release. When `MARKGOGO_SIGN_P12` is present, the workflow imports it into a temporary keychain and deletes the keychain and PKCS#12 file afterwards. A tag push fails if that secret is missing. `workflow_dispatch` may fall back to ad-hoc signing and prints a warning. `scripts/release-check.sh` rejects an ad-hoc candidate unless `MARKGOGO_ALLOW_ADHOC=1` is set for local debugging.
+
+## Maintainer checklist before a release
+
+1. Create the certificate once with `scripts/setup-signing.sh`. Keep the same identity for every later build.
+2. Store `MARKGOGO_SIGN_P12` and `MARKGOGO_SIGN_P12_PASSWORD` as GitHub Actions secrets. Store `MARKGOGO_SIGN_IDENTITY` too if the name is not the default.
+3. Back up the PKCS#12 file and its password somewhere other than the build Mac. The repository does not keep them.
+4. Do not replace the certificate unless you must. A new certificate changes the designated requirement, and every installed copy of Mark Go Go will be asked for folder permission again.
+5. The setup script issues the certificate for 3650 days. Before it expires, create a replacement only when the current one can no longer sign, tell users they will need to allow Documents and Downloads again, then update the GitHub secrets and the backup.

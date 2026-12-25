@@ -95,7 +95,7 @@ func TestTheDefaultPageGroupsBackendConnectionGenerationAndAdvanced(t *testing.T
 	wants := []string{"Model", "Test & Refresh"}
 	if runtime.GOOS == "darwin" {
 		headings = []string{"Backend", "Connection", "Generation", "Privacy", "Advanced"}
-		wants = append(wants, "Full Disk Access", "Open System Settings")
+		wants = append(wants, "Documents and Downloads", "macOS may ask to access Documents and Downloads because the agent CLI reads its own configuration. Choose Allow.", "Full Disk Access", "Open System Settings")
 	}
 	for _, heading := range headings {
 		if _, ok := app.AccessByRole(ui.RoleHeading, heading); !ok {
@@ -120,6 +120,48 @@ func TestTheDefaultPageGroupsBackendConnectionGenerationAndAdvanced(t *testing.T
 		if _, ok := app.AccessByRole(ui.RoleRadio, name); !ok {
 			t.Fatalf("the 2×2 backend cards lack %q: %q", name, app.Texts())
 		}
+	}
+}
+
+func TestSelectingOrSavingABackendRequestsFolderAccess(t *testing.T) {
+	calls := 0
+	orig := startFolderAccess
+	startFolderAccess = func() { calls++ }
+	t.Cleanup(func() { startFolderAccess = orig })
+
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = ""
+	p := &panel{settings: settings}
+	p.save = func(patch workspace.SettingsPatch) (workspace.Settings, error) {
+		applyTestSettings(&p.settings, patch)
+		return p.settings, nil
+	}
+	p.selectBackend(genui.BackendCodex)
+	if calls != 1 {
+		t.Fatalf("selecting a backend requested folder access %d times, want 1", calls)
+	}
+	command := "codex-acp"
+	p.saveBackend(genui.BackendCodex, workspace.GenUIBackendPatch{Command: &command})
+	if calls != 2 {
+		t.Fatalf("saving a backend requested folder access %d times, want 2", calls)
+	}
+}
+
+func TestAFailedBackendSaveDoesNotRequestFolderAccess(t *testing.T) {
+	calls := 0
+	orig := startFolderAccess
+	startFolderAccess = func() { calls++ }
+	t.Cleanup(func() { startFolderAccess = orig })
+
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = ""
+	p := &panel{settings: settings}
+	p.save = func(workspace.SettingsPatch) (workspace.Settings, error) {
+		return workspace.Settings{}, errors.New("disk full")
+	}
+	p.selectBackend(genui.BackendCodex)
+	if calls != 0 {
+		t.Fatalf("a failed backend save requested folder access %d times", calls)
 	}
 }
 

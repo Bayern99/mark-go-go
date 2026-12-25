@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -22,7 +23,7 @@ var startProbe = func() {
 	go probe(os.UserHomeDir)
 }
 
-func skip() bool {
+var skip = func() bool {
 	if skipBuild() || testing.Testing() {
 		return true
 	}
@@ -35,11 +36,13 @@ func skip() bool {
 	return false
 }
 
+var started sync.Once
+
 func Start() {
 	if skip() {
 		return
 	}
-	startProbe()
+	started.Do(startProbe)
 }
 
 func Probe(homeDir func() (string, error)) {

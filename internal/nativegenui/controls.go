@@ -215,6 +215,15 @@ func (r *Reading) collectFormFields(targetForm string) []checkedField {
 				for i, item := range flatten(p.value("items"), nil) {
 					walk(item, path+"/"+strconv.Itoa(i), nextForm, depth+1)
 				}
+			case "Table":
+				list, _ := p.value("rows").([]any)
+				for rowIdx, row := range list {
+					if cells, ok := row.([]any); ok {
+						for colIdx, cell := range cells {
+							walk(cell, path+"/"+strconv.Itoa(rowIdx)+"/"+strconv.Itoa(colIdx), form, depth+1)
+						}
+					}
+				}
 			default:
 				if children := p.value("children"); children != nil {
 					for i, item := range flatten(children, nil) {
@@ -551,8 +560,8 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			inner.pressable++
 		}
 		tile.Children(func() {
-			if len(slot.childKeys.Peek()) == 0 {
-				r.stack(initP.value("children"), path, depth, inner, groupGap, false)
+			if slot.static {
+				r.stack(initP.value("children"), path, depth, inner, groupGap, true)
 				return
 			}
 			r.spanSlots(slot, depth, inner, func() float32 { return groupGap }, func() bool { return true }, treatment{})
@@ -564,9 +573,8 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		}
 		inner := at
 		inner.row, inner.nested, inner.form = false, true, formID
-		formBox := ui.Column().Key(path).Style(s.MinWidth(0), s.Align(s.Stretch)).Role(ui.RoleGroup)
-		formBox.Children(func() {
-			if len(slot.childKeys.Peek()) == 0 {
+		ui.Column().Key(path).Style(s.MinWidth(0), s.Align(s.Stretch)).Role(ui.RoleGroup).Children(func() {
+			if slot.static {
 				r.stack(initP.value("children"), path, depth, inner, 16, false)
 				return
 			}
@@ -909,6 +917,7 @@ func (r *Reading) controlStatic(e *openuilang.Element, p props, path string, dep
 	switch e.Type {
 	case "Button", "IconButton", "Pressable", "Form", "Input", "TextArea", "Select", "SegmentedControl", "Slider", "Checkbox", "RadioGroup", "DatePicker", "Timer", "Flashcard", "Celebration":
 		slot := &slotState{
+			static:    true,
 			val:       ui.NewSignalFunc[any](e, nil),
 			childKeys: ui.NewSignalFunc([]slotKey(nil), slices.Equal),
 			leading:   ui.NewSignal(0),
@@ -1491,7 +1500,10 @@ func (r *Reading) flashcardSlot(slot *slotState, path string, depth int, at plac
 			if text, ok := p.value(side).(string); ok {
 				ui.Text(text).Key(side).Style(s.Font(portrait.FontSans), s.FontSize(portrait.Reader.Flip), s.FontWeight(600), s.TextColor(s.Palette.Text), s.TextAlign(s.Center), s.MinWidth(0))
 			} else {
-				sideSlot := r.slots[path+"/"+side]
+				var sideSlot *slotState
+				if !slot.static {
+					sideSlot = r.slots[path+"/"+side]
+				}
 				ui.Column().Key(side).Style(s.MinWidth(0), s.AlignSelf(s.Stretch)).Children(func() {
 					if sideSlot != nil {
 						r.spanSlots(sideSlot, depth, inner, func() float32 { return groupGap }, func() bool { return true }, treatment{})

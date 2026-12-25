@@ -56,6 +56,12 @@ func TestTableCellSourceConsistencyWithValidatorDegraded(t *testing.T) {
 		{key: "outside Popover trigger", statements: []string{`root = Col([Popover(` + src("O_POP_TRIG") + `, [Text("d")])])`}, revealText: "O_POP_TRIG"},
 		{key: "outside Popover content", statements: []string{`root = Col([Popover(Text("O_POP_OPEN"), [` + src("O_POP_CONTENT") + `])])`}, click: "O_POP_OPEN", revealText: "O_POP_CONTENT"},
 		{key: "outside inline Text", statements: []string{`root = Col([Text(["Hi ", ` + src("O_INLINE") + `])])`}, revealText: "O_INLINE"},
+		{key: "outside Grid", statements: []string{`root = Col([Grid([` + src("O_GRID") + `])])`}, revealText: "O_GRID"},
+		{key: "outside Card", statements: []string{`root = Col([Card([` + src("O_CARD") + `])])`}, revealText: "O_CARD"},
+		{key: "outside Pressable", statements: []string{`root = Col([Pressable([` + src("O_PRESS") + `])])`}, revealText: "O_PRESS"},
+		{key: "outside Form", statements: []string{`root = Col([Form([` + src("O_FORM") + `])])`}, revealText: "O_FORM"},
+		{key: "outside ListItem", statements: []string{`root = Col([ListItem("T", null, null, [` + src("O_LI") + `])])`}, revealText: "O_LI"},
+		{key: "outside List wrapping Card/Pressable/Form/Grid", statements: []string{`root = Col([List([ListItem("A", null, null, [Grid([` + src("O_LG") + `]), Card([` + src("O_LCARD") + `])])])])`}, revealText: "O_LG"},
 	}
 
 	covered := map[string]bool{}
@@ -373,6 +379,10 @@ func TestNestedDegradedSourceInHorizontalRowKeepsSingleGap(t *testing.T) {
 	if tailGap := after.X - (bbb.X + bbb.W); tailGap < innerGap-1 || tailGap > innerGap+1 {
 		t.Errorf("gap after degraded Source = %v, want Row gap %v without extra spacer gap", tailGap, innerGap)
 	}
+	diffX := bbb.X - aaa.X
+	if bbb.Y < aaa.Y+aaa.H-1 || diffX < -1 || diffX > 1 {
+		t.Errorf("multi-child Source in horizontal Row did not stack vertically: AAA=%+v BBB=%+v", aaa, bbb)
+	}
 }
 
 func requireCellSortHeader(t *testing.T, tt *ui.Tester, name string, want ui.SortDirection) {
@@ -486,7 +496,10 @@ func TestFullCellSourceCandidatesRenderWithoutCellFooters(t *testing.T) {
 			}
 			for _, n := range footerNodes {
 				el := elementAtPath(reader.surface.tree, n.ID)
-				if el != nil && cellSources[el] {
+				if el == nil || el.Type != "Source" {
+					t.Fatalf("footer Node path %q resolved to %#v, want Source element", n.ID, el)
+				}
+				if cellSources[el] {
 					t.Errorf("cell Source %s drew a footer (%+v)", n.ID, n)
 				}
 			}

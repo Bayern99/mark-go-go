@@ -461,11 +461,6 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 	if len(columns) == 0 {
 		return
 	}
-	for i := range rows {
-		for j := range rows[i] {
-			rows[i][j] = unwrapTableCellSource(rows[i][j])
-		}
-	}
 	cell := func(row []any, column int) any {
 		if column < len(row) {
 			return row[column]
@@ -473,7 +468,7 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 		return nil
 	}
 	contentOf := func(value any) (cellContent, string) {
-		switch value := value.(type) {
+		switch value := unwrapTableCellSource(value).(type) {
 		case nil:
 			return blankCell, ""
 		case float64:
@@ -506,10 +501,11 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 					filled++
 				}
 				numeric[i] = numeric[i] && isNumeric
-				switch value.(type) {
+				unwrapped := unwrapTableCellSource(value)
+				switch unwrapped.(type) {
 				case string, float64, nil:
 				default:
-					if _, ok := tableTextElement(value); !ok {
+					if _, ok := tableTextElement(unwrapped); !ok {
 						sortable[i] = false
 					}
 				}
@@ -652,7 +648,7 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 		if sortOrd != 0 && sortCol >= 0 && sortCol < len(columns) && sortable[sortCol] {
 			collator := collate.New(language.English, collate.Numeric, collate.IgnoreCase)
 			slices.SortStableFunc(order, func(a, b int) int {
-				x, y := cell(rows[a], sortCol), cell(rows[b], sortCol)
+				x, y := unwrapTableCellSource(cell(rows[a], sortCol)), unwrapTableCellSource(cell(rows[b], sortCol))
 				if text, ok := tableTextElement(x); ok {
 					x = text
 				}

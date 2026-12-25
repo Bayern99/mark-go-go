@@ -603,6 +603,7 @@ type slotState struct {
 	hasPrev   bool
 	prevVal   *ui.Signal[any]
 	firstVal  *ui.Signal[any]
+	static    bool
 }
 
 func slotKindOf(value any) string {
@@ -1787,32 +1788,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 	case "Grid":
 		inner := at
 		inner.row, inner.compact, inner.nested = false, true, true
-		grid := ui.Box().Key(path).Ref(&r.state(path).frame)
-		gridSize := grid.Size()
-		colsMemo := ui.NewMemo(func() int {
-			_, p := elemProps(slot.val.Get())
-			gap := p.space("gap", groupGap)
-			columns := 2
-			if n, ok := p.number("columns"); ok {
-				columns = min(12, max(1, int(n+0.5)))
-			}
-			least, _ := p.number("minChildWidth")
-			least = max(least, 132)
-			if width := gridSize.Get().Width; width > 0 {
-				columns = max(1, min(columns, int((width+gap)/(least+gap))))
-			}
-			return columns
-		})
-		grid.Style(mygostyle.Dynamic(func() mygostyle.Attr {
-			_, p := elemProps(slot.val.Get())
-			gap := p.space("gap", groupGap)
-			columns := colsMemo.Get()
-			attrs := []mygostyle.Attr{mygostyle.MinWidth(0), mygostyle.Gap(gap), mygostyle.Columns(mygostyle.Repeat(columns, mygostyle.Fr(1)))}
-			if at.row {
-				attrs = append(attrs, mygostyle.Grow(1), mygostyle.Basis(rowShare))
-			}
-			return mygostyle.Of(attrs...)
-		}))
+		grid, colsFn := r.gridFrame(path, at, func() props { _, p := elemProps(slot.val.Get()); return p })
 		grid.Children(func() {
 			ui.For(slot.childKeys, func(ck slotKey) slotKey { return ck }, func(ck slotKey) {
 				childSlot := r.slots[ck.path]
@@ -1820,9 +1796,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 					return
 				}
 				isOrphan := func() bool {
-					keys := slot.childKeys.Get()
-					columns := colsMemo.Get()
-					return columns > 1 && len(keys)%columns == 1 && childSlot.index == len(keys)-1 && grouping(childSlot.val.Get())
+					return gridOrphan(childSlot.index, len(slot.childKeys.Get()), colsFn(), childSlot.val.Get())
 				}
 				ui.Show(isOrphan, func() {
 					ui.Column().Key(path+"#alone").Style(mygostyle.ColumnSpan(-1), mygostyle.MinWidth(0)).Children(func() {
@@ -1957,6 +1931,18 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 		return
 	}
 	items := flatten(initP.value("children"), nil)
+	if at.tableCell {
+		if at.row && len(items) > 1 {
+			ui.Column().Key(path).Style(mygostyle.MinWidth(0)).Children(func() {
+				inner := at
+				inner.row = false
+				r.spanSlots(slot, depth, inner, func() float32 { return tightGap }, func() bool { return false }, treatment{})
+			})
+			return
+		}
+		r.spanSlots(slot, depth, at, func() float32 { return tightGap }, func() bool { return false }, treatment{})
+		return
+	}
 	directCard := !at.card && len(items) == 1 && kind(items[0]) == "Card"
 	nodeFor := func(e *openuilang.Element, p props) Node {
 		n := Node{ID: path}
@@ -2195,6 +2181,38 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 	}
 }
 
+func gridOrphan(index, count, columns int, item any) bool {
+	return columns > 1 && count%columns == 1 && index == count-1 && grouping(item)
+}
+
+func (r *Reading) gridFrame(path string, at place, getProps func() props) (ui.Element, func() int) {
+	grid := ui.Box().Key(path).Ref(&r.state(path).frame)
+	gridSize := grid.Size()
+	colsMemo := ui.NewMemo(func() int {
+		p := getProps()
+		gap := p.space("gap", groupGap)
+		columns := 2
+		if n, ok := p.number("columns"); ok {
+			columns = min(12, max(1, int(n+0.5)))
+		}
+		least, _ := p.number("minChildWidth")
+		least = max(least, 132)
+		if width := gridSize.Get().Width; width > 0 {
+			columns = max(1, min(columns, int((width+gap)/(least+gap))))
+		}
+		return columns
+	})
+	grid.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		p := getProps()
+		attrs := []mygostyle.Attr{mygostyle.MinWidth(0), mygostyle.Gap(p.space("gap", groupGap)), mygostyle.Columns(mygostyle.Repeat(colsMemo.Get(), mygostyle.Fr(1)))}
+		if at.row {
+			attrs = append(attrs, mygostyle.Grow(1), mygostyle.Basis(rowShare))
+		}
+		return mygostyle.Of(attrs...)
+	}))
+	return grid, colsMemo.Get
+}
+
 func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, at place, as treatment) {
 	p := props{e.Props}
 	switch e.Type {
@@ -2294,19 +2312,20 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		}
 	case "Grid":
 		inner := at.inner()
-		inner.compact, inner.nested = true, true
-		columns := 2
-		if n, ok := p.number("columns"); ok {
-			columns = min(12, max(1, int(n+0.5)))
-		}
-		gap := p.space("gap", groupGap)
-		grid := ui.Box().Key(path).Style(mygostyle.MinWidth(0), mygostyle.Gap(gap), mygostyle.Columns(mygostyle.Repeat(columns, mygostyle.Fr(1))))
-		if at.row {
-			grid.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare))
-		}
+		inner.row, inner.compact, inner.nested = false, true, true
+		items := flatten(p.value("children"), nil)
+		grid, colsFn := r.gridFrame(path, at, func() props { return p })
 		grid.Children(func() {
-			for i, item := range flatten(p.value("children"), nil) {
-				r.piece(item, path+"/"+strconv.Itoa(i), depth, inner, treatment{})
+			cols := colsFn()
+			for i, item := range items {
+				itemPath := path + "/" + strconv.Itoa(i)
+				if gridOrphan(i, len(items), cols, item) {
+					ui.Column().Key(itemPath+"#alone").Style(mygostyle.ColumnSpan(-1), mygostyle.MinWidth(0)).Children(func() {
+						r.piece(item, itemPath, depth, inner, treatment{})
+					})
+				} else {
+					r.piece(item, itemPath, depth, inner, treatment{fill: true})
+				}
 			}
 		})
 	case "Card":

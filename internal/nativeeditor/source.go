@@ -65,6 +65,7 @@ type Document struct {
 	lastReadOnly     bool
 	lastLineNumbers  bool
 	lastOpening      bool
+	lastOpeningImage *ui.Bitmap
 	lastEditorTokens portrait.EditorTokens
 	viewSynced       bool
 }
@@ -356,6 +357,7 @@ func (d *Document) ViewReadOnly(readOnly func() bool) ui.Element {
 	d.field = field
 	d.frameLoop = nil
 	d.viewSynced = false
+	d.lastOpeningImage = nil
 	if d.refocus {
 		field.AutoFocus()
 		d.refocus = false
@@ -406,6 +408,14 @@ func (d *Document) syncView(c *ui.Context, cur docSyncKey) {
 	}
 	if wantOpening != d.lastOpening {
 		changed = true
+	}
+	if wantOpening && d.openingImage != d.lastOpeningImage && d.field.Valid() {
+		d.field.Repaint()
+	}
+	if wantOpening {
+		d.lastOpeningImage = d.openingImage
+	} else {
+		d.lastOpeningImage = nil
 	}
 	jumpChanged := d.decorate(c, tok)
 	d.applyRevealScroll()

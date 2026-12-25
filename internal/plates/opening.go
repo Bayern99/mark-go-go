@@ -106,7 +106,7 @@ func (s *Store) decodeOpening(key Key) {
 	s.mu.Lock()
 	s.openingDecoding = false
 	var ready []func()
-	if err == nil {
+	if err == nil && s.openingLeasedLocked(key) {
 		if s.openings == nil {
 			s.openings = make(map[Key]*list.Element, openingLimit)
 		}

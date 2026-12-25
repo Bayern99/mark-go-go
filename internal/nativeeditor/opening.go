@@ -28,6 +28,7 @@ func (d *Document) SetOpeningImage(enabled bool, plate *ui.Bitmap) {
 func (d *Document) ReleaseOpeningImage(plate *ui.Bitmap) {
 	if plate != nil && d.openingImage == plate {
 		d.openingImage = nil
+		d.lastOpeningImage = nil
 	}
 }
 

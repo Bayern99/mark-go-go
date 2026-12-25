@@ -238,6 +238,9 @@ func TestOpeningArtUnmountCancelsTheRequestAndReleasesTheImage(t *testing.T) {
 	g.release()
 	store.Wait()
 	app.Frame()
+	if store.OpeningCount() != 0 {
+		t.Fatalf("the canceled decode left %d cached opening images", store.OpeningCount())
+	}
 	if load.Opening() != nil || w.shell.openingArt.Peek() != nil || docs["a"].OpeningImage() != nil {
 		t.Fatal("an unmounted window still holds opening art")
 	}
@@ -251,5 +254,58 @@ func TestOpeningArtUnmountCancelsTheRequestAndReleasesTheImage(t *testing.T) {
 	app.Frame()
 	if got := openingWidth(docs["a"].OpeningImage()); got != openingFullWidth {
 		t.Fatalf("after remounting the title shows a %dpx image", got)
+	}
+}
+
+func TestOpeningArtDisablingReleasesTheLeaseForWaitingWindows(t *testing.T) {
+	g, store := newGatedPlates(t)
+	w, docs := openingTestWindow(t, store)
+	app := ui.NewTester(w.View, 1280, 820)
+	app.Frame()
+	g.waitOpened(t)
+	s := &w.shell
+	load := s.artLoad
+	waitClosed(t, load.Done())
+
+	spaceB := portrait.Spaces[0]
+	for _, candidate := range portrait.Spaces {
+		if candidate.Name != s.currentSpacePeek().Name {
+			spaceB = candidate
+			break
+		}
+	}
+	waiting := store.PrefetchWorkspace("waiting-window", spaceB, false, plates.WorkspaceImages{Title: true, Opening: true}, nil)
+	waitClosed(t, waiting.Done())
+	app.Frame()
+	if waiting.Opening() != nil {
+		t.Fatal("the waiting window got a full image while the budget was busy")
+	}
+	if got := openingWidth(docs["a"].OpeningImage()); got != openingThumbWidth {
+		t.Fatalf("before cancellation the document shows a %dpx image", got)
+	}
+
+	prefs := map[string]string{}
+	for k, v := range s.state.Preferences.Peek() {
+		prefs[k] = v
+	}
+	prefs[artPreference] = "off"
+	s.state.Preferences.Set(prefs)
+	s.mount.post(func() {
+		s.syncWorkspaceArt(s.state.Page.Peek(), s.currentSpacePeek(), activeDocument(s.state.Workspace.Peek()), false, prefs)
+	})
+	app.Frame()
+	if status := load.OpeningStatus(); status.Phase != plates.ArtworkCanceled {
+		t.Fatalf("switching artwork off left the decode %+v", status)
+	}
+
+	g.release()
+	store.Wait()
+	waitClosed(t, waiting.OpeningDone())
+	app.Frame()
+	if got := openingWidth(waiting.Opening()); got != openingFullWidth {
+		t.Fatalf("after releasing the lease the waiting window shows a %dpx image", got)
+	}
+	if s.openingArt.Peek() != nil || docs["a"].OpeningImage() != nil {
+		t.Fatal("a window with artwork off still shows opening art")
 	}
 }

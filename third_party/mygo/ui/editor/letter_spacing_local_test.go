@@ -130,16 +130,22 @@ func TestLineStyleLetterSpacingReachesShapingCaretsAndHits(t *testing.T) {
 	}
 }
 
-func TestCodeTokenSpanDropsLineLetterSpacing(t *testing.T) {
-	const source = "# Heading `iW` end"
+func TestFamilyTokenSpanDropsLineLetterSpacing(t *testing.T) {
+	const source = "# Heading `iW` tail `ab`"
 	st := trackingState(source, 640)
-	openTick, closeTick := strings.IndexByte(source, '`'), strings.LastIndexByte(source, '`')+1
+	firstOpen := strings.IndexByte(source, '`')
+	firstClose := strings.IndexByte(source[firstOpen+1:], '`') + firstOpen + 1
+	secondOpen := strings.IndexByte(source[firstClose+1:], '`') + firstClose + 1
+	secondClose := strings.IndexByte(source[secondOpen+1:], '`') + secondOpen + 1
+	tick1, tick2, tick3, tick4 := firstOpen, firstClose+1, secondOpen, secondClose+1
 	st.Buffer.SetLanguage(&Language{
 		Name: "CodeSpanTest",
 		Tokenizer: TokenizerFunc(func(line string, _ uint64, tokens []Token) ([]Token, uint64) {
 			return append(tokens,
-				Token{End: openTick, Kind: TokenHeading},
-				Token{End: closeTick, Kind: TokenCode},
+				Token{End: tick1, Kind: TokenHeading},
+				Token{End: tick2, Kind: TokenCode},
+				Token{End: tick3, Kind: TokenHeading},
+				Token{End: tick4, Kind: TokenCode},
 				Token{End: len(line), Kind: TokenText},
 			), 0
 		}),
@@ -158,30 +164,30 @@ func TestCodeTokenSpanDropsLineLetterSpacing(t *testing.T) {
 		t.Fatalf("code face %d letter spacing %v, want 0", face, st.ed.view.faceStyle(face).LetterSpacing)
 	}
 
-	iOff := strings.Index(source, "iW")
-	iRune := utf8.RuneCountInString(source[:iOff])
-	from, found := 0, false
-	for k, sp := range text.DecodeSpans(owner.spansIn(source, l.faces, 0, len(source))) {
-		if iRune >= from && iRune < sp.End {
-			found = true
-			if !sp.SpacingSet || sp.LetterSpacing != 0 || sp.Family != "monospace" {
+	decoded := text.DecodeSpans(owner.spansIn(source, l.faces, 0, len(source)))
+	codeSpans := 0
+	for k, sp := range decoded {
+		if sp.Family == "monospace" {
+			codeSpans++
+			if !sp.SpacingSet || sp.LetterSpacing != 0 {
 				t.Errorf("code span %+v, want letter spacing 0 with SpacingSet in monospace", sp)
 			}
-		}
-		if k == 0 && sp.SpacingSet {
+		} else if k == 0 && sp.SpacingSet {
 			t.Errorf("plain heading span %+v set letter spacing explicitly", sp)
 		}
-		from = sp.End
 	}
-	if !found {
-		t.Fatalf("no code span covering rune %d", iRune)
+	if codeSpans != 2 {
+		t.Fatalf("monospace code spans = %d (%+v), want 2", codeSpans, decoded)
 	}
 
-	a, okA := st.Rect(iOff)
-	b, okB := st.Rect(iOff + 1)
-	c, okC := st.Rect(iOff + 2)
-	if !okA || !okB || !okC || b.X <= a.X || math.Abs(float64((b.X-a.X)-(c.X-b.X))) > 0.1 {
-		t.Fatalf("code characters in a tracked heading are not monospaced: %v %v %v", a, b, c)
+	for _, word := range []string{"iW", "ab"} {
+		off := strings.Index(source, word)
+		a, okA := st.Rect(off)
+		b, okB := st.Rect(off + 1)
+		c, okC := st.Rect(off + 2)
+		if !okA || !okB || !okC || b.X <= a.X || math.Abs(float64((b.X-a.X)-(c.X-b.X))) > 0.1 {
+			t.Errorf("code %q characters in a tracked heading are not monospaced: %v %v %v", word, a, b, c)
+		}
 	}
 }
 
@@ -216,6 +222,26 @@ func TestLineStyleLetterSpacingWrapsNarrowRows(t *testing.T) {
 	}
 	if n := len(plain.ed.view.line(0).rows); n < 2 {
 		t.Errorf("untracked heading %v wide took %d rows at %v, want it to wrap", untracked, n, width)
+	}
+
+	for _, pure := range []string{strings.Repeat("H", 40), strings.Repeat("汉字回退", 8)} {
+		pureSource := pure + "\nplain"
+		pureWide, _ := trackingEditor(t, pureSource, 1200, trackingSpacing)
+		pureUntracked, _ := trackingEditor(t, pureSource, 1200, 0)
+		trackedW := pureWide.ed.view.line(0).rows[0].width
+		untrackedW := pureUntracked.ed.view.line(0).rows[0].width
+		mid := float32(math.Round(float64(trackedW+untrackedW) / 2))
+		if untrackedW-mid < 4 || mid-trackedW < 4 {
+			t.Fatalf("pure heading %q tracked %v and untracked %v widths too close to split at %v", pure, trackedW, untrackedW, mid)
+		}
+		trackedMid, _ := trackingEditor(t, pureSource, mid, trackingSpacing)
+		untrackedMid, _ := trackingEditor(t, pureSource, mid, 0)
+		if n := len(trackedMid.ed.view.line(0).rows); n != 1 {
+			t.Errorf("pure tracked heading %q %v wide took %d rows at %v, want 1", pure, trackedW, n, mid)
+		}
+		if n := len(untrackedMid.ed.view.line(0).rows); n < 2 {
+			t.Errorf("pure untracked heading %q %v wide took %d rows at %v, want it to wrap", pure, untrackedW, n, mid)
+		}
 	}
 
 	narrow, _ := trackingEditor(t, source, 180, trackingSpacing)

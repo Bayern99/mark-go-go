@@ -353,6 +353,12 @@ func (w *charWidths) of(r rune) float32 {
 	}
 	l := shapeText(orShared(w.sys), text.Params{Text: string(r), Style: w.style, NoWrap: true, KeepSpaces: true})
 	v := l.Width
+	if w.style.LetterSpacing != 0 {
+		triple := shapeText(orShared(w.sys), text.Params{Text: string([]rune{r, r, r}), Style: w.style, NoWrap: true, KeepSpaces: true})
+		if len(triple.Lines) == 1 && len(triple.Lines[0].Glyphs) == 3 {
+			v = triple.Lines[0].Glyphs[1].Advance
+		}
+	}
 	if len(w.other) < 4096 {
 		w.other[r] = v
 	}
@@ -393,9 +399,7 @@ func (v *view) faceStyle(face uint8) text.Style {
 	s := v.style
 	if family := face >> 2; family > 0 {
 		s.Family = v.theme.Tokens[family-1].Family
-		if TokenKind(family-1) == TokenCode {
-			s.LetterSpacing = 0
-		}
+		s.LetterSpacing = 0
 	}
 	if face&faceBold != 0 {
 		s.Weight = v.boldWeight()
@@ -990,9 +994,7 @@ func (v *view) spansIn(s string, faces []faceRun, a, b int) string {
 		sp := text.Span{End: runes, Italic: r.face&faceItalic != 0}
 		if family := r.face >> 2; family > 0 {
 			sp.Family = v.theme.Tokens[family-1].Family
-			if TokenKind(family-1) == TokenCode {
-				sp.SpacingSet = true
-			}
+			sp.LetterSpacing, sp.SpacingSet = 0, true
 		}
 		if r.face&faceBold != 0 {
 			sp.Weight = v.boldWeight()

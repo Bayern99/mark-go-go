@@ -166,8 +166,8 @@ func TestPreviewHeadingsCarryTheirTrackingThroughLigaturesHanAndHits(t *testing.
 		if got < tracked-0.5 || got > tracked+0.5 {
 			t.Errorf("%s %q advances %v, want the tracked %v (untracked %v)", tc.marks, trackedHeading, got, tracked, plain)
 		}
-		if minGap := float32(utf8.RuneCountInString(trackedHeading)) * -tc.style.Tracking / 2; plain-got < minGap {
-			t.Errorf("%s advances %v, untracked %v: want at least %v tighter", tc.marks, got, plain, minGap)
+		if plain-tracked <= 0 || plain-got < plain-tracked-0.5 || plain-got > plain-tracked+0.5 {
+			t.Errorf("%s advance reduction %v (tracked %v, untracked %v), want shaped reference reduction %v", tc.marks, plain-got, got, plain, plain-tracked)
 		}
 		for _, at := range []string{"ffine", "汉", "回", "fjord"} {
 			pos := utf16At(t, src, at)

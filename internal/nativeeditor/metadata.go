@@ -26,12 +26,15 @@ func frontmatterEnd(snap previewText) int {
 		return 0
 	}
 	for line := 1; line < snap.LineCount(); line++ {
-		mark := strings.TrimSpace(snap.Line(line))
-		if mark == opener || (opener != "+++" && (mark == "---" || mark == "...")) {
+		if isFrontmatterClose(strings.TrimSpace(snap.Line(line)), opener) {
 			return snap.LineEnd(line)
 		}
 	}
 	return 0
+}
+
+func isFrontmatterClose(mark, opener string) bool {
+	return mark == opener || (opener != "+++" && (mark == "---" || mark == "..."))
 }
 func frontmatterRows(src string) {
 	var pairs [][2]string

@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -355,5 +356,235 @@ func TestHasOpeningHeadingReloadBeforeMount(t *testing.T) {
 	doc.Reload("## Second\n\nBody.\n")
 	if doc.HasOpeningHeading() {
 		t.Fatal("Reload with an H2 kept HasOpeningHeading true")
+	}
+}
+
+func TestHasOpeningHeadingMatchesPreviewLayoutOnBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		source string
+		want   bool
+	}{
+		{"yaml closed", "---\ntitle: Note\n---\n\n# Inner\n", false},
+		{"yaml closed ellipsis", "---\ntitle: Note\n...\n# Inner\n", false},
+		{"yaml unclosed", "---\n\n# Title\n", false},
+		{"yaml inner blank", "---\na: 1\n\nb: 2\n---\n\n# After\n", false},
+		{"toml plus closed", "+++\ntitle = 1\n+++\n\n# Inner\n", false},
+		{"toml dash closed", "---toml\ntitle = 1\n---\n\n# Inner\n", false},
+		{"toml dash closed with plus fence", "---toml\n=====\n+++\n", true},
+		{"toml plus setext fake closed", "+++\n=====\n+++\n", false},
+		{"toml plus setext fake closed dots", "+++\n=====\n...\n", true},
+		{"toml plus setext fake unclosed", "+++\n=====\n", true},
+		{"toml plus inner blank eq closed", "+++\n=====\n\ntitle = 1\n+++\n\n# Section\n", false},
+		{"toml dash inner blank eq closed", "---toml\n=====\n\ntitle = 1\n---\n\n# Section\n", false},
+		{"toml dash inner blank eq cr", "---toml\r=====\r\rtitle = 1\r---\r\r# Section\r", false},
+		{"toml plus cr fake closed", "+++\r=====\r+++\r\r# Section\r", false},
+		{"toml plus cr closed", "+++\rtitle = 1\r+++\r\r# Section\r", false},
+		{"fw space multi setext", "Title\n\u3000\n=====\n\nBody.\n", true},
+		{"nbsp multi setext", "Title\n\u00a0\n=====\n\nBody.\n", true},
+		{"fw space only setext", "\u3000\n=====\n\nBody.\n", false},
+		{"fw space dashes eq", "\u3000---\n=\n\nBody\n", true},
+		{"fw space toml opener closed", "\u3000+++\n=====\n+++\n", false},
+		{"atx then fence no blank", "# Title\n```\ncode\n```\n", true},
+		{"atx then table no blank", "# Title\n| a | b |\n| - | - |\n", true},
+		{"atx then list no blank", "# Title\n- one\n- two\n", true},
+		{"atx then paragraph no blank", "# Title\nbody without blank\n", true},
+		{"crlf atx", "# Title\r\n\r\nBody\r\n", true},
+		{"crlf setext", "Title\r\n=====\r\n\r\n", true},
+		{"cr setext", "Title\r=\r\rBody\r", true},
+		{"cr atx", "# Title\r\rBody\r", true},
+		{"bom atx", "\xef\xbb\xbf# Title\n", false},
+		{"bom setext", "\xef\xbb\xbfTitle\n=====\n", false},
+		{"bom then blank atx", "\xef\xbb\xbf\n# Title\n", false},
+		{"bom line two setext", "\n\xef\xbb\xbf# Title\n===\n", true},
+		{"leading ascii blanks", "\n  \n\t\n# Title\n\nBody.", true},
+		{"ref def then h1 no blank", "[foo]: https://example.com\n# Title\n", false},
+		{"ref def dashes setext", "[a]: /b\n---\n", false},
+		{"ref def blank h1", "[foo]: https://example.com\n\n# Title\n", false},
+		{"h1 with reference link", "# [Title][ref]\n\n[ref]: https://example.com\n", true},
+		{"blockquote h1", "> # Title\n\nBody.", false},
+		{"code block h1", "```\n# Title\n```\n", false},
+		{"hash alone", "#\n", false},
+		{"hash space alone", "# \n", false},
+		{"indented code", "    # Title\n", false},
+		{"multi line link def before underline", "[foo]: /url\n\"title\nline\"\n=====\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := nativeeditor.New(tc.source)
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("unmounted HasOpeningHeading() = %v, want %v", got, tc.want)
+			}
+			doc.SetOpeningImage(true, nil)
+			app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 380)
+			app.Frame()
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("mounted HasOpeningHeading() = %v, want %v", got, tc.want)
+			}
+			uitest.AssertReactiveClean(t, app)
+			doc.SetMode(nativeeditor.Markdown)
+			app.Frame()
+			if !doc.SetMode(nativeeditor.Preview) {
+				t.Fatal("SetMode(Preview) from Markdown reported no change")
+			}
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("HasOpeningHeading() right after SetMode(Preview) = %v, want %v", got, tc.want)
+			}
+			app.Frame()
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("HasOpeningHeading() after Preview frame = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHasOpeningHeadingLargeDocumentScansOnlyOpeningPrefix(t *testing.T) {
+	warm := nativeeditor.New("warm\n")
+	warm.SetMode(nativeeditor.Markdown)
+	warm.SetMode(nativeeditor.Preview)
+	for _, tc := range []struct {
+		name   string
+		source string
+		want   bool
+	}{
+		{"atx with blank and many paragraphs", "# Title\n\n" + strings.Repeat("Paragraph line with text.\n\n", 60000), true},
+		{"atx followed by code fence without blank line", "# Title\n```\n" + strings.Repeat("log line without blank separators\n", 60000) + "```\n", true},
+		{"atx followed by single multi-megabyte line without blank line", "# Title\n" + strings.Repeat("x", 3<<20), true},
+		{"pure cr line endings atx without blank line", "# Title\r" + strings.Repeat("body line after cr\r", 150000), true},
+		{"pure cr closed toml frontmatter with inner underline", "+++\r=====\r+++\r\r" + strings.Repeat("body line after frontmatter\r\r", 100000), false},
+		{"large fenced block without heading", "```\n" + strings.Repeat("log output line\n", 150000), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if len(tc.source) < 1<<20 {
+				t.Fatalf("fixture size = %d, want >= 1 MiB", len(tc.source))
+			}
+			doc := nativeeditor.New(tc.source)
+			doc.SetMode(nativeeditor.Markdown)
+			runtime.GC()
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			doc.SetMode(nativeeditor.Preview)
+			runtime.ReadMemStats(&after)
+			if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 64<<10 {
+				t.Fatalf("SetMode(Preview) allocated %d bytes on a %d-byte document, want <= %d (prefix-only scan)", allocated, len(tc.source), 64<<10)
+			}
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("HasOpeningHeading() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHasOpeningHeadingRefreshesAfterMarkdownTypingBeforeFrame(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		source    string
+		end       int
+		typed     string
+		stale     bool
+		want      bool
+		unmounted bool
+	}{
+		{"typing new h1 in markdown mounted", "Lead paragraph.\n", 0, "# Title\n\n", false, true, false},
+		{"removing h1 in markdown mounted", "# Title\n\nBody.\n", len("# Title"), "Plain", true, false, false},
+		{"typing new h1 in markdown then unmounted switch", "Lead paragraph.\n", 0, "# Title\n\n", false, true, true},
+		{"removing h1 in markdown then unmounted switch", "# Title\n\nBody.\n", len("# Title"), "Plain", true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := nativeeditor.New(tc.source)
+			doc.SetOpeningImage(true, nil)
+			show := ui.NewSignal(true)
+			app := ui.NewTester(func() {
+				ui.Show(show, func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() })
+			}, 760, 380)
+			app.Frame()
+			doc.SetMode(nativeeditor.Markdown)
+			app.Frame()
+			if err := doc.SelectUTF16(0, tc.end); err != nil {
+				t.Fatal(err)
+			}
+			app.Type(tc.typed)
+			app.Frame()
+			if got := doc.HasOpeningHeading(); got != tc.stale {
+				t.Fatalf("Markdown mode HasOpeningHeading() before switching back = %v, want stale value %v", got, tc.stale)
+			}
+			if tc.unmounted {
+				show.Set(false)
+				app.Frame()
+			}
+			if !doc.SetMode(nativeeditor.Preview) {
+				t.Fatal("SetMode(Preview) reported no change")
+			}
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("HasOpeningHeading() immediately after SetMode(Preview) = %v, want %v", got, tc.want)
+			}
+			app.Frame()
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("HasOpeningHeading() after Preview frame = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHasOpeningHeadingUnmountedApplyUndoRedoAndRemount(t *testing.T) {
+	doc := nativeeditor.New("")
+	if err := doc.Apply(doc.Version(), 0, 0, "", "# Title\n\nBody.\n"); err != nil {
+		t.Fatal(err)
+	}
+	if !doc.HasOpeningHeading() {
+		t.Fatal("unmounted Apply inserting an H1 left HasOpeningHeading false")
+	}
+	if !doc.Undo() {
+		t.Fatal("Undo after Apply returned false")
+	}
+	if doc.HasOpeningHeading() {
+		t.Fatal("unmounted Undo of an inserted H1 kept HasOpeningHeading true")
+	}
+	if !doc.Redo() {
+		t.Fatal("Redo after Undo returned false")
+	}
+	if !doc.HasOpeningHeading() {
+		t.Fatal("unmounted Redo of an inserted H1 left HasOpeningHeading false")
+	}
+
+	src := doc.Source()
+	if err := doc.Apply(doc.Version(), 0, len(src), src, "Plain paragraph.\n"); err != nil {
+		t.Fatal(err)
+	}
+	if doc.HasOpeningHeading() {
+		t.Fatal("unmounted Apply removing the H1 kept HasOpeningHeading true")
+	}
+
+	mounted := nativeeditor.New("Lead paragraph.\n")
+	mounted.SetOpeningImage(true, nil)
+	show := ui.NewSignal(true)
+	app := ui.NewTester(func() {
+		ui.Show(show, func() {
+			mounted.View(false).Style(s.Width(s.Fill), s.Height(s.Fill))
+		}, func() {
+			ui.Text("GenUI view")
+		})
+	}, 760, 380)
+	app.Frame()
+	if mounted.HasOpeningHeading() {
+		t.Fatal("expected Lead paragraph to have no H1")
+	}
+	show.Set(false)
+	app.Frame()
+	if err := mounted.Apply(mounted.Version(), 0, 0, "", "# Title\n\n"); err != nil {
+		t.Fatal(err)
+	}
+	if !mounted.HasOpeningHeading() {
+		t.Fatal("Apply while document field is unmounted (mode stays Preview) left HasOpeningHeading stale")
+	}
+	if !mounted.Undo() {
+		t.Fatal("Undo while document field is unmounted returned false")
+	}
+	if mounted.HasOpeningHeading() {
+		t.Fatal("Undo while document field is unmounted left HasOpeningHeading true")
+	}
+	show.Set(true)
+	app.Frame()
+	if mounted.HasOpeningHeading() {
+		t.Fatal("remounting after unmounted Undo flipped HasOpeningHeading to true")
 	}
 }

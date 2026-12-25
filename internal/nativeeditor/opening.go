@@ -57,33 +57,53 @@ func (p *previewLayout) structuralOpeningBlock(snap previewText) int {
 	return -1
 }
 
-func hasOpeningHeadingPrefix(src string) bool {
-	prefix := openingBlockPrefix(src)
-	snap := editor.NewSourceBuffer(prefix).Snapshot()
-	text := indexPreviewText(snap, prefix)
+func hasOpeningHeadingSnapshot(snap editor.Snapshot) bool {
+	lineCount := snap.LineCount()
+	if lineCount == 0 {
+		return false
+	}
+	opener := strings.TrimSpace(snap.Line(0))
+	if strings.Trim(snap.Line(0), " \t") == "---" {
+		return false
+	}
 	doc := parser.New(parser.Default | parser.ExtDollarMath)
-	doc.Set(prefix)
-	p := previewLayout{document: doc, frontEnd: frontmatterEnd(text)}
-	return p.structuralOpeningBlock(text) > 0
+	for line := 0; line < lineCount; line++ {
+		start := snap.LineStart(line)
+		end := snap.LineEnd(line)
+		if line+1 < lineCount {
+			end = snap.LineStart(line + 1)
+		}
+		doc.Append(snap.Slice(start, end))
+		if doc.Len() < 2 {
+			continue
+		}
+		b := doc.Block(1)
+		if doc.Len() > 2 || b.Kind != parser.Paragraph || !b.Open {
+			break
+		}
+	}
+	if doc.Len() < 2 {
+		return false
+	}
+	b := doc.Block(1)
+	if b.Kind != parser.Heading || b.Level != 1 || b.End <= b.Start ||
+		doc.LineCount(1) <= 0 || strings.TrimSpace(doc.Lines(1)) == "" ||
+		strings.TrimSpace(snap.Slice(0, b.Start)) != "" {
+		return false
+	}
+	if opener == "---" || opener == "+++" || opener == "---toml" {
+		return !hasFrontmatterClose(snap, opener)
+	}
+	return true
 }
 
-func openingBlockPrefix(src string) string {
-	seenContent := false
-	for offset := 0; offset < len(src); {
-		next := len(src)
-		if nl := strings.IndexByte(src[offset:], '\n'); nl >= 0 {
-			next = offset + nl + 1
+func hasFrontmatterClose(snap editor.Snapshot, opener string) bool {
+	for line := 1; line < snap.LineCount(); line++ {
+		if isFrontmatterClose(strings.TrimSpace(snap.Line(line)), opener) {
+			return true
 		}
-		if strings.TrimSpace(src[offset:next]) == "" {
-			if seenContent {
-				return src[:offset]
-			}
-		} else {
-			seenContent = true
-		}
-		offset = next
 	}
-	return src
+	return false
 }
 
 func openingTitleStyle(line int) editor.LineStyle {

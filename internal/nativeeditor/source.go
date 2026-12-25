@@ -84,7 +84,7 @@ func New(source string) *Document {
 		draftSig:          ui.NewSignal(uint64(0)),
 		readOnlySet:       ui.NewSignal(false),
 		readOnlySig:       ui.NewSignal(false),
-		openingHeadingSig: ui.NewSignal(hasOpeningHeadingPrefix(source)),
+		openingHeadingSig: ui.NewSignal(hasOpeningHeadingSnapshot(buffer.Snapshot())),
 		state: editor.State{
 			Buffer: buffer, Label: "Markdown Preview", SoftWrap: true,
 			NoAutoClose: true, NoIndentGuides: true, NoScrollPastEnd: true,
@@ -199,6 +199,9 @@ func (d *Document) apply(revision uint64, start, end int, expected, replacement 
 	if !applied {
 		return ErrRevision
 	}
+	if !d.field.Valid() || d.mode != Preview {
+		d.syncOpeningHeadingFromBuffer()
+	}
 	return nil
 }
 
@@ -267,8 +270,8 @@ func (d *Document) SetMode(mode Mode) bool {
 	d.state.Buffer.EndTyping()
 	d.cancelReveal()
 	d.mode = mode
-	if mode == Preview && !d.inlineOnly {
-		d.openingHeadingSig.Set(hasOpeningHeadingPrefix(d.Source()))
+	if mode == Preview {
+		d.syncOpeningHeadingFromBuffer()
 	}
 	d.bump()
 	return true
@@ -281,9 +284,7 @@ func (d *Document) Reload(source string) {
 	d.preview.dirty = true
 	d.preview.applied = false
 	d.state.Buffer.Reset(source)
-	if !d.inlineOnly {
-		d.openingHeadingSig.Set(hasOpeningHeadingPrefix(source))
-	}
+	d.syncOpeningHeadingFromBuffer()
 	d.retryFailedInlineImages()
 	d.bump()
 }
@@ -295,6 +296,9 @@ func (d *Document) Undo() bool {
 	if !d.CanUndo() || !d.state.Run(editor.Undo) {
 		return false
 	}
+	if !d.field.Valid() || d.mode != Preview {
+		d.syncOpeningHeadingFromBuffer()
+	}
 	d.bump()
 	return true
 }
@@ -303,8 +307,17 @@ func (d *Document) Redo() bool {
 	if !d.CanRedo() || !d.state.Run(editor.Redo) {
 		return false
 	}
+	if !d.field.Valid() || d.mode != Preview {
+		d.syncOpeningHeadingFromBuffer()
+	}
 	d.bump()
 	return true
+}
+
+func (d *Document) syncOpeningHeadingFromBuffer() {
+	if !d.inlineOnly && d.openingHeadingSig != nil {
+		d.openingHeadingSig.Set(hasOpeningHeadingSnapshot(d.state.Buffer.Snapshot()))
+	}
 }
 func (d *Document) Modified() bool { return d.state.Buffer.Modified() }
 func (d *Document) MarkSaved()     { d.state.Buffer.MarkSaved() }

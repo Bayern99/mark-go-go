@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -564,5 +566,291 @@ func TestC1R2CellPressablesRenderBadgesAndLinkPosition(t *testing.T) {
 	}
 	if !tt.HasText("当前位置：5") {
 		t.Fatalf("clicking third Pressable Badge did not update $pos: %v", tt.Texts())
+	}
+}
+
+func TestStaticGridAdaptsColumnsWithoutRebuilding(t *testing.T) {
+	grid := `Grid([Card([Text("GA_1")]), Card([Text("GA_2")]), Card([Text("GA_3")])], 3, 160, 2)`
+	popGrid := `Grid([Card([Text("GA_1 a longer card body that wraps")]), Card([Text("GA_2 a longer card body that wraps")]), Card([Text("GA_3 a longer card body that wraps")])], 3, 132, 2)`
+	for _, tc := range []struct {
+		name      string
+		statement string
+		click     string
+		columns   map[int]int
+		minTextW  map[int]float32
+	}{
+		{"List", `root = Col([List([Input($q, "Query"), ` + grid + `])])`, "", map[int]int{340: 1, 420: 2, 800: 3}, nil},
+		{"Table cell", `root = Col([Table(["Item", "Value"], [[Input($q, "Query"), ` + grid + `]])])`, "", map[int]int{340: 1, 420: 1, 800: 2}, nil},
+		{"List > Flashcard", `root = Col([List([Input($q, "Query"), Flashcard([` + grid + `], "back side")])])`, "", map[int]int{340: 1, 420: 1, 800: 3}, nil},
+		{"cell Popover content", `root = Col([Table(["Item", "Value"], [["row", Popover(Text("GA_TRIGGER"), [Input($q, "Query"), ` + popGrid + `])]])])`, "GA_TRIGGER", map[int]int{340: 2, 420: 2, 800: 2}, nil},
+		{"List > Row > Grid", `root = Col([List([Input($q, "Query"), Row([` + grid + `])])])`, "", map[int]int{340: 1, 420: 2, 800: 3}, map[int]float32{340: 200, 420: 120, 800: 190}},
+		{"List > Row > Grid with sibling", `root = Col([List([Input($q, "Query"), Row([` + grid + `, Card([Text("SIDE")])])])])`, "", map[int]int{340: 1, 420: 2, 800: 2}, map[int]float32{340: 200, 420: 120, 800: 130}},
+		{"Table cell > Row > Grid", `root = Col([Table(["Item", "Value"], [[Input($q, "Query"), Row([` + grid + `])]])])`, "", map[int]int{340: 1, 420: 1, 800: 2}, map[int]float32{340: 80, 420: 100, 800: 130}},
+	} {
+		for _, width := range []int{340, 420, 800} {
+			t.Run(tc.name+"/"+strconv.Itoa(width), func(t *testing.T) {
+				view, err := Open(statementJSON(t, `$q = ""`, tc.statement))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var reader Reading
+				reader.Load(view)
+				tt := ui.NewTester(reader.View, float32(width), 1100)
+				t.Cleanup(tt.Close)
+				if tc.name != "cell Popover content" {
+					t.Cleanup(func() { uitest.AssertReactiveClean(t, tt) })
+				}
+				for range 6 {
+					tt.Frame()
+				}
+				if tc.click != "" {
+					if err := tt.Click(tc.click); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := tt.Click("Query"); err != nil {
+					t.Fatal(err)
+				}
+				for range 20 {
+					tt.Frame()
+				}
+				floor := reader.remaining
+				for frame := range 400 {
+					tt.Frame()
+					if frame%50 == 49 {
+						if reader.remaining < floor || reader.remaining < 1000 {
+							t.Fatalf("remaining budget fell after %d frames: %d -> %d", frame+1, floor, reader.remaining)
+						}
+						floor = reader.remaining
+					}
+				}
+				if !tt.Focused("Query") {
+					t.Fatalf("sibling Input lost focus during %d frames", 400)
+				}
+				tt.Type("abc")
+				for range 4 {
+					tt.Frame()
+				}
+				if got, _ := reader.surface.Session.Get("$q"); got != "abc" {
+					t.Fatalf("typing into sibling Input gave $q = %v, want abc", got)
+				}
+				var boxes [3]ui.Rect
+				for i := range boxes {
+					label := ""
+					for _, s := range tt.Texts() {
+						if strings.HasPrefix(s, "GA_"+strconv.Itoa(i+1)) {
+							label = s
+						}
+					}
+					if label == "" {
+						t.Fatalf("grid item %d missing: %v", i+1, tt.Texts())
+					}
+					box, ok := tt.Find(label)
+					if !ok || box.W <= 0 || box.H <= 0 {
+						t.Fatalf("grid item %d missing or empty: ok=%v box=%+v texts=%v", i+1, ok, box, tt.Texts())
+					}
+					boxes[i] = box
+				}
+				columns := 0
+				for _, box := range boxes {
+					if box.Y == boxes[0].Y {
+						columns++
+					}
+				}
+				if want := tc.columns[width]; columns != want {
+					t.Fatalf("grid shows %d columns at width %d, want %d: %+v", columns, width, want, boxes)
+				}
+				if columns == 2 {
+					right := boxes[1].X + boxes[1].W
+					if boxes[2].X != boxes[0].X || boxes[2].X+boxes[2].W < right-1 {
+						t.Fatalf("lone last card does not span the grid: %+v", boxes)
+					}
+				}
+				if minW := tc.minTextW[width]; minW > 0 && boxes[0].W < minW {
+					t.Fatalf("grid item 0 is %v wide at width %d, want at least %v: %+v", boxes[0].W, width, minW, boxes)
+				}
+			})
+		}
+	}
+}
+
+func TestStaticGridResizeAcrossBreakpointsKeepsColumnsAndBudget(t *testing.T) {
+	grid := `Grid([Card([Text("GA_1")]), Card([Text("GA_2")]), Card([Text("GA_3")])], 3, 160, 2)`
+	view, err := Open(statementJSON(t, `root = Col([List([`+grid+`])])`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reader Reading
+	reader.Load(view)
+	tt := ui.NewTester(reader.View, 420, 1100)
+	t.Cleanup(tt.Close)
+	t.Cleanup(func() { uitest.AssertReactiveClean(t, tt) })
+	for range 10 {
+		tt.Frame()
+	}
+	budget := reader.remaining
+	steps := []struct {
+		width   float32
+		columns int
+	}{
+		{420, 2}, {800, 3}, {420, 2}, {340, 1}, {420, 2},
+	}
+	for _, step := range steps {
+		tt.Resize(step.width, 1100)
+		for range 15 {
+			tt.Frame()
+		}
+		settled := reader.remaining
+		for range 30 {
+			tt.Frame()
+		}
+		if reader.remaining != settled || reader.remaining < budget-64 {
+			t.Fatalf("grid kept rebuilding after resize to %v: budget %d -> %d -> %d", step.width, budget, settled, reader.remaining)
+		}
+		budget = reader.remaining
+		first, ok1 := tt.Find("GA_1")
+		second, ok2 := tt.Find("GA_2")
+		third, ok3 := tt.Find("GA_3")
+		if !ok1 || !ok2 || !ok3 {
+			t.Fatalf("grid items missing after resize to %v: %v", step.width, tt.Texts())
+		}
+		columns := 0
+		for _, box := range []ui.Rect{first, second, third} {
+			if box.Y == first.Y {
+				columns++
+			}
+		}
+		if columns != step.columns {
+			t.Fatalf("grid shows %d columns after resize to %v, want %d: %+v %+v %+v", columns, step.width, step.columns, first, second, third)
+		}
+		if step.columns == 2 && (third.X != first.X || third.X+third.W < second.X+second.W-1) {
+			t.Fatalf("lone last card does not span after resize to %v: %+v %+v %+v", step.width, first, second, third)
+		}
+		if step.columns == 3 && third.X <= second.X {
+			t.Fatalf("three cards should share one row after resize to %v: %+v %+v %+v", step.width, first, second, third)
+		}
+	}
+}
+
+func TestStaticGridInsideCardKeepsSourceUnframed(t *testing.T) {
+	inner := `Card([Title("Outer", "md"), Grid([Source(["s"], [Card([Text("S1")]), Card([Text("S2")])])])])`
+	offsets := make(map[string]float32, 2)
+	for name, stmt := range map[string]string{
+		"static":   `root = Col([List([` + inner + `])])`,
+		"reactive": `root = Col([` + inner + `])`,
+	} {
+		view, err := Open(statementJSON(t, stmt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reader Reading
+		reader.Sources = func(n Node) { ui.Text("From " + n.ID) }
+		reader.Load(view)
+		tt := ui.NewTester(reader.View, 900, 1100)
+		for range 10 {
+			tt.Frame()
+		}
+		outer, ok1 := tt.Find("Outer")
+		s1, ok2 := tt.Find("S1")
+		tt.Close()
+		if !ok1 || !ok2 {
+			t.Fatalf("%s: Outer or S1 missing", name)
+		}
+		offsets[name] = s1.X - outer.X
+	}
+	if offsets["static"] > 14 || offsets["static"]-offsets["reactive"] > 0.5 || offsets["reactive"]-offsets["static"] > 0.5 {
+		t.Fatalf("nested Source inside Card>Grid is framed differently: static offset %v, reactive offset %v", offsets["static"], offsets["reactive"])
+	}
+}
+
+func TestStaticGridItemsRefreshThemeInsideShowBranches(t *testing.T) {
+	jia, ok := portrait.SpaceNamed("JiaWood")
+	if !ok {
+		t.Fatal("missing JiaWood space")
+	}
+	purpleCard := `Card([Text("Purple ink", "md", "purple")])`
+	purpleGrid := `Grid([` + purpleCard + `], 2, 160, 2)`
+	plainCard := `Card([Text("GA_plain")])`
+	for _, tc := range []struct {
+		name      string
+		statement string
+		width     float32
+	}{
+		{"single card orphan then branch", `root = Col([List([Grid([` + purpleCard + `], 2, 160, 2)])])`, 800},
+		{"tail card orphan then branch", `root = Col([List([Grid([` + plainCard + `, ` + plainCard + `, ` + purpleCard + `], 3, 160, 2)])])`, 420},
+		{"tail card otherwise branch at one column", `root = Col([List([Grid([` + plainCard + `, ` + plainCard + `, ` + purpleCard + `], 3, 160, 2)])])`, 340},
+		{"table cell orphan then branch", `root = Col([Table(["Item"], [[` + purpleGrid + `]])])`, 800},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			view, err := Open(statementJSON(t, tc.statement))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var reader Reading
+			reader.Load(view)
+			spaceSig := ui.NewSignal(portrait.DefaultSpace)
+			darkSig := ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				ui.Effect(func() {
+					c.SetTheme(portrait.Resolve(spaceSig.Get(), darkSig.Get()).Theme)
+				})
+				ui.Column().Style(
+					mygostyle.Width(mygostyle.Fill),
+					mygostyle.Height(mygostyle.Fill),
+					portrait.BackgroundStyle(func(tok *portrait.Tokens) mygostyle.Color { return tok.Colors.Paper }),
+				).Children(reader.View)
+			}, tc.width, 900)
+			t.Cleanup(tt.Close)
+			t.Cleanup(func() { uitest.AssertReactiveClean(t, tt) })
+			for range 10 {
+				tt.Frame()
+			}
+			budget := reader.remaining
+			inkPeak := func(bg mygostyle.Color) (int, int, int) {
+				rect, ok := tt.Find("Purple ink")
+				if !ok {
+					t.Fatalf("Purple ink missing: %v", tt.Texts())
+				}
+				img := tt.Image()
+				best := -1
+				var r, g, b uint8
+				diff := func(a, c uint8) int {
+					if a > c {
+						return int(a - c)
+					}
+					return int(c - a)
+				}
+				for y := int(rect.Y); y < int(rect.Y+rect.H); y++ {
+					for x := int(rect.X); x < int(rect.X+rect.W); x++ {
+						px := img.RGBAAt(x, y)
+						d := diff(px.R, bg.R) + diff(px.G, bg.G) + diff(px.B, bg.B)
+						if d > best {
+							best, r, g, b = d, px.R, px.G, px.B
+						}
+					}
+				}
+				return int(r), int(g), int(b)
+			}
+			lightTok := portrait.Resolve(portrait.DefaultSpace, false)
+			lr, lg, lb := inkPeak(lightTok.Colors.Paper)
+			spaceSig.Set(jia)
+			darkSig.Set(true)
+			for range 20 {
+				tt.Frame()
+			}
+			settled := reader.remaining
+			for range 30 {
+				tt.Frame()
+			}
+			darkTok := portrait.Resolve(jia, true)
+			dr, dg, db := inkPeak(darkTok.Colors.Paper)
+			if dr+dg+db <= lr+lg+lb+60 {
+				t.Fatalf("purple ink did not brighten for dark mode: light=(%d,%d,%d) dark=(%d,%d,%d)", lr, lg, lb, dr, dg, db)
+			}
+			if reader.remaining != settled || reader.remaining < budget-64 {
+				t.Fatalf("grid kept rebuilding after theme switch: budget %d -> %d -> %d", budget, settled, reader.remaining)
+			}
+		})
 	}
 }

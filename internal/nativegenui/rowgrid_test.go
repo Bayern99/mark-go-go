@@ -1,6 +1,7 @@
 package nativegenui_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -84,6 +85,47 @@ func TestRowKeepsATitleWholeInsideTheColumnThatCaptionsIt(t *testing.T) {
 	for _, badge := range []string{"Search team: Qdrant 1.12", "Not final"} {
 		if below := boxOf(t, tight, badge); below.Y < caption.Y+caption.H {
 			t.Errorf("%q at %v is not below the caption at %v", badge, below, caption)
+		}
+	}
+}
+
+func TestGridInRowTakesItsShareAndAdaptsColumns(t *testing.T) {
+	grid := `Grid([Card([Text("RA_1")]), Card([Text("RA_2")]), Card([Text("RA_3")])], 3, 160, 2)`
+	for _, tc := range []struct {
+		name      string
+		statement string
+		columns   map[int]int
+		minWidth  map[int]float32
+	}{
+		{"solo grid in row", `root = Col([Row([` + grid + `])])`, map[int]int{420: 2, 800: 3}, map[int]float32{420: 130, 800: 190}},
+		{"grid beside a card in row", `root = Col([Row([` + grid + `, Card([Text("RA_SIDE")])])])`, map[int]int{420: 2, 800: 2}, map[int]float32{420: 130, 800: 130}},
+	} {
+		for _, width := range []int{420, 800} {
+			t.Run(tc.name+"/"+strconv.Itoa(width), func(t *testing.T) {
+				tt, _ := shown(t, statementView(t, tc.statement), width, nil)
+				var boxes [3]ui.Rect
+				for i := range boxes {
+					boxes[i] = boxOf(t, tt, "RA_"+strconv.Itoa(i+1))
+				}
+				columns := 0
+				for _, box := range boxes {
+					if box.Y == boxes[0].Y {
+						columns++
+					}
+				}
+				if columns != tc.columns[width] {
+					t.Fatalf("reactive Row>Grid shows %d columns at width %d, want %d: %+v", columns, width, tc.columns[width], boxes)
+				}
+				if boxes[0].W < tc.minWidth[width] {
+					t.Fatalf("reactive Row>Grid item 0 is %v wide at width %d, want at least %v: %+v", boxes[0].W, width, tc.minWidth[width], boxes)
+				}
+				if columns == 2 {
+					right := boxes[1].X + boxes[1].W
+					if !level(boxes[2].X, boxes[0].X) || boxes[2].X+boxes[2].W < right-1 {
+						t.Fatalf("reactive Row>Grid lone last card does not span: %+v", boxes)
+					}
+				}
+			})
 		}
 	}
 }

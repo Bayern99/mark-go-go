@@ -214,28 +214,32 @@ func TestThePromptForStatementsKeepsNumberedStepsOutOfTheTimeline(t *testing.T) 
 	}
 }
 
-func TestATableCellSourceIsRejected(t *testing.T) {
+func TestATableCellSourceIsDegradedWithItsStatement(t *testing.T) {
 	for name, test := range map[string]struct {
 		statements []string
 		want       string
 	}{
-		"direct":          {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Source(["overview"], [Text("6,000")])])]])`}, "Table cell"},
-		"variable":        {[]string{`root = Col([Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`}, `Statement "cell"`},
-		"each":            {[]string{`root = Col([Table(["Item", "Value"], @Each(["Cable"], "name", [name, Source(["overview"], [Text("6,000")])]))])`}, "Table cell"},
-		"named table":     {[]string{`root = Col([pricing])`, `pricing = Table(["A", "B"], [["Cable", Source(["overview"], [Text("6,000")])]])`}, `Statement "pricing"`},
-		"named rows":      {[]string{`root = Col([pricing])`, `rows = [["Cable", Source(["overview"], [Text("6,000")])]]`, `pricing = Table(["A", "B"], rows)`}, `Statement "pricing"`},
-		"nested row":      {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Row([Source(["overview"], [Text("6,000")])])]])]])`}, "Table cell"},
-		"popover trigger": {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Source(["overview"], [Text("6,000")]), [Text("formula")])]])]])`}, "Table cell"},
-		"nested table":    {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Table(["A"], [[Source(["overview"], [Text("6,000")])]])])])]])`}, "Table cell"},
-		"shared outside":  {[]string{`root = Col([cell, Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`}, `Statement "cell"`},
-		"shared dag cell": {append([]string{`root = Col([s8, Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`, `s0 = Col([cell])`}, doubling(8)...), `Statement "cell"`},
+		"direct":          {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Source(["overview"], [Text("6,000")])])]])`}, "root"},
+		"variable":        {[]string{`root = Col([Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`}, "cell"},
+		"each":            {[]string{`root = Col([Table(["Item", "Value"], @Each(["Cable"], "name", [name, Source(["overview"], [Text("6,000")])]))])`}, "root"},
+		"named table":     {[]string{`root = Col([pricing])`, `pricing = Table(["A", "B"], [["Cable", Source(["overview"], [Text("6,000")])]])`}, "pricing"},
+		"named rows":      {[]string{`root = Col([pricing])`, `rows = [["Cable", Source(["overview"], [Text("6,000")])]]`, `pricing = Table(["A", "B"], rows)`}, "pricing"},
+		"nested row":      {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Row([Source(["overview"], [Text("6,000")])])]])]])`}, "root"},
+		"popover trigger": {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Source(["overview"], [Text("6,000")]), [Text("formula")])]])]])`}, "root"},
+		"nested table":    {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Table(["A"], [[Source(["overview"], [Text("6,000")])]])])])]])`}, "root"},
+		"shared outside":  {[]string{`root = Col([cell, Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`}, "cell"},
+		"shared dag cell": {append([]string{`root = Col([s8, Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`, `s0 = Col([cell])`}, doubling(8)...), "cell"},
 	} {
-		err := ValidateCandidate(context.Background(), statementCandidate(t, oneSource, test.statements))
-		if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), "Popover") {
-			t.Errorf("%s: got %v, want a Table cell Source rejection that names %q", name, err, test.want)
+		report, err := CheckCandidate(context.Background(), statementCandidate(t, oneSource, test.statements))
+		if err != nil {
+			t.Errorf("%s: rejected a cell Source instead of degrading it: %v", name, err)
+			continue
 		}
-		if err != nil && strings.Contains(err.Error(), `Statement "Table"`) {
-			t.Errorf("%s: reported a missing statement name: %v", name, err)
+		found := slices.ContainsFunc(report.Degraded, func(d DegradedProperty) bool {
+			return d.Statement == test.want && d.Component == "Source" && d.Message != "" && strings.Contains(d.Message, "provenance")
+		})
+		if !found {
+			t.Errorf("%s: degraded %+v, want a Source provenance entry for statement %q", name, report.Degraded, test.want)
 		}
 	}
 	for name, statements := range map[string][]string{
@@ -243,21 +247,83 @@ func TestATableCellSourceIsRejected(t *testing.T) {
 		"popover source":  {`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Source(["overview"], [Text("6,000 from the report")])])]])])`},
 		"nested popover":  {`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Table(["A"], [[Popover(Text("6,000"), [Source(["overview"], [Text("nested")])])]])])])]])`},
 	} {
-		if err := ValidateCandidate(context.Background(), statementCandidate(t, oneSource, statements)); err != nil {
+		report, err := CheckCandidate(context.Background(), statementCandidate(t, oneSource, statements))
+		if err != nil {
 			t.Errorf("%s: rejected a legal Source placement: %v", name, err)
+		} else if len(report.Degraded) != 0 {
+			t.Errorf("%s: a legal Source placement reported degraded entries: %+v", name, report.Degraded)
 		}
 	}
 }
 
-func TestASharedSubtreeWithATableCellSourceIsRejectedQuickly(t *testing.T) {
+func TestASharedSubtreeWithATableCellSourceIsDegradedQuickly(t *testing.T) {
 	statements := append([]string{`root = Col([s12, Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`, `s0 = Col([cell])`}, doubling(12)...)
 	start := time.Now()
-	err := ValidateCandidate(context.Background(), statementCandidate(t, oneSource, statements))
-	if err == nil || !strings.Contains(err.Error(), `Statement "cell"`) {
-		t.Fatalf("got %v, want the shared cell Source rejected", err)
+	report, err := CheckCandidate(context.Background(), statementCandidate(t, oneSource, statements))
+	if err != nil || !slices.ContainsFunc(report.Degraded, func(d DegradedProperty) bool { return d.Statement == "cell" }) {
+		t.Fatalf("got report %+v err %v, want the shared cell Source degraded for cell", report.Degraded, err)
 	}
 	if time.Since(start) > time.Second {
-		t.Fatalf("shared-subtree rejection took %s", time.Since(start))
+		t.Fatalf("shared-subtree degradation took %s", time.Since(start))
+	}
+}
+
+func TestRejectedPrompt379CellSourceCandidatesNowPassWithDegraded(t *testing.T) {
+	for _, file := range []string{"testdata/table-cell-source-b2.genui.json", "testdata/table-cell-source-b1.genui.json"} {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := CheckCandidate(context.Background(), raw)
+		if err != nil {
+			t.Errorf("%s: rejected with %v", file, err)
+			continue
+		}
+		if len(report.Degraded) == 0 {
+			t.Errorf("%s: accepted without reporting any degraded table cell Source", file)
+		}
+	}
+}
+
+func TestWriteViewObservesDegradedTableCellSourcesAndKeepsCandidateBytes(t *testing.T) {
+	a2ui, err := json.Marshal([]any{map[string]any{"version": "1.0", "createSurface": map[string]any{"surfaceId": "view", "catalogId": StatementCatalogID, "components": []string{`root = Col([Table(["Item", "Value"], [["Cable", Source(["overview"], [Text("6,000")])])]])`}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewPath := filepath.Join(t.TempDir(), "doc.md.genui.json")
+	var events []map[string]any
+	o := &Orchestrator{
+		ViewPath: viewPath,
+		Now:      time.Now,
+		Observe: func(event string, payload any) {
+			if event != "validation.result" {
+				return
+			}
+			m, ok := payload.(map[string]any)
+			if !ok {
+				t.Errorf("validation.result payload is %T", payload)
+				return
+			}
+			events = append(events, m)
+		},
+	}
+	run := &orchestratorRun{orchestrator: o}
+	if err := run.writeView(context.Background(), map[string]AgentSource{"overview": {Heading: "Overview", Occurrence: 1}}, json.RawMessage(a2ui)); err != nil {
+		t.Fatalf("writeView failed on a degraded cell Source: %v", err)
+	}
+	if len(events) != 1 || events[0]["ok"] != true {
+		t.Fatalf("validation.result events = %+v, want one ok result", events)
+	}
+	degraded, ok := events[0]["degraded"].([]DegradedProperty)
+	if !ok || len(degraded) == 0 {
+		t.Fatalf("validation.result degraded = %#v, want non-empty []DegradedProperty", events[0]["degraded"])
+	}
+	saved, err := os.ReadFile(viewPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(saved), `Source([\"overview\"]`) {
+		t.Error("saved view rewrote the Source out of the cell")
 	}
 }
 

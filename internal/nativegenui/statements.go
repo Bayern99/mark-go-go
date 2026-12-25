@@ -573,6 +573,7 @@ const (
 
 type place struct {
 	compact, nested, row, card, end, tight bool
+	tableCell                              bool
 	form                                   string
 	pressable                              int
 }
@@ -2286,7 +2287,7 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		}
 	case "Card":
 		g := portrait.GenUI
-		inner := place{compact: true, nested: true, card: true, form: at.form, pressable: at.pressable}
+		inner := place{compact: true, nested: true, card: true, form: at.form, pressable: at.pressable, tableCell: at.tableCell}
 		_, gapped := p.number("gap")
 		card := ui.Column().Key(path).Style(flexAttr(p), mygostyle.Padding(p.space("padding", g.CardPadding)), mygostyle.Radius(g.CardRadius))
 		if at.row {
@@ -2320,6 +2321,10 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 	case "ListItem":
 		r.list(props{}, []any{e}, path, depth, at)
 	case "Source":
+		if at.tableCell {
+			r.stack(p.value("children"), path, depth, at, tightGap, false)
+			return
+		}
 		r.sourceStatic(e, p, path, depth, at, as)
 	default:
 		if r.mediaStatic(e, p, path, depth, at) || r.controlStatic(e, p, path, depth, at) {
@@ -2613,7 +2618,7 @@ func (r *Reading) list(p props, items []any, path string, depth int, at place) {
 					body.Style(mygostyle.Padding(0, 0, 18, 0))
 				}
 				body.Children(func() {
-					inner := place{compact: true, nested: true, form: at.form, pressable: at.pressable}
+					inner := place{compact: true, nested: true, form: at.form, pressable: at.pressable, tableCell: at.tableCell}
 					if kind(item) == "ListItem" {
 						r.listItem(item.(*openuilang.Element), itemPath, depth, inner)
 						return
@@ -2639,7 +2644,7 @@ func (r *Reading) listItem(e *openuilang.Element, path string, depth int, at pla
 		}
 		if len(children) > 0 {
 			ui.Column().Key("children").Style(mygostyle.Padding(6, 0, 0, 0), mygostyle.MinWidth(0)).Children(func() {
-				r.stack(children, path, depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, innerGap, false)
+				r.stack(children, path, depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable, tableCell: at.tableCell}, innerGap, false)
 			})
 		}
 	})

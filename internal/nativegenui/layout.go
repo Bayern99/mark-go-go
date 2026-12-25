@@ -192,9 +192,28 @@ func tableCellLabel(value any) (string, bool) {
 			return p.text("text"), true
 		case "Popover":
 			return tableCellLabel(p.value("trigger"))
+		case "Source":
+			return tableCellLabel(p.value("children"))
 		}
 	}
 	return "", false
+}
+
+func tableCellSourceText(value any) (string, bool) {
+	e, ok := value.(*openuilang.Element)
+	if !ok || e == nil || e.Type != "Source" {
+		return "", false
+	}
+	kids := flatten(props{e.Props}.value("children"), nil)
+	if len(kids) != 1 {
+		return "", false
+	}
+	t, ok := kids[0].(*openuilang.Element)
+	if !ok || t == nil || t.Type != "Text" {
+		return "", false
+	}
+	text, ok := props{t.Props}.value("text").(string)
+	return text, ok
 }
 
 func numericColumnCell(text string) (filled bool, numeric bool) {

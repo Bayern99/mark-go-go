@@ -1,0 +1,42 @@
+{
+  "version": 3,
+  "language": "openui-lang/1.0",
+  "generatedAt": "2026-12-25T08:36:40Z",
+  "request": "剔除设备，按施工预算比较三家，哪些能确认符合预算？",
+  "sources": {
+    "plan_a": {
+      "heading": "甲方案",
+      "occurrence": 1,
+      "hash": "fnv1a32:8b7fcddd"
+    },
+    "plan_b": {
+      "heading": "乙方案",
+      "occurrence": 1,
+      "hash": "fnv1a32:e4881aff"
+    },
+    "plan_c": {
+      "heading": "丙方案",
+      "occurrence": 1,
+      "hash": "fnv1a32:e8f7c0ab"
+    },
+    "scope": {
+      "heading": "范围",
+      "occurrence": 1,
+      "hash": "fnv1a32:86fdfb6a"
+    }
+  },
+  "a2ui": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "view",
+        "catalogId": "markgogo.dev:genui/v3",
+        "components": [
+          "root = Col([head, comparison])",
+          "head = Col([Title(\"排练厅改造施工预算比较\", \"xl\"), Caption(\"剔除设备费用，统一按施工预算口径（布线、安装、调试）比较三家方案\")], 1)",
+          "comparison = Card([Title(\"三家施工费用明细对比\", \"md\"), Caption(\"点击施工合计或预算判定查看计算依据与出处；缺失金额保持未知。\"), Table([\"项目\", \"甲方案\", \"乙方案\", \"丙方案\"], [[\"布线\", Source([\"plan_a\"], [Text(\"6,000 元\", \"sm\", null, null, null, null, true)]), Source([\"plan_b\"], [Text(\"布线与安装合计 9,000 元\", \"sm\")]), Source([\"plan_c\"], [Text(\"8,000 元\", \"sm\", null, null, null, null, true)])], [\"安装\", Source([\"plan_a\"], [Text(\"5,000 元\", \"sm\", null, null, null, null, true)]), Source([\"plan_b\"], [Caption(\"已合并计入上项\")]), Source([\"plan_c\"], [Text(\"4,000 元\", \"sm\", null, null, null, null, true)])], [\"施工合计（不含设备）\", Popover(Text(\"14,000 元\", \"sm\", null, \"semibold\", null, null, true), [Source([\"plan_a\"], [Text(\"布线 6,000 元 + 安装 5,000 元 + 调试 3,000 元 = 14,000 元\", \"sm\")]), Source([\"scope\"], [Caption(\"按范围要求仅计算布线、安装和调试，不含设备。\")])]), Popover(Text(\"未知\", \"sm\", \"warning\", \"semibold\"), [Source([\"plan_b\"], [Text(\"布线与安装合计 9,000 元，但调试费用另计且未列金额，因此施工合计未知。\", \"sm\")]), Source([\"scope\"], [Caption(\"施工预算须计入调试费用。\")])]), Popover(Text(\"16,000 元\", \"sm\", null, \"semibold\", null, null, true), [Source([\"plan_c\"], [Text(\"布线 8,000 元 + 安装 4,000 元 + 调试 4,000 元 = 16,000 元\", \"sm\")]), Source([\"scope\"], [Caption(\"按范围要求仅计算布线、安装和调试，不含设备。\")])])]])])"
+        ]
+      }
+    }
+  ]
+}

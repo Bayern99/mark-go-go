@@ -212,7 +212,7 @@ func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth
 			anchor.Style(mygostyle.AlignSelf(mygostyle.End))
 		}
 		anchor.Children(func() {
-			r.stack(p.value("trigger"), path+"/trigger", depth, place{compact: true, row: true, form: at.form, pressable: at.pressable + 1}, 0, false)
+			r.stack(p.value("trigger"), path+"/trigger", depth, place{compact: true, row: true, form: at.form, pressable: at.pressable + 1, tableCell: at.tableCell}, 0, false)
 		})
 		anchor.OnClick(func() {
 			next := !openSig.Peek()
@@ -488,7 +488,9 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 				switch value.(type) {
 				case string, float64, nil:
 				default:
-					sortable[i] = false
+					if _, ok := tableCellSourceText(value); !ok {
+						sortable[i] = false
+					}
 				}
 				continue
 			}
@@ -630,6 +632,12 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 			collator := collate.New(language.English, collate.Numeric, collate.IgnoreCase)
 			slices.SortStableFunc(order, func(a, b int) int {
 				x, y := cell(rows[a], sortCol), cell(rows[b], sortCol)
+				if text, ok := tableCellSourceText(x); ok {
+					x = text
+				}
+				if text, ok := tableCellSourceText(y); ok {
+					y = text
+				}
 				left, leftNumber := x.(float64)
 				right, rightNumber := y.(float64)
 				result := 0
@@ -693,7 +701,7 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 					st.whole = r.fitted(text, st).whole
 					r.prose(text, st, at.pressable)
 				case flowingCell:
-					r.piece(value, atPath, depth, place{compact: true, nested: true, end: numeric[i], form: at.form, pressable: at.pressable}, treatment{})
+					r.piece(value, atPath, depth, place{compact: true, nested: true, end: numeric[i], tableCell: true, form: at.form, pressable: at.pressable}, treatment{})
 				case rigidCell:
 					side := ui.Row().Key(atPath + "#side").Style(mygostyle.Align(mygostyle.Center))
 					if numeric[i] {
@@ -711,7 +719,7 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 							})
 						}
 						fitEl.Children(func() {
-							r.piece(value, atPath, depth, place{compact: true, nested: true, row: true, end: numeric[i], form: at.form, pressable: at.pressable}, treatment{})
+							r.piece(value, atPath, depth, place{compact: true, nested: true, row: true, end: numeric[i], tableCell: true, form: at.form, pressable: at.pressable}, treatment{})
 						})
 					})
 				}

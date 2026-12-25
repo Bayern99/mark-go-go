@@ -566,3 +566,98 @@ func TestC1R2CellPressablesRenderBadgesAndLinkPosition(t *testing.T) {
 		t.Fatalf("clicking third Pressable Badge did not update $pos: %v", tt.Texts())
 	}
 }
+
+func TestStaticGridAdaptsColumnsWithoutRebuilding(t *testing.T) {
+	grid := `Grid([Card([Text("GA_1")]), Card([Text("GA_2")]), Card([Text("GA_3")])], 3, 160, 2)`
+	popGrid := `Grid([Card([Text("GA_1 a longer card body that wraps")]), Card([Text("GA_2 a longer card body that wraps")]), Card([Text("GA_3 a longer card body that wraps")])], 3, 132, 2)`
+	for _, tc := range []struct {
+		name      string
+		statement string
+		click     string
+		columns   map[int]int
+	}{
+		{"List", `root = Col([List([Input($q, "Query"), ` + grid + `])])`, "", map[int]int{340: 1, 420: 2, 800: 3}},
+		{"Table cell", `root = Col([Table(["Item", "Value"], [[Input($q, "Query"), ` + grid + `]])])`, "", map[int]int{340: 1, 420: 1, 800: 2}},
+		{"List > Flashcard", `root = Col([List([Input($q, "Query"), Flashcard([` + grid + `], "back side")])])`, "", map[int]int{340: 1, 420: 1, 800: 3}},
+		{"cell Popover content", `root = Col([Table(["Item", "Value"], [["row", Popover(Text("GA_TRIGGER"), [Input($q, "Query"), ` + popGrid + `])]])])`, "GA_TRIGGER", map[int]int{340: 2, 420: 2, 800: 2}},
+	} {
+		for _, width := range []int{340, 420, 800} {
+			t.Run(tc.name+"/"+strconv.Itoa(width), func(t *testing.T) {
+				view, err := Open(statementJSON(t, `$q = ""`, tc.statement))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var reader Reading
+				reader.Load(view)
+				tt := ui.NewTester(reader.View, float32(width), 1100)
+				t.Cleanup(tt.Close)
+				for range 6 {
+					tt.Frame()
+				}
+				if tc.click != "" {
+					if err := tt.Click(tc.click); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := tt.Click("Query"); err != nil {
+					t.Fatal(err)
+				}
+				for range 20 {
+					tt.Frame()
+				}
+				floor := reader.remaining
+				for frame := range 400 {
+					tt.Frame()
+					if frame%50 == 49 {
+						if reader.remaining < floor || reader.remaining < 1000 {
+							t.Fatalf("remaining budget fell after %d frames: %d -> %d", frame+1, floor, reader.remaining)
+						}
+						floor = reader.remaining
+					}
+				}
+				if !tt.Focused("Query") {
+					t.Fatalf("sibling Input lost focus during %d frames", 400)
+				}
+				tt.Type("abc")
+				for range 4 {
+					tt.Frame()
+				}
+				if got, _ := reader.surface.Session.Get("$q"); got != "abc" {
+					t.Fatalf("typing into sibling Input gave $q = %v, want abc", got)
+				}
+				var boxes [3]ui.Rect
+				for i := range boxes {
+					label := ""
+					for _, s := range tt.Texts() {
+						if strings.HasPrefix(s, "GA_"+strconv.Itoa(i+1)) {
+							label = s
+						}
+					}
+					if label == "" {
+						t.Fatalf("grid item %d missing: %v", i+1, tt.Texts())
+					}
+					box, ok := tt.Find(label)
+					if !ok || box.W <= 0 || box.H <= 0 {
+						t.Fatalf("grid item %d missing or empty: ok=%v box=%+v texts=%v", i+1, ok, box, tt.Texts())
+					}
+					boxes[i] = box
+				}
+				columns := 0
+				for _, box := range boxes {
+					if box.Y == boxes[0].Y {
+						columns++
+					}
+				}
+				if want := tc.columns[width]; columns != want {
+					t.Fatalf("grid shows %d columns at width %d, want %d: %+v", columns, width, want, boxes)
+				}
+				if columns == 2 {
+					right := boxes[1].X + boxes[1].W
+					if boxes[2].X != boxes[0].X || boxes[2].X+boxes[2].W < right-1 {
+						t.Fatalf("lone last card does not span the grid: %+v", boxes)
+					}
+				}
+			})
+		}
+	}
+}

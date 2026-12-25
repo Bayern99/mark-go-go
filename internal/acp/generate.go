@@ -30,6 +30,8 @@ var acpInitializeParams = map[string]any{
 
 const defaultGenerationTimeout = genui.DefaultGenerationTimeout
 
+const PromptActivityTimeout = 90 * time.Second
+
 const acpPromptCancelAckTimeout = time.Second
 
 const acpSessionCloseTimeout = time.Second
@@ -71,6 +73,23 @@ type GenerationJob struct {
 	AgentCache *ProcessCache
 
 	Prepare func(context.Context, genui.GenerateRequest, string) (string, func([]byte) ([]byte, error), error)
+
+	PromptActivityTimeout time.Duration
+}
+
+func (j GenerationJob) promptActivityTimeout() time.Duration {
+	if j.PromptActivityTimeout > 0 {
+		return j.PromptActivityTimeout
+	}
+	return PromptActivityTimeout
+}
+
+func PromptIdleFailure() *genui.GenError {
+	return genui.NewFailure(
+		genui.FailTimeout,
+		"Generation may be waiting for macOS folder access.",
+		"Allow the prompt, or turn on Full Disk Access in Settings, then retry.",
+	)
 }
 
 func ResolveAgentCommand(command string) (string, error) {
@@ -553,6 +572,9 @@ type turnRunner struct {
 
 	replyMu sync.Mutex
 	reply   strings.Builder
+
+	promptWatchMu sync.Mutex
+	promptWatch   chan struct{}
 }
 
 func (r *turnRunner) callAgent(ctx context.Context, method string, params any, result any, raw *json.RawMessage) error {
@@ -561,14 +583,81 @@ func (r *turnRunner) callAgent(ctx context.Context, method string, params any, r
 	}
 	ch := make(chan error, 1)
 	go func() { ch <- r.agent.CallCapturing(method, params, result, raw) }()
-	select {
-	case err := <-ch:
-		return r.agentCallResult(method, err)
-	case <-ctx.Done():
-		r.cancelPromptTurn(method, ch)
-		return genui.ErrCancelled
-	case <-r.abortCh:
-		return genui.AgentError(r.abortReason)
+	var idle <-chan time.Time
+	var timer *time.Timer
+	watching := false
+	if method == "session/prompt" {
+		r.armPromptWatch()
+		timer = time.NewTimer(r.job.promptActivityTimeout())
+		defer timer.Stop()
+		idle = timer.C
+		watching = true
+	}
+	for {
+		var activity <-chan struct{}
+		if watching {
+			activity = r.promptActivity()
+		}
+		select {
+		case err := <-ch:
+			r.disarmPromptWatch()
+			return r.agentCallResult(method, err)
+		case <-ctx.Done():
+			r.disarmPromptWatch()
+			r.cancelPromptTurn(method, ch)
+			return genui.ErrCancelled
+		case <-r.abortCh:
+			r.disarmPromptWatch()
+			return genui.AgentError(r.abortReason)
+		case <-idle:
+			if watching && r.promptStillIdle() {
+				r.disarmPromptWatch()
+				r.cancelPromptTurn(method, ch)
+				if r.agent != nil {
+					r.agent.Kill()
+				}
+				return PromptIdleFailure()
+			}
+			idle = nil
+			watching = false
+		case <-activity:
+			watching = false
+			idle = nil
+		}
+	}
+}
+
+func (r *turnRunner) armPromptWatch() {
+	r.promptWatchMu.Lock()
+	r.promptWatch = make(chan struct{})
+	r.promptWatchMu.Unlock()
+}
+
+func (r *turnRunner) disarmPromptWatch() {
+	r.promptWatchMu.Lock()
+	r.promptWatch = nil
+	r.promptWatchMu.Unlock()
+}
+
+func (r *turnRunner) promptActivity() <-chan struct{} {
+	r.promptWatchMu.Lock()
+	defer r.promptWatchMu.Unlock()
+	return r.promptWatch
+}
+
+func (r *turnRunner) promptStillIdle() bool {
+	r.promptWatchMu.Lock()
+	defer r.promptWatchMu.Unlock()
+	return r.promptWatch != nil
+}
+
+func (r *turnRunner) notePromptActivity() {
+	r.promptWatchMu.Lock()
+	ch := r.promptWatch
+	r.promptWatch = nil
+	r.promptWatchMu.Unlock()
+	if ch != nil {
+		close(ch)
 	}
 }
 
@@ -840,6 +929,9 @@ func (r *turnRunner) handleNotification(method string, params json.RawMessage) {
 		return
 	}
 	u := upd.Update
+	if promptActivityKind(u.SessionUpdate) {
+		r.notePromptActivity()
+	}
 	switch u.SessionUpdate {
 	case "agent_message_chunk":
 		if u.Content != nil {
@@ -859,6 +951,15 @@ func (r *turnRunner) handleNotification(method string, params json.RawMessage) {
 		r.noteModelOptions(opts)
 	case "tool_call", "tool_call_update":
 		r.handleToolCall(u.ToolCallID, u.Kind, u.Title, u.Name, u.Locations)
+	}
+}
+
+func promptActivityKind(kind string) bool {
+	switch kind {
+	case "", "config_option_update", "available_commands_update", "current_mode_update", "session_info_update":
+		return false
+	default:
+		return true
 	}
 }
 

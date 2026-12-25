@@ -81,6 +81,7 @@ type fakeSpec struct {
 	OutSize                      int64                   `json:"outSize"`
 	OutSymlink                   string                  `json:"outSymlink"`
 	Hang                         bool                    `json:"hang"`
+	PromptUpdates                []string                `json:"promptUpdates"`
 	HoldPipes                    bool                    `json:"holdPipes"`
 	AnswerCancel                 bool                    `json:"answerCancel"`
 	CancelReplyDelayMS           int                     `json:"cancelReplyDelayMs"`
@@ -362,6 +363,12 @@ func runFakeAgent() {
 			}
 		case msg.ID != nil && msg.Method == "session/prompt":
 			if spec.Hang {
+				for _, kind := range spec.PromptUpdates {
+					send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{
+						"sessionId": sessionID,
+						"update":    fakePromptUpdate(kind),
+					}})
+				}
 				if spec.HoldPipes {
 					startFakePipeHolder(logf)
 				}
@@ -402,6 +409,17 @@ func runFakeAgent() {
 			os.Exit(0)
 		}
 	}
+}
+
+func fakePromptUpdate(kind string) map[string]any {
+	update := map[string]any{"sessionUpdate": kind}
+	switch kind {
+	case "agent_thought_chunk", "agent_message_chunk":
+		update["content"] = map[string]any{"type": "text", "text": "working"}
+	case "config_option_update":
+		update["configOptions"] = []map[string]any{}
+	}
+	return update
 }
 
 func startFakePipeHolder(logf func(map[string]any)) {
@@ -1763,6 +1781,69 @@ func TestGenerateTimeout(t *testing.T) {
 	if got := genui.TimedOut(defaultGenerationTimeout).Message; got != "Generation timed out after 5 minutes." {
 		t.Errorf("default timeout message = %q", got)
 	}
+}
+
+func TestPromptIdleFailsWhenOnlyConfigUpdatesArrive(t *testing.T) {
+	err := promptIdleRun(t, []string{"config_option_update", "available_commands_update"}, 150*time.Millisecond, 2*time.Second)
+	f := failureFrom(t, err)
+	want := PromptIdleFailure()
+	if f.Kind != want.Kind || f.Message != want.Message || f.Hint != want.Hint {
+		t.Fatalf("failure = %+v, want %+v", f, want.GenerateFailure)
+	}
+	if !strings.Contains(f.Message, "folder access") || !strings.Contains(f.Hint, "Full Disk Access") {
+		t.Fatalf("foreground copy = %q %q", f.Message, f.Hint)
+	}
+}
+
+func TestPromptIdleDoesNotFireAfterUsageOrThought(t *testing.T) {
+	for _, kind := range []string{"usage_update", "agent_thought_chunk"} {
+		t.Run(kind, func(t *testing.T) {
+			err := promptIdleRun(t, []string{kind}, 150*time.Millisecond, 400*time.Millisecond)
+			f := failureFrom(t, err)
+			if f.Message == PromptIdleFailure().Message {
+				t.Fatalf("%s still triggered the idle folder-access failure: %+v", kind, f)
+			}
+			if f.Kind != genui.FailTimeout || f.Message != "Generation timed out after 400ms." {
+				t.Fatalf("failure = %+v, want the generation timeout", f)
+			}
+		})
+	}
+}
+
+func promptIdleRun(t *testing.T, updates []string, idle, timeout time.Duration) error {
+	t.Helper()
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "fake.log")
+	specData, err := json.Marshal(fakeSpec{Hang: true, PromptUpdates: updates})
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewPath, sentinel := writeSentinelView(t)
+	job := GenerationJob{
+		Req:                   genui.GenerateRequest{Text: "hello", Mode: "full", Format: "{}"},
+		AgentCommand:          os.Args[0],
+		Model:                 "gemini-3.8-flash",
+		ViewPath:              viewPath,
+		Timeout:               timeout,
+		PromptActivityTimeout: idle,
+		Env: append(os.Environ(),
+			fakeAgentEnv+"=1",
+			fakeSpecEnv+"="+string(specData),
+			fakeLogEnv+"="+logPath,
+		),
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- RunGeneration(context.Background(), job, func(genui.GenerateProgress) error { return nil })
+	}()
+	waitForLog(t, logPath, "session/prompt")
+	select {
+	case err = <-errCh:
+	case <-time.After(10 * time.Second):
+		t.Fatal("RunGeneration never returned")
+	}
+	sentinelKept(t, viewPath, sentinel)
+	return err
 }
 
 func TestReportFailure(t *testing.T) {

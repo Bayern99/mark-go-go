@@ -71,6 +71,31 @@ func TestMygoJSONSignsThroughTheBundleSignCommand(t *testing.T) {
 	}
 }
 
+func TestMygoJSONDeclaresFolderUsageDescriptions(t *testing.T) {
+	raw, err := os.ReadFile("mygo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		MacOS struct {
+			InfoPlist map[string]any `json:"infoPlist"`
+		} `json:"macos"`
+	}
+	if err := json.Unmarshal(raw, &config); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{
+		"NSDocumentsFolderUsageDescription",
+		"NSDownloadsFolderUsageDescription",
+		"NSDesktopFolderUsageDescription",
+	} {
+		value, _ := config.MacOS.InfoPlist[key].(string)
+		if strings.TrimSpace(value) == "" {
+			t.Fatalf("mygo.json is missing %s", key)
+		}
+	}
+}
+
 func TestDiagnosticsReportTheCrashLogWhereTheAppWritesIt(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

@@ -395,3 +395,76 @@ func TestUnframedNestedStaleDotDoesNotCoverTheFirstGlyph(t *testing.T) {
 		t.Fatal("nested stale source is not marked")
 	}
 }
+
+func TestUnframedRowColStaleDotStaysInItsColumn(t *testing.T) {
+	p, v, d := polishPanel()
+	components, err := json.Marshal([]string{
+		`root = Col([row])`,
+		`row = Row([Col([Source(["overview"], [Text("Left nested")])]), Col([Source(["overview"], [Text("Right nested")])])])`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: `{"version":3,"language":"openui-lang/1.0","sources":{"overview":{"heading":"Overview","hash":"fnv1a32:57945685"}},"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"view","catalogId":"markgogo.dev:genui/v3","components":` + string(components) + `}}]}`})
+	v.index("# Overview\n\nChanged overview.\n")
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, 560, 480)
+	app.Frame()
+	app.Frame()
+	left, ok := app.Find("Left nested")
+	if !ok {
+		t.Fatalf("left nested source missing: %v", app.Texts())
+	}
+	right, ok := app.Find("Right nested")
+	if !ok {
+		t.Fatalf("right nested source missing: %v", app.Texts())
+	}
+	dots := 0
+	for _, info := range app.AccessAll() {
+		if info.Role != ui.RoleStatus || info.Name != "Source changed" {
+			continue
+		}
+		dots++
+		owner := right
+		if info.Bounds.X+info.Bounds.W <= left.X+left.W+8 {
+			owner = left
+		}
+		if info.Bounds.Y < owner.Y+owner.H-1 {
+			t.Fatalf("stale dot %+v is not on the trailing row of %+v", info.Bounds, owner)
+		}
+		if rectsOverlap(info.Bounds, left) || rectsOverlap(info.Bounds, right) {
+			t.Fatalf("stale dot %+v overlaps nested text left=%+v right=%+v", info.Bounds, left, right)
+		}
+		if owner == right && info.Bounds.X < left.X+left.W {
+			t.Fatalf("stale dot %+v invaded left column %+v", info.Bounds, left)
+		}
+	}
+	if dots < 2 {
+		t.Fatalf("row-col stale sources marked %d, want 2", dots)
+	}
+}
+
+func TestCardInnerSourcesKeepGroupGap(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "reference", "B1-r2.genui.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, v, d := polishPanel()
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: string(data)})
+	md, _ := os.ReadFile(filepath.Join("testdata", "reference", "B.md"))
+	v.index(string(md))
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, 720, 1600)
+	app.Frame()
+	app.Frame()
+	first, ok := app.Find("布线 6,000 元")
+	if !ok {
+		t.Fatalf("card inner source missing: %v", app.Texts())
+	}
+	second, ok := app.Find("安装 5,000 元")
+	if !ok {
+		t.Fatalf("next card inner source missing: %v", app.Texts())
+	}
+	gap := second.Y - (first.Y + first.H)
+	if gap < 10 {
+		t.Fatalf("card inner source gap %.1f, want group spacing", gap)
+	}
+}

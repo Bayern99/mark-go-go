@@ -1514,6 +1514,22 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 	buildCorner := func() {
 		corner = ui.Row().Key("source-corner-"+n.ID).Style(style.Gap(portrait.Form.PopoverGap), style.Align(style.Center))
 		corner.OnHover(cornerHovered.Set)
+		foldOpen := ui.NewSignal(false)
+		c := ui.Current()
+		reveal := func() bool {
+			ps := previewSig.Get()
+			return !owner.Valid() || ownerHovered.Get() || owner.FocusWithin() || cornerHovered.Get() || corner.FocusWithin() ||
+				noteTargetSig.Get() == n.ID || (ps.open && ps.cardID == n.ID) || foldOpen.Get()
+		}
+		shown := func() bool {
+			return reveal() || !c.Preferences().Hover()
+		}
+		corner.Style(style.Dynamic(func() style.Attr {
+			if shown() {
+				return style.ZIndex(2)
+			}
+			return style.ZIndex(0)
+		}))
 		var ownerSize ui.Reader[ui.Size]
 		if owner.Valid() {
 			ownerSize = owner.Size()
@@ -1529,7 +1545,7 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 				)
 			} else {
 				corner.Style(
-					style.Position(style.Absolute), style.Top(-14), style.Right(innerGap), style.ZIndex(1),
+					style.Position(style.Absolute), style.Top(-14), style.Right(innerGap),
 					style.Dynamic(func() style.Attr {
 						if w := ownerSize.Get().Width; w > 0 {
 							return style.MaxWidth(max(0, w-innerGap))
@@ -1569,12 +1585,6 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 					return style.Attr{}
 				}),
 			)
-			foldOpen := ui.NewSignal(false)
-			reveal := func() bool {
-				ps := previewSig.Get()
-				return !owner.Valid() || ownerHovered.Get() || owner.FocusWithin() || cornerHovered.Get() || corner.FocusWithin() ||
-					noteTargetSig.Get() == n.ID || (ps.open && ps.cardID == n.ID) || foldOpen.Get()
-			}
 			portrait.RevealFor(actions, reveal)
 
 			actions.Children(func() {
@@ -1803,13 +1813,17 @@ func (v *documentView) drawReading() {
 	})
 }
 
+func compactActionNeed(title string) float32 {
+	return ui.ShapeText(title, style.Of(portrait.Type.Meta.Attr(), style.FontWeight(500)), 0).Width + 16
+}
+
 func sourceActionsNeed(labels []string, refresh bool) float32 {
-	need := float32(64 + 76)
+	need := compactActionNeed("Add note") + compactActionNeed("Adjust…")
 	if refresh {
-		need += 68
+		need += compactActionNeed("Refresh")
 	}
 	for _, label := range labels {
-		need += 28 + float32(len([]rune(label)))*9
+		need += compactActionNeed("§ " + label)
 	}
 	need += float32(len(labels)+2) * portrait.Form.PopoverGap
 	return need
@@ -1884,8 +1898,16 @@ func drawFoldedSources(v *documentView, n Node, labels []string, open *ui.Signal
 			v.previewTargets = append(v.previewTargets, target)
 		}
 	}
+	pane := v.paneBoundsPeek()
+	above, maxHeight := notePopoverRoom(pane, btn)
 	portrait.PopoverWithSpec(btn, open, portrait.PopoverSpec{
-		Width: 240, Opaque: true, Title: count,
+		Width: 240, MaxHeight: maxHeight, Opaque: true, Title: count, Placement: popoverPlacement(above),
+		OnPanel: func(panel ui.Element) {
+			constrainPopoverInPane(panel, btn, v, 240, func(pane ui.Rect) float32 {
+				_, h := notePopoverRoom(pane, btn)
+				return h
+			})
+		},
 	}, func() {
 		ui.Column().Style(style.Gap(portrait.Form.Gap), style.Padding(portrait.Form.PadX)).Children(func() {
 			for i, id := range n.Sources {

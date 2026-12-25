@@ -563,6 +563,7 @@ const (
 	groupGap            = 12
 	innerGap            = 8
 	tightGap            = 4
+	framedHangGap       = 16
 	readingWidth        = 760
 	readingPadding      = 24
 	subtitleSize        = 13
@@ -1212,10 +1213,13 @@ func badgeRow(value any) bool {
 	return false
 }
 
-func flowGap(before, after any, tier float32) float32 {
+func flowGap(before, after any, tier float32, inCard bool) float32 {
 	b, a := kind(before), kind(after)
 	switch {
-	case sourceUnframed(before):
+	case !inCard && sourceUnframed(before):
+		if sourceHangsFramed(after) {
+			return framedHangGap
+		}
 		return tightGap
 	case b == "Title" && (a == "Text" || a == "Caption" || badgeRow(after)):
 		return innerGap
@@ -1273,7 +1277,7 @@ func (r *Reading) spanSlots(parentSlot *slotState, depth int, at place, gapFn fu
 				if subtitleFn() {
 					return mygostyle.Px(2)
 				}
-				return mygostyle.Px(flowGap(childSlot.prevVal.Get(), childSlot.val.Get(), gap))
+				return mygostyle.Px(flowGap(childSlot.prevVal.Get(), childSlot.val.Get(), gap, childAt.card))
 			}
 			spacer.Style(
 				mygostyle.NoShrink(true),
@@ -1407,7 +1411,7 @@ func (r *Reading) span(items []any, from, to int, path string, depth int, at pla
 		if i > 0 {
 			space := gap
 			if flows {
-				space = flowGap(items[i-1], item, gap)
+				space = flowGap(items[i-1], item, gap, itemAt.card)
 				if itemAt.card && i == 1 && kind(items[0]) == "Title" && opens(items[0]) {
 					if kind(item) == "Caption" {
 						itemAs.subtitle = true
@@ -1692,7 +1696,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 		})
 	case "Row":
 		inner := at
-		inner.row = true
+		inner.row, inner.tight = true, true
 		row := ui.Row().Key(path).Ref(&r.state(path).frame).Style(mygostyle.Dynamic(func() mygostyle.Attr {
 			_, p := elemProps(slot.val.Get())
 			gap := p.space("gap", innerGap)
@@ -2206,7 +2210,7 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		col.Children(func() { r.stack(p.value("children"), path, depth, inner, p.space("gap", tier), !gapped) })
 	case "Row":
 		inner := at
-		inner.row = true
+		inner.row, inner.tight = true, true
 		gap := p.space("gap", innerGap)
 		row := ui.Row().Key(path).Style(flexAttr(p), mygostyle.Gap(gap))
 		if p.text("align") == "" {

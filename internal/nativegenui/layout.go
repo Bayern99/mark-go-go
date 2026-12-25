@@ -108,6 +108,55 @@ func sourceUnframed(value any) bool {
 	return !direct && !sourceNeedsGroup(kids)
 }
 
+func sourceHangsFramed(value any) bool {
+	return sourceHangsFramedWalk(value, map[*openuilang.Element]bool{}, 0)
+}
+
+func sourceHangsFramedWalk(value any, seen map[*openuilang.Element]bool, depth int) bool {
+	if depth > maxStatementDepth {
+		return false
+	}
+	items := flatten(value, nil)
+	if len(items) == 0 {
+		if e, ok := value.(*openuilang.Element); ok && e != nil {
+			items = []any{e}
+		} else {
+			return false
+		}
+	}
+	for _, item := range items {
+		e, ok := item.(*openuilang.Element)
+		if !ok || e == nil {
+			continue
+		}
+		if seen[e] {
+			continue
+		}
+		seen[e] = true
+		p := props{e.Props}
+		if e.Type == "Source" {
+			if len(flatten(p.value("sources"), nil)) > 0 && !sourceUnframed(e) {
+				return true
+			}
+			if sourceHangsFramedWalk(p.value("children"), seen, depth+1) {
+				return true
+			}
+			continue
+		}
+		switch e.Type {
+		case "Card", "Grid", "Row", "Col", "Box", "Quote", "ListItem":
+			if sourceHangsFramedWalk(p.value("children"), seen, depth+1) {
+				return true
+			}
+		case "List":
+			if sourceHangsFramedWalk(p.value("items"), seen, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 var (
 	numericMeasure = regexp.MustCompile(`^[-+−]?[$€£¥₹]?\s?\d[\d,]*(\.\d+)?(\s*(?:%|‰|bp|bps|[A-Za-z°℃℉/]{1,6}|[\p{Han}]{1,4}))?$`)
 	missingMeasure = regexp.MustCompile(`(?i)^(n/a|—|–|-|待核|待定|未列|未列金额)?$`)

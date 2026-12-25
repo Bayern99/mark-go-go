@@ -106,13 +106,11 @@ func assertActionsClearContent(t *testing.T, app *ui.Tester, actions ui.Rect) {
 			continue
 		}
 		switch info.Name {
-		case "Add note", "Adjust…", "Refresh card", "Generate", "GenUI options", "Generation request":
+		case "Generate", "GenUI options", "Generation request":
 			continue
 		}
-		if strings.HasSuffix(info.Name, "sources") {
-			continue
-		}
-		if info.Role == ui.RoleButton && info.Bounds.Y >= actions.Y-1 && info.Bounds.Y+info.Bounds.H <= actions.Y+actions.H+1 {
+		sameRow := info.Bounds.Y >= actions.Y-1 && info.Bounds.Y+info.Bounds.H <= actions.Y+actions.H+1
+		if sameRow && (info.Name == "Add note" || info.Name == "Adjust…" || info.Name == "Refresh card" || strings.HasSuffix(info.Name, "sources") || info.Role == ui.RoleButton) {
 			continue
 		}
 		if area := overlapArea(actions, info.Bounds); area > 0 {
@@ -328,22 +326,89 @@ func TestUnframedFoldedSourcesStayReachableFromTheKeyboard(t *testing.T) {
 		`lead = Source(["budget", "a", "b", "c", "d"], [Text("短")])`,
 	})})
 	v.index(fiveSourcesMarkdown())
-	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, 560, 480)
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, 480, 480)
 	app.Frame()
+	app.Frame()
+	hoverUnframed(t, app, "短")
+	if _, ok := app.AccessNamed("5 sources"); !ok {
+		t.Fatalf("keyboard fixture did not fold sources: %v", app.Texts())
+	}
+	app.MoveTo(ui.Point{X: 8, Y: 8})
 	app.Frame()
 	for range 16 {
 		app.Key(0, ui.KeyTab)
 		app.Frame()
-		if app.Focused("Add note") || app.Focused("5 sources") || app.Focused("预算范围") {
+		if app.Focused("5 sources") {
 			break
 		}
 	}
-	if !app.Focused("Add note") && !app.Focused("5 sources") && !app.Focused("预算范围") {
-		t.Fatal("keyboard navigation did not reach the unframed source actions")
+	if !app.Focused("5 sources") {
+		t.Fatal("keyboard navigation did not reach the folded source entry")
 	}
 	add := firstAccess(t, app, "Add note")
 	if paintedPixels(app.Image(), add.Bounds) == 0 {
 		t.Fatal("focus did not reveal the unframed source actions")
+	}
+	app.Key(0, ui.KeyEnter)
+	app.Frame()
+	app.Frame()
+	if _, ok := app.AccessNamed("甲方案"); !ok {
+		t.Fatalf("Enter did not open the folded source menu: %v", app.Texts())
+	}
+	for range 8 {
+		app.Key(0, ui.KeyTab)
+		app.Frame()
+		if app.Focused("甲方案") {
+			break
+		}
+	}
+	if !app.Focused("甲方案") {
+		t.Fatal("keyboard navigation did not reach a folded source")
+	}
+	app.Key(0, ui.KeyEnter)
+	app.Frame()
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RolePopup, "Source preview: 甲方案"); !ok {
+		t.Fatalf("Enter did not open the source preview: %v", app.Texts())
+	}
+}
+
+func TestFoldedSourcesStayReachableInAShortWindow(t *testing.T) {
+	sources := map[string]string{}
+	ids := make([]string, 15)
+	var md strings.Builder
+	for i := 0; i < 15; i++ {
+		id := "s" + strconv.Itoa(i+1)
+		heading := "来源条目" + strconv.Itoa(i+1)
+		ids[i] = `"` + id + `"`
+		sources[id] = heading
+		md.WriteString("# " + heading + "\n\n正文。\n\n")
+	}
+	p, v, d := polishPanel()
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: statementSourcesFile(t, sources, []string{
+		`root = Col([lead])`,
+		`lead = Source([` + strings.Join(ids, ", ") + `], [Text("短")])`,
+	})})
+	v.index(md.String())
+	app := polishTester(func() { drawPolishedPanel(p, v, d, false) }, 480, 400)
+	app.Frame()
+	app.Frame()
+	hoverUnframed(t, app, "短")
+	if err := app.Click("15 sources"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	app.Frame()
+	first, ok := app.AccessNamed("来源条目1")
+	if !ok || first.Bounds.H <= 0 {
+		t.Fatalf("folded source menu did not open: %v", app.Texts())
+	}
+	app.Scroll(ui.Point{X: first.Bounds.X + first.Bounds.W/2, Y: first.Bounds.Y + first.Bounds.H/2}, 0, 800)
+	app.Frame()
+	app.Frame()
+	last, ok := app.AccessNamed("来源条目15")
+	if !ok || last.Bounds.W <= 0 || last.Bounds.H <= 0 {
+		t.Fatalf("last folded source is not reachable: %+v texts=%v", last.Bounds, app.Texts())
 	}
 }
 

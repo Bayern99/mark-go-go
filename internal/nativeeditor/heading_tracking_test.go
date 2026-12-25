@@ -24,7 +24,7 @@ func TestOnlyPlainPreviewH1AndH2AreTracked(t *testing.T) {
 }
 
 func TestPreviewHeadingInlineCodeKeepsMonoAdvance(t *testing.T) {
-	const source = "# Heading `iW` tail `iW`\n\n## Sub `iW` tail `iW`\n"
+	const source = "# Heading `iWX` tail `iWX`\n\n## Sub `iWX` tail `iWX`\n"
 	d := New(source)
 	d.SetMode(Preview)
 	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 900, 400)
@@ -33,15 +33,15 @@ func TestPreviewHeadingInlineCodeKeepsMonoAdvance(t *testing.T) {
 	monoAdvance := func(size float32) float32 {
 		ref := ui.NewTester(func() {
 			ui.Row().Children(func() {
-				ui.Text("iW").Style(s.Font(portrait.FontMono), s.FontSize(size), s.FontWeight(600), s.LetterSpacing(0))
+				ui.Text("iWX").Style(s.Font(portrait.FontMono), s.FontSize(size), s.FontWeight(600), s.LetterSpacing(0))
 			})
 		}, 600, 100)
 		ref.Frame()
-		r, ok := ref.Find("iW")
+		r, ok := ref.Find("iWX")
 		if !ok {
 			t.Fatal("reference mono text missing")
 		}
-		return r.W / 2
+		return r.W / 3
 	}
 
 	text := d.state.Buffer.Snapshot().String()
@@ -53,7 +53,7 @@ func TestPreviewHeadingInlineCodeKeepsMonoAdvance(t *testing.T) {
 		lineEnd := lineStart + strings.IndexByte(text[lineStart:], '\n')
 		wantMono := monoAdvance(h.size)
 		for pos := lineStart; ; {
-			i := strings.Index(text[pos:lineEnd], "iW")
+			i := strings.Index(text[pos:lineEnd], "iWX")
 			if i < 0 {
 				break
 			}

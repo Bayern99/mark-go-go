@@ -391,6 +391,42 @@ func TestWriteViewObservesDegradedTableCellSourcesAndKeepsCandidateBytes(t *test
 	}
 }
 
+func TestOnlyANewStatementViewForARequestGetsTheAnswerShapeRules(t *testing.T) {
+	path := writeStatementBase(t, "Compare the options", []string{`root = Col([lead])`, `lead = Source(["overview"], [Text("Old")])`})
+	base, err := ReadBaseView(path, []string{"lead"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shape := []string{"inside a Source", "state what would change the answer", "change one cause and see the effect"}
+	for _, tc := range []struct {
+		name string
+		req  GenerateRequest
+		base *BaseView
+		want bool
+	}{
+		{"statements with a request", GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT", Language: StatementLanguage, Request: "Which plan fits the budget?"}, nil, true},
+		{"statements without a request", GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT", Language: StatementLanguage}, nil, false},
+		{"statements with a blank request", GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT", Language: StatementLanguage, Request: "  \n"}, nil, false},
+		{"catalog view with a request", GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT", Request: "Which plan fits the budget?"}, nil, false},
+		{"statement update", GenerateRequest{Text: "# Overview\n", Mode: "update", Format: "FORMAT", Language: StatementLanguage, Reason: UpdateRefine, Request: "Compare the options", Instruction: "Split the fees", ReplaceIDs: []string{"lead"}}, base, false},
+	} {
+		prompt := GenerationPrompt(tc.req, tc.base, "generated")
+		if !strings.Contains(prompt, "Keep a missing value unknown") {
+			t.Errorf("%s: prompt lacks the missing-value rule", tc.name)
+		}
+		for _, rule := range shape {
+			if got := strings.Contains(prompt, rule); got != tc.want {
+				t.Errorf("%s: has %q = %v, want %v", tc.name, rule, got, tc.want)
+			}
+		}
+		for _, leak := range []string{"28.4%", "阅读速度", "排练厅", "三对二"} {
+			if strings.Contains(prompt, leak) {
+				t.Errorf("%s: prompt leaked evaluation wording %q", tc.name, leak)
+			}
+		}
+	}
+}
+
 func TestThePromptForStatementsTurnsATableByItsColumnCount(t *testing.T) {
 	full := GenerationPrompt(GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT", Language: StatementLanguage}, nil, "/tmp/x")
 	if strings.Contains(full, "one row per subject and one column per shared attribute") {

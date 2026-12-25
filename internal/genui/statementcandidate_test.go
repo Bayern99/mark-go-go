@@ -213,6 +213,27 @@ func TestThePromptForStatementsKeepsNumberedStepsOutOfTheTimeline(t *testing.T) 
 	}
 }
 
+func TestATableCellSourceIsRejected(t *testing.T) {
+	for name, statements := range map[string][]string{
+		"direct":   {`root = Col([Table(["Item", "Value"], [["Cable", Source(["overview"], [Text("6,000")])])]])`},
+		"variable": {`root = Col([Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`},
+		"each":     {`root = Col([Table(["Item", "Value"], @Each(["Cable"], "name", [name, Source(["overview"], [Text("6,000")])]))])`},
+	} {
+		err := ValidateCandidate(context.Background(), statementCandidate(t, oneSource, statements))
+		if err == nil || !strings.Contains(err.Error(), "Table cell") || !strings.Contains(err.Error(), "Popover") {
+			t.Errorf("%s: got %v, want a Table cell Source rejection that names Popover", name, err)
+		}
+	}
+	for name, statements := range map[string][]string{
+		"table in source": {`root = Col([Source(["overview"], [Table(["Item", "Value"], [["Cable", "6,000"]])])])`},
+		"popover source":  {`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Source(["overview"], [Text("6,000 from the report")])])]])])`},
+	} {
+		if err := ValidateCandidate(context.Background(), statementCandidate(t, oneSource, statements)); err != nil {
+			t.Errorf("%s: rejected a legal Source placement: %v", name, err)
+		}
+	}
+}
+
 func TestThePromptForStatementsTurnsATableByItsColumnCount(t *testing.T) {
 	full := GenerationPrompt(GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT", Language: StatementLanguage}, nil, "/tmp/x")
 	if strings.Contains(full, "one row per subject and one column per shared attribute") {

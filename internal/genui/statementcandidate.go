@@ -133,7 +133,59 @@ func validateStatementCandidate(raw []byte) (CandidateReport, error) {
 			missing = newValidationError("MISSING_SOURCE", fmt.Sprintf("A Source names %q, which is not in the view's sources.", id), "/sources", "")
 		}
 	})
-	return report, missing
+	if missing != nil {
+		return report, missing
+	}
+	if statement := tableCellSource(root); statement != "" {
+		return report, newValidationError("SOURCE_IN_TABLE_CELL", fmt.Sprintf("Statement %q puts a Source in a Table cell. Wrap the whole Table in a Source, or put each operand Source inside that cell's Popover content.", statement), "/a2ui", statement)
+	}
+	return report, nil
+}
+
+func tableCellSource(root *openuilang.Element) string {
+	var found string
+	var walk func(any, bool, bool)
+	walk = func(value any, inCell, inPopover bool) {
+		if found != "" {
+			return
+		}
+		switch v := value.(type) {
+		case []any:
+			for _, item := range v {
+				walk(item, inCell, inPopover)
+			}
+		case *openuilang.Object:
+			for _, key := range v.Keys {
+				walk(v.Values[key], inCell, inPopover)
+			}
+		case *openuilang.Element:
+			if v == nil {
+				return
+			}
+			if v.Type == "Table" {
+				rows, _ := v.Props.Values["rows"].([]any)
+				for _, row := range rows {
+					walk(row, true, false)
+				}
+				return
+			}
+			if v.Type == "Source" && inCell && !inPopover {
+				found = v.StatementID
+				if found == "" {
+					found = "Table"
+				}
+				return
+			}
+			if v.Type == "Popover" {
+				walk(v.Props.Values["trigger"], inCell, inPopover)
+				walk(v.Props.Values["content"], inCell, true)
+				return
+			}
+			walk(v.Props, inCell, inPopover)
+		}
+	}
+	walk(root, false, false)
+	return found
 }
 
 func readStatementBase(text string, ids []string) (*BaseView, error) {

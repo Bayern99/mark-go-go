@@ -1,0 +1,36 @@
+{
+  "a2ui": [
+    {
+      "createSurface": {
+        "catalogId": "markgogo.dev:genui/v3",
+        "components": [
+          "root = Col([title, lead, ctrl, taps, grid, stats, explain])",
+          "title = Title(\"移动左手第二击会改重合和间距\", \"xl\")",
+          "$beat = \"4\"",
+          "lead = Source([\"basic\", \"bias\"], [Text($beat == \"3\" ? \"左手第二击提前到第 3 格后，双手在第 1、3 格重合；左手间距变成 2 格，跨循环回到第 1 格为 4 格。右手仍击第 1、3、5 格。改回第 4 格时，重合只剩第 1 格，间距回到 3+3。\" : $beat == \"5\" ? \"左手第二击移到第 5 格后，双手在第 1、5 格重合；左手间距变成 4 格，跨循环回到第 1 格为 2 格。右手仍击第 1、3、5 格。改回第 4 格时，重合只剩第 1 格，间距回到 3+3。\" : \"基本型里双手只在第 1 格重合；左手间距是 3 格，跨循环回到第 1 格也是 3 格。把第二击提前到第 3 格，会新增第 3 格重合，间距变成 2+4。\"), Quote(\"将一个循环等分为六格。右手击第 1、3、5 格，左手击第 1、4 格。\", \"基本型\"), Quote(\"左手第一击固定，第二击可在第 3、4、5 格之间切换，分别表示早一格、原位置和晚一格。\", \"常见偏差\")])",
+          "ctrl = Source([\"bias\"], [SegmentedControl($beat, [{value:\"3\",label:\"早一格\"},{value:\"4\",label:\"原位置\"},{value:\"5\",label:\"晚一格\"}])])",
+          "taps = Source([\"bias\"], [Row([Pressable([Text(\"第 3 格\")], @Set($beat, \"3\"), $beat == \"3\", 2, $beat == \"3\" ? \"surface-strong\" : \"surface\", \"md\"), Pressable([Text(\"第 4 格\")], @Set($beat, \"4\"), $beat == \"4\", 2, $beat == \"4\" ? \"surface-strong\" : \"surface\", \"md\"), Pressable([Text(\"第 5 格\")], @Set($beat, \"5\"), $beat == \"5\", 2, $beat == \"5\" ? \"surface-strong\" : \"surface\", \"md\")], 2)])",
+          "grid = Source([\"basic\", \"bias\"], [Svg([Rect(8, 18, 344, 118, \"surface\", \"border\", 1, 1, 8), SvgText(\"格\", 20, 16, 11, \"muted\", \"start\"), SvgText(\"1\", 40, 16, 11, \"muted\", \"middle\"), SvgText(\"2\", 96, 16, 11, \"muted\", \"middle\"), SvgText(\"3\", 152, 16, 11, \"muted\", \"middle\"), SvgText(\"4\", 208, 16, 11, \"muted\", \"middle\"), SvgText(\"5\", 264, 16, 11, \"muted\", \"middle\"), SvgText(\"6\", 320, 16, 11, \"muted\", \"middle\"), SvgText(\"右手\", 20, 52, 12, \"ink\", \"start\"), SvgText(\"左手\", 20, 96, 12, \"ink\", \"start\"), Circle(40, 48, 8, \"chart1\"), Circle(152, 48, 8, \"chart1\"), Circle(264, 48, 8, \"chart1\"), Circle(40, 92, 8, \"chart2\"), Circle($beat == \"3\" ? 152 : $beat == \"4\" ? 208 : 264, 92, 8, \"chart2\"), Circle(40, 48, 12, \"none\", \"success\", 2), Circle(40, 92, 12, \"none\", \"success\", 2), $beat == \"3\" ? Circle(152, 48, 12, \"none\", \"success\", 2) : Circle(0, 0, 0, \"none\"), $beat == \"3\" ? Circle(152, 92, 12, \"none\", \"success\", 2) : Circle(0, 0, 0, \"none\"), $beat == \"5\" ? Circle(264, 48, 12, \"none\", \"success\", 2) : Circle(0, 0, 0, \"none\"), $beat == \"5\" ? Circle(264, 92, 12, \"none\", \"success\", 2) : Circle(0, 0, 0, \"none\"), SvgText(\"右\", 40, 52, 10, \"canvas\", \"middle\", \"semibold\"), SvgText(\"右\", 152, 52, 10, \"canvas\", \"middle\", \"semibold\"), SvgText(\"右\", 264, 52, 10, \"canvas\", \"middle\", \"semibold\"), SvgText(\"左\", 40, 96, 10, \"canvas\", \"middle\", \"semibold\"), SvgText(\"左\", $beat == \"3\" ? 152 : $beat == \"4\" ? 208 : 264, 96, 10, \"canvas\", \"middle\", \"semibold\"), SvgText(\"重合\", 40, 128, 10, \"success\", \"middle\"), $beat == \"3\" ? SvgText(\"重合\", 152, 128, 10, \"success\", \"middle\") : SvgText(\" \", 152, 128, 10, \"success\", \"middle\"), $beat == \"5\" ? SvgText(\"重合\", 264, 128, 10, \"success\", \"middle\") : SvgText(\" \", 264, 128, 10, \"success\", \"middle\")], \"0 0 360 150\", \"六格时间轴：右手固定击第 1、3、5 格，左手第一击固定在第 1 格，第二击随当前选择移动\")])",
+          "stats = Source([\"basic\", \"bias\"], [Table([\"观察项\", \"当前值\"], [[\"左手第二击\", $beat == \"3\" ? \"第 3 格\" : $beat == \"4\" ? \"第 4 格\" : \"第 5 格\"], [\"双手重合\", $beat == \"3\" ? \"第 1、3 格\" : $beat == \"5\" ? \"第 1、5 格\" : \"第 1 格\"], [\"左手间距（含跨循环）\", $beat == \"3\" ? \"2 + 4\" : $beat == \"5\" ? \"4 + 2\" : \"3 + 3\"], [\"右手击点\", \"第 1、3、5 格，不动\"]]))])",
+          "explain = Source([\"bias\"], [Text($beat == \"3\" ? \"听感变化来自新的重合点和不均匀间距：原先 3+3 的均匀左手，变成先紧后松的 2+4。\" : $beat == \"5\" ? \"听感变化来自新的重合点和不均匀间距：原先 3+3 的均匀左手，变成先松后紧的 4+2。\" : \"基本型左手两段间距相等。移动第二击后，重合位置和跨循环间距会一起改写。\")])"
+        ],
+        "surfaceId": "view"
+      },
+      "version": "1.0"
+    }
+  ],
+  "language": "openui-lang/1.0",
+  "sources": {
+    "basic": {
+      "hash": "fnv1a32:2be00ea2",
+      "heading": "基本型",
+      "occurrence": 1
+    },
+    "bias": {
+      "hash": "fnv1a32:ccacc798",
+      "heading": "常见偏差",
+      "occurrence": 1
+    }
+  },
+  "version": 3
+}

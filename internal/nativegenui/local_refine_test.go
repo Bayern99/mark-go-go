@@ -12,6 +12,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -71,12 +72,26 @@ func hoverNamedCard(t *testing.T, app *ui.Tester, title string) ui.Rect {
 func clickNearestUpdate(t *testing.T, app *ui.Tester, title string) {
 	t.Helper()
 	card := hoverNamedCard(t, app, title)
+	img := app.Image()
+	paper := portrait.Resolve(portrait.DefaultSpace, false).Colors.Paper
 	var best ui.AccessInfo
 	found := false
 	bestDist := float32(1e9)
 	cx, cy := card.X+card.W/2, card.Y+card.H/2
 	for _, info := range app.AccessAll() {
 		if info.Name != "Adjust…" {
+			continue
+		}
+		painted := 0
+		for y := max(0, int(info.Bounds.Y)); y < min(img.Rect.Dy(), int(info.Bounds.Y+info.Bounds.H)); y++ {
+			for x := max(0, int(info.Bounds.X)); x < min(img.Rect.Dx(), int(info.Bounds.X+info.Bounds.W)); x++ {
+				got := img.RGBAAt(x, y)
+				if got.R != paper.R || got.G != paper.G || got.B != paper.B {
+					painted++
+				}
+			}
+		}
+		if painted < 8 {
 			continue
 		}
 		dx := info.Bounds.X + info.Bounds.W/2 - cx

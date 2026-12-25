@@ -132,6 +132,9 @@ func (r *Reading) mediaSlot(k slotKey, slot *slotState, depth int, at place) {
 		})
 		anchor := ui.Row().Key(path).Style(mygostyle.MinWidth(0), mygostyle.AlignSelf(mygostyle.Start), mygostyle.Cursor(mygostyle.CursorPointer)).
 			Focusable().Role(ui.RoleButton).Expanded(openSig.Get)
+		if at.end {
+			anchor.Style(mygostyle.AlignSelf(mygostyle.End))
+		}
 		triggerSlot := r.slots[path+"/trigger"]
 		anchor.Children(func() {
 			if triggerSlot != nil {
@@ -205,6 +208,9 @@ func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth
 		openSig := state.openSig
 		ui.Watch(openSig.Get, func(open, _ bool) { state.open = open })
 		anchor := ui.Row().Key(path).Style(mygostyle.MinWidth(0), mygostyle.AlignSelf(mygostyle.Start), mygostyle.Cursor(mygostyle.CursorPointer)).Focusable().Role(ui.RoleButton).Expanded(openSig.Get)
+		if at.end {
+			anchor.Style(mygostyle.AlignSelf(mygostyle.End))
+		}
 		anchor.Children(func() {
 			r.stack(p.value("trigger"), path+"/trigger", depth, place{compact: true, row: true, form: at.form, pressable: at.pressable}, 0, false)
 		})
@@ -471,21 +477,26 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 		filled, widest := 0, len([]rune(name))
 		numeric[i], sortable[i] = true, true
 		for _, row := range rows {
-			switch value := cell(row, i).(type) {
-			case nil:
-			case float64:
-				filled++
-				widest = max(widest, len(grouped(value)))
-			case string:
-				widest = max(widest, len([]rune(value)))
-				if emptyCell.MatchString(strings.TrimSpace(value)) {
-					continue
+			value := cell(row, i)
+			if text, ok := tableCellLabel(value); ok {
+				widest = max(widest, len([]rune(text)))
+				got, isNumeric := numericColumnCell(text)
+				if got {
+					filled++
 				}
-				filled++
-				numeric[i] = numeric[i] && numericCell.MatchString(strings.TrimSpace(value))
+				numeric[i] = numeric[i] && isNumeric
+				switch value.(type) {
+				case string, float64, nil:
+				default:
+					sortable[i] = false
+				}
+				continue
+			}
+			switch value.(type) {
 			case *openuilang.Element, []any:
 				widest = max(widest, 14)
 				sortable[i] = false
+				numeric[i] = false
 			default:
 				filled++
 				numeric[i], sortable[i] = false, false
@@ -516,7 +527,11 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 				hasRigid = true
 				rigidWidths[cellAt(n, i)+"#fit"] = ui.NewSignal(float32(0))
 			case flowingCell:
-				least = max(least, noWrapEms*body(i).size)
+				if text, ok := tableCellLabel(cell(row, i)); ok && strings.TrimSpace(text) != "" {
+					least = max(least, r.fitted(text, body(i)).least)
+				} else {
+					least = max(least, noWrapEms*body(i).size)
+				}
 			}
 		}
 		baseWidths[i] = least
@@ -678,7 +693,7 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 					st.whole = r.fitted(text, st).whole
 					r.prose(text, st, at.pressable)
 				case flowingCell:
-					r.piece(value, atPath, depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, treatment{})
+					r.piece(value, atPath, depth, place{compact: true, nested: true, end: numeric[i], form: at.form, pressable: at.pressable}, treatment{})
 				case rigidCell:
 					side := ui.Row().Key(atPath + "#side").Style(mygostyle.Align(mygostyle.Center))
 					if numeric[i] {
@@ -696,7 +711,7 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 							})
 						}
 						fitEl.Children(func() {
-							r.piece(value, atPath, depth, place{compact: true, nested: true, row: true, form: at.form, pressable: at.pressable}, treatment{})
+							r.piece(value, atPath, depth, place{compact: true, nested: true, row: true, end: numeric[i], form: at.form, pressable: at.pressable}, treatment{})
 						})
 					})
 				}
@@ -706,7 +721,7 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 
 	overflows := ui.NewMemo(func() bool {
 		_, total := computeWidths()
-		room := frameSize.Get().Width - 2
+		room := frameSize.Get().Width
 		return room > 0 && total > room
 	})
 
@@ -721,11 +736,41 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 			}
 			if overflows.Get() {
 				bar := ui.ScrollbarStyle{}.Resolve(c.Theme()).TrackWidth
-				ui.ScrollView().Style(
-					mygostyle.Direction(mygostyle.Horizontal), mygostyle.Overflow(mygostyle.ScrollX),
-					mygostyle.MinWidth(0), mygostyle.Padding(0, 0, bar, 0),
-				).Scrollbars(true).Children(func() {
-					grid(ui.Column().Style(mygostyle.Width(total), mygostyle.NoShrink(true)))
+				scroll := state.scrollState()
+				ui.Column().Style(mygostyle.MinWidth(0)).Children(func() {
+					ui.ScrollView().TrackScroll(scroll).KeepScrollbars(true).Style(
+						mygostyle.Direction(mygostyle.Horizontal), mygostyle.Overflow(mygostyle.ScrollX),
+						mygostyle.MinWidth(0), mygostyle.Padding(0, 0, bar, 0),
+					).Scrollbars(true).Children(func() {
+						grid(ui.Column().Style(mygostyle.Width(total), mygostyle.NoShrink(true)))
+					})
+					fade := func(left bool) {
+						ui.Show(func() bool {
+							_, ok := portrait.ScrollEdgeMaskX(portrait.TokensOf(c), scroll, left)
+							return ok
+						}, func() {
+							edgePos := mygostyle.Right(0)
+							if left {
+								edgePos = mygostyle.Left(0)
+							}
+							ui.Box().Style(
+								mygostyle.Position(mygostyle.Absolute),
+								mygostyle.Top(0),
+								mygostyle.Bottom(bar),
+								mygostyle.Width(24),
+								edgePos,
+								mygostyle.Dynamic(func() mygostyle.Attr {
+									mask, ok := portrait.ScrollEdgeMaskX(portrait.TokensOf(c), scroll, left)
+									if !ok {
+										return ui.GradientFill(nil)
+									}
+									return ui.GradientFill(mask)
+								}),
+							).IgnoreInput(true).AccessHidden(true)
+						})
+					}
+					fade(true)
+					fade(false)
 				})
 				return
 			}

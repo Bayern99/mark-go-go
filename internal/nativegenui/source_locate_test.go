@@ -277,7 +277,7 @@ func TestSourceLocateMarksSectionOnlyWhenNeedlesMiss(t *testing.T) {
 func TestSourceLocateRoundTripKeepsReaderState(t *testing.T) {
 	p, v, doc := locateDoc(b2Document)
 	loadLocateView(t, p, b2Document, b2Sources, b2Statements)
-	app := locateApp(p)
+	app := ui.NewTesterWith(func() { p.draw() }, 760, 520, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	app.Frame()
 	app.Frame()
 	if err := app.Click("17,000 元"); err != nil {

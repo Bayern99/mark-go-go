@@ -563,6 +563,7 @@ const (
 	groupGap            = 12
 	innerGap            = 8
 	tightGap            = 4
+	framedHangGap       = 16
 	readingWidth        = 760
 	readingPadding      = 24
 	subtitleSize        = 13
@@ -571,9 +572,9 @@ const (
 )
 
 type place struct {
-	compact, nested, row, card bool
-	form                       string
-	pressable                  int
+	compact, nested, row, card, end, tight bool
+	form                                   string
+	pressable                              int
 }
 
 type treatment struct {
@@ -1212,9 +1213,14 @@ func badgeRow(value any) bool {
 	return false
 }
 
-func flowGap(before, after any, tier float32) float32 {
+func flowGap(before, after any, tier float32, inCard bool) float32 {
 	b, a := kind(before), kind(after)
 	switch {
+	case !inCard && sourceUnframed(before):
+		if sourceHangsFramed(after) {
+			return framedHangGap
+		}
+		return tightGap
 	case b == "Title" && (a == "Text" || a == "Caption" || badgeRow(after)):
 		return innerGap
 	case b == "Caption" && a == "Title":
@@ -1271,7 +1277,7 @@ func (r *Reading) spanSlots(parentSlot *slotState, depth int, at place, gapFn fu
 				if subtitleFn() {
 					return mygostyle.Px(2)
 				}
-				return mygostyle.Px(flowGap(childSlot.prevVal.Get(), childSlot.val.Get(), gap))
+				return mygostyle.Px(flowGap(childSlot.prevVal.Get(), childSlot.val.Get(), gap, childAt.card))
 			}
 			spacer.Style(
 				mygostyle.NoShrink(true),
@@ -1405,7 +1411,7 @@ func (r *Reading) span(items []any, from, to int, path string, depth int, at pla
 		if i > 0 {
 			space := gap
 			if flows {
-				space = flowGap(items[i-1], item, gap)
+				space = flowGap(items[i-1], item, gap, itemAt.card)
 				if itemAt.card && i == 1 && kind(items[0]) == "Title" && opens(items[0]) {
 					if kind(item) == "Caption" {
 						itemAs.subtitle = true
@@ -1690,7 +1696,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 		})
 	case "Row":
 		inner := at
-		inner.row = true
+		inner.row, inner.tight = true, true
 		row := ui.Row().Key(path).Ref(&r.state(path).frame).Style(mygostyle.Dynamic(func() mygostyle.Attr {
 			_, p := elemProps(slot.val.Get())
 			gap := p.space("gap", innerGap)
@@ -1712,6 +1718,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 		inner := at
 		isRow := initP.text("direction") == "row"
 		inner.row = isRow
+		inner.tight = true
 		box := ui.Column()
 		if isRow {
 			box = ui.Row()
@@ -1943,6 +1950,8 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 	if initEl == nil {
 		return
 	}
+	items := flatten(initP.value("children"), nil)
+	directCard := !at.card && len(items) == 1 && kind(items[0]) == "Card"
 	nodeFor := func(e *openuilang.Element, p props) Node {
 		n := Node{ID: path}
 		if e != nil && r.surface != nil {
@@ -1953,30 +1962,46 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 				n.Sources = append(n.Sources, text)
 			}
 		}
+		kids := flatten(p.value("children"), nil)
+		direct := !at.card && len(kids) == 1 && kind(kids[0]) == "Card"
+		n.Framed = at.card || direct || sourceFramed(r.Sources != nil && len(n.Sources) > 0, at.card, direct, kids)
+		n.Gutter = !at.row && !at.card && !at.tight && !at.compact
 		return n
 	}
 	nodeEq := func(a, b Node) bool {
-		return a.ID == b.ID && a.ComponentID == b.ComponentID && slices.Equal(a.Sources, b.Sources)
+		return a.ID == b.ID && a.ComponentID == b.ComponentID && a.Framed == b.Framed && a.Gutter == b.Gutter && slices.Equal(a.Sources, b.Sources)
 	}
 	nodeMemo := ui.NewMemoFunc(func() Node {
 		e, p := elemProps(slot.val.Get())
 		return nodeFor(e, p)
 	}, nodeEq)
-	items := flatten(initP.value("children"), nil)
 	n := nodeFor(initEl, initP)
 	hasFooter := r.Sources != nil && len(n.Sources) > 0
-	directCard := !at.card && len(items) == 1 && kind(items[0]) == "Card"
 	container := ui.Column().Key(path).Ref(&r.state(path).frame).Style(mygostyle.MinWidth(0))
-	framed := false
-	if hasFooter && !at.card && !directCard {
-		framed = true
+	frameMemo := ui.NewMemo(func() bool {
+		e, p := elemProps(slot.val.Get())
+		if e == nil {
+			return false
+		}
+		kids := flatten(p.value("children"), nil)
+		direct := !at.card && len(kids) == 1 && kind(kids[0]) == "Card"
+		sources := flatten(p.value("sources"), nil)
+		return sourceFramed(r.Sources != nil && len(sources) > 0, at.card, direct, kids)
+	})
+	container.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		if !frameMemo.Get() {
+			if hasFooter {
+				return mygostyle.Gap(tightGap)
+			}
+			return mygostyle.Attr{}
+		}
 		g := portrait.GenUI
-		container.Style(
+		return mygostyle.Of(
 			mygostyle.Padding(g.CardPadding), mygostyle.Radius(g.CardRadius),
 			portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.GenUI.Card }),
 		)
-	}
-	frame := r.jump(container, framed, func() bool {
+	}))
+	frame := r.jump(container, frameMemo.Peek(), func() bool {
 		return r.surface != nil && r.jumpID != "" && r.surface.jumpTarget(r.jumpID) == slot.val.Peek()
 	})
 	fill := as.fill
@@ -2019,7 +2044,7 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 		inner := at
 		inner.row = false
 		r.spanSlots(slot, depth, inner, func() float32 { return tier }, func() bool { return true }, treatment{fill: fill})
-		if hasFooter {
+		if hasFooter && frameMemo.Peek() {
 			ui.Column().Key("footer-space").Style(mygostyle.Grow(1)).AccessHidden(true)
 		}
 		footer()
@@ -2185,7 +2210,7 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		col.Children(func() { r.stack(p.value("children"), path, depth, inner, p.space("gap", tier), !gapped) })
 	case "Row":
 		inner := at
-		inner.row = true
+		inner.row, inner.tight = true, true
 		gap := p.space("gap", innerGap)
 		row := ui.Row().Key(path).Style(flexAttr(p), mygostyle.Gap(gap))
 		if p.text("align") == "" {

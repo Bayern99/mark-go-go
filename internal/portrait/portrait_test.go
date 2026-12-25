@@ -106,6 +106,17 @@ func TestDisplayFamilyKeepsItsSizeAndTightensTracking(t *testing.T) {
 	if !(h1.Tracking < h2.Tracking && h2.Tracking < 0) || !near(h1.Tracking/h1.Size, -0.02) || !near(h2.Tracking/h2.Size, -0.012) {
 		t.Fatalf("tracking h1 %v h2 %v, want -0.02em then -0.012em: tighter as the size grows", h1.Tracking, h2.Tracking)
 	}
+	if got := h1.Font(600).LetterSpacing; got != h1.Tracking {
+		t.Fatalf("display h1 font letter spacing %v, want its tracking %v", got, h1.Tracking)
+	}
+	if got := h2.Font(600).LetterSpacing; got != h2.Tracking {
+		t.Fatalf("display h2 font letter spacing %v, want its tracking %v", got, h2.Tracking)
+	}
+	for name, style := range map[string]portrait.TypeStyle{"h3": portrait.Type.H3, "opening": portrait.OpeningTitle(), "reading": portrait.Type.Reading} {
+		if got := style.Font(600).LetterSpacing; got != 0 {
+			t.Fatalf("%s font letter spacing %v, want untracked", name, got)
+		}
+	}
 	if body := portrait.Type.Reading; body.Font(400).Size != 16 || body.Family != portrait.FontSans || body.Tracking != 0 {
 		t.Fatalf("reading style %+v, want untracked 16px Inter", body)
 	}

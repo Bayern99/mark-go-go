@@ -32,7 +32,7 @@ func (t TypeStyle) RenderedSize() float32 { return t.Size }
 func (t TypeStyle) LineHeight() float32 { return t.Leading / t.RenderedSize() }
 
 func (t TypeStyle) Font(weight int) editor.Font {
-	return editor.Font{Family: t.Family, Size: t.RenderedSize(), Weight: weight}
+	return editor.Font{Family: t.Family, Size: t.RenderedSize(), Weight: weight, LetterSpacing: t.Tracking}
 }
 
 func (t TypeStyle) Attr() s.Attr {

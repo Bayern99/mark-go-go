@@ -29,7 +29,8 @@ internal/rope Text.LineOf fast leaf walk, and ui/editor exact-source buffers
 EndComposition, EndTyping, UndoStateID, RawSlice), TextProjection accessibility/
 clipboard/SetTextSelection, ReadingColumn & wide Block.Width, decorated joined
 LineBackground, PaintContentBackground, LineStyle insets & RegularWeightFor,
-TokenStyle.Family, TextAlign, markdownFenced highlighter unwrapping, ui/editor/mount.go
+TokenStyle.Family, TextAlign, Font.LetterSpacing (styleOf, styled lines and
+the options and row keys), markdownFenced highlighter unwrapping, ui/editor/mount.go
 fixes (overlay IgnoreInput for block context menus/scroll, onKey focus guard for
 block controls, FitContent relayout on width change, detach clearing elems/elemBox
 for remounting across views), and ui/editor/{line_styles.go,view.go}
@@ -42,7 +43,7 @@ ui/display_wait_local_test.go, ui/pacing_test.go, internal/darwin/menu_local_tes
 internal/darwin/pacing_test.go, internal/linux/menu_local_test.go,
 internal/gpu/metal/pacing_test.go, ui/markdown/theme_test.go,
 ui/editor/align_test.go, ui/editor/line_decorations_test.go,
-and ui/editor/local_patches_test.go. Upstream ui/path_test.go, ui/race_{on,off}_test.go
+ui/editor/letter_spacing_local_test.go and ui/editor/local_patches_test.go. Upstream ui/path_test.go, ui/race_{on,off}_test.go
 and internal/rope/text_test.go are copied verbatim so the patched code still passes
 upstream's own tests. Unused upstream code stays as upstream has it; staticcheck
 runs on the vendored packages without U1000 and SA4015.

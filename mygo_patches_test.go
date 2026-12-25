@@ -101,6 +101,9 @@ func TestMyGoExportedLocalPatchAPIs(t *testing.T) {
 	var ts editor.TokenStyle
 	_ = ts.Family
 
+	var font editor.Font
+	_ = font.LetterSpacing
+
 	var st editor.State
 	st.Projection = &proj
 	st.ReadingColumn = col
@@ -133,6 +136,7 @@ func TestMyGoVendoredLocalPatchFilesPresent(t *testing.T) {
 		"third_party/mygo/ui/editor/align.go",
 		"third_party/mygo/ui/editor/align_test.go",
 		"third_party/mygo/ui/editor/line_decorations_test.go",
+		"third_party/mygo/ui/editor/letter_spacing_local_test.go",
 		"third_party/mygo/ui/editor/local_patches_test.go",
 	}
 	for _, path := range required {

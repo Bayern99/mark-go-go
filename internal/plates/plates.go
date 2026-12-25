@@ -69,6 +69,11 @@ type Store struct {
 	workspaceRequests map[string]*workspaceRequest
 	thumbWorker       bool
 	smallRequestOrder uint64
+
+	openings        map[Key]*list.Element
+	openingLRU      list.List
+	openingDemands  map[string]*openingDemand
+	openingDecoding bool
 }
 
 func New(fsys fs.FS) *Store {
@@ -283,6 +288,7 @@ func (s *Store) releaseWindow(windowID string, closing bool) {
 	if closing {
 		s.cancelThumbnailsLocked(windowID)
 		s.cancelWorkspaceLocked(windowID)
+		s.pumpOpeningLocked()
 	}
 	for key := range s.windows[windowID] {
 		if bitmap := s.removeFullLocked(s.windows[windowID][key]); bitmap != nil {

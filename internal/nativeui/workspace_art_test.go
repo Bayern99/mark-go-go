@@ -81,6 +81,11 @@ func TestPageArtworkCanBeChangedAndAdaptsToTheReader(t *testing.T) {
 
 	off := app.Image()
 	selectArtwork("Title")
+	if load := w.shell.artLoad; load != nil {
+		<-load.OpeningDone()
+	}
+	store.Wait()
+	app.Frame()
 	titleOnly := app.Image()
 	check(off, titleOnly, true, false)
 	selectArtwork("Title & sidebar")

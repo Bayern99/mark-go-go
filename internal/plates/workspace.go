@@ -9,12 +9,13 @@ import (
 )
 
 type WorkspaceImages struct {
-	Title, Relief bool
+	Title, Relief, Opening bool
 }
 
 type WorkspaceLoad struct {
 	artworkCompletion
-	title, relief atomic.Pointer[ui.Bitmap]
+	hires                  artworkCompletion
+	title, relief, opening atomic.Pointer[ui.Bitmap]
 }
 
 func (l *WorkspaceLoad) Images() (title, relief *ui.Bitmap) {
@@ -41,14 +42,23 @@ func (s *Store) PrefetchWorkspace(windowID string, space portrait.Space, dark bo
 	if request := s.workspaceRequests[windowID]; request != nil && request.key == key && request.images == images {
 		if ready != nil {
 			request.ready = ready
+			if demand := s.openingDemands[windowID]; demand != nil && demand.load == request.load {
+				demand.ready = ready
+			}
 		}
 		return request.load
 	}
 	s.cancelWorkspaceLocked(windowID)
-	if key.Base == "" || (!images.Title && !images.Relief) {
+	defer s.pumpOpeningLocked()
+	if key.Base == "" || (!images.Title && !images.Relief && !images.Opening) {
 		return nil
 	}
-	load := &WorkspaceLoad{artworkCompletion: newArtworkCompletion()}
+	load := &WorkspaceLoad{artworkCompletion: newArtworkCompletion(), hires: newArtworkCompletion()}
+	if images.Opening {
+		s.demandOpeningLocked(windowID, load, key, ready)
+	} else {
+		load.hires.cancel()
+	}
 	if images.Title {
 		title, _ := s.cachedSmallLocked(key, thumbnail)
 		load.title.Store(title)
@@ -75,6 +85,7 @@ func (s *Store) PrefetchWorkspace(windowID string, space portrait.Space, dark bo
 func (s *Store) CancelWorkspace(windowID string) {
 	s.mu.Lock()
 	s.cancelWorkspaceLocked(windowID)
+	s.pumpOpeningLocked()
 	s.mu.Unlock()
 }
 
@@ -83,6 +94,7 @@ func (s *Store) cancelWorkspaceLocked(windowID string) {
 		delete(s.workspaceRequests, windowID)
 		request.load.cancel()
 	}
+	s.dropOpeningLocked(windowID)
 }
 
 func (s *Store) loadWorkspaceArt(request *workspaceRequest) {

@@ -1054,10 +1054,15 @@ func (w *Window) initCachedActions() {
 				enabled bool
 				plate   *ui.Bitmap
 			}
+			var shownOpening *ui.Bitmap
 			ui.Watch(func() openingKey {
-				return openingKey{enabled: w.shell.openingEnabled.Get(), plate: w.shell.openingPlate.Get()}
+				return openingKey{enabled: w.shell.openingEnabled.Get(), plate: w.shell.openingArt.Get()}
 			}, func(ok, _ openingKey) {
+				shownOpening = ok.plate
 				d.source.SetOpeningImage(ok.enabled, ok.plate)
+			})
+			ui.OnCleanup(func() {
+				d.source.ReleaseOpeningImage(shownOpening)
 			})
 			field := d.source.ViewReadOnly(readOnly).Key(portrait.BoxKey(entry.id)).Ref(&w.focusReturn).
 				Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))

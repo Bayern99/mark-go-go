@@ -124,8 +124,10 @@ type Shell struct {
 
 	artRequest      workspaceArtRequest
 	artLoad         *plates.WorkspaceLoad
+	artGen          uint64
 	openingEnabled  *ui.Signal[bool]
 	openingPlate    *ui.Signal[*ui.Bitmap]
+	openingArt      *ui.Signal[*ui.Bitmap]
 	sidebarArtwork  *ui.Signal[bool]
 	sidebarRelief   *ui.Signal[*ui.Bitmap]
 	sidebarArtList  ui.Element
@@ -297,6 +299,7 @@ func initShell(s *Shell) {
 	s.researchDocked = ui.NewSignal(false)
 	s.openingEnabled = ui.NewSignal(false)
 	s.openingPlate = ui.NewSignal[*ui.Bitmap](nil)
+	s.openingArt = ui.NewSignal[*ui.Bitmap](nil)
 	s.sidebarArtwork = ui.NewSignal(false)
 	s.sidebarRelief = ui.NewSignal[*ui.Bitmap](nil)
 	s.plateAwaiting = ui.NewSignal(false)
@@ -423,10 +426,13 @@ func (s *Shell) Mount(state *ShellState, a Actions, slots Slots) {
 		active: ui.NewSignal(true).OwnedWrite(),
 	}
 	s.mount = m
+	s.forgetWorkspaceArt()
 	ui.OnCleanup(func() {
 		m.cancel()
 		if s.mount == m {
 			s.mount = nil
+			s.forgetWorkspaceArt()
+			s.publishWorkspaceArt(nil)
 		}
 	})
 	ui.Show(m.active, func() {
@@ -1102,7 +1108,7 @@ func (s *Shell) syncPlates(c *ui.Context) {
 		s.shownPlate = nil
 		s.clearSceneryFromPlate()
 	}
-	s.syncWorkspaceArt(c, page, space, doc, genui, prefs)
+	s.syncWorkspaceArt(page, space, doc, genui, prefs)
 
 	if showCover {
 		if coverPlate == nil {

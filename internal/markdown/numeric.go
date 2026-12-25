@@ -16,6 +16,9 @@ func NumericCell(text string) (filled bool, numeric bool) {
 	if missingMeasure.MatchString(text) {
 		return false, true
 	}
+	if strings.ContainsAny(text, "\r\n") {
+		return true, false
+	}
 	return true, numericCell.MatchString(text) || numericMeasure.MatchString(text)
 }
 

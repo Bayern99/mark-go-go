@@ -15,6 +15,17 @@ func TestNumericCellKeepsUnitsAndRejectsProse(t *testing.T) {
 	}
 }
 
+func TestNumericCellAndColumnRejectLineBreaks(t *testing.T) {
+	for _, text := range []string{"10\n20", "100\n备注", "100\nnote", "100\r\n20", "100  \n元", "100\t\n\t元"} {
+		if filled, numeric := NumericCell(text); !filled || numeric {
+			t.Errorf("NumericCell(%q) = (%v, %v), want (true, false)", text, filled, numeric)
+		}
+		if NumericColumn([]string{"100", text}) {
+			t.Errorf("NumericColumn with %q should be false", text)
+		}
+	}
+}
+
 func TestNumericCellTreatsPlaceholdersAsMissing(t *testing.T) {
 	for _, text := range []string{"", "  ", "—", "–", "-", "N/A", "n/a", "待核", "待定", "未列", "未列金额"} {
 		if filled, numeric := NumericCell(text); filled || !numeric {

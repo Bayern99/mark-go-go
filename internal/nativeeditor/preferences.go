@@ -42,13 +42,22 @@ func inlineText(d *parser.Document, i int) string {
 		switch in.Kind {
 		case parser.Text, parser.Code, parser.Mention, parser.Reference, parser.Math:
 			s.WriteString(in.Text)
-		case parser.SoftBreak:
+		case parser.SoftBreak, parser.LineBreak:
 			s.WriteByte('\n')
+		case parser.HTML:
+			if isHTMLLineBreak(in.Text) {
+				s.WriteByte('\n')
+			}
 		case parser.FootnoteRef:
 			s.WriteString("[^" + in.Text + "]")
 		}
 	}
 	return s.String()
+}
+
+func isHTMLLineBreak(tag string) bool {
+	t := strings.ToLower(strings.Join(strings.Fields(tag), ""))
+	return t == "<br>" || t == "<br/>"
 }
 
 func (p *previewLayout) foldEntries() map[string]foldEntry {

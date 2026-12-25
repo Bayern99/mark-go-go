@@ -1,6 +1,7 @@
 package nativeeditor
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 const numericTableSource = "| 项目 | 金额 | 精度 | 状态 | 编号 |\n" +
@@ -20,7 +22,12 @@ const numericTableSource = "| 项目 | 金额 | 精度 | 状态 | 编号 |\n" +
 
 func numericTable(t *testing.T) (*Document, *ui.Tester, *readingTable) {
 	t.Helper()
-	d := New(numericTableSource)
+	return tableFromSource(t, numericTableSource)
+}
+
+func tableFromSource(t *testing.T, src string) (*Document, *ui.Tester, *readingTable) {
+	t.Helper()
+	d := New(src)
 	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 900, 400)
 	tt.Frame()
 	tt.Frame()
@@ -175,6 +182,120 @@ func TestTableTabularFiguresKeepCopyAndSource(t *testing.T) {
 	if d.Source() != numericTableSource {
 		t.Errorf("copying changed the source to %q", d.Source())
 	}
+}
+
+func TestInlineTextKeepsLineBreaks(t *testing.T) {
+	doc := parser.New(parser.Default)
+	doc.Set("100  \n20<br>note<br/>x<BR />y<span>z</span>")
+	for i := 0; i < doc.Len(); i++ {
+		if doc.Block(i).Kind == parser.Paragraph {
+			if got := inlineText(doc, i); got != "100\n20\nnote\nx\nyz" {
+				t.Fatalf("inlineText = %q, want %q", got, "100\n20\nnote\nx\nyz")
+			}
+			return
+		}
+	}
+	t.Fatal("no paragraph parsed")
+}
+
+func TestTableMultilineCellsDoNotFormNumericColumns(t *testing.T) {
+	src := "| 值 | 状态 |\n| --- | --- |\n| 100 | 100<br>备注 |\n| 200 | 10<br>20 |\n| 300 | 100<br/>note |\n| 400 | 10<br />20 |\n"
+	d, tt, table := tableFromSource(t, src)
+	if !table.numericColumn(0) {
+		t.Error("single-line numeric column lost tabular figures")
+	}
+	if table.numericColumn(1) {
+		t.Error("column with <br> multiline cells was treated as numeric")
+	}
+	for r := 1; r <= 4; r++ {
+		if got := table.cells[r][0].state.Font.Features; got != tabularFigures {
+			t.Errorf("numeric cell %d features = %q, want %q", r, got, tabularFigures)
+		}
+		if got := table.cells[r][1].state.Font.Features; got != "" {
+			t.Errorf("multiline cell %d features = %q, want empty", r, got)
+		}
+	}
+	if d.Source() != src {
+		t.Errorf("rendering changed source to %q", d.Source())
+	}
+	uitest.AssertReactiveClean(t, tt)
+}
+
+func TestTableNumericColumnsUseInlineTextAndSkipAllMissing(t *testing.T) {
+	src := "| 金额 | 占位 |\n| --- | --- |\n| **111.00** | — |\n| [888.00](https://example.com) | 待核 |\n| `1.5` |   |\n| 6,000 元 | N/A |\n"
+	_, tt, table := tableFromSource(t, src)
+	if !table.numericColumn(0) {
+		t.Error("column of inline-formatted numbers should be numeric")
+	}
+	if table.numericColumn(1) {
+		t.Error("all-missing column should not be numeric")
+	}
+	for r := 1; r <= 4; r++ {
+		if got := table.cells[r][0].state.Font.Features; got != tabularFigures {
+			t.Errorf("numeric body cell %d features = %q, want %q", r, got, tabularFigures)
+		}
+		if got := table.cells[r][1].state.Font.Features; got != "" {
+			t.Errorf("missing body cell %d features = %q, want empty", r, got)
+		}
+	}
+	if got := table.cells[0][0].state.Font.Features; got != "" {
+		t.Errorf("header features = %q, want empty", got)
+	}
+	uitest.AssertReactiveClean(t, tt)
+}
+
+func TestTableTextColumnGainsTabularFiguresWhenEditedToNumbers(t *testing.T) {
+	src := "| 名称 | 数量 |\n| --- | --- |\n| 甲 | 八八 |\n| 乙 | 9999 |\n"
+	d, tt, table := tableFromSource(t, src)
+	kept := table.cells[2][1]
+	if table.numericColumn(1) || kept.state.Font.Features != "" {
+		t.Fatal("mixed text column starts numeric")
+	}
+	before := inkExtent(tt.Image(), table.cellEls[cellPosition{2, 1}].Bounds())
+	if err := tt.Click("Table row 2 column 2"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Command("selectAll")
+	tt.Type("1111")
+	tt.Frame()
+	tt.Frame()
+	if !table.numericColumn(1) {
+		t.Fatal("column did not become numeric after editing text to a number")
+	}
+	if got := kept.state.Font.Features; got != tabularFigures {
+		t.Errorf("unedited 9999 features = %q, want %q", got, tabularFigures)
+	}
+	for _, got := range digitAdvances(t, kept)['9'] {
+		assertAdvance(t, "9999 digit 9", got, shapedDigitAdvance(t, kept.state.Font, tabularFigures, '9'))
+	}
+	after := inkExtent(tt.Image(), table.cellEls[cellPosition{2, 1}].Bounds())
+	if before < 0 || after < 0 {
+		t.Fatalf("9999 painted no ink: before %d, after %d", before, after)
+	}
+	if after <= before {
+		t.Errorf("9999 ink right edge went from %d to %d, want wider with tnum", before, after)
+	}
+	for _, row := range []int{1, 2} {
+		if err := tt.Click(fmt.Sprintf("Table row %d column 2", row+1)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Command("selectAll")
+		tt.Type("待核")
+		tt.Frame()
+		tt.Frame()
+	}
+	if table.numericColumn(1) {
+		t.Error("all-missing column kept numeric after editing both cells to 待核")
+	}
+	for r := 1; r <= 2; r++ {
+		if got := table.cells[r][1].state.Font.Features; got != "" {
+			t.Errorf("all-missing cell %d features = %q, want empty", r, got)
+		}
+	}
+	if d.Source() != "| 名称 | 数量 |\n| --- | --- |\n| 甲 | 待核 |\n| 乙 | 待核 |\n" {
+		t.Errorf("edited source = %q", d.Source())
+	}
+	uitest.AssertReactiveClean(t, tt)
 }
 
 func inkExtent(img *image.RGBA, r ui.Rect) int {

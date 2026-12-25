@@ -405,6 +405,23 @@ func TestReferenceNarrowTablesKeepLastColumnVisible(t *testing.T) {
 	assertTextsInsideClip(t, tt, clip, "9.6%", "40.1%", "27.6%")
 }
 
+func TestTableAllMissingColumnKeepsProseLayout(t *testing.T) {
+	view := statementView(t, `root = Col([Table(["金额", "占位", "备注"], [["111", "—", "甲"], ["888", "待核", "乙"]])])`)
+	tt, _ := shown(t, view, 720, nil)
+	numA, okA := tt.Find("111")
+	numB, okB := tt.Find("888")
+	missing, okMissing := tt.Find("—")
+	if !okA || !okB || !okMissing {
+		t.Fatalf("table texts missing: 111=%v 888=%v —=%v", okA, okB, okMissing)
+	}
+	if numA.W-numB.W > 0.01 || numB.W-numA.W > 0.01 {
+		t.Errorf("numeric column 111 width %v and 888 width %v differ, want tabular figures", numA.W, numB.W)
+	}
+	if missing.W < 4*numA.W {
+		t.Errorf("all-missing column text rect width = %v, want a stretched prose cell (numeric text is %v wide)", missing.W, numA.W)
+	}
+}
+
 func TestReferenceR2LeadAndQuoteStayUnframed(t *testing.T) {
 	for _, name := range []string{"A1-r2", "A2-r2", "B1-r2", "B2-r2", "C1-r2", "C2-r2"} {
 		t.Run(name, func(t *testing.T) {

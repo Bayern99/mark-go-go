@@ -133,7 +133,80 @@ func validateStatementCandidate(raw []byte) (CandidateReport, error) {
 			missing = newValidationError("MISSING_SOURCE", fmt.Sprintf("A Source names %q, which is not in the view's sources.", id), "/sources", "")
 		}
 	})
-	return report, missing
+	if missing != nil {
+		return report, missing
+	}
+	if statement := tableCellSource(root); statement != "" {
+		return report, newValidationError("SOURCE_IN_TABLE_CELL", fmt.Sprintf("Statement %q puts a Source in a Table cell. Wrap the whole Table in a Source, or put each operand Source inside that cell's Popover content.", statement), "/a2ui", statement)
+	}
+	return report, nil
+}
+
+type cellSourceVisit struct {
+	el        *openuilang.Element
+	inCell    bool
+	inPopover bool
+}
+
+func tableCellSource(root *openuilang.Element) string {
+	var found string
+	seen := map[cellSourceVisit]bool{}
+	var walk func(any, bool, bool, string)
+	walk = func(value any, inCell, inPopover bool, owner string) {
+		if found != "" {
+			return
+		}
+		switch v := value.(type) {
+		case []any:
+			for _, item := range v {
+				walk(item, inCell, inPopover, owner)
+			}
+		case *openuilang.Object:
+			for _, key := range v.Keys {
+				walk(v.Values[key], inCell, inPopover, owner)
+			}
+		case *openuilang.Element:
+			if v == nil {
+				return
+			}
+			if v.StatementID != "" {
+				owner = v.StatementID
+			}
+			key := cellSourceVisit{v, inCell, inPopover}
+			if seen[key] {
+				return
+			}
+			seen[key] = true
+			if v.Props == nil {
+				return
+			}
+			if v.Type == "Table" {
+				rows, _ := v.Props.Values["rows"].([]any)
+				for _, row := range rows {
+					walk(row, true, false, owner)
+				}
+				return
+			}
+			if v.Type == "Source" && inCell && !inPopover {
+				found = owner
+				if found == "" {
+					found = v.StatementID
+				}
+				if found == "" {
+					found = "Table"
+				}
+				return
+			}
+			if v.Type == "Popover" {
+				walk(v.Props.Values["trigger"], inCell, inPopover, owner)
+				walk(v.Props.Values["content"], inCell, true, owner)
+				return
+			}
+			walk(v.Props, inCell, inPopover, owner)
+		}
+	}
+	walk(root, false, false, "")
+	return found
 }
 
 func readStatementBase(text string, ids []string) (*BaseView, error) {

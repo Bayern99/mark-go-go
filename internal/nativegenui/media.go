@@ -138,9 +138,9 @@ func (r *Reading) mediaSlot(k slotKey, slot *slotState, depth int, at place) {
 		triggerSlot := r.slots[path+"/trigger"]
 		anchor.Children(func() {
 			if triggerSlot != nil {
-				r.spanSlots(triggerSlot, depth, place{compact: true, row: true, form: at.form, pressable: at.pressable}, func() float32 { return 0 }, func() bool { return false }, treatment{})
+				r.spanSlots(triggerSlot, depth, place{compact: true, row: true, form: at.form, pressable: at.pressable + 1}, func() float32 { return 0 }, func() bool { return false }, treatment{})
 			} else {
-				r.stack(initP.value("trigger"), path+"/trigger", depth, place{compact: true, row: true, form: at.form, pressable: at.pressable}, 0, false)
+				r.stack(initP.value("trigger"), path+"/trigger", depth, place{compact: true, row: true, form: at.form, pressable: at.pressable + 1}, 0, false)
 			}
 		})
 		anchor.OnClick(func() {
@@ -212,7 +212,7 @@ func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth
 			anchor.Style(mygostyle.AlignSelf(mygostyle.End))
 		}
 		anchor.Children(func() {
-			r.stack(p.value("trigger"), path+"/trigger", depth, place{compact: true, row: true, form: at.form, pressable: at.pressable}, 0, false)
+			r.stack(p.value("trigger"), path+"/trigger", depth, place{compact: true, row: true, form: at.form, pressable: at.pressable + 1}, 0, false)
 		})
 		anchor.OnClick(func() {
 			next := !openSig.Peek()

@@ -2304,7 +2304,9 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		} else {
 			card.Style(portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.GenUI.Card }))
 		}
-		card.Children(func() {
+		r.jump(card, p.text("variant") != "soft", func() bool {
+			return r.surface != nil && r.jumpID != "" && r.surface.jumpTarget(r.jumpID) == e
+		}).Children(func() {
 			r.owners.enter(card)
 			r.stack(p.value("children"), path, depth, inner, p.space("gap", groupGap), !gapped)
 			if as.footer != nil {
@@ -2317,12 +2319,83 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		r.list(p, flatten(p.value("items"), nil), path, depth, at)
 	case "ListItem":
 		r.list(props{}, []any{e}, path, depth, at)
+	case "Source":
+		r.sourceStatic(e, p, path, depth, at, as)
 	default:
 		if r.mediaStatic(e, p, path, depth, at) || r.controlStatic(e, p, path, depth, at) {
 			return
 		}
 		r.leafElement(e, p, path, depth, at, as)
 	}
+}
+
+func (r *Reading) sourceStatic(e *openuilang.Element, p props, path string, depth int, at place, as treatment) {
+	items := flatten(p.value("children"), nil)
+	n := Node{ID: path}
+	if r.surface != nil {
+		n.ComponentID = r.surface.owners[e]
+	}
+	for _, id := range flatten(p.value("sources"), nil) {
+		if text, ok := id.(string); ok {
+			n.Sources = append(n.Sources, text)
+		}
+	}
+	direct := !at.card && len(items) == 1 && kind(items[0]) == "Card"
+	n.Framed = at.card || direct || sourceFramed(r.Sources != nil && len(n.Sources) > 0, at.card, direct, items)
+	n.Gutter = !at.row && !at.card && !at.tight && !at.compact
+	hasFooter := r.Sources != nil && len(n.Sources) > 0
+	container := ui.Column().Key(path).Ref(&r.state(path).frame).Style(mygostyle.MinWidth(0))
+	framed := sourceFramed(hasFooter, at.card, direct, items)
+	if framed {
+		g := portrait.GenUI
+		container.Style(
+			mygostyle.Padding(g.CardPadding), mygostyle.Radius(g.CardRadius),
+			portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.GenUI.Card }),
+		)
+	} else if hasFooter {
+		container.Style(mygostyle.Gap(tightGap))
+	}
+	frame := r.jump(container, framed, func() bool {
+		return r.surface != nil && r.jumpID != "" && r.surface.jumpTarget(r.jumpID) == e
+	})
+	fill := as.fill
+	if at.row && wide(p.value("children")) {
+		frame.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.AlignSelf(mygostyle.Stretch))
+		fill = true
+	}
+	frame.Children(func() {
+		footer := func() {
+			if !hasFooter {
+				return
+			}
+			owner := frame
+			if at.card || direct {
+				if card := r.owners.owner(); card.Valid() {
+					owner = card
+				}
+			}
+			r.owners.enter(owner)
+			defer r.owners.leave()
+			r.Sources(n)
+		}
+		if direct && hasFooter {
+			inner := at
+			inner.row = false
+			r.piece(items[0], path+"/0", depth, inner, treatment{fill: fill, footer: footer})
+			return
+		}
+		tier := float32(sectionGap)
+		if at.nested || at.compact {
+			tier = groupGap
+		}
+		inner := at
+		inner.row = false
+		r.span(items, 0, len(items), path, depth, inner, tier, true, treatment{fill: fill})
+		if hasFooter && framed {
+			ui.Column().Key("footer-space").Style(mygostyle.Grow(1)).AccessHidden(true)
+		}
+		footer()
+	})
 }
 
 func parseLength(value any) (mygostyle.Length, bool) {

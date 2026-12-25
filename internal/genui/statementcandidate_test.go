@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func statementCandidate(t *testing.T, sources string, batches ...[]string) []byte {
@@ -210,6 +211,53 @@ func TestThePromptForStatementsKeepsNumberedStepsOutOfTheTimeline(t *testing.T) 
 	}
 	if old := GenerationPrompt(GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT"}, nil, "/tmp/x"); !strings.Contains(old, "route steps, use Timeline") || strings.Contains(old, "numbered List") {
 		t.Error("a request without the statement language changed its prompt")
+	}
+}
+
+func TestATableCellSourceIsRejected(t *testing.T) {
+	for name, test := range map[string]struct {
+		statements []string
+		want       string
+	}{
+		"direct":          {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Source(["overview"], [Text("6,000")])])]])`}, "Table cell"},
+		"variable":        {[]string{`root = Col([Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`}, `Statement "cell"`},
+		"each":            {[]string{`root = Col([Table(["Item", "Value"], @Each(["Cable"], "name", [name, Source(["overview"], [Text("6,000")])]))])`}, "Table cell"},
+		"named table":     {[]string{`root = Col([pricing])`, `pricing = Table(["A", "B"], [["Cable", Source(["overview"], [Text("6,000")])]])`}, `Statement "pricing"`},
+		"named rows":      {[]string{`root = Col([pricing])`, `rows = [["Cable", Source(["overview"], [Text("6,000")])]]`, `pricing = Table(["A", "B"], rows)`}, `Statement "pricing"`},
+		"nested row":      {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Row([Source(["overview"], [Text("6,000")])])]])]])`}, "Table cell"},
+		"popover trigger": {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Source(["overview"], [Text("6,000")]), [Text("formula")])]])]])`}, "Table cell"},
+		"nested table":    {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Table(["A"], [[Source(["overview"], [Text("6,000")])]])])])]])`}, "Table cell"},
+		"shared outside":  {[]string{`root = Col([cell, Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`}, `Statement "cell"`},
+		"shared dag cell": {append([]string{`root = Col([s8, Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`, `s0 = Col([cell])`}, doubling(8)...), `Statement "cell"`},
+	} {
+		err := ValidateCandidate(context.Background(), statementCandidate(t, oneSource, test.statements))
+		if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), "Popover") {
+			t.Errorf("%s: got %v, want a Table cell Source rejection that names %q", name, err, test.want)
+		}
+		if err != nil && strings.Contains(err.Error(), `Statement "Table"`) {
+			t.Errorf("%s: reported a missing statement name: %v", name, err)
+		}
+	}
+	for name, statements := range map[string][]string{
+		"table in source": {`root = Col([Source(["overview"], [Table(["Item", "Value"], [["Cable", "6,000"]])])])`},
+		"popover source":  {`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Source(["overview"], [Text("6,000 from the report")])])]])])`},
+		"nested popover":  {`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Table(["A"], [[Popover(Text("6,000"), [Source(["overview"], [Text("nested")])])]])])])]])`},
+	} {
+		if err := ValidateCandidate(context.Background(), statementCandidate(t, oneSource, statements)); err != nil {
+			t.Errorf("%s: rejected a legal Source placement: %v", name, err)
+		}
+	}
+}
+
+func TestASharedSubtreeWithATableCellSourceIsRejectedQuickly(t *testing.T) {
+	statements := append([]string{`root = Col([s12, Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`, `s0 = Col([cell])`}, doubling(12)...)
+	start := time.Now()
+	err := ValidateCandidate(context.Background(), statementCandidate(t, oneSource, statements))
+	if err == nil || !strings.Contains(err.Error(), `Statement "cell"`) {
+		t.Fatalf("got %v, want the shared cell Source rejected", err)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatalf("shared-subtree rejection took %s", time.Since(start))
 	}
 }
 

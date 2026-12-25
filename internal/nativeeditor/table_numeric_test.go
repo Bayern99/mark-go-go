@@ -199,20 +199,26 @@ func TestInlineTextKeepsLineBreaks(t *testing.T) {
 }
 
 func TestTableMultilineCellsDoNotFormNumericColumns(t *testing.T) {
-	src := "| 值 | 状态 |\n| --- | --- |\n| 100 | 100<br>备注 |\n| 200 | 10<br>20 |\n| 300 | 100<br/>note |\n| 400 | 10<br />20 |\n"
+	src := "| 值 | 备注甲 | 换行乙 | 备注丙 | 换行丁 |\n| --- | --- | --- | --- | --- |\n" +
+		"| 100 | 100<br>备注 | 10<br>20 | 100<br/>note | 10<br />20 |\n" +
+		"| 200 | 200<br>备注 | 20<br>30 | 200<br/>note | 20<br />30 |\n"
 	d, tt, table := tableFromSource(t, src)
 	if !table.numericColumn(0) {
 		t.Error("single-line numeric column lost tabular figures")
 	}
-	if table.numericColumn(1) {
-		t.Error("column with <br> multiline cells was treated as numeric")
+	for k := 1; k <= 4; k++ {
+		if table.numericColumn(k) {
+			t.Errorf("column %d with <br> multiline cells was treated as numeric", k)
+		}
 	}
-	for r := 1; r <= 4; r++ {
+	for r := 1; r <= 2; r++ {
 		if got := table.cells[r][0].state.Font.Features; got != tabularFigures {
 			t.Errorf("numeric cell %d features = %q, want %q", r, got, tabularFigures)
 		}
-		if got := table.cells[r][1].state.Font.Features; got != "" {
-			t.Errorf("multiline cell %d features = %q, want empty", r, got)
+		for k := 1; k <= 4; k++ {
+			if got := table.cells[r][k].state.Font.Features; got != "" {
+				t.Errorf("multiline cell %d,%d features = %q, want empty", r, k, got)
+			}
 		}
 	}
 	if d.Source() != src {
@@ -245,27 +251,37 @@ func TestTableNumericColumnsUseInlineTextAndSkipAllMissing(t *testing.T) {
 }
 
 func TestTableTextColumnGainsTabularFiguresWhenEditedToNumbers(t *testing.T) {
-	src := "| 名称 | 数量 |\n| --- | --- |\n| 甲 | 八八 |\n| 乙 | 9999 |\n"
+	src := "| 名称 | 数量 |\n| --- | --- |\n| 甲 | 八八 |\n| 乙 | 1111 |\n"
 	d, tt, table := tableFromSource(t, src)
 	kept := table.cells[2][1]
 	if table.numericColumn(1) || kept.state.Font.Features != "" {
 		t.Fatal("mixed text column starts numeric")
 	}
+	before := inkExtent(tt.Image(), table.cellEls[cellPosition{2, 1}].Bounds())
 	if err := tt.Click("Table row 2 column 2"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Command("selectAll")
-	tt.Type("1111")
+	tt.Type("8888")
 	tt.Frame()
 	tt.Frame()
 	if !table.numericColumn(1) {
 		t.Fatal("column did not become numeric after editing text to a number")
 	}
 	if got := kept.state.Font.Features; got != tabularFigures {
-		t.Errorf("unedited 9999 features = %q, want %q", got, tabularFigures)
+		t.Errorf("unedited 1111 features = %q, want %q", got, tabularFigures)
 	}
-	for _, got := range digitAdvances(t, kept)['9'] {
-		assertAdvance(t, "9999 digit 9", got, shapedDigitAdvance(t, kept.state.Font, tabularFigures, '9'))
+	plainOne := shapedDigitAdvance(t, kept.state.Font, "", '1')
+	for _, got := range digitAdvances(t, kept)['1'] {
+		assertAdvance(t, "1111 digit 1", got, shapedDigitAdvance(t, kept.state.Font, tabularFigures, '1'))
+	}
+	after := inkExtent(tt.Image(), table.cellEls[cellPosition{2, 1}].Bounds())
+	grow := float32(3 * math.Max(0, float64(shapedDigitAdvance(t, kept.state.Font, tabularFigures, '1')-plainOne)))
+	if before < 0 || after < 0 {
+		t.Fatalf("1111 painted no ink: before %d, after %d", before, after)
+	}
+	if got := float32(after - before); got < grow-1.5 {
+		t.Errorf("1111 painted %v DIPs wider after gaining tabular figures, want at least %v", got, grow)
 	}
 	for _, row := range []int{1, 2} {
 		if err := tt.Click(fmt.Sprintf("Table row %d column 2", row+1)); err != nil {

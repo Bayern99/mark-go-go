@@ -27,6 +27,7 @@ type readingTable struct {
 	minimum                      []float32
 	manual                       bool
 	aligns                       []parser.Align
+	numeric                      []bool
 	rawStart, rawEnd             int
 	target                       cellPosition
 	hasTarget                    bool
@@ -177,6 +178,7 @@ func (p *previewLayout) table(snap previewText, idx, ordinal int) {
 	model.preferenceKey = preferenceKey
 	model.widthStateID = curStateID
 	model.aligns = append(model.aligns[:0], b.Align...)
+	model.numeric = numericColumns(labels, ncols)
 	model.rawStart, model.rawEnd = b.Start, snap.LineEnd(snap.LineOf(b.End))
 	if model.manual {
 		doc.recordTableWidths(curStateID, preferenceKey, model.widths)
@@ -448,6 +450,8 @@ func (p *previewLayout) table(snap previewText, idx, ordinal int) {
 												child.state.Theme = cellTheme
 												if r == 0 {
 													child.state.Font.Weight = 600
+												} else if model.numericColumn(k) {
+													child.state.Font.Features = tabularFigures
 												}
 												child.state.FitContent = true
 												child.state.SetTextAlign(tableTextAlign(aligns[k]))

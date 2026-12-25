@@ -4,11 +4,33 @@ import (
 	"math"
 	"strings"
 
+	"github.com/Bayern99/mark-go-go/internal/markdown"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"golang.org/x/text/width"
 )
 
 const narrowAdvance float32 = 0.56
+
+const tabularFigures = "tnum"
+
+func numericColumns(rows [][]string, columns int) []bool {
+	numeric := make([]bool, columns)
+	column := make([]string, 0, len(rows))
+	for k := range numeric {
+		column = column[:0]
+		for _, cells := range rows[min(1, len(rows)):] {
+			if k < len(cells) {
+				column = append(column, cells[k])
+			}
+		}
+		numeric[k] = markdown.NumericColumn(column)
+	}
+	return numeric
+}
+
+func (m *readingTable) numericColumn(k int) bool {
+	return k < len(m.numeric) && m.numeric[k]
+}
 
 func textAdvance(s string, size float32) float32 {
 	w := float32(0)

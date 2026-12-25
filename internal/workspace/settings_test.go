@@ -228,6 +228,27 @@ func TestSettingsV1CommandKeepsItsArguments(t *testing.T) {
 	}
 }
 
+func TestClickingAPreselectedBackendPersistsTheChoice(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MARKGOGO_USER_DATA", dir)
+	store := &settingsStore{dir: dir, detect: func() string { return genui.BackendCodex }}
+	got := store.get()
+	if id, _ := got.GenUI.Active(); id != genui.BackendCodex {
+		t.Fatalf("preselected backend = %q, want Codex", id)
+	}
+	if got.GenUI.SavedBackend() != "" {
+		t.Fatalf("automatic preselection was saved as %q", got.GenUI.SavedBackend())
+	}
+	selected := genui.BackendCodex
+	if _, err := store.apply(SettingsPatch{GenUI: &GenUIPatch{Backend: &selected}}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := (&settingsStore{dir: dir, detect: func() string { return genui.BackendPi }}).get()
+	if reloaded.GenUI.SavedBackend() != genui.BackendCodex {
+		t.Fatalf("saved backend = %q, want Codex", reloaded.GenUI.SavedBackend())
+	}
+}
+
 func TestFirstRunPicksTheFirstInstalledBackendWithARunner(t *testing.T) {
 	for _, tt := range []struct {
 		name   string

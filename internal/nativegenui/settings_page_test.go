@@ -2,10 +2,13 @@ package nativegenui
 
 import (
 	"errors"
+	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Bayern99/mark-go-go/internal/folderaccess"
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -89,12 +92,18 @@ func chooseBackend(t *testing.T, app *ui.Tester, name string) {
 func TestTheDefaultPageGroupsBackendConnectionGenerationAndAdvanced(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
 	app := pageTester(p, "")
-	for _, heading := range []string{"Backend", "Connection", "Generation", "Advanced"} {
+	headings := []string{"Backend", "Connection", "Generation", "Advanced"}
+	wants := []string{"Model", "Test & Refresh"}
+	if runtime.GOOS == "darwin" {
+		headings = []string{"Backend", "Connection", "Generation", "Privacy", "Advanced"}
+		wants = append(wants, "Documents and Downloads", "macOS may ask to access Documents and Downloads because the agent CLI reads its own configuration. Choose Allow.", "Full Disk Access", "Open System Settings")
+	}
+	for _, heading := range headings {
 		if _, ok := app.AccessByRole(ui.RoleHeading, heading); !ok {
 			t.Fatalf("the default page has no %q group heading: %q", heading, app.Texts())
 		}
 	}
-	for _, want := range []string{"Model", "Test & Refresh"} {
+	for _, want := range wants {
 		if !app.HasText(want) {
 			t.Fatalf("the default page lacks %q: %q", want, app.Texts())
 		}
@@ -112,6 +121,99 @@ func TestTheDefaultPageGroupsBackendConnectionGenerationAndAdvanced(t *testing.T
 		if _, ok := app.AccessByRole(ui.RoleRadio, name); !ok {
 			t.Fatalf("the 2×2 backend cards lack %q: %q", name, app.Texts())
 		}
+	}
+}
+
+func TestSelectingOrSavingABackendRequestsFolderAccess(t *testing.T) {
+	calls := 0
+	orig := startFolderAccess
+	startFolderAccess = func() { calls++ }
+	t.Cleanup(func() { startFolderAccess = orig })
+
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = ""
+	p := &panel{settings: settings}
+	p.save = func(patch workspace.SettingsPatch) (workspace.Settings, error) {
+		applyTestSettings(&p.settings, patch)
+		return p.settings, nil
+	}
+	p.selectBackend(genui.BackendCodex)
+	if calls != 1 {
+		t.Fatalf("selecting a backend requested folder access %d times, want 1", calls)
+	}
+	command := "codex-acp"
+	p.saveBackend(genui.BackendCodex, workspace.GenUIBackendPatch{Command: &command})
+	if calls != 2 {
+		t.Fatalf("saving a backend requested folder access %d times, want 2", calls)
+	}
+}
+
+func TestAFailedBackendSaveDoesNotRequestFolderAccess(t *testing.T) {
+	calls := 0
+	orig := startFolderAccess
+	startFolderAccess = func() { calls++ }
+	t.Cleanup(func() { startFolderAccess = orig })
+
+	settings := workspace.DefaultSettings()
+	settings.GenUI.Backend = ""
+	p := &panel{settings: settings}
+	p.save = func(workspace.SettingsPatch) (workspace.Settings, error) {
+		return workspace.Settings{}, errors.New("disk full")
+	}
+	p.selectBackend(genui.BackendCodex)
+	if calls != 0 {
+		t.Fatalf("a failed backend save requested folder access %d times", calls)
+	}
+}
+
+func TestGenUISettingsKeywordsOmitDiskAccessOffMacOS(t *testing.T) {
+	src, err := os.ReadFile("settings.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	start := strings.Index(text, "func genuiSettingsKeywords()")
+	if start < 0 {
+		t.Fatal("genuiSettingsKeywords is missing")
+	}
+	fn := text[start:]
+	if i := strings.Index(fn[1:], "\nfunc "); i >= 0 {
+		fn = fn[:i+1]
+	}
+	if !strings.Contains(fn, `runtime.GOOS == "darwin"`) || !strings.Contains(fn, "diskAccessKeywords") || !strings.Contains(fn, "folderAccessKeywords") {
+		t.Fatal("disk and folder access search keywords must be added only on macOS")
+	}
+	darwin := strings.Index(fn, `runtime.GOOS == "darwin"`)
+	if darwin < 0 || strings.Contains(fn[:darwin], "folderAccessKeywords") || strings.Contains(fn[:darwin], "diskAccessKeywords") {
+		t.Fatal("folder and disk access search keywords must stay inside the macOS branch")
+	}
+	keywords := strings.Join(genuiSettingsKeywords(), " ")
+	if runtime.GOOS == "darwin" {
+		if !strings.Contains(keywords, diskAccessKeywords) || !strings.Contains(keywords, folderAccessKeywords) {
+			t.Fatalf("macOS keywords = %q", keywords)
+		}
+		return
+	}
+	if strings.Contains(keywords, "full disk access") || strings.Contains(keywords, diskAccessKeywords) {
+		t.Fatalf("non-macOS keywords still include disk access: %q", keywords)
+	}
+	if strings.Contains(keywords, folderAccessKeywords) || strings.Contains(keywords, "folder access") {
+		t.Fatalf("non-macOS keywords still include folder access: %q", keywords)
+	}
+}
+
+func TestPrivacyButtonOpensSystemSettings(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("Full Disk Access is a macOS settings entry")
+	}
+	p, _ := settingsPanel(t, workspace.DefaultSettings())
+	app := pageTester(p, "")
+	if err := app.Click("Open System Settings"); err != nil {
+		t.Fatal(err)
+	}
+	opened := app.OpenedURLs()
+	if len(opened) != 1 || opened[0] != folderaccess.FullDiskAccessURL {
+		t.Fatalf("opened URLs = %v, want %q", opened, folderaccess.FullDiskAccessURL)
 	}
 }
 

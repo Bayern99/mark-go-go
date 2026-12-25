@@ -86,11 +86,13 @@ Feynman 提出的每处修改都以提案出现，可逐条比较、接受或拒
 
 ## 安装
 
-从 [Releases](https://github.com/Bayern99/mark-go-go/releases) 下载 `mark-go-go-<版本>-arm64.dmg`，把应用拖进 "应用程序" 文件夹。
+1. 从 [Releases](https://github.com/Bayern99/mark-go-go/releases) 下载 `mark-go-go-<版本>-arm64.dmg`，把应用拖进「应用程序」。
+2. 每个新版本第一次打开时，macOS 会拦住未经 Apple 公证的应用。打开「系统设置」→「隐私与安全性」，点「仍要打开」。不要点「移到废纸篓」。每个新下载的版本都要做一次。保持 Gatekeeper 开启。
+3. 在本机安装并登录至少一个 Agent CLI，然后在设置里选择后端。已安装的后端可能会被预选；请再点一次该后端卡片，把它保存为你的选择。见 [GenUI 后端](docs/genui/backends.md)。
+4. 这时 macOS 会询问是否允许访问「文稿」和「下载」。请选「允许」。Agent CLI 启动时会读取它们登记在这些文件夹里的项目配置。Mark Go Go 不会自行扫描或读取你在「文稿」和「下载」中的其他文件（只读写你主动打开的工作区和文档）。用同一证书签名的版本升级后，macOS 会沿用已有授权。从旧的 ad-hoc 版本首次升级、更换证书，或 Agent 访问「桌面」等其他受保护文件夹时，仍可能再次询问。
+5. 如果点了「不允许」：打开「系统设置」→「隐私与安全性」→「文件与文件夹」→ Mark Go Go，重新打开访问。也可以在「完全磁盘访问」里加入 Mark Go Go，一次覆盖所有位置。若生成 90 秒没有任何输出，应用会提前报错并提示这一点。
 
-安装包采用 ad hoc 临时签名，未经 Apple 公证。首次打开时 macOS 会阻止启动。请打开 "系统设置"，进入 "隐私与安全性"，再点 "仍要打开"。
-
-打开一个放 Markdown 文件的文件夹就可以开始。GenUI 默认开启。使用前需在本机安装并登录至少一个 Agent CLI，见 [GenUI 后端](docs/genui/backends.md)。
+打开一个放 Markdown 文件的文件夹就可以开始。GenUI 默认开启。签名说明见 [macOS 签名](docs/macos-signing.md)。
 
 ## 开始之前要知道的
 
@@ -107,13 +109,17 @@ Feynman 提出的每处修改都以提案出现，可逐条比较、接受或拒
 ```sh
 go tool mygo dev      # 本地运行
 go tool mygo build    # 构建当前平台的安装包
+MARKGOGO_SIGN_IDENTITY="Mark Go Go Local Signing" go tool mygo build
 scripts/verify.sh fast ./...  # 日常检查，运行格式检查、go vet 和快速测试
 scripts/verify.sh     # 检查格式和依赖，运行仓库测试、go vet、Staticcheck、mygo vet、构建及全量竞态测试
 ```
 
+自己构建默认是 ad-hoc 签名，每次重新构建都会被重新询问文件夹权限。想避免这一点，先运行一次 `scripts/setup-signing.sh`，再设置 `MARKGOGO_SIGN_IDENTITY`。从 Terminal 直接运行可执行文件时，授权按 Terminal 计算，不按 Mark Go Go 计算。
+
 ## 文档
 
 - [DESIGN.md](DESIGN.md) 说明界面信息呈现原则。
+- [docs/macos-signing.md](docs/macos-signing.md) 说明本地自签名证书与发布构建。
 - [docs/genui/view-format.md](docs/genui/view-format.md) 和 [docs/genui/backends.md](docs/genui/backends.md) 说明阅读视图的格式与后端。
 - [docs/external-agents.md](docs/external-agents.md) 和 [docs/feynman.md](docs/feynman.md) 说明外部 Agent 与研究面板。
 - [CHANGELOG.md](CHANGELOG.md) 和 [LICENSE](LICENSE) 包含更新日志与许可协议。

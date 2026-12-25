@@ -1,6 +1,7 @@
 package nativegenui
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -49,12 +50,22 @@ func TestEachGenUIGroupKeepsAHeadingAboveItsCard(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
 	p.status(genui.BackendAntigravity).probe.Status = genui.AgentReady
 	app := laidOutPage(p, 1280)
-	for _, group := range []struct{ heading, row string }{
+	groups := []struct{ heading, row string }{
 		{"Backend", "Agent backend"},
 		{"Connection", "Test & Refresh"},
 		{"Generation", "Model"},
 		{"Advanced", "Command and arguments"},
-	} {
+	}
+	if runtime.GOOS == "darwin" {
+		groups = []struct{ heading, row string }{
+			{"Backend", "Agent backend"},
+			{"Connection", "Test & Refresh"},
+			{"Generation", "Model"},
+			{"Privacy", "Documents and Downloads"},
+			{"Advanced", "Command and arguments"},
+		}
+	}
+	for _, group := range groups {
 		heading := uitest.Access(t, app, ui.RoleHeading, group.heading)
 		row := uitest.Text(t, app, group.row)
 		if row.Bounds.Y <= heading.Bounds.Y {

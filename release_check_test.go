@@ -49,6 +49,12 @@ echo Darwin
 `,
 		"codesign": `#!/bin/sh
 echo "codesign $*" >> "$STUB_LOG"
+case " $* " in
+*" -dv "*|*" --verbose"*)
+  printf '%s\n' "${STUB_CODESIGN_DV:-Authority=Mark Go Go Local Signing}" >&2
+  exit 0
+  ;;
+esac
 exit "${STUB_CODESIGN_EXIT:-0}"
 `,
 		"file": `#!/bin/sh
@@ -174,7 +180,7 @@ func TestReleaseCheckPassesCleanCandidate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("release check failed: %v\n%s", err, out)
 	}
-	for _, want := range []string{"PASS ", "4096 bytes", "feedface", "Strict code signature", "Info.plist", "Mach-O arm64", "No web assets", "Applications shortcut"} {
+	for _, want := range []string{"PASS ", "4096 bytes", "feedface", "Strict code signature", "Release signature", "Info.plist", "Mach-O arm64", "No web assets", "Applications shortcut"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output does not mention %q:\n%s", want, out)
 		}
@@ -186,6 +192,7 @@ func TestReleaseCheckPassesCleanCandidate(t *testing.T) {
 	}
 	for _, want := range []string{
 		"codesign --verify --strict --deep ",
+		"codesign -dv --verbose=2 ",
 		"/Mark Go Go.app",
 		"hdiutil verify " + tools.dmg,
 		"hdiutil attach -readonly -nobrowse -mountpoint ",
@@ -215,6 +222,32 @@ func TestReleaseCheckRejectsWebAssets(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("output does not mention %q:\n%s", want, out)
 		}
+	}
+	tools.requireNoMountsLeft(t)
+}
+
+func TestReleaseCheckRejectsAdHocSignature(t *testing.T) {
+	t.Parallel()
+	tools := newReleaseCheck(t)
+	out, err := tools.run(t, tools.dmg, "STUB_CODESIGN_DV=Signature=adhoc")
+	if err == nil {
+		t.Fatalf("release check passed an ad-hoc signature:\n%s", out)
+	}
+	if !strings.Contains(out, "FAIL") || !strings.Contains(out, "ad-hoc signed") {
+		t.Errorf("output does not report the ad-hoc signature:\n%s", out)
+	}
+	tools.requireNoMountsLeft(t)
+}
+
+func TestReleaseCheckAllowsAdHocWhenAsked(t *testing.T) {
+	t.Parallel()
+	tools := newReleaseCheck(t)
+	out, err := tools.run(t, tools.dmg, "STUB_CODESIGN_DV=Signature=adhoc", "MARKGOGO_ALLOW_ADHOC=1")
+	if err != nil {
+		t.Fatalf("release check rejected an allowed ad-hoc signature: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "PASS ") || !strings.Contains(out, "Ad-hoc signature allowed") {
+		t.Errorf("output does not report the allowed ad-hoc skip:\n%s", out)
 	}
 	tools.requireNoMountsLeft(t)
 }
@@ -313,6 +346,7 @@ func TestReleaseCheckUsageNamesReleaseBuild(t *testing.T) {
 		"mygo_nodownload,mygo_noinspector",
 		"go tool mygo build -skip-notarize",
 		"no Node or npm",
+		"MARKGOGO_ALLOW_ADHOC=1",
 	} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("usage does not mention %q:\n%s", want, out)

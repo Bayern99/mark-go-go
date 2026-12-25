@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/pirpc"
 )
@@ -192,6 +193,11 @@ func runFixtureRPC() {
 		case "prompt":
 			prompted = true
 			respond(id, command, map[string]any{"disposition": "started"})
+			if delay := os.Getenv("MGO_FIXTURE_PROMPT_DELAY_MS"); delay != "" {
+				if ms, err := strconv.Atoi(delay); err == nil && ms > 0 {
+					time.Sleep(time.Duration(ms) * time.Millisecond)
+				}
+			}
 			if out := os.Getenv("MGO_FIXTURE_OUT"); out != "" {
 				if err := os.WriteFile("out.json", []byte(out), 0o600); err != nil {
 					appendFixtureLog(fixtureRecord{"event": "writeError", "error": err.Error()})

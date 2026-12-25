@@ -2,9 +2,11 @@ package nativegenui
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 
+	"github.com/Bayern99/mark-go-go/internal/folderaccess"
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -14,30 +16,47 @@ import (
 )
 
 const (
-	backendGroup       = "Backend"
-	backendTitle       = "Agent backend"
-	backendDescription = "The agent that makes a document's reading view."
-	refreshNote        = "Test & Refresh reads the agent's model list. It does not submit a generation request or your document text, though the agent may record the session in its own state."
-	backendKeywords    = "backend agent backend codex antigravity custom pi"
-	refreshKeywords    = "test refresh models"
-	loginKeywords      = "sign in login terminal"
-	customLoginNote    = "The agent signs in with its own command."
-	piReadyNote        = "Pi is ready. `pi --mode rpc` keeps reads and writes in a temporary folder."
-	piConnectionNote   = "Pi runs `pi --mode rpc` with reads and writes kept in a temporary folder. "
-	modelKeywords      = "model"
-	effortKeywords     = "reasoning effort thought level"
-	commandKeywords    = "agent command arguments"
-	argumentsKeywords  = "arguments agent command"
-	connectionTitle    = "Connection"
-	generationTitle    = "Generation"
-	advancedTitle      = "Advanced"
-	advancedDetails    = "Command and arguments"
+	backendGroup         = "Backend"
+	backendTitle         = "Agent backend"
+	backendDescription   = "The agent that makes a document's reading view."
+	refreshNote          = "Test & Refresh reads the agent's model list. It does not submit a generation request or your document text, though the agent may record the session in its own state."
+	backendKeywords      = "backend agent backend codex antigravity custom pi"
+	refreshKeywords      = "test refresh models"
+	loginKeywords        = "sign in login terminal"
+	customLoginNote      = "The agent signs in with its own command."
+	piReadyNote          = "Pi is ready. `pi --mode rpc` keeps reads and writes in a temporary folder."
+	piConnectionNote     = "Pi runs `pi --mode rpc` with reads and writes kept in a temporary folder. "
+	modelKeywords        = "model"
+	effortKeywords       = "reasoning effort thought level"
+	commandKeywords      = "agent command arguments"
+	argumentsKeywords    = "arguments agent command"
+	connectionTitle      = "Connection"
+	generationTitle      = "Generation"
+	advancedTitle        = "Advanced"
+	advancedDetails      = "Command and arguments"
+	privacyTitle         = "Privacy"
+	folderAccessTitle    = "Documents and Downloads"
+	folderAccessNote     = "macOS may ask to access Documents and Downloads because the agent CLI reads its own configuration. Choose Allow."
+	folderAccessKeywords = "documents downloads folder access allow permission privacy"
+	folderAccessWaitNote = "Waiting for macOS folder access…"
+	diskAccessTitle      = "Full Disk Access"
+	diskAccessNote       = "Lets generation read agent workspace folders without extra prompts."
+	diskAccessKeywords   = "full disk access privacy documents downloads folder permission"
+	diskAccessButton     = "Open System Settings"
 )
+
+func genuiSettingsKeywords() []string {
+	keywords := []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs.", "How long the model may think before answering."}
+	if runtime.GOOS == "darwin" {
+		keywords = append(keywords, folderAccessKeywords, diskAccessKeywords)
+	}
+	return keywords
+}
 
 func (p *panel) settingsPage() nativeui.SettingsPage {
 	return nativeui.SettingsPage{
 		ID: "genui", Plugin: "genui", DefaultSection: true, Label: "GenUI", Icon: portrait.IconSparkle, Order: 210,
-		Keywords: []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs.", "How long the model may think before answering."},
+		Keywords: genuiSettingsKeywords(),
 		Dirty: func() bool {
 			id, backend := p.settings.GenUI.Active()
 			defaults := workspace.DefaultSettings().GenUI.For(id)
@@ -86,7 +105,8 @@ func (p *panel) drawSettingsPage(q nativeui.SettingsQuery) {
 		showLogin := p.signInRowShown(id, info) && q.Match("Sign in in Terminal", login, loginKeywords)
 		showCommand := id != "" && q.Match("Agent command", "The command the backend runs.", commandKeywords)
 		showArgs := id != "" && id != genui.BackendPi && q.Match("Arguments", "The arguments that make the command speak ACP.", argumentsKeywords)
-		if q.Active() && !showBackend && !showModel && !showEffort && !showRefresh && !showLogin && !showCommand && !showArgs {
+		showDisk := runtime.GOOS == "darwin" && (q.Match(folderAccessTitle, folderAccessNote, folderAccessKeywords) || q.Match(diskAccessTitle, diskAccessNote, diskAccessKeywords))
+		if q.Active() && !showBackend && !showModel && !showEffort && !showRefresh && !showLogin && !showCommand && !showArgs && !showDisk {
 			return
 		}
 		if p.settingsMessage != "" {
@@ -104,6 +124,7 @@ func (p *panel) drawSettingsPage(q nativeui.SettingsQuery) {
 		p.drawBackendCards(tok, showBackend, id)
 		p.drawConnection(q, id, info, showRefresh, showLogin)
 		p.drawGeneration(id, backend, showModel, showEffort)
+		p.drawPrivacy(showDisk)
 		p.drawAdvanced(q, id, backend, showCommand, showArgs)
 	})
 }
@@ -178,7 +199,7 @@ func (p *panel) backendCard(tok *portrait.Tokens, backend genui.Backend, selecte
 		})
 	})
 	card.OnClick(func() {
-		if !selected {
+		if !selected || p.settings.GenUI.SavedBackend() == "" {
 			p.selectBackend(backend.ID)
 		}
 	})
@@ -215,6 +236,9 @@ func (p *panel) drawConnection(q nativeui.SettingsQuery, id string, backend genu
 
 func (p *panel) connectionRowDescription(id string, backend genui.Backend) string {
 	state := p.status(id)
+	if state.waitingFolder.Load() {
+		return folderAccessWaitNote
+	}
 	if state.busy {
 		return "Testing the command and asking the agent for its models…"
 	}
@@ -435,6 +459,9 @@ func loginHint(backend genui.Backend) string {
 }
 
 func connectionDescription(state *backendStatus, backend genui.Backend) string {
+	if state.waitingFolder.Load() {
+		return folderAccessWaitNote
+	}
 	if state.busy {
 		return "Testing the command and asking the agent for its models…"
 	}
@@ -454,6 +481,21 @@ func connectionDescription(state *backendStatus, backend genui.Backend) string {
 		return backend.InstallHint
 	}
 	return refreshNote
+}
+
+func (p *panel) drawPrivacy(showDisk bool) {
+	if runtime.GOOS != "darwin" || !showDisk {
+		return
+	}
+	c := ui.Current()
+	portrait.SettingsCardGroup(privacyTitle, func(rows *portrait.Rows) {
+		rows.Row(portrait.RowSpec{Title: folderAccessTitle, Description: folderAccessNote}, nil)
+		rows.Row(portrait.RowSpec{Title: diskAccessTitle, Description: diskAccessNote}, func() {
+			portrait.SecondaryButton(diskAccessButton, diskAccessButton).OnClick(func() {
+				c.OpenURL(folderaccess.FullDiskAccessURL)
+			})
+		})
+	})
 }
 
 func (p *panel) drawAdvanced(q nativeui.SettingsQuery, id string, backend workspace.GenUIBackend, showCommand, showArgs bool) {

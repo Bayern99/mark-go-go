@@ -53,6 +53,49 @@ func TestAppVersionMatchesTheShippedVersion(t *testing.T) {
 	}
 }
 
+func TestMygoJSONSignsThroughTheBundleSignCommand(t *testing.T) {
+	raw, err := os.ReadFile("mygo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		MacOS struct {
+			SignCommand string `json:"signCommand"`
+		} `json:"macos"`
+	}
+	if err := json.Unmarshal(raw, &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.MacOS.SignCommand != "go run ./scripts/sign-macos %1" {
+		t.Fatalf("macos.signCommand = %q", config.MacOS.SignCommand)
+	}
+}
+
+func TestMygoJSONDeclaresFolderUsageDescriptions(t *testing.T) {
+	raw, err := os.ReadFile("mygo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		MacOS struct {
+			InfoPlist map[string]any `json:"infoPlist"`
+		} `json:"macos"`
+	}
+	if err := json.Unmarshal(raw, &config); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{
+		"NSDocumentsFolderUsageDescription",
+		"NSDownloadsFolderUsageDescription",
+		"NSDesktopFolderUsageDescription",
+	} {
+		value, _ := config.MacOS.InfoPlist[key].(string)
+		if strings.TrimSpace(value) == "" {
+			t.Fatalf("mygo.json is missing %s", key)
+		}
+	}
+}
+
 func TestDiagnosticsReportTheCrashLogWhereTheAppWritesIt(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -235,6 +278,59 @@ func TestViewMenuGenUIItemTracksThePluginPreference(t *testing.T) {
 	updateGenUIMenu(menu, false)
 	if item.IsEnabled() {
 		t.Fatal("GenUI remained available after the plugin was disabled")
+	}
+}
+
+func TestFolderAccessStartsOnlyAfterABackendIsSelected(t *testing.T) {
+	calls := 0
+	orig := startFolderAccess
+	startFolderAccess = func() { calls++ }
+	t.Cleanup(func() { startFolderAccess = orig })
+
+	startFolderAccessIfReady(true, workspace.DefaultSettings())
+	if calls != 0 {
+		t.Fatalf("startup probed with no backend selected: %d", calls)
+	}
+
+	detected := workspace.DefaultSettings()
+	detected.GenUI.Backend = "codex"
+	startFolderAccessIfReady(true, detected)
+	if calls != 0 {
+		t.Fatalf("startup probed an auto-detected backend that was never saved: %d", calls)
+	}
+
+	settings := workspace.SettingsWithSavedBackend("codex")
+	startFolderAccessIfReady(false, settings)
+	if calls != 0 {
+		t.Fatalf("startup probed while GenUI was off: %d", calls)
+	}
+
+	startFolderAccessIfReady(true, settings)
+	if calls != 1 {
+		t.Fatalf("startup probes = %d, want 1 after a backend is selected", calls)
+	}
+}
+
+func TestFolderAccessWaitsUntilAfterStart(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	ready := strings.Index(text, "mygo.App.WhenReady(")
+	after := strings.Index(text, "AfterStart:")
+	if ready < 0 || after < 0 {
+		t.Fatal("main.go is missing WhenReady or AfterStart")
+	}
+	readyBody := text[ready:]
+	if i := strings.Index(readyBody, "err := mygo.App.Run()"); i >= 0 {
+		readyBody = readyBody[:i]
+	}
+	if strings.Contains(readyBody, "startFolderAccess") || strings.Contains(readyBody, "startSavedBackendFolderAccess") {
+		t.Fatal("folder access starts in WhenReady, before the main window is shown")
+	}
+	if !strings.Contains(text[after:after+180], "RestoreAfterStart") || !strings.Contains(text[after:after+180], "startSavedBackendFolderAccess") {
+		t.Fatal("folder access must start after RestoreAfterStart has shown the main window")
 	}
 }
 

@@ -18,4 +18,6 @@ When the backend is not set up, not installed, needs sign-in, is outdated or can
 | Antigravity | Install the Antigravity CLI that provides `agy` | `agy acp --login` | Connects over ACP |
 | Custom ACP | Any agent that speaks ACP over standard input and output | Use that agent's own sign-in command | Fill in the command and arguments under **Advanced** |
 
+On macOS, choosing a backend for the first time may prompt for access to Documents and Downloads. Choose Allow. An installed backend may already be preselected; click that backend card again. Agent CLIs read the project settings they keep in those folders when they start. The app does not scan or read other files in Documents and Downloads; it only reads and writes the workspace and documents you open. Recovery steps are in the [README install section](../../README.en.md#install).
+
 Each generation runs in its own temporary folder, and the result replaces the current view only after it passes format validation. The view format is described in [view-format.md](view-format.md).

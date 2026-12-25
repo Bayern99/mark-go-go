@@ -81,6 +81,11 @@ type fakeSpec struct {
 	OutSize                      int64                   `json:"outSize"`
 	OutSymlink                   string                  `json:"outSymlink"`
 	Hang                         bool                    `json:"hang"`
+	HangNew                      bool                    `json:"hangNew"`
+	PromptUpdates                []string                `json:"promptUpdates"`
+	ConfigUsageUpdate            bool                    `json:"configUsageUpdate"`
+	ForeignPermissionOnConfig    bool                    `json:"foreignPermissionOnConfig"`
+	ForeignPermissionOnPrompt    bool                    `json:"foreignPermissionOnPrompt"`
 	HoldPipes                    bool                    `json:"holdPipes"`
 	AnswerCancel                 bool                    `json:"answerCancel"`
 	CancelReplyDelayMS           int                     `json:"cancelReplyDelayMs"`
@@ -273,6 +278,12 @@ func runFakeAgent() {
 				"authMethods":       []any{},
 			}})
 		case msg.ID != nil && msg.Method == "session/new":
+			if spec.HangNew {
+				logf(map[string]any{"type": "silent", "method": "session/new"})
+				for in.Scan() {
+				}
+				os.Exit(0)
+			}
 			var params struct {
 				CWD string `json:"cwd"`
 			}
@@ -333,6 +344,26 @@ func runFakeAgent() {
 					result["configOptions"] = configOptions()
 				}
 				send(map[string]any{"jsonrpc": "2.0", "id": *msg.ID, "result": result})
+				if spec.ConfigUsageUpdate {
+					send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{
+						"sessionId": sessionID,
+						"update":    map[string]any{"sessionUpdate": "usage_update", "used": 0, "size": 1048576},
+					}})
+				}
+				if spec.ForeignPermissionOnConfig {
+					send(map[string]any{"jsonrpc": "2.0", "id": 9001, "method": "session/request_permission", "params": map[string]any{
+						"sessionId": "stale-session",
+						"toolCall": map[string]any{
+							"kind":      "read",
+							"title":     "Stale permission",
+							"locations": []map[string]any{},
+						},
+						"options": []map[string]any{
+							{"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
+							{"optionId": "reject", "name": "Reject once", "kind": "reject_once"},
+						},
+					}})
+				}
 				if spec.ConfigUpdate {
 					updateModel := currentModel
 					if params.ConfigID == "model" && spec.ConfigUpdateModel != "" {
@@ -362,6 +393,26 @@ func runFakeAgent() {
 			}
 		case msg.ID != nil && msg.Method == "session/prompt":
 			if spec.Hang {
+				if spec.ForeignPermissionOnPrompt {
+					send(map[string]any{"jsonrpc": "2.0", "id": 9002, "method": "session/request_permission", "params": map[string]any{
+						"sessionId": "stale-session",
+						"toolCall": map[string]any{
+							"kind":      "read",
+							"title":     "Stale permission",
+							"locations": []map[string]any{},
+						},
+						"options": []map[string]any{
+							{"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
+							{"optionId": "reject", "name": "Reject once", "kind": "reject_once"},
+						},
+					}})
+				}
+				for _, kind := range spec.PromptUpdates {
+					send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{
+						"sessionId": sessionID,
+						"update":    fakePromptUpdate(kind),
+					}})
+				}
 				if spec.HoldPipes {
 					startFakePipeHolder(logf)
 				}
@@ -402,6 +453,20 @@ func runFakeAgent() {
 			os.Exit(0)
 		}
 	}
+}
+
+func fakePromptUpdate(kind string) map[string]any {
+	update := map[string]any{"sessionUpdate": kind}
+	switch kind {
+	case "agent_thought_chunk", "agent_message_chunk":
+		update["content"] = map[string]any{"type": "text", "text": "working"}
+	case "config_option_update":
+		update["configOptions"] = []map[string]any{}
+	case "usage_update":
+		update["used"] = 120
+		update["size"] = 1048576
+	}
+	return update
 }
 
 func startFakePipeHolder(logf func(map[string]any)) {
@@ -1273,6 +1338,43 @@ func TestGeneratePermissionPolicy(t *testing.T) {
 	}
 }
 
+func TestGeneratePrefersAbortWhenPromptReplyIsReady(t *testing.T) {
+	resultReady := make(chan struct{})
+	release := make(chan struct{})
+	setHoldAgentCallResult(func(method string) {
+		if method != "session/prompt" {
+			return
+		}
+		close(resultReady)
+		<-release
+	})
+	t.Cleanup(func() { setHoldAgentCallResult(nil) })
+	dir := t.TempDir()
+	viewPath := filepath.Join(dir, ".notes.md.genui.json")
+	sentinel := []byte("the view that was")
+	if err := os.WriteFile(viewPath, sentinel, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	spec := fakeSpec{
+		ToolCalls: []fakeToolCallSpec{
+			{Name: "read_file", Kind: "read", Title: "File source.md", Locations: []string{"source.md"}},
+			{Name: "run_command", Kind: "execute", Title: "Run ls", Locations: []string{}},
+		},
+		Out: happyOut,
+	}
+	go func() {
+		select {
+		case <-resultReady:
+			close(release)
+		case <-time.After(10 * time.Second):
+		}
+	}()
+	_, _, err := driveGeneration(t, spec, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
+	if err == nil || !strings.Contains(err.Error(), `The agent tried to use "Run ls" outside its folder`) {
+		t.Fatalf("error = %v, want the outside-folder abort", err)
+	}
+}
+
 func TestGenerateAbortsOutsideToolCall(t *testing.T) {
 	dir := t.TempDir()
 	viewPath := filepath.Join(dir, ".notes.md.genui.json")
@@ -1763,6 +1865,185 @@ func TestGenerateTimeout(t *testing.T) {
 	if got := genui.TimedOut(defaultGenerationTimeout).Message; got != "Generation timed out after 5 minutes." {
 		t.Errorf("default timeout message = %q", got)
 	}
+}
+
+func TestPromptIdleFailsWhenOnlyConfigUpdatesArrive(t *testing.T) {
+	err := promptIdleRun(t, []string{"config_option_update", "available_commands_update", "user_message_chunk"}, 150*time.Millisecond, 2*time.Second)
+	f := failureFrom(t, err)
+	want := PromptIdleFailure()
+	if f.Kind != want.Kind || f.Message != want.Message || f.Hint != want.Hint {
+		t.Fatalf("failure = %+v, want %+v", f, want.GenerateFailure)
+	}
+	if runtime.GOOS == "darwin" {
+		if !strings.Contains(f.Message, "folder access") || !strings.Contains(f.Hint, "Files and Folders") || !strings.Contains(f.Hint, "Full Disk Access") || !strings.Contains(f.Hint, "System Settings") {
+			t.Fatalf("foreground copy = %q %q", f.Message, f.Hint)
+		}
+	}
+}
+
+func TestPromptIdleDoesNotFireAfterUsageOrThought(t *testing.T) {
+	for _, kind := range []string{"usage_update", "agent_thought_chunk"} {
+		t.Run(kind, func(t *testing.T) {
+			err := promptIdleRun(t, []string{kind}, 150*time.Millisecond, 400*time.Millisecond)
+			f := failureFrom(t, err)
+			if f.Message == PromptIdleFailure().Message {
+				t.Fatalf("%s still triggered the idle folder-access failure: %+v", kind, f)
+			}
+			if f.Kind != genui.FailTimeout || f.Message != "Generation timed out after 400ms." {
+				t.Fatalf("failure = %+v, want the generation timeout", f)
+			}
+		})
+	}
+}
+
+func TestPromptIdleKeepsActivityNotedBeforeArm(t *testing.T) {
+	want := PromptIdleFailure()
+	t.Run("usage_update during set_config_option", func(t *testing.T) {
+		err := promptIdleRunSpec(t, fakeSpec{Hang: true, ConfigUsageUpdate: true}, 150*time.Millisecond, 2*time.Second)
+		f := failureFrom(t, err)
+		if f.Kind != want.Kind || f.Message != want.Message || f.Hint != want.Hint {
+			t.Fatalf("failure = %+v, want %+v", f, want.GenerateFailure)
+		}
+	})
+	t.Run("usage_update held until after prompt watch arms", func(t *testing.T) {
+		release := make(chan struct{})
+		setHoldUsageUpdate(func() { <-release })
+		t.Cleanup(func() { setHoldUsageUpdate(nil) })
+		dir := t.TempDir()
+		logPath := filepath.Join(dir, "fake.log")
+		specData, err := json.Marshal(fakeSpec{Hang: true, ConfigUsageUpdate: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		viewPath, sentinel := writeSentinelView(t)
+		job := GenerationJob{
+			Req:                   genui.GenerateRequest{Text: "hello", Mode: "full", Format: "{}"},
+			AgentCommand:          os.Args[0],
+			Model:                 "gemini-3.8-flash",
+			ViewPath:              viewPath,
+			Timeout:               2 * time.Second,
+			PromptActivityTimeout: 150 * time.Millisecond,
+			Env: append(os.Environ(),
+				fakeAgentEnv+"=1",
+				fakeSpecEnv+"="+string(specData),
+				fakeLogEnv+"="+logPath,
+			),
+		}
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- RunGeneration(context.Background(), job, func(genui.GenerateProgress) error { return nil })
+		}()
+		waitForLog(t, logPath, "session/prompt")
+		close(release)
+		select {
+		case err = <-errCh:
+		case <-time.After(10 * time.Second):
+			t.Fatal("RunGeneration never returned")
+		}
+		sentinelKept(t, viewPath, sentinel)
+		f := failureFrom(t, err)
+		if f.Kind != want.Kind || f.Message != want.Message || f.Hint != want.Hint {
+			t.Fatalf("failure = %+v, want %+v", f, want.GenerateFailure)
+		}
+	})
+	t.Run("cross-session request_permission", func(t *testing.T) {
+		err := promptIdleRunSpec(t, fakeSpec{Hang: true, ForeignPermissionOnConfig: true, ForeignPermissionOnPrompt: true}, 150*time.Millisecond, 2*time.Second)
+		f := failureFrom(t, err)
+		if f.Kind != want.Kind || f.Message != want.Message || f.Hint != want.Hint {
+			t.Fatalf("failure = %+v, want %+v", f, want.GenerateFailure)
+		}
+	})
+}
+
+func TestPromptIdleNotesActivityImmediatelyAfterPrompt(t *testing.T) {
+	err := promptIdleRun(t, []string{"usage_update"}, 150*time.Millisecond, 400*time.Millisecond)
+	f := failureFrom(t, err)
+	if f.Message == PromptIdleFailure().Message {
+		t.Fatalf("activity immediately after prompt still triggered the idle folder-access failure: %+v", f)
+	}
+	if f.Kind != genui.FailTimeout || f.Message != "Generation timed out after 400ms." {
+		t.Fatalf("failure = %+v, want the generation timeout", f)
+	}
+}
+
+func TestPromptIdleFailsWhenSessionNewHangs(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "fake.log")
+	specData, err := json.Marshal(fakeSpec{HangNew: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewPath, sentinel := writeSentinelView(t)
+	job := GenerationJob{
+		Req:                   genui.GenerateRequest{Text: "hello", Mode: "full", Format: "{}"},
+		AgentCommand:          os.Args[0],
+		Model:                 "gemini-3.8-flash",
+		ViewPath:              viewPath,
+		Timeout:               2 * time.Second,
+		PromptActivityTimeout: 150 * time.Millisecond,
+		Env: append(os.Environ(),
+			fakeAgentEnv+"=1",
+			fakeSpecEnv+"="+string(specData),
+			fakeLogEnv+"="+logPath,
+		),
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- RunGeneration(context.Background(), job, func(genui.GenerateProgress) error { return nil })
+	}()
+	waitForLog(t, logPath, "session/new")
+	select {
+	case err = <-errCh:
+	case <-time.After(10 * time.Second):
+		t.Fatal("RunGeneration never returned")
+	}
+	sentinelKept(t, viewPath, sentinel)
+	f := failureFrom(t, err)
+	want := PromptIdleFailure()
+	if f.Kind != want.Kind || f.Message != want.Message || f.Hint != want.Hint {
+		t.Fatalf("failure = %+v, want %+v", f, want.GenerateFailure)
+	}
+}
+
+func promptIdleRun(t *testing.T, updates []string, idle, timeout time.Duration) error {
+	t.Helper()
+	return promptIdleRunSpec(t, fakeSpec{Hang: true, PromptUpdates: updates}, idle, timeout)
+}
+
+func promptIdleRunSpec(t *testing.T, spec fakeSpec, idle, timeout time.Duration) error {
+	t.Helper()
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "fake.log")
+	specData, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewPath, sentinel := writeSentinelView(t)
+	job := GenerationJob{
+		Req:                   genui.GenerateRequest{Text: "hello", Mode: "full", Format: "{}"},
+		AgentCommand:          os.Args[0],
+		Model:                 "gemini-3.8-flash",
+		ViewPath:              viewPath,
+		Timeout:               timeout,
+		PromptActivityTimeout: idle,
+		Env: append(os.Environ(),
+			fakeAgentEnv+"=1",
+			fakeSpecEnv+"="+string(specData),
+			fakeLogEnv+"="+logPath,
+		),
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- RunGeneration(context.Background(), job, func(genui.GenerateProgress) error { return nil })
+	}()
+	waitForLog(t, logPath, "session/prompt")
+	select {
+	case err = <-errCh:
+	case <-time.After(10 * time.Second):
+		t.Fatal("RunGeneration never returned")
+	}
+	sentinelKept(t, viewPath, sentinel)
+	return err
 }
 
 func TestReportFailure(t *testing.T) {

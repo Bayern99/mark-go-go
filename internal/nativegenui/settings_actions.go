@@ -1,19 +1,62 @@
 package nativegenui
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/Bayern99/mark-go-go/internal/folderaccess"
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/readiness"
 	"github.com/Bayern99/mark-go-go/internal/usererror"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
+
+var startFolderAccess = folderaccess.Start
+
+var waitFolderAccess = folderaccess.Wait
+
+var folderAccessNeedsWait = folderaccess.NeedsWait
+
+func (p *panel) requestFolderAccess() {
+	id, _ := p.settings.GenUI.Active()
+	if id == "" {
+		return
+	}
+	startFolderAccess()
+}
+
+func (p *panel) waitForFolderAccess() {
+	p.requestFolderAccess()
+	if waitFolderAccess != nil {
+		waitFolderAccess()
+	}
+}
+
+func agentDidNotAnswer(err error) string {
+	if runtime.GOOS == "darwin" && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, genui.ErrCancelled)) {
+		return "The agent did not answer. Allow Documents and Downloads folder access, or choose Open System Settings, then Test & Refresh."
+	}
+	return "The agent did not answer. Run the command in Terminal, then choose Test & Refresh."
+}
+
+func (p *panel) rememberBackend(id string) {
+	if p.save == nil || id == "" || p.settings.GenUI.SavedBackend() != "" {
+		return
+	}
+	next, err := p.save(workspace.SettingsPatch{GenUI: &workspace.GenUIPatch{Backend: &id}})
+	if err != nil {
+		return
+	}
+	p.settings = next
+}
 
 type backendEdit struct {
 	command, arguments             string
@@ -63,11 +106,12 @@ func (e *backendEdit) syncSignals() {
 }
 
 type backendStatus struct {
-	probe        genui.ProbeResult
-	catalog      genui.ModelCatalog
-	searchedDirs []string
-	tested       bool
-	busy         bool
+	probe         genui.ProbeResult
+	catalog       genui.ModelCatalog
+	searchedDirs  []string
+	tested        bool
+	busy          bool
+	waitingFolder atomic.Bool
 }
 
 func (p *panel) revision() *ui.Signal[uint64] {
@@ -164,6 +208,7 @@ func (p *panel) selectBackend(id string) {
 	p.setupLoads.reset()
 	p.refreshLightReadiness()
 	p.syncEdit(id)
+	p.requestFolderAccess()
 	p.bump()
 }
 
@@ -181,6 +226,7 @@ func (p *panel) saveBackend(id string, patch workspace.GenUIBackendPatch) {
 	p.clearFailure()
 	p.settings = next
 	p.syncEdit(id)
+	p.requestFolderAccess()
 	p.bump()
 }
 
@@ -374,10 +420,13 @@ func (p *panel) testConnectionDone(id string, refreshModels bool, done func(erro
 		return
 	}
 	state.busy = true
+	state.waitingFolder.Store(folderAccessNeedsWait())
 	p.clearFailure()
 	p.bump()
 	probe, refresh := p.probe, p.refresh
 	go func() {
+		p.waitForFolderAccess()
+		state.waitingFolder.Store(false)
 		var result genui.ProbeResult
 		var probeErr error
 		if probe != nil {
@@ -391,6 +440,7 @@ func (p *panel) testConnectionDone(id string, refreshModels bool, done func(erro
 		p.after(func() {
 			state := p.status(id)
 			state.busy = false
+			state.waitingFolder.Store(false)
 			state.tested = true
 			if probeErr == nil {
 				state.probe = result
@@ -403,8 +453,9 @@ func (p *panel) testConnectionDone(id string, refreshModels bool, done func(erro
 			state.probe = genui.ModelProbeResult(id, state.probe, state.catalog, refreshErr)
 			err := firstError(probeErr, refreshErr)
 			if err != nil {
-				p.fail("The agent did not answer. Run the command in Terminal, then choose Test & Refresh.", err)
+				p.fail(agentDidNotAnswer(err), err)
 			} else {
+				p.rememberBackend(id)
 				p.clearFailure()
 			}
 			if done != nil {

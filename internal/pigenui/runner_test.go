@@ -360,6 +360,20 @@ func TestTheTurnAsksForTheModelBeforeItSendsThePrompt(t *testing.T) {
 	}
 }
 
+func TestPiIgnoresTheACPPromptIdleTimeout(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "fixture.log")
+	cfg := testConfig(t, logPath)
+	cfg.Env = append(cfg.Env, "MGO_FIXTURE_PROMPT_DELAY_MS=400")
+	cfg.Timeout = 2 * time.Second
+	result, _, err := runTurn(t, cfg, genui.Turn{Dir: turnDir(t), Prompt: "Write the view."})
+	if err != nil {
+		t.Fatalf("Pi failed during a delay that would trip the ACP idle timeout: %v", err)
+	}
+	if result.Reply != "Wrote the view." {
+		t.Fatalf("reply = %q", result.Reply)
+	}
+}
+
 func TestAMissingCommandIsAnInstallProblem(t *testing.T) {
 	cfg := testConfig(t, filepath.Join(t.TempDir(), "fixture.log"))
 	cfg.Command = "mark-go-go-pi-that-is-not-installed"

@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### 修复 · Fixes
+
+- **Finder/Dock 启动后生成卡住（#391）**：可用固定自签名证书签名；第一次选定后端时请求文稿与下载访问，未选后端的首次启动不弹授权框；发布包必须用固定证书签名；ACP 后端长时间没有模型活动时提前失败。 Finder/Dock launches can keep folder permission across upgrades with a stable local signing identity, ask for Documents and Downloads access when a backend is first chosen, skip that prompt on a first launch with no backend, require a stable certificate for release builds, and fail early when an ACP agent stays silent after the prompt.
+
 ## [0.8.0-rc.1] - 2026-12-14
 
 0.8.0 的第一个候选版：底层框架从 MyGo v0.11.1 升级到 v1.0.0-beta.12，原生界面改为保留式、基于信号的渲染。0.8.0 正式版等 MyGo 1.0 正式发布后再出。 The first 0.8.0 release candidate moves the vendored MyGo from v0.11.1 to v1.0.0-beta.12, so the native interface now renders as a retained, signal-based UI. The 0.8.0 stable release waits for MyGo 1.0 final.

@@ -86,11 +86,13 @@ Each workspace can use one of 16 Spaces drawn from traditional Chinese Wu Xing c
 
 ## Install
 
-Download `mark-go-go-<version>-arm64.dmg` from [Releases](https://github.com/Bayern99/mark-go-go/releases) and drag the app into Applications.
+1. Download `mark-go-go-<version>-arm64.dmg` from [Releases](https://github.com/Bayern99/mark-go-go/releases) and drag the app into Applications.
+2. The first launch of each new version is blocked because Apple has not notarized the app. Open System Settings, go to Privacy & Security, and choose Open Anyway. Do not choose Move to Trash. Each newly downloaded version needs this once. Leave Gatekeeper on.
+3. Install and sign in to at least one agent CLI, then choose a backend in Settings. An installed backend may already be preselected; click that backend card again to save it as your choice. See [GenUI backends](docs/genui/backends.en.md).
+4. macOS then asks whether to allow access to Documents and Downloads. Choose Allow. Agent CLIs read the project settings they keep in those folders when they start. Mark Go Go does not scan or read other files in Documents and Downloads; it only reads and writes the workspace and documents you open. After an upgrade signed with the same certificate, macOS keeps the existing permission. The first upgrade from an older ad-hoc build, a certificate change, or an agent that opens Desktop or another protected folder may ask again.
+5. If you chose Don't Allow, open System Settings → Privacy & Security → Files and Folders → Mark Go Go and turn access back on. You can also add Mark Go Go to Full Disk Access to cover every location at once. If generation stays silent for 90 seconds, the app stops early and points you here.
 
-The package uses an ad hoc signature and Apple has not notarized it. macOS blocks the first launch. Open System Settings, go to Privacy & Security, and choose Open Anyway.
-
-Open a folder of Markdown files to begin. GenUI is on by default. Running it requires at least one agent CLI installed and signed in locally. See [GenUI backends](docs/genui/backends.en.md).
+Open a folder of Markdown files to begin. GenUI is on by default. Signing details are in [macOS signing](docs/macos-signing.md).
 
 ## Before starting
 
@@ -107,13 +109,17 @@ Building from source requires the Go version declared in [go.mod](go.mod) and do
 ```sh
 go tool mygo dev      # run locally
 go tool mygo build    # build a package for the current platform
+MARKGOGO_SIGN_IDENTITY="Mark Go Go Local Signing" go tool mygo build
 scripts/verify.sh fast ./...  # run formatting, go vet, and everyday tests
 scripts/verify.sh     # check formatting and modules, run repository tests, go vet, Staticcheck, mygo vet, build, and the full race suite
 ```
 
+A source build is ad-hoc signed by default, so macOS asks for folder permission again after every rebuild. To keep the grant, run `scripts/setup-signing.sh` once and set `MARKGOGO_SIGN_IDENTITY`. If you run the executable from Terminal, macOS attributes folder access to Terminal, not to Mark Go Go.
+
 ## Documentation
 
 - [DESIGN.md](DESIGN.md) states the interface information principles.
+- [docs/macos-signing.md](docs/macos-signing.md) documents the local self-signed certificate and release builds.
 - [docs/genui/view-format.md](docs/genui/view-format.md) and [docs/genui/backends.en.md](docs/genui/backends.en.md) document the reading view format and backends.
 - [docs/external-agents.en.md](docs/external-agents.en.md) and [docs/feynman.en.md](docs/feynman.en.md) cover external agents and the research panel.
 - [CHANGELOG.md](CHANGELOG.md) and [LICENSE](LICENSE) contain the release history and license.

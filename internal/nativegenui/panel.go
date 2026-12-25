@@ -2300,6 +2300,7 @@ func (p *panel) generate(v *documentView, ids []string, reason string) {
 	runID := v.run.currentID()
 	v.bindPanel(p, d.ID)
 	backend, _ := p.settings.GenUI.Active()
+	p.requestFolderAccess()
 	v.setOptions(false)
 	v.setFailureOpen(false)
 	v.lastIDs = slices.Clone(ids)
@@ -2323,10 +2324,7 @@ func (p *panel) generate(v *documentView, ids []string, reason string) {
 	v.answerRecorded = false
 	v.rollbackPreview()
 	v.reading.setReplacing(v.lastIDs)
-	v.message = "Starting generation…"
 	req := v.generationRequest(text, ids)
-	v.bump()
-	p.notify(portrait.ToastSpec{ID: "generation:" + d.ID, Tone: portrait.Resolve(portrait.DefaultSpace, false).Tones.Info, Title: "Generating…", Timeout: -1})
 	launch := p.launchGeneration
 	if launch == nil && p.host != nil {
 		launch = p.host.StartGeneration
@@ -2336,26 +2334,49 @@ func (p *panel) generate(v *documentView, ids []string, reason string) {
 		cancel()
 		return
 	}
-	done := launch(ctx, d.ID, req, func(progress genui.GenerateProgress) error {
-		p.postUI(func() {
-			if !p.closed && p.views[d.ID] == v && v.run.is(runID) {
-				v.progressed(progress)
-			}
+	start := func() {
+		v.message = "Starting generation…"
+		v.bump()
+		p.notify(portrait.ToastSpec{ID: "generation:" + d.ID, Tone: portrait.Resolve(portrait.DefaultSpace, false).Tones.Info, Title: "Generating…", Timeout: -1})
+		done := launch(ctx, d.ID, req, func(progress genui.GenerateProgress) error {
+			p.postUI(func() {
+				if !p.closed && p.views[d.ID] == v && v.run.is(runID) {
+					v.progressed(progress)
+				}
+			})
+			return ctx.Err()
 		})
-		return ctx.Err()
-	})
-	go func() {
-		defer cancel()
-		err := <-done
-		p.postUI(func() {
-			if p.closed || p.views[d.ID] != v || !v.run.is(runID) {
-				return
+		go func() {
+			defer cancel()
+			err := <-done
+			p.postUI(func() {
+				if p.closed || p.views[d.ID] != v || !v.run.is(runID) {
+					return
+				}
+				v.finishedWithBackend(err, backend)
+				p.noteGenerationFailure(err, backend)
+				p.notify(generationOutcomeToast(d.ID, err))
+			})
+		}()
+	}
+	if folderAccessNeedsWait() {
+		v.message = folderAccessWaitNote
+		v.bump()
+		go func() {
+			if waitFolderAccess != nil {
+				waitFolderAccess()
 			}
-			v.finishedWithBackend(err, backend)
-			p.noteGenerationFailure(err, backend)
-			p.notify(generationOutcomeToast(d.ID, err))
-		})
-	}()
+			p.postUI(func() {
+				if p.closed || p.views[d.ID] != v || !v.run.is(runID) {
+					cancel()
+					return
+				}
+				start()
+			})
+		}()
+		return
+	}
+	start()
 }
 
 func generationOutcomeToast(docID string, err error) portrait.ToastSpec {

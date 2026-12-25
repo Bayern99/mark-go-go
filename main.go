@@ -16,6 +16,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/appversion"
 	"github.com/Bayern99/mark-go-go/internal/desktop"
 	"github.com/Bayern99/mark-go-go/internal/diagnostics"
+	"github.com/Bayern99/mark-go-go/internal/folderaccess"
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/ipc"
 	"github.com/Bayern99/mark-go-go/internal/macos"
@@ -33,6 +34,7 @@ import (
 
 var documentAutosave = mygo.AutosaveInPlace
 var supportsPDFBackground = macos.SupportsPDFBackground
+var startFolderAccess = folderaccess.Start
 
 type workspaceAdapter struct{ svc *workspace.Service }
 
@@ -120,7 +122,10 @@ func main() {
 		DocumentFocused: host.DocumentFocused, DocumentOpened: host.DocumentOpened,
 		PathChange: host.PathChangeLock, ReservePath: host.ReservePath,
 		BeforeWindowClose: func(win *mygo.Window, keyboard bool) bool { return host.InterceptWindowClose(win, keyboard) },
-		AfterStart:        host.RestoreAfterStart,
+		AfterStart: func() {
+			host.RestoreAfterStart()
+			startSavedBackendFolderAccess(host)
+		},
 	})
 	host.SetDocuments(ds)
 	adapter := workspaceAdapter{svc: host}
@@ -294,6 +299,27 @@ func recentLabels(paths []string) []string {
 		}
 	}
 	return labels
+}
+
+func startSavedBackendFolderAccess(host *workspace.Service) {
+	if host == nil {
+		return
+	}
+	settings, err := host.GetSettings()
+	if err != nil {
+		return
+	}
+	startFolderAccessIfReady(nativeui.ProfilePluginEnabled(host.UserDataDir(), "genui"), settings)
+}
+
+func startFolderAccessIfReady(genuiEnabled bool, settings workspace.Settings) {
+	if !genuiEnabled {
+		return
+	}
+	if settings.GenUI.SavedBackend() == "" {
+		return
+	}
+	startFolderAccess()
 }
 
 func portraitWindow(win *mygo.Window) *nativeui.Window {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +30,8 @@ var acpInitializeParams = map[string]any{
 }
 
 const defaultGenerationTimeout = genui.DefaultGenerationTimeout
+
+const PromptActivityTimeout = 90 * time.Second
 
 const acpPromptCancelAckTimeout = time.Second
 
@@ -71,6 +74,30 @@ type GenerationJob struct {
 	AgentCache *ProcessCache
 
 	Prepare func(context.Context, genui.GenerateRequest, string) (string, func([]byte) ([]byte, error), error)
+
+	PromptActivityTimeout time.Duration
+}
+
+func (j GenerationJob) promptActivityTimeout() time.Duration {
+	if j.PromptActivityTimeout > 0 {
+		return j.PromptActivityTimeout
+	}
+	return PromptActivityTimeout
+}
+
+func PromptIdleFailure() *genui.GenError {
+	if runtime.GOOS != "darwin" {
+		return genui.NewFailure(
+			genui.FailTimeout,
+			"Generation stopped because the agent stayed silent.",
+			"Retry, or check the agent in GenUI settings.",
+		)
+	}
+	return genui.NewFailure(
+		genui.FailTimeout,
+		"Generation may be waiting for macOS folder access.",
+		"Allow the prompt, or enable Mark Go Go under Files and Folders (or Full Disk Access) in macOS System Settings, then retry.",
+	)
 }
 
 func ResolveAgentCommand(command string) (string, error) {
@@ -556,23 +583,155 @@ type turnRunner struct {
 
 	replyMu sync.Mutex
 	reply   strings.Builder
+
+	promptWatchMu sync.Mutex
+	promptWatch   chan struct{}
+}
+
+var testHookMu sync.Mutex
+
+var holdUsageUpdate func()
+
+var holdAgentCallResult func(string)
+
+func setHoldUsageUpdate(fn func()) {
+	testHookMu.Lock()
+	holdUsageUpdate = fn
+	testHookMu.Unlock()
+}
+
+func setHoldAgentCallResult(fn func(string)) {
+	testHookMu.Lock()
+	holdAgentCallResult = fn
+	testHookMu.Unlock()
+}
+
+func usageUpdateHold() func() {
+	testHookMu.Lock()
+	defer testHookMu.Unlock()
+	return holdUsageUpdate
+}
+
+func agentCallResultHold() func(string) {
+	testHookMu.Lock()
+	defer testHookMu.Unlock()
+	return holdAgentCallResult
+}
+
+func watchesPromptActivity(method string) bool {
+	return method == "session/prompt" || method == "session/new"
 }
 
 func (r *turnRunner) callAgent(ctx context.Context, method string, params any, result any, raw *json.RawMessage) error {
 	if ctx.Err() != nil {
 		return genui.ErrCancelled
 	}
-	ch := make(chan error, 1)
-	go func() { ch <- r.agent.CallCapturing(method, params, result, raw) }()
-	select {
-	case err := <-ch:
-		return r.agentCallResult(method, err)
-	case <-ctx.Done():
-		r.cancelPromptTurn(method, ch)
-		return genui.ErrCancelled
-	case <-r.abortCh:
-		return genui.AgentError(r.abortReason)
+	var idle <-chan time.Time
+	var timer *time.Timer
+	watching := watchesPromptActivity(method)
+	if watching {
+		r.armPromptWatch()
+		timer = time.NewTimer(r.job.promptActivityTimeout())
+		defer timer.Stop()
+		idle = timer.C
 	}
+	ch := make(chan error, 1)
+	go func() {
+		err := r.agent.CallCapturing(method, params, result, raw)
+		if hold := agentCallResultHold(); hold != nil {
+			hold(method)
+		}
+		ch <- err
+	}()
+	for {
+		var activity <-chan struct{}
+		if watching && method == "session/prompt" {
+			activity = r.promptActivity()
+		}
+		select {
+		case err := <-ch:
+			select {
+			case <-r.abortCh:
+				r.disarmPromptWatch()
+				return genui.AgentError(r.abortReason)
+			default:
+			}
+			r.disarmPromptWatch()
+			return r.agentCallResult(method, err)
+		case <-ctx.Done():
+			r.disarmPromptWatch()
+			r.cancelPromptTurn(method, ch)
+			return genui.ErrCancelled
+		case <-r.abortCh:
+			r.disarmPromptWatch()
+			return genui.AgentError(r.abortReason)
+		case <-idle:
+			if watching && (method == "session/new" || r.claimPromptIdle()) {
+				r.disarmPromptWatch()
+				r.cancelPromptTurn(method, ch)
+				if r.agent != nil {
+					r.agent.Kill()
+				}
+				return PromptIdleFailure()
+			}
+			idle = nil
+			watching = false
+		case <-activity:
+			if timer != nil {
+				timer.Stop()
+			}
+			watching = false
+			idle = nil
+		}
+	}
+}
+
+func (r *turnRunner) armPromptWatch() {
+	r.promptWatchMu.Lock()
+	r.promptWatch = make(chan struct{})
+	r.promptWatchMu.Unlock()
+}
+
+func (r *turnRunner) disarmPromptWatch() {
+	r.promptWatchMu.Lock()
+	r.promptWatch = nil
+	r.promptWatchMu.Unlock()
+}
+
+func (r *turnRunner) promptActivity() <-chan struct{} {
+	r.promptWatchMu.Lock()
+	defer r.promptWatchMu.Unlock()
+	return r.promptWatch
+}
+
+func (r *turnRunner) claimPromptIdle() bool {
+	r.promptWatchMu.Lock()
+	defer r.promptWatchMu.Unlock()
+	if r.promptWatch == nil {
+		return false
+	}
+	select {
+	case <-r.promptWatch:
+		return false
+	default:
+		r.promptWatch = nil
+		return true
+	}
+}
+
+func (r *turnRunner) notePromptActivity() {
+	r.promptWatchMu.Lock()
+	ch := r.promptWatch
+	if ch == nil {
+		r.promptWatchMu.Unlock()
+		return
+	}
+	select {
+	case <-ch:
+	default:
+		close(ch)
+	}
+	r.promptWatchMu.Unlock()
 }
 
 func (r *turnRunner) agentCallResult(method string, err error) error {
@@ -837,12 +996,25 @@ func (r *turnRunner) handleNotification(method string, params json.RawMessage) {
 			Title         string          `json:"title"`
 			Status        string          `json:"status"`
 			Locations     []Location      `json:"locations"`
+			Used          float64         `json:"used"`
 		} `json:"update"`
 	}
 	if json.Unmarshal(params, &upd) != nil {
 		return
 	}
 	u := upd.Update
+	if u.SessionUpdate == "usage_update" {
+		if hold := usageUpdateHold(); hold != nil {
+			hold()
+		}
+	}
+	if u.SessionUpdate == "usage_update" {
+		if u.Used > 0 {
+			r.notePromptActivity()
+		}
+	} else if promptActivityKind(u.SessionUpdate) {
+		r.notePromptActivity()
+	}
 	switch u.SessionUpdate {
 	case "agent_message_chunk":
 		if u.Content != nil {
@@ -862,6 +1034,15 @@ func (r *turnRunner) handleNotification(method string, params json.RawMessage) {
 		r.noteModelOptions(opts)
 	case "tool_call", "tool_call_update":
 		r.handleToolCall(u.ToolCallID, u.Kind, u.Title, u.Name, u.Locations)
+	}
+}
+
+func promptActivityKind(kind string) bool {
+	switch kind {
+	case "agent_thought_chunk", "agent_message_chunk", "tool_call", "tool_call_update", "plan":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -950,6 +1131,7 @@ func (r *turnRunner) handleRequest(method string, params json.RawMessage) (any, 
 	if !r.notificationBelongsToSession(params) {
 		return map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}, nil
 	}
+	r.notePromptActivity()
 	var req struct {
 		ToolCall struct {
 			Kind      string     `json:"kind"`

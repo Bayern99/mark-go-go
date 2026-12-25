@@ -40,14 +40,22 @@ const (
 	folderAccessKeywords = "documents downloads folder access allow permission privacy"
 	diskAccessTitle      = "Full Disk Access"
 	diskAccessNote       = "Lets generation read agent workspace folders without extra prompts."
-	diskAccessKeywords   = "full disk access privacy documents downloads desktop folder permission"
+	diskAccessKeywords   = "full disk access privacy documents downloads folder permission"
 	diskAccessButton     = "Open System Settings"
 )
+
+func genuiSettingsKeywords() []string {
+	keywords := []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs.", "How long the model may think before answering.", folderAccessKeywords}
+	if runtime.GOOS == "darwin" {
+		keywords = append(keywords, diskAccessKeywords)
+	}
+	return keywords
+}
 
 func (p *panel) settingsPage() nativeui.SettingsPage {
 	return nativeui.SettingsPage{
 		ID: "genui", Plugin: "genui", DefaultSection: true, Label: "GenUI", Icon: portrait.IconSparkle, Order: 210,
-		Keywords: []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs.", "How long the model may think before answering.", folderAccessKeywords, diskAccessKeywords},
+		Keywords: genuiSettingsKeywords(),
 		Dirty: func() bool {
 			id, backend := p.settings.GenUI.Active()
 			defaults := workspace.DefaultSettings().GenUI.For(id)

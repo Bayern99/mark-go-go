@@ -2,6 +2,7 @@ package nativegenui
 
 import (
 	"errors"
+	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -162,6 +163,35 @@ func TestAFailedBackendSaveDoesNotRequestFolderAccess(t *testing.T) {
 	p.selectBackend(genui.BackendCodex)
 	if calls != 0 {
 		t.Fatalf("a failed backend save requested folder access %d times", calls)
+	}
+}
+
+func TestGenUISettingsKeywordsOmitDiskAccessOffMacOS(t *testing.T) {
+	src, err := os.ReadFile("settings.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	start := strings.Index(text, "func genuiSettingsKeywords()")
+	if start < 0 {
+		t.Fatal("genuiSettingsKeywords is missing")
+	}
+	fn := text[start:]
+	if i := strings.Index(fn[1:], "\nfunc "); i >= 0 {
+		fn = fn[:i+1]
+	}
+	if !strings.Contains(fn, `runtime.GOOS == "darwin"`) || !strings.Contains(fn, "diskAccessKeywords") {
+		t.Fatal("disk access search keywords must be added only on macOS")
+	}
+	keywords := strings.Join(genuiSettingsKeywords(), " ")
+	if runtime.GOOS == "darwin" {
+		if !strings.Contains(keywords, diskAccessKeywords) {
+			t.Fatalf("macOS keywords = %q", keywords)
+		}
+		return
+	}
+	if strings.Contains(keywords, "full disk access") || strings.Contains(keywords, diskAccessKeywords) {
+		t.Fatalf("non-macOS keywords still include disk access: %q", keywords)
 	}
 }
 

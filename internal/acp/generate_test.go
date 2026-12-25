@@ -83,6 +83,9 @@ type fakeSpec struct {
 	Hang                         bool                    `json:"hang"`
 	HangNew                      bool                    `json:"hangNew"`
 	PromptUpdates                []string                `json:"promptUpdates"`
+	ConfigUsageUpdate            bool                    `json:"configUsageUpdate"`
+	ForeignPermissionOnConfig    bool                    `json:"foreignPermissionOnConfig"`
+	ForeignPermissionOnPrompt    bool                    `json:"foreignPermissionOnPrompt"`
 	HoldPipes                    bool                    `json:"holdPipes"`
 	AnswerCancel                 bool                    `json:"answerCancel"`
 	CancelReplyDelayMS           int                     `json:"cancelReplyDelayMs"`
@@ -341,6 +344,26 @@ func runFakeAgent() {
 					result["configOptions"] = configOptions()
 				}
 				send(map[string]any{"jsonrpc": "2.0", "id": *msg.ID, "result": result})
+				if spec.ConfigUsageUpdate {
+					send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{
+						"sessionId": sessionID,
+						"update":    map[string]any{"sessionUpdate": "usage_update", "used": 0, "size": 1048576},
+					}})
+				}
+				if spec.ForeignPermissionOnConfig {
+					send(map[string]any{"jsonrpc": "2.0", "id": 9001, "method": "session/request_permission", "params": map[string]any{
+						"sessionId": "stale-session",
+						"toolCall": map[string]any{
+							"kind":      "read",
+							"title":     "Stale permission",
+							"locations": []map[string]any{},
+						},
+						"options": []map[string]any{
+							{"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
+							{"optionId": "reject", "name": "Reject once", "kind": "reject_once"},
+						},
+					}})
+				}
 				if spec.ConfigUpdate {
 					updateModel := currentModel
 					if params.ConfigID == "model" && spec.ConfigUpdateModel != "" {
@@ -370,6 +393,20 @@ func runFakeAgent() {
 			}
 		case msg.ID != nil && msg.Method == "session/prompt":
 			if spec.Hang {
+				if spec.ForeignPermissionOnPrompt {
+					send(map[string]any{"jsonrpc": "2.0", "id": 9002, "method": "session/request_permission", "params": map[string]any{
+						"sessionId": "stale-session",
+						"toolCall": map[string]any{
+							"kind":      "read",
+							"title":     "Stale permission",
+							"locations": []map[string]any{},
+						},
+						"options": []map[string]any{
+							{"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
+							{"optionId": "reject", "name": "Reject once", "kind": "reject_once"},
+						},
+					}})
+				}
 				for _, kind := range spec.PromptUpdates {
 					send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{
 						"sessionId": sessionID,
@@ -1820,14 +1857,28 @@ func TestPromptIdleDoesNotFireAfterUsageOrThought(t *testing.T) {
 }
 
 func TestPromptIdleKeepsActivityNotedBeforeArm(t *testing.T) {
-	beforeArmPromptWatch = func(r *turnRunner) {
-		r.notePromptActivity()
-	}
-	t.Cleanup(func() { beforeArmPromptWatch = nil })
-	err := promptIdleRun(t, nil, 150*time.Millisecond, 400*time.Millisecond)
+	want := PromptIdleFailure()
+	t.Run("usage_update during set_config_option", func(t *testing.T) {
+		err := promptIdleRunSpec(t, fakeSpec{Hang: true, ConfigUsageUpdate: true}, 150*time.Millisecond, 2*time.Second)
+		f := failureFrom(t, err)
+		if f.Kind != want.Kind || f.Message != want.Message || f.Hint != want.Hint {
+			t.Fatalf("failure = %+v, want %+v", f, want.GenerateFailure)
+		}
+	})
+	t.Run("cross-session request_permission", func(t *testing.T) {
+		err := promptIdleRunSpec(t, fakeSpec{Hang: true, ForeignPermissionOnConfig: true, ForeignPermissionOnPrompt: true}, 150*time.Millisecond, 2*time.Second)
+		f := failureFrom(t, err)
+		if f.Kind != want.Kind || f.Message != want.Message || f.Hint != want.Hint {
+			t.Fatalf("failure = %+v, want %+v", f, want.GenerateFailure)
+		}
+	})
+}
+
+func TestPromptIdleNotesActivityImmediatelyAfterPrompt(t *testing.T) {
+	err := promptIdleRun(t, []string{"usage_update"}, 150*time.Millisecond, 400*time.Millisecond)
 	f := failureFrom(t, err)
 	if f.Message == PromptIdleFailure().Message {
-		t.Fatalf("activity noted before arm still triggered the idle folder-access failure: %+v", f)
+		t.Fatalf("activity immediately after prompt still triggered the idle folder-access failure: %+v", f)
 	}
 	if f.Kind != genui.FailTimeout || f.Message != "Generation timed out after 400ms." {
 		t.Fatalf("failure = %+v, want the generation timeout", f)
@@ -1875,9 +1926,14 @@ func TestPromptIdleFailsWhenSessionNewHangs(t *testing.T) {
 
 func promptIdleRun(t *testing.T, updates []string, idle, timeout time.Duration) error {
 	t.Helper()
+	return promptIdleRunSpec(t, fakeSpec{Hang: true, PromptUpdates: updates}, idle, timeout)
+}
+
+func promptIdleRunSpec(t *testing.T, spec fakeSpec, idle, timeout time.Duration) error {
+	t.Helper()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "fake.log")
-	specData, err := json.Marshal(fakeSpec{Hang: true, PromptUpdates: updates})
+	specData, err := json.Marshal(spec)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,13 @@ On the Mac that builds the app:
 scripts/setup-signing.sh
 ```
 
-The script shows the identity name and target keychain, then asks for confirmation. Pass `--yes` to skip the prompt. It creates a certificate named `Mark Go Go Local Signing`, imports it into the login keychain unless `MARKGOGO_SIGN_KEYCHAIN` points at another file, and writes the PKCS#12 blob and password to `0600` files. It prints those paths and:
+The script shows the identity name and target keychain, then asks for confirmation. Pass `--yes` to skip the prompt. It creates a certificate named `Mark Go Go Local Signing`, imports it into the login keychain unless `MARKGOGO_SIGN_KEYCHAIN` points at another file, and writes the PKCS#12 blob and password to `0600` files. The imported private key is not extractable. Creating a custom keychain requires `MARKGOGO_SIGN_KEYCHAIN_PASSWORD`. If an identity with the same name already exists, the script refuses to add another. To reuse the certificate on another Mac or in CI, import the backup PKCS#12:
+
+```sh
+MARKGOGO_SIGN_P12_PASSWORD=... scripts/setup-signing.sh --import ~/.cache/markgogo-signing/backup.p12
+```
+
+To replace the certificate, delete the existing identity first. A new certificate changes the designated requirement, and every installed copy of Mark Go Go will ask for folder permission again. The script prints the SHA-1 of the certificate it just imported, plus:
 
 ```sh
 gh secret set MARKGOGO_SIGN_P12 < ~/.cache/markgogo-signing/markgogo-sign.p12.b64

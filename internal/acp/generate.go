@@ -583,7 +583,6 @@ type turnRunner struct {
 
 	promptWatchMu sync.Mutex
 	promptWatch   chan struct{}
-	promptNoted   bool
 }
 
 var beforeArmPromptWatch func(*turnRunner)
@@ -607,7 +606,7 @@ func (r *turnRunner) callAgent(ctx context.Context, method string, params any, r
 		timer = time.NewTimer(r.job.promptActivityTimeout())
 		defer timer.Stop()
 		idle = timer.C
-		if method == "session/prompt" && r.promptActivity() == nil {
+		if method == "session/prompt" && r.promptWatchClosed() {
 			timer.Stop()
 			idle = nil
 			watching = false
@@ -655,18 +654,12 @@ func (r *turnRunner) callAgent(ctx context.Context, method string, params any, r
 func (r *turnRunner) armPromptWatch() {
 	r.promptWatchMu.Lock()
 	r.promptWatch = make(chan struct{})
-	if r.promptNoted {
-		close(r.promptWatch)
-		r.promptWatch = nil
-		r.promptNoted = false
-	}
 	r.promptWatchMu.Unlock()
 }
 
 func (r *turnRunner) disarmPromptWatch() {
 	r.promptWatchMu.Lock()
 	r.promptWatch = nil
-	r.promptNoted = false
 	r.promptWatchMu.Unlock()
 }
 
@@ -676,28 +669,48 @@ func (r *turnRunner) promptActivity() <-chan struct{} {
 	return r.promptWatch
 }
 
+func (r *turnRunner) promptWatchClosed() bool {
+	r.promptWatchMu.Lock()
+	defer r.promptWatchMu.Unlock()
+	if r.promptWatch == nil {
+		return false
+	}
+	select {
+	case <-r.promptWatch:
+		return true
+	default:
+		return false
+	}
+}
+
 func (r *turnRunner) claimPromptIdle() bool {
 	r.promptWatchMu.Lock()
 	defer r.promptWatchMu.Unlock()
 	if r.promptWatch == nil {
 		return false
 	}
-	r.promptWatch = nil
-	return true
+	select {
+	case <-r.promptWatch:
+		return false
+	default:
+		r.promptWatch = nil
+		return true
+	}
 }
 
 func (r *turnRunner) notePromptActivity() {
 	r.promptWatchMu.Lock()
 	ch := r.promptWatch
 	if ch == nil {
-		r.promptNoted = true
 		r.promptWatchMu.Unlock()
 		return
 	}
-	r.promptWatch = nil
-	r.promptNoted = false
+	select {
+	case <-ch:
+	default:
+		close(ch)
+	}
 	r.promptWatchMu.Unlock()
-	close(ch)
 }
 
 func (r *turnRunner) agentCallResult(method string, err error) error {
@@ -1084,10 +1097,10 @@ func (r *turnRunner) handleRequest(method string, params json.RawMessage) (any, 
 	if method != "session/request_permission" {
 		return nil, &RPCError{Code: -32601, Message: "method not found"}
 	}
-	r.notePromptActivity()
 	if !r.notificationBelongsToSession(params) {
 		return map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}, nil
 	}
+	r.notePromptActivity()
 	var req struct {
 		ToolCall struct {
 			Kind      string     `json:"kind"`

@@ -122,7 +122,10 @@ func main() {
 		DocumentFocused: host.DocumentFocused, DocumentOpened: host.DocumentOpened,
 		PathChange: host.PathChangeLock, ReservePath: host.ReservePath,
 		BeforeWindowClose: func(win *mygo.Window, keyboard bool) bool { return host.InterceptWindowClose(win, keyboard) },
-		AfterStart:        host.RestoreAfterStart,
+		AfterStart: func() {
+			host.RestoreAfterStart()
+			startSavedBackendFolderAccess(host)
+		},
 	})
 	host.SetDocuments(ds)
 	adapter := workspaceAdapter{svc: host}
@@ -179,9 +182,6 @@ func main() {
 	mygo.App.WhenReady(func() {
 		mygo.App.SetMenu(buildMenu(host, nativeui.ProfilePluginEnabled(host.UserDataDir(), "genui")))
 		workspace.ApplyNativeEditMenu(false, false)
-		if settings, err := host.GetSettings(); err == nil {
-			startFolderAccessIfReady(nativeui.ProfilePluginEnabled(host.UserDataDir(), "genui"), settings)
-		}
 	})
 	err := mygo.App.Run()
 	research.Close()
@@ -301,11 +301,22 @@ func recentLabels(paths []string) []string {
 	return labels
 }
 
+func startSavedBackendFolderAccess(host *workspace.Service) {
+	if host == nil {
+		return
+	}
+	settings, err := host.GetSettings()
+	if err != nil {
+		return
+	}
+	startFolderAccessIfReady(nativeui.ProfilePluginEnabled(host.UserDataDir(), "genui"), settings)
+}
+
 func startFolderAccessIfReady(genuiEnabled bool, settings workspace.Settings) {
 	if !genuiEnabled {
 		return
 	}
-	if id, _ := settings.GenUI.Active(); id == "" {
+	if settings.GenUI.SavedBackend() == "" {
 		return
 	}
 	startFolderAccess()

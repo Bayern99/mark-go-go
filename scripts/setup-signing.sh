@@ -10,15 +10,22 @@ P12_PASSWORD=${MARKGOGO_SIGN_P12_PASSWORD:-}
 KEEP_WORKDIR=${MARKGOGO_SIGN_KEEP_WORKDIR:-0}
 EXPORT_DIR=${MARKGOGO_SIGN_EXPORT_DIR:-}
 YES=0
-FORCE=0
+IMPORT_P12=""
 CREATED_WORKDIR=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --yes) YES=1 ;;
-    --force) FORCE=1 ;;
+    --import)
+      if [[ $# -lt 2 ]]; then
+        echo "usage: scripts/setup-signing.sh [--yes] [--import <p12>]" >&2
+        exit 2
+      fi
+      IMPORT_P12=$2
+      shift
+      ;;
     *)
-      echo "usage: scripts/setup-signing.sh [--yes] [--force]" >&2
+      echo "usage: scripts/setup-signing.sh [--yes] [--import <p12>]" >&2
       exit 2
       ;;
   esac
@@ -36,8 +43,6 @@ fi
 if [[ -z "$EXPORT_DIR" ]]; then
   EXPORT_DIR="${HOME}/.cache/markgogo-signing"
 fi
-mkdir -p "$EXPORT_DIR"
-chmod 700 "$EXPORT_DIR"
 
 cleanup() {
   if [[ "$CREATED_WORKDIR" == "1" && "$KEEP_WORKDIR" != "1" ]]; then
@@ -47,6 +52,10 @@ cleanup() {
 trap cleanup EXIT
 
 if [[ -z "$P12_PASSWORD" ]]; then
+  if [[ -n "$IMPORT_P12" ]]; then
+    echo "MARKGOGO_SIGN_P12_PASSWORD is required to import an existing PKCS#12 file." >&2
+    exit 1
+  fi
   P12_PASSWORD=$(openssl rand -hex 16)
 fi
 
@@ -74,7 +83,11 @@ if [[ -z "$KEYCHAIN" ]]; then
   KEYCHAIN=$(security login-keychain | sed 's/"//g' | awk '{$1=$1};1')
 fi
 
-echo "This will create a local code-signing identity named ${CN}."
+if [[ -n "$IMPORT_P12" ]]; then
+  echo "This will import an existing code-signing identity from ${IMPORT_P12}."
+else
+  echo "This will create a local code-signing identity named ${CN}."
+fi
 echo "It will import that identity into ${KEYCHAIN}."
 echo "PKCS#12 material will be written under ${EXPORT_DIR} with mode 0600."
 if [[ "$YES" != "1" ]]; then
@@ -89,9 +102,16 @@ if [[ "$YES" != "1" ]]; then
   fi
 fi
 
+mkdir -p "$EXPORT_DIR"
+chmod 700 "$EXPORT_DIR"
+
 if [[ ! -f "$KEYCHAIN" && ! -f "${KEYCHAIN}-db" ]]; then
   if [[ "$KEYCHAIN" != *"login.keychain"* ]]; then
-    KEYCHAIN_PASSWORD=${MARKGOGO_SIGN_KEYCHAIN_PASSWORD:-$(openssl rand -hex 16)}
+    if [[ -z "${MARKGOGO_SIGN_KEYCHAIN_PASSWORD:-}" ]]; then
+      echo "MARKGOGO_SIGN_KEYCHAIN_PASSWORD is required to create ${KEYCHAIN}." >&2
+      exit 1
+    fi
+    KEYCHAIN_PASSWORD=$MARKGOGO_SIGN_KEYCHAIN_PASSWORD
     security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
     security set-keychain-settings -lut 21600 "$KEYCHAIN"
     security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
@@ -105,23 +125,35 @@ elif [[ -n "${KEYCHAIN_PASSWORD:-}" ]]; then
 fi
 
 if security find-identity -p codesigning "$KEYCHAIN" 2>/dev/null | grep -F "\"${CN}\"" >/dev/null; then
-  if [[ "$FORCE" != "1" ]]; then
-    echo "A code-signing identity named ${CN} already exists in ${KEYCHAIN}." >&2
-    echo "Pass --force to create another identity with the same name." >&2
-    exit 1
-  fi
+  echo "A code-signing identity named ${CN} already exists in ${KEYCHAIN}." >&2
+  echo "If you are moving to another Mac or filling CI secrets, import the backup PKCS#12 with --import <p12>." >&2
+  echo "To replace the certificate, delete the existing identity first. A new certificate changes the designated requirement, and every installed copy of Mark Go Go will ask for folder permission again." >&2
+  exit 1
 fi
 
-openssl req -x509 -newkey rsa:4096 -sha256 -days "$DAYS" -nodes \
-  -keyout "$KEY" -out "$CERT" -config "$CONF"
+if [[ -n "$IMPORT_P12" ]]; then
+  if [[ ! -f "$IMPORT_P12" ]]; then
+    echo "PKCS#12 file not found: ${IMPORT_P12}" >&2
+    exit 1
+  fi
+  cp "$IMPORT_P12" "$P12"
+  chmod 600 "$P12"
+  MARKGOGO_EXPORT_P12_PASS="$P12_PASSWORD"
+  export MARKGOGO_EXPORT_P12_PASS
+  openssl pkcs12 -in "$P12" -nokeys -passin "env:MARKGOGO_EXPORT_P12_PASS" | openssl x509 -out "$CERT"
+  unset MARKGOGO_EXPORT_P12_PASS
+else
+  openssl req -x509 -newkey rsa:4096 -sha256 -days "$DAYS" -nodes \
+    -keyout "$KEY" -out "$CERT" -config "$CONF"
 
-MARKGOGO_EXPORT_P12_PASS="$P12_PASSWORD"
-export MARKGOGO_EXPORT_P12_PASS
-openssl pkcs12 -export -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1 \
-  -inkey "$KEY" -in "$CERT" -out "$P12" -passout "env:MARKGOGO_EXPORT_P12_PASS"
-unset MARKGOGO_EXPORT_P12_PASS
+  MARKGOGO_EXPORT_P12_PASS="$P12_PASSWORD"
+  export MARKGOGO_EXPORT_P12_PASS
+  openssl pkcs12 -export -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1 \
+    -inkey "$KEY" -in "$CERT" -out "$P12" -passout "env:MARKGOGO_EXPORT_P12_PASS"
+  unset MARKGOGO_EXPORT_P12_PASS
+fi
 
-security import "$P12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+security import "$P12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -x -T /usr/bin/codesign
 
 PARTITION_PASSWORD=${KEYCHAIN_PASSWORD:-${MARKGOGO_SIGN_KEYCHAIN_PASSWORD:-}}
 if [[ -n "$PARTITION_PASSWORD" ]]; then
@@ -130,12 +162,17 @@ fi
 
 P12_B64="$EXPORT_DIR/markgogo-sign.p12.b64"
 P12_PASS_FILE="$EXPORT_DIR/markgogo-sign.p12.password"
+rm -f "$P12_B64" "$P12_PASS_FILE"
 base64 < "$P12" | tr -d '\n' > "$P12_B64"
 printf '%s\n' "$P12_PASSWORD" > "$P12_PASS_FILE"
 chmod 600 "$P12_B64" "$P12_PASS_FILE"
 
-HASH=$(security find-identity -p codesigning "$KEYCHAIN" | awk -v cn="$CN" 'index($0, "\"" cn "\"") {print $2; exit}')
-echo "Created a local code-signing identity named ${CN}."
+HASH=$(openssl x509 -in "$CERT" -noout -fingerprint -sha1 | awk -F= '{gsub(":",""); print $2}')
+if [[ -n "$IMPORT_P12" ]]; then
+  echo "Imported the existing code-signing identity named ${CN}."
+else
+  echo "Created a local code-signing identity named ${CN}."
+fi
 echo "Keep the PKCS#12 export and its password; they are not stored in the repository."
 echo "If codesign cannot use the name, set MARKGOGO_SIGN_IDENTITY to the SHA-1 hash."
 echo "MARKGOGO_SIGN_IDENTITY=${CN}"

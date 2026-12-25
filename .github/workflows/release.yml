@@ -50,7 +50,7 @@ jobs:
           security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
           security set-keychain-settings -lut 21600 "${KEYCHAIN}"
           security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
-          security import "${P12}" -k "${KEYCHAIN}" -P "${MARKGOGO_SIGN_P12_PASSWORD}" -T /usr/bin/codesign -T /usr/bin/security
+          security import "${P12}" -k "${KEYCHAIN}" -P "${MARKGOGO_SIGN_P12_PASSWORD}" -x -T /usr/bin/codesign
           rm -f "${P12}"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
           echo "MARKGOGO_SIGN_KEYCHAIN=${KEYCHAIN}" >> "${GITHUB_ENV}"
@@ -65,18 +65,18 @@ jobs:
         env:
           MARKGOGO_ALLOW_ADHOC: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
         run: |
-          dmg=""
-          for candidate in build/*.dmg; do
-            dmg="$candidate"
-            break
-          done
-          test -n "$dmg"
-          scripts/release-check.sh "$dmg"
+          shopt -s nullglob
+          dmgs=(build/darwin-arm64/*.dmg)
+          if [ "${#dmgs[@]}" -ne 1 ]; then
+            echo "expected exactly 1 DMG in build/darwin-arm64, found ${#dmgs[@]}"
+            exit 1
+          fi
+          scripts/release-check.sh "${dmgs[0]}"
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: mark-go-go-macos
-          path: build/*.dmg
+          path: build/darwin-arm64/*.dmg
           if-no-files-found: error
       - name: Delete temporary keychain
         if: always()

@@ -292,8 +292,14 @@ func TestFolderAccessStartsOnlyAfterABackendIsSelected(t *testing.T) {
 		t.Fatalf("startup probed with no backend selected: %d", calls)
 	}
 
-	settings := workspace.DefaultSettings()
-	settings.GenUI.Backend = "codex"
+	detected := workspace.DefaultSettings()
+	detected.GenUI.Backend = "codex"
+	startFolderAccessIfReady(true, detected)
+	if calls != 0 {
+		t.Fatalf("startup probed an auto-detected backend that was never saved: %d", calls)
+	}
+
+	settings := workspace.SettingsWithSavedBackend("codex")
 	startFolderAccessIfReady(false, settings)
 	if calls != 0 {
 		t.Fatalf("startup probed while GenUI was off: %d", calls)
@@ -302,6 +308,29 @@ func TestFolderAccessStartsOnlyAfterABackendIsSelected(t *testing.T) {
 	startFolderAccessIfReady(true, settings)
 	if calls != 1 {
 		t.Fatalf("startup probes = %d, want 1 after a backend is selected", calls)
+	}
+}
+
+func TestFolderAccessWaitsUntilAfterStart(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	ready := strings.Index(text, "mygo.App.WhenReady(")
+	after := strings.Index(text, "AfterStart:")
+	if ready < 0 || after < 0 {
+		t.Fatal("main.go is missing WhenReady or AfterStart")
+	}
+	readyBody := text[ready:]
+	if i := strings.Index(readyBody, "err := mygo.App.Run()"); i >= 0 {
+		readyBody = readyBody[:i]
+	}
+	if strings.Contains(readyBody, "startFolderAccess") || strings.Contains(readyBody, "startSavedBackendFolderAccess") {
+		t.Fatal("folder access starts in WhenReady, before the main window is shown")
+	}
+	if !strings.Contains(text[after:after+180], "RestoreAfterStart") || !strings.Contains(text[after:after+180], "startSavedBackendFolderAccess") {
+		t.Fatal("folder access must start after RestoreAfterStart has shown the main window")
 	}
 }
 

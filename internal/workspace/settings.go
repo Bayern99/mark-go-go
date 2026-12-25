@@ -113,6 +113,22 @@ func (g GenUISettings) Active() (string, GenUIBackend) {
 	return id, g.For(id)
 }
 
+func (g GenUISettings) SavedBackend() string {
+	if !g.backendExplicit {
+		return ""
+	}
+	id, _ := g.Active()
+	return id
+}
+
+func SettingsWithSavedBackend(id string) Settings {
+	s := defaultSettings()
+	id = genui.NormalizeBackendID(id)
+	s.GenUI.Backend = id
+	s.GenUI.backendExplicit = id != ""
+	return s
+}
+
 func cleanModels(models []string) []string {
 	if models == nil {
 		return nil

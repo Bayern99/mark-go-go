@@ -142,49 +142,70 @@ func validateStatementCandidate(raw []byte) (CandidateReport, error) {
 	return report, nil
 }
 
+type cellSourceVisit struct {
+	el        *openuilang.Element
+	inCell    bool
+	inPopover bool
+}
+
 func tableCellSource(root *openuilang.Element) string {
 	var found string
-	var walk func(any, bool, bool)
-	walk = func(value any, inCell, inPopover bool) {
+	seen := map[cellSourceVisit]bool{}
+	var walk func(any, bool, bool, string)
+	walk = func(value any, inCell, inPopover bool, owner string) {
 		if found != "" {
 			return
 		}
 		switch v := value.(type) {
 		case []any:
 			for _, item := range v {
-				walk(item, inCell, inPopover)
+				walk(item, inCell, inPopover, owner)
 			}
 		case *openuilang.Object:
 			for _, key := range v.Keys {
-				walk(v.Values[key], inCell, inPopover)
+				walk(v.Values[key], inCell, inPopover, owner)
 			}
 		case *openuilang.Element:
 			if v == nil {
 				return
 			}
+			if v.StatementID != "" {
+				owner = v.StatementID
+			}
+			key := cellSourceVisit{v, inCell, inPopover}
+			if seen[key] {
+				return
+			}
+			seen[key] = true
+			if v.Props == nil {
+				return
+			}
 			if v.Type == "Table" {
 				rows, _ := v.Props.Values["rows"].([]any)
 				for _, row := range rows {
-					walk(row, true, false)
+					walk(row, true, false, owner)
 				}
 				return
 			}
 			if v.Type == "Source" && inCell && !inPopover {
-				found = v.StatementID
+				found = owner
+				if found == "" {
+					found = v.StatementID
+				}
 				if found == "" {
 					found = "Table"
 				}
 				return
 			}
 			if v.Type == "Popover" {
-				walk(v.Props.Values["trigger"], inCell, inPopover)
-				walk(v.Props.Values["content"], inCell, true)
+				walk(v.Props.Values["trigger"], inCell, inPopover, owner)
+				walk(v.Props.Values["content"], inCell, true, owner)
 				return
 			}
-			walk(v.Props, inCell, inPopover)
+			walk(v.Props, inCell, inPopover, owner)
 		}
 	}
-	walk(root, false, false)
+	walk(root, false, false, "")
 	return found
 }
 

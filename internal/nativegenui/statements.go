@@ -2304,7 +2304,9 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		} else {
 			card.Style(portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.GenUI.Card }))
 		}
-		card.Children(func() {
+		r.jump(card, p.text("variant") != "soft", func() bool {
+			return r.surface != nil && r.jumpID != "" && r.surface.jumpTarget(r.jumpID) == e
+		}).Children(func() {
 			r.owners.enter(card)
 			r.stack(p.value("children"), path, depth, inner, p.space("gap", groupGap), !gapped)
 			if as.footer != nil {
@@ -2356,26 +2358,30 @@ func (r *Reading) sourceStatic(e *openuilang.Element, p props, path string, dept
 	frame := r.jump(container, framed, func() bool {
 		return r.surface != nil && r.jumpID != "" && r.surface.jumpTarget(r.jumpID) == e
 	})
+	fill := as.fill
 	if at.row && wide(p.value("children")) {
 		frame.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.AlignSelf(mygostyle.Stretch))
+		fill = true
 	}
 	frame.Children(func() {
 		footer := func() {
 			if !hasFooter {
 				return
 			}
-			owner := r.owners.owner()
-			if !owner.Valid() {
-				owner = frame
+			owner := frame
+			if at.card || direct {
+				if card := r.owners.owner(); card.Valid() {
+					owner = card
+				}
 			}
 			r.owners.enter(owner)
+			defer r.owners.leave()
 			r.Sources(n)
-			r.owners.leave()
 		}
 		if direct && hasFooter {
 			inner := at
 			inner.row = false
-			r.piece(items[0], path+"/0", depth, inner, treatment{fill: as.fill, footer: footer})
+			r.piece(items[0], path+"/0", depth, inner, treatment{fill: fill, footer: footer})
 			return
 		}
 		tier := float32(sectionGap)
@@ -2384,13 +2390,11 @@ func (r *Reading) sourceStatic(e *openuilang.Element, p props, path string, dept
 		}
 		inner := at
 		inner.row = false
-		r.owners.enter(frame)
-		r.stack(p.value("children"), path, depth, inner, tier, true)
+		r.span(items, 0, len(items), path, depth, inner, tier, true, treatment{fill: fill})
 		if hasFooter && framed {
 			ui.Column().Key("footer-space").Style(mygostyle.Grow(1)).AccessHidden(true)
 		}
 		footer()
-		r.owners.leave()
 	})
 }
 

@@ -911,10 +911,14 @@ func elementAtPath(tree *openuilang.Element, path string) *openuilang.Element {
 	return el
 }
 
+type tableRow []any
+
 func childAtPath(value any, part string) any {
 	switch v := value.(type) {
 	case []any:
 		return indexedChild(flatten(v, nil), part)
+	case tableRow:
+		return indexedChild([]any(v), part)
 	case *openuilang.Element:
 		if v == nil || v.Props == nil {
 			return nil
@@ -934,7 +938,11 @@ func childAtPath(value any, part string) any {
 			}
 		case "Table":
 			rows, _ := v.Props.Values["rows"].([]any)
-			return indexedChild(rows, part)
+			row := indexedChild(rows, part)
+			if cells, ok := row.([]any); ok {
+				return tableRow(cells)
+			}
+			return row
 		}
 	}
 	return nil

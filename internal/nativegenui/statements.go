@@ -2288,10 +2288,16 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 			box.Children(func() { r.stack(items, path, depth, inner, gap, false) })
 		}
 	case "Grid":
-		inner := at.inner()
+		inner := at
 		inner.row, inner.compact, inner.nested = false, true, true
 		grid := ui.Box().Key(path)
-		colsFn := gridFrame(grid, func() props { return p }, mygostyle.AlignSelf(mygostyle.Stretch))
+		var extra []mygostyle.Attr
+		if at.row {
+			extra = append(extra, mygostyle.Grow(1), mygostyle.Basis(rowShare))
+		} else {
+			extra = append(extra, mygostyle.AlignSelf(mygostyle.Stretch))
+		}
+		colsFn := gridFrame(grid, func() props { return p }, extra...)
 		items := flatten(p.value("children"), nil)
 		grid.Children(func() {
 			for i, item := range items {
@@ -2299,10 +2305,10 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 				if i == len(items)-1 && grouping(item) {
 					ui.Show(func() bool { return gridOrphan(i, len(items), colsFn(), item) }, func() {
 						ui.Column().Key(itemPath+"#alone").Style(mygostyle.ColumnSpan(-1), mygostyle.MinWidth(0)).Children(func() {
-							r.piece(item, itemPath, depth, inner, treatment{})
+							ui.Dynamic(func() { r.piece(item, itemPath, depth, inner, treatment{}) })
 						})
 					}, func() {
-						r.piece(item, itemPath, depth, inner, treatment{fill: true})
+						ui.Dynamic(func() { r.piece(item, itemPath, depth, inner, treatment{fill: true}) })
 					})
 					continue
 				}

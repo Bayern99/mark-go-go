@@ -1,6 +1,7 @@
 package nativeeditor_test
 
 import (
+	"bytes"
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -160,5 +161,46 @@ func TestSelectionUTF16CacheInvalidatesOnEditSelectionAndReload(t *testing.T) {
 	}
 	if a, z := d.SelectionUTF16(); a != 3 || z != 4 {
 		t.Fatalf("post-reload selection = (%d,%d); want (3,4)", a, z)
+	}
+}
+
+func TestDocumentReloadInMarkdownRepaintsPixels(t *testing.T) {
+	doc := nativeeditor.New("# Alpha\n\nFirst file body text before reload.\n\nMore original content.\n")
+	doc.SetMode(nativeeditor.Markdown)
+	app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 380)
+	for range 4 {
+		app.Frame()
+	}
+	before := app.Image()
+	doc.Reload("# Completely Reloaded Title\n\nBrand new body content after external reload with wider lines.\n")
+	for range 4 {
+		app.Frame()
+	}
+	if bytes.Equal(before.Pix, app.Image().Pix) {
+		t.Fatal("Document.Reload in Markdown mode kept the old pixels")
+	}
+}
+
+func TestDocumentApplyFollowedByRectUTF16RepaintsPixels(t *testing.T) {
+	const source = "# Alpha\n\nFirst body paragraph text.\n\nSecond block.\n"
+	doc := nativeeditor.New(source)
+	app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 380)
+	for range 4 {
+		app.Frame()
+	}
+	before := app.Image()
+	start := len("# Alpha\n\n")
+	const expected = "First body paragraph text."
+	if err := doc.Apply(doc.Version(), start, start+len(expected), expected, "Replaced paragraph with much wider content for pixel refresh."); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc.RectUTF16(start); !ok {
+		t.Fatal("RectUTF16 returned no rect after Apply")
+	}
+	for range 4 {
+		app.Frame()
+	}
+	if bytes.Equal(before.Pix, app.Image().Pix) {
+		t.Fatal("Document.Apply followed by RectUTF16 kept the old pixels")
 	}
 }

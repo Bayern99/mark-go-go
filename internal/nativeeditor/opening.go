@@ -61,6 +61,11 @@ func (d *Document) paintOpening(p *ui.Painter, viewport ui.Rect, scrollY float64
 	}
 	d.preview.ensureDocument()
 	heading := d.preview.document.Block(d.preview.openingBlock)
+	line := d.preview.lastSnap.LineOf(heading.Start)
+	rowUpper := float64(max(d.state.Font.Size, 16)*max(d.state.LineHeight, 2) + 2)
+	if _, last := d.state.VisibleLines(); line > last || scrollY >= float64(line)*rowUpper+float64(portrait.OpeningImageHeight) {
+		return
+	}
 	top := float32(d.state.LineTop(d.state.Buffer.Pos(heading.Start).Line) - scrollY)
 	if top >= viewport.H || top+portrait.OpeningImageHeight <= 0 {
 		return

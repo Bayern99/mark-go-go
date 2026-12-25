@@ -329,7 +329,7 @@ func (st *State) options() options {
 
 // Selections returns the editor's selections, in order.
 func (st *State) Selections() []Selection {
-	st.ensure()
+	st.ensureSync()
 	st.ed.track()
 	out := make([]Selection, len(st.ed.sels))
 	for i, s := range st.ed.sels {
@@ -342,7 +342,7 @@ func (st *State) Selections() []Selection {
 // scrolling follow. Like Selections, CursorPos and SelectedText, a
 // binding reading it follows the selections.
 func (st *State) Selection() Selection {
-	st.ensure()
+	st.ensureSync()
 	st.ed.track()
 	p := st.ed.primary()
 	return Selection{Anchor: p.anchor, Head: p.head}
@@ -372,14 +372,14 @@ func (st *State) Cursor() int { return st.Selection().Head }
 
 // CursorPos returns the line and column of the newest caret.
 func (st *State) CursorPos() Pos {
-	st.ensure()
+	st.ensureSync()
 	st.ed.track()
 	return posOf(st.ed.view.text, st.ed.primary().head)
 }
 
 // SelectedText returns the text of the selections, joined by newlines.
 func (st *State) SelectedText() string {
-	st.ensure()
+	st.ensureSync()
 	st.ed.track()
 	return st.ed.selectedText()
 }
@@ -467,7 +467,7 @@ func (st *State) ViewportHeight() float64 { return float64(st.ed.viewH) }
 // the lines of a long text far from the view may take the rows they are
 // estimated to for a few frames, until they are measured.
 func (st *State) LineTop(line int) float64 {
-	st.ensure()
+	st.ensureSync()
 	return st.ed.view.heights.top(line)
 }
 
@@ -486,7 +486,7 @@ func (st *State) TextX() float32 { return st.ed.textX }
 // For a line far from the view with SoftWrap, Y may be an estimate for a
 // few frames, as LineTop's is.
 func (st *State) Rect(off int) (ui.Rect, bool) {
-	st.ensure()
+	st.ensureSync()
 	off = max(0, min(off, st.ed.view.text.Len()))
 	r, ok := st.ed.caretRect(off)
 	if !ok {
@@ -501,7 +501,7 @@ func (st *State) Rect(off int) (ui.Rect, bool) {
 // Rect and of OnInput's events, and whether p is over the text: Rect's
 // inverse, for gestures of the app's own in OnInput.
 func (st *State) OffsetAt(p ui.Point) (int, bool) {
-	st.ensure()
+	st.ensureSync()
 	ed := &st.ed
 	if !(ui.Rect{W: ed.r.W, H: ed.r.H}).Contains(p) || ed.regionAt(p.X, p.Y) != regionText {
 		return 0, false
@@ -617,7 +617,7 @@ func (st *State) SetFindQuery(q FindQuery) { st.ed.find.setQuery(q) }
 // FindMatches returns how many matches the find bar has, and which is
 // chosen, from 0.
 func (st *State) FindMatches() (count, current int) {
-	st.ensure()
+	st.ensureSync()
 	f := &st.ed.find
 	if !f.open {
 		return 0, 0
@@ -778,7 +778,7 @@ func (st *State) SetBlocks(blocks []Block) {
 
 // Blocks returns the blocks shown, where the edits since moved them.
 func (st *State) Blocks() []Block {
-	st.ensure()
+	st.ensureSync()
 	out := make([]Block, len(st.ed.view.blocks))
 	for i := range out {
 		out[i] = st.ed.view.blocks[i].Block
@@ -805,7 +805,7 @@ func (st *State) SetLineStyles(styles []LineStyle) {
 
 // LineStyles returns the styles shown, where the edits since moved them.
 func (st *State) LineStyles() []LineStyle {
-	st.ensure()
+	st.ensureSync()
 	out := make([]LineStyle, len(st.ed.view.lineStyles))
 	for i, s := range st.ed.view.lineStyles {
 		out[i] = s.LineStyle
@@ -831,9 +831,7 @@ func (st *State) Composing() bool { return st.ed.markedActive }
 // last frame showed, those hidden by folds among them.
 func (st *State) VisibleLines() (first, last int) { return st.ed.shown[0], st.ed.shown[1] }
 
-// ensure readies the state for methods called before the editor is
-// built.
-func (st *State) ensure() {
+func (st *State) ensureSync() {
 	if st.Buffer == nil {
 		st.Buffer = NewBuffer("")
 	}
@@ -855,8 +853,14 @@ func (st *State) ensure() {
 		ed.o = st.options()
 	}
 	ed.sync()
+}
+
+// ensure readies the state for methods called before the editor is
+// built.
+func (st *State) ensure() {
+	st.ensureSync()
 	// What the caller changes shows in the next frame.
-	ed.update()
+	st.ed.update()
 }
 
 // TextProjection supplies the accessible text and clipboard representations
@@ -885,7 +889,7 @@ func gutterDigits(n int) int {
 // follows the edits, as a status bar of the line count or a file's mark
 // of unsaved changes (Buffer.Modified).
 func (st *State) Version() uint64 {
-	st.ensure()
+	st.ensureSync()
 	st.ed.track()
 	return st.Buffer.Version()
 }

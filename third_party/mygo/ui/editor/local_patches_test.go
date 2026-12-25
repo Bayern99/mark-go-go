@@ -233,6 +233,7 @@ func TestReadingColumnWideBlockAndMeasureBlockInvalidates(t *testing.T) {
 
 	topBefore := st.LineTop(1)
 	blockH.Set(80)
+	st.Refresh()
 	tt.Frame()
 	tt.Frame()
 	if topAfter := st.LineTop(1); topAfter != topBefore+(80-24) {
@@ -267,6 +268,7 @@ func TestReadingColumnWideBlockAndMeasureBlockInvalidates(t *testing.T) {
 	offTester.Frame()
 	offTopBefore := offState.LineTop(1)
 	offH.Set(80)
+	offState.Refresh()
 	offTester.Frame()
 	offTester.Frame()
 	if got, want := offState.LineTop(1), offTopBefore+(80-24); got != want {
@@ -547,5 +549,110 @@ func TestDetachClearsElementsForRemount(t *testing.T) {
 	second.Frame()
 	if mounts != 2 || !second.HasText("Remounted block") {
 		t.Fatalf("remounted block count=%d visible=%v, want 2 and true", mounts, second.HasText("Remounted block"))
+	}
+}
+
+func TestReadOnlyStateQueriesDoNotRelayoutOrRequestFrames(t *testing.T) {
+	st := &State{
+		Buffer:      NewBuffer("# Title\n\nBody text\n"),
+		LineNumbers: LineNumbersOff,
+		NoFolding:   true,
+	}
+	st.PaintContentBackground = func(_ *ui.Painter, _ ui.Rect, _ float64) {
+		st.LineTop(1)
+		st.Rect(2)
+		st.Version()
+	}
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 320, 200)
+	for range 4 {
+		tt.Frame()
+	}
+	if tt.FrameRequested() {
+		t.Fatal("PaintContentBackground reading LineTop/Rect/Version kept FrameRequested true")
+	}
+
+	queries := []func(){
+		func() { st.LineTop(1) },
+		func() { st.Rect(2) },
+		func() { st.Version() },
+		func() { st.OffsetAt(ui.Point{X: 20, Y: 10}) },
+		func() { st.FindMatches() },
+		func() { st.Blocks() },
+		func() { st.LineStyles() },
+		func() { st.Selections() },
+		func() { st.Selection() },
+		func() { st.CursorPos() },
+		func() { st.SelectedText() },
+	}
+	for i, q := range queries {
+		q()
+		if tt.FrameRequested() {
+			t.Fatalf("read-only query %d requested a frame on an idle mounted editor", i)
+		}
+	}
+
+	st.Refresh()
+	if !tt.FrameRequested() {
+		t.Fatal("Refresh() did not request layout on a mounted editor")
+	}
+	for range 3 {
+		tt.Frame()
+	}
+	if tt.FrameRequested() {
+		t.Fatal("editor did not settle after Refresh()")
+	}
+}
+
+func TestExternalBufferEditAfterReadOnlyQueryNotifiesAndRepaints(t *testing.T) {
+	queries := []struct {
+		name string
+		run  func(*State)
+	}{
+		{"LineTop", func(st *State) { st.LineTop(1) }},
+		{"Rect", func(st *State) { st.Rect(2) }},
+		{"Version", func(st *State) { st.Version() }},
+		{"OffsetAt", func(st *State) { st.OffsetAt(ui.Point{X: 20, Y: 10}) }},
+		{"FindMatches", func(st *State) { st.FindMatches() }},
+		{"Blocks", func(st *State) { st.Blocks() }},
+		{"LineStyles", func(st *State) { st.LineStyles() }},
+		{"Selections", func(st *State) { st.Selections() }},
+		{"Selection", func(st *State) { st.Selection() }},
+		{"CursorPos", func(st *State) { st.CursorPos() }},
+		{"SelectedText", func(st *State) { st.SelectedText() }},
+	}
+	for _, q := range queries {
+		t.Run(q.name, func(t *testing.T) {
+			st := &State{
+				Buffer:      NewBuffer("# Title\n\nBody text\n"),
+				LineNumbers: LineNumbersOff,
+				NoFolding:   true,
+			}
+			var watched []uint64
+			tt := ui.NewTester(func() {
+				ui.Watch(func() uint64 { return st.Version() }, func(v, _ uint64) {
+					watched = append(watched, v)
+				})
+				View(st).Style(style.Size(style.Fill, style.Fill))
+			}, 320, 200)
+			for range 4 {
+				tt.Frame()
+			}
+			before := tt.Image()
+			watchCount := len(watched)
+			st.Buffer.Edit(Edit{Start: 9, End: 18, Text: "Completely replaced text\nwith another line\n"})
+			q.run(st)
+			for range 3 {
+				tt.Frame()
+			}
+			if len(watched) == watchCount {
+				t.Fatalf("Version watch did not run after external edit and %s", q.name)
+			}
+			if got := watched[len(watched)-1]; got != st.Buffer.Version() {
+				t.Fatalf("Version watch saw %d, want buffer version %d", got, st.Buffer.Version())
+			}
+			if bytes.Equal(before.Pix, tt.Image().Pix) {
+				t.Fatalf("pixels did not repaint after external edit and %s", q.name)
+			}
+		})
 	}
 }

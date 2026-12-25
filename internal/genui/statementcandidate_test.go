@@ -391,6 +391,34 @@ func TestWriteViewObservesDegradedTableCellSourcesAndKeepsCandidateBytes(t *test
 	}
 }
 
+func TestGenerationPromptAsksForASourcedAnswerAndCheckableDerivedFigures(t *testing.T) {
+	for _, language := range []string{"", StatementLanguage} {
+		prompt := GenerationPrompt(GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT", Language: language}, nil, "generated")
+		for _, want := range []string{
+			"Answer the reader's question in the first supported sentence",
+			"For a lookup, one sentence with its Source may be enough",
+			"do not add a control the request does not need",
+			"put the alternatives on the same scale",
+			"condition that would change the answer",
+			"let the reader change one cause and see the effect",
+			"show its formula, operands and units",
+			"give each operand its own Source",
+			"Popover or an independent Source inside a card",
+			"Keep a missing value unknown",
+			"never treat it as zero",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("language %q prompt lacks %q", language, want)
+			}
+		}
+		for _, leak := range []string{"28.4%", "阅读速度", "排练厅", "三对二"} {
+			if strings.Contains(prompt, leak) {
+				t.Errorf("language %q prompt leaked evaluation wording %q", language, leak)
+			}
+		}
+	}
+}
+
 func TestThePromptForStatementsTurnsATableByItsColumnCount(t *testing.T) {
 	full := GenerationPrompt(GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT", Language: StatementLanguage}, nil, "/tmp/x")
 	if strings.Contains(full, "one row per subject and one column per shared attribute") {

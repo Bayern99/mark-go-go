@@ -75,6 +75,20 @@ func TestTheLayoutRulesShowOneSetOfFiguresInOneComponent(t *testing.T) {
 	}
 }
 
+func TestTheLayoutRulesAskDerivedFiguresToShowFormulaAndOperands(t *testing.T) {
+	rules := layoutRules(t)
+	for _, want := range []string{"A derived figure shows its formula, operands and units", "Popover", "one Source per operand", "each Source in its own statement", "A missing operand stays unknown"} {
+		if !strings.Contains(rules, want) {
+			t.Errorf("the layout rules lack %q", want)
+		}
+	}
+	for _, leak := range []string{"28.4%", "阅读速度", "排练厅", "三对二"} {
+		if strings.Contains(Format(), leak) {
+			t.Errorf("the format leaked evaluation wording %q", leak)
+		}
+	}
+}
+
 func exampleOfTheFormat(t *testing.T) (description string, session *openuilang.Session, root *openuilang.Element) {
 	t.Helper()
 	_, example, _ := strings.Cut(Format(), "## Example")

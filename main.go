@@ -16,6 +16,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/appversion"
 	"github.com/Bayern99/mark-go-go/internal/desktop"
 	"github.com/Bayern99/mark-go-go/internal/diagnostics"
+	"github.com/Bayern99/mark-go-go/internal/folderaccess"
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/ipc"
 	"github.com/Bayern99/mark-go-go/internal/macos"
@@ -101,6 +102,7 @@ func main() {
 	if dir := strings.TrimSpace(os.Getenv(ipc.UserDataEnv)); dir != "" {
 		mygo.App.SetPath(mygo.PathUserData, dir)
 	}
+	folderaccess.Start()
 	host := workspace.NewService()
 	host.SetAutosave(documentAutosave)
 	configureReadBench(host)

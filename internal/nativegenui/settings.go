@@ -5,10 +5,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Bayern99/mark-go-go/internal/folderaccess"
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -32,12 +34,17 @@ const (
 	generationTitle    = "Generation"
 	advancedTitle      = "Advanced"
 	advancedDetails    = "Command and arguments"
+	privacyTitle       = "Privacy"
+	diskAccessTitle    = "Full Disk Access"
+	diskAccessNote     = "Lets generation read agent workspace folders without extra prompts."
+	diskAccessKeywords = "full disk access privacy documents downloads desktop folder permission"
+	diskAccessButton   = "Open Settings"
 )
 
 func (p *panel) settingsPage() nativeui.SettingsPage {
 	return nativeui.SettingsPage{
 		ID: "genui", Plugin: "genui", DefaultSection: true, Label: "GenUI", Icon: portrait.IconSparkle, Order: 210,
-		Keywords: []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs.", "How long the model may think before answering."},
+		Keywords: []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs.", "How long the model may think before answering.", diskAccessKeywords},
 		Dirty: func() bool {
 			id, backend := p.settings.GenUI.Active()
 			defaults := workspace.DefaultSettings().GenUI.For(id)
@@ -86,7 +93,8 @@ func (p *panel) drawSettingsPage(q nativeui.SettingsQuery) {
 		showLogin := p.signInRowShown(id, info) && q.Match("Sign in in Terminal", login, loginKeywords)
 		showCommand := id != "" && q.Match("Agent command", "The command the backend runs.", commandKeywords)
 		showArgs := id != "" && id != genui.BackendPi && q.Match("Arguments", "The arguments that make the command speak ACP.", argumentsKeywords)
-		if q.Active() && !showBackend && !showModel && !showEffort && !showRefresh && !showLogin && !showCommand && !showArgs {
+		showDisk := q.Match(diskAccessTitle, diskAccessNote, diskAccessKeywords)
+		if q.Active() && !showBackend && !showModel && !showEffort && !showRefresh && !showLogin && !showCommand && !showArgs && !showDisk {
 			return
 		}
 		if p.settingsMessage != "" {
@@ -104,6 +112,7 @@ func (p *panel) drawSettingsPage(q nativeui.SettingsQuery) {
 		p.drawBackendCards(tok, showBackend, id)
 		p.drawConnection(q, id, info, showRefresh, showLogin)
 		p.drawGeneration(id, backend, showModel, showEffort)
+		p.drawPrivacy(showDisk)
 		p.drawAdvanced(q, id, backend, showCommand, showArgs)
 	})
 }
@@ -449,6 +458,19 @@ func connectionDescription(state *backendStatus, backend genui.Backend) string {
 		return backend.InstallHint
 	}
 	return refreshNote
+}
+
+func (p *panel) drawPrivacy(showDisk bool) {
+	if !showDisk {
+		return
+	}
+	portrait.SettingsCardGroup(privacyTitle, func(rows *portrait.Rows) {
+		rows.Row(portrait.RowSpec{Title: diskAccessTitle, Description: diskAccessNote}, func() {
+			portrait.SecondaryButton(diskAccessButton, diskAccessButton).OnClick(func() {
+				_ = mygo.Shell.OpenExternal(folderaccess.FullDiskAccessURL)
+			})
+		})
+	})
 }
 
 func (p *panel) drawAdvanced(q nativeui.SettingsQuery, id string, backend workspace.GenUIBackend, showCommand, showArgs bool) {

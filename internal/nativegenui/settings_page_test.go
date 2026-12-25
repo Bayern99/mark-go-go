@@ -89,12 +89,12 @@ func chooseBackend(t *testing.T, app *ui.Tester, name string) {
 func TestTheDefaultPageGroupsBackendConnectionGenerationAndAdvanced(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
 	app := pageTester(p, "")
-	for _, heading := range []string{"Backend", "Connection", "Generation", "Advanced"} {
+	for _, heading := range []string{"Backend", "Connection", "Generation", "Privacy", "Advanced"} {
 		if _, ok := app.AccessByRole(ui.RoleHeading, heading); !ok {
 			t.Fatalf("the default page has no %q group heading: %q", heading, app.Texts())
 		}
 	}
-	for _, want := range []string{"Model", "Test & Refresh"} {
+	for _, want := range []string{"Model", "Test & Refresh", "Full Disk Access", "Open Settings"} {
 		if !app.HasText(want) {
 			t.Fatalf("the default page lacks %q: %q", want, app.Texts())
 		}

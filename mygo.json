@@ -8,7 +8,12 @@
   "resources": ["third_party/mygo/LICENSE"],
   "linux": { "webview": false },
   "macos": {
-    "signCommand": "go run ./scripts/sign-macos %1"
+    "signCommand": "go run ./scripts/sign-macos %1",
+    "infoPlist": {
+      "NSDocumentsFolderUsageDescription": "Mark Go Go needs Documents access so generation can read agent workspace settings.",
+      "NSDownloadsFolderUsageDescription": "Mark Go Go needs Downloads access so generation can read agent workspace settings.",
+      "NSDesktopFolderUsageDescription": "Mark Go Go needs Desktop access so generation can read agent workspace settings."
+    }
   },
   "out": "build",
   "fileAssociations": [

@@ -510,3 +510,183 @@ func TestOpeningArtWithoutHeadingWindowsDoNotTakeOpeningSlots(t *testing.T) {
 	uitest.AssertReactiveClean(t, app2)
 	uitest.AssertReactiveClean(t, app3)
 }
+
+func openingSlotSpaces(w *Window) (spaceA, spaceB, spaceC portrait.Space) {
+	spaceA = portrait.ResolveSpace(w.snapshot.Root, w.preferences.values[spacePreference+w.snapshot.Root])
+	for _, candidate := range portrait.Spaces {
+		if candidate.Name != spaceA.Name {
+			spaceB = candidate
+			break
+		}
+	}
+	for _, candidate := range portrait.Spaces {
+		if candidate.Name != spaceA.Name && candidate.Name != spaceB.Name {
+			spaceC = candidate
+			break
+		}
+	}
+	return spaceA, spaceB, spaceC
+}
+
+func TestOpeningArtTabSwitchKeepsInFlightOpeningDecode(t *testing.T) {
+	g, store := newGatedPlates(t)
+	w, docs := openingTestWindow(t, store)
+	if !docs["b"].HasOpeningHeading() {
+		t.Fatal("unmounted tab b with an H1 reported HasOpeningHeading false before mount")
+	}
+	app := ui.NewTester(w.View, 1280, 820)
+	app.Frame()
+	g.waitOpened(t)
+	load := w.shell.artLoad
+	if load == nil || !w.shell.artRequest.images.Opening {
+		t.Fatal("initial H1 document did not request its opening image")
+	}
+	if len(g.opened) != 0 {
+		t.Fatalf("opening with an H1 started %d extra full decodes", len(g.opened))
+	}
+
+	w.snapshot.ActiveID = "b"
+	w.syncSignals()
+	app.Frame()
+	app.Frame()
+
+	if w.shell.artLoad != load {
+		t.Fatal("switching between same-space H1 tabs replaced the in-flight WorkspaceLoad")
+	}
+	if status := load.OpeningStatus(); status.Phase != plates.ArtworkLoading {
+		t.Fatalf("switching between H1 tabs disturbed the in-flight decode: %+v", status)
+	}
+	if !w.shell.artRequest.images.Opening {
+		t.Fatal("switching between H1 tabs left Opening false")
+	}
+	if len(g.opened) != 0 {
+		t.Fatalf("switching tabs started a second full decode (pending=%d)", len(g.opened))
+	}
+
+	g.release()
+	store.Wait()
+	waitClosed(t, load.OpeningDone())
+	app.Frame()
+	if got := openingWidth(docs["b"].OpeningImage()); got != openingFullWidth {
+		t.Fatalf("tab b shows a %dpx image after the shared decode finished, want %dpx", got, openingFullWidth)
+	}
+	if store.OpeningCount() != 1 {
+		t.Fatalf("shared workspace cached %d opening images, want 1", store.OpeningCount())
+	}
+	uitest.AssertReactiveClean(t, app)
+}
+
+func TestOpeningArtTabSwitchKeepsFullLeaseWhenSlotsAreFull(t *testing.T) {
+	g, store := newGatedPlates(t)
+	w, docs := openingTestWindow(t, store)
+	s := &w.shell
+	spaceA, spaceB, spaceC := openingSlotSpaces(w)
+	appearance := "light"
+	if s.dark {
+		appearance = "dark"
+	}
+	g.block = map[string]bool{spaceA.PlateBase + "_" + appearance + ".jpg": true}
+	holder := store.PrefetchWorkspace("holder-window", spaceC, false, plates.WorkspaceImages{Opening: true}, nil)
+	waitClosed(t, holder.OpeningDone())
+	t.Cleanup(func() { store.ReleaseWindow("holder-window") })
+	t.Cleanup(func() { store.ReleaseWindow("waiting-window") })
+
+	app := ui.NewTester(w.View, 1280, 820)
+	app.Frame()
+	g.waitOpened(t)
+	load := s.artLoad
+	waiting := store.PrefetchWorkspace("waiting-window", spaceB, false, plates.WorkspaceImages{Title: true, Opening: true}, nil)
+	waitClosed(t, waiting.Done())
+
+	g.release()
+	store.Wait()
+	waitClosed(t, load.OpeningDone())
+	app.Frame()
+	if store.OpeningCount() != 2 || openingWidth(docs["a"].OpeningImage()) != openingFullWidth {
+		t.Fatalf("setup did not fill both slots: count=%d width=%d", store.OpeningCount(), openingWidth(docs["a"].OpeningImage()))
+	}
+	if waiting.Opening() != nil {
+		t.Fatal("waiting window got a full image before the tab switch")
+	}
+
+	w.snapshot.ActiveID = "b"
+	w.syncSignals()
+	app.Frame()
+	app.Frame()
+
+	if s.artLoad != load {
+		t.Fatal("switching tabs replaced the WorkspaceLoad while both slots were full")
+	}
+	if got := openingWidth(docs["b"].OpeningImage()); got != openingFullWidth {
+		t.Fatalf("after switching to tab b it shows a %dpx image, want %dpx", got, openingFullWidth)
+	}
+	if got := openingWidth(s.openingArt.Peek()); got != openingFullWidth {
+		t.Fatalf("shell opening art dropped to %dpx after tab switch", got)
+	}
+	if waiting.Opening() != nil {
+		t.Fatal("tab switch handed the active window's lease to the waiting window")
+	}
+	if store.OpeningCount() != 2 || holder.Opening() == nil {
+		t.Fatalf("cached openings = %d after tab switch, want 2", store.OpeningCount())
+	}
+	uitest.AssertReactiveClean(t, app)
+}
+
+func TestOpeningArtTabSwitchBetweenHeadingAndPlainDocuments(t *testing.T) {
+	g, store := newGatedPlates(t)
+	w, _ := openingTestWindow(t, store)
+	s := &w.shell
+	plain := nativeeditor.New("## Beta\n\nPlain body.\n")
+	w.documents["b"] = &openDocument{source: plain, published: plain.Version(), scrollYPublished: true}
+	w.syncSignals()
+	spaceA, spaceB, spaceC := openingSlotSpaces(w)
+	appearance := "light"
+	if s.dark {
+		appearance = "dark"
+	}
+	g.block = map[string]bool{spaceA.PlateBase + "_" + appearance + ".jpg": true}
+	holder := store.PrefetchWorkspace("holder-window", spaceC, false, plates.WorkspaceImages{Opening: true}, nil)
+	waitClosed(t, holder.OpeningDone())
+	t.Cleanup(func() { store.ReleaseWindow("holder-window") })
+	t.Cleanup(func() { store.ReleaseWindow("waiting-window") })
+
+	app := ui.NewTester(w.View, 1280, 820)
+	app.Frame()
+	g.waitOpened(t)
+	g.release()
+	store.Wait()
+	waitClosed(t, s.artLoad.OpeningDone())
+	app.Frame()
+
+	waiting := store.PrefetchWorkspace("waiting-window", spaceB, false, plates.WorkspaceImages{Title: true, Opening: true}, nil)
+	waitClosed(t, waiting.Done())
+	if store.OpeningCount() != 2 || waiting.Opening() != nil {
+		t.Fatal("setup did not fill both opening slots with a third window waiting")
+	}
+
+	w.snapshot.ActiveID = "b"
+	w.syncSignals()
+	app.Frame()
+	app.Frame()
+	if w.shell.artRequest.images != (plates.WorkspaceImages{Title: true}) || plain.HasOpeningHeading() {
+		t.Fatalf("H2 tab kept an opening request: %+v", w.shell.artRequest.images)
+	}
+	store.Wait()
+	waitClosed(t, waiting.OpeningDone())
+	app.Frame()
+	if got := openingWidth(waiting.Opening()); got != openingFullWidth {
+		t.Fatalf("switching to an H2 tab did not hand the lease to the waiting window (width %d)", got)
+	}
+	if got := openingWidth(plain.OpeningImage()); got == openingFullWidth {
+		t.Fatal("an H2 document kept the high-resolution opening image after switching away from the H1 tab")
+	}
+
+	w.snapshot.ActiveID = "a"
+	w.syncSignals()
+	app.Frame()
+	app.Frame()
+	if !w.shell.artRequest.images.Opening || w.shell.artLoad == nil || w.shell.artLoad.OpeningStatus().Phase != plates.ArtworkLoading {
+		t.Fatalf("switching back to the H1 tab did not request an opening: %+v", w.shell.artRequest.images)
+	}
+	uitest.AssertReactiveClean(t, app)
+}

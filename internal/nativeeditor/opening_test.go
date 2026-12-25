@@ -233,6 +233,7 @@ func TestOpeningImageBottomFadeSurvivesDeepFoldScroll(t *testing.T) {
 				t.Fatalf("deep fold opening fade at (%d,%d) = %v, want %v", x, y, got, want)
 			}
 		}
+	}
 }
 
 func TestHasOpeningHeadingTracksPreviewTitleWithoutSelfWake(t *testing.T) {
@@ -283,5 +284,76 @@ func TestHasOpeningHeadingTracksPreviewTitleWithoutSelfWake(t *testing.T) {
 	app.Frame()
 	if doc.HasOpeningHeading() {
 		t.Fatal("clearing the title kept HasOpeningHeading true")
+	}
+}
+
+func TestHasOpeningHeadingIsStructuralBeforeMountAndAcrossModes(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		source string
+		want   bool
+	}{
+		{"atx heading", "# Title\n\nBody.", true},
+		{"setext heading", "Title\n=====\n\nBody.", true},
+		{"wrapped setext heading", "Title line\nTitle continuation\n=====\n\nBody.", true},
+		{"leading blanks", "\n  \n\t\n# Title\n\nBody.", true},
+		{"hash alone", "#\n", false},
+		{"second level", "## Title\n\nBody.", false},
+		{"quoted title", "> # Title\n\nBody.", false},
+		{"after paragraph", "Lead.\n\n# Title\n\nBody.", false},
+		{"yaml frontmatter", "---\nstatus: draft\n---\n\n# Title\n", false},
+		{"yaml frontmatter with inner blank line", "---\nstatus: draft\n\ntitle: x\n---\n\n# Title\n", false},
+		{"toml frontmatter", "+++\ntitle = 1\n+++\n\n# Title\n", false},
+		{"toml delimiter without closing fence", "+++\n\n# Title\n", false},
+		{"dashes without closing fence", "---\n\n# Title\n", false},
+		{"empty", "", false},
+		{"only blanks", "\n\n  \n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := nativeeditor.New(tc.source)
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("unmounted HasOpeningHeading() = %v, want %v", got, tc.want)
+			}
+			doc.SetOpeningImage(false, nil)
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("SetOpeningImage(false) before mount changed HasOpeningHeading to %v, want %v", got, tc.want)
+			}
+			app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 360)
+			app.Frame()
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("mounted HasOpeningHeading() = %v, want %v", got, tc.want)
+			}
+			doc.SetOpeningImage(false, nil)
+			app.Frame()
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("mounted SetOpeningImage(false) changed HasOpeningHeading to %v, want %v", got, tc.want)
+			}
+			doc.SetMode(nativeeditor.Markdown)
+			app.Frame()
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("Markdown mode reset HasOpeningHeading to %v, want %v", got, tc.want)
+			}
+			doc.SetMode(nativeeditor.Preview)
+			app.Frame()
+			if got := doc.HasOpeningHeading(); got != tc.want {
+				t.Fatalf("returning to Preview left HasOpeningHeading %v, want %v", got, tc.want)
+			}
+			uitest.AssertReactiveClean(t, app)
+		})
+	}
+}
+
+func TestHasOpeningHeadingReloadBeforeMount(t *testing.T) {
+	doc := nativeeditor.New("Lead paragraph.\n\n# Later\n")
+	if doc.HasOpeningHeading() {
+		t.Fatal("document with a later H1 reported an opening heading")
+	}
+	doc.Reload("# Reloaded\n\nBody.\n")
+	if !doc.HasOpeningHeading() {
+		t.Fatal("Reload with an H1 before mount did not set HasOpeningHeading")
+	}
+	doc.Reload("## Second\n\nBody.\n")
+	if doc.HasOpeningHeading() {
+		t.Fatal("Reload with an H2 kept HasOpeningHeading true")
 	}
 }

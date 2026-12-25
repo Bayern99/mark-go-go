@@ -41,8 +41,8 @@ func (d *Document) HasOpeningHeading() bool {
 	return d.openingHeadingSig.Get()
 }
 
-func (p *previewLayout) openingHeading(snap previewText) int {
-	if !p.owner.openingEnabled || p.frontEnd > 0 {
+func (p *previewLayout) structuralOpeningBlock(snap previewText) int {
+	if p.frontEnd > 0 {
 		return -1
 	}
 	for child := range p.document.Children(0) {
@@ -55,6 +55,35 @@ func (p *previewLayout) openingHeading(snap previewText) int {
 		break
 	}
 	return -1
+}
+
+func hasOpeningHeadingPrefix(src string) bool {
+	prefix := openingBlockPrefix(src)
+	snap := editor.NewSourceBuffer(prefix).Snapshot()
+	text := indexPreviewText(snap, prefix)
+	doc := parser.New(parser.Default | parser.ExtDollarMath)
+	doc.Set(prefix)
+	p := previewLayout{document: doc, frontEnd: frontmatterEnd(text)}
+	return p.structuralOpeningBlock(text) > 0
+}
+
+func openingBlockPrefix(src string) string {
+	seenContent := false
+	for offset := 0; offset < len(src); {
+		next := len(src)
+		if nl := strings.IndexByte(src[offset:], '\n'); nl >= 0 {
+			next = offset + nl + 1
+		}
+		if strings.TrimSpace(src[offset:next]) == "" {
+			if seenContent {
+				return src[:offset]
+			}
+		} else {
+			seenContent = true
+		}
+		offset = next
+	}
+	return src
 }
 
 func openingTitleStyle(line int) editor.LineStyle {

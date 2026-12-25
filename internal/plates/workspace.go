@@ -48,8 +48,9 @@ func (s *Store) PrefetchWorkspace(windowID string, space portrait.Space, dark bo
 		}
 		return request.load
 	}
-	if demand := s.openingDemands[windowID]; demand != nil && demand.key == key && demand.images == images {
-		if ready != nil {
+	if demand := s.openingDemands[windowID]; demand != nil && demand.key == key && demand.images == images &&
+		!demand.failed && demand.load.Status().Phase != ArtworkFailed {
+		if ready != nil && demand.load.OpeningStatus().Phase == ArtworkLoading {
 			demand.ready = ready
 		}
 		return demand.load

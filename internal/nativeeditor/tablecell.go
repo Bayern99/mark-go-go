@@ -36,6 +36,7 @@ func newTableCell(text string) *Document {
 }
 
 func (p *previewLayout) buildInline(buffer *editor.Buffer) {
+	p.hasOpeningHeading = false
 	if p.document == nil {
 		p.document = parser.New(parser.Default | parser.ExtDollarMath)
 	}

@@ -30,6 +30,7 @@ type previewLayout struct {
 	space                     string
 	dark                      bool
 	openingBlock              int
+	hasOpeningHeading         bool
 	applied                   bool
 	shift                     int
 	replacements              []editor.Replacement
@@ -138,7 +139,11 @@ func (p *previewLayout) build(buffer *editor.Buffer) {
 	p.frontEnd = p.frontmatter(snap)
 	p.indexFolds(snap)
 	p.restoreFolds()
-	p.openingBlock = p.openingHeading(snap)
+	p.openingBlock = p.structuralOpeningBlock(snap)
+	p.hasOpeningHeading = p.openingBlock > 0
+	if !p.owner.openingEnabled {
+		p.openingBlock = -1
+	}
 	if p.openingBlock > 0 {
 		line := snap.LineOf(p.document.Block(p.openingBlock).Start)
 		p.blocks[0] = verticalSpace(line, portrait.OpeningTitleTop, true)

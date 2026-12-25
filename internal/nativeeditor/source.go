@@ -84,7 +84,7 @@ func New(source string) *Document {
 		draftSig:          ui.NewSignal(uint64(0)),
 		readOnlySet:       ui.NewSignal(false),
 		readOnlySig:       ui.NewSignal(false),
-		openingHeadingSig: ui.NewSignal(false),
+		openingHeadingSig: ui.NewSignal(hasOpeningHeadingPrefix(source)),
 		state: editor.State{
 			Buffer: buffer, Label: "Markdown Preview", SoftWrap: true,
 			NoAutoClose: true, NoIndentGuides: true, NoScrollPastEnd: true,
@@ -267,6 +267,9 @@ func (d *Document) SetMode(mode Mode) bool {
 	d.state.Buffer.EndTyping()
 	d.cancelReveal()
 	d.mode = mode
+	if mode == Preview && !d.inlineOnly {
+		d.openingHeadingSig.Set(hasOpeningHeadingPrefix(d.Source()))
+	}
 	d.bump()
 	return true
 }
@@ -278,6 +281,9 @@ func (d *Document) Reload(source string) {
 	d.preview.dirty = true
 	d.preview.applied = false
 	d.state.Buffer.Reset(source)
+	if !d.inlineOnly {
+		d.openingHeadingSig.Set(hasOpeningHeadingPrefix(source))
+	}
 	d.retryFailedInlineImages()
 	d.bump()
 }
@@ -395,7 +401,9 @@ func (d *Document) syncView(c *ui.Context, cur docSyncKey) {
 		d.lastLineNumbers != d.lineNumbers ||
 		d.lastEditorTokens != edTok
 	previewChanged := d.prepareViewFor(c, tok, edTok)
-	d.openingHeadingSig.Set(d.mode == Preview && d.preview.openingBlock > 0)
+	if d.mode == Preview {
+		d.openingHeadingSig.Set(!d.inlineOnly && d.preview.hasOpeningHeading)
+	}
 	if changed || d.state.Theme == nil {
 		d.state.Theme = documentTheme(cur.theme, d.mode)
 	}

@@ -159,3 +159,79 @@ func TestOpeningImageFollowsTheWholeSetextTitleAfterBlankLines(t *testing.T) {
 		t.Fatalf("loading the image moved the title continuation from %v to %v", last, got)
 	}
 }
+
+func TestOpeningImageStopsRequestingFramesWhenIdle(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		source  string
+		enabled bool
+		scrollY float32
+	}{
+		{"art_off", "# Title\n\nBody.\n", false, 0},
+		{"no_h1_art_on", "## Subtitle\n\nBody.\n", true, 0},
+		{"h1_art_on_visible", "# Title\n\nBody.\n", true, 0},
+		{"h1_art_on_scrolled_offscreen", "# Title\n\n" + strings.Repeat("Paragraph line.\n\n", 80), true, 800},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := nativeeditor.New(tc.source)
+			if tc.enabled {
+				doc.SetOpeningImage(true, openingTestPlate())
+			}
+			app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 380)
+			app.Frame()
+			if tc.scrollY > 0 {
+				doc.SetScrollY(tc.scrollY)
+			}
+			for range 4 {
+				app.Frame()
+			}
+			for i := range 8 {
+				if app.FrameRequested() {
+					t.Fatalf("idle frame %d after settling still requested another frame", i)
+				}
+				app.Frame()
+			}
+		})
+	}
+}
+
+func TestOpeningImageBottomFadeSurvivesDeepFoldScroll(t *testing.T) {
+	makeView := func(hiddenLines int, art bool) (*nativeeditor.Document, *ui.Tester) {
+		source := "# Title\n\n" + strings.Repeat("Hidden section line.\n", hiddenLines) + "\n# Second\n\n" +
+			strings.Repeat("Paragraph after the second heading.\n\n", 40)
+		doc := nativeeditor.New(source)
+		doc.SetOpeningImage(art, openingTestPlate())
+		app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 380)
+		for range 3 {
+			app.Frame()
+		}
+		if err := app.Click("Fold Title"); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			app.Frame()
+		}
+		doc.SetScrollY(141)
+		for range 3 {
+			app.Frame()
+		}
+		if got := doc.ScrollY(); got != 141 {
+			t.Fatalf("scrollY = %v, want 141", got)
+		}
+		return doc, app
+	}
+	_, shortFold := makeView(3, true)
+	_, deepFold := makeView(30, true)
+	_, plain := makeView(30, false)
+	for _, y := range []int{1, 3, 6} {
+		for _, x := range []int{4, 12, 24} {
+			want := shortFold.Image().RGBAAt(x, y)
+			if want == plain.Image().RGBAAt(x, y) {
+				t.Fatalf("short fold reference has no opening image at (%d,%d): %v", x, y, want)
+			}
+			if got := deepFold.Image().RGBAAt(x, y); got != want {
+				t.Fatalf("deep fold opening fade at (%d,%d) = %v, want %v", x, y, got, want)
+			}
+		}
+	}
+}

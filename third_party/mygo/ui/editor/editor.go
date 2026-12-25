@@ -179,9 +179,11 @@ type fold struct{ start, end int }
 // editor is a code editor: a view of a buffer with selections, the input
 // that edits it, and its overlays.
 type editor struct {
-	view  view
-	o     options
-	theme *Theme
+	view           view
+	updatedBuf     *Buffer
+	updatedVersion uint64
+	o              options
+	theme          *Theme
 	// barStyle is how the editor's scroll bars look, its Scrollbar with
 	// the theme's zero fields filled in.
 	barStyle ScrollbarStyle

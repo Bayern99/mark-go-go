@@ -68,6 +68,7 @@ func (ed *editor) mount(c *ui.Context, st *State, buf *Buffer, opts func() optio
 	ed.uiTheme = ui.Untrack(c.Theme)
 	ed.init(buf, opts(), ed.uiTheme)
 	ed.sync()
+	ed.updatedBuf, ed.updatedVersion = ed.view.buf, ed.view.version
 	ed.rows = map[int]*rowNode{}
 	ed.frameNow = c.Now()
 	ed.blinkStart = ed.frameNow
@@ -148,6 +149,7 @@ func (ed *editor) detach() {
 	ed.root, ed.content, ed.elemBox, ed.overlay, ed.c = ui.Element{}, ui.Element{}, ui.Element{}, ui.Element{}, nil
 	ed.rows = nil
 	ed.elems = nil
+	ed.updatedBuf, ed.updatedVersion = nil, 0
 }
 
 // watchBuffer hears of the buffer's edits, from any goroutine, and of
@@ -161,7 +163,7 @@ func (ed *editor) watchBuffer(edit bool) {
 		if ed.c == nil {
 			return
 		}
-		if edit && ed.view.buf != nil && ed.view.version == ed.view.buf.Version() {
+		if edit && ed.view.buf != nil && ed.updatedBuf == ed.view.buf && ed.updatedVersion == ed.view.buf.Version() {
 			// The editor's own edit, which it follows already.
 			return
 		}
@@ -181,6 +183,8 @@ func (ed *editor) update() {
 		// where the user left it.
 		ed.root.Focus(ui.FocusOptions{PreventScroll: true})
 	}
+	ed.sync()
+	ed.updatedBuf, ed.updatedVersion = ed.view.buf, ed.view.version
 	ed.root.Relayout()
 	ed.updateParts()
 	ed.notifyChanges()

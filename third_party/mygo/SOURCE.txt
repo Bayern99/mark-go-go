@@ -36,7 +36,11 @@ fixes (overlay IgnoreInput for block context menus/scroll, onKey focus guard for
 block controls, FitContent relayout on width change, detach clearing elems/elemBox
 for remounting across views), and ui/editor/{line_styles.go,view.go}
 same-line edit guards (skip redundant child setTheme, only mark stylesDirty when styled
-line numbers move or compact, skip already-measured lines in measureWraps).
+line numbers move or compact, skip already-measured lines in measureWraps), and
+ui/editor read-only State queries using ensureSync without ed.update (LineTop, Rect,
+OffsetAt, FindMatches, Blocks, LineStyles, Version, Selections, Selection, CursorPos,
+SelectedText), with mount/update-only updatedBuf/updatedVersion tracking for
+watchBuffer edit deduplication (ui/editor/{editor.go,mount.go,state.go}).
 Local patches are guarded by local_patches_test.go,
 document_group_test.go, menu_quit_test.go, internal/rope/text_local_test.go,
 ui/local_patches_test.go, ui/input_mode_test.go, ui/path_local_test.go,

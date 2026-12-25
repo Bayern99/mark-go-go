@@ -395,18 +395,15 @@ func TestGenerationPromptAsksForASourcedAnswerAndCheckableDerivedFigures(t *test
 	for _, language := range []string{"", StatementLanguage} {
 		prompt := GenerationPrompt(GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT", Language: language}, nil, "generated")
 		for _, want := range []string{
-			"Answer the reader's question in the first supported sentence",
-			"For a lookup, one sentence with its Source may be enough",
-			"do not add a control the request does not need",
-			"put the alternatives on the same scale",
-			"condition that would change the answer",
+			"Answer in the first sentence, inside a Source",
+			"A lookup may be that sentence alone, with no extra control",
+			"use one scale and state what would change the answer",
 			"let the reader change one cause and see the effect",
-			"show its formula, operands and units",
-			"give each operand its own Source",
-			"Popover or an independent Source inside a card",
 			"Keep a missing value unknown",
-			"never treat it as zero",
 		} {
+			if strings.Contains(prompt, "give each operand its own Source") {
+				t.Errorf("language %q prompt still repeats the derived-number rule", language)
+			}
 			if !strings.Contains(prompt, want) {
 				t.Errorf("language %q prompt lacks %q", language, want)
 			}

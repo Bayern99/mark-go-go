@@ -55,10 +55,9 @@ func GenerationPrompt(req GenerateRequest, base *BaseView, dir string) string {
 	}
 	b.WriteString("- Point sources narrowly at the exact section, by heading and occurrence, that holds each component's content. Copy the heading verbatim, including numbering and punctuation; never shorten it. A card about one subject must cite that subject's section, not a broad or unrelated heading.\n")
 	b.WriteString("- Keep the origin and strength of every claim as stated in its cited section: who says or measures it, what was observed, and what remains uncertain. Do not invent an authority or attribution, turn advice into an absolute rule, or assert behavior that the source only leaves unstated.\n")
-	b.WriteString("- Answer the reader's question in the first supported sentence, and put that sentence in a Source. For a lookup, one sentence with its Source may be enough; do not add a control the request does not need.\n")
-	b.WriteString("- For a comparison, put the alternatives on the same scale and state the condition that would change the answer.\n")
-	b.WriteString("- For a mechanism, let the reader change one cause and see the effect.\n")
-	b.WriteString("- For a derived number, show its formula, operands and units, and give each operand its own Source. Use existing components such as a Popover or an independent Source inside a card. Keep a missing value unknown; never treat it as zero.\n")
+	b.WriteString("- Answer in the first sentence, inside a Source. A lookup may be that sentence alone, with no extra control.\n")
+	b.WriteString("- For a comparison, use one scale and state what would change the answer.\n")
+	b.WriteString("- For a mechanism, let the reader change one cause and see the effect. Keep a missing value unknown.\n")
 	if base == nil {
 		b.WriteString("- Keep a supplied reader request in focus while retaining every fact needed to answer it. Do not add unrelated sections, unsupported facts or invented states.\n\n")
 	} else {

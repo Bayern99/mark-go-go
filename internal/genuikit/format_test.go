@@ -77,7 +77,7 @@ func TestTheLayoutRulesShowOneSetOfFiguresInOneComponent(t *testing.T) {
 
 func TestTheLayoutRulesAskDerivedFiguresToShowFormulaAndOperands(t *testing.T) {
 	rules := layoutRules(t)
-	for _, want := range []string{"A derived figure shows its formula, operands and units", "Popover", "one Source per operand", "each Source in its own statement", "A missing operand stays unknown"} {
+	for _, want := range []string{"Derived Table figures are Popovers", "Operand Sources go in content, not the cell", "Missing stays unknown"} {
 		if !strings.Contains(rules, want) {
 			t.Errorf("the layout rules lack %q", want)
 		}

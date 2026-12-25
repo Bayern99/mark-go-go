@@ -33,16 +33,23 @@ func (m *readingTable) numericColumn(k int) bool {
 }
 
 func textAdvance(s string, size float32) float32 {
-	w := float32(0)
-	for _, r := range s {
-		switch width.LookupRune(r).Kind() {
-		case width.EastAsianWide, width.EastAsianFullwidth:
-			w += size
-		default:
-			w += size * narrowAdvance
+	best := float32(0)
+	for _, line := range strings.Split(s, "\n") {
+		w := float32(0)
+		for _, r := range line {
+			if r == '\r' || r == '\n' {
+				continue
+			}
+			switch width.LookupRune(r).Kind() {
+			case width.EastAsianWide, width.EastAsianFullwidth:
+				w += size
+			default:
+				w += size * narrowAdvance
+			}
 		}
+		best = max(best, w)
 	}
-	return w
+	return best
 }
 
 func tableContentWidth(columnWidth, padX float32) float32 {

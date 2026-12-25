@@ -409,6 +409,40 @@ func TestWideRunesMeasureAFullEm(t *testing.T) {
 	}
 }
 
+func TestTextAdvanceUsesWidestLine(t *testing.T) {
+	size := portrait.Type.Small.Size
+	if got, want := textAdvance("abcdefghijkl\nabcdefghijklmnopqrs\n短", size), textAdvance("abcdefghijklmnopqrs", size); got != want {
+		t.Errorf("multiline textAdvance = %v, want widest line %v", got, want)
+	}
+	if got, want := textAdvance("abcd\r\nef", size), textAdvance("abcd", size); got != want {
+		t.Errorf("CRLF textAdvance = %v, want %v", got, want)
+	}
+	if got, want := textAdvance("abcd", size), 4*size*narrowAdvance; got != want {
+		t.Errorf("single-line textAdvance = %v, want %v", got, want)
+	}
+}
+
+func TestTableColumnMinimumUsesWidestLineOfBreaks(t *testing.T) {
+	src := "| 换行 | 单行 |\n| --- | --- |\n| abcdefghijkl<br>abcdefghijklmnopqrs | abcdefghijkl |\n| 短 | 备注文字 |\n"
+	d := New(src)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 900, 400)
+	tt.Frame()
+	table := firstTable(t, d)
+	tok := defaultEditorTokens
+	size := portrait.Type.Small.Size
+	wantBreak := max(tok.TableColumnMin, min(tok.TableColumnMax, 2*tok.TableCellPadX+textAdvance("abcdefghijklmnopqrs", size)))
+	wantPlain := max(tok.TableColumnMin, min(tok.TableColumnMax, 2*tok.TableCellPadX+textAdvance("abcdefghijkl", size)))
+	if table.minimum[0] != wantBreak {
+		t.Errorf("column with <br> minimum = %v, want widest line width %v", table.minimum[0], wantBreak)
+	}
+	if table.minimum[1] != wantPlain {
+		t.Errorf("plain column minimum = %v, want %v", table.minimum[1], wantPlain)
+	}
+	if table.minimum[0] >= 2*tok.TableCellPadX+textAdvance("abcdefghijklabcdefghijklmnopqrs", size) {
+		t.Errorf("multiline minimum %v was not narrowed from summed line widths", table.minimum[0])
+	}
+}
+
 func TestCJKColumnsAreWiderThanLatinColumnsOfTheSameLength(t *testing.T) {
 	d := New("| 名称 | Name |\n| --- | --- |\n| 素白与霜华适合阅读 | abcdefghi |\n")
 	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 900, 400)

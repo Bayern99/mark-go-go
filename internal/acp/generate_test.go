@@ -462,6 +462,9 @@ func fakePromptUpdate(kind string) map[string]any {
 		update["content"] = map[string]any{"type": "text", "text": "working"}
 	case "config_option_update":
 		update["configOptions"] = []map[string]any{}
+	case "usage_update":
+		update["used"] = 120
+		update["size"] = 1048576
 	}
 	return update
 }
@@ -1335,6 +1338,43 @@ func TestGeneratePermissionPolicy(t *testing.T) {
 	}
 }
 
+func TestGeneratePrefersAbortWhenPromptReplyIsReady(t *testing.T) {
+	resultReady := make(chan struct{})
+	release := make(chan struct{})
+	setHoldAgentCallResult(func(method string) {
+		if method != "session/prompt" {
+			return
+		}
+		close(resultReady)
+		<-release
+	})
+	t.Cleanup(func() { setHoldAgentCallResult(nil) })
+	dir := t.TempDir()
+	viewPath := filepath.Join(dir, ".notes.md.genui.json")
+	sentinel := []byte("the view that was")
+	if err := os.WriteFile(viewPath, sentinel, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	spec := fakeSpec{
+		ToolCalls: []fakeToolCallSpec{
+			{Name: "read_file", Kind: "read", Title: "File source.md", Locations: []string{"source.md"}},
+			{Name: "run_command", Kind: "execute", Title: "Run ls", Locations: []string{}},
+		},
+		Out: happyOut,
+	}
+	go func() {
+		select {
+		case <-resultReady:
+			close(release)
+		case <-time.After(10 * time.Second):
+		}
+	}()
+	_, _, err := driveGeneration(t, spec, nil, func(job *GenerationJob) { job.ViewPath = viewPath })
+	if err == nil || !strings.Contains(err.Error(), `The agent tried to use "Run ls" outside its folder`) {
+		t.Fatalf("error = %v, want the outside-folder abort", err)
+	}
+}
+
 func TestGenerateAbortsOutsideToolCall(t *testing.T) {
 	dir := t.TempDir()
 	viewPath := filepath.Join(dir, ".notes.md.genui.json")
@@ -1835,7 +1875,7 @@ func TestPromptIdleFailsWhenOnlyConfigUpdatesArrive(t *testing.T) {
 		t.Fatalf("failure = %+v, want %+v", f, want.GenerateFailure)
 	}
 	if runtime.GOOS == "darwin" {
-		if !strings.Contains(f.Message, "folder access") || !strings.Contains(f.Hint, "Full Disk Access") || !strings.Contains(f.Hint, "System Settings") {
+		if !strings.Contains(f.Message, "folder access") || !strings.Contains(f.Hint, "Files and Folders") || !strings.Contains(f.Hint, "Full Disk Access") || !strings.Contains(f.Hint, "System Settings") {
 			t.Fatalf("foreground copy = %q %q", f.Message, f.Hint)
 		}
 	}
@@ -1860,6 +1900,47 @@ func TestPromptIdleKeepsActivityNotedBeforeArm(t *testing.T) {
 	want := PromptIdleFailure()
 	t.Run("usage_update during set_config_option", func(t *testing.T) {
 		err := promptIdleRunSpec(t, fakeSpec{Hang: true, ConfigUsageUpdate: true}, 150*time.Millisecond, 2*time.Second)
+		f := failureFrom(t, err)
+		if f.Kind != want.Kind || f.Message != want.Message || f.Hint != want.Hint {
+			t.Fatalf("failure = %+v, want %+v", f, want.GenerateFailure)
+		}
+	})
+	t.Run("usage_update held until after prompt watch arms", func(t *testing.T) {
+		release := make(chan struct{})
+		setHoldUsageUpdate(func() { <-release })
+		t.Cleanup(func() { setHoldUsageUpdate(nil) })
+		dir := t.TempDir()
+		logPath := filepath.Join(dir, "fake.log")
+		specData, err := json.Marshal(fakeSpec{Hang: true, ConfigUsageUpdate: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		viewPath, sentinel := writeSentinelView(t)
+		job := GenerationJob{
+			Req:                   genui.GenerateRequest{Text: "hello", Mode: "full", Format: "{}"},
+			AgentCommand:          os.Args[0],
+			Model:                 "gemini-3.8-flash",
+			ViewPath:              viewPath,
+			Timeout:               2 * time.Second,
+			PromptActivityTimeout: 150 * time.Millisecond,
+			Env: append(os.Environ(),
+				fakeAgentEnv+"=1",
+				fakeSpecEnv+"="+string(specData),
+				fakeLogEnv+"="+logPath,
+			),
+		}
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- RunGeneration(context.Background(), job, func(genui.GenerateProgress) error { return nil })
+		}()
+		waitForLog(t, logPath, "session/prompt")
+		close(release)
+		select {
+		case err = <-errCh:
+		case <-time.After(10 * time.Second):
+			t.Fatal("RunGeneration never returned")
+		}
+		sentinelKept(t, viewPath, sentinel)
 		f := failureFrom(t, err)
 		if f.Kind != want.Kind || f.Message != want.Message || f.Hint != want.Hint {
 			t.Fatalf("failure = %+v, want %+v", f, want.GenerateFailure)

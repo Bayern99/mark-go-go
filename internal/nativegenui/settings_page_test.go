@@ -180,18 +180,25 @@ func TestGenUISettingsKeywordsOmitDiskAccessOffMacOS(t *testing.T) {
 	if i := strings.Index(fn[1:], "\nfunc "); i >= 0 {
 		fn = fn[:i+1]
 	}
-	if !strings.Contains(fn, `runtime.GOOS == "darwin"`) || !strings.Contains(fn, "diskAccessKeywords") {
-		t.Fatal("disk access search keywords must be added only on macOS")
+	if !strings.Contains(fn, `runtime.GOOS == "darwin"`) || !strings.Contains(fn, "diskAccessKeywords") || !strings.Contains(fn, "folderAccessKeywords") {
+		t.Fatal("disk and folder access search keywords must be added only on macOS")
+	}
+	darwin := strings.Index(fn, `runtime.GOOS == "darwin"`)
+	if darwin < 0 || strings.Contains(fn[:darwin], "folderAccessKeywords") || strings.Contains(fn[:darwin], "diskAccessKeywords") {
+		t.Fatal("folder and disk access search keywords must stay inside the macOS branch")
 	}
 	keywords := strings.Join(genuiSettingsKeywords(), " ")
 	if runtime.GOOS == "darwin" {
-		if !strings.Contains(keywords, diskAccessKeywords) {
+		if !strings.Contains(keywords, diskAccessKeywords) || !strings.Contains(keywords, folderAccessKeywords) {
 			t.Fatalf("macOS keywords = %q", keywords)
 		}
 		return
 	}
 	if strings.Contains(keywords, "full disk access") || strings.Contains(keywords, diskAccessKeywords) {
 		t.Fatalf("non-macOS keywords still include disk access: %q", keywords)
+	}
+	if strings.Contains(keywords, folderAccessKeywords) || strings.Contains(keywords, "folder access") {
+		t.Fatalf("non-macOS keywords still include folder access: %q", keywords)
 	}
 }
 

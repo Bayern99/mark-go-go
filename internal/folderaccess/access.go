@@ -20,7 +20,10 @@ var listDir = probeDir
 var probe = Probe
 
 var startProbe = func() {
-	go probe(os.UserHomeDir)
+	go func() {
+		defer close(probeDone)
+		probe(os.UserHomeDir)
+	}()
 }
 
 var skip = func() bool {
@@ -38,11 +41,25 @@ var skip = func() bool {
 
 var started sync.Once
 
+var probeDone = make(chan struct{})
+
+func NeedsWait() bool {
+	return !skip()
+}
+
 func Start() {
 	if skip() {
 		return
 	}
 	started.Do(startProbe)
+}
+
+func Wait() {
+	if skip() {
+		return
+	}
+	Start()
+	<-probeDone
 }
 
 func Probe(homeDir func() (string, error)) {

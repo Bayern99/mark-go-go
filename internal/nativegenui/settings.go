@@ -38,6 +38,7 @@ const (
 	folderAccessTitle    = "Documents and Downloads"
 	folderAccessNote     = "macOS may ask to access Documents and Downloads because the agent CLI reads its own configuration. Choose Allow."
 	folderAccessKeywords = "documents downloads folder access allow permission privacy"
+	folderAccessWaitNote = "Waiting for macOS folder access…"
 	diskAccessTitle      = "Full Disk Access"
 	diskAccessNote       = "Lets generation read agent workspace folders without extra prompts."
 	diskAccessKeywords   = "full disk access privacy documents downloads folder permission"
@@ -45,9 +46,9 @@ const (
 )
 
 func genuiSettingsKeywords() []string {
-	keywords := []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs.", "How long the model may think before answering.", folderAccessKeywords}
+	keywords := []string{"genui generation backend agent model reasoning effort codex antigravity custom", "The command the backend runs.", "How long the model may think before answering."}
 	if runtime.GOOS == "darwin" {
-		keywords = append(keywords, diskAccessKeywords)
+		keywords = append(keywords, folderAccessKeywords, diskAccessKeywords)
 	}
 	return keywords
 }
@@ -198,7 +199,7 @@ func (p *panel) backendCard(tok *portrait.Tokens, backend genui.Backend, selecte
 		})
 	})
 	card.OnClick(func() {
-		if !selected {
+		if !selected || p.settings.GenUI.SavedBackend() == "" {
 			p.selectBackend(backend.ID)
 		}
 	})
@@ -235,6 +236,9 @@ func (p *panel) drawConnection(q nativeui.SettingsQuery, id string, backend genu
 
 func (p *panel) connectionRowDescription(id string, backend genui.Backend) string {
 	state := p.status(id)
+	if state.waitingFolder.Load() {
+		return folderAccessWaitNote
+	}
 	if state.busy {
 		return "Testing the command and asking the agent for its models…"
 	}
@@ -450,6 +454,9 @@ func loginHint(backend genui.Backend) string {
 }
 
 func connectionDescription(state *backendStatus, backend genui.Backend) string {
+	if state.waitingFolder.Load() {
+		return folderAccessWaitNote
+	}
 	if state.busy {
 		return "Testing the command and asking the agent for its models…"
 	}

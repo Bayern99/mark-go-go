@@ -47,9 +47,19 @@ jobs:
           fi
           echo "${MARKGOGO_SIGN_P12}" | base64 --decode > "${P12}"
           chmod 600 "${P12}"
+          security list-keychains -d user > "${RUNNER_TEMP}/markgogo-keychains-orig"
           security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
           security set-keychain-settings -lut 21600 "${KEYCHAIN}"
           security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
+          KEYCHAIN_SEARCH=()
+          while IFS= read -r line; do
+            line="${line//\"/}"
+            line="${line#"${line%%[![:space:]]*}"}"
+            if [ -n "${line}" ]; then
+              KEYCHAIN_SEARCH+=("${line}")
+            fi
+          done < "${RUNNER_TEMP}/markgogo-keychains-orig"
+          security list-keychains -d user -s "${KEYCHAIN}" "${KEYCHAIN_SEARCH[@]}"
           security import "${P12}" -k "${KEYCHAIN}" -P "${MARKGOGO_SIGN_P12_PASSWORD}" -x -T /usr/bin/codesign
           rm -f "${P12}"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
@@ -82,4 +92,18 @@ jobs:
         if: always()
         run: |
           security delete-keychain "${RUNNER_TEMP}/markgogo-sign.keychain-db" || true
+          if [ -f "${RUNNER_TEMP}/markgogo-keychains-orig" ]; then
+            KEYCHAIN_SEARCH=()
+            while IFS= read -r line; do
+              line="${line//\"/}"
+              line="${line#"${line%%[![:space:]]*}"}"
+              if [ -n "${line}" ]; then
+                KEYCHAIN_SEARCH+=("${line}")
+              fi
+            done < "${RUNNER_TEMP}/markgogo-keychains-orig"
+            if [ "${#KEYCHAIN_SEARCH[@]}" -gt 0 ]; then
+              security list-keychains -d user -s "${KEYCHAIN_SEARCH[@]}"
+            fi
+            rm -f "${RUNNER_TEMP}/markgogo-keychains-orig"
+          fi
           rm -f "${RUNNER_TEMP}/markgogo-sign.p12" "${RUNNER_TEMP}/markgogo-sign.keychain-db"

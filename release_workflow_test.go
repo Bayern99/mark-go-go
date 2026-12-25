@@ -42,6 +42,17 @@ func TestReleaseWorkflowUsesTheMygoDMGDirectory(t *testing.T) {
 	if strings.Contains(text, `/usr/bin/security`) {
 		t.Fatal("release workflow still grants /usr/bin/security access to the signing key")
 	}
+	importStart := strings.Index(text, "name: Import signing identity")
+	buildStart := strings.Index(text, "name: Build")
+	if importStart < 0 || buildStart < 0 || buildStart <= importStart {
+		t.Fatal("release workflow is missing the import or build step")
+	}
+	if !strings.Contains(text[importStart:buildStart], `security list-keychains -d user -s "${KEYCHAIN}"`) {
+		t.Fatal("release workflow must add the temporary keychain to the user search list")
+	}
+	if !strings.Contains(text, "markgogo-keychains-orig") {
+		t.Fatal("release workflow must restore the original user keychain search list")
+	}
 }
 
 func TestSetupSigningKeepsThePrivateKeyNonExtractable(t *testing.T) {
@@ -67,5 +78,11 @@ func TestSetupSigningKeepsThePrivateKeyNonExtractable(t *testing.T) {
 	}
 	if strings.Contains(text, `HASH=$(security find-identity`) {
 		t.Fatal("setup-signing.sh still takes the SHA-1 from the first matching identity")
+	}
+	if !strings.Contains(text, "security list-keychains -d user -s") {
+		t.Fatal("setup-signing.sh must add a custom keychain to the user search list")
+	}
+	if !strings.Contains(text, `*.b64`) {
+		t.Fatal("setup-signing.sh must import a base64 PKCS#12 backup")
 	}
 }

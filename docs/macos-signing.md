@@ -10,10 +10,10 @@ On the Mac that builds the app:
 scripts/setup-signing.sh
 ```
 
-The script shows the identity name and target keychain, then asks for confirmation. Pass `--yes` to skip the prompt. It creates a certificate named `Mark Go Go Local Signing`, imports it into the login keychain unless `MARKGOGO_SIGN_KEYCHAIN` points at another file, and writes the PKCS#12 blob and password to `0600` files. The imported private key is not extractable. Creating a custom keychain requires `MARKGOGO_SIGN_KEYCHAIN_PASSWORD`. If an identity with the same name already exists, the script refuses to add another. To reuse the certificate on another Mac or in CI, import the backup PKCS#12:
+The script shows the identity name and target keychain, then asks for confirmation. Pass `--yes` to skip the prompt. It creates a certificate named `Mark Go Go Local Signing`, imports it into the login keychain unless `MARKGOGO_SIGN_KEYCHAIN` points at another file, and writes the PKCS#12 blob and password to `0600` files. The imported private key is not extractable. Creating a custom keychain requires `MARKGOGO_SIGN_KEYCHAIN_PASSWORD`. A custom keychain is added to the user keychain search list so `codesign` can resolve the certificate chain. If an identity with the same name already exists, the script refuses to add another. To reuse the certificate on another Mac or in CI, import the backup. The setup script writes `markgogo-sign.p12.b64`; `--import` accepts that file or a decoded `.p12`:
 
 ```sh
-MARKGOGO_SIGN_P12_PASSWORD=... scripts/setup-signing.sh --import ~/.cache/markgogo-signing/backup.p12
+MARKGOGO_SIGN_P12_PASSWORD=... scripts/setup-signing.sh --import ~/.cache/markgogo-signing/markgogo-sign.p12.b64
 ```
 
 To replace the certificate, delete the existing identity first. A new certificate changes the designated requirement, and every installed copy of Mark Go Go will ask for folder permission again. The script prints the SHA-1 of the certificate it just imported, plus:
@@ -32,7 +32,7 @@ export MARKGOGO_SIGN_IDENTITY="Mark Go Go Local Signing"
 go tool mygo build
 ```
 
-`MARKGOGO_SIGN_KEYCHAIN` may point at a keychain file when the identity is not in the default search list.
+`MARKGOGO_SIGN_KEYCHAIN` may point at a keychain file. `codesign --keychain` still needs that file on the user search list to resolve the signing identity's certificate chain; `scripts/setup-signing.sh` adds a custom keychain to that list.
 
 If `MARKGOGO_SIGN_IDENTITY` is unset, the build stays ad-hoc and prints that ad-hoc signatures make macOS ask for folder permission again after every upgrade.
 
@@ -40,12 +40,12 @@ Private experiment bundles should still be launched from a shell by running the 
 
 ## Release builds
 
-The release workflow builds a signed candidate, runs `scripts/release-check.sh`, and uploads the DMG as a workflow artifact. It does not create a GitHub Release. When `MARKGOGO_SIGN_P12` is present, the workflow imports it into a temporary keychain and deletes the keychain and PKCS#12 file afterwards. A tag push fails if that secret is missing. `workflow_dispatch` may fall back to ad-hoc signing and prints a warning. `scripts/release-check.sh` rejects an ad-hoc candidate unless `MARKGOGO_ALLOW_ADHOC=1` is set for local debugging.
+The release workflow builds a signed candidate, runs `scripts/release-check.sh`, and uploads the DMG as a workflow artifact. It does not create a GitHub Release. When `MARKGOGO_SIGN_P12` is present, the workflow imports it into a temporary keychain, adds that keychain to the user search list, then deletes the keychain and PKCS#12 file and restores the original search list afterwards. A tag push fails if that secret is missing. `workflow_dispatch` may fall back to ad-hoc signing and prints a warning. `scripts/release-check.sh` rejects an ad-hoc candidate unless `MARKGOGO_ALLOW_ADHOC=1` is set for local debugging.
 
 ## Maintainer checklist before a release
 
 1. Create the certificate once with `scripts/setup-signing.sh`. Keep the same identity for every later build.
 2. Store `MARKGOGO_SIGN_P12` and `MARKGOGO_SIGN_P12_PASSWORD` as GitHub Actions secrets. Store `MARKGOGO_SIGN_IDENTITY` too if the name is not the default.
-3. Back up the PKCS#12 file and its password somewhere other than the build Mac. The repository does not keep them.
+3. Back up the PKCS#12 file and its password somewhere other than the build Mac. The setup script writes `~/.cache/markgogo-signing/markgogo-sign.p12.b64` and `markgogo-sign.p12.password`. The repository does not keep them.
 4. Do not replace the certificate unless you must. A new certificate changes the designated requirement, and every installed copy of Mark Go Go will be asked for folder permission again.
 5. The setup script issues the certificate for 3650 days. Before it expires, create a replacement only when the current one can no longer sign, tell users they will need to allow Documents and Downloads again, then update the GitHub secrets and the backup.

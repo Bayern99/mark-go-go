@@ -87,9 +87,9 @@ Each workspace can use one of 16 Spaces drawn from traditional Chinese Wu Xing c
 ## Install
 
 1. Download `mark-go-go-<version>-arm64.dmg` from [Releases](https://github.com/Bayern99/mark-go-go/releases) and drag the app into Applications.
-2. The first launch is blocked because Apple has not notarized the app. Open System Settings, go to Privacy & Security, and choose Open Anyway. You only need to do this once. Leave Gatekeeper on.
-3. Install and sign in to at least one agent CLI, then choose a backend in Settings. See [GenUI backends](docs/genui/backends.en.md).
-4. macOS then asks whether to allow access to Documents and Downloads. Choose Allow. Agent CLIs read the project settings they keep in those folders when they start; Mark Go Go itself does not read those files. After you allow access once, later upgrades do not ask again.
+2. The first launch of each new version is blocked because Apple has not notarized the app. Open System Settings, go to Privacy & Security, and choose Open Anyway. Do not choose Move to Trash. Each newly downloaded version needs this once. Leave Gatekeeper on.
+3. Install and sign in to at least one agent CLI, then choose a backend in Settings. An installed backend may already be preselected; click that backend card again to save it as your choice. See [GenUI backends](docs/genui/backends.en.md).
+4. macOS then asks whether to allow access to Documents and Downloads. Choose Allow. Agent CLIs read the project settings they keep in those folders when they start. Mark Go Go does not scan or read other files in Documents and Downloads; it only reads and writes the workspace and documents you open. After an upgrade signed with the same certificate, macOS keeps the existing permission. The first upgrade from an older ad-hoc build, a certificate change, or an agent that opens Desktop or another protected folder may ask again.
 5. If you chose Don't Allow, open System Settings → Privacy & Security → Files and Folders → Mark Go Go and turn access back on. You can also add Mark Go Go to Full Disk Access to cover every location at once. If generation stays silent for 90 seconds, the app stops early and points you here.
 
 Open a folder of Markdown files to begin. GenUI is on by default. Signing details are in [macOS signing](docs/macos-signing.md).

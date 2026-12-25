@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestProbeListsDocumentsAndDownloads(t *testing.T) {
@@ -78,15 +79,20 @@ func TestStartDoesNotProbeDuringTests(t *testing.T) {
 
 func TestStartProbesAtMostOnce(t *testing.T) {
 	started = sync.Once{}
+	probeDone = make(chan struct{})
 	origSkip := skip
 	skip = func() bool { return false }
 	t.Cleanup(func() {
 		skip = origSkip
 		started = sync.Once{}
+		probeDone = make(chan struct{})
 	})
 	calls := 0
 	orig := startProbe
-	startProbe = func() { calls++ }
+	startProbe = func() {
+		calls++
+		close(probeDone)
+	}
 	t.Cleanup(func() { startProbe = orig })
 	Start()
 	Start()
@@ -94,6 +100,50 @@ func TestStartProbesAtMostOnce(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("Start probed %d times, want once", calls)
 	}
+}
+
+func TestWaitReturnsAfterTheProbeFinishes(t *testing.T) {
+	started = sync.Once{}
+	probeDone = make(chan struct{})
+	origSkip := skip
+	skip = func() bool { return false }
+	t.Cleanup(func() {
+		skip = origSkip
+		started = sync.Once{}
+		probeDone = make(chan struct{})
+	})
+	release := make(chan struct{})
+	probeStarted := make(chan struct{})
+	orig := startProbe
+	startProbe = func() {
+		close(probeStarted)
+		go func() {
+			<-release
+			close(probeDone)
+		}()
+	}
+	t.Cleanup(func() { startProbe = orig })
+	done := make(chan struct{})
+	go func() {
+		Wait()
+		close(done)
+	}()
+	<-probeStarted
+	select {
+	case <-done:
+		t.Fatal("Wait returned before the probe finished")
+	default:
+	}
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Wait did not return after the probe finished")
+	}
+}
+
+func TestWaitDoesNothingDuringTests(t *testing.T) {
+	Wait()
 }
 
 func TestFullDiskAccessURLOpensTheSystemPrivacyPane(t *testing.T) {

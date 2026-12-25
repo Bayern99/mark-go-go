@@ -32,6 +32,11 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+if [[ -n "$IMPORT_P12" && ! -f "$IMPORT_P12" ]]; then
+  echo "PKCS#12 file not found: ${IMPORT_P12}" >&2
+  exit 1
+fi
+
 if [[ -z "$WORKDIR" ]]; then
   WORKDIR=$(mktemp -d "${TMPDIR:-${HOME}/.cache}/mgg-setup-signing.XXXXXX")
   CREATED_WORKDIR=1
@@ -124,24 +129,43 @@ elif [[ -n "${KEYCHAIN_PASSWORD:-}" ]]; then
   security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
 fi
 
-if security find-identity -p codesigning "$KEYCHAIN" 2>/dev/null | grep -F "\"${CN}\"" >/dev/null; then
-  echo "A code-signing identity named ${CN} already exists in ${KEYCHAIN}." >&2
-  echo "If you are moving to another Mac or filling CI secrets, import the backup PKCS#12 with --import <p12>." >&2
-  echo "To replace the certificate, delete the existing identity first. A new certificate changes the designated requirement, and every installed copy of Mark Go Go will ask for folder permission again." >&2
-  exit 1
+if [[ "$KEYCHAIN" != *"login.keychain"* ]]; then
+  KEYCHAIN_SEARCH=()
+  while IFS= read -r line; do
+    line="${line//\"/}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    if [[ -n "$line" ]]; then
+      KEYCHAIN_SEARCH+=("$line")
+    fi
+  done < <(security list-keychains -d user)
+  already=0
+  for item in "${KEYCHAIN_SEARCH[@]}"; do
+    if [[ "$item" == "$KEYCHAIN" ]]; then
+      already=1
+      break
+    fi
+  done
+  if [[ "$already" != "1" ]]; then
+    security list-keychains -d user -s "$KEYCHAIN" "${KEYCHAIN_SEARCH[@]}"
+  fi
 fi
 
 if [[ -n "$IMPORT_P12" ]]; then
-  if [[ ! -f "$IMPORT_P12" ]]; then
-    echo "PKCS#12 file not found: ${IMPORT_P12}" >&2
-    exit 1
+  if [[ "$IMPORT_P12" == *.b64 ]]; then
+    base64 --decode < "$IMPORT_P12" > "$P12"
+  else
+    cp "$IMPORT_P12" "$P12"
   fi
-  cp "$IMPORT_P12" "$P12"
   chmod 600 "$P12"
   MARKGOGO_EXPORT_P12_PASS="$P12_PASSWORD"
   export MARKGOGO_EXPORT_P12_PASS
   openssl pkcs12 -in "$P12" -nokeys -passin "env:MARKGOGO_EXPORT_P12_PASS" | openssl x509 -out "$CERT"
   unset MARKGOGO_EXPORT_P12_PASS
+  CN=$(openssl x509 -in "$CERT" -noout -subject | sed -n 's/.*CN[[:space:]]*=[[:space:]]*//p')
+  CN="${CN%%/*}"
+  CN="${CN%%,*}"
+  CN="${CN%"${CN##*[![:space:]]}"}"
+  CN="${CN#"${CN%%[![:space:]]*}"}"
 else
   openssl req -x509 -newkey rsa:4096 -sha256 -days "$DAYS" -nodes \
     -keyout "$KEY" -out "$CERT" -config "$CONF"
@@ -151,6 +175,13 @@ else
   openssl pkcs12 -export -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1 \
     -inkey "$KEY" -in "$CERT" -out "$P12" -passout "env:MARKGOGO_EXPORT_P12_PASS"
   unset MARKGOGO_EXPORT_P12_PASS
+fi
+
+if security find-identity -p codesigning "$KEYCHAIN" 2>/dev/null | grep -F "\"${CN}\"" >/dev/null; then
+  echo "A code-signing identity named ${CN} already exists in ${KEYCHAIN}." >&2
+  echo "If you are moving to another Mac or filling CI secrets, import the backup PKCS#12 with --import <p12>." >&2
+  echo "To replace the certificate, delete the existing identity first. A new certificate changes the designated requirement, and every installed copy of Mark Go Go will ask for folder permission again." >&2
+  exit 1
 fi
 
 security import "$P12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -x -T /usr/bin/codesign

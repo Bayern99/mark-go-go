@@ -18,6 +18,7 @@ func TestSetupSigningCreatesAUsableIdentityInATemporaryKeychain(t *testing.T) {
 	keychain := filepath.Join(work, "mgg-sign.keychain-db")
 	password := "temp-keychain-password"
 	exportDir := filepath.Join(work, "export")
+	restoreUserKeychains(t)
 	cmd := exec.Command("bash", filepath.Join(root, "scripts", "setup-signing.sh"), "--yes")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(),
@@ -39,6 +40,9 @@ func TestSetupSigningCreatesAUsableIdentityInATemporaryKeychain(t *testing.T) {
 	t.Cleanup(func() {
 		_ = exec.Command("security", "delete-keychain", keychain).Run()
 	})
+	if !userKeychainListContains(t, keychain) {
+		t.Fatalf("temporary keychain %s is not on the user search list: %s", keychain, userKeychainList(t))
+	}
 	text := string(out)
 	if !strings.Contains(text, "MARKGOGO_SIGN_IDENTITY=Mark Go Go Local Signing") {
 		t.Fatalf("setup output = %s", text)
@@ -199,6 +203,7 @@ func TestSetupSigningImportsAnExistingPKCS12(t *testing.T) {
 	work2 := t.TempDir()
 	keychain2 := filepath.Join(work2, "mgg-sign.keychain-db")
 	exportDir2 := filepath.Join(work2, "export")
+	restoreUserKeychains(t)
 	cmd := exec.Command("bash", filepath.Join(root, "scripts", "setup-signing.sh"), "--yes", "--import", backup)
 	cmd.Dir = root
 	cmd.Env = setupSigningEnviron(work2, keychain2, password, exportDir2)
@@ -266,6 +271,103 @@ func TestSetupSigningDoesNotCreateTheExportDirBeforeConfirmation(t *testing.T) {
 	}
 }
 
+func TestSetupSigningRejectsAMissingImportBeforeCreatingAKeychain(t *testing.T) {
+	root := repoRoot(t)
+	work := t.TempDir()
+	keychain := filepath.Join(work, "mgg-sign.keychain-db")
+	exportDir := filepath.Join(work, "export")
+	missing := filepath.Join(work, "missing.p12")
+	restoreUserKeychains(t)
+	t.Cleanup(func() {
+		_ = exec.Command("security", "delete-keychain", keychain).Run()
+	})
+	cmd := exec.Command("bash", filepath.Join(root, "scripts", "setup-signing.sh"), "--yes", "--import", missing)
+	cmd.Dir = root
+	cmd.Env = setupSigningEnviron(work, keychain, "temp-keychain-password", exportDir)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("import of a missing file succeeded:\n%s", out)
+	}
+	if !strings.Contains(string(out), "PKCS#12 file not found") {
+		t.Fatalf("output = %s", out)
+	}
+	if _, err := os.Stat(exportDir); err == nil {
+		t.Fatal("export directory was created for a missing PKCS#12 file")
+	}
+	if _, err := os.Stat(keychain); err == nil {
+		t.Fatal("keychain was created for a missing PKCS#12 file")
+	}
+}
+
+func TestSetupSigningImportsABase64Backup(t *testing.T) {
+	root, work, keychain, password, exportDir := setupSigningEnv(t)
+	runSetupSigning(t, root, work, keychain, password, exportDir)
+	backup := filepath.Join(exportDir, "markgogo-sign.p12.b64")
+	work2 := t.TempDir()
+	keychain2 := filepath.Join(work2, "mgg-sign.keychain-db")
+	exportDir2 := filepath.Join(work2, "export")
+	restoreUserKeychains(t)
+	cmd := exec.Command("bash", filepath.Join(root, "scripts", "setup-signing.sh"), "--yes", "--import", backup)
+	cmd.Dir = root
+	cmd.Env = setupSigningEnviron(work2, keychain2, password, exportDir2)
+	out, err := cmd.CombinedOutput()
+	t.Cleanup(func() {
+		_ = exec.Command("security", "delete-keychain", keychain2).Run()
+	})
+	if err != nil {
+		t.Fatalf("base64 import: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "Imported the existing code-signing identity") {
+		t.Fatalf("import output = %s", out)
+	}
+}
+
+func TestSetupSigningImportUsesTheCertificateCommonName(t *testing.T) {
+	root := repoRoot(t)
+	work := t.TempDir()
+	restoreUserKeychains(t)
+	customCN := "Custom Org Signing"
+	keychain := filepath.Join(work, "custom.keychain-db")
+	password := "temp-keychain-password"
+	exportDir := filepath.Join(work, "export")
+	cmd := exec.Command("bash", filepath.Join(root, "scripts", "setup-signing.sh"), "--yes")
+	cmd.Dir = root
+	cmd.Env = setupSigningEnviron(work, keychain, password, exportDir)
+	for i, env := range cmd.Env {
+		if strings.HasPrefix(env, "MARKGOGO_SIGN_CN=") {
+			cmd.Env[i] = "MARKGOGO_SIGN_CN=" + customCN
+		}
+	}
+	out, err := cmd.CombinedOutput()
+	t.Cleanup(func() {
+		_ = exec.Command("security", "delete-keychain", keychain).Run()
+	})
+	if err != nil {
+		t.Fatalf("custom CN setup: %v\n%s", err, out)
+	}
+	p12 := filepath.Join(work, "setup", "signing.p12")
+	work2 := t.TempDir()
+	keychain2 := filepath.Join(work2, "mgg-sign.keychain-db")
+	exportDir2 := filepath.Join(work2, "export")
+	importCmd := exec.Command("bash", filepath.Join(root, "scripts", "setup-signing.sh"), "--yes", "--import", p12)
+	importCmd.Dir = root
+	importCmd.Env = setupSigningEnviron(work2, keychain2, password, exportDir2)
+	importOut, err := importCmd.CombinedOutput()
+	t.Cleanup(func() {
+		_ = exec.Command("security", "delete-keychain", keychain2).Run()
+	})
+	if err != nil {
+		t.Fatalf("custom CN import: %v\n%s", err, importOut)
+	}
+	text := string(importOut)
+	if !strings.Contains(text, "MARKGOGO_SIGN_IDENTITY="+customCN) {
+		t.Fatalf("import output used the wrong identity: %s", text)
+	}
+	if strings.Contains(text, "MARKGOGO_SIGN_IDENTITY=Mark Go Go Local Signing") {
+		t.Fatalf("import output kept the default identity: %s", text)
+	}
+}
+
 func setupSigningEnv(t *testing.T) (root, work, keychain, password, exportDir string) {
 	t.Helper()
 	root = repoRoot(t)
@@ -273,10 +375,56 @@ func setupSigningEnv(t *testing.T) (root, work, keychain, password, exportDir st
 	keychain = filepath.Join(work, "mgg-sign.keychain-db")
 	password = "temp-keychain-password"
 	exportDir = filepath.Join(work, "export")
+	restoreUserKeychains(t)
 	t.Cleanup(func() {
 		_ = exec.Command("security", "delete-keychain", keychain).Run()
 	})
 	return root, work, keychain, password, exportDir
+}
+
+func restoreUserKeychains(t *testing.T) {
+	t.Helper()
+	orig := userKeychainList(t)
+	t.Cleanup(func() {
+		args := append([]string{"list-keychains", "-d", "user", "-s"}, orig...)
+		if err := exec.Command("security", args...).Run(); err != nil {
+			t.Errorf("restore user keychain search list: %v", err)
+		}
+	})
+}
+
+func userKeychainList(t *testing.T) []string {
+	t.Helper()
+	out, err := exec.Command("security", "list-keychains", "-d", "user").Output()
+	if err != nil {
+		t.Fatalf("list-keychains: %v", err)
+	}
+	var list []string
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(strings.ReplaceAll(line, `"`, ""))
+		if line != "" {
+			list = append(list, line)
+		}
+	}
+	return list
+}
+
+func userKeychainListContains(t *testing.T, keychain string) bool {
+	t.Helper()
+	want, err := filepath.EvalSymlinks(keychain)
+	if err != nil {
+		want = keychain
+	}
+	for _, item := range userKeychainList(t) {
+		got, err := filepath.EvalSymlinks(item)
+		if err != nil {
+			got = item
+		}
+		if got == want || item == keychain {
+			return true
+		}
+	}
+	return false
 }
 
 func setupSigningCmd(root, work, keychain, password, exportDir string) *exec.Cmd {

@@ -2,10 +2,12 @@ package nativegenui
 
 import (
 	"errors"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Bayern99/mark-go-go/internal/folderaccess"
 	"github.com/Bayern99/mark-go-go/internal/genui"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
@@ -89,12 +91,18 @@ func chooseBackend(t *testing.T, app *ui.Tester, name string) {
 func TestTheDefaultPageGroupsBackendConnectionGenerationAndAdvanced(t *testing.T) {
 	p, _ := settingsPanel(t, workspace.DefaultSettings())
 	app := pageTester(p, "")
-	for _, heading := range []string{"Backend", "Connection", "Generation", "Privacy", "Advanced"} {
+	headings := []string{"Backend", "Connection", "Generation", "Advanced"}
+	wants := []string{"Model", "Test & Refresh"}
+	if runtime.GOOS == "darwin" {
+		headings = []string{"Backend", "Connection", "Generation", "Privacy", "Advanced"}
+		wants = append(wants, "Full Disk Access", "Open System Settings")
+	}
+	for _, heading := range headings {
 		if _, ok := app.AccessByRole(ui.RoleHeading, heading); !ok {
 			t.Fatalf("the default page has no %q group heading: %q", heading, app.Texts())
 		}
 	}
-	for _, want := range []string{"Model", "Test & Refresh", "Full Disk Access", "Open Settings"} {
+	for _, want := range wants {
 		if !app.HasText(want) {
 			t.Fatalf("the default page lacks %q: %q", want, app.Texts())
 		}
@@ -112,6 +120,21 @@ func TestTheDefaultPageGroupsBackendConnectionGenerationAndAdvanced(t *testing.T
 		if _, ok := app.AccessByRole(ui.RoleRadio, name); !ok {
 			t.Fatalf("the 2×2 backend cards lack %q: %q", name, app.Texts())
 		}
+	}
+}
+
+func TestPrivacyButtonOpensSystemSettings(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("Full Disk Access is a macOS settings entry")
+	}
+	p, _ := settingsPanel(t, workspace.DefaultSettings())
+	app := pageTester(p, "")
+	if err := app.Click("Open System Settings"); err != nil {
+		t.Fatal(err)
+	}
+	opened := app.OpenedURLs()
+	if len(opened) != 1 || opened[0] != folderaccess.FullDiskAccessURL {
+		t.Fatalf("opened URLs = %v, want %q", opened, folderaccess.FullDiskAccessURL)
 	}
 }
 

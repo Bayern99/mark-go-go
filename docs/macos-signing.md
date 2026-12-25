@@ -4,19 +4,20 @@ Mark Go Go does not use an Apple Developer ID. A local self-signed code-signing 
 
 ## One-time setup
 
-On the Mac that builds or releases the app:
+On the Mac that builds the app:
 
 ```sh
 scripts/setup-signing.sh
 ```
 
-The script creates a certificate named `Mark Go Go Local Signing`, imports it into the login keychain, and prints a base64 PKCS#12 blob plus its password. Store both as GitHub Actions secrets:
+The script shows the identity name and target keychain, then asks for confirmation. Pass `--yes` to skip the prompt. It creates a certificate named `Mark Go Go Local Signing`, imports it into the login keychain unless `MARKGOGO_SIGN_KEYCHAIN` points at another file, and writes the PKCS#12 blob and password to `0600` files. It prints those paths and:
 
-- `MARKGOGO_SIGN_P12`
-- `MARKGOGO_SIGN_P12_PASSWORD`
-- `MARKGOGO_SIGN_IDENTITY` (optional; defaults to `Mark Go Go Local Signing`)
+```sh
+gh secret set MARKGOGO_SIGN_P12 < ~/.cache/markgogo-signing/markgogo-sign.p12.b64
+gh secret set MARKGOGO_SIGN_P12_PASSWORD < ~/.cache/markgogo-signing/markgogo-sign.p12.password
+```
 
-Do not commit the certificate, private key, or PKCS#12 file.
+Store `MARKGOGO_SIGN_IDENTITY` as well if the identity is not the default name. Do not commit the certificate, private key, or PKCS#12 file. Delete the export files after the secrets are stored.
 
 Then build with the identity:
 
@@ -33,4 +34,4 @@ Private experiment bundles should still be launched from a shell by running the 
 
 ## Release builds
 
-The release workflow imports `MARKGOGO_SIGN_P12` into a temporary keychain when the secret is present, signs the app, and deletes the keychain afterwards. If the secret is missing, the workflow falls back to ad-hoc signing and prints a warning.
+The release workflow builds a signed candidate, runs `scripts/release-check.sh`, and uploads the DMG as a workflow artifact. It does not create a GitHub Release. When `MARKGOGO_SIGN_P12` is present, the workflow imports it into a temporary keychain and deletes the keychain and PKCS#12 file afterwards. If the secret is missing, including on fork pull requests, the workflow falls back to ad-hoc signing and prints a warning.

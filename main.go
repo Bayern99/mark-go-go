@@ -102,7 +102,6 @@ func main() {
 	if dir := strings.TrimSpace(os.Getenv(ipc.UserDataEnv)); dir != "" {
 		mygo.App.SetPath(mygo.PathUserData, dir)
 	}
-	folderaccess.Start()
 	host := workspace.NewService()
 	host.SetAutosave(documentAutosave)
 	configureReadBench(host)
@@ -179,6 +178,13 @@ func main() {
 	mygo.App.WhenReady(func() {
 		mygo.App.SetMenu(buildMenu(host, nativeui.ProfilePluginEnabled(host.UserDataDir(), "genui")))
 		workspace.ApplyNativeEditMenu(false, false)
+		if nativeui.ProfilePluginEnabled(host.UserDataDir(), "genui") {
+			if settings, err := host.GetSettings(); err == nil {
+				if id, _ := settings.GenUI.Active(); id != "" {
+					folderaccess.Start()
+				}
+			}
+		}
 	})
 	err := mygo.App.Run()
 	research.Close()

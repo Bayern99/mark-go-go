@@ -1,11 +1,14 @@
 package appsign
 
 import (
+	"encoding/binary"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -22,6 +25,7 @@ type Options struct {
 	Stderr   io.Writer
 	LookPath func(string) (string, error)
 	Run      func(name string, args ...string) error
+	Output   func(name string, args ...string) ([]byte, error)
 }
 
 func IdentityFromEnv() string {
@@ -56,6 +60,11 @@ func Resolve(opts Options) Options {
 			return cmd.Run()
 		}
 	}
+	if opts.Output == nil {
+		opts.Output = func(name string, args ...string) ([]byte, error) {
+			return exec.Command(name, args...).Output()
+		}
+	}
 	return opts
 }
 
@@ -66,7 +75,11 @@ func SignApp(app string, opts Options) error {
 		identity = "-"
 		fmt.Fprintln(opts.Stderr, AdHocWarn)
 	} else {
-		identity = resolveIdentity(identity, opts.Keychain)
+		resolved, err := resolveIdentity(identity, opts.Keychain, opts)
+		if err != nil {
+			return err
+		}
+		identity = resolved
 	}
 	if _, err := opts.LookPath("codesign"); err != nil {
 		if identity != "-" {
@@ -89,30 +102,48 @@ func SignApp(app string, opts Options) error {
 	return nil
 }
 
-func resolveIdentity(identity, keychain string) string {
+func resolveIdentity(identity, keychain string, opts Options) (string, error) {
 	if isSHA1(identity) {
-		return identity
+		return identity, nil
+	}
+	if _, err := opts.LookPath("security"); err != nil {
+		return identity, nil
 	}
 	args := []string{"find-identity", "-p", "codesigning"}
 	if keychain != "" {
 		args = append(args, keychain)
 	}
-	out, err := exec.Command("security", args...).Output()
+	out, err := opts.Output("security", args...)
 	if err != nil {
-		return identity
+		return identity, nil
 	}
+	needle := `"` + identity + `"`
+	var hashes []string
+	seen := map[string]bool{}
 	for _, line := range strings.Split(string(out), "\n") {
-		if !strings.Contains(line, `"`+identity+`"`) && !strings.Contains(line, identity) {
+		if !strings.Contains(line, needle) {
 			continue
 		}
-		fields := strings.Fields(line)
-		for _, field := range fields {
-			if isSHA1(field) {
-				return field
+		for _, field := range strings.Fields(line) {
+			if !isSHA1(field) {
+				continue
 			}
+			key := strings.ToUpper(field)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			hashes = append(hashes, field)
 		}
 	}
-	return identity
+	switch len(hashes) {
+	case 0:
+		return identity, nil
+	case 1:
+		return hashes[0], nil
+	default:
+		return "", fmt.Errorf("multiple code-signing identities named %s", identity)
+	}
 }
 
 func isSHA1(value string) bool {
@@ -139,10 +170,11 @@ func nestedCode(app string) ([]string, error) {
 	roots := []string{
 		filepath.Join(app, "Contents", "Resources"),
 		filepath.Join(app, "Contents", "Frameworks"),
+		filepath.Join(app, "Contents", "PlugIns"),
 	}
-	var files []string
+	var files, bundles []string
 	for _, root := range roots {
-		info, err := os.Stat(root)
+		info, err := os.Lstat(root)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
@@ -156,7 +188,13 @@ func nestedCode(app string) ([]string, error) {
 			if err != nil {
 				return err
 			}
+			if d.Type()&fs.ModeSymlink != 0 {
+				return nil
+			}
 			if d.IsDir() {
+				if path != root && isBundle(path) {
+					bundles = append(bundles, path)
+				}
 				return nil
 			}
 			ok, err := isMachO(path)
@@ -172,7 +210,46 @@ func nestedCode(app string) ([]string, error) {
 			return nil, err
 		}
 	}
-	return files, nil
+	var nested []string
+	nested = append(nested, files...)
+	for _, bundle := range bundles {
+		if bundleContainsCode(bundle, files) {
+			nested = append(nested, bundle)
+		}
+	}
+	sort.SliceStable(nested, func(i, j int) bool {
+		di := strings.Count(nested[i], string(os.PathSeparator))
+		dj := strings.Count(nested[j], string(os.PathSeparator))
+		if di != dj {
+			return di > dj
+		}
+		return nested[i] < nested[j]
+	})
+	return nested, nil
+}
+
+func bundleContainsCode(bundle string, files []string) bool {
+	prefix := bundle + string(os.PathSeparator)
+	for _, file := range files {
+		if strings.HasPrefix(file, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isBundle(dir string) bool {
+	switch strings.ToLower(filepath.Ext(dir)) {
+	case ".app", ".appex", ".bundle", ".framework", ".plugin", ".xpc":
+	default:
+		return false
+	}
+	for _, plist := range []string{"Contents/Info.plist", "Resources/Info.plist", "Info.plist"} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(plist))); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func isMachO(path string) (bool, error) {
@@ -181,19 +258,25 @@ func isMachO(path string) (bool, error) {
 		return false, err
 	}
 	defer f.Close()
-	var magic [4]byte
-	n, err := f.Read(magic[:])
+	var head [8]byte
+	n, err := io.ReadFull(f, head[:])
 	if err != nil && n < 4 {
 		return false, nil
 	}
+	magic := binary.BigEndian.Uint32(head[:4])
 	switch magic {
-	case [4]byte{0xfe, 0xed, 0xfa, 0xce},
-		[4]byte{0xce, 0xfa, 0xed, 0xfe},
-		[4]byte{0xfe, 0xed, 0xfa, 0xcf},
-		[4]byte{0xcf, 0xfa, 0xed, 0xfe},
-		[4]byte{0xca, 0xfe, 0xba, 0xbe},
-		[4]byte{0xbe, 0xba, 0xfe, 0xca}:
+	case 0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe:
 		return true, nil
+	case 0xcafebabe, 0xcafebabf:
+	default:
+		return false, nil
 	}
-	return false, nil
+	if n < 8 {
+		return false, nil
+	}
+	nfat := binary.BigEndian.Uint32(head[4:])
+	if magic == 0xcafebabe && nfat >= 20 {
+		return false, nil
+	}
+	return true, nil
 }

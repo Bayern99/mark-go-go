@@ -11,18 +11,25 @@ import (
 )
 
 func TestSetupSigningCreatesAUsableIdentityInATemporaryKeychain(t *testing.T) {
+	t.Setenv("MARKGOGO_SIGN_CN", "")
+	t.Setenv("MARKGOGO_SIGN_DAYS", "")
 	root := repoRoot(t)
 	work := t.TempDir()
 	keychain := filepath.Join(work, "mgg-sign.keychain-db")
 	password := "temp-keychain-password"
-	cmd := exec.Command("bash", filepath.Join(root, "scripts", "setup-signing.sh"))
+	exportDir := filepath.Join(work, "export")
+	cmd := exec.Command("bash", filepath.Join(root, "scripts", "setup-signing.sh"), "--yes")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(),
+		"PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+		"MARKGOGO_SIGN_CN=",
+		"MARKGOGO_SIGN_DAYS=",
 		"MARKGOGO_SIGN_WORKDIR="+filepath.Join(work, "setup"),
 		"MARKGOGO_SIGN_KEEP_WORKDIR=1",
 		"MARKGOGO_SIGN_KEYCHAIN="+keychain,
 		"MARKGOGO_SIGN_KEYCHAIN_PASSWORD="+password,
 		"MARKGOGO_SIGN_P12_PASSWORD=temp-p12-password",
+		"MARKGOGO_SIGN_EXPORT_DIR="+exportDir,
 		"TMPDIR="+work,
 	)
 	out, err := cmd.CombinedOutput()
@@ -36,8 +43,30 @@ func TestSetupSigningCreatesAUsableIdentityInATemporaryKeychain(t *testing.T) {
 	if !strings.Contains(text, "MARKGOGO_SIGN_IDENTITY=Mark Go Go Local Signing") {
 		t.Fatalf("setup output = %s", text)
 	}
-	if !strings.Contains(text, "MARKGOGO_SIGN_P12<<EOF") {
-		t.Fatalf("setup output missing p12 export: %s", text)
+	if strings.Contains(text, "temp-p12-password") || strings.Contains(text, "MARKGOGO_SIGN_P12<<EOF") {
+		t.Fatalf("setup output leaked the p12 or password: %s", text)
+	}
+	p12Path := filepath.Join(exportDir, "markgogo-sign.p12.b64")
+	passPath := filepath.Join(exportDir, "markgogo-sign.p12.password")
+	if !strings.Contains(text, p12Path) || !strings.Contains(text, passPath) {
+		t.Fatalf("setup output missing export paths: %s", text)
+	}
+	if !strings.Contains(text, "gh secret set MARKGOGO_SIGN_P12 <") || !strings.Contains(text, "gh secret set MARKGOGO_SIGN_P12_PASSWORD <") {
+		t.Fatalf("setup output missing secret instructions: %s", text)
+	}
+	info, err := os.Stat(p12Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("p12 export mode = %o, want 0600", info.Mode().Perm())
+	}
+	info, err = os.Stat(passPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("password export mode = %o, want 0600", info.Mode().Perm())
 	}
 	ident := exec.Command("security", "find-identity", "-p", "codesigning", keychain)
 	identOut, err := ident.CombinedOutput()

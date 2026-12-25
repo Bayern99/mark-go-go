@@ -1,7 +1,7 @@
-//go:build e2e
+//go:build e2e || readbench
 
 package folderaccess
 
 func init() {
-	skip = func() bool { return true }
+	skipBuild = func() bool { return true }
 }

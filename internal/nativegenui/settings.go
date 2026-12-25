@@ -2,6 +2,7 @@ package nativegenui
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -10,7 +11,6 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -38,7 +38,7 @@ const (
 	diskAccessTitle    = "Full Disk Access"
 	diskAccessNote     = "Lets generation read agent workspace folders without extra prompts."
 	diskAccessKeywords = "full disk access privacy documents downloads desktop folder permission"
-	diskAccessButton   = "Open Settings"
+	diskAccessButton   = "Open System Settings"
 )
 
 func (p *panel) settingsPage() nativeui.SettingsPage {
@@ -93,7 +93,7 @@ func (p *panel) drawSettingsPage(q nativeui.SettingsQuery) {
 		showLogin := p.signInRowShown(id, info) && q.Match("Sign in in Terminal", login, loginKeywords)
 		showCommand := id != "" && q.Match("Agent command", "The command the backend runs.", commandKeywords)
 		showArgs := id != "" && id != genui.BackendPi && q.Match("Arguments", "The arguments that make the command speak ACP.", argumentsKeywords)
-		showDisk := q.Match(diskAccessTitle, diskAccessNote, diskAccessKeywords)
+		showDisk := runtime.GOOS == "darwin" && q.Match(diskAccessTitle, diskAccessNote, diskAccessKeywords)
 		if q.Active() && !showBackend && !showModel && !showEffort && !showRefresh && !showLogin && !showCommand && !showArgs && !showDisk {
 			return
 		}
@@ -461,13 +461,14 @@ func connectionDescription(state *backendStatus, backend genui.Backend) string {
 }
 
 func (p *panel) drawPrivacy(showDisk bool) {
-	if !showDisk {
+	if runtime.GOOS != "darwin" || !showDisk {
 		return
 	}
+	c := ui.Current()
 	portrait.SettingsCardGroup(privacyTitle, func(rows *portrait.Rows) {
 		rows.Row(portrait.RowSpec{Title: diskAccessTitle, Description: diskAccessNote}, func() {
 			portrait.SecondaryButton(diskAccessButton, diskAccessButton).OnClick(func() {
-				_ = mygo.Shell.OpenExternal(folderaccess.FullDiskAccessURL)
+				c.OpenURL(folderaccess.FullDiskAccessURL)
 			})
 		})
 	})

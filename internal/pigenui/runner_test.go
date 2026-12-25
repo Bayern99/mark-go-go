@@ -363,7 +363,7 @@ func TestTheTurnAsksForTheModelBeforeItSendsThePrompt(t *testing.T) {
 func TestPiIgnoresTheACPPromptIdleTimeout(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "fixture.log")
 	cfg := testConfig(t, logPath)
-	cfg.Env = append(cfg.Env, "MGO_FIXTURE_PROMPT_DELAY_MS=250")
+	cfg.Env = append(cfg.Env, "MGO_FIXTURE_PROMPT_DELAY_MS=400")
 	cfg.Timeout = 2 * time.Second
 	result, _, err := runTurn(t, cfg, genui.Turn{Dir: turnDir(t), Prompt: "Write the view."})
 	if err != nil {

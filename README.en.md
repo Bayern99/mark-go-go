@@ -88,7 +88,7 @@ Each workspace can use one of 16 Spaces drawn from traditional Chinese Wu Xing c
 
 Download `mark-go-go-<version>-arm64.dmg` from [Releases](https://github.com/Bayern99/mark-go-go/releases) and drag the app into Applications.
 
-The package uses a stable local self-signed certificate and Apple has not notarized it. macOS blocks the first launch. Open System Settings, go to Privacy & Security, and choose Open Anyway. One-time signing setup is in [macOS signing](docs/macos-signing.md).
+A local or release build can use a stable self-signed certificate after the one-time signing setup. Apple has not notarized it. macOS blocks the first launch. Open System Settings, go to Privacy & Security, and choose Open Anyway. See [macOS signing](docs/macos-signing.md).
 
 Open a folder of Markdown files to begin. GenUI is on by default. Running it requires at least one agent CLI installed and signed in locally. See [GenUI backends](docs/genui/backends.en.md).
 

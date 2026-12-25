@@ -1,20 +1,45 @@
 package folderaccess
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+
+	"github.com/egoist/mygo"
 )
 
-var skip = func() bool {
-	return testing.Testing()
+const FullDiskAccessURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+
+var skipBuild = func() bool { return false }
+
+var listDir = probeDir
+
+var probe = Probe
+
+var startProbe = func() {
+	go probe(os.UserHomeDir)
+}
+
+func skip() bool {
+	if skipBuild() || testing.Testing() {
+		return true
+	}
+	if runtime.GOOS != "darwin" {
+		return true
+	}
+	if mygo.IsDev() || !mygo.App.IsPackaged() {
+		return true
+	}
+	return false
 }
 
 func Start() {
 	if skip() {
 		return
 	}
-	go Probe(os.UserHomeDir)
+	startProbe()
 }
 
 func Probe(homeDir func() (string, error)) {
@@ -22,9 +47,20 @@ func Probe(homeDir func() (string, error)) {
 	if err != nil || home == "" {
 		return
 	}
-	for _, name := range []string{"Documents", "Downloads", "Desktop"} {
-		_, _ = os.ReadDir(filepath.Join(home, name))
+	for _, name := range []string{"Documents", "Downloads"} {
+		_ = listDir(filepath.Join(home, name))
 	}
 }
 
-const FullDiskAccessURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+func probeDir(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.Readdirnames(1)
+	if err == io.EOF {
+		return nil
+	}
+	return err
+}

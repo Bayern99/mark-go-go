@@ -81,6 +81,7 @@ type fakeSpec struct {
 	OutSize                      int64                   `json:"outSize"`
 	OutSymlink                   string                  `json:"outSymlink"`
 	Hang                         bool                    `json:"hang"`
+	HangNew                      bool                    `json:"hangNew"`
 	PromptUpdates                []string                `json:"promptUpdates"`
 	HoldPipes                    bool                    `json:"holdPipes"`
 	AnswerCancel                 bool                    `json:"answerCancel"`
@@ -274,6 +275,12 @@ func runFakeAgent() {
 				"authMethods":       []any{},
 			}})
 		case msg.ID != nil && msg.Method == "session/new":
+			if spec.HangNew {
+				logf(map[string]any{"type": "silent", "method": "session/new"})
+				for in.Scan() {
+				}
+				os.Exit(0)
+			}
 			var params struct {
 				CWD string `json:"cwd"`
 			}
@@ -1784,14 +1791,16 @@ func TestGenerateTimeout(t *testing.T) {
 }
 
 func TestPromptIdleFailsWhenOnlyConfigUpdatesArrive(t *testing.T) {
-	err := promptIdleRun(t, []string{"config_option_update", "available_commands_update"}, 150*time.Millisecond, 2*time.Second)
+	err := promptIdleRun(t, []string{"config_option_update", "available_commands_update", "user_message_chunk"}, 150*time.Millisecond, 2*time.Second)
 	f := failureFrom(t, err)
 	want := PromptIdleFailure()
 	if f.Kind != want.Kind || f.Message != want.Message || f.Hint != want.Hint {
 		t.Fatalf("failure = %+v, want %+v", f, want.GenerateFailure)
 	}
-	if !strings.Contains(f.Message, "folder access") || !strings.Contains(f.Hint, "Full Disk Access") {
-		t.Fatalf("foreground copy = %q %q", f.Message, f.Hint)
+	if runtime.GOOS == "darwin" {
+		if !strings.Contains(f.Message, "folder access") || !strings.Contains(f.Hint, "Full Disk Access") || !strings.Contains(f.Hint, "System Settings") {
+			t.Fatalf("foreground copy = %q %q", f.Message, f.Hint)
+		}
 	}
 }
 
@@ -1807,6 +1816,60 @@ func TestPromptIdleDoesNotFireAfterUsageOrThought(t *testing.T) {
 				t.Fatalf("failure = %+v, want the generation timeout", f)
 			}
 		})
+	}
+}
+
+func TestPromptIdleKeepsActivityNotedBeforeArm(t *testing.T) {
+	beforeArmPromptWatch = func(r *turnRunner) {
+		r.notePromptActivity()
+	}
+	t.Cleanup(func() { beforeArmPromptWatch = nil })
+	err := promptIdleRun(t, nil, 150*time.Millisecond, 400*time.Millisecond)
+	f := failureFrom(t, err)
+	if f.Message == PromptIdleFailure().Message {
+		t.Fatalf("activity noted before arm still triggered the idle folder-access failure: %+v", f)
+	}
+	if f.Kind != genui.FailTimeout || f.Message != "Generation timed out after 400ms." {
+		t.Fatalf("failure = %+v, want the generation timeout", f)
+	}
+}
+
+func TestPromptIdleFailsWhenSessionNewHangs(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "fake.log")
+	specData, err := json.Marshal(fakeSpec{HangNew: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewPath, sentinel := writeSentinelView(t)
+	job := GenerationJob{
+		Req:                   genui.GenerateRequest{Text: "hello", Mode: "full", Format: "{}"},
+		AgentCommand:          os.Args[0],
+		Model:                 "gemini-3.8-flash",
+		ViewPath:              viewPath,
+		Timeout:               2 * time.Second,
+		PromptActivityTimeout: 150 * time.Millisecond,
+		Env: append(os.Environ(),
+			fakeAgentEnv+"=1",
+			fakeSpecEnv+"="+string(specData),
+			fakeLogEnv+"="+logPath,
+		),
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- RunGeneration(context.Background(), job, func(genui.GenerateProgress) error { return nil })
+	}()
+	waitForLog(t, logPath, "session/new")
+	select {
+	case err = <-errCh:
+	case <-time.After(10 * time.Second):
+		t.Fatal("RunGeneration never returned")
+	}
+	sentinelKept(t, viewPath, sentinel)
+	f := failureFrom(t, err)
+	want := PromptIdleFailure()
+	if f.Kind != want.Kind || f.Message != want.Message || f.Hint != want.Hint {
+		t.Fatalf("failure = %+v, want %+v", f, want.GenerateFailure)
 	}
 }
 

@@ -578,6 +578,10 @@ type place struct {
 	pressable                              int
 }
 
+func (at place) inner() place {
+	return place{form: at.form, pressable: at.pressable, tableCell: at.tableCell}
+}
+
 type treatment struct {
 	subtitle   bool
 	subtitleFn func() bool
@@ -1830,7 +1834,8 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 			})
 		})
 	case "Card":
-		inner := place{compact: true, nested: true, card: true, form: at.form, pressable: at.pressable}
+		inner := at.inner()
+		inner.compact, inner.nested, inner.card = true, true, true
 		g := portrait.GenUI
 		card := ui.Column().Key(path).Ref(&r.state(path).frame).Style(mygostyle.Dynamic(func() mygostyle.Attr {
 			tok := portrait.TokensOf(c)
@@ -2098,7 +2103,9 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 			for i, part := range flatten(run, nil) {
 				partPath := path + "/" + strconv.Itoa(i)
 				if _, ok := part.(*openuilang.Element); ok {
-					r.piece(part, partPath, depth, place{compact: true, row: true, form: at.form, pressable: at.pressable}, treatment{})
+					inner := at.inner()
+					inner.compact, inner.row = true, true
+					r.piece(part, partPath, depth, inner, treatment{})
 					continue
 				}
 				text, ok := part.(string)
@@ -2285,9 +2292,27 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		} else {
 			box.Children(func() { r.stack(items, path, depth, inner, gap, false) })
 		}
+	case "Grid":
+		inner := at.inner()
+		inner.compact, inner.nested = true, true
+		columns := 2
+		if n, ok := p.number("columns"); ok {
+			columns = min(12, max(1, int(n+0.5)))
+		}
+		gap := p.space("gap", groupGap)
+		grid := ui.Box().Key(path).Style(mygostyle.MinWidth(0), mygostyle.Gap(gap), mygostyle.Columns(mygostyle.Repeat(columns, mygostyle.Fr(1))))
+		if at.row {
+			grid.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare))
+		}
+		grid.Children(func() {
+			for i, item := range flatten(p.value("children"), nil) {
+				r.piece(item, path+"/"+strconv.Itoa(i), depth, inner, treatment{})
+			}
+		})
 	case "Card":
 		g := portrait.GenUI
-		inner := place{compact: true, nested: true, card: true, form: at.form, pressable: at.pressable, tableCell: at.tableCell}
+		inner := at.inner()
+		inner.compact, inner.nested, inner.card = true, true, true
 		_, gapped := p.number("gap")
 		card := ui.Column().Key(path).Style(flexAttr(p), mygostyle.Padding(p.space("padding", g.CardPadding)), mygostyle.Radius(g.CardRadius))
 		if at.row {
@@ -2322,7 +2347,16 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		r.list(props{}, []any{e}, path, depth, at)
 	case "Source":
 		if at.tableCell {
-			r.stack(p.value("children"), path, depth, at, tightGap, false)
+			items := flatten(p.value("children"), nil)
+			if at.row && len(items) > 1 {
+				ui.Column().Key(path).Style(mygostyle.MinWidth(0)).Children(func() {
+					inner := at
+					inner.row = false
+					r.stack(items, path, depth, inner, tightGap, false)
+				})
+				return
+			}
+			r.stack(items, path, depth, at, tightGap, false)
 			return
 		}
 		r.sourceStatic(e, p, path, depth, at, as)
@@ -2618,7 +2652,8 @@ func (r *Reading) list(p props, items []any, path string, depth int, at place) {
 					body.Style(mygostyle.Padding(0, 0, 18, 0))
 				}
 				body.Children(func() {
-					inner := place{compact: true, nested: true, form: at.form, pressable: at.pressable, tableCell: at.tableCell}
+					inner := at.inner()
+					inner.compact, inner.nested = true, true
 					if kind(item) == "ListItem" {
 						r.listItem(item.(*openuilang.Element), itemPath, depth, inner)
 						return
@@ -2644,7 +2679,9 @@ func (r *Reading) listItem(e *openuilang.Element, path string, depth int, at pla
 		}
 		if len(children) > 0 {
 			ui.Column().Key("children").Style(mygostyle.Padding(6, 0, 0, 0), mygostyle.MinWidth(0)).Children(func() {
-				r.stack(children, path, depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable, tableCell: at.tableCell}, innerGap, false)
+				inner := at.inner()
+				inner.compact, inner.nested = true, true
+				r.stack(children, path, depth, inner, innerGap, false)
 			})
 		}
 	})

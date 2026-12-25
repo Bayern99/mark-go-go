@@ -154,6 +154,7 @@ type cellSourceVisit struct {
 	el        *openuilang.Element
 	inCell    bool
 	inPopover bool
+	owner     string
 }
 
 func tableCellSource(root *openuilang.Element) []string {
@@ -178,7 +179,7 @@ func tableCellSource(root *openuilang.Element) []string {
 			if v.StatementID != "" {
 				owner = v.StatementID
 			}
-			key := cellSourceVisit{v, inCell, inPopover}
+			key := cellSourceVisit{v, inCell, inPopover, owner}
 			if seen[key] {
 				return
 			}
@@ -196,16 +197,12 @@ func tableCellSource(root *openuilang.Element) []string {
 			if v.Type == "Source" && inCell && !inPopover {
 				name := owner
 				if name == "" {
-					name = v.StatementID
-				}
-				if name == "" {
 					name = "Table"
 				}
 				if !listed[name] {
 					listed[name] = true
 					found = append(found, name)
 				}
-				return
 			}
 			if v.Type == "Popover" {
 				walk(v.Props.Values["trigger"], inCell, inPopover, owner)

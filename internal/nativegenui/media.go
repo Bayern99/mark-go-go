@@ -105,6 +105,8 @@ func (r *Reading) mediaSlot(k slotKey, slot *slotState, depth int, at place) {
 			return mygostyle.Of(attrs...)
 		}))
 		strip.Children(func() {
+			inner := at.inner()
+			inner.compact, inner.nested = true, true
 			ui.For(slot.childKeys, func(ck slotKey) slotKey { return ck }, func(ck slotKey) {
 				ui.Column().Key(ck.path+"#slide").Style(
 					mygostyle.NoShrink(true),
@@ -117,7 +119,7 @@ func (r *Reading) mediaSlot(k slotKey, slot *slotState, depth int, at place) {
 						return mygostyle.Px(width)
 					}),
 				).Children(func() {
-					r.pieceSlot(ck, depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, treatment{})
+					r.pieceSlot(ck, depth, inner, treatment{})
 				})
 			})
 		})
@@ -136,11 +138,14 @@ func (r *Reading) mediaSlot(k slotKey, slot *slotState, depth int, at place) {
 			anchor.Style(mygostyle.AlignSelf(mygostyle.End))
 		}
 		triggerSlot := r.slots[path+"/trigger"]
+		triggerAt := at.inner()
+		triggerAt.compact, triggerAt.row = true, true
+		triggerAt.pressable = at.pressable + 1
 		anchor.Children(func() {
 			if triggerSlot != nil {
-				r.spanSlots(triggerSlot, depth, place{compact: true, row: true, form: at.form, pressable: at.pressable + 1}, func() float32 { return 0 }, func() bool { return false }, treatment{})
+				r.spanSlots(triggerSlot, depth, triggerAt, func() float32 { return 0 }, func() bool { return false }, treatment{})
 			} else {
-				r.stack(initP.value("trigger"), path+"/trigger", depth, place{compact: true, row: true, form: at.form, pressable: at.pressable + 1}, 0, false)
+				r.stack(initP.value("trigger"), path+"/trigger", depth, triggerAt, 0, false)
 			}
 		})
 		anchor.OnClick(func() {
@@ -151,10 +156,13 @@ func (r *Reading) mediaSlot(k slotKey, slot *slotState, depth int, at place) {
 		contentSlot := r.slots[path+"/content"]
 		portrait.Popover(anchor, openSig, func() {
 			ui.Column().Style(mygostyle.Padding(14), mygostyle.MaxWidth(320), mygostyle.MinWidth(0)).Children(func() {
+				contentAt := at.inner()
+				contentAt.compact, contentAt.nested = true, true
+				contentAt.tableCell = false
 				if contentSlot != nil {
-					r.spanSlots(contentSlot, depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, func() float32 { return groupGap }, func() bool { return true }, treatment{})
+					r.spanSlots(contentSlot, depth, contentAt, func() float32 { return groupGap }, func() bool { return true }, treatment{})
 				} else {
-					r.stack(initP.value("content"), path+"/content", depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, groupGap, true)
+					r.stack(initP.value("content"), path+"/content", depth, contentAt, groupGap, true)
 				}
 			})
 		})
@@ -193,10 +201,12 @@ func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth
 			strip.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare))
 		}
 		strip.Children(func() {
+			inner := at.inner()
+			inner.compact, inner.nested = true, true
 			for i, item := range flatten(p.value("children"), nil) {
 				itemPath := path + "/" + strconv.Itoa(i)
 				ui.Column().Key(itemPath+"#slide").Style(mygostyle.Width(width), mygostyle.NoShrink(true)).Children(func() {
-					r.piece(item, itemPath, depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, treatment{})
+					r.piece(item, itemPath, depth, inner, treatment{})
 				})
 			}
 		})
@@ -211,8 +221,11 @@ func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth
 		if at.end {
 			anchor.Style(mygostyle.AlignSelf(mygostyle.End))
 		}
+		triggerAt := at.inner()
+		triggerAt.compact, triggerAt.row = true, true
+		triggerAt.pressable = at.pressable + 1
 		anchor.Children(func() {
-			r.stack(p.value("trigger"), path+"/trigger", depth, place{compact: true, row: true, form: at.form, pressable: at.pressable + 1, tableCell: at.tableCell}, 0, false)
+			r.stack(p.value("trigger"), path+"/trigger", depth, triggerAt, 0, false)
 		})
 		anchor.OnClick(func() {
 			next := !openSig.Peek()
@@ -221,7 +234,10 @@ func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth
 		})
 		portrait.Popover(anchor, openSig, func() {
 			ui.Column().Style(mygostyle.Padding(14), mygostyle.MaxWidth(320), mygostyle.MinWidth(0)).Children(func() {
-				r.stack(p.value("content"), path+"/content", depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, groupGap, true)
+				contentAt := at.inner()
+				contentAt.compact, contentAt.nested = true, true
+				contentAt.tableCell = false
+				r.stack(p.value("content"), path+"/content", depth, contentAt, groupGap, true)
 			})
 		})
 	default:
@@ -445,6 +461,11 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 	if len(columns) == 0 {
 		return
 	}
+	for i := range rows {
+		for j := range rows[i] {
+			rows[i][j] = unwrapTableCellSource(rows[i][j])
+		}
+	}
 	cell := func(row []any, column int) any {
 		if column < len(row) {
 			return row[column]
@@ -488,7 +509,7 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 				switch value.(type) {
 				case string, float64, nil:
 				default:
-					if _, ok := tableCellSourceText(value); !ok {
+					if _, ok := tableTextElement(value); !ok {
 						sortable[i] = false
 					}
 				}
@@ -632,10 +653,10 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 			collator := collate.New(language.English, collate.Numeric, collate.IgnoreCase)
 			slices.SortStableFunc(order, func(a, b int) int {
 				x, y := cell(rows[a], sortCol), cell(rows[b], sortCol)
-				if text, ok := tableCellSourceText(x); ok {
+				if text, ok := tableTextElement(x); ok {
 					x = text
 				}
-				if text, ok := tableCellSourceText(y); ok {
+				if text, ok := tableTextElement(y); ok {
 					y = text
 				}
 				left, leftNumber := x.(float64)
@@ -701,7 +722,9 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 					st.whole = r.fitted(text, st).whole
 					r.prose(text, st, at.pressable)
 				case flowingCell:
-					r.piece(value, atPath, depth, place{compact: true, nested: true, end: numeric[i], tableCell: true, form: at.form, pressable: at.pressable}, treatment{})
+					cellPlace := at.inner()
+					cellPlace.compact, cellPlace.nested, cellPlace.tableCell, cellPlace.end = true, true, true, numeric[i]
+					r.piece(value, atPath, depth, cellPlace, treatment{})
 				case rigidCell:
 					side := ui.Row().Key(atPath + "#side").Style(mygostyle.Align(mygostyle.Center))
 					if numeric[i] {
@@ -719,7 +742,9 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 							})
 						}
 						fitEl.Children(func() {
-							r.piece(value, atPath, depth, place{compact: true, nested: true, row: true, end: numeric[i], tableCell: true, form: at.form, pressable: at.pressable}, treatment{})
+							cellPlace := at.inner()
+							cellPlace.compact, cellPlace.nested, cellPlace.tableCell, cellPlace.row, cellPlace.end = true, true, true, true, numeric[i]
+							r.piece(value, atPath, depth, cellPlace, treatment{})
 						})
 					})
 				}

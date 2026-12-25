@@ -199,20 +199,26 @@ func tableCellLabel(value any) (string, bool) {
 	return "", false
 }
 
-func tableCellSourceText(value any) (string, bool) {
+func unwrapTableCellSource(value any) any {
+	for {
+		e, ok := value.(*openuilang.Element)
+		if !ok || e == nil || e.Type != "Source" {
+			return value
+		}
+		kids := flatten(props{e.Props}.value("children"), nil)
+		if len(kids) != 1 {
+			return value
+		}
+		value = kids[0]
+	}
+}
+
+func tableTextElement(value any) (string, bool) {
 	e, ok := value.(*openuilang.Element)
-	if !ok || e == nil || e.Type != "Source" {
+	if !ok || e == nil || e.Type != "Text" {
 		return "", false
 	}
-	kids := flatten(props{e.Props}.value("children"), nil)
-	if len(kids) != 1 {
-		return "", false
-	}
-	t, ok := kids[0].(*openuilang.Element)
-	if !ok || t == nil || t.Type != "Text" {
-		return "", false
-	}
-	text, ok := props{t.Props}.value("text").(string)
+	text, ok := props{e.Props}.value("text").(string)
 	return text, ok
 }
 

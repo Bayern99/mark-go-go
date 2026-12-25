@@ -269,7 +269,10 @@ func TestASharedSubtreeWithATableCellSourceIsDegradedQuickly(t *testing.T) {
 }
 
 func TestRejectedPrompt379CellSourceCandidatesNowPassWithDegraded(t *testing.T) {
-	for _, file := range []string{"testdata/table-cell-source-b2.genui.json", "testdata/table-cell-source-b1.genui.json"} {
+	for file, want := range map[string][]string{
+		"testdata/table-cell-source-b2.genui.json": {"plan_a_name", "plan_a_items", "plan_b_name", "plan_b_items", "plan_b_sum", "plan_c_name", "plan_c_items"},
+		"testdata/table-cell-source-b1.genui.json": {"comparison"},
+	} {
 		raw, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -279,9 +282,70 @@ func TestRejectedPrompt379CellSourceCandidatesNowPassWithDegraded(t *testing.T) 
 			t.Errorf("%s: rejected with %v", file, err)
 			continue
 		}
-		if len(report.Degraded) == 0 {
-			t.Errorf("%s: accepted without reporting any degraded table cell Source", file)
+		var got []string
+		for _, d := range report.Degraded {
+			if d.Component != "Source" || d.Statement == "" || d.Message == "" {
+				t.Errorf("%s: unexpected degraded entry %+v", file, d)
+			}
+			got = append(got, d.Statement)
 		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: degraded statements %v, want all %v", file, got, want)
+		}
+	}
+}
+
+func TestTableCellSourceDegradedFindsNestedSourcesAndSharedRowOwners(t *testing.T) {
+	for name, test := range map[string]struct {
+		statements []string
+		want       []string
+	}{
+		"nested source statements": {
+			[]string{`root = Col([Table(["A"], [[outer]])])`, `outer = Source(["overview"], [inner])`, `inner = Source(["overview"], [Text("6,000")])`},
+			[]string{"outer", "inner"},
+		},
+		"inner table inside source popover": {
+			[]string{
+				`root = Col([Table(["A"], [[outer]])])`,
+				`outer = Source(["overview"], [Popover(Text("1"), [popOnly, innerTable])])`,
+				`popOnly = Source(["overview"], [Text("shown footer")])`,
+				`innerTable = Table(["B"], [[inner]])`,
+				`inner = Source(["overview"], [Text("inner cell")])`,
+			},
+			[]string{"outer", "inner"},
+		},
+		"two named tables sharing unnamed rows": {
+			[]string{
+				`root = Col([t1, t2])`,
+				`rows = [["Cable", Source(["overview"], [Text("6,000")])]]`,
+				`t1 = Table(["A"], rows)`,
+				`t2 = Table(["A"], rows)`,
+			},
+			[]string{"t1", "t2"},
+		},
+	} {
+		report, err := CheckCandidate(context.Background(), statementCandidate(t, oneSource, test.statements))
+		if err != nil {
+			t.Errorf("%s: rejected with %v", name, err)
+			continue
+		}
+		var got []string
+		for _, d := range report.Degraded {
+			got = append(got, d.Statement)
+		}
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%s: degraded statements %v, want %v", name, got, test.want)
+		}
+	}
+
+	statements := append([]string{`root = Col([s20, Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`, `s0 = Col([cell])`}, doubling(20)...)
+	start := time.Now()
+	report, err := CheckCandidate(context.Background(), statementCandidate(t, oneSource, statements))
+	if err != nil || len(report.Degraded) != 1 || report.Degraded[0].Statement != "cell" {
+		t.Fatalf("deep shared DAG: report %+v err %v", report.Degraded, err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("deep shared DAG with cell Source took %s", elapsed)
 	}
 }
 

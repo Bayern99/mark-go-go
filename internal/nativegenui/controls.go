@@ -551,6 +551,10 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			inner.pressable++
 		}
 		tile.Children(func() {
+			if len(slot.childKeys.Peek()) == 0 {
+				r.stack(initP.value("children"), path, depth, inner, groupGap, false)
+				return
+			}
 			r.spanSlots(slot, depth, inner, func() float32 { return groupGap }, func() bool { return true }, treatment{})
 		})
 	case "Form":
@@ -560,7 +564,12 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		}
 		inner := at
 		inner.row, inner.nested, inner.form = false, true, formID
-		ui.Column().Key(path).Style(s.MinWidth(0), s.Align(s.Stretch)).Role(ui.RoleGroup).Children(func() {
+		formBox := ui.Column().Key(path).Style(s.MinWidth(0), s.Align(s.Stretch)).Role(ui.RoleGroup)
+		formBox.Children(func() {
+			if len(slot.childKeys.Peek()) == 0 {
+				r.stack(initP.value("children"), path, depth, inner, 16, false)
+				return
+			}
 			r.spanSlots(slot, depth, inner, func() float32 { return 16 }, func() bool { return false }, treatment{})
 		})
 	case "Input":
@@ -1473,7 +1482,9 @@ func (r *Reading) flashcardSlot(slot *slotState, path string, depth int, at plac
 	if at.row {
 		card.Style(s.Grow(1), s.Basis(rowShare))
 	}
-	inner := place{compact: true, nested: true, form: at.form, pressable: at.pressable + 1}
+	inner := at.inner()
+	inner.compact, inner.nested = true, true
+	inner.pressable = at.pressable + 1
 	renderSide := func(side string) {
 		ui.Dynamic(func() {
 			_, p := elemProps(slot.val.Get())

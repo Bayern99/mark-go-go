@@ -283,6 +283,9 @@ func (r *turnRunner) ExecuteTurn(ctx context.Context, turn genui.Turn) (genui.Tu
 	if requestedThought == "" {
 		requestedThought = effortFromID
 	}
+	if requestedThought == "" {
+		requestedThought = genui.DefaultACPThoughtLevel
+	}
 	if err := r.applyModel(ctx, requestedModel); err != nil {
 		return none, err
 	}

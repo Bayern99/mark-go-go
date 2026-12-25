@@ -6,10 +6,11 @@ import (
 )
 
 const (
-	BackendCodex       = "codex"
-	BackendAntigravity = "antigravity"
-	BackendCustom      = "custom"
-	BackendPi          = "pi"
+	BackendCodex           = "codex"
+	BackendAntigravity     = "antigravity"
+	BackendCustom          = "custom"
+	BackendPi              = "pi"
+	DefaultACPThoughtLevel = "medium"
 )
 
 type Backend struct {

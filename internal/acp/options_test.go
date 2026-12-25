@@ -106,6 +106,43 @@ func TestStandardPathSplitsACompoundModelID(t *testing.T) {
 	}
 }
 
+func TestGenerationThoughtLevelDefaultsToMediumAndPreservesExplicitChoices(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		thoughtValues []string
+		explicit      string
+		want          string
+	}{
+		{name: "implicit default", thoughtValues: []string{"low", "medium", "high"}, want: "medium"},
+		{name: "explicit choice", thoughtValues: []string{"low", "medium", "high"}, explicit: "high", want: "high"},
+		{name: "medium unavailable", thoughtValues: []string{"low", "high"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, log, err := driveGeneration(t, fakeSpec{Out: minimalOut, ThoughtValues: tt.thoughtValues}, nil, func(job *GenerationJob) {
+				job.ThoughtLevel = tt.explicit
+			})
+			if err != nil {
+				t.Fatalf("RunGeneration: %v", err)
+			}
+			var writes []map[string]any
+			for _, write := range setCalls(log) {
+				if write["configId"] == "thought_level" {
+					writes = append(writes, write)
+				}
+			}
+			if tt.want == "" {
+				if len(writes) != 0 {
+					t.Fatalf("thought writes = %v, want none when medium is unavailable", writes)
+				}
+				return
+			}
+			if len(writes) != 1 || writes[0]["value"] != tt.want {
+				t.Fatalf("thought writes = %v, want thought_level=%s", writes, tt.want)
+			}
+		})
+	}
+}
+
 func TestThoughtLevelOptionIDVariants(t *testing.T) {
 	for _, tt := range []struct {
 		name     string

@@ -1,0 +1,55 @@
+{
+  "version": 3,
+  "language": "openui-lang/1.0",
+  "generatedAt": "2026-12-25T08:18:58Z",
+  "request": "预算改成另一个备选值会改变什么？让我切换这两个数。",
+  "sources": {
+    "plan_a": {
+      "heading": "甲方案",
+      "occurrence": 1,
+      "hash": "fnv1a32:8b7fcddd"
+    },
+    "plan_b": {
+      "heading": "乙方案",
+      "occurrence": 1,
+      "hash": "fnv1a32:e4881aff"
+    },
+    "plan_c": {
+      "heading": "丙方案",
+      "occurrence": 1,
+      "hash": "fnv1a32:e8f7c0ab"
+    },
+    "scope": {
+      "heading": "范围",
+      "occurrence": 1,
+      "hash": "fnv1a32:86fdfb6a"
+    }
+  },
+  "a2ui": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "view",
+        "catalogId": "markgogo.dev:genui/v3",
+        "components": [
+          "root = Col([title, answer, comparison])",
+          "title = Title(\"施工预算切换对比\", \"xl\")",
+          "answer = Source([\"scope\", \"plan_a\", \"plan_b\", \"plan_c\"], [Text(\"将施工预算上限从 15,000 元改为待讨论的 17,000 元，唯一明确的变化是丙方案（施工合计 16,000 元）从超支 1,000 元变为符合预算（余 1,000 元）；甲方案（14,000 元）在两种预算下均符合，乙方案因调试费用另计且未列金额，在两种预算下均无法判定。若乙方案后续明确调试费用（其布线与安装合计 9,000 元，距 15,000 元余 6,000 元、距 17,000 元余 8,000 元），结论可能会随之改变。\")])",
+          "comparison = Card([Title(\"各方案施工费用与预算判定\", \"md\"), Caption(\"点击施工合计或预算判定可查看计算明细\", \"muted\"), Table([\"方案\", \"施工明细（不含设备）\", \"施工合计\", \"预算判定\"], [[plan_a_name, plan_a_items, Popover(Text(\"14,000 元\", \"sm\", null, \"semibold\", null, null, true), [plan_a_sum_src]), Popover(Badge($budget == \"15000\" ? \"符合（余 1,000 元）\" : \"符合（余 3,000 元）\", \"success\"), [plan_a_eval_src])], [plan_b_name, plan_b_items, plan_b_sum, Popover(Badge(\"未知\", \"neutral\"), [plan_b_eval_src])], [plan_c_name, plan_c_items, Popover(Text(\"16,000 元\", \"sm\", null, \"semibold\", null, null, true), [plan_c_sum_src]), Popover(Badge($budget == \"15000\" ? \"超支 1,000 元\" : \"符合（余 1,000 元）\", $budget == \"15000\" ? \"danger\" : \"success\"), [plan_c_eval_src])]])])",
+          "plan_a_name = Source([\"plan_a\"], [Text(\"甲方案\", \"sm\", null, \"semibold\")])",
+          "plan_a_items = Source([\"plan_a\"], [Text(\"布线 6,000 元；安装 5,000 元；调试 3,000 元\", \"sm\")])",
+          "plan_a_sum_src = Source([\"plan_a\", \"scope\"], [Text(\"6,000 + 5,000 + 3,000 = 14,000 元（按范围仅计布线、安装和调试，不含设备 88,000 元）。\", \"sm\")])",
+          "plan_a_eval_src = Source([\"plan_a\", \"scope\"], [Text($budget == \"15000\" ? \"14,000 元 <= 15,000 元，低于预算 1,000 元。\" : \"14,000 元 <= 17,000 元，低于预算 3,000 元。\", \"sm\")])",
+          "plan_b_name = Source([\"plan_b\"], [Text(\"乙方案\", \"sm\", null, \"semibold\")])",
+          "plan_b_items = Source([\"plan_b\"], [Text(\"布线与安装合计 9,000 元；调试费用另计，未列金额\", \"sm\")])",
+          "plan_b_sum = Source([\"plan_b\"], [Badge(\"未知\", \"neutral\")])",
+          "plan_b_eval_src = Source([\"plan_b\", \"scope\"], [Text($budget == \"15000\" ? \"调试费用另计且未列金额，施工合计未知，无法判定是否符合 15,000 元预算（已列布线与安装 9,000 元，距上限余 6,000 元；不含设备 95,000 元）。\" : \"调试费用另计且未列金额，施工合计未知，无法判定是否符合 17,000 元预算（已列布线与安装 9,000 元，距上限余 8,000 元；不含设备 95,000 元）。\", \"sm\")])",
+          "plan_c_name = Source([\"plan_c\"], [Text(\"丙方案\", \"sm\", null, \"semibold\")])",
+          "plan_c_items = Source([\"plan_c\"], [Text(\"布线 8,000 元；安装 4,000 元；调试 4,000 元\", \"sm\")])",
+          "plan_c_sum_src = Source([\"plan_c\", \"scope\"], [Text(\"8,000 + 4,000 + 4,000 = 16,000 元（按范围仅计布线、安装和调试，不含设备 80,000 元）。\", \"sm\")])",
+          "plan_c_eval_src = Source([\"plan_c\", \"scope\"], [Text($budget == \"15000\" ? \"16,000 元 > 15,000 元，超出预算 1,000 元。\" : \"16,000 元 <= 17,000 元，低于预算 1,000 元。\", \"sm\")])"
+        ]
+      }
+    }
+  ]
+}

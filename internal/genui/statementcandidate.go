@@ -136,8 +136,16 @@ func validateStatementCandidate(raw []byte) (CandidateReport, error) {
 	if missing != nil {
 		return report, missing
 	}
-	if statement := tableCellSource(root); statement != "" {
-		return report, newValidationError("SOURCE_IN_TABLE_CELL", fmt.Sprintf("Statement %q puts a Source in a Table cell. Wrap the whole Table in a Source, or put each operand Source inside that cell's Popover content.", statement), "/a2ui", statement)
+	for _, statement := range tableCellSource(root) {
+		property := DegradedProperty{
+			Statement: statement,
+			Component: "Source",
+			Property:  "sources",
+			Message:   "A Source in a Table cell is drawn without its source footer, so this cell's provenance is not displayed.",
+		}
+		if !slices.Contains(report.Degraded, property) {
+			report.Degraded = append(report.Degraded, property)
+		}
 	}
 	return report, nil
 }
@@ -146,16 +154,15 @@ type cellSourceVisit struct {
 	el        *openuilang.Element
 	inCell    bool
 	inPopover bool
+	owner     string
 }
 
-func tableCellSource(root *openuilang.Element) string {
-	var found string
+func tableCellSource(root *openuilang.Element) []string {
+	var found []string
+	listed := map[string]bool{}
 	seen := map[cellSourceVisit]bool{}
 	var walk func(any, bool, bool, string)
 	walk = func(value any, inCell, inPopover bool, owner string) {
-		if found != "" {
-			return
-		}
 		switch v := value.(type) {
 		case []any:
 			for _, item := range v {
@@ -172,7 +179,7 @@ func tableCellSource(root *openuilang.Element) string {
 			if v.StatementID != "" {
 				owner = v.StatementID
 			}
-			key := cellSourceVisit{v, inCell, inPopover}
+			key := cellSourceVisit{v, inCell, inPopover, owner}
 			if seen[key] {
 				return
 			}
@@ -188,14 +195,14 @@ func tableCellSource(root *openuilang.Element) string {
 				return
 			}
 			if v.Type == "Source" && inCell && !inPopover {
-				found = owner
-				if found == "" {
-					found = v.StatementID
+				name := owner
+				if name == "" {
+					name = "Table"
 				}
-				if found == "" {
-					found = "Table"
+				if !listed[name] {
+					listed[name] = true
+					found = append(found, name)
 				}
-				return
 			}
 			if v.Type == "Popover" {
 				walk(v.Props.Values["trigger"], inCell, inPopover, owner)

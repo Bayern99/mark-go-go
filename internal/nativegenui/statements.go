@@ -573,8 +573,13 @@ const (
 
 type place struct {
 	compact, nested, row, card, end, tight bool
+	tableCell                              bool
 	form                                   string
 	pressable                              int
+}
+
+func (at place) inner() place {
+	return place{form: at.form, pressable: at.pressable, tableCell: at.tableCell}
 }
 
 type treatment struct {
@@ -598,6 +603,7 @@ type slotState struct {
 	hasPrev   bool
 	prevVal   *ui.Signal[any]
 	firstVal  *ui.Signal[any]
+	static    bool
 }
 
 func slotKindOf(value any) string {
@@ -1829,7 +1835,8 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 			})
 		})
 	case "Card":
-		inner := place{compact: true, nested: true, card: true, form: at.form, pressable: at.pressable}
+		inner := at.inner()
+		inner.compact, inner.nested, inner.card = true, true, true
 		g := portrait.GenUI
 		card := ui.Column().Key(path).Ref(&r.state(path).frame).Style(mygostyle.Dynamic(func() mygostyle.Attr {
 			tok := portrait.TokensOf(c)
@@ -1951,6 +1958,22 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 		return
 	}
 	items := flatten(initP.value("children"), nil)
+	if at.tableCell {
+		if at.row {
+			ui.Show(func() bool { return len(slot.childKeys.Get()) > 1 }, func() {
+				ui.Column().Key(path).Style(mygostyle.MinWidth(0)).Children(func() {
+					inner := at
+					inner.row = false
+					r.spanSlots(slot, depth, inner, func() float32 { return tightGap }, func() bool { return false }, treatment{})
+				})
+			}, func() {
+				r.spanSlots(slot, depth, at, func() float32 { return tightGap }, func() bool { return false }, treatment{})
+			})
+			return
+		}
+		r.spanSlots(slot, depth, at, func() float32 { return tightGap }, func() bool { return false }, treatment{})
+		return
+	}
 	directCard := !at.card && len(items) == 1 && kind(items[0]) == "Card"
 	nodeFor := func(e *openuilang.Element, p props) Node {
 		n := Node{ID: path}
@@ -2097,7 +2120,9 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 			for i, part := range flatten(run, nil) {
 				partPath := path + "/" + strconv.Itoa(i)
 				if _, ok := part.(*openuilang.Element); ok {
-					r.piece(part, partPath, depth, place{compact: true, row: true, form: at.form, pressable: at.pressable}, treatment{})
+					inner := at.inner()
+					inner.compact, inner.row = true, true
+					r.piece(part, partPath, depth, inner, treatment{})
 					continue
 				}
 				text, ok := part.(string)
@@ -2284,9 +2309,23 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		} else {
 			box.Children(func() { r.stack(items, path, depth, inner, gap, false) })
 		}
+	case "Grid":
+		inner := at.inner()
+		inner.row, inner.compact, inner.nested = false, true, true
+		columns := 2
+		if n, ok := p.number("columns"); ok {
+			columns = min(12, max(1, int(n+0.5)))
+		}
+		grid := ui.Box().Key(path).Style(mygostyle.AlignSelf(mygostyle.Stretch), mygostyle.MinWidth(0), mygostyle.Gap(p.space("gap", groupGap)), mygostyle.Columns(mygostyle.Repeat(columns, mygostyle.Fr(1))))
+		grid.Children(func() {
+			for i, item := range flatten(p.value("children"), nil) {
+				r.piece(item, path+"/"+strconv.Itoa(i), depth, inner, treatment{})
+			}
+		})
 	case "Card":
 		g := portrait.GenUI
-		inner := place{compact: true, nested: true, card: true, form: at.form, pressable: at.pressable}
+		inner := at.inner()
+		inner.compact, inner.nested, inner.card = true, true, true
 		_, gapped := p.number("gap")
 		card := ui.Column().Key(path).Style(flexAttr(p), mygostyle.Padding(p.space("padding", g.CardPadding)), mygostyle.Radius(g.CardRadius))
 		if at.row {
@@ -2320,6 +2359,19 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 	case "ListItem":
 		r.list(props{}, []any{e}, path, depth, at)
 	case "Source":
+		if at.tableCell {
+			items := flatten(p.value("children"), nil)
+			if at.row && len(items) > 1 {
+				ui.Column().Key(path).Style(mygostyle.MinWidth(0)).Children(func() {
+					inner := at
+					inner.row = false
+					r.stack(items, path, depth, inner, tightGap, false)
+				})
+				return
+			}
+			r.stack(items, path, depth, at, tightGap, false)
+			return
+		}
 		r.sourceStatic(e, p, path, depth, at, as)
 	default:
 		if r.mediaStatic(e, p, path, depth, at) || r.controlStatic(e, p, path, depth, at) {
@@ -2613,7 +2665,8 @@ func (r *Reading) list(p props, items []any, path string, depth int, at place) {
 					body.Style(mygostyle.Padding(0, 0, 18, 0))
 				}
 				body.Children(func() {
-					inner := place{compact: true, nested: true, form: at.form, pressable: at.pressable}
+					inner := at.inner()
+					inner.compact, inner.nested = true, true
 					if kind(item) == "ListItem" {
 						r.listItem(item.(*openuilang.Element), itemPath, depth, inner)
 						return
@@ -2639,7 +2692,9 @@ func (r *Reading) listItem(e *openuilang.Element, path string, depth int, at pla
 		}
 		if len(children) > 0 {
 			ui.Column().Key("children").Style(mygostyle.Padding(6, 0, 0, 0), mygostyle.MinWidth(0)).Children(func() {
-				r.stack(children, path, depth, place{compact: true, nested: true, form: at.form, pressable: at.pressable}, innerGap, false)
+				inner := at.inner()
+				inner.compact, inner.nested = true, true
+				r.stack(children, path, depth, inner, innerGap, false)
 			})
 		}
 	})

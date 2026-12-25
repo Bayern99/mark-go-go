@@ -88,7 +88,7 @@ Each workspace can use one of 16 Spaces drawn from traditional Chinese Wu Xing c
 
 Download `mark-go-go-<version>-arm64.dmg` from [Releases](https://github.com/Bayern99/mark-go-go/releases) and drag the app into Applications.
 
-The package uses an ad hoc signature and Apple has not notarized it. macOS blocks the first launch. Open System Settings, go to Privacy & Security, and choose Open Anyway.
+The package uses a stable local self-signed certificate and Apple has not notarized it. macOS blocks the first launch. Open System Settings, go to Privacy & Security, and choose Open Anyway. One-time signing setup is in [macOS signing](docs/macos-signing.md).
 
 Open a folder of Markdown files to begin. GenUI is on by default. Running it requires at least one agent CLI installed and signed in locally. See [GenUI backends](docs/genui/backends.en.md).
 
@@ -107,6 +107,7 @@ Building from source requires the Go version declared in [go.mod](go.mod) and do
 ```sh
 go tool mygo dev      # run locally
 go tool mygo build    # build a package for the current platform
+MARKGOGO_SIGN_IDENTITY="Mark Go Go Local Signing" go tool mygo build
 scripts/verify.sh fast ./...  # run formatting, go vet, and everyday tests
 scripts/verify.sh     # check formatting and modules, run repository tests, go vet, Staticcheck, mygo vet, build, and the full race suite
 ```
@@ -114,6 +115,7 @@ scripts/verify.sh     # check formatting and modules, run repository tests, go v
 ## Documentation
 
 - [DESIGN.md](DESIGN.md) states the interface information principles.
+- [docs/macos-signing.md](docs/macos-signing.md) documents the local self-signed certificate and release builds.
 - [docs/genui/view-format.md](docs/genui/view-format.md) and [docs/genui/backends.en.md](docs/genui/backends.en.md) document the reading view format and backends.
 - [docs/external-agents.en.md](docs/external-agents.en.md) and [docs/feynman.en.md](docs/feynman.en.md) cover external agents and the research panel.
 - [CHANGELOG.md](CHANGELOG.md) and [LICENSE](LICENSE) contain the release history and license.

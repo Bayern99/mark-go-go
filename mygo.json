@@ -7,6 +7,9 @@
   "buildCommand": "go run ./scripts/bundle-cli",
   "resources": ["third_party/mygo/LICENSE"],
   "linux": { "webview": false },
+  "macos": {
+    "signCommand": "go run ./scripts/sign-macos %1"
+  },
   "out": "build",
   "fileAssociations": [
     {

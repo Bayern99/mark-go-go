@@ -53,6 +53,24 @@ func TestAppVersionMatchesTheShippedVersion(t *testing.T) {
 	}
 }
 
+func TestMygoJSONSignsThroughTheBundleSignCommand(t *testing.T) {
+	raw, err := os.ReadFile("mygo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		MacOS struct {
+			SignCommand string `json:"signCommand"`
+		} `json:"macos"`
+	}
+	if err := json.Unmarshal(raw, &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.MacOS.SignCommand != "go run ./scripts/sign-macos %1" {
+		t.Fatalf("macos.signCommand = %q", config.MacOS.SignCommand)
+	}
+}
+
 func TestDiagnosticsReportTheCrashLogWhereTheAppWritesIt(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

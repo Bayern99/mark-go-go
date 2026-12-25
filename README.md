@@ -88,7 +88,7 @@ Feynman 提出的每处修改都以提案出现，可逐条比较、接受或拒
 
 从 [Releases](https://github.com/Bayern99/mark-go-go/releases) 下载 `mark-go-go-<版本>-arm64.dmg`，把应用拖进 "应用程序" 文件夹。
 
-安装包采用 ad hoc 临时签名，未经 Apple 公证。首次打开时 macOS 会阻止启动。请打开 "系统设置"，进入 "隐私与安全性"，再点 "仍要打开"。
+安装包使用固定的本地自签名证书，未经 Apple 公证。首次打开时 macOS 会阻止启动。请打开 "系统设置"，进入 "隐私与安全性"，再点 "仍要打开"。一次性签名设置见 [macOS 签名](docs/macos-signing.md)。
 
 打开一个放 Markdown 文件的文件夹就可以开始。GenUI 默认开启。使用前需在本机安装并登录至少一个 Agent CLI，见 [GenUI 后端](docs/genui/backends.md)。
 
@@ -107,6 +107,7 @@ Feynman 提出的每处修改都以提案出现，可逐条比较、接受或拒
 ```sh
 go tool mygo dev      # 本地运行
 go tool mygo build    # 构建当前平台的安装包
+MARKGOGO_SIGN_IDENTITY="Mark Go Go Local Signing" go tool mygo build
 scripts/verify.sh fast ./...  # 日常检查，运行格式检查、go vet 和快速测试
 scripts/verify.sh     # 检查格式和依赖，运行仓库测试、go vet、Staticcheck、mygo vet、构建及全量竞态测试
 ```
@@ -114,6 +115,7 @@ scripts/verify.sh     # 检查格式和依赖，运行仓库测试、go vet、St
 ## 文档
 
 - [DESIGN.md](DESIGN.md) 说明界面信息呈现原则。
+- [docs/macos-signing.md](docs/macos-signing.md) 说明本地自签名证书与发布构建。
 - [docs/genui/view-format.md](docs/genui/view-format.md) 和 [docs/genui/backends.md](docs/genui/backends.md) 说明阅读视图的格式与后端。
 - [docs/external-agents.md](docs/external-agents.md) 和 [docs/feynman.md](docs/feynman.md) 说明外部 Agent 与研究面板。
 - [CHANGELOG.md](CHANGELOG.md) 和 [LICENSE](LICENSE) 包含更新日志与许可协议。

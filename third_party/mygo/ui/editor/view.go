@@ -351,13 +351,20 @@ func (w *charWidths) of(r rune) float32 {
 	if v, ok := w.other[r]; ok {
 		return v
 	}
-	l := shapeText(orShared(w.sys), text.Params{Text: string(r), Style: w.style, NoWrap: true, KeepSpaces: true})
-	v := l.Width
+	var v float32
+	tripleOK := false
 	if w.style.LetterSpacing != 0 {
 		triple := shapeText(orShared(w.sys), text.Params{Text: string([]rune{r, r, r}), Style: w.style, NoWrap: true, KeepSpaces: true})
 		if len(triple.Lines) == 1 && len(triple.Lines[0].Glyphs) == 3 {
-			v = triple.Lines[0].Glyphs[1].Advance
+			if g := triple.Lines[0].Glyphs[1]; g.Cluster == 1 && g.Runes == 1 && g.Advance >= 0 {
+				v = g.Advance
+				tripleOK = true
+			}
 		}
+	}
+	if !tripleOK {
+		l := shapeText(orShared(w.sys), text.Params{Text: string(r), Style: w.style, NoWrap: true, KeepSpaces: true})
+		v = l.Width
 	}
 	if len(w.other) < 4096 {
 		w.other[r] = v

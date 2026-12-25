@@ -30,7 +30,8 @@ EndComposition, EndTyping, UndoStateID, RawSlice), TextProjection accessibility/
 clipboard/SetTextSelection, ReadingColumn & wide Block.Width, decorated joined
 LineBackground, PaintContentBackground, LineStyle insets & RegularWeightFor,
 TokenStyle.Family, TextAlign, Font.LetterSpacing (styleOf, styled lines, token
-family spans and charWidths, and the options and row keys), markdownFenced highlighter unwrapping, ui/editor/mount.go
+family spans and charWidths with lazy triple-middle measurement, and the
+options and row keys), markdownFenced highlighter unwrapping, ui/editor/mount.go
 fixes (overlay IgnoreInput for block context menus/scroll, onKey focus guard for
 block controls, FitContent relayout on width change, detach clearing elems/elemBox
 for remounting across views), and ui/editor/{line_styles.go,view.go}

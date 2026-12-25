@@ -160,8 +160,8 @@ func TestFamilyTokenSpanDropsLineLetterSpacing(t *testing.T) {
 	if owner == nil || owner.style.LetterSpacing != trackingSpacing {
 		t.Fatalf("line owner style letter spacing %v, want %v", owner, trackingSpacing)
 	}
-	if face := st.ed.view.faces[TokenCode]; face>>2 == 0 || st.ed.view.faceStyle(face).LetterSpacing != 0 {
-		t.Fatalf("code face %d letter spacing %v, want 0", face, st.ed.view.faceStyle(face).LetterSpacing)
+	if face := st.ed.view.faces[TokenCode]; face>>2 == 0 || owner.faceStyle(face).LetterSpacing != 0 {
+		t.Fatalf("code face %d letter spacing %v, want 0", face, owner.faceStyle(face).LetterSpacing)
 	}
 
 	decoded := text.DecodeSpans(owner.spansIn(source, l.faces, 0, len(source)))
@@ -188,6 +188,114 @@ func TestFamilyTokenSpanDropsLineLetterSpacing(t *testing.T) {
 		if !okA || !okB || !okC || b.X <= a.X || math.Abs(float64((b.X-a.X)-(c.X-b.X))) > 0.1 {
 			t.Errorf("code %q characters in a tracked heading are not monospaced: %v %v %v", word, a, b, c)
 		}
+	}
+}
+
+func TestLineStyleLetterSpacingWrapsHeadingWithLongInlineCode(t *testing.T) {
+	inner := strings.TrimRight(strings.Repeat("iW ", 30), " ")
+	source := "heading `" + inner + "` tail\nplain"
+	tick1 := strings.IndexByte(source, '`')
+	tick2 := tick1 + 1 + len(inner)
+	tick3 := tick2 + 1
+	newState := func(width float32) *State {
+		st := trackingState(source, width)
+		st.Buffer.SetLanguage(&Language{
+			Name: "CodeWrapTest",
+			Tokenizer: TokenizerFunc(func(line string, _ uint64, tokens []Token) ([]Token, uint64) {
+				return append(tokens,
+					Token{End: tick1, Kind: TokenHeading},
+					Token{End: tick2, Kind: TokenCode},
+					Token{End: tick3, Kind: TokenHeading},
+					Token{End: len(line), Kind: TokenText},
+				), 0
+			}),
+		})
+		st.Theme.Tokens[TokenCode].Family = "monospace"
+		st.SetLineStyles([]LineStyle{trackingHeadingStyle(trackingSpacing)})
+		return st
+	}
+
+	wide := newState(4000)
+	wtt := ui.NewTester(func() { View(wide).Style(style.Size(style.Fill, style.Fill)) }, 4080, 360)
+	wtt.Frame()
+	lw := wide.ed.view.line(0)
+	owner := lw.owner
+	if owner == nil {
+		t.Fatal("heading line has no style owner")
+	}
+
+	sumEstimated := func(codeSpacing float32) float32 {
+		cws := map[uint8]*charWidths{}
+		cwFor := func(fc uint8) *charWidths {
+			if cw, ok := cws[fc]; ok {
+				return cw
+			}
+			stl := owner.style
+			if fc != 0 {
+				stl = owner.faceStyle(fc)
+			}
+			if stl.Family == "monospace" {
+				stl.LetterSpacing = codeSpacing
+			}
+			cw := &charWidths{}
+			cw.reset(stl, owner.sys)
+			cws[fc] = cw
+			return cw
+		}
+		var x float32
+		fi := 0
+		for i, r := range lw.disp {
+			for fi < len(lw.faces) && lw.faces[fi].end <= i {
+				fi++
+			}
+			cw := cwFor(0)
+			if fi < len(lw.faces) {
+				cw = cwFor(lw.faces[fi].face)
+			}
+			x += cw.of(r)
+		}
+		return x
+	}
+
+	w0, w1 := sumEstimated(0), sumEstimated(trackingSpacing)
+	mid := float32(math.Round(float64(w0+w1) / 2))
+	if w0-mid < 4 || mid-w1 < 4 {
+		t.Fatalf("estimated code-untracked %v and code-tracked %v widths too close to split at %v", w0, w1, mid)
+	}
+
+	st := newState(mid)
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, mid+80, 360)
+	tt.Frame()
+	l := st.ed.view.line(0)
+	if got := l.owner.wrapBreaks(l.disp, l.faces, false); len(got) == 0 {
+		t.Errorf("heading with long inline code estimated 1 row at midpoint width %v (code-untracked %v, code-tracked %v), want it to wrap", mid, w0, w1)
+	}
+}
+
+func TestCharWidthsLetterSpacingTripleFallback(t *testing.T) {
+	style := text.Style{Family: "system-ui", Size: 28, Weight: 600, LetterSpacing: trackingSpacing}
+	w := &charWidths{}
+	w.reset(style, nil)
+	checked := 0
+	for _, rg := range [][2]rune{{0x300, 0x370}, {0x400, 0x500}, {0x590, 0x750}, {0xE00, 0xE80}, {0xA660, 0xA680}} {
+		for r := rg[0]; r < rg[1]; r++ {
+			triple := shapeText(orShared(w.sys), text.Params{Text: string([]rune{r, r, r}), Style: style, NoWrap: true, KeepSpaces: true})
+			if len(triple.Lines) != 1 || len(triple.Lines[0].Glyphs) != 3 {
+				continue
+			}
+			g := triple.Lines[0].Glyphs[1]
+			if g.Cluster == 1 && g.Runes == 1 && g.Advance >= 0 {
+				continue
+			}
+			l := shapeText(orShared(w.sys), text.Params{Text: string(r), Style: style, NoWrap: true, KeepSpaces: true})
+			if got := w.of(r); math.Abs(float64(got-l.Width)) > 0.01 {
+				t.Errorf("charWidths.of(U+%04X) = %v, want single-rune fallback width %v", r, got, l.Width)
+			}
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no 3-glyph triple hit the fallback condition on this platform")
 	}
 }
 

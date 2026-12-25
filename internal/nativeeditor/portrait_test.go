@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Bayern99/mark-go-go/internal/nativeeditor"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/uitest"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -99,9 +100,9 @@ func TestPreviewSetsHanInTheStackHanFamilyBesideLatin(t *testing.T) {
 
 func TestPreviewDisplayHeadingsUseInterDisplayAtTheirOwnSize(t *testing.T) {
 	for _, tc := range []struct {
-		src  string
-		size float32
-	}{{"# HHHHHHHHHH\n", 28}, {"## HHHHHHHHHH\n", 20}} {
+		src            string
+		size, tracking float32
+	}{{"# HHHHHHHHHH\n", 28, portrait.Type.Display.Tracking}, {"## HHHHHHHHHH\n", 20, portrait.Type.Title.Tracking}} {
 		d := nativeeditor.New(tc.src)
 		tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 900, 300)
 		tt.Frame()
@@ -110,7 +111,7 @@ func TestPreviewDisplayHeadingsUseInterDisplayAtTheirOwnSize(t *testing.T) {
 		b, _ := d.RectUTF16(start + 10)
 		ref := ui.NewTester(func() {
 			ui.Row().Children(func() {
-				ui.Text("HHHHHHHHHH").Style(s.Font("Inter Display"), s.FontSize(tc.size), s.FontWeight(600))
+				ui.Text("HHHHHHHHHH").Style(s.Font("Inter Display"), s.FontSize(tc.size), s.FontWeight(600), s.LetterSpacing(tc.tracking))
 			})
 		}, 900, 100)
 		ref.Frame()
@@ -124,4 +125,98 @@ func TestPreviewDisplayHeadingsUseInterDisplayAtTheirOwnSize(t *testing.T) {
 func similar(a, b image.Rectangle) bool {
 	dx, dy := a.Dx()-b.Dx(), a.Dy()-b.Dy()
 	return dx*dx <= 4 && dy*dy <= 4
+}
+
+const trackedHeading = "office affine 汉字回退 fjord"
+
+func referenceAdvance(t *testing.T, text string, size, tracking float32) float32 {
+	t.Helper()
+	ref := ui.NewTester(func() {
+		ui.Row().Children(func() {
+			ui.Text(text).Style(s.Font(portrait.FontDisplay), s.FontSize(size), s.FontWeight(600), s.LetterSpacing(tracking))
+		})
+	}, 1200, 100)
+	ref.Frame()
+	r, ok := ref.Find(text)
+	if !ok {
+		t.Fatalf("reference %q missing", text)
+	}
+	return r.W
+}
+
+func TestPreviewHeadingsCarryTheirTrackingThroughLigaturesHanAndHits(t *testing.T) {
+	for _, tc := range []struct {
+		marks string
+		style portrait.TypeStyle
+	}{{"#", portrait.Type.Display}, {"##", portrait.Type.Title}} {
+		src := "Lead.\n\n" + tc.marks + " " + trackedHeading + "\n\nBody.\n"
+		d := nativeeditor.New(src)
+		tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 900, 400)
+		tt.Frame()
+		start := utf16At(t, src, "office")
+		end := start + utf8.RuneCountInString(trackedHeading)
+		advance := func() float32 {
+			a, _ := d.RectUTF16(start)
+			b, _ := d.RectUTF16(end)
+			return b.X - a.X
+		}
+		got := advance()
+		tracked := referenceAdvance(t, trackedHeading, tc.style.Size, tc.style.Tracking)
+		plain := referenceAdvance(t, trackedHeading, tc.style.Size, 0)
+		if got < tracked-0.5 || got > tracked+0.5 {
+			t.Errorf("%s %q advances %v, want the tracked %v (untracked %v)", tc.marks, trackedHeading, got, tracked, plain)
+		}
+		if plain-tracked <= 0 || plain-got < plain-tracked-0.5 || plain-got > plain-tracked+0.5 {
+			t.Errorf("%s advance reduction %v (tracked %v, untracked %v), want shaped reference reduction %v", tc.marks, plain-got, got, plain, plain-tracked)
+		}
+		for _, at := range []string{"ffine", "汉", "回", "fjord"} {
+			pos := utf16At(t, src, at)
+			r, _ := d.RectUTF16(pos)
+			tt.ClickAt(ui.Point{X: r.X + 0.1, Y: r.Y + r.H/2})
+			if _, head := d.SelectionUTF16(); head != pos {
+				t.Errorf("%s click before %q put the caret at %d, want %d", tc.marks, at, head, pos)
+			}
+		}
+		d.SetMode(nativeeditor.Markdown)
+		tt.Frame()
+		d.SetMode(nativeeditor.Preview)
+		tt.Frame()
+		if again := advance(); again != got {
+			t.Errorf("%s advances %v after a round trip through Markdown, want %v", tc.marks, again, got)
+		}
+		uitest.AssertReactiveClean(t, tt)
+	}
+}
+
+func TestPreviewTrackedHeadingWrapsInANarrowWindowWithHits(t *testing.T) {
+	heading := strings.Repeat(trackedHeading+" ", 3) + "end"
+	src := "Lead.\n\n# " + heading + "\n\nBody.\n"
+	d := nativeeditor.New(src)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 420, 600)
+	tt.Frame()
+	start := utf16At(t, src, "office")
+	first, _ := d.RectUTF16(start)
+	rows, prevY := 1, first.Y
+	for k := range utf8.RuneCountInString(heading) {
+		r, ok := d.RectUTF16(start + k)
+		if !ok {
+			t.Fatalf("no caret at heading rune %d", k)
+		}
+		if r.X+1 > 420 {
+			t.Errorf("heading rune %d at %v runs past the 420 window", k, r.X)
+		}
+		if r.Y == prevY {
+			continue
+		}
+		rows++
+		prevY = r.Y
+		tt.ClickAt(ui.Point{X: r.X + 0.1, Y: r.Y + r.H/2})
+		if _, head := d.SelectionUTF16(); head != start+k {
+			t.Errorf("click at the start of row %d put the caret at %d, want %d", rows, head, start+k)
+		}
+	}
+	if rows < 2 {
+		t.Fatalf("tracked heading took %d rows at 420, want it wrapped", rows)
+	}
+	uitest.AssertReactiveClean(t, tt)
 }

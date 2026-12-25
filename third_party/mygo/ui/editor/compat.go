@@ -11,11 +11,12 @@ import (
 // Font is the editor's font: a family, size and weight of a text system's
 // face, with OpenType features.
 type Font struct {
-	Family   string
-	Size     float32
-	Weight   int
-	Italic   bool
-	Features string
+	Family        string
+	Size          float32
+	Weight        int
+	Italic        bool
+	Features      string
+	LetterSpacing float32
 }
 
 // InputKind is what an InputEvent is.

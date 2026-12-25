@@ -1,6 +1,7 @@
 package nativeeditor_test
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -408,6 +409,8 @@ func TestHasOpeningHeadingMatchesPreviewLayoutOnBoundaries(t *testing.T) {
 		{"hash space alone", "# \n", false},
 		{"indented code", "    # Title\n", false},
 		{"multi line link def before underline", "[foo]: /url\n\"title\nline\"\n=====\n", false},
+		{"toml dash closed ellipsis", "---toml\n=====\n...\n", false},
+		{"fw space dashes closed ellipsis", "\u3000---\n=====\n...\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := nativeeditor.New(tc.source)
@@ -472,6 +475,95 @@ func TestHasOpeningHeadingLargeDocumentScansOnlyOpeningPrefix(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHasOpeningHeadingAdversarialLongPrefixesAvoidQuadraticAppends(t *testing.T) {
+	var refs strings.Builder
+	for i := 0; i < 3000; i++ {
+		fmt.Fprintf(&refs, "[ref%d]: https://example.com/path/%d\n", i, i)
+	}
+	for _, tc := range []struct {
+		name      string
+		source    string
+		maxAllocs float64
+	}{
+		{"ten thousand line paragraph without blanks", strings.Repeat("plain log line without blank separators between entries\n", 10000), 2000},
+		{"three thousand consecutive link reference definitions", refs.String(), 30000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			allocs := testing.AllocsPerRun(5, func() {
+				doc := nativeeditor.New(tc.source)
+				if doc.HasOpeningHeading() {
+					t.Fatal("document without an opening H1 reported HasOpeningHeading true")
+				}
+			})
+			if allocs > tc.maxAllocs {
+				t.Fatalf("New allocated %.0f objects, want <= %.0f (linear prefix scan)", allocs, tc.maxAllocs)
+			}
+		})
+	}
+}
+
+func TestHasOpeningHeadingMountedCommandEditsSyncBeforeFrame(t *testing.T) {
+	t.Run("markdown mounted apply undo redo", func(t *testing.T) {
+		doc := nativeeditor.New("Lead paragraph.\n")
+		doc.SetOpeningImage(true, nil)
+		app := ui.NewTester(func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 380)
+		app.Frame()
+		if !doc.SetMode(nativeeditor.Markdown) {
+			t.Fatal("SetMode(Markdown) reported no change")
+		}
+		app.Frame()
+		if err := doc.Apply(doc.Version(), 0, 0, "", "# Title\n\n"); err != nil {
+			t.Fatal(err)
+		}
+		if !doc.HasOpeningHeading() {
+			t.Fatal("Apply in mounted Markdown mode left HasOpeningHeading stale before frame")
+		}
+		if !doc.Undo() {
+			t.Fatal("Undo returned false")
+		}
+		if doc.HasOpeningHeading() {
+			t.Fatal("Undo in mounted Markdown mode left HasOpeningHeading true before frame")
+		}
+		if !doc.Redo() {
+			t.Fatal("Redo returned false")
+		}
+		if !doc.HasOpeningHeading() {
+			t.Fatal("Redo in mounted Markdown mode left HasOpeningHeading false before frame")
+		}
+	})
+
+	t.Run("preview apply then immediate unmount and remount", func(t *testing.T) {
+		doc := nativeeditor.New("# Alpha\n\nBody.\n")
+		doc.SetOpeningImage(true, nil)
+		show := ui.NewSignal(true)
+		app := ui.NewTester(func() {
+			ui.Show(show, func() { doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) })
+		}, 760, 380)
+		app.Frame()
+		if !doc.HasOpeningHeading() {
+			t.Fatal("expected opening H1 before edit")
+		}
+		src := doc.Source()
+		if err := doc.Apply(doc.Version(), 0, len(src), src, "Plain paragraph.\n"); err != nil {
+			t.Fatal(err)
+		}
+		if doc.HasOpeningHeading() {
+			t.Fatal("Apply in mounted Preview mode left HasOpeningHeading stale before frame")
+		}
+		show.Set(false)
+		app.Frame()
+		if doc.HasOpeningHeading() {
+			t.Fatal("unmounting after Apply reverted HasOpeningHeading to stale true")
+		}
+		show.Set(true)
+		app.Frame()
+		if doc.HasOpeningHeading() {
+			t.Fatal("remounting after Apply showed stale HasOpeningHeading true")
+		}
+		uitest.AssertReactiveClean(t, app)
+	})
 }
 
 func TestHasOpeningHeadingRefreshesAfterMarkdownTypingBeforeFrame(t *testing.T) {

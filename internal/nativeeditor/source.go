@@ -199,9 +199,7 @@ func (d *Document) apply(revision uint64, start, end int, expected, replacement 
 	if !applied {
 		return ErrRevision
 	}
-	if !d.field.Valid() || d.mode != Preview {
-		d.syncOpeningHeadingFromBuffer()
-	}
+	d.syncOpeningHeadingFromBuffer()
 	return nil
 }
 
@@ -296,9 +294,7 @@ func (d *Document) Undo() bool {
 	if !d.CanUndo() || !d.state.Run(editor.Undo) {
 		return false
 	}
-	if !d.field.Valid() || d.mode != Preview {
-		d.syncOpeningHeadingFromBuffer()
-	}
+	d.syncOpeningHeadingFromBuffer()
 	d.bump()
 	return true
 }
@@ -307,9 +303,7 @@ func (d *Document) Redo() bool {
 	if !d.CanRedo() || !d.state.Run(editor.Redo) {
 		return false
 	}
-	if !d.field.Valid() || d.mode != Preview {
-		d.syncOpeningHeadingFromBuffer()
-	}
+	d.syncOpeningHeadingFromBuffer()
 	d.bump()
 	return true
 }

@@ -67,19 +67,24 @@ func hasOpeningHeadingSnapshot(snap editor.Snapshot) bool {
 		return false
 	}
 	doc := parser.New(parser.Default | parser.ExtDollarMath)
-	for line := 0; line < lineCount; line++ {
+	step := 1
+	for line := 0; line < lineCount; {
+		last := min(line+step, lineCount) - 1
 		start := snap.LineStart(line)
-		end := snap.LineEnd(line)
-		if line+1 < lineCount {
-			end = snap.LineStart(line + 1)
+		end := snap.LineEnd(last)
+		if last+1 < lineCount {
+			end = snap.LineStart(last + 1)
 		}
 		doc.Append(snap.Slice(start, end))
-		if doc.Len() < 2 {
-			continue
+		line = last + 1
+		if doc.Len() >= 2 {
+			b := doc.Block(1)
+			if doc.Len() > 2 || b.Kind != parser.Paragraph || !b.Open {
+				break
+			}
 		}
-		b := doc.Block(1)
-		if doc.Len() > 2 || b.Kind != parser.Paragraph || !b.Open {
-			break
+		if line >= 3 {
+			step *= 2
 		}
 	}
 	if doc.Len() < 2 {

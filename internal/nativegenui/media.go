@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"math"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/Bayern99/mark-go-go/internal/genuikit"
+	md "github.com/Bayern99/mark-go-go/internal/markdown"
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/usererror"
@@ -348,11 +348,6 @@ func (r *Reading) image(p props, at place) {
 	})
 }
 
-var (
-	numericCell = regexp.MustCompile(`^[-+−]?[$€£¥₹]?\s?\d[\d,]*(\.\d+)?\s?(%|[kKmMbB]|bn)?$`)
-	emptyCell   = regexp.MustCompile(`(?i)^(n/a|—|–|-)?$`)
-)
-
 func grouped(value float64) string {
 	text := strconv.FormatFloat(math.Round(value*100)/100, 'f', -1, 64)
 	whole, fraction, _ := strings.Cut(text, ".")
@@ -496,7 +491,7 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 			value := cell(row, i)
 			if text, ok := tableCellLabel(value); ok {
 				widest = max(widest, len([]rune(text)))
-				got, isNumeric := numericColumnCell(text)
+				got, isNumeric := md.NumericCell(text)
 				if got {
 					filled++
 				}

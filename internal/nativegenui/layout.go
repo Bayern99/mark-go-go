@@ -1,9 +1,6 @@
 package nativegenui
 
 import (
-	"regexp"
-	"strings"
-
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 )
 
@@ -157,11 +154,6 @@ func sourceHangsFramedWalk(value any, seen map[*openuilang.Element]bool, depth i
 	return false
 }
 
-var (
-	numericMeasure = regexp.MustCompile(`^[-+−]?[$€£¥₹]?\s?\d[\d,]*(\.\d+)?(\s*(?:%|‰|bp|bps|[A-Za-z°℃℉/]{1,6}|[\p{Han}]{1,4}))?$`)
-	missingMeasure = regexp.MustCompile(`(?i)^(n/a|—|–|-|待核|待定|未列|未列金额)?$`)
-)
-
 func tableCellLabel(value any) (string, bool) {
 	switch v := value.(type) {
 	case nil:
@@ -220,12 +212,4 @@ func tableTextElement(value any) (string, bool) {
 	}
 	text, ok := props{e.Props}.value("text").(string)
 	return text, ok
-}
-
-func numericColumnCell(text string) (filled bool, numeric bool) {
-	text = strings.TrimSpace(text)
-	if text == "" || missingMeasure.MatchString(text) || emptyCell.MatchString(text) {
-		return false, true
-	}
-	return true, numericCell.MatchString(text) || numericMeasure.MatchString(text)
 }

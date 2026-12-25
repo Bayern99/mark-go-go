@@ -61,19 +61,6 @@ func TestSourceNeedsGroupSharedDAGFinishesQuickly(t *testing.T) {
 	}
 }
 
-func TestNumericMeasureKeepsUnitsAndRejectsProse(t *testing.T) {
-	for _, text := range []string{"6,000 元", "1.89 秒", "9.6%", "28.4%", "12 ms", "3 kg"} {
-		if filled, numeric := numericColumnCell(text); !filled || !numeric {
-			t.Errorf("%q should stay numeric, filled=%v numeric=%v", text, filled, numeric)
-		}
-	}
-	for _, text := range []string{"2 + 4", "3 + 3", "1、3、5 格", "2026-12-24", "1.2.3", "192.168.1.1", "404 Not Found", "1. 确认范围", "30.68 秒降到 21.96 秒", "100% 不可接受", "3-5 天", "88,000 元（不计入）", "9,000 元 + 调试费用"} {
-		if _, numeric := numericColumnCell(text); numeric {
-			t.Errorf("%q should not count as a numeric cell", text)
-		}
-	}
-}
-
 func TestTableCellLabelRejectsInlineTextRuns(t *testing.T) {
 	view, err := Open(candidateJSON(t, a2Document, a2Sources, []string{
 		`root = Col([Table(["Item"], [[Text(["高于上限 ", "1,000"])]])])`,

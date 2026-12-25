@@ -38,14 +38,14 @@ func artworkChoiceFromPrefs(prefs map[string]string) workspaceArtwork {
 	}
 }
 
-func (s *Shell) syncWorkspaceArt(c *ui.Context, page workspace.WindowPage, space portrait.Space, doc workspace.DocumentInfo, genui bool, prefs map[string]string) {
+func (s *Shell) syncWorkspaceArt(page workspace.WindowPage, space portrait.Space, doc workspace.DocumentInfo, genui bool, prefs map[string]string) {
 	var want workspaceArtRequest
 	mode := fallbackMode(doc.ViewMode, genui)
 	choice := artworkChoiceFromPrefs(prefs)
 	visible := choice != artworkOff && s.Plates != nil && !s.isSettingsOpen() && page != workspace.WindowPageHome && !portrait.Opaque()
 	openingEnabled := visible && doc.ID != "" && mode != "markdown" && mode != "genui"
 	sidebarArtwork := visible && s.sidebarDocked.Peek() && choice == artworkTitleAndSidebar
-	images := plates.WorkspaceImages{Title: openingEnabled || s.workspaceCoverEnabled.Peek(), Relief: sidebarArtwork}
+	images := plates.WorkspaceImages{Title: openingEnabled || s.workspaceCoverEnabled.Peek(), Relief: sidebarArtwork, Opening: openingEnabled}
 	if images.Title || images.Relief {
 		want = workspaceArtRequest{store: s.Plates, space: space.Name, dark: s.dark, images: images}
 	}
@@ -55,20 +55,33 @@ func (s *Shell) syncWorkspaceArt(c *ui.Context, page workspace.WindowPage, space
 		}
 		s.artRequest = want
 		s.artLoad = nil
+		s.artGen++
 		if want.store != nil {
-			s.artLoad = want.store.PrefetchWorkspace(s.WindowID, space, s.dark, images, func() {
-				c.Post(func() {
-					openingPlate, sidebarRelief := s.artLoad.Images()
-					s.openingPlate.Set(openingPlate)
-					s.sidebarRelief.Set(sidebarRelief)
+			m, gen := s.mount, s.artGen
+			var load *plates.WorkspaceLoad
+			load = want.store.PrefetchWorkspace(s.WindowID, space, s.dark, images, func() {
+				m.post(func() {
+					if s.mount == m && s.artGen == gen && s.artLoad == load {
+						s.publishWorkspaceArt(load)
+					}
 				})
 			})
+			s.artLoad = load
 		}
 	}
-	openingPlate, sidebarRelief := s.artLoad.Images()
 	s.openingEnabled.Set(openingEnabled)
-	s.openingPlate.Set(openingPlate)
+	s.publishWorkspaceArt(s.artLoad)
 	s.sidebarArtwork.Set(sidebarArtwork)
+}
+
+func (s *Shell) publishWorkspaceArt(load *plates.WorkspaceLoad) {
+	openingPlate, sidebarRelief := load.Images()
+	openingArt := load.Opening()
+	if openingArt == nil {
+		openingArt = openingPlate
+	}
+	s.openingPlate.Set(openingPlate)
+	s.openingArt.Set(openingArt)
 	s.sidebarRelief.Set(sidebarRelief)
 }
 
@@ -90,4 +103,13 @@ func (s *Shell) artworkSetting(rows *portrait.Rows, a Actions) {
 		})
 		portrait.Segmented(selected, []string{"Off", "Title", "Title & sidebar"}, "Page artwork placement")
 	})
+}
+
+func (s *Shell) forgetWorkspaceArt() {
+	if s.artRequest.store != nil {
+		s.artRequest.store.CancelWorkspace(s.WindowID)
+	}
+	s.artRequest = workspaceArtRequest{}
+	s.artLoad = nil
+	s.artGen++
 }

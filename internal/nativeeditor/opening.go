@@ -25,6 +25,15 @@ func (d *Document) SetOpeningImage(enabled bool, plate *ui.Bitmap) {
 	}
 }
 
+func (d *Document) ReleaseOpeningImage(plate *ui.Bitmap) {
+	if plate != nil && d.openingImage == plate {
+		d.openingImage = nil
+		d.lastOpeningImage = nil
+	}
+}
+
+func (d *Document) OpeningImage() *ui.Bitmap { return d.openingImage }
+
 func (p *previewLayout) openingHeading(snap previewText) int {
 	if !p.owner.openingEnabled || p.frontEnd > 0 {
 		return -1

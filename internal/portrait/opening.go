@@ -110,17 +110,7 @@ func (art OpeningImage) Paint(p *ui.Painter, box ui.Rect, titleRight float32) {
 	if art.plate == nil || art.OpeningTreatment == nil || box.W <= 0 || box.H <= 0 || p.Preferences().HighContrast {
 		return
 	}
-	w, h := art.plate.Size()
-	width, height := float32(w), float32(h)
-	bottom := height * art.bottom
-	scale := max(box.W/width, box.H/bottom)
-	sw, sh := min(width, box.W/scale), min(bottom, box.H/scale)
-	crop := ui.Rect{
-		X: (width - sw) * art.focalX,
-		Y: min(bottom-sh, max(0, height*art.focalY-sh/2)),
-		W: sw, H: sh,
-	}
-	p.ImageRegion(art.plate, crop, box, ui.ImageOptions{})
+	p.ImageRegion(art.plate, art.sourceRect(box), box, ui.ImageOptions{})
 	art.paintTitleVeil(p, box, titleRight)
 	p.FillGradient(box, art.down, 0)
 }
@@ -137,4 +127,17 @@ func (art OpeningImage) paintTitleVeil(p *ui.Painter, box ui.Rect, titleRight fl
 		{Color: art.veil.Alpha(1 - base - 0.81*boost), At: edge + rangeX*0.67},
 		{Color: art.veil.Alpha(1 - base - boost), At: edge + rangeX},
 	}}, 0)
+}
+
+func (art OpeningImage) sourceRect(box ui.Rect) ui.Rect {
+	w, h := art.plate.Size()
+	width, height := float32(w), float32(h)
+	bottom := height * art.bottom
+	scale := max(box.W/width, box.H/bottom)
+	sw, sh := min(width, box.W/scale), min(bottom, box.H/scale)
+	return ui.Rect{
+		X: (width - sw) * art.focalX,
+		Y: min(bottom-sh, max(0, height*art.focalY-sh/2)),
+		W: sw, H: sh,
+	}
 }

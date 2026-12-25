@@ -18,13 +18,6 @@ const numericTableSource = "| 项目 | 金额 | 精度 | 状态 | 编号 |\n" +
 	"| 乙 | 888.00 | 1.23 | 第 888 号 | 8888 |\n" +
 	"| 丙 | 待核 | — | 待核 | — |\n"
 
-const (
-	interUnitsPerEm    = 2048
-	interTabularDigit  = 1328
-	interProportional1 = 833
-	interProportional8 = 1267
-)
-
 func numericTable(t *testing.T) (*Document, *ui.Tester, *readingTable) {
 	t.Helper()
 	d := New(numericTableSource)
@@ -52,8 +45,34 @@ func digitAdvances(t *testing.T, cell *Document) map[byte][]float32 {
 	return out
 }
 
-func fontUnits(cell *Document, units float32) float32 {
-	return units * cell.state.Font.Size / interUnitsPerEm
+func uiFont(f editor.Font, features string) ui.Font {
+	return ui.Font{Family: f.Family, Size: f.Size, Weight: f.Weight, Italic: f.Italic, Features: features}
+}
+
+func shapedDigitAdvance(t *testing.T, f editor.Font, features string, digit byte) float32 {
+	t.Helper()
+	glyphs := ui.Shape(string(digit), uiFont(f, features))
+	if len(glyphs) != 1 {
+		t.Fatalf("shaping %q with features %q gave %d glyphs, want 1", string(digit), features, len(glyphs))
+	}
+	return glyphs[0].Advance
+}
+
+func assertProportionalDigitsDiffer(t *testing.T, font editor.Font) {
+	t.Helper()
+	pairs := [][2]byte{{'1', '8'}, {'1', '9'}, {'1', '4'}, {'2', '9'}, {'0', '1'}}
+	for _, scale := range []float32{1, 2, 4} {
+		f := font
+		f.Size = font.Size * scale
+		for _, pair := range pairs {
+			a := shapedDigitAdvance(t, f, "", pair[0])
+			b := shapedDigitAdvance(t, f, "", pair[1])
+			if math.Abs(float64(a-b)) > 0.01 {
+				return
+			}
+		}
+	}
+	t.Errorf("digits keep the same advance without %s even at larger sizes", tabularFigures)
 }
 
 func assertAdvance(t *testing.T, where string, got, want float32) {
@@ -81,12 +100,30 @@ func TestTableNumericColumnsUseTabularFigures(t *testing.T) {
 			}
 		}
 	}
+	assertProportionalDigitsDiffer(t, table.cells[1][3].state.Font)
+	var cellDigits []float32
 	for _, pos := range []cellPosition{{1, 1}, {2, 1}, {1, 2}, {2, 2}, {1, 4}, {2, 4}} {
 		cell := table.cells[pos.row][pos.col]
 		for digit, advances := range digitAdvances(t, cell) {
+			want := shapedDigitAdvance(t, cell.state.Font, tabularFigures, digit)
 			for _, got := range advances {
-				assertAdvance(t, cell.Source()+" digit "+string(digit), got, fontUnits(cell, interTabularDigit))
+				cellDigits = append(cellDigits, got)
+				assertAdvance(t, cell.Source()+" digit "+string(digit), got, want)
 			}
+		}
+	}
+	for i := range cellDigits {
+		for j := 0; j < i; j++ {
+			assertAdvance(t, "numeric digits across cells", cellDigits[i], cellDigits[j])
+		}
+	}
+	var tabularDigits []float32
+	for digit := byte('0'); digit <= '9'; digit++ {
+		tabularDigits = append(tabularDigits, shapedDigitAdvance(t, table.cells[1][1].state.Font, tabularFigures, digit))
+	}
+	for i := range tabularDigits {
+		for j := 0; j < i; j++ {
+			assertAdvance(t, "tnum reference digits", tabularDigits[i], tabularDigits[j])
 		}
 	}
 	width := func(cell *Document) float32 {
@@ -94,18 +131,15 @@ func TestTableNumericColumnsUseTabularFigures(t *testing.T) {
 		b, _ := cell.state.Rect(len(cell.Source()))
 		return b.X - a.X
 	}
-	if a, b := width(table.cells[1][1]), width(table.cells[2][1]); a != b {
+	if a, b := width(table.cells[1][1]), width(table.cells[2][1]); math.Abs(float64(a-b)) > 0.01 {
 		t.Errorf("111.00 is %v wide and 888.00 %v, want equal", a, b)
 	}
 	for _, pos := range []cellPosition{{1, 3}, {2, 3}} {
 		cell := table.cells[pos.row][pos.col]
 		for digit, advances := range digitAdvances(t, cell) {
-			want := float32(interProportional1)
-			if digit == '8' {
-				want = interProportional8
-			}
+			want := shapedDigitAdvance(t, cell.state.Font, "", digit)
 			for _, got := range advances {
-				assertAdvance(t, cell.Source()+" digit "+string(digit), got, fontUnits(cell, want))
+				assertAdvance(t, cell.Source()+" digit "+string(digit), got, want)
 			}
 		}
 	}
@@ -173,11 +207,12 @@ func TestTableEditThatLeavesANumberColumnDropsTabularFigures(t *testing.T) {
 	if got := kept.state.Font.Features; got != "" {
 		t.Errorf("1111 keeps features %q once its column holds text", got)
 	}
+	plainOne := shapedDigitAdvance(t, kept.state.Font, "", '1')
 	for _, got := range digitAdvances(t, kept)['1'] {
-		assertAdvance(t, "1111 digit 1", got, fontUnits(kept, interProportional1))
+		assertAdvance(t, "1111 digit 1", got, plainOne)
 	}
 	after := inkExtent(tt.Image(), table.cellEls[cellPosition{1, 4}].Bounds())
-	shrink := float32(3 * (interTabularDigit - interProportional1) * kept.state.Font.Size / interUnitsPerEm)
+	shrink := 3 * (shapedDigitAdvance(t, kept.state.Font, tabularFigures, '1') - plainOne)
 	if before < 0 || after < 0 {
 		t.Fatalf("1111 painted no ink: before %d, after %d", before, after)
 	}

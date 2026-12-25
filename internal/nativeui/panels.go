@@ -19,6 +19,7 @@ type Panels struct {
 
 func (w *Window) Active() workspace.DocumentInfo         { return activeDocument(w.snapshot) }
 func (w *Window) Workspace() workspace.WorkspaceSnapshot { return w.snapshot }
+func (w *Window) PreferenceRevision() uint64             { return w.store().version }
 func (w *Window) Context() context.Context               { return w.ctx }
 func (w *Window) Native() *mygo.Window                   { return w.win }
 func (w *Window) Source() *nativeeditor.Document {

@@ -61,7 +61,7 @@ func TestTableCellSourceConsistencyWithValidatorDegraded(t *testing.T) {
 		{key: "outside Pressable", statements: []string{`root = Col([Pressable([` + src("O_PRESS") + `])])`}, revealText: "O_PRESS"},
 		{key: "outside Form", statements: []string{`root = Col([Form([` + src("O_FORM") + `])])`}, revealText: "O_FORM"},
 		{key: "outside ListItem", statements: []string{`root = Col([ListItem("T", null, null, [` + src("O_LI") + `])])`}, revealText: "O_LI"},
-		{key: "outside List wrapping Card/Pressable/Form/Grid", statements: []string{`root = Col([List([ListItem("A", null, null, [Grid([` + src("O_LG") + `]), Card([` + src("O_LCARD") + `])])])])`}, revealText: "O_LG"},
+		{key: "outside List wrapping Grid and Card", statements: []string{`root = Col([List([ListItem("A", null, null, [Grid([` + src("O_LG") + `]), Card([` + src("O_LCARD") + `])])])])`}, revealText: "O_LG"},
 	}
 
 	covered := map[string]bool{}

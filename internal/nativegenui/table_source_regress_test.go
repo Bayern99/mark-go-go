@@ -4,10 +4,12 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -296,38 +298,86 @@ func TestDynamicSwitchTableFlashcardDoesNotReuseOutsideSlots(t *testing.T) {
 }
 
 func TestSourceSlotRespectsTableCellPlace(t *testing.T) {
-	view, err := Open(statementJSON(t, `root = Source(["s"], [Text("SLOT_SRC_BODY")])`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var reader Reading
-	reader.Load(view)
-	reader.initSlots()
-	slot := reader.slots["root"]
-	if slot == nil {
-		t.Fatal("root slot not initialized")
-	}
-	footerCalls := 0
-	reader.Sources = func(n Node) { footerCalls++; ui.Text("Footer " + n.ID) }
-	tt := ui.NewTester(func() {
-		reader.sourceSlot(slotKey{path: "root"}, slot, 0, place{tableCell: true}, treatment{})
-	}, 640, 400)
-	t.Cleanup(tt.Close)
-	for range 3 {
-		tt.Frame()
-	}
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "SLOT_SRC_BODY") {
-		t.Fatalf("sourceSlot with tableCell did not draw children: %v", tt.Texts())
-	}
-	if footerCalls != 0 {
-		t.Fatalf("sourceSlot with tableCell drew %d footers, want 0", footerCalls)
-	}
+	t.Run("single child", func(t *testing.T) {
+		view, err := Open(statementJSON(t, `root = Source(["s"], [Text("SLOT_SRC_BODY")])`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reader Reading
+		reader.Load(view)
+		reader.initSlots()
+		slot := reader.slots["root"]
+		if slot == nil {
+			t.Fatal("root slot not initialized")
+		}
+		footerCalls := 0
+		reader.Sources = func(n Node) { footerCalls++; ui.Text("Footer " + n.ID) }
+		tt := ui.NewTester(func() {
+			reader.sourceSlot(slotKey{path: "root"}, slot, 0, place{tableCell: true}, treatment{})
+		}, 640, 400)
+		t.Cleanup(tt.Close)
+		for range 3 {
+			tt.Frame()
+		}
+		if !strings.Contains(strings.Join(tt.Texts(), "\n"), "SLOT_SRC_BODY") {
+			t.Fatalf("sourceSlot with tableCell did not draw children: %v", tt.Texts())
+		}
+		if footerCalls != 0 {
+			t.Fatalf("sourceSlot with tableCell drew %d footers, want 0", footerCalls)
+		}
+	})
+	t.Run("row reactive one to two children", func(t *testing.T) {
+		view, err := Open(statementJSON(t, `$more = false`, `root = Source(["s"], $more ? [Text("AAA"), Text("BBB")] : [Text("AAA")])`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reader Reading
+		reader.Load(view)
+		reader.initSlots()
+		slot := reader.slots["root"]
+		if slot == nil {
+			t.Fatal("root slot not initialized")
+		}
+		footerCalls := 0
+		reader.Sources = func(n Node) { footerCalls++; ui.Text("Footer " + n.ID) }
+		tt := ui.NewTester(func() {
+			ui.Row().Key("hostRow").Style(mygostyle.Gap(innerGap)).Children(func() {
+				reader.sourceSlot(slotKey{path: "root"}, slot, 0, place{tableCell: true, row: true}, treatment{})
+			})
+		}, 800, 400)
+		t.Cleanup(tt.Close)
+		for range 3 {
+			tt.Frame()
+		}
+		if !tt.HasText("AAA") || tt.HasText("BBB") || footerCalls != 0 {
+			t.Fatalf("initial single child state wrong: texts=%v footers=%d", tt.Texts(), footerCalls)
+		}
+		reader.surface.Session.Set("$more", true)
+		view.refresh()
+		reader.syncSlots()
+		for range 4 {
+			tt.Frame()
+		}
+		a, okA := tt.Find("AAA")
+		b, okB := tt.Find("BBB")
+		if !okA || !okB {
+			t.Fatalf("both AAA and BBB should render after reactive update: %v", tt.Texts())
+		}
+		diffX := b.X - a.X
+		if b.Y < a.Y+a.H-1 || diffX < -1 || diffX > 1 {
+			t.Fatalf("reactive Source in row did not switch to vertical stack after growing to 2 children: AAA=%+v BBB=%+v", a, b)
+		}
+		if footerCalls != 0 {
+			t.Fatalf("row sourceSlot with tableCell drew %d footers, want 0", footerCalls)
+		}
+	})
 }
 
 func TestFormInTableCellValidatesRequiredFields(t *testing.T) {
 	view, err := Open(statementJSON(t,
+		`$val = ""`,
 		`$sent = 0`,
-		`root = Col([Table(["A"], [[Form([Input($val, "Email", "text", null, {required: true}), Button("Send", Action([@Set($sent, $sent + 1), @ToAssistant("go")]))])]])], Text("Sent " + $sent))`,
+		`root = Col([Table(["A"], [[Form([Input($val, "Email", "text", null, {required: true}), Button("Send", Action([@Set($sent, $sent + 1), @ToAssistant("go")]))])]]), Text("Sent " + $sent)])`,
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -355,30 +405,119 @@ func TestFormInTableCellValidatesRequiredFields(t *testing.T) {
 	if !strings.Contains(text, "This field is required") && len(reader.problems) == 0 {
 		t.Fatalf("no required-field validation problem shown for Form inside Table: %s", text)
 	}
+	reader.surface.Session.Set("$val", "a@example.com")
+	view.refresh()
+	reader.syncSlots()
+	for range 3 {
+		tt.Frame()
+	}
+	if err := tt.Click("Send"); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		tt.Frame()
+	}
+	sentFinal, _ := reader.surface.Session.Get("$sent")
+	if reflect.DeepEqual(sentAfter, sentFinal) {
+		t.Fatalf("Form inside Table cell did not submit after filling required field: $sent stayed %v", sentFinal)
+	}
 }
 
-func TestStaticGridUsesMinChildWidthAndAdaptiveColumns(t *testing.T) {
+func TestStaticPressableFlowsMatchReactive(t *testing.T) {
 	view, err := Open(statementJSON(t,
-		`root = Col([Grid([Card([Text("GC1")]), Card([Text("GC2")]), Card([Text("GC3")])], 3, 200, 2)])`,
+		`root = Col([Pressable([Title("RT", "sm"), Text("RB")]), Table(["A"], [[Pressable([Title("ST", "sm"), Text("SB")])]])])`,
 	))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var reader Reading
 	reader.Load(view)
-	tt := ui.NewTester(reader.View, 340, 900)
+	reader.Sources = func(n Node) { ui.Text("Footer " + n.ID) }
+	tt := ui.NewTester(reader.View, 900, 700)
 	t.Cleanup(tt.Close)
 	for range 4 {
 		tt.Frame()
 	}
-	g1, ok1 := tt.Find("GC1")
-	g2, ok2 := tt.Find("GC2")
-	g3, ok3 := tt.Find("GC3")
-	if !ok1 || !ok2 || !ok3 {
-		t.Fatalf("static Grid cards missing: %v", tt.Texts())
+	rt, ok1 := tt.Find("RT")
+	rb, ok2 := tt.Find("RB")
+	st, ok3 := tt.Find("ST")
+	sb, ok4 := tt.Find("SB")
+	if !ok1 || !ok2 || !ok3 || !ok4 {
+		t.Fatalf("Pressable Title/Text missing: %v", tt.Texts())
 	}
-	if !(g1.Y < g2.Y && g2.Y < g3.Y) {
-		t.Fatalf("static Grid ignored minChildWidth/adaptive columns at width 340: Y positions %v, %v, %v", g1.Y, g2.Y, g3.Y)
+	gapReactive := rb.Y - (rt.Y + rt.H)
+	gapStatic := sb.Y - (st.Y + st.H)
+	if diff := gapStatic - gapReactive; diff < -1.5 || diff > 1.5 || gapStatic >= groupGap-1 {
+		t.Fatalf("static Pressable Title->Text gap = %v, reactive = %v, want flow gap innerGap=%v (not groupGap=%v)", gapStatic, gapReactive, innerGap, groupGap)
+	}
+}
+
+func TestStaticGridInContainersRendersStableNonZero(t *testing.T) {
+	grid := `Grid([Card([Text("GRID_ITEM_1")]), Card([Text("GRID_ITEM_2")]), Card([Text("GRID_ITEM_3")])], 3, 200, 2)`
+	for name, tc := range map[string]struct {
+		statements []string
+		click      string
+		labels     []string
+	}{
+		"List": {
+			statements: []string{`root = Col([List([Text("BEFORE_GRID"), ` + grid + `, Text("AFTER_GRID")])])`},
+			labels:     []string{"BEFORE_GRID", "GRID_ITEM_1", "GRID_ITEM_2", "GRID_ITEM_3", "AFTER_GRID"},
+		},
+		"Table cell": {
+			statements: []string{`root = Col([Table(["Item", "Value"], [["row", ` + grid + `], ["plain", Text("PLAIN_CELL")]])])`},
+			labels:     []string{"Item", "PLAIN_CELL", "GRID_ITEM_1", "GRID_ITEM_2", "GRID_ITEM_3"},
+		},
+		"List > Flashcard": {
+			statements: []string{`root = Col([List([Flashcard([` + grid + `], "back side")])])`},
+			labels:     []string{"GRID_ITEM_1", "GRID_ITEM_2", "GRID_ITEM_3"},
+		},
+		"cell Popover content": {
+			statements: []string{`root = Col([Table(["Item", "Value"], [["row", Popover(Text("GRID_POP_TRIGGER"), [` + grid + `])]])])`},
+			click:      "GRID_POP_TRIGGER",
+			labels:     []string{"GRID_POP_TRIGGER", "GRID_ITEM_1", "GRID_ITEM_2", "GRID_ITEM_3"},
+		},
+	} {
+		for _, width := range []int{340, 420} {
+			t.Run(name+"/"+strconv.Itoa(width), func(t *testing.T) {
+				view, err := Open(statementJSON(t, tc.statements...))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var reader Reading
+				reader.Load(view)
+				tt := ui.NewTester(reader.View, float32(width), 1100)
+				t.Cleanup(tt.Close)
+				for range 6 {
+					tt.Frame()
+				}
+				if tc.click != "" {
+					if err := tt.Click(tc.click); err != nil {
+						t.Fatal(err)
+					}
+				}
+				for range 20 {
+					tt.Frame()
+				}
+				remBefore := reader.remaining
+				for range 8 {
+					tt.Frame()
+				}
+				remAfter := reader.remaining
+				if remAfter != remBefore || remAfter < 1000 {
+					t.Fatalf("remaining budget unstable or exhausted: before=%d after=%d", remBefore, remAfter)
+				}
+				joined := strings.Join(tt.Texts(), "\n")
+				if strings.Contains(joined, "is not a component this app can show") || strings.Contains(joined, "repeats too many components") {
+					t.Fatalf("Grid static path degraded to notice: %s", joined)
+				}
+				for _, label := range tc.labels {
+					box, ok := tt.Find(label)
+					if !ok || box.W <= 0 || box.H <= 0 {
+						t.Errorf("label %q has non-positive size or missing: ok=%v box=%+v (all texts %v)", label, ok, box, tt.Texts())
+					}
+				}
+			})
+		}
 	}
 }
 

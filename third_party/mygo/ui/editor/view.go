@@ -393,6 +393,9 @@ func (v *view) faceStyle(face uint8) text.Style {
 	s := v.style
 	if family := face >> 2; family > 0 {
 		s.Family = v.theme.Tokens[family-1].Family
+		if TokenKind(family-1) == TokenCode {
+			s.LetterSpacing = 0
+		}
 	}
 	if face&faceBold != 0 {
 		s.Weight = v.boldWeight()
@@ -987,6 +990,9 @@ func (v *view) spansIn(s string, faces []faceRun, a, b int) string {
 		sp := text.Span{End: runes, Italic: r.face&faceItalic != 0}
 		if family := r.face >> 2; family > 0 {
 			sp.Family = v.theme.Tokens[family-1].Family
+			if TokenKind(family-1) == TokenCode {
+				sp.SpacingSet = true
+			}
 		}
 		if r.face&faceBold != 0 {
 			sp.Weight = v.boldWeight()

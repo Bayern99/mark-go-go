@@ -93,8 +93,15 @@ func TestLineStyleLetterSpacingReachesShapingCaretsAndHits(t *testing.T) {
 	plainStart, _ := plain.Rect(0)
 	plainEnd, _ := plain.Rect(len(trackingHeading))
 	tracked, untracked := end.X-start.X, plainEnd.X-plainStart.X
-	if minGap := float32(utf8.RuneCountInString(trackingHeading)) * -trackingSpacing / 2; untracked-tracked < minGap {
-		t.Fatalf("tracked heading advances %v, untracked %v: want it at least %v narrower", tracked, untracked, minGap)
+	plainStyle := owner.style
+	plainStyle.LetterSpacing = 0
+	plainShape := shapeText(orShared(owner.sys), text.Params{Text: trackingHeading, Style: plainStyle, NoWrap: true, KeepSpaces: true})
+	shapedDelta := plainShape.Width - want.Width
+	if shapedDelta <= 0 || untracked-tracked <= 0 {
+		t.Fatalf("tracked heading advances %v vs untracked %v (shaped %v vs %v), want tracked narrower", tracked, untracked, want.Width, plainShape.Width)
+	}
+	if delta := (untracked - tracked) - shapedDelta; math.Abs(float64(delta)) > 0.5 {
+		t.Fatalf("editor advance reduction %v (tracked %v, untracked %v) differs from shaped %v (untracked %v, tracked %v) by %v", untracked-tracked, tracked, untracked, shapedDelta, plainShape.Width, want.Width, delta)
 	}
 
 	han := strings.Index(trackingHeading, "回")
@@ -120,6 +127,61 @@ func TestLineStyleLetterSpacingReachesShapingCaretsAndHits(t *testing.T) {
 	lo, hi := selectedExtent(tt.Image(), int(a.Y+2))
 	if lo < 0 || math.Abs(float64(float32(lo)-a.X)) > 3 || math.Abs(float64(float32(hi)-b.X)) > 3 {
 		t.Errorf("selection painted %d..%d, want the tracked carets %v..%v", lo, hi, a.X, b.X)
+	}
+}
+
+func TestCodeTokenSpanDropsLineLetterSpacing(t *testing.T) {
+	const source = "# Heading `iW` end"
+	st := trackingState(source, 640)
+	openTick, closeTick := strings.IndexByte(source, '`'), strings.LastIndexByte(source, '`')+1
+	st.Buffer.SetLanguage(&Language{
+		Name: "CodeSpanTest",
+		Tokenizer: TokenizerFunc(func(line string, _ uint64, tokens []Token) ([]Token, uint64) {
+			return append(tokens,
+				Token{End: openTick, Kind: TokenHeading},
+				Token{End: closeTick, Kind: TokenCode},
+				Token{End: len(line), Kind: TokenText},
+			), 0
+		}),
+	})
+	st.Theme.Tokens[TokenCode].Family = "monospace"
+	st.SetLineStyles([]LineStyle{trackingHeadingStyle(trackingSpacing)})
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 720, 360)
+	tt.Frame()
+
+	l := st.ed.view.line(0)
+	owner := l.owner
+	if owner == nil || owner.style.LetterSpacing != trackingSpacing {
+		t.Fatalf("line owner style letter spacing %v, want %v", owner, trackingSpacing)
+	}
+	if face := st.ed.view.faces[TokenCode]; face>>2 == 0 || st.ed.view.faceStyle(face).LetterSpacing != 0 {
+		t.Fatalf("code face %d letter spacing %v, want 0", face, st.ed.view.faceStyle(face).LetterSpacing)
+	}
+
+	iOff := strings.Index(source, "iW")
+	iRune := utf8.RuneCountInString(source[:iOff])
+	from, found := 0, false
+	for k, sp := range text.DecodeSpans(owner.spansIn(source, l.faces, 0, len(source))) {
+		if iRune >= from && iRune < sp.End {
+			found = true
+			if !sp.SpacingSet || sp.LetterSpacing != 0 || sp.Family != "monospace" {
+				t.Errorf("code span %+v, want letter spacing 0 with SpacingSet in monospace", sp)
+			}
+		}
+		if k == 0 && sp.SpacingSet {
+			t.Errorf("plain heading span %+v set letter spacing explicitly", sp)
+		}
+		from = sp.End
+	}
+	if !found {
+		t.Fatalf("no code span covering rune %d", iRune)
+	}
+
+	a, okA := st.Rect(iOff)
+	b, okB := st.Rect(iOff + 1)
+	c, okC := st.Rect(iOff + 2)
+	if !okA || !okB || !okC || b.X <= a.X || math.Abs(float64((b.X-a.X)-(c.X-b.X))) > 0.1 {
+		t.Fatalf("code characters in a tracked heading are not monospaced: %v %v %v", a, b, c)
 	}
 }
 

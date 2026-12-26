@@ -1073,6 +1073,7 @@ func (w *Window) initCachedActions() {
 			ui.OnCleanup(func() {
 				d.source.ReleaseOpeningImage(shownOpening)
 			})
+			d.source.OpticalLimit = w.shell.opticalLimit
 			field := d.source.ViewReadOnly(readOnly).Key(portrait.BoxKey(entry.id)).Ref(&w.focusReturn).
 				Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 			ui.Watch(w.shell.sourceFocus.Get, func(st, _ sourceFocusState) {

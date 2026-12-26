@@ -114,8 +114,9 @@ func (s *Shell) closeDrawer(current drawerKind) {
 }
 
 type Shell struct {
-	Plates   *plates.Store
-	WindowID string
+	opticalLimit func() float32
+	Plates       *plates.Store
+	WindowID     string
 
 	state            *ShellState
 	actions          Actions

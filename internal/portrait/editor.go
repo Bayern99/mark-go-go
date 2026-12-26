@@ -57,3 +57,9 @@ func EditorFor(readingSize, codeSize, width float32) EditorTokens {
 		QuoteBarWidth: 3, Hairline: Hairline,
 	}
 }
+
+const ReadingOffsetFraction float32 = .2
+
+func ReadingOffsetLimit(left, right float32) float32 {
+	return min(30, .25*max(0, left-right))
+}

@@ -131,6 +131,10 @@ func (s *Shell) workspacePanes(a Actions, slots Slots, leftAnim, rightAnim *ui.A
 	metrics := ui.NewMemo(func() dockMetrics {
 		return s.computeDockMetrics(winSize.Get().Width, leftAnim, rightAnim)
 	})
+	s.opticalLimit = func() float32 {
+		m := metrics.Get()
+		return portrait.ReadingOffsetLimit(m.sidebarShown, m.rightShown)
+	}
 	ui.Row().Key("library-shell").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		s.dockPane(dockSpec{
 			open:      s.sidebarDocked,

@@ -51,9 +51,11 @@ ui/display_wait_local_test.go, ui/pacing_test.go, internal/darwin/menu_local_tes
 internal/darwin/pacing_test.go, internal/linux/menu_local_test.go,
 internal/gpu/metal/pacing_test.go, ui/markdown/theme_test.go,
 ui/editor/align_test.go, ui/editor/line_decorations_test.go,
-ui/editor/letter_spacing_local_test.go and ui/editor/local_patches_test.go. Upstream ui/path_test.go, ui/race_{on,off}_test.go
+ui/editor/letter_spacing_local_test.go, ui/editor/reading_local_test.go
+and ui/editor/local_patches_test.go. Upstream ui/path_test.go, ui/race_{on,off}_test.go
 and internal/rope/text_test.go are copied verbatim so the patched code still passes
 upstream's own tests. Unused upstream code stays as upstream has it; staticcheck
 runs on the vendored packages without U1000 and SA4015.
 plugins/glass is copied from the same commit without group.go (it needs ui/shader,
 which is not vendored) and without its tests.
+ReadingColumn.OpticalLimit and OpticalFraction bound the leading shift by spare width and keep fitting wide blocks inside the gutters (ui/editor/{state,mount,paint,blocks}.go).

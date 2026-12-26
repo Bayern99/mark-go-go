@@ -37,19 +37,13 @@ func (ed *editor) layout(w, h, scale float32) {
 	v := &ed.view
 	v.setStyle(ed.o.font, ed.o.lineHeight, scale, ed.tabSize())
 	ed.gutterW = ed.gutterWidth()
-	pad := float32(4)
-	if ed.gutterW == 0 {
-		pad = 8
-	}
-	ed.textX = ed.gutterW + pad
-	if ed.o.signs {
-		ed.textX += 2 * v.charWidth
-	}
+	ed.textX = ed.contentLeft()
 	ed.viewH, ed.laidW = h, w
 	if column := ed.o.readingColumn; column.Width > 0 {
 		left := max(ed.textX, column.Left)
 		available := max(0, w-left-max(ed.trackWidth()+4, column.Right))
-		ed.textX = left + max(0, (available-column.Width)/2)
+		slack := max(0, available-column.Width)
+		ed.textX = left + slack/2 - min(max(0, column.OpticalLimit), slack*min(.5, max(0, column.OpticalFraction)))
 	}
 	wrap := ed.o.wrap != ed.toggledWrap
 	width := ed.textWidth()
@@ -69,6 +63,18 @@ func (ed *editor) layout(w, h, scale float32) {
 	}
 	v.heights.setHidden(ed.hiddenLines())
 	v.heights.setBlocks(blocks)
+}
+
+func (ed *editor) contentLeft() float32 {
+	pad := float32(4)
+	if ed.gutterW == 0 {
+		pad = 8
+	}
+	left := ed.gutterW + pad
+	if ed.o.signs {
+		left += 2 * ed.view.charWidth
+	}
+	return left
 }
 
 // textWidth is the effective width of text layout and app blocks. Compute

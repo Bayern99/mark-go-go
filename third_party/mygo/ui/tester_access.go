@@ -90,6 +90,20 @@ type AccessInfo struct {
 	Min, Max, Now, Step float64
 }
 
+func (t *Tester) AccessPress(name string, focus bool) bool {
+	for _, n := range t.Access().Nodes {
+		if n.Label == name && n.Actions&platform.ActionPress != 0 {
+			if focus {
+				t.e.event(platform.SurfaceEvent{Kind: platform.AccessAction, ID: n.ID, Action: platform.AccessFocus})
+			}
+			t.e.event(platform.SurfaceEvent{Kind: platform.AccessAction, ID: n.ID, Action: platform.AccessPress})
+			t.Frame()
+			return true
+		}
+	}
+	return false
+}
+
 // AccessNamed returns what assistive technology reads of the first
 // element, in the order screen readers read them, whose accessible name
 // is name: its Label, or the text it shows. The tree is the one screen

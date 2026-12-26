@@ -31,6 +31,11 @@ import (
 //go:embed catalog.txt
 var catalog string
 
+type sourceReturnFocus struct {
+	key   string
+	armed bool
+}
+
 type documentView struct {
 	reading                                                        Reading
 	preview                                                        *Reading
@@ -56,6 +61,7 @@ type documentView struct {
 	run                                                            generationRun
 	previewSource                                                  sourcePreviewState
 	previewTargets                                                 []sourcePreviewTarget
+	sourceReturn                                                   sourceReturnFocus
 	previewAnchors                                                 map[string]*ui.Element
 	loadWait                                                       portrait.Pending
 
@@ -307,11 +313,12 @@ func Install(host *workspace.Service) func(*nativeui.Window) nativeui.Panels {
 		win.Native().OnFocus(p.probeOnFocus)
 		genui.ViewChanged.Listen(win.Native(), p.updated)
 		return nativeui.Panels{
-			GenUI:           p.draw,
-			Settings:        []nativeui.SettingsPage{p.settingsPage()},
-			PluginReadiness: map[string]func() (readiness.Readiness, bool){"genui": p.pluginReadiness},
-			Changed:         p.changed,
-			Closed:          p.close,
+			GenUI:              p.draw,
+			PrepareGenUIReturn: p.prepareGenUIReturn,
+			Settings:           []nativeui.SettingsPage{p.settingsPage()},
+			PluginReadiness:    map[string]func() (readiness.Readiness, bool){"genui": p.pluginReadiness},
+			Changed:            p.changed,
+			Closed:             p.close,
 		}
 	}
 }
@@ -423,6 +430,9 @@ func (p *panel) changed() {
 			delete(p.views, id)
 			continue
 		}
+		if id != active.ID || (active.ViewMode != "markdown" && !v.sourceReturn.armed) {
+			v.sourceReturn = sourceReturnFocus{}
+		}
 		isOpen := p.genUIOpen(id)
 		if !isOpen && !v.panelClosed {
 			active := v.run.active() || v.awaitingCommit
@@ -512,6 +522,7 @@ func (p *panel) updated(ev genui.ViewEvent) {
 					p.observeUI(ev.ID, genui.UIEvent{Event: "commit", Verdict: "closed"})
 				}
 			} else if handingOff && s.Session != nil {
+				v.sourceReturn = sourceReturnFocus{}
 				hadEdits, retained, invalidated := v.reading.handoff(s)
 				p.observeUI(ev.ID, genui.UIEvent{Event: "commit", Verdict: "ok"})
 				if hadEdits {
@@ -560,6 +571,19 @@ func (p *panel) updated(ev genui.ViewEvent) {
 	}
 }
 
+func (p *panel) prepareGenUIReturn() func() {
+	d := p.win.Active()
+	if v := p.views[d.ID]; v != nil && d.ViewMode == "markdown" && v.sourceReturn.key != "" && p.genUIOpen(d.ID) {
+		v.sourceReturn.armed = true
+		return func() {
+			if active := p.win.Active(); active.ID != d.ID || active.ViewMode != "genui" {
+				v.sourceReturn = sourceReturnFocus{}
+			}
+		}
+	}
+	return nil
+}
+
 func (p *panel) draw() {
 	rev := p.revision()
 	ui.Dynamic(func() {
@@ -592,6 +616,30 @@ func (p *panel) drawReader(v *documentView, d workspace.DocumentInfo, raw string
 		p.drawView(v, d, raw, busy)
 		p.drawCommandDock(v, d, busy)
 	})
+	if d.ViewMode == "genui" && v.sourceReturn.armed {
+		size := pane.Size()
+		ui.Watch(func() bool { return size.Get().Width > 0 }, func(measured, _ bool) {
+			if measured {
+				c.Post(func() {
+					if pane.Valid() && v.sourceReturn.armed {
+						v.restoreSourceFocus(c, p.win.Active(), d.ID)
+					}
+				})
+			}
+		})
+	}
+}
+
+func (v *documentView) restoreSourceFocus(c *ui.Context, active workspace.DocumentInfo, id string) {
+	key := v.sourceReturn.key
+	v.sourceReturn = sourceReturnFocus{}
+	if active.ID != id || active.ViewMode != "genui" || !c.KeyboardInput() {
+		return
+	}
+	target := sourcePreviewTargetForKey(v.previewTargets, key)
+	if target != nil && target.anchor != nil && target.anchor.Valid() {
+		target.anchor.Focus(ui.FocusOptions{PreventScroll: true, FocusVisible: true})
+	}
 }
 
 func (p *panel) drawCommandDock(v *documentView, d workspace.DocumentInfo, busy bool) {
@@ -1069,7 +1117,12 @@ func (p *panel) drawView(v *documentView, d workspace.DocumentInfo, raw string, 
 		if p.win == nil {
 			return
 		}
+		key, keyboard := v.previewSource.key, c.KeyboardInput()
+		v.sourceReturn = sourceReturnFocus{}
 		p.win.RevealMarkdown(section.Start)
+		if active := p.win.Active(); active.ID == d.ID && active.ViewMode == "markdown" && p.genUIOpen(d.ID) && keyboard {
+			v.sourceReturn = sourceReturnFocus{key: key}
+		}
 		if source := p.win.Source(); source != nil {
 			_ = source.SelectUTF16(section.Start, section.End)
 		}
@@ -1170,6 +1223,7 @@ func (p *panel) drawView(v *documentView, d workspace.DocumentInfo, raw string, 
 				loc := v.locateNode(n, text)
 				start, end := loc.jump(-1)
 				highlightCard(reader, n)
+				v.sourceReturn = sourceReturnFocus{}
 				p.win.Reveal(start)
 				_ = p.win.Source().SelectUTF16(start, end)
 			}
@@ -1213,6 +1267,7 @@ func (v *documentView) rollbackPreview() {
 
 func (v *documentView) clearPreviewSources() {
 	v.setPreviewSource(sourcePreviewState{})
+	v.sourceReturn = sourceReturnFocus{}
 	v.previewAnchors = nil
 	v.previewTargets = nil
 }

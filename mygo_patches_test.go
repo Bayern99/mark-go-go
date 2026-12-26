@@ -55,6 +55,7 @@ func TestMyGoExportedLocalPatchAPIs(t *testing.T) {
 	var _ func(*mygo.Window, string) = (*mygo.Window).EditContent
 
 	var _ func(*ui.Context) bool = (*ui.Context).KeyboardInput
+	var _ func(*ui.Tester, string, bool) bool = (*ui.Tester).AccessPress
 	var _ func(*ui.Tester, string) (ui.Rect, bool) = (*ui.Tester).FindText
 
 	var mdTheme markdown.Theme
@@ -129,6 +130,7 @@ func TestMyGoVendoredLocalPatchFilesPresent(t *testing.T) {
 		"third_party/mygo/internal/linux/menu_local_test.go",
 		"third_party/mygo/ui/display_wait_local_test.go",
 		"third_party/mygo/ui/input_mode_test.go",
+		"third_party/mygo/ui/access_input_local_test.go",
 		"third_party/mygo/ui/local_patches_test.go",
 		"third_party/mygo/ui/path_local_test.go",
 		"third_party/mygo/ui/markdown/theme_test.go",

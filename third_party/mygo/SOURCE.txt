@@ -19,7 +19,8 @@ macOS ProMotion & Metal frame pacing (preserving upstream #3405 display-link
 recreation and #2847 async glass present; ui/displaywait.go intentionally
 advances a waiting frame's scanout time/duration to the latest refresh so
 ProMotion PresentTime animations advance to the upcoming scanout instead of a
-stale past tick, differing from upstream TestPacedFrameWaitsForTheDisplay), Context.KeyboardInput, Tester.FindText,
+stale past tick, differing from upstream TestPacedFrameWaitsForTheDisplay), Context.KeyboardInput (including AccessFocus and AccessPress in ui/input.go),
+Tester.AccessPress in ui/tester_access.go, Tester.FindText,
 ui/{path,mask,gradient}.go transformed device-scale path flattening (flattenPath /
 pathRasterScale for crisp HiDPI SVG rendering), ui/layer.go anchored layer placement
 avoiding hidden TitleBar window controls,
@@ -45,7 +46,7 @@ The registered editor tests also check same-version buffer replacement,
 batched external edits and lazy single-glyph shaping.
 Local patches are guarded by local_patches_test.go,
 document_group_test.go, menu_quit_test.go, internal/rope/text_local_test.go,
-ui/local_patches_test.go, ui/input_mode_test.go, ui/path_local_test.go,
+ui/local_patches_test.go, ui/input_mode_test.go, ui/access_input_local_test.go, ui/path_local_test.go,
 ui/display_wait_local_test.go, ui/pacing_test.go, internal/darwin/menu_local_test.go,
 internal/darwin/pacing_test.go, internal/linux/menu_local_test.go,
 internal/gpu/metal/pacing_test.go, ui/markdown/theme_test.go,

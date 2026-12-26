@@ -110,3 +110,16 @@ func TestExplicitSetModeMarkdownClosesGenUIAfterRevealMarkdown(t *testing.T) {
 			w.documents[id].returnToGenUI, w.GenUIOpen(id))
 	}
 }
+
+func TestInstallGenUIReturn(t *testing.T) {
+	w := genuiWindow(map[string]string{}, "genui")
+	called := false
+	w.install(Panels{GenUI: func() {}, PrepareGenUIReturn: func() func() { called = true; return nil }})
+	if w.slots.PrepareGenUIReturn == nil {
+		t.Fatal("missing return hook")
+	}
+	w.slots.PrepareGenUIReturn()
+	if !called {
+		t.Fatal("return hook was not forwarded")
+	}
+}

@@ -380,6 +380,10 @@ func (e *engine) event(ev platform.SurfaceEvent) bool {
 		e.setKeyboardInput(false)
 	case platform.WebViewPress:
 		e.setKeyboardInput(false)
+	case platform.AccessAction:
+		if ev.Action == platform.AccessFocus || ev.Action == platform.AccessPress {
+			e.setKeyboardInput(true)
+		}
 	case platform.KeyPressed:
 		e.byFinger = false
 		if Modifiers(ev.Mods)&(Ctrl|Alt|Super) == 0 {

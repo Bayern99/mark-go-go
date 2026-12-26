@@ -61,7 +61,7 @@ type Actions struct {
 }
 
 type Slots struct {
-	PrepareGenUIReturn                             func()
+	PrepareGenUIReturn                             func() func()
 	Document, GenUI, Research, Checkpoints, Review func()
 	Settings                                       []SettingsPage
 	PluginReadiness                                map[string]func() (readiness.Readiness, bool)

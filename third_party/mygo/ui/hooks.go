@@ -552,10 +552,10 @@ func (c *Context) Modifiers() Modifiers {
 	return c.e.mods
 }
 
-// KeyboardInput reports whether the last key or pointer press came from
-// the keyboard: a key press without application-shortcut modifiers sets
-// it and a pointer press clears it, including when the control keeps the
-// focus. It leaves Element.FocusVisible as it is. Widgets can use it for
+// KeyboardInput reports keyboard or accessibility input. A key press
+// without application-shortcut modifiers, AccessFocus or AccessPress sets
+// it. A pointer press clears it, even when the control keeps focus.
+// It leaves Element.FocusVisible as it is. Widgets can use it for
 // behavior that follows how a change was made rather than which element
 // has the focus.
 func (c *Context) KeyboardInput() bool {

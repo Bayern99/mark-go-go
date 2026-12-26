@@ -86,7 +86,9 @@ func (s *Shell) page(a Actions, slots Slots, pageWidth, sidebarEdge, sidebarShow
 							}).OnClick(func() {
 								if a.SetMode != nil {
 									if slots.PrepareGenUIReturn != nil && c.KeyboardInput() {
-										slots.PrepareGenUIReturn()
+										if finish := slots.PrepareGenUIReturn(); finish != nil {
+											defer finish()
+										}
 									}
 									a.SetMode("genui")
 								}

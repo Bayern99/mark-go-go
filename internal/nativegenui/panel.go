@@ -571,11 +571,17 @@ func (p *panel) updated(ev genui.ViewEvent) {
 	}
 }
 
-func (p *panel) prepareGenUIReturn() {
+func (p *panel) prepareGenUIReturn() func() {
 	d := p.win.Active()
 	if v := p.views[d.ID]; v != nil && d.ViewMode == "markdown" && v.sourceReturn.key != "" && p.genUIOpen(d.ID) {
 		v.sourceReturn.armed = true
+		return func() {
+			if active := p.win.Active(); active.ID != d.ID || active.ViewMode != "genui" {
+				v.sourceReturn = sourceReturnFocus{}
+			}
+		}
 	}
+	return nil
 }
 
 func (p *panel) draw() {
@@ -632,7 +638,7 @@ func (v *documentView) restoreSourceFocus(c *ui.Context, active workspace.Docume
 	}
 	target := sourcePreviewTargetForKey(v.previewTargets, key)
 	if target != nil && target.anchor != nil && target.anchor.Valid() {
-		target.anchor.Focus(ui.FocusOptions{PreventScroll: true})
+		target.anchor.Focus(ui.FocusOptions{PreventScroll: true, FocusVisible: true})
 	}
 }
 

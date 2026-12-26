@@ -7,11 +7,22 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type asyncPhase uint8
+
+const (
+	asyncIdle asyncPhase = iota
+	asyncRunning
+	asyncSucceeded
+	asyncFailed
+)
+
+func (p asyncPhase) shown() bool {
+	return p == asyncSucceeded || p == asyncFailed
+}
+
 type AsyncOperation struct {
-	running     bool
+	phase       asyncPhase
 	result      string
-	failed      bool
-	hasResult   bool
 	repeat      bool
 	last        string
 	lastFailed  bool
@@ -43,13 +54,11 @@ func (o *AsyncOperation) bind() *ui.Signal[uint64] {
 }
 
 func (o *AsyncOperation) Start() bool {
-	if o == nil || o.running {
+	if o == nil || o.phase == asyncRunning {
 		return false
 	}
-	o.running = true
+	o.phase = asyncRunning
 	o.result = ""
-	o.failed = false
-	o.hasResult = false
 	o.repeat = false
 	o.completedAt = time.Time{}
 	o.notify()
@@ -60,17 +69,17 @@ func (o *AsyncOperation) Finish(result string, err error, completedAt time.Time)
 	if o == nil {
 		return
 	}
-	o.running = false
-	o.failed = err != nil
 	if err != nil {
 		result = err.Error()
+		o.phase = asyncFailed
+	} else {
+		o.phase = asyncSucceeded
 	}
 	if result == "" {
 		result = "Completed"
 	}
 	o.repeat = o.settled && o.last == result && o.lastFailed == (err != nil)
 	o.result = result
-	o.hasResult = true
 	o.last, o.lastFailed, o.settled = result, err != nil, true
 	o.completedAt = completedAt
 	o.notify()
@@ -80,10 +89,8 @@ func (o *AsyncOperation) Reset() {
 	if o == nil {
 		return
 	}
-	o.running = false
+	o.phase = asyncIdle
 	o.result = ""
-	o.failed = false
-	o.hasResult = false
 	o.repeat = false
 	o.last, o.lastFailed, o.settled = "", false, false
 	o.completedAt = time.Time{}
@@ -91,11 +98,11 @@ func (o *AsyncOperation) Reset() {
 }
 
 func (o *AsyncOperation) Running() bool {
-	return o != nil && o.running
+	return o != nil && o.phase == asyncRunning
 }
 
 func (o *AsyncOperation) Shown() bool {
-	return o != nil && o.hasResult
+	return o != nil && o.phase.shown()
 }
 
 func (o *AsyncOperation) line() string {
@@ -107,7 +114,7 @@ func (o *AsyncOperation) line() string {
 }
 
 func (o *AsyncOperation) ink(tok *Tokens) s.Color {
-	if o.failed {
+	if o.phase == asyncFailed {
 		return tok.Tones.Danger.Ink
 	}
 	return tok.Colors.Ink2

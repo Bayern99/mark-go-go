@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/appversion"
 	"github.com/Bayern99/mark-go-go/internal/diagnostics"
@@ -50,6 +52,18 @@ func TestAppVersionMatchesTheShippedVersion(t *testing.T) {
 	}
 	if appversion.Version != config.Version {
 		t.Fatalf("appversion.Version = %q, mygo.json ships %q", appversion.Version, config.Version)
+	}
+}
+
+func TestAppVersionIsCalendarVersion(t *testing.T) {
+	pattern := regexp.MustCompile(`^[0-9]{2}\.(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])\.[1-9][0-9]*$`)
+	if !pattern.MatchString(appversion.Version) {
+		t.Fatalf("appversion.Version = %q, want YY.MMDD.R calendar version", appversion.Version)
+	}
+	datePart := appversion.Version[:2] + appversion.Version[3:7]
+	parsed, err := time.Parse("060102", datePart)
+	if err != nil || parsed.Format("060102") != datePart {
+		t.Fatalf("appversion.Version = %q has an invalid MMDD date", appversion.Version)
 	}
 }
 

@@ -1,6 +1,8 @@
 package portrait
 
 import (
+	"math"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -41,11 +43,11 @@ func ViewColor(hex string) s.Color { return s.Hex(hex) }
 
 type ReaderTypography struct {
 	ReaderScale
-	Scale, Regular, MarkerHeight, SubtitleHeight, CompactHeight float32
+	Scale, Regular, MarkerHeight, BadgeHeight, SubtitleHeight, CompactHeight float32
 }
 
 func ReaderFor(size float32) ReaderTypography {
-	if size <= 0 {
+	if !(size > 0) || math.IsInf(float64(size), 0) {
 		size = 16
 	}
 	scale := size / 16
@@ -54,13 +56,14 @@ func ReaderFor(size float32) ReaderTypography {
 			Tick: Reader.Tick * scale, Caption: Reader.Caption * scale, Label: Reader.Label * scale,
 			Field: Reader.Field * scale, Body: Reader.Body * scale, Flip: Reader.Flip * scale, Clock: Reader.Clock * scale,
 		},
-		Scale: scale, Regular: size, MarkerHeight: 24 * scale, SubtitleHeight: 18 * scale, CompactHeight: 22 * scale,
+		Scale: scale, Regular: size, BadgeHeight: 26 * scale, MarkerHeight: 24 * scale, SubtitleHeight: 18 * scale, CompactHeight: 22 * scale,
 	}
 }
 
 func (f ReaderTypography) Style(t TypeStyle) TypeStyle {
 	t.Size *= f.Scale
 	t.Leading *= f.Scale
+	t.Tracking *= f.Scale
 	return t
 }
 

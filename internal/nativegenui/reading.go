@@ -477,9 +477,9 @@ func (r *Reading) Load(s *Surface) {
 	r.bumpStruct()
 }
 
-func (r *Reading) View() { r.view(nil) }
+func (r *Reading) View() { r.view(0) }
 
-func (r *Reading) view(editor ui.Reader[portrait.EditorTokens]) {
+func (r *Reading) view(size float32) {
 	structRev := r.structRevision()
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Children(func() {
 		ui.ScrollView().TrackScroll(r.scrollState()).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
@@ -489,10 +489,6 @@ func (r *Reading) view(editor ui.Reader[portrait.EditorTokens]) {
 			).Children(func() {
 				ui.Dynamic(func() {
 					_ = structRev.Get()
-					var size float32
-					if editor != nil {
-						size = editor.Get().Body.Size
-					}
 					r.fonts = portrait.ReaderFor(size)
 					if r.surface == nil {
 						return
@@ -674,7 +670,7 @@ func (r *Reading) node(id string, parents map[string]bool) {
 		tabSig := state.tabSig
 		ui.Watch(tabSig.Get, func(v, _ int) { state.tab = v })
 		layout(ui.Column().Key(id).Style(style.Gap(8)), n).Children(func() {
-			portrait.Segmented(tabSig, names, "Reading sections")
+			r.fonts.Segmented(tabSig, names, "Reading sections")
 			ui.Dynamic(func() {
 				tab := min(max(tabSig.Get(), 0), len(n.Tabs)-1)
 				r.node(n.Tabs[tab].Child, map[string]bool{id: true})
@@ -765,7 +761,7 @@ func (r *Reading) node(id string, parents map[string]bool) {
 						if expanded {
 							label = "Show fewer"
 						}
-						toggle := portrait.ButtonWith(label, label, portrait.ButtonSpec{Look: portrait.ActionSecondary}).Style(style.AlignSelf(style.Start))
+						toggle := r.fonts.ButtonWith(label, label, portrait.ButtonSpec{Look: portrait.ActionSecondary}).Style(style.AlignSelf(style.Start))
 						toggle.OnClick(func() {
 							state.expanded = !expanded
 							expSig.Set(state.expanded)

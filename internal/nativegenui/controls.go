@@ -448,7 +448,7 @@ func (r *Reading) button(p props, at place) {
 	if color == "success" {
 		spec.Ink = tok.Tones.Success.Ink
 	}
-	button := portrait.ButtonWith(label, label, spec).Disabled(disabled).Style(s.NoShrink(true))
+	button := r.fonts.ButtonWith(label, label, spec).Disabled(disabled).Style(s.NoShrink(true))
 	if p.on("block") {
 		button.Style(s.AlignSelf(s.Stretch))
 		if at.row {
@@ -464,7 +464,7 @@ func (r *Reading) button(p props, at place) {
 		} else if color == "success" {
 			iconInk = tok.Tones.Success.Ink
 		}
-		button.Children(func() { r.glyph(name, portrait.IconSizes.M, iconInk) })
+		button.Children(func() { r.glyph(name, portrait.IconSizes.M*r.fonts.Scale, iconInk) })
 	}
 	action := p.value("action")
 	button.OnClick(func() {
@@ -506,12 +506,12 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			if p.text("variant") == "ghost" {
 				look = portrait.Quiet
 			}
-			button := portrait.ButtonWith("", label, portrait.ButtonSpec{Look: look, Size: portrait.Sizes.Regular, Hint: p.text("label")}).Style(s.Radius(portrait.Radii.Pill), s.NoShrink(true), s.AlignSelf(s.Start))
+			button := r.fonts.ButtonWith("", label, portrait.ButtonSpec{Look: look, Size: portrait.Sizes.Regular, Hint: p.text("label")}).Style(s.Radius(portrait.Radii.Pill), s.NoShrink(true), s.AlignSelf(s.Start))
 			iconInk := tok.Colors.Ink
 			if look == portrait.Quiet {
 				iconInk = tok.Colors.Ink2
 			}
-			button.Children(func() { r.glyph(p.text("icon"), portrait.IconSizes.L, iconInk) })
+			button.Children(func() { r.glyph(p.text("icon"), portrait.IconSizes.L*r.fonts.Scale, iconInk) })
 			action := p.value("action")
 			button.OnClick(func() {
 				r.press(label, at.form, action)
@@ -595,7 +595,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		}
 		textSig := state.textSig
 		r.labelled(field, initP.text("label"), required, problemFn, func() {
-			portraitField := portrait.TextField(textSig, portrait.FieldSpec{
+			portraitField := r.fonts.TextField(textSig, portrait.FieldSpec{
 				Label:       initP.text("label"),
 				Placeholder: initP.text("placeholder"),
 				InvalidFunc: func() bool { return problemFn() != "" },
@@ -676,7 +676,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			rows = 4
 		}
 		r.labelled(field, initP.text("label"), required, problemFn, func() {
-			area := portrait.TextArea(textSig, portrait.AreaSpec{
+			area := r.fonts.TextArea(textSig, portrait.AreaSpec{
 				Label:       initP.text("label"),
 				Placeholder: initP.text("placeholder"),
 				Rows:        min(int(rows), 20),
@@ -744,7 +744,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			for i, option := range options {
 				portraitOptions[i] = portrait.Option{Value: words(option.value), Label: option.label}
 			}
-			named(portrait.Select(selSig, portraitOptions, portrait.SelectSpec{Label: initP.text("label"), Placeholder: placeholder}), initP.text("label"), placeholder, required).Style(s.MinWidth(0)).Invalid(func() bool { return problemFn() != "" })
+			named(r.fonts.Select(selSig, portraitOptions, portrait.SelectSpec{Label: initP.text("label"), Placeholder: placeholder}), initP.text("label"), placeholder, required).Style(s.MinWidth(0)).Invalid(func() bool { return problemFn() != "" })
 		})
 		mounted := false
 		ui.Watch(selSig.Get, func(next, prev string) {
@@ -802,7 +802,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		}
 		tabSig := state.tabSig
 		ui.Column().Key(path).Style(s.MinWidth(0), s.Gap(6), s.Align(s.Stretch)).Children(func() {
-			segments(tabSig, labels, initP.on("block"), chosenSegment(path))
+			r.segments(tabSig, labels, initP.on("block"), chosenSegment(path))
 			r.resetNotice(field)
 		})
 		mounted := false
@@ -1056,8 +1056,8 @@ func (r *Reading) sliderSlot(slot *slotState, path, form string, state *componen
 
 type chosenSegment string
 
-func segments(chosen *ui.Signal[int], labels []string, block bool, group chosenSegment) {
-	track := portrait.SegmentedWithSpec(chosen, labels, "Choice", portrait.SegmentedSpec{
+func (r *Reading) segments(chosen *ui.Signal[int], labels []string, block bool, group chosenSegment) {
+	track := r.fonts.SegmentedWithSpec(chosen, labels, "Choice", portrait.SegmentedSpec{
 		Group: string(group),
 		Track: func(tok *portrait.Tokens) portrait.Surface {
 			return portrait.Surface{From: s.Palette.Text.Alpha(0.08), To: s.Palette.Text.Alpha(0.08), Shadows: portrait.Shadows{{Inset: true, Y: 1, Blur: 2, Color: tok.Reader.TrackShade}}}
@@ -1171,7 +1171,7 @@ func (r *Reading) radiosSlot(slot *slotState, path, form string, state *componen
 				key := "option" + strconv.Itoa(i)
 				optText := words(opt.value)
 				if variant != "pills" && variant != "cards" {
-					portrait.Radio(selSig, optText, opt.label).Key(key)
+					r.fonts.Radio(selSig, optText, opt.label).Key(key)
 					continue
 				}
 				name := opt.label
@@ -1285,7 +1285,7 @@ func (r *Reading) dateSlot(slot *slotState, path, form string, state *componentS
 		return baseProblem()
 	}
 	r.labelled(field, initP.text("label"), required, problemFn, func() {
-		df := named(portrait.DateField(dateSig, initP.text("label")), initP.text("label"), "Date", required).
+		df := named(r.fonts.DateField(dateSig, initP.text("label")), initP.text("label"), "Date", required).
 			Style(s.MinWidth(0)).Invalid(func() bool { return problemFn() != "" })
 		df.OnChange(func() {
 			picked := dateSig.Peek()
@@ -1409,7 +1409,7 @@ func (r *Reading) timerSlot(slot *slotState, path, form string, state *component
 				return fmt.Sprintf("%02d:%02d", sec/60, sec%60)
 			}).Style(s.Font(portrait.FontMono), s.FontSize(r.fonts.Clock), s.FontWeight(600), s.TextColor(s.Palette.Text), s.NoShrink(true))
 			ui.Show(runningSig.Get, func() {
-				portrait.ButtonWith("Pause", "Pause", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Key("toggle").
+				r.fonts.ButtonWith("Pause", "Pause", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Key("toggle").
 					Disabled(func() bool { return leftSig.Get() == 0 }).
 					OnClick(func() {
 						state.running = false
@@ -1417,7 +1417,7 @@ func (r *Reading) timerSlot(slot *slotState, path, form string, state *component
 						runningSig.Set(false)
 					})
 			}, func() {
-				portrait.ButtonWith("Start", "Start", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Key("toggle").
+				r.fonts.ButtonWith("Start", "Start", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Key("toggle").
 					Disabled(func() bool { return leftSig.Get() == 0 }).
 					OnClick(func() {
 						if leftSig.Peek() <= 0 {
@@ -1430,7 +1430,7 @@ func (r *Reading) timerSlot(slot *slotState, path, form string, state *component
 						scheduleTick()
 					})
 			})
-			portrait.ButtonWith("Reset", "Reset timer", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Key("reset").
+			r.fonts.ButtonWith("Reset", "Reset timer", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Key("reset").
 				Disabled(func() bool { return leftSig.Get() == state.number && !runningSig.Get() }).
 				OnClick(func() {
 					state.running = false

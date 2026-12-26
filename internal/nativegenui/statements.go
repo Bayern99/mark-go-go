@@ -2108,17 +2108,17 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 			tint, _ = fillIn(tok, name)
 		}
 		pill := ui.Row().Key(path).Style(
-			mygostyle.Gap(5), mygostyle.Padding(3, 10), mygostyle.MinHeight(26),
+			mygostyle.Gap(5), mygostyle.Padding(3*r.fonts.Scale, 10), mygostyle.MinHeight(r.fonts.BadgeHeight),
 			mygostyle.Radius(999), mygostyle.Background(tint), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true),
 		)
 		if !at.row {
 			pill.Style(mygostyle.AlignSelf(mygostyle.Start))
 		}
 		pill.Children(func() {
-			r.glyph(p.text("icon"), 14, color)
+			r.glyph(p.text("icon"), r.fonts.Field, color)
 			ui.Text(p.text("text")).Style(
 				mygostyle.Font(portrait.FontSans), mygostyle.FontSize(r.fonts.Label),
-				mygostyle.FontWeight(500), mygostyle.FixedLineHeight(18), mygostyle.TextColor(color),
+				mygostyle.FontWeight(500), mygostyle.FixedLineHeight(r.fonts.SubtitleHeight), mygostyle.TextColor(color),
 			)
 		})
 	case "Link":

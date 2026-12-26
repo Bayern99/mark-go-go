@@ -13,3 +13,6 @@ web/.vitest/
 /docs/research/
 
 /resources/darwin-*/markgogo
+
+__pycache__/
+*.pyc

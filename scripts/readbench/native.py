@@ -2,7 +2,12 @@ import argparse
 import json
 import os
 from pathlib import Path
+import plistlib
+import re
 import shutil
+import signal
+import sys
+from contextlib import suppress
 import subprocess
 import time
 
@@ -33,21 +38,102 @@ def records(path, run):
                     yield row
 
 
+def private_bundle(exe):
+    exe = exe.resolve()
+    contents = exe.parent.parent
+    if (str(exe).lower().startswith("/applications/") or exe.parent.name != "MacOS"
+            or contents.name != "Contents" or contents.parent.suffix != ".app"):
+        raise ValueError("expected a private app outside Applications")
+    with (contents / "Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    identifier = info.get("CFBundleIdentifier", "")
+    if (not re.fullmatch(r"dev[.]markgogo[.]readbench[.][a-z0-9-]+", identifier)
+            or not info.get("CFBundleName", "").startswith("ReadBench-")
+            or info.get("CFBundleExecutable") != exe.name):
+        raise ValueError("invalid ReadBench bundle identity")
+    return identifier
+
+
+def validate(args):
+    args.out = args.out.resolve()
+    if args.out.is_relative_to(HERE.parents[1]) or any(
+            (p / ".git").exists() for p in args.out.parents):
+        raise ValueError("output must be outside the repository")
+    args.old, args.new = args.old.resolve(), args.new.resolve()
+    if args.old.samefile(args.new) or private_bundle(args.old) == private_bundle(args.new):
+        raise ValueError("supply two distinct private builds")
+
+
 def result(folder, model):
     times = {}
+    verdict = None
     for row in records(folder / "ui.jsonl", folder.name):
+        if row["event"] == "commit" and "commit" not in times:
+            verdict = row.get("verdict")
         times.setdefault(row["event"], row["elapsedMs"])
-    end = next((r["data"] for r in records(folder / "app.jsonl", folder.name)
-                if r["event"] == "run.end"), None)
-    if end is None:
+    prompt = None
+    active = False
+    for row in records(folder / "app.jsonl", folder.name):
+        if row["event"] == "run.end":
+            end = row["data"]
+            break
+        if row["event"] not in ("acp.sent", "acp.received"):
+            continue
+        line = row["data"].get("line")
+        if not isinstance(line, dict):
+            continue
+        if row["event"] == "acp.sent" and line.get("method") == "session/prompt":
+            prompt = row["elapsedMs"]
+        if (row["event"] == "acp.received" and line.get("method") == "session/update"
+                and prompt is not None and 0 <= row["elapsedMs"] - prompt <= 30000):
+            kind = line.get("params", {}).get("update", {}).get("sessionUpdate")
+            if kind in ("agent_thought_chunk", "agent_message_chunk", "tool_call",
+                        "tool_call_update", "plan", "usage_update"):
+                active = True
+    else:
         return None
-    if not end.get("viewWritten") and "quota reached" in str(end.get("failure")).lower():
+    failure = end.get("failure") or {}
+    if not end.get("viewWritten") and "quota reached" in str(failure).lower():
         return dict(status="quota", events=times, end=end)
+    idle = failure.get("kind") == "timeout" and failure.get("message") in (
+        "Generation may be waiting for macOS folder access.",
+        "Generation stopped because the agent stayed silent.",
+    )
+    if not active or idle:
+        return dict(status="blocked", events=times, end=end)
     confirmed = (end.get("actualModel") == model and end.get("actualModelConfirmed")
                  and end.get("actualThoughtLevel") == "medium"
                  and end.get("thoughtLevelApplied") and end.get("thoughtLevelConfirmed"))
-    complete = end.get("ok") and end.get("viewWritten") and confirmed and {"request", "answer", "commit"} <= times.keys()
+    complete = (end.get("ok") and end.get("viewWritten") and confirmed
+                and verdict == "ok" and {"request", "answer"} <= times.keys())
     return dict(status="recorded" if complete else "failed", events=times, end=end)
+
+
+def capture(auto, folder, name):
+    for command in (("screenshot", str(folder / (name + ".png"))), ("snapshot", "--full")):
+        try:
+            output = auto(*command)
+            if command[0] == "snapshot":
+                (folder / (name + "-snapshot.txt")).write_text(output)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(name, command[0], exc, file=sys.stderr)
+
+
+def cleanup(app, auto, source, original):
+    try:
+        with suppress(OSError, subprocess.SubprocessError):
+            auto("close")
+        with suppress(ProcessLookupError):
+            os.killpg(app.pid, signal.SIGTERM)
+        with suppress(subprocess.TimeoutExpired):
+            app.wait(timeout=10)
+        with suppress(ProcessLookupError):
+            os.killpg(app.pid, signal.SIGKILL)
+        if app.returncode is None:
+            app.wait(timeout=10)
+    finally:
+        if source.read_bytes() != original:
+            raise ValueError("source changed")
 
 
 def trial(args, item):
@@ -92,7 +178,8 @@ def trial(args, item):
     env = dict(os.environ, MARKGOGO_USER_DATA=str(data), MYGO_AUTOMATION=sock,
                MARKGOGO_READBENCH_DIR=str(root))
     with (root / "app.log").open("w") as log:
-        app = subprocess.Popen([exe, source], env=env, cwd=root, stdout=log, stderr=log)
+        app = subprocess.Popen([exe, source], env=env, cwd=root, start_new_session=True,
+                               stdout=log, stderr=log)
     try:
         wait_for("GenUI")
         auto("press", "key=GenUI")
@@ -105,26 +192,19 @@ def trial(args, item):
         while time.monotonic() < deadline and app.poll() is None:
             if not captured and any(row["event"] == "answer"
                                     for row in records(folder / "ui.jsonl", run)):
-                auto("screenshot", str(folder / "answer.png"))
+                capture(auto, folder, "answer")
                 captured = True
             report = result(folder, args.model)
             if report:
                 ended = ended or time.monotonic()
                 if report["status"] != "failed" or time.monotonic() - ended > 5:
                     save(folder / "result.json", report)
-                    auto("screenshot", str(folder / "final.png"))
+                    capture(auto, folder, "final")
                     return report
             time.sleep(0.25)
         raise TimeoutError("process exited or missing run.end")
     finally:
-        try:
-            auto("close")
-        finally:
-            if app.poll() is None:
-                app.terminate()
-                app.wait(timeout=10)
-            if source.read_bytes() != original:
-                raise ValueError("source changed")
+        cleanup(app, auto, source, original)
 
 
 def main():
@@ -142,21 +222,28 @@ def main():
             all(p and p.is_absolute() and p.is_file() and os.access(p, os.X_OK)
                 for p in (args.old, args.new, args.auto))):
         parser.error("need agy, --model, --out and absolute --old --new --auto executables")
-    if args.old.samefile(args.new):
-        parser.error("supply two distinct builds")
+    try:
+        validate(args)
+    except (ValueError, OSError, plistlib.InvalidFileException) as exc:
+        parser.error(str(exc))
     os.umask(0o077)
-    args.out = args.out.resolve()
+    run_batch(args, jobs)
+
+
+def run_batch(args, jobs):
     args.out.mkdir()
     save(args.out / "plan.json", jobs)
-    for job in jobs:
+    for index, job in enumerate(jobs):
         try:
             report = trial(args, job)
         except Exception as exc:
             save(args.out / "abort.json", dict(run=job["runId"], error=str(exc)))
             raise
         print(job["runId"], report["status"], flush=True)
-        if report["status"] == "quota":
-            raise SystemExit("quota reached, batch stopped")
+        status = report["status"]
+        if status == "quota" or (index < 2 and status == "blocked"):
+            save(args.out / "abort.json", dict(run=job["runId"], error=status))
+            raise SystemExit(status + ", batch stopped")
 
 
 if __name__ == "__main__":

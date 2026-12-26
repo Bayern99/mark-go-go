@@ -2,6 +2,7 @@ package nativegenui
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -288,5 +289,55 @@ func TestAStaticSourceCardPaintsItsJump(t *testing.T) {
 	}
 	if reader.jumpDone != reader.jumpRun {
 		t.Fatalf("static Card jump was not painted: done=%d run=%d", reader.jumpDone, reader.jumpRun)
+	}
+}
+
+func TestReferenceFormulaOperandJumps(t *testing.T) {
+	raw, err := os.ReadFile("testdata/reference/A.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := os.ReadFile("testdata/reference/A2-r2.genui.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, operand := range []string{"19.67", "17.78"} {
+		t.Run(operand, func(t *testing.T) {
+			p, _, _ := locateDoc(string(raw))
+			p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: string(view)})
+			app := ui.NewTesterWith(p.draw, 1180, 1100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			t.Cleanup(app.Close)
+			app.Frame()
+			app.Frame()
+			if err := app.Click("9.6%"); err != nil {
+				t.Fatal(err)
+			}
+			app.Frame()
+			app.Frame()
+			if !app.HasText("降幅 =（19.67 − 17.78）÷ 19.67") {
+				t.Fatal("missing formula")
+			}
+			var marks []ui.Rect
+			for _, el := range app.AccessAll() {
+				if el.Name == "分项耗时" && el.Role == ui.RoleButton {
+					marks = append(marks, el.Bounds)
+				}
+			}
+			if len(marks) < 2 {
+				t.Fatal("missing operand sources")
+			}
+			r := marks[len(marks)-2+i]
+			app.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+			app.Frame()
+			app.Frame()
+			if err := app.Click("Open in Markdown"); err != nil {
+				t.Fatal(err)
+			}
+			a, b := p.win.Source().SelectionUTF16()
+			start, end := utf16Index(string(raw), operand)
+			if a != start || b != end {
+				t.Fatalf("selection %d..%d, want %d..%d", a, b, start, end)
+			}
+		})
 	}
 }

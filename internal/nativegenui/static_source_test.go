@@ -301,43 +301,87 @@ func TestReferenceFormulaOperandJumps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, operand := range []string{"19.67", "17.78"} {
-		t.Run(operand, func(t *testing.T) {
-			p, _, _ := locateDoc(string(raw))
-			p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: string(view)})
-			app := ui.NewTesterWith(p.draw, 1180, 1100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-			t.Cleanup(app.Close)
-			app.Frame()
-			app.Frame()
-			if err := app.Click("9.6%"); err != nil {
-				t.Fatal(err)
+	for _, row := range []struct{ before, after, pct, seconds string }{
+		{"19.67", "17.78", "9.6%", "1.89 秒"},
+		{"34.16", "20.46", "40.1%", "13.7 秒"},
+		{"38.20", "27.64", "27.6%", "10.56 秒"},
+	} {
+		for _, trigger := range []string{row.before, row.after, row.pct, row.seconds} {
+			operands := []string{row.before, row.after}
+			if trigger == row.before || trigger == row.after {
+				operands = []string{trigger}
 			}
-			app.Frame()
-			app.Frame()
-			if !app.HasText("降幅 =（19.67 − 17.78）÷ 19.67") {
-				t.Fatal("missing formula")
+			for i, operand := range operands {
+				t.Run(trigger+"/"+operand, func(t *testing.T) {
+					checkOperandJump(t, string(raw), string(view), trigger, "分项耗时", operands, i, trigger == row.seconds)
+				})
 			}
-			var marks []ui.Rect
-			for _, el := range app.AccessAll() {
-				if el.Name == "分项耗时" && el.Role == ui.RoleButton {
-					marks = append(marks, el.Bounds)
-				}
-			}
-			if len(marks) < 2 {
-				t.Fatal("missing operand sources")
-			}
-			r := marks[len(marks)-2+i]
-			app.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
-			app.Frame()
-			app.Frame()
-			if err := app.Click("Open in Markdown"); err != nil {
-				t.Fatal(err)
-			}
-			a, b := p.win.Source().SelectionUTF16()
-			start, end := utf16Index(string(raw), operand)
-			if a != start || b != end {
-				t.Fatalf("selection %d..%d, want %d..%d", a, b, start, end)
-			}
+		}
+	}
+	for i, operand := range []string{"30.68 秒", "21.96 秒", "28.4%"} {
+		t.Run("overall/"+operand, func(t *testing.T) {
+			checkOperandJump(t, string(raw), string(view), "28.4%", "汇总", []string{"30.68 秒", "21.96 秒", "28.4%"}, i, false)
 		})
+	}
+}
+
+func checkOperandJump(t *testing.T, raw, view, trigger, heading string, operands []string, i int, seconds bool) {
+	t.Helper()
+	p, _, _ := locateDoc(raw)
+	p.updated(genui.ViewEvent{ID: "doc", Exists: true, Text: view})
+	app := ui.NewTesterWith(p.draw, 1180, 1100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	t.Cleanup(app.Close)
+	app.Frame()
+	app.Frame()
+	click := func(name string) {
+		t.Helper()
+		if err := app.Click(name); err != nil {
+			t.Fatal(err)
+		}
+		app.Frame()
+		app.Frame()
+	}
+	if seconds {
+		click("节省秒数")
+	}
+	marks := func() []ui.Rect {
+		var out []ui.Rect
+		for _, el := range app.AccessAll() {
+			if el.Name == heading && el.Role == ui.RoleButton {
+				out = append(out, el.Bounds)
+			}
+		}
+		return out
+	}
+	before := len(marks())
+	click(trigger)
+	if len(operands) == 2 {
+		formula := "降幅 =（" + operands[0] + " − " + operands[1] + "）÷ " + operands[0]
+		if seconds {
+			formula = "节省秒数 = " + operands[0] + " − " + operands[1]
+		}
+		if !app.HasText(formula) {
+			t.Fatalf("missing formula %s", formula)
+		}
+	}
+	buttons := marks()
+	if len(buttons) != before+len(operands) {
+		t.Fatalf("popup added %d source buttons, want %d", len(buttons)-before, len(operands))
+	}
+	r := buttons[before+i]
+	app.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	app.Frame()
+	app.Frame()
+	if app.HasText("Section only") {
+		t.Fatal("operand fell back to section")
+	}
+	click("Open in Markdown")
+	if p.win.Active().ViewMode != "markdown" || !p.win.GenUIOpen("doc") {
+		t.Fatal("lost Markdown round trip")
+	}
+	a, b := p.win.Source().SelectionUTF16()
+	start, end := utf16Index(raw, operands[i])
+	if a != start || b != end {
+		t.Fatalf("selection %d..%d, want %d..%d", a, b, start, end)
 	}
 }

@@ -3,6 +3,7 @@ package nativegenui
 import (
 	"cmp"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -138,13 +139,239 @@ func locateSources(raw string, live []liveSource, fallback, staleSection workspa
 	return loc
 }
 
+var operandPattern = regexp.MustCompile(`[-−]?[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?(?:[%％])?`)
+
+func operandKey(value string) string {
+	value = strings.ReplaceAll(strings.ReplaceAll(value, ",", ""), "−", "-")
+	value = strings.ReplaceAll(value, "％", "%")
+	num, percent := strings.CutSuffix(value, "%")
+	if strings.Contains(num, ".") {
+		num = strings.TrimSuffix(strings.TrimRight(num, "0"), ".")
+	}
+	if percent {
+		return num + "%"
+	}
+	return num
+}
+
+func sourceOperands(text string) []string {
+	var out []string
+	for _, at := range operandPattern.FindAllStringIndex(text, 17) {
+		token := text[at[0]:at[1]]
+		if boundedHit(text, token, at[0]) && usefulNeedle(token) {
+			out = append(out, operandKey(token))
+		}
+	}
+	return out
+}
+
+func operandValues(needles []string) []string {
+	if len(needles) > 8 {
+		return nil
+	}
+	var values []string
+	explicit := len(needles) == 1
+	for _, text := range needles {
+		if len(text) > 1024 {
+			return nil
+		}
+		lhs, _, formula := strings.Cut(text, "=")
+		nums := sourceOperands(lhs)
+		token := operandPattern.FindString(text)
+		explicit = explicit || formula || token != "" && strings.HasPrefix(text, token) && strings.TrimSpace(text[len(token):]) == operandUnit(text)
+		if len(nums) == 0 {
+			continue
+		}
+		if len(nums) > 16 {
+			return nil
+		}
+		if len(nums) > 1 && !formula && !strings.ContainsAny(lhs, "，、；（") {
+			return nil
+		}
+		if len(values) > 0 && !slices.Equal(values, nums) {
+			return nil
+		}
+		values = nums
+	}
+	if !explicit {
+		return nil
+	}
+	return values
+}
+
+func operandHits(raw string, live []liveSource, needles, values []string, notes []workspace.Note) ([]sourceHit, bool) {
+	hasTable := false
+	var hits []sourceHit
+	best := -1
+	context := strings.Join(needles, " ")
+	unit := operandUnit(context)
+	for _, src := range live {
+		body, base, ok := sectionMatchBody(raw, src.section)
+		if !ok {
+			continue
+		}
+		var header []string
+		for len(body) > 0 {
+			line, rest, _ := strings.Cut(body, "\n")
+			next, _, _ := strings.Cut(rest, "\n")
+			start := base
+			base += len(line) + 1
+			body = rest
+			if strings.Contains(line, "|") && strings.Contains(next, "|") && strings.Contains(next, "-") && strings.Trim(next, "|:- \t\r") == "" {
+				header = nil
+				if !hitInNotes(start, start+len(line), notes) {
+					header = tableFields(line)
+					hasTable = true
+				}
+				continue
+			}
+			if !strings.Contains(line, "|") {
+				header = nil
+			}
+			if len(header) == 0 && (len(needles) > 1 || unit == "" && !strings.HasSuffix(values[0], "%")) {
+				continue
+			}
+			if hitInNotes(start, start+len(line), notes) {
+				continue
+			}
+			var cells []string
+			if len(header) > 0 {
+				cells = tableFields(line)
+				if len(cells) != len(header) {
+					continue
+				}
+			}
+			for _, span := range operandSpans(line, values) {
+				a, b := span[0], span[1]
+				suffix := strings.TrimSpace(line[b:])
+				if strings.HasPrefix(suffix, "%") || strings.HasPrefix(suffix, "％") {
+					continue
+				}
+				score := 0
+				if len(header) > 0 {
+					score = operandCellScore(line, a, header, cells, context, unit)
+					if score < 0 {
+						continue
+					}
+				} else if unit != "" && !strings.HasPrefix(suffix, unit) {
+					continue
+				}
+				if score < best {
+					continue
+				}
+				if score > best {
+					best = score
+					hits = nil
+				}
+				hits = append(hits, hitAt(raw, src.section, start, a, b, line[a:b]))
+			}
+		}
+	}
+	return hits, hasTable || len(hits) > 0
+}
+
+func operandCellScore(line string, at int, header, cells []string, context, unit string) int {
+	col := strings.Count(strings.TrimPrefix(strings.TrimSpace(line[:at]), "|"), "|")
+	if col >= len(header) {
+		return -1
+	}
+	if unit != "" {
+		for _, field := range []string{header[col], cells[col]} {
+			if u := operandUnit(field); u != "" && u != unit {
+				return -1
+			}
+		}
+	}
+	score := 0
+	for _, label := range []string{cells[0], header[col]} {
+		if label != "" && strings.Contains(context, label) && !operandPattern.MatchString(label) {
+			score++
+		}
+	}
+	return score
+}
+
+var operandUnitPattern = regexp.MustCompile(`(?:[0-9]\s*|[（(])([a-zA-Z]+|毫秒|秒|分钟|小时|万元|元|千克|公斤|米|克|人|次|件|个)(?:$|[^a-zA-Z])`)
+
+func operandUnit(text string) string {
+	if parts := operandUnitPattern.FindStringSubmatch(text); len(parts) > 0 {
+		return parts[1]
+	}
+	return ""
+}
+
+func tableFields(line string) []string {
+	fields := strings.Split(strings.Trim(strings.TrimSpace(line), "|"), "|")
+	for i := range fields {
+		fields[i] = strings.TrimSpace(fields[i])
+	}
+	return fields
+}
+
+func operandSpans(line string, values []string) [][]int {
+	var spans [][]int
+	var keys []string
+	indices := operandPattern.FindAllStringIndex(line, -1)
+	first, last := -1, -1
+	for i, at := range indices {
+		token := line[at[0]:at[1]]
+		if !boundedHit(line, token, at[0]) {
+			continue
+		}
+		key := operandKey(token)
+		if slices.Contains(values, key) {
+			if first < 0 {
+				first = i
+			}
+			last = i
+			spans = append(spans, at)
+			keys = append(keys, key)
+		}
+	}
+	if len(values) > 1 && slices.Equal(values, keys) && last-first+1 == len(values) {
+		return [][]int{{spans[0][0], spans[len(spans)-1][1]}}
+	}
+	return spans
+}
+
 func locateNeedles(raw string, live []liveSource, needles, context []string, notes []workspace.Note, disambiguate bool) []sourceHit {
-	needles = rankedNeedles(needles)
+	if notes == nil {
+		notes = workspace.ExtractNotes(raw)
+	}
+	original := needles
+	needles = rankedNeedles(original)
+	var values []string
+	if disambiguate && len(context) == 0 {
+		values = operandValues(original)
+		for _, text := range original {
+			if i := strings.IndexAny(text, ":："); i > 0 {
+				_, n := utf8.DecodeRuneInString(text[i:])
+				tail := strings.TrimSpace(text[i+n:])
+				if usefulNeedle(tail) && (len(values) > 0 || len(live) == 1 && strings.TrimSpace(text[:i]) == live[0].section.Heading) {
+					needles = append(needles, tail)
+				}
+			}
+		}
+	}
 	if len(context) > 0 {
 		context = rankedNeedles(context)
 	}
-	if notes == nil {
-		notes = workspace.ExtractNotes(raw)
+	if len(values) > 0 {
+		for _, text := range needles {
+			if token := operandPattern.FindString(text); token == "" || token == text || !slices.Contains(values, operandKey(token)) {
+				continue
+			}
+			var exact []sourceHit
+			for _, src := range live {
+				exact = append(exact, hitsInSection(raw, src.section, text, notes)...)
+			}
+			if len(exact) > 0 {
+				return filterHits(raw, exact, needles, text, notes)
+			}
+		}
+		if hits, handled := operandHits(raw, live, original, values, notes); handled {
+			return hits
+		}
 	}
 	for _, needle := range needles {
 		var hits []sourceHit
@@ -362,7 +589,7 @@ func digitContinuesLeft(before string, prev rune) bool {
 			return true
 		}
 		earlier, _ := utf8.DecodeLastRuneInString(trimmed)
-		return !unicode.IsLetter(earlier) && !unicode.IsDigit(earlier)
+		return !unicode.IsDigit(earlier)
 	}
 	if prev != ',' && prev != '.' {
 		return false
@@ -379,7 +606,11 @@ func digitContinuesLeft(before string, prev rune) bool {
 }
 
 func digitContinuesRight(after string, next rune) bool {
-	if unicode.IsDigit(next) || next == '%' {
+	if unicode.IsSpace(next) {
+		next, _ = utf8.DecodeRuneInString(strings.TrimLeftFunc(after, unicode.IsSpace))
+		return next == '%' || next == '％'
+	}
+	if unicode.IsDigit(next) || next == '%' || next == '％' {
 		return true
 	}
 	if next != ',' && next != '.' {

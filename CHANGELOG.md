@@ -1,17 +1,52 @@
 # Changelog / 更新日志
 
 All notable changes to **Mark Go Go** are documented in this file.
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and versions now use [Calendar Versioning](https://calver.org/) (`YY.MMDD.R`) instead of Semantic Versioning; 0.8.0-rc.1 and earlier releases followed Semantic Versioning 2.0.0.
 
-本项目所有重要变更均记录在此文件中。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，并遵守 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
+本项目所有重要变更均记录在此文件中。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，版本号改用 [日期版本](https://calver.org/)（CalVer，`YY.MMDD.R`）而不再遵守语义化版本；`0.8.0-rc.1` 及以前的版本遵循语义化版本 2.0.0。
 
 ---
 
 ## [Unreleased]
 
+## [26.1226.1] - 2026-12-26
+
+从本版起改用日期版本号（YY.MMDD.R），不再区分候选版与正式版。本版重点改进 GenUI 的来源定位、局部调整与阅读排版，升级 Preview 篇首高清题图、阅读列位置、等宽数字与字体，并修复多处启动与动态样式崩溃。 Starting with this release, Mark Go Go uses calendar versions (YY.MMDD.R) and ships every release as stable with no release candidates. This release focuses on GenUI source targeting, local refine and reading layout, upgrades Preview opening artwork, reading column offset, tabular figures and fonts, and fixes several launch and dynamic-style crashes.
+
+### 新增 · Added
+
+- **GenUI 局部调整与原文刷新分离（#383）**：卡片入口改为 `Adjust…`，可选中要替换的语句块并写一次性指令（不覆盖整页请求或写进未发送草稿），来源已变的卡片提供一键 `Refresh`；补丁经校验与原子合并落盘，若生成期间原文相关章节又被修改则拒绝写入。 GenUI separates local refine from source refresh: Adjust… targets selected blocks with a one-off instruction that never overwrites the document prompt or unsent drafts, stale cards get a one-click Refresh, and validated patches merge atomically only if the underlying source sections did not change mid-run.
+- **GenUI 预览交接保留阅读状态（#378）**：流式预览与正式提交复用同一阅读树与滚动状态，兼容的控件修改会迁移到新视图，选项失效或类型变化重置时给出就近提示；从来源跳去原文再返回 GenUI 时保留阅读位置与回跳目标。 GenUI preview handoff keeps the same reading tree and scroll state across commit, migrating compatible control edits and showing an inline notice when a control resets; jumping to Markdown and back preserves reading position and return target.
+- **GenUI 来源精确摘录与锚点定位（#387、#430）**：摘录预览与 `Open in Markdown` 共用定位逻辑，按章节哈希、标题与原句定位，唯一命中时摘录围绕目标句并精确跳转，多处命中列出候选；来源还支持可选原文锚点（节内逐字摘录或从 1 计数的 `{table,row,col}` 表格单元格坐标），让同一公式里的不同操作数分别跳回各自单元格。 Source excerpts and Open in Markdown share one locator scoped by section hash, heading and quote, centering the excerpt and jumping exactly on a unique match or listing candidates on multiple matches; optional source anchors (verbatim section text or 1-based table/row/column coordinates) let separate operands jump to their own table cells.
+
+### 改进 · Changed
+
+- **GenUI 阅读视图随编辑器字号缩放（#429）**：已打开的阅读视图和生成预览订阅编辑器字号，以 16 pt 为基准等比缩放正文、标题、表格、图表与控件标签，并按新字号重测表格列宽和坐标轴标签密度。 GenUI reading views scale proportionally with the editor font size relative to a 16 pt baseline and reflow immediately, remeasuring table columns and chart axis labels.
+- **GenUI 阅读流排版（#390）**：普通正文、单段说明与引文的来源块去框进入阅读流，单个表格、分段控件或图片不再外套卡片；表格数字列（含带单位数值、Popover 包装与缺值占位）右对齐，无框来源的悬停操作栏收在块尾。 GenUI reading flow drops frames around plain prose and quotes and removes outer cards around lone tables, segmented controls and images; numeric table columns right-align, and borderless source action bars sit in a compact footer.
+- **GenUI 默认思考级别与生成提示（#392、#396、#414）**：用户未显式选择且模型支持时，ACP GenUI 默认使用 `medium` 思考级别（显式选择与模型 ID 自带 effort 优先）；提示要求第一句直接给出有出处的答案，简单查找题不加探索控件，派生数字在 Popover 内给出公式与操作数出处，Table 单元格内不放 Source。 When no effort is chosen explicitly and the model supports it, ACP GenUI defaults to medium effort (explicit settings and model-ID effort win); generation prompts ask for a sourced answer in the first sentence, omit exploration controls for simple lookups, put formulas and operand Sources inside Popovers for derived numbers, and keep Source out of Table cells.
+- **核对比较只用表格（#431）**：删除比较场景里「加列即豁免重复」的规则，可核对的比较统一用表格呈现、不再与柱图重复，同时明确单元格浮层内用 `Source(...)` 引用操作数。 Verifiable comparisons now use tables only without the column-addition exemption, avoiding duplicate charts alongside tables, and prompts explicitly put operand Sources inside cell Popovers.
+- **GenUI 静态 Grid 自适应列数（#402）**：List、Table 单元格、Flashcard 与 Popover 内的静态 Grid 支持 `minChildWidth` 并按容器宽度调整列数，孤立尾卡跨全宽，避免窄容器把卡片挤成窄列。 Static Grids inside List, Table cells, Flashcards and Popovers honor `minChildWidth` and adapt column count to container width, with an orphan trailing card spanning full width.
+- **Preview 篇首高清题图（#405、#413）**：篇首题图改用随包高清大图（30 张 1672×941，丁火 1536×864）替代拉大的 640×360 缩略图，最多缓存 2 张、后台解码不阻塞缩略图；修复重复请求误取消在途高清解码的问题，并只在文档有合格篇首 H1 时请求高清图。 Preview opening artwork now loads bundled high-resolution plates instead of stretching 640×360 thumbnails, caches at most two decoded images off the thumbnail worker, deduplicates repeat requests without cancelling in-flight decodes, and only requests the high-resolution image when the document has an eligible opening H1.
+- **Preview 阅读列随停靠左移（#427、#432）**：非内嵌 Preview 的阅读列按左右停靠宽度自适应左移，偏移取 60 pt 上限、剩余空间 20% 与左右停靠占用正差 25% 的最小值，保持 624 pt 默认阅读列宽与双侧停靠不偏移。 Non-embedded Preview shifts its reading column left according to docked sidebars by the minimum of a 60 pt cap, 20% of spare space and 25% of the positive left/right dock asymmetry, keeping the 624 pt column width and zero offset with symmetric docks.
+- **Preview 标题字距与表格等宽数字（#403、#404）**：普通 Preview 的 H1/H2 字距透传到原生编辑器，塑形、测宽、换行与绘制一致生效；表格中正文确认的数值列使用等宽数字（`tnum`），金额、百分比与计数上下对齐且不改动原文或对齐设置。 Preview H1/H2 letter spacing now reaches native shaping, measurement, wrapping and painting, and table columns identified as numeric from body rows render with tabular figures (`tnum`) for aligned amounts and counts without changing source text or alignment.
+- **字体补全与中文回退（#428、#433）**：补齐 IBM Plex Mono 真斜体 400 与粗体 700 并更新 OFL 许可声明，等宽文本的斜体和粗体使用真实字形；macOS 原生界面中文优先回退系统 PingFang SC，避免本机装有 IBM Plex Sans SC 时不同 Mac 显示不一致，macOS 安装包不新增中文字体。 Bundled IBM Plex Mono gains true Italic 400 and Bold 700 with updated OFL notices so monospace italic and bold use real glyphs, and native Chinese text on macOS prefers system PingFang SC so Macs with a local IBM Plex Sans SC install render identically without bundling another CJK font.
+- **可变 Inter 字体兼容（#418）**：字体目录只带可变 Inter 时仍保留 `Inter Display` 注册名，避免引用 Display 字族的场景缺字。 Font registration keeps the `Inter Display` family name available when a bundle only ships variable Inter.
+
 ### 修复 · Fixes
 
-- **Finder/Dock 启动后生成卡住（#391）**：可用固定自签名证书签名；第一次选定后端时请求文稿与下载访问，未选后端的首次启动不弹授权框；发布包必须用固定证书签名；ACP 后端长时间没有模型活动时提前失败。 Finder/Dock launches can keep folder permission across upgrades with a stable local signing identity, ask for Documents and Downloads access when a backend is first chosen, skip that prompt on a first launch with no backend, require a stable certificate for release builds, and fail early when an ACP agent stays silent after the prompt.
+- **Finder/Dock 启动授权与生成卡住（#393）**：发布构建可用固定自签名证书（`Mark Go Go Local Signing`）签名，首次选定后端时才请求文稿与下载访问，未选后端的首次启动不弹授权框，GenUI 设置提供完全磁盘访问入口；ACP 后端 90 秒无模型活动提前失败并保留 Retry。 Fixes Finder/Dock launches stalling on generation and re-prompting for folders: release builds can use a stable local signing identity, folder access is requested only after a backend is first chosen, Settings links to Full Disk Access, and ACP generation fails early with Retry after 90 s without model activity.
+- **启动与动态样式崩溃（#420、#423）**：修复 Research 停靠恢复工作区切换主题、来源卡片悬停、弹窗宽度与编辑器反馈等场景在窗口作用域外重算动态样式引发的 panic，并加入 AST 守护检查。 Fixes startup and runtime panics caused by recomputing dynamic styles outside a window scope (docked Research restore with theme changes, source card hover, dialog widths and editor copy feedback), guarded by a new AST check.
+- **篇首题图每帧重绘与外部编辑被吞（#410）**：只读几何、版本与选区查询不再触发编辑器重新布局和持续请求绘制，修复外部 `Buffer.Edit`/`Reload`/`Apply` 被版本去重吞掉更新的问题；题图绘制改用视口短路粗筛，避免折叠长 H1 滚动时误裁底部渐隐带，表格组合输入的光标同步也更稳定。 Read-only geometry, version and selection queries no longer trigger relayout or continuous frame requests, external buffer edits and reloads are no longer swallowed by version deduplication, opening artwork uses viewport bounds culling without cropping its bottom fade under deep folds, and table composition cursor sync is fixed.
+- **窄窗断点与多行表格列宽（#412、#415）**：窗口跨过 640 pt 窄窗断点时及时刷新编辑区顶边距；含 `<br>` 换行的表格单元格按最宽一行估算最小列宽。 Crossing the 640 pt narrow-window breakpoint now refreshes editor top margins, and table cells with `<br>` line breaks size their minimum column width from the widest line.
+- **后台 GenUI 更新不再重建当前面板（#386、#395）**：后台文档的视图回包、生成开始与结束状态变化不再整棵重建当前阅读面板的控件树，保留输入框焦点与滚动位置；未展开分支或隐藏 Tab 中的调整目标不会被误清。 Background document view deliveries and generation start/finish transitions no longer rebuild the active GenUI panel tree or steal composer focus and scroll, and refine targets hidden in collapsed branches or unselected tabs are no longer cleared.
+- **流式预览与表格单元格 Source 容错（#388、#397、#398）**：流式预览帧使用独立会话，不再在正式提交前提前改写阅读器默认值或重置已编辑控件；修复表格单元格 Popover 内的 Source 显示为未知组件的问题，而误直接写在单元格里的 Source 改为只画内容并记入降级记录，不再让整次生成失败。 Streaming preview frames build with their own session so they cannot mutate reader defaults or edits before commit; Source inside a cell Popover renders and links to its excerpt again, and a Source placed directly in a Table cell degrades to its children with a validation notice instead of failing the whole generation.
+- **返回焦点与导航索引覆盖（#417、#425）**：用键盘或辅助功能从来源打开原文再返回 GenUI 时焦点回到原来源按钮（窄窗折叠时回到合并入口）；修复异步文档索引的旧文本回调在 `Flush` 后覆盖导航标题与摘要的竞态。 Returning from Markdown to GenUI via keyboard or assistive technology restores focus to the originating source button (or the collapsed fold entry on narrow windows), and stale async index callbacks can no longer overwrite navigation titles and summaries after `Flush`.
+
+### 工程 · Engineering
+
+- **CI 提速与任务命名（#382、#385）**：macOS job 从 6 个并发压到 1 个、总 job 从 17 个降到 9 个，改用单机多进程分片与更完整的 Go 构建缓存键，消除 macOS runner 排队取消；macOS 检查改名为 `macOS (pre-merge + race)` 以匹配实际任务。 CI cuts macOS jobs from six concurrent runners to one and total jobs from 17 to 9, using in-process sharding and fuller Go cache keys to avoid macOS runner queue cancellations, and renames the macOS check to `macOS (pre-merge + race)`.
+- **评测工具与测试加固（#411、#416、#419）**：新增 `scripts/readbench` 六题交错评测驱动（默认只列计划，`--live` 才启动带独立私有身份的隔离实例并用原生自动化与 Go 追踪记录）；补上标题字距惰性测宽守护，加固查找题省略控件、表格出处 Popover 与来源刷新提示测试。 Adds `scripts/readbench`, a six-question interleaved benchmark driver that only lists plans unless `--live` is passed and then runs isolated private-identity instances via native automation and Go tracing, plus lazy letter-spacing measurement guards and tighter GenUI prompt tests.
+- **显式阶段枚举重构（#440、#441、#442、#443）**：异步操作、Feynman 输入框门控、GenUI Timer 与预览跳转滚动的多布尔组合收敛为单一阶段枚举，消除非法状态组合，外部行为不变。 Replaces multi-flag booleans in AsyncOperation, Feynman composer gating, the GenUI Timer and reveal-scroll settling with explicit phase enums without changing user-visible behavior.
 
 ## [0.8.0-rc.1] - 2026-12-14
 

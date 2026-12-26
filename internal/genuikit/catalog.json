@@ -2727,7 +2727,7 @@
   },
   "Source": {
    "signature": "Source(sources: string[], children: Node[])",
-   "description": "Attributes its children to sections of the original document"
+   "description": "Cites section ids with optional anchor in sources, e.g. {\"heading\":\"Cost\",\"anchor\":\"Fees rose 5%\"}"
   },
   "Table": {
    "signature": "Table(columns: string[], rows: any[][])",

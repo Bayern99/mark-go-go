@@ -24,14 +24,15 @@ func ReadStatementPreview(data []byte) StatementPreview {
 		switch key {
 		case "sources":
 			var entries map[string]struct {
-				Heading    string `json:"heading"`
-				Occurrence int    `json:"occurrence"`
+				Anchor     SourceAnchor `json:"anchor"`
+				Heading    string       `json:"heading"`
+				Occurrence int          `json:"occurrence"`
 			}
 			if decoder.Decode(&entries) != nil {
 				return preview
 			}
 			for id, entry := range entries {
-				preview.Sources[id] = StatementSource{Heading: entry.Heading, Occurrence: entry.Occurrence}
+				preview.Sources[id] = StatementSource{Heading: entry.Heading, Anchor: entry.Anchor, Occurrence: entry.Occurrence}
 			}
 		case "a2ui":
 			readPreviewMessages(decoder, &preview)

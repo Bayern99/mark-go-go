@@ -17,6 +17,7 @@ import (
 )
 
 type AgentSource struct {
+	Anchor     SourceAnchor `json:"anchor,omitzero"`
 	Heading    string
 	Occurrence int
 }
@@ -175,8 +176,9 @@ func ParseSources(raw json.RawMessage) (map[string]AgentSource, error) {
 	}
 	for key, v := range entries {
 		var e struct {
-			Heading    string `json:"heading"`
-			Occurrence *int   `json:"occurrence"`
+			Anchor     SourceAnchor `json:"anchor"`
+			Heading    string       `json:"heading"`
+			Occurrence *int         `json:"occurrence"`
 		}
 		if err := json.Unmarshal(v, &e); err != nil || e.Heading == "" {
 			return nil, usererror.New(`The agent's "sources" entries need a heading, and an occurrence of at least one.`)
@@ -188,7 +190,7 @@ func ParseSources(raw json.RawMessage) (map[string]AgentSource, error) {
 			}
 			occurrence = *e.Occurrence
 		}
-		out[key] = AgentSource{Heading: e.Heading, Occurrence: occurrence}
+		out[key] = AgentSource{Heading: e.Heading, Anchor: e.Anchor, Occurrence: occurrence}
 	}
 	return out, nil
 }

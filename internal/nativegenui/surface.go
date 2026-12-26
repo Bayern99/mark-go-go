@@ -13,6 +13,7 @@ import (
 )
 
 type Reference struct {
+	Anchor     genui.SourceAnchor `json:"anchor,omitzero"`
 	Heading    string
 	Occurrence int
 	Hash       string

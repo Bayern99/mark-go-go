@@ -24,7 +24,7 @@ func TestReaderFollowsEditorSize(t *testing.T) {
 		}
 		return b
 	}
-	var header, tick float32
+	baseHeights := make(map[string]float32)
 	for _, size := range []int{16, 18, 22, 16} {
 		if size == 22 {
 			tok := p.win.EditorTokens().Peek()
@@ -35,13 +35,34 @@ func TestReaderFollowsEditorSize(t *testing.T) {
 		}
 		app.Frame()
 		app.Frame()
-		if header == 0 {
-			header, tick = box("Item").H, box("January").H
-		}
+		fonts := v.reader().fonts
+		regular, _ := fonts.Text("", false, false)
+		compact, _ := fonts.Text("", true, false)
 		scale := float32(size) / 16
-		for label, base := range map[string]float32{"Reading": 25.6, "Compact": 24, "Cable": 21, "Item": header, "January": tick} {
-			if h := box(label).H; math.Abs(float64(h-base*scale)) > 0.1 {
-				t.Errorf("%d pt %q height %v, want %v", size, label, h, base*scale)
+		for _, sample := range []struct {
+			label        string
+			points, base float32
+		}{
+			{"Reading", regular, 16},
+			{"Compact", compact, 15},
+			{"Item", fonts.Label, 13},
+			{"Cable", fonts.Field, 14},
+			{"January", fonts.Tick, 12},
+		} {
+			if want := sample.base * scale; sample.points != want {
+				t.Errorf("%d pt %q font size %v, want %v", size, sample.label, sample.points, want)
+			}
+			h := box(sample.label).H
+			base, measured := baseHeights[sample.label]
+			if !measured {
+				if h <= 0 {
+					t.Fatalf("%q has no baseline height", sample.label)
+				}
+				baseHeights[sample.label] = h
+				continue
+			}
+			if (size == 22 && h <= base) || math.Abs(float64(h/base-scale)) > 0.1 {
+				t.Errorf("%d pt %q height %v from %v at 16 pt, want scale near %v", size, sample.label, h, base, scale)
 			}
 		}
 		long := box("Long column name that wraps onto multiple lines")

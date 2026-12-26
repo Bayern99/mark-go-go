@@ -409,6 +409,7 @@ func TestOnlyANewStatementViewForARequestGetsTheAnswerShapeRules(t *testing.T) {
 		{"statements with a blank request", GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT", Language: StatementLanguage, Request: "  \n"}, nil, false},
 		{"catalog view with a request", GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT", Request: "Which plan fits the budget?"}, nil, false},
 		{"statement update", GenerateRequest{Text: "# Overview\n", Mode: "update", Format: "FORMAT", Language: StatementLanguage, Reason: UpdateRefine, Request: "Compare the options", Instruction: "Split the fees", ReplaceIDs: []string{"lead"}}, base, false},
+		{"statement refresh", GenerateRequest{Text: "# Overview\n", Mode: "update", Format: "FORMAT", Language: StatementLanguage, Reason: UpdateRefresh, Request: "Compare the options"}, base, false},
 	} {
 		prompt := GenerationPrompt(tc.req, tc.base, "generated")
 		if !strings.Contains(prompt, "Keep a missing value unknown") {

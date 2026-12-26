@@ -88,7 +88,7 @@ func layoutRule(t *testing.T, opening string) string {
 
 func TestTheLayoutRulesKeepEverySourceOutOfTableCells(t *testing.T) {
 	rule := layoutRule(t, "Never put a Source in a Table cell")
-	for _, want := range []string{"wrap the whole Table in one Source", "Derived Table figures are Popovers", "the formula", "the operand Sources", "Missing stays unknown"} {
+	for _, want := range []string{"wrap the whole Table in one Source", "Derived Table figures are Popovers whose content holds the formula and the operand Sources", "Missing stays unknown"} {
 		if !strings.Contains(rule, want) {
 			t.Errorf("the Table cell rule lacks %q:\n%s", want, rule)
 		}
@@ -101,18 +101,29 @@ func TestTheLayoutRulesKeepEverySourceOutOfTableCells(t *testing.T) {
 }
 
 func TestTheLayoutRulesForControlsYieldToASimpleLookup(t *testing.T) {
-	for _, opening := range []string{"make them work on the page", "Take a control's range and default from the document"} {
-		if rule := layoutRule(t, opening); !strings.Contains(rule, "simple lookup") {
-			t.Errorf("the rule %q does not yield to a simple lookup:\n%s", opening, rule)
-		}
+	if rule := layoutRule(t, "Take a control's range and default from the document"); !strings.Contains(rule, "Leave the control out for a simple lookup") {
+		t.Errorf("lookup must omit the control: %s", rule)
 	}
 	if rule := layoutRule(t, "make them work on the page"); !strings.HasPrefix(rule, "Unless the request is a simple lookup") {
 		t.Errorf("the exploration rule does not open with the lookup exception:\n%s", rule)
 	}
 }
 
+func tableOperandSources(root *openuilang.Element) map[*openuilang.Element]bool {
+	operands := map[*openuilang.Element]bool{}
+	for _, table := range componentsIn(root, "Table", nil) {
+		for _, pop := range componentsIn(table.Props.Values["rows"], "Popover", nil) {
+			for _, src := range componentsIn(pop.Props.Values["content"], "Source", nil) {
+				operands[src] = true
+			}
+		}
+	}
+	return operands
+}
+
 func TestTheFormatsExampleWrapsEachTableInASourceAndNoCell(t *testing.T) {
 	_, _, root := exampleOfTheFormat(t)
+	operands := tableOperandSources(root)
 	wrapped := map[*openuilang.Element]bool{}
 	eachElement(root, func(source *openuilang.Element) {
 		if source.Type == "Source" {
@@ -129,8 +140,10 @@ func TestTheFormatsExampleWrapsEachTableInASourceAndNoCell(t *testing.T) {
 		if !wrapped[table] {
 			t.Errorf("a Table of the example sits outside every Source")
 		}
-		if cells := componentsIn(table.Props.Values["rows"], "Source", nil); len(cells) > 0 {
-			t.Errorf("a Table of the example puts %d Sources in its cells", len(cells))
+		for _, cell := range componentsIn(table.Props.Values["rows"], "Source", nil) {
+			if !operands[cell] {
+				t.Error("a Table cell contains a Source outside Popover content")
+			}
 		}
 	}
 }
@@ -438,13 +451,14 @@ func TestTheSourceRulesKeepThePageTitleOffTheFirstLevelHeading(t *testing.T) {
 
 func TestTheFormatsExampleWritesEachSourcesContentInTheSourcesOwnStatement(t *testing.T) {
 	_, _, root := exampleOfTheFormat(t)
+	operands := tableOperandSources(root)
 	sources := 0
 	eachElement(root, func(source *openuilang.Element) {
 		if source.Type != "Source" {
 			return
 		}
 		sources++
-		if source.StatementID == "" {
+		if source.StatementID == "" && !operands[source] {
 			t.Error("a Source of the example has no statement of its own")
 		}
 		eachElement(source.Props, func(inner *openuilang.Element) {

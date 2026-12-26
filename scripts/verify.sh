@@ -216,6 +216,7 @@ fast() {
 }
 
 checks() {
+  python3 -B -m unittest discover -s scripts/readbench
   check_gofmt
 
   echo "==> Checking modules, root invariants, vet, staticcheck, build and vendored mygo"

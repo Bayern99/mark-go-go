@@ -92,7 +92,7 @@ func (p *panel) modelSettings() {
 			portrait.Empty(portrait.EmptySpec{Icon: portrait.IconCube, Title: "Loading models…"}).Busy(true)
 		} else if s.cliModels != nil && !s.cliModels.Parsed {
 			resultText("Model list", s.cliModels.Command, s.cliModels.RawOutput, s.cliModels.Error)
-		} else if len(groups) == 0 && !feynmanDependencyReadiness(r.State).setup {
+		} else if len(groups) == 0 && !feynmanDependencyReadiness(r.State).needsSetup() {
 			settingsSection("Models", "No models yet", "Sign in to a provider in Terminal.", func() {})
 		}
 		for _, group := range groups {
@@ -100,7 +100,7 @@ func (p *panel) modelSettings() {
 		}
 	})
 
-	ui.Show(func() bool { return !feynmanDependencyReadiness(readinessSig.Get().State).missingCLI }, func() {
+	ui.Show(func() bool { return !feynmanDependencyReadiness(readinessSig.Get().State).missingCLI() }, func() {
 		portrait.SettingsCardGroup("Add provider", func(rows *portrait.Rows) {
 			rows.Row(portrait.RowSpec{Title: "Provider id", Description: "Another provider, such as anthropic."}, func() {
 				ui.Row().Style(style.Gap(portrait.Form.Gap)).Children(func() {

@@ -437,7 +437,7 @@ func (p *panel) composer() {
 	ui.OnCleanup(p.dismissComposerMenus)
 
 	ui.Show(func() bool {
-		return p.composerReadinessReactive().setup
+		return p.composerReadinessReactive().needsSetup()
 	}, func() {
 		p.setupCard(true)
 	}, func() {
@@ -460,7 +460,7 @@ func (p *panel) composer() {
 					style.Grow(1),
 					style.MinWidth(0),
 				)
-				ui.Show(func() bool { return p.composerReadinessReactive().reconnect }, func() {
+				ui.Show(func() bool { return p.composerReadinessReactive().offersReconnect() }, func() {
 					portrait.AsyncButton("research-control-Reconnect", "Reconnect", "Reconnect to Feynman", portrait.AsyncButtonSpec{
 						Button:       portrait.ButtonSpec{Look: portrait.ActionSecondary},
 						PendingTitle: "Reconnecting…",
@@ -748,7 +748,7 @@ func (p *panel) composer() {
 								})
 							} else {
 								title := "Send"
-								if avail.connecting {
+								if avail.connecting() {
 									title = "Connecting…"
 								} else if narrow {
 									title = ""

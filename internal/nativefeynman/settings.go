@@ -67,7 +67,7 @@ func (p *panel) loadSettings(root string, done ...func(error)) {
 	}
 	host := p.settingsHost()
 	switch {
-	case feynmanDependencyReadiness(p.readiness.State).missingCLI:
+	case feynmanDependencyReadiness(p.readiness.State).missingCLI():
 		finishDone(done, errors.New(p.readiness.Detail))
 		return
 	case root == "":
@@ -222,7 +222,7 @@ func (p *panel) drawSettingsHead(_ nativeui.SettingsQuery) {
 	c := ui.Current()
 	c.Post(p.applyPending)
 	readinessSig := p.readinessSignal()
-	ui.Show(func() bool { return feynmanDependencyReadiness(readinessSig.Get().State).setup }, func() {
+	ui.Show(func() bool { return feynmanDependencyReadiness(readinessSig.Get().State).needsSetup() }, func() {
 		p.setupCard(false)
 	})
 }
@@ -311,7 +311,7 @@ func (p *panel) drawSettingsPage(tab string, q nativeui.SettingsQuery) {
 	c.Post(func() {
 		p.applyPending()
 		p.syncConnection()
-		if p.state != nil && p.state.root != "" && p.settingsRoot != p.state.root && !p.state.cliBusy && !feynmanDependencyReadiness(p.readiness.State).missingCLI {
+		if p.state != nil && p.state.root != "" && p.settingsRoot != p.state.root && !p.state.cliBusy && !feynmanDependencyReadiness(p.readiness.State).missingCLI() {
 			p.loadSettings(p.state.root)
 		}
 	})
@@ -329,7 +329,7 @@ func (p *panel) drawSettingsPage(tab string, q nativeui.SettingsQuery) {
 		cliRev := s.cliRevSignal()
 		ui.Show(func() bool {
 			_ = cliRev.Get()
-			return s.cliError != "" && !feynmanDependencyReadiness(readinessSig.Get().State).setup && (!q.Active() || tab == p.firstMatchingFeynmanSettingsTab(q))
+			return s.cliError != "" && !feynmanDependencyReadiness(readinessSig.Get().State).needsSetup() && (!q.Active() || tab == p.firstMatchingFeynmanSettingsTab(q))
 		}, func() {
 			ui.Dynamic(func() {
 				_ = cliRev.Get()

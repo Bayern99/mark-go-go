@@ -77,7 +77,7 @@ func (r *Reading) snapshotControlValue(element *openuilang.Element, path, form s
 		}
 	case "Timer":
 		seconds := math.Max(0, amount(value))
-		if state.running && seconds > 0 {
+		if state.timer.running() && seconds > 0 {
 			now := time.Now
 			if state.now != nil {
 				now = state.now

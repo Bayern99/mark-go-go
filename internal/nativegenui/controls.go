@@ -1336,19 +1336,17 @@ func (r *Reading) timerSlot(slot *slotState, path, form string, state *component
 	}
 	field := r.bind(initEl, initP, "seconds", path, form)
 	left := math.Max(0, math.Round(amount(field.get())))
-	if !state.started {
-		state.started, state.number = true, left
-	}
+	state.initTimer(left)
 	if left > state.number {
 		state.number = left
 	}
-	if state.runningSig == nil {
-		state.runningSig = ui.NewSignal(state.running)
+	if state.timer.sig == nil {
+		state.timer.sig = ui.NewSignal(state.timer.running())
 	}
 	if state.numSig == nil {
 		state.numSig = ui.NewSignal(left)
 	}
-	runningSig := state.runningSig
+	timerSig := state.timer.sig
 	leftSig := state.numSig
 	var cancel func()
 	stopTimer := func() {
@@ -1361,19 +1359,18 @@ func (r *Reading) timerSlot(slot *slotState, path, form string, state *component
 	var scheduleTick func()
 	scheduleTick = func() {
 		stopTimer()
-		if !state.running {
+		if !state.timer.running() {
 			return
 		}
 		cur := leftSig.Peek()
 		if cur <= 0 {
-			state.running = false
-			runningSig.Set(false)
+			state.timer.setPhase(timerPaused)
 			return
 		}
 		delay := max(time.Millisecond, time.Second-c.Now().Sub(state.date))
 		cancel = c.After(delay, func() {
 			cancel = nil
-			if !state.running {
+			if !state.timer.running() {
 				return
 			}
 			now := c.Now()
@@ -1383,8 +1380,7 @@ func (r *Reading) timerSlot(slot *slotState, path, form string, state *component
 				state.date = state.date.Add(time.Duration(passed) * time.Second)
 				leftSig.Set(next)
 				if next == 0 {
-					state.running = false
-					runningSig.Set(false)
+					state.timer.setPhase(timerPaused)
 				}
 				e, p := elemProps(slot.val.Peek())
 				if e != nil {
@@ -1392,7 +1388,7 @@ func (r *Reading) timerSlot(slot *slotState, path, form string, state *component
 					r.settle()
 				}
 			}
-			if state.running && leftSig.Peek() > 0 {
+			if state.timer.running() && leftSig.Peek() > 0 {
 				scheduleTick()
 			}
 		})
@@ -1408,13 +1404,12 @@ func (r *Reading) timerSlot(slot *slotState, path, form string, state *component
 				sec := int(leftSig.Get())
 				return fmt.Sprintf("%02d:%02d", sec/60, sec%60)
 			}).Style(s.Font(portrait.FontMono), s.FontSize(r.fonts.Clock), s.FontWeight(600), s.TextColor(s.Palette.Text), s.NoShrink(true))
-			ui.Show(runningSig.Get, func() {
+			ui.Show(timerSig.Get, func() {
 				r.fonts.ButtonWith("Pause", "Pause", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Key("toggle").
 					Disabled(func() bool { return leftSig.Get() == 0 }).
 					OnClick(func() {
-						state.running = false
 						stopTimer()
-						runningSig.Set(false)
+						state.timer.setPhase(timerPaused)
 					})
 			}, func() {
 				r.fonts.ButtonWith("Start", "Start", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Key("toggle").
@@ -1423,19 +1418,15 @@ func (r *Reading) timerSlot(slot *slotState, path, form string, state *component
 						if leftSig.Peek() <= 0 {
 							return
 						}
-						state.running = true
-						state.date = c.Now()
-						state.now = c.Now
-						runningSig.Set(true)
+						state.startTimer(c.Now(), c.Now)
 						scheduleTick()
 					})
 			})
 			r.fonts.ButtonWith("Reset", "Reset timer", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Key("reset").
-				Disabled(func() bool { return leftSig.Get() == state.number && !runningSig.Get() }).
+				Disabled(func() bool { return leftSig.Get() == state.number && !timerSig.Get() }).
 				OnClick(func() {
-					state.running = false
 					stopTimer()
-					runningSig.Set(false)
+					state.timer.setPhase(timerPaused)
 					leftSig.Set(state.number)
 					e, p := elemProps(slot.val.Peek())
 					if e != nil {
@@ -1460,10 +1451,9 @@ func (r *Reading) timerSlot(slot *slotState, path, form string, state *component
 		if leftSig.Peek() != v {
 			leftSig.Set(v)
 		}
-		if v == 0 && state.running {
-			state.running = false
+		if v == 0 && state.timer.running() {
 			stopTimer()
-			runningSig.Set(false)
+			state.timer.setPhase(timerPaused)
 		}
 	})
 }

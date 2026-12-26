@@ -174,7 +174,7 @@ func TestExportSnapshotCapturesNativeControlValues(t *testing.T) {
 	app.Frame()
 	app.Frame()
 	if state := view.reading.states["root/4"]; state != nil {
-		state.running = true
+		state.timer.setPhase(timerRunning)
 		state.date = time.Now().Add(-2 * time.Second)
 	}
 

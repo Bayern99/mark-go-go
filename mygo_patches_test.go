@@ -106,6 +106,7 @@ func TestMyGoExportedLocalPatchAPIs(t *testing.T) {
 
 	var font editor.Font
 	_ = font.LetterSpacing
+	_ = font.CJKSpacing
 
 	var st editor.State
 	st.Projection = &proj
@@ -141,6 +142,7 @@ func TestMyGoVendoredLocalPatchFilesPresent(t *testing.T) {
 		"third_party/mygo/ui/editor/align_test.go",
 		"third_party/mygo/ui/editor/line_decorations_test.go",
 		"third_party/mygo/ui/editor/letter_spacing_local_test.go",
+		"third_party/mygo/ui/editor/cjk_spacing_local_test.go",
 		"third_party/mygo/ui/editor/reading_local_test.go",
 		"third_party/mygo/ui/editor/local_patches_test.go",
 	}

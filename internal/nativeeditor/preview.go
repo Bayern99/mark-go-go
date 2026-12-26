@@ -939,6 +939,7 @@ func (d *Document) prepareViewFor(c *ui.Context, tok *portrait.Tokens, edTok por
 	st.OnHover = d.previewHover
 	st.Label = "Markdown Preview"
 	st.Font = edTok.Body.Font(400)
+	st.Font.CJKSpacing = previewCJKSpacingDIPs(st.Font.Size)
 	st.LineHeight = edTok.Body.LineHeight()
 	st.LineNumbers = editor.LineNumbersOff
 	st.ReadingColumn = editor.ReadingColumn{Width: edTok.Column, Left: edTok.GutterLeft, Right: edTok.GutterRight}

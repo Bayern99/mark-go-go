@@ -41,7 +41,10 @@ line numbers move or compact, skip already-measured lines in measureWraps), and
 ui/editor read-only State queries using ensureSync without ed.update (LineTop, Rect,
 OffsetAt, FindMatches, Blocks, LineStyles, Version, Selections, Selection, CursorPos,
 SelectedText), with mount/update-only updatedBuf/updatedVersion tracking for
-watchBuffer edit deduplication (ui/editor/{editor.go,mount.go,state.go}).
+watchBuffer edit deduplication (ui/editor/{editor.go,mount.go,state.go}), and
+Font.CJKSpacing opt-in geometric Han/Latin-digit boundary gap (Span.MarginLeft in
+view spansIn plus rowEnd/runsWidth estimates and options/row keys, off by default
+and not inherited by styled lines, without altering buffer or display strings).
 The registered editor tests also check same-version buffer replacement,
 batched external edits and lazy single-glyph shaping.
 Local patches are guarded by local_patches_test.go,
@@ -51,8 +54,8 @@ ui/display_wait_local_test.go, ui/pacing_test.go, internal/darwin/menu_local_tes
 internal/darwin/pacing_test.go, internal/linux/menu_local_test.go,
 internal/gpu/metal/pacing_test.go, ui/markdown/theme_test.go,
 ui/editor/align_test.go, ui/editor/line_decorations_test.go,
-ui/editor/letter_spacing_local_test.go, ui/editor/reading_local_test.go
-and ui/editor/local_patches_test.go. Upstream ui/path_test.go, ui/race_{on,off}_test.go
+ui/editor/letter_spacing_local_test.go, ui/editor/reading_local_test.go,
+ui/editor/cjk_spacing_local_test.go and ui/editor/local_patches_test.go. Upstream ui/path_test.go, ui/race_{on,off}_test.go
 and internal/rope/text_test.go are copied verbatim so the patched code still passes
 upstream's own tests. Unused upstream code stays as upstream has it; staticcheck
 runs on the vendored packages without U1000 and SA4015.

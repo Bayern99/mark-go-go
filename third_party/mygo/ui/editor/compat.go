@@ -17,6 +17,7 @@ type Font struct {
 	Italic        bool
 	Features      string
 	LetterSpacing float32
+	CJKSpacing    float32
 }
 
 // InputKind is what an InputEvent is.

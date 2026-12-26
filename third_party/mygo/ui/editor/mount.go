@@ -587,6 +587,9 @@ func (ed *editor) optionsKey() uint64 {
 	h.bool(o.font.Italic)
 	h.str(o.font.Features)
 	h.f32(o.font.LetterSpacing)
+	if o.font.CJKSpacing != 0 {
+		h.f32(o.font.CJKSpacing)
+	}
 	h.f32(o.lineHeight)
 	h.int(o.tabSize)
 	h.int(int(o.indent))
@@ -718,6 +721,9 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 	h.int(int(ed.o.whitespace))
 	if s := v.lineStyle(line); s != nil {
 		h.f32(s.Font.LetterSpacing)
+	}
+	if v.font.CJKSpacing != 0 {
+		h.f32(v.font.CJKSpacing)
 	}
 	l := v.line(line)
 	h.str(l.disp)

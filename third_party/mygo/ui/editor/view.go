@@ -448,6 +448,9 @@ func (v *view) runsWidth(s string, faces []faceRun, a, b int) float32 {
 	if from := max(prev, a); from < b {
 		x += v.widths.width(s[from:b])
 	}
+	if v.font.CJKSpacing > 0 {
+		x += v.cjkGapCount(s, a, b) * v.font.CJKSpacing
+	}
 	return x
 }
 
@@ -481,7 +484,7 @@ func (v *view) setStyle(f Font, lineHeight, scale float32, tabSize int) {
 	// language the app shows changes, which the editor's text, naming
 	// none, is shaped in: what was measured and shaped is to be again.
 	gen := sys.Generation()
-	if v.style == style && v.lineHeight == lh && v.tabSize == tabSize && v.scale == scale && v.textGen == gen {
+	if v.style == style && v.lineHeight == lh && v.tabSize == tabSize && v.scale == scale && v.textGen == gen && v.font.CJKSpacing == f.CJKSpacing {
 		return
 	}
 	if v.textGen != gen {
@@ -985,6 +988,9 @@ func (v *view) spansOf(l *lineLayout, a, b int) string {
 // spansIn returns the spans of the faces of bytes a to b of the displayed
 // text s, whose faces are faces.
 func (v *view) spansIn(s string, faces []faceRun, a, b int) string {
+	if v.font.CJKSpacing > 0 {
+		return v.cjkSpansIn(s, faces, a, b)
+	}
 	if len(faces) == 0 {
 		return ""
 	}
@@ -1431,6 +1437,9 @@ func (v *view) rowEnd(s string, faces []faceRun, start int, x float32) int {
 		w := cw.of(r)
 		if obj > 0 {
 			w = obj
+		}
+		if v.font.CJKSpacing > 0 && i > start && cjkGapBoundary(prev, r) {
+			w += v.font.CJKSpacing
 		}
 		if x+w > v.wrapWidth && i > start {
 			if last > start {
@@ -1927,6 +1936,99 @@ func mergeRects(rs []ui.Rect) []ui.Rect {
 		out = append(out, r)
 	}
 	return out
+}
+
+func cjkHanRune(r rune) bool {
+	return unicode.IsLetter(r) && unicode.Is(unicode.Han, r)
+}
+
+func cjkLatinNumRune(r rune) bool {
+	if r >= '0' && r <= '9' {
+		return true
+	}
+	return unicode.Is(unicode.Latin, r) && (r < 0xff01 || r > 0xff5e)
+}
+
+func cjkGapBoundary(left, right rune) bool {
+	return cjkHanRune(left) && cjkLatinNumRune(right) || cjkLatinNumRune(left) && cjkHanRune(right)
+}
+
+func (v *view) cjkGapCount(s string, a, b int) float32 {
+	var n float32
+	for pos := range s[a:b] {
+		at := a + pos
+		if at > a && at < b && cjkGapBoundary(runeAtBefore(s, at), runeAtStart(s, at)) {
+			n++
+		}
+	}
+	return n
+}
+
+func runeAtBefore(s string, pos int) rune {
+	r, _ := utf8.DecodeLastRuneInString(s[:pos])
+	return r
+}
+
+func runeAtStart(s string, pos int) rune {
+	r, _ := utf8.DecodeRuneInString(s[pos:])
+	return r
+}
+
+func (v *view) cjkSpansIn(s string, faces []faceRun, a, b int) string {
+	if len(faces) == 0 && isASCII(s[a:b]) {
+		return ""
+	}
+	cuts := []int{a, b}
+	for _, r := range faces {
+		if e := min(max(r.end, a), b); e > a && e < b {
+			cuts = append(cuts, e)
+		}
+	}
+	if !isASCII(s[a:b]) {
+		for pos := range s[a:b] {
+			at := a + pos
+			if at > 0 && cjkGapBoundary(runeAtBefore(s, at), runeAtStart(s, at)) {
+				cuts = append(cuts, at)
+			}
+		}
+	}
+	slices.Sort(cuts)
+	cuts = slices.Compact(cuts)
+	spans := make([]text.Span, 0, max(len(cuts)-1, 0))
+	runes, from, styled := 0, a, false
+	for i := 0; i+1 < len(cuts); i++ {
+		segA, segB := cuts[i], cuts[i+1]
+		if segA >= segB {
+			continue
+		}
+		runes += utf8.RuneCountInString(s[from:segB])
+		from = segB
+		var fr faceRun
+		if k := sort.Search(len(faces), func(k int) bool { return faces[k].end > segA }); k < len(faces) {
+			fr = faces[k]
+		}
+		sp := text.Span{End: runes, Italic: fr.face&faceItalic != 0}
+		if family := fr.face >> 2; family > 0 {
+			sp.Family = v.theme.Tokens[family-1].Family
+			sp.LetterSpacing, sp.SpacingSet = 0, true
+		}
+		if fr.face&faceBold != 0 {
+			sp.Weight = v.boldWeight()
+		}
+		if fr.obj > 0 {
+			sp.ObjectWidth, sp.ObjectHeight, sp.ObjectDescent = fr.obj, v.ascent, v.descent
+		}
+		if segA > 0 && cjkGapBoundary(runeAtBefore(s, segA), runeAtStart(s, segA)) {
+			sp.MarginLeft = v.font.CJKSpacing
+			styled = true
+		}
+		styled = styled || fr.face != 0 || fr.obj > 0
+		spans = append(spans, sp)
+	}
+	if !styled || len(spans) == 0 {
+		return ""
+	}
+	return text.EncodeSpans(spans)
 }
 
 // styleOf returns the text system's style of a font.

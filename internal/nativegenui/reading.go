@@ -234,6 +234,7 @@ type componentState struct {
 	now                func() time.Time
 	editing, started   bool
 	running, flipped   bool
+	timer              timerState
 
 	tabSig      *ui.Signal[int]
 	expandedSig *ui.Signal[bool]
@@ -468,6 +469,7 @@ func (r *Reading) Load(s *Surface) {
 		state.editing, state.started, state.running, state.flipped = false, false, false, false
 		state.textSig, state.noteSig, state.numSig, state.boolSig, state.dateSig = nil, nil, nil, nil, nil
 		state.flippedSig, state.runningSig = nil, nil
+		state.timer = timerState{}
 	}
 	if r.states == nil {
 		r.states = map[string]*componentState{}

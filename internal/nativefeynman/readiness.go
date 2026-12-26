@@ -13,30 +13,76 @@ import (
 
 const asyncCheckReadiness = "check-readiness"
 
+type composerGate uint8
+
+const (
+	composerAvailable composerGate = iota
+	composerNeedsSetup
+	composerMissingCLI
+	composerConnecting
+	composerReconnecting
+	composerDisconnected
+)
+
+func (g composerGate) String() string {
+	switch g {
+	case composerAvailable:
+		return "available"
+	case composerNeedsSetup:
+		return "needs-setup"
+	case composerMissingCLI:
+		return "missing-cli"
+	case composerConnecting:
+		return "connecting"
+	case composerReconnecting:
+		return "reconnecting"
+	case composerDisconnected:
+		return "disconnected"
+	default:
+		return "unknown"
+	}
+}
+
 type composerReadiness struct {
-	setup      bool
-	missingCLI bool
-	connecting bool
-	reconnect  bool
-	reason     string
+	gate   composerGate
+	reason string
+}
+
+func (r composerReadiness) needsSetup() bool {
+	return r.gate == composerNeedsSetup || r.gate == composerMissingCLI
+}
+
+func (r composerReadiness) missingCLI() bool {
+	return r.gate == composerMissingCLI
+}
+
+func (r composerReadiness) connecting() bool {
+	return r.gate == composerConnecting || r.gate == composerReconnecting
+}
+
+func (r composerReadiness) offersReconnect() bool {
+	return r.gate == composerReconnecting || r.gate == composerDisconnected
 }
 
 func researchComposerReadiness(state readiness.State, status connectionStatus, reconnecting bool) composerReadiness {
 	switch state {
 	case readiness.NotInstalled:
-		return composerReadiness{setup: true, missingCLI: true, reason: "Feynman CLI is not installed."}
+		return composerReadiness{gate: composerMissingCLI, reason: "Feynman CLI is not installed."}
 	case readiness.NeedsLogin:
-		return composerReadiness{setup: true, reason: "No models available."}
+		return composerReadiness{gate: composerNeedsSetup, reason: "No models available."}
 	case readiness.Outdated:
-		return composerReadiness{setup: true, reason: "Feynman CLI is outdated."}
+		return composerReadiness{gate: composerNeedsSetup, reason: "Feynman CLI is outdated."}
 	case readiness.Broken:
-		return composerReadiness{setup: true, reason: "Feynman CLI cannot run."}
+		return composerReadiness{gate: composerNeedsSetup, reason: "Feynman CLI cannot run."}
 	}
 	if status.connecting() || reconnecting {
-		return composerReadiness{connecting: true, reconnect: reconnecting, reason: "Feynman is connecting."}
+		if reconnecting {
+			return composerReadiness{gate: composerReconnecting, reason: "Feynman is connecting."}
+		}
+		return composerReadiness{gate: composerConnecting, reason: "Feynman is connecting."}
 	}
 	if status != statusReady && status != statusWorking {
-		return composerReadiness{reconnect: true, reason: "Feynman isn't connected."}
+		return composerReadiness{gate: composerDisconnected, reason: "Feynman isn't connected."}
 	}
 	return composerReadiness{}
 }
@@ -108,7 +154,7 @@ func (p *panel) refreshReadiness() readiness.Readiness {
 		}
 	}
 	p.setReadiness(next)
-	if feynmanDependencyReadiness(p.readiness.State).missingCLI && p.state != nil {
+	if feynmanDependencyReadiness(p.readiness.State).missingCLI() && p.state != nil {
 		p.disconnect()
 	}
 	return p.readiness
@@ -152,7 +198,7 @@ func (p *panel) setupCard(compact bool) {
 	ui.Dynamic(func() {
 		r := readinessSig.Get()
 		state := r.State
-		if !feynmanDependencyReadiness(state).setup {
+		if !feynmanDependencyReadiness(state).needsSetup() {
 			return
 		}
 		tok := portrait.TokensOf(c)

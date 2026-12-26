@@ -15,7 +15,7 @@ func (p *panel) statusSettings() {
 	readinessSig := p.readinessSignal()
 	settingsSection("Feynman CLI", "Status & diagnostics", "Feynman CLI status, doctor and setup output.", func() {
 		ui.Show(func() bool {
-			return feynmanDependencyReadiness(readinessSig.Get().State).setup
+			return feynmanDependencyReadiness(readinessSig.Get().State).needsSetup()
 		}, func() {
 			ui.Dynamic(func() {
 				portrait.SettingsStatus("Diagnostics run once the Setup card above is resolved.", portrait.TokensOf(c).Tones.Neutral)

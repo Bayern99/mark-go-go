@@ -727,7 +727,7 @@ func (p *panel) connectRoot(force bool, done ...func(error)) {
 		finishDone(done, errNoResearchFolder)
 		return
 	}
-	if feynmanDependencyReadiness(p.readiness.State).missingCLI {
+	if feynmanDependencyReadiness(p.readiness.State).missingCLI() {
 		p.disconnect()
 		finishDone(done, errors.New(p.readiness.Detail))
 		return
@@ -983,7 +983,7 @@ func (p *panel) filePublished(event review.ResearchFilePublishedEvent) {
 }
 
 func (p *panel) focusRequested(event feynman.ResearchFocusEvent) {
-	if feynmanDependencyReadiness(p.refreshReadiness().State).missingCLI {
+	if feynmanDependencyReadiness(p.refreshReadiness().State).missingCLI() {
 		return
 	}
 	root := fsutil.CanonicalPath(event.Root)
@@ -1109,7 +1109,7 @@ func (p *panel) draw() {
 				tab := s.selectedTabSignal().Get()
 				status := s.statusSignal().Get()
 				errMsg := s.errorSignal().Get()
-				return errMsg != "" && !p.composerReadinessReactive().setup && ((tab != "" && tab != "chat") || status != statusOffline)
+				return errMsg != "" && !p.composerReadinessReactive().needsSetup() && ((tab != "" && tab != "chat") || status != statusOffline)
 			}, func() {
 				ui.Dynamic(func() {
 					tok := portrait.TokensOf(c)
@@ -1210,7 +1210,7 @@ func (p *panel) header() {
 		p.heading()
 		ui.Show(func() bool {
 			_ = readinessSig.Get()
-			return p.connection == nil && s.root != "" && statusSig.Get() == statusOffline && !p.composerReadinessReactive().setup
+			return p.connection == nil && s.root != "" && statusSig.Get() == statusOffline && !p.composerReadinessReactive().needsSetup()
 		}, func() {
 			toolButton("Connect", "Connect Feynman to this workspace", true, false).OnClick(func() {
 				p.syncConnection()

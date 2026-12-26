@@ -1268,6 +1268,10 @@ func (h *Service) refreshOpenDocumentIndex(s *docSession, text *string, forceNav
 	}
 	inFolder := fsutil.FolderContains(idx.root, path)
 	idx.mu.Lock()
+	if text != nil && s.doc != nil && s.doc.Content() != *text {
+		idx.mu.Unlock()
+		return
+	}
 	notifyNav := forceNavigation || idx.status != IndexReady
 	file := idx.files[rel]
 	if file == nil && inFolder {

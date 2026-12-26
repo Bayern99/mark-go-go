@@ -181,3 +181,16 @@ func BenchmarkIndexedDocumentEdit2000Files(b *testing.B) {
 		}
 	})
 }
+
+func TestLateReindexCannotRestoreClearedDocument(t *testing.T) {
+	h, ctx, s := editedIndexFixture(t, 1)
+	s.doc = &mygo.Document[string]{}
+	stale := "# Field notes\n\nA new paragraph.\n\n## Chapter\n"
+	h.reindexOpenDocument(s)
+	h.refreshOpenDocumentIndex(s, &stale, true)
+
+	nav, err := h.NavSnapshot(ctx)
+	if err != nil || len(nav.Entries) != 1 || nav.Entries[0].Title != "" || nav.Entries[0].Excerpt != "" {
+		t.Errorf("navigation after clearing document = %+v, %v", nav, err)
+	}
+}

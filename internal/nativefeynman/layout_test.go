@@ -259,10 +259,19 @@ func TestDockedComposerSurvivesWorkspaceThemeChange(t *testing.T) {
 		ui.Watch(dark.Get, func(next, _ bool) { c.SetTheme(portrait.ThemePtr(portrait.DefaultSpace, next)) })
 		drawFixturePane(p, 376, 660)
 	}, 1280, 820)
-	app.Frame()
-	dark.Set(true)
-	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleTextField, "Research prompt"); !ok {
-		t.Fatal("missing composer after workspace theme change")
+	defer app.Close()
+	for _, next := range []bool{false, true} {
+		dark.Set(next)
+		app.Frame()
+		prompt, ok := app.AccessByRole(ui.RoleTextField, "Research prompt")
+		if !ok {
+			t.Fatal("missing composer")
+		}
+		b := prompt.Bounds
+		got := app.Image().RGBAAt(int(b.X-4), int(b.Y+b.H/2))
+		want := portrait.Resolve(portrait.DefaultSpace, next).Colors.Paper
+		if got.R != want.R || got.G != want.G || got.B != want.B {
+			t.Errorf("dark=%t composer padding = %v, want %v", next, got, want)
+		}
 	}
 }

@@ -63,3 +63,28 @@ func TestCopyCodeButtonSkipsEmptyAndFailedWrites(t *testing.T) {
 	}
 	uitest.AssertReactiveClean(t, app)
 }
+
+func TestExternalCopyMotion(t *testing.T) {
+	reduce := ui.NewSignal(false)
+	var app *ui.Tester
+	app = ui.NewTester(func() {
+		ui.Watch(reduce.Get, func(next, _ bool) {
+			if next {
+				app.SetPreferences(ui.Preferences{ReduceMotion: true})
+			}
+		})
+		copyButton("body", ui.Element{}, nil)
+		portrait.Toasts()
+	}, 400, 200)
+	defer app.Close()
+	app.Frame()
+	if err := app.Click("Copy code"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	reduce.Set(true)
+	app.Frame()
+	if app.Clipboard() != "body" {
+		t.Fatal("copy failed")
+	}
+}

@@ -17,7 +17,7 @@ func Spinner(label string) ui.Element {
 	loop := ui.Loop(SpinPeriod, ui.Linear)
 	box.Children(func() {
 		Glyph(IconSpinnerGap, IconSizes.M, s.Palette.TextMuted).Style(s.Origin(0.5, 0.5), s.Rotate(func() float32 {
-			if !loopsFor(c) {
+			if !LoopsFor(c) {
 				return 0
 			}
 			return 360 * loop.Get()

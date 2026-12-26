@@ -915,7 +915,7 @@ func shimmering(e ui.Element) ui.Element {
 	phase := ui.Loop(portrait.SkeletonPeriod, ui.Linear)
 	e.Style(style.Dynamic(func() style.Attr {
 		tok := portrait.TokensOf(c)
-		if !portrait.Loops() {
+		if !portrait.LoopsFor(c) {
 			return style.Background(tok.GenUI.Shimmer.Base)
 		}
 		return ui.GradientFill(tok.GenUI.Shimmer.Gradient(phase.Get()))

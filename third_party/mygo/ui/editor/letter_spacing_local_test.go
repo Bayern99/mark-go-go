@@ -433,3 +433,16 @@ func TestLineStyleLetterSpacingRepaintsWarmRows(t *testing.T) {
 		t.Fatal("warm styled rows kept painting the old letter spacing")
 	}
 }
+
+func TestCharWidthsShapesTripleOnlyOnce(t *testing.T) {
+	sys := text.New()
+	var w charWidths
+	w.reset(text.Style{Family: "system-ui", Size: 28, LetterSpacing: trackingSpacing}, sys)
+	before := sys.LayoutsMade()
+	for i := 1; i <= 2; i++ {
+		w.of('汉')
+		if n := sys.LayoutsMade() - before; n != 1 {
+			t.Fatalf("after lookup %d made %d layouts, want one triple", i, n)
+		}
+	}
+}

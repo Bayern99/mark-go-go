@@ -181,3 +181,119 @@ func BenchmarkIndexedDocumentEdit2000Files(b *testing.B) {
 		}
 	})
 }
+
+func TestLateReindexCannotRestoreClearedDocument(t *testing.T) {
+	h, ctx, s := editedIndexFixture(t, 1)
+	s.doc = &mygo.Document[string]{}
+	stale := "# Field notes\n\nA new paragraph.\n\n## Chapter\n"
+	h.reindexOpenDocument(s)
+	h.refreshOpenDocumentIndex(s, &stale, true)
+
+	nav, err := h.NavSnapshot(ctx)
+	if err != nil || len(nav.Entries) != 1 || nav.Entries[0].Title != "" || nav.Entries[0].Excerpt != "" {
+		t.Errorf("navigation after clearing document = %+v, %v", nav, err)
+	}
+}
+
+func TestReindexSerializesTextCheckWithWrite(t *testing.T) {
+	h, ctx, s := editedIndexFixture(t, 1)
+	idx := h.indexOf(s.ws)
+	stale := "# Field notes\n\nA new paragraph.\n"
+	current := stale
+	read, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	s.textFn = func() string {
+		snapshot := current
+		close(read)
+		<-resume
+		return snapshot
+	}
+	go func() {
+		defer close(done)
+		h.refreshOpenDocumentIndex(s, &stale, true)
+	}()
+	select {
+	case <-done:
+		t.Fatal("reindex wrote without checking current text")
+	case <-read:
+	}
+	current = "# Renamed\n"
+	locked := idx.mu.TryLock()
+	if !locked {
+		close(resume)
+		idx.mu.Lock()
+	}
+	rel := "note-0000.md"
+	applyIndexedFileUpdate(idx.files[rel], indexMarkdown(rel, current))
+	idx.mu.Unlock()
+	if locked {
+		close(resume)
+	}
+	<-done
+	nav, err := h.NavSnapshot(ctx)
+	if err != nil || len(nav.Entries) != 1 || nav.Entries[0].Title != "Renamed" {
+		t.Fatalf("navigation after competing write = %+v, %v", nav, err)
+	}
+}
+
+func TestReindexDoesNotRecreateMovedPath(t *testing.T) {
+	h, _, s := editedIndexFixture(t, 1)
+	idx := h.indexOf(s.ws)
+	old := s.currentPath()
+	s.pathFn = func() string {
+		s.pathFn = func() string { return filepath.Join(idx.root, "moved.md") }
+		delete(idx.files, "note-0000.md")
+		return old
+	}
+	text := indexedEditSource
+	h.refreshOpenDocumentIndex(s, &text, true)
+	if idx.files["note-0000.md"] != nil {
+		t.Fatal("reindex recreated old path")
+	}
+}
+
+func TestPendingIndexDropsStaleResults(t *testing.T) {
+	for _, source := range []string{"scan", "watch", "removed", "restarted"} {
+		t.Run(source, func(t *testing.T) {
+			h, ctx, s := editedIndexFixture(t, 1)
+			idx := h.indexOf(s.ws)
+			rel := "note-0000.md"
+			s.doc = &mygo.Document[string]{}
+			path := s.pathFn
+			s.pathFn = func() string {
+				s.pathFn = path
+				idx.mu.Lock()
+				switch source {
+				case "removed":
+					idx.files[rel].missing = true
+				case "restarted":
+					idx.gen++
+				default:
+					applyIndexedFileUpdate(idx.files[rel], indexMarkdown(rel, "# Renamed\n"))
+				}
+				idx.mu.Unlock()
+				return path()
+			}
+			if source == "scan" {
+				idx.files[rel].indexed = false
+				h.indexPending(ctx, s.ws, idx, idx.gen)
+			} else {
+				h.applyWatch(s.ws, idx, idx.gen, []mygo.FileEvent{{Op: mygo.FileWrite, Path: rel}})
+			}
+			file := idx.files[rel]
+			switch source {
+			case "removed":
+				if !file.missing {
+					t.Fatal("watch restored removed file")
+				}
+			case "restarted":
+				if file.indexed {
+					t.Fatal("old watcher published into restarted scan")
+				}
+			default:
+				if file.title != "Renamed" {
+					t.Fatalf("title after pending write = %q", file.title)
+				}
+			}
+		})
+	}
+}

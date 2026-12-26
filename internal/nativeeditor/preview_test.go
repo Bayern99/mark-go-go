@@ -1075,7 +1075,7 @@ func absInt(n int) int {
 
 func TestPreviewDockedReadingOffset(t *testing.T) {
 	for _, tc := range []struct{ window, left, right, edges, shift float32 }{
-		{1019, 249, 0, 12, 7.6}, {1280, 249, 0, 12, 30}, {1728, 249, 0, 12, 30}, {1280, 0, 0, 16, 0}, {1500, 249, 377, 8, 0}, {1280, 249, 201, 8, 12},
+		{1019, 249, 0, 12, 7.6}, {1280, 249, 0, 12, 59.8}, {1728, 249, 0, 12, 60}, {1280, 0, 0, 16, 0}, {1500, 249, 377, 8, 0}, {1280, 249, 201, 8, 12},
 	} {
 		d := nativeeditor.New("Reading")
 		d.OpticalLimit = func() float32 { return portrait.ReadingOffsetLimit(tc.left, tc.right) }

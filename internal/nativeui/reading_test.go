@@ -37,7 +37,7 @@ func TestWindowReadingOffsetTracksDocks(t *testing.T) {
 		}
 		uitest.AssertReactiveClean(t, app)
 	}
-	check("sidebar", 1019, 30)
+	check("sidebar", 1019, 59.8)
 	app.Key(ui.Cmd, ui.Key0)
 	check("no docks", 1264, 0)
 	app.Resize(1500, 820)

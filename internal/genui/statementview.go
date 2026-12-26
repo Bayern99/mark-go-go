@@ -1,6 +1,7 @@
 package genui
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 )
@@ -18,9 +19,10 @@ type StatementView struct {
 }
 
 type StatementSource struct {
-	Heading    string `json:"heading"`
-	Occurrence int    `json:"occurrence,omitempty"`
-	Hash       string `json:"hash,omitempty"`
+	Anchor     SourceAnchor `json:"anchor,omitzero"`
+	Heading    string       `json:"heading"`
+	Occurrence int          `json:"occurrence,omitempty"`
+	Hash       string       `json:"hash,omitempty"`
 }
 
 func viewVersion(raw []byte) float64 {
@@ -33,7 +35,9 @@ func IsStatementView(raw []byte) bool { return viewVersion(raw) == StatementView
 
 func ReadStatementView(raw []byte) (*StatementView, error) {
 	var top any
-	if err := json.Unmarshal(raw, &top); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if decoder.Decode(&top) != nil || len(bytes.Trim(raw[decoder.InputOffset():], " \t\r\n")) != 0 {
 		return nil, newValidationError("INVALID_JSON", "The view is not valid JSON.", "/", "")
 	}
 	file, ok := top.(map[string]any)
@@ -48,6 +52,14 @@ func ReadStatementView(raw []byte) (*StatementView, error) {
 	if !ok && present {
 		return nil, newValidationError("INVALID_SOURCES", "The view's sources are not an object.", "/sources", "")
 	}
+	for _, value := range rawSources {
+		entry, _ := value.(map[string]any)
+		if occurrence, ok := entry["occurrence"].(json.Number); ok {
+			if n, err := occurrence.Float64(); err == nil {
+				entry["occurrence"] = n
+			}
+		}
+	}
 	if err := validateSourcesObject(rawSources); err != nil {
 		return nil, err
 	}
@@ -55,6 +67,9 @@ func ReadStatementView(raw []byte) (*StatementView, error) {
 	for id, value := range rawSources {
 		entry := value.(map[string]any)
 		source := StatementSource{}
+		if value, present := entry["anchor"]; present {
+			source.Anchor = readSourceAnchor(value)
+		}
 		source.Heading, _ = entry["heading"].(string)
 		source.Hash, _ = entry["hash"].(string)
 		if occurrence, ok := entry["occurrence"].(float64); ok {

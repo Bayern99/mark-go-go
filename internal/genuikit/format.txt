@@ -14,6 +14,7 @@ An update has the same shape with "updateComponents" in place of "createSurface"
 
 - "sources" maps an id you choose to a section of the document: its heading copied verbatim, and its occurrence, counting from 1, when several sections share that heading.
 - Wrap content in Source(["id"], [children]) to attribute it to those sections. Every fact taken from the document sits inside a Source, and each Source names the narrowest sections that hold its content.
+- Anchor each derived Popover operand with its own source id. Optional "anchor": unique verbatim text or Markdown cell (1-based table in section, data row excluding header, column), e.g. "old":{"heading":"Times","anchor":{"table":1,"row":1,"col":2}}. New anchor, new id.
 - Give each Source its own statement and write all of its content in that one statement, such as lead = Source(["overview"], [Card([Title(...), List([...])])]), never in further statements such as lead_card or lead_list. An update then replaces that statement alone.
 - Leave the page title outside any Source, and never cite the document's first-level heading for it: that heading's section spans the whole document, so any edit would mark the title as changed.
 

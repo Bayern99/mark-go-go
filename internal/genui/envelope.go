@@ -7,9 +7,10 @@ import (
 )
 
 type ViewSource struct {
-	Heading    string `json:"heading"`
-	Occurrence int    `json:"occurrence"`
-	Hash       string `json:"hash,omitempty"`
+	Anchor     SourceAnchor `json:"anchor,omitzero"`
+	Heading    string       `json:"heading"`
+	Occurrence int          `json:"occurrence"`
+	Hash       string       `json:"hash,omitempty"`
 }
 
 type ViewOptions struct {
@@ -36,7 +37,7 @@ func AssembleView(opts ViewOptions) ([]byte, int, error) {
 	}
 	sources := make(map[string]ViewSource, len(opts.Sources))
 	for key, src := range opts.Sources {
-		entry := ViewSource{Heading: src.Heading, Occurrence: src.Occurrence}
+		entry := ViewSource{Heading: src.Heading, Anchor: src.Anchor, Occurrence: src.Occurrence}
 		if opts.Hash != nil {
 			entry.Hash = opts.Hash(key, src)
 		}

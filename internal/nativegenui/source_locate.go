@@ -139,6 +139,14 @@ func locateSources(raw string, live []liveSource, fallback, staleSection workspa
 }
 
 func locateNeedles(raw string, live []liveSource, needles, context []string, notes []workspace.Note, disambiguate bool) []sourceHit {
+	for _, src := range live {
+		if src.ref.Anchor.Present() {
+			if len(live) != 1 {
+				return nil
+			}
+			return anchorHits(raw, src.section, src.ref.Anchor)
+		}
+	}
 	needles = rankedNeedles(needles)
 	if len(context) > 0 {
 		context = rankedNeedles(context)

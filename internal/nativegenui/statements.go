@@ -60,7 +60,7 @@ func newStatementSurface(program *openuilang.Program, sources map[string]genui.S
 		delete(s.statements, name)
 	}
 	for id, source := range sources {
-		s.Sources[id] = Reference{Heading: source.Heading, Occurrence: source.Occurrence, Hash: source.Hash}
+		s.Sources[id] = Reference{Heading: source.Heading, Anchor: source.Anchor, Occurrence: source.Occurrence, Hash: source.Hash}
 	}
 	s.resume(session)
 	return s

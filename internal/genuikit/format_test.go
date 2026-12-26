@@ -68,7 +68,7 @@ func layoutRules(t *testing.T) string {
 
 func TestTheLayoutRulesShowOneSetOfFiguresInOneComponent(t *testing.T) {
 	rules := layoutRule(t, "Show one set of figures")
-	for _, want := range []string{"never repeat a Chart series", "Table or List", "even with extra columns", "Table alone"} {
+	for _, want := range []string{"never repeat a Chart series", "Table or List", "even with extra columns", "For comparisons readers need to verify, use the Table alone"} {
 		if !strings.Contains(rules, want) {
 			t.Errorf("the layout rules lack %q", want)
 		}
@@ -88,7 +88,7 @@ func layoutRule(t *testing.T, opening string) string {
 
 func TestTheLayoutRulesKeepSourcesOutOfTableCellsExceptInPopovers(t *testing.T) {
 	rule := layoutRule(t, "Source directly in a Table cell")
-	for _, want := range []string{"Never put", "whole Table in one Source", "Derived Table figures", "Popovers", "formula", "operand Sources"} {
+	for _, want := range []string{"Never put a Source directly in a Table cell", "wrap the whole Table in one Source", "Derived Table figures are Popovers whose content holds the formula and the operand Sources"} {
 		if !strings.Contains(rule, want) {
 			t.Errorf("the Table cell rule lacks %q:\n%s", want, rule)
 		}

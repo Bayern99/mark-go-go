@@ -12,7 +12,11 @@
 
 ## 发版步骤
 
-### 1. 开发版发版 PR
+### 0. 一次性前提：固定签名证书
+
+仓库必须已配置 GitHub Actions secret `MARKGOGO_SIGN_P12`（必要时加 `MARKGOGO_SIGN_P12_PASSWORD`），否则 tag push 触发的构建会直接失败。证书用 `scripts/setup-signing.sh` 生成一次，之后所有版本沿用同一张；换证书会让已安装的用户重新授权文件夹访问。步骤见 `docs/macos-signing.md`。
+
+### 1. 发版 PR
 
 1. 从最新 `origin/main` 拉发版分支，按上面的规则确定 `YY.MMDD.R`（日期取 `TZ=America/Los_Angeles date`）。
 2. 修改 `mygo.json` 的 `version` 与 `internal/appversion/appversion.go` 的 `Version`。
@@ -58,7 +62,7 @@ scripts/release-check.sh /path/to/mark-go-go-YY.MMDD.R-arm64.dmg
 - DMG：先 `hdiutil verify` 校验映像，再只读挂载到临时目录（退出时自动卸载并清理），要求根目录有 `Applications` 软链接且恰好包含 1 个 `.app`。
 - 应用包：`codesign --verify --strict --deep` 严格验签通过；除非显式设 `MARKGOGO_ALLOW_ADHOC=1`，否则用 `codesign -dv --verbose=2` 拒绝 `Signature=adhoc` 或 `flags=0x2(adhoc)` 的 ad-hoc 包；存在可读 `Contents/Info.plist`；`Contents/MacOS` 下的可执行文件是 Mach-O 且 `lipo -archs` 仅为 `arm64`；包内不含 `.html`、`.css`、`.js`、`.mjs`、`.wasm` 文件。
 - 全部通过后打印 DMG 的精确字节数（`stat -f %z`）和 SHA-256（`shasum -a 256`），最后输出 `PASS`。把这两个值记进 GitHub Release 正文。
-- 另外核对 `Info.plist` 的 `CFBundleShortVersionString` 与 `CFBundleVersion` 都是 `YY.MMDD.R`，内置 `Contents/Resources/markgogo` 验签通过且执行 `markgogo --version` 输出的 JSON `version` 一致。
+- 脚本之外还要手动核对：`Info.plist` 的 `CFBundleShortVersionString` 与 `CFBundleVersion` 都是 `YY.MMDD.R`，内置 `Contents/Resources/markgogo` 验签通过且执行 `markgogo --version` 输出的 JSON `version` 一致。
 
 ### 5. 创建 GitHub Release
 

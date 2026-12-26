@@ -78,7 +78,7 @@ func (sk Skeleton) Apply(e ui.Element) ui.Element {
 	c := ui.Current()
 	loop := ui.Loop(sk.Period, ui.Linear)
 	return e.Style(s.Dynamic(func() s.Attr {
-		if !loopsFor(c) {
+		if !LoopsFor(c) {
 			return s.Of(ui.GradientFill(nil), s.Background(sk.Base))
 		}
 		return ui.GradientFill(sk.Gradient(loop.Get()))
@@ -97,7 +97,7 @@ func SkeletonView(label string) ui.Element {
 	return ui.Box().Key("skeleton:"+label).
 		Style(s.Height(Sizes.Regular), s.Radius(Radii.M), s.Dynamic(func() s.Attr {
 			sk := TokensOf(c).Skeleton
-			if !loopsFor(c) {
+			if !LoopsFor(c) {
 				return s.Of(ui.GradientFill(nil), s.Background(sk.Base))
 			}
 			return ui.GradientFill(sk.Gradient(loop.Get()))

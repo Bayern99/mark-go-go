@@ -261,13 +261,13 @@ func materialsFor(p Palette, dark bool) MaterialSet {
 	}
 }
 
-func opaqueFor(c *ui.Context) bool {
+func OpaqueFor(c *ui.Context) bool {
 	p := c.Preferences()
 	return p.ReduceTransparency || p.HighContrast
 }
 
 func Opaque() bool {
-	return opaqueFor(ui.Current())
+	return OpaqueFor(ui.Current())
 }
 
 func actionRelief(base feedback, primary, dark bool) feedback {

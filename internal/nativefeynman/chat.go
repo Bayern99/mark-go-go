@@ -765,7 +765,6 @@ func (p *panel) composer() {
 			})
 		})
 	})
-	_ = c
 }
 
 func (p *panel) queueItem(kind string, index int, item string) {

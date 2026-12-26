@@ -957,8 +957,7 @@ func (v *documentView) paneBoundsPeek() ui.Rect {
 	return ui.Rect{W: sz.Width, H: sz.Height}
 }
 
-func (v *documentView) paneBounds() ui.Rect {
-	c := ui.Current()
+func (v *documentView) paneBounds(c *ui.Context) ui.Rect {
 	if v.pane.Valid() {
 		_ = v.pane.Size().Get()
 		if bounds := v.pane.Bounds(); bounds.W > 0 && bounds.H > 0 {
@@ -997,7 +996,7 @@ func popoverPlacement(above bool) ui.Placement {
 func constrainPopoverInPane(panel, anchor ui.Element, v *documentView, maxWidth float32, maxHeightFn func(ui.Rect) float32) {
 	c := ui.Current()
 	panel.Style(style.Dynamic(func() style.Attr {
-		pane := v.paneBounds()
+		pane := v.paneBounds(c)
 		if anchor.Valid() {
 			_ = anchor.Size().Get()
 		}
@@ -1500,7 +1499,7 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 				return style.Shadow(style.BoxShadow{X: tok.GenUI.SelectionBorder, Color: tok.Colors.Accent, Inset: true})
 			}
 			if !n.Framed && !n.Gutter && (ownerHovered.Get() || cornerHovered.Get() || owner.FocusWithin()) {
-				return portrait.BackgroundStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink.Alpha(0.04) })
+				return style.Background(tok.Colors.Ink.Alpha(0.04))
 			}
 			return style.Attr{}
 		}))

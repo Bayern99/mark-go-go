@@ -73,7 +73,7 @@ func animatesFor(c *ui.Context, keyboard bool) bool {
 	return !keyboard && !c.Preferences().ReduceMotion
 }
 
-func loopsFor(c *ui.Context) bool {
+func LoopsFor(c *ui.Context) bool {
 	return !c.Preferences().ReduceMotion
 }
 
@@ -81,10 +81,14 @@ func Animates(keyboard bool) bool {
 	return animatesFor(ui.Current(), keyboard)
 }
 
-func Loops() bool { return loopsFor(ui.Current()) }
+func Loops() bool { return LoopsFor(ui.Current()) }
 
 func Transition(keyboard bool, t ui.Transition) ui.Transition {
-	if Animates(keyboard) {
+	return TransitionFor(ui.Current(), keyboard, t)
+}
+
+func TransitionFor(c *ui.Context, keyboard bool, t ui.Transition) ui.Transition {
+	if animatesFor(c, keyboard) {
 		return t
 	}
 	t.Animation = ui.Animation{Duration: -1}

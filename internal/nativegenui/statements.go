@@ -1999,7 +1999,7 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 		g := portrait.GenUI
 		return mygostyle.Of(
 			mygostyle.Padding(g.CardPadding), mygostyle.Radius(g.CardRadius),
-			portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.GenUI.Card }),
+			portrait.TokensOf(c).GenUI.Card.Attr(),
 		)
 	}))
 	frame := r.jump(container, frameMemo.Peek(), func() bool {
@@ -2010,7 +2010,6 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 		frame.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.AlignSelf(mygostyle.Stretch))
 		fill = true
 	}
-	_ = c
 	frame.Children(func() {
 		footer := func() {
 			if !hasFooter {

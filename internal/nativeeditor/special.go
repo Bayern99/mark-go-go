@@ -268,7 +268,7 @@ func copyButton(body string, owner ui.Element, ownerHovered *ui.Signal[bool]) {
 			ui.Box().Key("check").Style(
 				style.Enter(style.Opacity(0.25), style.Scale(0.76)),
 				style.Dynamic(func() style.Attr {
-					tr := portrait.Transition(false, ui.Transition{
+					tr := portrait.TransitionFor(c, false, ui.Transition{
 						Animation: ui.Animation{Duration: portrait.Motion.Morph, Ease: portrait.Motion.EaseOut.Easing()},
 						Colors:    true,
 						Opacity:   true,

@@ -7,6 +7,7 @@ import (
 )
 
 func MaterialRoles() ui.Element {
+	c := ui.Current()
 	root := ui.Column().Style(
 		s.Width(s.Fill),
 		s.Padding(32, 44),
@@ -23,7 +24,7 @@ func MaterialRoles() ui.Element {
 			})
 			ui.Column().Style(s.Align(s.End), s.Gap(4)).Children(func() {
 				ui.Text(func() string {
-					tok := portrait.CurrentTokens()
+					tok := portrait.TokensOf(c)
 					appearance := "Light"
 					if tok.Dark {
 						appearance = "Dark"
@@ -31,7 +32,7 @@ func MaterialRoles() ui.Element {
 					return tok.Space.Label + " · " + appearance
 				}).Style(portrait.Type.UI.Attr(), s.FontWeight(500), s.TextColor(s.Palette.Text))
 				ui.Text(func() string {
-					return portrait.CurrentTokens().Space.Element
+					return portrait.TokensOf(c).Space.Element
 				}).Style(portrait.Type.Meta.Attr(), portrait.ColorStyle(func(t *portrait.Tokens) s.Color { return t.Colors.Ink2 }))
 			})
 		})

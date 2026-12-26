@@ -341,3 +341,17 @@ func TestDocumentTabCapsuleLandsAtOnceForTheKeyboard(t *testing.T) {
 	}
 	uitest.AssertReactiveClean(t, app)
 }
+
+func TestExternalVibrancy(t *testing.T) {
+	shell := nativeui.NewShell()
+	state := nativeui.NewShellState(nativeui.Model{Appearance: portrait.Light})
+	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 800, 600)
+	defer app.Close()
+	app.SetVibrancy(true)
+	before := app.Image().RGBAAt(400, 550)
+	state.Appearance.Set(portrait.Dark)
+	app.Frame()
+	if app.Image().RGBAAt(400, 550) == before {
+		t.Fatal("scenery retained light fill")
+	}
+}

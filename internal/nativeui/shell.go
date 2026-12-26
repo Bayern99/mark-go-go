@@ -766,7 +766,7 @@ func (s *Shell) mountBody(m *shellMount, state *ShellState, a Actions, slots Slo
 	translucentFn := func() bool {
 		tok := portrait.TokensOf(c)
 		app := state.Appearance.Get()
-		return vibrancy.Get() && !portrait.Opaque() && app.IsDark(tok.Dark) == tok.Dark
+		return vibrancy.Get() && !portrait.OpaqueFor(c) && app.IsDark(tok.Dark) == tok.Dark
 	}
 	ui.Effect(func() {
 		if translucentFn() {

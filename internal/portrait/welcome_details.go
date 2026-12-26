@@ -46,7 +46,7 @@ func WelcomeTools() ui.Element {
 		if tok.Dark {
 			strength, light, edge = 0.72, 0.20, white(0.12)
 		}
-		if opaqueFor(c) {
+		if OpaqueFor(c) {
 			strength = 1
 		}
 		return s.Of(
@@ -74,7 +74,7 @@ func WorkspaceFolder(space Space, owner ui.Element) {
 			lift.Jump(0)
 		}
 	})
-	ui.Show(func() bool { return opaqueFor(c) }, func() {
+	ui.Show(func() bool { return OpaqueFor(c) }, func() {
 		GlyphDynamic(IconFolder, IconSizes.L, func(t *Tokens) s.Color {
 			return space.In(t.Dark).Mark
 		}).Style(s.NoShrink(true))

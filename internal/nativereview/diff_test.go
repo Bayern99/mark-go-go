@@ -301,13 +301,14 @@ func TestDiffSetsHanInTheStackHanFamily(t *testing.T) {
 	line := find(t, tt, "写作 trailing")
 	size := tok.Diff.Lines.Size
 	got, gotInk := inkBox(tt.Image(), ui.Rect{X: line.X - 1, Y: line.Y, W: size + 1, H: line.H})
-	want, wantInk := referenceGlyph(t, "IBM Plex Sans SC", "写")
+	han := strings.Split(portrait.FontHan, ", ")[0]
+	want, wantInk := referenceGlyph(t, han, "写")
 	system, _ := referenceGlyph(t, "sans-serif", "写")
 	if want == system {
-		t.Skip("system fallback draws 写 like the stack's IBM Plex Sans SC; the test cannot tell them apart")
+		t.Skipf("system fallback draws 写 like the stack's Han family %s; the test cannot tell them apart", han)
 	}
-	if !similar(got, want) || similar(got, system) || gotInk < wantInk*8/10 || gotInk > wantInk*12/10 {
-		t.Fatalf("写 in the diff has ink box %v (%d), want the stack's IBM Plex Sans SC %v (%d); system %v", got, gotInk, want, wantInk, system)
+	if !similar(got, want) || (!similar(want, system) && similar(got, system)) || gotInk < wantInk*8/10 || gotInk > wantInk*12/10 {
+		t.Fatalf("写 in the diff has ink box %v (%d), want the stack's Han family %q %v (%d); system %v", got, gotInk, han, want, wantInk, system)
 	}
 	uitest.AssertReactiveClean(t, tt)
 }

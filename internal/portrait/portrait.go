@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	FontHan     = "IBM Plex Sans SC, PingFang SC, Microsoft YaHei UI"
+	FontHan     = fontHan
 	FontSans    = "Inter, " + FontHan
 	FontDisplay = "Inter Display, Inter, " + FontHan
 	FontMono    = "IBM Plex Mono, " + FontHan

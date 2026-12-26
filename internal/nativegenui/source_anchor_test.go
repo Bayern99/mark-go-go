@@ -52,7 +52,7 @@ func TestSourceAnchorRepeatedEntities(t *testing.T) {
 		anchoredLocation(t, tc.body, genui.SourceAnchor{Quote: tc.common}, tc.common, tc.common)
 		anchoredLocation(t, tc.body, genui.SourceAnchor{Quote: "不存在"})
 	}
-	anchoredLocation(t, "aaa", genui.SourceAnchor{Quote: "aa"}, "aa", "aa")
+	anchoredLocation(t, "甲甲甲", genui.SourceAnchor{Quote: "甲甲"}, "甲甲", "甲甲")
 }
 
 func TestSourceAnchorExclusions(t *testing.T) {
@@ -293,6 +293,67 @@ func TestSourceAnchorColumnUnits(t *testing.T) {
 	}
 	for _, formula := range []string{"耗时（秒） 100 + 200 = 300", "100 + 200 = 300%", "19.67 − 17.78 = 1.89 秒"} {
 		anchoredLocation(t, "| 项目 | 数量A | 数量B |\n|---|---|---|\n| 测试 | 100 | 200 |\n| 测试 | 19.67 | 17.78 |", genui.SourceAnchor{Quote: formula})
+	}
+}
+
+func TestSourceAnchorQuoteBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		body, quote string
+		want        []string
+	}{
+		{"预算 1000 元，实付 100 元，增幅 100％。", "100", []string{"100"}},
+		{"耗时 19.67 秒，增长 100%。", "19.6", nil},
+		{"耗时 19.67 秒，增长 100%。", "100", nil},
+		{"施工预算上限为 15,000 元。", "5,000 元", nil},
+		{"亏损 -$100 或 −¥100。", "$100", nil},
+		{"Status: unconfirmed.", "confirmed", nil},
+	} {
+		anchoredLocation(t, tc.body, genui.SourceAnchor{Quote: tc.quote}, tc.want...)
+	}
+}
+
+func TestSourceAnchorMentionsAndReferences(t *testing.T) {
+	for _, tc := range []struct {
+		body  string
+		quote genui.SourceAnchor
+		want  []string
+	}{
+		{"甲：工单 #123 费用 100 元。\n乙：工单#123 费用 100 元。", genui.SourceAnchor{Quote: "#123 费用 100 元"}, []string{"#123 费用 100 元", "#123 费用 100 元"}},
+		{"甲：@alice 负责 5,000 元。\n乙：由@alice 负责 5,000 元。", genui.SourceAnchor{Quote: "@alice 负责 5,000 元"}, []string{"@alice 负责 5,000 元", "@alice 负责 5,000 元"}},
+		{"详见 #426 说明。", genui.SourceAnchor{Quote: "#426"}, []string{"#426"}},
+		{"| 编号 | 负责人 |\n|---|---|\n| #426 | @alice |", genui.SourceAnchor{Table: 1, Row: 1, Col: 1}, []string{"#426"}},
+		{"| 负责人 | 费用 |\n|---|---|\n| @alice | 100 |", genui.SourceAnchor{Table: 1, Row: 1, Col: 1}, []string{"@alice"}},
+	} {
+		anchoredLocation(t, tc.body, tc.quote, tc.want...)
+	}
+}
+
+func TestSourceAnchorSkipsAutolinksAndInlineHTML(t *testing.T) {
+	for _, tc := range []struct {
+		body, quote string
+		want        []string
+	}{
+		{"详见 <https://example.com/100> 或 https://example.com/item/100。", "100", nil},
+		{"详见 www.example.com/item/100 或 user100@example.com。", "100", nil},
+		{"原价 <del>100 元</del>，<s>100 元</s>，现价 200 元。", "100 元", nil},
+		{"示例 <code>100 元</code>，现价 200 元。", "100 元", nil},
+		{"| 项目 | 值 |\n|---|---|\n| 甲 | <code>100</code> |", "100", nil},
+		{"详见 [费用 100 元](https://example.com/200)。", "费用 100 元", []string{"费用 100 元"}},
+	} {
+		anchoredLocation(t, tc.body, genui.SourceAnchor{Quote: tc.quote}, tc.want...)
+	}
+}
+
+func TestSourceAnchorAcrossInlineFormatting(t *testing.T) {
+	for _, tc := range []struct {
+		body, quote string
+		want        []string
+	}{
+		{"甲方案：费用 **100** 元。\n乙方案：费用 100 元。", "费用 100 元", []string{"费用 **100** 元", "费用 100 元"}},
+		{"甲方案：**费用 100 元**。\n乙方案：费用 **100** 元。", "费用 100 元", []string{"费用 100 元", "费用 **100** 元"}},
+		{"甲方案：费用 **100** 元。", "费用 100 元", []string{"费用 **100** 元"}},
+	} {
+		anchoredLocation(t, tc.body, genui.SourceAnchor{Quote: tc.quote}, tc.want...)
 	}
 }
 

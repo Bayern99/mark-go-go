@@ -149,7 +149,7 @@ func TestPopoverMarksContentOnly(t *testing.T) {
 	surface, err := Open(statementJSON(t,
 		`root = Col([outer, pop])`,
 		`outer = Source(["s"], [Text("ordinary")])`,
-		`pop = Popover(Text("open"), [inner])`,
+		`pop = Popover(Text("open"), [Card([Col([inner])])])`,
 		`inner = Source(["s"], [Text("inside")])`,
 	))
 	if err != nil {
@@ -183,6 +183,106 @@ func TestPrompt401OrdinarySummariesMatchMain(t *testing.T) {
 			got := locatePreviewSource(Node{ID: "root/0"}, tc.raw, Reference{}, sec, true, []string{tc.summary}, nil)
 			if !reflect.DeepEqual(got, want) || got.excerpt(tc.raw, -1) != want.excerpt(tc.raw, -1) {
 				t.Fatalf("ordinary summary changed: %+v", got)
+			}
+		})
+	}
+}
+
+func TestOperandAmbiguityFallsBack(t *testing.T) {
+	table := func(h, v string) string { return "| 项目 | " + h + " |\n|---|---|\n| 测试 | " + v + " |" }
+	amount := table("金额（元）", "100")
+	cases := [][2]string{
+		{"数量 150。", "营收（亿元） 150"},
+		{"数量 100。", "报价（美元） 100"},
+		{"数量 100。", "报价（美元）：100"},
+		{"数量 100。", "预算 (万元) 100"},
+		{"Qty 100", "Price (USD) 100"},
+		{table("数量", "100"), "预算（万元） 100"},
+		{"单价 100 元。", "预算（万元）：100 元"},
+		{"数量 100。", "报价[USD] 100"},
+		{"数量 100。", "报价【美元】 100"},
+		{"方案 1，500 元。", "总价 1,500 元"},
+		{"步骤 1，200 秒。", "总耗时 1200 秒"},
+		{"排名第 1，500 个。", "总数 1500 个"},
+		{"方案１，５００元。", "总价 1500 元"},
+		{table("金额（元）", "1，500"), "总价 1,500 元"},
+		{"增长率 10 至 20%。", "10"},
+		{"增长率 10 至 20%。", "数量 10"},
+		{"降幅由 10 降到 5%。", "数量 10"},
+		{"预算由 100 降到 80 万。", "单价 100"},
+		{"投资 100 和 200 万元。", "数量 100"},
+		{"延迟 100 与 200 ms。", "数量 100"},
+		{"费用 100 至 200 美元。", "数量 100"},
+		{"原价 100 元至 200 元/月。", "单价 100 元"},
+		{"亏损 -$100。", "费用：$100"},
+		{"亏损 −¥100。", "费用：¥100"},
+		{"数值 1.5e+3 秒。", "费用：+3 秒"},
+		{"````markdown\n```\n" + amount + "\n```\n````", "费用 100 元"},
+		{"```markdown\n```go\n" + amount + "\n```", "费用 100 元"},
+		{"~~~~markdown\n~~~\n" + amount + "\n~~~\n~~~~", "费用 100 元"},
+		{"    " + strings.ReplaceAll(amount, "\n", "\n    "), "费用 100 元"},
+		{"\t" + strings.ReplaceAll(amount, "\n", "\n\t"), "费用 100 元"},
+		{"调试 3,000 元。", "甲方案在两个预算下均符合上限且结余为 3,000 元 = 符合"},
+		{"原值 100 元，另计 200 元", "100 元 + 200 元 = " + strings.Repeat("结果", 60)},
+		{amount, "耗时（秒）;费用（元）;100"},
+		{table("耗时（秒）", "100"), "耗时（秒）;100 元"},
+		{table("报价（美元）", "100"), "报价（美元）;100"},
+	}
+	for _, h := range []string{"降幅 %", "降幅%", "降幅 [%]", "降幅/%", "营收/亿元", "营收：亿元", "Revenue, $M", "预算【万元】", "降幅（%）[1]", "降幅（%）¹", "降幅（%），估算", "营收（亿元）注1"} {
+		cases = append(cases, [2]string{table(h, "19.67"), "原值 19.67"})
+	}
+	for _, link := range []string{"至", "到", "降到", "与", "和", "或", "~", "～", "-", "–", "—", "、"} {
+		cases = append(cases, [2]string{"成本 100 " + link + " 200 元。", "数量 100"}, [2]string{"成本 100 " + link + " 200 元。", "成本 200 元"})
+	}
+	for _, tc := range cases {
+		t.Run(tc[1], func(t *testing.T) {
+			raw := "# 费用\n\n" + tc[0] + "\n"
+			sec := workspace.ExtractSections(raw)[0]
+			needles := strings.Split(tc[1], ";")
+			got := locatePreviewSource(Node{popoverContent: true}, raw, Reference{}, sec, true, needles, nil)
+			if got.kind != sourceLocateSection {
+				t.Fatalf("%q => %+v", tc[0], got)
+			}
+		})
+	}
+}
+
+func TestOperandLiteralFallback(t *testing.T) {
+	for _, tc := range [][2]string{{"```abc```\n费用 100 元。", "费用 100 元"},
+		{"方案（A）", "方案（A）"},
+		{"Price 100 ms.", "Price 100 ms."}} {
+		raw := "# 数据\n\n" + tc[0] + "\n"
+		sec := workspace.ExtractSections(raw)[0]
+		ns := []string{tc[1]}
+		want := locateSource(raw, Reference{}, sec, true, ns, nil)
+		got := locatePreviewSource(Node{popoverContent: true}, raw, Reference{}, sec, true, ns, nil)
+		if !reflect.DeepEqual(want, got) || got.kind != sourceLocateUnique {
+			t.Fatalf("%q => %+v", tc, got)
+		}
+	}
+}
+
+func TestOperandStrictUnits(t *testing.T) {
+	for _, tc := range []struct{ body, query, want string }{
+		{"Price 100 ms", "Delay 100 ms", "100"},
+		{"The price was 100 ms. Next paragraph.", "The price was 100 ms.", "The price was 100 ms."},
+		{"金额 100 元。另有说明。", "金额 100 元。", "金额 100 元。"},
+		{"只有 100。", "报价（美元）;100", ""},
+		{"| 项目 | 报价（美元） |\n|---|---|\n| 甲 | 100 |", "报价（美元）;100", ""},
+		{"| 项目 | 费用（元） |\n|---|---|\n| 甲 | 100 |", "金额（元） 100 元", "100"},
+		{"| 项目 | 费用（元） |\n|---|---|\n| 甲 | 100 |", "金额（秒） 100 元", ""},
+		{"| 项目 | 费用（元） |\n|---|---|\n| 甲 | 100 |", "金额（元） 100", ""},
+		{"原值 100 元，另计 200 元", "100 元 + 200 元 = " + strings.Repeat("结果", 150), ""},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			raw := "# 数据\n\n" + tc.body + "\n"
+			sec := workspace.ExtractSections(raw)[0]
+			got := locatePreviewSource(Node{popoverContent: true}, raw, Reference{}, sec, true, strings.Split(tc.query, ";"), nil)
+			if tc.want == "" && got.kind == sourceLocateSection {
+				return
+			}
+			if got.kind != sourceLocateUnique || got.hits[0].text != tc.want {
+				t.Fatalf("got %+v, want %q", got, tc.want)
 			}
 		})
 	}

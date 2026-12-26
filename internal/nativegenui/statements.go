@@ -1971,7 +1971,7 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 		return n
 	}
 	nodeEq := func(a, b Node) bool {
-		return a.ID == b.ID && a.ComponentID == b.ComponentID && a.Framed == b.Framed && a.Gutter == b.Gutter && slices.Equal(a.Sources, b.Sources)
+		return a.ID == b.ID && a.ComponentID == b.ComponentID && a.Framed == b.Framed && a.Gutter == b.Gutter && a.popoverContent == b.popoverContent && slices.Equal(a.Sources, b.Sources)
 	}
 	nodeMemo := ui.NewMemoFunc(func() Node {
 		e, p := elemProps(slot.val.Get())

@@ -10,60 +10,85 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 )
 
-var operandPattern = regexp.MustCompile(`[-−]?[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?(?:[%％])?`)
-
-func operandKey(value string) string {
-	value = strings.ReplaceAll(strings.ReplaceAll(value, ",", ""), "−", "-")
-	value = strings.ReplaceAll(value, "％", "%")
-	num, percent := strings.CutSuffix(value, "%")
-	if strings.Contains(num, ".") {
-		num = strings.TrimSuffix(strings.TrimRight(num, "0"), ".")
+func locatePreviewSource(node Node, raw string, ref Reference, sec workspace.Section, found bool, needles []string, notes []workspace.Note) sourceLocate {
+	if !node.popoverContent || !found || ref.Hash != "" && !sec.UnchangedSince(ref.Hash) {
+		return locateSource(raw, ref, sec, found, needles, notes)
 	}
-	if percent {
-		return num + "%"
+	if notes == nil {
+		notes = workspace.ExtractNotes(raw)
 	}
-	return num
+	hits, handled := popoverEvidence(raw, sec, needles, notes)
+	if !handled {
+		return locateSource(raw, ref, sec, found, needles, notes)
+	}
+	kind := sourceLocateSection
+	if len(hits) == 1 {
+		kind = sourceLocateUnique
+	} else if len(hits) > 1 {
+		kind = sourceLocateMultiple
+	}
+	return sourceLocate{kind: kind, section: sec, hits: hits}
 }
 
 type quantity struct{ value, unit string }
 
-var unitWord = regexp.MustCompile(`^[\pL℃°µ%％/]+(?:[²³])?`)
-var columnUnit = regexp.MustCompile(`[（(]([^()（）]+)[）)]$`)
+const decimalToken = `[-−]?(?:[0-9０-９]{1,3}(?:[,，][0-9０-９]{3})+|[0-9０-９]+)(?:[.．][0-9０-９]+)?`
+const operandUnit = `(?:[%％]|秒|ms|s|元|个|格)`
 
-func unitAfter(s string) string {
-	s = strings.TrimSpace(s)
-	u := unitWord.FindString(s)
-	if next, _ := utf8.DecodeRuneInString(strings.TrimSpace(s[len(u):])); unicode.IsDigit(next) {
-		for _, join := range []string{"降到", "与", "和", "至"} {
-			if trimmed, ok := strings.CutSuffix(u, join); ok {
-				return trimmed
-			}
+var (
+	quantityToken = regexp.MustCompile("(" + decimalToken + ")(" + `[ \t]*` + operandUnit + ")?")
+	unitName      = regexp.MustCompile("^" + operandUnit + "$")
+	operandLabel  = regexp.MustCompile(`^[\p{Han}A-Za-z （）()·：:]*$`)
+	columnUnit    = regexp.MustCompile(`[（(]([^()（）]+)[）)]$`)
+	formulaSplit  = regexp.MustCompile(`[ \t]+[+−-][ \t]+`)
+)
+
+func quantityAt(text string, m []int) quantity {
+	value := strings.Map(func(r rune) rune {
+		switch {
+		case r >= '０' && r <= '９':
+			return r - '０' + '0'
+		case r == '−':
+			return '-'
+		case r == '．':
+			return '.'
+		case r == ',' || r == '，':
+			return -1
 		}
+		return r
+	}, text[m[2]:m[3]])
+	if strings.Contains(value, ".") {
+		value = strings.TrimSuffix(strings.TrimRight(value, "0"), ".")
 	}
-	return u
+	unit := strings.TrimSpace(text[m[3]:m[1]])
+	return quantity{value, strings.ReplaceAll(unit, "％", "%")}
 }
 
-func readQuantity(text string, span []int) quantity {
-	token := text[span[0]:span[1]]
-	q := quantity{operandKey(token), unitAfter(text[span[1]:])}
-	if strings.HasSuffix(q.value, "%") {
-		q.unit = "%"
+func headerUnit(label string) string {
+	label = strings.Trim(label, " *_～~\x60")
+	if m := columnUnit.FindStringSubmatch(label); m != nil {
+		return strings.ReplaceAll(m[1], "％", "%")
 	}
-	if prev, _ := utf8.DecodeLastRuneInString(text[:span[0]]); unicode.Is(unicode.Sc, prev) {
-		q.unit = string(prev)
-	}
-	return q
+	return ""
 }
 
 func operandQuery(needles []string) ([]quantity, bool) {
 	var values []quantity
 	numeric := false
-	var labelUnit string
+	labelUnit := ""
 	for _, text := range needles {
-		if m := columnUnit.FindStringSubmatch(text); m != nil {
-			labelUnit = strings.ReplaceAll(m[1], "％", "%")
+		if u := headerUnit(text); u != "" {
+			if !unitName.MatchString(u) {
+				return nil, true
+			}
+			if labelUnit != "" && labelUnit != u {
+				return nil, true
+			}
+			numeric = numeric || quantityToken.MatchString(text)
+			labelUnit = u
+			continue
 		}
-		if !operandPattern.MatchString(text) {
+		if !quantityToken.MatchString(text) {
 			continue
 		}
 		numeric = true
@@ -71,29 +96,41 @@ func operandQuery(needles []string) ([]quantity, bool) {
 		if len(lhs) > 256 || !formula && utf8.RuneCountInString(lhs) > 40 {
 			return nil, true
 		}
-		spans := operandPattern.FindAllStringIndex(lhs, 9)
-		if len(spans) > 8 || len(spans) > 1 && !formula {
-			return nil, true
+		lhs = strings.TrimSpace(strings.TrimSuffix(lhs, "。"))
+		if i := strings.Index(lhs, "，"); i > 0 && strings.HasPrefix(lhs[i:], "，来自") && strings.IndexFunc(lhs[i:], unicode.IsDigit) < 0 {
+			lhs = lhs[:i]
+		}
+		terms := []string{lhs}
+		if formula {
+			terms = formulaSplit.Split(lhs, -1)
 		}
 		var parts []quantity
-		for _, span := range spans {
-			if !boundedHit(lhs, lhs[span[0]:span[1]], span[0]) {
+		for _, term := range terms {
+			m := quantityToken.FindStringSubmatchIndex(term)
+			if m == nil || m[1] != len(term) {
 				return nil, true
 			}
-			parts = append(parts, readQuantity(lhs, span))
-		}
-		if len(parts) == 0 {
-			continue
-		}
-		if len(parts) == 1 && columnUnit.MatchString(text) && !formula {
-			continue
+			label := term[:m[0]]
+			if !operandLabel.MatchString(label) {
+				return nil, true
+			}
+			if label != "" {
+				last, _ := utf8.DecodeLastRuneInString(label)
+				if !unicode.IsSpace(last) && !strings.ContainsRune("：:", last) && !unicode.Is(unicode.Han, last) {
+					return nil, true
+				}
+			}
+			parts = append(parts, quantityAt(term, m))
 		}
 		if len(values) > 0 && !slices.Equal(values, parts) {
 			return nil, true
 		}
 		values = parts
 	}
-	if len(values) == 1 && values[0].unit == "" && labelUnit != "" {
+	if len(values) == 1 && labelUnit != "" {
+		if values[0].unit != "" && values[0].unit != labelUnit {
+			return nil, true
+		}
 		values[0].unit = labelUnit
 	}
 	return values, numeric
@@ -105,11 +142,12 @@ func popoverEvidence(raw string, sec workspace.Section, needles []string, notes 
 	for _, text := range needles {
 		if i := strings.IndexAny(text, "：:"); i > 0 {
 			_, n := utf8.DecodeRuneInString(text[i:])
-			if tail := strings.TrimSpace(text[i+n:]); usefulNeedle(tail) && (strings.TrimSpace(text[:i]) == sec.Heading || len(values) == 1 && strings.HasPrefix(tail, operandPattern.FindString(text))) {
+			tail := strings.TrimSpace(text[i+n:])
+			if usefulNeedle(tail) && (strings.TrimSpace(text[:i]) == sec.Heading || len(values) == 1 && strings.HasPrefix(tail, quantityToken.FindString(text))) {
 				quotes = append(quotes, tail)
 			}
 		}
-		if numeric && len(needles) == 1 && usefulNeedle(text) {
+		if numeric && len(needles) == 1 && (len(values) > 0 || strings.HasSuffix(text, "。") || strings.HasSuffix(text, ".")) {
 			quotes = append(quotes, text)
 		}
 	}
@@ -129,12 +167,25 @@ func popoverEvidence(raw string, sec workspace.Section, needles []string, notes 
 	var header []string
 	var prose, table []sourceHit
 	best := -1
+	fence := ""
 	for len(body) > 0 {
 		line, rest, _ := strings.Cut(body, "\n")
 		next, _, _ := strings.Cut(rest, "\n")
 		start := base
 		body = rest
 		base += len(line) + 1
+		trim := strings.TrimSpace(line)
+		if fence != "" {
+			if strings.HasPrefix(trim, fence) {
+				fence = ""
+			}
+			continue
+		}
+		if strings.HasPrefix(trim, "```") || strings.HasPrefix(trim, "~~~") {
+			fence = trim[:3]
+			header = nil
+			continue
+		}
 		if strings.Contains(line, "|") && strings.Contains(next, "|") && strings.Contains(next, "-") && strings.Trim(next, "|:- \t\r") == "" {
 			header = nil
 			if !hitInNotes(start, start+len(line), notes) {
@@ -159,7 +210,7 @@ func popoverEvidence(raw string, sec workspace.Section, needles []string, notes 
 			}
 			continue
 		}
-		if len(values) == 0 || !strings.Contains(line, values[0].value[:1]) && values[0].value[0] != '-' {
+		if len(values) == 0 || !strings.ContainsAny(line, "0123456789０１２３４５６７８９") {
 			continue
 		}
 		cells := tableFields(line)
@@ -213,40 +264,65 @@ func fieldOffsets(line string, cells []string) []int {
 }
 
 func tableOperands(cells, header []string, offsets []int, col int, values []quantity) (int, int, bool) {
-	var a, b int
+	var end int
 	for i, want := range values {
 		j := col + i
 		cell := cells[j]
-		span := operandPattern.FindStringIndex(cell)
-		if span == nil || span[0] != 0 {
+		m := quantityToken.FindStringSubmatchIndex(cell)
+		if m == nil || m[0] != 0 || m[1] != len(cell) {
 			return 0, 0, false
 		}
-		got := readQuantity(cell, span)
-		if tail := strings.TrimSpace(cell[span[1]:]); tail != "" && tail != got.unit {
-			return 0, 0, false
-		}
-		if m := columnUnit.FindStringSubmatch(header[j]); m != nil {
-			u := strings.ReplaceAll(m[1], "％", "%")
-			if got.unit != "" && got.unit != u {
+		got := quantityAt(cell, m)
+		if unit := headerUnit(header[j]); unit != "" {
+			if !unitName.MatchString(unit) || got.unit != "" && got.unit != unit {
 				return 0, 0, false
 			}
-			got.unit = u
+			got.unit = unit
 		}
-		if got.value != want.value || want.unit != "" && got.unit != want.unit || want.unit == "" && got.unit == "%" {
+		if got != want {
 			return 0, 0, false
 		}
-		if i == 0 {
-			a = offsets[j]
+		end = offsets[j] + m[3]
+		if got.unit == "%" {
+			end = offsets[j] + m[1]
 		}
-		b = offsets[j] + span[1]
 	}
-	return a, b, true
+	return offsets[col], end, true
+}
+
+func leftBoundary(before string) bool {
+	if before == "" {
+		return true
+	}
+	last, _ := utf8.DecodeLastRuneInString(strings.TrimRightFunc(before, unicode.IsSpace))
+	if strings.TrimSpace(before) == "" || strings.ContainsRune("，。；：:（(、", last) || unicode.Is(unicode.Han, last) {
+		return true
+	}
+	return strings.HasSuffix(before, " ") && asciiAlnum(last) && !unicode.IsDigit(last)
+}
+
+func rightBoundary(after string) bool {
+	s := strings.TrimLeftFunc(after, unicode.IsSpace)
+	if s == "" {
+		return true
+	}
+	next, _ := utf8.DecodeRuneInString(s)
+	if strings.ContainsRune("，。；、;（）()", next) {
+		return true
+	}
+	for _, link := range []string{"降到", "与", "和", "至"} {
+		if tail, ok := strings.CutPrefix(s, link); ok {
+			r, _ := utf8.DecodeRuneInString(strings.TrimSpace(tail))
+			return unicode.IsDigit(r)
+		}
+	}
+	return false
 }
 
 func proseOperands(line string, values []quantity, quotes []string) [][]int {
 	var hits [][]int
 	for _, quote := range quotes {
-		if token := operandPattern.FindString(quote); len(values) == 1 && token != "" && strings.HasPrefix(quote, token) {
+		if m := quantityToken.FindStringIndex(quote); quote == "" || m != nil && m[0] == 0 {
 			continue
 		}
 		for pos := 0; pos < len(line); {
@@ -256,9 +332,7 @@ func proseOperands(line string, values []quantity, quotes []string) [][]int {
 			}
 			a := pos + i
 			pos = a + len(quote)
-			next, _ := utf8.DecodeRuneInString(line[pos:])
-			last, _ := utf8.DecodeLastRuneInString(quote)
-			if boundedHit(line, quote, a) && (unicode.IsPunct(last) || !unicode.IsLetter(next) && next != '/') {
+			if boundedHit(line, quote, a) && (rightBoundary(line[pos:]) || strings.HasSuffix(quote, "。") || strings.HasSuffix(quote, ".") && pos < len(line) && line[pos] == ' ') {
 				hits = append(hits, []int{a, pos})
 			}
 		}
@@ -269,27 +343,21 @@ func proseOperands(line string, values []quantity, quotes []string) [][]int {
 	if len(values) == 0 {
 		return nil
 	}
-	spans := operandPattern.FindAllStringIndex(line, -1)
+	spans := quantityToken.FindAllStringSubmatchIndex(line, -1)
 	for i := 0; i+len(values) <= len(spans); i++ {
 		ok := true
 		for k, want := range values {
-			span := spans[i+k]
-			token := line[span[0]:span[1]]
-			before, after := line[:span[0]], line[span[1]:]
-			if !boundedHit(line, token, span[0]) || strings.HasSuffix(before, "/") || strings.HasPrefix(after, "-") || strings.HasPrefix(after, "/") || readQuantity(line, span) != want {
+			m := spans[i+k]
+			if !leftBoundary(line[:m[0]]) || !rightBoundary(line[m[1]:]) || quantityAt(line, m) != want {
 				ok = false
 				break
 			}
 		}
 		if ok {
-			a, b := spans[i][0], spans[i+len(values)-1][1]
-			if len(values) == 1 && values[0].unit != "" {
-				for _, sep := range []string{" ", ""} {
-					if q := line[a:b] + sep + values[0].unit; slices.Contains(quotes, q) && strings.HasPrefix(line[a:], q) {
-						b = a + len(q)
-						break
-					}
-				}
+			first, last := spans[i], spans[i+len(values)-1]
+			a, b := first[0], last[3]
+			if values[len(values)-1].unit == "%" || slices.Contains(quotes, line[a:last[1]]) {
+				b = last[1]
 			}
 			hits = append(hits, []int{a, b})
 		}

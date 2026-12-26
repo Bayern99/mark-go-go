@@ -33,6 +33,7 @@ type Surface struct {
 }
 
 type Node struct {
+	popoverContent                                       bool
 	ID, Component, Title, Child, Variant, Align, Justify string
 	ComponentID                                          string `json:"-"`
 	Text                                                 literal

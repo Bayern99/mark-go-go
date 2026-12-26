@@ -574,12 +574,13 @@ const (
 type place struct {
 	compact, nested, row, card, end, tight bool
 	tableCell                              bool
+	popoverContent                         bool
 	form                                   string
 	pressable                              int
 }
 
 func (at place) inner() place {
-	return place{form: at.form, pressable: at.pressable, tableCell: at.tableCell}
+	return place{form: at.form, pressable: at.pressable, tableCell: at.tableCell, popoverContent: at.popoverContent}
 }
 
 type treatment struct {
@@ -1954,7 +1955,7 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 	}
 	directCard := !at.card && len(items) == 1 && kind(items[0]) == "Card"
 	nodeFor := func(e *openuilang.Element, p props) Node {
-		n := Node{ID: path}
+		n := Node{ID: path, popoverContent: at.popoverContent}
 		if e != nil && r.surface != nil {
 			n.ComponentID = r.surface.owners[e]
 		}
@@ -2376,7 +2377,7 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 
 func (r *Reading) sourceStatic(e *openuilang.Element, p props, path string, depth int, at place, as treatment) {
 	items := flatten(p.value("children"), nil)
-	n := Node{ID: path}
+	n := Node{ID: path, popoverContent: at.popoverContent}
 	if r.surface != nil {
 		n.ComponentID = r.surface.owners[e]
 	}

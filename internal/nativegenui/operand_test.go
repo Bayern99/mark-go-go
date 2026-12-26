@@ -15,12 +15,12 @@ func TestSourceOperandTable(t *testing.T) {
 	}{
 		{"header", `Row([Caption("原均值（秒）"), Spacer(), Text("38.20")])`, "38.20", 1},
 		{"row with unit", `Row([Caption("文件路由与别名"), Spacer(), Text("17.78 秒")])`, "17.78", 1},
-		{"row", `Text("文件路由与别名"),Text("17.78")`, "17.78", 1},
+		{"row missing unit", `Text("文件路由与别名"),Text("17.78")`, "", 0},
 		{"column", `Row([Caption("其他任务"), Caption("原均值（秒）"), Spacer(), Text("17.78")])`, "其他任务 | 17.78", 1},
 		{"both", `Text("其他任务"),Text("优化后均值（秒）"),Text("17.78")`, "其他任务 | 17.78 | 17.78", 1},
 		{"ambiguous", `Text("优化后均值（秒）"), Text("17.78")`, "", 2},
 		{"missing", `Text("原均值（秒）"),Text("99.99")`, "", 0},
-		{"float", `Table(["Task","Time"],[["文件路由与别名",38.2]])`, "38.20", 1},
+		{"float", `Table(["Task","Time（秒）"],[["文件路由与别名",38.2]])`, "38.20", 1},
 		{"formula", `Caption("文件路由与别名 · 衍生计算"),Text("原均值 38.20 秒 − 优化后均值 17.78 秒 = 缩短 20.42 秒")`, "38.20 | 17.78", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -28,7 +28,7 @@ func TestSourceOperandTable(t *testing.T) {
 			t.Cleanup(app.Close)
 			ns := v.sourceNeedles(Node{ID: "root/0", Sources: []string{"d"}})
 			ref, sec, ok := v.source("d")
-			loc := locatePreviewSource("root/0/content/0", raw, ref, sec, ok, ns, v.notes)
+			loc := locatePreviewSource(Node{popoverContent: true}, raw, ref, sec, ok, ns, v.notes)
 			if len(loc.hits) != tc.count {
 				t.Fatalf("got %+v", loc)
 			}
@@ -62,7 +62,7 @@ func TestOperandEvidence(t *testing.T) {
 		t.Run(tc.query, func(t *testing.T) {
 			raw := "# 范围\n\n" + tc.body + "\n"
 			sec := workspace.ExtractSections(raw)[0]
-			loc := locatePreviewSource("root/0/content/0", raw, Reference{}, sec, true, []string{tc.query}, nil)
+			loc := locatePreviewSource(Node{popoverContent: true}, raw, Reference{}, sec, true, []string{tc.query}, nil)
 			if tc.want == "multiple" && loc.kind == sourceLocateMultiple {
 				return
 			}
@@ -145,7 +145,7 @@ func TestPopoverEvidenceBoundaries(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := "# 范围\n\n" + tc.body + "\n"
 			sec := workspace.ExtractSections(raw)[0]
-			loc := locatePreviewSource("root/content/0", raw, Reference{}, sec, true, strings.Split(tc.query, ";"), nil)
+			loc := locatePreviewSource(Node{popoverContent: true}, raw, Reference{}, sec, true, strings.Split(tc.query, ";"), nil)
 			switch tc.want {
 			case "":
 				if loc.kind == sourceLocateSection {
@@ -173,7 +173,7 @@ func TestSummaryAndChecklistKeepLiteralEvidence(t *testing.T) {
 		raw := "# 报价\n\n" + tc.body + "\n"
 		sec := workspace.ExtractSections(raw)[0]
 		for _, path := range []string{"root/0", "root/trigger/0", "root/content/0"} {
-			loc := locatePreviewSource(path, raw, Reference{}, sec, true, []string{tc.query}, nil)
+			loc := locatePreviewSource(Node{ID: path, popoverContent: path == "root/content/0"}, raw, Reference{}, sec, true, []string{tc.query}, nil)
 			if loc.kind != sourceLocateSection {
 				t.Fatalf("%s got %+v", path, loc)
 			}
@@ -192,7 +192,7 @@ func TestSummaryAndChecklistKeepLiteralEvidence(t *testing.T) {
 func TestPopoverScopedSectionEvidence(t *testing.T) {
 	raw := "# Q1\n\n| 项目 | 数值 |\n|---|---|\n| 成本 | 1234 |\n\n# Q2\n\n| 项目 | 数值 |\n|---|---|\n| 成本 | 1234 |\n"
 	sections := workspace.ExtractSections(raw)
-	loc := locatePreviewSource("root/content/0", raw, Reference{}, sections[1], true, []string{"1,234"}, nil)
+	loc := locatePreviewSource(Node{popoverContent: true}, raw, Reference{}, sections[1], true, []string{"1,234"}, nil)
 	if loc.kind != sourceLocateUnique || loc.hits[0].start < sections[1].Start {
 		t.Fatalf("wrong section %+v", loc)
 	}
@@ -202,7 +202,7 @@ func TestPopoverScopedSectionEvidence(t *testing.T) {
 	}
 	for _, text := range []string{"# 1234 元\n\n其他\n", "1234 元\n=======\n\n其他\n", "## 费用\n\n<!-- note: 1234 元 -->\n"} {
 		sec := workspace.ExtractSections(text)[0]
-		if got := locatePreviewSource("root/content/0", text, Reference{}, sec, true, []string{"成本 1234 元"}, nil); got.kind != sourceLocateSection {
+		if got := locatePreviewSource(Node{popoverContent: true}, text, Reference{}, sec, true, []string{"成本 1234 元"}, nil); got.kind != sourceLocateSection {
 			t.Fatalf("matched heading or note: %+v", got)
 		}
 	}

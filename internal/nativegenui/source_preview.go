@@ -117,7 +117,7 @@ func (v *documentView) drawSourcePreview() {
 				ref, section, found = v.source(sourceID)
 			}
 		}
-		loc := locatePreviewSource(target.node.ID, v.sourceText, ref, section, found, needles, v.notes)
+		loc := locatePreviewSource(target.node, v.sourceText, ref, section, found, needles, v.notes)
 		activeChoice := state.activeChoice(loc)
 		if activeChoice < 0 && state.choice >= 0 {
 			next := state

@@ -159,6 +159,7 @@ func (r *Reading) mediaSlot(k slotKey, slot *slotState, depth int, at place) {
 				contentAt := at.inner()
 				contentAt.compact, contentAt.nested = true, true
 				contentAt.tableCell = false
+				contentAt.popoverContent = true
 				if contentSlot != nil {
 					r.spanSlots(contentSlot, depth, contentAt, func() float32 { return groupGap }, func() bool { return true }, treatment{})
 				} else {
@@ -237,6 +238,7 @@ func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth
 				contentAt := at.inner()
 				contentAt.compact, contentAt.nested = true, true
 				contentAt.tableCell = false
+				contentAt.popoverContent = true
 				r.stack(p.value("content"), path+"/content", depth, contentAt, groupGap, true)
 			})
 		})

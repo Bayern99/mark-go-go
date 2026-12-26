@@ -81,23 +81,11 @@ func hitSection(loc sourceLocate, hit sourceHit) workspace.Section {
 }
 
 func locateSource(raw string, ref Reference, section workspace.Section, found bool, needles []string, notes []workspace.Note) sourceLocate {
-	return locatePreviewSource("", raw, ref, section, found, needles, notes)
-}
-
-func locatePreviewSource(path, raw string, ref Reference, section workspace.Section, found bool, needles []string, notes []workspace.Note) sourceLocate {
 	if !found {
 		return sourceLocate{kind: sourceLocateMissing, section: section}
 	}
 	if ref.Hash != "" && !section.UnchangedSince(ref.Hash) {
 		return sourceLocate{kind: sourceLocateStale, section: section}
-	}
-	if strings.Contains(path, "/content/") {
-		if notes == nil {
-			notes = workspace.ExtractNotes(raw)
-		}
-		if hits, handled := popoverEvidence(raw, section, needles, notes); handled {
-			return locatedHits(section, hits)
-		}
 	}
 	return locateSources(raw, []liveSource{{ref: ref, section: section}}, section, section, true, false, needles, nil, notes, true)
 }
@@ -138,20 +126,14 @@ func locateSources(raw string, live []liveSource, fallback, staleSection workspa
 		if fallback.Heading != "" || fallback.End > fallback.Start {
 			loc.section = fallback
 		}
-	default:
-		return locatedHits(loc.section, hits)
-	}
-	return loc
-}
-
-func locatedHits(section workspace.Section, hits []sourceHit) sourceLocate {
-	loc := sourceLocate{section: section, kind: sourceLocateSection, hits: hits}
-	if len(hits) > 0 {
-		loc.section = hitSection(loc, hits[0])
+	case 1:
 		loc.kind = sourceLocateUnique
-		if len(hits) > 1 {
-			loc.kind = sourceLocateMultiple
-		}
+		loc.hits = hits
+		loc.section = hitSection(loc, hits[0])
+	default:
+		loc.kind = sourceLocateMultiple
+		loc.hits = hits
+		loc.section = hitSection(loc, hits[0])
 	}
 	return loc
 }
@@ -350,9 +332,6 @@ func boundedHit(body, needle string, at int) bool {
 	endRune, _ := utf8.DecodeLastRuneInString(needle)
 	if at > 0 {
 		prev, _ := utf8.DecodeLastRuneInString(body[:at])
-		if (startRune == '-' || startRune == '−') && (asciiAlnum(prev) || unicode.IsDigit(prev) || strings.ContainsRune("-−+/", prev)) {
-			return false
-		}
 		if unicode.IsDigit(startRune) && digitContinuesLeft(body[:at], prev) {
 			return false
 		}
@@ -383,7 +362,7 @@ func digitContinuesLeft(before string, prev rune) bool {
 			return true
 		}
 		earlier, _ := utf8.DecodeLastRuneInString(trimmed)
-		return !unicode.IsDigit(earlier)
+		return !unicode.IsLetter(earlier) && !unicode.IsDigit(earlier)
 	}
 	if prev != ',' && prev != '.' {
 		return false
@@ -400,11 +379,7 @@ func digitContinuesLeft(before string, prev rune) bool {
 }
 
 func digitContinuesRight(after string, next rune) bool {
-	if unicode.IsSpace(next) {
-		next, _ = utf8.DecodeRuneInString(strings.TrimLeftFunc(after, unicode.IsSpace))
-		return next == '%' || next == '％'
-	}
-	if unicode.IsDigit(next) || next == '%' || next == '％' {
+	if unicode.IsDigit(next) || next == '%' {
 		return true
 	}
 	if next != ',' && next != '.' {

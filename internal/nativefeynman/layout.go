@@ -5,11 +5,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func compactResearchLayout() bool {
-	c := ui.Current()
-	return c.Size().Get().Height < 6*portrait.Form.AreaMin
-}
-
 const (
 	researchComposerPadX   = 7
 	researchComposerGap    = 5
@@ -17,8 +12,7 @@ const (
 	wideComposerTools      = 398
 )
 
-func composerContentWidth(composer ui.Element) float32 {
-	c := ui.Current()
+func composerContentWidth(c *ui.Context, composer ui.Element) float32 {
 	if composer.Valid() {
 		if width := composer.Size().Get().Width; width > 0 {
 			return max(1, width-2*(researchComposerPadX+1))

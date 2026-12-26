@@ -326,10 +326,17 @@ func (ed *editor) placeBlocks(y0, y1 float64, dst []placed) []placed {
 		if b.kind == blockApp {
 			w := ed.textWidth()
 			width := w
+			var offset float32
 			if column := ed.o.readingColumn; column.Width > 0 && ed.view.blocks[b.to].Width > w {
-				width = max(w, min(ed.view.blocks[b.to].Width, ed.laidW-column.Left-column.Right))
+				left := max(ed.contentLeft(), column.Left)
+				right := ed.laidW - max(ed.trackWidth()+4, column.Right)
+				width = max(w, min(ed.view.blocks[b.to].Width, right-left))
+				offset = (w - width) / 2
+				if width > w && column.OpticalLimit > 0 {
+					offset = max(left, min(right-width, ed.textX+offset)) - ed.textX
+				}
 			}
-			dst = append(dst, placed{blockIndex: b.to, block: true, rect: ui.Rect{X: (w - width) / 2, Y: float32(top - ed.scrollY), W: width, H: b.height}})
+			dst = append(dst, placed{blockIndex: b.to, block: true, rect: ui.Rect{X: offset, Y: float32(top - ed.scrollY), W: width, H: b.height}})
 		}
 	})
 	return dst

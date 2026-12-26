@@ -595,6 +595,8 @@ func (ed *editor) optionsKey() uint64 {
 	h.f32(o.readingColumn.Width)
 	h.f32(o.readingColumn.Left)
 	h.f32(o.readingColumn.Right)
+	h.f32(o.readingColumn.OpticalLimit)
+	h.f32(o.readingColumn.OpticalFraction)
 	h.int(int(o.textAlign))
 	h.int(int(o.lineNumbers))
 	h.int(int(o.whitespace))

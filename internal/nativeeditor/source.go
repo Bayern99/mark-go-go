@@ -26,6 +26,8 @@ var (
 var defaultEditorTokens = portrait.EditorFor(16, 13, portrait.DefaultReadingWidth)
 
 type Document struct {
+	OpticalLimit      func() float32
+	lastOptical       float32
 	preferences       readingPreferences
 	state             editor.State
 	preview           previewLayout
@@ -343,6 +345,7 @@ func (d *Document) SetScrollY(y float32) {
 }
 
 type docSyncKey struct {
+	optical      float32
 	version      uint64
 	rev          uint64
 	readOnly     bool
@@ -384,7 +387,12 @@ func (d *Document) ViewReadOnly(readOnly func() bool) ui.Element {
 		}
 	})
 	ui.Watch(func() docSyncKey {
+		var limit float32
+		if d.OpticalLimit != nil && d.mode == Preview && !d.inlineOnly {
+			limit = d.OpticalLimit()
+		}
 		return docSyncKey{
+			optical:      limit,
 			version:      d.state.Version(),
 			rev:          d.revSig.Get(),
 			readOnly:     readOnly(),
@@ -408,6 +416,12 @@ func (d *Document) syncView(c *ui.Context, cur docSyncKey) {
 		d.lastLineNumbers != d.lineNumbers ||
 		d.lastEditorTokens != edTok
 	previewChanged := d.prepareViewFor(c, tok, edTok)
+	if cur.optical > 0 {
+		d.state.ReadingColumn.OpticalLimit = cur.optical
+		d.state.ReadingColumn.OpticalFraction = portrait.ReadingOffsetFraction
+	}
+	changed = changed || d.lastOptical != cur.optical
+	d.lastOptical = cur.optical
 	if d.mode == Preview {
 		d.openingHeadingSig.Set(!d.inlineOnly && d.preview.hasOpeningHeading)
 	}

@@ -77,6 +77,8 @@ func TestMyGoExportedLocalPatchAPIs(t *testing.T) {
 	proj.Markdown = func(int, int) string { return "" }
 
 	var col editor.ReadingColumn
+	_ = col.OpticalLimit
+	_ = col.OpticalFraction
 	_ = col.Width
 	_ = col.Left
 	_ = col.Right

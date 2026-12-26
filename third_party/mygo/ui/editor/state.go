@@ -874,7 +874,7 @@ type TextProjection struct {
 
 // ReadingColumn limits the width of prose in DIPs. Blocks may request
 // more width, bounded by the viewport between Left and Right.
-type ReadingColumn struct{ Width, Left, Right float32 }
+type ReadingColumn struct{ Width, Left, Right, OpticalLimit, OpticalFraction float32 }
 
 // gutterDigits is the gutter's digits for State.GutterDigits: three when it
 // is not set.

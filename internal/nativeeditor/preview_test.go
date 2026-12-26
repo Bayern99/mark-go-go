@@ -1072,3 +1072,19 @@ func absInt(n int) int {
 	}
 	return n
 }
+
+func TestPreviewDockedReadingOffset(t *testing.T) {
+	for _, tc := range []struct{ window, left, right, edges, shift float32 }{
+		{1019, 249, 0, 12, 7.6}, {1280, 249, 0, 12, 30}, {1728, 249, 0, 12, 30}, {1280, 0, 0, 16, 0}, {1500, 249, 377, 8, 0}, {1280, 249, 201, 8, 12},
+	} {
+		d := nativeeditor.New("Reading")
+		d.OpticalLimit = func() float32 { return portrait.ReadingOffsetLimit(tc.left, tc.right) }
+		width := tc.window - tc.left - tc.right - tc.edges
+		tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, width, 400)
+		tt.Frame()
+		r, ok := d.RectUTF16(0)
+		if got := (width-624)/2 + 8 - r.X; !ok || math.Abs(float64(got-tc.shift)) > .001 {
+			t.Errorf("%+v: shift %v, rect %v", tc, got, r)
+		}
+	}
+}

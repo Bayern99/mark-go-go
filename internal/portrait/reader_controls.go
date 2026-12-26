@@ -95,6 +95,14 @@ func radioWithLabel[T comparable](selected *ui.Signal[T], value T, label string,
 	return r.Label(label)
 }
 
+func (f ReaderTypography) Radio(selected *ui.Signal[string], value, label string) ui.Element {
+	return radioWithLabel(selected, value, label, f.Style(Type.Small), 400).Style(s.MinHeight(Sizes.Compact * f.Scale))
+}
+
+func (f ReaderTypography) DateField(date *ui.Signal[time.Time], label string) ui.Element {
+	return DateField(date, label).Style(s.Height(Form.Field*f.Scale), f.Style(Type.UI).Attr())
+}
+
 func DateField(date *ui.Signal[time.Time], label string) ui.Element {
 	d := ui.DateInput(date).Label(label).FocusRing(false).Style(dateFieldBase)
 	applyFieldLook(d, nil)
@@ -107,7 +115,11 @@ type SegmentedSpec struct {
 }
 
 func Segmented(selected *ui.Signal[int], options []string, label string) ui.Element {
-	return segmentedWith(selected, options, label,
+	return ReaderTypography{Scale: 1}.Segmented(selected, options, label)
+}
+
+func (f ReaderTypography) Segmented(selected *ui.Signal[int], options []string, label string) ui.Element {
+	return f.segmentedWith(selected, options, label,
 		DynamicStyle(func(t *Tokens) s.Attr { return t.trackAttr }),
 		DynamicStyle(func(t *Tokens) s.Attr { return t.Materials.Raised.Attr() }),
 		"",
@@ -115,10 +127,14 @@ func Segmented(selected *ui.Signal[int], options []string, label string) ui.Elem
 }
 
 func SegmentedWithSpec(selected *ui.Signal[int], options []string, label string, spec SegmentedSpec) ui.Element {
-	return segmentedWith(selected, options, label, SurfaceStyle(spec.Track), SurfaceStyle(spec.Capsule), spec.Group)
+	return ReaderTypography{Scale: 1}.SegmentedWithSpec(selected, options, label, spec)
 }
 
-func segmentedWith(selected *ui.Signal[int], options []string, label string, trackAttr, capsuleAttr s.Attr, group string) ui.Element {
+func (f ReaderTypography) SegmentedWithSpec(selected *ui.Signal[int], options []string, label string, spec SegmentedSpec) ui.Element {
+	return f.segmentedWith(selected, options, label, SurfaceStyle(spec.Track), SurfaceStyle(spec.Capsule), spec.Group)
+}
+
+func (f ReaderTypography) segmentedWith(selected *ui.Signal[int], options []string, label string, trackAttr, capsuleAttr s.Attr, group string) ui.Element {
 	c := ui.Current()
 	parts := ui.SegmentedBase(selected)
 	track := parts.Group.Label(label).Style(segmentedTrackBase, trackAttr)
@@ -130,7 +146,7 @@ func segmentedWith(selected *ui.Signal[int], options []string, label string, tra
 		for i, option := range options {
 			idx := i
 			isSelected := func() bool { return selected.Get() == idx }
-			segment := parts.Segment().Style(segmentedItemBase, s.Dynamic(func() s.Attr {
+			segment := parts.Segment().Style(segmentedItemBase, s.Height((Sizes.Regular-4)*f.Scale), s.Dynamic(func() s.Attr {
 				tok := TokensOf(c)
 				if isSelected() {
 					return s.Of(s.TextColor(tok.Colors.Ink), s.ZIndex(0))
@@ -144,7 +160,7 @@ func segmentedWith(selected *ui.Signal[int], options []string, label string, tra
 						cap.Style(capTrans)
 					}
 				})
-				ui.Text(option).Style(segmentedTextBase, s.FontWeight(func() s.Weight {
+				ui.Text(option).Style(segmentedTextBase, f.Style(Type.UI).Attr(), s.FontWeight(func() s.Weight {
 					if isSelected() {
 						return s.Medium
 					}

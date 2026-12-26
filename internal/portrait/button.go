@@ -57,8 +57,26 @@ var (
 )
 
 func ButtonWith(title, label string, spec ButtonSpec) ui.Element {
+	return ReaderTypography{Scale: 1}.ButtonWith(title, label, spec)
+}
+
+func (f ReaderTypography) ButtonWith(title, label string, spec ButtonSpec) ui.Element {
 	sizeAttr, textAttr := buttonLayoutAttrs(spec.Size, title == "")
 	b := ui.ButtonBase().Key(BoxKey(label)).Label(label).Style(sizeAttr)
+	if f.Scale != 1 {
+		height, face := Sizes.Regular, Type.UI
+		switch spec.Size {
+		case Sizes.Compact:
+			height, face = Sizes.Compact, Type.Meta
+		case Sizes.Large:
+			height = Sizes.Large
+		}
+		b.Style(s.Height(height * f.Scale))
+		if title == "" {
+			b.Style(s.Width(height * f.Scale))
+		}
+		textAttr = s.Of(textAttr, f.Style(face).Attr())
+	}
 	hint := spec.Hint
 	if hint == "" {
 		hint = label

@@ -40,6 +40,16 @@ var (
 	stepperBtnBase     = s.Of(s.Width(Form.FieldCompact), s.Height(Form.FieldCompact), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
 )
 
+func (f ReaderTypography) TextField(value *ui.Signal[string], spec FieldSpec) Field {
+	if spec.Size == 0 {
+		spec.Size = Form.Field
+	}
+	spec.Size *= f.Scale
+	field := TextField(value, spec)
+	field.input.Style(f.Style(Type.UI).Attr())
+	return field
+}
+
 func TextField(value *ui.Signal[string], spec FieldSpec) Field {
 	height := spec.Size
 	if height == 0 {
@@ -146,19 +156,24 @@ type AreaSpec struct {
 }
 
 func TextArea(value *ui.Signal[string], spec AreaSpec) *ui.TextAreaElement {
+	return ReaderTypography{Scale: 1}.TextArea(value, spec)
+}
+
+func (f ReaderTypography) TextArea(value *ui.Signal[string], spec AreaSpec) *ui.TextAreaElement {
 	if spec.Rows == 0 {
 		spec.Rows = 3
 	}
-	height := max(Form.AreaMin, float32(spec.Rows)*Type.UI.Leading+2*Form.AreaPadY)
+	padY := Form.AreaPadY * f.Scale
+	height := max(Form.AreaMin*f.Scale, float32(spec.Rows)*Type.UI.Leading*f.Scale+2*padY)
 	if spec.MinHeight != 0 {
-		height = max(spec.MinHeight, float32(spec.Rows)*Type.UI.Leading+2*Form.AreaPadY)
+		height = max(spec.MinHeight*f.Scale, float32(spec.Rows)*Type.UI.Leading*f.Scale+2*padY)
 	}
 	invalidFn := spec.InvalidFunc
 	if invalidFn == nil {
 		inv := spec.Invalid
 		invalidFn = func() bool { return inv }
 	}
-	frame := ui.Row().Style(areaFrameBase, s.Height(height))
+	frame := ui.Row().Style(areaFrameBase, s.Padding(padY, Form.PadX), s.Height(height))
 	if spec.Disabled {
 		frame.Style(s.Opacity(0.5))
 	}
@@ -170,7 +185,7 @@ func TextArea(value *ui.Signal[string], spec AreaSpec) *ui.TextAreaElement {
 		}
 		input = ui.TextAreaBase(value).Placeholder(spec.Placeholder)
 		input.Key("input").FocusRing(false).
-			Style(textStyle.Attr(), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(max(0, height-2*Form.AreaPadY)), s.TextColor(s.Palette.Text)).
+			Style(f.Style(textStyle).Attr(), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(max(0, height-2*padY)), s.TextColor(s.Palette.Text)).
 			Label(spec.Label).Invalid(invalidFn).Disabled(spec.Disabled)
 	})
 	if !spec.Bare {
@@ -205,6 +220,10 @@ type SelectSpec struct {
 }
 
 func Select(selected *ui.Signal[string], options []Option, spec SelectSpec) ui.Element {
+	return ReaderTypography{Scale: 1}.Select(selected, options, spec)
+}
+
+func (f ReaderTypography) Select(selected *ui.Signal[string], options []Option, spec SelectSpec) ui.Element {
 	root := ui.Row().Style(s.Align(s.Center))
 	open := ui.NewSignal(false)
 	var trigger ui.Element
@@ -223,7 +242,7 @@ func Select(selected *ui.Signal[string], options []Option, spec SelectSpec) ui.E
 		if h == 0 {
 			h = Form.FieldCompact
 		}
-		trigger.Label(spec.Label).Style(selectTriggerBase, s.Height(h))
+		trigger.Label(spec.Label).Style(selectTriggerBase, s.Height(h*f.Scale))
 		if spec.Width != 0 {
 			trigger.Style(s.Width(spec.Width))
 		} else {
@@ -246,7 +265,7 @@ func Select(selected *ui.Signal[string], options []Option, spec SelectSpec) ui.E
 			ui.Text(func() string {
 				title, _ := resolveTitle()
 				return title
-			}).Style(selectTitleBase, s.TextColor(func() s.Color {
+			}).Style(selectTitleBase, f.Style(Type.UI).Attr(), s.TextColor(func() s.Color {
 				_, chosen := resolveTitle()
 				if !chosen {
 					return s.Palette.TextMuted

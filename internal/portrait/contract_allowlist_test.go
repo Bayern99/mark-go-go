@@ -44,7 +44,6 @@ var nativeLiteralAllowlist = map[string]map[string]int{
 		"Height(5)":            1,
 		"Height(8)":            1,
 		"Height(9)":            1,
-		"MinHeight(26)":        1,
 		"Radius(0, 12, 12, 0)": 1,
 		"Radius(12)":           2,
 		"Radius(3)":            1,

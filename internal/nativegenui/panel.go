@@ -37,6 +37,7 @@ type sourceReturnFocus struct {
 }
 
 type documentView struct {
+	editor                                                         ui.Reader[portrait.EditorTokens]
 	reading                                                        Reading
 	preview                                                        *Reading
 	committed                                                      *readingSnapshot
@@ -358,6 +359,9 @@ func (p *panel) observeUI(docID string, ev genui.UIEvent) {
 func (v *documentView) bindPanel(p *panel, docID string) {
 	if p == nil || docID == "" {
 		return
+	}
+	if p.win != nil {
+		v.editor = p.win.EditorTokens()
 	}
 	v.observe = func(ev genui.UIEvent) {
 		p.observeUI(docID, ev)
@@ -1887,6 +1891,10 @@ func highlightCard(reader *Reading, n Node) {
 }
 
 func (v *documentView) drawReading() {
+	var size ui.Reader[float32]
+	if editor := v.editor; editor != nil {
+		size = ui.NewMemo(func() float32 { return editor.Get().Body.Size })
+	}
 	vRev := v.revision()
 	activeReader := ui.NewMemo(func() *Reading {
 		_ = vRev.Get()
@@ -1895,7 +1903,11 @@ func (v *documentView) drawReading() {
 	ui.Dynamic(func() {
 		v.previewTargets = v.previewTargets[:0]
 		reader := activeReader.Get()
-		reader.View()
+		var points float32
+		if size != nil {
+			points = size.Get()
+		}
+		reader.view(points)
 		v.drawSourcePreview()
 	})
 }

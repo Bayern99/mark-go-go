@@ -23,6 +23,7 @@ import (
 )
 
 type Reading struct {
+	fonts                        portrait.ReaderTypography
 	remaining                    int
 	surface                      *Surface
 	scroll                       *ui.ScrollState
@@ -476,7 +477,9 @@ func (r *Reading) Load(s *Surface) {
 	r.bumpStruct()
 }
 
-func (r *Reading) View() {
+func (r *Reading) View() { r.view(0) }
+
+func (r *Reading) view(size float32) {
 	structRev := r.structRevision()
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Children(func() {
 		ui.ScrollView().TrackScroll(r.scrollState()).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
@@ -486,6 +489,7 @@ func (r *Reading) View() {
 			).Children(func() {
 				ui.Dynamic(func() {
 					_ = structRev.Get()
+					r.fonts = portrait.ReaderFor(size)
 					if r.surface == nil {
 						return
 					}
@@ -612,10 +616,10 @@ const (
 	metricGap      = 12
 )
 
-func cardTitle(title string) {
-	portrait.Type.Meta.Apply(ui.Text(strings.ToUpper(title))).Style(
+func (r *Reading) cardTitle(title string) {
+	r.fonts.Style(portrait.Type.Meta).Apply(ui.Text(strings.ToUpper(title))).Style(
 		style.FontWeight(600),
-		style.LetterSpacing(0.07*portrait.Type.Meta.Size),
+		style.LetterSpacing(0.07*r.fonts.Style(portrait.Type.Meta).Size),
 		portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }),
 	).Role(ui.RoleHeading).Label(title)
 }
@@ -666,7 +670,7 @@ func (r *Reading) node(id string, parents map[string]bool) {
 		tabSig := state.tabSig
 		ui.Watch(tabSig.Get, func(v, _ int) { state.tab = v })
 		layout(ui.Column().Key(id).Style(style.Gap(8)), n).Children(func() {
-			portrait.Segmented(tabSig, names, "Reading sections")
+			r.fonts.Segmented(tabSig, names, "Reading sections")
 			ui.Dynamic(func() {
 				tab := min(max(tabSig.Get(), 0), len(n.Tabs)-1)
 				r.node(n.Tabs[tab].Child, map[string]bool{id: true})
@@ -695,7 +699,7 @@ func (r *Reading) node(id string, parents map[string]bool) {
 			if n.Variant == "caption" {
 				opts = &captionMarkdown
 			}
-			markdown.View(n.Text.String(), opts)
+			r.markdown(n.Text.String(), opts)
 		})
 	default:
 		busy := slices.Contains(r.Replacing, id) || (n.ComponentID != "" && slices.Contains(r.Replacing, n.ComponentID))
@@ -716,7 +720,7 @@ func (r *Reading) node(id string, parents map[string]bool) {
 				style.MinHeight(max(64, state.height)),
 			).Children(func() {
 				if n.Title != "" {
-					cardTitle(n.Title)
+					r.cardTitle(n.Title)
 				}
 				updatingStatus()
 				cardSkeleton()
@@ -725,7 +729,7 @@ func (r *Reading) node(id string, parents map[string]bool) {
 		}
 		frame.Children(func() {
 			if n.Title != "" {
-				cardTitle(n.Title)
+				r.cardTitle(n.Title)
 			}
 			switch n.Component {
 			case "KeyPoints":
@@ -743,12 +747,12 @@ func (r *Reading) node(id string, parents map[string]bool) {
 						var text string
 						if json.Unmarshal(raw, &text) == nil {
 							ui.Row().Key(i).Style(style.Gap(8), style.Align(style.Start)).Children(func() {
-								portrait.Type.Meta.Apply(ui.Textf("%02d", i+1)).Style(
+								r.fonts.Style(portrait.Type.Meta).Apply(ui.Textf("%02d", i+1)).Style(
 									style.FontWeight(600), style.FontFeatures("tnum"),
 									portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }),
 									style.Width(24), style.NoShrink(true), style.Padding(4, 0, 0, 0),
 								).AccessHidden(true)
-								portrait.Type.Reading.Apply(ui.Text(text)).Style(style.Grow(1), style.MinWidth(0)).Selectable()
+								r.fonts.Style(portrait.Type.Reading).Apply(ui.Text(text)).Style(style.Grow(1), style.MinWidth(0)).Selectable()
 							})
 						}
 					}
@@ -757,7 +761,7 @@ func (r *Reading) node(id string, parents map[string]bool) {
 						if expanded {
 							label = "Show fewer"
 						}
-						toggle := portrait.ButtonWith(label, label, portrait.ButtonSpec{Look: portrait.ActionSecondary}).Style(style.AlignSelf(style.Start))
+						toggle := r.fonts.ButtonWith(label, label, portrait.ButtonSpec{Look: portrait.ActionSecondary}).Style(style.AlignSelf(style.Start))
 						toggle.OnClick(func() {
 							state.expanded = !expanded
 							expSig.Set(state.expanded)
@@ -778,16 +782,16 @@ func (r *Reading) node(id string, parents map[string]bool) {
 					for i, m := range n.Metrics {
 						metric := m
 						ui.Column().Key(i).Style(style.Gap(2), style.MinWidth(0)).Children(func() {
-							portrait.Type.Meta.Apply(ui.Text(metric.Label)).Style(portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }))
+							r.fonts.Style(portrait.Type.Meta).Apply(ui.Text(metric.Label)).Style(portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }))
 							ui.Row().Style(style.Gap(3), style.Align(style.Baseline)).Children(func() {
-								portrait.Type.Title.In(portrait.FontDisplay).Apply(ui.Text(metric.Value)).Style(style.FontWeight(600), style.FontFeatures("lnum, tnum"))
+								r.fonts.Style(portrait.Type.Title).In(portrait.FontDisplay).Apply(ui.Text(metric.Value)).Style(style.FontWeight(600), style.FontFeatures("lnum, tnum"))
 								if metric.Unit != "" {
-									portrait.Type.UI.Apply(ui.Text(metric.Unit)).Style(portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }))
+									r.fonts.Style(portrait.Type.UI).Apply(ui.Text(metric.Unit)).Style(portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 }))
 								}
 							})
 							if metric.Change != "" {
 								mark := map[string]string{"up": "▲ ", "down": "▼ ", "flat": "■ "}[metric.Trend]
-								portrait.Type.Meta.Apply(ui.Text(mark + metric.Change)).Label(strings.TrimSpace(metric.Trend + " " + metric.Change)).Style(
+								r.fonts.Style(portrait.Type.Meta).Apply(ui.Text(mark + metric.Change)).Label(strings.TrimSpace(metric.Trend + " " + metric.Change)).Style(
 									portrait.ColorStyle(func(tok *portrait.Tokens) style.Color {
 										switch metric.Trend {
 										case "up":
@@ -804,12 +808,12 @@ func (r *Reading) node(id string, parents map[string]bool) {
 					}
 				})
 			case "ComparisonTable":
-				comparison(n, state)
+				r.comparison(n, state)
 			case "Timeline":
 				ui.Column().Children(func() {
 					for i, e := range n.Events {
 						ui.Row().Key(i).Style(style.Gap(12), style.Align(style.Stretch)).Children(func() {
-							portrait.Type.Meta.Apply(ui.Text(e.When)).Style(
+							r.fonts.Style(portrait.Type.Meta).Apply(ui.Text(e.When)).Style(
 								style.FontWeight(600),
 								portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Accent }),
 								style.MinWidth(54), style.NoShrink(true), style.Padding(6, 0, 0, 0),
@@ -820,9 +824,9 @@ func (r *Reading) node(id string, parents map[string]bool) {
 									return style.Shadow(style.BoxShadow{X: 2, Color: tok.Colors.LineStrong, Inset: true})
 								}),
 							).Children(func() {
-								portrait.Type.Reading.Apply(ui.Text(e.Title)).Style(style.FontWeight(600))
+								r.fonts.Style(portrait.Type.Reading).Apply(ui.Text(e.Title)).Style(style.FontWeight(600))
 								if e.Detail != "" {
-									portrait.Type.Reading.Apply(ui.Text(e.Detail)).Style(portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 })).Selectable()
+									r.fonts.Style(portrait.Type.Reading).Apply(ui.Text(e.Detail)).Style(portrait.ColorStyle(func(tok *portrait.Tokens) style.Color { return tok.Colors.Ink3 })).Selectable()
 								}
 							})
 						})
@@ -868,7 +872,7 @@ func (r *Reading) node(id string, parents map[string]bool) {
 								portrait.GlyphDynamic(portrait.IconCheck, portrait.IconSizes.XS, func(tok *portrait.Tokens) style.Color { return tok.Colors.OnAccent })
 							})
 						}
-						portrait.Type.Reading.Apply(ui.Text(itemText)).Style(
+						r.fonts.Style(portrait.Type.Reading).Apply(ui.Text(itemText)).Style(
 							portrait.ColorStyle(func(tok *portrait.Tokens) style.Color {
 								if done {
 									return tok.Colors.Ink3
@@ -942,6 +946,12 @@ func cardSkeleton() {
 	})
 }
 
+func (r *Reading) markdown(text string, opts *markdown.Options) {
+	theme := *opts.Theme
+	theme.FontSize *= r.fonts.Scale
+	markdown.View(text, &markdown.Options{OnLink: opts.OnLink, Theme: &theme})
+}
+
 var readOnlyMarkdown = markdown.Options{OnLink: func(string) {}, Theme: &markdown.Theme{FontSize: portrait.Type.Small.Size, CodeFont: portrait.FontMono, CodeSize: portrait.Type.Meta.Size / portrait.Type.Small.Size}}
 var captionMarkdown = markdown.Options{OnLink: func(string) {}, Theme: &markdown.Theme{FontSize: portrait.Type.Meta.Size, CodeFont: portrait.FontMono, CodeSize: portrait.Type.Meta.Size / portrait.Type.Meta.Size}}
 
@@ -992,7 +1002,8 @@ func number(cell string) (float64, bool) {
 	return v, err == nil
 }
 
-func comparison(n Node, st *componentState) {
+func (r *Reading) comparison(n Node, st *componentState) {
+	columnWidth := 128 * r.fonts.Scale
 	if st.columnSig == nil {
 		st.columnSig = ui.NewSignal(st.column)
 	}
@@ -1023,8 +1034,8 @@ func comparison(n Node, st *componentState) {
 								order, mark = ui.SortDescending, " ↓"
 							}
 						}
-						ui.Column().Key(i).Style(style.Width(128), style.NoShrink(true)).Role(ui.RoleColumnHeader).Label(label).Sort(order).Children(func() {
-							portrait.ButtonWith(label+mark, "Sort by "+label, portrait.ButtonSpec{Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact}).OnClick(func() {
+						ui.Column().Key(i).Style(style.Width(columnWidth), style.NoShrink(true)).Role(ui.RoleColumnHeader).Label(label).Sort(order).Children(func() {
+							r.fonts.SortButton(label+mark, "Sort by "+label).OnClick(func() {
 								if st.column != colIdx {
 									st.order = 0
 								}
@@ -1062,7 +1073,7 @@ func comparison(n Node, st *componentState) {
 							if i == 0 {
 								role = ui.RoleRowHeader
 							}
-							ui.Text(value).Style(style.Width(128), style.NoShrink(true), style.Padding(5)).Role(role).Label(value).Selectable()
+							ui.Text(value).Style(style.FontSize(r.fonts.Field), style.Width(columnWidth), style.NoShrink(true), style.Padding(5)).Role(role).Label(value).Selectable()
 						}
 					})
 				}

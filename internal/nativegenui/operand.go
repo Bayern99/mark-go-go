@@ -38,7 +38,8 @@ const operandUnit = `(?:[%％]|秒|ms|s|元|个|格)`
 var (
 	quantityToken = regexp.MustCompile("(" + decimalToken + ")(" + `[ \t]*` + operandUnit + ")?")
 	unitName      = regexp.MustCompile("^" + operandUnit + "$")
-	operandLabel  = regexp.MustCompile(`^[\p{Han}A-Za-z （）()·：:]*$`)
+	operandLabel  = regexp.MustCompile(`^(?:[\p{Han}A-Za-z （）()·：:]*[\p{Han} ：:])?$`)
+	proseLabelEnd = regexp.MustCompile(`[\p{Han}，。；：:（(、]$`)
 	columnUnit    = regexp.MustCompile(`[（(]([^()（）]+)[）)]$`)
 	formulaSplit  = regexp.MustCompile(`[ \t]+[+−-][ \t]+`)
 )
@@ -113,12 +114,6 @@ func operandQuery(needles []string) ([]quantity, bool) {
 			label := term[:m[0]]
 			if !operandLabel.MatchString(label) {
 				return nil, true
-			}
-			if label != "" {
-				last, _ := utf8.DecodeLastRuneInString(label)
-				if !unicode.IsSpace(last) && !strings.ContainsRune("：:", last) && !unicode.Is(unicode.Han, last) {
-					return nil, true
-				}
 			}
 			parts = append(parts, quantityAt(term, m))
 		}
@@ -295,7 +290,7 @@ func leftBoundary(before string) bool {
 		return true
 	}
 	last, _ := utf8.DecodeLastRuneInString(strings.TrimRightFunc(before, unicode.IsSpace))
-	if strings.TrimSpace(before) == "" || strings.ContainsRune("，。；：:（(、", last) || unicode.Is(unicode.Han, last) {
+	if strings.TrimSpace(before) == "" || proseLabelEnd.MatchString(string(last)) {
 		return true
 	}
 	return strings.HasSuffix(before, " ") && asciiAlnum(last) && !unicode.IsDigit(last)

@@ -419,6 +419,7 @@ func decodeDataImage(source string) (ui.ImageSource, error) {
 
 func (p *panel) composer() {
 	c := ui.Current()
+	compactResearchLayout := func() bool { return c.Size().Get().Height < 6*portrait.Form.AreaMin }
 	s := p.state
 	readinessSig := p.readinessSignal()
 	statusSig := s.statusSignal()
@@ -713,7 +714,7 @@ func (p *panel) composer() {
 					})
 					ui.Show(documentEligible, func() {
 						ui.Dynamic(func() {
-							narrow := composerContentWidth(composer) < researchComposerNarrow
+							narrow := composerContentWidth(c, composer) < researchComposerNarrow
 							documentButton := includeDocumentButton(s, includeDocSig)
 							if narrow {
 								documentButton.Style(style.Padding(0, 7), style.Gap(4))
@@ -727,7 +728,7 @@ func (p *panel) composer() {
 							draft := draftSig.Get()
 							perm := permissionSig.Get()
 							avail := p.composerReadinessReactive()
-							narrow := composerContentWidth(composer) < researchComposerNarrow
+							narrow := composerContentWidth(c, composer) < researchComposerNarrow
 							submitLook := portrait.ActionPrimary
 							if perm != nil {
 								submitLook = portrait.ActionSecondary

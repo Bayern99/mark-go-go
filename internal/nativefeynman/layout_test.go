@@ -250,3 +250,19 @@ func TestResearchLayoutUsesComposerPickersAtStandardWindow(t *testing.T) {
 		t.Fatal("Thinking picker did not expose the current thinking level")
 	}
 }
+
+func TestDockedComposerSurvivesWorkspaceThemeChange(t *testing.T) {
+	p := fixtureReadyPanel()
+	dark := ui.NewSignal(false)
+	app := ui.NewTester(func() {
+		c := ui.Current()
+		ui.Watch(dark.Get, func(next, _ bool) { c.SetTheme(portrait.ThemePtr(portrait.DefaultSpace, next)) })
+		drawFixturePane(p, 376, 660)
+	}, 1280, 820)
+	app.Frame()
+	dark.Set(true)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleTextField, "Research prompt"); !ok {
+		t.Fatal("missing composer after workspace theme change")
+	}
+}

@@ -56,6 +56,7 @@ type documentView struct {
 	run                                                            generationRun
 	previewSource                                                  sourcePreviewState
 	previewTargets                                                 []sourcePreviewTarget
+	returnSourceKey                                                string
 	previewAnchors                                                 map[string]*ui.Element
 	loadWait                                                       portrait.Pending
 
@@ -1069,7 +1070,11 @@ func (p *panel) drawView(v *documentView, d workspace.DocumentInfo, raw string, 
 		if p.win == nil {
 			return
 		}
+		key := v.previewSource.key
 		p.win.RevealMarkdown(section.Start)
+		if p.win.Active().ViewMode == "markdown" {
+			v.returnSourceKey = key
+		}
 		if source := p.win.Source(); source != nil {
 			_ = source.SelectUTF16(section.Start, section.End)
 		}
@@ -1213,6 +1218,7 @@ func (v *documentView) rollbackPreview() {
 
 func (v *documentView) clearPreviewSources() {
 	v.setPreviewSource(sourcePreviewState{})
+	v.returnSourceKey = ""
 	v.previewAnchors = nil
 	v.previewTargets = nil
 }
@@ -1635,17 +1641,23 @@ func (p *panel) drawSources(v *documentView, d workspace.DocumentInfo, n Node, b
 						}
 						labels[i] = label
 					}
-					fold := false
+					fold, measured := false, true
 					if !n.Framed && len(n.Sources) > 1 && ownerSize != nil {
-						if w := ownerSize.Get().Width; w > 0 && sourceActionsNeed(labels, v.cardSourceChanged(n)) > w {
-							fold = true
-						}
+						w := ownerSize.Get().Width
+						measured = w > 0
+						fold = measured && sourceActionsNeed(labels, v.cardSourceChanged(n)) > w
 					}
 					if fold {
 						drawFoldedSources(v, n, labels, foldOpen)
 					} else {
 						for i, id := range n.Sources {
 							drawSourcePill(v, n, i, id, labels[i])
+						}
+					}
+					if key := v.returnSourceKey; key != "" && measured {
+						if target := sourcePreviewTargetForKey(v.previewTargets, key); target != nil && target.cardID == n.ID && target.anchor.Valid() {
+							target.anchor.AutoFocus(ui.FocusOptions{PreventScroll: true})
+							v.returnSourceKey = ""
 						}
 					}
 					addNote = sourceButton("Add note", d.ReadOnly || len(ss) == 0).Style(style.NoShrink(true))

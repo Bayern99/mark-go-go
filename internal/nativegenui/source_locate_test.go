@@ -1528,3 +1528,53 @@ func TestSourceLocateChoiceInvalidatesWhenSectionHashChanges(t *testing.T) {
 		t.Fatalf("same-length rewrite kept choice %d", got)
 	}
 }
+
+func TestSourceReturnFocus(t *testing.T) {
+	for _, tc := range []struct {
+		width float32
+		want  string
+	}{{760, "Second"}, {260, "2 sources"}} {
+		t.Run(tc.want, func(t *testing.T) {
+			raw := "# First\n\nOne.\n\n# Second\n\nTwo.\n"
+			p, _, _ := locateDoc(raw)
+			loadLocateView(t, p, raw, map[string]genui.StatementSource{
+				"first": {Heading: "First"}, "second": {Heading: "Second"},
+			}, []string{
+				`root = Col([evidence])`,
+				`evidence = Source(["first", "second"], [Text("Two.")])`,
+			})
+			visible := ui.NewSignal(true)
+			app := ui.NewTesterWith(func() {
+				ui.Show(visible.Get, p.draw)
+				ui.Show(func() bool { return !visible.Get() }, func() { ui.Button("Back").AutoFocus() })
+			}, 760, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			app.Frame()
+			app.Frame()
+			openSourcePreview(t, app, "Second")
+			if err := app.Click("Open in Markdown"); err != nil {
+				t.Fatal(err)
+			}
+			if p.win.Active().ViewMode != "markdown" {
+				t.Fatal("did not jump to Markdown")
+			}
+			visible.Set(false)
+			app.Frame()
+			app.Resize(tc.width, 720)
+			p.win.SetMode("genui")
+			visible.Set(true)
+			p.bump()
+			app.Frame()
+			app.Frame()
+			if !app.Focused(tc.want) {
+				t.Fatal("return did not focus the originating source")
+			}
+			if err := app.Focus("Generation request"); err != nil {
+				t.Fatal(err)
+			}
+			app.Frame()
+			if !app.Focused("Generation request") {
+				t.Fatal("source took focus back after navigation")
+			}
+		})
+	}
+}

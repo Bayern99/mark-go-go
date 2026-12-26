@@ -17,9 +17,20 @@ type jumpHighlight struct {
 	start   time.Time
 }
 
+type revealPhase uint8
+
+const (
+	revealIdle revealPhase = iota
+	revealSeek
+	revealSettle
+)
+
+func (p revealPhase) active() bool {
+	return p != revealIdle
+}
+
 type revealScroll struct {
-	active         bool
-	applied        bool
+	phase          revealPhase
 	at             int
 	version        uint64
 	budget         int
@@ -37,7 +48,7 @@ func (d *Document) Reveal(offset int) error {
 	if d.mode == Preview {
 		d.landing = jumpHighlight{active: true, at: head, version: d.Version()}
 	}
-	d.revealScroll = revealScroll{active: true, at: head, version: d.Version(), budget: 24}
+	d.revealScroll = revealScroll{phase: revealSeek, at: head, version: d.Version(), budget: 24}
 	d.bump()
 	return nil
 }
@@ -54,7 +65,7 @@ func (d *Document) cancelReveal() {
 
 func (d *Document) applyRevealScroll() {
 	r := &d.revealScroll
-	if !r.active {
+	if !r.phase.active() {
 		return
 	}
 	if r.version != d.Version() || d.state.Selection().Head != r.at {
@@ -67,7 +78,7 @@ func (d *Document) applyRevealScroll() {
 	}
 	snap := d.state.Buffer.Snapshot()
 	total := d.state.LineTop(snap.LineCount())
-	if r.applied && math.Abs(total-r.lastTotal) <= 0.5 && math.Abs(d.state.ScrollY()-r.appliedScrollY) > 1.0 {
+	if r.phase == revealSettle && math.Abs(total-r.lastTotal) <= 0.5 && math.Abs(d.state.ScrollY()-r.appliedScrollY) > 1.0 {
 		d.cancelReveal()
 		return
 	}
@@ -75,7 +86,7 @@ func (d *Document) applyRevealScroll() {
 	if !ok {
 		r.budget--
 		if r.budget <= 0 {
-			r.active = false
+			r.phase = revealIdle
 		}
 		return
 	}
@@ -91,7 +102,7 @@ func (d *Document) applyRevealScroll() {
 	if settledRect, ok := d.state.Rect(r.at); ok {
 		rectY = float64(settledRect.Y)
 	}
-	if r.applied &&
+	if r.phase == revealSettle &&
 		math.Abs(total-r.lastTotal) <= 0.5 &&
 		math.Abs(gotScroll-r.appliedScrollY) <= 0.5 &&
 		math.Abs(rectY-r.lastRectY) <= 0.5 {
@@ -99,13 +110,13 @@ func (d *Document) applyRevealScroll() {
 	} else {
 		r.stable = 0
 	}
-	r.applied = true
+	r.phase = revealSettle
 	r.lastTotal = total
 	r.lastRectY = rectY
 	r.appliedScrollY = gotScroll
 	r.budget--
 	if r.stable >= 3 || r.budget <= 0 {
-		r.active = false
+		r.phase = revealIdle
 	}
 }
 
@@ -148,8 +159,12 @@ func (d *Document) jumpFill(c *ui.Context, tok *portrait.Tokens) bool {
 	return true
 }
 
+func (d *Document) hasActiveMotion() bool {
+	return d.hasPendingScroll || d.revealScroll.phase.active() || d.landing.active
+}
+
 func (d *Document) ensureFrameLoop(c *ui.Context) {
-	if !d.hasPendingScroll && !d.revealScroll.active && !d.landing.active {
+	if !d.hasActiveMotion() {
 		return
 	}
 	if d.frameLoop == nil {
@@ -166,7 +181,7 @@ func (d *Document) stepFrame(c *ui.Context) bool {
 		d.hasPendingScroll = false
 		d.state.SetScrollY(float64(d.pendingScrollY))
 	}
-	if d.revealScroll.active {
+	if d.revealScroll.phase.active() {
 		d.applyRevealScroll()
 	}
 	if d.landing.active {
@@ -175,5 +190,5 @@ func (d *Document) stepFrame(c *ui.Context) bool {
 			d.state.Refresh()
 		}
 	}
-	return d.hasPendingScroll || d.revealScroll.active || d.landing.active
+	return d.hasActiveMotion()
 }

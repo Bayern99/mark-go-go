@@ -10,7 +10,9 @@ import (
 	"unicode/utf16"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/nativeui"
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -1531,50 +1533,152 @@ func TestSourceLocateChoiceInvalidatesWhenSectionHashChanges(t *testing.T) {
 
 func TestSourceReturnFocus(t *testing.T) {
 	for _, tc := range []struct {
-		width float32
-		want  string
-	}{{760, "Second"}, {260, "2 sources"}} {
-		t.Run(tc.want, func(t *testing.T) {
+		name           string
+		single, framed bool
+		width          float32
+	}{
+		{"second", false, false, 760}, {"fold", false, false, 260}, {"single", true, false, 760}, {"card", true, true, 760}, {"cardPair", false, true, 760},
+		{"mouse", false, false, 760}, {"mouseBack", false, false, 760}, {"mouseJump", false, false, 760}, {"tab", false, false, 760}, {"clickTab", false, false, 760},
+		{"hidden", false, false, 760}, {"missing", false, false, 760}, {"invalid", false, false, 760}, {"closed", false, false, 760}, {"failed", false, false, 760}, {"handoff", false, false, 760},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			raw := "# First\n\nOne.\n\n# Second\n\nTwo.\n"
-			p, _, _ := locateDoc(raw)
-			loadLocateView(t, p, raw, map[string]genui.StatementSource{
-				"first": {Heading: "First"}, "second": {Heading: "Second"},
-			}, []string{
-				`root = Col([evidence])`,
-				`evidence = Source(["first", "second"], [Text("Two.")])`,
-			})
-			visible := ui.NewSignal(true)
+			p, v, _ := locateDoc(raw)
+			ids, body := `"first", "second"`, `Text("Two.")`
+			if tc.single {
+				ids = `"second"`
+			}
+			if tc.framed {
+				body = "Card([" + body + "])"
+			}
+			sources := map[string]genui.StatementSource{"first": {Heading: "First"}, "second": {Heading: "Second"}}
+			loadLocateView(t, p, raw, sources, []string{`$show = true`, `root = Col([$show ? evidence : Button("Show again", @Set($show, true))])`, `evidence = Source([` + ids + `], [` + body + `])`})
+			model := func() nativeui.Model {
+				ws := p.win.Workspace()
+				ws.Page = workspace.WindowPageWorkspace
+				return nativeui.Model{Workspace: ws, GenUI: true, ReturnToGenUI: p.win.Active().ViewMode == "markdown" && p.genUIOpen("doc")}
+			}
+			shell := nativeui.NewShell()
+			state := nativeui.NewShellState(model())
+			syncView := func() { state.Apply(model()); p.changed() }
 			app := ui.NewTesterWith(func() {
-				ui.Show(visible.Get, p.draw)
-				ui.Show(func() bool { return !visible.Get() }, func() { ui.Button("Back").AutoFocus() })
-			}, 760, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+				shell.Mount(state, nativeui.Actions{SetMode: func(mode string) { p.win.SetMode(mode); syncView() }}, nativeui.Slots{GenUI: p.draw, PrepareGenUIReturn: p.prepareGenUIReturn})
+			}, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			defer app.Close()
 			app.Frame()
 			app.Frame()
-			openSourcePreview(t, app, "Second")
-			if err := app.Click("Open in Markdown"); err != nil {
-				t.Fatal(err)
+			activate := func(name string, mouse bool) {
+				t.Helper()
+				if mouse {
+					if err := app.Click(name); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					if err := app.Focus(name); err != nil {
+						t.Fatal(err)
+					}
+					app.Key(0, ui.KeyEnter)
+				}
 			}
-			if p.win.Active().ViewMode != "markdown" {
-				t.Fatal("did not jump to Markdown")
-			}
-			visible.Set(false)
+			mouseJump := tc.name == "mouse" || tc.name == "mouseJump"
+			activate("Second", mouseJump)
 			app.Frame()
+			if tc.name == "failed" {
+				if v.previewSource.key == "" {
+					t.Fatal("missing preview")
+				}
+				v.openSource(workspace.Section{Start: -1})
+				if v.sourceReturn.key != "" || p.win.Active().ViewMode != "genui" {
+					t.Fatal("failed reveal retained return focus")
+				}
+				return
+			}
+			activate("Open in Markdown", mouseJump)
+			if p.win.Active().ViewMode != "markdown" || (v.sourceReturn.key != "") == mouseJump {
+				t.Fatalf("jump: %s %+v", p.win.Active().ViewMode, v.sourceReturn)
+			}
+			syncView()
+			app.Frame()
+			switch tc.name {
+			case "hidden":
+				v.reading.surface.Session.Set("$show", false)
+				v.reading.surface.refresh()
+				v.reading.syncSlots()
+			case "closed":
+				p.win.SetMode("markdown")
+				syncView()
+			case "handoff":
+				v.preview = &Reading{}
+				loadLocateView(t, p, raw, sources, []string{`root = Col([Text("Changed")])`})
+			}
+			if tc.name == "closed" || tc.name == "handoff" {
+				if v.sourceReturn.key != "" {
+					t.Fatal("stale return after " + tc.name)
+				}
+				return
+			}
 			app.Resize(tc.width, 720)
-			p.win.SetMode("genui")
-			visible.Set(true)
+			tab := tc.name == "tab" || tc.name == "clickTab"
+			if tab {
+				activate("GenUI", tc.name == "clickTab")
+			} else {
+				activate("Back to GenUI", tc.name == "mouse" || tc.name == "mouseBack")
+			}
 			p.bump()
 			app.Frame()
+			key := v.sourceReturn.key
+			if tc.name == "missing" || tc.name == "invalid" {
+				target := sourcePreviewTargetForKey(v.previewTargets, key)
+				if target == nil {
+					t.Fatal("expected pending target")
+				}
+				if tc.name == "invalid" {
+					target.anchor = nil
+				} else {
+					v.previewTargets = nil
+				}
+			}
 			app.Frame()
-			if !app.Focused(tc.want) {
-				t.Fatal("return did not focus the originating source")
+			if v.sourceReturn.key != "" {
+				t.Fatal("unconsumed return")
+			}
+			if tc.name == "hidden" {
+				activate("Show again", false)
+				app.Frame()
+				app.Frame()
+				if _, ok := app.AccessNamed("Second"); !ok || app.Focused("Second") {
+					t.Fatal("remounted source missing or stole focus")
+				}
+				return
+			}
+			if tab || mouseJump || tc.name == "mouseBack" || tc.name == "missing" || tc.name == "invalid" {
+				app.MoveTo(ui.Point{X: 10, Y: 10})
+				app.Frame()
+				if app.Focused("Second") {
+					t.Fatal("unexpected focus")
+				}
+				if tc.name == "tab" && !app.Focused("GenUI") {
+					t.Fatal("tab lost focus")
+				}
+				return
+			}
+			want := "Second"
+			if tc.width == 260 {
+				want = "2 sources"
+			}
+			if !app.Focused(want) {
+				t.Fatalf("return did not focus %s, mode=%s", want, p.win.Active().ViewMode)
 			}
 			if err := app.Focus("Generation request"); err != nil {
 				t.Fatal(err)
 			}
+			app.Resize(920, 720)
+			app.Frame()
 			app.Frame()
 			if !app.Focused("Generation request") {
-				t.Fatal("source took focus back after navigation")
+				t.Fatal("source took focus back")
 			}
+			uitest.AssertReactiveClean(t, app)
 		})
 	}
 }

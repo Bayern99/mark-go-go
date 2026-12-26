@@ -11,6 +11,7 @@ import (
 )
 
 type Panels struct {
+	PrepareGenUIReturn                   func()
 	GenUI, Research, Checkpoints, Review func()
 	Settings                             []SettingsPage
 	PluginReadiness                      map[string]func() (readiness.Readiness, bool)
@@ -238,6 +239,7 @@ func (w *Window) Preference(key string) string { return w.store().values[key] }
 func (w *Window) install(p Panels) {
 	if p.GenUI != nil {
 		w.slots.GenUI = p.GenUI
+		w.slots.PrepareGenUIReturn = p.PrepareGenUIReturn
 	}
 	if p.Research != nil {
 		w.slots.Research = p.Research

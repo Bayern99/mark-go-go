@@ -135,7 +135,7 @@ func (p *previewLayout) build(buffer *editor.Buffer) {
 	p.replacements = p.replacements[:0]
 	p.styles = p.styles[:0]
 	p.backgrounds = p.backgrounds[:0]
-	p.blocks = append(p.blocks[:0], pageMargin(0, true, 44), pageMargin(snap.LineCount()-1, false, 120))
+	p.blocks = append(p.blocks[:0], p.owner.pageMargin(0, true, 44), p.owner.pageMargin(snap.LineCount()-1, false, 120))
 	p.frontEnd = p.frontmatter(snap)
 	p.indexFolds(snap)
 	p.restoreFolds()
@@ -666,7 +666,7 @@ const (
 	compactPageTopMargin  float32 = 12
 )
 
-func pageMargin(line int, above bool, height float32) editor.Block {
+func (d *Document) pageMargin(line int, above bool, height float32) editor.Block {
 	return editor.Block{Line: line, Above: above, Height: height, Content: func(e ui.Element, _ editor.Block) {
 		c := ui.Current()
 		size := c.Size()
@@ -675,6 +675,9 @@ func pageMargin(line int, above bool, height float32) editor.Block {
 				return compactPageTopMargin
 			}
 			return height
+		}
+		if above {
+			ui.Watch(marginHeight, func(_, _ float32) { d.state.Refresh() })
 		}
 		e.Style(s.Height(marginHeight))
 	}}

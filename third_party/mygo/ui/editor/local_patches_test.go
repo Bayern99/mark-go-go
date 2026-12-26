@@ -656,3 +656,46 @@ func TestExternalBufferEditAfterReadOnlyQueryNotifiesAndRepaints(t *testing.T) {
 		})
 	}
 }
+
+func TestExternalEditsBeforeFrame(t *testing.T) {
+	st := &State{Buffer: NewBuffer("abc")}
+	var heads []int
+	tt := ui.NewTester(func() {
+		ui.Watch(st.Cursor, func(v, _ int) { heads = append(heads, v) })
+		View(st).Style(style.Size(style.Fill, style.Fill))
+	}, 320, 200)
+	tt.Frame()
+	st.Select(3, 3)
+	tt.Frame()
+	heads = nil
+	st.Buffer.Edit(Edit{Text: "x"})
+	var firstUpdate uint64
+	st.ed.c.Post(func() { firstUpdate = st.ed.updatedVersion })
+	st.Buffer.Edit(Edit{Text: "y"})
+	tt.Frame()
+	if firstUpdate != st.Buffer.Version() {
+		t.Fatalf("first update recorded version %d, want %d", firstUpdate, st.Buffer.Version())
+	}
+	if st.ed.updatedVersion != st.Buffer.Version() || len(heads) != 1 || heads[0] != 5 {
+		t.Fatalf("updated version %d, buffer %d, cursor notifications %v", st.ed.updatedVersion, st.Buffer.Version(), heads)
+	}
+}
+
+func TestExternalEditAfterBufferSwapAtSameVersion(t *testing.T) {
+	st := &State{Buffer: NewBuffer("abc")}
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 320, 200)
+	tt.Frame()
+	st.Buffer.Edit(Edit{Text: "x"})
+	tt.Frame()
+	before := tt.Image()
+	st.Buffer = NewBuffer("abc")
+	st.Version()
+	st.Buffer.Edit(Edit{Text: "a different line"})
+	if st.ed.updatedVersion != st.Buffer.Version() {
+		t.Fatal("expected equal versions across buffers")
+	}
+	tt.Frame()
+	if st.ed.updatedBuf != st.Buffer || bytes.Equal(before.Pix, tt.Image().Pix) {
+		t.Fatal("replacement buffer edit did not repaint")
+	}
+}

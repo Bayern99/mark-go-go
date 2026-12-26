@@ -70,3 +70,23 @@ func TestPaintOpeningSkipsBelowViewportOpeningLine(t *testing.T) {
 		t.Fatalf("paintOpening synced editor geometry for below-viewport opening image: diagnostic start moved to %d", got)
 	}
 }
+
+func TestPageMarginTracksWindowWithFixedEditorWidth(t *testing.T) {
+	doc := New("Paragraph.\n")
+	app := ui.NewTester(func() { doc.View(false).Style(s.Width(500), s.Height(300)) }, 700, 380)
+	top := func(width float32) float64 {
+		app.Resize(width, 380)
+		for range 4 {
+			app.Frame()
+		}
+		r, ok := doc.state.Rect(0)
+		if !ok {
+			t.Fatal("missing caret")
+		}
+		return float64(r.Y)
+	}
+	wide, compact, again := top(700), top(640), top(641)
+	if wide-compact != 44-float64(compactPageTopMargin) || again != wide {
+		t.Fatalf("first line positions %v, %v, %v", wide, compact, again)
+	}
+}

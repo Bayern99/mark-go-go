@@ -451,6 +451,7 @@ func TestHasOpeningHeadingLargeDocumentScansOnlyOpeningPrefix(t *testing.T) {
 	}{
 		{"atx with blank and many paragraphs", "# Title\n\n" + strings.Repeat("Paragraph line with text.\n\n", 60000), true},
 		{"atx followed by code fence without blank line", "# Title\n```\n" + strings.Repeat("log line without blank separators\n", 60000) + "```\n", true},
+		{"setext followed by single multi-megabyte line", "Title\n=====\n" + strings.Repeat("x", 3<<20), true},
 		{"atx followed by single multi-megabyte line without blank line", "# Title\n" + strings.Repeat("x", 3<<20), true},
 		{"pure cr line endings atx without blank line", "# Title\r" + strings.Repeat("body line after cr\r", 150000), true},
 		{"pure cr closed toml frontmatter with inner underline", "+++\r=====\r+++\r\r" + strings.Repeat("body line after frontmatter\r\r", 100000), false},
@@ -532,6 +533,41 @@ func TestHasOpeningHeadingMountedCommandEditsSyncBeforeFrame(t *testing.T) {
 		if !doc.HasOpeningHeading() {
 			t.Fatal("Redo in mounted Markdown mode left HasOpeningHeading false before frame")
 		}
+	})
+
+	t.Run("preview undo and redo inside one update", func(t *testing.T) {
+		doc := nativeeditor.New("# Alpha\n")
+		run := ui.NewSignal(false)
+		ran := false
+		app := ui.NewTester(func() {
+			doc.View(false).Style(s.Width(s.Fill), s.Height(s.Fill))
+			ui.Watch(run.Get, func(active, _ bool) {
+				if !active {
+					return
+				}
+				ran = true
+				if !doc.Undo() || !doc.HasOpeningHeading() {
+					t.Error("Undo did not restore heading before layout")
+				}
+				if !doc.Redo() || doc.HasOpeningHeading() {
+					t.Error("Redo did not remove heading before layout")
+				}
+			})
+		}, 760, 380)
+		app.Frame()
+		if err := doc.Apply(doc.Version(), 0, 2, "# ", ""); err != nil {
+			t.Fatal(err)
+		}
+		app.Frame()
+		if doc.HasOpeningHeading() {
+			t.Fatal("expected plain text")
+		}
+		run.Set(true)
+		app.Frame()
+		if !ran {
+			t.Fatal("did not run history commands")
+		}
+		uitest.AssertReactiveClean(t, app)
 	})
 
 	t.Run("preview apply then immediate unmount and remount", func(t *testing.T) {

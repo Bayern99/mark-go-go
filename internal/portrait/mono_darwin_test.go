@@ -43,7 +43,19 @@ func TestMonoUsesBundledFacesOnTheSameGrid(t *testing.T) {
 			t.Fatal(err)
 		}
 		want, _ := render(alias, tc.weight, tc.italic)
+		if tc.italic {
+			natural, _ := render(alias, tc.weight, false)
+			if !bytes.Equal(want, natural) {
+				t.Error("italic request changes the standalone italic face")
+			}
+		}
 		got, w := render(portrait.FontMono, tc.weight, tc.italic)
+		if tc.weight == 700 {
+			medium, _ := render(portrait.FontMono, 500, false)
+			if bytes.Equal(got, medium) {
+				t.Error("bold renders identically to medium")
+			}
+		}
 		if bytes.Equal(got, regular) || !bytes.Equal(got, want) || w != width {
 			t.Errorf("%s matches file=%v, matches regular=%v, width=%v want %v", tc.name, bytes.Equal(got, want), bytes.Equal(got, regular), w, width)
 		}

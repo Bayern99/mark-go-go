@@ -91,10 +91,11 @@ func TestPreviewSetsHanInTheStackHanFamilyBesideLatin(t *testing.T) {
 	a, _ := d.RectUTF16(at)
 	b, _ := d.RectUTF16(at + 1)
 	got, gotInk := inkBox(tt.Image(), ui.Rect{X: a.X, Y: a.Y, W: b.X - a.X, H: a.H})
-	want, wantInk := referenceGlyph(t, "IBM Plex Sans SC", "写", 16)
+	han := strings.Split(portrait.FontHan, ", ")[0]
+	want, wantInk := referenceGlyph(t, han, "写", 16)
 	system, _ := referenceGlyph(t, "sans-serif", "写", 16)
 	if !similar(got, want) || (!similar(want, system) && similar(got, system)) || gotInk < wantInk*9/10 || gotInk > wantInk*11/10 {
-		t.Fatalf("写 in Preview has ink box %v (%d), want the stack's IBM Plex Sans SC %v (%d); system fallback %v", got, gotInk, want, wantInk, system)
+		t.Fatalf("写 in Preview has ink box %v (%d), want the stack's Han family %q %v (%d); system fallback %v", got, gotInk, han, want, wantInk, system)
 	}
 }
 

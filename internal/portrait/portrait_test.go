@@ -11,9 +11,9 @@ import (
 
 func TestFontStacksMatchTheirLockedValues(t *testing.T) {
 	for _, tc := range []struct{ name, got, want string }{
-		{"sans", portrait.FontSans, "Inter, IBM Plex Sans SC, PingFang SC, Microsoft YaHei UI"},
-		{"display", portrait.FontDisplay, "Inter Display, Inter, IBM Plex Sans SC, PingFang SC, Microsoft YaHei UI"},
-		{"mono", portrait.FontMono, "IBM Plex Mono, IBM Plex Sans SC, PingFang SC, Microsoft YaHei UI"},
+		{"sans", portrait.FontSans, "Inter, " + wantFontHan},
+		{"display", portrait.FontDisplay, "Inter Display, Inter, " + wantFontHan},
+		{"mono", portrait.FontMono, "IBM Plex Mono, " + wantFontHan},
 		{"icons", portrait.FontIcons, "Phosphor"},
 		{"welcome", portrait.FontWelcome, "Libertinus Sans"},
 	} {

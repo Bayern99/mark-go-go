@@ -18,7 +18,6 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/usererror"
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 )
 
 func openStatements(data string) (*Surface, error) {
@@ -557,18 +556,16 @@ func collectSVGProblems(tree *openuilang.Element) map[string]string {
 }
 
 const (
-	maxStatementDepth   = 64
-	spaceStep           = 4
-	sectionGap          = 24
-	groupGap            = 12
-	innerGap            = 8
-	tightGap            = 4
-	framedHangGap       = 16
-	readingWidth        = 760
-	readingPadding      = 24
-	subtitleSize        = 13
-	largestCompactTitle = "xl"
-	rowShare            = 220
+	maxStatementDepth = 64
+	spaceStep         = 4
+	sectionGap        = 24
+	groupGap          = 12
+	innerGap          = 8
+	tightGap          = 4
+	framedHangGap     = 16
+	readingWidth      = 760
+	readingPadding    = 24
+	rowShare          = 220
 )
 
 type place struct {
@@ -1263,7 +1260,7 @@ func (r *Reading) spanSlots(parentSlot *slotState, depth int, at place, gapFn fu
 					return true
 				case isPlainText(cur):
 					p := props{cur.(*openuilang.Element).Props}
-					fit := r.fitted(p.text("text"), childAt.textStyle(nil, p, true))
+					fit := r.fitted(p.text("text"), r.textStyle(childAt, nil, p, true))
 					w := float32(0)
 					if spacerSize != nil {
 						w = spacerSize.Get().Width
@@ -1372,7 +1369,7 @@ func (r *Reading) pieceSlot(k slotKey, depth int, at place, as treatment) {
 			if !ok {
 				text = fmt.Sprint(val)
 			}
-			r.prose(text, textStyle{size: at.bodySize(), color: mygostyle.Palette.Text, line: 1.55}, at.pressable)
+			r.prose(text, textStyle{size: r.bodySize(at), color: mygostyle.Palette.Text, line: 1.55}, at.pressable)
 		})
 	default:
 		r.elementSlot(k, slot, depth+1, at, as)
@@ -1399,9 +1396,9 @@ func (r *Reading) piece(value any, path string, depth int, at place, as treatmen
 		}
 		r.elementStatic(v, path, depth+1, at, as)
 	case string:
-		r.prose(v, textStyle{size: at.bodySize(), color: mygostyle.Palette.Text, line: 1.55}, at.pressable)
+		r.prose(v, textStyle{size: r.bodySize(at), color: mygostyle.Palette.Text, line: 1.55}, at.pressable)
 	default:
-		r.prose(fmt.Sprint(v), textStyle{size: at.bodySize(), color: mygostyle.Palette.Text, line: 1.55}, at.pressable)
+		r.prose(fmt.Sprint(v), textStyle{size: r.bodySize(at), color: mygostyle.Palette.Text, line: 1.55}, at.pressable)
 	}
 }
 
@@ -1434,7 +1431,7 @@ func (r *Reading) span(items []any, from, to int, path string, depth int, at pla
 }
 
 func (r *Reading) updating(path string, at place) {
-	const statusHeight, bar = 18, 7
+	statusHeight, bar := r.fonts.SubtitleHeight, float32(7)
 
 	g := portrait.GenUI
 	padding := g.CardPadding
@@ -1462,31 +1459,23 @@ func (r *Reading) updating(path string, at place) {
 		frame.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare))
 	}
 	frame.Style(mygostyle.Padding(inset, padding)).Children(func() {
-		updatingStatus().Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(portrait.Reader.Label), mygostyle.FixedLineHeight(statusHeight), mygostyle.TextColor(mygostyle.Palette.TextMuted))
+		updatingStatus().Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(r.fonts.Label), mygostyle.FixedLineHeight(statusHeight), mygostyle.TextColor(mygostyle.Palette.TextMuted))
 		skeleton(bars)
 	})
 }
 
-func (at place) bodySize() float32 {
+func (r *Reading) bodySize(at place) float32 {
 	if at.compact {
-		return 15
+		return r.fonts.Body
 	}
-	return 16
+	return r.fonts.Regular
 }
 
-func (at place) textStyle(tok *portrait.Tokens, p props, subtitle bool) textStyle {
-	st := textStyle{size: at.bodySize(), line: 1.6, color: mygostyle.Palette.Text, weight: 400}
-	if face, ok := textType[p.text("size")]; ok {
-		st.size, st.line = face.size, face.line
-		if at.compact && p.text("size") == "md" {
-			st.size, st.line = 15, 22.0/15
-		}
-	}
+func (r *Reading) textStyle(at place, tok *portrait.Tokens, p props, subtitle bool) textStyle {
+	size, line := r.fonts.Text(p.text("size"), at.compact, subtitle)
+	st := textStyle{size: size, line: line, color: mygostyle.Palette.Text, weight: 400}
 	if subtitle {
 		st.color = mygostyle.Palette.TextMuted
-		if st.size > subtitleSize {
-			st.size, st.line = subtitleSize, 18.0/subtitleSize
-		}
 	}
 	if tok != nil {
 		if named, ok := inkIn(tok, p.text("color")); ok {
@@ -1554,12 +1543,8 @@ func (p props) on(name string) bool {
 var (
 	crossAlign = map[string]mygostyle.Alignment{"start": mygostyle.Start, "center": mygostyle.Center, "end": mygostyle.End, "stretch": mygostyle.Stretch}
 	mainAlign  = map[string]mygostyle.Alignment{"start": mygostyle.Start, "center": mygostyle.Center, "end": mygostyle.End, "between": mygostyle.SpaceBetween}
-	titleType  = map[string]struct{ size, line, tracking float32 }{
-		"sm": {15, 1.5, 0}, "md": {17, 1.4, -0.2}, "lg": {21, 1.3, -0.55}, "xl": {25, 1.2, -0.8}, "2xl": {32, 1.15, -1}, "3xl": {40, 1.1, -1.4},
-	}
-	textType = map[string]struct{ size, line float32 }{"xs": {12, 1.6}, "sm": {14, 1.55}, "md": {16, 1.6}, "lg": {18, 1.55}}
-	radii    = map[string]float32{"sm": 6, "md": 10, "lg": 12, "xl": 14, "full": 999}
-	hexColor = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
+	radii      = map[string]float32{"sm": 6, "md": 10, "lg": 12, "xl": 14, "full": 999}
+	hexColor   = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 )
 
 func inkIn(tok *portrait.Tokens, name string) (mygostyle.Color, bool) {
@@ -1895,7 +1880,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 				if as.subtitleFn != nil {
 					sub = as.subtitleFn()
 				}
-				st := at.textStyle(tok, p, sub)
+				st := r.textStyle(at, tok, p, sub)
 				attrs := []mygostyle.Attr{st.attr(), mygostyle.LineHeight(st.line)}
 				if st.whole {
 					attrs = append(attrs, mygostyle.NoWrap(true))
@@ -2064,20 +2049,14 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 	case "Spacer":
 		ui.Column().Key(path).Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0)).AccessHidden(true)
 	case "Title":
-		face, ok := titleType[p.text("size")]
-		if !ok {
-			face = titleType["md"]
-		}
-		if largest := titleType[largestCompactTitle]; at.compact && face.size > largest.size {
-			face = largest
-		}
+		size, line, tracking := r.fonts.Title(p.text("size"), at.compact)
 		color := mygostyle.Palette.Text
 		if named, ok := inkIn(tok, p.text("color")); ok {
 			color = named
 		}
 		title := ui.Text(p.text("text")).Key(path).Style(
-			mygostyle.Font(portrait.FontSans), mygostyle.FontSize(face.size), mygostyle.FontWeight(600),
-			mygostyle.LineHeight(face.line), mygostyle.LetterSpacing(face.tracking),
+			mygostyle.Font(portrait.FontSans), mygostyle.FontSize(size), mygostyle.FontWeight(600),
+			mygostyle.LineHeight(line), mygostyle.LetterSpacing(tracking),
 			mygostyle.TextColor(color), mygostyle.Balance(true),
 		).Role(ui.RoleHeading)
 		if at.row {
@@ -2087,7 +2066,7 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 		}
 		r.selectable(title, at.pressable)
 	case "Text":
-		st := at.textStyle(tok, p, sub)
+		st := r.textStyle(at, tok, p, sub)
 		run, inline := p.value("text").([]any)
 		if !inline {
 			r.prose(p.text("text"), st, at.pressable)
@@ -2112,16 +2091,16 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 			}
 		})
 	case "Caption":
-		st := textStyle{size: 12, line: 1.6, color: mygostyle.Palette.TextMuted, weight: 400}
+		st := textStyle{size: r.fonts.Caption, line: 1.6, color: mygostyle.Palette.TextMuted, weight: 400}
 		if sub {
-			st.size, st.line = subtitleSize, 18.0/subtitleSize
+			st.size, st.line = r.fonts.Label, r.fonts.SubtitleHeight/r.fonts.Label
 		}
 		if named, ok := inkIn(tok, p.text("color")); ok {
 			st.color = named
 		}
 		r.prose(p.text("text"), st, at.pressable)
 	case "Label":
-		r.prose(p.text("text"), textStyle{size: 13, line: 1.4, color: mygostyle.Palette.Text, weight: 500}, at.pressable)
+		r.prose(p.text("text"), textStyle{size: r.fonts.Label, line: 1.4, color: mygostyle.Palette.Text, weight: 500}, at.pressable)
 	case "Badge":
 		color, tint := mygostyle.Palette.Text, mygostyle.Palette.Text.Alpha(0.06)
 		if name := p.text("color"); name != "" && name != "neutral" && name != "info" {
@@ -2138,19 +2117,19 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 		pill.Children(func() {
 			r.glyph(p.text("icon"), 14, color)
 			ui.Text(p.text("text")).Style(
-				mygostyle.Font(portrait.FontSans), mygostyle.FontSize(portrait.Reader.Label),
+				mygostyle.Font(portrait.FontSans), mygostyle.FontSize(r.fonts.Label),
 				mygostyle.FontWeight(500), mygostyle.FixedLineHeight(18), mygostyle.TextColor(color),
 			)
 		})
 	case "Link":
 		address := p.text("url")
 		if parsed, err := url.Parse(address); err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https" || parsed.Scheme == "mailto") {
-			ui.Link(p.text("text"), address).Key(path).Style(mygostyle.FontSize(at.bodySize()))
+			ui.Link(p.text("text"), address).Key(path).Style(mygostyle.FontSize(r.bodySize(at)))
 		} else {
-			r.prose(p.text("text"), textStyle{size: at.bodySize(), line: 1.55, color: mygostyle.Palette.Text}, at.pressable)
+			r.prose(p.text("text"), textStyle{size: r.bodySize(at), line: 1.55, color: mygostyle.Palette.Text}, at.pressable)
 		}
 	case "Markdown":
-		ui.Column().Key(path).Style(mygostyle.MinWidth(0)).Children(func() { markdown.View(p.text("text"), &readOnlyMarkdown) })
+		ui.Column().Key(path).Style(mygostyle.MinWidth(0)).Children(func() { r.markdown(p.text("text"), &readOnlyMarkdown) })
 	case "Quote":
 		ui.Row().Key(path).Style(
 			mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Stretch), mygostyle.Overflow(mygostyle.Clip),
@@ -2158,9 +2137,9 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 		).Children(func() {
 			ui.Column().Style(mygostyle.Width(3), mygostyle.NoShrink(true), mygostyle.Background(mygostyle.Palette.Text)).AccessHidden(true)
 			ui.Column().Style(mygostyle.Gap(4), mygostyle.Padding(14, 16), mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0)).Children(func() {
-				r.prose(p.text("text"), textStyle{size: 16, line: 1.6, color: mygostyle.Palette.Text}, at.pressable)
+				r.prose(p.text("text"), textStyle{size: r.fonts.Regular, line: 1.6, color: mygostyle.Palette.Text}, at.pressable)
 				if cite := p.text("cite"); cite != "" {
-					r.prose(cite, textStyle{size: 13, line: 1.5, color: mygostyle.Palette.TextMuted}, at.pressable)
+					r.prose(cite, textStyle{size: r.fonts.Label, line: 1.5, color: mygostyle.Palette.TextMuted}, at.pressable)
 				}
 			})
 		})
@@ -2176,12 +2155,12 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 		).Role(ui.RoleGroup).Label(name).Children(func() {
 			if language := p.text("language"); language != "" {
 				ui.Row().Style(mygostyle.Padding(6, 14)).Children(func() {
-					ui.Text(language).Style(mygostyle.FontSize(portrait.Reader.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted)).AccessHidden(true)
+					ui.Text(language).Style(mygostyle.FontSize(r.fonts.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted)).AccessHidden(true)
 				})
 				ui.Column().Style(mygostyle.Height(1), mygostyle.NoShrink(true), mygostyle.Background(mygostyle.Palette.Text.Alpha(0.08))).AccessHidden(true)
 			}
 			ui.Column().Style(mygostyle.Padding(14, 16), mygostyle.MinWidth(0)).Children(func() {
-				ui.Text(p.text("code")).Style(mygostyle.Font(portrait.FontMono), mygostyle.FontSize(portrait.Type.Code.Size), mygostyle.LineHeight(1.6), mygostyle.MinWidth(0)).Selectable()
+				ui.Text(p.text("code")).Style(mygostyle.Font(portrait.FontMono), mygostyle.FontSize(r.fonts.Style(portrait.Type.Code).Size), mygostyle.LineHeight(1.6), mygostyle.MinWidth(0)).Selectable()
 			})
 		})
 	default:
@@ -2552,7 +2531,7 @@ func (r *Reading) prose(content string, st textStyle, pressable int) {
 			} else if text, ok := part(3); ok {
 				st.apply(ui.Text(text).Key(key)).Style(mygostyle.Italic(true))
 			} else if text, ok := part(4); ok {
-				st.apply(ui.Text(text).Key(key)).Style(mygostyle.Font(portrait.FontMono), mygostyle.FontSize(st.size-1), mygostyle.TextBackground(mygostyle.Palette.Text.Alpha(0.06)))
+				st.apply(ui.Text(text).Key(key)).Style(mygostyle.Font(portrait.FontMono), mygostyle.FontSize(st.size-r.fonts.Scale), mygostyle.TextBackground(mygostyle.Palette.Text.Alpha(0.06)))
 			} else if text, ok := part(5); ok {
 				st.apply(ui.Text(text).Key(key)).Style(mygostyle.Strikethrough(true))
 			} else if text, ok := part(6); ok {
@@ -2572,7 +2551,6 @@ func (r *Reading) prose(content string, st textStyle, pressable int) {
 
 const (
 	widestMarkerColumn = 72
-	markerSize         = 13
 	markerFeatures     = "tnum"
 )
 
@@ -2584,9 +2562,9 @@ func breaksLine(r rune) bool {
 	return unicode.IsSpace(r)
 }
 
-var markerMeasureStyle = mygostyle.Of(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(markerSize), mygostyle.FontFeatures(markerFeatures))
-
 func (r *Reading) list(p props, items []any, path string, depth int, at place) {
+	markerMeasureStyle := mygostyle.Of(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(r.fonts.Label), mygostyle.FontFeatures(markerFeatures))
+
 	timeline, numbered, bare := p.on("timeline"), p.text("marker") == "number", p.text("marker") == "none"
 	widestMarker, longestMarkerWord := float32(0), float32(0)
 	for _, item := range items {
@@ -2627,7 +2605,7 @@ func (r *Reading) list(p props, items []any, path string, depth int, at place) {
 			ui.Row().Key(itemPath+"#row").Style(mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Stretch)).Role(ui.RoleListItem).Children(func() {
 				if labelled {
 					ui.Column().Key("label").Style(mygostyle.Width(markerColumn), mygostyle.NoShrink(true)).Children(func() {
-						ui.Text(label).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(markerSize), mygostyle.FixedLineHeight(24), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontFeatures(markerFeatures))
+						ui.Text(label).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(r.fonts.Label), mygostyle.FixedLineHeight(r.fonts.MarkerHeight), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontFeatures(markerFeatures))
 					})
 					ui.Column().Key("labelgap").Style(mygostyle.Width(12), mygostyle.NoShrink(true))
 				}
@@ -2642,12 +2620,12 @@ func (r *Reading) list(p props, items []any, path string, depth int, at place) {
 					})
 					ui.Column().Key("gap").Style(mygostyle.Width(14), mygostyle.NoShrink(true))
 				case numbered:
-					ui.Column().Key("number").Style(mygostyle.Width(24), mygostyle.Height(24), mygostyle.NoShrink(true), mygostyle.Radius(12), mygostyle.Background(mygostyle.Palette.Text), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).Children(func() {
-						ui.Text(strconv.Itoa(i+1)).Style(mygostyle.FontSize(portrait.Reader.Label), mygostyle.FontWeight(500), mygostyle.TextColor(mygostyle.Palette.Background), mygostyle.FontFeatures("tnum"))
+					ui.Column().Key("number").Style(mygostyle.Width(24), mygostyle.Height(24), mygostyle.MinWidth(r.fonts.MarkerHeight), mygostyle.MinHeight(r.fonts.MarkerHeight), mygostyle.NoShrink(true), mygostyle.Radius(12), mygostyle.Background(mygostyle.Palette.Text), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).Children(func() {
+						ui.Text(strconv.Itoa(i+1)).Style(mygostyle.FontSize(r.fonts.Label), mygostyle.FontWeight(500), mygostyle.TextColor(mygostyle.Palette.Background), mygostyle.FontFeatures("tnum"))
 					})
 					ui.Column().Key("gap").Style(mygostyle.Width(12), mygostyle.NoShrink(true))
 				case !bare && !labelled:
-					ui.Column().Key("bullet").Style(mygostyle.Width(14), mygostyle.Height(24), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).Children(func() {
+					ui.Column().Key("bullet").Style(mygostyle.Width(14), mygostyle.Height(24), mygostyle.MinHeight(r.fonts.MarkerHeight), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).Children(func() {
 						ui.Column().Style(mygostyle.Width(5), mygostyle.Height(5), mygostyle.Radius(3), mygostyle.Background(mygostyle.Palette.TextMuted))
 					})
 					ui.Column().Key("gap").Style(mygostyle.Width(8), mygostyle.NoShrink(true))
@@ -2678,9 +2656,9 @@ func (r *Reading) listItem(e *openuilang.Element, path string, depth int, at pla
 		weight = 500
 	}
 	ui.Column().Key(path).Style(mygostyle.Gap(2), mygostyle.MinWidth(0)).Children(func() {
-		r.prose(p.text("title"), textStyle{size: 15, line: 1.6, color: mygostyle.Palette.Text, weight: weight}, at.pressable)
+		r.prose(p.text("title"), textStyle{size: r.fonts.Body, line: 1.6, color: mygostyle.Palette.Text, weight: weight}, at.pressable)
 		if description != "" {
-			r.prose(description, textStyle{size: 14, line: 1.55, color: mygostyle.Palette.TextMuted}, at.pressable)
+			r.prose(description, textStyle{size: r.fonts.Field, line: 1.55, color: mygostyle.Palette.TextMuted}, at.pressable)
 		}
 		if len(children) > 0 {
 			ui.Column().Key("children").Style(mygostyle.Padding(6, 0, 0, 0), mygostyle.MinWidth(0)).Children(func() {

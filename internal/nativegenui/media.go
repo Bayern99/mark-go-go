@@ -334,7 +334,7 @@ func (r *Reading) image(p props, at place) {
 			empty.Children(func() {
 				r.glyph("image", 24, mygostyle.Palette.Text.Alpha(0.25))
 				if alt != "" {
-					ui.Text(alt).Style(mygostyle.FontSize(portrait.Reader.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.TextAlign(mygostyle.Center)).AccessHidden(true)
+					ui.Text(alt).Style(mygostyle.FontSize(r.fonts.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.TextAlign(mygostyle.Center)).AccessHidden(true)
 				}
 			})
 			return
@@ -519,9 +519,9 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 		numeric[i] = numeric[i] && filled > 0
 		weights[i] = float32(min(max(widest, 6), 28))
 	}
-	head := textStyle{size: 13, weight: 500, color: mygostyle.Palette.TextMuted}
+	head := textStyle{size: r.fonts.Label, weight: 500, color: mygostyle.Palette.TextMuted}
 	body := func(column int) textStyle {
-		st := textStyle{size: 14, line: 1.5, color: mygostyle.Palette.Text}
+		st := textStyle{size: r.fonts.Field, line: 1.5, color: mygostyle.Palette.Text}
 		if numeric[column] {
 			st.features = "tnum"
 		}
@@ -930,23 +930,27 @@ func (r *Reading) chart(p props, path string, at place) {
 		if len(all) > 1 {
 			ui.Row().Key("legend").Style(mygostyle.Wrap(true), mygostyle.GapY(6), mygostyle.GapX(16), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).Children(func() {
 				for i, one := range all {
-					swatch(i, one.name, one.color)
+					r.swatch(i, one.name, one.color)
 				}
 			})
 		}
 	})
 }
 
-func swatch(key int, name string, color mygostyle.Color) {
+func (r *Reading) swatch(key int, name string, color mygostyle.Color) {
 	ui.Row().Key(key).Style(mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0)).Children(func() {
 		ui.Column().Style(mygostyle.Width(8), mygostyle.Height(8), mygostyle.Radius(2), mygostyle.NoShrink(true), mygostyle.Background(color))
-		ui.Text(name).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(portrait.Reader.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted))
+		ui.Text(name).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(r.fonts.Caption), mygostyle.TextColor(mygostyle.Palette.TextMuted))
 	})
 }
 
-func tickLabel() func(chart.Side, chart.Tick) {
+func (r *Reading) tickStyle() mygostyle.Attr {
+	return mygostyle.Of(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(r.fonts.Tick), mygostyle.FontFeatures("tnum"), mygostyle.NoWrap(true))
+}
+
+func (r *Reading) tickLabel() func(chart.Side, chart.Tick) {
 	return func(_ chart.Side, t chart.Tick) {
-		ui.Text(t.Label).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(portrait.Reader.Tick), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontFeatures("tnum"), mygostyle.NoWrap(true))
+		ui.Text(t.Label).Style(r.tickStyle(), mygostyle.TextColor(mygostyle.Palette.TextMuted))
 	}
 }
 
@@ -1016,9 +1020,10 @@ func (r *Reading) cartesian(kind string, labels []string, all []series, stacked 
 			rawXTicks[i].Label = string(text[:13]) + "…"
 		}
 	}
-	longest := 1
-	for _, label := range labels {
-		longest = max(longest, len([]rune(label)))
+	tickStyle := r.tickStyle()
+	var widest float32
+	for _, tick := range rawXTicks {
+		widest = max(widest, ui.ShapeText(tick.Label, tickStyle, 0).Width)
 	}
 	xs := make([]float32, len(labels))
 	for i := range labels {
@@ -1031,7 +1036,7 @@ func (r *Reading) cartesian(kind string, labels []string, all []series, stacked 
 				return yTicks
 			case chart.Bottom:
 				width := frameSize.Get().Width
-				room := max(1, int(max(width-48, 120)/float32(min(longest, 14)*7+14)))
+				room := max(1, int(max(width-48, 120)/(widest+r.fonts.Field)))
 				step := (len(rawXTicks) + room - 1) / room
 				if step <= 1 {
 					return rawXTicks
@@ -1044,7 +1049,7 @@ func (r *Reading) cartesian(kind string, labels []string, all []series, stacked 
 			}
 			return nil
 		},
-		Label: tickLabel(),
+		Label: r.tickLabel(),
 		Gap:   8,
 	}
 	chart.Plot(axes, func(area ui.Element) {
@@ -1114,7 +1119,7 @@ func (r *Reading) scatter(rows []*openuilang.Object, key string, all []series, h
 	xTicks := x.Ticks(6)
 	abbreviate(xTicks)
 	y, yTicks := valueScale(yLo, yHi)
-	chart.Plot(chart.Axes{Left: yTicks, Bottom: xTicks, Label: tickLabel(), Gap: 8}, func(area ui.Element) {
+	chart.Plot(chart.Axes{Left: yTicks, Bottom: xTicks, Label: r.tickLabel(), Gap: 8}, func(area ui.Element) {
 		area.Draw(func(p *ui.Painter, box ui.Rect) {
 			for _, tick := range yTicks {
 				p.Line(box.X, chart.Y(box, tick.At), box.X+box.W, chart.Y(box, tick.At), 1, mygostyle.Palette.Text.Alpha(0.07))
@@ -1152,12 +1157,12 @@ func (r *Reading) pie(labels []string, one series, ring, share bool, size float3
 			for i, label := range labels {
 				ui.Row().Key(i).Style(mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0)).Children(func() {
 					ui.Column().Style(mygostyle.Width(8), mygostyle.Height(8), mygostyle.Radius(2), mygostyle.NoShrink(true), mygostyle.Background(colors[i]))
-					ui.Text(label).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(portrait.Reader.Label), mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.MinWidth(0))
+					ui.Text(label).Style(mygostyle.Font(portrait.FontSans), mygostyle.FontSize(r.fonts.Label), mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.MinWidth(0))
 					value := grouped(one.values[i])
 					if share && total > 0 {
 						value = grouped(math.Round(max(one.values[i], 0)/total*1000)/10) + "%"
 					}
-					ui.Text(value).Style(mygostyle.FontSize(portrait.Reader.Label), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontFeatures("tnum"), mygostyle.NoShrink(true))
+					ui.Text(value).Style(mygostyle.FontSize(r.fonts.Label), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontFeatures("tnum"), mygostyle.NoShrink(true))
 				})
 			}
 		})

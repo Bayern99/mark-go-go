@@ -396,7 +396,7 @@ func (r *Reading) resetNotice(field bound) {
 		ui.Text(func() string {
 			_ = noticeRev.Get()
 			return r.invalidationText(field)
-		}).Key("reset").Style(s.FontSize(portrait.Reader.Label), s.TextColor(s.Palette.Warning), s.MinWidth(0)).Role(ui.RoleAlert)
+		}).Key("reset").Style(s.FontSize(r.fonts.Label), s.TextColor(s.Palette.Warning), s.MinWidth(0)).Role(ui.RoleAlert)
 	})
 }
 
@@ -404,15 +404,15 @@ func (r *Reading) labelled(field bound, label string, required bool, problemFn f
 	ui.Column().Style(s.MinWidth(0), s.Gap(6), s.Align(s.Stretch)).Children(func() {
 		if label != "" {
 			ui.Row().Key("label").Style(s.Gap(4), s.MinWidth(0)).AccessHidden(true).Children(func() {
-				ui.Text(label).Style(s.FontSize(portrait.Reader.Field), s.FontWeight(500), s.TextColor(s.Palette.Text), s.MinWidth(0))
+				ui.Text(label).Style(s.FontSize(r.fonts.Field), s.FontWeight(500), s.TextColor(s.Palette.Text), s.MinWidth(0))
 				if required {
-					ui.Text("*").Style(s.FontSize(portrait.Reader.Field), s.TextColor(s.Palette.Danger))
+					ui.Text("*").Style(s.FontSize(r.fonts.Field), s.TextColor(s.Palette.Danger))
 				}
 			})
 		}
 		control()
 		ui.Show(func() bool { return problemFn() != "" }, func() {
-			ui.Text(problemFn).Key("problem").Style(s.FontSize(portrait.Reader.Label), s.TextColor(s.Palette.Danger), s.MinWidth(0)).Role(ui.RoleAlert)
+			ui.Text(problemFn).Key("problem").Style(s.FontSize(r.fonts.Label), s.TextColor(s.Palette.Danger), s.MinWidth(0)).Role(ui.RoleAlert)
 		})
 		r.resetNotice(field)
 	})
@@ -864,7 +864,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			box := named(portrait.Checkbox(boolSig, ""), label, "", required).Style(s.MinWidth(0)).Invalid(func() bool { return problemFn() != "" })
 			box.Children(func() {
 				ui.Text(label).Style(
-					s.FontSize(portrait.Reader.Body), s.MinWidth(0),
+					s.FontSize(r.fonts.Body), s.MinWidth(0),
 					s.Dynamic(func() s.Attr {
 						if boolSig.Get() && lineThrough {
 							return s.Of(s.Strikethrough(true), s.TextColor(s.Palette.TextMuted))
@@ -884,7 +884,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 				r.settle()
 			})
 			ui.Show(func() bool { return problemFn() != "" }, func() {
-				ui.Text(problemFn).Key("problem").Style(s.FontSize(portrait.Reader.Label), s.TextColor(s.Palette.Danger)).Role(ui.RoleAlert)
+				ui.Text(problemFn).Key("problem").Style(s.FontSize(r.fonts.Label), s.TextColor(s.Palette.Danger)).Role(ui.RoleAlert)
 			})
 			r.resetNotice(field)
 		})
@@ -975,8 +975,8 @@ func (r *Reading) sliderSlot(slot *slotState, path, form string, state *componen
 
 	ui.Column().Key(path).Style(s.MinWidth(0), s.Gap(8), s.Align(s.Stretch)).Children(func() {
 		ui.Row().Style(s.Gap(12), s.MinWidth(0), s.Justify(s.SpaceBetween), s.Align(s.Center)).AccessHidden(true).Children(func() {
-			ui.Text(label).Style(s.FontSize(portrait.Reader.Field), s.FontWeight(500), s.TextColor(s.Palette.Text), s.MinWidth(0))
-			ui.Text(func() string { return measure(snapVal(numSig.Get()), unit) }).Style(s.FontSize(portrait.Reader.Field), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(s.Palette.Text), s.NoShrink(true))
+			ui.Text(label).Style(s.FontSize(r.fonts.Field), s.FontWeight(500), s.TextColor(s.Palette.Text), s.MinWidth(0))
+			ui.Text(func() string { return measure(snapVal(numSig.Get()), unit) }).Style(s.FontSize(r.fonts.Field), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(s.Palette.Text), s.NoShrink(true))
 		})
 		slider := portrait.Slider(numSig, lo, hi).Style(s.MinWidth(0))
 		if label != "" {
@@ -1073,10 +1073,7 @@ func segments(chosen *ui.Signal[int], labels []string, block bool, group chosenS
 	}
 }
 
-const (
-	markLabelSize = 12
-	markLabelGap  = 4
-)
+const markLabelGap = 4
 
 type sliderMark struct {
 	at          float32
@@ -1101,7 +1098,7 @@ func (r *Reading) marks(listed any, lo, hi float64, thumbInset float32) {
 		return
 	}
 	slices.SortStableFunc(rawMarks, func(a, b sliderMark) int { return cmp.Compare(a.at, b.at) })
-	box := ui.Column().Style(s.MinWidth(0), s.Height(16), s.Margin(0, thumbInset, 0, thumbInset)).AccessHidden(true)
+	box := ui.Column().Style(s.MinWidth(0), s.Height(16), s.MinHeight(r.fonts.Regular), s.Margin(0, thumbInset, 0, thumbInset)).AccessHidden(true)
 	boxSize := box.Size()
 	box.Children(func() {
 		ui.Dynamic(func() {
@@ -1112,7 +1109,7 @@ func (r *Reading) marks(listed any, lo, hi float64, thumbInset float32) {
 			if width > 0 {
 				for i := range marks {
 					mark := &marks[i]
-					labelWidth := ui.ShapeText(mark.label, s.FontSize(markLabelSize), 0).Width
+					labelWidth := ui.ShapeText(mark.label, s.FontSize(r.fonts.Tick), 0).Width
 					switch mark.at {
 					case 0:
 						mark.left = -thumbInset
@@ -1134,7 +1131,7 @@ func (r *Reading) marks(listed any, lo, hi float64, thumbInset float32) {
 				if !mark.drawn {
 					continue
 				}
-				label := ui.Text(mark.label).Key("mark"+strconv.Itoa(i)).Style(s.FontSize(markLabelSize), s.TextColor(s.Palette.TextMuted), s.NoWrap(true), s.Position(s.Absolute))
+				label := ui.Text(mark.label).Key("mark"+strconv.Itoa(i)).Style(s.FontSize(r.fonts.Tick), s.TextColor(s.Palette.TextMuted), s.NoWrap(true), s.Position(s.Absolute))
 				switch mark.at {
 				case 0:
 					label.Style(s.Left(-thumbInset))
@@ -1197,9 +1194,9 @@ func (r *Reading) radiosSlot(slot *slotState, path, form string, state *componen
 					item.Style(s.Radius(12), s.Padding(12, 14), s.Gap(2), s.AlignSelf(s.Stretch))
 				}
 				item.Children(func() {
-					ui.Text(opt.label).Style(s.FontSize(portrait.Reader.Field), s.FontWeight(500), s.TextColor(s.Palette.Text), s.MinWidth(0)).AccessHidden(true)
+					ui.Text(opt.label).Style(s.FontSize(r.fonts.Field), s.FontWeight(500), s.TextColor(s.Palette.Text), s.MinWidth(0)).AccessHidden(true)
 					if opt.description != "" && variant == "cards" {
-						ui.Text(opt.description).Style(s.FontSize(portrait.Reader.Label), s.TextColor(s.Palette.TextMuted), s.MinWidth(0)).AccessHidden(true)
+						ui.Text(opt.description).Style(s.FontSize(r.fonts.Label), s.TextColor(s.Palette.TextMuted), s.MinWidth(0)).AccessHidden(true)
 					}
 				})
 			}
@@ -1404,13 +1401,13 @@ func (r *Reading) timerSlot(slot *slotState, path, form string, state *component
 	label := initP.text("label")
 	ui.Column().Key(path).Style(s.MinWidth(0), s.Gap(8)).Role(ui.RoleGroup).Label(strings.TrimSpace(label + " timer")).Children(func() {
 		if label != "" {
-			ui.Text(label).Style(s.FontSize(portrait.Reader.Field), s.FontWeight(500), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
+			ui.Text(label).Style(s.FontSize(r.fonts.Field), s.FontWeight(500), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 		}
 		ui.Row().Style(s.Gap(12), s.Align(s.Center), s.Wrap(true), s.MinWidth(0)).Children(func() {
 			ui.Text(func() string {
 				sec := int(leftSig.Get())
 				return fmt.Sprintf("%02d:%02d", sec/60, sec%60)
-			}).Style(s.Font(portrait.FontMono), s.FontSize(portrait.Reader.Clock), s.FontWeight(600), s.TextColor(s.Palette.Text), s.NoShrink(true))
+			}).Style(s.Font(portrait.FontMono), s.FontSize(r.fonts.Clock), s.FontWeight(600), s.TextColor(s.Palette.Text), s.NoShrink(true))
 			ui.Show(runningSig.Get, func() {
 				portrait.ButtonWith("Pause", "Pause", portrait.ButtonSpec{Look: portrait.ActionSecondary}).Key("toggle").
 					Disabled(func() bool { return leftSig.Get() == 0 }).
@@ -1498,7 +1495,7 @@ func (r *Reading) flashcardSlot(slot *slotState, path string, depth int, at plac
 		ui.Dynamic(func() {
 			_, p := elemProps(slot.val.Get())
 			if text, ok := p.value(side).(string); ok {
-				ui.Text(text).Key(side).Style(s.Font(portrait.FontSans), s.FontSize(portrait.Reader.Flip), s.FontWeight(600), s.TextColor(s.Palette.Text), s.TextAlign(s.Center), s.MinWidth(0))
+				ui.Text(text).Key(side).Style(s.Font(portrait.FontSans), s.FontSize(r.fonts.Flip), s.FontWeight(600), s.TextColor(s.Palette.Text), s.TextAlign(s.Center), s.MinWidth(0))
 			} else {
 				var sideSlot *slotState
 				if !slot.static {
@@ -1514,7 +1511,7 @@ func (r *Reading) flashcardSlot(slot *slotState, path string, depth int, at plac
 			}
 			if side == "front" {
 				if hint := p.text("hint"); hint != "" {
-					ui.Text(hint).Key("hint").Style(s.FontSize(portrait.Reader.Label), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center), s.MinWidth(0))
+					ui.Text(hint).Key("hint").Style(s.FontSize(r.fonts.Label), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center), s.MinWidth(0))
 				}
 			}
 		})

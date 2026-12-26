@@ -455,14 +455,18 @@ func (h *Service) indexPending(ctx context.Context, w *workspace, idx *workspace
 			idx.mu.Unlock()
 			return
 		}
-		for _, upd := range updates {
-			if file := idx.files[upd.rel]; file != nil {
-				applyIndexedFileUpdate(file, upd)
-			}
-		}
+		idx.applyPendingLocked(updates)
 		idx.mu.Unlock()
 		h.emitNav(w)
 		h.emitSearch(w, idx)
+	}
+}
+
+func (idx *workspaceIndex) applyPendingLocked(updates []indexedFileUpdate) {
+	for _, upd := range updates {
+		if file := idx.files[upd.rel]; file != nil && !file.indexed && !file.missing {
+			applyIndexedFileUpdate(file, upd)
+		}
 	}
 }
 
@@ -588,18 +592,16 @@ func (h *Service) watchIndex(w *workspace, idx *workspaceIndex, gen int) {
 		if nextErr != nil {
 			return
 		}
-		idx.mu.Lock()
-		live := idx.gen == gen
-		idx.mu.Unlock()
-		if !live {
-			return
-		}
-		h.applyWatch(w, idx, evts)
+		h.applyWatch(w, idx, gen, evts)
 	}
 }
 
-func (h *Service) applyWatch(w *workspace, idx *workspaceIndex, evts []mygo.FileEvent) {
+func (h *Service) applyWatch(w *workspace, idx *workspaceIndex, gen int, evts []mygo.FileEvent) {
 	idx.mu.Lock()
+	if idx.gen != gen {
+		idx.mu.Unlock()
+		return
+	}
 	root := idx.root
 	changed := false
 	for _, ev := range evts {
@@ -671,10 +673,8 @@ func (h *Service) applyWatch(w *workspace, idx *workspaceIndex, evts []mygo.File
 			updates = append(updates, readIndexedFile(item.rel, item.path, open))
 		}
 		idx.mu.Lock()
-		for _, upd := range updates {
-			if file := idx.files[upd.rel]; file != nil {
-				applyIndexedFileUpdate(file, upd)
-			}
+		if idx.gen == gen {
+			idx.applyPendingLocked(updates)
 		}
 		idx.mu.Unlock()
 	}
@@ -1268,7 +1268,7 @@ func (h *Service) refreshOpenDocumentIndex(s *docSession, text *string, forceNav
 	}
 	inFolder := fsutil.FolderContains(idx.root, path)
 	idx.mu.Lock()
-	if text != nil && s.doc != nil && s.doc.Content() != *text {
+	if s.currentPath() != path || (text != nil && (s.doc != nil || s.textFn != nil) && s.currentText() != *text) {
 		idx.mu.Unlock()
 		return
 	}

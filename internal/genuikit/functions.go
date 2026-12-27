@@ -73,9 +73,12 @@ var listFunctions = map[string]function{
 		return append(append(make([]any, 0, len(list)+len(more)), list...), more...), tooMany(len(list) + len(more))
 	},
 	"Remove": func(a arguments) (any, error) {
+		matchPath := compilePath(a.text("field", ""))
+		want := a.any("value")
 		out := []any{}
 		for _, item := range a.list("list") {
-			if !same(read(item, a.text("field", "")), a.any("value")) {
+			current, exists, reason := matchPath.read(item)
+			if !(reason == "" && exists && same(current, want)) {
 				out = append(out, item)
 			}
 		}
@@ -105,11 +108,11 @@ var listFunctions = map[string]function{
 		out := make([]any, 0, len(list))
 		for i, item := range list {
 			if obj, ok := item.(*openuilang.Object); ok && obj != nil {
-				current, _, _ := matchPath.read(obj)
-				if same(current, want) {
-					updated, reason := setObjectField(obj, targetPath, setValue)
-					if reason != "" {
-						issues.add(targetPath.raw, reason, i, valueKind(obj))
+				current, exists, reason := matchPath.read(obj)
+				if reason == "" && exists && same(current, want) {
+					updated, setReason := setObjectField(obj, targetPath, setValue)
+					if setReason != "" {
+						issues.add(targetPath.raw, setReason, i, valueKind(obj))
 						continue
 					}
 					item = updated
@@ -148,8 +151,11 @@ var listFunctions = map[string]function{
 		return false, nil
 	},
 	"Find": func(a arguments) (any, error) {
+		matchPath := compilePath(a.text("field", ""))
+		want := a.any("value")
 		for _, item := range a.list("list") {
-			if same(read(item, a.text("field", "")), a.any("value")) {
+			current, exists, reason := matchPath.read(item)
+			if reason == "" && exists && same(current, want) {
 				return item, nil
 			}
 		}

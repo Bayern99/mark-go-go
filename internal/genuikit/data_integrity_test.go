@@ -239,6 +239,61 @@ func TestPathsLiteralSpecialColumnsArrayLengthAndSafeSet(t *testing.T) {
 	}
 }
 
+func TestRemoveUpdateFindExplicitNullAndPathSemantics(t *testing.T) {
+	hetero := []any{
+		42.0,
+		object("id", 1.0),
+		object("id", 2.0, "tag", nil),
+		object("id", 3.0, "tag", "x"),
+		object("id", 4.0, "items", []any{nil, 2.0}),
+		object("id", 5.0, "rate[%]", nil),
+	}
+
+	if got, err := listFunctions["Remove"](arguments{object("list", hetero, "field", "tag", "value", nil)}); err != nil || len(got.([]any)) != 5 || strings.Contains(encoded(got), `"id":2`) {
+		t.Fatalf("Remove explicit null tag = (%s, %v)", encoded(got), err)
+	}
+	if got, err := listFunctions["Remove"](arguments{object("list", hetero, "field", "a..b", "value", nil)}); err != nil || len(got.([]any)) != len(hetero) {
+		t.Fatalf("Remove invalid path should not match null: (%s, %v)", encoded(got), err)
+	}
+	if got, err := listFunctions["Remove"](arguments{object("list", hetero, "field", "items[5]", "value", nil)}); err != nil || len(got.([]any)) != len(hetero) {
+		t.Fatalf("Remove out-of-bounds index should not match null: (%s, %v)", encoded(got), err)
+	}
+	if got, err := listFunctions["Remove"](arguments{object("list", hetero, "field", "items[0]", "value", nil)}); err != nil || len(got.([]any)) != 5 || strings.Contains(encoded(got), `"id":4`) {
+		t.Fatalf("Remove explicit array element null = (%s, %v)", encoded(got), err)
+	}
+	if got, err := listFunctions["Remove"](arguments{object("list", []any{1.0, nil, "a"}, "field", "", "value", nil)}); err != nil || encoded(got) != `[1,"a"]` {
+		t.Fatalf("Remove empty path element null = (%s, %v)", encoded(got), err)
+	}
+
+	if got, err := listFunctions["Find"](arguments{object("list", hetero, "field", "tag", "value", nil)}); err != nil || encoded(got) != `{"id":2,"tag":null}` {
+		t.Fatalf("Find explicit null tag = (%s, %v)", encoded(got), err)
+	}
+	if got, err := listFunctions["Find"](arguments{object("list", hetero, "field", "a..b", "value", nil)}); err != nil || got != nil {
+		t.Fatalf("Find invalid path should return nil: (%v, %v)", got, err)
+	}
+	if got, err := listFunctions["Find"](arguments{object("list", hetero, "field", "rate[%]", "value", nil)}); err != nil || encoded(got) != `{"id":5,"rate[%]":null}` {
+		t.Fatalf("Find literal bracket key null in hetero list = (%s, %v)", encoded(got), err)
+	}
+	if got, err := listFunctions["Find"](arguments{object("list", hetero, "field", "items.length", "value", 2.0)}); err != nil || encoded(got) != `{"id":4,"items":[null,2]}` {
+		t.Fatalf("Find array length = (%s, %v)", encoded(got), err)
+	}
+
+	before := encoded(hetero)
+	updated, err := listFunctions["Update"](arguments{object("list", hetero, "field", "tag", "value", nil, "setField", "tag", "setValue", "none")})
+	if err != nil {
+		t.Fatalf("Update explicit null tag: %v", err)
+	}
+	if got := encoded(updated); !strings.Contains(got, `{"id":2,"tag":"none"}`) || !strings.Contains(got, `{"id":1}`) || !strings.Contains(got, `{"id":3,"tag":"x"}`) {
+		t.Fatalf("Update explicit null tag changed wrong rows: %s", got)
+	}
+	if got, err := listFunctions["Update"](arguments{object("list", hetero, "field", "a..b", "value", nil, "setField", "tag", "setValue", "bad")}); err != nil || encoded(got) != before {
+		t.Fatalf("Update invalid match path changed rows: (%s, %v)", encoded(got), err)
+	}
+	if encoded(hetero) != before {
+		t.Fatalf("operations mutated original input: %s", encoded(hetero))
+	}
+}
+
 func TestWindowLocalityConstantInvariantsCancellationAndHistogramKeys(t *testing.T) {
 	localOut, err := dataFunctions["MovingAvg"](arguments{object(
 		"rows", []any{1e308, 1e-300, 1e-300},

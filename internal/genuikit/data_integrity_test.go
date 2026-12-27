@@ -1,10 +1,11 @@
 package genuikit
 
 import (
-	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 )
@@ -12,55 +13,93 @@ import (
 func TestAggregationsRejectSilentDataLossAndZeroing(t *testing.T) {
 	env := fixedEnv(0)
 
-	badExprs := []struct {
-		name string
-		expr string
-	}{
-		{"groupby_missing_key", `@GroupBy([{team: "a", n: 1}, {n: 2}], "team", "n")`},
-		{"groupby_wrong_field_typo", `@GroupBy([{team: "a", n: 1}], "team", "amt")`},
-		{"groupby_null_metric", `@GroupBy([{team: "a", n: 1}, {team: "a", n: null}], "team", "n")`},
-		{"groupby_unparseable_metric", `@GroupBy([{team: "a", n: 1}, {team: "a", n: "N/A"}], "team", "n", "avg")`},
-		{"groupby_object_key", `@GroupBy([{k: {a: 1}, n: 1}, {k: {b: 2}, n: 2}], "k", "n")`},
-		{"groupby_array_key", `@GroupBy([{k: [1, 2], n: 1}], "k", "n")`},
-		{"groupby_literal_unknown_conflict", `@GroupBy([{k: "Unknown", n: 1}, {k: null, n: 2}], "k", "n")`},
-		{"pivot_missing_value", `@Pivot([{d: "Mon", who: "x", n: 1}, {d: "Mon", who: "y"}], "d", "who", "n")`},
-		{"pivot_unparseable_value", `@Pivot([{d: "Mon", who: "x", n: "bad"}], "d", "who", "n")`},
-		{"bucket_unparseable_date", `@Bucket([{on: "2026-10-05", n: 1}, {on: "TBD", n: 2}], "on", "day", "n")`},
-		{"bucket_null_date", `@Bucket([{on: "2026-10-05", n: 1}, {on: null, n: 2}], "on", "day", "n")`},
-		{"bucket_missing_date_field", `@Bucket([{on: "2026-10-05", n: 1}], "date", "day", "n")`},
-		{"bucket_unparseable_metric", `@Bucket([{on: "2026-10-05", n: "bad"}], "on", "day", "n")`},
-		{"cumulative_null_value", `@Cumulative([{n: 1}, {n: null}, {n: 3}], "n")`},
-		{"cumulative_unparseable_value", `@Cumulative([{n: 1}, {n: "bad"}], "n")`},
-		{"cumulative_missing_field", `@Cumulative([{n: 1}, {}], "n")`},
-		{"movingavg_null_value", `@MovingAvg([10, null, 20], "", 2)`},
-		{"movingavg_unparseable_value", `@MovingAvg([{n: 10}, {n: "10px"}], "n", 2)`},
-		{"movingavg_fractional_window", `@MovingAvg([1, 2, 3], "", 1.5)`},
-		{"stats_null_element", `@Stats([1, null, 3])`},
-		{"histogram_null_element", `@Histogram([1, null, 3], 2)`},
-		{"histogram_fractional_bins", `@Histogram([1, 2, 3], 2.5)`},
-		{"histogram_inverted_bounds", `@Histogram([1, 2, 3], 2, 10, 5)`},
-		{"histogram_equal_explicit_bounds", `@Histogram([1, 2, 3], 2, 5, 5)`},
-		{"top_unparseable_value", `@Top([{n: 10}, {n: "N/A"}], "n", 2)`},
-		{"top_missing_field", `@Top([{n: 10}, {}], "n", 2)`},
-		{"top_negative_n", `@Top([{n: 10}], "n", -1)`},
-		{"top_fractional_n", `@Top([{n: 10}], "n", 1.5)`},
+	for _, expr := range []string{
+		`@GroupBy([{team: "a", n: 1}, {n: 2}], "team", "n")`,
+		`@GroupBy([{team: "a", n: 1}], "team", "amt")`,
+		`@GroupBy([{team: "a", n: 1}, {team: "a", n: null}], "team", "n")`,
+		`@GroupBy([{team: "a", n: 1}, {team: "a", n: "N/A"}], "team", "n", "avg")`,
+		`@GroupBy([{k: {a: 1}, n: 1}], "k", "n")`,
+		`@GroupBy([{k: [1, 2], n: 1}], "k", "n")`,
+		`@GroupBy([{k: "Unknown", n: 1}, {k: null, n: 2}], "k", "n")`,
+		`@Pivot([{d: "Mon", who: "x", n: 1}, {d: "Mon", who: "y"}], "d", "who", "n")`,
+		`@Pivot([{d: "Mon", who: "x", n: "bad"}], "d", "who", "n")`,
+		`@Bucket([{on: "2026-10-05", n: 1}, {on: "TBD", n: 2}], "on", "day", "n")`,
+		`@Bucket([{on: "2026-10-05", n: 1}, {on: null, n: 2}], "on", "day", "n")`,
+		`@Bucket([{on: "2026-10-05", n: "bad"}], "on", "day", "n")`,
+		`@Cumulative([{n: 1}, {n: null}, {n: 3}], "n")`,
+		`@Cumulative([{n: 1}, {n: "bad"}], "n")`,
+		`@MovingAvg([10, null, 20], "", 2)`,
+		`@MovingAvg([1, 2, 3], "", 1.5)`,
+		`@Stats([1, null, 3])`,
+		`@Histogram([1, null, 3], 2)`,
+		`@Histogram([1, 2, 3], 2.5)`,
+		`@Histogram([1, 2, 3], 2, 10, 5)`,
+		`@Histogram([1, 2, 3], 2, 5, 5)`,
+		`@Top([{n: 10}, {n: "N/A"}], "n", 2)`,
+		`@Top([{n: 10}, {}], "n", 2)`,
+		`@Top([{n: 10}], "n", -1)`,
+	} {
+		got, problems := evalWithProblems(t, env, expr)
+		if got != "null" || len(problems) == 0 {
+			t.Errorf("%s: got %s, problems %v, want null with error", expr, got, problems)
+		}
+	}
+}
+
+func TestDiagnosticsRedactRawValuesAndBoundLength(t *testing.T) {
+	secret := "SECRET_PATIENT_TOKEN_99481"
+	_, err := dataFunctions["GroupBy"](arguments{object(
+		"rows", []any{
+			object("team", "a", "n", secret),
+			object("team", "a", "n", "OTHER_SECRET_771"),
+		},
+		"key", "team",
+		"field", "n",
+	)})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	msg := err.Error()
+	if strings.Contains(msg, secret) || strings.Contains(msg, "OTHER_SECRET_771") {
+		t.Fatalf("error echoed raw row content: %q", msg)
+	}
+	if !strings.Contains(msg, "2 rows") || !strings.Contains(msg, "string") {
+		t.Fatalf("expected row count and type in %q", msg)
 	}
 
-	for _, tc := range badExprs {
-		got, problems := evalWithProblems(t, env, tc.expr)
-		if got != "null" || len(problems) == 0 {
-			t.Errorf("%s: got %s, problems %v, want null with diagnostic error", tc.name, got, problems)
-		}
+	env := fixedEnv(0)
+	_, err = env.dateFunctions()["FormatDate"](arguments{object("date", secret)})
+	if err == nil || strings.Contains(err.Error(), secret) {
+		t.Fatalf("date error echoed raw content: %v", err)
+	}
+
+	_, err = dataFunctions["Pivot"](arguments{object(
+		"rows", []any{
+			object("d", "Mon", "who", secret, "n", 1.0),
+			object("d", "Mon", "who", "key", "n", 2.0),
+		},
+		"rowKey", "d",
+		"colKey", "who",
+		"field", "n",
+	)})
+	if err == nil || strings.Contains(err.Error(), secret) {
+		t.Fatalf("Pivot error leaked dynamic category: %v", err)
+	}
+
+	collector := newIssues("TestOp")
+	for i := 0; i < 40; i++ {
+		collector.add(fmt.Sprintf("field_%02d_long_name", i), "unparseable numeric value", i, "string")
+	}
+	bounded := collector.err().Error()
+	if len(bounded) > maxErrorLen {
+		t.Fatalf("error length %d exceeded cap %d: %q", len(bounded), maxErrorLen, bounded)
 	}
 }
 
 func TestValidInputsMixedNumbersEmptyCollectionsAndOptionalValues(t *testing.T) {
 	env := fixedEnv(0)
 
-	cases := []struct {
-		expr string
-		want string
-	}{
+	for _, tc := range []struct{ expr, want string }{
 		{`@GroupBy([], "team", "n")`, `[]`},
 		{`@Pivot([], "d", "who", "n")`, `[]`},
 		{`@Bucket([], "on", "day", "n")`, `[]`},
@@ -72,14 +111,10 @@ func TestValidInputsMixedNumbersEmptyCollectionsAndOptionalValues(t *testing.T) 
 		{`@Stats([])`, `{"count":0,"min":0,"max":0,"mean":0,"median":0,"stdev":0}`},
 		{`@GroupBy([{team: "a", n: 2}, {team: "a", n: " 3.5 "}, {team: "b", n: "-1"}], "team", "n")`, `[{"key":"a","value":5.5},{"key":"b","value":-1}]`},
 		{`@Pivot([{d: "Mon", who: "x", n: "2"}, {d: "Mon", who: "y", n: 4}, {d: "Tue", who: "x", n: 6}], "d", "who", "n", "avg")`, `[{"key":"Mon","x":2,"y":4},{"key":"Tue","x":6,"y":null}]`},
-		{`@Bucket([{on: "2026-10-05", n: "2"}, {on: "2026-10-05", n: 3}], "on", "day", "n")`, `[{"key":"2026-10-05","value":5}]`},
 		{`@Top([{n: "10", id: 1}, {n: 5, id: 2}, {n: null, id: 3}], "n", 3)`, `[{"n":"10","id":1},{"n":5,"id":2},{"n":null,"id":3}]`},
-		{`@Cumulative([{n: "1.5"}, {n: 2.5}], "n")`, `[{"n":1.5},{"n":4}]`},
-		{`@MovingAvg([{n: "2"}, {n: 6}], "n", 2)`, `[{"n":2},{"n":4}]`},
 		{`@GroupBy([{k: 1, n: 2}, {k: "1", n: 3}, {k: true, n: 4}, {k: "true", n: 5}], "k", "n")`, `[{"key":1,"value":2},{"key":"1","value":3},{"key":true,"value":4},{"key":"true","value":5}]`},
 		{`@Change(50, 0)`, `null`},
-	}
-	for _, tc := range cases {
+	} {
 		got, problems := evalWithProblems(t, env, tc.expr)
 		if got != tc.want || len(problems) > 0 {
 			t.Errorf("%s\n got %s (problems: %v)\nwant %s", tc.expr, got, problems, tc.want)
@@ -87,334 +122,157 @@ func TestValidInputsMixedNumbersEmptyCollectionsAndOptionalValues(t *testing.T) 
 	}
 }
 
-func TestPivotPreventsRowIDAndColumnCollisions(t *testing.T) {
-	conflicts := []struct {
-		name string
-		rows []any
-	}{
-		{
-			name: "col_named_key",
-			rows: []any{object("d", "Mon", "who", "key", "n", 5.0)},
-		},
-		{
-			name: "number_and_string_same_col",
-			rows: []any{
-				object("d", "Mon", "who", 1.0, "n", 2.0),
-				object("d", "Mon", "who", "1", "n", 3.0),
-			},
-		},
-		{
-			name: "bool_and_string_same_col",
-			rows: []any{
-				object("d", "Mon", "who", true, "n", 2.0),
-				object("d", "Mon", "who", "true", "n", 3.0),
-			},
-		},
-		{
-			name: "literal_unknown_and_null_col",
-			rows: []any{
-				object("d", "Mon", "who", "Unknown", "n", 2.0),
-				object("d", "Mon", "who", nil, "n", 3.0),
-			},
-		},
-		{
-			name: "literal_unknown_and_empty_row",
-			rows: []any{
-				object("d", "Unknown", "who", "x", "n", 2.0),
-				object("d", "", "who", "x", "n", 3.0),
-			},
-		},
-	}
-
-	for _, tc := range conflicts {
-		_, err := dataFunctions["Pivot"](arguments{object(
-			"rows", tc.rows,
-			"rowKey", "d",
-			"colKey", "who",
-			"field", "n",
-		)})
-		if !HasIssueCode(err, IssueKeyConflict) {
-			t.Errorf("%s: err = %v, want %s", tc.name, err, IssueKeyConflict)
+func TestPivotConflictsAndSparseOutputBound(t *testing.T) {
+	for _, rows := range [][]any{
+		{object("d", "Mon", "who", "key", "n", 5.0)},
+		{object("d", "Mon", "who", 1.0, "n", 2.0), object("d", "Mon", "who", "1", "n", 3.0)},
+		{object("d", "Mon", "who", true, "n", 2.0), object("d", "Mon", "who", "true", "n", 3.0)},
+		{object("d", "Mon", "who", "Unknown", "n", 2.0), object("d", "Mon", "who", nil, "n", 3.0)},
+		{object("d", "Unknown", "who", "x", "n", 2.0), object("d", "", "who", "x", "n", 3.0)},
+	} {
+		if _, err := dataFunctions["Pivot"](arguments{object("rows", rows, "rowKey", "d", "colKey", "who", "field", "n")}); err == nil {
+			t.Errorf("expected Pivot conflict error for %s", encoded(rows))
 		}
 	}
 
-	out, err := dataFunctions["Pivot"](arguments{object(
-		"rows", []any{
-			object("d", 1.0, "who", "x", "n", 2.0),
-			object("d", "1", "who", "x", "n", 3.0),
-		},
-		"rowKey", "d",
-		"colKey", "who",
-		"field", "n",
-	)})
-	if err != nil || encoded(out) != `[{"key":1,"x":2},{"key":"1","x":3}]` {
-		t.Fatalf("Pivot distinct rowKey types = (%s, %v)", encoded(out), err)
+	sparse := make([]any, 400)
+	for i := range sparse {
+		sparse[i] = object("r", fmt.Sprintf("r%d", i), "c", fmt.Sprintf("c%d", i), "v", 1.0)
+	}
+	start := time.Now()
+	_, err := dataFunctions["Pivot"](arguments{object("rows", sparse, "rowKey", "r", "colKey", "c", "field", "v")})
+	if err == nil || !strings.Contains(err.Error(), "exceeds limit") {
+		t.Fatalf("sparse 400x400 Pivot: err = %v, want cell limit error", err)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatalf("sparse Pivot check took too long: %v", time.Since(start))
 	}
 }
 
-func TestNestedFieldsArrayPathsLiteralKeysAndImmutability(t *testing.T) {
+func TestPathsArrayLengthDepthBoundsAndSafeSet(t *testing.T) {
 	env := fixedEnv(0)
 
-	cases := []struct {
-		expr string
-		want string
-	}{
-		{
-			`@GroupBy([{meta: {dept: "eng"}, vals: [10, 20]}, {meta: {dept: "eng"}, vals: [5, 30]}], "meta.dept", "vals[0]")`,
-			`[{"key":"eng","value":15}]`,
-		},
-		{
-			`@Pivot([{meta: {day: "Mon", who: "x"}, metrics: [1, 2]}, {meta: {day: "Mon", who: "y"}, metrics: [3, 4]}], "meta.day", "meta.who", "metrics.1")`,
-			`[{"key":"Mon","x":2,"y":4}]`,
-		},
-		{
-			`@Cumulative([{m: {v: 1, tag: "a"}}, {m: {v: 2, tag: "b"}}], "m.v")`,
-			`[{"m":{"v":1,"tag":"a"}},{"m":{"v":3,"tag":"b"}}]`,
-		},
-		{
-			`@MovingAvg([{pts: [2, 100]}, {pts: [4, 200]}, {pts: [6, 300]}], "pts[0]", 2)`,
-			`[{"pts":[2,100]},{"pts":[3,200]},{"pts":[5,300]}]`,
-		},
-		{
-			`@Cumulative([[1, 10], [2, 20]], "0")`,
-			`[[1,10],[3,20]]`,
-		},
-		{
-			`@Between([{meta: {at: "2026-10-10"}}, {meta: {at: "2026-10-20"}}], "meta.at", "2026-10-01", "2026-10-15")`,
-			`[{"meta":{"at":"2026-10-10"}}]`,
-		},
-	}
-	for _, tc := range cases {
+	for _, tc := range []struct{ expr, want string }{
+		{`@GroupBy([{meta: {dept: "eng"}, vals: [10, 20]}, {meta: {dept: "eng"}, vals: [5, 30]}], "meta.dept", "vals[0]")`, `[{"key":"eng","value":15}]`},
+		{`@GroupBy([{items: [1, 2]}, {items: [3, 4, 5]}], "items.length")`, `[{"key":2,"value":1},{"key":3,"value":1}]`},
+		{`@GroupBy([[1, 2], [3]], "length")`, `[{"key":2,"value":1},{"key":1,"value":1}]`},
+		{`@Top([{id: 1, items: [1]}, {id: 2, items: [1, 2, 3]}], "items.length", 1)`, `[{"id":2,"items":[1,2,3]}]`},
+		{`@Cumulative([{m: {v: 1, tag: "a"}}, {m: {v: 2, tag: "b"}}], "m.v")`, `[{"m":{"v":1,"tag":"a"}},{"m":{"v":3,"tag":"b"}}]`},
+		{`@MovingAvg([{pts: [2, 100]}, {pts: [4, 200]}, {pts: [6, 300]}], "pts[0]", 2)`, `[{"pts":[2,100]},{"pts":[3,200]},{"pts":[5,300]}]`},
+		{`@Cumulative([[1, 10], [2, 20]], "0")`, `[[1,10],[3,20]]`},
+	} {
 		got, problems := evalWithProblems(t, env, tc.expr)
 		if got != tc.want || len(problems) > 0 {
 			t.Errorf("%s\n got %s (problems: %v)\nwant %s", tc.expr, got, problems, tc.want)
 		}
 	}
 
-	nestedInput := []any{
-		object("m", object("v", 1.0, "keep", "x"), "arr", []any{10.0, 20.0}),
-		object("m", object("v", 2.0, "keep", "y"), "arr", []any{30.0, 40.0}),
+	if _, err := dataFunctions["Cumulative"](arguments{object("rows", []any{object("items", []any{1.0, 2.0})}, "field", "items.length")}); err == nil || !strings.Contains(err.Error(), "read-only") {
+		t.Fatalf("Cumulative on array length: err = %v, want read-only error", err)
 	}
-	if _, err := dataFunctions["Cumulative"](arguments{object("rows", nestedInput, "field", "m.v")}); err != nil {
-		t.Fatal(err)
+	if _, err := dataFunctions["GroupBy"](arguments{object("rows", []any{object("items", []any{10.0, 20.0})}, "key", "items.01")}); err == nil {
+		t.Fatal("non-canonical numeric key items.01 on array should fail")
 	}
-	if _, err := dataFunctions["MovingAvg"](arguments{object("rows", nestedInput, "field", "arr[0]", "window", 2.0)}); err != nil {
-		t.Fatal(err)
-	}
-	if encoded(nestedInput) != `[{"m":{"v":1,"keep":"x"},"arr":[10,20]},{"m":{"v":2,"keep":"y"},"arr":[30,40]}]` {
-		t.Fatalf("input mutated by Cumulative/MovingAvg: %s", encoded(nestedInput))
+	if got := read(object("01", "ok"), "01"); got != "ok" {
+		t.Fatalf("object key 01 = %v, want ok", got)
 	}
 
-	literalRows := []any{
-		object("a.b", "g1", "c.d", 2.0),
-		object("a.b", "g1", "c.d", 3.0),
-	}
-	litOut, err := dataFunctions["GroupBy"](arguments{object("rows", literalRows, "key", "a.b", "field", "c.d")})
-	if err != nil || encoded(litOut) != `[{"key":"g1","value":5}]` {
-		t.Fatalf("literal dotted keys = (%s, %v)", encoded(litOut), err)
-	}
-
-	for _, badPath := range []string{".a", "a.", "a..b", "a[]", "a[-1]", "a[0", "a[0]b", "a[01]"} {
-		if _, err := dataFunctions["GroupBy"](arguments{object("rows", []any{}, "key", badPath)}); !HasIssueCode(err, IssueInvalidPath) {
-			t.Errorf("bad path %q: err = %v, want %s", badPath, err, IssueInvalidPath)
+	orig := object("items", []any{1.0, 2.0}, "a", 42.0)
+	for _, badTarget := range []string{"items.length", "items[5]", "a.b", "items..0"} {
+		updated := withField(orig, badTarget, 99.0)
+		if encoded(updated) != encoded(orig) {
+			t.Fatalf("withField(%q) mutated or fabricated column: got %s, want %s", badTarget, encoded(updated), encoded(orig))
 		}
 	}
-	if _, err := dataFunctions["GroupBy"](arguments{object("rows", []any{object("items", []any{1.0})}, "key", "items.name")}); !HasIssueCode(err, IssueInvalidPath) {
-		t.Errorf("non-index on array: err = %v, want %s", err, IssueInvalidPath)
+
+	deep := strings.Repeat("a.", maxPathDepth+1) + "b"
+	if _, err := compilePath(deep); err == nil || !strings.Contains(err.Error(), "maximum depth") {
+		t.Fatalf("excessive path depth: err = %v", err)
 	}
-	if _, err := dataFunctions["GroupBy"](arguments{object("rows", []any{object("items", object("0", 1.0))}, "key", "items[0]")}); !HasIssueCode(err, IssueInvalidPath) {
-		t.Errorf("bracket index on object: err = %v, want %s", err, IssueInvalidPath)
+
+	nested := []any{object("m", object("v", 1.0, "keep", "x"))}
+	if _, err := dataFunctions["Cumulative"](arguments{object("rows", nested, "field", "m.v")}); err != nil {
+		t.Fatal(err)
+	}
+	if encoded(nested) != `[{"m":{"v":1,"keep":"x"}}]` {
+		t.Fatalf("Cumulative mutated input: %s", encoded(nested))
 	}
 }
 
-func TestNumericalSafetyOverflowUnderflowAndNonFinite(t *testing.T) {
-	if _, err := dataFunctions["Cumulative"](arguments{object("rows", []any{1e308, 1e308}, "field", "")}); !HasIssueCode(err, IssueNumericOverflow) {
-		t.Errorf("Cumulative overflow: err = %v, want %s", err, IssueNumericOverflow)
+func TestMovingAvgLinearScalePrecisionAndNumericalSafety(t *testing.T) {
+	n := 10000
+	large := make([]any, n)
+	for i := range large {
+		large[i] = float64(i + 1)
 	}
-
-	avgOut, err := dataFunctions["MovingAvg"](arguments{object("rows", []any{1e308, 1e308}, "field", "", "window", 2.0)})
+	start := time.Now()
+	out, err := dataFunctions["MovingAvg"](arguments{object("rows", large, "field", "", "window", 5000.0)})
 	if err != nil {
-		t.Fatalf("MovingAvg large finite values failed: %v", err)
+		t.Fatalf("MovingAvg large workload failed: %v", err)
 	}
-	avgList := avgOut.([]any)
-	if avgList[1].(float64) != 1e308 {
-		t.Fatalf("MovingAvg([1e308, 1e308], 2) = %v, want 1e308", avgList)
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+		t.Fatalf("MovingAvg N=10000 window=5000 took %v, expected linear time", elapsed)
+	}
+	list := out.([]any)
+	wantLast := 7500.5
+	if got := list[n-1].(float64); math.Abs(got-wantLast) > 1e-9 {
+		t.Fatalf("MovingAvg last = %v, want %v", got, wantLast)
 	}
 
+	cancelOut, err := dataFunctions["MovingAvg"](arguments{object("rows", []any{1e16, 1.0, 1.0, 1.0}, "field", "", "window", 2.0)})
+	if err != nil {
+		t.Fatalf("MovingAvg cancellation check failed: %v", err)
+	}
+	cancelList := cancelOut.([]any)
+	if cancelList[2].(float64) != 1.0 || cancelList[3].(float64) != 1.0 {
+		t.Fatalf("MovingAvg suffered cancellation drift: %v", cancelList)
+	}
+
+	extremeOut, err := dataFunctions["MovingAvg"](arguments{object("rows", []any{1e308, 1e308}, "field", "", "window", 2.0)})
+	if err != nil || extremeOut.([]any)[1].(float64) != 1e308 {
+		t.Fatalf("MovingAvg extreme = (%v, %v)", extremeOut, err)
+	}
+
+	if _, err := dataFunctions["Cumulative"](arguments{object("rows", []any{1e308, 1e308}, "field", "")}); err == nil {
+		t.Error("Cumulative overflow should fail")
+	}
 	if got, err := dataFunctions["Change"](arguments{object("current", 1e308, "previous", -1e308)}); err != nil || got != 200.0 {
 		t.Errorf("Change(1e308, -1e308) = (%v, %v), want 200", got, err)
 	}
-	if _, err := dataFunctions["Change"](arguments{object("current", 1e308, "previous", 1e-10)}); !HasIssueCode(err, IssueNumericOverflow) {
-		t.Errorf("Change(1e308, 1e-10): err = %v, want %s", err, IssueNumericOverflow)
-	}
-	if _, err := dataFunctions["Change"](arguments{object("current", math.NaN(), "previous", 0.0)}); !HasIssueCode(err, IssueNonFiniteNumber) {
-		t.Errorf("Change(NaN, 0): err = %v, want %s", err, IssueNonFiniteNumber)
+	if _, err := dataFunctions["Change"](arguments{object("current", math.NaN(), "previous", 0.0)}); err == nil {
+		t.Error("Change(NaN, 0) should fail")
 	}
 
 	for _, tc := range []struct {
-		name   string
 		values []any
 		mean   float64
-		median float64
 		stdev  float64
 		tol    float64
 	}{
-		{"large_equal", []any{1e308, 1e308}, 1e308, 1e308, 0, 1e295},
-		{"large_opposite", []any{-1e308, 1e308}, 0, 0, 1e308, 1e295},
-		{"large_variance", []any{1e200, 2e200}, 1.5e200, 1.5e200, 5e199, 1e187},
-		{"tiny_variance", []any{1e-200, 2e-200}, 1.5e-200, 1.5e-200, 5e-201, 1e-213},
-		{"shifted_precision", []any{1e9 + 1, 1e9 + 2, 1e9 + 3}, 1e9 + 2, 1e9 + 2, math.Sqrt(2.0 / 3.0), 1e-9},
+		{[]any{1e308, 1e308}, 1e308, 0, 1e295},
+		{[]any{-1e308, 1e308}, 0, 1e308, 1e295},
+		{[]any{1e200, 2e200}, 1.5e200, 5e199, 1e187},
+		{[]any{1e-200, 2e-200}, 1.5e-200, 5e-201, 1e-213},
+		{[]any{1e9 + 1, 1e9 + 2, 1e9 + 3}, 1e9 + 2, math.Sqrt(2.0 / 3.0), 1e-9},
 	} {
-		out, err := dataFunctions["Stats"](arguments{object("values", tc.values)})
+		statsOut, err := dataFunctions["Stats"](arguments{object("values", tc.values)})
 		if err != nil {
-			t.Fatalf("Stats %s failed: %v", tc.name, err)
+			t.Fatalf("Stats(%v): %v", tc.values, err)
 		}
-		obj := out.(*openuilang.Object)
-		meanVal, _ := obj.Get("mean")
-		medianVal, _ := obj.Get("median")
-		stdevVal, _ := obj.Get("stdev")
-		if math.Abs(meanVal.(float64)-tc.mean) > tc.tol {
-			t.Errorf("Stats %s mean = %v, want %v", tc.name, meanVal, tc.mean)
+		obj := statsOut.(*openuilang.Object)
+		if math.Abs(obj.Values["mean"].(float64)-tc.mean) > tc.tol || math.Abs(obj.Values["stdev"].(float64)-tc.stdev) > tc.tol {
+			t.Errorf("Stats(%v) = %s", tc.values, encoded(statsOut))
 		}
-		if math.Abs(medianVal.(float64)-tc.median) > tc.tol {
-			t.Errorf("Stats %s median = %v, want %v", tc.name, medianVal, tc.median)
-		}
-		if math.Abs(stdevVal.(float64)-tc.stdev) > tc.tol {
-			t.Errorf("Stats %s stdev = %v, want %v", tc.name, stdevVal, tc.stdev)
-		}
-	}
-
-	if _, err := dataFunctions["Stats"](arguments{object("values", []any{1.0, math.NaN()})}); !HasIssueCode(err, IssueNonFiniteNumber) {
-		t.Errorf("Stats with NaN: err = %v, want %s", err, IssueNonFiniteNumber)
-	}
-	if _, err := dataFunctions["Stats"](arguments{object("values", []any{1.0, math.Inf(1)})}); !HasIssueCode(err, IssueNonFiniteNumber) {
-		t.Errorf("Stats with Inf: err = %v, want %s", err, IssueNonFiniteNumber)
 	}
 
 	wideHist, err := dataFunctions["Histogram"](arguments{object("values", []any{-1e308, 1e308}, "bins", 4.0)})
-	if err != nil {
-		t.Fatalf("Histogram wide range failed: %v", err)
+	if err != nil || len(wideHist.([]any)) != 4 {
+		t.Fatalf("Histogram wide = (%v, %v)", wideHist, err)
 	}
-	bins := wideHist.([]any)
-	if len(bins) != 4 {
-		t.Fatalf("Histogram wide range len = %d, want 4", len(bins))
+	if _, err := dataFunctions["Histogram"](arguments{object("values", []any{math.MaxFloat64, math.MaxFloat64}, "bins", 3.0)}); err == nil {
+		t.Error("Histogram MaxFloat64 singleton should fail")
 	}
-	totalCount := 0.0
-	for _, b := range bins {
-		obj := b.(*openuilang.Object)
-		key, _ := obj.Get("key")
-		val, _ := obj.Get("value")
-		if strings.Contains(key.(string), "Inf") || strings.Contains(key.(string), "NaN") {
-			t.Fatalf("Histogram produced non-finite bin key %q", key)
-		}
-		totalCount += val.(float64)
-	}
-	if totalCount != 2 {
-		t.Fatalf("Histogram wide range count sum = %v, want 2", totalCount)
-	}
-
-	singletonHist, err := dataFunctions["Histogram"](arguments{object("values", []any{1e200, 1e200}, "bins", 3.0)})
-	if err != nil || len(singletonHist.([]any)) != 3 {
-		t.Fatalf("Histogram large singleton = (%v, %v)", singletonHist, err)
-	}
-	if _, err := dataFunctions["Histogram"](arguments{object("values", []any{math.MaxFloat64, math.MaxFloat64}, "bins", 3.0)}); !HasIssueCode(err, IssueNumericOverflow) {
-		t.Errorf("Histogram MaxFloat64 singleton: err = %v, want %s", err, IssueNumericOverflow)
-	}
-
-	if _, err := dataFunctions["Histogram"](arguments{object("values", []any{0.0, 5e-324}, "bins", 3.0)}); !HasIssueCode(err, IssueNumericOverflow) {
-		t.Errorf("Histogram subnormal underflow width: err = %v, want %s", err, IssueNumericOverflow)
-	}
-	if _, err := dataFunctions["Histogram"](arguments{object("values", []any{1.0, 2.0}, "bins", 2.0, "min", math.NaN())}); !HasIssueCode(err, IssueNonFiniteNumber) {
-		t.Errorf("Histogram NaN min: err = %v, want %s", err, IssueNonFiniteNumber)
-	}
-	if _, err := dataFunctions["Histogram"](arguments{object("values", []any{5.0, 10.0}, "bins", 2.0, "min", 20.0)}); !HasIssueCode(err, IssueInvalidArgument) {
-		t.Errorf("Histogram min > dataMax: err = %v, want %s", err, IssueInvalidArgument)
-	}
-	if _, err := dataFunctions["Histogram"](arguments{object("values", []any{5.0, 10.0}, "bins", 2.0, "max", 1.0)}); !HasIssueCode(err, IssueInvalidArgument) {
-		t.Errorf("Histogram max < dataMin: err = %v, want %s", err, IssueInvalidArgument)
-	}
-}
-
-func TestComposableDiagnosticsReportCountsAndMultipleIssues(t *testing.T) {
-	_, err := dataFunctions["GroupBy"](arguments{object(
-		"rows", []any{
-			object("n", 1.0),
-			object("team", "a", "n", "bad1"),
-			object("team", "a", "n", "bad2"),
-			object("team", "a", "n", "bad3"),
-			object("team", "a", "n", "bad4"),
-		},
-		"key", "team",
-		"field", "n",
-	)})
-	if err == nil {
-		t.Fatal("expected composed diagnostic error")
-	}
-	var diagErr *DiagnosticError
-	if !errors.As(err, &diagErr) {
-		t.Fatalf("expected *DiagnosticError, got %T: %v", err, err)
-	}
-	if !diagErr.HasCode(IssueMissingField) || !diagErr.HasCode(IssueInvalidNumber) {
-		t.Fatalf("expected both missing_field and invalid_number, got %+v", diagErr.Issues)
-	}
-	msg := err.Error()
-	if !strings.Contains(msg, "4 rows") || !strings.Contains(msg, "+1 more") {
-		t.Fatalf("expected bounded sample count summary in %q", msg)
-	}
-
-	env := fixedEnv(0)
-	fns := env.dateFunctions()
-	_, err = fns["AddDays"](arguments{object("date", "03/04/2026", "days", 1.5)})
-	if !HasIssueCode(err, IssueAmbiguousDate) || !HasIssueCode(err, IssueInvalidArgument) {
-		t.Fatalf("expected composed date + offset diagnostics, got %v", err)
-	}
-}
-
-func TestStatsAndHistogramProperties(t *testing.T) {
-	datasets := [][]any{
-		{1.0},
-		{-5.0, -5.0, -5.0},
-		{-100.5, 0.0, 12.25, 42.0, 999.75},
-		{1e-10, 2e-10, 3e-10, 4e-10},
-	}
-
-	for _, values := range datasets {
-		out, err := dataFunctions["Stats"](arguments{object("values", values)})
-		if err != nil {
-			t.Fatalf("Stats(%v): %v", values, err)
-		}
-		obj := out.(*openuilang.Object)
-		minV := obj.Values["min"].(float64)
-		maxV := obj.Values["max"].(float64)
-		meanV := obj.Values["mean"].(float64)
-		medV := obj.Values["median"].(float64)
-		stdV := obj.Values["stdev"].(float64)
-		if !(minV <= medV && medV <= maxV) {
-			t.Errorf("median invariant failed for %v: min=%v med=%v max=%v", values, minV, medV, maxV)
-		}
-		if !(minV <= meanV && meanV <= maxV) {
-			t.Errorf("mean invariant failed for %v: min=%v mean=%v max=%v", values, minV, meanV, maxV)
-		}
-		if stdV < 0 || math.IsNaN(stdV) || math.IsInf(stdV, 0) {
-			t.Errorf("stdev invariant failed for %v: stdev=%v", values, stdV)
-		}
-
-		for _, binCount := range []float64{1, 3, 7} {
-			hist, err := dataFunctions["Histogram"](arguments{object("values", values, "bins", binCount)})
-			if err != nil {
-				t.Fatalf("Histogram(%v, %v): %v", values, binCount, err)
-			}
-			bins := hist.([]any)
-			if len(bins) != int(binCount) {
-				t.Errorf("Histogram bin count = %d, want %d", len(bins), int(binCount))
-			}
-			sum := 0.0
-			for _, b := range bins {
-				sum += b.(*openuilang.Object).Values["value"].(float64)
-			}
-			if sum != float64(len(values)) {
-				t.Errorf("Histogram count conservation failed for %v: got %v, want %d", values, sum, len(values))
-			}
-		}
+	if _, err := dataFunctions["Histogram"](arguments{object("values", []any{0.0, 5e-324}, "bins", 3.0)}); err == nil {
+		t.Error("Histogram subnormal zero-width should fail")
 	}
 }

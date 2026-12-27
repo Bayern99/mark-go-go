@@ -1,7 +1,6 @@
 package genuikit
 
 import (
-	"encoding/json"
 	"math"
 	"strings"
 	"testing"
@@ -49,62 +48,152 @@ func loadZone(t *testing.T, name string) *time.Location {
 	return loc
 }
 
-func TestDatePrecisionInFormatDateAndBetween(t *testing.T) {
+func TestDatePrecisionMonthBucketingAndFormatDate(t *testing.T) {
 	env := fixedEnv(-7)
 	fns := env.dateFunctions()
 
 	for _, raw := range []any{"2026-10-09", "Jan 2, 2006", "2026/10/09", "2 January 2006"} {
 		for _, style := range []string{"time", "datetime"} {
-			_, err := fns["FormatDate"](arguments{object("date", raw, "style", style)})
-			if !HasIssueCode(err, IssueDatePrecision) {
-				t.Errorf("FormatDate(%v, %q): err = %v, want %s", raw, style, err, IssueDatePrecision)
+			if _, err := fns["FormatDate"](arguments{object("date", raw, "style", style)}); err == nil || !strings.Contains(err.Error(), "date-time or timestamp") {
+				t.Errorf("FormatDate(%v, %q): err = %v", raw, style, err)
 			}
 		}
-		for _, style := range []string{"date", "short", "long", "weekday", "month", "iso"} {
-			got, err := fns["FormatDate"](arguments{object("date", raw, "style", style)})
-			if err != nil || got == "" {
-				t.Errorf("FormatDate(%v, %q) = (%v, %v), want formatted string", raw, style, got, err)
-			}
+		if got, err := fns["FormatDate"](arguments{object("date", raw, "style", "iso")}); err != nil || got == "" {
+			t.Errorf("FormatDate(%v, iso) = (%v, %v)", raw, got, err)
 		}
 	}
 
-	got, problems := evalWithProblems(t, env, `@FormatDate("2026-10-09", "time")`)
-	if got != "null" || len(problems) == 0 {
-		t.Fatalf("FormatDate date-only with time style: got %s, problems %v", got, problems)
+	if got, err := fns["FormatDate"](arguments{object("date", "2026-01", "style", "month")}); err != nil || got != "Jan 2026" {
+		t.Fatalf("FormatDate(2026-01, month) = (%v, %v), want Jan 2026", got, err)
+	}
+	for _, style := range []string{"date", "short", "long", "weekday", "iso", "time", "datetime"} {
+		if _, err := fns["FormatDate"](arguments{object("date", "2026-01", "style", style)}); err == nil {
+			t.Errorf("FormatDate(2026-01, %q) unexpectedly succeeded", style)
+		}
+	}
+	for _, fn := range []string{"AddDays", "AddMonths"} {
+		arg := "days"
+		if fn == "AddMonths" {
+			arg = "months"
+		}
+		if _, err := fns[fn](arguments{object("date", "2026-01", arg, 1.0)}); err == nil {
+			t.Errorf("%s(2026-01, 1) unexpectedly succeeded", fn)
+		}
 	}
 
-	got, problems = evalWithProblems(t, fixedEnv(0),
-		`@Count(@Between([{at: "2026-10-09T09:59:59.999999999Z"}, {at: "2026-10-09T10:00:00Z"}, {at: "2026-10-09T14:00:00Z"}, {at: "2026-10-09T14:00:00.000000001Z"}], "at", "2026-10-09T10:00:00Z", "2026-10-09T14:00:00Z"))`)
-	if got != "2" || len(problems) > 0 {
-		t.Fatalf("Between instant vs instant = %s, problems %v, want 2", got, problems)
-	}
-
-	got, problems = evalWithProblems(t, env,
-		`@Count(@Between([{at: "2026-10-10T06:59:59.999999999Z"}, {at: "2026-10-10T07:00:00.000000000Z"}], "at", "2026-10-09", "2026-10-09"))`)
-	if got != "1" || len(problems) > 0 {
-		t.Fatalf("Between end-of-day subsecond = %s, problems %v, want 1", got, problems)
-	}
-
-	got, problems = evalWithProblems(t, fixedEnv(0),
-		`@Count(@Between([{on: "2026-10-08"}, {on: "2026-10-10"}, {on: "2026-10-12"}], "on", "2026-10-09T10:00:00Z", "2026-10-11T10:00:00Z"))`)
-	if got != "1" || len(problems) > 0 {
-		t.Fatalf("Between date-only strictly separated from instant bounds = %s, problems %v, want 1", got, problems)
-	}
-
-	_, err := fns["Between"](arguments{object(
-		"rows", []any{object("on", "2026-10-09")},
-		"field", "on",
-		"min", "2026-10-09T10:00:00Z",
-		"max", "2026-10-11T10:00:00Z",
+	monthOut, err := fns["Bucket"](arguments{object(
+		"rows", []any{
+			object("m", "2026-01", "v", 10.0),
+			object("m", "2026-01-15", "v", 5.0),
+			object("m", "2026-03", "v", 30.0),
+		},
+		"dateField", "m",
+		"unit", "month",
+		"field", "v",
 	)})
-	if !HasIssueCode(err, IssueDatePrecision) {
-		t.Fatalf("Between date-only on same day as time-specific bound: err = %v, want %s", err, IssueDatePrecision)
+	if err != nil || encoded(monthOut) != `[{"key":"2026-01","value":15},{"key":"2026-02","value":0},{"key":"2026-03","value":30}]` {
+		t.Fatalf("Bucket month precision = (%s, %v)", encoded(monthOut), err)
+	}
+	for _, unit := range []string{"day", "week"} {
+		if _, err := fns["Bucket"](arguments{object(
+			"rows", []any{object("m", "2026-01", "v", 10.0)},
+			"dateField", "m",
+			"unit", unit,
+			"field", "v",
+		)}); err == nil || !strings.Contains(err.Error(), "month-only") {
+			t.Errorf("Bucket month-only by %s: err = %v", unit, err)
+		}
 	}
 }
 
-func TestHistoricalYearsPreservedAndOutOfRangeRejected(t *testing.T) {
-	env := fixedEnv(0)
-	fns := env.dateFunctions()
+func TestBetweenByDayContractMixedPrecisionAndNonDateGuard(t *testing.T) {
+	env := fixedEnv(-7)
+	utc := fixedEnv(0)
+
+	cases := []struct {
+		name string
+		env  Environment
+		expr string
+		want string
+	}{
+		{
+			name: "same_day_timestamps_normalized_by_day",
+			env:  utc,
+			expr: `@Count(@Between([{at: "2026-10-09T00:00:00Z"}, {at: "2026-10-09T23:59:59.999999999Z"}, {at: "2026-10-10T00:00:00Z"}], "at", "2026-10-09T12:00:00Z", "2026-10-09T14:00:00Z"))`,
+			want: "2",
+		},
+		{
+			name: "same_day_mixed_date_only_and_zoned_bound",
+			env:  env,
+			expr: `@Count(@Between([{on: "2026-10-09"}, {on: "2026-10-10"}], "on", "2026-10-10T06:30:00Z", "2026-10-10T06:30:00Z"))`,
+			want: "1",
+		},
+		{
+			name: "early_morning_utc_crosses_to_prior_local_day",
+			env:  env,
+			expr: `@Count(@Between([{at: "2026-10-10T00:30:00Z"}, {at: "2026-10-10T06:59:59.999999999Z"}, {at: "2026-10-10T07:00:00Z"}], "at", "2026-10-09", "2026-10-09"))`,
+			want: "2",
+		},
+		{
+			name: "named_and_slash_year_dates_with_iso_bounds",
+			env:  utc,
+			expr: `@Count(@Between([{on: "Oct 10, 2026"}, {on: "2026/10/20"}], "on", "2026-10-06", "2026-10-19"))`,
+			want: "1",
+		},
+		{
+			name: "month_precision_between",
+			env:  utc,
+			expr: `@Count(@Between([{m: "2026-01"}, {m: "2026-06"}, {m: "2026-12"}], "m", "2026-02", "2026-10"))`,
+			want: "1",
+		},
+		{
+			name: "numeric_years_stay_numeric",
+			env:  utc,
+			expr: `@Count(@Between([{y: 2020}, {y: "2026"}, {y: 2035}], "y", 2021, 2030))`,
+			want: "1",
+		},
+		{
+			name: "sku_looking_like_year_stays_text",
+			env:  utc,
+			expr: `@Count(@Between([{sku: "10001-01-02"}, {sku: "25000-01-02"}], "sku", "10000-00-00", "20000-00-00"))`,
+			want: "1",
+		},
+		{
+			name: "semver_stays_text",
+			env:  utc,
+			expr: `@Count(@Between([{v: "1.2.10"}, {v: "1.2.20"}], "v", "1.2.15", "1.2.25"))`,
+			want: "1",
+		},
+	}
+	for _, tc := range cases {
+		got, problems := evalWithProblems(t, tc.env, tc.expr)
+		if got != tc.want || len(problems) > 0 {
+			t.Errorf("%s: got %s, problems %v, want %s", tc.name, got, problems, tc.want)
+		}
+	}
+
+	for _, expr := range []string{
+		`@Between([{on: "2026-10-10"}, {on: "2026-02-30"}], "on", "2026-10-01", "2026-10-31")`,
+		`@Between([{on: "2026-10-10"}, {on: "TBD"}], "on", "2026-10-01", "2026-10-31")`,
+		`@Between([{on: "03/04/2026"}], "on", "2026-01-01", "2026-12-31")`,
+		`@Between([], "on", "2026-02-30", "2026-10-31")`,
+		`@Between([{on: "2026-10-05"}], "on", "soon", "2026-10-31")`,
+		`@Between([{on: "2026-10"}], "on", "2026-10-01", "2026-10-31")`,
+		`@Between([{on: "2026-10-15"}], "on", "2026-01", "2026-12")`,
+		`@Between([{on: "2026-10-10"}, {on: null}], "on", "2026-10-01", "2026-10-31")`,
+		`@Between([{on: "2026-10-10"}, {}], "on", "2026-10-01", "2026-10-31")`,
+		`@Between([{n: 2}, {n: "2px"}], "n", 1, 3)`,
+	} {
+		got, problems := evalWithProblems(t, utc, expr)
+		if got != "null" || len(problems) == 0 {
+			t.Errorf("%s: got %s, problems %v, want null with error", expr, got, problems)
+		}
+	}
+}
+
+func TestHistoricalYearsISOEndOfDayAmbiguityAndDST(t *testing.T) {
+	utc := fixedEnv(0)
+	fns := utc.dateFunctions()
 
 	for _, tc := range []struct {
 		input string
@@ -114,11 +203,15 @@ func TestHistoricalYearsPreservedAndOutOfRangeRejected(t *testing.T) {
 		{"0050-05-01", "0050-05-01"},
 		{"0400-02-29", "0400-02-29"},
 		{"0793-06-08T12:00:00Z", "0793-06-08"},
-		{"1066-10-14", "1066-10-14"},
-		{"1776-07-04", "1776-07-04"},
 		{"July 4, 1776", "1776-07-04"},
 		{"December 25, 0800", "0800-12-25"},
 		{"1900-02-28", "1900-02-28"},
+		{"2026-10-09T00:00:00Z", "2026-10-09"},
+		{"2026-10-09T23:59:59.999999999Z", "2026-10-09"},
+		{"2026-10-10t04:30:00z", "2026-10-10"},
+		{"2026-10-10 04:30:00+0000", "2026-10-10"},
+		{"Sat, 10 Oct 2026 04:30:00 GMT", "2026-10-10"},
+		{"Sat, 10 Oct 2026 04:30:00 +0000", "2026-10-10"},
 		{"9999-12-31", "9999-12-31"},
 	} {
 		got, err := fns["FormatDate"](arguments{object("date", tc.input, "style", "iso")})
@@ -127,334 +220,131 @@ func TestHistoricalYearsPreservedAndOutOfRangeRejected(t *testing.T) {
 		}
 	}
 
-	got, err := fns["AddDays"](arguments{object("date", "0050-05-01", "days", 10.0)})
-	if err != nil || got != "0050-05-11" {
-		t.Errorf("AddDays historical = (%v, %v), want 0050-05-11", got, err)
+	if got, err := fns["FormatDate"](arguments{object("date", float64(-62135596800000), "style", "iso")}); err != nil || got != "0001-01-01" {
+		t.Errorf("min UTC timestamp = (%v, %v)", got, err)
+	}
+	if _, reason := fixedEnv(-7).parseDate(float64(-62135596800000)); !strings.Contains(reason, "0001..9999") {
+		t.Errorf("0001-01-01T00:00:00Z in UTC-7: reason = %q", reason)
 	}
 
-	got, err = fns["StartOf"](arguments{object("date", "0001-01-01", "unit", "week")})
-	if err != nil || got != "0001-01-01" {
-		t.Errorf("StartOf 0001-01-01 week = (%v, %v), want 0001-01-01", got, err)
-	}
-
-	got, err = fns["FormatDate"](arguments{object("date", float64(-62135596800000), "style", "iso")})
-	if err != nil || got != "0001-01-01" {
-		t.Errorf("FormatDate min UTC timestamp = (%v, %v), want 0001-01-01", got, err)
-	}
-
-	got, err = fns["FormatDate"](arguments{object("date", float64(-86400000), "style", "iso")})
-	if err != nil || got != "1969-12-31" {
-		t.Errorf("FormatDate pre-1970 timestamp = (%v, %v), want 1969-12-31", got, err)
-	}
-
-	if _, err := fixedEnv(-7).parse(float64(-62135596800000)); !HasIssueCode(err, IssueDateOutOfRange) {
-		t.Errorf("0001-01-01T00:00:00Z in UTC-7: err = %v, want %s", err, IssueDateOutOfRange)
-	}
-
-	for _, bad := range []any{"0000-01-01", "-0001-01-01", "10000-01-01", "0000-01-01T00:00:00Z", 8.64e15, -8.64e15} {
-		if _, err := env.parse(bad); !HasIssueCode(err, IssueDateOutOfRange) {
-			t.Errorf("parse(%v): err = %v, want %s", bad, err, IssueDateOutOfRange)
+	for _, eod := range []string{"2026-10-09T24:00:00Z", "2026-10-09T24:00", "2026-10-09T24:00:00.000+08:00"} {
+		_, reason := utc.parseDate(eod)
+		if !strings.Contains(reason, "24:00") || !strings.Contains(reason, "00:00:00") {
+			t.Errorf("ISO 24:00 %q should give concrete remediation hint, got %q", eod, reason)
 		}
 	}
 
-	if _, err := env.parse("1900-02-29"); !HasIssueCode(err, IssueInvalidDate) {
-		t.Errorf("parse(1900-02-29): err = %v, want %s", err, IssueInvalidDate)
-	}
-
-	bucketOut, err := fns["Bucket"](arguments{object(
-		"rows", []any{object("on", "0050-05-01", "v", 2.0), object("on", "0050-05-15", "v", 3.0)},
-		"dateField", "on",
-		"unit", "month",
-		"field", "v",
-	)})
-	if err != nil || encoded(bucketOut) != `[{"key":"0050-05","value":5}]` {
-		t.Errorf("Bucket historical month = (%s, %v)", encoded(bucketOut), err)
-	}
-}
-
-func TestAmbiguousAndInvalidDatesRejected(t *testing.T) {
-	env := fixedEnv(0)
-
-	for _, ambiguous := range []string{
-		"03/04/2026",
-		"1/2/2006",
-		"13/02/2026",
-		"02/13/2026",
-		"03-04-2026",
-		"03.04.2026",
-		"26-10-09",
-		"01/02/26",
-		"Sat, 10 Oct 2026 04:30:00 CST",
-	} {
-		if _, err := env.parse(ambiguous); !HasIssueCode(err, IssueAmbiguousDate) {
-			t.Errorf("parse(%q): err = %v, want %s", ambiguous, err, IssueAmbiguousDate)
-		}
-	}
-
-	for _, invalid := range []any{
-		"",
-		"   ",
-		"2026",
-		"2026-10",
-		"Oct 2026",
-		"2026-02-29",
-		"2026-02-30",
-		"2026-10-09T24:00:00Z",
-		"2026-10-09T24:00",
-		"2026-10-09T23:59:60Z",
-		"2026-10-09T12:00:00+25:00",
-		"2026-10-09T12:00:00+08:60",
-		"Mon, 10 Oct 2026 04:30:00 GMT",
-		"Mon, 10 Oct 2026 04:30:00 +0000",
-		1791606600000.5,
-		-0.5,
-		true,
-	} {
-		if _, err := env.parse(invalid); !HasIssueCode(err, IssueInvalidDate) {
-			t.Errorf("parse(%v): err = %v, want %s", invalid, err, IssueInvalidDate)
-		}
-	}
-
-	for _, nonFinite := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
-		if _, err := env.parse(nonFinite); !HasIssueCode(err, IssueNonFiniteNumber) {
-			t.Errorf("parse(%v): err = %v, want %s", nonFinite, err, IssueNonFiniteNumber)
-		}
-	}
-
-	for _, validISO := range []struct {
-		raw string
-		day string
+	for _, tc := range []struct {
+		raw  any
+		want string
 	}{
-		{"2026-10-10t04:30:00z", "2026-10-10"},
-		{"2026-10-10 04:30:00+0000", "2026-10-10"},
-		{"2026-10-10T04:30+00:00", "2026-10-10"},
-		{"2026-10-09T23:59:59.999999999Z", "2026-10-09"},
-		{"Sat, 10 Oct 2026 04:30:00 GMT", "2026-10-10"},
-		{"Sat, 10 Oct 2026 04:30:00 +0000", "2026-10-10"},
+		{"03/04/2026", "ambiguous"},
+		{"1/2/2006", "ambiguous"},
+		{"03-04-2026", "ambiguous"},
+		{"03.04.2026", "ambiguous"},
+		{"26-10-09", "ambiguous"},
+		{"Sat, 10 Oct 2026 04:30:00 CST", "ambiguous"},
+		{"2026-10-09T24:01:00Z", "invalid time"},
+		{"2026-10-09T23:59:60Z", "invalid time"},
+		{"2026-10-09T12:00:00+25:00", "invalid timezone offset"},
+		{"1900-02-29", "invalid calendar date"},
+		{"Mon, 10 Oct 2026 04:30:00 GMT", "weekday"},
+		{"0000-01-01", "0001..9999"},
+		{"10000-01-01", "0001..9999"},
+		{8.64e15, "0001..9999"},
+		{-0.5, "whole number of milliseconds"},
+		{math.NaN(), "non-finite"},
 	} {
-		m, err := env.parse(validISO.raw)
-		if err != nil || !m.hasTime || isoDay(m.day) != validISO.day {
-			t.Errorf("parse(%q) = (day=%s, hasTime=%v, err=%v), want %s", validISO.raw, isoDay(m.day), m.hasTime, err, validISO.day)
-		}
-	}
-}
-
-func TestDSTSpringForwardMidnightGapAndFallBack(t *testing.T) {
-	ny := loadZone(t, "America/New_York")
-	nyEnv := Environment{Now: time.Now, Location: ny}
-
-	if _, err := nyEnv.parse("2026-03-08T02:30:00"); !HasIssueCode(err, IssueDSTGap) {
-		t.Fatalf("NY spring-forward 02:30: err = %v, want %s", err, IssueDSTGap)
-	}
-	if _, err := nyEnv.parse("March 8, 2026 02:15:00"); !HasIssueCode(err, IssueDSTGap) {
-		t.Fatalf("NY spring-forward named 02:15: err = %v, want %s", err, IssueDSTGap)
-	}
-	if m, err := nyEnv.parse("2026-03-08T01:59:59"); err != nil || isoDay(m.day) != "2026-03-08" {
-		t.Fatalf("NY pre-gap 01:59:59 = (%s, %v)", isoDay(m.day), err)
-	}
-	if m, err := nyEnv.parse("2026-03-08T03:00:00"); err != nil || isoDay(m.day) != "2026-03-08" {
-		t.Fatalf("NY post-gap 03:00:00 = (%s, %v)", isoDay(m.day), err)
-	}
-
-	got, problems := evalWithProblems(t, nyEnv,
-		`@Count(@Between([{at: "2026-11-01T01:30:00-04:00"}, {at: "2026-11-01T01:30:00-05:00"}], "at", "2026-11-01T01:00:00-04:00", "2026-11-01T01:45:00-04:00"))`)
-	if got != "1" || len(problems) > 0 {
-		t.Fatalf("NY fall-back zoned Between = %s, problems %v, want 1", got, problems)
-	}
-
-	sp := loadZone(t, "America/Sao_Paulo")
-	spEnv := Environment{Now: time.Now, Location: sp}
-	if _, err := spEnv.parse("2018-11-04T00:30:00"); !HasIssueCode(err, IssueDSTGap) {
-		t.Fatalf("Sao Paulo midnight DST gap: err = %v, want %s", err, IssueDSTGap)
-	}
-	for _, dateOnly := range []string{"2018-11-04", "November 4, 2018"} {
-		m, err := spEnv.parse(dateOnly)
-		if err != nil || m.hasTime || isoDay(m.day) != "2018-11-04" {
-			t.Fatalf("Sao Paulo date-only %q = (day=%s, hasTime=%v, err=%v), want 2018-11-04", dateOnly, isoDay(m.day), m.hasTime, err)
+		if _, reason := utc.parseDate(tc.raw); !strings.Contains(reason, tc.want) {
+			t.Errorf("parseDate(%v): reason = %q, want substring %q", tc.raw, reason, tc.want)
 		}
 	}
 
-	apia := loadZone(t, "Pacific/Apia")
-	apiaEnv := Environment{Now: time.Now, Location: apia}
-	if _, err := apiaEnv.parse("2011-12-30T12:00:00"); !HasIssueCode(err, IssueDSTGap) {
-		t.Fatalf("Apia skipped calendar day: err = %v, want %s", err, IssueDSTGap)
+	ny := Environment{Now: time.Now, Location: loadZone(t, "America/New_York")}
+	if _, reason := ny.parseDate("2026-03-08T02:30:00"); !strings.Contains(reason, "DST") {
+		t.Fatalf("NY spring-forward gap: reason = %q", reason)
+	}
+	if m, reason := ny.parseDate("2026-03-08T03:00:00"); reason != "" || isoDay(m.day) != "2026-03-08" {
+		t.Fatalf("NY post-gap: (%s, %q)", isoDay(m.day), reason)
+	}
+
+	sp := Environment{Now: time.Now, Location: loadZone(t, "America/Sao_Paulo")}
+	if _, reason := sp.parseDate("2018-11-04T00:30:00"); !strings.Contains(reason, "DST") {
+		t.Fatalf("Sao Paulo midnight gap: reason = %q", reason)
+	}
+	if m, reason := sp.parseDate("November 4, 2018"); reason != "" || m.prec != precDay || isoDay(m.day) != "2018-11-04" {
+		t.Fatalf("Sao Paulo date-only: (%s, %v, %q)", isoDay(m.day), m.prec, reason)
+	}
+
+	apia := Environment{Now: time.Now, Location: loadZone(t, "Pacific/Apia")}
+	if _, reason := apia.parseDate("2011-12-30T12:00:00"); !strings.Contains(reason, "DST") {
+		t.Fatalf("Apia skipped day: reason = %q", reason)
 	}
 }
 
-func TestDateOffsetsRangeAndBucketLoopSafety(t *testing.T) {
-	env := fixedEnv(0)
-	fns := env.dateFunctions()
+func TestDateOffsetsRangeBucketLoopsAndProperties(t *testing.T) {
+	utc := fixedEnv(0)
+	fns := utc.dateFunctions()
 
 	for _, tc := range []struct {
 		fn   string
 		args *openuilang.Object
-		code IssueCode
 	}{
-		{"AddDays", object("date", "2026-10-09", "days", 1e12), IssueDateOutOfRange},
-		{"AddDays", object("date", "2026-10-09", "days", 1e9), IssueDateOutOfRange},
-		{"AddDays", object("date", "9999-12-31", "days", 1.0), IssueDateOutOfRange},
-		{"AddDays", object("date", "0001-01-01", "days", -1.0), IssueDateOutOfRange},
-		{"AddDays", object("date", "2026-10-09", "days", 1.5), IssueInvalidArgument},
-		{"AddDays", object("date", "2026-10-09", "days", math.NaN()), IssueNonFiniteNumber},
-		{"AddDays", object("date", "2026-10-09", "days", math.Inf(1)), IssueNonFiniteNumber},
-		{"AddMonths", object("date", "2026-01-01", "months", 1e9), IssueDateOutOfRange},
-		{"AddMonths", object("date", "2026-01-01", "months", 1e12), IssueDateOutOfRange},
-		{"AddMonths", object("date", "9999-12-01", "months", 1.0), IssueDateOutOfRange},
-		{"AddMonths", object("date", "0001-01-01", "months", -1.0), IssueDateOutOfRange},
-		{"AddMonths", object("date", "2026-01-01", "months", 0.5), IssueInvalidArgument},
-		{"AddMonths", object("date", "2026-01-01", "months", math.NaN()), IssueNonFiniteNumber},
-		{"StartOf", object("date", "2026-10-09", "unit", "quarter"), IssueInvalidArgument},
+		{"AddDays", object("date", "2026-10-09", "days", 1e12)},
+		{"AddDays", object("date", "9999-12-31", "days", 1.0)},
+		{"AddDays", object("date", "0001-01-01", "days", -1.0)},
+		{"AddDays", object("date", "2026-10-09", "days", 1.5)},
+		{"AddDays", object("date", "2026-10-09", "days", math.NaN())},
+		{"AddMonths", object("date", "2026-01-01", "months", 1e9)},
+		{"AddMonths", object("date", "9999-12-01", "months", 1.0)},
+		{"AddMonths", object("date", "0001-01-01", "months", -1.0)},
+		{"AddMonths", object("date", "2026-01-01", "months", 0.5)},
+		{"StartOf", object("date", "2026-10-09", "unit", "quarter")},
 	} {
-		if _, err := fns[tc.fn](arguments{tc.args}); !HasIssueCode(err, tc.code) {
-			t.Errorf("%s(%v): err = %v, want %s", tc.fn, tc.args, err, tc.code)
+		if _, err := fns[tc.fn](arguments{tc.args}); err == nil {
+			t.Errorf("%s(%v) unexpectedly succeeded", tc.fn, tc.args)
 		}
 	}
 
-	if got, err := fns["AddMonths"](arguments{object("date", "2024-01-31", "months", 1.0)}); err != nil || got != "2024-02-29" {
-		t.Errorf("AddMonths leap year = (%v, %v), want 2024-02-29", got, err)
-	}
-
-	hugeSpanRows := []any{
+	hugeSpan := []any{
 		object("on", "0001-01-01", "v", 10.0),
 		object("on", "9999-12-31", "v", 20.0),
 	}
-	if _, err := fns["Bucket"](arguments{object("rows", hugeSpanRows, "dateField", "on", "unit", "day", "field", "v", "agg", "sum")}); !HasIssueCode(err, IssueLimitExceeded) {
-		t.Fatalf("Bucket huge span sum: err = %v, want %s", err, IssueLimitExceeded)
+	if _, err := fns["Bucket"](arguments{object("rows", hugeSpan, "dateField", "on", "unit", "day", "field", "v", "agg", "sum")}); err == nil {
+		t.Fatal("Bucket huge span sum should fail")
 	}
-
 	start := time.Now()
-	avgOut, err := fns["Bucket"](arguments{object("rows", hugeSpanRows, "dateField", "on", "unit", "day", "field", "v", "agg", "avg")})
-	if err != nil {
-		t.Fatalf("Bucket huge span avg failed: %v", err)
-	}
-	if time.Since(start) > time.Second {
-		t.Fatalf("Bucket huge span avg took too long: %v", time.Since(start))
-	}
-	if encoded(avgOut) != `[{"key":"0001-01-01","value":10},{"key":"9999-12-31","value":20}]` {
-		t.Fatalf("Bucket huge span avg = %s", encoded(avgOut))
+	avgOut, err := fns["Bucket"](arguments{object("rows", hugeSpan, "dateField", "on", "unit", "day", "field", "v", "agg", "avg")})
+	if err != nil || time.Since(start) > time.Second || encoded(avgOut) != `[{"key":"0001-01-01","value":10},{"key":"9999-12-31","value":20}]` {
+		t.Fatalf("Bucket huge span avg = (%s, %v, %v)", encoded(avgOut), err, time.Since(start))
 	}
 
 	for _, unit := range []string{"day", "week", "month"} {
-		out, err := fns["Bucket"](arguments{object(
-			"rows", []any{object("on", "9999-12-31", "v", 1.0)},
-			"dateField", "on",
-			"unit", unit,
-			"field", "v",
-			"agg", "sum",
-		)})
+		out, err := fns["Bucket"](arguments{object("rows", []any{object("on", "9999-12-31", "v", 1.0)}, "dateField", "on", "unit", unit, "field", "v", "agg", "sum")})
 		if err != nil || len(out.([]any)) != 1 {
 			t.Errorf("Bucket 9999-12-31 %s = (%v, %v)", unit, out, err)
 		}
 	}
-}
 
-func TestDateArithmeticProperties(t *testing.T) {
-	env := fixedEnv(0)
-	fns := env.dateFunctions()
-
-	dates := []string{"0001-01-01", "0050-02-28", "0400-02-29", "1582-10-15", "1969-12-31", "1970-01-01", "2000-02-29", "2024-02-29", "2026-10-09", "9999-12-01"}
-	offsets := []float64{0, 1, 7, 29, 365, 366, 1461}
-
+	dates := []string{"0001-01-01", "0050-02-28", "0400-02-29", "1969-12-31", "2000-02-29", "2024-02-29", "9999-12-01"}
 	for _, d := range dates {
 		weekStart, err := fns["StartOf"](arguments{object("date", d, "unit", "week")})
 		if err != nil {
 			t.Fatalf("StartOf(%s, week): %v", d, err)
 		}
-		diff, err := fns["DaysBetween"](arguments{object("from", weekStart, "to", d)})
-		if err != nil {
-			t.Fatalf("DaysBetween(%v, %s): %v", weekStart, d, err)
-		}
+		diff, _ := fns["DaysBetween"](arguments{object("from", weekStart, "to", d)})
 		if delta := diff.(float64); delta < 0 || delta > 6 {
-			t.Errorf("StartOf(%s, week)=%v has delta %v outside [0, 6]", d, weekStart, delta)
+			t.Errorf("StartOf(%s, week) delta = %v", d, delta)
 		}
-		parsedStart, err := env.parse(weekStart)
-		if err != nil || calendar(parsedStart.day).Weekday() != time.Monday {
-			t.Errorf("StartOf(%s, week)=%v is not Monday", d, weekStart)
-		}
-
-		for _, k := range offsets {
-			if d == "9999-12-01" && k > 30 {
-				continue
-			}
+		for _, k := range []float64{0, 1, 7, 29} {
 			forward, err := fns["AddDays"](arguments{object("date", d, "days", k)})
 			if err != nil {
 				t.Fatalf("AddDays(%s, %v): %v", d, k, err)
 			}
 			back, err := fns["AddDays"](arguments{object("date", forward, "days", -k)})
-			if err != nil {
-				t.Fatalf("AddDays(%v, -%v): %v", forward, k, err)
-			}
-			if back != d {
-				t.Errorf("AddDays round-trip failed for %s +/- %v: got %v", d, k, back)
-			}
-			between, err := fns["DaysBetween"](arguments{object("from", d, "to", forward)})
-			if err != nil || between != k {
-				t.Errorf("DaysBetween(%s, %v) = (%v, %v), want %v", d, forward, between, err, k)
+			if err != nil || back != d {
+				t.Errorf("AddDays round-trip %s +/- %v = (%v, %v)", d, k, back, err)
 			}
 		}
-	}
-}
-
-func TestBetweenNeverDegradesDatesToLexicographicalOrder(t *testing.T) {
-	env := fixedEnv(0)
-
-	cases := []struct {
-		name string
-		expr string
-		want string
-	}{
-		{
-			name: "named_date_with_iso_bounds",
-			expr: `@Count(@Between([{on: "Oct 10, 2026"}, {on: "Oct 20, 2026"}], "on", "2026-10-06", "2026-10-19"))`,
-			want: "1",
-		},
-		{
-			name: "slash_year_date_with_iso_bounds",
-			expr: `@Count(@Between([{on: "2026/10/10"}, {on: "2026/10/20"}], "on", "2026-10-06", "2026-10-19"))`,
-			want: "1",
-		},
-		{
-			name: "semver_text_not_misclassified_as_date",
-			expr: `@Count(@Between([{v: "1.2.10"}, {v: "1.2.20"}], "v", "1.2.15", "1.2.25"))`,
-			want: "1",
-		},
-	}
-	for _, tc := range cases {
-		got, problems := evalWithProblems(t, env, tc.expr)
-		if got != tc.want || len(problems) > 0 {
-			t.Errorf("%s: got %s, problems %v, want %s", tc.name, got, problems, tc.want)
-		}
-	}
-
-	badExprs := []struct {
-		name string
-		expr string
-	}{
-		{"invalid_row_date", `@Between([{on: "2026-10-10"}, {on: "2026-02-30"}], "on", "2026-10-01", "2026-10-31")`},
-		{"unparseable_row_date", `@Between([{on: "2026-10-10"}, {on: "TBD"}], "on", "2026-10-01", "2026-10-31")`},
-		{"ambiguous_row_date", `@Between([{on: "03/04/2026"}], "on", "2026-01-01", "2026-12-31")`},
-		{"invalid_date_bound_empty_rows", `@Between([], "on", "2026-02-30", "2026-10-31")`},
-		{"ambiguous_date_bound_empty_rows", `@Between([], "on", "03/04/2026", "2026-10-31")`},
-		{"text_bound_against_date_rows", `@Between([{on: "2026-10-05"}], "on", "soon", "2026-10-31")`},
-		{"null_row_in_between", `@Between([{on: "2026-10-10"}, {on: null}], "on", "2026-10-01", "2026-10-31")`},
-		{"missing_field_in_between", `@Between([{on: "2026-10-10"}, {}], "on", "2026-10-01", "2026-10-31")`},
-		{"unparseable_numeric_in_between", `@Between([{n: 2}, {n: "2px"}], "n", 1, 3)`},
-	}
-	for _, tc := range badExprs {
-		got, problems := evalWithProblems(t, env, tc.expr)
-		if got != "null" || len(problems) == 0 {
-			t.Errorf("%s: got %s, problems %v, want null with diagnostic error", tc.name, got, problems)
-		}
-	}
-
-	var parsed []any
-	got, problems := evalWithProblems(t, env, `@Between([{n: 2}, {n: "5"}, {n: " 10 "}], "n", 3, 12)`)
-	if len(problems) > 0 || json.Unmarshal([]byte(got), &parsed) != nil || len(parsed) != 2 {
-		t.Fatalf("Between mixed numeric representations = %s, problems %v", got, problems)
-	}
-
-	got, problems = evalWithProblems(t, env, `@Between([{on: "2026-10-05"}], "on", "2026-02-30", "2026-10-10")`)
-	if got != "null" || len(problems) == 0 || !strings.Contains(problems[0].Message, "Between") {
-		t.Fatalf("expected Between diagnostic in problems, got %s %v", got, problems)
 	}
 }

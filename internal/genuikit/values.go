@@ -14,8 +14,13 @@ import (
 )
 
 const (
-	maxItems   = 10000
-	maxSafeInt = 1 << 53
+	maxItems      = 10000
+	maxPivotCells = 100000
+	maxPathDepth  = 32
+	maxSafeInt    = 1 << 53
+	maxIssues     = 6
+	maxIssueRows  = 3
+	maxErrorLen   = 320
 )
 
 type arguments struct{ values *openuilang.Object }
@@ -47,6 +52,134 @@ func (a arguments) text(name, fallback string) string {
 func (a arguments) flag(name string) bool {
 	on, _ := a.any(name).(bool)
 	return on
+}
+
+type issueKey struct {
+	field  string
+	reason string
+	kind   string
+}
+
+type issueEntry struct {
+	field  string
+	reason string
+	kind   string
+	count  int
+	rows   []int
+}
+
+type issueCollector struct {
+	op         string
+	entries    []issueEntry
+	index      map[issueKey]int
+	suppressed int
+}
+
+func newIssues(op string) *issueCollector {
+	return &issueCollector{op: op, index: map[issueKey]int{}}
+}
+
+func valueKind(value any) string {
+	switch v := value.(type) {
+	case nil:
+		return "null"
+	case string:
+		return "string"
+	case bool:
+		return "boolean"
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return "non-finite number"
+		}
+		return "number"
+	case []any:
+		return "array"
+	case *openuilang.Object:
+		return "object"
+	default:
+		return "unsupported value"
+	}
+}
+
+func (c *issueCollector) add(field, reason string, row int, kind string) {
+	key := issueKey{field: field, reason: reason, kind: kind}
+	if at, ok := c.index[key]; ok {
+		entry := &c.entries[at]
+		entry.count++
+		if row >= 0 && len(entry.rows) < maxIssueRows {
+			entry.rows = append(entry.rows, row)
+		}
+		return
+	}
+	if len(c.entries) >= maxIssues {
+		c.suppressed++
+		return
+	}
+	entry := issueEntry{field: field, reason: reason, kind: kind, count: 1}
+	if row >= 0 {
+		entry.rows = []int{row}
+	}
+	c.index[key] = len(c.entries)
+	c.entries = append(c.entries, entry)
+}
+
+func (c *issueCollector) has() bool {
+	return len(c.entries) > 0 || c.suppressed > 0
+}
+
+func (c *issueCollector) err() error {
+	if !c.has() {
+		return nil
+	}
+	parts := make([]string, 0, len(c.entries)+1)
+	for _, entry := range c.entries {
+		var b strings.Builder
+		if entry.field != "" {
+			fmt.Fprintf(&b, "field %q: ", entry.field)
+		}
+		b.WriteString(entry.reason)
+		if entry.kind != "" {
+			fmt.Fprintf(&b, " (%s)", entry.kind)
+		}
+		if len(entry.rows) > 0 {
+			b.WriteString(" at ")
+			if entry.count == 1 {
+				fmt.Fprintf(&b, "row %d", entry.rows[0])
+			} else {
+				fmt.Fprintf(&b, "%d rows [", entry.count)
+				for i, row := range entry.rows {
+					if i > 0 {
+						b.WriteString(", ")
+					}
+					b.WriteString(strconv.Itoa(row))
+				}
+				if entry.count > len(entry.rows) {
+					fmt.Fprintf(&b, ", +%d more", entry.count-len(entry.rows))
+				}
+				b.WriteByte(']')
+			}
+		} else if entry.count > 1 {
+			fmt.Fprintf(&b, " (%d occurrences)", entry.count)
+		}
+		parts = append(parts, b.String())
+	}
+	if c.suppressed > 0 {
+		parts = append(parts, fmt.Sprintf("+%d more issues", c.suppressed))
+	}
+	msg := strings.Join(parts, "; ")
+	if c.op != "" {
+		msg = c.op + ": " + msg
+	}
+	if len(msg) > maxErrorLen {
+		msg = msg[:maxErrorLen-3] + "..."
+	}
+	return errors.New(msg)
+}
+
+func singleIssue(op, field, reason, kind string) error {
+	c := newIssues(op)
+	c.add(field, reason, -1, kind)
+	return c.err()
 }
 
 func normalizeZero(value float64) float64 {
@@ -158,6 +291,13 @@ type pathSegment struct {
 	offset  int
 }
 
+type compiledPath struct {
+	raw         string
+	simple      bool
+	singleIndex int
+	segments    []pathSegment
+}
+
 func parseCanonicalIndex(raw string) (int, bool) {
 	if raw == "" {
 		return -1, false
@@ -174,67 +314,49 @@ func parseCanonicalIndex(raw string) (int, bool) {
 		}
 	}
 	index, err := strconv.Atoi(raw)
-	if err != nil || index < 0 {
+	if err != nil || index < 0 || index > maxItems {
 		return -1, false
 	}
 	return index, true
 }
 
-func parsePath(field string) ([]pathSegment, error) {
+func compilePath(field string) (compiledPath, error) {
 	if field == "" {
-		return nil, nil
+		return compiledPath{raw: "", simple: true, singleIndex: -1}, nil
+	}
+	if !strings.ContainsAny(field, ".[]") {
+		idx, _ := parseCanonicalIndex(field)
+		return compiledPath{raw: field, simple: true, singleIndex: idx}, nil
 	}
 	var segments []pathSegment
 	i := 0
 	for i < len(field) {
 		if field[i] == '.' {
-			return nil, Diagnostic{
-				Code:   IssueInvalidPath,
-				Field:  field,
-				Row:    -1,
-				Detail: "invalid field path syntax",
-			}
+			return compiledPath{}, errors.New("invalid field path syntax")
 		}
 		if field[i] == '[' {
 			end := strings.IndexByte(field[i+1:], ']')
 			if end < 0 {
-				return nil, Diagnostic{
-					Code:   IssueInvalidPath,
-					Field:  field,
-					Row:    -1,
-					Detail: "unclosed array bracket in field path",
-				}
+				return compiledPath{}, errors.New("unclosed array bracket in field path")
 			}
 			inner := field[i+1 : i+1+end]
 			idx, ok := parseCanonicalIndex(inner)
 			if !ok {
-				return nil, Diagnostic{
-					Code:   IssueInvalidPath,
-					Field:  field,
-					Row:    -1,
-					Detail: fmt.Sprintf("invalid array index [%s] in field path", inner),
-				}
+				return compiledPath{}, errors.New("invalid array index in field path")
 			}
 			segments = append(segments, pathSegment{key: inner, index: idx, bracket: true, offset: i})
-			i = i + 1 + end + 1
+			if len(segments) > maxPathDepth {
+				return compiledPath{}, fmt.Errorf("field path exceeds maximum depth of %d", maxPathDepth)
+			}
+			i += end + 2
 			if i < len(field) {
 				if field[i] == '.' {
 					i++
 					if i == len(field) {
-						return nil, Diagnostic{
-							Code:   IssueInvalidPath,
-							Field:  field,
-							Row:    -1,
-							Detail: "trailing dot in field path",
-						}
+						return compiledPath{}, errors.New("trailing dot in field path")
 					}
 				} else if field[i] != '[' {
-					return nil, Diagnostic{
-						Code:   IssueInvalidPath,
-						Field:  field,
-						Row:    -1,
-						Detail: "expected '.' or '[' after ']'",
-					}
+					return compiledPath{}, errors.New("expected '.' or '[' after ']'")
 				}
 			}
 			continue
@@ -244,99 +366,113 @@ func parsePath(field string) ([]pathSegment, error) {
 			i++
 		}
 		if i < len(field) && field[i] == ']' {
-			return nil, Diagnostic{
-				Code:   IssueInvalidPath,
-				Field:  field,
-				Row:    -1,
-				Detail: "unexpected ']' in field path",
-			}
+			return compiledPath{}, errors.New("unexpected ']' in field path")
 		}
 		part := field[start:i]
 		idx, _ := parseCanonicalIndex(part)
 		segments = append(segments, pathSegment{key: part, index: idx, offset: start})
+		if len(segments) > maxPathDepth {
+			return compiledPath{}, fmt.Errorf("field path exceeds maximum depth of %d", maxPathDepth)
+		}
 		if i < len(field) && field[i] == '.' {
 			i++
 			if i == len(field) {
-				return nil, Diagnostic{
-					Code:   IssueInvalidPath,
-					Field:  field,
-					Row:    -1,
-					Detail: "trailing dot in field path",
-				}
+				return compiledPath{}, errors.New("trailing dot in field path")
 			}
 		}
 	}
-	return segments, nil
+	return compiledPath{raw: field, singleIndex: -1, segments: segments}, nil
 }
 
-func readPath(item any, field string) (any, bool, error) {
-	if field == "" {
-		return item, true, nil
+func (p compiledPath) read(item any) (any, bool, string) {
+	if p.raw == "" {
+		return item, true, ""
 	}
-	if obj, ok := item.(*openuilang.Object); ok && obj != nil {
-		if value, found := obj.Get(field); found {
-			return value, true, nil
-		}
-	}
-	segments, err := parsePath(field)
-	if err != nil {
-		return nil, false, err
-	}
-	current := item
-	for _, seg := range segments {
-		switch v := current.(type) {
+	if p.simple {
+		switch v := item.(type) {
 		case nil:
-			return nil, false, nil
+			return nil, false, ""
 		case *openuilang.Object:
 			if v == nil {
-				return nil, false, nil
+				return nil, false, ""
+			}
+			val, found := v.Get(p.raw)
+			return val, found, ""
+		case []any:
+			if p.raw == "length" {
+				return float64(len(v)), true, ""
+			}
+			if p.singleIndex < 0 {
+				return nil, false, "invalid array access"
+			}
+			if p.singleIndex >= len(v) {
+				return nil, false, ""
+			}
+			return v[p.singleIndex], true, ""
+		default:
+			return nil, false, "cannot traverse non-container"
+		}
+	}
+	if obj, ok := item.(*openuilang.Object); ok && obj != nil {
+		if value, found := obj.Get(p.raw); found {
+			return value, true, ""
+		}
+	}
+	current := item
+	for _, seg := range p.segments {
+		switch v := current.(type) {
+		case nil:
+			return nil, false, ""
+		case *openuilang.Object:
+			if v == nil {
+				return nil, false, ""
 			}
 			if seg.bracket {
-				return nil, false, Diagnostic{
-					Code:   IssueInvalidPath,
-					Field:  field,
-					Row:    -1,
-					Detail: fmt.Sprintf("cannot apply array index [%s] to object", seg.key),
-				}
+				return nil, false, "cannot apply array index to object"
 			}
 			if seg.offset > 0 {
-				rest := field[seg.offset:]
-				if value, found := v.Get(rest); found {
-					return value, true, nil
+				if value, found := v.Get(p.raw[seg.offset:]); found {
+					return value, true, ""
 				}
 			}
 			next, found := v.Get(seg.key)
 			if !found {
-				return nil, false, nil
+				return nil, false, ""
 			}
 			current = next
 		case []any:
+			if !seg.bracket && seg.key == "length" {
+				current = float64(len(v))
+				continue
+			}
 			if seg.index < 0 {
-				return nil, false, Diagnostic{
-					Code:   IssueInvalidPath,
-					Field:  field,
-					Row:    -1,
-					Detail: fmt.Sprintf("cannot access non-index %q on array", seg.key),
-				}
+				return nil, false, "invalid array access"
 			}
 			if seg.index >= len(v) {
-				return nil, false, nil
+				return nil, false, ""
 			}
 			current = v[seg.index]
 		default:
-			return nil, false, Diagnostic{
-				Code:   IssueInvalidPath,
-				Field:  field,
-				Row:    -1,
-				Detail: fmt.Sprintf("cannot traverse %q on %s", seg.key, diagnosticValue(current)),
-			}
+			return nil, false, "cannot traverse non-container"
 		}
 	}
-	return current, true, nil
+	return current, true, ""
 }
 
 func read(item any, field string) any {
-	value, _, _ := readPath(item, field)
+	if field == "" {
+		return item
+	}
+	if obj, ok := item.(*openuilang.Object); ok && obj != nil {
+		if value, found := obj.Get(field); found {
+			return value
+		}
+	}
+	path, err := compilePath(field)
+	if err != nil {
+		return nil
+	}
+	value, _, _ := path.read(item)
 	return value
 }
 
@@ -350,106 +486,134 @@ func cloneObject(source *openuilang.Object) *openuilang.Object {
 	return out
 }
 
-func setPath(row any, field string, value any, createMissing bool) (any, error) {
-	if field == "" {
-		return value, nil
+func (p compiledPath) set(row any, value any, createMissing bool) (any, string) {
+	if p.raw == "" {
+		return value, ""
 	}
-	if obj, ok := row.(*openuilang.Object); ok && obj != nil {
-		if _, found := obj.Get(field); found {
-			out := cloneObject(obj)
-			out.Set(field, value)
-			return out, nil
+	if p.simple {
+		switch v := row.(type) {
+		case *openuilang.Object:
+			if v == nil {
+				return nil, "cannot update nil object"
+			}
+			out := cloneObject(v)
+			out.Set(p.raw, value)
+			return out, ""
+		case []any:
+			if p.raw == "length" {
+				return nil, "cannot modify read-only array length"
+			}
+			if p.singleIndex < 0 {
+				return nil, "invalid array index"
+			}
+			if p.singleIndex >= len(v) {
+				return nil, "array index out of bounds"
+			}
+			out := slices.Clone(v)
+			out[p.singleIndex] = value
+			return out, ""
+		default:
+			return nil, "cannot update non-container"
 		}
 	}
-	segments, err := parsePath(field)
-	if err != nil {
-		return nil, err
+	if obj, ok := row.(*openuilang.Object); ok && obj != nil {
+		if _, found := obj.Get(p.raw); found {
+			out := cloneObject(obj)
+			out.Set(p.raw, value)
+			return out, ""
+		}
 	}
-	return setPathSegments(row, field, segments, value, createMissing)
+	return setPathSegments(row, p.raw, p.segments, value, createMissing)
 }
 
-func setPathSegments(current any, field string, segments []pathSegment, value any, createMissing bool) (any, error) {
+func setPathSegments(current any, raw string, segments []pathSegment, value any, createMissing bool) (any, string) {
 	if len(segments) == 0 {
-		return value, nil
+		return value, ""
 	}
 	seg := segments[0]
 	rest := segments[1:]
 	switch v := current.(type) {
 	case *openuilang.Object:
+		if v == nil {
+			return nil, "cannot update nil object"
+		}
 		if seg.bracket {
-			return nil, Diagnostic{
-				Code:   IssueInvalidPath,
-				Field:  field,
-				Row:    -1,
-				Detail: fmt.Sprintf("cannot apply array index [%s] to object", seg.key),
-			}
+			return nil, "cannot apply array index to object"
 		}
 		out := cloneObject(v)
-		if seg.offset > 0 && v != nil {
-			literal := field[seg.offset:]
+		if seg.offset > 0 {
+			literal := raw[seg.offset:]
 			if _, found := v.Get(literal); found {
 				out.Set(literal, value)
-				return out, nil
+				return out, ""
 			}
 		}
 		if len(rest) == 0 {
 			out.Set(seg.key, value)
-			return out, nil
+			return out, ""
 		}
 		existing, found := out.Get(seg.key)
 		if !found || existing == nil {
 			if !createMissing {
-				return nil, Diagnostic{
-					Code:   IssueMissingField,
-					Field:  field,
-					Row:    -1,
-					Detail: "missing parent field",
-				}
+				return nil, "missing parent field"
+			}
+			if rest[0].bracket {
+				return nil, "cannot create array along missing path"
 			}
 			existing = openuilang.NewObject()
 		}
-		updated, err := setPathSegments(existing, field, rest, value, createMissing)
-		if err != nil {
-			return nil, err
+		updated, reason := setPathSegments(existing, raw, rest, value, createMissing)
+		if reason != "" {
+			return nil, reason
 		}
 		out.Set(seg.key, updated)
-		return out, nil
+		return out, ""
 	case []any:
+		if !seg.bracket && seg.key == "length" {
+			return nil, "cannot modify read-only array length"
+		}
 		if seg.index < 0 {
-			return nil, Diagnostic{
-				Code:   IssueInvalidPath,
-				Field:  field,
-				Row:    -1,
-				Detail: fmt.Sprintf("cannot access non-index %q on array", seg.key),
-			}
+			return nil, "invalid array index"
 		}
 		if seg.index >= len(v) {
-			return nil, Diagnostic{
-				Code:   IssueMissingField,
-				Field:  field,
-				Row:    -1,
-				Detail: fmt.Sprintf("array index %d out of bounds (length %d)", seg.index, len(v)),
-			}
+			return nil, "array index out of bounds"
 		}
 		out := slices.Clone(v)
 		if len(rest) == 0 {
 			out[seg.index] = value
-			return out, nil
+			return out, ""
 		}
-		updated, err := setPathSegments(out[seg.index], field, rest, value, createMissing)
-		if err != nil {
-			return nil, err
+		updated, reason := setPathSegments(out[seg.index], raw, rest, value, createMissing)
+		if reason != "" {
+			return nil, reason
 		}
 		out[seg.index] = updated
-		return out, nil
+		return out, ""
 	default:
-		return nil, Diagnostic{
-			Code:   IssueInvalidPath,
-			Field:  field,
-			Row:    -1,
-			Detail: fmt.Sprintf("cannot set %q on %s", seg.key, diagnosticValue(current)),
+		return nil, "cannot update non-container"
+	}
+}
+
+func withField(row any, field string, value any) any {
+	if field == "" {
+		return value
+	}
+	if obj, ok := row.(*openuilang.Object); ok && obj != nil {
+		if _, found := obj.Get(field); found {
+			out := cloneObject(obj)
+			out.Set(field, value)
+			return out
 		}
 	}
+	path, err := compilePath(field)
+	if err != nil {
+		return row
+	}
+	updated, reason := path.set(row, value, true)
+	if reason != "" {
+		return row
+	}
+	return updated
 }
 
 func same(a, b any) bool {
@@ -549,58 +713,37 @@ func parseNumber(value any) (float64, numberStatus) {
 	return 0, numInvalid
 }
 
-func toNumber(value any) (float64, bool) {
-	number, status := parseNumber(value)
-	return number, status == numOK
-}
-
-func parseStrictInt(value any) (int64, error) {
+func parseStrictInt(value any) (int64, string) {
 	raw, ok := value.(float64)
 	if !ok {
-		return 0, Diagnostic{
-			Code:   IssueInvalidArgument,
-			Row:    -1,
-			Detail: fmt.Sprintf("expected integer, got %s", diagnosticValue(value)),
-		}
+		return 0, "expected integer"
 	}
 	if math.IsNaN(raw) || math.IsInf(raw, 0) {
-		return 0, Diagnostic{
-			Code:   IssueNonFiniteNumber,
-			Row:    -1,
-			Detail: fmt.Sprintf("expected finite integer, got %s", numeral(raw)),
-		}
+		return 0, "expected finite integer"
 	}
 	if math.Trunc(raw) != raw {
-		return 0, Diagnostic{
-			Code:   IssueInvalidArgument,
-			Row:    -1,
-			Detail: fmt.Sprintf("expected whole integer, got %s", numeral(raw)),
-		}
+		return 0, "expected whole integer"
 	}
 	if math.Abs(raw) > maxSafeInt {
-		return 0, Diagnostic{
-			Code:   IssueNumericOverflow,
-			Row:    -1,
-			Detail: fmt.Sprintf("integer %s exceeds safe exact range", numeral(raw)),
-		}
+		return 0, "integer exceeds safe exact range"
 	}
-	return int64(raw), nil
+	return int64(raw), ""
 }
 
-func recordNumberIssue(diag *diagnosticCollector, field string, row int, value any, status numberStatus) {
+func recordNumberIssue(issues *issueCollector, field string, row int, value any, status numberStatus) {
 	switch status {
 	case numNull:
-		diag.add(IssueNullValue, field, "null numeric value", row, "null")
+		issues.add(field, "null numeric value", row, "null")
 	case numNonFinite:
-		diag.add(IssueNonFiniteNumber, field, "non-finite numeric value", row, diagnosticValue(value))
+		issues.add(field, "non-finite numeric value", row, valueKind(value))
 	default:
-		diag.add(IssueInvalidNumber, field, "unparseable numeric value", row, diagnosticValue(value))
+		issues.add(field, "unparseable numeric value", row, valueKind(value))
 	}
 }
 
-func safeMean(values []float64) (float64, error) {
+func safeMean(values []float64) (float64, bool) {
 	if len(values) == 0 {
-		return 0, nil
+		return 0, true
 	}
 	maxAbs := 0.0
 	for _, value := range values {
@@ -609,22 +752,30 @@ func safeMean(values []float64) (float64, error) {
 		}
 	}
 	if maxAbs == 0 {
-		return 0, nil
+		return 0, true
 	}
-	_, exp := math.Frexp(maxAbs)
+	exp := 0
+	if maxAbs >= 1e290 || maxAbs <= 1e-290 {
+		_, exp = math.Frexp(maxAbs)
+	}
 	sum := 0.0
-	for _, value := range values {
-		sum += math.Ldexp(value, -exp)
-	}
-	mean := math.Ldexp(sum/float64(len(values)), exp)
-	if math.IsNaN(mean) || math.IsInf(mean, 0) {
-		return 0, Diagnostic{
-			Code:   IssueNumericOverflow,
-			Row:    -1,
-			Detail: "mean overflowed finite range",
+	if exp == 0 {
+		for _, value := range values {
+			sum += value
+		}
+	} else {
+		for _, value := range values {
+			sum += math.Ldexp(value, -exp)
 		}
 	}
-	return normalizeZero(mean), nil
+	mean := sum / float64(len(values))
+	if exp != 0 {
+		mean = math.Ldexp(mean, exp)
+	}
+	if math.IsNaN(mean) || math.IsInf(mean, 0) {
+		return 0, false
+	}
+	return normalizeZero(mean), true
 }
 
 func safeMidpoint(a, b float64) float64 {
@@ -634,10 +785,10 @@ func safeMidpoint(a, b float64) float64 {
 	return normalizeZero(a/2 + b/2)
 }
 
-func safeStats(values []float64) (minVal, maxVal, mean, median, stdev float64, err error) {
+func safeStats(values []float64) (minVal, maxVal, mean, median, stdev float64, ok bool) {
 	count := len(values)
 	if count == 0 {
-		return 0, 0, 0, 0, 0, nil
+		return 0, 0, 0, 0, 0, true
 	}
 	sorted := slices.Clone(values)
 	sort.Float64s(sorted)
@@ -648,7 +799,7 @@ func safeStats(values []float64) (minVal, maxVal, mean, median, stdev float64, e
 	}
 	maxAbs := max(math.Abs(minVal), math.Abs(maxVal))
 	if maxAbs == 0 {
-		return 0, 0, 0, 0, 0, nil
+		return 0, 0, 0, 0, 0, true
 	}
 	_, exp := math.Frexp(maxAbs)
 	scaled := make([]float64, count)
@@ -661,11 +812,7 @@ func safeStats(values []float64) (minVal, maxVal, mean, median, stdev float64, e
 	meanScaled := sum / float64(count)
 	mean = math.Ldexp(meanScaled, exp)
 	if math.IsNaN(mean) || math.IsInf(mean, 0) {
-		return 0, 0, 0, 0, 0, Diagnostic{
-			Code:   IssueNumericOverflow,
-			Row:    -1,
-			Detail: "mean overflowed finite range",
-		}
+		return 0, 0, 0, 0, 0, false
 	}
 	maxDiff := 0.0
 	diffs := make([]float64, count)
@@ -677,7 +824,7 @@ func safeStats(values []float64) (minVal, maxVal, mean, median, stdev float64, e
 		}
 	}
 	if maxDiff == 0 {
-		return minVal, maxVal, normalizeZero(mean), median, 0, nil
+		return minVal, maxVal, normalizeZero(mean), median, 0, true
 	}
 	_, diffExp := math.Frexp(maxDiff)
 	sqSum := 0.0
@@ -687,237 +834,9 @@ func safeStats(values []float64) (minVal, maxVal, mean, median, stdev float64, e
 	}
 	stdev = math.Ldexp(math.Sqrt(sqSum/float64(count)), exp+diffExp)
 	if math.IsNaN(stdev) || math.IsInf(stdev, 0) {
-		return 0, 0, 0, 0, 0, Diagnostic{
-			Code:   IssueNumericOverflow,
-			Row:    -1,
-			Detail: "standard deviation overflowed finite range",
-		}
+		return 0, 0, 0, 0, 0, false
 	}
-	return minVal, maxVal, normalizeZero(mean), median, normalizeZero(stdev), nil
-}
-
-func validateAggregateKind(how string) error {
-	switch how {
-	case "sum", "avg", "count", "min", "max":
-		return nil
-	default:
-		return Diagnostic{
-			Code:   IssueInvalidArgument,
-			Field:  "agg",
-			Row:    -1,
-			Detail: fmt.Sprintf("unsupported aggregation %q", how),
-		}
-	}
-}
-
-type indexedRow struct {
-	index int
-	row   any
-}
-
-func indexAllRows(rows []any) []indexedRow {
-	out := make([]indexedRow, len(rows))
-	for i, row := range rows {
-		out[i] = indexedRow{index: i, row: row}
-	}
-	return out
-}
-
-func aggregateRows(rows []indexedRow, field, how string, diag *diagnosticCollector) (float64, bool) {
-	if how == "count" {
-		return float64(len(rows)), true
-	}
-	if len(rows) == 0 {
-		return 0, true
-	}
-	values := make([]float64, 0, len(rows))
-	valid := true
-	for _, entry := range rows {
-		raw, exists, err := readPath(entry.row, field)
-		if err != nil {
-			diag.addError(field, entry.index, err)
-			valid = false
-			continue
-		}
-		if !exists {
-			diag.add(IssueMissingField, field, "missing field", entry.index, "")
-			valid = false
-			continue
-		}
-		number, status := parseNumber(raw)
-		if status != numOK {
-			recordNumberIssue(diag, field, entry.index, raw, status)
-			valid = false
-			continue
-		}
-		values = append(values, number)
-	}
-	if !valid || len(values) == 0 {
-		return 0, false
-	}
-	switch how {
-	case "avg":
-		mean, err := safeMean(values)
-		if err != nil {
-			diag.addError(field, -1, err)
-			return 0, false
-		}
-		return mean, true
-	case "min":
-		low := values[0]
-		for _, value := range values[1:] {
-			low = min(low, value)
-		}
-		return normalizeZero(low), true
-	case "max":
-		high := values[0]
-		for _, value := range values[1:] {
-			high = max(high, value)
-		}
-		return normalizeZero(high), true
-	default:
-		total := 0.0
-		for _, value := range values {
-			total += value
-			if math.IsNaN(total) || math.IsInf(total, 0) {
-				diag.add(IssueNumericOverflow, field, "sum overflowed finite range", -1, "")
-				return 0, false
-			}
-		}
-		return normalizeZero(total), true
-	}
-}
-
-type group struct {
-	key  any
-	rows []indexedRow
-}
-
-func collectGroups(rows []indexedRow, field string, diag *diagnosticCollector) []*group {
-	var out []*group
-	index := map[string]*group{}
-	hasLiteralUnknown := false
-	hasFallbackUnknown := false
-	firstLiteralUnknownRow := -1
-	firstFallbackUnknownRow := -1
-
-	for _, entry := range rows {
-		raw, exists, err := readPath(entry.row, field)
-		if err != nil {
-			diag.addError(field, entry.index, err)
-			continue
-		}
-		if !exists {
-			diag.add(IssueMissingField, field, "missing group key", entry.index, "")
-			continue
-		}
-		var name any
-		var id string
-		switch v := raw.(type) {
-		case nil:
-			name = "Unknown"
-			id = "string:Unknown"
-			if !hasFallbackUnknown {
-				hasFallbackUnknown = true
-				firstFallbackUnknownRow = entry.index
-			}
-		case string:
-			if v == "" {
-				name = "Unknown"
-				id = "string:Unknown"
-				if !hasFallbackUnknown {
-					hasFallbackUnknown = true
-					firstFallbackUnknownRow = entry.index
-				}
-			} else {
-				name = v
-				id = "string:" + v
-				if v == "Unknown" && !hasLiteralUnknown {
-					hasLiteralUnknown = true
-					firstLiteralUnknownRow = entry.index
-				}
-			}
-		case float64:
-			if math.IsNaN(v) || math.IsInf(v, 0) {
-				diag.add(IssueNonFiniteNumber, field, "non-finite group key", entry.index, numeral(v))
-				continue
-			}
-			clean := normalizeZero(v)
-			name = clean
-			id = "float64:" + strconv.FormatUint(math.Float64bits(clean), 16)
-		case bool:
-			name = v
-			id = "bool:" + strconv.FormatBool(v)
-		default:
-			diag.add(IssueInvalidGroupKey, field, "non-scalar group key", entry.index, diagnosticValue(raw))
-			continue
-		}
-		if index[id] == nil {
-			index[id] = &group{key: name}
-			out = append(out, index[id])
-		}
-		index[id].rows = append(index[id].rows, entry)
-	}
-	if hasLiteralUnknown && hasFallbackUnknown {
-		diag.add(
-			IssueKeyConflict,
-			field,
-			"literal \"Unknown\" group key conflicts with null/empty key",
-			firstFallbackUnknownRow,
-			fmt.Sprintf("literal at row %d vs empty/null at row %d", firstLiteralUnknownRow, firstFallbackUnknownRow),
-		)
-	}
-	return out
-}
-
-type pivotColumn struct {
-	name string
-	key  any
-}
-
-func collectPivotColumns(colGroups []*group, colField string, diag *diagnosticCollector) []pivotColumn {
-	out := make([]pivotColumn, 0, len(colGroups))
-	seen := map[string]*group{}
-	for _, col := range colGroups {
-		colName := text(col.key)
-		rowIndex := -1
-		if len(col.rows) > 0 {
-			rowIndex = col.rows[0].index
-		}
-		if colName == "key" {
-			diag.add(
-				IssueKeyConflict,
-				colField,
-				"dynamic column \"key\" conflicts with Pivot row identifier \"key\"",
-				rowIndex,
-				diagnosticValue(col.key),
-			)
-			continue
-		}
-		if prev, dup := seen[colName]; dup {
-			diag.add(
-				IssueKeyConflict,
-				colField,
-				fmt.Sprintf("ambiguous dynamic column %q produced by distinct key values", colName),
-				rowIndex,
-				fmt.Sprintf("%s vs %s", diagnosticValue(prev.key), diagnosticValue(col.key)),
-			)
-			continue
-		}
-		seen[colName] = col
-		out = append(out, pivotColumn{name: colName, key: col.key})
-	}
-	return out
-}
-
-func defaultAggregate(a arguments) string {
-	if how := a.text("agg", ""); how != "" {
-		return how
-	}
-	if a.text("field", "") != "" {
-		return "sum"
-	}
-	return "count"
+	return minVal, maxVal, normalizeZero(mean), median, normalizeZero(stdev), true
 }
 
 func object(pairs ...any) *openuilang.Object {
@@ -925,19 +844,5 @@ func object(pairs ...any) *openuilang.Object {
 	for i := 0; i+1 < len(pairs); i += 2 {
 		out.Set(pairs[i].(string), pairs[i+1])
 	}
-	return out
-}
-
-func withField(row any, field string, value any) any {
-	if updated, err := setPath(row, field, value, true); err == nil {
-		return updated
-	}
-	out := openuilang.NewObject()
-	if source, ok := row.(*openuilang.Object); ok && source != nil {
-		for _, key := range source.Keys {
-			out.Set(key, source.Values[key])
-		}
-	}
-	out.Set(field, value)
 	return out
 }

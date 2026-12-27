@@ -2,9 +2,13 @@ package genuikit
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
+
+	"github.com/go-text/typesetting/segmenter"
 )
 
 func callFn(t *testing.T, table map[string]function, name string, pairs ...any) any {
@@ -23,6 +27,67 @@ func callFnErr(t *testing.T, table map[string]function, name string, pairs ...an
 		t.Fatalf("%s expected error, got %#v", name, got)
 	}
 	return err
+}
+
+func graphemesOf(s string) []string {
+	if s == "" {
+		return nil
+	}
+	var seg segmenter.Segmenter
+	if err := seg.InitWithString(s); err != nil {
+		s = string([]rune(s))
+		_ = seg.InitWithString(s)
+	}
+	var out []string
+	iter := seg.GraphemeIterator()
+	for iter.Next() {
+		g := iter.Grapheme()
+		out = append(out, s[g.OffsetInBytes:g.OffsetInBytes+g.LengthInBytes])
+	}
+	return out
+}
+
+func assertSliceCutPoints(t *testing.T, s string) {
+	t.Helper()
+	total := utf16Len(s)
+	wantGraphemes := graphemesOf(s)
+	for k := -total - 2; k <= total+2; k++ {
+		left := callFn(t, listFunctions, "Slice", "list", s, "start", 0.0, "end", float64(k)).(string)
+		right := callFn(t, listFunctions, "Slice", "list", s, "start", float64(k)).(string)
+		if left+right != s {
+			t.Errorf("Slice(%q, 0, %d) + Slice(%q, %d) = %q + %q != %q", s, k, s, k, left, right, s)
+		}
+		if !utf8.ValidString(left) || !utf8.ValidString(right) {
+			t.Errorf("Slice(%q, %d) produced invalid UTF-8: %q | %q", s, k, left, right)
+		}
+		lg, rg := graphemesOf(left), graphemesOf(right)
+		if !slices.Equal(append(lg, rg...), wantGraphemes) {
+			t.Errorf("Slice(%q, %d) altered graphemes: %q + %q != %q", s, k, lg, rg, wantGraphemes)
+		}
+		if k >= 0 && utf16Len(left) > min(k, total) {
+			t.Errorf("Slice(%q, 0, %d) exceeded UTF-16 budget: got %d", s, k, utf16Len(left))
+		}
+		if empty := callFn(t, listFunctions, "Slice", "list", s, "start", float64(k), "end", float64(k)).(string); empty != "" {
+			t.Errorf("Slice(%q, %d, %d) = %q, want empty", s, k, k, empty)
+		}
+		if k >= 0 {
+			if inverted := callFn(t, listFunctions, "Slice", "list", s, "start", float64(k+1), "end", float64(k)).(string); inverted != "" {
+				t.Errorf("Slice(%q, %d, %d) = %q, want empty", s, k+1, k, inverted)
+			}
+		}
+	}
+	for a := 0; a <= total; a++ {
+		for b := a; b <= total; b++ {
+			for c := b; c <= total; c++ {
+				ab := callFn(t, listFunctions, "Slice", "list", s, "start", float64(a), "end", float64(b)).(string)
+				bc := callFn(t, listFunctions, "Slice", "list", s, "start", float64(b), "end", float64(c)).(string)
+				ac := callFn(t, listFunctions, "Slice", "list", s, "start", float64(a), "end", float64(c)).(string)
+				if ab+bc != ac {
+					t.Errorf("Slice(%q, %d,%d)+Slice(%d,%d) = %q+%q != %q", s, a, b, b, c, ab, bc, ac)
+				}
+			}
+		}
+	}
 }
 
 func TestUnicodeCaseFunctions(t *testing.T) {
@@ -88,6 +153,23 @@ func TestUnicodeCaseFunctions(t *testing.T) {
 }
 
 func TestSliceAndPadGraphemeSafety(t *testing.T) {
+	propertySamples := []string{
+		"",
+		"hello",
+		"中文a",
+		"a😀b",
+		"e\u0301x",
+		"a\u0301\u0327b",
+		"क\u094d\u0937a",
+		"x👨\u200d👩\u200d👧\u200d👦y",
+		"🇺🇸🇫🇷",
+		"👍🏽👋🏻",
+		"a\r\nb",
+	}
+	for _, sample := range propertySamples {
+		assertSliceCutPoints(t, sample)
+	}
+
 	sliceCases := []struct {
 		text  string
 		start float64
@@ -96,29 +178,22 @@ func TestSliceAndPadGraphemeSafety(t *testing.T) {
 	}{
 		{"hello", 1, 4.0, "ell"},
 		{"hello", -2, nil, "lo"},
-		{"hello", 3, 1.0, ""},
-		{"", 0, 1.0, ""},
 		{"a😀b", 0, 1.0, "a"},
 		{"a😀b", 1, 3.0, "😀"},
 		{"a😀b", 3, 4.0, "b"},
-		{"a😀b", 0, 2.0, "a😀"},
+		{"a😀b", 0, 2.0, "a"},
 		{"a😀b", 2, 4.0, "😀b"},
-		{"a😀b", 1, 2.0, "😀"},
+		{"a😀b", 1, 2.0, ""},
 		{"a😀b", 2, 3.0, "😀"},
-		{"a😀b", 2, 2.0, ""},
 		{"a😀", -1, nil, "😀"},
-		{"e\u0301x", 0, 1.0, "e\u0301"},
+		{"e\u0301x", 0, 1.0, ""},
+		{"e\u0301x", 1, 3.0, "e\u0301x"},
 		{"e\u0301x", 0, 2.0, "e\u0301"},
 		{"e\u0301x", 2, 3.0, "x"},
-		{"e\u0301x", 1, 3.0, "e\u0301x"},
-		{"👨\u200d👩\u200d👧\u200d👦!", 0, 1.0, "👨\u200d👩\u200d👧\u200d👦"},
-		{"👨\u200d👩\u200d👧\u200d👦!", 0, 5.0, "👨\u200d👩\u200d👧\u200d👦"},
-		{"👨\u200d👩\u200d👧\u200d👦!", 11, 12.0, "!"},
-		{"🇺🇸🇫🇷", 0, 2.0, "🇺🇸"},
 		{"🇺🇸🇫🇷", 0, 4.0, "🇺🇸"},
 		{"🇺🇸🇫🇷", 4, 8.0, "🇫🇷"},
-		{"👍🏽x", 0, 2.0, "👍🏽"},
-		{"a\r\nb", 1, 2.0, "\r\n"},
+		{"a\r\nb", 0, 2.0, "a"},
+		{"a\r\nb", 2, 4.0, "\r\nb"},
 	}
 	for _, tc := range sliceCases {
 		got := callFn(t, listFunctions, "Slice", "list", tc.text, "start", tc.start, "end", tc.end)
@@ -146,9 +221,15 @@ func TestSliceAndPadGraphemeSafety(t *testing.T) {
 		{"x", math.NaN(), "0", "x"},
 	}
 	for _, tc := range padCases {
-		got := callFn(t, textFunctions, "Pad", "value", tc.value, "length", tc.length, "char", tc.char)
+		got := callFn(t, textFunctions, "Pad", "value", tc.value, "length", tc.length, "char", tc.char).(string)
 		if got != tc.want {
 			t.Errorf("Pad(%v, %v, %q) = %q, want %q", tc.value, tc.length, tc.char, got, tc.want)
+		}
+		if !utf8.ValidString(got) {
+			t.Errorf("Pad(%v, %v, %q) produced invalid UTF-8", tc.value, tc.length, tc.char)
+		}
+		if tc.length > 0 && !math.IsNaN(tc.length) && utf16Len(got) > max(utf16Len(text(tc.value)), int(tc.length)) {
+			t.Errorf("Pad(%v, %v, %q) exceeded budget: %d", tc.value, tc.length, tc.char, utf16Len(got))
 		}
 	}
 
@@ -168,6 +249,7 @@ func TestFormatCurrencyDecimalsAndNegativeZero(t *testing.T) {
 	}{
 		{12345.678, "number", nil, nil, "12,345.68"},
 		{12345.6, "number", nil, nil, "12,345.6"},
+		{12345.678, "currency", nil, nil, "$12,345.68"},
 		{12345.678, "currency", nil, "USD", "$12,345.68"},
 		{12345.6, "currency", nil, " eur ", "€12,345.60"},
 		{12345.6, "currency", nil, "JPY", "¥12,346"},
@@ -184,7 +266,7 @@ func TestFormatCurrencyDecimalsAndNegativeZero(t *testing.T) {
 		{12.5, "currency", nil, "ZZZ", "ZZZ\u00a012.50"},
 		{12.5, "currency", nil, "XXX", "XXX\u00a012.50"},
 		{12.5, "currency", nil, "", "$12.50"},
-		{12.5, "currency", nil, "invalid", "$12.50"},
+		{12.5, "currency", nil, "   ", "$12.50"},
 		{-0.001, "currency", nil, "USD", "$0.00"},
 		{-0.001, "currency", nil, "CHF", "CHF\u00a00.00"},
 		{-0.4, "currency", nil, "JPY", "¥0"},
@@ -194,6 +276,8 @@ func TestFormatCurrencyDecimalsAndNegativeZero(t *testing.T) {
 		{math.Copysign(0, -1), "currency", nil, "USD", "$0.00"},
 		{-12.5, "currency", nil, "USD", "-$12.50"},
 		{-12.5, "currency", nil, "CHF", "-CHF\u00a012.50"},
+		{1200000, "compact", nil, nil, "1.2M"},
+		{1200000, "compact", nil, "", "1.2M"},
 		{1200000, "compact", nil, "BTC", "BTC\u00a01.2M"},
 		{999.99, "compact", nil, nil, "1K"},
 	}
@@ -208,6 +292,16 @@ func TestFormatCurrencyDecimalsAndNegativeZero(t *testing.T) {
 		got := callFn(t, textFunctions, "Format", pairs...)
 		if got != tc.want {
 			t.Errorf("Format(%v, %q, %v, %v) = %q, want %q", tc.value, tc.kind, tc.decimals, tc.currency, got, tc.want)
+		}
+	}
+
+	invalidCurrencies := []any{"invalid", "USDT", "US", "123", "$$$", "SECRET_CODE", 123.0}
+	for _, bad := range invalidCurrencies {
+		for _, kind := range []string{"currency", "compact"} {
+			err := callFnErr(t, textFunctions, "Format", "value", 12.5, "kind", kind, "currency", bad)
+			if strings.Contains(err.Error(), "SECRET_CODE") {
+				t.Errorf("Format(%s, %v) error leaked input: %v", kind, bad, err)
+			}
 		}
 	}
 
@@ -249,6 +343,22 @@ func TestExtremeNumericsFinanceUnitsAndErrors(t *testing.T) {
 	if allocNormal[0] != 33.34 || allocNormal[1] != 33.33 || allocNormal[2] != 33.33 {
 		t.Errorf("Allocate(100, [1,1,1]) = %v", allocNormal)
 	}
+	allocMidpoint := callFn(t, numberFunctions, "Allocate", "total", 1.005, "weights", []any{1.0, 1.0}, "decimals", 2.0).([]any)
+	if allocMidpoint[0] != 0.51 || allocMidpoint[1] != 0.50 {
+		t.Errorf("Allocate(1.005, [1,1], 2) = %v, want [0.51 0.5]", allocMidpoint)
+	}
+	allocMidpoint2 := callFn(t, numberFunctions, "Allocate", "total", 35.855, "weights", []any{1.0, 1.0}, "decimals", 2.0).([]any)
+	if allocMidpoint2[0] != 17.93 || allocMidpoint2[1] != 17.93 {
+		t.Errorf("Allocate(35.855, [1,1], 2) = %v, want [17.93 17.93]", allocMidpoint2)
+	}
+	allocZeroWeights := callFn(t, numberFunctions, "Allocate", "total", 1e308, "weights", []any{0.0, 0.0}).([]any)
+	if allocZeroWeights[0] != 0.0 || allocZeroWeights[1] != 0.0 {
+		t.Errorf("Allocate(1e308, [0,0]) = %v, want [0 0]", allocZeroWeights)
+	}
+	allocSparseZero := callFn(t, numberFunctions, "Allocate", "total", 1.0, "weights", []any{0.0, 1.0, 1.0, 1.0}, "decimals", 2.0).([]any)
+	if allocSparseZero[0] != 0.0 || allocSparseZero[1] != 0.34 || allocSparseZero[2] != 0.33 || allocSparseZero[3] != 0.33 {
+		t.Errorf("Allocate(1, [0,1,1,1]) = %v", allocSparseZero)
+	}
 	allocHugeWeights := callFn(t, numberFunctions, "Allocate", "total", 100.0, "weights", []any{1e308, 1e308}).([]any)
 	if allocHugeWeights[0] != 50.0 || allocHugeWeights[1] != 50.0 {
 		t.Errorf("Allocate(100, [1e308,1e308]) = %v, want [50 50]", allocHugeWeights)
@@ -257,14 +367,16 @@ func TestExtremeNumericsFinanceUnitsAndErrors(t *testing.T) {
 	if allocTinyWeights[0] != 50.0 || allocTinyWeights[1] != 50.0 {
 		t.Errorf("Allocate(100, [1e-320,1e-320]) = %v, want [50 50]", allocTinyWeights)
 	}
-	allocHugeTotal := callFn(t, numberFunctions, "Allocate", "total", 1e307, "weights", []any{1.0, 1.0}).([]any)
-	if allocHugeTotal[0] != 5e306 || allocHugeTotal[1] != 5e306 {
-		t.Errorf("Allocate(1e307, [1,1]) = %v, want [5e306 5e306]", allocHugeTotal)
+	allocMixedWeights := callFn(t, numberFunctions, "Allocate", "total", 100.0, "weights", []any{1e308, 1e-320}, "decimals", 2.0).([]any)
+	if allocMixedWeights[0] != 100.0 || allocMixedWeights[1] != 0.0 {
+		t.Errorf("Allocate(100, [1e308,1e-320]) = %v, want [100 0]", allocMixedWeights)
 	}
 	allocNegZero := callFn(t, numberFunctions, "Allocate", "total", math.Copysign(0, -1), "weights", []any{1.0, 1.0}).([]any)
 	if math.Signbit(allocNegZero[0].(float64)) {
 		t.Errorf("Allocate(-0, [1,1]) produced negative zero")
 	}
+	callFnErr(t, numberFunctions, "Allocate", "total", 1e16, "weights", []any{1.0, 1.0}, "decimals", 2.0)
+	callFnErr(t, numberFunctions, "Allocate", "total", 1e307, "weights", []any{1.0, 1.0}, "decimals", 2.0)
 	callFnErr(t, numberFunctions, "Allocate", "total", math.NaN(), "weights", []any{1.0, 1.0})
 	callFnErr(t, numberFunctions, "Allocate", "total", math.Inf(1), "weights", []any{1.0, 1.0})
 
@@ -280,6 +392,22 @@ func TestExtremeNumericsFinanceUnitsAndErrors(t *testing.T) {
 	if math.Abs(payNormal-1798.6515754582707) > 1e-9 {
 		t.Errorf("Payment normal = %v", payNormal)
 	}
+	payDenomOverflow := callFn(t, numberFunctions, "Payment", "principal", 1e300, "rate", -50.0, "periods", 1030.0).(float64)
+	wantDenomOverflow := math.Ldexp(0.5*1e300, -1030)
+	if payDenomOverflow == 0 || math.Abs(payDenomOverflow-wantDenomOverflow)/wantDenomOverflow > 1e-12 {
+		t.Errorf("Payment denom overflow = %v, want %v", payDenomOverflow, wantDenomOverflow)
+	}
+	payDenomOverflowNeg := callFn(t, numberFunctions, "Payment", "principal", -1e300, "rate", -50.0, "periods", 1030.0).(float64)
+	if math.Abs(payDenomOverflowNeg+wantDenomOverflow)/wantDenomOverflow > 1e-12 {
+		t.Errorf("Payment denom overflow negative principal = %v, want %v", payDenomOverflowNeg, -wantDenomOverflow)
+	}
+	payTrueUnderflow := callFn(t, numberFunctions, "Payment", "principal", 1000.0, "rate", -50.0, "periods", 2000.0).(float64)
+	if payTrueUnderflow != 0.0 || math.Signbit(payTrueUnderflow) {
+		t.Errorf("Payment true underflow = %v, want +0", payTrueUnderflow)
+	}
+	callFnErr(t, numberFunctions, "Payment", "principal", 1000.0, "rate", -100.0, "periods", 12.0)
+	callFnErr(t, numberFunctions, "Payment", "principal", 1000.0, "rate", -150.0, "periods", 2.0)
+	callFnErr(t, numberFunctions, "Payment", "principal", 1000.0, "rate", -200.0, "periods", 3.0)
 	callFnErr(t, numberFunctions, "Payment", "principal", 300000.0, "rate", 5.0, "periods", math.Inf(1))
 
 	if got := callFn(t, numberFunctions, "Convert", "value", 1e308, "from", "km", "to", "km").(float64); got != 1e308 {

@@ -4,21 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"math/big"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
-	"github.com/go-text/typesetting/segmenter"
 	"golang.org/x/text/cases"
-	"golang.org/x/text/currency"
 	"golang.org/x/text/language"
-	"golang.org/x/text/message"
 )
 
 type function func(a arguments) (any, error)
@@ -322,248 +315,31 @@ var units = map[string]struct {
 	"m2": {"area", 1}, "km2": {"area", 1e6}, "ft2": {"area", 0.09290304}, "ha": {"area", 10000}, "acre": {"area", 4046.8564224},
 }
 
-func isFinite(value float64) bool {
-	return !math.IsNaN(value) && !math.IsInf(value, 0)
-}
-
-func finiteNumber(value float64) (any, error) {
-	if !isFinite(value) {
-		return nil, errors.New("result is not a finite number")
-	}
-	if value == 0 {
-		return 0.0, nil
-	}
-	return value, nil
-}
-
-func allocateBig(total float64, weights []float64) ([]any, error) {
-	const prec = 256
-	bigSum := new(big.Float).SetPrec(prec)
-	bigWeights := make([]*big.Float, len(weights))
-	for i, w := range weights {
-		bw := new(big.Float).SetPrec(prec).SetFloat64(w)
-		bigWeights[i] = bw
-		bigSum.Add(bigSum, bw)
-	}
-	bigTotal := new(big.Float).SetPrec(prec).SetFloat64(math.Abs(total))
-	out := make([]any, len(weights))
-	for i, bw := range bigWeights {
-		part := new(big.Float).SetPrec(prec).Mul(bigTotal, bw)
-		part.Quo(part, bigSum)
-		v, _ := part.Float64()
-		if !isFinite(v) {
-			return nil, errors.New("result is not a finite number")
-		}
-		if total < 0 {
-			v = -v
-		}
-		if v == 0 {
-			v = 0
-		}
-		out[i] = v
-	}
-	return out, nil
-}
-
 var numberFunctions = map[string]function{
 	"Pow": func(a arguments) (any, error) {
-		return finiteNumber(math.Pow(a.number("base"), a.number("exponent")))
+		return finiteZero(math.Pow(a.number("base"), a.number("exponent")))
 	},
 	"Sqrt": func(a arguments) (any, error) {
 		if a.number("number") < 0 {
 			return nil, nil
 		}
-		return finiteNumber(math.Sqrt(a.number("number")))
+		return finiteZero(math.Sqrt(a.number("number")))
 	},
 	"Clamp": func(a arguments) (any, error) {
 		low, high := min(a.number("min"), a.number("max")), max(a.number("min"), a.number("max"))
-		return finiteNumber(min(max(a.number("number"), low), high))
+		return finiteZero(min(max(a.number("number"), low), high))
 	},
 	"Percent": func(a arguments) (any, error) {
-		part, total := a.number("part"), a.number("total")
-		if !isFinite(part) || !isFinite(total) {
-			return nil, errors.New("result is not a finite number")
-		}
-		if total == 0 {
-			return 0.0, nil
-		}
-		ratio := part / total
-		result := ratio * 100
-		if !isFinite(result) || (part != 0 && math.Abs(ratio) < 1e-300) {
-			const prec = 256
-			bp := new(big.Float).SetPrec(prec).SetFloat64(part)
-			bt := new(big.Float).SetPrec(prec).SetFloat64(total)
-			bh := new(big.Float).SetPrec(prec).SetFloat64(100)
-			result, _ = new(big.Float).SetPrec(prec).Quo(new(big.Float).SetPrec(prec).Mul(bp, bh), bt).Float64()
-		}
-		return finiteNumber(result)
+		return percentValue(a.number("part"), a.number("total"))
 	},
 	"Lerp": func(a arguments) (any, error) {
-		x, y, t := a.number("a"), a.number("b"), a.number("t")
-		if !isFinite(x) || !isFinite(y) || !isFinite(t) {
-			return nil, errors.New("result is not a finite number")
-		}
-		if t == 0 || x == y {
-			return finiteNumber(x)
-		}
-		if t == 1 {
-			return finiteNumber(y)
-		}
-		result := x + (y-x)*t
-		if !isFinite(result) {
-			const prec = 256
-			bx := new(big.Float).SetPrec(prec).SetFloat64(x)
-			by := new(big.Float).SetPrec(prec).SetFloat64(y)
-			bt := new(big.Float).SetPrec(prec).SetFloat64(t)
-			diff := new(big.Float).SetPrec(prec).Sub(by, bx)
-			prod := new(big.Float).SetPrec(prec).Mul(diff, bt)
-			result, _ = new(big.Float).SetPrec(prec).Add(bx, prod).Float64()
-		}
-		return finiteNumber(result)
+		return lerpValue(a.number("a"), a.number("b"), a.number("t"))
 	},
 	"Allocate": func(a arguments) (any, error) {
-		weights := a.list("weights")
-		if len(weights) == 0 {
-			return nil, errors.New("weights must be zero or more")
-		}
-		if err := tooMany(len(weights)); err != nil {
-			return nil, err
-		}
-		total := a.number("total")
-		if !isFinite(total) {
-			return nil, errors.New("total is not a finite number")
-		}
-		nums := make([]float64, len(weights))
-		rawSum := 0.0
-		maxWeight := 0.0
-		for i, weight := range weights {
-			value, numeric := weight.(float64)
-			if !numeric || value < 0 || !isFinite(value) {
-				return nil, errors.New("weights must be zero or more")
-			}
-			nums[i] = value
-			rawSum += value
-			if value > maxWeight {
-				maxWeight = value
-			}
-		}
-		out := make([]any, len(weights))
-		if maxWeight == 0 || total == 0 {
-			for i := range out {
-				out[i] = 0.0
-			}
-			return out, nil
-		}
-		places := 2
-		if a.has("decimals") {
-			rawPlaces := a.number("decimals")
-			if math.IsNaN(rawPlaces) {
-				places = 0
-			} else {
-				places = min(6, max(0, whole(math.Round(rawPlaces))))
-			}
-		}
-		scale := math.Pow(10, float64(places))
-		absTotal := math.Abs(total)
-		scaled := absTotal * scale
-		if !isFinite(scaled) || scaled > 1<<52 {
-			return allocateBig(total, nums)
-		}
-		sum := rawSum
-		scaledWeights := nums
-		normalized := !isFinite(rawSum) || rawSum == 0 || maxWeight > 1e150 || maxWeight < 1e-150
-		if normalized {
-			scaledWeights = make([]float64, len(nums))
-			sum = 0
-			for i, w := range nums {
-				sw := w / maxWeight
-				scaledWeights[i] = sw
-				sum += sw
-			}
-		}
-		all := math.Round(scaled)
-		parts := make([]int64, len(nums))
-		rest := make([]float64, len(nums))
-		order := make([]int, len(nums))
-		left := int64(all)
-		for i, w := range scaledWeights {
-			var exact float64
-			if !normalized && all*w <= math.MaxFloat64/2 {
-				exact = all * w / sum
-			} else {
-				exact = all * (w / sum)
-			}
-			fl := math.Floor(exact)
-			parts[i] = int64(fl)
-			rest[i] = exact - fl
-			order[i] = i
-			left -= parts[i]
-		}
-		if left > 0 {
-			sort.SliceStable(order, func(i, j int) bool { return rest[order[i]] > rest[order[j]] })
-			for _, i := range order {
-				if left <= 0 {
-					break
-				}
-				parts[i]++
-				left--
-			}
-		} else if left < 0 {
-			sort.SliceStable(order, func(i, j int) bool { return rest[order[i]] < rest[order[j]] })
-			for _, i := range order {
-				if left >= 0 {
-					break
-				}
-				if parts[i] > 0 {
-					parts[i]--
-					left++
-				}
-			}
-		}
-		for i, part := range parts {
-			v := float64(part) / scale
-			if total < 0 {
-				v = -v
-			}
-			if v == 0 {
-				v = 0
-			}
-			out[i] = v
-		}
-		return out, nil
+		return allocateValues(a.number("total"), a.list("weights"), a.has("decimals"), a.number("decimals"))
 	},
 	"Payment": func(a arguments) (any, error) {
-		principal, periods, rawRate := a.number("principal"), a.number("periods"), a.number("rate")
-		if !isFinite(periods) || !(periods > 0) {
-			return nil, errors.New("periods must be positive")
-		}
-		if !isFinite(principal) || !isFinite(rawRate) {
-			return nil, errors.New("result is not a finite number")
-		}
-		rate := rawRate / 100
-		if rate == 0 {
-			return finiteNumber(principal / periods)
-		}
-		if rate > -1 {
-			x := periods * math.Log1p(rate)
-			if x == 0 {
-				return finiteNumber(principal / periods)
-			}
-			denom := -math.Expm1(-x)
-			if denom == 0 {
-				return finiteNumber(principal / periods)
-			}
-			result := principal * (rate / denom)
-			if !isFinite(result) && isFinite(denom) {
-				const prec = 256
-				bp := new(big.Float).SetPrec(prec).SetFloat64(principal)
-				br := new(big.Float).SetPrec(prec).SetFloat64(rate)
-				bd := new(big.Float).SetPrec(prec).SetFloat64(denom)
-				result, _ = new(big.Float).SetPrec(prec).Quo(new(big.Float).SetPrec(prec).Mul(bp, br), bd).Float64()
-			}
-			return finiteNumber(result)
-		}
-		return finiteNumber(principal * (rate / (1 - math.Pow(1+rate, -periods))))
+		return paymentValue(a.number("principal"), a.number("rate"), a.number("periods"))
 	},
 	"Convert": func(a arguments) (any, error) {
 		fromRaw, toRaw := strings.TrimSpace(a.text("from", "")), strings.TrimSpace(a.text("to", ""))
@@ -577,7 +353,7 @@ var numberFunctions = map[string]function{
 				return nil, errors.New("result is not a finite number")
 			}
 			if from == to {
-				return finiteNumber(value)
+				return finiteZero(value)
 			}
 			switch from {
 			case "f":
@@ -599,7 +375,7 @@ var numberFunctions = map[string]function{
 			case "k":
 				value += 273.15
 			}
-			return finiteNumber(value)
+			return finiteZero(value)
 		}
 		source, known := units[from]
 		target, also := units[to]
@@ -610,13 +386,13 @@ var numberFunctions = map[string]function{
 			return nil, errors.New("result is not a finite number")
 		}
 		if from == to {
-			return finiteNumber(value)
+			return finiteZero(value)
 		}
 		scaled := value * source.factor
 		if !isFinite(scaled) || (value != 0 && math.Abs(scaled) < 1e-300) {
-			return finiteNumber(value * (source.factor / target.factor))
+			return finiteZero(value * (source.factor / target.factor))
 		}
-		return finiteNumber(scaled / target.factor)
+		return finiteZero(scaled / target.factor)
 	},
 }
 
@@ -662,180 +438,6 @@ func formatSigned(value float64, prefix, num, suffix string) string {
 	return prefix + num + suffix
 }
 
-type currencyMeta struct {
-	prefix string
-	scale  int
-}
-
-var currencyCache sync.Map
-
-func normalizeCurrencyCode(raw string) (string, bool) {
-	s := strings.TrimSpace(raw)
-	if len(s) != 3 {
-		return "", false
-	}
-	var buf [3]byte
-	for i := range 3 {
-		b := s[i]
-		if b >= 'a' && b <= 'z' {
-			b -= 'a' - 'A'
-		}
-		if b < 'A' || b > 'Z' {
-			return "", false
-		}
-		buf[i] = b
-	}
-	return string(buf[:]), true
-}
-
-func resolveCurrency(raw string) currencyMeta {
-	code, ok := normalizeCurrencyCode(raw)
-	if !ok {
-		code = "USD"
-	}
-	if cached, hit := currencyCache.Load(code); hit {
-		return cached.(currencyMeta)
-	}
-	unit, err := currency.ParseISO(code)
-	if err != nil || unit == currency.XXX {
-		return currencyMeta{prefix: code + "\u00a0", scale: 2}
-	}
-	sym := message.NewPrinter(language.AmericanEnglish).Sprintf("%v", currency.Symbol(unit))
-	if code == "PHP" && sym == "PHP" {
-		sym = "₱"
-	}
-	if r, _ := utf8.DecodeLastRuneInString(sym); unicode.IsLetter(r) {
-		sym += "\u00a0"
-	}
-	scale, _ := currency.Standard.Rounding(unit)
-	meta := currencyMeta{prefix: sym, scale: min(max(scale, 0), 10)}
-	currencyCache.Store(code, meta)
-	return meta
-}
-
-func utf16RuneLen(r rune) int {
-	if r >= 0x10000 {
-		return 2
-	}
-	return 1
-}
-
-func utf16Len(s string) int {
-	n := 0
-	for _, r := range s {
-		n += utf16RuneLen(r)
-	}
-	return n
-}
-
-func sliceText(s string, start float64, end any) string {
-	if s == "" {
-		return ""
-	}
-	total := utf16Len(s)
-	from, to := span(total, start, end)
-	if from == to {
-		return ""
-	}
-	if from == 0 && to == total {
-		return s
-	}
-	var seg segmenter.Segmenter
-	if err := seg.InitWithString(s); err != nil {
-		s = string([]rune(s))
-		_ = seg.InitWithString(s)
-	}
-	byteStart, byteEnd := -1, 0
-	pos := 0
-	iter := seg.GraphemeIterator()
-	for iter.Next() {
-		g := iter.Grapheme()
-		width := 0
-		for _, r := range g.Text {
-			width += utf16RuneLen(r)
-		}
-		next := pos + width
-		if next > from && pos < to {
-			if byteStart < 0 {
-				byteStart = g.OffsetInBytes
-			}
-			byteEnd = g.OffsetInBytes + g.LengthInBytes
-		}
-		pos = next
-		if pos >= to {
-			break
-		}
-	}
-	if byteStart < 0 {
-		return ""
-	}
-	return s[byteStart:byteEnd]
-}
-
-func padText(value, fill string, length int) string {
-	if length <= 0 {
-		return value
-	}
-	need := length - utf16Len(value)
-	if need <= 0 {
-		return value
-	}
-	if fill == "" {
-		fill = "0"
-	}
-	var seg segmenter.Segmenter
-	if err := seg.InitWithString(fill); err != nil {
-		fill = string([]rune(fill))
-		_ = seg.InitWithString(fill)
-	}
-	type cluster struct {
-		text  string
-		units int
-	}
-	var clusters []cluster
-	fillUnits := 0
-	truncated := false
-	iter := seg.GraphemeIterator()
-	for iter.Next() {
-		g := iter.Grapheme()
-		w := 0
-		for _, r := range g.Text {
-			w += utf16RuneLen(r)
-		}
-		clusters = append(clusters, cluster{
-			text:  fill[g.OffsetInBytes : g.OffsetInBytes+g.LengthInBytes],
-			units: w,
-		})
-		fillUnits += w
-		if fillUnits > need {
-			truncated = true
-			break
-		}
-	}
-	if fillUnits == 0 {
-		return value
-	}
-	full, rem := 0, need
-	if !truncated {
-		full = need / fillUnits
-		rem = need % fillUnits
-	}
-	var out strings.Builder
-	out.Grow(full*len(fill) + min(rem*4, len(fill)) + len(value))
-	for range full {
-		out.WriteString(fill)
-	}
-	for _, c := range clusters {
-		if c.units > rem {
-			break
-		}
-		out.WriteString(c.text)
-		rem -= c.units
-	}
-	out.WriteString(value)
-	return out.String()
-}
-
 func compactNumber(value float64, least, most int) (string, string) {
 	magnitude := math.Abs(value)
 	steps := []struct {
@@ -871,7 +473,10 @@ var textFunctions = map[string]function{
 		}
 		switch a.text("kind", "number") {
 		case "currency":
-			meta := resolveCurrency(a.text("currency", "USD"))
+			meta, err := resolveCurrencyArg(a, true)
+			if err != nil {
+				return nil, err
+			}
 			scale := meta.scale
 			if places >= 0 {
 				scale = places
@@ -888,12 +493,12 @@ var textFunctions = map[string]function{
 			if places >= 0 {
 				most = places
 			}
-			num, suffix := compactNumber(value, 0, most)
-			prefix := ""
-			if raw := strings.TrimSpace(a.text("currency", "")); raw != "" {
-				prefix = resolveCurrency(raw).prefix
+			meta, err := resolveCurrencyArg(a, false)
+			if err != nil {
+				return nil, err
 			}
-			return formatSigned(value, prefix, num, suffix), nil
+			num, suffix := compactNumber(value, 0, most)
+			return formatSigned(value, meta.prefix, num, suffix), nil
 		}
 		most := 2
 		if places >= 0 {

@@ -1,8 +1,10 @@
 package openuilang
 
 import (
+	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"sort"
 	"strings"
 	"unicode/utf16"
@@ -11,13 +13,21 @@ import (
 	"golang.org/x/text/language"
 )
 
+const (
+	maxRecordedCallFailures = 64
+	maxNonFiniteDepth       = 500
+	maxNonFiniteWork        = 100_000
+)
+
 type evalFaults struct {
-	failures     int
-	reported     int
-	aborted      int
-	diagnosed    int
-	callFailures []CallFailure
-	seenWarnings map[Error]struct{}
+	failures            int
+	reported            int
+	aborted             int
+	diagnosed           int
+	collectCallFailures bool
+	callFailures        []CallFailure
+	seenCallFailures    map[CallFailure]struct{}
+	seenWarnings        map[Error]struct{}
 }
 
 func (f *evalFaults) hard() int { return f.reported + f.aborted + f.diagnosed }
@@ -94,7 +104,7 @@ func (c *evalContext) evaluate(n *node, withSchema bool) any {
 			if stmt == "" {
 				stmt = c.currentStatement()
 			}
-			c.recordCallFailureAt(n.failure.Kind, n.failure.Function, n.failure.Path, stmt)
+			c.recordCallFailureAt(n.failure.Kind, n.failure.Function, n.failure.Path, stmt, n.failure.Detail)
 		}
 		return nil
 	case kStateRef:
@@ -352,12 +362,7 @@ func missesRequired(args *Object, def *callDef) bool {
 	return false
 }
 
-func (c *evalContext) check(value, schema any, name, path string, functionParams bool) (any, bool, bool) {
-	checked, invalid, errs := c.checkDetailed(value, schema, name, path, functionParams)
-	return checked, invalid, len(errs) > 0
-}
-
-func (c *evalContext) checkDetailed(value, schema any, name, path string, functionParams bool) (any, bool, []Error) {
+func (c *evalContext) check(value, schema any, name, path string, functionParams bool) (any, bool, []Error) {
 	sink := &issueSink{lib: c.lib, strict: true, functionParams: functionParams}
 	checked, invalid := sink.validate(value, schema, name, path)
 	for _, e := range sink.errors {
@@ -373,23 +378,35 @@ func (c *evalContext) currentStatement() string {
 	return "root"
 }
 
-func (c *evalContext) recordCallFailure(kind CallFailureKind, function, path string) {
-	c.recordCallFailureAt(kind, function, path, c.currentStatement())
+func (c *evalContext) recordCallFailure(kind CallFailureKind, function, path, detail string) {
+	c.recordCallFailureAt(kind, function, path, c.currentStatement(), detail)
 }
 
-func (c *evalContext) recordCallFailureAt(kind CallFailureKind, function, path, statementID string) {
-	if c.faults == nil || kind == "" {
+func (c *evalContext) recordCallFailureAt(kind CallFailureKind, function, path, statementID, detail string) {
+	if c.faults == nil || !c.faults.collectCallFailures || kind == "" {
+		return
+	}
+	if len(c.faults.callFailures) >= maxRecordedCallFailures {
 		return
 	}
 	if statementID == "" {
 		statementID = c.currentStatement()
 	}
-	c.faults.callFailures = append(c.faults.callFailures, CallFailure{
+	failure := CallFailure{
 		Kind:        kind,
 		Function:    function,
 		Path:        path,
 		StatementID: statementID,
-	})
+		Detail:      detail,
+	}
+	if c.faults.seenCallFailures == nil {
+		c.faults.seenCallFailures = map[CallFailure]struct{}{}
+	}
+	if _, dup := c.faults.seenCallFailures[failure]; dup {
+		return
+	}
+	c.faults.seenCallFailures[failure] = struct{}{}
+	c.faults.callFailures = append(c.faults.callFailures, failure)
 }
 
 func (c *evalContext) withFaults() *evalContext {
@@ -466,10 +483,11 @@ func (c *evalContext) builtin(n *node) any {
 	}
 	switch n.name {
 	case "Sum", "Avg", "Min", "Max":
-		result, warnMsg, errMsg, failKind, failPath := aggregateNumericDetailed(n.name, args)
-		if errMsg != "" {
-			evalCtx.reportError(errMsg)
+		out := aggregateNumeric(n.name, args)
+		if out.err != "" {
+			evalCtx.reportError(out.err)
 			evalCtx.recordFailure()
+			failKind := out.failKind
 			if failKind == "" && len(n.args) > 0 {
 				if n.args[0].k == kNull {
 					failKind = CallFailureMissingRequired
@@ -478,23 +496,23 @@ func (c *evalContext) builtin(n *node) any {
 				}
 			}
 			if failKind != "" {
-				evalCtx.recordCallFailure(failKind, n.name, failPath)
+				evalCtx.recordCallFailure(failKind, n.name, out.failPath, out.detail)
 			}
 			return nil
 		}
-		if warnMsg != "" {
-			evalCtx.reportWarning("missing-values", warnMsg)
+		if out.warn != "" {
+			evalCtx.reportWarning("missing-values", out.warn)
 		}
-		return result
+		return out.value
 	case "Round", "Abs", "Floor", "Ceil":
-		result, errMsg := numericBuiltin(n.name, args)
-		if errMsg != "" {
-			evalCtx.reportError(errMsg)
+		out := numericBuiltin(n.name, args)
+		if out.err != "" {
+			evalCtx.reportError(out.err)
 			evalCtx.recordFailure()
-			evalCtx.recordCallFailure(CallFailureEvalError, n.name, "")
+			evalCtx.recordCallFailure(out.failKind, n.name, out.failPath, out.detail)
 			return nil
 		}
-		return result
+		return out.value
 	}
 	return builtinFunction(n.name, args)
 }
@@ -504,13 +522,13 @@ func (c *evalContext) function(n *node, def *callDef) any {
 	if fn == nil {
 		c.reportError("@" + n.name + " has no implementation")
 		c.recordFailure()
-		c.recordCallFailure(CallFailureEvalError, n.name, "")
+		c.recordCallFailure(CallFailureEvalError, n.name, "", "function has no implementation")
 		return nil
 	}
 	if c.lib.actionOnly[n.name] && !c.acting {
 		c.reportError("@" + n.name + " gives a new value each time, so it only runs inside an action such as @Set")
 		c.recordFailure()
-		c.recordCallFailure(CallFailureEvalError, n.name, "")
+		c.recordCallFailure(CallFailureEvalError, n.name, "", "only runs inside an action such as @Set")
 		return nil
 	}
 	evalCtx := c.withFaults()
@@ -524,34 +542,44 @@ func (c *evalContext) function(n *node, def *callDef) any {
 		evalCtx.recordFailure()
 		return nil
 	}
-	checked, invalid, errs := evalCtx.checkDetailed(raw, def.schema, n.name, "", true)
+	checked, invalid, errs := evalCtx.check(raw, def.schema, n.name, "", true)
 	args, ok := checked.(*Object)
 	if invalid || !ok {
 		evalCtx.recordFailure()
-		kind, path := CallFailureTypeMismatch, ""
+		kind, path, detail := CallFailureTypeMismatch, "", ""
 		if len(errs) > 0 {
 			path = errs[0].Path
+			detail = errs[0].Message
 			if errs[0].Code == "missing-required" || errs[0].Code == "null-required" {
 				kind = CallFailureMissingRequired
 			}
 		}
-		evalCtx.recordCallFailure(kind, n.name, path)
+		evalCtx.recordCallFailure(kind, n.name, path, detail)
 		return nil
 	}
 	result, err := fn(args)
 	if err != nil {
 		evalCtx.reportError(fmt.Sprintf("@%s threw: %v", n.name, err))
 		evalCtx.recordFailure()
-		evalCtx.recordCallFailure(CallFailureEvalError, n.name, "")
+		detail := ""
+		var safe SafeDiagnostic
+		if errors.As(err, &safe) {
+			detail = safe.SafeDetail()
+		}
+		evalCtx.recordCallFailure(CallFailureEvalError, n.name, "", detail)
 		return nil
 	}
 	if def.returns == nil {
 		return result
 	}
-	checked, invalid, _ = evalCtx.checkDetailed(result, def.returns, n.name, "/returns", false)
+	checked, invalid, errs = evalCtx.check(result, def.returns, n.name, "/returns", false)
 	if invalid {
 		evalCtx.recordFailure()
-		evalCtx.recordCallFailure(CallFailureEvalError, n.name, "/returns")
+		detail := ""
+		if len(errs) > 0 {
+			detail = errs[0].Message
+		}
+		evalCtx.recordCallFailure(CallFailureEvalError, n.name, "/returns", detail)
 		return nil
 	}
 	return orNull(checked)
@@ -562,9 +590,9 @@ func (c *evalContext) customAction(n *node, def *callDef) any {
 	if missesRequired(args, def) {
 		return &ActionPlan{}
 	}
-	checked, invalid, failed := c.check(args, def.schema, n.name, "", false)
+	checked, invalid, errs := c.check(args, def.schema, n.name, "", false)
 	params, ok := checked.(*Object)
-	if invalid || failed || !ok {
+	if invalid || len(errs) > 0 || !ok {
 		return &ActionPlan{}
 	}
 	return &ActionPlan{Steps: []ActionStep{{Type: "custom_action", Name: n.name, Params: params, custom: true}}}
@@ -869,35 +897,97 @@ func (p *Program) context(state StateReader, errors *[]Error) *evalContext {
 	return ctx
 }
 
+type sliceVisitKey struct {
+	ptr uintptr
+	len int
+}
+
+const (
+	visitActive uint8 = 1
+	visitDone   uint8 = 2
+)
+
 func containsNonFinite(value any) bool {
 	switch v := value.(type) {
 	case float64:
 		return !isFiniteNumber(v)
 	case []any:
-		for _, item := range v {
-			if containsNonFinite(item) {
-				return true
-			}
-		}
-	case *Object:
-		if v == nil {
+		if len(v) == 0 {
 			return false
 		}
-		for _, key := range v.Keys {
-			if containsNonFinite(v.Values[key]) {
-				return true
-			}
+	case *Object:
+		if v == nil || len(v.Keys) == 0 {
+			return false
 		}
+	default:
+		return false
 	}
-	return false
+	seenObj := map[*Object]uint8{}
+	seenSlice := map[sliceVisitKey]uint8{}
+	work := 0
+	var walk func(any, int) bool
+	walk = func(cur any, depth int) bool {
+		if depth > maxNonFiniteDepth {
+			return true
+		}
+		work++
+		if work > maxNonFiniteWork {
+			return true
+		}
+		switch v := cur.(type) {
+		case float64:
+			return !isFiniteNumber(v)
+		case []any:
+			if len(v) == 0 {
+				return false
+			}
+			key := sliceVisitKey{ptr: reflect.ValueOf(v).Pointer(), len: len(v)}
+			switch seenSlice[key] {
+			case visitActive:
+				return true
+			case visitDone:
+				return false
+			}
+			seenSlice[key] = visitActive
+			for _, item := range v {
+				if walk(item, depth+1) {
+					return true
+				}
+			}
+			seenSlice[key] = visitDone
+		case *Object:
+			if v == nil || len(v.Keys) == 0 {
+				return false
+			}
+			switch seenObj[v] {
+			case visitActive:
+				return true
+			case visitDone:
+				return false
+			}
+			seenObj[v] = visitActive
+			for _, key := range v.Keys {
+				if walk(v.Values[key], depth+1) {
+					return true
+				}
+			}
+			seenObj[v] = visitDone
+		}
+		return false
+	}
+	return walk(value, 0)
 }
 
 func (p *Program) Evaluate(state StateReader) (*Element, []Error) {
-	root, errors, _ := p.EvaluateWithDiagnostics(state)
+	root, errors, _ := p.evaluate(state, false)
 	return root, errors
 }
 
-func (p *Program) EvaluateWithDiagnostics(state StateReader) (root *Element, errors []Error, callFailures []CallFailure) {
+func (p *Program) EvaluateWithDiagnostics(state StateReader) (*Element, []Error, []CallFailure) {
+	return p.evaluate(state, true)
+}
+
+func (p *Program) evaluate(state StateReader, collectCallFailures bool) (root *Element, errors []Error, callFailures []CallFailure) {
 	defer func() {
 		if recover() != nil {
 			root = nil
@@ -905,6 +995,7 @@ func (p *Program) EvaluateWithDiagnostics(state StateReader) (root *Element, err
 		}
 	}()
 	ctx := p.context(state, &errors)
+	ctx.faults.collectCallFailures = collectCallFailures
 	root = p.Root
 	if root == nil && p.rootExpr != nil {
 		root, _ = ctx.evaluate(p.rootExpr, true).(*Element)

@@ -240,8 +240,38 @@ func TestBindingAssignPreservesStateOnInvalidAndNonFinite(t *testing.T) {
 	}
 }
 
+type safeTestErr struct {
+	msg    string
+	detail string
+}
+
+func (e *safeTestErr) Error() string      { return e.msg }
+func (e *safeTestErr) SafeDetail() string { return e.detail }
+
 func TestStructuredCallFailuresSkipUntakenBranchesAndRecordExecuted(t *testing.T) {
 	lib := testCalcLibrary(t)
+	lib.RegisterFunction("BoomSafe", func(args *Object) (any, error) {
+		return nil, &safeTestErr{
+			msg:    "BoomSafe: field \"amount\": unparseable numeric value (string) at 2 rows [0, 1]",
+			detail: "field \"amount\": unparseable numeric value (string) at 2 rows [0, 1]",
+		}
+	})
+	lib.calls["BoomSafe"] = &callDef{
+		kind:   "function",
+		params: []paramDef{{name: "token", required: true, schema: &Object{Keys: []string{"type"}, Values: map[string]any{"type": "string"}}}},
+		schema: &Object{
+			Keys: []string{"type", "properties", "required"},
+			Values: map[string]any{
+				"type": "object",
+				"properties": &Object{
+					Keys:   []string{"token"},
+					Values: map[string]any{"token": &Object{Keys: []string{"type"}, Values: map[string]any{"type": "string"}}},
+				},
+				"required": []any{"token"},
+			},
+		},
+	}
+
 	src := "$flag = false\nroot = Box($flag ? @Double(\"bad\") : \"ok\", $flag ? @Boom(\"secret\") : \"ok\")"
 	prog := lib.Parse(src)
 	s := NewSession()
@@ -256,7 +286,7 @@ func TestStructuredCallFailuresSkipUntakenBranchesAndRecordExecuted(t *testing.T
 	sTaken := NewSession()
 	sTaken.Load(progTaken)
 	_, _, failuresTaken := sTaken.RenderWithDiagnostics()
-	if len(failuresTaken) != 1 || failuresTaken[0].Kind != CallFailureMissingRequired || failuresTaken[0].Function != "Pair" || failuresTaken[0].StatementID != "calc" {
+	if len(failuresTaken) != 1 || failuresTaken[0].Kind != CallFailureMissingRequired || failuresTaken[0].Function != "Pair" || failuresTaken[0].StatementID != "calc" || failuresTaken[0].Path != "/y" {
 		t.Fatalf("unexpected failures: %+v", failuresTaken)
 	}
 
@@ -265,7 +295,110 @@ func TestStructuredCallFailuresSkipUntakenBranchesAndRecordExecuted(t *testing.T
 	sThrow := NewSession()
 	sThrow.Load(progThrow)
 	_, _, failuresThrow := sThrow.RenderWithDiagnostics()
-	if len(failuresThrow) != 1 || failuresThrow[0].Kind != CallFailureEvalError || failuresThrow[0].Function != "Boom" || failuresThrow[0].StatementID != "calc" {
+	if len(failuresThrow) != 1 || failuresThrow[0].Kind != CallFailureEvalError || failuresThrow[0].Function != "Boom" || failuresThrow[0].StatementID != "calc" || failuresThrow[0].Detail != "" {
 		t.Fatalf("unexpected throw failures: %+v", failuresThrow)
+	}
+
+	srcSafe := "calc = @BoomSafe(\"super-secret\")\nroot = Box(calc)"
+	progSafe := lib.Parse(srcSafe)
+	sSafe := NewSession()
+	sSafe.Load(progSafe)
+	_, _, failuresSafe := sSafe.RenderWithDiagnostics()
+	if len(failuresSafe) != 1 || failuresSafe[0].Detail != "field \"amount\": unparseable numeric value (string) at 2 rows [0, 1]" {
+		t.Fatalf("expected safe structured detail, got: %+v", failuresSafe)
+	}
+
+	srcRepeat := "root = Box(@Each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], \"i\", @Boom(\"x\")))"
+	progRepeat := lib.Parse(srcRepeat)
+	sRepeat := NewSession()
+	sRepeat.Load(progRepeat)
+	_, _, failuresRepeat := sRepeat.RenderWithDiagnostics()
+	if len(failuresRepeat) != 1 {
+		t.Fatalf("expected deduplicated CallFailure count 1, got %d: %+v", len(failuresRepeat), failuresRepeat)
+	}
+}
+
+func TestContainsNonFiniteBoundedAndSharedFriendly(t *testing.T) {
+	if allocs := testing.AllocsPerRun(100, func() {
+		if containsNonFinite(42.0) || containsNonFinite("hello") || containsNonFinite(true) || containsNonFinite(nil) {
+			t.Fatal("scalar falsely flagged")
+		}
+	}); allocs != 0 {
+		t.Fatalf("expected 0 allocs for scalars, got %v", allocs)
+	}
+
+	leaf := NewObject()
+	leaf.Set("v", 1.0)
+	cur := leaf
+	for i := 0; i < 30; i++ {
+		next := NewObject()
+		next.Set("l", cur)
+		next.Set("r", cur)
+		cur = next
+	}
+	if containsNonFinite(cur) {
+		t.Fatalf("finite shared object DAG rejected")
+	}
+
+	badLeaf := NewObject()
+	badLeaf.Set("v", math.NaN())
+	badCur := badLeaf
+	for i := 0; i < 30; i++ {
+		next := NewObject()
+		next.Set("l", badCur)
+		next.Set("r", badCur)
+		badCur = next
+	}
+	if !containsNonFinite(badCur) {
+		t.Fatalf("shared object DAG with NaN leaf not detected")
+	}
+
+	sLeaf := []any{1.0}
+	sCur := sLeaf
+	for i := 0; i < 30; i++ {
+		sCur = []any{sCur, sCur}
+	}
+	if containsNonFinite(sCur) {
+		t.Fatalf("finite shared slice DAG rejected")
+	}
+
+	cycObj := NewObject()
+	cycObj.Set("self", cycObj)
+	if !containsNonFinite(cycObj) {
+		t.Fatalf("cyclic object should fail closed")
+	}
+
+	cycSlice := []any{nil}
+	cycSlice[0] = cycSlice
+	if !containsNonFinite(cycSlice) {
+		t.Fatalf("cyclic slice should fail closed")
+	}
+
+	deep := NewObject()
+	deep.Set("v", 1.0)
+	for i := 0; i <= maxNonFiniteDepth; i++ {
+		next := NewObject()
+		next.Set("next", deep)
+		deep = next
+	}
+	if !containsNonFinite(deep) {
+		t.Fatalf("over-depth object should fail closed")
+	}
+
+	lib := testCalcLibrary(t)
+	prog := lib.Parse("$v = 42\nroot = Box()")
+	s := NewSession()
+	s.Load(prog)
+	s.Assign(&Binding{Target: "$v"}, cur)
+	if got, _ := s.Get("$v"); got != cur {
+		t.Fatalf("shared finite DAG should be accepted in Assign")
+	}
+	s.Assign(&Binding{Target: "$v"}, cycObj)
+	if got, _ := s.Get("$v"); got != cur {
+		t.Fatalf("cyclic object must not overwrite existing state")
+	}
+	s.Assign(&Binding{Target: "$v"}, badCur)
+	if got, _ := s.Get("$v"); got != cur {
+		t.Fatalf("shared DAG with NaN must not overwrite existing state")
 	}
 }

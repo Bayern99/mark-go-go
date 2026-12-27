@@ -49,25 +49,29 @@ func TestCandidateBlocksConfirmedCalculationFailures(t *testing.T) {
 		name       string
 		statements []string
 		secret     string
+		wantSubstr string
 	}{
 		{
 			name: "missing-required-param",
 			statements: []string{
 				`root = Col([Title("Loan", "lg"), Text(@Payment(100000, 5))])`,
 			},
+			wantSubstr: "/periods",
 		},
 		{
 			name: "null-required-param",
 			statements: []string{
 				`root = Col([Title("Total", "lg"), Text(@Format(null))])`,
 			},
+			wantSubstr: "/value",
 		},
 		{
 			name: "static-type-mismatch",
 			statements: []string{
 				`root = Col([Title("Total", "lg"), Text(@Format("SECRET_ARG_VALUE"))])`,
 			},
-			secret: "SECRET_ARG_VALUE",
+			secret:     "SECRET_ARG_VALUE",
+			wantSubstr: "expects number but got string",
 		},
 		{
 			name: "dynamic-type-mismatch",
@@ -75,7 +79,8 @@ func TestCandidateBlocksConfirmedCalculationFailures(t *testing.T) {
 				`$amount = "SECRET_STATE_VAL"`,
 				`root = Col([Title("Total", "lg"), Text(@Format($amount))])`,
 			},
-			secret: "SECRET_STATE_VAL",
+			secret:     "SECRET_STATE_VAL",
+			wantSubstr: "expects number but got string",
 		},
 		{
 			name: "runtime-function-throws",
@@ -85,29 +90,41 @@ func TestCandidateBlocksConfirmedCalculationFailures(t *testing.T) {
 			secret: "SECRET_UNIT_FROM",
 		},
 		{
+			name: "structured-groupby-issue-detail",
+			statements: []string{
+				`root = Col([Chart("bar", @GroupBy([{k: "a", amount: "SECRET_CELL_A"}, {k: "b", amount: "SECRET_CELL_B"}], "k", "amount", "sum"), "key", ["value"])])`,
+			},
+			secret:     "SECRET_CELL_",
+			wantSubstr: `field "amount"`,
+		},
+		{
 			name: "builtin-aggregate-missing-arg",
 			statements: []string{
 				`root = Col([Title("Sum", "lg"), Text(@Sum())])`,
 			},
+			wantSubstr: "missing argument",
 		},
 		{
 			name: "builtin-aggregate-type-mismatch",
 			statements: []string{
 				`root = Col([Title("Sum", "lg"), Text(@Sum(["SECRET_ITEM"]))])`,
 			},
-			secret: "SECRET_ITEM",
+			secret:     "SECRET_ITEM",
+			wantSubstr: "item 0 is not a finite number",
 		},
 		{
 			name: "builtin-numeric-overflow",
 			statements: []string{
 				`root = Col([Title("Round", "lg"), Text(@Round(1e308 * 10))])`,
 			},
+			wantSubstr: "input is not a finite number",
 		},
 		{
 			name: "action-only-in-render",
 			statements: []string{
 				`root = Col([Title("Rand", "lg"), Text(@Random(1, 10))])`,
 			},
+			wantSubstr: "@Set",
 		},
 		{
 			name: "long-statement-id-capped",
@@ -133,6 +150,9 @@ func TestCandidateBlocksConfirmedCalculationFailures(t *testing.T) {
 			msg := err.Error()
 			if tc.secret != "" && strings.Contains(msg, tc.secret) {
 				t.Fatalf("diagnostic leaked argument data %q: %s", tc.secret, msg)
+			}
+			if tc.wantSubstr != "" && !strings.Contains(msg, tc.wantSubstr) {
+				t.Fatalf("diagnostic missing actionable detail %q: %s", tc.wantSubstr, msg)
 			}
 			if utf8.RuneCountInString(msg) > 520 {
 				t.Fatalf("diagnostic too long (%d runes): %s", utf8.RuneCountInString(msg), msg)

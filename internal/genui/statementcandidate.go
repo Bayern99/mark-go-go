@@ -20,6 +20,7 @@ const (
 	maxStateLintErrorRunes = 440
 	maxCalcIDRunes         = 36
 	maxCalcPathRunes       = 36
+	maxCalcDetailRunes     = 200
 	maxExtraCalcFailures   = 3
 	maxCalcErrorRunes      = 440
 )
@@ -157,18 +158,31 @@ func formatCallFailure(f openuilang.CallFailure) string {
 	}
 	fn := clipCalcLabel(f.Function, maxCalcIDRunes)
 	path := clipCalcLabel(f.Path, maxCalcPathRunes)
+	detail := clipCalcLabel(strings.TrimSpace(f.Detail), maxCalcDetailRunes)
 	switch f.Kind {
 	case openuilang.CallFailureMissingRequired:
+		if detail != "" && path != "" {
+			return fmt.Sprintf("Call to @%s in %s failed at %s: %s.", fn, strconv.Quote(stmt), path, detail)
+		}
+		if detail != "" {
+			return fmt.Sprintf("Call to @%s in %s failed: %s.", fn, strconv.Quote(stmt), detail)
+		}
 		if path != "" {
 			return fmt.Sprintf("Call to @%s in %s is missing required parameter %s.", fn, strconv.Quote(stmt), path)
 		}
 		return fmt.Sprintf("Call to @%s in %s is missing a required parameter.", fn, strconv.Quote(stmt))
 	case openuilang.CallFailureTypeMismatch:
+		if detail != "" {
+			return fmt.Sprintf("Call to @%s in %s failed: %s.", fn, strconv.Quote(stmt), detail)
+		}
 		if path != "" {
 			return fmt.Sprintf("Call to @%s in %s failed due to a type mismatch at %s.", fn, strconv.Quote(stmt), path)
 		}
 		return fmt.Sprintf("Call to @%s in %s failed due to a type mismatch.", fn, strconv.Quote(stmt))
 	default:
+		if detail != "" {
+			return fmt.Sprintf("Call to @%s in %s failed: %s.", fn, strconv.Quote(stmt), detail)
+		}
 		if path != "" {
 			return fmt.Sprintf("Call to @%s in %s failed during evaluation at %s.", fn, strconv.Quote(stmt), path)
 		}
@@ -197,14 +211,13 @@ func checkCalculationFailures(library *openuilang.Library, batches [][]string, c
 		baseSession := openuilang.NewSession()
 		baseSession.Load(baseProgram)
 		_, _, baseFailures := baseSession.RenderWithDiagnostics()
-		baseCounts := map[openuilang.CallFailure]int{}
+		baseSet := map[openuilang.CallFailure]bool{}
 		for _, f := range baseFailures {
-			baseCounts[f]++
+			baseSet[f] = true
 		}
 		var active []openuilang.CallFailure
 		for _, f := range callFailures {
-			if !touched[f.StatementID] && baseCounts[f] > 0 {
-				baseCounts[f]--
+			if !touched[f.StatementID] && baseSet[f] {
 				continue
 			}
 			active = append(active, f)
@@ -214,27 +227,18 @@ func checkCalculationFailures(library *openuilang.Library, batches [][]string, c
 	if len(callFailures) == 0 {
 		return nil
 	}
-	seen := map[openuilang.CallFailure]struct{}{}
-	var unique []openuilang.CallFailure
-	for _, f := range callFailures {
-		if _, ok := seen[f]; ok {
-			continue
-		}
-		seen[f] = struct{}{}
-		unique = append(unique, f)
-	}
-	first := unique[0]
+	first := callFailures[0]
 	stmt := clipCalcLabel(first.StatementID, maxCalcIDRunes)
 	if stmt == "" {
 		stmt = "root"
 	}
 	message := formatCallFailure(first)
-	if len(unique) > 1 {
-		totalExtra := len(unique) - 1
+	if len(callFailures) > 1 {
+		totalExtra := len(callFailures) - 1
 		limit := min(totalExtra, maxExtraCalcFailures)
 		extra := make([]string, limit)
 		for i := 0; i < limit; i++ {
-			item := unique[i+1]
+			item := callFailures[i+1]
 			itemStmt := clipCalcLabel(item.StatementID, maxExtraStateIDRunes)
 			if itemStmt == "" {
 				itemStmt = "root"

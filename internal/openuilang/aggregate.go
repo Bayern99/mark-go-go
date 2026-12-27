@@ -84,13 +84,22 @@ func roundDecimal(n, decimals float64) (float64, bool) {
 	return result, true
 }
 
-func elementwiseFinite(name string, value any, fn func(float64) (float64, bool)) (any, string) {
+type builtinOutcome struct {
+	value    any
+	warn     string
+	err      string
+	failKind CallFailureKind
+	failPath string
+	detail   string
+}
+
+func elementwiseFinite(value any, fn func(float64) (float64, bool)) (any, string) {
 	if list, ok := value.([]any); ok {
 		out := make([]any, len(list))
 		for i, item := range list {
-			next, errMsg := elementwiseFinite(name, item, fn)
-			if errMsg != "" {
-				return nil, errMsg
+			next, detail := elementwiseFinite(item, fn)
+			if detail != "" {
+				return nil, detail
 			}
 			out[i] = next
 		}
@@ -98,16 +107,16 @@ func elementwiseFinite(name string, value any, fn func(float64) (float64, bool))
 	}
 	n := toNumber(value)
 	if !isFiniteNumber(n) {
-		return nil, fmt.Sprintf("@%s input is not a finite number", name)
+		return nil, "input is not a finite number"
 	}
 	out, ok := fn(n)
 	if !ok || !isFiniteNumber(out) {
-		return nil, fmt.Sprintf("@%s overflowed to a non-finite number", name)
+		return nil, "overflowed to a non-finite number"
 	}
 	return out, ""
 }
 
-func numericBuiltin(name string, args []any) (any, string) {
+func numericBuiltin(name string, args []any) builtinOutcome {
 	var first, second any
 	if len(args) > 0 {
 		first = args[0]
@@ -115,47 +124,56 @@ func numericBuiltin(name string, args []any) (any, string) {
 	if len(args) > 1 {
 		second = args[1]
 	}
+	run := func(fn func(float64) (float64, bool)) builtinOutcome {
+		value, detail := elementwiseFinite(first, fn)
+		if detail != "" {
+			return builtinOutcome{
+				err:      fmt.Sprintf("@%s %s", name, detail),
+				failKind: CallFailureEvalError,
+				detail:   detail,
+			}
+		}
+		return builtinOutcome{value: value}
+	}
 	switch name {
 	case "Round":
 		decimals := toNumber(second)
 		if !isFiniteNumber(decimals) {
-			return nil, "@Round decimals is not a finite number"
+			detail := "decimals is not a finite number"
+			return builtinOutcome{
+				err:      "@Round " + detail,
+				failKind: CallFailureEvalError,
+				detail:   detail,
+			}
 		}
-		return elementwiseFinite(name, first, func(n float64) (float64, bool) {
-			return roundDecimal(n, decimals)
-		})
+		return run(func(n float64) (float64, bool) { return roundDecimal(n, decimals) })
 	case "Abs":
-		return elementwiseFinite(name, first, func(n float64) (float64, bool) { return math.Abs(n), true })
+		return run(func(n float64) (float64, bool) { return math.Abs(n), true })
 	case "Floor":
-		return elementwiseFinite(name, first, func(n float64) (float64, bool) { return math.Floor(n), true })
+		return run(func(n float64) (float64, bool) { return math.Floor(n), true })
 	case "Ceil":
-		return elementwiseFinite(name, first, func(n float64) (float64, bool) { return math.Ceil(n), true })
+		return run(func(n float64) (float64, bool) { return math.Ceil(n), true })
 	}
-	return nil, ""
+	return builtinOutcome{}
 }
 
-func aggregateNumber(name string, index int, value any) (float64, bool, string) {
-	n, present, errMsg, _ := aggregateNumberDetailed(name, index, value)
-	return n, present, errMsg
-}
-
-func aggregateNumberDetailed(name string, index int, value any) (float64, bool, string, CallFailureKind) {
+func aggregateNumber(index int, value any) (float64, bool, string, CallFailureKind) {
 	if isNullish(value) {
 		return 0, false, "", ""
 	}
 	switch v := value.(type) {
 	case float64:
 		if !isFiniteNumber(v) {
-			return 0, false, fmt.Sprintf("@%s item %d is not a finite number", name, index), CallFailureEvalError
+			return 0, false, fmt.Sprintf("item %d is not a finite number", index), CallFailureEvalError
 		}
 		return v, true, "", ""
 	case string:
 		if strings.TrimFunc(v, isNumberSpace) == "" {
-			return 0, false, fmt.Sprintf("@%s item %d is not a finite number", name, index), CallFailureTypeMismatch
+			return 0, false, fmt.Sprintf("item %d is not a finite number", index), CallFailureTypeMismatch
 		}
 		n := stringToNumber(v)
 		if !isFiniteNumber(n) {
-			return 0, false, fmt.Sprintf("@%s item %d is not a finite number", name, index), CallFailureTypeMismatch
+			return 0, false, fmt.Sprintf("item %d is not a finite number", index), CallFailureTypeMismatch
 		}
 		return n, true, "", ""
 	case bool:
@@ -164,7 +182,7 @@ func aggregateNumberDetailed(name string, index int, value any) (float64, bool, 
 		}
 		return 0, true, "", ""
 	default:
-		return 0, false, fmt.Sprintf("@%s item %d expects a finite number, got %s", name, index, valueKind(value)), CallFailureTypeMismatch
+		return 0, false, fmt.Sprintf("item %d expects a finite number, got %s", index, valueKind(value)), CallFailureTypeMismatch
 	}
 }
 
@@ -175,7 +193,7 @@ func avgScaled(list []any, count int, low, high float64) float64 {
 	shift := bits.Len(uint(count))
 	var sum, comp float64
 	for _, item := range list {
-		n, present, _ := aggregateNumber("Avg", 0, item)
+		n, present, _, _ := aggregateNumber(0, item)
 		if !present {
 			continue
 		}
@@ -209,14 +227,15 @@ func missingWarning(name string, missing, total int) string {
 	return fmt.Sprintf("@%s skipped %d missing items out of %d", name, missing, total)
 }
 
-func aggregateNumeric(name string, args []any) (any, string, string) {
-	result, warnMsg, errMsg, _, _ := aggregateNumericDetailed(name, args)
-	return result, warnMsg, errMsg
-}
-
-func aggregateNumericDetailed(name string, args []any) (any, string, string, CallFailureKind, string) {
+func aggregateNumeric(name string, args []any) builtinOutcome {
 	if len(args) == 0 {
-		return nil, "", fmt.Sprintf("@%s expects an array of numbers, got missing argument", name), CallFailureMissingRequired, "/numbers"
+		detail := "expects an array of numbers, got missing argument"
+		return builtinOutcome{
+			err:      fmt.Sprintf("@%s %s", name, detail),
+			failKind: CallFailureMissingRequired,
+			failPath: "/numbers",
+			detail:   detail,
+		}
 	}
 	list, isList := args[0].([]any)
 	if !isList {
@@ -224,10 +243,16 @@ func aggregateNumericDetailed(name string, args []any) (any, string, string, Cal
 		if isNullish(args[0]) {
 			kind = ""
 		}
-		return nil, "", fmt.Sprintf("@%s expects an array of numbers, got %s", name, valueKind(args[0])), kind, "/numbers"
+		detail := fmt.Sprintf("expects an array of numbers, got %s", valueKind(args[0]))
+		return builtinOutcome{
+			err:      fmt.Sprintf("@%s %s", name, detail),
+			failKind: kind,
+			failPath: "/numbers",
+			detail:   detail,
+		}
 	}
 	if len(list) == 0 {
-		return 0.0, "", "", "", ""
+		return builtinOutcome{value: 0.0}
 	}
 	var (
 		count    int
@@ -238,9 +263,14 @@ func aggregateNumericDetailed(name string, args []any) (any, string, string, Cal
 		overflow bool
 	)
 	for i, item := range list {
-		n, present, errMsg, itemKind := aggregateNumberDetailed(name, i, item)
-		if errMsg != "" {
-			return nil, "", errMsg, itemKind, fmt.Sprintf("/numbers/%d", i)
+		n, present, itemDetail, itemKind := aggregateNumber(i, item)
+		if itemDetail != "" {
+			return builtinOutcome{
+				err:      fmt.Sprintf("@%s %s", name, itemDetail),
+				failKind: itemKind,
+				failPath: fmt.Sprintf("/numbers/%d", i),
+				detail:   itemDetail,
+			}
 		}
 		if !present {
 			missing++
@@ -265,7 +295,12 @@ func aggregateNumericDetailed(name string, args []any) (any, string, string, Cal
 		case "Sum":
 			acc += n
 			if !isFiniteNumber(acc) {
-				return nil, "", fmt.Sprintf("@%s overflowed to a non-finite number", name), CallFailureEvalError, ""
+				detail := "overflowed to a non-finite number"
+				return builtinOutcome{
+					err:      fmt.Sprintf("@%s %s", name, detail),
+					failKind: CallFailureEvalError,
+					detail:   detail,
+				}
 			}
 		case "Avg":
 			if !overflow {
@@ -277,21 +312,31 @@ func aggregateNumericDetailed(name string, args []any) (any, string, string, Cal
 		}
 	}
 	if count == 0 {
-		return nil, "", fmt.Sprintf("@%s received no numeric values", name), "", "/numbers"
+		detail := "received no numeric values"
+		return builtinOutcome{
+			err:      fmt.Sprintf("@%s %s", name, detail),
+			failPath: "/numbers",
+			detail:   detail,
+		}
 	}
 	warnMsg := missingWarning(name, missing, len(list))
 	if name != "Avg" {
-		return acc, warnMsg, "", "", ""
+		return builtinOutcome{value: acc, warn: warnMsg}
 	}
 	if !overflow {
 		result := acc / float64(count)
 		if isFiniteNumber(result) {
-			return result, warnMsg, "", "", ""
+			return builtinOutcome{value: result, warn: warnMsg}
 		}
 	}
 	result := avgScaled(list, count, low, high)
 	if !isFiniteNumber(result) {
-		return nil, "", fmt.Sprintf("@%s overflowed to a non-finite number", name), CallFailureEvalError, ""
+		detail := "overflowed to a non-finite number"
+		return builtinOutcome{
+			err:      fmt.Sprintf("@%s %s", name, detail),
+			failKind: CallFailureEvalError,
+			detail:   detail,
+		}
 	}
-	return result, warnMsg, "", "", ""
+	return builtinOutcome{value: result, warn: warnMsg}
 }

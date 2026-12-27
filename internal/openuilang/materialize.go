@@ -127,12 +127,7 @@ func entryIndex(entries []objEntry, key string) int {
 	return -1
 }
 
-func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]objEntry, bool) {
-	mapped, _, ok := m.mapCallArgsDetailed(name, args, def)
-	return mapped, ok
-}
-
-func (m *materializer) mapCallArgsDetailed(name string, args []*node, def *callDef) ([]objEntry, *CallFailure, bool) {
+func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]objEntry, *CallFailure, bool) {
 	prevStrict, prevFnParams := m.strict, m.functionParams
 	m.strict = true
 	m.functionParams = def.kind == "function"
@@ -146,13 +141,14 @@ func (m *materializer) mapCallArgsDetailed(name string, args []*node, def *callD
 	mapped := nameArgs(args, def.params)
 	invalid := false
 	var firstFailure *CallFailure
-	recordFailure := func(kind CallFailureKind, path string) {
+	recordFailure := func(kind CallFailureKind, path, detail string) {
 		if firstFailure == nil && def.kind == "function" {
 			firstFailure = &CallFailure{
 				Kind:        kind,
 				Function:    name,
 				Path:        path,
 				StatementID: m.statement,
+				Detail:      detail,
 			}
 		}
 	}
@@ -174,12 +170,12 @@ func (m *materializer) mapCallArgsDetailed(name string, args []*node, def *callD
 			if at >= 0 && m.functionParams && !functionSchemaRejectsNull(p.schema) {
 				continue
 			}
-			code := "missing-required"
+			code, detail := "missing-required", ""
 			if at >= 0 {
-				code = "null-required"
+				code, detail = "null-required", "required parameter cannot be null"
 			}
 			m.required(code, name, "/"+p.name, paramsSignature(name, def.params))
-			recordFailure(CallFailureMissingRequired, "/"+p.name)
+			recordFailure(CallFailureMissingRequired, "/"+p.name, detail)
 			invalid = true
 			continue
 		}
@@ -189,14 +185,16 @@ func (m *materializer) mapCallArgsDetailed(name string, args []*node, def *callD
 			next, bad = resolveInvalid(p.required, p.hasDefault, p.defaultVal)
 		}
 		if bad {
-			kind, path := CallFailureTypeMismatch, "/"+p.name
+			kind, path, detail := CallFailureTypeMismatch, "/"+p.name, ""
 			if len(m.errors) > errBefore {
-				path = m.errors[errBefore].Path
-				if m.errors[errBefore].Code == "missing-required" || m.errors[errBefore].Code == "null-required" {
+				first := m.errors[errBefore]
+				path = first.Path
+				detail = first.Message
+				if first.Code == "missing-required" || first.Code == "null-required" {
 					kind = CallFailureMissingRequired
 				}
 			}
-			recordFailure(kind, path)
+			recordFailure(kind, path, detail)
 			invalid = true
 		} else if _, drop := next.(undefinedValue); drop {
 			mapped = append(mapped[:at:at], mapped[at+1:]...)
@@ -217,7 +215,7 @@ func (m *materializer) call(n *node, args []*node) *node {
 	if def == nil || def.lazy || def.builtin {
 		return &out
 	}
-	mapped, failure, ok := m.mapCallArgsDetailed(n.name, args, def)
+	mapped, failure, ok := m.mapCallArgs(n.name, args, def)
 	if ok {
 		out.mapped, out.hasMap = mapped, true
 		return &out

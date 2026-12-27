@@ -36,11 +36,16 @@ const (
 	CallFailureEvalError       CallFailureKind = "eval-error"
 )
 
+type SafeDiagnostic interface {
+	SafeDetail() string
+}
+
 type CallFailure struct {
 	Kind        CallFailureKind
 	Function    string
 	Path        string
 	StatementID string
+	Detail      string
 }
 
 type node struct {

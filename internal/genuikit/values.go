@@ -160,6 +160,14 @@ func (c *issueCollector) has() bool {
 	return len(c.entries) > 0 || c.suppressed > 0
 }
 
+type issueError struct {
+	msg    string
+	detail string
+}
+
+func (e *issueError) Error() string      { return e.msg }
+func (e *issueError) SafeDetail() string { return e.detail }
+
 func (c *issueCollector) err() error {
 	if !c.has() {
 		return nil
@@ -199,11 +207,12 @@ func (c *issueCollector) err() error {
 	if c.suppressed > 0 {
 		parts = append(parts, fmt.Sprintf("+%d more issues", c.suppressed))
 	}
-	msg := strings.Join(parts, "; ")
+	detail := truncateUTF8(strings.Join(parts, "; "), maxErrorRunes)
+	msg := detail
 	if c.op != "" {
-		msg = c.op + ": " + msg
+		msg = truncateUTF8(c.op+": "+msg, maxErrorRunes)
 	}
-	return errors.New(truncateUTF8(msg, maxErrorRunes))
+	return &issueError{msg: msg, detail: detail}
 }
 
 func singleIssue(op, field, reason, kind string) error {
@@ -221,7 +230,7 @@ func normalizeZero(value float64) float64 {
 
 func finite(value float64) (any, error) {
 	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return nil, errors.New("result is not a finite number")
+		return nil, &issueError{msg: "result is not a finite number", detail: "result is not a finite number"}
 	}
 	return normalizeZero(value), nil
 }

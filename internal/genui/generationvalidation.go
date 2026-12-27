@@ -91,13 +91,17 @@ func ValidateCandidate(ctx context.Context, candidate []byte) error {
 }
 
 func CheckCandidate(ctx context.Context, candidate []byte) (CandidateReport, error) {
+	return checkCandidateWithBase(ctx, candidate, nil)
+}
+
+func checkCandidateWithBase(ctx context.Context, candidate []byte, base *BaseView) (CandidateReport, error) {
 	if ctx != nil && ctx.Err() != nil {
 		return CandidateReport{}, ErrCancelled
 	}
 	var report CandidateReport
 	var err error
 	if IsStatementView(candidate) {
-		report, err = validateStatementCandidate(candidate)
+		report, err = validateStatementCandidateWithExempt(candidate, base.untouchedStateIDs(candidate))
 	} else {
 		err = ValidateGeneratedView(candidate)
 	}

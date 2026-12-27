@@ -81,9 +81,16 @@ type CandidateReport struct {
 }
 
 func validateStatementCandidate(raw []byte) (CandidateReport, error) {
+	return validateStatementCandidateWithExempt(raw, nil)
+}
+
+func validateStatementCandidateWithExempt(raw []byte, exemptState map[string]bool) (CandidateReport, error) {
 	var report CandidateReport
 	view, err := ReadStatementView(raw)
 	if err != nil {
+		return report, err
+	}
+	if err := lintStatementBatches(view.Statements, exemptState); err != nil {
 		return report, err
 	}
 	library, err := genuikit.Library()
@@ -148,6 +155,100 @@ func validateStatementCandidate(raw []byte) (CandidateReport, error) {
 		}
 	}
 	return report, nil
+}
+
+func lintStatementBatches(batches [][]string, exemptState map[string]bool) error {
+	joined := make([]string, len(batches))
+	for i, batch := range batches {
+		joined[i] = strings.Join(batch, "\n")
+	}
+	issues := openuilang.LintStateDeclarationsBatches(joined)
+	var filtered []openuilang.Error
+	for _, issue := range issues {
+		if exemptState[issue.StatementID] {
+			continue
+		}
+		filtered = append(filtered, issue)
+	}
+	if len(filtered) == 0 {
+		return nil
+	}
+	locs := stateDeclarationLocations(batches)
+	first := filtered[0]
+	path := locs[first.StatementID]
+	if path == "" {
+		path = "/a2ui"
+	}
+	message := first.Message
+	if len(filtered) > 1 {
+		extra := make([]string, 0, len(filtered)-1)
+		for _, issue := range filtered[1:] {
+			extra = append(extra, strconv.Quote(issue.StatementID))
+		}
+		message = fmt.Sprintf("%s (and %d more invalid state declarations: %s)", message, len(extra), strings.Join(extra, ", "))
+	}
+	return newValidationError("INVALID_STATE_DEFAULT", message, path, first.StatementID)
+}
+
+func stateDeclarationLocations(batches [][]string) map[string]string {
+	locs := map[string]string{}
+	for msgIdx, batch := range batches {
+		op := "updateComponents"
+		if msgIdx == 0 {
+			op = "createSurface"
+		}
+		for compIdx, entry := range batch {
+			for _, decl := range openuilang.StateDeclarationActions(entry) {
+				if msgIdx > 0 && decl.Delete {
+					delete(locs, decl.ID)
+				} else {
+					locs[decl.ID] = fmt.Sprintf("/a2ui/%d/%s/components/%d", msgIdx, op, compIdx)
+				}
+			}
+		}
+	}
+	return locs
+}
+
+func (b *BaseView) untouchedStateIDs(candidate []byte) map[string]bool {
+	if b == nil || !b.statements {
+		return nil
+	}
+	view, err := ReadStatementView(candidate)
+	if err != nil || len(view.Statements) <= len(b.messages) {
+		return nil
+	}
+	historical := map[string]bool{}
+	for msgIdx, raw := range b.messages {
+		var message statementMessage
+		if json.Unmarshal(raw, &message) != nil {
+			continue
+		}
+		batch := message.batch()
+		if batch == nil {
+			continue
+		}
+		for _, decl := range openuilang.StateDeclarationActions(strings.Join(batch.Components, "\n")) {
+			if msgIdx > 0 && decl.Delete {
+				delete(historical, decl.ID)
+			} else {
+				historical[decl.ID] = true
+			}
+		}
+	}
+	written := map[string]bool{}
+	for _, batch := range view.Statements[len(b.messages):] {
+		for _, decl := range openuilang.StateDeclarationActions(strings.Join(batch, "\n")) {
+			written[decl.ID] = true
+		}
+	}
+	exempt := map[string]bool{}
+	for id := range historical {
+		if !written[id] {
+			exempt[id] = true
+		}
+	}
+	return exempt
 }
 
 type cellSourceVisit struct {
@@ -297,6 +398,9 @@ func (b *BaseView) checkStatements(update json.RawMessage) error {
 	for _, component := range batch.Components {
 		statement, _ := component.(string)
 		written = append(written, statement)
+	}
+	if err := lintStatementBatches([][]string{written}, nil); err != nil {
+		return usererror.New(err.Error())
 	}
 	library, err := genuikit.Library()
 	if err != nil {

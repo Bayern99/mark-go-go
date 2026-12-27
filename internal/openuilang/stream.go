@@ -133,9 +133,10 @@ func (s *Stream) result() (program *Program) {
 }
 
 type sourceStatement struct {
-	id   string
-	expr *node
-	raw  string
+	id         string
+	expr       *node
+	raw        string
+	nullDelete bool
 }
 
 func sourceStatements(input string) []sourceStatement {
@@ -145,7 +146,12 @@ func sourceStatements(input string) []sourceStatement {
 		if end < 0 || end > len(input) {
 			end = len(input)
 		}
-		out = append(out, sourceStatement{raw.id, parseExpression(raw.tokens), strings.TrimRight(input[raw.start:end], " \t\r\n\v\f")})
+		out = append(out, sourceStatement{
+			id:         raw.id,
+			expr:       parseExpression(raw.tokens),
+			raw:        strings.TrimRight(input[raw.start:end], " \t\r\n\v\f"),
+			nullDelete: len(raw.tokens) == 1 && raw.tokens[0].t == tNull,
+		})
 	}
 	return out
 }
@@ -249,7 +255,7 @@ func merge(existing, patch string, prune bool) string {
 		set(stmt)
 	}
 	for _, stmt := range changes {
-		if stmt.expr.k == kNull {
+		if stmt.nullDelete {
 			remove(stmt.id)
 		} else {
 			set(stmt)

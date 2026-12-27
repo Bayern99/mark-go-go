@@ -49,10 +49,11 @@ const (
 )
 
 type token struct {
-	t     tokenKind
-	s     string
-	n     float64
-	start int
+	t            tokenKind
+	s            string
+	n            float64
+	start        int
+	unterminated bool
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
@@ -175,10 +176,12 @@ func tokenize(src string) []token {
 			if json.Unmarshal([]byte(candidate), &value) != nil {
 				value = strings.TrimSuffix(strings.TrimPrefix(raw, `"`), `"`)
 			}
-			tokens = append(tokens, token{t: tStr, s: value})
+			tokens = append(tokens, token{t: tStr, s: value, start: start, unterminated: !closed})
 			continue
 		case '\'':
+			start := i
 			i++
+			closed := false
 			var b strings.Builder
 			for i < n {
 				if src[i] == '\\' {
@@ -196,13 +199,14 @@ func tokenize(src string) []token {
 					}
 				} else if src[i] == '\'' {
 					i++
+					closed = true
 					break
 				} else {
 					b.WriteByte(src[i])
 					i++
 				}
 			}
-			tokens = append(tokens, token{t: tStr, s: b.String()})
+			tokens = append(tokens, token{t: tStr, s: b.String(), start: start, unterminated: !closed})
 			continue
 		}
 		if c == '-' && (afterValue(tokens) || !isDigit(at(i+1))) {

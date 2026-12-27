@@ -54,6 +54,10 @@ var (
 )
 
 func splitStatements(tokens []token) []rawStatement {
+	return splitStatementsAll(tokens, false)
+}
+
+func splitStatementsAll(tokens []token, includeEmpty bool) []rawStatement {
 	var out []rawStatement
 	pos := 0
 	skipLine := func() {
@@ -111,7 +115,7 @@ func splitStatements(tokens []token) []rawStatement {
 			expr = append(expr, tokens[pos])
 			pos++
 		}
-		if len(expr) > 0 {
+		if len(expr) > 0 || (includeEmpty && head.t == tStateVar) {
 			end := -1
 			if pos < len(tokens) {
 				end = tokens[pos].start

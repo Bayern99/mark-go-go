@@ -329,7 +329,7 @@ func (r *orchestratorRun) writeView(ctx context.Context, sources map[string]Agen
 	var report CandidateReport
 	var validationErr error
 	if r.validate == nil {
-		report, validationErr = CheckCandidate(ctx, content)
+		report, validationErr = checkCandidateWithBase(ctx, content, r.base)
 	} else {
 		validationErr = r.validate(ctx, content)
 	}

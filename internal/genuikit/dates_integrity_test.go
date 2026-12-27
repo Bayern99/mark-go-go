@@ -9,6 +9,14 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 )
 
+func encoded(value any) string {
+	var out strings.Builder
+	if reason := writeJSONStrict(&out, value, map[*openuilang.Object]bool{}, 0, maxJoinBytes); reason != "" {
+		return ""
+	}
+	return out.String()
+}
+
 func evalWithProblems(t *testing.T, env Environment, expression string) (string, []openuilang.Error) {
 	t.Helper()
 	lib, err := NewLibrary(env)

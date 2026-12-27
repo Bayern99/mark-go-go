@@ -19,6 +19,7 @@ const (
 	maxPivotCells  = 100000
 	maxPathDepth   = 32
 	maxEncodeDepth = 64
+	maxJoinBytes   = 1 << 20
 	maxSafeInt     = 1 << 53
 	maxIssues      = 6
 	maxIssueRows   = 3
@@ -264,33 +265,41 @@ func numeral(value float64) string {
 	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 
-func encodeJSONStrict(value any) (string, string) {
-	var out strings.Builder
-	seen := map[*openuilang.Object]bool{}
-	if reason := writeJSONStrict(&out, value, seen, 0); reason != "" {
-		return "", reason
+const errOutputLimit = "output exceeds size limit"
+
+func writeBounded(out *strings.Builder, s string, maxBytes int) bool {
+	if len(s) > maxBytes-out.Len() {
+		return false
 	}
-	return out.String(), ""
+	out.WriteString(s)
+	return true
 }
 
-func writeJSONStrict(out *strings.Builder, value any, seen map[*openuilang.Object]bool, depth int) string {
+func writeJSONStrict(out *strings.Builder, value any, seen map[*openuilang.Object]bool, depth, maxBytes int) string {
 	if depth > maxEncodeDepth {
 		return "value nesting exceeds maximum depth"
 	}
 	switch v := value.(type) {
 	case nil:
-		out.WriteString("null")
-		return ""
+		if !writeBounded(out, "null", maxBytes) {
+			return errOutputLimit
+		}
 	case bool:
-		out.WriteString(strconv.FormatBool(v))
-		return ""
+		if !writeBounded(out, strconv.FormatBool(v), maxBytes) {
+			return errOutputLimit
+		}
 	case string:
+		if len(v)+2 > maxBytes-out.Len() {
+			return errOutputLimit
+		}
 		data, err := json.Marshal(v)
 		if err != nil {
 			return "unencodable string value"
 		}
+		if len(data) > maxBytes-out.Len() {
+			return errOutputLimit
+		}
 		out.Write(data)
-		return ""
 	case float64:
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			return "non-finite numeric value"
@@ -299,23 +308,30 @@ func writeJSONStrict(out *strings.Builder, value any, seen map[*openuilang.Objec
 		if err != nil {
 			return "unencodable numeric value"
 		}
+		if len(data) > maxBytes-out.Len() {
+			return errOutputLimit
+		}
 		out.Write(data)
-		return ""
 	case []any:
-		out.WriteByte('[')
+		if !writeBounded(out, "[", maxBytes) {
+			return errOutputLimit
+		}
 		for i, item := range v {
-			if i > 0 {
-				out.WriteByte(',')
+			if i > 0 && !writeBounded(out, ",", maxBytes) {
+				return errOutputLimit
 			}
-			if reason := writeJSONStrict(out, item, seen, depth+1); reason != "" {
+			if reason := writeJSONStrict(out, item, seen, depth+1, maxBytes); reason != "" {
 				return reason
 			}
 		}
-		out.WriteByte(']')
-		return ""
+		if !writeBounded(out, "]", maxBytes) {
+			return errOutputLimit
+		}
 	case *openuilang.Object:
 		if v == nil {
-			out.WriteString("null")
+			if !writeBounded(out, "null", maxBytes) {
+				return errOutputLimit
+			}
 			return ""
 		}
 		if seen[v] {
@@ -323,75 +339,36 @@ func writeJSONStrict(out *strings.Builder, value any, seen map[*openuilang.Objec
 		}
 		seen[v] = true
 		defer delete(seen, v)
-		out.WriteByte('{')
+		if !writeBounded(out, "{", maxBytes) {
+			return errOutputLimit
+		}
 		for i, key := range v.Keys {
-			if i > 0 {
-				out.WriteByte(',')
+			if i > 0 && !writeBounded(out, ",", maxBytes) {
+				return errOutputLimit
+			}
+			if len(key)+2 > maxBytes-out.Len() {
+				return errOutputLimit
 			}
 			name, err := json.Marshal(key)
 			if err != nil {
 				return "unencodable object key"
 			}
+			if len(name)+1 > maxBytes-out.Len() {
+				return errOutputLimit
+			}
 			out.Write(name)
 			out.WriteByte(':')
-			if reason := writeJSONStrict(out, v.Values[key], seen, depth+1); reason != "" {
+			if reason := writeJSONStrict(out, v.Values[key], seen, depth+1, maxBytes); reason != "" {
 				return reason
 			}
 		}
-		out.WriteByte('}')
-		return ""
+		if !writeBounded(out, "}", maxBytes) {
+			return errOutputLimit
+		}
 	default:
 		return "unsupported value for JSON encoding"
 	}
-}
-
-func encoded(value any) string {
-	var plain func(any) any
-	plain = func(value any) any {
-		switch v := value.(type) {
-		case []any:
-			out := make([]any, len(v))
-			for i, item := range v {
-				out[i] = plain(item)
-			}
-			return out
-		case *openuilang.Object:
-			return ordered{v, plain}
-		case nil, string, bool, float64:
-			return v
-		}
-		return nil
-	}
-	data, err := json.Marshal(plain(value))
-	if err != nil {
-		return ""
-	}
-	return string(data)
-}
-
-type ordered struct {
-	object *openuilang.Object
-	plain  func(any) any
-}
-
-func (o ordered) MarshalJSON() ([]byte, error) {
-	var out strings.Builder
-	out.WriteByte('{')
-	for i, key := range o.object.Keys {
-		if i > 0 {
-			out.WriteByte(',')
-		}
-		name, _ := json.Marshal(key)
-		value, err := json.Marshal(o.plain(o.object.Values[key]))
-		if err != nil {
-			return nil, err
-		}
-		out.Write(name)
-		out.WriteByte(':')
-		out.Write(value)
-	}
-	out.WriteByte('}')
-	return []byte(out.String()), nil
+	return ""
 }
 
 type pathSegment struct {
@@ -570,11 +547,6 @@ func (p compiledPath) read(item any) (any, bool, string) {
 		}
 	}
 	return current, true, ""
-}
-
-func read(item any, field string) any {
-	value, _, _ := compilePath(field).read(item)
-	return value
 }
 
 func cloneObject(source *openuilang.Object) *openuilang.Object {

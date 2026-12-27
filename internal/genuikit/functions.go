@@ -508,39 +508,65 @@ var textFunctions = map[string]function{
 	},
 	"Join": func(a arguments) (any, error) {
 		fieldPath := compilePath(a.text("field", ""))
+		sep := a.text("sep", ", ")
 		issues := newIssues("Join")
-		var parts []string
+		var out strings.Builder
+		seen := map[*openuilang.Object]bool{}
+		written := 0
+		appendSep := func(row int, kind string) bool {
+			if written == 0 || writeBounded(&out, sep, maxJoinBytes) {
+				return true
+			}
+			issues.add(fieldPath.raw, errOutputLimit, row, kind)
+			return false
+		}
+		appendScalar := func(row int, s, kind string) bool {
+			if !appendSep(row, kind) {
+				return false
+			}
+			if !writeBounded(&out, s, maxJoinBytes) {
+				issues.add(fieldPath.raw, errOutputLimit, row, kind)
+				return false
+			}
+			written++
+			return true
+		}
 		for i, item := range a.list("list") {
 			value, _, _ := fieldPath.read(item)
 			switch v := value.(type) {
 			case nil:
 			case string:
-				parts = append(parts, v)
+				if !appendScalar(i, v, "string") {
+					return nil, issues.err()
+				}
 			case bool:
-				parts = append(parts, strconv.FormatBool(v))
+				if !appendScalar(i, strconv.FormatBool(v), "boolean") {
+					return nil, issues.err()
+				}
 			case float64:
 				if math.IsNaN(v) || math.IsInf(v, 0) {
 					issues.add(fieldPath.raw, "non-finite numeric value", i, "non-finite number")
 					continue
 				}
-				parts = append(parts, numeral(v))
-			case *openuilang.Object:
-				if v == nil {
+				if !appendScalar(i, numeral(v), "number") {
+					return nil, issues.err()
+				}
+			case *openuilang.Object, []any:
+				if obj, ok := v.(*openuilang.Object); ok && obj == nil {
 					continue
 				}
-				formatted, reason := encodeJSONStrict(v)
-				if reason != "" {
-					issues.add(fieldPath.raw, reason, i, "object")
+				kind := valueKind(v)
+				if !appendSep(i, kind) {
+					return nil, issues.err()
+				}
+				if reason := writeJSONStrict(&out, v, seen, 0, maxJoinBytes); reason != "" {
+					issues.add(fieldPath.raw, reason, i, kind)
+					if reason == errOutputLimit {
+						return nil, issues.err()
+					}
 					continue
 				}
-				parts = append(parts, formatted)
-			case []any:
-				formatted, reason := encodeJSONStrict(v)
-				if reason != "" {
-					issues.add(fieldPath.raw, reason, i, "array")
-					continue
-				}
-				parts = append(parts, formatted)
+				written++
 			default:
 				issues.add(fieldPath.raw, "unrepresentable value", i, valueKind(value))
 			}
@@ -548,7 +574,7 @@ var textFunctions = map[string]function{
 		if err := issues.err(); err != nil {
 			return nil, err
 		}
-		return strings.Join(parts, a.text("sep", ", ")), nil
+		return out.String(), nil
 	},
 	"Plural": func(a arguments) (any, error) {
 		count, word := a.number("n"), a.text("word", "")

@@ -188,8 +188,8 @@ func TestPathsLiteralSpecialColumnsArrayLengthAndSafeSet(t *testing.T) {
 	if _, err := dataFunctions["GroupBy"](arguments{object("rows", []any{object("items", []any{10.0, 20.0})}, "key", "items.01")}); err == nil {
 		t.Fatal("non-canonical numeric key items.01 on array should fail")
 	}
-	if got := read(object("01", "ok"), "01"); got != "ok" {
-		t.Fatalf("object key 01 = %v, want ok", got)
+	if got, ok, reason := compilePath("01").read(object("01", "ok")); !ok || reason != "" || got != "ok" {
+		t.Fatalf("object key 01 = (%v, %v, %q), want ok", got, ok, reason)
 	}
 
 	orig := object("id", 1.0, "items", []any{1.0, 2.0}, "a", 42.0, "meta", object("note", "hi"), "rate[%]", 5.0)
@@ -486,6 +486,11 @@ func TestJoinEncodingAndScalarIntegrity(t *testing.T) {
 	cyclicObj.Set("self", cyclicObj)
 	cyclicSlice := []any{nil}
 	cyclicSlice[0] = cyclicSlice
+	dag := object("v", secret)
+	for i := 0; i < 25; i++ {
+		dag = object("l", dag, "r", dag)
+	}
+	bigStr := strings.Repeat("x", maxJoinBytes/2+1)
 
 	for _, tc := range []struct {
 		name string
@@ -500,6 +505,8 @@ func TestJoinEncodingAndScalarIntegrity(t *testing.T) {
 		{"nested_unsupported", []any{object("el", &openuilang.Element{Type: "Text"})}},
 		{"cyclic_object", []any{cyclicObj}},
 		{"cyclic_slice", []any{cyclicSlice}},
+		{"shared_dag_blowup", []any{dag}},
+		{"scalar_total_limit", []any{bigStr, bigStr}},
 	} {
 		got, err := textFunctions["Join"](arguments{object("list", tc.list)})
 		if err == nil || got != nil {

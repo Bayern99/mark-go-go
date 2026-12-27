@@ -11,6 +11,11 @@ import (
 	"golang.org/x/text/language"
 )
 
+type evalFaults struct {
+	failures int
+	reported int
+}
+
 type evalContext struct {
 	lib        *Library
 	getState   func(string) any
@@ -20,6 +25,7 @@ type evalContext struct {
 	depth      int
 	budget     *int
 	acting     bool
+	faults     *evalFaults
 }
 
 const maxEvalDepth = 500
@@ -37,11 +43,16 @@ func (c *evalContext) evaluateAll(list []*node) []any {
 func (c *evalContext) evaluate(n *node, withSchema bool) any {
 	c.depth++
 	defer func() { c.depth-- }()
-	if n == nil || c.depth > maxEvalDepth {
+	if n == nil {
+		return nil
+	}
+	if c.depth > maxEvalDepth {
+		c.recordFailure()
 		return nil
 	}
 	if c.budget != nil {
 		if *c.budget <= 0 {
+			c.recordFailure()
 			return nil
 		}
 		*c.budget--
@@ -197,7 +208,7 @@ func (c *evalContext) call(n *node, withSchema bool) any {
 		if n.name == "Each" {
 			return c.each(n.args, withSchema)
 		}
-		return builtinFunction(n.name, c.evaluateAll(n.args))
+		return c.builtin(n)
 	}
 	if def := c.lib.calls[n.name]; def != nil {
 		if def.kind == "action" {
@@ -279,34 +290,91 @@ func (c *evalContext) check(value, schema any, name, path string) (any, bool, bo
 	return checked, invalid, len(sink.errors) > 0
 }
 
+func (c *evalContext) recordFailure() {
+	if c.faults != nil {
+		c.faults.failures++
+	}
+}
+
 func (c *evalContext) reportError(message string) {
+	if c.faults != nil {
+		c.faults.reported++
+	}
 	if c.report != nil {
 		c.report(message)
+		return
 	}
+	if c.errors != nil {
+		*c.errors = append(*c.errors, Error{Source: "runtime", Code: "runtime-error", StatementID: "root", Message: message})
+	}
+}
+
+func (c *evalContext) builtin(n *node) any {
+	evalCtx := c
+	if evalCtx.faults == nil {
+		copied := *c
+		copied.faults = &evalFaults{}
+		evalCtx = &copied
+	}
+	beforeFailures := evalCtx.faults.failures
+	beforeReported := evalCtx.faults.reported
+	args := evalCtx.evaluateAll(n.args)
+	failed := evalCtx.faults.failures > beforeFailures
+	switch n.name {
+	case "Sum", "Avg", "Min", "Max":
+		if failed {
+			if evalCtx.faults.reported == beforeReported {
+				evalCtx.reportError(fmt.Sprintf("@%s failed because an argument failed to evaluate", n.name))
+			}
+			evalCtx.recordFailure()
+			return nil
+		}
+		result, errMsg := aggregateNumeric(n.name, args)
+		if errMsg != "" {
+			evalCtx.reportError(errMsg)
+			evalCtx.recordFailure()
+			return nil
+		}
+		return result
+	case "Count", "Round", "Abs", "Floor", "Ceil":
+		if failed {
+			if evalCtx.faults.reported == beforeReported {
+				evalCtx.reportError(fmt.Sprintf("@%s failed because an argument failed to evaluate", n.name))
+			}
+			evalCtx.recordFailure()
+			return nil
+		}
+	}
+	return builtinFunction(n.name, args)
 }
 
 func (c *evalContext) function(n *node, def *callDef) any {
 	fn := c.lib.functions[n.name]
 	if fn == nil {
 		c.reportError("@" + n.name + " has no implementation")
+		c.recordFailure()
 		return nil
 	}
 	if c.lib.actionOnly[n.name] && !c.acting {
 		c.reportError("@" + n.name + " gives a new value each time, so it only runs inside an action such as @Set")
+		c.recordFailure()
 		return nil
 	}
 	raw := c.callArgs(n, def)
 	if missesRequired(raw, def) {
+		c.recordFailure()
 		return nil
 	}
 	checked, invalid, _ := c.check(raw, def.schema, n.name, "")
 	args, ok := checked.(*Object)
 	if invalid || !ok {
+		c.recordFailure()
 		return nil
 	}
 	result, err := fn(args)
 	if err != nil {
 		c.reportError(fmt.Sprintf("@%s threw: %v", n.name, err))
+		c.recordFailure()
 		return nil
 	}
 	if def.returns == nil {
@@ -314,6 +382,7 @@ func (c *evalContext) function(n *node, def *callDef) any {
 	}
 	checked, invalid, _ = c.check(result, def.returns, n.name, "/returns")
 	if invalid {
+		c.recordFailure()
 		return nil
 	}
 	return orNull(checked)
@@ -582,7 +651,7 @@ const evaluationBudget = 2_000_000
 
 func (p *Program) context(state StateReader, errors *[]Error) *evalContext {
 	budget := evaluationBudget
-	ctx := &evalContext{lib: p.lib, errors: errors, budget: &budget}
+	ctx := &evalContext{lib: p.lib, errors: errors, budget: &budget, faults: &evalFaults{}}
 	ctx.getState = func(name string) any {
 		if state != nil {
 			if value, ok := state(name); ok {
@@ -719,25 +788,6 @@ func builtinFunction(name string, args []any) any {
 			return orNull(list[len(list)-1])
 		}
 		return nil
-	case "Sum", "Avg", "Min", "Max":
-		if len(list) == 0 {
-			return 0.0
-		}
-		total := toNumber(list[0])
-		for _, item := range list[1:] {
-			switch name {
-			case "Min":
-				total = math.Min(total, toNumber(item))
-			case "Max":
-				total = math.Max(total, toNumber(item))
-			default:
-				total += toNumber(item)
-			}
-		}
-		if name == "Avg" {
-			return total / float64(len(list))
-		}
-		return total
 	case "Sort":
 		if !isList {
 			return arg(0)

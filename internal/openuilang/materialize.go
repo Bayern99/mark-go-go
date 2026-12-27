@@ -12,18 +12,7 @@ type materializer struct {
 	depth      int
 }
 
-const (
-	maxMaterializeDepth = 400
-	invalidCallRefType  = "invalid-call"
-)
-
-func invalidCallNode(name string) *node {
-	return &node{k: kComp, fn: true, name: name, refType: invalidCallRefType}
-}
-
-func isInvalidCallNode(n *node) bool {
-	return n != nil && n.k == kComp && n.fn && n.refType == invalidCallRefType
-}
+const maxMaterializeDepth = 400
 
 func containsDynamic(value any) bool {
 	switch v := value.(type) {
@@ -135,12 +124,12 @@ func entryIndex(entries []objEntry, key string) int {
 }
 
 func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]objEntry, bool) {
-	prevStrict, prevAllowNull := m.strict, m.allowNullableRequired
+	prevStrict, prevFnParams := m.strict, m.functionParams
 	m.strict = true
-	m.allowNullableRequired = def.kind == "function"
+	m.functionParams = def.kind == "function"
 	defer func() {
 		m.strict = prevStrict
-		m.allowNullableRequired = prevAllowNull
+		m.functionParams = prevFnParams
 	}()
 	if len(args) > len(def.params) {
 		m.excess(name, len(def.params), len(args))
@@ -162,7 +151,7 @@ func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]o
 			if !p.required || p.hasDefault {
 				continue
 			}
-			if at >= 0 && m.allowNullableRequired && !schemaRejectsNull(p.schema) {
+			if at >= 0 && m.functionParams && !functionSchemaRejectsNull(p.schema) {
 				continue
 			}
 			code := "missing-required"
@@ -206,7 +195,7 @@ func (m *materializer) call(n *node, args []*node) *node {
 	if def.kind == "action" {
 		return &node{k: kComp, name: "Action", args: []*node{{k: kArr, args: []*node{}}}}
 	}
-	return invalidCallNode(n.name)
+	return &node{k: kInvalid}
 }
 
 func (m *materializer) lazyBuiltin(n *node, scoped map[string]bool) *node {
@@ -267,7 +256,7 @@ func (m *materializer) expr(n *node, scoped map[string]bool) *node {
 	case kComp:
 		if n.fn && !m.lib.isRuntimeCall(n.name) {
 			m.unknownFunction(n.name)
-			return invalidCallNode(n.name)
+			return &node{k: kInvalid}
 		}
 		if lazy := m.lazyBuiltin(n, scoped); lazy != nil {
 			return lazy

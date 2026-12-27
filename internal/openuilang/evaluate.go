@@ -74,6 +74,9 @@ func (c *evalContext) evaluate(n *node, withSchema bool) any {
 		return n.num
 	case kBool:
 		return n.boolean
+	case kInvalid:
+		c.recordFailure()
+		return nil
 	case kStateRef:
 		return c.getState(n.name)
 	case kRef, kRuntimeRef:
@@ -237,10 +240,6 @@ func (c *evalContext) binary(n *node) any {
 }
 
 func (c *evalContext) call(n *node, withSchema bool) any {
-	if isInvalidCallNode(n) {
-		c.recordFailure()
-		return nil
-	}
 	if def := builtinCalls[n.name]; def != nil {
 		if def.kind == "action" {
 			return c.action(n)
@@ -322,15 +321,15 @@ func missesRequired(args *Object, def *callDef) bool {
 		if !present {
 			return true
 		}
-		if value == nil && (!allowNull || schemaRejectsNull(p.schema)) {
+		if value == nil && (!allowNull || functionSchemaRejectsNull(p.schema)) {
 			return true
 		}
 	}
 	return false
 }
 
-func (c *evalContext) check(value, schema any, name, path string, allowNullableRequired bool) (any, bool, bool) {
-	sink := &issueSink{lib: c.lib, strict: true, allowNullableRequired: allowNullableRequired}
+func (c *evalContext) check(value, schema any, name, path string, functionParams bool) (any, bool, bool) {
+	sink := &issueSink{lib: c.lib, strict: true, functionParams: functionParams}
 	checked, invalid := sink.validate(value, schema, name, path)
 	for _, e := range sink.errors {
 		c.reportError("@" + name + ": " + e.Message)
@@ -481,17 +480,11 @@ func (c *evalContext) function(n *node, def *callDef) any {
 }
 
 func (c *evalContext) customAction(n *node, def *callDef) any {
-	evalCtx := c.withFaults()
-	beforeFailures := evalCtx.faults.failures
-	beforeReported := evalCtx.faults.reported
-	args := evalCtx.callArgs(n, def)
-	if evalCtx.propagateFailure(n.name, beforeFailures, beforeReported) {
-		return &ActionPlan{}
-	}
+	args := c.callArgs(n, def)
 	if missesRequired(args, def) {
 		return &ActionPlan{}
 	}
-	checked, invalid, failed := evalCtx.check(args, def.schema, n.name, "", false)
+	checked, invalid, failed := c.check(args, def.schema, n.name, "", false)
 	params, ok := checked.(*Object)
 	if invalid || failed || !ok {
 		return &ActionPlan{}

@@ -8,6 +8,7 @@ const (
 	kNum
 	kBool
 	kNull
+	kInvalid
 	kArr
 	kObj
 	kRef

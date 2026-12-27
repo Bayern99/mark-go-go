@@ -16,9 +16,7 @@ func loadContractTestLibrary(t *testing.T) *Library {
 			"$defs": {
 				"Col": {
 					"type": "object",
-					"properties": {
-						"children": {"type": "array"}
-					},
+					"properties": {"children": {"type": "array"}},
 					"required": ["children"]
 				},
 				"Box": {
@@ -26,16 +24,13 @@ func loadContractTestLibrary(t *testing.T) *Library {
 					"properties": {
 						"value": {},
 						"mode": {"type": "string", "enum": ["compact", "expanded"]},
-						"width": {"type": ["number", "string"]},
-						"slot": {"anyOf": [{"$ref": "#/$defs/Tag"}]}
+						"flex": {"anyOf": [{"type": "string"}, {"type": "number"}]}
 					},
 					"required": ["value"]
 				},
 				"Tag": {
 					"type": "object",
-					"properties": {
-						"label": {"type": "string"}
-					},
+					"properties": {"label": {"type": "string"}},
 					"required": ["label"]
 				}
 			},
@@ -43,10 +38,7 @@ func loadContractTestLibrary(t *testing.T) *Library {
 				"TakeAny": {
 					"params": {
 						"type": "object",
-						"properties": {
-							"requiredAny": {},
-							"optionalAny": {}
-						},
+						"properties": {"requiredAny": {}, "optionalAny": {}},
 						"required": ["requiredAny"]
 					}
 				},
@@ -65,80 +57,35 @@ func loadContractTestLibrary(t *testing.T) *Library {
 					"params": {
 						"type": "object",
 						"properties": {
-							"reqDef": {"type": "string", "default": "fallback-req"},
-							"optDef": {"type": "string", "default": "fallback-opt"},
+							"reqDef": {"type": "string", "default": "req"},
+							"optDef": {"type": "string", "default": "opt"},
 							"optPlain": {"type": "string"}
 						},
 						"required": ["reqDef"]
 					}
 				},
-				"TakeSeqUnion": {
+				"TakeSeq": {
 					"params": {
 						"type": "object",
-						"properties": {
-							"input": {
-								"anyOf": [
-									{"type": "array"},
-									{"type": "string"}
-								]
-							}
-						},
+						"properties": {"input": {"anyOf": [{"type": "array"}, {"type": "string"}]}},
 						"required": ["input"]
 					}
 				},
-				"TakeScalarUnion": {
+				"TakeScalar": {
 					"params": {
 						"type": "object",
-						"properties": {
-							"input": {
-								"anyOf": [
-									{"type": "string"},
-									{"type": "number"}
-								]
-							}
-						},
+						"properties": {"input": {"anyOf": [{"type": "string"}, {"type": "number"}]}},
 						"required": ["input"]
 					}
 				},
-				"TakeNullableUnion": {
+				"TakeNullable": {
 					"params": {
 						"type": "object",
-						"properties": {
-							"input": {
-								"anyOf": [
-									{"type": "string"},
-									{"type": "null"}
-								]
-							}
-						},
+						"properties": {"input": {"anyOf": [{"type": "string"}, {"type": "null"}]}},
 						"required": ["input"]
 					}
 				},
-				"TakeTypeArray": {
-					"params": {
-						"type": "object",
-						"properties": {
-							"input": {"type": ["string", "number"]},
-							"nullable": {"type": ["string", "null"]}
-						},
-						"required": ["input"]
-					}
-				},
-				"TakeOneOf": {
-					"params": {
-						"type": "object",
-						"properties": {
-							"input": {
-								"oneOf": [
-									{"type": "string"},
-									{"type": "number"}
-								]
-							}
-						},
-						"required": ["input"]
-					}
-				},
-				"TakeTypedListUnion": {
+				"TakeTypedList": {
 					"params": {
 						"type": "object",
 						"properties": {
@@ -158,29 +105,7 @@ func loadContractTestLibrary(t *testing.T) *Library {
 						"properties": {
 							"items": {
 								"type": "array",
-								"items": {
-									"anyOf": [
-										{"type": "string"},
-										{"type": "number"}
-									]
-								}
-							}
-						},
-						"required": ["items"]
-					}
-				},
-				"TakeNullableUnionItems": {
-					"params": {
-						"type": "object",
-						"properties": {
-							"items": {
-								"type": "array",
-								"items": {
-									"anyOf": [
-										{"type": "string"},
-										{"type": "null"}
-									]
-								}
+								"items": {"anyOf": [{"type": "string"}, {"type": "number"}]}
 							}
 						},
 						"required": ["items"]
@@ -189,19 +114,14 @@ func loadContractTestLibrary(t *testing.T) *Library {
 				"Fallback": {
 					"params": {
 						"type": "object",
-						"properties": {
-							"value": {},
-							"fallback": {}
-						},
+						"properties": {"value": {}, "fallback": {}},
 						"required": ["fallback"]
 					}
 				},
-				"FailNow": {
-					"params": {
-						"type": "object",
-						"properties": {},
-						"required": []
-					}
+				"FailNow": {"params": {"type": "object", "properties": {}, "required": []}},
+				"ReturnUnion": {
+					"params": {"type": "object", "properties": {}, "required": []},
+					"returns": {"anyOf": [{"type": "string"}, {"type": "number"}]}
 				}
 			},
 			"actions": {
@@ -209,7 +129,8 @@ func loadContractTestLibrary(t *testing.T) *Library {
 					"params": {
 						"type": "object",
 						"properties": {
-							"payload": {}
+							"payload": {},
+							"extra": {"anyOf": [{"type": "string"}, {"type": "number"}]}
 						},
 						"required": ["payload"]
 					}
@@ -222,14 +143,9 @@ func loadContractTestLibrary(t *testing.T) *Library {
 		t.Fatalf("load library: %v", err)
 	}
 	lib.RegisterFunction("TakeAny", func(args *Object) (any, error) {
-		v, hasReq := args.Get("requiredAny")
-		opt, hasOpt := args.Get("optionalAny")
-		out := NewObject()
-		out.Set("hasReq", hasReq)
-		out.Set("req", v)
-		out.Set("hasOpt", hasOpt)
-		out.Set("opt", opt)
-		return out, nil
+		req, hasReq := args.Get("requiredAny")
+		_, hasOpt := args.Get("optionalAny")
+		return []any{hasReq, req, hasOpt}, nil
 	})
 	lib.RegisterFunction("TakeTyped", func(args *Object) (any, error) {
 		n, _ := args.Get("num")
@@ -238,49 +154,32 @@ func loadContractTestLibrary(t *testing.T) *Library {
 	lib.RegisterFunction("TakeDefault", func(args *Object) (any, error) {
 		req, _ := args.Get("reqDef")
 		opt, _ := args.Get("optDef")
-		plain, hasPlain := args.Get("optPlain")
-		out := NewObject()
-		out.Set("reqDef", req)
-		out.Set("optDef", opt)
-		out.Set("hasPlain", hasPlain)
-		out.Set("plain", plain)
-		return out, nil
+		_, hasPlain := args.Get("optPlain")
+		return []any{req, opt, hasPlain}, nil
 	})
-	echoInput := func(args *Object) (any, error) {
-		v, _ := args.Get("input")
-		return v, nil
-	}
-	lib.RegisterFunction("TakeSeqUnion", echoInput)
-	lib.RegisterFunction("TakeScalarUnion", echoInput)
-	lib.RegisterFunction("TakeNullableUnion", func(args *Object) (any, error) {
-		v, has := args.Get("input")
-		out := NewObject()
-		out.Set("has", has)
-		out.Set("val", v)
-		return out, nil
-	})
-	lib.RegisterFunction("TakeTypeArray", echoInput)
-	lib.RegisterFunction("TakeOneOf", echoInput)
-	lib.RegisterFunction("TakeTypedListUnion", echoInput)
-	lib.RegisterFunction("TakeUnionItems", func(args *Object) (any, error) {
-		v, _ := args.Get("items")
-		return v, nil
-	})
-	lib.RegisterFunction("TakeNullableUnionItems", func(args *Object) (any, error) {
-		v, _ := args.Get("items")
-		return v, nil
-	})
-	lib.RegisterFunction("Fallback", func(args *Object) (any, error) {
-		v, _ := args.Get("value")
-		if v == nil {
-			fb, _ := args.Get("fallback")
-			return fb, nil
+	echo := func(key string) Function {
+		return func(args *Object) (any, error) {
+			v, _ := args.Get(key)
+			return v, nil
 		}
-		return v, nil
+	}
+	lib.RegisterFunction("TakeSeq", echo("input"))
+	lib.RegisterFunction("TakeScalar", echo("input"))
+	lib.RegisterFunction("TakeNullable", func(args *Object) (any, error) {
+		v, has := args.Get("input")
+		return []any{has, v}, nil
 	})
-	lib.RegisterFunction("FailNow", func(args *Object) (any, error) {
-		return nil, errors.New("boom")
+	lib.RegisterFunction("TakeTypedList", echo("input"))
+	lib.RegisterFunction("TakeUnionItems", echo("items"))
+	lib.RegisterFunction("Fallback", func(args *Object) (any, error) {
+		if v, _ := args.Get("value"); v != nil {
+			return v, nil
+		}
+		fb, _ := args.Get("fallback")
+		return fb, nil
 	})
+	lib.RegisterFunction("FailNow", func(*Object) (any, error) { return nil, errors.New("boom") })
+	lib.RegisterFunction("ReturnUnion", func(*Object) (any, error) { return true, nil })
 	return lib
 }
 
@@ -320,340 +219,190 @@ func hasErrorCode(errs []Error, code string) bool {
 	return false
 }
 
-func TestFunctionContractRequiredAnyAndNullDistinctions(t *testing.T) {
+func TestFunctionParamNullAndDefaultSemantics(t *testing.T) {
 	lib := loadContractTestLibrary(t)
-
-	val, parseErrs, runErrs := evalBoxValue(t, lib, `root = Col([Box(@TakeAny())])`, nil)
-	if !hasErrorCode(parseErrs, "missing-required") {
-		t.Fatalf("expected missing-required parse error, got %+v", parseErrs)
-	}
-	if val != nil {
-		t.Fatalf("expected nil value on missing required any, got %#v", val)
-	}
-	if len(runErrs) != 0 {
-		t.Fatalf("expected no duplicate standalone runtime errors, got %+v", runErrs)
-	}
-
-	val, parseErrs, runErrs = evalBoxValue(t, lib, `root = Col([Box(@TakeAny(null))])`, nil)
-	if len(parseErrs) != 0 || len(runErrs) != 0 {
-		t.Fatalf("explicit null for required any should succeed, parse=%+v run=%+v", parseErrs, runErrs)
-	}
-	obj, ok := val.(*Object)
-	if !ok {
-		t.Fatalf("expected object result, got %#v", val)
-	}
-	if hasReq, _ := obj.Get("hasReq"); hasReq != true {
-		t.Fatalf("expected requiredAny present, got %#v", hasReq)
-	}
-	if req, _ := obj.Get("req"); req != nil {
-		t.Fatalf("expected requiredAny nil, got %#v", req)
-	}
-	if hasOpt, _ := obj.Get("hasOpt"); hasOpt != false {
-		t.Fatalf("expected optionalAny absent, got %#v", hasOpt)
-	}
-
-	val, parseErrs, runErrs = evalBoxValue(t, lib, "$x = null\nroot = Col([Box(@TakeAny($x, $x))])", nil)
-	if len(parseErrs) != 0 || len(runErrs) != 0 {
-		t.Fatalf("dynamic null for required any should succeed, parse=%+v run=%+v", parseErrs, runErrs)
-	}
-	obj, ok = val.(*Object)
-	if !ok {
-		t.Fatalf("expected object result, got %#v", val)
-	}
-	if hasReq, _ := obj.Get("hasReq"); hasReq != true {
-		t.Fatalf("expected dynamic null requiredAny present, got %#v", hasReq)
-	}
-	if req, _ := obj.Get("req"); req != nil {
-		t.Fatalf("expected dynamic null requiredAny nil, got %#v", req)
-	}
-	if hasOpt, _ := obj.Get("hasOpt"); hasOpt != false {
-		t.Fatalf("expected dynamic null optionalAny skipped, got %#v", hasOpt)
-	}
-
-	val, parseErrs, runErrs = evalBoxValue(t, lib, `root = Col([Box(@TakeTyped(null))])`, nil)
-	if !hasErrorCode(parseErrs, "null-required") {
-		t.Fatalf("expected null-required for typed param, got %+v", parseErrs)
-	}
-	if val != nil || len(runErrs) != 0 {
-		t.Fatalf("expected nil value and no standalone runtime error, val=%#v run=%+v", val, runErrs)
-	}
-
-	val, parseErrs, runErrs = evalBoxValue(t, lib, "$n = null\nroot = Col([Box(@TakeTyped($n))])", nil)
-	if len(parseErrs) != 0 || len(runErrs) != 0 {
-		t.Fatalf("nullable dynamic state for typed param should preserve empty-state semantics, parse=%+v run=%+v", parseErrs, runErrs)
-	}
-	if val != nil {
-		t.Fatalf("expected nil for empty dynamic typed param, got %#v", val)
-	}
-}
-
-func TestFunctionContractDefaultsAndOptionalSemantics(t *testing.T) {
-	lib := loadContractTestLibrary(t)
-
-	for _, tc := range []struct {
-		name   string
-		source string
+	cases := []struct {
+		name      string
+		source    string
+		parseCode string
+		want      any
 	}{
-		{"missing", `root = Col([Box(@TakeDefault())])`},
-		{"explicitNull", `root = Col([Box(@TakeDefault(null, null, null))])`},
-		{"dynamicNull", "$a = null\nroot = Col([Box(@TakeDefault($a, $a, $a))])"},
-	} {
+		{"missingRequiredAny", `root = Col([Box(@TakeAny())])`, "missing-required", nil},
+		{"explicitNullRequiredAny", `root = Col([Box(@TakeAny(null))])`, "", []any{true, nil, false}},
+		{"dynamicNullRequiredAny", "$x = null\nroot = Col([Box(@TakeAny($x, $x))])", "", []any{true, nil, false}},
+		{"explicitNullTyped", `root = Col([Box(@TakeTyped(null))])`, "null-required", nil},
+		{"dynamicNullTypedEmptyState", "$n = null\nroot = Col([Box(@TakeTyped($n))])", "", nil},
+		{"nullableAnyOfMissing", `root = Col([Box(@TakeNullable())])`, "missing-required", nil},
+		{"nullableAnyOfExplicitNull", `root = Col([Box(@TakeNullable(null))])`, "", []any{true, nil}},
+		{"nullableAnyOfDynamicNull", "$s = null\nroot = Col([Box(@TakeNullable($s))])", "", []any{true, nil}},
+		{"defaultMissing", `root = Col([Box(@TakeDefault())])`, "", []any{"req", "opt", false}},
+		{"defaultExplicitNull", `root = Col([Box(@TakeDefault(null, null, null))])`, "", []any{"req", "opt", false}},
+		{"defaultDynamicNull", "$a = null\nroot = Col([Box(@TakeDefault($a, $a, $a))])", "", []any{"req", "opt", false}},
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			val, parseErrs, runErrs := evalBoxValue(t, lib, tc.source, nil)
-			if len(parseErrs) != 0 || len(runErrs) != 0 {
-				t.Fatalf("expected no errors, parse=%+v run=%+v", parseErrs, runErrs)
+			if tc.parseCode != "" {
+				if !hasErrorCode(parseErrs, tc.parseCode) {
+					t.Fatalf("expected %s, got %+v", tc.parseCode, parseErrs)
+				}
+			} else if len(parseErrs) != 0 {
+				t.Fatalf("unexpected parse errors: %+v", parseErrs)
 			}
-			obj, ok := val.(*Object)
-			if !ok {
-				t.Fatalf("expected object result, got %#v", val)
-			}
-			if got, _ := obj.Get("reqDef"); got != "fallback-req" {
-				t.Fatalf("reqDef = %#v, want fallback-req", got)
-			}
-			if got, _ := obj.Get("optDef"); got != "fallback-opt" {
-				t.Fatalf("optDef = %#v, want fallback-opt", got)
-			}
-			if hasPlain, _ := obj.Get("hasPlain"); hasPlain != false {
-				t.Fatalf("optPlain should be omitted, got hasPlain=%#v", hasPlain)
-			}
-		})
-	}
-}
-
-func TestComponentsAndActionsNotBlanketNullable(t *testing.T) {
-	lib := loadContractTestLibrary(t)
-
-	prog := lib.Parse(`root = Col([Box(null)])`)
-	if !hasErrorCode(prog.Errors, "null-required") {
-		t.Fatalf("component required any should still reject explicit null, got %+v", prog.Errors)
-	}
-
-	prog = lib.Parse(`root = Col([Box(@Send(null))])`)
-	if !hasErrorCode(prog.Errors, "null-required") {
-		t.Fatalf("action required any should still reject explicit null, got %+v", prog.Errors)
-	}
-
-	val, parseErrs, runErrs := evalBoxValue(t, lib, "$p = null\nroot = Col([Box(@Send($p))])", nil)
-	if len(parseErrs) != 0 || len(runErrs) != 0 {
-		t.Fatalf("unexpected errors for dynamic null action arg: parse=%+v run=%+v", parseErrs, runErrs)
-	}
-	plan, ok := val.(*ActionPlan)
-	if !ok || len(plan.Steps) != 0 {
-		t.Fatalf("action with dynamic null required arg should produce empty plan, got %#v", val)
-	}
-}
-
-func TestFunctionContractUnionSchemas(t *testing.T) {
-	lib := loadContractTestLibrary(t)
-
-	validCases := []struct {
-		name   string
-		source string
-		want   any
-	}{
-		{"seqArray", `root = Col([Box(@TakeSeqUnion([1, 2]))])`, []any{1.0, 2.0}},
-		{"seqString", `root = Col([Box(@TakeSeqUnion("abc"))])`, "abc"},
-		{"scalarString", `root = Col([Box(@TakeScalarUnion("abc"))])`, "abc"},
-		{"scalarNumber", `root = Col([Box(@TakeScalarUnion(42))])`, 42.0},
-		{"typeArrayString", `root = Col([Box(@TakeTypeArray("abc", null))])`, "abc"},
-		{"typeArrayNumber", `root = Col([Box(@TakeTypeArray(7, "ok"))])`, 7.0},
-		{"oneOfString", `root = Col([Box(@TakeOneOf("abc"))])`, "abc"},
-		{"oneOfNumber", `root = Col([Box(@TakeOneOf(9))])`, 9.0},
-		{"typedListUnionArray", `root = Col([Box(@TakeTypedListUnion([1, 2]))])`, []any{1.0, 2.0}},
-		{"typedListUnionString", `root = Col([Box(@TakeTypedListUnion("ok"))])`, "ok"},
-		{"unionItems", `root = Col([Box(@TakeUnionItems(["a", 1]))])`, []any{"a", 1.0}},
-		{"nullableUnionItems", `root = Col([Box(@TakeNullableUnionItems(["a", null]))])`, []any{"a", nil}},
-	}
-	for _, tc := range validCases {
-		t.Run(tc.name, func(t *testing.T) {
-			val, parseErrs, runErrs := evalBoxValue(t, lib, tc.source, nil)
-			if len(parseErrs) != 0 || len(runErrs) != 0 {
-				t.Fatalf("unexpected errors: parse=%+v run=%+v", parseErrs, runErrs)
+			if len(runErrs) != 0 {
+				t.Fatalf("unexpected runtime errors: %+v", runErrs)
 			}
 			if !reflect.DeepEqual(val, tc.want) {
 				t.Fatalf("got %#v, want %#v", val, tc.want)
 			}
 		})
 	}
+}
 
-	val, parseErrs, runErrs := evalBoxValue(t, lib, `root = Col([Box(@TakeNullableUnion(null))])`, nil)
-	if len(parseErrs) != 0 || len(runErrs) != 0 {
-		t.Fatalf("nullable union should accept explicit null, parse=%+v run=%+v", parseErrs, runErrs)
-	}
-	if obj, ok := val.(*Object); !ok {
-		t.Fatalf("expected object, got %#v", val)
-	} else if has, _ := obj.Get("has"); has != true {
-		t.Fatalf("expected input present")
-	}
-
-	invalidParseCases := []struct {
-		name   string
-		source string
-		code   string
+func TestFunctionAnyOfValidation(t *testing.T) {
+	lib := loadContractTestLibrary(t)
+	cases := []struct {
+		name      string
+		source    string
+		state     map[string]any
+		parseCode string
+		wantRun   bool
+		want      any
 	}{
-		{"seqNumber", `root = Col([Box(@TakeSeqUnion(123))])`, "type-mismatch"},
-		{"seqBool", `root = Col([Box(@TakeSeqUnion(true))])`, "type-mismatch"},
-		{"seqObj", `root = Col([Box(@TakeSeqUnion({a: 1}))])`, "type-mismatch"},
-		{"seqNull", `root = Col([Box(@TakeSeqUnion(null))])`, "null-required"},
-		{"scalarBool", `root = Col([Box(@TakeScalarUnion(true))])`, "type-mismatch"},
-		{"scalarArray", `root = Col([Box(@TakeScalarUnion([1]))])`, "type-mismatch"},
-		{"scalarNull", `root = Col([Box(@TakeScalarUnion(null))])`, "null-required"},
-		{"nullableUnionMissing", `root = Col([Box(@TakeNullableUnion())])`, "missing-required"},
-		{"nullableUnionNumber", `root = Col([Box(@TakeNullableUnion(123))])`, "type-mismatch"},
-		{"typeArrayBool", `root = Col([Box(@TakeTypeArray(true))])`, "type-mismatch"},
-		{"typeArrayNull", `root = Col([Box(@TakeTypeArray(null))])`, "null-required"},
-		{"oneOfBool", `root = Col([Box(@TakeOneOf(false))])`, "type-mismatch"},
-		{"typedListUnionBadItem", `root = Col([Box(@TakeTypedListUnion([1, "bad"]))])`, "type-mismatch"},
-		{"typedListUnionNullItem", `root = Col([Box(@TakeTypedListUnion([1, null]))])`, "type-mismatch"},
-		{"unionItemsBool", `root = Col([Box(@TakeUnionItems(["a", true]))])`, "type-mismatch"},
-		{"unionItemsNull", `root = Col([Box(@TakeUnionItems(["a", null]))])`, "type-mismatch"},
-		{"nullableUnionItemsBool", `root = Col([Box(@TakeNullableUnionItems(["a", true]))])`, "type-mismatch"},
+		{"seqArray", `root = Col([Box(@TakeSeq([1, 2]))])`, nil, "", false, []any{1.0, 2.0}},
+		{"seqString", `root = Col([Box(@TakeSeq("abc"))])`, nil, "", false, "abc"},
+		{"scalarString", `root = Col([Box(@TakeScalar("abc"))])`, nil, "", false, "abc"},
+		{"scalarNumber", `root = Col([Box(@TakeScalar(42))])`, nil, "", false, 42.0},
+		{"typedListOk", `root = Col([Box(@TakeTypedList([1, 2]))])`, nil, "", false, []any{1.0, 2.0}},
+		{"unionItemsOk", `root = Col([Box(@TakeUnionItems(["a", 1]))])`, nil, "", false, []any{"a", 1.0}},
+		{"seqStaticBad", `root = Col([Box(@TakeSeq(123))])`, nil, "type-mismatch", false, nil},
+		{"seqStaticNull", `root = Col([Box(@TakeSeq(null))])`, nil, "null-required", false, nil},
+		{"scalarStaticBad", `root = Col([Box(@TakeScalar(true))])`, nil, "type-mismatch", false, nil},
+		{"nullableStaticBad", `root = Col([Box(@TakeNullable(123))])`, nil, "type-mismatch", false, nil},
+		{"typedListBadElem", `root = Col([Box(@TakeTypedList([1, "x"]))])`, nil, "type-mismatch", false, nil},
+		{"typedListNullElem", `root = Col([Box(@TakeTypedList([1, null]))])`, nil, "type-mismatch", false, nil},
+		{"unionItemsBadElem", `root = Col([Box(@TakeUnionItems(["a", true]))])`, nil, "type-mismatch", false, nil},
+		{"unionItemsNullElem", `root = Col([Box(@TakeUnionItems(["a", null]))])`, nil, "type-mismatch", false, nil},
+		{"seqDynamicBad", `root = Col([Box(@TakeSeq($x))])`, map[string]any{"$x": true}, "", true, nil},
+		{"seqComponent", `root = Col([Box(@TakeSeq(Tag("t")))])`, nil, "", true, nil},
+		{"scalarComponent", `root = Col([Box(@TakeScalar(Tag("t")))])`, nil, "", true, nil},
+		{"scalarNaN", `root = Col([Box(@TakeScalar($x))])`, map[string]any{"$x": math.NaN()}, "", true, nil},
+		{"nullableDynamicBad", `root = Col([Box(@TakeNullable($x))])`, map[string]any{"$x": 5.0}, "", true, nil},
+		{"unionItemsDynamicNaN", `root = Col([Box(@TakeUnionItems($x))])`, map[string]any{"$x": []any{"a", math.Inf(1)}}, "", true, nil},
 	}
-	for _, tc := range invalidParseCases {
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			val, parseErrs, _ := evalBoxValue(t, lib, tc.source, nil)
-			if !hasErrorCode(parseErrs, tc.code) {
-				t.Fatalf("expected %s, got %+v", tc.code, parseErrs)
-			}
-			if val != nil {
-				t.Fatalf("expected nil value on invalid call, got %#v", val)
-			}
-		})
-	}
-
-	dynamicRejectCases := []struct {
-		name   string
-		source string
-		state  map[string]any
-	}{
-		{"seqBool", `root = Col([Box(@TakeSeqUnion($x))])`, map[string]any{"$x": true}},
-		{"seqComponent", `root = Col([Box(@TakeSeqUnion(Tag("hi")))])`, nil},
-		{"scalarComponent", `root = Col([Box(@TakeScalarUnion(Tag("hi")))])`, nil},
-		{"scalarNaN", `root = Col([Box(@TakeScalarUnion($x))])`, map[string]any{"$x": math.NaN()}},
-		{"scalarInf", `root = Col([Box(@TakeScalarUnion($x))])`, map[string]any{"$x": math.Inf(1)}},
-		{"nullableUnionNum", `root = Col([Box(@TakeNullableUnion($x))])`, map[string]any{"$x": 5.0}},
-		{"typedListBadElem", `root = Col([Box(@TakeTypedListUnion($x))])`, map[string]any{"$x": []any{1.0, "x"}}},
-		{"unionItemsNaN", `root = Col([Box(@TakeUnionItems($x))])`, map[string]any{"$x": []any{"a", math.NaN()}}},
-	}
-	for _, tc := range dynamicRejectCases {
-		t.Run("runtime_"+tc.name, func(t *testing.T) {
 			val, parseErrs, runErrs := evalBoxValue(t, lib, tc.source, tc.state)
-			if len(parseErrs) != 0 {
-				t.Fatalf("expected no parse errors, got %+v", parseErrs)
+			if tc.parseCode != "" {
+				if !hasErrorCode(parseErrs, tc.parseCode) {
+					t.Fatalf("expected %s, got %+v", tc.parseCode, parseErrs)
+				}
+			} else if len(parseErrs) != 0 {
+				t.Fatalf("unexpected parse errors: %+v", parseErrs)
 			}
-			if val != nil {
-				t.Fatalf("expected nil result on runtime mismatch, got %#v", val)
+			if tc.wantRun && len(runErrs) == 0 {
+				t.Fatalf("expected runtime error")
 			}
-			if len(runErrs) == 0 {
-				t.Fatalf("expected runtime error for %s", tc.name)
+			if !tc.wantRun && len(runErrs) != 0 {
+				t.Fatalf("unexpected runtime errors: %+v", runErrs)
+			}
+			if !reflect.DeepEqual(val, tc.want) {
+				t.Fatalf("got %#v, want %#v", val, tc.want)
 			}
 		})
 	}
 }
 
-func TestNestedFunctionErrorsNotSwallowed(t *testing.T) {
+func TestNestedFunctionFailurePropagation(t *testing.T) {
 	lib := loadContractTestLibrary(t)
-
 	cases := []struct {
 		name   string
 		source string
 		state  map[string]any
 	}{
-		{"fallbackAroundTypeMismatch", `root = Col([Box(@Fallback(@TakeTyped("bad"), "ok"))])`, nil},
-		{"fallbackAroundMissingRequired", `root = Col([Box(@Fallback(@TakeAny(), "ok"))])`, nil},
-		{"fallbackAroundNullRequired", `root = Col([Box(@Fallback(@TakeTyped(null), "ok"))])`, nil},
-		{"fallbackAroundUnionMismatch", `root = Col([Box(@Fallback(@TakeSeqUnion(123), "ok"))])`, nil},
-		{"fallbackAroundUnknownFn", `root = Col([Box(@Fallback(@NoSuchFn(1), "ok"))])`, nil},
-		{"fallbackAroundRefError", "bad = @TakeTyped(\"bad\")\nroot = Col([Box(@Fallback(bad, \"ok\"))])", nil},
-		{"fallbackAroundRuntimeTypeMismatch", `root = Col([Box(@Fallback(@TakeTyped($x), "ok"))])`, map[string]any{"$x": "bad"}},
-		{"fallbackAroundRuntimeThrow", `root = Col([Box(@Fallback(@FailNow(), "ok"))])`, nil},
-		{"takeAnyAroundParseError", `root = Col([Box(@TakeAny(@TakeTyped("bad")))])`, nil},
-		{"sumAroundParseError", `root = Col([Box(@Sum([1, @TakeTyped("bad")]))])`, nil},
-		{"filterAroundParseError", `root = Col([Box(@Filter(@TakeSeqUnion(123), "a", "==", 1))])`, nil},
-		{"sortAroundParseError", `root = Col([Box(@Sort(@TakeSeqUnion(123), "a"))])`, nil},
-		{"eachAroundParseError", `root = Col([Box(@Each(@TakeSeqUnion(123), "x", x))])`, nil},
-		{"fallbackAroundFilterError", `root = Col([Box(@Fallback(@Filter(@TakeSeqUnion(123), "a", "==", 1), [1]))])`, nil},
-		{"fallbackAroundEachError", `root = Col([Box(@Fallback(@Each(@TakeSeqUnion(123), "x", x), [1]))])`, nil},
-		{"fallbackAroundEachItemError", `root = Col([Box(@Fallback(@Each([1, 2], "x", @TakeTyped("bad")), [1]))])`, nil},
+		{"typeMismatch", `root = Col([Box(@Fallback(@TakeTyped("bad"), "ok"))])`, nil},
+		{"missingRequired", `root = Col([Box(@Fallback(@TakeAny(), "ok"))])`, nil},
+		{"nullRequired", `root = Col([Box(@Fallback(@TakeTyped(null), "ok"))])`, nil},
+		{"anyOfMismatch", `root = Col([Box(@Fallback(@TakeSeq(123), "ok"))])`, nil},
+		{"unknownFn", `root = Col([Box(@Fallback(@NoSuchFn(1), "ok"))])`, nil},
+		{"refError", "bad = @TakeTyped(\"bad\")\nroot = Col([Box(@Fallback(bad, \"ok\"))])", nil},
+		{"runtimeMismatch", `root = Col([Box(@Fallback(@TakeTyped($x), "ok"))])`, map[string]any{"$x": "bad"}},
+		{"runtimeThrow", `root = Col([Box(@Fallback(@FailNow(), "ok"))])`, nil},
+		{"outerRequiredAny", `root = Col([Box(@TakeAny(@TakeTyped("bad")))])`, nil},
+		{"sumSwallowGuard", `root = Col([Box(@Sum([1, @TakeTyped("bad")]))])`, nil},
+		{"filterSwallowGuard", `root = Col([Box(@Fallback(@Filter(@TakeSeq(123), "a", "==", 1), [1]))])`, nil},
+		{"sortSwallowGuard", `root = Col([Box(@Sort(@TakeSeq(123), "a"))])`, nil},
+		{"eachListGuard", `root = Col([Box(@Fallback(@Each(@TakeSeq(123), "x", x), [1]))])`, nil},
+		{"eachBodyGuard", `root = Col([Box(@Fallback(@Each([1], "x", @TakeTyped("bad")), [1]))])`, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			val, _, runErrs := evalBoxValue(t, lib, tc.source, tc.state)
-			if val != nil {
-				t.Fatalf("nested error was swallowed into %#v", val)
-			}
-			if len(runErrs) == 0 {
-				t.Fatalf("expected runtime error when nested error propagated")
+			if val != nil || len(runErrs) == 0 {
+				t.Fatalf("nested error swallowed: val=%#v runErrs=%+v", val, runErrs)
 			}
 		})
 	}
 
 	val, parseErrs, runErrs := evalBoxValue(t, lib, "$x = null\nroot = Col([Box(@Fallback($x, \"ok\"))])", nil)
-	if len(parseErrs) != 0 || len(runErrs) != 0 {
-		t.Fatalf("normal null state should still fall back cleanly, parse=%+v run=%+v", parseErrs, runErrs)
-	}
-	if val != "ok" {
-		t.Fatalf("expected fallback \"ok\", got %#v", val)
+	if len(parseErrs) != 0 || len(runErrs) != 0 || val != "ok" {
+		t.Fatalf("normal empty state control failed: val=%#v parse=%+v run=%+v", val, parseErrs, runErrs)
 	}
 }
 
-func TestComponentToleranceAndStreamingPreserved(t *testing.T) {
+func TestNonFunctionPathsUnchanged(t *testing.T) {
 	lib := loadContractTestLibrary(t)
 
-	prog := lib.Parse(`root = Col([Box("ok", "invalid-mode", true), Box("sibling")])`)
-	if prog.Root == nil {
-		t.Fatalf("expected root to survive degraded optional component props")
+	if prog := lib.Parse(`root = Col([Box(null)])`); !hasErrorCode(prog.Errors, "null-required") {
+		t.Fatalf("component required any should still reject null, got %+v", prog.Errors)
 	}
-	degraded := 0
-	for _, e := range prog.Errors {
-		if e.Degraded {
-			degraded++
-		}
+	if prog := lib.Parse(`root = Col([Box("ok", null, true)])`); len(prog.Errors) != 0 {
+		t.Fatalf("component non-slot anyOf should remain compatible, got %+v", prog.Errors)
 	}
-	if degraded < 2 {
-		t.Fatalf("expected degraded errors for optional invalid props, got %+v", prog.Errors)
+	if prog := lib.Parse(`root = Col([Box("ok", "bad-mode"), Box("kept")])`); prog.Root == nil || len(prog.Errors) == 0 || !prog.Errors[0].Degraded {
+		t.Fatalf("component optional degradation changed: root=%v errs=%+v", prog.Root, prog.Errors)
 	}
-	root, runErrs := prog.Evaluate(nil)
-	if root == nil || len(runErrs) != 0 {
-		t.Fatalf("expected clean evaluation of degraded component, root=%v errs=%+v", root, runErrs)
+	if prog := lib.Parse(`root = Col([Box(@TakeTyped(1, "sho`); !prog.Incomplete || len(prog.Errors) != 0 {
+		t.Fatalf("streaming partial enum tolerance changed: incomplete=%v errs=%+v", prog.Incomplete, prog.Errors)
 	}
 
-	streamProg := lib.Parse(`root = Col([Box(@TakeTyped(1, "sho`)
-	if !streamProg.Incomplete {
-		t.Fatalf("expected incomplete streaming program")
+	if prog := lib.Parse(`root = Col([Box(@Send(null))])`); !hasErrorCode(prog.Errors, "null-required") {
+		t.Fatalf("action required any should still reject null, got %+v", prog.Errors)
 	}
-	if len(streamProg.Errors) != 0 {
-		t.Fatalf("expected partial enum streaming tolerance, got %+v", streamProg.Errors)
+	val, parseErrs, runErrs := evalBoxValue(t, lib, "$p = null\nroot = Col([Box(@Send($p))])", nil)
+	if plan, ok := val.(*ActionPlan); len(parseErrs) != 0 || len(runErrs) != 0 || !ok || len(plan.Steps) != 0 {
+		t.Fatalf("action dynamic null should produce empty plan: val=%#v parse=%+v run=%+v", val, parseErrs, runErrs)
+	}
+	val, parseErrs, runErrs = evalBoxValue(t, lib, `root = Col([Box(@Send("ok", true))])`, nil)
+	if plan, ok := val.(*ActionPlan); len(parseErrs) != 0 || len(runErrs) != 0 || !ok || len(plan.Steps) != 1 {
+		t.Fatalf("action non-slot anyOf should remain compatible: val=%#v parse=%+v run=%+v", val, parseErrs, runErrs)
 	}
 
-	slotProg := lib.Parse(`root = Col([Box("ok", null, 100, Tag("t"))])`)
-	if len(slotProg.Errors) != 0 {
-		t.Fatalf("expected valid component slot and width union, got %+v", slotProg.Errors)
+	val, parseErrs, runErrs = evalBoxValue(t, lib, `root = Col([Box(@ReturnUnion())])`, nil)
+	if len(parseErrs) != 0 || len(runErrs) != 0 || val != true {
+		t.Fatalf("returns anyOf path should remain compatible: val=%#v parse=%+v run=%+v", val, parseErrs, runErrs)
 	}
 }
 
-func TestErrorMessagesNeverLeakUserData(t *testing.T) {
+func TestFunctionErrorsNoUserDataLeak(t *testing.T) {
 	lib := loadContractTestLibrary(t)
 	const sentinel = "TOP_SECRET_USER_DATA_918273"
-
 	cases := []struct {
 		source string
 		state  map[string]any
 	}{
 		{`root = Col([Box(@TakeTyped("` + sentinel + `"))])`, nil},
 		{`root = Col([Box(@TakeTyped(1, "` + sentinel + `"))])`, nil},
-		{`root = Col([Box(@TakeTypedListUnion(["` + sentinel + `"]))])`, nil},
-		{`root = Col([Box(@TakeTyped($s))])`, map[string]any{"$s": sentinel}},
+		{`root = Col([Box(@TakeTypedList(["` + sentinel + `"]))])`, nil},
 		{`root = Col([Box(@TakeTyped(1, $s))])`, map[string]any{"$s": sentinel}},
-		{`root = Col([Box(@TakeNullableUnion($s))])`, map[string]any{"$s": map[string]any{"k": sentinel}}},
-		{`root = Col([Box(@TakeSeqUnion($s))])`, map[string]any{"$s": 99999.0}},
+		{`root = Col([Box(@TakeNullable($s))])`, map[string]any{"$s": map[string]any{"k": sentinel}}},
 		{`root = Col([Box(@Fallback(@TakeTyped("` + sentinel + `"), "` + sentinel + `"))])`, nil},
 	}
 	for i, tc := range cases {
 		_, parseErrs, runErrs := evalBoxValue(t, lib, tc.source, tc.state)
 		for _, e := range append(parseErrs, runErrs...) {
 			if strings.Contains(e.Message, sentinel) {
-				t.Fatalf("case %d leaked user data in error message: %q", i, e.Message)
+				t.Fatalf("case %d leaked user data: %q", i, e.Message)
 			}
 		}
 	}

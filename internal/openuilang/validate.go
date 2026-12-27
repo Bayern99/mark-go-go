@@ -68,19 +68,9 @@ func jsonText(value any) string {
 	return string(data)
 }
 
-func unionOptions(s *Object) ([]any, bool, bool) {
-	if options, ok := s.Values["anyOf"].([]any); ok {
-		return options, false, true
-	}
-	if options, ok := s.Values["oneOf"].([]any); ok {
-		return options, true, true
-	}
-	return nil, false, false
-}
-
-func typeListSchema(s *Object) ([]any, bool) {
-	types, ok := s.Values["type"].([]any)
-	return types, ok && len(types) > 0
+func anyOfOptions(s *Object) ([]any, bool) {
+	options, ok := s.Values["anyOf"].([]any)
+	return options, ok && len(options) > 0
 }
 
 func typeFromSchema(property any) string {
@@ -90,27 +80,6 @@ func typeFromSchema(property any) string {
 	}
 	if name, ok := refName(s); ok {
 		return name
-	}
-	if options, _, ok := unionOptions(s); ok {
-		parts := make([]string, 0, len(options))
-		for _, option := range options {
-			if part := typeFromSchema(option); part != "" {
-				parts = append(parts, part)
-			}
-		}
-		return strings.Join(parts, " | ")
-	}
-	if types, ok := typeListSchema(s); ok {
-		parts := make([]string, 0, len(types))
-		for _, item := range types {
-			if kind, ok := item.(string); ok && kind != "" {
-				if kind == "integer" {
-					kind = "number"
-				}
-				parts = append(parts, kind)
-			}
-		}
-		return strings.Join(parts, " | ")
 	}
 	expected, enum, hasEnum := scalarInfo(s)
 	if hasEnum {
@@ -142,16 +111,16 @@ func paramsSignature(component string, params []paramDef) string {
 }
 
 type issueSink struct {
-	lib                   *Library
-	errors                []Error
-	partial               bool
-	statement             string
-	strict                bool
-	allowNullableRequired bool
+	lib            *Library
+	errors         []Error
+	partial        bool
+	statement      string
+	strict         bool
+	functionParams bool
 }
 
 func (s *issueSink) actualKind(value any) string {
-	if s.strict {
+	if s.functionParams {
 		if n, ok := value.(float64); ok && !isFiniteNumber(n) {
 			return "non-finite number"
 		}
@@ -243,32 +212,50 @@ func resolveInvalid(required, hasDefault bool, defaultValue any) (any, bool) {
 	return undefined, false
 }
 
-func schemaAllowsElement(schema any) bool {
-	spec, ok := schema.(*Object)
-	if !ok || spec == nil {
-		return true
-	}
-	if _, hasRef := spec.Values["$ref"].(string); hasRef {
-		return true
-	}
-	if _, hasAll := spec.Values["allOf"]; hasAll {
-		return true
-	}
-	if options, _, ok := unionOptions(spec); ok {
-		for _, option := range options {
-			if schemaAllowsElement(option) {
+func anyOfAllowsElement(options []any) bool {
+	for _, option := range options {
+		spec, ok := option.(*Object)
+		if !ok || spec == nil {
+			return true
+		}
+		if _, hasRef := spec.Values["$ref"].(string); hasRef {
+			return true
+		}
+		if nested, ok := anyOfOptions(spec); ok {
+			if anyOfAllowsElement(nested) {
 				return true
 			}
+			continue
 		}
-		return false
+		_, typed := spec.Values["type"].(string)
+		_, isEnum := spec.Values["enum"].([]any)
+		_, isConst := spec.Values["const"]
+		if !typed && !isEnum && !isConst {
+			return true
+		}
 	}
-	if _, ok := typeListSchema(spec); ok {
-		return false
+	return false
+}
+
+func anyOfTypeName(options []any) string {
+	parts := make([]string, 0, len(options))
+	for _, option := range options {
+		if spec, ok := option.(*Object); ok {
+			if nested, ok := anyOfOptions(spec); ok {
+				if part := anyOfTypeName(nested); part != "" {
+					parts = append(parts, part)
+				}
+				continue
+			}
+		}
+		if part := typeFromSchema(option); part != "" {
+			parts = append(parts, part)
+		}
 	}
-	_, typed := spec.Values["type"].(string)
-	_, isEnum := spec.Values["enum"].([]any)
-	_, isConst := spec.Values["const"]
-	return !typed && !isEnum && !isConst
+	if len(parts) == 0 {
+		return "a valid value"
+	}
+	return strings.Join(parts, " | ")
 }
 
 func nestedOnlyErrors(errors []Error, basePath string) bool {
@@ -284,80 +271,32 @@ func nestedOnlyErrors(errors []Error, basePath string) bool {
 	return true
 }
 
-func (s *issueSink) validateElement(v *Element, spec *Object, component, path string) (any, bool) {
-	if schemaAllowsElement(spec) {
-		return v, false
-	}
-	expected := typeFromSchema(spec)
-	if expected == "" {
-		expected = "a literal value"
-	} else if _, typed := spec.Values["type"].(string); !typed {
-		if _, isList := typeListSchema(spec); !isList {
-			if _, _, isUnion := unionOptions(spec); !isUnion {
-				expected = "a literal value"
-			}
-		}
-	}
-	s.mismatch(component, path, expected, fmt.Sprintf("component %q", v.Type))
-	return nil, true
-}
-
-func (s *issueSink) validateUnion(value any, spec *Object, options []any, exclusive bool, component, path string) (any, bool) {
-	if len(options) == 0 {
-		return value, false
-	}
-	var matched any
+func (s *issueSink) validateAnyOf(value any, options []any, component, path string) (any, bool) {
 	var nestedBranchErrors []Error
-	matches := 0
 	nestedBranches := 0
 	for _, option := range options {
 		probe := issueSink{
-			lib:                   s.lib,
-			partial:               s.partial,
-			statement:             s.statement,
-			strict:                s.strict,
-			allowNullableRequired: s.allowNullableRequired,
+			lib:            s.lib,
+			partial:        s.partial,
+			statement:      s.statement,
+			strict:         s.strict,
+			functionParams: s.functionParams,
 		}
 		next, bad := probe.validate(value, option, component, path)
 		if !bad {
-			if matches == 0 {
-				matched = next
-			}
-			matches++
-			continue
+			return next, false
 		}
 		if nestedOnlyErrors(probe.errors, path) {
 			nestedBranches++
 			nestedBranchErrors = probe.errors
 		}
 	}
-	if matches == 1 || (!exclusive && matches > 0) || (s.partial && matches > 0) {
-		return matched, false
-	}
-	if matches == 0 && nestedBranches == 1 {
+	if nestedBranches == 1 {
 		s.errors = append(s.errors, nestedBranchErrors...)
 		return nil, true
 	}
-	expected := typeFromSchema(spec)
-	if expected == "" {
-		expected = "a valid value"
-	}
-	s.mismatch(component, path, expected, s.actualKind(value))
+	s.mismatch(component, path, anyOfTypeName(options), s.actualKind(value))
 	return nil, true
-}
-
-func (s *issueSink) validateTypeList(value any, spec *Object, types []any, component, path string) (any, bool) {
-	branches := make([]any, 0, len(types))
-	for _, item := range types {
-		kind, ok := item.(string)
-		if !ok || kind == "" {
-			continue
-		}
-		branch := spec.clone()
-		branch.Set("type", kind)
-		branches = append(branches, branch)
-	}
-	return s.validateUnion(value, spec, branches, false, component, path)
 }
 
 func (s *issueSink) validate(value, schema any, component, path string) (any, bool) {
@@ -369,7 +308,26 @@ func (s *issueSink) validate(value, schema any, component, path string) (any, bo
 	case *node:
 		return value, false
 	case *Element:
-		return s.validateElement(v, spec, component, path)
+		if isCompositeSchema(spec) {
+			if s.functionParams {
+				if options, ok := anyOfOptions(spec); ok && !anyOfAllowsElement(options) {
+					s.mismatch(component, path, anyOfTypeName(options), fmt.Sprintf("component %q", v.Type))
+					return nil, true
+				}
+			}
+			return value, false
+		}
+		kind, typed := spec.Values["type"].(string)
+		_, isEnum := spec.Values["enum"].([]any)
+		_, isConst := spec.Values["const"]
+		if typed || isEnum || isConst {
+			if !typed {
+				kind = "a literal value"
+			}
+			s.mismatch(component, path, kind, fmt.Sprintf("component %q", v.Type))
+			return nil, true
+		}
+		return value, false
 	}
 	if isCompositeSchema(spec) {
 		if s.onlyComponentSlot(spec) {
@@ -381,13 +339,12 @@ func (s *issueSink) validate(value, schema any, component, path string) (any, bo
 			s.mismatch(component, path, strings.Join(names, " | "), actual)
 			return nil, true
 		}
-		if options, exclusive, ok := unionOptions(spec); ok {
-			return s.validateUnion(value, spec, options, exclusive, component, path)
+		if s.functionParams {
+			if options, ok := anyOfOptions(spec); ok {
+				return s.validateAnyOf(value, options, component, path)
+			}
 		}
 		return value, false
-	}
-	if types, ok := typeListSchema(spec); ok {
-		return s.validateTypeList(value, spec, types, component, path)
 	}
 	switch spec.Values["type"] {
 	case "object":
@@ -395,8 +352,10 @@ func (s *issueSink) validate(value, schema any, component, path string) (any, bo
 	case "array":
 		return s.validateArray(value, spec, component, path)
 	case "null":
-		s.mismatch(component, path, "null", s.actualKind(value))
-		return nil, true
+		if s.functionParams {
+			s.mismatch(component, path, "null", s.actualKind(value))
+			return nil, true
+		}
 	}
 	expected, enum, hasEnum := scalarInfo(spec)
 	if hasEnum {
@@ -467,7 +426,7 @@ func (s *issueSink) validateObject(value any, spec *Object, component, path stri
 			out.Set(key, fallback)
 			continue
 		}
-		if present && current == nil && s.allowNullableRequired && !schemaRejectsNull(sub) {
+		if present && current == nil && s.functionParams && !functionSchemaRejectsNull(sub) {
 			continue
 		}
 		code := "missing-required"
@@ -481,7 +440,7 @@ func (s *issueSink) validateObject(value any, spec *Object, component, path stri
 		for _, key := range props.Keys {
 			current, present := object.Get(key)
 			if !present || isNullish(current) {
-				if s.allowNullableRequired && !required[key] {
+				if s.functionParams && !required[key] {
 					if fallback, ok := schemaDefault(props.Values[key]); ok {
 						out.Set(key, fallback)
 					}
@@ -511,55 +470,12 @@ func (s *issueSink) validateObject(value any, spec *Object, component, path stri
 	return out, false
 }
 
-func allRejectNull(options []any) bool {
-	if len(options) == 0 {
+func schemaRejectsNull(spec *Object) bool {
+	if spec == nil || isCompositeSchema(spec) {
 		return false
 	}
-	for _, option := range options {
-		if !schemaRejectsNull(option) {
-			return false
-		}
-	}
-	return true
-}
-
-func schemaRejectsNull(schema any) bool {
-	spec, ok := schema.(*Object)
-	if !ok || spec == nil {
-		return false
-	}
-	if _, hasRef := spec.Values["$ref"].(string); hasRef {
+	if kind, ok := spec.Values["type"].(string); ok && kind != "" && kind != "null" {
 		return true
-	}
-	if options, _, ok := unionOptions(spec); ok {
-		return allRejectNull(options)
-	}
-	if options, ok := spec.Values["allOf"].([]any); ok {
-		for _, option := range options {
-			if schemaRejectsNull(option) {
-				return true
-			}
-		}
-		return false
-	}
-	switch t := spec.Values["type"].(type) {
-	case string:
-		if t != "" && t != "null" {
-			return true
-		}
-	case []any:
-		if len(t) > 0 {
-			allowsNull := false
-			for _, item := range t {
-				if kind, ok := item.(string); ok && kind == "null" {
-					allowsNull = true
-					break
-				}
-			}
-			if !allowsNull {
-				return true
-			}
-		}
 	}
 	if values, ok := spec.Values["enum"].([]any); ok {
 		for _, allowed := range values {
@@ -575,6 +491,22 @@ func schemaRejectsNull(schema any) bool {
 	return false
 }
 
+func functionSchemaRejectsNull(schema any) bool {
+	spec, ok := schema.(*Object)
+	if !ok || spec == nil {
+		return false
+	}
+	if options, ok := anyOfOptions(spec); ok {
+		for _, option := range options {
+			if !functionSchemaRejectsNull(option) {
+				return false
+			}
+		}
+		return true
+	}
+	return schemaRejectsNull(spec)
+}
+
 func (s *issueSink) validateArray(value any, spec *Object, component, path string) (any, bool) {
 	list, ok := value.([]any)
 	if !ok {
@@ -587,11 +519,19 @@ func (s *issueSink) validateArray(value any, spec *Object, component, path strin
 	}
 	strictItems := s.strict && !s.onlyComponentSlot(items)
 	rejectNull := strictItems && schemaRejectsNull(items)
+	if s.functionParams && strictItems {
+		rejectNull = functionSchemaRejectsNull(items)
+	}
 	out := make([]any, 0, len(list))
 	for i, item := range list {
 		itemPath := fmt.Sprintf("%s/%d", path, i)
 		if isNullish(item) && rejectNull {
 			expected := typeFromSchema(items)
+			if expected == "" && s.functionParams {
+				if options, ok := anyOfOptions(items); ok {
+					expected = anyOfTypeName(options)
+				}
+			}
 			if expected == "" {
 				expected = "non-null value"
 			}

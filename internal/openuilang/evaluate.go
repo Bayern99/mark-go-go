@@ -237,6 +237,10 @@ func (c *evalContext) binary(n *node) any {
 }
 
 func (c *evalContext) call(n *node, withSchema bool) any {
+	if isInvalidCallNode(n) {
+		c.recordFailure()
+		return nil
+	}
 	if def := builtinCalls[n.name]; def != nil {
 		if def.kind == "action" {
 			return c.action(n)
@@ -309,16 +313,24 @@ func (c *evalContext) callArgs(n *node, def *callDef) *Object {
 }
 
 func missesRequired(args *Object, def *callDef) bool {
+	allowNull := def.kind == "function"
 	for _, p := range def.params {
-		if value, _ := args.Get(p.name); p.required && value == nil && !p.hasDefault {
+		if !p.required || p.hasDefault {
+			continue
+		}
+		value, present := args.Get(p.name)
+		if !present {
+			return true
+		}
+		if value == nil && (!allowNull || schemaRejectsNull(p.schema)) {
 			return true
 		}
 	}
 	return false
 }
 
-func (c *evalContext) check(value, schema any, name, path string) (any, bool, bool) {
-	sink := &issueSink{lib: c.lib, strict: true}
+func (c *evalContext) check(value, schema any, name, path string, allowNullableRequired bool) (any, bool, bool) {
+	sink := &issueSink{lib: c.lib, strict: true, allowNullableRequired: allowNullableRequired}
 	checked, invalid := sink.validate(value, schema, name, path)
 	for _, e := range sink.errors {
 		c.reportError("@" + name + ": " + e.Message)
@@ -393,7 +405,7 @@ func (c *evalContext) builtin(n *node) any {
 	beforeReported := evalCtx.faults.reported
 	args := evalCtx.evaluateAll(n.args)
 	switch n.name {
-	case "Sum", "Avg", "Min", "Max", "Count", "Round", "Abs", "Floor", "Ceil":
+	case "Sum", "Avg", "Min", "Max", "Count", "First", "Last", "Sort", "Filter", "Round", "Abs", "Floor", "Ceil":
 		if evalCtx.propagateFailure(n.name, beforeFailures, beforeReported) {
 			return nil
 		}
@@ -445,7 +457,7 @@ func (c *evalContext) function(n *node, def *callDef) any {
 		evalCtx.recordFailure()
 		return nil
 	}
-	checked, invalid, _ := evalCtx.check(raw, def.schema, n.name, "")
+	checked, invalid, _ := evalCtx.check(raw, def.schema, n.name, "", true)
 	args, ok := checked.(*Object)
 	if invalid || !ok {
 		evalCtx.recordFailure()
@@ -460,7 +472,7 @@ func (c *evalContext) function(n *node, def *callDef) any {
 	if def.returns == nil {
 		return result
 	}
-	checked, invalid, _ = evalCtx.check(result, def.returns, n.name, "/returns")
+	checked, invalid, _ = evalCtx.check(result, def.returns, n.name, "/returns", false)
 	if invalid {
 		evalCtx.recordFailure()
 		return nil
@@ -469,11 +481,17 @@ func (c *evalContext) function(n *node, def *callDef) any {
 }
 
 func (c *evalContext) customAction(n *node, def *callDef) any {
-	args := c.callArgs(n, def)
+	evalCtx := c.withFaults()
+	beforeFailures := evalCtx.faults.failures
+	beforeReported := evalCtx.faults.reported
+	args := evalCtx.callArgs(n, def)
+	if evalCtx.propagateFailure(n.name, beforeFailures, beforeReported) {
+		return &ActionPlan{}
+	}
 	if missesRequired(args, def) {
 		return &ActionPlan{}
 	}
-	checked, invalid, failed := c.check(args, def.schema, n.name, "")
+	checked, invalid, failed := evalCtx.check(args, def.schema, n.name, "", false)
 	params, ok := checked.(*Object)
 	if invalid || failed || !ok {
 		return &ActionPlan{}
@@ -616,7 +634,14 @@ func (c *evalContext) each(args []*node, withSchema bool) any {
 	if len(args) < 3 {
 		return []any{}
 	}
-	list, ok := c.evaluate(args[0], false).([]any)
+	evalCtx := c.withFaults()
+	beforeFailures := evalCtx.faults.failures
+	beforeReported := evalCtx.faults.reported
+	rawList := evalCtx.evaluate(args[0], false)
+	if evalCtx.propagateFailure("Each", beforeFailures, beforeReported) {
+		return nil
+	}
+	list, ok := rawList.([]any)
 	if !ok {
 		return []any{}
 	}
@@ -636,12 +661,12 @@ func (c *evalContext) each(args []*node, withSchema bool) any {
 		if plainData(item) {
 			template = substituteRef(template, name, literalNode(item))
 		}
-		child := *c
+		child := *evalCtx
 		child.resolveRef = func(ref string) any {
 			if ref == name {
 				return item
 			}
-			return c.resolveRef(ref)
+			return evalCtx.resolveRef(ref)
 		}
 		result := child.evaluate(template, withSchema)
 		if el, ok := result.(*Element); ok && withSchema {

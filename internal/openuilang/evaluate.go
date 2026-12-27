@@ -12,8 +12,9 @@ import (
 )
 
 type evalFaults struct {
-	failures int
-	reported int
+	failures     int
+	reported     int
+	seenWarnings map[Error]struct{}
 }
 
 type evalContext struct {
@@ -282,12 +283,21 @@ func missesRequired(args *Object, def *callDef) bool {
 }
 
 func (c *evalContext) check(value, schema any, name, path string) (any, bool, bool) {
-	sink := &issueSink{lib: c.lib}
+	sink := &issueSink{lib: c.lib, strict: true}
 	checked, invalid := sink.validate(value, schema, name, path)
 	for _, e := range sink.errors {
 		c.reportError("@" + name + ": " + e.Message)
 	}
 	return checked, invalid, len(sink.errors) > 0
+}
+
+func (c *evalContext) withFaults() *evalContext {
+	if c.faults != nil {
+		return c
+	}
+	copied := *c
+	copied.faults = &evalFaults{}
+	return &copied
 }
 
 func (c *evalContext) recordFailure() {
@@ -296,16 +306,29 @@ func (c *evalContext) recordFailure() {
 	}
 }
 
+func (c *evalContext) propagateFailure(name string, beforeFailures, beforeReported int) bool {
+	if c.faults.failures <= beforeFailures {
+		return false
+	}
+	if c.faults.reported == beforeReported {
+		c.reportError(fmt.Sprintf("@%s failed because an argument failed to evaluate", name))
+	}
+	c.recordFailure()
+	return true
+}
+
 func (c *evalContext) appendError(err Error) {
 	if c.errors == nil {
 		return
 	}
-	if err.Severity == "warning" {
-		for _, existing := range *c.errors {
-			if existing == err {
-				return
-			}
+	if err.Severity == "warning" && c.faults != nil {
+		if c.faults.seenWarnings == nil {
+			c.faults.seenWarnings = map[Error]struct{}{}
 		}
+		if _, dup := c.faults.seenWarnings[err]; dup {
+			return
+		}
+		c.faults.seenWarnings[err] = struct{}{}
 	}
 	*c.errors = append(*c.errors, err)
 }
@@ -330,23 +353,13 @@ func (c *evalContext) reportWarning(code, message string) {
 }
 
 func (c *evalContext) builtin(n *node) any {
-	evalCtx := c
-	if evalCtx.faults == nil {
-		copied := *c
-		copied.faults = &evalFaults{}
-		evalCtx = &copied
-	}
+	evalCtx := c.withFaults()
 	beforeFailures := evalCtx.faults.failures
 	beforeReported := evalCtx.faults.reported
 	args := evalCtx.evaluateAll(n.args)
-	failed := evalCtx.faults.failures > beforeFailures
 	switch n.name {
 	case "Sum", "Avg", "Min", "Max", "Count", "Round", "Abs", "Floor", "Ceil":
-		if failed {
-			if evalCtx.faults.reported == beforeReported {
-				evalCtx.reportError(fmt.Sprintf("@%s failed because an argument failed to evaluate", n.name))
-			}
-			evalCtx.recordFailure()
+		if evalCtx.propagateFailure(n.name, beforeFailures, beforeReported) {
 			return nil
 		}
 	}
@@ -378,29 +391,35 @@ func (c *evalContext) function(n *node, def *callDef) any {
 		c.recordFailure()
 		return nil
 	}
-	raw := c.callArgs(n, def)
-	if missesRequired(raw, def) {
-		c.recordFailure()
+	evalCtx := c.withFaults()
+	beforeFailures := evalCtx.faults.failures
+	beforeReported := evalCtx.faults.reported
+	raw := evalCtx.callArgs(n, def)
+	if evalCtx.propagateFailure(n.name, beforeFailures, beforeReported) {
 		return nil
 	}
-	checked, invalid, _ := c.check(raw, def.schema, n.name, "")
+	if missesRequired(raw, def) {
+		evalCtx.recordFailure()
+		return nil
+	}
+	checked, invalid, _ := evalCtx.check(raw, def.schema, n.name, "")
 	args, ok := checked.(*Object)
 	if invalid || !ok {
-		c.recordFailure()
+		evalCtx.recordFailure()
 		return nil
 	}
 	result, err := fn(args)
 	if err != nil {
-		c.reportError(fmt.Sprintf("@%s threw: %v", n.name, err))
-		c.recordFailure()
+		evalCtx.reportError(fmt.Sprintf("@%s threw: %v", n.name, err))
+		evalCtx.recordFailure()
 		return nil
 	}
 	if def.returns == nil {
 		return result
 	}
-	checked, invalid, _ = c.check(result, def.returns, n.name, "/returns")
+	checked, invalid, _ = evalCtx.check(result, def.returns, n.name, "/returns")
 	if invalid {
-		c.recordFailure()
+		evalCtx.recordFailure()
 		return nil
 	}
 	return orNull(checked)

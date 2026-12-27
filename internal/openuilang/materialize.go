@@ -124,6 +124,9 @@ func entryIndex(entries []objEntry, key string) int {
 }
 
 func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]objEntry, bool) {
+	prevStrict := m.strict
+	m.strict = true
+	defer func() { m.strict = prevStrict }()
 	if len(args) > len(def.params) {
 		m.excess(name, len(def.params), len(args))
 	}

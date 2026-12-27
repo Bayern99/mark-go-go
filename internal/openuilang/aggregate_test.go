@@ -13,12 +13,14 @@ const aggregateTestCatalog = `{
 		"$defs": {
 			"View": {"type": "object", "properties": {"items": {"type": "array"}}, "required": ["items"]},
 			"Badge": {"type": "object", "properties": {"label": {"type": "string"}}, "required": ["label"]},
+			"Rack": {"type": "object", "properties": {"children": {"type": "array", "items": {"$ref": "#/$defs/Badge"}}}, "required": ["children"]},
 			"Action": {"type": "object", "properties": {"steps": {"type": "array"}}, "required": ["steps"]},
 			"Trigger": {"type": "object", "properties": {"label": {"type": "string"}, "action": {"$ref": "#/$defs/Action"}}, "required": ["label", "action"]}
 		},
 		"properties": {
 			"View": {"$ref": "#/$defs/View"},
 			"Badge": {"$ref": "#/$defs/Badge"},
+			"Rack": {"$ref": "#/$defs/Rack"},
 			"Trigger": {"$ref": "#/$defs/Trigger"}
 		},
 		"functions": {
@@ -26,6 +28,21 @@ const aggregateTestCatalog = `{
 			"FailList": {"params": {"type": "object", "properties": {}}},
 			"NonFinite": {"params": {"type": "object", "properties": {"kind": {"type": "string"}}}},
 			"NeedArg": {"params": {"type": "object", "properties": {"x": {"type": "number"}}, "required": ["x"]}},
+			"ReqDefault": {"params": {"type": "object", "properties": {"x": {"type": "number", "default": 42}}, "required": ["x"]}},
+			"NumStat": {"params": {"type": "object", "properties": {
+				"values": {"type": "array", "items": {"type": "number"}},
+				"extra": {"type": "array", "items": {"type": "number"}},
+				"fallback": {"type": "array", "items": {"type": "number"}, "default": [5]}
+			}, "required": ["values"]}},
+			"RowStat": {"params": {"type": "object", "properties": {
+				"rows": {"type": "array", "items": {"type": "object", "properties": {"n": {"type": "number"}}, "required": ["n"]}}
+			}, "required": ["rows"]}},
+			"SlotCount": {"params": {"type": "object", "properties": {
+				"nodes": {"type": "array", "items": {"$ref": "#/$defs/Badge"}}
+			}, "required": ["nodes"]}},
+			"PickMode": {"params": {"type": "object", "properties": {
+				"mode": {"enum": ["fast", "slow"]}
+			}, "required": ["mode"]}},
 			"BadReturn": {"params": {"type": "object", "properties": {}}, "returns": {"type": "number"}},
 			"Unimpl": {"params": {"type": "object", "properties": {}}},
 			"ActionOnly": {"params": {"type": "object", "properties": {}}}
@@ -61,6 +78,22 @@ func newAggregateTestLibrary(t *testing.T) *Library {
 		v, _ := args.Get("x")
 		n, _ := v.(float64)
 		return n * 2, nil
+	})
+	lib.RegisterFunction("ReqDefault", func(args *Object) (any, error) {
+		v, _ := args.Get("x")
+		n, _ := v.(float64)
+		return n, nil
+	})
+	lib.RegisterFunction("RowStat", func(args *Object) (any, error) {
+		rows, _ := args.Values["rows"].([]any)
+		return float64(len(rows)), nil
+	})
+	lib.RegisterFunction("SlotCount", func(args *Object) (any, error) {
+		nodes, _ := args.Values["nodes"].([]any)
+		return float64(len(nodes)), nil
+	})
+	lib.RegisterFunction("PickMode", func(args *Object) (any, error) {
+		return args.Values["mode"], nil
 	})
 	lib.RegisterFunction("BadReturn", func(*Object) (any, error) {
 		return "not-a-number", nil
@@ -439,5 +472,161 @@ $ok = 0`)
 	sumNode := budgetProg.Root.Props.Values["items"].([]any)[0].(*node)
 	if got := ctx.evaluate(sumNode, false); got != nil || len(budgetErrs) == 0 {
 		t.Fatalf("budget exhaustion gave %#v, errs=%+v", got, budgetErrs)
+	}
+}
+
+func TestFunctionTypedArrayParamsBlockPruningOnBothPaths(t *testing.T) {
+	lib := newAggregateTestLibrary(t)
+	calls := 0
+	var lastExtraPresent bool
+	var lastFallback []any
+	lib.RegisterFunction("NumStat", func(args *Object) (any, error) {
+		calls++
+		vals, _ := args.Values["values"].([]any)
+		_, lastExtraPresent = args.Get("extra")
+		lastFallback, _ = args.Values["fallback"].([]any)
+		total := 0.0
+		for _, v := range vals {
+			total += v.(float64)
+		}
+		return total, nil
+	})
+
+	for _, expr := range []string{
+		`@NumStat([1, "bad", 3])`,
+		`@NumStat([1, null, 3])`,
+		`@RowStat([{n: 1}, {n: "bad"}])`,
+		`@RowStat([{n: 1}, null])`,
+	} {
+		calls = 0
+		prog := lib.Parse("root = View([" + expr + "])")
+		if len(prog.Errors) == 0 {
+			t.Fatalf("%s expected parse error", expr)
+		}
+		tree, _ := prog.Evaluate(nil)
+		if calls != 0 {
+			t.Fatalf("%s invoked function despite invalid literal array", expr)
+		}
+		if got := tree.Props.Values["items"].([]any)[0]; got != nil {
+			t.Fatalf("%s = %#v, want nil", expr, got)
+		}
+	}
+
+	runtimeBad := []struct {
+		name  string
+		body  string
+		state map[string]any
+	}{
+		{name: "runtime_string_item", body: `value = @NumStat($vals)`, state: map[string]any{"$vals": []any{1.0, "bad", 3.0}}},
+		{name: "runtime_null_item", body: `value = @NumStat($vals)`, state: map[string]any{"$vals": []any{1.0, nil, 3.0}}},
+		{name: "runtime_nan_item", body: `value = @NumStat($vals)`, state: map[string]any{"$vals": []any{1.0, math.NaN(), 3.0}}},
+		{name: "runtime_inf_item", body: `value = @NumStat($vals)`, state: map[string]any{"$vals": []any{1.0, math.Inf(1), 3.0}}},
+		{name: "runtime_row_bad_item", body: `value = @RowStat($rows)`, state: map[string]any{"$rows": []any{func() *Object { o := NewObject(); o.Set("n", 1.0); return o }(), func() *Object { o := NewObject(); o.Set("n", "bad"); return o }()}}},
+		{name: "runtime_nested_fail_in_array", body: `value = @NumStat([1, @FailNum(1), 3])`},
+		{name: "runtime_bad_wrapped_by_sum", body: `value = @Sum([10, @NumStat($vals)])`, state: map[string]any{"$vals": []any{1.0, "bad", 3.0}}},
+	}
+	for _, tc := range runtimeBad {
+		t.Run(tc.name, func(t *testing.T) {
+			calls = 0
+			got, errs := evalAggregateExpr(t, lib, tc.body, tc.state)
+			if calls != 0 {
+				t.Fatalf("%s invoked function despite invalid runtime array", tc.body)
+			}
+			if got != nil || len(errs) == 0 {
+				t.Fatalf("%s = %#v, errs=%+v", tc.body, got, errs)
+			}
+		})
+	}
+
+	calls = 0
+	if got, errs := evalAggregateExpr(t, lib, `value = @NumStat([])`, nil); got != 0.0 || len(errs) != 0 || calls != 1 {
+		t.Fatalf("literal empty array: got=%#v errs=%+v calls=%d", got, errs, calls)
+	}
+	calls = 0
+	if got, errs := evalAggregateExpr(t, lib, `value = @NumStat($vals)`, map[string]any{"$vals": []any{}}); got != 0.0 || len(errs) != 0 || calls != 1 {
+		t.Fatalf("runtime empty array: got=%#v errs=%+v calls=%d", got, errs, calls)
+	}
+
+	calls = 0
+	optLit := lib.Parse(`root = View([@NumStat([2, 3], [1, "bad"], [1, "bad"])])`)
+	tree, _ := optLit.Evaluate(nil)
+	if got := tree.Props.Values["items"].([]any)[0]; got != 5.0 || calls != 1 || lastExtraPresent || len(lastFallback) != 1 || lastFallback[0] != 5.0 {
+		t.Fatalf("literal optional/default: got=%#v calls=%d extra=%v fallback=%#v", got, calls, lastExtraPresent, lastFallback)
+	}
+	calls = 0
+	got, errs := evalAggregateExpr(t, lib, `value = @NumStat([2, 3], $bad, $bad)`, map[string]any{"$bad": []any{1.0, "bad"}})
+	if got != 5.0 || calls != 1 || lastExtraPresent || len(lastFallback) != 1 || lastFallback[0] != 5.0 || len(errs) == 0 {
+		t.Fatalf("runtime optional/default: got=%#v calls=%d extra=%v fallback=%#v errs=%+v", got, calls, lastExtraPresent, lastFallback, errs)
+	}
+
+	rackProg := lib.Parse(`root = View([Rack([Badge("a"), "not-a-badge", Badge("b")])])`)
+	tree, _ = rackProg.Evaluate(nil)
+	rack := tree.Props.Values["items"].([]any)[0].(*Element)
+	if children := rack.Props.Values["children"].([]any); len(children) != 2 {
+		t.Fatalf("component soft-degradation broken: got %d children", len(children))
+	}
+	slotProg := lib.Parse(`root = View([@SlotCount([Badge("a"), "not-a-badge", Badge("b")])])`)
+	tree, _ = slotProg.Evaluate(nil)
+	if got := tree.Props.Values["items"].([]any)[0]; got != 2.0 {
+		t.Fatalf("component-slot function soft-degradation broken: got %#v", got)
+	}
+}
+
+func TestFunctionMissingRequiredAndExtremeInputs(t *testing.T) {
+	lib := newAggregateTestLibrary(t)
+	lib.RegisterFunction("NumStat", func(args *Object) (any, error) {
+		vals, _ := args.Values["values"].([]any)
+		return float64(len(vals)), nil
+	})
+
+	if got, errs := evalAggregateExpr(t, lib, `value = @ReqDefault($missing)`, nil); got != 42.0 || len(errs) != 0 {
+		t.Fatalf("required with default: got=%#v errs=%+v", got, errs)
+	}
+	if got, errs := evalAggregateExpr(t, lib, `value = @NumStat([1, 2], $missing)`, nil); got != 2.0 || len(errs) != 0 {
+		t.Fatalf("optional null param: got=%#v errs=%+v", got, errs)
+	}
+	if got, errs := evalAggregateExpr(t, lib, `value = @NeedArg($missing)`, nil); got != nil || len(errs) != 0 {
+		t.Fatalf("standalone runtime null required param: got=%#v errs=%+v", got, errs)
+	}
+	if got, errs := evalAggregateExpr(t, lib, `value = @NumStat([10, @NeedArg($missing)])`, nil); got != nil || len(errs) == 0 {
+		t.Fatalf("nested runtime null required param in function: got=%#v errs=%+v", got, errs)
+	}
+
+	secret := strings.Repeat("SECRET_PAYLOAD_", 64)
+	litEnum := lib.Parse(`root = View([@PickMode("` + secret + `")])`)
+	if len(litEnum.Errors) == 0 {
+		t.Fatal("expected literal enum error")
+	}
+	for _, err := range litEnum.Errors {
+		if strings.Contains(err.Message, "SECRET_PAYLOAD_") {
+			t.Fatalf("literal enum error echoed secret: %q", err.Message)
+		}
+	}
+	if got, errs := evalAggregateExpr(t, lib, `value = @PickMode($secret)`, map[string]any{"$secret": secret}); got != nil || len(errs) == 0 {
+		t.Fatalf("runtime enum: got=%#v errs=%+v", got, errs)
+	} else {
+		for _, err := range errs {
+			if strings.Contains(err.Message, "SECRET_PAYLOAD_") {
+				t.Fatalf("runtime enum error echoed secret: %q", err.Message)
+			}
+		}
+	}
+
+	huge := make([]any, 2000)
+	for i := range huge {
+		huge[i] = secret
+	}
+	if got, errs := evalAggregateExpr(t, lib, `value = @NumStat($huge)`, map[string]any{"$huge": huge}); got != nil || len(errs) != 1 {
+		t.Fatalf("huge invalid array: got=%#v errs=%d", got, len(errs))
+	} else if strings.Contains(errs[0].Message, "SECRET_PAYLOAD_") {
+		t.Fatalf("huge array error echoed secret: %q", errs[0].Message)
+	}
+
+	many := make([]any, 500)
+	for i := range many {
+		many[i] = float64(i)
+	}
+	if got, errs := evalAggregateExpr(t, lib, `value = @Each($many, "x", @Sum([x, null]))`, map[string]any{"$many": many}); len(got.([]any)) != 500 || len(errs) != 1 || errs[0].Severity != "warning" {
+		t.Fatalf("warning dedup over large set: len=%d errs=%+v", len(got.([]any)), errs)
 	}
 }

@@ -110,6 +110,7 @@ type issueSink struct {
 	errors    []Error
 	partial   bool
 	statement string
+	strict    bool
 }
 
 func (s *issueSink) issue(code, component, path, message string) {
@@ -251,12 +252,22 @@ func (s *issueSink) validate(value, schema any, component, path string) (any, bo
 		for i, allowed := range enum {
 			parts[i] = jsonText(allowed)
 		}
-		s.mismatch(component, path, "one of ["+strings.Join(parts, ", ")+"]", jsonText(value))
+		actual := jsonText(value)
+		if s.strict {
+			actual = valueKind(value)
+		}
+		s.mismatch(component, path, "one of ["+strings.Join(parts, ", ")+"]", actual)
 		return nil, true
 	}
 	if expected != "" && (!isPrimitive(value) || expected != jsType(value)) {
 		s.mismatch(component, path, expected, jsType(value))
 		return nil, true
+	}
+	if s.strict && expected == "number" {
+		if n, ok := value.(float64); ok && !isFiniteNumber(n) {
+			s.mismatch(component, path, expected, "non-finite number")
+			return nil, true
+		}
 	}
 	return value, false
 }
@@ -332,6 +343,27 @@ func (s *issueSink) validateObject(value any, spec *Object, component, path stri
 	return out, false
 }
 
+func schemaRejectsNull(spec *Object) bool {
+	if spec == nil || isCompositeSchema(spec) {
+		return false
+	}
+	if kind, ok := spec.Values["type"].(string); ok && kind != "" && kind != "null" {
+		return true
+	}
+	if values, ok := spec.Values["enum"].([]any); ok {
+		for _, allowed := range values {
+			if allowed == nil {
+				return false
+			}
+		}
+		return true
+	}
+	if value, ok := spec.Values["const"]; ok {
+		return value != nil
+	}
+	return false
+}
+
 func (s *issueSink) validateArray(value any, spec *Object, component, path string) (any, bool) {
 	list, ok := value.([]any)
 	if !ok {
@@ -342,12 +374,27 @@ func (s *issueSink) validateArray(value any, spec *Object, component, path strin
 	if !ok {
 		return value, false
 	}
+	strictItems := s.strict && !s.onlyComponentSlot(items)
+	rejectNull := strictItems && schemaRejectsNull(items)
 	out := make([]any, 0, len(list))
 	for i, item := range list {
-		next, bad := s.validate(item, items, component, fmt.Sprintf("%s/%d", path, i))
-		if !bad {
-			out = append(out, next)
+		itemPath := fmt.Sprintf("%s/%d", path, i)
+		if isNullish(item) && rejectNull {
+			expected := typeFromSchema(items)
+			if expected == "" {
+				expected = "non-null value"
+			}
+			s.mismatch(component, itemPath, expected, "null")
+			return nil, true
 		}
+		next, bad := s.validate(item, items, component, itemPath)
+		if bad {
+			if strictItems {
+				return nil, true
+			}
+			continue
+		}
+		out = append(out, next)
 	}
 	return out, false
 }

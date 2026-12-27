@@ -171,10 +171,12 @@ func truthy(value any) bool {
 
 var decimalLiteral = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
 
+func isNumberSpace(r rune) bool {
+	return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\v' || r == '\f' || r == 0xa0 || r == 0xfeff || r == 0x2028 || r == 0x2029
+}
+
 func stringToNumber(s string) float64 {
-	s = strings.TrimFunc(s, func(r rune) bool {
-		return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\v' || r == '\f' || r == 0xa0 || r == 0xfeff || r == 0x2028 || r == 0x2029
-	})
+	s = strings.TrimFunc(s, isNumberSpace)
 	switch s {
 	case "":
 		return 0

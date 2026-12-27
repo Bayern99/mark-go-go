@@ -20,7 +20,7 @@ type evalContext struct {
 	lib        *Library
 	getState   func(string) any
 	resolveRef func(string) any
-	report     func(string)
+	report     func(code, severity, message string)
 	errors     *[]Error
 	depth      int
 	budget     *int
@@ -296,17 +296,37 @@ func (c *evalContext) recordFailure() {
 	}
 }
 
+func (c *evalContext) appendError(err Error) {
+	if c.errors == nil {
+		return
+	}
+	if err.Severity == "warning" {
+		for _, existing := range *c.errors {
+			if existing == err {
+				return
+			}
+		}
+	}
+	*c.errors = append(*c.errors, err)
+}
+
 func (c *evalContext) reportError(message string) {
 	if c.faults != nil {
 		c.faults.reported++
 	}
 	if c.report != nil {
-		c.report(message)
+		c.report("runtime-error", "", message)
 		return
 	}
-	if c.errors != nil {
-		*c.errors = append(*c.errors, Error{Source: "runtime", Code: "runtime-error", StatementID: "root", Message: message})
+	c.appendError(Error{Source: "runtime", Code: "runtime-error", StatementID: "root", Message: message})
+}
+
+func (c *evalContext) reportWarning(code, message string) {
+	if c.report != nil {
+		c.report(code, "warning", message)
+		return
 	}
+	c.appendError(Error{Source: "runtime", Code: code, StatementID: "root", Severity: "warning", Message: message})
 }
 
 func (c *evalContext) builtin(n *node) any {
@@ -321,7 +341,7 @@ func (c *evalContext) builtin(n *node) any {
 	args := evalCtx.evaluateAll(n.args)
 	failed := evalCtx.faults.failures > beforeFailures
 	switch n.name {
-	case "Sum", "Avg", "Min", "Max":
+	case "Sum", "Avg", "Min", "Max", "Count", "Round", "Abs", "Floor", "Ceil":
 		if failed {
 			if evalCtx.faults.reported == beforeReported {
 				evalCtx.reportError(fmt.Sprintf("@%s failed because an argument failed to evaluate", n.name))
@@ -329,21 +349,19 @@ func (c *evalContext) builtin(n *node) any {
 			evalCtx.recordFailure()
 			return nil
 		}
-		result, errMsg := aggregateNumeric(n.name, args)
+	}
+	switch n.name {
+	case "Sum", "Avg", "Min", "Max":
+		result, warnMsg, errMsg := aggregateNumeric(n.name, args)
 		if errMsg != "" {
 			evalCtx.reportError(errMsg)
 			evalCtx.recordFailure()
 			return nil
 		}
-		return result
-	case "Count", "Round", "Abs", "Floor", "Ceil":
-		if failed {
-			if evalCtx.faults.reported == beforeReported {
-				evalCtx.reportError(fmt.Sprintf("@%s failed because an argument failed to evaluate", n.name))
-			}
-			evalCtx.recordFailure()
-			return nil
+		if warnMsg != "" {
+			evalCtx.reportWarning("missing-values", warnMsg)
 		}
+		return result
 	}
 	return builtinFunction(n.name, args)
 }
@@ -584,11 +602,22 @@ func (c *evalContext) element(el *Element, inline bool) *Element {
 	}
 	for _, key := range el.Props.Keys {
 		if !inline {
-			ctx.report = func(message string) {
-				if c.errors != nil {
-					*c.errors = append(*c.errors, Error{Source: "runtime", Code: "runtime-error", Component: el.Type, StatementID: el.StatementID,
-						Message: fmt.Sprintf("Evaluating prop %q on %s failed: %s", key, el.Type, message)})
+			ctx.report = func(code, severity, message string) {
+				prefix := fmt.Sprintf("Evaluating prop %q on %s failed: ", key, el.Type)
+				path := ""
+				if severity == "warning" {
+					prefix = fmt.Sprintf("Evaluating prop %q on %s: ", key, el.Type)
+					path = "/" + key
 				}
+				c.appendError(Error{
+					Source:      "runtime",
+					Code:        code,
+					Component:   el.Type,
+					Path:        path,
+					StatementID: el.StatementID,
+					Severity:    severity,
+					Message:     prefix + message,
+				})
 			}
 		}
 		out.Props.Set(key, ctx.prop(el.Props.Values[key], c.lib.bindable[el.Type][key], inline))

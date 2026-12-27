@@ -113,10 +113,23 @@ func paramsSignature(component string, params []paramDef) string {
 type issueSink struct {
 	lib            *Library
 	errors         []Error
+	fatal          *Error
 	partial        bool
 	statement      string
 	strict         bool
 	functionParams bool
+	nonFinite      bool
+}
+
+func (s *issueSink) firstFatal() *Error {
+	if s.fatal != nil {
+		return s.fatal
+	}
+	if len(s.errors) > 0 {
+		err := s.errors[0]
+		return &err
+	}
+	return nil
 }
 
 func (s *issueSink) actualKind(value any) string {
@@ -274,6 +287,7 @@ func nestedOnlyErrors(errors []Error, basePath string) bool {
 func (s *issueSink) validateAnyOf(value any, options []any, component, path string) (any, bool) {
 	var nestedBranchErrors []Error
 	nestedBranches := 0
+	sawNonFinite := false
 	for _, option := range options {
 		probe := issueSink{
 			lib:            s.lib,
@@ -286,10 +300,16 @@ func (s *issueSink) validateAnyOf(value any, options []any, component, path stri
 		if !bad {
 			return next, false
 		}
+		if probe.nonFinite {
+			sawNonFinite = true
+		}
 		if nestedOnlyErrors(probe.errors, path) {
 			nestedBranches++
 			nestedBranchErrors = probe.errors
 		}
+	}
+	if sawNonFinite {
+		s.nonFinite = true
 	}
 	if nestedBranches == 1 {
 		s.errors = append(s.errors, nestedBranchErrors...)
@@ -384,6 +404,9 @@ func (s *issueSink) validate(value, schema any, component, path string) (any, bo
 	}
 	if s.strict && expected == "number" {
 		if n, ok := value.(float64); ok && !isFiniteNumber(n) {
+			if s.functionParams {
+				s.nonFinite = true
+			}
 			s.mismatch(component, path, expected, "non-finite number")
 			return nil, true
 		}
@@ -433,7 +456,12 @@ func (s *issueSink) validateObject(value any, spec *Object, component, path stri
 		if present {
 			code = "null-required"
 		}
+		errBefore := len(s.errors)
 		s.required(code, component, path+"/"+key, "")
+		if s.fatal == nil && len(s.errors) > errBefore {
+			err := s.errors[errBefore]
+			s.fatal = &err
+		}
 		invalid = true
 	}
 	if props != nil {
@@ -448,14 +476,23 @@ func (s *issueSink) validateObject(value any, spec *Object, component, path stri
 				continue
 			}
 			sub := props.Values[key]
+			errBefore := len(s.errors)
+			wasNonFinite := s.nonFinite
+			s.nonFinite = false
 			next, bad := s.validate(current, sub, component, path+"/"+key)
-			if bad {
+			hitNonFinite := s.nonFinite
+			s.nonFinite = wasNonFinite || hitNonFinite
+			if bad && !hitNonFinite {
 				fallback, hasDefault := schemaDefault(sub)
 				next, bad = resolveInvalid(required[key], hasDefault, fallback)
-				if bad {
-					invalid = true
-					continue
+			}
+			if bad {
+				if s.fatal == nil && len(s.errors) > errBefore {
+					err := s.errors[errBefore]
+					s.fatal = &err
 				}
+				invalid = true
+				continue
 			}
 			if _, drop := next.(undefinedValue); drop {
 				out.Delete(key)

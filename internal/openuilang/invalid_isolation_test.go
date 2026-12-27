@@ -402,3 +402,166 @@ func TestContainsNonFiniteBoundedAndSharedFriendly(t *testing.T) {
 		t.Fatalf("shared DAG with NaN must not overwrite existing state")
 	}
 }
+
+func TestOptionalNumericParamRejectsNonFiniteAcrossSources(t *testing.T) {
+	spec := []byte(`{
+		"root": "Box",
+		"schema": {
+			"$defs": {
+				"Box": {
+					"type": "object",
+					"properties": {
+						"val": {},
+						"gap": {"type": "number", "default": 4},
+						"action": {"$ref": "#/$defs/ActionExpression"}
+					},
+					"required": []
+				},
+				"ActionExpression": {"type": "object"}
+			},
+			"functions": {
+				"OptNum": {
+					"params": {
+						"type": "object",
+						"properties": {
+							"n": {"type": "number"},
+							"scale": {"type": "number", "default": 2},
+							"union": {"anyOf": [{"type": "string"}, {"type": "number"}]},
+							"weights": {"type": "array", "items": {"type": "number"}},
+							"opts": {
+								"type": "object",
+								"properties": {
+									"limit": {"type": "number"}
+								}
+							}
+						},
+						"required": ["n"]
+					},
+					"returns": {"type": "number"}
+				},
+				"AnyVal": {
+					"params": {
+						"type": "object",
+						"properties": {
+							"v": {}
+						}
+					}
+				}
+			}
+		}
+	}`)
+	lib, err := LoadLibrary(spec)
+	if err != nil {
+		t.Fatalf("LoadLibrary: %v", err)
+	}
+	called := 0
+	lib.RegisterFunction("OptNum", func(args *Object) (any, error) {
+		called++
+		n, _ := args.Values["n"].(float64)
+		scale := 2.0
+		if s, ok := args.Values["scale"].(float64); ok {
+			scale = s
+		}
+		return n * scale, nil
+	})
+	lib.RegisterFunction("AnyVal", func(args *Object) (any, error) {
+		if n, ok := args.Values["v"].(float64); ok && !isFiniteNumber(n) {
+			return "fallback", nil
+		}
+		return args.Values["v"], nil
+	})
+
+	failCases := []struct {
+		name     string
+		src      string
+		state    map[string]any
+		wantPath string
+	}{
+		{name: "literal-inf", src: `root = Box(@OptNum(5, 1e309))`, wantPath: "/scale"},
+		{name: "expr-inf", src: `root = Box(@OptNum(5, 1e308 * 10))`, wantPath: "/scale"},
+		{name: "expr-nan", src: `root = Box(@OptNum(5, (1e308 * 10) - (1e308 * 10)))`, wantPath: "/scale"},
+		{name: "state-nan", src: "$s = 1\nroot = Box(@OptNum(5, $s))", state: map[string]any{"$s": math.NaN()}, wantPath: "/scale"},
+		{name: "state-inf", src: "$s = 1\nroot = Box(@OptNum(5, $s))", state: map[string]any{"$s": math.Inf(-1)}, wantPath: "/scale"},
+		{name: "optional-union", src: `root = Box(@OptNum(5, null, 1e308 * 10))`, wantPath: "/union"},
+		{name: "optional-array-item", src: `root = Box(@OptNum(5, null, null, [1, 1e308 * 10]))`, wantPath: "/weights/1"},
+		{name: "optional-nested-object", src: `root = Box(@OptNum(5, null, null, null, {limit: 1e308 * 10}))`, wantPath: "/opts/limit"},
+		{name: "isolated-in-op", src: `root = Box(@OptNum(5, 1e308 * 10) || 99)`, wantPath: "/scale"},
+	}
+	for _, tc := range failCases {
+		t.Run(tc.name, func(t *testing.T) {
+			called = 0
+			prog := lib.Parse(tc.src)
+			s := NewSession()
+			s.Load(prog)
+			for k, v := range tc.state {
+				s.Set(k, v)
+			}
+			root, _, failures := s.RenderWithDiagnostics()
+			if called != 0 {
+				t.Fatalf("OptNum should not have executed, called=%d", called)
+			}
+			if got, _ := root.Props.Get("val"); got != nil {
+				t.Fatalf("val = %#v, want nil", got)
+			}
+			if len(failures) != 1 || failures[0].Kind != CallFailureTypeMismatch || failures[0].Path != tc.wantPath {
+				t.Fatalf("unexpected failures: %+v", failures)
+			}
+		})
+	}
+
+	progSet := lib.Parse("$v = 42\nroot = Box(null, null, @Set($v, @OptNum(5, 1e308 * 10)))")
+	sSet := NewSession()
+	sSet.Load(progSet)
+	rootSet, _ := sSet.Render()
+	sSet.Trigger("go", "", rootSet.Props.Values["action"])
+	if got, _ := sSet.Get("$v"); got != 42.0 {
+		t.Fatalf("@Set with non-finite optional numeric arg overwrote state: %#v", got)
+	}
+
+	okCases := []struct {
+		name string
+		src  string
+		want any
+	}{
+		{name: "omitted-default", src: `root = Box(@OptNum(5))`, want: 10.0},
+		{name: "null-placeholder-default", src: `root = Box(@OptNum(5, null))`, want: 10.0},
+		{name: "null-state-default", src: "$s = null\nroot = Box(@OptNum(5, $s))", want: 10.0},
+		{name: "ordinary-optional-degrade", src: `root = Box(@OptNum(5, "bad"))`, want: 10.0},
+		{name: "any-param-receives-non-finite", src: `root = Box(@AnyVal(1e308 * 10))`, want: "fallback"},
+		{name: "short-circuit-literal", src: `root = Box(false ? @OptNum(5, 1e309) : 7)`, want: 7.0},
+		{name: "short-circuit-expr", src: `root = Box(false ? @OptNum(5, 1e308 * 10) : 7)`, want: 7.0},
+	}
+	for _, tc := range okCases {
+		t.Run(tc.name, func(t *testing.T) {
+			prog := lib.Parse(tc.src)
+			s := NewSession()
+			s.Load(prog)
+			root, _, failures := s.RenderWithDiagnostics()
+			if len(failures) != 0 {
+				t.Fatalf("unexpected call failures: %+v", failures)
+			}
+			if got, _ := root.Props.Get("val"); got != tc.want {
+				t.Fatalf("val = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+
+	compProg := lib.Parse(`root = Box("ok", "bad")`)
+	compSess := NewSession()
+	compSess.Load(compProg)
+	compRoot, _, compFailures := compSess.RenderWithDiagnostics()
+	if len(compFailures) != 0 {
+		t.Fatalf("component optional prop should not produce function CallFailure: %+v", compFailures)
+	}
+	if got, _ := compRoot.Props.Get("gap"); got != 4.0 {
+		t.Fatalf("component default fallback broken: got %#v, want 4", got)
+	}
+
+	compInfProg := lib.Parse(`root = Box("ok", 1e309)`)
+	compInfSess := NewSession()
+	compInfSess.Load(compInfProg)
+	compInfRoot, _, compInfFailures := compInfSess.RenderWithDiagnostics()
+	if compInfRoot == nil || len(compInfFailures) != 0 {
+		t.Fatalf("component should not produce function CallFailure: root=%v failures=%+v", compInfRoot, compInfFailures)
+	}
+}

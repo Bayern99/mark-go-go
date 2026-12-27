@@ -362,13 +362,13 @@ func missesRequired(args *Object, def *callDef) bool {
 	return false
 }
 
-func (c *evalContext) check(value, schema any, name, path string, functionParams bool) (any, bool, []Error) {
+func (c *evalContext) check(value, schema any, name, path string, functionParams bool) (any, bool, *Error) {
 	sink := &issueSink{lib: c.lib, strict: true, functionParams: functionParams}
 	checked, invalid := sink.validate(value, schema, name, path)
 	for _, e := range sink.errors {
 		c.reportError("@" + name + ": " + e.Message)
 	}
-	return checked, invalid, sink.errors
+	return checked, invalid, sink.firstFatal()
 }
 
 func (c *evalContext) currentStatement() string {
@@ -542,15 +542,15 @@ func (c *evalContext) function(n *node, def *callDef) any {
 		evalCtx.recordFailure()
 		return nil
 	}
-	checked, invalid, errs := evalCtx.check(raw, def.schema, n.name, "", true)
+	checked, invalid, fatal := evalCtx.check(raw, def.schema, n.name, "", true)
 	args, ok := checked.(*Object)
 	if invalid || !ok {
 		evalCtx.recordFailure()
 		kind, path, detail := CallFailureTypeMismatch, "", ""
-		if len(errs) > 0 {
-			path = errs[0].Path
-			detail = errs[0].Message
-			if errs[0].Code == "missing-required" || errs[0].Code == "null-required" {
+		if fatal != nil {
+			path = fatal.Path
+			detail = fatal.Message
+			if fatal.Code == "missing-required" || fatal.Code == "null-required" {
 				kind = CallFailureMissingRequired
 			}
 		}
@@ -572,12 +572,12 @@ func (c *evalContext) function(n *node, def *callDef) any {
 	if def.returns == nil {
 		return result
 	}
-	checked, invalid, errs = evalCtx.check(result, def.returns, n.name, "/returns", false)
+	checked, invalid, fatal = evalCtx.check(result, def.returns, n.name, "/returns", false)
 	if invalid {
 		evalCtx.recordFailure()
 		detail := ""
-		if len(errs) > 0 {
-			detail = errs[0].Message
+		if fatal != nil {
+			detail = fatal.Message
 		}
 		evalCtx.recordCallFailure(CallFailureEvalError, n.name, "/returns", detail)
 		return nil
@@ -590,9 +590,9 @@ func (c *evalContext) customAction(n *node, def *callDef) any {
 	if missesRequired(args, def) {
 		return &ActionPlan{}
 	}
-	checked, invalid, errs := c.check(args, def.schema, n.name, "", false)
+	checked, invalid, firstErr := c.check(args, def.schema, n.name, "", false)
 	params, ok := checked.(*Object)
-	if invalid || len(errs) > 0 || !ok {
+	if invalid || firstErr != nil || !ok {
 		return &ActionPlan{}
 	}
 	return &ActionPlan{Steps: []ActionStep{{Type: "custom_action", Name: n.name, Params: params, custom: true}}}

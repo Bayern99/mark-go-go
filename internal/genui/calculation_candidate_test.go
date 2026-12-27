@@ -127,6 +127,27 @@ func TestCandidateBlocksConfirmedCalculationFailures(t *testing.T) {
 			wantSubstr: "@Set",
 		},
 		{
+			name: "optional-numeric-param-non-finite-expr",
+			statements: []string{
+				`root = Col([Title("Total", "lg"), Text(@Format(100, "currency", 1e308 * 10))])`,
+			},
+			wantSubstr: `field "/decimals" expects number but got non-finite number`,
+		},
+		{
+			name: "optional-numeric-param-non-finite-after-degraded-opt",
+			statements: []string{
+				`root = Col([Title("Total", "lg"), Text(@Format(100, "not-a-kind", 1e308 * 10))])`,
+			},
+			wantSubstr: `field "/decimals" expects number but got non-finite number`,
+		},
+		{
+			name: "optional-numeric-param-literal-inf",
+			statements: []string{
+				`root = Col([Title("Seq", "lg"), Text(@Join(@Range(0, 10, 1e309)))])`,
+			},
+			wantSubstr: `field "/step" expects number but got non-finite number`,
+		},
+		{
 			name: "long-statement-id-capped",
 			statements: []string{
 				`root = Col([` + strings.Repeat("a", 120) + `])`,
@@ -226,6 +247,18 @@ func TestCandidateAllowsBenignNullsOptionalsUntakenBranchesWarningsAndNonCalcFau
 			name: "optional-function-param-degraded-call-succeeds",
 			statements: []string{
 				`root = Col([Text(@Format(100, "not-a-kind"))])`,
+			},
+		},
+		{
+			name: "any-param-default-handles-nan-and-null",
+			statements: []string{
+				`root = Col([Text(@Format(@Default((1e308 * 10) - (1e308 * 10), 0))), Text(@Format(@Default(null, 0)))])`,
+			},
+		},
+		{
+			name: "untaken-branch-literal-non-finite-optional",
+			statements: []string{
+				`root = Col([Text(false ? @Join(@Range(0, 10, 1e309)) : "ok")])`,
 			},
 		},
 	}

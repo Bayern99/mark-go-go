@@ -180,8 +180,12 @@ func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]o
 			continue
 		}
 		errBefore := len(m.errors)
+		wasNonFinite := m.nonFinite
+		m.nonFinite = false
 		next, bad := m.validate(literal, p.schema, name, "/"+p.name)
-		if bad {
+		hitNonFinite := m.nonFinite
+		m.nonFinite = wasNonFinite
+		if bad && !hitNonFinite {
 			next, bad = resolveInvalid(p.required, p.hasDefault, p.defaultVal)
 		}
 		if bad {

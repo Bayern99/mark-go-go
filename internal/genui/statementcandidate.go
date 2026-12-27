@@ -140,7 +140,11 @@ func validateStatementCandidate(raw []byte, base *BaseView) (CandidateReport, er
 }
 
 func collectStatementProblems(parserErrors, runtimeProblems []openuilang.Error) ([]DegradedProperty, []string) {
-	seen := map[string]bool{}
+	if len(parserErrors) == 0 && len(runtimeProblems) == 0 {
+		return nil, nil
+	}
+	var seenDegraded map[DegradedProperty]struct{}
+	var seenFaults map[string]struct{}
 	var degraded []DegradedProperty
 	var faults []string
 	record := func(problem openuilang.Error, runtime bool) {
@@ -151,7 +155,11 @@ func collectStatementProblems(parserErrors, runtimeProblems []openuilang.Error) 
 				Property:  strings.TrimPrefix(problem.Path, "/"),
 				Message:   problem.Message,
 			}
-			if !slices.Contains(degraded, property) {
+			if seenDegraded == nil {
+				seenDegraded = map[DegradedProperty]struct{}{}
+			}
+			if _, exists := seenDegraded[property]; !exists {
+				seenDegraded[property] = struct{}{}
 				degraded = append(degraded, property)
 			}
 			return
@@ -160,8 +168,11 @@ func collectStatementProblems(parserErrors, runtimeProblems []openuilang.Error) 
 		if key == "" {
 			key, fault = problem.Message, problem.Message
 		}
-		if !seen[key] {
-			seen[key] = true
+		if seenFaults == nil {
+			seenFaults = map[string]struct{}{}
+		}
+		if _, exists := seenFaults[key]; !exists {
+			seenFaults[key] = struct{}{}
 			faults = append(faults, fault)
 		}
 	}

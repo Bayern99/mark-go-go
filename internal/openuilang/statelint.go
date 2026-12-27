@@ -36,19 +36,15 @@ func isNullDeleteTokens(tokens []token) bool {
 
 func LintStateDeclarations(batches ...[]string) []StateIssue {
 	var order []string
-	seenOrder := map[string]bool{}
-	effective := map[string]effectiveState{}
+	var seenOrder map[string]struct{}
+	var effective map[string]effectiveState
 	for batchIdx, batch := range batches {
 		joined := strings.Join(batch, "\n")
 		stripped := stripFences(joined)
-		var starts []int
-		if stripped == joined {
-			starts = make([]int, len(batch))
-			offset := 0
-			for i, entry := range batch {
-				starts[i] = offset
-				offset += len(entry) + 1
-			}
+		exactOffsets := stripped == joined && len(batch) > 0
+		compIdx, nextStart := 0, 0
+		if exactOffsets {
+			nextStart = len(batch[0]) + 1
 		}
 		for _, raw := range splitStatementsAll(tokenize(stripped), true) {
 			if raw.idKind != tStateVar {
@@ -58,13 +54,21 @@ func LintStateDeclarations(batches ...[]string) []StateIssue {
 				delete(effective, raw.id)
 				continue
 			}
-			if !seenOrder[raw.id] {
-				seenOrder[raw.id] = true
+			if effective == nil {
+				seenOrder = map[string]struct{}{}
+				effective = map[string]effectiveState{}
+			}
+			if _, ok := seenOrder[raw.id]; !ok {
+				seenOrder[raw.id] = struct{}{}
 				order = append(order, raw.id)
 			}
 			comp := -1
-			if starts != nil {
-				comp = componentAtOffset(starts, raw.start)
+			if exactOffsets {
+				for compIdx+1 < len(batch) && nextStart <= raw.start {
+					compIdx++
+					nextStart += len(batch[compIdx]) + 1
+				}
+				comp = compIdx
 			}
 			effective[raw.id] = effectiveState{raw: raw, batch: batchIdx, component: comp}
 		}
@@ -80,17 +84,6 @@ func LintStateDeclarations(batches ...[]string) []StateIssue {
 		}
 	}
 	return issues
-}
-
-func componentAtOffset(starts []int, offset int) int {
-	idx := 0
-	for i, start := range starts {
-		if start > offset {
-			break
-		}
-		idx = i
-	}
-	return idx
 }
 
 func lintStateStatement(entry effectiveState) (StateIssue, bool) {

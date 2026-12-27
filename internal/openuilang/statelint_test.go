@@ -115,6 +115,10 @@ func TestLintStateDeclarationsOverridesAndLegacyPreserved(t *testing.T) {
 	if issues := LintStateDeclarations([]string{"$x = $a + 1"}, []string{"card = Text(\"ok\")"}); len(issues) != 1 || issues[0].Batch != 0 {
 		t.Fatalf("expected batch 0 failure to remain effective, got %+v", issues)
 	}
+	cursorIssues := LintStateDeclarations([]string{"", "root = Col([])", "$a = $x + 1\n$b = $y + 1", "", "$c = $z + 1"})
+	if len(cursorIssues) != 3 || cursorIssues[0].Component != 2 || cursorIssues[1].Component != 2 || cursorIssues[2].Component != 4 {
+		t.Fatalf("unexpected monotonic cursor components: %+v", cursorIssues)
+	}
 
 	spec := []byte(`{"root":"Col","schema":{"$defs":{"Col":{"type":"object","properties":{"children":{"type":"array"}},"required":["children"]},"Text":{"type":"object","properties":{"content":{"type":"string"}},"required":["content"]}}}}`)
 	lib, err := LoadLibrary(spec)

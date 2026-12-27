@@ -112,6 +112,9 @@ func TestCandidateStateLintAndRuntimeWarnings(t *testing.T) {
 		t.Fatalf("ValidateStoredView must accept legacy view: %v", err)
 	}
 
+	if d, f := collectStatementProblems(nil, nil); d != nil || f != nil {
+		t.Fatalf("expected nil slices on empty problems, got %+v / %+v", d, f)
+	}
 	degraded, faults := collectStatementProblems(
 		[]openuilang.Error{
 			{Source: "parser", Severity: "warning", StatementID: "fallback", Message: "no root fallback"},
@@ -120,12 +123,14 @@ func TestCandidateStateLintAndRuntimeWarnings(t *testing.T) {
 		[]openuilang.Error{
 			{Source: "runtime", Severity: "warning", StatementID: "w1", Component: "Text", Path: "/content", Message: "warn 1"},
 			{Source: "runtime", Severity: "warning", StatementID: "w2", Component: "Text", Path: "/content", Message: "warn 2"},
+			{Source: "runtime", Severity: "warning", StatementID: "w1", Component: "Text", Path: "/content", Message: "warn 1"},
 			{Source: "runtime", Severity: "warning", StatementID: "w3", Component: "Text", Path: "/content", Message: "warn 3"},
 			{Source: "runtime", StatementID: "err1", Component: "Text", Message: "fatal runtime"},
+			{Source: "runtime", StatementID: "err1", Component: "Text", Message: "duplicate fatal"},
 		},
 	)
-	if len(degraded) != 4 || len(faults) != 2 {
-		t.Fatalf("collectStatementProblems: degraded=%d faults=%d (%+v / %+v)", len(degraded), len(faults), degraded, faults)
+	if len(degraded) != 4 || degraded[0].Statement != "card" || degraded[1].Statement != "w1" || degraded[2].Statement != "w2" || degraded[3].Statement != "w3" || len(faults) != 2 {
+		t.Fatalf("collectStatementProblems: degraded=%+v faults=%+v", degraded, faults)
 	}
 }
 

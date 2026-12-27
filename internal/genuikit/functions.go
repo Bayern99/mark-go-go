@@ -96,12 +96,29 @@ var listFunctions = map[string]function{
 		return out, nil
 	},
 	"Update": func(a arguments) (any, error) {
-		out := []any{}
-		for _, item := range a.list("list") {
-			if _, ok := item.(*openuilang.Object); ok && same(read(item, a.text("field", "")), a.any("value")) {
-				item = withField(item, a.text("setField", ""), a.any("setValue"))
+		list := a.list("list")
+		matchPath := compilePath(a.text("field", ""))
+		targetPath := compilePath(a.text("setField", ""))
+		want := a.any("value")
+		setValue := a.any("setValue")
+		issues := newIssues("Update")
+		out := make([]any, 0, len(list))
+		for i, item := range list {
+			if obj, ok := item.(*openuilang.Object); ok && obj != nil {
+				current, _, _ := matchPath.read(obj)
+				if same(current, want) {
+					updated, reason := setObjectField(obj, targetPath, setValue)
+					if reason != "" {
+						issues.add(targetPath.raw, reason, i, valueKind(obj))
+						continue
+					}
+					item = updated
+				}
 			}
 			out = append(out, item)
+		}
+		if err := issues.err(); err != nil {
+			return nil, err
 		}
 		return out, nil
 	},

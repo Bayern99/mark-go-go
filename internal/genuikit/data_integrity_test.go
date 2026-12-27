@@ -192,12 +192,37 @@ func TestPathsLiteralSpecialColumnsArrayLengthAndSafeSet(t *testing.T) {
 		t.Fatalf("object key 01 = %v, want ok", got)
 	}
 
-	orig := object("items", []any{1.0, 2.0}, "a", 42.0)
-	for _, badTarget := range []string{"items.length", "items[5]", "a.b", "items..0"} {
-		updated := withField(orig, badTarget, 99.0)
-		if encoded(updated) != encoded(orig) {
-			t.Fatalf("withField(%q) mutated or fabricated column: got %s, want %s", badTarget, encoded(updated), encoded(orig))
+	orig := object("id", 1.0, "items", []any{1.0, 2.0}, "a", 42.0, "meta", object("note", "hi"), "rate[%]", 5.0)
+	for _, badTarget := range []string{"", "items.length", "items[5]", "items.01", "a.b", "items..0"} {
+		if _, err := listFunctions["Update"](arguments{object(
+			"list", []any{orig}, "field", "id", "value", 1.0, "setField", badTarget, "setValue", 99.0,
+		)}); err == nil {
+			t.Errorf("Update with bad setField %q unexpectedly succeeded", badTarget)
 		}
+	}
+	if got, err := listFunctions["Update"](arguments{object(
+		"list", []any{orig}, "field", "id", "value", 1.0, "setField", "rate[%]", "setValue", nil,
+	)}); err != nil || encoded(got) != `[{"id":1,"items":[1,2],"a":42,"meta":{"note":"hi"},"rate[%]":null}]` {
+		t.Fatalf("Update existing literal key to null = (%s, %v)", encoded(got), err)
+	}
+	if got, err := listFunctions["Update"](arguments{object(
+		"list", []any{orig}, "field", "id", "value", 1.0, "setField", "meta.note", "setValue", nil,
+	)}); err != nil || encoded(got) != `[{"id":1,"items":[1,2],"a":42,"meta":{"note":null},"rate[%]":5}]` {
+		t.Fatalf("Update nested field to null = (%s, %v)", encoded(got), err)
+	}
+	if got, err := listFunctions["Update"](arguments{object(
+		"list", []any{orig}, "field", "id", "value", 1.0, "setField", "items[0]", "setValue", nil,
+	)}); err != nil || encoded(got) != `[{"id":1,"items":[null,2],"a":42,"meta":{"note":"hi"},"rate[%]":5}]` {
+		t.Fatalf("Update array element to null = (%s, %v)", encoded(got), err)
+	}
+	withEmptyKey := object("id", 1.0, "", "old")
+	if got, err := listFunctions["Update"](arguments{object(
+		"list", []any{withEmptyKey}, "field", "id", "value", 1.0, "setField", "", "setValue", "new",
+	)}); err != nil || encoded(got) != `[{"id":1,"":"new"}]` {
+		t.Fatalf("Update existing empty literal key = (%s, %v)", encoded(got), err)
+	}
+	if encoded(orig) != `{"id":1,"items":[1,2],"a":42,"meta":{"note":"hi"},"rate[%]":5}` {
+		t.Fatalf("Update mutated original input: %s", encoded(orig))
 	}
 
 	deep := strings.Repeat("a.", maxPathDepth+1) + "b"
@@ -324,7 +349,10 @@ func TestWindowLocalityConstantInvariantsCancellationAndHistogramKeys(t *testing
 	}{
 		{"tiny_sub_1e100", []any{1e-120, 2e-120}, 3},
 		{"narrow_around_one", []any{1.0, 1.0 + 1e-14}, 4},
+		{"large_finite_span", []any{0.0, 1e308}, 4},
 		{"wide_extreme", []any{-1e308, 1e308}, 4},
+		{"single_bin_overflow_span", []any{-1e308, 1e308}, 1},
+		{"single_bin_subnormal", []any{0.0, 5e-324}, 1},
 		{"large_singleton", []any{1e200, 1e200}, 3},
 	} {
 		histOut, err := dataFunctions["Histogram"](arguments{object("values", tc.values, "bins", tc.bins)})

@@ -616,12 +616,19 @@ func setPathSegments(current any, raw string, segments []pathSegment, value any,
 	}
 }
 
-func withField(row any, field string, value any) any {
-	updated, reason := compilePath(field).set(row, value, true)
-	if reason != "" {
-		return row
+func setObjectField(obj *openuilang.Object, path compiledPath, value any) (any, string) {
+	if obj == nil {
+		return nil, "cannot update nil object"
 	}
-	return updated
+	if _, found := obj.Get(path.raw); found {
+		out := cloneObject(obj)
+		out.Set(path.raw, value)
+		return out, ""
+	}
+	if path.raw == "" {
+		return nil, "setField cannot be empty"
+	}
+	return path.set(obj, value, true)
 }
 
 func same(a, b any) bool {

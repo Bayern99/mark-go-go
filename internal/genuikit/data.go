@@ -296,54 +296,50 @@ func expandSingleton(anchor, dir float64) (float64, bool) {
 func histogramEdges(low, high float64, bins int) ([]float64, []string, bool) {
 	edges := make([]float64, bins)
 	edges[0] = normalizeZero(low)
-	span := high - low
-	useConvex := math.IsInf(span, 0)
+	lowScaled := toScaled(low)
+	spanScaled, _ := addScaledFloat(toScaled(high), lowScaled.negate())
+	stepScaled := makeScaled(spanScaled.frac/float64(bins), spanScaled.exp)
 	for i := 1; i < bins; i++ {
-		var edge float64
-		if useConvex {
-			frac := float64(i) / float64(bins)
-			edge = low*(1-frac) + high*frac
-		} else {
-			edge = low + (span*float64(i))/float64(bins)
-		}
-		if math.IsNaN(edge) || math.IsInf(edge, 0) || !(edge > edges[i-1]) {
+		offset := mulScaledFloat(stepScaled, toScaled(float64(i)))
+		edgeScaled, _ := addScaledFloat(lowScaled, offset)
+		edge, ok := edgeScaled.toFloat64()
+		if !ok || !(edge > edges[i-1]) {
 			return nil, nil, false
 		}
-		edges[i] = normalizeZero(edge)
+		edges[i] = edge
 	}
 	if !(high > edges[bins-1]) {
 		return nil, nil, false
 	}
 
-	width := high/float64(bins) - low/float64(bins)
-	if !(width > 0) || math.IsNaN(width) || math.IsInf(width, 0) {
-		return nil, nil, false
-	}
-
-	if places := 1 - int(math.Floor(math.Log10(width))); places >= 0 && places <= 15 {
-		scale := math.Pow(10, float64(places))
-		rounded := make([]float64, bins)
-		labels := make([]string, bins)
-		ok := true
-		for i, edge := range edges {
-			if math.Abs(edge) > float64(maxSafeInt)/scale {
-				ok = false
-				break
+	if bins > 1 {
+		if width, ok := stepScaled.toFloat64(); ok && width > 0 {
+			if places := 1 - int(math.Floor(math.Log10(width))); places >= 0 && places <= 15 {
+				scale := math.Pow(10, float64(places))
+				rounded := make([]float64, bins)
+				labels := make([]string, bins)
+				valid := true
+				for i, edge := range edges {
+					if math.Abs(edge) > float64(maxSafeInt)/scale {
+						valid = false
+						break
+					}
+					r := normalizeZero(math.Round(edge*scale) / scale)
+					if math.IsNaN(r) || math.IsInf(r, 0) || (i > 0 && !(r > rounded[i-1])) {
+						valid = false
+						break
+					}
+					rounded[i] = r
+					labels[i] = numeral(r)
+					if i > 0 && labels[i] == labels[i-1] {
+						valid = false
+						break
+					}
+				}
+				if valid {
+					return edges, labels, true
+				}
 			}
-			r := normalizeZero(math.Round(edge*scale) / scale)
-			if math.IsNaN(r) || math.IsInf(r, 0) || (i > 0 && !(r > rounded[i-1])) {
-				ok = false
-				break
-			}
-			rounded[i] = r
-			labels[i] = numeral(r)
-			if i > 0 && labels[i] == labels[i-1] {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			return edges, labels, true
 		}
 	}
 

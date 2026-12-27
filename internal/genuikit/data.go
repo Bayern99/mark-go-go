@@ -7,23 +7,37 @@ import (
 	"strconv"
 )
 
-func validateAggregateKind(how string) string {
-	switch how {
-	case "sum", "avg", "count", "min", "max":
-		return ""
-	default:
-		return "unsupported aggregation"
-	}
+type aggSpec struct {
+	how   string
+	field compiledPath
 }
 
-func defaultAggregate(a arguments) string {
-	if how := a.text("agg", ""); how != "" {
-		return how
+func parseAggSpec(a arguments, issues *issueCollector) aggSpec {
+	how := a.text("agg", "")
+	if how == "" {
+		if a.text("field", "") != "" {
+			how = "sum"
+		} else {
+			how = "count"
+		}
 	}
-	if a.text("field", "") != "" {
-		return "sum"
+	switch how {
+	case "sum", "avg", "count", "min", "max":
+	default:
+		issues.add("agg", "unsupported aggregation", -1, "")
 	}
-	return "count"
+	var field compiledPath
+	if how != "count" {
+		field = compilePath(a.text("field", ""))
+	}
+	return aggSpec{how: how, field: field}
+}
+
+func finalizeAggIssues(rows []any, agg aggSpec, issues *issueCollector) error {
+	if agg.how != "count" && len(rows) > 0 {
+		aggregateRows(indexAllRows(rows), agg, issues)
+	}
+	return issues.err()
 }
 
 type indexedRow struct {
@@ -39,68 +53,57 @@ func indexAllRows(rows []any) []indexedRow {
 	return out
 }
 
-func aggregateRows(rows []indexedRow, field compiledPath, how string, issues *issueCollector) (float64, bool) {
-	if how == "count" {
+func aggregateRows(rows []indexedRow, agg aggSpec, issues *issueCollector) (float64, bool) {
+	if agg.how == "count" {
 		return float64(len(rows)), true
 	}
 	if len(rows) == 0 {
 		return 0, true
 	}
-	values := make([]float64, 0, len(rows))
+	var acc scaledSum
 	valid := true
 	for _, entry := range rows {
-		raw, exists, reason := field.read(entry.row)
+		raw, exists, reason := agg.field.read(entry.row)
 		if reason != "" {
-			issues.add(field.raw, reason, entry.index, valueKind(entry.row))
+			issues.add(agg.field.raw, reason, entry.index, valueKind(entry.row))
 			valid = false
 			continue
 		}
 		if !exists {
-			issues.add(field.raw, "missing field", entry.index, "")
+			issues.add(agg.field.raw, "missing field", entry.index, "")
 			valid = false
 			continue
 		}
 		number, status := parseNumber(raw)
 		if status != numOK {
-			recordNumberIssue(issues, field.raw, entry.index, raw, status)
+			recordNumberIssue(issues, agg.field.raw, entry.index, raw, status)
 			valid = false
 			continue
 		}
-		values = append(values, number)
+		acc.add(number)
 	}
-	if !valid || len(values) == 0 {
+	if !valid || acc.count == 0 {
 		return 0, false
 	}
-	switch how {
+	switch agg.how {
 	case "avg":
-		mean, ok := safeMean(values)
+		mean, ok := acc.mean()
 		if !ok {
-			issues.add(field.raw, "mean overflowed finite range", -1, "")
+			issues.add(agg.field.raw, "mean overflowed finite range", -1, "")
 			return 0, false
 		}
 		return mean, true
 	case "min":
-		low := values[0]
-		for _, value := range values[1:] {
-			low = min(low, value)
-		}
-		return normalizeZero(low), true
+		return normalizeZero(acc.min), true
 	case "max":
-		high := values[0]
-		for _, value := range values[1:] {
-			high = max(high, value)
-		}
-		return normalizeZero(high), true
+		return normalizeZero(acc.max), true
 	default:
-		total := 0.0
-		for _, value := range values {
-			total += value
-			if math.IsNaN(total) || math.IsInf(total, 0) {
-				issues.add(field.raw, "sum overflowed finite range", -1, "")
-				return 0, false
-			}
+		total, ok := acc.sumFloat()
+		if !ok {
+			issues.add(agg.field.raw, "sum overflowed finite range", -1, "")
+			return 0, false
 		}
-		return normalizeZero(total), true
+		return total, true
 	}
 }
 
@@ -184,11 +187,7 @@ func collectGroups(rows []indexedRow, field compiledPath, issues *issueCollector
 }
 
 func readNumericSeries(issues *issueCollector, rows []any, fieldName string) (compiledPath, []float64) {
-	field, err := compilePath(fieldName)
-	if err != nil {
-		issues.add(fieldName, err.Error(), -1, "")
-		return compiledPath{}, nil
-	}
+	field := compilePath(fieldName)
 	if len(rows) == 0 {
 		return field, nil
 	}
@@ -237,77 +236,46 @@ func slidingWindowAvg(values []float64, window int) ([]float64, bool) {
 	if window > n {
 		window = n
 	}
-	maxAbs := 0.0
-	for _, value := range values {
-		if abs := math.Abs(value); abs > maxAbs {
-			maxAbs = abs
-		}
-	}
 	out := make([]float64, n)
-	if maxAbs == 0 {
+	if window == 1 {
+		for i, value := range values {
+			out[i] = normalizeZero(value)
+		}
 		return out, true
 	}
-	exp := 0
-	if maxAbs >= 1e290 || maxAbs <= 1e-290 {
-		_, exp = math.Frexp(maxAbs)
-	}
-	scaled := values
-	if exp != 0 {
-		scaled = make([]float64, n)
-		for i, value := range values {
-			scaled[i] = math.Ldexp(value, -exp)
-		}
-	}
-	prefix := make([]float64, n)
+	prefix := make([]scaledSum, n)
 	for i := 0; i < n; i++ {
 		if i%window == 0 {
-			prefix[i] = scaled[i]
+			prefix[i] = newScaledSum(values[i])
 		} else {
-			prefix[i] = prefix[i-1] + scaled[i]
+			prefix[i] = prefix[i-1]
+			prefix[i].add(values[i])
 		}
 	}
-	suffix := make([]float64, n)
+	suffix := make([]scaledSum, n)
 	for i := n - 1; i >= 0; i-- {
 		if i == n-1 || i%window == window-1 {
-			suffix[i] = scaled[i]
+			suffix[i] = newScaledSum(values[i])
 		} else {
-			suffix[i] = suffix[i+1] + scaled[i]
+			suffix[i] = suffix[i+1]
+			suffix[i].add(values[i])
 		}
 	}
 	for i := 0; i < n; i++ {
 		from := max(0, i-window+1)
-		var sum float64
+		var acc scaledSum
 		if from == 0 || from%window == 0 {
-			sum = prefix[i]
+			acc = prefix[i]
 		} else {
-			sum = suffix[from] + prefix[i]
+			acc = mergeScaledSum(suffix[from], prefix[i])
 		}
-		avg := sum / float64(i-from+1)
-		if exp != 0 {
-			avg = math.Ldexp(avg, exp)
-		}
-		if math.IsNaN(avg) || math.IsInf(avg, 0) {
+		avg, ok := acc.mean()
+		if !ok {
 			return nil, false
 		}
-		out[i] = normalizeZero(avg)
+		out[i] = avg
 	}
 	return out, true
-}
-
-func formatBinEdge(edge float64, places int) string {
-	if edge == 0 {
-		return "0"
-	}
-	if places > 0 {
-		scale := math.Pow(10, float64(places))
-		if !math.IsInf(scale, 0) && math.Abs(edge) <= math.MaxFloat64/scale/2 {
-			rounded := math.Round(edge*scale) / scale
-			if !math.IsNaN(rounded) && !math.IsInf(rounded, 0) {
-				return numeral(normalizeZero(rounded))
-			}
-		}
-	}
-	return numeral(normalizeZero(edge))
 }
 
 func expandSingleton(anchor, dir float64) (float64, bool) {
@@ -325,29 +293,76 @@ func expandSingleton(anchor, dir float64) (float64, bool) {
 	return 0, false
 }
 
+func histogramEdges(low, high float64, bins int) ([]float64, []string, bool) {
+	edges := make([]float64, bins)
+	edges[0] = normalizeZero(low)
+	span := high - low
+	useConvex := math.IsInf(span, 0)
+	for i := 1; i < bins; i++ {
+		var edge float64
+		if useConvex {
+			frac := float64(i) / float64(bins)
+			edge = low*(1-frac) + high*frac
+		} else {
+			edge = low + (span*float64(i))/float64(bins)
+		}
+		if math.IsNaN(edge) || math.IsInf(edge, 0) || !(edge > edges[i-1]) {
+			return nil, nil, false
+		}
+		edges[i] = normalizeZero(edge)
+	}
+	if !(high > edges[bins-1]) {
+		return nil, nil, false
+	}
+
+	width := high/float64(bins) - low/float64(bins)
+	if !(width > 0) || math.IsNaN(width) || math.IsInf(width, 0) {
+		return nil, nil, false
+	}
+
+	if places := 1 - int(math.Floor(math.Log10(width))); places >= 0 && places <= 15 {
+		scale := math.Pow(10, float64(places))
+		rounded := make([]float64, bins)
+		labels := make([]string, bins)
+		ok := true
+		for i, edge := range edges {
+			if math.Abs(edge) > float64(maxSafeInt)/scale {
+				ok = false
+				break
+			}
+			r := normalizeZero(math.Round(edge*scale) / scale)
+			if math.IsNaN(r) || math.IsInf(r, 0) || (i > 0 && !(r > rounded[i-1])) {
+				ok = false
+				break
+			}
+			rounded[i] = r
+			labels[i] = numeral(r)
+			if i > 0 && labels[i] == labels[i-1] {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return edges, labels, true
+		}
+	}
+
+	labels := make([]string, bins)
+	for i, edge := range edges {
+		labels[i] = numeral(edge)
+		if i > 0 && labels[i] == labels[i-1] {
+			return nil, nil, false
+		}
+	}
+	return edges, labels, true
+}
+
 var dataFunctions = map[string]function{
 	"GroupBy": func(a arguments) (any, error) {
 		issues := newIssues("GroupBy")
 		rows := a.list("rows")
-		keyName := a.text("key", "")
-		fieldName := a.text("field", "")
-		how := defaultAggregate(a)
-
-		if reason := validateAggregateKind(how); reason != "" {
-			issues.add("agg", reason, -1, "")
-		}
-		keyPath, keyErr := compilePath(keyName)
-		if keyErr != nil {
-			issues.add(keyName, keyErr.Error(), -1, "")
-		}
-		var fieldPath compiledPath
-		if how != "count" {
-			var fieldErr error
-			fieldPath, fieldErr = compilePath(fieldName)
-			if fieldErr != nil {
-				issues.add(fieldName, fieldErr.Error(), -1, "")
-			}
-		}
+		keyPath := compilePath(a.text("key", ""))
+		agg := parseAggSpec(a, issues)
 		if issues.has() {
 			return nil, issues.err()
 		}
@@ -358,15 +373,12 @@ var dataFunctions = map[string]function{
 		indexed := indexAllRows(rows)
 		grouped := collectGroups(indexed, keyPath, issues)
 		if issues.has() {
-			if how != "count" {
-				aggregateRows(indexed, fieldPath, how, issues)
-			}
-			return nil, issues.err()
+			return nil, finalizeAggIssues(rows, agg, issues)
 		}
 
 		out := make([]any, 0, len(grouped))
 		for _, g := range grouped {
-			val, _ := aggregateRows(g.rows, fieldPath, how, issues)
+			val, _ := aggregateRows(g.rows, agg, issues)
 			out = append(out, object("key", g.key, "value", val))
 		}
 		if err := issues.err(); err != nil {
@@ -379,28 +391,9 @@ var dataFunctions = map[string]function{
 		rows := a.list("rows")
 		rowKeyName := a.text("rowKey", "")
 		colKeyName := a.text("colKey", "")
-		fieldName := a.text("field", "")
-		how := defaultAggregate(a)
-
-		if reason := validateAggregateKind(how); reason != "" {
-			issues.add("agg", reason, -1, "")
-		}
-		rowPath, rowErr := compilePath(rowKeyName)
-		if rowErr != nil {
-			issues.add(rowKeyName, rowErr.Error(), -1, "")
-		}
-		colPath, colErr := compilePath(colKeyName)
-		if colErr != nil {
-			issues.add(colKeyName, colErr.Error(), -1, "")
-		}
-		var fieldPath compiledPath
-		if how != "count" {
-			var fieldErr error
-			fieldPath, fieldErr = compilePath(fieldName)
-			if fieldErr != nil {
-				issues.add(fieldName, fieldErr.Error(), -1, "")
-			}
-		}
+		rowPath := compilePath(rowKeyName)
+		colPath := compilePath(colKeyName)
+		agg := parseAggSpec(a, issues)
 		if issues.has() {
 			return nil, issues.err()
 		}
@@ -482,10 +475,7 @@ var dataFunctions = map[string]function{
 			issues.add(colKeyName, "literal Unknown key conflicts with null or empty key", colFallAt, "")
 		}
 		if issues.has() {
-			if how != "count" {
-				aggregateRows(indexAllRows(rows), fieldPath, how, issues)
-			}
-			return nil, issues.err()
+			return nil, finalizeAggIssues(rows, agg, issues)
 		}
 
 		if len(rowKeys) > maxItems {
@@ -499,7 +489,7 @@ var dataFunctions = map[string]function{
 		}
 
 		var emptyCell any
-		if how == "sum" || how == "count" {
+		if agg.how == "sum" || agg.how == "count" {
 			emptyCell = 0.0
 		}
 
@@ -512,7 +502,7 @@ var dataFunctions = map[string]function{
 					row.Set(colName, emptyCell)
 					continue
 				}
-				val, _ := aggregateRows(members, fieldPath, how, issues)
+				val, _ := aggregateRows(members, agg, issues)
 				row.Set(colName, val)
 			}
 			out[rIdx] = row
@@ -525,7 +515,7 @@ var dataFunctions = map[string]function{
 	"Top": func(a arguments) (any, error) {
 		issues := newIssues("Top")
 		rows := a.list("rows")
-		fieldName := a.text("field", "")
+		fieldPath := compilePath(a.text("field", ""))
 		direction := a.text("direction", "desc")
 		if direction != "desc" && direction != "asc" {
 			issues.add("direction", "unsupported sort direction", -1, "")
@@ -535,10 +525,6 @@ var dataFunctions = map[string]function{
 			issues.add("n", nReason, -1, valueKind(a.any("n")))
 		} else if n < 0 {
 			issues.add("n", "n must be zero or greater", -1, "number")
-		}
-		fieldPath, pathErr := compilePath(fieldName)
-		if pathErr != nil {
-			issues.add(fieldName, pathErr.Error(), -1, "")
 		}
 		if issues.has() {
 			return nil, issues.err()
@@ -609,14 +595,14 @@ var dataFunctions = map[string]function{
 			return []any{}, nil
 		}
 		out := make([]any, len(rows))
-		total := 0.0
+		var total scaledSum
 		for i, row := range rows {
-			total += values[i]
-			if math.IsNaN(total) || math.IsInf(total, 0) {
+			total.add(values[i])
+			next, ok := total.sumFloat()
+			if !ok {
 				issues.add(fieldPath.raw, "running total overflowed finite range", i, "")
 				break
 			}
-			next := normalizeZero(total)
 			if fieldPath.raw == "" {
 				out[i] = next
 			} else {
@@ -784,23 +770,16 @@ var dataFunctions = map[string]function{
 			}
 		}
 
-		width := high/float64(bins) - low/float64(bins)
-		if !(width > 0) || math.IsNaN(width) || math.IsInf(width, 0) {
-			return nil, singleIssue("Histogram", "", "bin width is not a positive finite number", "")
+		edges, labels, ok := histogramEdges(low, high, bins)
+		if !ok {
+			return nil, singleIssue("Histogram", "", "range cannot form distinct finite float64 bins", "")
 		}
-		places := min(100, max(0, 1-int(math.Floor(math.Log10(width)))))
 		counts := make([]float64, bins)
 		for _, value := range values {
 			if value < low || value > high {
 				continue
 			}
-			var rawIdx float64
-			if diff := value - low; !math.IsInf(diff, 0) {
-				rawIdx = diff / width
-			} else {
-				rawIdx = value/width - low/width
-			}
-			idx := int(math.Floor(rawIdx))
+			idx := sort.Search(bins, func(i int) bool { return edges[i] > value }) - 1
 			if idx < 0 {
 				idx = 0
 			} else if idx >= bins {
@@ -810,12 +789,7 @@ var dataFunctions = map[string]function{
 		}
 		out := make([]any, bins)
 		for i, count := range counts {
-			frac := float64(i) / float64(bins)
-			edge := low*(1-frac) + high*frac
-			if i == 0 {
-				edge = low
-			}
-			out[i] = object("key", formatBinEdge(edge, places), "value", count)
+			out[i] = object("key", labels[i], "value", count)
 		}
 		return out, nil
 	},

@@ -143,7 +143,7 @@ func parseISOInstant(match []string, loc *time.Location) (moment, string) {
 		return moment{}, "invalid calendar date"
 	}
 	if hour == 24 && minute == 0 && second == 0 && nsec == 0 {
-		return moment{}, "ISO 24:00 end-of-day is unsupported; use 00:00:00 on the next day or 23:59:59"
+		return moment{}, "ISO 24:00 end-of-day is unsupported; write 00:00:00 on the next day"
 	}
 	if hour > 23 || minute > 59 || second > 59 {
 		return moment{}, "invalid time of day"
@@ -513,29 +513,12 @@ func periodStart(day int, unit string) int {
 func (env Environment) bucket(a arguments) (any, error) {
 	issues := newIssues("Bucket")
 	rows := a.list("rows")
-	dateFieldName := a.text("dateField", "")
+	datePath := compilePath(a.text("dateField", ""))
 	unit := a.text("unit", "day")
-	fieldName := a.text("field", "")
-	how := defaultAggregate(a)
-
 	if unit != "day" && unit != "week" && unit != "month" {
 		issues.add("unit", "unsupported Bucket unit", -1, "")
 	}
-	if reason := validateAggregateKind(how); reason != "" {
-		issues.add("agg", reason, -1, "")
-	}
-	datePath, dateErr := compilePath(dateFieldName)
-	if dateErr != nil {
-		issues.add(dateFieldName, dateErr.Error(), -1, "")
-	}
-	var fieldPath compiledPath
-	if how != "count" {
-		var fieldErr error
-		fieldPath, fieldErr = compilePath(fieldName)
-		if fieldErr != nil {
-			issues.add(fieldName, fieldErr.Error(), -1, "")
-		}
-	}
+	agg := parseAggSpec(a, issues)
 	if issues.has() {
 		return nil, issues.err()
 	}
@@ -581,10 +564,7 @@ func (env Environment) bucket(a arguments) (any, error) {
 	}
 
 	if issues.has() {
-		if how != "count" {
-			aggregateRows(indexAllRows(rows), fieldPath, how, issues)
-		}
-		return nil, issues.err()
+		return nil, finalizeAggIssues(rows, agg, issues)
 	}
 
 	sort.Ints(starts)
@@ -595,7 +575,7 @@ func (env Environment) bucket(a arguments) (any, error) {
 		return isoDay(key)
 	}
 
-	if how == "sum" || how == "count" {
+	if agg.how == "sum" || agg.how == "count" {
 		step := 1
 		if unit == "week" {
 			step = 7
@@ -607,7 +587,7 @@ func (env Environment) bucket(a arguments) (any, error) {
 		out := make([]any, 0, int(span))
 		for key := starts[0]; key <= starts[len(starts)-1]; key += step {
 			if members, ok := periods[key]; ok {
-				val, _ := aggregateRows(members, fieldPath, how, issues)
+				val, _ := aggregateRows(members, agg, issues)
 				out = append(out, object("key", label(key), "value", val))
 			} else {
 				out = append(out, object("key", label(key), "value", 0.0))
@@ -627,7 +607,7 @@ func (env Environment) bucket(a arguments) (any, error) {
 	}
 	out := make([]any, 0, len(starts))
 	for _, key := range starts {
-		val, _ := aggregateRows(periods[key], fieldPath, how, issues)
+		val, _ := aggregateRows(periods[key], agg, issues)
 		out = append(out, object("key", label(key), "value", val))
 	}
 	if err := issues.err(); err != nil {
@@ -805,12 +785,7 @@ func (env Environment) inferBetweenDomain(minB, maxB boundInfo, rowValues []any,
 func (env Environment) between(a arguments) (any, error) {
 	issues := newIssues("Between")
 	rows := a.list("rows")
-	fieldName := a.text("field", "")
-
-	fieldPath, pathErr := compilePath(fieldName)
-	if pathErr != nil {
-		issues.add(fieldName, pathErr.Error(), -1, "")
-	}
+	fieldPath := compilePath(a.text("field", ""))
 	minBound, minOK := env.classifyBound(a.any("min"), "min", issues)
 	maxBound, maxOK := env.classifyBound(a.any("max"), "max", issues)
 
@@ -822,9 +797,6 @@ func (env Environment) between(a arguments) (any, error) {
 			return nil, err
 		}
 		return []any{}, nil
-	}
-	if pathErr != nil {
-		return nil, issues.err()
 	}
 
 	extracted := make([]any, len(rows))

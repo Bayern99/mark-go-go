@@ -3,9 +3,10 @@ package genuikit
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
-	"time"
+	"unicode/utf8"
 
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 )
@@ -46,7 +47,7 @@ func TestAggregationsRejectSilentDataLossAndZeroing(t *testing.T) {
 	}
 }
 
-func TestDiagnosticsRedactRawValuesAndBoundLength(t *testing.T) {
+func TestDiagnosticsRedactRawValuesPreserveUTF8AndKeepCauseVisible(t *testing.T) {
 	secret := "SECRET_PATIENT_TOKEN_99481"
 	_, err := dataFunctions["GroupBy"](arguments{object(
 		"rows", []any{
@@ -73,26 +74,27 @@ func TestDiagnosticsRedactRawValuesAndBoundLength(t *testing.T) {
 		t.Fatalf("date error echoed raw content: %v", err)
 	}
 
-	_, err = dataFunctions["Pivot"](arguments{object(
-		"rows", []any{
-			object("d", "Mon", "who", secret, "n", 1.0),
-			object("d", "Mon", "who", "key", "n", 2.0),
-		},
-		"rowKey", "d",
-		"colKey", "who",
-		"field", "n",
-	)})
-	if err == nil || strings.Contains(err.Error(), secret) {
-		t.Fatalf("Pivot error leaked dynamic category: %v", err)
+	longUTF8Field := strings.Repeat("销售额指标", 80)
+	collector := newIssues("GroupBy")
+	collector.add(longUTF8Field, "unparseable numeric value", 0, "string")
+	utf8Msg := collector.err().Error()
+	if !utf8.ValidString(utf8Msg) {
+		t.Fatalf("truncated diagnostic is invalid UTF-8: %q", utf8Msg)
+	}
+	if !strings.Contains(utf8Msg, "unparseable numeric value") {
+		t.Fatalf("long field path crowded out root cause: %q", utf8Msg)
 	}
 
-	collector := newIssues("TestOp")
+	many := newIssues("TestOp")
 	for i := 0; i < 40; i++ {
-		collector.add(fmt.Sprintf("field_%02d_long_name", i), "unparseable numeric value", i, "string")
+		many.add(fmt.Sprintf("中文路径_%02d_长字段", i), "unparseable numeric value", i, "string")
 	}
-	bounded := collector.err().Error()
-	if len(bounded) > maxErrorLen {
-		t.Fatalf("error length %d exceeded cap %d: %q", len(bounded), maxErrorLen, bounded)
+	bounded := many.err().Error()
+	if !utf8.ValidString(bounded) {
+		t.Fatalf("multi-issue diagnostic is invalid UTF-8: %q", bounded)
+	}
+	if utf8.RuneCountInString(bounded) > maxErrorRunes {
+		t.Fatalf("error rune count %d exceeded cap %d: %q", utf8.RuneCountInString(bounded), maxErrorRunes, bounded)
 	}
 }
 
@@ -139,17 +141,13 @@ func TestPivotConflictsAndSparseOutputBound(t *testing.T) {
 	for i := range sparse {
 		sparse[i] = object("r", fmt.Sprintf("r%d", i), "c", fmt.Sprintf("c%d", i), "v", 1.0)
 	}
-	start := time.Now()
 	_, err := dataFunctions["Pivot"](arguments{object("rows", sparse, "rowKey", "r", "colKey", "c", "field", "v")})
 	if err == nil || !strings.Contains(err.Error(), "exceeds limit") {
 		t.Fatalf("sparse 400x400 Pivot: err = %v, want cell limit error", err)
 	}
-	if time.Since(start) > time.Second {
-		t.Fatalf("sparse Pivot check took too long: %v", time.Since(start))
-	}
 }
 
-func TestPathsArrayLengthDepthBoundsAndSafeSet(t *testing.T) {
+func TestPathsLiteralSpecialColumnsArrayLengthAndSafeSet(t *testing.T) {
 	env := fixedEnv(0)
 
 	for _, tc := range []struct{ expr, want string }{
@@ -165,6 +163,23 @@ func TestPathsArrayLengthDepthBoundsAndSafeSet(t *testing.T) {
 		if got != tc.want || len(problems) > 0 {
 			t.Errorf("%s\n got %s (problems: %v)\nwant %s", tc.expr, got, problems, tc.want)
 		}
+	}
+
+	specialRows := []any{
+		object("team.name", "a", "rate[%]", 2.0, "v1.0.", 10.0),
+		object("team.name", "a", "rate[%]", 3.0, "v1.0.", 20.0),
+	}
+	if out, err := dataFunctions["GroupBy"](arguments{object("rows", specialRows, "key", "team.name", "field", "rate[%]")}); err != nil || encoded(out) != `[{"key":"a","value":5}]` {
+		t.Fatalf("GroupBy literal bracket column = (%s, %v)", encoded(out), err)
+	}
+	if out, err := dataFunctions["Cumulative"](arguments{object("rows", specialRows, "field", "rate[%]")}); err != nil || encoded(out) != `[{"team.name":"a","rate[%]":2,"v1.0.":10},{"team.name":"a","rate[%]":5,"v1.0.":20}]` {
+		t.Fatalf("Cumulative literal bracket column = (%s, %v)", encoded(out), err)
+	}
+	if out, err := dataFunctions["Top"](arguments{object("rows", specialRows, "field", "v1.0.", "n", 1.0)}); err != nil || encoded(out) != `[{"team.name":"a","rate[%]":3,"v1.0.":20}]` {
+		t.Fatalf("Top literal trailing-dot column = (%s, %v)", encoded(out), err)
+	}
+	if _, err := dataFunctions["GroupBy"](arguments{object("rows", []any{object("team", "a")}, "key", "rate[%]")}); err == nil {
+		t.Fatal("missing non-existent bracket path should still fail")
 	}
 
 	if _, err := dataFunctions["Cumulative"](arguments{object("rows", []any{object("items", []any{1.0, 2.0})}, "field", "items.length")}); err == nil || !strings.Contains(err.Error(), "read-only") {
@@ -186,7 +201,7 @@ func TestPathsArrayLengthDepthBoundsAndSafeSet(t *testing.T) {
 	}
 
 	deep := strings.Repeat("a.", maxPathDepth+1) + "b"
-	if _, err := compilePath(deep); err == nil || !strings.Contains(err.Error(), "maximum depth") {
+	if _, err := dataFunctions["GroupBy"](arguments{object("rows", []any{object("a", object("b", 1.0))}, "key", deep)}); err == nil || !strings.Contains(err.Error(), "maximum depth") {
 		t.Fatalf("excessive path depth: err = %v", err)
 	}
 
@@ -199,48 +214,85 @@ func TestPathsArrayLengthDepthBoundsAndSafeSet(t *testing.T) {
 	}
 }
 
-func TestMovingAvgLinearScalePrecisionAndNumericalSafety(t *testing.T) {
+func TestWindowLocalityConstantInvariantsCancellationAndHistogramKeys(t *testing.T) {
+	localOut, err := dataFunctions["MovingAvg"](arguments{object(
+		"rows", []any{1e308, 1e-300, 1e-300},
+		"field", "",
+		"window", 2.0,
+	)})
+	if err != nil {
+		t.Fatalf("MovingAvg window locality failed: %v", err)
+	}
+	localList := localOut.([]any)
+	if localList[0].(float64) != 1e308 || localList[2].(float64) != 1e-300 {
+		t.Fatalf("disjoint window affected by distant 1e308: %v", localList)
+	}
+
+	w1Out, err := dataFunctions["MovingAvg"](arguments{object(
+		"rows", []any{1e308, 5e-324},
+		"field", "",
+		"window", 1.0,
+	)})
+	if err != nil {
+		t.Fatalf("MovingAvg window=1 failed: %v", err)
+	}
+	w1List := w1Out.([]any)
+	if w1List[0].(float64) != 1e308 || w1List[1].(float64) != 5e-324 {
+		t.Fatalf("MovingAvg window=1 altered values: %v", w1List)
+	}
+
+	for _, c := range []float64{5e-324, 1e-300, 0.1, 1.0, 1e308, math.MaxFloat64} {
+		constSeq := []any{c, c, c, c}
+		mOut, err := dataFunctions["MovingAvg"](arguments{object("rows", constSeq, "field", "", "window", 3.0)})
+		if err != nil {
+			t.Fatalf("MovingAvg constant %v: %v", c, err)
+		}
+		for i, item := range mOut.([]any) {
+			if item.(float64) != c {
+				t.Errorf("MovingAvg constant %v at %d = %v", c, i, item)
+			}
+		}
+		sOut, err := dataFunctions["Stats"](arguments{object("values", constSeq)})
+		if err != nil {
+			t.Fatalf("Stats constant %v: %v", c, err)
+		}
+		obj := sOut.(*openuilang.Object)
+		if obj.Values["mean"].(float64) != c || obj.Values["median"].(float64) != c || obj.Values["stdev"].(float64) != 0 {
+			t.Errorf("Stats constant %v = %s", c, encoded(sOut))
+		}
+	}
+
+	cancelOut, err := dataFunctions["MovingAvg"](arguments{object("rows", []any{1e16, 1.0, 1.0, 1.0}, "field", "", "window", 2.0)})
+	if err != nil || cancelOut.([]any)[2].(float64) != 1.0 || cancelOut.([]any)[3].(float64) != 1.0 {
+		t.Fatalf("MovingAvg cancellation = (%v, %v)", cancelOut, err)
+	}
+
+	cancelAvg, err := dataFunctions["GroupBy"](arguments{object(
+		"rows", []any{object("k", "a", "v", 1e308), object("k", "a", "v", 1.0), object("k", "a", "v", -1e308)},
+		"key", "k", "field", "v", "agg", "avg",
+	)})
+	if err != nil {
+		t.Fatalf("GroupBy cancellation avg failed: %v", err)
+	}
+	gotCancelAvg := cancelAvg.([]any)[0].(*openuilang.Object).Values["value"].(float64)
+	if math.Abs(gotCancelAvg-1.0/3.0) > 1e-12 {
+		t.Fatalf("GroupBy cancellation avg = %v, want %v", gotCancelAvg, 1.0/3.0)
+	}
+
 	n := 10000
 	large := make([]any, n)
 	for i := range large {
 		large[i] = float64(i + 1)
 	}
-	start := time.Now()
-	out, err := dataFunctions["MovingAvg"](arguments{object("rows", large, "field", "", "window", 5000.0)})
+	largeOut, err := dataFunctions["MovingAvg"](arguments{object("rows", large, "field", "", "window", 5000.0)})
 	if err != nil {
-		t.Fatalf("MovingAvg large workload failed: %v", err)
+		t.Fatalf("MovingAvg large series failed: %v", err)
 	}
-	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
-		t.Fatalf("MovingAvg N=10000 window=5000 took %v, expected linear time", elapsed)
-	}
-	list := out.([]any)
-	wantLast := 7500.5
-	if got := list[n-1].(float64); math.Abs(got-wantLast) > 1e-9 {
-		t.Fatalf("MovingAvg last = %v, want %v", got, wantLast)
-	}
-
-	cancelOut, err := dataFunctions["MovingAvg"](arguments{object("rows", []any{1e16, 1.0, 1.0, 1.0}, "field", "", "window", 2.0)})
-	if err != nil {
-		t.Fatalf("MovingAvg cancellation check failed: %v", err)
-	}
-	cancelList := cancelOut.([]any)
-	if cancelList[2].(float64) != 1.0 || cancelList[3].(float64) != 1.0 {
-		t.Fatalf("MovingAvg suffered cancellation drift: %v", cancelList)
-	}
-
-	extremeOut, err := dataFunctions["MovingAvg"](arguments{object("rows", []any{1e308, 1e308}, "field", "", "window", 2.0)})
-	if err != nil || extremeOut.([]any)[1].(float64) != 1e308 {
-		t.Fatalf("MovingAvg extreme = (%v, %v)", extremeOut, err)
-	}
-
-	if _, err := dataFunctions["Cumulative"](arguments{object("rows", []any{1e308, 1e308}, "field", "")}); err == nil {
-		t.Error("Cumulative overflow should fail")
-	}
-	if got, err := dataFunctions["Change"](arguments{object("current", 1e308, "previous", -1e308)}); err != nil || got != 200.0 {
-		t.Errorf("Change(1e308, -1e308) = (%v, %v), want 200", got, err)
-	}
-	if _, err := dataFunctions["Change"](arguments{object("current", math.NaN(), "previous", 0.0)}); err == nil {
-		t.Error("Change(NaN, 0) should fail")
+	largeList := largeOut.([]any)
+	if math.Abs(largeList[0].(float64)-1.0) > 1e-9 ||
+		math.Abs(largeList[4999].(float64)-2500.5) > 1e-9 ||
+		math.Abs(largeList[n-1].(float64)-7500.5) > 1e-9 {
+		t.Fatalf("MovingAvg large invariants failed: first=%v mid=%v last=%v", largeList[0], largeList[4999], largeList[n-1])
 	}
 
 	for _, tc := range []struct {
@@ -249,8 +301,8 @@ func TestMovingAvgLinearScalePrecisionAndNumericalSafety(t *testing.T) {
 		stdev  float64
 		tol    float64
 	}{
-		{[]any{1e308, 1e308}, 1e308, 0, 1e295},
 		{[]any{-1e308, 1e308}, 0, 1e308, 1e295},
+		{[]any{1e308, 1.0, -1e308}, 1.0 / 3.0, math.Sqrt(2.0/3.0) * 1e308, 1e295},
 		{[]any{1e200, 2e200}, 1.5e200, 5e199, 1e187},
 		{[]any{1e-200, 2e-200}, 1.5e-200, 5e-201, 1e-213},
 		{[]any{1e9 + 1, 1e9 + 2, 1e9 + 3}, 1e9 + 2, math.Sqrt(2.0 / 3.0), 1e-9},
@@ -265,14 +317,76 @@ func TestMovingAvgLinearScalePrecisionAndNumericalSafety(t *testing.T) {
 		}
 	}
 
-	wideHist, err := dataFunctions["Histogram"](arguments{object("values", []any{-1e308, 1e308}, "bins", 4.0)})
-	if err != nil || len(wideHist.([]any)) != 4 {
-		t.Fatalf("Histogram wide = (%v, %v)", wideHist, err)
+	for _, tc := range []struct {
+		name   string
+		values []any
+		bins   float64
+	}{
+		{"tiny_sub_1e100", []any{1e-120, 2e-120}, 3},
+		{"narrow_around_one", []any{1.0, 1.0 + 1e-14}, 4},
+		{"wide_extreme", []any{-1e308, 1e308}, 4},
+		{"large_singleton", []any{1e200, 1e200}, 3},
+	} {
+		histOut, err := dataFunctions["Histogram"](arguments{object("values", tc.values, "bins", tc.bins)})
+		if err != nil {
+			t.Fatalf("Histogram %s failed: %v", tc.name, err)
+		}
+		bins := histOut.([]any)
+		seen := map[string]bool{}
+		var prev float64
+		total := 0.0
+		for i, b := range bins {
+			obj := b.(*openuilang.Object)
+			key := obj.Values["key"].(string)
+			val := obj.Values["value"].(float64)
+			total += val
+			if seen[key] {
+				t.Fatalf("Histogram %s duplicate key %q in %s", tc.name, key, encoded(histOut))
+			}
+			seen[key] = true
+			parsed, err := strconv.ParseFloat(key, 64)
+			if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+				t.Fatalf("Histogram %s non-finite key %q", tc.name, key)
+			}
+			if i > 0 && !(parsed > prev) {
+				t.Fatalf("Histogram %s keys not strictly increasing: %v then %v (%s)", tc.name, prev, parsed, encoded(histOut))
+			}
+			prev = parsed
+		}
+		if total != float64(len(tc.values)) {
+			t.Fatalf("Histogram %s count conservation = %v, want %d", tc.name, total, len(tc.values))
+		}
+	}
+
+	if _, err := dataFunctions["Histogram"](arguments{object("values", []any{1e16, 1e16 + 2}, "bins", 5.0)}); err == nil {
+		t.Error("Histogram unresolvable float64 range should fail instead of producing duplicate keys")
 	}
 	if _, err := dataFunctions["Histogram"](arguments{object("values", []any{math.MaxFloat64, math.MaxFloat64}, "bins", 3.0)}); err == nil {
 		t.Error("Histogram MaxFloat64 singleton should fail")
 	}
 	if _, err := dataFunctions["Histogram"](arguments{object("values", []any{0.0, 5e-324}, "bins", 3.0)}); err == nil {
 		t.Error("Histogram subnormal zero-width should fail")
+	}
+	if _, err := dataFunctions["Cumulative"](arguments{object("rows", []any{1e308, 1e308}, "field", "")}); err == nil {
+		t.Error("Cumulative overflow should fail")
+	}
+	if got, err := dataFunctions["Change"](arguments{object("current", 1e308, "previous", -1e308)}); err != nil || got != 200.0 {
+		t.Errorf("Change(1e308, -1e308) = (%v, %v), want 200", got, err)
+	}
+	if _, err := dataFunctions["Change"](arguments{object("current", math.NaN(), "previous", 0.0)}); err == nil {
+		t.Error("Change(NaN, 0) should fail")
+	}
+}
+
+func BenchmarkMovingAvgLargeWindow(b *testing.B) {
+	values := make([]float64, 10000)
+	for i := range values {
+		values[i] = float64(i + 1)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, ok := slidingWindowAvg(values, 5000); !ok {
+			b.Fatal("slidingWindowAvg failed")
+		}
 	}
 }

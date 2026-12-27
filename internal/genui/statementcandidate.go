@@ -18,6 +18,10 @@ const (
 	maxExtraStateIssueIDs  = 3
 	maxExtraStateIDRunes   = 24
 	maxStateLintErrorRunes = 440
+	maxCalcIDRunes         = 36
+	maxCalcPathRunes       = 36
+	maxExtraCalcFailures   = 3
+	maxCalcErrorRunes      = 440
 )
 
 type viewMessage[Component any] struct {
@@ -104,9 +108,12 @@ func validateStatementCandidate(raw []byte, base *BaseView) (CandidateReport, er
 	program := library.Parse(text)
 	session := openuilang.NewSession()
 	session.Load(program)
-	root, problems := session.Render()
+	root, problems, callFailures := session.RenderWithDiagnostics()
 	if root == nil {
 		return report, newValidationError("NO_ROOT", "The view has no root statement, such as root = Col([...]).", "/a2ui/0/createSurface/components", "")
+	}
+	if err := checkCalculationFailures(library, view.Statements, callFailures, base); err != nil {
+		return report, err
 	}
 	degraded, faults := collectStatementProblems(program.Errors, problems)
 	report.Degraded = append(report.Degraded, degraded...)
@@ -137,6 +144,112 @@ func validateStatementCandidate(raw []byte, base *BaseView) (CandidateReport, er
 		}
 	}
 	return report, nil
+}
+
+func clipCalcLabel(s string, maxRunes int) string {
+	return CutRunes(strings.ToValidUTF8(s, "\uFFFD"), maxRunes)
+}
+
+func formatCallFailure(f openuilang.CallFailure) string {
+	stmt := clipCalcLabel(f.StatementID, maxCalcIDRunes)
+	if stmt == "" {
+		stmt = "root"
+	}
+	fn := clipCalcLabel(f.Function, maxCalcIDRunes)
+	path := clipCalcLabel(f.Path, maxCalcPathRunes)
+	switch f.Kind {
+	case openuilang.CallFailureMissingRequired:
+		if path != "" {
+			return fmt.Sprintf("Call to @%s in %s is missing required parameter %s.", fn, strconv.Quote(stmt), path)
+		}
+		return fmt.Sprintf("Call to @%s in %s is missing a required parameter.", fn, strconv.Quote(stmt))
+	case openuilang.CallFailureTypeMismatch:
+		if path != "" {
+			return fmt.Sprintf("Call to @%s in %s failed due to a type mismatch at %s.", fn, strconv.Quote(stmt), path)
+		}
+		return fmt.Sprintf("Call to @%s in %s failed due to a type mismatch.", fn, strconv.Quote(stmt))
+	default:
+		if path != "" {
+			return fmt.Sprintf("Call to @%s in %s failed during evaluation at %s.", fn, strconv.Quote(stmt), path)
+		}
+		return fmt.Sprintf("Call to @%s in %s failed during evaluation.", fn, strconv.Quote(stmt))
+	}
+}
+
+func checkCalculationFailures(library *openuilang.Library, batches [][]string, callFailures []openuilang.CallFailure, base *BaseView) error {
+	if len(callFailures) == 0 {
+		return nil
+	}
+	if base != nil && base.statements && len(base.statementBatches) > 0 && hasStatementPrefix(batches, base.statementBatches) {
+		touched := map[string]bool{}
+		for _, batch := range batches[len(base.statementBatches):] {
+			for _, stmt := range batch {
+				for _, name := range openuilang.Names(stmt) {
+					touched[name] = true
+				}
+			}
+		}
+		baseText := ""
+		for _, batch := range base.statementBatches {
+			baseText = openuilang.Overlay(baseText, strings.Join(batch, "\n"))
+		}
+		baseProgram := library.Parse(baseText)
+		baseSession := openuilang.NewSession()
+		baseSession.Load(baseProgram)
+		_, _, baseFailures := baseSession.RenderWithDiagnostics()
+		baseCounts := map[openuilang.CallFailure]int{}
+		for _, f := range baseFailures {
+			baseCounts[f]++
+		}
+		var active []openuilang.CallFailure
+		for _, f := range callFailures {
+			if !touched[f.StatementID] && baseCounts[f] > 0 {
+				baseCounts[f]--
+				continue
+			}
+			active = append(active, f)
+		}
+		callFailures = active
+	}
+	if len(callFailures) == 0 {
+		return nil
+	}
+	seen := map[openuilang.CallFailure]struct{}{}
+	var unique []openuilang.CallFailure
+	for _, f := range callFailures {
+		if _, ok := seen[f]; ok {
+			continue
+		}
+		seen[f] = struct{}{}
+		unique = append(unique, f)
+	}
+	first := unique[0]
+	stmt := clipCalcLabel(first.StatementID, maxCalcIDRunes)
+	if stmt == "" {
+		stmt = "root"
+	}
+	message := formatCallFailure(first)
+	if len(unique) > 1 {
+		totalExtra := len(unique) - 1
+		limit := min(totalExtra, maxExtraCalcFailures)
+		extra := make([]string, limit)
+		for i := 0; i < limit; i++ {
+			item := unique[i+1]
+			itemStmt := clipCalcLabel(item.StatementID, maxExtraStateIDRunes)
+			if itemStmt == "" {
+				itemStmt = "root"
+			}
+			itemFn := clipCalcLabel(item.Function, maxExtraStateIDRunes)
+			extra[i] = fmt.Sprintf("@%s in %s", itemFn, strconv.Quote(itemStmt))
+		}
+		suffix := strings.Join(extra, ", ")
+		if totalExtra > limit {
+			suffix += ", …"
+		}
+		message = fmt.Sprintf("%s (+%d more: %s)", message, totalExtra, suffix)
+	}
+	message = CutRunes(strings.ToValidUTF8(message, "\uFFFD"), maxCalcErrorRunes)
+	return newValidationError("FAILED_CALCULATION", message, "/a2ui", stmt)
 }
 
 func collectStatementProblems(parserErrors, runtimeProblems []openuilang.Error) ([]DegradedProperty, []string) {

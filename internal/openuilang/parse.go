@@ -460,10 +460,15 @@ func (m *materializer) stateDefault(value any, declared *Object) any {
 		ctx := &evalContext{
 			budget:     &budget,
 			lib:        m.lib,
+			faults:     &evalFaults{},
 			getState:   func(name string) any { value, _ := declared.Get(name); return value },
 			resolveRef: func(string) any { return nil },
 		}
-		return orNull(ctx.evaluate(v, false))
+		result := orNull(ctx.evaluate(v, false))
+		if ctx.faults.hard() > 0 || containsNonFinite(result) {
+			return nil
+		}
+		return result
 	case []any:
 		out := make([]any, len(v))
 		for i, item := range v {

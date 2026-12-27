@@ -97,6 +97,10 @@ func (m *materializer) resolveRef(name string, exprMode bool) any {
 			value = m.value(target)
 			if el, ok := value.(*Element); ok {
 				value = withStatementID(el, name)
+			} else if expression, ok := value.(*node); ok {
+				copied := *expression
+				copied.statement = name
+				value = &copied
 			}
 		}
 		if len(m.unres) == before {
@@ -124,6 +128,11 @@ func entryIndex(entries []objEntry, key string) int {
 }
 
 func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]objEntry, bool) {
+	mapped, _, ok := m.mapCallArgsDetailed(name, args, def)
+	return mapped, ok
+}
+
+func (m *materializer) mapCallArgsDetailed(name string, args []*node, def *callDef) ([]objEntry, *CallFailure, bool) {
 	prevStrict, prevFnParams := m.strict, m.functionParams
 	m.strict = true
 	m.functionParams = def.kind == "function"
@@ -136,6 +145,17 @@ func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]o
 	}
 	mapped := nameArgs(args, def.params)
 	invalid := false
+	var firstFailure *CallFailure
+	recordFailure := func(kind CallFailureKind, path string) {
+		if firstFailure == nil && def.kind == "function" {
+			firstFailure = &CallFailure{
+				Kind:        kind,
+				Function:    name,
+				Path:        path,
+				StatementID: m.statement,
+			}
+		}
+	}
 	before := len(m.errors)
 	for _, p := range def.params {
 		at := entryIndex(mapped, p.name)
@@ -159,14 +179,24 @@ func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]o
 				code = "null-required"
 			}
 			m.required(code, name, "/"+p.name, paramsSignature(name, def.params))
+			recordFailure(CallFailureMissingRequired, "/"+p.name)
 			invalid = true
 			continue
 		}
+		errBefore := len(m.errors)
 		next, bad := m.validate(literal, p.schema, name, "/"+p.name)
 		if bad {
 			next, bad = resolveInvalid(p.required, p.hasDefault, p.defaultVal)
 		}
 		if bad {
+			kind, path := CallFailureTypeMismatch, "/"+p.name
+			if len(m.errors) > errBefore {
+				path = m.errors[errBefore].Path
+				if m.errors[errBefore].Code == "missing-required" || m.errors[errBefore].Code == "null-required" {
+					kind = CallFailureMissingRequired
+				}
+			}
+			recordFailure(kind, path)
 			invalid = true
 		} else if _, drop := next.(undefinedValue); drop {
 			mapped = append(mapped[:at:at], mapped[at+1:]...)
@@ -177,7 +207,7 @@ func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]o
 	if def.kind == "action" && len(m.errors) > before {
 		invalid = true
 	}
-	return mapped, !invalid
+	return mapped, firstFailure, !invalid
 }
 
 func (m *materializer) call(n *node, args []*node) *node {
@@ -187,7 +217,7 @@ func (m *materializer) call(n *node, args []*node) *node {
 	if def == nil || def.lazy || def.builtin {
 		return &out
 	}
-	mapped, ok := m.mapCallArgs(n.name, args, def)
+	mapped, failure, ok := m.mapCallArgsDetailed(n.name, args, def)
 	if ok {
 		out.mapped, out.hasMap = mapped, true
 		return &out
@@ -195,7 +225,7 @@ func (m *materializer) call(n *node, args []*node) *node {
 	if def.kind == "action" {
 		return &node{k: kComp, name: "Action", args: []*node{{k: kArr, args: []*node{}}}}
 	}
-	return &node{k: kInvalid}
+	return &node{k: kInvalid, failure: failure}
 }
 
 func (m *materializer) lazyBuiltin(n *node, scoped map[string]bool) *node {

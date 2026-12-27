@@ -290,6 +290,13 @@ func (s *Session) Render() (*Element, []Error) {
 	return s.program.Evaluate(s.Get)
 }
 
+func (s *Session) RenderWithDiagnostics() (*Element, []Error, []CallFailure) {
+	if s.program == nil {
+		return nil, nil, nil
+	}
+	return s.program.EvaluateWithDiagnostics(s.Get)
+}
+
 func (s *Session) formState(form string) *Object {
 	if fields, ok := s.store.Values[form].(*Object); ok && form != "" {
 		out := NewObject()

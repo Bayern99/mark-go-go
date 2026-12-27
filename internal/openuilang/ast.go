@@ -28,6 +28,21 @@ type objEntry struct {
 	value *node
 }
 
+type CallFailureKind string
+
+const (
+	CallFailureMissingRequired CallFailureKind = "missing-required"
+	CallFailureTypeMismatch    CallFailureKind = "type-mismatch"
+	CallFailureEvalError       CallFailureKind = "eval-error"
+)
+
+type CallFailure struct {
+	Kind        CallFailureKind
+	Function    string
+	Path        string
+	StatementID string
+}
+
 type node struct {
 	k         nodeKind
 	name      string
@@ -41,6 +56,7 @@ type node struct {
 	fn        bool
 	refType   string
 	statement string
+	failure   *CallFailure
 	a, b, c   *node
 }
 

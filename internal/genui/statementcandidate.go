@@ -13,8 +13,11 @@ import (
 )
 
 const (
-	statementFaultFloor = 2
-	statementFaultShare = 10
+	statementFaultFloor    = 2
+	statementFaultShare    = 10
+	maxExtraStateIssueIDs  = 3
+	maxExtraStateIDRunes   = 24
+	maxStateLintErrorRunes = 440
 )
 
 type viewMessage[Component any] struct {
@@ -80,17 +83,13 @@ type CandidateReport struct {
 	Degraded []DegradedProperty
 }
 
-func validateStatementCandidate(raw []byte) (CandidateReport, error) {
-	return validateStatementCandidateWithExempt(raw, nil)
-}
-
-func validateStatementCandidateWithExempt(raw []byte, exemptState map[string]bool) (CandidateReport, error) {
+func validateStatementCandidate(raw []byte, base *BaseView) (CandidateReport, error) {
 	var report CandidateReport
 	view, err := ReadStatementView(raw)
 	if err != nil {
 		return report, err
 	}
-	if err := lintStatementBatches(view.Statements, exemptState); err != nil {
+	if err := lintStatementView(view.Statements, base); err != nil {
 		return report, err
 	}
 	library, err := genuikit.Library()
@@ -109,25 +108,8 @@ func validateStatementCandidateWithExempt(raw []byte, exemptState map[string]boo
 	if root == nil {
 		return report, newValidationError("NO_ROOT", "The view has no root statement, such as root = Col([...]).", "/a2ui/0/createSurface/components", "")
 	}
-	seen := map[string]bool{}
-	var faults []string
-	for _, problem := range append(program.Errors, problems...) {
-		if problem.Degraded {
-			property := DegradedProperty{Statement: problem.StatementID, Component: problem.Component, Property: strings.TrimPrefix(problem.Path, "/"), Message: problem.Message}
-			if !slices.Contains(report.Degraded, property) {
-				report.Degraded = append(report.Degraded, property)
-			}
-			continue
-		}
-		key, fault := problem.StatementID, problem.StatementID+": "+problem.Message
-		if key == "" {
-			key, fault = problem.Message, problem.Message
-		}
-		if !seen[key] {
-			seen[key] = true
-			faults = append(faults, fault)
-		}
-	}
+	degraded, faults := collectStatementProblems(program.Errors, problems)
+	report.Degraded = append(report.Degraded, degraded...)
 	for _, name := range program.Unresolved {
 		faults = append(faults, fmt.Sprintf("%q is used but never defined", name))
 	}
@@ -157,98 +139,105 @@ func validateStatementCandidateWithExempt(raw []byte, exemptState map[string]boo
 	return report, nil
 }
 
-func lintStatementBatches(batches [][]string, exemptState map[string]bool) error {
-	joined := make([]string, len(batches))
-	for i, batch := range batches {
-		joined[i] = strings.Join(batch, "\n")
-	}
-	issues := openuilang.LintStateDeclarationsBatches(joined)
-	var filtered []openuilang.Error
-	for _, issue := range issues {
-		if exemptState[issue.StatementID] {
-			continue
+func collectStatementProblems(parserErrors, runtimeProblems []openuilang.Error) ([]DegradedProperty, []string) {
+	seen := map[string]bool{}
+	var degraded []DegradedProperty
+	var faults []string
+	record := func(problem openuilang.Error, runtime bool) {
+		if problem.Degraded || (runtime && problem.Source == "runtime" && problem.Severity == "warning") {
+			property := DegradedProperty{
+				Statement: problem.StatementID,
+				Component: problem.Component,
+				Property:  strings.TrimPrefix(problem.Path, "/"),
+				Message:   problem.Message,
+			}
+			if !slices.Contains(degraded, property) {
+				degraded = append(degraded, property)
+			}
+			return
 		}
-		filtered = append(filtered, issue)
+		key, fault := problem.StatementID, problem.StatementID+": "+problem.Message
+		if key == "" {
+			key, fault = problem.Message, problem.Message
+		}
+		if !seen[key] {
+			seen[key] = true
+			faults = append(faults, fault)
+		}
 	}
-	if len(filtered) == 0 {
+	for _, problem := range parserErrors {
+		record(problem, false)
+	}
+	for _, problem := range runtimeProblems {
+		record(problem, true)
+	}
+	return degraded, faults
+}
+
+func checkStatementStateCandidate(raw []byte, base *BaseView) error {
+	if !IsStatementView(raw) {
 		return nil
 	}
-	locs := stateDeclarationLocations(batches)
-	first := filtered[0]
-	path := locs[first.StatementID]
-	if path == "" {
-		path = "/a2ui"
+	view, err := ReadStatementView(raw)
+	if err != nil {
+		return nil
 	}
-	message := first.Message
-	if len(filtered) > 1 {
-		extra := make([]string, 0, len(filtered)-1)
-		for _, issue := range filtered[1:] {
-			extra = append(extra, strconv.Quote(issue.StatementID))
+	if err := lintStatementView(view.Statements, base); err != nil {
+		return NewFailure(FailInvalidOutput, "The generated view is not valid: "+err.Error(), HintInvalidOutput)
+	}
+	return nil
+}
+
+func lintStatementView(batches [][]string, base *BaseView) error {
+	if base != nil && base.statements && len(base.statementBatches) > 0 && hasStatementPrefix(batches, base.statementBatches) {
+		return lintStatementBatches(batches[len(base.statementBatches):], len(base.statementBatches))
+	}
+	return lintStatementBatches(batches, 0)
+}
+
+func hasStatementPrefix(batches, prefix [][]string) bool {
+	if len(batches) <= len(prefix) {
+		return false
+	}
+	for i := range prefix {
+		if !slices.Equal(batches[i], prefix[i]) {
+			return false
 		}
-		message = fmt.Sprintf("%s (and %d more invalid state declarations: %s)", message, len(extra), strings.Join(extra, ", "))
 	}
+	return true
+}
+
+func lintStatementBatches(batches [][]string, batchOffset int) error {
+	issues := openuilang.LintStateDeclarations(batches...)
+	if len(issues) == 0 {
+		return nil
+	}
+	first := issues[0]
+	msgIdx := batchOffset + first.Batch
+	op := "updateComponents"
+	if msgIdx == 0 {
+		op = "createSurface"
+	}
+	path := fmt.Sprintf("/a2ui/%d/%s/components", msgIdx, op)
+	if first.Component >= 0 {
+		path = fmt.Sprintf("%s/%d", path, first.Component)
+	}
+	message := fmt.Sprintf("%s: %s", path, first.Message)
+	if len(issues) > 1 {
+		totalExtra := len(issues) - 1
+		limit := min(totalExtra, maxExtraStateIssueIDs)
+		extra := make([]string, limit)
+		for i := 0; i < limit; i++ {
+			extra[i] = strconv.Quote(CutRunes(strings.ToValidUTF8(issues[i+1].StatementID, "\uFFFD"), maxExtraStateIDRunes))
+		}
+		suffix := strings.Join(extra, ", ")
+		if totalExtra > limit {
+			suffix += ", …"
+		}
+		message = fmt.Sprintf("%s (+%d more: %s)", message, totalExtra, suffix)
+	}
+	message = CutRunes(strings.ToValidUTF8(message, "\uFFFD"), maxStateLintErrorRunes)
 	return newValidationError("INVALID_STATE_DEFAULT", message, path, first.StatementID)
-}
-
-func stateDeclarationLocations(batches [][]string) map[string]string {
-	locs := map[string]string{}
-	for msgIdx, batch := range batches {
-		op := "updateComponents"
-		if msgIdx == 0 {
-			op = "createSurface"
-		}
-		for compIdx, entry := range batch {
-			for _, decl := range openuilang.StateDeclarationActions(entry) {
-				if msgIdx > 0 && decl.Delete {
-					delete(locs, decl.ID)
-				} else {
-					locs[decl.ID] = fmt.Sprintf("/a2ui/%d/%s/components/%d", msgIdx, op, compIdx)
-				}
-			}
-		}
-	}
-	return locs
-}
-
-func (b *BaseView) untouchedStateIDs(candidate []byte) map[string]bool {
-	if b == nil || !b.statements {
-		return nil
-	}
-	view, err := ReadStatementView(candidate)
-	if err != nil || len(view.Statements) <= len(b.messages) {
-		return nil
-	}
-	historical := map[string]bool{}
-	for msgIdx, raw := range b.messages {
-		var message statementMessage
-		if json.Unmarshal(raw, &message) != nil {
-			continue
-		}
-		batch := message.batch()
-		if batch == nil {
-			continue
-		}
-		for _, decl := range openuilang.StateDeclarationActions(strings.Join(batch.Components, "\n")) {
-			if msgIdx > 0 && decl.Delete {
-				delete(historical, decl.ID)
-			} else {
-				historical[decl.ID] = true
-			}
-		}
-	}
-	written := map[string]bool{}
-	for _, batch := range view.Statements[len(b.messages):] {
-		for _, decl := range openuilang.StateDeclarationActions(strings.Join(batch, "\n")) {
-			written[decl.ID] = true
-		}
-	}
-	exempt := map[string]bool{}
-	for id := range historical {
-		if !written[id] {
-			exempt[id] = true
-		}
-	}
-	return exempt
 }
 
 type cellSourceVisit struct {
@@ -323,7 +312,8 @@ func readStatementBase(text string, ids []string) (*BaseView, error) {
 		Sources json.RawMessage   `json:"sources"`
 		A2UI    []json.RawMessage `json:"a2ui"`
 	}
-	if _, err := ReadStatementView([]byte(text)); err != nil {
+	view, err := ReadStatementView([]byte(text))
+	if err != nil {
 		return nil, notUpdatable("it is not a valid version 3 view file.")
 	}
 	_ = json.Unmarshal([]byte(text), &file)
@@ -331,7 +321,7 @@ func readStatementBase(text string, ids []string) (*BaseView, error) {
 	if err != nil {
 		return nil, notUpdatable("its sources are not valid.")
 	}
-	base := &BaseView{raw: []byte(text), request: file.Request, sources: sources, messages: file.A2UI, existing: map[string]bool{}, replace: map[string]bool{}, bodies: map[string]string{}, statements: true}
+	base := &BaseView{raw: []byte(text), request: file.Request, sources: sources, messages: file.A2UI, existing: map[string]bool{}, replace: map[string]bool{}, bodies: map[string]string{}, statements: true, statementBatches: view.Statements}
 	for _, raw := range file.A2UI {
 		var message statementMessage
 		_ = json.Unmarshal(raw, &message)
@@ -399,7 +389,7 @@ func (b *BaseView) checkStatements(update json.RawMessage) error {
 		statement, _ := component.(string)
 		written = append(written, statement)
 	}
-	if err := lintStatementBatches([][]string{written}, nil); err != nil {
+	if err := lintStatementBatches([][]string{written}, len(b.statementBatches)); err != nil {
 		return usererror.New(err.Error())
 	}
 	library, err := genuikit.Library()

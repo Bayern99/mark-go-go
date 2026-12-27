@@ -6,39 +6,51 @@ import (
 	"strings"
 )
 
-type StateDeclAction struct {
-	ID     string
-	Delete bool
+const (
+	maxStateIDRunes      = 36
+	maxNestedPathSteps   = 4
+	maxStateMessageRunes = 320
+)
+
+type StateIssue struct {
+	StatementID string
+	Batch       int
+	Component   int
+	Message     string
+}
+
+type effectiveState struct {
+	raw       rawStatement
+	batch     int
+	component int
+}
+
+type nestStep struct {
+	kind  string
+	index int
 }
 
 func isNullDeleteTokens(tokens []token) bool {
 	return len(tokens) == 1 && tokens[0].t == tNull
 }
 
-func StateDeclarationActions(text string) []StateDeclAction {
-	var out []StateDeclAction
-	for _, raw := range splitStatementsAll(tokenize(stripFences(text)), true) {
-		if raw.idKind != tStateVar {
-			continue
-		}
-		out = append(out, StateDeclAction{
-			ID:     raw.id,
-			Delete: isNullDeleteTokens(raw.tokens),
-		})
-	}
-	return out
-}
-
-func LintStateDeclarations(text string) []Error {
-	return LintStateDeclarationsBatches([]string{text})
-}
-
-func LintStateDeclarationsBatches(batches []string) []Error {
+func LintStateDeclarations(batches ...[]string) []StateIssue {
 	var order []string
 	seenOrder := map[string]bool{}
-	effective := map[string]rawStatement{}
+	effective := map[string]effectiveState{}
 	for batchIdx, batch := range batches {
-		for _, raw := range splitStatementsAll(tokenize(stripFences(batch)), true) {
+		joined := strings.Join(batch, "\n")
+		stripped := stripFences(joined)
+		var starts []int
+		if stripped == joined {
+			starts = make([]int, len(batch))
+			offset := 0
+			for i, entry := range batch {
+				starts[i] = offset
+				offset += len(entry) + 1
+			}
+		}
+		for _, raw := range splitStatementsAll(tokenize(stripped), true) {
 			if raw.idKind != tStateVar {
 				continue
 			}
@@ -50,35 +62,50 @@ func LintStateDeclarationsBatches(batches []string) []Error {
 				seenOrder[raw.id] = true
 				order = append(order, raw.id)
 			}
-			effective[raw.id] = raw
+			comp := -1
+			if starts != nil {
+				comp = componentAtOffset(starts, raw.start)
+			}
+			effective[raw.id] = effectiveState{raw: raw, batch: batchIdx, component: comp}
 		}
 	}
-	var issues []Error
+	var issues []StateIssue
 	for _, id := range order {
-		raw, ok := effective[id]
+		entry, ok := effective[id]
 		if !ok {
 			continue
 		}
-		if err, bad := lintStateStatement(raw); bad {
-			issues = append(issues, err)
+		if issue, bad := lintStateStatement(entry); bad {
+			issues = append(issues, issue)
 		}
 	}
 	return issues
 }
 
-func lintStateStatement(raw rawStatement) (Error, bool) {
-	if len(raw.tokens) == 0 {
-		return stateDeclError(raw.id, "", "a missing literal value"), true
+func componentAtOffset(starts []int, offset int) int {
+	idx := 0
+	for i, start := range starts {
+		if start > offset {
+			break
+		}
+		idx = i
 	}
-	checker := &literalChecker{tokens: raw.tokens}
-	path, detail, ok := checker.checkValue("")
+	return idx
+}
+
+func lintStateStatement(entry effectiveState) (StateIssue, bool) {
+	if len(entry.raw.tokens) == 0 {
+		return stateDeclIssue(entry, nil, "a missing literal value"), true
+	}
+	checker := &literalChecker{tokens: entry.raw.tokens}
+	steps, detail, ok := checker.checkValue(nil)
 	if !ok {
-		return stateDeclError(raw.id, path, detail), true
+		return stateDeclIssue(entry, steps, detail), true
 	}
 	if checker.pos < len(checker.tokens) {
-		return stateDeclError(raw.id, "", describeTrailing(checker.tokens, checker.pos)), true
+		return stateDeclIssue(entry, nil, describeTrailing(checker.tokens, checker.pos)), true
 	}
-	return Error{}, false
+	return StateIssue{}, false
 }
 
 type literalChecker struct {
@@ -102,63 +129,63 @@ func (c *literalChecker) peek(offset int) token {
 	return token{t: tEOF}
 }
 
-func (c *literalChecker) checkValue(path string) (string, string, bool) {
+func (c *literalChecker) checkValue(steps []nestStep) ([]nestStep, string, bool) {
 	if c.depth > maxExpressionDepth {
-		return path, "a value exceeding maximum nesting depth", false
+		return steps, "a value exceeding maximum nesting depth", false
 	}
 	tok := c.cur()
 	switch tok.t {
 	case tStr:
 		if tok.unterminated {
-			return path, "an unterminated string literal", false
+			return steps, "an unterminated string literal", false
 		}
 		c.pos++
-		return "", "", true
+		return nil, "", true
 	case tTrue, tFalse, tNull:
 		c.pos++
-		return "", "", true
+		return nil, "", true
 	case tNum:
 		if math.IsNaN(tok.n) || math.IsInf(tok.n, 0) {
-			return path, "a non-finite number", false
+			return steps, "a non-finite number", false
 		}
 		c.pos++
-		return "", "", true
+		return nil, "", true
 	case tMinus:
 		next := c.peek(1)
 		if next.t == tNum {
 			if math.IsNaN(next.n) || math.IsInf(next.n, 0) {
-				return path, "a non-finite number", false
+				return steps, "a non-finite number", false
 			}
 			if math.Signbit(next.n) {
-				return path, `a unary expression ("-")`, false
+				return steps, "a unary expression", false
 			}
 			c.pos += 2
-			return "", "", true
+			return nil, "", true
 		}
-		return path, describeNonLiteral(c.tokens[c.pos:]), false
+		return steps, describeNonLiteral(c.tokens[c.pos:]), false
 	case tLBrack:
-		return c.checkArray(path)
+		return c.checkArray(steps)
 	case tLBrace:
-		return c.checkObject(path)
+		return c.checkObject(steps)
 	default:
-		return path, describeNonLiteral(c.tokens[c.pos:]), false
+		return steps, describeNonLiteral(c.tokens[c.pos:]), false
 	}
 }
 
-func (c *literalChecker) checkArray(path string) (string, string, bool) {
+func (c *literalChecker) checkArray(steps []nestStep) ([]nestStep, string, bool) {
 	c.pos++
 	c.depth++
 	defer func() { c.depth-- }()
 	idx := 0
 	for c.cur().t != tRBrack && c.cur().t != tEOF {
-		elemPath := fmt.Sprintf("%s/%d", path, idx)
+		elemSteps := append(steps[:len(steps):len(steps)], nestStep{kind: "list", index: idx})
 		elemStart := c.pos
 		if c.cur().t == tComma {
-			return elemPath, "an empty list element", false
+			return elemSteps, "an empty list element", false
 		}
-		p, detail, ok := c.checkValue(elemPath)
+		badSteps, detail, ok := c.checkValue(elemSteps)
 		if !ok {
-			return p, detail, false
+			return badSteps, detail, false
 		}
 		idx++
 		switch c.cur().t {
@@ -166,70 +193,68 @@ func (c *literalChecker) checkArray(path string) (string, string, bool) {
 			c.pos++
 		case tRBrack:
 		case tEOF:
-			return path, `an unclosed "["`, false
+			return steps, `an unclosed "["`, false
 		default:
-			return elemPath, describeTrailingInContainer(c.tokens[elemStart:], c.pos-elemStart, `"," or "]"`), false
+			return elemSteps, describeTrailingInContainer(c.tokens[elemStart:], c.pos-elemStart, `"," or "]"`), false
 		}
 	}
 	if c.cur().t != tRBrack {
-		return path, `an unclosed "["`, false
+		return steps, `an unclosed "["`, false
 	}
 	c.pos++
-	return "", "", true
+	return nil, "", true
 }
 
-func (c *literalChecker) checkObject(path string) (string, string, bool) {
+func (c *literalChecker) checkObject(steps []nestStep) ([]nestStep, string, bool) {
 	c.pos++
 	c.depth++
 	defer func() { c.depth-- }()
+	idx := 0
 	for c.cur().t != tRBrace && c.cur().t != tEOF {
+		entrySteps := append(steps[:len(steps):len(steps)], nestStep{kind: "object", index: idx})
 		keyTok := c.cur()
-		var key string
 		switch keyTok.t {
 		case tIdent, tType:
-			key = keyTok.s
 		case tStr:
 			if keyTok.unterminated {
-				return path, "an unterminated object key string", false
+				return entrySteps, "an unterminated object key string", false
 			}
-			key = keyTok.s
 		case tNum:
 			if math.IsNaN(keyTok.n) || math.IsInf(keyTok.n, 0) {
-				return path, "a non-finite numeric object key", false
+				return entrySteps, "a non-finite numeric object key", false
 			}
-			key = numberString(keyTok.n)
 		default:
-			return path, "an invalid object key", false
+			return entrySteps, "an invalid object key", false
 		}
 		c.pos++
-		valPath := path + "/" + key
 		if c.cur().t != tColon {
-			return valPath, `missing ":" after object key`, false
+			return entrySteps, `missing ":" after object key`, false
 		}
 		c.pos++
 		if c.cur().t == tRBrace || c.cur().t == tComma || c.cur().t == tEOF {
-			return valPath, "a missing object property value", false
+			return entrySteps, "a missing object property value", false
 		}
 		valStart := c.pos
-		p, detail, ok := c.checkValue(valPath)
+		badSteps, detail, ok := c.checkValue(entrySteps)
 		if !ok {
-			return p, detail, false
+			return badSteps, detail, false
 		}
+		idx++
 		switch c.cur().t {
 		case tComma:
 			c.pos++
 		case tRBrace:
 		case tEOF:
-			return path, `an unclosed "{"`, false
+			return steps, `an unclosed "{"`, false
 		default:
-			return valPath, describeTrailingInContainer(c.tokens[valStart:], c.pos-valStart, `"," or "}"`), false
+			return entrySteps, describeTrailingInContainer(c.tokens[valStart:], c.pos-valStart, `"," or "}"`), false
 		}
 	}
 	if c.cur().t != tRBrace {
-		return path, `an unclosed "{"`, false
+		return steps, `an unclosed "{"`, false
 	}
 	c.pos++
-	return "", "", true
+	return nil, "", true
 }
 
 func describeTrailing(tokens []token, at int) string {
@@ -251,34 +276,33 @@ func describeNonLiteral(tokens []token) string {
 		return "a missing literal value"
 	}
 	if tokens[0].t == tPlus {
-		return `an unsupported "+" expression`
+		return `an unsupported unary "+" expression`
 	}
-	expr := parseExpression(tokens)
-	switch expr.k {
+	switch parseExpression(tokens).k {
 	case kStateRef:
-		return fmt.Sprintf("a state reference (%q)", expr.name)
+		return "a state reference"
 	case kRef:
 		if tokens[0].t == tBuiltinCall {
-			return fmt.Sprintf("a function reference (\"@%s\")", expr.name)
+			return "a function reference"
 		}
-		return fmt.Sprintf("a reference (%q)", expr.name)
+		return "a reference"
 	case kComp:
 		if tokens[0].t == tBuiltinCall {
-			return fmt.Sprintf("a call (\"@%s(...)\")", expr.name)
+			return "a function call"
 		}
-		return fmt.Sprintf("a call (%q)", expr.name+"(...)")
+		return "a component call"
 	case kBinOp:
-		return fmt.Sprintf("a binary expression (%q)", expr.name)
+		return "a binary expression"
 	case kUnaryOp:
-		return fmt.Sprintf("a unary expression (%q)", expr.name)
+		return "a unary expression"
 	case kTernary:
 		return "a ternary expression"
 	case kMember:
-		return fmt.Sprintf("a member access (\".%s\")", expr.name)
+		return "a member access"
 	case kIndex:
 		return "an index expression"
 	case kAssign:
-		return fmt.Sprintf("an assignment (%q)", expr.name+" = ...")
+		return "an assignment expression"
 	default:
 		if tokens[0].t == tLParen {
 			return "a parenthesized expression"
@@ -287,21 +311,46 @@ func describeNonLiteral(tokens []token) string {
 	}
 }
 
-func stateDeclError(id, path, detail string) Error {
-	loc := fmt.Sprintf("State declaration %q", id)
-	if path != "" {
-		loc += " at " + path
+func clipUTF8(s string, maxRunes int) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
 	}
-	plain := strings.TrimPrefix(id, "$")
+	return string(runes[:maxRunes]) + "…"
+}
+
+func formatNestSteps(steps []nestStep) string {
+	if len(steps) == 0 {
+		return ""
+	}
+	limit := min(len(steps), maxNestedPathSteps)
+	parts := make([]string, limit)
+	for i := 0; i < limit; i++ {
+		parts[i] = fmt.Sprintf("%s[%d]", steps[i].kind, steps[i].index)
+	}
+	joined := strings.Join(parts, "/")
+	if len(steps) > maxNestedPathSteps {
+		return fmt.Sprintf("depth %d (%s/…)", len(steps), joined)
+	}
+	return joined
+}
+
+func stateDeclIssue(entry effectiveState, steps []nestStep, detail string) StateIssue {
+	idLabel := clipUTF8(entry.raw.id, maxStateIDRunes)
+	plain := clipUTF8(strings.TrimPrefix(entry.raw.id, "$"), maxStateIDRunes)
+	loc := fmt.Sprintf("State declaration %q", idLabel)
+	if nest := formatNestSteps(steps); nest != "" {
+		loc += " at " + nest
+	}
 	msg := fmt.Sprintf(
-		"%s must initialize with a literal (string, signed finite number, boolean, null, or nested list/object of literals), not %s; use a literal default for %q or move derived expressions to a regular statement such as %s = ...",
-		loc, detail, id, plain,
+		"%s must be a literal, not %s; use a literal default or a regular statement without \"$\" (%s = ...)",
+		loc, detail, plain,
 	)
-	return Error{
-		Source:      "lint",
-		Code:        "invalid-state-default",
-		Path:        path,
-		StatementID: id,
-		Message:     msg,
+	return StateIssue{
+		StatementID: idLabel,
+		Batch:       entry.batch,
+		Component:   entry.component,
+		Message:     clipUTF8(msg, maxStateMessageRunes),
 	}
 }

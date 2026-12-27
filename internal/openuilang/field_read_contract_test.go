@@ -13,6 +13,10 @@ func makeTestObject(pairs ...any) *Object {
 	return out
 }
 
+func resolveTestField(object any, path string) any {
+	return resolveFieldPath(object, CompileFieldPath(path, 0, 0))
+}
+
 func TestFieldReadContractSingleAndNested(t *testing.T) {
 	var nilObj *Object
 
@@ -121,9 +125,9 @@ func TestFieldReadContractSingleAndNested(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := resolveField(tc.target, tc.path)
+			got := resolveTestField(tc.target, tc.path)
 			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("resolveField(%q) = %#v, want %#v", tc.path, got, tc.want)
+				t.Fatalf("resolveTestField(%q) = %#v, want %#v", tc.path, got, tc.want)
 			}
 		})
 	}
@@ -140,11 +144,11 @@ func TestFieldReadContractSingleAndNested(t *testing.T) {
 		if got := member(arr, bad); got != nil {
 			t.Fatalf("member(arr, %q) = %#v, want nil", bad, got)
 		}
-		if got := resolveField(arr, bad); got != nil {
-			t.Fatalf("resolveField(arr, %q) = %#v, want nil", bad, got)
+		if got := resolveTestField(arr, bad); got != nil {
+			t.Fatalf("resolveTestField(arr, %q) = %#v, want nil", bad, got)
 		}
-		if got := resolveField(arr, "["+bad+"]"); got != nil {
-			t.Fatalf("resolveField(arr, %q) = %#v, want nil", "["+bad+"]", got)
+		if got := resolveTestField(arr, "["+bad+"]"); got != nil {
+			t.Fatalf("resolveTestField(arr, %q) = %#v, want nil", "["+bad+"]", got)
 		}
 	}
 
@@ -153,11 +157,11 @@ func TestFieldReadContractSingleAndNested(t *testing.T) {
 		if got := member(arr, key); got != want {
 			t.Fatalf("member(arr, %q) = %#v, want %#v", key, got, want)
 		}
-		if got := resolveField(arr, key); got != want {
-			t.Fatalf("resolveField(arr, %q) = %#v, want %#v", key, got, want)
+		if got := resolveTestField(arr, key); got != want {
+			t.Fatalf("resolveTestField(arr, %q) = %#v, want %#v", key, got, want)
 		}
-		if got := resolveField(arr, "["+key+"]"); got != want {
-			t.Fatalf("resolveField(arr, %q) = %#v, want %#v", "["+key+"]", got, want)
+		if got := resolveTestField(arr, "["+key+"]"); got != want {
+			t.Fatalf("resolveTestField(arr, %q) = %#v, want %#v", "["+key+"]", got, want)
 		}
 	}
 	if got := member("a中😀", "length"); got != 4.0 {

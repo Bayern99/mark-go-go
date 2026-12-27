@@ -381,27 +381,15 @@ func writeJSONStrict(out *strings.Builder, value any, seen map[*openuilang.Objec
 }
 
 type compiledPath struct {
-	raw         string
-	simple      bool
-	singleIndex int
-	segments    []openuilang.FieldSegment
-	syntaxErr   string
-	path        openuilang.FieldPath
-}
-
-func parseCanonicalIndex(raw string) (int, bool) {
-	return openuilang.ParseArrayIndex(raw, maxItems)
+	raw  string
+	path openuilang.FieldPath
 }
 
 func compilePath(field string) compiledPath {
 	fp := openuilang.CompileFieldPath(field, maxPathDepth, maxItems)
 	return compiledPath{
-		raw:         fp.Raw,
-		simple:      fp.Simple,
-		singleIndex: fp.SingleIndex,
-		segments:    fp.Segments,
-		syntaxErr:   fp.SyntaxErr,
-		path:        fp,
+		raw:  fp.Raw,
+		path: fp,
 	}
 }
 
@@ -429,13 +417,13 @@ func (p compiledPath) set(row any, value any, createMissing bool) (any, string) 
 			out.Set(p.raw, value)
 			return out, ""
 		}
-		if p.simple {
+		if p.path.Simple {
 			out := cloneObject(obj)
 			out.Set(p.raw, value)
 			return out, ""
 		}
 	}
-	if p.simple {
+	if p.path.Simple {
 		switch v := row.(type) {
 		case *openuilang.Object:
 			return nil, "cannot update nil object"
@@ -443,23 +431,23 @@ func (p compiledPath) set(row any, value any, createMissing bool) (any, string) 
 			if p.raw == "length" {
 				return nil, "cannot modify read-only array length"
 			}
-			if p.singleIndex < 0 {
+			if p.path.SingleIndex < 0 {
 				return nil, "invalid array index"
 			}
-			if p.singleIndex >= len(v) {
+			if p.path.SingleIndex >= len(v) {
 				return nil, "array index out of bounds"
 			}
 			out := slices.Clone(v)
-			out[p.singleIndex] = value
+			out[p.path.SingleIndex] = value
 			return out, ""
 		default:
 			return nil, "cannot update non-container"
 		}
 	}
-	if p.syntaxErr != "" {
-		return nil, p.syntaxErr
+	if p.path.SyntaxErr != "" {
+		return nil, p.path.SyntaxErr
 	}
-	return setPathSegments(row, p.raw, p.segments, value, createMissing)
+	return setPathSegments(row, p.raw, p.path.Segments, value, createMissing)
 }
 
 func setPathSegments(current any, raw string, segments []openuilang.FieldSegment, value any, createMissing bool) (any, string) {

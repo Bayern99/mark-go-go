@@ -1053,10 +1053,6 @@ func resolveFieldPath(object any, path FieldPath) any {
 	return orNull(value)
 }
 
-func resolveField(object any, path string) any {
-	return resolveFieldPath(object, CompileFieldPath(path, 0, 0))
-}
-
 func sortsAsNumber(value any) bool {
 	switch v := value.(type) {
 	case float64:

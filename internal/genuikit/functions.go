@@ -507,15 +507,46 @@ var textFunctions = map[string]function{
 		return formatSigned(value, "", digits(value, 0, most), ""), nil
 	},
 	"Join": func(a arguments) (any, error) {
+		fieldPath := compilePath(a.text("field", ""))
+		issues := newIssues("Join")
 		var parts []string
-		for _, item := range a.list("list") {
-			switch value := read(item, a.text("field", "")).(type) {
+		for i, item := range a.list("list") {
+			value, _, _ := fieldPath.read(item)
+			switch v := value.(type) {
 			case nil:
-			case []any, *openuilang.Object:
-				parts = append(parts, encoded(value))
+			case string:
+				parts = append(parts, v)
+			case bool:
+				parts = append(parts, strconv.FormatBool(v))
+			case float64:
+				if math.IsNaN(v) || math.IsInf(v, 0) {
+					issues.add(fieldPath.raw, "non-finite numeric value", i, "non-finite number")
+					continue
+				}
+				parts = append(parts, numeral(v))
+			case *openuilang.Object:
+				if v == nil {
+					continue
+				}
+				formatted, reason := encodeJSONStrict(v)
+				if reason != "" {
+					issues.add(fieldPath.raw, reason, i, "object")
+					continue
+				}
+				parts = append(parts, formatted)
+			case []any:
+				formatted, reason := encodeJSONStrict(v)
+				if reason != "" {
+					issues.add(fieldPath.raw, reason, i, "array")
+					continue
+				}
+				parts = append(parts, formatted)
 			default:
-				parts = append(parts, text(value))
+				issues.add(fieldPath.raw, "unrepresentable value", i, valueKind(value))
 			}
+		}
+		if err := issues.err(); err != nil {
+			return nil, err
 		}
 		return strings.Join(parts, a.text("sep", ", ")), nil
 	},

@@ -461,6 +461,60 @@ func TestWindowLocalityConstantInvariantsCancellationAndHistogramKeys(t *testing
 	}
 }
 
+func TestJoinEncodingAndScalarIntegrity(t *testing.T) {
+	shared := object("b", 2.0, "a", 1.0)
+	for _, tc := range []struct {
+		name string
+		args *openuilang.Object
+		want string
+	}{
+		{"empty_list", object("list", []any{}), ""},
+		{"all_nulls_and_typed_nil", object("list", []any{nil, (*openuilang.Object)(nil)}), ""},
+		{"ordinary_strings_and_empty_string", object("list", []any{"", "x", true, 42.0}, "sep", "|"), "|x|true|42"},
+		{"object_key_order_and_nested_null", object("list", []any{object("b", 2.0, "a", nil)}), `{"b":2,"a":null}`},
+		{"shared_non_cyclic_object", object("list", []any{shared, shared}), `{"b":2,"a":1}, {"b":2,"a":1}`},
+		{"field_path_read", object("list", []any{object("m", object("n", "a")), object("m", object("n", nil)), object("m", object("n", "b"))}, "sep", "/", "field", "m.n"), "a/b"},
+	} {
+		got, err := textFunctions["Join"](arguments{tc.args})
+		if err != nil || got != tc.want {
+			t.Errorf("%s: got (%v, %v), want %q", tc.name, got, err, tc.want)
+		}
+	}
+
+	secret := "SECRET_JOIN_VALUE_8842"
+	cyclicObj := object("label", secret)
+	cyclicObj.Set("self", cyclicObj)
+	cyclicSlice := []any{nil}
+	cyclicSlice[0] = cyclicSlice
+
+	for _, tc := range []struct {
+		name string
+		list []any
+	}{
+		{"scalar_nan", []any{"a", math.NaN(), "b"}},
+		{"scalar_pos_inf", []any{math.Inf(1)}},
+		{"scalar_neg_inf", []any{math.Inf(-1)}},
+		{"object_nested_nan", []any{"a", object("label", secret, "bad", math.NaN())}},
+		{"array_nested_inf", []any{[]any{1.0, math.Inf(1)}}},
+		{"scalar_unsupported", []any{&openuilang.Element{Type: "Text"}}},
+		{"nested_unsupported", []any{object("el", &openuilang.Element{Type: "Text"})}},
+		{"cyclic_object", []any{cyclicObj}},
+		{"cyclic_slice", []any{cyclicSlice}},
+	} {
+		got, err := textFunctions["Join"](arguments{object("list", tc.list)})
+		if err == nil || got != nil {
+			t.Errorf("%s: got (%v, %v), want nil with diagnostic error", tc.name, got, err)
+			continue
+		}
+		if strings.Contains(err.Error(), secret) {
+			t.Errorf("%s: error leaked raw value: %q", tc.name, err.Error())
+		}
+		if !utf8.ValidString(err.Error()) || utf8.RuneCountInString(err.Error()) > maxErrorRunes {
+			t.Errorf("%s: error invalid UTF-8 or unbounded: %q", tc.name, err.Error())
+		}
+	}
+}
+
 func BenchmarkMovingAvgLargeWindow(b *testing.B) {
 	values := make([]float64, 10000)
 	for i := range values {

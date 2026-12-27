@@ -15,14 +15,15 @@ import (
 )
 
 const (
-	maxItems      = 10000
-	maxPivotCells = 100000
-	maxPathDepth  = 32
-	maxSafeInt    = 1 << 53
-	maxIssues     = 6
-	maxIssueRows  = 3
-	maxFieldRunes = 48
-	maxErrorRunes = 320
+	maxItems       = 10000
+	maxPivotCells  = 100000
+	maxPathDepth   = 32
+	maxEncodeDepth = 64
+	maxSafeInt     = 1 << 53
+	maxIssues      = 6
+	maxIssueRows   = 3
+	maxFieldRunes  = 48
+	maxErrorRunes  = 320
 )
 
 type arguments struct{ values *openuilang.Object }
@@ -261,6 +262,87 @@ func numeral(value float64) string {
 		return strings.Replace(strconv.FormatFloat(value, 'e', -1, 64), "e-0", "e-", 1)
 	}
 	return strconv.FormatFloat(value, 'f', -1, 64)
+}
+
+func encodeJSONStrict(value any) (string, string) {
+	var out strings.Builder
+	seen := map[*openuilang.Object]bool{}
+	if reason := writeJSONStrict(&out, value, seen, 0); reason != "" {
+		return "", reason
+	}
+	return out.String(), ""
+}
+
+func writeJSONStrict(out *strings.Builder, value any, seen map[*openuilang.Object]bool, depth int) string {
+	if depth > maxEncodeDepth {
+		return "value nesting exceeds maximum depth"
+	}
+	switch v := value.(type) {
+	case nil:
+		out.WriteString("null")
+		return ""
+	case bool:
+		out.WriteString(strconv.FormatBool(v))
+		return ""
+	case string:
+		data, err := json.Marshal(v)
+		if err != nil {
+			return "unencodable string value"
+		}
+		out.Write(data)
+		return ""
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return "non-finite numeric value"
+		}
+		data, err := json.Marshal(normalizeZero(v))
+		if err != nil {
+			return "unencodable numeric value"
+		}
+		out.Write(data)
+		return ""
+	case []any:
+		out.WriteByte('[')
+		for i, item := range v {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			if reason := writeJSONStrict(out, item, seen, depth+1); reason != "" {
+				return reason
+			}
+		}
+		out.WriteByte(']')
+		return ""
+	case *openuilang.Object:
+		if v == nil {
+			out.WriteString("null")
+			return ""
+		}
+		if seen[v] {
+			return "cyclic object value"
+		}
+		seen[v] = true
+		defer delete(seen, v)
+		out.WriteByte('{')
+		for i, key := range v.Keys {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			name, err := json.Marshal(key)
+			if err != nil {
+				return "unencodable object key"
+			}
+			out.Write(name)
+			out.WriteByte(':')
+			if reason := writeJSONStrict(out, v.Values[key], seen, depth+1); reason != "" {
+				return reason
+			}
+		}
+		out.WriteByte('}')
+		return ""
+	default:
+		return "unsupported value for JSON encoding"
+	}
 }
 
 func encoded(value any) string {

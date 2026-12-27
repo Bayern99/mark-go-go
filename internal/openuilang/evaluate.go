@@ -14,8 +14,11 @@ import (
 type evalFaults struct {
 	failures     int
 	reported     int
+	aborted      int
 	seenWarnings map[Error]struct{}
 }
+
+func (f *evalFaults) hard() int { return f.reported + f.aborted }
 
 type evalContext struct {
 	lib        *Library
@@ -49,11 +52,17 @@ func (c *evalContext) evaluate(n *node, withSchema bool) any {
 	}
 	if c.depth > maxEvalDepth {
 		c.recordFailure()
+		if c.faults != nil {
+			c.faults.aborted++
+		}
 		return nil
 	}
 	if c.budget != nil {
 		if *c.budget <= 0 {
 			c.recordFailure()
+			if c.faults != nil {
+				c.faults.aborted++
+			}
 			return nil
 		}
 		*c.budget--
@@ -82,18 +91,34 @@ func (c *evalContext) evaluate(n *node, withSchema bool) any {
 	case kBinOp:
 		return c.binary(n)
 	case kUnaryOp:
-		operand := c.evaluate(n.a, false)
+		evalCtx := c.withFaults()
+		before := evalCtx.faults.hard()
+		operand := evalCtx.evaluate(n.a, false)
+		if evalCtx.faults.hard() > before {
+			return nil
+		}
 		if n.name == "!" {
 			return !truthy(operand)
 		}
 		return -toNumber(operand)
 	case kTernary:
-		if truthy(c.evaluate(n.a, false)) {
-			return c.evaluate(n.b, false)
+		evalCtx := c.withFaults()
+		before := evalCtx.faults.hard()
+		cond := evalCtx.evaluate(n.a, false)
+		if evalCtx.faults.hard() > before {
+			return nil
 		}
-		return c.evaluate(n.c, false)
+		if truthy(cond) {
+			return evalCtx.evaluate(n.b, false)
+		}
+		return evalCtx.evaluate(n.c, false)
 	case kMember:
-		object := c.evaluate(n.a, false)
+		evalCtx := c.withFaults()
+		before := evalCtx.faults.hard()
+		object := evalCtx.evaluate(n.a, false)
+		if evalCtx.faults.hard() > before {
+			return nil
+		}
 		if list, ok := object.([]any); ok {
 			if n.name == "length" {
 				return float64(len(list))
@@ -106,8 +131,10 @@ func (c *evalContext) evaluate(n *node, withSchema bool) any {
 		}
 		return member(object, n.name)
 	case kIndex:
-		object, index := c.evaluate(n.a, false), c.evaluate(n.b, false)
-		if isNullish(object) || isNullish(index) {
+		evalCtx := c.withFaults()
+		before := evalCtx.faults.hard()
+		object, index := evalCtx.evaluate(n.a, false), evalCtx.evaluate(n.b, false)
+		if evalCtx.faults.hard() > before || isNullish(object) || isNullish(index) {
 			return nil
 		}
 		switch v := object.(type) {
@@ -148,20 +175,28 @@ func member(object any, field string) any {
 }
 
 func (c *evalContext) binary(n *node) any {
-	left := c.evaluate(n.a, false)
+	evalCtx := c.withFaults()
+	before := evalCtx.faults.hard()
+	left := evalCtx.evaluate(n.a, false)
+	if evalCtx.faults.hard() > before {
+		return nil
+	}
 	switch n.name {
 	case "&&":
 		if truthy(left) {
-			return c.evaluate(n.b, false)
+			return evalCtx.evaluate(n.b, false)
 		}
 		return left
 	case "||":
 		if truthy(left) {
 			return left
 		}
-		return c.evaluate(n.b, false)
+		return evalCtx.evaluate(n.b, false)
 	}
-	right := c.evaluate(n.b, false)
+	right := evalCtx.evaluate(n.b, false)
+	if evalCtx.faults.hard() > before {
+		return nil
+	}
 	l, r := toNumber(left), toNumber(right)
 	switch n.name {
 	case "+":
@@ -373,6 +408,14 @@ func (c *evalContext) builtin(n *node) any {
 		}
 		if warnMsg != "" {
 			evalCtx.reportWarning("missing-values", warnMsg)
+		}
+		return result
+	case "Round", "Abs", "Floor", "Ceil":
+		result, errMsg := numericBuiltin(n.name, args)
+		if errMsg != "" {
+			evalCtx.reportError(errMsg)
+			evalCtx.recordFailure()
+			return nil
 		}
 		return result
 	}
@@ -748,25 +791,36 @@ func (p *Program) Evaluate(state StateReader) (root *Element, errors []Error) {
 	return ctx.element(root, false), errors
 }
 
-func (p *Program) EvaluateExpression(step ActionStep, state StateReader) (value any) {
+func (p *Program) evaluateExpression(step ActionStep, state StateReader) (value any, ok bool) {
 	defer func() {
 		if recover() != nil {
 			value = nil
+			ok = false
 		}
 	}()
 	context := p.context(state, nil)
 	context.acting = true
-	return orNull(context.evaluate(step.value, false))
+	value = orNull(context.evaluate(step.value, false))
+	if context.faults.hard() > 0 {
+		return nil, false
+	}
+	return value, true
 }
 
-func (p *Program) assigned(binding *Binding, value any, state StateReader) (next any) {
+func (p *Program) EvaluateExpression(step ActionStep, state StateReader) any {
+	value, _ := p.evaluateExpression(step, state)
+	return value
+}
+
+func (p *Program) assigned(binding *Binding, value any, state StateReader) (next any, ok bool) {
 	defer func() {
 		if recover() != nil {
-			next = value
+			next = nil
+			ok = false
 		}
 	}()
 	if binding.expr == nil {
-		return value
+		return value, true
 	}
 	context := p.context(func(name string) (any, bool) {
 		if name == "$value" {
@@ -775,7 +829,11 @@ func (p *Program) assigned(binding *Binding, value any, state StateReader) (next
 		return state(name)
 	}, nil)
 	context.acting = true
-	return orNull(context.evaluate(binding.expr, false))
+	next = orNull(context.evaluate(binding.expr, false))
+	if context.faults.hard() > 0 {
+		return nil, false
+	}
+	return next, true
 }
 
 func resolveField(object any, path string) any {
@@ -790,17 +848,6 @@ func resolveField(object any, path string) any {
 		current = member(current, part)
 	}
 	return current
-}
-
-func elementwise(value any, fn func(float64) float64) any {
-	if list, ok := value.([]any); ok {
-		out := make([]any, len(list))
-		for i, item := range list {
-			out[i] = elementwise(item, fn)
-		}
-		return out
-	}
-	return fn(toNumber(value))
 }
 
 func sortsAsNumber(value any) bool {
@@ -898,15 +945,6 @@ func builtinFunction(name string, args []any) any {
 			}
 		}
 		return out
-	case "Round":
-		factor := math.Pow(10, toNumber(arg(1)))
-		return elementwise(arg(0), func(n float64) float64 { return math.Floor(n*factor+0.5) / factor })
-	case "Abs":
-		return elementwise(arg(0), math.Abs)
-	case "Floor":
-		return elementwise(arg(0), math.Floor)
-	case "Ceil":
-		return elementwise(arg(0), math.Ceil)
 	}
 	return nil
 }

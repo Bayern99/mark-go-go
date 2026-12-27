@@ -236,7 +236,11 @@ func (s *Session) Set(name string, value any) {
 
 func (s *Session) Assign(binding *Binding, value any) {
 	if s.program != nil {
-		value = s.program.assigned(binding, value, s.Get)
+		next, ok := s.program.assigned(binding, value, s.Get)
+		if !ok {
+			return
+		}
+		value = next
 	}
 	s.Set(binding.Target, value)
 }
@@ -324,7 +328,9 @@ func (s *Session) Trigger(label, form string, action any) []Event {
 			events = append(events, event(step.Name, "", step.Params))
 		case "set":
 			if s.program != nil {
-				s.Set(step.Target, s.program.EvaluateExpression(step, s.Get))
+				if next, ok := s.program.evaluateExpression(step, s.Get); ok {
+					s.Set(step.Target, next)
+				}
 			}
 		case "reset":
 			for _, target := range step.Targets {

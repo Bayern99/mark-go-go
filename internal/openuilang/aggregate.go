@@ -26,6 +26,114 @@ func valueKind(value any) string {
 	}
 }
 
+func jsRound(x float64) float64 {
+	if math.Abs(x) >= 1<<52 {
+		return x
+	}
+	f := math.Floor(x)
+	if x-f >= 0.5 {
+		return f + 1
+	}
+	return f
+}
+
+func roundDecimal(n, decimals float64) (float64, bool) {
+	if !isFiniteNumber(n) || !isFiniteNumber(decimals) {
+		return 0, false
+	}
+	if n == 0 {
+		return 0, true
+	}
+	d := math.Trunc(decimals)
+	if d == 0 {
+		return jsRound(n), true
+	}
+	if d > 0 {
+		if n == math.Trunc(n) || d >= 325 {
+			return n, true
+		}
+		if d > 308 {
+			const halfStep = 160
+			s1 := n * 1e160
+			if !isFiniteNumber(s1) || math.Abs(s1) >= 1<<52 {
+				return n, true
+			}
+			factor2 := math.Pow10(int(d) - halfStep)
+			scaled := s1 * factor2
+			if !isFiniteNumber(scaled) || math.Abs(scaled) >= 1<<52 {
+				return n, true
+			}
+			return (jsRound(scaled) / factor2) / 1e160, true
+		}
+		factor := math.Pow10(int(d))
+		scaled := n * factor
+		if !isFiniteNumber(scaled) || math.Abs(scaled) >= 1<<52 {
+			return n, true
+		}
+		return jsRound(scaled) / factor, true
+	}
+	p := -d
+	if p > 308 {
+		return 0, true
+	}
+	unit := math.Pow10(int(p))
+	result := jsRound(n/unit) * unit
+	if !isFiniteNumber(result) {
+		return 0, false
+	}
+	return result, true
+}
+
+func elementwiseFinite(name string, value any, fn func(float64) (float64, bool)) (any, string) {
+	if list, ok := value.([]any); ok {
+		out := make([]any, len(list))
+		for i, item := range list {
+			next, errMsg := elementwiseFinite(name, item, fn)
+			if errMsg != "" {
+				return nil, errMsg
+			}
+			out[i] = next
+		}
+		return out, ""
+	}
+	n := toNumber(value)
+	if !isFiniteNumber(n) {
+		return nil, fmt.Sprintf("@%s input is not a finite number", name)
+	}
+	out, ok := fn(n)
+	if !ok || !isFiniteNumber(out) {
+		return nil, fmt.Sprintf("@%s overflowed to a non-finite number", name)
+	}
+	return out, ""
+}
+
+func numericBuiltin(name string, args []any) (any, string) {
+	var first, second any
+	if len(args) > 0 {
+		first = args[0]
+	}
+	if len(args) > 1 {
+		second = args[1]
+	}
+	switch name {
+	case "Round":
+		decimals := toNumber(second)
+		if !isFiniteNumber(decimals) {
+			return nil, "@Round decimals is not a finite number"
+		}
+		return elementwiseFinite(name, first, func(n float64) (float64, bool) {
+			return roundDecimal(n, decimals)
+		})
+	case "Abs":
+		return elementwiseFinite(name, first, func(n float64) (float64, bool) { return math.Abs(n), true })
+	case "Floor":
+		return elementwiseFinite(name, first, func(n float64) (float64, bool) { return math.Floor(n), true })
+	case "Ceil":
+		return elementwiseFinite(name, first, func(n float64) (float64, bool) { return math.Ceil(n), true })
+	}
+	return nil, ""
+}
+
 func aggregateNumber(name string, index int, value any) (float64, bool, string) {
 	if isNullish(value) {
 		return 0, false, ""

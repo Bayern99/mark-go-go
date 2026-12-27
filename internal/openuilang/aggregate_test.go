@@ -153,8 +153,12 @@ func TestAggregateNumericProperties(t *testing.T) {
 
 func TestRoundAndNumericBuiltinProperties(t *testing.T) {
 	lib := newAggregateTestLibrary(t)
+	negZero := math.Copysign(0, -1)
+	if !math.Signbit(negZero) {
+		t.Fatal("expected signed negative zero")
+	}
 	inputs := []float64{
-		0, -0.0, 2.5, -2.5, -0.5, math.Nextafter(0.5, 0), math.Nextafter(-0.5, -1),
+		0, negZero, 2.5, -2.5, -0.5, math.Nextafter(0.5, 0), math.Nextafter(-0.5, -1),
 		1.234, -5.678, float64(1<<52 + 1), -float64(1<<52 + 1),
 		math.SmallestNonzeroFloat64, 1e-320, 1e20, 1e308, 1.5e308, math.MaxFloat64, -math.MaxFloat64,
 	}
@@ -200,6 +204,13 @@ func TestRoundAndNumericBuiltinProperties(t *testing.T) {
 	}
 	if got, errs := evalExpr(t, lib, `value = @Round([1.234, [5.678]], 1)`, nil); len(errs) != 0 || got.([]any)[0] != 1.2 || got.([]any)[1].([]any)[0] != 5.7 {
 		t.Fatalf("nested Round = %#v errs=%+v", got, errs)
+	}
+	for _, body := range []string{`value = @Round($z)`, `value = @Round($z, 2)`, `value = @Abs($z)`} {
+		got, errs := evalExpr(t, lib, body, map[string]any{"$z": negZero})
+		num, ok := got.(float64)
+		if !ok || num != 0 || math.Signbit(num) || len(errs) != 0 {
+			t.Fatalf("%s on -0 = %#v (signbit=%v) errs=%+v", body, got, math.Signbit(num), errs)
+		}
 	}
 
 	for _, body := range []string{

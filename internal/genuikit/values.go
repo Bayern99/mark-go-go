@@ -380,182 +380,33 @@ func writeJSONStrict(out *strings.Builder, value any, seen map[*openuilang.Objec
 	return ""
 }
 
-type pathSegment struct {
-	key     string
-	index   int
-	bracket bool
-	offset  int
-}
-
 type compiledPath struct {
 	raw         string
 	simple      bool
 	singleIndex int
-	segments    []pathSegment
+	segments    []openuilang.FieldSegment
 	syntaxErr   string
+	path        openuilang.FieldPath
 }
 
 func parseCanonicalIndex(raw string) (int, bool) {
-	if raw == "" {
-		return -1, false
-	}
-	if raw == "0" {
-		return 0, true
-	}
-	if raw[0] < '1' || raw[0] > '9' {
-		return -1, false
-	}
-	for i := 1; i < len(raw); i++ {
-		if raw[i] < '0' || raw[i] > '9' {
-			return -1, false
-		}
-	}
-	index, err := strconv.Atoi(raw)
-	if err != nil || index < 0 || index > maxItems {
-		return -1, false
-	}
-	return index, true
+	return openuilang.ParseArrayIndex(raw, maxItems)
 }
 
 func compilePath(field string) compiledPath {
-	if field == "" {
-		return compiledPath{raw: "", simple: true, singleIndex: -1}
+	fp := openuilang.CompileFieldPath(field, maxPathDepth, maxItems)
+	return compiledPath{
+		raw:         fp.Raw,
+		simple:      fp.Simple,
+		singleIndex: fp.SingleIndex,
+		segments:    fp.Segments,
+		syntaxErr:   fp.SyntaxErr,
+		path:        fp,
 	}
-	if !strings.ContainsAny(field, ".[]") {
-		idx, _ := parseCanonicalIndex(field)
-		return compiledPath{raw: field, simple: true, singleIndex: idx}
-	}
-	var segments []pathSegment
-	i := 0
-	for i < len(field) {
-		if field[i] == '.' {
-			return compiledPath{raw: field, singleIndex: -1, syntaxErr: "invalid field path syntax"}
-		}
-		if field[i] == '[' {
-			end := strings.IndexByte(field[i+1:], ']')
-			if end < 0 {
-				return compiledPath{raw: field, singleIndex: -1, syntaxErr: "unclosed array bracket in field path"}
-			}
-			inner := field[i+1 : i+1+end]
-			idx, ok := parseCanonicalIndex(inner)
-			if !ok {
-				return compiledPath{raw: field, singleIndex: -1, syntaxErr: "invalid array index in field path"}
-			}
-			segments = append(segments, pathSegment{key: inner, index: idx, bracket: true, offset: i})
-			if len(segments) > maxPathDepth {
-				return compiledPath{raw: field, singleIndex: -1, syntaxErr: fmt.Sprintf("field path exceeds maximum depth of %d", maxPathDepth)}
-			}
-			i += end + 2
-			if i < len(field) {
-				if field[i] == '.' {
-					i++
-					if i == len(field) {
-						return compiledPath{raw: field, singleIndex: -1, syntaxErr: "trailing dot in field path"}
-					}
-				} else if field[i] != '[' {
-					return compiledPath{raw: field, singleIndex: -1, syntaxErr: "expected '.' or '[' after ']'"}
-				}
-			}
-			continue
-		}
-		start := i
-		for i < len(field) && field[i] != '.' && field[i] != '[' && field[i] != ']' {
-			i++
-		}
-		if i < len(field) && field[i] == ']' {
-			return compiledPath{raw: field, singleIndex: -1, syntaxErr: "unexpected ']' in field path"}
-		}
-		part := field[start:i]
-		idx, _ := parseCanonicalIndex(part)
-		segments = append(segments, pathSegment{key: part, index: idx, offset: start})
-		if len(segments) > maxPathDepth {
-			return compiledPath{raw: field, singleIndex: -1, syntaxErr: fmt.Sprintf("field path exceeds maximum depth of %d", maxPathDepth)}
-		}
-		if i < len(field) && field[i] == '.' {
-			i++
-			if i == len(field) {
-				return compiledPath{raw: field, singleIndex: -1, syntaxErr: "trailing dot in field path"}
-			}
-		}
-	}
-	return compiledPath{raw: field, singleIndex: -1, segments: segments}
 }
 
 func (p compiledPath) read(item any) (any, bool, string) {
-	if p.raw == "" {
-		return item, true, ""
-	}
-	if obj, ok := item.(*openuilang.Object); ok && obj != nil {
-		if value, found := obj.Get(p.raw); found {
-			return value, true, ""
-		}
-		if p.simple {
-			return nil, false, ""
-		}
-	}
-	if p.simple {
-		switch v := item.(type) {
-		case nil:
-			return nil, false, ""
-		case *openuilang.Object:
-			return nil, false, ""
-		case []any:
-			if p.raw == "length" {
-				return float64(len(v)), true, ""
-			}
-			if p.singleIndex < 0 {
-				return nil, false, "invalid array access"
-			}
-			if p.singleIndex >= len(v) {
-				return nil, false, ""
-			}
-			return v[p.singleIndex], true, ""
-		default:
-			return nil, false, "cannot traverse non-container"
-		}
-	}
-	if p.syntaxErr != "" {
-		return nil, false, p.syntaxErr
-	}
-	current := item
-	for _, seg := range p.segments {
-		switch v := current.(type) {
-		case nil:
-			return nil, false, ""
-		case *openuilang.Object:
-			if v == nil {
-				return nil, false, ""
-			}
-			if seg.bracket {
-				return nil, false, "cannot apply array index to object"
-			}
-			if seg.offset > 0 {
-				if value, found := v.Get(p.raw[seg.offset:]); found {
-					return value, true, ""
-				}
-			}
-			next, found := v.Get(seg.key)
-			if !found {
-				return nil, false, ""
-			}
-			current = next
-		case []any:
-			if !seg.bracket && seg.key == "length" {
-				current = float64(len(v))
-				continue
-			}
-			if seg.index < 0 {
-				return nil, false, "invalid array access"
-			}
-			if seg.index >= len(v) {
-				return nil, false, ""
-			}
-			current = v[seg.index]
-		default:
-			return nil, false, "cannot traverse non-container"
-		}
-	}
-	return current, true, ""
+	return p.path.Read(item)
 }
 
 func cloneObject(source *openuilang.Object) *openuilang.Object {
@@ -611,7 +462,7 @@ func (p compiledPath) set(row any, value any, createMissing bool) (any, string) 
 	return setPathSegments(row, p.raw, p.segments, value, createMissing)
 }
 
-func setPathSegments(current any, raw string, segments []pathSegment, value any, createMissing bool) (any, string) {
+func setPathSegments(current any, raw string, segments []openuilang.FieldSegment, value any, createMissing bool) (any, string) {
 	if len(segments) == 0 {
 		return value, ""
 	}
@@ -622,27 +473,27 @@ func setPathSegments(current any, raw string, segments []pathSegment, value any,
 		if v == nil {
 			return nil, "cannot update nil object"
 		}
-		if seg.bracket {
+		if seg.Bracket {
 			return nil, "cannot apply array index to object"
 		}
 		out := cloneObject(v)
-		if seg.offset > 0 {
-			literal := raw[seg.offset:]
+		if seg.Offset > 0 {
+			literal := raw[seg.Offset:]
 			if _, found := v.Get(literal); found {
 				out.Set(literal, value)
 				return out, ""
 			}
 		}
 		if len(rest) == 0 {
-			out.Set(seg.key, value)
+			out.Set(seg.Key, value)
 			return out, ""
 		}
-		existing, found := out.Get(seg.key)
+		existing, found := out.Get(seg.Key)
 		if !found || existing == nil {
 			if !createMissing {
 				return nil, "missing parent field"
 			}
-			if rest[0].bracket {
+			if rest[0].Bracket {
 				return nil, "cannot create array along missing path"
 			}
 			existing = openuilang.NewObject()
@@ -651,28 +502,28 @@ func setPathSegments(current any, raw string, segments []pathSegment, value any,
 		if reason != "" {
 			return nil, reason
 		}
-		out.Set(seg.key, updated)
+		out.Set(seg.Key, updated)
 		return out, ""
 	case []any:
-		if !seg.bracket && seg.key == "length" {
+		if !seg.Bracket && seg.Key == "length" {
 			return nil, "cannot modify read-only array length"
 		}
-		if seg.index < 0 {
+		if seg.Index < 0 {
 			return nil, "invalid array index"
 		}
-		if seg.index >= len(v) {
+		if seg.Index >= len(v) {
 			return nil, "array index out of bounds"
 		}
 		out := slices.Clone(v)
 		if len(rest) == 0 {
-			out[seg.index] = value
+			out[seg.Index] = value
 			return out, ""
 		}
-		updated, reason := setPathSegments(out[seg.index], raw, rest, value, createMissing)
+		updated, reason := setPathSegments(out[seg.Index], raw, rest, value, createMissing)
 		if reason != "" {
 			return nil, reason
 		}
-		out[seg.index] = updated
+		out[seg.Index] = updated
 		return out, ""
 	default:
 		return nil, "cannot update non-container"

@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"sort"
 	"strings"
-	"unicode/utf16"
 
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
@@ -192,23 +191,12 @@ func (c *evalContext) evaluate(n *node, withSchema bool) any {
 }
 
 func member(object any, field string) any {
-	switch v := object.(type) {
-	case *Object:
-		value, _ := v.Get(field)
-		return value
-	case string:
-		if field == "length" {
-			return float64(len(utf16.Encode([]rune(v))))
-		}
-	case []any:
-		if field == "length" {
-			return float64(len(v))
-		}
-		if at := stringToNumber(field); field != "" && at >= 0 && at < float64(len(v)) && at == math.Trunc(at) {
-			return v[int(at)]
-		}
+	index, _ := ParseArrayIndex(field, 0)
+	value, found, reason := readFieldStep(object, field, index, false)
+	if !found || reason != "" {
+		return nil
 	}
-	return nil
+	return value
 }
 
 func (c *evalContext) binary(n *node) any {
@@ -1057,18 +1045,16 @@ func (p *Program) assigned(binding *Binding, value any, state StateReader) (next
 	return next, true
 }
 
-func resolveField(object any, path string) any {
-	if path == "" || isNullish(object) {
+func resolveFieldPath(object any, path FieldPath) any {
+	value, found, reason := path.Read(object)
+	if !found || reason != "" {
 		return nil
 	}
-	current := object
-	for _, part := range strings.Split(path, ".") {
-		if isNullish(current) {
-			return nil
-		}
-		current = member(current, part)
-	}
-	return current
+	return orNull(value)
+}
+
+func resolveField(object any, path string) any {
+	return resolveFieldPath(object, CompileFieldPath(path, 0, 0))
 }
 
 func sortsAsNumber(value any) bool {
@@ -1111,11 +1097,9 @@ func builtinFunction(name string, args []any) any {
 		field := stringOrEmpty(arg(1))
 		desc := stringOrEmpty(arg(2)) == "desc"
 		out := append([]any{}, list...)
+		fieldPath := CompileFieldPath(field, 0, 0)
 		key := func(item any) any {
-			if field == "" {
-				return item
-			}
-			return resolveField(item, field)
+			return resolveFieldPath(item, fieldPath)
 		}
 		sort.SliceStable(out, func(i, j int) bool {
 			a, b := key(out[i]), key(out[j])
@@ -1139,11 +1123,9 @@ func builtinFunction(name string, args []any) any {
 			op = toString(arg(2))
 		}
 		want := arg(3)
+		fieldPath := CompileFieldPath(field, 0, 0)
 		for _, item := range list {
-			value := item
-			if field != "" {
-				value = resolveField(item, field)
-			}
+			value := resolveFieldPath(item, fieldPath)
 			keep := false
 			switch op {
 			case "==":

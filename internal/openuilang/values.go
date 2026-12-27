@@ -378,3 +378,184 @@ func strictEqual(a, b any) bool {
 	}
 	return false
 }
+
+func UTF16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+func ParseArrayIndex(raw string, maxIndex int) (int, bool) {
+	if raw == "" {
+		return -1, false
+	}
+	if raw == "0" {
+		return 0, true
+	}
+	if raw[0] < '1' || raw[0] > '9' {
+		return -1, false
+	}
+	for i := 1; i < len(raw); i++ {
+		if raw[i] < '0' || raw[i] > '9' {
+			return -1, false
+		}
+	}
+	index, err := strconv.Atoi(raw)
+	if err != nil || index < 0 || (maxIndex > 0 && index > maxIndex) {
+		return -1, false
+	}
+	return index, true
+}
+
+type FieldSegment struct {
+	Key     string
+	Index   int
+	Bracket bool
+	Offset  int
+}
+
+type FieldPath struct {
+	Raw         string
+	Simple      bool
+	SingleIndex int
+	Segments    []FieldSegment
+	SyntaxErr   string
+}
+
+func CompileFieldPath(field string, maxDepth, maxIndex int) FieldPath {
+	if field == "" {
+		return FieldPath{Raw: "", Simple: true, SingleIndex: -1}
+	}
+	if !strings.ContainsAny(field, ".[]") {
+		idx, _ := ParseArrayIndex(field, maxIndex)
+		return FieldPath{Raw: field, Simple: true, SingleIndex: idx}
+	}
+	var segments []FieldSegment
+	i := 0
+	for i < len(field) {
+		if field[i] == '.' {
+			return FieldPath{Raw: field, SingleIndex: -1, SyntaxErr: "invalid field path syntax"}
+		}
+		if field[i] == '[' {
+			end := strings.IndexByte(field[i+1:], ']')
+			if end < 0 {
+				return FieldPath{Raw: field, SingleIndex: -1, SyntaxErr: "unclosed array bracket in field path"}
+			}
+			inner := field[i+1 : i+1+end]
+			idx, ok := ParseArrayIndex(inner, maxIndex)
+			if !ok {
+				return FieldPath{Raw: field, SingleIndex: -1, SyntaxErr: "invalid array index in field path"}
+			}
+			segments = append(segments, FieldSegment{Key: inner, Index: idx, Bracket: true, Offset: i})
+			if maxDepth > 0 && len(segments) > maxDepth {
+				return FieldPath{Raw: field, SingleIndex: -1, SyntaxErr: fmt.Sprintf("field path exceeds maximum depth of %d", maxDepth)}
+			}
+			i += end + 2
+			if i < len(field) {
+				if field[i] == '.' {
+					i++
+					if i == len(field) {
+						return FieldPath{Raw: field, SingleIndex: -1, SyntaxErr: "trailing dot in field path"}
+					}
+				} else if field[i] != '[' {
+					return FieldPath{Raw: field, SingleIndex: -1, SyntaxErr: "expected '.' or '[' after ']'"}
+				}
+			}
+			continue
+		}
+		start := i
+		for i < len(field) && field[i] != '.' && field[i] != '[' && field[i] != ']' {
+			i++
+		}
+		if i < len(field) && field[i] == ']' {
+			return FieldPath{Raw: field, SingleIndex: -1, SyntaxErr: "unexpected ']' in field path"}
+		}
+		part := field[start:i]
+		idx, _ := ParseArrayIndex(part, maxIndex)
+		segments = append(segments, FieldSegment{Key: part, Index: idx, Offset: start})
+		if maxDepth > 0 && len(segments) > maxDepth {
+			return FieldPath{Raw: field, SingleIndex: -1, SyntaxErr: fmt.Sprintf("field path exceeds maximum depth of %d", maxDepth)}
+		}
+		if i < len(field) && field[i] == '.' {
+			i++
+			if i == len(field) {
+				return FieldPath{Raw: field, SingleIndex: -1, SyntaxErr: "trailing dot in field path"}
+			}
+		}
+	}
+	return FieldPath{Raw: field, SingleIndex: -1, Segments: segments}
+}
+
+func readFieldStep(object any, field string, index int, bracket bool) (any, bool, string) {
+	switch v := object.(type) {
+	case nil, undefinedValue:
+		return nil, false, ""
+	case *Object:
+		if v == nil {
+			return nil, false, ""
+		}
+		if bracket {
+			return nil, false, "cannot apply array index to object"
+		}
+		value, found := v.Get(field)
+		if !found {
+			return nil, false, ""
+		}
+		return value, true, ""
+	case string:
+		if !bracket && field == "length" {
+			return float64(UTF16Len(v)), true, ""
+		}
+		return nil, false, "cannot traverse non-container"
+	case []any:
+		if !bracket && field == "length" {
+			return float64(len(v)), true, ""
+		}
+		if index < 0 {
+			return nil, false, "invalid array access"
+		}
+		if index >= len(v) {
+			return nil, false, ""
+		}
+		return v[index], true, ""
+	default:
+		return nil, false, "cannot traverse non-container"
+	}
+}
+
+func (p FieldPath) Read(item any) (any, bool, string) {
+	if p.Raw == "" {
+		return orNull(item), true, ""
+	}
+	if p.Simple {
+		return readFieldStep(item, p.Raw, p.SingleIndex, false)
+	}
+	if obj, ok := item.(*Object); ok && obj != nil {
+		if value, found := obj.Get(p.Raw); found {
+			return value, true, ""
+		}
+	}
+	if p.SyntaxErr != "" {
+		return nil, false, p.SyntaxErr
+	}
+	current := item
+	for _, seg := range p.Segments {
+		if obj, ok := current.(*Object); ok && obj != nil && !seg.Bracket && seg.Offset > 0 {
+			if value, found := obj.Get(p.Raw[seg.Offset:]); found {
+				return value, true, ""
+			}
+		}
+		next, found, reason := readFieldStep(current, seg.Key, seg.Index, seg.Bracket)
+		if !found || reason != "" {
+			return nil, false, reason
+		}
+		current = next
+	}
+	return current, true, ""
+}

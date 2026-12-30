@@ -299,18 +299,21 @@ func collectWiringDiagnostics(program *openuilang.Program, root *openuilang.Elem
 				continue
 			}
 			if !u.ReadInContent && !u.ReadInSelfStyleOnly {
+				if u.BoundInSubmittedForm {
+					continue
+				}
 				emit(DegradedProperty{
 					Statement: firstWriteSiteOrVar(u, varName),
 					Component: "State",
 					Property:  varName,
-					Message:   fmt.Sprintf("State %s is written by controls or actions but never read anywhere in the view; connect it to displayed content or remove it.", varName),
+					Message:   fmt.Sprintf("State %s is written by controls or actions but never read anywhere in the view; connect it to displayed content, filtered data, or a Form @Submit action.", varName),
 				})
 			} else if u.ReadInSelfStyleOnly {
 				emit(DegradedProperty{
 					Statement: firstWriteSiteOrVar(u, varName),
 					Component: "State",
 					Property:  varName,
-					Message:   fmt.Sprintf("State %s only styles the controls that write it and never affects displayed content; wire it to switch or filter content.", varName),
+					Message:   fmt.Sprintf("State %s only styles the controls that write it and never affects displayed content; connect it to displayed content, filtered data, or a Form @Submit action.", varName),
 				})
 			}
 		}
@@ -388,12 +391,54 @@ func collectWiringDiagnostics(program *openuilang.Program, root *openuilang.Elem
 		})
 	}
 
-	for _, stmt := range wiring.VerticalFlexBoxes {
+	for _, h := range wiring.ActionHazards {
+		var msg string
+		switch h.Kind {
+		case openuilang.ActionHazardToggleNoticeInversion:
+			msg = fmt.Sprintf("Action step hazard (%s): %s. Swap the ternary branches or compute the notice before toggling %s.", h.Kind, h.Message, h.StateVar)
+		case openuilang.ActionHazardPostMutateCountPlusOne:
+			msg = fmt.Sprintf("Action step hazard (%s): %s. Use @Count(%s) instead of @Count(%s) + 1 after appending or prepending.", h.Kind, h.Message, h.StateVar, h.StateVar)
+		default:
+			msg = fmt.Sprintf("Action step hazard (%s): %s.", h.Kind, h.Message)
+		}
 		emit(DegradedProperty{
-			Statement: normalizeActionStmt(stmt),
-			Component: "Box",
-			Property:  "flex",
-			Message:   "Box inside a vertical container uses flex; use flex only inside horizontal rows.",
+			Statement: normalizeActionStmt(h.StatementID),
+			Component: "Action",
+			Property:  string(h.Kind),
+			Message:   msg,
+		})
+	}
+
+	if !wiring.BudgetExceeded {
+		for _, f := range wiring.UnruledSubmitForms {
+			emit(DegradedProperty{
+				Statement: normalizeActionStmt(f.StatementID),
+				Component: "Form",
+				Property:  "rules",
+				Message:   fmt.Sprintf("Form has %d text input(s) with @Submit but no validation rules; add rules (for example {required: true}) to required inputs so @Submit validates before committing.", f.InputCount),
+			})
+		}
+	}
+
+	for _, b := range wiring.ConditionalNullActionButtons {
+		comp := b.Component
+		if comp == "" {
+			comp = "Button"
+		}
+		emit(DegradedProperty{
+			Statement: normalizeActionStmt(b.StatementID),
+			Component: comp,
+			Property:  "action",
+			Message:   fmt.Sprintf("%s uses a conditional null action (cond ? act : null); keep action non-null and pass disabled: true when inactive.", comp),
+		})
+	}
+
+	for _, uc := range wiring.UnknownComponents {
+		emit(DegradedProperty{
+			Statement: normalizeActionStmt(uc.StatementID),
+			Component: uc.Name,
+			Property:  "component",
+			Message:   fmt.Sprintf("Unknown component %q; only built-in catalog components exist and custom lowercase helper functions are not supported.", uc.Name),
 		})
 	}
 

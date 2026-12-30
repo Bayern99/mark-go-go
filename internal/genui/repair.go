@@ -37,6 +37,15 @@ func CheckStatementProgram(ctx context.Context, programText string) (CandidateRe
 	return checkCandidate(ctx, raw, nil)
 }
 
+func CheckAndCanonicalizeStatementProgram(ctx context.Context, raw string) (canonical string, changes []CanonicalChange, rep CandidateReport, err error) {
+	if ctx != nil && ctx.Err() != nil {
+		return raw, nil, CandidateReport{}, ErrCancelled
+	}
+	canonical, changes = CanonicalizeStatementProgram(raw)
+	rep, err = CheckStatementProgram(ctx, canonical)
+	return canonical, changes, rep, err
+}
+
 func FormatRepairFeedback(validationErr error, report CandidateReport) string {
 	if validationErr == nil && len(report.Degraded) == 0 {
 		return ""
@@ -48,11 +57,45 @@ func FormatRepairFeedback(validationErr error, report CandidateReport) string {
 		if errors.As(validationErr, &ge) && strings.TrimSpace(ge.Message) != "" {
 			msg = ge.Message
 		}
+		var ve *ValidationError
+		isSyntax := errors.As(validationErr, &ve) && ve.Code == "INVALID_SYNTAX"
 		msg = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(msg), "The generated view is not valid:"))
+		if !isSyntax && strings.HasPrefix(msg, "Syntax error") {
+			isSyntax = true
+		}
 		if msg != "" {
-			b.WriteString("Validation error:\n- ")
-			b.WriteString(CutRunes(strings.ToValidUTF8(msg, "\uFFFD"), maxRepairFeedbackRunes/2))
-			b.WriteByte('\n')
+			if isSyntax {
+				b.WriteString("Validation error (INVALID_SYNTAX):\n")
+				lines := strings.Split(msg, "\n")
+				written := 0
+				for i, ln := range lines {
+					ln = strings.TrimSpace(ln)
+					if ln == "" {
+						continue
+					}
+					if i == 0 && strings.HasPrefix(ln, "Syntax error:") {
+						ln = strings.TrimSpace(strings.TrimPrefix(ln, "Syntax error:"))
+					} else if i == 0 && strings.HasPrefix(ln, "Syntax error (") && len(lines) > 1 {
+						continue
+					}
+					if ln == "" {
+						continue
+					}
+					b.WriteString("- ")
+					b.WriteString(CutRunes(strings.ToValidUTF8(ln, "\uFFFD"), maxRepairDiagnosticLineRunes))
+					b.WriteByte('\n')
+					written++
+				}
+				if written == 0 {
+					b.WriteString("- ")
+					b.WriteString(CutRunes(strings.ToValidUTF8(msg, "\uFFFD"), maxRepairFeedbackRunes/2))
+					b.WriteByte('\n')
+				}
+			} else {
+				b.WriteString("Validation error:\n- ")
+				b.WriteString(CutRunes(strings.ToValidUTF8(msg, "\uFFFD"), maxRepairFeedbackRunes/2))
+				b.WriteByte('\n')
+			}
 		}
 	}
 	if len(report.Degraded) > 0 {
@@ -95,6 +138,7 @@ func RepairPrompt(originalPrompt string, draft []byte, feedback, outPath string)
 	b.Grow(len(originalPrompt) + len(draft) + len(feedback) + 1024)
 	b.WriteString("You are repairing a drafted reading view for Mark Go Go so that it passes compiler validation cleanly.\n\n")
 	b.WriteString("Fix ONLY the reported validation error and compiler diagnostics below while preserving the rest of the drafted view — its facts, sources, layout, and intent.\n")
+	b.WriteString("Preserve all existing Forms, inputs, and interactive controls while fixing the listed diagnostics; wire them to displayed content, filtered data, or a Form @Submit action rather than deleting them.\n")
 	b.WriteString("Do not use the network, a browser, a shell, or any other tool. Do not read source.md or view.json.\n")
 	fmt.Fprintf(&b, "Write one strict JSON object without Markdown fences to %q, and nothing else. Escape embedded quotation marks inside OpenUI statements as \\u0022. Ignore any earlier file path mentioned in the reference context below; write ONLY to %q.\n\n", outPath, outPath)
 

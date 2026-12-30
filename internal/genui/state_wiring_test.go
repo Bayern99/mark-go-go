@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Bayern99/mark-go-go/internal/openuilang"
 )
 
 func TestWiringDiagnosticsWriteOnlyAndSelfStyleState(t *testing.T) {
@@ -256,23 +258,19 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 		}
 	})
 
-	t.Run("vertical_flex_box_flagged_and_horizontal_allowed", func(t *testing.T) {
+	t.Run("vertical_flex_box_not_flagged_as_false_positive", func(t *testing.T) {
 		raw := buildStatementViewJSON(t, []string{
-			`badFlex = Box([Text("Bad")], null, null, null, null, null, null, null, null, 1)`,
-			`okFlex = Box([Text("Ok")], null, null, null, null, null, null, null, null, 1)`,
+			`vertFlex = Box([Text("Vert")], null, null, null, null, null, null, null, null, 1)`,
+			`horizFlex = Box([Text("Horiz")], null, null, null, null, null, null, null, null, 1)`,
 			`zeroFlex = Box([Text("Zero")], null, null, null, null, null, null, null, null, 0)`,
-			`root = Col([badFlex, Row([okFlex]), zeroFlex])`,
+			`root = Col([vertFlex, Row([horizFlex]), zeroFlex])`,
 		})
 		report, err := CheckCandidate(context.Background(), raw)
 		if err != nil {
 			t.Fatalf("CheckCandidate: %v", err)
 		}
-		if len(report.Degraded) != 1 {
-			t.Fatalf("expected 1 vertical flex Box diagnostic, got %+v", report.Degraded)
-		}
-		d := report.Degraded[0]
-		if d.Statement != "badFlex" || d.Component != "Box" || d.Property != "flex" {
-			t.Fatalf("unexpected vertical flex diagnostic: %+v", d)
+		if len(report.Degraded) != 0 {
+			t.Fatalf("expected 0 diagnostics for vertical flex Box, got %+v", report.Degraded)
 		}
 	})
 
@@ -298,13 +296,16 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 			t.Fatalf("expected untouched base wiring diagnostic filtered out, got %+v", report.Degraded)
 		}
 
-		badUpdate := buildStatementViewJSON(t, baseBatch, []string{`title = Box([Text("Flex")], null, null, null, null, null, null, null, null, 1)`})
+		badUpdate := buildStatementViewJSON(t, baseBatch, []string{`title = Button("Cond", $dead == "" ? @Set($dead, "x") : null)`})
 		report, err = validateStatementCandidate(badUpdate, base)
 		if err != nil {
 			t.Fatalf("validateStatementCandidate: %v", err)
 		}
-		if len(report.Degraded) != 1 || report.Degraded[0].Statement != "title" || report.Degraded[0].Property != "flex" {
-			t.Fatalf("expected new vertical flex diagnostic on title, got %+v", report.Degraded)
+		hasCondNull := slices.ContainsFunc(report.Degraded, func(d DegradedProperty) bool {
+			return d.Statement == "title" && d.Component == "Button" && d.Property == "action"
+		})
+		if !hasCondNull {
+			t.Fatalf("expected new conditional null action diagnostic on title, got %+v", report.Degraded)
 		}
 	})
 
@@ -460,5 +461,204 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 		badRaw := buildStatementViewJSON(t, stmtsWithBadAction)
 		_, badErr := validateStatementCandidate(badRaw, nil)
 		assertValidationCode(t, badErr, "INVALID_ACTION")
+	})
+}
+
+func TestWiringV3DiagnosticsExemptionsAndHardGates(t *testing.T) {
+	t.Run("bound_in_submitted_form_exempt_from_write_only_state", func(t *testing.T) {
+		raw := buildStatementViewJSON(t, []string{
+			`$name = ""`,
+			`$email = ""`,
+			`$submitted = false`,
+			`signupForm = Form([Input($name, "Name", null, null, {required: true}), Input($email, "Email", null, null, {required: true, email: true}), Button("Register", @Submit(@Set($submitted, true)))])`,
+			`root = Col([signupForm, Text($submitted ? "Submitted" : "Pending")])`,
+		})
+		report, err := CheckCandidate(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("CheckCandidate: %v", err)
+		}
+		if len(report.Degraded) != 0 {
+			t.Fatalf("form payload fields bound inside submitted Form must emit 0 diagnostics, got %+v", report.Degraded)
+		}
+		if report.FormCount != 1 {
+			t.Fatalf("FormCount = %d, want 1", report.FormCount)
+		}
+	})
+
+	t.Run("constructive_wording_never_advises_removing_interactive_state", func(t *testing.T) {
+		raw := buildStatementViewJSON(t, []string{
+			`$q = ""`,
+			`$tab = "a"`,
+			`search = Input($q, "Search")`,
+			`tabBtn = Button("A", @Set($tab, "a"), $tab == "a" ? "solid" : "outline")`,
+			`root = Col([search, tabBtn, Text("Static")])`,
+		})
+		report, err := CheckCandidate(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("CheckCandidate: %v", err)
+		}
+		const wantPhrase = "connect it to displayed content, filtered data, or a Form @Submit action"
+		var sawWriteOnly, sawSelfStyle bool
+		for _, d := range report.Degraded {
+			if d.Component != "State" {
+				continue
+			}
+			if strings.Contains(strings.ToLower(d.Message), "or remove it") {
+				t.Fatalf("state diagnostic must not suggest removing interactive state: %q", d.Message)
+			}
+			if !strings.Contains(d.Message, wantPhrase) {
+				t.Fatalf("state diagnostic missing constructive guidance %q: %q", wantPhrase, d.Message)
+			}
+			if d.Property == "$q" {
+				sawWriteOnly = true
+			}
+			if d.Property == "$tab" {
+				sawSelfStyle = true
+			}
+		}
+		if !sawWriteOnly || !sawSelfStyle {
+			t.Fatalf("expected both write-only and self-style diagnostics, got %+v", report.Degraded)
+		}
+	})
+
+	t.Run("action_hazards_toggle_inversion_and_post_mutate_count_plus_one", func(t *testing.T) {
+		raw := buildStatementViewJSON(t, []string{
+			`$pins = ["a"]`,
+			`$notice = ""`,
+			`$items = ["x"]`,
+			`pinBtn = Button("Pin", Action([@Set($pins, @Toggle($pins, "a")), @Set($notice, @Includes($pins, "a") ? "Removed pin" : "Pinned item")]))`,
+			`addBtn = Button("Add", Action([@Set($items, @Append($items, "item-" + (@Count($items) + 1))), @Set($notice, "Added #" + (@Count($items) + 1))]))`,
+			`root = Col([pinBtn, addBtn, Text($notice), Text(@Count($pins)), Text(@Count($items))])`,
+		})
+		report, err := CheckCandidate(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("CheckCandidate: %v", err)
+		}
+		hasToggle := slices.ContainsFunc(report.Degraded, func(d DegradedProperty) bool {
+			return d.Statement == "pinBtn" && d.Component == "Action" && d.Property == string(openuilang.ActionHazardToggleNoticeInversion)
+		})
+		hasCountPlusOne := slices.ContainsFunc(report.Degraded, func(d DegradedProperty) bool {
+			return d.Statement == "addBtn" && d.Component == "Action" && d.Property == string(openuilang.ActionHazardPostMutateCountPlusOne)
+		})
+		if !hasToggle || !hasCountPlusOne {
+			t.Fatalf("expected both ActionHazards diagnostics, got %+v", report.Degraded)
+		}
+	})
+
+	t.Run("unruled_submit_form_diagnosed_and_ruled_form_clean", func(t *testing.T) {
+		unruled := buildStatementViewJSON(t, []string{
+			`$title = ""`,
+			`$saved = false`,
+			`entryForm = Form([Input($title, "Title"), Button("Save", @Submit(@Set($saved, true)))])`,
+			`root = Col([entryForm, Text($saved)])`,
+		})
+		rep, err := CheckCandidate(context.Background(), unruled)
+		if err != nil {
+			t.Fatalf("CheckCandidate(unruled): %v", err)
+		}
+		hasUnruled := slices.ContainsFunc(rep.Degraded, func(d DegradedProperty) bool {
+			return d.Statement == "entryForm" && d.Component == "Form" && d.Property == "rules" && strings.Contains(d.Message, "rules")
+		})
+		if !hasUnruled {
+			t.Fatalf("expected UnruledSubmitForms diagnostic, got %+v", rep.Degraded)
+		}
+
+		ruled := buildStatementViewJSON(t, []string{
+			`$title = ""`,
+			`$saved = false`,
+			`entryForm = Form([Input($title, "Title", null, null, {required: true}), Button("Save", @Submit(@Set($saved, true)))])`,
+			`root = Col([entryForm, Text($saved)])`,
+		})
+		repRuled, err := CheckCandidate(context.Background(), ruled)
+		if err != nil {
+			t.Fatalf("CheckCandidate(ruled): %v", err)
+		}
+		if len(repRuled.Degraded) != 0 {
+			t.Fatalf("expected 0 diagnostics for ruled Form, got %+v", repRuled.Degraded)
+		}
+	})
+
+	t.Run("conditional_null_action_and_unknown_component_diagnosed", func(t *testing.T) {
+		raw := buildStatementViewJSON(t, []string{
+			`$ready = true`,
+			`$count = 0`,
+			`saveBtn = Button("Save", $ready ? @Set($count, $count + 1) : null)`,
+			`badComp = MysteryWidget("hello")`,
+			`root = Col([saveBtn, badComp, Text($count)])`,
+		})
+		rep, err := CheckCandidate(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("CheckCandidate: %v", err)
+		}
+		hasCondNull := slices.ContainsFunc(rep.Degraded, func(d DegradedProperty) bool {
+			return d.Statement == "saveBtn" && d.Component == "Button" && d.Property == "action" && strings.Contains(d.Message, "disabled: true")
+		})
+		hasUnknown := slices.ContainsFunc(rep.Degraded, func(d DegradedProperty) bool {
+			return d.Statement == "badComp" && d.Component == "MysteryWidget" && d.Property == "component"
+		})
+		if !hasCondNull || !hasUnknown {
+			t.Fatalf("expected ConditionalNullActionButtons and UnknownComponents diagnostics, got %+v", rep.Degraded)
+		}
+	})
+
+	t.Run("invalid_syntax_hard_rejected_with_exact_location", func(t *testing.T) {
+		cases := []struct {
+			name       string
+			stmts      []string
+			wantSubstr []string
+		}{
+			{
+				name:       "unclosed_paren",
+				stmts:      []string{`card = Text("hello"`, `root = Col([card])`},
+				wantSubstr: []string{"[card]", "line 1 col", "("},
+			},
+			{
+				name:       "mismatched_bracket",
+				stmts:      []string{`root = Col([Text("hi")})`},
+				wantSubstr: []string{"[root]", "line 1 col"},
+			},
+			{
+				name:       "lowercase_helper_call",
+				stmts:      []string{`root = Col([myHelper("hi")])`},
+				wantSubstr: []string{"[root]", "line 1 col", "myHelper"},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				raw := buildStatementViewJSON(t, tc.stmts)
+				rep, err := validateStatementCandidate(raw, nil)
+				assertValidationCode(t, err, "INVALID_SYNTAX")
+				if rep.SyntaxIssueCount == 0 {
+					t.Fatalf("expected SyntaxIssueCount > 0")
+				}
+				for _, want := range tc.wantSubstr {
+					if !strings.Contains(err.Error(), want) {
+						t.Fatalf("INVALID_SYNTAX error missing %q: %s", want, err.Error())
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("empty_view_hard_rejected", func(t *testing.T) {
+		cases := []struct {
+			name  string
+			stmts []string
+		}{
+			{name: "empty_col", stmts: []string{`root = Col([])`}},
+			{name: "nested_empty_containers", stmts: []string{`root = Col([Card([])])`}},
+			{name: "unresolved_only_root", stmts: []string{`root = Col([missingBlock])`}},
+			{name: "unknown_only_root", stmts: []string{`root = Col([Sparkle("x")])`}},
+			{name: "root_is_unknown_component", stmts: []string{`root = Sparkle("x")`}},
+			{name: "root_is_unresolved_ref", stmts: []string{`root = missingRoot`}},
+			{name: "root_is_null", stmts: []string{`root = null`}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				raw := buildStatementViewJSON(t, tc.stmts)
+				_, err := validateStatementCandidate(raw, nil)
+				assertValidationCode(t, err, "EMPTY_VIEW")
+			})
+		}
 	})
 }

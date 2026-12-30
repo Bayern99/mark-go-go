@@ -106,7 +106,7 @@ func checkCandidate(ctx context.Context, candidate []byte, base *BaseView) (Cand
 		err = ValidateGeneratedView(candidate)
 	}
 	if err != nil {
-		return CandidateReport{}, NewFailure(FailInvalidOutput, "The generated view is not valid: "+err.Error(), HintInvalidOutput)
+		return CandidateReport{CandidateMetrics: report.CandidateMetrics}, NewFailure(FailInvalidOutput, "The generated view is not valid: "+err.Error(), HintInvalidOutput)
 	}
 	return report, nil
 }

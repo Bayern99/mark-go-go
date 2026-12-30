@@ -239,19 +239,11 @@ func TestControlActionValidationAllowsLegitimateAndDiagnosesToAssistant(t *testi
 		stmts []string
 	}{
 		{
-			name: "conditional_action_true_branch",
-			stmts: []string{
-				`$flag = true`,
-				`$count = 0`,
-				`root = Col([Button("Inc", $flag ? @Set($count, $count + 1) : null), Text($count)])`,
-			},
-		},
-		{
-			name: "conditional_action_null_branch",
+			name: "disabled_button_keeps_non_null_action",
 			stmts: []string{
 				`$flag = false`,
 				`$count = 0`,
-				`root = Col([Button("Inc", $flag ? @Set($count, $count + 1) : null), Text($count)])`,
+				`root = Col([Button("Inc", @Set($count, $count + 1), null, null, null, null, !$flag), Text($count)])`,
 			},
 		},
 		{
@@ -295,6 +287,26 @@ func TestControlActionValidationAllowsLegitimateAndDiagnosesToAssistant(t *testi
 			}
 		})
 	}
+
+	t.Run("conditional_null_action_allowed_with_diagnostic", func(t *testing.T) {
+		for _, flagVal := range []string{"true", "false"} {
+			raw := buildStatementViewJSON(t, []string{
+				`$flag = ` + flagVal,
+				`$count = 0`,
+				`root = Col([Button("Inc", $flag ? @Set($count, $count + 1) : null), Text($count)])`,
+			})
+			report, err := CheckCandidate(context.Background(), raw)
+			if err != nil {
+				t.Fatalf("flag=%s: conditional null action must not be hard-rejected, got error: %v", flagVal, err)
+			}
+			found := slices.ContainsFunc(report.Degraded, func(d DegradedProperty) bool {
+				return d.Statement == "root" && d.Component == "Button" && d.Property == "action" && strings.Contains(d.Message, "disabled: true")
+			})
+			if !found {
+				t.Fatalf("flag=%s: expected conditional null action diagnostic, got %+v", flagVal, report.Degraded)
+			}
+		}
+	})
 
 	t.Run("to_assistant_produces_diagnostic_not_rejection", func(t *testing.T) {
 		raw := buildStatementViewJSON(t, []string{

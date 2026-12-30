@@ -219,14 +219,14 @@ func TestATableCellSourceIsDegradedWithItsStatement(t *testing.T) {
 		statements []string
 		want       string
 	}{
-		"direct":          {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Source(["overview"], [Text("6,000")])])]])`}, "root"},
+		"direct":          {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Source(["overview"], [Text("6,000")])]])])`}, "root"},
 		"variable":        {[]string{`root = Col([Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`}, "cell"},
 		"each":            {[]string{`root = Col([Table(["Item", "Value"], @Each(["Cable"], "name", [name, Source(["overview"], [Text("6,000")])]))])`}, "root"},
 		"named table":     {[]string{`root = Col([pricing])`, `pricing = Table(["A", "B"], [["Cable", Source(["overview"], [Text("6,000")])]])`}, "pricing"},
 		"named rows":      {[]string{`root = Col([pricing])`, `rows = [["Cable", Source(["overview"], [Text("6,000")])]]`, `pricing = Table(["A", "B"], rows)`}, "pricing"},
-		"nested row":      {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Row([Source(["overview"], [Text("6,000")])])]])]])`}, "root"},
-		"popover trigger": {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Source(["overview"], [Text("6,000")]), [Text("formula")])]])]])`}, "root"},
-		"nested table":    {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Table(["A"], [[Source(["overview"], [Text("6,000")])]])])])]])`}, "root"},
+		"nested row":      {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Row([Source(["overview"], [Text("6,000")])])]])])`}, "root"},
+		"popover trigger": {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Source(["overview"], [Text("6,000")]), [Text("formula")])]])])`}, "root"},
+		"nested table":    {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Table(["A"], [[Source(["overview"], [Text("6,000")])]])])]])])`}, "root"},
 		"shared outside":  {[]string{`root = Col([cell, Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`}, "cell"},
 		"shared dag cell": {append([]string{`root = Col([s8, Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`, `s0 = Col([cell])`}, doubling(8)...), "cell"},
 	} {
@@ -245,7 +245,7 @@ func TestATableCellSourceIsDegradedWithItsStatement(t *testing.T) {
 	for name, statements := range map[string][]string{
 		"table in source": {`root = Col([Source(["overview"], [Table(["Item", "Value"], [["Cable", "6,000"]])])])`},
 		"popover source":  {`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Source(["overview"], [Text("6,000 from the report")])])]])])`},
-		"nested popover":  {`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Table(["A"], [[Popover(Text("6,000"), [Source(["overview"], [Text("nested")])])]])])])]])`},
+		"nested popover":  {`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Table(["A"], [[Popover(Text("6,000"), [Source(["overview"], [Text("nested")])])]])])]])])`},
 	} {
 		report, err := CheckCandidate(context.Background(), statementCandidate(t, oneSource, statements))
 		if err != nil {
@@ -350,7 +350,7 @@ func TestTableCellSourceDegradedFindsNestedSourcesAndSharedRowOwners(t *testing.
 }
 
 func TestWriteViewObservesDegradedTableCellSourcesAndKeepsCandidateBytes(t *testing.T) {
-	a2ui, err := json.Marshal([]any{map[string]any{"version": "1.0", "createSurface": map[string]any{"surfaceId": "view", "catalogId": StatementCatalogID, "components": []string{`root = Col([Table(["Item", "Value"], [["Cable", Source(["overview"], [Text("6,000")])])]])`}}}})
+	a2ui, err := json.Marshal([]any{map[string]any{"version": "1.0", "createSurface": map[string]any{"surfaceId": "view", "catalogId": StatementCatalogID, "components": []string{`root = Col([Table(["Item", "Value"], [["Cable", Source(["overview"], [Text("6,000")])]])])`}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

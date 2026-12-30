@@ -180,7 +180,10 @@ func (o *Orchestrator) Run(parentCtx context.Context, progress func(GenerateProg
 			o.observe("repair.attempt", map[string]any{
 				"attempt":       attempt,
 				"reason":        reason,
+				"canonicalized": work.canonicalized,
 				"degradedCount": len(work.report.Degraded),
+				"evalElapsedUs": work.evalElapsedUS,
+				"execVerifyUs":  work.report.ExecVerifyStats.ElapsedUS,
 			})
 			repairedRun, repaired, execErr := o.runRepairAttempt(ctx, base, promptText, work.rawOut, feedback, assembleOutput, send)
 			if ctx.Err() != nil || errors.Is(execErr, ErrCancelled) || errors.Is(repaired.err, ErrCancelled) {
@@ -190,7 +193,10 @@ func (o *Orchestrator) Run(parentCtx context.Context, progress func(GenerateProg
 						"ok":            false,
 						"adopted":       false,
 						"timedOut":      true,
+						"canonicalized": best.canonicalized,
 						"degradedCount": len(best.report.Degraded),
+						"evalElapsedUs": best.evalElapsedUS,
+						"execVerifyUs":  best.report.ExecVerifyStats.ElapsedUS,
 					})
 					timedOutFallback = true
 					break
@@ -202,25 +208,25 @@ func (o *Orchestrator) Run(parentCtx context.Context, progress func(GenerateProg
 					"attempt":       attempt,
 					"ok":            false,
 					"adopted":       false,
+					"canonicalized": false,
 					"degradedCount": len(best.report.Degraded),
+					"evalElapsedUs": int64(0),
+					"execVerifyUs":  int64(0),
 				})
 				if best.valid {
 					break
 				}
 				continue
 			}
-			adopted := false
-			switch {
-			case !best.valid && repaired.valid:
-				adopted = true
-			case best.valid && repaired.valid && len(repaired.report.Degraded) < len(best.report.Degraded):
-				adopted = true
-			}
+			adopted := shouldAdoptRepair(best, repaired)
 			o.observe("repair.result", map[string]any{
 				"attempt":       attempt,
 				"ok":            repaired.valid,
 				"adopted":       adopted,
+				"canonicalized": repaired.canonicalized,
 				"degradedCount": len(repaired.report.Degraded),
+				"evalElapsedUs": repaired.evalElapsedUS,
+				"execVerifyUs":  repaired.report.ExecVerifyStats.ElapsedUS,
 			})
 			if adopted {
 				best = repaired
@@ -372,14 +378,42 @@ type orchestratorRun struct {
 }
 
 type evaluatedCandidate struct {
-	rawOut  []byte
-	content []byte
-	report  CandidateReport
-	err     error
-	valid   bool
+	rawOut        []byte
+	content       []byte
+	report        CandidateReport
+	err           error
+	valid         bool
+	canonicalized bool
+	evalElapsedUS int64
 }
 
-func (r *orchestratorRun) evaluate(ctx context.Context, dir string) evaluatedCandidate {
+func shouldAdoptRepair(best, cand evaluatedCandidate) bool {
+	if !best.valid {
+		return cand.valid
+	}
+	if !cand.valid {
+		return false
+	}
+	if len(cand.report.Degraded) >= len(best.report.Degraded) {
+		return false
+	}
+	if cand.report.FormCount < best.report.FormCount {
+		return false
+	}
+	if best.report.InteractiveCount > 0 && cand.report.InteractiveCount < best.report.InteractiveCount-1 {
+		return false
+	}
+	if cand.report.NoActionButtonCount > best.report.NoActionButtonCount {
+		return false
+	}
+	return true
+}
+
+func (r *orchestratorRun) evaluate(ctx context.Context, dir string) (out evaluatedCandidate) {
+	evalStart := time.Now()
+	defer func() {
+		out.evalElapsedUS = time.Since(evalStart).Microseconds()
+	}()
 	outPath := filepath.Join(dir, "out.json")
 	fi, err := os.Lstat(outPath)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -416,34 +450,46 @@ func (r *orchestratorRun) evaluate(ctx context.Context, dir string) evaluatedCan
 		r.orchestrator.artifact("assembled.json", "", string(data))
 	}
 
+	canonicalized := false
+	if canonicalData, changes, changed := CanonicalizeA2UICandidate(data); changed {
+		data = canonicalData
+		rawOut = append([]byte(nil), data...)
+		canonicalized = true
+		_ = os.WriteFile(outPath, data, 0o644)
+		r.orchestrator.observe("canonicalize.applied", map[string]any{
+			"changeCount": len(changes),
+			"kinds":       canonicalChangeKinds(changes),
+		})
+	}
+
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil || top == nil {
-		return evaluatedCandidate{rawOut: rawOut, err: r.outputError("The agent's out.json is not valid JSON.")}
+		return evaluatedCandidate{rawOut: rawOut, canonicalized: canonicalized, err: r.outputError("The agent's out.json is not valid JSON.")}
 	}
 	a2ui, ok := top["a2ui"]
 	if !ok {
-		return evaluatedCandidate{rawOut: rawOut, err: r.outputError(`The agent's out.json has no "a2ui".`)}
+		return evaluatedCandidate{rawOut: rawOut, canonicalized: canonicalized, err: r.outputError(`The agent's out.json has no "a2ui".`)}
 	}
 	var components []json.RawMessage
 	if err := json.Unmarshal(a2ui, &components); err != nil || len(components) == 0 {
-		return evaluatedCandidate{rawOut: rawOut, err: r.outputError(`The agent's out.json does not have a non-empty "a2ui" array.`)}
+		return evaluatedCandidate{rawOut: rawOut, canonicalized: canonicalized, err: r.outputError(`The agent's out.json does not have a non-empty "a2ui" array.`)}
 	}
 	sources, err := ParseSources(top["sources"])
 	if err != nil {
-		return evaluatedCandidate{rawOut: rawOut, err: r.outputError(err.Error())}
+		return evaluatedCandidate{rawOut: rawOut, canonicalized: canonicalized, err: r.outputError(err.Error())}
 	}
 	if r.base != nil {
 		merged, messages, err := r.base.Merge(a2ui, sources)
 		if err != nil {
-			return evaluatedCandidate{rawOut: rawOut, err: r.outputError(err.Error())}
+			return evaluatedCandidate{rawOut: rawOut, canonicalized: canonicalized, err: r.outputError(err.Error())}
 		}
 		sources, a2ui = merged, messages
 	}
 	content, report, valErr := r.assembleAndValidate(ctx, sources, a2ui)
 	if valErr != nil {
-		return evaluatedCandidate{rawOut: rawOut, content: content, report: report, err: valErr}
+		return evaluatedCandidate{rawOut: rawOut, content: content, report: report, canonicalized: canonicalized, err: valErr}
 	}
-	return evaluatedCandidate{rawOut: rawOut, content: content, report: report, valid: true}
+	return evaluatedCandidate{rawOut: rawOut, content: content, report: report, canonicalized: canonicalized, valid: true}
 }
 
 func (r *orchestratorRun) viewModel() string {

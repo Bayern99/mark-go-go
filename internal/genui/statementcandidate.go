@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/Bayern99/mark-go-go/internal/genuikit"
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
@@ -13,16 +14,17 @@ import (
 )
 
 const (
-	statementFaultFloor    = 2
-	statementFaultShare    = 10
-	maxExtraStateIssueIDs  = 3
-	maxExtraStateIDRunes   = 24
-	maxStateLintErrorRunes = 440
-	maxCalcIDRunes         = 36
-	maxCalcPathRunes       = 36
-	maxCalcDetailRunes     = 200
-	maxExtraCalcFailures   = 3
-	maxCalcErrorRunes      = 440
+	statementFaultFloor     = 2
+	statementFaultShare     = 10
+	maxExtraStateIssueIDs   = 3
+	maxExtraStateIDRunes    = 24
+	maxStateLintErrorRunes  = 440
+	maxCalcIDRunes          = 36
+	maxCalcPathRunes        = 36
+	maxCalcDetailRunes      = 200
+	maxExtraCalcFailures    = 3
+	maxCalcErrorRunes       = 440
+	maxSyntaxIssuesReported = 8
 )
 
 type viewMessage[Component any] struct {
@@ -84,8 +86,406 @@ type DegradedProperty struct {
 	Message   string `json:"message"`
 }
 
+type CandidateMetrics struct {
+	FormCount           int             `json:"formCount,omitempty"`
+	InteractiveCount    int             `json:"interactiveCount,omitempty"`
+	NoActionButtonCount int             `json:"noActionButtonCount,omitempty"`
+	SyntaxIssueCount    int             `json:"syntaxIssueCount,omitempty"`
+	ExecVerifyStats     ExecVerifyStats `json:"execVerifyStats,omitzero"`
+}
+
 type CandidateReport struct {
 	Degraded []DegradedProperty
+	CandidateMetrics
+}
+
+var statementCatalogComponents = sync.OnceValue(func() map[string]bool {
+	names := genuikit.ComponentNames()
+	set := make(map[string]bool, len(names))
+	for _, n := range names {
+		set[n] = true
+	}
+	return set
+})
+
+func isPureLayoutContainer(comp string) bool {
+	switch comp {
+	case "Col", "Row", "Box", "Grid", "Card", "Source", "Form", "Carousel":
+		return true
+	}
+	return false
+}
+
+func isInteractiveControlType(comp string) bool {
+	switch comp {
+	case "Input", "TextArea", "Select", "Checkbox", "Switch", "RadioGroup", "SegmentedControl", "Slider", "DatePicker", "Button", "IconButton", "Pressable", "Timer", "Flashcard":
+		return true
+	}
+	return false
+}
+
+func formatSyntaxIssueLine(iss openuilang.SyntaxIssue) string {
+	stmt := iss.StatementID
+	if stmt == "" {
+		stmt = "root"
+	}
+	stmt = clipCalcLabel(stmt, maxCalcIDRunes)
+	msg := strings.TrimSpace(iss.Message)
+	if iss.Opener != "" && !strings.Contains(msg, fmt.Sprintf("%q", iss.Opener)) {
+		msg = fmt.Sprintf("%s (opener %q)", msg, iss.Opener)
+	}
+	return fmt.Sprintf("[%s] line %d col %d: %s", stmt, iss.Line, iss.Column, msg)
+}
+
+func checkStatementSyntax(library *openuilang.Library, batches [][]string, program *openuilang.Program, base *BaseView) (int, error) {
+	var issues []openuilang.SyntaxIssue
+	incomplete := program != nil && program.Incomplete
+
+	if base != nil && base.statements && len(base.statementBatches) > 0 && hasStatementPrefix(batches, base.statementBatches) {
+		touched := map[string]bool{}
+		for _, batch := range batches[len(base.statementBatches):] {
+			batchText := strings.Join(batch, "\n")
+			issues = append(issues, openuilang.CheckSyntax(batchText)...)
+			for _, stmt := range batch {
+				for _, name := range openuilang.Names(stmt) {
+					touched[name] = true
+				}
+			}
+		}
+		baseText := ""
+		for _, batch := range base.statementBatches {
+			baseText = openuilang.Overlay(baseText, strings.Join(batch, "\n"))
+		}
+		baseProgram := library.Parse(baseText)
+		if baseProgram.Incomplete {
+			incomplete = false
+		}
+		baseIssueSet := map[openuilang.SyntaxIssue]bool{}
+		for _, iss := range baseProgram.SyntaxIssues() {
+			baseIssueSet[iss] = true
+		}
+		seen := make(map[openuilang.SyntaxIssue]bool, len(issues))
+		for _, iss := range issues {
+			seen[iss] = true
+		}
+		if program != nil {
+			for _, iss := range program.SyntaxIssues() {
+				if seen[iss] {
+					continue
+				}
+				if !touched[iss.StatementID] && baseIssueSet[iss] {
+					continue
+				}
+				seen[iss] = true
+				issues = append(issues, iss)
+			}
+		}
+	} else {
+		if len(batches) == 1 {
+			issues = openuilang.CheckSyntax(strings.Join(batches[0], "\n"))
+			if len(issues) == 0 && program != nil {
+				issues = program.SyntaxIssues()
+			}
+		} else {
+			seen := map[openuilang.SyntaxIssue]bool{}
+			for _, batch := range batches {
+				for _, iss := range openuilang.CheckSyntax(strings.Join(batch, "\n")) {
+					if !seen[iss] {
+						seen[iss] = true
+						issues = append(issues, iss)
+					}
+				}
+			}
+			if program != nil {
+				for _, iss := range program.SyntaxIssues() {
+					if !seen[iss] {
+						seen[iss] = true
+						issues = append(issues, iss)
+					}
+				}
+			}
+		}
+	}
+
+	if len(issues) == 0 && !incomplete {
+		return 0, nil
+	}
+	count := len(issues)
+	if count == 0 {
+		count = 1
+	}
+	firstStmt := "root"
+	if len(issues) > 0 && issues[0].StatementID != "" {
+		firstStmt = clipCalcLabel(issues[0].StatementID, maxCalcIDRunes)
+	}
+	var b strings.Builder
+	if len(issues) == 0 {
+		b.WriteString("Syntax error: [root] line 1 col 1: incomplete statement or unclosed expression.")
+	} else if len(issues) == 1 {
+		b.WriteString("Syntax error: ")
+		b.WriteString(formatSyntaxIssueLine(issues[0]))
+	} else {
+		fmt.Fprintf(&b, "Syntax error (%d issues):", len(issues))
+		limit := min(len(issues), maxSyntaxIssuesReported)
+		for i := 0; i < limit; i++ {
+			b.WriteByte('\n')
+			b.WriteString(formatSyntaxIssueLine(issues[i]))
+		}
+		if len(issues) > limit {
+			fmt.Fprintf(&b, "\n(+%d more syntax issues)", len(issues)-limit)
+		}
+	}
+	return count, newValidationError("INVALID_SYNTAX", b.String(), "/a2ui", firstStmt)
+}
+
+func hasRootStatement(text string, program *openuilang.Program) bool {
+	if slices.Contains(openuilang.Names(text), "root") {
+		return true
+	}
+	if program != nil {
+		for _, e := range program.Errors {
+			if e.Code == "no-root" && strings.Contains(e.Message, "root does not evaluate to a component") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasUnknownComponentError(errs []openuilang.Error) bool {
+	for _, e := range errs {
+		if e.Code == "unknown-component" {
+			return true
+		}
+	}
+	return false
+}
+
+func validateRenderableRoot(root *openuilang.Element, program *openuilang.Program) error {
+	if root == nil {
+		return newValidationError("EMPTY_VIEW", "The view evaluated to an empty or error-only root with no renderable catalog components.", "/a2ui", "root")
+	}
+	catalogSet := statementCatalogComponents()
+	hasAnyCatalog := false
+	hasNonContainerCatalog := false
+
+	seen := map[*openuilang.Element]bool{}
+	steps := 0
+	var walk func(value any)
+	walk = func(value any) {
+		if steps >= maxExecSnapshotNodes {
+			return
+		}
+		steps++
+		switch v := value.(type) {
+		case []any:
+			for _, item := range v {
+				if steps >= maxExecSnapshotNodes {
+					return
+				}
+				switch item.(type) {
+				case *openuilang.Element, []any:
+					walk(item)
+				}
+			}
+		case *openuilang.Element:
+			if v == nil || seen[v] {
+				return
+			}
+			seen[v] = true
+			if catalogSet[v.Type] {
+				hasAnyCatalog = true
+				if !isPureLayoutContainer(v.Type) {
+					hasNonContainerCatalog = true
+				}
+			}
+			if v.Props == nil {
+				return
+			}
+			switch v.Type {
+			case "Popover":
+				walk(propValue(v.Props, "trigger"))
+				walk(propValue(v.Props, "content"))
+			case "Flashcard":
+				walk(propValue(v.Props, "front"))
+				walk(propValue(v.Props, "back"))
+			case "List":
+				walk(propValue(v.Props, "items"))
+			case "Table":
+				walk(propValue(v.Props, "rows"))
+			case "Text":
+				textVal := propValue(v.Props, "text")
+				switch textVal.(type) {
+				case *openuilang.Element, []any:
+					walk(textVal)
+				}
+			default:
+				if children := propValue(v.Props, "children"); children != nil {
+					walk(children)
+				}
+			}
+		}
+	}
+
+	walk(root)
+	if !hasAnyCatalog {
+		return newValidationError("EMPTY_VIEW", "The view evaluated to an empty or error-only root with no renderable catalog components.", "/a2ui", "root")
+	}
+	if !hasNonContainerCatalog {
+		if program == nil || len(program.Unresolved) > 0 || hasUnknownComponentError(program.Errors) || len(program.Errors) == 0 {
+			return newValidationError("EMPTY_VIEW", "The view evaluated to an empty container with no renderable catalog components.", "/a2ui", "root")
+		}
+	}
+	return nil
+}
+
+func collectCandidateMetrics(root *openuilang.Element) CandidateMetrics {
+	var m CandidateMetrics
+	if root == nil {
+		return m
+	}
+	type metricVisitKey struct {
+		el               *openuilang.Element
+		inPopoverTrigger bool
+	}
+	seen := map[metricVisitKey]bool{}
+	seenForm := map[*openuilang.Element]bool{}
+	seenInteractive := map[*openuilang.Element]bool{}
+	seenNoAction := map[*openuilang.Element]bool{}
+	steps := 0
+
+	var walk func(value any, inPopoverTrigger bool)
+	walk = func(value any, inPopoverTrigger bool) {
+		if steps >= maxExecSnapshotNodes {
+			return
+		}
+		steps++
+		switch v := value.(type) {
+		case []any:
+			for _, item := range v {
+				if steps >= maxExecSnapshotNodes {
+					return
+				}
+				switch item.(type) {
+				case *openuilang.Element, []any:
+					walk(item, inPopoverTrigger)
+				}
+			}
+		case *openuilang.Element:
+			if v == nil {
+				return
+			}
+			vk := metricVisitKey{el: v, inPopoverTrigger: inPopoverTrigger}
+			if seen[vk] {
+				return
+			}
+			seen[vk] = true
+			if v.Type == "Form" && !seenForm[v] {
+				seenForm[v] = true
+				m.FormCount++
+			}
+			if isInteractiveControlType(v.Type) && !seenInteractive[v] {
+				seenInteractive[v] = true
+				m.InteractiveCount++
+			}
+			if isActionControlType(v.Type) && !inPopoverTrigger && !seenNoAction[v] {
+				disabled, _ := propValue(v.Props, "disabled").(bool)
+				if !disabled {
+					actVal := propValue(v.Props, "action")
+					noAct := actVal == nil
+					if !noAct {
+						if plan, ok := actVal.(*openuilang.ActionPlan); ok && (plan == nil || plan.Empty()) {
+							noAct = true
+						}
+					}
+					if noAct {
+						seenNoAction[v] = true
+						m.NoActionButtonCount++
+					}
+				}
+			}
+			if v.Props == nil {
+				return
+			}
+			switch v.Type {
+			case "Chart", "Svg", "G":
+				return
+			case "Popover":
+				walk(propValue(v.Props, "trigger"), true)
+				walk(propValue(v.Props, "content"), false)
+			case "Flashcard":
+				walk(propValue(v.Props, "front"), inPopoverTrigger)
+				walk(propValue(v.Props, "back"), inPopoverTrigger)
+			case "List":
+				walk(propValue(v.Props, "items"), inPopoverTrigger)
+			case "Table":
+				walk(propValue(v.Props, "rows"), inPopoverTrigger)
+			case "Text":
+				textVal := propValue(v.Props, "text")
+				switch textVal.(type) {
+				case *openuilang.Element, []any:
+					walk(textVal, inPopoverTrigger)
+				}
+			default:
+				if children := propValue(v.Props, "children"); children != nil {
+					walk(children, inPopoverTrigger)
+				}
+			}
+		}
+	}
+
+	walk(root, false)
+	return m
+}
+
+func appendExecVerifyDiagnostics(degraded []DegradedProperty, library *openuilang.Library, batches [][]string, program *openuilang.Program, base *BaseView) ([]DegradedProperty, ExecVerifyStats) {
+	candidates, stats := VerifyProgramExecution(program, library)
+	if len(candidates) == 0 {
+		return degraded, stats
+	}
+	if base != nil && base.statements && len(base.statementBatches) > 0 && library != nil && hasStatementPrefix(batches, base.statementBatches) {
+		touched := map[string]bool{}
+		for _, batch := range batches[len(base.statementBatches):] {
+			for _, stmt := range batch {
+				for _, name := range openuilang.Names(stmt) {
+					touched[name] = true
+				}
+			}
+		}
+		baseText := ""
+		for _, batch := range base.statementBatches {
+			baseText = openuilang.Overlay(baseText, strings.Join(batch, "\n"))
+		}
+		baseProgram := library.Parse(baseText)
+		baseDiags, _ := VerifyProgramExecution(baseProgram, library)
+		baseSet := map[DegradedProperty]struct{}{}
+		for _, d := range baseDiags {
+			baseSet[d] = struct{}{}
+		}
+		filtered := make([]DegradedProperty, 0, len(candidates))
+		for _, d := range candidates {
+			if _, existed := baseSet[d]; existed && !touched[d.Statement] {
+				continue
+			}
+			filtered = append(filtered, d)
+		}
+		candidates = filtered
+	}
+	if len(candidates) == 0 {
+		return degraded, stats
+	}
+	seenDiag := make(map[DegradedProperty]struct{}, len(degraded))
+	for _, item := range degraded {
+		seenDiag[item] = struct{}{}
+	}
+	for _, d := range candidates {
+		if _, dup := seenDiag[d]; dup {
+			continue
+		}
+		seenDiag[d] = struct{}{}
+		degraded = append(degraded, d)
+	}
+	return degraded, stats
 }
 
 func validateStatementCandidate(raw []byte, base *BaseView) (CandidateReport, error) {
@@ -107,10 +507,17 @@ func validateStatementCandidate(raw []byte, base *BaseView) (CandidateReport, er
 	}
 	count := len(openuilang.Names(text))
 	program := library.Parse(text)
+	if syntaxCount, syntaxErr := checkStatementSyntax(library, view.Statements, program, base); syntaxErr != nil {
+		report.SyntaxIssueCount = syntaxCount
+		return report, syntaxErr
+	}
 	session := openuilang.NewSession()
 	session.Load(program)
 	root, problems, callFailures := session.RenderWithDiagnostics()
 	if root == nil {
+		if hasRootStatement(text, program) {
+			return report, newValidationError("EMPTY_VIEW", "The view evaluated to an empty or error-only root with no renderable catalog components.", "/a2ui", "root")
+		}
 		return report, newValidationError("NO_ROOT", "The view has no root statement, such as root = Col([...]).", "/a2ui/0/createSurface/components", "")
 	}
 	if err := checkCalculationFailures(library, view.Statements, callFailures, base); err != nil {
@@ -129,6 +536,9 @@ func validateStatementCandidate(raw []byte, base *BaseView) (CandidateReport, er
 	}
 	if allowed := max(statementFaultFloor, count/statementFaultShare); len(faults) > allowed {
 		return report, newValidationError("TOO_MANY_FAULTS", fmt.Sprintf("The view has %d faulty statements, more than the %d it may have. The first are: %s.", len(faults), allowed, strings.Join(faults[:min(3, len(faults))], "; ")), "/a2ui", "")
+	}
+	if err := validateRenderableRoot(root, program); err != nil {
+		return report, err
 	}
 	var missing error
 	eachSourceID(root, map[*openuilang.Element]bool{}, func(id string) {
@@ -150,8 +560,10 @@ func validateStatementCandidate(raw []byte, base *BaseView) (CandidateReport, er
 			report.Degraded = append(report.Degraded, property)
 		}
 	}
+	report.CandidateMetrics = collectCandidateMetrics(root)
 	report.Degraded = appendControlValueDiagnostics(report.Degraded, root, session)
 	report.Degraded = appendWiringDiagnosticsWithBatches(report.Degraded, library, view.Statements, program, root, base)
+	report.Degraded, report.ExecVerifyStats = appendExecVerifyDiagnostics(report.Degraded, library, view.Statements, program, base)
 	return report, nil
 }
 

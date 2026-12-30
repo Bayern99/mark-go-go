@@ -180,6 +180,10 @@ func problemValueOf(value any) problemValue {
 	}
 }
 
+func sameComparableProblemValue(a, b problemValue) bool {
+	return a.kind != problemValOther && a == b
+}
+
 func fieldValidationValue(e *openuilang.Element, b bound) (val any, isDate bool, supported bool) {
 	if e == nil {
 		return nil, false, false
@@ -841,13 +845,14 @@ func (r *Reading) settle() {
 		if !hasPlan {
 			continue
 		}
+		before := r.captureSetTargets(plan)
 		for _, event := range r.surface.Session.Trigger(press.label, press.form, plan) {
 			if address, _ := event.Params.Values["url"].(string); event.Type == "open_url" && webAddress(address) && c != nil {
 				c.OpenURL(address)
 			}
 		}
 		r.changed = true
-		r.clearActionInvalidations(plan)
+		r.clearActionInvalidationsFrom(plan, before)
 	}
 	if r.changed {
 		r.changed = false
@@ -859,17 +864,74 @@ func (r *Reading) settle() {
 	}
 }
 
+type setTargetSnapshot struct {
+	value    problemValue
+	pristine bool
+}
+
+func (r *Reading) captureSetTargets(plan *openuilang.ActionPlan) map[string]setTargetSnapshot {
+	if plan == nil || r.surface == nil || r.surface.Session == nil {
+		return nil
+	}
+	if len(r.problems) == 0 && len(r.invalidations) == 0 {
+		return nil
+	}
+	var snap map[string]setTargetSnapshot
+	for _, step := range plan.Steps {
+		if step.Type == "run" && step.RefType == "mutation" {
+			break
+		}
+		if step.Type != "set" || step.Target == "" {
+			continue
+		}
+		if _, exists := snap[step.Target]; exists {
+			continue
+		}
+		if snap == nil {
+			snap = map[string]setTargetSnapshot{}
+		}
+		val, _ := r.surface.Session.Get(step.Target)
+		snap[step.Target] = setTargetSnapshot{
+			value:    problemValueOf(val),
+			pristine: r.surface.Session.IsPristine(step.Target),
+		}
+	}
+	return snap
+}
+
 func (r *Reading) clearActionInvalidations(plan *openuilang.ActionPlan) {
+	r.clearActionInvalidationsFrom(plan, nil)
+}
+
+func (r *Reading) clearActionInvalidationsFrom(plan *openuilang.ActionPlan, before map[string]setTargetSnapshot) {
 	if plan == nil {
 		return
 	}
 	for _, step := range plan.Steps {
 		switch step.Type {
+		case "run":
+			if step.RefType == "mutation" {
+				return
+			}
 		case "set":
-			if r.invalidations != nil {
+			if step.Target == "" {
+				continue
+			}
+			prev, hasPrev := before[step.Target]
+			wrote := true
+			valueChanged := true
+			if hasPrev && r.surface != nil && r.surface.Session != nil {
+				val, _ := r.surface.Session.Get(step.Target)
+				cur := problemValueOf(val)
+				wrote = !prev.pristine || !r.surface.Session.IsPristine(step.Target)
+				valueChanged = !sameComparableProblemValue(prev.value, cur)
+			}
+			if r.invalidations != nil && wrote {
 				delete(r.invalidations, step.Target)
 			}
-			r.clearTargetProblems(step.Target)
+			if wrote && valueChanged {
+				r.clearTargetProblems(step.Target)
+			}
 		case "reset":
 			for _, target := range step.Targets {
 				if r.invalidations != nil {

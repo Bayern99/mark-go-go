@@ -227,6 +227,18 @@ func paramIndex(params []paramDef, name string) int {
 }
 
 func validBuiltinActionShape(n *node, resolve func(*node) *node) bool {
+	args := n.args
+	if hasNamedArgs(args) {
+		def := builtinCalls[n.name]
+		if def == nil {
+			return false
+		}
+		mapped, bindErrs, excessPos := bindCallArgs(n.name, args, def.params)
+		if len(bindErrs) > 0 || excessPos > 0 {
+			return false
+		}
+		args = packPositionalArgs(mapped, def.params)
+	}
 	resolveArg := func(a *node) *node {
 		if a != nil && resolve != nil {
 			return resolve(a)
@@ -235,16 +247,16 @@ func validBuiltinActionShape(n *node, resolve func(*node) *node) bool {
 	}
 	switch n.name {
 	case "Set":
-		if len(n.args) != 2 || n.args[1] == nil {
+		if len(args) != 2 || args[1] == nil {
 			return false
 		}
-		target := resolveArg(n.args[0])
+		target := resolveArg(args[0])
 		return target != nil && target.k == kStateRef
 	case "Reset":
-		if len(n.args) == 0 {
+		if len(args) == 0 {
 			return false
 		}
-		for _, a := range n.args {
+		for _, a := range args {
 			target := resolveArg(a)
 			if target == nil || target.k != kStateRef {
 				return false
@@ -252,15 +264,15 @@ func validBuiltinActionShape(n *node, resolve func(*node) *node) bool {
 		}
 		return true
 	case "Run":
-		if len(n.args) != 1 {
+		if len(args) != 1 {
 			return false
 		}
-		target := resolveArg(n.args[0])
+		target := resolveArg(args[0])
 		return target != nil && target.k == kRuntimeRef
 	case "OpenUrl":
-		return len(n.args) == 1
+		return len(args) == 1
 	case "ToAssistant":
-		return len(n.args) >= 1 && len(n.args) <= 2
+		return len(args) >= 1 && len(args) <= 2
 	}
 	return true
 }

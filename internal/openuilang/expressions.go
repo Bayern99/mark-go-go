@@ -29,13 +29,18 @@ var infix = map[tokenKind]struct {
 const maxExpressionDepth = 200
 
 type expressionParser struct {
-	tokens []token
-	pos    int
-	depth  int
+	tokens    []token
+	pos       int
+	depth     int
+	namedArgs bool
 }
 
 func parseExpression(tokens []token) *node {
-	p := &expressionParser{tokens: tokens}
+	return parseExpressionWith(tokens, false)
+}
+
+func parseExpressionWith(tokens []token, namedArgs bool) *node {
+	p := &expressionParser{tokens: tokens, namedArgs: namedArgs}
 	return p.expr(0)
 }
 
@@ -165,10 +170,32 @@ func (p *expressionParser) list(end tokenKind) []*node {
 	return out
 }
 
+func (p *expressionParser) callArgs() []*node {
+	out := []*node{}
+	for p.cur().t != tRParen && p.cur().t != tEOF {
+		if p.namedArgs && p.cur().t == tIdent && p.next() == tColon {
+			key := p.cur().s
+			p.pos += 2
+			var val *node
+			if p.cur().t == tComma || p.cur().t == tRParen || p.cur().t == tEOF {
+				val = &node{k: kNull}
+			} else {
+				val = p.expr(0)
+			}
+			out = append(out, &node{k: kNamedArg, name: key, a: val})
+		} else {
+			out = append(out, p.expr(0))
+		}
+		p.eat(tComma)
+	}
+	p.eat(tRParen)
+	return out
+}
+
 func (p *expressionParser) call(fn bool) *node {
 	name := p.cur().s
 	p.pos += 2
-	return &node{k: kComp, name: name, args: p.list(tRParen), fn: fn}
+	return &node{k: kComp, name: name, args: p.callArgs(), fn: fn}
 }
 
 func (p *expressionParser) infix(left *node) *node {

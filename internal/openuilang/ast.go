@@ -22,6 +22,7 @@ const (
 	kMember
 	kIndex
 	kAssign
+	kNamedArg
 )
 
 type objEntry struct {

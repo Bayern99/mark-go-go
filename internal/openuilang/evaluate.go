@@ -231,6 +231,8 @@ func (c *evalContext) evaluate(n *node, withSchema bool) any {
 		return nil
 	case kAssign:
 		return &Binding{Target: n.name, expr: n.a, locals: c.locals}
+	case kNamedArg:
+		return c.evaluate(n.a, withSchema)
 	}
 	return nil
 }
@@ -706,7 +708,7 @@ func substituteShared(lib *Library, n *node, name string, value *node, done map[
 		out := *n
 		out.a, out.b = a, b
 		return &out
-	case kUnaryOp, kAssign:
+	case kUnaryOp, kAssign, kNamedArg:
 		a := sub(n.a)
 		if a == n.a {
 			return n

@@ -35,6 +35,7 @@ type Library struct {
 	actionOnly     map[string]bool
 	submitActions  map[string]bool
 	whereFunctions map[string]bool
+	namedArgs      bool
 }
 
 func builtinCall(kind string, lazy bool, names ...string) *callDef {
@@ -195,6 +196,8 @@ func (l *Library) RegisterWhereFunction(name string) {
 		},
 	}
 }
+
+func (l *Library) EnableNamedArgs() { l.namedArgs = true }
 
 func (l *Library) isWhereCall(name string) bool {
 	return l != nil && l.whereFunctions[name]

@@ -35,6 +35,7 @@ func NewLibrary(env Environment) (*openuilang.Library, error) {
 	env.register(library)
 	library.RegisterSubmitAction("Submit")
 	library.RegisterWhereFunction("Where")
+	library.EnableNamedArgs()
 	return library, nil
 }
 

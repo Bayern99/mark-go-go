@@ -86,12 +86,13 @@ func tokenize(src string) []token {
 		return 0
 	}
 	pair := func(single, double tokenKind) {
+		start := i
 		if at(i+1) == '=' {
-			tokens = append(tokens, token{t: double})
+			tokens = append(tokens, token{t: double, start: start})
 			i += 2
 			return
 		}
-		tokens = append(tokens, token{t: single})
+		tokens = append(tokens, token{t: single, start: start})
 		i++
 	}
 	for i < n {
@@ -108,7 +109,7 @@ func tokenize(src string) []token {
 			continue
 		}
 		if kind, ok := punctuation[c]; ok {
-			tokens = append(tokens, token{t: kind})
+			tokens = append(tokens, token{t: kind, start: i})
 			i++
 			continue
 		}
@@ -126,11 +127,12 @@ func tokenize(src string) []token {
 			pair(tLess, tLessEq)
 			continue
 		case '&', '|':
+			start := i
 			kind := tAnd
 			if c == '|' {
 				kind = tOr
 			}
-			tokens = append(tokens, token{t: kind})
+			tokens = append(tokens, token{t: kind, start: start})
 			if at(i+1) == c {
 				i++
 			}
@@ -148,7 +150,7 @@ func tokenize(src string) []token {
 				}
 				continue
 			}
-			tokens = append(tokens, token{t: tSlash})
+			tokens = append(tokens, token{t: tSlash, start: i})
 			i++
 			continue
 		case '"':
@@ -210,7 +212,7 @@ func tokenize(src string) []token {
 			continue
 		}
 		if c == '-' && (afterValue(tokens) || !isDigit(at(i+1))) {
-			tokens = append(tokens, token{t: tMinus})
+			tokens = append(tokens, token{t: tMinus, start: i})
 			i++
 			continue
 		}
@@ -241,7 +243,7 @@ func tokenize(src string) []token {
 			if err != nil && !math.IsInf(value, 0) {
 				value = math.NaN()
 			}
-			tokens = append(tokens, token{t: tNum, n: value})
+			tokens = append(tokens, token{t: tNum, n: value, start: start})
 			continue
 		}
 		if (c == '$' || c == '@') && isAlpha(at(i+1)) {
@@ -253,7 +255,7 @@ func tokenize(src string) []token {
 			if c == '$' {
 				tokens = append(tokens, token{t: tStateVar, s: src[start:i], start: start})
 			} else {
-				tokens = append(tokens, token{t: tBuiltinCall, s: src[start+1 : i]})
+				tokens = append(tokens, token{t: tBuiltinCall, s: src[start+1 : i], start: start})
 			}
 			continue
 		}
@@ -265,11 +267,11 @@ func tokenize(src string) []token {
 			word := src[start:i]
 			switch word {
 			case "true":
-				tokens = append(tokens, token{t: tTrue})
+				tokens = append(tokens, token{t: tTrue, start: start})
 			case "false":
-				tokens = append(tokens, token{t: tFalse})
+				tokens = append(tokens, token{t: tFalse, start: start})
 			case "null":
-				tokens = append(tokens, token{t: tNull})
+				tokens = append(tokens, token{t: tNull, start: start})
 			default:
 				kind := tIdent
 				if c >= 'A' && c <= 'Z' {

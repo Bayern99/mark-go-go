@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func loadWiringTestLibrary(t *testing.T) *Library {
@@ -63,7 +64,21 @@ func loadWiringTestLibrary(t *testing.T) *Library {
 					"type": "object",
 					"properties": {
 						"value": {},
-						"label": {"type": "string"}
+						"label": {"type": "string"},
+						"type": {"type": "string"},
+						"placeholder": {"type": "string"},
+						"rules": {"type": "object"}
+					},
+					"required": ["value"]
+				},
+				"TextArea": {
+					"type": "object",
+					"properties": {
+						"value": {},
+						"label": {"type": "string"},
+						"placeholder": {"type": "string"},
+						"rows": {"type": "number"},
+						"rules": {"type": "object"}
 					},
 					"required": ["value"]
 				},
@@ -71,7 +86,8 @@ func loadWiringTestLibrary(t *testing.T) *Library {
 					"type": "object",
 					"properties": {
 						"checked": {},
-						"label": {"type": "string"}
+						"label": {"type": "string"},
+						"rules": {"type": "object"}
 					},
 					"required": ["checked", "label"]
 				},
@@ -80,9 +96,20 @@ func loadWiringTestLibrary(t *testing.T) *Library {
 					"properties": {
 						"value": {},
 						"options": {"type": "array"},
-						"label": {"type": "string"}
+						"label": {"type": "string"},
+						"rules": {"type": "object"}
 					},
 					"required": ["value", "options"]
+				},
+				"Slider": {
+					"type": "object",
+					"properties": {
+						"value": {},
+						"min": {"type": "number"},
+						"max": {"type": "number"},
+						"label": {"type": "string"}
+					},
+					"required": ["value", "min", "max"]
 				},
 				"ActionExpression": {"type": "object"}
 			},
@@ -96,6 +123,14 @@ func loadWiringTestLibrary(t *testing.T) *Library {
 					"returns": {"type": "array"}
 				},
 				"Append": {
+					"params": {
+						"type": "object",
+						"properties": {"list": {"type": "array"}, "item": {}},
+						"required": ["list", "item"]
+					},
+					"returns": {"type": "array"}
+				},
+				"Prepend": {
 					"params": {
 						"type": "object",
 						"properties": {"list": {"type": "array"}, "item": {}},
@@ -122,9 +157,11 @@ func loadWiringTestLibrary(t *testing.T) *Library {
 			}
 		},
 		"components": {
-			"Input": {"signature": "Input(value: $binding<string>, label?: string)"},
-			"Checkbox": {"signature": "Checkbox(checked: $binding<boolean>, label: string)"},
-			"Select": {"signature": "Select(value: $binding<string>, options: Option[], label?: string)"}
+			"Input": {"signature": "Input(value: $binding<string>, label?: string, type?: string, placeholder?: string, rules?: Rules)"},
+			"TextArea": {"signature": "TextArea(value: $binding<string>, label?: string, placeholder?: string, rows?: number, rules?: Rules)"},
+			"Checkbox": {"signature": "Checkbox(checked: $binding<boolean>, label: string, rules?: Rules)"},
+			"Select": {"signature": "Select(value: $binding<string>, options: Option[], label?: string, rules?: Rules)"},
+			"Slider": {"signature": "Slider(value: $binding<number>, min: number, max: number, label?: string)"}
 		}
 	}`
 	lib, err := LoadLibrary([]byte(spec))
@@ -133,6 +170,7 @@ func loadWiringTestLibrary(t *testing.T) *Library {
 	}
 	lib.RegisterFunction("Toggle", func(args *Object) (any, error) { return []any{}, nil })
 	lib.RegisterFunction("Append", func(args *Object) (any, error) { return []any{}, nil })
+	lib.RegisterFunction("Prepend", func(args *Object) (any, error) { return []any{}, nil })
 	lib.RegisterFunction("Includes", func(args *Object) (any, error) { return false, nil })
 	lib.RegisterFunction("Trim", func(args *Object) (any, error) {
 		s, _ := args.Get("text")
@@ -140,6 +178,7 @@ func loadWiringTestLibrary(t *testing.T) *Library {
 	})
 	lib.RegisterSubmitAction("Submit")
 	lib.RegisterWhereFunction("Where")
+	lib.EnableNamedArgs()
 	return lib
 }
 
@@ -514,4 +553,236 @@ func TestAnalyzeWiringUnresolvedRefsPerStatementAndSeparateBudgets(t *testing.T)
 			t.Fatalf("expected 0 NonActionProps, got %+v", report.NonActionProps)
 		}
 	})
+}
+
+func TestAnalyzeWiringBoundInSubmittedFormAndUnruledSubmitForms(t *testing.T) {
+	lib := loadWiringTestLibrary(t)
+	src := `$loginEmail = ""
+$loginPass = ""
+$remember = false
+$signedIn = false
+$deadEmail = ""
+$deadFlag = false
+$outsideInput = ""
+$unruledName = ""
+$unruledBio = ""
+$unruledDone = false
+$ruledNote = ""
+$ruledDone = false
+loginForm = Form([
+	Input($loginEmail, "Email", rules: {required: true, email: true}),
+	Input($loginPass, "Password", rules: {required: true}),
+	Checkbox($remember, "Remember me"),
+	Button("Sign in", @Submit(@Set($signedIn, true)))
+])
+deadForm = Form([
+	Input($deadEmail, "Dead Email", rules: {required: true}),
+	Button("Dead Submit", @Submit(@Set($deadFlag, true)))
+])
+unruledForm = Form([
+	Input($unruledName, "Name"),
+	TextArea($unruledBio, "Bio", rules: {}),
+	Button("Save", @Submit(@Set($unruledDone, true)))
+])
+noSubmitForm = Form([
+	Input($ruledNote, "Note"),
+	Button("Draft", @Set($ruledDone, true))
+])
+root = Col([
+	loginForm,
+	deadForm,
+	unruledForm,
+	noSubmitForm,
+	Input($outsideInput, "Outside"),
+	Text($signedIn ? "Welcome" : "Sign in"),
+	Text($unruledDone ? "Saved" : "Idle"),
+	Text($ruledDone ? "Drafted" : "None")
+])`
+	prog := lib.Parse(src)
+	if len(prog.Errors) != 0 {
+		t.Fatalf("unexpected parse errors: %+v", prog.Errors)
+	}
+	report := prog.AnalyzeWiring()
+
+	if !report.StateVars["$loginEmail"].BoundInSubmittedForm || report.StateVars["$loginEmail"].ReadInContent {
+		t.Fatalf("$loginEmail = %+v, want BoundInSubmittedForm=true ReadInContent=false", report.StateVars["$loginEmail"])
+	}
+	if !report.StateVars["$loginPass"].BoundInSubmittedForm || report.StateVars["$loginPass"].ReadInContent {
+		t.Fatalf("$loginPass = %+v, want BoundInSubmittedForm=true ReadInContent=false", report.StateVars["$loginPass"])
+	}
+	if !report.StateVars["$remember"].BoundInSubmittedForm {
+		t.Fatalf("$remember must be BoundInSubmittedForm=true: %+v", report.StateVars["$remember"])
+	}
+	if report.StateVars["$deadEmail"].BoundInSubmittedForm {
+		t.Fatalf("$deadEmail in form with non-live submit must have BoundInSubmittedForm=false: %+v", report.StateVars["$deadEmail"])
+	}
+	if report.StateVars["$outsideInput"].BoundInSubmittedForm {
+		t.Fatalf("$outsideInput outside form must have BoundInSubmittedForm=false: %+v", report.StateVars["$outsideInput"])
+	}
+	if report.StateVars["$ruledNote"].BoundInSubmittedForm {
+		t.Fatalf("$ruledNote in form without @Submit must have BoundInSubmittedForm=false: %+v", report.StateVars["$ruledNote"])
+	}
+
+	wantUnruled := []UnruledSubmitForm{{StatementID: "unruledForm", InputCount: 2}}
+	if !reflect.DeepEqual(report.UnruledSubmitForms, wantUnruled) {
+		t.Fatalf("UnruledSubmitForms = %+v, want %+v", report.UnruledSubmitForms, wantUnruled)
+	}
+}
+
+func TestAnalyzeWiringActionHazards(t *testing.T) {
+	lib := loadWiringTestLibrary(t)
+	src := `$pinned = []
+$notice = ""
+$flags = []
+$flagMsg = ""
+$tasks = [{id: "t1", title: "One"}]
+$selectedId = "t1"
+$prepList = []
+$prepSel = ""
+$goodList = []
+$goodSel = ""
+badToggleBtn = Button("Pin", Action([
+	@Set($pinned, @Toggle($pinned, "item1")),
+	@Set($notice, @Includes($pinned, "item1") ? "Unpinned item1" : "Pinned item1")
+]))
+goodToggleBtn = Button("Alerts", Action([
+	@Set($flags, @Toggle($flags, "alerts")),
+	@Set($flagMsg, @Includes($flags, "alerts") ? "Alerts enabled" : "Alerts disabled")
+]))
+badAppendBtn = Button("Add Task", Action([
+	@Set($tasks, @Append($tasks, {id: "t" + (@Count($tasks) + 1), title: "New"})),
+	@Set($selectedId, "t" + (@Count($tasks) + 1))
+]))
+badPrependBtn = Button("Prepend", Action([
+	@Set($prepList, @Prepend($prepList, {id: 1 + @Count($prepList)})),
+	@Set($prepSel, "p" + (@Count($prepList) + 1))
+]))
+goodAppendBtn = Button("Good Add", Action([
+	@Set($goodList, @Append($goodList, {id: "g" + (@Count($goodList) + 1)})),
+	@Set($goodSel, "g" + @Count($goodList))
+]))
+root = Col([
+	badToggleBtn,
+	goodToggleBtn,
+	badAppendBtn,
+	badPrependBtn,
+	goodAppendBtn,
+	Text($notice),
+	Text($flagMsg),
+	Text($selectedId),
+	Text($prepSel),
+	Text($goodSel)
+])`
+	prog := lib.Parse(src)
+	if len(prog.Errors) != 0 {
+		t.Fatalf("unexpected parse errors: %+v", prog.Errors)
+	}
+	report := prog.AnalyzeWiring()
+
+	type hazardKey struct {
+		kind ActionHazardKind
+		stmt string
+		v    string
+	}
+	var got []hazardKey
+	for _, h := range report.ActionHazards {
+		got = append(got, hazardKey{h.Kind, h.StatementID, h.StateVar})
+	}
+	want := []hazardKey{
+		{ActionHazardToggleNoticeInversion, "badToggleBtn", "$pinned"},
+		{ActionHazardPostMutateCountPlusOne, "badAppendBtn", "$tasks"},
+		{ActionHazardPostMutateCountPlusOne, "badPrependBtn", "$prepList"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ActionHazards = %+v, want %+v (full: %+v)", got, want, report.ActionHazards)
+	}
+}
+
+func TestAnalyzeWiringConditionalNullActionButtonsAndUnknownComponents(t *testing.T) {
+	lib := loadWiringTestLibrary(t)
+	src := `$ready = false
+$x = 0
+actRef = $ready ? @Set($x, 1) : null
+badCard = FakeWidget("boom")
+orphanFake = OrphanFake("ignored")
+root = Col([
+	Button("NoDisabled", $ready ? @Set($x, 1) : null),
+	Button("ReversedNull", $ready ? null : @Set($x, 1)),
+	Button("FromRef", actRef),
+	Button("HasDisabledNamed", $ready ? @Set($x, 1) : null, disabled: !$ready),
+	Button("HasDisabledPos", $ready ? @Set($x, 1) : null, null, null, !$ready),
+	Button("BothNonNull", $ready ? @Set($x, 1) : @Set($x, 2)),
+	IconButton("trash", $ready ? @Set($x, 0) : null, "Delete"),
+	badCard,
+	Text($x)
+])`
+	prog := lib.Parse(src)
+	report := prog.AnalyzeWiring()
+
+	wantButtons := []ConditionalNullActionButton{
+		{StatementID: "root", Component: "Button", Label: "NoDisabled"},
+		{StatementID: "root", Component: "Button", Label: "ReversedNull"},
+		{StatementID: "root", Component: "Button", Label: "FromRef"},
+		{StatementID: "root", Component: "IconButton", Label: "Delete"},
+	}
+	if !reflect.DeepEqual(report.ConditionalNullActionButtons, wantButtons) {
+		t.Fatalf("ConditionalNullActionButtons = %+v, want %+v", report.ConditionalNullActionButtons, wantButtons)
+	}
+
+	wantUnknown := []UnknownComponentRef{
+		{StatementID: "badCard", Name: "FakeWidget"},
+	}
+	if !reflect.DeepEqual(report.UnknownComponents, wantUnknown) {
+		t.Fatalf("UnknownComponents = %+v, want %+v", report.UnknownComponents, wantUnknown)
+	}
+}
+
+func TestAnalyzeWiringV3DAGBlowupResistance(t *testing.T) {
+	lib := loadWiringTestLibrary(t)
+	var b strings.Builder
+	b.WriteString("$field = \"\"\n")
+	b.WriteString("$submitted = false\n")
+	b.WriteString("$list = []\n")
+	b.WriteString("$sel = \"\"\n")
+	b.WriteString("f0 = Input($field, \"Field\")\n")
+	for i := 1; i <= 25; i++ {
+		fmt.Fprintf(&b, "f%d = Col([f%d, f%d])\n", i, i-1, i-1)
+	}
+	b.WriteString("e0 = 1\n")
+	for i := 1; i <= 25; i++ {
+		fmt.Fprintf(&b, "e%d = e%d + e%d\n", i, i-1, i-1)
+	}
+	b.WriteString("a0 = @Set($submitted, true)\n")
+	for i := 1; i <= 25; i++ {
+		fmt.Fprintf(&b, "a%d = $submitted ? a%d : a%d\n", i, i-1, i-1)
+	}
+	b.WriteString(`form = Form([f25, Button("Submit", @Submit(a25))])
+act = Button("Add", Action([
+	@Set($list, @Append($list, {id: @Count($list) + 1})),
+	@Set($sel, e25 + (@Count($list) + 1))
+]))
+root = Col([form, act, Text($submitted ? $sel : "")])
+`)
+	prog := lib.Parse(b.String())
+	if len(prog.Errors) != 0 {
+		t.Fatalf("unexpected parse errors: %+v", prog.Errors)
+	}
+	start := time.Now()
+	report := prog.AnalyzeWiring()
+	elapsed := time.Since(start)
+	if elapsed > 50*time.Millisecond {
+		t.Fatalf("AnalyzeWiring took %v on 2^25 DAG, expected fast completion", elapsed)
+	}
+	if report.BudgetExceeded || report.ActionBudgetExceeded {
+		t.Fatalf("2^25 DAG should complete without exceeding budget: general=%v action=%v", report.BudgetExceeded, report.ActionBudgetExceeded)
+	}
+	if !report.StateVars["$field"].BoundInSubmittedForm {
+		t.Fatalf("expected $field BoundInSubmittedForm=true across 2^25 DAG")
+	}
+	if len(report.UnruledSubmitForms) != 1 || report.UnruledSubmitForms[0].StatementID != "form" {
+		t.Fatalf("expected unruled form detected across 2^25 DAG, got %+v", report.UnruledSubmitForms)
+	}
+	if len(report.ActionHazards) != 1 || report.ActionHazards[0].Kind != ActionHazardPostMutateCountPlusOne {
+		t.Fatalf("expected ActionHazardPostMutateCountPlusOne across 2^25 DAG, got %+v", report.ActionHazards)
+	}
 }

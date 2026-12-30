@@ -1,8 +1,15 @@
 package openuilang
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
-const maxWiringBudget = 200_000
+const (
+	maxWiringBudget  = 200_000
+	maxFormInputCap  = 1_000_000
+	maxASTMatchDepth = 32
+)
 
 type BoundControlSite struct {
 	StatementID string
@@ -12,11 +19,12 @@ type BoundControlSite struct {
 }
 
 type StateVarUsage struct {
-	BoundControls       []BoundControlSite
-	WrittenByAction     bool
-	ReadInContent       bool
-	ReadInSelfStyleOnly bool
-	WriteSites          []string
+	BoundControls        []BoundControlSite
+	WrittenByAction      bool
+	ReadInContent        bool
+	ReadInSelfStyleOnly  bool
+	BoundInSubmittedForm bool
+	WriteSites           []string
 }
 
 type OrphanComponent struct {
@@ -37,25 +45,83 @@ type UnresolvedRef struct {
 	Name        string
 }
 
+type ActionHazardKind string
+
+const (
+	ActionHazardToggleNoticeInversion  ActionHazardKind = "toggle-notice-inversion"
+	ActionHazardPostMutateCountPlusOne ActionHazardKind = "post-mutate-count-plus-one"
+)
+
+type ActionHazard struct {
+	Kind        ActionHazardKind
+	StatementID string
+	StateVar    string
+	Message     string
+}
+
+type UnruledSubmitForm struct {
+	StatementID string
+	InputCount  int
+}
+
+type ConditionalNullActionButton struct {
+	StatementID string
+	Component   string
+	Label       string
+}
+
+type UnknownComponentRef struct {
+	StatementID string
+	Name        string
+}
+
 type WiringReport struct {
-	DeclaredState        []string
-	StateVars            map[string]StateVarUsage
-	OrphanComponents     []OrphanComponent
-	NonActionProps       []ActionPropIssue
-	VerticalFlexBoxes    []string
-	UnresolvedRefs       []UnresolvedRef
-	BudgetExceeded       bool
-	ActionBudgetExceeded bool
+	DeclaredState                []string
+	StateVars                    map[string]StateVarUsage
+	OrphanComponents             []OrphanComponent
+	NonActionProps               []ActionPropIssue
+	VerticalFlexBoxes            []string
+	UnresolvedRefs               []UnresolvedRef
+	ActionHazards                []ActionHazard
+	UnruledSubmitForms           []UnruledSubmitForm
+	ConditionalNullActionButtons []ConditionalNullActionButton
+	UnknownComponents            []UnknownComponentRef
+	BudgetExceeded               bool
+	ActionBudgetExceeded         bool
 }
 
 type stateUsageAcc struct {
-	boundControls   []BoundControlSite
-	seenBound       map[BoundControlSite]bool
-	writtenByAction bool
-	readInContent   bool
-	readInSelfStyle bool
-	writeSites      []string
-	seenWriteSite   map[string]bool
+	boundControls        []BoundControlSite
+	seenBound            map[BoundControlSite]bool
+	writtenByAction      bool
+	readInContent        bool
+	readInSelfStyle      bool
+	boundInSubmittedForm bool
+	writeSites           []string
+	seenWriteSite        map[string]bool
+}
+
+type formSubmitScan struct {
+	hasSubmit bool
+	targets   map[string]bool
+}
+
+type formSubtreeSummary struct {
+	boundEditableVars map[string]bool
+	submitTargets     map[string]bool
+	inputCount        int
+	hasRules          bool
+	hasSubmit         bool
+}
+
+type recordedForm struct {
+	stmtID  string
+	summary *formSubtreeSummary
+}
+
+type resolvedArg struct {
+	paramName string
+	value     *node
 }
 
 type actionCheckKey struct {
@@ -111,6 +177,19 @@ type wiringAnalyzer struct {
 	seenNonAction        map[ActionPropIssue]bool
 	verticalFlexBoxes    []string
 	seenVertFlex         map[string]bool
+	actionHazards        []ActionHazard
+	seenActionHazard     map[ActionHazard]bool
+	checkedActionHazard  map[*node]bool
+	condNullButtons      []ConditionalNullActionButton
+	seenCondNullBtn      map[ConditionalNullActionButton]bool
+	recordedForms        []recordedForm
+	seenFormNode         map[*node]bool
+	stmtFormSummary      map[string]*formSubtreeSummary
+	activeFormSummary    map[string]bool
+	stmtSubmitScan       map[string]formSubmitScan
+	activeSubmitScan     map[string]bool
+	stmtWriteTargets     map[string]map[string]bool
+	activeWriteTargets   map[string]bool
 }
 
 func (p *Program) AnalyzeWiring() WiringReport {
@@ -146,6 +225,16 @@ func (p *Program) AnalyzeWiring() WiringReport {
 		activeComponent:      map[string]bool{},
 		seenNonAction:        map[ActionPropIssue]bool{},
 		seenVertFlex:         map[string]bool{},
+		seenActionHazard:     map[ActionHazard]bool{},
+		checkedActionHazard:  map[*node]bool{},
+		seenCondNullBtn:      map[ConditionalNullActionButton]bool{},
+		seenFormNode:         map[*node]bool{},
+		stmtFormSummary:      map[string]*formSubtreeSummary{},
+		activeFormSummary:    map[string]bool{},
+		stmtSubmitScan:       map[string]formSubmitScan{},
+		activeSubmitScan:     map[string]bool{},
+		stmtWriteTargets:     map[string]map[string]bool{},
+		activeWriteTargets:   map[string]bool{},
 	}
 
 	for _, id := range p.statements.order {
@@ -161,6 +250,7 @@ func (p *Program) AnalyzeWiring() WiringReport {
 		a.walkActionsFrom(p.entry)
 		a.walkStatement(p.entry)
 		a.propagateStateFlow()
+		a.finalizeForms(&report)
 	}
 
 	for _, id := range p.Orphans {
@@ -209,17 +299,42 @@ func (p *Program) AnalyzeWiring() WiringReport {
 		}
 	}
 
+	if len(p.Errors) > 0 {
+		seenUnknown := map[UnknownComponentRef]bool{}
+		for _, err := range p.Errors {
+			if err.Code != "unknown-component" {
+				continue
+			}
+			stmtID := err.StatementID
+			if stmtID == "" {
+				if p.entry != "" {
+					stmtID = p.entry
+				} else {
+					stmtID = "root"
+				}
+			}
+			ref := UnknownComponentRef{StatementID: stmtID, Name: err.Component}
+			if !seenUnknown[ref] {
+				seenUnknown[ref] = true
+				report.UnknownComponents = append(report.UnknownComponents, ref)
+			}
+		}
+	}
+
 	for name, acc := range a.usage {
 		report.StateVars[name] = StateVarUsage{
-			BoundControls:       acc.boundControls,
-			WrittenByAction:     acc.writtenByAction,
-			ReadInContent:       acc.readInContent,
-			ReadInSelfStyleOnly: !acc.readInContent && acc.readInSelfStyle,
-			WriteSites:          acc.writeSites,
+			BoundControls:        acc.boundControls,
+			WrittenByAction:      acc.writtenByAction,
+			ReadInContent:        acc.readInContent,
+			ReadInSelfStyleOnly:  !acc.readInContent && acc.readInSelfStyle,
+			BoundInSubmittedForm: acc.boundInSubmittedForm,
+			WriteSites:           acc.writeSites,
 		}
 	}
 	report.NonActionProps = a.nonActionProps
 	report.VerticalFlexBoxes = a.verticalFlexBoxes
+	report.ActionHazards = a.actionHazards
+	report.ConditionalNullActionButtons = a.condNullButtons
 	report.BudgetExceeded = a.budgetExceeded
 	report.ActionBudgetExceeded = a.actionBudgetExceeded
 	return report
@@ -332,6 +447,126 @@ func (a *wiringAnalyzer) markContentRead(varName string) {
 
 func (a *wiringAnalyzer) markSelfStyleRead(varName string) {
 	a.ensureUsage(varName).readInSelfStyle = true
+}
+
+func resolveCallArg(n *node, params []paramDef, propName string) (*node, bool) {
+	if n == nil {
+		return nil, false
+	}
+	if !hasNamedArgs(n.args) {
+		idx := paramIndex(params, propName)
+		if idx >= 0 && idx < len(n.args) {
+			return n.args[idx], true
+		}
+		return nil, false
+	}
+	pos := 0
+	seenNamed := false
+	for _, arg := range n.args {
+		if arg != nil && arg.k == kNamedArg {
+			seenNamed = true
+			if arg.name == propName {
+				return arg.a, true
+			}
+			continue
+		}
+		if !seenNamed {
+			if pos < len(params) && params[pos].name == propName {
+				return arg, true
+			}
+			pos++
+		}
+	}
+	return nil, false
+}
+
+func resolvedCallArgs(n *node, params []paramDef) []resolvedArg {
+	if n == nil || len(n.args) == 0 {
+		return nil
+	}
+	out := make([]resolvedArg, 0, len(n.args))
+	if !hasNamedArgs(n.args) {
+		for i, arg := range n.args {
+			propName := ""
+			if i < len(params) {
+				propName = params[i].name
+			}
+			out = append(out, resolvedArg{paramName: propName, value: arg})
+		}
+		return out
+	}
+	pos := 0
+	seenNamed := false
+	seenParam := map[string]bool{}
+	for _, arg := range n.args {
+		if arg != nil && arg.k == kNamedArg {
+			seenNamed = true
+			propName := ""
+			if paramIndex(params, arg.name) >= 0 && !seenParam[arg.name] {
+				propName = arg.name
+				seenParam[arg.name] = true
+			}
+			out = append(out, resolvedArg{paramName: propName, value: arg.a})
+			continue
+		}
+		if seenNamed {
+			out = append(out, resolvedArg{value: arg})
+			continue
+		}
+		propName := ""
+		if pos < len(params) {
+			propName = params[pos].name
+			seenParam[propName] = true
+		}
+		pos++
+		out = append(out, resolvedArg{paramName: propName, value: arg})
+	}
+	return out
+}
+
+func resolveDefArgs(n *node, def *callDef) ([]*node, bool) {
+	if n == nil {
+		return nil, true
+	}
+	if !hasNamedArgs(n.args) {
+		return n.args, true
+	}
+	if def == nil {
+		out := make([]*node, len(n.args))
+		for i, arg := range n.args {
+			if arg != nil && arg.k == kNamedArg {
+				out[i] = arg.a
+			} else {
+				out[i] = arg
+			}
+		}
+		return out, false
+	}
+	mapped, bindErrs, excessPos := bindCallArgs(n.name, n.args, def.params)
+	return packPositionalArgs(mapped, def.params), len(bindErrs) == 0 && excessPos == 0
+}
+
+func (a *wiringAnalyzer) callDefFor(name string) *callDef {
+	if a.lib != nil {
+		if def := a.lib.calls[name]; def != nil {
+			return def
+		}
+	}
+	return builtinCalls[name]
+}
+
+func (a *wiringAnalyzer) addActionHazard(h ActionHazard) {
+	if !a.seenActionHazard[h] {
+		a.seenActionHazard[h] = true
+		a.actionHazards = append(a.actionHazards, h)
+	}
+}
+
+func (a *wiringAnalyzer) addCondNullButton(b ConditionalNullActionButton) {
+	if !a.seenCondNullBtn[b] {
+		a.seenCondNullBtn[b] = true
+		a.condNullButtons = append(a.condNullButtons, b)
+	}
 }
 
 func (a *wiringAnalyzer) addNonActionProp(issue ActionPropIssue) {
@@ -473,56 +708,62 @@ func (a *wiringAnalyzer) walkActionsExpr(n *node, stmtID string, scoped map[stri
 	case kBinOp, kIndex:
 		a.walkActionsExpr(n.a, stmtID, scoped)
 		a.walkActionsExpr(n.b, stmtID, scoped)
-	case kUnaryOp, kMember, kAssign:
+	case kUnaryOp, kMember, kAssign, kNamedArg:
 		a.walkActionsExpr(n.a, stmtID, scoped)
 	case kTernary:
 		a.walkActionsExpr(n.a, stmtID, scoped)
 		a.walkActionsExpr(n.b, stmtID, scoped)
 		a.walkActionsExpr(n.c, stmtID, scoped)
 	case kComp:
-		if n.name == "Each" && len(n.args) >= 3 {
-			a.walkActionsExpr(n.args[0], stmtID, scoped)
-			next := cloneScopeWith(scoped, eachVarName(n.args[1]))
-			for i := 2; i < len(n.args); i++ {
-				a.walkActionsExpr(n.args[i], stmtID, next)
+		if n.name == "Each" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
+			if len(args) >= 3 {
+				a.walkActionsExpr(args[0], stmtID, scoped)
+				next := cloneScopeWith(scoped, eachVarName(args[1]))
+				for i := 2; i < len(args); i++ {
+					a.walkActionsExpr(args[i], stmtID, next)
+				}
+				return
 			}
-			return
 		}
-		if a.lib.isWhereCall(n.name) && len(n.args) >= 3 {
-			a.walkActionsExpr(n.args[0], stmtID, scoped)
-			next := cloneScopeWith(scoped, whereVarName(n.args[1]))
-			for i := 2; i < len(n.args); i++ {
-				a.walkActionsExpr(n.args[i], stmtID, next)
+		if a.lib.isWhereCall(n.name) {
+			args, _ := resolveDefArgs(n, a.callDefFor(n.name))
+			if len(args) >= 3 {
+				a.walkActionsExpr(args[0], stmtID, scoped)
+				next := cloneScopeWith(scoped, whereVarName(args[1]))
+				for i := 2; i < len(args); i++ {
+					a.walkActionsExpr(args[i], stmtID, next)
+				}
+				return
 			}
-			return
 		}
-		actionIdx := -1
 		if a.lib.isCatalogComponent(n) && isActionComponent(n.name) {
 			params := a.lib.components[n.name]
-			actionIdx = paramIndex(params, "action")
-			if actionIdx >= 0 && actionIdx < len(n.args) {
-				actionArg := n.args[actionIdx]
-				if actionArg != nil && actionArg.k != kNull {
-					if check := a.checkActionExpr(actionArg, scoped, false); check.invalid {
-						label := ""
-						if labelIdx := paramIndex(params, "label"); labelIdx >= 0 && labelIdx < len(n.args) {
-							label, _ = a.resolveLiteralStringWith(n.args[labelIdx], scoped, map[string]bool{}, a.stepAction)
-						}
-						a.addNonActionProp(ActionPropIssue{
-							StatementID: stmtID,
-							Component:   n.name,
-							Label:       label,
-							Prop:        "action",
-							Detail:      check.detail,
-						})
+			actionArg, hasAction := resolveCallArg(n, params, "action")
+			if hasAction && actionArg != nil && actionArg.k != kNull {
+				if check := a.checkActionExpr(actionArg, scoped, false); check.invalid {
+					label := ""
+					if labelArg, ok := resolveCallArg(n, params, "label"); ok {
+						label, _ = a.resolveLiteralStringWith(labelArg, scoped, map[string]bool{}, a.stepAction)
 					}
+					a.addNonActionProp(ActionPropIssue{
+						StatementID: stmtID,
+						Component:   n.name,
+						Label:       label,
+						Prop:        "action",
+						Detail:      check.detail,
+					})
 				}
 			}
-		}
-		for i, arg := range n.args {
-			if i == actionIdx {
-				continue
+			for _, ra := range resolvedCallArgs(n, params) {
+				if ra.paramName == "action" {
+					continue
+				}
+				a.walkActionsExpr(ra.value, stmtID, scoped)
 			}
+			return
+		}
+		for _, arg := range n.args {
 			a.walkActionsExpr(arg, stmtID, scoped)
 		}
 	}
@@ -587,7 +828,7 @@ func (a *wiringAnalyzer) walkExpr(n *node, stmtID string, scoped map[string]bool
 	case kBinOp, kIndex:
 		a.walkExpr(n.a, stmtID, scoped, ignoreDollarValue)
 		a.walkExpr(n.b, stmtID, scoped, ignoreDollarValue)
-	case kUnaryOp, kMember:
+	case kUnaryOp, kMember, kNamedArg:
 		a.walkExpr(n.a, stmtID, scoped, ignoreDollarValue)
 	case kTernary:
 		a.walkExpr(n.a, stmtID, scoped, ignoreDollarValue)
@@ -600,11 +841,12 @@ func (a *wiringAnalyzer) walkExpr(n *node, stmtID string, scoped map[string]bool
 
 func (a *wiringAnalyzer) walkCall(n *node, stmtID string, scoped map[string]bool, ignoreDollarValue bool) {
 	if n.name == "Set" {
-		if len(n.args) >= 1 {
-			if target := a.resolveActionTarget(n.args[0], scoped, a.step); target != nil && target.k == kStateRef {
+		args, _ := resolveDefArgs(n, a.callDefFor("Set"))
+		if len(args) >= 1 {
+			if target := a.resolveActionTarget(args[0], scoped, a.step); target != nil && target.k == kStateRef {
 				a.markActionWrite(target.name, stmtID)
-				for i := 1; i < len(n.args); i++ {
-					a.addFlowDepsToTarget(n.args[i], scoped, ignoreDollarValue, target.name)
+				for i := 1; i < len(args); i++ {
+					a.addFlowDepsToTarget(args[i], scoped, ignoreDollarValue, target.name)
 				}
 				return
 			}
@@ -615,7 +857,8 @@ func (a *wiringAnalyzer) walkCall(n *node, stmtID string, scoped map[string]bool
 		return
 	}
 	if n.name == "Reset" {
-		for _, arg := range n.args {
+		args, _ := resolveDefArgs(n, a.callDefFor("Reset"))
+		for _, arg := range args {
 			if target := a.resolveActionTarget(arg, scoped, a.step); target != nil && target.k == kStateRef {
 				a.markActionWrite(target.name, stmtID)
 			} else {
@@ -624,21 +867,27 @@ func (a *wiringAnalyzer) walkCall(n *node, stmtID string, scoped map[string]bool
 		}
 		return
 	}
-	if n.name == "Each" && len(n.args) >= 3 {
-		a.walkExpr(n.args[0], stmtID, scoped, ignoreDollarValue)
-		next := cloneScopeWith(scoped, eachVarName(n.args[1]))
-		for i := 2; i < len(n.args); i++ {
-			a.walkExpr(n.args[i], stmtID, next, ignoreDollarValue)
+	if n.name == "Each" {
+		args, _ := resolveDefArgs(n, a.callDefFor("Each"))
+		if len(args) >= 3 {
+			a.walkExpr(args[0], stmtID, scoped, ignoreDollarValue)
+			next := cloneScopeWith(scoped, eachVarName(args[1]))
+			for i := 2; i < len(args); i++ {
+				a.walkExpr(args[i], stmtID, next, ignoreDollarValue)
+			}
+			return
 		}
-		return
 	}
-	if a.lib.isWhereCall(n.name) && len(n.args) >= 3 {
-		a.walkExpr(n.args[0], stmtID, scoped, ignoreDollarValue)
-		next := cloneScopeWith(scoped, whereVarName(n.args[1]))
-		for i := 2; i < len(n.args); i++ {
-			a.walkExpr(n.args[i], stmtID, next, ignoreDollarValue)
+	if a.lib.isWhereCall(n.name) {
+		args, _ := resolveDefArgs(n, a.callDefFor(n.name))
+		if len(args) >= 3 {
+			a.walkExpr(args[0], stmtID, scoped, ignoreDollarValue)
+			next := cloneScopeWith(scoped, whereVarName(args[1]))
+			for i := 2; i < len(args); i++ {
+				a.walkExpr(args[i], stmtID, next, ignoreDollarValue)
+			}
+			return
 		}
-		return
 	}
 	if a.lib.isCatalogComponent(n) {
 		a.walkComponent(n, stmtID, scoped, ignoreDollarValue)
@@ -714,32 +963,39 @@ func (a *wiringAnalyzer) addFlowDepsToTarget(n *node, scoped map[string]bool, ig
 	case kBinOp, kIndex:
 		a.addFlowDepsToTarget(n.a, scoped, ignoreDollarValue, target)
 		a.addFlowDepsToTarget(n.b, scoped, ignoreDollarValue, target)
-	case kUnaryOp, kMember:
+	case kUnaryOp, kMember, kNamedArg:
 		a.addFlowDepsToTarget(n.a, scoped, ignoreDollarValue, target)
 	case kTernary:
 		a.addFlowDepsToTarget(n.a, scoped, ignoreDollarValue, target)
 		a.addFlowDepsToTarget(n.b, scoped, ignoreDollarValue, target)
 		a.addFlowDepsToTarget(n.c, scoped, ignoreDollarValue, target)
 	case kComp:
-		if n.name == "Each" && len(n.args) >= 3 {
-			a.addFlowDepsToTarget(n.args[0], scoped, ignoreDollarValue, target)
-			next := cloneScopeWith(scoped, eachVarName(n.args[1]))
-			for i := 2; i < len(n.args); i++ {
-				a.addFlowDepsToTarget(n.args[i], next, ignoreDollarValue, target)
+		if n.name == "Each" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
+			if len(args) >= 3 {
+				a.addFlowDepsToTarget(args[0], scoped, ignoreDollarValue, target)
+				next := cloneScopeWith(scoped, eachVarName(args[1]))
+				for i := 2; i < len(args); i++ {
+					a.addFlowDepsToTarget(args[i], next, ignoreDollarValue, target)
+				}
+				return
 			}
-			return
 		}
-		if a.lib.isWhereCall(n.name) && len(n.args) >= 3 {
-			a.addFlowDepsToTarget(n.args[0], scoped, ignoreDollarValue, target)
-			next := cloneScopeWith(scoped, whereVarName(n.args[1]))
-			for i := 2; i < len(n.args); i++ {
-				a.addFlowDepsToTarget(n.args[i], next, ignoreDollarValue, target)
+		if a.lib.isWhereCall(n.name) {
+			args, _ := resolveDefArgs(n, a.callDefFor(n.name))
+			if len(args) >= 3 {
+				a.addFlowDepsToTarget(args[0], scoped, ignoreDollarValue, target)
+				next := cloneScopeWith(scoped, whereVarName(args[1]))
+				for i := 2; i < len(args); i++ {
+					a.addFlowDepsToTarget(args[i], next, ignoreDollarValue, target)
+				}
+				return
 			}
-			return
 		}
 		if n.name == "Set" {
-			for i := 1; i < len(n.args); i++ {
-				a.addFlowDepsToTarget(n.args[i], scoped, ignoreDollarValue, target)
+			args, _ := resolveDefArgs(n, a.callDefFor("Set"))
+			for i := 1; i < len(args); i++ {
+				a.addFlowDepsToTarget(args[i], scoped, ignoreDollarValue, target)
 			}
 			return
 		}
@@ -832,11 +1088,12 @@ func (a *wiringAnalyzer) walkActionExpr(n *node, stmtID string, scoped map[strin
 		return actionWalkResult{hasSideEffect: true}
 	case kComp:
 		if n.name == "Set" {
-			if len(n.args) >= 1 {
-				if target := a.resolveActionTarget(n.args[0], scoped, a.step); target != nil && target.k == kStateRef {
+			args, _ := resolveDefArgs(n, a.callDefFor("Set"))
+			if len(args) >= 1 {
+				if target := a.resolveActionTarget(args[0], scoped, a.step); target != nil && target.k == kStateRef {
 					a.markActionWrite(target.name, stmtID)
-					for i := 1; i < len(n.args); i++ {
-						a.addFlowDepsToTarget(n.args[i], scoped, false, target.name)
+					for i := 1; i < len(args); i++ {
+						a.addFlowDepsToTarget(args[i], scoped, false, target.name)
 					}
 					return actionWalkResult{targets: map[string]bool{target.name: true}}
 				}
@@ -847,9 +1104,10 @@ func (a *wiringAnalyzer) walkActionExpr(n *node, stmtID string, scoped map[strin
 			return actionWalkResult{hasSideEffect: true}
 		}
 		if n.name == "Reset" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Reset"))
 			var targets map[string]bool
 			hasSideEffect := false
-			for _, arg := range n.args {
+			for _, arg := range args {
 				if target := a.resolveActionTarget(arg, scoped, a.step); target != nil && target.k == kStateRef {
 					a.markActionWrite(target.name, stmtID)
 					if targets == nil {
@@ -864,8 +1122,10 @@ func (a *wiringAnalyzer) walkActionExpr(n *node, stmtID string, scoped map[strin
 			return actionWalkResult{targets: targets, hasSideEffect: hasSideEffect}
 		}
 		if n.name == "Action" {
-			if len(n.args) == 1 {
-				return a.walkActionListExpr(n.args[0], stmtID, scoped)
+			args, ok := resolveDefArgs(n, a.callDefFor("Action"))
+			if ok && len(args) == 1 {
+				a.checkActionStepListHazards(args[0], stmtID, scoped)
+				return a.walkActionListExpr(args[0], stmtID, scoped)
 			}
 			for _, arg := range n.args {
 				a.walkExpr(arg, stmtID, scoped, false)
@@ -873,8 +1133,9 @@ func (a *wiringAnalyzer) walkActionExpr(n *node, stmtID string, scoped map[strin
 			return actionWalkResult{hasSideEffect: true}
 		}
 		if a.lib != nil && a.lib.submitActions[n.name] {
-			if len(n.args) == 1 {
-				return a.walkActionExpr(n.args[0], stmtID, scoped, false)
+			args, ok := resolveDefArgs(n, a.callDefFor(n.name))
+			if ok && len(args) == 1 {
+				return a.walkActionExpr(args[0], stmtID, scoped, false)
 			}
 			for _, arg := range n.args {
 				a.walkExpr(arg, stmtID, scoped, false)
@@ -919,36 +1180,43 @@ func (a *wiringAnalyzer) walkActionListExpr(n *node, stmtID string, scoped map[s
 		}
 		return actionWalkResult{targets: targets, hasSideEffect: hasSideEffect}
 	case kComp:
-		if n.name == "Each" && len(n.args) >= 3 {
-			next := cloneScopeWith(scoped, eachVarName(n.args[1]))
-			res := a.walkActionExpr(n.args[2], stmtID, next, true)
-			if res.hasSideEffect || len(res.targets) == 0 {
-				a.walkExpr(n.args[0], stmtID, scoped, false)
-			} else {
-				a.addFlowDepsToTargets(n.args[0], scoped, res.targets)
+		if n.name == "Each" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
+			if len(args) >= 3 {
+				next := cloneScopeWith(scoped, eachVarName(args[1]))
+				res := a.walkActionExpr(args[2], stmtID, next, true)
+				if res.hasSideEffect || len(res.targets) == 0 {
+					a.walkExpr(args[0], stmtID, scoped, false)
+				} else {
+					a.addFlowDepsToTargets(args[0], scoped, res.targets)
+				}
+				return res
 			}
-			return res
 		}
 		if n.name == "Concat" && a.lib != nil && a.lib.calls["Concat"] != nil {
+			args, _ := resolveDefArgs(n, a.lib.calls["Concat"])
 			var targets map[string]bool
 			owned := false
 			hasSideEffect := false
-			for _, arg := range n.args {
+			for _, arg := range args {
 				res := a.walkActionListExpr(arg, stmtID, scoped)
 				a.mergeActionTargetsInto(&targets, &owned, res.targets)
 				hasSideEffect = hasSideEffect || res.hasSideEffect
 			}
 			return actionWalkResult{targets: targets, hasSideEffect: hasSideEffect}
 		}
-		if a.lib.isWhereCall(n.name) && len(n.args) >= 3 {
-			res := a.walkActionListExpr(n.args[0], stmtID, scoped)
-			next := cloneScopeWith(scoped, whereVarName(n.args[1]))
-			if res.hasSideEffect || len(res.targets) == 0 {
-				a.walkExpr(n.args[2], stmtID, next, false)
-			} else {
-				a.addFlowDepsToTargets(n.args[2], next, res.targets)
+		if a.lib.isWhereCall(n.name) {
+			args, _ := resolveDefArgs(n, a.callDefFor(n.name))
+			if len(args) >= 3 {
+				res := a.walkActionListExpr(args[0], stmtID, scoped)
+				next := cloneScopeWith(scoped, whereVarName(args[1]))
+				if res.hasSideEffect || len(res.targets) == 0 {
+					a.walkExpr(args[2], stmtID, next, false)
+				} else {
+					a.addFlowDepsToTargets(args[2], next, res.targets)
+				}
+				return res
 			}
-			return res
 		}
 		a.walkExpr(n, stmtID, scoped, false)
 		return actionWalkResult{hasSideEffect: true}
@@ -987,50 +1255,69 @@ func (a *wiringAnalyzer) walkActionListExpr(n *node, stmtID string, scoped map[s
 func (a *wiringAnalyzer) walkComponent(n *node, stmtID string, scoped map[string]bool, ignoreDollarValue bool) {
 	params := a.lib.components[n.name]
 	label := ""
-	if labelIdx := paramIndex(params, "label"); labelIdx >= 0 && labelIdx < len(n.args) {
-		label, _ = a.resolveLiteralStringWith(n.args[labelIdx], scoped, map[string]bool{}, a.step)
+	if labelArg, ok := resolveCallArg(n, params, "label"); ok {
+		label, _ = a.resolveLiteralStringWith(labelArg, scoped, map[string]bool{}, a.step)
 	}
 
-	actionIdx := -1
 	var actionTargets map[string]bool
+	hasResolvedAction := false
 	if isActionComponent(n.name) {
-		actionIdx = paramIndex(params, "action")
-		if actionIdx >= 0 && actionIdx < len(n.args) {
-			actionArg := n.args[actionIdx]
+		if actionArg, ok := resolveCallArg(n, params, "action"); ok {
+			hasResolvedAction = true
 			if actionArg != nil && actionArg.k != kNull {
 				actionTargets = a.walkActionExpr(actionArg, stmtID, scoped, false).targets
+				if (n.name == "Button" || n.name == "IconButton") && a.isConditionalNullAction(actionArg, scoped, map[string]bool{}) {
+					disabledArg, hasDisabled := resolveCallArg(n, params, "disabled")
+					if !hasDisabled || disabledArg == nil || disabledArg.k == kNull {
+						a.addCondNullButton(ConditionalNullActionButton{
+							StatementID: stmtID,
+							Component:   n.name,
+							Label:       label,
+						})
+					}
+				}
 			}
 		}
 	}
 
+	if n.name == "Form" && !a.seenFormNode[n] {
+		a.seenFormNode[n] = true
+		if childArg, ok := resolveCallArg(n, params, "children"); ok {
+			summary := a.collectFormSubtree(childArg, scoped)
+			a.recordedForms = append(a.recordedForms, recordedForm{
+				stmtID:  stmtID,
+				summary: summary,
+			})
+		}
+	}
+
 	if a.isVerticalContainer(n, scoped) {
-		if childIdx := paramIndex(params, "children"); childIdx >= 0 && childIdx < len(n.args) {
-			a.checkVerticalChildren(n.args[childIdx], stmtID, scoped, map[string]bool{})
+		if childArg, ok := resolveCallArg(n, params, "children"); ok {
+			a.checkVerticalChildren(childArg, stmtID, scoped, map[string]bool{})
 		}
 	}
 
 	bindable := a.lib.bindable[n.name]
-	for i, arg := range n.args {
+	for _, ra := range resolvedCallArgs(n, params) {
 		if a.budgetExceeded {
 			return
 		}
-		if i == actionIdx {
+		if hasResolvedAction && ra.paramName == "action" {
 			continue
 		}
-		if i >= len(params) {
-			a.walkExpr(arg, stmtID, scoped, ignoreDollarValue)
+		if ra.paramName == "" {
+			a.walkExpr(ra.value, stmtID, scoped, ignoreDollarValue)
 			continue
 		}
-		propName := params[i].name
-		if bindable[propName] {
-			a.walkBindableProp(arg, stmtID, n.name, label, propName, scoped, map[string]bool{})
+		if bindable[ra.paramName] {
+			a.walkBindableProp(ra.value, stmtID, n.name, label, ra.paramName, scoped, map[string]bool{})
 			continue
 		}
-		if isActionComponent(n.name) && len(actionTargets) > 0 && isSelfStyleProp(n.name, propName) {
-			a.walkSelfStyleExpr(arg, scoped, actionTargets, false)
+		if isActionComponent(n.name) && len(actionTargets) > 0 && isSelfStyleProp(n.name, ra.paramName) {
+			a.walkSelfStyleExpr(ra.value, scoped, actionTargets, false)
 			continue
 		}
-		a.walkExpr(arg, stmtID, scoped, ignoreDollarValue)
+		a.walkExpr(ra.value, stmtID, scoped, ignoreDollarValue)
 	}
 }
 
@@ -1096,32 +1383,39 @@ func (a *wiringAnalyzer) walkSelfStyleExpr(n *node, scoped map[string]bool, acti
 	case kBinOp, kIndex:
 		a.walkSelfStyleExpr(n.a, scoped, actionTargets, ignoreDollarValue)
 		a.walkSelfStyleExpr(n.b, scoped, actionTargets, ignoreDollarValue)
-	case kUnaryOp, kMember:
+	case kUnaryOp, kMember, kNamedArg:
 		a.walkSelfStyleExpr(n.a, scoped, actionTargets, ignoreDollarValue)
 	case kTernary:
 		a.walkSelfStyleExpr(n.a, scoped, actionTargets, ignoreDollarValue)
 		a.walkSelfStyleExpr(n.b, scoped, actionTargets, ignoreDollarValue)
 		a.walkSelfStyleExpr(n.c, scoped, actionTargets, ignoreDollarValue)
 	case kComp:
-		if n.name == "Each" && len(n.args) >= 3 {
-			a.walkSelfStyleExpr(n.args[0], scoped, actionTargets, ignoreDollarValue)
-			next := cloneScopeWith(scoped, eachVarName(n.args[1]))
-			for i := 2; i < len(n.args); i++ {
-				a.walkSelfStyleExpr(n.args[i], next, actionTargets, ignoreDollarValue)
+		if n.name == "Each" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
+			if len(args) >= 3 {
+				a.walkSelfStyleExpr(args[0], scoped, actionTargets, ignoreDollarValue)
+				next := cloneScopeWith(scoped, eachVarName(args[1]))
+				for i := 2; i < len(args); i++ {
+					a.walkSelfStyleExpr(args[i], next, actionTargets, ignoreDollarValue)
+				}
+				return
 			}
-			return
 		}
-		if a.lib.isWhereCall(n.name) && len(n.args) >= 3 {
-			a.walkSelfStyleExpr(n.args[0], scoped, actionTargets, ignoreDollarValue)
-			next := cloneScopeWith(scoped, whereVarName(n.args[1]))
-			for i := 2; i < len(n.args); i++ {
-				a.walkSelfStyleExpr(n.args[i], next, actionTargets, ignoreDollarValue)
+		if a.lib.isWhereCall(n.name) {
+			args, _ := resolveDefArgs(n, a.callDefFor(n.name))
+			if len(args) >= 3 {
+				a.walkSelfStyleExpr(args[0], scoped, actionTargets, ignoreDollarValue)
+				next := cloneScopeWith(scoped, whereVarName(args[1]))
+				for i := 2; i < len(args); i++ {
+					a.walkSelfStyleExpr(args[i], next, actionTargets, ignoreDollarValue)
+				}
+				return
 			}
-			return
 		}
 		if n.name == "Set" {
-			for i := 1; i < len(n.args); i++ {
-				a.walkSelfStyleExpr(n.args[i], scoped, actionTargets, ignoreDollarValue)
+			args, _ := resolveDefArgs(n, a.callDefFor("Set"))
+			for i := 1; i < len(args); i++ {
+				a.walkSelfStyleExpr(args[i], scoped, actionTargets, ignoreDollarValue)
 			}
 			return
 		}
@@ -1284,12 +1578,8 @@ func (a *wiringAnalyzer) isVerticalContainer(n *node, scoped map[string]bool) bo
 		return true
 	case "Box":
 		params := a.lib.components[n.name]
-		idx := paramIndex(params, "direction")
-		if idx < 0 || idx >= len(n.args) {
-			return true
-		}
-		dir := n.args[idx]
-		if dir == nil || dir.k == kNull {
+		dir, ok := resolveCallArg(n, params, "direction")
+		if !ok || dir == nil || dir.k == kNull {
 			return true
 		}
 		if str, ok := a.resolveLiteralStringWith(dir, scoped, map[string]bool{}, a.step); ok {
@@ -1302,11 +1592,11 @@ func (a *wiringAnalyzer) isVerticalContainer(n *node, scoped map[string]bool) bo
 
 func (a *wiringAnalyzer) boxHasPositiveFlex(n *node, scoped map[string]bool) bool {
 	params := a.lib.components[n.name]
-	idx := paramIndex(params, "flex")
-	if idx < 0 || idx >= len(n.args) {
+	flexArg, ok := resolveCallArg(n, params, "flex")
+	if !ok {
 		return false
 	}
-	return a.isPositiveLiteralNumber(n.args[idx], scoped, map[string]bool{})
+	return a.isPositiveLiteralNumber(flexArg, scoped, map[string]bool{})
 }
 
 func (a *wiringAnalyzer) checkVerticalChildren(n *node, stmtID string, scoped map[string]bool, seenRef map[string]bool) {
@@ -1328,13 +1618,17 @@ func (a *wiringAnalyzer) checkVerticalChildren(n *node, stmtID string, scoped ma
 			}
 			return
 		}
-		if n.name == "Each" && len(n.args) >= 3 {
-			next := cloneScopeWith(scoped, eachVarName(n.args[1]))
-			a.checkVerticalChildren(n.args[2], stmtID, next, seenRef)
-			return
+		if n.name == "Each" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
+			if len(args) >= 3 {
+				next := cloneScopeWith(scoped, eachVarName(args[1]))
+				a.checkVerticalChildren(args[2], stmtID, next, seenRef)
+				return
+			}
 		}
 		if n.name == "Concat" && a.lib != nil && a.lib.calls["Concat"] != nil {
-			for _, arg := range n.args {
+			args, _ := resolveDefArgs(n, a.lib.calls["Concat"])
+			for _, arg := range args {
 				a.checkVerticalChildren(arg, stmtID, scoped, seenRef)
 			}
 		}
@@ -1410,32 +1704,39 @@ func (a *wiringAnalyzer) collectExprReadsInto(n *node, scoped map[string]bool, i
 	case kBinOp, kIndex:
 		a.collectExprReadsInto(n.a, scoped, ignoreDollarValue, out)
 		a.collectExprReadsInto(n.b, scoped, ignoreDollarValue, out)
-	case kUnaryOp, kMember:
+	case kUnaryOp, kMember, kNamedArg:
 		a.collectExprReadsInto(n.a, scoped, ignoreDollarValue, out)
 	case kTernary:
 		a.collectExprReadsInto(n.a, scoped, ignoreDollarValue, out)
 		a.collectExprReadsInto(n.b, scoped, ignoreDollarValue, out)
 		a.collectExprReadsInto(n.c, scoped, ignoreDollarValue, out)
 	case kComp:
-		if n.name == "Each" && len(n.args) >= 3 {
-			a.collectExprReadsInto(n.args[0], scoped, ignoreDollarValue, out)
-			next := cloneScopeWith(scoped, eachVarName(n.args[1]))
-			for i := 2; i < len(n.args); i++ {
-				a.collectExprReadsInto(n.args[i], next, ignoreDollarValue, out)
+		if n.name == "Each" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
+			if len(args) >= 3 {
+				a.collectExprReadsInto(args[0], scoped, ignoreDollarValue, out)
+				next := cloneScopeWith(scoped, eachVarName(args[1]))
+				for i := 2; i < len(args); i++ {
+					a.collectExprReadsInto(args[i], next, ignoreDollarValue, out)
+				}
+				return
 			}
-			return
 		}
-		if a.lib.isWhereCall(n.name) && len(n.args) >= 3 {
-			a.collectExprReadsInto(n.args[0], scoped, ignoreDollarValue, out)
-			next := cloneScopeWith(scoped, whereVarName(n.args[1]))
-			for i := 2; i < len(n.args); i++ {
-				a.collectExprReadsInto(n.args[i], next, ignoreDollarValue, out)
+		if a.lib.isWhereCall(n.name) {
+			args, _ := resolveDefArgs(n, a.callDefFor(n.name))
+			if len(args) >= 3 {
+				a.collectExprReadsInto(args[0], scoped, ignoreDollarValue, out)
+				next := cloneScopeWith(scoped, whereVarName(args[1]))
+				for i := 2; i < len(args); i++ {
+					a.collectExprReadsInto(args[i], next, ignoreDollarValue, out)
+				}
+				return
 			}
-			return
 		}
 		if n.name == "Set" {
-			for i := 1; i < len(n.args); i++ {
-				a.collectExprReadsInto(n.args[i], scoped, ignoreDollarValue, out)
+			args, _ := resolveDefArgs(n, a.callDefFor("Set"))
+			for i := 1; i < len(args); i++ {
+				a.collectExprReadsInto(args[i], scoped, ignoreDollarValue, out)
 			}
 			return
 		}
@@ -1495,19 +1796,21 @@ func (a *wiringAnalyzer) checkActionExpr(n *node, scoped map[string]bool, allowA
 		return actionCheckResult{invalid: true, detail: "expression is not an action expression"}
 	case kComp:
 		if n.name == "Action" {
-			if len(n.args) != 1 {
+			args, ok := resolveDefArgs(n, a.callDefFor("Action"))
+			if !ok || len(args) != 1 {
 				return actionCheckResult{invalid: true, detail: "Action expects 1 list argument"}
 			}
-			return a.checkActionListExpr(n.args[0], scoped)
+			return a.checkActionListExpr(args[0], scoped)
 		}
 		if a.lib != nil && a.lib.submitActions[n.name] {
-			if len(n.args) != 1 {
+			args, ok := resolveDefArgs(n, a.callDefFor(n.name))
+			if !ok || len(args) != 1 {
 				return actionCheckResult{invalid: true, detail: fmt.Sprintf("@%s expects 1 action argument", n.name)}
 			}
-			if n.args[0] == nil || n.args[0].k == kNull {
+			if args[0] == nil || args[0].k == kNull {
 				return actionCheckResult{invalid: true, detail: fmt.Sprintf("@%s requires an action argument", n.name)}
 			}
-			return a.checkActionExpr(n.args[0], scoped, false)
+			return a.checkActionExpr(args[0], scoped, false)
 		}
 		if a.lib != nil {
 			if def := a.lib.calls[n.name]; def != nil {
@@ -1576,20 +1879,27 @@ func (a *wiringAnalyzer) checkActionListExpr(n *node, scoped map[string]bool) ac
 		}
 		return a.checkActionListExpr(n.c, scoped)
 	case kComp:
-		if n.name == "Each" && len(n.args) >= 3 {
-			next := cloneScopeWith(scoped, eachVarName(n.args[1]))
-			return a.checkActionExpr(n.args[2], next, true)
+		if n.name == "Each" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
+			if len(args) >= 3 {
+				next := cloneScopeWith(scoped, eachVarName(args[1]))
+				return a.checkActionExpr(args[2], next, true)
+			}
 		}
 		if n.name == "Concat" && a.lib != nil && a.lib.calls["Concat"] != nil {
-			for _, arg := range n.args {
+			args, _ := resolveDefArgs(n, a.lib.calls["Concat"])
+			for _, arg := range args {
 				if res := a.checkActionListExpr(arg, scoped); res.invalid {
 					return res
 				}
 			}
 			return actionCheckResult{}
 		}
-		if a.lib.isWhereCall(n.name) && len(n.args) == 3 {
-			return a.checkActionListExpr(n.args[0], scoped)
+		if a.lib.isWhereCall(n.name) {
+			args, _ := resolveDefArgs(n, a.callDefFor(n.name))
+			if len(args) == 3 {
+				return a.checkActionListExpr(args[0], scoped)
+			}
 		}
 		if a.lib != nil {
 			if def := a.lib.calls[n.name]; def != nil && def.kind == "action" {
@@ -1637,13 +1947,18 @@ func (a *wiringAnalyzer) exprComponent(n *node, scoped map[string]bool) (string,
 		return "", false
 	}
 	switch n.k {
+	case kNamedArg:
+		return a.exprComponent(n.a, scoped)
 	case kComp:
 		if a.lib.isCatalogComponent(n) {
 			return n.name, true
 		}
-		if n.name == "Each" && len(n.args) >= 3 {
-			next := cloneScopeWith(scoped, eachVarName(n.args[1]))
-			return a.exprComponent(n.args[2], next)
+		if n.name == "Each" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
+			if len(args) >= 3 {
+				next := cloneScopeWith(scoped, eachVarName(args[1]))
+				return a.exprComponent(args[2], next)
+			}
 		}
 		return "", false
 	case kTernary:
@@ -1681,4 +1996,1051 @@ func (a *wiringAnalyzer) exprComponent(n *node, scoped map[string]bool) (string,
 		return comp, ok
 	}
 	return "", false
+}
+
+func addCapped(a, b int) int {
+	if a >= maxFormInputCap || b >= maxFormInputCap || a > maxFormInputCap-b {
+		return maxFormInputCap
+	}
+	return a + b
+}
+
+func isFormEditableControl(name string) bool {
+	switch name {
+	case "Input", "TextArea", "Select", "DatePicker", "RadioGroup", "SegmentedControl", "Checkbox", "Slider":
+		return true
+	}
+	return false
+}
+
+func (a *wiringAnalyzer) finalizeForms(report *WiringReport) {
+	for _, rf := range a.recordedForms {
+		if rf.summary == nil {
+			continue
+		}
+		liveSubmit := false
+		for target := range rf.summary.submitTargets {
+			if acc := a.usage[target]; acc != nil && acc.readInContent {
+				liveSubmit = true
+				break
+			}
+		}
+		if liveSubmit {
+			for varName := range rf.summary.boundEditableVars {
+				a.ensureUsage(varName).boundInSubmittedForm = true
+			}
+		}
+		if rf.summary.hasSubmit && rf.summary.inputCount > 0 && !rf.summary.hasRules {
+			report.UnruledSubmitForms = append(report.UnruledSubmitForms, UnruledSubmitForm{
+				StatementID: rf.stmtID,
+				InputCount:  rf.summary.inputCount,
+			})
+		}
+	}
+}
+
+func (a *wiringAnalyzer) mergeFormSummary(dst, src *formSubtreeSummary) *formSubtreeSummary {
+	if src == nil {
+		return dst
+	}
+	if dst == nil {
+		dst = &formSubtreeSummary{}
+	}
+	dst.inputCount = addCapped(dst.inputCount, src.inputCount)
+	if src.hasRules {
+		dst.hasRules = true
+	}
+	if src.hasSubmit {
+		dst.hasSubmit = true
+	}
+	if len(src.boundEditableVars) > 0 {
+		dst.boundEditableVars = a.mergeSet(dst.boundEditableVars, src.boundEditableVars)
+	}
+	if len(src.submitTargets) > 0 {
+		dst.submitTargets = a.mergeSet(dst.submitTargets, src.submitTargets)
+	}
+	return dst
+}
+
+func (a *wiringAnalyzer) collectFormSubtree(n *node, scoped map[string]bool) *formSubtreeSummary {
+	if n == nil || !a.step() {
+		return nil
+	}
+	switch n.k {
+	case kNamedArg:
+		return a.collectFormSubtree(n.a, scoped)
+	case kRef:
+		if scoped[n.name] || a.activeFormSummary[n.name] {
+			return nil
+		}
+		if cached, ok := a.stmtFormSummary[n.name]; ok {
+			return cached
+		}
+		stmt := a.stmts.byID[n.name]
+		if stmt == nil || stmt.kind != valueStatement {
+			return nil
+		}
+		a.activeFormSummary[n.name] = true
+		res := a.collectFormSubtree(stmt.expr, nil)
+		delete(a.activeFormSummary, n.name)
+		if !a.budgetExceeded {
+			a.stmtFormSummary[n.name] = res
+		}
+		return res
+	case kArr:
+		var out *formSubtreeSummary
+		for _, item := range n.args {
+			out = a.mergeFormSummary(out, a.collectFormSubtree(item, scoped))
+		}
+		return out
+	case kObj:
+		var out *formSubtreeSummary
+		for _, entry := range n.entries {
+			out = a.mergeFormSummary(out, a.collectFormSubtree(entry.value, scoped))
+		}
+		return out
+	case kTernary:
+		var out *formSubtreeSummary
+		out = a.mergeFormSummary(out, a.collectFormSubtree(n.b, scoped))
+		out = a.mergeFormSummary(out, a.collectFormSubtree(n.c, scoped))
+		return out
+	case kComp:
+		if n.name == "Form" {
+			return nil
+		}
+		if n.name == "Each" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
+			if len(args) >= 3 {
+				next := cloneScopeWith(scoped, eachVarName(args[1]))
+				var out *formSubtreeSummary
+				for i := 2; i < len(args); i++ {
+					out = a.mergeFormSummary(out, a.collectFormSubtree(args[i], next))
+				}
+				return out
+			}
+			return nil
+		}
+		if a.lib.isWhereCall(n.name) {
+			args, _ := resolveDefArgs(n, a.callDefFor(n.name))
+			if len(args) >= 1 {
+				return a.collectFormSubtree(args[0], scoped)
+			}
+			return nil
+		}
+		var out *formSubtreeSummary
+		if a.lib.isCatalogComponent(n) {
+			params := a.lib.components[n.name]
+			if isFormEditableControl(n.name) {
+				bindable := a.lib.bindable[n.name]
+				for _, ra := range resolvedCallArgs(n, params) {
+					if bindable[ra.paramName] {
+						if out == nil {
+							out = &formSubtreeSummary{}
+						}
+						a.collectBindableVars(ra.value, scoped, map[string]bool{}, &out.boundEditableVars)
+					}
+				}
+				if n.name == "Input" || n.name == "TextArea" {
+					if out == nil {
+						out = &formSubtreeSummary{}
+					}
+					out.inputCount = addCapped(out.inputCount, 1)
+				}
+				if rulesArg, ok := resolveCallArg(n, params, "rules"); ok && a.isNonEmptyRules(rulesArg, scoped, map[string]bool{}) {
+					if out == nil {
+						out = &formSubtreeSummary{}
+					}
+					out.hasRules = true
+				}
+			}
+			if isActionComponent(n.name) {
+				if actionArg, ok := resolveCallArg(n, params, "action"); ok && actionArg != nil && actionArg.k != kNull {
+					sub := a.collectSubmitInAction(actionArg, scoped)
+					if sub.hasSubmit {
+						if out == nil {
+							out = &formSubtreeSummary{}
+						}
+						out.hasSubmit = true
+						if len(sub.targets) > 0 {
+							out.submitTargets = a.mergeSet(out.submitTargets, sub.targets)
+						}
+					}
+				}
+			}
+			for _, ra := range resolvedCallArgs(n, params) {
+				if isActionComponent(n.name) && ra.paramName == "action" {
+					continue
+				}
+				out = a.mergeFormSummary(out, a.collectFormSubtree(ra.value, scoped))
+			}
+			return out
+		}
+		for _, arg := range n.args {
+			out = a.mergeFormSummary(out, a.collectFormSubtree(arg, scoped))
+		}
+		return out
+	}
+	return nil
+}
+
+func (a *wiringAnalyzer) collectBindableVars(n *node, scoped map[string]bool, seen map[string]bool, out *map[string]bool) {
+	if n == nil || !a.step() {
+		return
+	}
+	switch n.k {
+	case kNamedArg:
+		a.collectBindableVars(n.a, scoped, seen, out)
+	case kStateRef, kAssign:
+		if *out == nil {
+			*out = map[string]bool{}
+		}
+		(*out)[n.name] = true
+	case kTernary:
+		a.collectBindableVars(n.b, scoped, seen, out)
+		a.collectBindableVars(n.c, scoped, seen, out)
+	case kRef:
+		if scoped[n.name] || seen[n.name] {
+			return
+		}
+		stmt := a.stmts.byID[n.name]
+		if stmt == nil || stmt.kind != valueStatement || stmt.expr == nil {
+			return
+		}
+		seen[n.name] = true
+		a.collectBindableVars(stmt.expr, nil, seen, out)
+	}
+}
+
+func (a *wiringAnalyzer) isNonEmptyRules(n *node, scoped map[string]bool, seen map[string]bool) bool {
+	if n == nil || !a.step() {
+		return false
+	}
+	switch n.k {
+	case kNull:
+		return false
+	case kNamedArg:
+		return a.isNonEmptyRules(n.a, scoped, seen)
+	case kRef:
+		if scoped[n.name] || seen[n.name] {
+			return false
+		}
+		stmt := a.stmts.byID[n.name]
+		if stmt == nil || stmt.kind != valueStatement {
+			return false
+		}
+		seen[n.name] = true
+		return a.isNonEmptyRules(stmt.expr, nil, seen)
+	case kTernary:
+		return a.isNonEmptyRules(n.b, scoped, seen) || a.isNonEmptyRules(n.c, scoped, seen)
+	case kObj:
+		for _, entry := range n.entries {
+			if entry.value == nil || entry.value.k == kNull {
+				continue
+			}
+			if entry.value.k == kBool && !entry.value.boolean {
+				continue
+			}
+			return true
+		}
+		return false
+	default:
+		return true
+	}
+}
+
+func (a *wiringAnalyzer) mergeSubmitScan(dst, src formSubmitScan) formSubmitScan {
+	if src.hasSubmit {
+		dst.hasSubmit = true
+	}
+	if len(src.targets) > 0 {
+		dst.targets = a.mergeSet(dst.targets, src.targets)
+	}
+	return dst
+}
+
+func (a *wiringAnalyzer) collectSubmitInAction(n *node, scoped map[string]bool) formSubmitScan {
+	if n == nil || n.k == kNull || !a.step() {
+		return formSubmitScan{}
+	}
+	switch n.k {
+	case kNamedArg:
+		return a.collectSubmitInAction(n.a, scoped)
+	case kRef:
+		if scoped[n.name] || a.activeSubmitScan[n.name] {
+			return formSubmitScan{}
+		}
+		if cached, ok := a.stmtSubmitScan[n.name]; ok {
+			return cached
+		}
+		stmt := a.stmts.byID[n.name]
+		if stmt == nil || stmt.kind != valueStatement {
+			return formSubmitScan{}
+		}
+		a.activeSubmitScan[n.name] = true
+		res := a.collectSubmitInAction(stmt.expr, nil)
+		delete(a.activeSubmitScan, n.name)
+		if !a.budgetExceeded {
+			a.stmtSubmitScan[n.name] = res
+		}
+		return res
+	case kTernary:
+		var out formSubmitScan
+		out = a.mergeSubmitScan(out, a.collectSubmitInAction(n.b, scoped))
+		out = a.mergeSubmitScan(out, a.collectSubmitInAction(n.c, scoped))
+		return out
+	case kBinOp:
+		if n.name == "&&" {
+			return a.collectSubmitInAction(n.b, scoped)
+		}
+	case kArr:
+		var out formSubmitScan
+		for _, item := range n.args {
+			out = a.mergeSubmitScan(out, a.collectSubmitInAction(item, scoped))
+		}
+		return out
+	case kComp:
+		if a.lib != nil && a.lib.submitActions[n.name] {
+			res := formSubmitScan{hasSubmit: true}
+			args, ok := resolveDefArgs(n, a.callDefFor(n.name))
+			if ok && len(args) == 1 {
+				res.targets = a.collectActionWriteTargets(args[0], scoped)
+			}
+			return res
+		}
+		if n.name == "Action" {
+			args, ok := resolveDefArgs(n, a.callDefFor("Action"))
+			if ok && len(args) == 1 {
+				return a.collectSubmitInAction(args[0], scoped)
+			}
+		}
+		if n.name == "Each" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
+			if len(args) >= 3 {
+				return a.collectSubmitInAction(args[2], cloneScopeWith(scoped, eachVarName(args[1])))
+			}
+		}
+		if n.name == "Concat" && a.lib != nil && a.lib.calls["Concat"] != nil {
+			args, _ := resolveDefArgs(n, a.lib.calls["Concat"])
+			var out formSubmitScan
+			for _, arg := range args {
+				out = a.mergeSubmitScan(out, a.collectSubmitInAction(arg, scoped))
+			}
+			return out
+		}
+		if a.lib.isWhereCall(n.name) {
+			args, _ := resolveDefArgs(n, a.callDefFor(n.name))
+			if len(args) >= 1 {
+				return a.collectSubmitInAction(args[0], scoped)
+			}
+		}
+	}
+	return formSubmitScan{}
+}
+
+func (a *wiringAnalyzer) collectActionWriteTargets(n *node, scoped map[string]bool) map[string]bool {
+	if n == nil || n.k == kNull || !a.step() {
+		return nil
+	}
+	switch n.k {
+	case kNamedArg:
+		return a.collectActionWriteTargets(n.a, scoped)
+	case kRef:
+		if scoped[n.name] || a.activeWriteTargets[n.name] {
+			return nil
+		}
+		if cached, ok := a.stmtWriteTargets[n.name]; ok {
+			return cached
+		}
+		stmt := a.stmts.byID[n.name]
+		if stmt == nil || stmt.kind != valueStatement {
+			return nil
+		}
+		a.activeWriteTargets[n.name] = true
+		res := a.collectActionWriteTargets(stmt.expr, nil)
+		delete(a.activeWriteTargets, n.name)
+		if !a.budgetExceeded {
+			a.stmtWriteTargets[n.name] = res
+		}
+		return res
+	case kTernary:
+		var out map[string]bool
+		out = a.mergeSet(out, a.collectActionWriteTargets(n.b, scoped))
+		out = a.mergeSet(out, a.collectActionWriteTargets(n.c, scoped))
+		return out
+	case kBinOp:
+		if n.name == "&&" {
+			return a.collectActionWriteTargets(n.b, scoped)
+		}
+	case kArr:
+		var out map[string]bool
+		for _, item := range n.args {
+			out = a.mergeSet(out, a.collectActionWriteTargets(item, scoped))
+		}
+		return out
+	case kComp:
+		if n.name == "Set" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Set"))
+			if len(args) >= 1 {
+				if target := a.resolveActionTarget(args[0], scoped, a.step); target != nil && target.k == kStateRef {
+					return map[string]bool{target.name: true}
+				}
+			}
+			return nil
+		}
+		if n.name == "Reset" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Reset"))
+			var out map[string]bool
+			for _, arg := range args {
+				if target := a.resolveActionTarget(arg, scoped, a.step); target != nil && target.k == kStateRef {
+					if out == nil {
+						out = map[string]bool{}
+					}
+					out[target.name] = true
+				}
+			}
+			return out
+		}
+		if n.name == "Action" {
+			args, ok := resolveDefArgs(n, a.callDefFor("Action"))
+			if ok && len(args) == 1 {
+				return a.collectActionWriteTargets(args[0], scoped)
+			}
+		}
+		if a.lib != nil && a.lib.submitActions[n.name] {
+			args, ok := resolveDefArgs(n, a.callDefFor(n.name))
+			if ok && len(args) == 1 {
+				return a.collectActionWriteTargets(args[0], scoped)
+			}
+		}
+		if n.name == "Each" {
+			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
+			if len(args) >= 3 {
+				return a.collectActionWriteTargets(args[2], cloneScopeWith(scoped, eachVarName(args[1])))
+			}
+		}
+		if n.name == "Concat" && a.lib != nil && a.lib.calls["Concat"] != nil {
+			args, _ := resolveDefArgs(n, a.lib.calls["Concat"])
+			var out map[string]bool
+			for _, arg := range args {
+				out = a.mergeSet(out, a.collectActionWriteTargets(arg, scoped))
+			}
+			return out
+		}
+		if a.lib.isWhereCall(n.name) {
+			args, _ := resolveDefArgs(n, a.callDefFor(n.name))
+			if len(args) >= 1 {
+				return a.collectActionWriteTargets(args[0], scoped)
+			}
+		}
+	}
+	return nil
+}
+
+func (a *wiringAnalyzer) resolveExprRef(n *node, scoped map[string]bool, seen map[string]bool) *node {
+	cur := n
+	curScoped := scoped
+	for cur != nil {
+		if cur.k == kNamedArg {
+			cur = cur.a
+			continue
+		}
+		if cur.k != kRef {
+			return cur
+		}
+		if !a.step() || curScoped[cur.name] || seen[cur.name] {
+			return cur
+		}
+		stmt := a.stmts.byID[cur.name]
+		if stmt == nil || stmt.kind != valueStatement {
+			return cur
+		}
+		seen[cur.name] = true
+		cur = stmt.expr
+		curScoped = nil
+	}
+	return cur
+}
+
+func (a *wiringAnalyzer) isConditionalNullAction(n *node, scoped map[string]bool, seen map[string]bool) bool {
+	resolved := a.resolveExprRef(n, scoped, seen)
+	if resolved == nil || resolved.k != kTernary {
+		return false
+	}
+	return a.branchHasNull(resolved, scoped, map[string]bool{}, 0) && a.branchHasNonNull(resolved, scoped, map[string]bool{}, 0)
+}
+
+func (a *wiringAnalyzer) branchHasNull(n *node, scoped map[string]bool, seen map[string]bool, depth int) bool {
+	if n == nil || depth > maxASTMatchDepth || !a.step() {
+		return false
+	}
+	resolved := a.resolveExprRef(n, scoped, seen)
+	if resolved == nil || resolved.k == kNull {
+		return true
+	}
+	if resolved.k == kTernary {
+		return a.branchHasNull(resolved.b, scoped, seen, depth+1) || a.branchHasNull(resolved.c, scoped, seen, depth+1)
+	}
+	return false
+}
+
+func (a *wiringAnalyzer) branchHasNonNull(n *node, scoped map[string]bool, seen map[string]bool, depth int) bool {
+	if n == nil || depth > maxASTMatchDepth || !a.step() {
+		return false
+	}
+	resolved := a.resolveExprRef(n, scoped, seen)
+	if resolved == nil || resolved.k == kNull {
+		return false
+	}
+	if resolved.k == kTernary {
+		return a.branchHasNonNull(resolved.b, scoped, seen, depth+1) || a.branchHasNonNull(resolved.c, scoped, seen, depth+1)
+	}
+	return true
+}
+
+var negativeToggleWords = map[string]bool{
+	"disabled":     true,
+	"off":          true,
+	"removed":      true,
+	"untracked":    true,
+	"unpinned":     true,
+	"unliked":      true,
+	"unsubscribed": true,
+	"cleared":      true,
+	"hidden":       true,
+	"closed":       true,
+}
+
+var positiveToggleWords = map[string]bool{
+	"enabled":    true,
+	"on":         true,
+	"added":      true,
+	"tracked":    true,
+	"pinned":     true,
+	"liked":      true,
+	"subscribed": true,
+	"active":     true,
+	"shown":      true,
+	"opened":     true,
+}
+
+func extractWordsFromString(s string, into *[]string) {
+	start := -1
+	for i := 0; i <= len(s); i++ {
+		isLetter := i < len(s) && ((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z'))
+		if isLetter {
+			if start < 0 {
+				start = i
+			}
+		} else if start >= 0 {
+			*into = append(*into, strings.ToLower(s[start:i]))
+			start = -1
+		}
+	}
+}
+
+func (a *wiringAnalyzer) extractStringWords(n *node, scoped map[string]bool, seen map[string]bool, depth int) []string {
+	var words []string
+	var walk func(*node, map[string]bool, int)
+	walk = func(cur *node, curScoped map[string]bool, d int) {
+		if cur == nil || d > maxASTMatchDepth || !a.step() {
+			return
+		}
+		switch cur.k {
+		case kNamedArg:
+			walk(cur.a, curScoped, d+1)
+		case kStr:
+			extractWordsFromString(cur.str, &words)
+		case kBinOp:
+			if cur.name == "+" {
+				walk(cur.a, curScoped, d+1)
+				walk(cur.b, curScoped, d+1)
+			}
+		case kRef:
+			if curScoped[cur.name] || seen[cur.name] {
+				return
+			}
+			stmt := a.stmts.byID[cur.name]
+			if stmt == nil || stmt.kind != valueStatement {
+				return
+			}
+			seen[cur.name] = true
+			walk(stmt.expr, nil, d+1)
+		}
+	}
+	walk(n, scoped, depth)
+	return words
+}
+
+func isInvertedTogglePolarity(trueWords, falseWords []string) bool {
+	if len(trueWords) == 0 || len(falseWords) == 0 {
+		return false
+	}
+	trueSet := make(map[string]bool, len(trueWords))
+	for _, w := range trueWords {
+		trueSet[w] = true
+	}
+	falseSet := make(map[string]bool, len(falseWords))
+	for _, w := range falseWords {
+		falseSet[w] = true
+	}
+	trueNeg, truePos := false, false
+	for w := range trueSet {
+		if falseSet[w] {
+			continue
+		}
+		if negativeToggleWords[w] {
+			trueNeg = true
+		}
+		if positiveToggleWords[w] {
+			truePos = true
+		}
+	}
+	falseNeg, falsePos := false, false
+	for w := range falseSet {
+		if trueSet[w] {
+			continue
+		}
+		if negativeToggleWords[w] {
+			falseNeg = true
+		}
+		if positiveToggleWords[w] {
+			falsePos = true
+		}
+	}
+	return trueNeg && !truePos && falsePos && !falseNeg
+}
+
+func unwrapNamed(n *node) *node {
+	for n != nil && n.k == kNamedArg {
+		n = n.a
+	}
+	return n
+}
+
+func sameExprAST(x, y *node, depth int) bool {
+	if depth > maxASTMatchDepth {
+		return false
+	}
+	x, y = unwrapNamed(x), unwrapNamed(y)
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil || x.k != y.k {
+		return false
+	}
+	switch x.k {
+	case kStr:
+		return x.str == y.str
+	case kNum:
+		return x.num == y.num
+	case kBool:
+		return x.boolean == y.boolean
+	case kNull:
+		return true
+	case kStateRef, kRef, kRuntimeRef, kPh:
+		return x.name == y.name
+	case kUnaryOp, kMember, kAssign:
+		return x.name == y.name && sameExprAST(x.a, y.a, depth+1)
+	case kBinOp, kIndex:
+		return x.name == y.name && sameExprAST(x.a, y.a, depth+1) && sameExprAST(x.b, y.b, depth+1)
+	case kTernary:
+		return sameExprAST(x.a, y.a, depth+1) && sameExprAST(x.b, y.b, depth+1) && sameExprAST(x.c, y.c, depth+1)
+	case kArr:
+		if len(x.args) != len(y.args) {
+			return false
+		}
+		for i := range x.args {
+			if !sameExprAST(x.args[i], y.args[i], depth+1) {
+				return false
+			}
+		}
+		return true
+	case kObj:
+		if len(x.entries) != len(y.entries) {
+			return false
+		}
+		for i := range x.entries {
+			if x.entries[i].key != y.entries[i].key || !sameExprAST(x.entries[i].value, y.entries[i].value, depth+1) {
+				return false
+			}
+		}
+		return true
+	case kComp:
+		if x.name != y.name || len(x.args) != len(y.args) {
+			return false
+		}
+		for i := range x.args {
+			if !sameExprAST(x.args[i], y.args[i], depth+1) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func (a *wiringAnalyzer) twoArgFnArgs(n *node) (*node, *node, bool) {
+	if n == nil || n.k != kComp {
+		return nil, nil, false
+	}
+	if def := a.callDefFor(n.name); def != nil && hasNamedArgs(n.args) {
+		args, ok := resolveDefArgs(n, def)
+		if !ok || len(args) < 2 {
+			return nil, nil, false
+		}
+		return args[0], args[1], true
+	}
+	if len(n.args) < 2 {
+		return nil, nil, false
+	}
+	return unwrapNamed(n.args[0]), unwrapNamed(n.args[1]), true
+}
+
+func (a *wiringAnalyzer) isCountCallOf(n *node, listVar string, scoped map[string]bool) bool {
+	if n == nil {
+		return false
+	}
+	n = unwrapNamed(n)
+	if n == nil || n.k != kComp || n.name != "Count" {
+		return false
+	}
+	args, ok := resolveDefArgs(n, a.callDefFor("Count"))
+	if !ok || len(args) != 1 {
+		return false
+	}
+	target := a.resolveActionTarget(args[0], scoped, a.step)
+	return target != nil && target.k == kStateRef && target.name == listVar
+}
+
+func (a *wiringAnalyzer) isCountPlusOne(n *node, listVar string, scoped map[string]bool) bool {
+	n = unwrapNamed(n)
+	if n == nil || n.k != kBinOp || n.name != "+" {
+		return false
+	}
+	left, right := unwrapNamed(n.a), unwrapNamed(n.b)
+	if left == nil || right == nil {
+		return false
+	}
+	if a.isCountCallOf(left, listVar, scoped) && right.k == kNum && right.num == 1 {
+		return true
+	}
+	if a.isCountCallOf(right, listVar, scoped) && left.k == kNum && left.num == 1 {
+		return true
+	}
+	return false
+}
+
+func (a *wiringAnalyzer) containsCountPlusOne(n *node, listVar string, scoped map[string]bool, seen map[string]bool, depth int) bool {
+	if n == nil || depth > maxASTMatchDepth || !a.step() {
+		return false
+	}
+	n = unwrapNamed(n)
+	if n == nil {
+		return false
+	}
+	if a.isCountPlusOne(n, listVar, scoped) {
+		return true
+	}
+	switch n.k {
+	case kRef:
+		if scoped[n.name] || seen[n.name] {
+			return false
+		}
+		stmt := a.stmts.byID[n.name]
+		if stmt == nil || stmt.kind != valueStatement {
+			return false
+		}
+		seen[n.name] = true
+		return a.containsCountPlusOne(stmt.expr, listVar, nil, seen, depth+1)
+	case kArr:
+		for _, item := range n.args {
+			if a.containsCountPlusOne(item, listVar, scoped, seen, depth+1) {
+				return true
+			}
+		}
+	case kObj:
+		for _, entry := range n.entries {
+			if a.containsCountPlusOne(entry.value, listVar, scoped, seen, depth+1) {
+				return true
+			}
+		}
+	case kBinOp, kIndex:
+		return a.containsCountPlusOne(n.a, listVar, scoped, seen, depth+1) ||
+			a.containsCountPlusOne(n.b, listVar, scoped, seen, depth+1)
+	case kUnaryOp, kMember, kAssign:
+		return a.containsCountPlusOne(n.a, listVar, scoped, seen, depth+1)
+	case kTernary:
+		return a.containsCountPlusOne(n.a, listVar, scoped, seen, depth+1) ||
+			a.containsCountPlusOne(n.b, listVar, scoped, seen, depth+1) ||
+			a.containsCountPlusOne(n.c, listVar, scoped, seen, depth+1)
+	case kComp:
+		for _, arg := range n.args {
+			if a.containsCountPlusOne(arg, listVar, scoped, seen, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *wiringAnalyzer) flattenActionSteps(n *node, scoped map[string]bool, seen map[string]bool, out *[]*node, depth int) {
+	if n == nil || depth > maxASTMatchDepth || !a.step() {
+		return
+	}
+	resolved := a.resolveExprRef(n, scoped, seen)
+	if resolved == nil {
+		return
+	}
+	switch resolved.k {
+	case kArr:
+		*out = append(*out, resolved.args...)
+	case kComp:
+		if resolved.name == "Concat" && a.lib != nil && a.lib.calls["Concat"] != nil {
+			args, _ := resolveDefArgs(resolved, a.lib.calls["Concat"])
+			for _, arg := range args {
+				a.flattenActionSteps(arg, scoped, seen, out, depth+1)
+			}
+		}
+	}
+}
+
+type toggledEntry struct {
+	stepIdx int
+	key     *node
+}
+
+type mutatedCountEntry struct {
+	stepIdx int
+	fn      string
+}
+
+func (a *wiringAnalyzer) inspectStepSets(n *node, scoped map[string]bool, seen map[string]bool, depth int, visit func(target string, rhs *node)) {
+	if n == nil || depth > maxASTMatchDepth || !a.step() {
+		return
+	}
+	cur := a.resolveExprRef(n, scoped, seen)
+	if cur == nil {
+		return
+	}
+	switch cur.k {
+	case kBinOp:
+		if cur.name == "&&" {
+			a.inspectStepSets(cur.b, scoped, seen, depth+1, visit)
+		}
+	case kTernary:
+		a.inspectStepSets(cur.b, scoped, seen, depth+1, visit)
+		a.inspectStepSets(cur.c, scoped, seen, depth+1, visit)
+	case kComp:
+		if cur.name == "Set" {
+			args, _ := resolveDefArgs(cur, a.callDefFor("Set"))
+			if len(args) >= 2 {
+				if target := a.resolveActionTarget(args[0], scoped, a.step); target != nil && target.k == kStateRef {
+					visit(target.name, args[1])
+				}
+			}
+		}
+	}
+}
+
+func (a *wiringAnalyzer) checkToggleInversionInExpr(
+	n *node,
+	scoped map[string]bool,
+	seen map[string]bool,
+	depth int,
+	stmtID string,
+	stepIdx int,
+	otherVar string,
+	toggled map[string][]toggledEntry,
+) {
+	if n == nil || depth > maxASTMatchDepth || !a.step() {
+		return
+	}
+	cur := unwrapNamed(n)
+	if cur == nil {
+		return
+	}
+	switch cur.k {
+	case kRef:
+		if scoped[cur.name] || seen[cur.name] {
+			return
+		}
+		stmt := a.stmts.byID[cur.name]
+		if stmt == nil || stmt.kind != valueStatement {
+			return
+		}
+		seen[cur.name] = true
+		a.checkToggleInversionInExpr(stmt.expr, nil, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
+	case kTernary:
+		cond := a.resolveExprRef(cur.a, scoped, map[string]bool{})
+		if cond != nil && cond.k == kComp && cond.name == "Includes" {
+			if listArg, keyArg, ok := a.twoArgFnArgs(cond); ok {
+				if listTarget := a.resolveActionTarget(listArg, scoped, a.step); listTarget != nil && listTarget.k == kStateRef && listTarget.name != otherVar {
+					entries := toggled[listTarget.name]
+					for _, entry := range entries {
+						if sameExprAST(keyArg, entry.key, 0) {
+							trueWords := a.extractStringWords(cur.b, scoped, map[string]bool{}, 0)
+							falseWords := a.extractStringWords(cur.c, scoped, map[string]bool{}, 0)
+							if isInvertedTogglePolarity(trueWords, falseWords) {
+								a.addActionHazard(ActionHazard{
+									Kind:        ActionHazardToggleNoticeInversion,
+									StatementID: stmtID,
+									StateVar:    listTarget.name,
+									Message: fmt.Sprintf(
+										"step %d writes %s using @Includes(%s, ...) after step %d already toggled %s; branches appear inverted because step %d reads %s after @Toggle has updated it",
+										stepIdx+1, otherVar, listTarget.name, entry.stepIdx+1, listTarget.name, stepIdx+1, listTarget.name,
+									),
+								})
+								break
+							}
+						}
+					}
+				}
+			}
+		}
+		a.checkToggleInversionInExpr(cur.a, scoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
+		a.checkToggleInversionInExpr(cur.b, scoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
+		a.checkToggleInversionInExpr(cur.c, scoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
+	case kBinOp, kIndex:
+		a.checkToggleInversionInExpr(cur.a, scoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
+		a.checkToggleInversionInExpr(cur.b, scoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
+	case kUnaryOp, kMember, kAssign:
+		a.checkToggleInversionInExpr(cur.a, scoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
+	case kArr:
+		for _, item := range cur.args {
+			a.checkToggleInversionInExpr(item, scoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
+		}
+	case kObj:
+		for _, entry := range cur.entries {
+			a.checkToggleInversionInExpr(entry.value, scoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
+		}
+	case kComp:
+		if cur.name == "Action" {
+			return
+		}
+		for _, arg := range cur.args {
+			a.checkToggleInversionInExpr(arg, scoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
+		}
+	}
+}
+
+func (a *wiringAnalyzer) checkActionStepListHazards(stepsExpr *node, stmtID string, scoped map[string]bool) {
+	resolved := a.resolveExprRef(stepsExpr, scoped, map[string]bool{})
+	if resolved == nil || a.checkedActionHazard[resolved] {
+		return
+	}
+	a.checkedActionHazard[resolved] = true
+
+	var steps []*node
+	a.flattenActionSteps(resolved, scoped, map[string]bool{}, &steps, 0)
+	if len(steps) < 2 {
+		return
+	}
+
+	toggled := map[string][]toggledEntry{}
+	mutatedCount := map[string]mutatedCountEntry{}
+	var mutatedOrder []string
+
+	for stepIdx, rawStep := range steps {
+		if !a.step() {
+			return
+		}
+		step := a.resolveExprRef(rawStep, scoped, map[string]bool{})
+		if step == nil {
+			continue
+		}
+
+		if len(toggled) > 0 {
+			a.inspectStepSets(step, scoped, map[string]bool{}, 0, func(otherVar string, rhs *node) {
+				a.checkToggleInversionInExpr(rhs, scoped, map[string]bool{}, 0, stmtID, stepIdx, otherVar, toggled)
+			})
+		}
+
+		var selfMutateList string
+		if step.k == kComp && step.name == "Set" {
+			args, _ := resolveDefArgs(step, a.callDefFor("Set"))
+			if len(args) >= 2 {
+				if target := a.resolveActionTarget(args[0], scoped, a.step); target != nil && target.k == kStateRef {
+					rhs := a.resolveExprRef(args[1], scoped, map[string]bool{})
+					if rhs != nil && rhs.k == kComp && (rhs.name == "Append" || rhs.name == "Prepend") {
+						if listArg, _, ok := a.twoArgFnArgs(rhs); ok {
+							if listTarget := a.resolveActionTarget(listArg, scoped, a.step); listTarget != nil && listTarget.k == kStateRef && listTarget.name == target.name {
+								selfMutateList = target.name
+							}
+						}
+					}
+				}
+			}
+		}
+
+		if len(mutatedCount) > 0 {
+			for _, listVar := range mutatedOrder {
+				entry, active := mutatedCount[listVar]
+				if !active || listVar == selfMutateList {
+					continue
+				}
+				if a.containsCountPlusOne(step, listVar, scoped, map[string]bool{}, 0) {
+					a.addActionHazard(ActionHazard{
+						Kind:        ActionHazardPostMutateCountPlusOne,
+						StatementID: stmtID,
+						StateVar:    listVar,
+						Message: fmt.Sprintf(
+							"step %d evaluates @Count(%s) + 1 after step %d already mutated %s via @%s; %s already grew by 1 so use @Count(%s) instead of @Count(%s) + 1",
+							stepIdx+1, listVar, entry.stepIdx+1, listVar, entry.fn, listVar, listVar, listVar,
+						),
+					})
+				}
+			}
+		}
+
+		if step.k == kComp && step.name == "Set" {
+			args, _ := resolveDefArgs(step, a.callDefFor("Set"))
+			if len(args) >= 2 {
+				if target := a.resolveActionTarget(args[0], scoped, a.step); target != nil && target.k == kStateRef {
+					rhs := a.resolveExprRef(args[1], scoped, map[string]bool{})
+					handled := false
+					if rhs != nil && rhs.k == kComp {
+						switch rhs.name {
+						case "Toggle":
+							if listArg, keyArg, ok := a.twoArgFnArgs(rhs); ok {
+								if listTarget := a.resolveActionTarget(listArg, scoped, a.step); listTarget != nil && listTarget.k == kStateRef && listTarget.name == target.name {
+									if len(toggled[target.name]) < 8 {
+										toggled[target.name] = append(toggled[target.name], toggledEntry{stepIdx: stepIdx, key: keyArg})
+									}
+									delete(mutatedCount, target.name)
+									handled = true
+								}
+							}
+						case "Append", "Prepend":
+							if listArg, elemArg, ok := a.twoArgFnArgs(rhs); ok {
+								if listTarget := a.resolveActionTarget(listArg, scoped, a.step); listTarget != nil && listTarget.k == kStateRef && listTarget.name == target.name {
+									if a.containsCountPlusOne(elemArg, target.name, scoped, map[string]bool{}, 0) {
+										if _, exists := mutatedCount[target.name]; !exists {
+											mutatedOrder = append(mutatedOrder, target.name)
+										}
+										mutatedCount[target.name] = mutatedCountEntry{stepIdx: stepIdx, fn: rhs.name}
+									} else {
+										delete(mutatedCount, target.name)
+									}
+									delete(toggled, target.name)
+									handled = true
+								}
+							}
+						}
+					}
+					if !handled {
+						delete(toggled, target.name)
+						delete(mutatedCount, target.name)
+					}
+				}
+			}
+		} else if step.k == kComp && step.name == "Reset" {
+			args, _ := resolveDefArgs(step, a.callDefFor("Reset"))
+			for _, arg := range args {
+				if target := a.resolveActionTarget(arg, scoped, a.step); target != nil && target.k == kStateRef {
+					delete(toggled, target.name)
+					delete(mutatedCount, target.name)
+				}
+			}
+		}
+	}
 }

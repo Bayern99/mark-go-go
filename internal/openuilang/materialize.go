@@ -127,6 +127,161 @@ func nameArgs(args []*node, params []paramDef) []objEntry {
 	return out
 }
 
+func hasNamedArgs(args []*node) bool {
+	for _, arg := range args {
+		if arg != nil && arg.k == kNamedArg {
+			return true
+		}
+	}
+	return false
+}
+
+type argBindingError struct {
+	code    string
+	path    string
+	message string
+}
+
+func editDistance(a, b string) int {
+	if len(a) == 0 {
+		return len(b)
+	}
+	if len(b) == 0 {
+		return len(a)
+	}
+	if len(a) > 64 || len(b) > 64 {
+		return 65
+	}
+	prev := make([]int, len(b)+1)
+	curr := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		curr[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			curr[j] = min(curr[j-1]+1, min(prev[j]+1, prev[j-1]+cost))
+		}
+		prev, curr = curr, prev
+	}
+	return prev[len(b)]
+}
+
+func closestParamName(name string, params []paramDef) string {
+	best, bestDist := "", 3
+	for _, p := range params {
+		d := editDistance(strings.ToLower(name), strings.ToLower(p.name))
+		if d < bestDist && d < len(name) {
+			best, bestDist = p.name, d
+		}
+	}
+	return best
+}
+
+func paramNamesList(params []paramDef) string {
+	names := make([]string, len(params))
+	for i, p := range params {
+		names[i] = p.name
+	}
+	return strings.Join(names, ", ")
+}
+
+func bindCallArgs(component string, args []*node, params []paramDef) ([]objEntry, []argBindingError, int) {
+	seenNamed := false
+	posCount := 0
+	excessPos := 0
+	bound := map[string]*node{}
+	var errs []argBindingError
+	for _, arg := range args {
+		if arg != nil && arg.k == kNamedArg {
+			seenNamed = true
+			idx := paramIndex(params, arg.name)
+			if idx < 0 {
+				var msg string
+				if len(params) == 0 {
+					msg = fmt.Sprintf("unknown prop %q on %s — %s takes no arguments", arg.name, component, component)
+				} else if suggestion := closestParamName(arg.name, params); suggestion != "" {
+					msg = fmt.Sprintf("unknown prop %q on %s (did you mean %q?) — valid props: %s", arg.name, component, suggestion, paramNamesList(params))
+				} else {
+					msg = fmt.Sprintf("unknown prop %q on %s — valid props: %s", arg.name, component, paramNamesList(params))
+				}
+				errs = append(errs, argBindingError{code: "unknown-prop", path: "/" + arg.name, message: msg})
+				continue
+			}
+			if _, dup := bound[arg.name]; dup {
+				errs = append(errs, argBindingError{
+					code:    "duplicate-prop",
+					path:    "/" + arg.name,
+					message: fmt.Sprintf("duplicate argument for prop %q on %s", arg.name, component),
+				})
+				continue
+			}
+			val := arg.a
+			if val == nil {
+				val = &node{k: kNull}
+			}
+			bound[arg.name] = val
+			continue
+		}
+		if seenNamed {
+			errs = append(errs, argBindingError{
+				code:    "positional-after-named",
+				path:    "",
+				message: fmt.Sprintf("positional argument cannot appear after named argument in %s", component),
+			})
+			continue
+		}
+		if posCount < len(params) {
+			bound[params[posCount].name] = arg
+		} else {
+			excessPos++
+		}
+		posCount++
+	}
+	mapped := make([]objEntry, 0, len(bound))
+	for _, p := range params {
+		if val, ok := bound[p.name]; ok {
+			mapped = append(mapped, objEntry{key: p.name, value: val})
+		}
+	}
+	return mapped, errs, excessPos
+}
+
+func packPositionalArgs(mapped []objEntry, params []paramDef) []*node {
+	maxIdx := -1
+	for _, entry := range mapped {
+		if idx := paramIndex(params, entry.key); idx > maxIdx {
+			maxIdx = idx
+		}
+	}
+	if maxIdx < 0 {
+		return nil
+	}
+	out := make([]*node, maxIdx+1)
+	for i := range out {
+		out[i] = &node{k: kNull}
+	}
+	for _, entry := range mapped {
+		if idx := paramIndex(params, entry.key); idx >= 0 {
+			out[idx] = entry.value
+		}
+	}
+	return out
+}
+
+func (m *materializer) emitBindingErrors(component string, errs []argBindingError, excessPos, declared int) {
+	if excessPos > 0 {
+		m.excess(component, declared, declared+excessPos)
+	}
+	for _, e := range errs {
+		m.issue(e.code, component, e.path, e.message)
+	}
+}
+
 func entryIndex(entries []objEntry, key string) int {
 	for i, entry := range entries {
 		if entry.key == key {
@@ -144,10 +299,7 @@ func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]o
 		m.strict = prevStrict
 		m.functionParams = prevFnParams
 	}()
-	if len(args) > len(def.params) {
-		m.excess(name, len(def.params), len(args))
-	}
-	mapped := nameArgs(args, def.params)
+	var mapped []objEntry
 	invalid := false
 	var firstFailure *CallFailure
 	recordFailure := func(kind CallFailureKind, path, detail string) {
@@ -160,6 +312,25 @@ func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]o
 				Detail:      detail,
 			}
 		}
+	}
+	if hasNamedArgs(args) {
+		var bindErrs []argBindingError
+		var excessPos int
+		mapped, bindErrs, excessPos = bindCallArgs(name, args, def.params)
+		m.emitBindingErrors(name, bindErrs, excessPos, len(def.params))
+		if len(bindErrs) > 0 || excessPos > 0 {
+			invalid = true
+			if len(bindErrs) > 0 {
+				recordFailure(CallFailureTypeMismatch, bindErrs[0].path, bindErrs[0].message)
+			} else {
+				recordFailure(CallFailureTypeMismatch, "", fmt.Sprintf("%s takes %d arg(s)", name, len(def.params)))
+			}
+		}
+	} else {
+		if len(args) > len(def.params) {
+			m.excess(name, len(def.params), len(args))
+		}
+		mapped = nameArgs(args, def.params)
 	}
 	before := len(m.errors)
 	for _, p := range def.params {
@@ -224,6 +395,15 @@ func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]o
 func (m *materializer) submitCall(n *node, args []*node, def *callDef) *node {
 	m.hasSubmit = true
 	out := *n
+	if hasNamedArgs(args) {
+		mapped, bindErrs, excessPos := bindCallArgs(n.name, args, def.params)
+		m.emitBindingErrors(n.name, bindErrs, excessPos, len(def.params))
+		if len(bindErrs) > 0 || excessPos > 0 {
+			out.args = []*node{{k: kInvalidAction}}
+			return &out
+		}
+		args = packPositionalArgs(mapped, def.params)
+	}
 	out.args = args
 	if len(args) == 0 {
 		if !m.partial {
@@ -275,7 +455,35 @@ func (m *materializer) call(n *node, args []*node) *node {
 	out := *n
 	out.args = args
 	def := m.lib.calls[n.name]
-	if def == nil || def.lazy || def.builtin {
+	if def == nil {
+		return &out
+	}
+	if def.lazy || def.builtin {
+		if !hasNamedArgs(args) {
+			return &out
+		}
+		mapped, bindErrs, excessPos := bindCallArgs(n.name, args, def.params)
+		m.emitBindingErrors(n.name, bindErrs, excessPos, len(def.params))
+		if len(bindErrs) > 0 || excessPos > 0 {
+			if def.kind == "action" {
+				return &node{k: kInvalidAction}
+			}
+			path, detail := "", fmt.Sprintf("%s takes %d arg(s)", n.name, len(def.params))
+			if len(bindErrs) > 0 {
+				path, detail = bindErrs[0].path, bindErrs[0].message
+			}
+			return &node{
+				k: kInvalid,
+				failure: &CallFailure{
+					Kind:        CallFailureTypeMismatch,
+					Function:    n.name,
+					Path:        path,
+					StatementID: m.statement,
+					Detail:      detail,
+				},
+			}
+		}
+		out.args = packPositionalArgs(mapped, def.params)
 		return &out
 	}
 	if m.lib.submitActions[n.name] {
@@ -338,44 +546,82 @@ func actualNodeKind(n *node) string {
 
 func (m *materializer) whereCall(n *node, scoped map[string]bool) *node {
 	def := m.lib.calls[n.name]
-	if len(n.args) < 3 {
-		path := "/predicate"
-		if len(n.args) == 0 {
-			path = "/list"
-		} else if len(n.args) == 1 {
-			path = "/varName"
+	rawArgs := n.args
+	if hasNamedArgs(n.args) {
+		mapped, bindErrs, excessPos := bindCallArgs(n.name, n.args, def.params)
+		m.emitBindingErrors(n.name, bindErrs, excessPos, len(def.params))
+		if len(bindErrs) > 0 || excessPos > 0 {
+			path, detail := "", fmt.Sprintf("expects 3 arguments (list, varName, predicate), got %d", len(n.args))
+			if len(bindErrs) > 0 {
+				path, detail = bindErrs[0].path, bindErrs[0].message
+			}
+			return &node{
+				k: kInvalid,
+				failure: &CallFailure{
+					Kind:        CallFailureTypeMismatch,
+					Function:    n.name,
+					Path:        path,
+					StatementID: m.statement,
+					Detail:      detail,
+				},
+			}
 		}
-		sig := ""
-		if def != nil {
-			sig = paramsSignature(n.name, def.params)
+		for _, p := range def.params {
+			if entryIndex(mapped, p.name) < 0 {
+				m.required("missing-required", n.name, "/"+p.name, paramsSignature(n.name, def.params))
+				return &node{
+					k: kInvalid,
+					failure: &CallFailure{
+						Kind:        CallFailureMissingRequired,
+						Function:    n.name,
+						Path:        "/" + p.name,
+						StatementID: m.statement,
+						Detail:      fmt.Sprintf("missing required argument %q", p.name),
+					},
+				}
+			}
 		}
-		m.required("missing-required", n.name, path, sig)
-		return &node{
-			k: kInvalid,
-			failure: &CallFailure{
-				Kind:        CallFailureMissingRequired,
-				Function:    n.name,
-				Path:        path,
-				StatementID: m.statement,
-				Detail:      fmt.Sprintf("requires 3 arguments (list, varName, predicate), got %d", len(n.args)),
-			},
+		rawArgs = packPositionalArgs(mapped, def.params)
+	} else {
+		if len(n.args) < 3 {
+			path := "/predicate"
+			if len(n.args) == 0 {
+				path = "/list"
+			} else if len(n.args) == 1 {
+				path = "/varName"
+			}
+			sig := ""
+			if def != nil {
+				sig = paramsSignature(n.name, def.params)
+			}
+			m.required("missing-required", n.name, path, sig)
+			return &node{
+				k: kInvalid,
+				failure: &CallFailure{
+					Kind:        CallFailureMissingRequired,
+					Function:    n.name,
+					Path:        path,
+					StatementID: m.statement,
+					Detail:      fmt.Sprintf("requires 3 arguments (list, varName, predicate), got %d", len(n.args)),
+				},
+			}
+		}
+		if len(n.args) > 3 {
+			m.excess(n.name, 3, len(n.args))
+			return &node{
+				k: kInvalid,
+				failure: &CallFailure{
+					Kind:        CallFailureTypeMismatch,
+					Function:    n.name,
+					StatementID: m.statement,
+					Detail:      fmt.Sprintf("expects 3 arguments (list, varName, predicate), got %d", len(n.args)),
+				},
+			}
 		}
 	}
-	if len(n.args) > 3 {
-		m.excess(n.name, 3, len(n.args))
-		return &node{
-			k: kInvalid,
-			failure: &CallFailure{
-				Kind:        CallFailureTypeMismatch,
-				Function:    n.name,
-				StatementID: m.statement,
-				Detail:      fmt.Sprintf("expects 3 arguments (list, varName, predicate), got %d", len(n.args)),
-			},
-		}
-	}
-	name := eachVarName(n.args[1])
+	name := eachVarName(rawArgs[1])
 	if !isValidWhereVarName(name) {
-		m.mismatch(n.name, "/varName", "valid variable name", actualNodeKind(n.args[1]))
+		m.mismatch(n.name, "/varName", "valid variable name", actualNodeKind(rawArgs[1]))
 		return &node{
 			k: kInvalid,
 			failure: &CallFailure{
@@ -393,9 +639,9 @@ func (m *materializer) whereCall(n *node, scoped map[string]bool) *node {
 	}
 	out := *n
 	out.args = []*node{
-		m.expr(n.args[0], scoped),
-		n.args[1],
-		m.expr(n.args[2], next),
+		m.expr(rawArgs[0], scoped),
+		rawArgs[1],
+		m.expr(rawArgs[2], next),
 	}
 	return &out
 }
@@ -405,17 +651,51 @@ func (m *materializer) lazyBuiltin(n *node, scoped map[string]bool) *node {
 		return m.whereCall(n, scoped)
 	}
 	def := m.lib.calls[n.name]
-	if def == nil || def.kind != "function" || !def.lazy || len(n.args) < 3 {
+	if def == nil || def.kind != "function" || !def.lazy {
+		return nil
+	}
+	rawArgs := n.args
+	if hasNamedArgs(n.args) {
+		mapped, bindErrs, excessPos := bindCallArgs(n.name, n.args, def.params)
+		m.emitBindingErrors(n.name, bindErrs, excessPos, len(def.params))
+		if len(bindErrs) > 0 || excessPos > 0 {
+			path, detail := "", fmt.Sprintf("%s takes %d arg(s)", n.name, len(def.params))
+			if len(bindErrs) > 0 {
+				path, detail = bindErrs[0].path, bindErrs[0].message
+			}
+			return &node{
+				k: kInvalid,
+				failure: &CallFailure{
+					Kind:        CallFailureTypeMismatch,
+					Function:    n.name,
+					Path:        path,
+					StatementID: m.statement,
+					Detail:      detail,
+				},
+			}
+		}
+		rawArgs = packPositionalArgs(mapped, def.params)
+		if len(rawArgs) < 3 {
+			out := *n
+			out.args = m.exprs(rawArgs, scoped)
+			return &out
+		}
+	} else if len(n.args) < 3 {
 		return nil
 	}
 	name := ""
-	switch n.args[1].k {
+	switch rawArgs[1].k {
 	case kRef:
-		name = n.args[1].name
+		name = rawArgs[1].name
 	case kStr:
-		name = n.args[1].str
+		name = rawArgs[1].str
 	}
 	if name == "" {
+		if hasNamedArgs(n.args) {
+			out := *n
+			out.args = m.exprs(rawArgs, scoped)
+			return &out
+		}
 		return nil
 	}
 	next := map[string]bool{name: true}
@@ -423,8 +703,8 @@ func (m *materializer) lazyBuiltin(n *node, scoped map[string]bool) *node {
 		next[key] = true
 	}
 	out := *n
-	out.args = make([]*node, len(n.args))
-	for i, arg := range n.args {
+	out.args = make([]*node, len(rawArgs))
+	for i, arg := range rawArgs {
 		switch i {
 		case 0:
 			out.args[i] = m.expr(arg, scoped)
@@ -472,7 +752,13 @@ func (m *materializer) expr(n *node, scoped map[string]bool) *node {
 		}
 		out.args = args
 		if params, ok := m.lib.components[n.name]; ok {
-			out.mapped, out.hasMap = nameArgs(args, params), true
+			if hasNamedArgs(args) {
+				mapped, bindErrs, excessPos := bindCallArgs(n.name, args, params)
+				m.emitBindingErrors(n.name, bindErrs, excessPos, len(params))
+				out.mapped, out.hasMap = mapped, true
+			} else {
+				out.mapped, out.hasMap = nameArgs(args, params), true
+			}
 			if n.name == "Form" {
 				m.nextFormSite++
 				out.formSite = m.nextFormSite
@@ -490,7 +776,7 @@ func (m *materializer) expr(n *node, scoped map[string]bool) *node {
 		}
 	case kBinOp, kIndex:
 		out.a, out.b = m.expr(n.a, scoped), m.expr(n.b, scoped)
-	case kUnaryOp, kMember, kAssign:
+	case kUnaryOp, kMember, kAssign, kNamedArg:
 		out.a = m.expr(n.a, scoped)
 	case kTernary:
 		out.a, out.b, out.c = m.expr(n.a, scoped), m.expr(n.b, scoped), m.expr(n.c, scoped)
@@ -566,12 +852,11 @@ func (m *materializer) component(n *node) any {
 	props := NewObject()
 	drop := false
 	var drawnWithDefault []int
-	for i := 0; i < len(params) && i < len(n.args); i++ {
-		param := params[i]
-		value := m.value(n.args[i])
+	applyParam := func(param paramDef, argNode *node) {
+		value := m.value(argNode)
 		props.Set(param.name, value)
 		if param.schema == nil {
-			continue
+			return
 		}
 		before := len(m.errors)
 		next, bad := m.validate(value, param.schema, name, "/"+param.name)
@@ -579,7 +864,7 @@ func (m *materializer) component(n *node) any {
 			next, bad = resolveInvalid(param.required, param.hasDefault, param.defaultVal)
 			if bad {
 				drop = true
-				continue
+				return
 			}
 			if !param.required {
 				for at := before; at < len(m.errors); at++ {
@@ -593,8 +878,21 @@ func (m *materializer) component(n *node) any {
 			props.Set(param.name, next)
 		}
 	}
-	if len(n.args) > len(params) {
-		m.excess(name, len(params), len(n.args))
+	if hasNamedArgs(n.args) {
+		mapped, bindErrs, excessPos := bindCallArgs(name, n.args, params)
+		m.emitBindingErrors(name, bindErrs, excessPos, len(params))
+		for _, entry := range mapped {
+			if idx := paramIndex(params, entry.key); idx >= 0 {
+				applyParam(params[idx], entry.value)
+			}
+		}
+	} else {
+		for i := 0; i < len(params) && i < len(n.args); i++ {
+			applyParam(params[i], n.args[i])
+		}
+		if len(n.args) > len(params) {
+			m.excess(name, len(params), len(n.args))
+		}
 	}
 	missing := false
 	for _, p := range params {

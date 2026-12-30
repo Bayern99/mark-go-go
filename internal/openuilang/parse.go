@@ -50,6 +50,7 @@ type query struct {
 
 type Program struct {
 	lib            *Library
+	source         string
 	Root           *Element
 	rootExpr       *node
 	entry          string
@@ -208,10 +209,10 @@ func classify(raw rawStatement, expr *node) *statement {
 	return &statement{kind: kind, id: raw.id, expr: expr}
 }
 
-func parseStatements(text string, into *statementSet) int {
+func parseStatements(text string, into *statementSet, namedArgs bool) int {
 	count := 0
 	for _, raw := range splitStatements(tokenize(text)) {
-		into.set(classify(raw, parseExpression(raw.tokens)))
+		into.set(classify(raw, parseExpressionWith(raw.tokens, namedArgs)))
 		count++
 	}
 	return count
@@ -221,19 +222,26 @@ func (l *Library) Parse(input string) (program *Program) {
 	defer func() {
 		if recover() != nil {
 			program = l.emptyProgram(false)
+			program.source = input
 			program.Errors = []Error{{Source: "parser", Code: "parse-exception", Message: "the parser failed"}}
 		}
 	}()
 	trimmed := preprocess(input)
 	if trimmed == "" {
-		return l.emptyProgram(true)
+		prog := l.emptyProgram(true)
+		prog.source = input
+		return prog
 	}
 	text, incomplete := autoClose(trimmed)
 	statements := newStatementSet()
-	if parseStatements(text, statements) == 0 {
-		return l.emptyProgram(incomplete)
+	if parseStatements(text, statements, l.namedArgs) == 0 {
+		prog := l.emptyProgram(incomplete)
+		prog.source = input
+		return prog
 	}
-	return l.build(statements, incomplete, nil)
+	prog := l.build(statements, incomplete, nil)
+	prog.source = input
+	return prog
 }
 
 func (l *Library) emptyProgram(incomplete bool) *Program {

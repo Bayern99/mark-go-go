@@ -70,7 +70,7 @@ func (s *Stream) scanCompleted() int {
 				continue
 			}
 			if statement := strings.TrimSpace(text[start:i]); statement != "" {
-				s.count += parseStatements(statement, s.completed)
+				s.count += parseStatements(statement, s.completed, s.lib.namedArgs)
 			}
 			start, s.completedEnd = i+1, i+1
 		}
@@ -96,9 +96,13 @@ func (s *Stream) result() (program *Program) {
 	}
 	if len(raws) == 0 {
 		if s.count == 0 {
-			return s.lib.emptyProgram(pending == "" || incomplete)
+			prog := s.lib.emptyProgram(pending == "" || incomplete)
+			prog.source = s.buf
+			return prog
 		}
-		return s.lib.build(s.completed.clone(), incomplete, nil)
+		prog := s.lib.build(s.completed.clone(), incomplete, nil)
+		prog.source = s.buf
+		return prog
 	}
 	all := s.completed.clone()
 	partial := &partialRef{pending: map[*statement]bool{}}
@@ -106,7 +110,7 @@ func (s *Stream) result() (program *Program) {
 		if _, done := s.completed.byID[raw.id]; done && incomplete {
 			continue
 		}
-		stmt := classify(raw, parseExpression(raw.tokens))
+		stmt := classify(raw, parseExpressionWith(raw.tokens, s.lib.namedArgs))
 		all.set(stmt)
 		partial.pending[stmt] = true
 	}
@@ -129,7 +133,9 @@ func (s *Stream) result() (program *Program) {
 			partial.name = tail
 		}
 	}
-	return s.lib.build(all, incomplete, partial)
+	prog := s.lib.build(all, incomplete, partial)
+	prog.source = s.buf
+	return prog
 }
 
 type sourceStatement struct {
@@ -145,7 +151,7 @@ func sourceStatements(input string) []sourceStatement {
 		if end < 0 || end > len(input) {
 			end = len(input)
 		}
-		out = append(out, sourceStatement{raw.id, parseExpression(raw.tokens), strings.TrimRight(input[raw.start:end], " \t\r\n\v\f")})
+		out = append(out, sourceStatement{raw.id, parseExpressionWith(raw.tokens, true), strings.TrimRight(input[raw.start:end], " \t\r\n\v\f")})
 	}
 	return out
 }
@@ -201,7 +207,7 @@ func FirstArgumentStrings(text, component string) []CallStrings {
 				switch n.k {
 				case kStr:
 					first.Strings = append(first.Strings, n.str)
-				case kArr:
+				case kArr, kNamedArg:
 				default:
 					first.Literal = false
 				}

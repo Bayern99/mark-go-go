@@ -587,6 +587,36 @@ func TestBatchesMayHaveSubmitNoSubmitCompatibility(t *testing.T) {
 			want:  false,
 		},
 		{
+			name:  "state_var_named_submit",
+			stmts: []string{`$Submit = 1`, `root = Text($Submit)`},
+			want:  false,
+		},
+		{
+			name:  "member_access_named_submit",
+			stmts: []string{`root = Text(obj.Submit(1))`},
+			want:  false,
+		},
+		{
+			name:  "fenced_openui_js_ignored",
+			stmts: []string{"```openui-js\nroot = @Submit(@Set($x, 1))\n```"},
+			want:  false,
+		},
+		{
+			name:  "url_comment_like_string_before_submit_call",
+			stmts: []string{`root = Col([Text("https://example.com/#frag"), Button("Go", @Submit(@Set($x, 1)))])`},
+			want:  true,
+		},
+		{
+			name:  "skipped_char_before_submit_call",
+			stmts: []string{`root = Col([Button("Go", ; @Submit(@Set($x, 1)))])`},
+			want:  true,
+		},
+		{
+			name:  "multiline_ternary_submit_call",
+			stmts: []string{"root = $ok\n  ? Form([Button(\"Go\", @Submit(@Set($x, 1)))])\n  : Col([Text(\"no\")])"},
+			want:  true,
+		},
+		{
 			name:  "at_submit_call",
 			stmts: []string{`root = Col([Button("Go", @Submit(@Set($x, 1)))])`},
 			want:  true,
@@ -621,6 +651,38 @@ func TestBatchesMayHaveSubmitNoSubmitCompatibility(t *testing.T) {
 		batches := [][]string{{`root = Col([Button("Submit", @Set($x, 1))])`}}
 		if err := checkSubmitActions(lib, batches, nil, root, nil); err != nil {
 			t.Fatalf("expected no error when batches have no Submit call, got %v", err)
+		}
+	})
+
+	t.Run("incremental_batch_deleting_submit_stays_compatible", func(t *testing.T) {
+		batches := [][]string{
+			{
+				`$x = 0`,
+				`oldBtn = Button("Go", @Submit(@Set($x, 1)))`,
+				`root = Form([oldBtn])`,
+			},
+			{
+				`oldBtn = null`,
+				`root = Col([Text("done")])`,
+			},
+		}
+		if batchesMayHaveSubmit(batches, nil) {
+			t.Fatalf("expected false once incremental batch removes @Submit statement")
+		}
+	})
+
+	t.Run("openuilang_has_call_general_queries", func(t *testing.T) {
+		if openuilang.HasCall(`root = Text(Sum(xs))`, "Sum") {
+			t.Fatalf("bare builtin Sum should not count as call")
+		}
+		if !openuilang.HasCall(`root = Text(@Sum(xs))`, "Sum") {
+			t.Fatalf("@Sum call should match")
+		}
+		if !openuilang.HasCall(`root = Button("Go", Action([@Set($x, 1)]))`, "Action") {
+			t.Fatalf("bare Action call should match")
+		}
+		if openuilang.HasCall(`root = Text("hi")`, "") {
+			t.Fatalf("empty name should not match")
 		}
 	})
 }

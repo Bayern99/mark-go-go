@@ -89,9 +89,11 @@ type ActionStep struct {
 }
 
 type ActionPlan struct {
-	Steps   []ActionStep
-	Submit  bool
-	Invalid bool
+	Steps     []ActionStep
+	Submit    bool
+	Invalid   bool
+	malformed bool
+	empty     bool
 }
 
 type undefinedValue struct{}

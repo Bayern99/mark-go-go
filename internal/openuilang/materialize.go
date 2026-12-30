@@ -280,7 +280,7 @@ func (m *materializer) call(n *node, args []*node) *node {
 		return &out
 	}
 	if def.kind == "action" {
-		return &node{k: kComp, name: "Action", args: []*node{{k: kArr, args: []*node{}}}}
+		return &node{k: kInvalidAction}
 	}
 	return &node{k: kInvalid, failure: failure}
 }

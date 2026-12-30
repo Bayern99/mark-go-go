@@ -3,6 +3,7 @@ package genui
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -265,10 +266,51 @@ type submitIssue struct {
 	message   string
 }
 
+type submitSliceKey struct {
+	ptr uintptr
+	len int
+}
+
 type submitVisit struct {
 	el     *openuilang.Element
 	inForm bool
 	owner  string
+}
+
+type submitObjVisit struct {
+	obj    *openuilang.Object
+	inForm bool
+	owner  string
+}
+
+type submitSliceVisit struct {
+	slice  submitSliceKey
+	inForm bool
+	owner  string
+}
+
+const (
+	submitVisitActive uint8 = 1
+	submitVisitClean  uint8 = 2
+	submitVisitSubmit uint8 = 3
+)
+
+func batchesMayHaveSubmit(batches [][]string, program *openuilang.Program) bool {
+	if program != nil {
+		for _, err := range program.Errors {
+			if err.Component == "Submit" {
+				return true
+			}
+		}
+	}
+	for _, batch := range batches {
+		for _, stmt := range batch {
+			if strings.Contains(stmt, "Submit") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func collectSubmitIssues(program *openuilang.Program, root *openuilang.Element) []submitIssue {
@@ -298,16 +340,22 @@ func collectSubmitIssues(program *openuilang.Program, root *openuilang.Element) 
 			add(stmt, fmt.Sprintf("@Submit in %s: %s.", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes)), err.Message))
 		}
 	}
-	seen := map[submitVisit]bool{}
-	var walk func(value any, inForm bool, owner string, depth int)
-	walk = func(value any, inForm bool, owner string, depth int) {
+	seenEl := map[submitVisit]uint8{}
+	seenObj := map[submitObjVisit]uint8{}
+	seenSlice := map[submitSliceVisit]uint8{}
+	cleanEl := map[*openuilang.Element]bool{}
+	cleanObj := map[*openuilang.Object]bool{}
+	cleanSlice := map[submitSliceKey]bool{}
+
+	var walk func(value any, inForm bool, owner string, depth int) (bool, bool)
+	walk = func(value any, inForm bool, owner string, depth int) (bool, bool) {
 		if depth > 256 {
-			return
+			return false, false
 		}
 		switch v := value.(type) {
 		case *openuilang.ActionPlan:
 			if v == nil {
-				return
+				return false, true
 			}
 			stmt := owner
 			if stmt == "" {
@@ -317,36 +365,120 @@ func collectSubmitIssues(program *openuilang.Program, root *openuilang.Element) 
 				if !invalidByStmt[stmt] {
 					add(stmt, fmt.Sprintf("@Submit in %s requires a valid action such as @Set(...) or Action([...]).", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes))))
 				}
-				return
+				return true, true
 			}
-			if v.Submit && !inForm {
-				add(stmt, fmt.Sprintf("@Submit in %s must be inside a Form.", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes))))
+			if v.Submit {
+				if !inForm {
+					add(stmt, fmt.Sprintf("@Submit in %s must be inside a Form.", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes))))
+				}
+				return true, true
 			}
+			return false, true
 		case []any:
+			if len(v) == 0 {
+				return false, true
+			}
+			sk := submitSliceKey{ptr: reflect.ValueOf(v).Pointer(), len: len(v)}
+			if cleanSlice[sk] {
+				return false, true
+			}
+			key := submitSliceVisit{slice: sk, inForm: inForm, owner: owner}
+			switch seenSlice[key] {
+			case submitVisitActive:
+				return false, false
+			case submitVisitClean:
+				return false, true
+			case submitVisitSubmit:
+				return true, true
+			}
+			seenSlice[key] = submitVisitActive
+			foundSubmit, complete := false, true
 			for _, item := range v {
-				walk(item, inForm, owner, depth+1)
+				sub, ok := walk(item, inForm, owner, depth+1)
+				if sub {
+					foundSubmit = true
+				}
+				if !ok {
+					complete = false
+				}
 			}
+			if foundSubmit {
+				seenSlice[key] = submitVisitSubmit
+			} else {
+				seenSlice[key] = submitVisitClean
+				if complete {
+					cleanSlice[sk] = true
+				}
+			}
+			return foundSubmit, complete
 		case *openuilang.Object:
-			if v == nil {
-				return
+			if v == nil || len(v.Keys) == 0 {
+				return false, true
 			}
-			for _, key := range v.Keys {
-				walk(v.Values[key], inForm, owner, depth+1)
+			if cleanObj[v] {
+				return false, true
 			}
+			key := submitObjVisit{obj: v, inForm: inForm, owner: owner}
+			switch seenObj[key] {
+			case submitVisitActive:
+				return false, false
+			case submitVisitClean:
+				return false, true
+			case submitVisitSubmit:
+				return true, true
+			}
+			seenObj[key] = submitVisitActive
+			foundSubmit, complete := false, true
+			for _, k := range v.Keys {
+				sub, ok := walk(v.Values[k], inForm, owner, depth+1)
+				if sub {
+					foundSubmit = true
+				}
+				if !ok {
+					complete = false
+				}
+			}
+			if foundSubmit {
+				seenObj[key] = submitVisitSubmit
+			} else {
+				seenObj[key] = submitVisitClean
+				if complete {
+					cleanObj[v] = true
+				}
+			}
+			return foundSubmit, complete
 		case *openuilang.Element:
 			if v == nil {
-				return
+				return false, true
+			}
+			if cleanEl[v] {
+				return false, true
 			}
 			if v.StatementID != "" {
 				owner = v.StatementID
 			}
 			key := submitVisit{el: v, inForm: inForm, owner: owner}
-			if seen[key] {
-				return
+			switch seenEl[key] {
+			case submitVisitActive:
+				return false, false
+			case submitVisitClean:
+				return false, true
+			case submitVisitSubmit:
+				return true, true
 			}
-			seen[key] = true
-			walk(v.Props, inForm || v.Type == "Form", owner, depth+1)
+			seenEl[key] = submitVisitActive
+			foundSubmit, complete := walk(v.Props, inForm || v.Type == "Form", owner, depth+1)
+			if foundSubmit {
+				seenEl[key] = submitVisitSubmit
+			} else {
+				seenEl[key] = submitVisitClean
+				if complete {
+					cleanEl[v] = true
+				}
+			}
+			return foundSubmit, complete
 		}
+		return false, true
 	}
 	if root != nil {
 		walk(root, false, "root", 0)
@@ -355,6 +487,9 @@ func collectSubmitIssues(program *openuilang.Program, root *openuilang.Element) 
 }
 
 func checkSubmitActions(library *openuilang.Library, batches [][]string, program *openuilang.Program, root *openuilang.Element, base *BaseView) error {
+	if !batchesMayHaveSubmit(batches, program) {
+		return nil
+	}
 	issues := collectSubmitIssues(program, root)
 	if len(issues) == 0 {
 		return nil

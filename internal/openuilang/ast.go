@@ -9,6 +9,7 @@ const (
 	kBool
 	kNull
 	kInvalid
+	kInvalidAction
 	kArr
 	kObj
 	kRef

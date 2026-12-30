@@ -106,6 +106,8 @@ func (c *evalContext) evaluate(n *node, withSchema bool) any {
 			c.recordCallFailureAt(n.failure.Kind, n.failure.Function, n.failure.Path, stmt, n.failure.Detail)
 		}
 		return nil
+	case kInvalidAction:
+		return &ActionPlan{malformed: true}
 	case kStateRef:
 		return c.getState(n.name)
 	case kRef, kRuntimeRef:
@@ -577,16 +579,200 @@ func (c *evalContext) function(n *node, def *callDef) any {
 }
 
 func (c *evalContext) customAction(n *node, def *callDef) any {
-	args := c.callArgs(n, def)
-	if missesRequired(args, def) {
-		return &ActionPlan{}
+	evalCtx := c.withFaults()
+	beforeFailures := evalCtx.faults.failures
+	args := evalCtx.callArgs(n, def)
+	if evalCtx.faults.failures > beforeFailures {
+		return &ActionPlan{malformed: true}
 	}
-	checked, invalid, firstErr := c.check(args, def.schema, n.name, "", false)
+	if missesRequired(args, def) {
+		return &ActionPlan{malformed: true}
+	}
+	checked, invalid, firstErr := evalCtx.check(args, def.schema, n.name, "", false)
 	params, ok := checked.(*Object)
 	if invalid || firstErr != nil || !ok {
-		return &ActionPlan{}
+		return &ActionPlan{malformed: true}
 	}
 	return &ActionPlan{Steps: []ActionStep{{Type: "custom_action", Name: n.name, Params: params, custom: true}}}
+}
+
+func isExplicitEmptyAction(n *node) bool {
+	return n != nil && n.k == kComp && n.name == "Action" && len(n.args) == 1 && n.args[0] != nil && n.args[0].k == kArr && len(n.args[0].args) == 0
+}
+
+func (c *evalContext) hasActionBranch(n *node, depth int) bool {
+	if n == nil || depth > 64 {
+		return false
+	}
+	switch n.k {
+	case kComp:
+		if n.name == "Action" {
+			return len(n.args) == 1 && c.hasActionListBranch(n.args[0], depth+1)
+		}
+		if def := c.lib.calls[n.name]; def != nil && def.kind == "action" {
+			return true
+		}
+		return false
+	case kTernary:
+		return c.hasActionBranch(n.b, depth+1) || c.hasActionBranch(n.c, depth+1)
+	case kBinOp:
+		if n.name == "&&" {
+			return c.hasActionBranch(n.b, depth+1)
+		}
+		return false
+	}
+	return false
+}
+
+func (c *evalContext) hasActionListBranch(n *node, depth int) bool {
+	if n == nil || depth > 64 {
+		return false
+	}
+	switch n.k {
+	case kArr:
+		for _, item := range n.args {
+			if c.hasActionBranch(item, depth+1) {
+				return true
+			}
+		}
+		return false
+	case kTernary:
+		return c.hasActionListBranch(n.b, depth+1) || c.hasActionListBranch(n.c, depth+1)
+	case kComp:
+		if n.name == "Each" && len(n.args) >= 3 {
+			return c.hasActionBranch(n.args[2], depth+1)
+		}
+		if n.name == "Concat" {
+			for _, arg := range n.args {
+				if c.hasActionListBranch(arg, depth+1) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (c *evalContext) containsSubmitNode(n *node) bool {
+	found := false
+	walkAST(n, func(cur *node) {
+		if !found && cur.k == kComp && c.lib.submitActions[cur.name] {
+			found = true
+		}
+	})
+	return found
+}
+
+func containsSubmitPlan(value any) bool {
+	switch v := value.(type) {
+	case *ActionPlan:
+		return v != nil && (v.Submit || v.Invalid)
+	case []any:
+		for _, item := range v {
+			if containsSubmitPlan(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *evalContext) resolveBranch(n *node, otherValid func(*node) bool) (branch *node, optional bool, stmt string, failed bool) {
+	cur := n
+	stmt = c.statement
+	for cur != nil && cur.k == kTernary {
+		if c.depth+1 > maxEvalDepth {
+			c.recordFailure()
+			if c.faults != nil {
+				c.faults.aborted++
+			}
+			return nil, false, stmt, true
+		}
+		if c.budget != nil {
+			if *c.budget <= 0 {
+				c.recordFailure()
+				if c.faults != nil {
+					c.faults.aborted++
+				}
+				return nil, false, stmt, true
+			}
+			*c.budget--
+		}
+		if cur.statement != "" {
+			stmt = cur.statement
+		}
+		c.depth++
+		prevStmt := c.statement
+		c.statement = stmt
+		before := c.faults.hard()
+		cond := c.evaluate(cur.a, false)
+		c.statement = prevStmt
+		c.depth--
+		if c.faults.hard() > before {
+			return nil, false, stmt, true
+		}
+		if truthy(cond) {
+			if otherValid(cur.c) {
+				optional = true
+			}
+			cur = cur.b
+		} else {
+			if otherValid(cur.b) {
+				optional = true
+			}
+			cur = cur.c
+		}
+	}
+	return cur, optional, stmt, false
+}
+
+func (c *evalContext) evalActionItem(itemNode *node) (*ActionPlan, bool, bool) {
+	evalCtx := c.withFaults()
+	branch, optional, stmt, failed := evalCtx.resolveBranch(itemNode, func(other *node) bool {
+		return evalCtx.hasActionBranch(other, 0)
+	})
+	if failed || branch == nil {
+		return nil, false, true
+	}
+	if optional && (branch.k == kNull || isExplicitEmptyAction(branch)) {
+		return nil, true, false
+	}
+	if branch.k == kBinOp && branch.name == "&&" && evalCtx.hasActionBranch(branch.b, 0) {
+		prevStmt := evalCtx.statement
+		evalCtx.statement = stmt
+		if branch.statement != "" {
+			evalCtx.statement = branch.statement
+		}
+		before := evalCtx.faults.hard()
+		left := evalCtx.evaluate(branch.a, false)
+		nextStmt := evalCtx.statement
+		evalCtx.statement = prevStmt
+		if evalCtx.faults.hard() > before {
+			return nil, false, true
+		}
+		if !truthy(left) {
+			return nil, true, false
+		}
+		nextCtx := *evalCtx
+		nextCtx.statement = nextStmt
+		return nextCtx.evalActionItem(branch.b)
+	}
+	prevStmt := evalCtx.statement
+	evalCtx.statement = stmt
+	before := evalCtx.faults.hard()
+	val := evalCtx.evaluate(branch, false)
+	evalCtx.statement = prevStmt
+	if evalCtx.faults.hard() > before {
+		if p, ok := val.(*ActionPlan); ok && p != nil {
+			return p, false, true
+		}
+		return nil, false, true
+	}
+	p, ok := val.(*ActionPlan)
+	if !ok || p == nil {
+		return nil, false, true
+	}
+	return p, false, p.malformed || p.empty
 }
 
 func (c *evalContext) submitAction(n *node) *ActionPlan {
@@ -595,8 +781,20 @@ func (c *evalContext) submitAction(n *node) *ActionPlan {
 		return &ActionPlan{Submit: true, Invalid: true}
 	}
 	evalCtx := c.withFaults()
+	branch, optional, stmt, failed := evalCtx.resolveBranch(n.args[0], func(other *node) bool {
+		return evalCtx.hasActionBranch(other, 0)
+	})
+	if failed {
+		return &ActionPlan{Submit: true, Invalid: true}
+	}
+	if optional && isExplicitEmptyAction(branch) {
+		return &ActionPlan{Submit: true}
+	}
+	prevStmt := evalCtx.statement
+	evalCtx.statement = stmt
 	before := evalCtx.faults.hard()
-	innerVal := evalCtx.evaluate(n.args[0], false)
+	innerVal := evalCtx.evaluate(branch, false)
+	evalCtx.statement = prevStmt
 	if evalCtx.faults.hard() > before {
 		return &ActionPlan{Submit: true, Invalid: true}
 	}
@@ -605,56 +803,177 @@ func (c *evalContext) submitAction(n *node) *ActionPlan {
 		c.reportError(fmt.Sprintf("@%s requires an action argument", n.name))
 		return &ActionPlan{Submit: true, Invalid: true}
 	}
+	if inner.Invalid {
+		return &ActionPlan{Submit: true, Invalid: true}
+	}
+	if inner.malformed || inner.empty {
+		c.reportError(fmt.Sprintf("@%s requires a valid action", n.name))
+		return &ActionPlan{Submit: true, Invalid: true}
+	}
 	return &ActionPlan{
-		Steps:   append([]ActionStep(nil), inner.Steps...),
-		Submit:  true,
-		Invalid: inner.Invalid,
+		Steps:  append([]ActionStep(nil), inner.Steps...),
+		Submit: true,
 	}
 }
 
 func (c *evalContext) action(n *node) any {
+	evalCtx := c.withFaults()
 	arg := func(i int) any {
 		if i < len(n.args) {
-			return c.evaluate(n.args[i], false)
+			return evalCtx.evaluate(n.args[i], false)
 		}
 		return nil
 	}
 	plan := &ActionPlan{}
 	switch n.name {
 	case "Action":
-		list, _ := arg(0).([]any)
-		for _, item := range list {
-			if nested, ok := item.(*ActionPlan); ok {
-				plan.Steps = append(plan.Steps, nested.Steps...)
-				if nested.Submit {
-					plan.Submit = true
+		if len(n.args) == 0 {
+			plan.malformed = true
+			return plan
+		}
+		if len(n.args) > 1 {
+			plan.malformed = true
+		}
+		branch, optionalEmpty, stmt, failed := evalCtx.resolveBranch(n.args[0], func(other *node) bool {
+			return evalCtx.hasActionListBranch(other, 0)
+		})
+		if failed || branch == nil {
+			plan.malformed = true
+		} else if branch.k == kArr {
+			if len(branch.args) == 0 {
+				if !optionalEmpty {
+					plan.empty = true
 				}
-				if nested.Invalid {
-					plan.Invalid = true
+			} else {
+				itemCtx := *evalCtx
+				itemCtx.statement = stmt
+				if branch.statement != "" {
+					itemCtx.statement = branch.statement
+				}
+				for _, itemNode := range branch.args {
+					nested, skipped, bad := itemCtx.evalActionItem(itemNode)
+					if skipped {
+						continue
+					}
+					if bad {
+						plan.malformed = true
+					}
+					if nested != nil {
+						plan.Steps = append(plan.Steps, nested.Steps...)
+						if nested.Submit {
+							plan.Submit = true
+						}
+						if nested.Invalid {
+							plan.Invalid = true
+						}
+					}
+				}
+			}
+		} else {
+			prevStmt := evalCtx.statement
+			evalCtx.statement = stmt
+			before := evalCtx.faults.hard()
+			raw := evalCtx.evaluate(branch, false)
+			evalCtx.statement = prevStmt
+			if evalCtx.faults.hard() > before {
+				plan.malformed = true
+			}
+			if list, ok := raw.([]any); ok {
+				if len(list) == 0 {
+					if !optionalEmpty && !(branch.k == kComp && branch.name == "Each" && len(branch.args) >= 3 && evalCtx.hasActionBranch(branch.args[2], 0)) {
+						plan.empty = true
+					}
+				} else {
+					for _, item := range list {
+						nested, ok := item.(*ActionPlan)
+						if !ok || nested == nil {
+							plan.malformed = true
+							continue
+						}
+						plan.Steps = append(plan.Steps, nested.Steps...)
+						if nested.Submit {
+							plan.Submit = true
+						}
+						if nested.Invalid {
+							plan.Invalid = true
+						}
+						if nested.malformed || nested.empty {
+							plan.malformed = true
+						}
+					}
+				}
+			} else {
+				plan.malformed = true
+				if nested, ok := raw.(*ActionPlan); ok && nested != nil {
+					if nested.Submit {
+						plan.Submit = true
+					}
+					if nested.Invalid {
+						plan.Invalid = true
+					}
 				}
 			}
 		}
+		if len(n.args) > 1 && !plan.Submit {
+			for _, extra := range n.args[1:] {
+				if evalCtx.containsSubmitNode(extra) {
+					if extraVal := evalCtx.evaluate(extra, false); containsSubmitPlan(extraVal) {
+						plan.Submit = true
+						break
+					}
+				}
+			}
+		}
+		if plan.Submit && (plan.Invalid || plan.malformed || plan.empty) {
+			if !plan.Invalid {
+				c.reportError("@Submit requires a valid action")
+			}
+			plan.Invalid = true
+			plan.Steps = nil
+		}
 	case "ToAssistant":
-		plan.Steps = []ActionStep{{Type: "continue_conversation", Message: stringOrEmpty(arg(0)), Context: orNull(arg(1))}}
+		beforeFailures := evalCtx.faults.failures
+		msg := stringOrEmpty(arg(0))
+		ctxVal := orNull(arg(1))
+		plan.Steps = []ActionStep{{Type: "continue_conversation", Message: msg, Context: ctxVal}}
+		if len(n.args) < 1 || len(n.args) > 2 || evalCtx.faults.failures > beforeFailures {
+			plan.malformed = true
+		}
 	case "OpenUrl":
-		plan.Steps = []ActionStep{{Type: "open_url", URL: stringOrEmpty(arg(0))}}
+		beforeFailures := evalCtx.faults.failures
+		urlVal := stringOrEmpty(arg(0))
+		plan.Steps = []ActionStep{{Type: "open_url", URL: urlVal}}
+		if len(n.args) != 1 || evalCtx.faults.failures > beforeFailures {
+			plan.malformed = true
+		}
 	case "Run":
-		if len(n.args) > 0 && n.args[0].k == kRuntimeRef {
+		if len(n.args) > 0 && n.args[0] != nil && n.args[0].k == kRuntimeRef {
 			plan.Steps = []ActionStep{{Type: "run", StatementID: n.args[0].name, RefType: n.args[0].refType}}
 		}
+		if len(n.args) != 1 || n.args[0] == nil || n.args[0].k != kRuntimeRef {
+			plan.malformed = true
+		}
 	case "Set":
-		if len(n.args) >= 2 && n.args[0].k == kStateRef {
+		if len(n.args) >= 2 && n.args[0] != nil && n.args[0].k == kStateRef {
 			plan.Steps = []ActionStep{{Type: "set", Target: n.args[0].name, value: n.args[1]}}
+		}
+		if len(n.args) != 2 || n.args[0] == nil || n.args[0].k != kStateRef || n.args[1] == nil {
+			plan.malformed = true
 		}
 	case "Reset":
 		var targets []string
 		for _, a := range n.args {
-			if a.k == kStateRef {
+			if a != nil && a.k == kStateRef {
 				targets = append(targets, a.name)
+			} else {
+				plan.malformed = true
 			}
 		}
 		if len(targets) > 0 {
 			plan.Steps = []ActionStep{{Type: "reset", Targets: targets}}
+		}
+		if len(n.args) == 0 {
+			plan.malformed = true
 		}
 	}
 	return plan

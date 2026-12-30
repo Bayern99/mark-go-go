@@ -75,8 +75,8 @@ func TestChoiceControlTypeMismatchDiagnostics(t *testing.T) {
 					t.Fatalf("message leaked data %q: %q", secret, d.Message)
 				}
 			}
-			if utf8.RuneCountInString(d.Message) > 180 {
-				t.Fatalf("message too long (%d runes): %q", utf8.RuneCountInString(d.Message), d.Message)
+			if strings.Contains(d.Message, ";") || utf8.RuneCountInString(d.Message) > 110 {
+				t.Fatalf("message should be a short direct sentence without semicolons (%d runes): %q", utf8.RuneCountInString(d.Message), d.Message)
 			}
 		})
 
@@ -347,8 +347,8 @@ func TestSliderStepDiagnostics(t *testing.T) {
 						t.Fatalf("slider message leaked data %q: %q", secret, d.Message)
 					}
 				}
-				if utf8.RuneCountInString(d.Message) > 180 {
-					t.Fatalf("slider message too long (%d runes): %q", utf8.RuneCountInString(d.Message), d.Message)
+				if strings.Contains(d.Message, ";") || utf8.RuneCountInString(d.Message) > 110 {
+					t.Fatalf("slider message should be a short direct sentence without semicolons (%d runes): %q", utf8.RuneCountInString(d.Message), d.Message)
 				}
 			})
 		}
@@ -523,6 +523,27 @@ func TestControlDiagnosticsBranchingDedupContainersAndBounds(t *testing.T) {
 		}
 		if len(report.Degraded) != 1 || report.Degraded[0].Component != "Slider" {
 			t.Fatalf("expected 1 slider degraded diagnostic after update, got %+v", report.Degraded)
+		}
+	})
+
+	t.Run("truncated-options-suppresses-unproven-value-mismatch-but-keeps-proven-collision", func(t *testing.T) {
+		report := checkCandidateReport(t,
+			`$v = 1`,
+			`$w = 2`,
+			`tail = @Each(@Range(10, 1040), "i", "x" + i)`,
+			`root = Col([onlyMismatch, withCollision])`,
+			`onlyMismatch = Select($v, @Concat(["1"], @Append(tail, 1)))`,
+			`withCollision = Select($w, @Concat(["2", 1, "1"], @Append(tail, 2)))`,
+		)
+		if len(report.Degraded) != 1 {
+			t.Fatalf("expected only 1 proven collision diagnostic, got %+v", report.Degraded)
+		}
+		d := report.Degraded[0]
+		if d.Statement != "withCollision" || d.Property != "options" {
+			t.Fatalf("unexpected diagnostic for truncated options: %+v", d)
+		}
+		if strings.Contains(d.Message, ";") || utf8.RuneCountInString(d.Message) > 110 {
+			t.Fatalf("collision message should be short and without semicolons: %q", d.Message)
 		}
 	})
 }

@@ -1042,8 +1042,7 @@ func (r *Reading) controlStatic(e *openuilang.Element, p props, path string, dep
 	return false
 }
 
-func measure(value float64, unit string) string {
-	text := grouped(value)
+func formatUnit(text, unit string) string {
 	switch unit {
 	case "":
 		return text
@@ -1053,6 +1052,10 @@ func measure(value float64, unit string) string {
 		return text + unit
 	}
 	return text + " " + unit
+}
+
+func measure(value float64, unit string) string {
+	return formatUnit(grouped(value), unit)
 }
 
 func (r *Reading) sliderSlot(slot *slotState, path, form string, state *componentState) {

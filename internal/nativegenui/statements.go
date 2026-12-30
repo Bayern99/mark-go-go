@@ -271,8 +271,7 @@ func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]b
 						curNum, ok := finiteAmount(curVal)
 						offStep := false
 						if ok && step > 0 {
-							snapped := lo + math.Round((curNum-lo)/step)*step
-							offStep = math.Abs(curNum-snapped) > 1e-6
+							offStep = !sliderValueOnStep(curNum, lo, hi, step)
 						}
 						if !ok || curNum < lo || curNum > hi || offStep {
 							invalidated = true

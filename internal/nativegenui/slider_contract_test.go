@@ -1,10 +1,13 @@
 package nativegenui_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Bayern99/mark-go-go/internal/genui"
+	"github.com/Bayern99/mark-go-go/internal/nativegenui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -385,4 +388,140 @@ func TestSliderContinuousAndOutOfRangeBounds(t *testing.T) {
 			t.Fatalf("KeyEnd from out-of-range should commit 100, got %q", got)
 		}
 	})
+}
+
+func TestSliderFinePrecisionNonZeroAndAdjacentSteps(t *testing.T) {
+	t.Run("tiny-stepped-values-nonzero-and-distinguishable", func(t *testing.T) {
+		view := statementView(t,
+			`$v = 0.00000015`,
+			`root = Col([Slider($v, 0, 0.000001, 0.0000001, "Fine"), Text("raw=" + $v)])`,
+		)
+		tt, _ := shown(t, view, 640, nil)
+		got := tt.Texts()
+		if !slices.Contains(got, "1.5e-7") || slices.Contains(got, "0") {
+			t.Fatalf("tiny off-grid value should display 1.5e-7 rather than 0, got %q", got)
+		}
+		focusSlider(t, tt)
+		tt.Key(0, ui.KeyRight)
+		got = tt.Texts()
+		if !slices.Contains(got, "2e-7") {
+			t.Fatalf("after KeyRight from 1.5e-7 want 2e-7, got %q", got)
+		}
+		tt.Key(0, ui.KeyLeft)
+		got = tt.Texts()
+		if !slices.Contains(got, "1e-7") {
+			t.Fatalf("after KeyLeft from 2e-7 want 1e-7, got %q", got)
+		}
+	})
+
+	t.Run("high-precision-offset-adjacent-steps-distinguishable", func(t *testing.T) {
+		view := statementView(t,
+			`$v = 0.5000001`,
+			`root = Col([Slider($v, 0.5, 0.500001, 0.0000001, "Offset")])`,
+		)
+		tt, _ := shown(t, view, 640, nil)
+		got := tt.Texts()
+		if !slices.Contains(got, "0.5000001") {
+			t.Fatalf("expected 0.5000001 in %q", got)
+		}
+		focusSlider(t, tt)
+		tt.Key(0, ui.KeyRight)
+		got = tt.Texts()
+		if !slices.Contains(got, "0.5000002") {
+			t.Fatalf("expected distinct adjacent step 0.5000002 in %q", got)
+		}
+	})
+
+	t.Run("tiny-continuous-value-not-rounded-to-zero", func(t *testing.T) {
+		view := statementView(t,
+			`$v = 0.00025`,
+			`$w = 0.00000001`,
+			`root = Col([Slider($v, 0, 0.001, null, "Small"), Slider($w, 0, 0.001, null, "Tiny")])`,
+		)
+		tt, _ := shown(t, view, 640, nil)
+		got := tt.Texts()
+		if !slices.Contains(got, "0.00025") || !slices.Contains(got, "1e-8") {
+			t.Fatalf("tiny continuous values collapsed to zero: %q", got)
+		}
+	})
+}
+
+func buildViewJSON(t *testing.T, created []string, updates ...[]string) string {
+	t.Helper()
+	msgs := []map[string]any{
+		{
+			"version": genui.TargetA2UIVersion,
+			"createSurface": map[string]any{
+				"surfaceId":  "view",
+				"catalogId":  genui.StatementCatalogID,
+				"components": created,
+			},
+		},
+	}
+	for _, batch := range updates {
+		msgs = append(msgs, map[string]any{
+			"version": genui.TargetA2UIVersion,
+			"updateComponents": map[string]any{
+				"surfaceId":  "view",
+				"components": batch,
+			},
+		})
+	}
+	raw, err := json.Marshal(map[string]any{
+		"version":  genui.StatementViewVersion,
+		"language": genui.StatementLanguage,
+		"sources":  map[string]any{},
+		"a2ui":     msgs,
+	})
+	if err != nil {
+		t.Fatalf("marshal view: %v", err)
+	}
+	return string(raw)
+}
+
+func TestSliderAdoptSessionPreservesReachableUpperBound(t *testing.T) {
+	created := []string{
+		`$v = 0`,
+		`root = Col([ctl, Text("raw=" + $v)])`,
+		`ctl = Slider($v, 0, 100, 30, "Cap")`,
+	}
+	s1, err := nativegenui.Open(buildViewJSON(t, created))
+	if err != nil {
+		t.Fatalf("open initial view: %v", err)
+	}
+	reading := &nativegenui.Reading{}
+	reading.Load(s1)
+	tt := ui.NewTester(reading.View, 640, 480)
+	t.Cleanup(tt.Close)
+
+	focusSlider(t, tt)
+	tt.Key(0, ui.KeyEnd)
+	if got := tt.Texts(); !slices.Contains(got, "100") || !slices.Contains(got, "raw=100") {
+		t.Fatalf("expected user-selected upper bound 100, got %q", got)
+	}
+
+	s2, err := nativegenui.Open(buildViewJSON(t, created, []string{`root = Col([ctl, Text("migrated=" + $v)])`}))
+	if err != nil {
+		t.Fatalf("open updated view: %v", err)
+	}
+	reading.Load(s2)
+	tt.Frame()
+	if got := tt.Texts(); !slices.Contains(got, "100") || !slices.Contains(got, "migrated=100") {
+		t.Fatalf("reachable non-divisible upper bound 100 was reset on migration: %q", got)
+	}
+
+	s3, err := nativegenui.Open(buildViewJSON(t, created, []string{
+		`ctl = Slider($v, 0, 100, 30, "Cap")`,
+		`root = Col([ctl, Text("after=" + $v)])`,
+	}, []string{
+		`ctl = Slider($v, 0, 120, 30, "Cap")`,
+	}))
+	if err != nil {
+		t.Fatalf("open off-step updated view: %v", err)
+	}
+	reading.Load(s3)
+	tt.Frame()
+	if got := tt.Texts(); slices.Contains(got, "after=100") || !slices.Contains(got, "after=0") {
+		t.Fatalf("value 100 should reset once max changes to 120 and 100 is off-step, got %q", got)
+	}
 }

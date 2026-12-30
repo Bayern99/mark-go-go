@@ -10,7 +10,7 @@ const (
 	sliderGridRelTol = 1e-9
 	sliderULPMult    = 64
 	sliderFloat64Eps = 0x1p-52
-	sliderMaxPlaces  = 6
+	sliderMaxPlaces  = 4
 )
 
 func normalizeSliderZero(v float64) float64 {
@@ -27,6 +27,29 @@ func clampSliderValue(v, lo, hi float64) float64 {
 func sliderStepTolerance(v, lo, hi, step float64) float64 {
 	scale := max(math.Abs(v), math.Abs(lo), math.Abs(hi), step)
 	return max(step*sliderGridRelTol, sliderULPMult*sliderFloat64Eps*scale)
+}
+
+func sliderValueOnStep(v, lo, hi, step float64) bool {
+	if !(step > 0) || !(hi > lo) {
+		return true
+	}
+	tol := sliderStepTolerance(v, lo, hi, step)
+	if math.Abs(v-lo) <= tol || math.Abs(v-hi) <= tol {
+		return true
+	}
+	if tol >= 0.5*step {
+		return true
+	}
+	steps := (v - lo) / step
+	if math.IsNaN(steps) || math.IsInf(steps, 0) || math.Abs(steps) >= 1<<52 {
+		return true
+	}
+	nearest := math.Round(steps)
+	snapped := lo + nearest*step
+	if math.IsNaN(snapped) || math.IsInf(snapped, 0) {
+		return true
+	}
+	return snapped >= lo-tol && snapped <= hi+tol && math.Abs(v-snapped) <= tol
 }
 
 func sliderDecimals(v float64) int {
@@ -117,54 +140,73 @@ func stepSliderValue(cur, lo, hi, step float64, delta int) float64 {
 	return clampSliderValue(cleanSliderFloat(lo+target*step, lo, step), lo, hi)
 }
 
+func sliderStepPlaces(step float64) int {
+	if !(step > 0) || step >= 1 {
+		return 0
+	}
+	mag := max(0, int(math.Ceil(-math.Log10(step))))
+	if sd := sliderDecimals(step); sd <= mag+2 {
+		return sd
+	}
+	return mag + 1
+}
+
 func formatSliderValue(value, step float64, unit string) string {
+	return formatUnit(formatSliderNumber(value, step), unit)
+}
+
+func formatSliderNumber(value, step float64) string {
 	value = normalizeSliderZero(value)
-	places := 2
+	if value == 0 {
+		return "0"
+	}
+	stepPlaces := sliderStepPlaces(step)
+	places := max(2, stepPlaces)
 	if step > 0 {
-		if sd := sliderDecimals(step); sd > places && sd <= sliderMaxPlaces {
-			places = sd
-		}
 		if vd := sliderDecimals(value); vd > places && vd <= sliderMaxPlaces {
 			places = vd
 		}
 	}
-	if places == 2 {
-		return measure(value, unit)
+	absVal := math.Abs(value)
+	if places <= sliderMaxPlaces && absVal < 1e13 && (places > 2 || absVal >= 0.01) {
+		text := strconv.FormatFloat(value, 'f', places, 64)
+		if rounded, err := strconv.ParseFloat(text, 64); err == nil && rounded != 0 && (step <= 0 || math.Abs(value-rounded) < 0.25*step) {
+			if places == 2 {
+				return grouped(value)
+			}
+			if strings.Contains(text, ".") {
+				text = strings.TrimRight(strings.TrimRight(text, "0"), ".")
+			}
+			return groupSliderText(text)
+		}
 	}
-	return attachSliderUnit(groupedAt(value, places), unit)
+	valExp := int(math.Floor(math.Log10(absVal)))
+	sig := 4
+	if step > 0 {
+		sig = min(12, max(sig, valExp+stepPlaces+2))
+	}
+	text := strconv.FormatFloat(value, 'g', sig, 64)
+	text = strings.Replace(text, "e-0", "e-", 1)
+	text = strings.Replace(text, "e+0", "e+", 1)
+	return groupSliderText(text)
 }
 
-func attachSliderUnit(text, unit string) string {
-	switch unit {
-	case "":
-		return text
-	case "$", "€", "£", "¥":
-		return unit + text
-	case "%":
-		return text + unit
-	}
-	return text + " " + unit
-}
-
-func groupedAt(value float64, places int) string {
-	text := strconv.FormatFloat(value, 'f', places, 64)
-	if strings.Contains(text, ".") {
-		text = strings.TrimRight(text, "0")
-		text = strings.TrimRight(text, ".")
-	}
+func groupSliderText(text string) string {
 	if text == "-0" || text == "" {
-		text = "0"
+		return "0"
 	}
-	whole, fraction, _ := strings.Cut(text, ".")
-	sign := ""
-	if strings.HasPrefix(whole, "-") {
-		sign, whole = "−", whole[1:]
+	if !strings.ContainsAny(text, "eE") {
+		whole, frac, hasFrac := strings.Cut(text, ".")
+		if w, err := strconv.ParseFloat(whole, 64); err == nil && math.Abs(w) >= 1000 && math.Abs(w) < 1e13 {
+			formatted := grouped(w)
+			if hasFrac {
+				return formatted + "." + frac
+			}
+			return formatted
+		}
 	}
-	for i := len(whole) - 3; i > 0; i -= 3 {
-		whole = whole[:i] + "," + whole[i:]
+	if strings.HasPrefix(text, "-") {
+		return "−" + text[1:]
 	}
-	if fraction != "" {
-		whole += "." + fraction
-	}
-	return sign + whole
+	return text
 }

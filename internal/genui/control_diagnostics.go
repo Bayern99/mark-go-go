@@ -199,21 +199,28 @@ func orderedKinds(a, b primitiveKind) (primitiveKind, primitiveKind) {
 	return b, a
 }
 
-func extractChoiceValues(raw any, limit int) []any {
+func extractChoiceValues(raw any, limit int) ([]any, bool) {
 	var out []any
 	steps := 0
+	truncated := false
 	var walk func(any, int)
 	walk = func(value any, depth int) {
-		if depth > maxControlDiagDepth || len(out) >= limit || steps >= maxControlDiagSteps {
+		if value == nil {
+			return
+		}
+		if depth > maxControlDiagDepth || steps >= maxControlDiagSteps {
+			truncated = true
 			return
 		}
 		steps++
 		switch v := value.(type) {
-		case nil:
-			return
 		case []any:
 			for _, item := range v {
+				if item == nil {
+					continue
+				}
 				if len(out) >= limit || steps >= maxControlDiagSteps {
+					truncated = true
 					return
 				}
 				walk(item, depth+1)
@@ -231,6 +238,10 @@ func extractChoiceValues(raw any, limit int) []any {
 			if textVal == nil {
 				return
 			}
+			if len(out) >= limit {
+				truncated = true
+				return
+			}
 			if optVal == nil {
 				if pk, ok := classifyPrimitive(textVal); ok {
 					optVal = pk.text
@@ -240,15 +251,19 @@ func extractChoiceValues(raw any, limit int) []any {
 			}
 			out = append(out, optVal)
 		case string, float64, bool:
+			if len(out) >= limit {
+				truncated = true
+				return
+			}
 			out = append(out, v)
 		}
 	}
 	walk(raw, 0)
-	return out
+	return out, truncated
 }
 
 func checkChoiceControl(el *openuilang.Element, owner string, session *openuilang.Session, emit func(DegradedProperty)) {
-	optionValues := extractChoiceValues(propValue(el.Props, "options"), maxControlDiagOptions)
+	optionValues, truncated := extractChoiceValues(propValue(el.Props, "options"), maxControlDiagOptions)
 	if len(optionValues) == 0 {
 		return
 	}
@@ -280,12 +295,12 @@ func checkChoiceControl(el *openuilang.Element, owner string, session *openuilan
 		}
 	}
 
-	if hasVal && !exactMatch && mismatchOptKind != primNone {
+	if hasVal && !truncated && !exactMatch && mismatchOptKind != primNone {
 		emit(DegradedProperty{
 			Statement: owner,
 			Component: el.Type,
 			Property:  "value",
-			Message:   fmt.Sprintf("%s value (%s) matches an option (%s) only as text, so selecting cannot preserve its type; align value and option primitive types.", el.Type, valKey.kind, mismatchOptKind),
+			Message:   fmt.Sprintf("%s value (%s) matches a %s option only as text. Match their primitive types.", el.Type, valKey.kind, mismatchOptKind),
 		})
 	}
 	if collisionA != primNone {
@@ -293,7 +308,7 @@ func checkChoiceControl(el *openuilang.Element, owner string, session *openuilan
 			Statement: owner,
 			Component: el.Type,
 			Property:  "options",
-			Message:   fmt.Sprintf("%s has options of different primitive types (%s and %s) that share the same UI key; use one consistent type or distinct option values.", el.Type, collisionA, collisionB),
+			Message:   fmt.Sprintf("%s mixes %s and %s options with the same UI key. Use one type or distinct values.", el.Type, collisionA, collisionB),
 		})
 	}
 }
@@ -330,7 +345,7 @@ func checkSliderControl(el *openuilang.Element, owner string, session *openuilan
 		Statement: owner,
 		Component: "Slider",
 		Property:  "value",
-		Message:   "Slider initial value does not fall on a reachable step between min and max, so moving it cannot select that value back; align value, min, or step.",
+		Message:   "Slider initial value is not reachable by step. Align value, min, or step.",
 	})
 }
 

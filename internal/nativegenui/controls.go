@@ -1367,28 +1367,18 @@ func (r *Reading) dateSlot(slot *slotState, path, form string, state *componentS
 		return
 	}
 	field := r.bind(initEl, initP, "value", path, form)
-	value := words(field.get())
+	iso, parsed, _ := canonicalISODate(words(field.get()))
 	required := field.required(initP.value("rules"))
 	baseProblem := field.problemFn()
-	now := c.Now()
-	parseShown := func(v string) time.Time {
-		if parsed, err := time.ParseInLocation(dateLayout, v, now.Location()); err == nil {
-			return parsed
-		}
-		return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	if state.textSig == nil || state.textSig.Peek() != iso {
+		state.text = iso
+		state.date = parsed
+		state.textSig = ui.NewSignal(iso)
 	}
-	shown := parseShown(value)
-	if state.dateSig == nil {
-		state.date = shown
-		state.dateSig = ui.NewSignal(shown)
-	} else if !state.dateSig.Peek().Equal(shown) {
-		state.date = shown
-		state.dateSig.Set(shown)
-	}
-	if state.noteSig == nil {
+	if state.noteSig == nil || state.noteSig.Peek() != state.note {
 		state.noteSig = ui.NewSignal(state.note)
 	}
-	dateSig := state.dateSig
+	daySig := state.textSig
 	noteSig := state.noteSig
 	problemFn := func() string {
 		if note := noteSig.Get(); note != "" {
@@ -1396,46 +1386,101 @@ func (r *Reading) dateSlot(slot *slotState, path, form string, state *componentS
 		}
 		return baseProblem()
 	}
-	r.labelled(field, initP.text("label"), required, problemFn, func() {
-		df := named(r.fonts.DateField(dateSig, initP.text("label")), initP.text("label"), "Date", required).
-			Style(s.MinWidth(0)).Invalid(func() bool { return problemFn() != "" })
-		df.OnChange(func() {
-			picked := dateSig.Peek()
-			state.date = picked
-			day := picked.Format(dateLayout)
+	syncSelected := func(raw string) {
+		nextISO, nextDate, _ := canonicalISODate(raw)
+		state.text = nextISO
+		state.date = nextDate
+		if daySig.Peek() != nextISO {
+			daySig.Set(nextISO)
+		}
+	}
+	open := ui.NewSignal(false)
+	label := initP.text("label")
+	r.labelled(field, label, required, problemFn, func() {
+		trigger := r.dateTrigger(c, daySig, open, problemFn)
+		named(trigger, label, "Date", required).Invalid(func() bool { return problemFn() != "" })
+		ui.Popover(trigger, open, func(panel ui.Element) {
 			e, p := elemProps(slot.val.Peek())
-			if e == nil {
-				return
+			low, high := "", ""
+			if e != nil {
+				low, high = p.text("min"), p.text("max")
 			}
-			low, high := p.text("min"), p.text("max")
-			_, lowErr := time.Parse(dateLayout, low)
-			_, highErr := time.Parse(dateLayout, high)
-			switch {
-			case lowErr == nil && day < low:
-				state.note = "Choose " + spoken(low) + " or later"
-				noteSig.Set(state.note)
-			case highErr == nil && day > high:
-				state.note = "Choose " + spoken(high) + " or earlier"
-				noteSig.Set(state.note)
-			default:
+			selected, hasSelected := parseISODate(daySig.Peek())
+			pickerDate := ui.NewSignal(calendarStartDate(selected, hasSelected, low, high, c.Now()))
+			calMounted := false
+			ui.Watch(daySig.Get, func(nextISO, _ string) {
+				if !calMounted {
+					calMounted = true
+					return
+				}
+				if d, ok := parseISODate(nextISO); ok && !pickerDate.Peek().Equal(d) {
+					pickerDate.Set(d)
+				}
+			})
+			ui.Calendar(pickerDate).Browse().OnChoose(func(picked time.Time) {
+				open.Set(false)
+				e, p := elemProps(slot.val.Peek())
+				if e == nil {
+					return
+				}
+				day := normalizedCalendarDay(picked)
+				if problem := dateRangeProblem(day, p.text("min"), p.text("max")); problem != "" {
+					state.note = problem
+					noteSig.Set(problem)
+					return
+				}
+				nextISO := day.Format(dateLayout)
+				if _, ok := parseISODate(nextISO); !ok {
+					state.note = "Choose a valid date"
+					noteSig.Set(state.note)
+					return
+				}
 				state.note = ""
 				noteSig.Set("")
-				r.bind(e, p, "value", path, form).set(day)
+				f := r.bind(e, p, "value", path, form)
+				f.set(nextISO)
 				r.settle()
-			}
+				if nextEl, nextP := elemProps(slot.val.Peek()); nextEl != nil {
+					syncSelected(words(r.bind(nextEl, nextP, "value", path, form).get()))
+				} else {
+					syncSelected(words(f.get()))
+				}
+			}).Focus()
 		})
 	})
-	ui.Watch(func() string {
+	slotMounted := false
+	ui.Watch(func() dateSlotSnapshot {
 		e, p := elemProps(slot.val.Get())
 		if e == nil {
-			return ""
+			return dateSlotSnapshot{}
 		}
-		return words(r.bind(e, p, "value", path, form).get())
-	}, func(v, _ string) {
-		target := parseShown(v)
-		if !dateSig.Peek().Equal(target) {
-			state.date = target
-			dateSig.Set(target)
+		return dateSlotSnapshot{
+			raw:  words(r.bind(e, p, "value", path, form).get()),
+			low:  p.text("min"),
+			high: p.text("max"),
+		}
+	}, func(next, prev dateSlotSnapshot) {
+		if !slotMounted {
+			slotMounted = true
+			return
+		}
+		syncSelected(next.raw)
+		if next.raw != prev.raw || next.low != prev.low || next.high != prev.high {
+			if state.note != "" || noteSig.Peek() != "" {
+				state.note = ""
+				noteSig.Set("")
+			}
+		}
+	})
+	baseMounted := false
+	ui.Watch(baseProblem, func(next, prev string) {
+		if !baseMounted {
+			baseMounted = true
+			return
+		}
+		if next != "" && next != prev && (state.note != "" || noteSig.Peek() != "") {
+			state.note = ""
+			noteSig.Set("")
 		}
 	})
 }

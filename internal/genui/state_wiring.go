@@ -854,7 +854,7 @@ func collectWiringDiagnostics(program *openuilang.Program, root *openuilang.Elem
 			Statement: normalizeActionStmt(uc.StatementID),
 			Component: uc.Name,
 			Property:  "component",
-			Message:   fmt.Sprintf("Unknown component %q; only built-in catalog components exist and custom lowercase helper functions are not supported.", uc.Name),
+			Message:   fmt.Sprintf("Unknown component %q; use a catalog component or define a non-recursive template %s(...) = ... before calling it.", uc.Name, uc.Name),
 		})
 	}
 

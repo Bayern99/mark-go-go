@@ -362,6 +362,33 @@ func parseCanonAssignHead(line string) (id string, isState bool, idStart, eqIdx 
 	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
 		i++
 	}
+	if !isState && i < len(line) && line[i] == '(' {
+		j := i + 1
+		for j < len(line) && line[j] != ')' {
+			j++
+		}
+		if j >= len(line) {
+			return "", false, 0, 0, false
+		}
+		paramsText := strings.TrimSpace(line[i+1 : j])
+		if paramsText != "" {
+			for _, part := range strings.Split(paramsText, ",") {
+				p := strings.TrimSpace(part)
+				if p == "" || !isCanonAlpha(p[0]) || p == "true" || p == "false" || p == "null" {
+					return "", false, 0, 0, false
+				}
+				for k := 1; k < len(p); k++ {
+					if !isCanonWord(p[k]) {
+						return "", false, 0, 0, false
+					}
+				}
+			}
+		}
+		i = j + 1
+		for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+			i++
+		}
+	}
 	if i >= len(line) || line[i] != '=' {
 		return "", false, 0, 0, false
 	}

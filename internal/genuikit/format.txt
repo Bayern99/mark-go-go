@@ -26,7 +26,7 @@ An update has the same shape with "updateComponents" in place of "createSurface"
 4. Strings use double quotes with backslash escapes. Lists are [a, b]; objects are {key: value}.
 5. `$name = default` declares a variable the reader can change. Defaults are literals (strings, signed finite numbers, booleans, null, or lists/objects of literals), never expressions, references or @calls; write derived expressions as regular statements without `$` (e.g. `total = $price * $qty`) so they update reactively. A property typed $binding<...> takes a variable and writes to it.
 6. Expressions: + - * / %, == != > < >= <=, && || !, `cond ? a : b`, (grouping), row.field (on a list, takes that field from each item), list[0]. + joins when either side is a string. No @If: ternary also picks between components.
-7. Only the components and @functions listed below exist. Never invent components or lowercase helper functions (e.g. card(x)).
+7. Only the components and @functions listed below exist. For repeated UI blocks, you may define non-recursive templates like `kpi(label, val) = Card([Caption(label), Title(val, size: "lg")])`; never call undefined helpers or invent components.
 8. The loop variable of @Each or @Where exists only inside that call: write list = @Each(rows, "r", Text(r.name)) and shown = @Where(rows, "r", r.active), never a separate statement that uses r.
 
 ## Components

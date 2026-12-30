@@ -367,6 +367,13 @@ func statementExprTokens(raw string) []canonicalToken {
 	if len(toks) >= 2 && toks[1].kind == cTokEquals {
 		return toks[2:]
 	}
+	if len(toks) >= 4 && (toks[0].kind == cTokIdent || toks[0].kind == cTokType) && toks[1].kind == cTokLParen {
+		for i := 2; i < len(toks); i++ {
+			if toks[i].kind == cTokRParen && i+1 < len(toks) && toks[i+1].kind == cTokEquals {
+				return toks[i+2:]
+			}
+		}
+	}
 	return toks
 }
 
@@ -613,7 +620,7 @@ func scanStatementMetrics(tokens []canonicalToken, rawStmts map[string]string) s
 				}
 			}
 			if (tok.kind == cTokIdent || tok.kind == cTokType) && rawStmts != nil {
-				if prev.kind == cTokDot || next.kind == cTokLParen {
+				if prev.kind == cTokDot {
 					continue
 				}
 				if next.kind == cTokColon && (prev.kind == cTokLBrace || prev.kind == cTokLParen || prev.kind == cTokComma) {

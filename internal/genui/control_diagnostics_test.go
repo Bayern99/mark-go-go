@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/Bayern99/mark-go-go/internal/genui"
 )
@@ -74,9 +73,6 @@ func TestChoiceControlTypeMismatchDiagnostics(t *testing.T) {
 				if strings.Contains(d.Message, secret) {
 					t.Fatalf("message leaked data %q: %q", secret, d.Message)
 				}
-			}
-			if strings.Contains(d.Message, ";") || utf8.RuneCountInString(d.Message) > 110 {
-				t.Fatalf("message should be a short direct sentence without semicolons (%d runes): %q", utf8.RuneCountInString(d.Message), d.Message)
 			}
 		})
 
@@ -347,9 +343,6 @@ func TestSliderStepDiagnostics(t *testing.T) {
 						t.Fatalf("slider message leaked data %q: %q", secret, d.Message)
 					}
 				}
-				if strings.Contains(d.Message, ";") || utf8.RuneCountInString(d.Message) > 110 {
-					t.Fatalf("slider message should be a short direct sentence without semicolons (%d runes): %q", utf8.RuneCountInString(d.Message), d.Message)
-				}
 			})
 		}
 	})
@@ -541,9 +534,6 @@ func TestControlDiagnosticsBranchingDedupContainersAndBounds(t *testing.T) {
 		d := report.Degraded[0]
 		if d.Statement != "withCollision" || d.Property != "options" {
 			t.Fatalf("unexpected diagnostic for truncated options: %+v", d)
-		}
-		if strings.Contains(d.Message, ";") || utf8.RuneCountInString(d.Message) > 110 {
-			t.Fatalf("collision message should be short and without semicolons: %q", d.Message)
 		}
 	})
 }

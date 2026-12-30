@@ -4,14 +4,11 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/Bayern99/mark-go-go/internal/genui"
 )
 
-const (
-	sliderGridRelTol = 1e-9
-	sliderULPMult    = 64
-	sliderFloat64Eps = 0x1p-52
-	sliderMaxPlaces  = 4
-)
+const sliderMaxPlaces = 4
 
 func normalizeSliderZero(v float64) float64 {
 	if v == 0 {
@@ -22,34 +19,6 @@ func normalizeSliderZero(v float64) float64 {
 
 func clampSliderValue(v, lo, hi float64) float64 {
 	return normalizeSliderZero(min(max(v, lo), hi))
-}
-
-func sliderStepTolerance(v, lo, hi, step float64) float64 {
-	scale := max(math.Abs(v), math.Abs(lo), math.Abs(hi), step)
-	return max(step*sliderGridRelTol, sliderULPMult*sliderFloat64Eps*scale)
-}
-
-func sliderValueOnStep(v, lo, hi, step float64) bool {
-	if !(step > 0) || !(hi > lo) {
-		return true
-	}
-	tol := sliderStepTolerance(v, lo, hi, step)
-	if math.Abs(v-lo) <= tol || math.Abs(v-hi) <= tol {
-		return true
-	}
-	if tol >= 0.5*step {
-		return true
-	}
-	steps := (v - lo) / step
-	if math.IsNaN(steps) || math.IsInf(steps, 0) || math.Abs(steps) >= 1<<52 {
-		return true
-	}
-	nearest := math.Round(steps)
-	snapped := lo + nearest*step
-	if math.IsNaN(snapped) || math.IsInf(snapped, 0) {
-		return true
-	}
-	return snapped >= lo-tol && snapped <= hi+tol && math.Abs(v-snapped) <= tol
 }
 
 func sliderDecimals(v float64) int {
@@ -81,7 +50,7 @@ func snapSliderValue(v, lo, hi, step float64) float64 {
 	if !(step > 0) || !(hi > lo) {
 		return v
 	}
-	tol := sliderStepTolerance(v, lo, hi, step)
+	tol := genui.SliderStepTolerance(v, lo, hi, step)
 	if math.Abs(v-lo) <= tol {
 		return normalizeSliderZero(lo)
 	}
@@ -115,7 +84,7 @@ func stepSliderValue(cur, lo, hi, step float64, delta int) float64 {
 	if !(step > 0) || !(hi > lo) || delta == 0 {
 		return cur
 	}
-	tol := sliderStepTolerance(cur, lo, hi, step)
+	tol := genui.SliderStepTolerance(cur, lo, hi, step)
 	if tol >= 0.5*step {
 		return clampSliderValue(cur+float64(delta)*step, lo, hi)
 	}

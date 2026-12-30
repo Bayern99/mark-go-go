@@ -14,9 +14,9 @@ const (
 	maxControlDiagSteps    = 65536
 	maxControlDiagOptions  = 1024
 	maxControlDiagnostics  = 32
-	sliderDiagRelTol       = 1e-9
-	sliderDiagULPMult      = 64
-	sliderDiagFloat64Eps   = 0x1p-52
+	sliderStepRelTol       = 1e-9
+	sliderStepULPMult      = 64
+	sliderFloat64Eps       = 0x1p-52
 )
 
 type controlVisitKey struct {
@@ -338,7 +338,8 @@ func checkSliderControl(el *openuilang.Element, owner string, session *openuilan
 	if !okVal {
 		return
 	}
-	if sliderInitialValueReachableByStep(val, lo, hi, step) {
+	tol := SliderStepTolerance(val, lo, hi, step)
+	if val < lo-tol || val > hi+tol || SliderValueOnStep(val, lo, hi, step) {
 		return
 	}
 	emit(DegradedProperty{
@@ -349,13 +350,17 @@ func checkSliderControl(el *openuilang.Element, owner string, session *openuilan
 	})
 }
 
-func sliderInitialValueReachableByStep(v, lo, hi, step float64) bool {
+func SliderStepTolerance(v, lo, hi, step float64) float64 {
 	scale := max(math.Abs(v), math.Abs(lo), math.Abs(hi), step)
-	tol := max(step*sliderDiagRelTol, sliderDiagULPMult*sliderDiagFloat64Eps*scale)
-	if math.Abs(v-lo) <= tol || math.Abs(v-hi) <= tol {
+	return max(step*sliderStepRelTol, sliderStepULPMult*sliderFloat64Eps*scale)
+}
+
+func SliderValueOnStep(v, lo, hi, step float64) bool {
+	if !(step > 0) || !(hi > lo) {
 		return true
 	}
-	if v < lo-tol || v > hi+tol {
+	tol := SliderStepTolerance(v, lo, hi, step)
+	if math.Abs(v-lo) <= tol || math.Abs(v-hi) <= tol {
 		return true
 	}
 	if tol >= 0.5*step {

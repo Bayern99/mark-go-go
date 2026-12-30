@@ -55,6 +55,7 @@ A Button, IconButton or Pressable takes one action, or Action([a, b]) to run sev
 - @Submit(action) inside a Form checks each field's rules first, blocks all steps and shows field errors if any fail, and runs action (such as @Set(...) or Action([...])) only when valid. Use Form, rules and @Submit(...) when committing validated input; use plain @Set or @Reset without @Submit for editing, resetting or cancelling.
 - @OpenUrl("https://...") opens a web address.
 - @ToAssistant is not available in a saved view: do not use it.
+- Steps in Action([...]) run in order, each reading values written by earlier steps. When state changes, derive every reading, detail and note sharing a selection or data source from that same data rather than duplicating initial computed values or exposing raw internal keys.
 
 ## Layout
 

@@ -326,7 +326,7 @@
    },
    "ListItem": {
     "type": "object",
-    "description": "A list entry with a title",
+    "description": "A list entry with a title; marker is visible label text, not an icon name or internal key",
     "properties": {
      "title": {
       "type": "string"
@@ -2734,7 +2734,7 @@
   },
   "ListItem": {
    "signature": "ListItem(title: string, description?: string, marker?: string, children?: Node[])",
-   "description": "A list entry with a title"
+   "description": "A list entry with a title; marker is visible label text, not an icon name or internal key"
   },
   "List": {
    "signature": "List(items: (string | ListItem)[], marker?: \"bullet\" | \"number\" | \"none\", timeline?: boolean)",

@@ -632,14 +632,14 @@ func slotKindOf(value any) string {
 		case "Input":
 			target := bindTarget(p.value("value"))
 			label := ""
-			if target == "" {
+			if target == "" && v.StatementID == "" {
 				label = p.text("label")
 			}
-			return "Input:" + v.StatementID + ":" + p.text("type") + ":" + target + ":" + label
+			return "Input:" + v.StatementID + ":" + inputTypeKey(p) + ":" + target + ":" + label
 		case "TextArea":
 			target := bindTarget(p.value("value"))
 			label := ""
-			if target == "" {
+			if target == "" && v.StatementID == "" {
 				label = p.text("label")
 			}
 			return "TextArea:" + v.StatementID + ":" + target + ":" + label

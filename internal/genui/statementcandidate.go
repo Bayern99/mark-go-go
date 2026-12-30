@@ -147,6 +147,7 @@ func validateStatementCandidate(raw []byte, base *BaseView) (CandidateReport, er
 			report.Degraded = append(report.Degraded, property)
 		}
 	}
+	report.Degraded = appendControlValueDiagnostics(report.Degraded, root, session)
 	return report, nil
 }
 

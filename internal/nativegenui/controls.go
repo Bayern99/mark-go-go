@@ -1066,7 +1066,7 @@ func (r *Reading) sliderSlot(slot *slotState, path, form string, state *componen
 		hi = lo + 1
 	}
 	step := amount(initP.value("step"))
-	current := min(max(amount(field.get()), lo), hi)
+	current := clampSliderValue(amount(field.get()), lo, hi)
 	if state.numSig == nil {
 		state.number = current
 		state.numSig = ui.NewSignal(current)
@@ -1077,18 +1077,27 @@ func (r *Reading) sliderSlot(slot *slotState, path, form string, state *componen
 	numSig := state.numSig
 	label := initP.text("label")
 	unit := initP.text("unit")
-	snapVal := func(v float64) float64 {
-		if step > 0 {
-			v = lo + math.Round((v-lo)/step)*step
-			v, _ = strconv.ParseFloat(strconv.FormatFloat(v, 'g', 12, 64), 64)
+	commit := func(next float64) {
+		next = normalizeSliderZero(next)
+		if next != numSig.Peek() {
+			numSig.Set(next)
 		}
-		return min(max(v, lo), hi)
+		state.number = next
+		e, p := elemProps(slot.val.Peek())
+		if e == nil {
+			return
+		}
+		f := r.bind(e, p, "value", path, form)
+		if cur, ok := f.get().(float64); !ok || normalizeSliderZero(cur) != next {
+			f.set(next)
+			r.settle()
+		}
 	}
 
 	ui.Column().Key(path).Style(s.MinWidth(0), s.Gap(8), s.Align(s.Stretch)).Children(func() {
 		ui.Row().Style(s.Gap(12), s.MinWidth(0), s.Justify(s.SpaceBetween), s.Align(s.Center)).AccessHidden(true).Children(func() {
 			ui.Text(label).Style(s.FontSize(r.fonts.Field), s.FontWeight(500), s.TextColor(s.Palette.Text), s.MinWidth(0))
-			ui.Text(func() string { return measure(snapVal(numSig.Get()), unit) }).Style(s.FontSize(r.fonts.Field), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(s.Palette.Text), s.NoShrink(true))
+			ui.Text(func() string { return formatSliderValue(numSig.Get(), step, unit) }).Style(s.FontSize(r.fonts.Field), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(s.Palette.Text), s.NoShrink(true))
 		})
 		slider := portrait.Slider(numSig, lo, hi).Style(s.MinWidth(0))
 		if label != "" {
@@ -1099,54 +1108,33 @@ func (r *Reading) sliderSlot(slot *slotState, path, form string, state *componen
 		if step > 0 {
 			slider.Step(step)
 			slider.OnKey(func(ev ui.KeyEvent) bool {
-				cur := snapVal(numSig.Peek())
+				if ev.Mods != 0 {
+					return false
+				}
+				cur := numSig.Peek()
 				var next float64
 				switch ev.Key {
 				case ui.KeyLeft, ui.KeyDown:
-					next = snapVal(cur - step)
+					next = stepSliderValue(cur, lo, hi, step, -1)
 				case ui.KeyRight, ui.KeyUp:
-					next = snapVal(cur + step)
+					next = stepSliderValue(cur, lo, hi, step, 1)
 				case ui.KeyPageDown:
-					next = snapVal(cur - step*10)
+					next = stepSliderValue(cur, lo, hi, step, -10)
 				case ui.KeyPageUp:
-					next = snapVal(cur + step*10)
+					next = stepSliderValue(cur, lo, hi, step, 10)
 				case ui.KeyHome:
-					next = lo
+					next = normalizeSliderZero(lo)
 				case ui.KeyEnd:
-					next = hi
+					next = normalizeSliderZero(hi)
 				default:
 					return false
 				}
-				if next != numSig.Peek() {
-					numSig.Set(next)
-				}
-				state.number = next
-				e, p := elemProps(slot.val.Peek())
-				if e != nil {
-					f := r.bind(e, p, "value", path, form)
-					if min(max(amount(f.get()), lo), hi) != next {
-						f.set(next)
-						r.settle()
-					}
-				}
+				commit(next)
 				return true
 			})
 		}
 		slider.OnChange(func() {
-			next := snapVal(numSig.Peek())
-			if next != numSig.Peek() {
-				numSig.Set(next)
-			}
-			state.number = next
-			e, p := elemProps(slot.val.Peek())
-			if e == nil {
-				return
-			}
-			f := r.bind(e, p, "value", path, form)
-			if min(max(amount(f.get()), lo), hi) != next {
-				f.set(next)
-				r.settle()
-			}
+			commit(snapSliderValue(numSig.Peek(), lo, hi, step))
 		})
 		r.marks(initP.value("marks"), lo, hi, sliderThumbInset)
 		r.resetNotice(field)
@@ -1155,9 +1143,9 @@ func (r *Reading) sliderSlot(slot *slotState, path, form string, state *componen
 	ui.Watch(func() float64 {
 		e, p := elemProps(slot.val.Get())
 		if e == nil {
-			return lo
+			return normalizeSliderZero(lo)
 		}
-		return min(max(amount(r.bind(e, p, "value", path, form).get()), lo), hi)
+		return clampSliderValue(amount(r.bind(e, p, "value", path, form).get()), lo, hi)
 	}, func(v, _ float64) {
 		if numSig.Peek() != v {
 			state.number = v

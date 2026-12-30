@@ -716,26 +716,23 @@ func TestWiringWriteOnlyZeroFPRefinements(t *testing.T) {
 		}
 	})
 
-	t.Run("non_search_text_fields_in_form_or_cleared_by_action_exempt", func(t *testing.T) {
+	t.Run("non_search_unruled_textarea_and_note_fields_cleared_by_action_exempt", func(t *testing.T) {
 		raw := buildStatementViewJSON(t, []string{
-			`$name = ""`,
-			`$bio = ""`,
-			`$start = ""`,
 			`$scratch = ""`,
-			`$due = ""`,
-			`draftForm = Form([Input($name, "Full Name"), TextArea($bio, "Biography"), DatePicker($start, "Start Date")])`,
+			`$note = ""`,
+			`$memo = ""`,
 			`notes = TextArea($scratch, "Scratchpad", "Write personal notes")`,
-			`duePicker = DatePicker($due, "Target Date")`,
-			`clearBtn = Button("Clear notes", @Set($scratch, ""))`,
-			`resetDue = Button("Reset date", @Reset($due))`,
-			`root = Col([draftForm, notes, duePicker, clearBtn, resetDue])`,
+			`noteInput = Input($note, "Quick note")`,
+			`memoInput = Input($memo, "Personal", placeholder: "Optional memo")`,
+			`clearBtn = Button("Clear", Action([@Set($scratch, ""), @Reset($note, $memo)]))`,
+			`root = Col([notes, noteInput, memoInput, clearBtn])`,
 		})
 		rep, err := CheckCandidate(context.Background(), raw)
 		if err != nil {
 			t.Fatalf("CheckCandidate: %v", err)
 		}
 		if len(rep.Degraded) != 0 {
-			t.Fatalf("expected 0 diagnostics for non-search Form/cleared text fields, got %+v", rep.Degraded)
+			t.Fatalf("expected 0 diagnostics for cleared non-search unruled TextArea/note fields, got %+v", rep.Degraded)
 		}
 	})
 
@@ -762,6 +759,109 @@ func TestWiringWriteOnlyZeroFPRefinements(t *testing.T) {
 			if !found {
 				t.Fatalf("expected dead %s to remain flagged in %+v", wantVar, rep.Degraded)
 			}
+		}
+	})
+}
+
+func TestWiringPreFreezeHardeningH2B(t *testing.T) {
+	t.Run("p1_4_repro_a_expanded_search_labels_cjk_and_var_names_flagged", func(t *testing.T) {
+		raw := buildStatementViewJSON(t, []string{
+			`$a = ""`,
+			`$b = ""`,
+			`$c = ""`,
+			`$d = ""`,
+			`$e = ""`,
+			`$q = ""`,
+			`$search = ""`,
+			`$query = ""`,
+			`$filter = ""`,
+			`$find = ""`,
+			`$keyword = ""`,
+			`f1 = TextArea($a, "Find items")`,
+			`f2 = TextArea($b, "搜索")`,
+			`f3 = TextArea($c, "Notes", placeholder: "查找或筛选内容")`,
+			`f4 = Input($d, "Note", placeholder: "Lookup code")`,
+			`f5 = Input($e, "Comment", placeholder: "Match pattern")`,
+			`v1 = TextArea($q, "Scratchpad")`,
+			`v2 = TextArea($search, "Scratchpad")`,
+			`v3 = TextArea($query, "Scratchpad")`,
+			`v4 = TextArea($filter, "Scratchpad")`,
+			`v5 = TextArea($find, "Scratchpad")`,
+			`v6 = TextArea($keyword, "Scratchpad")`,
+			`clearAll = Button("Clear", @Reset($a, $b, $c, $d, $e, $q, $search, $query, $filter, $find, $keyword))`,
+			`root = Col([f1, f2, f3, f4, f5, v1, v2, v3, v4, v5, v6, clearAll])`,
+		})
+		rep, err := CheckCandidate(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("CheckCandidate: %v", err)
+		}
+		for _, wantVar := range []string{"$a", "$b", "$c", "$d", "$e", "$q", "$search", "$query", "$filter", "$find", "$keyword"} {
+			found := slices.ContainsFunc(rep.Degraded, func(d DegradedProperty) bool {
+				return d.Component == "State" && d.Property == wantVar && strings.Contains(d.Message, "never read")
+			})
+			if !found {
+				t.Fatalf("expected search/filter state %s to be flagged in %+v", wantVar, rep.Degraded)
+			}
+		}
+	})
+
+	t.Run("p1_4_repro_b_dead_unsubmitted_form_and_ruled_inputs_flagged", func(t *testing.T) {
+		raw := buildStatementViewJSON(t, []string{
+			`$name = ""`,
+			`$bio = ""`,
+			`$start = ""`,
+			`$ruledNote = ""`,
+			`$ruledArea = ""`,
+			`$due = ""`,
+			`deadForm = Form([Input($name, "Full Name"), TextArea($bio, "Notes"), DatePicker($start, "Start Date"), Button("Reset", @Reset($name, $bio, $start))])`,
+			`reqNote = Input($ruledNote, "Quick Note", rules: {required: true})`,
+			`reqArea = TextArea($ruledArea, "Draft", rules: {minLength: 5})`,
+			`duePicker = DatePicker($due, "Target Date")`,
+			`clearOther = Button("Clear", @Reset($ruledNote, $ruledArea, $due))`,
+			`root = Col([deadForm, reqNote, reqArea, duePicker, clearOther])`,
+		})
+		rep, err := CheckCandidate(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("CheckCandidate: %v", err)
+		}
+		for _, wantVar := range []string{"$name", "$bio", "$start", "$ruledNote", "$ruledArea", "$due"} {
+			found := slices.ContainsFunc(rep.Degraded, func(d DegradedProperty) bool {
+				return d.Component == "State" && d.Property == wantVar && strings.Contains(d.Message, "never read")
+			})
+			if !found {
+				t.Fatalf("expected dead/ruled/unsubmitted-form state %s to be flagged in %+v", wantVar, rep.Degraded)
+			}
+		}
+	})
+
+	t.Run("p2_4_template_checkbox_line_through_in_hidden_branch_exempt", func(t *testing.T) {
+		raw := buildStatementViewJSON(t, []string{
+			`$tab = "a"`,
+			`$step1 = false`,
+			`$step2 = false`,
+			`$step3 = false`,
+			`zeroArgTask() = Checkbox($step1, "Pack passport", lineThrough: true)`,
+			`TaskRow(checked, label) = Checkbox(checked, label, lineThrough: true)`,
+			`PlainTask(checked, label) = Checkbox(checked, label)`,
+			`hiddenPanel = Col([zeroArgTask(), TaskRow($step2, "Charge laptop"), PlainTask($step3, "Plain option")])`,
+			`root = Col([SegmentedControl($tab, ["a", "b"]), $tab == "a" ? Text("Overview") : hiddenPanel])`,
+		})
+		rep, err := CheckCandidate(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("CheckCandidate: %v", err)
+		}
+		for _, exemptVar := range []string{"$step1", "$step2"} {
+			if slices.ContainsFunc(rep.Degraded, func(d DegradedProperty) bool {
+				return d.Component == "State" && d.Property == exemptVar
+			}) {
+				t.Fatalf("lineThrough Checkbox %s inside template in hidden branch must be exempt: %+v", exemptVar, rep.Degraded)
+			}
+		}
+		hasStep3 := slices.ContainsFunc(rep.Degraded, func(d DegradedProperty) bool {
+			return d.Component == "State" && d.Property == "$step3" && strings.Contains(d.Message, "never read")
+		})
+		if !hasStep3 {
+			t.Fatalf("non-lineThrough Checkbox $step3 inside template must still be flagged: %+v", rep.Degraded)
 		}
 	})
 }

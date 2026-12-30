@@ -264,12 +264,101 @@ func collectToAssistantDiagnostics(root *openuilang.Element) []DegradedProperty 
 	return out
 }
 
+var searchOrFilterCJK = []string{
+	"搜索", "查找", "筛选", "过滤", "检索",
+}
+
 func looksLikeSearchOrFilter(s string) bool {
-	if s == "" {
+	if strings.TrimSpace(s) == "" {
 		return false
 	}
-	lower := strings.ToLower(s)
-	return strings.Contains(lower, "search") || strings.Contains(lower, "filter")
+	for _, kw := range searchOrFilterCJK {
+		if strings.Contains(s, kw) {
+			return true
+		}
+	}
+	words := splitIdentifierWords(s)
+	for i, w := range words {
+		switch {
+		case strings.HasPrefix(w, "search"),
+			strings.HasSuffix(w, "search") && w != "research",
+			strings.HasPrefix(w, "filter"),
+			strings.HasPrefix(w, "find") && w != "finding" && w != "findings",
+			strings.HasPrefix(w, "query") || w == "queries",
+			strings.HasPrefix(w, "lookup"),
+			strings.HasPrefix(w, "keyword"),
+			strings.HasPrefix(w, "match"):
+			return true
+		case w == "look" && i+1 < len(words) && words[i+1] == "up":
+			return true
+		}
+	}
+	return false
+}
+
+func looksLikeSearchOrFilterVar(varName string) bool {
+	trimmed := strings.TrimPrefix(varName, "$")
+	if looksLikeSearchOrFilter(trimmed) {
+		return true
+	}
+	for _, w := range splitIdentifierWords(trimmed) {
+		if w == "q" {
+			return true
+		}
+	}
+	return false
+}
+
+var noteOrDraftCJK = []string{
+	"笔记", "备注", "评论", "留言", "草稿", "备忘",
+}
+
+var noteOrDraftWords = map[string]bool{
+	"note":     true,
+	"notes":    true,
+	"comment":  true,
+	"comments": true,
+	"draft":    true,
+	"drafts":   true,
+	"memo":     true,
+	"memos":    true,
+	"message":  true,
+	"messages": true,
+}
+
+func looksLikeNoteOrDraft(s string) bool {
+	trimmed := strings.TrimSpace(strings.TrimPrefix(s, "$"))
+	if trimmed == "" {
+		return false
+	}
+	for _, kw := range noteOrDraftCJK {
+		if strings.Contains(trimmed, kw) {
+			return true
+		}
+	}
+	for _, w := range splitIdentifierWords(trimmed) {
+		if noteOrDraftWords[w] {
+			return true
+		}
+	}
+	return false
+}
+
+func hasActiveRuleObject(rules *openuilang.Object) bool {
+	if rules == nil {
+		return false
+	}
+	for _, k := range rules.Keys {
+		val := rules.Values[k]
+		if val == nil {
+			continue
+		}
+		if b, isBool := val.(bool); isBool && !b {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 func isTextEntryComponent(name string) bool {
@@ -289,41 +378,85 @@ type writeOnlyVarFacts struct {
 	rootTextInputs       int
 	sourceTextInputs     int
 	anySearchOrFilter    bool
+	anyNoteOrDraft       bool
+	anyRuled             bool
 	rootTextInForm       int
 	sourceTextInForm     int
 	writtenByNonResetAct bool
 	clearedByAction      bool
 }
 
-func isTrueLiteralToken(toks []canonicalToken, lookupStmt func(string) ([]canonicalToken, bool), depth int) bool {
-	toks = stripWrappingParensTokens(toks)
+func resolveParamTokens(toks []canonicalToken, env map[string][]canonicalToken) []canonicalToken {
+	if len(env) == 0 {
+		return toks
+	}
+	stripped := stripWrappingParensTokens(toks)
+	if len(stripped) == 1 && (stripped[0].kind == cTokIdent || stripped[0].kind == cTokType) {
+		if bound, ok := env[stripped[0].text]; ok {
+			return bound
+		}
+	}
+	return toks
+}
+
+func isTrueLiteralToken(toks []canonicalToken, lookupStmt func(string) ([]canonicalToken, bool), env map[string][]canonicalToken, depth int) bool {
+	toks = stripWrappingParensTokens(resolveParamTokens(toks, env))
 	if len(toks) == 1 && toks[0].kind == cTokKeyword && toks[0].text == "true" {
 		return true
 	}
 	if depth < 3 && len(toks) == 1 && (toks[0].kind == cTokIdent || toks[0].kind == cTokType) {
 		if target, ok := lookupStmt(toks[0].text); ok {
-			return isTrueLiteralToken(target, lookupStmt, depth+1)
+			return isTrueLiteralToken(target, lookupStmt, nil, depth+1)
 		}
 	}
 	return false
 }
 
 func resolveStringLiteralToken(toks []canonicalToken, lookupStmt func(string) ([]canonicalToken, bool), depth int) (string, bool) {
-	toks = stripWrappingParensTokens(toks)
+	return resolveStringLiteralTokenWithEnv(toks, lookupStmt, nil, depth)
+}
+
+func resolveStringLiteralTokenWithEnv(toks []canonicalToken, lookupStmt func(string) ([]canonicalToken, bool), env map[string][]canonicalToken, depth int) (string, bool) {
+	toks = stripWrappingParensTokens(resolveParamTokens(toks, env))
 	if len(toks) == 1 && toks[0].kind == cTokStr {
 		return unquoteCanonString(toks[0].text), true
 	}
 	if depth < 3 && len(toks) == 1 && (toks[0].kind == cTokIdent || toks[0].kind == cTokType) {
 		if target, ok := lookupStmt(toks[0].text); ok {
-			return resolveStringLiteralToken(target, lookupStmt, depth+1)
+			return resolveStringLiteralTokenWithEnv(target, lookupStmt, nil, depth+1)
 		}
 	}
 	return "", false
 }
 
-func isEmptyStringLiteralToken(toks []canonicalToken) bool {
-	toks = stripWrappingParensTokens(toks)
+func isEmptyStringLiteralToken(toks []canonicalToken, env map[string][]canonicalToken) bool {
+	toks = stripWrappingParensTokens(resolveParamTokens(toks, env))
 	return len(toks) == 1 && toks[0].kind == cTokStr && unquoteCanonString(toks[0].text) == ""
+}
+
+func buildTemplateCallSignature(name string, inForm bool, params []string, env map[string][]canonicalToken) string {
+	var b strings.Builder
+	b.WriteString(name)
+	if inForm {
+		b.WriteString("|1")
+	} else {
+		b.WriteString("|0")
+	}
+	for _, p := range params {
+		b.WriteByte('|')
+		toks := env[p]
+		limit := min(len(toks), 8)
+		for i := 0; i < limit; i++ {
+			if i > 0 {
+				b.WriteByte(' ')
+			}
+			b.WriteString(toks[i].text)
+		}
+		if len(toks) > limit {
+			b.WriteString("...")
+		}
+	}
+	return b.String()
 }
 
 func collectWriteOnlyFacts(program *openuilang.Program, root *openuilang.Element) map[string]*writeOnlyVarFacts {
@@ -409,10 +542,16 @@ func collectWriteOnlyFacts(program *openuilang.Program, root *openuilang.Element
 						if inForm {
 							f.rootTextInForm++
 						}
+						if rules, ok := propValue(v.Props, "rules").(*openuilang.Object); ok && hasActiveRuleObject(rules) {
+							f.anyRuled = true
+						}
 						label, _ := propValue(v.Props, "label").(string)
 						placeholder, _ := propValue(v.Props, "placeholder").(string)
 						if looksLikeSearchOrFilter(label) || looksLikeSearchOrFilter(placeholder) {
 							f.anySearchOrFilter = true
+						}
+						if looksLikeNoteOrDraft(label) || looksLikeNoteOrDraft(placeholder) {
+							f.anyNoteOrDraft = true
 						}
 					}
 					return
@@ -462,18 +601,31 @@ func collectWriteOnlyFacts(program *openuilang.Program, root *openuilang.Element
 	if len(rawStmts) == 0 {
 		return facts
 	}
-	stmtToks := make(map[string][]canonicalToken, len(rawStmts))
-	getToks := func(id string) ([]canonicalToken, bool) {
-		if cached, ok := stmtToks[id]; ok {
+	type parsedRawStmt struct {
+		isTemplate bool
+		params     []string
+		tokens     []canonicalToken
+	}
+	parsedCache := make(map[string]parsedRawStmt, len(rawStmts))
+	getParsed := func(id string) (parsedRawStmt, bool) {
+		if cached, ok := parsedCache[id]; ok {
 			return cached, true
 		}
 		raw, ok := rawStmts[id]
 		if !ok {
+			return parsedRawStmt{}, false
+		}
+		isTpl, params, toks := statementHeadAndExprTokens(raw)
+		entry := parsedRawStmt{isTemplate: isTpl, params: params, tokens: toks}
+		parsedCache[id] = entry
+		return entry, true
+	}
+	getToks := func(id string) ([]canonicalToken, bool) {
+		entry, ok := getParsed(id)
+		if !ok {
 			return nil, false
 		}
-		toks := statementExprTokens(raw)
-		stmtToks[id] = toks
-		return toks, true
+		return entry.tokens, true
 	}
 
 	entry := "root"
@@ -498,10 +650,38 @@ func collectWriteOnlyFacts(program *openuilang.Program, root *openuilang.Element
 		inForm bool
 	}
 	visited := map[srcVisitKey]bool{}
+	visitedTplCalls := map[string]bool{}
+	activeTpl := map[string]bool{}
 	steps := 0
 
-	var scanToks func(toks []canonicalToken, inForm bool)
-	scanToks = func(toks []canonicalToken, inForm bool) {
+	var scanToks func(toks []canonicalToken, inForm bool, callerInForm bool, env map[string][]canonicalToken, depth int)
+	followTemplateCall := func(name string, toks []canonicalToken, lparen int, inForm bool, env map[string][]canonicalToken, depth int) {
+		parsed, exists := getParsed(name)
+		if !exists || !parsed.isTemplate || depth >= 16 || activeTpl[name] {
+			return
+		}
+		callEnv := make(map[string][]canonicalToken, len(parsed.params))
+		if len(parsed.params) > 0 {
+			args := splitCallArgsTokens(toks, lparen)
+			for idx, p := range parsed.params {
+				for _, a := range args {
+					if a.name == p || (a.name == "" && a.index == idx) {
+						callEnv[p] = resolveParamTokens(a.val, env)
+						break
+					}
+				}
+			}
+		}
+		sig := buildTemplateCallSignature(name, inForm, parsed.params, callEnv)
+		if visitedTplCalls[sig] {
+			return
+		}
+		visitedTplCalls[sig] = true
+		activeTpl[name] = true
+		scanToks(parsed.tokens, inForm, inForm, callEnv, depth+1)
+		delete(activeTpl, name)
+	}
+	scanToks = func(toks []canonicalToken, inForm bool, callerInForm bool, env map[string][]canonicalToken, depth int) {
 		for i := 0; i < len(toks) && steps < maxWiringWalkWork; i++ {
 			steps++
 			tok := toks[i]
@@ -517,7 +697,7 @@ func collectWriteOnlyFacts(program *openuilang.Program, root *openuilang.Element
 				rparen := matchingRParenIndex(toks, lparen)
 				if tok.text == "Form" && rparen > lparen {
 					if childrenToks, ok := extractCallArgTokens(toks, lparen, "children", 0); ok {
-						scanToks(childrenToks, true)
+						scanToks(childrenToks, true, callerInForm, env, depth)
 					}
 					i = rparen
 					continue
@@ -525,25 +705,39 @@ func collectWriteOnlyFacts(program *openuilang.Program, root *openuilang.Element
 				switch tok.text {
 				case "Checkbox":
 					if bindArg, ok := extractCallArgTokens(toks, lparen, "checked", 0); ok {
+						bindArg = resolveParamTokens(bindArg, env)
 						if varName, hasVar := extractBoundVarFromArg(bindArg); hasVar {
 							f := get(varName)
 							f.sourceCheckboxes++
-							if ltArg, ok := extractCallArgTokens(toks, lparen, "lineThrough", 2); ok && isTrueLiteralToken(ltArg, getToks, 0) {
+							if ltArg, ok := extractCallArgTokens(toks, lparen, "lineThrough", 2); ok && isTrueLiteralToken(ltArg, getToks, env, 0) {
 								f.sourceLineThroughCB++
 							}
 						}
 					}
 				case "Input", "TextArea", "DatePicker":
 					if bindArg, ok := extractCallArgTokens(toks, lparen, "value", 0); ok {
+						bindArg = resolveParamTokens(bindArg, env)
 						if varName, hasVar := extractBoundVarFromArg(bindArg); hasVar {
 							f := get(varName)
 							f.sourceTextInputs++
 							if inForm {
 								f.sourceTextInForm++
 							}
+							if rulesPos, hasRulesProp := fieldRulesPosIndex(tok.text); hasRulesProp {
+								if rulesArg, ok := extractCallArgTokens(toks, lparen, "rules", rulesPos); ok {
+									if isNonEmptyRulesTokens(resolveParamTokens(rulesArg, env), getToks, 0) {
+										f.anyRuled = true
+									}
+								}
+							}
 							if labelArg, ok := extractCallArgTokens(toks, lparen, "label", 1); ok {
-								if s, isStr := resolveStringLiteralToken(labelArg, getToks, 0); isStr && looksLikeSearchOrFilter(s) {
-									f.anySearchOrFilter = true
+								if s, isStr := resolveStringLiteralTokenWithEnv(labelArg, getToks, env, 0); isStr {
+									if looksLikeSearchOrFilter(s) {
+										f.anySearchOrFilter = true
+									}
+									if looksLikeNoteOrDraft(s) {
+										f.anyNoteOrDraft = true
+									}
 								}
 							}
 							placeholderPos := -1
@@ -554,14 +748,20 @@ func collectWriteOnlyFacts(program *openuilang.Program, root *openuilang.Element
 							}
 							if placeholderPos >= 0 {
 								if phArg, ok := extractCallArgTokens(toks, lparen, "placeholder", placeholderPos); ok {
-									if s, isStr := resolveStringLiteralToken(phArg, getToks, 0); isStr && looksLikeSearchOrFilter(s) {
-										f.anySearchOrFilter = true
+									if s, isStr := resolveStringLiteralTokenWithEnv(phArg, getToks, env, 0); isStr {
+										if looksLikeSearchOrFilter(s) {
+											f.anySearchOrFilter = true
+										}
+										if looksLikeNoteOrDraft(s) {
+											f.anyNoteOrDraft = true
+										}
 									}
 								}
 							}
 						}
 					}
 				}
+				followTemplateCall(tok.text, toks, lparen, inForm, env, depth)
 				continue
 			}
 			if tok.kind == cTokBuiltinCall && next.kind == cTokLParen {
@@ -569,7 +769,7 @@ func collectWriteOnlyFacts(program *openuilang.Program, root *openuilang.Element
 				switch tok.text {
 				case "Reset":
 					for _, arg := range splitCallArgsTokens(toks, lparen) {
-						v := stripWrappingParensTokens(arg.val)
+						v := stripWrappingParensTokens(resolveParamTokens(arg.val, env))
 						if len(v) == 1 && v[0].kind == cTokStateVar {
 							get(v[0].text).clearedByAction = true
 						}
@@ -578,11 +778,11 @@ func collectWriteOnlyFacts(program *openuilang.Program, root *openuilang.Element
 					targetArg, hasTarget := extractCallArgTokens(toks, lparen, "variable", 0)
 					valArg, hasVal := extractCallArgTokens(toks, lparen, "value", 1)
 					if hasTarget {
-						targetArg = stripWrappingParensTokens(targetArg)
+						targetArg = stripWrappingParensTokens(resolveParamTokens(targetArg, env))
 						if len(targetArg) == 1 && targetArg[0].kind == cTokStateVar {
 							f := get(targetArg[0].text)
 							f.writtenByNonResetAct = true
-							if hasVal && isEmptyStringLiteralToken(valArg) {
+							if hasVal && isEmptyStringLiteralToken(valArg, env) {
 								f.clearedByAction = true
 							}
 						}
@@ -591,19 +791,27 @@ func collectWriteOnlyFacts(program *openuilang.Program, root *openuilang.Element
 				continue
 			}
 			if tok.kind == cTokIdent || tok.kind == cTokType {
-				if prev.kind == cTokDot || next.kind == cTokLParen {
+				if prev.kind == cTokDot {
 					continue
 				}
 				if next.kind == cTokColon && (prev.kind == cTokLBrace || prev.kind == cTokLParen || prev.kind == cTokComma) {
 					continue
 				}
-				if _, exists := rawStmts[tok.text]; exists {
+				if boundArg, isParam := env[tok.text]; isParam {
+					if inForm && !callerInForm && len(boundArg) > 0 && depth < 16 {
+						scanToks(boundArg, true, true, nil, depth+1)
+					}
+					continue
+				}
+				if next.kind == cTokLParen {
+					followTemplateCall(tok.text, toks, i+1, inForm, env, depth)
+					continue
+				}
+				if parsed, exists := getParsed(tok.text); exists && !parsed.isTemplate {
 					vk := srcVisitKey{stmtID: tok.text, inForm: inForm}
 					if !visited[vk] {
 						visited[vk] = true
-						if refToks, ok := getToks(tok.text); ok {
-							scanToks(refToks, inForm)
-						}
+						scanToks(parsed.tokens, inForm, inForm, nil, depth)
 					}
 				}
 			}
@@ -611,8 +819,8 @@ func collectWriteOnlyFacts(program *openuilang.Program, root *openuilang.Element
 	}
 
 	visited[srcVisitKey{stmtID: entry, inForm: false}] = true
-	if entryToks, ok := getToks(entry); ok {
-		scanToks(entryToks, false)
+	if entryParsed, ok := getParsed(entry); ok {
+		scanToks(entryParsed.tokens, false, false, nil, 0)
 	}
 	return facts
 }
@@ -628,7 +836,10 @@ func isExemptWriteOnlyState(varName string, u openuilang.StateVarUsage, facts ma
 
 	allCheckbox := true
 	allTextEntry := true
+	allTextArea := true
+	allInputOrTextArea := true
 	hasSearchLabel := false
+	hasNoteLabel := false
 	for _, site := range u.BoundControls {
 		if site.Component != "Checkbox" {
 			allCheckbox = false
@@ -636,8 +847,17 @@ func isExemptWriteOnlyState(varName string, u openuilang.StateVarUsage, facts ma
 		if !isTextEntryComponent(site.Component) {
 			allTextEntry = false
 		}
+		if site.Component != "TextArea" {
+			allTextArea = false
+		}
+		if site.Component != "Input" && site.Component != "TextArea" {
+			allInputOrTextArea = false
+		}
 		if looksLikeSearchOrFilter(site.Label) {
 			hasSearchLabel = true
+		}
+		if looksLikeNoteOrDraft(site.Label) {
+			hasNoteLabel = true
 		}
 	}
 
@@ -658,16 +878,22 @@ func isExemptWriteOnlyState(varName string, u openuilang.StateVarUsage, facts ma
 	}
 
 	if allTextEntry {
-		if hasSearchLabel || f.anySearchOrFilter {
+		if hasSearchLabel || f.anySearchOrFilter || looksLikeSearchOrFilterVar(varName) {
 			return false
 		}
-		inForm := false
-		if f.rootTextInputs > 0 {
-			inForm = f.rootTextInForm == f.rootTextInputs && (f.sourceTextInputs == 0 || f.sourceTextInForm == f.sourceTextInputs)
-		} else if f.sourceTextInputs > 0 {
-			inForm = f.sourceTextInForm == f.sourceTextInputs
+		if f.anyRuled || f.rootTextInForm > 0 || f.sourceTextInForm > 0 {
+			return false
 		}
-		return inForm || f.clearedByAction
+		if !f.clearedByAction {
+			return false
+		}
+		if allTextArea {
+			return true
+		}
+		if allInputOrTextArea && (hasNoteLabel || f.anyNoteOrDraft || looksLikeNoteOrDraft(varName)) {
+			return true
+		}
+		return false
 	}
 
 	return false

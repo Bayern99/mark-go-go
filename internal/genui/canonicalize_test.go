@@ -696,6 +696,7 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 		raw := strings.Join([]string{
 			`$name = ""`,
 			`$email = ""`,
+			`$note = ""`,
 			`$items = []`,
 			`$saved = false`,
 			`$open = true`,
@@ -706,15 +707,18 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 			`  Input($email, "Email", rules: {required: true, email: true}),`,
 			`  Checkbox($agree, "Agree"),`,
 			`  Button("Add", Action([@Set($items, @Append($items, {name: $name, email: $email})), @Set($name, "")])),`,
-			`  Button("Save Flag", @Set($saved, true)),`,
 			`  Button("Cancel", @Set($open, false)),`,
 			`  Button("Abort", @Set($mode, "cancelled")),`,
 			`  Button("Reset", @Reset($name, $email)),`,
 			`  Button("Docs", @OpenUrl("https://example.com")),`,
 			`  Button("Check Agree", @Set($agree, true))`,
 			`])`,
+			`flagForm = Form([`,
+			`  Input($note, "Note", rules: {required: true}),`,
+			`  Button("Save Flag", @Set($saved, true))`,
+			`])`,
 			`outsideBtn = Button("Outside", @Set($saved, true))`,
-			`root = Col([entryForm, outsideBtn, Text(@Count($items)), Text($saved), Text($open), Text($mode), Text($agree)])`,
+			`root = Col([entryForm, flagForm, outsideBtn, Text(@Count($items)), Text($saved), Text($open), Text($mode), Text($agree)])`,
 		}, "\n")
 		got, changes := CanonicalizeStatementProgram(raw)
 		if len(changes) != 2 {
@@ -782,6 +786,299 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 	})
 }
 
+func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
+	t.Run("p0_1_repro_a_already_submitted_form_never_wraps_secondary_buttons", func(t *testing.T) {
+		raw := strings.Join([]string{
+			`$name = ""`,
+			`$tagInput = ""`,
+			`$tags = []`,
+			`$copied = ""`,
+			`$submitted = false`,
+			`$cancelled = false`,
+			`$closed = false`,
+			`$showAdvanced = false`,
+			`entryForm = Form([`,
+			`  Input($name, "Name", rules: {required: true}),`,
+			`  Input($tagInput, "Tag"),`,
+			`  Button("Submit", @Submit(@Set($submitted, true))),`,
+			`  Button("Cancel", @Set($cancelled, true)),`,
+			`  Button("Close", @Set($closed, true)),`,
+			`  Button("Advanced", @Set($showAdvanced, true)),`,
+			`  Button("Add Tag", @Set($tags, @Append($tags, $tagInput))),`,
+			`  Button("Copy", @Set($copied, $name))`,
+			`])`,
+			`root = Col([entryForm, Text($submitted), Text($cancelled), Text($closed), Text($showAdvanced), Text(@Count($tags)), Text($copied)])`,
+		}, "\n")
+		got, changes := CanonicalizeStatementProgram(raw)
+		if got != raw || len(changes) != 0 {
+			t.Fatalf("already-submitted Form must be zero-touch, got changes=%+v\nout:\n%s", changes, got)
+		}
+	})
+
+	t.Run("p0_1_repro_b_non_button_variants_non_commit_labels_and_bare_bool_guards", func(t *testing.T) {
+		zeroTouchCases := []struct {
+			name string
+			src  string
+		}{
+			{
+				name: "icon_button_and_pressable_never_wrapped",
+				src: strings.Join([]string{
+					`$name = ""`,
+					`$items = []`,
+					`$saved = false`,
+					`root = Col([Form([Input($name, "Name", rules: {required: true}), IconButton("check", @Set($saved, true), label: "Save"), Pressable([Text("Save")], @Set($items, @Append($items, $name)))]), Text($saved), Text(@Count($items))])`,
+				}, "\n"),
+			},
+			{
+				name: "ghost_and_outline_skipped_when_primary_button_exists",
+				src: strings.Join([]string{
+					`$name = ""`,
+					`$items = []`,
+					`$open = true`,
+					`root = Col([Form([Input($name, "Name", rules: {required: true}), Button("Queue", @Set($items, @Append($items, $name)), variant: "ghost"), Button("Mirror", @Set($items, @Append($items, $name)), variant: "outline"), Button("Reset", @Reset($name))]), Text(@Count($items)), Text($open)])`,
+				}, "\n"),
+			},
+			{
+				name: "non_commit_labels_english_and_cjk_never_wrapped",
+				src: strings.Join([]string{
+					`$name = ""`,
+					`$items = []`,
+					`$copied = ""`,
+					`root = Col([Form([`,
+					`  Input($name, "Name", rules: {required: true}),`,
+					`  Button("Cancel", @Set($items, @Append($items, $name))),`,
+					`  Button("Close", @Set($copied, $name)),`,
+					`  Button("Dismiss", @Set($copied, $name)),`,
+					`  Button("Back", @Set($copied, $name)),`,
+					`  Button("Clear", @Set($copied, $name)),`,
+					`  Button("Preview", @Set($copied, $name)),`,
+					`  Button("Advanced", @Set($copied, $name)),`,
+					`  Button("Toggle", @Set($copied, $name)),`,
+					`  Button("Show Details", @Set($copied, $name)),`,
+					`  Button("Hide Details", @Set($copied, $name)),`,
+					`  Button("Skip", @Set($copied, $name)),`,
+					`  Button("Copy", @Set($copied, $name)),`,
+					`  Button("Discard", @Set($copied, $name)),`,
+					`  Button("Undo", @Set($copied, $name)),`,
+					`  Button("Edit", @Set($copied, $name)),`,
+					`  Button("Remove", @Set($copied, $name)),`,
+					`  Button("Delete", @Set($copied, $name)),`,
+					`  Button("Add Tag", @Set($items, @Append($items, $name))),`,
+					`  Button("取消", @Set($copied, $name)),`,
+					`  Button("关闭", @Set($copied, $name)),`,
+					`  Button("返回", @Set($copied, $name)),`,
+					`  Button("重置", @Set($copied, $name)),`,
+					`  Button("清空", @Set($copied, $name)),`,
+					`  Button("跳过", @Set($copied, $name)),`,
+					`  Button("预览", @Set($copied, $name)),`,
+					`  Button("高级设置", @Set($copied, $name))`,
+					`]), Text(@Count($items)), Text($copied)])`,
+				}, "\n"),
+			},
+			{
+				name: "bare_set_cancelled_true_never_wrapped",
+				src:  "$name = \"\"\n$cancelled = false\nroot = Col([Form([Input($name, \"Name\", rules: {required: true}), Button(\"Confirm\", @Set($cancelled, true))]), Text($cancelled)])",
+			},
+			{
+				name: "bare_set_show_advanced_true_never_wrapped",
+				src:  "$name = \"\"\n$showAdvanced = false\nroot = Col([Form([Input($name, \"Name\", rules: {required: true}), Button(\"Confirm\", @Set($showAdvanced, true))]), Text($showAdvanced)])",
+			},
+			{
+				name: "bare_set_dismissed_true_never_wrapped",
+				src:  "$name = \"\"\n$dismissed = false\nroot = Col([Form([Input($name, \"Name\", rules: {required: true}), Button(\"Done\", @Set($dismissed, true))]), Text($dismissed)])",
+			},
+			{
+				name: "bare_set_preview_open_true_never_wrapped",
+				src:  "$name = \"\"\n$previewOpen = false\nroot = Col([Form([Input($name, \"Name\", rules: {required: true}), Button(\"Confirm\", @Set($previewOpen, true))]), Text($previewOpen)])",
+			},
+			{
+				name: "bare_set_editing_true_never_wrapped",
+				src:  "$name = \"\"\n$editing = false\nroot = Col([Form([Input($name, \"Name\", rules: {required: true}), Button(\"Save\", @Set($editing, true))]), Text($editing)])",
+			},
+			{
+				name: "bare_set_neutral_label_and_neutral_var_never_wrapped",
+				src:  "$name = \"\"\n$flag = false\nroot = Col([Form([Input($name, \"Name\", rules: {required: true}), Button(\"Continue\", @Set($flag, true))]), Text($flag)])",
+			},
+			{
+				name: "bare_set_non_sole_candidate_never_wrapped",
+				src:  "$name = \"\"\n$saved = false\n$submitted = false\nroot = Col([Form([Input($name, \"Name\", rules: {required: true}), Button(\"Save\", @Set($saved, true)), Button(\"Submit\", @Set($submitted, true))]), Text($saved), Text($submitted)])",
+			},
+		}
+		for _, tc := range zeroTouchCases {
+			t.Run(tc.name, func(t *testing.T) {
+				got, changes := CanonicalizeStatementProgram(tc.src)
+				if got != tc.src || len(changes) != 0 {
+					t.Fatalf("must remain zero-touch:\ngot:     %s\nchanges: %+v", got, changes)
+				}
+			})
+		}
+
+		soleCommit := strings.Join([]string{
+			`$name = ""`,
+			`$submitted = false`,
+			`$showAdvanced = false`,
+			`root = Col([Form([`,
+			`  Input($name, "Name", rules: {required: true}),`,
+			`  Button("Show Advanced", @Set($showAdvanced, true), variant: "ghost"),`,
+			`  Button("Submit Feedback", @Set($submitted, true))`,
+			`]), Text($submitted), Text($showAdvanced)])`,
+		}, "\n")
+		got, changes := CanonicalizeStatementProgram(soleCommit)
+		if len(changes) != 1 || changes[0].Kind != "unguarded-form-submit-wrap" {
+			t.Fatalf("expected sole commit button wrapped, got changes=%+v\nout:\n%s", changes, got)
+		}
+		if !strings.Contains(got, `Button("Submit Feedback", @Submit(@Set($submitted, true)))`) ||
+			!strings.Contains(got, `Button("Show Advanced", @Set($showAdvanced, true), variant: "ghost")`) {
+			t.Fatalf("unexpected wrap output:\n%s", got)
+		}
+	})
+
+	t.Run("p0_1_repro_c_shared_statement_reachable_outside_form_via_template_or_branch", func(t *testing.T) {
+		sharedCases := []struct {
+			name string
+			src  string
+		}{
+			{
+				name: "via_template_in_conditional_branch",
+				src: strings.Join([]string{
+					`$name = ""`,
+					`$saved = false`,
+					`$showPanel = false`,
+					`saveBtn = Button("Save", @Set($saved, true))`,
+					`sidePanel() = Col([saveBtn])`,
+					`entryForm = Form([Input($name, "Name", rules: {required: true}), saveBtn])`,
+					`root = Col([entryForm, $showPanel ? sidePanel() : Text("closed"), Text($saved)])`,
+				}, "\n"),
+			},
+			{
+				name: "template_button_called_inside_and_outside_branch",
+				src: strings.Join([]string{
+					`$name = ""`,
+					`$saved = false`,
+					`$alt = false`,
+					`saveBtn() = Button("Save", @Set($saved, true))`,
+					`entryForm = Form([Input($name, "Name", rules: {required: true}), saveBtn()])`,
+					`root = Col([entryForm, $alt ? saveBtn() : Text("closed"), Text($saved)])`,
+				}, "\n"),
+			},
+			{
+				name: "shared_button_passed_as_template_arg_outside_form",
+				src: strings.Join([]string{
+					`$name = ""`,
+					`$saved = false`,
+					`saveBtn = Button("Save", @Set($saved, true))`,
+					`wrap(body) = Card([body])`,
+					`entryForm = Form([Input($name, "Name", rules: {required: true}), saveBtn])`,
+					`root = Col([entryForm, wrap(saveBtn), Text($saved)])`,
+				}, "\n"),
+			},
+		}
+		for _, tc := range sharedCases {
+			t.Run(tc.name, func(t *testing.T) {
+				got, changes := CanonicalizeStatementProgram(tc.src)
+				if got != tc.src || len(changes) != 0 {
+					t.Fatalf("shared button must not be wrapped:\ngot:     %s\nchanges: %+v", got, changes)
+				}
+			})
+		}
+
+		formOnlyViaTemplate := strings.Join([]string{
+			`$name = ""`,
+			`$saved = false`,
+			`saveBtn = Button("Save", @Set($saved, true))`,
+			`actionBar() = Row([saveBtn])`,
+			`entryForm = Form([Input($name, "Name", rules: {required: true}), actionBar()])`,
+			`root = Col([entryForm, Text($saved)])`,
+		}, "\n")
+		got, changes := CanonicalizeStatementProgram(formOnlyViaTemplate)
+		if len(changes) != 1 || changes[0].Kind != "unguarded-form-submit-wrap" || !strings.Contains(got, `saveBtn = Button("Save", @Submit(@Set($saved, true)))`) {
+			t.Fatalf("form-exclusive button via template should wrap, got changes=%+v\nout:\n%s", changes, got)
+		}
+	})
+
+	t.Run("p1_2_never_fold_now_or_today", func(t *testing.T) {
+		cases := []string{
+			"$startDate = @Today()\nroot = Col([Text($startDate)])",
+			"$ts = @Now()\nroot = Col([Text($ts)])",
+			"$next = @AddDays(@Today(), 7)\nroot = Col([Text($next)])",
+			"todayVal = @Today()\n$startDate = todayVal\nroot = Col([Text($startDate)])",
+		}
+		for i, src := range cases {
+			got, changes := CanonicalizeStatementProgram(src)
+			if got != src || len(changes) != 0 {
+				t.Fatalf("case %d folded wall-clock builtin:\ngot:     %s\nchanges: %+v", i, got, changes)
+			}
+		}
+	})
+
+	t.Run("p1_3_preserve_template_headers_in_constant_fold", func(t *testing.T) {
+		reproA := "mk() = 42\n$x = mk\nroot = Col([Text($x)])"
+		gotA, changesA := CanonicalizeStatementProgram(reproA)
+		if gotA != reproA || len(changesA) != 0 {
+			t.Fatalf("Repro A must not fold template ref without parens:\ngot:     %s\nchanges: %+v", gotA, changesA)
+		}
+		lib, err := genuikit.Library()
+		if err != nil {
+			t.Fatalf("Library: %v", err)
+		}
+		progA := lib.Parse(gotA)
+		hasInvalidTplRef := slices.ContainsFunc(progA.Errors, func(e openuilang.Error) bool {
+			return e.Code == "invalid-template-ref"
+		})
+		if !hasInvalidTplRef {
+			t.Fatalf("expected invalid-template-ref error to remain preserved, got %+v", progA.Errors)
+		}
+
+		reproB := "dbl(n) = n * 2\n$x = dbl(3)\nroot = Col([Text($x)])"
+		gotB, changesB := CanonicalizeStatementProgram(reproB)
+		wantB := "dbl(n) = n * 2\n$x = 6\nroot = Col([Text($x)])"
+		if gotB != wantB {
+			t.Fatalf("Repro B got:\n%s\nwant:\n%s", gotB, wantB)
+		}
+		if len(changesB) != 1 || changesB[0].Kind != "constant-state-fold" {
+			t.Fatalf("Repro B unexpected changes: %+v", changesB)
+		}
+	})
+
+	t.Run("p2_6_fenced_input_bails_and_template_params_skipped_in_state_typo", func(t *testing.T) {
+		fenced := "```openui\nroot = Col([Text(\"ok\"))])\n```"
+		lines := splitCanonicalLines(fenced)
+		nonNL := nonNewlineCanonicalTokens(fenced)
+		issues := openuilang.CheckSyntax(fenced)
+		if len(issues) == 0 {
+			t.Fatalf("expected syntax issue in fenced input")
+		}
+		if idx, ok := findCanonicalTokenAtIssue(fenced, lines, nonNL, issues[0]); ok || idx != -1 {
+			t.Fatalf("findCanonicalTokenAtIssue must bail on fenced input, got idx=%d ok=%v", idx, ok)
+		}
+		gotFenced, chFenced := CanonicalizeStatementProgram(fenced)
+		for _, ch := range chFenced {
+			if ch.Kind == "mismatched-delim-fix" || ch.Kind == "excess-closing-delim" || ch.Kind == "empty-arg-comma" {
+				t.Fatalf("fenced input must not apply line-offset token fix %+v -> %q", ch, gotFenced)
+			}
+		}
+
+		directHits := findBareStateTypoOffsets(lexCanonical("x + y"), "x", []string{"x"})
+		if len(directHits) != 0 {
+			t.Fatalf("template param x must be skipped in findBareStateTypoOffsets, got %+v", directHits)
+		}
+		directOther := findBareStateTypoOffsets(lexCanonical("x + y"), "y", []string{"x"})
+		if len(directOther) != 1 || directOther[0].text != "y" {
+			t.Fatalf("non-param y must still be found, got %+v", directOther)
+		}
+
+		tplSrc := "$x = 10\n$y = 20\nbadge(x) = Text(x + \" \" + y)\nroot = Col([badge(\"hi\"), Text($x), Text($y)])"
+		gotTpl, chTpl := CanonicalizeStatementProgram(tplSrc)
+		wantTpl := "$x = 10\n$y = 20\nbadge(x) = Text(x + \" \" + $y)\nroot = Col([badge(\"hi\"), Text($x), Text($y)])"
+		if gotTpl != wantTpl {
+			t.Fatalf("template param rewrite mismatch:\ngot:\n%s\nwant:\n%s", gotTpl, wantTpl)
+		}
+		if len(chTpl) != 1 || chTpl[0].Kind != "declared-state-dollar-typo" {
+			t.Fatalf("unexpected changes: %+v", chTpl)
+		}
+	})
+}
+
 func FuzzCanonicalize(f *testing.F) {
 	seeds := []string{
 		"",
@@ -800,6 +1097,10 @@ func FuzzCanonicalize(f *testing.F) {
 		"root = Col([Text(\"a\"), , Text(\"b\")])",
 		"$total = 60 * 5\nroot = Col([Text($total)])",
 		"$name = \"\"\n$saved = false\nroot = Col([Form([Input($name, \"Name\", rules: {required: true}), Button(\"Save\", @Set($saved, true))]), Text($saved)])",
+		"$startDate = @Today()\n$ts = @Now()\nroot = Col([Text($startDate), Text($ts)])",
+		"mk() = 42\n$x = mk\nroot = Col([Text($x)])",
+		"dbl(n) = n * 2\n$x = dbl(3)\nroot = Col([Text($x)])",
+		"```openui\nroot = Col([Text(\"ok\"))])\n```",
 	}
 	for _, s := range seeds {
 		f.Add(s)

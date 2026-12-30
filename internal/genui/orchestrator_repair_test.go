@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,6 +148,40 @@ func TestCheckStatementProgramAndRepairHelpers(t *testing.T) {
 	t.Run("empty_feedback_returns_empty_string", func(t *testing.T) {
 		if got := FormatRepairFeedback(nil, CandidateReport{}); got != "" {
 			t.Fatalf("got %q, want empty string", got)
+		}
+	})
+
+	t.Run("p1_5_blocking_diagnostics_prioritized_above_advisory_in_repair_feedback", func(t *testing.T) {
+		var degraded []DegradedProperty
+		for i := range 16 {
+			degraded = append(degraded, DegradedProperty{
+				Statement: fmt.Sprintf("cosmetic%d", i),
+				Component: "Text",
+				Property:  "size",
+				Message:   `field "/size" expects one of ["xs", "sm", "md", "lg"] but got "xl"`,
+			})
+		}
+		blocking := DegradedProperty{
+			Statement: "nav",
+			Component: "State",
+			Property:  "$tab",
+			Message:   "State $tab only styles the controls that write it and never affects displayed content.",
+		}
+		degraded = append(degraded, blocking)
+
+		fb := FormatRepairFeedback(nil, CandidateReport{Degraded: degraded})
+		lines := strings.Split(fb, "\n")
+		if len(lines) < 3 {
+			t.Fatalf("unexpected feedback lines: %q", fb)
+		}
+		if !strings.Contains(lines[1], "[nav] State.$tab:") {
+			t.Fatalf("blocking diagnostic must be emitted first, got line 1: %q\nfull:\n%s", lines[1], fb)
+		}
+		if !strings.Contains(fb, "(+1 more diagnostics)") {
+			t.Fatalf("expected overflow footer for 17 total diagnostics, got:\n%s", fb)
+		}
+		if strings.Contains(fb, "[cosmetic15]") {
+			t.Fatalf("16th advisory diagnostic should be truncated after 1 blocking + 15 advisory:\n%s", fb)
 		}
 	})
 }

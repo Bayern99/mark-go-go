@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 
@@ -336,52 +337,67 @@ func isCanonBlankOrComment(s string) bool {
 	return c == '#' || (c == '/' && i+1 < len(s) && s[i+1] == '/')
 }
 
-func parseCanonAssignHead(line string) (id string, isState bool, idStart, eqIdx int, ok bool) {
+type canonAssignHead struct {
+	id         string
+	isState    bool
+	isTemplate bool
+	headRaw    string
+	params     []string
+	idStart    int
+	eqIdx      int
+}
+
+func parseCanonAssignHead(line string) (canonAssignHead, bool) {
 	i, c := firstNonSpaceInLine(line)
 	if i >= len(line) {
-		return "", false, 0, 0, false
+		return canonAssignHead{}, false
 	}
-	idStart = i
+	idStart := i
+	isState := false
 	if c == '$' {
 		isState = true
 		i++
 		if i >= len(line) || !isCanonAlpha(line[i]) {
-			return "", false, 0, 0, false
+			return canonAssignHead{}, false
 		}
 	} else if !isCanonAlpha(c) {
-		return "", false, 0, 0, false
+		return canonAssignHead{}, false
 	}
 	i++
 	for i < len(line) && isCanonWord(line[i]) {
 		i++
 	}
-	id = line[idStart:i]
+	id := line[idStart:i]
 	if !isState && (id == "true" || id == "false" || id == "null") {
-		return "", false, 0, 0, false
+		return canonAssignHead{}, false
 	}
 	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
 		i++
 	}
+	isTemplate := false
+	var params []string
 	if !isState && i < len(line) && line[i] == '(' {
 		j := i + 1
 		for j < len(line) && line[j] != ')' {
 			j++
 		}
 		if j >= len(line) {
-			return "", false, 0, 0, false
+			return canonAssignHead{}, false
 		}
+		isTemplate = true
 		paramsText := strings.TrimSpace(line[i+1 : j])
 		if paramsText != "" {
 			for _, part := range strings.Split(paramsText, ",") {
 				p := strings.TrimSpace(part)
 				if p == "" || !isCanonAlpha(p[0]) || p == "true" || p == "false" || p == "null" {
-					return "", false, 0, 0, false
+					return canonAssignHead{}, false
 				}
 				for k := 1; k < len(p); k++ {
 					if !isCanonWord(p[k]) {
-						return "", false, 0, 0, false
+						return canonAssignHead{}, false
 					}
 				}
+				params = append(params, p)
 			}
 		}
 		i = j + 1
@@ -390,12 +406,20 @@ func parseCanonAssignHead(line string) (id string, isState bool, idStart, eqIdx 
 		}
 	}
 	if i >= len(line) || line[i] != '=' {
-		return "", false, 0, 0, false
+		return canonAssignHead{}, false
 	}
 	if i+1 < len(line) && line[i+1] == '=' {
-		return "", false, 0, 0, false
+		return canonAssignHead{}, false
 	}
-	return id, isState, idStart, i, true
+	return canonAssignHead{
+		id:         id,
+		isState:    isState,
+		isTemplate: isTemplate,
+		headRaw:    strings.TrimSpace(line[idStart:i]),
+		params:     params,
+		idStart:    idStart,
+		eqIdx:      i,
+	}, true
 }
 
 func canonNextStartsWithQuestion(lines []canonicalLine, fromIdx int) bool {
@@ -412,6 +436,9 @@ func canonNextStartsWithQuestion(lines []canonicalLine, fromIdx int) bool {
 type canonicalStmtSpan struct {
 	id          string
 	isState     bool
+	isTemplate  bool
+	headRaw     string
+	params      []string
 	startLine   int
 	endLine     int
 	lastCodeLn  int
@@ -454,7 +481,7 @@ func canonStateAssignClosesStack(lines []canonicalLine, fromIdx int, initStack [
 	for j := fromIdx; j < len(lines); j++ {
 		ln := lines[j]
 		if j > fromIdx && simInStr == 0 && len(simStack) > 0 && !isCanonBlankOrComment(ln.text) {
-			if _, nextIsState, _, _, isAssign := parseCanonAssignHead(ln.text); isAssign && !nextIsState {
+			if head, isAssign := parseCanonAssignHead(ln.text); isAssign && !head.isState {
 				return false
 			}
 		}
@@ -628,12 +655,12 @@ func isolateCanonicalStatementsWithFlags(src string) ([]canonicalStmtSpan, bool,
 			continue
 		}
 		if len(stack) > 0 {
-			nextID, nextIsState, idStart, eqIdx, isAssign := parseCanonAssignHead(ln.text)
+			head, isAssign := parseCanonAssignHead(ln.text)
 			swallowed := false
 			if isAssign {
-				if !nextIsState {
+				if !head.isState {
 					swallowed = true
-				} else if idStart <= curLead && !canonStateAssignClosesStack(lines, idx, stack, len(src)) {
+				} else if head.idStart <= curLead && !canonStateAssignClosesStack(lines, idx, stack, len(src)) {
 					swallowed = true
 				}
 			}
@@ -650,16 +677,19 @@ func isolateCanonicalStatementsWithFlags(src string) ([]canonicalStmtSpan, bool,
 				ternary = 0
 
 				inStmt = true
-				curLead = idStart
+				curLead = head.idStart
 				cur = canonicalStmtSpan{
-					id:         nextID,
-					isState:    nextIsState,
+					id:         head.id,
+					isState:    head.isState,
+					isTemplate: head.isTemplate,
+					headRaw:    head.headRaw,
+					params:     head.params,
 					startLine:  ln.num,
 					lastCodeLn: ln.num,
-					lastCodeAt: ln.start + eqIdx + 1,
-					exprStart:  ln.start + eqIdx + 1,
+					lastCodeAt: ln.start + head.eqIdx + 1,
+					exprStart:  ln.start + head.eqIdx + 1,
 				}
-				scanLine(ln, eqIdx+1)
+				scanLine(ln, head.eqIdx+1)
 				if inStr == 0 && len(stack) == 0 && ternary == 0 && !canonNextStartsWithQuestion(lines, idx+1) {
 					closeStmt(ln.end, ln.num, false)
 				}
@@ -695,19 +725,22 @@ func isolateCanonicalStatementsWithFlags(src string) ([]canonicalStmtSpan, bool,
 			closeStmt(prevEnd, cur.lastCodeLn, false)
 		}
 
-		id, isState, idStart, eqIdx, isAssign := parseCanonAssignHead(ln.text)
+		head, isAssign := parseCanonAssignHead(ln.text)
 		if isAssign {
 			inStmt = true
-			curLead = idStart
+			curLead = head.idStart
 			cur = canonicalStmtSpan{
-				id:         id,
-				isState:    isState,
+				id:         head.id,
+				isState:    head.isState,
+				isTemplate: head.isTemplate,
+				headRaw:    head.headRaw,
+				params:     head.params,
 				startLine:  ln.num,
 				lastCodeLn: ln.num,
-				lastCodeAt: ln.start + eqIdx + 1,
-				exprStart:  ln.start + eqIdx + 1,
+				lastCodeAt: ln.start + head.eqIdx + 1,
+				exprStart:  ln.start + head.eqIdx + 1,
 			}
-			scanLine(ln, eqIdx+1)
+			scanLine(ln, head.eqIdx+1)
 			if inStr == 0 && len(stack) == 0 && ternary == 0 && !canonNextStartsWithQuestion(lines, idx+1) {
 				closeStmt(ln.end, ln.num, false)
 			}
@@ -1606,7 +1639,10 @@ func extractLoopCallVarName(nonNL []canonicalToken, lparenIdx int) string {
 	return posVarName
 }
 
-func findBareStateTypoOffsets(stmtTokens []canonicalToken, target string) []canonicalToken {
+func findBareStateTypoOffsets(stmtTokens []canonicalToken, target string, params []string) []canonicalToken {
+	if slices.Contains(params, target) {
+		return nil
+	}
 	var hits []canonicalToken
 	var stack []loopScopeFrame
 
@@ -1756,7 +1792,7 @@ func proposeDeclaredStateDollarTypos(src string, score canonicalScore, ctx canon
 				stmtTokens = append(stmtTokens, tok)
 			}
 		}
-		hits := findBareStateTypoOffsets(stmtTokens, name)
+		hits := findBareStateTypoOffsets(stmtTokens, name, sp.params)
 		if len(hits) == 0 {
 			continue
 		}
@@ -1797,13 +1833,16 @@ func onlyHorizontalSpaces(s string) bool {
 	return true
 }
 
-func findCanonicalTokenAtIssue(src string, lines []canonicalLine, nonNL []canonicalToken, iss openuilang.SyntaxIssue) int {
+func findCanonicalTokenAtIssue(src string, lines []canonicalLine, nonNL []canonicalToken, iss openuilang.SyntaxIssue) (int, bool) {
+	if strings.Contains(src, "```") {
+		return -1, false
+	}
 	if iss.Line < 1 || iss.Line > len(lines) || iss.Column < 1 {
-		return -1
+		return -1, false
 	}
 	targetOff := lines[iss.Line-1].start + (iss.Column - 1)
 	if targetOff < 0 || targetOff >= len(src) {
-		return -1
+		return -1, false
 	}
 	lo, hi := 0, len(nonNL)
 	for lo < hi {
@@ -1815,9 +1854,9 @@ func findCanonicalTokenAtIssue(src string, lines []canonicalLine, nonNL []canoni
 		}
 	}
 	if lo < len(nonNL) && nonNL[lo].start == targetOff && nonNL[lo].text == iss.Token {
-		return lo
+		return lo, true
 	}
-	return -1
+	return -1, false
 }
 
 func proposeMismatchedDelimFixes(src string, score canonicalScore) []canonicalCandidate {
@@ -1842,8 +1881,8 @@ func proposeMismatchedDelimFixes(src string, score canonicalScore) []canonicalCa
 		out = append(out, canonicalCandidate{text: nextText, change: ch})
 	}
 	for _, iss := range matching {
-		idx := findCanonicalTokenAtIssue(src, lines, nonNL, iss)
-		if idx < 0 {
+		idx, ok := findCanonicalTokenAtIssue(src, lines, nonNL, iss)
+		if !ok {
 			continue
 		}
 		tok := nonNL[idx]
@@ -1895,8 +1934,8 @@ func proposeExcessClosingDelims(src string, score canonicalScore) []canonicalCan
 	seen := map[string]bool{}
 	var out []canonicalCandidate
 	for _, iss := range matching {
-		idx := findCanonicalTokenAtIssue(src, lines, nonNL, iss)
-		if idx < 0 {
+		idx, ok := findCanonicalTokenAtIssue(src, lines, nonNL, iss)
+		if !ok {
 			continue
 		}
 		tok := nonNL[idx]
@@ -1999,8 +2038,8 @@ func proposeEmptyArgCommas(src string, score canonicalScore) [][]canonicalCandid
 	seen := map[string]bool{}
 	var groups [][]canonicalCandidate
 	for _, iss := range matching {
-		idx := findCanonicalTokenAtIssue(src, lines, nonNL, iss)
-		if idx < 0 {
+		idx, ok := findCanonicalTokenAtIssue(src, lines, nonNL, iss)
+		if !ok {
 			continue
 		}
 		tok := nonNL[idx]
@@ -2060,7 +2099,7 @@ func proposeEmptyArgCommas(src string, score canonicalScore) [][]canonicalCandid
 
 func isDisallowedFoldBuiltin(name string) bool {
 	switch name {
-	case "Random", "Pick", "Shuffle", "Set", "Reset", "OpenUrl", "ToAssistant", "Run", "Submit":
+	case "Random", "Pick", "Shuffle", "Now", "Today", "Set", "Reset", "OpenUrl", "ToAssistant", "Run", "Submit":
 		return true
 	}
 	return false
@@ -2236,9 +2275,14 @@ func serializeCanonicalLiteral(val any, maxBytes int) (string, bool) {
 }
 
 func collectPureHelperStatements(src string, ctx canonicalContext) []string {
-	order := []string{}
-	byID := map[string]string{}
-	addFrom := func(text string) {
+	type rawHelper struct {
+		sp      canonicalStmtSpan
+		exprRaw string
+		stmtRaw string
+	}
+	var all []rawHelper
+	templateIDs := map[string]bool{}
+	gather := func(text string) {
 		if strings.TrimSpace(text) == "" {
 			return
 		}
@@ -2253,23 +2297,48 @@ func collectPureHelperStatements(src string, ctx canonicalContext) []string {
 			if exprRaw == "" {
 				continue
 			}
-			stmtRaw := sp.id + " = " + exprRaw
-			if !isPureConstantFoldTokens(lexCanonical(exprRaw)) {
-				delete(byID, sp.id)
-				continue
+			head := sp.headRaw
+			if head == "" {
+				head = sp.id
 			}
-			if len(openuilang.CheckSyntax(stmtRaw)) > 0 {
-				delete(byID, sp.id)
-				continue
+			stmtRaw := head + " = " + exprRaw
+			if sp.isTemplate {
+				templateIDs[sp.id] = true
+			} else {
+				delete(templateIDs, sp.id)
 			}
-			if _, exists := byID[sp.id]; !exists {
-				order = append(order, sp.id)
-			}
-			byID[sp.id] = stmtRaw
+			all = append(all, rawHelper{sp: sp, exprRaw: exprRaw, stmtRaw: stmtRaw})
 		}
 	}
-	addFrom(ctx.baseText)
-	addFrom(src)
+	gather(ctx.baseText)
+	gather(src)
+
+	hasDisallowedSyntaxIssue := func(stmtRaw string) bool {
+		for _, iss := range openuilang.CheckSyntax(stmtRaw) {
+			if iss.Kind == openuilang.SyntaxLowercaseCall && templateIDs[iss.Token] {
+				continue
+			}
+			return true
+		}
+		return false
+	}
+
+	order := []string{}
+	byID := map[string]string{}
+	for _, h := range all {
+		if !isPureConstantFoldTokens(lexCanonical(h.exprRaw)) {
+			delete(byID, h.sp.id)
+			continue
+		}
+		if hasDisallowedSyntaxIssue(h.stmtRaw) {
+			delete(byID, h.sp.id)
+			continue
+		}
+		if _, exists := byID[h.sp.id]; !exists {
+			order = append(order, h.sp.id)
+		}
+		byID[h.sp.id] = h.stmtRaw
+	}
 	out := make([]string, 0, len(order))
 	seen := map[string]bool{}
 	for _, id := range order {
@@ -2334,7 +2403,7 @@ func proposeConstantStateFolds(src string, score canonicalScore, lib *openuilang
 			continue
 		}
 		targetStmt := foldID + " = " + exprRaw
-		if len(openuilang.CheckSyntax(targetStmt)) > 0 {
+		if len(openuilang.Names(targetStmt)) != 1 {
 			continue
 		}
 		var evalParts []string
@@ -2529,41 +2598,257 @@ func tokensReadBoundFormVar(valToks []canonicalToken, targetVar string, formBoun
 	return false
 }
 
-func isUnguardedFormCommitAction(actionToks []canonicalToken, formBoundVars, formCheckboxVars map[string]bool, prog *openuilang.Program, lookupStmt func(string) ([]canonicalToken, bool)) bool {
+func splitIdentifierWords(s string) []string {
+	var words []string
+	var cur []byte
+	flush := func() {
+		if len(cur) > 0 {
+			words = append(words, strings.ToLower(string(cur)))
+			cur = cur[:0]
+		}
+	}
+	isUpper := func(c byte) bool { return c >= 'A' && c <= 'Z' }
+	isLower := func(c byte) bool { return c >= 'a' && c <= 'z' }
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if isUpper(c) || isLower(c) {
+			if len(cur) > 0 {
+				prev := cur[len(cur)-1]
+				if isCanonDigit(prev) {
+					flush()
+				} else if isUpper(c) && isLower(prev) {
+					flush()
+				} else if isUpper(c) && isUpper(prev) && i+1 < len(s) && isLower(s[i+1]) {
+					flush()
+				}
+			}
+			cur = append(cur, c)
+			continue
+		}
+		if isCanonDigit(c) {
+			if len(cur) > 0 && !isCanonDigit(cur[len(cur)-1]) {
+				flush()
+			}
+			cur = append(cur, c)
+			continue
+		}
+		flush()
+	}
+	flush()
+	return words
+}
+
+var nonCommitButtonWords = map[string]bool{
+	"cancel":    true,
+	"cancelled": true,
+	"canceled":  true,
+	"close":     true,
+	"dismiss":   true,
+	"back":      true,
+	"clear":     true,
+	"reset":     true,
+	"preview":   true,
+	"advanced":  true,
+	"toggle":    true,
+	"show":      true,
+	"hide":      true,
+	"skip":      true,
+	"copy":      true,
+	"discard":   true,
+	"undo":      true,
+	"edit":      true,
+	"remove":    true,
+	"delete":    true,
+}
+
+var nonCommitButtonCJK = []string{
+	"取消", "关闭", "返回", "重置", "清空", "跳过", "预览", "高级",
+}
+
+func isNonCommitButtonLabel(label string) bool {
+	if strings.TrimSpace(label) == "" {
+		return false
+	}
+	for _, kw := range nonCommitButtonCJK {
+		if strings.Contains(label, kw) {
+			return true
+		}
+	}
+	words := splitIdentifierWords(label)
+	for i, w := range words {
+		if nonCommitButtonWords[w] {
+			return true
+		}
+		if w == "add" && i+1 < len(words) && (words[i+1] == "tag" || words[i+1] == "tags") {
+			return true
+		}
+	}
+	return false
+}
+
+var nonCommitStateVarWords = map[string]bool{
+	"cancel":    true,
+	"cancelled": true,
+	"canceled":  true,
+	"close":     true,
+	"closed":    true,
+	"dismiss":   true,
+	"dismissed": true,
+	"back":      true,
+	"clear":     true,
+	"cleared":   true,
+	"reset":     true,
+	"preview":   true,
+	"advanced":  true,
+	"toggle":    true,
+	"toggled":   true,
+	"show":      true,
+	"shown":     true,
+	"hide":      true,
+	"hidden":    true,
+	"skip":      true,
+	"skipped":   true,
+	"copy":      true,
+	"copied":    true,
+	"discard":   true,
+	"discarded": true,
+	"undo":      true,
+	"edit":      true,
+	"editing":   true,
+	"remove":    true,
+	"removed":   true,
+	"delete":    true,
+	"deleted":   true,
+}
+
+func isNonCommitStateVar(varName string) bool {
+	trimmed := strings.TrimPrefix(varName, "$")
+	for _, w := range splitIdentifierWords(trimmed) {
+		if nonCommitStateVarWords[w] {
+			return true
+		}
+	}
+	return false
+}
+
+var commitIndicatorWords = map[string]bool{
+	"submit":     true,
+	"save":       true,
+	"send":       true,
+	"create":     true,
+	"register":   true,
+	"book":       true,
+	"pay":        true,
+	"subscribe":  true,
+	"apply":      true,
+	"post":       true,
+	"confirm":    true,
+	"confirmed":  true,
+	"order":      true,
+	"checkout":   true,
+	"login":      true,
+	"sign":       true,
+	"signed":     true,
+	"signin":     true,
+	"signup":     true,
+	"log":        true,
+	"done":       true,
+	"complete":   true,
+	"completed":  true,
+	"sent":       true,
+	"paid":       true,
+	"booked":     true,
+	"registered": true,
+	"subscribed": true,
+	"saved":      true,
+	"submitted":  true,
+	"applied":    true,
+	"created":    true,
+	"posted":     true,
+	"logged":     true,
+}
+
+var commitIndicatorCJK = []string{
+	"提交", "保存", "发送", "创建", "注册", "预订", "预定", "支付", "订阅", "申请", "发布", "确认", "下单", "结算", "登录", "完成",
+}
+
+func isCommitIndicatorText(s string) bool {
+	trimmed := strings.TrimSpace(strings.TrimPrefix(s, "$"))
+	if trimmed == "" {
+		return false
+	}
+	for _, kw := range commitIndicatorCJK {
+		if strings.Contains(trimmed, kw) {
+			return true
+		}
+	}
+	words := splitIdentifierWords(trimmed)
+	for i, w := range words {
+		if commitIndicatorWords[w] {
+			return true
+		}
+		if w == "check" && i+1 < len(words) && words[i+1] == "out" {
+			return true
+		}
+	}
+	return false
+}
+
+func extractButtonLabelInfo(arg []canonicalToken, lookupStmt func(string) ([]canonicalToken, bool)) (resolved string, nonCommit bool) {
+	if s, ok := resolveStringLiteralToken(arg, lookupStmt, 0); ok {
+		return s, isNonCommitButtonLabel(s)
+	}
+	for _, tok := range arg {
+		if tok.kind == cTokStr {
+			if isNonCommitButtonLabel(unquoteCanonString(tok.text)) {
+				nonCommit = true
+				break
+			}
+		}
+	}
+	return "", nonCommit
+}
+
+type formCommitClassification struct {
+	disallowed      bool
+	strongCommit    bool
+	bareBoolTargets []string
+}
+
+func classifyUnguardedFormCommitAction(actionToks []canonicalToken, formBoundVars, formCheckboxVars map[string]bool, prog *openuilang.Program, lookupStmt func(string) ([]canonicalToken, bool)) formCommitClassification {
 	act := stripWrappingParensTokens(actionToks)
 	for depth := 0; depth < 4 && len(act) == 1 && (act[0].kind == cTokIdent || act[0].kind == cTokType); depth++ {
 		next, ok := lookupStmt(act[0].text)
 		if !ok {
-			return false
+			return formCommitClassification{disallowed: true}
 		}
 		act = stripWrappingParensTokens(next)
 	}
 	if len(act) < 3 {
-		return false
+		return formCommitClassification{disallowed: true}
 	}
 	isSetTop := act[0].kind == cTokBuiltinCall && act[0].text == "Set" && act[1].kind == cTokLParen
 	isActionTop := act[0].kind == cTokType && act[0].text == "Action" && act[1].kind == cTokLParen
 	if !isSetTop && !isActionTop {
-		return false
+		return formCommitClassification{disallowed: true}
 	}
 	if matchingRParenIndex(act, 1) != len(act)-1 {
-		return false
+		return formCommitClassification{disallowed: true}
 	}
 
-	disallowed := false
-	isCommit := false
+	var res formCommitClassification
 	seenStmt := map[string]bool{}
 	var scan func(toks []canonicalToken, depth int)
 	scan = func(toks []canonicalToken, depth int) {
-		if disallowed || depth > 4 {
+		if res.disallowed || depth > 4 {
 			return
 		}
-		for i := 0; i < len(toks) && !disallowed; i++ {
+		for i := 0; i < len(toks) && !res.disallowed; i++ {
 			tok := toks[i]
 			if tok.kind == cTokBuiltinCall {
 				switch tok.text {
 				case "Submit", "Reset", "OpenUrl", "ToAssistant":
-					disallowed = true
+					res.disallowed = true
 					return
 				case "Set":
 					if i+1 < len(toks) && toks[i+1].kind == cTokLParen {
@@ -2575,16 +2860,16 @@ func isUnguardedFormCommitAction(actionToks []canonicalToken, formBoundVars, for
 							if len(targetToks) == 1 && targetToks[0].kind == cTokStateVar {
 								targetVar := targetToks[0].text
 								if tokensReadBoundFormVar(valToks, targetVar, formBoundVars, lookupStmt, 0) {
-									isCommit = true
+									res.strongCommit = true
 								}
 								for _, vt := range valToks {
 									if vt.kind == cTokBuiltinCall && (vt.text == "Append" || vt.text == "Prepend" || vt.text == "Update") {
-										isCommit = true
+										res.strongCommit = true
 									}
 								}
 								if len(valToks) == 1 && valToks[0].kind == cTokKeyword && valToks[0].text == "true" &&
 									!formCheckboxVars[targetVar] && isBooleanOrNilStateVar(prog, targetVar) {
-									isCommit = true
+									res.bareBoolTargets = append(res.bareBoolTargets, targetVar)
 								}
 							}
 						}
@@ -2605,21 +2890,29 @@ func isUnguardedFormCommitAction(actionToks []canonicalToken, formBoundVars, for
 		}
 	}
 	scan(act, 0)
-	return !disallowed && isCommit
+	return res
 }
 
 type formStmtTokens struct {
-	id       string
-	tokens   []canonicalToken
-	fromBase bool
+	id         string
+	tokens     []canonicalToken
+	fromBase   bool
+	isTemplate bool
+	params     map[string]bool
 }
 
 type formButtonSite struct {
-	stmtID       string
-	line         int
-	actionStart  int
-	actionEnd    int
-	actionTokens []canonicalToken
+	stmtID             string
+	stmtHasParams      bool
+	fromBase           bool
+	line               int
+	actionStart        int
+	actionEnd          int
+	actionTokens       []canonicalToken
+	hasAction          bool
+	label              string
+	hasNonCommitLabel  bool
+	isSecondaryVariant bool
 }
 
 func fieldRulesPosIndex(comp string) (int, bool) {
@@ -2648,7 +2941,7 @@ func isStatementReferencedOutsideForm(targetID string, stmtsByID map[string]form
 	}
 	entry := "root"
 	if _, ok := stmtsByID[entry]; !ok {
-		return false
+		return true
 	}
 	type visitKey struct {
 		stmtID string
@@ -2657,8 +2950,8 @@ func isStatementReferencedOutsideForm(targetID string, stmtsByID map[string]form
 	visited := map[visitKey]bool{}
 	foundOutside := false
 	steps := 0
-	var walk func(toks []canonicalToken, inForm bool)
-	walk = func(toks []canonicalToken, inForm bool) {
+	var walk func(toks []canonicalToken, inForm bool, params map[string]bool)
+	walk = func(toks []canonicalToken, inForm bool, params map[string]bool) {
 		for i := 0; i < len(toks) && !foundOutside && steps < maxFormScanSteps; i++ {
 			steps++
 			tok := toks[i]
@@ -2673,17 +2966,34 @@ func isStatementReferencedOutsideForm(targetID string, stmtsByID map[string]form
 				rparen := matchingRParenIndex(toks, i+1)
 				if rparen > i+1 {
 					if childrenToks, ok := extractCallArgTokens(toks, i+1, "children", 0); ok {
-						walk(childrenToks, true)
+						walk(childrenToks, true, params)
 					}
 					i = rparen
 					continue
 				}
 			}
 			if tok.kind == cTokIdent || tok.kind == cTokType {
-				if prev.kind == cTokDot || next.kind == cTokLParen {
+				if prev.kind == cTokDot {
 					continue
 				}
 				if next.kind == cTokColon && (prev.kind == cTokLBrace || prev.kind == cTokLParen || prev.kind == cTokComma) {
+					continue
+				}
+				if params[tok.text] {
+					continue
+				}
+				if next.kind == cTokLParen {
+					if refEntry, exists := stmtsByID[tok.text]; exists {
+						if tok.text == targetID && !inForm {
+							foundOutside = true
+							return
+						}
+						vk := visitKey{stmtID: tok.text, inForm: inForm}
+						if !visited[vk] {
+							visited[vk] = true
+							walk(refEntry.tokens, inForm, refEntry.params)
+						}
+					}
 					continue
 				}
 				if tok.text == targetID && !inForm {
@@ -2694,15 +3004,15 @@ func isStatementReferencedOutsideForm(targetID string, stmtsByID map[string]form
 					vk := visitKey{stmtID: tok.text, inForm: inForm}
 					if !visited[vk] {
 						visited[vk] = true
-						walk(refEntry.tokens, inForm)
+						walk(refEntry.tokens, inForm, refEntry.params)
 					}
 				}
 			}
 		}
 	}
 	visited[visitKey{stmtID: entry, inForm: false}] = true
-	walk(stmtsByID[entry].tokens, false)
-	return foundOutside
+	walk(stmtsByID[entry].tokens, false, stmtsByID[entry].params)
+	return foundOutside || steps >= maxFormScanSteps
 }
 
 func proposeUnguardedFormSubmitWraps(src string, score canonicalScore, ctx canonicalContext) []canonicalCandidate {
@@ -2729,7 +3039,20 @@ func proposeUnguardedFormSubmitWraps(src string, score canonicalScore, ctx canon
 					stmtToks = append(stmtToks, tok)
 				}
 			}
-			entry := formStmtTokens{id: sp.id, tokens: stmtToks, fromBase: fromBase}
+			var paramSet map[string]bool
+			if len(sp.params) > 0 {
+				paramSet = make(map[string]bool, len(sp.params))
+				for _, p := range sp.params {
+					paramSet[p] = true
+				}
+			}
+			entry := formStmtTokens{
+				id:         sp.id,
+				tokens:     stmtToks,
+				fromBase:   fromBase,
+				isTemplate: sp.isTemplate,
+				params:     paramSet,
+			}
 			stmtsByID[sp.id] = entry
 			orderedStmts = append(orderedStmts, entry)
 		}
@@ -2769,13 +3092,14 @@ func proposeUnguardedFormSubmitWraps(src string, score canonicalScore, ctx canon
 		formBoundVars := map[string]bool{}
 		formCheckboxVars := map[string]bool{}
 		formHasRules := false
+		formHasSubmit := false
 		var buttons []formButtonSite
 		visitedStmts := map[string]bool{}
 		steps := 0
 
-		var walk func(toks []canonicalToken, stmtID string, fromBase bool, inPopoverTrigger bool)
-		walk = func(toks []canonicalToken, stmtID string, fromBase bool, inPopoverTrigger bool) {
-			for i := 0; i < len(toks) && steps < maxFormScanSteps; i++ {
+		var walk func(toks []canonicalToken, stmtID string, stmtHasParams bool, fromBase bool, inPopoverTrigger bool, curParams map[string]bool)
+		walk = func(toks []canonicalToken, stmtID string, stmtHasParams bool, fromBase bool, inPopoverTrigger bool, curParams map[string]bool) {
+			for i := 0; i < len(toks) && steps < maxFormScanSteps && !formHasSubmit; i++ {
 				steps++
 				tok := toks[i]
 				var prev, next canonicalToken
@@ -2784,6 +3108,10 @@ func proposeUnguardedFormSubmitWraps(src string, score canonicalScore, ctx canon
 				}
 				if i+1 < len(toks) {
 					next = toks[i+1]
+				}
+				if tok.kind == cTokBuiltinCall && tok.text == "Submit" {
+					formHasSubmit = true
+					return
 				}
 				if tok.kind == cTokType && prev.kind != cTokDot && next.kind == cTokLParen {
 					lparen := i + 1
@@ -2797,10 +3125,10 @@ func proposeUnguardedFormSubmitWraps(src string, score canonicalScore, ctx canon
 					}
 					if tok.text == "Popover" {
 						if trig, ok := extractCallArgTokens(toks, lparen, "trigger", 0); ok {
-							walk(trig, stmtID, fromBase, true)
+							walk(trig, stmtID, stmtHasParams, fromBase, true, curParams)
 						}
 						if cont, ok := extractCallArgTokens(toks, lparen, "content", 1); ok {
-							walk(cont, stmtID, fromBase, false)
+							walk(cont, stmtID, stmtHasParams, fromBase, false, curParams)
 						}
 						i = rparen
 						continue
@@ -2825,58 +3153,128 @@ func proposeUnguardedFormSubmitWraps(src string, score canonicalScore, ctx canon
 							}
 						}
 					}
-					if isActionControlType(tok.text) && !fromBase && !inPopoverTrigger {
-						if actionArg, ok := extractCallArgTokens(toks, lparen, "action", 1); ok && len(actionArg) > 0 {
-							if !isEmptyOrNullActionTokens(actionArg, rawStmtsMap, 0) {
-								buttons = append(buttons, formButtonSite{
-									stmtID:       stmtID,
-									line:         actionArg[0].line,
-									actionStart:  actionArg[0].start,
-									actionEnd:    actionArg[len(actionArg)-1].end,
-									actionTokens: actionArg,
-								})
+					if tok.text == "Button" && !inPopoverTrigger {
+						var label string
+						var nonCommitLabel bool
+						if labelArg, ok := extractCallArgTokens(toks, lparen, "label", 0); ok {
+							label, nonCommitLabel = extractButtonLabelInfo(labelArg, lookupStmt)
+						}
+						isSecondary := false
+						if varArg, ok := extractCallArgTokens(toks, lparen, "variant", 2); ok {
+							if s, isStr := resolveStringLiteralToken(varArg, lookupStmt, 0); isStr {
+								v := strings.ToLower(strings.TrimSpace(s))
+								if v == "ghost" || v == "outline" {
+									isSecondary = true
+								}
 							}
 						}
+						site := formButtonSite{
+							stmtID:             stmtID,
+							stmtHasParams:      stmtHasParams,
+							fromBase:           fromBase,
+							label:              label,
+							hasNonCommitLabel:  nonCommitLabel,
+							isSecondaryVariant: isSecondary,
+						}
+						if actionArg, ok := extractCallArgTokens(toks, lparen, "action", 1); ok && len(actionArg) > 0 {
+							if !isEmptyOrNullActionTokens(actionArg, rawStmtsMap, 0) {
+								site.hasAction = true
+								site.line = actionArg[0].line
+								site.actionStart = actionArg[0].start
+								site.actionEnd = actionArg[len(actionArg)-1].end
+								site.actionTokens = actionArg
+							}
+						}
+						buttons = append(buttons, site)
+					}
+					if refEntry, exists := stmtsByID[tok.text]; exists && refEntry.isTemplate && !visitedStmts[tok.text] {
+						visitedStmts[tok.text] = true
+						walk(refEntry.tokens, refEntry.id, len(refEntry.params) > 0, refEntry.fromBase, inPopoverTrigger, refEntry.params)
 					}
 					continue
 				}
 				if tok.kind == cTokIdent || tok.kind == cTokType {
-					if prev.kind == cTokDot || next.kind == cTokLParen {
+					if prev.kind == cTokDot {
 						continue
 					}
 					if next.kind == cTokColon && (prev.kind == cTokLBrace || prev.kind == cTokLParen || prev.kind == cTokComma) {
 						continue
 					}
+					if curParams[tok.text] {
+						continue
+					}
+					if next.kind == cTokLParen {
+						if refEntry, exists := stmtsByID[tok.text]; exists && refEntry.isTemplate && !visitedStmts[tok.text] {
+							visitedStmts[tok.text] = true
+							walk(refEntry.tokens, refEntry.id, len(refEntry.params) > 0, refEntry.fromBase, inPopoverTrigger, refEntry.params)
+						}
+						continue
+					}
 					if refEntry, exists := stmtsByID[tok.text]; exists && !visitedStmts[tok.text] {
 						visitedStmts[tok.text] = true
-						walk(refEntry.tokens, refEntry.id, refEntry.fromBase, inPopoverTrigger)
+						walk(refEntry.tokens, refEntry.id, len(refEntry.params) > 0, refEntry.fromBase, inPopoverTrigger, refEntry.params)
 					}
 				}
 			}
 		}
 
-		walk(childrenToks, ownerStmt, ownerFromBase, false)
-		if !formHasRules || len(buttons) == 0 {
+		ownerEntry := stmtsByID[ownerStmt]
+		walk(childrenToks, ownerStmt, len(ownerEntry.params) > 0, ownerFromBase, false, ownerEntry.params)
+		if formHasSubmit || !formHasRules || len(buttons) == 0 {
 			return
 		}
+
+		hasNonSecondaryButton := false
 		for _, btn := range buttons {
+			if !btn.isSecondaryVariant {
+				hasNonSecondaryButton = true
+				break
+			}
+		}
+
+		type classifiedBtn struct {
+			site formButtonSite
+			cls  formCommitClassification
+		}
+		var strongCommits []classifiedBtn
+		var bareBoolCommits []classifiedBtn
+
+		for _, btn := range buttons {
+			if btn.fromBase || btn.stmtHasParams || !btn.hasAction {
+				continue
+			}
 			if btn.actionStart < 0 || btn.actionEnd <= btn.actionStart || btn.actionEnd > len(src) {
+				continue
+			}
+			if btn.isSecondaryVariant && hasNonSecondaryButton {
+				continue
+			}
+			if btn.hasNonCommitLabel {
 				continue
 			}
 			if btn.stmtID != ownerStmt && isStatementReferencedOutsideForm(btn.stmtID, stmtsByID) {
 				continue
 			}
-			key := btnKey{start: btn.actionStart, end: btn.actionEnd}
-			if seenBtn[key] {
+			cls := classifyUnguardedFormCommitAction(btn.actionTokens, formBoundVars, formCheckboxVars, score.program, lookupStmt)
+			if cls.disallowed {
 				continue
 			}
-			if !isUnguardedFormCommitAction(btn.actionTokens, formBoundVars, formCheckboxVars, score.program, lookupStmt) {
-				continue
+			if cls.strongCommit {
+				strongCommits = append(strongCommits, classifiedBtn{site: btn, cls: cls})
+			} else if len(cls.bareBoolTargets) > 0 {
+				bareBoolCommits = append(bareBoolCommits, classifiedBtn{site: btn, cls: cls})
+			}
+		}
+
+		emitBtn := func(btn formButtonSite) {
+			key := btnKey{start: btn.actionStart, end: btn.actionEnd}
+			if seenBtn[key] {
+				return
 			}
 			seenBtn[key] = true
 			nextText := src[:btn.actionStart] + "@Submit(" + src[btn.actionStart:btn.actionEnd] + ")" + src[btn.actionEnd:]
 			if len(nextText) > maxCanonicalBytes || nextText == src {
-				continue
+				return
 			}
 			out = append(out, canonicalCandidate{
 				text: nextText,
@@ -2887,6 +3285,29 @@ func proposeUnguardedFormSubmitWraps(src string, score canonicalScore, ctx canon
 					Description: fmt.Sprintf("Wrapped form-committing action in @Submit(...) in statement %q.", btn.stmtID),
 				},
 			})
+		}
+
+		if len(strongCommits) > 0 {
+			for _, item := range strongCommits {
+				emitBtn(item.site)
+			}
+			return
+		}
+
+		if len(bareBoolCommits) == 1 {
+			item := bareBoolCommits[0]
+			hasCommitVar := false
+			for _, v := range item.cls.bareBoolTargets {
+				if isNonCommitStateVar(v) {
+					return
+				}
+				if isCommitIndicatorText(v) {
+					hasCommitVar = true
+				}
+			}
+			if isCommitIndicatorText(item.site.label) || hasCommitVar {
+				emitBtn(item.site)
+			}
 		}
 	}
 

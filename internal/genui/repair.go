@@ -161,9 +161,19 @@ func FormatRepairFeedback(validationErr error, report CandidateReport) string {
 			b.WriteByte('\n')
 		}
 		b.WriteString("Compiler diagnostics:\n")
-		limit := min(len(report.Degraded), maxRepairFeedbackDiagnostics)
+		ordered := make([]DegradedProperty, 0, len(report.Degraded))
+		var advisory []DegradedProperty
+		for _, d := range report.Degraded {
+			if IsBlockingDegraded(d) {
+				ordered = append(ordered, d)
+			} else {
+				advisory = append(advisory, d)
+			}
+		}
+		ordered = append(ordered, advisory...)
+		limit := min(len(ordered), maxRepairFeedbackDiagnostics)
 		for i := 0; i < limit; i++ {
-			d := report.Degraded[i]
+			d := ordered[i]
 			stmt := d.Statement
 			if stmt == "" {
 				stmt = "root"
@@ -184,8 +194,8 @@ func FormatRepairFeedback(validationErr error, report CandidateReport) string {
 			b.WriteString(CutRunes(strings.ToValidUTF8(line, "\uFFFD"), maxRepairDiagnosticLineRunes))
 			b.WriteByte('\n')
 		}
-		if len(report.Degraded) > limit {
-			fmt.Fprintf(&b, "- (+%d more diagnostics)\n", len(report.Degraded)-limit)
+		if len(ordered) > limit {
+			fmt.Fprintf(&b, "- (+%d more diagnostics)\n", len(ordered)-limit)
 		}
 	}
 	return CutRunes(strings.TrimSpace(strings.ToValidUTF8(b.String(), "\uFFFD")), maxRepairFeedbackRunes)

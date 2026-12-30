@@ -554,3 +554,74 @@ func TestMultipleOptionalUnknownPropsDegradeWithoutFatalTooManyFaults(t *testing
 		t.Fatalf("expected all 4 unknown-prop diagnostics to be blocking, got %+v", BlockingDegraded(rep.Degraded))
 	}
 }
+
+func TestExcessiveUnknownPropsRejectedAsTooManyFaults(t *testing.T) {
+	t.Run("15_hallucinated_unknown_props_across_statements_rejected", func(t *testing.T) {
+		stmts := make([]string, 0, 16)
+		refs := make([]string, 0, 15)
+		for i := range 15 {
+			id := "s" + strconv.Itoa(i)
+			refs = append(refs, id)
+			stmts = append(stmts, id+` = Text("Item `+strconv.Itoa(i)+`", hallucinated`+strconv.Itoa(i)+`: "bad")`)
+		}
+		stmts = append(stmts, `root = Col([`+strings.Join(refs, ", ")+`])`)
+		rep, err := validateStatementCandidate(statementCandidate(t, oneSource, stmts), nil)
+		assertValidationCode(t, err, "TOO_MANY_FAULTS")
+		if len(rep.Degraded) != 0 {
+			t.Fatalf("rejected candidate must not report degraded diagnostics, got %+v", rep.Degraded)
+		}
+	})
+
+	t.Run("15_hallucinated_unknown_props_in_single_root_rejected", func(t *testing.T) {
+		items := make([]string, 0, 15)
+		for i := range 15 {
+			items = append(items, `Text("Item `+strconv.Itoa(i)+`", bogus`+strconv.Itoa(i)+`: "x")`)
+		}
+		stmts := []string{`root = Col([` + strings.Join(items, ", ") + `])`}
+		rep, err := validateStatementCandidate(statementCandidate(t, oneSource, stmts), nil)
+		assertValidationCode(t, err, "TOO_MANY_FAULTS")
+		if len(rep.Degraded) != 0 {
+			t.Fatalf("rejected candidate must not report degraded diagnostics, got %+v", rep.Degraded)
+		}
+	})
+
+	t.Run("small_unknown_prop_count_within_ceiling_stays_blocking_degraded", func(t *testing.T) {
+		stmts := []string{
+			`a = Title("A", siz: "lg")`,
+			`b = Text("B", tone: "muted")`,
+			`c = Badge("C", mood: "info")`,
+			`root = Col([a, b, c])`,
+		}
+		rep, err := validateStatementCandidate(statementCandidate(t, oneSource, stmts), nil)
+		if err != nil {
+			t.Fatalf("3 minor unknown props must stay degraded, got %v", err)
+		}
+		if len(rep.Degraded) != 3 || len(BlockingDegraded(rep.Degraded)) != 3 {
+			t.Fatalf("expected 3 blocking degraded diagnostics, got %+v", rep.Degraded)
+		}
+	})
+}
+
+func TestScanStatementMetricsSkipsShadowedTemplateParams(t *testing.T) {
+	shadowedSrc := strings.Join([]string{
+		`$x = ""`,
+		`orphanForm = Form([Input($x, "X"), Button("Go", @Set($x, "y"))])`,
+		`card(orphanForm) = Card([Text(orphanForm)])`,
+		`root = Col([card("hello")])`,
+	}, "\n")
+	m := collectCandidateMetricsFromSource(shadowedSrc)
+	if m.FormCount != 0 || m.InteractiveCount != 0 {
+		t.Fatalf("shadowed template param must not inflate metrics: got FormCount=%d InteractiveCount=%d", m.FormCount, m.InteractiveCount)
+	}
+
+	unshadowedSrc := strings.Join([]string{
+		`$x = ""`,
+		`realForm = Form([Input($x, "X"), Button("Go", @Set($x, "y"))])`,
+		`card(label) = Card([Text(label), realForm])`,
+		`root = Col([card("hello")])`,
+	}, "\n")
+	m2 := collectCandidateMetricsFromSource(unshadowedSrc)
+	if m2.FormCount != 1 || m2.InteractiveCount != 2 {
+		t.Fatalf("unshadowed template reference should count metrics: got FormCount=%d InteractiveCount=%d", m2.FormCount, m2.InteractiveCount)
+	}
+}

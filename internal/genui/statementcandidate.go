@@ -17,6 +17,8 @@ import (
 const (
 	statementFaultFloor     = 2
 	statementFaultShare     = 10
+	unknownPropFaultFloor   = 6
+	unknownPropFaultShare   = 2
 	maxExtraStateIssueIDs   = 3
 	maxExtraStateIDRunes    = 24
 	maxStateLintErrorRunes  = 440
@@ -362,19 +364,32 @@ func nonNewlineCanonicalTokens(src string) []canonicalToken {
 	return out
 }
 
-func statementExprTokens(raw string) []canonicalToken {
+func statementHeadAndExprTokens(raw string) (isTemplate bool, params []string, expr []canonicalToken) {
 	toks := nonNewlineCanonicalTokens(raw)
 	if len(toks) >= 2 && toks[1].kind == cTokEquals {
-		return toks[2:]
+		return false, nil, toks[2:]
 	}
 	if len(toks) >= 4 && (toks[0].kind == cTokIdent || toks[0].kind == cTokType) && toks[1].kind == cTokLParen {
 		for i := 2; i < len(toks); i++ {
-			if toks[i].kind == cTokRParen && i+1 < len(toks) && toks[i+1].kind == cTokEquals {
-				return toks[i+2:]
+			if toks[i].kind == cTokRParen {
+				if i+1 < len(toks) && toks[i+1].kind == cTokEquals {
+					for j := 2; j < i; j++ {
+						if toks[j].kind == cTokIdent || toks[j].kind == cTokType {
+							params = append(params, toks[j].text)
+						}
+					}
+					return true, params, toks[i+2:]
+				}
+				break
 			}
 		}
 	}
-	return toks
+	return false, nil, toks
+}
+
+func statementExprTokens(raw string) []canonicalToken {
+	_, _, expr := statementHeadAndExprTokens(raw)
+	return expr
 }
 
 func splitCallArgsTokens(tokens []canonicalToken, lparenIdx int) []callArgTokens {
@@ -531,7 +546,7 @@ type metricDelimFrame struct {
 	atArgStart bool
 }
 
-func scanStatementMetrics(tokens []canonicalToken, rawStmts map[string]string) stmtMetricInfo {
+func scanStatementMetrics(tokens []canonicalToken, rawStmts map[string]string, params map[string]bool) stmtMetricInfo {
 	var info stmtMetricInfo
 	var stack []metricDelimFrame
 	seenRef := map[metricRefEdge]bool{}
@@ -566,7 +581,7 @@ func scanStatementMetrics(tokens []canonicalToken, rawStmts map[string]string) s
 			if len(stack) > 0 {
 				stack[len(stack)-1].atArgStart = false
 			}
-			isDirectTypeCall := prev.kind == cTokType && prevPrev.kind != cTokDot
+			isDirectTypeCall := prev.kind == cTokType && prevPrev.kind != cTokDot && !params[prev.text]
 			isPopover := isDirectTypeCall && prev.text == "Popover"
 			if isDirectTypeCall {
 				if prev.text == "Form" {
@@ -626,6 +641,9 @@ func scanStatementMetrics(tokens []canonicalToken, rawStmts map[string]string) s
 				if next.kind == cTokColon && (prev.kind == cTokLBrace || prev.kind == cTokLParen || prev.kind == cTokComma) {
 					continue
 				}
+				if params[tok.text] {
+					continue
+				}
 				if _, exists := rawStmts[tok.text]; exists {
 					edge := metricRefEdge{id: tok.text, inTrigger: inPopoverTrigger()}
 					if !seenRef[edge] {
@@ -646,7 +664,7 @@ func collectCandidateMetricsFromSource(src string) CandidateMetrics {
 	}
 	rawStmts := openuilang.RawStatements(src)
 	if len(rawStmts) == 0 {
-		info := scanStatementMetrics(nonNewlineCanonicalTokens(src), nil)
+		info := scanStatementMetrics(nonNewlineCanonicalTokens(src), nil, nil)
 		return CandidateMetrics{
 			FormCount:           info.forms,
 			InteractiveCount:    info.interactives,
@@ -659,7 +677,15 @@ func collectCandidateMetricsFromSource(src string) CandidateMetrics {
 		if cached, ok := infoCache[id]; ok {
 			return cached
 		}
-		info := scanStatementMetrics(statementExprTokens(rawStmts[id]), rawStmts)
+		_, paramNames, exprToks := statementHeadAndExprTokens(rawStmts[id])
+		var paramSet map[string]bool
+		if len(paramNames) > 0 {
+			paramSet = make(map[string]bool, len(paramNames))
+			for _, p := range paramNames {
+				paramSet[p] = true
+			}
+		}
+		info := scanStatementMetrics(exprToks, rawStmts, paramSet)
 		infoCache[id] = info
 		return info
 	}
@@ -826,12 +852,15 @@ func validateStatementCandidateContext(ctx context.Context, raw []byte, base *Ba
 	if err := checkControlActions(library, view.Statements, program, root, base); err != nil {
 		return report, err
 	}
-	degraded, faults := collectStatementProblems(program.Errors, problems)
+	degraded, faults, unknownPropFaults := collectStatementProblemsDetailed(program.Errors, problems)
 	for _, name := range program.Unresolved {
 		faults = append(faults, fmt.Sprintf("%q is used but never defined", name))
 	}
 	if allowed := max(statementFaultFloor, count/statementFaultShare); len(faults) > allowed {
 		return report, newValidationError("TOO_MANY_FAULTS", fmt.Sprintf("The view has %d faulty statements, more than the %d it may have. The first are: %s.", len(faults), allowed, strings.Join(faults[:min(3, len(faults))], "; ")), "/a2ui", "")
+	}
+	if allowedUnknown := max(unknownPropFaultFloor, count/unknownPropFaultShare); len(unknownPropFaults) > allowedUnknown {
+		return report, newValidationError("TOO_MANY_FAULTS", fmt.Sprintf("The view has %d unknown-prop errors, more than the %d it may have. The first are: %s.", len(unknownPropFaults), allowedUnknown, strings.Join(unknownPropFaults[:min(3, len(unknownPropFaults))], "; ")), "/a2ui", "")
 	}
 	if err := validateRenderableRoot(root, program); err != nil {
 		return report, err
@@ -984,13 +1013,19 @@ func isSurfacedParserDegradedCode(code string) bool {
 }
 
 func collectStatementProblems(parserErrors, runtimeProblems []openuilang.Error) ([]DegradedProperty, []string) {
+	degraded, faults, _ := collectStatementProblemsDetailed(parserErrors, runtimeProblems)
+	return degraded, faults
+}
+
+func collectStatementProblemsDetailed(parserErrors, runtimeProblems []openuilang.Error) ([]DegradedProperty, []string, []string) {
 	if len(parserErrors) == 0 && len(runtimeProblems) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	var seenDegraded map[DegradedProperty]struct{}
 	var seenFaults map[string]struct{}
 	var degraded []DegradedProperty
 	var faults []string
+	var unknownPropFaults []string
 	recordDegraded := func(problem openuilang.Error) {
 		stmt := problem.StatementID
 		if stmt == "" {
@@ -1011,11 +1046,16 @@ func collectStatementProblems(parserErrors, runtimeProblems []openuilang.Error) 
 		}
 	}
 	record := func(problem openuilang.Error, runtime bool) {
-		if problem.Degraded || (runtime && problem.Source == "runtime" && problem.Severity == "warning") {
+		if !runtime && problem.Code == "unknown-prop" {
 			recordDegraded(problem)
+			fault := problem.Message
+			if problem.StatementID != "" {
+				fault = problem.StatementID + ": " + problem.Message
+			}
+			unknownPropFaults = append(unknownPropFaults, fault)
 			return
 		}
-		if !runtime && problem.Code == "unknown-prop" {
+		if problem.Degraded || (runtime && problem.Source == "runtime" && problem.Severity == "warning") {
 			recordDegraded(problem)
 			return
 		}
@@ -1040,7 +1080,7 @@ func collectStatementProblems(parserErrors, runtimeProblems []openuilang.Error) 
 	for _, problem := range runtimeProblems {
 		record(problem, true)
 	}
-	return degraded, faults
+	return degraded, faults, unknownPropFaults
 }
 
 func checkStatementStateCandidate(raw []byte, base *BaseView) error {

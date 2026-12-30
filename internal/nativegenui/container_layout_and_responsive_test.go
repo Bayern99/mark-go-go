@@ -553,3 +553,73 @@ func TestRadioGroupPillsAndLongButtonNoOverflowAt380(t *testing.T) {
 		t.Fatalf("wrapped pill or clamped button click failed:\n%s", got)
 	}
 }
+
+func TestPopoverTriggerDisabledUnwrapsSourceWrappers(t *testing.T) {
+	view := statementView(t,
+		`$locked = true`,
+		`root = Col([`+
+			`Row([`+
+			`Popover(Source(["s1"], [IconButton("info", null, label: "Info", disabled: true)]), [Text("Body")]),`+
+			`Popover(Source(["s1"], [Source(["s2"], [Button("NestedBtn", null, disabled: true)])]), [Text("NestedBody")]),`+
+			`Popover(Source(["s1"], [IconButton("info", null, label: "DynInfo", disabled: $locked)]), [Text("DynBody")]),`+
+			`Button("Unlock", @Set($locked, false)),`+
+			`Popover(Source(["s1"], [IconButton("info", null, label: "MultiInfo", disabled: true), Text("MultiLabel")]), [Text("MultiBody")])`+
+			`], gap: 2),`+
+			`List([ListItem("Static", children: [Popover(Source(["s1"], [IconButton("info", null, label: "StaticInfo", disabled: true)]), [Text("StaticBody")])])])`+
+			`])`,
+	)
+	tt := shownSized(t, view, 720, 600)
+
+	for _, name := range []string{"Info", "NestedBtn", "DynInfo", "StaticInfo"} {
+		btn, ok := tt.AccessByRole(ui.RoleButton, name)
+		if !ok || !btn.Disabled {
+			t.Fatalf("%s = %+v, ok=%v; want Disabled=true", name, btn, ok)
+		}
+		center := btn.Bounds.Center()
+		anchorCount := 0
+		for _, node := range tt.AccessAll() {
+			if node.Role != ui.RoleButton {
+				continue
+			}
+			if center.X >= node.Bounds.X && center.X <= node.Bounds.X+node.Bounds.W &&
+				center.Y >= node.Bounds.Y && center.Y <= node.Bounds.Y+node.Bounds.H {
+				anchorCount++
+				if !node.Disabled {
+					t.Fatalf("%s enclosing RoleButton %+v must be Disabled=true", name, node)
+				}
+			}
+		}
+		if anchorCount == 0 {
+			t.Fatalf("%s expected at least one RoleButton at %+v", name, center)
+		}
+		tt.ClickAt(center)
+		tt.Frame()
+	}
+	for _, hidden := range []string{"Body", "NestedBody", "DynBody", "StaticBody"} {
+		if got := texts(tt); strings.Contains(got, hidden) {
+			t.Fatalf("disabled Source-wrapped Popover trigger opened %q:\n%s", hidden, got)
+		}
+	}
+
+	if err := tt.Click("Unlock"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	dynBtn, ok := tt.AccessByRole(ui.RoleButton, "DynInfo")
+	if !ok || dynBtn.Disabled {
+		t.Fatalf("DynInfo after Unlock = %+v, ok=%v; want Disabled=false", dynBtn, ok)
+	}
+	if err := tt.Click("DynInfo"); err != nil {
+		t.Fatal(err)
+	}
+	if got := texts(tt); !strings.Contains(got, "DynBody") {
+		t.Fatalf("unlocked Source-wrapped Popover trigger did not open:\n%s", got)
+	}
+
+	if err := tt.Click("MultiLabel"); err != nil {
+		t.Fatal(err)
+	}
+	if got := texts(tt); !strings.Contains(got, "MultiBody") {
+		t.Fatalf("multi-child Source Popover trigger should remain enabled:\n%s", got)
+	}
+}

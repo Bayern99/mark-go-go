@@ -399,7 +399,7 @@ func wrapTemplateArg(arg *node, ctx *templateArgCtx) *node {
 	return &node{k: kArgThunk, a: arg, tplCtx: ctx}
 }
 
-func (m *materializer) prepareTemplateExpansion(n *node, tpl *statement) (*node, bool) {
+func (m *materializer) prepareTemplateExpansion(n *node, tpl *statement, scoped map[string]bool) (*node, bool) {
 	name := tpl.id
 	if m.templateVisiting[name] {
 		m.templateErrs++
@@ -420,6 +420,7 @@ func (m *materializer) prepareTemplateExpansion(n *node, tpl *statement) (*node,
 	m.templateExpansions++
 	callerCtx := &templateArgCtx{
 		visiting:  maps.Clone(m.templateVisiting),
+		scoped:    maps.Clone(scoped),
 		statement: m.statement,
 		partial:   m.partial,
 	}
@@ -451,7 +452,7 @@ func (m *materializer) prepareTemplateExpansion(n *node, tpl *statement) (*node,
 }
 
 func (m *materializer) callTemplateValue(n *node, tpl *statement) any {
-	body, ok := m.prepareTemplateExpansion(n, tpl)
+	body, ok := m.prepareTemplateExpansion(n, tpl, nil)
 	if !ok {
 		return nil
 	}
@@ -469,7 +470,7 @@ func (m *materializer) callTemplateValue(n *node, tpl *statement) any {
 }
 
 func (m *materializer) callTemplateExpr(n *node, tpl *statement, scoped map[string]bool) *node {
-	body, ok := m.prepareTemplateExpansion(n, tpl)
+	body, ok := m.prepareTemplateExpansion(n, tpl, scoped)
 	if !ok {
 		return &node{k: kInvalid}
 	}
@@ -605,7 +606,21 @@ func (m *materializer) nodeUsesScoped(n *node, scoped map[string]bool, seenStmt,
 	case kBinOp, kIndex:
 		return m.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1) ||
 			m.nodeUsesScoped(n.b, scoped, seenStmt, seenTpl, depth+1)
-	case kUnaryOp, kMember, kAssign, kNamedArg, kArgThunk:
+	case kUnaryOp, kMember, kAssign, kNamedArg:
+		return m.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1)
+	case kArgThunk:
+		if n.tplCtx != nil {
+			var inter map[string]bool
+			for k := range scoped {
+				if n.tplCtx.scoped[k] {
+					if inter == nil {
+						inter = map[string]bool{}
+					}
+					inter[k] = true
+				}
+			}
+			return m.nodeUsesScoped(n.a, inter, seenStmt, seenTpl, depth+1)
+		}
 		return m.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1)
 	case kTernary:
 		return m.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1) ||
@@ -1350,7 +1365,7 @@ func (m *materializer) expr(n *node, scoped map[string]bool) *node {
 			m.templateVisiting = prevVisiting
 			m.statement, m.partial = prevStmt, prevPartial
 		}()
-		return m.expr(n.a, scoped)
+		return m.expr(n.a, n.tplCtx.scoped)
 	case kRef:
 		if scoped[n.name] {
 			return n
@@ -1443,6 +1458,9 @@ func (m *materializer) value(n *node) any {
 			m.templateVisiting = prevVisiting
 			m.statement, m.partial = prevStmt, prevPartial
 		}()
+		if len(n.tplCtx.scoped) > 0 {
+			return m.expr(n.a, n.tplCtx.scoped)
+		}
 		return m.value(n.a)
 	case kRef:
 		return m.resolveRef(n.name, false)

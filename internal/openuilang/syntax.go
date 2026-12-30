@@ -44,7 +44,7 @@ func (p *Program) SyntaxIssues() []SyntaxIssue {
 	if p == nil || p.source == "" {
 		return nil
 	}
-	return CheckSyntax(p.source)
+	return checkSyntaxWith(p.source, p.lib == nil || p.lib.templates)
 }
 
 type lineIndex struct {
@@ -133,6 +133,10 @@ type lineHead struct {
 }
 
 func parseStatementLineHead(line string) lineHead {
+	return parseStatementLineHeadWith(line, true)
+}
+
+func parseStatementLineHeadWith(line string, allowTemplates bool) lineHead {
 	i, c := firstNonSpaceByte(line)
 	if i >= len(line) {
 		return lineHead{}
@@ -165,7 +169,7 @@ func parseStatementLineHead(line string) lineHead {
 		}
 		return lineHead{id: id, isState: isState, idStart: idStart, eqIdx: i, ok: true}
 	}
-	if isState || i >= len(line) || line[i] != '(' {
+	if !allowTemplates || isState || i >= len(line) || line[i] != '(' {
 		return lineHead{}
 	}
 	lparenIdx := i
@@ -481,7 +485,11 @@ type isolatedStmt struct {
 }
 
 func CheckSyntax(text string) []SyntaxIssue {
-	src := stripFences(text)
+	return checkSyntaxWith(text, true)
+}
+
+func checkSyntaxWith(text string, allowTemplates bool) []SyntaxIssue {
+	src := stripFencesWith(text, allowTemplates)
 	if strings.TrimSpace(src) == "" {
 		return nil
 	}
@@ -659,7 +667,7 @@ func CheckSyntax(text string) []SyntaxIssue {
 		}
 
 		if len(stack) > 0 {
-			head := parseStatementLineHead(ln.text)
+			head := parseStatementLineHeadWith(ln.text, allowTemplates)
 			swallowed := false
 			if head.ok {
 				if !head.isState {
@@ -749,7 +757,7 @@ func CheckSyntax(text string) []SyntaxIssue {
 			closeStmt(prevEnd)
 		}
 
-		head := parseStatementLineHead(ln.text)
+		head := parseStatementLineHeadWith(ln.text, allowTemplates)
 		if head.ok {
 			recordHead(head, ln)
 			inStmt = true

@@ -47,6 +47,17 @@ func loadTemplatesTestLibrary(t *testing.T, enableNamed, enableTemplates bool) *
 	lib.calls["Toggle"] = &callDef{kind: "function", params: []paramDef{{name: "list", required: true}, {name: "item", required: true}}}
 	lib.calls["Includes"] = &callDef{kind: "function", params: []paramDef{{name: "list", required: true}, {name: "item", required: true}}}
 	lib.calls["Append"] = &callDef{kind: "function", params: []paramDef{{name: "list", required: true}, {name: "item", required: true}}}
+	lib.components["Row"] = []paramDef{
+		{name: "children", required: true},
+		{name: "gap"},
+	}
+	lib.components["Slider"] = []paramDef{
+		{name: "value", required: true},
+		{name: "min"},
+		{name: "max"},
+		{name: "step"},
+	}
+	lib.bindable["Slider"] = map[string]bool{"value": true}
 	if enableTemplates {
 		lib.EnableTemplates()
 	}
@@ -849,4 +860,222 @@ root = Col([Col(@Each(items, "r", rowCard())), Text($notice)])`
 			t.Fatalf("expected ToggleNoticeInversion hazard inside loop-scoped helper + template, got %+v", report.ActionHazards)
 		}
 	})
+}
+
+func TestTemplatesHygienicArgumentEvaluation(t *testing.T) {
+	lib := loadTemplatesTestLibrary(t, true, true)
+
+	t.Run("where_threshold_not_captured_by_inner_loop_var", func(t *testing.T) {
+		src := `$min = 5
+$items = [{v: 3}, {v: 8}]
+x = $min
+above(threshold) = @Where($items, x, x.v > threshold)
+root = Col([Slider($min, 0, 10, 1), Text(@Count(above(x)))])`
+
+		prog := lib.Parse(src)
+		if len(prog.Errors) != 0 || len(prog.Unresolved) != 0 || len(prog.Orphans) != 0 {
+			t.Fatalf("unexpected parse diagnostics: errs=%+v unres=%v orphans=%v", prog.Errors, prog.Unresolved, prog.Orphans)
+		}
+
+		sess := NewSession()
+		sess.Load(prog)
+		tree, runErrs := sess.Render()
+		if len(runErrs) != 0 || tree == nil {
+			t.Fatalf("render failed: tree=%v errs=%+v", tree, runErrs)
+		}
+		kids := tree.Props.Values["children"].([]any)
+		if got := kids[1].(*Element).Props.Values["text"]; got != 1.0 {
+			t.Fatalf("count = %v, want 1", got)
+		}
+
+		sess.Set("$min", 2.0)
+		tree2, runErrs2 := sess.Render()
+		if len(runErrs2) != 0 || tree2 == nil {
+			t.Fatalf("render after $min=2 failed: tree=%v errs=%+v", tree2, runErrs2)
+		}
+		if got := tree2.Props.Values["children"].([]any)[1].(*Element).Props.Values["text"]; got != 2.0 {
+			t.Fatalf("count after $min=2 = %v, want 2", got)
+		}
+
+		report := prog.AnalyzeWiring()
+		if !report.StateVars["$min"].ReadInContent {
+			t.Fatalf("expected $min ReadInContent=true, got %+v", report.StateVars["$min"])
+		}
+		if len(report.StateVars["$min"].BoundControls) != 1 || report.StateVars["$min"].BoundControls[0].Component != "Slider" {
+			t.Fatalf("expected $min bound to Slider, got %+v", report.StateVars["$min"].BoundControls)
+		}
+		if !report.StateVars["$items"].ReadInContent {
+			t.Fatalf("expected $items ReadInContent=true, got %+v", report.StateVars["$items"])
+		}
+	})
+
+	t.Run("where_threshold_flows_through_set_and_helper_stmt", func(t *testing.T) {
+		src := `$min = 5
+$res = 0
+$items = [{v: 3}, {v: 8}]
+x = $min
+above(threshold) = @Where($items, x, x.v > threshold)
+cnt = @Count(above(x))
+root = Col([Slider($min, 0, 10, 1), Button("Calc", @Set($res, cnt)), Text($res)])`
+
+		prog := lib.Parse(src)
+		if len(prog.Errors) != 0 || len(prog.Unresolved) != 0 || len(prog.Orphans) != 0 {
+			t.Fatalf("unexpected parse diagnostics: errs=%+v unres=%v orphans=%v", prog.Errors, prog.Unresolved, prog.Orphans)
+		}
+		sess := NewSession()
+		sess.Load(prog)
+		tree, runErrs := sess.Render()
+		if len(runErrs) != 0 || tree == nil {
+			t.Fatalf("render failed: tree=%v errs=%+v", tree, runErrs)
+		}
+		btn := tree.Props.Values["children"].([]any)[1].(*Element)
+		sess.Trigger("Calc", "", btn.Props.Values["action"])
+		if got, _ := sess.Get("$res"); got != 1.0 {
+			t.Fatalf("$res = %v, want 1", got)
+		}
+		report := prog.AnalyzeWiring()
+		if !report.StateVars["$min"].ReadInContent {
+			t.Fatalf("expected $min ReadInContent=true via flow dep, got %+v", report.StateVars["$min"])
+		}
+	})
+
+	t.Run("each_slot_not_captured_by_inner_loop_var", func(t *testing.T) {
+		srcLit := `$items = [{name: "A"}, {name: "B"}]
+r = "GLOBAL"
+listWithSlot(slot) = @Each($items, r, Row([Text(r.name), slot]))
+root = Col(listWithSlot(Text(r)))`
+
+		progLit := lib.Parse(srcLit)
+		if len(progLit.Errors) != 0 || len(progLit.Unresolved) != 0 || len(progLit.Orphans) != 0 {
+			t.Fatalf("literal slot diagnostics: errs=%+v unres=%v orphans=%v", progLit.Errors, progLit.Unresolved, progLit.Orphans)
+		}
+		treeLit, runErrs := progLit.Evaluate(nil)
+		if len(runErrs) != 0 || treeLit == nil {
+			t.Fatalf("literal slot eval failed: tree=%v errs=%+v", treeLit, runErrs)
+		}
+		rowsLit := treeLit.Props.Values["children"].([]any)
+		if len(rowsLit) != 2 {
+			t.Fatalf("expected 2 rows, got %d", len(rowsLit))
+		}
+		for i, wantName := range []string{"A", "B"} {
+			rowKids := rowsLit[i].(*Element).Props.Values["children"].([]any)
+			if rowKids[0].(*Element).Props.Values["text"] != wantName || rowKids[1].(*Element).Props.Values["text"] != "GLOBAL" {
+				t.Fatalf("row %d = [%v, %v], want [%s, GLOBAL]", i, rowKids[0].(*Element).Props.Values["text"], rowKids[1].(*Element).Props.Values["text"], wantName)
+			}
+		}
+
+		srcState := `$items = [{name: "A"}, {name: "B"}]
+$globalTag = "GLOBAL"
+r = $globalTag
+listWithSlot(slot) = Col(@Each($items, r, Row([Text(r.name), slot])))
+root = listWithSlot(Text(r))`
+
+		progState := lib.Parse(srcState)
+		if len(progState.Errors) != 0 || len(progState.Unresolved) != 0 || len(progState.Orphans) != 0 {
+			t.Fatalf("state slot diagnostics: errs=%+v unres=%v orphans=%v", progState.Errors, progState.Unresolved, progState.Orphans)
+		}
+		treeState, runErrsState := progState.Evaluate(nil)
+		if len(runErrsState) != 0 || treeState == nil {
+			t.Fatalf("state slot eval failed: tree=%v errs=%+v", treeState, runErrsState)
+		}
+		rowsState := treeState.Props.Values["children"].([]any)
+		if len(rowsState) != 2 {
+			t.Fatalf("expected 2 rows, got %d", len(rowsState))
+		}
+		for i, wantName := range []string{"A", "B"} {
+			rowKids := rowsState[i].(*Element).Props.Values["children"].([]any)
+			if rowKids[0].(*Element).Props.Values["text"] != wantName || rowKids[1].(*Element).Props.Values["text"] != "GLOBAL" {
+				t.Fatalf("state row %d = [%v, %v], want [%s, GLOBAL]", i, rowKids[0].(*Element).Props.Values["text"], rowKids[1].(*Element).Props.Values["text"], wantName)
+			}
+		}
+		report := progState.AnalyzeWiring()
+		if !report.StateVars["$globalTag"].ReadInContent {
+			t.Fatalf("expected $globalTag ReadInContent=true, got %+v", report.StateVars["$globalTag"])
+		}
+		if !report.StateVars["$items"].ReadInContent {
+			t.Fatalf("expected $items ReadInContent=true, got %+v", report.StateVars["$items"])
+		}
+	})
+
+	t.Run("nested_templates_and_outer_loop_preserve_caller_scope", func(t *testing.T) {
+		src := `$min = 5
+$unused = "WRONG"
+$items = [{v: 3}, {v: 8}, {v: 12}]
+$groups = [{offset: 4, label: "G1"}]
+x = $min
+g = $unused
+inner(p) = @Where($items, x, x.v > p)
+outer(q) = @Each($groups, g, Text(g.label + ":" + @Count(inner(g.offset + q))))
+root = Col([Slider($min, 0, 10, 1), Col(outer(x))])`
+
+		prog := lib.Parse(src)
+		if len(prog.Errors) != 0 || len(prog.Unresolved) != 0 {
+			t.Fatalf("unexpected parse diagnostics: errs=%+v unres=%v", prog.Errors, prog.Unresolved)
+		}
+		tree, runErrs := prog.Evaluate(nil)
+		if len(runErrs) != 0 || tree == nil {
+			t.Fatalf("eval failed: tree=%v errs=%+v", tree, runErrs)
+		}
+		nestedCol := tree.Props.Values["children"].([]any)[1].(*Element)
+		got := nestedCol.Props.Values["children"].([]any)[0].(*Element).Props.Values["text"]
+		if got != "G1:1" {
+			t.Fatalf("nested template text = %v, want G1:1", got)
+		}
+		report := prog.AnalyzeWiring()
+		if !report.StateVars["$min"].ReadInContent {
+			t.Fatalf("expected $min ReadInContent=true, got %+v", report.StateVars["$min"])
+		}
+		if report.StateVars["$unused"].ReadInContent {
+			t.Fatalf("outer loop var g must shadow top-level g=$unused in AnalyzeWiring")
+		}
+	})
+}
+
+func TestProgramSyntaxIssuesRespectsTemplatesFlag(t *testing.T) {
+	lowerSrc := `foo(x) = Card([Text(x)])
+root = Col([foo("A")])`
+	upperSrc := `InfoCard(x) = Card([Text(x)])
+root = Col([InfoCard("A")])`
+
+	if issues := CheckSyntax(lowerSrc); len(issues) != 0 {
+		t.Fatalf("CheckSyntax standalone should allow templates, got %+v", issues)
+	}
+
+	libOff := loadTemplatesTestLibrary(t, true, false)
+	pOffLower := libOff.Parse(lowerSrc)
+	offLowerIssues := pOffLower.SyntaxIssues()
+	if !hasIssueKind(offLowerIssues, SyntaxUnexpectedToken) || !hasIssueKind(offLowerIssues, SyntaxLowercaseCall) {
+		t.Fatalf("templates OFF Program.SyntaxIssues() should flag unexpected-token and lowercase-call, got %+v", offLowerIssues)
+	}
+
+	pOffUpper := libOff.Parse(upperSrc)
+	offUpperIssues := pOffUpper.SyntaxIssues()
+	if !hasIssueKind(offUpperIssues, SyntaxUnexpectedToken) {
+		t.Fatalf("templates OFF Program.SyntaxIssues() should flag uppercase template definition, got %+v", offUpperIssues)
+	}
+
+	libOn := loadTemplatesTestLibrary(t, true, true)
+	if issues := libOn.Parse(lowerSrc).SyntaxIssues(); len(issues) != 0 {
+		t.Fatalf("templates ON Program.SyntaxIssues() expected 0 issues, got %+v", issues)
+	}
+	if issues := libOn.Parse(upperSrc).SyntaxIssues(); len(issues) != 0 {
+		t.Fatalf("templates ON Program.SyntaxIssues() expected 0 issues for uppercase template, got %+v", issues)
+	}
+}
+
+func TestHasCallFencedTemplateBlocks(t *testing.T) {
+	plainFenced := "```openui\nkpi(x) = Card([Text(x)])\nroot = kpi(\"A\")\n```"
+	if !HasCall(plainFenced, "Card") || !HasCall(plainFenced, "Text") || HasCall(plainFenced, "Button") {
+		t.Fatalf("plain fenced template block HasCall mismatch: Card=%v Text=%v Button=%v", HasCall(plainFenced, "Card"), HasCall(plainFenced, "Text"), HasCall(plainFenced, "Button"))
+	}
+
+	withProseAssign := "Assume a = 1 in the model below:\n```openui\nkpi(x) = Card([Text(x)])\nroot = Col([kpi(\"A\")])\n```"
+	if !HasCall(withProseAssign, "Card") || !HasCall(withProseAssign, "Col") || !HasCall(withProseAssign, "Text") || HasCall(withProseAssign, "Button") {
+		t.Fatalf("fenced template block after prose assignment HasCall mismatch: Card=%v Col=%v Text=%v Button=%v", HasCall(withProseAssign, "Card"), HasCall(withProseAssign, "Col"), HasCall(withProseAssign, "Text"), HasCall(withProseAssign, "Button"))
+	}
+
+	inlineFence := "```openui kpi(x) = Card([Text(x)])\nroot = kpi(\"A\")\n```"
+	if !HasCall(inlineFence, "Card") || !HasCall(inlineFence, "Text") {
+		t.Fatalf("inline fenced template block HasCall mismatch: Card=%v Text=%v", HasCall(inlineFence, "Card"), HasCall(inlineFence, "Text"))
+	}
 }

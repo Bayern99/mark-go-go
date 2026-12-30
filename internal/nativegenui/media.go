@@ -266,15 +266,23 @@ func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth
 }
 
 func popoverTriggerDisabled(trigger any) bool {
-	items := flatten(trigger, nil)
-	if len(items) != 1 {
-		return false
+	cur := trigger
+	for depth := 0; depth <= maxStatementDepth; depth++ {
+		items := flatten(cur, nil)
+		if len(items) != 1 {
+			return false
+		}
+		e, ok := items[0].(*openuilang.Element)
+		if !ok || e == nil {
+			return false
+		}
+		if e.Type == "Source" {
+			cur = (props{e.Props}).value("children")
+			continue
+		}
+		return (e.Type == "Button" || e.Type == "IconButton") && (props{e.Props}).on("disabled")
 	}
-	e, ok := items[0].(*openuilang.Element)
-	if !ok || e == nil {
-		return false
-	}
-	return (e.Type == "Button" || e.Type == "IconButton") && (props{e.Props}).on("disabled")
+	return false
 }
 
 func DocumentImages(source, directory string) func(src string) (ui.ImageSource, error) {

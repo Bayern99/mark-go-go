@@ -6,7 +6,7 @@ func HasCall(input, name string) bool {
 	if name == "" || !strings.Contains(input, name) {
 		return false
 	}
-	trimmed := preprocess(input)
+	trimmed := preprocessWith(input, true)
 	if trimmed == "" || !strings.Contains(trimmed, name) {
 		return false
 	}

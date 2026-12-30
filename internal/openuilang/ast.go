@@ -54,6 +54,7 @@ type CallFailure struct {
 
 type templateArgCtx struct {
 	visiting  map[string]bool
+	scoped    map[string]bool
 	statement string
 	partial   bool
 }

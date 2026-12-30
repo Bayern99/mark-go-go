@@ -873,4 +873,268 @@ func TestOrchestratorRepairLoop(t *testing.T) {
 			t.Fatalf("viewPath must not be written when Turn 1 was invalid: %v", statErr)
 		}
 	})
+
+	t.Run("turn1_misspelled_named_prop_repaired_on_turn2", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t, `root = Col([Title("Storage migration", siz: "xl")])`)
+		turn2 := statementOutJSON(t, `root = Col([Title("Storage migration", size: "xl")])`)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: turn2},
+			},
+		}
+		orch := newOrch(t, runner, 1, viewPath, nil)
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if runner.calls != 2 {
+			t.Fatalf("calls = %d, want 2", runner.calls)
+		}
+		if !strings.Contains(runner.prompts[1], `did you mean "size"`) {
+			t.Fatalf("repair prompt lacked unknown-prop suggestion: %q", runner.prompts[1])
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), `size: \"xl\"`) {
+			t.Fatalf("written view did not adopt Turn 2 named prop fix: %s", written)
+		}
+	})
+
+	t.Run("non_destructive_repair_adopts_moving_form_to_hidden_tab", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`$tab = "overview"`,
+			`$title = ""`,
+			`$saved = false`,
+			`nav = Row([Button("Overview", @Set($tab, "overview"), $tab == "overview" ? "solid" : "outline"), Button("Submit", @Set($tab, "submit"), $tab == "submit" ? "solid" : "outline")])`,
+			`entryForm = Form([Input($title, "Title", null, null, {required: true}), Button("Save", @Submit(@Set($saved, true)))])`,
+			`root = Col([nav, entryForm, Text("Saved:" + $saved)])`,
+		)
+		turn2 := statementOutJSON(t,
+			`$tab = "overview"`,
+			`$title = ""`,
+			`$saved = false`,
+			`nav = Row([Button("Overview", @Set($tab, "overview"), $tab == "overview" ? "solid" : "outline"), Button("Submit", @Set($tab, "submit"), $tab == "submit" ? "solid" : "outline")])`,
+			`overview = Text("Overview panel")`,
+			`entryForm = Form([Input($title, "Title", null, null, {required: true}), Button("Save", @Submit(@Set($saved, true)))])`,
+			`root = Col([nav, $tab == "overview" ? overview : entryForm, Text("Saved:" + $saved)])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: turn2},
+			},
+		}
+		var resultPayload map[string]any
+		orch := newOrch(t, runner, 1, viewPath, func(event string, payload any) {
+			if event == "repair.result" {
+				resultPayload, _ = payload.(map[string]any)
+			}
+		})
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if resultPayload["adopted"] != true {
+			t.Fatalf("wiring $tab moving Form to tab 2 must be adopted: %+v", resultPayload)
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), "Overview panel") {
+			t.Fatalf("expected Turn 2 with Form in tab 2 to be committed: %s", written)
+		}
+	})
+
+	t.Run("non_destructive_repair_rejects_deleting_sole_input", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`$q = ""`,
+			`search = Input($q, "Search")`,
+			`root = Col([search, Text("KeepSoleInput")])`,
+		)
+		turn2Deleted := statementOutJSON(t,
+			`root = Col([Text("DeletedSoleInput")])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: turn2Deleted},
+			},
+		}
+		var resultPayload map[string]any
+		orch := newOrch(t, runner, 1, viewPath, func(event string, payload any) {
+			if event == "repair.result" {
+				resultPayload, _ = payload.(map[string]any)
+			}
+		})
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if resultPayload["adopted"] != false {
+			t.Fatalf("deleting sole Input (1 -> 0) must be rejected: %+v", resultPayload)
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), "KeepSoleInput") {
+			t.Fatalf("expected Turn 1 with sole Input kept, got: %s", written)
+		}
+	})
+
+	t.Run("non_destructive_repair_rejects_gutting_broken_5_control_view_to_static_stub", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1Broken := statementOutJSON(t,
+			`$tags = ["a"]`,
+			`$q = ""`,
+			`$cat = "all"`,
+			`$flag = false`,
+			`$n = 1`,
+			`root = Col([Input($q, "Query"), Select($cat, ["all", "work"]), Checkbox($flag, "Active"), Slider($n, 0, 10, 1), Button("Toggle", @Toggle($tags, "a")), Text($tags)])`,
+		)
+		turn2StaticStub := statementOutJSON(t,
+			`root = Col([Text("Static stub only")])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1Broken},
+				{write: true, out: turn2StaticStub},
+			},
+		}
+		var resultPayload map[string]any
+		orch := newOrch(t, runner, 1, viewPath, func(event string, payload any) {
+			if event == "repair.result" {
+				resultPayload, _ = payload.(map[string]any)
+			}
+		})
+		err := orch.Run(context.Background(), nil)
+		if err == nil {
+			t.Fatalf("expected Run to fail when broken 5-control view is replaced by 0-control static stub")
+		}
+		if resultPayload["adopted"] != false {
+			t.Fatalf("gutted 0-control static stub must be rejected: %+v", resultPayload)
+		}
+		if _, statErr := os.Stat(viewPath); !os.IsNotExist(statErr) {
+			t.Fatalf("viewPath must not be written with gutted static stub: %v", statErr)
+		}
+	})
+
+	t.Run("non_destructive_repair_rejects_disabled_null_action_button", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`$section = "a"`,
+			`saveBtn = Button("Save", @Set($section, "a"), $section == "a" ? "solid" : "outline")`,
+			`root = Col([saveBtn, Text("KeepLiveButton")])`,
+		)
+		turn2Neutered := statementOutJSON(t,
+			`saveBtn = Button("Save", null, disabled: true)`,
+			`root = Col([saveBtn, Text("NeuteredButton")])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: turn2Neutered},
+			},
+		}
+		var resultPayload map[string]any
+		orch := newOrch(t, runner, 1, viewPath, func(event string, payload any) {
+			if event == "repair.result" {
+				resultPayload, _ = payload.(map[string]any)
+			}
+		})
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if resultPayload["adopted"] != false {
+			t.Fatalf("neutering button to Button(\"Save\", null, disabled: true) must be rejected: %+v", resultPayload)
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), "KeepLiveButton") {
+			t.Fatalf("expected Turn 1 button kept, got: %s", written)
+		}
+	})
+
+	t.Run("update_mode_canonicalizer_preserves_base_statement_ref_in_orchestrator", func(t *testing.T) {
+		viewPath := writeStatementBase(t, "Compare costs", []string{
+			`lead = Source(["overview"], [Text("Original summary")])`,
+			`cost = Text("Old cost")`,
+			`root = Col([lead, cost])`,
+		})
+		updateOut := refineUpdateJSON(
+			`$lead = "USD"`,
+			`cost = Col([lead, Text($lead)])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: updateOut},
+			},
+		}
+		var canonApplied int
+		orch := &Orchestrator{
+			Runner:            runner,
+			Req:               GenerateRequest{Text: "# Overview\n\nBody.\n", Mode: "update", Reason: UpdateRefine, Language: StatementLanguage, ReplaceIDs: []string{"cost"}},
+			ViewPath:          viewPath,
+			Model:             "fake-model",
+			Now:               func() time.Time { return time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC) },
+			MaxRepairAttempts: 1,
+			Observe: func(event string, _ any) {
+				if event == "canonicalize.applied" {
+					canonApplied++
+				}
+			},
+		}
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("update Run failed: %v", err)
+		}
+		if canonApplied != 0 {
+			t.Fatalf("expected 0 canonicalize mutations on valid update, got %d", canonApplied)
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), `Col([lead, Text($lead)])`) {
+			t.Fatalf("written view corrupted base statement reference lead: %s", written)
+		}
+	})
+
+	t.Run("validation_result_observation_sanitizes_and_truncates_secret_prose", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		secretProse := "TopSecretUserProse 秘密原文内容不应进入观察事件 " + strings.Repeat("confidential ", 30)
+		turn1 := statementOutJSON(t, `root = Col([Text("ok")]) "`+secretProse+`"`)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+			},
+		}
+		var observedErr string
+		orch := newOrch(t, runner, 0, viewPath, func(event string, payload any) {
+			if event == "validation.result" {
+				if m, ok := payload.(map[string]any); ok {
+					observedErr, _ = m["error"].(string)
+				}
+			}
+		})
+		if err := orch.Run(context.Background(), nil); err == nil {
+			t.Fatalf("expected INVALID_SYNTAX error")
+		}
+		if observedErr == "" {
+			t.Fatalf("expected non-empty sanitized error in validation.result observation")
+		}
+		for _, forbidden := range []string{"TopSecretUserProse", "秘密原文内容", "confidential"} {
+			if strings.Contains(observedErr, forbidden) {
+				t.Fatalf("validation.result leaked raw prose %q: %q", forbidden, observedErr)
+			}
+		}
+		if len([]rune(observedErr)) > maxObserveErrorRunes+1 {
+			t.Fatalf("validation.result error not truncated: %d runes (%q)", len([]rune(observedErr)), observedErr)
+		}
+	})
 }

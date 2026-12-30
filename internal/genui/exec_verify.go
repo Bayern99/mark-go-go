@@ -1,8 +1,10 @@
 package genui
 
 import (
+	"context"
 	"fmt"
 	"math"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -95,15 +97,132 @@ func containsStandaloneToken(s, tok string) bool {
 	}
 }
 
-func detectCorruptString(s string) string {
-	if strings.Contains(s, "&{") || strings.Contains(s, "map[") {
-		return "Go struct/map string"
+type sourceCorruptLiterals struct {
+	nan    []string
+	inf    []string
+	posInf []string
+	negInf []string
+}
+
+func programSourceText(program *openuilang.Program) string {
+	if program == nil {
+		return ""
 	}
-	if containsStandaloneToken(s, "NaN") {
+	v := reflect.ValueOf(program)
+	if v.Kind() != reflect.Pointer || v.IsNil() {
+		return ""
+	}
+	f := v.Elem().FieldByName("source")
+	if f.IsValid() && f.Kind() == reflect.String {
+		return f.String()
+	}
+	return ""
+}
+
+func extractSourceCorruptLiterals(program *openuilang.Program) sourceCorruptLiterals {
+	var lits sourceCorruptLiterals
+	src := programSourceText(program)
+	if src == "" {
+		return lits
+	}
+	seenNan := map[string]bool{}
+	seenInf := map[string]bool{}
+	seenPosInf := map[string]bool{}
+	seenNegInf := map[string]bool{}
+	for _, tok := range lexCanonical(src) {
+		if tok.kind != cTokStr {
+			continue
+		}
+		val := unquoteCanonString(tok.text)
+		if val == "" {
+			continue
+		}
+		if containsStandaloneToken(val, "NaN") && !seenNan[val] {
+			seenNan[val] = true
+			lits.nan = append(lits.nan, val)
+		}
+		if containsStandaloneToken(val, "Infinity") && !seenInf[val] {
+			seenInf[val] = true
+			lits.inf = append(lits.inf, val)
+		}
+		if containsStandaloneToken(val, "+Inf") && !seenPosInf[val] {
+			seenPosInf[val] = true
+			lits.posInf = append(lits.posInf, val)
+		}
+		if containsStandaloneToken(val, "-Inf") && !seenNegInf[val] {
+			seenNegInf[val] = true
+			lits.negInf = append(lits.negInf, val)
+		}
+	}
+	return lits
+}
+
+func hasUncoveredStandaloneToken(s, tok string, sourceLits []string) bool {
+	if !containsStandaloneToken(s, tok) {
+		return false
+	}
+	if len(sourceLits) == 0 {
+		return true
+	}
+	covered := make([]bool, len(s))
+	for _, lit := range sourceLits {
+		if lit == "" || len(lit) > len(s) {
+			continue
+		}
+		off := 0
+		for {
+			idx := strings.Index(s[off:], lit)
+			if idx < 0 {
+				break
+			}
+			start := off + idx
+			for k := start; k < start+len(lit); k++ {
+				covered[k] = true
+			}
+			off = start + 1
+		}
+	}
+	off := 0
+	for {
+		idx := strings.Index(s[off:], tok)
+		if idx < 0 {
+			return false
+		}
+		pos := off + idx
+		end := pos + len(tok)
+		leftOK := pos == 0 || !isASCIIAlpha(s[pos-1])
+		rightOK := end == len(s) || !isASCIIAlpha(s[end])
+		if leftOK && rightOK {
+			allCovered := true
+			for k := pos; k < end; k++ {
+				if !covered[k] {
+					allCovered = false
+					break
+				}
+			}
+			if !allCovered {
+				return true
+			}
+		}
+		off = pos + 1
+	}
+}
+
+func detectCorruptString(s string, lits sourceCorruptLiterals) string {
+	if strings.Contains(s, "&{[") {
+		return "Go pointer leak"
+	}
+	if hasUncoveredStandaloneToken(s, "NaN", lits.nan) {
 		return "NaN"
 	}
-	if containsStandaloneToken(s, "Infinity") {
+	if hasUncoveredStandaloneToken(s, "Infinity", lits.inf) {
 		return "Infinity"
+	}
+	if hasUncoveredStandaloneToken(s, "+Inf", lits.posInf) {
+		return "+Inf"
+	}
+	if hasUncoveredStandaloneToken(s, "-Inf", lits.negInf) {
+		return "-Inf"
 	}
 	return ""
 }
@@ -118,7 +237,7 @@ type execMemoKey struct {
 	inCode bool
 }
 
-func snapshotTree(root *openuilang.Element) execSnapshot {
+func snapshotTree(root *openuilang.Element, lits sourceCorruptLiterals) execSnapshot {
 	snap := execSnapshot{
 		hash:       newExecHash(),
 		corruptSet: map[execCorruptFinding]bool{},
@@ -197,7 +316,7 @@ func snapshotTree(root *openuilang.Element) execSnapshot {
 			h.writeByte('S')
 			h.writeString(v)
 			if !inCode {
-				if kind := detectCorruptString(v); kind != "" {
+				if kind := detectCorruptString(v, lits); kind != "" {
 					recordCorrupt(owner, kind)
 					return h, []string{kind}
 				}
@@ -248,7 +367,7 @@ func snapshotTree(root *openuilang.Element) execSnapshot {
 			if v.Props != nil {
 				isBtn := isActionControlType(v.Type)
 				isSelection := v.Type == "Select" || v.Type == "SegmentedControl" || v.Type == "RadioGroup" || v.Type == "Slider"
-				isToggle := v.Type == "Checkbox" || v.Type == "Switch"
+				isToggle := v.Type == "Checkbox"
 				for _, key := range v.Props.Keys {
 					if snap.truncated {
 						break
@@ -635,11 +754,8 @@ func discoverProbes(root *openuilang.Element, baseSess *openuilang.Session, wiri
 					}
 				}
 				return
-			case "Checkbox", "Switch":
+			case "Checkbox":
 				rawBind := propValue(v.Props, "checked")
-				if rawBind == nil && v.Type == "Switch" {
-					rawBind = propValue(v.Props, "value")
-				}
 				if bind, ok := rawBind.(*openuilang.Binding); ok && bind != nil && bind.Target != "" {
 					usage := wiring.StateVars[bind.Target]
 					if !(usage.BoundInSubmittedForm && enclosingForm != nil) && !seenCtrlVar[bind.Target] {
@@ -759,9 +875,9 @@ func collectDirectFormFields(formEl *openuilang.Element) []execFormField {
 				return
 			}
 			switch v.Type {
-			case "Input", "TextArea", "Select", "RadioGroup", "DatePicker", "Checkbox", "Switch", "Slider":
+			case "Input", "TextArea", "Select", "RadioGroup", "DatePicker", "Checkbox", "Slider":
 				propName := "value"
-				if v.Type == "Checkbox" || (v.Type == "Switch" && propValue(v.Props, "checked") != nil) {
+				if v.Type == "Checkbox" {
 					propName = "checked"
 				}
 				rawVal := propValue(v.Props, propName)
@@ -845,10 +961,40 @@ func ruleNumberValue(rules *openuilang.Object, name string) (float64, bool) {
 
 var isoDatePattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
+func isEmptyRequiredFieldValue(field execFormField, val any) bool {
+	if field.compType == "Checkbox" {
+		return val != true
+	}
+	switch v := val.(type) {
+	case nil:
+		return true
+	case string:
+		return v == ""
+	case []any:
+		return len(v) == 0
+	case *openuilang.Object:
+		if v == nil {
+			return true
+		}
+		if inner, ok := v.Get("value"); ok {
+			return isEmptyRequiredFieldValue(field, inner)
+		}
+		return len(v.Keys) == 0
+	}
+	return false
+}
+
 func validateExecFormField(field execFormField, sess *openuilang.Session) string {
 	val := field.literalVal
 	if field.bindingVar != "" {
 		val, _ = sess.Get(field.bindingVar)
+	}
+	if field.compType == "Checkbox" {
+		if val == true {
+			val = true
+		} else {
+			val = ""
+		}
 	}
 	if field.rules != nil {
 		if msg := openuilang.ValidateField(val, field.rules); msg != "" {
@@ -875,7 +1021,7 @@ func validateExecFormField(field execFormField, sess *openuilang.Session) string
 
 func synthesizeValidFieldValue(field execFormField, curVal any) any {
 	switch field.compType {
-	case "Checkbox", "Switch":
+	case "Checkbox":
 		return true
 	case "Select", "RadioGroup":
 		for _, opt := range field.options {
@@ -993,40 +1139,54 @@ func findMatchingFormInRoot(root *openuilang.Element, target *openuilang.Element
 	return found
 }
 
-func planFailedSetTarget(plan *openuilang.ActionPlan, sess *openuilang.Session) string {
-	if plan == nil || sess == nil {
+func triggerPlanAndFindFailedSet(sess *openuilang.Session, label, form string, plan *openuilang.ActionPlan) string {
+	if plan == nil || sess == nil || plan.Invalid || (plan.Submit && form == "") {
 		return ""
 	}
-	end := len(plan.Steps)
-	for i, st := range plan.Steps {
+	failedTarget := ""
+	for _, st := range plan.Steps {
 		if st.Type == "run" && st.RefType == "mutation" {
-			end = i
 			break
 		}
-	}
-	resetAfter := map[string]bool{}
-	for i := end - 1; i >= 0; i-- {
-		st := plan.Steps[i]
-		switch st.Type {
-		case "reset":
-			for _, t := range st.Targets {
-				resetAfter[t] = true
+		stepPlan := &openuilang.ActionPlan{Steps: []openuilang.ActionStep{st}}
+		if st.Type == "set" && st.Target != "" {
+			prevVal, existed := sess.Get(st.Target)
+			wasPristine := sess.IsPristine(st.Target)
+			sess.ResetTo(st.Target, prevVal)
+			sess.Trigger(label, form, stepPlan)
+			if sess.IsPristine(st.Target) {
+				if failedTarget == "" {
+					failedTarget = st.Target
+				}
+				if !existed {
+					sess.DeleteField("", st.Target)
+				} else if !wasPristine {
+					sess.Set(st.Target, prevVal)
+				}
 			}
-		case "set":
-			if st.Target != "" && !resetAfter[st.Target] && sess.IsPristine(st.Target) {
-				return st.Target
-			}
+			continue
 		}
+		sess.Trigger(label, form, stepPlan)
 	}
-	return ""
+	return failedTarget
 }
 
-func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library) (diags []DegradedProperty, stats ExecVerifyStats) {
+func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library) ([]DegradedProperty, ExecVerifyStats) {
+	return VerifyProgramExecutionContext(context.Background(), program, lib)
+}
+
+func VerifyProgramExecutionContext(ctx context.Context, program *openuilang.Program, lib *openuilang.Library) (diags []DegradedProperty, stats ExecVerifyStats) {
 	start := time.Now()
 	defer func() {
 		stats.ElapsedUS = time.Since(start).Microseconds()
 	}()
 	if program == nil {
+		return nil, stats
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
 		return nil, stats
 	}
 
@@ -1048,7 +1208,7 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 	baseSess := openuilang.NewSession()
 	baseSess.Load(program)
 	initRoot, _, initFailures := baseSess.RenderWithDiagnostics()
-	if initRoot == nil {
+	if initRoot == nil || ctx.Err() != nil {
 		return nil, stats
 	}
 
@@ -1057,7 +1217,8 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 		initFailureSet[f] = true
 	}
 
-	initSnap := snapshotTree(initRoot)
+	sourceLits := extractSourceCorruptLiterals(program)
+	initSnap := snapshotTree(initRoot, sourceLits)
 	for _, cf := range initSnap.corrupt {
 		emit(DegradedProperty{
 			Statement: cf.statement,
@@ -1066,11 +1227,17 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 			Message:   fmt.Sprintf("Rendered output in %q contains invalid value (%s); guard division, numeric conversion, and formatting against null or zero inputs.", cf.statement, cf.kind),
 		})
 	}
+	if ctx.Err() != nil {
+		return nil, stats
+	}
 
 	wiring := program.AnalyzeWiring()
 	controls, buttons := discoverProbes(initRoot, baseSess, wiring)
 
 	consumeProbe := func() bool {
+		if ctx.Err() != nil {
+			return false
+		}
 		if stats.ProbesRun >= maxExecVerifyProbes {
 			stats.BudgetExceeded = true
 			return false
@@ -1080,6 +1247,9 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 	}
 
 	for _, ctrl := range controls {
+		if ctx.Err() != nil {
+			return nil, stats
+		}
 		if len(diags) >= maxExecVerifyDiagnostics {
 			break
 		}
@@ -1089,6 +1259,9 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 		probedAny := false
 
 		for _, alt := range ctrl.altValues {
+			if ctx.Err() != nil {
+				return nil, stats
+			}
 			if !consumeProbe() {
 				break
 			}
@@ -1111,7 +1284,7 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 				anyContentChange = true
 				break
 			}
-			nextSnap := snapshotTree(nextRoot)
+			nextSnap := snapshotTree(nextRoot, sourceLits)
 			if nextSnap.truncated {
 				anyTruncated = true
 			}
@@ -1132,7 +1305,8 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 			}
 		}
 
-		if probedAny && !anyContentChange && !anyError && !anyTruncated && !stats.BudgetExceeded {
+		usage := wiring.StateVars[ctrl.bindingVar]
+		if probedAny && !anyContentChange && !anyError && !anyTruncated && !stats.BudgetExceeded && !wiring.BudgetExceeded && !usage.ReadInContent && !usage.BoundInSubmittedForm {
 			emit(DegradedProperty{
 				Statement: ctrl.stmt,
 				Component: "Runtime",
@@ -1146,6 +1320,9 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 	}
 
 	for _, btn := range buttons {
+		if ctx.Err() != nil {
+			return nil, stats
+		}
 		if len(diags) >= maxExecVerifyDiagnostics || stats.BudgetExceeded {
 			break
 		}
@@ -1171,17 +1348,31 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 				}
 				emptySess := baseSess.Clone()
 				clearedRequired := 0
+				hasInvalidOrEmptyRequired := false
 				for _, f := range fields {
-					if f.bindingVar != "" && ruleEnabled(f.rules, "required") {
+					if !ruleEnabled(f.rules, "required") {
+						continue
+					}
+					if f.bindingVar != "" {
 						clearedRequired++
-						if f.compType == "Checkbox" || f.compType == "Switch" {
-							emptySess.Set(f.bindingVar, nil)
+						if f.compType == "Checkbox" {
+							emptySess.Set(f.bindingVar, false)
 						} else {
 							emptySess.Set(f.bindingVar, "")
 						}
+					} else if isEmptyRequiredFieldValue(f, f.literalVal) || validateExecFormField(f, emptySess) != "" {
+						hasInvalidOrEmptyRequired = true
 					}
 				}
-				if clearedRequired > 0 {
+				if !hasInvalidOrEmptyRequired {
+					for _, f := range fields {
+						if ruleEnabled(f.rules, "required") && validateExecFormField(f, baseSess) != "" {
+							hasInvalidOrEmptyRequired = true
+							break
+						}
+					}
+				}
+				if clearedRequired > 0 || hasInvalidOrEmptyRequired {
 					emptyRoot, _, _ := emptySess.RenderWithDiagnostics()
 					checkFields := fields
 					if matchedForm := findMatchingFormInRoot(emptyRoot, btn.enclosingForm); matchedForm != nil {
@@ -1231,8 +1422,7 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 					validSess.Set(f.bindingVar, synthesizeValidFieldValue(f, curVal))
 				}
 			}
-			validSess.Trigger(btn.label, "form", btn.plan)
-			if failedVar := planFailedSetTarget(btn.plan, validSess); failedVar != "" {
+			if failedVar := triggerPlanAndFindFailedSet(validSess, btn.label, "form", btn.plan); failedVar != "" {
 				emit(DegradedProperty{
 					Statement: btn.stmt,
 					Component: "Runtime",
@@ -1252,7 +1442,7 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 				}
 			}
 			if afterRoot != nil {
-				afterSnap := snapshotTree(afterRoot)
+				afterSnap := snapshotTree(afterRoot, sourceLits)
 				for _, cf := range afterSnap.corrupt {
 					if !initSnap.corruptSet[cf] {
 						emit(DegradedProperty{
@@ -1288,8 +1478,7 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 			break
 		}
 		sess := baseSess.Clone()
-		sess.Trigger(btn.label, "", btn.plan)
-		if failedVar := planFailedSetTarget(btn.plan, sess); failedVar != "" {
+		if failedVar := triggerPlanAndFindFailedSet(sess, btn.label, "", btn.plan); failedVar != "" {
 			emit(DegradedProperty{
 				Statement: btn.stmt,
 				Component: "Runtime",
@@ -1309,7 +1498,7 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 			}
 		}
 		if afterRoot != nil {
-			afterSnap := snapshotTree(afterRoot)
+			afterSnap := snapshotTree(afterRoot, sourceLits)
 			for _, cf := range afterSnap.corrupt {
 				if !initSnap.corruptSet[cf] {
 					emit(DegradedProperty{
@@ -1323,5 +1512,8 @@ func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library
 		}
 	}
 
+	if ctx.Err() != nil {
+		return nil, stats
+	}
 	return diags, stats
 }

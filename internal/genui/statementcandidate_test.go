@@ -47,7 +47,7 @@ func TestAStatementCandidateIsAcceptedWhenItRendersWithFewFaults(t *testing.T) {
 	}{
 		"a valid view":                {[]string{`root = Col([lead, Slider($n, 0, 10)])`, `$n = 3`, `lead = Source(["overview"], [Text("n is " + $n)])`}, ""},
 		"one faulty statement":        {[]string{`root = Col([lead, extra])`, `lead = Text("Kept")`, `extra = Sparkle("unknown")`}, ""},
-		"one statement, three faults": {[]string{`root = Col([lead, Title()])`, `lead = Chart("bogus", "none", 3, 4)`}, ""},
+		"one statement, three faults": {[]string{`root = Col([Text("Kept"), lead, Title()])`, `lead = Chart("bogus", "none", 3, 4)`}, ""},
 		"a subtree shared many times": {append([]string{`root = Col([s30])`, `s0 = Source(["overview"], [Text("x")])`}, doubling(30)...), ""},
 		"no root":                     {[]string{`lead = Text("Orphan")`}, "no root"},
 		"too many faults":             {[]string{`root = Col([a, b, c, d])`, `a = Sparkle()`, `b = Glitter()`, `c = Shimmer()`}, "faulty statements"},
@@ -143,7 +143,7 @@ func TestTheCandidateReportListsEachDegradedPropertyWithItsStatement(t *testing.
 		"the same property twice in a statement": {[]string{`root = Col([pair])`, `pair = Row([Text("23 ms", "xl"), Text("0.97", "xl")])`}, []DegradedProperty{
 			{Statement: "pair", Component: "Text", Property: "size", Message: oversized},
 		}},
-		"a property of a component that is dropped": {[]string{`root = Col([chart])`, `chart = Chart("spiral", [{month: "Jan", cost: 1}], "month", ["cost"], "money")`}, nil},
+		"a property of a component that is dropped": {[]string{`root = Col([Text("Kept"), chart])`, `chart = Chart("spiral", [{month: "Jan", cost: 1}], "month", ["cost"], "money")`}, nil},
 		"properties of several components": {[]string{`root = Col([Badge("Late", "loud"), Row([Title("Costs", "huge")], 2, "middle"), Text("Struck", "md", "muted", "bold", "yes")])`}, []DegradedProperty{
 			{Statement: "root", Component: "Badge", Property: "color", Message: `field "/color" expects one of ["neutral", "info", "success", "warning", "danger", "purple", "pink"] but got "loud"`},
 			{Statement: "root", Component: "Title", Property: "size", Message: `field "/size" expects one of ["sm", "md", "lg", "xl", "2xl", "3xl"] but got "huge"`},
@@ -440,5 +440,97 @@ func TestThePromptForStatementsTurnsATableByItsColumnCount(t *testing.T) {
 	}
 	if old := GenerationPrompt(GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT"}, nil, "/tmp/x"); !strings.Contains(old, "ComparisonTable with one row per subject and one column per shared attribute") {
 		t.Error("a request without the statement language changed its table rule")
+	}
+}
+
+func TestParserBindingAndMissingRequiredErrorsSurfacedIntoDegraded(t *testing.T) {
+	t.Run("unknown_prop_preserves_did_you_mean", func(t *testing.T) {
+		report, err := CheckCandidate(context.Background(), statementCandidate(t, oneSource, []string{
+			`root = Col([Title("Storage migration", siz: "xl")])`,
+		}))
+		if err != nil {
+			t.Fatalf("CheckCandidate rejected single unknown-prop: %v", err)
+		}
+		found := slices.ContainsFunc(report.Degraded, func(d DegradedProperty) bool {
+			return d.Statement == "root" && d.Component == "Title" && d.Property == "siz" && strings.Contains(d.Message, `did you mean "size"`)
+		})
+		if !found {
+			t.Fatalf("expected unknown-prop diagnostic with did you mean suggestion, got %+v", report.Degraded)
+		}
+	})
+
+	t.Run("duplicate_prop_positional_after_named_and_missing_required_surfaced", func(t *testing.T) {
+		cases := []struct {
+			name       string
+			stmts      []string
+			wantComp   string
+			wantSubstr string
+		}{
+			{
+				name:       "duplicate_prop",
+				stmts:      []string{`root = Col([Title("Hello", size: "md", size: "lg")])`},
+				wantComp:   "Title",
+				wantSubstr: "duplicate",
+			},
+			{
+				name:       "positional_after_named",
+				stmts:      []string{`root = Col([Title(text: "Hello", "lg")])`},
+				wantComp:   "Title",
+				wantSubstr: "positional argument",
+			},
+			{
+				name:       "single_missing_required",
+				stmts:      []string{`root = Col([Text("Kept"), Title()])`},
+				wantComp:   "Title",
+				wantSubstr: "missing required",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				report, err := CheckCandidate(context.Background(), statementCandidate(t, oneSource, tc.stmts))
+				if err != nil {
+					t.Fatalf("%s rejected: %v", tc.name, err)
+				}
+				found := slices.ContainsFunc(report.Degraded, func(d DegradedProperty) bool {
+					return d.Component == tc.wantComp && strings.Contains(d.Message, tc.wantSubstr)
+				})
+				if !found {
+					t.Fatalf("%s missing degraded entry with %q, got %+v", tc.name, tc.wantSubstr, report.Degraded)
+				}
+			})
+		}
+	})
+}
+
+func TestEmptyContainerWithMissingRequiredErrorRejectedAsEmptyView(t *testing.T) {
+	for name, stmts := range map[string][]string{
+		"card_with_empty_text": {`root = Col([Card([Text()])])`},
+		"col_with_dropped_chart": {
+			`root = Col([chart])`,
+			`chart = Chart("spiral", [{month: "Jan", cost: 1}], "month", ["cost"], "money")`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := validateStatementCandidate(statementCandidate(t, oneSource, stmts), nil)
+			assertValidationCode(t, err, "EMPTY_VIEW")
+		})
+	}
+}
+
+func TestIncrementalUpdateSyntaxFilteringSurvivesLineShift(t *testing.T) {
+	baseBatch := []string{
+		`lead = Text("One line")`,
+		`legacy = myHelper("old")`,
+		`root = Col([lead, legacy])`,
+	}
+	baseRaw := statementCandidate(t, oneSource, baseBatch)
+	base, err := readStatementBase(string(baseRaw), []string{"lead"})
+	if err != nil {
+		t.Fatalf("readStatementBase: %v", err)
+	}
+	multilineLead := "lead = Col([\n  Text(\"Line 1\"),\n  Text(\"Line 2\"),\n  Text(\"Line 3\")\n])"
+	updatedRaw := statementCandidate(t, oneSource, baseBatch, []string{multilineLead})
+	if _, err := validateStatementCandidate(updatedRaw, base); err != nil {
+		t.Fatalf("expected untouched base syntax issue on shifted line to be filtered, got %v", err)
 	}
 }

@@ -18,6 +18,9 @@ func TestCanonicalizeStatementProgramZeroTouchOnValidPrograms(t *testing.T) {
 		"$name = \"x\"\nobj = {name: \"literal\"}\nroot = Col([Text(obj.name), Title(text: $name, size: \"md\")])",
 		"root = Col([\n  Card([\n    Text(\"Line 1\"),\n    Text(\"Line 2\")\n  ])\n])",
 		"root = Col([Text(\"valid\", \"xl\")])",
+		"$v = 1\nb = [\n  $v = $value\n]\nroot = Col([Text(\"ok\")])",
+		"$v = 1\nb = [\n$v = $value\n]\nroot = Col([Text(\"ok\")])",
+		"a = Text(\"hello\\\n\")\nroot = Col([a])",
 	}
 
 	for i, src := range validPrograms {
@@ -83,6 +86,24 @@ func TestCanonicalizeStatementProgramEOLCloseDelimiter(t *testing.T) {
 		got, changes := CanonicalizeStatementProgram(raw)
 		if got != raw || len(changes) != 0 {
 			t.Fatalf("depth > 4 must remain untouched, got %q changes %+v", got, changes)
+		}
+	})
+
+	t.Run("backslash_before_newline_in_string_matches_lexer", func(t *testing.T) {
+		closedSrc := "a = Text(\"hello\\\n\")\nroot = Col([a])"
+		spansClosed, anyUnclosed, anyMismatch, anyInStr := isolateCanonicalStatementsWithFlags(closedSrc)
+		if anyUnclosed || anyMismatch || anyInStr || len(spansClosed) != 2 {
+			t.Fatalf("closed string with backslash before newline misparsed: spans=%+v unclosed=%v mismatch=%v inStr=%v", spansClosed, anyUnclosed, anyMismatch, anyInStr)
+		}
+		got, changes := CanonicalizeStatementProgram(closedSrc)
+		if got != closedSrc || len(changes) != 0 {
+			t.Fatalf("valid backslash-before-newline string must not be mutated: got=%q changes=%+v", got, changes)
+		}
+
+		unclosedCall := "a = Text(\"hello\\\n\"\nroot = Col([a])"
+		spansOpen, _, _, openInStr := isolateCanonicalStatementsWithFlags(unclosedCall)
+		if openInStr || len(spansOpen) != 2 || spansOpen[0].inStr || string(spansOpen[0].unclosed) != "(" {
+			t.Fatalf("expected string closed and '(' unclosed on statement a, got spans=%+v inStr=%v", spansOpen, openInStr)
 		}
 	})
 }
@@ -192,6 +213,24 @@ func TestCanonicalizeStatementProgramDeclaredStateDollarTypo(t *testing.T) {
 		}
 		if len(changes) != 2 {
 			t.Fatalf("expected 2 changes, got %+v", changes)
+		}
+	})
+
+	t.Run("reordered_named_args_in_each_and_where_preserve_loop_var", func(t *testing.T) {
+		rawClean := "$r = \"outer\"\nrows = [{name: \"Ada\", v: 1}]\nshown = @Where(predicate: r.v > 0, list: rows, varName: \"r\")\nroot = Col([Text($r), Col(@Each(array: shown, template: Text(r.name), varName: \"r\"))])"
+		gotClean, changesClean := CanonicalizeStatementProgram(rawClean)
+		if gotClean != rawClean || len(changesClean) != 0 {
+			t.Fatalf("reordered named loop args must not mutate loop var: got=%q changes=%+v", gotClean, changesClean)
+		}
+
+		rawWithTypo := "$r = \"outer\"\n$tag = \"vip\"\nrows = [{name: \"Ada\", v: 1}]\nshown = @Where(predicate: r.v > 0 && tag != \"\", list: rows, varName: \"r\")\nroot = Col([Text($r), Col(@Each(array: shown, template: Text(r.name + \" \" + tag), varName: \"r\"))])"
+		gotTypo, changesTypo := CanonicalizeStatementProgram(rawWithTypo)
+		wantTypo := "$r = \"outer\"\n$tag = \"vip\"\nrows = [{name: \"Ada\", v: 1}]\nshown = @Where(predicate: r.v > 0 && $tag != \"\", list: rows, varName: \"r\")\nroot = Col([Text($r), Col(@Each(array: shown, template: Text(r.name + \" \" + $tag), varName: \"r\"))])"
+		if gotTypo != wantTypo {
+			t.Fatalf("got:\n%s\nwant:\n%s", gotTypo, wantTypo)
+		}
+		if len(changesTypo) != 2 {
+			t.Fatalf("expected 2 changes for tag only, got %+v", changesTypo)
 		}
 	})
 
@@ -315,6 +354,95 @@ func TestCanonicalizeA2UICandidatePreservesEnvelopeFields(t *testing.T) {
 		out, changes, changed := CanonicalizeA2UICandidate(in)
 		if changed || len(changes) != 0 || string(out) != string(in) {
 			t.Fatalf("v2 candidate must be untouched")
+		}
+	})
+
+	t.Run("updateComponents_with_base_preserves_base_statement_ref_sharing_state_name", func(t *testing.T) {
+		baseRaw := statementCandidate(t, oneSource, []string{
+			`lead = Text("Original summary")`,
+			`cost = Text("Old cost")`,
+			`root = Col([lead, cost])`,
+		})
+		base, err := readStatementBase(string(baseRaw), []string{"cost"})
+		if err != nil {
+			t.Fatalf("readStatementBase: %v", err)
+		}
+		updateJSON := []byte(refineUpdateJSON(
+			`$lead = "USD"`,
+			`cost = Col([lead, Text($lead)])`,
+		))
+		out, changes, changed := CanonicalizeA2UICandidateWithBase(updateJSON, base)
+		if changed || len(changes) != 0 || string(out) != string(updateJSON) {
+			t.Fatalf("expected 0 changes preserving base ref lead, got changed=%v changes=%+v out=%s", changed, changes, out)
+		}
+		if !strings.Contains(string(out), `Col([lead, Text($lead)])`) {
+			t.Fatalf("lead reference was corrupted: %s", out)
+		}
+	})
+
+	t.Run("updateComponents_with_base_fixes_real_state_typo_while_keeping_base_ref", func(t *testing.T) {
+		baseRaw := statementCandidate(t, oneSource, []string{
+			`lead = Text("Original summary")`,
+			`cost = Text("Old cost")`,
+			`root = Col([lead, cost])`,
+		})
+		base, err := readStatementBase(string(baseRaw), []string{"cost"})
+		if err != nil {
+			t.Fatalf("readStatementBase: %v", err)
+		}
+		updateJSON := []byte(refineUpdateJSON(
+			`$lead = "USD"`,
+			`$currency = "EUR"`,
+			`cost = Col([lead, Text(currency), Text($lead)])`,
+		))
+		out, changes, changed := CanonicalizeA2UICandidateWithBase(updateJSON, base)
+		if !changed || len(changes) != 1 || changes[0].Kind != "declared-state-dollar-typo" {
+			t.Fatalf("expected 1 dollar-typo fix for currency only, got changed=%v changes=%+v out=%s", changed, changes, out)
+		}
+		if !strings.Contains(string(out), `Col([lead, Text($currency), Text($lead)])`) {
+			t.Fatalf("unexpected canonical update output: %s", out)
+		}
+	})
+
+	t.Run("updateComponents_improvement_never_bypasses_hardErrorsByStmt_on_no_root", func(t *testing.T) {
+		before := canonicalScore{
+			syntaxIssues: []openuilang.SyntaxIssue{
+				{Kind: openuilang.SyntaxUnclosedDelimiter, StatementID: "a"},
+				{Kind: openuilang.SyntaxSwallowedStatement, StatementID: "b"},
+			},
+			syntaxByKind: map[openuilang.SyntaxIssueKind]int{
+				openuilang.SyntaxUnclosedDelimiter:  1,
+				openuilang.SyntaxSwallowedStatement: 1,
+			},
+			hasNoRoot:        true,
+			hardErrorsByStmt: map[string]int{},
+			nonActionByStmt:  map[string]int{},
+		}
+		after := canonicalScore{
+			syntaxIssues:     nil,
+			syntaxByKind:     map[openuilang.SyntaxIssueKind]int{},
+			hasNoRoot:        false,
+			hardErrorsByStmt: map[string]int{"a": 1},
+			nonActionByStmt:  map[string]int{},
+		}
+		ch := CanonicalChange{Kind: "eol-close-delimiter", StatementID: "a"}
+		if isCanonicalImprovement(before, after, ch, true) {
+			t.Fatalf("updateComponents must never bypass hardErrorsByStmt because of before.hasNoRoot")
+		}
+	})
+
+	t.Run("giant_malformed_input_bounded_by_candidate_cap", func(t *testing.T) {
+		var b strings.Builder
+		for i := range 60 {
+			b.WriteString("s")
+			b.WriteString(strings.Repeat("a", 1))
+			b.WriteByte(byte('a' + i%26))
+			b.WriteString(" = Card([Row([Box([Text(\"bad\"\n")
+		}
+		b.WriteString("root = Col([Text(\"ok\")])")
+		got, _ := CanonicalizeStatementProgram(b.String())
+		if got == "" {
+			t.Fatalf("expected non-empty output")
 		}
 	})
 }

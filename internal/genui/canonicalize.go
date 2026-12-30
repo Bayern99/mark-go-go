@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	maxCanonicalPasses   = 8
-	maxCanonicalEOLDepth = 4
-	maxCanonicalBytes    = MaxViewBytes
+	maxCanonicalPasses            = 8
+	maxCanonicalEOLDepth          = 4
+	maxCanonicalCandidatesPerPass = 24
+	maxCanonicalBytes             = MaxViewBytes
 )
 
 type CanonicalChange struct {
@@ -414,7 +415,64 @@ func matchingCloser(c byte) byte {
 	return 0
 }
 
+func canonStateAssignClosesStack(lines []canonicalLine, fromIdx int, initStack []byte, srcLen int) bool {
+	simStack := append([]byte(nil), initStack...)
+	var simInStr byte
+	simEsc := false
+	for j := fromIdx; j < len(lines); j++ {
+		ln := lines[j]
+		if j > fromIdx && simInStr == 0 && len(simStack) > 0 && !isCanonBlankOrComment(ln.text) {
+			if _, nextIsState, _, _, isAssign := parseCanonAssignHead(ln.text); isAssign && !nextIsState {
+				return false
+			}
+		}
+		s := ln.text
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if simEsc {
+				simEsc = false
+				continue
+			}
+			if simInStr != 0 {
+				if c == '\\' {
+					simEsc = true
+				} else if c == simInStr {
+					simInStr = 0
+				}
+				continue
+			}
+			if c == '#' || (c == '/' && i+1 < len(s) && s[i+1] == '/') {
+				break
+			}
+			switch c {
+			case '"', '\'':
+				simInStr = c
+			case '(', '[', '{':
+				simStack = append(simStack, c)
+			case ')', ']', '}':
+				want := matchingOpener(c)
+				if len(simStack) == 0 || simStack[len(simStack)-1] != want {
+					return false
+				}
+				simStack = simStack[:len(simStack)-1]
+			}
+		}
+		if simEsc && ln.end < srcLen {
+			simEsc = false
+		}
+		if simInStr == 0 && len(simStack) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func isolateCanonicalStatements(src string) []canonicalStmtSpan {
+	spans, _, _, _ := isolateCanonicalStatementsWithFlags(src)
+	return spans
+}
+
+func isolateCanonicalStatementsWithFlags(src string) ([]canonicalStmtSpan, bool, bool, bool) {
 	lines := splitCanonicalLines(src)
 	var out []canonicalStmtSpan
 
@@ -422,6 +480,9 @@ func isolateCanonicalStatements(src string) []canonicalStmtSpan {
 	var inStr byte
 	esc := false
 	ternary := 0
+	anyUnclosed := false
+	anyMismatch := false
+	anyInStr := false
 
 	inStmt := false
 	var cur canonicalStmtSpan
@@ -437,8 +498,15 @@ func isolateCanonicalStatements(src string) []canonicalStmtSpan {
 		cur.exprEnd = endByte
 		cur.endLine = endLine
 		cur.inStr = inStr != 0
+		if cur.inStr {
+			anyInStr = true
+		}
+		if cur.hadMismatch {
+			anyMismatch = true
+		}
 		if keepStack && len(stack) > 0 {
 			cur.unclosed = append([]byte(nil), stack...)
+			anyUnclosed = true
 		}
 		out = append(out, cur)
 		inStmt = false
@@ -477,6 +545,7 @@ func isolateCanonicalStatements(src string) []canonicalStmtSpan {
 			case ')', ']', '}':
 				want := matchingOpener(c)
 				if len(stack) == 0 {
+					anyMismatch = true
 					cur.hadMismatch = true
 					continue
 				}
@@ -484,6 +553,7 @@ func isolateCanonicalStatements(src string) []canonicalStmtSpan {
 					stack = stack[:len(stack)-1]
 					continue
 				}
+				anyMismatch = true
 				cur.hadMismatch = true
 				matchIdx := -1
 				for k := len(stack) - 2; k >= 0; k-- {
@@ -504,6 +574,9 @@ func isolateCanonicalStatements(src string) []canonicalStmtSpan {
 					ternary--
 				}
 			}
+		}
+		if esc && ln.end < len(src) {
+			esc = false
 		}
 		if lastCode > fromIdx {
 			cur.lastCodeLn = ln.num
@@ -528,7 +601,7 @@ func isolateCanonicalStatements(src string) []canonicalStmtSpan {
 			if isAssign {
 				if !nextIsState {
 					swallowed = true
-				} else if stack[len(stack)-1] != '(' || idStart <= curLead {
+				} else if idStart <= curLead && !canonStateAssignClosesStack(lines, idx, stack, len(src)) {
 					swallowed = true
 				}
 			}
@@ -617,7 +690,19 @@ func isolateCanonicalStatements(src string) []canonicalStmtSpan {
 		}
 		closeStmt(len(src), endLine, true)
 	}
-	return out
+	if len(stack) > 0 {
+		anyUnclosed = true
+	}
+	if inStr != 0 {
+		anyInStr = true
+	}
+	return out, anyUnclosed, anyMismatch, anyInStr
+}
+
+type canonicalContext struct {
+	baseText    string
+	baseDefined map[string]bool
+	isUpdate    bool
 }
 
 type canonicalScore struct {
@@ -635,13 +720,48 @@ type canonicalScore struct {
 	wiring            openuilang.WiringReport
 }
 
+func hasRealSyntaxIssues(src string, issues []openuilang.SyntaxIssue) bool {
+	if len(issues) == 0 {
+		return false
+	}
+	for _, iss := range issues {
+		switch iss.Kind {
+		case openuilang.SyntaxUnclosedDelimiter, openuilang.SyntaxMismatchedDelimiter:
+		case openuilang.SyntaxSwallowedStatement:
+			if !strings.HasPrefix(iss.Token, "$") {
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	spans, anyUnclosed, anyMismatch, anyInStr := isolateCanonicalStatementsWithFlags(src)
+	if anyUnclosed || anyMismatch || anyInStr {
+		return true
+	}
+	for _, sp := range spans {
+		if len(sp.unclosed) > 0 || sp.hadMismatch || sp.inStr {
+			return true
+		}
+	}
+	return false
+}
+
 func scoreCanonical(src string, lib *openuilang.Library) canonicalScore {
+	return scoreCanonicalWithContext(src, lib, canonicalContext{})
+}
+
+func scoreCanonicalWithContext(src string, lib *openuilang.Library, ctx canonicalContext) canonicalScore {
 	issues := openuilang.CheckSyntax(src)
 	byKind := make(map[openuilang.SyntaxIssueKind]int, len(issues))
 	for _, iss := range issues {
 		byKind[iss.Kind]++
 	}
-	prog := lib.Parse(src)
+	parseSrc := src
+	if ctx.baseText != "" {
+		parseSrc = ctx.baseText + "\n" + src
+	}
+	prog := lib.Parse(parseSrc)
 	wiring := prog.AnalyzeWiring()
 	hardErrors := 0
 	hardByStmt := map[string]int{}
@@ -651,7 +771,7 @@ func scoreCanonical(src string, lib *openuilang.Library) canonicalScore {
 		if e.Code == "parse-exception" {
 			hasParseEx = true
 		}
-		if e.Code == "no-root" {
+		if e.Code == "no-root" && e.Severity != "warning" {
 			hasNoRoot = true
 		}
 		if !e.Degraded && e.Severity != "warning" {
@@ -691,7 +811,7 @@ func scoreCanonical(src string, lib *openuilang.Library) canonicalScore {
 	}
 }
 
-func isCanonicalImprovement(before, after canonicalScore, change CanonicalChange) bool {
+func isCanonicalImprovement(before, after canonicalScore, change CanonicalChange, isUpdate bool) bool {
 	if len(after.syntaxIssues) > len(before.syntaxIssues) {
 		return false
 	}
@@ -717,7 +837,8 @@ func isCanonicalImprovement(before, after canonicalScore, change CanonicalChange
 		if after.nonActionByStmt[stmt] > before.nonActionByStmt[stmt] {
 			return false
 		}
-		if !before.hasNoRoot && after.hardErrorsByStmt[stmt] > before.hardErrorsByStmt[stmt] {
+		restoredRoot := !isUpdate && before.hasNoRoot && !after.hasNoRoot
+		if !restoredRoot && after.hardErrorsByStmt[stmt] > before.hardErrorsByStmt[stmt] {
 			return false
 		}
 		return true
@@ -752,6 +873,10 @@ type canonicalCandidate struct {
 }
 
 func CanonicalizeStatementProgram(raw string) (string, []CanonicalChange) {
+	return canonicalizeStatementProgramWithContext(raw, canonicalContext{})
+}
+
+func canonicalizeStatementProgramWithContext(raw string, ctx canonicalContext) (string, []CanonicalChange) {
 	if strings.TrimSpace(raw) == "" || len(raw) > maxCanonicalBytes {
 		return raw, nil
 	}
@@ -760,61 +885,53 @@ func CanonicalizeStatementProgram(raw string) (string, []CanonicalChange) {
 		return raw, nil
 	}
 	cur := raw
-	score := scoreCanonical(cur, lib)
-	if len(score.syntaxIssues) == 0 && !score.incomplete && score.unresolvedCount == 0 && score.hardParseErrors == 0 {
+	score := scoreCanonicalWithContext(cur, lib, ctx)
+	if !hasRealSyntaxIssues(cur, score.syntaxIssues) && !score.incomplete && score.unresolvedCount == 0 && score.hardParseErrors == 0 {
 		return raw, nil
 	}
 
 	var changes []CanonicalChange
 	for pass := 0; pass < maxCanonicalPasses; pass++ {
-		if len(score.syntaxIssues) == 0 && !score.incomplete && score.unresolvedCount == 0 {
+		realSyntax := hasRealSyntaxIssues(cur, score.syntaxIssues)
+		if !realSyntax && !score.incomplete && score.unresolvedCount == 0 {
 			break
 		}
 		applied := false
+		evaluated := 0
 
-		if len(score.syntaxIssues) > 0 {
-			for _, cand := range proposeExactArityCallCloses(cur, score) {
-				nextScore := scoreCanonical(cand.text, lib)
-				if isCanonicalImprovement(score, nextScore, cand.change) {
+		tryCandidates := func(cands []canonicalCandidate) bool {
+			for _, cand := range cands {
+				if evaluated >= maxCanonicalCandidatesPerPass {
+					return false
+				}
+				evaluated++
+				nextScore := scoreCanonicalWithContext(cand.text, lib, ctx)
+				if isCanonicalImprovement(score, nextScore, cand.change, ctx.isUpdate) {
 					cur = cand.text
 					score = nextScore
 					changes = append(changes, cand.change)
-					applied = true
-					break
+					return true
 				}
 			}
+			return false
+		}
+
+		if realSyntax {
+			applied = tryCandidates(proposeExactArityCallCloses(cur, score))
 		}
 		if applied {
 			continue
 		}
 
-		if len(score.syntaxIssues) > 0 || score.incomplete {
-			for _, cand := range proposeEOLCloseDelimiters(cur, score) {
-				nextScore := scoreCanonical(cand.text, lib)
-				if isCanonicalImprovement(score, nextScore, cand.change) {
-					cur = cand.text
-					score = nextScore
-					changes = append(changes, cand.change)
-					applied = true
-					break
-				}
-			}
+		if (realSyntax || score.incomplete) && evaluated < maxCanonicalCandidatesPerPass {
+			applied = tryCandidates(proposeEOLCloseDelimiters(cur, score))
 		}
 		if applied {
 			continue
 		}
 
-		if len(score.syntaxIssues) == 0 && score.unresolvedCount > 0 {
-			for _, cand := range proposeDeclaredStateDollarTypos(cur, score) {
-				nextScore := scoreCanonical(cand.text, lib)
-				if isCanonicalImprovement(score, nextScore, cand.change) {
-					cur = cand.text
-					score = nextScore
-					changes = append(changes, cand.change)
-					applied = true
-					break
-				}
-			}
+		if !realSyntax && score.unresolvedCount > 0 && evaluated < maxCanonicalCandidatesPerPass {
+			applied = tryCandidates(proposeDeclaredStateDollarTypos(cur, score, ctx))
 		}
 		if !applied {
 			break
@@ -1213,13 +1330,22 @@ var canonicalReservedNames = sync.OnceValue(func() map[string]bool {
 })
 
 type loopScopeFrame struct {
-	opener       byte
-	isLoopCall   bool
-	argIndex     int
-	inVarArg     bool
-	varFromNamed bool
-	varName      string
-	varActive    bool
+	opener     byte
+	isLoopCall bool
+	argIndex   int
+	curArgName string
+	atArgStart bool
+	varName    string
+}
+
+func (f loopScopeFrame) shadowsLoopVar(name string) bool {
+	if !f.isLoopCall || f.varName == "" || f.varName != name {
+		return false
+	}
+	if f.curArgName != "" {
+		return f.curArgName != "array" && f.curArgName != "list"
+	}
+	return f.argIndex >= 1
 }
 
 func unquoteCanonString(raw string) string {
@@ -1231,8 +1357,99 @@ func unquoteCanonString(raw string) string {
 		if json.Unmarshal([]byte(raw), &s) == nil {
 			return s
 		}
+		return raw[1 : len(raw)-1]
+	}
+	if raw[0] == '\'' {
+		body := raw[1 : len(raw)-1]
+		if !strings.ContainsRune(body, '\\') {
+			return body
+		}
+		var b strings.Builder
+		b.Grow(len(body))
+		for i := 0; i < len(body); i++ {
+			if body[i] == '\\' && i+1 < len(body) {
+				i++
+				switch body[i] {
+				case 'n':
+					b.WriteByte('\n')
+				case 't':
+					b.WriteByte('\t')
+				default:
+					b.WriteByte(body[i])
+				}
+				continue
+			}
+			b.WriteByte(body[i])
+		}
+		return b.String()
 	}
 	return raw[1 : len(raw)-1]
+}
+
+func extractLoopCallVarName(nonNL []canonicalToken, lparenIdx int) string {
+	depth := 0
+	argIndex := 0
+	atArgStart := true
+	inVarArg := false
+	posVarName := ""
+	namedVarName := ""
+	argIsNamed := false
+
+	for j := lparenIdx + 1; j < len(nonNL); j++ {
+		tok := nonNL[j]
+		switch tok.kind {
+		case cTokLParen, cTokLBrack, cTokLBrace:
+			depth++
+			atArgStart = false
+		case cTokRParen, cTokRBrack, cTokRBrace:
+			if depth == 0 {
+				if namedVarName != "" {
+					return namedVarName
+				}
+				return posVarName
+			}
+			depth--
+		case cTokComma:
+			if depth == 0 {
+				argIndex++
+				atArgStart = true
+				inVarArg = false
+				argIsNamed = false
+			}
+		default:
+			if depth != 0 {
+				continue
+			}
+			if atArgStart {
+				atArgStart = false
+				if tok.kind == cTokIdent && j+1 < len(nonNL) && nonNL[j+1].kind == cTokColon {
+					argIsNamed = true
+					if tok.text == "varName" {
+						inVarArg = true
+					}
+					j++
+					continue
+				}
+			}
+			if inVarArg && namedVarName == "" {
+				if tok.kind == cTokStr {
+					namedVarName = unquoteCanonString(tok.text)
+				} else if tok.kind == cTokIdent || tok.kind == cTokType {
+					namedVarName = tok.text
+				}
+			} else if !argIsNamed && argIndex == 1 && posVarName == "" {
+				if tok.kind == cTokStr {
+					posVarName = unquoteCanonString(tok.text)
+				} else if tok.kind == cTokIdent || tok.kind == cTokType {
+					posVarName = tok.text
+				}
+			}
+		}
+	}
+	if namedVarName != "" {
+		return namedVarName
+	}
+	return posVarName
 }
 
 func findBareStateTypoOffsets(stmtTokens []canonicalToken, target string) []canonicalToken {
@@ -1241,7 +1458,7 @@ func findBareStateTypoOffsets(stmtTokens []canonicalToken, target string) []cano
 
 	isShadowed := func(name string) bool {
 		for _, f := range stack {
-			if f.varActive && f.varName == name {
+			if f.shadowsLoopVar(name) {
 				return true
 			}
 		}
@@ -1255,7 +1472,8 @@ func findBareStateTypoOffsets(stmtTokens []canonicalToken, target string) []cano
 		}
 	}
 
-	for i, tok := range nonNL {
+	for i := 0; i < len(nonNL); i++ {
+		tok := nonNL[i]
 		var prev, next canonicalToken
 		if i > 0 {
 			prev = nonNL[i-1]
@@ -1266,11 +1484,24 @@ func findBareStateTypoOffsets(stmtTokens []canonicalToken, target string) []cano
 
 		switch tok.kind {
 		case cTokLParen:
+			if len(stack) > 0 {
+				stack[len(stack)-1].atArgStart = false
+			}
 			isLoop := prev.kind == cTokBuiltinCall && (prev.text == "Each" || prev.text == "Where")
-			stack = append(stack, loopScopeFrame{opener: '(', isLoopCall: isLoop})
+			varName := ""
+			if isLoop {
+				varName = extractLoopCallVarName(nonNL, i)
+			}
+			stack = append(stack, loopScopeFrame{opener: '(', isLoopCall: isLoop, atArgStart: true, varName: varName})
 		case cTokLBrack:
+			if len(stack) > 0 {
+				stack[len(stack)-1].atArgStart = false
+			}
 			stack = append(stack, loopScopeFrame{opener: '['})
 		case cTokLBrace:
+			if len(stack) > 0 {
+				stack[len(stack)-1].atArgStart = false
+			}
 			stack = append(stack, loopScopeFrame{opener: '{'})
 		case cTokRParen, cTokRBrack, cTokRBrace:
 			want := matchingOpener(tok.text[0])
@@ -1284,30 +1515,21 @@ func findBareStateTypoOffsets(stmtTokens []canonicalToken, target string) []cano
 			if len(stack) > 0 {
 				top := &stack[len(stack)-1]
 				top.argIndex++
-				top.inVarArg = false
-				if top.isLoopCall && top.varName != "" && (top.argIndex >= 2 || top.varFromNamed) {
-					top.varActive = true
-				}
+				top.curArgName = ""
+				top.atArgStart = true
 			}
 		default:
 			if len(stack) > 0 {
 				top := &stack[len(stack)-1]
-				if top.isLoopCall {
-					if tok.kind == cTokIdent && tok.text == "varName" && next.kind == cTokColon {
-						top.inVarArg = true
-						top.varFromNamed = true
+				if top.isLoopCall && top.atArgStart {
+					top.atArgStart = false
+					if tok.kind == cTokIdent && next.kind == cTokColon {
+						top.curArgName = tok.text
+						i++
 						continue
 					}
-					if top.argIndex == 1 || top.inVarArg {
-						if tok.kind == cTokStr && top.varName == "" {
-							top.varName = unquoteCanonString(tok.text)
-							continue
-						}
-						if (tok.kind == cTokIdent || tok.kind == cTokType) && top.varName == "" {
-							top.varName = tok.text
-							continue
-						}
-					}
+				} else {
+					top.atArgStart = false
 				}
 			}
 			if (tok.kind == cTokIdent || tok.kind == cTokType) && tok.text == target {
@@ -1330,7 +1552,7 @@ func findBareStateTypoOffsets(stmtTokens []canonicalToken, target string) []cano
 	return hits
 }
 
-func proposeDeclaredStateDollarTypos(src string, score canonicalScore) []canonicalCandidate {
+func proposeDeclaredStateDollarTypos(src string, score canonicalScore, ctx canonicalContext) []canonicalCandidate {
 	if len(score.wiring.UnresolvedRefs) == 0 || len(score.wiring.DeclaredState) == 0 {
 		return nil
 	}
@@ -1338,7 +1560,10 @@ func proposeDeclaredStateDollarTypos(src string, score canonicalScore) []canonic
 	for _, name := range score.wiring.DeclaredState {
 		declared[name] = true
 	}
-	definedStmts := map[string]bool{}
+	definedStmts := make(map[string]bool, len(ctx.baseDefined)+8)
+	for name := range ctx.baseDefined {
+		definedStmts[name] = true
+	}
 	for _, name := range openuilang.Names(src) {
 		definedStmts[name] = true
 	}
@@ -1450,6 +1675,10 @@ func splitCanonicalComponents(canonical string) []string {
 }
 
 func CanonicalizeA2UICandidate(rawJSON []byte) ([]byte, []CanonicalChange, bool) {
+	return CanonicalizeA2UICandidateWithBase(rawJSON, nil)
+}
+
+func CanonicalizeA2UICandidateWithBase(rawJSON []byte, base *BaseView) ([]byte, []CanonicalChange, bool) {
 	if len(rawJSON) == 0 || len(rawJSON) > maxCanonicalBytes {
 		return rawJSON, nil, false
 	}
@@ -1464,6 +1693,18 @@ func CanonicalizeA2UICandidate(rawJSON []byte) ([]byte, []CanonicalChange, bool)
 	var messages []json.RawMessage
 	if err := json.Unmarshal(rawA2UI, &messages); err != nil || len(messages) == 0 {
 		return rawJSON, nil, false
+	}
+
+	priorText := ""
+	priorDefined := map[string]bool{}
+	if base != nil && base.statements {
+		priorText = base.statementText()
+		for name := range base.existing {
+			priorDefined[name] = true
+		}
+		for _, name := range openuilang.Names(priorText) {
+			priorDefined[name] = true
+		}
 	}
 
 	var allChanges []CanonicalChange
@@ -1502,31 +1743,54 @@ func CanonicalizeA2UICandidate(rawJSON []byte) ([]byte, []CanonicalChange, bool)
 			continue
 		}
 		joined := strings.Join(comps, "\n")
-		canonical, changes := CanonicalizeStatementProgram(joined)
-		if len(changes) == 0 || canonical == joined {
-			continue
+		var ctx canonicalContext
+		if opKey == "updateComponents" {
+			ctx.isUpdate = true
+			if len(priorDefined) > 0 {
+				ctx.baseDefined = make(map[string]bool, len(priorDefined))
+				for name := range priorDefined {
+					ctx.baseDefined[name] = true
+				}
+			}
+			if priorText != "" && !hasRealSyntaxIssues(priorText, openuilang.CheckSyntax(priorText)) {
+				ctx.baseText = priorText
+			}
 		}
-		nextComps := splitCanonicalComponents(canonical)
-		if len(nextComps) == 0 {
-			continue
+		canonical, changes := canonicalizeStatementProgramWithContext(joined, ctx)
+		effectiveText := joined
+		if len(changes) > 0 && canonical != joined {
+			nextComps := splitCanonicalComponents(canonical)
+			if len(nextComps) > 0 {
+				if encodedComps, err := json.Marshal(nextComps); err == nil {
+					op["components"] = encodedComps
+					if encodedOp, err := json.Marshal(op); err == nil {
+						msg[opKey] = encodedOp
+						if encodedMsg, err := json.Marshal(msg); err == nil {
+							messages[idx] = encodedMsg
+							allChanges = append(allChanges, changes...)
+							modified = true
+							effectiveText = canonical
+						}
+					}
+				}
+			}
 		}
-		encodedComps, err := json.Marshal(nextComps)
-		if err != nil {
-			continue
+		if opKey == "createSurface" {
+			priorText = effectiveText
+			priorDefined = map[string]bool{}
+			for _, name := range openuilang.Names(effectiveText) {
+				priorDefined[name] = true
+			}
+		} else {
+			if priorText != "" {
+				priorText = openuilang.Overlay(priorText, effectiveText)
+			} else {
+				priorText = effectiveText
+			}
+			for _, name := range openuilang.Names(effectiveText) {
+				priorDefined[name] = true
+			}
 		}
-		op["components"] = encodedComps
-		encodedOp, err := json.Marshal(op)
-		if err != nil {
-			continue
-		}
-		msg[opKey] = encodedOp
-		encodedMsg, err := json.Marshal(msg)
-		if err != nil {
-			continue
-		}
-		messages[idx] = encodedMsg
-		allChanges = append(allChanges, changes...)
-		modified = true
 	}
 
 	if !modified {

@@ -1,7 +1,9 @@
 package genui
 
 import (
+	"context"
 	"fmt"
+	"math"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/genuikit"
+	"github.com/Bayern99/mark-go-go/internal/openuilang"
 )
 
 func runExecVerify(t *testing.T, stmts ...string) ([]DegradedProperty, ExecVerifyStats) {
@@ -40,21 +43,29 @@ func TestVerifyProgramExecutionDetectsRealRuntimeDefects(t *testing.T) {
 		}
 	})
 
-	t.Run("initial_and_branch_corrupt_text_nan_infinity_and_struct_leaks", func(t *testing.T) {
+	t.Run("initial_and_branch_corrupt_text_nan_infinity_and_pointer_leaks", func(t *testing.T) {
 		diags, _ := runExecVerify(t,
 			`badNan = Text("Ratio: " + ((1e308 * 10) - (1e308 * 10)))`,
+			`badNanMod = Text("Mod: " + ((1e308 * 10) % 1))`,
 			`badInf = Text("Rate: " + (1e308 * 10))`,
-			`badStruct = Text("Leaked &{foo 1}")`,
-			`badMap = Text("Map map[a:1]")`,
-			`root = Col([badNan, badInf, badStruct, badMap])`,
+			`badPtr = Text("Leaked &{[foo 1]}")`,
+			`root = Col([badNan, badNanMod, badInf, badPtr])`,
 		)
-		for _, stmt := range []string{"badNan", "badInf", "badStruct", "badMap"} {
+		for _, stmt := range []string{"badNan", "badNanMod", "badInf", "badPtr"} {
 			found := slices.ContainsFunc(diags, func(d DegradedProperty) bool {
 				return d.Statement == stmt && d.Component == "Runtime" && d.Property == "corrupt_text"
 			})
 			if !found {
 				t.Fatalf("missing Runtime.corrupt_text for %s in %+v", stmt, diags)
 			}
+		}
+
+		props := openuilang.NewObject()
+		props.Set("value", math.NaN())
+		props.Set("max", math.Inf(1))
+		snap := snapshotTree(&openuilang.Element{Type: "Slider", StatementID: "numEl", Props: props}, sourceCorruptLiterals{})
+		if len(snap.corrupt) != 2 {
+			t.Fatalf("expected 2 float64 NaN/Inf corrupt findings, got %+v", snap.corrupt)
 		}
 	})
 
@@ -125,6 +136,35 @@ func TestVerifyProgramExecutionDetectsRealRuntimeDefects(t *testing.T) {
 		}
 	})
 
+	t.Run("second_failing_set_on_already_touched_var_detected", func(t *testing.T) {
+		diags, _ := runExecVerify(t,
+			`$x = 0`,
+			`badMulti = Button("Run", Action([@Set($x, 1), @Set($x, 1e308 * 10)]))`,
+			`root = Col([badMulti, Text($x)])`,
+		)
+		found := slices.ContainsFunc(diags, func(d DegradedProperty) bool {
+			return d.Statement == "badMulti" && d.Component == "Runtime" && d.Property == "action_error"
+		})
+		if !found {
+			t.Fatalf("expected Runtime.action_error for failing second @Set on $x, got %+v", diags)
+		}
+	})
+
+	t.Run("unsafe_submit_when_required_checkbox_false_bypasses_validation", func(t *testing.T) {
+		diags, _ := runExecVerify(t,
+			`$agree = true`,
+			`$submitted = false`,
+			`form = Form([$agree == false ? Input("bypass", "Name", null, null, {required: true}) : Checkbox($agree, "Agree", false, {required: true}), Button("Save", @Submit(@Set($submitted, true)))])`,
+			`root = Col([form, Text($submitted)])`,
+		)
+		found := slices.ContainsFunc(diags, func(d DegradedProperty) bool {
+			return d.Component == "Runtime" && d.Property == "unsafe_submit"
+		})
+		if !found {
+			t.Fatalf("expected Runtime.unsafe_submit when Checkbox false triggers bypass, got %+v", diags)
+		}
+	})
+
 	t.Run("submit_valid_fill_triggers_hidden_crash", func(t *testing.T) {
 		diags, _ := runExecVerify(t,
 			`$name = ""`,
@@ -190,10 +230,73 @@ func TestVerifyProgramExecutionZeroFalsePositives(t *testing.T) {
 
 	t.Run("code_block_go_map_and_normal_words_zero_fp", func(t *testing.T) {
 		diags, _ := runExecVerify(t,
-			`root = Col([Text("Banana financial nanosecond overview"), Code("m := map[string]int{}; p := &{1}", "go")])`,
+			`root = Col([Text("Banana financial nanosecond overview"), Text("Limits Approaching Infinity"), Text("Use map[string]int and filter out NaN cells."), Code("m := map[string]int{}; p := &{[1]}", "go")])`,
 		)
 		if len(diags) != 0 {
 			t.Fatalf("normal prose and Go Code block must produce 0 diagnostics, got %+v", diags)
+		}
+	})
+
+	t.Run("prose_infinity_does_not_mask_computed_infinity_in_another_statement", func(t *testing.T) {
+		diags, _ := runExecVerify(t,
+			`prose = Text("Limits Approaching Infinity")`,
+			`calc = Text("Val: " + (1e308 * 10))`,
+			`root = Col([prose, calc])`,
+		)
+		hasCalc := slices.ContainsFunc(diags, func(d DegradedProperty) bool {
+			return d.Statement == "calc" && d.Component == "Runtime" && d.Property == "corrupt_text"
+		})
+		hasProse := slices.ContainsFunc(diags, func(d DegradedProperty) bool {
+			return d.Statement == "prose"
+		})
+		if !hasCalc || hasProse {
+			t.Fatalf("expected corrupt_text on calc only, got %+v", diags)
+		}
+	})
+
+	t.Run("read_in_content_controls_with_zero_initial_diff_produce_zero_no_effect_fp", func(t *testing.T) {
+		diags, _ := runExecVerify(t,
+			`$tab = "overview"`,
+			`$priority = "normal"`,
+			`$studentView = "summary"`,
+			`$viewMode = "compact"`,
+			`$log = []`,
+			`prioCtrl = Select($priority, ["low", "normal", "high"], "Priority")`,
+			`addBtn = Button("Add", @Set($log, @Append($log, $priority)))`,
+			`studentCtrl = SegmentedControl($studentView, ["summary", "rubric"])`,
+			`modeCtrl = Checkbox($viewMode, "Compact")`,
+			`tab1 = Col([Text("Overview"), Text("Logged: " + @Count($log))])`,
+			`tab2 = Col([Text($studentView == "summary" ? "Student summary" : "Student rubric")])`,
+			`root = Col([SegmentedControl($tab, ["overview", "students"]), prioCtrl, addBtn, studentCtrl, modeCtrl, $tab == "overview" ? tab1 : tab2, Box([Text("Mode")], $viewMode ? 1 : 2)])`,
+		)
+		if len(diags) != 0 {
+			t.Fatalf("wired controls with ReadInContent == true must produce 0 diagnostics, got %+v", diags)
+		}
+	})
+
+	t.Run("required_checkbox_in_valid_form_checks_true_and_zero_fp", func(t *testing.T) {
+		diags, _ := runExecVerify(t,
+			`$agree = false`,
+			`$saved = false`,
+			`form = Form([Checkbox($agree, "I agree", false, {required: true}), Button("Submit", @Submit(@Set($saved, $agree)))])`,
+			`root = Col([form, Text($saved ? "Done" : "Pending")])`,
+		)
+		if len(diags) != 0 {
+			t.Fatalf("required Checkbox in valid Form must produce 0 diagnostics, got %+v", diags)
+		}
+	})
+
+	t.Run("cancelled_context_aborts_cleanly", func(t *testing.T) {
+		lib, err := genuikit.Library()
+		if err != nil {
+			t.Fatalf("Library: %v", err)
+		}
+		prog := lib.Parse(realisticMultiTabDashboardProgram())
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		diags, stats := VerifyProgramExecutionContext(ctx, prog, lib)
+		if len(diags) != 0 || stats.ProbesRun != 0 {
+			t.Fatalf("expected immediate abort on cancelled ctx, got diags=%+v stats=%+v", diags, stats)
 		}
 	})
 

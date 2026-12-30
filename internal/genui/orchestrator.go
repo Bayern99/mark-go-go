@@ -19,6 +19,8 @@ const (
 	DefaultGenerationTimeout = 5 * time.Minute
 
 	statementPreviewInterval = 25 * time.Millisecond
+	maxObserveErrorRunes     = 200
+	maxObserveQuotedBytes    = 24
 )
 
 type Orchestrator struct {
@@ -235,7 +237,7 @@ func (o *Orchestrator) Run(parentCtx context.Context, progress func(GenerateProg
 				if len(best.report.Degraded) == 0 {
 					break
 				}
-			} else if !best.valid && len(repaired.rawOut) > 0 {
+			} else if !best.valid && !repaired.valid && len(repaired.rawOut) > 0 {
 				work = repaired
 			}
 		}
@@ -389,7 +391,13 @@ type evaluatedCandidate struct {
 
 func shouldAdoptRepair(best, cand evaluatedCandidate) bool {
 	if !best.valid {
-		return cand.valid
+		if !cand.valid {
+			return false
+		}
+		if best.report.InteractiveCount >= 3 && cand.report.InteractiveCount == 0 {
+			return false
+		}
+		return true
 	}
 	if !cand.valid {
 		return false
@@ -400,13 +408,88 @@ func shouldAdoptRepair(best, cand evaluatedCandidate) bool {
 	if cand.report.FormCount < best.report.FormCount {
 		return false
 	}
-	if best.report.InteractiveCount > 0 && cand.report.InteractiveCount < best.report.InteractiveCount-1 {
-		return false
-	}
 	if cand.report.NoActionButtonCount > best.report.NoActionButtonCount {
 		return false
 	}
+	if best.report.InteractiveCount > 0 {
+		if cand.report.InteractiveCount == 0 {
+			return false
+		}
+		maxDrop := max(1, best.report.InteractiveCount/3)
+		if cand.report.InteractiveCount < best.report.InteractiveCount-maxDrop {
+			return false
+		}
+	}
 	return true
+}
+
+func isSafeObservedToken(s string) bool {
+	if len(s) > maxObserveQuotedBytes {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c <= ' ' || c >= 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func sanitizeObservationError(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	var ge *GenError
+	if errors.As(err, &ge) && strings.TrimSpace(ge.Message) != "" {
+		msg = ge.Message
+	}
+	var b strings.Builder
+	b.Grow(min(len(msg), maxObserveErrorRunes+32))
+	for i := 0; i < len(msg); {
+		c := msg[i]
+		if c == '"' || c == '\'' {
+			quote := c
+			j := i + 1
+			closed := false
+			for j < len(msg) {
+				if msg[j] == '\\' && j+1 < len(msg) {
+					j += 2
+					continue
+				}
+				if msg[j] == quote {
+					closed = true
+					break
+				}
+				j++
+			}
+			if closed {
+				inner := msg[i+1 : j]
+				if isSafeObservedToken(inner) {
+					b.WriteString(msg[i : j+1])
+				} else {
+					b.WriteByte(quote)
+					b.WriteString("<redacted>")
+					b.WriteByte(quote)
+				}
+				i = j + 1
+				continue
+			}
+			b.WriteByte(quote)
+			b.WriteString("<redacted>")
+			b.WriteByte(quote)
+			break
+		}
+		if c == '\n' || c == '\r' || c == '\t' {
+			b.WriteByte(' ')
+		} else {
+			b.WriteByte(c)
+		}
+		i++
+	}
+	cleaned := strings.Join(strings.Fields(strings.ToValidUTF8(b.String(), "\uFFFD")), " ")
+	return CutRunes(cleaned, maxObserveErrorRunes)
 }
 
 func (r *orchestratorRun) evaluate(ctx context.Context, dir string) (out evaluatedCandidate) {
@@ -451,7 +534,7 @@ func (r *orchestratorRun) evaluate(ctx context.Context, dir string) (out evaluat
 	}
 
 	canonicalized := false
-	if canonicalData, changes, changed := CanonicalizeA2UICandidate(data); changed {
+	if canonicalData, changes, changed := CanonicalizeA2UICandidateWithBase(data, r.base); changed {
 		data = canonicalData
 		rawOut = append([]byte(nil), data...)
 		canonicalized = true
@@ -537,7 +620,7 @@ func (r *orchestratorRun) assembleAndValidate(ctx context.Context, sources map[s
 			validationErr = checkStatementStateCandidate(content, r.base)
 		}
 		if validationErr == nil && ctx.Err() == nil && r.orchestrator.MaxRepairAttempts > 0 && IsStatementView(content) {
-			if diagReport, diagErr := validateStatementCandidate(content, r.base); diagErr == nil {
+			if diagReport, diagErr := validateStatementCandidateContext(ctx, content, r.base); diagErr == nil {
 				report = diagReport
 			}
 		}
@@ -546,7 +629,7 @@ func (r *orchestratorRun) assembleAndValidate(ctx context.Context, sources map[s
 		return nil, CandidateReport{}, ErrCancelled
 	}
 	if validationErr != nil {
-		r.orchestrator.observe("validation.result", map[string]any{"ok": false, "error": validationErr.Error()})
+		r.orchestrator.observe("validation.result", map[string]any{"ok": false, "error": sanitizeObservationError(validationErr)})
 		var ge *GenError
 		if errors.As(validationErr, &ge) {
 			return content, report, r.outputError(ge.Message)

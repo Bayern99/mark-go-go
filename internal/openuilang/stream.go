@@ -98,7 +98,7 @@ func (s *Stream) result() (program *Program) {
 		if s.count == 0 {
 			return s.lib.emptyProgram(pending == "" || incomplete)
 		}
-		return s.lib.build(s.completed, incomplete, nil)
+		return s.lib.build(s.completed.clone(), incomplete, nil)
 	}
 	all := s.completed.clone()
 	partial := &partialRef{pending: map[*statement]bool{}}

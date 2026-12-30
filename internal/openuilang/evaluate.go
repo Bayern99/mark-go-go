@@ -18,6 +18,7 @@ const (
 	maxNonFiniteWork        = 100_000
 	maxPlainDataDepth       = 200
 	maxPlainDataWork        = 10_000
+	maxWhereItems           = 10_000
 )
 
 type evalFaults struct {
@@ -321,6 +322,9 @@ func (c *evalContext) call(n *node, withSchema bool) any {
 				return c.submitAction(n)
 			}
 			return c.customAction(n, def)
+		}
+		if c.lib.isWhereCall(n.name) {
+			return c.where(n)
 		}
 		return c.function(n, def)
 	}
@@ -628,11 +632,11 @@ func (c *evalContext) function(n *node, def *callDef) any {
 	return evalCtx.invokeFunction(n, def, fn, raw)
 }
 
-func substituteRef(n *node, name string, value *node) *node {
-	return substituteShared(n, name, value, map[*node]*node{})
+func substituteRef(lib *Library, n *node, name string, value *node) *node {
+	return substituteShared(lib, n, name, value, map[*node]*node{})
 }
 
-func substituteShared(n *node, name string, value *node, done map[*node]*node) (result *node) {
+func substituteShared(lib *Library, n *node, name string, value *node, done map[*node]*node) (result *node) {
 	if n == nil {
 		return nil
 	}
@@ -640,7 +644,7 @@ func substituteShared(n *node, name string, value *node, done map[*node]*node) (
 		return previous
 	}
 	defer func() { done[n] = result }()
-	sub := func(child *node) *node { return substituteShared(child, name, value, done) }
+	sub := func(child *node) *node { return substituteShared(lib, child, name, value, done) }
 	subAll := func(list []*node) ([]*node, bool) {
 		var next []*node
 		for i, item := range list {
@@ -735,7 +739,7 @@ func substituteShared(n *node, name string, value *node, done map[*node]*node) (
 		out.entries = entries
 		return &out
 	case kComp:
-		if n.name == "Each" && len(n.args) >= 3 && eachVarName(n.args[1]) == name {
+		if (n.name == "Each" || lib.isWhereCall(n.name)) && len(n.args) >= 3 && eachVarName(n.args[1]) == name {
 			next0 := sub(n.args[0])
 			if next0 == n.args[0] {
 				return n
@@ -800,6 +804,84 @@ func plainDataBounded(value any, depth int, work *int) bool {
 	return false
 }
 
+func (c *evalContext) where(n *node) any {
+	evalCtx := c.withFaults()
+	if len(n.args) < 3 {
+		detail := fmt.Sprintf("requires 3 arguments (list, varName, predicate), got %d", len(n.args))
+		evalCtx.reportError(fmt.Sprintf("@%s %s", n.name, detail))
+		evalCtx.recordFailure()
+		evalCtx.recordCallFailure(CallFailureMissingRequired, n.name, "", detail)
+		return nil
+	}
+	if len(n.args) > 3 {
+		detail := fmt.Sprintf("expects 3 arguments (list, varName, predicate), got %d", len(n.args))
+		evalCtx.reportError(fmt.Sprintf("@%s %s", n.name, detail))
+		evalCtx.recordFailure()
+		evalCtx.recordCallFailure(CallFailureTypeMismatch, n.name, "", detail)
+		return nil
+	}
+	name := eachVarName(n.args[1])
+	if strings.TrimSpace(name) == "" {
+		detail := "varName must be a non-empty variable name"
+		evalCtx.reportError(fmt.Sprintf("@%s %s", n.name, detail))
+		evalCtx.recordFailure()
+		evalCtx.recordCallFailure(CallFailureTypeMismatch, n.name, "/varName", detail)
+		return nil
+	}
+	beforeFailures := evalCtx.faults.failures
+	beforeReported := evalCtx.faults.reported
+	beforeHard := evalCtx.faults.hard()
+	rawList := evalCtx.evaluate(n.args[0], false)
+	if evalCtx.propagateFailure(n.name, beforeFailures, beforeReported) {
+		return nil
+	}
+	if evalCtx.faults.hard() > beforeHard {
+		evalCtx.recordFailure()
+		return nil
+	}
+	if isNullish(rawList) {
+		return []any{}
+	}
+	list, ok := rawList.([]any)
+	if !ok {
+		detail := fmt.Sprintf("expects an array, got %s", valueKind(rawList))
+		evalCtx.reportError(fmt.Sprintf("@%s %s", n.name, detail))
+		evalCtx.recordFailure()
+		evalCtx.recordCallFailure(CallFailureTypeMismatch, n.name, "/list", detail)
+		return nil
+	}
+	if len(list) > maxWhereItems {
+		detail := fmt.Sprintf("more than %d items", maxWhereItems)
+		evalCtx.reportError(fmt.Sprintf("@%s %s", n.name, detail))
+		evalCtx.recordFailure()
+		evalCtx.recordCallFailure(CallFailureEvalError, n.name, "/list", detail)
+		return nil
+	}
+	out := []any{}
+	for _, item := range list {
+		if evalCtx.budget != nil && *evalCtx.budget <= 0 {
+			evalCtx.recordAbort()
+			return nil
+		}
+		child := evalCtx.withLocal(name, item)
+		beforeIterFailures := child.faults.failures
+		beforeIterReported := child.faults.reported
+		beforeIterHard := child.faults.hard()
+		predVal := child.evaluate(n.args[2], false)
+		if child.faults.failures > beforeIterFailures || child.faults.hard() > beforeIterHard {
+			if child.faults.reported == beforeIterReported {
+				evalCtx.reportError(fmt.Sprintf("@%s failed while evaluating predicate", n.name))
+			}
+			evalCtx.recordFailure()
+			return nil
+		}
+		if truthy(predVal) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 func (c *evalContext) each(args []*node, withSchema bool) any {
 	if len(args) < 3 {
 		return []any{}
@@ -823,7 +905,7 @@ func (c *evalContext) each(args []*node, withSchema bool) any {
 	for i, item := range list {
 		template := args[2]
 		if plainData(item) {
-			template = substituteRef(template, name, literalNode(item))
+			template = substituteRef(c.lib, template, name, literalNode(item))
 		}
 		child := evalCtx.withLocal(name, item)
 		result := child.evaluate(template, withSchema)

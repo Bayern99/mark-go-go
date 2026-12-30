@@ -1,6 +1,9 @@
 package openuilang
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 type materializer struct {
 	issueSink
@@ -287,7 +290,103 @@ func (m *materializer) call(n *node, args []*node) *node {
 	return &node{k: kInvalid, failure: failure}
 }
 
+func actualNodeKind(n *node) string {
+	if n == nil {
+		return "null"
+	}
+	switch n.k {
+	case kStr:
+		if n.str == "" {
+			return "empty string"
+		}
+		return "blank string"
+	case kNum:
+		return "number"
+	case kBool:
+		return "boolean"
+	case kNull:
+		return "null"
+	case kArr:
+		return "array"
+	case kObj:
+		return "object"
+	case kStateRef:
+		return "state reference"
+	case kAssign:
+		return "binding"
+	default:
+		return "expression"
+	}
+}
+
+func (m *materializer) whereCall(n *node, scoped map[string]bool) *node {
+	def := m.lib.calls[n.name]
+	if len(n.args) < 3 {
+		path := "/predicate"
+		if len(n.args) == 0 {
+			path = "/list"
+		} else if len(n.args) == 1 {
+			path = "/varName"
+		}
+		sig := ""
+		if def != nil {
+			sig = paramsSignature(n.name, def.params)
+		}
+		m.required("missing-required", n.name, path, sig)
+		return &node{
+			k: kInvalid,
+			failure: &CallFailure{
+				Kind:        CallFailureMissingRequired,
+				Function:    n.name,
+				Path:        path,
+				StatementID: m.statement,
+				Detail:      fmt.Sprintf("requires 3 arguments (list, varName, predicate), got %d", len(n.args)),
+			},
+		}
+	}
+	if len(n.args) > 3 {
+		m.excess(n.name, 3, len(n.args))
+		return &node{
+			k: kInvalid,
+			failure: &CallFailure{
+				Kind:        CallFailureTypeMismatch,
+				Function:    n.name,
+				StatementID: m.statement,
+				Detail:      fmt.Sprintf("expects 3 arguments (list, varName, predicate), got %d", len(n.args)),
+			},
+		}
+	}
+	name := eachVarName(n.args[1])
+	if strings.TrimSpace(name) == "" {
+		m.mismatch(n.name, "/varName", "non-empty variable name", actualNodeKind(n.args[1]))
+		return &node{
+			k: kInvalid,
+			failure: &CallFailure{
+				Kind:        CallFailureTypeMismatch,
+				Function:    n.name,
+				Path:        "/varName",
+				StatementID: m.statement,
+				Detail:      "varName must be a non-empty variable name",
+			},
+		}
+	}
+	next := map[string]bool{name: true}
+	for key := range scoped {
+		next[key] = true
+	}
+	out := *n
+	out.args = []*node{
+		m.expr(n.args[0], scoped),
+		n.args[1],
+		m.expr(n.args[2], next),
+	}
+	return &out
+}
+
 func (m *materializer) lazyBuiltin(n *node, scoped map[string]bool) *node {
+	if m.lib.isWhereCall(n.name) {
+		return m.whereCall(n, scoped)
+	}
 	def := m.lib.calls[n.name]
 	if def == nil || def.kind != "function" || !def.lazy || len(n.args) < 3 {
 		return nil

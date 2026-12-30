@@ -34,6 +34,7 @@ type Library struct {
 	functions      map[string]Function
 	actionOnly     map[string]bool
 	submitActions  map[string]bool
+	whereFunctions map[string]bool
 }
 
 func builtinCall(kind string, lazy bool, names ...string) *callDef {
@@ -81,12 +82,13 @@ func LoadLibrary(spec []byte) (*Library, error) {
 		return nil, fmt.Errorf("library spec has no schema")
 	}
 	lib := &Library{
-		components:    map[string][]paramDef{},
-		calls:         map[string]*callDef{},
-		bindable:      map[string]map[string]bool{},
-		actionOnly:    map[string]bool{},
-		submitActions: map[string]bool{},
-		functions:     map[string]Function{},
+		components:     map[string][]paramDef{},
+		calls:          map[string]*callDef{},
+		bindable:       map[string]map[string]bool{},
+		actionOnly:     map[string]bool{},
+		submitActions:  map[string]bool{},
+		whereFunctions: map[string]bool{},
+		functions:      map[string]Function{},
 	}
 	lib.root, _ = top.Values["root"].(string)
 	for name, def := range builtinCalls {
@@ -176,6 +178,34 @@ func (l *Library) RegisterSubmitAction(name string) {
 			params: []paramDef{{name: "action", required: true, schema: NewObject()}},
 		}
 	}
+}
+
+func (l *Library) RegisterWhereFunction(name string) {
+	if l.whereFunctions == nil {
+		l.whereFunctions = map[string]bool{}
+	}
+	l.whereFunctions[name] = true
+	l.calls[name] = &callDef{
+		kind: "function",
+		lazy: true,
+		params: []paramDef{
+			{name: "list", required: true},
+			{name: "varName", required: true},
+			{name: "predicate", required: true},
+		},
+	}
+}
+
+func (l *Library) isWhereCall(name string) bool {
+	return l != nil && l.whereFunctions[name]
+}
+
+func (l *Library) isCatalogComponent(n *node) bool {
+	if l == nil || n == nil || n.k != kComp || n.fn || l.isRuntimeCall(n.name) {
+		return false
+	}
+	_, ok := l.components[n.name]
+	return ok
 }
 
 func (l *Library) isRuntimeCall(name string) bool {

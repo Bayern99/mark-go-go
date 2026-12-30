@@ -1011,7 +1011,7 @@ func (c *evalContext) evalActionEach(n *node, collectItems bool) actionListResul
 		}
 		template := n.args[2]
 		if plainData(item) {
-			template = substituteRef(template, name, literalNode(item))
+			template = substituteRef(c.lib, template, name, literalNode(item))
 		}
 		child := c.withLocal(name, item)
 		beforeIterAborted := child.faults.aborted

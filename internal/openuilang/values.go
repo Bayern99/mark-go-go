@@ -114,6 +114,26 @@ type ActionPlan struct {
 	skipped   bool
 }
 
+func (p *ActionPlan) Malformed() bool {
+	return p != nil && p.malformed
+}
+
+func (p *ActionPlan) Empty() bool {
+	return p != nil && p.empty
+}
+
+func (p *ActionPlan) HasToAssistant() bool {
+	if p == nil {
+		return false
+	}
+	for _, step := range p.Steps {
+		if step.Type == "continue_conversation" {
+			return true
+		}
+	}
+	return false
+}
+
 type undefinedValue struct{}
 
 var undefined = undefinedValue{}

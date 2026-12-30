@@ -52,6 +52,8 @@ type Program struct {
 	lib        *Library
 	Root       *Element
 	rootExpr   *node
+	entry      string
+	statements *statementSet
 	Incomplete bool
 	Unresolved []string
 	Orphans    []string
@@ -285,6 +287,8 @@ func (l *Library) build(statements *statementSet, incomplete bool, partial *part
 		}
 	}
 	program := l.emptyProgram(incomplete)
+	program.entry = entry
+	program.statements = statements
 	if entry != "" {
 		switch value := m.value(m.syms[entry]).(type) {
 		case *Element:

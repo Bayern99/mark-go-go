@@ -25,11 +25,28 @@ const (
 	maxAnonProblems  = 64
 )
 
+type problemValueKind uint8
+
+const (
+	problemValNil problemValueKind = iota
+	problemValString
+	problemValNumber
+	problemValBool
+	problemValOther
+)
+
+type problemValue struct {
+	kind problemValueKind
+	str  string
+	num  uint64
+	on   bool
+}
+
 type problemEntry struct {
-	scope    string
-	valueKey string
-	anon     bool
-	seq      uint64
+	scope string
+	value problemValue
+	anon  bool
+	seq   uint64
 }
 
 type press struct {
@@ -40,7 +57,6 @@ type press struct {
 type checkedField struct {
 	key       string
 	scope     string
-	valueKey  string
 	anon      bool
 	rules     any
 	value     any
@@ -138,51 +154,56 @@ func (b bound) problemKey() string {
 	return b.scope + "\x00" + b.kindKey() + "\x00anon:" + b.name + "\x00"
 }
 
-func fieldValueKey(value any) string {
+func hasValidationRules(rules any) bool {
+	spec, ok := rules.(*openuilang.Object)
+	return ok && len(spec.Keys) > 0
+}
+
+func problemValueOf(value any) problemValue {
 	switch v := value.(type) {
 	case nil:
-		return "nil"
+		return problemValue{kind: problemValNil}
 	case string:
-		return "s:" + v
+		return problemValue{kind: problemValString, str: v}
 	case float64:
-		return "n:" + strconv.FormatFloat(v, 'g', -1, 64)
-	case bool:
-		if v {
-			return "b:1"
+		if math.IsNaN(v) {
+			return problemValue{kind: problemValNumber, num: math.Float64bits(math.NaN())}
 		}
-		return "b:0"
+		if v == 0 {
+			return problemValue{kind: problemValNumber}
+		}
+		return problemValue{kind: problemValNumber, num: math.Float64bits(v)}
+	case bool:
+		return problemValue{kind: problemValBool, on: v}
 	default:
-		return fmt.Sprintf("o:%T:%v", value, value)
+		return problemValue{kind: problemValOther}
 	}
 }
 
-func fieldValueForValidation(e *openuilang.Element, b bound) (val any, valueKey string, isDate bool, supported bool) {
+func fieldValidationValue(e *openuilang.Element, b bound) (val any, isDate bool, supported bool) {
 	if e == nil {
-		return nil, "", false, false
+		return nil, false, false
 	}
 	switch e.Type {
 	case "Input", "TextArea":
-		v := b.get()
-		return v, fieldValueKey(v), false, true
+		return b.get(), false, true
 	case "Select", "RadioGroup":
-		v := words(b.get())
-		return v, fieldValueKey(v), false, true
+		return words(b.get()), false, true
 	case "DatePicker":
-		v := b.get()
-		return v, fieldValueKey(v), true, true
+		return b.get(), true, true
 	case "Checkbox":
 		var held any = ""
 		if b.get() == true {
 			held = true
 		}
-		return held, fieldValueKey(held), false, true
+		return held, false, true
 	default:
-		return nil, "", false, false
+		return nil, false, false
 	}
 }
 
 func validateElementField(e *openuilang.Element, p props, b bound) (string, bool) {
-	val, _, isDate, ok := fieldValueForValidation(e, b)
+	val, isDate, ok := fieldValidationValue(e, b)
 	if !ok {
 		return "", false
 	}
@@ -248,6 +269,9 @@ func (r *Reading) slotProblemFn(slot *slotState, prop, path, form, formScope str
 		if e == nil {
 			return ""
 		}
+		if e.Type != "DatePicker" && !hasValidationRules(p.value("rules")) {
+			return ""
+		}
 		b := r.bindScoped(e, p, prop, path, form, formScope)
 		stored, ok := r.problems[b.problemKey()]
 		if !ok || stored == "" {
@@ -265,12 +289,12 @@ func (b bound) left(rules, value any) {
 		return
 	}
 	key := b.problemKey()
-	if _, ok := rules.(*openuilang.Object); !ok {
+	if !hasValidationRules(rules) {
 		b.r.deleteProblem(key)
 		return
 	}
 	if problem := openuilang.ValidateField(value, rules); problem != "" {
-		b.r.setProblem(key, b.scope, problem, fieldValueKey(value), b.anonymousUnbound())
+		b.r.setProblem(key, b.scope, problem, problemValueOf(value), b.anonymousUnbound())
 	} else {
 		b.r.deleteProblem(key)
 	}
@@ -462,17 +486,21 @@ func (r *Reading) collectFormFields(targetForm, targetScope string) (out []check
 						prop = "checked"
 					}
 					b := r.bindScoped(v, p, prop, path, form, scope)
-					val, valueKey, isDate, _ := fieldValueForValidation(v, b)
+					rules := p.value("rules")
+					isDate := v.Type == "DatePicker"
+					var val any
+					if isDate || hasValidationRules(rules) {
+						val, isDate, _ = fieldValidationValue(v, b)
+					}
 					out = append(out, checkedField{
-						key:      b.problemKey(),
-						scope:    scope,
-						valueKey: valueKey,
-						anon:     b.anonymousUnbound(),
-						rules:    p.value("rules"),
-						value:    val,
-						date:     isDate,
-						low:      p.text("min"),
-						high:     p.text("max"),
+						key:   b.problemKey(),
+						scope: scope,
+						anon:  b.anonymousUnbound(),
+						rules: rules,
+						value: val,
+						date:  isDate,
+						low:   p.text("min"),
+						high:  p.text("max"),
 					})
 				}
 			}
@@ -615,7 +643,7 @@ func (r *Reading) targetResetSeq(field bound) uint64 {
 	return r.resetSeq[field.binding.Target]
 }
 
-func (r *Reading) setProblem(key, scope, message, valueKey string, anon bool) {
+func (r *Reading) setProblem(key, scope, message string, value problemValue, anon bool) {
 	if r.problems == nil {
 		r.problems = map[string]string{}
 	}
@@ -625,10 +653,10 @@ func (r *Reading) setProblem(key, scope, message, valueKey string, anon bool) {
 	r.problemSeq++
 	r.problems[key] = message
 	r.problemMeta[key] = problemEntry{
-		scope:    scope,
-		valueKey: valueKey,
-		anon:     anon,
-		seq:      r.problemSeq,
+		scope: scope,
+		value: value,
+		anon:  anon,
+		seq:   r.problemSeq,
 	}
 	if anon {
 		anonCount := 0
@@ -701,7 +729,11 @@ func (r *Reading) reconcileProblems() bool {
 				continue
 			}
 			st := seen[field.key]
-			if meta, ok := r.problemMeta[field.key]; ok && meta.valueKey != field.valueKey {
+			if !field.date && !hasValidationRules(field.rules) {
+				seen[field.key] = st
+				continue
+			}
+			if meta, ok := r.problemMeta[field.key]; ok && meta.value != problemValueOf(field.value) {
 				st.valueChanged = true
 			} else if st.problem == "" {
 				var problem string
@@ -750,7 +782,7 @@ func (r *Reading) valid(form, scope string) bool {
 		var problem string
 		if field.date {
 			problem = validateDateField(field.value, field.low, field.high, field.rules)
-		} else {
+		} else if hasValidationRules(field.rules) {
 			problem = openuilang.ValidateField(field.value, field.rules)
 		}
 		if problem != "" {
@@ -758,7 +790,7 @@ func (r *Reading) valid(form, scope string) bool {
 			if fieldScope == "" {
 				fieldScope = problemScope
 			}
-			r.setProblem(field.key, fieldScope, problem, field.valueKey, field.anon)
+			r.setProblem(field.key, fieldScope, problem, problemValueOf(field.value), field.anon)
 			failed[field.key] = true
 			ok = false
 		}

@@ -262,8 +262,9 @@ func checkCalculationFailures(library *openuilang.Library, batches [][]string, c
 }
 
 type submitIssue struct {
-	statement string
-	message   string
+	statement      string
+	message        string
+	budgetExceeded bool
 }
 
 type submitSliceKey struct {
@@ -271,29 +272,124 @@ type submitSliceKey struct {
 	len int
 }
 
-type submitVisit struct {
-	el     *openuilang.Element
-	inForm bool
-	owner  string
-}
-
-type submitObjVisit struct {
-	obj    *openuilang.Object
-	inForm bool
-	owner  string
-}
-
-type submitSliceVisit struct {
-	slice  submitSliceKey
-	inForm bool
-	owner  string
-}
+type submitEdgeKind uint8
 
 const (
-	submitVisitActive uint8 = 1
-	submitVisitClean  uint8 = 2
-	submitVisitSubmit uint8 = 3
+	submitEdgeNode    submitEdgeKind = 0
+	submitEdgeInvalid submitEdgeKind = 1
+	submitEdgeSubmit  submitEdgeKind = 2
 )
+
+type submitEdge struct {
+	kind   submitEdgeKind
+	target int
+}
+
+type submitGraphNode struct {
+	value      any
+	ownStmt    string
+	isForm     bool
+	hasInvalid bool
+	hasSubmit  bool
+	edges      []submitEdge
+	parents    []int
+}
+
+const maxSubmitWalkWork = 200_000
+
+func isSubmitIdentStart(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'
+}
+
+func isSubmitIdentPart(c byte) bool {
+	return isSubmitIdentStart(c) || c >= '0' && c <= '9'
+}
+
+func statementMayCallSubmit(stmt string) bool {
+	if !strings.Contains(stmt, "Submit") {
+		return false
+	}
+	n := len(stmt)
+	for i := 0; i < n; {
+		c := stmt[i]
+		if c == '"' || c == '\'' {
+			quote := c
+			i++
+			closed := false
+			for i < n {
+				if stmt[i] == '\\' {
+					i += 2
+					continue
+				}
+				if stmt[i] == quote {
+					i++
+					closed = true
+					break
+				}
+				i++
+			}
+			if !closed {
+				return true
+			}
+			continue
+		}
+		if c == '#' || (c == '/' && i+1 < n && stmt[i+1] == '/') {
+			for i < n && stmt[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if c == '$' && i+1 < n && isSubmitIdentStart(stmt[i+1]) {
+			i += 2
+			for i < n && isSubmitIdentPart(stmt[i]) {
+				i++
+			}
+			continue
+		}
+		if c == '@' && i+1 < n && isSubmitIdentStart(stmt[i+1]) {
+			i++
+		}
+		if isSubmitIdentStart(stmt[i]) {
+			start := i
+			i++
+			for i < n && isSubmitIdentPart(stmt[i]) {
+				i++
+			}
+			if stmt[start:i] == "Submit" {
+				j := i
+				for j < n {
+					switch stmt[j] {
+					case ' ', '\t', '\r', '\n':
+						j++
+					case '#':
+						for j < n && stmt[j] != '\n' {
+							j++
+						}
+					case '/':
+						if j+1 < n && stmt[j+1] == '/' {
+							for j < n && stmt[j] != '\n' {
+								j++
+							}
+						} else {
+							j = n + 1
+						}
+					default:
+						if stmt[j] == '(' {
+							return true
+						}
+						j = n + 1
+					}
+				}
+				if j == n {
+					return true
+				}
+			}
+			continue
+		}
+		i++
+	}
+	return false
+}
 
 func batchesMayHaveSubmit(batches [][]string, program *openuilang.Program) bool {
 	if program != nil {
@@ -305,7 +401,7 @@ func batchesMayHaveSubmit(batches [][]string, program *openuilang.Program) bool 
 	}
 	for _, batch := range batches {
 		for _, stmt := range batch {
-			if strings.Contains(stmt, "Submit") {
+			if statementMayCallSubmit(stmt) {
 				return true
 			}
 		}
@@ -313,19 +409,68 @@ func batchesMayHaveSubmit(batches [][]string, program *openuilang.Program) bool 
 	return false
 }
 
+func submitContainerKey(value any) (any, bool) {
+	switch v := value.(type) {
+	case *openuilang.Element:
+		if v == nil || v.Props == nil || len(v.Props.Keys) == 0 {
+			return nil, false
+		}
+		return v, true
+	case *openuilang.Object:
+		if v == nil || len(v.Keys) == 0 {
+			return nil, false
+		}
+		return v, true
+	case []any:
+		if len(v) == 0 {
+			return nil, false
+		}
+		return submitSliceKey{ptr: reflect.ValueOf(v).Pointer(), len: len(v)}, true
+	}
+	return nil, false
+}
+
+func eachSubmitChild(value any, visit func(any) bool) bool {
+	switch v := value.(type) {
+	case *openuilang.Element:
+		if v.Props != nil {
+			return visit(v.Props)
+		}
+	case *openuilang.Object:
+		for _, k := range v.Keys {
+			if !visit(v.Values[k]) {
+				return false
+			}
+		}
+	case []any:
+		for _, item := range v {
+			if !visit(item) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func collectSubmitIssues(program *openuilang.Program, root *openuilang.Element) []submitIssue {
 	var issues []submitIssue
 	seenIssue := map[submitIssue]bool{}
 	invalidByStmt := map[string]bool{}
-	add := func(stmt, msg string) {
+	add := func(stmt, msg string, budget bool) {
 		if stmt == "" {
 			stmt = "root"
 		}
-		item := submitIssue{statement: stmt, message: msg}
+		item := submitIssue{statement: stmt, message: msg, budgetExceeded: budget}
 		if !seenIssue[item] {
 			seenIssue[item] = true
 			issues = append(issues, item)
 		}
+	}
+	addBudget := func(stmt string) {
+		if stmt == "" {
+			stmt = "root"
+		}
+		add(stmt, fmt.Sprintf("@Submit validation in %s exceeded the traversal budget and could not verify all submit actions.", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes))), true)
 	}
 	if program != nil {
 		for _, err := range program.Errors {
@@ -337,151 +482,263 @@ func collectSubmitIssues(program *openuilang.Program, root *openuilang.Element) 
 				stmt = "root"
 			}
 			invalidByStmt[stmt] = true
-			add(stmt, fmt.Sprintf("@Submit in %s: %s.", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes)), err.Message))
+			add(stmt, fmt.Sprintf("@Submit in %s: %s.", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes)), err.Message), false)
 		}
 	}
-	seenEl := map[submitVisit]uint8{}
-	seenObj := map[submitObjVisit]uint8{}
-	seenSlice := map[submitSliceVisit]uint8{}
-	cleanEl := map[*openuilang.Element]bool{}
-	cleanObj := map[*openuilang.Object]bool{}
-	cleanSlice := map[submitSliceKey]bool{}
+	if root == nil {
+		return issues
+	}
 
-	var walk func(value any, inForm bool, owner string, depth int) (bool, bool)
-	walk = func(value any, inForm bool, owner string, depth int) (bool, bool) {
-		if depth > 256 {
-			return false, false
+	rootStmt := "root"
+	if root.StatementID != "" {
+		rootStmt = root.StatementID
+	}
+
+	nodeIndex := map[any]int{}
+	var nodes []submitGraphNode
+	var childStamp []int
+	work := 0
+	budgetExceeded := false
+
+	chargeWork := func() bool {
+		work++
+		if work > maxSubmitWalkWork {
+			budgetExceeded = true
+			return false
 		}
-		switch v := value.(type) {
-		case *openuilang.ActionPlan:
-			if v == nil {
-				return false, true
+		return true
+	}
+
+	internNode := func(value any) (int, bool, bool) {
+		key, ok := submitContainerKey(value)
+		if !ok {
+			return -1, false, true
+		}
+		if id, exists := nodeIndex[key]; exists {
+			return id, true, true
+		}
+		if !chargeWork() {
+			return -1, false, false
+		}
+		id := len(nodes)
+		nodeIndex[key] = id
+		node := submitGraphNode{value: value}
+		if el, isEl := value.(*openuilang.Element); isEl {
+			node.ownStmt = el.StatementID
+			node.isForm = el.Type == "Form"
+		}
+		nodes = append(nodes, node)
+		childStamp = append(childStamp, 0)
+		return id, true, true
+	}
+
+	rootID, ok, withinBudget := internNode(root)
+	if !withinBudget {
+		addBudget(rootStmt)
+		return issues
+	}
+	if !ok {
+		return issues
+	}
+
+	var invalidSeeds, submitSeeds []int
+	for id := 0; id < len(nodes) && !budgetExceeded; id++ {
+		stamp := id + 1
+		eachSubmitChild(nodes[id].value, func(child any) bool {
+			if !chargeWork() {
+				return false
 			}
-			stmt := owner
+			if plan, isPlan := child.(*openuilang.ActionPlan); isPlan {
+				if plan == nil {
+					return true
+				}
+				if plan.Invalid {
+					if !nodes[id].hasInvalid {
+						nodes[id].hasInvalid = true
+						nodes[id].edges = append(nodes[id].edges, submitEdge{kind: submitEdgeInvalid})
+						invalidSeeds = append(invalidSeeds, id)
+					}
+				} else if plan.Submit {
+					if !nodes[id].hasSubmit {
+						nodes[id].hasSubmit = true
+						nodes[id].edges = append(nodes[id].edges, submitEdge{kind: submitEdgeSubmit})
+						submitSeeds = append(submitSeeds, id)
+					}
+				}
+				return true
+			}
+			childID, isContainer, ok := internNode(child)
+			if !ok {
+				return false
+			}
+			if !isContainer || childID == id {
+				return true
+			}
+			if childStamp[childID] != stamp {
+				childStamp[childID] = stamp
+				nodes[id].edges = append(nodes[id].edges, submitEdge{kind: submitEdgeNode, target: childID})
+				nodes[childID].parents = append(nodes[childID].parents, id)
+			}
+			return true
+		})
+	}
+	if budgetExceeded {
+		addBudget(rootStmt)
+		return issues
+	}
+	if len(invalidSeeds) == 0 && len(submitSeeds) == 0 {
+		return issues
+	}
+
+	propagateReverse := func(seeds []int, allowNode func(int) bool, propagateFrom func(int) bool) []bool {
+		if len(seeds) == 0 {
+			return nil
+		}
+		marked := make([]bool, len(nodes))
+		queue := make([]int, 0, len(seeds))
+		for _, id := range seeds {
+			if allowNode(id) && !marked[id] {
+				marked[id] = true
+				queue = append(queue, id)
+			}
+		}
+		for head := 0; head < len(queue); head++ {
+			cur := queue[head]
+			if !propagateFrom(cur) {
+				continue
+			}
+			for _, parent := range nodes[cur].parents {
+				if allowNode(parent) && !marked[parent] {
+					marked[parent] = true
+					queue = append(queue, parent)
+				}
+			}
+		}
+		return marked
+	}
+
+	always := func(int) bool { return true }
+	nonForm := func(id int) bool { return !nodes[id].isForm }
+	noOwnStmt := func(id int) bool { return nodes[id].ownStmt == "" }
+
+	reachesInvalid := propagateReverse(invalidSeeds, always, always)
+	reachesOutsideSubmit := propagateReverse(submitSeeds, nonForm, always)
+	usesOwnerInvalid := propagateReverse(invalidSeeds, always, noOwnStmt)
+	usesOwnerOutside := propagateReverse(submitSeeds, nonForm, noOwnStmt)
+
+	hasBit := func(bits []bool, id int) bool {
+		return bits != nil && bits[id]
+	}
+
+	type submitState struct {
+		node   int
+		inForm bool
+		owner  string
+	}
+	type submitFrame struct {
+		state   submitState
+		edgeIdx int
+	}
+
+	makeState := func(id int, inForm bool, owner string) (submitState, bool) {
+		node := &nodes[id]
+		nextInForm := inForm || node.isForm
+		if nextInForm {
+			if !hasBit(reachesInvalid, id) {
+				return submitState{}, false
+			}
+		} else {
+			if !hasBit(reachesInvalid, id) && !hasBit(reachesOutsideSubmit, id) {
+				return submitState{}, false
+			}
+		}
+		nextOwner := owner
+		if node.ownStmt != "" {
+			nextOwner = node.ownStmt
+		}
+		if !hasBit(usesOwnerInvalid, id) && (nextInForm || !hasBit(usesOwnerOutside, id)) {
+			nextOwner = ""
+		}
+		return submitState{node: id, inForm: nextInForm, owner: nextOwner}, true
+	}
+
+	startState, relevant := makeState(rootID, false, rootStmt)
+	if !relevant {
+		return issues
+	}
+
+	seenState := map[submitState]bool{}
+	filtered := make([]bool, len(nodes))
+	var stack []submitFrame
+
+	pushState := func(state submitState) bool {
+		if seenState[state] {
+			return true
+		}
+		if !chargeWork() {
+			return false
+		}
+		seenState[state] = true
+		if !filtered[state.node] {
+			filtered[state.node] = true
+			edges := nodes[state.node].edges
+			kept := edges[:0]
+			for _, e := range edges {
+				if e.kind != submitEdgeNode || hasBit(reachesInvalid, e.target) || hasBit(reachesOutsideSubmit, e.target) {
+					kept = append(kept, e)
+				}
+			}
+			nodes[state.node].edges = kept
+		}
+		stack = append(stack, submitFrame{state: state})
+		return true
+	}
+
+	if !pushState(startState) {
+		addBudget(rootStmt)
+		return issues
+	}
+
+	for len(stack) > 0 {
+		frame := &stack[len(stack)-1]
+		edges := nodes[frame.state.node].edges
+		if frame.edgeIdx >= len(edges) {
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		edge := edges[frame.edgeIdx]
+		frame.edgeIdx++
+		if !chargeWork() {
+			addBudget(rootStmt)
+			return issues
+		}
+		switch edge.kind {
+		case submitEdgeInvalid:
+			stmt := frame.state.owner
 			if stmt == "" {
 				stmt = "root"
 			}
-			if v.Invalid {
-				if !invalidByStmt[stmt] {
-					add(stmt, fmt.Sprintf("@Submit in %s requires a valid action such as @Set(...) or Action([...]).", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes))))
+			if !invalidByStmt[stmt] {
+				add(stmt, fmt.Sprintf("@Submit in %s requires a valid action such as @Set(...) or Action([...]).", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes))), false)
+			}
+		case submitEdgeSubmit:
+			if !frame.state.inForm {
+				stmt := frame.state.owner
+				if stmt == "" {
+					stmt = "root"
 				}
-				return true, true
+				add(stmt, fmt.Sprintf("@Submit in %s must be inside a Form.", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes))), false)
 			}
-			if v.Submit {
-				if !inForm {
-					add(stmt, fmt.Sprintf("@Submit in %s must be inside a Form.", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes))))
-				}
-				return true, true
+		case submitEdgeNode:
+			nextState, ok := makeState(edge.target, frame.state.inForm, frame.state.owner)
+			if !ok {
+				continue
 			}
-			return false, true
-		case []any:
-			if len(v) == 0 {
-				return false, true
+			if !pushState(nextState) {
+				addBudget(rootStmt)
+				return issues
 			}
-			sk := submitSliceKey{ptr: reflect.ValueOf(v).Pointer(), len: len(v)}
-			if cleanSlice[sk] {
-				return false, true
-			}
-			key := submitSliceVisit{slice: sk, inForm: inForm, owner: owner}
-			switch seenSlice[key] {
-			case submitVisitActive:
-				return false, false
-			case submitVisitClean:
-				return false, true
-			case submitVisitSubmit:
-				return true, true
-			}
-			seenSlice[key] = submitVisitActive
-			foundSubmit, complete := false, true
-			for _, item := range v {
-				sub, ok := walk(item, inForm, owner, depth+1)
-				if sub {
-					foundSubmit = true
-				}
-				if !ok {
-					complete = false
-				}
-			}
-			if foundSubmit {
-				seenSlice[key] = submitVisitSubmit
-			} else {
-				seenSlice[key] = submitVisitClean
-				if complete {
-					cleanSlice[sk] = true
-				}
-			}
-			return foundSubmit, complete
-		case *openuilang.Object:
-			if v == nil || len(v.Keys) == 0 {
-				return false, true
-			}
-			if cleanObj[v] {
-				return false, true
-			}
-			key := submitObjVisit{obj: v, inForm: inForm, owner: owner}
-			switch seenObj[key] {
-			case submitVisitActive:
-				return false, false
-			case submitVisitClean:
-				return false, true
-			case submitVisitSubmit:
-				return true, true
-			}
-			seenObj[key] = submitVisitActive
-			foundSubmit, complete := false, true
-			for _, k := range v.Keys {
-				sub, ok := walk(v.Values[k], inForm, owner, depth+1)
-				if sub {
-					foundSubmit = true
-				}
-				if !ok {
-					complete = false
-				}
-			}
-			if foundSubmit {
-				seenObj[key] = submitVisitSubmit
-			} else {
-				seenObj[key] = submitVisitClean
-				if complete {
-					cleanObj[v] = true
-				}
-			}
-			return foundSubmit, complete
-		case *openuilang.Element:
-			if v == nil {
-				return false, true
-			}
-			if cleanEl[v] {
-				return false, true
-			}
-			if v.StatementID != "" {
-				owner = v.StatementID
-			}
-			key := submitVisit{el: v, inForm: inForm, owner: owner}
-			switch seenEl[key] {
-			case submitVisitActive:
-				return false, false
-			case submitVisitClean:
-				return false, true
-			case submitVisitSubmit:
-				return true, true
-			}
-			seenEl[key] = submitVisitActive
-			foundSubmit, complete := walk(v.Props, inForm || v.Type == "Form", owner, depth+1)
-			if foundSubmit {
-				seenEl[key] = submitVisitSubmit
-			} else {
-				seenEl[key] = submitVisitClean
-				if complete {
-					cleanEl[v] = true
-				}
-			}
-			return foundSubmit, complete
 		}
-		return false, true
-	}
-	if root != nil {
-		walk(root, false, "root", 0)
 	}
 	return issues
 }
@@ -517,7 +774,7 @@ func checkSubmitActions(library *openuilang.Library, batches [][]string, program
 		}
 		var active []submitIssue
 		for _, issue := range issues {
-			if !touched[issue.statement] && baseSet[issue] {
+			if !issue.budgetExceeded && !touched[issue.statement] && baseSet[issue] {
 				continue
 			}
 			active = append(active, issue)

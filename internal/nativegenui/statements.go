@@ -2048,6 +2048,9 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 			if !ignorePositionalZeroBoxSize(p, items) {
 				if w, ok := widthAttr(p.value("width")); ok {
 					attrs = append(attrs, w)
+					if !at.tableCell {
+						attrs = append(attrs, mygostyle.MaxWidth(mygostyle.Percent(100)))
+					}
 				}
 				if h, ok := heightAttr(p.value("height")); ok {
 					attrs = append(attrs, h)
@@ -2567,6 +2570,9 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		if !ignorePositionalZeroBoxSize(p, items) {
 			if w, ok := widthAttr(p.value("width")); ok {
 				box.Style(w)
+				if !at.tableCell {
+					box.Style(mygostyle.MaxWidth(mygostyle.Percent(100)))
+				}
 			}
 			if h, ok := heightAttr(p.value("height")); ok {
 				box.Style(h)

@@ -526,3 +526,20 @@ func TestPopoverButtonAndIconButtonTriggersOpenAndRunContentActions(t *testing.T
 		t.Fatalf("Popover(Pressable(..., null)) did not open:\n%s", texts(tt))
 	}
 }
+
+func TestFixedWidthBoxClampsToNarrowViewport(t *testing.T) {
+	stmts := []string{
+		`$u = ""`,
+		`root = Col([Box([Form([Input($u, "Username", "text", "Enter name", {required: true}), Button("Sign In", @Submit(@Set($u, "ok")), block: true)])], width: 460, padding: 4, border: true)])`,
+	}
+	narrow := shownSized(t, statementView(t, stmts...), 380, 900)
+	assertInViewport(t, "Username", accessBounds(t, narrow, "Username, required"), 380, 80)
+	assertInViewport(t, "Sign In", accessBounds(t, narrow, "Sign In"), 380, 80)
+
+	wide := shownSized(t, statementView(t, stmts...), 720, 900)
+	wideBtn := accessBounds(t, wide, "Sign In")
+	assertInViewport(t, "Sign In", wideBtn, 720, 80)
+	if wideBtn.W < 380 {
+		t.Fatalf("expected fixed width 460 Box to stay near 460px on 720px viewport, got button width %.1f", wideBtn.W)
+	}
+}

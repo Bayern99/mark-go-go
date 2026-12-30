@@ -127,6 +127,56 @@ root = Col(@Each(items, "p", portrait(p)))`
 			t.Fatalf("Program.SyntaxIssues() expected SyntaxSwallowedStatement, got %+v", issues)
 		}
 	})
+
+	t.Run("unindented_state_decl_after_abrupt_unclosed_call_still_swallowed", func(t *testing.T) {
+		cases := []string{
+			"a = Col([Text(\"x\")\n$b = 1",
+			"a = Col([Text(\"x\")\n$b = 1\nroot = Col([a, Text($b)])",
+		}
+		for _, src := range cases {
+			issues := CheckSyntax(src)
+			if !hasIssueKind(issues, SyntaxUnclosedDelimiter) {
+				t.Errorf("%q: expected SyntaxUnclosedDelimiter, got %+v", src, issues)
+			}
+			foundSwallowed := false
+			for _, iss := range issues {
+				if iss.Kind == SyntaxSwallowedStatement && iss.StatementID == "$b" {
+					foundSwallowed = true
+				}
+			}
+			if !foundSwallowed {
+				t.Errorf("%q: expected SyntaxSwallowedStatement for $b, got %+v", src, issues)
+			}
+		}
+	})
+
+	t.Run("escaped_quote_on_same_line_still_flags_unclosed_string", func(t *testing.T) {
+		issues := CheckSyntax("a = Text(\"hello\\\"")
+		if !hasIssueKind(issues, SyntaxUnclosedString) {
+			t.Fatalf("expected SyntaxUnclosedString, got %+v", issues)
+		}
+	})
+
+	t.Run("string_tokens_do_not_leak_prose_into_syntax_errors", func(t *testing.T) {
+		secret := "CONFIDENTIAL_DOCUMENT_PROSE_NEVER_LEAK_INTO_DIAGNOSTICS_987654321"
+		cases := []string{
+			`"` + secret + `"`,
+			`root = Col([Text("ok") "` + secret + `"])`,
+			`root = Text("ok") "` + secret + `"`,
+		}
+		for _, src := range cases {
+			issues := CheckSyntax(src)
+			if len(issues) == 0 {
+				t.Fatalf("%q: expected syntax issue", src)
+			}
+			for _, iss := range issues {
+				if strings.Contains(iss.Token, "CONFIDENTIAL") || strings.Contains(iss.Message, "CONFIDENTIAL") ||
+					strings.Contains(iss.Token, "NEVER_LEAK") || strings.Contains(iss.Message, "NEVER_LEAK") {
+					t.Fatalf("syntax issue leaked string literal prose: %+v", iss)
+				}
+			}
+		}
+	})
 }
 
 func TestCheckSyntaxValidProgramsHaveZeroIssues(t *testing.T) {
@@ -180,6 +230,44 @@ emailInput = Input(
   "Email"
 )
 root = Col([emailInput, Text($email)])`,
+		},
+		{
+			name: "multiline_assign_binding_inside_array",
+			src: `$v = ""
+root = Col([Text($v)])
+b = [
+  $v = $value
+]`,
+		},
+		{
+			name: "multiline_unindented_assign_binding_inside_call",
+			src: `$v = ""
+root = Col([Input(
+$v = @Trim($value),
+label: "Name"
+), Text($v)])`,
+		},
+		{
+			name: "multiline_unindented_assign_binding_after_comma_before_closer",
+			src: `$v = ""
+root = Col([Input(
+label: "Name",
+$v = @Trim($value)
+), Text($v)])`,
+		},
+		{
+			name: "multiline_assign_binding_after_ternary_operator",
+			src: `$v = ""
+$ok = true
+root = Col([Input(
+$ok ?
+$v = @Trim($value) :
+$v = $value
+), Text($v)])`,
+		},
+		{
+			name: "backslash_before_newline_in_multiline_strings",
+			src:  "a = Text(\"line1\\\n\")\nb = Text('line2\\\n')\nc = Text(\"line3\\\r\n\")\nd = Text(\"line4\\\\\n\")\nroot = Col([a, b, c, d])",
 		},
 		{
 			name: "comments_and_multiline_string",
@@ -242,6 +330,11 @@ root = Col([panel, Text(@Count(rows))])`
 	}
 	if stmts[0].Raw != `$tab = "overview"` {
 		t.Fatalf("stmts[0].Raw = %q", stmts[0].Raw)
+	}
+
+	escStmts := SplitTopLevelLines("a = Text(\"line1\\\n\")\nroot = Col([a])")
+	if len(escStmts) != 2 || escStmts[0].ID != "a" || escStmts[1].ID != "root" {
+		t.Fatalf("SplitTopLevelLines backslash-newline unexpected: %+v", escStmts)
 	}
 }
 

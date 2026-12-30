@@ -167,6 +167,52 @@ func nextNonBlankStartsWithQuestion(lines []lineSpan, fromIdx int) bool {
 	return false
 }
 
+func nextNonBlankStartsWithCloser(lines []lineSpan, fromIdx int) bool {
+	for j := fromIdx; j < len(lines); j++ {
+		if isBlankOrCommentLine(lines[j].text) {
+			continue
+		}
+		_, c := firstNonSpaceByte(lines[j].text)
+		return c == ')' || c == ']' || c == '}'
+	}
+	return false
+}
+
+func assignLineEndsWithComma(s string, fromIdx int) bool {
+	var str byte
+	escaped := false
+	lastCode := byte(0)
+	for i := fromIdx; i < len(s); i++ {
+		c := s[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if str != 0 {
+			if c == '\\' {
+				escaped = true
+			} else if c == str {
+				str = 0
+				lastCode = c
+			}
+			continue
+		}
+		if c == '#' || (c == '/' && i+1 < len(s) && s[i+1] == '/') {
+			break
+		}
+		if c == ' ' || c == '\t' || c == '\r' {
+			continue
+		}
+		if c == '"' || c == '\'' {
+			str = c
+			lastCode = c
+			continue
+		}
+		lastCode = c
+	}
+	return str == 0 && lastCode == ','
+}
+
 func SplitTopLevelLines(text string) []TopLevelStatement {
 	src := stripFences(text)
 	if strings.TrimSpace(src) == "" {
@@ -267,6 +313,7 @@ func scanLineDelims(s string, inStr *byte, esc *bool, depth, ternary *int) {
 			}
 		}
 	}
+	*esc = false
 }
 
 type delimFrame struct {
@@ -305,6 +352,7 @@ func CheckSyntax(text string) []SyntaxIssue {
 	var strStmtID string
 	esc := false
 	ternary := 0
+	prevLineEndsCont := false
 
 	var stmts []isolatedStmt
 	inStmt := false
@@ -350,11 +398,22 @@ func CheckSyntax(text string) []SyntaxIssue {
 					esc = true
 				} else if c == inStr {
 					inStr = 0
+					prevLineEndsCont = false
 				}
 				continue
 			}
 			if c == '#' || (c == '/' && i+1 < len(s) && s[i+1] == '/') {
 				return
+			}
+			if c != ' ' && c != '\t' && c != '\r' {
+				switch c {
+				case '(', '[', '{', ',', '?', ':', '&', '|', '+', '-', '*', '/', '%', '<', '>', '!':
+					prevLineEndsCont = true
+				case '=':
+					prevLineEndsCont = i > fromIdx && (s[i-1] == '=' || s[i-1] == '!' || s[i-1] == '<' || s[i-1] == '>')
+				default:
+					prevLineEndsCont = false
+				}
 			}
 			absOffset := line.start + i
 			col := i + 1
@@ -420,6 +479,7 @@ func CheckSyntax(text string) []SyntaxIssue {
 				}
 			}
 		}
+		esc = false
 	}
 
 	for idx, ln := range lines {
@@ -441,8 +501,12 @@ func CheckSyntax(text string) []SyntaxIssue {
 			if isAssign {
 				if !nextIsState {
 					swallowed = true
-				} else if stack[len(stack)-1].opener != '(' || idStart <= curStmtLead {
-					swallowed = true
+				} else {
+					indented := idStart > curStmtLead
+					continued := prevLineEndsCont || assignLineEndsWithComma(ln.text, eqIdx+1) || nextNonBlankStartsWithCloser(lines, idx+1)
+					if !continued && !indented {
+						swallowed = true
+					}
 				}
 			}
 			if swallowed {
@@ -483,6 +547,7 @@ func CheckSyntax(text string) []SyntaxIssue {
 				curStmtLead = idStart
 				curEqOffset = ln.start + eqIdx
 				curExprStart = ln.start + eqIdx + 1
+				prevLineEndsCont = false
 				scanBody(ln, eqIdx+1)
 				if inStr == 0 && len(stack) == 0 && ternary == 0 && !nextNonBlankStartsWithQuestion(lines, idx+1) {
 					closeStmt(ln.end)
@@ -527,6 +592,7 @@ func CheckSyntax(text string) []SyntaxIssue {
 			curStmtLead = idStart
 			curEqOffset = ln.start + eqIdx
 			curExprStart = ln.start + eqIdx + 1
+			prevLineEndsCont = false
 			scanBody(ln, eqIdx+1)
 			if inStr == 0 && len(stack) == 0 && ternary == 0 && !nextNonBlankStartsWithQuestion(lines, idx+1) {
 				closeStmt(ln.end)
@@ -711,7 +777,7 @@ func tokenDisplay(tok token) string {
 	case tPercent:
 		return "%"
 	case tStr:
-		return jsonText(tok.s)
+		return "string literal"
 	case tNum:
 		return numberString(tok.n)
 	case tTrue:

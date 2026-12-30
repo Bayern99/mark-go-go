@@ -543,3 +543,93 @@ func TestFixedWidthBoxClampsToNarrowViewport(t *testing.T) {
 		t.Fatalf("expected fixed width 460 Box to stay near 460px on 720px viewport, got button width %.1f", wideBtn.W)
 	}
 }
+
+func TestPositionalZeroFlexBoxWithStaticTextKeepsNonZeroBounds(t *testing.T) {
+	cases := []struct {
+		name       string
+		statements []string
+	}{
+		{
+			name: "vertical Col with positional zero flex KPI Box",
+			statements: []string{
+				`kpi = Box([Title("KPI"), Text("42")], "col", 1, 2, "surface", "md", true, 0, 0, 1)`,
+				`decor = Box([], "col", 0, 0, "border", 0, false, 0, 0, 1)`,
+				`root = Col([kpi, decor])`,
+			},
+		},
+		{
+			name: "horizontal Row with two positional zero flex KPI Boxes",
+			statements: []string{
+				`kpiA = Box([Title("KPI"), Text("42")], "col", 1, 2, "surface", "md", true, 0, 0, 1)`,
+				`kpiB = Box([Title("Latency"), Text("18ms")], "col", 1, 2, "surface", "md", true, 0, 0, 1)`,
+				`root = Col([Row([kpiA, kpiB], 2)])`,
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		for _, width := range []int{720, 380} {
+			t.Run(tc.name+"/"+strconv.Itoa(width), func(t *testing.T) {
+				tt := shownSized(t, statementView(t, tc.statements...), width, 900)
+				kpiBox, ok := tt.Find("KPI")
+				if !ok || kpiBox.W <= 0 || kpiBox.H <= 0 {
+					t.Fatalf("width %d: KPI title missing or collapsed: ok=%v box=%+v", width, ok, kpiBox)
+				}
+				valBox, ok := tt.Find("42")
+				if !ok || valBox.W <= 0 || valBox.H <= 0 {
+					t.Fatalf("width %d: 42 text missing or collapsed: ok=%v box=%+v", width, ok, valBox)
+				}
+			})
+		}
+	}
+}
+
+func TestFieldsInsideCenteredBoxOrStartAlignedColKeepUsableWidth(t *testing.T) {
+	cases := []struct {
+		name       string
+		statements []string
+		fields     []string
+	}{
+		{
+			name: "Input and controls inside Box align center width 560",
+			statements: []string{
+				`$name = ""`,
+				`$bio = ""`,
+				`$role = "dev"`,
+				`$due = "2026-06-15"`,
+				`$score = 50`,
+				`root = Col([Box([Input($name, "Email", "text", "you@example.com"), TextArea($bio, "Bio"), Select($role, [{value: "dev", label: "Dev"}, {value: "ops", label: "Ops"}], "Role"), DatePicker($due, "Due"), Slider($score, 0, 100, 1, "Score")], gap: 2, padding: 3, background: "surface", radius: "md", border: true, width: 560, align: "center")])`,
+			},
+			fields: []string{"Email", "Bio", "Role", "Due", "Score"},
+		},
+		{
+			name: "Form inside Box align center width 560",
+			statements: []string{
+				`$name = ""`,
+				`$done = false`,
+				`root = Col([Box([Form([Input($name, "Email", "text", "you@example.com", {required: true}), Button("Submit", @Submit(@Set($done, true)))])], gap: 2, padding: 3, background: "surface", radius: "md", border: true, width: 560, align: "center"), Text($done)])`,
+			},
+			fields: []string{"Email, required"},
+		},
+		{
+			name: "Input inside Col align start",
+			statements: []string{
+				`$name = ""`,
+				`root = Col([Col([Input($name, "Email", "text", "you@example.com")], 2, "start")])`,
+			},
+			fields: []string{"Email"},
+		},
+	}
+
+	for _, tc := range cases {
+		for _, width := range []int{720, 380} {
+			t.Run(tc.name+"/"+strconv.Itoa(width), func(t *testing.T) {
+				tt := shownSized(t, statementView(t, tc.statements...), width, 900)
+				for _, field := range tc.fields {
+					bounds := accessBounds(t, tt, field)
+					assertInViewport(t, field, bounds, width, 200)
+				}
+			})
+		}
+	}
+}

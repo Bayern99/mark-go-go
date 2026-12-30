@@ -1048,7 +1048,7 @@ func (r *Reading) fieldRequiredMark() {
 
 func rowFieldLayoutAttr(at place) s.Attr {
 	if !at.row {
-		return s.MinWidth(0)
+		return s.Of(s.MinWidth(0), s.AlignSelf(s.Stretch), s.Width(s.Percent(100)))
 	}
 	if at.tableCell {
 		return s.Of(s.Grow(1), s.Basis(rowFieldBasis), s.MinWidth(0), s.MaxWidth(s.Percent(100)))
@@ -1257,6 +1257,8 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			} else {
 				form.Style(s.Grow(1), s.Basis(rowShare), s.MinWidth(rowFieldMinWidth), s.MaxWidth(s.Percent(100)))
 			}
+		} else {
+			form.Style(s.AlignSelf(s.Stretch), s.Width(s.Percent(100)))
 		}
 		form.Children(func() {
 			if slot.static {

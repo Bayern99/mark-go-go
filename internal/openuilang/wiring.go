@@ -102,8 +102,14 @@ type stateUsageAcc struct {
 }
 
 type formSubmitScan struct {
-	hasSubmit bool
-	targets   map[string]bool
+	hasSubmit     bool
+	hasLiveEffect bool
+	targets       map[string]bool
+}
+
+type actionTargetScan struct {
+	targets       map[string]bool
+	hasLiveEffect bool
 }
 
 type formSubtreeSummary struct {
@@ -112,6 +118,7 @@ type formSubtreeSummary struct {
 	inputCount        int
 	hasRules          bool
 	hasSubmit         bool
+	hasLiveEffect     bool
 }
 
 type recordedForm struct {
@@ -188,7 +195,7 @@ type wiringAnalyzer struct {
 	activeFormSummary    map[string]bool
 	stmtSubmitScan       map[string]formSubmitScan
 	activeSubmitScan     map[string]bool
-	stmtWriteTargets     map[string]map[string]bool
+	stmtWriteTargets     map[string]actionTargetScan
 	activeWriteTargets   map[string]bool
 }
 
@@ -233,7 +240,7 @@ func (p *Program) AnalyzeWiring() WiringReport {
 		activeFormSummary:    map[string]bool{},
 		stmtSubmitScan:       map[string]formSubmitScan{},
 		activeSubmitScan:     map[string]bool{},
-		stmtWriteTargets:     map[string]map[string]bool{},
+		stmtWriteTargets:     map[string]actionTargetScan{},
 		activeWriteTargets:   map[string]bool{},
 	}
 
@@ -1266,7 +1273,7 @@ func (a *wiringAnalyzer) walkComponent(n *node, stmtID string, scoped map[string
 			hasResolvedAction = true
 			if actionArg != nil && actionArg.k != kNull {
 				actionTargets = a.walkActionExpr(actionArg, stmtID, scoped, false).targets
-				if (n.name == "Button" || n.name == "IconButton") && a.isConditionalNullAction(actionArg, scoped, map[string]bool{}) {
+				if n.name == "Button" && paramIndex(params, "disabled") >= 0 && a.isConditionalNullAction(actionArg, scoped, map[string]bool{}) {
 					disabledArg, hasDisabled := resolveCallArg(n, params, "disabled")
 					if !hasDisabled || disabledArg == nil || disabledArg.k == kNull {
 						a.addCondNullButton(ConditionalNullActionButton{
@@ -2018,11 +2025,13 @@ func (a *wiringAnalyzer) finalizeForms(report *WiringReport) {
 		if rf.summary == nil {
 			continue
 		}
-		liveSubmit := false
-		for target := range rf.summary.submitTargets {
-			if acc := a.usage[target]; acc != nil && acc.readInContent {
-				liveSubmit = true
-				break
+		liveSubmit := rf.summary.hasLiveEffect
+		if !liveSubmit {
+			for target := range rf.summary.submitTargets {
+				if acc := a.usage[target]; acc != nil && acc.readInContent {
+					liveSubmit = true
+					break
+				}
 			}
 		}
 		if liveSubmit {
@@ -2052,6 +2061,9 @@ func (a *wiringAnalyzer) mergeFormSummary(dst, src *formSubtreeSummary) *formSub
 	}
 	if src.hasSubmit {
 		dst.hasSubmit = true
+	}
+	if src.hasLiveEffect {
+		dst.hasLiveEffect = true
 	}
 	if len(src.boundEditableVars) > 0 {
 		dst.boundEditableVars = a.mergeSet(dst.boundEditableVars, src.boundEditableVars)
@@ -2161,6 +2173,9 @@ func (a *wiringAnalyzer) collectFormSubtree(n *node, scoped map[string]bool) *fo
 							out = &formSubtreeSummary{}
 						}
 						out.hasSubmit = true
+						if sub.hasLiveEffect {
+							out.hasLiveEffect = true
+						}
 						if len(sub.targets) > 0 {
 							out.submitTargets = a.mergeSet(out.submitTargets, sub.targets)
 						}
@@ -2252,6 +2267,19 @@ func (a *wiringAnalyzer) mergeSubmitScan(dst, src formSubmitScan) formSubmitScan
 	if src.hasSubmit {
 		dst.hasSubmit = true
 	}
+	if src.hasLiveEffect {
+		dst.hasLiveEffect = true
+	}
+	if len(src.targets) > 0 {
+		dst.targets = a.mergeSet(dst.targets, src.targets)
+	}
+	return dst
+}
+
+func (a *wiringAnalyzer) mergeActionTargetScan(dst, src actionTargetScan) actionTargetScan {
+	if src.hasLiveEffect {
+		dst.hasLiveEffect = true
+	}
 	if len(src.targets) > 0 {
 		dst.targets = a.mergeSet(dst.targets, src.targets)
 	}
@@ -2303,7 +2331,9 @@ func (a *wiringAnalyzer) collectSubmitInAction(n *node, scoped map[string]bool) 
 			res := formSubmitScan{hasSubmit: true}
 			args, ok := resolveDefArgs(n, a.callDefFor(n.name))
 			if ok && len(args) == 1 {
-				res.targets = a.collectActionWriteTargets(args[0], scoped)
+				scan := a.collectActionWriteTargets(args[0], scoped)
+				res.targets = scan.targets
+				res.hasLiveEffect = scan.hasLiveEffect
 			}
 			return res
 		}
@@ -2337,23 +2367,23 @@ func (a *wiringAnalyzer) collectSubmitInAction(n *node, scoped map[string]bool) 
 	return formSubmitScan{}
 }
 
-func (a *wiringAnalyzer) collectActionWriteTargets(n *node, scoped map[string]bool) map[string]bool {
+func (a *wiringAnalyzer) collectActionWriteTargets(n *node, scoped map[string]bool) actionTargetScan {
 	if n == nil || n.k == kNull || !a.step() {
-		return nil
+		return actionTargetScan{}
 	}
 	switch n.k {
 	case kNamedArg:
 		return a.collectActionWriteTargets(n.a, scoped)
 	case kRef:
 		if scoped[n.name] || a.activeWriteTargets[n.name] {
-			return nil
+			return actionTargetScan{}
 		}
 		if cached, ok := a.stmtWriteTargets[n.name]; ok {
 			return cached
 		}
 		stmt := a.stmts.byID[n.name]
 		if stmt == nil || stmt.kind != valueStatement {
-			return nil
+			return actionTargetScan{}
 		}
 		a.activeWriteTargets[n.name] = true
 		res := a.collectActionWriteTargets(stmt.expr, nil)
@@ -2363,18 +2393,18 @@ func (a *wiringAnalyzer) collectActionWriteTargets(n *node, scoped map[string]bo
 		}
 		return res
 	case kTernary:
-		var out map[string]bool
-		out = a.mergeSet(out, a.collectActionWriteTargets(n.b, scoped))
-		out = a.mergeSet(out, a.collectActionWriteTargets(n.c, scoped))
+		var out actionTargetScan
+		out = a.mergeActionTargetScan(out, a.collectActionWriteTargets(n.b, scoped))
+		out = a.mergeActionTargetScan(out, a.collectActionWriteTargets(n.c, scoped))
 		return out
 	case kBinOp:
 		if n.name == "&&" {
 			return a.collectActionWriteTargets(n.b, scoped)
 		}
 	case kArr:
-		var out map[string]bool
+		var out actionTargetScan
 		for _, item := range n.args {
-			out = a.mergeSet(out, a.collectActionWriteTargets(item, scoped))
+			out = a.mergeActionTargetScan(out, a.collectActionWriteTargets(item, scoped))
 		}
 		return out
 	case kComp:
@@ -2382,10 +2412,10 @@ func (a *wiringAnalyzer) collectActionWriteTargets(n *node, scoped map[string]bo
 			args, _ := resolveDefArgs(n, a.callDefFor("Set"))
 			if len(args) >= 1 {
 				if target := a.resolveActionTarget(args[0], scoped, a.step); target != nil && target.k == kStateRef {
-					return map[string]bool{target.name: true}
+					return actionTargetScan{targets: map[string]bool{target.name: true}}
 				}
 			}
-			return nil
+			return actionTargetScan{}
 		}
 		if n.name == "Reset" {
 			args, _ := resolveDefArgs(n, a.callDefFor("Reset"))
@@ -2398,7 +2428,7 @@ func (a *wiringAnalyzer) collectActionWriteTargets(n *node, scoped map[string]bo
 					out[target.name] = true
 				}
 			}
-			return out
+			return actionTargetScan{targets: out}
 		}
 		if n.name == "Action" {
 			args, ok := resolveDefArgs(n, a.callDefFor("Action"))
@@ -2420,9 +2450,9 @@ func (a *wiringAnalyzer) collectActionWriteTargets(n *node, scoped map[string]bo
 		}
 		if n.name == "Concat" && a.lib != nil && a.lib.calls["Concat"] != nil {
 			args, _ := resolveDefArgs(n, a.lib.calls["Concat"])
-			var out map[string]bool
+			var out actionTargetScan
 			for _, arg := range args {
-				out = a.mergeSet(out, a.collectActionWriteTargets(arg, scoped))
+				out = a.mergeActionTargetScan(out, a.collectActionWriteTargets(arg, scoped))
 			}
 			return out
 		}
@@ -2432,8 +2462,21 @@ func (a *wiringAnalyzer) collectActionWriteTargets(n *node, scoped map[string]bo
 				return a.collectActionWriteTargets(args[0], scoped)
 			}
 		}
+		if a.lib != nil {
+			if def := a.lib.calls[n.name]; def != nil && def.kind == "action" {
+				if def.builtin {
+					if validBuiltinActionShape(n, func(arg *node) *node {
+						return a.resolveActionTarget(arg, scoped, a.step)
+					}) {
+						return actionTargetScan{hasLiveEffect: true}
+					}
+				} else if _, ok := resolveDefArgs(n, def); ok {
+					return actionTargetScan{hasLiveEffect: true}
+				}
+			}
+		}
 	}
-	return nil
+	return actionTargetScan{}
 }
 
 func (a *wiringAnalyzer) resolveExprRef(n *node, scoped map[string]bool, seen map[string]bool) *node {
@@ -2495,6 +2538,108 @@ func (a *wiringAnalyzer) branchHasNonNull(n *node, scoped map[string]bool, seen 
 		return a.branchHasNonNull(resolved.b, scoped, seen, depth+1) || a.branchHasNonNull(resolved.c, scoped, seen, depth+1)
 	}
 	return true
+}
+
+var negativeStateExactWords = map[string]bool{
+	"muted":        true,
+	"hidden":       true,
+	"disabled":     true,
+	"closed":       true,
+	"collapsed":    true,
+	"excluded":     true,
+	"blocked":      true,
+	"archived":     true,
+	"dismissed":    true,
+	"ignored":      true,
+	"removed":      true,
+	"deleted":      true,
+	"inactive":     true,
+	"suppressed":   true,
+	"snoozed":      true,
+	"paused":       true,
+	"silenced":     true,
+	"off":          true,
+	"unsubscribed": true,
+}
+
+var negativeStatePrefixes = []string{
+	"muted",
+	"hidden",
+	"disabled",
+	"closed",
+	"collapsed",
+	"excluded",
+	"blocked",
+	"archived",
+	"dismissed",
+	"ignored",
+	"removed",
+	"deleted",
+	"inactive",
+	"suppressed",
+	"snoozed",
+	"paused",
+	"silenced",
+	"unsubscribed",
+}
+
+var futureCounterPrefixes = []string{
+	"next",
+	"counter",
+	"seq",
+	"upcoming",
+}
+
+func splitIdentifierWords(name string) []string {
+	name = strings.TrimPrefix(name, "$")
+	var words []string
+	start := -1
+	isLower := func(c byte) bool { return c >= 'a' && c <= 'z' }
+	isUpper := func(c byte) bool { return c >= 'A' && c <= 'Z' }
+	isLetter := func(c byte) bool { return isLower(c) || isUpper(c) }
+	for i := 0; i <= len(name); i++ {
+		if i == len(name) || !isLetter(name[i]) {
+			if start >= 0 {
+				words = append(words, strings.ToLower(name[start:i]))
+				start = -1
+			}
+			continue
+		}
+		if start < 0 {
+			start = i
+			continue
+		}
+		if isUpper(name[i]) && (isLower(name[i-1]) || (i+1 < len(name) && isLower(name[i+1]))) {
+			words = append(words, strings.ToLower(name[start:i]))
+			start = i
+		}
+	}
+	return words
+}
+
+func isNegativeSemanticsStateVar(name string) bool {
+	for _, w := range splitIdentifierWords(name) {
+		if negativeStateExactWords[w] {
+			return true
+		}
+		for _, prefix := range negativeStatePrefixes {
+			if strings.HasPrefix(w, prefix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isFutureCounterStateVar(name string) bool {
+	for _, w := range splitIdentifierWords(name) {
+		for _, prefix := range futureCounterPrefixes {
+			if strings.HasPrefix(w, prefix) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 var negativeToggleWords = map[string]bool{
@@ -2874,7 +3019,7 @@ func (a *wiringAnalyzer) checkToggleInversionInExpr(
 		cond := a.resolveExprRef(cur.a, scoped, map[string]bool{})
 		if cond != nil && cond.k == kComp && cond.name == "Includes" {
 			if listArg, keyArg, ok := a.twoArgFnArgs(cond); ok {
-				if listTarget := a.resolveActionTarget(listArg, scoped, a.step); listTarget != nil && listTarget.k == kStateRef && listTarget.name != otherVar {
+				if listTarget := a.resolveActionTarget(listArg, scoped, a.step); listTarget != nil && listTarget.k == kStateRef && listTarget.name != otherVar && !isNegativeSemanticsStateVar(listTarget.name) {
 					entries := toggled[listTarget.name]
 					for _, entry := range entries {
 						if sameExprAST(keyArg, entry.key, 0) {
@@ -2921,6 +3066,40 @@ func (a *wiringAnalyzer) checkToggleInversionInExpr(
 			a.checkToggleInversionInExpr(arg, scoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
 		}
 	}
+}
+
+func (a *wiringAnalyzer) stepHasPostMutateCountPlusOne(n *node, listVar string, scoped map[string]bool, seen map[string]bool, depth int) bool {
+	if n == nil || depth > maxASTMatchDepth || !a.step() {
+		return false
+	}
+	cur := a.resolveExprRef(n, scoped, seen)
+	if cur == nil {
+		return false
+	}
+	switch cur.k {
+	case kBinOp:
+		if cur.name == "&&" {
+			return a.containsCountPlusOne(cur.a, listVar, scoped, map[string]bool{}, 0) ||
+				a.stepHasPostMutateCountPlusOne(cur.b, listVar, scoped, seen, depth+1)
+		}
+	case kTernary:
+		return a.containsCountPlusOne(cur.a, listVar, scoped, map[string]bool{}, 0) ||
+			a.stepHasPostMutateCountPlusOne(cur.b, listVar, scoped, seen, depth+1) ||
+			a.stepHasPostMutateCountPlusOne(cur.c, listVar, scoped, seen, depth+1)
+	case kComp:
+		if cur.name == "Set" {
+			args, _ := resolveDefArgs(cur, a.callDefFor("Set"))
+			if len(args) >= 2 {
+				if target := a.resolveActionTarget(args[0], scoped, a.step); target != nil && target.k == kStateRef {
+					if isFutureCounterStateVar(target.name) {
+						return false
+					}
+					return a.containsCountPlusOne(args[1], listVar, scoped, map[string]bool{}, 0)
+				}
+			}
+		}
+	}
+	return a.containsCountPlusOne(cur, listVar, scoped, map[string]bool{}, 0)
 }
 
 func (a *wiringAnalyzer) checkActionStepListHazards(stepsExpr *node, stmtID string, scoped map[string]bool) {
@@ -2978,7 +3157,7 @@ func (a *wiringAnalyzer) checkActionStepListHazards(stepsExpr *node, stmtID stri
 				if !active || listVar == selfMutateList {
 					continue
 				}
-				if a.containsCountPlusOne(step, listVar, scoped, map[string]bool{}, 0) {
+				if a.stepHasPostMutateCountPlusOne(step, listVar, scoped, map[string]bool{}, 0) {
 					a.addActionHazard(ActionHazard{
 						Kind:        ActionHazardPostMutateCountPlusOne,
 						StatementID: stmtID,

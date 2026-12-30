@@ -75,6 +75,17 @@ func loadNamedArgsTestLibrary(t *testing.T, enableNamed bool) *Library {
 						"required": ["value"]
 					},
 					"returns": {"type": "string"}
+				},
+				"Concat": {
+					"params": {
+						"type": "object",
+						"properties": {
+							"list": {"type": "array"},
+							"more": {"type": "array"}
+						},
+						"required": ["list", "more"]
+					},
+					"returns": {"type": "array"}
 				}
 			}
 		},
@@ -91,6 +102,14 @@ func loadNamedArgsTestLibrary(t *testing.T, enableNamed bool) *Library {
 		style, _ := args.Get("style")
 		dec, _ := args.Get("decimals")
 		return fmt.Sprintf("%v:%v:%v", v, style, dec), nil
+	})
+	lib.RegisterFunction("Concat", func(args *Object) (any, error) {
+		a, _ := args.Values["list"].([]any)
+		b, _ := args.Values["more"].([]any)
+		out := make([]any, 0, len(a)+len(b))
+		out = append(out, a...)
+		out = append(out, b...)
+		return out, nil
 	})
 	lib.RegisterSubmitAction("Submit")
 	lib.RegisterWhereFunction("Where")
@@ -398,5 +417,98 @@ func TestNamedArgsUnregisteredLibraryInvariance(t *testing.T) {
 		if e.Code == "unknown-prop" || e.Code == "duplicate-prop" || e.Code == "positional-after-named" {
 			t.Fatalf("unregistered library must not emit named-arg error codes: %+v", pOff.Errors)
 		}
+	}
+}
+
+func TestFirstArgumentStringsNamedArgsAware(t *testing.T) {
+	t.Run("source_with_reordered_named_args", func(t *testing.T) {
+		src := `sec = Source(children: [Text("Body")], sources: ["overview"])
+root = Col([sec])`
+		got := FirstArgumentStrings(src, "Source")
+		want := []CallStrings{{Statement: "sec", Strings: []string{"overview"}, Literal: true}}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("FirstArgumentStrings = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("source_mixed_named_omitted_and_dynamic", func(t *testing.T) {
+		src := `$dyn = ["x"]
+a = Source(["p1", "p2"], children: [Text("Body")])
+b = Source(sources: ["n1"], children: [Text("Body")])
+c = Source(children: [Text("Body")], sources: $dyn)
+d = Source(children: [Text("Body")])
+root = Col([a, b, c, d])`
+		got := FirstArgumentStrings(src, "Source")
+		want := []CallStrings{
+			{Statement: "a", Strings: []string{"p1", "p2"}, Literal: true},
+			{Statement: "b", Strings: []string{"n1"}, Literal: true},
+			{Statement: "c", Strings: nil, Literal: false},
+			{Statement: "d", Strings: nil, Literal: true},
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("FirstArgumentStrings = %+v, want %+v", got, want)
+		}
+	})
+}
+
+func TestNamedArgConcatInActionProbeRecognizedAsNonEmpty(t *testing.T) {
+	lib := loadNamedArgsTestLibrary(t, true)
+	src := `$empty = true
+$x = 0
+$y = 0
+root = Col([
+	Button("NamedConcat", Action($empty ? [] : @Concat(list: [@Set($x, 1)], more: [@Set($y, 2)]))),
+	Button("ReversedConcat", Action($empty ? [] : @Concat(more: [@Set($y, 2)], list: []))),
+	Button("EmptyConcat", Action($empty ? [] : @Concat(list: [], more: []))),
+	Button("SubmitNamedConcat", @Submit(Action($empty ? [] : @Concat(list: [@Set($x, 1)], more: [@Set($y, 2)])))),
+	Text($x + $y)
+])`
+	prog := lib.Parse(src)
+	if len(prog.Errors) != 0 {
+		t.Fatalf("unexpected parse errors: %+v", prog.Errors)
+	}
+	sess := NewSession()
+	sess.Load(prog)
+	tree, errs := sess.Render()
+	if len(errs) != 0 || tree == nil {
+		t.Fatalf("render failed: tree=%v errs=%+v", tree, errs)
+	}
+	children := tree.Props.Values["children"].([]any)
+	planAt := func(i int) *ActionPlan {
+		return children[i].(*Element).Props.Values["action"].(*ActionPlan)
+	}
+
+	namedPlan := planAt(0)
+	if namedPlan.Empty() || namedPlan.Malformed() || namedPlan.Invalid {
+		t.Fatalf("NamedConcat with $empty=true must be non-empty valid action path, got %+v", namedPlan)
+	}
+	revPlan := planAt(1)
+	if revPlan.Empty() || revPlan.Malformed() || revPlan.Invalid {
+		t.Fatalf("ReversedConcat with $empty=true must be non-empty valid action path, got %+v", revPlan)
+	}
+	emptyPlan := planAt(2)
+	if !emptyPlan.Empty() {
+		t.Fatalf("EmptyConcat with $empty=true must remain Empty=true, got %+v", emptyPlan)
+	}
+	subPlan := planAt(3)
+	if subPlan.Empty() || subPlan.Malformed() || subPlan.Invalid || !subPlan.Submit {
+		t.Fatalf("SubmitNamedConcat with $empty=true must be valid Submit plan, got %+v", subPlan)
+	}
+
+	sess.Set("$empty", false)
+	tree, errs = sess.Render()
+	if len(errs) != 0 || tree == nil {
+		t.Fatalf("render($empty=false) failed: tree=%v errs=%+v", tree, errs)
+	}
+	children = tree.Props.Values["children"].([]any)
+	activePlan := children[0].(*Element).Props.Values["action"].(*ActionPlan)
+	if activePlan.Empty() || activePlan.Malformed() || len(activePlan.Steps) != 2 {
+		t.Fatalf("NamedConcat with $empty=false unexpected plan: %+v", activePlan)
+	}
+	sess.Trigger("NamedConcat", "", activePlan)
+	gotX, _ := sess.Get("$x")
+	gotY, _ := sess.Get("$y")
+	if gotX != float64(1) || gotY != float64(2) {
+		t.Fatalf("triggered NamedConcat got $x=%v $y=%v, want 1 and 2", gotX, gotY)
 	}
 }

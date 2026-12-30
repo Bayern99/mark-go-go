@@ -195,15 +195,67 @@ func StatementRefs(text string) map[string][]string {
 	return out
 }
 
+func componentFirstParam(component string) string {
+	switch component {
+	case "Source":
+		return "sources"
+	case "Col", "Row", "Box", "Grid", "Card", "Svg", "G", "Carousel", "Pressable", "Form":
+		return "children"
+	case "Title", "Text", "Caption", "Label", "Badge", "Link", "Markdown", "Quote", "SvgText":
+		return "text"
+	case "Button":
+		return "label"
+	case "IconButton":
+		return "icon"
+	case "Icon":
+		return "name"
+	case "Image":
+		return "src"
+	case "Code":
+		return "code"
+	case "Table":
+		return "columns"
+	case "Chart":
+		return "type"
+	case "List":
+		return "items"
+	case "ListItem":
+		return "title"
+	}
+	return ""
+}
+
+func firstArgTarget(call *node, firstParam string) *node {
+	if call == nil || len(call.args) == 0 {
+		return nil
+	}
+	if firstParam != "" {
+		if call.args[0] != nil && call.args[0].k != kNamedArg {
+			return call.args[0]
+		}
+		for _, arg := range call.args {
+			if arg != nil && arg.k == kNamedArg && arg.name == firstParam {
+				return arg.a
+			}
+		}
+		return nil
+	}
+	if call.args[0] != nil && call.args[0].k == kNamedArg {
+		return call.args[0].a
+	}
+	return call.args[0]
+}
+
 func FirstArgumentStrings(text, component string) []CallStrings {
 	var calls []CallStrings
+	firstParam := componentFirstParam(component)
 	for _, stmt := range sourceStatements(stripFences(text)) {
 		walkAST(stmt.expr, func(call *node) {
 			if call.k != kComp || call.name != component {
 				return
 			}
 			first := CallStrings{Statement: stmt.id, Literal: true}
-			walkAST(argAt(call.args, 0), func(n *node) {
+			walkAST(firstArgTarget(call, firstParam), func(n *node) {
 				switch n.k {
 				case kStr:
 					first.Strings = append(first.Strings, n.str)

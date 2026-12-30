@@ -154,6 +154,15 @@ func loadWiringTestLibrary(t *testing.T) *Library {
 					},
 					"returns": {"type": "string"}
 				}
+			},
+			"actions": {
+				"SaveItem": {
+					"params": {
+						"type": "object",
+						"properties": {"title": {"type": "string"}},
+						"required": ["title"]
+					}
+				}
 			}
 		},
 		"components": {
@@ -629,6 +638,51 @@ root = Col([
 	}
 }
 
+func TestAnalyzeWiringSubmittedFormWithExternalOrCustomAction(t *testing.T) {
+	lib := loadWiringTestLibrary(t)
+	src := `$mutTitle = ""
+$urlTitle = ""
+$customTitle = ""
+$comboTitle = ""
+$deadFlag = false
+$deadOnlyField = ""
+saveMutation = Mutation("save", {})
+mutForm = Form([
+	Input($mutTitle, "Mutation Title", rules: {required: true}),
+	Button("Save Mutation", @Submit(@Run(saveMutation)))
+])
+urlForm = Form([
+	Input($urlTitle, "URL Title", rules: {required: true}),
+	Button("Open", @Submit(@OpenUrl("https://example.com")))
+])
+customForm = Form([
+	Input($customTitle, "Custom Title", rules: {required: true}),
+	Button("Custom", @Submit(@SaveItem(title: "ok")))
+])
+comboForm = Form([
+	Input($comboTitle, "Combo Title", rules: {required: true}),
+	Button("Combo", @Submit(Action([@Set($deadFlag, true), @Run(saveMutation)])))
+])
+deadForm = Form([
+	Input($deadOnlyField, "Dead Field", rules: {required: true}),
+	Button("Dead", @Submit(@Set($deadFlag, true)))
+])
+root = Col([mutForm, urlForm, customForm, comboForm, deadForm])`
+	prog := lib.Parse(src)
+	if len(prog.Errors) != 0 {
+		t.Fatalf("unexpected parse errors: %+v", prog.Errors)
+	}
+	report := prog.AnalyzeWiring()
+	for _, v := range []string{"$mutTitle", "$urlTitle", "$customTitle", "$comboTitle"} {
+		if !report.StateVars[v].BoundInSubmittedForm {
+			t.Fatalf("%s expected BoundInSubmittedForm=true, got %+v", v, report.StateVars[v])
+		}
+	}
+	if report.StateVars["$deadOnlyField"].BoundInSubmittedForm {
+		t.Fatalf("$deadOnlyField expected BoundInSubmittedForm=false, got %+v", report.StateVars["$deadOnlyField"])
+	}
+}
+
 func TestAnalyzeWiringActionHazards(t *testing.T) {
 	lib := loadWiringTestLibrary(t)
 	src := `$pinned = []
@@ -698,10 +752,129 @@ root = Col([
 	}
 }
 
+func TestAnalyzeWiringToggleHazardExemptsNegativeSemanticsLists(t *testing.T) {
+	lib := loadWiringTestLibrary(t)
+	t.Run("muted_list_toggle_has_zero_hazards", func(t *testing.T) {
+		src := `$muted = []
+$notice = ""
+btn = Button("Alerts", Action([
+	@Set($muted, @Toggle($muted, "alerts")),
+	@Set($notice, @Includes($muted, "alerts") ? "Alerts disabled" : "Alerts enabled")
+]))
+root = Col([btn, Text($notice), Text(@Count($muted))])`
+		prog := lib.Parse(src)
+		if len(prog.Errors) != 0 {
+			t.Fatalf("unexpected parse errors: %+v", prog.Errors)
+		}
+		report := prog.AnalyzeWiring()
+		if len(report.ActionHazards) != 0 {
+			t.Fatalf("expected 0 ActionHazards for $muted, got %+v", report.ActionHazards)
+		}
+	})
+
+	t.Run("negative_semantics_list_variants_exempted", func(t *testing.T) {
+		negVars := []string{
+			"$muted", "$hiddenSections", "$disabledFlags", "$closedPanels", "$collapsedRows",
+			"$excludedIds", "$blockedUsers", "$archivedItems", "$dismissedBanners", "$ignoredWarnings",
+			"$removedTags", "$deletedIds", "$inactiveNodes", "$suppressedAlerts", "$snoozedTasks",
+			"$pausedJobs", "$silencedRules", "$alertsOff", "$unsubscribedTopics",
+		}
+		for _, v := range negVars {
+			src := fmt.Sprintf(`%s = []
+$msg = ""
+btn = Button("Toggle", Action([
+	@Set(%s, @Toggle(%s, "x")),
+	@Set($msg, @Includes(%s, "x") ? "Item disabled" : "Item enabled")
+]))
+root = Col([btn, Text($msg), Text(@Count(%s))])`, v, v, v, v, v)
+			prog := lib.Parse(src)
+			report := prog.AnalyzeWiring()
+			if len(report.ActionHazards) != 0 {
+				t.Errorf("%s: expected 0 ActionHazards, got %+v", v, report.ActionHazards)
+			}
+		}
+	})
+
+	t.Run("positive_semantics_alerts_and_office_still_caught", func(t *testing.T) {
+		for _, v := range []string{"$alerts", "$officeItems"} {
+			src := fmt.Sprintf(`%s = []
+$notice = ""
+btn = Button("Toggle", Action([
+	@Set(%s, @Toggle(%s, "alerts")),
+	@Set($notice, @Includes(%s, "alerts") ? "Alerts disabled" : "Alerts enabled")
+]))
+root = Col([btn, Text($notice), Text(@Count(%s))])`, v, v, v, v, v)
+			prog := lib.Parse(src)
+			report := prog.AnalyzeWiring()
+			if len(report.ActionHazards) != 1 || report.ActionHazards[0].Kind != ActionHazardToggleNoticeInversion || report.ActionHazards[0].StateVar != v {
+				t.Errorf("%s: expected ActionHazardToggleNoticeInversion, got %+v", v, report.ActionHazards)
+			}
+		}
+	})
+}
+
+func TestAnalyzeWiringPostMutateCountPlusOneExemptsFutureCounters(t *testing.T) {
+	lib := loadWiringTestLibrary(t)
+	src := `$items = [{id: 1}]
+$nextId = 2
+$counter = 2
+$itemSeq = 2
+$upcomingId = 2
+$ok = true
+$posts = [{id: 1}]
+$selectedId = 1
+$notice = ""
+goodNextBtn = Button("Add Item", Action([
+	@Set($items, @Append($items, {id: @Count($items) + 1})),
+	@Set($nextId, @Count($items) + 1),
+	@Set($counter, @Count($items) + 1),
+	@Set($itemSeq, @Count($items) + 1),
+	$ok && @Set($upcomingId, @Count($items) + 1)
+]))
+badSelectBtn = Button("Add Post", Action([
+	@Set($posts, @Append($posts, {id: @Count($posts) + 1})),
+	@Set($selectedId, @Count($posts) + 1)
+]))
+badNoticeBtn = Button("Add Notice", Action([
+	@Set($posts, @Append($posts, {id: @Count($posts) + 1})),
+	@Set($notice, "Added #" + (@Count($posts) + 1))
+]))
+root = Col([
+	goodNextBtn,
+	badSelectBtn,
+	badNoticeBtn,
+	Text($nextId + $counter + $itemSeq + $upcomingId + $selectedId),
+	Text($notice)
+])`
+	prog := lib.Parse(src)
+	if len(prog.Errors) != 0 {
+		t.Fatalf("unexpected parse errors: %+v", prog.Errors)
+	}
+	report := prog.AnalyzeWiring()
+	type hazardKey struct {
+		kind ActionHazardKind
+		stmt string
+		v    string
+	}
+	var got []hazardKey
+	for _, h := range report.ActionHazards {
+		got = append(got, hazardKey{h.Kind, h.StatementID, h.StateVar})
+	}
+	want := []hazardKey{
+		{ActionHazardPostMutateCountPlusOne, "badSelectBtn", "$posts"},
+		{ActionHazardPostMutateCountPlusOne, "badNoticeBtn", "$posts"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ActionHazards = %+v, want %+v (full: %+v)", got, want, report.ActionHazards)
+	}
+}
+
 func TestAnalyzeWiringConditionalNullActionButtonsAndUnknownComponents(t *testing.T) {
 	lib := loadWiringTestLibrary(t)
 	src := `$ready = false
+$ok = false
 $x = 0
+$n = 0
 actRef = $ready ? @Set($x, 1) : null
 badCard = FakeWidget("boom")
 orphanFake = OrphanFake("ignored")
@@ -713,8 +886,9 @@ root = Col([
 	Button("HasDisabledPos", $ready ? @Set($x, 1) : null, null, null, !$ready),
 	Button("BothNonNull", $ready ? @Set($x, 1) : @Set($x, 2)),
 	IconButton("trash", $ready ? @Set($x, 0) : null, "Delete"),
+	IconButton("play", $ok ? @Set($n, 1) : null, label: "Run"),
 	badCard,
-	Text($x)
+	Text($x + $n)
 ])`
 	prog := lib.Parse(src)
 	report := prog.AnalyzeWiring()
@@ -723,7 +897,6 @@ root = Col([
 		{StatementID: "root", Component: "Button", Label: "NoDisabled"},
 		{StatementID: "root", Component: "Button", Label: "ReversedNull"},
 		{StatementID: "root", Component: "Button", Label: "FromRef"},
-		{StatementID: "root", Component: "IconButton", Label: "Delete"},
 	}
 	if !reflect.DeepEqual(report.ConditionalNullActionButtons, wantButtons) {
 		t.Fatalf("ConditionalNullActionButtons = %+v, want %+v", report.ConditionalNullActionButtons, wantButtons)

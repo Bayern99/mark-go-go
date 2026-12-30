@@ -1278,10 +1278,7 @@ func ignorePositionalZeroBoxSize(p props, items []any) bool {
 	if !hasFlex || grow <= 0 {
 		return false
 	}
-	if !isZeroLength(p.value("width")) || !isZeroLength(p.value("height")) {
-		return false
-	}
-	return containsControl(items) || containsStretchField(items)
+	return isZeroLength(p.value("width")) && isZeroLength(p.value("height"))
 }
 
 func containsElementKind(value any, match func(string) bool) bool {

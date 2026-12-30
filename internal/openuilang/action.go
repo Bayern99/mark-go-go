@@ -387,6 +387,8 @@ func (c *evalContext) probeAST(root *node, mode actionProbeMode) probeResult {
 			})
 		case probeItem:
 			switch n.k {
+			case kNamedArg:
+				res = visit(n.a, probeItem, depth+1)
 			case kComp:
 				if n.name == "Action" {
 					if len(n.args) == 1 {
@@ -413,6 +415,8 @@ func (c *evalContext) probeAST(root *node, mode actionProbeMode) probeResult {
 			}
 		case probeList:
 			switch n.k {
+			case kNamedArg:
+				res = visit(n.a, probeList, depth+1)
 			case kArr:
 				for _, item := range n.args {
 					res = probeCombine(res, visit(item, probeItem, depth+1))
@@ -429,10 +433,19 @@ func (c *evalContext) probeAST(root *node, mode actionProbeMode) probeResult {
 				if n.name == "Each" && len(n.args) == 3 && eachVarName(n.args[1]) != "" && !definitelyNotArray(n.args[0]) {
 					res = visit(n.args[2], probeItem, depth+1)
 				} else if def, ok := evalCtx.isActionConcatCallable(n); ok && len(n.args) == len(def.params) {
-					for _, arg := range n.args {
-						res = probeCombine(res, visit(arg, probeList, depth+1))
-						if res == probeFound {
-							break
+					if n.hasMap {
+						for _, entry := range n.mapped {
+							res = probeCombine(res, visit(entry.value, probeList, depth+1))
+							if res == probeFound {
+								break
+							}
+						}
+					} else {
+						for _, arg := range n.args {
+							res = probeCombine(res, visit(arg, probeList, depth+1))
+							if res == probeFound {
+								break
+							}
 						}
 					}
 				}

@@ -143,7 +143,7 @@ func collectActionIssues(program *openuilang.Program, root *openuilang.Element) 
 
 	if program != nil {
 		wiring := program.AnalyzeWiring()
-		if wiring.BudgetExceeded {
+		if wiring.ActionBudgetExceeded {
 			addBudget("root")
 			return issues
 		}

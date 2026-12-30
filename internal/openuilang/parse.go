@@ -49,19 +49,20 @@ type query struct {
 }
 
 type Program struct {
-	lib        *Library
-	Root       *Element
-	rootExpr   *node
-	entry      string
-	statements *statementSet
-	Incomplete bool
-	Unresolved []string
-	Orphans    []string
-	Errors     []Error
-	State      *Object
-	queries    []query
-	mutations  map[string]bool
-	hasSubmit  bool
+	lib            *Library
+	Root           *Element
+	rootExpr       *node
+	entry          string
+	statements     *statementSet
+	Incomplete     bool
+	Unresolved     []string
+	unresolvedRefs []UnresolvedRef
+	Orphans        []string
+	Errors         []Error
+	State          *Object
+	queries        []query
+	mutations      map[string]bool
+	hasSubmit      bool
 }
 
 var (
@@ -327,6 +328,7 @@ func (l *Library) build(statements *statementSet, incomplete bool, partial *part
 		}
 	}
 	program.Unresolved = append(program.Unresolved, m.unres...)
+	program.unresolvedRefs = append(program.unresolvedRefs, m.unresRefs...)
 	program.Errors = m.errors
 	program.hasSubmit = m.hasSubmit
 	return program

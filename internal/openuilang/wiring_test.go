@@ -53,7 +53,9 @@ func loadWiringTestLibrary(t *testing.T) *Library {
 					"properties": {
 						"children": {"type": "array"},
 						"action": {"$ref": "#/$defs/ActionExpression"},
-						"selected": {"type": "boolean"}
+						"selected": {"type": "boolean"},
+						"padding": {"type": "number"},
+						"background": {"type": "string"}
 					},
 					"required": ["children"]
 				},
@@ -93,6 +95,22 @@ func loadWiringTestLibrary(t *testing.T) *Library {
 					},
 					"returns": {"type": "array"}
 				},
+				"Append": {
+					"params": {
+						"type": "object",
+						"properties": {"list": {"type": "array"}, "item": {}},
+						"required": ["list", "item"]
+					},
+					"returns": {"type": "array"}
+				},
+				"Includes": {
+					"params": {
+						"type": "object",
+						"properties": {"list": {"type": "array"}, "item": {}},
+						"required": ["list", "item"]
+					},
+					"returns": {"type": "boolean"}
+				},
 				"Trim": {
 					"params": {
 						"type": "object",
@@ -114,6 +132,8 @@ func loadWiringTestLibrary(t *testing.T) *Library {
 		t.Fatalf("LoadLibrary: %v", err)
 	}
 	lib.RegisterFunction("Toggle", func(args *Object) (any, error) { return []any{}, nil })
+	lib.RegisterFunction("Append", func(args *Object) (any, error) { return []any{}, nil })
+	lib.RegisterFunction("Includes", func(args *Object) (any, error) { return false, nil })
 	lib.RegisterFunction("Trim", func(args *Object) (any, error) {
 		s, _ := args.Get("text")
 		return strings.TrimSpace(stringOrEmpty(s)), nil
@@ -347,4 +367,151 @@ func TestActionPlanInspectionHelpers(t *testing.T) {
 	if planAt(4).Malformed() || planAt(4).Empty() || planAt(4).HasToAssistant() {
 		t.Fatalf("Ok plan unexpected: %+v", planAt(4))
 	}
+}
+
+func TestAnalyzeWiringStateFlowPropagationAndPressableBackground(t *testing.T) {
+	lib := loadWiringTestLibrary(t)
+	src := `$tags = ["x"]
+	$count = 0
+	$open = false
+	$tOpen = false
+	$draft = ""
+	$items = []
+	$deadDraft = ""
+	$deadItems = []
+	$extReady = true
+	$extUrl = "https://example.com"
+	$askMsg = "help"
+	$tab = "a"
+	$condLive = true
+	$liveOut = 0
+	$condDead = true
+	$deadOut = 0
+	root = Col([
+		Button("Urgent", @Set($tags, @Toggle($tags, "x")), @Includes($tags, "x") ? "solid" : "ghost"),
+		Button("Inc", @Set($count, $count + 1)),
+		Button("Flip", @Set($open, !$open)),
+		Button("TernaryFlip", $tOpen ? @Set($tOpen, false) : @Set($tOpen, true), $tOpen ? "solid" : "outline"),
+		Input($draft, "Draft"),
+		Button("Add", @Set($items, @Append($items, $draft))),
+		Text(@Count($items)),
+		Input($deadDraft, "DeadDraft"),
+		Button("AddDead", @Set($deadItems, @Append($deadItems, $deadDraft))),
+		Button("OpenExt", $extReady ? @OpenUrl($extUrl) : null),
+		Button("Ask", @ToAssistant($askMsg)),
+		Pressable([Text("Tab A")], @Set($tab, "a"), $tab == "a", 2, $tab == "a" ? "surface" : "transparent"),
+		Button("LiveCond", $condLive ? @Set($liveOut, 1) : null),
+		Text($liveOut),
+		Button("DeadCond", $condDead ? @Set($deadOut, 1) : null),
+		Text("Static")
+	])`
+	prog := lib.Parse(src)
+	if len(prog.Errors) != 0 {
+		t.Fatalf("unexpected parse errors: %+v", prog.Errors)
+	}
+	report := prog.AnalyzeWiring()
+	if report.BudgetExceeded || report.ActionBudgetExceeded {
+		t.Fatalf("unexpected budget exceeded: general=%v action=%v", report.BudgetExceeded, report.ActionBudgetExceeded)
+	}
+
+	assertUsage := func(name string, wantContent, wantSelfStyle bool) {
+		t.Helper()
+		u := report.StateVars[name]
+		if u.ReadInContent != wantContent || u.ReadInSelfStyleOnly != wantSelfStyle {
+			t.Fatalf("%s = {ReadInContent:%v ReadInSelfStyleOnly:%v}, want {%v %v}", name, u.ReadInContent, u.ReadInSelfStyleOnly, wantContent, wantSelfStyle)
+		}
+	}
+
+	assertUsage("$tags", false, true)
+	assertUsage("$count", false, false)
+	assertUsage("$open", false, false)
+	assertUsage("$tOpen", false, true)
+	assertUsage("$items", true, false)
+	assertUsage("$draft", true, false)
+	assertUsage("$deadItems", false, false)
+	assertUsage("$deadDraft", false, false)
+	assertUsage("$extReady", true, false)
+	assertUsage("$extUrl", true, false)
+	assertUsage("$askMsg", true, false)
+	assertUsage("$tab", false, true)
+	assertUsage("$liveOut", true, false)
+	assertUsage("$condLive", true, false)
+	assertUsage("$deadOut", false, false)
+	assertUsage("$condDead", false, false)
+}
+
+func TestAnalyzeWiringUntakenTernaryMalformedBuiltinActionsAndRun(t *testing.T) {
+	lib := loadWiringTestLibrary(t)
+	src := `$cond = true
+	$a = 0
+	saveMut = Mutation("save", {})
+	root = Col([
+		Button("BadSetTarget", $cond ? @Set($a, 1) : @Set(notState, 1)),
+		Button("BadSetArity", $cond ? @Set($a, 1) : @Set($a)),
+		Button("BadResetArity", $cond ? @Set($a, 1) : @Reset()),
+		Button("BadOpenUrlArity", $cond ? @Set($a, 1) : @OpenUrl()),
+		Button("ValidRun", $cond ? @Set($a, 1) : @Run(saveMut)),
+		Text($a)
+	])`
+	prog := lib.Parse(src)
+	report := prog.AnalyzeWiring()
+
+	var badLabels []string
+	for _, issue := range report.NonActionProps {
+		badLabels = append(badLabels, issue.Label)
+	}
+	wantLabels := []string{"BadSetTarget", "BadSetArity", "BadResetArity", "BadOpenUrlArity"}
+	if !reflect.DeepEqual(badLabels, wantLabels) {
+		t.Fatalf("NonActionProps labels = %v, want %v (full: %+v)", badLabels, wantLabels, report.NonActionProps)
+	}
+}
+
+func TestAnalyzeWiringUnresolvedRefsPerStatementAndSeparateBudgets(t *testing.T) {
+	lib := loadWiringTestLibrary(t)
+	t.Run("unresolved_refs_preserve_owning_statement", func(t *testing.T) {
+		src := `legacyMissing = Text("" + nopeIdent)
+		root = Col([legacyMissing, Text("" + rootMiss)])`
+		prog := lib.Parse(src)
+		report := prog.AnalyzeWiring()
+		want := []UnresolvedRef{
+			{StatementID: "legacyMissing", Name: "nopeIdent"},
+			{StatementID: "root", Name: "rootMiss"},
+		}
+		if !reflect.DeepEqual(report.UnresolvedRefs, want) {
+			t.Fatalf("UnresolvedRefs = %+v, want %+v", report.UnresolvedRefs, want)
+		}
+	})
+
+	t.Run("general_budget_exceeded_does_not_exhaust_action_budget", func(t *testing.T) {
+		var b strings.Builder
+		const n = 500
+		for i := range n {
+			fmt.Fprintf(&b, "$v%d = %d\n", i, i)
+		}
+		b.WriteString("allSum = $v0")
+		for i := 1; i < n; i++ {
+			fmt.Fprintf(&b, " + $v%d", i)
+		}
+		b.WriteByte('\n')
+		b.WriteString("root = Col([Button(\"Apply\", Action([")
+		for i := range n {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			fmt.Fprintf(&b, "@Set($v%d, allSum)", i)
+		}
+		b.WriteString("])), Text($v0)])\n")
+
+		prog := lib.Parse(b.String())
+		report := prog.AnalyzeWiring()
+		if !report.BudgetExceeded {
+			t.Fatalf("expected general BudgetExceeded=true for %d x %d flow edges", n, n)
+		}
+		if report.ActionBudgetExceeded {
+			t.Fatalf("expected ActionBudgetExceeded=false when action AST is small")
+		}
+		if len(report.NonActionProps) != 0 {
+			t.Fatalf("expected 0 NonActionProps, got %+v", report.NonActionProps)
+		}
+	})
 }

@@ -13,11 +13,13 @@ import (
 )
 
 type scriptedTurn struct {
-	out   string
-	write bool
-	err   error
-	reply string
-	model string
+	out           string
+	write         bool
+	err           error
+	reply         string
+	model         string
+	waitForCancel bool
+	started       chan struct{}
 }
 
 type scriptedRunner struct {
@@ -50,6 +52,13 @@ func (r *scriptedRunner) ExecuteTurn(ctx context.Context, turn Turn) (TurnResult
 		step = r.turns[idx]
 	}
 	r.mu.Unlock()
+	if step.started != nil {
+		close(step.started)
+	}
+	if step.waitForCancel {
+		<-ctx.Done()
+		return TurnResult{}, ErrCancelled
+	}
 	if step.write {
 		if err := os.WriteFile(filepath.Join(turn.Dir, "out.json"), []byte(step.out), 0o644); err != nil {
 			return TurnResult{}, err
@@ -527,6 +536,117 @@ func TestOrchestratorRepairLoop(t *testing.T) {
 		}
 		if !strings.Contains(string(written), `@Set($tags, @Toggle($tags`) {
 			t.Fatalf("updated view missing repaired statement: %s", written)
+		}
+	})
+
+	t.Run("monotonic_timeout_fallback_commits_valid_turn1_when_repair_times_out", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`$section = "a"`,
+			`navA = Button("A", @Set($section, "a"), $section == "a" ? "solid" : "outline")`,
+			`root = Col([navA, Text("KeptAfterTimeout")])`,
+		)
+		turn2Started := make(chan struct{})
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{waitForCancel: true, started: turn2Started},
+			},
+		}
+		var mu sync.Mutex
+		var repairResults []map[string]any
+		orch := newOrch(t, runner, 1, viewPath, func(event string, payload any) {
+			if event == "repair.result" {
+				if m, ok := payload.(map[string]any); ok {
+					mu.Lock()
+					repairResults = append(repairResults, m)
+					mu.Unlock()
+				}
+			}
+		})
+		orch.Timeout = 80 * time.Millisecond
+		err := orch.Run(context.Background(), nil)
+		if err != nil {
+			t.Fatalf("repair timeout after valid Turn 1 must commit Turn 1, got error: %v", err)
+		}
+		select {
+		case <-turn2Started:
+		default:
+			t.Fatalf("expected Turn 2 to start before timing out")
+		}
+		mu.Lock()
+		gotResults := append([]map[string]any(nil), repairResults...)
+		mu.Unlock()
+		if len(gotResults) != 1 || gotResults[0]["ok"] != false || gotResults[0]["adopted"] != false || gotResults[0]["timedOut"] != true || gotResults[0]["degradedCount"] != 1 {
+			t.Fatalf("unexpected repair.result payloads: %+v", gotResults)
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatalf("expected Turn 1 view committed to %s: %v", viewPath, err)
+		}
+		if !strings.Contains(string(written), "KeptAfterTimeout") {
+			t.Fatalf("written view did not contain Turn 1 content: %s", written)
+		}
+	})
+
+	t.Run("parent_cancel_during_repair_returns_cancelled_without_committing", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`$section = "a"`,
+			`navA = Button("A", @Set($section, "a"), $section == "a" ? "solid" : "outline")`,
+			`root = Col([navA, Text("MustNotCommit")])`,
+		)
+		turn2Started := make(chan struct{})
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{waitForCancel: true, started: turn2Started},
+			},
+		}
+		parentCtx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		orch := newOrch(t, runner, 1, viewPath, nil)
+		orch.Timeout = 5 * time.Second
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- orch.Run(parentCtx, nil)
+		}()
+		select {
+		case <-turn2Started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("Turn 2 did not start in time")
+		}
+		cancel()
+		err := <-errCh
+		if err == nil || (!errors.Is(err, ErrCancelled) && FailureOf(err).Kind != FailCancelled) {
+			t.Fatalf("expected cancellation error, got %v", err)
+		}
+		if _, statErr := os.Stat(viewPath); !os.IsNotExist(statErr) {
+			t.Fatalf("viewPath must not be written after explicit cancellation: %v", statErr)
+		}
+	})
+
+	t.Run("timeout_after_invalid_turn1_returns_timeout_without_committing", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1Invalid := statementOutJSON(t,
+			`$tags = ["a"]`,
+			`root = Col([Button("Bad", @Toggle($tags, "a")), Text($tags)])`,
+		)
+		turn2Started := make(chan struct{})
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1Invalid},
+				{waitForCancel: true, started: turn2Started},
+			},
+		}
+		orch := newOrch(t, runner, 1, viewPath, nil)
+		orch.Timeout = 80 * time.Millisecond
+		err := orch.Run(context.Background(), nil)
+		if err == nil || FailureOf(err).Kind != FailTimeout {
+			t.Fatalf("expected FailTimeout after invalid Turn 1, got %v", err)
+		}
+		if _, statErr := os.Stat(viewPath); !os.IsNotExist(statErr) {
+			t.Fatalf("viewPath must not be written when Turn 1 was invalid: %v", statErr)
 		}
 	})
 }

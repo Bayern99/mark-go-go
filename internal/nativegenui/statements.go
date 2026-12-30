@@ -1195,7 +1195,7 @@ func isInteractiveFieldKind(name string) bool {
 
 func isStretchFieldKind(name string) bool {
 	switch name {
-	case "Input", "TextArea", "Select", "DatePicker", "Slider", "Form":
+	case "Input", "TextArea", "Select", "DatePicker", "Slider", "RadioGroup", "Form":
 		return true
 	}
 	return false
@@ -2219,12 +2219,15 @@ func (r *Reading) sourceSlot(k slotKey, slot *slotState, depth int, at place, as
 		return r.surface != nil && r.jumpID != "" && r.surface.jumpTarget(r.jumpID) == slot.val.Peek()
 	})
 	fill := as.fill
-	if at.row && wide(initP.value("children")) {
+	if at.row && (wide(initP.value("children")) || containsWide(initP.value("children"))) {
 		frame.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.AlignSelf(mygostyle.Stretch))
 		fill = true
 	} else if at.row {
 		frame.Style(mygostyle.Dynamic(func() mygostyle.Attr {
 			_, p := elemProps(slot.val.Get())
+			if wide(p.value("children")) || containsWide(p.value("children")) {
+				return mygostyle.Of(mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.AlignSelf(mygostyle.Stretch))
+			}
 			if containsStretchField(p.value("children")) {
 				return rowFieldLayoutAttr(at)
 			}
@@ -2627,7 +2630,7 @@ func (r *Reading) sourceStatic(e *openuilang.Element, p props, path string, dept
 		return r.surface != nil && r.jumpID != "" && r.surface.jumpTarget(r.jumpID) == e
 	})
 	fill := as.fill
-	if at.row && wide(p.value("children")) {
+	if at.row && (wide(p.value("children")) || containsWide(p.value("children"))) {
 		frame.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.AlignSelf(mygostyle.Stretch))
 		fill = true
 	} else if at.row && containsStretchField(p.value("children")) {

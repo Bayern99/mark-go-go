@@ -467,3 +467,21 @@ func TestReactiveStateChangesPreserveResponsiveReachability(t *testing.T) {
 		})
 	}
 }
+
+func TestWrappedRadioGroupAndSourceWideSymmetryInRow(t *testing.T) {
+	for _, width := range []int{720, 380} {
+		t.Run("width/"+strconv.Itoa(width), func(t *testing.T) {
+			view := statementView(t,
+				`$tier = "low"`,
+				`$q = ""`,
+				`direct = RadioGroup($tier, [{value: "low", label: "Low"}, {value: "high", label: "High"}], "Direct Tier", "pills")`,
+				`wrapped = Box([RadioGroup($tier, [{value: "low", label: "Low"}, {value: "high", label: "High"}], "Wrapped Tier", "pills")], "col", 0, 0)`,
+				`root = Col([Row([direct, wrapped, Input($q, "Note")], 2), Text("TIER:" + $tier + "|Q:" + $q)])`,
+			)
+			tt := shownSized(t, view, width, 900)
+			assertInViewport(t, "Direct Tier", accessBounds(t, tt, "Direct Tier"), width, 80)
+			assertInViewport(t, "Wrapped Tier", accessBounds(t, tt, "Wrapped Tier"), width, 80)
+			assertInViewport(t, "Note", accessBounds(t, tt, "Note"), width, 80)
+		})
+	}
+}

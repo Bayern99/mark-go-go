@@ -290,25 +290,29 @@ func collectWiringDiagnostics(program *openuilang.Program, root *openuilang.Elem
 	declaredSet := make(map[string]bool, len(wiring.DeclaredState))
 	for _, varName := range wiring.DeclaredState {
 		declaredSet[varName] = true
-		u := wiring.StateVars[varName]
-		written := len(u.BoundControls) > 0 || u.WrittenByAction
-		if !written {
-			continue
-		}
-		if !u.ReadInContent && !u.ReadInSelfStyleOnly {
-			emit(DegradedProperty{
-				Statement: firstWriteSiteOrVar(u, varName),
-				Component: "State",
-				Property:  varName,
-				Message:   fmt.Sprintf("State %s is written by controls or actions but never read anywhere in the view; connect it to displayed content or remove it.", varName),
-			})
-		} else if u.ReadInSelfStyleOnly {
-			emit(DegradedProperty{
-				Statement: firstWriteSiteOrVar(u, varName),
-				Component: "State",
-				Property:  varName,
-				Message:   fmt.Sprintf("State %s only styles the controls that write it and never affects displayed content; wire it to switch or filter content.", varName),
-			})
+	}
+	if !wiring.BudgetExceeded {
+		for _, varName := range wiring.DeclaredState {
+			u := wiring.StateVars[varName]
+			written := len(u.BoundControls) > 0 || u.WrittenByAction
+			if !written {
+				continue
+			}
+			if !u.ReadInContent && !u.ReadInSelfStyleOnly {
+				emit(DegradedProperty{
+					Statement: firstWriteSiteOrVar(u, varName),
+					Component: "State",
+					Property:  varName,
+					Message:   fmt.Sprintf("State %s is written by controls or actions but never read anywhere in the view; connect it to displayed content or remove it.", varName),
+				})
+			} else if u.ReadInSelfStyleOnly {
+				emit(DegradedProperty{
+					Statement: firstWriteSiteOrVar(u, varName),
+					Component: "State",
+					Property:  varName,
+					Message:   fmt.Sprintf("State %s only styles the controls that write it and never affects displayed content; wire it to switch or filter content.", varName),
+				})
+			}
 		}
 	}
 
@@ -360,24 +364,26 @@ func collectWiringDiagnostics(program *openuilang.Program, root *openuilang.Elem
 		}
 	}
 
-	for _, oc := range wiring.OrphanComponents {
-		emit(DegradedProperty{
-			Statement: normalizeActionStmt(oc.StatementID),
-			Component: oc.Component,
-			Property:  "orphan",
-			Message:   fmt.Sprintf("Statement %q defines a %s component that is never referenced from root; attach it to the view or remove it.", oc.StatementID, oc.Component),
-		})
+	if !wiring.BudgetExceeded {
+		for _, oc := range wiring.OrphanComponents {
+			emit(DegradedProperty{
+				Statement: normalizeActionStmt(oc.StatementID),
+				Component: oc.Component,
+				Property:  "orphan",
+				Message:   fmt.Sprintf("Statement %q defines a %s component that is never referenced from root; attach it to the view or remove it.", oc.StatementID, oc.Component),
+			})
+		}
 	}
 
-	for _, name := range program.Unresolved {
-		msg := fmt.Sprintf("Identifier %q is used but never defined.", name)
-		if declaredSet["$"+name] {
-			msg = fmt.Sprintf("Identifier %q is used but never defined; did you mean %q?", name, "$"+name)
+	for _, ref := range wiring.UnresolvedRefs {
+		msg := fmt.Sprintf("Identifier %q is used but never defined.", ref.Name)
+		if declaredSet["$"+ref.Name] {
+			msg = fmt.Sprintf("Identifier %q is used but never defined; did you mean %q?", ref.Name, "$"+ref.Name)
 		}
 		emit(DegradedProperty{
-			Statement: "root",
+			Statement: normalizeActionStmt(ref.StatementID),
 			Component: "Reference",
-			Property:  name,
+			Property:  ref.Name,
 			Message:   msg,
 		})
 	}

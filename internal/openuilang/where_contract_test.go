@@ -57,6 +57,14 @@ func loadWhereTestLibrary(t *testing.T, registerWhere bool) *Library {
 					},
 					"returns": {"type": "number"}
 				},
+				"Lower": {
+					"params": {
+						"type": "object",
+						"properties": {"text": {"type": "string"}},
+						"required": ["text"]
+					},
+					"returns": {"type": "string"}
+				},
 				"Boom": {
 					"params": {"type": "object", "properties": {}, "required": []}
 				},
@@ -77,6 +85,10 @@ func loadWhereTestLibrary(t *testing.T, registerWhere bool) *Library {
 	lib.RegisterFunction("TakeNum", func(args *Object) (any, error) {
 		n, _ := args.Get("n")
 		return n, nil
+	})
+	lib.RegisterFunction("Lower", func(args *Object) (any, error) {
+		s, _ := args.Get("text")
+		return strings.ToLower(stringOrEmpty(s)), nil
 	})
 	lib.RegisterFunction("Boom", func(*Object) (any, error) {
 		return nil, errors.New("boom")
@@ -339,6 +351,11 @@ func TestWhereArityAndVarNameValidation(t *testing.T) {
 		{"fourArgs", `root = Col([Box(@Where([1, 2], "x", x > 0, "extra"))])`, "excess-args", CallFailureTypeMismatch},
 		{"emptyVarName", `root = Col([Box(@Where([1, 2], "", true))])`, "type-mismatch", CallFailureTypeMismatch},
 		{"blankVarName", `root = Col([Box(@Where([1, 2], "   ", true))])`, "type-mismatch", CallFailureTypeMismatch},
+		{"paddedVarName", `root = Col([Box(@Where([1, 2], " r ", true))])`, "type-mismatch", CallFailureTypeMismatch},
+		{"dollarVarName", `root = Col([Box(@Where([1, 2], "$r", true))])`, "type-mismatch", CallFailureTypeMismatch},
+		{"digitStartVarName", `root = Col([Box(@Where([1, 2], "1x", true))])`, "type-mismatch", CallFailureTypeMismatch},
+		{"hyphenVarName", `root = Col([Box(@Where([1, 2], "a-b", true))])`, "type-mismatch", CallFailureTypeMismatch},
+		{"keywordVarName", `root = Col([Box(@Where([1, 2], "true", true))])`, "type-mismatch", CallFailureTypeMismatch},
 		{"numberVarName", `root = Col([Box(@Where([1, 2], 123, true))])`, "type-mismatch", CallFailureTypeMismatch},
 		{"nullVarName", `root = Col([Box(@Where([1, 2], null, true))])`, "type-mismatch", CallFailureTypeMismatch},
 		{"stateVarName", `$v = "x"` + "\n" + `root = Col([Box(@Where([1, 2], $v, true))])`, "type-mismatch", CallFailureTypeMismatch},
@@ -383,11 +400,41 @@ func TestWhereBudgetAndMaxItemsSafety(t *testing.T) {
 		}
 		return nil, false
 	}, &errs)
+	ctx.faults.collectCallFailures = true
 	ctx.budget = &smallBudget
 	root := ctx.element(prog.Root, false)
 	gotVal := root.Props.Values["children"].([]any)[0].(*Element).Props.Values["value"]
 	if gotVal != nil || ctx.faults.aborted == 0 {
 		t.Fatalf("expected budget abort to return nil, got val=%#v aborted=%d", gotVal, ctx.faults.aborted)
+	}
+	if len(ctx.faults.callFailures) == 0 || ctx.faults.callFailures[0].Function != "Where" || ctx.faults.callFailures[0].Kind != CallFailureEvalError || ctx.faults.callFailures[0].Path != "/predicate" {
+		t.Fatalf("expected CallFailureEvalError at /predicate on budget abort, got %+v", ctx.faults.callFailures)
+	}
+}
+
+func TestWherePredicateDynamicNullRecordsCallFailure(t *testing.T) {
+	lib := loadWhereTestLibrary(t, true)
+	badSrc := `rows = [{note: "OK"}, {note: null}]
+	root = Col([Box(@Where(rows, "r", @Lower(r.note) == "ok"))])`
+	val, prog, runErrs, failures := evalFirstBox(t, lib, badSrc, nil)
+	if len(prog.Errors) != 0 {
+		t.Fatalf("unexpected parse errors: %+v", prog.Errors)
+	}
+	if val != nil || len(runErrs) == 0 || len(failures) == 0 {
+		t.Fatalf("dynamic null predicate failure must record CallFailure: val=%#v runErrs=%+v failures=%+v", val, runErrs, failures)
+	}
+	if failures[0].Function != "Where" || failures[0].Kind != CallFailureEvalError || failures[0].Path != "/predicate" {
+		t.Fatalf("unexpected CallFailure: %+v", failures[0])
+	}
+
+	safeSrc := `rows = [{note: "OK"}, {note: null}]
+	root = Col([Box(@Count(@Where(rows, "r", @Lower("" + r.note) == "ok")))])`
+	val, prog, runErrs, failures = evalFirstBox(t, lib, safeSrc, nil)
+	if len(prog.Errors) != 0 || len(runErrs) != 0 || len(failures) != 0 {
+		t.Fatalf("guarded null predicate must succeed cleanly: parse=%+v run=%+v fail=%+v", prog.Errors, runErrs, failures)
+	}
+	if val != 1.0 {
+		t.Fatalf("guarded @Where count = %#v, want 1", val)
 	}
 }
 

@@ -821,8 +821,8 @@ func (c *evalContext) where(n *node) any {
 		return nil
 	}
 	name := eachVarName(n.args[1])
-	if strings.TrimSpace(name) == "" {
-		detail := "varName must be a non-empty variable name"
+	if !isValidWhereVarName(name) {
+		detail := "varName must be a valid identifier"
 		evalCtx.reportError(fmt.Sprintf("@%s %s", n.name, detail))
 		evalCtx.recordFailure()
 		evalCtx.recordCallFailure(CallFailureTypeMismatch, n.name, "/varName", detail)
@@ -860,17 +860,29 @@ func (c *evalContext) where(n *node) any {
 	out := []any{}
 	for _, item := range list {
 		if evalCtx.budget != nil && *evalCtx.budget <= 0 {
+			detail := "predicate exceeded evaluation budget"
+			evalCtx.reportError(fmt.Sprintf("@%s %s", n.name, detail))
 			evalCtx.recordAbort()
+			evalCtx.recordCallFailure(CallFailureEvalError, n.name, "/predicate", detail)
 			return nil
 		}
 		child := evalCtx.withLocal(name, item)
 		beforeIterFailures := child.faults.failures
 		beforeIterReported := child.faults.reported
 		beforeIterHard := child.faults.hard()
+		beforeIterCallFailures := len(child.faults.callFailures)
+		beforeIterAborted := child.faults.aborted
 		predVal := child.evaluate(n.args[2], false)
 		if child.faults.failures > beforeIterFailures || child.faults.hard() > beforeIterHard {
+			detail := "predicate failed"
+			if child.faults.aborted > beforeIterAborted {
+				detail = "predicate exceeded evaluation budget"
+			}
 			if child.faults.reported == beforeIterReported {
 				evalCtx.reportError(fmt.Sprintf("@%s failed while evaluating predicate", n.name))
+			}
+			if len(child.faults.callFailures) == beforeIterCallFailures {
+				evalCtx.recordCallFailure(CallFailureEvalError, n.name, "/predicate", detail)
 			}
 			evalCtx.recordFailure()
 			return nil

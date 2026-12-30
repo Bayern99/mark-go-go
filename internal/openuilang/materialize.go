@@ -9,6 +9,7 @@ type materializer struct {
 	issueSink
 	syms         map[string]*node
 	unres        []string
+	unresRefs    []UnresolvedRef
 	visited      map[string]bool
 	unreached    map[string]bool
 	memo         map[string]any
@@ -68,6 +69,7 @@ func (m *materializer) resolveRef(name string, exprMode bool) any {
 	target, ok := m.syms[name]
 	if m.visited[name] || !ok || m.depth > maxMaterializeDepth {
 		m.unres = append(m.unres, name)
+		m.unresRefs = append(m.unresRefs, UnresolvedRef{StatementID: m.statement, Name: name})
 		if exprMode {
 			return &node{k: kPh, name: name}
 		}
@@ -290,6 +292,18 @@ func (m *materializer) call(n *node, args []*node) *node {
 	return &node{k: kInvalid, failure: failure}
 }
 
+func isValidWhereVarName(name string) bool {
+	if len(name) == 0 || !isAlpha(name[0]) {
+		return false
+	}
+	for i := 1; i < len(name); i++ {
+		if !isWord(name[i]) {
+			return false
+		}
+	}
+	return name != "true" && name != "false" && name != "null"
+}
+
 func actualNodeKind(n *node) string {
 	if n == nil {
 		return "null"
@@ -299,7 +313,10 @@ func actualNodeKind(n *node) string {
 		if n.str == "" {
 			return "empty string"
 		}
-		return "blank string"
+		if strings.TrimSpace(n.str) == "" {
+			return "blank string"
+		}
+		return "string"
 	case kNum:
 		return "number"
 	case kBool:
@@ -357,8 +374,8 @@ func (m *materializer) whereCall(n *node, scoped map[string]bool) *node {
 		}
 	}
 	name := eachVarName(n.args[1])
-	if strings.TrimSpace(name) == "" {
-		m.mismatch(n.name, "/varName", "non-empty variable name", actualNodeKind(n.args[1]))
+	if !isValidWhereVarName(name) {
+		m.mismatch(n.name, "/varName", "valid variable name", actualNodeKind(n.args[1]))
 		return &node{
 			k: kInvalid,
 			failure: &CallFailure{
@@ -366,7 +383,7 @@ func (m *materializer) whereCall(n *node, scoped map[string]bool) *node {
 				Function:    n.name,
 				Path:        "/varName",
 				StatementID: m.statement,
-				Detail:      "varName must be a non-empty variable name",
+				Detail:      "varName must be a valid identifier",
 			},
 		}
 	}

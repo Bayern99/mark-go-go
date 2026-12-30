@@ -226,28 +226,47 @@ func paramIndex(params []paramDef, name string) int {
 	return -1
 }
 
-func (c *evalContext) validBuiltinActionShape(n *node) bool {
+func validBuiltinActionShape(n *node, resolve func(*node) *node) bool {
+	resolveArg := func(a *node) *node {
+		if a != nil && resolve != nil {
+			return resolve(a)
+		}
+		return a
+	}
 	switch n.name {
 	case "Set":
-		return len(n.args) == 2 && n.args[0] != nil && n.args[0].k == kStateRef && n.args[1] != nil
+		if len(n.args) != 2 || n.args[1] == nil {
+			return false
+		}
+		target := resolveArg(n.args[0])
+		return target != nil && target.k == kStateRef
 	case "Reset":
 		if len(n.args) == 0 {
 			return false
 		}
 		for _, a := range n.args {
-			if a == nil || a.k != kStateRef {
+			target := resolveArg(a)
+			if target == nil || target.k != kStateRef {
 				return false
 			}
 		}
 		return true
 	case "Run":
-		return len(n.args) == 1 && n.args[0] != nil && n.args[0].k == kRuntimeRef
+		if len(n.args) != 1 {
+			return false
+		}
+		target := resolveArg(n.args[0])
+		return target != nil && target.k == kRuntimeRef
 	case "OpenUrl":
 		return len(n.args) == 1
 	case "ToAssistant":
 		return len(n.args) >= 1 && len(n.args) <= 2
 	}
 	return true
+}
+
+func (c *evalContext) validBuiltinActionShape(n *node) bool {
+	return validBuiltinActionShape(n, nil)
 }
 
 func (c *evalContext) isActionConcat(n *node) (*callDef, bool) {

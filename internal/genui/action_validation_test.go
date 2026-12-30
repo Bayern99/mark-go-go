@@ -176,6 +176,46 @@ func TestControlActionValidationRejectsBrokenActions(t *testing.T) {
 			},
 			wantSubstr: "@Toggle",
 		},
+		{
+			name: "inactive_ternary_branch_malformed_set_target",
+			stmts: []string{
+				`$cond = true`,
+				`$a = 0`,
+				`btn = Button("Cond", $cond ? @Set($a, 1) : @Set(notState, 1))`,
+				`root = Col([btn, Text($a)])`,
+			},
+			wantSubstr: "malformed @Set",
+		},
+		{
+			name: "inactive_ternary_branch_malformed_set_arity",
+			stmts: []string{
+				`$cond = true`,
+				`$a = 0`,
+				`btn = Button("Cond", $cond ? @Set($a, 1) : @Set($a))`,
+				`root = Col([btn, Text($a)])`,
+			},
+			wantSubstr: "malformed @Set",
+		},
+		{
+			name: "inactive_ternary_branch_malformed_reset",
+			stmts: []string{
+				`$cond = true`,
+				`$a = 0`,
+				`btn = Button("Cond", $cond ? @Set($a, 1) : @Reset())`,
+				`root = Col([btn, Text($a)])`,
+			},
+			wantSubstr: "malformed @Reset",
+		},
+		{
+			name: "inactive_ternary_branch_malformed_open_url",
+			stmts: []string{
+				`$cond = true`,
+				`$a = 0`,
+				`btn = Button("Cond", $cond ? @Set($a, 1) : @OpenUrl())`,
+				`root = Col([btn, Text($a)])`,
+			},
+			wantSubstr: "malformed @OpenUrl",
+		},
 	}
 
 	for _, tc := range invalidCases {

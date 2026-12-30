@@ -42,7 +42,7 @@ type Orchestrator struct {
 	MaxRepairAttempts int
 }
 
-func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) error) error {
+func (o *Orchestrator) Run(parentCtx context.Context, progress func(GenerateProgress) error) error {
 	if progress == nil {
 		progress = func(GenerateProgress) error { return nil }
 	}
@@ -69,10 +69,11 @@ func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) 
 		return AgentErrorf("Unknown generation mode %q: only \"full\" and \"update\" are supported.", o.Req.Mode)
 	}
 
-	ctx, stop := context.WithTimeoutCause(ctx, o.Timeout, ErrTimedOut)
+	ctx, stop := context.WithTimeoutCause(parentCtx, o.Timeout, ErrTimedOut)
 	defer stop()
+	send := &progressSender{send: progress, artifact: o.artifact, observe: o.observe}
 	interrupted := func() error {
-		if context.Cause(ctx) == ErrTimedOut {
+		if parentCtx.Err() == nil && !send.isCancelled() && errors.Is(context.Cause(ctx), ErrTimedOut) {
 			return TimedOut(o.Timeout)
 		}
 		return NewFailure(FailCancelled, "Generation was cancelled.", "")
@@ -99,7 +100,6 @@ func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) 
 		}
 	}
 
-	send := &progressSender{send: progress, artifact: o.artifact, observe: o.observe}
 	if err := send.step(PhaseStarting, "Starting the agent"); err != nil {
 		return interrupted()
 	}
@@ -154,9 +154,19 @@ func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) 
 
 	statements := base.Statements() || (base == nil && o.Req.Language == StatementLanguage)
 	work := best
+	enteredRepair := false
+	timedOutFallback := false
+	repairTimedOut := func() bool {
+		return best.valid && !send.isCancelled() && parentCtx.Err() == nil && errors.Is(context.Cause(ctx), ErrTimedOut)
+	}
 	if o.MaxRepairAttempts > 0 && statements && len(best.rawOut) > 0 && (!best.valid || len(best.report.Degraded) > 0) {
+		enteredRepair = true
 		for attempt := 1; attempt <= o.MaxRepairAttempts; attempt++ {
 			if ctx.Err() != nil {
+				if repairTimedOut() {
+					timedOutFallback = true
+					break
+				}
 				return interrupted()
 			}
 			feedback := FormatRepairFeedback(work.err, work.report)
@@ -174,6 +184,17 @@ func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) 
 			})
 			repairedRun, repaired, execErr := o.runRepairAttempt(ctx, base, promptText, work.rawOut, feedback, assembleOutput, send)
 			if ctx.Err() != nil || errors.Is(execErr, ErrCancelled) || errors.Is(repaired.err, ErrCancelled) {
+				if repairTimedOut() {
+					o.observe("repair.result", map[string]any{
+						"attempt":       attempt,
+						"ok":            false,
+						"adopted":       false,
+						"timedOut":      true,
+						"degradedCount": len(best.report.Degraded),
+					})
+					timedOutFallback = true
+					break
+				}
 				return interrupted()
 			}
 			if execErr != nil {
@@ -220,8 +241,12 @@ func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) 
 		}
 		return work.err
 	}
-	err = bestRun.commitView(ctx, best.content)
-	if errors.Is(err, ErrCancelled) || ctx.Err() != nil {
+	commitCtx := ctx
+	if timedOutFallback || (enteredRepair && repairTimedOut()) {
+		commitCtx = parentCtx
+	}
+	err = bestRun.commitView(commitCtx, best.content)
+	if errors.Is(err, ErrCancelled) || commitCtx.Err() != nil {
 		return interrupted()
 	}
 	return err
@@ -546,6 +571,13 @@ type progressSender struct {
 	text        string
 	lastPreview StatementPreview
 	hasPreview  bool
+	cancelled   bool
+}
+
+func (ps *progressSender) isCancelled() bool {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	return ps.cancelled
 }
 
 func (ps *progressSender) preview(data []byte) error {
@@ -567,6 +599,7 @@ func (ps *progressSender) preview(data []byte) error {
 		ps.phase, ps.text = PhaseWriting, PhaseWriting.CanonicalText()
 	}
 	if err := ps.send(GenerateProgress{Phase: PhaseWriting, Text: PhaseWriting.CanonicalText(), Preview: &preview}); err != nil {
+		ps.cancelled = true
 		return ErrCancelled
 	}
 	return nil
@@ -584,6 +617,7 @@ func (ps *progressSender) report(p GenerateProgress) error {
 	}
 	ps.phase, ps.text = p.Phase, p.Text
 	if err := ps.send(p); err != nil {
+		ps.cancelled = true
 		return ErrCancelled
 	}
 	return nil

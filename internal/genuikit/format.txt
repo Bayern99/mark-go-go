@@ -52,10 +52,10 @@ gap and padding count 4-point steps. Icon names are Phosphor or common lucide na
 A Button, IconButton or Pressable takes one action, or Action([a, b]) to run several in order:
 
 - @Set($name, value) changes a variable; @Reset($a, $b) puts variables back to their defaults.
-- @Submit(action) inside a Form checks each field's rules first, blocks all steps and shows field errors if any fail, and runs action (such as @Set(...) or Action([...])) only when valid. Use Form, rules and @Submit(...) when committing validated input; use plain @Set or @Reset without @Submit for editing, resetting or cancelling.
+- Inside a Form, use rules and @Submit(action) to submit. It checks current fields first, shows errors and blocks all steps on failure, and runs action when valid. Keep @Set and @Reset for editing, cancelling and resetting.
 - @OpenUrl("https://...") opens a web address.
 - @ToAssistant is not available in a saved view: do not use it.
-- Steps in Action([...]) run in order, each reading values written by earlier steps. When state changes, derive every reading, detail and note sharing a selection or data source from that same data rather than duplicating initial computed values or exposing raw internal keys.
+- Steps in Action([...]) run in order and read new values from earlier steps. Derive related readings, details and notes from the same data when state changes. Match each selection control's state type to option.value, and keep each Slider's initial value selectable by its step.
 
 ## Layout
 

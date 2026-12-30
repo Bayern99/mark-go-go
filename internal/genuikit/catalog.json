@@ -326,7 +326,7 @@
    },
    "ListItem": {
     "type": "object",
-    "description": "A list entry with a title; marker is visible label text, not an icon name or internal key",
+    "description": "A list entry with a title. Its marker is text the reader sees",
     "properties": {
      "title": {
       "type": "string"
@@ -844,7 +844,7 @@
    },
    "Form": {
     "type": "object",
-    "description": "Groups fields; @Submit(action) inside checks each field's rules before running action",
+    "description": "Groups fields. @Submit(action) inside checks each field's rules before running action",
     "properties": {
      "children": {}
     },
@@ -1257,7 +1257,7 @@
   },
   "actions": {
    "Submit": {
-    "description": "Validates the nearest enclosing Form's rules before running action",
+    "description": "Checks the nearest Form's field rules before running action",
     "params": {
      "type": "object",
      "properties": {
@@ -2734,7 +2734,7 @@
   },
   "ListItem": {
    "signature": "ListItem(title: string, description?: string, marker?: string, children?: Node[])",
-   "description": "A list entry with a title; marker is visible label text, not an icon name or internal key"
+   "description": "A list entry with a title. Its marker is text the reader sees"
   },
   "List": {
    "signature": "List(items: (string | ListItem)[], marker?: \"bullet\" | \"number\" | \"none\", timeline?: boolean)",
@@ -2834,7 +2834,7 @@
   },
   "Form": {
    "signature": "Form(children: Node[])",
-   "description": "Groups fields; @Submit(action) inside checks each field's rules before running action"
+   "description": "Groups fields. @Submit(action) inside checks each field's rules before running action"
   },
   "Input": {
    "signature": "Input(value: $binding<string | number>, label?: string, type?: \"text\" | \"number\", placeholder?: string, rules?: Rules)",

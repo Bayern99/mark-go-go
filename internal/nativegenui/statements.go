@@ -1209,6 +1209,80 @@ func isInlineActionKind(name string) bool {
 	return false
 }
 
+func isControlKind(name string) bool {
+	if isInteractiveFieldKind(name) {
+		return true
+	}
+	switch name {
+	case "Button", "IconButton", "Pressable", "Timer", "Flashcard", "Popover":
+		return true
+	}
+	return false
+}
+
+func containsControl(value any) bool {
+	budget := maxLayoutInspectNodes
+	seen := map[*openuilang.Element]bool{}
+	var walk func(any, int) bool
+	walk = func(cur any, depth int) bool {
+		if depth > maxStatementDepth || budget <= 0 {
+			return false
+		}
+		for _, item := range flatten(cur, nil) {
+			if budget <= 0 {
+				return false
+			}
+			e, ok := item.(*openuilang.Element)
+			if !ok || e == nil || seen[e] {
+				continue
+			}
+			seen[e] = true
+			budget--
+			if isControlKind(e.Type) {
+				return true
+			}
+			switch e.Type {
+			case "Box", "Col", "Row", "Source", "Pressable", "Form", "Card", "Grid":
+				if walk((props{e.Props}).value("children"), depth+1) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return walk(value, 0)
+}
+
+func isZeroLength(value any) bool {
+	switch v := value.(type) {
+	case float64:
+		return v == 0
+	case string:
+		v = strings.TrimSpace(v)
+		if share, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 32); err == nil && strings.HasSuffix(v, "%") {
+			return share == 0
+		}
+		if size, err := strconv.ParseFloat(strings.TrimSuffix(v, "px"), 32); err == nil {
+			return size == 0
+		}
+	}
+	return false
+}
+
+func ignorePositionalZeroBoxSize(p props, items []any) bool {
+	if len(items) == 0 {
+		return false
+	}
+	grow, hasFlex := p.number("flex")
+	if !hasFlex || grow <= 0 {
+		return false
+	}
+	if !isZeroLength(p.value("width")) || !isZeroLength(p.value("height")) {
+		return false
+	}
+	return containsControl(items) || containsStretchField(items)
+}
+
 func containsElementKind(value any, match func(string) bool) bool {
 	budget := maxLayoutInspectNodes
 	seen := map[*openuilang.Element]bool{}
@@ -1321,6 +1395,7 @@ func shouldAutoWrapRow(p props, items []any) bool {
 }
 
 func boxFlexAttrs(p props, at place, items []any) []mygostyle.Attr {
+	omitZeroSize := ignorePositionalZeroBoxSize(p, items)
 	grow, hasFlex := p.number("flex")
 	if !hasFlex || grow <= 0 {
 		if at.row {
@@ -1339,13 +1414,17 @@ func boxFlexAttrs(p props, at place, items []any) []mygostyle.Attr {
 		return nil
 	}
 	if !at.row {
-		if h, hasHeight := parseLength(p.value("height")); hasHeight {
-			return []mygostyle.Attr{mygostyle.Grow(grow), mygostyle.Basis(h), mygostyle.NoShrink(true)}
+		if !omitZeroSize {
+			if h, hasHeight := parseLength(p.value("height")); hasHeight {
+				return []mygostyle.Attr{mygostyle.Grow(grow), mygostyle.Basis(h), mygostyle.NoShrink(true)}
+			}
 		}
 		return []mygostyle.Attr{mygostyle.Grow(grow), mygostyle.Basis(mygostyle.Fit), mygostyle.NoShrink(true)}
 	}
-	if w, hasWidth := parseLength(p.value("width")); hasWidth {
-		return []mygostyle.Attr{mygostyle.Grow(grow), mygostyle.Basis(w)}
+	if !omitZeroSize {
+		if w, hasWidth := parseLength(p.value("width")); hasWidth {
+			return []mygostyle.Attr{mygostyle.Grow(grow), mygostyle.Basis(w)}
+		}
 	}
 	if containsInteractiveField(items) {
 		if at.tableCell {
@@ -1358,6 +1437,9 @@ func boxFlexAttrs(p props, at place, items []any) []mygostyle.Attr {
 			return []mygostyle.Attr{mygostyle.Grow(grow), mygostyle.Basis(rowShare), mygostyle.MaxWidth(mygostyle.Percent(100))}
 		}
 		return []mygostyle.Attr{mygostyle.Grow(grow), mygostyle.Basis(rowShare), mygostyle.MinWidth(rowFieldMinWidth), mygostyle.MaxWidth(mygostyle.Percent(100))}
+	}
+	if containsControl(items) {
+		return []mygostyle.Attr{mygostyle.Grow(grow), mygostyle.Basis(mygostyle.Fit), mygostyle.MaxWidth(mygostyle.Percent(100))}
 	}
 	return []mygostyle.Attr{mygostyle.Grow(grow), mygostyle.Basis(0)}
 }
@@ -1590,9 +1672,9 @@ func (r *Reading) pieceSlot(k slotKey, depth int, at place, as treatment) {
 	case "string", "other":
 		ui.Dynamic(func() {
 			val := slot.val.Get()
-			text, ok := val.(string)
-			if !ok {
-				text = fmt.Sprint(val)
+			text := (props{}).show(val)
+			if text == "" {
+				return
 			}
 			r.prose(text, textStyle{size: r.bodySize(at), color: mygostyle.Palette.Text, line: 1.55}, at.pressable)
 		})
@@ -1623,7 +1705,9 @@ func (r *Reading) piece(value any, path string, depth int, at place, as treatmen
 	case string:
 		r.prose(v, textStyle{size: r.bodySize(at), color: mygostyle.Palette.Text, line: 1.55}, at.pressable)
 	default:
-		r.prose(fmt.Sprint(v), textStyle{size: r.bodySize(at), color: mygostyle.Palette.Text, line: 1.55}, at.pressable)
+		if text := (props{}).show(v); text != "" {
+			r.prose(text, textStyle{size: r.bodySize(at), color: mygostyle.Palette.Text, line: 1.55}, at.pressable)
+		}
 	}
 }
 
@@ -1960,11 +2044,13 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 			if p.on("border") {
 				attrs = append(attrs, mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Text.Alpha(0.08)))
 			}
-			if w, ok := widthAttr(p.value("width")); ok {
-				attrs = append(attrs, w)
-			}
-			if h, ok := heightAttr(p.value("height")); ok {
-				attrs = append(attrs, h)
+			if !ignorePositionalZeroBoxSize(p, items) {
+				if w, ok := widthAttr(p.value("width")); ok {
+					attrs = append(attrs, w)
+				}
+				if h, ok := heightAttr(p.value("height")); ok {
+					attrs = append(attrs, h)
+				}
 			}
 			singleImageInRow := at.row && len(items) == 1 && kind(items[0]) == "Image"
 			if singleImageInRow {
@@ -2320,10 +2406,7 @@ func (r *Reading) leafElement(e *openuilang.Element, p props, path string, depth
 					r.piece(part, partPath, depth, inner, treatment{})
 					continue
 				}
-				text, ok := part.(string)
-				if !ok {
-					text = fmt.Sprint(part)
-				}
+				text := (props{}).show(part)
 				if text = strings.TrimSpace(text); text != "" {
 					r.prose(text, st, at.pressable)
 				}
@@ -2479,13 +2562,15 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		if p.on("border") {
 			box.Style(mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Text.Alpha(0.08)))
 		}
-		if w, ok := widthAttr(p.value("width")); ok {
-			box.Style(w)
-		}
-		if h, ok := heightAttr(p.value("height")); ok {
-			box.Style(h)
-		}
 		items := flatten(p.value("children"), nil)
+		if !ignorePositionalZeroBoxSize(p, items) {
+			if w, ok := widthAttr(p.value("width")); ok {
+				box.Style(w)
+			}
+			if h, ok := heightAttr(p.value("height")); ok {
+				box.Style(h)
+			}
+		}
 		singleImageInRow := at.row && len(items) == 1 && kind(items[0]) == "Image"
 		if singleImageInRow {
 			box.Style(mygostyle.Width(mygostyle.Percent(33)), mygostyle.MinWidth(120), mygostyle.MaxWidth(200), mygostyle.NoShrink(true))

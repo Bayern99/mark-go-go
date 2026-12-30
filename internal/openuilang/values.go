@@ -68,9 +68,25 @@ func (e *Element) FormSite() int {
 	return e.formSite
 }
 
+type lexicalBinding struct {
+	name   string
+	value  any
+	parent *lexicalBinding
+}
+
+func (b *lexicalBinding) lookup(name string) (any, bool) {
+	for cur := b; cur != nil; cur = cur.parent {
+		if cur.name == name {
+			return cur.value, true
+		}
+	}
+	return nil, false
+}
+
 type Binding struct {
 	Target string
 	expr   *node
+	locals *lexicalBinding
 }
 
 type ActionStep struct {
@@ -85,6 +101,7 @@ type ActionStep struct {
 	Name        string
 	Params      *Object
 	value       *node
+	locals      *lexicalBinding
 	custom      bool
 }
 
@@ -94,6 +111,7 @@ type ActionPlan struct {
 	Invalid   bool
 	malformed bool
 	empty     bool
+	skipped   bool
 }
 
 type undefinedValue struct{}

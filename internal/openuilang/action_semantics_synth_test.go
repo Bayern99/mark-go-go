@@ -1,6 +1,7 @@
 package openuilang
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -34,6 +35,14 @@ const synthActionLibSpec = `{
       }
     },
     "functions": {
+      "Trace": {
+        "params": {
+          "type": "object",
+          "properties": {"tag": {"type": "string"}},
+          "required": ["tag"]
+        },
+        "returns": {"type": "string"}
+      },
       "Upper": {
         "params": {
           "type": "object",
@@ -100,6 +109,10 @@ func newSynthActionLib(t *testing.T) *Library {
 	if err != nil {
 		t.Fatalf("LoadLibrary: %v", err)
 	}
+	lib.RegisterFunction("Trace", func(args *Object) (any, error) {
+		s, _ := args.Values["tag"].(string)
+		return s, nil
+	})
 	lib.RegisterFunction("Upper", func(args *Object) (any, error) {
 		s, _ := args.Values["text"].(string)
 		return strings.ToUpper(s), nil
@@ -846,6 +859,345 @@ func TestSynthActionListDynamicBranches(t *testing.T) {
 		}
 		if got, _ := sess.Get("$b"); got != 0.0 {
 			t.Fatalf("expected $b=0, got %v", got)
+		}
+	})
+}
+
+func renderButtonPlanDiag(t *testing.T, lib *Library, src string, overrides map[string]any) (*Session, *ActionPlan, []Error, []CallFailure) {
+	t.Helper()
+	prog := lib.Parse(src)
+	sess := NewSession()
+	sess.Load(prog)
+	for k, v := range overrides {
+		sess.Set(k, v)
+	}
+	root, errs, fails := sess.RenderWithDiagnostics()
+	if root == nil {
+		t.Fatalf("nil root for %s (parse errs: %+v, eval errs: %+v)", src, prog.Errors, errs)
+	}
+	children, _ := root.Props.Values["children"].([]any)
+	btn := children[0].(*Element)
+	plan, _ := btn.Props.Values["action"].(*ActionPlan)
+	if plan == nil {
+		t.Fatalf("action prop is not *ActionPlan: %#v", btn.Props.Values["action"])
+	}
+	return sess, plan, errs, fails
+}
+
+func TestSynthActionConcatRealFunction(t *testing.T) {
+	t.Run("respects custom registered Concat order single evaluation and conditional skip", func(t *testing.T) {
+		lib := newSynthActionLib(t)
+		concatCalls := 0
+		traceCalls := map[string]int{}
+		lib.RegisterFunction("Trace", func(args *Object) (any, error) {
+			tag, _ := args.Values["tag"].(string)
+			traceCalls[tag]++
+			return tag, nil
+		})
+		lib.RegisterFunction("Concat", func(args *Object) (any, error) {
+			concatCalls++
+			a, _ := args.Values["list"].([]any)
+			b, _ := args.Values["more"].([]any)
+			out := make([]any, 0, len(a)+len(b))
+			out = append(out, b...)
+			out = append(out, a...)
+			return out, nil
+		})
+
+		src := "$flag = false\n$x = 0\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Concat([@ToAssistant(@Trace(\"a\"))], [$flag ? @Set($x, 1) : null, @ToAssistant(@Trace(\"b\"))]))))])\n"
+		sess, plan, errs, fails := renderButtonPlanDiag(t, lib, src, nil)
+		if !plan.Submit || plan.Invalid || len(errs) != 0 || len(fails) != 0 {
+			t.Fatalf("unexpected plan/errs/fails: plan=%+v errs=%+v fails=%+v", plan, errs, fails)
+		}
+		if concatCalls != 1 {
+			t.Fatalf("expected custom Concat called once, got %d", concatCalls)
+		}
+		if traceCalls["a"] != 1 || traceCalls["b"] != 1 {
+			t.Fatalf("expected each operand evaluated once, got %+v", traceCalls)
+		}
+		events := sess.Trigger("Go", "f", plan)
+		if len(events) != 2 || events[0].Message != "b" || events[1].Message != "a" {
+			t.Fatalf("expected custom Concat reversed order [b, a], got %+v", events)
+		}
+	})
+
+	t.Run("respects custom registered Concat nested call order", func(t *testing.T) {
+		lib := newSynthActionLib(t)
+		concatCalls := 0
+		lib.RegisterFunction("Concat", func(args *Object) (any, error) {
+			concatCalls++
+			a, _ := args.Values["list"].([]any)
+			b, _ := args.Values["more"].([]any)
+			out := make([]any, 0, len(a)+len(b))
+			out = append(out, b...)
+			out = append(out, a...)
+			return out, nil
+		})
+		src := "$flag = false\n$x = 0\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Concat(@Concat([@ToAssistant(\"a\")], [$flag && @Set($x, 1)]), [@ToAssistant(\"b\")]))))])\n"
+		sess, plan, _, _ := renderButtonPlanDiag(t, lib, src, nil)
+		if !plan.Submit || plan.Invalid {
+			t.Fatalf("unexpected plan: %+v", plan)
+		}
+		if concatCalls != 2 {
+			t.Fatalf("expected 2 Concat calls, got %d", concatCalls)
+		}
+		events := sess.Trigger("Go", "f", plan)
+		if len(events) != 2 || events[0].Message != "b" || events[1].Message != "a" {
+			t.Fatalf("expected [b, a], got %+v", events)
+		}
+	})
+
+	t.Run("respects registered Concat capacity error diagnostics and blocks whole submit", func(t *testing.T) {
+		lib := newSynthActionLib(t)
+		lib.RegisterFunction("Concat", func(args *Object) (any, error) {
+			a, _ := args.Values["list"].([]any)
+			b, _ := args.Values["more"].([]any)
+			if len(a)+len(b) > 2 {
+				return nil, errors.New("concat limit 2")
+			}
+			out := make([]any, 0, len(a)+len(b))
+			out = append(out, a...)
+			out = append(out, b...)
+			return out, nil
+		})
+
+		src := "$pre = 0\n$a = 0\n$b = 0\n$c = 0\nroot = Form(\"f\", [Button(\"Go\", Action([@Set($pre, 1), Action(@Concat([@Set($a, 1), @Set($b, 2)], [@Submit(@Set($c, 3))]))]))])\n"
+		sess, plan, errs, fails := renderButtonPlanDiag(t, lib, src, nil)
+		if !plan.Submit || !plan.Invalid || len(plan.Steps) != 0 {
+			t.Fatalf("expected submit blocked when Concat throws limit error, got %+v", plan)
+		}
+		foundErr := false
+		for _, e := range errs {
+			if strings.Contains(e.Message, "concat limit 2") {
+				foundErr = true
+			}
+		}
+		if !foundErr {
+			t.Fatalf("expected runtime error from Concat limit, got %+v", errs)
+		}
+		foundFail := false
+		for _, f := range fails {
+			if f.Function == "Concat" && f.Kind == CallFailureEvalError {
+				foundFail = true
+			}
+		}
+		if !foundFail {
+			t.Fatalf("expected CallFailureEvalError for Concat, got %+v", fails)
+		}
+		sess.Trigger("Go", "f", plan)
+		if got, _ := sess.Get("$pre"); got != 0.0 {
+			t.Fatalf("expected $pre unchanged (0), got %v", got)
+		}
+
+		srcSkippedCount := "$flag = false\n$a = 0\n$b = 0\n$c = 0\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Concat([@Set($a, 1), $flag ? @Set($b, 2) : null], [@Set($c, 3)]))))])\n"
+		_, planSkip, errsSkip, _ := renderButtonPlanDiag(t, lib, srcSkippedCount, nil)
+		if !planSkip.Submit || !planSkip.Invalid || len(planSkip.Steps) != 0 {
+			t.Fatalf("expected skipped element to count toward Concat capacity limit, got %+v (errs=%+v)", planSkip, errsSkip)
+		}
+	})
+
+	t.Run("respects Concat parameter and return schema diagnostics", func(t *testing.T) {
+		lib := newSynthActionLib(t)
+		srcBadArg := "$a = 0\n$bad = \"oops\"\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Concat([@Set($a, 1)], $bad))))])\n"
+		_, plan, errs, fails := renderButtonPlanDiag(t, lib, srcBadArg, nil)
+		if !plan.Submit || !plan.Invalid || len(plan.Steps) != 0 {
+			t.Fatalf("expected blocked submit on bad Concat arg, got %+v", plan)
+		}
+		foundArgFail := false
+		for _, f := range fails {
+			if f.Function == "Concat" && f.Kind == CallFailureTypeMismatch && f.Path == "/more" {
+				foundArgFail = true
+			}
+		}
+		if !foundArgFail {
+			t.Fatalf("expected Concat /more type-mismatch diagnostic, errs=%+v fails=%+v", errs, fails)
+		}
+
+		libBadRet := newSynthActionLib(t)
+		libBadRet.RegisterFunction("Concat", func(args *Object) (any, error) {
+			return "not-an-array", nil
+		})
+		srcBadRet := "$a = 0\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Concat([@Set($a, 1)], []))))])\n"
+		_, planRet, errsRet, failsRet := renderButtonPlanDiag(t, libBadRet, srcBadRet, nil)
+		if !planRet.Submit || !planRet.Invalid || len(planRet.Steps) != 0 {
+			t.Fatalf("expected blocked submit on invalid Concat return type, got %+v", planRet)
+		}
+		foundRetFail := false
+		for _, f := range failsRet {
+			if f.Function == "Concat" && f.Kind == CallFailureEvalError && f.Path == "/returns" {
+				foundRetFail = true
+			}
+		}
+		if !foundRetFail {
+			t.Fatalf("expected Concat /returns diagnostic, errs=%+v fails=%+v", errsRet, failsRet)
+		}
+	})
+
+	t.Run("preserves soft fallback and invalid node blocking inside Concat", func(t *testing.T) {
+		lib := newSynthActionLib(t)
+		srcSoft := "$empty = null\n$a = 0\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Concat([@Set($a, 1)], [@ToAssistant(@Upper($empty) || \"fallback\")]))))])\n"
+		sess, plan, errs, _ := renderButtonPlanDiag(t, lib, srcSoft, nil)
+		if !plan.Submit || plan.Invalid || len(errs) != 0 {
+			t.Fatalf("expected valid soft fallback inside Concat, plan=%+v errs=%+v", plan, errs)
+		}
+		events := sess.Trigger("Go", "f", plan)
+		if len(events) != 1 || events[0].Message != "fallback" {
+			t.Fatalf("unexpected events: %+v", events)
+		}
+		if got, _ := sess.Get("$a"); got != 1.0 {
+			t.Fatalf("expected $a=1, got %v", got)
+		}
+
+		srcInvalid := "$a = 0\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Concat([@Set($a, 1)], [@ToAssistant(@NoSuch() || \"fallback\")]))))])\n"
+		sess2, plan2, errs2, _ := renderButtonPlanDiag(t, lib, srcInvalid, nil)
+		if !plan2.Submit || !plan2.Invalid || len(plan2.Steps) != 0 {
+			t.Fatalf("expected invalid node inside Concat to block submit, got %+v", plan2)
+		}
+		foundProp := false
+		for _, e := range errs2 {
+			if strings.Contains(e.Message, "@Concat failed because an argument failed to evaluate") {
+				foundProp = true
+			}
+		}
+		if !foundProp {
+			t.Fatalf("expected @Concat failure propagation diagnostic, got %+v", errs2)
+		}
+		sess2.Trigger("Go", "f", plan2)
+		if got, _ := sess2.Get("$a"); got != 0.0 {
+			t.Fatalf("expected $a=0, got %v", got)
+		}
+	})
+}
+
+func TestSynthActionEachLargeLazySet(t *testing.T) {
+	lib := newSynthActionLib(t)
+
+	t.Run("large plain array above plainData limit keeps lexical binding in lazy Set", func(t *testing.T) {
+		big := make([]any, 12_000)
+		for i := range big {
+			big[i] = float64(i)
+		}
+		src := "$big = null\n$saved = \"initial\"\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Each([$big], item, @Set($saved, item)))))])\n"
+		sess, plan, _ := renderButtonPlan(t, lib, src, map[string]any{"$big": big})
+		if !plan.Submit || plan.Invalid {
+			t.Fatalf("unexpected plan: %+v", plan)
+		}
+		sess.Trigger("Go", "f", plan)
+		got, _ := sess.Get("$saved")
+		gotList, ok := got.([]any)
+		if !ok || len(gotList) != len(big) || gotList[11999] != 11999.0 {
+			t.Fatalf("expected $saved to preserve 12000-item slice, got %T len=%d", got, len(gotList))
+		}
+	})
+
+	t.Run("shared DAG value in Each lazy Set preserves binding without blowup", func(t *testing.T) {
+		dag := []any{1.0}
+		for i := 0; i < 28; i++ {
+			dag = []any{dag, dag}
+		}
+		src := "$dag = null\n$saved = \"initial\"\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Each([$dag], item, @Set($saved, item)))))])\n"
+		sess, plan, _ := renderButtonPlan(t, lib, src, map[string]any{"$dag": dag})
+		if !plan.Submit || plan.Invalid {
+			t.Fatalf("unexpected plan: %+v", plan)
+		}
+		sess.Trigger("Go", "f", plan)
+		got, _ := sess.Get("$saved")
+		if got == nil || got == "initial" {
+			t.Fatalf("expected $saved to receive DAG value, got %#v", got)
+		}
+	})
+
+	t.Run("oversized and cyclic values do not silently overwrite state with nil", func(t *testing.T) {
+		huge := make([]any, maxNonFiniteWork+5_000)
+		for i := range huge {
+			huge[i] = float64(i)
+		}
+		srcLen := "$huge = null\n$len = 0\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Each([$huge], item, @Set($len, item.length)))))])\n"
+		sessLen, planLen, _ := renderButtonPlan(t, lib, srcLen, map[string]any{"$huge": huge})
+		if !planLen.Submit || planLen.Invalid {
+			t.Fatalf("unexpected plan: %+v", planLen)
+		}
+		sessLen.Trigger("Go", "f", planLen)
+		if got, _ := sessLen.Get("$len"); got != float64(len(huge)) {
+			t.Fatalf("expected $len=%d, got %v", len(huge), got)
+		}
+
+		srcDirect := "$huge = null\n$saved = \"keep\"\nroot = Form(\"f\", [Button(\"Go\", Action(@Each([$huge], item, @Set($saved, item))))])\n"
+		sessDirect, planDirect, _ := renderButtonPlan(t, lib, srcDirect, map[string]any{"$huge": huge})
+		sessDirect.Trigger("Go", "f", planDirect)
+		if got, _ := sessDirect.Get("$saved"); got != "keep" {
+			t.Fatalf("expected oversized direct write safely skipped (keep), got %#v", got)
+		}
+
+		cyc := []any{nil}
+		cyc[0] = cyc
+		srcCyc := "$cyc = null\n$saved = \"keep\"\nroot = Form(\"f\", [Button(\"Go\", Action(@Each([$cyc], item, @Set($saved, item))))])\n"
+		sessCyc, planCyc, _ := renderButtonPlan(t, lib, srcCyc, map[string]any{"$cyc": cyc})
+		sessCyc.Trigger("Go", "f", planCyc)
+		if got, _ := sessCyc.Get("$saved"); got != "keep" {
+			t.Fatalf("expected cyclic direct write safely skipped (keep), got %#v", got)
+		}
+	})
+
+	t.Run("nested Each shadowing and outer capture with large values", func(t *testing.T) {
+		big1 := make([]any, 12_000)
+		big2 := make([]any, 12_000)
+		big1[0] = 101.0
+		big2[0] = 202.0
+
+		srcShadow := "$b1 = null\n$b2 = null\n$saved = null\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Each([$b1], x, Action(@Each([$b2], x, @Set($saved, x)))))))])\n"
+		sess1, plan1, _ := renderButtonPlan(t, lib, srcShadow, map[string]any{"$b1": big1, "$b2": big2})
+		sess1.Trigger("Go", "f", plan1)
+		got1, _ := sess1.Get("$saved")
+		list1, ok1 := got1.([]any)
+		if !ok1 || len(list1) != len(big2) || list1[0] != 202.0 {
+			t.Fatalf("expected inner shadowed big2, got %T", got1)
+		}
+
+		srcOuter := "$b1 = null\n$saved = null\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Each([$b1], x, Action(@Each([1], y, @Set($saved, x)))))))])\n"
+		sess2, plan2, _ := renderButtonPlan(t, lib, srcOuter, map[string]any{"$b1": big1})
+		sess2.Trigger("Go", "f", plan2)
+		got2, _ := sess2.Get("$saved")
+		list2, ok2 := got2.([]any)
+		if !ok2 || len(list2) != len(big1) || list2[0] != 101.0 {
+			t.Fatalf("expected outer big1, got %T", got2)
+		}
+	})
+
+	t.Run("deep plain value above plainData depth keeps lexical binding in lazy Set", func(t *testing.T) {
+		var deep any = 42.0
+		for i := 0; i < maxPlainDataDepth+40; i++ {
+			deep = []any{deep}
+		}
+		src := "$deep = null\n$saved = \"initial\"\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Each([$deep], item, @Set($saved, item)))))])\n"
+		sess, plan, _ := renderButtonPlan(t, lib, src, map[string]any{"$deep": deep})
+		if !plan.Submit || plan.Invalid {
+			t.Fatalf("unexpected plan: %+v", plan)
+		}
+		sess.Trigger("Go", "f", plan)
+		cur, _ := sess.Get("$saved")
+		for i := 0; i < maxPlainDataDepth+40; i++ {
+			list, ok := cur.([]any)
+			if !ok || len(list) != 1 {
+				t.Fatalf("unexpected nested structure at depth %d: %T", i, cur)
+			}
+			cur = list[0]
+		}
+		if cur != 42.0 {
+			t.Fatalf("expected leaf 42, got %v", cur)
+		}
+	})
+
+	t.Run("component Each preserves lexical binding for lazy Button Set on large value", func(t *testing.T) {
+		big := make([]any, 12_000)
+		big[0] = 77.0
+		src := "$big = null\n$saved = \"initial\"\nroot = Form(\"f\", @Each([$big], item, Button(\"Pick\", @Set($saved, item))))\n"
+		sess, plan, _ := renderButtonPlan(t, lib, src, map[string]any{"$big": big})
+		sess.Trigger("Pick", "f", plan)
+		got, _ := sess.Get("$saved")
+		gotList, ok := got.([]any)
+		if !ok || len(gotList) != len(big) || gotList[0] != 77.0 {
+			t.Fatalf("expected $saved to preserve 12000-item slice from component Each, got %T", got)
 		}
 	})
 }

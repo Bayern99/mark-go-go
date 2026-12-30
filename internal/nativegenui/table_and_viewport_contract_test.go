@@ -488,3 +488,41 @@ func TestComplexDashboardCleanAcrossThreeViewports(t *testing.T) {
 		})
 	}
 }
+
+func TestPopoverButtonAndIconButtonTriggersOpenAndRunContentActions(t *testing.T) {
+	tt := shownSized(t, statementView(t,
+		`$applied = 0`,
+		`root = Col([Row([Popover(Button("Help", null), [Text("Guide body"), Button("Apply Guide", @Set($applied, $applied + 1))]), Popover(IconButton("bell", null, "Alerts"), [Text("Zero unread alerts")]), Popover(Pressable([Text("Menu")], null), [Text("Menu choices")])], 2), Text("APPLIED:" + $applied)])`,
+	), 720, 900)
+
+	if err := tt.Click("Help"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !strings.Contains(texts(tt), "Guide body") {
+		t.Fatalf("Popover(Button(..., null)) did not open:\n%s", texts(tt))
+	}
+	if err := tt.Click("Apply Guide"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !strings.Contains(texts(tt), "APPLIED:1") {
+		t.Fatalf("button inside Popover content did not update state:\n%s", texts(tt))
+	}
+
+	if err := tt.Click("Alerts"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !strings.Contains(texts(tt), "Zero unread alerts") {
+		t.Fatalf("Popover(IconButton(..., null)) did not open:\n%s", texts(tt))
+	}
+
+	if err := tt.Click("Menu"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !strings.Contains(texts(tt), "Menu choices") {
+		t.Fatalf("Popover(Pressable(..., null)) did not open:\n%s", texts(tt))
+	}
+}

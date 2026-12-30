@@ -1139,9 +1139,14 @@ func (r *Reading) button(p props, at place) {
 	}
 	action := p.value("action")
 	button.OnClick(func() {
-		if !disabled {
-			r.press(label, at.form, at.formScope, action)
+		if disabled {
+			return
 		}
+		if action == nil && at.popoverToggle != nil {
+			at.popoverToggle()
+			return
+		}
+		r.press(label, at.form, at.formScope, action)
 	})
 }
 
@@ -1185,6 +1190,10 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			button.Children(func() { r.glyph(p.text("icon"), portrait.IconSizes.L*r.fonts.Scale, iconInk) })
 			action := p.value("action")
 			button.OnClick(func() {
+				if action == nil && at.popoverToggle != nil {
+					at.popoverToggle()
+					return
+				}
 				r.press(label, at.form, at.formScope, action)
 			})
 		})

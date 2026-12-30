@@ -576,10 +576,11 @@ type place struct {
 	form                                   string
 	formScope                              string
 	pressable                              int
+	popoverToggle                          func()
 }
 
 func (at place) inner() place {
-	return place{form: at.form, formScope: at.formScope, pressable: at.pressable, tableCell: at.tableCell}
+	return place{form: at.form, formScope: at.formScope, pressable: at.pressable, tableCell: at.tableCell, popoverToggle: at.popoverToggle}
 }
 
 type treatment struct {

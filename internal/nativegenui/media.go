@@ -136,10 +136,16 @@ func (r *Reading) mediaSlot(k slotKey, slot *slotState, depth int, at place) {
 		if at.end {
 			anchor.Style(mygostyle.AlignSelf(mygostyle.End))
 		}
+		togglePopover := func() {
+			next := !openSig.Peek()
+			state.open = next
+			openSig.Set(next)
+		}
 		triggerSlot := r.slots[path+"/trigger"]
 		triggerAt := at.inner()
 		triggerAt.compact, triggerAt.row = true, true
 		triggerAt.pressable = at.pressable + 1
+		triggerAt.popoverToggle = togglePopover
 		anchor.Children(func() {
 			if triggerSlot != nil {
 				r.spanSlots(triggerSlot, depth, triggerAt, func() float32 { return 0 }, func() bool { return false }, treatment{})
@@ -147,17 +153,14 @@ func (r *Reading) mediaSlot(k slotKey, slot *slotState, depth int, at place) {
 				r.stack(initP.value("trigger"), path+"/trigger", depth, triggerAt, 0, false)
 			}
 		})
-		anchor.OnClick(func() {
-			next := !openSig.Peek()
-			state.open = next
-			openSig.Set(next)
-		})
+		anchor.OnClick(togglePopover)
 		contentSlot := r.slots[path+"/content"]
 		portrait.Popover(anchor, openSig, func() {
 			ui.Column().Style(mygostyle.Padding(14), mygostyle.MaxWidth(320), mygostyle.MinWidth(0)).Children(func() {
 				contentAt := at.inner()
 				contentAt.compact, contentAt.nested = true, true
 				contentAt.tableCell = false
+				contentAt.popoverToggle = nil
 				if contentSlot != nil {
 					r.spanSlots(contentSlot, depth, contentAt, func() float32 { return groupGap }, func() bool { return true }, treatment{})
 				} else {
@@ -220,22 +223,25 @@ func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth
 		if at.end {
 			anchor.Style(mygostyle.AlignSelf(mygostyle.End))
 		}
-		triggerAt := at.inner()
-		triggerAt.compact, triggerAt.row = true, true
-		triggerAt.pressable = at.pressable + 1
-		anchor.Children(func() {
-			r.stack(p.value("trigger"), path+"/trigger", depth, triggerAt, 0, false)
-		})
-		anchor.OnClick(func() {
+		togglePopover := func() {
 			next := !openSig.Peek()
 			state.open = next
 			openSig.Set(next)
+		}
+		triggerAt := at.inner()
+		triggerAt.compact, triggerAt.row = true, true
+		triggerAt.pressable = at.pressable + 1
+		triggerAt.popoverToggle = togglePopover
+		anchor.Children(func() {
+			r.stack(p.value("trigger"), path+"/trigger", depth, triggerAt, 0, false)
 		})
+		anchor.OnClick(togglePopover)
 		portrait.Popover(anchor, openSig, func() {
 			ui.Column().Style(mygostyle.Padding(14), mygostyle.MaxWidth(320), mygostyle.MinWidth(0)).Children(func() {
 				contentAt := at.inner()
 				contentAt.compact, contentAt.nested = true, true
 				contentAt.tableCell = false
+				contentAt.popoverToggle = nil
 				r.stack(p.value("content"), path+"/content", depth, contentAt, groupGap, true)
 			})
 		})

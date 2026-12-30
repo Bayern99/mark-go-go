@@ -41,7 +41,7 @@ func TestTableCellSourceConsistencyWithValidatorDegraded(t *testing.T) {
 		{key: "direct cell", statements: inCellStatements(src("C_DIRECT")), revealText: "C_DIRECT"},
 		{key: "variable cell", statements: append(inCellStatements(`cellVar`), `cellVar = `+src("C_VAR")), revealText: "C_VAR"},
 		{key: "each row cell", statements: []string{
-			`root = Col([Table(["Item", "Value"], @Each(["alpha"], "name", [name, ` + src("C_EACH") + `]]))`,
+			`root = Col([Table(["Item", "Value"], @Each(["alpha"], "name", [name, ` + src("C_EACH") + `]))])`,
 		}, revealText: "C_EACH"},
 		{key: "nested Table cell", statements: inCellStatements(`Table(["Sub"], [[Row([` + src("C_INNER_TBL") + `])]])`), revealText: "C_INNER_TBL"},
 		{key: "nested Table cell inside Popover content", statements: inCellStatements(`Popover(Text("POP_NEST_OPEN"), [Table(["Sub"], [[` + src("C_INNER_POP_TBL") + `]])])`), click: "POP_NEST_OPEN", revealText: "C_INNER_POP_TBL"},
@@ -148,7 +148,7 @@ func TestTableCellSourceConsistencyWithValidatorDegraded(t *testing.T) {
 
 func TestCellSourceInsideCellDropsOuterFooterButKeepsInnerPopoverFooter(t *testing.T) {
 	statements := []string{
-		`root = Col([Table(["A"], [[Source(["s"], [Popover(Text("POP_IN_SRC"), [Source(["s"], [Text("Inner popover source body")])])]])]])`,
+		`root = Col([Table(["A"], [[Source(["s"], [Popover(Text("POP_IN_SRC"), [Source(["s"], [Text("Inner popover source body")])])])]])])`,
 	}
 	raw := statementJSON(t, statements...)
 	report, err := genui.CheckCandidate(context.Background(), []byte(raw))

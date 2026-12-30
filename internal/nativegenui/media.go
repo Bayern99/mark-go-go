@@ -131,12 +131,22 @@ func (r *Reading) mediaSlot(k slotKey, slot *slotState, depth int, at place) {
 		ui.Watch(openSig.Get, func(open, _ bool) {
 			state.open = open
 		})
+		triggerDisabled := func() bool {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return false
+			}
+			return popoverTriggerDisabled(p.value("trigger"))
+		}
 		anchor := ui.Row().Key(path).Style(mygostyle.MinWidth(0), mygostyle.AlignSelf(mygostyle.Start), mygostyle.Cursor(mygostyle.CursorPointer)).
-			Focusable().Role(ui.RoleButton).Expanded(openSig.Get)
+			Focusable().Role(ui.RoleButton).Expanded(openSig.Get).Disabled(triggerDisabled).DimDisabled(false)
 		if at.end {
 			anchor.Style(mygostyle.AlignSelf(mygostyle.End))
 		}
 		togglePopover := func() {
+			if triggerDisabled() {
+				return
+			}
 			next := !openSig.Peek()
 			state.open = next
 			openSig.Set(next)
@@ -219,11 +229,15 @@ func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth
 		}
 		openSig := state.openSig
 		ui.Watch(openSig.Get, func(open, _ bool) { state.open = open })
-		anchor := ui.Row().Key(path).Style(mygostyle.MinWidth(0), mygostyle.AlignSelf(mygostyle.Start), mygostyle.Cursor(mygostyle.CursorPointer)).Focusable().Role(ui.RoleButton).Expanded(openSig.Get)
+		disabled := popoverTriggerDisabled(p.value("trigger"))
+		anchor := ui.Row().Key(path).Style(mygostyle.MinWidth(0), mygostyle.AlignSelf(mygostyle.Start), mygostyle.Cursor(mygostyle.CursorPointer)).Focusable().Role(ui.RoleButton).Expanded(openSig.Get).Disabled(disabled).DimDisabled(false)
 		if at.end {
 			anchor.Style(mygostyle.AlignSelf(mygostyle.End))
 		}
 		togglePopover := func() {
+			if disabled {
+				return
+			}
 			next := !openSig.Peek()
 			state.open = next
 			openSig.Set(next)
@@ -249,6 +263,18 @@ func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth
 		return false
 	}
 	return true
+}
+
+func popoverTriggerDisabled(trigger any) bool {
+	items := flatten(trigger, nil)
+	if len(items) != 1 {
+		return false
+	}
+	e, ok := items[0].(*openuilang.Element)
+	if !ok || e == nil {
+		return false
+	}
+	return (e.Type == "Button" || e.Type == "IconButton") && (props{e.Props}).on("disabled")
 }
 
 func DocumentImages(source, directory string) func(src string) (ui.ImageSource, error) {

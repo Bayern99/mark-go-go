@@ -299,3 +299,70 @@ func TestEndToEndReactiveCoherenceAcrossWhereSortChartTableKPIAndSubmit(t *testi
 		t.Fatalf("after submit $pinned = %v, want consistent appended id i4", pinnedList)
 	}
 }
+
+func TestOrthogonalContainerLayoutIconButtonDisabledAndSvgTextOpacityContract(t *testing.T) {
+	format := genuikit.Format()
+	for _, want := range []string{
+		`Containers Col, Row, Card, Form, Box share optional layout props (gap, padding, background, radius, border, width, height, flex, align).`,
+		`Align: "start" | "center" | "end" | "stretch" | "baseline"; Justify: "start" | "center" | "end" | "between" | "around" | "evenly"; Radius: number | "sm" | "md" | "lg" | "full".`,
+		`- Col(children: Node[], gap?: number, align?: Align, padding?: number, background?: Color, radius?: Radius, border?: boolean, width?: number, height?: number, flex?: number, justify?: Justify)`,
+		`- Row(children: Node[], gap?: number, align?: Align, justify?: Justify, wrap?: boolean, padding?: number, background?: Color, radius?: Radius, border?: boolean, width?: number, height?: number, flex?: number)`,
+		`- Card(children: Node[], variant?: "outline" | "soft", gap?: number, padding?: number, background?: Color, radius?: Radius, border?: boolean, width?: number, height?: number, flex?: number, align?: Align, justify?: Justify)`,
+		`- Form(children: Node[], gap?: number, padding?: number, background?: Color, radius?: Radius, border?: boolean, width?: number, height?: number, flex?: number, align?: Align)`,
+		`- IconButton(icon: string, action?: ActionExpression, label?: string, variant?: "outline" | "ghost" | "solid", disabled?: boolean)`,
+		`- SvgText(text: string, x: number, y: number, size?: number, fill?: Color, anchor?: "start" | "middle" | "end", weight?: "normal" | "medium" | "semibold", opacity?: number)`,
+	} {
+		if !strings.Contains(format, want) {
+			t.Errorf("genuikit.Format() missing %q", want)
+		}
+	}
+
+	lib, err := genuikit.Library()
+	if err != nil {
+		t.Fatalf("Library: %v", err)
+	}
+	src := `$x = 0
+$name = ""
+root = Col([
+	Row([
+		Col([Text("Left")], gap: 2, align: "start", padding: 3, background: "surface", radius: "md", border: true, width: 300, height: 120, flex: 1, justify: "between"),
+		Card([Text("Right")], variant: "soft", gap: 2, padding: 3, background: "surface-strong", radius: "lg", border: false, width: 320, height: 120, flex: 2, align: "center", justify: "center")
+	], gap: 2, align: "stretch", justify: "start", wrap: true, padding: 2, background: "surface", radius: "sm", border: true, width: 700, height: 200, flex: 1),
+	Form([
+		Input($name, label: "Name", rules: {required: true}),
+		IconButton("trash", @Set($x, 1), label: "Delete", variant: "ghost", disabled: true),
+		Button("Save", @Submit(@Set($x, 2)))
+	], gap: 3, padding: 4, background: "surface", radius: "md", border: true, width: 420, align: "stretch"),
+	Svg([SvgText("A", 10, 20, size: 12, fill: "info", anchor: "middle", weight: "semibold", opacity: 0.5)], "0 0 100 40", label: "Diagram")
+])`
+	prog := lib.Parse(src)
+	if len(prog.Errors) != 0 || len(prog.Unresolved) != 0 {
+		t.Fatalf("parse diagnostics: errs=%+v unres=%+v", prog.Errors, prog.Unresolved)
+	}
+	sess := openuilang.NewSession()
+	sess.Load(prog)
+	root, errs, failures := sess.RenderWithDiagnostics()
+	if root == nil || len(errs) != 0 || len(failures) != 0 {
+		t.Fatalf("render diagnostics: root=%v errs=%+v failures=%+v", root != nil, errs, failures)
+	}
+
+	posSrc := `$x = 0
+root = Col([
+	Col([Text("P")], 2, "center", 3, "surface", "md", true, 240, 80, 1, "center"),
+	Row([Text("R")], 2, "center", "between", true, 2, "surface", "sm", true, 400, 60, 1),
+	Card([Text("C")], "outline", 2, 3, "surface", "lg", false, 300, 90, 2, "start", "start"),
+	Form([Text("F")], 3, 4, "surface", "md", true, 360, 100, 1, "stretch"),
+	IconButton("check", @Set($x, 1), "OK", "solid", true),
+	Svg([SvgText("T", 10, 20, 12, "ink", "start", "medium", 0.4)], "0 0 100 40", "Pos")
+])`
+	posProg := lib.Parse(posSrc)
+	if len(posProg.Errors) != 0 || len(posProg.Unresolved) != 0 {
+		t.Fatalf("positional parse diagnostics: errs=%+v unres=%+v", posProg.Errors, posProg.Unresolved)
+	}
+	posSess := openuilang.NewSession()
+	posSess.Load(posProg)
+	posRoot, posErrs, posFailures := posSess.RenderWithDiagnostics()
+	if posRoot == nil || len(posErrs) != 0 || len(posFailures) != 0 {
+		t.Fatalf("positional render diagnostics: root=%v errs=%+v failures=%+v", posRoot != nil, posErrs, posFailures)
+	}
+}

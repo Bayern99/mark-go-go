@@ -33,6 +33,8 @@ An update has the same shape with "updateComponents" in place of "createSurface"
 
 {{components}}
 
+Containers Col, Row, Card, Form, Box share optional layout props (gap, padding, background, radius, border, width, height, flex, align).
+Align: "start" | "center" | "end" | "stretch" | "baseline"; Justify: "start" | "center" | "end" | "between" | "around" | "evenly"; Radius: number | "sm" | "md" | "lg" | "full".
 Color: "ink", "muted", "faint", "info", "success", "warning", "danger", "purple", "pink", "canvas", "surface", "surface-strong", "border", "chart1"-"chart6", or hex.
 Option: string or {value, label}; Choice: string or {value, label, description}. Rules: {required, email, url, numeric, min, max, minLength, maxLength, pattern}.
 gap/padding count 4-point steps. Icons: Phosphor or common lucide names, e.g. "map-pin", "check-circle", "arrow-right".

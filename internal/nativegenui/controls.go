@@ -1120,6 +1120,9 @@ func (r *Reading) button(p props, at place) {
 		spec.Ink = tok.Tones.Success.Ink
 	}
 	button := r.fonts.ButtonWith(label, label, spec).Disabled(disabled).Style(s.NoShrink(true))
+	if !at.tableCell {
+		button.Style(s.MaxWidth(s.Percent(100)))
+	}
 	if p.on("block") {
 		button.Style(s.AlignSelf(s.Stretch))
 		if at.row {
@@ -1174,7 +1177,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 				return
 			}
 			tok := portrait.TokensOf(c)
-			label := p.text("label")
+			label, disabled := p.text("label"), p.on("disabled")
 			if label == "" {
 				label = p.text("icon")
 			}
@@ -1182,14 +1185,25 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			if p.text("variant") == "ghost" {
 				look = portrait.Quiet
 			}
-			button := r.fonts.ButtonWith("", label, portrait.ButtonSpec{Look: look, Size: portrait.Sizes.Regular, Hint: p.text("label")}).Style(s.Radius(portrait.Radii.Pill), s.NoShrink(true), s.AlignSelf(s.Start))
+			button := r.fonts.ButtonWith("", label, portrait.ButtonSpec{
+				Look:     look,
+				Size:     portrait.Sizes.Regular,
+				Hint:     p.text("label"),
+				Disabled: disabled,
+			}).Disabled(disabled).Style(s.Radius(portrait.Radii.Pill), s.NoShrink(true), s.AlignSelf(s.Start))
 			iconInk := tok.Colors.Ink
 			if look == portrait.Quiet {
 				iconInk = tok.Colors.Ink2
 			}
+			if disabled {
+				iconInk = tok.Colors.Ink3
+			}
 			button.Children(func() { r.glyph(p.text("icon"), portrait.IconSizes.L*r.fonts.Scale, iconInk) })
 			action := p.value("action")
 			button.OnClick(func() {
+				if disabled {
+					return
+				}
 				if action == nil && at.popoverToggle != nil {
 					at.popoverToggle()
 					return
@@ -1250,22 +1264,19 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		formID := formIdentity(initEl, path)
 		inner := at
 		inner.row, inner.nested, inner.form, inner.formScope = false, true, formID, formScopeID(initEl, path)
-		form := ui.Column().Key(path).Style(s.MinWidth(0), s.Align(s.Stretch)).Role(ui.RoleGroup)
-		if at.row {
-			if at.tableCell {
-				form.Style(s.Grow(1), s.Basis(rowShare), s.MaxWidth(s.Percent(100)))
-			} else {
-				form.Style(s.Grow(1), s.Basis(rowShare), s.MinWidth(rowFieldMinWidth), s.MaxWidth(s.Percent(100)))
-			}
-		} else {
-			form.Style(s.AlignSelf(s.Stretch), s.Width(s.Percent(100)))
-		}
+		form := ui.Column().Key(path).Ref(&state.frame).Style(s.Dynamic(func() s.Attr {
+			_, p := elemProps(slot.val.Get())
+			return formStyleAttr(portrait.TokensOf(c), p, at)
+		})).Role(ui.RoleGroup)
 		form.Children(func() {
 			if slot.static {
-				r.stack(initP.value("children"), path, depth, inner, 16, false)
+				r.stack(initP.value("children"), path, depth, inner, initP.space("gap", 16), false)
 				return
 			}
-			r.spanSlots(slot, depth, inner, func() float32 { return 16 }, func() bool { return false }, treatment{})
+			r.spanSlots(slot, depth, inner, func() float32 {
+				_, p := elemProps(slot.val.Get())
+				return p.space("gap", 16)
+			}, func() bool { return false }, treatment{})
 		})
 	case "Input":
 		field := r.bindScoped(initEl, initP, "value", path, at.form, at.formScope)
@@ -1505,12 +1516,33 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			state.tabSig.Set(current)
 		}
 		tabSig := state.tabSig
-		segCol := ui.Column().Key(path).Style(s.MinWidth(0), s.Gap(6), s.Align(s.Stretch))
-		if at.row {
-			segCol.Style(s.MaxWidth(s.Percent(100)))
+		block := initP.on("block")
+		segCol := ui.Column().Key(path).Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Gap(6), s.Align(s.Stretch))
+		if at.row && block {
+			basis := max(float32(rowFieldBasis), min(float32(len(labels))*56, 320))
+			segCol.Style(s.Grow(1), s.Basis(basis))
+		} else if !at.row && block {
+			segCol.Style(s.AlignSelf(s.Stretch), s.Width(s.Percent(100)))
 		}
 		segCol.Children(func() {
-			r.segments(tabSig, labels, initP.on("block"), chosenSegment(path))
+			scroll := ui.ScrollView().Key("scroll").TrackScroll(state.scrollState()).Scrollbars(false).Style(
+				s.Direction(s.Horizontal),
+				s.Overflow(s.ScrollX),
+				s.MaxWidth(s.Percent(100)),
+				s.MinWidth(0),
+			)
+			if block {
+				scroll.Style(s.Width(s.Percent(100)))
+			} else {
+				scroll.Style(s.AlignSelf(s.Start))
+			}
+			var room ui.Reader[ui.Size]
+			if block {
+				room = scroll.Size()
+			}
+			scroll.Children(func() {
+				r.segments(tabSig, labels, block, chosenSegment(path), room)
+			})
 			r.resetNotice(field)
 		})
 		mounted := false
@@ -1759,7 +1791,7 @@ func (r *Reading) sliderSlot(slot *slotState, path string, at place, state *comp
 
 type chosenSegment string
 
-func (r *Reading) segments(chosen *ui.Signal[int], labels []string, block bool, group chosenSegment) {
+func (r *Reading) segments(chosen *ui.Signal[int], labels []string, block bool, group chosenSegment, room ui.Reader[ui.Size]) {
 	track := r.fonts.SegmentedWithSpec(chosen, labels, "Choice", portrait.SegmentedSpec{
 		Group: string(group),
 		Track: func(tok *portrait.Tokens) portrait.Surface {
@@ -1770,7 +1802,24 @@ func (r *Reading) segments(chosen *ui.Signal[int], labels []string, block bool, 
 		},
 	}).Style(s.MinWidth(0), s.Align(s.Stretch))
 	if block {
-		track.Style(s.Width(s.Fill), s.AlignSelf(s.Stretch), s.Columns(s.Repeat(len(labels), s.Fr(1))))
+		segStyle := textStyle{size: r.fonts.Style(portrait.Type.UI).Size, weight: 500}
+		var maxLabelW float32
+		for _, label := range labels {
+			maxLabelW = max(maxLabelW, float32(math.Ceil(float64(r.fitted(label, segStyle).natural))))
+		}
+		minBlockW := float32(len(labels))*(maxLabelW+22) + float32(max(0, len(labels)-1))*2 + 4
+		track.Style(s.AlignSelf(s.Stretch), s.Columns(s.Repeat(len(labels), s.Fr(1))))
+		if room != nil {
+			track.Style(s.Width(func() s.Length {
+				w := room.Get().Width
+				if w <= 0 {
+					return s.Fill
+				}
+				return s.Px(max(w, minBlockW))
+			}))
+		} else {
+			track.Style(s.Width(s.Fill), s.MaxWidth(s.Percent(100)))
+		}
 	} else {
 		track.Style(s.AlignSelf(s.Start))
 	}
@@ -1883,7 +1932,7 @@ func (r *Reading) radiosSlot(slot *slotState, path string, at place, state *comp
 				}
 				item := ui.RadioBase(selSig, optText).Key(key).Label(name).
 					Style(
-						s.Direction(s.Vertical), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.MinWidth(0),
+						s.Direction(s.Vertical), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.MinWidth(0), s.MaxWidth(s.Percent(100)),
 						s.Dynamic(func() s.Attr {
 							if selSig.Get() == optText {
 								return s.Of(s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(0.10)))
@@ -1897,13 +1946,13 @@ func (r *Reading) radiosSlot(slot *slotState, path string, at place, state *comp
 					item.Style(s.Radius(12), s.Padding(12, 14), s.Gap(2), s.AlignSelf(s.Stretch))
 				}
 				item.Children(func() {
-					ui.Text(opt.label).Style(s.FontSize(r.fonts.Field), s.FontWeight(500), s.TextColor(s.Palette.Text), s.MinWidth(0)).AccessHidden(true)
+					ui.Text(opt.label).Style(s.FontSize(r.fonts.Field), s.FontWeight(500), s.TextColor(s.Palette.Text), s.MinWidth(0), s.Wrap(true)).AccessHidden(true)
 					if opt.description != "" && variant == "cards" {
-						ui.Text(opt.description).Style(s.FontSize(r.fonts.Label), s.TextColor(s.Palette.TextMuted), s.MinWidth(0)).AccessHidden(true)
+						ui.Text(opt.description).Style(s.FontSize(r.fonts.Label), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.Wrap(true)).AccessHidden(true)
 					}
 				})
 			}
-		}), initP.text("label"), "Choice", required).Style(s.MinWidth(0))
+		}), initP.text("label"), "Choice", required).Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)))
 		if variant == "pills" {
 			group.Style(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(8))
 		} else {

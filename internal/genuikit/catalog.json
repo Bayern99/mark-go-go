@@ -24,6 +24,32 @@
        "stretch",
        "baseline"
       ]
+     },
+     "padding": {
+      "type": "number"
+     },
+     "background": {
+      "type": "string"
+     },
+     "radius": {},
+     "border": {
+      "type": "boolean"
+     },
+     "width": {},
+     "height": {},
+     "flex": {
+      "type": "number"
+     },
+     "justify": {
+      "type": "string",
+      "enum": [
+       "start",
+       "center",
+       "end",
+       "between",
+       "around",
+       "evenly"
+      ]
      }
     },
     "required": [
@@ -63,6 +89,21 @@
      },
      "wrap": {
       "type": "boolean"
+     },
+     "padding": {
+      "type": "number"
+     },
+     "background": {
+      "type": "string"
+     },
+     "radius": {},
+     "border": {
+      "type": "boolean"
+     },
+     "width": {},
+     "height": {},
+     "flex": {
+      "type": "number"
      }
     },
     "required": [
@@ -168,6 +209,39 @@
      },
      "padding": {
       "type": "number"
+     },
+     "background": {
+      "type": "string"
+     },
+     "radius": {},
+     "border": {
+      "type": "boolean"
+     },
+     "width": {},
+     "height": {},
+     "flex": {
+      "type": "number"
+     },
+     "align": {
+      "type": "string",
+      "enum": [
+       "start",
+       "center",
+       "end",
+       "stretch",
+       "baseline"
+      ]
+     },
+     "justify": {
+      "type": "string",
+      "enum": [
+       "start",
+       "center",
+       "end",
+       "between",
+       "around",
+       "evenly"
+      ]
      }
     },
     "required": [
@@ -699,7 +773,7 @@
    },
    "SvgText": {
     "type": "object",
-    "description": "A text label at x, y; anchor sets which end sits on x.",
+    "description": "Label at x, y; anchor aligns to x",
     "properties": {
      "text": {"type": "string"},
      "x": {"type": "number"},
@@ -707,7 +781,8 @@
      "size": {"type": "number"},
      "fill": {"type": "string"},
      "anchor": {"type": "string", "enum": ["start", "middle", "end"]},
-     "weight": {"type": "string", "enum": ["normal", "medium", "semibold"]}
+     "weight": {"type": "string", "enum": ["normal", "medium", "semibold"]},
+     "opacity": {"type": "number"}
     },
     "required": ["text", "x", "y"]
    },
@@ -795,7 +870,7 @@
    },
    "IconButton": {
     "type": "object",
-    "description": "A round icon-only button; label is read aloud",
+    "description": "Round icon button; label read aloud",
     "properties": {
      "icon": {
       "type": "string"
@@ -813,6 +888,9 @@
        "ghost",
        "solid"
       ]
+     },
+     "disabled": {
+      "type": "boolean"
      }
     },
     "required": [
@@ -844,9 +922,37 @@
    },
    "Form": {
     "type": "object",
-    "description": "Groups fields. @Submit(action) inside checks each field's rules before running action",
+    "description": "Groups fields; @Submit(action) validates rules first",
     "properties": {
-     "children": {}
+     "children": {},
+     "gap": {
+      "type": "number"
+     },
+     "padding": {
+      "type": "number"
+     },
+     "background": {
+      "type": "string"
+     },
+     "radius": {},
+     "border": {
+      "type": "boolean"
+     },
+     "width": {},
+     "height": {},
+     "flex": {
+      "type": "number"
+     },
+     "align": {
+      "type": "string",
+      "enum": [
+       "start",
+       "center",
+       "end",
+       "stretch",
+       "baseline"
+      ]
+     }
     },
     "required": [
      "children"
@@ -2681,40 +2787,40 @@
  },
  "components": {
   "Col": {
-   "signature": "Col(children: Node[], gap?: number, align?: \"start\" | \"center\" | \"end\" | \"stretch\" | \"baseline\")",
+   "signature": "Col(children: Node[], gap?: number, align?: Align, padding?: number, background?: Color, radius?: Radius, border?: boolean, width?: number, height?: number, flex?: number, justify?: Justify)",
    "description": "Stacks children vertically"
   },
   "Row": {
-   "signature": "Row(children: Node[], gap?: number, align?: \"start\" | \"center\" | \"end\" | \"stretch\" | \"baseline\", justify?: \"start\" | \"center\" | \"end\" | \"between\" | \"around\" | \"evenly\", wrap?: boolean)",
+   "signature": "Row(children: Node[], gap?: number, align?: Align, justify?: Justify, wrap?: boolean, padding?: number, background?: Color, radius?: Radius, border?: boolean, width?: number, height?: number, flex?: number)",
    "description": "Horizontal row; pass wrap: true for multi-control toolbars"
   },
   "Box": {
-   "signature": "Box(children?: Node[], direction?: \"row\" | \"col\", gap?: number, padding?: number, background?: Color, radius?: number | \"sm\" | \"md\" | \"lg\" | \"full\", border?: boolean, width?: number, height?: number, flex?: number, align?: \"start\" | \"center\" | \"end\" | \"stretch\" | \"baseline\", justify?: \"start\" | \"center\" | \"end\" | \"between\" | \"around\" | \"evenly\", wrap?: boolean)",
+   "signature": "Box(children?: Node[], direction?: \"row\" | \"col\", gap?: number, padding?: number, background?: Color, radius?: Radius, border?: boolean, width?: number, height?: number, flex?: number, align?: Align, justify?: Justify, wrap?: boolean)",
    "description": "A styled container; use flex only inside horizontal rows"
   },
   "Grid": {
    "signature": "Grid(children: Node[], columns?: number, minChildWidth?: number, gap?: number)",
-   "description": "Lays children out in equal columns"
+   "description": "Equal-column grid"
   },
   "Card": {
-   "signature": "Card(children: Node[], variant?: \"outline\" | \"soft\", gap?: number, padding?: number)",
-   "description": "A framed group"
+   "signature": "Card(children: Node[], variant?: \"outline\" | \"soft\", gap?: number, padding?: number, background?: Color, radius?: Radius, border?: boolean, width?: number, height?: number, flex?: number, align?: Align, justify?: Justify)",
+   "description": "Framed group"
   },
   "Divider": {
    "signature": "Divider()",
-   "description": "A thin line"
+   "description": "Thin line"
   },
   "Spacer": {
    "signature": "Spacer()",
-   "description": "Takes the free space of its row or column"
+   "description": "Fills free space in row/column"
   },
   "Title": {
    "signature": "Title(text: string, size?: \"sm\" | \"md\" | \"lg\" | \"xl\" | \"2xl\" | \"3xl\", color?: Color)",
-   "description": "A heading"
+   "description": "Heading"
   },
   "Text": {
    "signature": "Text(text: string | Node[], size?: \"xs\" | \"sm\" | \"md\" | \"lg\", color?: Color, weight?: \"normal\" | \"medium\" | \"semibold\", italic?: boolean, lineThrough?: boolean, tabularNums?: boolean, maxLines?: number)",
-   "description": "Body text, or a run of strings and inline components"
+   "description": "Body text or inline run"
   },
   "Caption": {
    "signature": "Caption(text: string, color?: Color)",
@@ -2722,23 +2828,23 @@
   },
   "Label": {
    "signature": "Label(text: string)",
-   "description": "A small label above a value"
+   "description": "Small label above a value"
   },
   "Badge": {
    "signature": "Badge(text: string, color?: \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"purple\" | \"pink\", icon?: string)",
-   "description": "A short status in a pill"
+   "description": "Short status pill"
   },
   "Link": {
    "signature": "Link(text: string, url: string)",
-   "description": "Text that opens a web address"
+   "description": "Opens a web URL"
   },
   "ListItem": {
    "signature": "ListItem(title: string, description?: string, marker?: string, children?: Node[])",
-   "description": "A list entry with a title. Its marker is text the reader sees"
+   "description": "List entry; marker is shown to reader"
   },
   "List": {
    "signature": "List(items: (string | ListItem)[], marker?: \"bullet\" | \"number\" | \"none\", timeline?: boolean)",
-   "description": "A bulleted, numbered or timeline list"
+   "description": "Bulleted, numbered or timeline list"
   },
   "Markdown": {
    "signature": "Markdown(text: string)",
@@ -2746,11 +2852,11 @@
   },
   "Quote": {
    "signature": "Quote(text: string, cite?: string)",
-   "description": "A quotation"
+   "description": "Quotation"
   },
   "Code": {
    "signature": "Code(code: string, language?: string)",
-   "description": "A code block"
+   "description": "Code block"
   },
   "Source": {
    "signature": "Source(sources: string[], children: Node[])",
@@ -2758,127 +2864,127 @@
   },
   "Table": {
    "signature": "Table(columns: string[], rows: any[][])",
-   "description": "Each row lists its cells in column order; a cell may be a component. Number columns align right"
+   "description": "Cells in column order (may be components); numbers align right"
   },
   "Chart": {
    "signature": "Chart(type: \"bar\" | \"line\" | \"area\" | \"pie\" | \"donut\" | \"scatter\", data: {[key: string]: string | number}[], x?: string, series?: string[], format?: \"number\" | \"percent\", stacked?: boolean, height?: number, seriesLabels?: {[key: string]: string})",
-   "description": "Rows of data drawn as a chart; x is the category key, series the value keys, seriesLabels the name the legend shows for a series key"
+   "description": "Draws data rows; x=category key, series=value keys, seriesLabels=legend names"
   },
   "Icon": {
    "signature": "Icon(name: string, size?: \"sm\" | \"md\" | \"lg\" | \"xl\", color?: Color)",
-   "description": "An icon by name"
+   "description": "Icon by name"
   },
   "Image": {
-   "signature": "Image(src: string, alt: string, aspectRatio?: number, radius?: number | \"sm\" | \"md\" | \"lg\" | \"full\", fit?: \"cover\" | \"contain\")",
-   "description": "An image the original document already contains"
+   "signature": "Image(src: string, alt: string, aspectRatio?: number, radius?: Radius, fit?: \"cover\" | \"contain\")",
+   "description": "Image already in the original document"
   },
   "Svg": {
    "signature": "Svg(children: (Circle | Ellipse | Rect | Line | Path | Polyline | Polygon | SvgText | G)[], viewBox: string, label?: string, width?: Length, height?: Length)",
-   "description": "Vector diagram; scales to width and shapes take expressions so state can move them. Always set a concise label for screen readers."
+   "description": "Vector diagram; shapes take state expressions; always set label"
   },
   "G": {
    "signature": "G(children: (Circle | Ellipse | Rect | Line | Path | Polyline | Polygon | SvgText)[], transform?: string, opacity?: number)",
-   "description": "SVG group; transform e.g. \"rotate(30 50 50)\" or \"translate(10 0)\" (invalid arg count dropped)."
+   "description": "SVG group; transform e.g. \"rotate(30 50 50)\" or \"translate(10 0)\""
   },
   "Circle": {
    "signature": "Circle(cx: number, cy: number, r: number, fill?: Color, stroke?: Color, strokeWidth?: number, opacity?: number)",
-   "description": "fill defaults to text color; stroke-only stays unfilled."
+   "description": "Fill defaults to text color; stroke-only is unfilled"
   },
   "Ellipse": {
    "signature": "Ellipse(cx: number, cy: number, rx: number, ry: number, fill?: Color, stroke?: Color, strokeWidth?: number, opacity?: number)",
-   "description": "fill defaults to text color; stroke-only stays unfilled."
+   "description": "Same fill/stroke defaults as Circle"
   },
   "Rect": {
    "signature": "Rect(x: number, y: number, width: number, height: number, fill?: Color, stroke?: Color, strokeWidth?: number, opacity?: number, rx?: number)",
-   "description": "rx rounds corners; fill defaults to text color, stroke-only stays unfilled."
+   "description": "rx rounds corners; same fill/stroke defaults as Circle"
   },
   "Line": {
    "signature": "Line(x1: number, y1: number, x2: number, y2: number, stroke?: Color, strokeWidth?: number, opacity?: number)",
-   "description": "Stroked in the text color, 2 wide, unless stroke and strokeWidth are set."
+   "description": "Default stroke: text color, width 2"
   },
   "Path": {
    "signature": "Path(d: string, fill?: Color, stroke?: Color, strokeWidth?: number, opacity?: number)",
-   "description": "d is SVG path data only (M, L, C, A, Z...), else nothing draws; unfilled unless fill is set."
+   "description": "SVG path data (M, L, C, A, Z...); unfilled unless fill set"
   },
   "Polyline": {
    "signature": "Polyline(points: string, fill?: Color, stroke?: Color, strokeWidth?: number, opacity?: number)",
-   "description": "points like \"0,0 10,5 20,0\"."
+   "description": "points e.g. \"0,0 10,5 20,0\""
   },
   "Polygon": {
    "signature": "Polygon(points: string, fill?: Color, stroke?: Color, strokeWidth?: number, opacity?: number)",
-   "description": "Closed shape; points e.g. \"0,0 10,5 20,0\". fill defaults to text color; stroke-only stays unfilled."
+   "description": "Closed shape; points e.g. \"0,0 10,5 20,0\"; same fill/stroke defaults as Circle"
   },
   "SvgText": {
-   "signature": "SvgText(text: string, x: number, y: number, size?: number, fill?: Color, anchor?: \"start\" | \"middle\" | \"end\", weight?: \"normal\" | \"medium\" | \"semibold\")",
-   "description": "A text label at x, y; anchor sets which end sits on x."
+   "signature": "SvgText(text: string, x: number, y: number, size?: number, fill?: Color, anchor?: \"start\" | \"middle\" | \"end\", weight?: \"normal\" | \"medium\" | \"semibold\", opacity?: number)",
+   "description": "Label at x, y; anchor aligns to x"
   },
   "Carousel": {
    "signature": "Carousel(children: Node[], itemWidth?: number, gap?: number)",
-   "description": "Children side by side, scrolled sideways"
+   "description": "Side-by-side horizontal scroll"
   },
   "Popover": {
    "signature": "Popover(trigger: Node, content: Node | Node[])",
-   "description": "An aside shown when its trigger is pressed"
+   "description": "Aside shown on trigger press"
   },
   "Button": {
    "signature": "Button(label: string, action?: ActionExpression, variant?: \"solid\" | \"outline\" | \"soft\" | \"ghost\", color?: \"primary\" | \"danger\" | \"success\", size?: \"sm\" | \"md\" | \"lg\", icon?: string, disabled?: boolean, block?: boolean)",
    "description": "Runs an action (empty does nothing); pass disabled: true to disable"
   },
   "IconButton": {
-   "signature": "IconButton(icon: string, action?: ActionExpression, label?: string, variant?: \"outline\" | \"ghost\" | \"solid\")",
-   "description": "A round icon-only button; label is read aloud"
+   "signature": "IconButton(icon: string, action?: ActionExpression, label?: string, variant?: \"outline\" | \"ghost\" | \"solid\", disabled?: boolean)",
+   "description": "Round icon button; label read aloud"
   },
   "Pressable": {
-   "signature": "Pressable(children: Node[], action?: ActionExpression, selected?: boolean, padding?: number, background?: Color, radius?: number | string)",
-   "description": "Makes any content clickable, such as a tile or a swatch"
+   "signature": "Pressable(children: Node[], action?: ActionExpression, selected?: boolean, padding?: number, background?: Color, radius?: Radius)",
+   "description": "Clickable container (tile, swatch)"
   },
   "Form": {
-   "signature": "Form(children: Node[])",
-   "description": "Groups fields. @Submit(action) inside checks each field's rules before running action"
+   "signature": "Form(children: Node[], gap?: number, padding?: number, background?: Color, radius?: Radius, border?: boolean, width?: number, height?: number, flex?: number, align?: Align)",
+   "description": "Groups fields; @Submit(action) validates rules first"
   },
   "Input": {
    "signature": "Input(value: $binding<string | number>, label?: string, type?: \"text\" | \"number\", placeholder?: string, rules?: Rules)",
-   "description": "A text or number field; a number field stores numbers, and null when emptied"
+   "description": "Text/number field (empty number stores null)"
   },
   "TextArea": {
    "signature": "TextArea(value: $binding<string>, label?: string, placeholder?: string, rows?: number, rules?: Rules)",
-   "description": "A field for several lines of text"
+   "description": "Multi-line text field"
   },
   "Select": {
    "signature": "Select(value: $binding<string>, options: Option[], label?: string, placeholder?: string, rules?: Rules)",
-   "description": "A drop-down, for long option lists"
+   "description": "Dropdown for long option lists"
   },
   "Checkbox": {
    "signature": "Checkbox(checked: $binding<boolean>, label: string, lineThrough?: boolean, rules?: Rules)",
-   "description": "A check box; lineThrough strikes the label when checked"
+   "description": "Checkbox; lineThrough strikes label when checked"
   },
   "RadioGroup": {
    "signature": "RadioGroup(value: $binding<string>, options: Choice[], label?: string, variant?: \"list\" | \"pills\" | \"cards\", rules?: Rules)",
-   "description": "One choice of several; pills for short choices, cards for choices with a description"
+   "description": "Single choice; pills for short, cards for descriptions"
   },
   "SegmentedControl": {
    "signature": "SegmentedControl(value: $binding<string>, options: Option[], block?: boolean)",
-   "description": "Two to four short choices in a row"
+   "description": "Short choices in a row (scrolls if narrow)"
   },
   "Slider": {
    "signature": "Slider(value: $binding<number>, min: number, max: number, step?: number, label?: string, unit?: string, marks?: {value: number, label: string}[])",
-   "description": "A slider showing its label and value; unit such as \"%\" or \"$\" formats the value"
+   "description": "Slider with label/value; unit formats value (e.g. \"%\", \"$\")"
   },
   "DatePicker": {
    "signature": "DatePicker(value: $binding<string>, label?: string, min?: string, max?: string, rules?: Rules)",
-   "description": "A date field; value, min and max are \"YYYY-MM-DD\""
+   "description": "Date field (\"YYYY-MM-DD\")"
   },
   "Timer": {
    "signature": "Timer(seconds: $binding<number>, label?: string)",
-   "description": "A countdown with start, pause and reset; it counts the bound seconds down to 0"
+   "description": "Countdown (start/pause/reset) to 0"
   },
   "Flashcard": {
    "signature": "Flashcard(front: string | Node[], back: string | Node[], hint?: string)",
-   "description": "A card that flips between front and back when pressed"
+   "description": "Flips between front and back on press"
   },
   "Celebration": {
    "signature": "Celebration(when: boolean)",
-   "description": "Shows a burst of confetti when its condition turns true"
+   "description": "Confetti burst when condition turns true"
   }
  },
  "functions": {

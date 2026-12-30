@@ -1848,8 +1848,8 @@ func (p props) on(name string) bool {
 }
 
 var (
-	crossAlign = map[string]mygostyle.Alignment{"start": mygostyle.Start, "center": mygostyle.Center, "end": mygostyle.End, "stretch": mygostyle.Stretch}
-	mainAlign  = map[string]mygostyle.Alignment{"start": mygostyle.Start, "center": mygostyle.Center, "end": mygostyle.End, "between": mygostyle.SpaceBetween}
+	crossAlign = map[string]mygostyle.Alignment{"start": mygostyle.Start, "center": mygostyle.Center, "end": mygostyle.End, "stretch": mygostyle.Stretch, "baseline": mygostyle.Baseline}
+	mainAlign  = map[string]mygostyle.Alignment{"start": mygostyle.Start, "center": mygostyle.Center, "end": mygostyle.End, "between": mygostyle.SpaceBetween, "around": mygostyle.SpaceAround, "evenly": mygostyle.SpaceEvenly}
 	radii      = map[string]float32{"sm": 6, "md": 10, "lg": 12, "xl": 14, "full": 999}
 	hexColor   = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 )
@@ -1930,6 +1930,185 @@ func flexAttr(p props) mygostyle.Attr {
 	return mygostyle.Of(mygostyle.MinWidth(0), arrangeAttr(p))
 }
 
+func containerRadius(p props) (float32, bool) {
+	if name, ok := p.value("radius").(string); ok {
+		if r, exists := radii[name]; exists {
+			return r, true
+		}
+		if name == "none" {
+			return 0, true
+		}
+	}
+	if radius, ok := p.number("radius"); ok {
+		return radius, true
+	}
+	return 0, false
+}
+
+func containerSurfaceAttrs(tok *portrait.Tokens, p props) []mygostyle.Attr {
+	var attrs []mygostyle.Attr
+	if _, ok := p.number("padding"); ok {
+		attrs = append(attrs, mygostyle.Padding(p.space("padding", 0)))
+	}
+	if color, ok := fillIn(tok, p.text("background")); ok {
+		attrs = append(attrs, mygostyle.Background(color))
+	}
+	if radius, ok := containerRadius(p); ok {
+		attrs = append(attrs, mygostyle.Radius(radius), mygostyle.Overflow(mygostyle.Clip))
+	}
+	if p.on("border") {
+		attrs = append(attrs, mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Text.Alpha(0.08)))
+	}
+	return attrs
+}
+
+func containerSizeAttrs(p props, at place, items []any) []mygostyle.Attr {
+	if ignorePositionalZeroBoxSize(p, items) {
+		return nil
+	}
+	var attrs []mygostyle.Attr
+	if w, ok := widthAttr(p.value("width")); ok {
+		attrs = append(attrs, w)
+		if !at.tableCell {
+			attrs = append(attrs, mygostyle.MaxWidth(mygostyle.Percent(100)))
+		}
+	}
+	if h, ok := heightAttr(p.value("height")); ok {
+		attrs = append(attrs, h)
+	}
+	return attrs
+}
+
+func hasExplicitWidth(p props, items []any) bool {
+	if ignorePositionalZeroBoxSize(p, items) {
+		return false
+	}
+	_, ok := parseLength(p.value("width"))
+	return ok
+}
+
+func hasPositiveFlex(p props) bool {
+	grow, ok := p.number("flex")
+	return ok && grow > 0
+}
+
+func colStyleAttr(tok *portrait.Tokens, e *openuilang.Element, p props, at place) mygostyle.Attr {
+	items := flatten(p.value("children"), nil)
+	var attrs []mygostyle.Attr
+	if at.row && isTitleBlock(e) {
+		attrs = append(attrs, mygostyle.MaxWidth(mygostyle.Percent(100)), arrangeAttr(p))
+	} else {
+		attrs = append(attrs, flexAttr(p))
+	}
+	attrs = append(attrs, containerSurfaceAttrs(tok, p)...)
+	attrs = append(attrs, containerSizeAttrs(p, at, items)...)
+	if hasPositiveFlex(p) {
+		attrs = append(attrs, boxFlexAttrs(p, at, items)...)
+	} else if !hasExplicitWidth(p, items) {
+		attrs = append(attrs, colRowShareAttrs(at, p.value("children"))...)
+	}
+	return mygostyle.Of(attrs...)
+}
+
+func rowStyleAttr(tok *portrait.Tokens, p props, at place) mygostyle.Attr {
+	gap := p.space("gap", innerGap)
+	items := flatten(p.value("children"), nil)
+	attrs := []mygostyle.Attr{flexAttr(p), mygostyle.Gap(gap)}
+	if p.text("align") == "" {
+		attrs = append(attrs, mygostyle.Align(mygostyle.Center))
+	}
+	if shouldAutoWrapRow(p, items) {
+		attrs = append(attrs, mygostyle.Wrap(true))
+	}
+	attrs = append(attrs, containerSurfaceAttrs(tok, p)...)
+	attrs = append(attrs, containerSizeAttrs(p, at, items)...)
+	if hasPositiveFlex(p) {
+		attrs = append(attrs, boxFlexAttrs(p, at, items)...)
+	}
+	return mygostyle.Of(attrs...)
+}
+
+func cardStyleAttr(tok *portrait.Tokens, p props, at place, as treatment) mygostyle.Attr {
+	g := portrait.GenUI
+	items := flatten(p.value("children"), nil)
+	attrs := []mygostyle.Attr{
+		flexAttr(p),
+		mygostyle.Padding(p.space("padding", g.CardPadding)),
+	}
+	if radius, ok := containerRadius(p); ok {
+		attrs = append(attrs, mygostyle.Radius(radius), mygostyle.Overflow(mygostyle.Clip))
+	} else {
+		attrs = append(attrs, mygostyle.Radius(g.CardRadius))
+	}
+	attrs = append(attrs, containerSizeAttrs(p, at, items)...)
+	hasFlex := hasPositiveFlex(p)
+	hasWidth := hasExplicitWidth(p, items)
+	if hasFlex {
+		attrs = append(attrs, boxFlexAttrs(p, at, items)...)
+		if at.row {
+			attrs = append(attrs, mygostyle.AlignSelf(mygostyle.Stretch))
+			if !at.tableCell {
+				attrs = append(attrs, mygostyle.MaxWidth(mygostyle.Percent(100)))
+			}
+		}
+	} else if at.row {
+		if hasWidth {
+			attrs = append(attrs, mygostyle.AlignSelf(mygostyle.Stretch))
+		} else {
+			attrs = append(attrs, mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.AlignSelf(mygostyle.Stretch))
+		}
+	} else if as.fill {
+		attrs = append(attrs, mygostyle.Grow(1))
+	}
+	borderVal, hasBorder := p.value("border").(bool)
+	if p.text("variant") == "soft" {
+		attrs = append(attrs, mygostyle.Background(tok.Colors.Paper))
+		if !hasBorder || borderVal {
+			attrs = append(attrs, mygostyle.BorderWidth(portrait.Hairline), mygostyle.BorderColor(tok.Colors.Line))
+		}
+	} else if hasBorder && !borderVal {
+		attrs = append(attrs, ui.GradientFill(nil), mygostyle.Background(tok.GenUI.Card.From), mygostyle.BorderWidth(0))
+	} else {
+		attrs = append(attrs, tok.GenUI.Card.Attr())
+		if hasBorder && borderVal {
+			attrs = append(attrs, mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Text.Alpha(0.08)))
+		}
+	}
+	if color, ok := fillIn(tok, p.text("background")); ok {
+		attrs = append(attrs, ui.GradientFill(nil), mygostyle.Background(color))
+	}
+	return mygostyle.Of(attrs...)
+}
+
+func formStyleAttr(tok *portrait.Tokens, p props, at place) mygostyle.Attr {
+	items := flatten(p.value("children"), nil)
+	attrs := []mygostyle.Attr{mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Stretch)}
+	if a, ok := crossAlign[p.text("align")]; ok {
+		attrs = append(attrs, mygostyle.Align(a))
+	}
+	attrs = append(attrs, containerSurfaceAttrs(tok, p)...)
+	attrs = append(attrs, containerSizeAttrs(p, at, items)...)
+	hasFlex := hasPositiveFlex(p)
+	hasWidth := hasExplicitWidth(p, items)
+	if hasFlex {
+		attrs = append(attrs, boxFlexAttrs(p, at, items)...)
+		if !at.row && !hasWidth {
+			attrs = append(attrs, mygostyle.AlignSelf(mygostyle.Stretch), mygostyle.Width(mygostyle.Percent(100)))
+		}
+	} else if at.row {
+		if !hasWidth {
+			if at.tableCell {
+				attrs = append(attrs, mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.MaxWidth(mygostyle.Percent(100)))
+			} else {
+				attrs = append(attrs, mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.MinWidth(rowFieldMinWidth), mygostyle.MaxWidth(mygostyle.Percent(100)))
+			}
+		}
+	} else if !hasWidth {
+		attrs = append(attrs, mygostyle.AlignSelf(mygostyle.Stretch), mygostyle.Width(mygostyle.Percent(100)))
+	}
+	return mygostyle.Of(attrs...)
+}
+
 func (r *Reading) state(path string) *componentState {
 	state := r.states[path]
 	if state == nil {
@@ -1967,14 +2146,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 			if e == nil {
 				return mygostyle.Attr{}
 			}
-			var attrs []mygostyle.Attr
-			if at.row && isTitleBlock(e) {
-				attrs = append(attrs, mygostyle.MaxWidth(mygostyle.Percent(100)), arrangeAttr(p))
-			} else {
-				attrs = append(attrs, flexAttr(p))
-			}
-			attrs = append(attrs, colRowShareAttrs(at, p.value("children"))...)
-			return mygostyle.Of(attrs...)
+			return colStyleAttr(portrait.TokensOf(c), e, p, at)
 		}))
 		col.Children(func() {
 			r.spanSlots(slot, depth, inner,
@@ -1995,16 +2167,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 		inner.row, inner.tight = true, true
 		row := ui.Row().Key(path).Ref(&r.state(path).frame).Style(mygostyle.Dynamic(func() mygostyle.Attr {
 			_, p := elemProps(slot.val.Get())
-			gap := p.space("gap", innerGap)
-			attrs := []mygostyle.Attr{flexAttr(p), mygostyle.Gap(gap)}
-			if p.text("align") == "" {
-				attrs = append(attrs, mygostyle.Align(mygostyle.Center))
-			}
-			items := flatten(p.value("children"), nil)
-			if shouldAutoWrapRow(p, items) {
-				attrs = append(attrs, mygostyle.Wrap(true))
-			}
-			return mygostyle.Of(attrs...)
+			return rowStyleAttr(portrait.TokensOf(c), p, at)
 		}))
 		r.rowChildrenSlots(row, slot,
 			func() float32 { _, p := elemProps(slot.val.Get()); return p.space("gap", innerGap) },
@@ -2115,27 +2278,9 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 	case "Card":
 		inner := at.inner()
 		inner.compact, inner.nested, inner.card = true, true, true
-		g := portrait.GenUI
 		card := ui.Column().Key(path).Ref(&r.state(path).frame).Style(mygostyle.Dynamic(func() mygostyle.Attr {
-			tok := portrait.TokensOf(c)
 			_, p := elemProps(slot.val.Get())
-			attrs := []mygostyle.Attr{
-				flexAttr(p),
-				mygostyle.Padding(p.space("padding", g.CardPadding)),
-				mygostyle.Radius(g.CardRadius),
-			}
-			if at.row {
-				attrs = append(attrs, mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.AlignSelf(mygostyle.Stretch))
-			}
-			if as.fill {
-				attrs = append(attrs, mygostyle.Grow(1))
-			}
-			if p.text("variant") == "soft" {
-				attrs = append(attrs, mygostyle.Background(tok.Colors.Paper), mygostyle.BorderWidth(portrait.Hairline), mygostyle.BorderColor(tok.Colors.Line))
-			} else {
-				attrs = append(attrs, tok.GenUI.Card.Attr())
-			}
-			return mygostyle.Of(attrs...)
+			return cardStyleAttr(portrait.TokensOf(c), p, at, as)
 		}))
 		framed := initP.text("variant") != "soft"
 		r.jump(card, framed, func() bool {
@@ -2495,6 +2640,7 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 	p := props{e.Props}
 	switch e.Type {
 	case "Col":
+		c := ui.Current()
 		inner := at
 		inner.row, inner.nested = false, true
 		tier := float32(sectionGap)
@@ -2502,28 +2648,19 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 			tier = groupGap
 		}
 		_, gapped := p.number("gap")
-		col := ui.Column().Key(path)
-		if at.row && isTitleBlock(e) {
-			col.Style(mygostyle.MaxWidth(mygostyle.Percent(100)), arrangeAttr(p))
-		} else {
-			col.Style(flexAttr(p))
-		}
-		if attrs := colRowShareAttrs(at, p.value("children")); len(attrs) > 0 {
-			col.Style(attrs...)
-		}
+		col := ui.Column().Key(path).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			return colStyleAttr(portrait.TokensOf(c), e, p, at)
+		}))
 		col.Children(func() { r.stack(p.value("children"), path, depth, inner, p.space("gap", tier), !gapped) })
 	case "Row":
+		c := ui.Current()
 		inner := at
 		inner.row, inner.tight = true, true
 		gap := p.space("gap", innerGap)
-		row := ui.Row().Key(path).Style(flexAttr(p), mygostyle.Gap(gap))
-		if p.text("align") == "" {
-			row.Style(mygostyle.Align(mygostyle.Center))
-		}
+		row := ui.Row().Key(path).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			return rowStyleAttr(portrait.TokensOf(c), p, at)
+		}))
 		items := flatten(p.value("children"), nil)
-		if shouldAutoWrapRow(p, items) {
-			row.Style(mygostyle.Wrap(true))
-		}
 		row.Children(func() {
 			leading := openingLength(items)
 			if leading > 0 {
@@ -2631,26 +2768,13 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 			}
 		})
 	case "Card":
-		g := portrait.GenUI
+		c := ui.Current()
 		inner := at.inner()
 		inner.compact, inner.nested, inner.card = true, true, true
 		_, gapped := p.number("gap")
-		card := ui.Column().Key(path).Style(flexAttr(p), mygostyle.Padding(p.space("padding", g.CardPadding)), mygostyle.Radius(g.CardRadius))
-		if at.row {
-			card.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.AlignSelf(mygostyle.Stretch))
-		}
-		if as.fill {
-			card.Style(mygostyle.Grow(1))
-		}
-		if p.text("variant") == "soft" {
-			card.Style(
-				portrait.BackgroundStyle(func(tok *portrait.Tokens) mygostyle.Color { return tok.Colors.Paper }),
-				mygostyle.BorderWidth(portrait.Hairline),
-				portrait.BorderColorStyle(func(tok *portrait.Tokens) mygostyle.Color { return tok.Colors.Line }),
-			)
-		} else {
-			card.Style(portrait.SurfaceStyle(func(tok *portrait.Tokens) portrait.Surface { return tok.GenUI.Card }))
-		}
+		card := ui.Column().Key(path).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			return cardStyleAttr(portrait.TokensOf(c), p, at, as)
+		}))
 		r.jump(card, p.text("variant") != "soft", func() bool {
 			return r.surface != nil && r.jumpID != "" && r.surface.jumpTarget(r.jumpID) == e
 		}).Children(func() {

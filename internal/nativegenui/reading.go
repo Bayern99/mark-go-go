@@ -35,7 +35,8 @@ type Reading struct {
 	LoadImage                    func(src string) (ui.ImageSource, error)
 	images                       sync.Map
 	problems                     map[string]string
-	fieldScope                   map[string]string
+	resetSeq                     map[string]uint64
+	scopeValidateSeq             map[string]uint64
 	drawingProblems              map[string]string
 	presses                      []press
 	changed                      bool
@@ -235,6 +236,8 @@ type componentState struct {
 	now                func() time.Time
 	editing, started   bool
 	running, flipped   bool
+	resetSeq           uint64
+	validateSeq        uint64
 	timer              timerState
 
 	tabSig      *ui.Signal[int]
@@ -246,7 +249,6 @@ type componentState struct {
 	noteSig     *ui.Signal[string]
 	numSig      *ui.Signal[float64]
 	boolSig     *ui.Signal[bool]
-	dateSig     *ui.Signal[time.Time]
 	flippedSig  *ui.Signal[bool]
 	runningSig  *ui.Signal[bool]
 }
@@ -323,6 +325,8 @@ func (r *Reading) restoreCommitted(snap *readingSnapshot) {
 		r.touched = map[string]bool{}
 		r.invalidations = map[string]string{}
 		r.problems = map[string]string{}
+		r.resetSeq = nil
+		r.scopeValidateSeq = nil
 		r.states = map[string]*componentState{}
 		r.slots = nil
 		r.rootKeys = nil
@@ -348,6 +352,8 @@ func (r *Reading) restoreCommitted(snap *readingSnapshot) {
 	if r.problems == nil {
 		r.problems = map[string]string{}
 	}
+	r.resetSeq = nil
+	r.scopeValidateSeq = nil
 	if r.surface.Session != nil && restoredSession != nil {
 		r.surface.Session = restoredSession
 		r.surface.refresh()
@@ -459,6 +465,8 @@ func (r *Reading) Load(s *Surface) {
 	}
 	r.images.Clear()
 	r.problems, r.presses, r.changed = map[string]string{}, nil, false
+	r.resetSeq = nil
+	r.scopeValidateSeq = nil
 	if r.touched == nil {
 		r.touched = map[string]bool{}
 	}
@@ -468,7 +476,8 @@ func (r *Reading) Load(s *Surface) {
 	for _, state := range r.states {
 		state.text, state.shown, state.note, state.number, state.date = "", "", "", 0, time.Time{}
 		state.editing, state.started, state.running, state.flipped = false, false, false, false
-		state.textSig, state.noteSig, state.numSig, state.boolSig, state.dateSig = nil, nil, nil, nil, nil
+		state.resetSeq, state.validateSeq = 0, 0
+		state.textSig, state.noteSig, state.numSig, state.boolSig = nil, nil, nil, nil
 		state.flippedSig, state.runningSig = nil, nil
 		state.timer = timerState{}
 	}

@@ -3,6 +3,7 @@ package nativegenui
 import (
 	"time"
 
+	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
@@ -12,9 +13,11 @@ import (
 const datePlaceholder = "Choose date"
 
 type dateSlotSnapshot struct {
-	raw  string
-	low  string
-	high string
+	raw         string
+	low         string
+	high        string
+	resetSeq    uint64
+	validateSeq uint64
 }
 
 func parseISODate(v string) (time.Time, bool) {
@@ -64,6 +67,47 @@ func dateRangeProblem(picked time.Time, low, high string) string {
 	}
 	if highDate, ok := parseISODate(high); ok && day.After(highDate) {
 		return "Choose " + spoken(high) + " or earlier"
+	}
+	return ""
+}
+
+func emptyDateValue(value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return true
+	case string:
+		return v == ""
+	case []any:
+		return len(v) == 0
+	case *openuilang.Object:
+		if v == nil {
+			return true
+		}
+		if inner, ok := v.Get("value"); ok {
+			return emptyDateValue(inner)
+		}
+		return len(v.Keys) == 0
+	}
+	return false
+}
+
+func validateDateField(value any, low, high string, rules any) string {
+	if emptyDateValue(value) {
+		return openuilang.ValidateField("", rules)
+	}
+	raw, isText := value.(string)
+	if !isText {
+		return "Choose a valid date"
+	}
+	iso, parsed, ok := canonicalISODate(raw)
+	if !ok {
+		return "Choose a valid date"
+	}
+	if problem := dateRangeProblem(parsed, low, high); problem != "" {
+		return problem
+	}
+	if rules != nil {
+		return openuilang.ValidateField(iso, rules)
 	}
 	return ""
 }

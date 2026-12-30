@@ -726,7 +726,6 @@ func (r *Reading) syncTree(initial bool) {
 		return
 	}
 	r.drawingProblems = collectSVGProblems(r.surface.tree)
-	r.indexFormScopes()
 	budget := max(4096, len(r.surface.Nodes)*2)
 	var visit func(value any, path string, depth int, index int, hasPrev bool, prev, first any)
 	visit = func(value any, path string, depth int, index int, hasPrev bool, prev, first any) {

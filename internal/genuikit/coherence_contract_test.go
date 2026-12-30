@@ -11,26 +11,132 @@ import (
 func TestFormatIncludesWhereActionWrappingCoherenceAndPreservesSyntaxRule5(t *testing.T) {
 	format := genuikit.Format()
 
+	const maxFormatBytes = 27533
+	if len(format) > maxFormatBytes {
+		t.Fatalf("len(genuikit.Format()) = %d, exceeds baseline budget %d", len(format), maxFormatBytes)
+	}
+	_, syntaxRest, hasSyntax := strings.Cut(format, "## Syntax")
+	syntaxToLayout, _, hasLayout := strings.Cut(syntaxRest, "## Layout")
+	if !hasSyntax || !hasLayout {
+		t.Fatalf("genuikit.Format() missing ## Syntax or ## Layout boundaries")
+	}
+	syntaxThroughActionsBytes := len("## Syntax") + len(strings.TrimRight(syntaxToLayout, "\n")) + 1
+	const maxSyntaxThroughActionsBytes = 19710
+	if syntaxThroughActionsBytes > maxSyntaxThroughActionsBytes {
+		t.Fatalf("len(Syntax..Actions) = %d, exceeds baseline budget %d", syntaxThroughActionsBytes, maxSyntaxThroughActionsBytes)
+	}
+
 	const wantRule5 = "5. `$name = default` declares a variable the reader can change. Defaults are literals (strings, signed finite numbers, booleans, null, or lists/objects of literals), never expressions, references or @calls; write derived expressions as regular statements without `$` (e.g. `total = $price * $qty`) so they update reactively. A property typed $binding<...> takes a variable and writes to it."
 	if !strings.Contains(format, wantRule5) {
 		t.Fatalf("genuikit.Format() altered Syntax rule 5")
 	}
 
+	if strings.Contains(format, `never Title(text: "Plan")`) {
+		t.Fatalf("genuikit.Format() still contains legacy named-argument prohibition")
+	}
+
 	for _, want := range []string{
+		"prop: value",
+		`Title("Plan", size: "xl")`,
+		`Box([...], direction: "row", gap: 3, wrap: true)`,
+		`Card([...], padding: 4)`,
+		`Button("Save", @Submit(act), color: "primary", size: "sm")`,
+		`never place positional arguments after a named argument`,
+		`Never invent components or lowercase helper functions (e.g. card(x)).`,
 		`8. The loop variable of @Each or @Where exists only inside that call:`,
 		`- @Where(list, "name", condition): items of list where condition is true, with each item as name`,
+		`cond ? act : null`,
+		`disabled: true`,
+		`Every create/edit/login/booking Form puts ` + "`rules`" + ` (e.g. ` + "`{required: true}`" + `) on required fields and submits with @Submit(action)`,
 		`@Set($var, ...)`,
 		`never directly as action`,
+		`Action([...]) runs sequentially: later steps read values written by earlier steps`,
+		`pre-toggle notice or nextId`,
 		`Derive one dataset (@Where/@Sort/@Each) from $state`,
 		`never hardcode parallel totals`,
 		`A styled container; use flex only inside horizontal rows`,
-		`set wrap true for multi-control toolbars`,
+		`pass wrap: true for multi-control toolbars`,
 		`pass plural or use plain text for non-English nouns`,
 		`Match each selection control's state type to option.value, and keep each Slider's initial value selectable by its step.`,
 	} {
 		if !strings.Contains(format, want) {
 			t.Errorf("genuikit.Format() missing %q", want)
 		}
+	}
+}
+
+func TestFormatExampleAndNamedArgumentIdiomsParseAndRenderCleanly(t *testing.T) {
+	format := genuikit.Format()
+	_, example, found := strings.Cut(format, "## Example")
+	if !found {
+		t.Fatalf("genuikit.Format() missing ## Example")
+	}
+	_, body, _ := strings.Cut(example, "\n\n")
+	_, program, _ := strings.Cut(body, "\n\n")
+
+	for _, want := range []string{
+		`seriesLabels: {disk: "Disk", object: "Object storage"}`,
+		`timeline: true`,
+		`weight: "semibold"`,
+		`gap: 2`,
+		`size: "lg"`,
+	} {
+		if !strings.Contains(program, want) {
+			t.Errorf("## Example missing named-argument idiom %q", want)
+		}
+	}
+	if strings.Contains(program, "null,") {
+		t.Errorf("## Example still chains positional null arguments:\n%s", program)
+	}
+
+	lib, err := genuikit.Library()
+	if err != nil {
+		t.Fatalf("Library: %v", err)
+	}
+	if issues := openuilang.CheckSyntax(program); len(issues) != 0 {
+		t.Fatalf("## Example syntax issues: %+v", issues)
+	}
+	prog := lib.Parse(program)
+	if len(prog.Errors) != 0 || len(prog.Unresolved) != 0 {
+		t.Fatalf("## Example parse diagnostics: errs=%+v unres=%+v", prog.Errors, prog.Unresolved)
+	}
+	sess := openuilang.NewSession()
+	sess.Load(prog)
+	root, errs, failures := sess.RenderWithDiagnostics()
+	if root == nil || len(errs) != 0 || len(failures) != 0 {
+		t.Fatalf("## Example render diagnostics: root=%v errs=%+v failures=%+v", root != nil, errs, failures)
+	}
+
+	idiomSrc := `$name = ""
+$busy = false
+$saved = false
+root = Col([
+	Title("Plan", size: "xl"),
+	Box([Text("Row", size: "sm")], direction: "row", gap: 3, wrap: true),
+	Card([
+		Form([
+			Input($name, label: "Name", rules: {required: true}),
+			Button("Save", @Submit(@Set($saved, true)), color: "primary", size: "sm", disabled: $busy)
+		])
+	], padding: 4),
+	Text($saved ? "Saved" : "Draft")
+])`
+	idiomProg := lib.Parse(idiomSrc)
+	if len(idiomProg.Errors) != 0 || len(idiomProg.Unresolved) != 0 {
+		t.Fatalf("named-arg idiom parse diagnostics: errs=%+v unres=%+v", idiomProg.Errors, idiomProg.Unresolved)
+	}
+	if issues := idiomProg.SyntaxIssues(); len(issues) != 0 {
+		t.Fatalf("named-arg idiom syntax issues: %+v", issues)
+	}
+	wiring := idiomProg.AnalyzeWiring()
+	if len(wiring.UnruledSubmitForms) != 0 || len(wiring.ConditionalNullActionButtons) != 0 || len(wiring.ActionHazards) != 0 || len(wiring.NonActionProps) != 0 || len(wiring.VerticalFlexBoxes) != 0 {
+		t.Fatalf("unexpected wiring issues on named-arg idioms: %+v", wiring)
+	}
+	idiomSess := openuilang.NewSession()
+	idiomSess.Load(idiomProg)
+	idiomRoot, idiomErrs, idiomFailures := idiomSess.RenderWithDiagnostics()
+	if idiomRoot == nil || len(idiomErrs) != 0 || len(idiomFailures) != 0 {
+		t.Fatalf("named-arg idiom render diagnostics: root=%v errs=%+v failures=%+v", idiomRoot != nil, idiomErrs, idiomFailures)
 	}
 }
 

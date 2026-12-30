@@ -32,7 +32,7 @@
    },
    "Row": {
     "type": "object",
-    "description": "Lays children out horizontally; set wrap true for multi-control toolbars",
+    "description": "Horizontal row; pass wrap: true for multi-control toolbars",
     "properties": {
      "children": {
       "type": "array"
@@ -553,7 +553,7 @@
    },
    "Svg": {
     "type": "object",
-    "description": "A drawing for steps, parts, mechanisms, diagrams and layouts. Scales to its width; its shapes take expressions, so state can move them. label says in a few words what it shows, for screen readers: always give one.",
+    "description": "Vector diagram; scales to width and shapes take expressions so state can move them. Always set a concise label for screen readers.",
     "properties": {
      "children": {
       "type": "array",
@@ -580,7 +580,7 @@
    },
    "G": {
     "type": "object",
-    "description": "Group; transform like \"rotate(30 50 50)\" or \"translate(10 0)\"; one with the wrong number of arguments is dropped.",
+    "description": "SVG group; transform e.g. \"rotate(30 50 50)\" or \"translate(10 0)\" (invalid arg count dropped).",
     "properties": {
      "children": {
       "type": "array",
@@ -604,7 +604,7 @@
    },
    "Circle": {
     "type": "object",
-    "description": "fill defaults to the text color; with only a stroke it stays unfilled.",
+    "description": "fill defaults to text color; stroke-only stays unfilled.",
     "properties": {
      "cx": {"type": "number"},
      "cy": {"type": "number"},
@@ -618,7 +618,7 @@
    },
    "Ellipse": {
     "type": "object",
-    "description": "fill defaults to the text color; with only a stroke it stays unfilled.",
+    "description": "fill defaults to text color; stroke-only stays unfilled.",
     "properties": {
      "cx": {"type": "number"},
      "cy": {"type": "number"},
@@ -633,7 +633,7 @@
    },
    "Rect": {
     "type": "object",
-    "description": "rx rounds the corners; fill defaults to the text color, and with only a stroke it stays unfilled.",
+    "description": "rx rounds corners; fill defaults to text color, stroke-only stays unfilled.",
     "properties": {
      "x": {"type": "number"},
      "y": {"type": "number"},
@@ -687,7 +687,7 @@
    },
    "Polygon": {
     "type": "object",
-    "description": "Closed shape; points like \"0,0 10,5 20,0\". fill defaults to the text color; with only a stroke it stays unfilled.",
+    "description": "Closed shape; points e.g. \"0,0 10,5 20,0\". fill defaults to text color; stroke-only stays unfilled.",
     "properties": {
      "points": {"type": "string"},
      "fill": {"type": "string"},
@@ -746,7 +746,7 @@
    },
    "Button": {
     "type": "object",
-    "description": "A button that runs an action; without one it does nothing in a saved view",
+    "description": "Runs an action (empty does nothing); pass disabled: true to disable",
     "properties": {
      "label": {
       "type": "string"
@@ -1609,7 +1609,7 @@
     }
    },
    "Pick": {
-    "description": "A random item, or null for an empty list; draws anew each time, so call it inside @Set",
+    "description": "Random item (null if empty); call inside @Set",
     "params": {
      "type": "object",
      "properties": {
@@ -1713,7 +1713,7 @@
     }
    },
    "Random": {
-    "description": "Random number from min to max (integer true: a whole number, max included); draws anew each time, so call it inside @Set",
+    "description": "Random in [min, max] (integer: true for whole number, max included); call inside @Set",
     "params": {
      "type": "object",
      "properties": {
@@ -1808,7 +1808,7 @@
     }
    },
    "Allocate": {
-    "description": "Splits total in proportion to weights, rounded to decimals (default 2), so the parts add up to exactly total, e.g. @Allocate(100, [1, 1, 1]) is [33.34, 33.33, 33.33]",
+    "description": "Splits total by weights, rounded to decimals (default 2) summing to total, e.g. @Allocate(100, [1, 1, 1]) -> [33.34, 33.33, 33.33]",
     "params": {
      "type": "object",
      "properties": {
@@ -1943,7 +1943,7 @@
     }
    },
    "Plural": {
-    "description": "@Plural(1, \"guest\") -> \"1 guest\", 3 -> \"3 guests\"; defaults to word + \"s\"; pass plural or use plain text for non-English nouns",
+    "description": "@Plural(1, \"guest\") -> \"1 guest\" (default +\"s\"); pass plural or use plain text for non-English nouns",
     "params": {
      "type": "object",
      "properties": {
@@ -2198,7 +2198,7 @@
     }
    },
    "FormatDate": {
-    "description": "A date as text: \"date\" Oct 9, 2026 (default), \"short\" Oct 9, \"long\" Friday, October 9, 2026, \"weekday\" Fri, \"month\" Oct 2026, \"time\" 9:30 PM, \"datetime\", \"iso\" 2026-10-09. Dates are \"YYYY-MM-DD\", ISO or a timestamp; \"time\" and \"datetime\" need a timestamp or an ISO date-time, as a plain date has no time",
+    "description": "Format date: \"date\" Oct 9, 2026 (default), \"short\" Oct 9, \"long\" Friday, October 9, 2026, \"weekday\" Fri, \"month\" Oct 2026, \"time\" 9:30 PM, \"datetime\", \"iso\" 2026-10-09. Input: \"YYYY-MM-DD\", ISO, or timestamp (\"time\"/\"datetime\" need timestamp or ISO date-time).",
     "params": {
      "type": "object",
      "properties": {
@@ -2263,7 +2263,7 @@
     }
    },
    "AddMonths": {
-    "description": "The date months later (negative: earlier), kept within the month (Jan 31 + 1 is Feb 28), as \"YYYY-MM-DD\"; 12 months is a year",
+    "description": "Date shifted by months, clamped to month end (Jan 31 + 1 -> Feb 28), as \"YYYY-MM-DD\"",
     "params": {
      "type": "object",
      "properties": {
@@ -2326,7 +2326,7 @@
     }
    },
    "MonthsBetween": {
-    "description": "Whole months from one date to another (negative if to is earlier); @Floor(@MonthsBetween(birthday, @Today()) / 12) is an age",
+    "description": "Whole months from..to (negative if to earlier); age: @Floor(@MonthsBetween(birthday, @Today()) / 12)",
     "params": {
      "type": "object",
      "properties": {
@@ -2498,7 +2498,7 @@
     }
    },
    "Between": {
-    "description": "Rows whose field is from min to max, both included; compares numbers, dates by day (\"YYYY-MM-DD\", ISO or a timestamp), or text. Leave min or max null for an open end",
+    "description": "Rows with field in [min, max] (numbers, dates by day, or text); omit or null min/max for open end",
     "params": {
      "type": "object",
      "properties": {
@@ -2686,7 +2686,7 @@
   },
   "Row": {
    "signature": "Row(children: Node[], gap?: number, align?: \"start\" | \"center\" | \"end\" | \"stretch\" | \"baseline\", justify?: \"start\" | \"center\" | \"end\" | \"between\" | \"around\" | \"evenly\", wrap?: boolean)",
-   "description": "Lays children out horizontally; set wrap true for multi-control toolbars"
+   "description": "Horizontal row; pass wrap: true for multi-control toolbars"
   },
   "Box": {
    "signature": "Box(children?: Node[], direction?: \"row\" | \"col\", gap?: number, padding?: number, background?: Color, radius?: number | \"sm\" | \"md\" | \"lg\" | \"full\", border?: boolean, width?: number, height?: number, flex?: number, align?: \"start\" | \"center\" | \"end\" | \"stretch\" | \"baseline\", justify?: \"start\" | \"center\" | \"end\" | \"between\" | \"around\" | \"evenly\", wrap?: boolean)",
@@ -2774,23 +2774,23 @@
   },
   "Svg": {
    "signature": "Svg(children: (Circle | Ellipse | Rect | Line | Path | Polyline | Polygon | SvgText | G)[], viewBox: string, label?: string, width?: Length, height?: Length)",
-   "description": "A drawing for steps, parts, mechanisms, diagrams and layouts. Scales to its width; its shapes take expressions, so state can move them. label says in a few words what it shows, for screen readers: always give one."
+   "description": "Vector diagram; scales to width and shapes take expressions so state can move them. Always set a concise label for screen readers."
   },
   "G": {
    "signature": "G(children: (Circle | Ellipse | Rect | Line | Path | Polyline | Polygon | SvgText)[], transform?: string, opacity?: number)",
-   "description": "Group; transform like \"rotate(30 50 50)\" or \"translate(10 0)\"; one with the wrong number of arguments is dropped."
+   "description": "SVG group; transform e.g. \"rotate(30 50 50)\" or \"translate(10 0)\" (invalid arg count dropped)."
   },
   "Circle": {
    "signature": "Circle(cx: number, cy: number, r: number, fill?: Color, stroke?: Color, strokeWidth?: number, opacity?: number)",
-   "description": "fill defaults to the text color; with only a stroke it stays unfilled."
+   "description": "fill defaults to text color; stroke-only stays unfilled."
   },
   "Ellipse": {
    "signature": "Ellipse(cx: number, cy: number, rx: number, ry: number, fill?: Color, stroke?: Color, strokeWidth?: number, opacity?: number)",
-   "description": "fill defaults to the text color; with only a stroke it stays unfilled."
+   "description": "fill defaults to text color; stroke-only stays unfilled."
   },
   "Rect": {
    "signature": "Rect(x: number, y: number, width: number, height: number, fill?: Color, stroke?: Color, strokeWidth?: number, opacity?: number, rx?: number)",
-   "description": "rx rounds the corners; fill defaults to the text color, and with only a stroke it stays unfilled."
+   "description": "rx rounds corners; fill defaults to text color, stroke-only stays unfilled."
   },
   "Line": {
    "signature": "Line(x1: number, y1: number, x2: number, y2: number, stroke?: Color, strokeWidth?: number, opacity?: number)",
@@ -2806,7 +2806,7 @@
   },
   "Polygon": {
    "signature": "Polygon(points: string, fill?: Color, stroke?: Color, strokeWidth?: number, opacity?: number)",
-   "description": "Closed shape; points like \"0,0 10,5 20,0\". fill defaults to the text color; with only a stroke it stays unfilled."
+   "description": "Closed shape; points e.g. \"0,0 10,5 20,0\". fill defaults to text color; stroke-only stays unfilled."
   },
   "SvgText": {
    "signature": "SvgText(text: string, x: number, y: number, size?: number, fill?: Color, anchor?: \"start\" | \"middle\" | \"end\", weight?: \"normal\" | \"medium\" | \"semibold\")",
@@ -2822,7 +2822,7 @@
   },
   "Button": {
    "signature": "Button(label: string, action?: ActionExpression, variant?: \"solid\" | \"outline\" | \"soft\" | \"ghost\", color?: \"primary\" | \"danger\" | \"success\", size?: \"sm\" | \"md\" | \"lg\", icon?: string, disabled?: boolean, block?: boolean)",
-   "description": "A button that runs an action; without one it does nothing in a saved view"
+   "description": "Runs an action (empty does nothing); pass disabled: true to disable"
   },
   "IconButton": {
    "signature": "IconButton(icon: string, action?: ActionExpression, label?: string, variant?: \"outline\" | \"ghost\" | \"solid\")",
@@ -2944,7 +2944,7 @@
   },
   "Pick": {
    "signature": "Pick(list: any[])",
-   "description": "A random item, or null for an empty list; draws anew each time, so call it inside @Set"
+   "description": "Random item (null if empty); call inside @Set"
   },
   "Shuffle": {
    "signature": "Shuffle(list: any[])",
@@ -2968,7 +2968,7 @@
   },
   "Random": {
    "signature": "Random(min: number, max: number, integer?: boolean)",
-   "description": "Random number from min to max (integer true: a whole number, max included); draws anew each time, so call it inside @Set"
+   "description": "Random in [min, max] (integer: true for whole number, max included); call inside @Set"
   },
   "Clamp": {
    "signature": "Clamp(number: number, min: number, max: number)",
@@ -2984,7 +2984,7 @@
   },
   "Allocate": {
    "signature": "Allocate(total: number, weights: number[], decimals?: number)",
-   "description": "Splits total in proportion to weights, rounded to decimals (default 2), so the parts add up to exactly total, e.g. @Allocate(100, [1, 1, 1]) is [33.34, 33.33, 33.33]"
+   "description": "Splits total by weights, rounded to decimals (default 2) summing to total, e.g. @Allocate(100, [1, 1, 1]) -> [33.34, 33.33, 33.33]"
   },
   "Payment": {
    "signature": "Payment(principal: number, rate: number, periods: number)",
@@ -3004,7 +3004,7 @@
   },
   "Plural": {
    "signature": "Plural(n: number, word: string, plural?: string)",
-   "description": "@Plural(1, \"guest\") -> \"1 guest\", 3 -> \"3 guests\"; defaults to word + \"s\"; pass plural or use plain text for non-English nouns"
+   "description": "@Plural(1, \"guest\") -> \"1 guest\" (default +\"s\"); pass plural or use plain text for non-English nouns"
   },
   "Pad": {
    "signature": "Pad(value: string | number, length: number, char?: string)",
@@ -3056,7 +3056,7 @@
   },
   "FormatDate": {
    "signature": "FormatDate(date: string | number, style?: \"date\" | \"short\" | \"long\" | \"weekday\" | \"month\" | \"time\" | \"datetime\" | \"iso\")",
-   "description": "A date as text: \"date\" Oct 9, 2026 (default), \"short\" Oct 9, \"long\" Friday, October 9, 2026, \"weekday\" Fri, \"month\" Oct 2026, \"time\" 9:30 PM, \"datetime\", \"iso\" 2026-10-09. Dates are \"YYYY-MM-DD\", ISO or a timestamp; \"time\" and \"datetime\" need a timestamp or an ISO date-time, as a plain date has no time"
+   "description": "Format date: \"date\" Oct 9, 2026 (default), \"short\" Oct 9, \"long\" Friday, October 9, 2026, \"weekday\" Fri, \"month\" Oct 2026, \"time\" 9:30 PM, \"datetime\", \"iso\" 2026-10-09. Input: \"YYYY-MM-DD\", ISO, or timestamp (\"time\"/\"datetime\" need timestamp or ISO date-time)."
   },
   "AddDays": {
    "signature": "AddDays(date: string | number, days: number)",
@@ -3064,7 +3064,7 @@
   },
   "AddMonths": {
    "signature": "AddMonths(date: string | number, months: number)",
-   "description": "The date months later (negative: earlier), kept within the month (Jan 31 + 1 is Feb 28), as \"YYYY-MM-DD\"; 12 months is a year"
+   "description": "Date shifted by months, clamped to month end (Jan 31 + 1 -> Feb 28), as \"YYYY-MM-DD\""
   },
   "DaysBetween": {
    "signature": "DaysBetween(from: string | number, to: string | number)",
@@ -3072,7 +3072,7 @@
   },
   "MonthsBetween": {
    "signature": "MonthsBetween(from: string | number, to: string | number)",
-   "description": "Whole months from one date to another (negative if to is earlier); @Floor(@MonthsBetween(birthday, @Today()) / 12) is an age"
+   "description": "Whole months from..to (negative if to earlier); age: @Floor(@MonthsBetween(birthday, @Today()) / 12)"
   },
   "StartOf": {
    "signature": "StartOf(date: string | number, unit: \"week\" | \"month\" | \"year\")",
@@ -3092,7 +3092,7 @@
   },
   "Between": {
    "signature": "Between(rows: any[], field: string, min?: any, max?: any)",
-   "description": "Rows whose field is from min to max, both included; compares numbers, dates by day (\"YYYY-MM-DD\", ISO or a timestamp), or text. Leave min or max null for an open end"
+   "description": "Rows with field in [min, max] (numbers, dates by day, or text); omit or null min/max for open end"
   },
   "Bucket": {
    "signature": "Bucket(rows: any[], dateField: string, unit: \"day\" | \"week\" | \"month\", field?: string, agg?: \"sum\" | \"avg\" | \"count\" | \"min\" | \"max\")",

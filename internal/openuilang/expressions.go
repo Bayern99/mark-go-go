@@ -33,14 +33,19 @@ type expressionParser struct {
 	pos       int
 	depth     int
 	namedArgs bool
+	templates bool
 }
 
 func parseExpression(tokens []token) *node {
-	return parseExpressionWith(tokens, false)
+	return parseExpressionWithOptions(tokens, false, false)
 }
 
 func parseExpressionWith(tokens []token, namedArgs bool) *node {
-	p := &expressionParser{tokens: tokens, namedArgs: namedArgs}
+	return parseExpressionWithOptions(tokens, namedArgs, false)
+}
+
+func parseExpressionWithOptions(tokens []token, namedArgs, templates bool) *node {
+	p := &expressionParser{tokens: tokens, namedArgs: namedArgs, templates: templates}
 	return p.expr(0)
 }
 
@@ -141,6 +146,9 @@ func (p *expressionParser) prefix() *node {
 		p.pos++
 		return &node{k: kRef, name: tok.s}
 	case tIdent:
+		if p.templates && p.next() == tLParen {
+			return p.templateCall()
+		}
 		p.pos++
 		return &node{k: kRef, name: tok.s}
 	case tNot, tMinus:
@@ -196,6 +204,12 @@ func (p *expressionParser) call(fn bool) *node {
 	name := p.cur().s
 	p.pos += 2
 	return &node{k: kComp, name: name, args: p.callArgs(), fn: fn}
+}
+
+func (p *expressionParser) templateCall() *node {
+	name := p.cur().s
+	p.pos += 2
+	return &node{k: kTemplateCall, name: name, args: p.callArgs()}
 }
 
 func (p *expressionParser) infix(left *node) *node {

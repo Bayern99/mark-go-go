@@ -26,7 +26,7 @@ func (s *Stream) Push(chunk string) *Program {
 func (s *Stream) Finish() *Program { return s.lib.Parse(s.buf) }
 
 func (s *Stream) refresh() {
-	next := preprocess(s.buf)
+	next := preprocessWith(s.buf, s.lib.templates)
 	if !strings.HasPrefix(next, s.cleaned[:s.completedEnd]) {
 		s.completedEnd, s.count = 0, 0
 		s.completed = newStatementSet()
@@ -70,7 +70,7 @@ func (s *Stream) scanCompleted() int {
 				continue
 			}
 			if statement := strings.TrimSpace(text[start:i]); statement != "" {
-				s.count += parseStatements(statement, s.completed, s.lib.namedArgs)
+				s.count += parseStatements(statement, s.completed, s.lib.namedArgs, s.lib.templates)
 			}
 			start, s.completedEnd = i+1, i+1
 		}
@@ -92,7 +92,7 @@ func (s *Stream) result() (program *Program) {
 	closed, incomplete := autoClose(pending)
 	var raws []rawStatement
 	if pending != "" {
-		raws = splitStatements(tokenize(closed))
+		raws = splitStatementsAllWith(tokenize(closed), false, s.lib.templates)
 	}
 	if len(raws) == 0 {
 		if s.count == 0 {
@@ -110,7 +110,7 @@ func (s *Stream) result() (program *Program) {
 		if _, done := s.completed.byID[raw.id]; done && incomplete {
 			continue
 		}
-		stmt := classify(raw, parseExpressionWith(raw.tokens, s.lib.namedArgs))
+		stmt := classify(raw, parseExpressionWithOptions(raw.tokens, s.lib.namedArgs, s.lib.templates))
 		all.set(stmt)
 		partial.pending[stmt] = true
 	}
@@ -139,19 +139,27 @@ func (s *Stream) result() (program *Program) {
 }
 
 type sourceStatement struct {
-	id   string
-	expr *node
-	raw  string
+	id         string
+	isTemplate bool
+	params     []string
+	expr       *node
+	raw        string
 }
 
 func sourceStatements(input string) []sourceStatement {
 	var out []sourceStatement
-	for _, raw := range splitStatements(tokenize(input)) {
+	for _, raw := range splitStatementsAllWith(tokenize(input), false, true) {
 		end := raw.end
 		if end < 0 || end > len(input) {
 			end = len(input)
 		}
-		out = append(out, sourceStatement{raw.id, parseExpressionWith(raw.tokens, true), strings.TrimRight(input[raw.start:end], " \t\r\n\v\f")})
+		out = append(out, sourceStatement{
+			id:         raw.id,
+			isTemplate: raw.isTemplate,
+			params:     raw.params,
+			expr:       parseExpressionWithOptions(raw.tokens, true, true),
+			raw:        strings.TrimRight(input[raw.start:end], " \t\r\n\v\f"),
+		})
 	}
 	return out
 }
@@ -180,15 +188,43 @@ type CallStrings struct {
 
 func StatementRefs(text string) map[string][]string {
 	out := map[string][]string{}
-	for _, stmt := range sourceStatements(stripFences(text)) {
+	stmts := sourceStatements(stripFences(text))
+	templateIDs := map[string]bool{}
+	for _, stmt := range stmts {
+		if stmt.isTemplate {
+			templateIDs[stmt.id] = true
+		}
+	}
+	for _, stmt := range stmts {
 		var refs []string
 		seen := map[string]bool{}
+		var params map[string]bool
+		if len(stmt.params) > 0 {
+			params = make(map[string]bool, len(stmt.params))
+			for _, p := range stmt.params {
+				params[p] = true
+			}
+		}
 		walkAST(stmt.expr, func(n *node) {
-			if n.k != kRef || seen[n.name] {
+			var name string
+			switch n.k {
+			case kRef:
+				if params[n.name] {
+					return
+				}
+				name = n.name
+			case kTemplateCall:
+				name = n.name
+			case kComp:
+				if !n.fn && templateIDs[n.name] {
+					name = n.name
+				}
+			}
+			if name == "" || seen[name] {
 				return
 			}
-			seen[n.name] = true
-			refs = append(refs, n.name)
+			seen[name] = true
+			refs = append(refs, name)
 		})
 		out[stmt.id] = refs
 	}
@@ -315,17 +351,40 @@ func merge(existing, patch string, prune bool) string {
 	}
 	if root, ok := merged["root"]; ok && prune {
 		reachable := map[string]bool{"root": true}
-		queue := []*node{root.expr}
+		queue := []sourceStatement{root}
 		for len(queue) > 0 {
-			expr := queue[len(queue)-1]
+			cur := queue[len(queue)-1]
 			queue = queue[:len(queue)-1]
-			walkAST(expr, func(n *node) {
-				if n.k != kRef || reachable[n.name] {
+			var params map[string]bool
+			if len(cur.params) > 0 {
+				params = make(map[string]bool, len(cur.params))
+				for _, p := range cur.params {
+					params[p] = true
+				}
+			}
+			walkAST(cur.expr, func(n *node) {
+				var name string
+				switch n.k {
+				case kRef:
+					if params[n.name] {
+						return
+					}
+					name = n.name
+				case kTemplateCall:
+					name = n.name
+				case kComp:
+					if !n.fn {
+						if target, ok := merged[n.name]; ok && target.isTemplate {
+							name = n.name
+						}
+					}
+				}
+				if name == "" || reachable[name] {
 					return
 				}
-				if target, ok := merged[n.name]; ok {
-					reachable[n.name] = true
-					queue = append(queue, target.expr)
+				if target, ok := merged[name]; ok {
+					reachable[name] = true
+					queue = append(queue, target)
 				}
 			})
 		}

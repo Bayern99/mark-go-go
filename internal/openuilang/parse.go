@@ -1,6 +1,7 @@
 package openuilang
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 )
@@ -12,12 +13,16 @@ const (
 	stateStatement
 	queryStatement
 	mutationStatement
+	templateStatement
 )
 
 type statement struct {
-	kind statementKind
-	id   string
-	expr *node
+	kind      statementKind
+	id        string
+	params    []string
+	paramDefs []paramDef
+	paramErr  string
+	expr      *node
 }
 
 type statementSet struct {
@@ -67,19 +72,28 @@ type Program struct {
 }
 
 var (
-	statementStart = regexp.MustCompile(`^\s*\$?[A-Za-z_]\w*\s*=([^=]|$)`)
-	fenceLine      = regexp.MustCompile("^[ \t]*```[ \t]*([\\w.+-]*)[ \t]*(.*?)[ \t]*\r?$")
-	assignStart    = regexp.MustCompile(`^=([^=]|$)`)
-	leadComments   = regexp.MustCompile(`^(\s*(//|#)[^\n]*\n)+`)
+	statementStart         = regexp.MustCompile(`^\s*\$?[A-Za-z_]\w*\s*=([^=]|$)`)
+	templateStatementStart = regexp.MustCompile(`^\s*([A-Za-z_]\w*\s*\([^()]*\)|\$?[A-Za-z_]\w*)\s*=([^=]|$)`)
+	fenceLine              = regexp.MustCompile("^[ \t]*```[ \t]*([\\w.+-]*)[ \t]*(.*?)[ \t]*\r?$")
+	assignStart            = regexp.MustCompile(`^=([^=]|$)`)
+	leadComments           = regexp.MustCompile(`^(\s*(//|#)[^\n]*\n)+`)
 )
 
-func startsProgram(block string) bool {
-	return statementStart.MatchString(leadComments.ReplaceAllString(block, ""))
+func startsProgramWith(block string, startRe *regexp.Regexp) bool {
+	return startRe.MatchString(leadComments.ReplaceAllString(block, ""))
 }
 
 func stripFences(input string) string {
+	return stripFencesWith(input, true)
+}
+
+func stripFencesWith(input string, templates bool) string {
 	if !strings.Contains(input, "```") {
 		return input
+	}
+	startRe := statementStart
+	if templates {
+		startRe = templateStatementStart
 	}
 	var blocks, outside, body []string
 	inBlock, script, open := false, false, false
@@ -116,7 +130,7 @@ func stripFences(input string) string {
 			} else {
 				outside = append(outside, line)
 			}
-			if open || depth > 0 || inBlock || statementStart.MatchString(line) {
+			if open || depth > 0 || inBlock || startRe.MatchString(line) {
 				scan(line)
 			}
 			continue
@@ -135,7 +149,7 @@ func stripFences(input string) string {
 		}
 		inBlock, body = true, nil
 		script = strings.EqualFold(tag, "openui-js")
-		if statementStart.MatchString(rest) {
+		if startRe.MatchString(rest) {
 			body = []string{rest}
 		} else if tag != "" && assignStart.MatchString(rest) {
 			body = []string{tag + " " + rest}
@@ -146,7 +160,7 @@ func stripFences(input string) string {
 	}
 	allBlank := true
 	for _, block := range blocks {
-		if startsProgram(block) {
+		if startsProgramWith(block, startRe) {
 			return strings.Join(blocks, "\n")
 		}
 		if strings.TrimSpace(block) != "" {
@@ -154,7 +168,7 @@ func stripFences(input string) string {
 		}
 	}
 	for _, line := range outside {
-		if statementStart.MatchString(line) {
+		if startRe.MatchString(line) {
 			allBlank = true
 			break
 		}
@@ -193,10 +207,35 @@ func stripComments(input string) string {
 }
 
 func preprocess(input string) string {
-	return strings.TrimSpace(stripComments(stripFences(strings.TrimSpace(input))))
+	return preprocessWith(input, false)
+}
+
+func preprocessWith(input string, templates bool) string {
+	return strings.TrimSpace(stripComments(stripFencesWith(strings.TrimSpace(input), templates)))
+}
+
+func templateParamDefs(params []string) []paramDef {
+	if len(params) == 0 {
+		return nil
+	}
+	defs := make([]paramDef, len(params))
+	for i, name := range params {
+		defs[i] = paramDef{name: name}
+	}
+	return defs
 }
 
 func classify(raw rawStatement, expr *node) *statement {
+	if raw.isTemplate {
+		return &statement{
+			kind:      templateStatement,
+			id:        raw.id,
+			params:    raw.params,
+			paramDefs: templateParamDefs(raw.params),
+			paramErr:  raw.paramErr,
+			expr:      expr,
+		}
+	}
 	kind := valueStatement
 	switch {
 	case expr.k == kComp && expr.name == "Query":
@@ -209,10 +248,10 @@ func classify(raw rawStatement, expr *node) *statement {
 	return &statement{kind: kind, id: raw.id, expr: expr}
 }
 
-func parseStatements(text string, into *statementSet, namedArgs bool) int {
+func parseStatements(text string, into *statementSet, namedArgs, templates bool) int {
 	count := 0
-	for _, raw := range splitStatements(tokenize(text)) {
-		into.set(classify(raw, parseExpressionWith(raw.tokens, namedArgs)))
+	for _, raw := range splitStatementsAllWith(tokenize(text), false, templates) {
+		into.set(classify(raw, parseExpressionWithOptions(raw.tokens, namedArgs, templates)))
 		count++
 	}
 	return count
@@ -226,7 +265,7 @@ func (l *Library) Parse(input string) (program *Program) {
 			program.Errors = []Error{{Source: "parser", Code: "parse-exception", Message: "the parser failed"}}
 		}
 	}()
-	trimmed := preprocess(input)
+	trimmed := preprocessWith(input, l.templates)
 	if trimmed == "" {
 		prog := l.emptyProgram(true)
 		prog.source = input
@@ -234,7 +273,7 @@ func (l *Library) Parse(input string) (program *Program) {
 	}
 	text, incomplete := autoClose(trimmed)
 	statements := newStatementSet()
-	if parseStatements(text, statements, l.namedArgs) == 0 {
+	if parseStatements(text, statements, l.namedArgs, l.templates) == 0 {
 		prog := l.emptyProgram(incomplete)
 		prog.source = input
 		return prog
@@ -259,7 +298,7 @@ type partialRef struct {
 
 func (l *Library) build(statements *statementSet, incomplete bool, partial *partialRef) *Program {
 	entry, fallback := "", false
-	if _, ok := statements.byID["root"]; ok {
+	if stmt, ok := statements.byID["root"]; ok && stmt.kind != templateStatement {
 		entry = "root"
 	} else {
 		for _, id := range statements.order {
@@ -280,16 +319,38 @@ func (l *Library) build(statements *statementSet, incomplete bool, partial *part
 		}
 	}
 	m := &materializer{
-		syms:       map[string]*node{},
-		visited:    map[string]bool{},
-		unreached:  map[string]bool{},
-		memo:       map[string]any{},
-		incomplete: incomplete,
-		pending:    pending,
+		syms:              map[string]*node{},
+		templates:         map[string]*statement{},
+		templateVisiting:  map[string]bool{},
+		templateNodesLeft: maxTemplateNodes,
+		visited:           map[string]bool{},
+		unreached:         map[string]bool{},
+		memo:              map[string]any{},
+		scopedMemo:        map[string]any{},
+		usesScopedCache:   map[string]bool{},
+		incomplete:        incomplete,
+		pending:           pending,
 	}
 	m.issueSink = issueSink{lib: l, partial: m.partialStatement(entry), statement: entry}
 	for _, id := range statements.order {
 		stmt := statements.byID[id]
+		if stmt.kind == templateStatement {
+			if l.templates {
+				if stmt.paramErr != "" {
+					m.withStatement(id, func() {
+						m.issue("invalid-template", id, "", stmt.paramErr)
+					})
+				} else if l.isForbiddenTemplateName(id) {
+					m.withStatement(id, func() {
+						m.issue("invalid-template", id, "", fmt.Sprintf("template %q cannot shadow a catalog component, built-in, or reserved call", id))
+					})
+				} else {
+					m.templates[id] = stmt
+					m.unreached[id] = true
+				}
+			}
+			continue
+		}
 		m.syms[id] = stmt.expr
 		if id != entry && stmt.kind == valueStatement {
 			m.unreached[id] = true
@@ -320,7 +381,7 @@ func (l *Library) build(statements *statementSet, incomplete bool, partial *part
 			message += ", and no statement calls the root component " + l.root
 		}
 		m.issue("no-root", l.root, "", message)
-	case program.Root == nil && program.rootExpr == nil && !l.resolvesToComponent(m.syms[entry], m.syms):
+	case program.Root == nil && program.rootExpr == nil && !l.resolvesToComponent(m.syms[entry], m.syms, m.templates):
 		m.issue("no-root", l.root, "", "root does not evaluate to a component")
 	case fallback:
 		m.issue("no-root", l.root, "", "No root statement. Rendering the first statement that calls the root component "+l.root)
@@ -342,11 +403,28 @@ func (l *Library) build(statements *statementSet, incomplete bool, partial *part
 	return program
 }
 
-func (l *Library) resolvesToComponent(n *node, syms map[string]*node) bool {
+func (l *Library) resolvesToComponent(n *node, syms map[string]*node, templates map[string]*statement) bool {
 	seen := map[string]bool{}
-	for n != nil && n.k == kRef && !seen[n.name] {
-		seen[n.name] = true
-		n = syms[n.name]
+	seenTpl := map[string]bool{}
+	for n != nil {
+		if n.k == kRef {
+			if seen[n.name] {
+				return false
+			}
+			seen[n.name] = true
+			n = syms[n.name]
+			continue
+		}
+		if l.templates && (n.k == kTemplateCall || (n.k == kComp && !n.fn && !l.isRuntimeCall(n.name) && l.components[n.name] == nil)) {
+			tpl, ok := templates[n.name]
+			if !ok || seenTpl[n.name] {
+				return false
+			}
+			seenTpl[n.name] = true
+			n = tpl.expr
+			continue
+		}
+		break
 	}
 	return l.isComponentCall(n)
 }

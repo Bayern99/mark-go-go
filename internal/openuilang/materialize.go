@@ -2,25 +2,40 @@ package openuilang
 
 import (
 	"fmt"
+	"maps"
+	"sort"
 	"strings"
 )
 
 type materializer struct {
 	issueSink
-	syms         map[string]*node
-	unres        []string
-	unresRefs    []UnresolvedRef
-	visited      map[string]bool
-	unreached    map[string]bool
-	memo         map[string]any
-	incomplete   bool
-	pending      map[string]bool
-	depth        int
-	nextFormSite int
-	hasSubmit    bool
+	syms               map[string]*node
+	templates          map[string]*statement
+	templateVisiting   map[string]bool
+	templateDepth      int
+	templateExpansions int
+	templateNodesLeft  int
+	templateErrs       int
+	unres              []string
+	unresRefs          []UnresolvedRef
+	visited            map[string]bool
+	unreached          map[string]bool
+	memo               map[string]any
+	scopedMemo         map[string]any
+	usesScopedCache    map[string]bool
+	incomplete         bool
+	pending            map[string]bool
+	depth              int
+	nextFormSite       int
+	hasSubmit          bool
 }
 
-const maxMaterializeDepth = 400
+const (
+	maxMaterializeDepth   = 400
+	maxTemplateDepth      = 8
+	maxTemplateExpansions = 1024
+	maxTemplateNodes      = 32768
+)
 
 func containsDynamic(value any) bool {
 	switch v := value.(type) {
@@ -65,7 +80,591 @@ func (m *materializer) withStatement(id string, fn func()) {
 	fn()
 }
 
+func scopeKey(scoped map[string]bool) string {
+	if len(scoped) == 0 {
+		return ""
+	}
+	if len(scoped) == 1 {
+		for k := range scoped {
+			return k
+		}
+	}
+	keys := make([]string, 0, len(scoped))
+	for k := range scoped {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return strings.Join(keys, "\x00")
+}
+
+func withoutScopeKey(scoped map[string]bool, name string) map[string]bool {
+	if name == "" || !scoped[name] {
+		return scoped
+	}
+	out := make(map[string]bool, len(scoped)-1)
+	for k := range scoped {
+		if k != name {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+func withoutScopeKeys(scoped map[string]bool, names []string) map[string]bool {
+	if len(scoped) == 0 || len(names) == 0 {
+		return scoped
+	}
+	hit := false
+	for _, name := range names {
+		if scoped[name] {
+			hit = true
+			break
+		}
+	}
+	if !hit {
+		return scoped
+	}
+	drop := make(map[string]bool, len(names))
+	for _, name := range names {
+		drop[name] = true
+	}
+	out := make(map[string]bool, len(scoped))
+	for k := range scoped {
+		if !drop[k] {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+func unwrapArgThunk(n *node) *node {
+	for n != nil && n.k == kArgThunk {
+		n = n.a
+	}
+	return n
+}
+
+func loopBinderInfo(lib *Library, name string, args []*node) (varName string, varArgIdx int, bodyParamName string, ok bool) {
+	if name == "Each" {
+		bodyParamName = "template"
+	} else if lib.isWhereCall(name) {
+		bodyParamName = "predicate"
+	} else {
+		return "", -1, "", false
+	}
+	varArgIdx = -1
+	if !hasNamedArgs(args) {
+		if len(args) < 3 {
+			return "", -1, bodyParamName, true
+		}
+		varArgIdx = 1
+		varName = eachVarName(unwrapArgThunk(args[1]))
+	} else {
+		seenNamed := false
+		pos := 0
+		for i, arg := range args {
+			if arg != nil && arg.k == kNamedArg {
+				seenNamed = true
+				if arg.name == "varName" {
+					varArgIdx = i
+					varName = eachVarName(unwrapArgThunk(arg.a))
+					break
+				}
+				continue
+			}
+			if !seenNamed {
+				if pos == 1 {
+					varArgIdx = i
+					varName = eachVarName(unwrapArgThunk(arg))
+					break
+				}
+				pos++
+			}
+		}
+	}
+	if lib.isWhereCall(name) && !isValidWhereVarName(varName) {
+		varName = ""
+	}
+	return varName, varArgIdx, bodyParamName, true
+}
+
+func isLoopBodyArg(args []*node, idx int, bodyParamName string) bool {
+	arg := args[idx]
+	if arg != nil && arg.k == kNamedArg {
+		return arg.name == bodyParamName
+	}
+	for i := 0; i < idx; i++ {
+		if args[i] != nil && args[i].k == kNamedArg {
+			return false
+		}
+	}
+	return idx >= 2
+}
+
+func cloneAST(n *node, nodesLeft *int, depth int) (*node, bool) {
+	if n == nil {
+		return nil, true
+	}
+	if depth > maxMaterializeDepth || *nodesLeft <= 0 {
+		return &node{k: kNull}, false
+	}
+	*nodesLeft--
+	out := *n
+	if len(n.args) > 0 {
+		out.args = make([]*node, len(n.args))
+		for i, item := range n.args {
+			cloned, ok := cloneAST(item, nodesLeft, depth+1)
+			if !ok {
+				return &node{k: kNull}, false
+			}
+			out.args[i] = cloned
+		}
+	}
+	if len(n.entries) > 0 {
+		out.entries = make([]objEntry, len(n.entries))
+		for i, entry := range n.entries {
+			cloned, ok := cloneAST(entry.value, nodesLeft, depth+1)
+			if !ok {
+				return &node{k: kNull}, false
+			}
+			out.entries[i] = objEntry{key: entry.key, value: cloned}
+		}
+	}
+	if len(n.mapped) > 0 {
+		out.mapped = make([]objEntry, len(n.mapped))
+		for i, entry := range n.mapped {
+			cloned, ok := cloneAST(entry.value, nodesLeft, depth+1)
+			if !ok {
+				return &node{k: kNull}, false
+			}
+			out.mapped[i] = objEntry{key: entry.key, value: cloned}
+		}
+	}
+	if n.a != nil {
+		cloned, ok := cloneAST(n.a, nodesLeft, depth+1)
+		if !ok {
+			return &node{k: kNull}, false
+		}
+		out.a = cloned
+	}
+	if n.b != nil {
+		cloned, ok := cloneAST(n.b, nodesLeft, depth+1)
+		if !ok {
+			return &node{k: kNull}, false
+		}
+		out.b = cloned
+	}
+	if n.c != nil {
+		cloned, ok := cloneAST(n.c, nodesLeft, depth+1)
+		if !ok {
+			return &node{k: kNull}, false
+		}
+		out.c = cloned
+	}
+	return &out, true
+}
+
+func substituteTemplateAST(n *node, lib *Library, bindings map[string]*node, shadowed map[string]bool, nodesLeft *int, depth int) (*node, bool) {
+	if n == nil {
+		return nil, true
+	}
+	if depth > maxMaterializeDepth || *nodesLeft <= 0 {
+		return &node{k: kNull}, false
+	}
+	*nodesLeft--
+	switch n.k {
+	case kRef:
+		if !shadowed[n.name] {
+			if bound, ok := bindings[n.name]; ok {
+				return cloneAST(bound, nodesLeft, depth+1)
+			}
+		}
+		out := *n
+		return &out, true
+	case kComp:
+		out := *n
+		if varName, varArgIdx, bodyParamName, isLoop := loopBinderInfo(lib, n.name, n.args); isLoop {
+			nextShadowed := cloneScopeWith(shadowed, varName)
+			if len(n.args) > 0 {
+				out.args = make([]*node, len(n.args))
+				for i, arg := range n.args {
+					if i == varArgIdx {
+						cloned, ok := cloneAST(arg, nodesLeft, depth+1)
+						if !ok {
+							return &node{k: kNull}, false
+						}
+						out.args[i] = cloned
+						continue
+					}
+					argShadow := shadowed
+					if varName != "" && isLoopBodyArg(n.args, i, bodyParamName) {
+						argShadow = nextShadowed
+					}
+					sub, ok := substituteTemplateAST(arg, lib, bindings, argShadow, nodesLeft, depth+1)
+					if !ok {
+						return &node{k: kNull}, false
+					}
+					out.args[i] = sub
+				}
+			}
+			return &out, true
+		}
+		if len(n.args) > 0 {
+			out.args = make([]*node, len(n.args))
+			for i, arg := range n.args {
+				sub, ok := substituteTemplateAST(arg, lib, bindings, shadowed, nodesLeft, depth+1)
+				if !ok {
+					return &node{k: kNull}, false
+				}
+				out.args[i] = sub
+			}
+		}
+		return &out, true
+	case kTemplateCall, kArr:
+		out := *n
+		if len(n.args) > 0 {
+			out.args = make([]*node, len(n.args))
+			for i, arg := range n.args {
+				sub, ok := substituteTemplateAST(arg, lib, bindings, shadowed, nodesLeft, depth+1)
+				if !ok {
+					return &node{k: kNull}, false
+				}
+				out.args[i] = sub
+			}
+		}
+		return &out, true
+	case kObj:
+		out := *n
+		if len(n.entries) > 0 {
+			out.entries = make([]objEntry, len(n.entries))
+			for i, entry := range n.entries {
+				sub, ok := substituteTemplateAST(entry.value, lib, bindings, shadowed, nodesLeft, depth+1)
+				if !ok {
+					return &node{k: kNull}, false
+				}
+				out.entries[i] = objEntry{key: entry.key, value: sub}
+			}
+		}
+		return &out, true
+	case kBinOp, kIndex:
+		out := *n
+		a, ok := substituteTemplateAST(n.a, lib, bindings, shadowed, nodesLeft, depth+1)
+		if !ok {
+			return &node{k: kNull}, false
+		}
+		b, ok := substituteTemplateAST(n.b, lib, bindings, shadowed, nodesLeft, depth+1)
+		if !ok {
+			return &node{k: kNull}, false
+		}
+		out.a, out.b = a, b
+		return &out, true
+	case kUnaryOp, kMember, kAssign, kNamedArg:
+		out := *n
+		a, ok := substituteTemplateAST(n.a, lib, bindings, shadowed, nodesLeft, depth+1)
+		if !ok {
+			return &node{k: kNull}, false
+		}
+		out.a = a
+		return &out, true
+	case kTernary:
+		out := *n
+		a, ok := substituteTemplateAST(n.a, lib, bindings, shadowed, nodesLeft, depth+1)
+		if !ok {
+			return &node{k: kNull}, false
+		}
+		b, ok := substituteTemplateAST(n.b, lib, bindings, shadowed, nodesLeft, depth+1)
+		if !ok {
+			return &node{k: kNull}, false
+		}
+		c, ok := substituteTemplateAST(n.c, lib, bindings, shadowed, nodesLeft, depth+1)
+		if !ok {
+			return &node{k: kNull}, false
+		}
+		out.a, out.b, out.c = a, b, c
+		return &out, true
+	default:
+		out := *n
+		return &out, true
+	}
+}
+
+func wrapTemplateArg(arg *node, ctx *templateArgCtx) *node {
+	if arg == nil {
+		return &node{k: kNull}
+	}
+	switch arg.k {
+	case kStr, kNum, kBool, kNull, kStateRef:
+		return arg
+	}
+	return &node{k: kArgThunk, a: arg, tplCtx: ctx}
+}
+
+func (m *materializer) prepareTemplateExpansion(n *node, tpl *statement) (*node, bool) {
+	name := tpl.id
+	if m.templateVisiting[name] {
+		m.templateErrs++
+		m.issue("template-recursion", name, "", fmt.Sprintf("template %q cannot call itself directly or indirectly", name))
+		return nil, false
+	}
+	if m.templateDepth >= maxTemplateDepth {
+		m.templateErrs++
+		m.issue("template-depth", name, "", fmt.Sprintf("template expansion depth exceeded maximum of %d at %q", maxTemplateDepth, name))
+		return nil, false
+	}
+	if m.templateExpansions >= maxTemplateExpansions {
+		m.templateErrs++
+		m.issue("template-budget", name, "", fmt.Sprintf("template expansion limit exceeded maximum of %d at %q", maxTemplateExpansions, name))
+		return nil, false
+	}
+	delete(m.unreached, name)
+	m.templateExpansions++
+	callerCtx := &templateArgCtx{
+		visiting:  maps.Clone(m.templateVisiting),
+		statement: m.statement,
+		partial:   m.partial,
+	}
+	bindings := make(map[string]*node, len(tpl.params))
+	for _, p := range tpl.params {
+		bindings[p] = &node{k: kNull}
+	}
+	if hasNamedArgs(n.args) {
+		mapped, bindErrs, excessPos := bindCallArgs(name, n.args, tpl.paramDefs)
+		m.emitBindingErrors(name, bindErrs, excessPos, len(tpl.paramDefs))
+		for _, entry := range mapped {
+			bindings[entry.key] = wrapTemplateArg(entry.value, callerCtx)
+		}
+	} else {
+		if len(n.args) > len(tpl.params) {
+			m.excess(name, len(tpl.params), len(n.args))
+		}
+		for i := 0; i < len(tpl.params) && i < len(n.args); i++ {
+			bindings[tpl.params[i]] = wrapTemplateArg(n.args[i], callerCtx)
+		}
+	}
+	body, ok := substituteTemplateAST(tpl.expr, m.lib, bindings, nil, &m.templateNodesLeft, 0)
+	if !ok {
+		m.templateErrs++
+		m.issue("template-budget", name, "", fmt.Sprintf("template expansion node budget exceeded at %q", name))
+		return nil, false
+	}
+	return body, true
+}
+
+func (m *materializer) callTemplateValue(n *node, tpl *statement) any {
+	body, ok := m.prepareTemplateExpansion(n, tpl)
+	if !ok {
+		return nil
+	}
+	m.templateVisiting[tpl.id] = true
+	m.templateDepth++
+	defer func() {
+		m.templateDepth--
+		delete(m.templateVisiting, tpl.id)
+	}()
+	var result any
+	m.withStatement(tpl.id, func() {
+		result = m.value(body)
+	})
+	return result
+}
+
+func (m *materializer) callTemplateExpr(n *node, tpl *statement, scoped map[string]bool) *node {
+	body, ok := m.prepareTemplateExpansion(n, tpl)
+	if !ok {
+		return &node{k: kInvalid}
+	}
+	m.templateVisiting[tpl.id] = true
+	m.templateDepth++
+	defer func() {
+		m.templateDepth--
+		delete(m.templateVisiting, tpl.id)
+	}()
+	var result *node
+	m.withStatement(tpl.id, func() {
+		result = m.expr(body, scoped)
+	})
+	return result
+}
+
+func (m *materializer) stmtUsesScoped(name string, scoped map[string]bool) bool {
+	if len(scoped) == 0 {
+		return false
+	}
+	target, ok := m.syms[name]
+	if !ok || target == nil {
+		return false
+	}
+	if target.k == kComp && isReservedCall(target.name) {
+		return false
+	}
+	key := scopeKey(scoped) + "\x01" + name
+	if cached, ok := m.usesScopedCache[key]; ok {
+		return cached
+	}
+	seenStmt := map[string]bool{name: true}
+	seenTpl := map[string]bool{}
+	res := m.nodeUsesScoped(target, scoped, seenStmt, seenTpl, 0)
+	m.usesScopedCache[key] = res
+	return res
+}
+
+func (m *materializer) nodeUsesScoped(n *node, scoped map[string]bool, seenStmt, seenTpl map[string]bool, depth int) bool {
+	if n == nil || len(scoped) == 0 || depth > maxMaterializeDepth {
+		return false
+	}
+	switch n.k {
+	case kRef:
+		if scoped[n.name] {
+			return true
+		}
+		if seenStmt[n.name] {
+			return false
+		}
+		target, ok := m.syms[n.name]
+		if !ok || target == nil {
+			return false
+		}
+		if target.k == kComp && isReservedCall(target.name) {
+			return false
+		}
+		seenStmt[n.name] = true
+		return m.nodeUsesScoped(target, scoped, seenStmt, seenTpl, depth+1)
+	case kComp:
+		if varName, varArgIdx, bodyParamName, isLoop := loopBinderInfo(m.lib, n.name, n.args); isLoop {
+			for i, arg := range n.args {
+				if i == varArgIdx {
+					continue
+				}
+				argScoped := scoped
+				argSeenStmt := seenStmt
+				argSeenTpl := seenTpl
+				if varName != "" && isLoopBodyArg(n.args, i, bodyParamName) && scoped[varName] {
+					argScoped = withoutScopeKey(scoped, varName)
+					argSeenStmt = map[string]bool{}
+					argSeenTpl = map[string]bool{}
+				}
+				if m.nodeUsesScoped(arg, argScoped, argSeenStmt, argSeenTpl, depth+1) {
+					return true
+				}
+			}
+			return false
+		}
+		for _, arg := range n.args {
+			if m.nodeUsesScoped(arg, scoped, seenStmt, seenTpl, depth+1) {
+				return true
+			}
+		}
+		if m.lib.templates && !n.fn && !m.lib.isRuntimeCall(n.name) {
+			if _, isComp := m.lib.components[n.name]; !isComp {
+				if tpl, ok := m.templates[n.name]; ok && !seenTpl[n.name] {
+					seenTpl[n.name] = true
+					tplScoped := withoutScopeKeys(scoped, tpl.params)
+					tplSeenStmt := seenStmt
+					tplSeenTpl := seenTpl
+					if len(tplScoped) != len(scoped) {
+						tplSeenStmt = map[string]bool{}
+						tplSeenTpl = maps.Clone(seenTpl)
+					}
+					if m.nodeUsesScoped(tpl.expr, tplScoped, tplSeenStmt, tplSeenTpl, depth+1) {
+						return true
+					}
+				}
+			}
+		}
+	case kTemplateCall:
+		for _, arg := range n.args {
+			if m.nodeUsesScoped(arg, scoped, seenStmt, seenTpl, depth+1) {
+				return true
+			}
+		}
+		if tpl, ok := m.templates[n.name]; ok && !seenTpl[n.name] {
+			seenTpl[n.name] = true
+			tplScoped := withoutScopeKeys(scoped, tpl.params)
+			tplSeenStmt := seenStmt
+			tplSeenTpl := seenTpl
+			if len(tplScoped) != len(scoped) {
+				tplSeenStmt = map[string]bool{}
+				tplSeenTpl = maps.Clone(seenTpl)
+			}
+			if m.nodeUsesScoped(tpl.expr, tplScoped, tplSeenStmt, tplSeenTpl, depth+1) {
+				return true
+			}
+		}
+	case kArr:
+		for _, item := range n.args {
+			if m.nodeUsesScoped(item, scoped, seenStmt, seenTpl, depth+1) {
+				return true
+			}
+		}
+	case kObj:
+		for _, entry := range n.entries {
+			if m.nodeUsesScoped(entry.value, scoped, seenStmt, seenTpl, depth+1) {
+				return true
+			}
+		}
+	case kBinOp, kIndex:
+		return m.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1) ||
+			m.nodeUsesScoped(n.b, scoped, seenStmt, seenTpl, depth+1)
+	case kUnaryOp, kMember, kAssign, kNamedArg, kArgThunk:
+		return m.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1)
+	case kTernary:
+		return m.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1) ||
+			m.nodeUsesScoped(n.b, scoped, seenStmt, seenTpl, depth+1) ||
+			m.nodeUsesScoped(n.c, scoped, seenStmt, seenTpl, depth+1)
+	}
+	return false
+}
+
+func (m *materializer) resolveRefScoped(name string, scoped map[string]bool) *node {
+	if _, isTpl := m.templates[name]; isTpl {
+		m.issue("invalid-template-ref", name, "", fmt.Sprintf("template %q must be called with parentheses: %s(...)", name, name))
+		return &node{k: kInvalid}
+	}
+	target, ok := m.syms[name]
+	if m.visited[name] || !ok || m.depth > maxMaterializeDepth {
+		m.unres = append(m.unres, name)
+		m.unresRefs = append(m.unresRefs, UnresolvedRef{StatementID: m.statement, Name: name})
+		return &node{k: kPh, name: name}
+	}
+	delete(m.unreached, name)
+	if target.k == kComp && isReservedCall(target.name) {
+		refType := "query"
+		if target.name == "Mutation" {
+			refType = "mutation"
+		}
+		return &node{k: kRuntimeRef, name: name, refType: refType}
+	}
+	key := scopeKey(scoped) + "\x01" + name
+	if cached, ok := m.scopedMemo[key]; ok {
+		return cached.(*node)
+	}
+	m.visited[name] = true
+	defer delete(m.visited, name)
+	var value *node
+	m.withStatement(name, func() {
+		before := len(m.unres)
+		tplErrsBefore := m.templateErrs
+		expression := m.expr(target, scoped)
+		if expression != nil {
+			copied := *expression
+			copied.statement = name
+			value = &copied
+		}
+		if len(m.unres) == before && m.templateErrs == tplErrsBefore && value != nil {
+			m.scopedMemo[key] = value
+		}
+	})
+	return value
+}
+
 func (m *materializer) resolveRef(name string, exprMode bool) any {
+	if _, isTpl := m.templates[name]; isTpl {
+		m.issue("invalid-template-ref", name, "", fmt.Sprintf("template %q must be called with parentheses: %s(...)", name, name))
+		if exprMode {
+			return &node{k: kInvalid}
+		}
+		return nil
+	}
 	target, ok := m.syms[name]
 	if m.visited[name] || !ok || m.depth > maxMaterializeDepth {
 		m.unres = append(m.unres, name)
@@ -95,6 +694,7 @@ func (m *materializer) resolveRef(name string, exprMode bool) any {
 	var value any
 	m.withStatement(name, func() {
 		before := len(m.unres)
+		tplErrsBefore := m.templateErrs
 		if exprMode {
 			value = m.expr(target, nil)
 			if expression, ok := value.(*node); ok {
@@ -112,7 +712,7 @@ func (m *materializer) resolveRef(name string, exprMode bool) any {
 				value = &copied
 			}
 		}
-		if len(m.unres) == before {
+		if len(m.unres) == before && m.templateErrs == tplErrsBefore {
 			m.memo[key] = value
 		}
 	})
@@ -619,9 +1219,10 @@ func (m *materializer) whereCall(n *node, scoped map[string]bool) *node {
 			}
 		}
 	}
-	name := eachVarName(rawArgs[1])
+	varArg := unwrapArgThunk(rawArgs[1])
+	name := eachVarName(varArg)
 	if !isValidWhereVarName(name) {
-		m.mismatch(n.name, "/varName", "valid variable name", actualNodeKind(rawArgs[1]))
+		m.mismatch(n.name, "/varName", "valid variable name", actualNodeKind(varArg))
 		return &node{
 			k: kInvalid,
 			failure: &CallFailure{
@@ -640,7 +1241,7 @@ func (m *materializer) whereCall(n *node, scoped map[string]bool) *node {
 	out := *n
 	out.args = []*node{
 		m.expr(rawArgs[0], scoped),
-		rawArgs[1],
+		varArg,
 		m.expr(rawArgs[2], next),
 	}
 	return &out
@@ -683,12 +1284,13 @@ func (m *materializer) lazyBuiltin(n *node, scoped map[string]bool) *node {
 	} else if len(n.args) < 3 {
 		return nil
 	}
+	varArg := unwrapArgThunk(rawArgs[1])
 	name := ""
-	switch rawArgs[1].k {
+	switch varArg.k {
 	case kRef:
-		name = rawArgs[1].name
+		name = varArg.name
 	case kStr:
-		name = rawArgs[1].str
+		name = varArg.str
 	}
 	if name == "" {
 		if hasNamedArgs(n.args) {
@@ -709,7 +1311,7 @@ func (m *materializer) lazyBuiltin(n *node, scoped map[string]bool) *node {
 		case 0:
 			out.args[i] = m.expr(arg, scoped)
 		case 1:
-			out.args[i] = arg
+			out.args[i] = varArg
 		default:
 			out.args[i] = m.expr(arg, next)
 		}
@@ -733,11 +1335,37 @@ func (m *materializer) expr(n *node, scoped map[string]bool) *node {
 	}
 	out := *n
 	switch n.k {
+	case kArgThunk:
+		if n.tplCtx == nil {
+			return m.expr(n.a, scoped)
+		}
+		prevVisiting := m.templateVisiting
+		prevStmt, prevPartial := m.statement, m.partial
+		m.templateVisiting = maps.Clone(n.tplCtx.visiting)
+		if m.templateVisiting == nil {
+			m.templateVisiting = map[string]bool{}
+		}
+		m.statement, m.partial = n.tplCtx.statement, n.tplCtx.partial
+		defer func() {
+			m.templateVisiting = prevVisiting
+			m.statement, m.partial = prevStmt, prevPartial
+		}()
+		return m.expr(n.a, scoped)
 	case kRef:
 		if scoped[n.name] {
 			return n
 		}
+		if len(scoped) > 0 && m.stmtUsesScoped(n.name, scoped) {
+			return m.resolveRefScoped(n.name, scoped)
+		}
 		return m.resolveRef(n.name, true).(*node)
+	case kTemplateCall:
+		tpl, ok := m.templates[n.name]
+		if !ok {
+			m.issue("unknown-template", n.name, "", fmt.Sprintf("Unknown template %q — not defined in this program", n.name))
+			return &node{k: kInvalid}
+		}
+		return m.callTemplateExpr(n, tpl, scoped)
 	case kComp:
 		if n.fn && !m.lib.isRuntimeCall(n.name) {
 			m.unknownFunction(n.name)
@@ -745,6 +1373,13 @@ func (m *materializer) expr(n *node, scoped map[string]bool) *node {
 		}
 		if lazy := m.lazyBuiltin(n, scoped); lazy != nil {
 			return lazy
+		}
+		if m.lib.templates && !n.fn && !m.lib.isRuntimeCall(n.name) {
+			if _, isComp := m.lib.components[n.name]; !isComp {
+				if tpl, ok := m.templates[n.name]; ok {
+					return m.callTemplateExpr(n, tpl, scoped)
+				}
+			}
 		}
 		args := m.exprs(n.args, scoped)
 		if m.lib.isRuntimeCall(n.name) {
@@ -793,6 +1428,22 @@ func (m *materializer) value(n *node) any {
 		return nil
 	}
 	switch n.k {
+	case kArgThunk:
+		if n.tplCtx == nil {
+			return m.value(n.a)
+		}
+		prevVisiting := m.templateVisiting
+		prevStmt, prevPartial := m.statement, m.partial
+		m.templateVisiting = maps.Clone(n.tplCtx.visiting)
+		if m.templateVisiting == nil {
+			m.templateVisiting = map[string]bool{}
+		}
+		m.statement, m.partial = n.tplCtx.statement, n.tplCtx.partial
+		defer func() {
+			m.templateVisiting = prevVisiting
+			m.statement, m.partial = prevStmt, prevPartial
+		}()
+		return m.value(n.a)
 	case kRef:
 		return m.resolveRef(n.name, false)
 	case kStr:
@@ -810,7 +1461,8 @@ func (m *materializer) value(n *node) any {
 				continue
 			}
 			value := m.value(item)
-			if value == nil && (item.k == kComp || item.k == kRef) {
+			unwrapped := unwrapArgThunk(item)
+			if value == nil && unwrapped != nil && (unwrapped.k == kComp || unwrapped.k == kRef || unwrapped.k == kTemplateCall) {
 				continue
 			}
 			items = append(items, value)
@@ -822,6 +1474,13 @@ func (m *materializer) value(n *node) any {
 			out.Set(entry.key, m.value(entry.value))
 		}
 		return out
+	case kTemplateCall:
+		tpl, ok := m.templates[n.name]
+		if !ok {
+			m.issue("unknown-template", n.name, "", fmt.Sprintf("Unknown template %q — not defined in this program", n.name))
+			return nil
+		}
+		return m.callTemplateValue(n, tpl)
 	case kComp:
 		return m.component(n)
 	}
@@ -846,6 +1505,11 @@ func (m *materializer) component(n *node) any {
 	}
 	params, ok := m.lib.components[name]
 	if !ok {
+		if m.lib.templates {
+			if tpl, isTpl := m.templates[name]; isTpl {
+				return m.callTemplateValue(n, tpl)
+			}
+		}
 		m.unknownComponent(name)
 		return nil
 	}

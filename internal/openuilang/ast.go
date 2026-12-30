@@ -23,6 +23,8 @@ const (
 	kIndex
 	kAssign
 	kNamedArg
+	kTemplateCall
+	kArgThunk
 )
 
 type objEntry struct {
@@ -50,6 +52,12 @@ type CallFailure struct {
 	Detail      string
 }
 
+type templateArgCtx struct {
+	visiting  map[string]bool
+	statement string
+	partial   bool
+}
+
 type node struct {
 	k         nodeKind
 	name      string
@@ -65,6 +73,7 @@ type node struct {
 	statement string
 	formSite  int
 	failure   *CallFailure
+	tplCtx    *templateArgCtx
 	a, b, c   *node
 }
 

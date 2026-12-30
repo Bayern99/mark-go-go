@@ -36,6 +36,7 @@ type Library struct {
 	submitActions  map[string]bool
 	whereFunctions map[string]bool
 	namedArgs      bool
+	templates      bool
 }
 
 func builtinCall(kind string, lazy bool, names ...string) *callDef {
@@ -198,6 +199,21 @@ func (l *Library) RegisterWhereFunction(name string) {
 }
 
 func (l *Library) EnableNamedArgs() { l.namedArgs = true }
+
+func (l *Library) EnableTemplates() { l.templates = true }
+
+func (l *Library) isForbiddenTemplateName(name string) bool {
+	if isBuiltin(name) || isReservedCall(name) {
+		return true
+	}
+	if l == nil {
+		return false
+	}
+	if _, ok := l.components[name]; ok {
+		return true
+	}
+	return l.isRuntimeCall(name)
+}
 
 func (l *Library) isWhereCall(name string) bool {
 	return l != nil && l.whereFunctions[name]

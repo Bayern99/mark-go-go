@@ -121,39 +121,189 @@ func isBlankOrCommentLine(s string) bool {
 	return c == '#' || (c == '/' && i+1 < len(s) && s[i+1] == '/')
 }
 
-func parseAssignLineHead(line string) (id string, isState bool, idStart, eqIdx int, ok bool) {
+type lineHead struct {
+	id         string
+	isState    bool
+	isTemplate bool
+	idStart    int
+	lparenIdx  int
+	rparenIdx  int
+	eqIdx      int
+	ok         bool
+}
+
+func parseStatementLineHead(line string) lineHead {
 	i, c := firstNonSpaceByte(line)
 	if i >= len(line) {
-		return "", false, 0, 0, false
+		return lineHead{}
 	}
-	idStart = i
+	idStart := i
+	isState := false
 	if c == '$' {
 		isState = true
 		i++
 		if i >= len(line) || !isAlpha(line[i]) {
-			return "", false, 0, 0, false
+			return lineHead{}
 		}
 	} else if !isAlpha(c) {
-		return "", false, 0, 0, false
+		return lineHead{}
 	}
 	i++
 	for i < len(line) && isWord(line[i]) {
 		i++
 	}
-	id = line[idStart:i]
+	id := line[idStart:i]
 	if !isState && (id == "true" || id == "false" || id == "null") {
-		return "", false, 0, 0, false
+		return lineHead{}
 	}
 	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
 		i++
 	}
-	if i >= len(line) || line[i] != '=' {
-		return "", false, 0, 0, false
+	if i < len(line) && line[i] == '=' {
+		if i+1 < len(line) && line[i+1] == '=' {
+			return lineHead{}
+		}
+		return lineHead{id: id, isState: isState, idStart: idStart, eqIdx: i, ok: true}
 	}
-	if i+1 < len(line) && line[i+1] == '=' {
-		return "", false, 0, 0, false
+	if isState || i >= len(line) || line[i] != '(' {
+		return lineHead{}
 	}
-	return id, isState, idStart, i, true
+	lparenIdx := i
+	j := lparenIdx + 1
+	for j < len(line) {
+		ch := line[j]
+		if ch == ')' {
+			break
+		}
+		if ch == '(' || ch == '"' || ch == '\'' || ch == '#' || (ch == '/' && j+1 < len(line) && line[j+1] == '/') {
+			return lineHead{}
+		}
+		j++
+	}
+	if j >= len(line) || line[j] != ')' {
+		return lineHead{}
+	}
+	rparenIdx := j
+	k := rparenIdx + 1
+	for k < len(line) && (line[k] == ' ' || line[k] == '\t') {
+		k++
+	}
+	if k >= len(line) || line[k] != '=' || (k+1 < len(line) && line[k+1] == '=') {
+		return lineHead{}
+	}
+	return lineHead{
+		id:         id,
+		isTemplate: true,
+		idStart:    idStart,
+		lparenIdx:  lparenIdx,
+		rparenIdx:  rparenIdx,
+		eqIdx:      k,
+		ok:         true,
+	}
+}
+
+func validateTemplateHeaderParams(stmtID string, line lineSpan, lparenIdx, rparenIdx int, addIssue func(SyntaxIssue)) bool {
+	raw := tokenize(line.text[lparenIdx+1 : rparenIdx])
+	paramToks := make([]token, 0, len(raw))
+	for _, tok := range raw {
+		if tok.t == tEOF || tok.t == tNewline {
+			continue
+		}
+		tok.start += lparenIdx + 1
+		paramToks = append(paramToks, tok)
+	}
+	if len(paramToks) == 0 {
+		return true
+	}
+	valid := true
+	seen := map[string]bool{}
+	expectParam := true
+	for i, tok := range paramToks {
+		col := tok.start + 1
+		if expectParam {
+			if tok.t == tIdent || tok.t == tType {
+				if seen[tok.s] {
+					valid = false
+					addIssue(SyntaxIssue{
+						Kind:        SyntaxUnexpectedToken,
+						StatementID: stmtID,
+						Line:        line.num,
+						Column:      col,
+						Token:       tok.s,
+						Message:     fmt.Sprintf("duplicate parameter %q in template %q", tok.s, stmtID),
+					})
+				} else {
+					seen[tok.s] = true
+				}
+				expectParam = false
+				continue
+			}
+			valid = false
+			disp := tokenDisplay(tok)
+			addIssue(SyntaxIssue{
+				Kind:        SyntaxUnexpectedToken,
+				StatementID: stmtID,
+				Line:        line.num,
+				Column:      col,
+				Token:       disp,
+				Message:     fmt.Sprintf("expected parameter identifier in template %q, got %s", stmtID, disp),
+			})
+			if tok.t != tComma {
+				expectParam = false
+			}
+			continue
+		}
+		if tok.t == tComma {
+			if i == len(paramToks)-1 {
+				valid = false
+				addIssue(SyntaxIssue{
+					Kind:        SyntaxUnexpectedToken,
+					StatementID: stmtID,
+					Line:        line.num,
+					Column:      col,
+					Token:       ",",
+					Message:     fmt.Sprintf("expected parameter name after ',' in template %q", stmtID),
+				})
+			}
+			expectParam = true
+			continue
+		}
+		if tok.t == tIdent || tok.t == tType {
+			valid = false
+			addIssue(SyntaxIssue{
+				Kind:        SyntaxMissingComma,
+				StatementID: stmtID,
+				Line:        line.num,
+				Column:      col,
+				Token:       tok.s,
+				Message:     fmt.Sprintf("missing ',' before %s in template %q", tok.s, stmtID),
+			})
+			if seen[tok.s] {
+				addIssue(SyntaxIssue{
+					Kind:        SyntaxUnexpectedToken,
+					StatementID: stmtID,
+					Line:        line.num,
+					Column:      col,
+					Token:       tok.s,
+					Message:     fmt.Sprintf("duplicate parameter %q in template %q", tok.s, stmtID),
+				})
+			} else {
+				seen[tok.s] = true
+			}
+			continue
+		}
+		valid = false
+		disp := tokenDisplay(tok)
+		addIssue(SyntaxIssue{
+			Kind:        SyntaxUnexpectedToken,
+			StatementID: stmtID,
+			Line:        line.num,
+			Column:      col,
+			Token:       disp,
+			Message:     fmt.Sprintf("unexpected token %s in template %q parameter list", disp, stmtID),
+		})
+	}
+	return valid
 }
 
 func nextNonBlankStartsWithQuestion(lines []lineSpan, fromIdx int) bool {
@@ -244,18 +394,18 @@ func SplitTopLevelLines(text string) []TopLevelStatement {
 			if isBlankOrCommentLine(ln.text) {
 				continue
 			}
-			id, isState, idStart, eqIdx, ok := parseAssignLineHead(ln.text)
-			if !ok {
+			head := parseStatementLineHead(ln.text)
+			if !head.ok {
 				continue
 			}
 			inStmt = true
 			cur = TopLevelStatement{
-				ID:        id,
-				IsState:   isState,
+				ID:        head.id,
+				IsState:   head.isState,
 				StartLine: ln.num,
-				StartByte: ln.start + idStart,
+				StartByte: ln.start + head.idStart,
 			}
-			scanLineDelims(ln.text[eqIdx+1:], &inStr, &esc, &depth, &ternary)
+			scanLineDelims(ln.text[head.eqIdx+1:], &inStr, &esc, &depth, &ternary)
 		} else {
 			if inStr == 0 && depth == 0 && ternary == 0 && isBlankOrCommentLine(ln.text) {
 				continue
@@ -355,11 +505,24 @@ func CheckSyntax(text string) []SyntaxIssue {
 	prevLineEndsCont := false
 
 	var stmts []isolatedStmt
+	definedTemplates := map[string]bool{}
 	inStmt := false
 	curStmtID := ""
 	curStmtLead := 0
 	curEqOffset := 0
 	curExprStart := 0
+
+	recordHead := func(head lineHead, line lineSpan) {
+		if head.isTemplate {
+			if validateTemplateHeaderParams(head.id, line, head.lparenIdx, head.rparenIdx, addIssue) {
+				definedTemplates[head.id] = true
+			} else {
+				delete(definedTemplates, head.id)
+			}
+			return
+		}
+		delete(definedTemplates, head.id)
+	}
 
 	closeStmt := func(endByte int) {
 		if !inStmt {
@@ -496,14 +659,14 @@ func CheckSyntax(text string) []SyntaxIssue {
 		}
 
 		if len(stack) > 0 {
-			nextID, nextIsState, idStart, eqIdx, isAssign := parseAssignLineHead(ln.text)
+			head := parseStatementLineHead(ln.text)
 			swallowed := false
-			if isAssign {
-				if !nextIsState {
+			if head.ok {
+				if !head.isState {
 					swallowed = true
 				} else {
-					indented := idStart > curStmtLead
-					continued := prevLineEndsCont || assignLineEndsWithComma(ln.text, eqIdx+1) || nextNonBlankStartsWithCloser(lines, idx+1)
+					indented := head.idStart > curStmtLead
+					continued := prevLineEndsCont || assignLineEndsWithComma(ln.text, head.eqIdx+1) || nextNonBlankStartsWithCloser(lines, idx+1)
 					if !continued && !indented {
 						swallowed = true
 					}
@@ -519,17 +682,17 @@ func CheckSyntax(text string) []SyntaxIssue {
 						Line:        frame.line,
 						Column:      frame.col,
 						Opener:      string(frame.opener),
-						Message:     fmt.Sprintf("unclosed %q in statement %q (line %d, column %d) before next statement %q at line %d", string(frame.opener), frame.stmtID, frame.line, frame.col, nextID, ln.num),
+						Message:     fmt.Sprintf("unclosed %q in statement %q (line %d, column %d) before next statement %q at line %d", string(frame.opener), frame.stmtID, frame.line, frame.col, head.id, ln.num),
 					})
 				}
 				addIssue(SyntaxIssue{
 					Kind:        SyntaxSwallowedStatement,
-					StatementID: nextID,
+					StatementID: head.id,
 					Line:        ln.num,
-					Column:      idStart + 1,
+					Column:      head.idStart + 1,
 					Opener:      openers,
-					Token:       nextID,
-					Message:     fmt.Sprintf("statement %q at line %d is swallowed by unclosed %q from statement %q (line %d, column %d)", nextID, ln.num, openers, top.stmtID, top.line, top.col),
+					Token:       head.id,
+					Message:     fmt.Sprintf("statement %q at line %d is swallowed by unclosed %q from statement %q (line %d, column %d)", head.id, ln.num, openers, top.stmtID, top.line, top.col),
 				})
 				prevEnd := ln.start
 				if prevEnd > 0 && src[prevEnd-1] == '\n' {
@@ -542,13 +705,14 @@ func CheckSyntax(text string) []SyntaxIssue {
 				stack = nil
 				ternary = 0
 
+				recordHead(head, ln)
 				inStmt = true
-				curStmtID = nextID
-				curStmtLead = idStart
-				curEqOffset = ln.start + eqIdx
-				curExprStart = ln.start + eqIdx + 1
+				curStmtID = head.id
+				curStmtLead = head.idStart
+				curEqOffset = ln.start + head.eqIdx
+				curExprStart = ln.start + head.eqIdx + 1
 				prevLineEndsCont = false
-				scanBody(ln, eqIdx+1)
+				scanBody(ln, head.eqIdx+1)
 				if inStr == 0 && len(stack) == 0 && ternary == 0 && !nextNonBlankStartsWithQuestion(lines, idx+1) {
 					closeStmt(ln.end)
 				}
@@ -585,15 +749,16 @@ func CheckSyntax(text string) []SyntaxIssue {
 			closeStmt(prevEnd)
 		}
 
-		id, _, idStart, eqIdx, isAssign := parseAssignLineHead(ln.text)
-		if isAssign {
+		head := parseStatementLineHead(ln.text)
+		if head.ok {
+			recordHead(head, ln)
 			inStmt = true
-			curStmtID = id
-			curStmtLead = idStart
-			curEqOffset = ln.start + eqIdx
-			curExprStart = ln.start + eqIdx + 1
+			curStmtID = head.id
+			curStmtLead = head.idStart
+			curEqOffset = ln.start + head.eqIdx
+			curExprStart = ln.start + head.eqIdx + 1
 			prevLineEndsCont = false
-			scanBody(ln, eqIdx+1)
+			scanBody(ln, head.eqIdx+1)
 			if inStr == 0 && len(stack) == 0 && ternary == 0 && !nextNonBlankStartsWithQuestion(lines, idx+1) {
 				closeStmt(ln.end)
 			}
@@ -678,6 +843,7 @@ func CheckSyntax(text string) []SyntaxIssue {
 			eqOffset:        st.eqOffset,
 			li:              li,
 			phase1DelimErrs: phase1DelimErrs,
+			templates:       definedTemplates,
 			addIssue:        addIssue,
 		}
 		sp.parseStatement()
@@ -694,6 +860,7 @@ type syntaxExprParser struct {
 	eqOffset        int
 	li              lineIndex
 	phase1DelimErrs map[int]bool
+	templates       map[string]bool
 	addIssue        func(SyntaxIssue)
 }
 
@@ -900,13 +1067,15 @@ func (p *syntaxExprParser) prefix() {
 		p.pos++
 	case tIdent:
 		if p.next() == tLParen {
-			p.emit(
-				SyntaxLowercaseCall,
-				tok.start,
-				"",
-				tok.s,
-				fmt.Sprintf("%s(...) is not a built-in function or component; OpenUI Lang does not support custom functions — inline the component directly", tok.s),
-			)
+			if !p.templates[tok.s] {
+				p.emit(
+					SyntaxLowercaseCall,
+					tok.start,
+					"",
+					tok.s,
+					fmt.Sprintf("%s(...) is not a built-in function or component; OpenUI Lang does not support custom functions — inline the component directly", tok.s),
+				)
+			}
 			p.pos += 2
 			p.list(tRParen, true)
 			return

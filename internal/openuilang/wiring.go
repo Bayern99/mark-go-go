@@ -135,6 +135,7 @@ type actionCheckKey struct {
 	id           string
 	allowAndSkip bool
 	listMode     bool
+	scope        string
 }
 
 type actionCheckResult struct {
@@ -156,6 +157,11 @@ type wiringAnalyzer struct {
 	program              *Program
 	lib                  *Library
 	stmts                *statementSet
+	templates            map[string]*statement
+	expandedStmts        map[string]*node
+	templateExpansions   int
+	templateNodesLeft    int
+	usesScopedCache      map[string]bool
 	budget               int
 	budgetExceeded       bool
 	actionBudget         int
@@ -208,6 +214,10 @@ func (p *Program) AnalyzeWiring() WiringReport {
 		program:              p,
 		lib:                  p.lib,
 		stmts:                p.statements,
+		templates:            map[string]*statement{},
+		expandedStmts:        map[string]*node{},
+		templateNodesLeft:    maxTemplateNodes,
+		usesScopedCache:      map[string]bool{},
 		budget:               maxWiringBudget,
 		actionBudget:         maxWiringBudget,
 		declaredStateSet:     map[string]bool{},
@@ -246,10 +256,15 @@ func (p *Program) AnalyzeWiring() WiringReport {
 
 	for _, id := range p.statements.order {
 		stmt := p.statements.byID[id]
-		if stmt != nil && stmt.kind == stateStatement {
+		if stmt == nil {
+			continue
+		}
+		if stmt.kind == stateStatement {
 			report.DeclaredState = append(report.DeclaredState, id)
 			a.declaredStateSet[id] = true
 			a.ensureUsage(id)
+		} else if stmt.kind == templateStatement && p.lib != nil && p.lib.templates && stmt.paramErr == "" && !p.lib.isForbiddenTemplateName(id) {
+			a.templates[id] = stmt
 		}
 	}
 
@@ -268,7 +283,7 @@ func (p *Program) AnalyzeWiring() WiringReport {
 		if stmt == nil || stmt.kind != valueStatement {
 			continue
 		}
-		if comp, ok := a.exprComponent(stmt.expr, nil); ok {
+		if comp, ok := a.exprComponent(a.stmtExpr(stmt), nil); ok {
 			report.OrphanComponents = append(report.OrphanComponents, OrphanComponent{
 				StatementID: id,
 				Component:   comp,
@@ -627,6 +642,248 @@ func isSelfStyleProp(compName, propName string) bool {
 	return false
 }
 
+func (a *wiringAnalyzer) stmtExpr(stmt *statement) *node {
+	if stmt == nil {
+		return nil
+	}
+	if len(a.templates) == 0 || stmt.kind == templateStatement {
+		return stmt.expr
+	}
+	if cached, ok := a.expandedStmts[stmt.id]; ok {
+		return cached
+	}
+	expanded := a.expandTemplatesInNode(stmt.expr, map[string]bool{}, 0, 0)
+	a.expandedStmts[stmt.id] = expanded
+	return expanded
+}
+
+func (a *wiringAnalyzer) lookupTemplate(n *node) (*statement, bool) {
+	if n == nil || len(a.templates) == 0 {
+		return nil, false
+	}
+	if n.k == kTemplateCall {
+		tpl, ok := a.templates[n.name]
+		return tpl, ok
+	}
+	if n.k == kComp && !n.fn && a.lib != nil && a.lib.templates && !a.lib.isRuntimeCall(n.name) {
+		if _, isComp := a.lib.components[n.name]; !isComp {
+			tpl, ok := a.templates[n.name]
+			return tpl, ok
+		}
+	}
+	return nil, false
+}
+
+func (a *wiringAnalyzer) expandTemplatesInNode(n *node, visiting map[string]bool, tplDepth, astDepth int) *node {
+	if n == nil || astDepth > maxMaterializeDepth || !a.step() {
+		return n
+	}
+	if tpl, ok := a.lookupTemplate(n); ok {
+		if visiting[tpl.id] || tplDepth >= maxTemplateDepth || a.templateExpansions >= maxTemplateExpansions || a.templateNodesLeft <= 0 {
+			return &node{k: kInvalid}
+		}
+		a.templateExpansions++
+		expandedArgs := make([]*node, len(n.args))
+		for i, arg := range n.args {
+			expandedArgs[i] = a.expandTemplatesInNode(arg, visiting, tplDepth+1, astDepth+1)
+		}
+		bindings := make(map[string]*node, len(tpl.params))
+		for _, p := range tpl.params {
+			bindings[p] = &node{k: kNull}
+		}
+		if hasNamedArgs(expandedArgs) {
+			mapped, _, _ := bindCallArgs(tpl.id, expandedArgs, tpl.paramDefs)
+			for _, entry := range mapped {
+				if entry.value != nil {
+					bindings[entry.key] = entry.value
+				}
+			}
+		} else {
+			for i := 0; i < len(tpl.params) && i < len(expandedArgs); i++ {
+				if expandedArgs[i] != nil {
+					bindings[tpl.params[i]] = expandedArgs[i]
+				}
+			}
+		}
+		body, subOK := substituteTemplateAST(tpl.expr, a.lib, bindings, nil, &a.templateNodesLeft, 0)
+		if !subOK {
+			return &node{k: kInvalid}
+		}
+		nextVisiting := cloneScopeWith(visiting, tpl.id)
+		return a.expandTemplatesInNode(body, nextVisiting, tplDepth+1, astDepth+1)
+	}
+	switch n.k {
+	case kComp, kTemplateCall, kArr:
+		if len(n.args) == 0 {
+			return n
+		}
+		var nextArgs []*node
+		for i, arg := range n.args {
+			expanded := a.expandTemplatesInNode(arg, visiting, tplDepth, astDepth+1)
+			if expanded != arg {
+				if nextArgs == nil {
+					nextArgs = append([]*node(nil), n.args...)
+				}
+				nextArgs[i] = expanded
+			}
+		}
+		if nextArgs == nil {
+			return n
+		}
+		out := *n
+		out.args = nextArgs
+		return &out
+	case kObj:
+		if len(n.entries) == 0 {
+			return n
+		}
+		var nextEntries []objEntry
+		for i, entry := range n.entries {
+			expanded := a.expandTemplatesInNode(entry.value, visiting, tplDepth, astDepth+1)
+			if expanded != entry.value {
+				if nextEntries == nil {
+					nextEntries = append([]objEntry(nil), n.entries...)
+				}
+				nextEntries[i].value = expanded
+			}
+		}
+		if nextEntries == nil {
+			return n
+		}
+		out := *n
+		out.entries = nextEntries
+		return &out
+	case kBinOp, kIndex:
+		ea := a.expandTemplatesInNode(n.a, visiting, tplDepth, astDepth+1)
+		eb := a.expandTemplatesInNode(n.b, visiting, tplDepth, astDepth+1)
+		if ea == n.a && eb == n.b {
+			return n
+		}
+		out := *n
+		out.a, out.b = ea, eb
+		return &out
+	case kUnaryOp, kMember, kAssign, kNamedArg:
+		ea := a.expandTemplatesInNode(n.a, visiting, tplDepth, astDepth+1)
+		if ea == n.a {
+			return n
+		}
+		out := *n
+		out.a = ea
+		return &out
+	case kTernary:
+		ea := a.expandTemplatesInNode(n.a, visiting, tplDepth, astDepth+1)
+		eb := a.expandTemplatesInNode(n.b, visiting, tplDepth, astDepth+1)
+		ec := a.expandTemplatesInNode(n.c, visiting, tplDepth, astDepth+1)
+		if ea == n.a && eb == n.b && ec == n.c {
+			return n
+		}
+		out := *n
+		out.a, out.b, out.c = ea, eb, ec
+		return &out
+	}
+	return n
+}
+
+func (a *wiringAnalyzer) stmtUsesScoped(name string, scoped map[string]bool) bool {
+	if len(scoped) == 0 || a.budgetExceeded {
+		return false
+	}
+	stmt := a.stmts.byID[name]
+	if stmt == nil || stmt.kind != valueStatement {
+		return false
+	}
+	key := scopeKey(scoped) + "\x01" + name
+	if cached, ok := a.usesScopedCache[key]; ok {
+		return cached
+	}
+	seen := map[string]bool{name: true}
+	res := a.nodeUsesScoped(a.stmtExpr(stmt), scoped, seen, 0)
+	if !a.budgetExceeded {
+		a.usesScopedCache[key] = res
+	}
+	return res
+}
+
+func (a *wiringAnalyzer) nodeUsesScoped(n *node, scoped map[string]bool, seen map[string]bool, depth int) bool {
+	if n == nil || len(scoped) == 0 || depth > maxMaterializeDepth || !a.step() {
+		return false
+	}
+	switch n.k {
+	case kRef:
+		if scoped[n.name] {
+			return true
+		}
+		if seen[n.name] {
+			return false
+		}
+		stmt := a.stmts.byID[n.name]
+		if stmt == nil || stmt.kind != valueStatement {
+			return false
+		}
+		seen[n.name] = true
+		return a.nodeUsesScoped(a.stmtExpr(stmt), scoped, seen, depth+1)
+	case kComp:
+		if varName, varArgIdx, bodyParamName, isLoop := loopBinderInfo(a.lib, n.name, n.args); isLoop {
+			for i, arg := range n.args {
+				if i == varArgIdx {
+					continue
+				}
+				argScoped := scoped
+				argSeen := seen
+				if varName != "" && isLoopBodyArg(n.args, i, bodyParamName) && scoped[varName] {
+					argScoped = withoutScopeKey(scoped, varName)
+					argSeen = map[string]bool{}
+				}
+				if a.nodeUsesScoped(arg, argScoped, argSeen, depth+1) {
+					return true
+				}
+			}
+			return false
+		}
+		for _, arg := range n.args {
+			if a.nodeUsesScoped(arg, scoped, seen, depth+1) {
+				return true
+			}
+		}
+	case kTemplateCall, kArr:
+		for _, item := range n.args {
+			if a.nodeUsesScoped(item, scoped, seen, depth+1) {
+				return true
+			}
+		}
+	case kObj:
+		for _, entry := range n.entries {
+			if a.nodeUsesScoped(entry.value, scoped, seen, depth+1) {
+				return true
+			}
+		}
+	case kBinOp, kIndex:
+		return a.nodeUsesScoped(n.a, scoped, seen, depth+1) ||
+			a.nodeUsesScoped(n.b, scoped, seen, depth+1)
+	case kUnaryOp, kMember, kAssign, kNamedArg:
+		return a.nodeUsesScoped(n.a, scoped, seen, depth+1)
+	case kTernary:
+		return a.nodeUsesScoped(n.a, scoped, seen, depth+1) ||
+			a.nodeUsesScoped(n.b, scoped, seen, depth+1) ||
+			a.nodeUsesScoped(n.c, scoped, seen, depth+1)
+	}
+	return false
+}
+
+func (a *wiringAnalyzer) refScope(id string, scoped map[string]bool) (string, map[string]bool) {
+	if len(scoped) > 0 && a.stmtUsesScoped(id, scoped) {
+		return scopeKey(scoped) + "\x01" + id, scoped
+	}
+	return id, nil
+}
+
+func (a *wiringAnalyzer) refActionScope(id string, scoped map[string]bool) (string, map[string]bool) {
+	if len(scoped) > 0 && a.stmtUsesScoped(id, scoped) {
+		return scopeKey(scoped), scoped
+	}
+	return "", nil
+}
+
 func (a *wiringAnalyzer) resolveActionTarget(n *node, scoped map[string]bool, step func() bool) *node {
 	if n == nil {
 		return nil
@@ -658,13 +915,17 @@ func (a *wiringAnalyzer) resolveActionTarget(n *node, scoped map[string]bool, st
 			seen = map[string]bool{}
 		}
 		seen[cur.name] = true
-		cur = stmt.expr
-		curScoped = nil
+		_, curScoped = a.refScope(cur.name, curScoped)
+		cur = a.stmtExpr(stmt)
 	}
 	return cur
 }
 
 func (a *wiringAnalyzer) walkActionsFrom(id string) {
+	a.walkActionsFromScoped(id, nil)
+}
+
+func (a *wiringAnalyzer) walkActionsFromScoped(id string, scoped map[string]bool) {
 	if !a.stepAction() {
 		return
 	}
@@ -678,19 +939,20 @@ func (a *wiringAnalyzer) walkActionsFrom(id string) {
 			return
 		}
 		a.visitedActionQuery[id] = true
-		if stmt.expr != nil {
-			for _, arg := range stmt.expr.args {
+		if expr := a.stmtExpr(stmt); expr != nil {
+			for _, arg := range expr.args {
 				a.walkActionsExpr(arg, id, nil)
 			}
 		}
 	case valueStatement:
-		if a.visitedActionScan[id] || a.activeActionScan[id] {
+		cacheKey, nextScoped := a.refScope(id, scoped)
+		if a.visitedActionScan[cacheKey] || a.activeActionScan[id] {
 			return
 		}
 		a.activeActionScan[id] = true
-		a.walkActionsExpr(stmt.expr, id, nil)
+		a.walkActionsExpr(a.stmtExpr(stmt), id, nextScoped)
 		delete(a.activeActionScan, id)
-		a.visitedActionScan[id] = true
+		a.visitedActionScan[cacheKey] = true
 	}
 }
 
@@ -703,8 +965,8 @@ func (a *wiringAnalyzer) walkActionsExpr(n *node, stmtID string, scoped map[stri
 		if scoped[n.name] {
 			return
 		}
-		a.walkActionsFrom(n.name)
-	case kArr:
+		a.walkActionsFromScoped(n.name, scoped)
+	case kArr, kTemplateCall:
 		for _, item := range n.args {
 			a.walkActionsExpr(item, stmtID, scoped)
 		}
@@ -777,6 +1039,10 @@ func (a *wiringAnalyzer) walkActionsExpr(n *node, stmtID string, scoped map[stri
 }
 
 func (a *wiringAnalyzer) walkStatement(id string) {
+	a.walkStatementScoped(id, nil)
+}
+
+func (a *wiringAnalyzer) walkStatementScoped(id string, scoped map[string]bool) {
 	if !a.step() {
 		return
 	}
@@ -790,19 +1056,20 @@ func (a *wiringAnalyzer) walkStatement(id string) {
 			return
 		}
 		a.visitedQuery[id] = true
-		if stmt.expr != nil {
-			for _, arg := range stmt.expr.args {
+		if expr := a.stmtExpr(stmt); expr != nil {
+			for _, arg := range expr.args {
 				a.walkExpr(arg, id, nil, false)
 			}
 		}
 	case valueStatement:
-		if a.visitedNormal[id] || a.activeNormal[id] {
+		cacheKey, nextScoped := a.refScope(id, scoped)
+		if a.visitedNormal[cacheKey] || a.activeNormal[id] {
 			return
 		}
 		a.activeNormal[id] = true
-		a.walkExpr(stmt.expr, id, nil, false)
+		a.walkExpr(a.stmtExpr(stmt), id, nextScoped, false)
 		delete(a.activeNormal, id)
-		a.visitedNormal[id] = true
+		a.visitedNormal[cacheKey] = true
 	}
 }
 
@@ -823,8 +1090,8 @@ func (a *wiringAnalyzer) walkExpr(n *node, stmtID string, scoped map[string]bool
 		if scoped[n.name] {
 			return
 		}
-		a.walkStatement(n.name)
-	case kArr:
+		a.walkStatementScoped(n.name, scoped)
+	case kArr, kTemplateCall:
 		for _, item := range n.args {
 			a.walkExpr(item, stmtID, scoped, ignoreDollarValue)
 		}
@@ -952,14 +1219,14 @@ func (a *wiringAnalyzer) addFlowDepsToTarget(n *node, scoped map[string]bool, ig
 		if scoped[n.name] {
 			return
 		}
-		reads := a.getStmtReads(n.name)
+		reads := a.getStmtReadsScoped(n.name, scoped)
 		for dep := range reads {
 			if !a.step() {
 				return
 			}
 			a.addFlowDep(target, dep)
 		}
-	case kArr:
+	case kArr, kTemplateCall:
 		for _, item := range n.args {
 			a.addFlowDepsToTarget(item, scoped, ignoreDollarValue, target)
 		}
@@ -1053,7 +1320,8 @@ func (a *wiringAnalyzer) walkActionExpr(n *node, stmtID string, scoped map[strin
 			a.walkStatement(n.name)
 			return actionWalkResult{hasSideEffect: true}
 		}
-		key := actionCheckKey{id: n.name, allowAndSkip: allowAndSkip}
+		scopeStr, nextScoped := a.refActionScope(n.name, scoped)
+		key := actionCheckKey{id: n.name, allowAndSkip: allowAndSkip, scope: scopeStr}
 		if cached, ok := a.stmtActionWalk[key]; ok {
 			return cached
 		}
@@ -1061,7 +1329,7 @@ func (a *wiringAnalyzer) walkActionExpr(n *node, stmtID string, scoped map[strin
 			return actionWalkResult{}
 		}
 		a.activeActionWalk[key] = true
-		res := a.walkActionExpr(stmt.expr, stmt.id, nil, allowAndSkip)
+		res := a.walkActionExpr(a.stmtExpr(stmt), stmt.id, nextScoped, allowAndSkip)
 		delete(a.activeActionWalk, key)
 		if !a.budgetExceeded {
 			a.stmtActionWalk[key] = res
@@ -1239,7 +1507,8 @@ func (a *wiringAnalyzer) walkActionListExpr(n *node, stmtID string, scoped map[s
 			a.walkStatement(n.name)
 			return actionWalkResult{hasSideEffect: true}
 		}
-		key := actionCheckKey{id: n.name, listMode: true}
+		scopeStr, nextScoped := a.refActionScope(n.name, scoped)
+		key := actionCheckKey{id: n.name, listMode: true, scope: scopeStr}
 		if cached, ok := a.stmtActionWalk[key]; ok {
 			return cached
 		}
@@ -1247,7 +1516,7 @@ func (a *wiringAnalyzer) walkActionListExpr(n *node, stmtID string, scoped map[s
 			return actionWalkResult{}
 		}
 		a.activeActionWalk[key] = true
-		res := a.walkActionListExpr(stmt.expr, stmt.id, nil)
+		res := a.walkActionListExpr(a.stmtExpr(stmt), stmt.id, nextScoped)
 		delete(a.activeActionWalk, key)
 		if !a.budgetExceeded {
 			a.stmtActionWalk[key] = res
@@ -1353,6 +1622,23 @@ func (a *wiringAnalyzer) walkSelfStyleExpr(n *node, scoped map[string]bool, acti
 		if scoped[n.name] {
 			return
 		}
+		if len(scoped) > 0 && a.stmtUsesScoped(n.name, scoped) {
+			reads := a.getStmtReadsScoped(n.name, scoped)
+			for varName := range reads {
+				if !a.step() {
+					break
+				}
+				if acc := a.usage[varName]; acc != nil && acc.readInContent {
+					continue
+				}
+				if actionTargets[varName] {
+					a.markSelfStyleRead(varName)
+					continue
+				}
+				a.markContentRead(varName)
+			}
+			return
+		}
 		pending := a.getStmtPendingReads(n.name)
 		i := 0
 		for i < len(pending) {
@@ -1379,7 +1665,7 @@ func (a *wiringAnalyzer) walkSelfStyleExpr(n *node, scoped map[string]bool, acti
 		if a.stmtPendingInit[n.name] {
 			a.stmtPendingReads[n.name] = pending
 		}
-	case kArr:
+	case kArr, kTemplateCall:
 		for _, item := range n.args {
 			a.walkSelfStyleExpr(item, scoped, actionTargets, ignoreDollarValue)
 		}
@@ -1436,7 +1722,12 @@ func (a *wiringAnalyzer) walkSelfStyleExpr(n *node, scoped map[string]bool, acti
 }
 
 func (a *wiringAnalyzer) getStmtReads(id string) map[string]bool {
-	if cached, ok := a.stmtReads[id]; ok {
+	return a.getStmtReadsScoped(id, nil)
+}
+
+func (a *wiringAnalyzer) getStmtReadsScoped(id string, scoped map[string]bool) map[string]bool {
+	cacheKey, nextScoped := a.refScope(id, scoped)
+	if cached, ok := a.stmtReads[cacheKey]; ok {
 		return cached
 	}
 	if a.activeReads[id] {
@@ -1449,15 +1740,17 @@ func (a *wiringAnalyzer) getStmtReads(id string) map[string]bool {
 	a.activeReads[id] = true
 	var sub map[string]bool
 	if stmt.kind == valueStatement {
-		a.collectExprReadsInto(stmt.expr, nil, false, &sub)
-	} else if (stmt.kind == queryStatement || stmt.kind == mutationStatement) && stmt.expr != nil {
-		for _, arg := range stmt.expr.args {
-			a.collectExprReadsInto(arg, nil, false, &sub)
+		a.collectExprReadsInto(a.stmtExpr(stmt), nextScoped, false, &sub)
+	} else if stmt.kind == queryStatement || stmt.kind == mutationStatement {
+		if expr := a.stmtExpr(stmt); expr != nil {
+			for _, arg := range expr.args {
+				a.collectExprReadsInto(arg, nil, false, &sub)
+			}
 		}
 	}
 	delete(a.activeReads, id)
 	if !a.budgetExceeded {
-		a.stmtReads[id] = sub
+		a.stmtReads[cacheKey] = sub
 	}
 	return sub
 }
@@ -1517,16 +1810,18 @@ func (a *wiringAnalyzer) walkBindableProp(n *node, stmtID, compName, label, prop
 			return
 		}
 		stmt := a.stmts.byID[n.name]
-		if stmt == nil || stmt.kind != valueStatement || stmt.expr == nil {
-			a.walkStatement(n.name)
+		expr := a.stmtExpr(stmt)
+		if stmt == nil || stmt.kind != valueStatement || expr == nil {
+			a.walkStatementScoped(n.name, scoped)
 			return
 		}
-		switch stmt.expr.k {
+		_, nextScoped := a.refScope(n.name, scoped)
+		switch expr.k {
 		case kStateRef, kAssign, kTernary, kRef:
 			seenRef[n.name] = true
-			a.walkBindableProp(stmt.expr, stmtID, compName, label, propName, nil, seenRef)
+			a.walkBindableProp(expr, stmtID, compName, label, propName, nextScoped, seenRef)
 		default:
-			a.walkStatement(n.name)
+			a.walkStatementScoped(n.name, scoped)
 		}
 	default:
 		a.walkExpr(n, stmtID, scoped, false)
@@ -1548,8 +1843,9 @@ func (a *wiringAnalyzer) resolveLiteralStringWith(n *node, scoped map[string]boo
 		if stmt == nil || stmt.kind != valueStatement {
 			return "", false
 		}
+		_, nextScoped := a.refScope(n.name, scoped)
 		seen[n.name] = true
-		val, ok := a.resolveLiteralStringWith(stmt.expr, nil, seen, step)
+		val, ok := a.resolveLiteralStringWith(a.stmtExpr(stmt), nextScoped, seen, step)
 		delete(seen, n.name)
 		return val, ok
 	}
@@ -1573,8 +1869,9 @@ func (a *wiringAnalyzer) isPositiveLiteralNumber(n *node, scoped map[string]bool
 		if stmt == nil || stmt.kind != valueStatement {
 			return false
 		}
+		_, nextScoped := a.refScope(n.name, scoped)
 		seen[n.name] = true
-		return a.isPositiveLiteralNumber(stmt.expr, nil, seen)
+		return a.isPositiveLiteralNumber(a.stmtExpr(stmt), nextScoped, seen)
 	}
 	return false
 }
@@ -1640,7 +1937,11 @@ func (a *wiringAnalyzer) checkVerticalChildren(n *node, stmtID string, scoped ma
 			}
 		}
 	case kRef:
-		if scoped[n.name] || seenRef[n.name] || a.checkedVertChildStmt[n.name] {
+		if scoped[n.name] || seenRef[n.name] {
+			return
+		}
+		cacheKey, nextScoped := a.refScope(n.name, scoped)
+		if a.checkedVertChildStmt[cacheKey] {
 			return
 		}
 		stmt := a.stmts.byID[n.name]
@@ -1648,10 +1949,10 @@ func (a *wiringAnalyzer) checkVerticalChildren(n *node, stmtID string, scoped ma
 			return
 		}
 		seenRef[n.name] = true
-		a.checkVerticalChildren(stmt.expr, stmt.id, nil, seenRef)
+		a.checkVerticalChildren(a.stmtExpr(stmt), stmt.id, nextScoped, seenRef)
 		delete(seenRef, n.name)
 		if !a.budgetExceeded {
-			a.checkedVertChildStmt[n.name] = true
+			a.checkedVertChildStmt[cacheKey] = true
 		}
 	}
 }
@@ -1698,9 +1999,9 @@ func (a *wiringAnalyzer) collectExprReadsInto(n *node, scoped map[string]bool, i
 		if scoped[n.name] {
 			return
 		}
-		sub := a.getStmtReads(n.name)
+		sub := a.getStmtReadsScoped(n.name, scoped)
 		*out = a.mergeSet(*out, sub)
-	case kArr:
+	case kArr, kTemplateCall:
 		for _, item := range n.args {
 			a.collectExprReadsInto(item, scoped, ignoreDollarValue, out)
 		}
@@ -1776,8 +2077,11 @@ func (a *wiringAnalyzer) checkActionExpr(n *node, scoped map[string]bool, allowA
 			return actionCheckResult{invalid: true, detail: "Query reference must be wrapped in @Run(...)"}
 		case mutationStatement:
 			return actionCheckResult{invalid: true, detail: "Mutation reference must be wrapped in @Run(...)"}
+		case templateStatement:
+			return actionCheckResult{invalid: true, detail: fmt.Sprintf("template %q is not an action expression", n.name)}
 		}
-		key := actionCheckKey{id: n.name, allowAndSkip: allowAndSkip}
+		scopeStr, nextScoped := a.refActionScope(n.name, scoped)
+		key := actionCheckKey{id: n.name, allowAndSkip: allowAndSkip, scope: scopeStr}
 		if cached, ok := a.stmtActionCheck[key]; ok {
 			return cached
 		}
@@ -1785,7 +2089,7 @@ func (a *wiringAnalyzer) checkActionExpr(n *node, scoped map[string]bool, allowA
 			return actionCheckResult{}
 		}
 		a.activeActionCheck[key] = true
-		res := a.checkActionExpr(stmt.expr, nil, allowAndSkip)
+		res := a.checkActionExpr(a.stmtExpr(stmt), nextScoped, allowAndSkip)
 		delete(a.activeActionCheck, key)
 		if !a.actionBudgetExceeded {
 			a.stmtActionCheck[key] = res
@@ -1841,6 +2145,8 @@ func (a *wiringAnalyzer) checkActionExpr(n *node, scoped map[string]bool, allowA
 		if n.fn {
 			return actionCheckResult{invalid: true, detail: fmt.Sprintf("unknown function @%s is not an action expression", n.name)}
 		}
+		return actionCheckResult{invalid: true, detail: fmt.Sprintf("%q is not an action expression", n.name)}
+	case kTemplateCall:
 		return actionCheckResult{invalid: true, detail: fmt.Sprintf("%q is not an action expression", n.name)}
 	case kArr:
 		return actionCheckResult{invalid: true, detail: "array is not an action expression; wrap multiple actions in Action([...])"}
@@ -1928,7 +2234,8 @@ func (a *wiringAnalyzer) checkActionListExpr(n *node, scoped map[string]bool) ac
 		if stmt.kind != valueStatement {
 			return actionCheckResult{invalid: true, detail: "Action expects an array of actions"}
 		}
-		key := actionCheckKey{id: n.name, listMode: true}
+		scopeStr, nextScoped := a.refActionScope(n.name, scoped)
+		key := actionCheckKey{id: n.name, listMode: true, scope: scopeStr}
 		if cached, ok := a.stmtActionCheck[key]; ok {
 			return cached
 		}
@@ -1936,13 +2243,13 @@ func (a *wiringAnalyzer) checkActionListExpr(n *node, scoped map[string]bool) ac
 			return actionCheckResult{}
 		}
 		a.activeActionCheck[key] = true
-		res := a.checkActionListExpr(stmt.expr, nil)
+		res := a.checkActionListExpr(a.stmtExpr(stmt), nextScoped)
 		delete(a.activeActionCheck, key)
 		if !a.actionBudgetExceeded {
 			a.stmtActionCheck[key] = res
 		}
 		return res
-	case kStr, kNum, kBool, kNull, kObj, kAssign, kUnaryOp, kBinOp:
+	case kStr, kNum, kBool, kNull, kObj, kAssign, kUnaryOp, kBinOp, kTemplateCall:
 		return actionCheckResult{invalid: true, detail: "Action expects an array of actions"}
 	default:
 		return actionCheckResult{}
@@ -1984,7 +2291,8 @@ func (a *wiringAnalyzer) exprComponent(n *node, scoped map[string]bool) (string,
 		if scoped[n.name] {
 			return "", false
 		}
-		if cached, ok := a.stmtComponent[n.name]; ok {
+		cacheKey, nextScoped := a.refScope(n.name, scoped)
+		if cached, ok := a.stmtComponent[cacheKey]; ok {
 			return cached.name, cached.ok
 		}
 		if a.activeComponent[n.name] {
@@ -1995,10 +2303,10 @@ func (a *wiringAnalyzer) exprComponent(n *node, scoped map[string]bool) (string,
 			return "", false
 		}
 		a.activeComponent[n.name] = true
-		comp, ok := a.exprComponent(stmt.expr, nil)
+		comp, ok := a.exprComponent(a.stmtExpr(stmt), nextScoped)
 		delete(a.activeComponent, n.name)
 		if !a.budgetExceeded {
-			a.stmtComponent[n.name] = componentLookupResult{name: comp, ok: ok}
+			a.stmtComponent[cacheKey] = componentLookupResult{name: comp, ok: ok}
 		}
 		return comp, ok
 	}
@@ -2085,7 +2393,8 @@ func (a *wiringAnalyzer) collectFormSubtree(n *node, scoped map[string]bool) *fo
 		if scoped[n.name] || a.activeFormSummary[n.name] {
 			return nil
 		}
-		if cached, ok := a.stmtFormSummary[n.name]; ok {
+		cacheKey, nextScoped := a.refScope(n.name, scoped)
+		if cached, ok := a.stmtFormSummary[cacheKey]; ok {
 			return cached
 		}
 		stmt := a.stmts.byID[n.name]
@@ -2093,13 +2402,13 @@ func (a *wiringAnalyzer) collectFormSubtree(n *node, scoped map[string]bool) *fo
 			return nil
 		}
 		a.activeFormSummary[n.name] = true
-		res := a.collectFormSubtree(stmt.expr, nil)
+		res := a.collectFormSubtree(a.stmtExpr(stmt), nextScoped)
 		delete(a.activeFormSummary, n.name)
 		if !a.budgetExceeded {
-			a.stmtFormSummary[n.name] = res
+			a.stmtFormSummary[cacheKey] = res
 		}
 		return res
-	case kArr:
+	case kArr, kTemplateCall:
 		var out *formSubtreeSummary
 		for _, item := range n.args {
 			out = a.mergeFormSummary(out, a.collectFormSubtree(item, scoped))
@@ -2218,11 +2527,13 @@ func (a *wiringAnalyzer) collectBindableVars(n *node, scoped map[string]bool, se
 			return
 		}
 		stmt := a.stmts.byID[n.name]
-		if stmt == nil || stmt.kind != valueStatement || stmt.expr == nil {
+		expr := a.stmtExpr(stmt)
+		if stmt == nil || stmt.kind != valueStatement || expr == nil {
 			return
 		}
+		_, nextScoped := a.refScope(n.name, scoped)
 		seen[n.name] = true
-		a.collectBindableVars(stmt.expr, nil, seen, out)
+		a.collectBindableVars(expr, nextScoped, seen, out)
 	}
 }
 
@@ -2243,8 +2554,9 @@ func (a *wiringAnalyzer) isNonEmptyRules(n *node, scoped map[string]bool, seen m
 		if stmt == nil || stmt.kind != valueStatement {
 			return false
 		}
+		_, nextScoped := a.refScope(n.name, scoped)
 		seen[n.name] = true
-		return a.isNonEmptyRules(stmt.expr, nil, seen)
+		return a.isNonEmptyRules(a.stmtExpr(stmt), nextScoped, seen)
 	case kTernary:
 		return a.isNonEmptyRules(n.b, scoped, seen) || a.isNonEmptyRules(n.c, scoped, seen)
 	case kObj:
@@ -2297,7 +2609,8 @@ func (a *wiringAnalyzer) collectSubmitInAction(n *node, scoped map[string]bool) 
 		if scoped[n.name] || a.activeSubmitScan[n.name] {
 			return formSubmitScan{}
 		}
-		if cached, ok := a.stmtSubmitScan[n.name]; ok {
+		cacheKey, nextScoped := a.refScope(n.name, scoped)
+		if cached, ok := a.stmtSubmitScan[cacheKey]; ok {
 			return cached
 		}
 		stmt := a.stmts.byID[n.name]
@@ -2305,10 +2618,10 @@ func (a *wiringAnalyzer) collectSubmitInAction(n *node, scoped map[string]bool) 
 			return formSubmitScan{}
 		}
 		a.activeSubmitScan[n.name] = true
-		res := a.collectSubmitInAction(stmt.expr, nil)
+		res := a.collectSubmitInAction(a.stmtExpr(stmt), nextScoped)
 		delete(a.activeSubmitScan, n.name)
 		if !a.budgetExceeded {
-			a.stmtSubmitScan[n.name] = res
+			a.stmtSubmitScan[cacheKey] = res
 		}
 		return res
 	case kTernary:
@@ -2378,7 +2691,8 @@ func (a *wiringAnalyzer) collectActionWriteTargets(n *node, scoped map[string]bo
 		if scoped[n.name] || a.activeWriteTargets[n.name] {
 			return actionTargetScan{}
 		}
-		if cached, ok := a.stmtWriteTargets[n.name]; ok {
+		cacheKey, nextScoped := a.refScope(n.name, scoped)
+		if cached, ok := a.stmtWriteTargets[cacheKey]; ok {
 			return cached
 		}
 		stmt := a.stmts.byID[n.name]
@@ -2386,10 +2700,10 @@ func (a *wiringAnalyzer) collectActionWriteTargets(n *node, scoped map[string]bo
 			return actionTargetScan{}
 		}
 		a.activeWriteTargets[n.name] = true
-		res := a.collectActionWriteTargets(stmt.expr, nil)
+		res := a.collectActionWriteTargets(a.stmtExpr(stmt), nextScoped)
 		delete(a.activeWriteTargets, n.name)
 		if !a.budgetExceeded {
-			a.stmtWriteTargets[n.name] = res
+			a.stmtWriteTargets[cacheKey] = res
 		}
 		return res
 	case kTernary:
@@ -2498,8 +2812,8 @@ func (a *wiringAnalyzer) resolveExprRef(n *node, scoped map[string]bool, seen ma
 			return cur
 		}
 		seen[cur.name] = true
-		cur = stmt.expr
-		curScoped = nil
+		_, curScoped = a.refScope(cur.name, curScoped)
+		cur = a.stmtExpr(stmt)
 	}
 	return cur
 }
@@ -2708,8 +3022,9 @@ func (a *wiringAnalyzer) extractStringWords(n *node, scoped map[string]bool, see
 			if stmt == nil || stmt.kind != valueStatement {
 				return
 			}
+			_, nextScoped := a.refScope(cur.name, curScoped)
 			seen[cur.name] = true
-			walk(stmt.expr, nil, d+1)
+			walk(a.stmtExpr(stmt), nextScoped, d+1)
 		}
 	}
 	walk(n, scoped, depth)
@@ -2810,7 +3125,7 @@ func sameExprAST(x, y *node, depth int) bool {
 			}
 		}
 		return true
-	case kComp:
+	case kComp, kTemplateCall:
 		if x.name != y.name || len(x.args) != len(y.args) {
 			return false
 		}
@@ -2895,9 +3210,10 @@ func (a *wiringAnalyzer) containsCountPlusOne(n *node, listVar string, scoped ma
 		if stmt == nil || stmt.kind != valueStatement {
 			return false
 		}
+		_, nextScoped := a.refScope(n.name, scoped)
 		seen[n.name] = true
-		return a.containsCountPlusOne(stmt.expr, listVar, nil, seen, depth+1)
-	case kArr:
+		return a.containsCountPlusOne(a.stmtExpr(stmt), listVar, nextScoped, seen, depth+1)
+	case kArr, kTemplateCall:
 		for _, item := range n.args {
 			if a.containsCountPlusOne(item, listVar, scoped, seen, depth+1) {
 				return true
@@ -3013,8 +3329,9 @@ func (a *wiringAnalyzer) checkToggleInversionInExpr(
 		if stmt == nil || stmt.kind != valueStatement {
 			return
 		}
+		_, nextScoped := a.refScope(cur.name, scoped)
 		seen[cur.name] = true
-		a.checkToggleInversionInExpr(stmt.expr, nil, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
+		a.checkToggleInversionInExpr(a.stmtExpr(stmt), nextScoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
 	case kTernary:
 		cond := a.resolveExprRef(cur.a, scoped, map[string]bool{})
 		if cond != nil && cond.k == kComp && cond.name == "Includes" {
@@ -3050,7 +3367,7 @@ func (a *wiringAnalyzer) checkToggleInversionInExpr(
 		a.checkToggleInversionInExpr(cur.b, scoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
 	case kUnaryOp, kMember, kAssign:
 		a.checkToggleInversionInExpr(cur.a, scoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
-	case kArr:
+	case kArr, kTemplateCall:
 		for _, item := range cur.args {
 			a.checkToggleInversionInExpr(item, scoped, seen, depth+1, stmtID, stepIdx, otherVar, toggled)
 		}

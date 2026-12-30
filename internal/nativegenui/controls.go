@@ -1898,7 +1898,16 @@ func (r *Reading) dateSlot(slot *slotState, path, form, formScope string, state 
 	r.labelled(field, label, required, problemFn, func() {
 		trigger := r.dateTrigger(c, daySig, open, problemFn)
 		named(trigger, label, "Date", required).Invalid(func() bool { return problemFn() != "" })
-		ui.Popover(trigger, open, func(panel ui.Element) {
+		portrait.PopoverWithSpec(trigger, open, portrait.PopoverSpec{
+			Placement: ui.Placement{
+				Side:   ui.SideBottom,
+				Align:  s.Start,
+				Offset: portrait.Form.PopoverPad,
+			},
+			OnPanel: func(panel ui.Element) {
+				panel.Style(s.MinWidth(0), s.Align(s.Start))
+			},
+		}, func() {
 			e, p := elemProps(slot.val.Peek())
 			low, high := "", ""
 			if e != nil {

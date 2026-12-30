@@ -130,11 +130,20 @@ func formatLocalizedDate(c *ui.Context, day time.Time) string {
 	return i18n.FormatDate(dateFormatLocale(c), day, i18n.DateOptions{Skeleton: "yMd"})
 }
 
-func dateTriggerIcon() {
-	ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
-		ink := s.Palette.TextMuted
-		p.Border(ui.Rect{X: r.X + 1, Y: r.Y + 2, W: r.W - 2, H: r.H - 3}, ink, 1.2, 2)
-		p.Fill(ui.Rect{X: r.X + 1, Y: r.Y + 5, W: r.W - 2, H: 1.2}, ink, 0)
+func dateTriggerIcon(scale float32) {
+	if scale <= 0 {
+		scale = 1
+	}
+	size := portrait.IconSizes.S * scale
+	ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).AccessHidden(true).Draw(func(p *ui.Painter, box ui.Rect) {
+		if box.W <= 0 || box.H <= 0 {
+			return
+		}
+		ink := portrait.TokensIn(p).Colors.Ink3
+		unit := box.W / portrait.IconSizes.S
+		stroke := 1.2 * unit
+		p.Border(ui.Rect{X: box.X + unit, Y: box.Y + 2*unit, W: box.W - 2*unit, H: box.H - 3*unit}, ink, stroke, 2*unit)
+		p.Fill(ui.Rect{X: box.X + unit, Y: box.Y + 5*unit, W: box.W - 2*unit, H: stroke}, ink, 0)
 	})
 }
 
@@ -146,25 +155,28 @@ func (r *Reading) dateTrigger(c *ui.Context, daySig *ui.Signal[string], open *ui
 		}
 		return formatLocalizedDate(c, parsed)
 	})
+	fonts := r.fonts
+	if fonts.Scale <= 0 {
+		fonts = portrait.ReaderFor(0)
+	}
 	trigger := ui.Row().
 		Focusable().
 		FocusRing(false).
 		Role(ui.RolePopUpButton).
 		Value(formattedDate).
 		Style(
-			s.Width(s.Fill), s.MinWidth(0), s.Height(portrait.Form.Field*r.fonts.Scale),
+			s.Width(s.Fill), s.MinWidth(0), s.Height(portrait.Form.Field*fonts.Scale),
 			s.Padding(0, portrait.Form.PadX), s.Gap(portrait.Form.Gap), s.Radius(portrait.Form.Radius),
 			s.Align(s.Center), s.Justify(s.SpaceBetween), s.Cursor(s.CursorPointer),
-			r.fonts.Style(portrait.Type.UI).Attr(),
-			s.Dynamic(func() s.Attr {
-				tok := portrait.TokensOf(c)
+			fonts.Style(portrait.Type.UI).Attr(),
+			portrait.DynamicStyle(func(tok *portrait.Tokens) s.Attr {
 				if problemFn() != "" {
 					return portrait.Surface{From: tok.Colors.Paper, To: tok.Colors.Paper, Shadows: tok.Rings.Invalid}.Attr()
 				}
 				rest := portrait.Surface{
 					From:    tok.Colors.Paper,
 					To:      tok.Colors.Paper,
-					Shadows: portrait.Shadows{{Inset: true, Spread: 1, Color: tok.Colors.Line}},
+					Shadows: portrait.Shadows{{Inset: true, Spread: portrait.Hairline, Color: tok.Colors.Line}},
 				}.Attr()
 				focus := portrait.Surface{From: tok.Colors.Paper, To: tok.Colors.Paper, Shadows: tok.Rings.Field}.Attr()
 				return s.Of(rest, s.FocusWithin(focus))
@@ -185,7 +197,7 @@ func (r *Reading) dateTrigger(c *ui.Context, daySig *ui.Signal[string], open *ui
 				return s.Palette.Text
 			}),
 		)
-		dateTriggerIcon()
+		dateTriggerIcon(fonts.Scale)
 	})
 	trigger.OnClick(func() { open.Set(!open.Peek()) })
 	trigger.OnKey(func(k ui.KeyEvent) bool {

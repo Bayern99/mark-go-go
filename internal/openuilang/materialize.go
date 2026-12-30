@@ -13,6 +13,7 @@ type materializer struct {
 	pending      map[string]bool
 	depth        int
 	nextFormSite int
+	hasSubmit    bool
 }
 
 const maxMaterializeDepth = 400
@@ -216,6 +217,7 @@ func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]o
 }
 
 func (m *materializer) submitCall(n *node, args []*node, def *callDef) *node {
+	m.hasSubmit = true
 	out := *n
 	out.args = args
 	if len(args) == 0 {

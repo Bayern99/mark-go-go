@@ -16,6 +16,39 @@ const (
 	maxRecordedCallFailures = 64
 	maxNonFiniteDepth       = 500
 	maxNonFiniteWork        = 100_000
+	maxActionProbeDepth     = maxEvalDepth
+	maxActionProbeWork      = 100_000
+	maxPlainDataDepth       = 200
+	maxPlainDataWork        = 10_000
+)
+
+type probeResult uint8
+
+const (
+	probeNone probeResult = iota
+	probeFound
+	probeLimit
+)
+
+type actionProbeMode uint8
+
+const (
+	probeItem actionProbeMode = iota
+	probeList
+	probeSubmit
+)
+
+type actionProbeKey struct {
+	node *node
+	mode actionProbeMode
+}
+
+type actionSkipKind uint8
+
+const (
+	skipNone actionSkipKind = iota
+	skipNull
+	skipEmptyAction
 )
 
 type evalFaults struct {
@@ -23,13 +56,18 @@ type evalFaults struct {
 	reported            int
 	aborted             int
 	diagnosed           int
+	invalid             int
 	collectCallFailures bool
 	callFailures        []CallFailure
 	seenCallFailures    map[CallFailure]struct{}
 	seenWarnings        map[Error]struct{}
+	probeMemo           map[actionProbeKey]probeResult
+	probeWork           int
+	submitProbeWork     int
 }
 
-func (f *evalFaults) hard() int { return f.reported + f.aborted + f.diagnosed }
+func (f *evalFaults) hard() int       { return f.reported + f.aborted + f.diagnosed }
+func (f *evalFaults) actionHard() int { return f.hard() + f.invalid }
 
 type evalContext struct {
 	lib        *Library
@@ -41,6 +79,7 @@ type evalContext struct {
 	depth      int
 	budget     *int
 	acting     bool
+	noSubmit   bool
 	faults     *evalFaults
 }
 
@@ -56,36 +95,53 @@ func (c *evalContext) evaluateAll(list []*node) []any {
 	return out
 }
 
+func (c *evalContext) recordAbort() {
+	c.recordFailure()
+	if c.faults != nil {
+		c.faults.aborted++
+	}
+}
+
+func (c *evalContext) stepNode(n *node) (string, bool) {
+	if c.depth+1 > maxEvalDepth {
+		c.recordAbort()
+		return c.statement, false
+	}
+	if c.budget != nil {
+		if *c.budget <= 0 {
+			c.recordAbort()
+			return c.statement, false
+		}
+		*c.budget--
+	}
+	prevStmt := c.statement
+	c.depth++
+	if n != nil && n.statement != "" {
+		c.statement = n.statement
+	}
+	return prevStmt, true
+}
+
+func (c *evalContext) leaveNode(prevStmt string) {
+	c.depth--
+	c.statement = prevStmt
+}
+
 func (c *evalContext) evaluate(n *node, withSchema bool) any {
 	if n == nil {
 		return nil
 	}
-	c.depth++
-	prevStmt := c.statement
-	if n.statement != "" {
-		c.statement = n.statement
-	}
-	defer func() {
-		c.depth--
-		c.statement = prevStmt
-	}()
-	if c.depth > maxEvalDepth {
-		c.recordFailure()
-		if c.faults != nil {
-			c.faults.aborted++
+	prevStmt, ok := c.stepNode(n)
+	if !ok {
+		if n.k == kComp && c.lib.submitActions[n.name] {
+			return &ActionPlan{Submit: true, Invalid: true}
+		}
+		if n.k == kComp && n.name == "Action" && c.probeSubmitFailClosed(n) {
+			return &ActionPlan{Submit: true, Invalid: true}
 		}
 		return nil
 	}
-	if c.budget != nil {
-		if *c.budget <= 0 {
-			c.recordFailure()
-			if c.faults != nil {
-				c.faults.aborted++
-			}
-			return nil
-		}
-		*c.budget--
-	}
+	defer c.leaveNode(prevStmt)
 	switch n.k {
 	case kStr:
 		return n.str
@@ -104,9 +160,14 @@ func (c *evalContext) evaluate(n *node, withSchema bool) any {
 				stmt = c.currentStatement()
 			}
 			c.recordCallFailureAt(n.failure.Kind, n.failure.Function, n.failure.Path, stmt, n.failure.Detail)
+		} else if c.faults != nil {
+			c.faults.invalid++
 		}
 		return nil
 	case kInvalidAction:
+		if c.faults != nil {
+			c.faults.invalid++
+		}
 		return &ActionPlan{malformed: true}
 	case kStateRef:
 		return c.getState(n.name)
@@ -580,11 +641,9 @@ func (c *evalContext) function(n *node, def *callDef) any {
 
 func (c *evalContext) customAction(n *node, def *callDef) any {
 	evalCtx := c.withFaults()
-	beforeFailures := evalCtx.faults.failures
+	beforeActionHard := evalCtx.faults.actionHard()
 	args := evalCtx.callArgs(n, def)
-	if evalCtx.faults.failures > beforeFailures {
-		return &ActionPlan{malformed: true}
-	}
+	malformed := evalCtx.faults.actionHard() > beforeActionHard || len(n.args) > len(def.params)
 	if missesRequired(args, def) {
 		return &ActionPlan{malformed: true}
 	}
@@ -593,186 +652,883 @@ func (c *evalContext) customAction(n *node, def *callDef) any {
 	if invalid || firstErr != nil || !ok {
 		return &ActionPlan{malformed: true}
 	}
-	return &ActionPlan{Steps: []ActionStep{{Type: "custom_action", Name: n.name, Params: params, custom: true}}}
+	return &ActionPlan{
+		Steps:     []ActionStep{{Type: "custom_action", Name: n.name, Params: params, custom: true}},
+		malformed: malformed,
+	}
 }
 
 func isExplicitEmptyAction(n *node) bool {
 	return n != nil && n.k == kComp && n.name == "Action" && len(n.args) == 1 && n.args[0] != nil && n.args[0].k == kArr && len(n.args[0].args) == 0
 }
 
-func (c *evalContext) hasActionBranch(n *node, depth int) bool {
-	if n == nil || depth > 64 {
-		return false
+func probeCombine(a, b probeResult) probeResult {
+	if a == probeFound || b == probeFound {
+		return probeFound
+	}
+	if a == probeLimit || b == probeLimit {
+		return probeLimit
+	}
+	return probeNone
+}
+
+func eachVarName(n *node) string {
+	if n == nil {
+		return ""
 	}
 	switch n.k {
-	case kComp:
-		if n.name == "Action" {
-			return len(n.args) == 1 && c.hasActionListBranch(n.args[0], depth+1)
-		}
-		if def := c.lib.calls[n.name]; def != nil && def.kind == "action" {
-			return true
-		}
-		return false
-	case kTernary:
-		return c.hasActionBranch(n.b, depth+1) || c.hasActionBranch(n.c, depth+1)
-	case kBinOp:
-		if n.name == "&&" {
-			return c.hasActionBranch(n.b, depth+1)
-		}
-		return false
+	case kRef:
+		return n.name
+	case kStr:
+		return n.str
+	}
+	return ""
+}
+
+func definitelyNotArray(n *node) bool {
+	if n == nil {
+		return true
+	}
+	switch n.k {
+	case kStr, kNum, kBool, kNull, kObj, kInvalid, kInvalidAction, kAssign:
+		return true
 	}
 	return false
 }
 
-func (c *evalContext) hasActionListBranch(n *node, depth int) bool {
-	if n == nil || depth > 64 {
-		return false
-	}
-	switch n.k {
-	case kArr:
-		for _, item := range n.args {
-			if c.hasActionBranch(item, depth+1) {
-				return true
+func (c *evalContext) validBuiltinActionShape(n *node) bool {
+	switch n.name {
+	case "Set":
+		return len(n.args) == 2 && n.args[0] != nil && n.args[0].k == kStateRef && n.args[1] != nil
+	case "Reset":
+		if len(n.args) == 0 {
+			return false
+		}
+		for _, a := range n.args {
+			if a == nil || a.k != kStateRef {
+				return false
 			}
 		}
-		return false
-	case kTernary:
-		return c.hasActionListBranch(n.b, depth+1) || c.hasActionListBranch(n.c, depth+1)
-	case kComp:
-		if n.name == "Each" && len(n.args) >= 3 {
-			return c.hasActionBranch(n.args[2], depth+1)
+		return true
+	case "Run":
+		return len(n.args) == 1 && n.args[0] != nil && n.args[0].k == kRuntimeRef
+	case "OpenUrl":
+		return len(n.args) == 1
+	case "ToAssistant":
+		return len(n.args) >= 1 && len(n.args) <= 2
+	}
+	return true
+}
+
+func (c *evalContext) isActionConcat(n *node) (*callDef, bool) {
+	if n == nil || n.k != kComp || n.name != "Concat" {
+		return nil, false
+	}
+	def := c.lib.calls["Concat"]
+	if def == nil || def.kind != "function" || c.lib.functions["Concat"] == nil {
+		return nil, false
+	}
+	if c.lib.actionOnly["Concat"] && !c.acting {
+		return nil, false
+	}
+	return def, true
+}
+
+func probeChildren(n *node, fn func(*node) probeResult) probeResult {
+	res := probeNone
+	check := func(child *node) bool {
+		if child == nil {
+			return false
 		}
-		if n.name == "Concat" {
-			for _, arg := range n.args {
-				if c.hasActionListBranch(arg, depth+1) {
-					return true
+		res = probeCombine(res, fn(child))
+		return res == probeFound
+	}
+	for _, child := range n.args {
+		if check(child) {
+			return probeFound
+		}
+	}
+	for _, entry := range n.mapped {
+		if check(entry.value) {
+			return probeFound
+		}
+	}
+	for _, entry := range n.entries {
+		if check(entry.value) {
+			return probeFound
+		}
+	}
+	if check(n.a) || check(n.b) || check(n.c) {
+		return probeFound
+	}
+	return res
+}
+
+func (c *evalContext) probeAST(root *node, mode actionProbeMode) probeResult {
+	if root == nil {
+		return probeNone
+	}
+	if mode == probeSubmit && (c.noSubmit || len(c.lib.submitActions) == 0) {
+		return probeNone
+	}
+	evalCtx := c.withFaults()
+	if evalCtx.faults.probeMemo == nil {
+		evalCtx.faults.probeMemo = map[actionProbeKey]probeResult{}
+	}
+	active := map[actionProbeKey]bool{}
+
+	var visit func(n *node, m actionProbeMode, depth int) probeResult
+	visit = func(n *node, m actionProbeMode, depth int) probeResult {
+		if n == nil {
+			return probeNone
+		}
+		key := actionProbeKey{node: n, mode: m}
+		if cached, ok := evalCtx.faults.probeMemo[key]; ok {
+			return cached
+		}
+		if depth > maxActionProbeDepth || active[key] {
+			return probeLimit
+		}
+		if m == probeSubmit {
+			if evalCtx.faults.submitProbeWork >= maxActionProbeWork {
+				return probeLimit
+			}
+			evalCtx.faults.submitProbeWork++
+		} else {
+			if evalCtx.faults.probeWork >= maxActionProbeWork {
+				return probeLimit
+			}
+			if evalCtx.budget != nil {
+				if *evalCtx.budget <= 0 {
+					return probeLimit
+				}
+				*evalCtx.budget--
+			}
+			evalCtx.faults.probeWork++
+		}
+		active[key] = true
+		defer delete(active, key)
+
+		res := probeNone
+		switch m {
+		case probeSubmit:
+			if n.k == kComp && evalCtx.lib.submitActions[n.name] {
+				res = probeFound
+				break
+			}
+			res = probeChildren(n, func(child *node) probeResult {
+				return visit(child, probeSubmit, depth+1)
+			})
+		case probeItem:
+			switch n.k {
+			case kComp:
+				if n.name == "Action" {
+					if len(n.args) == 1 {
+						res = visit(n.args[0], probeList, depth+1)
+					}
+				} else if evalCtx.lib.submitActions[n.name] {
+					if len(n.args) == 1 {
+						res = visit(n.args[0], probeItem, depth+1)
+					}
+				} else if def := evalCtx.lib.calls[n.name]; def != nil && def.kind == "action" {
+					if !def.builtin || evalCtx.validBuiltinActionShape(n) {
+						res = probeFound
+					}
+				}
+			case kTernary:
+				res = visit(n.b, probeItem, depth+1)
+				if res != probeFound {
+					res = probeCombine(res, visit(n.c, probeItem, depth+1))
+				}
+			case kBinOp:
+				if n.name == "&&" {
+					res = visit(n.b, probeItem, depth+1)
+				}
+			}
+		case probeList:
+			switch n.k {
+			case kArr:
+				for _, item := range n.args {
+					res = probeCombine(res, visit(item, probeItem, depth+1))
+					if res == probeFound {
+						break
+					}
+				}
+			case kTernary:
+				res = visit(n.b, probeList, depth+1)
+				if res != probeFound {
+					res = probeCombine(res, visit(n.c, probeList, depth+1))
+				}
+			case kComp:
+				if n.name == "Each" && len(n.args) == 3 && eachVarName(n.args[1]) != "" && !definitelyNotArray(n.args[0]) {
+					res = visit(n.args[2], probeItem, depth+1)
+				} else if def, ok := evalCtx.isActionConcat(n); ok && len(n.args) == len(def.params) {
+					for _, arg := range n.args {
+						res = probeCombine(res, visit(arg, probeList, depth+1))
+						if res == probeFound {
+							break
+						}
+					}
 				}
 			}
 		}
-	}
-	return false
-}
-
-func (c *evalContext) containsSubmitNode(n *node) bool {
-	found := false
-	walkAST(n, func(cur *node) {
-		if !found && cur.k == kComp && c.lib.submitActions[cur.name] {
-			found = true
+		if res != probeLimit {
+			evalCtx.faults.probeMemo[key] = res
 		}
-	})
-	return found
+		return res
+	}
+	return visit(root, mode, 0)
 }
 
-func containsSubmitPlan(value any) bool {
+func (c *evalContext) probeSubmitFailClosed(n *node) bool {
+	if c.noSubmit || len(c.lib.submitActions) == 0 {
+		return false
+	}
+	return c.probeAST(n, probeSubmit) != probeNone
+}
+
+func (c *evalContext) probeSubmitValue(value any) probeResult {
+	if c.noSubmit || len(c.lib.submitActions) == 0 {
+		return probeNone
+	}
 	switch v := value.(type) {
 	case *ActionPlan:
-		return v != nil && (v.Submit || v.Invalid)
+		if v != nil && (v.Submit || v.Invalid) {
+			return probeFound
+		}
+		return probeNone
 	case []any:
-		for _, item := range v {
-			if containsSubmitPlan(item) {
-				return true
-			}
+		if len(v) == 0 {
+			return probeNone
 		}
+	case *Object:
+		if v == nil || len(v.Keys) == 0 {
+			return probeNone
+		}
+	case *Element:
+		if v == nil || v.Props == nil || len(v.Props.Keys) == 0 {
+			return probeNone
+		}
+	default:
+		return probeNone
 	}
-	return false
-}
-
-func (c *evalContext) resolveBranch(n *node, otherValid func(*node) bool) (branch *node, optional bool, stmt string, failed bool) {
-	cur := n
-	stmt = c.statement
-	for cur != nil && cur.k == kTernary {
-		if c.depth+1 > maxEvalDepth {
-			c.recordFailure()
-			if c.faults != nil {
-				c.faults.aborted++
-			}
-			return nil, false, stmt, true
-		}
-		if c.budget != nil {
-			if *c.budget <= 0 {
-				c.recordFailure()
-				if c.faults != nil {
-					c.faults.aborted++
-				}
-				return nil, false, stmt, true
-			}
-			*c.budget--
-		}
-		if cur.statement != "" {
-			stmt = cur.statement
-		}
-		c.depth++
-		prevStmt := c.statement
-		c.statement = stmt
-		before := c.faults.hard()
-		cond := c.evaluate(cur.a, false)
-		c.statement = prevStmt
-		c.depth--
-		if c.faults.hard() > before {
-			return nil, false, stmt, true
-		}
-		if truthy(cond) {
-			if otherValid(cur.c) {
-				optional = true
-			}
-			cur = cur.b
-		} else {
-			if otherValid(cur.b) {
-				optional = true
-			}
-			cur = cur.c
-		}
-	}
-	return cur, optional, stmt, false
-}
-
-func (c *evalContext) evalActionItem(itemNode *node) (*ActionPlan, bool, bool) {
 	evalCtx := c.withFaults()
-	branch, optional, stmt, failed := evalCtx.resolveBranch(itemNode, func(other *node) bool {
-		return evalCtx.hasActionBranch(other, 0)
-	})
-	if failed || branch == nil {
-		return nil, false, true
-	}
-	if optional && (branch.k == kNull || isExplicitEmptyAction(branch)) {
-		return nil, true, false
-	}
-	if branch.k == kBinOp && branch.name == "&&" && evalCtx.hasActionBranch(branch.b, 0) {
-		prevStmt := evalCtx.statement
-		evalCtx.statement = stmt
-		if branch.statement != "" {
-			evalCtx.statement = branch.statement
+	seenSlice := map[sliceVisitKey]uint8{}
+	seenObj := map[*Object]uint8{}
+	seenEl := map[*Element]uint8{}
+	var walk func(cur any, depth int) probeResult
+	walk = func(cur any, depth int) probeResult {
+		if depth > maxActionProbeDepth {
+			return probeLimit
 		}
-		before := evalCtx.faults.hard()
-		left := evalCtx.evaluate(branch.a, false)
-		nextStmt := evalCtx.statement
-		evalCtx.statement = prevStmt
-		if evalCtx.faults.hard() > before {
-			return nil, false, true
+		if evalCtx.faults.submitProbeWork >= maxActionProbeWork {
+			return probeLimit
 		}
-		if !truthy(left) {
-			return nil, true, false
+		evalCtx.faults.submitProbeWork++
+		switch v := cur.(type) {
+		case *ActionPlan:
+			if v != nil && (v.Submit || v.Invalid) {
+				return probeFound
+			}
+			return probeNone
+		case []any:
+			if len(v) == 0 {
+				return probeNone
+			}
+			key := sliceVisitKey{ptr: reflect.ValueOf(v).Pointer(), len: len(v)}
+			switch seenSlice[key] {
+			case visitActive:
+				return probeLimit
+			case visitDone:
+				return probeNone
+			}
+			seenSlice[key] = visitActive
+			res := probeNone
+			for _, item := range v {
+				res = probeCombine(res, walk(item, depth+1))
+				if res == probeFound {
+					delete(seenSlice, key)
+					return probeFound
+				}
+			}
+			if res == probeNone {
+				seenSlice[key] = visitDone
+			} else {
+				delete(seenSlice, key)
+			}
+			return res
+		case *Object:
+			if v == nil || len(v.Keys) == 0 {
+				return probeNone
+			}
+			switch seenObj[v] {
+			case visitActive:
+				return probeLimit
+			case visitDone:
+				return probeNone
+			}
+			seenObj[v] = visitActive
+			res := probeNone
+			for _, k := range v.Keys {
+				res = probeCombine(res, walk(v.Values[k], depth+1))
+				if res == probeFound {
+					delete(seenObj, v)
+					return probeFound
+				}
+			}
+			if res == probeNone {
+				seenObj[v] = visitDone
+			} else {
+				delete(seenObj, v)
+			}
+			return res
+		case *Element:
+			if v == nil || v.Props == nil || len(v.Props.Keys) == 0 {
+				return probeNone
+			}
+			switch seenEl[v] {
+			case visitActive:
+				return probeLimit
+			case visitDone:
+				return probeNone
+			}
+			seenEl[v] = visitActive
+			res := walk(v.Props, depth+1)
+			if res == probeNone {
+				seenEl[v] = visitDone
+			} else {
+				delete(seenEl, v)
+			}
+			return res
 		}
-		nextCtx := *evalCtx
-		nextCtx.statement = nextStmt
-		return nextCtx.evalActionItem(branch.b)
+		return probeNone
 	}
-	prevStmt := evalCtx.statement
-	evalCtx.statement = stmt
-	before := evalCtx.faults.hard()
-	val := evalCtx.evaluate(branch, false)
-	evalCtx.statement = prevStmt
-	if evalCtx.faults.hard() > before {
-		if p, ok := val.(*ActionPlan); ok && p != nil {
-			return p, false, true
+	return walk(value, 0)
+}
+
+func (c *evalContext) checkExtraArgsForSubmit(extras []*node, hasSubmit *bool) {
+	if *hasSubmit || c.noSubmit || len(c.lib.submitActions) == 0 {
+		return
+	}
+	for _, extra := range extras {
+		switch c.probeAST(extra, probeSubmit) {
+		case probeFound:
+			beforeActionHard := c.faults.actionHard()
+			extraVal := c.evaluate(extra, false)
+			if c.faults.actionHard() > beforeActionHard || c.probeSubmitValue(extraVal) != probeNone {
+				*hasSubmit = true
+				return
+			}
+		case probeLimit:
+			*hasSubmit = true
+			return
 		}
-		return nil, false, true
 	}
-	p, ok := val.(*ActionPlan)
-	if !ok || p == nil {
-		return nil, false, true
+}
+
+type actionItemResult struct {
+	plan          *ActionPlan
+	skipped       bool
+	skipKind      actionSkipKind
+	skipCandidate actionSkipKind
+	malformed     bool
+	submit        bool
+	invalid       bool
+	reported      bool
+}
+
+type actionListResult struct {
+	steps         []ActionStep
+	submit        bool
+	invalid       bool
+	malformed     bool
+	hasActionPath bool
+	notAList      bool
+}
+
+func (r *actionListResult) mergePlan(p *ActionPlan) {
+	if p == nil {
+		return
 	}
-	return p, false, p.malformed || p.empty
+	r.steps = append(r.steps, p.Steps...)
+	if p.Submit {
+		r.submit = true
+	}
+	if p.Invalid {
+		r.invalid = true
+	}
+}
+
+func (r *actionListResult) mergeItem(item actionItemResult) {
+	if item.submit {
+		r.submit = true
+	}
+	if item.invalid {
+		r.invalid = true
+	}
+	if item.malformed {
+		r.malformed = true
+	}
+	if item.skipped {
+		if !item.malformed {
+			r.hasActionPath = true
+		}
+		return
+	}
+	if item.skipCandidate != skipNone {
+		r.malformed = true
+	}
+	if item.plan != nil {
+		r.mergePlan(item.plan)
+		if !item.malformed && item.skipCandidate == skipNone {
+			r.hasActionPath = true
+		}
+	}
+}
+
+func (r *actionListResult) mergeList(sub actionListResult) {
+	r.steps = append(r.steps, sub.steps...)
+	if sub.submit {
+		r.submit = true
+	}
+	if sub.invalid {
+		r.invalid = true
+	}
+	if sub.malformed {
+		r.malformed = true
+	}
+	if sub.hasActionPath {
+		r.hasActionPath = true
+	}
+}
+
+type condOutcome struct {
+	ok        bool
+	truthy    bool
+	actionErr bool
+	reported  bool
+	submit    bool
+}
+
+func (c *evalContext) evalActionCond(condNode, guarded *node) condOutcome {
+	beforeHard := c.faults.hard()
+	beforeActionHard := c.faults.actionHard()
+	beforeReported := c.faults.reported
+	val := c.evaluate(condNode, false)
+	hardErr := c.faults.hard() > beforeHard
+	actionErr := c.faults.actionHard() > beforeActionHard
+	reported := c.faults.reported > beforeReported
+	if hardErr {
+		return condOutcome{
+			actionErr: true,
+			reported:  reported,
+			submit:    c.probeSubmitFailClosed(guarded),
+		}
+	}
+	if actionErr && c.probeSubmitFailClosed(guarded) {
+		return condOutcome{
+			actionErr: true,
+			reported:  reported,
+			submit:    true,
+		}
+	}
+	return condOutcome{
+		ok:        true,
+		truthy:    truthy(val),
+		actionErr: actionErr,
+		reported:  reported,
+	}
+}
+
+func (c *evalContext) markSubmitOnAbort(nodes []*node, res *actionListResult) {
+	if res.submit {
+		return
+	}
+	for _, rem := range nodes {
+		if c.probeSubmitFailClosed(rem) {
+			res.submit = true
+			res.invalid = true
+			return
+		}
+	}
+}
+
+func (c *evalContext) evalActionItem(n *node, allowAndSkip bool) actionItemResult {
+	if n == nil {
+		return actionItemResult{malformed: true}
+	}
+	evalCtx := c.withFaults()
+	switch n.k {
+	case kNull:
+		prevStmt, ok := evalCtx.stepNode(n)
+		if !ok {
+			return actionItemResult{malformed: true}
+		}
+		evalCtx.leaveNode(prevStmt)
+		return actionItemResult{skipCandidate: skipNull}
+	case kTernary:
+		prevStmt, ok := evalCtx.stepNode(n)
+		if !ok {
+			sub := evalCtx.probeSubmitFailClosed(n)
+			return actionItemResult{malformed: true, submit: sub, invalid: sub}
+		}
+		defer evalCtx.leaveNode(prevStmt)
+		cond := evalCtx.evalActionCond(n.a, n)
+		if !cond.ok {
+			return actionItemResult{malformed: true, submit: cond.submit, invalid: cond.submit, reported: cond.reported}
+		}
+		chosen, other := n.c, n.b
+		if cond.truthy {
+			chosen, other = n.b, n.c
+		}
+		res := evalCtx.evalActionItem(chosen, allowAndSkip)
+		if cond.actionErr {
+			res.malformed = true
+			if cond.reported {
+				res.reported = true
+			}
+		}
+		if res.skipCandidate != skipNone && !res.malformed {
+			switch evalCtx.probeAST(other, probeItem) {
+			case probeFound:
+				res.skipped = true
+				res.skipKind = res.skipCandidate
+				res.skipCandidate = skipNone
+			case probeLimit:
+				evalCtx.recordAbort()
+				res.malformed = true
+				res.skipCandidate = skipNone
+			}
+		}
+		return res
+	case kBinOp:
+		if allowAndSkip && n.name == "&&" {
+			probe := evalCtx.probeAST(n.b, probeItem)
+			if probe == probeLimit {
+				evalCtx.recordAbort()
+				sub := evalCtx.probeSubmitFailClosed(n)
+				return actionItemResult{malformed: true, submit: sub, invalid: sub}
+			}
+			if probe == probeFound {
+				prevStmt, ok := evalCtx.stepNode(n)
+				if !ok {
+					sub := evalCtx.probeSubmitFailClosed(n)
+					return actionItemResult{malformed: true, submit: sub, invalid: sub}
+				}
+				defer evalCtx.leaveNode(prevStmt)
+				cond := evalCtx.evalActionCond(n.a, n.b)
+				if !cond.ok {
+					return actionItemResult{malformed: true, submit: cond.submit, invalid: cond.submit, reported: cond.reported}
+				}
+				if !cond.truthy {
+					return actionItemResult{skipped: !cond.actionErr, malformed: cond.actionErr, reported: cond.reported}
+				}
+				res := evalCtx.evalActionItem(n.b, allowAndSkip)
+				if cond.actionErr {
+					res.malformed = true
+					if cond.reported {
+						res.reported = true
+					}
+				}
+				return res
+			}
+		}
+	case kComp:
+		if isExplicitEmptyAction(n) {
+			prevStmt, ok := evalCtx.stepNode(n)
+			if !ok {
+				return actionItemResult{malformed: true}
+			}
+			evalCtx.leaveNode(prevStmt)
+			return actionItemResult{skipCandidate: skipEmptyAction}
+		}
+	}
+	beforeActionHard := evalCtx.faults.actionHard()
+	beforeReported := evalCtx.faults.reported
+	beforeAborted := evalCtx.faults.aborted
+	val := evalCtx.evaluate(n, false)
+	actionErr := evalCtx.faults.actionHard() > beforeActionHard
+	reported := evalCtx.faults.reported > beforeReported
+	aborted := evalCtx.faults.aborted > beforeAborted
+	if p, ok := val.(*ActionPlan); ok && p != nil {
+		res := actionItemResult{
+			plan:      p,
+			malformed: actionErr || p.malformed || p.empty,
+			submit:    p.Submit,
+			invalid:   p.Invalid,
+			reported:  reported,
+		}
+		if (aborted || actionErr) && !res.submit && evalCtx.probeSubmitFailClosed(n) {
+			res.submit = true
+			res.invalid = true
+		}
+		return res
+	}
+	res := actionItemResult{malformed: true, reported: reported}
+	if evalCtx.probeSubmitValue(val) != probeNone || ((aborted || actionErr) && evalCtx.probeSubmitFailClosed(n)) {
+		res.submit = true
+		res.invalid = true
+	}
+	return res
+}
+
+func (c *evalContext) evalActionList(n *node) actionListResult {
+	if n == nil {
+		return actionListResult{malformed: true, notAList: true}
+	}
+	evalCtx := c.withFaults()
+	switch n.k {
+	case kTernary:
+		prevStmt, ok := evalCtx.stepNode(n)
+		if !ok {
+			sub := evalCtx.probeSubmitFailClosed(n)
+			return actionListResult{malformed: true, submit: sub, invalid: sub, notAList: true}
+		}
+		defer evalCtx.leaveNode(prevStmt)
+		cond := evalCtx.evalActionCond(n.a, n)
+		if !cond.ok {
+			return actionListResult{malformed: true, submit: cond.submit, invalid: cond.submit, notAList: true}
+		}
+		chosen, other := n.c, n.b
+		if cond.truthy {
+			chosen, other = n.b, n.c
+		}
+		res := evalCtx.evalActionList(chosen)
+		if cond.actionErr {
+			res.malformed = true
+		}
+		if !res.hasActionPath && !res.malformed && !res.notAList {
+			switch evalCtx.probeAST(other, probeList) {
+			case probeFound:
+				res.hasActionPath = true
+			case probeLimit:
+				evalCtx.recordAbort()
+				res.malformed = true
+			}
+		}
+		return res
+	case kArr:
+		prevStmt, ok := evalCtx.stepNode(n)
+		if !ok {
+			sub := evalCtx.probeSubmitFailClosed(n)
+			return actionListResult{malformed: true, submit: sub, invalid: sub, notAList: true}
+		}
+		defer evalCtx.leaveNode(prevStmt)
+		var res actionListResult
+		for i, itemNode := range n.args {
+			beforeAborted := evalCtx.faults.aborted
+			item := evalCtx.evalActionItem(itemNode, true)
+			res.mergeItem(item)
+			if evalCtx.faults.aborted > beforeAborted {
+				evalCtx.markSubmitOnAbort(n.args[i+1:], &res)
+				break
+			}
+		}
+		return res
+	case kComp:
+		if n.name == "Each" {
+			return evalCtx.evalActionEach(n)
+		}
+		if def, ok := evalCtx.isActionConcat(n); ok {
+			return evalCtx.evalActionConcat(n, def)
+		}
+	}
+	beforeActionHard := evalCtx.faults.actionHard()
+	beforeAborted := evalCtx.faults.aborted
+	raw := evalCtx.evaluate(n, false)
+	actionErr := evalCtx.faults.actionHard() > beforeActionHard
+	aborted := evalCtx.faults.aborted > beforeAborted
+	var res actionListResult
+	if actionErr {
+		res.malformed = true
+	}
+	if list, ok := raw.([]any); ok {
+		for _, item := range list {
+			nested, ok := item.(*ActionPlan)
+			if !ok || nested == nil {
+				res.malformed = true
+				if evalCtx.probeSubmitValue(item) != probeNone {
+					res.submit = true
+					res.invalid = true
+				}
+				continue
+			}
+			res.mergePlan(nested)
+			if nested.malformed || nested.empty {
+				res.malformed = true
+			} else {
+				res.hasActionPath = true
+			}
+		}
+	} else {
+		res.malformed = true
+		res.notAList = true
+		if evalCtx.probeSubmitValue(raw) != probeNone {
+			res.submit = true
+			res.invalid = true
+		}
+	}
+	if (aborted || actionErr) && !res.submit && evalCtx.probeSubmitFailClosed(n) {
+		res.submit = true
+		res.invalid = true
+	}
+	return res
+}
+
+func (c *evalContext) evalActionConcat(n *node, def *callDef) actionListResult {
+	prevStmt, ok := c.stepNode(n)
+	if !ok {
+		sub := c.probeSubmitFailClosed(n)
+		return actionListResult{malformed: true, submit: sub, invalid: sub, notAList: true}
+	}
+	defer c.leaveNode(prevStmt)
+	var res actionListResult
+	if len(n.args) != len(def.params) {
+		res.malformed = true
+	}
+	argNodes := make([]*node, 0, len(def.params))
+	if n.hasMap {
+		for _, entry := range n.mapped {
+			argNodes = append(argNodes, entry.value)
+		}
+	} else {
+		limit := min(len(n.args), len(def.params))
+		argNodes = append(argNodes, n.args[:limit]...)
+	}
+	if len(argNodes) < len(def.params) {
+		for i := len(argNodes); i < len(def.params); i++ {
+			if def.params[i].required && !def.params[i].hasDefault {
+				res.notAList = true
+				res.malformed = true
+			}
+		}
+	}
+	for i, argNode := range argNodes {
+		beforeAborted := c.faults.aborted
+		sub := c.evalActionList(argNode)
+		if sub.notAList {
+			res.notAList = true
+			res.malformed = true
+			if sub.submit {
+				res.submit = true
+			}
+			if sub.invalid {
+				res.invalid = true
+			}
+		} else {
+			res.mergeList(sub)
+		}
+		if c.faults.aborted > beforeAborted {
+			c.markSubmitOnAbort(argNodes[i+1:], &res)
+			break
+		}
+	}
+	if res.notAList {
+		res.steps = nil
+	}
+	if len(n.args) > len(def.params) && !res.submit {
+		c.checkExtraArgsForSubmit(n.args[len(def.params):], &res.submit)
+	}
+	return res
+}
+
+func (c *evalContext) evalActionEach(n *node) actionListResult {
+	prevStmt, ok := c.stepNode(n)
+	if !ok {
+		sub := c.probeSubmitFailClosed(n)
+		return actionListResult{malformed: true, submit: sub, invalid: sub}
+	}
+	defer c.leaveNode(prevStmt)
+	var res actionListResult
+	if len(n.args) < 3 {
+		res.malformed = true
+		c.checkExtraArgsForSubmit(n.args, &res.submit)
+		return res
+	}
+	if len(n.args) > 3 {
+		res.malformed = true
+	}
+	name := eachVarName(n.args[1])
+	beforeFailures := c.faults.failures
+	beforeReported := c.faults.reported
+	beforeActionHard := c.faults.actionHard()
+	rawList := c.evaluate(n.args[0], false)
+	propagated := c.propagateFailure("Each", beforeFailures, beforeReported)
+	actionErr := c.faults.actionHard() > beforeActionHard
+	if propagated || actionErr || name == "" {
+		res.malformed = true
+		if c.probeSubmitFailClosed(n.args[2]) {
+			res.submit = true
+			res.invalid = true
+		}
+		if len(n.args) > 3 && !res.submit {
+			c.checkExtraArgsForSubmit(n.args[3:], &res.submit)
+		}
+		return res
+	}
+	list, ok := rawList.([]any)
+	if !ok {
+		res.malformed = true
+		if c.probeSubmitFailClosed(n.args[2]) {
+			res.submit = true
+			res.invalid = true
+		}
+		if len(n.args) > 3 && !res.submit {
+			c.checkExtraArgsForSubmit(n.args[3:], &res.submit)
+		}
+		return res
+	}
+	if len(list) == 0 {
+		switch c.probeAST(n.args[2], probeItem) {
+		case probeFound:
+			res.hasActionPath = true
+		case probeLimit:
+			c.recordAbort()
+			res.malformed = true
+		default:
+			res.malformed = true
+		}
+		if len(n.args) > 3 && !res.submit {
+			c.checkExtraArgsForSubmit(n.args[3:], &res.submit)
+		}
+		return res
+	}
+	for _, item := range list {
+		if c.budget != nil && *c.budget <= 0 {
+			c.recordAbort()
+			res.malformed = true
+			if !res.submit && c.probeSubmitFailClosed(n.args[2]) {
+				res.submit = true
+				res.invalid = true
+			}
+			break
+		}
+		template := n.args[2]
+		if plainData(item) {
+			template = substituteRef(template, name, literalNode(item))
+		}
+		child := *c
+		child.resolveRef = func(ref string) any {
+			if ref == name {
+				return item
+			}
+			return c.resolveRef(ref)
+		}
+		beforeIterAborted := child.faults.aborted
+		itemRes := child.evalActionItem(template, true)
+		res.mergeItem(itemRes)
+		if child.faults.aborted > beforeIterAborted {
+			if !res.submit && c.probeSubmitFailClosed(n.args[2]) {
+				res.submit = true
+				res.invalid = true
+			}
+			break
+		}
+	}
+	if len(n.args) > 3 && !res.submit {
+		c.checkExtraArgsForSubmit(n.args[3:], &res.submit)
+	}
+	return res
 }
 
 func (c *evalContext) submitAction(n *node) *ActionPlan {
@@ -781,37 +1537,40 @@ func (c *evalContext) submitAction(n *node) *ActionPlan {
 		return &ActionPlan{Submit: true, Invalid: true}
 	}
 	evalCtx := c.withFaults()
-	branch, optional, stmt, failed := evalCtx.resolveBranch(n.args[0], func(other *node) bool {
-		return evalCtx.hasActionBranch(other, 0)
-	})
-	if failed {
+	res := evalCtx.evalActionItem(n.args[0], false)
+	if res.invalid {
 		return &ActionPlan{Submit: true, Invalid: true}
 	}
-	if optional && isExplicitEmptyAction(branch) {
-		return &ActionPlan{Submit: true}
-	}
-	prevStmt := evalCtx.statement
-	evalCtx.statement = stmt
-	before := evalCtx.faults.hard()
-	innerVal := evalCtx.evaluate(branch, false)
-	evalCtx.statement = prevStmt
-	if evalCtx.faults.hard() > before {
+	if res.malformed {
+		if !res.reported {
+			c.reportError(fmt.Sprintf("@%s requires a valid action", n.name))
+		}
 		return &ActionPlan{Submit: true, Invalid: true}
 	}
-	inner, ok := innerVal.(*ActionPlan)
-	if !ok || inner == nil {
+	if res.skipped {
+		if res.skipKind == skipEmptyAction {
+			return &ActionPlan{Submit: true}
+		}
 		c.reportError(fmt.Sprintf("@%s requires an action argument", n.name))
 		return &ActionPlan{Submit: true, Invalid: true}
 	}
-	if inner.Invalid {
+	if res.skipCandidate == skipEmptyAction {
+		c.reportError(fmt.Sprintf("@%s requires a valid action", n.name))
 		return &ActionPlan{Submit: true, Invalid: true}
 	}
-	if inner.malformed || inner.empty {
+	if res.plan == nil {
+		c.reportError(fmt.Sprintf("@%s requires an action argument", n.name))
+		return &ActionPlan{Submit: true, Invalid: true}
+	}
+	if res.plan.Invalid {
+		return &ActionPlan{Submit: true, Invalid: true}
+	}
+	if res.plan.malformed || res.plan.empty {
 		c.reportError(fmt.Sprintf("@%s requires a valid action", n.name))
 		return &ActionPlan{Submit: true, Invalid: true}
 	}
 	return &ActionPlan{
-		Steps:  append([]ActionStep(nil), inner.Steps...),
+		Steps:  append([]ActionStep(nil), res.plan.Steps...),
 		Submit: true,
 	}
 }
@@ -834,95 +1593,18 @@ func (c *evalContext) action(n *node) any {
 		if len(n.args) > 1 {
 			plan.malformed = true
 		}
-		branch, optionalEmpty, stmt, failed := evalCtx.resolveBranch(n.args[0], func(other *node) bool {
-			return evalCtx.hasActionListBranch(other, 0)
-		})
-		if failed || branch == nil {
+		res := evalCtx.evalActionList(n.args[0])
+		plan.Steps = res.steps
+		plan.Submit = res.submit
+		plan.Invalid = res.invalid
+		if res.malformed {
 			plan.malformed = true
-		} else if branch.k == kArr {
-			if len(branch.args) == 0 {
-				if !optionalEmpty {
-					plan.empty = true
-				}
-			} else {
-				itemCtx := *evalCtx
-				itemCtx.statement = stmt
-				if branch.statement != "" {
-					itemCtx.statement = branch.statement
-				}
-				for _, itemNode := range branch.args {
-					nested, skipped, bad := itemCtx.evalActionItem(itemNode)
-					if skipped {
-						continue
-					}
-					if bad {
-						plan.malformed = true
-					}
-					if nested != nil {
-						plan.Steps = append(plan.Steps, nested.Steps...)
-						if nested.Submit {
-							plan.Submit = true
-						}
-						if nested.Invalid {
-							plan.Invalid = true
-						}
-					}
-				}
-			}
-		} else {
-			prevStmt := evalCtx.statement
-			evalCtx.statement = stmt
-			before := evalCtx.faults.hard()
-			raw := evalCtx.evaluate(branch, false)
-			evalCtx.statement = prevStmt
-			if evalCtx.faults.hard() > before {
-				plan.malformed = true
-			}
-			if list, ok := raw.([]any); ok {
-				if len(list) == 0 {
-					if !optionalEmpty && !(branch.k == kComp && branch.name == "Each" && len(branch.args) >= 3 && evalCtx.hasActionBranch(branch.args[2], 0)) {
-						plan.empty = true
-					}
-				} else {
-					for _, item := range list {
-						nested, ok := item.(*ActionPlan)
-						if !ok || nested == nil {
-							plan.malformed = true
-							continue
-						}
-						plan.Steps = append(plan.Steps, nested.Steps...)
-						if nested.Submit {
-							plan.Submit = true
-						}
-						if nested.Invalid {
-							plan.Invalid = true
-						}
-						if nested.malformed || nested.empty {
-							plan.malformed = true
-						}
-					}
-				}
-			} else {
-				plan.malformed = true
-				if nested, ok := raw.(*ActionPlan); ok && nested != nil {
-					if nested.Submit {
-						plan.Submit = true
-					}
-					if nested.Invalid {
-						plan.Invalid = true
-					}
-				}
-			}
+		}
+		if !res.hasActionPath && !plan.malformed && len(plan.Steps) == 0 {
+			plan.empty = true
 		}
 		if len(n.args) > 1 && !plan.Submit {
-			for _, extra := range n.args[1:] {
-				if evalCtx.containsSubmitNode(extra) {
-					if extraVal := evalCtx.evaluate(extra, false); containsSubmitPlan(extraVal) {
-						plan.Submit = true
-						break
-					}
-				}
-			}
+			evalCtx.checkExtraArgsForSubmit(n.args[1:], &plan.Submit)
 		}
 		if plan.Submit && (plan.Invalid || plan.malformed || plan.empty) {
 			if !plan.Invalid {
@@ -932,18 +1614,18 @@ func (c *evalContext) action(n *node) any {
 			plan.Steps = nil
 		}
 	case "ToAssistant":
-		beforeFailures := evalCtx.faults.failures
+		beforeActionHard := evalCtx.faults.actionHard()
 		msg := stringOrEmpty(arg(0))
 		ctxVal := orNull(arg(1))
 		plan.Steps = []ActionStep{{Type: "continue_conversation", Message: msg, Context: ctxVal}}
-		if len(n.args) < 1 || len(n.args) > 2 || evalCtx.faults.failures > beforeFailures {
+		if len(n.args) < 1 || len(n.args) > 2 || evalCtx.faults.actionHard() > beforeActionHard {
 			plan.malformed = true
 		}
 	case "OpenUrl":
-		beforeFailures := evalCtx.faults.failures
+		beforeActionHard := evalCtx.faults.actionHard()
 		urlVal := stringOrEmpty(arg(0))
 		plan.Steps = []ActionStep{{Type: "open_url", URL: urlVal}}
-		if len(n.args) != 1 || evalCtx.faults.failures > beforeFailures {
+		if len(n.args) != 1 || evalCtx.faults.actionHard() > beforeActionHard {
 			plan.malformed = true
 		}
 	case "Run":
@@ -991,21 +1673,40 @@ func substituteShared(n *node, name string, value *node, done map[*node]*node) (
 		return previous
 	}
 	defer func() { done[n] = result }()
-	out := *n
 	sub := func(child *node) *node { return substituteShared(child, name, value, done) }
-	subAll := func(list []*node) []*node {
-		next := make([]*node, len(list))
+	subAll := func(list []*node) ([]*node, bool) {
+		var next []*node
 		for i, item := range list {
-			next[i] = sub(item)
+			replaced := sub(item)
+			if replaced != item && next == nil {
+				next = make([]*node, len(list))
+				copy(next[:i], list[:i])
+			}
+			if next != nil {
+				next[i] = replaced
+			}
 		}
-		return next
+		if next == nil {
+			return list, false
+		}
+		return next, true
 	}
-	subEntries := func(list []objEntry) []objEntry {
-		next := make([]objEntry, len(list))
+	subEntries := func(list []objEntry) ([]objEntry, bool) {
+		var next []objEntry
 		for i, entry := range list {
-			next[i] = objEntry{entry.key, sub(entry.value)}
+			replaced := sub(entry.value)
+			if replaced != entry.value && next == nil {
+				next = make([]objEntry, len(list))
+				copy(next[:i], list[:i])
+			}
+			if next != nil {
+				next[i] = objEntry{entry.key, replaced}
+			}
 		}
-		return next
+		if next == nil {
+			return list, false
+		}
+		return next, true
 	}
 	switch n.k {
 	case kRef:
@@ -1015,51 +1716,115 @@ func substituteShared(n *node, name string, value *node, done map[*node]*node) (
 		return n
 	case kMember:
 		object := sub(n.a)
-		if object.k == kObj {
+		if object != nil && object.k == kObj {
 			if at := entryIndex(object.entries, n.name); at >= 0 {
 				return object.entries[at].value
 			}
 		}
+		if object == n.a {
+			return n
+		}
+		out := *n
 		out.a = object
+		return &out
 	case kIndex, kBinOp:
-		out.a, out.b = sub(n.a), sub(n.b)
+		a, b := sub(n.a), sub(n.b)
+		if a == n.a && b == n.b {
+			return n
+		}
+		out := *n
+		out.a, out.b = a, b
+		return &out
 	case kUnaryOp, kAssign:
-		out.a = sub(n.a)
+		a := sub(n.a)
+		if a == n.a {
+			return n
+		}
+		out := *n
+		out.a = a
+		return &out
 	case kTernary:
-		out.a, out.b, out.c = sub(n.a), sub(n.b), sub(n.c)
+		a, b, c := sub(n.a), sub(n.b), sub(n.c)
+		if a == n.a && b == n.b && c == n.c {
+			return n
+		}
+		out := *n
+		out.a, out.b, out.c = a, b, c
+		return &out
 	case kArr:
-		out.args = subAll(n.args)
+		args, changed := subAll(n.args)
+		if !changed {
+			return n
+		}
+		out := *n
+		out.args = args
+		return &out
 	case kObj:
-		out.entries = subEntries(n.entries)
+		entries, changed := subEntries(n.entries)
+		if !changed {
+			return n
+		}
+		out := *n
+		out.entries = entries
+		return &out
 	case kComp:
-		if n.name == "Each" && len(n.args) >= 3 && (n.args[1].k == kRef && n.args[1].name == name || n.args[1].k == kStr && n.args[1].str == name) {
-			out.args = append([]*node{sub(n.args[0])}, n.args[1:]...)
+		if n.name == "Each" && len(n.args) >= 3 && eachVarName(n.args[1]) == name {
+			next0 := sub(n.args[0])
+			if next0 == n.args[0] {
+				return n
+			}
+			out := *n
+			out.args = append([]*node{next0}, n.args[1:]...)
 			return &out
 		}
-		out.args = subAll(n.args)
+		args, argsChanged := subAll(n.args)
+		mapped, mapChanged := n.mapped, false
 		if n.hasMap {
-			out.mapped = subEntries(n.mapped)
+			mapped, mapChanged = subEntries(n.mapped)
 		}
+		if !argsChanged && !mapChanged {
+			return n
+		}
+		out := *n
+		out.args = args
+		if n.hasMap {
+			out.mapped = mapped
+		}
+		return &out
 	default:
 		return n
 	}
-	return &out
 }
 
 func plainData(value any) bool {
+	work := 0
+	return plainDataBounded(value, 0, &work)
+}
+
+func plainDataBounded(value any, depth int, work *int) bool {
+	if depth > maxPlainDataDepth {
+		return false
+	}
+	*work++
+	if *work > maxPlainDataWork {
+		return false
+	}
 	switch v := value.(type) {
 	case nil, string, float64, bool:
 		return true
 	case []any:
 		for _, item := range v {
-			if !plainData(item) {
+			if !plainDataBounded(item, depth+1, work) {
 				return false
 			}
 		}
 		return true
 	case *Object:
+		if v == nil {
+			return true
+		}
 		for _, key := range v.Keys {
-			if !plainData(v.Values[key]) {
+			if !plainDataBounded(v.Values[key], depth+1, work) {
 				return false
 			}
 		}
@@ -1083,13 +1848,7 @@ func (c *evalContext) each(args []*node, withSchema bool) any {
 	if !ok {
 		return []any{}
 	}
-	name := ""
-	switch args[1].k {
-	case kRef:
-		name = args[1].name
-	case kStr:
-		name = args[1].str
-	}
+	name := eachVarName(args[1])
 	if name == "" {
 		return []any{}
 	}
@@ -1208,7 +1967,7 @@ const evaluationBudget = 2_000_000
 
 func (p *Program) context(state StateReader, errors *[]Error) *evalContext {
 	budget := evaluationBudget
-	ctx := &evalContext{lib: p.lib, errors: errors, budget: &budget, faults: &evalFaults{}}
+	ctx := &evalContext{lib: p.lib, errors: errors, budget: &budget, noSubmit: !p.hasSubmit, faults: &evalFaults{}}
 	ctx.getState = func(name string) any {
 		if state != nil {
 			if value, ok := state(name); ok {

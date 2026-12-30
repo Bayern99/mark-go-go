@@ -59,6 +59,7 @@ type Program struct {
 	State      *Object
 	queries    []query
 	mutations  map[string]bool
+	hasSubmit  bool
 }
 
 var (
@@ -323,6 +324,7 @@ func (l *Library) build(statements *statementSet, incomplete bool, partial *part
 	}
 	program.Unresolved = append(program.Unresolved, m.unres...)
 	program.Errors = m.errors
+	program.hasSubmit = m.hasSubmit
 	return program
 }
 
@@ -460,6 +462,7 @@ func (m *materializer) stateDefault(value any, declared *Object) any {
 		ctx := &evalContext{
 			budget:     &budget,
 			lib:        m.lib,
+			noSubmit:   true,
 			faults:     &evalFaults{},
 			getState:   func(name string) any { value, _ := declared.Get(name); return value },
 			resolveRef: func(string) any { return nil },

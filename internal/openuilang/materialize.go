@@ -1,15 +1,18 @@
 package openuilang
 
+import "fmt"
+
 type materializer struct {
 	issueSink
-	syms       map[string]*node
-	unres      []string
-	visited    map[string]bool
-	unreached  map[string]bool
-	memo       map[string]any
-	incomplete bool
-	pending    map[string]bool
-	depth      int
+	syms         map[string]*node
+	unres        []string
+	visited      map[string]bool
+	unreached    map[string]bool
+	memo         map[string]any
+	incomplete   bool
+	pending      map[string]bool
+	depth        int
+	nextFormSite int
 }
 
 const maxMaterializeDepth = 400
@@ -212,12 +215,64 @@ func (m *materializer) mapCallArgs(name string, args []*node, def *callDef) ([]o
 	return mapped, firstFailure, !invalid
 }
 
+func (m *materializer) submitCall(n *node, args []*node, def *callDef) *node {
+	out := *n
+	out.args = args
+	if len(args) == 0 {
+		if !m.partial {
+			m.required("missing-required", n.name, "/action", paramsSignature(n.name, def.params))
+		}
+		return &out
+	}
+	if len(args) > 1 {
+		m.excess(n.name, 1, len(args))
+		return &out
+	}
+	arg := args[0]
+	if arg == nil || arg.k == kNull {
+		if !m.partial {
+			m.required("null-required", n.name, "/action", paramsSignature(n.name, def.params))
+		}
+		return &out
+	}
+	switch arg.k {
+	case kStr:
+		m.mismatch(n.name, "/action", "ActionExpression", "string")
+	case kNum:
+		m.mismatch(n.name, "/action", "ActionExpression", "number")
+	case kBool:
+		m.mismatch(n.name, "/action", "ActionExpression", "boolean")
+	case kArr:
+		m.mismatch(n.name, "/action", "ActionExpression", "array")
+	case kObj:
+		m.mismatch(n.name, "/action", "ActionExpression", "object")
+	case kAssign:
+		m.mismatch(n.name, "/action", "ActionExpression", "binding")
+	case kStateRef:
+		m.mismatch(n.name, "/action", "ActionExpression", "state value")
+	case kBinOp, kUnaryOp:
+		m.mismatch(n.name, "/action", "ActionExpression", "expression")
+	case kComp:
+		if target := m.lib.calls[arg.name]; target != nil {
+			if target.kind != "action" {
+				m.mismatch(n.name, "/action", "ActionExpression", "function @"+arg.name)
+			}
+		} else if _, isComp := m.lib.components[arg.name]; isComp {
+			m.mismatch(n.name, "/action", "ActionExpression", fmt.Sprintf("component %q", arg.name))
+		}
+	}
+	return &out
+}
+
 func (m *materializer) call(n *node, args []*node) *node {
 	out := *n
 	out.args = args
 	def := m.lib.calls[n.name]
 	if def == nil || def.lazy || def.builtin {
 		return &out
+	}
+	if m.lib.submitActions[n.name] {
+		return m.submitCall(n, args, def)
 	}
 	mapped, failure, ok := m.mapCallArgs(n.name, args, def)
 	if ok {
@@ -300,6 +355,10 @@ func (m *materializer) expr(n *node, scoped map[string]bool) *node {
 		out.args = args
 		if params, ok := m.lib.components[n.name]; ok {
 			out.mapped, out.hasMap = nameArgs(args, params), true
+			if n.name == "Form" {
+				m.nextFormSite++
+				out.formSite = m.nextFormSite
+			}
 			return &out
 		}
 		m.unknownComponent(n.name)
@@ -443,6 +502,10 @@ func (m *materializer) component(n *node) any {
 		m.errors[at].Degraded = true
 	}
 	el := &Element{Type: name, Props: props}
+	if name == "Form" {
+		m.nextFormSite++
+		el.formSite = m.nextFormSite
+	}
 	for _, key := range props.Keys {
 		if containsDynamic(props.Values[key]) {
 			el.dynamic = true

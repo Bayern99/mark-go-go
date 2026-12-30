@@ -273,6 +273,9 @@ func (c *evalContext) call(n *node, withSchema bool) any {
 	}
 	if def := c.lib.calls[n.name]; def != nil {
 		if def.kind == "action" {
+			if c.lib.submitActions[n.name] {
+				return c.submitAction(n)
+			}
 			return c.customAction(n, def)
 		}
 		return c.function(n, def)
@@ -308,7 +311,7 @@ func (c *evalContext) call(n *node, withSchema bool) any {
 			}
 		}
 	}
-	return &Element{Type: n.name, StatementID: n.statement, Props: props, dynamic: true}
+	return &Element{Type: n.name, StatementID: n.statement, Props: props, dynamic: true, formSite: n.formSite}
 }
 
 func (c *evalContext) callArgs(n *node, def *callDef) *Object {
@@ -586,6 +589,29 @@ func (c *evalContext) customAction(n *node, def *callDef) any {
 	return &ActionPlan{Steps: []ActionStep{{Type: "custom_action", Name: n.name, Params: params, custom: true}}}
 }
 
+func (c *evalContext) submitAction(n *node) *ActionPlan {
+	if len(n.args) != 1 {
+		c.reportError(fmt.Sprintf("@%s expects 1 action argument", n.name))
+		return &ActionPlan{Submit: true, Invalid: true}
+	}
+	evalCtx := c.withFaults()
+	before := evalCtx.faults.hard()
+	innerVal := evalCtx.evaluate(n.args[0], false)
+	if evalCtx.faults.hard() > before {
+		return &ActionPlan{Submit: true, Invalid: true}
+	}
+	inner, ok := innerVal.(*ActionPlan)
+	if !ok || inner == nil {
+		c.reportError(fmt.Sprintf("@%s requires an action argument", n.name))
+		return &ActionPlan{Submit: true, Invalid: true}
+	}
+	return &ActionPlan{
+		Steps:   append([]ActionStep(nil), inner.Steps...),
+		Submit:  true,
+		Invalid: inner.Invalid,
+	}
+}
+
 func (c *evalContext) action(n *node) any {
 	arg := func(i int) any {
 		if i < len(n.args) {
@@ -600,6 +626,12 @@ func (c *evalContext) action(n *node) any {
 		for _, item := range list {
 			if nested, ok := item.(*ActionPlan); ok {
 				plan.Steps = append(plan.Steps, nested.Steps...)
+				if nested.Submit {
+					plan.Submit = true
+				}
+				if nested.Invalid {
+					plan.Invalid = true
+				}
 			}
 		}
 	case "ToAssistant":
@@ -768,7 +800,7 @@ func (c *evalContext) element(el *Element, inline bool) *Element {
 	if !el.dynamic {
 		return el
 	}
-	out := &Element{Type: el.Type, StatementID: el.StatementID, Props: NewObject(), dynamic: true}
+	out := &Element{Type: el.Type, StatementID: el.StatementID, Props: NewObject(), dynamic: true, formSite: el.formSite}
 	ctx := c
 	if !inline || el.StatementID != "" {
 		scoped := *c

@@ -33,6 +33,7 @@ func NewLibrary(env Environment) (*openuilang.Library, error) {
 		env.Random = rand.Float64
 	}
 	env.register(library)
+	library.RegisterSubmitAction("Submit")
 	return library, nil
 }
 

@@ -24,25 +24,51 @@ const (
 )
 
 type press struct {
-	label, form string
-	action      any
+	label, form, formScope string
+	action                 any
 }
 
 type checkedField struct {
-	name  string
+	key   string
 	rules any
 	value any
 }
 
 type bound struct {
-	r                *Reading
-	name, form, kind string
-	binding          *openuilang.Binding
-	literal          any
+	r                             *Reading
+	name, form, scope, kind, path string
+	binding                       *openuilang.Binding
+	literal                       any
+}
+
+func formIdentity(el *openuilang.Element, path string) string {
+	if el != nil && el.StatementID != "" {
+		return el.StatementID
+	}
+	return path
+}
+
+func formScopeID(el *openuilang.Element, path string) string {
+	id := formIdentity(el, path)
+	site := 0
+	if el != nil {
+		site = el.FormSite()
+	}
+	return id + "\x00" + path + "\x00" + strconv.Itoa(site)
+}
+
+func (r *Reading) fieldScopeFor(path, form string) string {
+	if form == "" {
+		return ""
+	}
+	if scope := r.fieldScope[path]; scope != "" {
+		return scope
+	}
+	return form
 }
 
 func (r *Reading) bind(e *openuilang.Element, p props, prop, path, form string) bound {
-	b := bound{r: r, form: form, kind: e.Type, name: e.StatementID}
+	b := bound{r: r, form: form, scope: r.fieldScopeFor(path, form), kind: e.Type, path: path, name: e.StatementID}
 	if b.name == "" {
 		b.name = p.text("label")
 	}
@@ -55,6 +81,14 @@ func (r *Reading) bind(e *openuilang.Element, p props, prop, path, form string) 
 		b.literal = p.value(prop)
 	}
 	return b
+}
+
+func (b bound) problemKey() string {
+	target := ""
+	if b.binding != nil {
+		target = b.binding.Target
+	}
+	return b.scope + "\x00" + b.path + "\x00" + b.name + "\x00" + target
 }
 
 func (b bound) get() any {
@@ -85,7 +119,7 @@ func (b bound) set(value any) {
 		}
 	}
 	b.r.bumpNotices()
-	delete(b.r.problems, b.form+"\x00"+b.name)
+	delete(b.r.problems, b.problemKey())
 	b.r.changed = true
 	if b.kind != "Timer" && b.r.OnAction != nil {
 		b.r.OnAction()
@@ -102,7 +136,7 @@ func (b bound) required(rules any) bool {
 }
 
 func (b bound) problemFn() func() string {
-	key := b.form + "\x00" + b.name
+	key := b.problemKey()
 	rev := b.r.problemRevision()
 	return func() string {
 		_ = rev.Get()
@@ -113,11 +147,26 @@ func (b bound) problemFn() func() string {
 	}
 }
 
+func (r *Reading) slotProblemFn(slot *slotState, prop, path, form string) func() string {
+	rev := r.problemRevision()
+	return func() string {
+		_ = rev.Get()
+		if form == "" {
+			return ""
+		}
+		e, p := elemProps(slot.val.Get())
+		if e == nil {
+			return ""
+		}
+		return r.problems[r.bind(e, p, prop, path, form).problemKey()]
+	}
+}
+
 func (b bound) left(rules, value any) {
 	if _, ok := rules.(*openuilang.Object); !ok || b.form == "" {
 		return
 	}
-	key := b.form + "\x00" + b.name
+	key := b.problemKey()
 	if problem := openuilang.ValidateField(value, rules); problem != "" {
 		b.r.problems[key] = problem
 	} else {
@@ -132,8 +181,8 @@ func (r *Reading) selectable(text ui.Element, pressable int) ui.Element {
 	return text.Selectable()
 }
 
-func (r *Reading) press(label, form string, action any) {
-	r.presses = append(r.presses, press{label, form, action})
+func (r *Reading) press(label, form, formScope string, action any) {
+	r.presses = append(r.presses, press{label, form, formScope, action})
 	if r.OnAction != nil {
 		r.OnAction()
 	}
@@ -153,98 +202,153 @@ func sends(action any) bool {
 	return false
 }
 
-func (r *Reading) collectFormFields(targetForm string) []checkedField {
-	if r.surface == nil || r.surface.tree == nil || targetForm == "" {
-		return nil
+func walkFormTree(root *openuilang.Element, visit func(v *openuilang.Element, p props, path, form, scope string)) {
+	if root == nil {
+		return
 	}
-	var out []checkedField
-	var walk func(value any, path, form string, depth int)
-	walk = func(value any, path, form string, depth int) {
+	var walk func(value any, path, form, scope string, inList bool, depth int)
+	walk = func(value any, path, form, scope string, inList bool, depth int) {
 		if depth > maxStatementDepth {
 			return
 		}
 		switch v := value.(type) {
 		case []any:
 			for i, item := range flatten(v, nil) {
-				walk(item, path+"/"+strconv.Itoa(i), form, depth+1)
+				walk(item, path+"/"+strconv.Itoa(i), form, scope, false, depth+1)
 			}
 		case *openuilang.Element:
 			if v == nil {
 				return
 			}
 			p := props{v.Props}
-			nextForm := form
+			visit(v, p, path, form, scope)
+			nextForm, nextScope := form, scope
 			if v.Type == "Form" {
-				nextForm = v.StatementID
-				if nextForm == "" {
-					nextForm = path
-				}
-			}
-			if form == targetForm {
-				switch v.Type {
-				case "Input", "TextArea", "Select", "RadioGroup", "DatePicker":
-					rules := p.value("rules")
-					if spec, ok := rules.(*openuilang.Object); ok && len(spec.Keys) > 0 {
-						b := r.bind(v, p, "value", path, form)
-						val := b.get()
-						if v.Type == "Select" || v.Type == "RadioGroup" || v.Type == "DatePicker" {
-							val = words(val)
-						}
-						out = append(out, checkedField{name: b.name, rules: rules, value: val})
-					}
-				case "Checkbox":
-					rules := p.value("rules")
-					if spec, ok := rules.(*openuilang.Object); ok && len(spec.Keys) > 0 {
-						b := r.bind(v, p, "checked", path, form)
-						var held any = ""
-						if b.get() == true {
-							held = true
-						}
-						out = append(out, checkedField{name: b.name, rules: rules, value: held})
-					}
-				}
+				nextForm = formIdentity(v, path)
+				nextScope = formScopeID(v, path)
 			}
 			switch v.Type {
 			case "Flashcard":
-				walk(p.value("front"), path+"/front", nextForm, depth+1)
-				walk(p.value("back"), path+"/back", nextForm, depth+1)
+				for _, side := range []string{"front", "back"} {
+					for i, item := range flatten(p.value(side), nil) {
+						walk(item, path+"/"+side+"/"+strconv.Itoa(i), nextForm, nextScope, false, depth+1)
+					}
+				}
 			case "Popover":
-				walk(p.value("trigger"), path+"/trigger", nextForm, depth+1)
-				walk(p.value("content"), path+"/content", nextForm, depth+1)
+				for _, part := range []string{"trigger", "content"} {
+					for i, item := range flatten(p.value(part), nil) {
+						walk(item, path+"/"+part+"/"+strconv.Itoa(i), nextForm, nextScope, false, depth+1)
+					}
+				}
 			case "List":
 				for i, item := range flatten(p.value("items"), nil) {
-					walk(item, path+"/"+strconv.Itoa(i), nextForm, depth+1)
+					walk(item, path+"/"+strconv.Itoa(i), nextForm, nextScope, true, depth+1)
+				}
+			case "ListItem":
+				base := path
+				if !inList {
+					base += "/0"
+				}
+				for i, item := range flatten(p.value("children"), nil) {
+					walk(item, base+"/"+strconv.Itoa(i), nextForm, nextScope, false, depth+1)
 				}
 			case "Table":
 				list, _ := p.value("rows").([]any)
 				for rowIdx, row := range list {
 					if cells, ok := row.([]any); ok {
 						for colIdx, cell := range cells {
-							walk(cell, path+"/"+strconv.Itoa(rowIdx)+"/"+strconv.Itoa(colIdx), form, depth+1)
+							walk(cell, path+"/"+strconv.Itoa(rowIdx)+"/"+strconv.Itoa(colIdx), nextForm, nextScope, false, depth+1)
 						}
+					}
+				}
+			case "Text":
+				if run, ok := p.value("text").([]any); ok {
+					for i, part := range flatten(run, nil) {
+						walk(part, path+"/"+strconv.Itoa(i), nextForm, nextScope, false, depth+1)
 					}
 				}
 			default:
 				if children := p.value("children"); children != nil {
 					for i, item := range flatten(children, nil) {
-						walk(item, path+"/"+strconv.Itoa(i), nextForm, depth+1)
+						walk(item, path+"/"+strconv.Itoa(i), nextForm, nextScope, false, depth+1)
 					}
 				}
 			}
 		}
 	}
-	walk(r.surface.tree, "root", "", 0)
+	walk(root, "root", "", "", false, 0)
+}
+
+func (r *Reading) indexFormScopes() {
+	r.fieldScope = map[string]string{}
+	if r.surface == nil || r.surface.tree == nil {
+		return
+	}
+	walkFormTree(r.surface.tree, func(_ *openuilang.Element, _ props, path, _, scope string) {
+		if scope != "" {
+			r.fieldScope[path] = scope
+		}
+	})
+}
+
+func (r *Reading) collectFormFields(targetForm, targetScope string) []checkedField {
+	if r.surface == nil || r.surface.tree == nil || (targetForm == "" && targetScope == "") {
+		return nil
+	}
+	var out []checkedField
+	walkFormTree(r.surface.tree, func(v *openuilang.Element, p props, path, form, scope string) {
+		if form == "" {
+			return
+		}
+		if targetScope != "" {
+			if scope != targetScope {
+				return
+			}
+		} else if form != targetForm {
+			return
+		}
+		switch v.Type {
+		case "Input", "TextArea", "Select", "RadioGroup", "DatePicker":
+			rules := p.value("rules")
+			if spec, ok := rules.(*openuilang.Object); ok && len(spec.Keys) > 0 {
+				b := r.bind(v, p, "value", path, form)
+				b.scope = scope
+				val := b.get()
+				if v.Type == "Select" || v.Type == "RadioGroup" || v.Type == "DatePicker" {
+					val = words(val)
+				}
+				out = append(out, checkedField{key: b.problemKey(), rules: rules, value: val})
+			}
+		case "Checkbox":
+			rules := p.value("rules")
+			if spec, ok := rules.(*openuilang.Object); ok && len(spec.Keys) > 0 {
+				b := r.bind(v, p, "checked", path, form)
+				b.scope = scope
+				var held any = ""
+				if b.get() == true {
+					held = true
+				}
+				out = append(out, checkedField{key: b.problemKey(), rules: rules, value: held})
+			}
+		}
+	})
 	return out
 }
 
-func (r *Reading) valid(form string) bool {
-	ok := true
-	for _, field := range r.collectFormFields(form) {
-		key := form + "\x00" + field.name
-		if problem := openuilang.ValidateField(field.value, field.rules); problem != "" {
-			r.problems[key], ok = problem, false
-		} else {
+func (r *Reading) valid(form, scope string) bool {
+	if scope == "" {
+		scope = form
+	}
+	prefix := scope + "\x00"
+	for key := range r.problems {
+		if strings.HasPrefix(key, prefix) {
 			delete(r.problems, key)
+		}
+	}
+	ok := true
+	for _, field := range r.collectFormFields(form, scope) {
+		if problem := openuilang.ValidateField(field.value, field.rules); problem != "" {
+			r.problems[field.key], ok = problem, false
 		}
 	}
 	return ok
@@ -269,12 +373,23 @@ func (r *Reading) settle() {
 	presses := r.presses
 	r.presses = nil
 	for _, press := range presses {
-		if press.form != "" && sends(press.action) && !r.valid(press.form) {
+		plan, hasPlan := press.action.(*openuilang.ActionPlan)
+		if hasPlan && plan.Invalid {
+			continue
+		}
+		if hasPlan && plan.Submit {
+			if press.form == "" {
+				continue
+			}
+			if !r.valid(press.form, press.formScope) {
+				r.changed = true
+				continue
+			}
+		} else if press.form != "" && sends(press.action) && !r.valid(press.form, press.formScope) {
 			r.changed = true
 			continue
 		}
-		plan, ok := press.action.(*openuilang.ActionPlan)
-		if !ok {
+		if !hasPlan {
 			continue
 		}
 		for _, event := range r.surface.Session.Trigger(press.label, press.form, plan) {
@@ -469,7 +584,7 @@ func (r *Reading) button(p props, at place) {
 	action := p.value("action")
 	button.OnClick(func() {
 		if !disabled {
-			r.press(label, at.form, action)
+			r.press(label, at.form, at.formScope, action)
 		}
 	})
 }
@@ -514,7 +629,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			button.Children(func() { r.glyph(p.text("icon"), portrait.IconSizes.L*r.fonts.Scale, iconInk) })
 			action := p.value("action")
 			button.OnClick(func() {
-				r.press(label, at.form, action)
+				r.press(label, at.form, at.formScope, action)
 			})
 		})
 	case "Pressable":
@@ -550,7 +665,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			tile.OnClick(func() {
 				_, p := elemProps(slot.val.Peek())
 				if act, ok := p.value("action").(*openuilang.ActionPlan); ok {
-					r.press("", at.form, act)
+					r.press("", at.form, at.formScope, act)
 				}
 			})
 		}
@@ -567,12 +682,9 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			r.spanSlots(slot, depth, inner, func() float32 { return groupGap }, func() bool { return true }, treatment{})
 		})
 	case "Form":
-		formID := initEl.StatementID
-		if formID == "" {
-			formID = path
-		}
+		formID := formIdentity(initEl, path)
 		inner := at
-		inner.row, inner.nested, inner.form = false, true, formID
+		inner.row, inner.nested, inner.form, inner.formScope = false, true, formID, formScopeID(initEl, path)
 		ui.Column().Key(path).Style(s.MinWidth(0), s.Align(s.Stretch)).Role(ui.RoleGroup).Children(func() {
 			if slot.static {
 				r.stack(initP.value("children"), path, depth, inner, 16, false)
@@ -584,7 +696,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		field := r.bind(initEl, initP, "value", path, at.form)
 		numeric := initP.text("type") == "number"
 		required := field.required(initP.value("rules"))
-		problemFn := field.problemFn()
+		problemFn := r.slotProblemFn(slot, "value", path, at.form)
 		initialText := words(field.get())
 		if state.textSig == nil {
 			state.text, state.shown = initialText, initialText
@@ -661,7 +773,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 	case "TextArea":
 		field := r.bind(initEl, initP, "value", path, at.form)
 		required := field.required(initP.value("rules"))
-		problemFn := field.problemFn()
+		problemFn := r.slotProblemFn(slot, "value", path, at.form)
 		initialText := words(field.get())
 		if state.textSig == nil {
 			state.text, state.shown = initialText, initialText
@@ -725,7 +837,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		field := r.bind(initEl, initP, "value", path, at.form)
 		value := words(field.get())
 		required := field.required(initP.value("rules"))
-		problemFn := field.problemFn()
+		problemFn := r.slotProblemFn(slot, "value", path, at.form)
 		options := choices(initP.value("options"))
 		if state.textSig == nil {
 			state.text = value
@@ -849,7 +961,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		field := r.bind(initEl, initP, "checked", path, at.form)
 		checked := field.get() == true
 		required := field.required(initP.value("rules"))
-		problemFn := field.problemFn()
+		problemFn := r.slotProblemFn(slot, "checked", path, at.form)
 		if state.boolSig == nil {
 			state.expanded = checked
 			state.boolSig = ui.NewSignal(checked)
@@ -1153,7 +1265,7 @@ func (r *Reading) radiosSlot(slot *slotState, path, form string, state *componen
 	field := r.bind(initEl, initP, "value", path, form)
 	value := words(field.get())
 	required := field.required(initP.value("rules"))
-	problemFn := field.problemFn()
+	problemFn := r.slotProblemFn(slot, "value", path, form)
 	options := choices(initP.value("options"))
 	variant := initP.text("variant")
 	if state.textSig == nil {

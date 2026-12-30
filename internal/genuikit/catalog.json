@@ -844,7 +844,7 @@
    },
    "Form": {
     "type": "object",
-    "description": "Groups fields; an action that sends from inside first checks every field's rules",
+    "description": "Groups fields; @Submit(action) inside checks each field's rules before running action",
     "properties": {
      "children": {}
     },
@@ -1253,6 +1253,22 @@
     "required": [
      "when"
     ]
+   }
+  },
+  "actions": {
+   "Submit": {
+    "description": "Validates the nearest enclosing Form's rules before running action",
+    "params": {
+     "type": "object",
+     "properties": {
+      "action": {
+       "$ref": "#/$defs/ActionExpression"
+      }
+     },
+     "required": [
+      "action"
+     ]
+    }
    }
   },
   "functions": {
@@ -2818,7 +2834,7 @@
   },
   "Form": {
    "signature": "Form(children: Node[])",
-   "description": "Groups fields; an action that sends from inside first checks every field's rules"
+   "description": "Groups fields; @Submit(action) inside checks each field's rules before running action"
   },
   "Input": {
    "signature": "Input(value: $binding<string | number>, label?: string, type?: \"text\" | \"number\", placeholder?: string, rules?: Rules)",

@@ -58,6 +58,14 @@ type Element struct {
 	StatementID string
 	Props       *Object
 	dynamic     bool
+	formSite    int
+}
+
+func (e *Element) FormSite() int {
+	if e == nil {
+		return 0
+	}
+	return e.formSite
 }
 
 type Binding struct {
@@ -81,7 +89,9 @@ type ActionStep struct {
 }
 
 type ActionPlan struct {
-	Steps []ActionStep
+	Steps   []ActionStep
+	Submit  bool
+	Invalid bool
 }
 
 type undefinedValue struct{}

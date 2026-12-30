@@ -314,6 +314,9 @@ func (s *Session) Trigger(label, form string, action any) []Event {
 	if !ok {
 		return []Event{event("continue_conversation", label, NewObject())}
 	}
+	if plan.Invalid || (plan.Submit && form == "") {
+		return nil
+	}
 	var events []Event
 	for _, step := range plan.Steps {
 		switch step.Type {

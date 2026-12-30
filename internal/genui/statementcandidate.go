@@ -116,6 +116,9 @@ func validateStatementCandidate(raw []byte, base *BaseView) (CandidateReport, er
 	if err := checkCalculationFailures(library, view.Statements, callFailures, base); err != nil {
 		return report, err
 	}
+	if err := checkSubmitActions(library, view.Statements, program, root, base); err != nil {
+		return report, err
+	}
 	degraded, faults := collectStatementProblems(program.Errors, problems)
 	report.Degraded = append(report.Degraded, degraded...)
 	for _, name := range program.Unresolved {
@@ -254,6 +257,161 @@ func checkCalculationFailures(library *openuilang.Library, batches [][]string, c
 	}
 	message = CutRunes(strings.ToValidUTF8(message, "\uFFFD"), maxCalcErrorRunes)
 	return newValidationError("FAILED_CALCULATION", message, "/a2ui", stmt)
+}
+
+type submitIssue struct {
+	statement string
+	message   string
+}
+
+type submitVisit struct {
+	el     *openuilang.Element
+	inForm bool
+	owner  string
+}
+
+func collectSubmitIssues(program *openuilang.Program, root *openuilang.Element) []submitIssue {
+	var issues []submitIssue
+	seenIssue := map[submitIssue]bool{}
+	invalidByStmt := map[string]bool{}
+	add := func(stmt, msg string) {
+		if stmt == "" {
+			stmt = "root"
+		}
+		item := submitIssue{statement: stmt, message: msg}
+		if !seenIssue[item] {
+			seenIssue[item] = true
+			issues = append(issues, item)
+		}
+	}
+	if program != nil {
+		for _, err := range program.Errors {
+			if err.Component != "Submit" {
+				continue
+			}
+			stmt := err.StatementID
+			if stmt == "" {
+				stmt = "root"
+			}
+			invalidByStmt[stmt] = true
+			add(stmt, fmt.Sprintf("@Submit in %s: %s.", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes)), err.Message))
+		}
+	}
+	seen := map[submitVisit]bool{}
+	var walk func(value any, inForm bool, owner string, depth int)
+	walk = func(value any, inForm bool, owner string, depth int) {
+		if depth > 256 {
+			return
+		}
+		switch v := value.(type) {
+		case *openuilang.ActionPlan:
+			if v == nil {
+				return
+			}
+			stmt := owner
+			if stmt == "" {
+				stmt = "root"
+			}
+			if v.Invalid {
+				if !invalidByStmt[stmt] {
+					add(stmt, fmt.Sprintf("@Submit in %s requires a valid action such as @Set(...) or Action([...]).", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes))))
+				}
+				return
+			}
+			if v.Submit && !inForm {
+				add(stmt, fmt.Sprintf("@Submit in %s must be inside a Form.", strconv.Quote(clipCalcLabel(stmt, maxCalcIDRunes))))
+			}
+		case []any:
+			for _, item := range v {
+				walk(item, inForm, owner, depth+1)
+			}
+		case *openuilang.Object:
+			if v == nil {
+				return
+			}
+			for _, key := range v.Keys {
+				walk(v.Values[key], inForm, owner, depth+1)
+			}
+		case *openuilang.Element:
+			if v == nil {
+				return
+			}
+			if v.StatementID != "" {
+				owner = v.StatementID
+			}
+			key := submitVisit{el: v, inForm: inForm, owner: owner}
+			if seen[key] {
+				return
+			}
+			seen[key] = true
+			walk(v.Props, inForm || v.Type == "Form", owner, depth+1)
+		}
+	}
+	if root != nil {
+		walk(root, false, "root", 0)
+	}
+	return issues
+}
+
+func checkSubmitActions(library *openuilang.Library, batches [][]string, program *openuilang.Program, root *openuilang.Element, base *BaseView) error {
+	issues := collectSubmitIssues(program, root)
+	if len(issues) == 0 {
+		return nil
+	}
+	if base != nil && base.statements && len(base.statementBatches) > 0 && hasStatementPrefix(batches, base.statementBatches) {
+		touched := map[string]bool{}
+		for _, batch := range batches[len(base.statementBatches):] {
+			for _, stmt := range batch {
+				for _, name := range openuilang.Names(stmt) {
+					touched[name] = true
+				}
+			}
+		}
+		baseText := ""
+		for _, batch := range base.statementBatches {
+			baseText = openuilang.Overlay(baseText, strings.Join(batch, "\n"))
+		}
+		baseProgram := library.Parse(baseText)
+		baseSession := openuilang.NewSession()
+		baseSession.Load(baseProgram)
+		baseRoot, _, _ := baseSession.RenderWithDiagnostics()
+		baseSet := map[submitIssue]bool{}
+		for _, issue := range collectSubmitIssues(baseProgram, baseRoot) {
+			baseSet[issue] = true
+		}
+		var active []submitIssue
+		for _, issue := range issues {
+			if !touched[issue.statement] && baseSet[issue] {
+				continue
+			}
+			active = append(active, issue)
+		}
+		issues = active
+	}
+	if len(issues) == 0 {
+		return nil
+	}
+	first := issues[0]
+	stmt := clipCalcLabel(first.statement, maxCalcIDRunes)
+	if stmt == "" {
+		stmt = "root"
+	}
+	message := first.message
+	if len(issues) > 1 {
+		totalExtra := len(issues) - 1
+		limit := min(totalExtra, maxExtraCalcFailures)
+		extra := make([]string, limit)
+		for i := 0; i < limit; i++ {
+			extra[i] = strconv.Quote(clipCalcLabel(issues[i+1].statement, maxExtraStateIDRunes))
+		}
+		suffix := strings.Join(extra, ", ")
+		if totalExtra > limit {
+			suffix += ", …"
+		}
+		message = fmt.Sprintf("%s (+%d more: %s)", message, totalExtra, suffix)
+	}
+	message = CutRunes(strings.ToValidUTF8(message, "\uFFFD"), maxCalcErrorRunes)
+	return newValidationError("INVALID_SUBMIT", message, "/a2ui", stmt)
 }
 
 func collectStatementProblems(parserErrors, runtimeProblems []openuilang.Error) ([]DegradedProperty, []string) {

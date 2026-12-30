@@ -35,6 +35,7 @@ type Reading struct {
 	LoadImage                    func(src string) (ui.ImageSource, error)
 	images                       sync.Map
 	problems                     map[string]string
+	fieldScope                   map[string]string
 	drawingProblems              map[string]string
 	presses                      []press
 	changed                      bool

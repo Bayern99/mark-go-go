@@ -572,11 +572,12 @@ type place struct {
 	compact, nested, row, card, end, tight bool
 	tableCell                              bool
 	form                                   string
+	formScope                              string
 	pressable                              int
 }
 
 func (at place) inner() place {
-	return place{form: at.form, pressable: at.pressable, tableCell: at.tableCell}
+	return place{form: at.form, formScope: at.formScope, pressable: at.pressable, tableCell: at.tableCell}
 }
 
 type treatment struct {
@@ -603,6 +604,13 @@ type slotState struct {
 	static    bool
 }
 
+func bindTarget(value any) string {
+	if b, ok := value.(*openuilang.Binding); ok && b != nil {
+		return b.Target
+	}
+	return ""
+}
+
 func slotKindOf(value any) string {
 	switch v := value.(type) {
 	case nil:
@@ -620,12 +628,37 @@ func slotKindOf(value any) string {
 				return "Box:row"
 			}
 			return "Box:col"
+		case "Form":
+			return fmt.Sprintf("Form:%s:%d", v.StatementID, v.FormSite())
+		case "Input":
+			target := bindTarget(p.value("value"))
+			label := ""
+			if target == "" {
+				label = p.text("label")
+			}
+			return "Input:" + v.StatementID + ":" + p.text("type") + ":" + target + ":" + label
+		case "TextArea":
+			target := bindTarget(p.value("value"))
+			label := ""
+			if target == "" {
+				label = p.text("label")
+			}
+			return "TextArea:" + v.StatementID + ":" + target + ":" + label
+		case "Checkbox":
+			target := bindTarget(p.value("checked"))
+			label := ""
+			if target == "" {
+				label = p.text("label")
+			}
+			return "Checkbox:" + v.StatementID + ":" + target + ":" + label
 		case "Select":
-			return "Select:" + choiceSignature(p.value("options"))
+			return "Select:" + v.StatementID + ":" + bindTarget(p.value("value")) + ":" + choiceSignature(p.value("options"))
 		case "SegmentedControl":
 			return fmt.Sprintf("SegmentedControl:%t:%s", p.on("block"), choiceSignature(p.value("options")))
 		case "RadioGroup":
-			return "RadioGroup:" + p.text("variant") + ":" + choiceSignature(p.value("options"))
+			return "RadioGroup:" + v.StatementID + ":" + bindTarget(p.value("value")) + ":" + p.text("variant") + ":" + choiceSignature(p.value("options"))
+		case "DatePicker":
+			return "DatePicker:" + v.StatementID + ":" + bindTarget(p.value("value"))
 		case "Slider":
 			return fmt.Sprintf("Slider:%g:%g:%g:%s", amount(p.value("min")), amount(p.value("max")), amount(p.value("step")), p.text("unit"))
 		case "Chart":
@@ -694,6 +727,7 @@ func (r *Reading) syncTree(initial bool) {
 		return
 	}
 	r.drawingProblems = collectSVGProblems(r.surface.tree)
+	r.indexFormScopes()
 	budget := max(4096, len(r.surface.Nodes)*2)
 	var visit func(value any, path string, depth int, index int, hasPrev bool, prev, first any)
 	visit = func(value any, path string, depth int, index int, hasPrev bool, prev, first any) {

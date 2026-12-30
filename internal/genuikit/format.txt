@@ -52,6 +52,7 @@ gap and padding count 4-point steps. Icon names are Phosphor or common lucide na
 A Button, IconButton or Pressable takes one action, or Action([a, b]) to run several in order:
 
 - @Set($name, value) changes a variable; @Reset($a, $b) puts variables back to their defaults.
+- @Submit(action) inside a Form checks each field's rules first, blocks all steps and shows field errors if any fail, and runs action (such as @Set(...) or Action([...])) only when valid. Use Form, rules and @Submit(...) when committing validated input; use plain @Set or @Reset without @Submit for editing, resetting or cancelling.
 - @OpenUrl("https://...") opens a web address.
 - @ToAssistant is not available in a saved view: do not use it.
 

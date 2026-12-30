@@ -33,6 +33,7 @@ type Library struct {
 	bindable       map[string]map[string]bool
 	functions      map[string]Function
 	actionOnly     map[string]bool
+	submitActions  map[string]bool
 }
 
 func builtinCall(kind string, lazy bool, names ...string) *callDef {
@@ -80,11 +81,12 @@ func LoadLibrary(spec []byte) (*Library, error) {
 		return nil, fmt.Errorf("library spec has no schema")
 	}
 	lib := &Library{
-		components: map[string][]paramDef{},
-		calls:      map[string]*callDef{},
-		bindable:   map[string]map[string]bool{},
-		actionOnly: map[string]bool{},
-		functions:  map[string]Function{},
+		components:    map[string][]paramDef{},
+		calls:         map[string]*callDef{},
+		bindable:      map[string]map[string]bool{},
+		actionOnly:    map[string]bool{},
+		submitActions: map[string]bool{},
+		functions:     map[string]Function{},
 	}
 	lib.root, _ = top.Values["root"].(string)
 	for name, def := range builtinCalls {
@@ -161,6 +163,19 @@ func (l *Library) RegisterFunction(name string, fn Function) { l.functions[name]
 func (l *Library) RegisterActionFunction(name string, fn Function) {
 	l.functions[name] = fn
 	l.actionOnly[name] = true
+}
+
+func (l *Library) RegisterSubmitAction(name string) {
+	if l.submitActions == nil {
+		l.submitActions = map[string]bool{}
+	}
+	l.submitActions[name] = true
+	if l.calls[name] == nil {
+		l.calls[name] = &callDef{
+			kind:   "action",
+			params: []paramDef{{name: "action", required: true, schema: NewObject()}},
+		}
+	}
 }
 
 func (l *Library) isRuntimeCall(name string) bool {

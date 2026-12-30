@@ -27,7 +27,7 @@ An update has the same shape with "updateComponents" in place of "createSurface"
 5. `$name = default` declares a variable the reader can change. Defaults are literals (strings, signed finite numbers, booleans, null, or lists/objects of literals), never expressions, references or @calls; write derived expressions as regular statements without `$` (e.g. `total = $price * $qty`) so they update reactively. A property typed $binding<...> takes a variable and writes to it.
 6. Expressions: + - * / %, == != > < >= <=, && || !, `cond ? a : b`, (grouping), member access row.field (on a list it takes that field from every item) and index list[0]. + joins when either side is a string. There is no @If: the ternary also picks between components.
 7. Only the components and @functions listed below exist. You cannot define your own.
-8. The loop variable of @Each exists only inside that call: write list = @Each(rows, "r", Text(r.name)), never a separate statement that uses r.
+8. The loop variable of @Each or @Where exists only inside that call: write list = @Each(rows, "r", Text(r.name)) and shown = @Where(rows, "r", r.active), never a separate statement that uses r.
 
 ## Components
 
@@ -45,6 +45,7 @@ gap and padding count 4-point steps. Icon names are Phosphor or common lucide na
 - @Filter(list, field, operator: "==" | "!=" | ">" | "<" | ">=" | "<=" | "contains", value): the items that match
 - @Round(number, decimals?), @Abs(number), @Floor(number), @Ceil(number)
 - @Each(list, "name", template): the template once for each item, with the item as name
+- @Where(list, "name", condition): items of list where condition is true, with each item as name (use for multi-field search with @Lower/@Includes, set membership with @Includes, and compound filters)
 {{functions}}
 
 ## Actions
@@ -55,7 +56,8 @@ A Button, IconButton or Pressable takes one action, or Action([a, b]) to run sev
 - Inside a Form, use rules and @Submit(action) to submit. It checks current fields first, shows errors and blocks all steps on failure, and runs action when valid. Keep @Set and @Reset for editing, cancelling and resetting.
 - @OpenUrl("https://...") opens a web address.
 - @ToAssistant is not available in a saved view: do not use it.
-- Steps in Action([...]) run in order and read new values from earlier steps. Derive related readings, details and notes from the same data when state changes. Match each selection control's state type to option.value, and keep each Slider's initial value selectable by its step.
+- Wrap @Toggle/@Append/@Prepend/@Remove/@RemoveAt/@Update/@Concat in @Set($var, ...), never directly as action; Action([...]) runs in order, reads prior writes and keeps appended IDs consistent.
+- Every nav/tab/filter/search $state must switch or filter content, not just style buttons. Derive one dataset (@Where/@Sort/@Each) from $state for KPIs, Charts, Tables, Badges, Svg and summaries; never hardcode parallel totals, chart data or static Svg. Match each selection control's state type to option.value, and keep each Slider's initial value selectable by its step.
 
 ## Layout
 

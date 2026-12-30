@@ -32,7 +32,7 @@
    },
    "Row": {
     "type": "object",
-    "description": "Lays children out horizontally",
+    "description": "Lays children out horizontally; set wrap true for multi-control toolbars",
     "properties": {
      "children": {
       "type": "array"
@@ -71,7 +71,7 @@
    },
    "Box": {
     "type": "object",
-    "description": "A styled container",
+    "description": "A styled container; use flex only inside horizontal rows",
     "properties": {
      "children": {
       "type": "array"
@@ -1943,7 +1943,7 @@
     }
    },
    "Plural": {
-    "description": "Count and word: @Plural(1, \"guest\") is \"1 guest\", 3 gives \"3 guests\"; plural defaults to word + \"s\"",
+    "description": "@Plural(1, \"guest\") -> \"1 guest\", 3 -> \"3 guests\"; defaults to word + \"s\"; pass plural or use plain text for non-English nouns",
     "params": {
      "type": "object",
      "properties": {
@@ -2686,11 +2686,11 @@
   },
   "Row": {
    "signature": "Row(children: Node[], gap?: number, align?: \"start\" | \"center\" | \"end\" | \"stretch\" | \"baseline\", justify?: \"start\" | \"center\" | \"end\" | \"between\" | \"around\" | \"evenly\", wrap?: boolean)",
-   "description": "Lays children out horizontally"
+   "description": "Lays children out horizontally; set wrap true for multi-control toolbars"
   },
   "Box": {
    "signature": "Box(children?: Node[], direction?: \"row\" | \"col\", gap?: number, padding?: number, background?: Color, radius?: number | \"sm\" | \"md\" | \"lg\" | \"full\", border?: boolean, width?: number, height?: number, flex?: number, align?: \"start\" | \"center\" | \"end\" | \"stretch\" | \"baseline\", justify?: \"start\" | \"center\" | \"end\" | \"between\" | \"around\" | \"evenly\", wrap?: boolean)",
-   "description": "A styled container"
+   "description": "A styled container; use flex only inside horizontal rows"
   },
   "Grid": {
    "signature": "Grid(children: Node[], columns?: number, minChildWidth?: number, gap?: number)",
@@ -3004,7 +3004,7 @@
   },
   "Plural": {
    "signature": "Plural(n: number, word: string, plural?: string)",
-   "description": "Count and word: @Plural(1, \"guest\") is \"1 guest\", 3 gives \"3 guests\"; plural defaults to word + \"s\""
+   "description": "@Plural(1, \"guest\") -> \"1 guest\", 3 -> \"3 guests\"; defaults to word + \"s\"; pass plural or use plain text for non-English nouns"
   },
   "Pad": {
    "signature": "Pad(value: string | number, length: number, char?: string)",

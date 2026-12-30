@@ -498,10 +498,11 @@ func snapshotTree(root *openuilang.Element, lits sourceCorruptLiterals) execSnap
 }
 
 type probedControl struct {
-	stmt       string
-	compType   string
-	bindingVar string
-	altValues  []any
+	stmt         string
+	compType     string
+	bindingVar   string
+	altValues    []any
+	skipNoEffect bool
 }
 
 type probedButton struct {
@@ -758,19 +759,37 @@ func discoverProbes(root *openuilang.Element, baseSess *openuilang.Session, wiri
 				rawBind := propValue(v.Props, "checked")
 				if bind, ok := rawBind.(*openuilang.Binding); ok && bind != nil && bind.Target != "" {
 					usage := wiring.StateVars[bind.Target]
-					if !(usage.BoundInSubmittedForm && enclosingForm != nil) && !seenCtrlVar[bind.Target] {
-						curVal, _ := baseSess.Get(bind.Target)
-						alt := any(true)
-						if b, ok := curVal.(bool); ok {
-							alt = !b
+					lt, _ := propValue(v.Props, "lineThrough").(bool)
+					if !(usage.BoundInSubmittedForm && enclosingForm != nil) {
+						if !seenCtrlVar[bind.Target] {
+							curVal, _ := baseSess.Get(bind.Target)
+							alt := any(true)
+							if b, ok := curVal.(bool); ok {
+								alt = !b
+							}
+							allCB := len(usage.BoundControls) > 0
+							for _, site := range usage.BoundControls {
+								if site.Component != "Checkbox" {
+									allCB = false
+									break
+								}
+							}
+							seenCtrlVar[bind.Target] = true
+							controls = append(controls, probedControl{
+								stmt:         normalizeActionStmt(owner),
+								compType:     v.Type,
+								bindingVar:   bind.Target,
+								altValues:    []any{alt},
+								skipNoEffect: lt && allCB,
+							})
+						} else if !lt {
+							for idx := range controls {
+								if controls[idx].bindingVar == bind.Target {
+									controls[idx].skipNoEffect = false
+									break
+								}
+							}
 						}
-						seenCtrlVar[bind.Target] = true
-						controls = append(controls, probedControl{
-							stmt:       normalizeActionStmt(owner),
-							compType:   v.Type,
-							bindingVar: bind.Target,
-							altValues:  []any{alt},
-						})
 					}
 				}
 				return
@@ -1306,7 +1325,7 @@ func VerifyProgramExecutionContext(ctx context.Context, program *openuilang.Prog
 		}
 
 		usage := wiring.StateVars[ctrl.bindingVar]
-		if probedAny && !anyContentChange && !anyError && !anyTruncated && !stats.BudgetExceeded && !wiring.BudgetExceeded && !usage.ReadInContent && !usage.BoundInSubmittedForm {
+		if probedAny && !anyContentChange && !anyError && !anyTruncated && !stats.BudgetExceeded && !wiring.BudgetExceeded && !usage.ReadInContent && !usage.BoundInSubmittedForm && !ctrl.skipNoEffect {
 			emit(DegradedProperty{
 				Statement: ctrl.stmt,
 				Component: "Runtime",

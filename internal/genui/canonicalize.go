@@ -1,8 +1,10 @@
 package genui
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 
@@ -11,10 +13,13 @@ import (
 )
 
 const (
-	maxCanonicalPasses            = 8
+	maxCanonicalPasses            = 12
 	maxCanonicalEOLDepth          = 4
 	maxCanonicalCandidatesPerPass = 24
 	maxCanonicalBytes             = MaxViewBytes
+	maxConstantFoldBytes          = 32 * 1024
+	maxConstantFoldDepth          = 64
+	maxFormScanSteps              = 40_000
 )
 
 type CanonicalChange struct {
@@ -710,12 +715,14 @@ type canonicalScore struct {
 	syntaxByKind      map[openuilang.SyntaxIssueKind]int
 	incomplete        bool
 	hardParseErrors   int
+	degradedErrors    int
 	hardErrorsByStmt  map[string]int
 	hasParseException bool
 	hasNoRoot         bool
 	unresolvedCount   int
 	nonActionProps    int
 	nonActionByStmt   map[string]int
+	stateLintCount    int
 	program           *openuilang.Program
 	wiring            openuilang.WiringReport
 }
@@ -764,6 +771,7 @@ func scoreCanonicalWithContext(src string, lib *openuilang.Library, ctx canonica
 	prog := lib.Parse(parseSrc)
 	wiring := prog.AnalyzeWiring()
 	hardErrors := 0
+	degradedErrors := 0
 	hardByStmt := map[string]int{}
 	hasParseEx := false
 	hasNoRoot := false
@@ -773,6 +781,9 @@ func scoreCanonicalWithContext(src string, lib *openuilang.Library, ctx canonica
 		}
 		if e.Code == "no-root" && e.Severity != "warning" {
 			hasNoRoot = true
+		}
+		if e.Degraded {
+			degradedErrors++
 		}
 		if !e.Degraded && e.Severity != "warning" {
 			hardErrors++
@@ -795,17 +806,20 @@ func scoreCanonicalWithContext(src string, lib *openuilang.Library, ctx canonica
 	if len(prog.Unresolved) > unresolved {
 		unresolved = len(prog.Unresolved)
 	}
+	stateLintCount := len(openuilang.LintStateDeclarations([]string{src}))
 	return canonicalScore{
 		syntaxIssues:      issues,
 		syntaxByKind:      byKind,
 		incomplete:        prog.Incomplete,
 		hardParseErrors:   hardErrors,
+		degradedErrors:    degradedErrors,
 		hardErrorsByStmt:  hardByStmt,
 		hasParseException: hasParseEx,
 		hasNoRoot:         hasNoRoot,
 		unresolvedCount:   unresolved,
 		nonActionProps:    len(wiring.NonActionProps),
 		nonActionByStmt:   nonActByStmt,
+		stateLintCount:    stateLintCount,
 		program:           prog,
 		wiring:            wiring,
 	}
@@ -849,11 +863,23 @@ func isCanonicalImprovement(before, after canonicalScore, change CanonicalChange
 	if after.nonActionProps > before.nonActionProps {
 		return false
 	}
+	if after.stateLintCount > before.stateLintCount {
+		return false
+	}
 	if change.Kind == "declared-state-dollar-typo" {
 		if len(after.syntaxIssues) != len(before.syntaxIssues) {
 			return false
 		}
 		return after.unresolvedCount < before.unresolvedCount
+	}
+	if change.Kind == "constant-state-fold" {
+		if len(after.syntaxIssues) != len(before.syntaxIssues) {
+			return false
+		}
+		if after.unresolvedCount > before.unresolvedCount {
+			return false
+		}
+		return after.stateLintCount < before.stateLintCount
 	}
 	if len(after.syntaxIssues) < len(before.syntaxIssues) {
 		return true
@@ -864,12 +890,28 @@ func isCanonicalImprovement(before, after canonicalScore, change CanonicalChange
 	if after.unresolvedCount < before.unresolvedCount {
 		return true
 	}
+	if after.stateLintCount < before.stateLintCount {
+		return true
+	}
 	return before.incomplete && !after.incomplete
 }
 
 type canonicalCandidate struct {
 	text   string
 	change CanonicalChange
+}
+
+func isBetterCanonicalScore(a, b canonicalScore) bool {
+	if a.hardParseErrors != b.hardParseErrors {
+		return a.hardParseErrors < b.hardParseErrors
+	}
+	if a.nonActionProps != b.nonActionProps {
+		return a.nonActionProps < b.nonActionProps
+	}
+	if a.degradedErrors != b.degradedErrors {
+		return a.degradedErrors < b.degradedErrors
+	}
+	return len(a.syntaxIssues) < len(b.syntaxIssues)
 }
 
 func CanonicalizeStatementProgram(raw string) (string, []CanonicalChange) {
@@ -886,14 +928,16 @@ func canonicalizeStatementProgramWithContext(raw string, ctx canonicalContext) (
 	}
 	cur := raw
 	score := scoreCanonicalWithContext(cur, lib, ctx)
-	if !hasRealSyntaxIssues(cur, score.syntaxIssues) && !score.incomplete && score.unresolvedCount == 0 && score.hardParseErrors == 0 {
+	maybeHasForm := strings.Contains(cur, "Form") || strings.Contains(ctx.baseText, "Form")
+	if !hasRealSyntaxIssues(cur, score.syntaxIssues) && !score.incomplete && score.unresolvedCount == 0 && score.hardParseErrors == 0 && score.stateLintCount == 0 && !maybeHasForm {
 		return raw, nil
 	}
 
 	var changes []CanonicalChange
 	for pass := 0; pass < maxCanonicalPasses; pass++ {
 		realSyntax := hasRealSyntaxIssues(cur, score.syntaxIssues)
-		if !realSyntax && !score.incomplete && score.unresolvedCount == 0 {
+		maybeHasForm = strings.Contains(cur, "Form") || strings.Contains(ctx.baseText, "Form")
+		if !realSyntax && !score.incomplete && score.unresolvedCount == 0 && score.stateLintCount == 0 && !maybeHasForm {
 			break
 		}
 		applied := false
@@ -916,8 +960,60 @@ func canonicalizeStatementProgramWithContext(raw string, ctx canonicalContext) (
 			return false
 		}
 
+		tryCandidateGroups := func(groups [][]canonicalCandidate) bool {
+			for _, group := range groups {
+				bestIdx := -1
+				var bestScore canonicalScore
+				for i, cand := range group {
+					if evaluated >= maxCanonicalCandidatesPerPass {
+						break
+					}
+					evaluated++
+					nextScore := scoreCanonicalWithContext(cand.text, lib, ctx)
+					if !isCanonicalImprovement(score, nextScore, cand.change, ctx.isUpdate) {
+						continue
+					}
+					if bestIdx < 0 || isBetterCanonicalScore(nextScore, bestScore) {
+						bestIdx = i
+						bestScore = nextScore
+					}
+				}
+				if bestIdx >= 0 {
+					cur = group[bestIdx].text
+					score = bestScore
+					changes = append(changes, group[bestIdx].change)
+					return true
+				}
+				if evaluated >= maxCanonicalCandidatesPerPass {
+					return false
+				}
+			}
+			return false
+		}
+
 		if realSyntax {
 			applied = tryCandidates(proposeExactArityCallCloses(cur, score))
+		}
+		if applied {
+			continue
+		}
+
+		if realSyntax && evaluated < maxCanonicalCandidatesPerPass {
+			applied = tryCandidates(proposeMismatchedDelimFixes(cur, score))
+		}
+		if applied {
+			continue
+		}
+
+		if realSyntax && evaluated < maxCanonicalCandidatesPerPass {
+			applied = tryCandidates(proposeExcessClosingDelims(cur, score))
+		}
+		if applied {
+			continue
+		}
+
+		if realSyntax && evaluated < maxCanonicalCandidatesPerPass {
+			applied = tryCandidateGroups(proposeEmptyArgCommas(cur, score))
 		}
 		if applied {
 			continue
@@ -930,8 +1026,39 @@ func canonicalizeStatementProgramWithContext(raw string, ctx canonicalContext) (
 			continue
 		}
 
-		if !realSyntax && score.unresolvedCount > 0 && evaluated < maxCanonicalCandidatesPerPass {
+		if !realSyntax && !score.incomplete && score.unresolvedCount > 0 && evaluated < maxCanonicalCandidatesPerPass {
 			applied = tryCandidates(proposeDeclaredStateDollarTypos(cur, score, ctx))
+		}
+		if applied {
+			continue
+		}
+
+		if !realSyntax && !score.incomplete && score.stateLintCount > 0 && evaluated < maxCanonicalCandidatesPerPass {
+			applied = tryCandidates(proposeConstantStateFolds(cur, score, lib, ctx))
+		}
+		if applied {
+			continue
+		}
+
+		if !realSyntax && !score.incomplete && score.hardParseErrors == 0 && score.stateLintCount == 0 && score.nonActionProps == 0 && maybeHasForm && evaluated < maxCanonicalCandidatesPerPass {
+			cands := proposeUnguardedFormSubmitWraps(cur, score, ctx)
+			if len(cands) > 0 {
+				beforeDegraded := canonicalProgramDegradedCount(score.program)
+				for _, cand := range cands {
+					if evaluated >= maxCanonicalCandidatesPerPass {
+						break
+					}
+					evaluated++
+					nextScore := scoreCanonicalWithContext(cand.text, lib, ctx)
+					if isValidFormSubmitWrap(cand.text, score, nextScore, beforeDegraded) {
+						cur = cand.text
+						score = nextScore
+						changes = append(changes, cand.change)
+						applied = true
+						break
+					}
+				}
+			}
 		}
 		if !applied {
 			break
@@ -1624,6 +1751,1188 @@ func proposeDeclaredStateDollarTypos(src string, score canonicalScore, ctx canon
 		})
 	}
 	return out
+}
+
+func isCanonCloserKind(k canonicalTokKind) bool {
+	return k == cTokRParen || k == cTokRBrack || k == cTokRBrace
+}
+
+func isCanonCloserTokenText(s string) bool {
+	return s == ")" || s == "]" || s == "}"
+}
+
+func onlyHorizontalSpaces(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != ' ' && s[i] != '\t' {
+			return false
+		}
+	}
+	return true
+}
+
+func findCanonicalTokenAtIssue(src string, lines []canonicalLine, nonNL []canonicalToken, iss openuilang.SyntaxIssue) int {
+	if iss.Line < 1 || iss.Line > len(lines) || iss.Column < 1 {
+		return -1
+	}
+	targetOff := lines[iss.Line-1].start + (iss.Column - 1)
+	if targetOff < 0 || targetOff >= len(src) {
+		return -1
+	}
+	lo, hi := 0, len(nonNL)
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if nonNL[mid].start < targetOff {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo < len(nonNL) && nonNL[lo].start == targetOff && nonNL[lo].text == iss.Token {
+		return lo
+	}
+	return -1
+}
+
+func proposeMismatchedDelimFixes(src string, score canonicalScore) []canonicalCandidate {
+	var matching []openuilang.SyntaxIssue
+	for _, iss := range score.syntaxIssues {
+		if iss.Kind == openuilang.SyntaxMismatchedDelimiter && iss.Opener != "" && isCanonCloserTokenText(iss.Token) {
+			matching = append(matching, iss)
+		}
+	}
+	if len(matching) == 0 {
+		return nil
+	}
+	lines := splitCanonicalLines(src)
+	nonNL := nonNewlineCanonicalTokens(src)
+	seen := map[string]bool{}
+	var out []canonicalCandidate
+	add := func(nextText string, ch CanonicalChange) {
+		if nextText == src || seen[nextText] {
+			return
+		}
+		seen[nextText] = true
+		out = append(out, canonicalCandidate{text: nextText, change: ch})
+	}
+	for _, iss := range matching {
+		idx := findCanonicalTokenAtIssue(src, lines, nonNL, iss)
+		if idx < 0 {
+			continue
+		}
+		tok := nonNL[idx]
+		if idx+1 < len(nonNL) && isCanonCloserKind(nonNL[idx+1].kind) && nonNL[idx+1].text != tok.text {
+			other := nonNL[idx+1]
+			nextText := src[:tok.start] + other.text + src[tok.end:other.start] + tok.text + src[other.end:]
+			add(nextText, CanonicalChange{
+				Kind:        "mismatched-delim-fix",
+				StatementID: iss.StatementID,
+				Line:        iss.Line,
+				Description: fmt.Sprintf("Transposed mismatched closing delimiters %q to %q.", tok.text+other.text, other.text+tok.text),
+			})
+		}
+		if idx-1 >= 0 && isCanonCloserKind(nonNL[idx-1].kind) && nonNL[idx-1].text != tok.text {
+			other := nonNL[idx-1]
+			nextText := src[:other.start] + tok.text + src[other.end:tok.start] + other.text + src[tok.end:]
+			add(nextText, CanonicalChange{
+				Kind:        "mismatched-delim-fix",
+				StatementID: iss.StatementID,
+				Line:        iss.Line,
+				Description: fmt.Sprintf("Transposed mismatched closing delimiters %q to %q.", other.text+tok.text, tok.text+other.text),
+			})
+		}
+		if want := matchingCloser(iss.Opener[0]); want != 0 && string(want) != tok.text {
+			nextText := src[:tok.start] + string(want) + src[tok.end:]
+			add(nextText, CanonicalChange{
+				Kind:        "mismatched-delim-fix",
+				StatementID: iss.StatementID,
+				Line:        iss.Line,
+				Description: fmt.Sprintf("Replaced mismatched %q with %q matching %q.", tok.text, string(want), iss.Opener),
+			})
+		}
+	}
+	return out
+}
+
+func proposeExcessClosingDelims(src string, score canonicalScore) []canonicalCandidate {
+	var matching []openuilang.SyntaxIssue
+	for _, iss := range score.syntaxIssues {
+		if iss.Kind == openuilang.SyntaxMismatchedDelimiter && iss.Opener == "" && isCanonCloserTokenText(iss.Token) {
+			matching = append(matching, iss)
+		}
+	}
+	if len(matching) == 0 {
+		return nil
+	}
+	lines := splitCanonicalLines(src)
+	nonNL := nonNewlineCanonicalTokens(src)
+	seen := map[string]bool{}
+	var out []canonicalCandidate
+	for _, iss := range matching {
+		idx := findCanonicalTokenAtIssue(src, lines, nonNL, iss)
+		if idx < 0 {
+			continue
+		}
+		tok := nonNL[idx]
+		nextText := src[:tok.start] + src[tok.end:]
+		if nextText == src || seen[nextText] {
+			continue
+		}
+		seen[nextText] = true
+		out = append(out, canonicalCandidate{
+			text: nextText,
+			change: CanonicalChange{
+				Kind:        "excess-closing-delim",
+				StatementID: iss.StatementID,
+				Line:        iss.Line,
+				Description: fmt.Sprintf("Removed unexpected closing %q.", tok.text),
+			},
+		})
+	}
+	return out
+}
+
+type commaEnclosingInfo struct {
+	opener      byte
+	isCall      bool
+	sawNamedArg bool
+}
+
+func enclosingDelimiterAtToken(nonNL []canonicalToken, targetIdx int) commaEnclosingInfo {
+	type frame struct {
+		opener      byte
+		isCall      bool
+		sawNamedArg bool
+		atArgStart  bool
+	}
+	var stack []frame
+	for i := 0; i < targetIdx; i++ {
+		tok := nonNL[i]
+		switch tok.kind {
+		case cTokLParen:
+			if len(stack) > 0 {
+				stack[len(stack)-1].atArgStart = false
+			}
+			isCall := i > 0 && (nonNL[i-1].kind == cTokType || nonNL[i-1].kind == cTokBuiltinCall || nonNL[i-1].kind == cTokIdent)
+			stack = append(stack, frame{opener: '(', isCall: isCall, atArgStart: true})
+		case cTokLBrack:
+			if len(stack) > 0 {
+				stack[len(stack)-1].atArgStart = false
+			}
+			stack = append(stack, frame{opener: '[', atArgStart: true})
+		case cTokLBrace:
+			if len(stack) > 0 {
+				stack[len(stack)-1].atArgStart = false
+			}
+			stack = append(stack, frame{opener: '{', atArgStart: true})
+		case cTokRParen, cTokRBrack, cTokRBrace:
+			want := matchingOpener(tok.text[0])
+			for k := len(stack) - 1; k >= 0; k-- {
+				if stack[k].opener == want {
+					stack = stack[:k]
+					break
+				}
+			}
+		case cTokComma:
+			if len(stack) > 0 {
+				stack[len(stack)-1].atArgStart = true
+			}
+		default:
+			if len(stack) > 0 && stack[len(stack)-1].atArgStart {
+				top := &stack[len(stack)-1]
+				top.atArgStart = false
+				if top.isCall && tok.kind == cTokIdent && i+1 < targetIdx && nonNL[i+1].kind == cTokColon {
+					top.sawNamedArg = true
+				}
+			}
+		}
+	}
+	if len(stack) == 0 {
+		return commaEnclosingInfo{}
+	}
+	top := stack[len(stack)-1]
+	return commaEnclosingInfo{
+		opener:      top.opener,
+		isCall:      top.isCall,
+		sawNamedArg: top.sawNamedArg,
+	}
+}
+
+func proposeEmptyArgCommas(src string, score canonicalScore) [][]canonicalCandidate {
+	var matching []openuilang.SyntaxIssue
+	for _, iss := range score.syntaxIssues {
+		if iss.Kind == openuilang.SyntaxUnexpectedToken && iss.Token == "," {
+			matching = append(matching, iss)
+		}
+	}
+	if len(matching) == 0 {
+		return nil
+	}
+	lines := splitCanonicalLines(src)
+	nonNL := nonNewlineCanonicalTokens(src)
+	seen := map[string]bool{}
+	var groups [][]canonicalCandidate
+	for _, iss := range matching {
+		idx := findCanonicalTokenAtIssue(src, lines, nonNL, iss)
+		if idx < 0 {
+			continue
+		}
+		tok := nonNL[idx]
+		enc := enclosingDelimiterAtToken(nonNL, idx)
+		var group []canonicalCandidate
+
+		delStart, delEnd := tok.start, tok.end
+		if idx > 0 && nonNL[idx-1].kind == cTokComma && nonNL[idx-1].line == tok.line && onlyHorizontalSpaces(src[nonNL[idx-1].end:tok.start]) {
+			delStart = nonNL[idx-1].end
+		} else if idx > 0 && (nonNL[idx-1].kind == cTokLParen || nonNL[idx-1].kind == cTokLBrack || nonNL[idx-1].kind == cTokLBrace) &&
+			idx+1 < len(nonNL) && nonNL[idx+1].line == tok.line && onlyHorizontalSpaces(src[tok.end:nonNL[idx+1].start]) {
+			delEnd = nonNL[idx+1].start
+		}
+		delText := src[:delStart] + src[delEnd:]
+		if delText != src && !seen[delText] {
+			seen[delText] = true
+			group = append(group, canonicalCandidate{
+				text: delText,
+				change: CanonicalChange{
+					Kind:        "empty-arg-comma",
+					StatementID: iss.StatementID,
+					Line:        iss.Line,
+					Description: "Removed redundant comma.",
+				},
+			})
+		}
+
+		nextIsNamed := idx+2 < len(nonNL) && nonNL[idx+1].kind == cTokIdent && nonNL[idx+2].kind == cTokColon
+		if enc.isCall && !enc.sawNamedArg &&
+			idx > 0 && nonNL[idx-1].kind == cTokComma &&
+			idx+1 < len(nonNL) && !isCanonCloserKind(nonNL[idx+1].kind) && !nextIsNamed {
+			ins := "null"
+			if nonNL[idx-1].end == tok.start {
+				ins = " null"
+			}
+			nullText := src[:tok.start] + ins + src[tok.start:]
+			if nullText != src && !seen[nullText] {
+				seen[nullText] = true
+				group = append(group, canonicalCandidate{
+					text: nullText,
+					change: CanonicalChange{
+						Kind:        "empty-arg-comma",
+						StatementID: iss.StatementID,
+						Line:        iss.Line,
+						Description: "Inserted null for empty positional argument.",
+					},
+				})
+			}
+		}
+
+		if len(group) > 0 {
+			groups = append(groups, group)
+		}
+	}
+	return groups
+}
+
+func isDisallowedFoldBuiltin(name string) bool {
+	switch name {
+	case "Random", "Pick", "Shuffle", "Set", "Reset", "OpenUrl", "ToAssistant", "Run", "Submit":
+		return true
+	}
+	return false
+}
+
+func isPureConstantFoldTokens(tokens []canonicalToken) bool {
+	hasCode := false
+	for i := 0; i < len(tokens); i++ {
+		tok := tokens[i]
+		if tok.kind == cTokNewline || tok.kind == cTokEOF {
+			continue
+		}
+		hasCode = true
+		if tok.kind == cTokStr && tok.unterminated {
+			return false
+		}
+		if tok.kind == cTokStateVar {
+			return false
+		}
+		if tok.kind == cTokBuiltinCall && isDisallowedFoldBuiltin(tok.text) {
+			return false
+		}
+		if tok.kind == cTokType && (tok.text == "Query" || tok.text == "Mutation" || tok.text == "Action") {
+			for j := i + 1; j < len(tokens); j++ {
+				if tokens[j].kind == cTokNewline {
+					continue
+				}
+				if tokens[j].kind == cTokLParen {
+					return false
+				}
+				break
+			}
+		}
+	}
+	return hasCode
+}
+
+func isSafeCanonicalObjectKey(k string) bool {
+	if k == "" || k == "true" || k == "false" || k == "null" {
+		return false
+	}
+	if !isCanonAlpha(k[0]) {
+		return false
+	}
+	for i := 1; i < len(k); i++ {
+		if !isCanonWord(k[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func encodeCanonicalString(s string) (string, bool) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(s); err != nil {
+		return "", false
+	}
+	return strings.TrimSuffix(buf.String(), "\n"), true
+}
+
+func serializeCanonicalLiteral(val any, maxBytes int) (string, bool) {
+	var b strings.Builder
+	activeObj := map[*openuilang.Object]bool{}
+	activeSlice := map[submitSliceKey]bool{}
+	write := func(s string) bool {
+		if b.Len()+len(s) > maxBytes {
+			return false
+		}
+		b.WriteString(s)
+		return true
+	}
+	var walk func(any, int) bool
+	walk = func(v any, depth int) bool {
+		if depth > maxConstantFoldDepth {
+			return false
+		}
+		switch x := v.(type) {
+		case nil:
+			return write("null")
+		case bool:
+			if x {
+				return write("true")
+			}
+			return write("false")
+		case float64:
+			if math.IsNaN(x) || math.IsInf(x, 0) {
+				return false
+			}
+			if x == 0 {
+				x = 0
+			}
+			enc, err := json.Marshal(x)
+			if err != nil {
+				return false
+			}
+			return write(string(enc))
+		case string:
+			enc, ok := encodeCanonicalString(x)
+			if !ok {
+				return false
+			}
+			return write(enc)
+		case []any:
+			if len(x) == 0 {
+				return write("[]")
+			}
+			key, hasKey := submitContainerKey(x)
+			var sk submitSliceKey
+			if hasKey {
+				sk = key.(submitSliceKey)
+				if activeSlice[sk] {
+					return false
+				}
+				activeSlice[sk] = true
+				defer delete(activeSlice, sk)
+			}
+			if !write("[") {
+				return false
+			}
+			for i, item := range x {
+				if i > 0 && !write(", ") {
+					return false
+				}
+				if !walk(item, depth+1) {
+					return false
+				}
+			}
+			return write("]")
+		case *openuilang.Object:
+			if x == nil {
+				return write("null")
+			}
+			if activeObj[x] {
+				return false
+			}
+			activeObj[x] = true
+			defer delete(activeObj, x)
+			if !write("{") {
+				return false
+			}
+			for i, k := range x.Keys {
+				if i > 0 && !write(", ") {
+					return false
+				}
+				if isSafeCanonicalObjectKey(k) {
+					if !write(k) {
+						return false
+					}
+				} else {
+					encKey, ok := encodeCanonicalString(k)
+					if !ok || !write(encKey) {
+						return false
+					}
+				}
+				if !write(": ") {
+					return false
+				}
+				if !walk(x.Values[k], depth+1) {
+					return false
+				}
+			}
+			return write("}")
+		default:
+			return false
+		}
+	}
+	if !walk(val, 0) {
+		return "", false
+	}
+	return b.String(), true
+}
+
+func collectPureHelperStatements(src string, ctx canonicalContext) []string {
+	order := []string{}
+	byID := map[string]string{}
+	addFrom := func(text string) {
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+		for _, sp := range isolateCanonicalStatements(text) {
+			if sp.isState || sp.id == "" || sp.id == "root" || sp.inStr || sp.hadMismatch || len(sp.unclosed) > 0 {
+				continue
+			}
+			if sp.exprStart < 0 || sp.lastCodeAt <= sp.exprStart || sp.lastCodeAt > len(text) {
+				continue
+			}
+			exprRaw := strings.TrimSpace(text[sp.exprStart:sp.lastCodeAt])
+			if exprRaw == "" {
+				continue
+			}
+			stmtRaw := sp.id + " = " + exprRaw
+			if !isPureConstantFoldTokens(lexCanonical(exprRaw)) {
+				delete(byID, sp.id)
+				continue
+			}
+			if len(openuilang.CheckSyntax(stmtRaw)) > 0 {
+				delete(byID, sp.id)
+				continue
+			}
+			if _, exists := byID[sp.id]; !exists {
+				order = append(order, sp.id)
+			}
+			byID[sp.id] = stmtRaw
+		}
+	}
+	addFrom(ctx.baseText)
+	addFrom(src)
+	out := make([]string, 0, len(order))
+	seen := map[string]bool{}
+	for _, id := range order {
+		if seen[id] {
+			continue
+		}
+		if raw, ok := byID[id]; ok {
+			seen[id] = true
+			out = append(out, raw)
+		}
+	}
+	return out
+}
+
+func pickFreshCanonicalID(src, baseText string) string {
+	for i := 0; ; i++ {
+		name := "__mgg_fold_val"
+		if i > 0 {
+			name = fmt.Sprintf("__mgg_fold_val_%d", i)
+		}
+		if !strings.Contains(src, name) && !strings.Contains(baseText, name) {
+			return name
+		}
+	}
+}
+
+func proposeConstantStateFolds(src string, score canonicalScore, lib *openuilang.Library, ctx canonicalContext) []canonicalCandidate {
+	issues := openuilang.LintStateDeclarations([]string{src})
+	if len(issues) == 0 {
+		return nil
+	}
+	spans := isolateCanonicalStatements(src)
+	lastStateSpan := map[string]canonicalStmtSpan{}
+	for _, sp := range spans {
+		if sp.isState {
+			lastStateSpan[sp.id] = sp
+		}
+	}
+	helpers := collectPureHelperStatements(src, ctx)
+	helperBlock := strings.Join(helpers, "\n")
+	foldID := pickFreshCanonicalID(src, ctx.baseText)
+
+	var out []canonicalCandidate
+	seenVar := map[string]bool{}
+	for _, iss := range issues {
+		if seenVar[iss.StatementID] {
+			continue
+		}
+		seenVar[iss.StatementID] = true
+		sp, ok := lastStateSpan[iss.StatementID]
+		if !ok || sp.inStr || sp.hadMismatch || len(sp.unclosed) > 0 {
+			continue
+		}
+		if sp.exprStart < 0 || sp.lastCodeAt <= sp.exprStart || sp.lastCodeAt > len(src) {
+			continue
+		}
+		exprRaw := strings.TrimSpace(src[sp.exprStart:sp.lastCodeAt])
+		if exprRaw == "" {
+			continue
+		}
+		if !isPureConstantFoldTokens(lexCanonical(exprRaw)) {
+			continue
+		}
+		targetStmt := foldID + " = " + exprRaw
+		if len(openuilang.CheckSyntax(targetStmt)) > 0 {
+			continue
+		}
+		var evalParts []string
+		if helperBlock != "" {
+			evalParts = append(evalParts, helperBlock)
+		}
+		evalParts = append(evalParts, targetStmt, "root = Box(width: "+foldID+")")
+		evalSrc := strings.Join(evalParts, "\n")
+		if len(evalSrc) > maxCanonicalBytes {
+			continue
+		}
+		if len(openuilang.CheckSyntax(evalSrc)) > 0 {
+			continue
+		}
+		evalProg := lib.Parse(evalSrc)
+		if evalProg == nil || evalProg.Incomplete || len(evalProg.Unresolved) > 0 || len(evalProg.Errors) > 0 {
+			continue
+		}
+		sess := openuilang.NewSession()
+		sess.Load(evalProg)
+		evalRoot, problems, callFailures := sess.RenderWithDiagnostics()
+		if evalRoot == nil || len(problems) > 0 || len(callFailures) > 0 {
+			continue
+		}
+		val, present := evalRoot.Props.Get("width")
+		if !present {
+			continue
+		}
+		literal, ok := serializeCanonicalLiteral(val, maxConstantFoldBytes)
+		if !ok {
+			continue
+		}
+		if len(openuilang.LintStateDeclarations([]string{sp.id + " = " + literal})) > 0 {
+			continue
+		}
+		nextText := src[:sp.exprStart] + " " + literal + src[sp.lastCodeAt:]
+		if len(nextText) > maxCanonicalBytes || nextText == src {
+			continue
+		}
+		out = append(out, canonicalCandidate{
+			text: nextText,
+			change: CanonicalChange{
+				Kind:        "constant-state-fold",
+				StatementID: sp.id,
+				Line:        sp.startLine,
+				Description: fmt.Sprintf("Folded pure constant default for %s into a literal.", sp.id),
+			},
+		})
+	}
+	return out
+}
+
+func extractCallArgTokens(tokens []canonicalToken, lparenIdx int, named string, posIdx int) ([]canonicalToken, bool) {
+	args := splitCallArgsTokens(tokens, lparenIdx)
+	for _, a := range args {
+		if a.name == named {
+			return a.val, true
+		}
+	}
+	for _, a := range args {
+		if a.name == "" && a.index == posIdx {
+			return a.val, true
+		}
+	}
+	return nil, false
+}
+
+func matchingRParenIndex(tokens []canonicalToken, lparenIdx int) int {
+	depth := 0
+	for i := lparenIdx; i < len(tokens); i++ {
+		switch tokens[i].kind {
+		case cTokLParen, cTokLBrack, cTokLBrace:
+			depth++
+		case cTokRParen, cTokRBrack, cTokRBrace:
+			depth--
+			if depth == 0 && tokens[i].kind == cTokRParen {
+				return i
+			}
+			if depth < 0 {
+				return -1
+			}
+		}
+	}
+	return -1
+}
+
+func extractBoundVarFromArg(arg []canonicalToken) (string, bool) {
+	arg = stripWrappingParensTokens(arg)
+	if len(arg) == 1 && arg[0].kind == cTokStateVar {
+		return arg[0].text, true
+	}
+	if len(arg) >= 2 && arg[0].kind == cTokStateVar && arg[1].kind == cTokEquals {
+		return arg[0].text, true
+	}
+	return "", false
+}
+
+func isNonEmptyRulesTokens(val []canonicalToken, lookupStmt func(string) ([]canonicalToken, bool), depth int) bool {
+	val = stripWrappingParensTokens(val)
+	if len(val) == 0 {
+		return false
+	}
+	if len(val) == 1 && val[0].kind == cTokKeyword && val[0].text == "null" {
+		return false
+	}
+	if depth < 4 && len(val) == 1 && (val[0].kind == cTokIdent || val[0].kind == cTokType) {
+		if target, ok := lookupStmt(val[0].text); ok {
+			return isNonEmptyRulesTokens(target, lookupStmt, depth+1)
+		}
+		return false
+	}
+	if len(val) < 2 || val[0].kind != cTokLBrace || val[len(val)-1].kind != cTokRBrace {
+		return false
+	}
+	inner := val[1 : len(val)-1]
+	depthBrace := 0
+	i := 0
+	for i < len(inner) {
+		if inner[i].kind == cTokComma {
+			i++
+			continue
+		}
+		if i+2 >= len(inner) {
+			break
+		}
+		if inner[i+1].kind != cTokColon {
+			i++
+			continue
+		}
+		valStart := i + 2
+		j := valStart
+		depthBrace = 0
+		for j < len(inner) {
+			switch inner[j].kind {
+			case cTokLParen, cTokLBrack, cTokLBrace:
+				depthBrace++
+			case cTokRParen, cTokRBrack, cTokRBrace:
+				if depthBrace > 0 {
+					depthBrace--
+				}
+			case cTokComma:
+				if depthBrace == 0 {
+					goto doneEntry
+				}
+			}
+			j++
+		}
+	doneEntry:
+		entryVal := stripWrappingParensTokens(inner[valStart:j])
+		if len(entryVal) > 0 {
+			isNullOrFalse := len(entryVal) == 1 && entryVal[0].kind == cTokKeyword && (entryVal[0].text == "null" || entryVal[0].text == "false")
+			if !isNullOrFalse {
+				return true
+			}
+		}
+		i = j + 1
+	}
+	return false
+}
+
+func isBooleanOrNilStateVar(prog *openuilang.Program, varName string) bool {
+	if prog == nil || prog.State == nil {
+		return true
+	}
+	v, ok := prog.State.Get(varName)
+	if !ok || v == nil {
+		return true
+	}
+	_, isBool := v.(bool)
+	return isBool
+}
+
+func tokensReadBoundFormVar(valToks []canonicalToken, targetVar string, formBoundVars map[string]bool, lookupStmt func(string) ([]canonicalToken, bool), depth int) bool {
+	for i := 0; i < len(valToks); i++ {
+		tok := valToks[i]
+		if tok.kind == cTokStateVar && formBoundVars[tok.text] && tok.text != targetVar {
+			return true
+		}
+		if depth < 2 && (tok.kind == cTokIdent || tok.kind == cTokType) {
+			prevDot := i > 0 && valToks[i-1].kind == cTokDot
+			nextLParen := i+1 < len(valToks) && valToks[i+1].kind == cTokLParen
+			nextColon := i+1 < len(valToks) && valToks[i+1].kind == cTokColon && (i == 0 || valToks[i-1].kind == cTokLBrace || valToks[i-1].kind == cTokLParen || valToks[i-1].kind == cTokComma)
+			if !prevDot && !nextLParen && !nextColon {
+				if refToks, ok := lookupStmt(tok.text); ok {
+					if tokensReadBoundFormVar(refToks, targetVar, formBoundVars, lookupStmt, depth+1) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+func isUnguardedFormCommitAction(actionToks []canonicalToken, formBoundVars, formCheckboxVars map[string]bool, prog *openuilang.Program, lookupStmt func(string) ([]canonicalToken, bool)) bool {
+	act := stripWrappingParensTokens(actionToks)
+	for depth := 0; depth < 4 && len(act) == 1 && (act[0].kind == cTokIdent || act[0].kind == cTokType); depth++ {
+		next, ok := lookupStmt(act[0].text)
+		if !ok {
+			return false
+		}
+		act = stripWrappingParensTokens(next)
+	}
+	if len(act) < 3 {
+		return false
+	}
+	isSetTop := act[0].kind == cTokBuiltinCall && act[0].text == "Set" && act[1].kind == cTokLParen
+	isActionTop := act[0].kind == cTokType && act[0].text == "Action" && act[1].kind == cTokLParen
+	if !isSetTop && !isActionTop {
+		return false
+	}
+	if matchingRParenIndex(act, 1) != len(act)-1 {
+		return false
+	}
+
+	disallowed := false
+	isCommit := false
+	seenStmt := map[string]bool{}
+	var scan func(toks []canonicalToken, depth int)
+	scan = func(toks []canonicalToken, depth int) {
+		if disallowed || depth > 4 {
+			return
+		}
+		for i := 0; i < len(toks) && !disallowed; i++ {
+			tok := toks[i]
+			if tok.kind == cTokBuiltinCall {
+				switch tok.text {
+				case "Submit", "Reset", "OpenUrl", "ToAssistant":
+					disallowed = true
+					return
+				case "Set":
+					if i+1 < len(toks) && toks[i+1].kind == cTokLParen {
+						targetToks, hasTarget := extractCallArgTokens(toks, i+1, "variable", 0)
+						valToks, hasVal := extractCallArgTokens(toks, i+1, "value", 1)
+						if hasTarget && hasVal {
+							targetToks = stripWrappingParensTokens(targetToks)
+							valToks = stripWrappingParensTokens(valToks)
+							if len(targetToks) == 1 && targetToks[0].kind == cTokStateVar {
+								targetVar := targetToks[0].text
+								if tokensReadBoundFormVar(valToks, targetVar, formBoundVars, lookupStmt, 0) {
+									isCommit = true
+								}
+								for _, vt := range valToks {
+									if vt.kind == cTokBuiltinCall && (vt.text == "Append" || vt.text == "Prepend" || vt.text == "Update") {
+										isCommit = true
+									}
+								}
+								if len(valToks) == 1 && valToks[0].kind == cTokKeyword && valToks[0].text == "true" &&
+									!formCheckboxVars[targetVar] && isBooleanOrNilStateVar(prog, targetVar) {
+									isCommit = true
+								}
+							}
+						}
+					}
+				}
+			}
+			if (tok.kind == cTokIdent || tok.kind == cTokType) && i+1 < len(toks) {
+				prevDot := i > 0 && toks[i-1].kind == cTokDot
+				nextLParen := toks[i+1].kind == cTokLParen
+				nextColon := toks[i+1].kind == cTokColon && (i == 0 || toks[i-1].kind == cTokLBrace || toks[i-1].kind == cTokLParen || toks[i-1].kind == cTokComma)
+				if !prevDot && !nextLParen && !nextColon && !seenStmt[tok.text] {
+					if refToks, ok := lookupStmt(tok.text); ok {
+						seenStmt[tok.text] = true
+						scan(refToks, depth+1)
+					}
+				}
+			}
+		}
+	}
+	scan(act, 0)
+	return !disallowed && isCommit
+}
+
+type formStmtTokens struct {
+	id       string
+	tokens   []canonicalToken
+	fromBase bool
+}
+
+type formButtonSite struct {
+	stmtID       string
+	line         int
+	actionStart  int
+	actionEnd    int
+	actionTokens []canonicalToken
+}
+
+func fieldRulesPosIndex(comp string) (int, bool) {
+	switch comp {
+	case "Input", "TextArea", "Select", "RadioGroup", "DatePicker":
+		return 4, true
+	case "Checkbox":
+		return 3, true
+	}
+	return -1, false
+}
+
+func fieldBindPropInfo(comp string) (string, int, bool) {
+	switch comp {
+	case "Input", "TextArea", "Select", "DatePicker", "RadioGroup", "SegmentedControl", "Slider":
+		return "value", 0, true
+	case "Checkbox":
+		return "checked", 0, true
+	}
+	return "", -1, false
+}
+
+func isStatementReferencedOutsideForm(targetID string, stmtsByID map[string]formStmtTokens) bool {
+	if targetID == "" || targetID == "root" {
+		return false
+	}
+	entry := "root"
+	if _, ok := stmtsByID[entry]; !ok {
+		return false
+	}
+	type visitKey struct {
+		stmtID string
+		inForm bool
+	}
+	visited := map[visitKey]bool{}
+	foundOutside := false
+	steps := 0
+	var walk func(toks []canonicalToken, inForm bool)
+	walk = func(toks []canonicalToken, inForm bool) {
+		for i := 0; i < len(toks) && !foundOutside && steps < maxFormScanSteps; i++ {
+			steps++
+			tok := toks[i]
+			var prev, next canonicalToken
+			if i > 0 {
+				prev = toks[i-1]
+			}
+			if i+1 < len(toks) {
+				next = toks[i+1]
+			}
+			if tok.kind == cTokType && tok.text == "Form" && prev.kind != cTokDot && next.kind == cTokLParen {
+				rparen := matchingRParenIndex(toks, i+1)
+				if rparen > i+1 {
+					if childrenToks, ok := extractCallArgTokens(toks, i+1, "children", 0); ok {
+						walk(childrenToks, true)
+					}
+					i = rparen
+					continue
+				}
+			}
+			if tok.kind == cTokIdent || tok.kind == cTokType {
+				if prev.kind == cTokDot || next.kind == cTokLParen {
+					continue
+				}
+				if next.kind == cTokColon && (prev.kind == cTokLBrace || prev.kind == cTokLParen || prev.kind == cTokComma) {
+					continue
+				}
+				if tok.text == targetID && !inForm {
+					foundOutside = true
+					return
+				}
+				if refEntry, exists := stmtsByID[tok.text]; exists {
+					vk := visitKey{stmtID: tok.text, inForm: inForm}
+					if !visited[vk] {
+						visited[vk] = true
+						walk(refEntry.tokens, inForm)
+					}
+				}
+			}
+		}
+	}
+	visited[visitKey{stmtID: entry, inForm: false}] = true
+	walk(stmtsByID[entry].tokens, false)
+	return foundOutside
+}
+
+func proposeUnguardedFormSubmitWraps(src string, score canonicalScore, ctx canonicalContext) []canonicalCandidate {
+	stmtsByID := map[string]formStmtTokens{}
+	var orderedStmts []formStmtTokens
+	addSourceStmts := func(text string, fromBase bool) {
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+		allToks := lexCanonical(text)
+		for _, sp := range isolateCanonicalStatements(text) {
+			if sp.isState || sp.id == "" || sp.inStr || sp.hadMismatch || len(sp.unclosed) > 0 {
+				continue
+			}
+			var stmtToks []canonicalToken
+			for _, tok := range allToks {
+				if tok.kind == cTokEOF {
+					break
+				}
+				if tok.kind == cTokNewline {
+					continue
+				}
+				if tok.start >= sp.exprStart && tok.end <= sp.exprEnd {
+					stmtToks = append(stmtToks, tok)
+				}
+			}
+			entry := formStmtTokens{id: sp.id, tokens: stmtToks, fromBase: fromBase}
+			stmtsByID[sp.id] = entry
+			orderedStmts = append(orderedStmts, entry)
+		}
+	}
+	addSourceStmts(ctx.baseText, true)
+	addSourceStmts(src, false)
+
+	lookupStmt := func(id string) ([]canonicalToken, bool) {
+		entry, ok := stmtsByID[id]
+		if !ok {
+			return nil, false
+		}
+		return entry.tokens, true
+	}
+
+	rawStmtsMap := openuilang.RawStatements(src)
+	if ctx.baseText != "" {
+		baseRaw := openuilang.RawStatements(ctx.baseText)
+		if rawStmtsMap == nil {
+			rawStmtsMap = map[string]string{}
+		}
+		for k, v := range baseRaw {
+			if _, exists := rawStmtsMap[k]; !exists {
+				rawStmtsMap[k] = v
+			}
+		}
+	}
+
+	type btnKey struct {
+		start int
+		end   int
+	}
+	seenBtn := map[btnKey]bool{}
+	var out []canonicalCandidate
+
+	inspectForm := func(childrenToks []canonicalToken, ownerStmt string, ownerFromBase bool) {
+		formBoundVars := map[string]bool{}
+		formCheckboxVars := map[string]bool{}
+		formHasRules := false
+		var buttons []formButtonSite
+		visitedStmts := map[string]bool{}
+		steps := 0
+
+		var walk func(toks []canonicalToken, stmtID string, fromBase bool, inPopoverTrigger bool)
+		walk = func(toks []canonicalToken, stmtID string, fromBase bool, inPopoverTrigger bool) {
+			for i := 0; i < len(toks) && steps < maxFormScanSteps; i++ {
+				steps++
+				tok := toks[i]
+				var prev, next canonicalToken
+				if i > 0 {
+					prev = toks[i-1]
+				}
+				if i+1 < len(toks) {
+					next = toks[i+1]
+				}
+				if tok.kind == cTokType && prev.kind != cTokDot && next.kind == cTokLParen {
+					lparen := i + 1
+					rparen := matchingRParenIndex(toks, lparen)
+					if rparen < 0 {
+						continue
+					}
+					if tok.text == "Form" {
+						i = rparen
+						continue
+					}
+					if tok.text == "Popover" {
+						if trig, ok := extractCallArgTokens(toks, lparen, "trigger", 0); ok {
+							walk(trig, stmtID, fromBase, true)
+						}
+						if cont, ok := extractCallArgTokens(toks, lparen, "content", 1); ok {
+							walk(cont, stmtID, fromBase, false)
+						}
+						i = rparen
+						continue
+					}
+					if propName, posIdx, isField := fieldBindPropInfo(tok.text); isField {
+						if bindArg, ok := extractCallArgTokens(toks, lparen, propName, posIdx); ok {
+							if v, hasVar := extractBoundVarFromArg(bindArg); hasVar {
+								formBoundVars[v] = true
+								if tok.text == "Checkbox" {
+									formCheckboxVars[v] = true
+								}
+							}
+						}
+						if tok.text == "DatePicker" {
+							formHasRules = true
+						}
+						if rulesPos, hasRulesProp := fieldRulesPosIndex(tok.text); hasRulesProp {
+							if rulesArg, ok := extractCallArgTokens(toks, lparen, "rules", rulesPos); ok {
+								if isNonEmptyRulesTokens(rulesArg, lookupStmt, 0) {
+									formHasRules = true
+								}
+							}
+						}
+					}
+					if isActionControlType(tok.text) && !fromBase && !inPopoverTrigger {
+						if actionArg, ok := extractCallArgTokens(toks, lparen, "action", 1); ok && len(actionArg) > 0 {
+							if !isEmptyOrNullActionTokens(actionArg, rawStmtsMap, 0) {
+								buttons = append(buttons, formButtonSite{
+									stmtID:       stmtID,
+									line:         actionArg[0].line,
+									actionStart:  actionArg[0].start,
+									actionEnd:    actionArg[len(actionArg)-1].end,
+									actionTokens: actionArg,
+								})
+							}
+						}
+					}
+					continue
+				}
+				if tok.kind == cTokIdent || tok.kind == cTokType {
+					if prev.kind == cTokDot || next.kind == cTokLParen {
+						continue
+					}
+					if next.kind == cTokColon && (prev.kind == cTokLBrace || prev.kind == cTokLParen || prev.kind == cTokComma) {
+						continue
+					}
+					if refEntry, exists := stmtsByID[tok.text]; exists && !visitedStmts[tok.text] {
+						visitedStmts[tok.text] = true
+						walk(refEntry.tokens, refEntry.id, refEntry.fromBase, inPopoverTrigger)
+					}
+				}
+			}
+		}
+
+		walk(childrenToks, ownerStmt, ownerFromBase, false)
+		if !formHasRules || len(buttons) == 0 {
+			return
+		}
+		for _, btn := range buttons {
+			if btn.actionStart < 0 || btn.actionEnd <= btn.actionStart || btn.actionEnd > len(src) {
+				continue
+			}
+			if btn.stmtID != ownerStmt && isStatementReferencedOutsideForm(btn.stmtID, stmtsByID) {
+				continue
+			}
+			key := btnKey{start: btn.actionStart, end: btn.actionEnd}
+			if seenBtn[key] {
+				continue
+			}
+			if !isUnguardedFormCommitAction(btn.actionTokens, formBoundVars, formCheckboxVars, score.program, lookupStmt) {
+				continue
+			}
+			seenBtn[key] = true
+			nextText := src[:btn.actionStart] + "@Submit(" + src[btn.actionStart:btn.actionEnd] + ")" + src[btn.actionEnd:]
+			if len(nextText) > maxCanonicalBytes || nextText == src {
+				continue
+			}
+			out = append(out, canonicalCandidate{
+				text: nextText,
+				change: CanonicalChange{
+					Kind:        "unguarded-form-submit-wrap",
+					StatementID: btn.stmtID,
+					Line:        btn.line,
+					Description: fmt.Sprintf("Wrapped form-committing action in @Submit(...) in statement %q.", btn.stmtID),
+				},
+			})
+		}
+	}
+
+	var latestOrder []string
+	seenStmtID := map[string]bool{}
+	for _, entry := range orderedStmts {
+		if !seenStmtID[entry.id] {
+			seenStmtID[entry.id] = true
+			latestOrder = append(latestOrder, entry.id)
+		}
+	}
+	for _, id := range latestOrder {
+		entry := stmtsByID[id]
+		toks := entry.tokens
+		for i := 0; i+1 < len(toks); i++ {
+			if toks[i].kind == cTokType && toks[i].text == "Form" && toks[i+1].kind == cTokLParen {
+				if i > 0 && toks[i-1].kind == cTokDot {
+					continue
+				}
+				if childrenToks, ok := extractCallArgTokens(toks, i+1, "children", 0); ok {
+					inspectForm(childrenToks, entry.id, entry.fromBase)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func canonicalProgramDegradedCount(prog *openuilang.Program) int {
+	if prog == nil {
+		return 0
+	}
+	sess := openuilang.NewSession()
+	sess.Load(prog)
+	root, problems, _ := sess.RenderWithDiagnostics()
+	degraded, _ := collectStatementProblems(prog.Errors, problems)
+	degraded = appendControlValueDiagnostics(degraded, root, sess)
+	degraded = appendWiringDiagnostics(degraded, prog, root, nil)
+	return len(degraded)
+}
+
+func isValidFormSubmitWrap(candText string, before, after canonicalScore, beforeDegraded int) bool {
+	if len(after.syntaxIssues) != 0 || hasRealSyntaxIssues(candText, after.syntaxIssues) {
+		return false
+	}
+	if after.incomplete || after.hasParseException {
+		return false
+	}
+	if after.hardParseErrors != 0 || after.stateLintCount != 0 || after.nonActionProps != 0 {
+		return false
+	}
+	if after.unresolvedCount > before.unresolvedCount {
+		return false
+	}
+	if after.program == nil {
+		return false
+	}
+	sess := openuilang.NewSession()
+	sess.Load(after.program)
+	afterRoot, problems, _ := sess.RenderWithDiagnostics()
+	if afterRoot == nil {
+		return false
+	}
+	if len(collectSubmitIssues(after.program, afterRoot)) != 0 {
+		return false
+	}
+	if len(collectActionIssues(after.program, afterRoot)) != 0 {
+		return false
+	}
+	degraded, _ := collectStatementProblems(after.program.Errors, problems)
+	degraded = appendControlValueDiagnostics(degraded, afterRoot, sess)
+	degraded = appendWiringDiagnostics(degraded, after.program, afterRoot, nil)
+	return len(degraded) <= beforeDegraded
 }
 
 func splitCanonicalComponents(canonical string) []string {

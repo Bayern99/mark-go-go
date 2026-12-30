@@ -14,6 +14,64 @@ const (
 	maxRepairDiagnosticLineRunes = 240
 )
 
+type degradedPropKey struct {
+	component string
+	property  string
+}
+
+var advisoryCosmeticStyleProps = map[degradedPropKey]bool{
+	{component: "Card", property: "variant"}:   true,
+	{component: "Row", property: "justify"}:    true,
+	{component: "Row", property: "align"}:      true,
+	{component: "Row", property: "gap"}:        true,
+	{component: "Col", property: "gap"}:        true,
+	{component: "Col", property: "align"}:      true,
+	{component: "Box", property: "radius"}:     true,
+	{component: "Box", property: "padding"}:    true,
+	{component: "Box", property: "gap"}:        true,
+	{component: "Button", property: "color"}:   true,
+	{component: "Button", property: "variant"}: true,
+	{component: "Button", property: "size"}:    true,
+	{component: "Text", property: "size"}:      true,
+	{component: "Text", property: "weight"}:    true,
+	{component: "Title", property: "size"}:     true,
+	{component: "Badge", property: "color"}:    true,
+	{component: "Icon", property: "size"}:      true,
+}
+
+func isStyleFallbackMessage(prop, msg string) bool {
+	if !strings.HasPrefix(msg, `field "/`) {
+		return false
+	}
+	if prop != "" && !strings.HasPrefix(msg, `field "/`+prop+`" expects `) {
+		return false
+	}
+	return strings.Contains(msg, " expects ") && strings.Contains(msg, " but got ")
+}
+
+func IsBlockingDegraded(d DegradedProperty) bool {
+	if d.Component == "Source" && d.Property == "sources" && strings.Contains(d.Message, "drawn without its source footer") {
+		return false
+	}
+	if advisoryCosmeticStyleProps[degradedPropKey{component: d.Component, property: d.Property}] && isStyleFallbackMessage(d.Property, d.Message) {
+		return false
+	}
+	return true
+}
+
+func BlockingDegraded(degraded []DegradedProperty) []DegradedProperty {
+	if len(degraded) == 0 {
+		return nil
+	}
+	var out []DegradedProperty
+	for _, d := range degraded {
+		if IsBlockingDegraded(d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 func CheckStatementProgram(ctx context.Context, programText string) (CandidateReport, error) {
 	if ctx != nil && ctx.Err() != nil {
 		return CandidateReport{}, ErrCancelled

@@ -464,6 +464,324 @@ func TestCheckAndCanonicalizeStatementProgram(t *testing.T) {
 	}
 }
 
+func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
+	t.Run("mismatched_delim_swap_and_replacement", func(t *testing.T) {
+		cases := []struct {
+			name string
+			raw  string
+			want string
+		}{
+			{
+				name: "swap_rparen_rbrack",
+				raw:  `root = Col([Text("ok"))]` + "\n",
+				want: `root = Col([Text("ok")])` + "\n",
+			},
+			{
+				name: "swap_rparen_rbrace",
+				raw:  "$x = \"\"\nroot = Col([Input($x, \"Name\", null, null, {required: true)}], Text($x))",
+				want: "$x = \"\"\nroot = Col([Input($x, \"Name\", null, null, {required: true})], Text($x))",
+			},
+			{
+				name: "swap_rbrack_rbrace",
+				raw:  "rows = [{a: 1]}\nroot = Col([Text(@Count(rows))])",
+				want: "rows = [{a: 1}]\nroot = Col([Text(@Count(rows))])",
+			},
+			{
+				name: "replace_wrong_closer_matching_opener",
+				raw:  "a = Text(\"A\")\nb = Text(\"B\")\nroot = Col([a, b))",
+				want: "a = Text(\"A\")\nb = Text(\"B\")\nroot = Col([a, b])",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				got, changes := CanonicalizeStatementProgram(tc.raw)
+				if got != tc.want {
+					t.Fatalf("got:\n%s\nwant:\n%s", got, tc.want)
+				}
+				if len(changes) != 1 || changes[0].Kind != "mismatched-delim-fix" {
+					t.Fatalf("unexpected changes: %+v", changes)
+				}
+				if issues := openuilang.CheckSyntax(got); len(issues) != 0 {
+					t.Fatalf("syntax issues remain: %+v", issues)
+				}
+				got2, ch2 := CanonicalizeStatementProgram(got)
+				if got2 != got || len(ch2) != 0 {
+					t.Fatalf("not idempotent: got2=%q ch2=%+v", got2, ch2)
+				}
+			})
+		}
+	})
+
+	t.Run("excess_closing_delim_removed", func(t *testing.T) {
+		cases := []struct {
+			name string
+			raw  string
+			want string
+		}{
+			{
+				name: "excess_rparen",
+				raw:  `root = Col([Text("ok")]))`,
+				want: `root = Col([Text("ok")])`,
+			},
+			{
+				name: "excess_rbrack",
+				raw:  "rows = [1, 2]]\nroot = Col([Text(@Count(rows))])",
+				want: "rows = [1, 2]\nroot = Col([Text(@Count(rows))])",
+			},
+			{
+				name: "excess_rbrace",
+				raw:  "cfg = {a: 1}}\nroot = Col([Text(cfg.a)])",
+				want: "cfg = {a: 1}\nroot = Col([Text(cfg.a)])",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				got, changes := CanonicalizeStatementProgram(tc.raw)
+				if got != tc.want {
+					t.Fatalf("got:\n%s\nwant:\n%s", got, tc.want)
+				}
+				if len(changes) != 1 || changes[0].Kind != "excess-closing-delim" {
+					t.Fatalf("unexpected changes: %+v", changes)
+				}
+				if issues := openuilang.CheckSyntax(got); len(issues) != 0 {
+					t.Fatalf("syntax issues remain: %+v", issues)
+				}
+			})
+		}
+	})
+
+	t.Run("empty_arg_comma_cleanup", func(t *testing.T) {
+		cases := []struct {
+			name string
+			raw  string
+			want string
+		}{
+			{
+				name: "duplicate_comma_in_array",
+				raw:  `root = Col([Text("a"), , Text("b")])`,
+				want: `root = Col([Text("a"), Text("b")])`,
+			},
+			{
+				name: "leading_comma_in_array",
+				raw:  `root = Col([, Text("a")])`,
+				want: `root = Col([Text("a")])`,
+			},
+			{
+				name: "duplicate_comma_in_object",
+				raw:  "cfg = {a: 1, , b: 2}\nroot = Col([Text(cfg.a + cfg.b)])",
+				want: "cfg = {a: 1, b: 2}\nroot = Col([Text(cfg.a + cfg.b)])",
+			},
+			{
+				name: "empty_positional_arg_inserts_null_when_schema_prefers",
+				raw:  `root = Col([Title("Hi", , "muted")])`,
+				want: `root = Col([Title("Hi", null, "muted")])`,
+			},
+			{
+				name: "duplicate_comma_after_named_arg_removes_comma",
+				raw:  `root = Col([Title("Hi", size: "lg", , color: "info")])`,
+				want: `root = Col([Title("Hi", size: "lg", color: "info")])`,
+			},
+			{
+				name: "trailing_double_comma_removes_extra_comma",
+				raw:  `root = Col([Text("a"), ,])`,
+				want: `root = Col([Text("a"),])`,
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				got, changes := CanonicalizeStatementProgram(tc.raw)
+				if got != tc.want {
+					t.Fatalf("got:\n%s\nwant:\n%s", got, tc.want)
+				}
+				if len(changes) != 1 || changes[0].Kind != "empty-arg-comma" {
+					t.Fatalf("unexpected changes: %+v", changes)
+				}
+				if issues := openuilang.CheckSyntax(got); len(issues) != 0 {
+					t.Fatalf("syntax issues remain: %+v", issues)
+				}
+			})
+		}
+	})
+
+	t.Run("constant_state_fold_pure_only", func(t *testing.T) {
+		foldCases := []struct {
+			name string
+			raw  string
+			want string
+		}{
+			{
+				name: "arithmetic_expression",
+				raw:  "$total = 60 * 5\nroot = Col([Text($total)])",
+				want: "$total = 300\nroot = Col([Text($total)])",
+			},
+			{
+				name: "range_builtin",
+				raw:  "$nums = @Range(1, 4)\nroot = Col([Text(@Count($nums))])",
+				want: "$nums = [1, 2, 3]\nroot = Col([Text(@Count($nums))])",
+			},
+			{
+				name: "pure_helper_reference",
+				raw:  "defaultRows = [{name: \"A\", v: 1}, {name: \"B\", v: 2}]\n$init = defaultRows\nroot = Col([Text(@Count($init))])",
+				want: "defaultRows = [{name: \"A\", v: 1}, {name: \"B\", v: 2}]\n$init = [{name: \"A\", v: 1}, {name: \"B\", v: 2}]\nroot = Col([Text(@Count($init))])",
+			},
+			{
+				name: "object_with_keyword_key_and_expr",
+				raw:  "$cfg = {sum: 2 + 3, \"true\": \"yes\"}\nroot = Col([Text($cfg.sum)])",
+				want: "$cfg = {sum: 5, \"true\": \"yes\"}\nroot = Col([Text($cfg.sum)])",
+			},
+		}
+		for _, tc := range foldCases {
+			t.Run(tc.name, func(t *testing.T) {
+				got, changes := CanonicalizeStatementProgram(tc.raw)
+				if got != tc.want {
+					t.Fatalf("got:\n%s\nwant:\n%s", got, tc.want)
+				}
+				if len(changes) != 1 || changes[0].Kind != "constant-state-fold" {
+					t.Fatalf("unexpected changes: %+v", changes)
+				}
+				if issues := openuilang.LintStateDeclarations([]string{got}); len(issues) != 0 {
+					t.Fatalf("state lint issues remain: %+v", issues)
+				}
+				got2, ch2 := CanonicalizeStatementProgram(got)
+				if got2 != got || len(ch2) != 0 {
+					t.Fatalf("not idempotent: got2=%q ch2=%+v", got2, ch2)
+				}
+			})
+		}
+
+		noFoldCases := []struct {
+			name string
+			raw  string
+		}{
+			{
+				name: "reactive_state_sum",
+				raw:  "$a = 1\n$b = 2\n$frozen = $a + $b\nroot = Col([Text($frozen)])",
+			},
+			{
+				name: "transitive_reactive_helper",
+				raw:  "$a = 10\ndoubled = $a * 2\n$frozen = doubled\nroot = Col([Text($frozen)])",
+			},
+			{
+				name: "nondeterministic_random",
+				raw:  "$r = @Random(1, 10)\nroot = Col([Text($r)])",
+			},
+			{
+				name: "nondeterministic_pick",
+				raw:  "$p = @Pick([\"a\", \"b\"])\nroot = Col([Text($p)])",
+			},
+			{
+				name: "nondeterministic_shuffle",
+				raw:  "$s = @Shuffle([1, 2, 3])\nroot = Col([Text(@Count($s))])",
+			},
+			{
+				name: "component_element_default",
+				raw:  "$el = Text(\"hi\")\nroot = Col([Text(\"ok\")])",
+			},
+			{
+				name: "non_finite_overflow",
+				raw:  "$inf = 1e308 * 10\nroot = Col([Text($inf)])",
+			},
+		}
+		for _, tc := range noFoldCases {
+			t.Run("no_fold/"+tc.name, func(t *testing.T) {
+				got, changes := CanonicalizeStatementProgram(tc.raw)
+				if got != tc.raw || len(changes) != 0 {
+					t.Fatalf("must not fold %s:\ngot: %q\nchanges: %+v", tc.name, got, changes)
+				}
+			})
+		}
+	})
+
+	t.Run("unguarded_form_submit_wrap_and_exclusions", func(t *testing.T) {
+		raw := strings.Join([]string{
+			`$name = ""`,
+			`$email = ""`,
+			`$items = []`,
+			`$saved = false`,
+			`$open = true`,
+			`$mode = "edit"`,
+			`$agree = false`,
+			`entryForm = Form([`,
+			`  Input($name, "Name", rules: {required: true}),`,
+			`  Input($email, "Email", rules: {required: true, email: true}),`,
+			`  Checkbox($agree, "Agree"),`,
+			`  Button("Add", Action([@Set($items, @Append($items, {name: $name, email: $email})), @Set($name, "")])),`,
+			`  Button("Save Flag", @Set($saved, true)),`,
+			`  Button("Cancel", @Set($open, false)),`,
+			`  Button("Abort", @Set($mode, "cancelled")),`,
+			`  Button("Reset", @Reset($name, $email)),`,
+			`  Button("Docs", @OpenUrl("https://example.com")),`,
+			`  Button("Check Agree", @Set($agree, true))`,
+			`])`,
+			`outsideBtn = Button("Outside", @Set($saved, true))`,
+			`root = Col([entryForm, outsideBtn, Text(@Count($items)), Text($saved), Text($open), Text($mode), Text($agree)])`,
+		}, "\n")
+		got, changes := CanonicalizeStatementProgram(raw)
+		if len(changes) != 2 {
+			t.Fatalf("expected 2 unguarded-form-submit-wrap changes, got %+v\noutput:\n%s", changes, got)
+		}
+		for _, ch := range changes {
+			if ch.Kind != "unguarded-form-submit-wrap" {
+				t.Fatalf("unexpected change kind: %+v", ch)
+			}
+		}
+		for _, wantSub := range []string{
+			`Button("Add", @Submit(Action([@Set($items, @Append($items, {name: $name, email: $email})), @Set($name, "")])))`,
+			`Button("Save Flag", @Submit(@Set($saved, true)))`,
+			`Button("Cancel", @Set($open, false))`,
+			`Button("Abort", @Set($mode, "cancelled"))`,
+			`Button("Reset", @Reset($name, $email))`,
+			`Button("Docs", @OpenUrl("https://example.com"))`,
+			`Button("Check Agree", @Set($agree, true))`,
+			`outsideBtn = Button("Outside", @Set($saved, true))`,
+		} {
+			if !strings.Contains(got, wantSub) {
+				t.Fatalf("missing expected snippet %q in:\n%s", wantSub, got)
+			}
+		}
+		rep, err := CheckStatementProgram(context.Background(), got)
+		if err != nil {
+			t.Fatalf("wrapped form failed CheckStatementProgram: %v", err)
+		}
+		if len(rep.Degraded) != 0 {
+			t.Fatalf("expected 0 degraded diagnostics, got %+v", rep.Degraded)
+		}
+		got2, ch2 := CanonicalizeStatementProgram(got)
+		if got2 != got || len(ch2) != 0 {
+			t.Fatalf("not idempotent: ch2=%+v", ch2)
+		}
+	})
+
+	t.Run("unguarded_form_submit_wrap_datepicker_and_named_action", func(t *testing.T) {
+		raw := strings.Join([]string{
+			`$due = ""`,
+			`$saved = ""`,
+			`root = Col([Form([DatePicker($due, "Due Date"), Button("Schedule", action: @Set($saved, $due))]), Text($saved)])`,
+		}, "\n")
+		got, changes := CanonicalizeStatementProgram(raw)
+		if len(changes) != 1 || changes[0].Kind != "unguarded-form-submit-wrap" {
+			t.Fatalf("unexpected changes: %+v", changes)
+		}
+		if !strings.Contains(got, `Button("Schedule", action: @Submit(@Set($saved, $due)))`) {
+			t.Fatalf("unexpected wrapped output:\n%s", got)
+		}
+	})
+
+	t.Run("already_submitted_and_unruled_forms_are_zero_touch", func(t *testing.T) {
+		cases := []string{
+			"$name = \"\"\n$saved = false\nroot = Col([Form([Input($name, \"Name\", rules: {required: true}), Button(\"Save\", @Submit(@Set($saved, true)))]), Text($saved)])",
+			"$name = \"\"\n$saved = false\nroot = Col([Form([Input($name, \"Name\"), Button(\"Save\", @Set($saved, true))]), Text($saved)])",
+			"$name = \"\"\n$saved = false\nsaveBtn = Button(\"Save\", @Set($saved, true))\nroot = Col([Form([Input($name, \"Name\", rules: {required: true}), saveBtn]), saveBtn, Text($saved)])",
+		}
+		for i, src := range cases {
+			got, changes := CanonicalizeStatementProgram(src)
+			if got != src || len(changes) != 0 {
+				t.Fatalf("case %d must stay zero-touch, got changes=%+v out=%q", i, changes, got)
+			}
+		}
+	})
+}
+
 func FuzzCanonicalize(f *testing.F) {
 	seeds := []string{
 		"",
@@ -477,6 +795,11 @@ func FuzzCanonicalize(f *testing.F) {
 		"root = Col([Card([Row([Box([Text(\"deep\"",
 		"foo = bar(1, 2\nbaz = [1, 2, {a: 3",
 		"$x = 1\nroot = Col([Text($x ? x : 0)])",
+		"root = Col([Text(\"ok\"))]",
+		"root = Col([Text(\"ok\")))",
+		"root = Col([Text(\"a\"), , Text(\"b\")])",
+		"$total = 60 * 5\nroot = Col([Text($total)])",
+		"$name = \"\"\n$saved = false\nroot = Col([Form([Input($name, \"Name\", rules: {required: true}), Button(\"Save\", @Set($saved, true))]), Text($saved)])",
 	}
 	for _, s := range seeds {
 		f.Add(s)
@@ -486,6 +809,17 @@ func FuzzCanonicalize(f *testing.F) {
 		f.Fatalf("Library: %v", err)
 	}
 
+	allowedKinds := []string{
+		"eol-close-delimiter",
+		"exact-arity-call-close",
+		"declared-state-dollar-typo",
+		"mismatched-delim-fix",
+		"excess-closing-delim",
+		"empty-arg-comma",
+		"constant-state-fold",
+		"unguarded-form-submit-wrap",
+	}
+
 	f.Fuzz(func(t *testing.T, input string) {
 		if len(input) > 32768 {
 			return
@@ -493,7 +827,7 @@ func FuzzCanonicalize(f *testing.F) {
 		before := scoreCanonical(input, lib)
 		got1, ch1 := CanonicalizeStatementProgram(input)
 
-		if len(before.syntaxIssues) == 0 && !before.incomplete && before.unresolvedCount == 0 && before.hardParseErrors == 0 {
+		if len(before.syntaxIssues) == 0 && !before.incomplete && before.unresolvedCount == 0 && before.hardParseErrors == 0 && before.stateLintCount == 0 && !strings.Contains(input, "Form") {
 			if got1 != input || len(ch1) != 0 {
 				t.Fatalf("mutated valid input:\nin:  %q\nout: %q\nch:  %+v", input, got1, ch1)
 			}
@@ -507,8 +841,11 @@ func FuzzCanonicalize(f *testing.F) {
 			if before.syntaxByKind[openuilang.SyntaxSwallowedStatement] == 0 && after.hardParseErrors > before.hardParseErrors {
 				t.Fatalf("hard parse errors increased: %d -> %d\nin:  %q\nout: %q", before.hardParseErrors, after.hardParseErrors, input, got1)
 			}
+			if before.syntaxByKind[openuilang.SyntaxSwallowedStatement] == 0 && after.stateLintCount > before.stateLintCount {
+				t.Fatalf("state lint issues increased: %d -> %d\nin:  %q\nout: %q", before.stateLintCount, after.stateLintCount, input, got1)
+			}
 			for _, ch := range ch1 {
-				if !slices.Contains([]string{"eol-close-delimiter", "exact-arity-call-close", "declared-state-dollar-typo"}, ch.Kind) {
+				if !slices.Contains(allowedKinds, ch.Kind) {
 					t.Fatalf("unexpected change kind %q", ch.Kind)
 				}
 			}

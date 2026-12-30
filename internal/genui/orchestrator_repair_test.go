@@ -1137,4 +1137,252 @@ func TestOrchestratorRepairLoop(t *testing.T) {
 			t.Fatalf("validation.result error not truncated: %d runes (%q)", len([]rune(observedErr)), observedErr)
 		}
 	})
+
+	t.Run("advisory_cosmetic_and_table_source_only_triggers_zero_repair_calls", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`card = Card([Title("Metric", "huge"), Text("23 ms", "xl", "success", "bold"), Badge("OK", "loud")], variant: "elevated")`,
+			`row = Row([Icon("check", "huge"), Button("Open", @OpenUrl("https://example.com"), "filled", "info", "xl")], "wide", "middle", "evenly")`,
+			`root = Col([card, row], "wide", "middle")`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: statementOutJSON(t, `root = Col([Text("ShouldNotRun")])`)},
+			},
+		}
+		var repairEvents int
+		var observedDegraded int
+		orch := newOrch(t, runner, 1, viewPath, func(event string, payload any) {
+			if strings.HasPrefix(event, "repair.") {
+				repairEvents++
+			}
+			if event == "validation.result" {
+				if m, ok := payload.(map[string]any); ok {
+					if ds, ok := m["degraded"].([]DegradedProperty); ok {
+						observedDegraded = len(ds)
+					}
+				}
+			}
+		})
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if runner.calls != 1 {
+			t.Fatalf("calls = %d, want 1 (zero repair calls for advisory-only diagnostics)", runner.calls)
+		}
+		if repairEvents != 0 {
+			t.Fatalf("repairEvents = %d, want 0", repairEvents)
+		}
+		if observedDegraded == 0 {
+			t.Fatalf("expected advisory diagnostics to remain recorded in validation.result telemetry")
+		}
+	})
+
+	t.Run("blocking_diagnostic_triggers_repair_and_records_blocking_count_telemetry", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`$section = "a"`,
+			`navA = Button("A", @Set($section, "a"), $section == "a" ? "solid" : "outline")`,
+			`root = Col([navA, Text("Static")])`,
+		)
+		turn2 := statementOutJSON(t,
+			`$section = "a"`,
+			`navA = Button("A", @Set($section, "a"), $section == "a" ? "solid" : "outline")`,
+			`root = Col([Text("Header", "xl"), navA, $section == "a" ? Text("Panel A") : Text("Panel B")])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: turn2},
+				{write: true, out: statementOutJSON(t, `root = Col([Text("ShouldNotRunTurn3")])`)},
+			},
+		}
+		var payloads []map[string]any
+		orch := newOrch(t, runner, 2, viewPath, func(event string, payload any) {
+			if strings.HasPrefix(event, "repair.") {
+				if m, ok := payload.(map[string]any); ok {
+					payloads = append(payloads, m)
+				}
+			}
+		})
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if runner.calls != 2 {
+			t.Fatalf("calls = %d, want 2 (stop early once blockingDegradedCount == 0 even with advisory remaining)", runner.calls)
+		}
+		if len(payloads) != 2 {
+			t.Fatalf("expected 2 repair events, got %+v", payloads)
+		}
+		if payloads[0]["blockingDegradedCount"] != 1 || payloads[1]["blockingDegradedCount"] != 0 || payloads[1]["degradedCount"] != 1 || payloads[1]["adopted"] != true {
+			t.Fatalf("unexpected repair telemetry payloads: %+v", payloads)
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), "Panel A") {
+			t.Fatalf("expected Turn 2 (0 blocking, 1 advisory) to be adopted over Turn 1 (1 blocking), got: %s", written)
+		}
+	})
+
+	t.Run("advisory_table_cell_source_only_triggers_zero_repair_calls", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1Raw, err := json.Marshal(map[string]any{
+			"sources": map[string]any{"s1": map[string]any{"heading": "Doc", "occurrence": 1}},
+			"a2ui": []map[string]any{{
+				"version": TargetA2UIVersion,
+				"createSurface": map[string]any{
+					"surfaceId":  "view",
+					"catalogId":  StatementCatalogID,
+					"components": []string{`root = Col([Table(["Item", "Value"], [["Cable", Source(["s1"], [Text("6,000")])]])])`},
+				},
+			}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: string(turn1Raw)},
+				{write: true, out: statementOutJSON(t, `root = Col([Text("ShouldNotRun")])`)},
+			},
+		}
+		var repairEvents int
+		orch := newOrch(t, runner, 1, viewPath, func(event string, _ any) {
+			if strings.HasPrefix(event, "repair.") {
+				repairEvents++
+			}
+		})
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if runner.calls != 1 || repairEvents != 0 {
+			t.Fatalf("expected 1 call and 0 repair events for table-cell Source advisory, got calls=%d repairEvents=%d", runner.calls, repairEvents)
+		}
+	})
+
+	t.Run("should_adopt_repair_respects_blocking_and_advisory_tie_breaks", func(t *testing.T) {
+		blk := DegradedProperty{Statement: "nav", Component: "State", Property: "$tab", Message: "State $tab only styles controls."}
+		adv1 := DegradedProperty{Statement: "a", Component: "Text", Property: "size", Message: `field "/size" expects one of ["xs", "sm", "md", "lg"] but got "xl"`}
+		adv2 := DegradedProperty{Statement: "b", Component: "Badge", Property: "color", Message: `field "/color" expects one of ["neutral", "info", "success", "warning", "danger", "purple", "pink"] but got "loud"`}
+
+		bestOneBlk := evaluatedCandidate{valid: true, report: CandidateReport{Degraded: []DegradedProperty{blk}}}
+		candZeroBlkOneAdv := evaluatedCandidate{valid: true, report: CandidateReport{Degraded: []DegradedProperty{adv1}}}
+		candOneBlkOneAdv := evaluatedCandidate{valid: true, report: CandidateReport{Degraded: []DegradedProperty{blk, adv1}}}
+		bestOneBlkTwoAdv := evaluatedCandidate{valid: true, report: CandidateReport{Degraded: []DegradedProperty{blk, adv1, adv2}}}
+
+		if !shouldAdoptRepair(bestOneBlk, candZeroBlkOneAdv) {
+			t.Fatalf("must adopt candidate reducing blocking count even if advisory count rises")
+		}
+		if shouldAdoptRepair(bestOneBlk, candOneBlkOneAdv) {
+			t.Fatalf("must reject candidate with equal blocking count and more advisory diagnostics")
+		}
+		if !shouldAdoptRepair(bestOneBlkTwoAdv, candOneBlkOneAdv) {
+			t.Fatalf("must adopt candidate with equal blocking count and strictly fewer total degraded diagnostics")
+		}
+	})
+
+	t.Run("canonicalizer_v2_rescues_constant_fold_and_form_submit_with_zero_repair_calls", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`$total = 60 * 5`,
+			`$name = ""`,
+			`$saved = false`,
+			`form = Form([Input($name, "Name", rules: {required: true}), Button("Save", @Set($saved, true))])`,
+			`root = Col([Text($total), form, Text($saved)])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+			},
+		}
+		var repairEvents int
+		orch := newOrch(t, runner, 1, viewPath, func(event string, _ any) {
+			if strings.HasPrefix(event, "repair.") {
+				repairEvents++
+			}
+		})
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if runner.calls != 1 || repairEvents != 0 {
+			t.Fatalf("expected 1 turn and 0 repair events, got calls=%d repairEvents=%d", runner.calls, repairEvents)
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), `$total = 300`) || !strings.Contains(string(written), `@Submit(@Set($saved, true))`) {
+			t.Fatalf("expected folded constant and wrapped @Submit in committed view, got: %s", written)
+		}
+	})
+}
+
+func TestBlockingVsAdvisoryDegradedClassification(t *testing.T) {
+	advisory := []DegradedProperty{
+		{Statement: "tbl", Component: "Source", Property: "sources", Message: "A Source in a Table cell is drawn without its source footer, so this cell's provenance is not displayed."},
+		{Statement: "c", Component: "Card", Property: "variant", Message: `field "/variant" expects one of ["outline", "soft"] but got "elevated"`},
+		{Statement: "r", Component: "Row", Property: "justify", Message: `field "/justify" expects one of ["start", "center", "end", "between", "around", "evenly"] but got "left"`},
+		{Statement: "r", Component: "Row", Property: "align", Message: `field "/align" expects one of ["start", "center", "end", "stretch", "baseline"] but got "middle"`},
+		{Statement: "r", Component: "Row", Property: "gap", Message: `field "/gap" expects number but got string`},
+		{Statement: "col", Component: "Col", Property: "gap", Message: `field "/gap" expects number but got string`},
+		{Statement: "col", Component: "Col", Property: "align", Message: `field "/align" expects one of ["start", "center", "end", "stretch", "baseline"] but got "middle"`},
+		{Statement: "bx", Component: "Box", Property: "radius", Message: `field "/radius" expects number but got boolean`},
+		{Statement: "bx", Component: "Box", Property: "padding", Message: `field "/padding" expects number but got string`},
+		{Statement: "bx", Component: "Box", Property: "gap", Message: `field "/gap" expects number but got string`},
+		{Statement: "bt", Component: "Button", Property: "color", Message: `field "/color" expects one of ["primary", "danger", "success"] but got "info"`},
+		{Statement: "bt", Component: "Button", Property: "variant", Message: `field "/variant" expects one of ["solid", "outline", "soft", "ghost"] but got "filled"`},
+		{Statement: "bt", Component: "Button", Property: "size", Message: `field "/size" expects one of ["sm", "md", "lg"] but got "xl"`},
+		{Statement: "tx", Component: "Text", Property: "size", Message: `field "/size" expects one of ["xs", "sm", "md", "lg"] but got "xl"`},
+		{Statement: "tx", Component: "Text", Property: "weight", Message: `field "/weight" expects one of ["normal", "medium", "semibold"] but got "bold"`},
+		{Statement: "ti", Component: "Title", Property: "size", Message: `field "/size" expects one of ["sm", "md", "lg", "xl", "2xl", "3xl"] but got "huge"`},
+		{Statement: "bg", Component: "Badge", Property: "color", Message: `field "/color" expects one of ["neutral", "info", "success", "warning", "danger", "purple", "pink"] but got "loud"`},
+		{Statement: "ic", Component: "Icon", Property: "size", Message: `field "/size" expects one of ["sm", "md", "lg", "xl"] but got "2xl"`},
+	}
+	for _, d := range advisory {
+		if IsBlockingDegraded(d) {
+			t.Errorf("expected advisory (false), got blocking (true): %+v", d)
+		}
+	}
+	if got := BlockingDegraded(advisory); len(got) != 0 {
+		t.Fatalf("BlockingDegraded(advisory) = %+v, want empty", got)
+	}
+
+	blocking := []DegradedProperty{
+		{Statement: "calc", Component: "Runtime", Property: "corrupt_text", Message: "Rendered output contains invalid value (NaN)."},
+		{Statement: "tab", Component: "Runtime", Property: "branch_error", Message: "Changing SegmentedControl triggered a runtime error."},
+		{Statement: "btn", Component: "Runtime", Property: "action_error", Message: "Button action failed."},
+		{Statement: "form", Component: "Runtime", Property: "unsafe_submit", Message: "@Submit allowed execution with empty required fields."},
+		{Statement: "ctrl", Component: "Runtime", Property: "no_effect", Message: "Changing Select produced no visible content change."},
+		{Statement: "pin", Component: "Action", Property: "toggle-notice-inversion", Message: "Action step hazard."},
+		{Statement: "nav", Component: "State", Property: "$tab", Message: "State $tab only styles the controls that write it."},
+		{Statement: "ref", Component: "Reference", Property: "missing", Message: "Identifier \"missing\" is used but never defined."},
+		{Statement: "form", Component: "Form", Property: "rules", Message: "Form has 1 text input(s) with @Submit but no validation rules."},
+		{Statement: "card", Component: "Card", Property: "orphan", Message: "Statement \"card\" defines a Card component that is never referenced from root."},
+		{Statement: "root", Component: "Title", Property: "siz", Message: `unknown prop "siz" on Title (did you mean "size"?)`},
+		{Statement: "root", Component: "Title", Property: "size", Message: `duplicate argument for prop "size" on Title`},
+		{Statement: "root", Component: "Title", Property: "text", Message: `missing required field "/text"`},
+		{Statement: "root", Component: "Title", Property: "", Message: `positional argument cannot appear after named argument in Title`},
+		{Statement: "root", Component: "Sparkle", Property: "component", Message: `Unknown component "Sparkle"`},
+		{Statement: "btn", Component: "Button", Property: "action", Message: `Button uses a conditional null action`},
+		{Statement: "ib", Component: "IconButton", Property: "action", Message: `@ToAssistant is not available in a saved view`},
+		{Statement: "pr", Component: "Pressable", Property: "action", Message: `@ToAssistant is not available in a saved view`},
+		{Statement: "sl", Component: "Slider", Property: "value", Message: `Slider initial value is not reachable by step.`},
+		{Statement: "sel", Component: "Select", Property: "value", Message: `Select value (number) matches a string option only as text.`},
+		{Statement: "sel", Component: "Select", Property: "options", Message: `Select mixes number and string options.`},
+		{Statement: "sc", Component: "SegmentedControl", Property: "value", Message: `SegmentedControl value mismatch.`},
+		{Statement: "rg", Component: "RadioGroup", Property: "value", Message: `RadioGroup value mismatch.`},
+		{Statement: "src", Component: "Source", Property: "sources", Message: `missing required field "/sources"`},
+	}
+	for _, d := range blocking {
+		if !IsBlockingDegraded(d) {
+			t.Errorf("expected blocking (true), got advisory (false): %+v", d)
+		}
+	}
+	mixed := append(append([]DegradedProperty(nil), advisory...), blocking...)
+	if got := BlockingDegraded(mixed); len(got) != len(blocking) {
+		t.Fatalf("BlockingDegraded(mixed) returned %d items, want %d", len(got), len(blocking))
+	}
 }

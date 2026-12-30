@@ -161,7 +161,7 @@ func (o *Orchestrator) Run(parentCtx context.Context, progress func(GenerateProg
 	repairTimedOut := func() bool {
 		return best.valid && !send.isCancelled() && parentCtx.Err() == nil && errors.Is(context.Cause(ctx), ErrTimedOut)
 	}
-	if o.MaxRepairAttempts > 0 && statements && len(best.rawOut) > 0 && (!best.valid || len(best.report.Degraded) > 0) {
+	if o.MaxRepairAttempts > 0 && statements && len(best.rawOut) > 0 && (!best.valid || len(BlockingDegraded(best.report.Degraded)) > 0) {
 		enteredRepair = true
 		for attempt := 1; attempt <= o.MaxRepairAttempts; attempt++ {
 			if ctx.Err() != nil {
@@ -180,25 +180,27 @@ func (o *Orchestrator) Run(parentCtx context.Context, progress func(GenerateProg
 				reason = "invalid"
 			}
 			o.observe("repair.attempt", map[string]any{
-				"attempt":       attempt,
-				"reason":        reason,
-				"canonicalized": work.canonicalized,
-				"degradedCount": len(work.report.Degraded),
-				"evalElapsedUs": work.evalElapsedUS,
-				"execVerifyUs":  work.report.ExecVerifyStats.ElapsedUS,
+				"attempt":               attempt,
+				"reason":                reason,
+				"canonicalized":         work.canonicalized,
+				"degradedCount":         len(work.report.Degraded),
+				"blockingDegradedCount": len(BlockingDegraded(work.report.Degraded)),
+				"evalElapsedUs":         work.evalElapsedUS,
+				"execVerifyUs":          work.report.ExecVerifyStats.ElapsedUS,
 			})
 			repairedRun, repaired, execErr := o.runRepairAttempt(ctx, base, promptText, work.rawOut, feedback, assembleOutput, send)
 			if ctx.Err() != nil || errors.Is(execErr, ErrCancelled) || errors.Is(repaired.err, ErrCancelled) {
 				if repairTimedOut() {
 					o.observe("repair.result", map[string]any{
-						"attempt":       attempt,
-						"ok":            false,
-						"adopted":       false,
-						"timedOut":      true,
-						"canonicalized": best.canonicalized,
-						"degradedCount": len(best.report.Degraded),
-						"evalElapsedUs": best.evalElapsedUS,
-						"execVerifyUs":  best.report.ExecVerifyStats.ElapsedUS,
+						"attempt":               attempt,
+						"ok":                    false,
+						"adopted":               false,
+						"timedOut":              true,
+						"canonicalized":         best.canonicalized,
+						"degradedCount":         len(best.report.Degraded),
+						"blockingDegradedCount": len(BlockingDegraded(best.report.Degraded)),
+						"evalElapsedUs":         best.evalElapsedUS,
+						"execVerifyUs":          best.report.ExecVerifyStats.ElapsedUS,
 					})
 					timedOutFallback = true
 					break
@@ -207,13 +209,14 @@ func (o *Orchestrator) Run(parentCtx context.Context, progress func(GenerateProg
 			}
 			if execErr != nil {
 				o.observe("repair.result", map[string]any{
-					"attempt":       attempt,
-					"ok":            false,
-					"adopted":       false,
-					"canonicalized": false,
-					"degradedCount": len(best.report.Degraded),
-					"evalElapsedUs": int64(0),
-					"execVerifyUs":  int64(0),
+					"attempt":               attempt,
+					"ok":                    false,
+					"adopted":               false,
+					"canonicalized":         false,
+					"degradedCount":         len(best.report.Degraded),
+					"blockingDegradedCount": len(BlockingDegraded(best.report.Degraded)),
+					"evalElapsedUs":         int64(0),
+					"execVerifyUs":          int64(0),
 				})
 				if best.valid {
 					break
@@ -222,19 +225,20 @@ func (o *Orchestrator) Run(parentCtx context.Context, progress func(GenerateProg
 			}
 			adopted := shouldAdoptRepair(best, repaired)
 			o.observe("repair.result", map[string]any{
-				"attempt":       attempt,
-				"ok":            repaired.valid,
-				"adopted":       adopted,
-				"canonicalized": repaired.canonicalized,
-				"degradedCount": len(repaired.report.Degraded),
-				"evalElapsedUs": repaired.evalElapsedUS,
-				"execVerifyUs":  repaired.report.ExecVerifyStats.ElapsedUS,
+				"attempt":               attempt,
+				"ok":                    repaired.valid,
+				"adopted":               adopted,
+				"canonicalized":         repaired.canonicalized,
+				"degradedCount":         len(repaired.report.Degraded),
+				"blockingDegradedCount": len(BlockingDegraded(repaired.report.Degraded)),
+				"evalElapsedUs":         repaired.evalElapsedUS,
+				"execVerifyUs":          repaired.report.ExecVerifyStats.ElapsedUS,
 			})
 			if adopted {
 				best = repaired
 				bestRun = repairedRun
 				work = repaired
-				if len(best.report.Degraded) == 0 {
+				if best.valid && len(BlockingDegraded(best.report.Degraded)) == 0 {
 					break
 				}
 			} else if !best.valid && !repaired.valid && len(repaired.rawOut) > 0 {
@@ -402,7 +406,12 @@ func shouldAdoptRepair(best, cand evaluatedCandidate) bool {
 	if !cand.valid {
 		return false
 	}
-	if len(cand.report.Degraded) >= len(best.report.Degraded) {
+	bestBlocking := len(BlockingDegraded(best.report.Degraded))
+	candBlocking := len(BlockingDegraded(cand.report.Degraded))
+	if candBlocking > bestBlocking {
+		return false
+	}
+	if candBlocking == bestBlocking && len(cand.report.Degraded) >= len(best.report.Degraded) {
 		return false
 	}
 	if cand.report.FormCount < best.report.FormCount {

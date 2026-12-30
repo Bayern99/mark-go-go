@@ -662,3 +662,106 @@ func TestWiringV3DiagnosticsExemptionsAndHardGates(t *testing.T) {
 		}
 	})
 }
+
+func TestWiringWriteOnlyZeroFPRefinements(t *testing.T) {
+	t.Run("line_through_checkbox_exempt_standalone_and_with_reset", func(t *testing.T) {
+		raw := buildStatementViewJSON(t, []string{
+			`$step1 = false`,
+			`$step2 = false`,
+			`c1 = Checkbox($step1, "Pack passport", lineThrough: true)`,
+			`c2 = Checkbox($step2, "Charge laptop", true)`,
+			`resetBtn = Button("Reset checklist", @Reset($step1, $step2))`,
+			`root = Col([c1, c2, resetBtn])`,
+		})
+		rep, err := CheckCandidate(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("CheckCandidate: %v", err)
+		}
+		if len(rep.Degraded) != 0 {
+			t.Fatalf("expected 0 diagnostics for lineThrough Checkboxes, got %+v", rep.Degraded)
+		}
+	})
+
+	t.Run("line_through_checkbox_written_by_set_still_flagged", func(t *testing.T) {
+		raw := buildStatementViewJSON(t, []string{
+			`$done = false`,
+			`root = Col([Checkbox($done, "Task", lineThrough: true), Button("Mark", @Set($done, true))])`,
+		})
+		rep, err := CheckCandidate(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("CheckCandidate: %v", err)
+		}
+		hasState := slices.ContainsFunc(rep.Degraded, func(d DegradedProperty) bool {
+			return d.Component == "State" && d.Property == "$done" && strings.Contains(d.Message, "never read")
+		})
+		if !hasState {
+			t.Fatalf("expected State.write_only when lineThrough Checkbox is also written by @Set, got %+v", rep.Degraded)
+		}
+	})
+
+	t.Run("non_line_through_standalone_checkbox_still_flagged", func(t *testing.T) {
+		raw := buildStatementViewJSON(t, []string{
+			`$opt = false`,
+			`root = Col([Checkbox($opt, "Enable option"), Text("Static")])`,
+		})
+		rep, err := CheckCandidate(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("CheckCandidate: %v", err)
+		}
+		hasState := slices.ContainsFunc(rep.Degraded, func(d DegradedProperty) bool {
+			return d.Component == "State" && d.Property == "$opt" && strings.Contains(d.Message, "never read")
+		})
+		if !hasState {
+			t.Fatalf("expected non-lineThrough Checkbox to remain flagged, got %+v", rep.Degraded)
+		}
+	})
+
+	t.Run("non_search_text_fields_in_form_or_cleared_by_action_exempt", func(t *testing.T) {
+		raw := buildStatementViewJSON(t, []string{
+			`$name = ""`,
+			`$bio = ""`,
+			`$start = ""`,
+			`$scratch = ""`,
+			`$due = ""`,
+			`draftForm = Form([Input($name, "Full Name"), TextArea($bio, "Biography"), DatePicker($start, "Start Date")])`,
+			`notes = TextArea($scratch, "Scratchpad", "Write personal notes")`,
+			`duePicker = DatePicker($due, "Target Date")`,
+			`clearBtn = Button("Clear notes", @Set($scratch, ""))`,
+			`resetDue = Button("Reset date", @Reset($due))`,
+			`root = Col([draftForm, notes, duePicker, clearBtn, resetDue])`,
+		})
+		rep, err := CheckCandidate(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("CheckCandidate: %v", err)
+		}
+		if len(rep.Degraded) != 0 {
+			t.Fatalf("expected 0 diagnostics for non-search Form/cleared text fields, got %+v", rep.Degraded)
+		}
+	})
+
+	t.Run("search_and_filter_inputs_and_dead_choice_controls_still_flagged", func(t *testing.T) {
+		raw := buildStatementViewJSON(t, []string{
+			`$q1 = ""`,
+			`$q2 = ""`,
+			`$cat = "all"`,
+			`$tab = "a"`,
+			`$radio = "x"`,
+			`$slider = 5`,
+			`searchForm = Form([Input($q1, "Search docs"), Input($q2, "Query", placeholder: "Filter by keyword")])`,
+			`clearBtn = Button("Clear", Action([@Reset($q1), @Set($q2, "")]))`,
+			`root = Col([searchForm, clearBtn, Select($cat, ["all", "work"]), SegmentedControl($tab, ["a", "b"]), RadioGroup($radio, ["x", "y"]), Slider($slider, 0, 10, 1)])`,
+		})
+		rep, err := CheckCandidate(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("CheckCandidate: %v", err)
+		}
+		for _, wantVar := range []string{"$q1", "$q2", "$cat", "$tab", "$radio", "$slider"} {
+			found := slices.ContainsFunc(rep.Degraded, func(d DegradedProperty) bool {
+				return d.Component == "State" && d.Property == wantVar && strings.Contains(d.Message, "never read")
+			})
+			if !found {
+				t.Fatalf("expected dead %s to remain flagged in %+v", wantVar, rep.Degraded)
+			}
+		}
+	})
+}

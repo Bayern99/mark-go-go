@@ -1008,6 +1008,10 @@ func collectStatementProblems(parserErrors, runtimeProblems []openuilang.Error) 
 			recordDegraded(problem)
 			return
 		}
+		if !runtime && problem.Code == "unknown-prop" {
+			recordDegraded(problem)
+			return
+		}
 		if !runtime && isSurfacedParserDegradedCode(problem.Code) {
 			recordDegraded(problem)
 		}

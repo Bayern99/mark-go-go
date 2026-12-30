@@ -534,3 +534,23 @@ func TestIncrementalUpdateSyntaxFilteringSurvivesLineShift(t *testing.T) {
 		t.Fatalf("expected untouched base syntax issue on shifted line to be filtered, got %v", err)
 	}
 }
+
+func TestMultipleOptionalUnknownPropsDegradeWithoutFatalTooManyFaults(t *testing.T) {
+	raw := statementCandidate(t, oneSource, []string{
+		`a = Title("Heading", siz: "lg")`,
+		`b = Card([Text("Body")], elevation: "high")`,
+		`c = Row([Text("One"), Text("Two")], spacing: 2)`,
+		`d = Badge("Ready", tone: "info")`,
+		`root = Col([a, b, c, d])`,
+	})
+	rep, err := CheckCandidate(context.Background(), raw)
+	if err != nil {
+		t.Fatalf("4 optional unknown-prop usages must not fail with TOO_MANY_FAULTS: %v", err)
+	}
+	if len(rep.Degraded) != 4 {
+		t.Fatalf("expected 4 degraded unknown-prop diagnostics, got %+v", rep.Degraded)
+	}
+	if len(BlockingDegraded(rep.Degraded)) != 4 {
+		t.Fatalf("expected all 4 unknown-prop diagnostics to be blocking, got %+v", BlockingDegraded(rep.Degraded))
+	}
+}

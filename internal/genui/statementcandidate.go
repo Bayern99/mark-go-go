@@ -119,6 +119,9 @@ func validateStatementCandidate(raw []byte, base *BaseView) (CandidateReport, er
 	if err := checkSubmitActions(library, view.Statements, program, root, base); err != nil {
 		return report, err
 	}
+	if err := checkControlActions(library, view.Statements, program, root, base); err != nil {
+		return report, err
+	}
 	degraded, faults := collectStatementProblems(program.Errors, problems)
 	report.Degraded = append(report.Degraded, degraded...)
 	for _, name := range program.Unresolved {
@@ -148,6 +151,7 @@ func validateStatementCandidate(raw []byte, base *BaseView) (CandidateReport, er
 		}
 	}
 	report.Degraded = appendControlValueDiagnostics(report.Degraded, root, session)
+	report.Degraded = appendWiringDiagnosticsWithBatches(report.Degraded, library, view.Statements, program, root, base)
 	return report, nil
 }
 

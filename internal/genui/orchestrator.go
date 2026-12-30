@@ -38,7 +38,8 @@ type Orchestrator struct {
 	Artifact func(name, path, content string)
 	Observe  func(event string, payload any)
 
-	PreviewInterval time.Duration
+	PreviewInterval   time.Duration
+	MaxRepairAttempts int
 }
 
 func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) error) error {
@@ -138,7 +139,7 @@ func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) 
 	if err := send.step(PhaseChecking, PhaseChecking.CanonicalText()); err != nil {
 		return interrupted()
 	}
-	run := &orchestratorRun{
+	bestRun := &orchestratorRun{
 		orchestrator:   o,
 		base:           base,
 		reply:          result.Reply,
@@ -146,11 +147,127 @@ func (o *Orchestrator) Run(ctx context.Context, progress func(GenerateProgress) 
 		assembleOutput: assembleOutput,
 		validate:       o.Validate,
 	}
-	err = run.collect(ctx, dir)
+	best := bestRun.evaluate(ctx, dir)
+	if errors.Is(best.err, ErrCancelled) || ctx.Err() != nil {
+		return interrupted()
+	}
+
+	statements := base.Statements() || (base == nil && o.Req.Language == StatementLanguage)
+	work := best
+	if o.MaxRepairAttempts > 0 && statements && len(best.rawOut) > 0 && (!best.valid || len(best.report.Degraded) > 0) {
+		for attempt := 1; attempt <= o.MaxRepairAttempts; attempt++ {
+			if ctx.Err() != nil {
+				return interrupted()
+			}
+			feedback := FormatRepairFeedback(work.err, work.report)
+			if feedback == "" {
+				break
+			}
+			reason := "degraded"
+			if !work.valid {
+				reason = "invalid"
+			}
+			o.observe("repair.attempt", map[string]any{
+				"attempt":       attempt,
+				"reason":        reason,
+				"degradedCount": len(work.report.Degraded),
+			})
+			repairedRun, repaired, execErr := o.runRepairAttempt(ctx, base, promptText, work.rawOut, feedback, assembleOutput, send)
+			if ctx.Err() != nil || errors.Is(execErr, ErrCancelled) || errors.Is(repaired.err, ErrCancelled) {
+				return interrupted()
+			}
+			if execErr != nil {
+				o.observe("repair.result", map[string]any{
+					"attempt":       attempt,
+					"ok":            false,
+					"adopted":       false,
+					"degradedCount": len(best.report.Degraded),
+				})
+				if best.valid {
+					break
+				}
+				continue
+			}
+			adopted := false
+			switch {
+			case !best.valid && repaired.valid:
+				adopted = true
+			case best.valid && repaired.valid && len(repaired.report.Degraded) < len(best.report.Degraded):
+				adopted = true
+			}
+			o.observe("repair.result", map[string]any{
+				"attempt":       attempt,
+				"ok":            repaired.valid,
+				"adopted":       adopted,
+				"degradedCount": len(repaired.report.Degraded),
+			})
+			if adopted {
+				best = repaired
+				bestRun = repairedRun
+				work = repaired
+				if len(best.report.Degraded) == 0 {
+					break
+				}
+			} else if !best.valid && len(repaired.rawOut) > 0 {
+				work = repaired
+			}
+		}
+	}
+
+	if !best.valid {
+		if errors.Is(work.err, ErrCancelled) || ctx.Err() != nil {
+			return interrupted()
+		}
+		return work.err
+	}
+	err = bestRun.commitView(ctx, best.content)
 	if errors.Is(err, ErrCancelled) || ctx.Err() != nil {
 		return interrupted()
 	}
 	return err
+}
+
+func (o *Orchestrator) runRepairAttempt(ctx context.Context, base *BaseView, originalPrompt string, draft []byte, feedback string, assembleOutput func([]byte) ([]byte, error), send *progressSender) (*orchestratorRun, evaluatedCandidate, error) {
+	repairDir, err := os.MkdirTemp("", "markgogo-genui-repair-")
+	if err != nil {
+		return nil, evaluatedCandidate{}, AgentErrorf("Could not make the agent's repair folder: %v.", err)
+	}
+	defer os.RemoveAll(repairDir)
+	if repairDir, err = filepath.EvalSymlinks(repairDir); err != nil {
+		return nil, evaluatedCandidate{}, AgentErrorf("Could not make the agent's repair folder: %v.", err)
+	}
+	if err := os.WriteFile(filepath.Join(repairDir, "source.md"), []byte(o.Req.Text), 0o644); err != nil {
+		return nil, evaluatedCandidate{}, AgentErrorf("Could not write the agent's source file: %v.", err)
+	}
+	if base != nil {
+		if err := os.WriteFile(filepath.Join(repairDir, "view.json"), base.Raw(), 0o644); err != nil {
+			return nil, evaluatedCandidate{}, AgentErrorf("Could not write the agent's copy of the view: %v.", err)
+		}
+	}
+	repairPrompt := RepairPrompt(originalPrompt, draft, feedback, filepath.Join(repairDir, "out.json"))
+	res, err := o.Runner.ExecuteTurn(ctx, Turn{
+		Dir:          repairDir,
+		Prompt:       repairPrompt,
+		Model:        o.Model,
+		ThoughtLevel: o.ThoughtLevel,
+		Progress:     send.report,
+	})
+	if err != nil {
+		return nil, evaluatedCandidate{}, err
+	}
+	if err := send.step(PhaseChecking, PhaseChecking.CanonicalText()); err != nil {
+		return nil, evaluatedCandidate{}, ErrCancelled
+	}
+	run := &orchestratorRun{
+		orchestrator:   o,
+		base:           base,
+		reply:          res.Reply,
+		model:          res.Model,
+		assembleOutput: assembleOutput,
+		validate:       o.Validate,
+	}
+	cand := run.evaluate(ctx, repairDir)
+	return run, cand, nil
 }
 
 func (o *Orchestrator) artifact(name, path, content string) {
@@ -229,66 +346,79 @@ type orchestratorRun struct {
 	validate       func(context.Context, []byte) error
 }
 
-func (r *orchestratorRun) collect(ctx context.Context, dir string) error {
+type evaluatedCandidate struct {
+	rawOut  []byte
+	content []byte
+	report  CandidateReport
+	err     error
+	valid   bool
+}
+
+func (r *orchestratorRun) evaluate(ctx context.Context, dir string) evaluatedCandidate {
 	outPath := filepath.Join(dir, "out.json")
 	fi, err := os.Lstat(outPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		if reply := strings.TrimSpace(r.reply); reply != "" {
 			finished := NewFailure(FailAgentMessage, "The agent finished without writing a view.", HintAgentMessage)
 			finished.Detail = CutRunes(reply, MaxDetailRunes)
-			return finished
+			return evaluatedCandidate{err: finished}
 		}
-		return r.outputError("The agent did not write out.json.")
+		return evaluatedCandidate{err: r.outputError("The agent did not write out.json.")}
 	}
 	if err != nil {
-		return r.outputError("The agent's out.json could not be read.")
+		return evaluatedCandidate{err: r.outputError("The agent's out.json could not be read.")}
 	}
 	if fi.Mode()&os.ModeSymlink != 0 {
-		return r.outputError("The agent's out.json is a symbolic link, not a file.")
+		return evaluatedCandidate{err: r.outputError("The agent's out.json is a symbolic link, not a file.")}
 	}
 	if !fi.Mode().IsRegular() {
-		return r.outputError("The agent's out.json is not a regular file.")
+		return evaluatedCandidate{err: r.outputError("The agent's out.json is not a regular file.")}
 	}
 	if fi.Size() > MaxViewBytes {
-		return r.outputError(fmt.Sprintf("The agent's out.json is %d bytes, more than the %d bytes a view may have.", fi.Size(), MaxViewBytes))
+		return evaluatedCandidate{err: r.outputError(fmt.Sprintf("The agent's out.json is %d bytes, more than the %d bytes a view may have.", fi.Size(), MaxViewBytes))}
 	}
 	data, err := os.ReadFile(outPath)
 	if err != nil {
-		return r.outputError("The agent's out.json could not be read.")
+		return evaluatedCandidate{err: r.outputError("The agent's out.json could not be read.")}
 	}
+	rawOut := append([]byte(nil), data...)
 	r.orchestrator.artifact("out.json", outPath, string(data))
 	if r.assembleOutput != nil {
 		data, err = r.assembleOutput(data)
 		if err != nil {
-			return r.outputError(fmt.Sprintf("The content slots could not be assembled: %v.", err))
+			return evaluatedCandidate{rawOut: rawOut, err: r.outputError(fmt.Sprintf("The content slots could not be assembled: %v.", err))}
 		}
 		r.orchestrator.artifact("assembled.json", "", string(data))
 	}
 
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil || top == nil {
-		return r.outputError("The agent's out.json is not valid JSON.")
+		return evaluatedCandidate{rawOut: rawOut, err: r.outputError("The agent's out.json is not valid JSON.")}
 	}
 	a2ui, ok := top["a2ui"]
 	if !ok {
-		return r.outputError(`The agent's out.json has no "a2ui".`)
+		return evaluatedCandidate{rawOut: rawOut, err: r.outputError(`The agent's out.json has no "a2ui".`)}
 	}
 	var components []json.RawMessage
 	if err := json.Unmarshal(a2ui, &components); err != nil || len(components) == 0 {
-		return r.outputError(`The agent's out.json does not have a non-empty "a2ui" array.`)
+		return evaluatedCandidate{rawOut: rawOut, err: r.outputError(`The agent's out.json does not have a non-empty "a2ui" array.`)}
 	}
 	sources, err := ParseSources(top["sources"])
 	if err != nil {
-		return r.outputError(err.Error())
+		return evaluatedCandidate{rawOut: rawOut, err: r.outputError(err.Error())}
 	}
 	if r.base != nil {
 		merged, messages, err := r.base.Merge(a2ui, sources)
 		if err != nil {
-			return r.outputError(err.Error())
+			return evaluatedCandidate{rawOut: rawOut, err: r.outputError(err.Error())}
 		}
-		return r.writeView(ctx, merged, messages)
+		sources, a2ui = merged, messages
 	}
-	return r.writeView(ctx, sources, a2ui)
+	content, report, valErr := r.assembleAndValidate(ctx, sources, a2ui)
+	if valErr != nil {
+		return evaluatedCandidate{rawOut: rawOut, content: content, report: report, err: valErr}
+	}
+	return evaluatedCandidate{rawOut: rawOut, content: content, report: report, valid: true}
 }
 
 func (r *orchestratorRun) viewModel() string {
@@ -298,7 +428,7 @@ func (r *orchestratorRun) viewModel() string {
 	return r.model
 }
 
-func (r *orchestratorRun) writeView(ctx context.Context, sources map[string]AgentSource, a2ui json.RawMessage) error {
+func (r *orchestratorRun) assembleAndValidate(ctx context.Context, sources map[string]AgentSource, a2ui json.RawMessage) ([]byte, CandidateReport, error) {
 	kept := r.base.KeptHashes(a2ui)
 	request := r.orchestrator.Req.Request
 	if r.base != nil && (r.orchestrator.Req.Reason == UpdateRefine || r.orchestrator.Req.Reason == UpdateRefresh) {
@@ -319,10 +449,10 @@ func (r *orchestratorRun) writeView(ctx context.Context, sources map[string]Agen
 		},
 	})
 	if err != nil {
-		return r.outputError("The agent's out.json could not be turned into a view.")
+		return nil, CandidateReport{}, r.outputError("The agent's out.json could not be turned into a view.")
 	}
 	if ctx.Err() != nil {
-		return ErrCancelled
+		return nil, CandidateReport{}, ErrCancelled
 	}
 	r.orchestrator.artifact("candidate", "", string(content))
 	r.orchestrator.observe("validation.start", nil)
@@ -335,23 +465,32 @@ func (r *orchestratorRun) writeView(ctx context.Context, sources map[string]Agen
 		if validationErr == nil && ctx.Err() == nil {
 			validationErr = checkStatementStateCandidate(content, r.base)
 		}
+		if validationErr == nil && ctx.Err() == nil && r.orchestrator.MaxRepairAttempts > 0 && IsStatementView(content) {
+			if diagReport, diagErr := validateStatementCandidate(content, r.base); diagErr == nil {
+				report = diagReport
+			}
+		}
 	}
 	if ctx.Err() != nil {
-		return ErrCancelled
+		return nil, CandidateReport{}, ErrCancelled
 	}
 	if validationErr != nil {
 		r.orchestrator.observe("validation.result", map[string]any{"ok": false, "error": validationErr.Error()})
 		var ge *GenError
 		if errors.As(validationErr, &ge) {
-			return r.outputError(ge.Message)
+			return content, report, r.outputError(ge.Message)
 		}
-		return r.outputError(validationErr.Error())
+		return content, report, r.outputError(validationErr.Error())
 	}
 	accepted := map[string]any{"ok": true}
 	if len(report.Degraded) > 0 {
 		accepted["degraded"] = report.Degraded
 	}
 	r.orchestrator.observe("validation.result", accepted)
+	return content, report, nil
+}
+
+func (r *orchestratorRun) commitView(ctx context.Context, content []byte) error {
 	if ctx.Err() != nil {
 		return ErrCancelled
 	}
@@ -369,6 +508,14 @@ func (r *orchestratorRun) writeView(ctx context.Context, sources map[string]Agen
 	}
 	r.orchestrator.artifact("view", r.orchestrator.ViewPath, string(content))
 	return nil
+}
+
+func (r *orchestratorRun) writeView(ctx context.Context, sources map[string]AgentSource, a2ui json.RawMessage) error {
+	content, _, err := r.assembleAndValidate(ctx, sources, a2ui)
+	if err != nil {
+		return err
+	}
+	return r.commitView(ctx, content)
 }
 
 func (r *orchestratorRun) sectionHash(src AgentSource) (hash string, ok bool) {

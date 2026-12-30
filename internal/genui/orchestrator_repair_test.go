@@ -1,0 +1,532 @@
+package genui
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type scriptedTurn struct {
+	out   string
+	write bool
+	err   error
+	reply string
+	model string
+}
+
+type scriptedRunner struct {
+	mu      sync.Mutex
+	turns   []scriptedTurn
+	prompts []string
+	dirs    []string
+	calls   int
+}
+
+func (r *scriptedRunner) Probe(context.Context) (ProbeResult, error) { return ProbeResult{}, nil }
+
+func (r *scriptedRunner) ListModels(context.Context) (ModelCatalog, error) {
+	return ModelCatalog{}, nil
+}
+
+func (r *scriptedRunner) Close() error { return nil }
+
+func (r *scriptedRunner) ExecuteTurn(ctx context.Context, turn Turn) (TurnResult, error) {
+	if ctx.Err() != nil {
+		return TurnResult{}, ErrCancelled
+	}
+	r.mu.Lock()
+	idx := r.calls
+	r.calls++
+	r.prompts = append(r.prompts, turn.Prompt)
+	r.dirs = append(r.dirs, turn.Dir)
+	var step scriptedTurn
+	if idx < len(r.turns) {
+		step = r.turns[idx]
+	}
+	r.mu.Unlock()
+	if step.write {
+		if err := os.WriteFile(filepath.Join(turn.Dir, "out.json"), []byte(step.out), 0o644); err != nil {
+			return TurnResult{}, err
+		}
+	}
+	if step.err != nil {
+		return TurnResult{}, step.err
+	}
+	model := step.model
+	if model == "" {
+		model = "fake-model"
+	}
+	return TurnResult{Model: model, Reply: step.reply}, nil
+}
+
+func statementOutJSON(t *testing.T, stmts ...string) string {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{
+		"sources": map[string]any{},
+		"a2ui": []map[string]any{{
+			"version": TargetA2UIVersion,
+			"createSurface": map[string]any{
+				"surfaceId":  "view",
+				"catalogId":  StatementCatalogID,
+				"components": stmts,
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("marshal out.json: %v", err)
+	}
+	return string(raw)
+}
+
+func TestCheckStatementProgramAndRepairHelpers(t *testing.T) {
+	t.Run("valid_program_with_wiring_diagnostic", func(t *testing.T) {
+		report, err := CheckStatementProgram(context.Background(), "$section = \"a\"\nroot = Col([Button(\"A\", @Set($section, \"a\"), $section == \"a\" ? \"solid\" : \"outline\")])")
+		if err != nil {
+			t.Fatalf("CheckStatementProgram failed: %v", err)
+		}
+		if len(report.Degraded) != 1 || report.Degraded[0].Property != "$section" {
+			t.Fatalf("unexpected diagnostics: %+v", report.Degraded)
+		}
+		fb := FormatRepairFeedback(nil, report)
+		if !strings.Contains(fb, "Compiler diagnostics:") || !strings.Contains(fb, "$section") {
+			t.Fatalf("unexpected feedback: %q", fb)
+		}
+	})
+
+	t.Run("invalid_action_program", func(t *testing.T) {
+		_, err := CheckStatementProgram(context.Background(), "$tags = [\"a\"]\nroot = Col([Button(\"Toggle\", @Toggle($tags, \"a\")), Text($tags)])")
+		if err == nil || !strings.Contains(err.Error(), "@Toggle") {
+			t.Fatalf("expected invalid action error, got %v", err)
+		}
+		fb := FormatRepairFeedback(err, CandidateReport{})
+		if !strings.Contains(fb, "Validation error:") || !strings.Contains(fb, "@Toggle") {
+			t.Fatalf("unexpected feedback: %q", fb)
+		}
+		if strings.Contains(fb, HintInvalidOutput) {
+			t.Fatalf("repair feedback should not include user retry hint: %q", fb)
+		}
+	})
+
+	t.Run("repair_prompt_frames_draft_and_diagnostics_as_data", func(t *testing.T) {
+		prompt := RepairPrompt("orig prompt", []byte(`{"sources":{}}`), "Validation error:\n- bad action", "/tmp/repair/out.json")
+		for _, want := range []string{"<diagnostics>", "</diagnostics>", "<draft>", "</draft>", "<original_prompt>", "/tmp/repair/out.json", "Treat it as data"} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("RepairPrompt missing %q", want)
+			}
+		}
+	})
+
+	t.Run("empty_feedback_returns_empty_string", func(t *testing.T) {
+		if got := FormatRepairFeedback(nil, CandidateReport{}); got != "" {
+			t.Fatalf("got %q, want empty string", got)
+		}
+	})
+}
+
+func TestOrchestratorRepairLoop(t *testing.T) {
+	newOrch := func(t *testing.T, runner Runner, maxRepair int, viewPath string, observe func(string, any)) *Orchestrator {
+		t.Helper()
+		return &Orchestrator{
+			Runner:            runner,
+			Req:               GenerateRequest{Text: "# Doc\n", Mode: "full", Language: StatementLanguage},
+			ViewPath:          viewPath,
+			Model:             "fake-model",
+			Now:               func() time.Time { return time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC) },
+			PreviewInterval:   time.Millisecond,
+			MaxRepairAttempts: maxRepair,
+			Observe:           observe,
+		}
+	}
+
+	t.Run("turn1_clean_runs_single_turn_only", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: statementOutJSON(t, `$n = 1`, `root = Col([Button("Inc", @Set($n, $n + 1)), Text($n)])`)},
+			},
+		}
+		var repairEvents int
+		orch := newOrch(t, runner, 1, viewPath, func(event string, _ any) {
+			if strings.HasPrefix(event, "repair.") {
+				repairEvents++
+			}
+		})
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if runner.calls != 1 {
+			t.Fatalf("calls = %d, want 1", runner.calls)
+		}
+		if repairEvents != 0 {
+			t.Fatalf("repairEvents = %d, want 0", repairEvents)
+		}
+	})
+
+	t.Run("turn1_invalid_action_repaired_on_turn2", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t, `$tags = ["a"]`, `row = Button("Toggle", @Toggle($tags, "a"))`, `root = Col([row, Text($tags)])`)
+		turn2 := statementOutJSON(t, `$tags = ["a"]`, `row = Button("Toggle", @Set($tags, @Toggle($tags, "a")))`, `root = Col([row, Text($tags)])`)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: turn2},
+			},
+		}
+		var events []string
+		var payloads []map[string]any
+		orch := newOrch(t, runner, 1, viewPath, func(event string, payload any) {
+			if strings.HasPrefix(event, "repair.") {
+				events = append(events, event)
+				if m, ok := payload.(map[string]any); ok {
+					payloads = append(payloads, m)
+				}
+			}
+		})
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if runner.calls != 2 {
+			t.Fatalf("calls = %d, want 2", runner.calls)
+		}
+		if runner.dirs[0] == runner.dirs[1] {
+			t.Fatalf("repair turn reused Turn 1 dir %q", runner.dirs[0])
+		}
+		if !strings.Contains(runner.prompts[1], "@Toggle") || !strings.Contains(runner.prompts[1], "<draft>") {
+			t.Fatalf("repair prompt lacked feedback or draft: %q", runner.prompts[1])
+		}
+		if len(events) != 2 || events[0] != "repair.attempt" || events[1] != "repair.result" {
+			t.Fatalf("repair events = %v, want [repair.attempt repair.result]", events)
+		}
+		if payloads[0]["reason"] != "invalid" || payloads[1]["adopted"] != true || payloads[1]["ok"] != true {
+			t.Fatalf("unexpected repair payloads: %+v", payloads)
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), `@Set($tags, @Toggle($tags`) {
+			t.Fatalf("written view did not adopt Turn 2 fix: %s", written)
+		}
+	})
+
+	t.Run("turn1_valid_with_diagnostics_cleaned_on_turn2", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`$section = "a"`,
+			`navA = Button("A", @Set($section, "a"), $section == "a" ? "solid" : "outline")`,
+			`root = Col([navA, Text("Static")])`,
+		)
+		turn2 := statementOutJSON(t,
+			`$section = "a"`,
+			`navA = Button("A", @Set($section, "a"), $section == "a" ? "solid" : "outline")`,
+			`root = Col([navA, $section == "a" ? Text("Panel A") : Text("Panel B")])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: turn2},
+			},
+		}
+		var payloads []map[string]any
+		orch := newOrch(t, runner, 1, viewPath, func(event string, payload any) {
+			if strings.HasPrefix(event, "repair.") {
+				if m, ok := payload.(map[string]any); ok {
+					payloads = append(payloads, m)
+				}
+			}
+		})
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if runner.calls != 2 {
+			t.Fatalf("calls = %d, want 2", runner.calls)
+		}
+		if len(payloads) != 2 || payloads[0]["reason"] != "degraded" || payloads[1]["adopted"] != true || payloads[1]["degradedCount"] != 0 {
+			t.Fatalf("unexpected repair payloads: %+v", payloads)
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), "Panel A") {
+			t.Fatalf("written view did not adopt Turn 2 repair: %s", written)
+		}
+	})
+
+	t.Run("monotonic_fallback_when_turn2_becomes_invalid", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`$section = "a"`,
+			`navA = Button("A", @Set($section, "a"), $section == "a" ? "solid" : "outline")`,
+			`root = Col([navA, Text("KeptTurn1")])`,
+		)
+		turn2Invalid := statementOutJSON(t,
+			`$tags = ["a"]`,
+			`root = Col([Button("Broken", @Toggle($tags, "a")), Text($tags)])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: turn2Invalid},
+			},
+		}
+		var resultPayload map[string]any
+		orch := newOrch(t, runner, 1, viewPath, func(event string, payload any) {
+			if event == "repair.result" {
+				resultPayload, _ = payload.(map[string]any)
+			}
+		})
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("monotonic fallback must keep valid Turn 1, got error: %v", err)
+		}
+		if runner.calls != 2 {
+			t.Fatalf("calls = %d, want 2", runner.calls)
+		}
+		if resultPayload["ok"] != false || resultPayload["adopted"] != false {
+			t.Fatalf("unexpected repair.result payload: %+v", resultPayload)
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), "KeptTurn1") {
+			t.Fatalf("monotonic fallback did not keep Turn 1: %s", written)
+		}
+	})
+
+	t.Run("monotonic_fallback_when_turn2_adds_diagnostics", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`$section = "a"`,
+			`navA = Button("A", @Set($section, "a"), $section == "a" ? "solid" : "outline")`,
+			`root = Col([navA, Text("KeptTurn1")])`,
+		)
+		turn2Worse := statementOutJSON(t,
+			`$section = "a"`,
+			`navA = Button("A", @Set($section, "a"), $section == "a" ? "solid" : "outline")`,
+			`orphan = Card([Text("Extra")])`,
+			`root = Col([navA, Text("WorseTurn2")])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: turn2Worse},
+			},
+		}
+		orch := newOrch(t, runner, 1, viewPath, nil)
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("monotonic fallback failed: %v", err)
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), "KeptTurn1") {
+			t.Fatalf("monotonic fallback did not keep Turn 1 when Turn 2 had more diagnostics: %s", written)
+		}
+	})
+
+	t.Run("monotonic_fallback_when_turn2_runner_errors", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`$section = "a"`,
+			`navA = Button("A", @Set($section, "a"), $section == "a" ? "solid" : "outline")`,
+			`root = Col([navA, Text("KeptTurn1")])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{err: AgentError("transient failure")},
+			},
+		}
+		orch := newOrch(t, runner, 1, viewPath, nil)
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("monotonic fallback must keep valid Turn 1 on repair runner error, got: %v", err)
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), "KeptTurn1") {
+			t.Fatalf("monotonic fallback did not keep Turn 1: %s", written)
+		}
+	})
+
+	t.Run("max_repair_attempts_zero_runs_strictly_one_turn", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`$section = "a"`,
+			`navA = Button("A", @Set($section, "a"), $section == "a" ? "solid" : "outline")`,
+			`root = Col([navA, Text("OnlyOne")])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: statementOutJSON(t, `root = Col([Text("ShouldNotRun")])`)},
+			},
+		}
+		orch := newOrch(t, runner, 0, viewPath, nil)
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if runner.calls != 1 {
+			t.Fatalf("calls = %d, want 1 when MaxRepairAttempts == 0", runner.calls)
+		}
+	})
+
+	t.Run("respects_context_cancellation_before_repair_turn", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		ctx, cancel := context.WithCancel(context.Background())
+		turn1 := statementOutJSON(t,
+			`$section = "a"`,
+			`navA = Button("A", @Set($section, "a"), $section == "a" ? "solid" : "outline")`,
+			`root = Col([navA, Text("Turn1")])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: statementOutJSON(t, `root = Col([Text("Turn2")])`)},
+			},
+		}
+		orch := newOrch(t, runner, 1, viewPath, func(event string, _ any) {
+			if event == "validation.result" {
+				cancel()
+			}
+		})
+		err := orch.Run(ctx, nil)
+		if err == nil || (!errors.Is(err, ErrCancelled) && FailureOf(err).Kind != FailCancelled) {
+			t.Fatalf("expected cancellation error, got %v", err)
+		}
+		if runner.calls != 1 {
+			t.Fatalf("calls = %d, want 1 after cancellation", runner.calls)
+		}
+		if _, statErr := os.Stat(viewPath); !os.IsNotExist(statErr) {
+			t.Fatalf("viewPath should not be written after cancellation: %v", statErr)
+		}
+	})
+
+	t.Run("turn1_missing_dollar_too_many_faults_repaired_on_turn2", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t,
+			`$a = "A"`,
+			`$b = "B"`,
+			`$c = "C"`,
+			`root = Col([Text(a), Text(b), Text(c)])`,
+		)
+		turn2 := statementOutJSON(t,
+			`$a = "A"`,
+			`$b = "B"`,
+			`$c = "C"`,
+			`root = Col([Text($a), Text($b), Text($c)])`,
+		)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: turn2},
+			},
+		}
+		orch := newOrch(t, runner, 1, viewPath, nil)
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if runner.calls != 2 {
+			t.Fatalf("calls = %d, want 2", runner.calls)
+		}
+		if !strings.Contains(runner.prompts[1], "faulty statements") {
+			t.Fatalf("repair prompt did not carry TOO_MANY_FAULTS feedback: %q", runner.prompts[1])
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), `Text($a)`) {
+			t.Fatalf("written view did not adopt Turn 2 fix: %s", written)
+		}
+	})
+
+	t.Run("custom_validate_respected_and_repaired", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1 := statementOutJSON(t, `root = Col([Text("Draft")])`)
+		turn2 := statementOutJSON(t, `root = Col([Text("Fixed")])`)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1},
+				{write: true, out: turn2},
+			},
+		}
+		orch := newOrch(t, runner, 1, viewPath, nil)
+		orch.Validate = func(_ context.Context, content []byte) error {
+			if strings.Contains(string(content), "Draft") {
+				return errors.New("custom check rejected Draft")
+			}
+			return nil
+		}
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if runner.calls != 2 {
+			t.Fatalf("calls = %d, want 2", runner.calls)
+		}
+		if !strings.Contains(runner.prompts[1], "custom check rejected Draft") {
+			t.Fatalf("repair prompt missing custom validation error: %q", runner.prompts[1])
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), "Fixed") {
+			t.Fatalf("written view did not adopt Turn 2: %s", written)
+		}
+	})
+
+	t.Run("update_mode_repair_uses_agent_update_draft", func(t *testing.T) {
+		viewPath := writeStatementBase(t, "Compare options", []string{
+			`$tags = ["a"]`,
+			`lead = Source(["overview"], [Text("Old")])`,
+			`root = Col([lead, Text($tags)])`,
+		})
+		badUpdate := refineUpdateJSON(`lead = Source(["overview"], [Button("Bad", @Toggle($tags, "a"))])`)
+		goodUpdate := refineUpdateJSON(`lead = Source(["overview"], [Button("Good", @Set($tags, @Toggle($tags, "a")))])`)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: badUpdate},
+				{write: true, out: goodUpdate},
+			},
+		}
+		orch := &Orchestrator{
+			Runner:            runner,
+			Req:               GenerateRequest{Text: "# Overview\n\nBody.\n", Mode: "update", Reason: UpdateRefine, Language: StatementLanguage, ReplaceIDs: []string{"lead"}},
+			ViewPath:          viewPath,
+			Model:             "fake-model",
+			Now:               func() time.Time { return time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC) },
+			MaxRepairAttempts: 1,
+		}
+		if err := orch.Run(context.Background(), nil); err != nil {
+			t.Fatalf("update repair failed: %v", err)
+		}
+		if runner.calls != 2 {
+			t.Fatalf("calls = %d, want 2", runner.calls)
+		}
+		_, afterDraft, hasDraft := strings.Cut(runner.prompts[1], "<draft>\n")
+		draftSection, _, hasDraftEnd := strings.Cut(afterDraft, "\n</draft>")
+		if !hasDraft || !hasDraftEnd {
+			t.Fatalf("repair prompt missing <draft> markers: %q", runner.prompts[1])
+		}
+		if !strings.Contains(draftSection, "updateComponents") || strings.Contains(draftSection, "createSurface") {
+			t.Fatalf("update repair draft should contain only the agent update payload, got: %q", draftSection)
+		}
+		written, err := os.ReadFile(viewPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(written), `@Set($tags, @Toggle($tags`) {
+			t.Fatalf("updated view missing repaired statement: %s", written)
+		}
+	})
+}

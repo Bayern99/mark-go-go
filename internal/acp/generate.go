@@ -126,19 +126,20 @@ func RunGeneration(ctx context.Context, job GenerationJob, progress func(genui.G
 		}
 	}()
 	orchestrator := &genui.Orchestrator{
-		Runner:       runner,
-		Req:          job.Req,
-		ViewPath:     job.ViewPath,
-		Model:        job.Model,
-		ThoughtLevel: job.ThoughtLevel,
-		Now:          job.Now,
-		Timeout:      job.Timeout,
-		Validate:     job.Validate,
-		BeforeWrite:  job.BeforeWrite,
-		Prompt:       job.Prepare,
-		OnDir:        func(dir string) { trace.runStart(&job, dir) },
-		Artifact:     trace.artifactOrView,
-		Observe:      trace.emit,
+		Runner:            runner,
+		Req:               job.Req,
+		ViewPath:          job.ViewPath,
+		Model:             job.Model,
+		ThoughtLevel:      job.ThoughtLevel,
+		Now:               job.Now,
+		Timeout:           job.Timeout,
+		Validate:          job.Validate,
+		BeforeWrite:       job.BeforeWrite,
+		Prompt:            job.Prepare,
+		OnDir:             func(dir string) { trace.runStart(&job, dir) },
+		Artifact:          trace.artifactOrView,
+		Observe:           trace.emit,
+		MaxRepairAttempts: 1,
 	}
 	var sent func(genui.GenerateProgress) error = progress
 	if trace != nil {
@@ -208,12 +209,37 @@ func (r *turnRunner) Close() error {
 	if r.lease != nil {
 		r.lease.release(r.sessionClosed)
 		r.lease = nil
+		r.agent = nil
 		return nil
 	}
 	if r.agent != nil {
 		r.agent.Kill()
+		r.agent = nil
 	}
 	return nil
+}
+
+func (r *turnRunner) resetForTurn() {
+	if r.agent != nil || r.lease != nil {
+		_ = r.Close()
+	}
+	r.sessionClosed = false
+	r.setSessionID("")
+	r.cancelMu.Lock()
+	r.cancelAcknowledged = false
+	r.cancelMu.Unlock()
+	r.modelMu.Lock()
+	r.model = modelConfirmation{}
+	r.modelMu.Unlock()
+	r.optionsMu.Lock()
+	r.options = nil
+	r.optionsMu.Unlock()
+	r.legacyModels = nil
+	r.abortOnce = sync.Once{}
+	r.abortReason = ""
+	r.replyMu.Lock()
+	r.reply.Reset()
+	r.replyMu.Unlock()
 }
 
 func (r *turnRunner) Probe(ctx context.Context) (genui.ProbeResult, error) {
@@ -235,6 +261,7 @@ func (r *turnRunner) probeConfig() ProbeConfig {
 
 func (r *turnRunner) ExecuteTurn(ctx context.Context, turn genui.Turn) (genui.TurnResult, error) {
 	var none genui.TurnResult
+	r.resetForTurn()
 	r.turn = turn
 	r.dir = turn.Dir
 	r.abortCh = make(chan struct{})

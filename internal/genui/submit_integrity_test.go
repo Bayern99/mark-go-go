@@ -169,10 +169,10 @@ func TestSubmitIntegrityCandidateValidation(t *testing.T) {
 			},
 		},
 		{
-			name: "plain-non-submit-degraded-actions-still-allowed",
+			name: "plain-non-submit-empty-action-still-allowed",
 			stmts: []string{
 				"$a = \"\"",
-				"root = Col([Button(\"A\", Action([])), Button(\"B\", @Reset()), Button(\"C\", Action([@Set($a, \"ok\"), \"ignored\"]))])",
+				"root = Col([Button(\"A\", Action([]))])",
 			},
 		},
 	}
@@ -185,6 +185,15 @@ func TestSubmitIntegrityCandidateValidation(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("plain-non-submit-malformed-actions-rejected-as-invalid-action-not-submit", func(t *testing.T) {
+		raw := buildStatementViewJSON(t, []string{
+			"$a = \"\"",
+			"root = Col([Button(\"B\", @Reset()), Button(\"C\", Action([@Set($a, \"ok\"), \"ignored\"]))])",
+		})
+		_, err := validateStatementCandidate(raw, nil)
+		assertValidationCode(t, err, "INVALID_ACTION")
+	})
 }
 
 func TestSubmitIntegritySharedControlsAndPartialUpdates(t *testing.T) {

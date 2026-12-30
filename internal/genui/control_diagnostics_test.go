@@ -56,7 +56,7 @@ func TestChoiceControlTypeMismatchDiagnostics(t *testing.T) {
 		t.Run(comp+"/number-value-string-options", func(t *testing.T) {
 			report := checkCandidateReport(t,
 				`$tier = 1`,
-				`root = Col([picker])`,
+				`root = Col([picker, Text($tier)])`,
 				fmt.Sprintf(`picker = %s($tier, [{value: "1", label: "SecretOptionAlpha"}, {value: "2", label: "SecretOptionBeta"}])`, comp),
 			)
 			if len(report.Degraded) != 1 {
@@ -79,7 +79,7 @@ func TestChoiceControlTypeMismatchDiagnostics(t *testing.T) {
 		t.Run(comp+"/string-value-number-options", func(t *testing.T) {
 			report := checkCandidateReport(t,
 				`$tier = "2"`,
-				`root = Col([picker])`,
+				`root = Col([picker, Text($tier)])`,
 				fmt.Sprintf(`picker = %s($tier, [{value: 1, label: "One"}, {value: 2, label: "Two"}])`, comp),
 			)
 			if len(report.Degraded) != 1 {
@@ -94,7 +94,7 @@ func TestChoiceControlTypeMismatchDiagnostics(t *testing.T) {
 		t.Run(comp+"/bool-value-string-options", func(t *testing.T) {
 			report := checkCandidateReport(t,
 				`$flag = true`,
-				`root = Col([picker])`,
+				`root = Col([picker, Text($flag)])`,
 				fmt.Sprintf(`picker = %s($flag, ["true", "false"])`, comp),
 			)
 			if len(report.Degraded) != 1 || report.Degraded[0].Property != "value" {
@@ -105,7 +105,7 @@ func TestChoiceControlTypeMismatchDiagnostics(t *testing.T) {
 		t.Run(comp+"/colliding-option-ui-keys", func(t *testing.T) {
 			report := checkCandidateReport(t,
 				`$tier = 1`,
-				`root = Col([picker])`,
+				`root = Col([picker, Text($tier)])`,
 				fmt.Sprintf(`picker = %s($tier, [{value: 1, label: "Numeric"}, {value: "1", label: "Textual"}])`, comp),
 			)
 			if len(report.Degraded) != 1 {
@@ -123,7 +123,7 @@ func TestChoiceControlTypeMismatchDiagnostics(t *testing.T) {
 		t.Run(comp+"/colliding-options-with-null-value", func(t *testing.T) {
 			report := checkCandidateReport(t,
 				`$tier = null`,
-				`root = Col([picker])`,
+				`root = Col([picker, Text($tier)])`,
 				fmt.Sprintf(`picker = %s($tier, ["1", 1])`, comp),
 			)
 			if len(report.Degraded) != 1 || report.Degraded[0].Property != "options" {
@@ -134,7 +134,7 @@ func TestChoiceControlTypeMismatchDiagnostics(t *testing.T) {
 		t.Run(comp+"/implicit-label-string-collides-with-number", func(t *testing.T) {
 			report := checkCandidateReport(t,
 				`$tier = 1`,
-				`root = Col([picker])`,
+				`root = Col([picker, Text($tier)])`,
 				fmt.Sprintf(`picker = %s($tier, [{label: "1"}, {label: "2"}])`, comp),
 			)
 			if len(report.Degraded) != 1 || report.Degraded[0].Property != "value" {
@@ -146,7 +146,7 @@ func TestChoiceControlTypeMismatchDiagnostics(t *testing.T) {
 	t.Run("value-mismatch-and-option-collision-both-reported", func(t *testing.T) {
 		report := checkCandidateReport(t,
 			`$flag = true`,
-			`root = Col([picker])`,
+			`root = Col([picker, Text($flag)])`,
 			`picker = Select($flag, ["true", 1, "1"])`,
 		)
 		if len(report.Degraded) != 2 {
@@ -177,28 +177,28 @@ func TestChoiceControlDiagnosticsNoFalsePositives(t *testing.T) {
 			name: "unselected-null-with-blank-option",
 			statements: []string{
 				`$v = null`,
-				`root = Col([Select($v, [{value: "", label: "All"}, {value: "a", label: "A"}])])`,
+				`root = Col([Select($v, [{value: "", label: "All"}, {value: "a", label: "A"}]), Text($v)])`,
 			},
 		},
 		{
 			name: "blank-string-with-numeric-options",
 			statements: []string{
 				`$v = ""`,
-				`root = Col([Select($v, [{value: 1, label: "One"}, {value: 2, label: "Two"}])])`,
+				`root = Col([Select($v, [{value: 1, label: "One"}, {value: 2, label: "Two"}]), Text($v)])`,
 			},
 		},
 		{
 			name: "blank-string-matches-blank-plus-numeric-options",
 			statements: []string{
 				`$v = ""`,
-				`root = Col([Select($v, [{value: "", label: "Any"}, {value: 1, label: "One"}, {value: 2, label: "Two"}])])`,
+				`root = Col([Select($v, [{value: "", label: "Any"}, {value: 1, label: "One"}, {value: 2, label: "Two"}]), Text($v)])`,
 			},
 		},
 		{
 			name: "valid-numeric-option-objects",
 			statements: []string{
 				`$v = 1`,
-				`root = Col([Select($v, [{value: 1, label: "One"}, {value: 2, label: "Two"}]), RadioGroup($v, [{value: 1, label: "Low", description: "Basic"}, {value: 2, label: "High", description: "Full"}]), SegmentedControl($v, [{value: 1, label: "1x"}, {value: 2, label: "2x"}])])`,
+				`root = Col([Select($v, [{value: 1, label: "One"}, {value: 2, label: "Two"}]), RadioGroup($v, [{value: 1, label: "Low", description: "Basic"}, {value: 2, label: "High", description: "Full"}]), SegmentedControl($v, [{value: 1, label: "1x"}, {value: 2, label: "2x"}]), Text($v)])`,
 			},
 		},
 		{
@@ -206,14 +206,14 @@ func TestChoiceControlDiagnosticsNoFalsePositives(t *testing.T) {
 			statements: []string{
 				`$s = "1"`,
 				`$b = true`,
-				`root = Col([Select($s, ["1", "2"]), RadioGroup($b, [{value: true, label: "Yes"}, {value: false, label: "No"}])])`,
+				`root = Col([Select($s, ["1", "2"]), RadioGroup($b, [{value: true, label: "Yes"}, {value: false, label: "No"}]), Text($s), Text($b)])`,
 			},
 		},
 		{
 			name: "mixed-types-with-distinct-keys",
 			statements: []string{
 				`$v = "all"`,
-				`root = Col([Select($v, [{value: "all", label: "All"}, {value: 10, label: "10"}, {value: 20, label: "20"}])])`,
+				`root = Col([Select($v, [{value: "all", label: "All"}, {value: 10, label: "10"}, {value: 20, label: "20"}]), Text($v)])`,
 			},
 		},
 		{
@@ -222,28 +222,28 @@ func TestChoiceControlDiagnosticsNoFalsePositives(t *testing.T) {
 				`$a = "01"`,
 				`$b = "1.0"`,
 				`$c = "other"`,
-				`root = Col([Select($a, [1, 2]), Select($b, [1, 2]), Select($c, [1, 2])])`,
+				`root = Col([Select($a, [1, 2]), Select($b, [1, 2]), Select($c, [1, 2]), Text($a), Text($b), Text($c)])`,
 			},
 		},
 		{
 			name: "same-type-duplicate-options",
 			statements: []string{
 				`$v = 1`,
-				`root = Col([Select($v, [1, 1, 2])])`,
+				`root = Col([Select($v, [1, 1, 2]), Text($v)])`,
 			},
 		},
 		{
 			name: "empty-options-and-non-primitive-option-value",
 			statements: []string{
 				`$v = ""`,
-				`root = Col([Select($v, []), Select($v, [{value: {nested: 1}, label: "Obj"}])])`,
+				`root = Col([Select($v, []), Select($v, [{value: {nested: 1}, label: "Obj"}]), Text($v)])`,
 			},
 		},
 		{
 			name: "negative-zero-matches-zero",
 			statements: []string{
 				`$v = -0`,
-				`root = Col([Select($v, [{value: 0, label: "Zero"}, {value: 1, label: "One"}])])`,
+				`root = Col([Select($v, [{value: 0, label: "Zero"}, {value: 1, label: "One"}]), Text($v)])`,
 			},
 		},
 	}
@@ -267,7 +267,7 @@ func TestSliderStepDiagnostics(t *testing.T) {
 				name: "integer-off-step",
 				statements: []string{
 					`$salary = 54321`,
-					`root = Col([ctl])`,
+					`root = Col([ctl, Text($salary)])`,
 					`ctl = Slider($salary, 0, 100000, 1000, "PrivateSalaryLabel")`,
 				},
 			},
@@ -275,7 +275,7 @@ func TestSliderStepDiagnostics(t *testing.T) {
 				name: "fractional-off-step",
 				statements: []string{
 					`$r = 3.75`,
-					`root = Col([ctl])`,
+					`root = Col([ctl, Text($r)])`,
 					`ctl = Slider($r, 0, 10, 0.5)`,
 				},
 			},
@@ -283,7 +283,7 @@ func TestSliderStepDiagnostics(t *testing.T) {
 				name: "shifted-min-off-step",
 				statements: []string{
 					`$n = 10`,
-					`root = Col([ctl])`,
+					`root = Col([ctl, Text($n)])`,
 					`ctl = Slider($n, 1, 100, 10)`,
 				},
 			},
@@ -291,7 +291,7 @@ func TestSliderStepDiagnostics(t *testing.T) {
 				name: "between-last-grid-and-max",
 				statements: []string{
 					`$n = 95`,
-					`root = Col([ctl])`,
+					`root = Col([ctl, Text($n)])`,
 					`ctl = Slider($n, 0, 100, 30)`,
 				},
 			},
@@ -299,7 +299,7 @@ func TestSliderStepDiagnostics(t *testing.T) {
 				name: "decimal-off-step",
 				statements: []string{
 					`$r = 0.35`,
-					`root = Col([ctl])`,
+					`root = Col([ctl, Text($r)])`,
 					`ctl = Slider($r, 0, 1, 0.1)`,
 				},
 			},
@@ -307,7 +307,7 @@ func TestSliderStepDiagnostics(t *testing.T) {
 				name: "step-wider-than-range-middle-value",
 				statements: []string{
 					`$n = 5`,
-					`root = Col([ctl])`,
+					`root = Col([ctl, Text($n)])`,
 					`ctl = Slider($n, 0, 10, 20)`,
 				},
 			},
@@ -315,7 +315,7 @@ func TestSliderStepDiagnostics(t *testing.T) {
 				name: "large-scale-off-step",
 				statements: []string{
 					`$n = 1000000000.35`,
-					`root = Col([ctl])`,
+					`root = Col([ctl, Text($n)])`,
 					`ctl = Slider($n, 1000000000, 1000000001, 0.1)`,
 				},
 			},
@@ -323,7 +323,7 @@ func TestSliderStepDiagnostics(t *testing.T) {
 				name: "tiny-scale-off-step",
 				statements: []string{
 					`$n = 0.00000000035`,
-					`root = Col([ctl])`,
+					`root = Col([ctl, Text($n)])`,
 					`ctl = Slider($n, 0, 0.000000001, 0.0000000001)`,
 				},
 			},
@@ -359,7 +359,7 @@ func TestSliderStepDiagnostics(t *testing.T) {
 					`$b = 30`,
 					`$c = 11`,
 					`$d = -2.5`,
-					`root = Col([Slider($a, 0, 100, 10), Slider($b, 0, 100, 10), Slider($c, 1, 100, 10), Slider($d, -10, 10, 2.5)])`,
+					`root = Col([Slider($a, 0, 100, 10), Slider($b, 0, 100, 10), Slider($c, 1, 100, 10), Slider($d, -10, 10, 2.5), Text($a), Text($b), Text($c), Text($d)])`,
 				},
 			},
 			{
@@ -368,7 +368,7 @@ func TestSliderStepDiagnostics(t *testing.T) {
 					`$a = 100`,
 					`$b = 100`,
 					`$c = 10`,
-					`root = Col([Slider($a, 1, 100, 10), Slider($b, 0, 100, 30), Slider($c, 0, 10, 20)])`,
+					`root = Col([Slider($a, 1, 100, 10), Slider($b, 0, 100, 30), Slider($c, 0, 10, 20), Text($a), Text($b), Text($c)])`,
 				},
 			},
 			{
@@ -380,14 +380,14 @@ func TestSliderStepDiagnostics(t *testing.T) {
 					`$d = 0`,
 					`$e = 1000000000.3`,
 					`$f = 0.0000000003`,
-					`root = Col([Slider($a, 0, 1, 0.1), Slider($b, 0.1, 0.9, 0.2), Slider($c, 0, 1, 0.01), Slider($d, -0.3, 0.3, 0.1), Slider($e, 1000000000, 1000000001, 0.1), Slider($f, 0, 0.000000001, 0.0000000001)])`,
+					`root = Col([Slider($a, 0, 1, 0.1), Slider($b, 0.1, 0.9, 0.2), Slider($c, 0, 1, 0.01), Slider($d, -0.3, 0.3, 0.1), Slider($e, 1000000000, 1000000001, 0.1), Slider($f, 0, 0.000000001, 0.0000000001), Text($a), Text($b), Text($c), Text($d), Text($e), Text($f)])`,
 				},
 			},
 			{
 				name: "continuous-range-without-positive-step",
 				statements: []string{
 					`$a = 3.75`,
-					`root = Col([Slider($a, 0, 10), Slider($a, 0, 10, null), Slider($a, 0, 10, 0)])`,
+					`root = Col([Slider($a, 0, 10), Slider($a, 0, 10, null), Slider($a, 0, 10, 0), Text($a)])`,
 				},
 			},
 			{
@@ -398,7 +398,7 @@ func TestSliderStepDiagnostics(t *testing.T) {
 					`$c = 5`,
 					`$d = null`,
 					`$e = "37"`,
-					`root = Col([Slider($a, 0, 100, 10), Slider($b, 0, 100, 5), Slider($c, 10, 10, 2), Slider($d, 0, 100, 10), Slider($e, 0, 100, 10)])`,
+					`root = Col([Slider($a, 0, 100, 10), Slider($b, 0, 100, 5), Slider($c, 10, 10, 2), Slider($d, 0, 100, 10), Slider($e, 0, 100, 10), Text($a), Text($b), Text($c), Text($d), Text($e)])`,
 				},
 			},
 		}
@@ -419,7 +419,7 @@ func TestControlDiagnosticsBranchingDedupContainersAndBounds(t *testing.T) {
 			`$show = false`,
 			`$tier = 1`,
 			`$v = 37`,
-			`root = Col([$show ? Select($tier, ["1", "2"]) : Text("ok"), $show ? Slider($v, 0, 100, 10) : Text("ok2")])`,
+			`root = Col([$show ? Select($tier, ["1", "2"]) : Text("ok"), $show ? Slider($v, 0, 100, 10) : Text("ok2"), Text($tier), Text($v)])`,
 		)
 		if len(report.Degraded) != 0 {
 			t.Fatalf("unexecuted branch produced diagnostics: %+v", report.Degraded)
@@ -430,7 +430,7 @@ func TestControlDiagnosticsBranchingDedupContainersAndBounds(t *testing.T) {
 		report := checkCandidateReport(t,
 			`$tier = 1`,
 			`$v = 37`,
-			`root = Col([pop, card, tbl, lst])`,
+			`root = Col([pop, card, tbl, lst, Text($tier), Text($v)])`,
 			`pop = Popover(Button("Open"), Select($tier, ["1", "2"]))`,
 			`card = Flashcard("Front", [Slider($v, 0, 100, 10)])`,
 			`tbl = Table(["Control"], [[SegmentedControl($tier, ["1", "2"])]])`,
@@ -444,7 +444,7 @@ func TestControlDiagnosticsBranchingDedupContainersAndBounds(t *testing.T) {
 	t.Run("deduplicates-repeated-and-looped-controls", func(t *testing.T) {
 		report := checkCandidateReport(t,
 			`$tier = 1`,
-			`root = Col([repeated, repeated, looped])`,
+			`root = Col([repeated, repeated, looped, Text($tier)])`,
 			`repeated = Select($tier, ["1", "2"])`,
 			`looped = Col(@Each(@Range(0, 20), "i", Select($tier, ["1", "2"])))`,
 		)
@@ -457,7 +457,7 @@ func TestControlDiagnosticsBranchingDedupContainersAndBounds(t *testing.T) {
 		report := checkCandidateReport(t,
 			`$v = 37`,
 			`rows = @Each(@Range(0, 500), "i", {k: "R" + i, y: i})`,
-			`root = Col([Chart("bar", rows, "k", ["y"]), ctl])`,
+			`root = Col([Chart("bar", rows, "k", ["y"]), ctl, Text($v)])`,
 			`ctl = Slider($v, 0, 100, 10)`,
 		)
 		if len(report.Degraded) != 1 || report.Degraded[0].Statement != "ctl" {
@@ -467,12 +467,13 @@ func TestControlDiagnosticsBranchingDedupContainersAndBounds(t *testing.T) {
 
 	t.Run("caps-total-diagnostics-for-many-distinct-statements", func(t *testing.T) {
 		stmts := []string{`$v = 37`}
-		names := make([]string, 0, 48)
+		names := make([]string, 0, 49)
 		for i := range 48 {
 			name := fmt.Sprintf("s%d", i)
 			names = append(names, name)
 			stmts = append(stmts, fmt.Sprintf(`%s = Slider($v, 0, 100, 10)`, name))
 		}
+		names = append(names, `Text($v)`)
 		stmts = append([]string{fmt.Sprintf(`root = Col([%s])`, strings.Join(names, ", "))}, stmts...)
 		report := checkCandidateReport(t, stmts...)
 		if len(report.Degraded) != 32 {
@@ -491,7 +492,7 @@ func TestControlDiagnosticsBranchingDedupContainersAndBounds(t *testing.T) {
 					"createSurface": map[string]any{
 						"surfaceId":  "view",
 						"catalogId":  genui.StatementCatalogID,
-						"components": []string{`$v = 30`, `root = Col([ctl])`, `ctl = Slider($v, 0, 100, 10)`},
+						"components": []string{`$v = 30`, `root = Col([ctl, Text($v)])`, `ctl = Slider($v, 0, 100, 10)`},
 					},
 				},
 				{
@@ -524,7 +525,7 @@ func TestControlDiagnosticsBranchingDedupContainersAndBounds(t *testing.T) {
 			`$v = 1`,
 			`$w = 2`,
 			`tail = @Each(@Range(10, 1040), "i", "x" + i)`,
-			`root = Col([onlyMismatch, withCollision])`,
+			`root = Col([onlyMismatch, withCollision, Text($v), Text($w)])`,
 			`onlyMismatch = Select($v, @Concat(["1"], @Append(tail, 1)))`,
 			`withCollision = Select($w, @Concat(["2", 1, "1"], @Append(tail, 2)))`,
 		)

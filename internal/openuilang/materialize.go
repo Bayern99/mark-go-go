@@ -502,15 +502,47 @@ func (m *materializer) stmtUsesScoped(name string, scoped map[string]bool) bool 
 	if cached, ok := m.usesScopedCache[key]; ok {
 		return cached
 	}
-	seenStmt := map[string]bool{name: true}
-	seenTpl := map[string]bool{}
-	res := m.nodeUsesScoped(target, scoped, seenStmt, seenTpl, 0)
+	walker := m.scopedWalker()
+	res := walker.uses(target, scoped, map[string]bool{name: true}, map[string]bool{}, 0)
 	m.usesScopedCache[key] = res
 	return res
 }
 
-func (m *materializer) nodeUsesScoped(n *node, scoped map[string]bool, seenStmt, seenTpl map[string]bool, depth int) bool {
+func (m *materializer) scopedWalker() scopedUseWalker {
+	return scopedUseWalker{
+		lib: m.lib,
+		exprForRef: func(name string) *node {
+			target, ok := m.syms[name]
+			if !ok || target == nil || (target.k == kComp && isReservedCall(target.name)) {
+				return nil
+			}
+			return target
+		},
+		compTpl: func(n *node) *statement {
+			if m.lib.templates && !n.fn && !m.lib.isRuntimeCall(n.name) {
+				if _, isComp := m.lib.components[n.name]; !isComp {
+					return m.templates[n.name]
+				}
+			}
+			return nil
+		},
+		templates: m.templates,
+	}
+}
+
+type scopedUseWalker struct {
+	lib        *Library
+	exprForRef func(string) *node
+	compTpl    func(*node) *statement
+	templates  map[string]*statement
+	step       func() bool
+}
+
+func (w scopedUseWalker) uses(n *node, scoped, seenStmt, seenTpl map[string]bool, depth int) bool {
 	if n == nil || len(scoped) == 0 || depth > maxMaterializeDepth {
+		return false
+	}
+	if w.step != nil && !w.step() {
 		return false
 	}
 	switch n.k {
@@ -521,17 +553,14 @@ func (m *materializer) nodeUsesScoped(n *node, scoped map[string]bool, seenStmt,
 		if seenStmt[n.name] {
 			return false
 		}
-		target, ok := m.syms[n.name]
-		if !ok || target == nil {
-			return false
-		}
-		if target.k == kComp && isReservedCall(target.name) {
+		expr := w.exprForRef(n.name)
+		if expr == nil {
 			return false
 		}
 		seenStmt[n.name] = true
-		return m.nodeUsesScoped(target, scoped, seenStmt, seenTpl, depth+1)
+		return w.uses(expr, scoped, seenStmt, seenTpl, depth+1)
 	case kComp:
-		if varName, varArgIdx, bodyParamName, isLoop := loopBinderInfo(m.lib, n.name, n.args); isLoop {
+		if varName, varArgIdx, bodyParamName, isLoop := loopBinderInfo(w.lib, n.name, n.args); isLoop {
 			for i, arg := range n.args {
 				if i == varArgIdx {
 					continue
@@ -544,70 +573,48 @@ func (m *materializer) nodeUsesScoped(n *node, scoped map[string]bool, seenStmt,
 					argSeenStmt = map[string]bool{}
 					argSeenTpl = map[string]bool{}
 				}
-				if m.nodeUsesScoped(arg, argScoped, argSeenStmt, argSeenTpl, depth+1) {
+				if w.uses(arg, argScoped, argSeenStmt, argSeenTpl, depth+1) {
 					return true
 				}
 			}
 			return false
 		}
 		for _, arg := range n.args {
-			if m.nodeUsesScoped(arg, scoped, seenStmt, seenTpl, depth+1) {
+			if w.uses(arg, scoped, seenStmt, seenTpl, depth+1) {
 				return true
 			}
 		}
-		if m.lib.templates && !n.fn && !m.lib.isRuntimeCall(n.name) {
-			if _, isComp := m.lib.components[n.name]; !isComp {
-				if tpl, ok := m.templates[n.name]; ok && !seenTpl[n.name] {
-					seenTpl[n.name] = true
-					tplScoped := withoutScopeKeys(scoped, tpl.params)
-					tplSeenStmt := seenStmt
-					tplSeenTpl := seenTpl
-					if len(tplScoped) != len(scoped) {
-						tplSeenStmt = map[string]bool{}
-						tplSeenTpl = maps.Clone(seenTpl)
-					}
-					if m.nodeUsesScoped(tpl.expr, tplScoped, tplSeenStmt, tplSeenTpl, depth+1) {
-						return true
-					}
-				}
-			}
+		if tpl := w.compTpl(n); tpl != nil && !seenTpl[n.name] {
+			seenTpl[n.name] = true
+			w.usesTemplate(tpl, scoped, seenStmt, seenTpl, depth)
 		}
 	case kTemplateCall:
 		for _, arg := range n.args {
-			if m.nodeUsesScoped(arg, scoped, seenStmt, seenTpl, depth+1) {
+			if w.uses(arg, scoped, seenStmt, seenTpl, depth+1) {
 				return true
 			}
 		}
-		if tpl, ok := m.templates[n.name]; ok && !seenTpl[n.name] {
+		if tpl, ok := w.templates[n.name]; ok && !seenTpl[n.name] {
 			seenTpl[n.name] = true
-			tplScoped := withoutScopeKeys(scoped, tpl.params)
-			tplSeenStmt := seenStmt
-			tplSeenTpl := seenTpl
-			if len(tplScoped) != len(scoped) {
-				tplSeenStmt = map[string]bool{}
-				tplSeenTpl = maps.Clone(seenTpl)
-			}
-			if m.nodeUsesScoped(tpl.expr, tplScoped, tplSeenStmt, tplSeenTpl, depth+1) {
-				return true
-			}
+			w.usesTemplate(tpl, scoped, seenStmt, seenTpl, depth)
 		}
 	case kArr:
 		for _, item := range n.args {
-			if m.nodeUsesScoped(item, scoped, seenStmt, seenTpl, depth+1) {
+			if w.uses(item, scoped, seenStmt, seenTpl, depth+1) {
 				return true
 			}
 		}
 	case kObj:
 		for _, entry := range n.entries {
-			if m.nodeUsesScoped(entry.value, scoped, seenStmt, seenTpl, depth+1) {
+			if w.uses(entry.value, scoped, seenStmt, seenTpl, depth+1) {
 				return true
 			}
 		}
 	case kBinOp, kIndex:
-		return m.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1) ||
-			m.nodeUsesScoped(n.b, scoped, seenStmt, seenTpl, depth+1)
+		return w.uses(n.a, scoped, seenStmt, seenTpl, depth+1) ||
+			w.uses(n.b, scoped, seenStmt, seenTpl, depth+1)
 	case kUnaryOp, kMember, kAssign, kNamedArg:
-		return m.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1)
+		return w.uses(n.a, scoped, seenStmt, seenTpl, depth+1)
 	case kArgThunk:
 		if n.tplCtx != nil {
 			var inter map[string]bool
@@ -619,15 +626,26 @@ func (m *materializer) nodeUsesScoped(n *node, scoped map[string]bool, seenStmt,
 					inter[k] = true
 				}
 			}
-			return m.nodeUsesScoped(n.a, inter, seenStmt, seenTpl, depth+1)
+			return w.uses(n.a, inter, seenStmt, seenTpl, depth+1)
 		}
-		return m.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1)
+		return w.uses(n.a, scoped, seenStmt, seenTpl, depth+1)
 	case kTernary:
-		return m.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1) ||
-			m.nodeUsesScoped(n.b, scoped, seenStmt, seenTpl, depth+1) ||
-			m.nodeUsesScoped(n.c, scoped, seenStmt, seenTpl, depth+1)
+		return w.uses(n.a, scoped, seenStmt, seenTpl, depth+1) ||
+			w.uses(n.b, scoped, seenStmt, seenTpl, depth+1) ||
+			w.uses(n.c, scoped, seenStmt, seenTpl, depth+1)
 	}
 	return false
+}
+
+func (w scopedUseWalker) usesTemplate(tpl *statement, scoped, seenStmt, seenTpl map[string]bool, depth int) bool {
+	tplScoped := withoutScopeKeys(scoped, tpl.params)
+	tplSeenStmt := seenStmt
+	tplSeenTpl := seenTpl
+	if len(tplScoped) != len(scoped) {
+		tplSeenStmt = map[string]bool{}
+		tplSeenTpl = maps.Clone(seenTpl)
+	}
+	return w.uses(tpl.expr, tplScoped, tplSeenStmt, tplSeenTpl, depth+1)
 }
 
 func (m *materializer) resolveRefScoped(name string, scoped map[string]bool) *node {

@@ -232,31 +232,8 @@ func StatementRefs(text string) map[string][]string {
 }
 
 func componentFirstParam(component string) string {
-	switch component {
-	case "Source":
+	if component == "Source" {
 		return "sources"
-	case "Col", "Row", "Box", "Grid", "Card", "Svg", "G", "Carousel", "Pressable", "Form":
-		return "children"
-	case "Title", "Text", "Caption", "Label", "Badge", "Link", "Markdown", "Quote", "SvgText":
-		return "text"
-	case "Button":
-		return "label"
-	case "IconButton":
-		return "icon"
-	case "Icon":
-		return "name"
-	case "Image":
-		return "src"
-	case "Code":
-		return "code"
-	case "Table":
-		return "columns"
-	case "Chart":
-		return "type"
-	case "List":
-		return "items"
-	case "ListItem":
-		return "title"
 	}
 	return ""
 }

@@ -858,127 +858,30 @@ func (a *wiringAnalyzer) stmtUsesScoped(name string, scoped map[string]bool) boo
 	if cached, ok := a.usesScopedCache[key]; ok {
 		return cached
 	}
-	seenStmt := map[string]bool{name: true}
-	seenTpl := map[string]bool{}
-	res := a.nodeUsesScoped(stmt.expr, scoped, seenStmt, seenTpl, 0)
+	res := a.scopedWalker().uses(stmt.expr, scoped, map[string]bool{name: true}, map[string]bool{}, 0)
 	if !a.budgetExceeded {
 		a.usesScopedCache[key] = res
 	}
 	return res
 }
 
-func (a *wiringAnalyzer) nodeUsesScoped(n *node, scoped, seenStmt, seenTpl map[string]bool, depth int) bool {
-	if n == nil || len(scoped) == 0 || depth > maxMaterializeDepth || !a.step() {
-		return false
+func (a *wiringAnalyzer) scopedWalker() scopedUseWalker {
+	return scopedUseWalker{
+		lib: a.lib,
+		exprForRef: func(name string) *node {
+			stmt := a.stmts.byID[name]
+			if stmt == nil || stmt.kind != valueStatement {
+				return nil
+			}
+			return stmt.expr
+		},
+		compTpl: func(n *node) *statement {
+			tpl, _ := a.lookupTemplate(n)
+			return tpl
+		},
+		templates: a.templates,
+		step:      a.step,
 	}
-	switch n.k {
-	case kRef:
-		if scoped[n.name] {
-			return true
-		}
-		if seenStmt[n.name] {
-			return false
-		}
-		stmt := a.stmts.byID[n.name]
-		if stmt == nil || stmt.kind != valueStatement {
-			return false
-		}
-		seenStmt[n.name] = true
-		return a.nodeUsesScoped(stmt.expr, scoped, seenStmt, seenTpl, depth+1)
-	case kComp:
-		if varName, varArgIdx, bodyParamName, isLoop := loopBinderInfo(a.lib, n.name, n.args); isLoop {
-			for i, arg := range n.args {
-				if i == varArgIdx {
-					continue
-				}
-				argScoped := scoped
-				argSeenStmt := seenStmt
-				argSeenTpl := seenTpl
-				if varName != "" && isLoopBodyArg(n.args, i, bodyParamName) && scoped[varName] {
-					argScoped = withoutScopeKey(scoped, varName)
-					argSeenStmt = map[string]bool{}
-					argSeenTpl = map[string]bool{}
-				}
-				if a.nodeUsesScoped(arg, argScoped, argSeenStmt, argSeenTpl, depth+1) {
-					return true
-				}
-			}
-			return false
-		}
-		for _, arg := range n.args {
-			if a.nodeUsesScoped(arg, scoped, seenStmt, seenTpl, depth+1) {
-				return true
-			}
-		}
-		if tpl, ok := a.lookupTemplate(n); ok && !seenTpl[tpl.id] {
-			seenTpl[tpl.id] = true
-			tplScoped := withoutScopeKeys(scoped, tpl.params)
-			tplSeenStmt := seenStmt
-			tplSeenTpl := seenTpl
-			if len(tplScoped) != len(scoped) {
-				tplSeenStmt = map[string]bool{}
-				tplSeenTpl = maps.Clone(seenTpl)
-			}
-			if a.nodeUsesScoped(tpl.expr, tplScoped, tplSeenStmt, tplSeenTpl, depth+1) {
-				return true
-			}
-		}
-	case kTemplateCall:
-		for _, item := range n.args {
-			if a.nodeUsesScoped(item, scoped, seenStmt, seenTpl, depth+1) {
-				return true
-			}
-		}
-		if tpl, ok := a.templates[n.name]; ok && !seenTpl[n.name] {
-			seenTpl[n.name] = true
-			tplScoped := withoutScopeKeys(scoped, tpl.params)
-			tplSeenStmt := seenStmt
-			tplSeenTpl := seenTpl
-			if len(tplScoped) != len(scoped) {
-				tplSeenStmt = map[string]bool{}
-				tplSeenTpl = maps.Clone(seenTpl)
-			}
-			if a.nodeUsesScoped(tpl.expr, tplScoped, tplSeenStmt, tplSeenTpl, depth+1) {
-				return true
-			}
-		}
-	case kArr:
-		for _, item := range n.args {
-			if a.nodeUsesScoped(item, scoped, seenStmt, seenTpl, depth+1) {
-				return true
-			}
-		}
-	case kObj:
-		for _, entry := range n.entries {
-			if a.nodeUsesScoped(entry.value, scoped, seenStmt, seenTpl, depth+1) {
-				return true
-			}
-		}
-	case kBinOp, kIndex:
-		return a.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1) ||
-			a.nodeUsesScoped(n.b, scoped, seenStmt, seenTpl, depth+1)
-	case kUnaryOp, kMember, kAssign, kNamedArg:
-		return a.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1)
-	case kArgThunk:
-		if n.tplCtx != nil {
-			var inter map[string]bool
-			for k := range scoped {
-				if n.tplCtx.scoped[k] {
-					if inter == nil {
-						inter = map[string]bool{}
-					}
-					inter[k] = true
-				}
-			}
-			return a.nodeUsesScoped(n.a, inter, seenStmt, seenTpl, depth+1)
-		}
-		return a.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1)
-	case kTernary:
-		return a.nodeUsesScoped(n.a, scoped, seenStmt, seenTpl, depth+1) ||
-			a.nodeUsesScoped(n.b, scoped, seenStmt, seenTpl, depth+1) ||
-			a.nodeUsesScoped(n.c, scoped, seenStmt, seenTpl, depth+1)
-	}
-	return false
 }
 
 func (a *wiringAnalyzer) refScope(id string, scoped map[string]bool) (string, map[string]bool) {
@@ -2900,28 +2803,6 @@ func (a *wiringAnalyzer) branchHasNonNull(n *node, scoped map[string]bool, seen 
 	return true
 }
 
-var negativeStateExactWords = map[string]bool{
-	"muted":        true,
-	"hidden":       true,
-	"disabled":     true,
-	"closed":       true,
-	"collapsed":    true,
-	"excluded":     true,
-	"blocked":      true,
-	"archived":     true,
-	"dismissed":    true,
-	"ignored":      true,
-	"removed":      true,
-	"deleted":      true,
-	"inactive":     true,
-	"suppressed":   true,
-	"snoozed":      true,
-	"paused":       true,
-	"silenced":     true,
-	"off":          true,
-	"unsubscribed": true,
-}
-
 var negativeStatePrefixes = []string{
 	"muted",
 	"hidden",
@@ -2979,7 +2860,7 @@ func splitIdentifierWords(name string) []string {
 
 func isNegativeSemanticsStateVar(name string) bool {
 	for _, w := range splitIdentifierWords(name) {
-		if negativeStateExactWords[w] {
+		if w == "off" {
 			return true
 		}
 		for _, prefix := range negativeStatePrefixes {

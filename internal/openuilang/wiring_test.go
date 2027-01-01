@@ -241,7 +241,7 @@ func TestAnalyzeWiringStateReadsWritesAndSelfStyle(t *testing.T) {
 	if woInput.ReadInContent || woInput.ReadInSelfStyleOnly || woInput.WrittenByAction {
 		t.Fatalf("unexpected $writeOnlyInput flags: %+v", woInput)
 	}
-	wantBound := []BoundControlSite{{StatementID: "searchInput", Component: "Input", Label: "Search", Prop: "value"}}
+	wantBound := []BoundControlSite{{StatementID: "searchInput", Component: "Input", Label: "Search"}}
 	if !reflect.DeepEqual(woInput.BoundControls, wantBound) {
 		t.Fatalf("$writeOnlyInput BoundControls = %+v, want %+v", woInput.BoundControls, wantBound)
 	}
@@ -336,13 +336,12 @@ func TestAnalyzeWiringNonActionProps(t *testing.T) {
 	prog := lib.Parse(src)
 	report := prog.AnalyzeWiring()
 
-	var badLabels []string
-	for _, issue := range report.NonActionProps {
-		badLabels = append(badLabels, issue.Label)
+	wantIssues := []ActionPropIssue{
+		{StatementID: "root", Component: "Button", Detail: "function @Toggle is not an action expression"},
+		{StatementID: "root", Component: "Button", Detail: "array is not an action expression; wrap multiple actions in Action([...])"},
 	}
-	wantLabels := []string{"ToggleBroken", "ArrayBroken", "RefBroken", "ActionStepBroken", "CondBroken"}
-	if !reflect.DeepEqual(badLabels, wantLabels) {
-		t.Fatalf("NonActionProps labels = %v, want %v (full: %+v)", badLabels, wantLabels, report.NonActionProps)
+	if !reflect.DeepEqual(report.NonActionProps, wantIssues) {
+		t.Fatalf("NonActionProps = %+v, want %+v", report.NonActionProps, wantIssues)
 	}
 }
 
@@ -490,13 +489,13 @@ func TestAnalyzeWiringUntakenTernaryMalformedBuiltinActionsAndRun(t *testing.T) 
 	prog := lib.Parse(src)
 	report := prog.AnalyzeWiring()
 
-	var badLabels []string
-	for _, issue := range report.NonActionProps {
-		badLabels = append(badLabels, issue.Label)
+	wantIssues := []ActionPropIssue{
+		{StatementID: "root", Component: "Button", Detail: "malformed @Set action"},
+		{StatementID: "root", Component: "Button", Detail: "malformed @Reset action"},
+		{StatementID: "root", Component: "Button", Detail: "malformed @OpenUrl action"},
 	}
-	wantLabels := []string{"BadSetTarget", "BadSetArity", "BadResetArity", "BadOpenUrlArity"}
-	if !reflect.DeepEqual(badLabels, wantLabels) {
-		t.Fatalf("NonActionProps labels = %v, want %v (full: %+v)", badLabels, wantLabels, report.NonActionProps)
+	if !reflect.DeepEqual(report.NonActionProps, wantIssues) {
+		t.Fatalf("NonActionProps = %+v, want %+v", report.NonActionProps, wantIssues)
 	}
 }
 

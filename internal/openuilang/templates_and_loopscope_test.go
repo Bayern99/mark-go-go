@@ -541,9 +541,6 @@ root = Col([InfoCard("Hi")])`
 		if !reflect.DeepEqual(gotIDs, wantIDs) {
 			t.Fatalf("SplitTopLevelLines IDs = %v, want %v", gotIDs, wantIDs)
 		}
-		if top[2].StartLine != 3 || top[2].EndLine != 5 {
-			t.Fatalf("InfoCard lines = %d..%d, want 3..5", top[2].StartLine, top[2].EndLine)
-		}
 
 		if names := Names(src); !reflect.DeepEqual(names, wantIDs) {
 			t.Fatalf("Names = %v, want %v", names, wantIDs)

@@ -16,7 +16,6 @@ type BoundControlSite struct {
 	StatementID string
 	Component   string
 	Label       string
-	Prop        string
 }
 
 type StateVarUsage struct {
@@ -36,8 +35,6 @@ type OrphanComponent struct {
 type ActionPropIssue struct {
 	StatementID string
 	Component   string
-	Label       string
-	Prop        string
 	Detail      string
 }
 
@@ -1135,15 +1132,9 @@ func (a *wiringAnalyzer) walkActionsExpr(n *node, stmtID string, scoped map[stri
 			actionArg, hasAction := resolveCallArg(n, params, "action")
 			if hasAction && actionArg != nil && actionArg.k != kNull {
 				if check := a.checkActionExpr(actionArg, scoped, false); check.invalid {
-					label := ""
-					if labelArg, ok := resolveCallArg(n, params, "label"); ok {
-						label, _ = a.resolveLiteralStringWith(labelArg, scoped, map[string]bool{}, a.stepAction)
-					}
 					a.addNonActionProp(ActionPropIssue{
 						StatementID: stmtID,
 						Component:   n.name,
-						Label:       label,
-						Prop:        "action",
 						Detail:      check.detail,
 					})
 				}
@@ -1712,7 +1703,7 @@ func (a *wiringAnalyzer) walkComponent(n *node, stmtID string, scoped map[string
 			continue
 		}
 		if bindable[ra.paramName] {
-			a.walkBindableProp(ra.value, stmtID, n.name, label, ra.paramName, scoped, map[string]bool{})
+			a.walkBindableProp(ra.value, stmtID, n.name, label, scoped, map[string]bool{})
 			continue
 		}
 		if isActionComponent(n.name) && len(actionTargets) > 0 && isSelfStyleProp(n.name, ra.paramName) {
@@ -1909,32 +1900,30 @@ func (a *wiringAnalyzer) getStmtPendingReads(id string) []string {
 	return pending
 }
 
-func (a *wiringAnalyzer) walkBindableProp(n *node, stmtID, compName, label, propName string, scoped map[string]bool, seenRef map[string]bool) {
+func (a *wiringAnalyzer) walkBindableProp(n *node, stmtID, compName, label string, scoped map[string]bool, seenRef map[string]bool) {
 	if n == nil || !a.step() {
 		return
 	}
 	switch n.k {
 	case kArgThunk:
-		a.walkBindableProp(n.a, stmtID, compName, label, propName, argThunkScope(n, scoped), seenRef)
+		a.walkBindableProp(n.a, stmtID, compName, label, argThunkScope(n, scoped), seenRef)
 	case kStateRef:
 		a.recordBoundControl(n.name, BoundControlSite{
 			StatementID: stmtID,
 			Component:   compName,
 			Label:       label,
-			Prop:        propName,
 		})
 	case kAssign:
 		a.recordBoundControl(n.name, BoundControlSite{
 			StatementID: stmtID,
 			Component:   compName,
 			Label:       label,
-			Prop:        propName,
 		})
 		a.addFlowDepsToTarget(n.a, scoped, true, n.name)
 	case kTernary:
 		a.walkExpr(n.a, stmtID, scoped, false)
-		a.walkBindableProp(n.b, stmtID, compName, label, propName, scoped, seenRef)
-		a.walkBindableProp(n.c, stmtID, compName, label, propName, scoped, seenRef)
+		a.walkBindableProp(n.b, stmtID, compName, label, scoped, seenRef)
+		a.walkBindableProp(n.c, stmtID, compName, label, scoped, seenRef)
 	case kRef:
 		if scoped[n.name] || seenRef[n.name] {
 			return
@@ -1953,7 +1942,7 @@ func (a *wiringAnalyzer) walkBindableProp(n *node, stmtID, compName, label, prop
 		switch expr.k {
 		case kStateRef, kAssign, kTernary, kRef, kArgThunk:
 			seenRef[n.name] = true
-			a.walkBindableProp(expr, stmtID, compName, label, propName, nextScoped, seenRef)
+			a.walkBindableProp(expr, stmtID, compName, label, nextScoped, seenRef)
 		default:
 			a.walkStatementScoped(n.name, scoped)
 		}

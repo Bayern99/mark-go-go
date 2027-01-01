@@ -312,21 +312,12 @@ root = Col([panel, Text(@Count(rows))])`
 
 	stmts := SplitTopLevelLines(src)
 	var ids []string
-	var spans [][2]int
 	for _, st := range stmts {
 		ids = append(ids, st.ID)
-		spans = append(spans, [2]int{st.StartLine, st.EndLine})
 	}
 	wantIDs := []string{"$tab", "panel", "rows", "root"}
-	wantSpans := [][2]int{{2, 2}, {4, 6}, {8, 11}, {12, 12}}
 	if !reflect.DeepEqual(ids, wantIDs) {
 		t.Fatalf("IDs = %v, want %v", ids, wantIDs)
-	}
-	if !reflect.DeepEqual(spans, wantSpans) {
-		t.Fatalf("line spans = %v, want %v", spans, wantSpans)
-	}
-	if !stmts[0].IsState || stmts[1].IsState {
-		t.Fatalf("unexpected IsState flags: %+v", stmts)
 	}
 	if stmts[0].Raw != `$tab = "overview"` {
 		t.Fatalf("stmts[0].Raw = %q", stmts[0].Raw)

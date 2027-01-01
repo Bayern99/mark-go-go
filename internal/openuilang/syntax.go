@@ -30,10 +30,7 @@ type SyntaxIssue struct {
 
 type TopLevelStatement struct {
 	ID        string
-	IsState   bool
 	Raw       string
-	StartLine int
-	EndLine   int
 	StartByte int
 	EndByte   int
 }
@@ -381,12 +378,11 @@ func SplitTopLevelLines(text string) []TopLevelStatement {
 	inStmt := false
 	var cur TopLevelStatement
 
-	finishStmt := func(endLine, endByte int) {
+	finishStmt := func(endByte int) {
 		if !inStmt {
 			return
 		}
 		trimmed := strings.TrimRight(src[cur.StartByte:endByte], " \t\r\n\v\f")
-		cur.EndLine = endLine
 		cur.EndByte = cur.StartByte + len(trimmed)
 		cur.Raw = trimmed
 		out = append(out, cur)
@@ -405,8 +401,6 @@ func SplitTopLevelLines(text string) []TopLevelStatement {
 			inStmt = true
 			cur = TopLevelStatement{
 				ID:        head.id,
-				IsState:   head.isState,
-				StartLine: ln.num,
 				StartByte: ln.start + head.idStart,
 			}
 			scanLineDelims(ln.text[head.eqIdx+1:], &inStr, &esc, &depth, &ternary)
@@ -419,13 +413,13 @@ func SplitTopLevelLines(text string) []TopLevelStatement {
 
 		if inStmt && inStr == 0 && depth == 0 && ternary == 0 {
 			if !nextNonBlankStartsWithQuestion(lines, li+1) {
-				finishStmt(ln.num, ln.end)
+				finishStmt(ln.end)
 			}
 		}
 	}
 	if inStmt {
 		last := lines[len(lines)-1]
-		finishStmt(last.num, last.end)
+		finishStmt(last.end)
 	}
 	return out
 }

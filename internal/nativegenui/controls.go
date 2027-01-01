@@ -1530,32 +1530,19 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 		}
 		tabSig := state.tabSig
 		block := initP.on("block")
-		segCol := ui.Column().Key(path).Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Gap(6), s.Align(s.Stretch))
+		segCol := ui.Column().Key(path).Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Gap(6), s.Align(s.Stretch), s.AlignSelf(s.Stretch))
 		if at.row && block {
 			basis := max(float32(rowFieldBasis), min(float32(len(labels))*56, 320))
 			segCol.Style(s.Grow(1), s.Basis(basis))
-		} else if !at.row && block {
+		} else if at.row {
+			_, naturalW := r.measureSegmentLabels(labels)
+			segCol.Style(s.Basis(naturalW))
+		} else if block {
 			segCol.Style(s.AlignSelf(s.Stretch), s.Width(s.Percent(100)))
 		}
+		room := segCol.Size()
 		segCol.Children(func() {
-			scroll := ui.ScrollView().Key("scroll").TrackScroll(state.scrollState()).Scrollbars(false).Style(
-				s.Direction(s.Horizontal),
-				s.Overflow(s.ScrollX),
-				s.MaxWidth(s.Percent(100)),
-				s.MinWidth(0),
-			)
-			if block {
-				scroll.Style(s.Width(s.Percent(100)))
-			} else {
-				scroll.Style(s.AlignSelf(s.Start))
-			}
-			var room ui.Reader[ui.Size]
-			if block {
-				room = scroll.Size()
-			}
-			scroll.Children(func() {
-				r.segments(tabSig, labels, block, chosenSegment(path), room)
-			})
+			r.segments(tabSig, labels, block, chosenSegment(path), room)
 			r.resetNotice(field)
 		})
 		mounted := false
@@ -1804,8 +1791,53 @@ func (r *Reading) sliderSlot(slot *slotState, path string, at place, state *comp
 
 type chosenSegment string
 
+type segmentGrid struct {
+	cols int
+	wrap bool
+}
+
+func (r *Reading) measureSegmentLabels(labels []string) (maxLabelW, naturalRowW float32) {
+	segStyle := textStyle{size: r.fonts.Style(portrait.Type.UI).Size, weight: 500}
+	naturalRowW = 4 + float32(max(0, len(labels)-1))*2
+	for _, label := range labels {
+		w := float32(math.Ceil(float64(r.fitted(label, segStyle).natural)))
+		maxLabelW = max(maxLabelW, w)
+		naturalRowW += w + 20
+	}
+	return maxLabelW, naturalRowW
+}
+
 func (r *Reading) segments(chosen *ui.Signal[int], labels []string, block bool, group chosenSegment, room ui.Reader[ui.Size]) {
-	track := r.fonts.SegmentedWithSpec(chosen, labels, "Choice", portrait.SegmentedSpec{
+	maxLabelW, naturalRowW := r.measureSegmentLabels(labels)
+	n := len(labels)
+	grid := ui.NewMemo(func() segmentGrid {
+		g := segmentGrid{cols: n}
+		if !block {
+			g.cols = 0
+		}
+		if n > 1 && room != nil {
+			if availW := room.Get().Width; availW > 0 {
+				if !block && availW >= naturalRowW {
+					return segmentGrid{cols: 0}
+				}
+				startRow := 1
+				if !block {
+					startRow = 2
+				}
+				g.cols, g.wrap = 1, true
+				for rows := startRow; rows <= n; rows++ {
+					candidate := (n + rows - 1) / rows
+					colW := (availW - 4 - float32(candidate-1)*2) / float32(candidate)
+					if colW >= maxLabelW+22 {
+						g.cols, g.wrap = candidate, false
+						break
+					}
+				}
+			}
+		}
+		return g
+	})
+	r.fonts.SegmentedWithSpec(chosen, labels, "Choice", portrait.SegmentedSpec{
 		Group: string(group),
 		Track: func(tok *portrait.Tokens) portrait.Surface {
 			return portrait.Surface{From: s.Palette.Text.Alpha(0.08), To: s.Palette.Text.Alpha(0.08), Shadows: portrait.Shadows{{Inset: true, Y: 1, Blur: 2, Color: tok.Reader.TrackShade}}}
@@ -1813,29 +1845,13 @@ func (r *Reading) segments(chosen *ui.Signal[int], labels []string, block bool, 
 		Capsule: func(tok *portrait.Tokens) portrait.Surface {
 			return portrait.Surface{From: s.Palette.Background, To: s.Palette.Background, Shadows: portrait.Shadows{{Y: 1, Blur: 2, Color: tok.Reader.RaisedShade}, {Spread: 0.5, Color: s.Palette.Text.Alpha(0.10)}}}
 		},
-	}).Style(s.MinWidth(0), s.Align(s.Stretch))
-	if block {
-		segStyle := textStyle{size: r.fonts.Style(portrait.Type.UI).Size, weight: 500}
-		var maxLabelW float32
-		for _, label := range labels {
-			maxLabelW = max(maxLabelW, float32(math.Ceil(float64(r.fitted(label, segStyle).natural))))
+		Wrap: func() bool { return grid.Get().wrap },
+	}).Style(s.MinWidth(0), s.Align(s.Stretch), s.Dynamic(func() s.Attr {
+		if cols := grid.Get().cols; cols > 0 {
+			return s.Of(s.AlignSelf(s.Stretch), s.Width(s.Percent(100)), s.MaxWidth(s.Percent(100)), s.Columns(s.Repeat(cols, s.Fr(1))))
 		}
-		minBlockW := float32(len(labels))*(maxLabelW+22) + float32(max(0, len(labels)-1))*2 + 4
-		track.Style(s.AlignSelf(s.Stretch), s.Columns(s.Repeat(len(labels), s.Fr(1))))
-		if room != nil {
-			track.Style(s.Width(func() s.Length {
-				w := room.Get().Width
-				if w <= 0 {
-					return s.Fill
-				}
-				return s.Px(max(w, minBlockW))
-			}))
-		} else {
-			track.Style(s.Width(s.Fill), s.MaxWidth(s.Percent(100)))
-		}
-	} else {
-		track.Style(s.AlignSelf(s.Start))
-	}
+		return s.Of(s.AlignSelf(s.Start), s.MaxWidth(s.Percent(100)))
+	}))
 }
 
 const markLabelGap = 4

@@ -447,7 +447,7 @@ func TestCanonicalizeA2UICandidatePreservesEnvelopeFields(t *testing.T) {
 	})
 }
 
-func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
+func TestCanonicalizeStatementProgramMechanicalRepairs(t *testing.T) {
 	t.Run("mismatched_delim_swap_and_replacement", func(t *testing.T) {
 		cases := []struct {
 			name string
@@ -728,7 +728,7 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 		}
 		rep, err := CheckCandidate(context.Background(), statementCandidate(t, "{}", []string{got}))
 		if err != nil {
-			t.Fatalf("wrapped form failed CheckStatementProgram: %v", err)
+			t.Fatalf("wrapped form failed CheckCandidate: %v", err)
 		}
 		if len(rep.Degraded) != 0 {
 			t.Fatalf("expected 0 degraded diagnostics, got %+v", rep.Degraded)
@@ -848,7 +848,7 @@ func TestCanonicalizeAlreadySubmittedFormResultButtons(t *testing.T) {
 				}
 			}
 			if rep, err := CheckCandidate(context.Background(), statementCandidate(t, "{}", []string{got})); err != nil {
-				t.Fatalf("wrapped form failed CheckStatementProgram: %v", err)
+				t.Fatalf("wrapped form failed CheckCandidate: %v", err)
 			} else if len(rep.Degraded) != 0 {
 				t.Fatalf("expected 0 degraded diagnostics, got %+v", rep.Degraded)
 			}
@@ -982,8 +982,8 @@ func TestCanonicalizeAlreadySubmittedFormResultButtons(t *testing.T) {
 	}
 }
 
-func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
-	t.Run("p0_1_repro_a_already_submitted_form_never_wraps_secondary_buttons", func(t *testing.T) {
+func TestCanonicalizeFormSubmitAndConstantFoldGuards(t *testing.T) {
+	t.Run("already_submitted_form_never_wraps_secondary_buttons", func(t *testing.T) {
 		raw := strings.Join([]string{
 			`$name = ""`,
 			`$tagInput = ""`,
@@ -1011,7 +1011,7 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 		}
 	})
 
-	t.Run("p0_1_repro_b_non_button_variants_non_commit_labels_and_bare_bool_guards", func(t *testing.T) {
+	t.Run("non_button_variants_non_commit_labels_and_bare_bool_guards", func(t *testing.T) {
 		zeroTouchCases := []struct {
 			name string
 			src  string
@@ -1129,7 +1129,7 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 		}
 	})
 
-	t.Run("p0_1_repro_c_shared_statement_reachable_outside_form_via_template_or_branch", func(t *testing.T) {
+	t.Run("shared_statement_reachable_outside_form_via_template_or_branch", func(t *testing.T) {
 		sharedCases := []struct {
 			name string
 			src  string
@@ -1192,7 +1192,7 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 		}
 	})
 
-	t.Run("p1_2_never_fold_now_or_today", func(t *testing.T) {
+	t.Run("never_fold_now_or_today", func(t *testing.T) {
 		cases := []string{
 			"$startDate = @Today()\nroot = Col([Text($startDate)])",
 			"$ts = @Now()\nroot = Col([Text($ts)])",
@@ -1207,36 +1207,36 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 		}
 	})
 
-	t.Run("p1_3_preserve_template_headers_in_constant_fold", func(t *testing.T) {
-		reproA := "mk() = 42\n$x = mk\nroot = Col([Text($x)])"
-		gotA, changesA := canonicalizeStatementProgramWithContext(reproA, canonicalContext{})
-		if gotA != reproA || len(changesA) != 0 {
-			t.Fatalf("Repro A must not fold template ref without parens:\ngot:     %s\nchanges: %+v", gotA, changesA)
+	t.Run("preserve_template_headers_in_constant_fold", func(t *testing.T) {
+		bareTemplateRef := "mk() = 42\n$x = mk\nroot = Col([Text($x)])"
+		gotBare, changesBare := canonicalizeStatementProgramWithContext(bareTemplateRef, canonicalContext{})
+		if gotBare != bareTemplateRef || len(changesBare) != 0 {
+			t.Fatalf("bare template ref without parens must not be folded:\ngot:     %s\nchanges: %+v", gotBare, changesBare)
 		}
 		lib, err := genuikit.Library()
 		if err != nil {
 			t.Fatalf("Library: %v", err)
 		}
-		progA := lib.Parse(gotA)
-		hasInvalidTplRef := slices.ContainsFunc(progA.Errors, func(e openuilang.Error) bool {
+		progBare := lib.Parse(gotBare)
+		hasInvalidTplRef := slices.ContainsFunc(progBare.Errors, func(e openuilang.Error) bool {
 			return e.Code == "invalid-template-ref"
 		})
 		if !hasInvalidTplRef {
-			t.Fatalf("expected invalid-template-ref error to remain preserved, got %+v", progA.Errors)
+			t.Fatalf("expected invalid-template-ref error to remain preserved, got %+v", progBare.Errors)
 		}
 
-		reproB := "dbl(n) = n * 2\n$x = dbl(3)\nroot = Col([Text($x)])"
-		gotB, changesB := canonicalizeStatementProgramWithContext(reproB, canonicalContext{})
-		wantB := "dbl(n) = n * 2\n$x = 6\nroot = Col([Text($x)])"
-		if gotB != wantB {
-			t.Fatalf("Repro B got:\n%s\nwant:\n%s", gotB, wantB)
+		templateCall := "dbl(n) = n * 2\n$x = dbl(3)\nroot = Col([Text($x)])"
+		gotCall, changesCall := canonicalizeStatementProgramWithContext(templateCall, canonicalContext{})
+		wantCall := "dbl(n) = n * 2\n$x = 6\nroot = Col([Text($x)])"
+		if gotCall != wantCall {
+			t.Fatalf("template call constant fold got:\n%s\nwant:\n%s", gotCall, wantCall)
 		}
-		if len(changesB) != 1 || changesB[0].Kind != "constant-state-fold" {
-			t.Fatalf("Repro B unexpected changes: %+v", changesB)
+		if len(changesCall) != 1 || changesCall[0].Kind != "constant-state-fold" {
+			t.Fatalf("template call constant fold unexpected changes: %+v", changesCall)
 		}
 	})
 
-	t.Run("p2_6_fenced_input_bails_and_template_params_skipped_in_state_typo", func(t *testing.T) {
+	t.Run("fenced_input_bails_and_template_params_skipped_in_state_typo", func(t *testing.T) {
 		fenced := "```openui\nroot = Col([Text(\"ok\"))])\n```"
 		lines := splitCanonicalLines(fenced)
 		nonNL := nonNewlineCanonicalTokens(fenced)

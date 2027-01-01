@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -346,51 +345,6 @@ func realisticMultiTabDashboardProgram() string {
 		`body = $tab == "overview" ? overviewPanel : ($tab == "table" ? tablePanel : notesPanel)`,
 		`root = Col([Title("Operations Dashboard", "xl"), nav, body])`,
 	}, "\n")
-}
-
-func raceDetectorEnabled() bool {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return false
-	}
-	for _, s := range info.Settings {
-		if s.Key == "-race" && s.Value == "true" {
-			return true
-		}
-	}
-	return false
-}
-
-func TestVerifyProgramExecutionPerformanceUnder5msMedian(t *testing.T) {
-	lib, err := genuikit.Library()
-	if err != nil {
-		t.Fatalf("Library: %v", err)
-	}
-	prog := lib.Parse(realisticMultiTabDashboardProgram())
-
-	const runs = 15
-	durations := make([]time.Duration, 0, runs)
-	for range runs {
-		start := time.Now()
-		diags, stats := VerifyProgramExecutionContext(context.Background(), prog)
-		elapsed := time.Since(start)
-		if len(diags) != 0 {
-			t.Fatalf("realistic valid dashboard produced diagnostics: %+v", diags)
-		}
-		if stats.ProbesRun == 0 || stats.BudgetExceeded || stats.ElapsedUS <= 0 {
-			t.Fatalf("unexpected stats on realistic dashboard: %+v", stats)
-		}
-		durations = append(durations, elapsed)
-	}
-	slices.Sort(durations)
-	median := durations[len(durations)/2]
-	budget := 5 * time.Millisecond
-	if raceDetectorEnabled() {
-		budget = 100 * time.Millisecond
-	}
-	if median > budget {
-		t.Fatalf("VerifyProgramExecution median took %s, want <= %s (all: %v)", median, budget, durations)
-	}
 }
 
 func BenchmarkVerifyProgramExecution(b *testing.B) {

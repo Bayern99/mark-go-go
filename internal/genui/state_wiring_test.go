@@ -464,7 +464,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 	})
 }
 
-func TestWiringV3DiagnosticsExemptionsAndHardGates(t *testing.T) {
+func TestWiringDiagnosticsExemptionsAndHardGates(t *testing.T) {
 	t.Run("bound_in_submitted_form_exempt_from_write_only_state", func(t *testing.T) {
 		raw := buildStatementViewJSON(t, []string{
 			`$name = ""`,
@@ -763,8 +763,8 @@ func TestWiringWriteOnlyZeroFPRefinements(t *testing.T) {
 	})
 }
 
-func TestWiringPreFreezeHardeningH2B(t *testing.T) {
-	t.Run("p1_4_repro_a_expanded_search_labels_cjk_and_var_names_flagged", func(t *testing.T) {
+func TestWiringSearchDeadFormAndCheckboxExemptions(t *testing.T) {
+	t.Run("expanded_search_labels_cjk_and_var_names_flagged", func(t *testing.T) {
 		raw := buildStatementViewJSON(t, []string{
 			`$a = ""`,
 			`$b = ""`,
@@ -805,7 +805,7 @@ func TestWiringPreFreezeHardeningH2B(t *testing.T) {
 		}
 	})
 
-	t.Run("p1_4_repro_b_dead_unsubmitted_form_and_ruled_inputs_flagged", func(t *testing.T) {
+	t.Run("dead_unsubmitted_form_and_ruled_inputs_flagged", func(t *testing.T) {
 		raw := buildStatementViewJSON(t, []string{
 			`$name = ""`,
 			`$bio = ""`,
@@ -834,7 +834,7 @@ func TestWiringPreFreezeHardeningH2B(t *testing.T) {
 		}
 	})
 
-	t.Run("p2_4_template_checkbox_line_through_in_hidden_branch_exempt", func(t *testing.T) {
+	t.Run("template_checkbox_line_through_in_hidden_branch_exempt", func(t *testing.T) {
 		raw := buildStatementViewJSON(t, []string{
 			`$tab = "a"`,
 			`$step1 = false`,

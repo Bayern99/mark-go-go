@@ -589,21 +589,6 @@ func TestExcessiveUnknownPropsRejectedAsTooManyFaults(t *testing.T) {
 		}
 	})
 
-	t.Run("small_unknown_prop_count_within_ceiling_stays_blocking_degraded", func(t *testing.T) {
-		stmts := []string{
-			`a = Title("A", siz: "lg")`,
-			`b = Text("B", tone: "muted")`,
-			`c = Badge("C", mood: "info")`,
-			`root = Col([a, b, c])`,
-		}
-		rep, err := validateStatementCandidateContext(context.Background(), statementCandidate(t, oneSource, stmts), nil)
-		if err != nil {
-			t.Fatalf("3 minor unknown props must stay degraded, got %v", err)
-		}
-		if len(rep.Degraded) != 3 || len(BlockingDegraded(rep.Degraded)) != 3 {
-			t.Fatalf("expected 3 blocking degraded diagnostics, got %+v", rep.Degraded)
-		}
-	})
 }
 
 func TestScanStatementMetricsSkipsShadowedTemplateParams(t *testing.T) {

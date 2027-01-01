@@ -23,6 +23,12 @@ type scriptedTurn struct {
 	started       chan struct{}
 }
 
+type timeoutFallbackParentContext struct {
+	context.Context
+}
+
+func (timeoutFallbackParentContext) Err() error { return nil }
+
 type scriptedRunner struct {
 	mu      sync.Mutex
 	turns   []scriptedTurn
@@ -151,7 +157,7 @@ func TestStatementProgramCheckAndRepairHelpers(t *testing.T) {
 		}
 	})
 
-	t.Run("p1_5_blocking_diagnostics_prioritized_above_advisory_in_repair_feedback", func(t *testing.T) {
+	t.Run("blocking_diagnostics_prioritized_above_advisory_in_repair_feedback", func(t *testing.T) {
 		var degraded []DegradedProperty
 		for i := range 16 {
 			degraded = append(degraded, DegradedProperty{
@@ -823,8 +829,20 @@ func TestOrchestratorRepairLoop(t *testing.T) {
 				}
 			}
 		})
-		orch.Timeout = 80 * time.Millisecond
-		err := orch.Run(context.Background(), nil)
+		orch.Timeout = time.Minute
+		baseCtx, cancelCause := context.WithCancelCause(context.Background())
+		defer cancelCause(nil)
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- orch.Run(timeoutFallbackParentContext{Context: baseCtx}, nil)
+		}()
+		select {
+		case <-turn2Started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("Turn 2 did not start in time")
+		}
+		cancelCause(ErrTimedOut)
+		err := <-errCh
 		if err != nil {
 			t.Fatalf("repair timeout after valid Turn 1 must commit Turn 1, got error: %v", err)
 		}
@@ -1319,7 +1337,7 @@ func TestOrchestratorRepairLoop(t *testing.T) {
 		}
 	})
 
-	t.Run("canonicalizer_v2_rescues_constant_fold_and_form_submit_with_zero_repair_calls", func(t *testing.T) {
+	t.Run("canonicalizer_rescues_constant_fold_and_form_submit_with_zero_repair_calls", func(t *testing.T) {
 		viewPath := filepath.Join(t.TempDir(), "view.json")
 		turn1 := statementOutJSON(t,
 			`$total = 60 * 5`,

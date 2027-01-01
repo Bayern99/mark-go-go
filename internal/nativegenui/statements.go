@@ -280,13 +280,9 @@ func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]b
 								def, hasDef := s.program.State.Get(binding.Target)
 								fallback := lo
 								if hasDef {
-									fallback = min(max(amount(def), lo), hi)
+									fallback = amount(def)
 								}
-								if step > 0 {
-									fallback = lo + math.Round((fallback-lo)/step)*step
-									fallback, _ = strconv.ParseFloat(strconv.FormatFloat(fallback, 'g', 12, 64), 64)
-									fallback = min(max(fallback, lo), hi)
-								}
+								fallback = snapSliderValue(fallback, lo, hi, step)
 								session.ResetTo(binding.Target, fallback)
 							} else {
 								delete(touched, unboundKey)
@@ -1331,7 +1327,6 @@ func containsWide(value any) bool {
 
 func rowInteractiveCount(items []any) int {
 	budget := maxLayoutInspectNodes
-	seen := map[*openuilang.Element]bool{}
 	hasInteractiveOrAction := func(name string) bool {
 		return isInteractiveFieldKind(name) || isInlineActionKind(name) || name == "Popover"
 	}
@@ -1346,10 +1341,9 @@ func rowInteractiveCount(items []any) int {
 				return total
 			}
 			e, ok := item.(*openuilang.Element)
-			if !ok || e == nil || seen[e] {
+			if !ok || e == nil {
 				continue
 			}
-			seen[e] = true
 			budget--
 			if hasInteractiveOrAction(e.Type) {
 				total++

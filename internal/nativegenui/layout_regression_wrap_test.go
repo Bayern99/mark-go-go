@@ -134,6 +134,38 @@ func TestRowWithTwoActionsWrapsPopoverTriggerWhole(t *testing.T) {
 	}
 }
 
+func TestRowRepeatedNamedPressableWrapsLikeIndependentPressables(t *testing.T) {
+	collect := func(t *testing.T, stmts ...string) []ui.Rect {
+		t.Helper()
+		tt := shownSized(t, statementView(t, stmts...), 240, 600)
+		var rects []ui.Rect
+		for _, info := range tt.AccessAll() {
+			if info.Name == "Action item" {
+				rects = append(rects, info.Bounds)
+			}
+		}
+		if len(rects) != 3 {
+			t.Fatalf("expected 3 pressable labels, got %d (%+v); texts=%v", len(rects), rects, tt.Texts())
+		}
+		return rects
+	}
+	shared := collect(t,
+		`p = Pressable([Text("Action item")], null)`,
+		`root = Col([Row([p, p, p])])`,
+	)
+	independent := collect(t,
+		`root = Col([Row([Pressable([Text("Action item")], null), Pressable([Text("Action item")], null), Pressable([Text("Action item")], null)])])`,
+	)
+	for i := range shared {
+		if shared[i] != independent[i] {
+			t.Fatalf("pressable %d bounds differ: shared=%+v independent=%+v (all shared=%+v)", i, shared[i], independent[i], shared)
+		}
+	}
+	if shared[0].Y == shared[1].Y && shared[1].Y == shared[2].Y {
+		t.Fatalf("expected narrow row to wrap pressables onto multiple lines, all at y=%v", shared[0].Y)
+	}
+}
+
 func TestFlexShareColumnsKeepKPIColumnsSideBySideAtDesktop(t *testing.T) {
 	cols := `Col([Title("68.50"), Text("Subtotal")], flex: 1), Col([Title("140.25"), Text("Total")], flex: 1), Col([Title("9.25"), Text("Tax")], flex: 1), Col([Title("218.00"), Text("Grand total")], flex: 1)`
 	for _, tc := range []struct {

@@ -440,20 +440,36 @@ func TestExtremeNumericsFinanceUnitsAndErrors(t *testing.T) {
 }
 
 func TestConcurrencySafety(t *testing.T) {
+	calls := []struct {
+		table map[string]function
+		name  string
+		pairs []any
+	}{
+		{textFunctions, "Upper", []any{"text", "straße"}},
+		{textFunctions, "Lower", []any{"text", "ΟΔΥΣΣΕΥΣ"}},
+		{textFunctions, "Capitalize", []any{"text", "iPhone new york"}},
+		{textFunctions, "Format", []any{"value", 1234.5, "kind", "currency", "currency", "JPY"}},
+		{listFunctions, "Slice", []any{"list", "a😀e\u0301b", "start", 1.0, "end", 4.0}},
+		{textFunctions, "Pad", []any{"value", "x", "length", 5.0, "char", "😀"}},
+	}
+	errCh := make(chan error, 16*50*len(calls))
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for range 50 {
-				_ = callFn(t, textFunctions, "Upper", "text", "straße")
-				_ = callFn(t, textFunctions, "Lower", "text", "ΟΔΥΣΣΕΥΣ")
-				_ = callFn(t, textFunctions, "Capitalize", "text", "iPhone new york")
-				_ = callFn(t, textFunctions, "Format", "value", 1234.5, "kind", "currency", "currency", "JPY")
-				_ = callFn(t, listFunctions, "Slice", "list", "a😀e\u0301b", "start", 1.0, "end", 4.0)
-				_ = callFn(t, textFunctions, "Pad", "value", "x", "length", 5.0, "char", "😀")
+				for _, c := range calls {
+					if _, err := c.table[c.name](arguments{object(c.pairs...)}); err != nil {
+						errCh <- err
+					}
+				}
 			}
 		}()
 	}
 	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Errorf("concurrent function call failed: %v", err)
+	}
 }

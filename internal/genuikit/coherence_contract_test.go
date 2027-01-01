@@ -1,6 +1,7 @@
 package genuikit_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -50,6 +51,9 @@ func TestFormatIncludesWhereActionWrappingCoherenceAndPreservesSyntaxRule5(t *te
 		`disabled: true`,
 		`Every create/edit/login/booking Form puts ` + "`rules`" + ` (e.g. ` + "`{required: true}`" + `) on required fields and submits with @Submit(action)`,
 		`@Set($var, ...)`,
+		`wrap every result-writing button in its own @Submit(action)`,
+		`bare @Set only for cancel, back, edit, draft or reset`,
+		`ListItem(title: string, description?: string, marker?: string, children?: Node[])`,
 		`never directly as action`,
 		`Action([...]) runs sequentially: later steps read values written by earlier steps`,
 		`pre-toggle notice or nextId`,
@@ -122,6 +126,9 @@ root = Col([
 	], padding: 4),
 	Text($saved ? "Saved" : "Draft")
 ])`
+	if issues := openuilang.CheckSyntax(idiomSrc); len(issues) != 0 {
+		t.Fatalf("named-arg idiom CheckSyntax issues: %+v", issues)
+	}
 	idiomProg := lib.Parse(idiomSrc)
 	if len(idiomProg.Errors) != 0 || len(idiomProg.Unresolved) != 0 {
 		t.Fatalf("named-arg idiom parse diagnostics: errs=%+v unres=%+v", idiomProg.Errors, idiomProg.Unresolved)
@@ -133,11 +140,32 @@ root = Col([
 	if len(wiring.UnruledSubmitForms) != 0 || len(wiring.ConditionalNullActionButtons) != 0 || len(wiring.ActionHazards) != 0 || len(wiring.NonActionProps) != 0 || len(wiring.VerticalFlexBoxes) != 0 {
 		t.Fatalf("unexpected wiring issues on named-arg idioms: %+v", wiring)
 	}
+	if !wiring.StateVars["$name"].BoundInSubmittedForm {
+		t.Fatalf("expected $name BoundInSubmittedForm=true, got %+v", wiring.StateVars["$name"])
+	}
 	idiomSess := openuilang.NewSession()
 	idiomSess.Load(idiomProg)
 	idiomRoot, idiomErrs, idiomFailures := idiomSess.RenderWithDiagnostics()
 	if idiomRoot == nil || len(idiomErrs) != 0 || len(idiomFailures) != 0 {
 		t.Fatalf("named-arg idiom render diagnostics: root=%v errs=%+v failures=%+v", idiomRoot != nil, idiomErrs, idiomFailures)
+	}
+	idiomChildren := idiomRoot.Props.Values["children"].([]any)
+	idiomBox := idiomChildren[1].(*openuilang.Element)
+	if idiomBox.Props.Values["direction"] != "row" || idiomBox.Props.Values["gap"] != 3.0 || idiomBox.Props.Values["wrap"] != true {
+		t.Fatalf("unexpected Box props: %+v", idiomBox.Props.Values)
+	}
+	idiomCard := idiomChildren[2].(*openuilang.Element)
+	if idiomCard.Props.Values["padding"] != 4.0 {
+		t.Fatalf("unexpected Card props: %+v", idiomCard.Props.Values)
+	}
+	idiomForm := idiomCard.Props.Values["children"].([]any)[0].(*openuilang.Element)
+	idiomBtn := idiomForm.Props.Values["children"].([]any)[1].(*openuilang.Element)
+	if idiomBtn.Props.Values["size"] != "sm" || idiomBtn.Props.Values["disabled"] != false {
+		t.Fatalf("unexpected Button props: %+v", idiomBtn.Props.Values)
+	}
+	idiomPlan, ok := idiomBtn.Props.Values["action"].(*openuilang.ActionPlan)
+	if !ok || !idiomPlan.Submit || idiomPlan.Invalid {
+		t.Fatalf("unexpected submit plan: %+v", idiomPlan)
 	}
 }
 
@@ -260,7 +288,7 @@ func TestEndToEndReactiveCoherenceAcrossWhereSortChartTableKPIAndSubmit(t *testi
 		return root
 	}
 
-	root := checkCoherent("initial", 3, "100", "Beta")
+	checkCoherent("initial", 3, "100", "Beta")
 
 	sess.Set("$query", "alpha")
 	checkCoherent("query=alpha", 2, "50", "Alpha")
@@ -271,7 +299,7 @@ func TestEndToEndReactiveCoherenceAcrossWhereSortChartTableKPIAndSubmit(t *testi
 	sess.Set("$query", "")
 	sess.Set("$category", "all")
 	sess.Set("$onlyPinned", true)
-	root = checkCoherent("onlyPinned", 2, "50", "Alpha")
+	root := checkCoherent("onlyPinned", 2, "50", "Alpha")
 
 	controlsEl := root.Props.Values["children"].([]any)[0].(*openuilang.Element)
 	toggleBtn := controlsEl.Props.Values["children"].([]any)[3].(*openuilang.Element)
@@ -298,6 +326,58 @@ func TestEndToEndReactiveCoherenceAcrossWhereSortChartTableKPIAndSubmit(t *testi
 	pinnedList, _ := pinnedVal.([]any)
 	if len(pinnedList) != 4 || pinnedList[3] != "i4" {
 		t.Fatalf("after submit $pinned = %v, want consistent appended id i4", pinnedList)
+	}
+}
+
+func TestWhereListMembershipGroupByAndFirstComposition(t *testing.T) {
+	lib, err := genuikit.Library()
+	if err != nil {
+		t.Fatalf("Library: %v", err)
+	}
+	prog := lib.Parse(`$query = "alpha"
+	$saved = ["a1", "b2"]
+	items = [
+		{id: "a1", name: "Alpha Launch", team: "Core", val: 30},
+		{id: "a2", name: "Alpha Review", team: "Core", val: 20},
+		{id: "b2", name: "Beta Sync", team: "Ops", val: 50},
+		{id: "c3", name: "Gamma Prep", team: "Ops", val: 15}
+	]
+	byQuery = @Where(items, "x", @Includes(@Lower(x.name), @Lower($query)))
+	bySaved = @Where(items, "x", @Includes($saved, x.id))
+	sorted = @Sort(@Where(items, "x", x.val >= 20), "val", "desc")
+	grouped = @GroupBy(@Where(items, "x", x.val >= 20), "team", "val", "sum")
+	root = Col([
+		Text(@Format(@Count(byQuery), "number")),
+		Text(@Format(@Sum(bySaved.val), "number")),
+		Text(@First(sorted).id),
+		Text(@Format(@Count(grouped), "number")),
+		Text(@Format(@Sum(@Where(items, "x", x.team == "Core").val), "number"))
+	])`)
+	if len(prog.Errors) != 0 || len(prog.Unresolved) != 0 {
+		t.Fatalf("unexpected parse diagnostics: errs=%+v unres=%+v", prog.Errors, prog.Unresolved)
+	}
+	sess := openuilang.NewSession()
+	sess.Load(prog)
+	renderTexts := func() []string {
+		t.Helper()
+		root, errs, failures := sess.RenderWithDiagnostics()
+		if len(errs) != 0 || len(failures) != 0 || root == nil {
+			t.Fatalf("unexpected render diagnostics: errs=%+v failures=%+v", errs, failures)
+		}
+		children := root.Props.Values["children"].([]any)
+		got := make([]string, len(children))
+		for i, child := range children {
+			got[i], _ = child.(*openuilang.Element).Props.Values["text"].(string)
+		}
+		return got
+	}
+	if got, want := renderTexts(), []string{"2", "80", "b2", "2", "50"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("rendered texts = %v, want %v", got, want)
+	}
+	sess.Set("$query", "BETA")
+	sess.Set("$saved", []any{"c3"})
+	if got, want := renderTexts(), []string{"1", "15", "b2", "2", "50"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("reactive rendered texts = %v, want %v", got, want)
 	}
 }
 

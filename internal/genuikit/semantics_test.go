@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/go-text/typesetting/segmenter"
 )
 
@@ -49,7 +50,7 @@ func graphemesOf(s string) []string {
 
 func assertSliceCutPoints(t *testing.T, s string) {
 	t.Helper()
-	total := utf16Len(s)
+	total := openuilang.UTF16Len(s)
 	wantGraphemes := graphemesOf(s)
 	for k := -total - 2; k <= total+2; k++ {
 		left := callFn(t, listFunctions, "Slice", "list", s, "start", 0.0, "end", float64(k)).(string)
@@ -64,8 +65,8 @@ func assertSliceCutPoints(t *testing.T, s string) {
 		if !slices.Equal(append(lg, rg...), wantGraphemes) {
 			t.Errorf("Slice(%q, %d) altered graphemes: %q + %q != %q", s, k, lg, rg, wantGraphemes)
 		}
-		if k >= 0 && utf16Len(left) > min(k, total) {
-			t.Errorf("Slice(%q, 0, %d) exceeded UTF-16 budget: got %d", s, k, utf16Len(left))
+		if k >= 0 && openuilang.UTF16Len(left) > min(k, total) {
+			t.Errorf("Slice(%q, 0, %d) exceeded UTF-16 budget: got %d", s, k, openuilang.UTF16Len(left))
 		}
 		if empty := callFn(t, listFunctions, "Slice", "list", s, "start", float64(k), "end", float64(k)).(string); empty != "" {
 			t.Errorf("Slice(%q, %d, %d) = %q, want empty", s, k, k, empty)
@@ -228,8 +229,8 @@ func TestSliceAndPadGraphemeSafety(t *testing.T) {
 		if !utf8.ValidString(got) {
 			t.Errorf("Pad(%v, %v, %q) produced invalid UTF-8", tc.value, tc.length, tc.char)
 		}
-		if tc.length > 0 && !math.IsNaN(tc.length) && utf16Len(got) > max(utf16Len(text(tc.value)), int(tc.length)) {
-			t.Errorf("Pad(%v, %v, %q) exceeded budget: %d", tc.value, tc.length, tc.char, utf16Len(got))
+		if tc.length > 0 && !math.IsNaN(tc.length) && openuilang.UTF16Len(got) > max(openuilang.UTF16Len(text(tc.value)), int(tc.length)) {
+			t.Errorf("Pad(%v, %v, %q) exceeded budget: %d", tc.value, tc.length, tc.char, openuilang.UTF16Len(got))
 		}
 	}
 

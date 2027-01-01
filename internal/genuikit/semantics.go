@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Bayern99/mark-go-go/internal/openuilang"
 	"github.com/go-text/typesetting/segmenter"
 	"golang.org/x/text/currency"
 	"golang.org/x/text/language"
@@ -337,26 +338,11 @@ func resolveCurrencyArg(a arguments, required bool) (currencyMeta, error) {
 	return resolveKnownCurrency(code), nil
 }
 
-func utf16RuneLen(r rune) int {
-	if r >= 0x10000 {
-		return 2
-	}
-	return 1
-}
-
-func utf16Len(s string) int {
-	n := 0
-	for _, r := range s {
-		n += utf16RuneLen(r)
-	}
-	return n
-}
-
 func sliceText(s string, start float64, end any) string {
 	if s == "" {
 		return ""
 	}
-	total := utf16Len(s)
+	total := openuilang.UTF16Len(s)
 	from, to := span(total, start, end)
 	if from == to {
 		return ""
@@ -379,10 +365,7 @@ func sliceText(s string, start float64, end any) string {
 	iter := seg.GraphemeIterator()
 	for iter.Next() {
 		g := iter.Grapheme()
-		width := 0
-		for _, r := range g.Text {
-			width += utf16RuneLen(r)
-		}
+		width := openuilang.UTF16Len(string(g.Text))
 		next := pos + width
 		if !foundFrom && from < next {
 			bFrom = g.OffsetInBytes
@@ -404,7 +387,7 @@ func padText(value, fill string, length int) string {
 	if length <= 0 {
 		return value
 	}
-	need := length - utf16Len(value)
+	need := length - openuilang.UTF16Len(value)
 	if need <= 0 {
 		return value
 	}
@@ -426,10 +409,7 @@ func padText(value, fill string, length int) string {
 	iter := seg.GraphemeIterator()
 	for iter.Next() {
 		g := iter.Grapheme()
-		w := 0
-		for _, r := range g.Text {
-			w += utf16RuneLen(r)
-		}
+		w := openuilang.UTF16Len(string(g.Text))
 		clusters = append(clusters, cluster{
 			text:  fill[g.OffsetInBytes : g.OffsetInBytes+g.LengthInBytes],
 			units: w,

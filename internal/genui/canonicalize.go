@@ -2915,6 +2915,119 @@ type formButtonSite struct {
 	isSecondaryVariant bool
 }
 
+type formActionEffects struct {
+	ok          bool
+	writes      map[string]bool
+	readsFields bool
+}
+
+func collectFormActionSetTargets(toks []canonicalToken, lookupStmt func(string) ([]canonicalToken, bool)) map[string]bool {
+	writes := map[string]bool{}
+	visited := map[string]bool{}
+	var scan func([]canonicalToken, int)
+	scan = func(list []canonicalToken, depth int) {
+		if depth > 6 {
+			return
+		}
+		for i := 0; i < len(list); i++ {
+			tok := list[i]
+			if tok.kind == cTokBuiltinCall && tok.text == "Set" && i+1 < len(list) && list[i+1].kind == cTokLParen {
+				if targetToks, ok := extractCallArgTokens(list, i+1, "variable", 0); ok {
+					targetToks = stripWrappingParensTokens(targetToks)
+					if len(targetToks) == 1 && targetToks[0].kind == cTokStateVar {
+						writes[targetToks[0].text] = true
+					}
+				}
+			}
+			if tok.kind == cTokIdent || tok.kind == cTokType {
+				prevDot := i > 0 && list[i-1].kind == cTokDot
+				nextLParen := i+1 < len(list) && list[i+1].kind == cTokLParen
+				nextColon := i+1 < len(list) && list[i+1].kind == cTokColon && (i == 0 || list[i-1].kind == cTokLBrace || list[i-1].kind == cTokLParen || list[i-1].kind == cTokComma)
+				if !prevDot && !nextLParen && !nextColon && !visited[tok.text] {
+					if refToks, ok := lookupStmt(tok.text); ok {
+						visited[tok.text] = true
+						scan(refToks, depth+1)
+					}
+				}
+			}
+		}
+	}
+	scan(toks, 0)
+	return writes
+}
+
+func analyzeBareFormActionEffects(actionToks []canonicalToken, formBoundVars map[string]bool, lookupStmt func(string) ([]canonicalToken, bool)) formActionEffects {
+	top := stripWrappingParensTokens(actionToks)
+	for depth := 0; depth < 4 && len(top) == 1 && (top[0].kind == cTokIdent || top[0].kind == cTokType); depth++ {
+		next, ok := lookupStmt(top[0].text)
+		if !ok {
+			return formActionEffects{}
+		}
+		top = stripWrappingParensTokens(next)
+	}
+	if len(top) < 3 {
+		return formActionEffects{}
+	}
+	isSetTop := top[0].kind == cTokBuiltinCall && top[0].text == "Set" && top[1].kind == cTokLParen
+	isActionTop := top[0].kind == cTokType && top[0].text == "Action" && top[1].kind == cTokLParen
+	if (!isSetTop && !isActionTop) || matchingRParenIndex(top, 1) != len(top)-1 {
+		return formActionEffects{}
+	}
+
+	res := formActionEffects{ok: true, writes: map[string]bool{}}
+	visited := map[string]bool{}
+	var scan func([]canonicalToken, int) bool
+	scan = func(list []canonicalToken, depth int) bool {
+		if depth > 6 {
+			return false
+		}
+		for i := 0; i < len(list); i++ {
+			tok := list[i]
+			if tok.kind == cTokBuiltinCall {
+				switch tok.text {
+				case "Submit", "Reset", "OpenUrl", "ToAssistant":
+					return false
+				case "Set":
+					if i+1 < len(list) && list[i+1].kind == cTokLParen {
+						targetToks, hasTarget := extractCallArgTokens(list, i+1, "variable", 0)
+						valToks, hasVal := extractCallArgTokens(list, i+1, "value", 1)
+						if !hasTarget || !hasVal {
+							return false
+						}
+						targetToks = stripWrappingParensTokens(targetToks)
+						if len(targetToks) != 1 || targetToks[0].kind != cTokStateVar {
+							return false
+						}
+						targetVar := targetToks[0].text
+						res.writes[targetVar] = true
+						if tokensReadBoundFormVar(valToks, targetVar, formBoundVars, lookupStmt, 0) {
+							res.readsFields = true
+						}
+					}
+				}
+			}
+			if tok.kind == cTokIdent || tok.kind == cTokType {
+				prevDot := i > 0 && list[i-1].kind == cTokDot
+				nextLParen := i+1 < len(list) && list[i+1].kind == cTokLParen
+				nextColon := i+1 < len(list) && list[i+1].kind == cTokColon && (i == 0 || list[i-1].kind == cTokLBrace || list[i-1].kind == cTokLParen || list[i-1].kind == cTokComma)
+				if !prevDot && !nextLParen && !nextColon && !visited[tok.text] {
+					if refToks, ok := lookupStmt(tok.text); ok {
+						visited[tok.text] = true
+						if !scan(refToks, depth+1) {
+							return false
+						}
+					}
+				}
+			}
+		}
+		return true
+	}
+	if !scan(top, 0) || len(res.writes) == 0 {
+		return formActionEffects{}
+	}
+	return res
+}
+
 func fieldRulesPosIndex(comp string) (int, bool) {
 	switch comp {
 	case "Input", "TextArea", "Select", "RadioGroup", "DatePicker":
@@ -3093,13 +3206,14 @@ func proposeUnguardedFormSubmitWraps(src string, score canonicalScore, ctx canon
 		formCheckboxVars := map[string]bool{}
 		formHasRules := false
 		formHasSubmit := false
+		var submitWriteSets []map[string]bool
 		var buttons []formButtonSite
 		visitedStmts := map[string]bool{}
 		steps := 0
 
 		var walk func(toks []canonicalToken, stmtID string, stmtHasParams bool, fromBase bool, inPopoverTrigger bool, curParams map[string]bool)
 		walk = func(toks []canonicalToken, stmtID string, stmtHasParams bool, fromBase bool, inPopoverTrigger bool, curParams map[string]bool) {
-			for i := 0; i < len(toks) && steps < maxFormScanSteps && !formHasSubmit; i++ {
+			for i := 0; i < len(toks) && steps < maxFormScanSteps; i++ {
 				steps++
 				tok := toks[i]
 				var prev, next canonicalToken
@@ -3111,7 +3225,18 @@ func proposeUnguardedFormSubmitWraps(src string, score canonicalScore, ctx canon
 				}
 				if tok.kind == cTokBuiltinCall && tok.text == "Submit" {
 					formHasSubmit = true
-					return
+					if i+1 < len(toks) && toks[i+1].kind == cTokLParen {
+						if actToks, ok := extractCallArgTokens(toks, i+1, "action", 0); ok && len(actToks) > 0 {
+							if subSet := collectFormActionSetTargets(actToks, lookupStmt); len(subSet) > 0 {
+								submitWriteSets = append(submitWriteSets, subSet)
+							}
+						}
+						if rparen := matchingRParenIndex(toks, i+1); rparen > i+1 {
+							i = rparen
+							continue
+						}
+					}
+					continue
 				}
 				if tok.kind == cTokType && prev.kind != cTokDot && next.kind == cTokLParen {
 					lparen := i + 1
@@ -3220,7 +3345,7 @@ func proposeUnguardedFormSubmitWraps(src string, score canonicalScore, ctx canon
 
 		ownerEntry := stmtsByID[ownerStmt]
 		walk(childrenToks, ownerStmt, len(ownerEntry.params) > 0, ownerFromBase, false, ownerEntry.params)
-		if formHasSubmit || !formHasRules || len(buttons) == 0 {
+		if !formHasRules || len(buttons) == 0 {
 			return
 		}
 
@@ -3230,6 +3355,72 @@ func proposeUnguardedFormSubmitWraps(src string, score canonicalScore, ctx canon
 				hasNonSecondaryButton = true
 				break
 			}
+		}
+
+		emitBtn := func(btn formButtonSite) {
+			key := btnKey{start: btn.actionStart, end: btn.actionEnd}
+			if seenBtn[key] {
+				return
+			}
+			seenBtn[key] = true
+			nextText := src[:btn.actionStart] + "@Submit(" + src[btn.actionStart:btn.actionEnd] + ")" + src[btn.actionEnd:]
+			if len(nextText) > maxCanonicalBytes || nextText == src {
+				return
+			}
+			out = append(out, canonicalCandidate{
+				text: nextText,
+				change: CanonicalChange{
+					Kind:        "unguarded-form-submit-wrap",
+					StatementID: btn.stmtID,
+					Line:        btn.line,
+					Description: fmt.Sprintf("Wrapped form-committing action in @Submit(...) in statement %q.", btn.stmtID),
+				},
+			})
+		}
+
+		if formHasSubmit {
+			if len(submitWriteSets) == 0 {
+				return
+			}
+			for _, btn := range buttons {
+				if btn.fromBase || btn.stmtHasParams || !btn.hasAction {
+					continue
+				}
+				if btn.actionStart < 0 || btn.actionEnd <= btn.actionStart || btn.actionEnd > len(src) {
+					continue
+				}
+				if btn.isSecondaryVariant && hasNonSecondaryButton {
+					continue
+				}
+				if btn.hasNonCommitLabel {
+					continue
+				}
+				if btn.stmtID != ownerStmt && isStatementReferencedOutsideForm(btn.stmtID, stmtsByID) {
+					continue
+				}
+				effects := analyzeBareFormActionEffects(btn.actionTokens, formBoundVars, lookupStmt)
+				if !effects.ok || !effects.readsFields {
+					continue
+				}
+				matchesSubmit := false
+				for _, subSet := range submitWriteSets {
+					subset := true
+					for v := range subSet {
+						if !effects.writes[v] {
+							subset = false
+							break
+						}
+					}
+					if subset {
+						matchesSubmit = true
+						break
+					}
+				}
+				if matchesSubmit {
+					emitBtn(btn)
+				}
+			}
+			return
 		}
 
 		type classifiedBtn struct {
@@ -3264,27 +3455,6 @@ func proposeUnguardedFormSubmitWraps(src string, score canonicalScore, ctx canon
 			} else if len(cls.bareBoolTargets) > 0 {
 				bareBoolCommits = append(bareBoolCommits, classifiedBtn{site: btn, cls: cls})
 			}
-		}
-
-		emitBtn := func(btn formButtonSite) {
-			key := btnKey{start: btn.actionStart, end: btn.actionEnd}
-			if seenBtn[key] {
-				return
-			}
-			seenBtn[key] = true
-			nextText := src[:btn.actionStart] + "@Submit(" + src[btn.actionStart:btn.actionEnd] + ")" + src[btn.actionEnd:]
-			if len(nextText) > maxCanonicalBytes || nextText == src {
-				return
-			}
-			out = append(out, canonicalCandidate{
-				text: nextText,
-				change: CanonicalChange{
-					Kind:        "unguarded-form-submit-wrap",
-					StatementID: btn.stmtID,
-					Line:        btn.line,
-					Description: fmt.Sprintf("Wrapped form-committing action in @Submit(...) in statement %q.", btn.stmtID),
-				},
-			})
 		}
 
 		if len(strongCommits) > 0 {

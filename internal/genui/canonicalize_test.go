@@ -786,6 +786,219 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 	})
 }
 
+func TestCanonicalizeAlreadySubmittedFormResultButtons(t *testing.T) {
+	wrapCases := []struct {
+		name    string
+		src     string
+		wrapped string
+		kept    []string
+	}{
+		{
+			name: "same_write_set_reads_form_field",
+			src: strings.Join([]string{
+				`$note = ""`,
+				`$saved = ""`,
+				`$done = false`,
+				`form = Form([`,
+				`  Input($note, "Note", rules: {required: true}),`,
+				`  Button("Save", @Submit(@Set($saved, $note))),`,
+				`  Button("Complete Task", @Set($saved, $note))`,
+				`])`,
+				`root = Col([form, Text($note), Text($saved)])`,
+			}, "\n"),
+			wrapped: `Button("Complete Task", @Submit(@Set($saved, $note)))`,
+			kept:    []string{`Button("Save", @Submit(@Set($saved, $note)))`},
+		},
+		{
+			name: "superset_write_set_action_list_reads_field",
+			src: strings.Join([]string{
+				`$title = ""`,
+				`$record = ""`,
+				`$submitted = false`,
+				`form = Form([`,
+				`  Button("Apply Now", Action([@Set($record, $title), @Set($submitted, true)])),`,
+				`  Button("Submit", @Submit(Action([@Set($record, $title), @Set($submitted, false)]))),`,
+				`  Input($title, "Title", rules: {required: true})`,
+				`])`,
+				`root = Col([form, Text($title), Text($record), Text($submitted)])`,
+			}, "\n"),
+			wrapped: `Button("Apply Now", @Submit(Action([@Set($record, $title), @Set($submitted, true)])))`,
+			kept:    []string{`Button("Submit", @Submit(Action([@Set($record, $title), @Set($submitted, false)])))`},
+		},
+		{
+			name: "multiple_auxiliary_buttons_only_matching_commit_wrapped",
+			src: strings.Join([]string{
+				`$note = ""`,
+				`$saved = ""`,
+				`$draft = ""`,
+				`$open = true`,
+				`form = Form([`,
+				`  Input($note, "Note", rules: {required: true}),`,
+				`  Button("Save", @Submit(@Set($saved, $note))),`,
+				`  Button("Confirm Again", @Set($saved, $note)),`,
+				`  Button("Save Draft", @Set($draft, $note)),`,
+				`  Button("Cancel", @Set($open, false))`,
+				`])`,
+				`root = Col([form, Text($note), Text($saved), Text($draft), Text($open)])`,
+			}, "\n"),
+			wrapped: `Button("Confirm Again", @Submit(@Set($saved, $note)))`,
+			kept: []string{
+				`Button("Save Draft", @Set($draft, $note))`,
+				`Button("Cancel", @Set($open, false))`,
+			},
+		},
+	}
+	for _, tc := range wrapCases {
+		t.Run("wrap_"+tc.name, func(t *testing.T) {
+			got, changes := CanonicalizeStatementProgram(tc.src)
+			if !strings.Contains(got, tc.wrapped) {
+				t.Fatalf("expected wrapped action %q, changes=%+v\ngot:\n%s", tc.wrapped, changes, got)
+			}
+			for _, ch := range changes {
+				if ch.Kind != "unguarded-form-submit-wrap" {
+					t.Fatalf("unexpected change kind: %+v", ch)
+				}
+			}
+			for _, snippet := range tc.kept {
+				if !strings.Contains(got, snippet) {
+					t.Fatalf("expected %q to stay unchanged in:\n%s", snippet, got)
+				}
+			}
+			if rep, err := CheckStatementProgram(context.Background(), got); err != nil {
+				t.Fatalf("wrapped form failed CheckStatementProgram: %v", err)
+			} else if len(rep.Degraded) != 0 {
+				t.Fatalf("expected 0 degraded diagnostics, got %+v", rep.Degraded)
+			}
+			got2, ch2 := CanonicalizeStatementProgram(got)
+			if got2 != got || len(ch2) != 0 {
+				t.Fatalf("not idempotent: ch2=%+v", ch2)
+			}
+		})
+	}
+
+	zeroTouchCases := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "cancel_back_edit_buttons",
+			src: strings.Join([]string{
+				`$note = ""`,
+				`$saved = ""`,
+				`$open = true`,
+				`$page = "form"`,
+				`$editing = true`,
+				`root = Form([`,
+				`  Input($note, "Note", rules: {required: true}),`,
+				`  Button("Save", @Submit(@Set($saved, $note))),`,
+				`  Button("Cancel", @Set($open, false)),`,
+				`  Button("Back", @Set($page, "list")),`,
+				`  Button("Edit", @Set($editing, true))`,
+				`])`,
+			}, "\n"),
+		},
+		{
+			name: "draft_buttons_disjoint_target",
+			src: strings.Join([]string{
+				`$note = ""`,
+				`$saved = ""`,
+				`$draft = ""`,
+				`root = Form([`,
+				`  Input($note, "Note", rules: {required: true}),`,
+				`  Button("Save", @Submit(@Set($saved, $note))),`,
+				`  Button("Save Draft", @Set($draft, $note)),`,
+				`  Button("暂存", Action([@Set($draft, $note)]))`,
+				`])`,
+			}, "\n"),
+		},
+		{
+			name: "reset_buttons_reset_call_and_field_clear",
+			src: strings.Join([]string{
+				`$note = ""`,
+				`$saved = ""`,
+				`root = Form([`,
+				`  Input($note, "Note", rules: {required: true}),`,
+				`  Button("Save", @Submit(Action([@Set($saved, $note), @Set($note, "")]))),`,
+				`  Button("Reset", @Reset($note)),`,
+				`  Button("Clear", @Set($note, "")),`,
+				`  Button("清空", @Set($note, ""))`,
+				`])`,
+			}, "\n"),
+		},
+		{
+			name: "load_preset_button_writes_superset_literals_without_field_read",
+			src: strings.Join([]string{
+				`$note = ""`,
+				`$saved = ""`,
+				`root = Form([`,
+				`  Input($note, "Note", rules: {required: true}),`,
+				`  Button("Save", @Submit(@Set($saved, $note))),`,
+				`  Button("Load Preset", Action([@Set($note, "preset text"), @Set($saved, "preset result")]))`,
+				`])`,
+			}, "\n"),
+		},
+		{
+			name: "superset_write_without_form_field_read_not_wrapped",
+			src: strings.Join([]string{
+				`$note = ""`,
+				`$saved = ""`,
+				`$flag = false`,
+				`root = Form([`,
+				`  Input($note, "Note", rules: {required: true}),`,
+				`  Button("Save", @Submit(@Set($saved, $note))),`,
+				`  Button("Quick Fill", Action([@Set($saved, "static"), @Set($flag, true)]))`,
+				`])`,
+			}, "\n"),
+		},
+		{
+			name: "ghost_secondary_superset_button_not_wrapped",
+			src: strings.Join([]string{
+				`$note = ""`,
+				`$saved = ""`,
+				`root = Form([`,
+				`  Input($note, "Note", rules: {required: true}),`,
+				`  Button("Save", @Submit(@Set($saved, $note))),`,
+				`  Button("Preview Copy", @Set($saved, $note), variant: "ghost")`,
+				`])`,
+			}, "\n"),
+		},
+		{
+			name: "bare_set_writing_same_target_without_field_read_not_wrapped",
+			src: strings.Join([]string{
+				`$note = ""`,
+				`$saved = false`,
+				`root = Form([`,
+				`  Input($note, "Note", rules: {required: true}),`,
+				`  Button("Save", @Submit(@Set($saved, true))),`,
+				`  Button("Mark Done", @Set($saved, true))`,
+				`])`,
+			}, "\n"),
+		},
+		{
+			name: "shared_bare_button_used_outside_form_not_wrapped",
+			src: strings.Join([]string{
+				`$note = ""`,
+				`$saved = ""`,
+				`sharedBtn = Button("Apply", @Set($saved, $note))`,
+				`entryForm = Form([`,
+				`  Input($note, "Note", rules: {required: true}),`,
+				`  Button("Save", @Submit(@Set($saved, $note))),`,
+				`  sharedBtn`,
+				`])`,
+				`root = Col([entryForm, sharedBtn, Text($saved)])`,
+			}, "\n"),
+		},
+	}
+	for _, tc := range zeroTouchCases {
+		t.Run("zero_touch_"+tc.name, func(t *testing.T) {
+			got, changes := CanonicalizeStatementProgram(tc.src)
+			if got != tc.src || len(changes) != 0 {
+				t.Fatalf("must remain zero-touch:\nchanges: %+v\ngot:\n%s", changes, got)
+			}
+		})
+	}
+}
+
 func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 	t.Run("p0_1_repro_a_already_submitted_form_never_wraps_secondary_buttons", func(t *testing.T) {
 		raw := strings.Join([]string{

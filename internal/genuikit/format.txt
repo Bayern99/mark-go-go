@@ -55,7 +55,7 @@ gap/padding count 4-point steps. Icons: Phosphor or common lucide names, e.g. "m
 Button, IconButton or Pressable takes an action or Action([a, b]); never disable a button via `cond ? act : null` (keep `action` non-null and pass `disabled: true`):
 
 - @Set($name, value) updates a variable; @Reset($a, $b) restores defaults; @OpenUrl("https://...") opens a URL; @ToAssistant is unavailable in saved views.
-- Every create/edit/login/booking Form puts `rules` (e.g. `{required: true}`) on required fields and submits with @Submit(action) to validate before committing (blocks all steps on error); keep @Set/@Reset for editing, cancelling and resetting.
+- Every create/edit/login/booking Form puts `rules` (e.g. `{required: true}`) on required fields and submits with @Submit(action) to validate before committing (blocks all steps on error); keep @Set/@Reset for editing, cancelling and resetting. In a Form, wrap every result-writing button in its own @Submit(action); use bare @Set only for cancel, back, edit, draft or reset buttons.
 - Wrap @Toggle/@Append/@Prepend/@Remove/@RemoveAt/@Update/@Concat in @Set($var, ...), never directly as action.
 - Action([...]) runs sequentially: later steps read values written by earlier steps, so compute any pre-toggle notice or nextId before mutating state (or match post-toggle polarity).
 - Every nav/tab/filter/search $state must switch or filter content, not just style buttons. Derive one dataset (@Where/@Sort/@Each) from $state for KPIs, Charts, Tables, Badges, Svg and summaries; never hardcode parallel totals, chart data or static Svg. Match each selection control's state type to option.value, and keep each Slider's initial value selectable by its step.

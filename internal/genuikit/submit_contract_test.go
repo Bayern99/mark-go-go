@@ -76,6 +76,8 @@ root = Col([Form([Button("Bad", Action([@Set($count, 9), @Submit("bad")]))])])`)
 	format := genuikit.Format()
 	for _, token := range []string{
 		"@Submit(action)",
+		"wrap every result-writing button in its own @Submit(action)",
+		"bare @Set only for cancel, back, edit, draft or reset",
 		"Form(children: Node[], ",
 		"ListItem(title: string, description?: string, marker?: string, children?: Node[])",
 	} {

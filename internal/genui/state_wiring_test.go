@@ -288,7 +288,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 		}
 
 		cleanUpdate := buildStatementViewJSON(t, baseBatch, []string{`title = Title("New", "lg")`})
-		report, err := validateStatementCandidate(cleanUpdate, base)
+		report, err := validateStatementCandidateContext(context.Background(), cleanUpdate, base)
 		if err != nil {
 			t.Fatalf("validateStatementCandidate: %v", err)
 		}
@@ -297,7 +297,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 		}
 
 		badUpdate := buildStatementViewJSON(t, baseBatch, []string{`title = Button("Cond", $dead == "" ? @Set($dead, "x") : null)`})
-		report, err = validateStatementCandidate(badUpdate, base)
+		report, err = validateStatementCandidateContext(context.Background(), badUpdate, base)
 		if err != nil {
 			t.Fatalf("validateStatementCandidate: %v", err)
 		}
@@ -336,18 +336,18 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 		}
 
 		updatedRoot := buildStatementViewJSON(t, baseBatch, []string{`root = Col([Title("New", "lg"), legacyMissing])`})
-		report, err := validateStatementCandidate(updatedRoot, base)
+		report, err := validateStatementCandidateContext(context.Background(), updatedRoot, base)
 		if err != nil {
-			t.Fatalf("validateStatementCandidate(updatedRoot): %v", err)
+			t.Fatalf("validateStatementCandidateContext(context.Background(), updatedRoot): %v", err)
 		}
 		if len(report.Degraded) != 0 {
 			t.Fatalf("untouched legacyMissing unresolved ref leaked onto root: %+v", report.Degraded)
 		}
 
 		newMissRoot := buildStatementViewJSON(t, baseBatch, []string{`root = Col([Title("New", "lg"), legacyMissing, Text("" + freshMiss)])`})
-		report, err = validateStatementCandidate(newMissRoot, base)
+		report, err = validateStatementCandidateContext(context.Background(), newMissRoot, base)
 		if err != nil {
-			t.Fatalf("validateStatementCandidate(newMissRoot): %v", err)
+			t.Fatalf("validateStatementCandidateContext(context.Background(), newMissRoot): %v", err)
 		}
 		hasFresh := slices.ContainsFunc(report.Degraded, func(d DegradedProperty) bool {
 			return d.Statement == "root" && d.Component == "Reference" && d.Property == "freshMiss"
@@ -366,7 +366,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 			`filtered = @Where(rows, "r", @Lower(r.note) == "ok")`,
 			`root = Col([Text(@Count(filtered))])`,
 		})
-		_, err := validateStatementCandidate(badRaw, nil)
+		_, err := validateStatementCandidateContext(context.Background(), badRaw, nil)
 		assertValidationCode(t, err, "FAILED_CALCULATION")
 
 		goodRaw := buildStatementViewJSON(t, []string{
@@ -374,7 +374,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 			`filtered = @Where(rows, "r", @Lower("" + r.note) == "ok")`,
 			`root = Col([Text(@Count(filtered))])`,
 		})
-		report, err := validateStatementCandidate(goodRaw, nil)
+		report, err := validateStatementCandidateContext(context.Background(), goodRaw, nil)
 		if err != nil {
 			t.Fatalf("guarded @Where should pass, got: %v", err)
 		}
@@ -409,7 +409,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 
 		raw := buildStatementViewJSON(t, stmts)
 		start := time.Now()
-		report, err := validateStatementCandidate(raw, nil)
+		report, err := validateStatementCandidateContext(context.Background(), raw, nil)
 		if err != nil {
 			t.Fatalf("large valid view rejected: %v", err)
 		}
@@ -446,7 +446,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 		stmts = append(stmts, actExpr.String())
 
 		raw := buildStatementViewJSON(t, stmts)
-		report, err := validateStatementCandidate(raw, nil)
+		report, err := validateStatementCandidateContext(context.Background(), raw, nil)
 		if err != nil {
 			t.Fatalf("general wiring budget exhaustion must not fail-closed with INVALID_ACTION, got: %v", err)
 		}
@@ -459,7 +459,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 		stmtsWithBadAction := append([]string(nil), stmts[:len(stmts)-1]...)
 		stmtsWithBadAction = append(stmtsWithBadAction, strings.Replace(stmts[len(stmts)-1], `Text($v0)])`, `Button("Bad", @Toggle(["a"], "a")), Text($v0)])`, 1))
 		badRaw := buildStatementViewJSON(t, stmtsWithBadAction)
-		_, badErr := validateStatementCandidate(badRaw, nil)
+		_, badErr := validateStatementCandidateContext(context.Background(), badRaw, nil)
 		assertValidationCode(t, badErr, "INVALID_ACTION")
 	})
 }
@@ -626,7 +626,7 @@ func TestWiringV3DiagnosticsExemptionsAndHardGates(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				raw := buildStatementViewJSON(t, tc.stmts)
-				rep, err := validateStatementCandidate(raw, nil)
+				rep, err := validateStatementCandidateContext(context.Background(), raw, nil)
 				assertValidationCode(t, err, "INVALID_SYNTAX")
 				if rep.SyntaxIssueCount == 0 {
 					t.Fatalf("expected SyntaxIssueCount > 0")
@@ -656,7 +656,7 @@ func TestWiringV3DiagnosticsExemptionsAndHardGates(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				raw := buildStatementViewJSON(t, tc.stmts)
-				_, err := validateStatementCandidate(raw, nil)
+				_, err := validateStatementCandidateContext(context.Background(), raw, nil)
 				assertValidationCode(t, err, "EMPTY_VIEW")
 			})
 		}

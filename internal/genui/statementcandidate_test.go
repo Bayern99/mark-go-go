@@ -372,8 +372,12 @@ func TestWriteViewObservesDegradedTableCellSourcesAndKeepsCandidateBytes(t *test
 		},
 	}
 	run := &orchestratorRun{orchestrator: o}
-	if err := run.writeView(context.Background(), map[string]AgentSource{"overview": {Heading: "Overview", Occurrence: 1}}, json.RawMessage(a2ui)); err != nil {
-		t.Fatalf("writeView failed on a degraded cell Source: %v", err)
+	content, _, err := run.assembleAndValidate(context.Background(), map[string]AgentSource{"overview": {Heading: "Overview", Occurrence: 1}}, json.RawMessage(a2ui))
+	if err != nil {
+		t.Fatalf("assembleAndValidate failed on a degraded cell Source: %v", err)
+	}
+	if err := run.commitView(context.Background(), content); err != nil {
+		t.Fatalf("commitView failed on a degraded cell Source: %v", err)
 	}
 	if len(events) != 1 || events[0]["ok"] != true {
 		t.Fatalf("validation.result events = %+v, want one ok result", events)
@@ -511,7 +515,7 @@ func TestEmptyContainerWithMissingRequiredErrorRejectedAsEmptyView(t *testing.T)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := validateStatementCandidate(statementCandidate(t, oneSource, stmts), nil)
+			_, err := validateStatementCandidateContext(context.Background(), statementCandidate(t, oneSource, stmts), nil)
 			assertValidationCode(t, err, "EMPTY_VIEW")
 		})
 	}
@@ -530,7 +534,7 @@ func TestIncrementalUpdateSyntaxFilteringSurvivesLineShift(t *testing.T) {
 	}
 	multilineLead := "lead = Col([\n  Text(\"Line 1\"),\n  Text(\"Line 2\"),\n  Text(\"Line 3\")\n])"
 	updatedRaw := statementCandidate(t, oneSource, baseBatch, []string{multilineLead})
-	if _, err := validateStatementCandidate(updatedRaw, base); err != nil {
+	if _, err := validateStatementCandidateContext(context.Background(), updatedRaw, base); err != nil {
 		t.Fatalf("expected untouched base syntax issue on shifted line to be filtered, got %v", err)
 	}
 }
@@ -565,7 +569,7 @@ func TestExcessiveUnknownPropsRejectedAsTooManyFaults(t *testing.T) {
 			stmts = append(stmts, id+` = Text("Item `+strconv.Itoa(i)+`", hallucinated`+strconv.Itoa(i)+`: "bad")`)
 		}
 		stmts = append(stmts, `root = Col([`+strings.Join(refs, ", ")+`])`)
-		rep, err := validateStatementCandidate(statementCandidate(t, oneSource, stmts), nil)
+		rep, err := validateStatementCandidateContext(context.Background(), statementCandidate(t, oneSource, stmts), nil)
 		assertValidationCode(t, err, "TOO_MANY_FAULTS")
 		if len(rep.Degraded) != 0 {
 			t.Fatalf("rejected candidate must not report degraded diagnostics, got %+v", rep.Degraded)
@@ -578,7 +582,7 @@ func TestExcessiveUnknownPropsRejectedAsTooManyFaults(t *testing.T) {
 			items = append(items, `Text("Item `+strconv.Itoa(i)+`", bogus`+strconv.Itoa(i)+`: "x")`)
 		}
 		stmts := []string{`root = Col([` + strings.Join(items, ", ") + `])`}
-		rep, err := validateStatementCandidate(statementCandidate(t, oneSource, stmts), nil)
+		rep, err := validateStatementCandidateContext(context.Background(), statementCandidate(t, oneSource, stmts), nil)
 		assertValidationCode(t, err, "TOO_MANY_FAULTS")
 		if len(rep.Degraded) != 0 {
 			t.Fatalf("rejected candidate must not report degraded diagnostics, got %+v", rep.Degraded)
@@ -592,7 +596,7 @@ func TestExcessiveUnknownPropsRejectedAsTooManyFaults(t *testing.T) {
 			`c = Badge("C", mood: "info")`,
 			`root = Col([a, b, c])`,
 		}
-		rep, err := validateStatementCandidate(statementCandidate(t, oneSource, stmts), nil)
+		rep, err := validateStatementCandidateContext(context.Background(), statementCandidate(t, oneSource, stmts), nil)
 		if err != nil {
 			t.Fatalf("3 minor unknown props must stay degraded, got %v", err)
 		}

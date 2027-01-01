@@ -1190,11 +1190,7 @@ func triggerPlanAndFindFailedSet(sess *openuilang.Session, label, form string, p
 	return failedTarget
 }
 
-func VerifyProgramExecution(program *openuilang.Program, lib *openuilang.Library) ([]DegradedProperty, ExecVerifyStats) {
-	return VerifyProgramExecutionContext(context.Background(), program, lib)
-}
-
-func VerifyProgramExecutionContext(ctx context.Context, program *openuilang.Program, lib *openuilang.Library) (diags []DegradedProperty, stats ExecVerifyStats) {
+func VerifyProgramExecutionContext(ctx context.Context, program *openuilang.Program) (diags []DegradedProperty, stats ExecVerifyStats) {
 	start := time.Now()
 	defer func() {
 		stats.ElapsedUS = time.Since(start).Microseconds()

@@ -256,9 +256,7 @@ func collectToAssistantDiagnostics(root *openuilang.Element) []DegradedProperty 
 			if !ok {
 				continue
 			}
-			if !pushState(nextState) {
-				break
-			}
+			_ = pushState(nextState)
 		}
 	}
 	return out

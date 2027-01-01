@@ -271,7 +271,7 @@ func hasRootStatement(text string, program *openuilang.Program) bool {
 	return false
 }
 
-func validateRenderableRoot(root *openuilang.Element, program *openuilang.Program) error {
+func validateRenderableRoot(root *openuilang.Element) error {
 	if root == nil {
 		return newValidationError("EMPTY_VIEW", "The view evaluated to an empty or error-only root with no renderable catalog components.", "/a2ui", "root")
 	}
@@ -747,7 +747,7 @@ func collectCandidateMetricsFromSource(src string) CandidateMetrics {
 }
 
 func appendExecVerifyDiagnostics(ctx context.Context, degraded []DegradedProperty, library *openuilang.Library, batches [][]string, program *openuilang.Program, base *BaseView) ([]DegradedProperty, ExecVerifyStats) {
-	candidates, stats := VerifyProgramExecutionContext(ctx, program, library)
+	candidates, stats := VerifyProgramExecutionContext(ctx, program)
 	if len(candidates) == 0 || (ctx != nil && ctx.Err() != nil) {
 		return degraded, stats
 	}
@@ -765,7 +765,7 @@ func appendExecVerifyDiagnostics(ctx context.Context, degraded []DegradedPropert
 			baseText = openuilang.Overlay(baseText, strings.Join(batch, "\n"))
 		}
 		baseProgram := library.Parse(baseText)
-		baseDiags, _ := VerifyProgramExecutionContext(ctx, baseProgram, library)
+		baseDiags, _ := VerifyProgramExecutionContext(ctx, baseProgram)
 		if ctx != nil && ctx.Err() != nil {
 			return degraded, stats
 		}
@@ -797,10 +797,6 @@ func appendExecVerifyDiagnostics(ctx context.Context, degraded []DegradedPropert
 		degraded = append(degraded, d)
 	}
 	return degraded, stats
-}
-
-func validateStatementCandidate(raw []byte, base *BaseView) (CandidateReport, error) {
-	return validateStatementCandidateContext(context.Background(), raw, base)
 }
 
 func validateStatementCandidateContext(ctx context.Context, raw []byte, base *BaseView) (CandidateReport, error) {
@@ -862,7 +858,7 @@ func validateStatementCandidateContext(ctx context.Context, raw []byte, base *Ba
 	if allowedUnknown := max(unknownPropFaultFloor, count/unknownPropFaultShare); len(unknownPropFaults) > allowedUnknown {
 		return report, newValidationError("TOO_MANY_FAULTS", fmt.Sprintf("The view has %d unknown-prop errors, more than the %d it may have. The first are: %s.", len(unknownPropFaults), allowedUnknown, strings.Join(unknownPropFaults[:min(3, len(unknownPropFaults))], "; ")), "/a2ui", "")
 	}
-	if err := validateRenderableRoot(root, program); err != nil {
+	if err := validateRenderableRoot(root); err != nil {
 		return report, err
 	}
 	var missing error

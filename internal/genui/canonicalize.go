@@ -814,10 +814,6 @@ func hasRealSyntaxIssues(src string, issues []openuilang.SyntaxIssue) bool {
 	return false
 }
 
-func scoreCanonical(src string, lib *openuilang.Library) canonicalScore {
-	return scoreCanonicalWithContext(src, lib, canonicalContext{})
-}
-
 func scoreCanonicalWithContext(src string, lib *openuilang.Library, ctx canonicalContext) canonicalScore {
 	issues := openuilang.CheckSyntax(src)
 	byKind := make(map[openuilang.SyntaxIssueKind]int, len(issues))
@@ -972,10 +968,6 @@ func isBetterCanonicalScore(a, b canonicalScore) bool {
 		return a.degradedErrors < b.degradedErrors
 	}
 	return len(a.syntaxIssues) < len(b.syntaxIssues)
-}
-
-func CanonicalizeStatementProgram(raw string) (string, []CanonicalChange) {
-	return canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 }
 
 func canonicalizeStatementProgramWithContext(raw string, ctx canonicalContext) (string, []CanonicalChange) {
@@ -1148,7 +1140,6 @@ func proposeEOLCloseDelimiters(src string, score canonicalScore) []canonicalCand
 	if len(unclosedStmt) == 0 && !score.incomplete {
 		return nil
 	}
-	_ = openuilang.SplitTopLevelLines(src)
 	spans := isolateCanonicalStatements(src)
 	var out []canonicalCandidate
 	for _, sp := range spans {
@@ -3599,10 +3590,6 @@ func splitCanonicalComponents(canonical string) []string {
 		emitGap(canonical[cursor:])
 	}
 	return out
-}
-
-func CanonicalizeA2UICandidate(rawJSON []byte) ([]byte, []CanonicalChange, bool) {
-	return CanonicalizeA2UICandidateWithBase(rawJSON, nil)
 }
 
 func CanonicalizeA2UICandidateWithBase(rawJSON []byte, base *BaseView) ([]byte, []CanonicalChange, bool) {

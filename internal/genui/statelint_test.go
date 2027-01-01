@@ -261,7 +261,7 @@ func TestOrchestratorStateLintAndCustomValidate(t *testing.T) {
 			{"root = Col([card])", "$a = 1", "$injected = $a + 9", "card = Source([\"s1\"], [Text($injected)])"},
 			{"card = Source([\"s1\"], [Text(\"new\")])"},
 		})
-		if _, err := validateStatementCandidate(tampered, base); err == nil || !strings.Contains(err.Error(), "$injected") {
+		if _, err := validateStatementCandidateContext(context.Background(), tampered, base); err == nil || !strings.Contains(err.Error(), "$injected") {
 			t.Fatalf("tampered historical prefix must not be exempted: %v", err)
 		}
 		badPatch := json.RawMessage(`[{"version":"1.0","updateComponents":{"surfaceId":"view","components":["$d = @Sum([1, 2])","card = Source([\"s1\"], [Text($d)])"]}}]`)

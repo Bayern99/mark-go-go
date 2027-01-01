@@ -1,6 +1,7 @@
 package genui
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -133,7 +134,7 @@ func TestSubmitIntegrityCandidateValidation(t *testing.T) {
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := buildStatementViewJSON(t, tc.stmts)
-			_, err := validateStatementCandidate(raw, nil)
+			_, err := validateStatementCandidateContext(context.Background(), raw, nil)
 			assertValidationCode(t, err, "INVALID_SUBMIT")
 		})
 	}
@@ -180,7 +181,7 @@ func TestSubmitIntegrityCandidateValidation(t *testing.T) {
 	for _, tc := range validCases {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := buildStatementViewJSON(t, tc.stmts)
-			if _, err := validateStatementCandidate(raw, nil); err != nil {
+			if _, err := validateStatementCandidateContext(context.Background(), raw, nil); err != nil {
 				t.Fatalf("expected valid candidate, got error: %v", err)
 			}
 		})
@@ -191,7 +192,7 @@ func TestSubmitIntegrityCandidateValidation(t *testing.T) {
 			"$a = \"\"",
 			"root = Col([Button(\"B\", @Reset()), Button(\"C\", Action([@Set($a, \"ok\"), \"ignored\"]))])",
 		})
-		_, err := validateStatementCandidate(raw, nil)
+		_, err := validateStatementCandidateContext(context.Background(), raw, nil)
 		assertValidationCode(t, err, "INVALID_ACTION")
 	})
 }
@@ -205,7 +206,7 @@ func TestSubmitIntegritySharedControlsAndPartialUpdates(t *testing.T) {
 			"secB = Col([btn])",
 			"root = Col([secA, secB])",
 		})
-		_, err := validateStatementCandidate(raw, nil)
+		_, err := validateStatementCandidateContext(context.Background(), raw, nil)
 		assertValidationCode(t, err, "INVALID_SUBMIT")
 	})
 
@@ -217,7 +218,7 @@ func TestSubmitIntegritySharedControlsAndPartialUpdates(t *testing.T) {
 			"secB = Col(controls)",
 			"root = Col([secA, secB])",
 		})
-		_, err := validateStatementCandidate(raw, nil)
+		_, err := validateStatementCandidateContext(context.Background(), raw, nil)
 		assertValidationCode(t, err, "INVALID_SUBMIT")
 	})
 
@@ -262,7 +263,7 @@ func TestSubmitIntegritySharedControlsAndPartialUpdates(t *testing.T) {
 			"secB = Col(controls)",
 		}
 		updatedRaw := buildStatementViewJSON(t, baseBatch, updateBatch)
-		_, err = validateStatementCandidate(updatedRaw, base)
+		_, err = validateStatementCandidateContext(context.Background(), updatedRaw, base)
 		assertValidationCode(t, err, "INVALID_SUBMIT")
 	})
 
@@ -280,7 +281,7 @@ func TestSubmitIntegritySharedControlsAndPartialUpdates(t *testing.T) {
 			t.Fatalf("readStatementBase: %v", err)
 		}
 		updatedRaw := buildStatementViewJSON(t, baseBatch, []string{"secB = Col([btn])"})
-		_, err = validateStatementCandidate(updatedRaw, base)
+		_, err = validateStatementCandidateContext(context.Background(), updatedRaw, base)
 		assertValidationCode(t, err, "INVALID_SUBMIT")
 	})
 
@@ -297,7 +298,7 @@ func TestSubmitIntegritySharedControlsAndPartialUpdates(t *testing.T) {
 			t.Fatalf("readStatementBase: %v", err)
 		}
 		updatedRaw := buildStatementViewJSON(t, baseBatch, []string{"secB = Col([Text(\"New\")])"})
-		if _, err := validateStatementCandidate(updatedRaw, base); err != nil {
+		if _, err := validateStatementCandidateContext(context.Background(), updatedRaw, base); err != nil {
 			t.Fatalf("expected untouched pre-existing submit issue to be ignored, got %v", err)
 		}
 	})

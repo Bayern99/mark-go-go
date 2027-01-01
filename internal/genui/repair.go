@@ -1,8 +1,6 @@
 package genui
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -70,38 +68,6 @@ func BlockingDegraded(degraded []DegradedProperty) []DegradedProperty {
 		}
 	}
 	return out
-}
-
-func CheckStatementProgram(ctx context.Context, programText string) (CandidateReport, error) {
-	if ctx != nil && ctx.Err() != nil {
-		return CandidateReport{}, ErrCancelled
-	}
-	raw, err := json.Marshal(map[string]any{
-		"version":  StatementViewVersion,
-		"language": StatementLanguage,
-		"sources":  map[string]any{},
-		"a2ui": []map[string]any{{
-			"version": TargetA2UIVersion,
-			"createSurface": map[string]any{
-				"surfaceId":  "view",
-				"catalogId":  StatementCatalogID,
-				"components": []string{programText},
-			},
-		}},
-	})
-	if err != nil {
-		return CandidateReport{}, err
-	}
-	return checkCandidate(ctx, raw, nil)
-}
-
-func CheckAndCanonicalizeStatementProgram(ctx context.Context, raw string) (canonical string, changes []CanonicalChange, rep CandidateReport, err error) {
-	if ctx != nil && ctx.Err() != nil {
-		return raw, nil, CandidateReport{}, ErrCancelled
-	}
-	canonical, changes = CanonicalizeStatementProgram(raw)
-	rep, err = CheckStatementProgram(ctx, canonical)
-	return canonical, changes, rep, err
 }
 
 func FormatRepairFeedback(validationErr error, report CandidateReport) string {

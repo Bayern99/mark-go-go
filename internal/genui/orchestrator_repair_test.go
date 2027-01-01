@@ -94,11 +94,11 @@ func statementOutJSON(t *testing.T, stmts ...string) string {
 	return string(raw)
 }
 
-func TestCheckStatementProgramAndRepairHelpers(t *testing.T) {
+func TestStatementProgramCheckAndRepairHelpers(t *testing.T) {
 	t.Run("valid_program_with_wiring_diagnostic", func(t *testing.T) {
-		report, err := CheckStatementProgram(context.Background(), "$section = \"a\"\nroot = Col([Button(\"A\", @Set($section, \"a\"), $section == \"a\" ? \"solid\" : \"outline\")])")
+		report, err := CheckCandidate(context.Background(), statementCandidate(t, "{}", []string{"$section = \"a\"\nroot = Col([Button(\"A\", @Set($section, \"a\"), $section == \"a\" ? \"solid\" : \"outline\")])"}))
 		if err != nil {
-			t.Fatalf("CheckStatementProgram failed: %v", err)
+			t.Fatalf("CheckCandidate failed: %v", err)
 		}
 		if len(report.Degraded) != 1 || report.Degraded[0].Property != "$section" {
 			t.Fatalf("unexpected diagnostics: %+v", report.Degraded)
@@ -110,7 +110,7 @@ func TestCheckStatementProgramAndRepairHelpers(t *testing.T) {
 	})
 
 	t.Run("invalid_action_program", func(t *testing.T) {
-		_, err := CheckStatementProgram(context.Background(), "$tags = [\"a\"]\nroot = Col([Button(\"Toggle\", @Toggle($tags, \"a\")), Text($tags)])")
+		_, err := CheckCandidate(context.Background(), statementCandidate(t, "{}", []string{"$tags = [\"a\"]\nroot = Col([Button(\"Toggle\", @Toggle($tags, \"a\")), Text($tags)])"}))
 		if err == nil || !strings.Contains(err.Error(), "@Toggle") {
 			t.Fatalf("expected invalid action error, got %v", err)
 		}
@@ -133,7 +133,7 @@ func TestCheckStatementProgramAndRepairHelpers(t *testing.T) {
 	})
 
 	t.Run("format_repair_feedback_surfaces_invalid_syntax_details", func(t *testing.T) {
-		_, err := CheckStatementProgram(context.Background(), "card = Text(\"hello\"\nroot = Col([card])")
+		_, err := CheckCandidate(context.Background(), statementCandidate(t, "{}", []string{"card = Text(\"hello\"\nroot = Col([card])"}))
 		if err == nil {
 			t.Fatalf("expected INVALID_SYNTAX error")
 		}

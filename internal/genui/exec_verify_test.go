@@ -21,7 +21,7 @@ func runExecVerify(t *testing.T, stmts ...string) ([]DegradedProperty, ExecVerif
 		t.Fatalf("Library: %v", err)
 	}
 	prog := lib.Parse(strings.Join(stmts, "\n"))
-	return VerifyProgramExecution(prog, lib)
+	return VerifyProgramExecutionContext(context.Background(), prog)
 }
 
 func TestVerifyProgramExecutionDetectsRealRuntimeDefects(t *testing.T) {
@@ -294,7 +294,7 @@ func TestVerifyProgramExecutionZeroFalsePositives(t *testing.T) {
 		prog := lib.Parse(realisticMultiTabDashboardProgram())
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		diags, stats := VerifyProgramExecutionContext(ctx, prog, lib)
+		diags, stats := VerifyProgramExecutionContext(ctx, prog)
 		if len(diags) != 0 || stats.ProbesRun != 0 {
 			t.Fatalf("expected immediate abort on cancelled ctx, got diags=%+v stats=%+v", diags, stats)
 		}
@@ -372,7 +372,7 @@ func TestVerifyProgramExecutionPerformanceUnder5msMedian(t *testing.T) {
 	durations := make([]time.Duration, 0, runs)
 	for range runs {
 		start := time.Now()
-		diags, stats := VerifyProgramExecution(prog, lib)
+		diags, stats := VerifyProgramExecutionContext(context.Background(), prog)
 		elapsed := time.Since(start)
 		if len(diags) != 0 {
 			t.Fatalf("realistic valid dashboard produced diagnostics: %+v", diags)
@@ -401,7 +401,7 @@ func BenchmarkVerifyProgramExecution(b *testing.B) {
 	prog := lib.Parse(realisticMultiTabDashboardProgram())
 	b.ResetTimer()
 	for b.Loop() {
-		diags, _ := VerifyProgramExecution(prog, lib)
+		diags, _ := VerifyProgramExecutionContext(context.Background(), prog)
 		if len(diags) != 0 {
 			b.Fatalf("unexpected diagnostics: %+v", diags)
 		}

@@ -1,6 +1,7 @@
 package genui
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -713,7 +714,7 @@ func TestValidateStatementCandidateSubmitDeepAndIncremental(t *testing.T) {
 		for _, chainLen := range []int{83, 95} {
 			for _, mode := range []string{"deep_first", "shallow_first", "deep_only"} {
 				raw := makeSubmitTestViewJSON(buildBatches(chainLen, mode))
-				_, err := validateStatementCandidate(raw, nil)
+				_, err := validateStatementCandidateContext(context.Background(), raw, nil)
 				var valErr *ValidationError
 				if !errors.As(err, &valErr) || valErr.Code != "INVALID_SUBMIT" {
 					t.Fatalf("chainLen=%d mode=%s: expected INVALID_SUBMIT, got %v", chainLen, mode, err)
@@ -740,7 +741,7 @@ func TestValidateStatementCandidateSubmitDeepAndIncremental(t *testing.T) {
 			baseBatch,
 			{`title = Text("v2")`},
 		})
-		if _, err := validateStatementCandidate(okUpdate, base); err != nil {
+		if _, err := validateStatementCandidateContext(context.Background(), okUpdate, base); err != nil {
 			t.Fatalf("expected untouched pre-existing issue to be tolerated, got %v", err)
 		}
 
@@ -755,7 +756,7 @@ func TestValidateStatementCandidateSubmitDeepAndIncremental(t *testing.T) {
 				`root = Col([title, oldBox, newBox])`,
 			},
 		})
-		_, err = validateStatementCandidate(badUpdate, badBase)
+		_, err = validateStatementCandidateContext(context.Background(), badUpdate, badBase)
 		var valErr *ValidationError
 		if !errors.As(err, &valErr) || valErr.Code != "INVALID_SUBMIT" {
 			t.Fatalf("expected INVALID_SUBMIT for newly added owner of shared submit, got %v", err)
@@ -778,7 +779,7 @@ func TestValidateStatementCandidateSubmitDeepAndIncremental(t *testing.T) {
 			baseBatch,
 			{`root = Col([formBox, btn])`},
 		})
-		_, err = validateStatementCandidate(badUpdate, base)
+		_, err = validateStatementCandidateContext(context.Background(), badUpdate, base)
 		var valErr *ValidationError
 		if !errors.As(err, &valErr) || valErr.Code != "INVALID_SUBMIT" {
 			t.Fatalf("expected INVALID_SUBMIT when update exposes shared submit outside form, got %v", err)

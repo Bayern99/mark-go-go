@@ -694,14 +694,6 @@ func (r *orchestratorRun) commitView(ctx context.Context, content []byte) error 
 	return nil
 }
 
-func (r *orchestratorRun) writeView(ctx context.Context, sources map[string]AgentSource, a2ui json.RawMessage) error {
-	content, _, err := r.assembleAndValidate(ctx, sources, a2ui)
-	if err != nil {
-		return err
-	}
-	return r.commitView(ctx, content)
-}
-
 func (r *orchestratorRun) sectionHash(src AgentSource) (hash string, ok bool) {
 	key := NormalizeKey(src.Heading)
 	for _, sec := range r.orchestrator.Req.Sections {

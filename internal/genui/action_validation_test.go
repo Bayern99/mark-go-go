@@ -221,7 +221,7 @@ func TestControlActionValidationRejectsBrokenActions(t *testing.T) {
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := buildStatementViewJSON(t, tc.stmts)
-			_, err := validateStatementCandidate(raw, nil)
+			_, err := validateStatementCandidateContext(context.Background(), raw, nil)
 			assertValidationCode(t, err, "INVALID_ACTION")
 			if !strings.Contains(err.Error(), tc.wantSubstr) {
 				t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantSubstr)
@@ -351,12 +351,12 @@ func TestControlActionValidationIncrementalBaseCompatibility(t *testing.T) {
 	}
 
 	okUpdate := buildStatementViewJSON(t, baseBatch, []string{`title = Title("New", "lg")`})
-	if _, err := validateStatementCandidate(okUpdate, base); err != nil {
+	if _, err := validateStatementCandidateContext(context.Background(), okUpdate, base); err != nil {
 		t.Fatalf("unrelated update with untouched pre-existing bad action should pass, got: %v", err)
 	}
 
 	badUpdate := buildStatementViewJSON(t, baseBatch, []string{`title = Button("NewBad", @Append($tags, "b"))`})
-	_, err = validateStatementCandidate(badUpdate, base)
+	_, err = validateStatementCandidateContext(context.Background(), badUpdate, base)
 	assertValidationCode(t, err, "INVALID_ACTION")
 }
 
@@ -368,7 +368,7 @@ func TestControlActionValidationDAGAndBudgetFailClosed(t *testing.T) {
 		}, doubling(28)...)
 		raw := buildStatementViewJSON(t, stmts)
 		start := time.Now()
-		if _, err := validateStatementCandidate(raw, nil); err != nil {
+		if _, err := validateStatementCandidateContext(context.Background(), raw, nil); err != nil {
 			t.Fatalf("shared valid DAG rejected: %v", err)
 		}
 		if time.Since(start) > time.Second {

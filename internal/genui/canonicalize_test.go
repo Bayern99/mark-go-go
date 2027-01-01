@@ -24,7 +24,7 @@ func TestCanonicalizeStatementProgramZeroTouchOnValidPrograms(t *testing.T) {
 	}
 
 	for i, src := range validPrograms {
-		got, changes := CanonicalizeStatementProgram(src)
+		got, changes := canonicalizeStatementProgramWithContext(src, canonicalContext{})
 		if got != src {
 			t.Fatalf("case %d mutated valid program:\ngot:  %q\nwant: %q", i, got, src)
 		}
@@ -37,7 +37,7 @@ func TestCanonicalizeStatementProgramZeroTouchOnValidPrograms(t *testing.T) {
 func TestCanonicalizeStatementProgramEOLCloseDelimiter(t *testing.T) {
 	t.Run("missing_closing_paren_before_next_statement", func(t *testing.T) {
 		raw := "a = Text(\"Hello\"\nb = Text(\"World\")\nroot = Col([a, b])"
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		want := "a = Text(\"Hello\")\nb = Text(\"World\")\nroot = Col([a, b])"
 		if got != want {
 			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -48,7 +48,7 @@ func TestCanonicalizeStatementProgramEOLCloseDelimiter(t *testing.T) {
 		if issues := openuilang.CheckSyntax(got); len(issues) != 0 {
 			t.Fatalf("canonicalized output still has syntax issues: %+v", issues)
 		}
-		got2, changes2 := CanonicalizeStatementProgram(got)
+		got2, changes2 := canonicalizeStatementProgramWithContext(got, canonicalContext{})
 		if got2 != got || len(changes2) != 0 {
 			t.Fatalf("not idempotent: got2=%q changes2=%+v", got2, changes2)
 		}
@@ -56,7 +56,7 @@ func TestCanonicalizeStatementProgramEOLCloseDelimiter(t *testing.T) {
 
 	t.Run("missing_nested_delimiters_depth_3_at_eof", func(t *testing.T) {
 		raw := "$n = 1\nroot = Col([Card([Text(\"Val: \" + $n)"
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		want := "$n = 1\nroot = Col([Card([Text(\"Val: \" + $n)])])"
 		if got != want {
 			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -71,7 +71,7 @@ func TestCanonicalizeStatementProgramEOLCloseDelimiter(t *testing.T) {
 
 	t.Run("missing_delimiters_on_multiline_statement_preserves_blank_lines", func(t *testing.T) {
 		raw := "card = Card([\n  Text(\"A\"),\n  Text(\"B\"\n\nroot = Col([card])"
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		want := "card = Card([\n  Text(\"A\"),\n  Text(\"B\")])\n\nroot = Col([card])"
 		if got != want {
 			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -83,7 +83,7 @@ func TestCanonicalizeStatementProgramEOLCloseDelimiter(t *testing.T) {
 
 	t.Run("depth_above_4_refuses_to_guess", func(t *testing.T) {
 		raw := "root = Col([Card([Row([Box([Text(\"deep\""
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		if got != raw || len(changes) != 0 {
 			t.Fatalf("depth > 4 must remain untouched, got %q changes %+v", got, changes)
 		}
@@ -95,7 +95,7 @@ func TestCanonicalizeStatementProgramEOLCloseDelimiter(t *testing.T) {
 		if anyUnclosed || anyMismatch || anyInStr || len(spansClosed) != 2 {
 			t.Fatalf("closed string with backslash before newline misparsed: spans=%+v unclosed=%v mismatch=%v inStr=%v", spansClosed, anyUnclosed, anyMismatch, anyInStr)
 		}
-		got, changes := CanonicalizeStatementProgram(closedSrc)
+		got, changes := canonicalizeStatementProgramWithContext(closedSrc, canonicalContext{})
 		if got != closedSrc || len(changes) != 0 {
 			t.Fatalf("valid backslash-before-newline string must not be mutated: got=%q changes=%+v", got, changes)
 		}
@@ -111,7 +111,7 @@ func TestCanonicalizeStatementProgramEOLCloseDelimiter(t *testing.T) {
 func TestCanonicalizeStatementProgramExactArityCallClose(t *testing.T) {
 	t.Run("missing_set_close_inside_action_list", func(t *testing.T) {
 		raw := "$a = 0\n$b = 0\nbtn = Button(\"Run\", Action([@Set($a, 1, @Set($b, 2)]))\nroot = Col([btn, Text($a), Text($b)])"
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		want := "$a = 0\n$b = 0\nbtn = Button(\"Run\", Action([@Set($a, 1), @Set($b, 2)]))\nroot = Col([btn, Text($a), Text($b)])"
 		if got != want {
 			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -126,7 +126,7 @@ func TestCanonicalizeStatementProgramExactArityCallClose(t *testing.T) {
 
 	t.Run("missing_two_set_closes_inside_action_list", func(t *testing.T) {
 		raw := "$a = 0\n$b = 0\nbtn = Button(\"Run\", Action([@Set($a, 1, @Set($b, 2]))\nroot = Col([btn, Text($a), Text($b)])"
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		want := "$a = 0\n$b = 0\nbtn = Button(\"Run\", Action([@Set($a, 1), @Set($b, 2)]))\nroot = Col([btn, Text($a), Text($b)])"
 		if got != want {
 			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -141,7 +141,7 @@ func TestCanonicalizeStatementProgramExactArityCallClose(t *testing.T) {
 
 	t.Run("missing_submit_close_inside_button_call", func(t *testing.T) {
 		raw := "$name = \"\"\n$saved = false\nact = @Set($saved, true)\nform = Form([Input($name, \"Name\", null, null, {required: true}), Button(\"Save\", @Submit(act, \"solid\")])\nroot = Col([form, Text($saved)])"
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		want := "$name = \"\"\n$saved = false\nact = @Set($saved, true)\nform = Form([Input($name, \"Name\", null, null, {required: true}), Button(\"Save\", @Submit(act), \"solid\")])\nroot = Col([form, Text($saved)])"
 		if got != want {
 			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -156,7 +156,7 @@ func TestCanonicalizeStatementProgramExactArityCallClose(t *testing.T) {
 
 	t.Run("exact_arity_close_beats_eol_close_on_button_submit", func(t *testing.T) {
 		raw := "$saved = false\nact = @Set($saved, true)\nbtn = Button(\"Save\", @Submit(act, \"solid\")\nroot = Col([Form([btn]), Text($saved)])"
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		want := "$saved = false\nact = @Set($saved, true)\nbtn = Button(\"Save\", @Submit(act), \"solid\")\nroot = Col([Form([btn]), Text($saved)])"
 		if got != want {
 			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -168,7 +168,7 @@ func TestCanonicalizeStatementProgramExactArityCallClose(t *testing.T) {
 
 	t.Run("exact_arity_followed_by_eol_close_in_two_passes", func(t *testing.T) {
 		raw := "$saved = false\nact = @Set($saved, true)\nroot = Col([Form([Button(\"Save\", @Submit(act, \"solid\")"
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		want := "$saved = false\nact = @Set($saved, true)\nroot = Col([Form([Button(\"Save\", @Submit(act), \"solid\")])])"
 		if got != want {
 			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -182,7 +182,7 @@ func TestCanonicalizeStatementProgramExactArityCallClose(t *testing.T) {
 func TestCanonicalizeStatementProgramDeclaredStateDollarTypo(t *testing.T) {
 	t.Run("replaces_bare_identifier_matching_declared_state", func(t *testing.T) {
 		raw := "$count = 3\n$label = \"items\"\nroot = Col([Text(count + \" \" + label)])"
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		want := "$count = 3\n$label = \"items\"\nroot = Col([Text($count + \" \" + $label)])"
 		if got != want {
 			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -194,7 +194,7 @@ func TestCanonicalizeStatementProgramDeclaredStateDollarTypo(t *testing.T) {
 
 	t.Run("handles_ternary_then_branch_without_confusing_for_key", func(t *testing.T) {
 		raw := "$show = true\n$val = \"ok\"\nroot = Col([Text($show ? val : \"none\")])"
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		want := "$show = true\n$val = \"ok\"\nroot = Col([Text($show ? $val : \"none\")])"
 		if got != want {
 			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -206,7 +206,7 @@ func TestCanonicalizeStatementProgramDeclaredStateDollarTypo(t *testing.T) {
 
 	t.Run("preserves_loop_vars_member_access_keys_and_strings", func(t *testing.T) {
 		raw := "$r = \"outer\"\n$name = \"top\"\nrows = [{name: \"Ada\", r: 1}]\nshown = @Where(rows, \"r\", r.r > 0)\nroot = Col([Text(r), Text(\"r name\"), Col(@Each(shown, \"r\", Text(r.name + \" \" + name)))])"
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		want := "$r = \"outer\"\n$name = \"top\"\nrows = [{name: \"Ada\", r: 1}]\nshown = @Where(rows, \"r\", r.r > 0)\nroot = Col([Text($r), Text(\"r name\"), Col(@Each(shown, \"r\", Text(r.name + \" \" + $name)))])"
 		if got != want {
 			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -218,13 +218,13 @@ func TestCanonicalizeStatementProgramDeclaredStateDollarTypo(t *testing.T) {
 
 	t.Run("reordered_named_args_in_each_and_where_preserve_loop_var", func(t *testing.T) {
 		rawClean := "$r = \"outer\"\nrows = [{name: \"Ada\", v: 1}]\nshown = @Where(predicate: r.v > 0, list: rows, varName: \"r\")\nroot = Col([Text($r), Col(@Each(array: shown, template: Text(r.name), varName: \"r\"))])"
-		gotClean, changesClean := CanonicalizeStatementProgram(rawClean)
+		gotClean, changesClean := canonicalizeStatementProgramWithContext(rawClean, canonicalContext{})
 		if gotClean != rawClean || len(changesClean) != 0 {
 			t.Fatalf("reordered named loop args must not mutate loop var: got=%q changes=%+v", gotClean, changesClean)
 		}
 
 		rawWithTypo := "$r = \"outer\"\n$tag = \"vip\"\nrows = [{name: \"Ada\", v: 1}]\nshown = @Where(predicate: r.v > 0 && tag != \"\", list: rows, varName: \"r\")\nroot = Col([Text($r), Col(@Each(array: shown, template: Text(r.name + \" \" + tag), varName: \"r\"))])"
-		gotTypo, changesTypo := CanonicalizeStatementProgram(rawWithTypo)
+		gotTypo, changesTypo := canonicalizeStatementProgramWithContext(rawWithTypo, canonicalContext{})
 		wantTypo := "$r = \"outer\"\n$tag = \"vip\"\nrows = [{name: \"Ada\", v: 1}]\nshown = @Where(predicate: r.v > 0 && $tag != \"\", list: rows, varName: \"r\")\nroot = Col([Text($r), Col(@Each(array: shown, template: Text(r.name + \" \" + $tag), varName: \"r\"))])"
 		if gotTypo != wantTypo {
 			t.Fatalf("got:\n%s\nwant:\n%s", gotTypo, wantTypo)
@@ -278,7 +278,7 @@ func TestCanonicalizeStatementProgramDeclaredStateDollarTypo(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				got, changes := CanonicalizeStatementProgram(tc.src)
+				got, changes := canonicalizeStatementProgramWithContext(tc.src, canonicalContext{})
 				if got != tc.src || len(changes) != 0 {
 					t.Fatalf("canonicalizer must not mutate %s:\ngot:     %q\nchanges: %+v", tc.name, got, changes)
 				}
@@ -306,7 +306,7 @@ func TestCanonicalizeA2UICandidatePreservesEnvelopeFields(t *testing.T) {
 				}
 			}]
 		}`
-		out, changes, changed := CanonicalizeA2UICandidate([]byte(in))
+		out, changes, changed := CanonicalizeA2UICandidateWithBase([]byte(in), nil)
 		if !changed || len(changes) != 2 {
 			t.Fatalf("expected 2 changes (eol + dollar typo), changed=%v changes=%+v", changed, changes)
 		}
@@ -332,7 +332,7 @@ func TestCanonicalizeA2UICandidatePreservesEnvelopeFields(t *testing.T) {
 
 	t.Run("updateComponents_repaired_preserving_surface_and_sources", func(t *testing.T) {
 		in := `{"sources":{"s1":{"heading":"Intro","occurrence":1}},"a2ui":[{"version":"1.0","updateComponents":{"surfaceId":"view","components":["lead = Source([\"s1\"], [Text(\"Updated\")"]}}]}`
-		out, changes, changed := CanonicalizeA2UICandidate([]byte(in))
+		out, changes, changed := CanonicalizeA2UICandidateWithBase([]byte(in), nil)
 		if !changed || len(changes) != 1 || changes[0].Kind != "eol-close-delimiter" {
 			t.Fatalf("changed=%v changes=%+v", changed, changes)
 		}
@@ -343,7 +343,7 @@ func TestCanonicalizeA2UICandidatePreservesEnvelopeFields(t *testing.T) {
 
 	t.Run("valid_candidate_returns_exact_input_bytes", func(t *testing.T) {
 		in := []byte(`{"sources":{},"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"view","catalogId":"markgogo.dev:genui/v3","components":["root = Col([Text(\"ok\")])"]}}]}`)
-		out, changes, changed := CanonicalizeA2UICandidate(in)
+		out, changes, changed := CanonicalizeA2UICandidateWithBase(in, nil)
 		if changed || len(changes) != 0 || string(out) != string(in) {
 			t.Fatalf("valid A2UI candidate must be untouched: changed=%v changes=%+v", changed, changes)
 		}
@@ -351,7 +351,7 @@ func TestCanonicalizeA2UICandidatePreservesEnvelopeFields(t *testing.T) {
 
 	t.Run("v2_object_components_untouched", func(t *testing.T) {
 		in := []byte(`{"version":2,"sources":{},"a2ui":[{"createSurface":{"surfaceId":"s","catalogId":"markgogo.dev:genui/v1","components":[{"id":"c","type":"Text"}]}}]}`)
-		out, changes, changed := CanonicalizeA2UICandidate(in)
+		out, changes, changed := CanonicalizeA2UICandidateWithBase(in, nil)
 		if changed || len(changes) != 0 || string(out) != string(in) {
 			t.Fatalf("v2 candidate must be untouched")
 		}
@@ -440,28 +440,11 @@ func TestCanonicalizeA2UICandidatePreservesEnvelopeFields(t *testing.T) {
 			b.WriteString(" = Card([Row([Box([Text(\"bad\"\n")
 		}
 		b.WriteString("root = Col([Text(\"ok\")])")
-		got, _ := CanonicalizeStatementProgram(b.String())
+		got, _ := canonicalizeStatementProgramWithContext(b.String(), canonicalContext{})
 		if got == "" {
 			t.Fatalf("expected non-empty output")
 		}
 	})
-}
-
-func TestCheckAndCanonicalizeStatementProgram(t *testing.T) {
-	raw := "$x = 5\na = Text(\"X=\" + x\nroot = Col([a])"
-	canonical, changes, rep, err := CheckAndCanonicalizeStatementProgram(context.Background(), raw)
-	if err != nil {
-		t.Fatalf("CheckAndCanonicalizeStatementProgram failed: %v", err)
-	}
-	if len(changes) != 2 {
-		t.Fatalf("expected 2 changes, got %+v", changes)
-	}
-	if !strings.Contains(canonical, "a = Text(\"X=\" + $x)") {
-		t.Fatalf("unexpected canonical output: %q", canonical)
-	}
-	if len(rep.Degraded) != 0 {
-		t.Fatalf("expected 0 degraded diagnostics, got %+v", rep.Degraded)
-	}
 }
 
 func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
@@ -494,7 +477,7 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				got, changes := CanonicalizeStatementProgram(tc.raw)
+				got, changes := canonicalizeStatementProgramWithContext(tc.raw, canonicalContext{})
 				if got != tc.want {
 					t.Fatalf("got:\n%s\nwant:\n%s", got, tc.want)
 				}
@@ -504,7 +487,7 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 				if issues := openuilang.CheckSyntax(got); len(issues) != 0 {
 					t.Fatalf("syntax issues remain: %+v", issues)
 				}
-				got2, ch2 := CanonicalizeStatementProgram(got)
+				got2, ch2 := canonicalizeStatementProgramWithContext(got, canonicalContext{})
 				if got2 != got || len(ch2) != 0 {
 					t.Fatalf("not idempotent: got2=%q ch2=%+v", got2, ch2)
 				}
@@ -536,7 +519,7 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				got, changes := CanonicalizeStatementProgram(tc.raw)
+				got, changes := canonicalizeStatementProgramWithContext(tc.raw, canonicalContext{})
 				if got != tc.want {
 					t.Fatalf("got:\n%s\nwant:\n%s", got, tc.want)
 				}
@@ -589,7 +572,7 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				got, changes := CanonicalizeStatementProgram(tc.raw)
+				got, changes := canonicalizeStatementProgramWithContext(tc.raw, canonicalContext{})
 				if got != tc.want {
 					t.Fatalf("got:\n%s\nwant:\n%s", got, tc.want)
 				}
@@ -632,7 +615,7 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 		}
 		for _, tc := range foldCases {
 			t.Run(tc.name, func(t *testing.T) {
-				got, changes := CanonicalizeStatementProgram(tc.raw)
+				got, changes := canonicalizeStatementProgramWithContext(tc.raw, canonicalContext{})
 				if got != tc.want {
 					t.Fatalf("got:\n%s\nwant:\n%s", got, tc.want)
 				}
@@ -642,7 +625,7 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 				if issues := openuilang.LintStateDeclarations([]string{got}); len(issues) != 0 {
 					t.Fatalf("state lint issues remain: %+v", issues)
 				}
-				got2, ch2 := CanonicalizeStatementProgram(got)
+				got2, ch2 := canonicalizeStatementProgramWithContext(got, canonicalContext{})
 				if got2 != got || len(ch2) != 0 {
 					t.Fatalf("not idempotent: got2=%q ch2=%+v", got2, ch2)
 				}
@@ -684,7 +667,7 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 		}
 		for _, tc := range noFoldCases {
 			t.Run("no_fold/"+tc.name, func(t *testing.T) {
-				got, changes := CanonicalizeStatementProgram(tc.raw)
+				got, changes := canonicalizeStatementProgramWithContext(tc.raw, canonicalContext{})
 				if got != tc.raw || len(changes) != 0 {
 					t.Fatalf("must not fold %s:\ngot: %q\nchanges: %+v", tc.name, got, changes)
 				}
@@ -720,7 +703,7 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 			`outsideBtn = Button("Outside", @Set($saved, true))`,
 			`root = Col([entryForm, flagForm, outsideBtn, Text(@Count($items)), Text($saved), Text($open), Text($mode), Text($agree)])`,
 		}, "\n")
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		if len(changes) != 2 {
 			t.Fatalf("expected 2 unguarded-form-submit-wrap changes, got %+v\noutput:\n%s", changes, got)
 		}
@@ -743,14 +726,14 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 				t.Fatalf("missing expected snippet %q in:\n%s", wantSub, got)
 			}
 		}
-		rep, err := CheckStatementProgram(context.Background(), got)
+		rep, err := CheckCandidate(context.Background(), statementCandidate(t, "{}", []string{got}))
 		if err != nil {
 			t.Fatalf("wrapped form failed CheckStatementProgram: %v", err)
 		}
 		if len(rep.Degraded) != 0 {
 			t.Fatalf("expected 0 degraded diagnostics, got %+v", rep.Degraded)
 		}
-		got2, ch2 := CanonicalizeStatementProgram(got)
+		got2, ch2 := canonicalizeStatementProgramWithContext(got, canonicalContext{})
 		if got2 != got || len(ch2) != 0 {
 			t.Fatalf("not idempotent: ch2=%+v", ch2)
 		}
@@ -762,7 +745,7 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 			`$saved = ""`,
 			`root = Col([Form([DatePicker($due, "Due Date"), Button("Schedule", action: @Set($saved, $due))]), Text($saved)])`,
 		}, "\n")
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		if len(changes) != 1 || changes[0].Kind != "unguarded-form-submit-wrap" {
 			t.Fatalf("unexpected changes: %+v", changes)
 		}
@@ -778,7 +761,7 @@ func TestCanonicalizeStatementProgramV2MechanicalRules(t *testing.T) {
 			"$name = \"\"\n$saved = false\nsaveBtn = Button(\"Save\", @Set($saved, true))\nroot = Col([Form([Input($name, \"Name\", rules: {required: true}), saveBtn]), saveBtn, Text($saved)])",
 		}
 		for i, src := range cases {
-			got, changes := CanonicalizeStatementProgram(src)
+			got, changes := canonicalizeStatementProgramWithContext(src, canonicalContext{})
 			if got != src || len(changes) != 0 {
 				t.Fatalf("case %d must stay zero-touch, got changes=%+v out=%q", i, changes, got)
 			}
@@ -850,7 +833,7 @@ func TestCanonicalizeAlreadySubmittedFormResultButtons(t *testing.T) {
 	}
 	for _, tc := range wrapCases {
 		t.Run("wrap_"+tc.name, func(t *testing.T) {
-			got, changes := CanonicalizeStatementProgram(tc.src)
+			got, changes := canonicalizeStatementProgramWithContext(tc.src, canonicalContext{})
 			if !strings.Contains(got, tc.wrapped) {
 				t.Fatalf("expected wrapped action %q, changes=%+v\ngot:\n%s", tc.wrapped, changes, got)
 			}
@@ -864,12 +847,12 @@ func TestCanonicalizeAlreadySubmittedFormResultButtons(t *testing.T) {
 					t.Fatalf("expected %q to stay unchanged in:\n%s", snippet, got)
 				}
 			}
-			if rep, err := CheckStatementProgram(context.Background(), got); err != nil {
+			if rep, err := CheckCandidate(context.Background(), statementCandidate(t, "{}", []string{got})); err != nil {
 				t.Fatalf("wrapped form failed CheckStatementProgram: %v", err)
 			} else if len(rep.Degraded) != 0 {
 				t.Fatalf("expected 0 degraded diagnostics, got %+v", rep.Degraded)
 			}
-			got2, ch2 := CanonicalizeStatementProgram(got)
+			got2, ch2 := canonicalizeStatementProgramWithContext(got, canonicalContext{})
 			if got2 != got || len(ch2) != 0 {
 				t.Fatalf("not idempotent: ch2=%+v", ch2)
 			}
@@ -991,7 +974,7 @@ func TestCanonicalizeAlreadySubmittedFormResultButtons(t *testing.T) {
 	}
 	for _, tc := range zeroTouchCases {
 		t.Run("zero_touch_"+tc.name, func(t *testing.T) {
-			got, changes := CanonicalizeStatementProgram(tc.src)
+			got, changes := canonicalizeStatementProgramWithContext(tc.src, canonicalContext{})
 			if got != tc.src || len(changes) != 0 {
 				t.Fatalf("must remain zero-touch:\nchanges: %+v\ngot:\n%s", changes, got)
 			}
@@ -1022,7 +1005,7 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 			`])`,
 			`root = Col([entryForm, Text($submitted), Text($cancelled), Text($closed), Text($showAdvanced), Text(@Count($tags)), Text($copied)])`,
 		}, "\n")
-		got, changes := CanonicalizeStatementProgram(raw)
+		got, changes := canonicalizeStatementProgramWithContext(raw, canonicalContext{})
 		if got != raw || len(changes) != 0 {
 			t.Fatalf("already-submitted Form must be zero-touch, got changes=%+v\nout:\n%s", changes, got)
 		}
@@ -1119,7 +1102,7 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 		}
 		for _, tc := range zeroTouchCases {
 			t.Run(tc.name, func(t *testing.T) {
-				got, changes := CanonicalizeStatementProgram(tc.src)
+				got, changes := canonicalizeStatementProgramWithContext(tc.src, canonicalContext{})
 				if got != tc.src || len(changes) != 0 {
 					t.Fatalf("must remain zero-touch:\ngot:     %s\nchanges: %+v", got, changes)
 				}
@@ -1136,7 +1119,7 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 			`  Button("Submit Feedback", @Set($submitted, true))`,
 			`]), Text($submitted), Text($showAdvanced)])`,
 		}, "\n")
-		got, changes := CanonicalizeStatementProgram(soleCommit)
+		got, changes := canonicalizeStatementProgramWithContext(soleCommit, canonicalContext{})
 		if len(changes) != 1 || changes[0].Kind != "unguarded-form-submit-wrap" {
 			t.Fatalf("expected sole commit button wrapped, got changes=%+v\nout:\n%s", changes, got)
 		}
@@ -1188,7 +1171,7 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 		}
 		for _, tc := range sharedCases {
 			t.Run(tc.name, func(t *testing.T) {
-				got, changes := CanonicalizeStatementProgram(tc.src)
+				got, changes := canonicalizeStatementProgramWithContext(tc.src, canonicalContext{})
 				if got != tc.src || len(changes) != 0 {
 					t.Fatalf("shared button must not be wrapped:\ngot:     %s\nchanges: %+v", got, changes)
 				}
@@ -1203,7 +1186,7 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 			`entryForm = Form([Input($name, "Name", rules: {required: true}), actionBar()])`,
 			`root = Col([entryForm, Text($saved)])`,
 		}, "\n")
-		got, changes := CanonicalizeStatementProgram(formOnlyViaTemplate)
+		got, changes := canonicalizeStatementProgramWithContext(formOnlyViaTemplate, canonicalContext{})
 		if len(changes) != 1 || changes[0].Kind != "unguarded-form-submit-wrap" || !strings.Contains(got, `saveBtn = Button("Save", @Submit(@Set($saved, true)))`) {
 			t.Fatalf("form-exclusive button via template should wrap, got changes=%+v\nout:\n%s", changes, got)
 		}
@@ -1217,7 +1200,7 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 			"todayVal = @Today()\n$startDate = todayVal\nroot = Col([Text($startDate)])",
 		}
 		for i, src := range cases {
-			got, changes := CanonicalizeStatementProgram(src)
+			got, changes := canonicalizeStatementProgramWithContext(src, canonicalContext{})
 			if got != src || len(changes) != 0 {
 				t.Fatalf("case %d folded wall-clock builtin:\ngot:     %s\nchanges: %+v", i, got, changes)
 			}
@@ -1226,7 +1209,7 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 
 	t.Run("p1_3_preserve_template_headers_in_constant_fold", func(t *testing.T) {
 		reproA := "mk() = 42\n$x = mk\nroot = Col([Text($x)])"
-		gotA, changesA := CanonicalizeStatementProgram(reproA)
+		gotA, changesA := canonicalizeStatementProgramWithContext(reproA, canonicalContext{})
 		if gotA != reproA || len(changesA) != 0 {
 			t.Fatalf("Repro A must not fold template ref without parens:\ngot:     %s\nchanges: %+v", gotA, changesA)
 		}
@@ -1243,7 +1226,7 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 		}
 
 		reproB := "dbl(n) = n * 2\n$x = dbl(3)\nroot = Col([Text($x)])"
-		gotB, changesB := CanonicalizeStatementProgram(reproB)
+		gotB, changesB := canonicalizeStatementProgramWithContext(reproB, canonicalContext{})
 		wantB := "dbl(n) = n * 2\n$x = 6\nroot = Col([Text($x)])"
 		if gotB != wantB {
 			t.Fatalf("Repro B got:\n%s\nwant:\n%s", gotB, wantB)
@@ -1264,7 +1247,7 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 		if idx, ok := findCanonicalTokenAtIssue(fenced, lines, nonNL, issues[0]); ok || idx != -1 {
 			t.Fatalf("findCanonicalTokenAtIssue must bail on fenced input, got idx=%d ok=%v", idx, ok)
 		}
-		gotFenced, chFenced := CanonicalizeStatementProgram(fenced)
+		gotFenced, chFenced := canonicalizeStatementProgramWithContext(fenced, canonicalContext{})
 		for _, ch := range chFenced {
 			if ch.Kind == "mismatched-delim-fix" || ch.Kind == "excess-closing-delim" || ch.Kind == "empty-arg-comma" {
 				t.Fatalf("fenced input must not apply line-offset token fix %+v -> %q", ch, gotFenced)
@@ -1281,7 +1264,7 @@ func TestCanonicalizePreFreezeHardeningH2B(t *testing.T) {
 		}
 
 		tplSrc := "$x = 10\n$y = 20\nbadge(x) = Text(x + \" \" + y)\nroot = Col([badge(\"hi\"), Text($x), Text($y)])"
-		gotTpl, chTpl := CanonicalizeStatementProgram(tplSrc)
+		gotTpl, chTpl := canonicalizeStatementProgramWithContext(tplSrc, canonicalContext{})
 		wantTpl := "$x = 10\n$y = 20\nbadge(x) = Text(x + \" \" + $y)\nroot = Col([badge(\"hi\"), Text($x), Text($y)])"
 		if gotTpl != wantTpl {
 			t.Fatalf("template param rewrite mismatch:\ngot:\n%s\nwant:\n%s", gotTpl, wantTpl)
@@ -1338,8 +1321,8 @@ func FuzzCanonicalize(f *testing.F) {
 		if len(input) > 32768 {
 			return
 		}
-		before := scoreCanonical(input, lib)
-		got1, ch1 := CanonicalizeStatementProgram(input)
+		before := scoreCanonicalWithContext(input, lib, canonicalContext{})
+		got1, ch1 := canonicalizeStatementProgramWithContext(input, canonicalContext{})
 
 		if len(before.syntaxIssues) == 0 && !before.incomplete && before.unresolvedCount == 0 && before.hardParseErrors == 0 && before.stateLintCount == 0 && !strings.Contains(input, "Form") {
 			if got1 != input || len(ch1) != 0 {
@@ -1348,7 +1331,7 @@ func FuzzCanonicalize(f *testing.F) {
 		}
 
 		if len(ch1) > 0 {
-			after := scoreCanonical(got1, lib)
+			after := scoreCanonicalWithContext(got1, lib, canonicalContext{})
 			if len(after.syntaxIssues) > len(before.syntaxIssues) {
 				t.Fatalf("syntax issues increased: %d -> %d\nin:  %q\nout: %q", len(before.syntaxIssues), len(after.syntaxIssues), input, got1)
 			}
@@ -1366,7 +1349,7 @@ func FuzzCanonicalize(f *testing.F) {
 		}
 
 		if len(ch1) < maxCanonicalPasses {
-			got2, ch2 := CanonicalizeStatementProgram(got1)
+			got2, ch2 := canonicalizeStatementProgramWithContext(got1, canonicalContext{})
 			if got2 != got1 || len(ch2) != 0 {
 				t.Fatalf("not idempotent:\ngot1: %q\ngot2: %q\nch2:  %+v", got1, got2, ch2)
 			}

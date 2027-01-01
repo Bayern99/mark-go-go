@@ -1230,6 +1230,9 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			tok := portrait.TokensOf(c)
 			_, p := elemProps(slot.val.Get())
 			attrs := []s.Attr{s.MinWidth(0), s.Padding(p.space("padding", 0)), s.Align(s.Stretch)}
+			if !at.tableCell {
+				attrs = append(attrs, s.MaxWidth(s.Percent(100)))
+			}
 			if color, ok := fillIn(tok, p.text("background")); ok {
 				attrs = append(attrs, s.Background(color))
 			}

@@ -572,6 +572,7 @@ const (
 
 type place struct {
 	compact, nested, row, card, end, tight bool
+	colShareWrap                           bool
 	tableCell                              bool
 	form                                   string
 	formScope                              string
@@ -1992,6 +1993,28 @@ func hasPositiveFlex(p props) bool {
 	return ok && grow > 0
 }
 
+func isFlexShareCol(p props, items []any) bool {
+	return hasPositiveFlex(p) && !hasExplicitWidth(p, items) &&
+		!containsInteractiveField(items) && !containsWide(items) && !containsControl(items)
+}
+
+func rowAutoWrapsFlexCols(p props, at place, items []any) bool {
+	if _, set := p.value("wrap").(bool); set || hasExplicitWidth(p, items) || at.tableCell {
+		return false
+	}
+	for _, item := range items {
+		e, ok := item.(*openuilang.Element)
+		if !ok || e == nil || e.Type != "Col" {
+			continue
+		}
+		cp := props{e.Props}
+		if isFlexShareCol(cp, flatten(cp.value("children"), nil)) {
+			return true
+		}
+	}
+	return false
+}
+
 func colStyleAttr(tok *portrait.Tokens, e *openuilang.Element, p props, at place) mygostyle.Attr {
 	items := flatten(p.value("children"), nil)
 	var attrs []mygostyle.Attr
@@ -2002,8 +2025,14 @@ func colStyleAttr(tok *portrait.Tokens, e *openuilang.Element, p props, at place
 	}
 	attrs = append(attrs, containerSurfaceAttrs(tok, p)...)
 	attrs = append(attrs, containerSizeAttrs(p, at, items)...)
+	if !at.tableCell {
+		attrs = append(attrs, mygostyle.MaxWidth(mygostyle.Percent(100)))
+	}
 	if hasPositiveFlex(p) {
 		attrs = append(attrs, boxFlexAttrs(p, at, items)...)
+		if at.row && !at.tableCell && at.colShareWrap && isFlexShareCol(p, items) {
+			attrs = append(attrs, mygostyle.Basis(rowShare))
+		}
 	} else if !hasExplicitWidth(p, items) {
 		attrs = append(attrs, colRowShareAttrs(at, p.value("children"))...)
 	}
@@ -2017,7 +2046,7 @@ func rowStyleAttr(tok *portrait.Tokens, p props, at place) mygostyle.Attr {
 	if p.text("align") == "" {
 		attrs = append(attrs, mygostyle.Align(mygostyle.Center))
 	}
-	if shouldAutoWrapRow(p, items) {
+	if shouldAutoWrapRow(p, items) || rowAutoWrapsFlexCols(p, at, items) {
 		attrs = append(attrs, mygostyle.Wrap(true))
 	}
 	attrs = append(attrs, containerSurfaceAttrs(tok, p)...)
@@ -2165,6 +2194,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 	case "Row":
 		inner := at
 		inner.row, inner.tight = true, true
+		inner.colShareWrap = rowAutoWrapsFlexCols(initP, at, flatten(initP.value("children"), nil))
 		row := ui.Row().Key(path).Ref(&r.state(path).frame).Style(mygostyle.Dynamic(func() mygostyle.Attr {
 			_, p := elemProps(slot.val.Get())
 			return rowStyleAttr(portrait.TokensOf(c), p, at)
@@ -2179,6 +2209,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 		isRow := initP.text("direction") == "row"
 		inner.row = isRow
 		inner.tight = true
+		inner.colShareWrap = false
 		box := ui.Column()
 		if isRow {
 			box = ui.Row()
@@ -2656,11 +2687,12 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		c := ui.Current()
 		inner := at
 		inner.row, inner.tight = true, true
+		items := flatten(p.value("children"), nil)
+		inner.colShareWrap = rowAutoWrapsFlexCols(p, at, items)
 		gap := p.space("gap", innerGap)
 		row := ui.Row().Key(path).Style(mygostyle.Dynamic(func() mygostyle.Attr {
 			return rowStyleAttr(portrait.TokensOf(c), p, at)
 		}))
-		items := flatten(p.value("children"), nil)
 		row.Children(func() {
 			leading := openingLength(items)
 			if leading > 0 {
@@ -2678,6 +2710,7 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		inner := at
 		isRow := p.text("direction") == "row"
 		inner.row = isRow
+		inner.colShareWrap = false
 		box := ui.Column()
 		if isRow {
 			box = ui.Row()

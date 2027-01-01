@@ -623,3 +623,94 @@ func TestPopoverTriggerDisabledUnwrapsSourceWrappers(t *testing.T) {
 		t.Fatalf("multi-child Source Popover trigger should remain enabled:\n%s", got)
 	}
 }
+
+func TestFixedWidthBoxWithCenteredColumnKeepsControlsInViewport(t *testing.T) {
+	stmts := []string{
+		`$name = ""`,
+		`$topic = ""`,
+		`root = Box([Col([Input($name, "Owner"), Form([Input($topic, "Topic"), Button("Save", @Submit(@Set($name, $topic)))])], 3, "center")], "col", 2, 4, "surface", "lg", true, 720)`,
+	}
+	for _, width := range []int{380, 720} {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			tt := shownSized(t, statementView(t, stmts...), width, 900)
+			assertNoViewportOverflow(t, tt, width)
+			owner := accessBounds(t, tt, "Owner")
+			topic := accessBounds(t, tt, "Topic")
+			save := accessBounds(t, tt, "Save")
+			for _, item := range []struct {
+				name string
+				box  ui.Rect
+				minW float32
+			}{{"Owner", owner, 120}, {"Topic", topic, 120}, {"Save", save, 1}} {
+				if item.box.X < 0 {
+					t.Fatalf("%s x=%.1f is negative at width %d (bounds=%+v)", item.name, item.box.X, width, item.box)
+				}
+				assertInViewport(t, item.name, item.box, width, item.minW)
+			}
+			if width == 380 {
+				if err := tt.Click("Save"); err != nil {
+					t.Fatalf("Save button in clamped centered Box is not clickable at 380: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestFlexColumnsRowStacksBelowReadableWidth(t *testing.T) {
+	stmts := []string{
+		`root = Row([Col([Title("68.50"), Text("Subtotal")], flex: 1), Col([Title("140.25"), Text("Total")], flex: 1)], gap: 3)`,
+	}
+	for _, width := range []int{380, 720, 1080} {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			tt := shownSized(t, statementView(t, stmts...), width, 900)
+			assertNoViewportOverflow(t, tt, width)
+			left := accessBounds(t, tt, "68.50")
+			right := accessBounds(t, tt, "140.25")
+			for _, box := range []ui.Rect{left, right} {
+				if box.X < 0 {
+					t.Fatalf("column x=%.1f is negative at width %d (bounds=%+v)", box.X, width, box)
+				}
+				assertInViewport(t, "column", box, width, 1)
+			}
+			if width == 380 {
+				assertInViewport(t, "left column", left, width, 200)
+				assertInViewport(t, "right column", right, width, 200)
+				if right.Y < left.Y+left.H-0.5 {
+					t.Fatalf("columns did not stack vertically at 380: left=%+v right=%+v", left, right)
+				}
+				if math.Abs(float64(left.X-right.X)) > 1 {
+					t.Fatalf("stacked columns do not share a left edge at 380: left=%+v right=%+v", left, right)
+				}
+			} else {
+				assertSameLine(t, "left column", left, "right column", right)
+				if right.X < left.X+left.W-0.5 {
+					t.Fatalf("columns should stay side by side at %d: left=%+v right=%+v", width, left, right)
+				}
+			}
+		})
+	}
+}
+
+func TestFlexColumnsRowKeepsExplicitWrapAndFixedWidth(t *testing.T) {
+	cases := []struct {
+		name string
+		root string
+	}{
+		{"no-wrap", `root = Row([Col([Title("68.50"), Text("Subtotal")], flex: 1), Col([Title("140.25"), Text("Total")], flex: 1)], gap: 3, wrap: false)`},
+		{"fixed-width", `root = Row([Col([Title("68.50"), Text("Subtotal")], flex: 1), Col([Title("140.25"), Text("Total")], flex: 1)], gap: 3, width: 680)`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := shownSized(t, statementView(t, tc.root), 380, 900)
+			assertNoViewportOverflow(t, tt, 380)
+			left := accessBounds(t, tt, "68.50")
+			right := accessBounds(t, tt, "140.25")
+			if right.X < left.X+left.W-0.5 {
+				t.Fatalf("%s: columns stacked despite explicit Row layout intent: left=%+v right=%+v", tc.name, left, right)
+			}
+			if math.Abs(float64(left.Y-right.Y)) > 1 {
+				t.Fatalf("%s: columns are not on the same line: left=%+v right=%+v", tc.name, left, right)
+			}
+		})
+	}
+}

@@ -2,47 +2,10 @@ package genui
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 	"unicode/utf8"
 )
-
-func makeStatementViewJSON(t *testing.T, batches ...[]string) []byte {
-	t.Helper()
-	messages := make([]map[string]any, 0, len(batches))
-	for i, batch := range batches {
-		if i == 0 {
-			messages = append(messages, map[string]any{
-				"version": "1.0",
-				"createSurface": map[string]any{
-					"surfaceId":  "view",
-					"catalogId":  StatementCatalogID,
-					"components": batch,
-				},
-			})
-		} else {
-			messages = append(messages, map[string]any{
-				"version": "1.0",
-				"updateComponents": map[string]any{
-					"surfaceId":  "view",
-					"components": batch,
-				},
-			})
-		}
-	}
-	payload := map[string]any{
-		"version":  StatementViewVersion,
-		"language": StatementLanguage,
-		"sources":  map[string]any{},
-		"a2ui":     messages,
-	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatalf("marshal view: %v", err)
-	}
-	return raw
-}
 
 func TestCandidateBlocksConfirmedCalculationFailures(t *testing.T) {
 	cases := []struct {
@@ -159,7 +122,7 @@ func TestCandidateBlocksConfirmedCalculationFailures(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			raw := makeStatementViewJSON(t, tc.statements)
+			raw := statementCandidate(t, "{}", tc.statements)
 			err := ValidateCandidate(context.Background(), raw)
 			if err == nil {
 				t.Fatalf("ValidateCandidate accepted invalid calculation")
@@ -265,7 +228,7 @@ func TestCandidateAllowsBenignNullsOptionalsUntakenBranchesWarningsAndNonCalcFau
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			raw := makeStatementViewJSON(t, tc.statements)
+			raw := statementCandidate(t, "{}", tc.statements)
 			if _, err := CheckCandidate(context.Background(), raw); err != nil {
 				t.Fatalf("CheckCandidate unexpectedly rejected %s: %v", tc.name, err)
 			}
@@ -279,20 +242,20 @@ func TestPartialUpdateDoesNotBlockOnUntouchedHistoricalCalcFault(t *testing.T) {
 		`broken_calc = Card([Text(@Convert(10, "km", "kg"))])`,
 		`notes = Card([Text("Old notes")])`,
 	}
-	baseRaw := makeStatementViewJSON(t, baseBatch)
+	baseRaw := statementCandidate(t, "{}", baseBatch)
 	base, err := readStatementBase(string(baseRaw), []string{"notes"})
 	if err != nil {
 		t.Fatalf("readStatementBase: %v", err)
 	}
 
-	unrelatedUpdate := makeStatementViewJSON(t, baseBatch, []string{
+	unrelatedUpdate := statementCandidate(t, "{}", baseBatch, []string{
 		`notes = Card([Text("Updated notes")])`,
 	})
 	if _, err := checkCandidate(context.Background(), unrelatedUpdate, base); err != nil {
 		t.Fatalf("unrelated edit was blocked by untouched historical fault: %v", err)
 	}
 
-	introducingNewFault := makeStatementViewJSON(t, baseBatch, []string{
+	introducingNewFault := statementCandidate(t, "{}", baseBatch, []string{
 		`notes = Card([Text(@Format("bad"))])`,
 	})
 	if _, err := checkCandidate(context.Background(), introducingNewFault, base); err == nil {
@@ -303,7 +266,7 @@ func TestPartialUpdateDoesNotBlockOnUntouchedHistoricalCalcFault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readStatementBase broken_calc: %v", err)
 	}
-	stillBrokenUpdate := makeStatementViewJSON(t, baseBatch, []string{
+	stillBrokenUpdate := statementCandidate(t, "{}", baseBatch, []string{
 		`broken_calc = Card([Text(@Convert(20, "km", "kg"))])`,
 	})
 	if _, err := checkCandidate(context.Background(), stillBrokenUpdate, baseTouchBroken); err == nil {
@@ -315,12 +278,12 @@ func TestPartialUpdateDoesNotBlockOnUntouchedHistoricalCalcFault(t *testing.T) {
 		`root = Col([calc])`,
 		`calc = Card([Text(@Format($x))])`,
 	}
-	validBaseRaw := makeStatementViewJSON(t, validBaseBatch)
+	validBaseRaw := statementCandidate(t, "{}", validBaseBatch)
 	validBase, err := readStatementBase(string(validBaseRaw), []string{"$x"})
 	if err != nil {
 		t.Fatalf("readStatementBase validBase: %v", err)
 	}
-	breakingViaState := makeStatementViewJSON(t, validBaseBatch, []string{
+	breakingViaState := statementCandidate(t, "{}", validBaseBatch, []string{
 		`$x = "not-a-number"`,
 	})
 	if _, err := checkCandidate(context.Background(), breakingViaState, validBase); err == nil {

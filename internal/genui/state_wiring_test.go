@@ -13,7 +13,7 @@ import (
 
 func TestWiringDiagnosticsWriteOnlyAndSelfStyleState(t *testing.T) {
 	t.Run("write_only_bound_control_and_action_state", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$search = ""`,
 			`$clicks = 0`,
 			`$untouched = "idle"`,
@@ -46,7 +46,7 @@ func TestWiringDiagnosticsWriteOnlyAndSelfStyleState(t *testing.T) {
 	})
 
 	t.Run("write_only_constant_action_state", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$flag = false`,
 			`toggleBtn = Button("Enable", @Set($flag, true))`,
 			`root = Col([toggleBtn])`,
@@ -61,7 +61,7 @@ func TestWiringDiagnosticsWriteOnlyAndSelfStyleState(t *testing.T) {
 	})
 
 	t.Run("self_style_only_nav_state", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$section = "overview"`,
 			`navA = Button("Overview", @Set($section, "overview"), $section == "overview" ? "solid" : "outline")`,
 			`navB = Button("Pricing", @Set($section, "pricing"), $section == "pricing" ? "solid" : "outline")`,
@@ -81,7 +81,7 @@ func TestWiringDiagnosticsWriteOnlyAndSelfStyleState(t *testing.T) {
 	})
 
 	t.Run("content_read_and_set_rhs_read_produce_no_diagnostic", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$section = "overview"`,
 			`$seed = 10`,
 			`$copied = 0`,
@@ -100,7 +100,7 @@ func TestWiringDiagnosticsWriteOnlyAndSelfStyleState(t *testing.T) {
 	})
 
 	t.Run("self_referential_toggle_and_dead_vs_live_state_chains", func(t *testing.T) {
-		rawSelfToggle := buildStatementViewJSON(t, []string{
+		rawSelfToggle := statementCandidate(t, "{}", []string{
 			`$tags = ["x"]`,
 			`tagBtn = Button("Urgent", @Set($tags, @Toggle($tags, "x")), @Includes($tags, "x") ? "solid" : "ghost")`,
 			`root = Col([tagBtn, Text("Static")])`,
@@ -113,7 +113,7 @@ func TestWiringDiagnosticsWriteOnlyAndSelfStyleState(t *testing.T) {
 			t.Fatalf("expected self-style-only diagnostic for $tags, got %+v", report.Degraded)
 		}
 
-		rawLiveChain := buildStatementViewJSON(t, []string{
+		rawLiveChain := statementCandidate(t, "{}", []string{
 			`$draft = ""`,
 			`$items = []`,
 			`draftInput = Input($draft, "Draft")`,
@@ -128,7 +128,7 @@ func TestWiringDiagnosticsWriteOnlyAndSelfStyleState(t *testing.T) {
 			t.Fatalf("expected 0 diagnostics for live state chain, got %+v", report.Degraded)
 		}
 
-		rawDeadChain := buildStatementViewJSON(t, []string{
+		rawDeadChain := statementCandidate(t, "{}", []string{
 			`$draft = ""`,
 			`$items = []`,
 			`draftInput = Input($draft, "Draft")`,
@@ -151,7 +151,7 @@ func TestWiringDiagnosticsWriteOnlyAndSelfStyleState(t *testing.T) {
 	})
 
 	t.Run("pressable_background_self_style_only", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$tab = "a"`,
 			`tabA = Pressable([Text("Tab A")], @Set($tab, "a"), $tab == "a", 2, $tab == "a" ? "surface" : "transparent")`,
 			`root = Col([tabA, Text("Static")])`,
@@ -168,7 +168,7 @@ func TestWiringDiagnosticsWriteOnlyAndSelfStyleState(t *testing.T) {
 
 func TestWiringDiagnosticsConflictingSharedBindings(t *testing.T) {
 	t.Run("distinct_labeled_editable_fields_flagged", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$field = ""`,
 			`userInput = Input($field, "Username")`,
 			`depInput = Input($field, "Departure")`,
@@ -191,7 +191,7 @@ func TestWiringDiagnosticsConflictingSharedBindings(t *testing.T) {
 	})
 
 	t.Run("matching_unlabeled_and_slider_input_pairs_allowed", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$budget = 50`,
 			`$query = ""`,
 			`$note = ""`,
@@ -215,7 +215,7 @@ func TestWiringDiagnosticsConflictingSharedBindings(t *testing.T) {
 
 func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 	t.Run("orphan_component_flagged_but_data_helper_ignored", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`rows = [{name: "A"}, {name: "B"}]`,
 			`firstRow = @First(rows)`,
 			`unusedLabel = "helper"`,
@@ -236,7 +236,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 	})
 
 	t.Run("unresolved_identifier_with_and_without_state_hint", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$inboxMsgs = "3 unread"`,
 			`root = Col([inboxMsgs, totallyMissing, Text("ok")])`,
 		})
@@ -259,7 +259,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 	})
 
 	t.Run("vertical_flex_box_not_flagged_as_false_positive", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`vertFlex = Box([Text("Vert")], null, null, null, null, null, null, null, null, 1)`,
 			`horizFlex = Box([Text("Horiz")], null, null, null, null, null, null, null, null, 1)`,
 			`zeroFlex = Box([Text("Zero")], null, null, null, null, null, null, null, null, 0)`,
@@ -281,13 +281,13 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 			`title = Title("Old", "lg")`,
 			`root = Col([title, oldInput])`,
 		}
-		baseRaw := buildStatementViewJSON(t, baseBatch)
+		baseRaw := statementCandidate(t, "{}", baseBatch)
 		base, err := readStatementBase(string(baseRaw), []string{"title"})
 		if err != nil {
 			t.Fatalf("readStatementBase: %v", err)
 		}
 
-		cleanUpdate := buildStatementViewJSON(t, baseBatch, []string{`title = Title("New", "lg")`})
+		cleanUpdate := statementCandidate(t, "{}", baseBatch, []string{`title = Title("New", "lg")`})
 		report, err := validateStatementCandidateContext(context.Background(), cleanUpdate, base)
 		if err != nil {
 			t.Fatalf("validateStatementCandidate: %v", err)
@@ -296,7 +296,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 			t.Fatalf("expected untouched base wiring diagnostic filtered out, got %+v", report.Degraded)
 		}
 
-		badUpdate := buildStatementViewJSON(t, baseBatch, []string{`title = Button("Cond", $dead == "" ? @Set($dead, "x") : null)`})
+		badUpdate := statementCandidate(t, "{}", baseBatch, []string{`title = Button("Cond", $dead == "" ? @Set($dead, "x") : null)`})
 		report, err = validateStatementCandidateContext(context.Background(), badUpdate, base)
 		if err != nil {
 			t.Fatalf("validateStatementCandidate: %v", err)
@@ -314,7 +314,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 		for i := range 45 {
 			stmts = append(stmts, fmt.Sprintf(`orphan%d = Card([Text("O%d")])`, i, i))
 		}
-		raw := buildStatementViewJSON(t, stmts)
+		raw := statementCandidate(t, "{}", stmts)
 		report, err := CheckCandidate(context.Background(), raw)
 		if err != nil {
 			t.Fatalf("CheckCandidate: %v", err)
@@ -329,13 +329,13 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 			`legacyMissing = Text("" + nopeIdent)`,
 			`root = Col([Title("Old", "lg"), legacyMissing])`,
 		}
-		baseRaw := buildStatementViewJSON(t, baseBatch)
+		baseRaw := statementCandidate(t, "{}", baseBatch)
 		base, err := readStatementBase(string(baseRaw), []string{"root"})
 		if err != nil {
 			t.Fatalf("readStatementBase: %v", err)
 		}
 
-		updatedRoot := buildStatementViewJSON(t, baseBatch, []string{`root = Col([Title("New", "lg"), legacyMissing])`})
+		updatedRoot := statementCandidate(t, "{}", baseBatch, []string{`root = Col([Title("New", "lg"), legacyMissing])`})
 		report, err := validateStatementCandidateContext(context.Background(), updatedRoot, base)
 		if err != nil {
 			t.Fatalf("validateStatementCandidateContext(context.Background(), updatedRoot): %v", err)
@@ -344,7 +344,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 			t.Fatalf("untouched legacyMissing unresolved ref leaked onto root: %+v", report.Degraded)
 		}
 
-		newMissRoot := buildStatementViewJSON(t, baseBatch, []string{`root = Col([Title("New", "lg"), legacyMissing, Text("" + freshMiss)])`})
+		newMissRoot := statementCandidate(t, "{}", baseBatch, []string{`root = Col([Title("New", "lg"), legacyMissing, Text("" + freshMiss)])`})
 		report, err = validateStatementCandidateContext(context.Background(), newMissRoot, base)
 		if err != nil {
 			t.Fatalf("validateStatementCandidateContext(context.Background(), newMissRoot): %v", err)
@@ -361,7 +361,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 	})
 
 	t.Run("where_predicate_dynamic_null_rejected_and_guarded_passes", func(t *testing.T) {
-		badRaw := buildStatementViewJSON(t, []string{
+		badRaw := statementCandidate(t, "{}", []string{
 			`rows = [{note: "OK"}, {note: null}]`,
 			`filtered = @Where(rows, "r", @Lower(r.note) == "ok")`,
 			`root = Col([Text(@Count(filtered))])`,
@@ -369,7 +369,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 		_, err := validateStatementCandidateContext(context.Background(), badRaw, nil)
 		assertValidationCode(t, err, "FAILED_CALCULATION")
 
-		goodRaw := buildStatementViewJSON(t, []string{
+		goodRaw := statementCandidate(t, "{}", []string{
 			`rows = [{note: "OK"}, {note: null}]`,
 			`filtered = @Where(rows, "r", @Lower("" + r.note) == "ok")`,
 			`root = Col([Text(@Count(filtered))])`,
@@ -407,7 +407,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 		rootExpr.WriteString(", Text($v0)])")
 		stmts = append(stmts, rootExpr.String())
 
-		raw := buildStatementViewJSON(t, stmts)
+		raw := statementCandidate(t, "{}", stmts)
 		start := time.Now()
 		report, err := validateStatementCandidateContext(context.Background(), raw, nil)
 		if err != nil {
@@ -445,7 +445,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 		actExpr.WriteString(`])), Text($v0)])`)
 		stmts = append(stmts, actExpr.String())
 
-		raw := buildStatementViewJSON(t, stmts)
+		raw := statementCandidate(t, "{}", stmts)
 		report, err := validateStatementCandidateContext(context.Background(), raw, nil)
 		if err != nil {
 			t.Fatalf("general wiring budget exhaustion must not fail-closed with INVALID_ACTION, got: %v", err)
@@ -458,7 +458,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 
 		stmtsWithBadAction := append([]string(nil), stmts[:len(stmts)-1]...)
 		stmtsWithBadAction = append(stmtsWithBadAction, strings.Replace(stmts[len(stmts)-1], `Text($v0)])`, `Button("Bad", @Toggle(["a"], "a")), Text($v0)])`, 1))
-		badRaw := buildStatementViewJSON(t, stmtsWithBadAction)
+		badRaw := statementCandidate(t, "{}", stmtsWithBadAction)
 		_, badErr := validateStatementCandidateContext(context.Background(), badRaw, nil)
 		assertValidationCode(t, badErr, "INVALID_ACTION")
 	})
@@ -466,7 +466,7 @@ func TestWiringDiagnosticsOrphansUnresolvedAndVerticalFlex(t *testing.T) {
 
 func TestWiringDiagnosticsExemptionsAndHardGates(t *testing.T) {
 	t.Run("bound_in_submitted_form_exempt_from_write_only_state", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$name = ""`,
 			`$email = ""`,
 			`$submitted = false`,
@@ -486,7 +486,7 @@ func TestWiringDiagnosticsExemptionsAndHardGates(t *testing.T) {
 	})
 
 	t.Run("constructive_wording_never_advises_removing_interactive_state", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$q = ""`,
 			`$tab = "a"`,
 			`search = Input($q, "Search")`,
@@ -522,7 +522,7 @@ func TestWiringDiagnosticsExemptionsAndHardGates(t *testing.T) {
 	})
 
 	t.Run("action_hazards_toggle_inversion_and_post_mutate_count_plus_one", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$pins = ["a"]`,
 			`$notice = ""`,
 			`$items = ["x"]`,
@@ -546,7 +546,7 @@ func TestWiringDiagnosticsExemptionsAndHardGates(t *testing.T) {
 	})
 
 	t.Run("unruled_submit_form_diagnosed_and_ruled_form_clean", func(t *testing.T) {
-		unruled := buildStatementViewJSON(t, []string{
+		unruled := statementCandidate(t, "{}", []string{
 			`$title = ""`,
 			`$saved = false`,
 			`entryForm = Form([Input($title, "Title"), Button("Save", @Submit(@Set($saved, true)))])`,
@@ -563,7 +563,7 @@ func TestWiringDiagnosticsExemptionsAndHardGates(t *testing.T) {
 			t.Fatalf("expected UnruledSubmitForms diagnostic, got %+v", rep.Degraded)
 		}
 
-		ruled := buildStatementViewJSON(t, []string{
+		ruled := statementCandidate(t, "{}", []string{
 			`$title = ""`,
 			`$saved = false`,
 			`entryForm = Form([Input($title, "Title", null, null, {required: true}), Button("Save", @Submit(@Set($saved, true)))])`,
@@ -579,7 +579,7 @@ func TestWiringDiagnosticsExemptionsAndHardGates(t *testing.T) {
 	})
 
 	t.Run("conditional_null_action_and_unknown_component_diagnosed", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$ready = true`,
 			`$count = 0`,
 			`saveBtn = Button("Save", $ready ? @Set($count, $count + 1) : null)`,
@@ -625,7 +625,7 @@ func TestWiringDiagnosticsExemptionsAndHardGates(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				raw := buildStatementViewJSON(t, tc.stmts)
+				raw := statementCandidate(t, "{}", tc.stmts)
 				rep, err := validateStatementCandidateContext(context.Background(), raw, nil)
 				assertValidationCode(t, err, "INVALID_SYNTAX")
 				if rep.SyntaxIssueCount == 0 {
@@ -655,7 +655,7 @@ func TestWiringDiagnosticsExemptionsAndHardGates(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				raw := buildStatementViewJSON(t, tc.stmts)
+				raw := statementCandidate(t, "{}", tc.stmts)
 				_, err := validateStatementCandidateContext(context.Background(), raw, nil)
 				assertValidationCode(t, err, "EMPTY_VIEW")
 			})
@@ -665,7 +665,7 @@ func TestWiringDiagnosticsExemptionsAndHardGates(t *testing.T) {
 
 func TestWiringWriteOnlyZeroFPRefinements(t *testing.T) {
 	t.Run("line_through_checkbox_exempt_standalone_and_with_reset", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$step1 = false`,
 			`$step2 = false`,
 			`c1 = Checkbox($step1, "Pack passport", lineThrough: true)`,
@@ -683,7 +683,7 @@ func TestWiringWriteOnlyZeroFPRefinements(t *testing.T) {
 	})
 
 	t.Run("line_through_checkbox_written_by_set_still_flagged", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$done = false`,
 			`root = Col([Checkbox($done, "Task", lineThrough: true), Button("Mark", @Set($done, true))])`,
 		})
@@ -700,7 +700,7 @@ func TestWiringWriteOnlyZeroFPRefinements(t *testing.T) {
 	})
 
 	t.Run("non_line_through_standalone_checkbox_still_flagged", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$opt = false`,
 			`root = Col([Checkbox($opt, "Enable option"), Text("Static")])`,
 		})
@@ -717,7 +717,7 @@ func TestWiringWriteOnlyZeroFPRefinements(t *testing.T) {
 	})
 
 	t.Run("non_search_unruled_textarea_and_note_fields_cleared_by_action_exempt", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$scratch = ""`,
 			`$note = ""`,
 			`$memo = ""`,
@@ -737,7 +737,7 @@ func TestWiringWriteOnlyZeroFPRefinements(t *testing.T) {
 	})
 
 	t.Run("search_and_filter_inputs_and_dead_choice_controls_still_flagged", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$q1 = ""`,
 			`$q2 = ""`,
 			`$cat = "all"`,
@@ -765,7 +765,7 @@ func TestWiringWriteOnlyZeroFPRefinements(t *testing.T) {
 
 func TestWiringSearchDeadFormAndCheckboxExemptions(t *testing.T) {
 	t.Run("expanded_search_labels_cjk_and_var_names_flagged", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$a = ""`,
 			`$b = ""`,
 			`$c = ""`,
@@ -806,7 +806,7 @@ func TestWiringSearchDeadFormAndCheckboxExemptions(t *testing.T) {
 	})
 
 	t.Run("dead_unsubmitted_form_and_ruled_inputs_flagged", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$name = ""`,
 			`$bio = ""`,
 			`$start = ""`,
@@ -835,7 +835,7 @@ func TestWiringSearchDeadFormAndCheckboxExemptions(t *testing.T) {
 	})
 
 	t.Run("template_checkbox_line_through_in_hidden_branch_exempt", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`$tab = "a"`,
 			`$step1 = false`,
 			`$step2 = false`,

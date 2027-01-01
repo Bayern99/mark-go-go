@@ -10,33 +10,9 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genui"
 )
 
-func buildStatementCandidate(t *testing.T, statements ...string) []byte {
-	t.Helper()
-	payload := map[string]any{
-		"version":  genui.StatementViewVersion,
-		"language": genui.StatementLanguage,
-		"sources":  map[string]any{},
-		"a2ui": []map[string]any{
-			{
-				"version": genui.TargetA2UIVersion,
-				"createSurface": map[string]any{
-					"surfaceId":  "view",
-					"catalogId":  genui.StatementCatalogID,
-					"components": statements,
-				},
-			},
-		},
-	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatalf("marshal candidate: %v", err)
-	}
-	return raw
-}
-
 func checkCandidateReport(t *testing.T, statements ...string) genui.CandidateReport {
 	t.Helper()
-	raw := buildStatementCandidate(t, statements...)
+	raw := statementViewJSON(t, statements)
 	report, err := genui.CheckCandidate(context.Background(), raw)
 	if err != nil {
 		t.Fatalf("CheckCandidate failed unexpectedly: %v", err)

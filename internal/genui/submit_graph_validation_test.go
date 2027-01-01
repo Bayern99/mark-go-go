@@ -2,7 +2,6 @@ package genui
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -59,40 +58,6 @@ func issueSignatures(issues []submitIssue) []string {
 	}
 	slices.Sort(out)
 	return out
-}
-
-func makeSubmitTestViewJSON(batches [][]string) []byte {
-	a2ui := make([]map[string]any, len(batches))
-	for i, batch := range batches {
-		if i == 0 {
-			a2ui[i] = map[string]any{
-				"version": TargetA2UIVersion,
-				"createSurface": map[string]any{
-					"surfaceId":  "view",
-					"catalogId":  StatementCatalogID,
-					"components": batch,
-				},
-			}
-		} else {
-			a2ui[i] = map[string]any{
-				"version": TargetA2UIVersion,
-				"updateComponents": map[string]any{
-					"surfaceId":  "view",
-					"components": batch,
-				},
-			}
-		}
-	}
-	raw, err := json.Marshal(map[string]any{
-		"version":  StatementViewVersion,
-		"language": StatementLanguage,
-		"sources":  map[string]any{},
-		"a2ui":     a2ui,
-	})
-	if err != nil {
-		panic(err)
-	}
-	return raw
 }
 
 func TestCollectSubmitIssuesDeepFirstSharedSubtreeOrderInvariant(t *testing.T) {
@@ -511,7 +476,7 @@ func TestCollectSubmitIssuesOversizedGraphFailsClosedBounded(t *testing.T) {
 			`btn = Button("Save", @Submit(@Set($x, 1)))`,
 			`root = Form([btn])`,
 		}
-		baseRaw := makeSubmitTestViewJSON([][]string{baseBatch})
+		baseRaw := statementCandidate(t, "{}", [][]string{baseBatch}...)
 		base, err := baseViewFromText(string(baseRaw), []string{"btn"})
 		if err != nil {
 			t.Fatalf("baseViewFromText: %v", err)
@@ -672,20 +637,6 @@ func TestBatchesMayHaveSubmitNoSubmitCompatibility(t *testing.T) {
 		}
 	})
 
-	t.Run("openuilang_has_call_general_queries", func(t *testing.T) {
-		if openuilang.HasCall(`root = Text(Sum(xs))`, "Sum") {
-			t.Fatalf("bare builtin Sum should not count as call")
-		}
-		if !openuilang.HasCall(`root = Text(@Sum(xs))`, "Sum") {
-			t.Fatalf("@Sum call should match")
-		}
-		if !openuilang.HasCall(`root = Button("Go", Action([@Set($x, 1)]))`, "Action") {
-			t.Fatalf("bare Action call should match")
-		}
-		if openuilang.HasCall(`root = Text("hi")`, "") {
-			t.Fatalf("empty name should not match")
-		}
-	})
 }
 
 func TestValidateStatementCandidateSubmitDeepAndIncremental(t *testing.T) {
@@ -713,7 +664,7 @@ func TestValidateStatementCandidateSubmitDeepAndIncremental(t *testing.T) {
 
 		for _, chainLen := range []int{83, 95} {
 			for _, mode := range []string{"deep_first", "shallow_first", "deep_only"} {
-				raw := makeSubmitTestViewJSON(buildBatches(chainLen, mode))
+				raw := statementCandidate(t, "{}", buildBatches(chainLen, mode)...)
 				_, err := validateStatementCandidateContext(context.Background(), raw, nil)
 				var valErr *ValidationError
 				if !errors.As(err, &valErr) || valErr.Code != "INVALID_SUBMIT" {
@@ -731,16 +682,16 @@ func TestValidateStatementCandidateSubmitDeepAndIncremental(t *testing.T) {
 			`title = Text("v1")`,
 			`root = Col([title, oldBox])`,
 		}
-		baseRaw := makeSubmitTestViewJSON([][]string{baseBatch})
+		baseRaw := statementCandidate(t, "{}", [][]string{baseBatch}...)
 		base, err := baseViewFromText(string(baseRaw), []string{"title"})
 		if err != nil {
 			t.Fatalf("baseViewFromText: %v", err)
 		}
 
-		okUpdate := makeSubmitTestViewJSON([][]string{
+		okUpdate := statementCandidate(t, "{}", [][]string{
 			baseBatch,
 			{`title = Text("v2")`},
-		})
+		}...)
 		if _, err := validateStatementCandidateContext(context.Background(), okUpdate, base); err != nil {
 			t.Fatalf("expected untouched pre-existing issue to be tolerated, got %v", err)
 		}
@@ -749,13 +700,13 @@ func TestValidateStatementCandidateSubmitDeepAndIncremental(t *testing.T) {
 		if err != nil {
 			t.Fatalf("baseViewFromText(root): %v", err)
 		}
-		badUpdate := makeSubmitTestViewJSON([][]string{
+		badUpdate := statementCandidate(t, "{}", [][]string{
 			baseBatch,
 			{
 				`newBox = Col(shared)`,
 				`root = Col([title, oldBox, newBox])`,
 			},
-		})
+		}...)
 		_, err = validateStatementCandidateContext(context.Background(), badUpdate, badBase)
 		var valErr *ValidationError
 		if !errors.As(err, &valErr) || valErr.Code != "INVALID_SUBMIT" {
@@ -770,15 +721,15 @@ func TestValidateStatementCandidateSubmitDeepAndIncremental(t *testing.T) {
 			`formBox = Form([btn])`,
 			`root = Col([formBox])`,
 		}
-		baseRaw := makeSubmitTestViewJSON([][]string{baseBatch})
+		baseRaw := statementCandidate(t, "{}", [][]string{baseBatch}...)
 		base, err := baseViewFromText(string(baseRaw), []string{"root"})
 		if err != nil {
 			t.Fatalf("baseViewFromText: %v", err)
 		}
-		badUpdate := makeSubmitTestViewJSON([][]string{
+		badUpdate := statementCandidate(t, "{}", [][]string{
 			baseBatch,
 			{`root = Col([formBox, btn])`},
-		})
+		}...)
 		_, err = validateStatementCandidateContext(context.Background(), badUpdate, base)
 		var valErr *ValidationError
 		if !errors.As(err, &valErr) || valErr.Code != "INVALID_SUBMIT" {

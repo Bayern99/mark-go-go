@@ -15,44 +15,8 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 )
 
-func testStatementCandidate(t *testing.T, batches [][]string) []byte {
-	t.Helper()
-	msgs := make([]map[string]any, len(batches))
-	for i, batch := range batches {
-		if i == 0 {
-			msgs[i] = map[string]any{
-				"version": TargetA2UIVersion,
-				"createSurface": map[string]any{
-					"surfaceId":  "view",
-					"catalogId":  StatementCatalogID,
-					"components": batch,
-				},
-			}
-		} else {
-			msgs[i] = map[string]any{
-				"version": TargetA2UIVersion,
-				"updateComponents": map[string]any{
-					"surfaceId":  "view",
-					"components": batch,
-				},
-			}
-		}
-	}
-	data, err := json.Marshal(map[string]any{
-		"version":     StatementViewVersion,
-		"language":    StatementLanguage,
-		"generatedAt": "2026-01-01T00:00:00Z",
-		"sources":     map[string]any{"s1": map[string]any{"heading": "Overview", "occurrence": 1}},
-		"a2ui":        msgs,
-	})
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	return data
-}
-
 func TestCandidateStateLintAndRuntimeWarnings(t *testing.T) {
-	valid := testStatementCandidate(t, [][]string{{
+	valid := statementCandidate(t, `{"s1":{"heading":"Overview","occurrence":1}}`, [][]string{{
 		"root = Col([summary, card])",
 		"$price = 12.5",
 		"$qty = 2",
@@ -61,7 +25,7 @@ func TestCandidateStateLintAndRuntimeWarnings(t *testing.T) {
 		"total = $price * $qty + $delta",
 		"summary = Source([\"s1\"], [Text(\"Quote \\\"ok\\\" $fake = $price + 1: \" + total)])",
 		"card = Card([Slider($qty, 1, 10, 1, \"Qty\")])",
-	}})
+	}}...)
 	if _, err := CheckCandidate(context.Background(), valid); err != nil {
 		t.Fatalf("valid candidate failed: %v", err)
 	}
@@ -70,7 +34,7 @@ func TestCandidateStateLintAndRuntimeWarnings(t *testing.T) {
 	for i := 0; i < 21; i++ {
 		large = append(large, fmt.Sprintf("s%d = Text(\"item %d\")", i, i))
 	}
-	err := ValidateCandidate(context.Background(), testStatementCandidate(t, [][]string{large}))
+	err := ValidateCandidate(context.Background(), statementCandidate(t, `{"s1":{"heading":"Overview","occurrence":1}}`, [][]string{large}...))
 	if err == nil || !strings.Contains(err.Error(), "/a2ui/0/createSurface/components/2") || !strings.Contains(err.Error(), "$frozen") || !strings.Contains(err.Error(), "frozen = ...") {
 		t.Fatalf("expected located hard failure bypassing fault floor, got: %v", err)
 	}
@@ -79,35 +43,35 @@ func TestCandidateStateLintAndRuntimeWarnings(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		manyBad = append(manyBad, fmt.Sprintf("$x%d = $a + %d", i, i))
 	}
-	manyErr := ValidateCandidate(context.Background(), testStatementCandidate(t, [][]string{manyBad}))
+	manyErr := ValidateCandidate(context.Background(), statementCandidate(t, `{"s1":{"heading":"Overview","occurrence":1}}`, [][]string{manyBad}...))
 	if manyErr == nil || !utf8.ValidString(manyErr.Error()) || !strings.Contains(manyErr.Error(), "+9 more:") || strings.Contains(manyErr.Error(), "$x5") {
 		t.Fatalf("expected bounded multi-error summary, got: %v", manyErr)
 	}
 
-	directMulti := testStatementCandidate(t, [][]string{
+	directMulti := statementCandidate(t, `{"s1":{"heading":"Overview","occurrence":1}}`, [][]string{
 		{"root = Col([card])", "$a = 1", "$frozen = $a + 1", "card = Text($frozen)"},
 		{"card = Text(\"updated\")"},
-	})
+	}...)
 	if err := ValidateCandidate(context.Background(), directMulti); err == nil || !strings.Contains(err.Error(), "/a2ui/0/createSurface/components/2") {
 		t.Fatalf("direct ValidateCandidate must reject untouched batch-0 invalid: %v", err)
 	}
-	if err := ValidateCandidate(context.Background(), testStatementCandidate(t, [][]string{
+	if err := ValidateCandidate(context.Background(), statementCandidate(t, `{"s1":{"heading":"Overview","occurrence":1}}`, [][]string{
 		{"root = Col([card])", "$a = 1", "$frozen = $a + 1", "card = Text($a)"},
 		{"$frozen = null"},
-	})); err != nil {
+	}...)); err != nil {
 		t.Fatalf("null deletion override should pass: %v", err)
 	}
-	if err := ValidateCandidate(context.Background(), testStatementCandidate(t, [][]string{
+	if err := ValidateCandidate(context.Background(), statementCandidate(t, `{"s1":{"heading":"Overview","occurrence":1}}`, [][]string{
 		{"root = Col([Text($x)])", "$x = 1"},
 		{"$x = +5"},
-	})); err == nil || !strings.Contains(err.Error(), "/a2ui/1/updateComponents/components/0") {
+	}...)); err == nil || !strings.Contains(err.Error(), "/a2ui/1/updateComponents/components/0") {
 		t.Fatalf("expected +5 in update batch to fail at batch 1: %v", err)
 	}
-	if err := ValidateCandidate(context.Background(), testStatementCandidate(t, [][]string{{"root = Col([Text($x)])", "$x = [1, 2"}})); err == nil {
+	if err := ValidateCandidate(context.Background(), statementCandidate(t, `{"s1":{"heading":"Overview","occurrence":1}}`, [][]string{{"root = Col([Text($x)])", "$x = [1, 2"}}...)); err == nil {
 		t.Fatal("expected unclosed array literal to fail")
 	}
 
-	legacy := testStatementCandidate(t, [][]string{{"root = Col([Text($legacy)])", "$a = 1", "$legacy = $a + 1"}})
+	legacy := statementCandidate(t, `{"s1":{"heading":"Overview","occurrence":1}}`, [][]string{{"root = Col([Text($legacy)])", "$a = 1", "$legacy = $a + 1"}}...)
 	if err := ValidateStoredView(legacy); err != nil {
 		t.Fatalf("ValidateStoredView must accept legacy view: %v", err)
 	}
@@ -219,12 +183,12 @@ func TestOrchestratorStateLintAndCustomValidate(t *testing.T) {
 	t.Run("partial update trusts identical prefix, rejects new invalid or tampered prefix", func(t *testing.T) {
 		dir := t.TempDir()
 		viewPath := filepath.Join(dir, ".doc.md.genui.json")
-		legacy := testStatementCandidate(t, [][]string{{
+		legacy := statementCandidate(t, `{"s1":{"heading":"Overview","occurrence":1}}`, [][]string{{
 			"root = Col([card])",
 			"$a = 1",
 			"$legacy = $a + 1",
 			"card = Source([\"s1\"], [Text(\"old \" + $legacy)])",
-		}})
+		}}...)
 		if err := os.WriteFile(viewPath, legacy, 0o644); err != nil {
 			t.Fatalf("write legacy: %v", err)
 		}
@@ -257,10 +221,10 @@ func TestOrchestratorStateLintAndCustomValidate(t *testing.T) {
 		if err != nil {
 			t.Fatalf("baseViewFromText: %v", err)
 		}
-		tampered := testStatementCandidate(t, [][]string{
+		tampered := statementCandidate(t, `{"s1":{"heading":"Overview","occurrence":1}}`, [][]string{
 			{"root = Col([card])", "$a = 1", "$injected = $a + 9", "card = Source([\"s1\"], [Text($injected)])"},
 			{"card = Source([\"s1\"], [Text(\"new\")])"},
-		})
+		}...)
 		if _, err := validateStatementCandidateContext(context.Background(), tampered, base); err == nil || !strings.Contains(err.Error(), "$injected") {
 			t.Fatalf("tampered historical prefix must not be exempted: %v", err)
 		}

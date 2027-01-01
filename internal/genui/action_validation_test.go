@@ -220,7 +220,7 @@ func TestControlActionValidationRejectsBrokenActions(t *testing.T) {
 
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {
-			raw := buildStatementViewJSON(t, tc.stmts)
+			raw := statementCandidate(t, "{}", tc.stmts)
 			_, err := validateStatementCandidateContext(context.Background(), raw, nil)
 			assertValidationCode(t, err, "INVALID_ACTION")
 			if !strings.Contains(err.Error(), tc.wantSubstr) {
@@ -277,7 +277,7 @@ func TestControlActionValidationAllowsLegitimateAndDiagnosesToAssistant(t *testi
 
 	for _, tc := range validCases {
 		t.Run(tc.name, func(t *testing.T) {
-			raw := buildStatementViewJSON(t, tc.stmts)
+			raw := statementCandidate(t, "{}", tc.stmts)
 			report, err := CheckCandidate(context.Background(), raw)
 			if err != nil {
 				t.Fatalf("expected valid candidate, got error: %v", err)
@@ -290,7 +290,7 @@ func TestControlActionValidationAllowsLegitimateAndDiagnosesToAssistant(t *testi
 
 	t.Run("conditional_null_action_allowed_with_diagnostic", func(t *testing.T) {
 		for _, flagVal := range []string{"true", "false"} {
-			raw := buildStatementViewJSON(t, []string{
+			raw := statementCandidate(t, "{}", []string{
 				`$flag = ` + flagVal,
 				`$count = 0`,
 				`root = Col([Button("Inc", $flag ? @Set($count, $count + 1) : null), Text($count)])`,
@@ -309,7 +309,7 @@ func TestControlActionValidationAllowsLegitimateAndDiagnosesToAssistant(t *testi
 	})
 
 	t.Run("to_assistant_produces_diagnostic_not_rejection", func(t *testing.T) {
-		raw := buildStatementViewJSON(t, []string{
+		raw := statementCandidate(t, "{}", []string{
 			`askBtn = Button("Ask", @ToAssistant("Help me"))`,
 			`askIcon = IconButton("sparkles", @ToAssistant("Assist"), "Assist")`,
 			`askTile = Pressable([Text("Tap")], Action([@ToAssistant("More")]))`,
@@ -344,18 +344,18 @@ func TestControlActionValidationIncrementalBaseCompatibility(t *testing.T) {
 		`legacyBad = Button("Legacy", @Toggle($tags, "a"))`,
 		`root = Col([title, legacyBad, Text($tags)])`,
 	}
-	baseRaw := buildStatementViewJSON(t, baseBatch)
+	baseRaw := statementCandidate(t, "{}", baseBatch)
 	base, err := readStatementBase(string(baseRaw), []string{"title"})
 	if err != nil {
 		t.Fatalf("readStatementBase: %v", err)
 	}
 
-	okUpdate := buildStatementViewJSON(t, baseBatch, []string{`title = Title("New", "lg")`})
+	okUpdate := statementCandidate(t, "{}", baseBatch, []string{`title = Title("New", "lg")`})
 	if _, err := validateStatementCandidateContext(context.Background(), okUpdate, base); err != nil {
 		t.Fatalf("unrelated update with untouched pre-existing bad action should pass, got: %v", err)
 	}
 
-	badUpdate := buildStatementViewJSON(t, baseBatch, []string{`title = Button("NewBad", @Append($tags, "b"))`})
+	badUpdate := statementCandidate(t, "{}", baseBatch, []string{`title = Button("NewBad", @Append($tags, "b"))`})
 	_, err = validateStatementCandidateContext(context.Background(), badUpdate, base)
 	assertValidationCode(t, err, "INVALID_ACTION")
 }
@@ -366,7 +366,7 @@ func TestControlActionValidationDAGAndBudgetFailClosed(t *testing.T) {
 			`s0 = Col([Button("Bare")])`,
 			`root = Col([s28])`,
 		}, doubling(28)...)
-		raw := buildStatementViewJSON(t, stmts)
+		raw := statementCandidate(t, "{}", stmts)
 		start := time.Now()
 		if _, err := validateStatementCandidateContext(context.Background(), raw, nil); err != nil {
 			t.Fatalf("shared valid DAG rejected: %v", err)
@@ -410,7 +410,7 @@ func TestControlActionValidationDAGAndBudgetFailClosed(t *testing.T) {
 			`btn = Button("Go", @Set($x, 1))`,
 			`root = Col([btn, Text($x)])`,
 		}
-		baseRaw := buildStatementViewJSON(t, baseBatch)
+		baseRaw := statementCandidate(t, "{}", baseBatch)
 		base, err := baseViewFromText(string(baseRaw), []string{"btn"})
 		if err != nil {
 			t.Fatalf("baseViewFromText: %v", err)

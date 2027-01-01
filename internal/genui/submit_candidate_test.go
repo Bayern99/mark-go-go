@@ -12,7 +12,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/genui"
 )
 
-func v3ViewJSON(t *testing.T, batches ...[]string) []byte {
+func statementViewJSON(t *testing.T, batches ...[]string) []byte {
 	t.Helper()
 	messages := make([]map[string]any, len(batches))
 	for i, batch := range batches {
@@ -88,7 +88,7 @@ func TestLocalSubmitCandidateValidation(t *testing.T) {
 
 	for _, tc := range validCases {
 		t.Run("valid/"+tc.name, func(t *testing.T) {
-			raw := v3ViewJSON(t, tc.statements)
+			raw := statementViewJSON(t, tc.statements)
 			if _, err := genui.CheckCandidate(context.Background(), raw); err != nil {
 				t.Fatalf("expected valid candidate, got error: %v", err)
 			}
@@ -174,7 +174,7 @@ func TestLocalSubmitCandidateValidation(t *testing.T) {
 
 	for _, tc := range invalidCases {
 		t.Run("invalid/"+tc.name, func(t *testing.T) {
-			raw := v3ViewJSON(t, tc.statements)
+			raw := statementViewJSON(t, tc.statements)
 			err := genui.ValidateCandidate(context.Background(), raw)
 			if err == nil {
 				t.Fatalf("expected validation error for %s", tc.name)
@@ -237,7 +237,7 @@ func updatePayloadJSON(t *testing.T, components []string) []byte {
 func TestLocalSubmitIncrementalUpdateValidation(t *testing.T) {
 	dir := t.TempDir()
 	viewPath := filepath.Join(dir, ".doc.md.genui.json")
-	base := v3ViewJSON(t, []string{
+	base := statementViewJSON(t, []string{
 		`$name = ""`,
 		`$saved = false`,
 		`title = Title("Base", "lg")`,

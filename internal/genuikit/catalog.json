@@ -2964,7 +2964,7 @@
   },
   "SegmentedControl": {
    "signature": "SegmentedControl(value: $binding<string>, options: Option[], block?: boolean)",
-   "description": "Short choices in a row (scrolls if narrow)"
+   "description": "Short choices in a row (wraps if narrow)"
   },
   "Slider": {
    "signature": "Slider(value: $binding<number>, min: number, max: number, step?: number, label?: string, unit?: string, marks?: {value: number, label: string}[])",

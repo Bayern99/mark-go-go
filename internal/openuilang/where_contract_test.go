@@ -301,7 +301,7 @@ func TestWhereNullAndNonListErrors(t *testing.T) {
 	}
 
 	const secret = "PRIVATE_SECRET_773311"
-	val, prog, runErrs, failures = evalFirstBox(t, lib, `root = Col([Box(@Where($items, "x", x > 0))])`, map[string]any{"$items": secret})
+	val, _, runErrs, failures = evalFirstBox(t, lib, `root = Col([Box(@Where($items, "x", x > 0))])`, map[string]any{"$items": secret})
 	if val != nil || len(runErrs) == 0 || len(failures) == 0 {
 		t.Fatalf("non-list should fail: val=%#v runErrs=%+v failures=%+v", val, runErrs, failures)
 	}

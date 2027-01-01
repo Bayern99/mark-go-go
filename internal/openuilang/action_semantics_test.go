@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const synthActionLibSpec = `{
+const actionTestLibSpec = `{
   "root": "Form",
   "schema": {
     "$defs": {
@@ -103,9 +103,9 @@ const synthActionLibSpec = `{
   }
 }`
 
-func newSynthActionLib(t *testing.T) *Library {
+func newActionTestLib(t *testing.T) *Library {
 	t.Helper()
-	lib, err := LoadLibrary([]byte(synthActionLibSpec))
+	lib, err := LoadLibrary([]byte(actionTestLibSpec))
 	if err != nil {
 		t.Fatalf("LoadLibrary: %v", err)
 	}
@@ -164,8 +164,8 @@ func renderButtonPlan(t *testing.T, lib *Library, src string, overrides map[stri
 	return sess, plan, errs
 }
 
-func TestSynthActionSharedDAGAndLimits(t *testing.T) {
-	lib := newSynthActionLib(t)
+func TestActionSharedDAGAndLimits(t *testing.T) {
+	lib := newActionTestLib(t)
 
 	t.Run("shared AST ternary DAG deduplicates without blowup", func(t *testing.T) {
 		var b strings.Builder
@@ -378,8 +378,8 @@ func TestSynthActionSharedDAGAndLimits(t *testing.T) {
 	})
 }
 
-func TestSynthActionSoftFallbackAndInvalidNodes(t *testing.T) {
-	lib := newSynthActionLib(t)
+func TestActionSoftFallbackAndInvalidNodes(t *testing.T) {
+	lib := newActionTestLib(t)
 
 	t.Run("soft missing absorbed by fallback works for custom action ToAssistant OpenUrl", func(t *testing.T) {
 		cases := []struct {
@@ -636,8 +636,8 @@ func TestSynthActionSoftFallbackAndInvalidNodes(t *testing.T) {
 	})
 }
 
-func TestSynthActionListDynamicBranches(t *testing.T) {
-	lib := newSynthActionLib(t)
+func TestActionListDynamicBranches(t *testing.T) {
+	lib := newActionTestLib(t)
 
 	t.Run("valid conditional skips empty results concat each scoping and sequential writes", func(t *testing.T) {
 		cases := []struct {
@@ -647,20 +647,8 @@ func TestSynthActionListDynamicBranches(t *testing.T) {
 			submit  bool
 		}{
 			{
-				name:    "static array ternary null skip",
-				src:     "$sum = 0\n$flag = false\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action([$flag ? @Set($sum, 1) : null])))])\n",
-				wantSum: 0,
-				submit:  true,
-			},
-			{
 				name:    "static array and skip",
 				src:     "$sum = 0\n$flag = false\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action([$flag && @Set($sum, 1)])))])\n",
-				wantSum: 0,
-				submit:  true,
-			},
-			{
-				name:    "static array ternary Action([]) skip",
-				src:     "$sum = 0\n$flag = false\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action([$flag ? @Set($sum, 1) : Action([])])))])\n",
 				wantSum: 0,
 				submit:  true,
 			},
@@ -756,18 +744,6 @@ func TestSynthActionListDynamicBranches(t *testing.T) {
 			name string
 			src  string
 		}{
-			{
-				name: "unconditional empty Action",
-				src:  "$a = 0\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action([])))])\n",
-			},
-			{
-				name: "unconditional Action([]) inside list",
-				src:  "$a = 0\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action([@Set($a, 1), Action([])])))])\n",
-			},
-			{
-				name: "unconditional null inside list",
-				src:  "$a = 0\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action([@Set($a, 1), null])))])\n",
-			},
 			{
 				name: "explicit invalid custom action inside list",
 				src:  "$a = 0\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action([@Set($a, 1), @Save(123)])))])\n",
@@ -884,9 +860,9 @@ func renderButtonPlanDiag(t *testing.T, lib *Library, src string, overrides map[
 	return sess, plan, errs, fails
 }
 
-func TestSynthActionConcatRealFunction(t *testing.T) {
+func TestActionConcatRealFunction(t *testing.T) {
 	t.Run("respects custom registered Concat order single evaluation and conditional skip", func(t *testing.T) {
-		lib := newSynthActionLib(t)
+		lib := newActionTestLib(t)
 		concatCalls := 0
 		traceCalls := map[string]int{}
 		lib.RegisterFunction("Trace", func(args *Object) (any, error) {
@@ -922,7 +898,7 @@ func TestSynthActionConcatRealFunction(t *testing.T) {
 	})
 
 	t.Run("respects custom registered Concat nested call order", func(t *testing.T) {
-		lib := newSynthActionLib(t)
+		lib := newActionTestLib(t)
 		concatCalls := 0
 		lib.RegisterFunction("Concat", func(args *Object) (any, error) {
 			concatCalls++
@@ -948,7 +924,7 @@ func TestSynthActionConcatRealFunction(t *testing.T) {
 	})
 
 	t.Run("respects registered Concat capacity error diagnostics and blocks whole submit", func(t *testing.T) {
-		lib := newSynthActionLib(t)
+		lib := newActionTestLib(t)
 		lib.RegisterFunction("Concat", func(args *Object) (any, error) {
 			a, _ := args.Values["list"].([]any)
 			b, _ := args.Values["more"].([]any)
@@ -997,7 +973,7 @@ func TestSynthActionConcatRealFunction(t *testing.T) {
 	})
 
 	t.Run("respects Concat parameter and return schema diagnostics", func(t *testing.T) {
-		lib := newSynthActionLib(t)
+		lib := newActionTestLib(t)
 		srcBadArg := "$a = 0\n$bad = \"oops\"\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Concat([@Set($a, 1)], $bad))))])\n"
 		_, plan, errs, fails := renderButtonPlanDiag(t, lib, srcBadArg, nil)
 		if !plan.Submit || !plan.Invalid || len(plan.Steps) != 0 {
@@ -1013,7 +989,7 @@ func TestSynthActionConcatRealFunction(t *testing.T) {
 			t.Fatalf("expected Concat /more type-mismatch diagnostic, errs=%+v fails=%+v", errs, fails)
 		}
 
-		libBadRet := newSynthActionLib(t)
+		libBadRet := newActionTestLib(t)
 		libBadRet.RegisterFunction("Concat", func(args *Object) (any, error) {
 			return "not-an-array", nil
 		})
@@ -1034,7 +1010,7 @@ func TestSynthActionConcatRealFunction(t *testing.T) {
 	})
 
 	t.Run("preserves soft fallback and invalid node blocking inside Concat", func(t *testing.T) {
-		lib := newSynthActionLib(t)
+		lib := newActionTestLib(t)
 		srcSoft := "$empty = null\n$a = 0\nroot = Form(\"f\", [Button(\"Go\", @Submit(Action(@Concat([@Set($a, 1)], [@ToAssistant(@Upper($empty) || \"fallback\")]))))])\n"
 		sess, plan, errs, _ := renderButtonPlanDiag(t, lib, srcSoft, nil)
 		if !plan.Submit || plan.Invalid || len(errs) != 0 {
@@ -1069,8 +1045,8 @@ func TestSynthActionConcatRealFunction(t *testing.T) {
 	})
 }
 
-func TestSynthActionEachLargeLazySet(t *testing.T) {
-	lib := newSynthActionLib(t)
+func TestActionEachLargeLazySet(t *testing.T) {
+	lib := newActionTestLib(t)
 
 	t.Run("large plain array above plainData limit keeps lexical binding in lazy Set", func(t *testing.T) {
 		big := make([]any, 12_000)

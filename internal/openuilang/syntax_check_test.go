@@ -170,8 +170,7 @@ root = Col(@Each(items, "p", portrait(p)))`
 				t.Fatalf("%q: expected syntax issue", src)
 			}
 			for _, iss := range issues {
-				if strings.Contains(iss.Token, "CONFIDENTIAL") || strings.Contains(iss.Message, "CONFIDENTIAL") ||
-					strings.Contains(iss.Token, "NEVER_LEAK") || strings.Contains(iss.Message, "NEVER_LEAK") {
+				if strings.Contains(iss.Token, secret) || strings.Contains(iss.Message, secret) {
 					t.Fatalf("syntax issue leaked string literal prose: %+v", iss)
 				}
 			}

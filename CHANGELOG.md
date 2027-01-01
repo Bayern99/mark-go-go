@@ -9,6 +9,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### 新增 · Added
+
+- **GenUI 表单提交校验**：新增 `@Submit(action)`，写入前先按最近一层 `Form` 的字段 `rules` 校验，任一字段无效时整组动作都不执行并显示字段错误；取消、返回、编辑、暂存和重置按钮仍用普通 `@Set`，不受影响。 GenUI adds `@Submit(action)`, which validates the nearest Form's field rules before any write and blocks the whole action on error, while cancel, back, edit, draft and reset buttons keep using plain `@Set`.
+- **GenUI 命名参数、模板与 `@Where`**：语句可按名字传可选参数（如 `Title("Plan", size: "xl")`），可定义不递归的小模板复用重复块，`@Where(list, "x", condition)` 按条件筛选列表，让表格、统计和图表共用同一份派生数据。 GenUI statements accept named optional arguments, non-recursive templates for repeated blocks, and `@Where(list, "x", condition)` so tables, totals and charts can share one derived dataset.
+
+### 改进 · Changed
+
+- **GenUI 生成校验与自动整理**：保存前检查语法、动作、提交作用域、状态默认值、计算失败和控件取值类型，能确定修法的机械问题（如裸状态名、明显的提交按钮）先在本地整理，需要模型时只带最相关的诊断重试一次。 GenUI validates syntax, actions, submit scope, state defaults, calculation failures and control value types before saving, tidies mechanical issues locally, and retries the model once with the most relevant diagnostics only when needed.
+- **GenUI 窄窗布局**：容器子项不再超出父容器，并排的弹性列在窄窗下自动上下排列，`SegmentedControl` 放不下时换成多行等宽网格，按钮工具行自动换行；720 pt 桌面宽度下 KPI 列保持并排。 GenUI narrow layouts keep children inside their containers, stack side-by-side flex columns, wrap SegmentedControl into an even grid and wrap button rows, while KPI columns stay side by side at 720 pt.
+- **GenUI 控件**：日期未选时显示未选择，滑杆读数与步长一致，动态输入框更新标签和必填标识时保留焦点与光标，表格在窄窗中可横向滚动且行内按钮可点。 GenUI controls show an unselected date as empty, keep slider readouts on step, preserve focus and caret when dynamic fields change labels, and keep wide tables scrollable with clickable row buttons.
+
+### 修复 · Fixes
+
+- **Popover 触发按钮带动作时弹层打不开**：触发按钮先执行自身动作再切换弹层；`@Submit` 校验未通过或按钮禁用时两者都不发生。 Popover trigger buttons with an action now run it and then toggle the popover; neither happens when the button is disabled or its `@Submit` validation fails.
+
 ## [26.1226.1] - 2026-12-26
 
 从本版起改用日期版本号（YY.MMDD.R），不再区分候选版与正式版。本版重点改进 GenUI 的来源定位、局部调整与阅读排版，升级 Preview 篇首高清题图、阅读列位置、等宽数字与字体，并修复多处启动与动态样式崩溃。 Starting with this release, Mark Go Go uses calendar versions (YY.MMDD.R) and ships every release as stable with no release candidates. This release focuses on GenUI source targeting, local refine and reading layout, upgrades Preview opening artwork, reading column offset, tabular figures and fonts, and fixes several launch and dynamic-style crashes.

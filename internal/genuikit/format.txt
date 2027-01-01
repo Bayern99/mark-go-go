@@ -52,7 +52,7 @@ gap/padding count 4-point steps. Icons: Phosphor or common lucide names, e.g. "m
 
 ## Actions
 
-Button, IconButton or Pressable takes an action or Action([a, b]); never disable a button via `cond ? act : null` (keep `action` non-null and pass `disabled: true`):
+Button, IconButton or Pressable takes an action or Action([a, b]); never disable a button via `cond ? act : null` (keep `action` non-null and pass `disabled: cond`):
 
 - @Set($name, value) updates a variable; @Reset($a, $b) restores defaults; @OpenUrl("https://...") opens a URL; @ToAssistant is unavailable in saved views.
 - Every create/edit/login/booking Form puts `rules` (e.g. `{required: true}`) on required fields and submits with @Submit(action) to validate before committing (blocks all steps on error); keep @Set/@Reset for editing, cancelling and resetting. In a Form, wrap every result-writing button in its own @Submit(action); use bare @Set only for cancel, back, edit, draft or reset buttons.

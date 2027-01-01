@@ -1819,7 +1819,7 @@
     }
    },
    "Random": {
-    "description": "Random in [min, max] (integer: true for whole number, max included); call inside @Set",
+    "description": "Random in [min, max); integer: true gives whole numbers including both min and max; call inside @Set",
     "params": {
      "type": "object",
      "properties": {
@@ -3074,7 +3074,7 @@
   },
   "Random": {
    "signature": "Random(min: number, max: number, integer?: boolean)",
-   "description": "Random in [min, max] (integer: true for whole number, max included); call inside @Set"
+   "description": "Random in [min, max); integer: true gives whole numbers including both min and max; call inside @Set"
   },
   "Clamp": {
    "signature": "Clamp(number: number, min: number, max: number)",

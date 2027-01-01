@@ -48,7 +48,7 @@ func TestFormatIncludesWhereActionWrappingCoherenceAndPreservesSyntaxRule5(t *te
 		`8. The loop variable of @Each or @Where exists only inside that call:`,
 		`- @Where(list, "name", condition): items of list where condition is true, with each item as name`,
 		`cond ? act : null`,
-		`disabled: true`,
+		`disabled: cond`,
 		`Every create/edit/login/booking Form puts ` + "`rules`" + ` (e.g. ` + "`{required: true}`" + `) on required fields and submits with @Submit(action)`,
 		`@Set($var, ...)`,
 		`wrap every result-writing button in its own @Submit(action)`,

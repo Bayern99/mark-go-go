@@ -920,10 +920,6 @@ func (r *Reading) captureSetTargets(plan *openuilang.ActionPlan) map[string]setT
 	return snap
 }
 
-func (r *Reading) clearActionInvalidations(plan *openuilang.ActionPlan) {
-	r.clearActionInvalidationsFrom(plan, nil)
-}
-
 func (r *Reading) clearActionInvalidationsFrom(plan *openuilang.ActionPlan, before map[string]setTargetSnapshot) {
 	if plan == nil {
 		return
@@ -1687,10 +1683,6 @@ func formatUnit(text, unit string) string {
 		return text + unit
 	}
 	return text + " " + unit
-}
-
-func measure(value float64, unit string) string {
-	return formatUnit(grouped(value), unit)
 }
 
 func (r *Reading) sliderSlot(slot *slotState, path string, at place, state *componentState) {

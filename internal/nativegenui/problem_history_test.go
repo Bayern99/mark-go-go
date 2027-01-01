@@ -9,6 +9,7 @@ import (
 
 	"github.com/Bayern99/mark-go-go/internal/genuikit"
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
+	"github.com/Bayern99/mark-go-go/internal/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,19 +25,6 @@ func syntheticStatementSurface(t *testing.T, lines ...string) *Surface {
 		t.Fatal("surface has nil tree")
 	}
 	return s
-}
-
-func assertWhiteboxCleanReactive(t *testing.T, tt *ui.Tester) {
-	t.Helper()
-	if got := tt.OwnedWrites(); len(got) != 0 {
-		t.Fatalf("unexpected owned signal writes: %v", got)
-	}
-	if got := tt.Untracked(); len(got) != 0 {
-		t.Fatalf("unexpected untracked reads: %v", got)
-	}
-	if got := tt.StaticEffects(); len(got) != 0 {
-		t.Fatalf("unexpected static effects: %v", got)
-	}
 }
 
 func TestProblemHistoryBoundedAcrossDynamicLabels(t *testing.T) {
@@ -67,7 +55,7 @@ func TestProblemHistoryBoundedAcrossDynamicLabels(t *testing.T) {
 		if got := len(reading.problemMeta); got != 2 {
 			t.Fatalf("len(reading.problemMeta) = %d, want 2", got)
 		}
-		assertWhiteboxCleanReactive(t, tt)
+		uitest.AssertReactiveClean(t, tt)
 	})
 
 	t.Run("anonymous unbound dynamic labels stay bounded", func(t *testing.T) {
@@ -153,7 +141,9 @@ func TestProblemValueScalarAndCompositeSemantics(t *testing.T) {
 	if problemValueOf(float64(0)) != problemValueOf(math.Copysign(0, -1)) {
 		t.Fatal("expected +0 and -0 to match")
 	}
-	if problemValueOf(math.NaN()) != problemValueOf(math.NaN()) {
+	nanA := problemValueOf(math.NaN())
+	nanB := problemValueOf(math.NaN())
+	if nanA != nanB {
 		t.Fatal("expected NaN to match NaN")
 	}
 
@@ -252,7 +242,7 @@ func TestCompositeAndScalarValidationHistory(t *testing.T) {
 		if !slices.Contains(tt.Texts(), "done:1") {
 			t.Fatalf("valid reset value should submit, got %q", strings.Join(tt.Texts(), " | "))
 		}
-		assertWhiteboxCleanReactive(t, tt)
+		uitest.AssertReactiveClean(t, tt)
 	})
 
 	t.Run("unbound nil string number and list transitions do not resurrect stale errors", func(t *testing.T) {
@@ -340,6 +330,6 @@ func TestCompositeAndScalarValidationHistory(t *testing.T) {
 		if !slices.Contains(tt.Texts(), "This field is required") || !slices.Contains(tt.Texts(), "done:0") {
 			t.Fatalf("empty list must still block submit after clear, got %q", strings.Join(tt.Texts(), " | "))
 		}
-		assertWhiteboxCleanReactive(t, tt)
+		uitest.AssertReactiveClean(t, tt)
 	})
 }

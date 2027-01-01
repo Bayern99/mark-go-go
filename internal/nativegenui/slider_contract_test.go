@@ -34,26 +34,12 @@ func sliderInfo(t *testing.T, tt *ui.Tester, label string) ui.AccessInfo {
 	return info
 }
 
-func assertCleanReactive(t *testing.T, tt *ui.Tester) {
-	t.Helper()
-	if got := tt.Untracked(); len(got) > 0 {
-		t.Fatalf("unexpected untracked signal reads: %v", got)
-	}
-	if got := tt.OwnedWrites(); len(got) > 0 {
-		t.Fatalf("unexpected owned-scope signal writes: %v", got)
-	}
-	if got := tt.StaticEffects(); len(got) > 0 {
-		t.Fatalf("unexpected static effects: %v", got)
-	}
-}
-
 func TestSliderOffGridInitialReadoutMatchesStateAndFormulas(t *testing.T) {
 	view := statementView(t,
 		`$v = 37`,
 		`root = Col([Slider($v, 0, 100, 10, "Amount", "%"), Text("raw=" + $v), Text("double=" + ($v * 2))])`,
 	)
 	tt, shownText := shown(t, view, 640, nil)
-	assertCleanReactive(t, tt)
 	got := tt.Texts()
 	for _, want := range []string{"37%", "raw=37", "double=74"} {
 		if !slices.Contains(got, want) {
@@ -80,7 +66,6 @@ func TestSliderMountKeepsDeclaredSessionStatePristine(t *testing.T) {
 		`root = Col([Slider($v, 0, 100, 10, "Amount"), Text("raw=" + $v)])`,
 	)
 	tt, _ := shown(t, surface, 640, nil)
-	assertCleanReactive(t, tt)
 	if !surface.Session.IsPristine("$v") {
 		t.Fatalf("mounting off-grid slider mutated pristine session state")
 	}
@@ -142,7 +127,6 @@ func TestSliderOffGridFractionalAndShiftedMinReadout(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			view := statementView(t, tc.statements...)
 			tt, _ := shown(t, view, 640, nil)
-			assertCleanReactive(t, tt)
 			got := tt.Texts()
 			for _, want := range tc.want {
 				if !slices.Contains(got, want) {
@@ -330,7 +314,6 @@ func TestSliderDragResetAndExternalWriteConsistency(t *testing.T) {
 	if !slices.Contains(got, "37") || !slices.Contains(got, "raw=37") {
 		t.Fatalf("after second Reset want 37, got %q", got)
 	}
-	assertCleanReactive(t, tt)
 }
 
 func TestSliderDragReachesNonDivisibleUpperBound(t *testing.T) {

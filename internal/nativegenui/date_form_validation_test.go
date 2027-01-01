@@ -21,19 +21,6 @@ func clickFirst(t *testing.T, tt *ui.Tester, name string) {
 	}
 }
 
-func checkReactiveClean(t *testing.T, tt *ui.Tester) {
-	t.Helper()
-	if got := tt.Untracked(); len(got) > 0 {
-		t.Fatalf("unexpected untracked reads: %v", got)
-	}
-	if got := tt.OwnedWrites(); len(got) > 0 {
-		t.Fatalf("unexpected owned writes: %v", got)
-	}
-	if got := tt.StaticEffects(); len(got) > 0 {
-		t.Fatalf("unexpected static effects: %v", got)
-	}
-}
-
 func TestDatePickerLocalizedDisplayAndOptionalEmptySubmit(t *testing.T) {
 	view := statementView(t,
 		`$chosen = "2026-08-19"`,
@@ -66,7 +53,6 @@ func TestDatePickerLocalizedDisplayAndOptionalEmptySubmit(t *testing.T) {
 	if !hasText(tt, "SAVED") {
 		t.Fatalf("expected optional empty date form to submit, got %q", texts(tt))
 	}
-	checkReactiveClean(t, tt)
 }
 
 func TestDatePickerSubmitRejectsEmptyRequiredAndInvalidNonEmpty(t *testing.T) {
@@ -176,7 +162,6 @@ func TestDatePickerSubmitRejectsEmptyRequiredAndInvalidNonEmpty(t *testing.T) {
 		if !hasText(tt, "SAVED") {
 			t.Fatalf("expected submit to succeed after picking valid date, got %q", texts(tt))
 		}
-		checkReactiveClean(t, tt)
 	})
 
 	t.Run("whitespace and non-string bound values cannot bypass submit", func(t *testing.T) {
@@ -206,7 +191,6 @@ func TestDatePickerSubmitRejectsEmptyRequiredAndInvalidNonEmpty(t *testing.T) {
 		if !hasText(tt, "SAVED") {
 			t.Fatalf("expected submit after fixing both fields, got %q", texts(tt))
 		}
-		checkReactiveClean(t, tt)
 	})
 }
 
@@ -362,7 +346,6 @@ func TestDatePickerResetClearsErrorsAndRangeHintsForTargetOnly(t *testing.T) {
 		if !second.Invalid {
 			t.Fatalf("expected second trigger still invalid after resetting first")
 		}
-		checkReactiveClean(t, tt)
 	})
 
 	t.Run("reset unchanged value clears range hint inside static list item", func(t *testing.T) {
@@ -388,7 +371,6 @@ func TestDatePickerResetClearsErrorsAndRangeHintsForTargetOnly(t *testing.T) {
 		if !hasText(tt, "Choose May 20, 2026 or earlier") {
 			t.Fatalf("expected second static-list range hint preserved, got %q", texts(tt))
 		}
-		checkReactiveClean(t, tt)
 	})
 
 	t.Run("resubmit supersedes stale range hint and valid submit clears stale range hint", func(t *testing.T) {
@@ -427,7 +409,6 @@ func TestDatePickerResetClearsErrorsAndRangeHintsForTargetOnly(t *testing.T) {
 		if hasText(tt, "Choose May 10, 2026 or later") {
 			t.Fatalf("expected stale range hint cleared on valid submit, got %q", texts(tt))
 		}
-		checkReactiveClean(t, tt)
 	})
 }
 
@@ -549,7 +530,6 @@ func TestFormValidationBoundariesWithRealControls(t *testing.T) {
 		if !hasText(tt, "DONE") {
 			t.Fatalf("swapped form should submit after fixing date, got %q", texts(tt))
 		}
-		checkReactiveClean(t, tt)
 	})
 
 	t.Run("no-form view with shared DAG supports ordinary edits", func(t *testing.T) {

@@ -311,12 +311,26 @@ func (r *Reading) selectable(text ui.Element, pressable int) ui.Element {
 	return text.Selectable()
 }
 
-func (r *Reading) press(label, form, formScope string, action any) {
+func (r *Reading) press(label, form, formScope string, action any) bool {
 	r.presses = append(r.presses, press{label, form, formScope, action})
 	if r.OnAction != nil {
 		r.OnAction()
 	}
-	r.settle()
+	return r.settle()
+}
+
+func (r *Reading) pressTrigger(label string, at place, action any) {
+	if at.popoverToggle == nil {
+		r.press(label, at.form, at.formScope, action)
+		return
+	}
+	if action == nil {
+		at.popoverToggle()
+		return
+	}
+	if r.press(label, at.form, at.formScope, action) {
+		at.popoverToggle()
+	}
 }
 
 func sends(action any) bool {
@@ -821,28 +835,34 @@ func webAddress(address string) bool {
 	return false
 }
 
-func (r *Reading) settle() {
+func (r *Reading) settle() bool {
 	c := ui.Current()
 	presses := r.presses
 	r.presses = nil
+	ran := true
 	for _, press := range presses {
 		plan, hasPlan := press.action.(*openuilang.ActionPlan)
 		if hasPlan && plan.Invalid {
+			ran = false
 			continue
 		}
 		if hasPlan && plan.Submit {
 			if press.form == "" {
+				ran = false
 				continue
 			}
 			if !r.valid(press.form, press.formScope) {
 				r.changed = true
+				ran = false
 				continue
 			}
 		} else if press.form != "" && sends(press.action) && !r.valid(press.form, press.formScope) {
 			r.changed = true
+			ran = false
 			continue
 		}
 		if !hasPlan {
+			ran = false
 			continue
 		}
 		before := r.captureSetTargets(plan)
@@ -862,6 +882,7 @@ func (r *Reading) settle() {
 		r.bumpProblems()
 		r.bumpNotices()
 	}
+	return ran
 }
 
 type setTargetSnapshot struct {
@@ -1145,11 +1166,7 @@ func (r *Reading) button(p props, at place) {
 		if disabled {
 			return
 		}
-		if action == nil && at.popoverToggle != nil {
-			at.popoverToggle()
-			return
-		}
-		r.press(label, at.form, at.formScope, action)
+		r.pressTrigger(label, at, action)
 	})
 }
 
@@ -1204,11 +1221,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 				if disabled {
 					return
 				}
-				if action == nil && at.popoverToggle != nil {
-					at.popoverToggle()
-					return
-				}
-				r.press(label, at.form, at.formScope, action)
+				r.pressTrigger(label, at, action)
 			})
 		})
 	case "Pressable":
@@ -1244,7 +1257,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			tile.OnClick(func() {
 				_, p := elemProps(slot.val.Peek())
 				if act, ok := p.value("action").(*openuilang.ActionPlan); ok {
-					r.press("", at.form, at.formScope, act)
+					r.pressTrigger("", at, act)
 				}
 			})
 		}

@@ -570,6 +570,17 @@ func (r *orchestratorRun) evaluate(ctx context.Context, dir string) (out evaluat
 	if err != nil {
 		return evaluatedCandidate{rawOut: rawOut, canonicalized: canonicalized, err: r.outputError(err.Error())}
 	}
+	if fixedData, fixedA2UI, localChanges, fixed := r.repairDelimitersBeforeModelRepair(ctx, data, sources); fixed {
+		data = fixedData
+		rawOut = append([]byte(nil), data...)
+		a2ui = fixedA2UI
+		canonicalized = true
+		_ = os.WriteFile(outPath, data, 0o644)
+		r.orchestrator.observe("canonicalize.applied", map[string]any{
+			"changeCount": len(localChanges),
+			"kinds":       canonicalChangeKinds(localChanges),
+		})
+	}
 	if r.base != nil {
 		merged, messages, err := r.base.Merge(a2ui, sources)
 		if err != nil {
@@ -592,6 +603,10 @@ func (r *orchestratorRun) viewModel() string {
 }
 
 func (r *orchestratorRun) assembleAndValidate(ctx context.Context, sources map[string]AgentSource, a2ui json.RawMessage) ([]byte, CandidateReport, error) {
+	return r.assembleAndValidateWithTelemetry(ctx, sources, a2ui, true)
+}
+
+func (r *orchestratorRun) assembleAndValidateWithTelemetry(ctx context.Context, sources map[string]AgentSource, a2ui json.RawMessage, emit bool) ([]byte, CandidateReport, error) {
 	kept := r.base.KeptHashes(a2ui)
 	request := r.orchestrator.Req.Request
 	if r.base != nil && (r.orchestrator.Req.Reason == UpdateRefine || r.orchestrator.Req.Reason == UpdateRefresh) {
@@ -617,8 +632,10 @@ func (r *orchestratorRun) assembleAndValidate(ctx context.Context, sources map[s
 	if ctx.Err() != nil {
 		return nil, CandidateReport{}, ErrCancelled
 	}
-	r.orchestrator.artifact("candidate", "", string(content))
-	r.orchestrator.observe("validation.start", nil)
+	if emit {
+		r.orchestrator.artifact("candidate", "", string(content))
+		r.orchestrator.observe("validation.start", nil)
+	}
 	var report CandidateReport
 	var validationErr error
 	if r.validate == nil {
@@ -638,18 +655,22 @@ func (r *orchestratorRun) assembleAndValidate(ctx context.Context, sources map[s
 		return nil, CandidateReport{}, ErrCancelled
 	}
 	if validationErr != nil {
-		r.orchestrator.observe("validation.result", map[string]any{"ok": false, "error": sanitizeObservationError(validationErr)})
+		if emit {
+			r.orchestrator.observe("validation.result", map[string]any{"ok": false, "error": sanitizeObservationError(validationErr)})
+		}
 		var ge *GenError
 		if errors.As(validationErr, &ge) {
 			return content, report, r.outputError(ge.Message)
 		}
 		return content, report, r.outputError(validationErr.Error())
 	}
-	accepted := map[string]any{"ok": true}
-	if len(report.Degraded) > 0 {
-		accepted["degraded"] = report.Degraded
+	if emit {
+		accepted := map[string]any{"ok": true}
+		if len(report.Degraded) > 0 {
+			accepted["degraded"] = report.Degraded
+		}
+		r.orchestrator.observe("validation.result", accepted)
 	}
-	r.orchestrator.observe("validation.result", accepted)
 	return content, report, nil
 }
 

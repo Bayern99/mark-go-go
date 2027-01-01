@@ -1076,3 +1076,33 @@ func TestHasCallFencedTemplateBlocks(t *testing.T) {
 		t.Fatalf("inline fenced template block HasCall mismatch: Card=%v Text=%v", HasCall(inlineFence, "Card"), HasCall(inlineFence, "Text"))
 	}
 }
+
+func TestLoopVariableReadOnlyInsideTemplateBodyResolvesThroughStatement(t *testing.T) {
+	lib := loadTemplatesTestLibrary(t, true, true)
+	for _, name := range []string{"info", "Info"} {
+		t.Run(name, func(t *testing.T) {
+			src := `items = [{name: "Ada"}, {name: "Cid"}]
+` + name + `() = Text(r.name)
+row = ` + name + `()
+root = Col(@Each(items, "r", row))`
+			prog := lib.Parse(src)
+			if len(prog.Errors) != 0 || len(prog.Unresolved) != 0 {
+				t.Fatalf("unexpected diagnostics: errs=%+v unres=%v", prog.Errors, prog.Unresolved)
+			}
+			sess := NewSession()
+			sess.Load(prog)
+			tree, runErrs := sess.Render()
+			if len(runErrs) != 0 || tree == nil {
+				t.Fatalf("render failed: tree=%v errs=%+v", tree, runErrs)
+			}
+			rows := tree.Props.Values["children"].([]any)
+			var got []any
+			for _, row := range rows {
+				got = append(got, row.(*Element).Props.Values["text"])
+			}
+			if len(got) != 2 || got[0] != "Ada" || got[1] != "Cid" {
+				t.Fatalf("texts = %v, want [Ada Cid]", got)
+			}
+		})
+	}
+}

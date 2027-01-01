@@ -586,7 +586,9 @@ func (w scopedUseWalker) uses(n *node, scoped, seenStmt, seenTpl map[string]bool
 		}
 		if tpl := w.compTpl(n); tpl != nil && !seenTpl[n.name] {
 			seenTpl[n.name] = true
-			w.usesTemplate(tpl, scoped, seenStmt, seenTpl, depth)
+			if w.usesTemplate(tpl, scoped, seenStmt, seenTpl, depth) {
+				return true
+			}
 		}
 	case kTemplateCall:
 		for _, arg := range n.args {
@@ -596,7 +598,9 @@ func (w scopedUseWalker) uses(n *node, scoped, seenStmt, seenTpl map[string]bool
 		}
 		if tpl, ok := w.templates[n.name]; ok && !seenTpl[n.name] {
 			seenTpl[n.name] = true
-			w.usesTemplate(tpl, scoped, seenStmt, seenTpl, depth)
+			if w.usesTemplate(tpl, scoped, seenStmt, seenTpl, depth) {
+				return true
+			}
 		}
 	case kArr:
 		for _, item := range n.args {

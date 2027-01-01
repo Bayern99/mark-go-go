@@ -40,10 +40,6 @@ func parseExpression(tokens []token) *node {
 	return parseExpressionWithOptions(tokens, false, false)
 }
 
-func parseExpressionWith(tokens []token, namedArgs bool) *node {
-	return parseExpressionWithOptions(tokens, namedArgs, false)
-}
-
 func parseExpressionWithOptions(tokens []token, namedArgs, templates bool) *node {
 	p := &expressionParser{tokens: tokens, namedArgs: namedArgs, templates: templates}
 	return p.expr(0)

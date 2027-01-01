@@ -317,15 +317,11 @@ func TestAnalyzeWiringOrphanComponentsVsDataHelpers(t *testing.T) {
 	}
 }
 
-func TestAnalyzeWiringNonActionPropsAndVerticalFlexBoxes(t *testing.T) {
+func TestAnalyzeWiringNonActionProps(t *testing.T) {
 	lib := loadWiringTestLibrary(t)
 	src := `$tags = ["a"]
 	$flag = false
 	badActRef = @Toggle($tags, "a")
-	flexInCol = Box([Text("bad")], null, 1)
-	flexInBoxCol = Box([Text("bad2")], "col", 2)
-	flexInRow = Box([Text("ok")], null, 1)
-	zeroFlexInCol = Box([Text("ok0")], null, 0)
 	root = Col([
 		Button("ToggleBroken", @Toggle($tags, "a")),
 		Button("ArrayBroken", [@Set($flag, true), @Reset($tags)]),
@@ -335,12 +331,7 @@ func TestAnalyzeWiringNonActionPropsAndVerticalFlexBoxes(t *testing.T) {
 		Button("CondOk", $flag ? @Set($flag, false) : null),
 		Button("ActionAndOk", Action([@Set($flag, true), $flag && @Reset($tags)])),
 		Button("NullOk", null),
-		Button("OmittedOk"),
-		flexInCol,
-		Box([flexInBoxCol], "col"),
-		Row([flexInRow]),
-		Box([flexInRow], "row"),
-		zeroFlexInCol
+		Button("OmittedOk")
 	])`
 	prog := lib.Parse(src)
 	report := prog.AnalyzeWiring()
@@ -352,11 +343,6 @@ func TestAnalyzeWiringNonActionPropsAndVerticalFlexBoxes(t *testing.T) {
 	wantLabels := []string{"ToggleBroken", "ArrayBroken", "RefBroken", "ActionStepBroken", "CondBroken"}
 	if !reflect.DeepEqual(badLabels, wantLabels) {
 		t.Fatalf("NonActionProps labels = %v, want %v (full: %+v)", badLabels, wantLabels, report.NonActionProps)
-	}
-
-	wantFlex := []string{"flexInCol", "flexInBoxCol"}
-	if !reflect.DeepEqual(report.VerticalFlexBoxes, wantFlex) {
-		t.Fatalf("VerticalFlexBoxes = %v, want %v", report.VerticalFlexBoxes, wantFlex)
 	}
 }
 

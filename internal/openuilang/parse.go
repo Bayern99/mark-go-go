@@ -206,10 +206,6 @@ func stripComments(input string) string {
 	return strings.Join(lines, "\n")
 }
 
-func preprocess(input string) string {
-	return preprocessWith(input, false)
-}
-
 func preprocessWith(input string, templates bool) string {
 	return strings.TrimSpace(stripComments(stripFencesWith(strings.TrimSpace(input), templates)))
 }

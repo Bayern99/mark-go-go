@@ -137,7 +137,7 @@ root = Col([
 		t.Fatalf("named-arg idiom syntax issues: %+v", issues)
 	}
 	wiring := idiomProg.AnalyzeWiring()
-	if len(wiring.UnruledSubmitForms) != 0 || len(wiring.ConditionalNullActionButtons) != 0 || len(wiring.ActionHazards) != 0 || len(wiring.NonActionProps) != 0 || len(wiring.VerticalFlexBoxes) != 0 {
+	if len(wiring.UnruledSubmitForms) != 0 || len(wiring.ConditionalNullActionButtons) != 0 || len(wiring.ActionHazards) != 0 || len(wiring.NonActionProps) != 0 {
 		t.Fatalf("unexpected wiring issues on named-arg idioms: %+v", wiring)
 	}
 	if !wiring.StateVars["$name"].BoundInSubmittedForm {
@@ -237,9 +237,6 @@ func TestEndToEndReactiveCoherenceAcrossWhereSortChartTableKPIAndSubmit(t *testi
 	wiring := prog.AnalyzeWiring()
 	if len(wiring.NonActionProps) != 0 {
 		t.Fatalf("unexpected non-action props: %+v", wiring.NonActionProps)
-	}
-	if len(wiring.VerticalFlexBoxes) != 0 {
-		t.Fatalf("unexpected vertical flex boxes: %+v", wiring.VerticalFlexBoxes)
 	}
 	for _, name := range []string{"$query", "$category", "$onlyPinned", "$pinned"} {
 		usage := wiring.StateVars[name]

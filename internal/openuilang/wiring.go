@@ -81,7 +81,6 @@ type WiringReport struct {
 	StateVars                    map[string]StateVarUsage
 	OrphanComponents             []OrphanComponent
 	NonActionProps               []ActionPropIssue
-	VerticalFlexBoxes            []string
 	UnresolvedRefs               []UnresolvedRef
 	ActionHazards                []ActionHazard
 	UnruledSubmitForms           []UnruledSubmitForm
@@ -176,7 +175,6 @@ type wiringAnalyzer struct {
 	visitedActionScan    map[string]bool
 	activeActionScan     map[string]bool
 	visitedActionQuery   map[string]bool
-	checkedVertChildStmt map[string]bool
 	stmtReads            map[string]map[string]bool
 	activeReads          map[string]bool
 	stmtPendingReads     map[string][]string
@@ -189,8 +187,6 @@ type wiringAnalyzer struct {
 	activeComponent      map[string]bool
 	nonActionProps       []ActionPropIssue
 	seenNonAction        map[ActionPropIssue]bool
-	verticalFlexBoxes    []string
-	seenVertFlex         map[string]bool
 	actionHazards        []ActionHazard
 	seenActionHazard     map[ActionHazard]bool
 	checkedActionHazard  map[*node]bool
@@ -212,47 +208,45 @@ func (p *Program) AnalyzeWiring() WiringReport {
 		return report
 	}
 	a := &wiringAnalyzer{
-		program:              p,
-		lib:                  p.lib,
-		stmts:                p.statements,
-		templates:            map[string]*statement{},
-		expandedStmts:        map[string]*node{},
-		templateNodesLeft:    maxTemplateNodes,
-		usesScopedCache:      map[string]bool{},
-		budget:               maxWiringBudget,
-		actionBudget:         maxWiringBudget,
-		declaredStateSet:     map[string]bool{},
-		usage:                map[string]*stateUsageAcc{},
-		flowDeps:             map[string]map[string]bool{},
-		visitedNormal:        map[string]bool{},
-		activeNormal:         map[string]bool{},
-		visitedQuery:         map[string]bool{},
-		visitedActionScan:    map[string]bool{},
-		activeActionScan:     map[string]bool{},
-		visitedActionQuery:   map[string]bool{},
-		checkedVertChildStmt: map[string]bool{},
-		stmtReads:            map[string]map[string]bool{},
-		activeReads:          map[string]bool{},
-		stmtPendingReads:     map[string][]string{},
-		stmtPendingInit:      map[string]bool{},
-		stmtActionWalk:       map[actionCheckKey]actionWalkResult{},
-		activeActionWalk:     map[actionCheckKey]bool{},
-		stmtActionCheck:      map[actionCheckKey]actionCheckResult{},
-		activeActionCheck:    map[actionCheckKey]bool{},
-		stmtComponent:        map[string]componentLookupResult{},
-		activeComponent:      map[string]bool{},
-		seenNonAction:        map[ActionPropIssue]bool{},
-		seenVertFlex:         map[string]bool{},
-		seenActionHazard:     map[ActionHazard]bool{},
-		checkedActionHazard:  map[*node]bool{},
-		seenCondNullBtn:      map[ConditionalNullActionButton]bool{},
-		seenFormNode:         map[*node]bool{},
-		stmtFormSummary:      map[string]*formSubtreeSummary{},
-		activeFormSummary:    map[string]bool{},
-		stmtSubmitScan:       map[string]formSubmitScan{},
-		activeSubmitScan:     map[string]bool{},
-		stmtWriteTargets:     map[string]actionTargetScan{},
-		activeWriteTargets:   map[string]bool{},
+		program:             p,
+		lib:                 p.lib,
+		stmts:               p.statements,
+		templates:           map[string]*statement{},
+		expandedStmts:       map[string]*node{},
+		templateNodesLeft:   maxTemplateNodes,
+		usesScopedCache:     map[string]bool{},
+		budget:              maxWiringBudget,
+		actionBudget:        maxWiringBudget,
+		declaredStateSet:    map[string]bool{},
+		usage:               map[string]*stateUsageAcc{},
+		flowDeps:            map[string]map[string]bool{},
+		visitedNormal:       map[string]bool{},
+		activeNormal:        map[string]bool{},
+		visitedQuery:        map[string]bool{},
+		visitedActionScan:   map[string]bool{},
+		activeActionScan:    map[string]bool{},
+		visitedActionQuery:  map[string]bool{},
+		stmtReads:           map[string]map[string]bool{},
+		activeReads:         map[string]bool{},
+		stmtPendingReads:    map[string][]string{},
+		stmtPendingInit:     map[string]bool{},
+		stmtActionWalk:      map[actionCheckKey]actionWalkResult{},
+		activeActionWalk:    map[actionCheckKey]bool{},
+		stmtActionCheck:     map[actionCheckKey]actionCheckResult{},
+		activeActionCheck:   map[actionCheckKey]bool{},
+		stmtComponent:       map[string]componentLookupResult{},
+		activeComponent:     map[string]bool{},
+		seenNonAction:       map[ActionPropIssue]bool{},
+		seenActionHazard:    map[ActionHazard]bool{},
+		checkedActionHazard: map[*node]bool{},
+		seenCondNullBtn:     map[ConditionalNullActionButton]bool{},
+		seenFormNode:        map[*node]bool{},
+		stmtFormSummary:     map[string]*formSubtreeSummary{},
+		activeFormSummary:   map[string]bool{},
+		stmtSubmitScan:      map[string]formSubmitScan{},
+		activeSubmitScan:    map[string]bool{},
+		stmtWriteTargets:    map[string]actionTargetScan{},
+		activeWriteTargets:  map[string]bool{},
 	}
 
 	for _, id := range p.statements.order {
@@ -355,7 +349,6 @@ func (p *Program) AnalyzeWiring() WiringReport {
 		}
 	}
 	report.NonActionProps = a.nonActionProps
-	report.VerticalFlexBoxes = a.verticalFlexBoxes
 	report.ActionHazards = a.actionHazards
 	report.ConditionalNullActionButtons = a.condNullButtons
 	report.BudgetExceeded = a.budgetExceeded
@@ -596,16 +589,6 @@ func (a *wiringAnalyzer) addNonActionProp(issue ActionPropIssue) {
 	if !a.seenNonAction[issue] {
 		a.seenNonAction[issue] = true
 		a.nonActionProps = append(a.nonActionProps, issue)
-	}
-}
-
-func (a *wiringAnalyzer) addVerticalFlexBox(stmtID string) {
-	if stmtID == "" {
-		stmtID = a.program.entry
-	}
-	if !a.seenVertFlex[stmtID] {
-		a.seenVertFlex[stmtID] = true
-		a.verticalFlexBoxes = append(a.verticalFlexBoxes, stmtID)
 	}
 }
 
@@ -1716,12 +1699,6 @@ func (a *wiringAnalyzer) walkComponent(n *node, stmtID string, scoped map[string
 		}
 	}
 
-	if a.isVerticalContainer(n, scoped) {
-		if childArg, ok := resolveCallArg(n, params, "children"); ok {
-			a.checkVerticalChildren(childArg, stmtID, scoped, map[string]bool{})
-		}
-	}
-
 	bindable := a.lib.bindable[n.name]
 	for _, ra := range resolvedCallArgs(n, params) {
 		if a.budgetExceeded {
@@ -2009,115 +1986,6 @@ func (a *wiringAnalyzer) resolveLiteralStringWith(n *node, scoped map[string]boo
 		return val, ok
 	}
 	return "", false
-}
-
-func (a *wiringAnalyzer) isPositiveLiteralNumber(n *node, scoped map[string]bool, seen map[string]bool) bool {
-	if n == nil || !a.step() {
-		return false
-	}
-	switch n.k {
-	case kArgThunk:
-		return a.isPositiveLiteralNumber(n.a, argThunkScope(n, scoped), seen)
-	case kNum:
-		return n.num > 0 && isFiniteNumber(n.num)
-	case kTernary:
-		return a.isPositiveLiteralNumber(n.b, scoped, seen) || a.isPositiveLiteralNumber(n.c, scoped, seen)
-	case kRef:
-		if scoped[n.name] || seen[n.name] {
-			return false
-		}
-		stmt := a.stmts.byID[n.name]
-		if stmt == nil || stmt.kind != valueStatement {
-			return false
-		}
-		_, nextScoped := a.refScope(n.name, scoped)
-		seen[n.name] = true
-		return a.isPositiveLiteralNumber(a.stmtExprScoped(stmt, nextScoped), nextScoped, seen)
-	}
-	return false
-}
-
-func (a *wiringAnalyzer) isVerticalContainer(n *node, scoped map[string]bool) bool {
-	switch n.name {
-	case "Col", "Card", "Form", "Source":
-		return true
-	case "Box":
-		params := a.lib.components[n.name]
-		dir, ok := resolveCallArg(n, params, "direction")
-		if !ok || dir == nil || dir.k == kNull {
-			return true
-		}
-		if str, ok := a.resolveLiteralStringWith(dir, scoped, map[string]bool{}, a.step); ok {
-			return str == "col"
-		}
-		return false
-	}
-	return false
-}
-
-func (a *wiringAnalyzer) boxHasPositiveFlex(n *node, scoped map[string]bool) bool {
-	params := a.lib.components[n.name]
-	flexArg, ok := resolveCallArg(n, params, "flex")
-	if !ok {
-		return false
-	}
-	return a.isPositiveLiteralNumber(flexArg, scoped, map[string]bool{})
-}
-
-func (a *wiringAnalyzer) checkVerticalChildren(n *node, stmtID string, scoped map[string]bool, seenRef map[string]bool) {
-	if n == nil || !a.step() {
-		return
-	}
-	switch n.k {
-	case kArgThunk:
-		a.checkVerticalChildren(n.a, stmtID, argThunkScope(n, scoped), seenRef)
-	case kArr:
-		for _, item := range n.args {
-			a.checkVerticalChildren(item, stmtID, scoped, seenRef)
-		}
-	case kTernary:
-		a.checkVerticalChildren(n.b, stmtID, scoped, seenRef)
-		a.checkVerticalChildren(n.c, stmtID, scoped, seenRef)
-	case kComp:
-		if n.name == "Box" && a.lib.isCatalogComponent(n) {
-			if a.boxHasPositiveFlex(n, scoped) {
-				a.addVerticalFlexBox(stmtID)
-			}
-			return
-		}
-		if n.name == "Each" {
-			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
-			if len(args) >= 3 {
-				next := cloneScopeWith(scoped, eachVarName(unwrapArgThunk(args[1])))
-				a.checkVerticalChildren(args[2], stmtID, next, seenRef)
-				return
-			}
-		}
-		if n.name == "Concat" && a.lib != nil && a.lib.calls["Concat"] != nil {
-			args, _ := resolveDefArgs(n, a.lib.calls["Concat"])
-			for _, arg := range args {
-				a.checkVerticalChildren(arg, stmtID, scoped, seenRef)
-			}
-		}
-	case kRef:
-		if scoped[n.name] || seenRef[n.name] {
-			return
-		}
-		cacheKey, nextScoped := a.refScope(n.name, scoped)
-		if a.checkedVertChildStmt[cacheKey] {
-			return
-		}
-		stmt := a.stmts.byID[n.name]
-		if stmt == nil || stmt.kind != valueStatement {
-			return
-		}
-		seenRef[n.name] = true
-		a.checkVerticalChildren(a.stmtExprScoped(stmt, nextScoped), stmt.id, nextScoped, seenRef)
-		delete(seenRef, n.name)
-		if !a.budgetExceeded {
-			a.checkedVertChildStmt[cacheKey] = true
-		}
-	}
 }
 
 func (a *wiringAnalyzer) mergeSet(dst, src map[string]bool) map[string]bool {

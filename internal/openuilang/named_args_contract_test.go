@@ -359,9 +359,6 @@ root = Col([
 		t.Fatalf("unexpected parse errors: %+v", prog.Errors)
 	}
 	report := prog.AnalyzeWiring()
-	if !reflect.DeepEqual(report.VerticalFlexBoxes, []string{"box"}) {
-		t.Fatalf("VerticalFlexBoxes = %v, want [box]", report.VerticalFlexBoxes)
-	}
 	if len(report.StateVars["$email"].BoundControls) != 1 || report.StateVars["$email"].BoundControls[0].Label != "Email" {
 		t.Fatalf("unexpected $email BoundControls: %+v", report.StateVars["$email"].BoundControls)
 	}

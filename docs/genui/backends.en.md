@@ -5,7 +5,7 @@ AI settings live in two places that do different jobs:
 - **Settings / Plugins / GenUI**: choose which agent generates a reading view for the current document. The agent receives only that document, and the app validates the view it produces before saving it.
 - **Settings / External Agents**: let an agent you run in your terminal read and edit the whole workspace. See [External agents and markgogo](../external-agents.en.md).
 
-Each plugin is switched on or off in **Settings / Plugins** or from the Command Bar. GenUI starts on; Feynman and Git start off. Turning GenUI off returns documents to Preview without deleting saved views.
+Each plugin is switched on or off in **Settings / Plugins** or from the Command Bar. GenUI starts on; Feynman and Git start off. Turning GenUI off returns documents to Edit without deleting saved views.
 
 Four backends are available, and none is the designated default vendor. On first use and when a window regains focus, the app lightly probes for installed commands in the order `codex-acp`, `pi`, `agy`; Codex requires both `codex-acp` and `codex`. This step only resolves paths and starts no process. If nothing is found, GenUI shows **Not set up** without selecting a backend or model; an explicit user choice is never replaced by automatic probing. **Check again** also resolves paths only. **Test & Refresh** reads only the command version and the model list and never sends document content. Model and reasoning effort are chosen in **Settings / Plugins / GenUI**; the command and arguments are edited under **Advanced**.
 

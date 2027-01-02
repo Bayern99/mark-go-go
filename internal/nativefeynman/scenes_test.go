@@ -17,6 +17,7 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativegenui"
 	"github.com/Bayern99/mark-go-go/internal/nativereview"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/plates"
 	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	s "github.com/egoist/mygo/style"
@@ -214,8 +215,16 @@ func TestShellScenes(t *testing.T) {
 			if sc.name == "dense_sidebar_genui_failure_light" {
 				model = denseSidebarSceneModel()
 			}
-			if sc.name == "hero-genui" || sc.name == "genui-source" {
+			if sc.name == "hero-genui" || sc.name == "genui-source" || sc.name == "focus-reading" {
 				model = readmeSceneModel()
+				if sc.name == "focus-reading" {
+					for i := range model.Workspace.Documents {
+						if model.Workspace.Documents[i].ID == "a" {
+							model.Workspace.Documents[i].ViewMode = "read"
+						}
+					}
+					model.Preferences = map[string]string{"mgo.editor.focusMode": "on"}
+				}
 			}
 			if sc.settings == "diagnostics" {
 				model.PreferenceFile = "/Users/ada/Library/Application Support/Mark Go Go/portrait.json"
@@ -255,12 +264,15 @@ func TestShellScenes(t *testing.T) {
 				model.Sections = workspace.ExtractSections(sourceText)
 			}
 			var readmeView string
-			if sc.name == "hero-genui" || sc.name == "genui-source" {
+			if sc.name == "hero-genui" || sc.name == "genui-source" || sc.name == "focus-reading" {
 				sourceText, readmeView = loadReadmeFixture(t)
 				model.Sections = workspace.ExtractSections(sourceText)
 			}
 			source := nativeeditor.New(sourceText)
 			source.SetMode(nativeeditor.Mode(sc.mode))
+			if sc.name == "focus-reading" {
+				source.SetFocusMode(true)
+			}
 			p := scenePanel()
 			if sc.research != nil {
 				sc.research(p)
@@ -268,6 +280,18 @@ func TestShellScenes(t *testing.T) {
 			space := portrait.DefaultSpace
 			if named, ok := portrait.SpaceNamed(sc.space); ok {
 				space = named
+			}
+			if sc.name == "focus-reading" && plateStore != nil {
+				load := plateStore.PrefetchWorkspace(shell.WindowID, space, sc.dark, plates.WorkspaceImages{Title: true, Relief: true, Opening: true}, nil)
+				<-load.Done()
+				openingPlate, _ := load.Images()
+				art := load.Opening()
+				if art == nil {
+					art = openingPlate
+				}
+				if art != nil {
+					source.SetOpeningImage(true, art)
+				}
 			}
 			sceneWindow := nativeui.SceneWindow(model.Workspace, model.Navigation, sceneFolders(), sourceText, space, sc.dark)
 			if sc.name == "dense_sidebar_genui_failure_light" || sc.name == "feynman_working_light" {
@@ -302,7 +326,7 @@ func TestShellScenes(t *testing.T) {
 				slots.Checkpoints = reviewScene.Checkpoints
 			case strings.HasPrefix(sc.name, "diff_"):
 				slots.Checkpoints = reviewScene.Checkpoints
-			case sc.name == "hero-genui" || sc.name == "genui-source":
+			case sc.name == "hero-genui" || sc.name == "genui-source" || sc.name == "focus-reading":
 				draw, err := nativegenui.SceneReaderPanelNamed(readmeView, sourceText, "/Users/ada/Field Notes/Essays/Kissaten.md", nil)
 				if err != nil {
 					t.Fatal(err)

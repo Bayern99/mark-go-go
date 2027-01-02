@@ -21,7 +21,7 @@ Research, reading, and writing happen in one window. The document stays in the c
 ## What it is built on
 
 - **[MyGo](https://github.com/egoist/mygo).** Go draws the entire interface without Electron, a WebView, or Node.js.
-- **[OpenUI Lang 1.0](https://github.com/thesysdev/openui) and [A2UI 1.0](https://github.com/google/A2UI).** These standards define the reading view language and JSON wrapper format. Mark Go Go rewrites the parser, expression evaluator, and all 50 OpenUI components in Go, including cards, tables, charts, SVG, and form controls. The implementation passes the upstream 1.0 conformance fixtures.
+- **[OpenUI Lang 1.0](https://github.com/thesysdev/openui) and [A2UI 1.0](https://github.com/google/A2UI).** These standards define the reading view language and JSON wrapper format. Mark Go Go rewrites the parser, expression evaluator, and all 50 OpenUI components in Go, including cards, tables, charts, SVG, and form controls, with named optional arguments, templates, `@Where` filtering, and `@Submit` form rule validation. The implementation passes the upstream 1.0 conformance fixtures.
 - **[Feynman](https://feynman.is), [Pi](https://github.com/earendil-works/pi), [Codex](https://github.com/openai/codex), and Antigravity.** These CLIs run locally. The app ships no model and stores no third-party credentials.
 
 See [Credits and licenses](ACKNOWLEDGMENTS.en.md) for interface references, fonts, and icons.
@@ -31,13 +31,13 @@ See [Credits and licenses](ACKNOWLEDGMENTS.en.md) for interface references, font
 1. Switch the center pane from Edit or Read to GenUI, then choose Generate.
 2. The app passes only this document to the selected local agent. Each run uses its own temporary directory.
 3. The agent writes cards, tables, and charts in OpenUI Lang. The reading view appears card by card.
-4. The app validates the output before saving it as `.<filename>.genui.json` beside the document. The Markdown file does not change by a single byte.
-5. Editing the document marks cards tied to changed sections as out of date. Regenerate only those cards, or restore the previous reading view.
+4. The app runs deterministic local canonicalization and hard validation gates before saving the output as `.<filename>.genui.json` beside the document. The Markdown file does not change by a single byte.
+5. Editing the document marks cards tied to changed sections as out of date. Refresh stale cards in one click, refine selected statement blocks with Adjust…, or restore the previous reading view.
 
 ![A GenUI card showing its source preview popover and the Open in Markdown action](docs/images/readme/genui-source.png)
 
 - **Read-only.** The agent organizes the document without editing it. Turning GenUI off returns the pane to Edit and leaves the saved reading view on disk.
-- **Verifiable.** Every card links back to the document section it summarizes. Hover or focus a card to reveal its source button. Click the source button to preview the excerpt, then click Open in Markdown to jump to that section.
+- **Verifiable.** Every card links back to the document section it summarizes. Hover or focus a card to reveal its source button. Click the source button to preview the excerpt, then click Open in Markdown to jump to that section. Sources also support verbatim quote and table-cell anchors so derived numbers inside popovers jump back to their exact source cells.
 - **Vendor-neutral.** Codex, Pi, Antigravity, or any ACP agent works as a backend with equal support.
 - **Open file format.** Each reading view is a plain JSON file described in [the view format guide](docs/genui/view-format.md). External agents can also write one with `markgogo genui write`.
 
@@ -47,9 +47,11 @@ Three Go packages contain this implementation: [language module](internal/openui
 
 ### The editor
 
-The view switch at the top of the document offers `Read`, `Edit`, `Source`, and `GenUI`. Edit directly in the rendered Edit view, or press `⌘E` to switch between Edit and Source (the Markdown source). Both views share one text buffer and one undo history. Saving rewrites only the edited blocks and preserves the original bytes of the rest of the file.
+The view switch at the top of the document offers `Read`, `Edit`, `Source`, and `GenUI`. Read hides the insertion caret and locks editing to prevent accidental changes while keeping click/drag selection follow-along, copy, link opening, and heading folds. Edit directly in the rendered Edit view, or press `⌘E` to switch between Edit and Source (the Markdown source). All views share one text buffer and one undo history. Saving rewrites only the edited blocks and preserves the original bytes of the rest of the file.
 
 In Read or Edit, press `⌘⇧F` (or click the focus button in the page bar) to toggle Focus Mode and dim surrounding text. Choose Paragraph or Sentence under Settings → Editor → Focus scope.
+
+![Mark Go Go in Read view with Focus Mode dimming surrounding paragraphs around the active passage](docs/images/readme/focus-reading.png)
 
 Edit and Read support heading folds, math, Mermaid diagrams, footnotes, and resizable table columns. The editor stores inline notes as `<!-- note: ... -->` HTML comments inside the Markdown file so any Markdown editor can read them.
 
@@ -90,7 +92,7 @@ Each workspace can use one of 16 Spaces drawn from traditional Chinese Wu Xing c
 ## Install
 
 1. Download `mark-go-go-<version>-arm64.dmg` from [Releases](https://github.com/Bayern99/mark-go-go/releases) and drag the app into Applications.
-2. The first launch of each new version is blocked because Apple has not notarized the app. Open System Settings, go to Privacy & Security, and choose Open Anyway. Do not choose Move to Trash. Each newly downloaded version needs this once. Leave Gatekeeper on.
+2. Releases are signed with a fixed self-signed certificate and not notarized by Apple, so macOS blocks the first launch of each new download. Open System Settings, go to Privacy & Security, and choose Open Anyway. Do not choose Move to Trash. Each newly downloaded version needs this once. Leave Gatekeeper on.
 3. Install and sign in to at least one agent CLI, then choose a backend in Settings. An installed backend may already be preselected; click that backend card again to save it as your choice. See [GenUI backends](docs/genui/backends.en.md).
 4. macOS then asks whether to allow access to Documents and Downloads. Choose Allow. Agent CLIs read the project settings they keep in those folders when they start. Mark Go Go does not scan or read other files in Documents and Downloads; it only reads and writes the workspace and documents you open. After an upgrade signed with the same certificate, macOS keeps the existing permission. The first upgrade from an older ad-hoc build, a certificate change, or an agent that opens Desktop or another protected folder may ask again.
 5. If you chose Don't Allow, open System Settings → Privacy & Security → Files and Folders → Mark Go Go and turn access back on. You can also add Mark Go Go to Full Disk Access to cover every location at once. If generation stays silent for 90 seconds, the app stops early and points you here.

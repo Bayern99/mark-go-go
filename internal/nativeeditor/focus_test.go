@@ -631,3 +631,82 @@ func TestFocusScrimDimsStandInBlocksAboveOverlay(t *testing.T) {
 		t.Fatalf("stand-in block was not dimmed by content overlay: before=%.1f after=%.1f focusedPara=%.1f", beforeDist, afterDist, paraDist)
 	}
 }
+
+func TestFocusScrimRespectsViewportOffsetAndWrappedSentences(t *testing.T) {
+	const leftRail = float32(240)
+	const topBar = float32(48)
+	s1 := "第一句包含完整中文句号与跨行排版内容，用于检验句子级聚光灯遮罩边界。"
+	s2 := "第二句继续延伸到下一折行，包含英文单词 FocusMode 与数字 3.14 而不应在小数点处被误切分！"
+	s3 := "第三句位于最后一行并检验问号边界？"
+	p1 := s1 + s2 + s3
+	p2 := "第二段内容应当在第一段或其中一句聚焦时被纸色蒙版明显弱化。"
+	src := p1 + "\n\n" + p2 + "\n"
+	d := New(src)
+	d.SetMode(Read)
+	d.SetFocusMode(true)
+	d.SetFocusScope(FocusParagraph)
+	tt := ui.NewTesterWith(func() {
+		ui.Row().Style(s.Size(s.Fill, s.Fill)).Children(func() {
+			ui.Box().Style(s.Width(leftRail), s.Height(s.Fill))
+			ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
+				ui.Box().Style(s.Height(topBar), s.Width(s.Fill))
+				d.View(false).Style(s.Grow(1), s.Width(s.Fill))
+			})
+		})
+	}, 1100, 640, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.Frame()
+	tt.Frame()
+	tok := portrait.Resolve(portrait.DefaultSpace, false)
+	shiftRect := func(r ui.Rect) ui.Rect {
+		return ui.Rect{X: r.X + leftRail, Y: r.Y + topBar, W: r.W, H: r.H}
+	}
+	rS1 := shiftRect(focusTestRectFor(t, d, src, "第一句"))
+	rS2Start := shiftRect(focusTestRectFor(t, d, src, "第二句"))
+	rS2Mid := shiftRect(focusTestRectFor(t, d, src, "3.14"))
+	rS3 := shiftRect(focusTestRectFor(t, d, src, "第三句"))
+	rP2 := shiftRect(focusTestRectFor(t, d, src, "第二段内容"))
+	if rS3.Y <= rS1.Y {
+		t.Fatalf("expected wrapped paragraph rows: s1=%+v s3=%+v", rS1, rS3)
+	}
+	if rS2Mid.Y <= rS2Start.Y {
+		t.Fatalf("expected sentence 2 to wrap across rows: s2start=%+v s2mid=%+v", rS2Start, rS2Mid)
+	}
+	imgPara := tt.Image()
+	d1 := focusTestAvgPaperDist(imgPara, rS1, tok.Colors.Paper)
+	d2 := focusTestAvgPaperDist(imgPara, rS2Mid, tok.Colors.Paper)
+	d3 := focusTestAvgPaperDist(imgPara, rS3, tok.Colors.Paper)
+	dP2 := focusTestAvgPaperDist(imgPara, rP2, tok.Colors.Paper)
+	if min(d1, min(d2, d3)) < 30 || dP2 > min(d1, min(d2, d3))*0.75 {
+		t.Fatalf("offset FocusParagraph contrast mismatch: s1=%.1f s2=%.1f s3=%.1f p2=%.1f", d1, d2, d3, dP2)
+	}
+
+	d.SetFocusScope(FocusSentence)
+	d.focus.pinned = true
+	d.focus.pinOff = strings.Index(src, "第三句")
+	d.focus.dirtyTarget = true
+	d.state.Refresh()
+	tt.Frame()
+	tt.Frame()
+	imgS3 := tt.Image()
+	d1 = focusTestAvgPaperDist(imgS3, rS1, tok.Colors.Paper)
+	d2 = focusTestAvgPaperDist(imgS3, rS2Mid, tok.Colors.Paper)
+	d3 = focusTestAvgPaperDist(imgS3, rS3, tok.Colors.Paper)
+	if d3 < 30 || d1 > d3*0.75 || d2 > d3*0.75 {
+		t.Fatalf("wrapped FocusSentence 3 contrast mismatch: s1=%.1f s2=%.1f s3=%.1f (rS1=%+v rS2=%+v rS3=%+v f=%+v)", d1, d2, d3, rS1, rS2Mid, rS3, d.focus)
+	}
+
+	d.focus.pinned = true
+	d.focus.pinOff = strings.Index(src, "3.14")
+	d.focus.dirtyTarget = true
+	d.state.Refresh()
+	tt.Frame()
+	tt.Frame()
+	imgS2 := tt.Image()
+	d1 = focusTestAvgPaperDist(imgS2, rS1, tok.Colors.Paper)
+	d2a := focusTestAvgPaperDist(imgS2, rS2Start, tok.Colors.Paper)
+	d2b := focusTestAvgPaperDist(imgS2, rS2Mid, tok.Colors.Paper)
+	d3 = focusTestAvgPaperDist(imgS2, rS3, tok.Colors.Paper)
+	if min(d2a, d2b) < 30 || d1 > min(d2a, d2b)*0.75 || d3 > min(d2a, d2b)*0.75 {
+		t.Fatalf("wrapped FocusSentence 2 contrast mismatch: s1=%.1f s2start=%.1f s2mid=%.1f s3=%.1f", d1, d2a, d2b, d3)
+	}
+}

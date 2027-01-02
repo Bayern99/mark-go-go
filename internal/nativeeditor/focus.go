@@ -384,7 +384,7 @@ func sentenceUnitFor(spans [][2]int, off int, fallback focusUnit) focusUnit {
 	best := spans[0]
 	bestDist := -1
 	for _, s := range spans {
-		if off >= s[0] && off <= s[1] {
+		if off >= s[0] && off < s[1] {
 			return focusUnit{start: s[0], end: s[1], prose: true, sentence: true}
 		}
 		dist := 0
@@ -604,13 +604,21 @@ func (d *Document) focusGeomFor(u focusUnit, forceBand bool, edTok portrait.Edit
 		rS, okS := d.state.Rect(u.start)
 		rLast, okL := d.state.Rect(max(u.start, u.end-1))
 		if okS && okL {
+			g.topC = rS.Y + scrollY - edTok.FocusPadY
+			g.botC = rLast.Y + rLast.H + scrollY + edTok.FocusPadY
 			endX := rLast.X + rLast.W
 			if rAfter, okA := d.state.Rect(u.end); okA && rAfter.Y == rLast.Y {
 				endX = rAfter.X
 			}
-			g.leftX, g.rightX = rS.X, endX
-			g.row1BotC = rS.Y + rS.H + scrollY
-			g.lastRowTopC = rLast.Y + scrollY
+			g.leftX = max(0, rS.X-2)
+			g.rightX = endX + 2
+			if rLast.Y <= rS.Y+0.5 {
+				g.row1BotC = g.botC
+				g.lastRowTopC = g.topC
+			} else {
+				g.row1BotC = rS.Y + rS.H + scrollY
+				g.lastRowTopC = rLast.Y + scrollY
+			}
 			g.band = false
 		}
 	}
@@ -735,7 +743,7 @@ func (d *Document) advanceFocusState(now time.Time, dark, highContrast, reduceMo
 	if !hasGeom {
 		return
 	}
-	if !f.hasTarget || reduceMotion {
+	if !f.hasTarget || reduceMotion || !g.band || !f.curBand {
 		f.topC, f.botC = g.topC, g.botC
 		f.anchorTopC, f.anchorBot = g.topC, g.botC
 		f.targetTopC, f.targetBot = g.topC, g.botC
@@ -800,8 +808,8 @@ func (d *Document) paintFocusScrim(p *ui.Painter, viewport ui.Rect, scrollY floa
 	}
 	clampY := func(v float64) float64 { return max(vy, min(vBottom, v)) }
 	f := &d.focus
-	y0 := clampY(float64(f.topC - float32(scrollY)))
-	y1 := clampY(float64(f.botC - float32(scrollY)))
+	y0 := clampY(vy + float64(f.topC-float32(scrollY)))
+	y1 := clampY(vy + float64(f.botC-float32(scrollY)))
 	if y1 < y0 {
 		y1 = y0
 	}
@@ -811,10 +819,10 @@ func (d *Document) paintFocusScrim(p *ui.Painter, viewport ui.Rect, scrollY floa
 			fill(vx, y1, vRight, vBottom)
 			return
 		}
-		x0 := max(vx, min(vRight, float64(f.leftX)))
-		x1 := max(x0, min(vRight, float64(f.rightX)))
-		r1b := clampY(float64(f.row1BotC - float32(scrollY)))
-		r2t := clampY(float64(f.lastRowTopC - float32(scrollY)))
+		x0 := max(vx, min(vRight, vx+float64(f.leftX)))
+		x1 := max(x0, min(vRight, vx+float64(f.rightX)))
+		r1b := clampY(vy + float64(f.row1BotC-float32(scrollY)))
+		r2t := clampY(vy + float64(f.lastRowTopC-float32(scrollY)))
 		r1b = max(y0, min(y1, r1b))
 		r2t = max(y0, min(y1, r2t))
 		if r2t < r1b {

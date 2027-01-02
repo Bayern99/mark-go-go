@@ -42,6 +42,7 @@ type State struct {
 	// ReadingColumn centers wrapped prose within the horizontal margins.
 	ReadingColumn ReadingColumn
 	textAlign     TextAlign
+	readingWidth  *ui.Signal[float32]
 	// LineNumbers shows the numbers of lines in the gutter, absolute by
 	// default.
 	LineNumbers LineNumbers
@@ -89,6 +90,10 @@ type State struct {
 	// their text into view through them, and the bars stick to the top of
 	// the part of the text those containers show.
 	FitContent bool
+	// FitWidth, when non-nil and returning a positive width, gives the
+	// width a FitContent editor lays out at when measuring its content
+	// height before Place runs.
+	FitWidth func() float32
 	// KeepScrollbars keeps the thumbs of the scroll bars, and the marks
 	// of the carets on the vertical one, showing while the text has
 	// anywhere to scroll, rather than only while the pointer is over the
@@ -479,6 +484,17 @@ func (st *State) ViewportHeight() float64 { return float64(st.ed.viewH) }
 func (st *State) LineTop(line int) float64 {
 	st.ensureSync()
 	return st.ed.view.heights.top(line)
+}
+
+// ReadingWidth returns the effective width of the editor's text layout,
+// following it reactively once the editor has laid out. Before the first
+// layout it returns ReadingColumn.Width.
+func (st *State) ReadingWidth() float32 {
+	st.ensureSync()
+	if st.ed.c != nil && st.ed.laidW > 0 {
+		return st.readingWidthSignal().Get()
+	}
+	return st.ReadingColumn.Width
 }
 
 // TextX returns where the text starts in the editor's box, right of the

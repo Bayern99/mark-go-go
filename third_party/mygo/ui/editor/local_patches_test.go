@@ -920,3 +920,57 @@ func TestSelectSilentUpdatesSelectionWithoutRevealOrScroll(t *testing.T) {
 		t.Fatalf("Select should set revealFit, got %v", st.ed.reveal)
 	}
 }
+
+func TestReadingWidthAndFitWidthLocalPatch(t *testing.T) {
+	st := &State{
+		Buffer:          NewBuffer("line 0\nline 1"),
+		SoftWrap:        true,
+		LineNumbers:     LineNumbersOff,
+		NoFolding:       true,
+		NoScrollbars:    true,
+		NoScrollPastEnd: true,
+		ReadingColumn:   ReadingColumn{Width: 300, Left: 20, Right: 20},
+		Font:            Font{Size: 16},
+		LineHeight:      1.5,
+	}
+	if got := st.ReadingWidth(); got != 300 {
+		t.Fatalf("ReadingWidth before layout = %v, want fallback 300", got)
+	}
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 500, 300)
+	tt.Frame()
+	if got := st.ReadingWidth(); got != st.ed.textWidth() || got != 300 {
+		t.Fatalf("ReadingWidth after layout = %v, textWidth = %v", got, st.ed.textWidth())
+	}
+	tt.Resize(250, 300)
+	tt.Frame()
+	if got := st.ReadingWidth(); got != st.ed.textWidth() || got >= 300 {
+		t.Fatalf("ReadingWidth after resize = %v, textWidth = %v", got, st.ed.textWidth())
+	}
+
+	targetW := float32(420)
+	cell := &State{
+		Buffer:       NewBuffer(strings.Repeat("wrap this cell text ", 12)),
+		SoftWrap:     true,
+		LineNumbers:  LineNumbersOff,
+		NoFolding:    true,
+		NoScrollbars: true,
+		FitContent:   true,
+		Font:         Font{Size: 14},
+		LineHeight:   1.5,
+		FitWidth:     func() float32 { return targetW },
+	}
+	cellTt := ui.NewTester(func() { View(cell).Style(style.Width(style.Fill)) }, 420, 400)
+	cellTt.Frame()
+	_, wideH := cell.ed.ContentSize()
+	targetW = 140
+	_, narrowH := cell.ed.ContentSize()
+	if narrowH <= wideH*2 {
+		t.Fatalf("ContentSize with FitWidth before Place: narrow %v vs wide %v", narrowH, wideH)
+	}
+	cellTt.Resize(140, 400)
+	cellTt.Frame()
+	cellTt.Frame()
+	if got := float32(cell.ed.view.heights.total()); math.Abs(float64(got-narrowH)) > 0.5 {
+		t.Fatalf("placed height %v differs from ContentSize height %v after FitWidth change", got, narrowH)
+	}
+}

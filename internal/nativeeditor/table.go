@@ -207,30 +207,20 @@ func (p *previewLayout) table(snap previewText, idx, ordinal int) {
 		}
 	}
 	gutter := edTok.TableGutter
-	width := float32(0)
-	for _, w := range model.widths {
-		width += w
-	}
 	aligns := append([]parser.Align(nil), b.Align...)
 	p.standIn(snap, b.Start, snap.LineEnd(snap.LineOf(b.End)), strings.Join(visible, "\n"), editor.Block{
 		Label:  "Markdown table",
-		Width:  width,
+		Width:  0,
 		Height: model.height(labels, edTok) + gutter,
 		Content: func(e ui.Element, _ editor.Block) {
 			c := ui.Current()
-			size := c.Size()
 			blockHovered := ui.NewSignal(false)
 			viewportHovered := ui.NewSignal(false)
 			focusedCount := ui.NewSignal(0)
 			e.OnHover(func(in bool) { blockHovered.Set(in) })
 			availWidth := func() float32 {
-				winW := size.Get().Width
-				if winW > 0 {
-					room := max(0, winW-edTok.GutterLeft-edTok.GutterRight)
-					if room < edTok.Column {
-						return room
-					}
-					return edTok.Column
+				if rw := doc.state.ReadingWidth(); rw > 0 {
+					return rw
 				}
 				if avail := e.LayoutBounds().W; avail > 0 {
 					return avail
@@ -240,43 +230,11 @@ func (p *previewLayout) table(snap previewText, idx, ordinal int) {
 			if avail := ui.Untrack(availWidth); !model.manual && model.dragCol < 0 && avail > 0 {
 				model.fit(avail)
 			}
-			cellHeights := map[cellPosition]*ui.Signal[float32]{}
-			syncCellHeights := func() {
-				changed := false
-				for pos, sig := range cellHeights {
-					child := model.cellAt(pos)
-					if child == nil {
-						continue
-					}
-					if r, ok := child.state.Rect(child.state.Buffer.Len()); ok {
-						wantH := r.Y + r.H
-						if wantH > 0 && sig.Peek() != wantH {
-							sig.Set(wantH)
-							changed = true
-						}
-					}
+			ui.Watch(doc.state.ReadingWidth, func(cur, prev float32) {
+				if cur == prev {
+					return
 				}
-				if changed {
-					doc.state.Refresh()
-				}
-			}
-			refitFrames := 1
-			refitLoop := ui.OnFrame(func(ui.Frame) bool {
-				syncCellHeights()
-				refitFrames--
-				return refitFrames > 0
-			})
-			scheduleRefit := func() {
-				refitFrames = 2
-				refitLoop.Start()
-			}
-			ui.Watch(model.tableRev.Get, func(cur, prev uint64) {
-				if cur != prev {
-					scheduleRefit()
-				}
-			})
-			ui.Watch(func() float32 { return size.Get().Width }, func(_, _ float32) {
-				avail := availWidth()
+				avail := ui.Untrack(availWidth)
 				if !model.manual && model.dragCol < 0 && avail > 0 {
 					model.fit(avail)
 					model.bump()
@@ -293,8 +251,8 @@ func (p *previewLayout) table(snap previewText, idx, ordinal int) {
 			viewWidthFn := func() float32 {
 				gw := gridWidthFn()
 				avail := availWidth()
-				if avail > 0 && avail+gutter < gw {
-					return avail + gutter
+				if avail > 0 {
+					return min(gw, avail+gutter)
 				}
 				return gw
 			}
@@ -440,6 +398,13 @@ func (p *previewLayout) table(snap previewText, idx, ordinal int) {
 										watchMenu(boxMenuOpen)
 										watchMenu(cellMenuOpen)
 										box.Children(func() {
+											child.state.FitWidth = func() float32 {
+												colW := edTok.TableColumnMin
+												if k >= 0 && k < len(model.widths) {
+													colW = model.widths[k]
+												}
+												return tableContentWidth(colW, edTok.TableCellPadX)
+											}
 											configureCell := func(theme *ui.Theme) bool {
 												tok := portrait.TokensForTheme(theme)
 												cellTheme := documentTheme(theme, Preview)
@@ -462,8 +427,6 @@ func (p *previewLayout) table(snap previewText, idx, ordinal int) {
 												configureCell(c.Theme())
 												return struct{}{}
 											})
-											cellH := ui.NewSignal[float32](0)
-											cellHeights[pos] = cellH
 											field := editor.View(&child.state).Style(
 												style.Width(func() float32 {
 													_ = model.tableRev.Get()
@@ -472,7 +435,6 @@ func (p *previewLayout) table(snap previewText, idx, ordinal int) {
 													}
 													return tableContentWidth(edTok.TableColumnMin, edTok.TableCellPadX)
 												}),
-												style.MinHeight(cellH.Get),
 											)
 											portrait.ContextMenu(field, cellMenuOpen, func(menu *portrait.MenuBuilder) {
 												if len(model.composing) != 0 || child.state.Composing() {
@@ -757,8 +719,12 @@ func (m *readingTable) cellInput(child *Document, pos cellPosition, doc *Documen
 					}
 					b := targetEl.Bounds()
 					if x >= b.X && x < b.X+b.W && y >= b.Y && y < b.Y+b.H {
+						nextSelected := target != m.anchor
+						if ev.Kind == editor.InputPointerMove && ((!m.selected && target == m.anchor) || (m.selected && nextSelected && target == m.head)) {
+							break
+						}
 						m.kind, m.head = tableRange, target
-						m.selected = target != m.anchor
+						m.selected = nextSelected
 						m.bump()
 						break
 					}

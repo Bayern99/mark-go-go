@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
 
@@ -130,6 +131,24 @@ func readmeScenes() []shellScene {
 				}
 				app.Frame()
 				_ = app.Click("Shops by prefecture")
+			},
+		},
+		{
+			name: "focus-reading", width: 1280, height: 820, mode: "read", space: "JiaWood",
+			witness: []string{"Markdown reader", "Read", "Toggle focus"},
+			actSource: func(app *ui.Tester, source *nativeeditor.Document) {
+				source.SetFocusMode(true)
+				raw := source.Source()
+				if idx := strings.Index(raw, "They sell time"); idx >= 0 {
+					pos := len(utf16.Encode([]rune(raw[:idx])))
+					_ = source.SelectUTF16(pos, pos)
+					app.Frame()
+					if r, ok := source.RectUTF16(pos); ok {
+						if field, found := app.AccessByRole(ui.RoleTextField, "Markdown reader"); found {
+							app.ClickAt(ui.Point{X: field.Bounds.X + r.X + 8, Y: field.Bounds.Y + r.Y + r.H/2})
+						}
+					}
+				}
 			},
 		},
 		{
@@ -788,10 +807,10 @@ func TestPass2SceneCoverage(t *testing.T) {
 
 func TestReadmeSceneCoverage(t *testing.T) {
 	scenes := readmeScenes()
-	if len(scenes) != 4 {
-		t.Fatalf("readme scenes = %d, want 4", len(scenes))
+	if len(scenes) != 5 {
+		t.Fatalf("readme scenes = %d, want 5", len(scenes))
 	}
-	want := []string{"hero-genui", "genui-source", "feynman-review", "appearance-spaces"}
+	want := []string{"hero-genui", "genui-source", "focus-reading", "feynman-review", "appearance-spaces"}
 	for i, name := range want {
 		if scenes[i].name != name {
 			t.Fatalf("readme scene %d = %q, want %q", i, scenes[i].name, name)

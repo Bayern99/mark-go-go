@@ -1,3 +1,3 @@
 package appversion
 
-var Version = "26.1226.1"
+var Version = "27.0101.1"

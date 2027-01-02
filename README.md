@@ -21,7 +21,7 @@ Mark Go Go 是一个用 Go 写的原生 Markdown 编辑器，建在 [MyGo](https
 ## 建在什么之上
 
 - **[MyGo](https://github.com/egoist/mygo)。** Go 负责绘制整个界面，不依赖 Electron、WebView 或 Node.js。
-- **[OpenUI Lang 1.0](https://github.com/thesysdev/openui) 与 [A2UI 1.0](https://github.com/google/A2UI)。** 这两套规范定义阅读视图的语言和外层 JSON 格式。Mark Go Go 用 Go 重写了语法解析器、表达式求值器和全部 50 个 OpenUI 组件，涵盖卡片、表格、图表、SVG 和表单控件，并通过上游 1.0 一致性用例。
+- **[OpenUI Lang 1.0](https://github.com/thesysdev/openui) 与 [A2UI 1.0](https://github.com/google/A2UI)。** 这两套规范定义阅读视图的语言和外层 JSON 格式。Mark Go Go 用 Go 重写了语法解析器、表达式求值器和全部 50 个 OpenUI 组件，涵盖卡片、表格、图表、SVG 和表单控件，支持命名可选参数、模板复用、`@Where` 条件筛选与 `@Submit` 表单规则校验，并通过上游 1.0 一致性用例。
 - **[Feynman](https://feynman.is)、[Pi](https://github.com/earendil-works/pi)、[Codex](https://github.com/openai/codex) 和 Antigravity。** 这些都是本机安装的 CLI。应用不内置模型，也不保存第三方凭证。
 
 界面参考、字体和图标列在 [致谢与许可](ACKNOWLEDGMENTS.md)。
@@ -31,13 +31,13 @@ Mark Go Go 是一个用 Go 写的原生 Markdown 编辑器，建在 [MyGo](https
 1. 在文档中央从 Edit 或 Read 切到 GenUI，点 Generate。
 2. 应用只把这一篇文档传给选定的本机 Agent。每次生成都在独立的临时目录里执行。
 3. Agent 用 OpenUI Lang 写出卡片、表格和图表，阅读视图逐张显示出来。
-4. 应用在校验格式通过后，把结果存成文档旁的 `.<文件名>.genui.json`。Markdown 原文一个字节都不改。
-5. 文档改动后，应用会把依据已变章节的卡片标成过时。可以只重新生成这些卡片，也可以退回上一版阅读视图。
+4. 应用先做确定性本地整理并通过硬门禁校验后，把结果存成文档旁的 `.<文件名>.genui.json`。Markdown 原文一个字节都不改。
+5. 文档改动后，依据已变章节的卡片会标为过期，可一键 Refresh 刷新，也可用 Adjust… 只改选中的语句块或退回上一版阅读视图。
 
 ![GenUI 卡片的出处预览，以及跳回 Markdown 原文的按钮](docs/images/readme/genui-source.png)
 
 - **只读。** Agent 只整理文档，不改写文档。关掉 GenUI 后，界面回到 Edit，已保存的阅读视图留在磁盘上。
-- **可核对出处。** 每张卡片都指回它依据的章节。悬停或聚焦卡片会显示出处按钮。点击出处按钮可预览原文摘录，再点 Open in Markdown 跳回对应章节。
+- **可核对出处。** 每张卡片都指回它依据的章节。悬停或聚焦卡片会显示出处按钮。点击出处按钮可预览原文摘录，再点 Open in Markdown 跳回对应章节；出处还支持原句或表格单元格锚点，公式浮层里的派生数字可直接跳回原表对应单元格。
 - **不绑定厂商。** Codex、Pi、Antigravity 或任何 ACP Agent 都可以作为后端，四者支持程度相同。
 - **开放文件格式。** 阅读视图是一个普通 JSON 文件，格式见 [视图格式文档](docs/genui/view-format.md)。其他 Agent 也可以用 `markgogo genui write` 写入阅读视图。
 
@@ -47,9 +47,11 @@ Mark Go Go 是一个用 Go 写的原生 Markdown 编辑器，建在 [MyGo](https
 
 ### 编辑器
 
-文档顶部的视图切换提供 `Read`、`Edit`、`Source` 和 `GenUI`。在 Edit 里直接修改渲染后的文档，或按 `⌘E` 在 Edit 与 Source（Markdown 原文）之间切换。视图共用一份文本和一条撤销历史。保存只改写编辑过的块，文件其余部分的原始字节保持不变。
+文档顶部的视图切换提供 `Read`、`Edit`、`Source` 和 `GenUI`。Read 隐藏插入光标并锁定编辑以防误触，保留划选跟读、复制、链接跳转与章节折叠；在 Edit 里直接修改渲染后的文档，或按 `⌘E` 在 Edit 与 Source（Markdown 原文）之间切换。三个视图共用一份文本和一条撤销历史。保存只改写编辑过的块，文件其余部分的原始字节保持不变。
 
 在 Read 或 Edit 中按 `⌘⇧F`（或点文档栏上的专注按钮）可切换 Focus Mode，淡化周围文字；专注范围可在 Settings → Editor → Focus scope 中选 Paragraph 或 Sentence。
+
+![Read 阅读视图开启 Focus Mode，柔化周围段落并聚焦当前阅读段落](docs/images/readme/focus-reading.png)
 
 Edit 与 Read 视图支持标题章节折叠、数学公式、Mermaid 图表、脚注，以及可拖动调宽的表格。编辑器把批注写成 `<!-- note: ... -->` HTML 注释存在 Markdown 原文里，其他 Markdown 编辑器也能读取。
 
@@ -90,7 +92,7 @@ Feynman 提出的每处修改都以提案出现，可逐条比较、接受或拒
 ## 安装
 
 1. 从 [Releases](https://github.com/Bayern99/mark-go-go/releases) 下载 `mark-go-go-<版本>-arm64.dmg`，把应用拖进「应用程序」。
-2. 每个新版本第一次打开时，macOS 会拦住未经 Apple 公证的应用。打开「系统设置」→「隐私与安全性」，点「仍要打开」。不要点「移到废纸篓」。每个新下载的版本都要做一次。保持 Gatekeeper 开启。
+2. 安装包使用固定自签名证书签名、未经 Apple 公证，每个新下载的版本首次打开时会被 macOS 拦住。打开「系统设置」→「隐私与安全性」，点「仍要打开」。不要点「移到废纸篓」。每个新下载的版本都要做一次。保持 Gatekeeper 开启。
 3. 在本机安装并登录至少一个 Agent CLI，然后在设置里选择后端。已安装的后端可能会被预选；请再点一次该后端卡片，把它保存为你的选择。见 [GenUI 后端](docs/genui/backends.md)。
 4. 这时 macOS 会询问是否允许访问「文稿」和「下载」。请选「允许」。Agent CLI 启动时会读取它们登记在这些文件夹里的项目配置。Mark Go Go 不会自行扫描或读取你在「文稿」和「下载」中的其他文件（只读写你主动打开的工作区和文档）。用同一证书签名的版本升级后，macOS 会沿用已有授权。从旧的 ad-hoc 版本首次升级、更换证书，或 Agent 访问「桌面」等其他受保护文件夹时，仍可能再次询问。
 5. 如果点了「不允许」：打开「系统设置」→「隐私与安全性」→「文件与文件夹」→ Mark Go Go，重新打开访问。也可以在「完全磁盘访问」里加入 Mark Go Go，一次覆盖所有位置。若生成 90 秒没有任何输出，应用会提前报错并提示这一点。

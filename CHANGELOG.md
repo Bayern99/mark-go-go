@@ -9,8 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [27.0101.1] - 2027-01-01
+
+本版把文档视图升级为 `Read / Edit / Source / GenUI` 并新增专注聚光阅读模式（Focus Mode），加固 GenUI 的表单校验、命名参数、模板、`@Where` 与窄窗布局，并修复编辑/阅读视图跨段拖选抖动与长文档多表格缩放错位。 This release upgrades document views to `Read / Edit / Source / GenUI` with a Focus Spotlight reading mode, hardens GenUI with `@Submit` validation, named arguments, templates, `@Where`, and narrow-window layouts, and fixes cross-paragraph drag-selection jitter and multi-table resize alignment drift.
+
 ### 新增 · Added
 
+- **阅读视图与专注聚光模式（#449）**：文档视图栏重构为 `Read | Edit | Source | GenUI`（兼容已有视图偏好与会话记录），新增无闪烁光标、防误触只读但保留划选跟读与复制的 `Read` 视图，以及 `⌘⇧F` 专注聚光模式（纸色半透明蒙版柔化周围内容、快速滚动自动减淡并在停滚 180 ms 后恢复，支持选区包络、点击固定、`Esc` 解除、7 pt 迟滞悬停跟随，以及 `Paragraph | Sentence` 跨软换行聚光粒度设置）。 Renames document views to `Read | Edit | Source | GenUI` with full preference and session compatibility, adding a caret-free read-only `Read` view that preserves drag-selection follow-along and copy, plus a `⌘⇧F` Focus Spotlight mode (`Paper` scrim with scroll-time lift, selection envelope, click-to-pin with `Esc` unpin, 7 pt hover hysteresis, and `Paragraph | Sentence` scope across soft wraps).
 - **GenUI 表单提交校验（#445）**：新增 `@Submit(action)`，写入前先按最近一层 `Form` 的字段 `rules` 校验，任一字段无效时整组动作都不执行并显示字段错误；取消、返回、编辑、暂存和重置按钮仍用普通 `@Set`，不受影响。 GenUI adds `@Submit(action)`, which validates the nearest Form's field rules before any write and blocks the whole action on error, while cancel, back, edit, draft and reset buttons keep using plain `@Set`.
 - **GenUI 命名参数、模板与 `@Where`（#445）**：语句可按名字传可选参数（如 `Title("Plan", size: "xl")`），可定义不递归的小模板复用重复块，`@Where(list, "x", condition)` 按条件筛选列表，让表格、统计和图表共用同一份派生数据。 GenUI statements accept named optional arguments, non-recursive templates for repeated blocks, and `@Where(list, "x", condition)` so tables, totals and charts can share one derived dataset.
 
@@ -22,6 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### 修复 · Fixes
 
+- **编辑与阅读视图跨段拖选抖动（#449）**：修复跨段间空行与 `Above`/`Below` 间距块拖选提前跳入相邻标题或段落的问题，消除空分隔行游离窄药丸与非空拖选闪烁光标，将 stand-in 块选区收敛至阅读列宽度并修复末行 `heights.lineAt` 边界，表格跨格拖选改用静默同步避免外层滚屏，范围拖选扫过标题时不再抖动折叠三角。 Fixes drag-selection jumps across blank lines and `Above`/`Below` block spacers, suppresses detached empty-line pills and mid-drag carets, constrains stand-in selection highlights to the reading column with a last-line `heights.lineAt` fix, syncs table-cell drag selections silently without outer scroll jumps, and keeps heading fold chevrons stable during range drags.
+- **长文档多表格连续缩放左对齐与折行高度漂移（#449）**：Markdown 表格固定与正文阅读列左对齐，改用响应式 `ReadingWidth` 跟随停靠侧栏与研究面板后的实际容器列宽，新增 `FitWidth` 让单元格在 `ContentSize` 阶段一次测准折行高度并移除粘性 `MinHeight` 与 2 帧重排竞态，列宽变化时同步失效离屏块高度并去重同格指针移动刷新。 Keeps Markdown tables flush left with body prose using container-aware `ReadingWidth` across docked panels, measures wrapped cell heights deterministically via `FitWidth` in `ContentSize` without sticky `MinHeight` or two-frame refit races, invalidates off-screen block heights on width changes, and deduplicates same-cell pointer-move refreshes.
 - **Popover 触发按钮带动作时弹层打不开（#445）**：触发按钮先执行自身动作再切换弹层；`@Submit` 校验未通过或按钮禁用时两者都不发生。 Popover trigger buttons with an action now run it and then toggle the popover; neither happens when the button is disabled or its `@Submit` validation fails.
 
 ## [26.1226.1] - 2026-12-26

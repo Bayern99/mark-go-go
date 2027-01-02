@@ -55,30 +55,50 @@ func WritesStatements(a2ui json.RawMessage) bool {
 	return json.Unmarshal(a2ui, &messages) == nil && len(messages) > 0 && messages[0].CreateSurface != nil && messages[0].CreateSurface.CatalogID == StatementCatalogID
 }
 
-func eachSourceID(value any, seen map[*openuilang.Element]bool, visit func(string)) {
+type sourceVisitKey struct {
+	el    *openuilang.Element
+	owner string
+}
+
+type statementSourceKey struct {
+	statement string
+	sourceID  string
+}
+
+func eachSourceIDWithOwner(value any, owner string, seen map[sourceVisitKey]bool, visit func(owner, id string)) {
 	switch v := value.(type) {
 	case []any:
 		for _, item := range v {
-			eachSourceID(item, seen, visit)
+			eachSourceIDWithOwner(item, owner, seen, visit)
 		}
 	case *openuilang.Object:
 		for _, key := range v.Keys {
-			eachSourceID(v.Values[key], seen, visit)
+			eachSourceIDWithOwner(v.Values[key], owner, seen, visit)
 		}
 	case *openuilang.Element:
-		if v == nil || seen[v] {
+		if v == nil {
 			return
 		}
-		seen[v] = true
+		if v.StatementID != "" {
+			owner = v.StatementID
+		}
+		if owner == "" {
+			owner = "root"
+		}
+		key := sourceVisitKey{el: v, owner: owner}
+		if seen[key] {
+			return
+		}
+		seen[key] = true
 		if v.Type == "Source" {
 			ids, _ := v.Props.Values["sources"].([]any)
 			for _, id := range ids {
 				if text, ok := id.(string); ok {
-					visit(text)
+					visit(owner, text)
 				}
 			}
 		}
-		eachSourceID(v.Props, seen, visit)
+		eachSourceIDWithOwner(v.Props, owner, seen, visit)
 	}
 }
 
@@ -923,18 +943,21 @@ func validateStatementCandidateContext(ctx context.Context, raw []byte, base *Ba
 	if err := validateRenderableRoot(root); err != nil {
 		return report, err
 	}
-	var baseMissingSources map[string]bool
+	var baseMissingSources map[statementSourceKey]bool
 	if delta != nil {
-		baseMissingSources = map[string]bool{}
-		eachSourceID(delta.baseRoot(), map[*openuilang.Element]bool{}, func(id string) {
+		baseMissingSources = map[statementSourceKey]bool{}
+		eachSourceIDWithOwner(delta.baseRoot(), "", map[sourceVisitKey]bool{}, func(owner, id string) {
 			if _, ok := delta.base.sources[id]; !ok {
-				baseMissingSources[id] = true
+				baseMissingSources[statementSourceKey{statement: owner, sourceID: id}] = true
 			}
 		})
 	}
 	var missing error
-	eachSourceID(root, map[*openuilang.Element]bool{}, func(id string) {
-		if _, ok := view.Sources[id]; !ok && missing == nil && !baseMissingSources[id] {
+	eachSourceIDWithOwner(root, "", map[sourceVisitKey]bool{}, func(owner, id string) {
+		if _, ok := view.Sources[id]; !ok && missing == nil {
+			if delta != nil && !delta.touched[owner] && baseMissingSources[statementSourceKey{statement: owner, sourceID: id}] {
+				return
+			}
 			missing = newValidationError("MISSING_SOURCE", fmt.Sprintf("A Source names %q, which is not in the view's sources.", id), "/sources", "")
 		}
 	})

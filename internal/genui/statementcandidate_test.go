@@ -693,6 +693,15 @@ func TestPartialStatementUpdateExemptsUntouchedLegacyIssues(t *testing.T) {
 		if err != nil && !strings.Contains(err.Error(), `"newMissing"`) {
 			t.Fatalf("error should name the new missing source, got %v", err)
 		}
+
+		reusedMissingUpdate := statementCandidate(t, oneSource, baseBatch, []string{
+			`lead = Col([Source(["overview"], [Text("Adjusted")]), Source(["missingLegacy"], [Text("Copied missing citation")])])`,
+		})
+		_, err = validateStatementCandidateContext(ctx, reusedMissingUpdate, base)
+		assertValidationCode(t, err, "MISSING_SOURCE")
+		if err != nil && !strings.Contains(err.Error(), `"missingLegacy"`) {
+			t.Fatalf("touched statement reusing legacy missing source must be rejected, got %v", err)
+		}
 	})
 
 	t.Run("untouched_legacy_faults_unknown_props_and_unresolved_pass_while_new_ones_fail", func(t *testing.T) {

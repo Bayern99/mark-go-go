@@ -307,4 +307,9 @@ func TestValidateControlHelpersAcceptTypedNilRules(t *testing.T) {
 			t.Fatalf("ValidateFormControlValue(%s, typed-nil) = (%q, %v), want (\"\", true)", kind, msg, handled)
 		}
 	}
+	required := NewObject()
+	required.Set("required", true)
+	if got := ValidateField(nilRules, required); got != "This field is required" {
+		t.Fatalf("ValidateField(typed-nil value, required) = %q, want %q", got, "This field is required")
+	}
 }

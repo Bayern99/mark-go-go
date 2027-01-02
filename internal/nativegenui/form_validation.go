@@ -151,7 +151,7 @@ func (b bound) problemKey() string {
 
 func hasValidationRules(rules any) bool {
 	spec, ok := rules.(*openuilang.Object)
-	return ok && len(spec.Keys) > 0
+	return ok && spec != nil && len(spec.Keys) > 0
 }
 
 func problemValueOf(value any) problemValue {
@@ -246,7 +246,7 @@ func (b bound) set(value any) {
 
 func (b bound) required(rules any) bool {
 	spec, ok := rules.(*openuilang.Object)
-	if !ok || b.form == "" || len(spec.Keys) == 0 {
+	if !ok || spec == nil || b.form == "" || len(spec.Keys) == 0 {
 		return false
 	}
 	on, _ := spec.Values["required"].(bool)

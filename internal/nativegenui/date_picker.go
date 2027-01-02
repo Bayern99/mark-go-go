@@ -63,10 +63,6 @@ func dateRangeProblem(picked time.Time, low, high string) string {
 	return ""
 }
 
-func emptyDateValue(value any) bool {
-	return openuilang.EmptyDateValue(value)
-}
-
 func validateDateField(value any, low, high string, rules any) string {
 	return openuilang.ValidateDateValue(value, low, high, rules, spoken)
 }

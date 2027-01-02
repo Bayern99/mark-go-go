@@ -365,6 +365,9 @@ func emptyValue(value any) bool {
 	case []any:
 		return len(v) == 0
 	case *Object:
+		if v == nil {
+			return true
+		}
 		if inner, ok := v.Get("value"); ok {
 			return emptyValue(inner)
 		}
@@ -441,7 +444,7 @@ func checkRule(rule string, value, arg any) string {
 		if emptyValue(value) {
 			return "This field is required"
 		}
-		if options, ok := value.(*Object); ok {
+		if options, ok := value.(*Object); ok && options != nil {
 			for _, key := range options.Keys {
 				if checked, isBool := options.Values[key].(bool); !isBool || checked {
 					return ""

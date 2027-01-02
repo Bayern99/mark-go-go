@@ -421,7 +421,7 @@ func valueNumber(value any) float64 {
 
 func ValidateField(value, rules any) string {
 	spec, ok := rules.(*Object)
-	if !ok {
+	if !ok || spec == nil {
 		return ""
 	}
 	for _, rule := range spec.Keys {

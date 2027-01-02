@@ -115,7 +115,7 @@ func looksLikeSearchOrFilter(s string) bool {
 			return true
 		}
 	}
-	words := splitIdentifierWords(s)
+	words := openuilang.SplitIdentifierWords(s)
 	for i, w := range words {
 		switch {
 		case strings.HasPrefix(w, "search"),
@@ -139,7 +139,7 @@ func looksLikeSearchOrFilterVar(varName string) bool {
 	if looksLikeSearchOrFilter(trimmed) {
 		return true
 	}
-	for _, w := range splitIdentifierWords(trimmed) {
+	for _, w := range openuilang.SplitIdentifierWords(trimmed) {
 		if w == "q" {
 			return true
 		}
@@ -174,7 +174,7 @@ func looksLikeNoteOrDraft(s string) bool {
 			return true
 		}
 	}
-	for _, w := range splitIdentifierWords(trimmed) {
+	for _, w := range openuilang.SplitIdentifierWords(trimmed) {
 		if noteOrDraftWords[w] {
 			return true
 		}
@@ -431,7 +431,7 @@ func collectWriteOnlyFacts(program *openuilang.Program, root *openuilang.Element
 		walk(root, false)
 	}
 
-	src := programSourceText(program)
+	src := program.Source()
 	if strings.TrimSpace(src) == "" {
 		return facts
 	}

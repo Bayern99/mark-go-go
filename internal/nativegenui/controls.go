@@ -1239,7 +1239,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			if p.on("selected") {
 				attrs = append(attrs, s.BorderWidth(2), s.BorderColor(s.Palette.Accent))
 			}
-			if _, hasAct := p.value("action").(*openuilang.ActionPlan); hasAct || interactive {
+			if _, hasAct := p.value("action").(*openuilang.ActionPlan); hasAct || at.popoverToggle != nil {
 				attrs = append(attrs, s.Cursor(s.CursorPointer))
 			}
 			return s.Of(attrs...)

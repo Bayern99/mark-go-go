@@ -102,10 +102,6 @@ type sourceCorruptLiterals struct {
 	negInf []string
 }
 
-func programSourceText(program *openuilang.Program) string {
-	return program.Source()
-}
-
 func extractSourceCorruptLiterals(program *openuilang.Program) sourceCorruptLiterals {
 	var lits sourceCorruptLiterals
 	src := program.Source()
@@ -993,12 +989,8 @@ func validateExecFormField(field execFormField, sess *openuilang.Session) string
 	if field.bindingVar != "" {
 		val, _ = sess.Get(field.bindingVar)
 	}
-	var rules any
-	if field.rules != nil {
-		rules = field.rules
-	}
-	msg, handled := openuilang.ValidateFormControlValue(field.compType, val, field.minStr, field.maxStr, rules, nil)
-	if !handled && field.rules != nil {
+	msg, handled := openuilang.ValidateFormControlValue(field.compType, val, field.minStr, field.maxStr, field.rules, nil)
+	if !handled {
 		return openuilang.ValidateField(val, field.rules)
 	}
 	return msg

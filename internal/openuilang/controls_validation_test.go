@@ -289,3 +289,22 @@ func TestSliderValidationSeam(t *testing.T) {
 		t.Fatalf("Step zero delta = %v, want unchanged 0.35", got)
 	}
 }
+
+func TestValidateControlHelpersAcceptTypedNilRules(t *testing.T) {
+	var nilRules *Object
+	if got := ValidateField("", nilRules); got != "" {
+		t.Fatalf("ValidateField typed-nil = %q, want empty", got)
+	}
+	if got := ValidateDateValue("", "", "", nilRules, nil); got != "" {
+		t.Fatalf("ValidateDateValue typed-nil = %q, want empty", got)
+	}
+	if got := ValidateDateValue("2026-06-15", "", "", nilRules, nil); got != "" {
+		t.Fatalf("ValidateDateValue valid date typed-nil = %q, want empty", got)
+	}
+	for _, kind := range []string{"Input", "TextArea", "Select", "RadioGroup", "Checkbox", "DatePicker"} {
+		msg, handled := ValidateFormControlValue(kind, "", "", "", nilRules, nil)
+		if !handled || msg != "" {
+			t.Fatalf("ValidateFormControlValue(%s, typed-nil) = (%q, %v), want (\"\", true)", kind, msg, handled)
+		}
+	}
+}

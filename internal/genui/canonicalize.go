@@ -2589,10 +2589,6 @@ func tokensReadBoundFormVar(valToks []canonicalToken, targetVar string, formBoun
 	return false
 }
 
-func splitIdentifierWords(s string) []string {
-	return openuilang.SplitIdentifierWords(s)
-}
-
 var nonCommitButtonWords = map[string]bool{
 	"cancel":    true,
 	"cancelled": true,

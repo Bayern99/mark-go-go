@@ -633,6 +633,11 @@ func (r *orchestratorRun) assembleAndValidate(ctx context.Context, sources map[s
 				report = diagReport
 			}
 		}
+		if IsStatementView(content) {
+			if view, viewErr := ReadStatementView(content); viewErr == nil {
+				report.CandidateMetrics = statementViewCandidateMetrics(view)
+			}
+		}
 	}
 	if ctx.Err() != nil {
 		return nil, CandidateReport{}, ErrCancelled

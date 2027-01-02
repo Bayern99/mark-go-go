@@ -160,22 +160,12 @@ func checkStatementSyntax(library *openuilang.Library, batches [][]string, progr
 	var issues []openuilang.SyntaxIssue
 	incomplete := program != nil && program.Incomplete
 
-	if base != nil && base.statements && len(base.statementBatches) > 0 && hasStatementPrefix(batches, base.statementBatches) {
-		touched := map[string]bool{}
+	if delta := newStatementBaseDelta(base, batches, library); delta != nil {
 		for _, batch := range batches[len(base.statementBatches):] {
 			batchText := strings.Join(batch, "\n")
 			issues = append(issues, openuilang.CheckSyntax(batchText)...)
-			for _, stmt := range batch {
-				for _, name := range openuilang.Names(stmt) {
-					touched[name] = true
-				}
-			}
 		}
-		baseText := ""
-		for _, batch := range base.statementBatches {
-			baseText = openuilang.Overlay(baseText, strings.Join(batch, "\n"))
-		}
-		baseProgram := library.Parse(baseText)
+		baseProgram := delta.baseProgram()
 		if baseProgram.Incomplete {
 			incomplete = false
 		}
@@ -192,7 +182,7 @@ func checkStatementSyntax(library *openuilang.Library, batches [][]string, progr
 				if seen[iss] {
 					continue
 				}
-				if !touched[iss.StatementID] && baseIssueSet[makeSyntaxIssueKey(iss)] {
+				if !delta.touched[iss.StatementID] && baseIssueSet[makeSyntaxIssueKey(iss)] {
 					continue
 				}
 				seen[iss] = true
@@ -751,21 +741,8 @@ func appendExecVerifyDiagnostics(ctx context.Context, degraded []DegradedPropert
 	if len(candidates) == 0 || (ctx != nil && ctx.Err() != nil) {
 		return degraded, stats
 	}
-	if base != nil && base.statements && len(base.statementBatches) > 0 && library != nil && hasStatementPrefix(batches, base.statementBatches) {
-		touched := map[string]bool{}
-		for _, batch := range batches[len(base.statementBatches):] {
-			for _, stmt := range batch {
-				for _, name := range openuilang.Names(stmt) {
-					touched[name] = true
-				}
-			}
-		}
-		baseText := ""
-		for _, batch := range base.statementBatches {
-			baseText = openuilang.Overlay(baseText, strings.Join(batch, "\n"))
-		}
-		baseProgram := library.Parse(baseText)
-		baseDiags, _ := VerifyProgramExecutionContext(ctx, baseProgram)
+	if delta := newStatementBaseDelta(base, batches, library); delta != nil {
+		baseDiags, _ := VerifyProgramExecutionContext(ctx, delta.baseProgram())
 		if ctx != nil && ctx.Err() != nil {
 			return degraded, stats
 		}
@@ -775,7 +752,7 @@ func appendExecVerifyDiagnostics(ctx context.Context, degraded []DegradedPropert
 		}
 		filtered := make([]DegradedProperty, 0, len(candidates))
 		for _, d := range candidates {
-			if _, existed := baseSet[d]; existed && !touched[d.Statement] {
+			if _, existed := baseSet[d]; existed && !delta.touched[d.Statement] {
 				continue
 			}
 			filtered = append(filtered, d)
@@ -799,6 +776,69 @@ func appendExecVerifyDiagnostics(ctx context.Context, degraded []DegradedPropert
 	return degraded, stats
 }
 
+func statementViewCandidateMetrics(view *StatementView) CandidateMetrics {
+	if view == nil {
+		return CandidateMetrics{}
+	}
+	text := ""
+	for _, batch := range view.Statements {
+		text = openuilang.Overlay(text, strings.Join(batch, "\n"))
+	}
+	metricsSrc := text
+	if len(view.Statements) == 1 {
+		metricsSrc = strings.Join(view.Statements[0], "\n")
+	}
+	return collectCandidateMetricsFromSource(metricsSrc)
+}
+
+func filterUntouchedBaseErrors(errs []openuilang.Error, baseSet map[openuilang.Error]bool, touched map[string]bool) []openuilang.Error {
+	filtered := make([]openuilang.Error, 0, len(errs))
+	for _, e := range errs {
+		stmt := e.StatementID
+		if stmt == "" {
+			stmt = "root"
+		}
+		if !touched[stmt] && baseSet[e] {
+			continue
+		}
+		filtered = append(filtered, e)
+	}
+	return filtered
+}
+
+func filterUntouchedBaseUnresolved(names []string, refs map[string][]openuilang.UnresolvedRef, baseSet map[openuilang.UnresolvedRef]bool, touched map[string]bool) []string {
+	kept := make([]string, 0, len(names))
+	for _, name := range names {
+		locs := refs[name]
+		drop := len(locs) > 0
+		for _, ref := range locs {
+			if touched[ref.StatementID] || !baseSet[openuilang.UnresolvedRef{StatementID: ref.StatementID, Name: ref.Name}] {
+				drop = false
+				break
+			}
+		}
+		if !drop {
+			kept = append(kept, name)
+		}
+	}
+	return kept
+}
+
+func appendUniqueDegraded(degraded []DegradedProperty, items []DegradedProperty) []DegradedProperty {
+	seen := make(map[DegradedProperty]struct{}, len(degraded)+len(items))
+	for _, d := range degraded {
+		seen[d] = struct{}{}
+	}
+	for _, d := range items {
+		if _, dup := seen[d]; dup {
+			continue
+		}
+		seen[d] = struct{}{}
+		degraded = append(degraded, d)
+	}
+	return degraded
+}
+
 func validateStatementCandidateContext(ctx context.Context, raw []byte, base *BaseView) (CandidateReport, error) {
 	var report CandidateReport
 	if ctx != nil && ctx.Err() != nil {
@@ -812,11 +852,7 @@ func validateStatementCandidateContext(ctx context.Context, raw []byte, base *Ba
 	for _, batch := range view.Statements {
 		text = openuilang.Overlay(text, strings.Join(batch, "\n"))
 	}
-	metricsSrc := text
-	if len(view.Statements) == 1 {
-		metricsSrc = strings.Join(view.Statements[0], "\n")
-	}
-	report.CandidateMetrics = collectCandidateMetricsFromSource(metricsSrc)
+	report.CandidateMetrics = statementViewCandidateMetrics(view)
 	if err := lintStatementView(view.Statements, base); err != nil {
 		return report, err
 	}
@@ -848,8 +884,34 @@ func validateStatementCandidateContext(ctx context.Context, raw []byte, base *Ba
 	if err := checkControlActions(library, view.Statements, program, root, base); err != nil {
 		return report, err
 	}
-	degraded, faults, unknownPropFaults := collectStatementProblemsDetailed(program.Errors, problems)
-	for _, name := range program.Unresolved {
+	delta := newStatementBaseDelta(base, view.Statements, library)
+	parserErrors, runtimeProblems := program.Errors, problems
+	if delta != nil {
+		baseParserErrs := map[openuilang.Error]bool{}
+		for _, e := range delta.baseProgram().Errors {
+			baseParserErrs[e] = true
+		}
+		baseRuntimeErrs := map[openuilang.Error]bool{}
+		for _, e := range delta.runtimeProblems() {
+			baseRuntimeErrs[e] = true
+		}
+		parserErrors = filterUntouchedBaseErrors(program.Errors, baseParserErrs, delta.touched)
+		runtimeProblems = filterUntouchedBaseErrors(problems, baseRuntimeErrs, delta.touched)
+	}
+	degraded, faults, unknownPropFaults := collectStatementProblemsDetailed(parserErrors, runtimeProblems)
+	unresolvedNames := program.Unresolved
+	if delta != nil && len(unresolvedNames) > 0 {
+		refsByName := map[string][]openuilang.UnresolvedRef{}
+		for _, ref := range program.AnalyzeWiring().UnresolvedRefs {
+			refsByName[ref.Name] = append(refsByName[ref.Name], ref)
+		}
+		baseUnresSet := map[openuilang.UnresolvedRef]bool{}
+		for _, ref := range delta.baseProgram().AnalyzeWiring().UnresolvedRefs {
+			baseUnresSet[ref] = true
+		}
+		unresolvedNames = filterUntouchedBaseUnresolved(unresolvedNames, refsByName, baseUnresSet, delta.touched)
+	}
+	for _, name := range unresolvedNames {
 		faults = append(faults, fmt.Sprintf("%q is used but never defined", name))
 	}
 	if allowed := max(statementFaultFloor, count/statementFaultShare); len(faults) > allowed {
@@ -861,9 +923,18 @@ func validateStatementCandidateContext(ctx context.Context, raw []byte, base *Ba
 	if err := validateRenderableRoot(root); err != nil {
 		return report, err
 	}
+	var baseMissingSources map[string]bool
+	if delta != nil {
+		baseMissingSources = map[string]bool{}
+		eachSourceID(delta.baseRoot(), map[*openuilang.Element]bool{}, func(id string) {
+			if _, ok := delta.base.sources[id]; !ok {
+				baseMissingSources[id] = true
+			}
+		})
+	}
 	var missing error
 	eachSourceID(root, map[*openuilang.Element]bool{}, func(id string) {
-		if _, ok := view.Sources[id]; !ok && missing == nil {
+		if _, ok := view.Sources[id]; !ok && missing == nil && !baseMissingSources[id] {
 			missing = newValidationError("MISSING_SOURCE", fmt.Sprintf("A Source names %q, which is not in the view's sources.", id), "/sources", "")
 		}
 	})
@@ -882,7 +953,22 @@ func validateStatementCandidateContext(ctx context.Context, raw []byte, base *Ba
 			report.Degraded = append(report.Degraded, property)
 		}
 	}
-	report.Degraded = appendControlValueDiagnostics(report.Degraded, root, session)
+	controlDiags := appendControlValueDiagnostics(nil, root, session)
+	if delta != nil {
+		baseControlSet := map[DegradedProperty]bool{}
+		for _, d := range appendControlValueDiagnostics(nil, delta.baseRoot(), delta.baseSession()) {
+			baseControlSet[d] = true
+		}
+		keptControl := make([]DegradedProperty, 0, len(controlDiags))
+		for _, d := range controlDiags {
+			if !delta.touched[d.Statement] && baseControlSet[d] {
+				continue
+			}
+			keptControl = append(keptControl, d)
+		}
+		controlDiags = keptControl
+	}
+	report.Degraded = appendUniqueDegraded(report.Degraded, controlDiags)
 	report.Degraded = appendWiringDiagnosticsWithBatches(report.Degraded, library, view.Statements, program, root, base)
 	report.Degraded, report.ExecVerifyStats = appendExecVerifyDiagnostics(ctx, report.Degraded, library, view.Statements, program, base)
 	if ctx != nil && ctx.Err() != nil {
@@ -938,30 +1024,14 @@ func checkCalculationFailures(library *openuilang.Library, batches [][]string, c
 	if len(callFailures) == 0 {
 		return nil
 	}
-	if base != nil && base.statements && len(base.statementBatches) > 0 && hasStatementPrefix(batches, base.statementBatches) {
-		touched := map[string]bool{}
-		for _, batch := range batches[len(base.statementBatches):] {
-			for _, stmt := range batch {
-				for _, name := range openuilang.Names(stmt) {
-					touched[name] = true
-				}
-			}
-		}
-		baseText := ""
-		for _, batch := range base.statementBatches {
-			baseText = openuilang.Overlay(baseText, strings.Join(batch, "\n"))
-		}
-		baseProgram := library.Parse(baseText)
-		baseSession := openuilang.NewSession()
-		baseSession.Load(baseProgram)
-		_, _, baseFailures := baseSession.RenderWithDiagnostics()
+	if delta := newStatementBaseDelta(base, batches, library); delta != nil {
 		baseSet := map[openuilang.CallFailure]bool{}
-		for _, f := range baseFailures {
+		for _, f := range delta.renderCallFailures() {
 			baseSet[f] = true
 		}
 		var active []openuilang.CallFailure
 		for _, f := range callFailures {
-			if !touched[f.StatementID] && baseSet[f] {
+			if !delta.touched[f.StatementID] && baseSet[f] {
 				continue
 			}
 			active = append(active, f)
@@ -978,23 +1048,15 @@ func checkCalculationFailures(library *openuilang.Library, batches [][]string, c
 	}
 	message := formatCallFailure(first)
 	if len(callFailures) > 1 {
-		totalExtra := len(callFailures) - 1
-		limit := min(totalExtra, maxExtraCalcFailures)
-		extra := make([]string, limit)
-		for i := 0; i < limit; i++ {
-			item := callFailures[i+1]
+		message = summarizeExtraIssues(message, len(callFailures), maxExtraCalcFailures, func(idx int) string {
+			item := callFailures[idx]
 			itemStmt := clipCalcLabel(item.StatementID, maxExtraStateIDRunes)
 			if itemStmt == "" {
 				itemStmt = "root"
 			}
 			itemFn := clipCalcLabel(item.Function, maxExtraStateIDRunes)
-			extra[i] = fmt.Sprintf("@%s in %s", itemFn, strconv.Quote(itemStmt))
-		}
-		suffix := strings.Join(extra, ", ")
-		if totalExtra > limit {
-			suffix += ", …"
-		}
-		message = fmt.Sprintf("%s (+%d more: %s)", message, totalExtra, suffix)
+			return fmt.Sprintf("@%s in %s", itemFn, strconv.Quote(itemStmt))
+		})
 	}
 	message = CutRunes(strings.ToValidUTF8(message, "\uFFFD"), maxCalcErrorRunes)
 	return newValidationError("FAILED_CALCULATION", message, "/a2ui", stmt)
@@ -1094,22 +1156,10 @@ func checkStatementStateCandidate(raw []byte, base *BaseView) error {
 }
 
 func lintStatementView(batches [][]string, base *BaseView) error {
-	if base != nil && base.statements && len(base.statementBatches) > 0 && hasStatementPrefix(batches, base.statementBatches) {
+	if hasBaseStatementPrefix(base, batches) {
 		return lintStatementBatches(batches[len(base.statementBatches):], len(base.statementBatches))
 	}
 	return lintStatementBatches(batches, 0)
-}
-
-func hasStatementPrefix(batches, prefix [][]string) bool {
-	if len(batches) <= len(prefix) {
-		return false
-	}
-	for i := range prefix {
-		if !slices.Equal(batches[i], prefix[i]) {
-			return false
-		}
-	}
-	return true
 }
 
 func lintStatementBatches(batches [][]string, batchOffset int) error {
@@ -1129,17 +1179,9 @@ func lintStatementBatches(batches [][]string, batchOffset int) error {
 	}
 	message := fmt.Sprintf("%s: %s", path, first.Message)
 	if len(issues) > 1 {
-		totalExtra := len(issues) - 1
-		limit := min(totalExtra, maxExtraStateIssueIDs)
-		extra := make([]string, limit)
-		for i := 0; i < limit; i++ {
-			extra[i] = strconv.Quote(CutRunes(strings.ToValidUTF8(issues[i+1].StatementID, "\uFFFD"), maxExtraStateIDRunes))
-		}
-		suffix := strings.Join(extra, ", ")
-		if totalExtra > limit {
-			suffix += ", …"
-		}
-		message = fmt.Sprintf("%s (+%d more: %s)", message, totalExtra, suffix)
+		message = summarizeExtraIssues(message, len(issues), maxExtraStateIssueIDs, func(idx int) string {
+			return quoteExtraStatement(issues[idx].StatementID)
+		})
 	}
 	message = CutRunes(strings.ToValidUTF8(message, "\uFFFD"), maxStateLintErrorRunes)
 	return newValidationError("INVALID_STATE_DEFAULT", message, path, first.StatementID)

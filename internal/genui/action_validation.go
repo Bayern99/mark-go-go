@@ -21,28 +21,6 @@ type actionStmtComp struct {
 	component string
 }
 
-type actionEdgeKind uint8
-
-const (
-	actionEdgeNode   actionEdgeKind = 0
-	actionEdgeBroken actionEdgeKind = 1
-)
-
-type actionEdge struct {
-	kind   actionEdgeKind
-	target int
-}
-
-type actionGraphNode struct {
-	value        any
-	ownStmt      string
-	compType     string
-	brokenDetail string
-	hasBroken    bool
-	edges        []actionEdge
-	parents      []int
-}
-
 func normalizeActionStmt(stmt string) string {
 	if stmt == "" {
 		return "root"
@@ -164,215 +142,67 @@ func collectActionIssues(program *openuilang.Program, root *openuilang.Element) 
 	}
 
 	rootStmt := normalizeActionStmt(root.StatementID)
-	nodeIndex := map[any]int{}
-	var nodes []actionGraphNode
-	var childStamp []int
-	work := 0
-	budgetExceeded := false
-
-	chargeWork := func() bool {
-		work++
-		if work > maxActionWalkWork {
-			budgetExceeded = true
-			return false
-		}
-		return true
-	}
-
-	internNode := func(value any) (int, bool, bool) {
-		key, ok := submitContainerKey(value)
-		if !ok {
-			return -1, false, true
-		}
-		if id, exists := nodeIndex[key]; exists {
-			return id, true, true
-		}
-		if !chargeWork() {
-			return -1, false, false
-		}
-		id := len(nodes)
-		nodeIndex[key] = id
-		node := actionGraphNode{value: value}
-		if el, isEl := value.(*openuilang.Element); isEl {
-			node.ownStmt = el.StatementID
-			node.compType = el.Type
-		}
-		nodes = append(nodes, node)
-		childStamp = append(childStamp, 0)
-		return id, true, true
-	}
-
-	rootID, ok, withinBudget := internNode(root)
-	if !withinBudget {
-		addBudget(rootStmt)
-		return issues
-	}
-	if !ok {
-		return issues
-	}
-
+	brokenDetail := map[int]string{}
 	var brokenSeeds []int
-	for id := 0; id < len(nodes) && !budgetExceeded; id++ {
-		if el, isEl := nodes[id].value.(*openuilang.Element); isEl {
+
+	dag, rootID, withinBudget := buildElementDAG(root, maxActionWalkWork, func(d *elementDAG, id int) {
+		if el, isEl := d.nodes[id].value.(*openuilang.Element); isEl {
 			if broken, kind := checkEvaluatedActionProp(el); broken {
-				nodes[id].hasBroken = true
-				nodes[id].brokenDetail = kind
-				nodes[id].edges = append(nodes[id].edges, actionEdge{kind: actionEdgeBroken})
+				brokenDetail[id] = kind
+				d.addMarkEdge(id, dagEdgeMark)
 				brokenSeeds = append(brokenSeeds, id)
 			}
 		}
-		stamp := id + 1
-		eachSubmitChild(nodes[id].value, func(child any) bool {
-			if !chargeWork() {
-				return false
-			}
-			if _, isPlan := child.(*openuilang.ActionPlan); isPlan {
-				return true
-			}
-			childID, isContainer, ok := internNode(child)
-			if !ok {
-				return false
-			}
-			if !isContainer || childID == id {
-				return true
-			}
-			if childStamp[childID] != stamp {
-				childStamp[childID] = stamp
-				nodes[id].edges = append(nodes[id].edges, actionEdge{kind: actionEdgeNode, target: childID})
-				nodes[childID].parents = append(nodes[childID].parents, id)
-			}
-			return true
-		})
-	}
-	if budgetExceeded {
-		addBudget(rootStmt)
+	}, func(_ *elementDAG, _ int, child any) bool {
+		_, isPlan := child.(*openuilang.ActionPlan)
+		return isPlan
+	})
+	if dag == nil {
+		if !withinBudget {
+			addBudget(rootStmt)
+		}
 		return issues
 	}
 	if len(brokenSeeds) == 0 {
 		return issues
 	}
 
-	propagateReverse := func(seeds []int, propagateFrom func(int) bool) []bool {
-		marked := make([]bool, len(nodes))
-		queue := make([]int, 0, len(seeds))
-		for _, id := range seeds {
-			if !marked[id] {
-				marked[id] = true
-				queue = append(queue, id)
-			}
-		}
-		for head := 0; head < len(queue); head++ {
-			cur := queue[head]
-			if !propagateFrom(cur) {
-				continue
-			}
-			for _, parent := range nodes[cur].parents {
-				if !marked[parent] {
-					marked[parent] = true
-					queue = append(queue, parent)
-				}
-			}
-		}
-		return marked
-	}
-
 	always := func(int) bool { return true }
-	noOwnStmt := func(id int) bool { return nodes[id].ownStmt == "" }
+	noOwnStmt := func(id int) bool { return dag.nodes[id].ownStmt == "" }
 
-	reachesBroken := propagateReverse(brokenSeeds, always)
-	usesOwner := propagateReverse(brokenSeeds, noOwnStmt)
+	reachesBroken := dag.propagateReverse(brokenSeeds, always, always)
+	usesOwner := dag.propagateReverse(brokenSeeds, always, noOwnStmt)
 
-	type actionState struct {
-		node  int
-		owner string
-	}
-	type actionFrame struct {
-		state   actionState
-		edgeIdx int
-	}
-
-	makeState := func(id int, owner string) (actionState, bool) {
+	makeState := func(id int, prev elementDAGWalkState) (elementDAGWalkState, bool) {
 		if !reachesBroken[id] {
-			return actionState{}, false
+			return elementDAGWalkState{}, false
 		}
-		node := &nodes[id]
-		nextOwner := owner
-		if node.ownStmt != "" {
-			nextOwner = node.ownStmt
+		nextOwner := prev.owner
+		if dag.nodes[id].ownStmt != "" {
+			nextOwner = dag.nodes[id].ownStmt
 		}
 		if !usesOwner[id] {
 			nextOwner = ""
 		}
-		return actionState{node: id, owner: nextOwner}, true
+		return elementDAGWalkState{node: id, owner: nextOwner}, true
 	}
 
-	startState, relevant := makeState(rootID, rootStmt)
+	startState, relevant := makeState(rootID, elementDAGWalkState{owner: rootStmt})
 	if !relevant {
 		return issues
 	}
 
-	seenState := map[actionState]bool{}
-	filtered := make([]bool, len(nodes))
-	var stack []actionFrame
-
-	pushState := func(state actionState) bool {
-		if seenState[state] {
-			return true
+	keepTarget := func(target int) bool { return reachesBroken[target] }
+	onMark := func(state elementDAGWalkState, _ uint8, node *elementDAGNode) {
+		stmt := normalizeActionStmt(state.owner)
+		key := actionStmtComp{statement: stmt, component: node.compType}
+		if !staticNonAction[key] {
+			add(stmt, formatRuntimeActionIssue(node.compType, stmt, brokenDetail[state.node]), false)
 		}
-		if !chargeWork() {
-			return false
-		}
-		seenState[state] = true
-		if !filtered[state.node] {
-			filtered[state.node] = true
-			edges := nodes[state.node].edges
-			kept := edges[:0]
-			for _, e := range edges {
-				if e.kind != actionEdgeNode || reachesBroken[e.target] {
-					kept = append(kept, e)
-				}
-			}
-			nodes[state.node].edges = kept
-		}
-		stack = append(stack, actionFrame{state: state})
-		return true
 	}
 
-	if !pushState(startState) {
+	if !dag.walk(startState, makeState, keepTarget, onMark) {
 		addBudget(rootStmt)
-		return issues
-	}
-
-	for len(stack) > 0 {
-		frame := &stack[len(stack)-1]
-		node := &nodes[frame.state.node]
-		if frame.edgeIdx >= len(node.edges) {
-			stack = stack[:len(stack)-1]
-			continue
-		}
-		edge := node.edges[frame.edgeIdx]
-		frame.edgeIdx++
-		if !chargeWork() {
-			addBudget(rootStmt)
-			return issues
-		}
-		switch edge.kind {
-		case actionEdgeBroken:
-			stmt := normalizeActionStmt(frame.state.owner)
-			key := actionStmtComp{statement: stmt, component: node.compType}
-			if !staticNonAction[key] {
-				add(stmt, formatRuntimeActionIssue(node.compType, stmt, node.brokenDetail), false)
-			}
-		case actionEdgeNode:
-			nextState, ok := makeState(edge.target, frame.state.owner)
-			if !ok {
-				continue
-			}
-			if !pushState(nextState) {
-				addBudget(rootStmt)
-				return issues
-			}
-		}
 	}
 	return issues
 }
@@ -382,30 +212,14 @@ func checkControlActions(library *openuilang.Library, batches [][]string, progra
 	if len(issues) == 0 {
 		return nil
 	}
-	if base != nil && base.statements && len(base.statementBatches) > 0 && hasStatementPrefix(batches, base.statementBatches) {
-		touched := map[string]bool{}
-		for _, batch := range batches[len(base.statementBatches):] {
-			for _, stmt := range batch {
-				for _, name := range openuilang.Names(stmt) {
-					touched[name] = true
-				}
-			}
-		}
-		baseText := ""
-		for _, batch := range base.statementBatches {
-			baseText = openuilang.Overlay(baseText, strings.Join(batch, "\n"))
-		}
-		baseProgram := library.Parse(baseText)
-		baseSession := openuilang.NewSession()
-		baseSession.Load(baseProgram)
-		baseRoot, _, _ := baseSession.RenderWithDiagnostics()
+	if delta := newStatementBaseDelta(base, batches, library); delta != nil {
 		baseSet := map[actionIssue]bool{}
-		for _, issue := range collectActionIssues(baseProgram, baseRoot) {
+		for _, issue := range collectActionIssues(delta.baseProgram(), delta.baseRoot()) {
 			baseSet[issue] = true
 		}
 		var active []actionIssue
 		for _, issue := range issues {
-			if !issue.budgetExceeded && !touched[issue.statement] && baseSet[issue] {
+			if !issue.budgetExceeded && !delta.touched[issue.statement] && baseSet[issue] {
 				continue
 			}
 			active = append(active, issue)
@@ -419,17 +233,9 @@ func checkControlActions(library *openuilang.Library, batches [][]string, progra
 	stmt := normalizeActionStmt(clipCalcLabel(first.statement, maxCalcIDRunes))
 	message := first.message
 	if len(issues) > 1 {
-		totalExtra := len(issues) - 1
-		limit := min(totalExtra, maxExtraCalcFailures)
-		extra := make([]string, limit)
-		for i := 0; i < limit; i++ {
-			extra[i] = strconv.Quote(clipCalcLabel(issues[i+1].statement, maxExtraStateIDRunes))
-		}
-		suffix := strings.Join(extra, ", ")
-		if totalExtra > limit {
-			suffix += ", …"
-		}
-		message = fmt.Sprintf("%s (+%d more: %s)", message, totalExtra, suffix)
+		message = summarizeExtraIssues(message, len(issues), maxExtraCalcFailures, func(idx int) string {
+			return quoteExtraStatement(issues[idx].statement)
+		})
 	}
 	message = CutRunes(strings.ToValidUTF8(message, "\uFFFD"), maxCalcErrorRunes)
 	return newValidationError("INVALID_ACTION", message, "/a2ui", stmt)

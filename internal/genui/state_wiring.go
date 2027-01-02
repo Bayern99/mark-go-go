@@ -41,224 +41,64 @@ func collectToAssistantDiagnostics(root *openuilang.Element) []DegradedProperty 
 	if root == nil {
 		return nil
 	}
-	type edgeKind uint8
-	const (
-		edgeNode        edgeKind = 0
-		edgeToAssistant edgeKind = 1
-	)
-	type edge struct {
-		kind   edgeKind
-		target int
-	}
-	type graphNode struct {
-		value    any
-		ownStmt  string
-		compType string
-		edges    []edge
-		parents  []int
-	}
-
 	rootStmt := normalizeActionStmt(root.StatementID)
-	nodeIndex := map[any]int{}
-	var nodes []graphNode
-	var childStamp []int
-	work := 0
-	exceeded := false
-
-	chargeWork := func() bool {
-		work++
-		if work > maxWiringWalkWork {
-			exceeded = true
-			return false
-		}
-		return true
-	}
-
-	internNode := func(value any) (int, bool, bool) {
-		key, ok := submitContainerKey(value)
-		if !ok {
-			return -1, false, true
-		}
-		if id, exists := nodeIndex[key]; exists {
-			return id, true, true
-		}
-		if !chargeWork() {
-			return -1, false, false
-		}
-		id := len(nodes)
-		nodeIndex[key] = id
-		node := graphNode{value: value}
-		if el, isEl := value.(*openuilang.Element); isEl {
-			node.ownStmt = el.StatementID
-			node.compType = el.Type
-		}
-		nodes = append(nodes, node)
-		childStamp = append(childStamp, 0)
-		return id, true, true
-	}
-
-	rootID, ok, withinBudget := internNode(root)
-	if !withinBudget || !ok {
-		return nil
-	}
-
 	var seeds []int
-	for id := 0; id < len(nodes) && !exceeded; id++ {
-		if el, isEl := nodes[id].value.(*openuilang.Element); isEl && isActionControlType(el.Type) && el.Props != nil {
+	dag, rootID, _ := buildElementDAG(root, maxWiringWalkWork, func(d *elementDAG, id int) {
+		if el, isEl := d.nodes[id].value.(*openuilang.Element); isEl && isActionControlType(el.Type) && el.Props != nil {
 			if val, present := el.Props.Get("action"); present {
 				if plan, isPlan := val.(*openuilang.ActionPlan); isPlan && plan.HasToAssistant() {
-					nodes[id].edges = append(nodes[id].edges, edge{kind: edgeToAssistant})
+					d.addMarkEdge(id, dagEdgeMark)
 					seeds = append(seeds, id)
 				}
 			}
 		}
-		stamp := id + 1
-		eachSubmitChild(nodes[id].value, func(child any) bool {
-			if !chargeWork() {
-				return false
-			}
-			if _, isPlan := child.(*openuilang.ActionPlan); isPlan {
-				return true
-			}
-			childID, isContainer, ok := internNode(child)
-			if !ok {
-				return false
-			}
-			if !isContainer || childID == id {
-				return true
-			}
-			if childStamp[childID] != stamp {
-				childStamp[childID] = stamp
-				nodes[id].edges = append(nodes[id].edges, edge{kind: edgeNode, target: childID})
-				nodes[childID].parents = append(nodes[childID].parents, id)
-			}
-			return true
-		})
-	}
-	if exceeded || len(seeds) == 0 {
+	}, func(_ *elementDAG, _ int, child any) bool {
+		_, isPlan := child.(*openuilang.ActionPlan)
+		return isPlan
+	})
+	if dag == nil || len(seeds) == 0 {
 		return nil
 	}
 
-	propagateReverse := func(propagateFrom func(int) bool) []bool {
-		marked := make([]bool, len(nodes))
-		queue := make([]int, 0, len(seeds))
-		for _, id := range seeds {
-			if !marked[id] {
-				marked[id] = true
-				queue = append(queue, id)
-			}
-		}
-		for head := 0; head < len(queue); head++ {
-			cur := queue[head]
-			if !propagateFrom(cur) {
-				continue
-			}
-			for _, parent := range nodes[cur].parents {
-				if !marked[parent] {
-					marked[parent] = true
-					queue = append(queue, parent)
-				}
-			}
-		}
-		return marked
-	}
+	always := func(int) bool { return true }
+	reaches := dag.propagateReverse(seeds, always, always)
+	usesOwner := dag.propagateReverse(seeds, always, func(id int) bool { return dag.nodes[id].ownStmt == "" })
 
-	reaches := propagateReverse(func(int) bool { return true })
-	usesOwner := propagateReverse(func(id int) bool { return nodes[id].ownStmt == "" })
-
-	type walkState struct {
-		node  int
-		owner string
-	}
-	type walkFrame struct {
-		state   walkState
-		edgeIdx int
-	}
-
-	makeState := func(id int, owner string) (walkState, bool) {
+	makeState := func(id int, prev elementDAGWalkState) (elementDAGWalkState, bool) {
 		if !reaches[id] {
-			return walkState{}, false
+			return elementDAGWalkState{}, false
 		}
-		nextOwner := owner
-		if nodes[id].ownStmt != "" {
-			nextOwner = nodes[id].ownStmt
+		nextOwner := prev.owner
+		if dag.nodes[id].ownStmt != "" {
+			nextOwner = dag.nodes[id].ownStmt
 		}
 		if !usesOwner[id] {
 			nextOwner = ""
 		}
-		return walkState{node: id, owner: nextOwner}, true
+		return elementDAGWalkState{node: id, owner: nextOwner}, true
 	}
 
-	startState, relevant := makeState(rootID, rootStmt)
+	startState, relevant := makeState(rootID, elementDAGWalkState{owner: rootStmt})
 	if !relevant {
 		return nil
 	}
 
 	var out []DegradedProperty
 	seenOut := map[DegradedProperty]struct{}{}
-	seenState := map[walkState]bool{}
-	filtered := make([]bool, len(nodes))
-	var stack []walkFrame
-
-	pushState := func(state walkState) bool {
-		if seenState[state] {
-			return true
+	keepTarget := func(target int) bool { return reaches[target] }
+	onMark := func(state elementDAGWalkState, _ uint8, node *elementDAGNode) {
+		prop := DegradedProperty{
+			Statement: normalizeActionStmt(state.owner),
+			Component: node.compType,
+			Property:  "action",
+			Message:   "@ToAssistant is not available in a saved view; use local @Set or @Reset actions instead.",
 		}
-		if !chargeWork() {
-			return false
-		}
-		seenState[state] = true
-		if !filtered[state.node] {
-			filtered[state.node] = true
-			edges := nodes[state.node].edges
-			kept := edges[:0]
-			for _, e := range edges {
-				if e.kind != edgeNode || reaches[e.target] {
-					kept = append(kept, e)
-				}
-			}
-			nodes[state.node].edges = kept
-		}
-		stack = append(stack, walkFrame{state: state})
-		return true
-	}
-
-	if !pushState(startState) {
-		return nil
-	}
-
-	for len(stack) > 0 && !exceeded {
-		frame := &stack[len(stack)-1]
-		node := &nodes[frame.state.node]
-		if frame.edgeIdx >= len(node.edges) {
-			stack = stack[:len(stack)-1]
-			continue
-		}
-		e := node.edges[frame.edgeIdx]
-		frame.edgeIdx++
-		if !chargeWork() {
-			break
-		}
-		switch e.kind {
-		case edgeToAssistant:
-			prop := DegradedProperty{
-				Statement: normalizeActionStmt(frame.state.owner),
-				Component: node.compType,
-				Property:  "action",
-				Message:   "@ToAssistant is not available in a saved view; use local @Set or @Reset actions instead.",
-			}
-			if _, dup := seenOut[prop]; !dup {
-				seenOut[prop] = struct{}{}
-				out = append(out, prop)
-			}
-		case edgeNode:
-			nextState, ok := makeState(e.target, frame.state.owner)
-			if !ok {
-				continue
-			}
-			_ = pushState(nextState)
+		if _, dup := seenOut[prop]; !dup {
+			seenOut[prop] = struct{}{}
+			out = append(out, prop)
 		}
 	}
+	_ = dag.walk(startState, makeState, keepTarget, onMark)
 	return out
 }
 
@@ -1095,44 +935,19 @@ func appendWiringDiagnosticsWithBatches(degraded []DegradedProperty, library *op
 	if len(candidates) == 0 {
 		return degraded
 	}
-	if base != nil && base.statements && len(base.statementBatches) > 0 && library != nil {
-		applyBaseFilter := batches == nil || hasStatementPrefix(batches, base.statementBatches)
-		if applyBaseFilter {
-			touched := map[string]bool{}
-			if batches != nil {
-				for _, batch := range batches[len(base.statementBatches):] {
-					for _, stmt := range batch {
-						for _, name := range openuilang.Names(stmt) {
-							touched[name] = true
-						}
-					}
-				}
-			} else {
-				for id := range base.replace {
-					touched[id] = true
-				}
-			}
-			baseText := ""
-			for _, batch := range base.statementBatches {
-				baseText = openuilang.Overlay(baseText, strings.Join(batch, "\n"))
-			}
-			baseProgram := library.Parse(baseText)
-			baseSession := openuilang.NewSession()
-			baseSession.Load(baseProgram)
-			baseRoot, _, _ := baseSession.RenderWithDiagnostics()
-			baseSet := map[DegradedProperty]struct{}{}
-			for _, prop := range collectWiringDiagnostics(baseProgram, baseRoot) {
-				baseSet[prop] = struct{}{}
-			}
-			filtered := make([]DegradedProperty, 0, len(candidates))
-			for _, prop := range candidates {
-				if _, existed := baseSet[prop]; existed && !touched[prop.Statement] && !touched[prop.Property] {
-					continue
-				}
-				filtered = append(filtered, prop)
-			}
-			candidates = filtered
+	if delta := newStatementBaseDelta(base, batches, library); delta != nil {
+		baseSet := map[DegradedProperty]struct{}{}
+		for _, prop := range collectWiringDiagnostics(delta.baseProgram(), delta.baseRoot()) {
+			baseSet[prop] = struct{}{}
 		}
+		filtered := make([]DegradedProperty, 0, len(candidates))
+		for _, prop := range candidates {
+			if _, existed := baseSet[prop]; existed && !delta.touched[prop.Statement] && !delta.touched[prop.Property] {
+				continue
+			}
+			filtered = append(filtered, prop)
+		}
+		candidates = filtered
 	}
 	if len(candidates) == 0 {
 		return degraded

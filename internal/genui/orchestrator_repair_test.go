@@ -1439,3 +1439,140 @@ func TestBlockingVsAdvisoryDegradedClassification(t *testing.T) {
 		t.Fatalf("BlockingDegraded(mixed) returned %d items, want %d", len(got), len(blocking))
 	}
 }
+
+func TestOrchestratorUpdateCommitsUntouchedLegacyControlDiagnosticWithoutRepair(t *testing.T) {
+	viewPath := writeStatementBase(t, "Compare options", []string{
+		`$n = 2`,
+		`slider = Slider($n, 0, 10, 3)`,
+		`lead = Source(["overview"], [Text("Old")])`,
+		`root = Col([lead, slider])`,
+	})
+	savedBase, err := os.ReadFile(viewPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseReport, err := CheckCandidate(context.Background(), savedBase)
+	if err != nil {
+		t.Fatalf("legacy base view failed baseline validation: %v", err)
+	}
+	if len(BlockingDegraded(baseReport.Degraded)) == 0 {
+		t.Fatalf("legacy base must carry a blocking Slider control diagnostic to make this test meaningful: %+v", baseReport.Degraded)
+	}
+
+	runner := &scriptedRunner{
+		turns: []scriptedTurn{
+			{write: true, out: refineUpdateJSON(`lead = Source(["overview"], [Text("Adjusted")])`)},
+		},
+	}
+	repairEvents := 0
+	orch := &Orchestrator{
+		Runner:            runner,
+		Req:               GenerateRequest{Text: "# Overview\n\nBody.\n", Mode: "update", Reason: UpdateRefine, Language: StatementLanguage, ReplaceIDs: []string{"lead"}},
+		ViewPath:          viewPath,
+		Model:             "fake-model",
+		Now:               func() time.Time { return time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC) },
+		MaxRepairAttempts: 2,
+		Observe: func(event string, _ any) {
+			if strings.HasPrefix(event, "repair.") {
+				repairEvents++
+			}
+		},
+	}
+	if err := orch.Run(context.Background(), nil); err != nil {
+		t.Fatalf("update Run failed on untouched legacy control diagnostic: %v", err)
+	}
+	if runner.calls != 1 || repairEvents != 0 {
+		t.Fatalf("calls = %d, repair events = %d; want 1 turn and 0 repair events", runner.calls, repairEvents)
+	}
+	written, err := os.ReadFile(viewPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(written), "Adjusted") {
+		t.Fatalf("committed view missing updated statement: %s", written)
+	}
+}
+
+func TestOrchestratorCustomValidateMetricsGuardBlocksStrippedRepair(t *testing.T) {
+	t.Run("rejected_interactive_draft_reports_candidate_metrics", func(t *testing.T) {
+		o := &Orchestrator{
+			Now:               time.Now,
+			MaxRepairAttempts: 1,
+			Validate: func(_ context.Context, _ []byte) error {
+				return errors.New("custom check rejected interactive draft")
+			},
+		}
+		run := &orchestratorRun{orchestrator: o, validate: o.Validate}
+		a2ui, err := json.Marshal([]any{map[string]any{
+			"version": TargetA2UIVersion,
+			"createSurface": map[string]any{
+				"surfaceId": "view",
+				"catalogId": StatementCatalogID,
+				"components": []string{
+					`$q = ""`, `$cat = "all"`, `$n = 1`,
+					`root = Col([Input($q, "Query"), Select($cat, ["all", "work"]), Slider($n, 0, 10, 1)])`,
+				},
+			},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, report, valErr := run.assembleAndValidate(context.Background(), map[string]AgentSource{}, a2ui)
+		if valErr == nil {
+			t.Fatal("expected custom validation error")
+		}
+		if report.InteractiveCount != 3 {
+			t.Fatalf("InteractiveCount = %d, want 3 even when custom Validate rejects", report.InteractiveCount)
+		}
+	})
+
+	t.Run("run_refuses_stripped_zero_control_repair_candidate", func(t *testing.T) {
+		viewPath := filepath.Join(t.TempDir(), "view.json")
+		turn1Interactive := statementOutJSON(t,
+			`$q = ""`,
+			`$cat = "all"`,
+			`$n = 1`,
+			`root = Col([Input($q, "Query"), Select($cat, ["all", "work"]), Slider($n, 0, 10, 1), Text("InteractiveDraft")])`,
+		)
+		turn2Stripped := statementOutJSON(t, `root = Col([Text("StaticOnlyRepair")])`)
+		runner := &scriptedRunner{
+			turns: []scriptedTurn{
+				{write: true, out: turn1Interactive},
+				{write: true, out: turn2Stripped},
+			},
+		}
+		var repairResult map[string]any
+		orch := &Orchestrator{
+			Runner:            runner,
+			Req:               GenerateRequest{Text: "# Doc\n", Mode: "full", Language: StatementLanguage},
+			ViewPath:          viewPath,
+			Now:               func() time.Time { return time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC) },
+			MaxRepairAttempts: 1,
+			Validate: func(_ context.Context, content []byte) error {
+				s := string(content)
+				if strings.Contains(s, "Input") || strings.Contains(s, "Slider") {
+					return errors.New("custom check rejected interactive draft")
+				}
+				return nil
+			},
+			Observe: func(event string, payload any) {
+				if event == "repair.result" {
+					repairResult, _ = payload.(map[string]any)
+				}
+			},
+		}
+		err := orch.Run(context.Background(), nil)
+		if err == nil {
+			t.Fatal("expected Run to return error when interactive draft is rejected and repair is stripped")
+		}
+		if runner.calls != 2 {
+			t.Fatalf("runner.calls = %d, want 2", runner.calls)
+		}
+		if repairResult == nil || repairResult["ok"] != true || repairResult["adopted"] != false {
+			t.Fatalf("repair.result = %+v, want ok=true adopted=false", repairResult)
+		}
+		if _, statErr := os.Stat(viewPath); !os.IsNotExist(statErr) {
+			t.Fatalf("stripped repair candidate must not be committed to viewPath: %v", statErr)
+		}
+	})
+}

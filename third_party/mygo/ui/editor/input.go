@@ -8,6 +8,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// InputPointerLeave reports the pointer leaving the editor's hover box,
+// sent to State.OnInput after unpressed hover moves.
+const InputPointerLeave InputKind = InputScroll + 1
+
 // scrollbarDrag is a press on a scroll bar.
 type scrollbarDrag struct {
 	active     bool

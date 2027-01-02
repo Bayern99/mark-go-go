@@ -500,7 +500,7 @@ func (d *Document) blockActions(block ui.Element, hovered *ui.Signal[bool], reso
 				d.bump()
 			})
 		}
-		if kind == "note" && !d.state.ReadOnly {
+		if kind == "note" && !d.state.ReadOnly && !d.isReadMode() {
 			portrait.ButtonWith("Delete note", "Delete note", portrait.ButtonSpec{
 				Look: portrait.ActionSecondary, Size: portrait.Sizes.Compact, DangerText: true,
 			}).OnClick(func() {
@@ -510,7 +510,7 @@ func (d *Document) blockActions(block ui.Element, hovered *ui.Signal[bool], reso
 				}
 			})
 		}
-		if !d.state.ReadOnly {
+		if !d.state.ReadOnly && !d.isReadMode() {
 			smallButton("Edit", "Edit "+kind).OnClick(func() {
 				if _, curStart, curEnd, ok := resolveRange(); ok {
 					d.openDraft(curStart, curEnd, kind, c.KeyboardInput())
@@ -526,6 +526,9 @@ func smallButton(title, label string) ui.Element {
 }
 
 func (d *Document) openDraft(start, end int, kind string, keyboard bool) {
+	if d.isReadMode() {
+		return
+	}
 	idx := d.sourceIndex()
 	a, z := idx.rawAtEditor(start), idx.rawAtEditor(end)
 	src := idx.raw[a:z]
@@ -633,7 +636,7 @@ func (d *Document) composer(draft *blockDraft) {
 	})
 	requiresText := draft.kind == "link" || draft.kind == "note" || draft.kind == "new note"
 	canSave := func() bool {
-		if d.state.ReadOnly || isComposing() {
+		if d.state.ReadOnly || d.isReadMode() || isComposing() {
 			return false
 		}
 		if requiresText && strings.TrimSpace(draft.textSig.Get()) == "" {
@@ -642,7 +645,7 @@ func (d *Document) composer(draft *blockDraft) {
 		return true
 	}
 	canSavePeek := func() bool {
-		if d.state.ReadOnly || isComposing() {
+		if d.state.ReadOnly || d.isReadMode() || isComposing() {
 			return false
 		}
 		if requiresText && strings.TrimSpace(draft.textSig.Peek()) == "" {

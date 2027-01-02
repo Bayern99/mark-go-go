@@ -169,6 +169,10 @@ type State struct {
 	// bookmarks: a dot of their color.
 	GutterMarks            []GutterMark
 	PaintContentBackground func(p *ui.Painter, viewport ui.Rect, scrollY float64)
+	// PaintContentOverlay paints over the lines and app block elements
+	// (text, tables and stand-in cards) and below the scroll bars:
+	// paintScrollbars runs right after it.
+	PaintContentOverlay func(p *ui.Painter, viewport ui.Rect, scrollY float64)
 	// LineBackgrounds fill the rows of lines with colors, under the
 	// text and the selections, as the statement a key runs: not the
 	// gutter, nor the lines folds hide. They keep their line numbers as
@@ -924,4 +928,9 @@ func (st *State) Version() uint64 {
 // fields as it is made, and as the State's methods are called, so a
 // change of a field alone shows once Refresh is called, as the editor is
 // retained, not built again every frame.
-func (st *State) Refresh() { st.ensure() }
+func (st *State) Refresh() {
+	st.ensure()
+	if st.ed.overlay.Valid() {
+		st.ed.overlay.Repaint()
+	}
+}

@@ -656,6 +656,7 @@ func (ed *editor) optionsKey() uint64 {
 		h.color(m.Color)
 	}
 	h.bool(o.paintContentBackground != nil)
+	h.bool(ed.st != nil && ed.st.PaintContentOverlay != nil)
 	h.int(len(o.backgrounds))
 	for _, b := range o.backgrounds {
 		h.int(b.First)
@@ -1069,6 +1070,9 @@ func (ed *editor) onScroll(dx, dy float32) bool {
 func (ed *editor) onHover(in bool) {
 	if in {
 		return
+	}
+	if ed.st != nil && ed.st.OnInput != nil {
+		ed.input(InputEvent{Kind: InputPointerLeave, Time: ed.now()})
 	}
 	// The pointer left: the scroll bars' thumbs go, and what rested.
 	ed.pointerIn = false

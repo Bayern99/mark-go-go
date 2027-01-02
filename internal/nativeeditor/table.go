@@ -257,6 +257,10 @@ func (p *previewLayout) table(snap previewText, idx, ordinal int) {
 				return gw
 			}
 			handlesFn := func() bool {
+				_ = doc.draftSig.Get()
+				if doc.isReadMode() {
+					return false
+				}
 				return model.showingHandles(c, func() bool {
 					return blockHovered.Get() || viewportHovered.Get()
 				}, func() bool {
@@ -409,7 +413,12 @@ func (p *previewLayout) table(snap previewText, idx, ordinal int) {
 												tok := portrait.TokensForTheme(theme)
 												cellTheme := documentTheme(theme, Preview)
 												cellTheme.Background = portrait.Clear
-												child.state.ReadOnly = doc.state.ReadOnly
+												child.state.ReadOnly = doc.state.ReadOnly || doc.isReadMode()
+												if doc.isReadMode() {
+													child.state.CursorShape = editor.CursorNone
+												} else {
+													child.state.CursorShape = editor.CursorBar
+												}
 												changed := child.prepareViewFor(c, tok, edTok)
 												child.state.Label = fmt.Sprintf("Table row %d column %d", r+1, k+1)
 												child.state.Theme = cellTheme
@@ -569,9 +578,14 @@ func (p *previewLayout) table(snap previewText, idx, ordinal int) {
 									}
 								})
 							}
-							for k := 0; k+1 < len(model.widths); k++ {
-								model.resizeHandle(k, doc, edTok)
-							}
+							ui.Show(func() bool {
+								_ = doc.draftSig.Get()
+								return !doc.isReadMode()
+							}, func() {
+								for k := 0; k+1 < len(model.widths); k++ {
+									model.resizeHandle(k, doc, edTok)
+								}
+							})
 							ui.Show(func() bool {
 								_ = model.tableRev.Get()
 								_, ok := model.guide(edTok)
@@ -699,6 +713,12 @@ func (m *readingTable) copyCells() string {
 
 func (m *readingTable) cellInput(child *Document, pos cellPosition, doc *Document, c *ui.Context) func(editor.InputEvent) bool {
 	return func(ev editor.InputEvent) bool {
+		child.state.ReadOnly = doc.state.ReadOnly || doc.isReadMode()
+		if doc.isReadMode() {
+			child.state.CursorShape = editor.CursorNone
+		} else {
+			child.state.CursorShape = editor.CursorBar
+		}
 		if ev.Kind == editor.InputKeyDown && ev.Mods == (ui.Cmd|ui.Shift) && ev.Key == ui.KeyZ {
 			m.focus = child
 			doc.Redo()

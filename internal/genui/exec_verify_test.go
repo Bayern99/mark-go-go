@@ -361,3 +361,133 @@ func BenchmarkVerifyProgramExecution(b *testing.B) {
 		}
 	}
 }
+
+func execVerifyRenderedFormFields(t *testing.T, stmts ...string) ([]execFormField, *openuilang.Session) {
+	t.Helper()
+	lib, err := genuikit.Library()
+	if err != nil {
+		t.Fatalf("Library: %v", err)
+	}
+	prog := lib.Parse(strings.Join(stmts, "\n"))
+	sess := openuilang.NewSession()
+	sess.Load(prog)
+	root, _, failures := sess.RenderWithDiagnostics()
+	if len(failures) != 0 {
+		t.Fatalf("render failures: %+v", failures)
+	}
+	var form *openuilang.Element
+	var walk func(any)
+	walk = func(v any) {
+		switch val := v.(type) {
+		case []any:
+			for _, item := range val {
+				walk(item)
+			}
+		case *openuilang.Element:
+			if val == nil {
+				return
+			}
+			if val.Type == "Form" && form == nil {
+				form = val
+				return
+			}
+			if val.Props != nil {
+				for _, k := range val.Props.Keys {
+					child, _ := val.Props.Get(k)
+					walk(child)
+				}
+			}
+		}
+	}
+	walk(root)
+	if form == nil {
+		t.Fatal("expected a Form element in rendered tree")
+	}
+	return collectDirectFormFields(form), sess
+}
+
+func TestExecVerifySubmitFieldValidationSeams(t *testing.T) {
+	t.Run("non-string DatePicker state rejected under submit validation", func(t *testing.T) {
+		for _, stateStmt := range []string{`$due = 12345`, `$due = false`} {
+			fields, sess := execVerifyRenderedFormFields(t,
+				stateStmt,
+				`$saved = false`,
+				`form = Form([DatePicker($due, "Due", "2026-05-01", "2026-05-31", {required: true}), Button("Save", @Submit(@Set($saved, true)))])`,
+				`root = Col([form, Text($saved)])`,
+			)
+			if len(fields) != 1 || fields[0].compType != "DatePicker" {
+				t.Fatalf("unexpected collected fields: %+v", fields)
+			}
+			if msg := validateExecFormField(fields[0], sess); msg == "" {
+				t.Fatalf("expected DatePicker field from %q to fail validation", stateStmt)
+			}
+			filled := sess.Clone()
+			filled.Set(fields[0].bindingVar, synthesizeValidFieldValue(fields[0], nil))
+			if msg := validateExecFormField(fields[0], filled); msg != "" {
+				t.Fatalf("synthesized DatePicker value must pass validation, got %q", msg)
+			}
+		}
+	})
+
+	t.Run("impossible calendar date rejected under submit validation", func(t *testing.T) {
+		fields, sess := execVerifyRenderedFormFields(t,
+			`$due = "2026-02-31"`,
+			`$saved = false`,
+			`form = Form([DatePicker($due, "Due", "2026-02-01", "2026-02-28", {required: true}), Button("Save", @Submit(@Set($saved, true)))])`,
+			`root = Col([form, Text($saved)])`,
+		)
+		if msg := validateExecFormField(fields[0], sess); msg == "" {
+			t.Fatal("expected impossible date 2026-02-31 to be rejected")
+		}
+		sess.Set("$due", "2026-02-28")
+		if msg := validateExecFormField(fields[0], sess); msg != "" {
+			t.Fatalf("expected valid leap-adjacent date to pass, got %q", msg)
+		}
+	})
+
+	t.Run("synthesize DatePicker ignores impossible min and max bounds", func(t *testing.T) {
+		field := execFormField{compType: "DatePicker", minStr: "2026-02-31", maxStr: "2026-04-31"}
+		val := synthesizeValidFieldValue(field, nil)
+		got, isStr := val.(string)
+		if !isStr {
+			t.Fatalf("expected string date, got %T", val)
+		}
+		if _, valid := openuilang.ParseISODate(got); !valid {
+			t.Fatalf("synthesized invalid calendar date %q", got)
+		}
+		if got != "2026-06-15" {
+			t.Fatalf("expected fallback date when both bounds impossible, got %q", got)
+		}
+		fieldWithMax := execFormField{compType: "DatePicker", minStr: "2026-02-31", maxStr: "2026-04-30"}
+		if got := synthesizeValidFieldValue(fieldWithMax, nil); got != "2026-04-30" {
+			t.Fatalf("expected valid max bound to be chosen over impossible min, got %v", got)
+		}
+	})
+
+	t.Run("numeric Select option normalized and validated under submit", func(t *testing.T) {
+		fields, sess := execVerifyRenderedFormFields(t,
+			`$choice = 2`,
+			`$saved = false`,
+			`form = Form([Select($choice, [1, 2, 3], "Pick", rules: {required: true, minLength: 1, pattern: "^[1-3]$"}), Button("Save", @Submit(@Set($saved, true)))])`,
+			`root = Col([form, Text($saved)])`,
+		)
+		if msg := validateExecFormField(fields[0], sess); msg != "" {
+			t.Fatalf("expected numeric Select value 2 to normalize and pass rules, got %q", msg)
+		}
+		diags, _ := runExecVerify(t,
+			`$choice = 2`,
+			`$saved = false`,
+			`form = Form([Select($choice, [1, 2, 3], "Pick", rules: {required: true, minLength: 1, pattern: "^[1-3]$"}), Button("Save", @Submit(@Set($saved, true)))])`,
+			`root = Col([form, Text($saved)])`,
+		)
+		for _, d := range diags {
+			if d.Property == "unsafe_submit" || d.Property == "action_error" {
+				t.Fatalf("unexpected @Submit diagnostic for numeric Select option: %+v", d)
+			}
+		}
+		sess.Set("$choice", float64(12))
+		if msg := validateExecFormField(fields[0], sess); msg == "" {
+			t.Fatal("expected numeric Select value 12 normalized to string \"12\" to fail pattern")
+		}
+	})
+}

@@ -14,9 +14,6 @@ const (
 	maxControlDiagSteps    = 65536
 	maxControlDiagOptions  = 1024
 	maxControlDiagnostics  = 32
-	sliderStepRelTol       = 1e-9
-	sliderStepULPMult      = 64
-	sliderFloat64Eps       = 0x1p-52
 )
 
 type controlVisitKey struct {
@@ -351,29 +348,9 @@ func checkSliderControl(el *openuilang.Element, owner string, session *openuilan
 }
 
 func SliderStepTolerance(v, lo, hi, step float64) float64 {
-	scale := max(math.Abs(v), math.Abs(lo), math.Abs(hi), step)
-	return max(step*sliderStepRelTol, sliderStepULPMult*sliderFloat64Eps*scale)
+	return openuilang.SliderStepTolerance(v, lo, hi, step)
 }
 
 func SliderValueOnStep(v, lo, hi, step float64) bool {
-	if !(step > 0) || !(hi > lo) {
-		return true
-	}
-	tol := SliderStepTolerance(v, lo, hi, step)
-	if math.Abs(v-lo) <= tol || math.Abs(v-hi) <= tol {
-		return true
-	}
-	if tol >= 0.5*step {
-		return true
-	}
-	steps := (v - lo) / step
-	if math.IsNaN(steps) || math.IsInf(steps, 0) || math.Abs(steps) >= 1<<52 {
-		return true
-	}
-	nearest := math.Round(steps)
-	snapped := lo + nearest*step
-	if math.IsNaN(snapped) || math.IsInf(snapped, 0) {
-		return true
-	}
-	return snapped >= lo-tol && snapped <= hi+tol && math.Abs(v-snapped) <= tol
+	return openuilang.SliderValueOnStep(v, lo, hi, step)
 }

@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"reflect"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -105,23 +103,12 @@ type sourceCorruptLiterals struct {
 }
 
 func programSourceText(program *openuilang.Program) string {
-	if program == nil {
-		return ""
-	}
-	v := reflect.ValueOf(program)
-	if v.Kind() != reflect.Pointer || v.IsNil() {
-		return ""
-	}
-	f := v.Elem().FieldByName("source")
-	if f.IsValid() && f.Kind() == reflect.String {
-		return f.String()
-	}
-	return ""
+	return program.Source()
 }
 
 func extractSourceCorruptLiterals(program *openuilang.Program) sourceCorruptLiterals {
 	var lits sourceCorruptLiterals
-	src := programSourceText(program)
+	src := program.Source()
 	if src == "" {
 		return lits
 	}
@@ -978,8 +965,6 @@ func ruleNumberValue(rules *openuilang.Object, name string) (float64, bool) {
 	return finiteFloat(v)
 }
 
-var isoDatePattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-
 func isEmptyRequiredFieldValue(field execFormField, val any) bool {
 	if field.compType == "Checkbox" {
 		return val != true
@@ -1008,34 +993,15 @@ func validateExecFormField(field execFormField, sess *openuilang.Session) string
 	if field.bindingVar != "" {
 		val, _ = sess.Get(field.bindingVar)
 	}
-	if field.compType == "Checkbox" {
-		if val == true {
-			val = true
-		} else {
-			val = ""
-		}
-	}
+	var rules any
 	if field.rules != nil {
-		if msg := openuilang.ValidateField(val, field.rules); msg != "" {
-			return msg
-		}
+		rules = field.rules
 	}
-	if field.compType == "DatePicker" {
-		s, isStr := val.(string)
-		trimmed := strings.TrimSpace(s)
-		if trimmed != "" {
-			if !isStr || !isoDatePattern.MatchString(trimmed) {
-				return "invalid date"
-			}
-			if isoDatePattern.MatchString(field.minStr) && trimmed < field.minStr {
-				return "before min date"
-			}
-			if isoDatePattern.MatchString(field.maxStr) && trimmed > field.maxStr {
-				return "after max date"
-			}
-		}
+	msg, handled := openuilang.ValidateFormControlValue(field.compType, val, field.minStr, field.maxStr, rules, nil)
+	if !handled && field.rules != nil {
+		return openuilang.ValidateField(val, field.rules)
 	}
-	return ""
+	return msg
 }
 
 func synthesizeValidFieldValue(field execFormField, curVal any) any {
@@ -1055,10 +1021,10 @@ func synthesizeValidFieldValue(field execFormField, curVal any) any {
 		}
 		return "option"
 	case "DatePicker":
-		if isoDatePattern.MatchString(field.minStr) {
+		if _, ok := openuilang.ParseISODate(field.minStr); ok {
 			return field.minStr
 		}
-		if isoDatePattern.MatchString(field.maxStr) {
+		if _, ok := openuilang.ParseISODate(field.maxStr); ok {
 			return field.maxStr
 		}
 		return "2026-06-15"

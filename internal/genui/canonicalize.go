@@ -2590,43 +2590,7 @@ func tokensReadBoundFormVar(valToks []canonicalToken, targetVar string, formBoun
 }
 
 func splitIdentifierWords(s string) []string {
-	var words []string
-	var cur []byte
-	flush := func() {
-		if len(cur) > 0 {
-			words = append(words, strings.ToLower(string(cur)))
-			cur = cur[:0]
-		}
-	}
-	isUpper := func(c byte) bool { return c >= 'A' && c <= 'Z' }
-	isLower := func(c byte) bool { return c >= 'a' && c <= 'z' }
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if isUpper(c) || isLower(c) {
-			if len(cur) > 0 {
-				prev := cur[len(cur)-1]
-				if isCanonDigit(prev) {
-					flush()
-				} else if isUpper(c) && isLower(prev) {
-					flush()
-				} else if isUpper(c) && isUpper(prev) && i+1 < len(s) && isLower(s[i+1]) {
-					flush()
-				}
-			}
-			cur = append(cur, c)
-			continue
-		}
-		if isCanonDigit(c) {
-			if len(cur) > 0 && !isCanonDigit(cur[len(cur)-1]) {
-				flush()
-			}
-			cur = append(cur, c)
-			continue
-		}
-		flush()
-	}
-	flush()
-	return words
+	return openuilang.SplitIdentifierWords(s)
 }
 
 var nonCommitButtonWords = map[string]bool{
@@ -2665,7 +2629,7 @@ func isNonCommitButtonLabel(label string) bool {
 			return true
 		}
 	}
-	words := splitIdentifierWords(label)
+	words := openuilang.SplitIdentifierWords(label)
 	for i, w := range words {
 		if nonCommitButtonWords[w] {
 			return true
@@ -2714,7 +2678,7 @@ var nonCommitStateVarWords = map[string]bool{
 
 func isNonCommitStateVar(varName string) bool {
 	trimmed := strings.TrimPrefix(varName, "$")
-	for _, w := range splitIdentifierWords(trimmed) {
+	for _, w := range openuilang.SplitIdentifierWords(trimmed) {
 		if nonCommitStateVarWords[w] {
 			return true
 		}
@@ -2773,7 +2737,7 @@ func isCommitIndicatorText(s string) bool {
 			return true
 		}
 	}
-	words := splitIdentifierWords(trimmed)
+	words := openuilang.SplitIdentifierWords(trimmed)
 	for i, w := range words {
 		if commitIndicatorWords[w] {
 			return true

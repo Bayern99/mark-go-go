@@ -1356,3 +1356,144 @@ func FuzzCanonicalize(f *testing.F) {
 		}
 	})
 }
+
+func canonicalCandidateComponents(t *testing.T, raw []byte) string {
+	t.Helper()
+	var top struct {
+		A2UI []map[string]json.RawMessage `json:"a2ui"`
+	}
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatalf("canonicalized output not valid JSON: %v", err)
+	}
+	var comps []string
+	for _, msg := range top.A2UI {
+		for _, opKey := range []string{"createSurface", "updateComponents"} {
+			rawOp, ok := msg[opKey]
+			if !ok {
+				continue
+			}
+			var op struct {
+				Components []string `json:"components"`
+			}
+			if err := json.Unmarshal(rawOp, &op); err != nil {
+				t.Fatalf("decode %s components: %v", opKey, err)
+			}
+			comps = append(comps, op.Components...)
+		}
+	}
+	return strings.Join(comps, "\n")
+}
+
+func TestCanonicalizeA2UICandidateWithBasePublicSeams(t *testing.T) {
+	baseRaw := statementCandidate(t, oneSource, []string{
+		`$mode = "view"`,
+		`lead = Text("Original summary")`,
+		`cost = Text("Old cost")`,
+		`root = Col([lead, cost])`,
+	})
+
+	cases := []struct {
+		name         string
+		stmts        []string
+		wantChanged  bool
+		wantKinds    []string
+		wantSnippets []string
+	}{
+		{
+			name: "bare_state_dollar_typo_fix",
+			stmts: []string{
+				`$status = "draft"`,
+				`$saved = false`,
+				`panel = Col([Text(status), Button("Save", @Submit(@Set($saved, true)))])`,
+				`root = Col([panel])`,
+			},
+			wantChanged:  true,
+			wantKinds:    []string{"declared-state-dollar-typo"},
+			wantSnippets: []string{`Text($status)`},
+		},
+		{
+			name: "constant_state_fold",
+			stmts: []string{
+				`$total = 60 * 5`,
+				`summary = Text("Total: " + $total)`,
+				`root = Col([summary])`,
+			},
+			wantChanged:  true,
+			wantKinds:    []string{"constant-state-fold"},
+			wantSnippets: []string{`$total = 300`},
+		},
+		{
+			name: "unguarded_form_submit_wrapping",
+			stmts: []string{
+				`$note = ""`,
+				`$saved = false`,
+				`entryForm = Form([Input($note, "Note", rules: {required: true}), Button("Save", @Set($saved, true))])`,
+				`root = Col([entryForm, Text($saved)])`,
+			},
+			wantChanged:  true,
+			wantKinds:    []string{"unguarded-form-submit-wrap"},
+			wantSnippets: []string{`Button("Save", @Submit(@Set($saved, true)))`},
+		},
+		{
+			name: "already_valid_view_zero_touch",
+			stmts: []string{
+				`$note = ""`,
+				`$saved = false`,
+				`entryForm = Form([Input($note, "Note", rules: {required: true}), Button("Save", @Submit(@Set($saved, true)))])`,
+				`root = Col([entryForm, Text($note), Text($saved)])`,
+			},
+			wantChanged: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Run("full_view_createSurface", func(t *testing.T) {
+				in := statementCandidate(t, oneSource, tc.stmts)
+				out, changes, changed := CanonicalizeA2UICandidateWithBase(in, nil)
+				assertCanonicalSeamResult(t, in, out, changes, changed, tc.wantChanged, tc.wantKinds, tc.wantSnippets)
+			})
+
+			t.Run("partial_update_with_baseView", func(t *testing.T) {
+				base, err := readStatementBase(string(baseRaw), []string{"cost"})
+				if err != nil {
+					t.Fatalf("readStatementBase: %v", err)
+				}
+				in := []byte(refineUpdateJSON(tc.stmts...))
+				out, changes, changed := CanonicalizeA2UICandidateWithBase(in, base)
+				assertCanonicalSeamResult(t, in, out, changes, changed, tc.wantChanged, tc.wantKinds, tc.wantSnippets)
+			})
+		})
+	}
+}
+
+func assertCanonicalSeamResult(t *testing.T, in, out []byte, changes []CanonicalChange, changed, wantChanged bool, wantKinds, wantSnippets []string) {
+	t.Helper()
+	if changed != wantChanged {
+		t.Fatalf("changed = %v, want %v (changes=%+v)", changed, wantChanged, changes)
+	}
+	if !wantChanged {
+		if len(changes) != 0 || string(out) != string(in) {
+			t.Fatalf("expected zero-touch byte-identical output, got changes=%+v out=%s", changes, out)
+		}
+		return
+	}
+	if len(changes) != len(wantKinds) {
+		t.Fatalf("expected %d changes, got %+v", len(wantKinds), changes)
+	}
+	var kinds []string
+	for _, ch := range changes {
+		kinds = append(kinds, ch.Kind)
+	}
+	for _, kind := range wantKinds {
+		if !slices.Contains(kinds, kind) {
+			t.Fatalf("missing expected change kind %q in %+v", kind, changes)
+		}
+	}
+	gotText := canonicalCandidateComponents(t, out)
+	for _, snippet := range wantSnippets {
+		if !strings.Contains(gotText, snippet) {
+			t.Fatalf("missing canonical snippet %q in components:\n%s", snippet, gotText)
+		}
+	}
+}

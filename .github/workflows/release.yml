@@ -21,6 +21,20 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: Check updater signing key
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          if [ -z "${MYGO_UPDATER_PRIVATE_KEY}" ]; then
+            if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+              echo "::warning::MYGO_UPDATER_PRIVATE_KEY is not set; workflow_dispatch will skip signed update artifacts."
+              echo "MARKGOGO_EXPECT_UPDATES=0" >> "${GITHUB_ENV}"
+              exit 0
+            fi
+            echo "MYGO_UPDATER_PRIVATE_KEY is required for tag releases to sign in-app updates. Store the Ed25519 private key in GitHub Actions secrets, or run this workflow with workflow_dispatch to build without update artifacts."
+            exit 1
+          fi
+          echo "MARKGOGO_EXPECT_UPDATES=1" >> "${GITHUB_ENV}"
       - name: Import signing identity
         env:
           MARKGOGO_SIGN_P12: ${{ secrets.MARKGOGO_SIGN_P12 }}
@@ -70,6 +84,9 @@ jobs:
             echo "MARKGOGO_SIGN_IDENTITY=Mark Go Go Local Signing" >> "${GITHUB_ENV}"
           fi
       - name: Build
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: GOFLAGS=-tags=mygo_nodownload,mygo_noinspector go tool mygo build -skip-notarize
       - name: Check release candidate
         env:
@@ -82,11 +99,32 @@ jobs:
             exit 1
           fi
           scripts/release-check.sh "${dmgs[0]}"
+          if [ "${MARKGOGO_EXPECT_UPDATES:-1}" = "1" ]; then
+            archives=(build/darwin-arm64/*.tar.gz)
+            if [ "${#archives[@]}" -ne 1 ]; then
+              echo "expected exactly 1 update archive in build/darwin-arm64, found ${#archives[@]}"
+              exit 1
+            fi
+            scripts/release-check.sh "${archives[0]}"
+            if [ ! -f build/darwin-arm64/update-darwin-arm64.json ]; then
+              echo "missing update manifest build/darwin-arm64/update-darwin-arm64.json"
+              exit 1
+            fi
+            EXPECTED_VER=""
+            if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+              EXPECTED_VER="${GITHUB_REF_NAME#v}"
+            fi
+            MARKGOGO_EXPECTED_VERSION="${EXPECTED_VER}" MARKGOGO_EXPECTED_ARCHIVE="${archives[0]}" scripts/release-check.sh build/darwin-arm64/update-darwin-arm64.json
+          fi
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: mark-go-go-macos
-          path: build/darwin-arm64/*.dmg
+          path: |
+            build/darwin-arm64/*.dmg
+            build/darwin-arm64/*.tar.gz
+            build/darwin-arm64/*.delta
+            build/darwin-arm64/update-darwin-arm64.json
           if-no-files-found: error
       - name: Delete temporary keychain
         if: always()

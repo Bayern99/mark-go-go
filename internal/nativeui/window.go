@@ -51,59 +51,61 @@ type dialogView struct {
 }
 
 type Window struct {
-	host             windowHost
-	win              *mygo.Window
-	surface          windowSurface
-	ctx              context.Context
-	cancel           context.CancelFunc
-	snapshot         workspace.WorkspaceSnapshot
-	documents        map[string]*openDocument
-	toasts           []portrait.ToastSpec
-	shell            Shell
-	state            *ShellState
-	editorTokens     *ui.Signal[portrait.EditorTokens]
-	slots            Slots
-	navigation       workspace.NavSnapshot
-	search           workspace.NavSearchResult
-	recents          []workspace.RecentWorkspace
-	changed          []func()
-	exportPrefHooks  []func()
-	preferences      *preferenceStore
-	pendingReveal    *workspace.DocReveal
-	menuKnown        bool
-	menuSig          menuSignature
-	prefCacheStore   *preferenceStore
-	prefCacheVer     uint64
-	prefCacheReady   bool
-	readingSize      float32
-	codeSize         float32
-	readingWidth     float32
-	lineNumbers      bool
-	focusMode        bool
-	focusScope       string
-	appearance       portrait.Appearance
-	feynmanOn        bool
-	gitOn            bool
-	genuiOn          bool
-	pandocReady      bool
-	pandocDir        string
-	pandocVer        uint64
-	pandocText       string
-	pandocDetail     string
-	spaces           map[string]string
-	spacesStore      *preferenceStore
-	spacesPrefVer    uint64
-	spacesRoot       string
-	spacesWorkspaces []string
-	spacesRecents    []string
-	dialog           *ui.Signal[dialogView]
-	dialogs          dialogMachine
-	focusReturn      ui.Element
-	actionsReady     bool
-	cachedActions    Actions
-	cachedDocSlot    func()
-	activeDoc        *ui.Signal[activeDocEntry]
-	savedSplits      windowSplitSizes
+	host               windowHost
+	win                *mygo.Window
+	surface            windowSurface
+	ctx                context.Context
+	cancel             context.CancelFunc
+	snapshot           workspace.WorkspaceSnapshot
+	documents          map[string]*openDocument
+	toasts             []portrait.ToastSpec
+	shell              Shell
+	state              *ShellState
+	editorTokens       *ui.Signal[portrait.EditorTokens]
+	slots              Slots
+	navigation         workspace.NavSnapshot
+	search             workspace.NavSearchResult
+	recents            []workspace.RecentWorkspace
+	changed            []func()
+	exportPrefHooks    []func()
+	preferences        *preferenceStore
+	pendingReveal      *workspace.DocReveal
+	menuKnown          bool
+	menuSig            menuSignature
+	prefCacheStore     *preferenceStore
+	prefCacheVer       uint64
+	prefCacheReady     bool
+	readingSize        float32
+	codeSize           float32
+	readingWidth       float32
+	lineNumbers        bool
+	focusMode          bool
+	focusScope         string
+	appearance         portrait.Appearance
+	feynmanOn          bool
+	gitOn              bool
+	genuiOn            bool
+	pandocReady        bool
+	pandocDir          string
+	pandocVer          uint64
+	pandocText         string
+	pandocDetail       string
+	spaces             map[string]string
+	spacesStore        *preferenceStore
+	spacesPrefVer      uint64
+	spacesRoot         string
+	spacesWorkspaces   []string
+	spacesRecents      []string
+	dialog             *ui.Signal[dialogView]
+	dialogs            dialogMachine
+	focusReturn        ui.Element
+	actionsReady       bool
+	cachedActions      Actions
+	cachedDocSlot      func()
+	checkForUpdates    func()
+	updateCommandLabel func() string
+	activeDoc          *ui.Signal[activeDocEntry]
+	savedSplits        windowSplitSizes
 }
 
 var (
@@ -144,6 +146,18 @@ func (w *Window) OnExportPreferenceChange(fn func()) {
 		return
 	}
 	w.exportPrefHooks = append(w.exportPrefHooks, fn)
+}
+
+func (w *Window) SetUpdateCommand(run func(), label func() string) {
+	if w == nil {
+		return
+	}
+	w.checkForUpdates = run
+	w.updateCommandLabel = label
+	if w.actionsReady {
+		w.cachedActions.CheckForUpdates = run
+		w.cachedActions.UpdateCommandLabel = label
+	}
 }
 
 func (w *Window) notifyExportPreferenceChange() {
@@ -1156,15 +1170,17 @@ func (w *Window) initCachedActions() {
 				w.surface.editContent("find")
 			}
 		},
-		Undo:           func() { w.command(workspace.NativeCommand{Command: "undo", ID: w.snapshot.ActiveID}) },
-		Save:           documentCommand("save"),
-		SaveAs:         documentCommand("saveAs"),
-		Rename:         documentCommand("rename"),
-		Move:           documentCommand("moveTo"),
-		Revert:         documentCommand("revert"),
-		ExportMarkdown: func(formatID string) { w.exportMarkdown(formatID, w.keyboardInput()) },
-		RefreshPandoc:  w.RefreshPandoc,
-		CommandFocus:   func() *ui.Element { return &w.focusReturn },
+		Undo:               func() { w.command(workspace.NativeCommand{Command: "undo", ID: w.snapshot.ActiveID}) },
+		Save:               documentCommand("save"),
+		SaveAs:             documentCommand("saveAs"),
+		Rename:             documentCommand("rename"),
+		Move:               documentCommand("moveTo"),
+		Revert:             documentCommand("revert"),
+		ExportMarkdown:     func(formatID string) { w.exportMarkdown(formatID, w.keyboardInput()) },
+		RefreshPandoc:      w.RefreshPandoc,
+		CheckForUpdates:    w.checkForUpdates,
+		UpdateCommandLabel: w.updateCommandLabel,
+		CommandFocus:       func() *ui.Element { return &w.focusReturn },
 		OpenRecent: func(path string) {
 			noteHomeEntry()
 			go w.action(func() error { return w.host.OpenWorkspace(w.ctx, path) })

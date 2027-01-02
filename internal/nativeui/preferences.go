@@ -19,7 +19,14 @@ import (
 	"github.com/egoist/mygo"
 )
 
-const genUIPluginPreference = "mgo.plugin.genui"
+const (
+	genUIPluginPreference     = "mgo.plugin.genui"
+	AutoUpdateCheckPreference = "mgo.updates.autoCheck"
+)
+
+func ProfileAutoUpdateCheckEnabled(dir string) bool {
+	return preferencesFor(dir).values[AutoUpdateCheckPreference] != "off"
+}
 
 func researchPanelRequested(hidden string) bool { return hidden == "off" }
 
@@ -326,6 +333,11 @@ func (w *Window) setPreference(key, value string) {
 	for window := range p.windows {
 		if window != w {
 			window.syncSignals()
+		}
+		if !strings.HasPrefix(key, "mgo.plugin.") {
+			for _, notify := range window.changed {
+				notify()
+			}
 		}
 	}
 }

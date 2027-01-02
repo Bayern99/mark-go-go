@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bayern99/mark-go-go/internal/appupdate"
 	"github.com/Bayern99/mark-go-go/internal/appversion"
 	"github.com/Bayern99/mark-go-go/internal/diagnostics"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
@@ -358,5 +361,188 @@ func TestViewMenuResearchWaitsForAnEligibleWindow(t *testing.T) {
 	item := buildMenu(nil, false).ItemByID(nativeui.ResearchMenuID)
 	if item == nil || item.IsEnabled() || item.Accelerator != "CmdOrCtrl+Alt+0" || item.Click == nil {
 		t.Fatalf("View menu research item = %+v", item)
+	}
+}
+
+type fakeUpdaterCandidate struct {
+	info      appupdate.ReleaseInfo
+	installed int
+}
+
+func (c *fakeUpdaterCandidate) Info() appupdate.ReleaseInfo { return c.info }
+func (c *fakeUpdaterCandidate) Install(context.Context, func(int64, int64)) error {
+	c.installed++
+	return nil
+}
+
+type fakeUpdaterBackend struct {
+	current    string
+	enabled    bool
+	rolledBack string
+	checks     int
+	relaunches int
+	checkFn    func(context.Context) (appupdate.Candidate, error)
+}
+
+func (b *fakeUpdaterBackend) CurrentVersion() string { return b.current }
+func (b *fakeUpdaterBackend) Enabled() bool          { return b.enabled }
+func (b *fakeUpdaterBackend) Check(ctx context.Context) (appupdate.Candidate, error) {
+	b.checks++
+	if b.checkFn != nil {
+		return b.checkFn(ctx)
+	}
+	return nil, nil
+}
+func (b *fakeUpdaterBackend) RolledBack() string { return b.rolledBack }
+func (b *fakeUpdaterBackend) Relaunch()          { b.relaunches++ }
+
+func TestMygoJSONConfiguresSignedGitHubUpdates(t *testing.T) {
+	raw, err := os.ReadFile("mygo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Updates struct {
+			PublicKey string `json:"publicKey"`
+			GitHub    string `json:"github"`
+		} `json:"updates"`
+	}
+	if err := json.Unmarshal(raw, &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.Updates.GitHub != "Bayern99/mark-go-go" {
+		t.Fatalf("updates.github = %q, want Bayern99/mark-go-go", config.Updates.GitHub)
+	}
+	decoded, err := base64.StdEncoding.Strict().DecodeString(strings.TrimSpace(config.Updates.PublicKey))
+	if err != nil {
+		t.Fatalf("updates.publicKey is not strict base64: %v", err)
+	}
+	if len(decoded) != ed25519.PublicKeySize {
+		t.Fatalf("updates.publicKey length = %d, want %d", len(decoded), ed25519.PublicKeySize)
+	}
+}
+
+func TestAppMenuIncludesCheckForUpdatesAndTracksPhase(t *testing.T) {
+	cand := &fakeUpdaterCandidate{info: appupdate.ReleaseInfo{Version: "27.0201.1"}}
+	backend := &fakeUpdaterBackend{
+		current: "27.0101.1",
+		enabled: true,
+		checkFn: func(context.Context) (appupdate.Candidate, error) {
+			return cand, nil
+		},
+	}
+	svc := appupdate.NewService(backend)
+	menu := buildMenuWithUpdates(nil, false, svc)
+	items := menu.Items()
+	if len(items) == 0 || items[0].Role != mygo.RoleAppMenu {
+		t.Fatalf("first menu is not RoleAppMenu: %+v", items)
+	}
+	sub := items[0].Submenu
+	if len(sub) < 2 || sub[0].Role != mygo.RoleAbout || sub[1].ID != checkUpdatesMenuID {
+		t.Fatalf("Check for Updates item is not right after RoleAbout: %+v", sub)
+	}
+	item := menu.ItemByID(checkUpdatesMenuID)
+	if item.Label != "Check for Updates…" {
+		t.Fatalf("initial label = %q", item.Label)
+	}
+	for _, tc := range []struct {
+		snap appupdate.Snapshot
+		want string
+	}{
+		{appupdate.Snapshot{Phase: appupdate.PhaseChecking}, "Checking for Updates…"},
+		{appupdate.Snapshot{Phase: appupdate.PhaseAvailable, Version: "27.0201.1"}, "Update Available (27.0201.1)…"},
+		{appupdate.Snapshot{Phase: appupdate.PhaseDownloading}, "Downloading Update…"},
+		{appupdate.Snapshot{Phase: appupdate.PhaseReady}, "Restart to Update…"},
+	} {
+		updateCheckUpdatesMenu(menu, tc.snap)
+		if item.Label != tc.want {
+			t.Errorf("label for %s = %q, want %q", tc.snap.Phase, item.Label, tc.want)
+		}
+	}
+	svc.CheckManual(context.Background())
+	checksBeforeClick := backend.checks
+	item.ClickWithKeyboard(item, nil, false)
+	time.Sleep(25 * time.Millisecond)
+	if backend.checks != checksBeforeClick {
+		t.Fatalf("clicking Update Available triggered extra check: before=%d after=%d", checksBeforeClick, backend.checks)
+	}
+	if !shouldAutoCheckOnOpen(appupdate.Snapshot{Phase: appupdate.PhaseIdle}) || !shouldAutoCheckOnOpen(appupdate.Snapshot{Phase: appupdate.PhaseUpToDate}) || !shouldAutoCheckOnOpen(appupdate.Snapshot{Phase: appupdate.PhaseError}) {
+		t.Fatal("expected idle, up-to-date, and check-error states to auto-check on open")
+	}
+	if shouldAutoCheckOnOpen(appupdate.Snapshot{Phase: appupdate.PhaseAvailable}) || shouldAutoCheckOnOpen(appupdate.Snapshot{Phase: appupdate.PhaseDownloading}) || shouldAutoCheckOnOpen(appupdate.Snapshot{Phase: appupdate.PhaseError, DownloadFailed: true, HasCandidate: true}) {
+		t.Fatal("expected available, downloading, and download-error states not to auto-check on open")
+	}
+	svc.Download(context.Background())
+	if item.ClickWithKeyboard == nil {
+		t.Fatal("check updates menu item missing click handler")
+	}
+	item.ClickWithKeyboard(item, nil, false)
+	if backend.relaunches != 1 {
+		t.Fatalf("relaunches after clicking Restart to Update… = %d, want 1", backend.relaunches)
+	}
+}
+
+func TestUpdaterStartupRespectsAutoCheckAndReportsRollback(t *testing.T) {
+	cand := &fakeUpdaterCandidate{info: appupdate.ReleaseInfo{Version: "27.0201.1", Notes: "Bug fixes"}}
+	backend := &fakeUpdaterBackend{
+		current:    "27.0101.1",
+		enabled:    true,
+		rolledBack: "27.0102.1",
+		checkFn: func(context.Context) (appupdate.Candidate, error) {
+			return cand, nil
+		},
+	}
+	svc := appupdate.NewService(backend)
+
+	var rollbacks []string
+	notifyRolledBackUpdate(svc, func(v string) { rollbacks = append(rollbacks, v) })
+	notifyRolledBackUpdate(svc, func(v string) { rollbacks = append(rollbacks, v) })
+	if len(rollbacks) != 1 || rollbacks[0] != "27.0102.1" {
+		t.Fatalf("rollbacks = %v, want [27.0102.1]", rollbacks)
+	}
+
+	var notices []appupdate.Snapshot
+	checkStartupUpdates(context.Background(), false, svc, func(snap appupdate.Snapshot) {
+		notices = append(notices, snap)
+	})
+	if backend.checks != 0 || len(notices) != 0 {
+		t.Fatalf("disabled auto-check ran checks=%d notices=%d", backend.checks, len(notices))
+	}
+
+	checkStartupUpdates(context.Background(), true, svc, func(snap appupdate.Snapshot) {
+		notices = append(notices, snap)
+	})
+	checkStartupUpdates(context.Background(), true, svc, func(snap appupdate.Snapshot) {
+		notices = append(notices, snap)
+	})
+	if backend.checks != 1 || len(notices) != 1 || notices[0].Version != "27.0201.1" {
+		t.Fatalf("startup check checks=%d notices=%+v", backend.checks, notices)
+	}
+	if cand.installed != 0 {
+		t.Fatalf("background check auto-downloaded update: installed=%d", cand.installed)
+	}
+	if svc.Snapshot().Phase != appupdate.PhaseAvailable {
+		t.Fatalf("phase = %s, want available", svc.Snapshot().Phase)
+	}
+
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	ready := strings.Index(text, "mygo.App.WhenReady(")
+	after := strings.Index(text, "AfterStart:")
+	if ready < 0 || after < 0 {
+		t.Fatal("main.go is missing WhenReady or AfterStart")
+	}
+	readyBody := text[ready:]
+	if i := strings.Index(readyBody, "err := mygo.App.Run()"); i >= 0 {
+		readyBody = readyBody[:i]
+	}
+	if strings.Contains(readyBody, "startUpdaterAfterStart") || strings.Contains(readyBody, "CheckBackground") {
+		t.Fatal("updater startup check runs in WhenReady before AfterStart")
+	}
+	if !strings.Contains(text[after:after+220], "startUpdaterAfterStart") {
+		t.Fatal("AfterStart does not call startUpdaterAfterStart")
 	}
 }

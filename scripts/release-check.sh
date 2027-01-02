@@ -3,9 +3,9 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'USAGE'
-usage: scripts/release-check.sh <app bundle or DMG path>
+usage: scripts/release-check.sh <app bundle, DMG, update .tar.gz, or update-*.json path>
 
-Checks a release candidate and prints the DMG size and SHA-256. It never
+Checks a release candidate and prints its size and SHA-256. It never
 builds, signs or notarizes anything.
 
 Build the candidate from a clean export of the tagged commit, in an
@@ -15,6 +15,11 @@ environment with no Node or npm on PATH, using the release tags:
 
 A DMG is verified with hdiutil, mounted read only and checked together with
 the app bundle inside it. An app bundle argument runs the bundle checks only.
+An update .tar.gz archive is checked for safe entry paths, extracted into a
+temporary directory and its single app bundle is checked. An update-*.json
+manifest is validated for CalVer version, https .tar.gz URL, positive size
+and non-empty signatures, and checked against MARKGOGO_EXPECTED_VERSION
+when set.
 A release candidate must not be ad-hoc signed. Set MARKGOGO_ALLOW_ADHOC=1
 to skip that check during local debugging.
 USAGE
@@ -39,14 +44,19 @@ TARGET="$1"
 TARGET="$(cd "$(dirname "$TARGET")" && pwd)/$(basename "$TARGET")"
 
 MOUNT=""
+EXTRACT_DIR=""
 
 cleanup() {
   if [[ -n "$MOUNT" ]]; then
     hdiutil detach -force "$MOUNT" >/dev/null 2>&1 || true
     rm -rf "$MOUNT"
   fi
+  if [[ -n "$EXTRACT_DIR" ]]; then
+    rm -rf "$EXTRACT_DIR"
+  fi
 }
 trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
 
 check_app() {
   local app="$1" binary description archs offending
@@ -106,10 +116,143 @@ $apps"
   shasum -a 256 "$dmg" | awk '{print $1}'
 }
 
+check_archive() {
+  local archive="$1" entries entry apps app
+  step "Inspect archive entries of $archive"
+  entries="$(tar -tzf "$archive")" || fail "tar -tzf failed for $archive"
+  [[ -n "$entries" ]] || fail "empty archive: $archive"
+  while IFS= read -r entry; do
+    if [[ "$entry" =~ ^/ || "$entry" =~ (^|/)\.\.(/|$) ]]; then
+      fail "unsafe archive entry in $archive: $entry"
+    fi
+  done <<< "$entries"
+
+  step "Extract $archive"
+  EXTRACT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mgo-release-tar.XXXXXX")"
+  tar -xzf "$archive" -C "$EXTRACT_DIR" || fail "tar -xzf failed for $archive"
+
+  step "Check symlinks in $archive"
+  /usr/bin/python3 - "$EXTRACT_DIR" <<'PY' || fail "unsafe symlink in $archive"
+import os
+import sys
+
+root = os.path.realpath(sys.argv[1])
+for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    for name in list(dirnames) + list(filenames):
+        full = os.path.join(dirpath, name)
+        if not os.path.islink(full):
+            continue
+        target = os.readlink(full)
+        if os.path.isabs(target):
+            print(f"absolute symlink target: {full} -> {target}", file=sys.stderr)
+            sys.exit(1)
+        resolved = os.path.realpath(os.path.join(dirpath, target))
+        if os.path.commonpath([root, resolved]) != root:
+            print(f"symlink escapes archive root: {full} -> {target}", file=sys.stderr)
+            sys.exit(1)
+PY
+
+  apps="$(find "$EXTRACT_DIR" -maxdepth 2 -type d -name '*.app' -print)"
+  [[ -n "$apps" ]] || fail "no app bundle in $archive"
+  [[ "$(printf '%s\n' "$apps" | wc -l | tr -d ' ')" == "1" ]] || fail "expected exactly 1 app bundle in $archive:
+$apps"
+  app="$apps"
+  check_app "$app"
+
+  step "Archive size and SHA-256"
+  printf '%s bytes\n' "$(stat -f %z "$archive")"
+  shasum -a 256 "$archive" | awk '{print $1}'
+}
+
+check_manifest() {
+  local manifest="$1"
+  step "Validate manifest JSON $manifest"
+  /usr/bin/python3 - "$manifest" "${MARKGOGO_EXPECTED_VERSION:-}" "${MARKGOGO_EXPECTED_ARCHIVE:-}" <<'PY' || fail "invalid update manifest: $manifest"
+import base64
+import datetime
+import json
+import os
+import re
+import sys
+
+manifest_path, expected_version, expected_archive = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    with open(manifest_path, "r", encoding="utf-8") as handle:
+        data = json.load(handle)
+except Exception as exc:
+    print(f"invalid JSON manifest: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+if not isinstance(data, dict):
+    print("manifest JSON must be an object", file=sys.stderr)
+    sys.exit(1)
+
+version = data.get("version")
+if not isinstance(version, str):
+    print("missing version", file=sys.stderr)
+    sys.exit(1)
+match = re.fullmatch(r"([0-9]{2})\.((?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))\.([1-9][0-9]*)", version)
+if not match:
+    print(f"invalid CalVer version: {version}", file=sys.stderr)
+    sys.exit(1)
+try:
+    datetime.datetime.strptime(match.group(1) + match.group(2), "%y%m%d")
+except ValueError:
+    print(f"invalid CalVer calendar date: {version}", file=sys.stderr)
+    sys.exit(1)
+if expected_version and version != expected_version:
+    print(f"manifest version {version} does not match MARKGOGO_EXPECTED_VERSION {expected_version}", file=sys.stderr)
+    sys.exit(1)
+
+url = data.get("url")
+if not isinstance(url, str) or not url.startswith("https://") or not url.endswith(".tar.gz"):
+    print(f"invalid update archive URL: {url}", file=sys.stderr)
+    sys.exit(1)
+
+size = data.get("size")
+if type(size) is not int or size <= 0:
+    print(f"invalid update archive size: {size}", file=sys.stderr)
+    sys.exit(1)
+
+for key in ("signature", "signature2"):
+    sig = data.get(key)
+    if not isinstance(sig, str) or not sig.strip():
+        print(f"empty {key}", file=sys.stderr)
+        sys.exit(1)
+    try:
+        raw = base64.b64decode(sig.strip(), validate=True)
+    except Exception as exc:
+        print(f"invalid base64 in {key}: {exc}", file=sys.stderr)
+        sys.exit(1)
+    if len(raw) != 64:
+        print(f"invalid Ed25519 signature length in {key}: {len(raw)}", file=sys.stderr)
+        sys.exit(1)
+
+if expected_archive:
+    if not os.path.isfile(expected_archive):
+        print(f"expected archive not found: {expected_archive}", file=sys.stderr)
+        sys.exit(1)
+    actual_size = os.path.getsize(expected_archive)
+    if size != actual_size:
+        print(f"manifest size {size} does not match archive size {actual_size}", file=sys.stderr)
+        sys.exit(1)
+    base = os.path.basename(expected_archive)
+    if not url.endswith("/" + base):
+        print(f"manifest URL {url} does not match archive filename {base}", file=sys.stderr)
+        sys.exit(1)
+PY
+
+  step "Manifest size and SHA-256"
+  printf '%s bytes\n' "$(stat -f %z "$manifest")"
+  shasum -a 256 "$manifest" | awk '{print $1}'
+}
+
 case "$TARGET" in
   *.dmg) check_dmg "$TARGET" ;;
   *.app) check_app "$TARGET" ;;
-  *) fail "expected a .app bundle or a .dmg image: $TARGET" ;;
+  *.tar.gz) check_archive "$TARGET" ;;
+  *.json) check_manifest "$TARGET" ;;
+  *) fail "expected a .app bundle, .dmg image, .tar.gz archive, or .json manifest: $TARGET" ;;
 esac
 
 printf 'PASS %s\n' "$TARGET"

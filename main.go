@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Bayern99/mark-go-go/internal/agent/feynman"
+	"github.com/Bayern99/mark-go-go/internal/appupdate"
 	"github.com/Bayern99/mark-go-go/internal/appversion"
 	"github.com/Bayern99/mark-go-go/internal/desktop"
 	"github.com/Bayern99/mark-go-go/internal/diagnostics"
@@ -26,7 +27,9 @@ import (
 	"github.com/Bayern99/mark-go-go/internal/nativegenui"
 	"github.com/Bayern99/mark-go-go/internal/nativereview"
 	"github.com/Bayern99/mark-go-go/internal/nativeui"
+	"github.com/Bayern99/mark-go-go/internal/nativeupdate"
 	"github.com/Bayern99/mark-go-go/internal/plates"
+	"github.com/Bayern99/mark-go-go/internal/portrait"
 	"github.com/Bayern99/mark-go-go/internal/review"
 	"github.com/Bayern99/mark-go-go/internal/workspace"
 	"github.com/egoist/mygo"
@@ -35,6 +38,11 @@ import (
 var documentAutosave = mygo.AutosaveInPlace
 var supportsPDFBackground = macos.SupportsPDFBackground
 var startFolderAccess = folderaccess.Start
+var openExternalURL = func(url string) error { return mygo.Shell.OpenExternal(url) }
+var updaterStartupDelay = 4 * time.Second
+var activeUpdateService *appupdate.Service
+var pendingRollbackMu sync.Mutex
+var pendingRollbackVersion string
 
 type workspaceAdapter struct{ svc *workspace.Service }
 
@@ -106,6 +114,14 @@ func main() {
 	host := workspace.NewService()
 	host.SetAutosave(documentAutosave)
 	configureReadBench(host)
+	updateSvc := appupdate.NewDefaultService()
+	activeUpdateService = updateSvc
+	unsubscribeMenu := updateSvc.Subscribe(func(snap appupdate.Snapshot) {
+		if mygo.App.IsReady() {
+			updateCheckUpdatesMenu(mygo.App.Menu(), snap)
+		}
+	})
+	defer unsubscribeMenu()
 	mygo.App.OnBeforeQuit(host.OnBeforeQuit)
 	ds := mygo.NewDocuments(mygo.DocumentsOptions[string]{
 		Types: []mygo.DocumentType{{Name: "Markdown Document", Extensions: []string{"md", "markdown"}}},
@@ -125,6 +141,7 @@ func main() {
 		AfterStart: func() {
 			host.RestoreAfterStart()
 			startSavedBackendFolderAccess(host)
+			startUpdaterAfterStart(host, updateSvc)
 		},
 	})
 	host.SetDocuments(ds)
@@ -149,11 +166,12 @@ func main() {
 	host.CreateWindow = func(opts mygo.WindowOptions) *mygo.Window {
 		return nativeui.NewWindowWithPlates(host, opts, plateStore, func(w *nativeui.Window) nativeui.Panels {
 			w.OnExportPreferenceChange(func() { rebuildExportMenu(host) })
+			registerWindowUpdater(w, updateSvc)
 			return nativeui.Panels{}
 		}, nativegenui.Install(host), nativereview.Install(host, reviewSvc, review.NewCheckpointHost(adapter)), nativefeynman.NewExtension(research.Host(), reviewSvc), nativeai.Install(host, nativeai.Channel{
 			Listening: externalServer.Listening,
 			LastCall:  externalServer.LastCall,
-		}))
+		}), nativeupdate.Install(newUpdateController(updateSvc)))
 	}
 	mcpServer := mcp.NewServer(mcp.Dependencies{Workspace: host, Review: reviewSvc})
 	research.SetBeforeStart(mcpServer.BeforeResearchStart)
@@ -329,7 +347,219 @@ func portraitWindow(win *mygo.Window) *nativeui.Window {
 	return nativeui.FrontWindow()
 }
 
-const genUIMenuID = "view.genui"
+const (
+	genUIMenuID        = "view.genui"
+	checkUpdatesMenuID = "app.checkUpdates"
+)
+
+func toNativeUpdateState(snap appupdate.Snapshot) nativeupdate.State {
+	return nativeupdate.State{
+		Phase:             nativeupdate.Phase(snap.Phase),
+		CurrentVersion:    snap.CurrentVersion,
+		Version:           snap.Version,
+		Notes:             snap.Notes,
+		Downloaded:        snap.Downloaded,
+		Total:             snap.Total,
+		CheckedAt:         snap.CheckedAt,
+		RepeatUpToDate:    snap.RepeatUpToDate,
+		RolledBackVersion: snap.RolledBackVersion,
+		ErrorSummary:      snap.ErrorSummary,
+		ErrorDetail:       snap.ErrorDetail,
+		ReleasesURL:       snap.ReleasesURL,
+		HasCandidate:      snap.HasCandidate,
+		DownloadFailed:    snap.DownloadFailed,
+	}
+}
+
+func newUpdateController(svc *appupdate.Service) nativeupdate.Controller {
+	return nativeupdate.Controller{
+		State: func() nativeupdate.State {
+			return toNativeUpdateState(svc.Snapshot())
+		},
+		Subscribe: func(fn func(nativeupdate.State)) func() {
+			return svc.Subscribe(func(snap appupdate.Snapshot) {
+				fn(toNativeUpdateState(snap))
+			})
+		},
+		Check: func() {
+			go svc.CheckManual(context.Background())
+		},
+		Download: func() {
+			go svc.Download(context.Background())
+		},
+		Cancel:  svc.CancelDownload,
+		Restart: func() { svc.Restart() },
+		OpenReleases: func() {
+			url := strings.TrimSpace(svc.Snapshot().ReleasesURL)
+			if url == "" {
+				url = appupdate.DefaultReleasesURL
+			}
+			if err := openExternalURL(url); err != nil {
+				log.Printf("markgogo: open releases page: %v", err)
+			}
+		},
+	}
+}
+
+func runOnMain(fn func()) {
+	if mygo.App.IsReady() {
+		mygo.RunOnMain(fn)
+		return
+	}
+	fn()
+}
+
+func readAutoCheckOnMain(host *workspace.Service) bool {
+	if host == nil {
+		return false
+	}
+	if !mygo.App.IsReady() {
+		return nativeui.ProfileAutoUpdateCheckEnabled(host.UserDataDir())
+	}
+	ch := make(chan bool, 1)
+	mygo.RunOnMain(func() {
+		ch <- nativeui.ProfileAutoUpdateCheckEnabled(host.UserDataDir())
+	})
+	return <-ch
+}
+
+func shouldAutoCheckOnOpen(snap appupdate.Snapshot) bool {
+	switch snap.Phase {
+	case appupdate.PhaseIdle, appupdate.PhaseUpToDate:
+		return true
+	case appupdate.PhaseError:
+		return !snap.DownloadFailed
+	default:
+		return false
+	}
+}
+
+func deliverRollbackToast(w *nativeui.Window, version string) {
+	if w == nil || version == "" {
+		return
+	}
+	w.NotifyAsync(portrait.ToastSpec{
+		ID:     "appupdate-rollback-" + version,
+		Tone:   portrait.Resolve(portrait.DefaultSpace, false).Tones.Warning,
+		Title:  "Update " + version + " failed to start and was rolled back",
+		Action: "Details",
+		OnAction: func(kb bool) {
+			w.OpenSettings(nativeupdate.PageID, kb)
+		},
+	})
+}
+
+func registerWindowUpdater(w *nativeui.Window, svc *appupdate.Service) {
+	if w == nil || svc == nil {
+		return
+	}
+	pendingRollbackMu.Lock()
+	rolledBack := pendingRollbackVersion
+	pendingRollbackVersion = ""
+	pendingRollbackMu.Unlock()
+	if rolledBack != "" {
+		deliverRollbackToast(w, rolledBack)
+	}
+	w.SetUpdateCommand(func() {
+		snap := svc.Snapshot()
+		if snap.Phase == appupdate.PhaseReady {
+			svc.Restart()
+			return
+		}
+		w.OpenSettings(nativeupdate.PageID, false)
+		if shouldAutoCheckOnOpen(snap) {
+			go svc.CheckManual(context.Background())
+		}
+	}, func() string {
+		return appupdate.CommandLabel(svc.Snapshot())
+	})
+}
+
+func handleCheckUpdatesMenu(svc *appupdate.Service, win *mygo.Window, keyboard bool) {
+	if svc != nil && svc.Snapshot().Phase == appupdate.PhaseReady {
+		svc.Restart()
+		return
+	}
+	if w := portraitWindow(win); w != nil {
+		w.OpenSettings(nativeupdate.PageID, keyboard)
+	}
+	if svc != nil && shouldAutoCheckOnOpen(svc.Snapshot()) {
+		go svc.CheckManual(context.Background())
+	}
+}
+
+func updateCheckUpdatesMenu(menu *mygo.Menu, snap appupdate.Snapshot) {
+	label := appupdate.MenuLabel(snap)
+	apply := func() {
+		if menu != nil {
+			if item := menu.ItemByID(checkUpdatesMenuID); item != nil && item.Label != label {
+				item.SetLabel(label)
+			}
+		}
+	}
+	if !mygo.App.IsReady() {
+		apply()
+		return
+	}
+	mygo.RunOnMain(apply)
+}
+
+func notifyRolledBackUpdate(svc *appupdate.Service, notify func(version string)) {
+	if svc == nil || notify == nil {
+		return
+	}
+	if rolledBack := svc.TakeRolledBack(); rolledBack != "" {
+		notify(rolledBack)
+	}
+}
+
+func checkStartupUpdates(ctx context.Context, autoCheck bool, svc *appupdate.Service, notify func(appupdate.Snapshot)) {
+	if !autoCheck || svc == nil {
+		return
+	}
+	snap, shouldNotify := svc.CheckBackground(ctx)
+	if shouldNotify && notify != nil {
+		notify(snap)
+	}
+}
+
+func startUpdaterAfterStart(host *workspace.Service, svc *appupdate.Service) {
+	if svc == nil {
+		return
+	}
+	notifyRolledBackUpdate(svc, func(version string) {
+		runOnMain(func() {
+			if w := nativeui.FrontWindow(); w != nil {
+				deliverRollbackToast(w, version)
+				return
+			}
+			pendingRollbackMu.Lock()
+			pendingRollbackVersion = version
+			pendingRollbackMu.Unlock()
+		})
+	})
+	go func() {
+		if updaterStartupDelay > 0 {
+			time.Sleep(updaterStartupDelay)
+		}
+		autoCheck := readAutoCheckOnMain(host)
+		checkStartupUpdates(context.Background(), autoCheck, svc, func(snap appupdate.Snapshot) {
+			runOnMain(func() {
+				if w := nativeui.FrontWindow(); w != nil {
+					w.NotifyAsync(portrait.ToastSpec{
+						ID:     "appupdate-available-" + snap.Version,
+						Tone:   portrait.Resolve(portrait.DefaultSpace, false).Tones.Accent,
+						Title:  "Mark Go Go " + snap.Version + " is available",
+						Action: "View Update",
+						OnAction: func(kb bool) {
+							w.OpenSettings(nativeupdate.PageID, kb)
+						},
+					})
+				}
+			})
+		})
+	}()
+}
 
 func updateGenUIMenu(menu *mygo.Menu, enabled bool) {
 	if !mygo.App.IsReady() {
@@ -363,6 +593,10 @@ func rebuildExportMenu(host *workspace.Service) {
 }
 
 func buildMenu(host *workspace.Service, genuiEnabled bool) *mygo.Menu {
+	return buildMenuWithUpdates(host, genuiEnabled, activeUpdateService)
+}
+
+func buildMenuWithUpdates(host *workspace.Service, genuiEnabled bool, updates *appupdate.Service) *mygo.Menu {
 	withWindow := func(run func(*nativeui.Window)) func(*mygo.MenuItem, *mygo.Window) {
 		return func(_ *mygo.MenuItem, win *mygo.Window) {
 			if w := portraitWindow(win); w != nil {
@@ -421,9 +655,17 @@ func buildMenu(host *workspace.Service, genuiEnabled bool) *mygo.Menu {
 			w.SetPreference(nativeui.KeepDarkPDFPreference, value)
 		})},
 	)
+	var updateSnap appupdate.Snapshot
+	if updates != nil {
+		updateSnap = updates.Snapshot()
+	}
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleAbout}, mygo.Separator(),
+			{Role: mygo.RoleAbout},
+			{ID: checkUpdatesMenuID, Label: appupdate.MenuLabel(updateSnap), ClickWithKeyboard: func(_ *mygo.MenuItem, win *mygo.Window, keyboard bool) {
+				handleCheckUpdatesMenu(updates, win, keyboard)
+			}},
+			mygo.Separator(),
 			{Label: "Settings…", Accelerator: "CmdOrCtrl+,", ClickWithKeyboard: withWindowKeyboard(func(w *nativeui.Window, keyboard bool) { w.OpenSettings("", keyboard) })},
 			mygo.Separator(), {Role: mygo.RoleServices}, mygo.Separator(), {Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(), {Role: mygo.RoleQuit},
 		}},

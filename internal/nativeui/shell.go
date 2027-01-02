@@ -49,6 +49,8 @@ type Actions struct {
 	Save, SaveAs, Rename, Move, Revert                         func(string)
 	ExportMarkdown                                             func(formatID string)
 	RefreshPandoc                                              func()
+	CheckForUpdates                                            func()
+	UpdateCommandLabel                                         func() string
 	OpenFiles, Find, Undo                                      func()
 	CommandFocus                                               func() *ui.Element
 	SetFeynman, SetGit, SetGenUI                               func(bool)

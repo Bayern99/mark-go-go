@@ -247,7 +247,7 @@ func viewTrack(t *testing.T, app *ui.Tester) ui.Rect {
 
 func TestViewModeCapsuleSlidesForThePointer(t *testing.T) {
 	shell := nativeui.NewShell()
-	m := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "preview"}}}}
+	m := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "read"}}}}
 	state := nativeui.NewShellState(m)
 	app := ui.NewTester(func() {
 		shell.Mount(state, nativeui.Actions{SetMode: func(mode string) {
@@ -257,18 +257,114 @@ func TestViewModeCapsuleSlidesForThePointer(t *testing.T) {
 	}, 1280, 820)
 	app.Frame()
 	box := viewTrack(t, app)
-	markdown := mustAccess(t, app, ui.RoleTab, "Markdown").Bounds
-	if err := app.Click("Markdown"); err != nil {
+	editTab := mustAccess(t, app, ui.RoleTab, "Edit").Bounds
+	if err := app.Click("Edit"); err != nil {
 		t.Fatal(err)
 	}
 	app.Advance(50 * time.Millisecond)
-	if got := mustAccess(t, app, ui.RoleTab, "Markdown").Bounds; got != markdown {
-		t.Fatalf("changing view shifted the hit target from %v to %v", markdown, got)
+	if got := mustAccess(t, app, ui.RoleTab, "Edit").Bounds; got != editTab {
+		t.Fatalf("changing view shifted the hit target from %v to %v", editTab, got)
 	}
 	mid := pixels(app.Image(), box)
 	app.Advance(time.Second)
 	if changed(mid, pixels(app.Image(), box)) == 0 {
 		t.Fatal("capsule had already landed mid-way through the switch")
+	}
+	uitest.AssertReactiveClean(t, app)
+}
+
+func TestPageBarViewModesAndFocusToggle(t *testing.T) {
+	for _, tc := range []struct {
+		mode        string
+		selectedTab string
+		focusShown  bool
+	}{
+		{mode: "read", selectedTab: "Read", focusShown: true},
+		{mode: "preview", selectedTab: "Edit", focusShown: true},
+		{mode: "markdown", selectedTab: "Source", focusShown: false},
+		{mode: "genui", selectedTab: "GenUI", focusShown: false},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			shell := nativeui.NewShell()
+			m := nativeui.Model{
+				Workspace:   workspace.WorkspaceSnapshot{Page: workspace.WindowPageWorkspace, ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: tc.mode}}},
+				GenUI:       true,
+				Preferences: map[string]string{},
+			}
+			state := nativeui.NewShellState(m)
+			toggles := 0
+			app := ui.NewTester(func() {
+				shell.Mount(state, nativeui.Actions{
+					ToggleFocus: func() {
+						toggles++
+						prefs := map[string]string{}
+						if state.Preferences.Peek()["mgo.editor.focusMode"] != "on" {
+							prefs["mgo.editor.focusMode"] = "on"
+						}
+						state.Preferences.Set(prefs)
+					},
+				}, nativeui.Slots{GenUI: func() {}})
+			}, 1280, 820)
+			defer app.Close()
+			app.Frame()
+			for _, title := range []string{"Read", "Edit", "Source", "GenUI"} {
+				tab := mustAccess(t, app, ui.RoleTab, title)
+				if tab.Selected != (title == tc.selectedTab) {
+					t.Fatalf("tab %q selected = %v, want %v", title, tab.Selected, title == tc.selectedTab)
+				}
+			}
+			_, focusVisible := app.AccessByRole(ui.RoleButton, "Toggle focus")
+			if focusVisible != tc.focusShown {
+				t.Fatalf("Toggle focus visible = %v, want %v", focusVisible, tc.focusShown)
+			}
+			if tc.focusShown {
+				if err := app.Click("Toggle focus"); err != nil {
+					t.Fatal(err)
+				}
+				app.Frame()
+				if toggles != 1 || !mustAccess(t, app, ui.RoleButton, "Toggle focus").Checked {
+					t.Fatalf("focus toggle did not fire or update selected state: toggles=%d", toggles)
+				}
+			}
+			uitest.NoRepeatedActions(t, app, ui.Rect{})
+			uitest.AssertReactiveClean(t, app)
+		})
+	}
+}
+
+func TestFocusShortcutAndStandaloneToggle(t *testing.T) {
+	shell := nativeui.NewShell()
+	m := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{Page: workspace.WindowPageWorkspace, ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "read"}}}}
+	state := nativeui.NewShellState(m)
+	app := ui.NewTester(func() { shell.Mount(state, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
+	defer app.Close()
+	app.Frame()
+	btn := mustAccess(t, app, ui.RoleButton, "Toggle focus")
+	if btn.Checked {
+		t.Fatal("focus starts selected with empty preferences")
+	}
+	if err := app.Click("Toggle focus"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if !mustAccess(t, app, ui.RoleButton, "Toggle focus").Checked {
+		t.Fatal("standalone shell focus toggle did not update preferences")
+	}
+	app.Key(ui.Cmd|ui.Shift, ui.KeyF)
+	app.Frame()
+	if mustAccess(t, app, ui.RoleButton, "Toggle focus").Checked {
+		t.Fatal("Cmd+Shift+F did not toggle focus off in Read mode")
+	}
+	m.Workspace.Documents[0].ViewMode = "markdown"
+	state.Workspace.Set(m.Workspace)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleButton, "Toggle focus"); ok {
+		t.Fatal("Toggle focus button stayed visible in Source mode")
+	}
+	app.Key(ui.Cmd|ui.Shift, ui.KeyF)
+	app.Frame()
+	if state.Preferences.Peek()["mgo.editor.focusMode"] == "on" {
+		t.Fatal("Cmd+Shift+F toggled focus in Source mode")
 	}
 	uitest.AssertReactiveClean(t, app)
 }

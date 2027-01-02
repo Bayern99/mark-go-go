@@ -133,7 +133,7 @@ func TestBreadcrumbPreservesActiveFilenameAtNarrowWidths(t *testing.T) {
 			if !ok || name.W <= 24 {
 				t.Fatalf("active filename bounds = %v, present=%v; want readable width", name, ok)
 			}
-			preview := mustAccess(t, app, ui.RoleTab, "Preview").Bounds
+			preview := mustAccess(t, app, ui.RoleTab, "Edit").Bounds
 			if name.X+name.W > preview.X {
 				t.Fatalf("active filename %v overlaps view control %v", name, preview)
 			}

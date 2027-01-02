@@ -108,6 +108,7 @@ func (w *Window) setMode(mode string) bool {
 	if w.snapshot.Page == workspace.WindowPageHome {
 		return false
 	}
+	mode = canonicalViewMode(mode)
 	doc := w.Active()
 	id := doc.ID
 	open := w.documents[id]
@@ -122,7 +123,7 @@ func (w *Window) setMode(mode string) bool {
 		}
 		return true
 	}
-	if mode != "genui" && mode != "preview" && mode != "markdown" {
+	if mode != "genui" && mode != "read" && mode != "preview" && mode != "markdown" {
 		return false
 	}
 	if mode == "genui" && !w.PluginEnabled("genui") {
@@ -151,7 +152,7 @@ func (w *Window) setMode(mode string) bool {
 
 func (w *Window) ToggleMode() {
 	mode := "preview"
-	if w.viewMode(w.Active()) != "markdown" {
+	if canonicalViewMode(w.viewMode(w.Active())) != "markdown" {
 		mode = "markdown"
 	}
 	w.SetMode(mode)
@@ -174,8 +175,23 @@ func pluginEnabled(name, flag string) bool {
 	return flag == "on"
 }
 
+func canonicalViewMode(mode string) string {
+	switch mode {
+	case "edit", "richtext":
+		return "preview"
+	case "source":
+		return "markdown"
+	default:
+		return mode
+	}
+}
+
 func fallbackMode(mode string, genui bool) string {
+	mode = canonicalViewMode(mode)
 	if mode == "genui" && !genui {
+		return "preview"
+	}
+	if mode != "read" && mode != "preview" && mode != "markdown" && mode != "genui" {
 		return "preview"
 	}
 	return mode
@@ -191,7 +207,7 @@ func (w *Window) syncEditorMode() {
 		return
 	}
 	mode := w.viewMode(doc)
-	if mode == doc.ViewMode {
+	if mode != "read" && mode != "preview" && mode != "markdown" {
 		return
 	}
 	if d := w.documents[doc.ID]; d != nil {

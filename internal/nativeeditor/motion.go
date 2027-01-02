@@ -45,7 +45,7 @@ func (d *Document) Reveal(offset int) error {
 		return err
 	}
 	head := d.state.Selection().Head
-	if d.mode == Preview {
+	if d.isProjectedMode() {
 		d.landing = jumpHighlight{active: true, at: head, version: d.Version()}
 	}
 	d.revealScroll = revealScroll{phase: revealSeek, at: head, version: d.Version(), budget: 24}
@@ -57,7 +57,7 @@ func (d *Document) cancelReveal() {
 	hadLanding := d.landing.active
 	d.revealScroll = revealScroll{}
 	d.landing = jumpHighlight{}
-	if hadLanding && d.mode == Preview {
+	if hadLanding && d.isProjectedMode() {
 		d.state.LineBackgrounds = d.preview.backgrounds
 		d.state.Refresh()
 	}
@@ -121,7 +121,7 @@ func (d *Document) applyRevealScroll() {
 }
 
 func (d *Document) decorate(c *ui.Context, tok *portrait.Tokens) bool {
-	if d.mode != Preview {
+	if !d.isProjectedMode() {
 		return false
 	}
 	d.state.LineBackgrounds = d.preview.backgrounds
@@ -160,7 +160,7 @@ func (d *Document) jumpFill(c *ui.Context, tok *portrait.Tokens) bool {
 }
 
 func (d *Document) hasActiveMotion() bool {
-	return d.hasPendingScroll || d.revealScroll.phase.active() || d.landing.active
+	return d.hasPendingScroll || d.revealScroll.phase.active() || d.landing.active || d.focusMotionActive()
 }
 
 func (d *Document) ensureFrameLoop(c *ui.Context) {
@@ -190,5 +190,6 @@ func (d *Document) stepFrame(c *ui.Context) bool {
 			d.state.Refresh()
 		}
 	}
+	d.stepFocusFrame(c)
 	return d.hasActiveMotion()
 }

@@ -227,15 +227,56 @@ func (ed *editor) notifyChanges() {
 // ContentSize is the editor's as a Placer: as high as its lines for an
 // editor that fits them, else nothing of its own.
 func (ed *editor) ContentSize() (float32, float32) {
+	ed.followOptions()
 	if !ed.o.fitContent {
 		return 0, 0
 	}
 	ed.sync()
-	ed.layout(ed.fitWidth(), ed.viewH, ed.scaleOr1())
+	ed.layoutMeasured(ed.fitContentWidth(), ed.viewH, ed.scaleOr1())
 	if _, diff := ed.o.decor.(*diffSide); !diff {
 		ed.view.measureWraps(0, time.Second)
 	}
 	return 0, float32(ed.view.heights.total())
+}
+
+func (st *State) readingWidthSignal() *ui.Signal[float32] {
+	if st.readingWidth == nil {
+		w := st.ReadingColumn.Width
+		if st.ed.c != nil && st.ed.laidW > 0 {
+			w = st.ed.textWidth()
+		}
+		st.readingWidth = reactive.NewSignal(w).OwnedWrite()
+	}
+	return st.readingWidth
+}
+
+func (ed *editor) fitContentWidth() float32 {
+	if ed.st != nil && ed.st.FitWidth != nil {
+		if w := ui.Untrack(ed.st.FitWidth); w > 0 {
+			return w
+		}
+	}
+	return ed.fitWidth()
+}
+
+func (ed *editor) layoutMeasured(w, h, scale float32) {
+	prevLaidW, prevTextW := ed.laidW, ed.textWidth()
+	ed.layout(w, h, scale)
+	tw := ed.textWidth()
+	if ed.st != nil {
+		sig := ed.st.readingWidthSignal()
+		if sig.Peek() != tw {
+			sig.Set(tw)
+		}
+	}
+	if prevLaidW != 0 && prevTextW != tw && len(ed.view.blocks) > 0 {
+		v := &ed.view
+		for i := range v.blocks {
+			v.blocks[i].measured = false
+		}
+		v.blocksStale = true
+		v.heights.setBlocks(ed.blockRows())
+	}
 }
 
 func (ed *editor) scaleOr1() float32 {
@@ -272,7 +313,7 @@ func (ed *editor) Place(w, h float32) {
 	ed.r = ed.root.Bounds()
 	ed.r.W, ed.r.H = w, h
 	prevW := ed.laidW
-	ed.layout(w, h, ed.scaleOr1())
+	ed.layoutMeasured(w, h, ed.scaleOr1())
 	if ed.beforePlace != nil {
 		// A diff's side: the diff lays itself out around it.
 		ed.beforePlace(w, h)
@@ -615,6 +656,7 @@ func (ed *editor) optionsKey() uint64 {
 		h.color(m.Color)
 	}
 	h.bool(o.paintContentBackground != nil)
+	h.bool(ed.st != nil && ed.st.PaintContentOverlay != nil)
 	h.int(len(o.backgrounds))
 	for _, b := range o.backgrounds {
 		h.int(b.First)
@@ -1029,6 +1071,9 @@ func (ed *editor) onHover(in bool) {
 	if in {
 		return
 	}
+	if ed.st != nil && ed.st.OnInput != nil {
+		ed.input(InputEvent{Kind: InputPointerLeave, Time: ed.now()})
+	}
 	// The pointer left: the scroll bars' thumbs go, and what rested.
 	ed.pointerIn = false
 	ed.hoverLine = -1
@@ -1107,7 +1152,7 @@ func (ed *editor) startBlink() {
 			return
 		}
 		if ed.gesture.active {
-			ed.caretsOn = true
+			ed.caretsOn = ed.primary().empty()
 		} else {
 			ed.caretsOn = !ed.caretsOn
 		}

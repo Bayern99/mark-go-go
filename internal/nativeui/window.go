@@ -79,6 +79,8 @@ type Window struct {
 	codeSize         float32
 	readingWidth     float32
 	lineNumbers      bool
+	focusMode        bool
+	focusScope       string
 	appearance       portrait.Appearance
 	feynmanOn        bool
 	gitOn            bool
@@ -461,7 +463,8 @@ func (w *Window) refresh() {
 		if doc.ViewMode == "" {
 			doc.ViewMode = w.Preference(defaultViewPreference)
 		}
-		if doc.ViewMode != "markdown" && doc.ViewMode != "genui" {
+		doc.ViewMode = canonicalViewMode(doc.ViewMode)
+		if doc.ViewMode != "read" && doc.ViewMode != "preview" && doc.ViewMode != "markdown" && doc.ViewMode != "genui" {
 			doc.ViewMode = "preview"
 		}
 	}
@@ -776,6 +779,8 @@ func (w *Window) syncPreferenceCache(store *preferenceStore) {
 	w.codeSize = float32(cs)
 	w.readingWidth = float32(rw)
 	w.lineNumbers = store.values[lineNumbersPreference] != "off"
+	w.focusMode = store.values[focusModePreference] == "on"
+	w.focusScope = store.values[focusScopePreference]
 	w.appearance = portrait.AppearanceNamed(store.values[appearancePreference])
 	w.feynmanOn = pluginEnabled("feynman", store.values["mgo.plugin.feynman"])
 	w.gitOn = pluginEnabled("git", store.values["mgo.plugin.git"])
@@ -849,6 +854,12 @@ func (w *Window) syncSignals() {
 	w.syncEditorMode()
 	store := w.store()
 	w.syncPreferenceCache(store)
+	for _, open := range w.documents {
+		if open != nil && open.source != nil {
+			open.source.SetFocusMode(w.focusMode)
+			open.source.SetFocusScope(nativeeditor.NormalizeFocusScope(w.focusScope))
+		}
+	}
 	w.editorTokens.Set(portrait.EditorFor(w.readingSize, w.codeSize, w.readingWidth))
 	d := w.documents[w.snapshot.ActiveID]
 	w.activeDoc.Set(activeDocEntry{id: w.snapshot.ActiveID, doc: d})
@@ -1127,6 +1138,7 @@ func (w *Window) initCachedActions() {
 			w.openPath(path, offset)
 		},
 		Reveal: w.Reveal, SetMode: w.SetMode,
+		ToggleFocus: w.ToggleFocusMode,
 		OpenFolder: func() {
 			noteHomeEntry()
 			go w.action(func() error { _, err := w.host.PickFolder(w.ctx); return err })

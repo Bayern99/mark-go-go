@@ -13,9 +13,23 @@ import (
 type Mode string
 
 const (
+	Read     Mode = "read"
 	Preview  Mode = "preview"
+	Edit     Mode = Preview
 	Markdown Mode = "markdown"
+	Source   Mode = Markdown
 )
+
+func NormalizeMode(raw string) Mode {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "read":
+		return Read
+	case "markdown", "source":
+		return Markdown
+	default:
+		return Preview
+	}
+}
 
 var (
 	ErrRevision = errors.New("the document changed since the edit was prepared")
@@ -32,6 +46,11 @@ type Document struct {
 	state             editor.State
 	preview           previewLayout
 	mode              Mode
+	docReadOnly       bool
+	focusMode         bool
+	focusScope        FocusScope
+	focus             focusState
+	focusCtx          *ui.Context
 	index             *sourceIndex
 	tables            map[int]*readingTable
 	tableHistory      []tableWidthSnapshot
@@ -80,6 +99,7 @@ func New(source string) *Document {
 	buffer.SetLanguage(&language)
 	return &Document{
 		mode:              Preview,
+		focusScope:        FocusParagraph,
 		images:            &inlineImages{},
 		lineNumbers:       true,
 		revSig:            ui.NewSignal(uint64(0)),
@@ -132,13 +152,15 @@ func (d *Document) SetEditorTokens(read func() portrait.EditorTokens) {
 }
 
 func (d *Document) SetReadOnly(readOnly bool) {
-	d.state.ReadOnly = readOnly
+	d.docReadOnly = readOnly
+	d.state.ReadOnly = readOnly || d.isReadMode()
 	if d.readOnlySet != nil {
 		d.readOnlySet.Set(true)
 	}
 	if d.readOnlySig != nil {
 		d.readOnlySig.Set(readOnly)
 	}
+	d.bumpDraft()
 	d.bump()
 }
 
@@ -167,7 +189,7 @@ func (d *Document) Apply(revision uint64, start, end int, expected, replacement 
 }
 
 func (d *Document) apply(revision uint64, start, end int, expected, replacement string, owner any) error {
-	if d.state.ReadOnly {
+	if d.docReadOnly {
 		return ErrReadOnly
 	}
 	if revision != d.Version() {
@@ -216,7 +238,7 @@ func (d *Document) SelectUTF16(anchor, head int) error {
 		return err
 	}
 	start, end := idx.editorAtRaw(a), idx.editorAtRaw(z)
-	if d.mode == Preview && !d.inlineOnly {
+	if d.isProjectedMode() && !d.inlineOnly {
 		d.refreshProjection()
 		changed := false
 		documentEnd := d.state.Buffer.Len()
@@ -255,12 +277,42 @@ func (d *Document) SelectionUTF16() (anchor, head int) {
 
 func (d *Document) Mode() Mode { return d.mode }
 
-func (d *Document) SetMode(mode Mode) bool {
-	if (mode != Preview && mode != Markdown) || mode == d.mode {
+func (d *Document) isProjectedMode() bool { return d.mode == Preview || d.mode == Read }
+
+func (d *Document) isReadMode() bool { return d.mode == Read }
+
+func (d *Document) editorLabel() string {
+	switch {
+	case d.inlineOnly:
+		return "Table cell"
+	case d.mode == Read:
+		return "Markdown reader"
+	case d.mode == Markdown:
+		return "Markdown source"
+	default:
+		return "Markdown Preview"
+	}
+}
+
+func (d *Document) applyModeViewState() {
+	d.state.Label = d.editorLabel()
+	d.state.ReadOnly = d.docReadOnly || d.isReadMode()
+	if d.isReadMode() {
+		d.state.CursorShape = editor.CursorNone
+	} else {
+		d.state.CursorShape = editor.CursorBar
+	}
+	if d.field.Valid() {
+		d.field.Label(d.state.Label)
+	}
+}
+
+func (d *Document) SetMode(raw Mode) bool {
+	mode := NormalizeMode(string(raw))
+	if mode == d.mode {
 		return false
 	}
 	d.draft = nil
-	d.bumpDraft()
 	for _, table := range d.tables {
 		for child := range table.composing {
 			d.state.Buffer.EndComposition(&child.state)
@@ -270,10 +322,14 @@ func (d *Document) SetMode(mode Mode) bool {
 	d.state.Buffer.EndTyping()
 	d.cancelReveal()
 	d.mode = mode
-	if mode == Preview {
+	d.applyModeViewState()
+	d.updateFocusOverlay()
+	if mode == Preview || mode == Read {
 		d.syncOpeningHeadingFromBuffer()
 	}
+	d.bumpDraft()
 	d.bump()
+	d.state.Refresh()
 	return true
 }
 
@@ -364,13 +420,8 @@ func (d *Document) View(readOnly bool) ui.Element {
 
 func (d *Document) ViewReadOnly(readOnly func() bool) ui.Element {
 	c := ui.Current()
-	if d.mode == Markdown {
-		d.state.Label = "Markdown source"
-	} else if d.inlineOnly {
-		d.state.Label = "Table cell"
-	} else {
-		d.state.Label = "Markdown Preview"
-	}
+	d.focusCtx = c
+	d.applyModeViewState()
 	field := editor.View(&d.state)
 	d.field = field
 	d.frameLoop = nil
@@ -384,11 +435,14 @@ func (d *Document) ViewReadOnly(readOnly func() bool) ui.Element {
 		if d.field == field {
 			d.field = ui.Element{}
 			d.frameLoop = nil
+			if d.focusCtx == c {
+				d.focusCtx = nil
+			}
 		}
 	})
 	ui.Watch(func() docSyncKey {
 		var limit float32
-		if d.OpticalLimit != nil && d.mode == Preview && !d.inlineOnly {
+		if d.OpticalLimit != nil && d.isProjectedMode() && !d.inlineOnly {
 			limit = d.OpticalLimit()
 		}
 		return docSyncKey{
@@ -408,7 +462,9 @@ func (d *Document) ViewReadOnly(readOnly func() bool) ui.Element {
 func (d *Document) syncView(c *ui.Context, cur docSyncKey) {
 	tok := portrait.TokensForTheme(cur.theme)
 	edTok := cur.editorTokens
-	d.state.ReadOnly = cur.readOnly
+	d.focusCtx = c
+	d.docReadOnly = cur.readOnly
+	d.applyModeViewState()
 	changed := !d.viewSynced ||
 		d.lastTheme != cur.theme ||
 		d.lastMode != d.mode ||
@@ -422,17 +478,22 @@ func (d *Document) syncView(c *ui.Context, cur docSyncKey) {
 	}
 	changed = changed || d.lastOptical != cur.optical
 	d.lastOptical = cur.optical
-	if d.mode == Preview {
+	if d.isProjectedMode() {
 		d.openingHeadingSig.Set(!d.inlineOnly && d.preview.hasOpeningHeading)
 	}
 	if changed || d.state.Theme == nil {
-		d.state.Theme = documentTheme(cur.theme, d.mode)
+		themeMode := d.mode
+		if themeMode == Read {
+			themeMode = Preview
+		}
+		d.state.Theme = documentTheme(cur.theme, themeMode)
 	}
 	if d.hasPendingScroll && d.state.ViewportHeight() > 0 {
 		d.hasPendingScroll = false
 		d.state.SetScrollY(float64(d.pendingScrollY))
 	}
-	wantOpening := d.mode == Preview && d.preview.openingBlock > 0 && d.openingImage != nil
+	d.updateFocusOverlay()
+	wantOpening := d.isProjectedMode() && d.preview.openingBlock > 0 && d.openingImage != nil
 	if wantOpening {
 		d.state.PaintContentBackground = d.paintOpening
 	} else {
@@ -475,7 +536,10 @@ func (d *Document) onEditorInput(ev editor.InputEvent) bool {
 	if ev.Kind == editor.InputScroll && ev.DY != 0 {
 		d.cancelReveal()
 	}
-	if d.mode == Preview && !d.inlineOnly {
+	if d.focusInput(ev) {
+		return true
+	}
+	if d.isProjectedMode() && !d.inlineOnly {
 		return d.previewInput(ev)
 	}
 	return false

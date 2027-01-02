@@ -892,7 +892,10 @@ func (d *Document) prepareViewFor(c *ui.Context, tok *portrait.Tokens, edTok por
 	}
 	st, p := &d.state, &d.preview
 	p.owner = d
-	st.NoActiveLine = d.mode == Preview
+	st.NoActiveLine = d.isProjectedMode()
+	if d.isReadMode() {
+		st.ReadOnly = true
+	}
 	st.RenderFindBar = renderFindBar
 	st.RenderGoToLine = renderGoToLine
 	st.RenderHover = renderHover
@@ -937,7 +940,12 @@ func (d *Document) prepareViewFor(c *ui.Context, tok *portrait.Tokens, edTok por
 	}
 	st.OnInput = d.onEditorInput
 	st.OnHover = d.previewHover
-	st.Label = "Markdown Preview"
+	st.Label = d.editorLabel()
+	if d.isReadMode() {
+		st.CursorShape = editor.CursorNone
+	} else {
+		st.CursorShape = editor.CursorBar
+	}
 	st.Font = edTok.Body.Font(400)
 	st.LineHeight = edTok.Body.LineHeight()
 	st.LineNumbers = editor.LineNumbersOff

@@ -52,6 +52,7 @@ type Actions struct {
 	OpenFiles, Find, Undo                                      func()
 	CommandFocus                                               func() *ui.Element
 	SetFeynman, SetGit, SetGenUI                               func(bool)
+	ToggleFocus                                                func()
 	SetAppearance                                              func(portrait.Appearance)
 	SetPreference                                              func(key, value string)
 	ResetPreferences                                           func(keys ...string)
@@ -343,6 +344,35 @@ func (s *Shell) setQuery(v string) {
 
 func (s *Shell) setCheckpoints(v bool) {
 	s.checkpoints.Set(v)
+}
+
+func (s *Shell) focusModeActive() bool {
+	return s.state.Preferences.Get()[focusModePreference] == "on"
+}
+
+func (s *Shell) toggleFocusMode(a Actions) {
+	if a.ToggleFocus != nil {
+		a.ToggleFocus()
+		return
+	}
+	value := "on"
+	if s.focusModeActive() {
+		value = ""
+	}
+	if a.SetPreference != nil {
+		setPreference(a, focusModePreference, value)
+		return
+	}
+	prefs := maps.Clone(s.state.Preferences.Peek())
+	if prefs == nil {
+		prefs = map[string]string{}
+	}
+	if value == "" {
+		delete(prefs, focusModePreference)
+	} else {
+		prefs[focusModePreference] = value
+	}
+	s.state.Preferences.Set(prefs)
 }
 
 func (s *Shell) setDocumentCapsuleGroup(v string) {
@@ -714,10 +744,23 @@ func (s *Shell) mountBody(m *shellMount, state *ShellState, a Actions, slots Slo
 		if doc.ID == "" {
 			return
 		}
-		if doc.ViewMode == "markdown" {
+		if canonicalViewMode(doc.ViewMode) == "markdown" {
 			a.SetMode("preview")
 		} else {
 			a.SetMode("markdown")
+		}
+	})
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyF, func() {
+		if s.isSettingsOpen() || state.Page.Peek() != workspace.WindowPageWorkspace {
+			return
+		}
+		doc := activeDocument(state.Workspace.Peek())
+		if doc.ID == "" {
+			return
+		}
+		mode := fallbackMode(doc.ViewMode, state.GenUI.Peek())
+		if mode == "read" || mode == "preview" {
+			s.toggleFocusMode(a)
 		}
 	})
 	ui.Shortcut(ui.Cmd|ui.Alt, ui.Key0, func() {

@@ -65,8 +65,11 @@ func TestCommandBarRunsTheResultChosenWithTheArrows(t *testing.T) {
 	if _, ok := app.AccessByRole(ui.RoleListItem, "New Document"); ok {
 		t.Fatal("results that do not match the query stayed listed")
 	}
-	if !mustAccess(t, app, ui.RoleListItem, "Show Markdown").Selected {
-		t.Fatal("typing did not move the selection to the first match")
+	if _, ok := app.AccessByRole(ui.RoleListItem, "Show Edit"); ok {
+		t.Fatal("current Edit mode stayed listed as Show Edit")
+	}
+	if !mustAccess(t, app, ui.RoleListItem, "Show Read").Selected {
+		t.Fatal("typing did not move the selection to the first match Show Read")
 	}
 	var options []ui.AccessInfo
 	for _, info := range app.AccessAll() {
@@ -74,26 +77,30 @@ func TestCommandBarRunsTheResultChosenWithTheArrows(t *testing.T) {
 			options = append(options, info)
 		}
 	}
-	if len(options) < 2 {
-		t.Fatalf("Show query returned %d options, want at least two", len(options))
+	if len(options) < 3 {
+		t.Fatalf("Show query returned %d options, want at least three", len(options))
 	}
 	app.Key(0, ui.KeyUp)
 	if !mustAccess(t, app, ui.RoleListItem, options[len(options)-1].Name).Selected {
 		t.Fatal("Up did not wrap the first result to the last")
 	}
 	app.Key(0, ui.KeyDown)
-	if !mustAccess(t, app, ui.RoleListItem, "Show Markdown").Selected {
+	if !mustAccess(t, app, ui.RoleListItem, "Show Read").Selected {
 		t.Fatal("Down did not wrap the last result to the first")
 	}
 	app.Key(0, ui.KeyDown)
+	if !mustAccess(t, app, ui.RoleListItem, "Show Source").Selected {
+		t.Fatal("Down did not select Show Source")
+	}
+	app.Key(0, ui.KeyDown)
 	if !mustAccess(t, app, ui.RoleListItem, "Show Outline").Selected {
-		t.Fatal("Down did not select the next result")
+		t.Fatal("Down did not select the next result Show Outline")
 	}
 	app.Key(0, ui.KeyUp)
 	app.Key(0, ui.KeyEnter)
 	app.Frame()
 	if !slices.Equal(modes, []string{"markdown"}) || commandBarOpen(app) {
-		t.Fatalf("Enter ran %v and left the bar open = %v, want Show Markdown then closed", modes, commandBarOpen(app))
+		t.Fatalf("Enter ran %v and left the bar open = %v, want Show Source then closed", modes, commandBarOpen(app))
 	}
 	app.Key(ui.Cmd, ui.KeyK)
 	app.Type("new doc")
@@ -103,6 +110,61 @@ func TestCommandBarRunsTheResultChosenWithTheArrows(t *testing.T) {
 	app.Frame()
 	if created != 1 || commandBarOpen(app) {
 		t.Fatalf("clicking New Document created %d and left the bar open = %v", created, commandBarOpen(app))
+	}
+	uitest.AssertReactiveClean(t, app)
+}
+
+func TestCommandBarViewAliasesAndFocusItem(t *testing.T) {
+	shell := nativeui.NewShell()
+	m := libraryModel()
+	m.Workspace.Documents[0].ViewMode = "read"
+	state := nativeui.NewShellState(m)
+	var modes []string
+	focuses := 0
+	actions := nativeui.Actions{
+		SetMode:     func(mode string) { modes = append(modes, mode) },
+		ToggleFocus: func() { focuses++ },
+	}
+	app := ui.NewTester(func() { shell.Mount(state, actions, nativeui.Slots{}) }, 1280, 820)
+	defer app.Close()
+	app.Frame()
+	app.Key(ui.Cmd, ui.KeyK)
+	app.Type("preview")
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleListItem, "Show Edit"); !ok {
+		t.Fatalf("preview keyword did not find Show Edit: %v", app.Texts())
+	}
+	if _, ok := app.AccessByRole(ui.RoleListItem, "Show Read"); ok {
+		t.Fatal("current Read mode stayed listed as Show Read")
+	}
+	app.Key(0, ui.KeyEscape)
+	app.Key(ui.Cmd, ui.KeyK)
+	app.Type("markdown")
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleListItem, "Show Source"); !ok {
+		t.Fatalf("markdown keyword did not find Show Source: %v", app.Texts())
+	}
+	app.Key(0, ui.KeyEscape)
+	app.Key(ui.Cmd, ui.KeyK)
+	app.Type("focus")
+	app.Frame()
+	if err := app.Click("Toggle Focus Mode"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if focuses != 1 {
+		t.Fatalf("Toggle Focus Mode ran %d times, want 1", focuses)
+	}
+	app.Key(ui.Cmd, ui.KeyK)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleListItem, "Toggle Focus Mode"); !ok {
+		t.Fatal("Toggle Focus Mode missing from empty query in Read mode")
+	}
+	m.Workspace.Documents[0].ViewMode = "markdown"
+	state.Workspace.Set(m.Workspace)
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleListItem, "Toggle Focus Mode"); ok {
+		t.Fatal("Toggle Focus Mode stayed listed in Source mode")
 	}
 	uitest.AssertReactiveClean(t, app)
 }
@@ -181,10 +243,10 @@ func TestCommandBarFilterIsCaseInsensitiveAndIgnoresOuterSpace(t *testing.T) {
 	app.Key(0, ui.KeyDown)
 	app.Type(" SHOW ")
 	app.Frame()
-	if _, ok := app.AccessByRole(ui.RoleListItem, "Show Markdown"); !ok {
-		t.Fatalf("trimmed query has no Show Markdown result: %v", app.Texts())
+	if _, ok := app.AccessByRole(ui.RoleListItem, "Show Source"); !ok {
+		t.Fatalf("trimmed query has no Show Source result: %v", app.Texts())
 	}
-	if !mustAccess(t, app, ui.RoleListItem, "Show Markdown").Selected {
+	if !mustAccess(t, app, ui.RoleListItem, "Show Read").Selected {
 		t.Fatal("case-insensitive, trimmed filtering did not select the first visible result")
 	}
 	if _, ok := app.AccessByRole(ui.RoleListItem, "New Document"); ok {
@@ -370,7 +432,7 @@ func TestPageBarCarriesPathStateAndViewsInOneRow(t *testing.T) {
 	for _, target := range []struct {
 		role ui.AccessRole
 		name string
-	}{{ui.RoleButton, "Reveal Library"}, {ui.RoleStatus, "Edited"}, {ui.RoleTab, "Preview"}, {ui.RoleTab, "Markdown"}} {
+	}{{ui.RoleButton, "Reveal Library"}, {ui.RoleStatus, "Edited"}, {ui.RoleTab, "Edit"}, {ui.RoleTab, "Source"}} {
 		if info := mustAccess(t, app, target.role, target.name); !row(info) {
 			t.Errorf("%s at %v is outside the page bar at the top of %v", target.name, info.Bounds, page)
 		}

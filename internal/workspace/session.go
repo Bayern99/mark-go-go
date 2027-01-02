@@ -32,10 +32,14 @@ type sessionTab struct {
 }
 
 func normalizeViewMode(mode string) string {
-	if mode == "richtext" {
+	switch mode {
+	case "edit", "richtext":
 		return "preview"
+	case "source":
+		return "markdown"
+	default:
+		return mode
 	}
-	return mode
 }
 
 type restoreLive struct {

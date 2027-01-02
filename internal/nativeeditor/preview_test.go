@@ -1088,3 +1088,103 @@ func TestPreviewDockedReadingOffset(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewHeadingFoldChevronIgnoresRangeSelection(t *testing.T) {
+	const src = "# First\n\nbody one\n\n# Second\n\nbody two\n"
+	d := nativeeditor.New(src)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 720, 460)
+	tt.Frame()
+
+	inkPixels := func() int {
+		info, ok := tt.AccessNamed("Fold First")
+		if !ok {
+			t.Fatal("missing Fold First button")
+		}
+		img := tt.Image()
+		b := info.Bounds
+		bg := img.RGBAAt(int(b.X+1), int(b.Y+1))
+		count := 0
+		for y := int(b.Y + b.H/2 - 5); y <= int(b.Y+b.H/2+5); y++ {
+			for x := int(b.X + b.W/2 - 5); x <= int(b.X+b.W/2+5); x++ {
+				c := img.RGBAAt(x, y)
+				dr := int(c.R) - int(bg.R)
+				dg := int(c.G) - int(bg.G)
+				db := int(c.B) - int(bg.B)
+				if dr < 0 {
+					dr = -dr
+				}
+				if dg < 0 {
+					dg = -dg
+				}
+				if db < 0 {
+					db = -db
+				}
+				if dr+dg+db > 30 {
+					count++
+				}
+			}
+		}
+		return count
+	}
+
+	if err := d.SelectUTF16(3, 3); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if n := inkPixels(); n == 0 {
+		t.Fatal("collapsed caret inside heading did not reveal fold chevron")
+	}
+
+	if err := d.SelectUTF16(3, len(src)-2); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if n := inkPixels(); n != 0 {
+		t.Fatalf("range selection across heading revealed fold chevron (%d ink pixels)", n)
+	}
+	if err := d.SelectUTF16(3, 3); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if n := inkPixels(); n == 0 {
+		t.Fatal("fold chevron did not return for collapsed caret")
+	}
+	uitest.AssertReactiveClean(t, tt)
+}
+
+func TestPreviewPointerDragAcrossBlockGapsClampsCleanly(t *testing.T) {
+	const src = "Alpha paragraph\n\n# Beta heading\n\nGamma paragraph\n"
+	d := nativeeditor.New(src)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 720, 520)
+	tt.Frame()
+
+	alphaR, ok := d.RectUTF16(strings.Index(src, "Alpha") + 2)
+	if !ok {
+		t.Fatal("missing Alpha rect")
+	}
+	betaR, ok := d.RectUTF16(strings.Index(src, "Beta") + 2)
+	if !ok {
+		t.Fatal("missing Beta rect")
+	}
+	start := ui.Point{X: alphaR.X + alphaR.W/2, Y: alphaR.Y + alphaR.H/2}
+	tt.Press(start, 0)
+	alphaBottom := strings.Index(src, "\n")
+	for y := alphaR.Y + alphaR.H + 2; y < betaR.Y-2; y += 7 {
+		tt.MoveTo(ui.Point{X: betaR.X + 6, Y: y})
+		_, head := d.SelectionUTF16()
+		if head != alphaBottom {
+			tt.Release(ui.Point{X: betaR.X + 6, Y: y})
+			t.Fatalf("drag in gap at y=%.1f jumped head to %d, want paragraph end %d", y, head, alphaBottom)
+		}
+	}
+	tt.MoveTo(ui.Point{X: betaR.X + 6, Y: betaR.Y + betaR.H/2})
+	_, headInBeta := d.SelectionUTF16()
+	if headInBeta <= strings.Index(src, "# Beta")+2 {
+		t.Fatalf("drag onto Beta row got head %d, want inside Beta", headInBeta)
+	}
+	tt.Release(ui.Point{X: betaR.X + 6, Y: betaR.Y + betaR.H/2})
+	if d.Source() != src {
+		t.Fatal("drag selection modified source")
+	}
+	uitest.AssertReactiveClean(t, tt)
+}

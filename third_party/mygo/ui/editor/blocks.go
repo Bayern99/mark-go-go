@@ -301,11 +301,12 @@ func (ed *editor) paintStandIns(p *ui.Painter, r ui.Rect, f *frame) {
 		top, bottom := ed.standInBox(rep)
 		y := r.Y + float32(top-ed.scrollY)
 		h := float32(bottom - top)
+		x, w := ed.standInSelectionXW(rep)
 		for _, s := range ed.sels {
 			if !s.empty() && s.start() <= rep.Start && s.end() >= rep.End {
-				p.Fill(ui.Rect{X: r.X + ed.gutterW, Y: y, W: r.W - ed.gutterW, H: h}, selColor, 0)
+				p.Fill(ui.Rect{X: r.X + x - ed.scrollX, Y: y, W: w, H: h}, selColor, 0)
 			}
-			if f.caretsOn && s.head == rep.Start {
+			if f.caretsOn && s.head == rep.Start && !(ed.gesture.active && !s.empty()) {
 				cr := ed.standInCaretRect(rep)
 				cr.X += r.X + ed.textX - ed.scrollX
 				cr.Y = r.Y + float32(float64(cr.Y)-ed.scrollY)
@@ -313,6 +314,34 @@ func (ed *editor) paintStandIns(p *ui.Painter, r ui.Rect, f *frame) {
 			}
 		}
 	}
+}
+
+func (ed *editor) standInSelectionXW(rep Replacement) (float32, float32) {
+	x := ed.textX
+	w := ed.textWidth()
+	if column := ed.o.readingColumn; column.Width > 0 {
+		t := &ed.view.text
+		first, end := t.LineOf(rep.Start), t.LineOf(rep.End)
+		blockW := float32(0)
+		for i := range ed.view.blocks {
+			b := &ed.view.blocks[i]
+			if b.Line >= first && b.Line < end && b.Width > blockW {
+				blockW = b.Width
+			}
+		}
+		if blockW > w {
+			left := max(ed.contentLeft(), column.Left)
+			right := ed.laidW - max(ed.trackWidth()+4, column.Right)
+			width := max(w, min(blockW, right-left))
+			offset := (w - width) / 2
+			if width > w && column.OpticalLimit > 0 {
+				offset = max(left, min(right-width, ed.textX+offset)) - ed.textX
+			}
+			x += offset
+			w = width
+		}
+	}
+	return x, w
 }
 
 // placeBlocks appends to dst the blocks of the lines from y0 to y1 of the

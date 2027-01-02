@@ -2,6 +2,7 @@ package editor
 
 import (
 	"bytes"
+	"math"
 	"strings"
 	"testing"
 
@@ -697,5 +698,280 @@ func TestExternalEditAfterBufferSwapAtSameVersion(t *testing.T) {
 	tt.Frame()
 	if st.ed.updatedBuf != st.Buffer || bytes.Equal(before.Pix, tt.Image().Pix) {
 		t.Fatal("replacement buffer edit did not repaint")
+	}
+}
+
+func newReadingGapTestEditor(t *testing.T, text string, blocks []Block) (*State, *ui.Tester) {
+	t.Helper()
+	buf := NewBuffer(text)
+	st := &State{
+		Buffer:          buf,
+		SoftWrap:        true,
+		LineNumbers:     LineNumbersOff,
+		NoFolding:       true,
+		NoScrollbars:    true,
+		NoScrollPastEnd: true,
+		ReadingColumn:   ReadingColumn{Width: 220, Left: 24, Right: 24},
+		Font:            Font{Size: 16},
+		LineHeight:      1.5,
+		Projection: &TextProjection{
+			Text:         func(a, z int) string { return buf.String()[a:z] },
+			SourceOffset: func(n int) int { return n },
+			Markdown:     func(a, z int) string { return buf.String()[a:z] },
+		},
+	}
+	st.SetBlocks(blocks)
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 480, 400)
+	tt.Frame()
+	return st, tt
+}
+
+func TestReadingDragAcrossAboveBelowAndBlankLines(t *testing.T) {
+	const text = "Alpha paragraph\n\nBeta heading\n\nGamma end\n"
+	blocks := []Block{
+		{Line: 0, Above: true, Height: 30, Content: func(e ui.Element, _ Block) { e.Style(style.Height(30)) }},
+		{Line: 0, Above: false, Height: 20, Content: func(e ui.Element, _ Block) { e.Style(style.Height(20)) }},
+		{Line: 2, Above: true, Height: 45, Content: func(e ui.Element, _ Block) { e.Style(style.Height(45)) }},
+		{Line: 2, Above: false, Height: 18, Content: func(e ui.Element, _ Block) { e.Style(style.Height(18)) }},
+		{Line: 4, Above: true, Height: 32, Content: func(e ui.Element, _ Block) { e.Style(style.Height(32)) }},
+	}
+	st, _ := newReadingGapTestEditor(t, text, blocks)
+	ed := &st.ed
+	tb := &ed.view.text
+	g0 := ed.view.heights.geometry(0)
+	g1 := ed.view.heights.geometry(1)
+	g2 := ed.view.heights.geometry(2)
+	g3 := ed.view.heights.geometry(3)
+	g4 := ed.view.heights.geometry(4)
+	prevEnd0 := tb.LineEnd(0)
+	nextStart2 := tb.LineStart(2)
+	nextStart4 := tb.LineStart(4)
+	x := float32(12)
+
+	for _, y := range []float64{g1.rows + 1, (g1.rows + g1.below) / 2, g1.below - 1, (g2.top + g2.rows) / 2, g2.rows - 2, g2.below + 4} {
+		got := ed.dragOffsetAt(x, y, prevEnd0)
+		if got != prevEnd0 && got != tb.LineEnd(2) {
+			t.Fatalf("downward drag at y=%v in gap: got %d, want clamped paragraph end (%d or %d)", y, got, prevEnd0, tb.LineEnd(2))
+		}
+	}
+	if got := ed.dragOffsetAt(x, (g1.rows+g1.below)/2, prevEnd0); got != prevEnd0 {
+		t.Fatalf("downward drag on blank separator line got %d, want prevEnd %d", got, prevEnd0)
+	}
+	if got := ed.dragOffsetAt(x, g2.rows+1, prevEnd0); got < nextStart2 || got > tb.LineEnd(2) {
+		t.Fatalf("downward drag touching first row of B got %d, want offset in line 2 [%d,%d]", got, nextStart2, tb.LineEnd(2))
+	}
+
+	anchorInGamma := nextStart4 + 3
+	if got := ed.dragOffsetAt(x, g3.rows+2, anchorInGamma); got != nextStart4 {
+		t.Fatalf("upward drag on blank line 3 got %d, want nextStart %d", got, nextStart4)
+	}
+	if got := ed.dragOffsetAt(x, g2.below+8, anchorInGamma); got != nextStart4 {
+		t.Fatalf("upward drag below B got %d, want nextStart %d", got, nextStart4)
+	}
+	if got := ed.dragOffsetAt(x, g2.rows+2, anchorInGamma); got < nextStart2 || got > tb.LineEnd(2) {
+		t.Fatalf("upward drag touching B's rows got %d, want offset in line 2", got)
+	}
+	if got := ed.dragOffsetAt(x, g0.top+5, nextStart2); got != tb.LineStart(0) {
+		t.Fatalf("drag above first content line got %d, want %d", got, tb.LineStart(0))
+	}
+	if got := ed.dragOffsetAt(x, g4.bottom+20, nextStart4+2); got != tb.LineEnd(4) {
+		t.Fatalf("drag below last content line got %d, want %d", got, tb.LineEnd(4))
+	}
+
+	emptyStart := tb.LineStart(1)
+	if got := ed.offsetAt(x, (g1.rows+g1.below)/2); got != emptyStart {
+		t.Fatalf("direct offsetAt on blank line = %d, want l.start %d", got, emptyStart)
+	}
+	ed.scrollY = 0
+	evX, evY := x+ed.textX, float32((g1.rows+g1.below)/2)
+	if !ed.pointerDown(InputEvent{Button: 0, Clicks: 1, X: evX, Y: evY}) {
+		t.Fatal("pointerDown on blank line not handled")
+	}
+	if p := ed.primary(); p.anchor != emptyStart || p.head != emptyStart {
+		t.Fatalf("direct click on blank line selection = %+v, want caret at l.start %d", p, emptyStart)
+	}
+	ed.gesture.active = false
+
+	if got := ed.offsetAt(x, g2.top+3); got != prevEnd0 {
+		t.Fatalf("direct click near top of Above margin = %d, want prevEnd %d", got, prevEnd0)
+	}
+	if got := ed.offsetAt(x, g2.rows-3); got != nextStart2 {
+		t.Fatalf("direct click near bottom of Above margin = %d, want nextStart %d", got, nextStart2)
+	}
+}
+
+func TestReadingSelectionOmitsEmptySeparatorPill(t *testing.T) {
+	const text = "Alpha paragraph\n\nBeta paragraph\n"
+	st, _ := newReadingGapTestEditor(t, text, nil)
+	ed := &st.ed
+	tb := &ed.view.text
+	blankLine := 1
+	lBlank := ed.view.line(blankLine)
+	s := ed.newSel(tb.LineStart(0)+2, tb.LineStart(2)+3)
+	rects := ed.selectionRects(lBlank, 0, s, nil)
+	if len(rects) != 0 {
+		t.Fatalf("reading mode blank separator selectionRects = %+v, want none", rects)
+	}
+	nonBlank := ed.view.line(0)
+	if r := ed.selectionRects(nonBlank, 0, s, nil); len(r) == 0 {
+		t.Fatal("non-blank first line lost its selection rects")
+	}
+
+	st.Projection = nil
+	st.ReadingColumn = ReadingColumn{}
+	st.Refresh()
+	ed.layout(480, 400, 1)
+	lBlank = ed.view.line(blankLine)
+	if r := ed.selectionRects(lBlank, 0, s, nil); len(r) != 1 {
+		t.Fatalf("non-reading blank separator selectionRects = %+v, want newline tick", r)
+	}
+}
+
+func TestStandInSelectionWidthAndLastLineLookup(t *testing.T) {
+	const text = "header\nrow one\nrow two\n"
+	first := len("header\n")
+	end := len("header\nrow one\nrow two\n")
+	repl := Replacement{Start: first, End: end}
+	st := &State{
+		Buffer:        NewBuffer(text),
+		SoftWrap:      true,
+		LineNumbers:   LineNumbersOff,
+		NoFolding:     true,
+		NoScrollbars:  true,
+		ReadingColumn: ReadingColumn{Width: 160, Left: 20, Right: 20},
+		Font:          Font{Size: 16},
+	}
+	st.SetReplacements([]Replacement{repl})
+	st.SetBlocks([]Block{
+		{Line: 1, Height: 80, Width: 300, Content: func(e ui.Element, _ Block) { e.Style(style.Size(300, 80)) }},
+	})
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 480, 400)
+	tt.Frame()
+	ed := &st.ed
+	r, ok := ed.standIn(1)
+	if !ok {
+		t.Fatal("expected stand-in on line 1")
+	}
+	placed := ed.placeBlocks(0, 400, nil)
+	if len(placed) != 1 {
+		t.Fatalf("placed blocks = %+v, want 1", placed)
+	}
+	selX, selW := ed.standInSelectionXW(r)
+	if wantX := ed.textX + placed[0].rect.X; selX != wantX || selW != placed[0].rect.W {
+		t.Fatalf("wide stand-in selection span = (%v, %v), want placed block (%v, %v)", selX, selW, wantX, placed[0].rect.W)
+	}
+
+	st.SetBlocks([]Block{
+		{Line: 1, Height: 80, Content: func(e ui.Element, _ Block) { e.Style(style.Size(160, 80)) }},
+	})
+	tt.Frame()
+	selX, selW = ed.standInSelectionXW(r)
+	if selX != ed.textX || selW != ed.textWidth() {
+		t.Fatalf("narrow stand-in selection span = (%v, %v), want (%v, %v)", selX, selW, ed.textX, ed.textWidth())
+	}
+	if selW >= 480-10 {
+		t.Fatalf("stand-in selection width %v spans full viewport", selW)
+	}
+
+	h := heights{lh: 20}
+	h.setLines(4)
+	h.setHidden([]lineSpan{{from: 3, to: 3}})
+	h.setBlocks([]block{{line: 3, height: 80, kind: blockApp, sticky: true}})
+	if got := h.lineAt(h.top(3) + 40); got != 3 {
+		t.Fatalf("lineAt inside last-line stand-in block = %d, want 3", got)
+	}
+	if got := h.lineAt(h.top(3) + 200); got == 3 {
+		t.Fatalf("lineAt below last-line stand-in block = %d, want preceding line", got)
+	}
+}
+
+func TestSelectSilentUpdatesSelectionWithoutRevealOrScroll(t *testing.T) {
+	lines := make([]byte, 0, 4096)
+	for i := 0; i < 120; i++ {
+		lines = append(lines, "line of text\n"...)
+	}
+	st := &State{
+		Buffer:          NewBuffer(string(lines)),
+		SoftWrap:        true,
+		LineNumbers:     LineNumbersOff,
+		NoFolding:       true,
+		NoScrollPastEnd: false,
+		Font:            Font{Size: 16},
+		LineHeight:      1.5,
+	}
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 400, 200)
+	tt.Frame()
+	st.SetScrollY(600)
+	tt.Frame()
+	beforeY := st.ScrollY()
+	st.ed.reveal = revealNone
+	st.SelectSilent(5, st.Buffer.Len()-3)
+	if got := st.Selection(); got.Anchor != 5 || got.Head != st.Buffer.Len()-3 {
+		t.Fatalf("SelectSilent selection = %+v", got)
+	}
+	if st.ed.reveal != revealNone {
+		t.Fatalf("SelectSilent set reveal = %v, want revealNone", st.ed.reveal)
+	}
+	tt.Frame()
+	if afterY := st.ScrollY(); afterY != beforeY {
+		t.Fatalf("SelectSilent scrolled from %v to %v", beforeY, afterY)
+	}
+	st.Select(5, st.Buffer.Len()-3)
+	if st.ed.reveal != revealFit {
+		t.Fatalf("Select should set revealFit, got %v", st.ed.reveal)
+	}
+}
+
+func TestReadingWidthAndFitWidthLocalPatch(t *testing.T) {
+	st := &State{
+		Buffer:          NewBuffer("line 0\nline 1"),
+		SoftWrap:        true,
+		LineNumbers:     LineNumbersOff,
+		NoFolding:       true,
+		NoScrollbars:    true,
+		NoScrollPastEnd: true,
+		ReadingColumn:   ReadingColumn{Width: 300, Left: 20, Right: 20},
+		Font:            Font{Size: 16},
+		LineHeight:      1.5,
+	}
+	if got := st.ReadingWidth(); got != 300 {
+		t.Fatalf("ReadingWidth before layout = %v, want fallback 300", got)
+	}
+	tt := ui.NewTester(func() { View(st).Style(style.Size(style.Fill, style.Fill)) }, 500, 300)
+	tt.Frame()
+	if got := st.ReadingWidth(); got != st.ed.textWidth() || got != 300 {
+		t.Fatalf("ReadingWidth after layout = %v, textWidth = %v", got, st.ed.textWidth())
+	}
+	tt.Resize(250, 300)
+	tt.Frame()
+	if got := st.ReadingWidth(); got != st.ed.textWidth() || got >= 300 {
+		t.Fatalf("ReadingWidth after resize = %v, textWidth = %v", got, st.ed.textWidth())
+	}
+
+	targetW := float32(420)
+	cell := &State{
+		Buffer:       NewBuffer(strings.Repeat("wrap this cell text ", 12)),
+		SoftWrap:     true,
+		LineNumbers:  LineNumbersOff,
+		NoFolding:    true,
+		NoScrollbars: true,
+		FitContent:   true,
+		Font:         Font{Size: 14},
+		LineHeight:   1.5,
+		FitWidth:     func() float32 { return targetW },
+	}
+	cellTt := ui.NewTester(func() { View(cell).Style(style.Width(style.Fill)) }, 420, 400)
+	cellTt.Frame()
+	_, wideH := cell.ed.ContentSize()
+	targetW = 140
+	_, narrowH := cell.ed.ContentSize()
+	if narrowH <= wideH*2 {
+		t.Fatalf("ContentSize with FitWidth before Place: narrow %v vs wide %v", narrowH, wideH)
+	}
+	cellTt.Resize(140, 400)
+	cellTt.Frame()
+	cellTt.Frame()
+	if got := float32(cell.ed.view.heights.total()); math.Abs(float64(got-narrowH)) > 0.5 {
+		t.Fatalf("placed height %v differs from ContentSize height %v after FitWidth change", got, narrowH)
 	}
 }

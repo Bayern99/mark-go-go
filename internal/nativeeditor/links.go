@@ -17,7 +17,7 @@ type previewLink struct {
 }
 
 func (d *Document) linkAt(offset int) (previewLink, bool) {
-	if d.mode != Preview || d.preview.document == nil || d.preview.version != d.Version() {
+	if !d.isProjectedMode() || d.preview.document == nil || d.preview.version != d.Version() {
 		return previewLink{}, false
 	}
 	d.preview.ensureDocument()

@@ -178,22 +178,28 @@ func TestRecentLabelsTellSameNamedFilesApart(t *testing.T) {
 
 func TestViewMenuUsesCommandEForPreviewMarkdownToggle(t *testing.T) {
 	menu := buildMenu(workspace.NewService(), true)
-	var toggle *mygo.MenuItem
+	var toggle, focus *mygo.MenuItem
 	var walk func([]*mygo.MenuItem)
 	walk = func(items []*mygo.MenuItem) {
 		for _, item := range items {
 			if item.Accelerator == "CmdOrCtrl+/" {
 				t.Errorf("%s still owns Command-/, which belongs to Toggle Comment", item.Label)
 			}
-			if item.Label == "Toggle Preview / Markdown" {
+			if item.Label == "Toggle Edit / Source" {
 				toggle = item
+			}
+			if item.ID == nativeui.FocusMenuID {
+				focus = item
 			}
 			walk(item.Submenu)
 		}
 	}
 	walk(menu.Items())
 	if toggle == nil || toggle.Accelerator != "CmdOrCtrl+E" {
-		t.Fatalf("Preview / Markdown toggle = %+v, want Command-E", toggle)
+		t.Fatalf("Edit / Source toggle = %+v, want Command-E", toggle)
+	}
+	if focus == nil || focus.Label != "Toggle Focus Mode" || focus.Accelerator != "CmdOrCtrl+Shift+F" || focus.Type != mygo.MenuItemCheckbox || focus.Click == nil {
+		t.Fatalf("Focus menu item = %+v, want checkbox with Command-Shift-F", focus)
 	}
 }
 

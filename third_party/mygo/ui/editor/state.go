@@ -42,6 +42,7 @@ type State struct {
 	// ReadingColumn centers wrapped prose within the horizontal margins.
 	ReadingColumn ReadingColumn
 	textAlign     TextAlign
+	readingWidth  *ui.Signal[float32]
 	// LineNumbers shows the numbers of lines in the gutter, absolute by
 	// default.
 	LineNumbers LineNumbers
@@ -89,6 +90,10 @@ type State struct {
 	// their text into view through them, and the bars stick to the top of
 	// the part of the text those containers show.
 	FitContent bool
+	// FitWidth, when non-nil and returning a positive width, gives the
+	// width a FitContent editor lays out at when measuring its content
+	// height before Place runs.
+	FitWidth func() float32
 	// KeepScrollbars keeps the thumbs of the scroll bars, and the marks
 	// of the carets on the vertical one, showing while the text has
 	// anywhere to scroll, rather than only while the pointer is over the
@@ -164,6 +169,10 @@ type State struct {
 	// bookmarks: a dot of their color.
 	GutterMarks            []GutterMark
 	PaintContentBackground func(p *ui.Painter, viewport ui.Rect, scrollY float64)
+	// PaintContentOverlay paints over the lines and app block elements
+	// (text, tables and stand-in cards) and below the scroll bars:
+	// paintScrollbars runs right after it.
+	PaintContentOverlay func(p *ui.Painter, viewport ui.Rect, scrollY float64)
 	// LineBackgrounds fill the rows of lines with colors, under the
 	// text and the selections, as the statement a key runs: not the
 	// gutter, nor the lines folds hide. They keep their line numbers as
@@ -367,6 +376,16 @@ func (st *State) SetSelections(sels ...Selection) {
 // they are equal.
 func (st *State) Select(start, end int) { st.SetSelections(Selection{Anchor: start, Head: end}) }
 
+// SelectSilent sets the selection from anchor to head and refreshes
+// without scrolling it into view.
+func (st *State) SelectSilent(anchor, head int) {
+	st.ensure()
+	n := st.ed.view.text.Len()
+	anchor = max(0, min(anchor, n))
+	head = max(0, min(head, n))
+	st.ed.setSels([]sel{st.ed.newSel(anchor, head)}, revealNone)
+}
+
 // Cursor returns the offset of the newest caret.
 func (st *State) Cursor() int { return st.Selection().Head }
 
@@ -469,6 +488,17 @@ func (st *State) ViewportHeight() float64 { return float64(st.ed.viewH) }
 func (st *State) LineTop(line int) float64 {
 	st.ensureSync()
 	return st.ed.view.heights.top(line)
+}
+
+// ReadingWidth returns the effective width of the editor's text layout,
+// following it reactively once the editor has laid out. Before the first
+// layout it returns ReadingColumn.Width.
+func (st *State) ReadingWidth() float32 {
+	st.ensureSync()
+	if st.ed.c != nil && st.ed.laidW > 0 {
+		return st.readingWidthSignal().Get()
+	}
+	return st.ReadingColumn.Width
 }
 
 // TextX returns where the text starts in the editor's box, right of the
@@ -898,4 +928,9 @@ func (st *State) Version() uint64 {
 // fields as it is made, and as the State's methods are called, so a
 // change of a field alone shows once Refresh is called, as the editor is
 // retained, not built again every frame.
-func (st *State) Refresh() { st.ensure() }
+func (st *State) Refresh() {
+	st.ensure()
+	if st.ed.overlay.Valid() {
+		st.ed.overlay.Repaint()
+	}
+}

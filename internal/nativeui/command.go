@@ -335,20 +335,21 @@ func (s *Shell) commandItems(m Model, a Actions, slots Slots, width float32) []c
 	if doc.ID != "" && a.SetMode != nil {
 		viewMode := fallbackMode(doc.ViewMode, m.GenUI)
 		for _, mode := range []struct {
-			id, title string
-			icon      portrait.Icon
-			keys      []string
+			id, title, keywords string
+			icon                portrait.Icon
+			keys                []string
 		}{
-			{"preview", "Show Preview", portrait.IconEye, shortcutKeys(ui.Cmd, "E")},
-			{"markdown", "Show Markdown", portrait.IconCode, shortcutKeys(ui.Cmd, "E")},
-			{"genui", "Show GenUI", portrait.IconSparkle, nil},
+			{"read", "Show Read", "view mode read reader", portrait.IconEye, nil},
+			{"preview", "Show Edit", "view mode preview edit", portrait.IconPencil, shortcutKeys(ui.Cmd, "E")},
+			{"markdown", "Show Source", "view mode markdown source", portrait.IconCode, shortcutKeys(ui.Cmd, "E")},
+			{"genui", "Show GenUI", "view mode genui", portrait.IconSparkle, nil},
 		} {
 			mode := mode
-			current := viewMode == mode.id || mode.id == "preview" && viewMode != "markdown" && viewMode != "genui"
+			current := viewMode == mode.id || (mode.id == "preview" && viewMode != "read" && viewMode != "markdown" && viewMode != "genui")
 			if current || mode.id == "genui" && (!m.GenUI || slots.GenUI == nil) {
 				continue
 			}
-			add(commandItem{icon: mode.icon, title: mode.title, keywords: "view mode", keys: mode.keys, run: func() { a.SetMode(mode.id) }})
+			add(commandItem{icon: mode.icon, title: mode.title, keywords: mode.keywords, keys: mode.keys, run: func() { a.SetMode(mode.id) }})
 		}
 	}
 	if doc.ID != "" && m.Git && slots.Checkpoints != nil {
@@ -455,6 +456,12 @@ func (s *Shell) commandItems(m Model, a Actions, slots Slots, width float32) []c
 					a.SetSpace(space.Name)
 				}})
 			}
+		}
+	}
+	if doc.ID != "" && a.SetMode != nil {
+		viewMode := fallbackMode(doc.ViewMode, m.GenUI)
+		if viewMode == "read" || viewMode == "preview" {
+			add(commandItem{icon: portrait.IconEye, title: "Toggle Focus Mode", keywords: "focus spotlight dim reading", keys: shortcutKeys(ui.Cmd|ui.Shift, "F"), run: func() { s.toggleFocusMode(a) }})
 		}
 	}
 	return items

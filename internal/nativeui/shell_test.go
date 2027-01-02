@@ -88,9 +88,9 @@ func TestSelectedViewLabelIsPaintedAboveItsCapsule(t *testing.T) {
 	shell := nativeui.NewShell()
 	m := nativeui.Model{Workspace: workspace.WorkspaceSnapshot{ActiveID: "a", Documents: []workspace.DocumentInfo{{ID: "a", Name: "Paper.md", ViewMode: "preview"}}}}
 	app := ui.NewTester(func() { shell.MountModel(m, nativeui.Actions{}, nativeui.Slots{}) }, 1280, 820)
-	tab, ok := app.AccessByRole(ui.RoleTab, "Preview")
+	tab, ok := app.AccessByRole(ui.RoleTab, "Edit")
 	if !ok {
-		t.Fatal("missing Preview tab")
+		t.Fatal("missing Edit tab")
 	}
 	img := app.Image()
 	box := tab.Bounds

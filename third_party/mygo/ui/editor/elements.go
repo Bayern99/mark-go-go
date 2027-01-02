@@ -70,7 +70,7 @@ func (ed *editor) placeElements(w, h float32) {
 				n := ed.elem(elemKey{true, b.id}, b.Label, b.Interactive, func(e ui.Element) { b.Content(e, b.Block) })
 				x := ed.textX - ed.gutterW + p.rect.X
 				_, bh := n.el.MeasureWithin(p.rect.W, 1e30)
-				if bh > 0 && b.rowHeight(v.lineHeight) != bh {
+				if bh > 0 && (!b.measured || b.height != bh) {
 					b.height, b.measured = bh, true
 					v.blocksStale = true
 					remeasure = true
@@ -86,6 +86,7 @@ func (ed *editor) placeElements(w, h float32) {
 			n.el.Place(ed.textX+p.rect.X-ed.scrollX, float32(float64(p.rect.Y)-ed.scrollY), p.rect.W, p.rect.H)
 		}
 		if remeasure {
+			v.heights.setBlocks(ed.blockRows())
 			// The lines around the blocks measured move: placed again.
 			ed.update()
 		}

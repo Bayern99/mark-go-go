@@ -111,9 +111,15 @@ func TestMyGoExportedLocalPatchAPIs(t *testing.T) {
 	st.Projection = &proj
 	st.ReadingColumn = col
 	var _ func(*ui.Painter, ui.Rect, float64) = st.PaintContentBackground
+	var _ func(*ui.Painter, ui.Rect, float64) = st.PaintContentOverlay
+	var _ editor.InputKind = editor.InputPointerLeave
 	var _ func(*editor.State, editor.TextAlign) = (*editor.State).SetTextAlign
 	var _ func(*editor.State) editor.TextAlign = (*editor.State).TextAlign
 	var _ func(*editor.State) bool = (*editor.State).Composing
+	var _ func(*editor.State, int, int) = (*editor.State).SelectSilent
+	var _ func(*editor.State) float32 = (*editor.State).ReadingWidth
+	st.FitWidth = func() float32 { return 0 }
+	var _ func() float32 = st.FitWidth
 	_ = []editor.TextAlign{editor.AlignLeft, editor.AlignCenter, editor.AlignRight}
 
 	var g glass.Glass

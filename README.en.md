@@ -28,7 +28,7 @@ See [Credits and licenses](ACKNOWLEDGMENTS.en.md) for interface references, font
 
 ## Turn a document into a GenUI reading view
 
-1. Switch the center pane from Preview to GenUI, then choose Generate.
+1. Switch the center pane from Edit or Read to GenUI, then choose Generate.
 2. The app passes only this document to the selected local agent. Each run uses its own temporary directory.
 3. The agent writes cards, tables, and charts in OpenUI Lang. The reading view appears card by card.
 4. The app validates the output before saving it as `.<filename>.genui.json` beside the document. The Markdown file does not change by a single byte.
@@ -36,7 +36,7 @@ See [Credits and licenses](ACKNOWLEDGMENTS.en.md) for interface references, font
 
 ![A GenUI card showing its source preview popover and the Open in Markdown action](docs/images/readme/genui-source.png)
 
-- **Read-only.** The agent organizes the document without editing it. Turning GenUI off returns the pane to Preview and leaves the saved reading view on disk.
+- **Read-only.** The agent organizes the document without editing it. Turning GenUI off returns the pane to Edit and leaves the saved reading view on disk.
 - **Verifiable.** Every card links back to the document section it summarizes. Hover or focus a card to reveal its source button. Click the source button to preview the excerpt, then click Open in Markdown to jump to that section.
 - **Vendor-neutral.** Codex, Pi, Antigravity, or any ACP agent works as a backend with equal support.
 - **Open file format.** Each reading view is a plain JSON file described in [the view format guide](docs/genui/view-format.md). External agents can also write one with `markgogo genui write`.
@@ -47,9 +47,11 @@ Three Go packages contain this implementation: [language module](internal/openui
 
 ### The editor
 
-Edit in the rendered Preview, or press `⌘E` to edit the Markdown source. Both views share one text buffer and one undo history. Saving rewrites only the edited blocks and preserves the original bytes of the rest of the file.
+The view switch at the top of the document offers `Read`, `Edit`, `Source`, and `GenUI`. Edit directly in the rendered Edit view, or press `⌘E` to switch between Edit and Source (the Markdown source). Both views share one text buffer and one undo history. Saving rewrites only the edited blocks and preserves the original bytes of the rest of the file.
 
-Preview supports heading folds, math, Mermaid diagrams, footnotes, and resizable table columns. The editor stores inline notes as `<!-- note: ... -->` HTML comments inside the Markdown file so any Markdown editor can read them.
+In Read or Edit, press `⌘⇧F` (or click the focus button in the page bar) to toggle Focus Mode and dim surrounding text. Choose Paragraph or Sentence under Settings → Editor → Focus scope.
+
+Edit and Read support heading folds, math, Mermaid diagrams, footnotes, and resizable table columns. The editor stores inline notes as `<!-- note: ... -->` HTML comments inside the Markdown file so any Markdown editor can read them.
 
 ### Research panel
 
@@ -78,7 +80,8 @@ Each workspace can use one of 16 Spaces drawn from traditional Chinese Wu Xing c
 | Shortcut | Action |
 |---|---|
 | `⌘K` or `⌘T` | Open the Command Bar |
-| `⌘E` | Switch between Preview and Markdown source |
+| `⌘E` | Switch between Edit and Source (Markdown source) |
+| `⌘⇧F` | Toggle Focus Mode in Read or Edit |
 | `⌘0` | Hide or show the sidebar |
 | `⌥⌘0` | Hide or show the research panel |
 | `⌘,` | Open Settings |

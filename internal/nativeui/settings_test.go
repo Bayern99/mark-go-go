@@ -189,7 +189,7 @@ func TestShortcutRowsDropRestatedDescriptionsAndShowCommandBarKeys(t *testing.T)
 	shell.OpenSettings("shortcuts")
 	app.Frame()
 	for _, title := range []string{
-		"Command Bar", "Settings", "Sidebar", "Research", "Preview ↔ Markdown", "Previous document",
+		"Command Bar", "Settings", "Sidebar", "Research", "Edit ↔ Source", "Focus mode", "Previous document",
 		"Close document", "Open document", "Open folder", "Save", "Find", "Duplicate",
 		"Save note or block", "Cancel", "Dismiss", "Search settings",
 	} {
@@ -250,15 +250,36 @@ func TestSettingsPreferencesRoundTripThroughActions(t *testing.T) {
 	if info, ok := app.AccessByRole(ui.RoleSwitch, "Line numbers"); ok {
 		app.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	}
+	if _, ok := app.AccessByRole(ui.RoleRadioGroup, "Focus scope"); !ok {
+		t.Fatal("missing Focus scope segmented control in Editor → Reading")
+	}
+	if err := app.Click("Sentence"); err != nil {
+		t.Fatal(err)
+	}
 	app.Frame()
-	if got := model.Preferences["mgo.editor.readingWidth"]; got != "720" || model.Preferences["mgo.editor.lineNumbers"] != "off" {
+	if got := model.Preferences["mgo.editor.readingWidth"]; got != "720" || model.Preferences["mgo.editor.lineNumbers"] != "off" || model.Preferences["mgo.editor.focusScope"] != "sentence" {
 		t.Fatalf("editor preferences = %v", model.Preferences)
+	}
+	if err := app.Click("Paragraph"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if model.Preferences["mgo.editor.focusScope"] != "" {
+		t.Fatalf("Focus scope Paragraph did not reset preference: %v", model.Preferences)
 	}
 	if err := app.Click("General"); err != nil {
 		t.Fatal(err)
 	}
 	app.Frame()
-	if err := app.Click("Markdown"); err != nil {
+	if _, ok := app.AccessByRole(ui.RoleRadioGroup, "Default document view"); !ok {
+		t.Fatal("missing Default document view segmented control")
+	}
+	for _, title := range []string{"Read", "Edit", "Source"} {
+		if _, ok := app.AccessByRole(ui.RoleRadio, title); !ok {
+			t.Fatalf("Default document view missing option %q", title)
+		}
+	}
+	if err := app.Click("Source"); err != nil {
 		t.Fatal(err)
 	}
 	if info, ok := app.AccessByRole(ui.RoleSwitch, "Show sidebar"); ok {
@@ -267,6 +288,13 @@ func TestSettingsPreferencesRoundTripThroughActions(t *testing.T) {
 	app.Frame()
 	if model.Preferences["mgo.viewMode.default"] != "markdown" || model.Preferences["mgo.sidebar.hidden"] != "on" {
 		t.Fatalf("general preferences = %v", model.Preferences)
+	}
+	if err := app.Click("Read"); err != nil {
+		t.Fatal(err)
+	}
+	app.Frame()
+	if model.Preferences["mgo.viewMode.default"] != "read" {
+		t.Fatalf("Default view Read preference = %q", model.Preferences["mgo.viewMode.default"])
 	}
 	if info, ok := app.AccessByRole(ui.RoleMenuButton, "Default navigation view"); ok {
 		app.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})

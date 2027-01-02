@@ -488,3 +488,376 @@ func TestCJKTableRowsGrowToTheirWrappedLines(t *testing.T) {
 		}
 	}
 }
+
+func tableCellBoxLeft(table *readingTable, edTok portrait.EditorTokens) (float32, bool) {
+	el, ok := table.cellEls[cellPosition{0, 0}]
+	if !ok || !el.Valid() {
+		return 0, false
+	}
+	return el.Bounds().X - edTok.TableCellPadX, true
+}
+
+func TestMultiTableContinuousResizeAlignmentAndHeights(t *testing.T) {
+	cjkBody := "中文长句换行测"
+	cjkRow := "| " + cjkBody + " | " + cjkBody + " | " + cjkBody + " | " + cjkBody + " |\n"
+	src := "Opening prose paragraph stays left aligned.\n\n" +
+		"| 窄一 | 窄二 |\n| --- | --- |\n| a | b |\n\n" +
+		"Middle prose between the narrow and CJK tables.\n\n" +
+		"| 甲列 | 乙列 | 丙列 | 丁列 |\n| --- | --- | --- | --- |\n" + cjkRow + cjkRow +
+		"\nProse after the CJK table must never overlap or drift.\n\n" +
+		"| W1 | W2 | W3 | W4 | W5 | W6 | W7 | W8 |\n|---|---|---|---|---|---|---|---|\n| a | b | c | d | e | f | g | h |\n| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |\n\n" +
+		"Tail prose paragraph for position checks.\n"
+
+	d := New(src)
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 1100, 760)
+	edTok := defaultEditorTokens
+	proseLeft := func() float32 { return d.field.Bounds().X + d.state.TextX() }
+	proseRight := func() float32 { return proseLeft() + d.state.ReadingWidth() }
+
+	cjkMarkerUTF16 := func() int {
+		i := strings.Index(src, "Prose after the CJK table")
+		return len([]rune(src[:i]))
+	}
+	cjkFollowRect := func() ui.Rect {
+		r, ok := d.RectUTF16(cjkMarkerUTF16())
+		if !ok {
+			t.Fatal("following prose rect unavailable")
+		}
+		return r
+	}
+	cjkTableBottomRel := func(table *readingTable) float32 {
+		maxBottom := float32(-1e9)
+		for pos, el := range table.cellEls {
+			if pos.row == 2 && el.Valid() {
+				b := el.Bounds()
+				if b.Y+b.H > maxBottom {
+					maxBottom = b.Y + b.H
+				}
+			}
+		}
+		return maxBottom - d.field.Bounds().Y
+	}
+
+	type snap struct {
+		cjkCellH  float32
+		cjkFollow float32
+	}
+	measure := func(label string, w float32) snap {
+		t.Helper()
+		tt.Resize(w, 760)
+		tt.Frame()
+		tt.Frame()
+		proseX := d.state.TextX()
+		prLeft, prRight := proseLeft(), proseRight()
+		seen := 0
+		var narrowSum, wideMaxX float32
+		var cjkTbl *readingTable
+		var wideTbl *readingTable
+		for _, table := range d.tables {
+			left, ok := tableCellBoxLeft(table, edTok)
+			if !ok {
+				continue
+			}
+			seen++
+			if diff := left - prLeft; diff < -0.5 || diff > 0.5 {
+				t.Fatalf("%s width %.0f: table left border X %v vs prose left %v (TextX %v)", label, w, left, prLeft, proseX)
+			}
+			sumW := float32(0)
+			for _, cw := range table.widths {
+				sumW += cw
+			}
+			switch len(table.widths) {
+			case 2:
+				narrowSum = sumW
+				lastCol := table.cellEls[cellPosition{2, 1}]
+				if lastCol.Valid() {
+					if rEdge := lastCol.Bounds().X + lastCol.Bounds().W + edTok.TableCellPadX; rEdge > prRight+0.5 {
+						t.Fatalf("%s width %.0f: narrow table right edge %v exceeds prose right %v", label, w, rEdge, prRight)
+					}
+				}
+			case 4:
+				cjkTbl = table
+			case 8:
+				wideTbl = table
+				gridW := edTok.TableGutter + sumW
+				viewW := min(gridW, d.state.ReadingWidth()+edTok.TableGutter)
+				if rEdge := (left - edTok.TableGutter) + viewW; rEdge > prRight+0.5 {
+					t.Fatalf("%s width %.0f: wide table viewport right edge %v exceeds prose right %v", label, w, rEdge, prRight)
+				}
+				wideMaxX = table.scroll.MaxX()
+			}
+		}
+		if seen != 3 || cjkTbl == nil || wideTbl == nil {
+			t.Fatalf("%s width %.0f: mounted tables = %d (cjk %v, wide %v), want all 3 visible", label, w, seen, cjkTbl != nil, wideTbl != nil)
+		}
+		if narrowSum > d.state.ReadingWidth()+1 {
+			t.Fatalf("%s width %.0f: 2-col table width sum %v exceeds ReadingWidth %v", label, w, narrowSum, d.state.ReadingWidth())
+		}
+		if wideMaxX <= 0 {
+			t.Fatalf("%s width %.0f: 8-col wide table MaxX = %v, want horizontal overflow", label, w, wideMaxX)
+		}
+		follow := cjkFollowRect()
+		cjkBottomRel := cjkTableBottomRel(cjkTbl)
+		if follow.Y < cjkBottomRel-1 {
+			t.Fatalf("%s width %.0f: prose after CJK table Y %v overlaps table bottom %v", label, w, follow.Y, cjkBottomRel)
+		}
+		cellEl := cjkTbl.cellEls[cellPosition{1, 1}]
+		uitest.AssertReactiveClean(t, tt)
+		return snap{cjkCellH: cellEl.Bounds().H, cjkFollow: follow.Y}
+	}
+
+	wide1 := measure("initial wide", 1100)
+	narrow1 := measure("narrow 460", 460)
+	if narrow1.cjkCellH <= wide1.cjkCellH+1 {
+		t.Fatalf("narrowed CJK cell height %v should grow from wide %v", narrow1.cjkCellH, wide1.cjkCellH)
+	}
+	measure("mid 920", 920)
+	narrow2 := measure("narrow 520", 520)
+	if narrow2.cjkCellH <= wide1.cjkCellH+1 {
+		t.Fatalf("narrow 520 CJK cell height %v should grow from wide %v", narrow2.cjkCellH, wide1.cjkCellH)
+	}
+	wide2 := measure("widened 840", 840)
+	if wide2.cjkCellH >= narrow1.cjkCellH-1 {
+		t.Fatalf("widened CJK cell height %v should shrink from narrow %v", wide2.cjkCellH, narrow1.cjkCellH)
+	}
+	for _, w := range []float32{1100, 460, 920, 520, 840} {
+		measure("sweep repeat", w)
+	}
+	wideAgain := measure("back to initial wide", 1100)
+	if wideAgain.cjkCellH != wide1.cjkCellH || wideAgain.cjkFollow != wide1.cjkFollow {
+		t.Fatalf("wide cycle drift: cell height %v -> %v, prose offset %v -> %v", wide1.cjkCellH, wideAgain.cjkCellH, wide1.cjkFollow, wideAgain.cjkFollow)
+	}
+}
+
+func TestOffScreenTableResizeAndRemountGeometry(t *testing.T) {
+	var sb strings.Builder
+	for i := 0; i < 60; i++ {
+		sb.WriteString("Filler paragraph for pushing the table far below the fold.\n\n")
+	}
+	cjkBody := strings.Repeat("乙丙丁戊己庚辛壬癸", 2)
+	sb.WriteString("| 左列 | 右列 |\n| --- | --- |\n| " + cjkBody + " | short |\n\nAfter-table marker prose stays clear.\n\n")
+	for i := 0; i < 30; i++ {
+		sb.WriteString("Trailing filler paragraph below the table.\n\n")
+	}
+	src := sb.String()
+	afterUTF16 := len([]rune(src[:strings.Index(src, "After-table marker")]))
+
+	newDoc := func() *Document { return New(src) }
+
+	lineOfTable := func(d *Document) int {
+		snap := d.state.Buffer.Snapshot()
+		for line := 0; line < snap.LineCount(); line++ {
+			if strings.Contains(snap.Line(line), "| 左列 | 右列 |") {
+				return line
+			}
+		}
+		return 0
+	}
+
+	d := newDoc()
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 1000, 640)
+	tt.Frame()
+	tt.Frame()
+	top := float32(d.state.LineTop(lineOfTable(d)))
+	d.SetScrollY(top)
+	tt.Frame()
+	tt.Frame()
+	var mountedW float32
+	for _, table := range d.tables {
+		if el := table.cellEls[cellPosition{0, 0}]; el.Valid() {
+			mountedW = el.Bounds().W
+		}
+	}
+	if mountedW == 0 {
+		t.Fatalf("table should be visible before scrolling it off-screen: line %d, top %v, scrollY %v", lineOfTable(d), top, d.state.ScrollY())
+	}
+
+	d.SetScrollY(0)
+	tt.Frame()
+	tt.Frame()
+	for _, table := range d.tables {
+		if el := table.cellEls[cellPosition{0, 0}]; el.Valid() {
+			t.Fatal("table should have been unmounted while far off-screen")
+		}
+	}
+
+	tt.Resize(540, 640)
+	tt.Frame()
+	tt.Frame()
+	top = float32(d.state.LineTop(lineOfTable(d)))
+	d.SetScrollY(top)
+	tt.Frame()
+	tt.Frame()
+
+	proseX := d.field.Bounds().X + d.state.TextX()
+	found := false
+	var afterRel, cellBottomRel float32
+	for _, table := range d.tables {
+		el, ok := table.cellEls[cellPosition{0, 0}]
+		if !ok || !el.Valid() {
+			continue
+		}
+		found = true
+		left := el.Bounds().X - defaultEditorTokens.TableCellPadX
+		if diff := left - proseX; diff < -0.5 || diff > 0.5 {
+			t.Fatalf("remounted table left border X %v vs prose left %v", left, proseX)
+		}
+		sumW := float32(0)
+		for _, cw := range table.widths {
+			sumW += cw
+		}
+		if sumW > d.state.ReadingWidth()+1 {
+			t.Fatalf("remounted 2-col width sum %v exceeds ReadingWidth %v (stale widths from before off-screen resize)", sumW, d.state.ReadingWidth())
+		}
+		for pos, cel := range table.cellEls {
+			if pos.row == 2 && cel.Valid() {
+				b := cel.Bounds()
+				cellBottomRel = b.Y + b.H - d.field.Bounds().Y
+			}
+		}
+	}
+	if !found {
+		t.Fatal("table did not remount after scrolling back into view")
+	}
+	rAfter, ok := d.RectUTF16(afterUTF16)
+	if !ok {
+		t.Fatal("after-table prose rect missing")
+	}
+	afterRel = rAfter.Y
+	if afterRel < cellBottomRel-1 {
+		t.Fatalf("after-table prose Y %v overlaps remounted table bottom %v", afterRel, cellBottomRel)
+	}
+
+	d2 := newDoc()
+	tt2 := ui.NewTester(func() { d2.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 540, 640)
+	tt2.Frame()
+	tt2.Frame()
+	top2 := float32(d2.state.LineTop(lineOfTable(d2)))
+	d2.SetScrollY(top2)
+	tt2.Frame()
+	tt2.Frame()
+	rAfter2, ok2 := d2.RectUTF16(afterUTF16)
+	if !ok2 {
+		t.Fatal("fresh doc after-table rect missing")
+	}
+	diffAfter := rAfter.Y - rAfter2.Y
+	if diffAfter < -1 || diffAfter > 1 {
+		t.Fatalf("off-screen remount left stale surrounding block offset: after-table Y %v vs fresh %v (delta %v)", rAfter.Y, rAfter2.Y, diffAfter)
+	}
+	uitest.AssertReactiveClean(t, tt)
+}
+
+func TestTableInsideNarrowerPaneUsesPaneReadingWidth(t *testing.T) {
+	const leftPaneW, rightPaneW float32 = 300, 360
+	src := "| 左 | 右 |\n| --- | --- |\n| alpha | beta |\n\nProse in pane.\n"
+	d := New(src)
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Box().Style(s.Width(leftPaneW), s.Height(s.Fill), s.NoShrink(true))
+			d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill))
+			ui.Box().Style(s.Width(rightPaneW), s.Height(s.Fill), s.NoShrink(true))
+		})
+	}, 1280, 600)
+	tt.Frame()
+	tt.Frame()
+	edTok := defaultEditorTokens
+
+	checkPane := func(label string) {
+		t.Helper()
+		paneW := float32(1280 - leftPaneW - rightPaneW)
+		if d.field.Bounds().W < paneW-1 || d.field.Bounds().W > paneW+1 {
+			t.Fatalf("%s: editor pane width = %v, want ~%v", label, d.field.Bounds().W, paneW)
+		}
+		proseX := d.field.Bounds().X + d.state.TextX()
+		rw := d.state.ReadingWidth()
+		for _, table := range d.tables {
+			el := table.cellEls[cellPosition{0, 0}]
+			if !el.Valid() {
+				t.Fatalf("%s: table cell not mounted", label)
+			}
+			left := el.Bounds().X - edTok.TableCellPadX
+			if diff := left - proseX; diff < -0.5 || diff > 0.5 {
+				t.Fatalf("%s: pane table left X %v vs prose X %v", label, left, proseX)
+			}
+			sumW := float32(0)
+			for _, cw := range table.widths {
+				sumW += cw
+			}
+			if sumW > rw+0.5 || rw-sumW > 1 {
+				t.Fatalf("%s: pane table width sum %v, want pane ReadingWidth %v (window 1280 must not size the table)", label, sumW, rw)
+			}
+		}
+		uitest.AssertReactiveClean(t, tt)
+	}
+	checkPane("docked 1280 window")
+	if rw := d.state.ReadingWidth(); rw > 620 {
+		t.Fatalf("pane ReadingWidth = %v, should be narrower than 620pt pane", rw)
+	}
+
+	tt.Resize(1120, 600)
+	tt.Frame()
+	tt.Frame()
+	paneWAfter := float32(1120 - leftPaneW - rightPaneW)
+	if d.field.Bounds().W < paneWAfter-1 || d.field.Bounds().W > paneWAfter+1 {
+		t.Fatalf("resized pane width = %v, want ~%v", d.field.Bounds().W, paneWAfter)
+	}
+	for _, table := range d.tables {
+		sumW := float32(0)
+		for _, cw := range table.widths {
+			sumW += cw
+		}
+		rw := d.state.ReadingWidth()
+		if sumW > rw+0.5 || rw-sumW > 1 {
+			t.Fatalf("after resize pane table width sum %v, want ReadingWidth %v", sumW, rw)
+		}
+	}
+	uitest.AssertReactiveClean(t, tt)
+}
+
+func TestTablePointerMoveUnchangedCellDoesNotBumpRevision(t *testing.T) {
+	d := New("| A | B | C |\n| --- | --- | --- |\n| a | b | c |\n| d | e | f |\n")
+	tt := ui.NewTester(func() { d.View(false).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 760, 400)
+	tt.Frame()
+	tt.Frame()
+	for _, table := range d.tables {
+		posA := cellPosition{1, 0}
+		posB := cellPosition{1, 1}
+		elA := table.cellEls[posA]
+		elB := table.cellEls[posB]
+		if !elA.Valid() || !elB.Valid() {
+			t.Fatal("expected mounted cells")
+		}
+		table.anchor, table.head = posA, posA
+		table.selected = false
+		table.dragging = true
+		table.kind = tableRange
+		table.focus = table.cells[1][0]
+
+		handler := table.cellInput(table.cells[1][0], posA, d, nil)
+		rev0 := table.tableRev.Peek()
+		if handler(editor.InputEvent{Kind: editor.InputPointerMove, X: 4, Y: 4}) {
+			t.Fatal("single-cell pointer move in anchor should not report extended selection")
+		}
+		if table.tableRev.Peek() != rev0 {
+			t.Fatalf("pointer move within anchor cell bumped tableRev %d -> %d", rev0, table.tableRev.Peek())
+		}
+
+		rA, rB := elA.Bounds(), elB.Bounds()
+		moveToB := editor.InputEvent{Kind: editor.InputPointerMove, X: rB.X + 4 - rA.X, Y: rB.Y + 4 - rA.Y}
+		if !handler(moveToB) {
+			t.Fatal("moving into a second cell during drag should select a range")
+		}
+		rev1 := table.tableRev.Peek()
+		if rev1 != rev0+1 || table.head != posB || !table.selected {
+			t.Fatalf("range move state = rev %d, head %+v, selected %v", rev1, table.head, table.selected)
+		}
+		handler(moveToB)
+		if table.tableRev.Peek() != rev1 {
+			t.Fatalf("repeated pointer move within same head cell bumped tableRev %d -> %d", rev1, table.tableRev.Peek())
+		}
+		table.dragging = false
+		uitest.AssertReactiveClean(t, tt)
+		return
+	}
+	t.Fatal("no table mounted")
+}

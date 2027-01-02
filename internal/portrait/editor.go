@@ -22,6 +22,11 @@ type EditorTokens struct {
 	HeadingBefore, HeadingAfter          [6]float32
 	CodeBlockBottom, ThematicBreakHeight float32
 	QuoteBarWidth, Hairline              float32
+	FocusScrimLight, FocusScrimDark      float32
+	FocusScrimScroll                     float32
+	FocusHysteresis                      float32
+	FocusPadX, FocusPadY                 float32
+	FocusRadius                          float32
 }
 
 func EditorFor(readingSize, codeSize, width float32) EditorTokens {
@@ -55,6 +60,8 @@ func EditorFor(readingSize, codeSize, width float32) EditorTokens {
 		HeadingAfter:    [6]float32{scale(14), scale(10), scale(10), scale(6), scale(5), scale(4)},
 		CodeBlockBottom: scale(12), ThematicBreakHeight: body.Leading,
 		QuoteBarWidth: 3, Hairline: Hairline,
+		FocusScrimLight: 0.64, FocusScrimDark: 0.68, FocusScrimScroll: 0.38,
+		FocusHysteresis: 7, FocusPadX: 8, FocusPadY: 3, FocusRadius: Radii.S,
 	}
 }
 

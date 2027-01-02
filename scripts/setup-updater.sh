@@ -64,28 +64,55 @@ cleanup() {
 trap cleanup EXIT
 
 if [[ -n "$IMPORT_KEY" ]]; then
-  if ! python3 - "$IMPORT_KEY" "$WORKDIR/mygo-update.key" "$WORKDIR/mygo-update.pub" <<'PY'
-import base64
-import sys
+  cat > "$WORKDIR/import_key.go" <<'GO'
+package main
 
-src, key_path, pub_path = sys.argv[1], sys.argv[2], sys.argv[3]
-try:
-    with open(src, "r", encoding="utf-8") as handle:
-        text = handle.read().strip()
-    raw = base64.b64decode(text, validate=True)
-except Exception as exc:
-    print(f"Invalid updater private key encoding: {exc}", file=sys.stderr)
-    sys.exit(1)
-if len(raw) != 64:
-    print(f"Invalid updater private key length: expected 64 bytes, got {len(raw)}", file=sys.stderr)
-    sys.exit(1)
-pub = base64.b64encode(raw[32:]).decode("ascii")
-with open(key_path, "w", encoding="utf-8") as handle:
-    handle.write(text + "\n")
-with open(pub_path, "w", encoding="utf-8") as handle:
-    handle.write(pub + "\n")
-PY
-  then
+import (
+	"bytes"
+	"crypto/ed25519"
+	"encoding/base64"
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	if len(os.Args) != 4 {
+		fmt.Fprintln(os.Stderr, "expected src, key output, and pub output paths")
+		os.Exit(1)
+	}
+	data, err := os.ReadFile(os.Args[1])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	text := strings.TrimSpace(string(data))
+	raw, err := base64.StdEncoding.Strict().DecodeString(text)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Invalid updater private key encoding: %v\n", err)
+		os.Exit(1)
+	}
+	if len(raw) != ed25519.PrivateKeySize {
+		fmt.Fprintf(os.Stderr, "Invalid updater private key length: expected %d bytes, got %d\n", ed25519.PrivateKeySize, len(raw))
+		os.Exit(1)
+	}
+	derived := ed25519.NewKeyFromSeed(raw[:ed25519.SeedSize])
+	if !bytes.Equal(derived, raw) {
+		fmt.Fprintln(os.Stderr, "corrupted Ed25519 private key: public half does not match private seed")
+		os.Exit(1)
+	}
+	pub := base64.StdEncoding.EncodeToString(derived[ed25519.SeedSize:])
+	if err := os.WriteFile(os.Args[2], []byte(text+"\n"), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := os.WriteFile(os.Args[3], []byte(pub+"\n"), 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+GO
+  if ! go run "$WORKDIR/import_key.go" "$IMPORT_KEY" "$WORKDIR/mygo-update.key" "$WORKDIR/mygo-update.pub"; then
     echo "Failed to import updater private key from ${IMPORT_KEY}." >&2
     exit 1
   fi

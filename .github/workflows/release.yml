@@ -110,7 +110,11 @@ jobs:
               echo "missing update manifest build/darwin-arm64/update-darwin-arm64.json"
               exit 1
             fi
-            scripts/release-check.sh build/darwin-arm64/update-darwin-arm64.json
+            EXPECTED_VER=""
+            if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+              EXPECTED_VER="${GITHUB_REF_NAME#v}"
+            fi
+            MARKGOGO_EXPECTED_VERSION="${EXPECTED_VER}" MARKGOGO_EXPECTED_ARCHIVE="${archives[0]}" scripts/release-check.sh build/darwin-arm64/update-darwin-arm64.json
           fi
       - name: Upload build artifact
         uses: actions/upload-artifact@v4

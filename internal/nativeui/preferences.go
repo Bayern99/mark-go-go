@@ -334,6 +334,11 @@ func (w *Window) setPreference(key, value string) {
 		if window != w {
 			window.syncSignals()
 		}
+		if !strings.HasPrefix(key, "mgo.plugin.") {
+			for _, notify := range window.changed {
+				notify()
+			}
+		}
 	}
 }
 

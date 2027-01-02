@@ -56,7 +56,7 @@ git push origin vYY.MMDD.R
    - workflow 把证书导入临时 keychain 并加入用户搜索列表，结束后删除临时 keychain 和 PKCS#12 文件并恢复原搜索列表。
    - 只有手动 `workflow_dispatch` 在缺 `MARKGOGO_SIGN_P12` 时才允许退回 ad-hoc 签名并打印警告，同时设 `MARKGOGO_ALLOW_ADHOC=1` 跳过发布检查里的非 ad-hoc 校验；这种包不作为正式发布版分发。
    - 应用内更新签名要求：**tag push 必须配置 GitHub Actions secret `MYGO_UPDATER_PRIVATE_KEY`**（Ed25519 更新私钥，由 `scripts/setup-updater.sh` 生成，且与 `mygo.json` 的 `updates.publicKey` 配对），否则 workflow 直接失败。只有手动 `workflow_dispatch` 在缺该 secret 时才允许跳过更新产物并打印警告；这类构建不带可发布的应用内更新。
-3. 核对候选包：workflow 核对 `build/darwin-arm64/` 下的 DMG（文件名 `<slug>-<version>-<arch>.dmg`，即 `mark-go-go-YY.MMDD.R-arm64.dmg`）以及应用内更新产物（更新包 `.tar.gz`、差分 `*.delta` 如生成、更新清单 `update-darwin-arm64.json`），并运行 `scripts/release-check.sh` 检查。
+3. 核对候选包：workflow 核对 `build/darwin-arm64/` 下的 DMG（文件名 `<slug>-<version>-<arch>.dmg`，即 `mark-go-go-YY.MMDD.R-arm64.dmg`）、更新包 `.tar.gz` 与更新清单 `update-darwin-arm64.json`，对这三类文件分别运行 `scripts/release-check.sh`（核对清单时同步校验 tag 版本号、归档文件名与字节数）；如生成 `*.delta` 差分文件则一并上传，不在 workflow 中单独运行 `release-check.sh`。
 4. 上传 artifact：通过后将 DMG 与更新产物上传为名为 `mark-go-go-macos` 的 workflow artifact。**该 workflow 不创建 GitHub Release。**
 
 ### 4. 用 `scripts/release-check.sh` 核对 DMG 与更新产物
@@ -65,19 +65,25 @@ git push origin vYY.MMDD.R
 
 ```sh
 scripts/release-check.sh /path/to/mark-go-go-YY.MMDD.R-arm64.dmg
+scripts/release-check.sh /path/to/mark-go-go-YY.MMDD.R-arm64.tar.gz
+MARKGOGO_EXPECTED_VERSION=YY.MMDD.R \
+MARKGOGO_EXPECTED_ARCHIVE=/path/to/mark-go-go-YY.MMDD.R-arm64.tar.gz \
+scripts/release-check.sh /path/to/update-darwin-arm64.json
 ```
 
-`scripts/release-check.sh` 在核对 `.dmg` 的同时核对同目录（或随候选包一起提供）的更新包 `.tar.gz` 与更新清单 `update-darwin-arm64.json`（应用内更新实际下载与校验的文件）。脚本对 DMG 执行并打印的检查：
+脚本一次只检查一个传入目标，支持 `.dmg`、`.app`、`.tar.gz` 与 `.json` 四种参数：
 
-- 只允许在 macOS（Darwin）运行；参数必须是存在的 `.dmg` 或 `.app` 路径，否则报错退出。
-- DMG：先 `hdiutil verify` 校验映像，再只读挂载到临时目录（退出时自动卸载并清理），要求根目录有 `Applications` 软链接且恰好包含 1 个 `.app`。
+- 只允许在 macOS（Darwin）运行；参数必须是存在的 `.dmg`、`.app`、`.tar.gz` 或 `.json` 路径，否则报错退出。
+- DMG：先 `hdiutil verify` 校验映像，再只读挂载到临时目录（退出或收到中断信号时自动卸载并清理），要求根目录有 `Applications` 软链接且恰好包含 1 个 `.app`。
+- 更新包 `.tar.gz`：拒绝绝对路径、`..` 穿越条目以及指向解包目录外的软链接，解包后对其中唯一的 `.app` 执行与应用包相同的严格校验，并打印精确字节数与 SHA-256。
+- 更新清单 `update-darwin-arm64.json`：按严格 JSON 对象解析，校验真实日期 CalVer `version`（及 `MARKGOGO_EXPECTED_VERSION`）、`https://*.tar.gz` 的 `url`、正整数 `size`、两个严格 base64 64 字节 Ed25519 签名（`signature` / `signature2`），设 `MARKGOGO_EXPECTED_ARCHIVE` 时同时核对归档文件名与字节数。
 - 应用包：`codesign --verify --strict --deep` 严格验签通过；除非显式设 `MARKGOGO_ALLOW_ADHOC=1`，否则用 `codesign -dv --verbose=2` 拒绝 `Signature=adhoc` 或 `flags=0x2(adhoc)` 的 ad-hoc 包；存在可读 `Contents/Info.plist`；`Contents/MacOS` 下的可执行文件是 Mach-O 且 `lipo -archs` 仅为 `arm64`；包内不含 `.html`、`.css`、`.js`、`.mjs`、`.wasm` 文件。
 - 全部通过后打印 DMG 的精确字节数（`stat -f %z`）和 SHA-256（`shasum -a 256`），最后输出 `PASS`。把这两个值记进 GitHub Release 正文。
 - 脚本之外还要手动核对：`Info.plist` 的 `CFBundleShortVersionString` 与 `CFBundleVersion` 都是 `YY.MMDD.R`，内置 `Contents/Resources/markgogo` 验签通过且执行 `markgogo --version` 输出的 JSON `version` 一致。
 
 ### 5. 创建 GitHub Release
 
-从下载或核对过的候选文件创建**正式** Release（不要加 `--prerelease`），标题 `Mark Go Go vYY.MMDD.R`。**必须把 `.dmg`、更新包 `.tar.gz`、所有生成的 `*.delta` 差分文件以及 `update-darwin-arm64.json` 一起上传到同一个 Release**（应用内更新按 `github: "Bayern99/mark-go-go"` 从 GitHub Release 拉取更新清单和包，缺任何一个都会导致应用内更新失败）：
+从下载或核对过的候选文件创建**正式** Release（不要加 `--prerelease`），标题 `Mark Go Go vYY.MMDD.R`。**将 `.dmg`、更新包 `.tar.gz`、所有生成的 `*.delta` 差分文件以及 `update-darwin-arm64.json` 一起上传到同一个 Release**（`.dmg` 供首次手动安装；应用内更新按 `github: "Bayern99/mark-go-go"` 拉取更新清单与 `.tar.gz` / 差分包，差分校验失败时会自动回退整包 `.tar.gz`）：
 
 ```sh
 gh release create vYY.MMDD.R \

@@ -401,12 +401,12 @@ func TestDownloadCancellationAndRetry(t *testing.T) {
 			t.Fatal("Restart succeeded before ready")
 		}
 		failed := s.Download(context.Background())
-		if failed.Phase != PhaseError || failed.ErrorSummary != "Could not install the update." || failed.ErrorDetail != "disk full" || !failed.HasCandidate {
+		if failed.Phase != PhaseError || failed.ErrorSummary != "Could not install the update." || failed.ErrorDetail != "disk full" || !failed.HasCandidate || !failed.DownloadFailed {
 			t.Fatalf("failed download = %+v", failed)
 		}
 
 		ready := s.Download(context.Background())
-		if ready.Phase != PhaseReady || ready.Downloaded != 50 || ready.Total != 50 || !ready.HasCandidate {
+		if ready.Phase != PhaseReady || ready.Downloaded != 50 || ready.Total != 50 || !ready.HasCandidate || ready.DownloadFailed {
 			t.Fatalf("retry download = %+v", ready)
 		}
 		if !s.Restart() {

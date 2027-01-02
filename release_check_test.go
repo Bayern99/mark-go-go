@@ -5,6 +5,7 @@ package main
 import (
 	"archive/tar"
 	"compress/gzip"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
@@ -336,9 +337,10 @@ func TestReleaseCheckRejectsCorruptDMG(t *testing.T) {
 }
 
 type updateTarEntry struct {
-	name string
-	body string
-	mode int64
+	name     string
+	body     string
+	mode     int64
+	linkname string
 }
 
 func writeUpdateTarGz(t *testing.T, archive string, entries []updateTarEntry) {
@@ -356,7 +358,9 @@ func writeUpdateTarGz(t *testing.T, archive string, entries []updateTarEntry) {
 			mode = 0o644
 		}
 		typ := byte(tar.TypeReg)
-		if strings.HasSuffix(entry.name, "/") {
+		if entry.linkname != "" {
+			typ = tar.TypeSymlink
+		} else if strings.HasSuffix(entry.name, "/") {
 			typ = tar.TypeDir
 			mode = 0o755
 		}
@@ -365,8 +369,9 @@ func writeUpdateTarGz(t *testing.T, archive string, entries []updateTarEntry) {
 			Typeflag: typ,
 			Mode:     mode,
 			Size:     int64(len(entry.body)),
+			Linkname: entry.linkname,
 		}
-		if typ == tar.TypeDir {
+		if typ == tar.TypeDir || typ == tar.TypeSymlink {
 			hdr.Size = 0
 		}
 		if err := tw.WriteHeader(hdr); err != nil {
@@ -418,12 +423,20 @@ func writeUpdateManifest(t *testing.T, tools *releaseCheck, body string) string 
 	return manifest
 }
 
+func testEd25519Sig(fill byte) string {
+	raw := make([]byte, 64)
+	for i := range raw {
+		raw[i] = fill
+	}
+	return base64.StdEncoding.EncodeToString(raw)
+}
+
 func validUpdateManifestBody(version, url, size, signature2 string) string {
 	signature2Field := ""
 	if signature2 != "__OMIT__" {
 		signature2Field = fmt.Sprintf(",\"signature2\":%q", signature2)
 	}
-	return fmt.Sprintf(`{"version":%q,"url":%q,"size":%s,"signature":"sig-one"%s}`, version, url, size, signature2Field)
+	return fmt.Sprintf(`{"version":%q,"url":%q,"size":%s,"signature":%q%s}`, version, url, size, testEd25519Sig(1), signature2Field)
 }
 
 func TestReleaseCheckPassesCleanUpdateArchive(t *testing.T) {
@@ -509,12 +522,46 @@ func TestReleaseCheckRejectsTraversalUpdateArchive(t *testing.T) {
 	}
 }
 
+func TestReleaseCheckRejectsSymlinkEscapeUpdateArchive(t *testing.T) {
+	t.Parallel()
+	for _, link := range []struct {
+		name   string
+		target string
+	}{
+		{name: "absolute", target: "/etc/passwd"},
+		{name: "relative", target: "../../../etc/passwd"},
+	} {
+		t.Run(link.name, func(t *testing.T) {
+			t.Parallel()
+			tools := newReleaseCheck(t)
+			archive := filepath.Join(tools.root, "mark-go-go-darwin-arm64.tar.gz")
+			entries := append(updateArchiveEntries("Mark Go Go.app", nil), updateTarEntry{
+				name:     "Mark Go Go.app/Contents/escape",
+				linkname: link.target,
+			})
+			writeUpdateTarGz(t, archive, entries)
+			out, err := tools.run(t, archive)
+			if err == nil {
+				t.Fatalf("release check passed an archive with symlink %q:\n%s", link.target, out)
+			}
+			if !strings.Contains(out, "FAIL") || !strings.Contains(out, "unsafe symlink") {
+				t.Errorf("output does not report the unsafe symlink:\n%s", out)
+			}
+			tools.requireNoMountsLeft(t)
+		})
+	}
+}
+
 func TestReleaseCheckPassesValidUpdateManifest(t *testing.T) {
 	t.Parallel()
 	tools := newReleaseCheck(t)
-	body := validUpdateManifestBody("27.0101.1", "https://github.com/Bayern99/mark-go-go/releases/download/v27.0101.1/mark-go-go-darwin-arm64.tar.gz", "12345678", "sig-two")
+	archive := filepath.Join(tools.root, "mark-go-go-darwin-arm64.tar.gz")
+	if err := os.WriteFile(archive, []byte("archive-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	body := validUpdateManifestBody("27.0101.1", "https://github.com/Bayern99/mark-go-go/releases/download/v27.0101.1/mark-go-go-darwin-arm64.tar.gz", fmt.Sprintf("%d", len("archive-bytes")), testEd25519Sig(2))
 	manifest := writeUpdateManifest(t, tools, body)
-	for _, env := range [][]string{nil, {"MARKGOGO_EXPECTED_VERSION=27.0101.1"}} {
+	for _, env := range [][]string{nil, {"MARKGOGO_EXPECTED_VERSION=27.0101.1", "MARKGOGO_EXPECTED_ARCHIVE=" + archive}} {
 		out, err := tools.run(t, manifest, env...)
 		if err != nil {
 			t.Fatalf("release check failed on valid manifest (env=%v): %v\n%s", env, err, out)
@@ -529,26 +576,50 @@ func TestReleaseCheckPassesValidUpdateManifest(t *testing.T) {
 	if err == nil {
 		t.Fatalf("release check passed a manifest with mismatched MARKGOGO_EXPECTED_VERSION:\n%s", out)
 	}
-	if !strings.Contains(out, "FAIL") || !strings.Contains(out, "MARKGOGO_EXPECTED_VERSION") {
+	if !strings.Contains(out, "FAIL") || !strings.Contains(out, "invalid update manifest") {
 		t.Errorf("output does not report the version mismatch:\n%s", out)
+	}
+	wrongName := filepath.Join(tools.root, "other.tar.gz")
+	if err := os.WriteFile(wrongName, []byte("archive-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err = tools.run(t, manifest, "MARKGOGO_EXPECTED_ARCHIVE="+wrongName)
+	if err == nil {
+		t.Fatalf("release check passed a manifest with mismatched archive filename:\n%s", out)
+	}
+	wrongSize := filepath.Join(tools.root, "mark-go-go-darwin-arm64.tar.gz")
+	if err := os.WriteFile(wrongSize, []byte("different"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err = tools.run(t, manifest, "MARKGOGO_EXPECTED_ARCHIVE="+wrongSize)
+	if err == nil {
+		t.Fatalf("release check passed a manifest with mismatched archive size:\n%s", out)
 	}
 	tools.requireNoMountsLeft(t)
 }
 
 func TestReleaseCheckRejectsInvalidUpdateManifest(t *testing.T) {
 	t.Parallel()
+	sig := testEd25519Sig(2)
 	cases := []struct {
 		name string
 		body string
 	}{
 		{name: "bad json", body: "{not-json"},
+		{name: "openstep plist", body: fmt.Sprintf(`{version = "27.0101.1"; url = "https://example.com/a.tar.gz"; size = 123; signature = "%s"; signature2 = "%s";}`, sig, sig)},
+		{name: "trailing garbage", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.tar.gz", "123", sig) + " trailing"},
+		{name: "top level array", body: "[]"},
 		{name: "missing signature2", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.tar.gz", "123", "__OMIT__")},
-		{name: "http url", body: validUpdateManifestBody("27.0101.1", "http://example.com/a.tar.gz", "123", "sig-two")},
-		{name: "non tar.gz url", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.zip", "123", "sig-two")},
-		{name: "zero size", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.tar.gz", "0", "sig-two")},
-		{name: "non-numeric size", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.tar.gz", "\"abc\"", "sig-two")},
-		{name: "month 13 calver", body: validUpdateManifestBody("27.1301.1", "https://example.com/a.tar.gz", "123", "sig-two")},
-		{name: "semver 0.8.0", body: validUpdateManifestBody("0.8.0", "https://example.com/a.tar.gz", "123", "sig-two")},
+		{name: "short signature2", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.tar.gz", "123", "c2hvcnQ=")},
+		{name: "invalid signature2 base64", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.tar.gz", "123", "!!!bad!!!")},
+		{name: "http url", body: validUpdateManifestBody("27.0101.1", "http://example.com/a.tar.gz", "123", sig)},
+		{name: "non tar.gz url", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.zip", "123", sig)},
+		{name: "zero size", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.tar.gz", "0", sig)},
+		{name: "bool size", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.tar.gz", "true", sig)},
+		{name: "non-numeric size", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.tar.gz", "\"abc\"", sig)},
+		{name: "month 13 calver", body: validUpdateManifestBody("27.1301.1", "https://example.com/a.tar.gz", "123", sig)},
+		{name: "feb 31 calver", body: validUpdateManifestBody("27.0231.1", "https://example.com/a.tar.gz", "123", sig)},
+		{name: "semver 0.8.0", body: validUpdateManifestBody("0.8.0", "https://example.com/a.tar.gz", "123", sig)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

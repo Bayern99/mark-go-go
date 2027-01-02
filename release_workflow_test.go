@@ -78,6 +78,8 @@ func TestReleaseWorkflowUsesTheMygoDMGDirectory(t *testing.T) {
 		"MARKGOGO_EXPECT_UPDATES:-1",
 		"build/darwin-arm64/*.tar.gz",
 		"scripts/release-check.sh \"${archives[0]}\"",
+		"MARKGOGO_EXPECTED_VERSION=\"${EXPECTED_VER}\"",
+		"MARKGOGO_EXPECTED_ARCHIVE=\"${archives[0]}\"",
 		"scripts/release-check.sh build/darwin-arm64/update-darwin-arm64.json",
 	} {
 		if !strings.Contains(checkStep, want) {

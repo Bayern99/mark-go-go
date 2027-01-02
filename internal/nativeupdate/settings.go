@@ -53,6 +53,7 @@ type State struct {
 	ErrorDetail       string
 	ReleasesURL       string
 	HasCandidate      bool
+	DownloadFailed    bool
 }
 
 type Controller struct {
@@ -71,6 +72,7 @@ type panel struct {
 	autoCheckSig *ui.Signal[bool]
 	notesOpen    *ui.Signal[bool]
 	diagOpen     *ui.Signal[bool]
+	notesVersion string
 	externalAuto bool
 	persistAuto  func(bool)
 	readExternal func() bool
@@ -130,12 +132,17 @@ func SceneSettings(state State, ctrl Controller, autoCheck bool, setAutoCheck fu
 }
 
 func newPanel(state State, ctrl Controller, autoCheck bool, setAutoCheck func(bool)) *panel {
+	notesVersion := ""
+	if notesRelevant(state) {
+		notesVersion = state.Version
+	}
 	return &panel{
 		ctrl:         ctrl,
 		stateSig:     ui.NewSignal(state),
 		autoCheckSig: ui.NewSignal(autoCheck),
 		notesOpen:    ui.NewSignal(notesRelevant(state)),
 		diagOpen:     ui.NewSignal(false),
+		notesVersion: notesVersion,
 		externalAuto: autoCheck,
 		persistAuto:  setAutoCheck,
 	}
@@ -184,8 +191,15 @@ func (p *panel) drawSettings(q nativeui.SettingsQuery) {
 			p.applyAutoCheck(v)
 		}
 	})
-	ui.Watch(func() bool { return notesRelevant(p.stateSig.Get()) }, func(open bool, _ bool) {
-		if open && !p.notesOpen.Peek() {
+	ui.Watch(func() string {
+		st := p.stateSig.Get()
+		if notesRelevant(st) {
+			return st.Version
+		}
+		return ""
+	}, func(version, _ string) {
+		if version != "" && version != p.notesVersion {
+			p.notesVersion = version
 			p.notesOpen.Set(true)
 		}
 	})
@@ -273,7 +287,7 @@ func (p *panel) drawActions(st State) {
 		portrait.SecondaryButton("Open Releases", "Open GitHub Releases").OnClick(call(p.ctrl.OpenReleases))
 	case PhaseError:
 		portrait.SecondaryButton("Open Releases", "Open GitHub Releases").OnClick(call(p.ctrl.OpenReleases))
-		if st.HasCandidate {
+		if st.DownloadFailed && st.HasCandidate {
 			portrait.PrimaryButton("Retry Download", "Retry downloading update").OnClick(call(p.ctrl.Download))
 		} else {
 			portrait.PrimaryButton("Try Again", "Retry checking for updates").OnClick(call(p.ctrl.Check))
@@ -320,7 +334,7 @@ func statusFor(st State, tones portrait.ToneScale) (string, portrait.Tone) {
 	case PhaseReady:
 		return "Mark Go Go " + st.Version + " is ready to install on restart", tones.Success
 	case PhaseUnsupported:
-		return "Move Mark Go Go to Applications to update in the app", tones.Neutral
+		return "In-app updates are not available for this copy", tones.Neutral
 	case PhaseError:
 		return errorSummary(st), tones.Danger
 	default:

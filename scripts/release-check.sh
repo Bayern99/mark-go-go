@@ -56,6 +56,7 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
 
 check_app() {
   local app="$1" binary description archs offending
@@ -130,6 +131,27 @@ check_archive() {
   EXTRACT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mgo-release-tar.XXXXXX")"
   tar -xzf "$archive" -C "$EXTRACT_DIR" || fail "tar -xzf failed for $archive"
 
+  step "Check symlinks in $archive"
+  /usr/bin/python3 - "$EXTRACT_DIR" <<'PY' || fail "unsafe symlink in $archive"
+import os
+import sys
+
+root = os.path.realpath(sys.argv[1])
+for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    for name in list(dirnames) + list(filenames):
+        full = os.path.join(dirpath, name)
+        if not os.path.islink(full):
+            continue
+        target = os.readlink(full)
+        if os.path.isabs(target):
+            print(f"absolute symlink target: {full} -> {target}", file=sys.stderr)
+            sys.exit(1)
+        resolved = os.path.realpath(os.path.join(dirpath, target))
+        if os.path.commonpath([root, resolved]) != root:
+            print(f"symlink escapes archive root: {full} -> {target}", file=sys.stderr)
+            sys.exit(1)
+PY
+
   apps="$(find "$EXTRACT_DIR" -maxdepth 2 -type d -name '*.app' -print)"
   [[ -n "$apps" ]] || fail "no app bundle in $archive"
   [[ "$(printf '%s\n' "$apps" | wc -l | tr -d ' ')" == "1" ]] || fail "expected exactly 1 app bundle in $archive:
@@ -143,23 +165,82 @@ $apps"
 }
 
 check_manifest() {
-  local manifest="$1" version url size signature signature2
+  local manifest="$1"
   step "Validate manifest JSON $manifest"
-  /usr/bin/plutil -lint "$manifest" >/dev/null 2>&1 || /usr/bin/plutil -convert json -o /dev/null "$manifest" >/dev/null 2>&1 || fail "invalid JSON manifest: $manifest"
-  version="$(/usr/bin/plutil -extract version raw -o - "$manifest" 2>/dev/null)" || fail "missing version in $manifest"
-  url="$(/usr/bin/plutil -extract url raw -o - "$manifest" 2>/dev/null)" || fail "missing url in $manifest"
-  size="$(/usr/bin/plutil -extract size raw -o - "$manifest" 2>/dev/null)" || fail "missing size in $manifest"
-  signature="$(/usr/bin/plutil -extract signature raw -o - "$manifest" 2>/dev/null)" || fail "missing signature in $manifest"
-  signature2="$(/usr/bin/plutil -extract signature2 raw -o - "$manifest" 2>/dev/null)" || fail "missing signature2 in $manifest"
+  /usr/bin/python3 - "$manifest" "${MARKGOGO_EXPECTED_VERSION:-}" "${MARKGOGO_EXPECTED_ARCHIVE:-}" <<'PY' || fail "invalid update manifest: $manifest"
+import base64
+import datetime
+import json
+import os
+import re
+import sys
 
-  [[ "$version" =~ ^[0-9]{2}\.(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])\.[1-9][0-9]*$ ]] || fail "invalid CalVer version in $manifest: $version"
-  if [[ -n "${MARKGOGO_EXPECTED_VERSION:-}" && "$version" != "$MARKGOGO_EXPECTED_VERSION" ]]; then
-    fail "manifest version $version does not match MARKGOGO_EXPECTED_VERSION $MARKGOGO_EXPECTED_VERSION"
-  fi
-  [[ "$url" =~ ^https://.*\.tar\.gz$ ]] || fail "invalid update archive URL in $manifest: $url"
-  [[ "$size" =~ ^[1-9][0-9]*$ ]] || fail "invalid update archive size in $manifest: $size"
-  [[ -n "${signature//[[:space:]]/}" ]] || fail "empty signature in $manifest"
-  [[ -n "${signature2//[[:space:]]/}" ]] || fail "empty signature2 in $manifest"
+manifest_path, expected_version, expected_archive = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    with open(manifest_path, "r", encoding="utf-8") as handle:
+        data = json.load(handle)
+except Exception as exc:
+    print(f"invalid JSON manifest: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+if not isinstance(data, dict):
+    print("manifest JSON must be an object", file=sys.stderr)
+    sys.exit(1)
+
+version = data.get("version")
+if not isinstance(version, str):
+    print("missing version", file=sys.stderr)
+    sys.exit(1)
+match = re.fullmatch(r"([0-9]{2})\.((?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))\.([1-9][0-9]*)", version)
+if not match:
+    print(f"invalid CalVer version: {version}", file=sys.stderr)
+    sys.exit(1)
+try:
+    datetime.datetime.strptime(match.group(1) + match.group(2), "%y%m%d")
+except ValueError:
+    print(f"invalid CalVer calendar date: {version}", file=sys.stderr)
+    sys.exit(1)
+if expected_version and version != expected_version:
+    print(f"manifest version {version} does not match MARKGOGO_EXPECTED_VERSION {expected_version}", file=sys.stderr)
+    sys.exit(1)
+
+url = data.get("url")
+if not isinstance(url, str) or not url.startswith("https://") or not url.endswith(".tar.gz"):
+    print(f"invalid update archive URL: {url}", file=sys.stderr)
+    sys.exit(1)
+
+size = data.get("size")
+if type(size) is not int or size <= 0:
+    print(f"invalid update archive size: {size}", file=sys.stderr)
+    sys.exit(1)
+
+for key in ("signature", "signature2"):
+    sig = data.get(key)
+    if not isinstance(sig, str) or not sig.strip():
+        print(f"empty {key}", file=sys.stderr)
+        sys.exit(1)
+    try:
+        raw = base64.b64decode(sig.strip(), validate=True)
+    except Exception as exc:
+        print(f"invalid base64 in {key}: {exc}", file=sys.stderr)
+        sys.exit(1)
+    if len(raw) != 64:
+        print(f"invalid Ed25519 signature length in {key}: {len(raw)}", file=sys.stderr)
+        sys.exit(1)
+
+if expected_archive:
+    if not os.path.isfile(expected_archive):
+        print(f"expected archive not found: {expected_archive}", file=sys.stderr)
+        sys.exit(1)
+    actual_size = os.path.getsize(expected_archive)
+    if size != actual_size:
+        print(f"manifest size {size} does not match archive size {actual_size}", file=sys.stderr)
+        sys.exit(1)
+    base = os.path.basename(expected_archive)
+    if not url.endswith("/" + base):
+        print(f"manifest URL {url} does not match archive filename {base}", file=sys.stderr)
+        sys.exit(1)
+PY
 
   step "Manifest size and SHA-256"
   printf '%s bytes\n' "$(stat -f %z "$manifest")"

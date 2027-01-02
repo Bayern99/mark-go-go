@@ -41,6 +41,8 @@ var startFolderAccess = folderaccess.Start
 var openExternalURL = func(url string) error { return mygo.Shell.OpenExternal(url) }
 var updaterStartupDelay = 4 * time.Second
 var activeUpdateService *appupdate.Service
+var pendingRollbackMu sync.Mutex
+var pendingRollbackVersion string
 
 type workspaceAdapter struct{ svc *workspace.Service }
 
@@ -365,6 +367,7 @@ func toNativeUpdateState(snap appupdate.Snapshot) nativeupdate.State {
 		ErrorDetail:       snap.ErrorDetail,
 		ReleasesURL:       snap.ReleasesURL,
 		HasCandidate:      snap.HasCandidate,
+		DownloadFailed:    snap.DownloadFailed,
 	}
 }
 
@@ -398,17 +401,75 @@ func newUpdateController(svc *appupdate.Service) nativeupdate.Controller {
 	}
 }
 
+func runOnMain(fn func()) {
+	if mygo.App.IsReady() {
+		mygo.RunOnMain(fn)
+		return
+	}
+	fn()
+}
+
+func readAutoCheckOnMain(host *workspace.Service) bool {
+	if host == nil {
+		return false
+	}
+	if !mygo.App.IsReady() {
+		return nativeui.ProfileAutoUpdateCheckEnabled(host.UserDataDir())
+	}
+	ch := make(chan bool, 1)
+	mygo.RunOnMain(func() {
+		ch <- nativeui.ProfileAutoUpdateCheckEnabled(host.UserDataDir())
+	})
+	return <-ch
+}
+
+func shouldAutoCheckOnOpen(snap appupdate.Snapshot) bool {
+	switch snap.Phase {
+	case appupdate.PhaseIdle, appupdate.PhaseUpToDate:
+		return true
+	case appupdate.PhaseError:
+		return !snap.DownloadFailed
+	default:
+		return false
+	}
+}
+
+func deliverRollbackToast(w *nativeui.Window, version string) {
+	if w == nil || version == "" {
+		return
+	}
+	w.NotifyAsync(portrait.ToastSpec{
+		ID:     "appupdate-rollback-" + version,
+		Tone:   portrait.Resolve(portrait.DefaultSpace, false).Tones.Warning,
+		Title:  "Update " + version + " failed to start and was rolled back",
+		Action: "Details",
+		OnAction: func(kb bool) {
+			w.OpenSettings(nativeupdate.PageID, kb)
+		},
+	})
+}
+
 func registerWindowUpdater(w *nativeui.Window, svc *appupdate.Service) {
 	if w == nil || svc == nil {
 		return
 	}
+	pendingRollbackMu.Lock()
+	rolledBack := pendingRollbackVersion
+	pendingRollbackVersion = ""
+	pendingRollbackMu.Unlock()
+	if rolledBack != "" {
+		deliverRollbackToast(w, rolledBack)
+	}
 	w.SetUpdateCommand(func() {
-		if svc.Snapshot().Phase == appupdate.PhaseReady {
+		snap := svc.Snapshot()
+		if snap.Phase == appupdate.PhaseReady {
 			svc.Restart()
 			return
 		}
 		w.OpenSettings(nativeupdate.PageID, false)
-		go svc.CheckManual(context.Background())
+		if shouldAutoCheckOnOpen(snap) {
+			go svc.CheckManual(context.Background())
+		}
 	}, func() string {
 		return appupdate.CommandLabel(svc.Snapshot())
 	})
@@ -422,7 +483,7 @@ func handleCheckUpdatesMenu(svc *appupdate.Service, win *mygo.Window, keyboard b
 	if w := portraitWindow(win); w != nil {
 		w.OpenSettings(nativeupdate.PageID, keyboard)
 	}
-	if svc != nil {
+	if svc != nil && shouldAutoCheckOnOpen(svc.Snapshot()) {
 		go svc.CheckManual(context.Background())
 	}
 }
@@ -467,28 +528,25 @@ func startUpdaterAfterStart(host *workspace.Service, svc *appupdate.Service) {
 		return
 	}
 	notifyRolledBackUpdate(svc, func(version string) {
-		if w := nativeui.FrontWindow(); w != nil {
-			w.Notify(portrait.ToastSpec{
-				ID:     "appupdate-rollback-" + version,
-				Tone:   portrait.Resolve(portrait.DefaultSpace, false).Tones.Warning,
-				Title:  "Update " + version + " failed to start and was rolled back",
-				Action: "Details",
-				OnAction: func(kb bool) {
-					w.OpenSettings(nativeupdate.PageID, kb)
-				},
-			})
-		}
+		runOnMain(func() {
+			if w := nativeui.FrontWindow(); w != nil {
+				deliverRollbackToast(w, version)
+				return
+			}
+			pendingRollbackMu.Lock()
+			pendingRollbackVersion = version
+			pendingRollbackMu.Unlock()
+		})
 	})
 	go func() {
 		if updaterStartupDelay > 0 {
-			timer := time.NewTimer(updaterStartupDelay)
-			<-timer.C
+			time.Sleep(updaterStartupDelay)
 		}
-		autoCheck := host != nil && nativeui.ProfileAutoUpdateCheckEnabled(host.UserDataDir())
+		autoCheck := readAutoCheckOnMain(host)
 		checkStartupUpdates(context.Background(), autoCheck, svc, func(snap appupdate.Snapshot) {
-			post := func() {
+			runOnMain(func() {
 				if w := nativeui.FrontWindow(); w != nil {
-					w.Notify(portrait.ToastSpec{
+					w.NotifyAsync(portrait.ToastSpec{
 						ID:     "appupdate-available-" + snap.Version,
 						Tone:   portrait.Resolve(portrait.DefaultSpace, false).Tones.Accent,
 						Title:  "Mark Go Go " + snap.Version + " is available",
@@ -498,12 +556,7 @@ func startUpdaterAfterStart(host *workspace.Service, svc *appupdate.Service) {
 						},
 					})
 				}
-			}
-			if mygo.App.IsReady() {
-				mygo.RunOnMain(post)
-				return
-			}
-			post()
+			})
 		})
 	}()
 }

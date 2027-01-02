@@ -192,9 +192,14 @@ func TestSetupUpdaterRefusesNonTTYWithoutYes(t *testing.T) {
 
 func TestSetupUpdaterRejectsInvalidImport(t *testing.T) {
 	shortKey := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	corrupted := make([]byte, 64)
+	for i := range corrupted {
+		corrupted[i] = byte(i + 1)
+	}
 	cases := map[string]string{
-		"bad-base64":   "!!!not-valid-base64!!!\n",
-		"wrong-length": shortKey + "\n",
+		"bad-base64":            "!!!not-valid-base64!!!\n",
+		"wrong-length":          shortKey + "\n",
+		"corrupted-public-half": base64.StdEncoding.EncodeToString(corrupted) + "\n",
 	}
 	for name, content := range cases {
 		t.Run(name, func(t *testing.T) {

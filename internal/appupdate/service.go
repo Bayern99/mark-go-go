@@ -61,6 +61,7 @@ type Snapshot struct {
 	ErrorDetail       string
 	ReleasesURL       string
 	HasCandidate      bool
+	DownloadFailed    bool
 }
 
 type Option func(*Service)
@@ -210,6 +211,7 @@ func (s *Service) clearCandidateLocked() {
 	s.snap.PublishedAt = time.Time{}
 	s.snap.Downloaded = 0
 	s.snap.Total = 0
+	s.snap.DownloadFailed = false
 }
 
 func (s *Service) storeCandidateLocked(cand Candidate) {
@@ -225,6 +227,7 @@ func (s *Service) storeCandidateLocked(cand Candidate) {
 	s.snap.Total = 0
 	s.snap.ErrorSummary = ""
 	s.snap.ErrorDetail = ""
+	s.snap.DownloadFailed = false
 }
 
 func (s *Service) TakeRolledBack() string {
@@ -280,6 +283,7 @@ func (s *Service) CheckManual(ctx context.Context) Snapshot {
 	s.snap.Phase = PhaseChecking
 	s.snap.ErrorSummary = ""
 	s.snap.ErrorDetail = ""
+	s.snap.DownloadFailed = false
 	s.snap.RepeatUpToDate = false
 	s.bumpRevLocked()
 	start := s.notifyLocked()
@@ -401,6 +405,7 @@ func (s *Service) Download(ctx context.Context) Snapshot {
 	s.snap.Total = 0
 	s.snap.ErrorSummary = ""
 	s.snap.ErrorDetail = ""
+	s.snap.DownloadFailed = false
 	s.bumpRevLocked()
 	start := s.notifyLocked()
 	s.mu.Unlock()
@@ -451,16 +456,19 @@ func (s *Service) Download(ctx context.Context) Snapshot {
 		s.snap.Downloaded = s.snap.Total
 		s.snap.ErrorSummary = ""
 		s.snap.ErrorDetail = ""
+		s.snap.DownloadFailed = false
 	} else if downloadCtx.Err() == context.Canceled {
 		s.snap.Phase = PhaseAvailable
 		s.snap.Downloaded = 0
 		s.snap.Total = 0
 		s.snap.ErrorSummary = ""
 		s.snap.ErrorDetail = ""
+		s.snap.DownloadFailed = false
 	} else {
 		s.snap.Phase = PhaseError
 		s.snap.ErrorSummary = "Could not install the update."
 		s.snap.ErrorDetail = err.Error()
+		s.snap.DownloadFailed = true
 	}
 	s.bumpRevLocked()
 	start = s.notifyLocked()

@@ -64,7 +64,7 @@ func TestUpdatesPageFollowsDesignPrinciples(t *testing.T) {
 		},
 		{
 			name:        "error_with_candidate_collapsed",
-			state:       State{Phase: PhaseError, CurrentVersion: "1.4.0", Version: "1.5.0", HasCandidate: true, ErrorSummary: "The download did not finish.", ErrorDetail: rawDownloadError, Notes: testNotes},
+			state:       State{Phase: PhaseError, CurrentVersion: "1.4.0", Version: "1.5.0", HasCandidate: true, DownloadFailed: true, ErrorSummary: "The download did not finish.", ErrorDetail: rawDownloadError, Notes: testNotes},
 			rawError:    rawDownloadError,
 			expectNotes: true,
 		},

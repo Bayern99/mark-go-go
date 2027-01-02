@@ -460,6 +460,18 @@ func TestAppMenuIncludesCheckForUpdatesAndTracksPhase(t *testing.T) {
 		}
 	}
 	svc.CheckManual(context.Background())
+	checksBeforeClick := backend.checks
+	item.ClickWithKeyboard(item, nil, false)
+	time.Sleep(25 * time.Millisecond)
+	if backend.checks != checksBeforeClick {
+		t.Fatalf("clicking Update Available triggered extra check: before=%d after=%d", checksBeforeClick, backend.checks)
+	}
+	if !shouldAutoCheckOnOpen(appupdate.Snapshot{Phase: appupdate.PhaseIdle}) || !shouldAutoCheckOnOpen(appupdate.Snapshot{Phase: appupdate.PhaseUpToDate}) || !shouldAutoCheckOnOpen(appupdate.Snapshot{Phase: appupdate.PhaseError}) {
+		t.Fatal("expected idle, up-to-date, and check-error states to auto-check on open")
+	}
+	if shouldAutoCheckOnOpen(appupdate.Snapshot{Phase: appupdate.PhaseAvailable}) || shouldAutoCheckOnOpen(appupdate.Snapshot{Phase: appupdate.PhaseDownloading}) || shouldAutoCheckOnOpen(appupdate.Snapshot{Phase: appupdate.PhaseError, DownloadFailed: true, HasCandidate: true}) {
+		t.Fatal("expected available, downloading, and download-error states not to auto-check on open")
+	}
 	svc.Download(context.Background())
 	if item.ClickWithKeyboard == nil {
 		t.Fatal("check updates menu item missing click handler")

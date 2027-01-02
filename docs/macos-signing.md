@@ -74,7 +74,7 @@ Back up `mygo-update.key` somewhere safe outside the repository and never commit
 
 ## Release builds
 
-The release workflow builds a signed candidate, runs `scripts/release-check.sh`, and uploads the DMG as a workflow artifact. It does not create a GitHub Release. When `MARKGOGO_SIGN_P12` is present, the workflow imports it into a temporary keychain, adds that keychain to the user search list, then deletes the keychain and PKCS#12 file and restores the original search list afterwards. A tag push fails if that secret is missing. `workflow_dispatch` may fall back to ad-hoc signing and prints a warning. `scripts/release-check.sh` rejects an ad-hoc candidate unless `MARKGOGO_ALLOW_ADHOC=1` is set for local debugging.
+The release workflow builds a signed candidate, runs `scripts/release-check.sh` on the DMG, update `.tar.gz` archive, and `update-darwin-arm64.json` manifest, and uploads the DMG together with the signed update archive, any `*.delta` patches, and `update-darwin-arm64.json` as a workflow artifact. It does not create a GitHub Release. When `MARKGOGO_SIGN_P12` is present, the workflow imports it into a temporary keychain, adds that keychain to the user search list, then deletes the keychain and PKCS#12 file and restores the original search list afterwards. A tag push fails if either `MARKGOGO_SIGN_P12` or `MYGO_UPDATER_PRIVATE_KEY` is missing. `workflow_dispatch` may fall back to ad-hoc signing (or skip update artifacts when `MYGO_UPDATER_PRIVATE_KEY` is unset) and prints a warning. `scripts/release-check.sh` rejects an ad-hoc candidate unless `MARKGOGO_ALLOW_ADHOC=1` is set for local debugging.
 
 ## Maintainer checklist before a release
 

@@ -128,7 +128,7 @@ func TestPhasesRenderExpectedStatusAndButtons(t *testing.T) {
 		{
 			name:    "unsupported",
 			state:   State{Phase: PhaseUnsupported, CurrentVersion: "1.2.3"},
-			status:  "Move Mark Go Go to Applications to update in the app",
+			status:  "In-app updates are not available for this copy",
 			buttons: []string{"Open GitHub Releases"},
 		},
 		{
@@ -138,8 +138,14 @@ func TestPhasesRenderExpectedStatusAndButtons(t *testing.T) {
 			buttons: []string{"Open GitHub Releases", "Retry checking for updates"},
 		},
 		{
+			name:    "error_check_failed_with_stale_candidate",
+			state:   State{Phase: PhaseError, CurrentVersion: "1.2.3", Version: "1.3.0", HasCandidate: true, DownloadFailed: false, ErrorSummary: "Could not check for updates.", ErrorDetail: testDetail},
+			status:  "Could not check for updates.",
+			buttons: []string{"Open GitHub Releases", "Retry checking for updates"},
+		},
+		{
 			name:    "error_custom_summary_with_candidate",
-			state:   State{Phase: PhaseError, CurrentVersion: "1.2.3", Version: "1.3.0", HasCandidate: true, ErrorSummary: "Download interrupted", ErrorDetail: testDetail},
+			state:   State{Phase: PhaseError, CurrentVersion: "1.2.3", Version: "1.3.0", HasCandidate: true, DownloadFailed: true, ErrorSummary: "Download interrupted", ErrorDetail: testDetail},
 			status:  "Download interrupted",
 			buttons: []string{"Open GitHub Releases", "Retry downloading update"},
 		},
@@ -191,8 +197,9 @@ func TestActionButtonsCallTheirControllerCallbacks(t *testing.T) {
 		{name: "unsupported releases", state: State{Phase: PhaseUnsupported}, label: "Open GitHub Releases", want: "releases"},
 		{name: "error releases", state: State{Phase: PhaseError}, label: "Open GitHub Releases", want: "releases"},
 		{name: "error try again", state: State{Phase: PhaseError}, label: "Retry checking for updates", want: "check"},
-		{name: "error candidate releases", state: State{Phase: PhaseError, HasCandidate: true}, label: "Open GitHub Releases", want: "releases"},
-		{name: "error candidate retry download", state: State{Phase: PhaseError, HasCandidate: true}, label: "Retry downloading update", want: "download"},
+		{name: "error candidate releases", state: State{Phase: PhaseError, HasCandidate: true, DownloadFailed: true}, label: "Open GitHub Releases", want: "releases"},
+		{name: "error candidate retry download", state: State{Phase: PhaseError, HasCandidate: true, DownloadFailed: true}, label: "Retry downloading update", want: "download"},
+		{name: "error check with candidate retries check", state: State{Phase: PhaseError, HasCandidate: true, DownloadFailed: false}, label: "Retry checking for updates", want: "check"},
 	}
 
 	for _, tc := range cases {
@@ -275,6 +282,49 @@ func TestReleaseNotesShowByDefaultInModeBAndCollapse(t *testing.T) {
 	}
 	if app.HasText(testNotes) {
 		t.Fatalf("collapsed release notes still visible: %q", app.Texts())
+	}
+	uitest.AssertReactiveClean(t, app)
+}
+
+func TestReleaseNotesStayCollapsedAcrossSameVersionRecheckAndOpenForNewVersion(t *testing.T) {
+	initial := State{Phase: PhaseAvailable, CurrentVersion: "1.2.3", Version: "1.3.0", Notes: testNotes}
+	var push func(State)
+	ctrl := Controller{
+		State: func() State { return initial },
+		Subscribe: func(fn func(State)) func() {
+			push = fn
+			return func() {}
+		},
+	}
+	win := &nativeui.Window{}
+	page := Install(ctrl)(win).Settings[0]
+	app := ui.NewTester(func() {
+		portrait.SetTheme(portrait.DefaultSpace, false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+			page.Draw(nativeui.SettingsQuery{})
+		})
+	}, 960, 1600)
+	t.Cleanup(app.Close)
+	app.Frame()
+
+	clickRole(t, app, ui.RoleDisclosure, "What's new in 1.3.0")
+	app.Advance(portrait.Motion.Expand)
+	app.Frame()
+
+	push(State{Phase: PhaseChecking, CurrentVersion: "1.2.3"})
+	app.Frame()
+	push(initial)
+	app.Advance(portrait.Motion.Expand)
+	app.Frame()
+	if info, ok := app.AccessByRole(ui.RoleDisclosure, "What's new in 1.3.0"); !ok || info.Expanded {
+		t.Fatalf("same-version recheck reopened collapsed notes: %+v, %v", info, ok)
+	}
+
+	push(State{Phase: PhaseAvailable, CurrentVersion: "1.2.3", Version: "1.4.0", Notes: "Fresh highlights"})
+	app.Advance(portrait.Motion.Expand)
+	app.Frame()
+	if info, ok := app.AccessByRole(ui.RoleDisclosure, "What's new in 1.4.0"); !ok || !info.Expanded {
+		t.Fatalf("new version did not open release notes: %+v, %v", info, ok)
 	}
 	uitest.AssertReactiveClean(t, app)
 }

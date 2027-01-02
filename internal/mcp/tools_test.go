@@ -105,6 +105,71 @@ func TestConcurrentMCPCheckpointCallsOfUnchangedTextWriteOneSnapshot(t *testing.
 	}
 }
 
+func TestWriteGenUIViewCanonicalizesV3CandidatesBeforeValidation(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := fsutil.CanonicalPath(t.TempDir())
+	for _, name := range []string{"paper.md", "invalid.md"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("# Summary\n\nGenerated findings.\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wsSvc := workspace.NewService()
+	srv := NewServer(Dependencies{Workspace: &testWorkspaceHarness{svc: wsSvc, root: root}})
+	t.Cleanup(func() { _ = srv.Close() })
+	token, sid := initTestSession(t, srv, root, review.WorkDir(t.TempDir(), root))
+	sources := map[string]any{"summary": map[string]any{"heading": "Summary", "occurrence": 1}}
+
+	res := callTool(t, srv.URL(), token, sid, "write_genui_view", map[string]any{
+		"path":    "paper.md",
+		"sources": sources,
+		"a2ui": []map[string]any{{
+			"version": genui.TargetA2UIVersion,
+			"createSurface": map[string]any{
+				"surfaceId": "view",
+				"catalogId": genui.StatementCatalogID,
+				"components": []string{
+					`$name = ""`,
+					`$saved = false`,
+					`root = Col([Form([Input($name, "Name", null, null, {required: true}), Button("Save", @Set($saved, true))]), Text(saved)])`,
+				},
+			},
+		}},
+	})
+	if res.IsError {
+		t.Fatalf("write_genui_view (v3 canonicalizable) failed: %+v", res.Content)
+	}
+	viewPath := genui.ViewPath(filepath.Join(root, "paper.md"))
+	stored := genui.ReadView(viewPath)
+	if !stored.Exists || stored.Error != "" {
+		t.Fatalf("unexpected written GenUI view snapshot: %+v", stored)
+	}
+	if !strings.Contains(stored.Text, "@Submit(") || !strings.Contains(stored.Text, "$saved") {
+		t.Fatalf("stored view was not canonicalized: %s", stored.Text)
+	}
+	if err := genui.ValidateCandidate(context.Background(), []byte(stored.Text)); err != nil {
+		t.Fatalf("stored view failed ValidateCandidate: %v", err)
+	}
+
+	invalid := callTool(t, srv.URL(), token, sid, "write_genui_view", map[string]any{
+		"path":    "invalid.md",
+		"sources": sources,
+		"a2ui": []map[string]any{{
+			"version": genui.TargetA2UIVersion,
+			"createSurface": map[string]any{
+				"surfaceId":  "view",
+				"catalogId":  genui.StatementCatalogID,
+				"components": []string{`root = Col([UnknownWidget()])`},
+			},
+		}},
+	})
+	if !invalid.IsError {
+		t.Fatal("expected write_genui_view to reject unknown component")
+	}
+	if snap := genui.ReadView(genui.ViewPath(filepath.Join(root, "invalid.md"))); snap.Exists {
+		t.Fatalf("invalid GenUI view must not be written: %+v", snap)
+	}
+}
+
 type checkpointReply struct {
 	Created          bool              `json:"created"`
 	Checkpoint       review.Checkpoint `json:"checkpoint"`

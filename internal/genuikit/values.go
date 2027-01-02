@@ -5,13 +5,27 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
 )
 
-const maxItems = 10000
+const (
+	maxItems       = 10000
+	maxPivotCells  = 100000
+	maxPathDepth   = 32
+	maxEncodeDepth = 64
+	maxJoinBytes   = 1 << 20
+	maxSafeInt     = 1 << 53
+	maxIssues      = 6
+	maxIssueRows   = 3
+	maxFieldRunes  = 48
+	maxErrorRunes  = 320
+)
 
 type arguments struct{ values *openuilang.Object }
 
@@ -44,11 +58,181 @@ func (a arguments) flag(name string) bool {
 	return on
 }
 
+func truncateUTF8(s string, maxRunes int) string {
+	if maxRunes <= 0 || utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 3 {
+		runes := []rune(s)
+		return string(runes[:maxRunes])
+	}
+	count := 0
+	for i := range s {
+		if count == maxRunes-3 {
+			return s[:i] + "..."
+		}
+		count++
+	}
+	return s
+}
+
+func compactField(field string) string {
+	if utf8.RuneCountInString(field) <= maxFieldRunes {
+		return field
+	}
+	runes := []rune(field)
+	head := maxFieldRunes/2 - 2
+	tail := maxFieldRunes - head - 3
+	return string(runes[:head]) + "..." + string(runes[len(runes)-tail:])
+}
+
+type issueKey struct {
+	field  string
+	reason string
+	kind   string
+}
+
+type issueEntry struct {
+	field  string
+	reason string
+	kind   string
+	count  int
+	rows   []int
+}
+
+type issueCollector struct {
+	op         string
+	entries    []issueEntry
+	index      map[issueKey]int
+	suppressed int
+}
+
+func newIssues(op string) *issueCollector {
+	return &issueCollector{op: op, index: map[issueKey]int{}}
+}
+
+func valueKind(value any) string {
+	switch v := value.(type) {
+	case nil:
+		return "null"
+	case string:
+		return "string"
+	case bool:
+		return "boolean"
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return "non-finite number"
+		}
+		return "number"
+	case []any:
+		return "array"
+	case *openuilang.Object:
+		return "object"
+	default:
+		return "unsupported value"
+	}
+}
+
+func (c *issueCollector) add(field, reason string, row int, kind string) {
+	field = compactField(field)
+	key := issueKey{field: field, reason: reason, kind: kind}
+	if at, ok := c.index[key]; ok {
+		entry := &c.entries[at]
+		entry.count++
+		if row >= 0 && len(entry.rows) < maxIssueRows {
+			entry.rows = append(entry.rows, row)
+		}
+		return
+	}
+	if len(c.entries) >= maxIssues {
+		c.suppressed++
+		return
+	}
+	entry := issueEntry{field: field, reason: reason, kind: kind, count: 1}
+	if row >= 0 {
+		entry.rows = []int{row}
+	}
+	c.index[key] = len(c.entries)
+	c.entries = append(c.entries, entry)
+}
+
+func (c *issueCollector) has() bool {
+	return len(c.entries) > 0 || c.suppressed > 0
+}
+
+type issueError struct {
+	msg    string
+	detail string
+}
+
+func (e *issueError) Error() string      { return e.msg }
+func (e *issueError) SafeDetail() string { return e.detail }
+
+func (c *issueCollector) err() error {
+	if !c.has() {
+		return nil
+	}
+	parts := make([]string, 0, len(c.entries)+1)
+	for _, entry := range c.entries {
+		var b strings.Builder
+		if entry.field != "" {
+			fmt.Fprintf(&b, "field %q: ", entry.field)
+		}
+		b.WriteString(entry.reason)
+		if entry.kind != "" {
+			fmt.Fprintf(&b, " (%s)", entry.kind)
+		}
+		if len(entry.rows) > 0 {
+			b.WriteString(" at ")
+			if entry.count == 1 {
+				fmt.Fprintf(&b, "row %d", entry.rows[0])
+			} else {
+				fmt.Fprintf(&b, "%d rows [", entry.count)
+				for i, row := range entry.rows {
+					if i > 0 {
+						b.WriteString(", ")
+					}
+					b.WriteString(strconv.Itoa(row))
+				}
+				if entry.count > len(entry.rows) {
+					fmt.Fprintf(&b, ", +%d more", entry.count-len(entry.rows))
+				}
+				b.WriteByte(']')
+			}
+		} else if entry.count > 1 {
+			fmt.Fprintf(&b, " (%d occurrences)", entry.count)
+		}
+		parts = append(parts, b.String())
+	}
+	if c.suppressed > 0 {
+		parts = append(parts, fmt.Sprintf("+%d more issues", c.suppressed))
+	}
+	detail := truncateUTF8(strings.Join(parts, "; "), maxErrorRunes)
+	msg := detail
+	if c.op != "" {
+		msg = truncateUTF8(c.op+": "+msg, maxErrorRunes)
+	}
+	return &issueError{msg: msg, detail: detail}
+}
+
+func singleIssue(op, field, reason, kind string) error {
+	c := newIssues(op)
+	c.add(field, reason, -1, kind)
+	return c.err()
+}
+
+func normalizeZero(value float64) float64 {
+	if value == 0 {
+		return 0
+	}
+	return value
+}
+
 func finite(value float64) (any, error) {
 	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return nil, errors.New("result is not a finite number")
+		return nil, &issueError{msg: "result is not a finite number", detail: "result is not a finite number"}
 	}
-	return value, nil
+	return normalizeZero(value), nil
 }
 
 func text(value any) string {
@@ -90,75 +274,263 @@ func numeral(value float64) string {
 	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 
-func encoded(value any) string {
-	var plain func(any) any
-	plain = func(value any) any {
-		switch v := value.(type) {
-		case []any:
-			out := make([]any, len(v))
-			for i, item := range v {
-				out[i] = plain(item)
-			}
-			return out
-		case *openuilang.Object:
-			return ordered{v, plain}
-		case nil, string, bool, float64:
-			return v
-		}
-		return nil
+const errOutputLimit = "output exceeds size limit"
+
+func writeBounded(out *strings.Builder, s string, maxBytes int) bool {
+	if len(s) > maxBytes-out.Len() {
+		return false
 	}
-	data, err := json.Marshal(plain(value))
-	if err != nil {
-		return ""
-	}
-	return string(data)
+	out.WriteString(s)
+	return true
 }
 
-type ordered struct {
-	object *openuilang.Object
-	plain  func(any) any
-}
-
-func (o ordered) MarshalJSON() ([]byte, error) {
-	var out strings.Builder
-	out.WriteByte('{')
-	for i, key := range o.object.Keys {
-		if i > 0 {
-			out.WriteByte(',')
+func writeJSONStrict(out *strings.Builder, value any, seen map[*openuilang.Object]bool, depth, maxBytes int) string {
+	if depth > maxEncodeDepth {
+		return "value nesting exceeds maximum depth"
+	}
+	switch v := value.(type) {
+	case nil:
+		if !writeBounded(out, "null", maxBytes) {
+			return errOutputLimit
 		}
-		name, _ := json.Marshal(key)
-		value, err := json.Marshal(o.plain(o.object.Values[key]))
+	case bool:
+		if !writeBounded(out, strconv.FormatBool(v), maxBytes) {
+			return errOutputLimit
+		}
+	case string:
+		if len(v)+2 > maxBytes-out.Len() {
+			return errOutputLimit
+		}
+		data, err := json.Marshal(v)
 		if err != nil {
-			return nil, err
+			return "unencodable string value"
 		}
-		out.Write(name)
-		out.WriteByte(':')
-		out.Write(value)
+		if len(data) > maxBytes-out.Len() {
+			return errOutputLimit
+		}
+		out.Write(data)
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return "non-finite numeric value"
+		}
+		data, err := json.Marshal(normalizeZero(v))
+		if err != nil {
+			return "unencodable numeric value"
+		}
+		if len(data) > maxBytes-out.Len() {
+			return errOutputLimit
+		}
+		out.Write(data)
+	case []any:
+		if !writeBounded(out, "[", maxBytes) {
+			return errOutputLimit
+		}
+		for i, item := range v {
+			if i > 0 && !writeBounded(out, ",", maxBytes) {
+				return errOutputLimit
+			}
+			if reason := writeJSONStrict(out, item, seen, depth+1, maxBytes); reason != "" {
+				return reason
+			}
+		}
+		if !writeBounded(out, "]", maxBytes) {
+			return errOutputLimit
+		}
+	case *openuilang.Object:
+		if v == nil {
+			if !writeBounded(out, "null", maxBytes) {
+				return errOutputLimit
+			}
+			return ""
+		}
+		if seen[v] {
+			return "cyclic object value"
+		}
+		seen[v] = true
+		defer delete(seen, v)
+		if !writeBounded(out, "{", maxBytes) {
+			return errOutputLimit
+		}
+		for i, key := range v.Keys {
+			if i > 0 && !writeBounded(out, ",", maxBytes) {
+				return errOutputLimit
+			}
+			if len(key)+2 > maxBytes-out.Len() {
+				return errOutputLimit
+			}
+			name, err := json.Marshal(key)
+			if err != nil {
+				return "unencodable object key"
+			}
+			if len(name)+1 > maxBytes-out.Len() {
+				return errOutputLimit
+			}
+			out.Write(name)
+			out.WriteByte(':')
+			if reason := writeJSONStrict(out, v.Values[key], seen, depth+1, maxBytes); reason != "" {
+				return reason
+			}
+		}
+		if !writeBounded(out, "}", maxBytes) {
+			return errOutputLimit
+		}
+	default:
+		return "unsupported value for JSON encoding"
 	}
-	out.WriteByte('}')
-	return []byte(out.String()), nil
+	return ""
 }
 
-func read(item any, field string) any {
-	if field == "" {
-		return item
+type compiledPath struct {
+	raw  string
+	path openuilang.FieldPath
+}
+
+func compilePath(field string) compiledPath {
+	fp := openuilang.CompileFieldPath(field, maxPathDepth, maxItems)
+	return compiledPath{
+		raw:  fp.Raw,
+		path: fp,
 	}
-	current := item
-	for _, key := range strings.Split(field, ".") {
-		switch v := current.(type) {
-		case *openuilang.Object:
-			current, _ = v.Get(key)
-		case []any:
-			index, err := strconv.Atoi(key)
-			if err != nil || index < 0 || index >= len(v) {
-				return nil
-			}
-			current = v[index]
-		default:
-			return nil
+}
+
+func (p compiledPath) read(item any) (any, bool, string) {
+	return p.path.Read(item)
+}
+
+func cloneObject(source *openuilang.Object) *openuilang.Object {
+	out := openuilang.NewObject()
+	if source != nil {
+		for _, key := range source.Keys {
+			out.Set(key, source.Values[key])
 		}
 	}
-	return current
+	return out
+}
+
+func (p compiledPath) set(row any, value any, createMissing bool) (any, string) {
+	if p.raw == "" {
+		return value, ""
+	}
+	if obj, ok := row.(*openuilang.Object); ok && obj != nil {
+		if _, found := obj.Get(p.raw); found {
+			out := cloneObject(obj)
+			out.Set(p.raw, value)
+			return out, ""
+		}
+		if p.path.Simple {
+			out := cloneObject(obj)
+			out.Set(p.raw, value)
+			return out, ""
+		}
+	}
+	if p.path.Simple {
+		switch v := row.(type) {
+		case *openuilang.Object:
+			return nil, "cannot update nil object"
+		case []any:
+			if p.raw == "length" {
+				return nil, "cannot modify read-only array length"
+			}
+			if p.path.SingleIndex < 0 {
+				return nil, "invalid array index"
+			}
+			if p.path.SingleIndex >= len(v) {
+				return nil, "array index out of bounds"
+			}
+			out := slices.Clone(v)
+			out[p.path.SingleIndex] = value
+			return out, ""
+		default:
+			return nil, "cannot update non-container"
+		}
+	}
+	if p.path.SyntaxErr != "" {
+		return nil, p.path.SyntaxErr
+	}
+	return setPathSegments(row, p.raw, p.path.Segments, value, createMissing)
+}
+
+func setPathSegments(current any, raw string, segments []openuilang.FieldSegment, value any, createMissing bool) (any, string) {
+	if len(segments) == 0 {
+		return value, ""
+	}
+	seg := segments[0]
+	rest := segments[1:]
+	switch v := current.(type) {
+	case *openuilang.Object:
+		if v == nil {
+			return nil, "cannot update nil object"
+		}
+		if seg.Bracket {
+			return nil, "cannot apply array index to object"
+		}
+		out := cloneObject(v)
+		if seg.Offset > 0 {
+			literal := raw[seg.Offset:]
+			if _, found := v.Get(literal); found {
+				out.Set(literal, value)
+				return out, ""
+			}
+		}
+		if len(rest) == 0 {
+			out.Set(seg.Key, value)
+			return out, ""
+		}
+		existing, found := out.Get(seg.Key)
+		if !found || existing == nil {
+			if !createMissing {
+				return nil, "missing parent field"
+			}
+			if rest[0].Bracket {
+				return nil, "cannot create array along missing path"
+			}
+			existing = openuilang.NewObject()
+		}
+		updated, reason := setPathSegments(existing, raw, rest, value, createMissing)
+		if reason != "" {
+			return nil, reason
+		}
+		out.Set(seg.Key, updated)
+		return out, ""
+	case []any:
+		if !seg.Bracket && seg.Key == "length" {
+			return nil, "cannot modify read-only array length"
+		}
+		if seg.Index < 0 {
+			return nil, "invalid array index"
+		}
+		if seg.Index >= len(v) {
+			return nil, "array index out of bounds"
+		}
+		out := slices.Clone(v)
+		if len(rest) == 0 {
+			out[seg.Index] = value
+			return out, ""
+		}
+		updated, reason := setPathSegments(out[seg.Index], raw, rest, value, createMissing)
+		if reason != "" {
+			return nil, reason
+		}
+		out[seg.Index] = updated
+		return out, ""
+	default:
+		return nil, "cannot update non-container"
+	}
+}
+
+func setObjectField(obj *openuilang.Object, path compiledPath, value any) (any, string) {
+	if obj == nil {
+		return nil, "cannot update nil object"
+	}
+	if _, found := obj.Get(path.raw); found {
+		out := cloneObject(obj)
+		out.Set(path.raw, value)
+		return out, ""
+	}
+	if path.raw == "" {
+		return nil, "setField cannot be empty"
+	}
+	return path.set(obj, value, true)
 }
 
 func same(a, b any) bool {
@@ -211,94 +583,306 @@ func same(a, b any) bool {
 	return a == b
 }
 
-func toNumber(value any) (float64, bool) {
+type numberStatus int
+
+const (
+	numOK numberStatus = iota
+	numNull
+	numNonFinite
+	numInvalid
+)
+
+func parseNumber(value any) (float64, numberStatus) {
 	switch v := value.(type) {
+	case nil:
+		return 0, numNull
 	case float64:
-		return v, !math.IsNaN(v) && !math.IsInf(v, 0)
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return 0, numNonFinite
+		}
+		return normalizeZero(v), numOK
 	case string:
 		trimmed := strings.TrimSpace(v)
 		if trimmed == "" {
-			return 0, false
+			return 0, numInvalid
+		}
+		lower := strings.ToLower(trimmed)
+		if lower == "nan" || lower == "+nan" || lower == "-nan" ||
+			lower == "inf" || lower == "+inf" || lower == "-inf" ||
+			lower == "infinity" || lower == "+infinity" || lower == "-infinity" {
+			return 0, numNonFinite
+		}
+		if strings.ContainsAny(trimmed, "_xXpPnNiI") {
+			return 0, numInvalid
 		}
 		number, err := strconv.ParseFloat(trimmed, 64)
-		if err != nil || math.IsNaN(number) || math.IsInf(number, 0) || strings.ContainsAny(trimmed, "_xXpPnNiI") {
-			return 0, false
-		}
-		return number, true
-	}
-	return 0, false
-}
-
-func aggregate(rows []any, field, how string) float64 {
-	if how == "count" {
-		return float64(len(rows))
-	}
-	var values []float64
-	for _, row := range rows {
-		if value, ok := toNumber(read(row, field)); ok {
-			values = append(values, value)
-		}
-	}
-	if len(values) == 0 {
-		return 0
-	}
-	total, low, high := 0.0, values[0], values[0]
-	for _, value := range values {
-		total += value
-		low, high = min(low, value), max(high, value)
-	}
-	switch how {
-	case "avg":
-		return total / float64(len(values))
-	case "min":
-		return low
-	case "max":
-		return high
-	}
-	return total
-}
-
-type group struct {
-	key  any
-	rows []any
-}
-
-func groups(rows []any, key string) []*group {
-	var out []*group
-	index := map[string]*group{}
-	for _, row := range rows {
-		var name any
-		switch raw := read(row, key).(type) {
-		case float64:
-			name = raw
-		case nil:
-			name = "Unknown"
-		case string:
-			name = raw
-			if raw == "" {
-				name = "Unknown"
+		if err != nil {
+			if errors.Is(err, strconv.ErrRange) && math.IsInf(number, 0) {
+				return 0, numNonFinite
 			}
-		default:
-			name = text(raw)
+			return 0, numInvalid
 		}
-		id := fmt.Sprintf("%T:%v", name, name)
-		if index[id] == nil {
-			index[id] = &group{key: name}
-			out = append(out, index[id])
+		if math.IsNaN(number) || math.IsInf(number, 0) {
+			return 0, numNonFinite
 		}
-		index[id].rows = append(index[id].rows, row)
+		return normalizeZero(number), numOK
+	}
+	return 0, numInvalid
+}
+
+func parseStrictInt(value any) (int64, string) {
+	raw, ok := value.(float64)
+	if !ok {
+		return 0, "expected integer"
+	}
+	if math.IsNaN(raw) || math.IsInf(raw, 0) {
+		return 0, "expected finite integer"
+	}
+	if math.Trunc(raw) != raw {
+		return 0, "expected whole integer"
+	}
+	if math.Abs(raw) > maxSafeInt {
+		return 0, "integer exceeds safe exact range"
+	}
+	return int64(raw), ""
+}
+
+func recordNumberIssue(issues *issueCollector, field string, row int, value any, status numberStatus) {
+	switch status {
+	case numNull:
+		issues.add(field, "null numeric value", row, "null")
+	case numNonFinite:
+		issues.add(field, "non-finite numeric value", row, valueKind(value))
+	default:
+		issues.add(field, "unparseable numeric value", row, valueKind(value))
+	}
+}
+
+type scaledFloat struct {
+	frac float64
+	exp  int
+}
+
+func makeScaled(v float64, baseExp int) scaledFloat {
+	if v == 0 {
+		return scaledFloat{}
+	}
+	frac, exp := math.Frexp(v)
+	return scaledFloat{frac: frac, exp: baseExp + exp}
+}
+
+func toScaled(v float64) scaledFloat {
+	return makeScaled(v, 0)
+}
+
+func (s scaledFloat) negate() scaledFloat {
+	return scaledFloat{frac: -s.frac, exp: s.exp}
+}
+
+func (s scaledFloat) toFloat64() (float64, bool) {
+	if s.frac == 0 {
+		return 0, true
+	}
+	val := math.Ldexp(s.frac, s.exp)
+	if math.IsNaN(val) || math.IsInf(val, 0) {
+		return 0, false
+	}
+	return normalizeZero(val), true
+}
+
+func addScaledFloat(a, b scaledFloat) (scaledFloat, scaledFloat) {
+	if a.frac == 0 {
+		return b, scaledFloat{}
+	}
+	if b.frac == 0 {
+		return a, scaledFloat{}
+	}
+	if a.exp < b.exp {
+		a, b = b, a
+	}
+	diff := a.exp - b.exp
+	if diff > 54 {
+		return a, b
+	}
+	x := a.frac
+	y := math.Ldexp(b.frac, -diff)
+	s := x + y
+	v := s - x
+	e := (x - (s - v)) + (y - v)
+	return makeScaled(s, a.exp), makeScaled(e, a.exp)
+}
+
+func mulScaledFloat(a, b scaledFloat) scaledFloat {
+	if a.frac == 0 || b.frac == 0 {
+		return scaledFloat{}
+	}
+	return makeScaled(a.frac*b.frac, a.exp+b.exp)
+}
+
+func sqrtScaledFloat(a scaledFloat) (float64, bool) {
+	if a.frac <= 0 {
+		return 0, true
+	}
+	frac, exp := a.frac, a.exp
+	if exp&1 != 0 {
+		frac *= 2
+		exp--
+	}
+	val := math.Ldexp(math.Sqrt(frac), exp/2)
+	if math.IsNaN(val) || math.IsInf(val, 0) {
+		return 0, false
+	}
+	return normalizeZero(val), true
+}
+
+type scaledSum struct {
+	hi    scaledFloat
+	lo    scaledFloat
+	count int
+	min   float64
+	max   float64
+}
+
+func newScaledSum(v float64) scaledSum {
+	v = normalizeZero(v)
+	return scaledSum{hi: toScaled(v), count: 1, min: v, max: v}
+}
+
+func (s *scaledSum) addScaled(x scaledFloat) {
+	if x.frac == 0 {
+		return
+	}
+	s1, e1 := addScaledFloat(s.hi, x)
+	s2, _ := addScaledFloat(s.lo, e1)
+	s.hi, s.lo = addScaledFloat(s1, s2)
+}
+
+func (s *scaledSum) add(v float64) {
+	v = normalizeZero(v)
+	if s.count == 0 {
+		*s = newScaledSum(v)
+		return
+	}
+	s.addScaled(toScaled(v))
+	s.count++
+	if v < s.min {
+		s.min = v
+	}
+	if v > s.max {
+		s.max = v
+	}
+}
+
+func mergeScaledSum(a, b scaledSum) scaledSum {
+	if a.count == 0 {
+		return b
+	}
+	if b.count == 0 {
+		return a
+	}
+	out := a
+	out.addScaled(b.hi)
+	out.addScaled(b.lo)
+	out.count += b.count
+	if b.min < out.min {
+		out.min = b.min
+	}
+	if b.max > out.max {
+		out.max = b.max
 	}
 	return out
 }
 
-func defaultAggregate(a arguments) string {
-	if how := a.text("agg", ""); how != "" {
-		return how
+func (s scaledSum) sumScaled() scaledFloat {
+	total, _ := addScaledFloat(s.hi, s.lo)
+	return total
+}
+
+func (s scaledSum) sumFloat() (float64, bool) {
+	return s.sumScaled().toFloat64()
+}
+
+func (s scaledSum) meanScaled() scaledFloat {
+	if s.count == 0 {
+		return scaledFloat{}
 	}
-	if a.text("field", "") != "" {
-		return "sum"
+	if s.min == s.max {
+		return toScaled(s.min)
 	}
-	return "count"
+	total := s.sumScaled()
+	if total.frac == 0 {
+		return scaledFloat{}
+	}
+	return makeScaled(total.frac/float64(s.count), total.exp)
+}
+
+func (s scaledSum) mean() (float64, bool) {
+	if s.count == 0 {
+		return 0, true
+	}
+	if s.min == s.max {
+		return normalizeZero(s.min), true
+	}
+	m := s.meanScaled()
+	if m.frac == 0 {
+		return 0, true
+	}
+	val, ok := m.toFloat64()
+	if !ok {
+		if m.frac > 0 {
+			val = s.max
+		} else {
+			val = s.min
+		}
+	}
+	if val < s.min {
+		val = s.min
+	} else if val > s.max {
+		val = s.max
+	}
+	return normalizeZero(val), true
+}
+
+func safeStats(values []float64) (minVal, maxVal, mean, median, stdev float64, ok bool) {
+	count := len(values)
+	if count == 0 {
+		return 0, 0, 0, 0, 0, true
+	}
+	sorted := slices.Clone(values)
+	sort.Float64s(sorted)
+	minVal, maxVal = normalizeZero(sorted[0]), normalizeZero(sorted[count-1])
+	if minVal == maxVal {
+		return minVal, maxVal, minVal, minVal, 0, true
+	}
+	if count%2 == 0 {
+		var midAcc scaledSum
+		midAcc.add(sorted[count/2-1])
+		midAcc.add(sorted[count/2])
+		median, _ = midAcc.mean()
+	} else {
+		median = normalizeZero(sorted[count/2])
+	}
+	var meanAcc scaledSum
+	for _, value := range values {
+		meanAcc.add(value)
+	}
+	mean, ok = meanAcc.mean()
+	if !ok {
+		return 0, 0, 0, 0, 0, false
+	}
+	meanScaled := meanAcc.meanScaled()
+	var sqAcc scaledSum
+	for _, value := range sorted {
+		diff, _ := addScaledFloat(toScaled(value), meanScaled.negate())
+		sqAcc.addScaled(mulScaledFloat(diff, diff))
+	}
+	sqTotal := sqAcc.sumScaled()
+	variance := makeScaled(sqTotal.frac/float64(count), sqTotal.exp)
+	stdev, ok = sqrtScaledFloat(variance)
+	if !ok {
+		return 0, 0, 0, 0, 0, false
+	}
+	return minVal, maxVal, mean, median, stdev, true
 }
 
 func object(pairs ...any) *openuilang.Object {
@@ -306,16 +890,5 @@ func object(pairs ...any) *openuilang.Object {
 	for i := 0; i+1 < len(pairs); i += 2 {
 		out.Set(pairs[i].(string), pairs[i+1])
 	}
-	return out
-}
-
-func withField(row any, field string, value any) any {
-	out := openuilang.NewObject()
-	if source, ok := row.(*openuilang.Object); ok && source != nil {
-		for _, key := range source.Keys {
-			out.Set(key, source.Values[key])
-		}
-	}
-	out.Set(field, value)
 	return out
 }

@@ -1,25 +1,63 @@
 package openuilang
 
 import (
+	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"sort"
 	"strings"
-	"unicode/utf16"
 
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 )
 
+const (
+	maxRecordedCallFailures = 64
+	maxNonFiniteDepth       = 500
+	maxNonFiniteWork        = 100_000
+	maxPlainDataDepth       = 200
+	maxPlainDataWork        = 10_000
+	maxWhereItems           = 10_000
+)
+
+type evalFaults struct {
+	failures            int
+	reported            int
+	aborted             int
+	diagnosed           int
+	invalid             int
+	collectCallFailures bool
+	callFailures        []CallFailure
+	seenCallFailures    map[CallFailure]struct{}
+	seenWarnings        map[Error]struct{}
+	probeMemo           map[actionProbeKey]probeResult
+	probeWork           int
+	submitProbeWork     int
+}
+
+func (f *evalFaults) hard() int       { return f.reported + f.aborted + f.diagnosed }
+func (f *evalFaults) actionHard() int { return f.hard() + f.invalid }
+
 type evalContext struct {
 	lib        *Library
 	getState   func(string) any
 	resolveRef func(string) any
-	report     func(string)
+	report     func(code, severity, message string)
 	errors     *[]Error
+	statement  string
 	depth      int
 	budget     *int
 	acting     bool
+	noSubmit   bool
+	locals     *lexicalBinding
+	faults     *evalFaults
+}
+
+func (c *evalContext) withLocal(name string, value any) evalContext {
+	child := *c
+	child.locals = &lexicalBinding{name: name, value: value, parent: c.locals}
+	return child
 }
 
 const maxEvalDepth = 500
@@ -34,18 +72,53 @@ func (c *evalContext) evaluateAll(list []*node) []any {
 	return out
 }
 
-func (c *evalContext) evaluate(n *node, withSchema bool) any {
-	c.depth++
-	defer func() { c.depth-- }()
-	if n == nil || c.depth > maxEvalDepth {
-		return nil
+func (c *evalContext) recordAbort() {
+	c.recordFailure()
+	if c.faults != nil {
+		c.faults.aborted++
+	}
+}
+
+func (c *evalContext) stepNode(n *node) (string, bool) {
+	if c.depth+1 > maxEvalDepth {
+		c.recordAbort()
+		return c.statement, false
 	}
 	if c.budget != nil {
 		if *c.budget <= 0 {
-			return nil
+			c.recordAbort()
+			return c.statement, false
 		}
 		*c.budget--
 	}
+	prevStmt := c.statement
+	c.depth++
+	if n != nil && n.statement != "" {
+		c.statement = n.statement
+	}
+	return prevStmt, true
+}
+
+func (c *evalContext) leaveNode(prevStmt string) {
+	c.depth--
+	c.statement = prevStmt
+}
+
+func (c *evalContext) evaluate(n *node, withSchema bool) any {
+	if n == nil {
+		return nil
+	}
+	prevStmt, ok := c.stepNode(n)
+	if !ok {
+		if n.k == kComp && c.lib.submitActions[n.name] {
+			return &ActionPlan{Submit: true, Invalid: true}
+		}
+		if n.k == kComp && n.name == "Action" && c.probeSubmitFailClosed(n) {
+			return &ActionPlan{Submit: true, Invalid: true}
+		}
+		return nil
+	}
+	defer c.leaveNode(prevStmt)
 	switch n.k {
 	case kStr:
 		return n.str
@@ -53,9 +126,34 @@ func (c *evalContext) evaluate(n *node, withSchema bool) any {
 		return n.num
 	case kBool:
 		return n.boolean
+	case kInvalid:
+		c.recordFailure()
+		if n.failure != nil {
+			if c.faults != nil {
+				c.faults.diagnosed++
+			}
+			stmt := n.failure.StatementID
+			if stmt == "" {
+				stmt = c.currentStatement()
+			}
+			c.recordCallFailureAt(n.failure.Kind, n.failure.Function, n.failure.Path, stmt, n.failure.Detail)
+		} else if c.faults != nil {
+			c.faults.invalid++
+		}
+		return nil
+	case kInvalidAction:
+		if c.faults != nil {
+			c.faults.invalid++
+		}
+		return &ActionPlan{malformed: true}
 	case kStateRef:
 		return c.getState(n.name)
-	case kRef, kRuntimeRef:
+	case kRef:
+		if val, ok := c.locals.lookup(n.name); ok {
+			return val
+		}
+		return c.resolveRef(n.name)
+	case kRuntimeRef:
 		return c.resolveRef(n.name)
 	case kArr:
 		return c.evaluateAll(n.args)
@@ -70,18 +168,34 @@ func (c *evalContext) evaluate(n *node, withSchema bool) any {
 	case kBinOp:
 		return c.binary(n)
 	case kUnaryOp:
-		operand := c.evaluate(n.a, false)
+		evalCtx := c.withFaults()
+		before := evalCtx.faults.hard()
+		operand := evalCtx.evaluate(n.a, false)
+		if evalCtx.faults.hard() > before {
+			return nil
+		}
 		if n.name == "!" {
 			return !truthy(operand)
 		}
 		return -toNumber(operand)
 	case kTernary:
-		if truthy(c.evaluate(n.a, false)) {
-			return c.evaluate(n.b, false)
+		evalCtx := c.withFaults()
+		before := evalCtx.faults.hard()
+		cond := evalCtx.evaluate(n.a, false)
+		if evalCtx.faults.hard() > before {
+			return nil
 		}
-		return c.evaluate(n.c, false)
+		if truthy(cond) {
+			return evalCtx.evaluate(n.b, false)
+		}
+		return evalCtx.evaluate(n.c, false)
 	case kMember:
-		object := c.evaluate(n.a, false)
+		evalCtx := c.withFaults()
+		before := evalCtx.faults.hard()
+		object := evalCtx.evaluate(n.a, false)
+		if evalCtx.faults.hard() > before {
+			return nil
+		}
 		if list, ok := object.([]any); ok {
 			if n.name == "length" {
 				return float64(len(list))
@@ -94,8 +208,14 @@ func (c *evalContext) evaluate(n *node, withSchema bool) any {
 		}
 		return member(object, n.name)
 	case kIndex:
-		object, index := c.evaluate(n.a, false), c.evaluate(n.b, false)
-		if isNullish(object) || isNullish(index) {
+		evalCtx := c.withFaults()
+		before := evalCtx.faults.hard()
+		object := evalCtx.evaluate(n.a, false)
+		if evalCtx.faults.hard() > before {
+			return nil
+		}
+		index := evalCtx.evaluate(n.b, false)
+		if evalCtx.faults.hard() > before || isNullish(object) || isNullish(index) {
 			return nil
 		}
 		switch v := object.(type) {
@@ -110,46 +230,45 @@ func (c *evalContext) evaluate(n *node, withSchema bool) any {
 		}
 		return nil
 	case kAssign:
-		return &Binding{Target: n.name, expr: n.a}
+		return &Binding{Target: n.name, expr: n.a, locals: c.locals}
+	case kNamedArg:
+		return c.evaluate(n.a, withSchema)
 	}
 	return nil
 }
 
 func member(object any, field string) any {
-	switch v := object.(type) {
-	case *Object:
-		value, _ := v.Get(field)
-		return value
-	case string:
-		if field == "length" {
-			return float64(len(utf16.Encode([]rune(v))))
-		}
-	case []any:
-		if field == "length" {
-			return float64(len(v))
-		}
-		if at := stringToNumber(field); field != "" && at >= 0 && at < float64(len(v)) && at == math.Trunc(at) {
-			return v[int(at)]
-		}
+	index, _ := ParseArrayIndex(field, 0)
+	value, found, reason := readFieldStep(object, field, index, false)
+	if !found || reason != "" {
+		return nil
 	}
-	return nil
+	return value
 }
 
 func (c *evalContext) binary(n *node) any {
-	left := c.evaluate(n.a, false)
+	evalCtx := c.withFaults()
+	before := evalCtx.faults.hard()
+	left := evalCtx.evaluate(n.a, false)
+	if evalCtx.faults.hard() > before {
+		return nil
+	}
 	switch n.name {
 	case "&&":
 		if truthy(left) {
-			return c.evaluate(n.b, false)
+			return evalCtx.evaluate(n.b, false)
 		}
 		return left
 	case "||":
 		if truthy(left) {
 			return left
 		}
-		return c.evaluate(n.b, false)
+		return evalCtx.evaluate(n.b, false)
 	}
-	right := c.evaluate(n.b, false)
+	right := evalCtx.evaluate(n.b, false)
+	if evalCtx.faults.hard() > before {
+		return nil
+	}
 	l, r := toNumber(left), toNumber(right)
 	switch n.name {
 	case "+":
@@ -197,11 +316,17 @@ func (c *evalContext) call(n *node, withSchema bool) any {
 		if n.name == "Each" {
 			return c.each(n.args, withSchema)
 		}
-		return builtinFunction(n.name, c.evaluateAll(n.args))
+		return c.builtin(n)
 	}
 	if def := c.lib.calls[n.name]; def != nil {
 		if def.kind == "action" {
+			if c.lib.submitActions[n.name] {
+				return c.submitAction(n)
+			}
 			return c.customAction(n, def)
+		}
+		if c.lib.isWhereCall(n.name) {
+			return c.where(n)
 		}
 		return c.function(n, def)
 	}
@@ -236,7 +361,7 @@ func (c *evalContext) call(n *node, withSchema bool) any {
 			}
 		}
 	}
-	return &Element{Type: n.name, StatementID: n.statement, Props: props, dynamic: true}
+	return &Element{Type: n.name, StatementID: n.statement, Props: props, dynamic: true, formSite: n.formSite}
 }
 
 func (c *evalContext) callArgs(n *node, def *callDef) *Object {
@@ -247,12 +372,7 @@ func (c *evalContext) callArgs(n *node, def *callDef) *Object {
 	args := NewObject()
 	for _, entry := range named {
 		value := c.evaluate(entry.value, false)
-		at := -1
-		for i, p := range def.params {
-			if p.name == entry.key {
-				at = i
-			}
-		}
+		at := paramIndex(def.params, entry.key)
 		if isNullish(value) && (at < 0 || !def.params[at].required) {
 			continue
 		}
@@ -262,123 +382,263 @@ func (c *evalContext) callArgs(n *node, def *callDef) *Object {
 }
 
 func missesRequired(args *Object, def *callDef) bool {
+	allowNull := def.kind == "function"
 	for _, p := range def.params {
-		if value, _ := args.Get(p.name); p.required && value == nil && !p.hasDefault {
+		if !p.required || p.hasDefault {
+			continue
+		}
+		value, present := args.Get(p.name)
+		if !present {
+			return true
+		}
+		if value == nil && (!allowNull || functionSchemaRejectsNull(p.schema)) {
 			return true
 		}
 	}
 	return false
 }
 
-func (c *evalContext) check(value, schema any, name, path string) (any, bool, bool) {
-	sink := &issueSink{lib: c.lib}
+func (c *evalContext) check(value, schema any, name, path string, functionParams bool) (any, bool, *Error) {
+	sink := &issueSink{lib: c.lib, strict: true, functionParams: functionParams}
 	checked, invalid := sink.validate(value, schema, name, path)
 	for _, e := range sink.errors {
 		c.reportError("@" + name + ": " + e.Message)
 	}
-	return checked, invalid, len(sink.errors) > 0
+	return checked, invalid, sink.firstFatal()
+}
+
+func (c *evalContext) currentStatement() string {
+	if c.statement != "" {
+		return c.statement
+	}
+	return "root"
+}
+
+func (c *evalContext) recordCallFailure(kind CallFailureKind, function, path, detail string) {
+	c.recordCallFailureAt(kind, function, path, c.currentStatement(), detail)
+}
+
+func (c *evalContext) recordCallFailureAt(kind CallFailureKind, function, path, statementID, detail string) {
+	if c.faults == nil || !c.faults.collectCallFailures || kind == "" {
+		return
+	}
+	if len(c.faults.callFailures) >= maxRecordedCallFailures {
+		return
+	}
+	if statementID == "" {
+		statementID = c.currentStatement()
+	}
+	failure := CallFailure{
+		Kind:        kind,
+		Function:    function,
+		Path:        path,
+		StatementID: statementID,
+		Detail:      detail,
+	}
+	if c.faults.seenCallFailures == nil {
+		c.faults.seenCallFailures = map[CallFailure]struct{}{}
+	}
+	if _, dup := c.faults.seenCallFailures[failure]; dup {
+		return
+	}
+	c.faults.seenCallFailures[failure] = struct{}{}
+	c.faults.callFailures = append(c.faults.callFailures, failure)
+}
+
+func (c *evalContext) withFaults() *evalContext {
+	if c.faults != nil {
+		return c
+	}
+	copied := *c
+	copied.faults = &evalFaults{}
+	return &copied
+}
+
+func (c *evalContext) recordFailure() {
+	if c.faults != nil {
+		c.faults.failures++
+	}
+}
+
+func (c *evalContext) propagateFailure(name string, beforeFailures, beforeReported int) bool {
+	if c.faults.failures <= beforeFailures {
+		return false
+	}
+	if c.faults.reported == beforeReported {
+		c.reportError(fmt.Sprintf("@%s failed because an argument failed to evaluate", name))
+	}
+	c.recordFailure()
+	return true
+}
+
+func (c *evalContext) appendError(err Error) {
+	if c.errors == nil {
+		return
+	}
+	if err.Severity == "warning" && c.faults != nil {
+		if c.faults.seenWarnings == nil {
+			c.faults.seenWarnings = map[Error]struct{}{}
+		}
+		if _, dup := c.faults.seenWarnings[err]; dup {
+			return
+		}
+		c.faults.seenWarnings[err] = struct{}{}
+	}
+	*c.errors = append(*c.errors, err)
 }
 
 func (c *evalContext) reportError(message string) {
-	if c.report != nil {
-		c.report(message)
+	if c.faults != nil {
+		c.faults.reported++
 	}
+	if c.report != nil {
+		c.report("runtime-error", "", message)
+		return
+	}
+	c.appendError(Error{Source: "runtime", Code: "runtime-error", StatementID: "root", Message: message})
 }
 
-func (c *evalContext) function(n *node, def *callDef) any {
+func (c *evalContext) reportWarning(code, message string) {
+	if c.report != nil {
+		c.report(code, "warning", message)
+		return
+	}
+	c.appendError(Error{Source: "runtime", Code: code, StatementID: "root", Severity: "warning", Message: message})
+}
+
+func (c *evalContext) builtin(n *node) any {
+	evalCtx := c.withFaults()
+	beforeFailures := evalCtx.faults.failures
+	beforeReported := evalCtx.faults.reported
+	args := evalCtx.evaluateAll(n.args)
+	switch n.name {
+	case "Sum", "Avg", "Min", "Max", "Count", "First", "Last", "Sort", "Filter", "Round", "Abs", "Floor", "Ceil":
+		if evalCtx.propagateFailure(n.name, beforeFailures, beforeReported) {
+			return nil
+		}
+	}
+	switch n.name {
+	case "Sum", "Avg", "Min", "Max":
+		out := aggregateNumeric(n.name, args)
+		if out.err != "" {
+			evalCtx.reportError(out.err)
+			evalCtx.recordFailure()
+			failKind := out.failKind
+			if failKind == "" && len(n.args) > 0 {
+				if n.args[0].k == kNull {
+					failKind = CallFailureMissingRequired
+				} else if _, isLit := literalValue(n.args[0]); isLit {
+					failKind = CallFailureEvalError
+				}
+			}
+			if failKind != "" {
+				evalCtx.recordCallFailure(failKind, n.name, out.failPath, out.detail)
+			}
+			return nil
+		}
+		if out.warn != "" {
+			evalCtx.reportWarning("missing-values", out.warn)
+		}
+		return out.value
+	case "Round", "Abs", "Floor", "Ceil":
+		out := numericBuiltin(n.name, args)
+		if out.err != "" {
+			evalCtx.reportError(out.err)
+			evalCtx.recordFailure()
+			evalCtx.recordCallFailure(out.failKind, n.name, out.failPath, out.detail)
+			return nil
+		}
+		return out.value
+	}
+	return builtinFunction(n.name, args)
+}
+
+func (c *evalContext) lookupFunction(n *node) (Function, bool) {
 	fn := c.lib.functions[n.name]
 	if fn == nil {
 		c.reportError("@" + n.name + " has no implementation")
-		return nil
+		c.recordFailure()
+		c.recordCallFailure(CallFailureEvalError, n.name, "", "function has no implementation")
+		return nil, false
 	}
 	if c.lib.actionOnly[n.name] && !c.acting {
 		c.reportError("@" + n.name + " gives a new value each time, so it only runs inside an action such as @Set")
-		return nil
+		c.recordFailure()
+		c.recordCallFailure(CallFailureEvalError, n.name, "", "only runs inside an action such as @Set")
+		return nil, false
 	}
-	raw := c.callArgs(n, def)
+	return fn, true
+}
+
+func (c *evalContext) invokeFunction(n *node, def *callDef, fn Function, raw *Object) any {
+	evalCtx := c.withFaults()
 	if missesRequired(raw, def) {
+		evalCtx.recordFailure()
 		return nil
 	}
-	checked, invalid, _ := c.check(raw, def.schema, n.name, "")
+	checked, invalid, fatal := evalCtx.check(raw, def.schema, n.name, "", true)
 	args, ok := checked.(*Object)
 	if invalid || !ok {
+		evalCtx.recordFailure()
+		kind, path, detail := CallFailureTypeMismatch, "", ""
+		if fatal != nil {
+			path = fatal.Path
+			detail = fatal.Message
+			if fatal.Code == "missing-required" || fatal.Code == "null-required" {
+				kind = CallFailureMissingRequired
+			}
+		}
+		evalCtx.recordCallFailure(kind, n.name, path, detail)
 		return nil
 	}
 	result, err := fn(args)
 	if err != nil {
-		c.reportError(fmt.Sprintf("@%s threw: %v", n.name, err))
+		evalCtx.reportError(fmt.Sprintf("@%s threw: %v", n.name, err))
+		evalCtx.recordFailure()
+		detail := ""
+		var safe SafeDiagnostic
+		if errors.As(err, &safe) {
+			detail = safe.SafeDetail()
+		}
+		evalCtx.recordCallFailure(CallFailureEvalError, n.name, "", detail)
 		return nil
 	}
 	if def.returns == nil {
 		return result
 	}
-	checked, invalid, _ = c.check(result, def.returns, n.name, "/returns")
+	checked, invalid, fatal = evalCtx.check(result, def.returns, n.name, "/returns", false)
 	if invalid {
+		evalCtx.recordFailure()
+		detail := ""
+		if fatal != nil {
+			detail = fatal.Message
+		}
+		evalCtx.recordCallFailure(CallFailureEvalError, n.name, "/returns", detail)
 		return nil
 	}
 	return orNull(checked)
 }
 
-func (c *evalContext) customAction(n *node, def *callDef) any {
-	args := c.callArgs(n, def)
-	if missesRequired(args, def) {
-		return &ActionPlan{}
-	}
-	checked, invalid, failed := c.check(args, def.schema, n.name, "")
-	params, ok := checked.(*Object)
-	if invalid || failed || !ok {
-		return &ActionPlan{}
-	}
-	return &ActionPlan{Steps: []ActionStep{{Type: "custom_action", Name: n.name, Params: params, custom: true}}}
-}
-
-func (c *evalContext) action(n *node) any {
-	arg := func(i int) any {
-		if i < len(n.args) {
-			return c.evaluate(n.args[i], false)
-		}
+func (c *evalContext) function(n *node, def *callDef) any {
+	fn, ok := c.lookupFunction(n)
+	if !ok {
 		return nil
 	}
-	plan := &ActionPlan{}
-	switch n.name {
-	case "Action":
-		list, _ := arg(0).([]any)
-		for _, item := range list {
-			if nested, ok := item.(*ActionPlan); ok {
-				plan.Steps = append(plan.Steps, nested.Steps...)
-			}
-		}
-	case "ToAssistant":
-		plan.Steps = []ActionStep{{Type: "continue_conversation", Message: stringOrEmpty(arg(0)), Context: orNull(arg(1))}}
-	case "OpenUrl":
-		plan.Steps = []ActionStep{{Type: "open_url", URL: stringOrEmpty(arg(0))}}
-	case "Run":
-		if len(n.args) > 0 && n.args[0].k == kRuntimeRef {
-			plan.Steps = []ActionStep{{Type: "run", StatementID: n.args[0].name, RefType: n.args[0].refType}}
-		}
-	case "Set":
-		if len(n.args) >= 2 && n.args[0].k == kStateRef {
-			plan.Steps = []ActionStep{{Type: "set", Target: n.args[0].name, value: n.args[1]}}
-		}
-	case "Reset":
-		var targets []string
-		for _, a := range n.args {
-			if a.k == kStateRef {
-				targets = append(targets, a.name)
-			}
-		}
-		if len(targets) > 0 {
-			plan.Steps = []ActionStep{{Type: "reset", Targets: targets}}
-		}
+	evalCtx := c.withFaults()
+	beforeFailures := evalCtx.faults.failures
+	beforeReported := evalCtx.faults.reported
+	raw := evalCtx.callArgs(n, def)
+	if evalCtx.propagateFailure(n.name, beforeFailures, beforeReported) {
+		return nil
 	}
-	return plan
+	return evalCtx.invokeFunction(n, def, fn, raw)
 }
 
-func substituteRef(n *node, name string, value *node) *node {
-	return substituteShared(n, name, value, map[*node]*node{})
+func substituteRef(lib *Library, n *node, name string, value *node) *node {
+	return substituteShared(lib, n, name, value, map[*node]*node{})
 }
 
-func substituteShared(n *node, name string, value *node, done map[*node]*node) (result *node) {
+func substituteShared(lib *Library, n *node, name string, value *node, done map[*node]*node) (result *node) {
 	if n == nil {
 		return nil
 	}
@@ -386,21 +646,40 @@ func substituteShared(n *node, name string, value *node, done map[*node]*node) (
 		return previous
 	}
 	defer func() { done[n] = result }()
-	out := *n
-	sub := func(child *node) *node { return substituteShared(child, name, value, done) }
-	subAll := func(list []*node) []*node {
-		next := make([]*node, len(list))
+	sub := func(child *node) *node { return substituteShared(lib, child, name, value, done) }
+	subAll := func(list []*node) ([]*node, bool) {
+		var next []*node
 		for i, item := range list {
-			next[i] = sub(item)
+			replaced := sub(item)
+			if replaced != item && next == nil {
+				next = make([]*node, len(list))
+				copy(next[:i], list[:i])
+			}
+			if next != nil {
+				next[i] = replaced
+			}
 		}
-		return next
+		if next == nil {
+			return list, false
+		}
+		return next, true
 	}
-	subEntries := func(list []objEntry) []objEntry {
-		next := make([]objEntry, len(list))
+	subEntries := func(list []objEntry) ([]objEntry, bool) {
+		var next []objEntry
 		for i, entry := range list {
-			next[i] = objEntry{entry.key, sub(entry.value)}
+			replaced := sub(entry.value)
+			if replaced != entry.value && next == nil {
+				next = make([]objEntry, len(list))
+				copy(next[:i], list[:i])
+			}
+			if next != nil {
+				next[i] = objEntry{entry.key, replaced}
+			}
 		}
-		return next
+		if next == nil {
+			return list, false
+		}
+		return next, true
 	}
 	switch n.k {
 	case kRef:
@@ -410,51 +689,115 @@ func substituteShared(n *node, name string, value *node, done map[*node]*node) (
 		return n
 	case kMember:
 		object := sub(n.a)
-		if object.k == kObj {
+		if object != nil && object.k == kObj {
 			if at := entryIndex(object.entries, n.name); at >= 0 {
 				return object.entries[at].value
 			}
 		}
+		if object == n.a {
+			return n
+		}
+		out := *n
 		out.a = object
+		return &out
 	case kIndex, kBinOp:
-		out.a, out.b = sub(n.a), sub(n.b)
-	case kUnaryOp, kAssign:
-		out.a = sub(n.a)
+		a, b := sub(n.a), sub(n.b)
+		if a == n.a && b == n.b {
+			return n
+		}
+		out := *n
+		out.a, out.b = a, b
+		return &out
+	case kUnaryOp, kAssign, kNamedArg:
+		a := sub(n.a)
+		if a == n.a {
+			return n
+		}
+		out := *n
+		out.a = a
+		return &out
 	case kTernary:
-		out.a, out.b, out.c = sub(n.a), sub(n.b), sub(n.c)
+		a, b, c := sub(n.a), sub(n.b), sub(n.c)
+		if a == n.a && b == n.b && c == n.c {
+			return n
+		}
+		out := *n
+		out.a, out.b, out.c = a, b, c
+		return &out
 	case kArr:
-		out.args = subAll(n.args)
+		args, changed := subAll(n.args)
+		if !changed {
+			return n
+		}
+		out := *n
+		out.args = args
+		return &out
 	case kObj:
-		out.entries = subEntries(n.entries)
+		entries, changed := subEntries(n.entries)
+		if !changed {
+			return n
+		}
+		out := *n
+		out.entries = entries
+		return &out
 	case kComp:
-		if n.name == "Each" && len(n.args) >= 3 && (n.args[1].k == kRef && n.args[1].name == name || n.args[1].k == kStr && n.args[1].str == name) {
-			out.args = append([]*node{sub(n.args[0])}, n.args[1:]...)
+		if (n.name == "Each" || lib.isWhereCall(n.name)) && len(n.args) >= 3 && eachVarName(n.args[1]) == name {
+			next0 := sub(n.args[0])
+			if next0 == n.args[0] {
+				return n
+			}
+			out := *n
+			out.args = append([]*node{next0}, n.args[1:]...)
 			return &out
 		}
-		out.args = subAll(n.args)
+		args, argsChanged := subAll(n.args)
+		mapped, mapChanged := n.mapped, false
 		if n.hasMap {
-			out.mapped = subEntries(n.mapped)
+			mapped, mapChanged = subEntries(n.mapped)
 		}
+		if !argsChanged && !mapChanged {
+			return n
+		}
+		out := *n
+		out.args = args
+		if n.hasMap {
+			out.mapped = mapped
+		}
+		return &out
 	default:
 		return n
 	}
-	return &out
 }
 
 func plainData(value any) bool {
+	work := 0
+	return plainDataBounded(value, 0, &work)
+}
+
+func plainDataBounded(value any, depth int, work *int) bool {
+	if depth > maxPlainDataDepth {
+		return false
+	}
+	*work++
+	if *work > maxPlainDataWork {
+		return false
+	}
 	switch v := value.(type) {
 	case nil, string, float64, bool:
 		return true
 	case []any:
 		for _, item := range v {
-			if !plainData(item) {
+			if !plainDataBounded(item, depth+1, work) {
 				return false
 			}
 		}
 		return true
 	case *Object:
+		if v == nil {
+			return true
+		}
 		for _, key := range v.Keys {
-			if !plainData(v.Values[key]) {
+			if !plainDataBounded(v.Values[key], depth+1, work) {
 				return false
 			}
 		}
@@ -463,21 +806,112 @@ func plainData(value any) bool {
 	return false
 }
 
+func (c *evalContext) where(n *node) any {
+	evalCtx := c.withFaults()
+	if len(n.args) < 3 {
+		detail := fmt.Sprintf("requires 3 arguments (list, varName, predicate), got %d", len(n.args))
+		evalCtx.reportError(fmt.Sprintf("@%s %s", n.name, detail))
+		evalCtx.recordFailure()
+		evalCtx.recordCallFailure(CallFailureMissingRequired, n.name, "", detail)
+		return nil
+	}
+	if len(n.args) > 3 {
+		detail := fmt.Sprintf("expects 3 arguments (list, varName, predicate), got %d", len(n.args))
+		evalCtx.reportError(fmt.Sprintf("@%s %s", n.name, detail))
+		evalCtx.recordFailure()
+		evalCtx.recordCallFailure(CallFailureTypeMismatch, n.name, "", detail)
+		return nil
+	}
+	name := eachVarName(n.args[1])
+	if !isValidWhereVarName(name) {
+		detail := "varName must be a valid identifier"
+		evalCtx.reportError(fmt.Sprintf("@%s %s", n.name, detail))
+		evalCtx.recordFailure()
+		evalCtx.recordCallFailure(CallFailureTypeMismatch, n.name, "/varName", detail)
+		return nil
+	}
+	beforeFailures := evalCtx.faults.failures
+	beforeReported := evalCtx.faults.reported
+	beforeHard := evalCtx.faults.hard()
+	rawList := evalCtx.evaluate(n.args[0], false)
+	if evalCtx.propagateFailure(n.name, beforeFailures, beforeReported) {
+		return nil
+	}
+	if evalCtx.faults.hard() > beforeHard {
+		evalCtx.recordFailure()
+		return nil
+	}
+	if isNullish(rawList) {
+		return []any{}
+	}
+	list, ok := rawList.([]any)
+	if !ok {
+		detail := fmt.Sprintf("expects an array, got %s", valueKind(rawList))
+		evalCtx.reportError(fmt.Sprintf("@%s %s", n.name, detail))
+		evalCtx.recordFailure()
+		evalCtx.recordCallFailure(CallFailureTypeMismatch, n.name, "/list", detail)
+		return nil
+	}
+	if len(list) > maxWhereItems {
+		detail := fmt.Sprintf("more than %d items", maxWhereItems)
+		evalCtx.reportError(fmt.Sprintf("@%s %s", n.name, detail))
+		evalCtx.recordFailure()
+		evalCtx.recordCallFailure(CallFailureEvalError, n.name, "/list", detail)
+		return nil
+	}
+	out := []any{}
+	for _, item := range list {
+		if evalCtx.budget != nil && *evalCtx.budget <= 0 {
+			detail := "predicate exceeded evaluation budget"
+			evalCtx.reportError(fmt.Sprintf("@%s %s", n.name, detail))
+			evalCtx.recordAbort()
+			evalCtx.recordCallFailure(CallFailureEvalError, n.name, "/predicate", detail)
+			return nil
+		}
+		child := evalCtx.withLocal(name, item)
+		beforeIterFailures := child.faults.failures
+		beforeIterReported := child.faults.reported
+		beforeIterHard := child.faults.hard()
+		beforeIterCallFailures := len(child.faults.callFailures)
+		beforeIterAborted := child.faults.aborted
+		predVal := child.evaluate(n.args[2], false)
+		if child.faults.failures > beforeIterFailures || child.faults.hard() > beforeIterHard {
+			detail := "predicate failed"
+			if child.faults.aborted > beforeIterAborted {
+				detail = "predicate exceeded evaluation budget"
+			}
+			if child.faults.reported == beforeIterReported {
+				evalCtx.reportError(fmt.Sprintf("@%s failed while evaluating predicate", n.name))
+			}
+			if len(child.faults.callFailures) == beforeIterCallFailures {
+				evalCtx.recordCallFailure(CallFailureEvalError, n.name, "/predicate", detail)
+			}
+			evalCtx.recordFailure()
+			return nil
+		}
+		if truthy(predVal) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 func (c *evalContext) each(args []*node, withSchema bool) any {
 	if len(args) < 3 {
 		return []any{}
 	}
-	list, ok := c.evaluate(args[0], false).([]any)
+	evalCtx := c.withFaults()
+	beforeFailures := evalCtx.faults.failures
+	beforeReported := evalCtx.faults.reported
+	rawList := evalCtx.evaluate(args[0], false)
+	if evalCtx.propagateFailure("Each", beforeFailures, beforeReported) {
+		return nil
+	}
+	list, ok := rawList.([]any)
 	if !ok {
 		return []any{}
 	}
-	name := ""
-	switch args[1].k {
-	case kRef:
-		name = args[1].name
-	case kStr:
-		name = args[1].str
-	}
+	name := eachVarName(args[1])
 	if name == "" {
 		return []any{}
 	}
@@ -485,15 +919,9 @@ func (c *evalContext) each(args []*node, withSchema bool) any {
 	for i, item := range list {
 		template := args[2]
 		if plainData(item) {
-			template = substituteRef(template, name, literalNode(item))
+			template = substituteRef(c.lib, template, name, literalNode(item))
 		}
-		child := *c
-		child.resolveRef = func(ref string) any {
-			if ref == name {
-				return item
-			}
-			return c.resolveRef(ref)
-		}
+		child := evalCtx.withLocal(name, item)
 		result := child.evaluate(template, withSchema)
 		if el, ok := result.(*Element); ok && withSchema {
 			result = child.element(el, true)
@@ -507,19 +935,33 @@ func (c *evalContext) element(el *Element, inline bool) *Element {
 	if !el.dynamic {
 		return el
 	}
-	out := &Element{Type: el.Type, StatementID: el.StatementID, Props: NewObject(), dynamic: true}
+	out := &Element{Type: el.Type, StatementID: el.StatementID, Props: NewObject(), dynamic: true, formSite: el.formSite}
 	ctx := c
-	if !inline {
+	if !inline || el.StatementID != "" {
 		scoped := *c
 		ctx = &scoped
 	}
+	if el.StatementID != "" {
+		ctx.statement = el.StatementID
+	}
 	for _, key := range el.Props.Keys {
 		if !inline {
-			ctx.report = func(message string) {
-				if c.errors != nil {
-					*c.errors = append(*c.errors, Error{Source: "runtime", Code: "runtime-error", Component: el.Type, StatementID: el.StatementID,
-						Message: fmt.Sprintf("Evaluating prop %q on %s failed: %s", key, el.Type, message)})
+			ctx.report = func(code, severity, message string) {
+				prefix := fmt.Sprintf("Evaluating prop %q on %s failed: ", key, el.Type)
+				path := ""
+				if severity == "warning" {
+					prefix = fmt.Sprintf("Evaluating prop %q on %s: ", key, el.Type)
+					path = "/" + key
 				}
+				c.appendError(Error{
+					Source:      "runtime",
+					Code:        code,
+					Component:   el.Type,
+					Path:        path,
+					StatementID: el.StatementID,
+					Severity:    severity,
+					Message:     prefix + message,
+				})
 			}
 		}
 		out.Props.Set(key, ctx.prop(el.Props.Values[key], c.lib.bindable[el.Type][key], inline))
@@ -582,7 +1024,7 @@ const evaluationBudget = 2_000_000
 
 func (p *Program) context(state StateReader, errors *[]Error) *evalContext {
 	budget := evaluationBudget
-	ctx := &evalContext{lib: p.lib, errors: errors, budget: &budget}
+	ctx := &evalContext{lib: p.lib, errors: errors, budget: &budget, noSubmit: !p.hasSubmit, faults: &evalFaults{}}
 	ctx.getState = func(name string) any {
 		if state != nil {
 			if value, ok := state(name); ok {
@@ -610,7 +1052,97 @@ func (p *Program) context(state StateReader, errors *[]Error) *evalContext {
 	return ctx
 }
 
-func (p *Program) Evaluate(state StateReader) (root *Element, errors []Error) {
+type sliceVisitKey struct {
+	ptr uintptr
+	len int
+}
+
+const (
+	visitActive uint8 = 1
+	visitDone   uint8 = 2
+)
+
+func containsNonFinite(value any) bool {
+	switch v := value.(type) {
+	case float64:
+		return !isFiniteNumber(v)
+	case []any:
+		if len(v) == 0 {
+			return false
+		}
+	case *Object:
+		if v == nil || len(v.Keys) == 0 {
+			return false
+		}
+	default:
+		return false
+	}
+	seenObj := map[*Object]uint8{}
+	seenSlice := map[sliceVisitKey]uint8{}
+	work := 0
+	var walk func(any, int) bool
+	walk = func(cur any, depth int) bool {
+		if depth > maxNonFiniteDepth {
+			return true
+		}
+		work++
+		if work > maxNonFiniteWork {
+			return true
+		}
+		switch v := cur.(type) {
+		case float64:
+			return !isFiniteNumber(v)
+		case []any:
+			if len(v) == 0 {
+				return false
+			}
+			key := sliceVisitKey{ptr: reflect.ValueOf(v).Pointer(), len: len(v)}
+			switch seenSlice[key] {
+			case visitActive:
+				return true
+			case visitDone:
+				return false
+			}
+			seenSlice[key] = visitActive
+			for _, item := range v {
+				if walk(item, depth+1) {
+					return true
+				}
+			}
+			seenSlice[key] = visitDone
+		case *Object:
+			if v == nil || len(v.Keys) == 0 {
+				return false
+			}
+			switch seenObj[v] {
+			case visitActive:
+				return true
+			case visitDone:
+				return false
+			}
+			seenObj[v] = visitActive
+			for _, key := range v.Keys {
+				if walk(v.Values[key], depth+1) {
+					return true
+				}
+			}
+			seenObj[v] = visitDone
+		}
+		return false
+	}
+	return walk(value, 0)
+}
+
+func (p *Program) Evaluate(state StateReader) (*Element, []Error) {
+	root, errors, _ := p.evaluate(state, false)
+	return root, errors
+}
+
+func (p *Program) EvaluateWithDiagnostics(state StateReader) (*Element, []Error, []CallFailure) {
+	return p.evaluate(state, true)
+}
+
+func (p *Program) evaluate(state StateReader, collectCallFailures bool) (root *Element, errors []Error, callFailures []CallFailure) {
 	defer func() {
 		if recover() != nil {
 			root = nil
@@ -618,6 +1150,7 @@ func (p *Program) Evaluate(state StateReader) (root *Element, errors []Error) {
 		}
 	}()
 	ctx := p.context(state, &errors)
+	ctx.faults.collectCallFailures = collectCallFailures
 	root = p.Root
 	if root == nil && p.rootExpr != nil {
 		root, _ = ctx.evaluate(p.rootExpr, true).(*Element)
@@ -626,30 +1159,45 @@ func (p *Program) Evaluate(state StateReader) (root *Element, errors []Error) {
 		}
 	}
 	if root == nil {
-		return nil, errors
+		return nil, errors, ctx.faults.callFailures
 	}
-	return ctx.element(root, false), errors
+	return ctx.element(root, false), errors, ctx.faults.callFailures
 }
 
-func (p *Program) EvaluateExpression(step ActionStep, state StateReader) (value any) {
+func (p *Program) evaluateExpression(step ActionStep, state StateReader) (value any, ok bool) {
 	defer func() {
 		if recover() != nil {
 			value = nil
+			ok = false
 		}
 	}()
 	context := p.context(state, nil)
 	context.acting = true
-	return orNull(context.evaluate(step.value, false))
+	context.locals = step.locals
+	value = orNull(context.evaluate(step.value, false))
+	if context.faults.hard() > 0 || containsNonFinite(value) {
+		return nil, false
+	}
+	return value, true
 }
 
-func (p *Program) assigned(binding *Binding, value any, state StateReader) (next any) {
+func (p *Program) EvaluateExpression(step ActionStep, state StateReader) any {
+	value, _ := p.evaluateExpression(step, state)
+	return value
+}
+
+func (p *Program) assigned(binding *Binding, value any, state StateReader) (next any, ok bool) {
 	defer func() {
 		if recover() != nil {
-			next = value
+			next = nil
+			ok = false
 		}
 	}()
 	if binding.expr == nil {
-		return value
+		if containsNonFinite(value) {
+			return nil, false
+		}
+		return value, true
 	}
 	context := p.context(func(name string) (any, bool) {
 		if name == "$value" {
@@ -658,32 +1206,20 @@ func (p *Program) assigned(binding *Binding, value any, state StateReader) (next
 		return state(name)
 	}, nil)
 	context.acting = true
-	return orNull(context.evaluate(binding.expr, false))
+	context.locals = binding.locals
+	next = orNull(context.evaluate(binding.expr, false))
+	if context.faults.hard() > 0 || containsNonFinite(next) {
+		return nil, false
+	}
+	return next, true
 }
 
-func resolveField(object any, path string) any {
-	if path == "" || isNullish(object) {
+func resolveFieldPath(object any, path FieldPath) any {
+	value, found, reason := path.Read(object)
+	if !found || reason != "" {
 		return nil
 	}
-	current := object
-	for _, part := range strings.Split(path, ".") {
-		if isNullish(current) {
-			return nil
-		}
-		current = member(current, part)
-	}
-	return current
-}
-
-func elementwise(value any, fn func(float64) float64) any {
-	if list, ok := value.([]any); ok {
-		out := make([]any, len(list))
-		for i, item := range list {
-			out[i] = elementwise(item, fn)
-		}
-		return out
-	}
-	return fn(toNumber(value))
+	return orNull(value)
 }
 
 func sortsAsNumber(value any) bool {
@@ -719,25 +1255,6 @@ func builtinFunction(name string, args []any) any {
 			return orNull(list[len(list)-1])
 		}
 		return nil
-	case "Sum", "Avg", "Min", "Max":
-		if len(list) == 0 {
-			return 0.0
-		}
-		total := toNumber(list[0])
-		for _, item := range list[1:] {
-			switch name {
-			case "Min":
-				total = math.Min(total, toNumber(item))
-			case "Max":
-				total = math.Max(total, toNumber(item))
-			default:
-				total += toNumber(item)
-			}
-		}
-		if name == "Avg" {
-			return total / float64(len(list))
-		}
-		return total
 	case "Sort":
 		if !isList {
 			return arg(0)
@@ -745,11 +1262,9 @@ func builtinFunction(name string, args []any) any {
 		field := stringOrEmpty(arg(1))
 		desc := stringOrEmpty(arg(2)) == "desc"
 		out := append([]any{}, list...)
+		fieldPath := CompileFieldPath(field, 0, 0)
 		key := func(item any) any {
-			if field == "" {
-				return item
-			}
-			return resolveField(item, field)
+			return resolveFieldPath(item, fieldPath)
 		}
 		sort.SliceStable(out, func(i, j int) bool {
 			a, b := key(out[i]), key(out[j])
@@ -773,11 +1288,9 @@ func builtinFunction(name string, args []any) any {
 			op = toString(arg(2))
 		}
 		want := arg(3)
+		fieldPath := CompileFieldPath(field, 0, 0)
 		for _, item := range list {
-			value := item
-			if field != "" {
-				value = resolveField(item, field)
-			}
+			value := resolveFieldPath(item, fieldPath)
 			keep := false
 			switch op {
 			case "==":
@@ -800,15 +1313,6 @@ func builtinFunction(name string, args []any) any {
 			}
 		}
 		return out
-	case "Round":
-		factor := math.Pow(10, toNumber(arg(1)))
-		return elementwise(arg(0), func(n float64) float64 { return math.Floor(n*factor+0.5) / factor })
-	case "Abs":
-		return elementwise(arg(0), math.Abs)
-	case "Floor":
-		return elementwise(arg(0), math.Floor)
-	case "Ceil":
-		return elementwise(arg(0), math.Ceil)
 	}
 	return nil
 }

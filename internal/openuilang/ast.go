@@ -8,6 +8,8 @@ const (
 	kNum
 	kBool
 	kNull
+	kInvalid
+	kInvalidAction
 	kArr
 	kObj
 	kRef
@@ -20,11 +22,41 @@ const (
 	kMember
 	kIndex
 	kAssign
+	kNamedArg
+	kTemplateCall
+	kArgThunk
 )
 
 type objEntry struct {
 	key   string
 	value *node
+}
+
+type CallFailureKind string
+
+const (
+	CallFailureMissingRequired CallFailureKind = "missing-required"
+	CallFailureTypeMismatch    CallFailureKind = "type-mismatch"
+	CallFailureEvalError       CallFailureKind = "eval-error"
+)
+
+type SafeDiagnostic interface {
+	SafeDetail() string
+}
+
+type CallFailure struct {
+	Kind        CallFailureKind
+	Function    string
+	Path        string
+	StatementID string
+	Detail      string
+}
+
+type templateArgCtx struct {
+	visiting  map[string]bool
+	scoped    map[string]bool
+	statement string
+	partial   bool
 }
 
 type node struct {
@@ -40,6 +72,9 @@ type node struct {
 	fn        bool
 	refType   string
 	statement string
+	formSite  int
+	failure   *CallFailure
+	tplCtx    *templateArgCtx
 	a, b, c   *node
 }
 

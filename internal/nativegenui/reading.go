@@ -35,6 +35,10 @@ type Reading struct {
 	LoadImage                    func(src string) (ui.ImageSource, error)
 	images                       sync.Map
 	problems                     map[string]string
+	problemMeta                  map[string]problemEntry
+	problemSeq                   uint64
+	resetSeq                     map[string]uint64
+	scopeValidateSeq             map[string]uint64
 	drawingProblems              map[string]string
 	presses                      []press
 	changed                      bool
@@ -147,7 +151,11 @@ func (r *Reading) setSurface(s *Surface) {
 		return
 	}
 	if r.slots != nil {
+		reconciled := r.reconcileProblems()
 		r.syncSlots()
+		if reconciled {
+			r.bumpProblems()
+		}
 		r.bumpNotices()
 	}
 	r.bumpRev()
@@ -234,7 +242,10 @@ type componentState struct {
 	now                func() time.Time
 	editing, started   bool
 	running, flipped   bool
+	resetSeq           uint64
+	validateSeq        uint64
 	timer              timerState
+	textMount          *textFieldMount
 
 	tabSig      *ui.Signal[int]
 	expandedSig *ui.Signal[bool]
@@ -245,7 +256,6 @@ type componentState struct {
 	noteSig     *ui.Signal[string]
 	numSig      *ui.Signal[float64]
 	boolSig     *ui.Signal[bool]
-	dateSig     *ui.Signal[time.Time]
 	flippedSig  *ui.Signal[bool]
 	runningSig  *ui.Signal[bool]
 }
@@ -274,6 +284,8 @@ type readingSnapshot struct {
 	touched       map[string]bool
 	invalidations map[string]string
 	problems      map[string]string
+	problemMeta   map[string]problemEntry
+	problemSeq    uint64
 	scrollX       float32
 	scrollY       float32
 	states        map[string]componentSnapshot
@@ -287,6 +299,8 @@ func (r *Reading) snapshotCommitted() *readingSnapshot {
 		touched:       maps.Clone(r.touched),
 		invalidations: maps.Clone(r.invalidations),
 		problems:      maps.Clone(r.problems),
+		problemMeta:   maps.Clone(r.problemMeta),
+		problemSeq:    r.problemSeq,
 	}
 	if r.scroll != nil {
 		snap.scrollX, snap.scrollY = r.scroll.X(), r.scroll.Y()
@@ -322,6 +336,10 @@ func (r *Reading) restoreCommitted(snap *readingSnapshot) {
 		r.touched = map[string]bool{}
 		r.invalidations = map[string]string{}
 		r.problems = map[string]string{}
+		r.problemMeta = nil
+		r.problemSeq = 0
+		r.resetSeq = nil
+		r.scopeValidateSeq = nil
 		r.states = map[string]*componentState{}
 		r.slots = nil
 		r.rootKeys = nil
@@ -347,6 +365,10 @@ func (r *Reading) restoreCommitted(snap *readingSnapshot) {
 	if r.problems == nil {
 		r.problems = map[string]string{}
 	}
+	r.problemMeta = maps.Clone(snap.problemMeta)
+	r.problemSeq = snap.problemSeq
+	r.resetSeq = nil
+	r.scopeValidateSeq = nil
 	if r.surface.Session != nil && restoredSession != nil {
 		r.surface.Session = restoredSession
 		r.surface.refresh()
@@ -431,7 +453,7 @@ func (r *Reading) handoff(s *Surface) (hadEdits, retained, invalidated bool) {
 	}
 	hadEdits, retained, invalidated = s.adoptSession(r.session, r.touched, r.invalidations, true)
 	r.session, r.created = s.Session, s.created
-	r.problems, r.presses, r.changed = map[string]string{}, nil, false
+	r.problems, r.problemMeta, r.problemSeq, r.presses, r.changed = map[string]string{}, nil, 0, nil, false
 	r.setSurface(s)
 	return hadEdits, retained, invalidated
 }
@@ -457,7 +479,9 @@ func (r *Reading) Load(s *Surface) {
 		r.loads++
 	}
 	r.images.Clear()
-	r.problems, r.presses, r.changed = map[string]string{}, nil, false
+	r.problems, r.problemMeta, r.problemSeq, r.presses, r.changed = map[string]string{}, nil, 0, nil, false
+	r.resetSeq = nil
+	r.scopeValidateSeq = nil
 	if r.touched == nil {
 		r.touched = map[string]bool{}
 	}
@@ -467,9 +491,11 @@ func (r *Reading) Load(s *Surface) {
 	for _, state := range r.states {
 		state.text, state.shown, state.note, state.number, state.date = "", "", "", 0, time.Time{}
 		state.editing, state.started, state.running, state.flipped = false, false, false, false
-		state.textSig, state.noteSig, state.numSig, state.boolSig, state.dateSig = nil, nil, nil, nil, nil
+		state.resetSeq, state.validateSeq = 0, 0
+		state.textSig, state.noteSig, state.numSig, state.boolSig = nil, nil, nil, nil
 		state.flippedSig, state.runningSig = nil, nil
 		state.timer = timerState{}
+		state.textMount = nil
 	}
 	if r.states == nil {
 		r.states = map[string]*componentState{}

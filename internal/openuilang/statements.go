@@ -1,8 +1,13 @@
 package openuilang
 
+import "fmt"
+
 type rawStatement struct {
 	id         string
 	idKind     tokenKind
+	isTemplate bool
+	params     []string
+	paramErr   string
 	tokens     []token
 	start, end int
 }
@@ -53,7 +58,46 @@ var (
 	closer = map[byte]byte{'(': ')', '[': ']', '{': '}'}
 )
 
+func parseTemplateParams(name string, toks []token) ([]string, string) {
+	if len(toks) == 0 {
+		return nil, ""
+	}
+	var params []string
+	seen := map[string]bool{}
+	expectParam := true
+	for i, tok := range toks {
+		if expectParam {
+			if tok.t != tIdent && tok.t != tType {
+				return nil, fmt.Sprintf("invalid parameter %s in template %q: expected identifier", tokenDisplay(tok), name)
+			}
+			if seen[tok.s] {
+				return nil, fmt.Sprintf("duplicate parameter %q in template %q", tok.s, name)
+			}
+			seen[tok.s] = true
+			params = append(params, tok.s)
+			expectParam = false
+		} else {
+			if tok.t != tComma {
+				return nil, fmt.Sprintf("expected ',' between parameters in template %q, got %s", name, tokenDisplay(tok))
+			}
+			if i == len(toks)-1 {
+				return nil, fmt.Sprintf("expected parameter name after ',' in template %q", name)
+			}
+			expectParam = true
+		}
+	}
+	return params, ""
+}
+
 func splitStatements(tokens []token) []rawStatement {
+	return splitStatementsAllWith(tokens, false, true)
+}
+
+func splitStatementsAll(tokens []token, includeEmpty bool) []rawStatement {
+	return splitStatementsAllWith(tokens, includeEmpty, true)
+}
+
+func splitStatementsAllWith(tokens []token, includeEmpty, allowTemplates bool) []rawStatement {
 	var out []rawStatement
 	pos := 0
 	skipLine := func() {
@@ -74,11 +118,27 @@ func splitStatements(tokens []token) []rawStatement {
 			continue
 		}
 		pos++
-		if pos >= len(tokens) || tokens[pos].t != tEquals {
+		isTemplate := false
+		var params []string
+		paramErr := ""
+		if pos < len(tokens) && tokens[pos].t == tEquals {
+			pos++
+		} else if allowTemplates && (head.t == tIdent || head.t == tType) && pos < len(tokens) && tokens[pos].t == tLParen {
+			scan := pos + 1
+			for scan < len(tokens) && tokens[scan].t != tRParen && tokens[scan].t != tLParen && tokens[scan].t != tNewline && tokens[scan].t != tEOF {
+				scan++
+			}
+			if scan >= len(tokens) || tokens[scan].t != tRParen || scan+1 >= len(tokens) || tokens[scan+1].t != tEquals {
+				skipLine()
+				continue
+			}
+			isTemplate = true
+			params, paramErr = parseTemplateParams(head.s, tokens[pos+1:scan])
+			pos = scan + 2
+		} else {
 			skipLine()
 			continue
 		}
-		pos++
 		var expr []token
 		depth, ternary := 0, 0
 		for pos < len(tokens) && tokens[pos].t != tEOF {
@@ -111,12 +171,21 @@ func splitStatements(tokens []token) []rawStatement {
 			expr = append(expr, tokens[pos])
 			pos++
 		}
-		if len(expr) > 0 {
+		if len(expr) > 0 || (includeEmpty && head.t == tStateVar) {
 			end := -1
 			if pos < len(tokens) {
 				end = tokens[pos].start
 			}
-			out = append(out, rawStatement{id: head.s, idKind: head.t, tokens: expr, start: head.start, end: end})
+			out = append(out, rawStatement{
+				id:         head.s,
+				idKind:     head.t,
+				isTemplate: isTemplate,
+				params:     params,
+				paramErr:   paramErr,
+				tokens:     expr,
+				start:      head.start,
+				end:        end,
+			})
 		}
 	}
 	return out

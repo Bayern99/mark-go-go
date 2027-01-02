@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf16"
 
 	"github.com/Bayern99/mark-go-go/internal/openuilang"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 type function func(a arguments) (any, error)
@@ -73,9 +73,12 @@ var listFunctions = map[string]function{
 		return append(append(make([]any, 0, len(list)+len(more)), list...), more...), tooMany(len(list) + len(more))
 	},
 	"Remove": func(a arguments) (any, error) {
+		matchPath := compilePath(a.text("field", ""))
+		want := a.any("value")
 		out := []any{}
 		for _, item := range a.list("list") {
-			if !same(read(item, a.text("field", "")), a.any("value")) {
+			current, exists, reason := matchPath.read(item)
+			if !(reason == "" && exists && same(current, want)) {
 				out = append(out, item)
 			}
 		}
@@ -96,12 +99,29 @@ var listFunctions = map[string]function{
 		return out, nil
 	},
 	"Update": func(a arguments) (any, error) {
-		out := []any{}
-		for _, item := range a.list("list") {
-			if _, ok := item.(*openuilang.Object); ok && same(read(item, a.text("field", "")), a.any("value")) {
-				item = withField(item, a.text("setField", ""), a.any("setValue"))
+		list := a.list("list")
+		matchPath := compilePath(a.text("field", ""))
+		targetPath := compilePath(a.text("setField", ""))
+		want := a.any("value")
+		setValue := a.any("setValue")
+		issues := newIssues("Update")
+		out := make([]any, 0, len(list))
+		for i, item := range list {
+			if obj, ok := item.(*openuilang.Object); ok && obj != nil {
+				current, exists, reason := matchPath.read(obj)
+				if reason == "" && exists && same(current, want) {
+					updated, setReason := setObjectField(obj, targetPath, setValue)
+					if setReason != "" {
+						issues.add(targetPath.raw, setReason, i, valueKind(obj))
+						continue
+					}
+					item = updated
+				}
 			}
 			out = append(out, item)
+		}
+		if err := issues.err(); err != nil {
+			return nil, err
 		}
 		return out, nil
 	},
@@ -131,8 +151,11 @@ var listFunctions = map[string]function{
 		return false, nil
 	},
 	"Find": func(a arguments) (any, error) {
+		matchPath := compilePath(a.text("field", ""))
+		want := a.any("value")
 		for _, item := range a.list("list") {
-			if same(read(item, a.text("field", "")), a.any("value")) {
+			current, exists, reason := matchPath.read(item)
+			if reason == "" && exists && same(current, want) {
 				return item, nil
 			}
 		}
@@ -156,9 +179,7 @@ var listFunctions = map[string]function{
 	},
 	"Slice": func(a arguments) (any, error) {
 		if whole, ok := a.any("list").(string); ok {
-			units := utf16.Encode([]rune(whole))
-			from, to := span(len(units), a.number("start"), a.any("end"))
-			return string(utf16.Decode(units[from:to])), nil
+			return sliceText(whole, a.number("start"), a.any("end")), nil
 		}
 		list := a.list("list")
 		from, to := span(len(list), a.number("start"), a.any("end"))
@@ -295,113 +316,83 @@ var units = map[string]struct {
 }
 
 var numberFunctions = map[string]function{
-	"Pow": func(a arguments) (any, error) { return finite(math.Pow(a.number("base"), a.number("exponent"))) },
+	"Pow": func(a arguments) (any, error) {
+		return finiteZero(math.Pow(a.number("base"), a.number("exponent")))
+	},
 	"Sqrt": func(a arguments) (any, error) {
 		if a.number("number") < 0 {
 			return nil, nil
 		}
-		return finite(math.Sqrt(a.number("number")))
+		return finiteZero(math.Sqrt(a.number("number")))
 	},
 	"Clamp": func(a arguments) (any, error) {
 		low, high := min(a.number("min"), a.number("max")), max(a.number("min"), a.number("max"))
-		return finite(min(max(a.number("number"), low), high))
+		return finiteZero(min(max(a.number("number"), low), high))
 	},
 	"Percent": func(a arguments) (any, error) {
-		if a.number("total") == 0 {
-			return 0.0, nil
-		}
-		return finite(a.number("part") / a.number("total") * 100)
+		return percentValue(a.number("part"), a.number("total"))
 	},
 	"Lerp": func(a arguments) (any, error) {
-		return finite(a.number("a") + (a.number("b")-a.number("a"))*a.number("t"))
+		return lerpValue(a.number("a"), a.number("b"), a.number("t"))
 	},
 	"Allocate": func(a arguments) (any, error) {
-		weights := a.list("weights")
-		sum := 0.0
-		for _, weight := range weights {
-			value, numeric := weight.(float64)
-			if !numeric || value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
-				return nil, errors.New("weights must be zero or more")
-			}
-			sum += value
-		}
-		if len(weights) == 0 {
-			return nil, errors.New("weights must be zero or more")
-		}
-		out := make([]any, len(weights))
-		if sum == 0 {
-			for i := range out {
-				out[i] = 0.0
-			}
-			return out, nil
-		}
-		places := 2.0
-		if a.has("decimals") {
-			places = a.number("decimals")
-		}
-		scale := math.Pow(10, min(6, max(0, math.Round(places))))
-		total := a.number("total")
-		parts := make([]float64, len(weights))
-		rest := make([]float64, len(weights))
-		order := make([]int, len(weights))
-		left := math.Round(math.Abs(total) * scale)
-		all := left
-		for i, weight := range weights {
-			exact := all * weight.(float64) / sum
-			parts[i], order[i] = math.Floor(exact), i
-			rest[i] = exact - parts[i]
-			left -= parts[i]
-		}
-		sort.SliceStable(order, func(i, j int) bool { return rest[order[i]] > rest[order[j]] })
-		for _, i := range order {
-			if left <= 0 {
-				break
-			}
-			parts[i]++
-			left--
-		}
-		for i, part := range parts {
-			if total < 0 {
-				part = -part
-			}
-			out[i] = part/scale + 0
-		}
-		return out, nil
+		return allocateValues(a.number("total"), a.list("weights"), a.has("decimals"), a.number("decimals"))
 	},
 	"Payment": func(a arguments) (any, error) {
-		periods, rate := a.number("periods"), a.number("rate")/100
-		if !(periods > 0) {
-			return nil, errors.New("periods must be positive")
-		}
-		if rate == 0 {
-			return finite(a.number("principal") / periods)
-		}
-		return finite(a.number("principal") * rate / (1 - math.Pow(1+rate, -periods)))
+		return paymentValue(a.number("principal"), a.number("rate"), a.number("periods"))
 	},
 	"Convert": func(a arguments) (any, error) {
-		from, to := strings.ToLower(strings.TrimSpace(a.text("from", ""))), strings.ToLower(strings.TrimSpace(a.text("to", "")))
+		fromRaw, toRaw := strings.TrimSpace(a.text("from", "")), strings.TrimSpace(a.text("to", ""))
+		if len(fromRaw) > 16 || len(toRaw) > 16 {
+			return nil, errors.New("cannot convert between these units")
+		}
+		from, to := strings.ToLower(fromRaw), strings.ToLower(toRaw)
 		value := a.number("value")
-		if strings.Contains("cfk", from) && strings.Contains("cfk", to) && len(from) == 1 && len(to) == 1 {
+		if (from == "c" || from == "f" || from == "k") && (to == "c" || to == "f" || to == "k") {
+			if !isFinite(value) {
+				return nil, errors.New("result is not a finite number")
+			}
+			if from == to {
+				return finiteZero(value)
+			}
 			switch from {
 			case "f":
-				value = (value - 32) * 5 / 9
+				if math.Abs(value) > 1e307 {
+					value = (value - 32) / 9 * 5
+				} else {
+					value = (value - 32) * 5 / 9
+				}
 			case "k":
 				value -= 273.15
 			}
 			switch to {
 			case "f":
-				value = value*9/5 + 32
+				if math.Abs(value) > 1e307 {
+					value = value/5*9 + 32
+				} else {
+					value = value*9/5 + 32
+				}
 			case "k":
 				value += 273.15
 			}
-			return finite(value)
+			return finiteZero(value)
 		}
 		source, known := units[from]
 		target, also := units[to]
 		if !known || !also || source.kind != target.kind {
-			return nil, fmt.Errorf("cannot convert %s to %s", a.text("from", ""), a.text("to", ""))
+			return nil, errors.New("cannot convert between these units")
 		}
-		return finite(value * source.factor / target.factor)
+		if !isFinite(value) {
+			return nil, errors.New("result is not a finite number")
+		}
+		if from == to {
+			return finiteZero(value)
+		}
+		scaled := value * source.factor
+		if !isFinite(scaled) || (value != 0 && math.Abs(scaled) < 1e-300) {
+			return finiteZero(value * (source.factor / target.factor))
+		}
+		return finiteZero(scaled / target.factor)
 	},
 }
 
@@ -410,8 +401,8 @@ func digits(value float64, least, most int) string {
 	if most > least {
 		out = strings.TrimRight(out, "0")
 		whole, fraction, _ := strings.Cut(out, ".")
-		for len(fraction) < least {
-			fraction += "0"
+		if len(fraction) < least {
+			fraction += strings.Repeat("0", least-len(fraction))
 		}
 		out = whole
 		if fraction != "" {
@@ -419,38 +410,32 @@ func digits(value float64, least, most int) string {
 		}
 	}
 	whole, fraction, cut := strings.Cut(out, ".")
-	for i := len(whole) - 3; i > 0; i -= 3 {
-		whole = whole[:i] + "," + whole[i:]
+	if len(whole) <= 3 {
+		return out
+	}
+	var b strings.Builder
+	b.Grow(len(out) + (len(whole)-1)/3)
+	lead := len(whole) % 3
+	if lead == 0 {
+		lead = 3
+	}
+	b.WriteString(whole[:lead])
+	for i := lead; i < len(whole); i += 3 {
+		b.WriteByte(',')
+		b.WriteString(whole[i : i+3])
 	}
 	if cut {
-		whole += "." + fraction
+		b.WriteByte('.')
+		b.WriteString(fraction)
 	}
-	return whole
+	return b.String()
 }
 
-func signed(value float64, body string) string {
-	if value < 0 && strings.Trim(body, "0.,") != "" {
-		return "-" + body
+func formatSigned(value float64, prefix, num, suffix string) string {
+	if value < 0 && strings.Trim(num, "0.,") != "" {
+		return "-" + prefix + num + suffix
 	}
-	return body
-}
-
-var currencySymbols = map[string]string{
-	"USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "INR": "₹", "CNY": "CN¥", "KRW": "₩", "CAD": "CA$", "AUD": "A$",
-	"NZD": "NZ$", "MXN": "MX$", "BRL": "R$", "HKD": "HK$", "TWD": "NT$", "ILS": "₪", "VND": "₫", "PHP": "₱",
-}
-
-var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
-
-func currencySymbol(code string) string {
-	code = strings.ToUpper(code)
-	if !currencyCode.MatchString(code) {
-		code = "USD"
-	}
-	if symbol, ok := currencySymbols[code]; ok {
-		return symbol
-	}
-	return code + "\u00a0"
+	return prefix + num + suffix
 }
 
 func compactNumber(value float64, least, most int) (string, string) {
@@ -476,88 +461,145 @@ func compactNumber(value float64, least, most int) (string, string) {
 	return body, ""
 }
 
-var wordStart = regexp.MustCompile(`(^|[\s\-(/"])(\p{L})`)
-
 var textFunctions = map[string]function{
 	"Format": func(a arguments) (any, error) {
 		value := a.number("value")
-		if math.IsNaN(value) || math.IsInf(value, 0) {
+		if !isFinite(value) {
 			return nil, errors.New("value is not a finite number")
 		}
 		places := -1
 		if a.has("decimals") {
 			places = min(max(whole(a.number("decimals")), 0), 10)
 		}
-		bounds := func(most, least int) (int, int) {
-			if places < 0 {
-				return least, most
-			}
-			if least > 0 {
-				return places, places
-			}
-			return 0, places
-		}
 		switch a.text("kind", "number") {
 		case "currency":
-			least, most := bounds(2, 2)
-			return signed(value, currencySymbol(a.text("currency", "USD"))+digits(value, least, most)), nil
-		case "percent":
-			least, most := bounds(1, 0)
-			return signed(value, digits(value, least, most)) + "%", nil
-		case "compact":
-			least, most := bounds(1, 0)
-			body, suffix := compactNumber(value, least, most)
-			if a.has("currency") && a.text("currency", "") != "" {
-				body = currencySymbol(a.text("currency", "")) + body
+			meta, err := resolveCurrencyArg(a, true)
+			if err != nil {
+				return nil, err
 			}
-			return signed(value, body) + suffix, nil
+			scale := meta.scale
+			if places >= 0 {
+				scale = places
+			}
+			return formatSigned(value, meta.prefix, digits(value, scale, scale), ""), nil
+		case "percent":
+			most := 1
+			if places >= 0 {
+				most = places
+			}
+			return formatSigned(value, "", digits(value, 0, most), "%"), nil
+		case "compact":
+			most := 1
+			if places >= 0 {
+				most = places
+			}
+			meta, err := resolveCurrencyArg(a, false)
+			if err != nil {
+				return nil, err
+			}
+			num, suffix := compactNumber(value, 0, most)
+			return formatSigned(value, meta.prefix, num, suffix), nil
 		}
-		least, most := bounds(2, 0)
-		return signed(value, digits(value, least, most)), nil
+		most := 2
+		if places >= 0 {
+			most = places
+		}
+		return formatSigned(value, "", digits(value, 0, most), ""), nil
 	},
 	"Join": func(a arguments) (any, error) {
-		var parts []string
-		for _, item := range a.list("list") {
-			switch value := read(item, a.text("field", "")).(type) {
+		fieldPath := compilePath(a.text("field", ""))
+		sep := a.text("sep", ", ")
+		issues := newIssues("Join")
+		var out strings.Builder
+		seen := map[*openuilang.Object]bool{}
+		written := 0
+		appendSep := func(row int, kind string) bool {
+			if written == 0 || writeBounded(&out, sep, maxJoinBytes) {
+				return true
+			}
+			issues.add(fieldPath.raw, errOutputLimit, row, kind)
+			return false
+		}
+		appendScalar := func(row int, s, kind string) bool {
+			if !appendSep(row, kind) {
+				return false
+			}
+			if !writeBounded(&out, s, maxJoinBytes) {
+				issues.add(fieldPath.raw, errOutputLimit, row, kind)
+				return false
+			}
+			written++
+			return true
+		}
+		for i, item := range a.list("list") {
+			value, _, _ := fieldPath.read(item)
+			switch v := value.(type) {
 			case nil:
-			case []any, *openuilang.Object:
-				parts = append(parts, encoded(value))
+			case string:
+				if !appendScalar(i, v, "string") {
+					return nil, issues.err()
+				}
+			case bool:
+				if !appendScalar(i, strconv.FormatBool(v), "boolean") {
+					return nil, issues.err()
+				}
+			case float64:
+				if math.IsNaN(v) || math.IsInf(v, 0) {
+					issues.add(fieldPath.raw, "non-finite numeric value", i, "non-finite number")
+					continue
+				}
+				if !appendScalar(i, numeral(v), "number") {
+					return nil, issues.err()
+				}
+			case *openuilang.Object, []any:
+				if obj, ok := v.(*openuilang.Object); ok && obj == nil {
+					continue
+				}
+				kind := valueKind(v)
+				if !appendSep(i, kind) {
+					return nil, issues.err()
+				}
+				if reason := writeJSONStrict(&out, v, seen, 0, maxJoinBytes); reason != "" {
+					issues.add(fieldPath.raw, reason, i, kind)
+					if reason == errOutputLimit {
+						return nil, issues.err()
+					}
+					continue
+				}
+				written++
 			default:
-				parts = append(parts, text(value))
+				issues.add(fieldPath.raw, "unrepresentable value", i, valueKind(value))
 			}
 		}
-		return strings.Join(parts, a.text("sep", ", ")), nil
+		if err := issues.err(); err != nil {
+			return nil, err
+		}
+		return out.String(), nil
 	},
 	"Plural": func(a arguments) (any, error) {
 		count, word := a.number("n"), a.text("word", "")
+		if !isFinite(count) {
+			return nil, errors.New("n is not a finite number")
+		}
 		if math.Abs(count) != 1 {
 			word = a.text("plural", word+"s")
 		}
-		return signed(count, digits(count, 0, 2)) + " " + word, nil
+		return formatSigned(count, "", digits(count, 0, 2), " "+word), nil
 	},
 	"Pad": func(a arguments) (any, error) {
 		value := text(a.any("value"))
-		fill := a.text("char", "0")
-		if fill == "" {
-			fill = "0"
-		}
 		length := min(whole(a.number("length")), 1000)
-		units, padding := utf16.Encode([]rune(value)), utf16.Encode([]rune(fill))
-		var lead []uint16
-		for len(units)+len(lead) < length {
-			lead = append(lead, padding[len(lead)%len(padding)])
-		}
-		return string(utf16.Decode(append(lead, units...))), nil
+		return padText(value, a.text("char", "0"), length), nil
 	},
-	"Upper": func(a arguments) (any, error) { return strings.ToUpper(a.text("text", "")), nil },
-	"Lower": func(a arguments) (any, error) { return strings.ToLower(a.text("text", "")), nil },
-	"Trim":  func(a arguments) (any, error) { return strings.TrimFunc(a.text("text", ""), blank), nil },
+	"Upper": func(a arguments) (any, error) {
+		return cases.Upper(language.Und).String(a.text("text", "")), nil
+	},
+	"Lower": func(a arguments) (any, error) {
+		return cases.Lower(language.Und).String(a.text("text", "")), nil
+	},
+	"Trim": func(a arguments) (any, error) { return strings.TrimFunc(a.text("text", ""), blank), nil },
 	"Capitalize": func(a arguments) (any, error) {
-		return wordStart.ReplaceAllStringFunc(a.text("text", ""), func(match string) string {
-			runes := []rune(match)
-			runes[len(runes)-1] = unicode.ToUpper(runes[len(runes)-1])
-			return string(runes)
-		}), nil
+		return cases.Title(language.Und, cases.NoLower).String(a.text("text", "")), nil
 	},
 	"Split": func(a arguments) (any, error) {
 		out := []any{}
@@ -576,14 +618,14 @@ var textFunctions = map[string]function{
 	},
 	"Duration": func(a arguments) (any, error) {
 		seconds := a.number("seconds")
-		if math.IsNaN(seconds) || math.IsInf(seconds, 0) || math.Abs(seconds) > 1e15 {
+		if !isFinite(seconds) || math.Abs(seconds) > 1e15 {
 			return nil, errors.New("seconds is not a finite number")
 		}
+		total := int64(math.Round(math.Abs(seconds)))
 		sign := ""
-		if seconds < 0 {
+		if seconds < 0 && total > 0 {
 			sign = "-"
 		}
-		total := int64(math.Round(math.Abs(seconds)))
 		h, m, s := total/3600, total%3600/60, total%60
 		switch {
 		case a.text("style", "short") == "clock" && h > 0:
@@ -617,10 +659,15 @@ var textFunctions = map[string]function{
 		if err != nil {
 			return nil, err
 		}
-		share := min(1, max(0, a.number("t")))
+		t := a.number("t")
+		if !isFinite(t) {
+			return nil, errors.New("t is not a finite number")
+		}
+		share := min(1, max(0, t))
 		out := "#"
 		for i := range from {
-			out += fmt.Sprintf("%02x", int(math.Floor(from[i]+(to[i]-from[i])*share+0.5)))
+			v := int(math.Floor(from[i] + (to[i]-from[i])*share + 0.5))
+			out += fmt.Sprintf("%02x", min(255, max(0, v)))
 		}
 		return out, nil
 	},
@@ -631,9 +678,13 @@ func blank(r rune) bool { return r == '\ufeff' || r != '\u0085' && unicode.IsSpa
 var hexColor = regexp.MustCompile(`^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
 
 func channels(color string) ([3]float64, error) {
-	match := hexColor.FindStringSubmatch(strings.TrimFunc(color, blank))
+	trimmed := strings.TrimFunc(color, blank)
+	if len(trimmed) > 7 {
+		return [3]float64{}, errors.New("invalid hex color")
+	}
+	match := hexColor.FindStringSubmatch(trimmed)
 	if match == nil {
-		return [3]float64{}, fmt.Errorf("not a hex color: %s", color)
+		return [3]float64{}, errors.New("invalid hex color")
 	}
 	hex := match[1]
 	if len(hex) == 3 {
@@ -649,11 +700,13 @@ func channels(color string) ([3]float64, error) {
 
 func halfUp(decimal string, places int) string {
 	whole, fraction, _ := strings.Cut(decimal, ".")
-	for len(fraction) <= places {
-		fraction += "0"
+	up := places < len(fraction) && fraction[places] >= '5'
+	kept := make([]byte, len(whole)+places)
+	copy(kept, whole)
+	copied := copy(kept[len(whole):], fraction)
+	for i := len(whole) + copied; i < len(kept); i++ {
+		kept[i] = '0'
 	}
-	up := fraction[places] >= '5'
-	kept := []byte(whole + fraction[:places])
 	for i := len(kept) - 1; up && i >= 0; i-- {
 		if up = kept[i] == '9'; up {
 			kept[i] = '0'
@@ -667,5 +720,11 @@ func halfUp(decimal string, places int) string {
 	if places == 0 {
 		return string(kept)
 	}
-	return string(kept[:len(kept)-places]) + "." + string(kept[len(kept)-places:])
+	split := len(kept) - places
+	var b strings.Builder
+	b.Grow(len(kept) + 1)
+	b.Write(kept[:split])
+	b.WriteByte('.')
+	b.Write(kept[split:])
+	return b.String()
 }

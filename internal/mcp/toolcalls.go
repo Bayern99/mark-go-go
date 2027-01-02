@@ -528,6 +528,12 @@ func (s *Server) toolWriteGenUIView(ctx context.Context, binding *sessionBinding
 	if len(content) > genui.MaxViewBytes {
 		return toolFailure(newAppError(ipc.CodeInvalidArgs, fmt.Sprintf("The GenUI view exceeds the %d byte limit.", genui.MaxViewBytes))), nil
 	}
+	if canonical, _, changed := genui.CanonicalizeA2UICandidateWithBase(content, nil); changed {
+		content = canonical
+		if len(content) > genui.MaxViewBytes {
+			return toolFailure(newAppError(ipc.CodeInvalidArgs, fmt.Sprintf("The GenUI view exceeds the %d byte limit.", genui.MaxViewBytes))), nil
+		}
+	}
 	if err := genui.ValidateCandidate(ctx, content); err != nil {
 		return toolFailure(newAppError(ipc.CodeInvalidArgs, err.Error())), nil
 	}

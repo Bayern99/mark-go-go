@@ -47,7 +47,7 @@ func TestAStatementCandidateIsAcceptedWhenItRendersWithFewFaults(t *testing.T) {
 	}{
 		"a valid view":                {[]string{`root = Col([lead, Slider($n, 0, 10)])`, `$n = 3`, `lead = Source(["overview"], [Text("n is " + $n)])`}, ""},
 		"one faulty statement":        {[]string{`root = Col([lead, extra])`, `lead = Text("Kept")`, `extra = Sparkle("unknown")`}, ""},
-		"one statement, three faults": {[]string{`root = Col([lead, Title()])`, `lead = Chart("bogus", "none", 3, 4)`}, ""},
+		"one statement, three faults": {[]string{`root = Col([Text("Kept"), lead, Title()])`, `lead = Chart("bogus", "none", 3, 4)`}, ""},
 		"a subtree shared many times": {append([]string{`root = Col([s30])`, `s0 = Source(["overview"], [Text("x")])`}, doubling(30)...), ""},
 		"no root":                     {[]string{`lead = Text("Orphan")`}, "no root"},
 		"too many faults":             {[]string{`root = Col([a, b, c, d])`, `a = Sparkle()`, `b = Glitter()`, `c = Shimmer()`}, "faulty statements"},
@@ -143,7 +143,7 @@ func TestTheCandidateReportListsEachDegradedPropertyWithItsStatement(t *testing.
 		"the same property twice in a statement": {[]string{`root = Col([pair])`, `pair = Row([Text("23 ms", "xl"), Text("0.97", "xl")])`}, []DegradedProperty{
 			{Statement: "pair", Component: "Text", Property: "size", Message: oversized},
 		}},
-		"a property of a component that is dropped": {[]string{`root = Col([chart])`, `chart = Chart("spiral", [{month: "Jan", cost: 1}], "month", ["cost"], "money")`}, nil},
+		"a property of a component that is dropped": {[]string{`root = Col([Text("Kept"), chart])`, `chart = Chart("spiral", [{month: "Jan", cost: 1}], "month", ["cost"], "money")`}, nil},
 		"properties of several components": {[]string{`root = Col([Badge("Late", "loud"), Row([Title("Costs", "huge")], 2, "middle"), Text("Struck", "md", "muted", "bold", "yes")])`}, []DegradedProperty{
 			{Statement: "root", Component: "Badge", Property: "color", Message: `field "/color" expects one of ["neutral", "info", "success", "warning", "danger", "purple", "pink"] but got "loud"`},
 			{Statement: "root", Component: "Title", Property: "size", Message: `field "/size" expects one of ["sm", "md", "lg", "xl", "2xl", "3xl"] but got "huge"`},
@@ -219,14 +219,14 @@ func TestATableCellSourceIsDegradedWithItsStatement(t *testing.T) {
 		statements []string
 		want       string
 	}{
-		"direct":          {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Source(["overview"], [Text("6,000")])])]])`}, "root"},
+		"direct":          {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Source(["overview"], [Text("6,000")])]])])`}, "root"},
 		"variable":        {[]string{`root = Col([Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`}, "cell"},
 		"each":            {[]string{`root = Col([Table(["Item", "Value"], @Each(["Cable"], "name", [name, Source(["overview"], [Text("6,000")])]))])`}, "root"},
 		"named table":     {[]string{`root = Col([pricing])`, `pricing = Table(["A", "B"], [["Cable", Source(["overview"], [Text("6,000")])]])`}, "pricing"},
 		"named rows":      {[]string{`root = Col([pricing])`, `rows = [["Cable", Source(["overview"], [Text("6,000")])]]`, `pricing = Table(["A", "B"], rows)`}, "pricing"},
-		"nested row":      {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Row([Source(["overview"], [Text("6,000")])])]])]])`}, "root"},
-		"popover trigger": {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Source(["overview"], [Text("6,000")]), [Text("formula")])]])]])`}, "root"},
-		"nested table":    {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Table(["A"], [[Source(["overview"], [Text("6,000")])]])])])]])`}, "root"},
+		"nested row":      {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Row([Source(["overview"], [Text("6,000")])])]])])`}, "root"},
+		"popover trigger": {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Source(["overview"], [Text("6,000")]), [Text("formula")])]])])`}, "root"},
+		"nested table":    {[]string{`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Table(["A"], [[Source(["overview"], [Text("6,000")])]])])]])])`}, "root"},
 		"shared outside":  {[]string{`root = Col([cell, Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`}, "cell"},
 		"shared dag cell": {append([]string{`root = Col([s8, Table(["Item", "Value"], [["Cable", cell]])])`, `cell = Source(["overview"], [Text("6,000")])`, `s0 = Col([cell])`}, doubling(8)...), "cell"},
 	} {
@@ -245,7 +245,7 @@ func TestATableCellSourceIsDegradedWithItsStatement(t *testing.T) {
 	for name, statements := range map[string][]string{
 		"table in source": {`root = Col([Source(["overview"], [Table(["Item", "Value"], [["Cable", "6,000"]])])])`},
 		"popover source":  {`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Source(["overview"], [Text("6,000 from the report")])])]])])`},
-		"nested popover":  {`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Table(["A"], [[Popover(Text("6,000"), [Source(["overview"], [Text("nested")])])]])])])]])`},
+		"nested popover":  {`root = Col([Table(["Item", "Value"], [["Cable", Popover(Text("6,000"), [Table(["A"], [[Popover(Text("6,000"), [Source(["overview"], [Text("nested")])])]])])]])])`},
 	} {
 		report, err := CheckCandidate(context.Background(), statementCandidate(t, oneSource, statements))
 		if err != nil {
@@ -350,7 +350,7 @@ func TestTableCellSourceDegradedFindsNestedSourcesAndSharedRowOwners(t *testing.
 }
 
 func TestWriteViewObservesDegradedTableCellSourcesAndKeepsCandidateBytes(t *testing.T) {
-	a2ui, err := json.Marshal([]any{map[string]any{"version": "1.0", "createSurface": map[string]any{"surfaceId": "view", "catalogId": StatementCatalogID, "components": []string{`root = Col([Table(["Item", "Value"], [["Cable", Source(["overview"], [Text("6,000")])])]])`}}}})
+	a2ui, err := json.Marshal([]any{map[string]any{"version": "1.0", "createSurface": map[string]any{"surfaceId": "view", "catalogId": StatementCatalogID, "components": []string{`root = Col([Table(["Item", "Value"], [["Cable", Source(["overview"], [Text("6,000")])]])])`}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,8 +372,12 @@ func TestWriteViewObservesDegradedTableCellSourcesAndKeepsCandidateBytes(t *test
 		},
 	}
 	run := &orchestratorRun{orchestrator: o}
-	if err := run.writeView(context.Background(), map[string]AgentSource{"overview": {Heading: "Overview", Occurrence: 1}}, json.RawMessage(a2ui)); err != nil {
-		t.Fatalf("writeView failed on a degraded cell Source: %v", err)
+	content, _, err := run.assembleAndValidate(context.Background(), map[string]AgentSource{"overview": {Heading: "Overview", Occurrence: 1}}, json.RawMessage(a2ui))
+	if err != nil {
+		t.Fatalf("assembleAndValidate failed on a degraded cell Source: %v", err)
+	}
+	if err := run.commitView(context.Background(), content); err != nil {
+		t.Fatalf("commitView failed on a degraded cell Source: %v", err)
 	}
 	if len(events) != 1 || events[0]["ok"] != true {
 		t.Fatalf("validation.result events = %+v, want one ok result", events)
@@ -441,4 +445,337 @@ func TestThePromptForStatementsTurnsATableByItsColumnCount(t *testing.T) {
 	if old := GenerationPrompt(GenerateRequest{Text: "# Doc", Mode: "full", Format: "FORMAT"}, nil, "/tmp/x"); !strings.Contains(old, "ComparisonTable with one row per subject and one column per shared attribute") {
 		t.Error("a request without the statement language changed its table rule")
 	}
+}
+
+func TestParserBindingAndMissingRequiredErrorsSurfacedIntoDegraded(t *testing.T) {
+	t.Run("unknown_prop_preserves_did_you_mean", func(t *testing.T) {
+		report, err := CheckCandidate(context.Background(), statementCandidate(t, oneSource, []string{
+			`root = Col([Title("Storage migration", siz: "xl")])`,
+		}))
+		if err != nil {
+			t.Fatalf("CheckCandidate rejected single unknown-prop: %v", err)
+		}
+		found := slices.ContainsFunc(report.Degraded, func(d DegradedProperty) bool {
+			return d.Statement == "root" && d.Component == "Title" && d.Property == "siz" && strings.Contains(d.Message, `did you mean "size"`)
+		})
+		if !found {
+			t.Fatalf("expected unknown-prop diagnostic with did you mean suggestion, got %+v", report.Degraded)
+		}
+	})
+
+	t.Run("duplicate_prop_positional_after_named_and_missing_required_surfaced", func(t *testing.T) {
+		cases := []struct {
+			name       string
+			stmts      []string
+			wantComp   string
+			wantSubstr string
+		}{
+			{
+				name:       "duplicate_prop",
+				stmts:      []string{`root = Col([Title("Hello", size: "md", size: "lg")])`},
+				wantComp:   "Title",
+				wantSubstr: "duplicate",
+			},
+			{
+				name:       "positional_after_named",
+				stmts:      []string{`root = Col([Title(text: "Hello", "lg")])`},
+				wantComp:   "Title",
+				wantSubstr: "positional argument",
+			},
+			{
+				name:       "single_missing_required",
+				stmts:      []string{`root = Col([Text("Kept"), Title()])`},
+				wantComp:   "Title",
+				wantSubstr: "missing required",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				report, err := CheckCandidate(context.Background(), statementCandidate(t, oneSource, tc.stmts))
+				if err != nil {
+					t.Fatalf("%s rejected: %v", tc.name, err)
+				}
+				found := slices.ContainsFunc(report.Degraded, func(d DegradedProperty) bool {
+					return d.Component == tc.wantComp && strings.Contains(d.Message, tc.wantSubstr)
+				})
+				if !found {
+					t.Fatalf("%s missing degraded entry with %q, got %+v", tc.name, tc.wantSubstr, report.Degraded)
+				}
+			})
+		}
+	})
+}
+
+func TestEmptyContainerWithMissingRequiredErrorRejectedAsEmptyView(t *testing.T) {
+	for name, stmts := range map[string][]string{
+		"card_with_empty_text": {`root = Col([Card([Text()])])`},
+		"col_with_dropped_chart": {
+			`root = Col([chart])`,
+			`chart = Chart("spiral", [{month: "Jan", cost: 1}], "month", ["cost"], "money")`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := validateStatementCandidateContext(context.Background(), statementCandidate(t, oneSource, stmts), nil)
+			assertValidationCode(t, err, "EMPTY_VIEW")
+		})
+	}
+}
+
+func TestIncrementalUpdateSyntaxFilteringSurvivesLineShift(t *testing.T) {
+	baseBatch := []string{
+		`lead = Text("One line")`,
+		`legacy = myHelper("old")`,
+		`root = Col([lead, legacy])`,
+	}
+	baseRaw := statementCandidate(t, oneSource, baseBatch)
+	base, err := readStatementBase(string(baseRaw), []string{"lead"})
+	if err != nil {
+		t.Fatalf("readStatementBase: %v", err)
+	}
+	multilineLead := "lead = Col([\n  Text(\"Line 1\"),\n  Text(\"Line 2\"),\n  Text(\"Line 3\")\n])"
+	updatedRaw := statementCandidate(t, oneSource, baseBatch, []string{multilineLead})
+	if _, err := validateStatementCandidateContext(context.Background(), updatedRaw, base); err != nil {
+		t.Fatalf("expected untouched base syntax issue on shifted line to be filtered, got %v", err)
+	}
+}
+
+func TestMultipleOptionalUnknownPropsDegradeWithoutFatalTooManyFaults(t *testing.T) {
+	raw := statementCandidate(t, oneSource, []string{
+		`a = Title("Heading", siz: "lg")`,
+		`b = Card([Text("Body")], elevation: "high")`,
+		`c = Row([Text("One"), Text("Two")], spacing: 2)`,
+		`d = Badge("Ready", tone: "info")`,
+		`root = Col([a, b, c, d])`,
+	})
+	rep, err := CheckCandidate(context.Background(), raw)
+	if err != nil {
+		t.Fatalf("4 optional unknown-prop usages must not fail with TOO_MANY_FAULTS: %v", err)
+	}
+	if len(rep.Degraded) != 4 {
+		t.Fatalf("expected 4 degraded unknown-prop diagnostics, got %+v", rep.Degraded)
+	}
+	if len(BlockingDegraded(rep.Degraded)) != 4 {
+		t.Fatalf("expected all 4 unknown-prop diagnostics to be blocking, got %+v", BlockingDegraded(rep.Degraded))
+	}
+}
+
+func TestExcessiveUnknownPropsRejectedAsTooManyFaults(t *testing.T) {
+	t.Run("15_hallucinated_unknown_props_across_statements_rejected", func(t *testing.T) {
+		stmts := make([]string, 0, 16)
+		refs := make([]string, 0, 15)
+		for i := range 15 {
+			id := "s" + strconv.Itoa(i)
+			refs = append(refs, id)
+			stmts = append(stmts, id+` = Text("Item `+strconv.Itoa(i)+`", hallucinated`+strconv.Itoa(i)+`: "bad")`)
+		}
+		stmts = append(stmts, `root = Col([`+strings.Join(refs, ", ")+`])`)
+		rep, err := validateStatementCandidateContext(context.Background(), statementCandidate(t, oneSource, stmts), nil)
+		assertValidationCode(t, err, "TOO_MANY_FAULTS")
+		if len(rep.Degraded) != 0 {
+			t.Fatalf("rejected candidate must not report degraded diagnostics, got %+v", rep.Degraded)
+		}
+	})
+
+	t.Run("15_hallucinated_unknown_props_in_single_root_rejected", func(t *testing.T) {
+		items := make([]string, 0, 15)
+		for i := range 15 {
+			items = append(items, `Text("Item `+strconv.Itoa(i)+`", bogus`+strconv.Itoa(i)+`: "x")`)
+		}
+		stmts := []string{`root = Col([` + strings.Join(items, ", ") + `])`}
+		rep, err := validateStatementCandidateContext(context.Background(), statementCandidate(t, oneSource, stmts), nil)
+		assertValidationCode(t, err, "TOO_MANY_FAULTS")
+		if len(rep.Degraded) != 0 {
+			t.Fatalf("rejected candidate must not report degraded diagnostics, got %+v", rep.Degraded)
+		}
+	})
+
+}
+
+func TestScanStatementMetricsSkipsShadowedTemplateParams(t *testing.T) {
+	shadowedSrc := strings.Join([]string{
+		`$x = ""`,
+		`orphanForm = Form([Input($x, "X"), Button("Go", @Set($x, "y"))])`,
+		`card(orphanForm) = Card([Text(orphanForm)])`,
+		`root = Col([card("hello")])`,
+	}, "\n")
+	m := collectCandidateMetricsFromSource(shadowedSrc)
+	if m.FormCount != 0 || m.InteractiveCount != 0 {
+		t.Fatalf("shadowed template param must not inflate metrics: got FormCount=%d InteractiveCount=%d", m.FormCount, m.InteractiveCount)
+	}
+
+	unshadowedSrc := strings.Join([]string{
+		`$x = ""`,
+		`realForm = Form([Input($x, "X"), Button("Go", @Set($x, "y"))])`,
+		`card(label) = Card([Text(label), realForm])`,
+		`root = Col([card("hello")])`,
+	}, "\n")
+	m2 := collectCandidateMetricsFromSource(unshadowedSrc)
+	if m2.FormCount != 1 || m2.InteractiveCount != 2 {
+		t.Fatalf("unshadowed template reference should count metrics: got FormCount=%d InteractiveCount=%d", m2.FormCount, m2.InteractiveCount)
+	}
+}
+
+func TestPartialStatementUpdateExemptsUntouchedLegacyIssues(t *testing.T) {
+	ctx := context.Background()
+	mustLegacyBase := func(t *testing.T, batch []string, replaceIDs ...string) (*BaseView, string) {
+		t.Helper()
+		baseRaw := statementCandidate(t, oneSource, batch)
+		base, err := readStatementBase(string(baseRaw), replaceIDs)
+		if err != nil {
+			t.Fatalf("readStatementBase: %v", err)
+		}
+		return base, string(baseRaw)
+	}
+
+	t.Run("untouched_off_step_slider_and_mismatched_select_pass_without_blocking_degraded", func(t *testing.T) {
+		baseBatch := []string{
+			`$n = 2`,
+			`$choice = 1`,
+			`slider = Slider($n, 0, 10, 3)`,
+			`picker = Select($choice, ["1", "2"])`,
+			`lead = Source(["overview"], [Text("Old")])`,
+			`root = Col([lead, slider, picker])`,
+		}
+		base, baseRaw := mustLegacyBase(t, baseBatch, "lead")
+		baseReport, baseErr := validateStatementCandidateContext(ctx, []byte(baseRaw), nil)
+		if baseErr != nil {
+			t.Fatalf("base without exemption rejected: %v", baseErr)
+		}
+		if len(BlockingDegraded(baseReport.Degraded)) < 2 {
+			t.Fatalf("base must contain blocking legacy control diagnostics, got %+v", baseReport.Degraded)
+		}
+
+		updatedRaw := statementCandidate(t, oneSource, baseBatch, []string{`lead = Source(["overview"], [Text("Adjusted")])`})
+		report, err := validateStatementCandidateContext(ctx, updatedRaw, base)
+		if err != nil {
+			t.Fatalf("partial update rejected by untouched control diagnostics: %v", err)
+		}
+		if blocking := BlockingDegraded(report.Degraded); len(blocking) != 0 {
+			t.Fatalf("partial update kept untouched blocking diagnostics: %+v", report.Degraded)
+		}
+
+		newFaultyUpdate := statementCandidate(t, oneSource, baseBatch, []string{
+			`$m = 2`,
+			`lead = Col([Slider($m, 0, 10, 3), Source(["overview"], [Text("Adjusted")])])`,
+		})
+		touchedReport, err := validateStatementCandidateContext(ctx, newFaultyUpdate, base)
+		if err != nil {
+			t.Fatalf("partial update with new touched off-step slider returned error: %v", err)
+		}
+		foundNewSlider := slices.ContainsFunc(touchedReport.Degraded, func(d DegradedProperty) bool {
+			return d.Statement == "lead" && d.Component == "Slider" && d.Property == "value"
+		})
+		if !foundNewSlider || len(BlockingDegraded(touchedReport.Degraded)) == 0 {
+			t.Fatalf("expected new Slider control diagnostic on touched statement lead, got %+v", touchedReport.Degraded)
+		}
+	})
+
+	t.Run("untouched_missing_source_passes_while_new_missing_source_fails", func(t *testing.T) {
+		baseBatch := []string{
+			`legacySrc = Source(["missingLegacy"], [Text("Legacy citation")])`,
+			`lead = Source(["overview"], [Text("Old")])`,
+			`root = Col([lead, legacySrc])`,
+		}
+		base, baseRaw := mustLegacyBase(t, baseBatch, "lead")
+		_, baseErr := validateStatementCandidateContext(ctx, []byte(baseRaw), nil)
+		assertValidationCode(t, baseErr, "MISSING_SOURCE")
+
+		updatedRaw := statementCandidate(t, oneSource, baseBatch, []string{`lead = Source(["overview"], [Text("Adjusted")])`})
+		if _, err := validateStatementCandidateContext(ctx, updatedRaw, base); err != nil {
+			t.Fatalf("partial update rejected by pre-existing missing Source id: %v", err)
+		}
+
+		badUpdate := statementCandidate(t, oneSource, baseBatch, []string{
+			`lead = Col([Source(["overview"], [Text("Adjusted")]), Source(["newMissing"], [Text("New citation")])])`,
+		})
+		_, err := validateStatementCandidateContext(ctx, badUpdate, base)
+		assertValidationCode(t, err, "MISSING_SOURCE")
+		if err != nil && !strings.Contains(err.Error(), `"newMissing"`) {
+			t.Fatalf("error should name the new missing source, got %v", err)
+		}
+
+		reusedMissingUpdate := statementCandidate(t, oneSource, baseBatch, []string{
+			`lead = Col([Source(["overview"], [Text("Adjusted")]), Source(["missingLegacy"], [Text("Copied missing citation")])])`,
+		})
+		_, err = validateStatementCandidateContext(ctx, reusedMissingUpdate, base)
+		assertValidationCode(t, err, "MISSING_SOURCE")
+		if err != nil && !strings.Contains(err.Error(), `"missingLegacy"`) {
+			t.Fatalf("touched statement reusing legacy missing source must be rejected, got %v", err)
+		}
+	})
+
+	t.Run("untouched_legacy_faults_unknown_props_and_unresolved_pass_while_new_ones_fail", func(t *testing.T) {
+		baseBatch := []string{
+			`f0 = Sparkle("a")`,
+			`f1 = Glitter("b")`,
+			`f2 = Shimmer("c")`,
+			`f3 = Text()`,
+			`f4 = Badge()`,
+			`u0 = Title("a", bad0: "x")`,
+			`u1 = Title("b", bad1: "x")`,
+			`u2 = Title("c", bad2: "x")`,
+			`u3 = Title("d", bad3: "x")`,
+			`u4 = Title("e", bad4: "x")`,
+			`u5 = Title("f", bad5: "x")`,
+			`u6 = Title("g", bad6: "x")`,
+			`r0 = Text(ghostAlpha)`,
+			`r1 = Text(ghostBeta)`,
+			`r2 = Text(ghostGamma)`,
+			`legacyGroup = Col([f0, f1, f2, f3, f4, u0, u1, u2, u3, u4, u5, u6, r0, r1, r2])`,
+			`body = Text("Kept")`,
+			`lead = Source(["overview"], [Text("Old")])`,
+			`root = Col([lead, body, legacyGroup])`,
+		}
+		base, baseRaw := mustLegacyBase(t, baseBatch, "lead")
+		_, baseErr := validateStatementCandidateContext(ctx, []byte(baseRaw), nil)
+		assertValidationCode(t, baseErr, "TOO_MANY_FAULTS")
+
+		updatedRaw := statementCandidate(t, oneSource, baseBatch, []string{`lead = Source(["overview"], [Text("Adjusted")])`})
+		report, err := validateStatementCandidateContext(ctx, updatedRaw, base)
+		if err != nil {
+			t.Fatalf("partial update rejected by untouched legacy faults: %v", err)
+		}
+		if blocking := BlockingDegraded(report.Degraded); len(blocking) != 0 {
+			t.Fatalf("expected no blocking degraded from untouched legacy faults, got %+v", report.Degraded)
+		}
+
+		freshFaults := statementCandidate(t, oneSource, baseBatch, []string{
+			`n0 = Sparkle("new0")`,
+			`n1 = Glitter("new1")`,
+			`n2 = Shimmer("new2")`,
+			`lead = Col([n0, n1, n2, Source(["overview"], [Text("Adjusted")])])`,
+		})
+		_, err = validateStatementCandidateContext(ctx, freshFaults, base)
+		assertValidationCode(t, err, "TOO_MANY_FAULTS")
+	})
+
+	t.Run("untouched_statement_with_newly_changed_shared_value_still_reports_new_diagnostic", func(t *testing.T) {
+		baseBatch := []string{
+			`$shared = 0`,
+			`consumer = Col([Slider($shared, 0, 10, 3)])`,
+			`lead = Source(["overview"], [Text("Old")])`,
+			`root = Col([lead, consumer])`,
+		}
+		base, baseRaw := mustLegacyBase(t, baseBatch, "lead")
+		baseReport, baseErr := validateStatementCandidateContext(ctx, []byte(baseRaw), nil)
+		if baseErr != nil {
+			t.Fatalf("base view rejected: %v", baseErr)
+		}
+		for _, d := range baseReport.Degraded {
+			if d.Component == "Slider" {
+				t.Fatalf("base should have on-step slider without Slider diagnostics, got %+v", baseReport.Degraded)
+			}
+		}
+
+		changedShared := statementCandidate(t, oneSource, baseBatch, []string{`$shared = 2`})
+		report, err := validateStatementCandidateContext(ctx, changedShared, base)
+		if err != nil {
+			t.Fatalf("update changing shared value rejected with error: %v", err)
+		}
+		if !slices.ContainsFunc(report.Degraded, func(d DegradedProperty) bool {
+			return d.Statement == "consumer" && d.Component == "Slider" && d.Property == "value"
+		}) {
+			t.Fatalf("expected new Slider diagnostic surfaced on untouched consumer of changed $shared, got %+v", report.Degraded)
+		}
+	})
 }

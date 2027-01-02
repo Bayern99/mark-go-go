@@ -2,7 +2,6 @@ package nativegenui
 
 import (
 	"cmp"
-	"fmt"
 	"math"
 	"net/url"
 	"slices"
@@ -132,15 +131,31 @@ func (r *Reading) mediaSlot(k slotKey, slot *slotState, depth int, at place) {
 		ui.Watch(openSig.Get, func(open, _ bool) {
 			state.open = open
 		})
+		triggerDisabled := func() bool {
+			e, p := elemProps(slot.val.Get())
+			if e == nil {
+				return false
+			}
+			return popoverTriggerDisabled(p.value("trigger"))
+		}
 		anchor := ui.Row().Key(path).Style(mygostyle.MinWidth(0), mygostyle.AlignSelf(mygostyle.Start), mygostyle.Cursor(mygostyle.CursorPointer)).
-			Focusable().Role(ui.RoleButton).Expanded(openSig.Get)
+			Focusable().Role(ui.RoleButton).Expanded(openSig.Get).Disabled(triggerDisabled).DimDisabled(false)
 		if at.end {
 			anchor.Style(mygostyle.AlignSelf(mygostyle.End))
+		}
+		togglePopover := func() {
+			if triggerDisabled() {
+				return
+			}
+			next := !openSig.Peek()
+			state.open = next
+			openSig.Set(next)
 		}
 		triggerSlot := r.slots[path+"/trigger"]
 		triggerAt := at.inner()
 		triggerAt.compact, triggerAt.row = true, true
 		triggerAt.pressable = at.pressable + 1
+		triggerAt.popoverToggle = togglePopover
 		anchor.Children(func() {
 			if triggerSlot != nil {
 				r.spanSlots(triggerSlot, depth, triggerAt, func() float32 { return 0 }, func() bool { return false }, treatment{})
@@ -148,17 +163,14 @@ func (r *Reading) mediaSlot(k slotKey, slot *slotState, depth int, at place) {
 				r.stack(initP.value("trigger"), path+"/trigger", depth, triggerAt, 0, false)
 			}
 		})
-		anchor.OnClick(func() {
-			next := !openSig.Peek()
-			state.open = next
-			openSig.Set(next)
-		})
+		anchor.OnClick(togglePopover)
 		contentSlot := r.slots[path+"/content"]
 		portrait.Popover(anchor, openSig, func() {
 			ui.Column().Style(mygostyle.Padding(14), mygostyle.MaxWidth(320), mygostyle.MinWidth(0)).Children(func() {
 				contentAt := at.inner()
 				contentAt.compact, contentAt.nested = true, true
 				contentAt.tableCell = false
+				contentAt.popoverToggle = nil
 				if contentSlot != nil {
 					r.spanSlots(contentSlot, depth, contentAt, func() float32 { return groupGap }, func() bool { return true }, treatment{})
 				} else {
@@ -217,26 +229,33 @@ func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth
 		}
 		openSig := state.openSig
 		ui.Watch(openSig.Get, func(open, _ bool) { state.open = open })
-		anchor := ui.Row().Key(path).Style(mygostyle.MinWidth(0), mygostyle.AlignSelf(mygostyle.Start), mygostyle.Cursor(mygostyle.CursorPointer)).Focusable().Role(ui.RoleButton).Expanded(openSig.Get)
+		disabled := popoverTriggerDisabled(p.value("trigger"))
+		anchor := ui.Row().Key(path).Style(mygostyle.MinWidth(0), mygostyle.AlignSelf(mygostyle.Start), mygostyle.Cursor(mygostyle.CursorPointer)).Focusable().Role(ui.RoleButton).Expanded(openSig.Get).Disabled(disabled).DimDisabled(false)
 		if at.end {
 			anchor.Style(mygostyle.AlignSelf(mygostyle.End))
+		}
+		togglePopover := func() {
+			if disabled {
+				return
+			}
+			next := !openSig.Peek()
+			state.open = next
+			openSig.Set(next)
 		}
 		triggerAt := at.inner()
 		triggerAt.compact, triggerAt.row = true, true
 		triggerAt.pressable = at.pressable + 1
+		triggerAt.popoverToggle = togglePopover
 		anchor.Children(func() {
 			r.stack(p.value("trigger"), path+"/trigger", depth, triggerAt, 0, false)
 		})
-		anchor.OnClick(func() {
-			next := !openSig.Peek()
-			state.open = next
-			openSig.Set(next)
-		})
+		anchor.OnClick(togglePopover)
 		portrait.Popover(anchor, openSig, func() {
 			ui.Column().Style(mygostyle.Padding(14), mygostyle.MaxWidth(320), mygostyle.MinWidth(0)).Children(func() {
 				contentAt := at.inner()
 				contentAt.compact, contentAt.nested = true, true
 				contentAt.tableCell = false
+				contentAt.popoverToggle = nil
 				r.stack(p.value("content"), path+"/content", depth, contentAt, groupGap, true)
 			})
 		})
@@ -244,6 +263,26 @@ func (r *Reading) mediaStatic(e *openuilang.Element, p props, path string, depth
 		return false
 	}
 	return true
+}
+
+func popoverTriggerDisabled(trigger any) bool {
+	cur := trigger
+	for depth := 0; depth <= maxStatementDepth; depth++ {
+		items := flatten(cur, nil)
+		if len(items) != 1 {
+			return false
+		}
+		e, ok := items[0].(*openuilang.Element)
+		if !ok || e == nil {
+			return false
+		}
+		if e.Type == "Source" {
+			cur = (props{e.Props}).value("children")
+			continue
+		}
+		return (e.Type == "Button" || e.Type == "IconButton") && (props{e.Props}).on("disabled")
+	}
+	return false
 }
 
 func DocumentImages(source, directory string) func(src string) (ui.ImageSource, error) {
@@ -440,6 +479,118 @@ func (r *Reading) fitted(content string, st textStyle) textFit {
 	return result
 }
 
+func tableRigidCell(value any) bool {
+	return tableRigidCellWalk(value, 0)
+}
+
+func tableRigidCellWalk(value any, depth int) bool {
+	if depth > maxStatementDepth {
+		return false
+	}
+	items := flatten(value, nil)
+	if len(items) == 0 {
+		return false
+	}
+	for _, item := range items {
+		unwrapped := unwrapTableCellSource(item)
+		e, ok := unwrapped.(*openuilang.Element)
+		if !ok || e == nil {
+			return false
+		}
+		switch e.Type {
+		case "Badge", "Link", "Label", "Button", "IconButton":
+		case "Row":
+			if !tableRigidCellWalk((props{e.Props}).value("children"), depth+1) {
+				return false
+			}
+		case "Box":
+			p := props{e.Props}
+			if p.text("direction") != "row" || !tableRigidCellWalk(p.value("children"), depth+1) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Reading) rigidCellWidth(value any, head, body textStyle) float32 {
+	return r.rigidCellWidthWalk(value, head, body, 0)
+}
+
+func (r *Reading) rigidCellWidthWalk(value any, head, body textStyle, depth int) float32 {
+	if depth > maxStatementDepth {
+		return 0
+	}
+	items := flatten(value, nil)
+	if len(items) == 0 {
+		return 0
+	}
+	var widest float32
+	for _, item := range items {
+		unwrapped := unwrapTableCellSource(item)
+		e, ok := unwrapped.(*openuilang.Element)
+		if !ok || e == nil {
+			continue
+		}
+		p := props{e.Props}
+		var w float32
+		switch e.Type {
+		case "Badge":
+			textW := r.fitted(p.text("text"), head).natural
+			w = float32(math.Floor(float64(textW))) + 18
+			if p.text("icon") != "" {
+				w += r.fonts.Field + 5
+			}
+		case "Button":
+			btnStyle := textStyle{size: r.fonts.Style(portrait.Type.UI).Size, weight: 500}
+			pad := float32(22)
+			switch p.text("size") {
+			case "sm":
+				btnStyle.size = r.fonts.Style(portrait.Type.Meta).Size
+				pad = 16
+			case "lg":
+				pad = 24
+			}
+			textW := r.fitted(p.text("label"), btnStyle).natural
+			w = float32(math.Floor(float64(textW))) + pad
+			if p.text("icon") != "" {
+				w += portrait.IconSizes.M*r.fonts.Scale + 6
+			}
+		case "IconButton":
+			w = portrait.Sizes.Regular * r.fonts.Scale
+		case "Label":
+			w = r.fitted(p.text("text"), head).natural
+		case "Link":
+			w = r.fitted(p.text("text"), body).natural
+		case "Row", "Box":
+			gap := p.space("gap", innerGap)
+			if e.Type == "Box" {
+				gap = p.space("gap", 0)
+			}
+			kids := flatten(p.value("children"), nil)
+			var sum, maxChild float32
+			for idx, child := range kids {
+				cw := r.rigidCellWidthWalk(child, head, body, depth+1)
+				if idx > 0 {
+					sum += gap
+				}
+				sum += cw
+				maxChild = max(maxChild, cw)
+			}
+			pad := 2 * p.space("padding", 0)
+			if sum+pad <= widestInCell {
+				w = sum + pad
+			} else {
+				w = min(maxChild+pad, widestInCell)
+			}
+		}
+		widest = max(widest, min(w, widestInCell))
+	}
+	return widest
+}
+
 func (r *Reading) table(p props, path string, depth int, at place) {
 	c := ui.Current()
 	var columns []string
@@ -471,12 +622,16 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 		case string:
 			return writtenCell, value
 		case *openuilang.Element, []any:
-			if rigid(value) {
+			if tableRigidCell(value) {
 				return rigidCell, ""
 			}
 			return flowingCell, ""
 		}
-		return writtenCell, (props{}).show(value)
+		text := (props{}).show(value)
+		if text == "" {
+			return blankCell, ""
+		}
+		return writtenCell, text
 	}
 	cellAt := func(row, column int) string {
 		return path + "/" + strconv.Itoa(row) + "/" + strconv.Itoa(column)
@@ -528,20 +683,24 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 		return st
 	}
 
-	rigidWidths := map[string]*ui.Signal[float32]{}
+	inset := float32(cellInset)
+	if len(columns) >= 5 {
+		inset = 12
+	}
+	hasRigidCol := make([]bool, len(columns))
 	baseWidths := make([]float32, len(columns))
-	hasRigid := false
 	for i, name := range columns {
 		least := r.fitted(name, head).least
-		for n, row := range rows {
-			switch content, text := contentOf(cell(row, i)); content {
+		for _, row := range rows {
+			value := cell(row, i)
+			switch content, text := contentOf(value); content {
 			case writtenCell:
 				least = max(least, r.fitted(text, body(i)).least)
 			case rigidCell:
-				hasRigid = true
-				rigidWidths[cellAt(n, i)+"#fit"] = ui.NewSignal(float32(0))
+				hasRigidCol[i] = true
+				least = max(least, r.rigidCellWidth(value, head, body(i)))
 			case flowingCell:
-				if text, ok := tableCellLabel(cell(row, i)); ok && strings.TrimSpace(text) != "" {
+				if text, ok := tableCellLabel(value); ok && strings.TrimSpace(text) != "" {
 					least = max(least, r.fitted(text, body(i)).least)
 				} else {
 					least = max(least, noWrapEms*body(i).size)
@@ -550,24 +709,34 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 		}
 		baseWidths[i] = least
 	}
+	colRigid := make([]*ui.Signal[float32], len(columns))
+	for i := range columns {
+		if hasRigidCol[i] {
+			colRigid[i] = ui.NewSignal(baseWidths[i])
+		}
+	}
 
 	computeWidths := func() ([]float32, float32) {
 		widths := make([]float32, len(columns))
 		total := float32(0)
 		for i := range columns {
 			least := baseWidths[i]
-			if hasRigid {
-				for n := range rows {
-					if sig, ok := rigidWidths[cellAt(n, i)+"#fit"]; ok {
-						least = max(least, float32(math.Ceil(float64(sig.Get()))))
-					}
-				}
+			if sig := colRigid[i]; sig != nil {
+				least = max(least, sig.Get())
 			}
-			widths[i] = least + 2*cellInset
+			widths[i] = least + 2*inset
 			total += widths[i]
 		}
 		return widths, total
 	}
+	widthsMemo := ui.NewMemoFunc(func() []float32 {
+		widths, _ := computeWidths()
+		return widths
+	}, slices.Equal)
+	totalMemo := ui.NewMemo(func() float32 {
+		_, total := computeWidths()
+		return total
+	})
 
 	line := func(key string) {
 		ui.Column().Key(key).Style(mygostyle.Height(1), mygostyle.NoShrink(true), mygostyle.Background(mygostyle.Palette.Text.Alpha(0.08))).AccessHidden(true)
@@ -581,16 +750,23 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 	}
 	colSig, ordSig := state.columnSig, state.orderSig
 
+	initialRoom := float32(0)
+	if state.frame.Valid() {
+		initialRoom = state.frame.LayoutBounds().W
+	}
+
 	frame := ui.Column().Key(path).Ref(&state.frame).Style(
 		mygostyle.MinWidth(0), mygostyle.Radius(12), mygostyle.Overflow(mygostyle.Clip),
 		mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Text.Alpha(0.08)),
 	)
 	if at.row {
-		frame.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare))
+		frame.Style(mygostyle.Grow(1), mygostyle.Basis(rowShare), mygostyle.MaxWidth(mygostyle.Percent(100)))
+	} else {
+		frame.Style(mygostyle.AlignSelf(mygostyle.Stretch), mygostyle.Width(mygostyle.Percent(100)))
 	}
 	frameSize := frame.Size()
 
-	buildTableContent := func(widths []float32, sortCol, sortOrd int) {
+	buildTableContent := func(sortCol, sortOrd int) {
 		strip := func(key string, role ui.AccessRole, build func(column int)) {
 			ui.Row().Key(key).Style(mygostyle.Align(mygostyle.Stretch)).Role(ui.RoleRow).Children(func() {
 				for i := range columns {
@@ -603,8 +779,10 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 						slot = ui.Column().Key(i).Role(role)
 					}
 					slot.Style(
-						mygostyle.Grow(weights[i]), mygostyle.Basis(widths[i]), mygostyle.NoShrink(true),
-						mygostyle.MinWidth(0), mygostyle.Padding(10, cellInset), mygostyle.Justify(mygostyle.Center),
+						mygostyle.Grow(weights[i]),
+						mygostyle.Basis(func() mygostyle.Length { return mygostyle.Px(widthsMemo.Get()[colIdx]) }),
+						mygostyle.NoShrink(true),
+						mygostyle.MinWidth(0), mygostyle.Padding(10, inset), mygostyle.Justify(mygostyle.Center),
 					)
 					if sortableHeader {
 						direction := ui.SortNone
@@ -706,6 +884,7 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 			row := rows[n]
 			line("line" + strconv.Itoa(n))
 			strip("row"+strconv.Itoa(n), ui.RoleCell, func(i int) {
+				colIdx := i
 				atPath, value := cellAt(n, i), cell(row, i)
 				switch content, text := contentOf(value); content {
 				case writtenCell:
@@ -724,11 +903,11 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 					side.Children(func() {
 						fitKey := atPath + "#fit"
 						fitEl := ui.Row().Key(fitKey).Style(mygostyle.NoShrink(true), mygostyle.MaxWidth(widestInCell), mygostyle.Align(mygostyle.Center))
-						if sig, ok := rigidWidths[fitKey]; ok {
+						if sig := colRigid[colIdx]; sig != nil {
 							fitSz := fitEl.Size()
 							ui.Watch(func() float32 { return fitSz.Get().Width }, func(w, _ float32) {
-								if w > sig.Peek() {
-									sig.Set(w)
+								if cw := float32(math.Ceil(float64(w))); cw > sig.Peek() {
+									sig.Set(cw)
 								}
 							})
 						}
@@ -744,29 +923,34 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 	}
 
 	overflows := ui.NewMemo(func() bool {
-		_, total := computeWidths()
+		total := totalMemo.Get()
 		room := frameSize.Get().Width
-		return room > 0 && total > room
+		if room <= 0 {
+			room = initialRoom
+		}
+		return room > 2 && total > room-2
 	})
 
 	frame.Children(func() {
 		ui.Dynamic(func() {
-			widths, total := computeWidths()
 			sortCol, sortOrd := colSig.Get(), ordSig.Get()
 			grid := func(box ui.Element) {
 				box.Role(ui.RoleTable).RowCount(len(rows) + 1).ColumnCount(len(columns)).Children(func() {
-					buildTableContent(widths, sortCol, sortOrd)
+					buildTableContent(sortCol, sortOrd)
 				})
 			}
 			if overflows.Get() {
 				bar := ui.ScrollbarStyle{}.Resolve(c.Theme()).TrackWidth
 				scroll := state.scrollState()
-				ui.Column().Style(mygostyle.MinWidth(0)).Children(func() {
+				ui.Column().Style(mygostyle.Width(mygostyle.Percent(100)), mygostyle.MinWidth(0)).Children(func() {
 					ui.ScrollView().TrackScroll(scroll).KeepScrollbars(true).Style(
 						mygostyle.Direction(mygostyle.Horizontal), mygostyle.Overflow(mygostyle.ScrollX),
-						mygostyle.MinWidth(0), mygostyle.Padding(0, 0, bar, 0),
+						mygostyle.Width(mygostyle.Percent(100)), mygostyle.MinWidth(0), mygostyle.Padding(0, 0, bar, 0),
 					).Scrollbars(true).Children(func() {
-						grid(ui.Column().Style(mygostyle.Width(total), mygostyle.NoShrink(true)))
+						grid(ui.Column().Style(
+							mygostyle.Width(func() mygostyle.Length { return mygostyle.Px(totalMemo.Get()) }),
+							mygostyle.NoShrink(true),
+						))
 					})
 					fade := func(left bool) {
 						ui.Show(func() bool {
@@ -798,21 +982,48 @@ func (r *Reading) table(p props, path string, depth int, at place) {
 				})
 				return
 			}
-			grid(ui.Column().Style(mygostyle.MinWidth(0)))
+			grid(ui.Column().Style(mygostyle.Width(mygostyle.Percent(100)), mygostyle.MinWidth(0)))
 		})
 	})
 }
 
 func (props) show(value any) string {
+	return showValue(value, 0)
+}
+
+func showValue(value any, depth int) string {
+	if depth > maxStatementDepth {
+		return ""
+	}
 	switch v := value.(type) {
 	case nil:
 		return ""
 	case string:
 		return v
 	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return ""
+		}
 		return grouped(v)
+	case int:
+		return grouped(float64(v))
+	case int64:
+		return grouped(float64(v))
+	case bool:
+		return strconv.FormatBool(v)
+	case *openuilang.Object, *openuilang.Element, *openuilang.ActionPlan, *openuilang.Binding:
+		return ""
+	case []any:
+		var parts []string
+		for _, item := range v {
+			if s := showValue(item, depth+1); s != "" {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, ", ")
+	default:
+		return ""
 	}
-	return fmt.Sprint(value)
 }
 
 type series struct {

@@ -236,7 +236,11 @@ func (s *Session) Set(name string, value any) {
 
 func (s *Session) Assign(binding *Binding, value any) {
 	if s.program != nil {
-		value = s.program.assigned(binding, value, s.Get)
+		next, ok := s.program.assigned(binding, value, s.Get)
+		if !ok {
+			return
+		}
+		value = next
 	}
 	s.Set(binding.Target, value)
 }
@@ -286,6 +290,13 @@ func (s *Session) Render() (*Element, []Error) {
 	return s.program.Evaluate(s.Get)
 }
 
+func (s *Session) RenderWithDiagnostics() (*Element, []Error, []CallFailure) {
+	if s.program == nil {
+		return nil, nil, nil
+	}
+	return s.program.EvaluateWithDiagnostics(s.Get)
+}
+
 func (s *Session) formState(form string) *Object {
 	if fields, ok := s.store.Values[form].(*Object); ok && form != "" {
 		out := NewObject()
@@ -302,6 +313,9 @@ func (s *Session) Trigger(label, form string, action any) []Event {
 	plan, ok := action.(*ActionPlan)
 	if !ok {
 		return []Event{event("continue_conversation", label, NewObject())}
+	}
+	if plan.Invalid || (plan.Submit && form == "") {
+		return nil
 	}
 	var events []Event
 	for _, step := range plan.Steps {
@@ -324,7 +338,9 @@ func (s *Session) Trigger(label, form string, action any) []Event {
 			events = append(events, event(step.Name, "", step.Params))
 		case "set":
 			if s.program != nil {
-				s.Set(step.Target, s.program.EvaluateExpression(step, s.Get))
+				if next, ok := s.program.evaluateExpression(step, s.Get); ok {
+					s.Set(step.Target, next)
+				}
 			}
 		case "reset":
 			for _, target := range step.Targets {
@@ -349,6 +365,9 @@ func emptyValue(value any) bool {
 	case []any:
 		return len(v) == 0
 	case *Object:
+		if v == nil {
+			return true
+		}
 		if inner, ok := v.Get("value"); ok {
 			return emptyValue(inner)
 		}
@@ -405,7 +424,7 @@ func valueNumber(value any) float64 {
 
 func ValidateField(value, rules any) string {
 	spec, ok := rules.(*Object)
-	if !ok {
+	if !ok || spec == nil {
 		return ""
 	}
 	for _, rule := range spec.Keys {
@@ -425,7 +444,7 @@ func checkRule(rule string, value, arg any) string {
 		if emptyValue(value) {
 			return "This field is required"
 		}
-		if options, ok := value.(*Object); ok {
+		if options, ok := value.(*Object); ok && options != nil {
 			for _, key := range options.Keys {
 				if checked, isBool := options.Values[key].(bool); !isBool || checked {
 					return ""

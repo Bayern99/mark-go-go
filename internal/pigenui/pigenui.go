@@ -59,16 +59,17 @@ func (c Config) abortGrace() time.Duration {
 func RunGeneration(ctx context.Context, cfg Config, req genui.GenerateRequest, viewPath string, progress func(genui.GenerateProgress) error) error {
 	runner := &Runner{cfg: cfg}
 	orchestrator := &genui.Orchestrator{
-		Runner:       runner,
-		Req:          req,
-		ViewPath:     viewPath,
-		Model:        cfg.Model,
-		ThoughtLevel: cfg.ThoughtLevel,
-		Now:          cfg.Now,
-		Timeout:      cfg.Timeout,
-		Validate:     cfg.Validate,
-		BeforeWrite:  cfg.BeforeWrite,
-		Observe:      cfg.Observe,
+		Runner:            runner,
+		Req:               req,
+		ViewPath:          viewPath,
+		Model:             cfg.Model,
+		ThoughtLevel:      cfg.ThoughtLevel,
+		Now:               cfg.Now,
+		Timeout:           cfg.Timeout,
+		Validate:          cfg.Validate,
+		BeforeWrite:       cfg.BeforeWrite,
+		Observe:           cfg.Observe,
+		MaxRepairAttempts: 1,
 	}
 	err := orchestrator.Run(ctx, progress)
 	if closeErr := runner.Close(); closeErr != nil && err == nil {

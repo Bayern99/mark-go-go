@@ -33,7 +33,8 @@ type BaseView struct {
 	bodies    map[string]string
 	reason    string
 
-	statements bool
+	statements       bool
+	statementBatches [][]string
 }
 
 func (b *BaseView) Statements() bool { return b != nil && b.statements }

@@ -21,39 +21,44 @@ An update has the same shape with "updateComponents" in place of "createSurface"
 ## Syntax
 
 1. Each statement is `identifier = Expression`. `root = Col(...)` is the entry point; write it first.
-2. Arguments are positional: write Title("Plan", "xl"), never Title(text: "Plan"). Pass null to skip an optional argument, and leave trailing optional arguments out.
+2. Pass required arguments positionally and optional arguments by name (`prop: value`), e.g. Title("Plan", size: "xl"), Box([...], direction: "row", gap: 3, wrap: true), Card([...], padding: 4), Button("Save", @Submit(act), color: "primary", size: "sm"). Omit unused optional arguments instead of chaining nulls; positional-only calls remain valid; never place positional arguments after a named argument.
 3. Define a statement once and refer to it by name: card = Card([...]) and then root = Col([card]). Any name used must be defined.
 4. Strings use double quotes with backslash escapes. Lists are [a, b]; objects are {key: value}.
-5. `$name = default` declares a variable the reader can change. Defaults are literals, never expressions or @calls. A property typed $binding<...> takes a variable and writes to it.
-6. Expressions: + - * / %, == != > < >= <=, && || !, `cond ? a : b`, (grouping), member access row.field (on a list it takes that field from every item) and index list[0]. + joins when either side is a string. There is no @If: the ternary also picks between components.
-7. Only the components and @functions listed below exist. You cannot define your own.
-8. The loop variable of @Each exists only inside that call: write list = @Each(rows, "r", Text(r.name)), never a separate statement that uses r.
+5. `$name = default` declares a variable the reader can change. Defaults are literals (strings, signed finite numbers, booleans, null, or lists/objects of literals), never expressions, references or @calls; write derived expressions as regular statements without `$` (e.g. `total = $price * $qty`) so they update reactively. A property typed $binding<...> takes a variable and writes to it.
+6. Expressions: + - * / %, == != > < >= <=, && || !, `cond ? a : b`, (grouping), row.field (on a list, takes that field from each item), list[0]. + joins when either side is a string. No @If: ternary also picks between components.
+7. Only the components and @functions listed below exist. For repeated UI blocks, you may define non-recursive templates like `kpi(label, val) = Card([Caption(label), Title(val, size: "lg")])`; never call undefined helpers or invent components.
+8. The loop variable of @Each or @Where exists only inside that call: write list = @Each(rows, "r", Text(r.name)) and shown = @Where(rows, "r", r.active), never a separate statement that uses r.
 
 ## Components
 
 {{components}}
 
-Color is one of "ink", "muted", "faint", "info", "success", "warning", "danger", "purple", "pink", "canvas", "surface", "surface-strong", "border", "chart1" to "chart6", or a hex color.
-Option is a string or {value, label}; Choice is a string or {value, label, description}. Rules is {required, email, url, numeric, min, max, minLength, maxLength, pattern}.
-gap and padding count 4-point steps. Icon names are Phosphor or common lucide names, such as "map-pin", "check-circle", "arrow-right".
+Containers Col, Row, Card, Form, Box share optional layout props (gap, padding, background, radius, border, width, height, flex, align).
+Align: "start" | "center" | "end" | "stretch" | "baseline"; Justify: "start" | "center" | "end" | "between" | "around" | "evenly"; Radius: number | "sm" | "md" | "lg" | "full".
+Color: "ink", "muted", "faint", "info", "success", "warning", "danger", "purple", "pink", "canvas", "surface", "surface-strong", "border", "chart1"-"chart6", or hex.
+Option: string or {value, label}; Choice: string or {value, label, description}. Rules: {required, email, url, numeric, min, max, minLength, maxLength, pattern}.
+gap/padding count 4-point steps. Icons: Phosphor or common lucide names, e.g. "map-pin", "check-circle", "arrow-right".
 
 ## Functions
 
-- @Count(list), @First(list), @Last(list): the size, first item and last item of a list
-- @Sum(numbers), @Avg(numbers), @Min(numbers), @Max(numbers): totals of a list of numbers
-- @Sort(list, field, direction?: "asc" | "desc"): the list ordered by a field
-- @Filter(list, field, operator: "==" | "!=" | ">" | "<" | ">=" | "<=" | "contains", value): the items that match
+- @Count(list), @First(list), @Last(list): size, first and last item
+- @Sum(numbers), @Avg(numbers), @Min(numbers), @Max(numbers): numeric aggregates
+- @Sort(list, field, direction?: "asc" | "desc"): sort by field
+- @Filter(list, field, operator: "==" | "!=" | ">" | "<" | ">=" | "<=" | "contains", value): matching items
 - @Round(number, decimals?), @Abs(number), @Floor(number), @Ceil(number)
-- @Each(list, "name", template): the template once for each item, with the item as name
+- @Each(list, "name", template): template per item as name
+- @Where(list, "name", condition): items of list where condition is true, with each item as name (multi-field @Lower/@Includes search, set @Includes, compound filters)
 {{functions}}
 
 ## Actions
 
-A Button, IconButton or Pressable takes one action, or Action([a, b]) to run several in order:
+Button, IconButton or Pressable takes an action or Action([a, b]); never disable a button via `cond ? act : null` (keep `action` non-null and pass `disabled: cond`):
 
-- @Set($name, value) changes a variable; @Reset($a, $b) puts variables back to their defaults.
-- @OpenUrl("https://...") opens a web address.
-- @ToAssistant is not available in a saved view: do not use it.
+- @Set($name, value) updates a variable; @Reset($a, $b) restores defaults; @OpenUrl("https://...") opens a URL; @ToAssistant is unavailable in saved views.
+- Every create/edit/login/booking Form puts `rules` (e.g. `{required: true}`) on required fields and submits with @Submit(action) to validate before committing (blocks all steps on error); keep @Set/@Reset for editing, cancelling and resetting. In a Form, wrap every result-writing button in its own @Submit(action); use bare @Set only for cancel, back, edit, draft or reset buttons.
+- Wrap @Toggle/@Append/@Prepend/@Remove/@RemoveAt/@Update/@Concat in @Set($var, ...), never directly as action.
+- Action([...]) runs sequentially: later steps read values written by earlier steps, so compute any pre-toggle notice or nextId before mutating state (or match post-toggle polarity).
+- Every nav/tab/filter/search $state must switch or filter content, not just style buttons. Derive one dataset (@Where/@Sort/@Each) from $state for KPIs, Charts, Tables, Badges, Svg and summaries; never hardcode parallel totals, chart data or static Svg. Match each selection control's state type to option.value, and keep each Slider's initial value selectable by its step.
 
 ## Layout
 
@@ -64,9 +69,9 @@ A Button, IconButton or Pressable takes one action, or Action([a, b]) to run sev
 - In a Grid of cards, two cards side by side take a minChildWidth of 240 or more; three side by side take columns 3 and a minChildWidth of 220 to 240, because the page fits three columns only up to 240: with a wider minimum the third card takes a row of its own.
 - Pick the medium that shows the content: Chart for numbers across time or categories, Table to compare subjects on shared attributes, List with timeline true for events or phases that have a time or date, List([...], "number") for numbered steps, Code for code, Quote for a quotation. Svg with its shape children is for a mechanism, structure or relationship that words alone do not show; always give it a label and a viewBox, and use expressions on shape properties when reader state should move or restyle them.
 - The page is about 760 points wide, and a Card or a block beside another leaves less. Keep a Table to about five columns of short cells: when a comparison has more attributes than subjects, put the attributes in rows and the subjects in columns. A table wider than its place scrolls sideways.
-- In a timeline, the third argument of ListItem is the entry's time or date as the document writes it, kept out of the title: ListItem("Put the API into read-only mode.", null, "02:00"). Never number a timeline with "1", "2", "3": steps that have only a number go in List([...], "number"), which numbers them itself.
+- In a timeline, the third argument of ListItem (marker) is the entry's time or date as the document writes it, kept out of the title: ListItem("Put the API into read-only mode.", marker: "02:00"). Never number a timeline with "1", "2", "3": steps that have only a number go in List([...], "number"), which numbers them itself.
 - Show one set of figures in one component: never repeat a Chart series in a Table or List, even with extra columns. For comparisons readers need to verify, use the Table alone.
-- A Chart with several series shows a legend of them. Name every series for the reader with seriesLabels, in the document's language; without it the legend shows the raw keys: Chart("bar", rows, "channel", ["budget", "actual"], null, null, null, {budget: "Budget", actual: "Actual spend"}).
+- A Chart with several series shows a legend of them. Name every series for the reader with seriesLabels, in the document's language; without it the legend shows the raw keys: Chart("bar", rows, "channel", ["budget", "actual"], seriesLabels: {budget: "Budget", actual: "Actual spend"}).
 - Use Image only with the address of an image the document itself shows. Otherwise use an Icon or Badges.
 - Unless the request is a simple lookup, when the document holds numbers, choices or steps the reader may want to explore, make them work on the page: keep the inputs in $variables, compute what is shown from them with expressions and @functions, and change them with a Slider, SegmentedControl, Checkbox or @Set. Every starting value and every figure computed must come from the document.
 - Never put a Source directly in a Table cell: wrap the whole Table in one Source. Derived Table figures are Popovers whose content holds the formula and the operand Sources.
@@ -81,8 +86,8 @@ A view of a short project report that prices disk at $2,300 a month and object s
 
 root = Col([head, summary, cost, risks, steps])
 $months = 6
-head = Col([Title("Storage migration", "xl"), Row([Badge("On track", "success"), Badge("Due March 14", "info", "calendar")], 2)], 2)
+head = Col([Title("Storage migration", size: "xl"), Row([Badge("On track", color: "success"), Badge("Due March 14", color: "info", icon: "calendar")], gap: 2)], gap: 2)
 summary = Source(["overview"], [Text("The team moves **12 services** from disk to object storage in three phases.")])
-cost = Source(["budget"], [Card([Title("Cost over time", "md"), Slider($months, 6, 12, 1, "Months"), Chart("bar", @Each(@Range(1, $months + 1), "m", {month: "M" + m, disk: m * 2300, object: m * 1400}), "month", ["disk", "object"], null, null, null, {disk: "Disk", object: "Object storage"}), Row([Caption("Saved by leaving disk"), Spacer(), Text(@Format($months * (2300 - 1400), "currency", 0), "lg", null, "semibold")])])])
-risks = Source(["risks"], [Table(["Risk", "Likelihood", "Owner"], [["Slow restores", Badge("Medium", "warning"), "Ada"], ["Quota limits", Badge("Low", "success"), "Lin"]])])
-steps = Source(["plan"], [List([ListItem("Copy", "Mirror every bucket, two weeks.", "Jan 29"), ListItem("Switch reads", "Serve reads from object storage.", "Feb 12"), ListItem("Retire disks", "After 30 days without errors.", "Mar 14")], null, true)])
+cost = Source(["budget"], [Card([Title("Cost over time", size: "md"), Slider($months, 6, 12, step: 1, label: "Months"), Chart("bar", @Each(@Range(1, $months + 1), "m", {month: "M" + m, disk: m * 2300, object: m * 1400}), "month", ["disk", "object"], seriesLabels: {disk: "Disk", object: "Object storage"}), Row([Caption("Saved by leaving disk"), Spacer(), Text(@Format($months * (2300 - 1400), "currency", 0), size: "lg", weight: "semibold")])])])
+risks = Source(["risks"], [Table(["Risk", "Likelihood", "Owner"], [["Slow restores", Badge("Medium", color: "warning"), "Ada"], ["Quota limits", Badge("Low", color: "success"), "Lin"]])])
+steps = Source(["plan"], [List([ListItem("Copy", "Mirror every bucket, two weeks.", marker: "Jan 29"), ListItem("Switch reads", "Serve reads from object storage.", marker: "Feb 12"), ListItem("Retire disks", "After 30 days without errors.", marker: "Mar 14")], timeline: true)])

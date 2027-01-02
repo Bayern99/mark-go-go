@@ -148,6 +148,7 @@ func SearchField(value *ui.Signal[string], spec SearchSpec) Field {
 type AreaSpec struct {
 	Label, Placeholder string
 	Rows               int
+	RowsFunc           func() int
 	MinHeight          float32
 	Mono, Invalid      bool
 	InvalidFunc        func() bool
@@ -159,21 +160,34 @@ func TextArea(value *ui.Signal[string], spec AreaSpec) *ui.TextAreaElement {
 	return ReaderTypography{Scale: 1}.TextArea(value, spec)
 }
 
-func (f ReaderTypography) TextArea(value *ui.Signal[string], spec AreaSpec) *ui.TextAreaElement {
-	if spec.Rows == 0 {
-		spec.Rows = 3
+func areaHeight(scale, minHeight, padY float32, rows int) float32 {
+	if rows <= 0 {
+		rows = 3
 	}
+	base := Form.AreaMin * scale
+	if minHeight != 0 {
+		base = minHeight * scale
+	}
+	return max(base, float32(rows)*Type.UI.Leading*scale+2*padY)
+}
+
+func (f ReaderTypography) TextArea(value *ui.Signal[string], spec AreaSpec) *ui.TextAreaElement {
 	padY := Form.AreaPadY * f.Scale
-	height := max(Form.AreaMin*f.Scale, float32(spec.Rows)*Type.UI.Leading*f.Scale+2*padY)
-	if spec.MinHeight != 0 {
-		height = max(spec.MinHeight*f.Scale, float32(spec.Rows)*Type.UI.Leading*f.Scale+2*padY)
+	var height float32
+	if spec.RowsFunc == nil {
+		height = areaHeight(f.Scale, spec.MinHeight, padY, spec.Rows)
 	}
 	invalidFn := spec.InvalidFunc
 	if invalidFn == nil {
 		inv := spec.Invalid
 		invalidFn = func() bool { return inv }
 	}
-	frame := ui.Row().Style(areaFrameBase, s.Padding(padY, Form.PadX), s.Height(height))
+	frame := ui.Row().Style(areaFrameBase, s.Padding(padY, Form.PadX))
+	if spec.RowsFunc != nil {
+		frame.Style(s.Height(func() float32 { return areaHeight(f.Scale, spec.MinHeight, padY, spec.RowsFunc()) }))
+	} else {
+		frame.Style(s.Height(height))
+	}
 	if spec.Disabled {
 		frame.Style(s.Opacity(0.5))
 	}
@@ -185,8 +199,13 @@ func (f ReaderTypography) TextArea(value *ui.Signal[string], spec AreaSpec) *ui.
 		}
 		input = ui.TextAreaBase(value).Placeholder(spec.Placeholder)
 		input.Key("input").FocusRing(false).
-			Style(f.Style(textStyle).Attr(), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(max(0, height-2*padY)), s.TextColor(s.Palette.Text)).
+			Style(f.Style(textStyle).Attr(), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.TextColor(s.Palette.Text)).
 			Label(spec.Label).Invalid(invalidFn).Disabled(spec.Disabled)
+		if spec.RowsFunc != nil {
+			input.Style(s.Height(func() float32 { return max(0, areaHeight(f.Scale, spec.MinHeight, padY, spec.RowsFunc())-2*padY) }))
+		} else {
+			input.Style(s.Height(max(0, height-2*padY)))
+		}
 	})
 	if !spec.Bare {
 		applyFieldLook(frame, invalidFn)

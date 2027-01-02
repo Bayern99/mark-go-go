@@ -3,6 +3,7 @@ package genui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -91,18 +92,25 @@ func ValidateCandidate(ctx context.Context, candidate []byte) error {
 }
 
 func CheckCandidate(ctx context.Context, candidate []byte) (CandidateReport, error) {
+	return checkCandidate(ctx, candidate, nil)
+}
+
+func checkCandidate(ctx context.Context, candidate []byte, base *BaseView) (CandidateReport, error) {
 	if ctx != nil && ctx.Err() != nil {
 		return CandidateReport{}, ErrCancelled
 	}
 	var report CandidateReport
 	var err error
 	if IsStatementView(candidate) {
-		report, err = validateStatementCandidate(candidate)
+		report, err = validateStatementCandidateContext(ctx, candidate, base)
 	} else {
 		err = ValidateGeneratedView(candidate)
 	}
 	if err != nil {
-		return CandidateReport{}, NewFailure(FailInvalidOutput, "The generated view is not valid: "+err.Error(), HintInvalidOutput)
+		if errors.Is(err, ErrCancelled) || (ctx != nil && ctx.Err() != nil) {
+			return CandidateReport{}, ErrCancelled
+		}
+		return CandidateReport{CandidateMetrics: report.CandidateMetrics}, NewFailure(FailInvalidOutput, "The generated view is not valid: "+err.Error(), HintInvalidOutput)
 	}
 	return report, nil
 }

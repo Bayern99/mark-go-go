@@ -112,6 +112,7 @@ func DateField(date *ui.Signal[time.Time], label string) ui.Element {
 type SegmentedSpec struct {
 	Track, Capsule func(*Tokens) Surface
 	Group          string
+	Wrap           func() bool
 }
 
 func Segmented(selected *ui.Signal[int], options []string, label string) ui.Element {
@@ -123,6 +124,7 @@ func (f ReaderTypography) Segmented(selected *ui.Signal[int], options []string, 
 		DynamicStyle(func(t *Tokens) s.Attr { return t.trackAttr }),
 		DynamicStyle(func(t *Tokens) s.Attr { return t.Materials.Raised.Attr() }),
 		"",
+		func() bool { return false },
 	)
 }
 
@@ -131,10 +133,14 @@ func SegmentedWithSpec(selected *ui.Signal[int], options []string, label string,
 }
 
 func (f ReaderTypography) SegmentedWithSpec(selected *ui.Signal[int], options []string, label string, spec SegmentedSpec) ui.Element {
-	return f.segmentedWith(selected, options, label, SurfaceStyle(spec.Track), SurfaceStyle(spec.Capsule), spec.Group)
+	wrap := spec.Wrap
+	if wrap == nil {
+		wrap = func() bool { return false }
+	}
+	return f.segmentedWith(selected, options, label, SurfaceStyle(spec.Track), SurfaceStyle(spec.Capsule), spec.Group, wrap)
 }
 
-func (f ReaderTypography) segmentedWith(selected *ui.Signal[int], options []string, label string, trackAttr, capsuleAttr s.Attr, group string) ui.Element {
+func (f ReaderTypography) segmentedWith(selected *ui.Signal[int], options []string, label string, trackAttr, capsuleAttr s.Attr, group string, wrap func() bool) ui.Element {
 	c := ui.Current()
 	parts := ui.SegmentedBase(selected)
 	track := parts.Group.Label(label).Style(segmentedTrackBase, trackAttr)
@@ -152,6 +158,11 @@ func (f ReaderTypography) segmentedWith(selected *ui.Signal[int], options []stri
 					return s.Of(s.TextColor(tok.Colors.Ink), s.ZIndex(0))
 				}
 				return s.Of(tok.rowHoverAttr, s.TextColor(tok.Colors.Ink2), s.Hover(s.TextColor(tok.Colors.Ink)), s.ZIndex(1))
+			}), s.Dynamic(func() s.Attr {
+				if wrap() {
+					return s.Of(s.Height(s.Auto), s.MinHeight((Sizes.Regular-4)*f.Scale), s.Padding(3, 10))
+				}
+				return s.Of(s.Height((Sizes.Regular - 4) * f.Scale))
 			})).FocusRing(true)
 			segment.Children(func() {
 				ui.Show(isSelected, func() {
@@ -165,6 +176,11 @@ func (f ReaderTypography) segmentedWith(selected *ui.Signal[int], options []stri
 						return s.Medium
 					}
 					return s.Regular
+				}), s.Dynamic(func() s.Attr {
+					if wrap() {
+						return s.Of(s.MinWidth(0), s.MaxLines(0), s.Wrap(true), s.TextAlign(s.Center))
+					}
+					return s.Of(s.MaxLines(1))
 				}))
 			})
 		}

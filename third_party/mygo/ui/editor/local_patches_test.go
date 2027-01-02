@@ -2,6 +2,7 @@ package editor
 
 import (
 	"bytes"
+	"math"
 	"strings"
 	"testing"
 

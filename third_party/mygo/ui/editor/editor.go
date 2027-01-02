@@ -779,6 +779,25 @@ func (ed *editor) offsetAt(x float32, y float64) int {
 		return v.text.LineEnd(line)
 	}
 	l := v.line(line)
+	if ed.readingMode() {
+		if y < g.rows {
+			prevLine, hasPrev := ed.nearestContentLine(line-1, -1)
+			if y < (g.top+g.rows)/2 && hasPrev {
+				return v.text.LineEnd(prevLine)
+			}
+			return v.text.LineStart(line)
+		}
+		if y >= g.below {
+			nextLine, hasNext := ed.nearestContentLine(line+1, 1)
+			if !hasNext {
+				return v.text.LineEnd(line)
+			}
+			if y < (g.below+g.bottom)/2 {
+				return v.text.LineEnd(line)
+			}
+			return v.text.LineStart(nextLine)
+		}
+	}
 	ri := 0
 	switch {
 	case y < g.rows:
@@ -793,6 +812,77 @@ func (ed *editor) offsetAt(x float32, y float64) int {
 	}
 	d := v.dispAt(l, &l.rows[ri], x)
 	return l.start + l.fromDisp(d)
+}
+
+func (ed *editor) readingMode() bool {
+	return ed.o.projection != nil && (ed.o.readingColumn.Width > 0 || ed.o.readOnly)
+}
+
+func (ed *editor) hasInteractiveBlockOn(line int) bool {
+	for i := range ed.view.blocks {
+		b := &ed.view.blocks[i]
+		if b.Line == line && b.Interactive {
+			return true
+		}
+	}
+	return false
+}
+
+func (ed *editor) nearestContentLine(from, step int) (int, bool) {
+	v := &ed.view
+	for line := from; line >= 0 && line < v.text.LineCount(); line += step {
+		if !v.heights.isHidden(line) && len(v.line(line).text) > 0 {
+			return line, true
+		}
+	}
+	return 0, false
+}
+
+func (ed *editor) dragOffsetAt(x float32, y float64, anchor int) int {
+	v := &ed.view
+	if !ed.readingMode() || v.text.LineCount() == 0 {
+		return ed.offsetAt(x, y)
+	}
+	line := v.heights.lineAt(y)
+	g := v.heights.geometry(line)
+	if g.hidden {
+		return ed.offsetAt(x, y)
+	}
+	l := v.line(line)
+	emptySeparator := len(l.text) == 0 && !ed.hasInteractiveBlockOn(line)
+	if y >= g.rows && y < g.below && !emptySeparator {
+		return ed.offsetAt(x, y)
+	}
+	prevFrom, nextFrom := line-1, line+1
+	if y >= g.below && !emptySeparator {
+		prevFrom = line
+	}
+	if y < g.rows && !emptySeparator {
+		nextFrom = line
+	}
+	prevLine, hasPrev := ed.nearestContentLine(prevFrom, -1)
+	nextLine, hasNext := ed.nearestContentLine(nextFrom, 1)
+	if !hasPrev {
+		if hasNext {
+			return v.text.LineStart(nextLine)
+		}
+		return 0
+	}
+	prevEnd := v.text.LineEnd(prevLine)
+	if !hasNext {
+		return prevEnd
+	}
+	nextStart := v.text.LineStart(nextLine)
+	if anchor <= prevEnd {
+		if y < v.heights.geometry(nextLine).rows {
+			return prevEnd
+		}
+	} else if anchor >= nextStart {
+		if y >= v.heights.geometry(prevLine).below {
+			return nextStart
+		}
+	}
+	return ed.offsetAt(x, y)
 }
 
 // overTrailingInlay reports whether a content point is on rendered trailing

@@ -1107,7 +1107,7 @@ func (ed *editor) startBlink() {
 			return
 		}
 		if ed.gesture.active {
-			ed.caretsOn = true
+			ed.caretsOn = ed.primary().empty()
 		} else {
 			ed.caretsOn = !ed.caretsOn
 		}

@@ -144,7 +144,8 @@ func (p *previewLayout) heading(snap previewText, i, firstText int, style editor
 						mygostyle.NoShrink(true),
 						mygostyle.Opacity(func() float32 {
 							selection := owner.state.Selection()
-							onHeading := selection.Start() <= lineEnd && selection.End() >= lineStart
+							onHeading := (selection.Anchor == selection.Head && selection.Start() <= lineEnd && selection.End() >= lineStart) ||
+								(selection.Start() >= lineStart && selection.End() <= lineEnd)
 							if folded || hovered.Get() || pressed.Get() || (focused.Get() && btn.FocusVisible()) || !c.Preferences().Hover() || onHeading {
 								return 1
 							}

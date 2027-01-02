@@ -114,6 +114,7 @@ func TestMyGoExportedLocalPatchAPIs(t *testing.T) {
 	var _ func(*editor.State, editor.TextAlign) = (*editor.State).SetTextAlign
 	var _ func(*editor.State) editor.TextAlign = (*editor.State).TextAlign
 	var _ func(*editor.State) bool = (*editor.State).Composing
+	var _ func(*editor.State, int, int) = (*editor.State).SelectSilent
 	_ = []editor.TextAlign{editor.AlignLeft, editor.AlignCenter, editor.AlignRight}
 
 	var g glass.Glass

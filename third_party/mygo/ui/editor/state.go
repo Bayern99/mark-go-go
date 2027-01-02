@@ -367,6 +367,16 @@ func (st *State) SetSelections(sels ...Selection) {
 // they are equal.
 func (st *State) Select(start, end int) { st.SetSelections(Selection{Anchor: start, Head: end}) }
 
+// SelectSilent sets the selection from anchor to head and refreshes
+// without scrolling it into view.
+func (st *State) SelectSilent(anchor, head int) {
+	st.ensure()
+	n := st.ed.view.text.Len()
+	anchor = max(0, min(anchor, n))
+	head = max(0, min(head, n))
+	st.ed.setSels([]sel{st.ed.newSel(anchor, head)}, revealNone)
+}
+
 // Cursor returns the offset of the newest caret.
 func (st *State) Cursor() int { return st.Selection().Head }
 

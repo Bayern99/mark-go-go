@@ -264,6 +264,7 @@ func (ed *editor) pointerDown(ev InputEvent) bool {
 		}
 	case mods&ui.Shift != 0 && ev.Clicks == 1:
 		p := ed.primary()
+		off = ed.dragOffsetAt(cx, cy, p.anchor)
 		ed.gesture.origin = sel{anchor: p.anchor, head: p.anchor, goal: -1, id: p.id}
 		s := p
 		s.head, s.goal = off, -1
@@ -997,7 +998,7 @@ func (ed *editor) dragTo(cx float32, cy float64) {
 	case ed.gesture.mode == 3:
 		ed.columnSelect(cx, cy)
 	default:
-		ed.extendGesture(ed.offsetAt(cx, cy))
+		ed.extendGesture(ed.dragOffsetAt(cx, cy, ed.gesture.origin.anchor))
 	}
 }
 

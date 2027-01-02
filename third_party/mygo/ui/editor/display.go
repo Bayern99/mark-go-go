@@ -355,7 +355,7 @@ func (h *heights) lineAt(y float64) int {
 	}
 	// Only an app block standing in for hidden lines maps its own
 	// interval to that line. Sticky diff blocks keep the lookup below.
-	if lo+1 < h.n && h.isHidden(lo) && h.top(lo+1) > y {
+	if lo < h.n && h.isHidden(lo) && h.top(lo+1) > y {
 		top := h.top(lo)
 		i := sort.Search(len(h.blocks), func(i int) bool { return h.blocks[i].line >= lo })
 		for ; i < len(h.blocks) && h.blocks[i].line == lo; i++ {

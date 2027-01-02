@@ -202,9 +202,10 @@ func (ed *editor) paintStandIn(p *ui.Painter, r ui.Rect, rep Replacement) {
 	top, bottom := ed.standInBox(rep)
 	y := r.Y + float32(top-ed.scrollY)
 	h := float32(bottom - top)
+	x, w := ed.standInSelectionXW(rep)
 	for _, s := range ed.sels {
 		if !s.empty() && s.start() <= rep.Start && s.end() >= rep.End {
-			p.Fill(ui.Rect{X: r.X + ed.gutterW, Y: y, W: r.W - ed.gutterW, H: h}, selColor, 0)
+			p.Fill(ui.Rect{X: r.X + x - ed.scrollX, Y: y, W: w, H: h}, selColor, 0)
 		}
 	}
 }
@@ -234,6 +235,9 @@ func (ed *editor) paintCarets(p *ui.Painter, r ui.Rect) {
 	}
 	v := &ed.view
 	for _, s := range ed.sels {
+		if ed.gesture.active && !s.empty() {
+			continue
+		}
 		line := v.text.LineOf(s.head)
 		if line < ed.shown[0] || line > ed.shown[1] {
 			continue
@@ -753,6 +757,12 @@ func (ed *editor) fillRange(p *ui.Painter, f *frame, l *lineLayout, row *rowLayo
 func (ed *editor) selectionRects(l *lineLayout, ri int, s sel, scratch []ui.Rect) []ui.Rect {
 	if s.empty() || s.end() < l.start || s.start() > l.start+len(l.text) {
 		return scratch[:0]
+	}
+	if ed.readingMode() && len(l.text) == 0 && s.start() < l.start && s.end() > l.start {
+		line := ed.view.text.LineOf(l.start)
+		if !ed.hasInteractiveBlockOn(line) {
+			return scratch[:0]
+		}
 	}
 	row := &l.rows[ri]
 	a, b := max(s.start()-l.start, 0), min(s.end()-l.start, len(l.text))

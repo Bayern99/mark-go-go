@@ -599,7 +599,7 @@ func (p *previewLayout) table(snap previewText, idx, ordinal int) {
 													source := child.Source()
 													a, z := curCell.start+cellRawOffset(source, sel.Anchor), curCell.start+cellRawOffset(source, sel.Head)
 													if prior := doc.state.Selection(); prior.Anchor != a || prior.Head != z {
-														doc.state.Select(a, z)
+														doc.state.SelectSilent(a, z)
 													}
 												}
 											})

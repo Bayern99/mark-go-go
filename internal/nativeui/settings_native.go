@@ -25,6 +25,8 @@ const (
 	readingWidthPreference   = "mgo.editor.readingWidth"
 	codeSizePreference       = "mgo.editor.codeSize"
 	lineNumbersPreference    = "mgo.editor.lineNumbers"
+	focusModePreference      = "mgo.editor.focusMode"
+	focusScopePreference     = "mgo.editor.focusScope"
 	spaceFolderKeyword       = "each folder keeps its own pigment scenery and accent"
 )
 
@@ -70,7 +72,7 @@ func resetPreferences(a Actions, keys ...string) {
 
 func (s *Shell) nativeSettingsPages(a Actions, slots Slots) []SettingsPage {
 	generalKeys := []string{sidebarHiddenPreference, sidebarViewPreference, defaultViewPreference}
-	editorKeys := []string{readingSizePreference, readingWidthPreference, codeSizePreference, lineNumbersPreference}
+	editorKeys := []string{readingSizePreference, readingWidthPreference, codeSizePreference, lineNumbersPreference, focusScopePreference}
 	dirtyKeys := func(keys ...string) func() bool {
 		return func() bool {
 			prefs := s.state.Preferences.Get()
@@ -85,7 +87,7 @@ func (s *Shell) nativeSettingsPages(a Actions, slots Slots) []SettingsPage {
 	pages := []SettingsPage{
 		{
 			ID: "general", Label: "General", Icon: portrait.IconSlidersHorizontal, Order: 10,
-			Keywords: []string{"sidebar navigation files outline documents default preview markdown", "Keep the workspace navigation visible.", "Choose Files or Outline for a new window."},
+			Keywords: []string{"sidebar navigation files outline documents default read edit source preview markdown", "Keep the workspace navigation visible.", "Choose Files or Outline for a new window."},
 			Dirty:    dirtyKeys(generalKeys...), Reset: func() {
 				resetPreferences(a, generalKeys...)
 			},
@@ -122,24 +124,28 @@ func (s *Shell) nativeSettingsPages(a Actions, slots Slots) []SettingsPage {
 						}
 					})
 				}
-				if !q.Active() || q.Matches("Default view", "Used when a document has no saved view.", "documents preview markdown") {
+				if !q.Active() || q.Matches("Default view", "Used when a document has no saved view.", "documents preview markdown read edit source") {
 					portrait.SettingsCardGroup("Documents", func(rows *portrait.Rows) {
-						if q.Match("Default view", "Used when a document has no saved view.", "documents preview markdown") {
+						if q.Match("Default view", "Used when a document has no saved view.", "documents preview markdown read edit source") {
 							rows.Row(portrait.RowSpec{Title: "Default view", Description: "Used when a document has no saved view."}, func() {
 								selected := bindPrefSignal(
 									func() int {
-										if preferenceValue(s.state.Preferences.Get(), defaultViewPreference, "preview") == "markdown" {
+										switch canonicalViewMode(s.state.Preferences.Get()[defaultViewPreference]) {
+										case "read":
+											return 0
+										case "markdown":
+											return 2
+										default:
 											return 1
 										}
-										return 0
 									},
 									func(v int) {
-										if v >= 0 && v < 2 {
-											setPreference(a, defaultViewPreference, []string{"preview", "markdown"}[v])
+										if v >= 0 && v < 3 {
+											setPreference(a, defaultViewPreference, []string{"read", "preview", "markdown"}[v])
 										}
 									},
 								)
-								portrait.Segmented(selected, []string{"Preview", "Markdown"}, "Default document view")
+								portrait.Segmented(selected, []string{"Read", "Edit", "Source"}, "Default document view")
 							})
 						}
 					})
@@ -160,7 +166,7 @@ func (s *Shell) nativeSettingsPages(a Actions, slots Slots) []SettingsPage {
 		},
 		{
 			ID: "editor", Label: "Editor", Icon: portrait.IconFileText, Order: 30,
-			Keywords: []string{"editor reading text size line width narrow default wide markdown source code size line numbers folded headings table widths reset", "Reading text size in points.", "Maximum reading column width.", "Markdown source text size in points.", "Show line numbers in Markdown source."},
+			Keywords: []string{"editor reading text size line width narrow default wide markdown source code size line numbers folded headings table widths reset focus mode focus scope paragraph sentence spotlight", "Reading text size in points.", "Maximum reading column width.", "Markdown source text size in points.", "Show line numbers in Markdown source."},
 			Dirty:    dirtyKeys(editorKeys...), Reset: func() { resetPreferences(a, editorKeys...) },
 			Draw: func(q SettingsQuery) { s.editorSettingsPage(a, q) },
 		},
@@ -721,7 +727,7 @@ func (f *galleryFocus) bind(tile ui.Element, rows [][]portrait.Space, x, y int) 
 }
 
 func (s *Shell) editorSettingsPage(a Actions, q SettingsQuery) {
-	if !q.Active() || q.Matches("Text size", "Reading text size in points.", "editor reading text size") || q.Matches("Line width", "Maximum reading column width.", "line width narrow default wide") {
+	if !q.Active() || q.Matches("Text size", "Reading text size in points.", "editor reading text size") || q.Matches("Line width", "Maximum reading column width.", "line width narrow default wide") || q.Matches("Focus scope", "", "focus mode focus scope paragraph sentence spotlight") {
 		portrait.SettingsCardGroup("Reading", func(rows *portrait.Rows) {
 			if q.Match("Text size", "Reading text size in points.", "editor reading text size") {
 				rows.Row(portrait.RowSpec{Title: "Text size"}, func() {
@@ -755,6 +761,26 @@ func (s *Shell) editorSettingsPage(a Actions, q SettingsQuery) {
 						},
 					)
 					portrait.Segmented(selected, []string{"Narrow", "Default", "Wide"}, "Reading line width")
+				})
+			}
+			if q.Match("Focus scope", "", "focus mode focus scope paragraph sentence spotlight") {
+				rows.Row(portrait.RowSpec{Title: "Focus scope"}, func() {
+					selected := bindPrefSignal(
+						func() int {
+							if s.state.Preferences.Get()[focusScopePreference] == "sentence" {
+								return 1
+							}
+							return 0
+						},
+						func(v int) {
+							if v == 1 {
+								setPreference(a, focusScopePreference, "sentence")
+							} else {
+								setPreference(a, focusScopePreference, "")
+							}
+						},
+					)
+					portrait.Segmented(selected, []string{"Paragraph", "Sentence"}, "Focus scope")
 				})
 			}
 		})
@@ -827,7 +853,8 @@ var shortcutRowsData = []shortcutRow{
 	{"Settings", "Open the Settings Center", []shortcutChord{{ui.Cmd, []string{","}}}},
 	{"Sidebar", "Show or hide navigation", []shortcutChord{{ui.Cmd, []string{"0"}}}},
 	{"Research", "Show or hide research", []shortcutChord{{ui.Cmd | ui.Alt, []string{"0"}}}},
-	{"Preview ↔ Markdown", "Switch the document mode", []shortcutChord{{ui.Cmd, []string{"E"}}}},
+	{"Edit ↔ Source", "Switch the document mode", []shortcutChord{{ui.Cmd, []string{"E"}}}},
+	{"Focus mode", "Dim surrounding text while reading", []shortcutChord{{ui.Cmd | ui.Shift, []string{"F"}}}},
 	{"Previous document", "Return to the previous tab", []shortcutChord{{ui.Ctrl, []string{"Tab"}}}},
 	{"Close document", "Close the current document", []shortcutChord{{ui.Cmd, []string{"W"}}}},
 	{"Open document", "Open Markdown files", []shortcutChord{{ui.Cmd, []string{"O"}}}},
@@ -851,7 +878,7 @@ func shortcutSettingsKeywords() []string {
 	if cached, ok := shortcutKeywordsCache[shortcutPlatform]; ok {
 		return cached
 	}
-	keywords := []string{"shortcuts keyboard keys command bar settings sidebar research preview markdown previous document close open folder save cancel search"}
+	keywords := []string{"shortcuts keyboard keys command bar settings sidebar research preview markdown read edit source focus mode previous document close open folder save cancel search"}
 	for _, shortcut := range shortcutRowsData {
 		keywords = append(keywords, shortcut.detail)
 		keywords = append(keywords, shortcutSearchKeys(shortcut)...)

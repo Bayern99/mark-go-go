@@ -135,7 +135,8 @@ func visualPreference(key string) bool {
 	switch key {
 	case sidebarHiddenPreference, researchHiddenPreference, sidebarWidthPreference,
 		researchWidthPreference, sidebarSplitPreference, appearancePreference, artPreference,
-		readingSizePreference, readingWidthPreference, codeSizePreference, lineNumbersPreference:
+		readingSizePreference, readingWidthPreference, codeSizePreference, lineNumbersPreference,
+		focusModePreference, focusScopePreference:
 		return true
 	}
 	return strings.HasPrefix(key, "mgo.viewMode:") || strings.HasPrefix(key, spacePreference)

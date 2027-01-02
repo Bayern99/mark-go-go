@@ -1054,3 +1054,15 @@ func TestPlanSessionRestoreFollowsRenamedRecoveryDocument(t *testing.T) {
 		t.Fatalf("missing renamed tab = %+v, want Path=%q RestoreError=%q", missingTab, newPath, missingFileMessage(newPath))
 	}
 }
+
+func TestNormalizeViewModeAliases(t *testing.T) {
+	cases := map[string]string{
+		"read": "read", "edit": "preview", "richtext": "preview", "preview": "preview",
+		"source": "markdown", "markdown": "markdown", "genui": "genui", "": "",
+	}
+	for raw, want := range cases {
+		if got := normalizeViewMode(raw); got != want {
+			t.Errorf("normalizeViewMode(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

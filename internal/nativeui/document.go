@@ -119,8 +119,8 @@ func (s *Shell) page(a Actions, slots Slots, pageWidth, sidebarEdge, sidebarShow
 }
 
 var (
-	viewModeTitles  = [3]string{"Preview", "Markdown", "GenUI"}
-	viewModeOptions = [3]string{"preview", "markdown", "genui"}
+	viewModeTitles  = [4]string{"Read", "Edit", "Source", "GenUI"}
+	viewModeOptions = [4]string{"read", "preview", "markdown", "genui"}
 )
 
 func (s *Shell) pageBar(docMemo *ui.Memo[workspace.DocumentInfo], a Actions, slots Slots, sidebarEdge, sidebarShown func() float32) {
@@ -230,7 +230,7 @@ func (s *Shell) pageBar(docMemo *ui.Memo[workspace.DocumentInfo], a Actions, slo
 					option := viewModeOptions[i]
 					modeSelected := func() bool {
 						mode := fallbackMode(docMemo.Get().ViewMode, s.state.GenUI.Get())
-						return mode == option || (option == "preview" && mode != "genui" && mode != "markdown")
+						return mode == option || (option == "preview" && mode != "read" && mode != "genui" && mode != "markdown")
 					}
 					if option == "genui" {
 						ui.Show(func() bool { return s.state.GenUI.Get() && slots.GenUI != nil }, func() {
@@ -249,6 +249,17 @@ func (s *Shell) pageBar(docMemo *ui.Memo[workspace.DocumentInfo], a Actions, slo
 					})
 				}
 			}).Label("Document views").Style(style.NoShrink(true))
+
+			ui.Show(func() bool {
+				mode := fallbackMode(docMemo.Get().ViewMode, s.state.GenUI.Get())
+				return mode == "read" || mode == "preview"
+			}, func() {
+				portrait.ButtonWith("", "Toggle focus", portrait.ButtonSpec{
+					Look: portrait.Quiet, Leading: portrait.IconEye, SelectedFunc: s.focusModeActive,
+				}).KeyShortcuts(ui.Cmd|ui.Shift, ui.KeyF).OnClick(func() {
+					s.toggleFocusMode(a)
+				})
+			})
 
 			ui.Show(func() bool { return s.state.Git.Get() && slots.Checkpoints != nil }, func() {
 				b := portrait.QuietIconButton(portrait.IconClockCounterClockwise, "Checkpoints").Expanded(s.checkpoints)

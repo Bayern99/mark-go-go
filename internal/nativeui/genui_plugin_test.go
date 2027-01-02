@@ -42,7 +42,7 @@ func TestGenUIOffOffersNoGenUIViewOrBackLink(t *testing.T) {
 	if app.HasText("Back to GenUI") {
 		t.Fatal("the Back to GenUI prompt stayed while the plugin is off")
 	}
-	if !mustAccess(t, app, ui.RoleTab, "Preview").Selected {
+	if !mustAccess(t, app, ui.RoleTab, "Edit").Selected {
 		t.Fatal("a document left on GenUI did not fall back to Preview")
 	}
 	if !app.HasText("Markdown source") || app.HasText("GenUI reader") {

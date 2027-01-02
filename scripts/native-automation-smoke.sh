@@ -96,7 +96,7 @@ auto wait --text 'Close settings'
 open -a "$APP" "$SOURCE"
 auto wait --text 'Close settings' --gone
 document_window 'Original bytes.' 'Discussion.md' 'Markdown Preview'
-auto press key=Markdown --settle
+auto press key=Source --settle
 document_window 'Original bytes.' 'Discussion.md' 'Markdown source'
 auto press 'key="Close Discussion.md"' --settle
 auto press key=file:Discussion.md --settle

@@ -28,7 +28,7 @@ Mark Go Go 是一个用 Go 写的原生 Markdown 编辑器，建在 [MyGo](https
 
 ## 把一篇文档变成 GenUI 阅读视图
 
-1. 在文档中央从 Preview 切到 GenUI，点 Generate。
+1. 在文档中央从 Edit 或 Read 切到 GenUI，点 Generate。
 2. 应用只把这一篇文档传给选定的本机 Agent。每次生成都在独立的临时目录里执行。
 3. Agent 用 OpenUI Lang 写出卡片、表格和图表，阅读视图逐张显示出来。
 4. 应用在校验格式通过后，把结果存成文档旁的 `.<文件名>.genui.json`。Markdown 原文一个字节都不改。
@@ -36,7 +36,7 @@ Mark Go Go 是一个用 Go 写的原生 Markdown 编辑器，建在 [MyGo](https
 
 ![GenUI 卡片的出处预览，以及跳回 Markdown 原文的按钮](docs/images/readme/genui-source.png)
 
-- **只读。** Agent 只整理文档，不改写文档。关掉 GenUI 后，界面回到 Preview，已保存的阅读视图留在磁盘上。
+- **只读。** Agent 只整理文档，不改写文档。关掉 GenUI 后，界面回到 Edit，已保存的阅读视图留在磁盘上。
 - **可核对出处。** 每张卡片都指回它依据的章节。悬停或聚焦卡片会显示出处按钮。点击出处按钮可预览原文摘录，再点 Open in Markdown 跳回对应章节。
 - **不绑定厂商。** Codex、Pi、Antigravity 或任何 ACP Agent 都可以作为后端，四者支持程度相同。
 - **开放文件格式。** 阅读视图是一个普通 JSON 文件，格式见 [视图格式文档](docs/genui/view-format.md)。其他 Agent 也可以用 `markgogo genui write` 写入阅读视图。
@@ -47,9 +47,11 @@ Mark Go Go 是一个用 Go 写的原生 Markdown 编辑器，建在 [MyGo](https
 
 ### 编辑器
 
-在渲染后的 Preview 里修改，或按 `⌘E` 切到 Markdown 原文。两种视图共用一份文本和一条撤销历史。保存只改写编辑过的块，文件其余部分的原始字节保持不变。
+文档顶部的视图切换提供 `Read`、`Edit`、`Source` 和 `GenUI`。在 Edit 里直接修改渲染后的文档，或按 `⌘E` 在 Edit 与 Source（Markdown 原文）之间切换。视图共用一份文本和一条撤销历史。保存只改写编辑过的块，文件其余部分的原始字节保持不变。
 
-Preview 支持标题章节折叠、数学公式、Mermaid 图表、脚注，以及可拖动调宽的表格。编辑器把批注写成 `<!-- note: ... -->` HTML 注释存在 Markdown 原文里，其他 Markdown 编辑器也能读取。
+在 Read 或 Edit 中按 `⌘⇧F`（或点文档栏上的专注按钮）可切换 Focus Mode，淡化周围文字；专注范围可在 Settings → Editor → Focus scope 中选 Paragraph 或 Sentence。
+
+Edit 与 Read 视图支持标题章节折叠、数学公式、Mermaid 图表、脚注，以及可拖动调宽的表格。编辑器把批注写成 `<!-- note: ... -->` HTML 注释存在 Markdown 原文里，其他 Markdown 编辑器也能读取。
 
 ### 研究面板
 
@@ -78,7 +80,8 @@ Feynman 提出的每处修改都以提案出现，可逐条比较、接受或拒
 | 快捷键 | 操作 |
 |---|---|
 | `⌘K` 或 `⌘T` | 打开命令栏 |
-| `⌘E` | 切换 Preview 与 Markdown 原文 |
+| `⌘E` | 切换 Edit 与 Source（Markdown 原文） |
+| `⌘⇧F` | 在 Read 或 Edit 中切换 Focus Mode |
 | `⌘0` | 收起或显示左侧栏 |
 | `⌥⌘0` | 收起或显示右侧研究面板 |
 | `⌘,` | 打开设置 |

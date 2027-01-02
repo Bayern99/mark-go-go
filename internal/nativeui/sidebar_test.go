@@ -141,7 +141,7 @@ func TestSidebarKeepsClearOfTheWindowControls(t *testing.T) {
 	if hide.X < bar.Left {
 		t.Fatalf("Hide sidebar at %v overlaps the window controls, %v wide", hide, bar.Left)
 	}
-	views := mustAccess(t, app, ui.RoleTab, "Preview").Bounds
+	views := mustAccess(t, app, ui.RoleTab, "Edit").Bounds
 	if line := bar.Height / 2; hide.Y+hide.H/2 != line || views.Y+views.H/2 != line {
 		t.Fatalf("Hide sidebar is centred at %v and the view switch at %v, want both on the window controls' line %v", hide.Y+hide.H/2, views.Y+views.H/2, line)
 	}

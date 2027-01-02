@@ -448,7 +448,8 @@ func buildMenu(host *workspace.Service, genuiEnabled bool) *mygo.Menu {
 		{Role: mygo.RoleEditMenu},
 		{Role: mygo.RoleViewMenu, Submenu: []*mygo.MenuItem{
 			{Label: "Command Bar…", Accelerator: "CmdOrCtrl+K", ClickWithKeyboard: withWindowKeyboard(func(w *nativeui.Window, keyboard bool) { w.OpenCommandBar(keyboard) })}, mygo.Separator(),
-			{Label: "Toggle Preview / Markdown", Accelerator: "CmdOrCtrl+E", Click: withWindow(func(w *nativeui.Window) { w.ToggleMode() })},
+			{Label: "Toggle Edit / Source", Accelerator: "CmdOrCtrl+E", Click: withWindow(func(w *nativeui.Window) { w.ToggleMode() })},
+			{ID: nativeui.FocusMenuID, Label: "Toggle Focus Mode", Type: mygo.MenuItemCheckbox, Disabled: true, Accelerator: "CmdOrCtrl+Shift+F", Click: withWindow(func(w *nativeui.Window) { w.ToggleFocusMode() })},
 			{ID: genUIMenuID, Label: "GenUI", Disabled: !genuiEnabled, Type: mygo.MenuItemRadio, Click: withWindow(func(w *nativeui.Window) { w.SetMode("genui") })},
 			mygo.Separator(),
 			{Label: "Toggle Sidebar", Accelerator: "CmdOrCtrl+0", Click: withWindow(func(w *nativeui.Window) { w.ToggleSidebar() })},

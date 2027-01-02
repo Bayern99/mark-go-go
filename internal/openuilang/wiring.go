@@ -1091,15 +1091,15 @@ func (a *wiringAnalyzer) walkStatementScoped(id string, scoped map[string]bool) 
 	}
 }
 
-func (a *wiringAnalyzer) walkExpr(n *node, stmtID string, scoped map[string]bool, ignoreDollarValue bool) {
+func (a *wiringAnalyzer) walkExpr(n *node, stmtID string, scoped map[string]bool, skipBuiltinDollarValue bool) {
 	if n == nil || !a.step() {
 		return
 	}
 	switch n.k {
 	case kArgThunk:
-		a.walkExpr(n.a, stmtID, argThunkScope(n, scoped), ignoreDollarValue)
+		a.walkExpr(n.a, stmtID, argThunkScope(n, scoped), skipBuiltinDollarValue)
 	case kStateRef:
-		if ignoreDollarValue && n.name == "$value" && !a.declaredStateSet["$value"] {
+		if skipBuiltinDollarValue && n.name == "$value" && !a.declaredStateSet["$value"] {
 			return
 		}
 		a.markContentRead(n.name)
@@ -1113,40 +1113,40 @@ func (a *wiringAnalyzer) walkExpr(n *node, stmtID string, scoped map[string]bool
 		a.walkStatementScoped(n.name, scoped)
 	case kArr, kTemplateCall:
 		for _, item := range n.args {
-			a.walkExpr(item, stmtID, scoped, ignoreDollarValue)
+			a.walkExpr(item, stmtID, scoped, skipBuiltinDollarValue)
 		}
 	case kObj:
 		for _, entry := range n.entries {
-			a.walkExpr(entry.value, stmtID, scoped, ignoreDollarValue)
+			a.walkExpr(entry.value, stmtID, scoped, skipBuiltinDollarValue)
 		}
 	case kBinOp, kIndex:
-		a.walkExpr(n.a, stmtID, scoped, ignoreDollarValue)
-		a.walkExpr(n.b, stmtID, scoped, ignoreDollarValue)
+		a.walkExpr(n.a, stmtID, scoped, skipBuiltinDollarValue)
+		a.walkExpr(n.b, stmtID, scoped, skipBuiltinDollarValue)
 	case kUnaryOp, kMember, kNamedArg:
-		a.walkExpr(n.a, stmtID, scoped, ignoreDollarValue)
+		a.walkExpr(n.a, stmtID, scoped, skipBuiltinDollarValue)
 	case kTernary:
-		a.walkExpr(n.a, stmtID, scoped, ignoreDollarValue)
-		a.walkExpr(n.b, stmtID, scoped, ignoreDollarValue)
-		a.walkExpr(n.c, stmtID, scoped, ignoreDollarValue)
+		a.walkExpr(n.a, stmtID, scoped, skipBuiltinDollarValue)
+		a.walkExpr(n.b, stmtID, scoped, skipBuiltinDollarValue)
+		a.walkExpr(n.c, stmtID, scoped, skipBuiltinDollarValue)
 	case kComp:
-		a.walkCall(n, stmtID, scoped, ignoreDollarValue)
+		a.walkCall(n, stmtID, scoped, skipBuiltinDollarValue)
 	}
 }
 
-func (a *wiringAnalyzer) walkCall(n *node, stmtID string, scoped map[string]bool, ignoreDollarValue bool) {
+func (a *wiringAnalyzer) walkCall(n *node, stmtID string, scoped map[string]bool, skipBuiltinDollarValue bool) {
 	if n.name == "Set" {
 		args, _ := resolveDefArgs(n, a.callDefFor("Set"))
 		if len(args) >= 1 {
 			if target := a.resolveActionTarget(args[0], scoped, a.step); target != nil && target.k == kStateRef {
 				a.markActionWrite(target.name, stmtID)
 				for i := 1; i < len(args); i++ {
-					a.addFlowDepsToTarget(args[i], scoped, ignoreDollarValue, target.name)
+					a.addFlowDepsToTarget(args[i], scoped, skipBuiltinDollarValue, target.name)
 				}
 				return
 			}
 		}
 		for _, arg := range n.args {
-			a.walkExpr(arg, stmtID, scoped, ignoreDollarValue)
+			a.walkExpr(arg, stmtID, scoped, skipBuiltinDollarValue)
 		}
 		return
 	}
@@ -1156,7 +1156,7 @@ func (a *wiringAnalyzer) walkCall(n *node, stmtID string, scoped map[string]bool
 			if target := a.resolveActionTarget(arg, scoped, a.step); target != nil && target.k == kStateRef {
 				a.markActionWrite(target.name, stmtID)
 			} else {
-				a.walkExpr(arg, stmtID, scoped, ignoreDollarValue)
+				a.walkExpr(arg, stmtID, scoped, skipBuiltinDollarValue)
 			}
 		}
 		return
@@ -1164,10 +1164,10 @@ func (a *wiringAnalyzer) walkCall(n *node, stmtID string, scoped map[string]bool
 	if n.name == "Each" {
 		args, _ := resolveDefArgs(n, a.callDefFor("Each"))
 		if len(args) >= 3 {
-			a.walkExpr(args[0], stmtID, scoped, ignoreDollarValue)
+			a.walkExpr(args[0], stmtID, scoped, skipBuiltinDollarValue)
 			next := cloneScopeWith(scoped, eachVarName(unwrapArgThunk(args[1])))
 			for i := 2; i < len(args); i++ {
-				a.walkExpr(args[i], stmtID, next, ignoreDollarValue)
+				a.walkExpr(args[i], stmtID, next, skipBuiltinDollarValue)
 			}
 			return
 		}
@@ -1175,20 +1175,20 @@ func (a *wiringAnalyzer) walkCall(n *node, stmtID string, scoped map[string]bool
 	if a.lib.isWhereCall(n.name) {
 		args, _ := resolveDefArgs(n, a.callDefFor(n.name))
 		if len(args) >= 3 {
-			a.walkExpr(args[0], stmtID, scoped, ignoreDollarValue)
+			a.walkExpr(args[0], stmtID, scoped, skipBuiltinDollarValue)
 			next := cloneScopeWith(scoped, whereVarName(args[1]))
 			for i := 2; i < len(args); i++ {
-				a.walkExpr(args[i], stmtID, next, ignoreDollarValue)
+				a.walkExpr(args[i], stmtID, next, skipBuiltinDollarValue)
 			}
 			return
 		}
 	}
 	if a.lib.isCatalogComponent(n) {
-		a.walkComponent(n, stmtID, scoped, ignoreDollarValue)
+		a.walkComponent(n, stmtID, scoped, skipBuiltinDollarValue)
 		return
 	}
 	for _, arg := range n.args {
-		a.walkExpr(arg, stmtID, scoped, ignoreDollarValue)
+		a.walkExpr(arg, stmtID, scoped, skipBuiltinDollarValue)
 	}
 }
 
@@ -1222,15 +1222,15 @@ func (a *wiringAnalyzer) mergeActionTargetsInto(dst *map[string]bool, owned *boo
 	}
 }
 
-func (a *wiringAnalyzer) addFlowDepsToTarget(n *node, scoped map[string]bool, ignoreDollarValue bool, target string) {
+func (a *wiringAnalyzer) addFlowDepsToTarget(n *node, scoped map[string]bool, skipBuiltinDollarValue bool, target string) {
 	if n == nil || !a.step() {
 		return
 	}
 	switch n.k {
 	case kArgThunk:
-		a.addFlowDepsToTarget(n.a, argThunkScope(n, scoped), ignoreDollarValue, target)
+		a.addFlowDepsToTarget(n.a, argThunkScope(n, scoped), skipBuiltinDollarValue, target)
 	case kStateRef:
-		if ignoreDollarValue && n.name == "$value" && !a.declaredStateSet["$value"] {
+		if skipBuiltinDollarValue && n.name == "$value" && !a.declaredStateSet["$value"] {
 			return
 		}
 		a.addFlowDep(target, n.name)
@@ -1250,29 +1250,29 @@ func (a *wiringAnalyzer) addFlowDepsToTarget(n *node, scoped map[string]bool, ig
 		}
 	case kArr, kTemplateCall:
 		for _, item := range n.args {
-			a.addFlowDepsToTarget(item, scoped, ignoreDollarValue, target)
+			a.addFlowDepsToTarget(item, scoped, skipBuiltinDollarValue, target)
 		}
 	case kObj:
 		for _, entry := range n.entries {
-			a.addFlowDepsToTarget(entry.value, scoped, ignoreDollarValue, target)
+			a.addFlowDepsToTarget(entry.value, scoped, skipBuiltinDollarValue, target)
 		}
 	case kBinOp, kIndex:
-		a.addFlowDepsToTarget(n.a, scoped, ignoreDollarValue, target)
-		a.addFlowDepsToTarget(n.b, scoped, ignoreDollarValue, target)
+		a.addFlowDepsToTarget(n.a, scoped, skipBuiltinDollarValue, target)
+		a.addFlowDepsToTarget(n.b, scoped, skipBuiltinDollarValue, target)
 	case kUnaryOp, kMember, kNamedArg:
-		a.addFlowDepsToTarget(n.a, scoped, ignoreDollarValue, target)
+		a.addFlowDepsToTarget(n.a, scoped, skipBuiltinDollarValue, target)
 	case kTernary:
-		a.addFlowDepsToTarget(n.a, scoped, ignoreDollarValue, target)
-		a.addFlowDepsToTarget(n.b, scoped, ignoreDollarValue, target)
-		a.addFlowDepsToTarget(n.c, scoped, ignoreDollarValue, target)
+		a.addFlowDepsToTarget(n.a, scoped, skipBuiltinDollarValue, target)
+		a.addFlowDepsToTarget(n.b, scoped, skipBuiltinDollarValue, target)
+		a.addFlowDepsToTarget(n.c, scoped, skipBuiltinDollarValue, target)
 	case kComp:
 		if n.name == "Each" {
 			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
 			if len(args) >= 3 {
-				a.addFlowDepsToTarget(args[0], scoped, ignoreDollarValue, target)
+				a.addFlowDepsToTarget(args[0], scoped, skipBuiltinDollarValue, target)
 				next := cloneScopeWith(scoped, eachVarName(unwrapArgThunk(args[1])))
 				for i := 2; i < len(args); i++ {
-					a.addFlowDepsToTarget(args[i], next, ignoreDollarValue, target)
+					a.addFlowDepsToTarget(args[i], next, skipBuiltinDollarValue, target)
 				}
 				return
 			}
@@ -1280,10 +1280,10 @@ func (a *wiringAnalyzer) addFlowDepsToTarget(n *node, scoped map[string]bool, ig
 		if a.lib.isWhereCall(n.name) {
 			args, _ := resolveDefArgs(n, a.callDefFor(n.name))
 			if len(args) >= 3 {
-				a.addFlowDepsToTarget(args[0], scoped, ignoreDollarValue, target)
+				a.addFlowDepsToTarget(args[0], scoped, skipBuiltinDollarValue, target)
 				next := cloneScopeWith(scoped, whereVarName(args[1]))
 				for i := 2; i < len(args); i++ {
-					a.addFlowDepsToTarget(args[i], next, ignoreDollarValue, target)
+					a.addFlowDepsToTarget(args[i], next, skipBuiltinDollarValue, target)
 				}
 				return
 			}
@@ -1291,7 +1291,7 @@ func (a *wiringAnalyzer) addFlowDepsToTarget(n *node, scoped map[string]bool, ig
 		if n.name == "Set" {
 			args, _ := resolveDefArgs(n, a.callDefFor("Set"))
 			for i := 1; i < len(args); i++ {
-				a.addFlowDepsToTarget(args[i], scoped, ignoreDollarValue, target)
+				a.addFlowDepsToTarget(args[i], scoped, skipBuiltinDollarValue, target)
 			}
 			return
 		}
@@ -1299,7 +1299,7 @@ func (a *wiringAnalyzer) addFlowDepsToTarget(n *node, scoped map[string]bool, ig
 			return
 		}
 		for _, arg := range n.args {
-			a.addFlowDepsToTarget(arg, scoped, ignoreDollarValue, target)
+			a.addFlowDepsToTarget(arg, scoped, skipBuiltinDollarValue, target)
 		}
 	}
 }
@@ -1554,7 +1554,7 @@ func (a *wiringAnalyzer) walkActionListExpr(n *node, stmtID string, scoped map[s
 	}
 }
 
-func (a *wiringAnalyzer) walkComponent(n *node, stmtID string, scoped map[string]bool, ignoreDollarValue bool) {
+func (a *wiringAnalyzer) walkComponent(n *node, stmtID string, scoped map[string]bool, skipBuiltinDollarValue bool) {
 	params := a.lib.components[n.name]
 	label := ""
 	if labelArg, ok := resolveCallArg(n, params, "label"); ok {
@@ -1602,7 +1602,7 @@ func (a *wiringAnalyzer) walkComponent(n *node, stmtID string, scoped map[string
 			continue
 		}
 		if ra.paramName == "" {
-			a.walkExpr(ra.value, stmtID, scoped, ignoreDollarValue)
+			a.walkExpr(ra.value, stmtID, scoped, skipBuiltinDollarValue)
 			continue
 		}
 		if bindable[ra.paramName] {
@@ -1613,19 +1613,19 @@ func (a *wiringAnalyzer) walkComponent(n *node, stmtID string, scoped map[string
 			a.walkSelfStyleExpr(ra.value, scoped, actionTargets, false)
 			continue
 		}
-		a.walkExpr(ra.value, stmtID, scoped, ignoreDollarValue)
+		a.walkExpr(ra.value, stmtID, scoped, skipBuiltinDollarValue)
 	}
 }
 
-func (a *wiringAnalyzer) walkSelfStyleExpr(n *node, scoped map[string]bool, actionTargets map[string]bool, ignoreDollarValue bool) {
+func (a *wiringAnalyzer) walkSelfStyleExpr(n *node, scoped map[string]bool, actionTargets map[string]bool, skipBuiltinDollarValue bool) {
 	if n == nil || !a.step() {
 		return
 	}
 	switch n.k {
 	case kArgThunk:
-		a.walkSelfStyleExpr(n.a, argThunkScope(n, scoped), actionTargets, ignoreDollarValue)
+		a.walkSelfStyleExpr(n.a, argThunkScope(n, scoped), actionTargets, skipBuiltinDollarValue)
 	case kStateRef:
-		if ignoreDollarValue && n.name == "$value" && !a.declaredStateSet["$value"] {
+		if skipBuiltinDollarValue && n.name == "$value" && !a.declaredStateSet["$value"] {
 			return
 		}
 		if actionTargets[n.name] {
@@ -1689,29 +1689,29 @@ func (a *wiringAnalyzer) walkSelfStyleExpr(n *node, scoped map[string]bool, acti
 		}
 	case kArr, kTemplateCall:
 		for _, item := range n.args {
-			a.walkSelfStyleExpr(item, scoped, actionTargets, ignoreDollarValue)
+			a.walkSelfStyleExpr(item, scoped, actionTargets, skipBuiltinDollarValue)
 		}
 	case kObj:
 		for _, entry := range n.entries {
-			a.walkSelfStyleExpr(entry.value, scoped, actionTargets, ignoreDollarValue)
+			a.walkSelfStyleExpr(entry.value, scoped, actionTargets, skipBuiltinDollarValue)
 		}
 	case kBinOp, kIndex:
-		a.walkSelfStyleExpr(n.a, scoped, actionTargets, ignoreDollarValue)
-		a.walkSelfStyleExpr(n.b, scoped, actionTargets, ignoreDollarValue)
+		a.walkSelfStyleExpr(n.a, scoped, actionTargets, skipBuiltinDollarValue)
+		a.walkSelfStyleExpr(n.b, scoped, actionTargets, skipBuiltinDollarValue)
 	case kUnaryOp, kMember, kNamedArg:
-		a.walkSelfStyleExpr(n.a, scoped, actionTargets, ignoreDollarValue)
+		a.walkSelfStyleExpr(n.a, scoped, actionTargets, skipBuiltinDollarValue)
 	case kTernary:
-		a.walkSelfStyleExpr(n.a, scoped, actionTargets, ignoreDollarValue)
-		a.walkSelfStyleExpr(n.b, scoped, actionTargets, ignoreDollarValue)
-		a.walkSelfStyleExpr(n.c, scoped, actionTargets, ignoreDollarValue)
+		a.walkSelfStyleExpr(n.a, scoped, actionTargets, skipBuiltinDollarValue)
+		a.walkSelfStyleExpr(n.b, scoped, actionTargets, skipBuiltinDollarValue)
+		a.walkSelfStyleExpr(n.c, scoped, actionTargets, skipBuiltinDollarValue)
 	case kComp:
 		if n.name == "Each" {
 			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
 			if len(args) >= 3 {
-				a.walkSelfStyleExpr(args[0], scoped, actionTargets, ignoreDollarValue)
+				a.walkSelfStyleExpr(args[0], scoped, actionTargets, skipBuiltinDollarValue)
 				next := cloneScopeWith(scoped, eachVarName(unwrapArgThunk(args[1])))
 				for i := 2; i < len(args); i++ {
-					a.walkSelfStyleExpr(args[i], next, actionTargets, ignoreDollarValue)
+					a.walkSelfStyleExpr(args[i], next, actionTargets, skipBuiltinDollarValue)
 				}
 				return
 			}
@@ -1719,10 +1719,10 @@ func (a *wiringAnalyzer) walkSelfStyleExpr(n *node, scoped map[string]bool, acti
 		if a.lib.isWhereCall(n.name) {
 			args, _ := resolveDefArgs(n, a.callDefFor(n.name))
 			if len(args) >= 3 {
-				a.walkSelfStyleExpr(args[0], scoped, actionTargets, ignoreDollarValue)
+				a.walkSelfStyleExpr(args[0], scoped, actionTargets, skipBuiltinDollarValue)
 				next := cloneScopeWith(scoped, whereVarName(args[1]))
 				for i := 2; i < len(args); i++ {
-					a.walkSelfStyleExpr(args[i], next, actionTargets, ignoreDollarValue)
+					a.walkSelfStyleExpr(args[i], next, actionTargets, skipBuiltinDollarValue)
 				}
 				return
 			}
@@ -1730,7 +1730,7 @@ func (a *wiringAnalyzer) walkSelfStyleExpr(n *node, scoped map[string]bool, acti
 		if n.name == "Set" {
 			args, _ := resolveDefArgs(n, a.callDefFor("Set"))
 			for i := 1; i < len(args); i++ {
-				a.walkSelfStyleExpr(args[i], scoped, actionTargets, ignoreDollarValue)
+				a.walkSelfStyleExpr(args[i], scoped, actionTargets, skipBuiltinDollarValue)
 			}
 			return
 		}
@@ -1738,7 +1738,7 @@ func (a *wiringAnalyzer) walkSelfStyleExpr(n *node, scoped map[string]bool, acti
 			return
 		}
 		for _, arg := range n.args {
-			a.walkSelfStyleExpr(arg, scoped, actionTargets, ignoreDollarValue)
+			a.walkSelfStyleExpr(arg, scoped, actionTargets, skipBuiltinDollarValue)
 		}
 	}
 }
@@ -1899,15 +1899,15 @@ func (a *wiringAnalyzer) collectExprReads(n *node, scoped map[string]bool) map[s
 	return out
 }
 
-func (a *wiringAnalyzer) collectExprReadsInto(n *node, scoped map[string]bool, ignoreDollarValue bool, out *map[string]bool) {
+func (a *wiringAnalyzer) collectExprReadsInto(n *node, scoped map[string]bool, skipBuiltinDollarValue bool, out *map[string]bool) {
 	if n == nil || !a.step() {
 		return
 	}
 	switch n.k {
 	case kArgThunk:
-		a.collectExprReadsInto(n.a, argThunkScope(n, scoped), ignoreDollarValue, out)
+		a.collectExprReadsInto(n.a, argThunkScope(n, scoped), skipBuiltinDollarValue, out)
 	case kStateRef:
-		if ignoreDollarValue && n.name == "$value" && !a.declaredStateSet["$value"] {
+		if skipBuiltinDollarValue && n.name == "$value" && !a.declaredStateSet["$value"] {
 			return
 		}
 		if *out == nil {
@@ -1928,29 +1928,29 @@ func (a *wiringAnalyzer) collectExprReadsInto(n *node, scoped map[string]bool, i
 		*out = a.mergeSet(*out, sub)
 	case kArr, kTemplateCall:
 		for _, item := range n.args {
-			a.collectExprReadsInto(item, scoped, ignoreDollarValue, out)
+			a.collectExprReadsInto(item, scoped, skipBuiltinDollarValue, out)
 		}
 	case kObj:
 		for _, entry := range n.entries {
-			a.collectExprReadsInto(entry.value, scoped, ignoreDollarValue, out)
+			a.collectExprReadsInto(entry.value, scoped, skipBuiltinDollarValue, out)
 		}
 	case kBinOp, kIndex:
-		a.collectExprReadsInto(n.a, scoped, ignoreDollarValue, out)
-		a.collectExprReadsInto(n.b, scoped, ignoreDollarValue, out)
+		a.collectExprReadsInto(n.a, scoped, skipBuiltinDollarValue, out)
+		a.collectExprReadsInto(n.b, scoped, skipBuiltinDollarValue, out)
 	case kUnaryOp, kMember, kNamedArg:
-		a.collectExprReadsInto(n.a, scoped, ignoreDollarValue, out)
+		a.collectExprReadsInto(n.a, scoped, skipBuiltinDollarValue, out)
 	case kTernary:
-		a.collectExprReadsInto(n.a, scoped, ignoreDollarValue, out)
-		a.collectExprReadsInto(n.b, scoped, ignoreDollarValue, out)
-		a.collectExprReadsInto(n.c, scoped, ignoreDollarValue, out)
+		a.collectExprReadsInto(n.a, scoped, skipBuiltinDollarValue, out)
+		a.collectExprReadsInto(n.b, scoped, skipBuiltinDollarValue, out)
+		a.collectExprReadsInto(n.c, scoped, skipBuiltinDollarValue, out)
 	case kComp:
 		if n.name == "Each" {
 			args, _ := resolveDefArgs(n, a.callDefFor("Each"))
 			if len(args) >= 3 {
-				a.collectExprReadsInto(args[0], scoped, ignoreDollarValue, out)
+				a.collectExprReadsInto(args[0], scoped, skipBuiltinDollarValue, out)
 				next := cloneScopeWith(scoped, eachVarName(unwrapArgThunk(args[1])))
 				for i := 2; i < len(args); i++ {
-					a.collectExprReadsInto(args[i], next, ignoreDollarValue, out)
+					a.collectExprReadsInto(args[i], next, skipBuiltinDollarValue, out)
 				}
 				return
 			}
@@ -1958,10 +1958,10 @@ func (a *wiringAnalyzer) collectExprReadsInto(n *node, scoped map[string]bool, i
 		if a.lib.isWhereCall(n.name) {
 			args, _ := resolveDefArgs(n, a.callDefFor(n.name))
 			if len(args) >= 3 {
-				a.collectExprReadsInto(args[0], scoped, ignoreDollarValue, out)
+				a.collectExprReadsInto(args[0], scoped, skipBuiltinDollarValue, out)
 				next := cloneScopeWith(scoped, whereVarName(args[1]))
 				for i := 2; i < len(args); i++ {
-					a.collectExprReadsInto(args[i], next, ignoreDollarValue, out)
+					a.collectExprReadsInto(args[i], next, skipBuiltinDollarValue, out)
 				}
 				return
 			}
@@ -1969,7 +1969,7 @@ func (a *wiringAnalyzer) collectExprReadsInto(n *node, scoped map[string]bool, i
 		if n.name == "Set" {
 			args, _ := resolveDefArgs(n, a.callDefFor("Set"))
 			for i := 1; i < len(args); i++ {
-				a.collectExprReadsInto(args[i], scoped, ignoreDollarValue, out)
+				a.collectExprReadsInto(args[i], scoped, skipBuiltinDollarValue, out)
 			}
 			return
 		}
@@ -1977,7 +1977,7 @@ func (a *wiringAnalyzer) collectExprReadsInto(n *node, scoped map[string]bool, i
 			return
 		}
 		for _, arg := range n.args {
-			a.collectExprReadsInto(arg, scoped, ignoreDollarValue, out)
+			a.collectExprReadsInto(arg, scoped, skipBuiltinDollarValue, out)
 		}
 	}
 }
@@ -2831,7 +2831,7 @@ var futureCounterPrefixes = []string{
 	"upcoming",
 }
 
-func splitIdentifierWords(name string) []string {
+func SplitIdentifierWords(name string) []string {
 	name = strings.TrimPrefix(name, "$")
 	var words []string
 	start := -1
@@ -2859,7 +2859,7 @@ func splitIdentifierWords(name string) []string {
 }
 
 func isNegativeSemanticsStateVar(name string) bool {
-	for _, w := range splitIdentifierWords(name) {
+	for _, w := range SplitIdentifierWords(name) {
 		if w == "off" {
 			return true
 		}
@@ -2873,7 +2873,7 @@ func isNegativeSemanticsStateVar(name string) bool {
 }
 
 func isFutureCounterStateVar(name string) bool {
-	for _, w := range splitIdentifierWords(name) {
+	for _, w := range SplitIdentifierWords(name) {
 		for _, prefix := range futureCounterPrefixes {
 			if strings.HasPrefix(w, prefix) {
 				return true

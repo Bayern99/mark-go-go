@@ -79,6 +79,13 @@ var (
 	leadComments           = regexp.MustCompile(`^(\s*(//|#)[^\n]*\n)+`)
 )
 
+func (p *Program) Source() string {
+	if p == nil {
+		return ""
+	}
+	return p.source
+}
+
 func startsProgramWith(block string, startRe *regexp.Regexp) bool {
 	return startRe.MatchString(leadComments.ReplaceAllString(block, ""))
 }

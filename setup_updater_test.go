@@ -118,13 +118,13 @@ func TestSetupUpdaterImportRoundTrip(t *testing.T) {
 	base := t.TempDir()
 	srcDir := filepath.Join(base, "src")
 	dstDir := filepath.Join(base, "dst")
-	stdout, stderr, code := runSetupUpdater(t, srcDir, "--yes")
+	_, stderr, code := runSetupUpdater(t, srcDir, "--yes")
 	if code != 0 {
 		t.Fatalf("generate exit code = %d, stderr: %s", code, stderr)
 	}
 	srcKeyText, _, srcKeyRaw, srcPubRaw := readUpdaterKeys(t, srcDir)
 
-	stdout, stderr, code = runSetupUpdater(t, dstDir, "--yes", "--import", filepath.Join(srcDir, "mygo-update.key"))
+	stdout, stderr, code := runSetupUpdater(t, dstDir, "--yes", "--import", filepath.Join(srcDir, "mygo-update.key"))
 	if code != 0 {
 		t.Fatalf("import exit code = %d, stderr: %s", code, stderr)
 	}

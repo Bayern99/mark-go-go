@@ -77,12 +77,6 @@ func (b *fakeBackend) Relaunch() {
 	b.relaunchCalls++
 }
 
-func (b *fakeBackend) setEnabled(v bool) {
-	b.mu.Lock()
-	b.enabled = v
-	b.mu.Unlock()
-}
-
 func (b *fakeBackend) counts() (int, int, int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

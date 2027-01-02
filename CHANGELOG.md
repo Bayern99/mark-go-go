@@ -9,6 +9,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [27.0102.1] - 2027-01-02
+
+本版新增基于 Ed25519 签名校验与二进制增量补丁的应用内更新（手动确认下载与退出原子替换重启，启动异常自动回滚），无需每次发版后手动下载 DMG。 This release adds Ed25519-signed in-app delta updates with manual download confirmation, atomic replace-on-quit relaunch, and automatic rollback on startup failure.
+
+### 新增 · Added
+
+- **应用内签名更新（#451）**：启动后在后台静默检查 GitHub Release 上的签名更新清单（可在 `Settings → Updates` 关闭自动检查），发现新版时仅做轻量提示而不自动下载；在 `Settings → Updates`、`Mark Go Go → Check for Updates…` 应用菜单或 `⌘K` 命令栏中可查看版本更新说明、手动确认下载（优先走 `bsdiff` 增量补丁，失败自动回退整包 `.tar.gz`），并在退出时原子替换应用包重启，若新版首屏启动前异常退出则自动回滚至上一版本。 Adds signed in-app updates that quietly check GitHub Releases after launch without auto-downloading, letting you review release notes and trigger delta-first downloads and atomic restart-to-update from `Settings → Updates`, the `Mark Go Go → Check for Updates…` menu item, or the `⌘K` Command Bar, with automatic rollback if a new build fails before showing its first window.
+
+### 工程 · Engineering
+
+- **更新密钥与发版校验链路（#451）**：新增 `scripts/setup-updater.sh` 生成与校验独立的 Ed25519 更新签名密钥，扩展 `scripts/release-check.sh` 与 `.github/workflows/release.yml` 对 `.dmg`、热更归档 `.tar.gz` 及 `update-darwin-arm64.json` 清单（版本号、归档尺寸与 Ed25519 签名）做发版校验与产物归档。 Adds `scripts/setup-updater.sh` for Ed25519 update key setup and extends `scripts/release-check.sh` and `.github/workflows/release.yml` to validate and archive `.dmg`, signed `.tar.gz` bundles, `*.delta` patches, and `update-darwin-arm64.json`.
+
 ## [27.0101.1] - 2027-01-01
 
 本版把文档视图升级为 `Read / Edit / Source / GenUI` 并新增专注聚光阅读模式（Focus Mode），加固 GenUI 的表单校验、命名参数、模板、`@Where` 与窄窗布局，并修复编辑/阅读视图跨段拖选抖动与长文档多表格缩放错位。 This release upgrades document views to `Read / Edit / Source / GenUI` with a Focus Spotlight reading mode, hardens GenUI with `@Submit` validation, named arguments, templates, `@Where`, and narrow-window layouts, and fixes cross-paragraph drag-selection jitter and multi-table resize alignment drift.

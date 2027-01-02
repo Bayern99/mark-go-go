@@ -143,6 +143,6 @@ echo
 echo "Add to mygo.json:"
 echo "\"updates\": { \"publicKey\": \"${PUB}\", \"github\": \"Bayern99/mark-go-go\" }"
 echo
-echo "gh secret set MYGO_UPDATER_PRIVATE_KEY < ${EXPORT_DIR}/mygo-update.key"
+echo "gh secret set MYGO_UPDATER_PRIVATE_KEY -R Bayern99/mark-go-go < ${EXPORT_DIR}/mygo-update.key"
 echo
 echo "Back up ${EXPORT_DIR}/mygo-update.key outside the repository and keep it secret. Losing or replacing this key strands installed copies of Mark Go Go, which only accept updates signed by it."

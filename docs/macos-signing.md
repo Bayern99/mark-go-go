@@ -67,7 +67,7 @@ Configure `mygo.json` with the public key and GitHub repository:
 Store the private key file contents as the `MYGO_UPDATER_PRIVATE_KEY` GitHub Actions secret:
 
 ```sh
-gh secret set MYGO_UPDATER_PRIVATE_KEY < ~/.cache/markgogo-updater/mygo-update.key
+gh secret set MYGO_UPDATER_PRIVATE_KEY -R Bayern99/mark-go-go < ~/.cache/markgogo-updater/mygo-update.key
 ```
 
 Back up `mygo-update.key` somewhere safe outside the repository and never commit it. Installed copies verify updates against the `publicKey` compiled into them. Losing or replacing the private key — or changing `updates.publicKey` in `mygo.json` — strands installed copies, because they cannot verify updates signed by a different key and therefore stop receiving in-app updates. Only the public key belongs in `mygo.json` and release artifacts.

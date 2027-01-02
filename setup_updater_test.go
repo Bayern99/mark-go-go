@@ -106,7 +106,7 @@ func TestSetupUpdaterGeneratesKeys(t *testing.T) {
 		"MARKGOGO_UPDATER_PRIVATE_KEY_FILE=" + filepath.Join(exportDir, "mygo-update.key"),
 		"MARKGOGO_UPDATER_PUBLIC_KEY_FILE=" + filepath.Join(exportDir, "mygo-update.pub"),
 		`"updates": { "publicKey": "` + pubText + `", "github": "Bayern99/mark-go-go" }`,
-		"gh secret set MYGO_UPDATER_PRIVATE_KEY < " + filepath.Join(exportDir, "mygo-update.key"),
+		"gh secret set MYGO_UPDATER_PRIVATE_KEY -R Bayern99/mark-go-go < " + filepath.Join(exportDir, "mygo-update.key"),
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout missing %q\nstdout: %s", want, stdout)

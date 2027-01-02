@@ -12,9 +12,19 @@
 
 ## 发版步骤
 
-### 0. 一次性前提：固定签名证书
+### 0. 一次性前提：固定签名证书与更新签名密钥
 
-仓库必须已配置 GitHub Actions secret `MARKGOGO_SIGN_P12`（必要时加 `MARKGOGO_SIGN_P12_PASSWORD`），否则 tag push 触发的构建会直接失败。证书用 `scripts/setup-signing.sh` 生成一次，之后所有版本沿用同一张；换证书会让已安装的用户重新授权文件夹访问。步骤见 `docs/macos-signing.md`。
+仓库必须已配置 GitHub Actions secret `MARKGOGO_SIGN_P12`（必要时加 `MARKGOGO_SIGN_P12_PASSWORD`），否则 tag push 触发的构建会直接失败。证书用 `scripts/setup-signing.sh` 生成一次，之后所有版本沿用同一张；换证书会让已安装的用户重新授权文件夹访问。步骤见 [docs/macos-signing.md](../macos-signing.md)。
+
+应用内更新另用一对独立的 Ed25519 密钥（与代码签名证书分开保管）：用 `scripts/setup-updater.sh` 生成一次（换机恢复用 `scripts/setup-updater.sh --import <mygo-update.key>`），在仓库配置 GitHub Actions secret `MYGO_UPDATER_PRIVATE_KEY`（私钥文件内容），并把公钥写入 `mygo.json`：
+
+```json
+"updates": { "publicKey": "<base64-public-key>", "github": "Bayern99/mark-go-go" }
+```
+
+`mygo.json` 里只放公钥，私钥绝不入库；`mygo-update.key` 必须在仓库之外离线备份。**丢失或更换这把私钥（或改掉 `publicKey`）会让所有已安装副本无法验证后续更新包，从此收不到应用内更新（stranded）。** 详见 [docs/macos-signing.md](../macos-signing.md)。
+
+另外，应用内更新说明取自 `CHANGELOG.md` 对应版本的 `## [YY.MMDD.R]` 小节，写发版 PR 时要保证该小节内容适合直接展示给用户。
 
 ### 1. 发版 PR
 
@@ -45,18 +55,19 @@ git push origin vYY.MMDD.R
    - 可选 secret：`MARKGOGO_SIGN_P12_PASSWORD`（PKCS#12 密码）与 `MARKGOGO_SIGN_IDENTITY`（证书名或 SHA-1，未设时默认 `Mark Go Go Local Signing`）。
    - workflow 把证书导入临时 keychain 并加入用户搜索列表，结束后删除临时 keychain 和 PKCS#12 文件并恢复原搜索列表。
    - 只有手动 `workflow_dispatch` 在缺 `MARKGOGO_SIGN_P12` 时才允许退回 ad-hoc 签名并打印警告，同时设 `MARKGOGO_ALLOW_ADHOC=1` 跳过发布检查里的非 ad-hoc 校验；这种包不作为正式发布版分发。
-3. 核对候选包：workflow 要求 `build/darwin-arm64/` 下恰好 1 个 DMG（文件名 `<slug>-<version>-<arch>.dmg`，即 `mark-go-go-YY.MMDD.R-arm64.dmg`），运行 `scripts/release-check.sh` 检查。
-4. 上传 artifact：通过后将 DMG 上传为名为 `mark-go-go-macos` 的 workflow artifact。**该 workflow 不创建 GitHub Release。**
+   - 应用内更新签名要求：**tag push 必须配置 GitHub Actions secret `MYGO_UPDATER_PRIVATE_KEY`**（Ed25519 更新私钥，由 `scripts/setup-updater.sh` 生成，且与 `mygo.json` 的 `updates.publicKey` 配对），否则 workflow 直接失败。只有手动 `workflow_dispatch` 在缺该 secret 时才允许跳过更新产物并打印警告；这类构建不带可发布的应用内更新。
+3. 核对候选包：workflow 核对 `build/darwin-arm64/` 下的 DMG（文件名 `<slug>-<version>-<arch>.dmg`，即 `mark-go-go-YY.MMDD.R-arm64.dmg`）以及应用内更新产物（更新包 `.tar.gz`、差分 `*.delta` 如生成、更新清单 `update-darwin-arm64.json`），并运行 `scripts/release-check.sh` 检查。
+4. 上传 artifact：通过后将 DMG 与更新产物上传为名为 `mark-go-go-macos` 的 workflow artifact。**该 workflow 不创建 GitHub Release。**
 
-### 4. 用 `scripts/release-check.sh` 核对 DMG
+### 4. 用 `scripts/release-check.sh` 核对 DMG 与更新产物
 
-发布前在 macOS 上核对 CI 产出的 DMG（下载 `mark-go-go-macos` artifact 解压，或从 tag 对应提交 `git archive` 干净导出后按同样参数在本机复建核对）。脚本**只检查，不构建、不重签名、不公证**；正式核对不要设 `MARKGOGO_ALLOW_ADHOC=1`：
+发布前在 macOS 上核对 CI 产出的 DMG 与更新产物（下载 `mark-go-go-macos` artifact 解压，或从 tag 对应提交 `git archive` 干净导出后按同样参数在本机复建核对）。脚本**只检查，不构建、不重签名、不公证**；正式核对不要设 `MARKGOGO_ALLOW_ADHOC=1`：
 
 ```sh
 scripts/release-check.sh /path/to/mark-go-go-YY.MMDD.R-arm64.dmg
 ```
 
-脚本实际执行并打印的检查：
+`scripts/release-check.sh` 在核对 `.dmg` 的同时核对同目录（或随候选包一起提供）的更新包 `.tar.gz` 与更新清单 `update-darwin-arm64.json`（应用内更新实际下载与校验的文件）。脚本对 DMG 执行并打印的检查：
 
 - 只允许在 macOS（Darwin）运行；参数必须是存在的 `.dmg` 或 `.app` 路径，否则报错退出。
 - DMG：先 `hdiutil verify` 校验映像，再只读挂载到临时目录（退出时自动卸载并清理），要求根目录有 `Applications` 软链接且恰好包含 1 个 `.app`。
@@ -66,14 +77,22 @@ scripts/release-check.sh /path/to/mark-go-go-YY.MMDD.R-arm64.dmg
 
 ### 5. 创建 GitHub Release
 
-从下载或核对过的 DMG 创建**正式** Release（不要加 `--prerelease`），标题 `Mark Go Go vYY.MMDD.R`：
+从下载或核对过的候选文件创建**正式** Release（不要加 `--prerelease`），标题 `Mark Go Go vYY.MMDD.R`。**必须把 `.dmg`、更新包 `.tar.gz`、所有生成的 `*.delta` 差分文件以及 `update-darwin-arm64.json` 一起上传到同一个 Release**（应用内更新按 `github: "Bayern99/mark-go-go"` 从 GitHub Release 拉取更新清单和包，缺任何一个都会导致应用内更新失败）：
 
 ```sh
-gh release create vYY.MMDD.R /path/to/mark-go-go-YY.MMDD.R-arm64.dmg \
+gh release create vYY.MMDD.R \
+  /path/to/mark-go-go-YY.MMDD.R-arm64.dmg \
+  /path/to/mark-go-go-YY.MMDD.R-arm64.tar.gz \
+  /path/to/*.delta \
+  /path/to/update-darwin-arm64.json \
   -R Bayern99/mark-go-go \
   --title "Mark Go Go vYY.MMDD.R" \
   --notes-file "$NOTES_FILE"
 ```
+
+若本次未生成 `*.delta`（例如首个接入更新的版本没有可差分的旧版），去掉该通配符，只上传实际存在的文件；不要留一个不匹配的字面量 `*.delta` 参数。
+
+已安装的应用按应用内更新策略（Mode B）在启动后静默检查 GitHub Release 上的更新清单，发现新版本时先询问用户，经用户确认后才下载并安装。`CHANGELOG.md` 的 `## [YY.MMDD.R]` 小节内容作为应用内更新说明展示给用户。
 
 正文格式参考 `gh release view v0.8.0-rc.1 -R Bayern99/mark-go-go`，包含以下部分（发正式版时去掉「Release Candidate」字样，并按固定证书签名的实际情况写安装说明）：
 

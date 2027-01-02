@@ -309,6 +309,49 @@ func TestDownloadProgressCoalescing(t *testing.T) {
 	}
 }
 
+func TestDownloadProgressResetsAfterFallback(t *testing.T) {
+	deltaTotal := int64(80 * 1024)
+	fullTotal := int64(160 * 1024)
+	cand := &fakeCandidate{info: ReleaseInfo{Version: "29.0"}, install: func(ctx context.Context, progress func(int64, int64)) error {
+		progress(70*1024, deltaTotal)
+		progress(0, fullTotal)
+		progress(64*1024, fullTotal)
+		progress(fullTotal, fullTotal)
+		return nil
+	}}
+	b := &fakeBackend{current: "28.0", enabled: true, checkFn: func(ctx context.Context) (Candidate, error) {
+		return cand, nil
+	}}
+	s := NewService(b)
+	s.CheckManual(context.Background())
+
+	var mu sync.Mutex
+	var seen []Snapshot
+	s.Subscribe(func(snap Snapshot) {
+		if snap.Phase == PhaseDownloading {
+			mu.Lock()
+			seen = append(seen, snap)
+			mu.Unlock()
+		}
+	})
+
+	done := s.Download(context.Background())
+	if done.Phase != PhaseReady || done.Downloaded != fullTotal || done.Total != fullTotal {
+		t.Fatalf("fallback download = %+v", done)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := [][2]int64{{0, 0}, {70 * 1024, deltaTotal}, {0, fullTotal}, {64 * 1024, fullTotal}, {fullTotal, fullTotal}}
+	if len(seen) != len(want) {
+		t.Fatalf("notifications = %+v, want %v", seen, want)
+	}
+	for i, w := range want {
+		if seen[i].Downloaded != w[0] || seen[i].Total != w[1] {
+			t.Fatalf("seen[%d] = (%d, %d), want (%d, %d)", i, seen[i].Downloaded, seen[i].Total, w[0], w[1])
+		}
+	}
+}
+
 func TestDownloadCancellationAndRetry(t *testing.T) {
 	t.Run("cancel returns to available", func(t *testing.T) {
 		entered := make(chan struct{})

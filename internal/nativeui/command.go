@@ -407,6 +407,15 @@ func (s *Shell) commandItems(m Model, a Actions, slots Slots, width float32) []c
 		add(commandItem{icon: icon, title: "Toggle Dark Mode", keywords: "color colour theme appearance appearance", run: func() { a.SetAppearance(next) }})
 	}
 	add(commandItem{icon: portrait.IconGear, title: "Open Settings…", keywords: "preferences settings keyboard shortcut color colour theme General, Appearance, Editor, Plugins", keys: shortcutKeys(ui.Cmd, ","), run: func() { s.OpenSettings("") }})
+	if a.CheckForUpdates != nil {
+		title := "Check for Updates…"
+		if a.UpdateCommandLabel != nil {
+			if custom := strings.TrimSpace(a.UpdateCommandLabel()); custom != "" {
+				title = custom
+			}
+		}
+		add(commandItem{icon: portrait.IconArrowCounterClockwise, title: title, keywords: "update upgrade software version release changelog restart", run: a.CheckForUpdates})
+	}
 	if doc.ID != "" && a.CloseDocument != nil {
 		docID := doc.ID
 		add(commandItem{icon: portrait.IconX, title: "Close Document", detail: labels[docID], keys: shortcutKeys(ui.Cmd, "W"), run: func() { a.CloseDocument(docID) }})

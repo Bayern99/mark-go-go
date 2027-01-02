@@ -390,6 +390,7 @@ func (s *Service) Download(ctx context.Context) Snapshot {
 	}
 	cand := s.cand
 	downloadCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	s.downloadSeq++
 	token := s.downloadSeq
 	s.downloadToken = token
@@ -416,9 +417,14 @@ func (s *Service) Download(ctx context.Context) Snapshot {
 			return
 		}
 		prevTotal := s.snap.Total
+		resetProgress := hasProgress && downloaded < lastNotified
+		if resetProgress {
+			lastNotified = 0
+		}
 		s.snap.Downloaded = downloaded
 		s.snap.Total = total
 		shouldNotify := !hasProgress ||
+			resetProgress ||
 			(total > 0 && downloaded >= total) ||
 			downloaded-lastNotified >= 64*1024 ||
 			(prevTotal == 0 && total > 0)

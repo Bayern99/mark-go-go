@@ -742,3 +742,47 @@ func TestCommandBarKeyboardScrollsByWholeRowsOnlyWhenNeeded(t *testing.T) {
 	assertSelectedCommandRowFullyVisible(t, app)
 	uitest.AssertReactiveClean(t, app)
 }
+
+func TestCommandBarUpdateActionFollowsOptionalHook(t *testing.T) {
+	model := libraryModel()
+	app, _ := openCommandBar(t, &model, nativeui.Actions{}, 1280, 820)
+	app.Type("update")
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleListItem, "Check for Updates…"); ok {
+		t.Fatal("command bar listed Check for Updates… without an update hook")
+	}
+	app.Close()
+
+	called := 0
+	label := ""
+	actions := nativeui.Actions{
+		CheckForUpdates:    func() { called++ },
+		UpdateCommandLabel: func() string { return label },
+	}
+	app, _ = openCommandBar(t, &model, actions, 1280, 820)
+	app.Type("update")
+	app.Frame()
+	if !mustAccess(t, app, ui.RoleListItem, "Check for Updates…").Selected {
+		t.Fatal("command bar did not select default Check for Updates… label")
+	}
+	app.Key(0, ui.KeyEnter)
+	app.Frame()
+	if called != 1 || commandBarOpen(app) {
+		t.Fatalf("Check for Updates… called=%d open=%v", called, commandBarOpen(app))
+	}
+	app.Close()
+
+	label = "Restart to Update…"
+	app, _ = openCommandBar(t, &model, actions, 1280, 820)
+	app.Type("restart")
+	app.Frame()
+	if _, ok := app.AccessByRole(ui.RoleListItem, "Restart to Update…"); !ok {
+		t.Fatal("command bar did not reflect dynamic UpdateCommandLabel")
+	}
+	app.Key(0, ui.KeyEnter)
+	app.Frame()
+	if called != 2 {
+		t.Fatalf("Restart to Update… called=%d, want 2", called)
+	}
+	uitest.AssertReactiveClean(t, app)
+}

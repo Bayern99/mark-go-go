@@ -3,9 +3,9 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'USAGE'
-usage: scripts/release-check.sh <app bundle or DMG path>
+usage: scripts/release-check.sh <app bundle, DMG, update .tar.gz, or update-*.json path>
 
-Checks a release candidate and prints the DMG size and SHA-256. It never
+Checks a release candidate and prints its size and SHA-256. It never
 builds, signs or notarizes anything.
 
 Build the candidate from a clean export of the tagged commit, in an
@@ -15,6 +15,11 @@ environment with no Node or npm on PATH, using the release tags:
 
 A DMG is verified with hdiutil, mounted read only and checked together with
 the app bundle inside it. An app bundle argument runs the bundle checks only.
+An update .tar.gz archive is checked for safe entry paths, extracted into a
+temporary directory and its single app bundle is checked. An update-*.json
+manifest is validated for CalVer version, https .tar.gz URL, positive size
+and non-empty signatures, and checked against MARKGOGO_EXPECTED_VERSION
+when set.
 A release candidate must not be ad-hoc signed. Set MARKGOGO_ALLOW_ADHOC=1
 to skip that check during local debugging.
 USAGE
@@ -39,11 +44,15 @@ TARGET="$1"
 TARGET="$(cd "$(dirname "$TARGET")" && pwd)/$(basename "$TARGET")"
 
 MOUNT=""
+EXTRACT_DIR=""
 
 cleanup() {
   if [[ -n "$MOUNT" ]]; then
     hdiutil detach -force "$MOUNT" >/dev/null 2>&1 || true
     rm -rf "$MOUNT"
+  fi
+  if [[ -n "$EXTRACT_DIR" ]]; then
+    rm -rf "$EXTRACT_DIR"
   fi
 }
 trap cleanup EXIT
@@ -106,10 +115,63 @@ $apps"
   shasum -a 256 "$dmg" | awk '{print $1}'
 }
 
+check_archive() {
+  local archive="$1" entries entry apps app
+  step "Inspect archive entries of $archive"
+  entries="$(tar -tzf "$archive")" || fail "tar -tzf failed for $archive"
+  [[ -n "$entries" ]] || fail "empty archive: $archive"
+  while IFS= read -r entry; do
+    if [[ "$entry" =~ ^/ || "$entry" =~ (^|/)\.\.(/|$) ]]; then
+      fail "unsafe archive entry in $archive: $entry"
+    fi
+  done <<< "$entries"
+
+  step "Extract $archive"
+  EXTRACT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mgo-release-tar.XXXXXX")"
+  tar -xzf "$archive" -C "$EXTRACT_DIR" || fail "tar -xzf failed for $archive"
+
+  apps="$(find "$EXTRACT_DIR" -maxdepth 2 -type d -name '*.app' -print)"
+  [[ -n "$apps" ]] || fail "no app bundle in $archive"
+  [[ "$(printf '%s\n' "$apps" | wc -l | tr -d ' ')" == "1" ]] || fail "expected exactly 1 app bundle in $archive:
+$apps"
+  app="$apps"
+  check_app "$app"
+
+  step "Archive size and SHA-256"
+  printf '%s bytes\n' "$(stat -f %z "$archive")"
+  shasum -a 256 "$archive" | awk '{print $1}'
+}
+
+check_manifest() {
+  local manifest="$1" version url size signature signature2
+  step "Validate manifest JSON $manifest"
+  /usr/bin/plutil -lint "$manifest" >/dev/null 2>&1 || /usr/bin/plutil -convert json -o /dev/null "$manifest" >/dev/null 2>&1 || fail "invalid JSON manifest: $manifest"
+  version="$(/usr/bin/plutil -extract version raw -o - "$manifest" 2>/dev/null)" || fail "missing version in $manifest"
+  url="$(/usr/bin/plutil -extract url raw -o - "$manifest" 2>/dev/null)" || fail "missing url in $manifest"
+  size="$(/usr/bin/plutil -extract size raw -o - "$manifest" 2>/dev/null)" || fail "missing size in $manifest"
+  signature="$(/usr/bin/plutil -extract signature raw -o - "$manifest" 2>/dev/null)" || fail "missing signature in $manifest"
+  signature2="$(/usr/bin/plutil -extract signature2 raw -o - "$manifest" 2>/dev/null)" || fail "missing signature2 in $manifest"
+
+  [[ "$version" =~ ^[0-9]{2}\.(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])\.[1-9][0-9]*$ ]] || fail "invalid CalVer version in $manifest: $version"
+  if [[ -n "${MARKGOGO_EXPECTED_VERSION:-}" && "$version" != "$MARKGOGO_EXPECTED_VERSION" ]]; then
+    fail "manifest version $version does not match MARKGOGO_EXPECTED_VERSION $MARKGOGO_EXPECTED_VERSION"
+  fi
+  [[ "$url" =~ ^https://.*\.tar\.gz$ ]] || fail "invalid update archive URL in $manifest: $url"
+  [[ "$size" =~ ^[1-9][0-9]*$ ]] || fail "invalid update archive size in $manifest: $size"
+  [[ -n "${signature//[[:space:]]/}" ]] || fail "empty signature in $manifest"
+  [[ -n "${signature2//[[:space:]]/}" ]] || fail "empty signature2 in $manifest"
+
+  step "Manifest size and SHA-256"
+  printf '%s bytes\n' "$(stat -f %z "$manifest")"
+  shasum -a 256 "$manifest" | awk '{print $1}'
+}
+
 case "$TARGET" in
   *.dmg) check_dmg "$TARGET" ;;
   *.app) check_app "$TARGET" ;;
-  *) fail "expected a .app bundle or a .dmg image: $TARGET" ;;
+  *.tar.gz) check_archive "$TARGET" ;;
+  *.json) check_manifest "$TARGET" ;;
+  *) fail "expected a .app bundle, .dmg image, .tar.gz archive, or .json manifest: $TARGET" ;;
 esac
 
 printf 'PASS %s\n' "$TARGET"

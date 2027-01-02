@@ -3,6 +3,9 @@
 package main
 
 import (
+	"archive/tar"
+	"compress/gzip"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -329,6 +332,238 @@ func TestReleaseCheckRejectsCorruptDMG(t *testing.T) {
 		if strings.HasPrefix(call, "hdiutil attach") {
 			t.Errorf("release check mounted an unverified image: %v", tools.calls(t))
 		}
+	}
+}
+
+type updateTarEntry struct {
+	name string
+	body string
+	mode int64
+}
+
+func writeUpdateTarGz(t *testing.T, archive string, entries []updateTarEntry) {
+	t.Helper()
+	f, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	for _, entry := range entries {
+		mode := entry.mode
+		if mode == 0 {
+			mode = 0o644
+		}
+		typ := byte(tar.TypeReg)
+		if strings.HasSuffix(entry.name, "/") {
+			typ = tar.TypeDir
+			mode = 0o755
+		}
+		hdr := &tar.Header{
+			Name:     entry.name,
+			Typeflag: typ,
+			Mode:     mode,
+			Size:     int64(len(entry.body)),
+		}
+		if typ == tar.TypeDir {
+			hdr.Size = 0
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatal(err)
+		}
+		if typ == tar.TypeReg {
+			if _, err := tw.Write([]byte(entry.body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func updateArchiveEntries(appName string, extra map[string]string) []updateTarEntry {
+	files := map[string]string{
+		"Contents/Info.plist":       "<plist version=\"1.0\"><dict/></plist>\n",
+		"Contents/MacOS/mark-go-go": "",
+	}
+	for path, body := range extra {
+		files[path] = body
+	}
+	entries := []updateTarEntry{
+		{name: appName + "/"},
+		{name: appName + "/Contents/"},
+		{name: appName + "/Contents/MacOS/"},
+	}
+	for path, body := range files {
+		mode := int64(0o644)
+		if strings.HasPrefix(path, "Contents/MacOS/") {
+			mode = 0o755
+		}
+		entries = append(entries, updateTarEntry{name: appName + "/" + path, body: body, mode: mode})
+	}
+	return entries
+}
+
+func writeUpdateManifest(t *testing.T, tools *releaseCheck, body string) string {
+	t.Helper()
+	manifest := filepath.Join(tools.root, "update-darwin-arm64.json")
+	if err := os.WriteFile(manifest, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return manifest
+}
+
+func validUpdateManifestBody(version, url, size, signature2 string) string {
+	signature2Field := ""
+	if signature2 != "__OMIT__" {
+		signature2Field = fmt.Sprintf(",\"signature2\":%q", signature2)
+	}
+	return fmt.Sprintf(`{"version":%q,"url":%q,"size":%s,"signature":"sig-one"%s}`, version, url, size, signature2Field)
+}
+
+func TestReleaseCheckPassesCleanUpdateArchive(t *testing.T) {
+	t.Parallel()
+	tools := newReleaseCheck(t)
+	archive := filepath.Join(tools.root, "mark-go-go-darwin-arm64.tar.gz")
+	writeUpdateTarGz(t, archive, updateArchiveEntries("Mark Go Go.app", nil))
+	out, err := tools.run(t, archive, "STUB_DMG_SIZE=20480", "STUB_DMG_SHA256=cafebabe0123")
+	if err != nil {
+		t.Fatalf("release check failed on update archive: %v\n%s", err, out)
+	}
+	for _, want := range []string{"PASS ", "Inspect archive entries", "Extract ", "20480 bytes", "cafebabe0123", "Strict code signature", "Release signature", "No web assets"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not mention %q:\n%s", want, out)
+		}
+	}
+	joined := strings.Join(tools.calls(t), "\n")
+	for _, want := range []string{"codesign --verify --strict --deep ", "codesign -dv --verbose=2 ", "/Mark Go Go.app"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("calls do not include %q:\n%s", want, joined)
+		}
+	}
+	for _, call := range tools.calls(t) {
+		if strings.HasPrefix(call, "hdiutil ") {
+			t.Errorf("archive check mounted an image: %v", tools.calls(t))
+		}
+	}
+	tools.requireNoMountsLeft(t)
+}
+
+func TestReleaseCheckRejectsAdHocUpdateArchive(t *testing.T) {
+	t.Parallel()
+	tools := newReleaseCheck(t)
+	archive := filepath.Join(tools.root, "mark-go-go-darwin-arm64.tar.gz")
+	writeUpdateTarGz(t, archive, updateArchiveEntries("Mark Go Go.app", nil))
+	out, err := tools.run(t, archive, "STUB_CODESIGN_DV=Signature=adhoc")
+	if err == nil {
+		t.Fatalf("release check passed an ad-hoc update archive:\n%s", out)
+	}
+	if !strings.Contains(out, "FAIL") || !strings.Contains(out, "ad-hoc signed") {
+		t.Errorf("output does not report the ad-hoc signature:\n%s", out)
+	}
+	tools.requireNoMountsLeft(t)
+}
+
+func TestReleaseCheckRejectsWebAssetsInUpdateArchive(t *testing.T) {
+	t.Parallel()
+	tools := newReleaseCheck(t)
+	archive := filepath.Join(tools.root, "mark-go-go-darwin-arm64.tar.gz")
+	writeUpdateTarGz(t, archive, updateArchiveEntries("Mark Go Go.app", map[string]string{
+		"Contents/Resources/app.js": "console.log(1)\n",
+	}))
+	out, err := tools.run(t, archive)
+	if err == nil {
+		t.Fatalf("release check passed an update archive with web assets:\n%s", out)
+	}
+	for _, want := range []string{"FAIL", "web assets", "app.js"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not mention %q:\n%s", want, out)
+		}
+	}
+	tools.requireNoMountsLeft(t)
+}
+
+func TestReleaseCheckRejectsTraversalUpdateArchive(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []string{"../escape", "/tmp/escape", "nested/../../escape"} {
+		t.Run(bad, func(t *testing.T) {
+			t.Parallel()
+			tools := newReleaseCheck(t)
+			archive := filepath.Join(tools.root, "mark-go-go-darwin-arm64.tar.gz")
+			entries := append(updateArchiveEntries("Mark Go Go.app", nil), updateTarEntry{name: bad, body: "escape"})
+			writeUpdateTarGz(t, archive, entries)
+			out, err := tools.run(t, archive)
+			if err == nil {
+				t.Fatalf("release check passed an archive with unsafe entry %q:\n%s", bad, out)
+			}
+			if !strings.Contains(out, "FAIL") || !strings.Contains(out, "unsafe archive entry") {
+				t.Errorf("output does not report the unsafe entry:\n%s", out)
+			}
+			tools.requireNoMountsLeft(t)
+		})
+	}
+}
+
+func TestReleaseCheckPassesValidUpdateManifest(t *testing.T) {
+	t.Parallel()
+	tools := newReleaseCheck(t)
+	body := validUpdateManifestBody("27.0101.1", "https://github.com/Bayern99/mark-go-go/releases/download/v27.0101.1/mark-go-go-darwin-arm64.tar.gz", "12345678", "sig-two")
+	manifest := writeUpdateManifest(t, tools, body)
+	for _, env := range [][]string{nil, {"MARKGOGO_EXPECTED_VERSION=27.0101.1"}} {
+		out, err := tools.run(t, manifest, env...)
+		if err != nil {
+			t.Fatalf("release check failed on valid manifest (env=%v): %v\n%s", env, err, out)
+		}
+		for _, want := range []string{"PASS ", "Manifest size and SHA-256", "4096 bytes", "feedface"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output does not mention %q:\n%s", want, out)
+			}
+		}
+	}
+	out, err := tools.run(t, manifest, "MARKGOGO_EXPECTED_VERSION=27.0102.1")
+	if err == nil {
+		t.Fatalf("release check passed a manifest with mismatched MARKGOGO_EXPECTED_VERSION:\n%s", out)
+	}
+	if !strings.Contains(out, "FAIL") || !strings.Contains(out, "MARKGOGO_EXPECTED_VERSION") {
+		t.Errorf("output does not report the version mismatch:\n%s", out)
+	}
+	tools.requireNoMountsLeft(t)
+}
+
+func TestReleaseCheckRejectsInvalidUpdateManifest(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		body string
+	}{
+		{name: "bad json", body: "{not-json"},
+		{name: "missing signature2", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.tar.gz", "123", "__OMIT__")},
+		{name: "http url", body: validUpdateManifestBody("27.0101.1", "http://example.com/a.tar.gz", "123", "sig-two")},
+		{name: "non tar.gz url", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.zip", "123", "sig-two")},
+		{name: "zero size", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.tar.gz", "0", "sig-two")},
+		{name: "non-numeric size", body: validUpdateManifestBody("27.0101.1", "https://example.com/a.tar.gz", "\"abc\"", "sig-two")},
+		{name: "month 13 calver", body: validUpdateManifestBody("27.1301.1", "https://example.com/a.tar.gz", "123", "sig-two")},
+		{name: "semver 0.8.0", body: validUpdateManifestBody("0.8.0", "https://example.com/a.tar.gz", "123", "sig-two")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tools := newReleaseCheck(t)
+			manifest := writeUpdateManifest(t, tools, tc.body)
+			out, err := tools.run(t, manifest)
+			if err == nil {
+				t.Fatalf("release check passed invalid manifest %s:\n%s", tc.name, out)
+			}
+			if !strings.Contains(out, "FAIL") {
+				t.Errorf("output does not report failure for %s:\n%s", tc.name, out)
+			}
+			tools.requireNoMountsLeft(t)
+		})
 	}
 }
 

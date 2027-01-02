@@ -271,7 +271,7 @@ func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]b
 						curNum, ok := finiteAmount(curVal)
 						offStep := false
 						if ok && step > 0 {
-							offStep = !genui.SliderValueOnStep(curNum, lo, hi, step)
+							offStep = !openuilang.SliderValueOnStep(curNum, lo, hi, step)
 						}
 						if !ok || curNum < lo || curNum > hi || offStep {
 							invalidated = true
@@ -282,7 +282,7 @@ func (s *Surface) adoptSession(session *openuilang.Session, touched map[string]b
 								if hasDef {
 									fallback = amount(def)
 								}
-								fallback = snapSliderValue(fallback, lo, hi, step)
+								fallback = openuilang.SnapSliderValue(fallback, lo, hi, step)
 								session.ResetTo(binding.Target, fallback)
 							} else {
 								delete(touched, unboundKey)
@@ -1371,7 +1371,7 @@ func rowInteractiveCount(items []any) int {
 }
 
 func shouldAutoWrapRow(p props, items []any) bool {
-	if _, set := p.value("wrap").(bool); set {
+	if _, set := p.value("wrap").(bool); set || hasExplicitWidth(p, items) {
 		return false
 	}
 	if len(items) == 0 {
@@ -2085,7 +2085,7 @@ func boxStyleAttr(tok *portrait.Tokens, p props, at place) mygostyle.Attr {
 	}
 	if isRow {
 		attrs = append(attrs, mygostyle.Gap(p.space("gap", 0)))
-		if shouldAutoWrapRow(p, items) {
+		if shouldAutoWrapRow(p, items) || rowFlexShareBasis(p, at, items) > 0 {
 			attrs = append(attrs, mygostyle.Wrap(true))
 		}
 	}
@@ -2265,7 +2265,7 @@ func (r *Reading) elementSlot(k slotKey, slot *slotState, depth int, at place, a
 		isRow := initP.text("direction") == "row"
 		inner.row = isRow
 		inner.tight = true
-		inner.colShareBasis = 0
+		inner.colShareBasis = rowFlexShareBasis(initP, at, flatten(initP.value("children"), nil))
 		box := ui.Column()
 		if isRow {
 			box = ui.Row()
@@ -2723,7 +2723,7 @@ func (r *Reading) elementStatic(e *openuilang.Element, path string, depth int, a
 		inner := at
 		isRow := p.text("direction") == "row"
 		inner.row = isRow
-		inner.colShareBasis = 0
+		inner.colShareBasis = rowFlexShareBasis(p, at, flatten(p.value("children"), nil))
 		box := ui.Column()
 		if isRow {
 			box = ui.Row()

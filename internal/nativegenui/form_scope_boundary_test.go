@@ -33,13 +33,13 @@ func TestValidRejectsUnmatchedFormScopeAndBoundsSharedDAG(t *testing.T) {
 			`f1 = Form([Input($name, "Name", "text", "", {required: true})])`,
 			`root = Col([f1])`,
 		)
-		if r.valid("missing", "missing\x00root/99\x001") {
+		if r.valid(formScopeRef{form: "missing", scope: "missing\x00root/99\x001"}) {
 			t.Fatalf("unmatched form scope must not validate as empty form")
 		}
-		if r.valid("f1", "f1\x00root/0\x00999") {
+		if r.valid(formScopeRef{form: "f1", scope: "f1\x00root/0\x00999"}) {
 			t.Fatalf("mismatched form site scope must not validate as empty form")
 		}
-		if r.valid("f1", "f1") {
+		if r.valid(formScopeRef{form: "f1", scope: "f1"}) {
 			t.Fatalf("malformed non-scoped key must not validate")
 		}
 	})
@@ -52,7 +52,7 @@ func TestValidRejectsUnmatchedFormScopeAndBoundsSharedDAG(t *testing.T) {
 		)
 		formEl := r.surface.tree.Props.Values["children"].([]any)[0].(*openuilang.Element)
 		scope := formScopeID(formEl, "root/0")
-		if !r.valid(formIdentity(formEl, "root/0"), scope) {
+		if !r.valid(formScopeRef{form: formIdentity(formEl, "root/0"), scope: scope}) {
 			t.Fatalf("matched rule-free form should validate")
 		}
 	})
@@ -70,7 +70,7 @@ func TestValidRejectsUnmatchedFormScopeAndBoundsSharedDAG(t *testing.T) {
 		scope := formScopeID(formEl, "root/0")
 
 		start := time.Now()
-		ok := r.valid(formIdentity(formEl, "root/0"), scope)
+		ok := r.valid(formScopeRef{form: formIdentity(formEl, "root/0"), scope: scope})
 		if elapsed := time.Since(start); elapsed > time.Second {
 			t.Fatalf("shared field DAG validation took too long: %v", elapsed)
 		}
@@ -96,7 +96,7 @@ func TestValidRejectsUnmatchedFormScopeAndBoundsSharedDAG(t *testing.T) {
 		scope := formScopeID(formEl, "root/1")
 
 		start := time.Now()
-		ok := r.valid(formIdentity(formEl, "root/1"), scope)
+		ok := r.valid(formScopeRef{form: formIdentity(formEl, "root/1"), scope: scope})
 		if elapsed := time.Since(start); elapsed > time.Second {
 			t.Fatalf("target form validation with sibling DAG took too long: %v", elapsed)
 		}
@@ -118,7 +118,7 @@ func TestValidRejectsUnmatchedFormScopeAndBoundsSharedDAG(t *testing.T) {
 		formEl := r.surface.tree.Props.Values["children"].([]any)[0].(*openuilang.Element)
 		scope := formScopeID(formEl, "root/0")
 
-		if r.valid(formIdentity(formEl, "root/0"), scope) {
+		if r.valid(formScopeRef{form: formIdentity(formEl, "root/0"), scope: scope}) {
 			t.Fatalf("form truncated by maxStatementDepth must conservatively abort")
 		}
 	})
@@ -136,7 +136,7 @@ func TestValidRejectsUnmatchedFormScopeAndBoundsSharedDAG(t *testing.T) {
 		scope := formScopeID(formEl, "root/0")
 
 		start := time.Now()
-		ok := r.valid(formIdentity(formEl, "root/0"), scope)
+		ok := r.valid(formScopeRef{form: formIdentity(formEl, "root/0"), scope: scope})
 		if elapsed := time.Since(start); elapsed > time.Second {
 			t.Fatalf("shared slice DAG took too long: %v", elapsed)
 		}

@@ -4,8 +4,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-
-	"github.com/Bayern99/mark-go-go/internal/genui"
 )
 
 const sliderMaxPlaces = 4
@@ -33,80 +31,6 @@ func sliderDecimals(v float64) int {
 		digits = len(frac)
 	}
 	return max(digits-exp, 0)
-}
-
-func cleanSliderFloat(v, lo, step float64) float64 {
-	d := max(sliderDecimals(step), sliderDecimals(lo))
-	if d < 15 && math.Abs(v) < 1e15 {
-		if r, err := strconv.ParseFloat(strconv.FormatFloat(v, 'f', d, 64), 64); err == nil {
-			v = r
-		}
-	}
-	return normalizeSliderZero(v)
-}
-
-func snapSliderValue(v, lo, hi, step float64) float64 {
-	v = clampSliderValue(v, lo, hi)
-	if !(step > 0) || !(hi > lo) {
-		return v
-	}
-	tol := genui.SliderStepTolerance(v, lo, hi, step)
-	if math.Abs(v-lo) <= tol {
-		return normalizeSliderZero(lo)
-	}
-	if math.Abs(v-hi) <= tol {
-		return normalizeSliderZero(hi)
-	}
-	if tol >= 0.5*step {
-		return v
-	}
-	spanSteps := (hi - lo) / step
-	if math.IsNaN(spanSteps) || math.IsInf(spanSteps, 0) || spanSteps >= 1<<52 {
-		return v
-	}
-	maxIdx := math.Floor(spanSteps + tol/step)
-	lastGrid := cleanSliderFloat(lo+maxIdx*step, lo, step)
-	if lastGrid > hi {
-		lastGrid = hi
-	}
-	if v > lastGrid {
-		if hi-v <= v-lastGrid {
-			return normalizeSliderZero(hi)
-		}
-		return lastGrid
-	}
-	k := math.Round((v - lo) / step)
-	return clampSliderValue(cleanSliderFloat(lo+k*step, lo, step), lo, hi)
-}
-
-func stepSliderValue(cur, lo, hi, step float64, delta int) float64 {
-	cur = clampSliderValue(cur, lo, hi)
-	if !(step > 0) || !(hi > lo) || delta == 0 {
-		return cur
-	}
-	tol := genui.SliderStepTolerance(cur, lo, hi, step)
-	if tol >= 0.5*step {
-		return clampSliderValue(cur+float64(delta)*step, lo, hi)
-	}
-	k := (cur - lo) / step
-	if math.IsNaN(k) || math.IsInf(k, 0) || math.Abs(k) >= 1<<52 {
-		return clampSliderValue(cur+float64(delta)*step, lo, hi)
-	}
-	nearest := math.Round(k)
-	onGrid := math.Abs(cur-(lo+nearest*step)) <= tol
-	var target float64
-	switch {
-	case onGrid:
-		target = nearest + float64(delta)
-	case delta > 0:
-		target = math.Ceil(k) + float64(delta-1)
-	default:
-		target = math.Floor(k) + float64(delta+1)
-	}
-	if target <= 0 {
-		return normalizeSliderZero(lo)
-	}
-	return clampSliderValue(cleanSliderFloat(lo+target*step, lo, step), lo, hi)
 }
 
 func sliderStepPlaces(step float64) int {

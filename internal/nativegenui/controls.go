@@ -49,9 +49,14 @@ type problemEntry struct {
 	seq   uint64
 }
 
+type formScopeRef struct {
+	form, scope string
+}
+
 type press struct {
-	label, form, formScope string
-	action                 any
+	label  string
+	ref    formScopeRef
+	action any
 }
 
 type checkedField struct {
@@ -207,14 +212,10 @@ func fieldValidationValue(e *openuilang.Element, b bound) (val any, isDate bool,
 }
 
 func validateElementField(e *openuilang.Element, p props, b bound) (string, bool) {
-	val, isDate, ok := fieldValidationValue(e, b)
-	if !ok {
+	if e == nil {
 		return "", false
 	}
-	if isDate {
-		return validateDateField(val, p.text("min"), p.text("max"), p.value("rules")), true
-	}
-	return openuilang.ValidateField(val, p.value("rules")), true
+	return openuilang.ValidateFormControlValue(e.Type, b.get(), p.text("min"), p.text("max"), p.value("rules"), spoken)
 }
 
 func (b bound) get() any {
@@ -288,7 +289,7 @@ func (r *Reading) slotProblemFn(slot *slotState, prop, path, form, formScope str
 	}
 }
 
-func (b bound) left(rules, value any) {
+func (b bound) validateOnBlur(rules, value any) {
 	if b.form == "" {
 		return
 	}
@@ -311,8 +312,8 @@ func (r *Reading) selectable(text ui.Element, pressable int) ui.Element {
 	return text.Selectable()
 }
 
-func (r *Reading) press(label, form, formScope string, action any) bool {
-	r.presses = append(r.presses, press{label, form, formScope, action})
+func (r *Reading) press(label string, ref formScopeRef, action any) bool {
+	r.presses = append(r.presses, press{label: label, ref: ref, action: action})
 	if r.OnAction != nil {
 		r.OnAction()
 	}
@@ -320,15 +321,16 @@ func (r *Reading) press(label, form, formScope string, action any) bool {
 }
 
 func (r *Reading) pressTrigger(label string, at place, action any) {
+	ref := formScopeRef{form: at.form, scope: at.formScope}
 	if at.popoverToggle == nil {
-		r.press(label, at.form, at.formScope, action)
+		r.press(label, ref, action)
 		return
 	}
 	if action == nil {
 		at.popoverToggle()
 		return
 	}
-	if r.press(label, at.form, at.formScope, action) {
+	if r.press(label, ref, action) {
 		at.popoverToggle()
 	}
 }
@@ -346,7 +348,8 @@ func sends(action any) bool {
 	return false
 }
 
-func (r *Reading) collectFormFields(targetForm, targetScope string) (out []checkedField, matched bool, complete bool) {
+func (r *Reading) collectFormFields(target formScopeRef) (out []checkedField, matched bool, complete bool) {
+	targetForm, targetScope := target.form, target.scope
 	if r.surface == nil || r.surface.tree == nil || (targetForm == "" && targetScope == "") {
 		return nil, false, false
 	}
@@ -730,9 +733,9 @@ func (r *Reading) reconcileProblems() bool {
 		var fields []checkedField
 		var matched bool
 		if _, ok := formScopePath(scope); ok {
-			fields, matched, _ = r.collectFormFields("", scope)
+			fields, matched, _ = r.collectFormFields(formScopeRef{scope: scope})
 		} else {
-			fields, matched, _ = r.collectFormFields(scope, "")
+			fields, matched, _ = r.collectFormFields(formScopeRef{form: scope})
 		}
 		if !matched {
 			continue
@@ -779,14 +782,14 @@ func (r *Reading) reconcileProblems() bool {
 	return changed
 }
 
-func (r *Reading) valid(form, scope string) bool {
-	fields, matched, complete := r.collectFormFields(form, scope)
+func (r *Reading) valid(ref formScopeRef) bool {
+	fields, matched, complete := r.collectFormFields(ref)
 	if !matched {
 		return false
 	}
-	problemScope := scope
+	problemScope := ref.scope
 	if problemScope == "" {
-		problemScope = form
+		problemScope = ref.form
 	}
 	r.bumpScopeValidation(problemScope)
 	bumped := map[string]bool{problemScope: true}
@@ -847,16 +850,16 @@ func (r *Reading) settle() bool {
 			continue
 		}
 		if hasPlan && plan.Submit {
-			if press.form == "" {
+			if press.ref.form == "" {
 				ran = false
 				continue
 			}
-			if !r.valid(press.form, press.formScope) {
+			if !r.valid(press.ref) {
 				r.changed = true
 				ran = false
 				continue
 			}
-		} else if press.form != "" && sends(press.action) && !r.valid(press.form, press.formScope) {
+		} else if press.ref.form != "" && sends(press.action) && !r.valid(press.ref) {
 			r.changed = true
 			ran = false
 			continue
@@ -866,7 +869,7 @@ func (r *Reading) settle() bool {
 			continue
 		}
 		before := r.captureSetTargets(plan)
-		for _, event := range r.surface.Session.Trigger(press.label, press.form, plan) {
+		for _, event := range r.surface.Session.Trigger(press.label, press.ref.form, plan) {
 			if address, _ := event.Params.Values["url"].(string); event.Type == "open_url" && webAddress(address) && c != nil {
 				c.OpenURL(address)
 			}
@@ -962,15 +965,7 @@ func (r *Reading) clearActionInvalidationsFrom(plan *openuilang.ActionPlan, befo
 }
 
 func words(value any) string {
-	switch v := value.(type) {
-	case string:
-		return v
-	case float64:
-		return strconv.FormatFloat(v, 'f', -1, 64)
-	case bool:
-		return strconv.FormatBool(v)
-	}
-	return ""
+	return openuilang.NormalizeChoiceFieldValue(value)
 }
 
 func amount(value any) float64 {
@@ -1221,7 +1216,8 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			})
 		})
 	case "Pressable":
-		_, acts := initP.value("action").(*openuilang.ActionPlan)
+		_, hasInitialAct := initP.value("action").(*openuilang.ActionPlan)
+		interactive := hasInitialAct || !slot.static || at.popoverToggle != nil
 		tile := ui.Column().Key(path).Style(s.Dynamic(func() s.Attr {
 			tok := portrait.TokensOf(c)
 			_, p := elemProps(slot.val.Get())
@@ -1243,12 +1239,12 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 			if p.on("selected") {
 				attrs = append(attrs, s.BorderWidth(2), s.BorderColor(s.Palette.Accent))
 			}
-			if _, hasAct := p.value("action").(*openuilang.ActionPlan); hasAct {
+			if _, hasAct := p.value("action").(*openuilang.ActionPlan); hasAct || interactive {
 				attrs = append(attrs, s.Cursor(s.CursorPointer))
 			}
 			return s.Of(attrs...)
 		}))
-		if acts {
+		if interactive {
 			tile.Focusable().Role(ui.RoleButton).Selected(func() bool {
 				_, p := elemProps(slot.val.Get())
 				return p.on("selected")
@@ -1257,12 +1253,14 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 				_, p := elemProps(slot.val.Peek())
 				if act, ok := p.value("action").(*openuilang.ActionPlan); ok {
 					r.pressTrigger("", at, act)
+				} else if at.popoverToggle != nil {
+					r.pressTrigger("", at, nil)
 				}
 			})
 		}
 		inner := at
 		inner.row = false
-		if acts {
+		if interactive {
 			inner.pressable++
 		}
 		tile.Children(func() {
@@ -1351,7 +1349,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 				if textSig.Peek() != shown {
 					textSig.Set(shown)
 				}
-				f.left(p.value("rules"), f.get())
+				f.validateOnBlur(p.value("rules"), f.get())
 				r.bumpProblems()
 			})
 		})
@@ -1427,7 +1425,7 @@ func (r *Reading) controlSlot(k slotKey, slot *slotState, depth int, at place) {
 					return
 				}
 				f := r.bindScoped(e, p, "value", path, at.form, at.formScope)
-				f.left(p.value("rules"), f.get())
+				f.validateOnBlur(p.value("rules"), f.get())
 				r.bumpProblems()
 			})
 		})
@@ -1745,13 +1743,13 @@ func (r *Reading) sliderSlot(slot *slotState, path string, at place, state *comp
 				var next float64
 				switch ev.Key {
 				case ui.KeyLeft, ui.KeyDown:
-					next = stepSliderValue(cur, lo, hi, step, -1)
+					next = openuilang.StepSliderValue(cur, lo, hi, step, -1)
 				case ui.KeyRight, ui.KeyUp:
-					next = stepSliderValue(cur, lo, hi, step, 1)
+					next = openuilang.StepSliderValue(cur, lo, hi, step, 1)
 				case ui.KeyPageDown:
-					next = stepSliderValue(cur, lo, hi, step, -10)
+					next = openuilang.StepSliderValue(cur, lo, hi, step, -10)
 				case ui.KeyPageUp:
-					next = stepSliderValue(cur, lo, hi, step, 10)
+					next = openuilang.StepSliderValue(cur, lo, hi, step, 10)
 				case ui.KeyHome:
 					next = normalizeSliderZero(lo)
 				case ui.KeyEnd:
@@ -1764,7 +1762,7 @@ func (r *Reading) sliderSlot(slot *slotState, path string, at place, state *comp
 			})
 		}
 		slider.OnChange(func() {
-			commit(snapSliderValue(numSig.Peek(), lo, hi, step))
+			commit(openuilang.SnapSliderValue(numSig.Peek(), lo, hi, step))
 		})
 		r.marks(initP.value("marks"), lo, hi, sliderThumbInset)
 		r.resetNotice(field)

@@ -21,19 +21,11 @@ type dateSlotSnapshot struct {
 }
 
 func parseISODate(v string) (time.Time, bool) {
-	parsed, err := time.Parse(dateLayout, v)
-	if err != nil {
-		return time.Time{}, false
-	}
-	return parsed, true
+	return openuilang.ParseISODate(v)
 }
 
 func canonicalISODate(v string) (string, time.Time, bool) {
-	parsed, ok := parseISODate(v)
-	if !ok {
-		return "", time.Time{}, false
-	}
-	return parsed.Format(dateLayout), parsed, true
+	return openuilang.CanonicalISODate(v)
 }
 
 func normalizedCalendarDay(t time.Time) time.Time {
@@ -72,44 +64,11 @@ func dateRangeProblem(picked time.Time, low, high string) string {
 }
 
 func emptyDateValue(value any) bool {
-	switch v := value.(type) {
-	case nil:
-		return true
-	case string:
-		return v == ""
-	case []any:
-		return len(v) == 0
-	case *openuilang.Object:
-		if v == nil {
-			return true
-		}
-		if inner, ok := v.Get("value"); ok {
-			return emptyDateValue(inner)
-		}
-		return len(v.Keys) == 0
-	}
-	return false
+	return openuilang.EmptyDateValue(value)
 }
 
 func validateDateField(value any, low, high string, rules any) string {
-	if emptyDateValue(value) {
-		return openuilang.ValidateField("", rules)
-	}
-	raw, isText := value.(string)
-	if !isText {
-		return "Choose a valid date"
-	}
-	iso, parsed, ok := canonicalISODate(raw)
-	if !ok {
-		return "Choose a valid date"
-	}
-	if problem := dateRangeProblem(parsed, low, high); problem != "" {
-		return problem
-	}
-	if rules != nil {
-		return openuilang.ValidateField(iso, rules)
-	}
-	return ""
+	return openuilang.ValidateDateValue(value, low, high, rules, spoken)
 }
 
 func dateFormatLocale(c *ui.Context) string {
